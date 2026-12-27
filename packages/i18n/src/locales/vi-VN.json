@@ -877,6 +877,7 @@
       "saveBlock": "Lưu vùng chọn thành khối dựng sẵn…",
       "blocksOrganizer": "Quản lý khối dựng sẵn…",
       "autoText": "Chèn khối có tên vừa gõ trước con trỏ",
+      "pivotRecommended": "PivotTable đề xuất",
       "chartRecommended": "Biểu đồ đề xuất",
       "headerFooter": "Đầu trang và chân trang",
       "picture": "Ảnh",
@@ -11394,6 +11395,17 @@
       "geography": "So sánh giá trị giữa các quốc gia, vùng lãnh thổ trên bản đồ.",
       "default": "Biểu đồ dùng chung cho nhiều loại dữ liệu."
     },
+    "pivots": {
+      "title": "PivotTable đề xuất",
+      "hint": "Chọn một báo cáo cho dữ liệu của bạn. Báo cáo được đặt trên trang tính mới.",
+      "none": "Không có gì để nhóm ở đây. Hãy chọn danh sách có dòng tiêu đề và một cột có các mục lặp lại.",
+      "blank": "PivotTable trống",
+      "sumBy": "Tổng {{value}} theo {{row}}",
+      "countBy": "Số lượng {{value}} theo {{row}}",
+      "total": "Tổng cộng",
+      "empty": "(trống)",
+      "chartTitle": "Tạo PivotChart"
+    },
     "recommended": {
       "command": "Biểu đồ đề xuất",
       "title": "Biểu đồ đề xuất",
@@ -20016,6 +20028,7 @@
     "cmd": {
       "insert": {
         "pivot": "Bảng tổng hợp (Pivot)",
+        "pivotRecommended": "PivotTable đề xuất",
         "table": "Bảng",
         "pictureInCell": "Ảnh trong ô",
         "icon": "Biểu tượng",

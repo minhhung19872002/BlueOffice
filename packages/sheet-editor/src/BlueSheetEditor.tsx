@@ -341,7 +341,7 @@ import {
   type SheetPasteChoice,
 } from './pasteOptions';
 import { AnalysisDialog } from './analysis';
-import { QuickAnalysis, RecommendedChartsDialog } from './quickAnalysis';
+import { QuickAnalysis, RecommendedChartsDialog, RecommendedPivotsDialog } from './quickAnalysis';
 import { AUTO_SUM_COMMANDS, AUTO_SUM_FUNCTIONS, AutoSumLink, autoSumCommand } from './autoSum';
 import { registerMapDatasets } from './mapDatasets';
 import {
@@ -998,7 +998,8 @@ type DialogState =
   | { kind: 'printPreview' }
   | { kind: 'customViews' }
   | { kind: 'tempViews' }
-  | { kind: 'pivot' }
+  | { kind: 'pivot'; chart?: boolean }
+  | { kind: 'recommendedPivots' }
   | { kind: 'pivotField'; pivot: PivotInfo; field: number }
   | { kind: 'pivotValue'; pivot: PivotInfo; idx: number }
   | { kind: 'pivotOptions'; pivot: PivotInfo }
@@ -2437,7 +2438,6 @@ function SheetEditorInner({
     scale,
     onSelect: selectShapes,
   });
-  const { on: pickingObjects, set: setPickingObjects } = objectPick;
   /** Keys pressed since the click on an object, until it is known whether it takes text. */
   const shapeKeys = useRef<readonly HeldKey[] | null>(null);
   const playShapeKeys = useCallback(
@@ -2462,6 +2462,7 @@ function SheetEditorInner({
   useEffect(() => {
     if (textless) playShapeKeys(picks.length ? editInput : () => null);
   }, [textless, picks, playShapeKeys, editInput]);
+  const { on: pickingObjects, set: setPickingObjects } = objectPick;
   const shapeTyping = shapeSel.takesText;
   const shapeTextShown = shape !== null && shapeTyping && !!shapeSel.box;
   // The text box of a shape goes away with its selection, or when an object without text (a
@@ -5238,6 +5239,7 @@ function SheetEditorInner({
     add('insert.symbol', async () => setSymbolsOpen(true), has);
     add('insert.icon', async () => setIconsOpen(true), has);
     add('insert.pivot', open({ kind: 'pivot' }), has);
+    add('insert.pivotRecommended', open({ kind: 'recommendedPivots' }), has);
     add(
       'insert.link',
       async (s) => {
@@ -5703,7 +5705,11 @@ function SheetEditorInner({
     add(
       'pivot.chart',
       async (s) => {
-        if (s.pivot === null) return;
+        // Outside a report: a new one is made first.
+        if (s.pivot === null) {
+          setDialog({ kind: 'pivot', chart: true });
+          return;
+        }
         const done = await exec<{ index: number }>({
           cmd: 'pivotChart',
           sheet: s.sheet,
@@ -5714,7 +5720,7 @@ function SheetEditorInner({
           setStatus(t('sheetEditor.pivot.chartInserted'));
         }
       },
-      inPivot,
+      has,
     );
     add(
       'pivot.calculatedItem',
@@ -9201,6 +9207,26 @@ function SheetEditorInner({
     fail,
   };
 
+  /** Goes to a pivot table just made, with a chart of it for a PivotChart. */
+  const showPivot = async (at: number, index: number, chart = false) => {
+    try {
+      const list = await host.exec<PivotInfo[]>({ cmd: 'pivots', sheet: at });
+      const p = list?.[index];
+      setSheet(at);
+      setPivotPanel(true);
+      if (p) setSelection(single({ row: p.location.r0, col: p.location.c0 }));
+      setStatus(t('sheetEditor.pivot.created'));
+      if (!chart) return;
+      const done = await exec<{ index: number }>({ cmd: 'pivotChart', sheet: at, index });
+      if (done) {
+        selectChart(done.index);
+        setStatus(t('sheetEditor.pivot.chartInserted'));
+      }
+    } catch (e) {
+      fail(e);
+    }
+  };
+
   /** The dialog steps aside until cells are picked; the selection it was opened for comes back. */
   const pickRange = (name: string, text: string, relative = false) =>
     new Promise<string | null>((resolve) => {
@@ -10115,6 +10141,7 @@ function SheetEditorInner({
                   handle={shapeText}
                   open={shapeOpen === `${shapeKey}:${shape}`}
                   onOpened={() => setShapeOpen(null)}
+                  onReady={() => playShapeKeys(() => shapeText.current?.box() ?? null)}
                   host={host}
                   sheet={sheet}
                   index={shape}
@@ -10141,7 +10168,6 @@ function SheetEditorInner({
                   selected={frameSel?.kind === 'timeline' && frameSel.index === info.index}
                   editable
                   onSelect={() => setFrameSel({ kind: 'timeline', index: info.index })}
-                  onReady={() => playShapeKeys(() => shapeText.current?.box() ?? null)}
                   onDragStart={(e, resize) => void frameDrag.current(e, 'timeline', info, resize)}
                   onSettings={() =>
                     setDialog({ kind: 'frameOptions', frames: 'timeline', index: info.index })
@@ -11983,17 +12009,28 @@ function SheetEditorInner({
           range={toRange(rangeOf(selection))}
           sheets={info?.sheets.map((s) => s.name) ?? []}
           labels={pivotLabels}
-          onCreated={(s, index) => {
-            void host
-              .exec<PivotInfo[]>({ cmd: 'pivots', sheet: s })
-              .then((list) => {
-                const p = list?.[index];
-                setSheet(s);
-                setPivotPanel(true);
-                if (p) setSelection(single({ row: p.location.r0, col: p.location.c0 }));
-                setStatus(t('sheetEditor.pivot.created'));
-              })
-              .catch(fail);
+          chart={dialog.chart}
+          onCreated={(s, index) => void showPivot(s, index, dialog.chart)}
+        />
+      )}
+      {dialog?.kind === 'recommendedPivots' && (
+        <RecommendedPivotsDialog
+          sheet={sheet}
+          range={toRange(rangeOf(selection))}
+          query={query}
+          onBlank={() => setDialog({ kind: 'pivot' })}
+          onClose={common.onClose}
+          onInsert={async (range, pick) => {
+            const made = await exec<{ sheet: number; index: number }>({
+              cmd: 'pivotCreate',
+              sheet,
+              range,
+              dest: null,
+              labels: pivotLabels,
+              rows: pick.rows,
+              values: pick.values,
+            });
+            if (made) await showPivot(made.sheet, made.index);
           }}
         />
       )}

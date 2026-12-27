@@ -77,6 +77,7 @@ pub mod query_cmd;
 mod quick_cmd;
 #[cfg(test)]
 mod rtl_tests;
+mod quick_pivot;
 mod saved_results;
 mod scenario_cmd;
 mod security_cmd;

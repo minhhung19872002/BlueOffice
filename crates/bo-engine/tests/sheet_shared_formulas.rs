@@ -5,12 +5,12 @@
 #![allow(clippy::unwrap_used)]
 
 use bo_engine::SheetEngine;
-use bo_formula::{format, offset_relative, parse};
+use bo_formula::{format, offset_relative, parse, same_name, Expr, RefKind, Reference, SheetRef};
 use bo_model::sheet::{
-    Cell, CellRange, CellRef, CellValue, Formula, FormulaKind, Workbook, Worksheet,
+    Cell, CellRange, CellRef, CellValue, DefinedName, Formula, FormulaKind, Workbook, Worksheet,
 };
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The formula `text` of the first cell of `range` filled over it.
 fn fill(ws: &mut Worksheet, range: &str, text: &str, si: Option<u32>) {
@@ -69,7 +69,10 @@ fn open(bytes: &[u8]) -> SheetEngine {
     e
 }
 
-type Cells = BTreeMap<(usize, u32, u32), (String, String)>;
+/// Sheet, row and column.
+type Place = (usize, u32, u32);
+type Areas = Vec<(usize, CellRange)>;
+type Cells = BTreeMap<Place, (String, String)>;
 
 /// Text and result of every cell.
 fn cells(e: &SheetEngine) -> Cells {
@@ -161,7 +164,7 @@ fn every_edit_treats_a_shared_formula_like_others() {
         ),
         (
             "fill down",
-            vec![json!({ "cmd": "fillDir", "sheet": 0, "range": rng("D5:E8"), "dir": "down" })],
+            vec![json!({ "cmd": "fillDir", "sheet": 0, "range": rng("B5:E8"), "dir": "down" })],
         ),
         (
             "sort",
@@ -296,46 +299,117 @@ fn arrays_and_data_tables_move_whole() {
     assert_eq!(all(&e), after);
 }
 
-/// Functions whose result says where cells are or how many there are, or changes by itself.
-const ABOUT_PLACES: &[&str] = &[
-    "ROW",
-    "COLUMN",
-    "ADDRESS",
-    "OFFSET",
-    "INDIRECT",
-    "CELL",
-    "INDEX",
-    "MATCH",
-    "LOOKUP",
-    "NOW",
-    "TODAY",
-    "RAND",
-    "COUNTBLANK",
-    "FORMULATEXT",
-    "SEQUENCE",
-    "CHOOSECOLS",
-    "TAKE",
-    "DROP",
-    "AREAS",
-    "INFO",
-    "SHEET",
-    "FORECAST",
-    "TOCOL",
-    "WRAP",
-    "STACK",
-    "UNIQUE",
-    "SORT",
-    "FILTER",
-    "TRANSPOSE",
-    "MMULT",
-    "ARRAYTOTEXT",
-    "TEXTJOIN",
-    "GETPIVOTDATA",
-    "CUBE",
-    "IMAGE",
-    "SUBTOTAL",
-    "AGGREGATE",
-];
+/// Functions whose result says where cells are or how many there are (blank ones too).
+const ABOUT_PLACES: &str = "ROW COLUMN ADDRESS OFFSET INDIRECT CELL INDEX MATCH LOOKUP COUNTBLANK \
+    FORMULATEXT CHOOSE TAKE DROP AREAS SHEET TOCOL TOROW WRAP STACK UNIQUE SORT FILTER TRANSPOSE \
+    MMULT MINVERSE MDETERM ARRAYTOTEXT TEXTJOIN EXPAND GETPIVOTDATA IMAGE";
+/// Functions whose result changes by itself.
+const VOLATILE: &str = "NOW TODAY RAND INFO";
+
+/// The formulas that call one of `functions`, or read the result of one that does.
+fn calling(cells: &Cells, sheets: &[String], functions: &str) -> BTreeSet<Place> {
+    let mut out = BTreeSet::new();
+    let mut reads: Vec<(Place, Areas)> = Vec::new();
+    for (&at, (text, _)) in cells.iter().filter(|(_, c)| !c.0.is_empty()) {
+        let (mut areas, mut known) = (Vec::new(), true);
+        match parse(text) {
+            Ok(e) => e.walk(&mut |e| match e {
+                Expr::Ref(r) => {
+                    let sheet = r.sheet.as_ref().map_or(Some(at.0), |s| {
+                        let one = s.last.is_none();
+                        (sheets.iter().position(|n| same_name(n, &s.first))).filter(|_| one)
+                    });
+                    let (a, b) = match r.kind {
+                        RefKind::Cell(a) => ((a.row, a.col), (a.row, a.col)),
+                        RefKind::Range(a, b) => ((a.row, a.col), (b.row, b.col)),
+                        RefKind::Rows { first, last, .. } => ((first, 0), (last, u32::MAX)),
+                        RefKind::Cols { first, last, .. } => ((0, first), (u32::MAX, last)),
+                    };
+                    let area = CellRange::new(CellRef::new(a.0, a.1), CellRef::new(b.0, b.1));
+                    match sheet {
+                        Some(s) => areas.push((s, area)),
+                        None => known = false,
+                    }
+                }
+                Expr::Name { .. } | Expr::Structured(_) => known = false,
+                _ => {}
+            }),
+            Err(_) => known = false,
+        }
+        if !known || functions.split_whitespace().any(|f| text.contains(f)) {
+            out.insert(at);
+        } else {
+            reads.push((at, areas));
+        }
+    }
+    loop {
+        let n = out.len();
+        for (at, areas) in &reads {
+            let reads_one = |(s, area): &(usize, CellRange)| {
+                (out.iter()).any(|&(os, r, c)| os == *s && area.contains(CellRef::new(r, c)))
+            };
+            if areas.iter().any(reads_one) {
+                out.insert(*at);
+            }
+        }
+        if out.len() == n {
+            return out;
+        }
+    }
+}
+
+/// Formulas over S!A1:C12 (numbers) and S!D1:D12 (texts); the corpus has few.
+const FORMULAS: &str = "SUM(A1:A12) SUM(A:A) SUM(27:28)+A1 SUM(A1,B2,C3:C9) SUM(A$2:$B4)-C5 AVERAGE(A1:C12) \
+    COUNT(A1:D12) COUNTA(A1:D12) COUNTIF(A1:A12,\">5\") COUNTIF(D1:D12,\"x*\") SUMIF(D1:D12,\"x1\",B1:B12) \
+    SUMIFS(A1:A12,B1:B12,\">2\",C1:C12,\"<40\") AVERAGEIF(A1:A12,\">3\",C1:C12) MAX(A1:C12) MIN(A1:A12) \
+    MAXIFS(A1:A12,D1:D12,\"x0\") MINIFS(A1:A12,D1:D12,\"x0\") MEDIAN(A1:A12) MODE(A1:A12) STDEV(A1:A12) \
+    VAR(A1:A12) LARGE(A1:A12,2) SMALL(A1:A12,3) RANK(A4,A1:A12) PERCENTILE(A1:A12,0.3) QUARTILE(A1:A12,1) \
+    SUMPRODUCT(A1:A12,B1:B12) CORREL(A1:A12,B1:B12) SLOPE(A1:A12,B1:B12) INTERCEPT(A1:A12,B1:B12) \
+    NPV(0.1,A1:A12) PRODUCT(A1:A6) GEOMEAN(A1:A12) SUMSQ(A1:A12) DEVSQ(A1:A12) AVEDEV(A1:A12) KURT(A1:A12) \
+    SKEW(A1:A12) IF(A4>B4,A5,C6) IFERROR(A1/A99,B7) AND(A1>0,B4>0) OR(A7=1,B8=2) D2&\"-\"&D4 \
+    CONCATENATE(D1,A1,D6) LEFT(D4,1)&LEN(D7) TEXT(A4,\"0.00\") ROUND(A5/7,2) MOD(C7,5) POWER(B3,2) \
+    SQRT(C9)*PI() -A3%+(B4-C5)*2^2 DATE(2020,A4,B7) A4=B4 SUM(A1:A6)/SUM(B7:C12) SUM(Z1:Z3)+1 \
+    SUBTOTAL(9,A1:A12) VLOOKUP(5,A1:C12,2,FALSE) INDEX(A1:C12,3,2) MATCH(\"x1\",D1:D12,0) ROWS(A1:A7) \
+    SUM(OFFSET(A1,1,1,3,1)) SUM(Data) SUM(Data)*A2";
+
+/// A workbook of [`FORMULAS`], on the sheet of the numbers and on another one.
+fn many_formulas() -> Vec<u8> {
+    let mut wb = Workbook::new();
+    wb.sheets[0].name = "S".into();
+    wb.sheets.push(Worksheet::new("T"));
+    for r in 0..12u32 {
+        for (c, v) in [(0, r * 7 % 11 + 1), (1, r + 1), (2, r * 5 % 13 + 30)] {
+            let v = CellValue::Number(f64::from(v));
+            wb.sheets[0].cells.insert((r, c), Cell::new(v));
+        }
+        let text = CellValue::Text(format!("x{}", r % 3));
+        wb.sheets[0].cells.insert((r, 3), Cell::new(text));
+    }
+    wb.defined_names.push(DefinedName {
+        name: "Data".into(),
+        formula: "S!$A$1:$B$9".into(),
+        ..DefinedName::default()
+    });
+    for (i, text) in FORMULAS.split_whitespace().enumerate() {
+        let other = parse(text).unwrap().map(&mut |e| match e {
+            Expr::Ref(r) => Expr::Ref(Reference {
+                sheet: Some(SheetRef::single("S")),
+                ..r
+            }),
+            e => e,
+        });
+        let row = i as u32 * 2 % 23;
+        let col = 6 + i as u32 / 12;
+        for (s, text) in [(0, text.to_owned()), (1, format(&other))] {
+            let cell = Cell {
+                formula: Some(Formula::normal(&text)),
+                ..Cell::default()
+            };
+            wb.sheets[s].cells.insert((row, col), cell);
+        }
+    }
+    bo_xlsx::write_xlsx(&wb).unwrap()
+}
 
 // A row or column inserted changes no result, and deleting it again gives the workbook back.
 #[test]
@@ -346,48 +420,59 @@ fn rows_and_columns_inserted_into_the_corpus_change_no_result() {
         .filter(|p| p.extension().is_some_and(|x| x == "xlsx"))
         .collect();
     files.sort();
-    let (mut tried, mut wrong) = (0, Vec::new());
-    for file in files {
-        let name = file.file_name().unwrap().to_string_lossy().into_owned();
-        let bytes = std::fs::read(&file).unwrap();
+    let (mut tried, mut compared, mut wrong) = (0, 0, Vec::new());
+    let corpus = files.iter().map(|f| {
+        let name = f.file_name().unwrap().to_string_lossy().into_owned();
+        (name, std::fs::read(f).unwrap())
+    });
+    for (name, bytes) in corpus.chain([("many formulas".to_owned(), many_formulas())]) {
         let mut e = open(&bytes);
         let before = cells(&e);
-        let sheets = e.workbook().unwrap().sheets.len();
-        // Results that may differ, and what reads them.
-        let places = |t: &str| ABOUT_PLACES.iter().any(|f| t.contains(f));
-        let loose = before.values().any(|(t, _)| places(t));
-        for s in 0..sheets {
+        let sheets: Vec<String> = (e.workbook().unwrap().sheets.iter())
+            .map(|s| s.name.clone())
+            .collect();
+        let places = calling(&before, &sheets, &format!("{ABOUT_PLACES} {VOLATILE}"));
+        let volatile = calling(&before, &sheets, VOLATILE);
+        for s in 0..sheets.len() {
             for (rows, at) in [(true, 1), (true, 3), (true, 6), (false, 1), (false, 3)] {
                 if e.structural(s, rows, at, 1, false).is_err() {
                     continue;
                 }
                 tried += 1;
                 let what = format!("{name} sheet {s} rows {rows} at {at}");
-                if !loose {
-                    let now = cells(&e);
-                    for ((si, r, c), (text, value)) in &before {
-                        let to = |x: u32, moves: bool| x + u32::from(moves && *si == s && x >= at);
-                        let new = now.get(&(*si, to(*r, rows), to(*c, !rows)));
-                        if !text.is_empty() && new.map(|n| &n.1) != Some(value) {
-                            wrong.push(format!("{what}: {si} {r} {c} {text} {value}, now {new:?}"));
-                        }
+                let now = cells(&e);
+                for (k @ &(si, r, c), (text, value)) in &before {
+                    if text.is_empty() || places.contains(k) {
+                        continue;
+                    }
+                    compared += 1;
+                    let to = |x: u32, moves: bool| x + u32::from(moves && si == s && x >= at);
+                    let new = now.get(&(si, to(r, rows), to(c, !rows)));
+                    if new.map(|n| &n.1) != Some(value) {
+                        wrong.push(format!("{what}: {k:?} {text} {value}, now {new:?}"));
                     }
                 }
                 e.structural(s, rows, at, 1, true).unwrap();
                 let back = cells(&e);
-                let changed = differences(&before, &back);
-                if !loose && !changed.is_empty() {
+                let kept = |c: &Cells| -> Cells {
+                    (c.iter().filter(|(k, _)| !volatile.contains(k)))
+                        .map(|(k, v)| (*k, v.clone()))
+                        .collect()
+                };
+                let changed = differences(&kept(&before), &kept(&back));
+                if !changed.is_empty() {
                     wrong.push(format!("{what} and deleted: {changed:?}"));
                     e = open(&bytes);
                 }
             }
         }
     }
-    assert!(tried > 1000, "{tried}");
+    println!("{tried} changes, {compared} results compared");
+    assert!(tried > 1000 && compared > 700, "{tried} {compared}");
     assert!(
         wrong.is_empty(),
         "{} of {tried}\n{}",
         wrong.len(),
-        wrong[..wrong.len().min(60)].join("\n")
+        wrong[..wrong.len().min(80)].join("\n")
     );
 }

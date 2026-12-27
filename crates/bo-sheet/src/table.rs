@@ -414,6 +414,15 @@ pub(crate) fn lose_columns(wb: &mut Workbook, sheet: usize, m: crate::band::Shif
         return;
     }
     rewrite_formulas(wb, &mut |e, site| {
+        // The name of a table alone.
+        if let Expr::Name { sheet: None, name } = &e {
+            let whole = |(i, gone): &(TableInfo, Vec<bool>)| {
+                bo_formula::same_name(&i.name, name) && !gone.contains(&false)
+            };
+            if lost.iter().any(whole) {
+                return Expr::Error(bo_formula::ErrorKind::Ref);
+            }
+        }
         let Expr::Structured(r) = &e else { return e };
         let Some((info, gone)) = lost.iter().find(|(i, _)| refers_to(r, site, i)) else {
             return e;

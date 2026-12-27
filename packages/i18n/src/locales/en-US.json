@@ -20066,7 +20066,7 @@
         "insert": "Insert",
         "delete": "Delete",
         "formatMenu": "Format",
-        "tabColor": "Tab colour",
+        "tabColor": "Tab color",
         "defaultWidth": "Standard width…"
       },
       "chart": {
@@ -20140,12 +20140,12 @@
         "paste": "Paste as"
       },
       "sort": {
-        "fontColor": "Text colour of the cell first",
-        "cellColor": "Colour of the cell first"
+        "fontColor": "Text color of the cell first",
+        "cellColor": "Color of the cell first"
       },
       "filter": {
-        "fontColor": "By the text colour of the cell",
-        "cellColor": "By the colour of the cell",
+        "fontColor": "By the text color of the cell",
+        "cellColor": "By the color of the cell",
         "cellValue": "By the value of the cell"
       }
     },
@@ -23745,7 +23745,7 @@
       "highlight": "Mark cells by value",
       "rank": "Highest and lowest",
       "bars": "Data bars",
-      "scales": "Colour scales",
+      "scales": "Color scales",
       "icons": "Icon sets",
       "newRule": "New rule…",
       "clearRules": "Remove rules",
@@ -23870,7 +23870,7 @@
       "formatTitle": "Format of marked cells",
       "clearFormat": "C&lear",
       "font": "Text",
-      "fontColor": "Text &colour",
+      "fontColor": "Text &color",
       "bold": "&Bold",
       "italic": "&Italic",
       "underline": "&Underline",
@@ -23911,8 +23911,8 @@
       },
       "formatStyle": "&Look",
       "forms": {
-        "scale2": "Two colours",
-        "scale3": "Three colours",
+        "scale2": "Two colors",
+        "scale3": "Three colors",
         "dataBar": "Data bar",
         "iconSet": "Icon set"
       },
@@ -24098,8 +24098,8 @@
       "between": "between",
       "before": "before",
       "after": "after",
-      "sortLook": "Sort by colour or icon",
-      "byLook": "Filter by colour or icon",
+      "sortLook": "Sort by color or icon",
+      "byLook": "Filter by color or icon",
       "types": {
         "text": "Text filters",
         "number": "Number filters",

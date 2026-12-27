@@ -105,3 +105,35 @@
   height: 20px;
   border: 1px solid var(--bo-border);
 }
+
+/* The points of a scale, each above its place in it. */
+.points {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+}
+
+.point {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 128px;
+}
+
+.point > :first-child {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.point > :first-child > input {
+  width: auto;
+}
+
+/* The colours stand in one row; the box has the name of its colour. */
+.point > :last-child {
+  margin-top: auto;
+}
+
+.point > :last-child > [aria-hidden] {
+  display: none;
+}

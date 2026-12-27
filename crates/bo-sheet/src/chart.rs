@@ -15,12 +15,14 @@ use bo_model::sheet::{
     Workbook,
 };
 use bo_render::{Command, Paint, PathSeg, Rgba, Stroke};
+use std::collections::HashMap;
 
 mod auto_layout;
 #[cfg(test)]
 mod automatic_tests;
 mod cat_axis;
 mod date_axis;
+mod dense;
 mod elements;
 #[cfg(test)]
 mod elements_tests;
@@ -1973,9 +1975,11 @@ fn draw_body(
             // Points: their own fill, else one colour each for pies / varied colours, else the series'.
             // (measured: the series' own fill goes before varied colours).
             let vary = varies && own.is_none();
+            let fills: HashMap<usize, &ChartColor> =
+                s.point_fills.iter().rev().map(|(k, c)| (*k, c)).collect();
             let pts: Vec<Rgba> = (0..vals.len())
-                .map(|i| match s.point_fills.iter().find(|(k, _)| *k == i) {
-                    Some((_, pc)) => color(Some(pc), i),
+                .map(|i| match fills.get(&i) {
+                    Some(pc) => color(Some(pc), i),
                     None if vary => color(None, i),
                     None => c,
                 })
@@ -2056,6 +2060,18 @@ fn draw_body(
         }
         plots.push((p, v));
     }
+    let places = dense::thin(&mut plots, look.dates.is_some());
+    // The points left stand at the dates of their groups.
+    let dated = places.zip(look.dates.as_ref()).map(|(places, d)| {
+        let at: Option<Vec<usize>> = places.iter().map(|i| d.at.get(*i).copied()).collect();
+        let names = d.names.clone();
+        let dates = at.map(|at| date_axis::Dates { at, names });
+        Look {
+            dates,
+            ..look.clone()
+        }
+    });
+    let look = dated.as_ref().unwrap_or(look);
     // Region maps (CORE-CHART-006) draw their own legend: a colour scale or categories.
     if let Some((p, ss)) = plots
         .first()
@@ -3608,7 +3624,12 @@ fn draw_xy_plain(
     } else if cat_labels {
         // Thin labels out when they would overlap.
         let every = ((label_w * 0.8) / slot).ceil().max(1.0) as usize;
+        // Bars thinner than a point: one label per point at most.
+        let every_bar = (1.0 / slot).ceil().max(1.0) as usize;
         for (i, c) in cats.iter().enumerate() {
+            if horizontal && i % every_bar != 0 {
+                continue;
+            }
             if horizontal {
                 let y = pb - i as f64 * slot - slot;
                 label(
@@ -5185,16 +5206,18 @@ fn sphere((x, y): (f64, f64), r: f64, c: Rgba) -> Paint {
         }
     };
     Paint::Radial {
-        cx: (x - 0.28 * r) as f32,
-        cy: (y - 0.28 * r) as f32,
-        r: (1.28 * r) as f32,
+        cx: (x - 0.13 * r) as f32,
+        cy: (y - 0.33 * r) as f32,
+        r: (1.355 * r) as f32,
         stops: vec![
-            stop(0.0, 1.55),
-            stop(0.31, 1.0),
-            stop(0.53, 0.95),
-            stop(0.69, 0.85),
-            stop(0.85, 0.68),
-            stop(1.0, 0.64),
+            stop(0.0, 1.9),
+            stop(0.1, 1.85),
+            stop(0.26, 1.3),
+            stop(0.4, 0.94),
+            stop(0.6, 0.81),
+            stop(0.72, 0.7),
+            stop(0.84, 0.52),
+            stop(1.0, 0.6),
         ],
     }
 }

@@ -36,8 +36,10 @@ mod datatools_cmd;
 mod drawing_insert;
 mod flash_cmd;
 mod forecast_cmd;
+mod format_cmd;
 mod formctl_cmd;
 mod formctl_print;
+mod home_cmd;
 mod inspect_cmd;
 mod legacy;
 mod light_undo;
@@ -50,6 +52,7 @@ mod ods_cond;
 mod ods_extra;
 mod ole_cmd;
 mod paste_arith;
+mod paste_aspect;
 mod paste_opts;
 mod pivot_cmd;
 mod places;
@@ -82,6 +85,7 @@ mod stats_cmd;
 mod structure_undo;
 mod table_cmd;
 mod theme_file;
+mod validation_cmd;
 mod view_cmd;
 mod wb_slot;
 
@@ -3302,7 +3306,7 @@ fn validations_from_ods(src: &bo_odf::SpreadsheetDoc, os: &bo_odf::Sheet, ws: &m
             prompt: opt(help.map(|h| &h.text)),
             formula1,
             formula2: v.formula2.as_deref().and_then(from),
-            attrs: Vec::new(),
+            ..DataValidation::default()
         });
     }
 }
@@ -4403,7 +4407,7 @@ impl SheetEngine {
         // Flat OPC (CORE-FMT-003) opens as the package it describes.
         let flat = crate::web_formats::flat_package(bytes)?;
         let bytes = flat.as_deref().unwrap_or(bytes);
-        let info = self.open_plain(bytes, name)?;
+        self.open_plain(bytes, name)?;
         self.macros = bo_binary::has_macros(bytes);
         self.vba = crate::vba_view::of_open_file(self.macros, bytes);
         self.file_variant = crate::variant::detect(bytes).or(self.file_variant);
@@ -4427,7 +4431,7 @@ impl SheetEngine {
         } else {
             None
         };
-        self.info().or(Ok(info))
+        self.info()
     }
 
     /// Package variant of the next `.xlsx` saves by file extension (`xlsx`, `xlsm`,
@@ -4450,12 +4454,12 @@ impl SheetEngine {
         self.save_password = password.filter(|p| !p.is_empty()).map(str::to_owned);
     }
 
-    fn open_plain(&mut self, bytes: &[u8], name: &str) -> Result<WorkbookInfo> {
+    fn open_plain(&mut self, bytes: &[u8], name: &str) -> Result<()> {
         let (wb, lost) = read_workbook_and_losses(bytes, name, &self.locale)?;
-        self.load_opened(wb, name)?;
+        self.load_opened(wb, name);
         self.lost = lost;
         self.convert_legacy_text()?;
-        self.info()
+        Ok(())
     }
 
     /// Converts cells shown in legacy Vietnamese fonts (TCVN3 `.Vn*`, `VNI-*`)
@@ -4483,12 +4487,13 @@ impl SheetEngine {
     /// [`SheetEngine::load`] for a workbook read from a file: saved formula
     /// results are kept unless the file asks for a full calculation on load
     /// (ECMA-376 Part 1, §18.2.2 `calcPr/@fullCalcOnLoad`).
-    fn load_opened(&mut self, mut wb: Workbook, name: &str) -> Result<WorkbookInfo> {
+    fn load_opened(&mut self, mut wb: Workbook, name: &str) {
         if self.recalc_on_open || full_calc_on_load(&wb) {
-            return self.load(wb, name);
+            self.live.rebuild(&mut wb);
+        } else {
+            self.live.rebuild_from_file(&mut wb);
         }
-        self.live.rebuild_from_file(&mut wb);
-        self.install(wb, name)
+        self.install(wb, name);
     }
 
     /// Calculate every formula of files opened from now on, whatever their saved results
@@ -4521,11 +4526,12 @@ impl SheetEngine {
     /// Opens a workbook model as the current document (clears undo, clipboard and collaboration).
     pub fn load(&mut self, mut wb: Workbook, name: &str) -> Result<WorkbookInfo> {
         self.live.rebuild(&mut wb);
-        self.install(wb, name)
+        self.install(wb, name);
+        self.info()
     }
 
     /// Makes `wb` (already calculated) the open workbook.
-    fn install(&mut self, mut wb: Workbook, name: &str) -> Result<WorkbookInfo> {
+    fn install(&mut self, mut wb: Workbook, name: &str) {
         self.save_password = None;
         self.scrub = crate::inspect::package::Scrub::default();
         self.props = crate::props::PropsState::default();
@@ -4561,7 +4567,6 @@ impl SheetEngine {
         self.legacy_converted = 0;
         self.sec = crate::security::FileSecurity::default();
         self.open_ranges.clear();
-        self.info()
     }
 
     /// The open workbook, if any.
@@ -5277,30 +5282,8 @@ impl SheetEngine {
         let now = self.live.now();
         let mut notice = None;
         if validate {
-            let wb = self.wb()?;
-            let ws = self.sheet(sheet)?;
             for (row, col, input) in cells {
-                let cand =
-                    input_to_cell_typed(input, ws.cell(*row, *col), &locale, wb.date1904, now).0;
-                let value = cand.map_or(CellValue::Empty, |c| {
-                    if c.formula.is_some() {
-                        CellValue::Empty
-                    } else {
-                        c.value
-                    }
-                });
-                if input.starts_with('=') {
-                    continue;
-                }
-                if let Err(r) = bo_sheet::validation::check(
-                    wb,
-                    sheet,
-                    *row,
-                    *col,
-                    &value,
-                    &locale,
-                    self.live.now(),
-                ) {
+                if let Some(r) = self.refusal(sheet, *row, *col, input)? {
                     if r.blocks() {
                         return Ok(Some(r));
                     }

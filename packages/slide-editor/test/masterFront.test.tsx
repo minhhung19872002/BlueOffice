@@ -26,25 +26,25 @@ const pick = (name: string) =>
   fireEvent.mouseDown(screen.getByRole('tab', { name }), { button: 0 });
 
 describe('the tab of a master view', () => {
-  it.each(['slideMaster', 'pageMaster'])('%s comes to the front and goes back', (master) => {
+  it.each(['slideMaster', 'pageMaster'])('%s comes to the front and goes to Home', (master) => {
     const { rerender } = render(<Editor master={null} />);
     pick('view');
     expect(inFront()).toBe('view');
     rerender(<Editor master={master} />);
     expect(inFront()).toBe(master);
     rerender(<Editor master={null} />);
-    expect(inFront()).toBe('view');
+    expect(inFront()).toBe('home');
   });
 
   it('leaves the tab picked in the master view, and comes to the front again the next time', () => {
     const { rerender } = render(<Editor master={null} />);
     pick('view');
     rerender(<Editor master="slideMaster" />);
-    pick('home');
+    pick('view');
     rerender(<Editor master="slideMaster" />);
-    expect(inFront()).toBe('home');
+    expect(inFront()).toBe('view');
     rerender(<Editor master={null} />);
-    expect(inFront()).toBe('home');
+    expect(inFront()).toBe('view');
     rerender(<Editor master="slideMaster" />);
     expect(inFront()).toBe('slideMaster');
   });

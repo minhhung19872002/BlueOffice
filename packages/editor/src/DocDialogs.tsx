@@ -9,7 +9,6 @@ import type {
   NotePos,
   NoteRestart,
   PageSetupSpec,
-  DocPasteMode,
   SectionState,
 } from '@blueoffice/platform';
 import { Dialog } from '@blueoffice/ui';
@@ -24,6 +23,21 @@ export const PAPER: Record<string, [number, number]> = {
   a5: [8391, 11906],
   letter: [12240, 15840],
   legal: [12240, 20160],
+  a3: [16838, 23811],
+  a6: [5953, 8391],
+  b4: [14570, 20636],
+  b5: [10318, 14570],
+  executive: [10440, 15120],
+  tabloid: [15840, 24480],
+  statement: [7920, 12240],
+  folio: [12240, 18720],
+  postcard: [5669, 8391],
+  envelope10: [5940, 13680],
+  envelopeMonarch: [5580, 10800],
+  envelopeDL: [6236, 12472],
+  envelopeC5: [9184, 12983],
+  envelopeC6: [6463, 9184],
+  envelopeB5: [9978, 14173],
 };
 
 /** Margin presets (twips: top, bottom, left, right). */
@@ -99,185 +113,6 @@ export function Length({
       />
       <span className={styles.unit}>{u.label}</span>
     </label>
-  );
-}
-
-/** Paste Special: formatted (keep / merge) or unformatted text. */
-/**
- * Insert › Link (Ctrl+K): the address and the text to display; the selected text is linked
- * as it is when the display box is left empty (§17.16.22 hyperlink).
- */
-export function LinkDialog({
-  current,
-  onApply,
-  onRemove,
-  onClose,
-}: {
-  /** Target of the link at the caret, if any. */
-  current?: string;
-  onApply: (target: string, display: string) => void;
-  onRemove: () => void;
-  onClose: () => void;
-}) {
-  const { t } = useTranslation();
-  const [target, setTarget] = useState(current ?? '');
-  const [display, setDisplay] = useState('');
-  const address = target.trim();
-  // A bare address gets a scheme: an e-mail address `mailto:`, anything else `https://`.
-  const href =
-    !address || /^[a-z][\w+.-]*:|^#/i.test(address)
-      ? address
-      : /^[^@\s/]+@[^@\s/]+\.[^@\s/]+$/.test(address)
-        ? `mailto:${address}`
-        : `https://${address}`;
-  return (
-    <Dialog
-      open
-      onOpenChange={(o) => !o && onClose()}
-      title={t('docLink.title')}
-      testId="doc-link-dialog"
-      footer={
-        <>
-          {current && (
-            <button
-              type="button"
-              className={styles.dialogButton}
-              data-testid="doc-link-remove"
-              onClick={onRemove}
-            >
-              {t('docLink.remove')}
-            </button>
-          )}
-          <button type="button" className={styles.dialogButton} onClick={onClose}>
-            {t('security.cancel')}
-          </button>
-          <button
-            type="submit"
-            form="doc-link-form"
-            className={styles.dialogPrimary}
-            data-testid="doc-link-ok"
-            disabled={!href}
-          >
-            {t('docLink.ok')}
-          </button>
-        </>
-      }
-    >
-      <form
-        id="doc-link-form"
-        className={styles.fieldset}
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (href) onApply(href, display);
-        }}
-      >
-        <label>
-          {t('docLink.display')}
-          <input
-            data-testid="doc-link-display"
-            value={display}
-            placeholder={t('docLink.displayPlaceholder')}
-            onChange={(e) => setDisplay(e.target.value)}
-          />
-        </label>
-        <label>
-          {t('docLink.address')}
-          <input
-            data-testid="doc-link-address"
-            value={target}
-            autoFocus
-            placeholder="https://"
-            onChange={(e) => setTarget(e.target.value)}
-          />
-        </label>
-      </form>
-    </Dialog>
-  );
-}
-
-export function PasteSpecialDialog({
-  available,
-  onPaste,
-  onClose,
-}: {
-  /** What the clipboard holds. */
-  available: { html: boolean; text: boolean };
-  onPaste: (mode: DocPasteMode) => void;
-  onClose: () => void;
-}) {
-  const { t } = useTranslation();
-  const [as, setAs] = useState<'html' | 'text'>(available.html ? 'html' : 'text');
-  const [keep, setKeep] = useState<'keep' | 'merge'>('keep');
-  return (
-    <Dialog
-      open
-      onOpenChange={(o) => !o && onClose()}
-      title={t('paste.title')}
-      testId="paste-special"
-      footer={
-        <>
-          <button type="button" className={styles.dialogButton} onClick={onClose}>
-            {t('security.cancel')}
-          </button>
-          <button
-            type="button"
-            className={styles.dialogPrimary}
-            data-testid="paste-special-ok"
-            disabled={!available.html && !available.text}
-            onClick={() => onPaste(as === 'text' ? 'text' : keep)}
-          >
-            {t('paste.ok')}
-          </button>
-        </>
-      }
-    >
-      <fieldset className={styles.fieldset}>
-        <legend>{t('paste.as')}</legend>
-        <label>
-          <input
-            type="radio"
-            name="as"
-            disabled={!available.html}
-            checked={as === 'html'}
-            onChange={() => setAs('html')}
-          />{' '}
-          {t('paste.html')}
-        </label>
-        <label>
-          <input
-            type="radio"
-            name="as"
-            data-testid="paste-as-text"
-            checked={as === 'text'}
-            onChange={() => setAs('text')}
-          />{' '}
-          {t('paste.text')}
-        </label>
-      </fieldset>
-      <fieldset className={styles.fieldset} disabled={as === 'text'}>
-        <legend>{t('paste.formatting')}</legend>
-        <label>
-          <input
-            type="radio"
-            name="keep"
-            checked={keep === 'keep'}
-            onChange={() => setKeep('keep')}
-          />{' '}
-          {t('paste.keep')}
-        </label>
-        <label>
-          <input
-            type="radio"
-            name="keep"
-            data-testid="paste-merge"
-            checked={keep === 'merge'}
-            onChange={() => setKeep('merge')}
-          />{' '}
-          {t('paste.merge')}
-        </label>
-      </fieldset>
-      {!available.html && !available.text && <div className={styles.hint}>{t('paste.empty')}</div>}
-    </Dialog>
   );
 }
 

@@ -1,5 +1,6 @@
 import { drawRuleMarks } from './ruleMarks';
 import './document-view.css';
+import { onTextScaleChange } from '@blueoffice/platform';
 import type {
   CaretRect,
   DocInfo,
@@ -12,7 +13,7 @@ import type {
   SelRect,
 } from '@blueoffice/platform';
 import { ImeInput, type ImeEvent } from './ime';
-import { GlyphStore, ImageStore, PX_PER_PT, renderPage } from './renderer';
+import { GlyphStore, ImageStore, pxPerPt, renderPage } from './renderer';
 import { drawMarkup, type MarkupSelect } from './markup';
 import { drawFormattingMarks } from './marks';
 import { DocMirror, type MirrorLabels } from './a11y';
@@ -203,6 +204,7 @@ export class DocumentView {
   private zoomValue = 1;
   private frame = 0;
   private dprMedia: MediaQueryList | null = null;
+  private readonly offTextScale: () => void;
   private currentPage = -1;
   /** The page last named to `onPageChange`. */
   private namedPage = -1;
@@ -253,6 +255,7 @@ export class DocumentView {
     window.addEventListener('mouseup', this.onMouseUp);
     window.addEventListener('resize', this.schedule);
     this.watchDpr();
+    this.offTextScale = onTextScaleChange(this.onTextScale);
   }
 
   get zoom(): number {
@@ -306,7 +309,7 @@ export class DocumentView {
     const page = info.pages[0]?.width;
     if (this.opts.fitNarrow && this.zoomValue === 1 && page) {
       const room = this.scroller.clientWidth - 2 * this.opts.pageGap - 16;
-      if (room > 0 && page * PX_PER_PT > room) this.fitWidth();
+      if (room > 0 && page * pxPerPt() > room) this.fitWidth();
     }
   }
 
@@ -367,7 +370,7 @@ export class DocumentView {
     this.caret = caret;
     this.lastRects = rects;
     for (const s of this.slots) s.overlay.replaceChildren();
-    const k = PX_PER_PT * this.zoomValue;
+    const k = this.pxPerPoint;
     this.drawSpeechMarks(k);
     this.drawFindMarks(k);
     this.drawRegionMarks(k);
@@ -439,7 +442,7 @@ export class DocumentView {
     const c = this.caret;
     const slot = c && this.slots[c.page];
     if (c && slot) {
-      const k = PX_PER_PT * this.zoomValue;
+      const k = this.pxPerPoint;
       const y = this.content.offsetTop + slot.el.offsetTop + c.y * k - this.scroller.scrollTop;
       if (y + c.h * k > 0 && y < this.scroller.clientHeight) page = c.page;
     }
@@ -701,7 +704,7 @@ export class DocumentView {
     const r = word[0];
     const slot = r && this.slots[r.page];
     if (!follow || !r || !slot) return;
-    const k = PX_PER_PT * this.zoomValue;
+    const k = this.pxPerPoint;
     const y = this.content.offsetTop + slot.el.offsetTop + r.y * k;
     const h = r.h * k;
     const st = this.scroller.scrollTop;
@@ -847,7 +850,7 @@ export class DocumentView {
 
   /** Page and point (points) under the pointer, of the nearest page beside them. */
   pointAt(e: { clientX: number; clientY: number }): { page: number; x: number; y: number } | null {
-    const k = PX_PER_PT * this.zoomValue;
+    const k = this.pxPerPoint;
     let best: { page: number; x: number; y: number; d: number } | null = null;
     this.slots.forEach((s, i) => {
       const r = s.el.getBoundingClientRect();
@@ -936,7 +939,7 @@ export class DocumentView {
   /** Width available to a web layout page, in points at the current zoom. */
   contentWidthPt(): number {
     // Room for a vertical scroll bar that the reflowed text may bring.
-    return Math.max(1, this.scroller.clientWidth - 20) / (PX_PER_PT * this.zoomValue);
+    return Math.max(1, this.scroller.clientWidth - 20) / this.pxPerPoint;
   }
 
   /** Number of pages shown. */
@@ -966,16 +969,22 @@ export class DocumentView {
   setZoom(z: number): void {
     const next = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(z * 100) / 100));
     if (next === this.zoomValue) return;
-    // Keep the point at the viewport centre stable.
+    this.relayoutSlots(() => {
+      this.zoomValue = next;
+    });
+    this.opts.onZoomChange?.(next);
+    this.schedule();
+  }
+
+  /** Size the pages anew (after `change`), the point at the viewport centre kept in place. */
+  private relayoutSlots(change?: () => void): void {
     const cy =
       (this.scroller.scrollTop + this.scroller.clientHeight / 2) /
       Math.max(1, this.content.scrollHeight);
-    this.zoomValue = next;
+    change?.();
     this.layoutSlots();
     this.scroller.scrollTop = cy * this.content.scrollHeight - this.scroller.clientHeight / 2;
     this.redrawSelection();
-    this.opts.onZoomChange?.(next);
-    this.schedule();
   }
 
   /** Pages side by side in print layout (View › Multiple Pages); 1 = one column. */
@@ -1002,8 +1011,8 @@ export class DocumentView {
     this.content.style.alignItems = this.across > 1 ? 'flex-start' : 'center';
     const w = page.width + (this.slots[0]?.markupWidth ?? 0);
     const byWidth =
-      (this.scroller.clientWidth - (this.across + 1) * gap - 16) / (this.across * w * PX_PER_PT);
-    const byHeight = (this.scroller.clientHeight - 2 * gap) / (page.height * PX_PER_PT);
+      (this.scroller.clientWidth - (this.across + 1) * gap - 16) / (this.across * w * pxPerPt());
+    const byHeight = (this.scroller.clientHeight - 2 * gap) / (page.height * pxPerPt());
     this.setZoom(Math.min(byWidth, byHeight));
     this.slots[Math.max(0, this.currentPage)]?.el.scrollIntoView({ block: 'start' });
   }
@@ -1027,7 +1036,7 @@ export class DocumentView {
     this.content.style.padding = on ? `${this.opts.pageGap}px` : `${this.opts.pageGap}px 0`;
     if (on) {
       this.setZoom(
-        (this.scroller.clientHeight - 2 * this.opts.pageGap - 16) / (page.height * PX_PER_PT),
+        (this.scroller.clientHeight - 2 * this.opts.pageGap - 16) / (page.height * pxPerPt()),
       );
     }
     this.slots[Math.max(0, this.currentPage)]?.el.scrollIntoView({
@@ -1050,12 +1059,12 @@ export class DocumentView {
       this.content.style.alignItems = 'center';
     }
     const w = page + (this.slots[0]?.markupWidth ?? 0);
-    this.setZoom((this.scroller.clientWidth - 2 * this.opts.pageGap - 16) / (w * PX_PER_PT));
+    this.setZoom((this.scroller.clientWidth - 2 * this.opts.pageGap - 16) / (w * pxPerPt()));
   }
 
   /** Screen pixels per point. */
   get pxPerPoint(): number {
-    return PX_PER_PT * this.zoomValue;
+    return pxPerPt() * this.zoomValue;
   }
 
   /** Screen rectangle of a page (CSS pixels), or null when it does not exist. */
@@ -1094,7 +1103,7 @@ export class DocumentView {
     const vh = this.scroller.clientHeight;
     const own = caret && this.slots[caret.page];
     if (!caret || !own || vh <= 0 || this.sideways) return null;
-    const k = PX_PER_PT * this.zoomValue;
+    const k = this.pxPerPoint;
     const line = caret.h * k;
     const step = Math.max(vh - line, vh / 2) * (down ? 1 : -1);
     const top = this.scroller.scrollTop;
@@ -1138,6 +1147,7 @@ export class DocumentView {
     window.removeEventListener('resize', this.schedule);
     window.removeEventListener('mousemove', this.onMouseMove);
     window.removeEventListener('mouseup', this.onMouseUp);
+    this.offTextScale();
     this.ime.dispose();
     this.a11y.dispose();
     this.scroller.remove();
@@ -1156,6 +1166,12 @@ export class DocumentView {
 
   private onDprChange = () => {
     this.watchDpr();
+    this.schedule();
+  };
+
+  /** The system's text size changed: the pages keep their size on screen. */
+  private onTextScale = () => {
+    this.relayoutSlots();
     this.schedule();
   };
 
@@ -1191,10 +1207,10 @@ export class DocumentView {
       if (!slot) return;
       // Keep CSS dimensions fractional. Rounding here and again for the backing store can
       // scale the rendered page by more than a physical pixel at fractional DPI/zoom.
-      slot.el.style.width = `${p.width * PX_PER_PT * this.zoomValue}px`;
-      slot.el.style.height = `${p.height * PX_PER_PT * this.zoomValue}px`;
+      slot.el.style.width = `${p.width * this.pxPerPoint}px`;
+      slot.el.style.height = `${p.height * this.pxPerPoint}px`;
       // The view's page grows by its markup area (the page itself keeps its size).
-      slot.el.style.marginRight = `${Math.round(slot.markupWidth * PX_PER_PT * this.zoomValue)}px`;
+      slot.el.style.marginRight = `${Math.round(slot.markupWidth * this.pxPerPoint)}px`;
       this.paintGrid(slot.overlay);
     });
   }
@@ -1217,7 +1233,7 @@ export class DocumentView {
       return;
     }
     // A 0.125-inch (9 pt) pitch, the default drawing grid of word processors.
-    const pitch = GRID_PITCH_PT * PX_PER_PT * this.zoomValue;
+    const pitch = GRID_PITCH_PT * this.pxPerPoint;
     const line = 'rgba(80,120,170,.22)';
     overlay.style.backgroundImage = `linear-gradient(to bottom, ${line} 1px, transparent 1px), linear-gradient(to right, ${line} 1px, transparent 1px)`;
     overlay.style.backgroundSize = `${pitch}px ${pitch}px`;
@@ -1298,7 +1314,7 @@ export class DocumentView {
     slot.el.dataset.markup = width > 0 ? 'true' : 'false';
     const draw = () =>
       drawMarkup(slot.markup, markup, {
-        k: PX_PER_PT * this.zoomValue,
+        k: this.pxPerPoint,
         pageWidth: w,
         pageHeight: h,
         label: this.opts.markupLabel,
@@ -1348,7 +1364,7 @@ export class DocumentView {
       }
     });
     const dpr = window.devicePixelRatio || 1;
-    const key = `${this.zoomValue}@${dpr}`;
+    const key = `${this.pxPerPoint}@${dpr}`;
     await Promise.all(
       Array.from({ length: to - from + 1 }, (_, k) => from + k).map(async (i) => {
         const slot = this.slots[i];
@@ -1364,11 +1380,11 @@ export class DocumentView {
           if (
             this.lists.get(i) !== request ||
             this.slots[i] !== slot ||
-            key !== `${this.zoomValue}@${window.devicePixelRatio || 1}` ||
+            key !== `${this.pxPerPoint}@${window.devicePixelRatio || 1}` ||
             slot.renderedAt === key
           )
             return;
-          const scale = PX_PER_PT * this.zoomValue * dpr;
+          const scale = this.pxPerPoint * dpr;
           // Formatting marks are painted over the image by this view, outside the native
           // display list: with marks shown (now or before) the page is drawn in full.
           const marks = list.marks?.length ?? 0;
@@ -1389,7 +1405,7 @@ export class DocumentView {
           if (
             this.lists.get(i) !== request ||
             this.slots[i] !== slot ||
-            key !== `${this.zoomValue}@${window.devicePixelRatio || 1}` ||
+            key !== `${this.pxPerPoint}@${window.devicePixelRatio || 1}` ||
             slot.renderedAt === key
           )
             return;

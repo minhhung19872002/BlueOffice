@@ -17,6 +17,7 @@ use crate::{OdfError, Result, MIME_ODP};
 use std::collections::HashMap;
 
 const XLINK: &str = "http://www.w3.org/1999/xlink";
+const SCRIPT: &str = "urn:oasis:names:tc:opendocument:xmlns:script:1.0";
 /// Shapes kept per slide.
 const MAX_SHAPES: usize = 4096;
 /// Style inheritance followed at most this deep.
@@ -267,6 +268,12 @@ pub struct OdpShape {
     /// The groups around the shape (§10.3.15 `draw:g`), outermost first, by a number of their
     /// own on the slide. The shapes of a group follow each other.
     pub group: Vec<u32>,
+    /// Address a click leads to (`xlink:href` of a §10.9.2 `presentation:event-listener` or a
+    /// §10.4.12 `draw:a`); `#` and the name of a page in this file.
+    pub link: Option<String>,
+    /// What else a click does in the show: `presentation:action` of the listener (`next-page`,
+    /// `previous-page`, `first-page`, `last-page`, `last-visited-page`, `stop`).
+    pub action: Option<String>,
 }
 
 /// One sub-path set of an enhanced path, ended by `N` (§19.145 `draw:enhanced-path`).
@@ -1301,7 +1308,12 @@ pub(crate) fn transform(t: &str) -> (f64, Option<(i64, i64)>) {
     (angle, tr)
 }
 
+/// Most table cells of a deck made by repeating one, a long text counted as several.
+const MAX_REPEATED: usize = 500_000;
+
 struct Ctx<'a> {
+    /// What is left of [`MAX_REPEATED`].
+    repeats: std::cell::Cell<usize>,
     styles: &'a Styles,
     pkg: &'a OdfPackage,
 }
@@ -1490,6 +1502,15 @@ impl Ctx<'_> {
                     for s in &mut out[first..] {
                         s.group.insert(0, id);
                     }
+                    // A click on the group is one on each of its shapes without one of its own.
+                    let (link, action) = click(e);
+                    clicked(&mut out[first..], link.as_ref(), action.as_ref());
+                }
+                // §10.4.12 draw:a around shapes.
+                "a" => {
+                    self.shapes_with_ids(e, out, ids, depth + 1);
+                    let href = e.attr(XLINK, "href").filter(|h| !h.trim().is_empty());
+                    clicked(&mut out[first..], href.map(str::to_owned).as_ref(), None);
                 }
                 "frame" | "rect" | "ellipse" | "circle" | "custom-shape" | "line" | "polygon" => {
                     if let Some(s) = self.shape(e, depth) {
@@ -1588,10 +1609,19 @@ impl Ctx<'_> {
                     &mut cell.paragraphs,
                     depth + 1,
                 );
-                for _ in 0..n {
+                let runs = cell.paragraphs.iter().flat_map(|p| &p.runs);
+                let size = 1 + runs.map(|r| 1 + r.text.len() / 8).sum::<usize>();
+                for k in 0..n {
                     count += 1;
                     if count > MAX_CELLS {
                         break;
+                    }
+                    if k > 0 {
+                        let left = self.repeats.get().checked_sub(size);
+                        self.repeats.set(left.unwrap_or(0));
+                        if left.is_none() {
+                            break;
+                        }
                     }
                     row.cells.push(cell.clone());
                 }
@@ -1633,6 +1663,7 @@ impl Ctx<'_> {
             shadow: style.shadow.clone().flatten(),
             ..OdpShape::default()
         };
+        (s.link, s.action) = click(e);
         if s.class.as_deref() == Some("page") {
             return None;
         }
@@ -1756,6 +1787,52 @@ impl Ctx<'_> {
     }
 }
 
+/// Address and action of the click listener of a shape or group (§10.3.19
+/// `office:event-listeners`, §10.9.2 `presentation:event-listener`).
+fn click(e: &Element) -> (Option<String>, Option<String>) {
+    let listener = e.child(OFFICE, "event-listeners").and_then(|l| {
+        l.children_named(PRESENTATION, "event-listener")
+            // `dom:click`; older files write `click`.
+            .find(|l| {
+                l.attr(SCRIPT, "event-name")
+                    .is_some_and(|n| n.rsplit(':').next() == Some("click"))
+            })
+    });
+    let Some(l) = listener else {
+        return (None, None);
+    };
+    match l.attr(PRESENTATION, "action") {
+        Some("show") => (
+            l.attr(XLINK, "href")
+                .filter(|h| !h.trim().is_empty())
+                .map(str::to_owned),
+            None,
+        ),
+        Some(a) => (None, SHOW_ACTIONS.contains(&a).then(|| a.to_owned())),
+        None => (None, None),
+    }
+}
+
+/// Values of `presentation:action` that move through the show.
+const SHOW_ACTIONS: [&str; 6] = [
+    "next-page",
+    "previous-page",
+    "first-page",
+    "last-page",
+    "last-visited-page",
+    "stop",
+];
+
+/// Gives the shapes without a click of their own this one.
+fn clicked(shapes: &mut [OdpShape], link: Option<&String>, action: Option<&String>) {
+    for s in shapes {
+        if s.link.is_none() && s.action.is_none() {
+            s.link = link.cloned();
+            s.action = action.cloned();
+        }
+    }
+}
+
 /// The columns and rows of a table; they may sit in header / row groups (§9.1.11 – §9.1.13).
 fn walk<'a>(
     el: &'a Element,
@@ -1873,6 +1950,7 @@ pub fn read_odp_deck(bytes: &[u8]) -> Result<OdpDeck> {
         .and_then(|b| b.child(OFFICE, "presentation"))
         .ok_or_else(|| OdfError::Missing("office:body/office:presentation".into()))?;
     let ctx = Ctx {
+        repeats: std::cell::Cell::new(MAX_REPEATED),
         styles: &styles,
         pkg: &pkg,
     };

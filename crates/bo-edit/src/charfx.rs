@@ -12,6 +12,7 @@ use bo_model::run_fx::{
     EastAsianLayout, FxColor, FxFill, GradientStop, TextFill, TextGlow, TextOutline,
     TextReflection, TextShadow,
 };
+use bo_model::theme_color::ColorSpec;
 use bo_model::{Border, Color, HalfPoints, Raw, RunContent, RunProps, Twips};
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -251,9 +252,9 @@ impl CharAdvanced {
                 .map(|b| BorderSpec {
                     style: b.style.clone(),
                     size: b.size,
-                    color: b.color.map(Color::to_hex),
+                    color: ColorSpec::text(b.color, b.theme.as_ref()),
                 }),
-            shading: r.shading.map(Color::to_hex),
+            shading: ColorSpec::text(r.shading, r.shading_theme.as_ref()),
             combine: r
                 .east_asian
                 .as_ref()
@@ -267,7 +268,7 @@ impl CharAdvanced {
                 .underline
                 .filter(|u| *u != bo_model::Underline::None)
                 .map_or_else(String::new, |u| u.as_str().to_owned()),
-            underline_color: r.underline_color.map(Color::to_hex),
+            underline_color: ColorSpec::text(r.underline_color, r.underline_theme.as_ref()),
             double_strike: r.double_strike.unwrap_or(false),
             small_caps: r.small_caps.unwrap_or(false),
             all_caps: r.caps.unwrap_or(false),
@@ -403,7 +404,7 @@ impl CharAdvancedPatch {
             };
         }
         if let Some(c) = &self.underline_color {
-            r.underline_color = c.as_deref().and_then(Color::from_hex);
+            (r.underline_color, r.underline_theme) = ColorSpec::split(c.as_deref());
         }
         if let Some(v) = self.double_strike {
             r.double_strike = flag(v);
@@ -491,17 +492,21 @@ impl CharAdvancedPatch {
         }
         r.effects = (!fx.is_empty()).then(|| Box::new(fx));
         if let Some(b) = &self.border {
-            r.border = b.as_ref().map(|b| Border {
-                style: b.style.clone(),
-                size: b.size.clamp(2, 96),
-                color: b.color.as_deref().and_then(Color::from_hex),
-                space: 0,
-                shadow: false,
-                frame: false,
+            r.border = b.as_ref().map(|b| {
+                let (color, theme) = ColorSpec::split(b.color.as_deref());
+                Border {
+                    style: b.style.clone(),
+                    size: b.size.clamp(2, 96),
+                    color,
+                    theme,
+                    space: 0,
+                    shadow: false,
+                    frame: false,
+                }
             });
         }
         if let Some(s) = &self.shading {
-            r.shading = s.as_deref().and_then(Color::from_hex);
+            (r.shading, r.shading_theme) = ColorSpec::split(s.as_deref());
             r.shading_pattern = None;
         }
         if self.combine.is_some() || self.combine_brackets.is_some() {

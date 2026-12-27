@@ -1,3 +1,3 @@
-linux: test -p bo-engine --test region --test slide_equation --test object_contexts --lib -p bo-pptx --no-fail-fast
-web: lint
-web: e2e slide-equation.spec.ts region.spec.ts slide-object-tabs.spec.ts ribbon-context.spec.ts ui-language.spec.ts
+linux: test -p bo-engine --test slide_equation --test object_contexts --test slide_office_feel --lib --no-fail-fast
+windows: clippy -p bo-engine -p bo-wasm --all-targets --keep-going -- -D warnings
+web: e2e slide-equation.spec.ts

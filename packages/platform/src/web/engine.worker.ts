@@ -89,8 +89,11 @@ async function handle(req: EngineRequest): Promise<{ result: unknown; transfer?:
       return { result: JSON.parse(engine.slideCommand(req.json)) };
     case 'slideInsertPicture':
       return { result: JSON.parse(engine.slideInsertPicture(req.bytes, req.name)) };
+    case 'beginSave':
+      return { result: engine.beginSave() };
     case 'markSaved':
-      engine.markSaved();
+      if (req.save === undefined) engine.markSaved();
+      else engine.finishSave(req.save);
       return { result: null };
     case 'collabStart':
       return { result: JSON.parse(engine.collabStart(req.seed, req.clientId)) };

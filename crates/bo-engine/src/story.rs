@@ -87,6 +87,7 @@ fn story_doc(main: &Document, si: usize, blocks: Vec<Block>, top: Twips) -> Docu
         numbering: main.numbering.clone(),
         media: main.media.clone(),
         default_tab_stop: main.default_tab_stop,
+        theme_fonts: main.theme_fonts.clone(),
         ..Document::default()
     }
 }
@@ -476,7 +477,7 @@ impl Engine {
     }
 }
 
-/// A header/footer or note session records tracked changes like the main session
+/// A header/footer, note or text box session records tracked changes like the main session
 /// (ECMA-376 Part 1, §17.13.5 in header, footer and note parts): same mode, author
 /// and clock, revision ids above every id of the document.
 pub(crate) fn sync_tracking(sub: &mut Session, main: &Session) {
@@ -631,6 +632,10 @@ fn sub_command(
         Command::SetLink { target, display } => {
             s.set_link(target, display)?;
         }
+        // A place in the document is a paragraph of the main text: not from here.
+        Command::SetLinkWith(spec) if spec.heading.is_none() => {
+            s.set_link_with(spec)?;
+        }
         Command::ChangeCase { mode } => {
             s.change_case(*mode)?;
         }
@@ -643,6 +648,9 @@ fn sub_command(
             day_first,
         } => {
             s.sort_paragraphs_by(*descending, *by, *day_first)?;
+        }
+        Command::SortText(sort) => {
+            s.sort_text(sort)?;
         }
         Command::SelectSentence { page, x, y } => {
             if let Some(p) = nav::hit_test(layout, hit_page.unwrap_or(*page), *x, *y - dy) {

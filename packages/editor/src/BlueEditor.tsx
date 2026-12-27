@@ -7507,28 +7507,6 @@ function EditorInner({
               data-testid="document-view"
               data-marks={state.showMarks ? 'true' : undefined}
             />
-            {framesOn && draw.state.tool === 'select' && (
-              <TableFrames
-                workspace={workspace}
-                views={drawViews}
-                pageBox={pageBox}
-                caret={caretTable}
-                revision={state.layoutVersion}
-                movable={state.viewMode === 'print'}
-                query={queryCommand}
-                run={runInTable}
-              />
-            )}
-            {framesOn && state.edit?.math && pageBox && draw.state.tool === 'select' && (
-              <EquationFrame
-                box={pageBox}
-                math={state.edit.math}
-                equation={state.edit.equation}
-                run={runCommand}
-                onSave={() => void registry.execute('equation.save', store.getState())}
-                onDone={focusDoc}
-              />
-            )}
             {draw.layer}
             {splitOn && (
               <>
@@ -7575,6 +7553,29 @@ function EditorInner({
                   data-testid="document-view-split"
                 />
               </>
+            )}
+            {/* Over both panes. */}
+            {framesOn && draw.state.tool === 'select' && (
+              <TableFrames
+                workspace={workspace}
+                views={drawViews}
+                pageBox={pageBox}
+                caret={caretTable}
+                revision={state.layoutVersion}
+                movable={state.viewMode === 'print'}
+                query={queryCommand}
+                run={runInTable}
+              />
+            )}
+            {framesOn && state.edit?.math && pageBox && draw.state.tool === 'select' && (
+              <EquationFrame
+                box={pageBox}
+                math={state.edit.math}
+                equation={state.edit.equation}
+                run={runCommand}
+                onSave={() => void registry.execute('equation.save', store.getState())}
+                onDone={focusDoc}
+              />
             )}
             <TaskPaneHost
               layout={paneLayout}

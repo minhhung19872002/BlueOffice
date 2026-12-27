@@ -1835,10 +1835,13 @@ dòng (r14-11 65/67 dòng, r14-23 26/30 dòng, so theo chữ không tính dấu)
 
 1. **Dấu đầu dòng cao hơn chữ** (§17.3.1.33 spacing@line, 88 trường hợp, Times New Roman / Calibri 12 pt, Symbol, Courier New 20 pt, số
    20 pt): nâng dòng một lượng không đổi ở mọi giãn dòng từ 0,8 đến 3; trước đây lượng này bị nhân với giãn dòng.
-2. **Khoảng cách đoạn cạnh hình có chữ chảy quanh** (§20.4.2.17, 640 vị trí): trước chế độ 15, khoảng sau thuộc dòng cuối của đoạn:
-   hình bắt đầu trong khoảng đó đứng cạnh dòng ấy, và dòng cùng khoảng sau phải vừa trang. Hình của đoạn sau bắt đầu trong khoảng
-   giữa hai đoạn cũng bắt dòng cuối của đoạn trước: trước chế độ 15 cả khoảng, từ chế độ 15 chỉ phần khoảng trước vượt khoảng sau.
-   Chưa đo: hình bao sát (đa giác) và hình trên-và-dưới.
+2. **Khoảng cách đoạn và hình neo theo đoạn** (§20.4.2.11 positionV, §20.4.2.17, §20.4.2.19): gốc đo là cuối đoạn trên cộng khoảng sau của nó,
+   tức nằm trên phần khoảng trước vượt khoảng sau; trước đây ta đo từ dưới phần đó nên hình thấp hơn đúng bằng nó. Như nhau ở chế độ 14 và 15,
+   hình không bao, bao vuông, trên-và-dưới, trong ô bảng và đầu mục. Phần khoảng trước ấy thuộc dòng đầu của đoạn: hình chỉ chạm phần
+   này cũng đẩy hoặc thu hẹp dòng đầu, và dòng bị đẩy giữ nguyên khoảng ấy dưới hình. Trước chế độ 15, khoảng sau thuộc dòng cuối: hình bắt
+   đầu trong khoảng đó đứng cạnh dòng ấy, và dòng cùng khoảng sau phải vừa trang. Từ chế độ 15, hình có chữ chảy quanh không lên quá lề
+   trên. Trước chế độ 15, đoạn có "ngắt trang trước" giữ khoảng trước (trừ khoảng sau của đoạn trên) ở đầu trang.
+   Chưa làm: chữ trong ô bảng chưa chảy quanh hình neo trong ô. Hình bao sát (đa giác) mới đo một phần.
 3. **Chữ Đông Á không ghi ngôn ngữ** (§17.3.2.20 lang@eastAsia, 135 dấu, 5 tệp): không dấu nào bị giữ ở đầu hay cuối dòng.
 4. **Kerning** (§17.3.2.19 kern, 112 dòng, 7 phông, 28 pt): khi bật kerning, chữ ghép dấu của Cambria được tách như phông quy định nên "Yế"
    kern như "Ye"; khi bật chữ ghép (`w14:ligatures`), bảng `kern` cũ không còn tác dụng ở phông không kern chữ Latinh qua GPOS (Tahoma). Ứng dụng trình chiếu

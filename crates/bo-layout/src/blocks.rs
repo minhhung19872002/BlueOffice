@@ -1169,6 +1169,9 @@ fn stack_blocks_impl(
                     pb
                 };
                 let mut before = pb.space_before;
+                // Objects are placed from the top of the space before that exceeds the space
+                // after above (measured in table cells, layout round 19).
+                let mut lead = before;
                 let spacing_prev = group
                     .as_ref()
                     .map(|(_, previous)| previous)
@@ -1184,6 +1187,7 @@ fn stack_blocks_impl(
                             after = 0.0;
                         }
                     }
+                    lead = (before - *pa).max(0.0);
                     before = if group.is_some() {
                         crate::flow::collapse_spacing(&mut frame_offset, *pa, after, before)
                     } else {
@@ -1262,9 +1266,8 @@ fn stack_blocks_impl(
                         open = Some((d.clone(), y));
                     }
                 }
-                let _ = y0;
                 for f in pb.floats {
-                    st.floats.push((y0, f));
+                    st.floats.push((y0 - lead, f));
                 }
                 if !hidden {
                     y += pb.space_after;

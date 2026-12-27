@@ -783,9 +783,6 @@ fn parse_number(s: &str, locale: &Locale) -> Option<f64> {
 /// CSV.
 const MAX_CSV_CELLS: u64 = 64_000_000;
 
-/// A workbook read from file bytes of any spreadsheet format BlueSheet opens (.csv, .xls,
-/// .xlsb, .ods, .xlsx/.xlsm, .slk, .dif, .prn, .dbf); `name` gives the extension where
-/// the bytes do not.
 /// CSV text as the region writes it: its list separator between the fields, its decimal sign.
 fn csv_options(locale: &Locale) -> bo_xlsx::CsvOptions {
     let base = if locale.decimal == ',' {
@@ -800,6 +797,9 @@ fn csv_options(locale: &Locale) -> bo_xlsx::CsvOptions {
     }
 }
 
+/// A workbook read from file bytes of any spreadsheet format BlueSheet opens (.csv, .xls,
+/// .xlsb, .ods, .xlsx/.xlsm, .slk, .dif, .prn, .dbf); `name` gives the extension where
+/// the bytes do not.
 pub(crate) fn read_workbook_bytes(bytes: &[u8], name: &str, locale: &Locale) -> Result<Workbook> {
     read_workbook_and_losses(bytes, name, locale).map(|r| r.0)
 }

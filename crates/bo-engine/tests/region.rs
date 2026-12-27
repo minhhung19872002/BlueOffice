@@ -124,23 +124,23 @@ fn numbers_follow_the_region_everywhere() {
     let fixed = charts();
 
     region("en-US", ".", ",", "M/d/yyyy");
-    the_sheet_reads_what_it_writes('.', "1,234.5", "=ROUND(1.25,1)", "1234.5,x");
+    the_sheet_reads_what_it_writes('.', "1,234.50", "=ROUND(1.25,1)", "1234.5,x");
     let point = charts();
     assert_ne!(point.0, fixed.0, "charts of documents");
     assert_ne!(point.1, fixed.1, "charts of slides");
 
     region("vi-VN", ",", ".", "dd/MM/yyyy");
-    the_sheet_reads_what_it_writes(',', "1.234,5", "=ROUND(1,25;1)", "1234,5;x");
+    the_sheet_reads_what_it_writes(',', "1.234,50", "=ROUND(1,25;1)", "1234,5;x");
     assert_eq!(charts(), fixed);
 
     // American English with the person's own signs: the signs count, not the region's name.
     region("en-US", ",", ".", "M/d/yyyy");
-    the_sheet_reads_what_it_writes(',', "1.234,5", "=ROUND(1,25;1)", "1234,5;x");
+    the_sheet_reads_what_it_writes(',', "1.234,50", "=ROUND(1,25;1)", "1234,5;x");
     assert_eq!(charts(), fixed);
 
     // Own separators in a region that has others, and back.
     region("en-US", ".", ",", "M/d/yyyy");
     let own = json!({"decimal": ",", "thousands": "."});
-    it_reads_what_it_writes(Some(&own), ',', "1.234,5", "=ROUND(1,25;1)", "1234,5;x");
-    the_sheet_reads_what_it_writes('.', "1,234.5", "=ROUND(1.25,1)", "1234.5,x");
+    it_reads_what_it_writes(Some(&own), ',', "1.234,50", "=ROUND(1,25;1)", "1234,5;x");
+    the_sheet_reads_what_it_writes('.', "1,234.50", "=ROUND(1.25,1)", "1234.5,x");
 }

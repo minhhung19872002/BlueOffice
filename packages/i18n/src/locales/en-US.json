@@ -13578,6 +13578,7 @@
     "themeFiles": "Theme files (*.thmx)"
   },
   "pdfPanels": {
+    "options": "Options",
     "describe": "Edit Description",
     "delete": "Delete",
     "layers": "Layers",
@@ -22840,6 +22841,26 @@
     "fixed": "The certificate that opened this file does not allow changing its protection.",
     "method": "Certificate Security"
   },
+  "pdfLayers36": {
+    "all": "List Layers for All Pages",
+    "page": "List Layers for Visible Page",
+    "reset": "Reset to Initial Visibility",
+    "expand": "Expand All",
+    "collapse": "Collapse All",
+    "print": "Apply Print Overrides",
+    "export": "Apply Export Overrides",
+    "show": "Apply Layer Overrides",
+    "merge": "Merge Layers...",
+    "flatten": "Flatten Layers",
+    "delete": "Delete Layer",
+    "props": "Layer Properties...",
+    "mergeTitle": "Merge Layers",
+    "mergeLine": "Move everything on “{{name}}” to:",
+    "propsTitle": "Layer Properties",
+    "name": "Layer Name:",
+    "starts": "Shown when the document opens",
+    "locked": "Locked: it cannot be shown or hidden in the panel"
+  },
   "pdfPolicies36": {
     "title": "Manage Security Policies",
     "policies": "Policies:",
@@ -22878,6 +22899,19 @@
     "name": "Scan",
     "none": "No scanner was found. Check that it is connected, switched on and set up in Windows.",
     "unread": "A scanned picture could not be read and was left out."
+  },
+  "pdfTypes36": {
+    "title": "Attachment Settings",
+    "extension": "File extension:",
+    "add": "Add",
+    "type": "File Extension",
+    "what": "Strategy",
+    "settings": "For the chosen type",
+    "ask": "Ask me before opening file attachments of this type",
+    "always": "Always allow opening file attachments of this type",
+    "never": "Never allow opening file attachments of this type",
+    "onlySaved": "Programs, scripts and unknown types are never opened from a document, only saved.",
+    "refused": "Attachments of this type are not opened (options of the Attachments panel). You can save it."
   },
   "pdfSound36": {
     "title": "Damaged Last Save",

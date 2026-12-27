@@ -547,6 +547,8 @@ pub struct EditorWindow {
     pub(crate) ask_put29: crate::editor_ask29::Ask29,
     pub(crate) policies36: crate::editor_policies36::Policies36,
     pub(crate) scan36: crate::editor_scan36::Scan36,
+    /// The types of attachments were read (`editor_types36`).
+    pub(crate) types_read36: bool,
     /// Password Protection permissions: print, copy, change, comment.
     pub(crate) perm8: (bool, bool, bool, bool),
     /// The Format pane shows a comment tool's properties (asked for with `cmt8.props`).
@@ -679,6 +681,7 @@ impl EditorWindow {
             ask_put29: crate::editor_ask29::Ask29::default(),
             policies36: crate::editor_policies36::Policies36::default(),
             scan36: crate::editor_scan36::Scan36::default(),
+            types_read36: false,
             perm8: (true, true, true, true),
             comment_pane8: false,
             format_open8: false,
@@ -733,6 +736,7 @@ impl EditorWindow {
 
     /// Open `doc` named `name` in a new tab.
     pub fn open(&mut self, doc: PdfDocument, name: &str, path: Option<std::path::PathBuf>) {
+        self.load_types36();
         // The portfolio of the tab left waits with the others.
         self.keep_folio29();
         self.r.open(doc, name, path);
@@ -1406,6 +1410,7 @@ impl EditorWindow {
             || self.share11_command(cmd)
             || self.edit10_command(cmd)
             || self.scan36_command(cmd)
+            || self.layers36_command(cmd)
             || self.org9_command(cmd)
             || self.combine9_command(cmd)
             || self.folio29_command(cmd)

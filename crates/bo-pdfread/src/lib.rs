@@ -68,6 +68,7 @@ mod forms11;
 mod function;
 mod image;
 mod interp;
+mod layers36;
 mod layout20;
 mod lexer;
 mod links_edit;
@@ -166,6 +167,7 @@ pub use forms11::{
     SignatureInk,
 };
 pub use image::Image;
+pub use layers36::{LayerInfo, LayerStates};
 pub use links_edit::{find_web_addresses, FoundLink};
 pub use markup::{Markup, MarkupKind};
 pub use media_edit::ShapeKind;

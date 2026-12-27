@@ -23,6 +23,11 @@ pub(crate) enum Dlg36 {
     Password,
     /// More pages from the scanner (`editor_scan36`).
     Scan,
+    /// Merge this layer into another, and what it is (`editor_layers36`).
+    MergeLayer(usize),
+    Layer(usize),
+    /// Which types of attachments are opened (`editor_types36`).
+    Types,
 }
 
 /// What a password policy does.
@@ -604,9 +609,14 @@ impl EditorWindow {
             (Dlg36::Name, "ok") => self.name_ok36(),
             (Dlg36::Password, "ok") => self.plan_ok36(),
             (Dlg36::Scan, _) => self.scan36_button(id),
+            (Dlg36::MergeLayer(_) | Dlg36::Layer(_), "ok") => self.layers36_ok(what),
+            (Dlg36::Types, "row") => {}
+            (Dlg36::Types, "ask" | "always" | "never" | "add" | "remove") => {
+                self.types36_button(id)
+            }
             (_, "cancel") => {
                 self.form8.pop();
-                if what != Dlg36::Policies {
+                if matches!(what, Dlg36::Name | Dlg36::Password) {
                     self.policies36.draft = None;
                 }
             }

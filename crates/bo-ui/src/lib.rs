@@ -117,6 +117,7 @@ mod editor_index29;
 mod editor_index30;
 mod editor_join8;
 mod editor_layer34;
+mod editor_layers36;
 mod editor_look18;
 mod editor_marks27;
 mod editor_measure12;
@@ -183,6 +184,7 @@ mod editor_tools;
 mod editor_tools_tests;
 mod editor_trans7;
 mod editor_tree20;
+mod editor_types36;
 mod editor_typewriter;
 #[cfg(test)]
 mod editor_typing31_tests;

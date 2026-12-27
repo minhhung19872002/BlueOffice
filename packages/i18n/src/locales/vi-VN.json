@@ -13578,6 +13578,7 @@
     "themeFiles": "Tệp chủ đề (*.thmx)"
   },
   "pdfPanels": {
+    "options": "Tuỳ chọn",
     "describe": "Sửa mô tả",
     "delete": "Xoá",
     "layers": "Lớp",
@@ -22840,6 +22841,26 @@
     "fixed": "Chứng thư dùng để mở tệp này không cho phép đổi cách bảo vệ.",
     "method": "Bảo mật bằng chứng thư"
   },
+  "pdfLayers36": {
+    "all": "Liệt kê lớp của mọi trang",
+    "page": "Liệt kê lớp của trang đang xem",
+    "reset": "Trở lại trạng thái hiện ban đầu",
+    "expand": "Mở rộng tất cả",
+    "collapse": "Thu gọn tất cả",
+    "print": "Áp dụng trạng thái khi in",
+    "export": "Áp dụng trạng thái khi xuất",
+    "show": "Hiện mọi lớp",
+    "merge": "Gộp lớp...",
+    "flatten": "Làm phẳng các lớp",
+    "delete": "Xoá lớp",
+    "props": "Thuộc tính lớp...",
+    "mergeTitle": "Gộp lớp",
+    "mergeLine": "Chuyển mọi thứ trên “{{name}}” sang:",
+    "propsTitle": "Thuộc tính lớp",
+    "name": "Tên lớp:",
+    "starts": "Hiện khi mở tài liệu",
+    "locked": "Khoá: không ẩn hay hiện được trong ngăn này"
+  },
   "pdfPolicies36": {
     "title": "Quản lý chính sách bảo mật",
     "policies": "Chính sách:",
@@ -22878,6 +22899,19 @@
     "name": "Bản quét",
     "none": "Không tìm thấy máy quét. Hãy kiểm tra máy đã nối, đã bật và đã cài trong Windows.",
     "unread": "Có một ảnh quét không đọc được nên đã bỏ qua."
+  },
+  "pdfTypes36": {
+    "title": "Thiết đặt tệp đính kèm",
+    "extension": "Phần mở rộng:",
+    "add": "Thêm",
+    "type": "Phần mở rộng",
+    "what": "Cách xử lý",
+    "settings": "Với loại đang chọn",
+    "ask": "Hỏi trước khi mở tệp đính kèm loại này",
+    "always": "Luôn cho mở tệp đính kèm loại này",
+    "never": "Không bao giờ mở tệp đính kèm loại này",
+    "onlySaved": "Chương trình, kịch bản và loại không rõ không bao giờ được mở từ tài liệu, chỉ được lưu ra.",
+    "refused": "Loại tệp đính kèm này không được mở (tuỳ chọn của ngăn Tệp đính kèm). Bạn có thể lưu nó."
   },
   "pdfSound36": {
     "title": "Lần lưu cuối bị hỏng",

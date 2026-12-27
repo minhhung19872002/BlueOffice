@@ -298,7 +298,7 @@ pub fn print(
         let info = DOCINFOW {
             cbSize: std::mem::size_of::<DOCINFOW>() as i32,
             lpszDocName: title.as_ptr(),
-            lpszOutput: output.as_ref().map_or(std::ptr::null(), |o| o.as_ptr()),
+            lpszOutput: output.as_ref().map_or(std::ptr::null(), Vec::as_ptr),
             ..Default::default()
         };
         if StartDocW(hdc, &raw const info) <= 0 {
@@ -355,7 +355,7 @@ unsafe fn page(
         if sheet.rgba.len() != w * h * 4 || w == 0 || h == 0 {
             return Err("a sheet could not be drawn".into());
         }
-        for px in sheet.rgba.chunks_exact_mut(4) {
+        for px in sheet.rgba.as_chunks_mut::<4>().0 {
             px.swap(0, 2);
         }
         if StartPage(hdc) <= 0 {

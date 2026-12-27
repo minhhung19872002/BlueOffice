@@ -76,6 +76,23 @@ pub(crate) fn preset(blob: &[u8]) -> Option<(String, Vec<(String, i64)>)> {
     Some((value(tag, "prst")?, adjust))
 }
 
+/// The package of a picture that was made for readers without the object it stands for: a shape,
+/// a diagram or ink (the copy of a plain picture says nothing new).
+pub(crate) fn stands_for(props: &Props) -> Option<Vec<u8>> {
+    let blob = props.complex(METRO_BLOB)?;
+    let pkg = Package::read_parts(blob, &Limits::default(), |n| n == "/_rels/.rels").ok()?;
+    pkg.relationships("/")
+        .ok()?
+        .iter()
+        .any(|r| {
+            matches!(
+                r.rel_type.rsplit('/').next(),
+                Some("shapeXml" | "graphicFrameDoc" | "inkXml")
+            )
+        })
+        .then(|| blob.to_vec())
+}
+
 /// The `p:sp` of the package.
 fn element(blob: &[u8]) -> Option<String> {
     let limits = Limits {

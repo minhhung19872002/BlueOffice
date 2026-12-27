@@ -230,6 +230,30 @@ pub fn scroll_day(wb: &Workbook, t: &bo_model::sheet::Timeline) -> Option<f64> {
         .and_then(|s| iso_serial(s, system(wb)))
 }
 
+/// The days `a..=b` timeline `t` lets through.
+pub(crate) fn chosen(wb: &Workbook, t: &bo_model::sheet::Timeline) -> Option<(f64, f64)> {
+    let day = |s: &Option<String>| iso_serial(s.as_deref()?, system(wb));
+    day(&t.start).zip(day(&t.end)).filter(|(a, b)| a <= b)
+}
+
+/// First day of month `m` of year `y`.
+pub(crate) fn day_of(wb: &Workbook, y: i64, m: u32) -> Option<f64> {
+    ymd_to_serial(y, m, 1, system(wb))
+}
+
+/// Year, month and day of a serial.
+pub(crate) fn ymd(wb: &Workbook, n: f64) -> Option<(i64, u32, u32)> {
+    serial_to_ymd(n.floor(), system(wb))
+}
+
+/// What the strip of timeline `index` spans: the whole years of its dates, the end excluded.
+pub(crate) fn bounds(wb: &Workbook, sheet: usize, index: usize) -> Option<(f64, f64)> {
+    let (_, _, days) = dates(wb, sheet, index)?;
+    let (from, _, _) = ymd(wb, *days.first()?)?;
+    let (to, _, _) = ymd(wb, *days.last()?)?;
+    day_of(wb, from, 1).zip(day_of(wb, to + 1, 1))
+}
+
 /// Set the first day the strip of timeline `index` shows (`None`: from the first period).
 ///
 /// # Errors

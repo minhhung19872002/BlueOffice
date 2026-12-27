@@ -326,7 +326,7 @@ impl Session {
     /// Comments and bookmarks whose whole range is selected go with the text that is deleted or
     /// typed over, not when that is tracked. Returns whether there were any.
     pub(crate) fn drop_deleted_marks(&mut self) -> Result<bool> {
-        if self.track || self.selection.is_collapsed() {
+        if self.track || self.keep_marks || self.selection.is_collapsed() {
             return Ok(false);
         }
         let mut c = ClipBlocks {

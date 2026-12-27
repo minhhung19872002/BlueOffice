@@ -3,27 +3,10 @@ import type {
   SlideSmartArtItem,
   SlideSmartArtLayout,
   SlideSmartArtStyle,
-  SmartArtPreview,
+  SmartArtBranch,
 } from '@blueoffice/platform';
-import { Popover, type RibbonGroup, type RibbonItem } from '@blueoffice/ui';
-import {
-  ArrowDown,
-  ArrowLeftRight,
-  ArrowUp,
-  ChevronLeft,
-  ChevronRight,
-  LayoutGrid,
-  ListIndentDecrease,
-  ListIndentIncrease,
-  Paintbrush,
-  Palette,
-  PanelLeft,
-  RotateCcw,
-  Shapes,
-  SquarePlus,
-  Type,
-  X,
-} from 'lucide-react';
+import { StyleStrip, type RibbonGroup, type RibbonItem } from '@blueoffice/ui';
+import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import {
   useEffect,
   useLayoutEffect,
@@ -32,7 +15,20 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react';
-import { editOutline, SMARTART_LIBRARY, type SmartArtNodeOp } from './SmartArtDialog';
+import {
+  editOutline,
+  SMARTART_LIBRARY,
+  type SmartArtNodeOp,
+  type SmartArtPreviewLoader,
+} from './SmartArtDialog';
+import {
+  SMARTART_COLOR_GROUPS,
+  SMARTART_STYLE_GROUPS,
+  SMARTART_STYLES,
+  smartArtColorName,
+  smartArtGroupName,
+  type SmartArtChoices,
+} from './smartArtLooks';
 import styles from './SmartArtTools.module.css';
 
 /**
@@ -192,6 +188,39 @@ export function smartArtAction(
   const r = editOutline(src, node, op);
   if (JSON.stringify(r.items) === JSON.stringify(src)) return null;
   return { items: r.items, node: r.index };
+}
+
+/** How the children of a shape of an organisation chart are arranged (`standard`: side by side). */
+export type BranchChoice = 'standard' | SmartArtBranch;
+export const SMARTART_BRANCHES: BranchChoice[] = ['standard', 'both', 'left', 'right'];
+
+/** The branch of the current shape; `null`: no organisation chart or nothing below the shape. */
+export function branchOf(
+  s: Pick<SmartArtState, 'items' | 'layout'>,
+  node: number | null,
+): BranchChoice | null {
+  const cur = node === null ? undefined : s.items[node];
+  if (!cur || node === null) return null;
+  if (s.layout !== 'hierarchy' && s.layout !== 'hierarchyHorizontal') return null;
+  const below = s.items
+    .slice(node + 1, subtreeEnd(s.items, node))
+    .some((i) => i.level === cur.level + 1 && !i.assistant);
+  return below ? (cur.branch ?? 'standard') : null;
+}
+
+/** The outline with the branch of shape `node` changed. */
+export function withBranch(
+  items: SlideSmartArtItem[],
+  node: number,
+  choice: BranchChoice,
+): SlideSmartArtItem[] {
+  return items.map((i, k) => {
+    if (k !== node) return i;
+    const next = { ...i };
+    delete next.branch;
+    if (choice !== 'standard') next.branch = choice;
+    return next;
+  });
 }
 
 // --------------------------------------------------------------------------------- text pane
@@ -603,8 +632,11 @@ export interface SmartArtDesignLabels {
   stylesGroup: string;
   resetGroup: string;
   addShape: string;
+  addBullet: string;
+  convert: string;
   action: (a: SmartArtAction) => string;
   rtl: string;
+  branch: (b: BranchChoice | 'menu') => string;
   textPane: string;
   layouts: string;
   layoutName: (l: SlideSmartArtLayout) => string;
@@ -613,6 +645,7 @@ export interface SmartArtDesignLabels {
   colorName: (c: SlideSmartArtColors) => string;
   styles: string;
   styleName: (s: SlideSmartArtStyle) => string;
+  groupName: (g: SmartArtChoices<string>) => string;
   reset: string;
   toShapes: string;
   toText: string;
@@ -633,34 +666,11 @@ export interface SmartArtToolsApi {
   paneOpen: () => boolean;
   togglePane: () => void;
   /** Library thumbnails (generic sample content) in colours / look. */
-  loadPreviews?: (
-    colors: SlideSmartArtColors,
-    style: SlideSmartArtStyle,
-  ) => Promise<SmartArtPreview[]>;
+  loadPreviews?: SmartArtPreviewLoader;
   /** Show the diagram drawn with `patch` over its frame while the pointer is on a gallery item
    * (`null`: end the preview). */
   preview?: (patch: SmartArtPatch | null) => void;
 }
-
-/** Colour choices of the Change Colours menu (BlueOffice palettes). */
-export const SMARTART_PALETTES: SlideSmartArtColors[] = [
-  'colorful',
-  'blue',
-  'green',
-  'orange',
-  'purple',
-  'gray',
-];
-
-/** Swatches of each palette (`bo_pptx::diagram_layout::Palette`). */
-export const SMARTART_SWATCHES: Record<string, string[]> = {
-  colorful: ['#1F6FB2', '#2E8B57', '#C2571A', '#7B4BA0', '#B8860B'],
-  blue: ['#1F6FB2'],
-  green: ['#2E8B57'],
-  orange: ['#C2571A'],
-  purple: ['#7B4BA0'],
-  gray: ['#5F6B7A'],
-};
 
 /**
  * A guard for answers that arrive out of order (live previews while the pointer moves): `run(p,
@@ -682,6 +692,8 @@ export function latestOnly(): <T>(p: Promise<T>, then: (v: T) => void) => void {
 /** Command ids of the SmartArt Design tab. */
 export const SMARTART_COMMANDS = {
   action: (a: SmartArtAction) => `smartart.${a}`,
+  bullet: 'smartart.bullet',
+  branch: (b: BranchChoice) => `smartart.branch.${b}`,
   rtl: 'smartart.rtl',
   textPane: 'smartart.textPane',
   layouts: 'smartart.layouts',
@@ -739,6 +751,34 @@ export function registerSmartArtTools<S>(
       run: () => {
         const x = api();
         if (x) runSmartArtAction(x, a);
+      },
+    });
+  }
+  // A bullet is a line below the current shape.
+  reg.register({
+    id: SMARTART_COMMANDS.bullet,
+    isEnabled: can('addBelow'),
+    run: () => {
+      const x = api();
+      if (x) runSmartArtAction(x, 'addBelow');
+    },
+  });
+  for (const b of SMARTART_BRANCHES) {
+    const of = () => {
+      const x = api();
+      const st = x?.state();
+      return st ? branchOf(st, x?.node() ?? null) : null;
+    };
+    reg.register({
+      id: SMARTART_COMMANDS.branch(b),
+      isEnabled: (s) => enabled(s) && of() !== null,
+      isChecked: () => of() === b,
+      run: () => {
+        const x = api();
+        const st = x?.state();
+        const node = x?.node() ?? null;
+        if (x && st && node !== null && of() !== b)
+          void x.apply({ items: withBranch(st.items, node, b) });
       },
     });
   }
@@ -801,21 +841,8 @@ function LayoutGallery({
   current: SmartArtState;
   close: () => void;
 }) {
-  const [thumbs, setThumbs] = useState<Map<string, string>>(new Map());
+  const thumbs = useThumbs(api, current.colors, current.style);
   useEndPreview(api);
-  const load = api.loadPreviews;
-  useEffect(() => {
-    let live = true;
-    const c = current.colors === 'file' ? 'colorful' : current.colors;
-    const s = current.style === 'file' ? 'fill' : current.style;
-    load?.(c, s).then(
-      (list) => live && setThumbs(new Map(list.map((p) => [p.layout, p.svg]))),
-      () => undefined,
-    );
-    return () => {
-      live = false;
-    };
-  }, [load, current.colors, current.style]);
   return (
     <div
       className={styles.gallery}
@@ -861,88 +888,188 @@ function LayoutGallery({
   );
 }
 
-/** A menu of choices previewed on the diagram while pointed at (colours, styles). */
-function PreviewMenu<T extends string>({
+/** One layout of the library in every colouring (`colors`) or look (`styles`). */
+function useVariants(api: SmartArtToolsApi, of: 'colors' | 'styles'): Map<string, string> {
+  const [thumbs, setThumbs] = useState<Map<string, string>>(new Map());
+  const load = api.loadPreviews;
+  const st = api.state();
+  // A picture layout says little about colours without its pictures.
+  const layout = st && !st.layout.startsWith('picture') ? st.layout : 'list';
+  const colors = !st || st.colors === 'file' ? 'colorful' : st.colors;
+  const style = !st || st.style === 'file' ? 'fill' : st.style;
+  useEffect(() => {
+    let live = true;
+    load?.(colors, style, { layout, of }).then(
+      (list) => live && setThumbs(new Map(list.map((p) => [p.layout, p.svg]))),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [load, colors, style, layout, of]);
+  return thumbs;
+}
+
+/** A gallery of choices previewed on the diagram while pointed at (colours, styles). */
+function VariantGallery<Id extends string>({
   api,
-  choices,
+  groups,
   current,
-  field,
+  of,
   name,
-  swatches,
+  groupName,
+  label,
   close,
   testId,
 }: {
   api: SmartArtToolsApi;
-  choices: T[];
-  current: T;
-  field: 'colors' | 'style';
-  name: (c: T) => string;
-  swatches?: Record<string, string[]>;
+  groups: SmartArtChoices<Id>[];
+  current: string;
+  of: 'colors' | 'styles';
+  name: (c: Id) => string;
+  groupName: (g: SmartArtChoices<string>) => string;
+  label: string;
   close: () => void;
   testId: string;
 }) {
+  const thumbs = useVariants(api, of);
   useEndPreview(api);
+  const field = of === 'colors' ? 'colors' : 'style';
   return (
-    <div className={styles.menu} role="menu" data-testid={testId}>
-      {choices.map((c) => (
-        <button
-          key={c}
-          type="button"
-          role="menuitemradio"
-          aria-checked={c === current}
-          className={styles.menuItem}
-          data-testid={`${testId}-${c}`}
-          onPointerEnter={() => api.preview?.({ [field]: c })}
-          onFocus={() => api.preview?.({ [field]: c })}
-          onPointerLeave={() => api.preview?.(null)}
-          onClick={() => {
-            api.preview?.(null);
-            close();
-            if (c !== current) void api.apply({ [field]: c });
-          }}
-        >
-          {swatches && (
-            <span className={styles.swatches} aria-hidden="true">
-              {(swatches[c] ?? []).map((hex, i) => (
-                <span key={i} className={styles.swatch} style={{ background: hex }} />
-              ))}
-            </span>
-          )}
-          <span>{name(c)}</span>
-        </button>
+    <div className={styles.gallery} role="listbox" aria-label={label} data-testid={testId}>
+      {groups.map((g) => (
+        <div key={g.title + (g.n ?? '')} role="group" aria-label={groupName(g)}>
+          <div className={styles.galleryHead} aria-hidden="true">
+            {groupName(g)}
+          </div>
+          <div className={styles.galleryRow}>
+            {g.ids.map((c) => {
+              const svg = thumbs.get(c);
+              const show = () => api.preview?.({ [field]: c });
+              return (
+                <button
+                  key={c}
+                  type="button"
+                  role="option"
+                  aria-selected={c === current}
+                  className={styles.galleryItem}
+                  title={name(c)}
+                  aria-label={name(c)}
+                  data-testid={`${testId}-${c}`}
+                  onPointerEnter={show}
+                  onFocus={show}
+                  onPointerLeave={() => api.preview?.(null)}
+                  onClick={() => {
+                    api.preview?.(null);
+                    close();
+                    if (c !== current) void api.apply({ [field]: c });
+                  }}
+                >
+                  {svg && <img src={svgUrl(svg)} alt="" draggable={false} />}
+                </button>
+              );
+            })}
+          </div>
+        </div>
       ))}
     </div>
   );
 }
 
-/** A dropdown of the ribbon (Popover) with a label under its icon, like the large buttons. */
-function Drop({
-  icon,
-  label,
-  disabled,
-  testId,
-  children,
-}: {
-  icon: ReactNode;
-  label: string;
-  disabled?: boolean;
-  testId: string;
-  children: (close: () => void) => ReactNode;
-}) {
+/** The library's thumbnails in the diagram's own colours and look. */
+function useThumbs(
+  api: SmartArtToolsApi,
+  colors: SlideSmartArtColors,
+  style: SlideSmartArtStyle,
+): Map<string, string> {
+  const [thumbs, setThumbs] = useState<Map<string, string>>(new Map());
+  const load = api.loadPreviews;
+  useEffect(() => {
+    let live = true;
+    load?.(colors === 'file' ? 'colorful' : colors, style === 'file' ? 'fill' : style).then(
+      (list) => live && setThumbs(new Map(list.map((p) => [p.layout, p.svg]))),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [load, colors, style]);
+  return thumbs;
+}
+
+const LAYOUTS = SMARTART_LIBRARY.flatMap((g) => g.layouts);
+
+const thumb = (svg: string | undefined) => (
+  <span className={styles.thumb}>{svg && <img src={svgUrl(svg)} alt="" draggable={false} />}</span>
+);
+
+/** Layouts on the ribbon: a strip of the library, the rest below its arrow. */
+function LayoutStrip({ api, labels }: { api: SmartArtToolsApi; labels: SmartArtDesignLabels }) {
+  const st = api.state();
+  const thumbs = useThumbs(api, st?.colors ?? 'colorful', st?.style ?? 'fill');
   return (
-    <Popover
-      trigger={
-        <span className={styles.drop}>
-          {icon}
-          <span>{label}</span>
-        </span>
-      }
-      label={label}
-      disabled={disabled}
-      testId={testId}
+    <StyleStrip
+      label={labels.layouts}
+      choices={LAYOUTS.map((l) => ({
+        id: l,
+        label: labels.layoutName(l),
+        preview: thumb(thumbs.get(l)),
+      }))}
+      current={st?.layout ?? null}
+      count={4}
+      wide
+      tall
+      disabled={!st}
+      testId="smartart-layouts"
+      onPick={(l) => {
+        if (l !== st?.layout) void api.apply({ layout: l as SlideSmartArtLayout });
+      }}
     >
-      {children}
-    </Popover>
+      {(close) =>
+        st ? <LayoutGallery api={api} labels={labels} current={st} close={close} /> : null
+      }
+    </StyleStrip>
+  );
+}
+
+/** SmartArt Styles on the ribbon: the diagram's own layout in each look. */
+function LookStrip({ api, labels }: { api: SmartArtToolsApi; labels: SmartArtDesignLabels }) {
+  const st = api.state();
+  const looks = useVariants(api, 'styles');
+  return (
+    <StyleStrip
+      label={labels.styles}
+      choices={SMARTART_STYLES.map((s) => ({
+        id: s,
+        label: labels.styleName(s),
+        preview: thumb(looks.get(s)),
+      }))}
+      current={st?.style ?? null}
+      count={4}
+      wide
+      tall
+      disabled={!st}
+      testId="smartart-styles-menu"
+      onPick={(s) => {
+        if (s !== st?.style) void api.apply({ style: s as SlideSmartArtStyle });
+      }}
+    >
+      {(close) =>
+        st ? (
+          <VariantGallery
+            api={api}
+            groups={SMARTART_STYLE_GROUPS}
+            current={st.style}
+            of="styles"
+            name={labels.styleName}
+            groupName={labels.groupName}
+            label={labels.styles}
+            close={close}
+            testId="smartart-styles-list"
+          />
+        ) : null
+      }
+    </StyleStrip>
   );
 }
 
@@ -954,183 +1081,126 @@ export function smartArtDesignGroups({
   api,
   labels,
   mk,
-  enabled,
-  icon = 18,
 }: {
   api: SmartArtToolsApi;
   labels: SmartArtDesignLabels;
   mk: (id: string, label: string, icon: ReactNode, size?: 'large' | 'small') => RibbonItem;
-  /** Is command `id` enabled now? */
-  enabled: (id: string) => boolean;
-  icon?: number;
 }): RibbonGroup[] {
   const st = api.state();
-  const small = 16;
-  const addMenu: RibbonItem = {
-    id: 'smartart.addShape',
-    label: labels.addShape,
-    enabled: !!st,
-    onSelect: () => runSmartArtAction(api, 'addAfter'),
-    render: (
-      <Drop
-        icon={<SquarePlus size={icon} aria-hidden />}
-        label={labels.addShape}
-        disabled={!st}
-        testId="smartart-add-shape"
-      >
-        {(close) => (
-          <div className={styles.menu} role="menu" data-testid="smartart-add-shape-menu">
-            {SMARTART_ADD_ACTIONS.map((a) => {
-              const id = SMARTART_COMMANDS.action(a);
-              return (
-                <button
-                  key={a}
-                  type="button"
-                  role="menuitem"
-                  className={styles.menuItem}
-                  disabled={!enabled(id)}
-                  data-command={id}
-                  data-testid={`smartart-${a}`}
-                  onClick={() => {
-                    close();
-                    runSmartArtAction(api, a);
-                  }}
-                >
-                  {labels.action(a)}
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </Drop>
-    ),
-  };
-  const layoutItem: RibbonItem = {
-    id: SMARTART_COMMANDS.layouts,
-    label: labels.layouts,
-    enabled: !!st,
-    onSelect: () => undefined,
-    render: (
-      <Drop
-        icon={<LayoutGrid size={icon} aria-hidden />}
-        label={labels.layouts}
-        disabled={!st}
-        testId="smartart-layouts"
-      >
-        {(close) =>
-          st ? <LayoutGallery api={api} labels={labels} current={st} close={close} /> : null
-        }
-      </Drop>
-    ),
-  };
-  const colorsItem: RibbonItem = {
-    id: SMARTART_COMMANDS.colors,
-    label: labels.colors,
-    enabled: !!st,
-    onSelect: () => undefined,
-    render: (
-      <Drop
-        icon={<Palette size={icon} aria-hidden />}
-        label={labels.colors}
-        disabled={!st}
-        testId="smartart-colors-menu"
-      >
-        {(close) =>
-          st ? (
-            <PreviewMenu
-              api={api}
-              choices={SMARTART_PALETTES}
-              current={st.colors}
-              field="colors"
-              name={labels.colorName}
-              swatches={SMARTART_SWATCHES}
-              close={close}
-              testId="smartart-colors-list"
-            />
-          ) : null
-        }
-      </Drop>
-    ),
-  };
-  const stylesItem: RibbonItem = {
-    id: SMARTART_COMMANDS.styles,
-    label: labels.styles,
-    enabled: !!st,
-    onSelect: () => undefined,
-    render: (
-      <Drop
-        icon={<Paintbrush size={icon} aria-hidden />}
-        label={labels.styles}
-        disabled={!st}
-        testId="smartart-styles-menu"
-      >
-        {(close) =>
-          st ? (
-            <PreviewMenu
-              api={api}
-              choices={['fill', 'outline'] as SlideSmartArtStyle[]}
-              current={st.style}
-              field="style"
-              name={labels.styleName}
-              close={close}
-              testId="smartart-styles-list"
-            />
-          ) : null
-        }
-      </Drop>
-    ),
-  };
+  const small = (id: string, label: string, iconName: string): RibbonItem => ({
+    ...mk(id, label, null, 'small'),
+    iconName,
+    labelled: true,
+  });
+  const large = (id: string, label: string, iconName: string): RibbonItem => ({
+    ...mk(id, label, null, 'large'),
+    iconName,
+  });
+  const action = (a: SmartArtAction, iconName: string) =>
+    small(SMARTART_COMMANDS.action(a), labels.action(a), iconName);
+  const toShapes = large(SMARTART_COMMANDS.toShapes, labels.toShapes, 'smartart.toShapes');
   return [
     {
       id: 'smartartCreate',
       label: labels.createGroup,
+      threeRows: true,
+      smallColumns: true,
+      // In columns of three, as in the reference.
       items: [
-        addMenu,
-        mk(
-          SMARTART_COMMANDS.action('promote'),
-          labels.action('promote'),
-          <ListIndentDecrease size={small} aria-hidden />,
-          'small',
-        ),
-        mk(
-          SMARTART_COMMANDS.action('demote'),
-          labels.action('demote'),
-          <ListIndentIncrease size={small} aria-hidden />,
-          'small',
-        ),
-        mk(SMARTART_COMMANDS.rtl, labels.rtl, <ArrowLeftRight size={small} aria-hidden />, 'small'),
-        mk(
-          SMARTART_COMMANDS.action('up'),
-          labels.action('up'),
-          <ArrowUp size={small} aria-hidden />,
-          'small',
-        ),
-        mk(
-          SMARTART_COMMANDS.action('down'),
-          labels.action('down'),
-          <ArrowDown size={small} aria-hidden />,
-          'small',
-        ),
-        mk(
-          SMARTART_COMMANDS.textPane,
-          labels.textPane,
-          <PanelLeft size={small} aria-hidden />,
-          'small',
-        ),
+        {
+          ...small('smartart.addShape', labels.addShape, 'smartart.addAfter'),
+          enabled: !!st,
+          onSelect: () => runSmartArtAction(api, 'addAfter'),
+          menu: SMARTART_ADD_ACTIONS.map((a) => action(a, `smartart.${a}`)),
+        },
+        small(SMARTART_COMMANDS.bullet, labels.addBullet, 'smartart.bullet'),
+        small(SMARTART_COMMANDS.textPane, labels.textPane, 'smartart.textPane'),
+        action('promote', 'smartart.promote'),
+        action('demote', 'smartart.demote'),
+        small(SMARTART_COMMANDS.rtl, labels.rtl, 'smartart.rtl'),
+        action('up', 'smartart.up'),
+        action('down', 'smartart.down'),
+        {
+          ...small('smartart.branch', labels.branch('menu'), 'smartart.branch'),
+          enabled: !!st && branchOf(st, api.node()) !== null,
+          menuOnly: true,
+          onSelect: () => undefined,
+          menu: SMARTART_BRANCHES.map((b) =>
+            small(SMARTART_COMMANDS.branch(b), labels.branch(b), `smartart.branch.${b}`),
+          ),
+        },
       ],
     },
-    { id: 'smartartLayouts', label: labels.layoutsGroup, items: [layoutItem] },
-    { id: 'smartartStyles', label: labels.stylesGroup, items: [colorsItem, stylesItem] },
+    {
+      id: 'smartartLayouts',
+      label: labels.layoutsGroup,
+      items: [
+        {
+          id: SMARTART_COMMANDS.layouts,
+          label: labels.layouts,
+          enabled: !!st,
+          onSelect: () => undefined,
+          render: <LayoutStrip api={api} labels={labels} />,
+        },
+      ],
+    },
+    {
+      id: 'smartartStyles',
+      label: labels.stylesGroup,
+      // The strip beside the button, not below it.
+      threeRows: true,
+      items: [
+        {
+          id: SMARTART_COMMANDS.colors,
+          label: labels.colors,
+          iconName: 'smartart.colors',
+          size: 'large',
+          enabled: !!st,
+          menuOnly: true,
+          menu: [],
+          onSelect: () => undefined,
+          menuContent: (close) =>
+            st ? (
+              <VariantGallery
+                api={api}
+                groups={SMARTART_COLOR_GROUPS}
+                current={st.colors}
+                of="colors"
+                name={labels.colorName}
+                groupName={labels.groupName}
+                label={labels.colors}
+                close={close}
+                testId="smartart-colors-list"
+              />
+            ) : null,
+        },
+        {
+          id: SMARTART_COMMANDS.styles,
+          label: labels.styles,
+          enabled: !!st,
+          onSelect: () => undefined,
+          render: <LookStrip api={api} labels={labels} />,
+        },
+      ],
+    },
     {
       id: 'smartartReset',
       label: labels.resetGroup,
-      // Word / Excel: one button; the presentation app also converts to a bulleted text box.
       items: [
-        mk(SMARTART_COMMANDS.reset, labels.reset, <RotateCcw size={icon} aria-hidden />),
-        mk(SMARTART_COMMANDS.toShapes, labels.toShapes, <Shapes size={icon} aria-hidden />),
-        ...(api.toText
-          ? [mk(SMARTART_COMMANDS.toText, labels.toText, <Type size={icon} aria-hidden />)]
-          : []),
+        large(SMARTART_COMMANDS.reset, labels.reset, 'smartart.reset'),
+        // Word processor / spreadsheet: one button; slides also convert to a text box.
+        api.toText
+          ? {
+              id: 'smartart.convert',
+              label: labels.convert,
+              iconName: 'smartart.toShapes',
+              size: 'large',
+              enabled: !!st,
+              menuOnly: true,
+              onSelect: () => undefined,
+              menu: [large(SMARTART_COMMANDS.toText, labels.toText, 'smartart.toText'), toShapes],
+            }
+          : toShapes,
       ],
     },
   ];
@@ -1149,16 +1219,20 @@ export function smartArtDesignLabels(t: (k: string, o?: Record<string, unknown>)
       stylesGroup: t(`${k}.design.styles`),
       resetGroup: t(`${k}.design.reset`),
       addShape: t(`${k}.design.addShape`),
+      addBullet: t(`${k}.design.addBullet`),
+      convert: t(`${k}.design.convert`),
       action: (a) => t(`${k}.design.action.${a}`),
       rtl: t(`${k}.design.rtl`),
+      branch: (b) => t(`${k}.design.branch.${b}`),
       textPane: t(`${k}.textPane`),
       layouts: t(`${k}.design.layoutGallery`),
       layoutName: (l) => t(`${k}.layouts.${l}`),
       categoryName: (c) => t(`${k}.categories.${c}`),
       colors: t(`${k}.design.colors`),
-      colorName: (c) => t(`${k}.palette.${c}`),
+      colorName: (c) => smartArtColorName(t, c),
       styles: t(`${k}.design.styleGallery`),
       styleName: (s) => t(`${k}.styles.${s}`),
+      groupName: (g) => smartArtGroupName(t, g),
       reset: t(`${k}.design.resetGraphic`),
       toShapes: t(`${k}.toShapes`),
       toText: t(`${k}.design.toText`),

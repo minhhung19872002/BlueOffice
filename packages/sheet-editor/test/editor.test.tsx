@@ -394,6 +394,29 @@ describe('BlueSheetEditor', () => {
     );
   });
 
+  it('says that saving a changed signed workbook removes its signatures', async () => {
+    const { host } = fakeHost();
+    const { p } = platform(host);
+    let openHandler: ((f: { name: string; bytes: Uint8Array }) => void) | undefined;
+    (p.shell as { onOpenRequest: unknown }).onOpenRequest = (
+      h: (f: { name: string; bytes: Uint8Array }) => void,
+    ) => {
+      openHandler = h;
+      return () => {};
+    };
+    const base = await host.info();
+    host.open = async () => base;
+    render(<BlueSheetEditor platform={p} language="vi-VN" />);
+    await screen.findByRole('tab', { name: 'Sheet1' });
+    expect(screen.queryByTestId('signed-notice')).toBeNull();
+    const bytes = new TextEncoder().encode('PK\x03\x04 _xmlsignatures/sig1.xml');
+    act(() => openHandler?.({ name: 'Ký.xlsx', bytes }));
+    const bar = await screen.findByTestId('signed-notice');
+    expect(bar.textContent).toContain('gỡ các chữ ký');
+    fireEvent.click(bar.querySelector('button')!);
+    await waitFor(() => expect(screen.queryByTestId('signed-notice')).toBeNull());
+  });
+
   it('tells about TCVN3/VNI text converted on open and undoes it', async () => {
     const { host } = fakeHost();
     const { p } = platform(host);

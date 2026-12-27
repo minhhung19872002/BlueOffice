@@ -138,6 +138,7 @@ import {
   WRONG_PASSWORD,
   WRONG_PROTECTION_PASSWORD,
   mentionFields,
+  looksSigned,
   mimeFor,
   notifyMentions,
   openExtensions,
@@ -262,6 +263,7 @@ import {
   securityMessage,
   SmartArtDialog,
   smartArtPicturePicker,
+  type SmartArtPatch,
   type SmartArtPreviewLoader,
   SmartArtLivePreview,
   SmartArtPaneToggle,
@@ -1177,6 +1179,8 @@ function SheetEditorInner({
   const [legacyNotice, setLegacyNotice] = useState(0);
   /** What the opened binary workbook has and is not shown; saving asks once. */
   const [lostNotice, setLostNotice] = useState<string[]>([]);
+  /** The opened file is signed: a change takes its signatures away. */
+  const [signedNotice, setSignedNotice] = useState(false);
   const [lostAsk, setLostAsk] = useState(false);
   const [stats, setStats] = useState<(RangeStats & { key: string }) | null>(null);
   /** Split panes of the grid (View › Window › Split); a view of this window only. */
@@ -1308,6 +1312,8 @@ function SheetEditorInner({
   /** Selected SmartArt diagram, its anchors and on-screen box (px) (CORE-SMART-005). */
   const [smartArt, setSmartArt] = useState<number | null>(null);
   const [smartInfo, setSmartInfo] = useState<SheetSmartArtInfo | null>(null);
+  /** Steps on the diagram the engine has not answered yet: `smartInfo` is ahead of it. */
+  const smartSteps = useRef(0);
   /** Selected pictures, shapes, groups and charts; they belong to one sheet of one opened file. */
   const [shapeAt, setShapeAt] = useState<{ key: string; list: number[] } | null>(null);
   const shapeKey = `${loadSeq}:${sheet}`;
@@ -1596,6 +1602,7 @@ function SheetEditorInner({
       setInfo(wb);
       setLegacyNotice(wb.legacyConverted ?? 0);
       setLostNotice(wb.lost ?? []);
+      setSignedNotice(false);
       setLostAsk(!!wb.lost?.length);
       setFileName(name);
       // Its size is that of the workbook before.
@@ -1671,6 +1678,7 @@ function SheetEditorInner({
           if (isShown) {
             saveState.reset(false);
             saveState.file.opened(fromTemplate ? null : f.path);
+            setSignedNotice(!fromTemplate && looksSigned(f.bytes));
           }
           if (fromTemplate) {
             setFileName(shown);
@@ -2212,7 +2220,7 @@ function SheetEditorInner({
       }
       const r = await host.rangeRect(view, a.from[0], a.from[1], a.to[0] - 1, a.to[1] - 1);
       if (cancelled) return;
-      setSmartInfo(a);
+      setSmartInfo((s) => (smartSteps.current > 0 && s?.index === a.index ? s : a));
       setSmartBox(px(r));
     })().catch(() => {});
     return () => {
@@ -2753,12 +2761,13 @@ function SheetEditorInner({
 
   // The dialog of diagrams: layout thumbnails from the engine, node pictures from a file.
   const loadSmartArtPreviews = useCallback<SmartArtPreviewLoader>(
-    async (colors, style) =>
+    async (colors, style, one) =>
       (
         await host?.exec<{ previews: SmartArtPreview[] }>({
           cmd: 'smartArtPreviews',
           colors,
           style,
+          ...one,
         })
       )?.previews ?? [],
     [host],
@@ -2779,13 +2788,36 @@ function SheetEditorInner({
     if (smartKey === null) setSmartPane(false);
   }
   const latestPreview = useMemo(() => latestOnly(), []);
+  /** One step on the selected diagram. Its outline is then the engine's answer to the last step:
+   * one read for the step before may still be on its way. */
+  const changeSmartArt = useCallback(
+    async (patch: SmartArtPatch) => {
+      if (smartArt === null) return false;
+      smartSteps.current += 1;
+      const r = await exec<{ index: number; smartArt: SheetSmartArtInfo }>({
+        cmd: 'setSmartArt',
+        sheet,
+        index: smartArt,
+        ...patch,
+      });
+      smartSteps.current -= 1;
+      if (r && smartSteps.current === 0)
+        setSmartInfo((s) => (s?.index === r.index ? r.smartArt : s));
+      return r !== null;
+    },
+    [exec, sheet, smartArt],
+  );
   const smartApi = useMemo<SmartArtToolsApi>(
     () => ({
       state: () => (smartArt !== null ? smartInfo : null),
       node: () => smartNode,
       setNode: setSmartNode,
       apply: async (patch) => {
-        if (smartArt !== null) await exec({ cmd: 'setSmartArt', sheet, index: smartArt, ...patch });
+        if (smartArt === null) return;
+        // The outline shows the change at once: the text pane opened now, or the next action,
+        // must not start from the one before it.
+        setSmartInfo((s) => s && { ...s, ...patch });
+        if (!(await changeSmartArt(patch))) setSmartInfo(smartInfo);
       },
       toShapes: async () => {
         if (smartArt === null) return;
@@ -2805,6 +2837,7 @@ function SheetEditorInner({
           host
             .exec<{ previews: SmartArtPreview[] }>({
               cmd: 'smartArtPreviews',
+              layout,
               items: smartInfo.items,
               colors: patch.colors ?? smartInfo.colors,
               style: patch.style ?? smartInfo.style,
@@ -2825,6 +2858,7 @@ function SheetEditorInner({
       smartPane,
       sheet,
       exec,
+      changeSmartArt,
       host,
       loadSmartArtPreviews,
       latestPreview,
@@ -4274,6 +4308,7 @@ function SheetEditorInner({
     {
       name: saveName(fileName.replace(/\.[^.]+$/, ''), info?.variant, 'xlsx'),
       changed: () => saveState.changes.changed,
+      version: () => saveState.changes.now,
       bytes: async () => {
         if (!host) throw new Error('no workbook');
         return host.save('xlsx', sheet);
@@ -9154,7 +9189,6 @@ function SheetEditorInner({
             api: smartApi,
             labels: smartArtDesignLabels(t).design,
             mk: (id, label, icon, size) => item(id, label, icon, size),
-            enabled: (id) => !!state && registry.isEnabled(id, state),
           }),
           {
             id: 'smartartEdit',
@@ -9787,6 +9821,20 @@ function SheetEditorInner({
             }}
           >
             {t('sheetViews.ownLeave')}
+          </button>
+        </div>
+      )}
+      {signedNotice && (
+        <div className={styles.macroBar} role="status" data-testid="signed-notice">
+          <span>{t('sign.signedFile')}</span>
+          <button
+            type="button"
+            onClick={() => {
+              setSignedNotice(false);
+              focusInput();
+            }}
+          >
+            {t('security.dismiss')}
           </button>
         </div>
       )}
@@ -12277,7 +12325,7 @@ function SheetEditorInner({
           items={smartInfo.items}
           node={smartNode}
           onNode={setSmartNode}
-          onCommit={(items) => exec({ cmd: 'setSmartArt', sheet, index: smartArt, items })}
+          onCommit={(items) => changeSmartArt({ items })}
           onClose={() => {
             setSmartPane(false);
             focusInput();

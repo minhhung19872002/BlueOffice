@@ -1570,7 +1570,8 @@ impl Writer<'_> {
                 .id_for(bo_model::ole::REL_PACKAGE, &ole.package, false),
         };
         self.drawing_id += 1;
-        crate::ole::object_xml(img, &image_rid, &object_rid, self.drawing_id)
+        let place = Self::vml_place(img, self.drawing_id);
+        crate::ole::object_xml(img, &image_rid, &object_rid, self.drawing_id, &place)
     }
 
     /// Generate a `w:drawing` for a picture (§20.4.2.8 inline / §20.4.2.3 anchor).
@@ -5110,6 +5111,13 @@ fn ppr_children(p: &ParaProps) -> Vec<(String, String)> {
             v.push((name, xml));
         } else {
             v.push((name, xml));
+        }
+    }
+    // The look of the mark, where no source element holds it.
+    if !has_rpr && !v.iter().any(|(name, _)| name == "rPr") {
+        if let Some(m) = &p.mark_run {
+            let own = rpr_children(m).into_iter();
+            extra.extend(own.filter(|(name, _)| !matches!(name.as_str(), "noProof" | "lang")));
         }
     }
     if !has_rpr && (!marks.is_empty() || !extra.is_empty()) {

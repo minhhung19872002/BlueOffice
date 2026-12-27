@@ -18,6 +18,7 @@ pub mod links;
 pub mod namespaces;
 mod package;
 mod rels;
+pub mod signatures;
 pub mod xml;
 
 pub use content_types::ContentTypes;

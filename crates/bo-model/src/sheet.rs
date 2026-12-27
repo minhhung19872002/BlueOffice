@@ -2154,10 +2154,16 @@ pub struct Slicer {
     pub style: Option<String>,
     /// `slicer/@rowHeight` in EMU.
     pub row_height: Option<i64>,
+    /// `slicer/@showCaption="0"`: the header is hidden.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hide_caption: bool,
     /// Anchor cells of the drawing frame (§20.5.2.33).
     pub from: CellRef,
     /// End anchor cell.
     pub to: Option<CellRef>,
+    /// Offsets into the anchor cells, EMU: column and row of `from`, then of `to` (§20.5.2.33).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offsets: Option<[i64; 4]>,
     /// Absolute part name of the slicer cache definition (empty for a new slicer).
     pub cache_part: String,
     /// Absolute part name of the slicers part holding this slicer (empty for a new slicer).
@@ -2195,6 +2201,9 @@ pub struct Timeline {
     pub from: CellRef,
     /// End anchor cell.
     pub to: Option<CellRef>,
+    /// Offsets into the anchor cells, EMU: column and row of `from`, then of `to` (§20.5.2.33).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offsets: Option<[i64; 4]>,
     /// Absolute part name of the timeline cache definition.
     pub cache_part: String,
     /// Absolute part name of the timelines part.
@@ -2489,13 +2498,15 @@ impl ChartKind {
         )
     }
 
-    /// The gap between the bars of a new waterfall or box chart in percent of a bar ([MS-ODRAWXML]
-    /// cx:catScaling@gapWidth, there a share); `None` for the other types, whose gap is fixed.
+    /// The gap between the bars of a new extended chart in percent of a bar ([MS-ODRAWXML]
+    /// cx:catScaling@gapWidth, there a share); `None` for the types without bars.
     #[must_use]
     pub fn ex_gap(&self) -> Option<u32> {
         match self {
             ChartKind::Waterfall => Some(50),
             ChartKind::BoxWhisker => Some(100),
+            ChartKind::Funnel => Some(6),
+            ChartKind::Histogram | ChartKind::Pareto => Some(0),
             _ => None,
         }
     }

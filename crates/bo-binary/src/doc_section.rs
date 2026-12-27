@@ -214,7 +214,7 @@ fn section(grpprl: &[u8]) -> Section {
         s.columns.cols = own;
     }
     s.page_number_start = start.filter(|_| restarts);
-    s.doc_grid = grid.map(|kind| DocGrid {
+    s.layout.doc_grid = grid.map(|kind| DocGrid {
         kind,
         line_pitch,
         char_space,
@@ -462,11 +462,11 @@ mod tests {
             line_pitch: Twips(387),
             char_space: 1157,
         };
-        assert_eq!(s.doc_grid, Some(grid));
+        assert_eq!(s.layout.doc_grid, Some(grid));
         assert_eq!(s.text_direction, Some(TextDirection::BtLr));
         // A line pitch alone is no grid.
         let s = section(&[0x31, 0x90, 0x68, 1]);
-        assert_eq!((s.doc_grid, s.text_direction), (None, None));
+        assert_eq!((s.layout.doc_grid, s.text_direction), (None, None));
     }
 
     #[test]
@@ -491,7 +491,7 @@ mod tests {
         // Only DopBase: fNoColumnBalance.
         let options = compat_options(&[0, 0, 0, 0, 0, 0, 0, 0, 0x20, 0xF0]);
         assert_eq!(options, ["noColumnBalance"]);
-        assert!(compat_options(&dop[..9]).is_empty());
+        assert_eq!(compat_options(&dop[..9]), [""; 0]);
     }
 
     #[test]

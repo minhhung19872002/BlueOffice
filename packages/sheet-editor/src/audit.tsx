@@ -1131,6 +1131,11 @@ export function CalcStatus({
           })}
         </span>
       )}
+      {state.cutShort && (
+        <span data-testid="status-cut-short" className={css.circular}>
+          {t('sheetAudit.status.cutShort')}
+        </span>
+      )}
       {state.needsCalc && (
         <button
           type="button"

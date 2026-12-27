@@ -123,7 +123,11 @@ export type CompatFeature =
   | 'morph'
   | 'animations'
   | 'sections'
-  | 'models3d';
+  | 'models3d'
+  | 'formControls'
+  | 'queries'
+  | 'scenarios'
+  | 'macros';
 
 export interface CompatItem {
   feature: CompatFeature;

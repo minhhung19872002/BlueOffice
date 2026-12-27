@@ -425,6 +425,9 @@ impl ReaderWindow {
                         .find(|t| inside(t.1, *x, *y))
                         .copied()
                     {
+                        if !self.thumb_tool_on36(id) {
+                            return Some(true);
+                        }
                         if !self.thumb_tool26(id, b) {
                             self.command_marks9(id);
                         }
@@ -494,20 +497,13 @@ impl ReaderWindow {
                 is + 4.0,
                 is + 4.0,
             ];
-            if inside(b, self.pointer.0, self.pointer.1) {
+            let on = self.thumb_tool_on36(id);
+            if on && inside(b, self.pointer.0, self.pointer.1) {
                 p.fill_rect(b[0], b[1], b[2], b[3], self.look.hover);
             }
-            reader_icons::draw(
-                p,
-                icon,
-                b[0] + 2.0,
-                b[1] + 2.0,
-                is,
-                Ink {
-                    ink: TEXT,
-                    accent: TEXT,
-                },
-            );
+            let ink = if on { TEXT } else { super::panels8::DIM };
+            let ink = Ink { ink, accent: ink };
+            reader_icons::draw(p, icon, b[0] + 2.0, b[1] + 2.0, is, ink);
             self.marks9.tools.push((id, b));
         }
         self.panel_rule35(p, r, 58.8);

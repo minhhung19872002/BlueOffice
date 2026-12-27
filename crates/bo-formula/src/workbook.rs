@@ -9,7 +9,7 @@
 //!   and evaluates them. Dynamic references (`INDIRECT`, `OFFSET`) that read a
 //!   not-yet-computed cell defer the reader until that cell is computed.
 //! * A component with more than one cell (or a self reference) is a circular
-//!   reference: it evaluates to `#CALC!` and is reported by
+//!   reference: it evaluates to 0 and is reported by
 //!   [`Workbook::circular_references`], unless iterative calculation is enabled
 //!   (ECMA-376 Part 1, §18.2.2 calcPr `iterate`, `iterateCount`, `iterateDelta`).
 //! * Array results spill into neighbouring cells; a non-empty cell in the way
@@ -244,6 +244,19 @@ const SMALL_AREA: u64 = 64;
 /// Maximum number of extra passes to settle spill ranges.
 const SPILL_PASSES: usize = 8;
 
+/// Tells whether the person asked to stop a long calculation.
+static STOP_CHECK: std::sync::OnceLock<fn() -> bool> = std::sync::OnceLock::new();
+
+/// Sets how to learn that the person asked to stop (Esc): asked between the rounds of iterative
+/// calculation. The first call counts.
+pub fn set_stop_check(check: fn() -> bool) {
+    let _ = STOP_CHECK.set(check);
+}
+
+fn stop_asked() -> bool {
+    STOP_CHECK.get().is_some_and(|check| check())
+}
+
 /// An in-memory workbook implementing [`CellProvider`].
 pub struct Workbook {
     sheets: Vec<Sheet>,
@@ -266,6 +279,8 @@ pub struct Workbook {
     spill_blocked: FxHashSet<CellId>,
     spill_changed: Vec<CellId>,
     circular: FxHashSet<CellId>,
+    /// A cell of each circular reference whose iteration ended before it was done.
+    cut_short: FxHashSet<CellId>,
     evaluations: AtomicUsize,
     /// Cells (re)calculated by the last [`Workbook::recalculate`].
     recalculated: Vec<CellId>,
@@ -314,6 +329,7 @@ impl Workbook {
             spill_blocked: FxHashSet::default(),
             spill_changed: Vec::new(),
             circular: FxHashSet::default(),
+            cut_short: FxHashSet::default(),
             evaluations: AtomicUsize::new(0),
             recalculated: Vec::new(),
             area_cache: RwLock::new(FxHashMap::default()),
@@ -382,6 +398,7 @@ impl Workbook {
         self.spill_blocked.retain(keep);
         self.spill_changed.retain(keep);
         self.circular.retain(keep);
+        self.cut_short.retain(keep);
         self.recalculated.retain(keep);
         self.round_to.retain(|id, _| keep(id));
         self.web_cached.retain(keep);
@@ -1175,6 +1192,12 @@ impl Workbook {
         self.pivots = pivots.into_iter().map(Arc::new).collect();
     }
 
+    /// Whether the iteration of a circular reference ended before all its rounds, because its
+    /// arrays are too large or the person asked ([`set_stop_check`]).
+    pub fn iteration_cut_short(&self) -> bool {
+        self.cut_short.iter().any(|id| self.circular.contains(id))
+    }
+
     /// Cells found in circular references during the last recalculations.
     pub fn circular_references(&self) -> Vec<CellId> {
         let mut v: Vec<CellId> = self.circular.iter().copied().collect();
@@ -1652,6 +1675,45 @@ impl Workbook {
         self.range_deps.for_each_reader(cell, f);
     }
 
+    /// The other cells an array formula with a fixed range fills.
+    fn fixed_area(&self, id: CellId) -> Option<Area> {
+        let cell = self.sheets.get(id.sheet)?.cells.get(&(id.row, id.col))?;
+        if !cell.fixed {
+            return None;
+        }
+        let (rows, cols) = cell.formula.as_ref()?.fixed?;
+        let r2 = id.row.saturating_add(rows - 1).min(MAX_ROWS - 1);
+        let c2 = id.col.saturating_add(cols - 1).min(MAX_COLS - 1);
+        Some(Area::new(id.sheet, id.row, id.col, r2, c2))
+            .filter(|a| a.size() > 1 && a.size() <= MAX_FIXED_ARRAY as u64)
+    }
+
+    /// Calls `f` for the formula cells reading cells of `area`, each once.
+    fn for_each_reader_of(&self, area: &Area, f: &mut dyn FnMut(CellId)) {
+        /// Below this size a look-up of every cell is faster than one of every reader.
+        const FEW: u64 = 4096;
+        let mut seen = FxHashSet::default();
+        let mut once = |d: CellId| {
+            if seen.insert(d) {
+                f(d);
+            }
+        };
+        if area.size() <= FEW {
+            for r in area.r1..=area.r2 {
+                for c in area.c1..=area.c2 {
+                    self.for_each_reader(CellId::new(area.sheet, r, c), &mut once);
+                }
+            }
+            return;
+        }
+        for (c, readers) in &self.dependents {
+            if area.contains(c.sheet, c.row, c.col) {
+                readers.as_slice().iter().for_each(|d| once(*d));
+            }
+        }
+        self.range_deps.for_each_reader_of(area, &mut once);
+    }
+
     /// Formula cells depending (transitively) on the seeds, plus seed formula
     /// cells, with the reader edges between them.
     fn propagate(&self, seeds: Vec<CellId>) -> DirtyGraph {
@@ -1678,14 +1740,20 @@ impl Workbook {
                 u32::MAX
             };
             seen.insert(c, ci);
-            self.for_each_reader(c, &mut |d| {
+            let mut reader = |d: CellId| {
                 if ci != u32::MAX {
                     edges.push((ci, d));
                 }
                 if !seen.contains_key(&d) {
                     stack.push(d);
                 }
-            });
+            };
+            // An array formula entered over a range is one formula: who reads any cell of the
+            // range reads it (and is in a circle when it reads that cell, too).
+            match self.fixed_area(c).filter(|_| ci != u32::MAX) {
+                Some(area) => self.for_each_reader_of(&area, &mut reader),
+                None => self.for_each_reader(c, &mut reader),
+            }
         }
         let mut succ = vec![Vec::new(); nodes.len()];
         for (ci, d) in edges {
@@ -2023,23 +2091,19 @@ impl Workbook {
 
     fn calc_cycle(&mut self, ids: &[CellId]) {
         self.circular.extend(ids.iter().copied());
+        for id in ids {
+            self.cut_short.remove(id);
+        }
         let Some(it) = self.iterative else {
             for id in ids {
-                self.store(*id, Value::Error(ErrorKind::Calc));
+                self.store(*id, Value::Number(0.0));
             }
             return;
         };
         let empty = FxHashSet::default();
-        // Every round fills the arrays of the circle again: large ones get fewer rounds.
-        let filled: u64 = (ids.iter())
-            .filter_map(|id| self.sheets[id.sheet].cells.get(&(id.row, id.col)))
-            .filter_map(|c| c.formula.as_ref()?.fixed)
-            .map(|(rows, cols)| u64::from(rows) * u64::from(cols))
-            .filter(|n| *n >= LARGE_ARRAY && *n <= MAX_FIXED_ARRAY as u64)
-            .sum();
-        let most = (MAX_CIRCLE_CELLS / filled.max(1)).max(1);
-        let rounds = u64::from(it.max_iterations.max(1)).min(most);
-        for _ in 0..rounds {
+        let mut filled = 0u64;
+        let rounds = it.max_iterations.max(1);
+        for round in 1..=rounds {
             let mut max_delta: f64 = 0.0;
             for id in ids {
                 let old = self.read(*id);
@@ -2064,7 +2128,16 @@ impl Workbook {
                 };
                 max_delta = max_delta.max(delta);
             }
-            if max_delta < it.max_change {
+            if max_delta < it.max_change || round == rounds {
+                break;
+            }
+            // The arrays of the circle are filled again in every round.
+            filled += (ids.iter())
+                .filter_map(|id| self.spills.get(id))
+                .map(Area::size)
+                .sum::<u64>();
+            if filled > MAX_CIRCLE_CELLS || stop_asked() {
+                self.cut_short.extend(ids.first());
                 break;
             }
         }
@@ -2097,16 +2170,17 @@ impl Workbook {
             })
             .and_then(|f| f.fixed);
         let old_area = self.spills.get(&id).copied();
-        // An array formula that fills its cells with what they have: its readers need no
-        // other pass (in a circle each one would fill them all again).
-        let mut v = v;
+        // An array formula that has its cells already only gets other values.
         if let (Some((rows, cols)), Some(old)) = (fixed, old_area) {
-            if old.size() == u64::from(rows) * u64::from(cols) {
-                v = fit_array(v, rows, cols);
-                let now = self.sheets[id.sheet].cells.get(&(id.row, id.col));
-                if now.is_some_and(|c| c.value == v) {
-                    return;
+            if (old.rows(), old.cols()) == (rows, cols) {
+                let v = fit_array(v, rows, cols);
+                if let Some(cell) = self.sheets[id.sheet].cells.get_mut(&(id.row, id.col)) {
+                    if cell.value != v {
+                        cell.value = v;
+                        self.clear_pass_caches();
+                    }
                 }
+                return;
             }
         }
         self.clear_spill_silent(id);
@@ -2171,7 +2245,9 @@ impl Workbook {
         }
         if spilled_changed {
             self.clear_pass_caches();
-            for a in [old_area, new_area].into_iter().flatten() {
+            // The readers of a fixed range follow in the same pass ([`Self::propagate`]).
+            let moved = [old_area, new_area].into_iter().flatten();
+            for a in moved.filter(|_| fixed.is_none()) {
                 for r in a.r1..=a.r2 {
                     for c in a.c1..=a.c2 {
                         let cell = CellId::new(a.sheet, r, c);
@@ -2776,9 +2852,10 @@ const LARGE_ARRAY: u64 = 1 << 16;
 /// Most cells of all arrays of a workbook together, 32 full columns.
 const MAX_SPILLED_CELLS: u64 = 1 << 25;
 
-/// Most cells the large array formulas of a circle fill in all its rounds together: 100
-/// rounds of 80 000 cells, eight of a full column.
-const MAX_CIRCLE_CELLS: u64 = 1 << 23;
+/// Most cells the array formulas of a circle fill in all its rounds together (134 million):
+/// the usual 100 rounds of a full column, and any number of rounds of small arrays. Iteration
+/// that would go on ends there and is told as cut short.
+const MAX_CIRCLE_CELLS: u64 = 1 << 27;
 
 /// Largest range of a legacy array formula whose cells are filled (four full columns).
 const MAX_FIXED_ARRAY: usize = 1 << 22;

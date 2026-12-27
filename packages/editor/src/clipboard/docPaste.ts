@@ -72,12 +72,16 @@ export interface DocPasteRecord {
 
 /** Modes the paste options offer for a record, in menu order. */
 export function pasteChoices(
-  r: Pick<DocPasteRecord, 'text' | 'html' | 'internal' | 'png' | 'pictureOnly'>,
+  r: Pick<DocPasteRecord, 'text' | 'html' | 'internal' | 'png' | 'pictureOnly'> &
+    Partial<Pick<DocPasteRecord, 'source'>>,
 ): DocPasteChoice[] {
   if (r.pictureOnly) return r.png ? ['picture'] : [];
   const out: DocPasteChoice[] = [];
   const formatted = !!(r.html || r.internal);
-  if (formatted) out.push('keep', 'merge');
+  if (formatted) out.push('keep');
+  // Another document has its own definition of the styles.
+  if (r.internal && r.source === 'other') out.push('styles');
+  if (formatted) out.push('merge');
   if (r.text || formatted) out.push('text');
   if (r.png) out.push('picture');
   if (isLink(r.text)) out.push('link');

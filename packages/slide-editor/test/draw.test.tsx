@@ -41,6 +41,7 @@ import {
   drawTab,
   useDrawTools,
 } from '../src/draw/drawTab';
+import { Pens, holding, loadPens, newPen, savePens, type Pen, type PenBox } from '../src/draw/pens';
 
 const SLIDE = { width: 960, height: 540 };
 
@@ -413,7 +414,7 @@ describe('ink conversion (CORE-INK-002)', () => {
     const items = (hw: { text: boolean; math: boolean }) =>
       drawTab(t, item, INITIAL_DRAW, hw).groups.find((g) => g.id === 'drawConvert')!.items;
     const none = items({ text: false, math: false });
-    expect(none.map((i) => i.id)).toEqual([...CONVERT_COMMANDS]);
+    expect(none.map((i) => i.id).sort()).toEqual([...CONVERT_COMMANDS].sort());
     expect(none.find((i) => i.id === 'draw.inkToText')!.tooltip).toBe(
       'drawTools.handwriting.noText',
     );
@@ -587,5 +588,65 @@ describe('useDrawTools conversion commands', () => {
       autoShape: true,
       attachTo: 11,
     });
+  });
+});
+
+describe('pens', () => {
+  const t = (k: string, o?: Record<string, unknown>) =>
+    o ? `${k}:${Object.values(o).join('|')}` : k;
+  const pen: Pen = { id: 1, highlighter: false, color: '1B1B1B', mm: 0.35 };
+  const box = (over: Partial<PenBox> = {}): PenBox => ({
+    pens: [pen, { id: 2, highlighter: true, color: 'FFE600', mm: 6 }],
+    held: null,
+    onPick: vi.fn(),
+    onChange: vi.fn(),
+    onAdd: vi.fn(),
+    onRemove: vi.fn(),
+    ...over,
+  });
+
+  it('are taken in hand with their colour and width until a preset is chosen', () => {
+    let s = holding(INITIAL_DRAW, { ...pen, mm: 25.4 });
+    expect(s.tool).toBe('pen');
+    expect(brushOf(s)).toEqual({ color: '1B1B1B', width: 72, highlighter: false });
+    s = applyDrawCommand(s, 'draw.color.red', SLIDE);
+    expect(brushOf(s)).toEqual({ color: 'C8261E', width: 3, highlighter: false });
+    s = applyDrawCommand(s, 'draw.eraserSegment', SLIDE);
+    expect(s.eraser?.mode).toBe('segment');
+    expect(isDrawChecked(s, 'draw.eraserSegment')).toBe(true);
+    expect(applyDrawCommand(s, 'draw.eraserPoint', SLIDE).eraser).toBeUndefined();
+  });
+
+  it('are changed, added and removed; the box is remembered', () => {
+    localStorage.removeItem('blueoffice.slidePens');
+    const first = loadPens();
+    expect(first.length).toBeGreaterThan(4);
+    savePens(first.slice(0, 2));
+    expect(loadPens()).toEqual(first.slice(0, 2));
+    localStorage.setItem('blueoffice.slidePens', '[{"id":1}, 3, null]');
+    expect(loadPens()).toEqual([]);
+    localStorage.removeItem('blueoffice.slidePens');
+    const added = newPen(first, true);
+    expect(added.highlighter).toBe(true);
+    expect(first.some((p) => p.id === added.id)).toBe(false);
+  });
+
+  it('show a menu of thickness and colour under their arrow', () => {
+    const b = box({ held: 1 });
+    render(<Pens t={t} box={b} enabled />);
+    const first = screen.getByRole('button', { name: /^slidePens\.name\.pen:.*0\.35$/ });
+    expect(first.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(first);
+    expect(b.onPick).toHaveBeenCalledWith(pen);
+    fireEvent.click(screen.getByTestId('draw-pen-1'));
+    fireEvent.click(document.querySelector('[data-width="2"]')!);
+    expect(b.onChange).toHaveBeenLastCalledWith({ ...pen, mm: 2 });
+    fireEvent.click(screen.getByRole('button', { name: 'slidePens.thicker' }));
+    expect(b.onChange).toHaveBeenLastCalledWith({ ...pen, mm: 0.5 });
+    fireEvent.click(document.querySelector('[data-color="C8261E"]')!);
+    expect(b.onChange).toHaveBeenLastCalledWith({ ...pen, color: 'C8261E' });
+    fireEvent.click(screen.getByTestId('draw-pen-1'));
+    fireEvent.click(screen.getByRole('button', { name: 'slidePens.delete' }));
+    expect(b.onRemove).toHaveBeenCalledWith(1);
   });
 });

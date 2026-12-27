@@ -828,6 +828,11 @@ pub(crate) fn read_workbook_bytes(bytes: &[u8], name: &str, locale: &Locale) -> 
     read_workbook_and_losses(bytes, name, locale).map(|r| r.0)
 }
 
+/// The `.xls` workbook in `bytes`, such as that of a chart in a `.ppt`.
+pub(crate) fn legacy_workbook(bytes: &[u8]) -> Option<Workbook> {
+    bo_binary::read_xls(bytes).ok().map(legacy::from_legacy)
+}
+
 /// The workbook, and what the file has that is not read ([`bo_binary::Lost`]).
 fn read_workbook_and_losses(
     bytes: &[u8],

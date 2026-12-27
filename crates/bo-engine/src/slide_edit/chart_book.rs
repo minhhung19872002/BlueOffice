@@ -605,6 +605,18 @@ fn edited(
     })
 }
 
+/// [`edited`] for the workbook without macros of a chart in a document.
+pub(crate) fn edited_plain(
+    book: &[u8],
+    (old, new): (&Chart, &Chart),
+    d: &ChartData,
+    order: &[usize],
+    from: Option<&GridFrom>,
+) -> Option<(Vec<u8>, Chart)> {
+    let (bytes, _, c) = edited((book, Kind::Plain), old, new, d, order, from)?;
+    Some((bytes, c))
+}
+
 /// The embedded workbook `name`, of whichever kind.
 pub(super) fn read(pres: &bo_model::slide::Presentation, name: &str) -> Option<Workbook> {
     let p = (pres.parts.iter()).find(|p| p.name.eq_ignore_ascii_case(name))?;

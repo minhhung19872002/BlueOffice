@@ -65,9 +65,9 @@ trả lỗi chứ không panic — `src/bytes.rs`).
 
 ## 3. Quan sát black-box
 
-Code không ghi quan sát black-box. Mọi file mẫu trong test được dựng bằng code (`sample_doc`, `sample_xls`, `sample_xlsb`,
-`sample_ppt`); REQUIREMENTS P5.1 ghi rõ chưa có file `.doc` thật trong corpus. Fuzz: `fuzz/fuzz_targets/{doc,xls,xls_formula,
-xlsb,ppt,vba}.rs`.
+Phần lớn mẫu trong test được dựng bằng code (`sample_doc`, `sample_xls`, `sample_xlsb`, `sample_ppt`); mẫu do Office ghi từ
+corpus tự sinh nằm ở `crates/bo-binary/tests/data/` (`doc-*.doc`, `xls-*.xls`). Fuzz:
+`fuzz/fuzz_targets/{doc,xls,xls_formula,xlsb,ppt,vba}.rs`. Số đo so với Office: mục 5.
 
 ## 4. Chưa hỗ trợ
 
@@ -79,3 +79,35 @@ xlsb,ppt,vba}.rs`.
 - Cảnh báo macro chỉ có ở BlueDoc, chưa có ở BlueSheet/BlueSlide — REQUIREMENTS P5.15.
 - Server `POST /convert` chưa nối doc→docx, xls→xlsx (chỉ có trong `bo-cli`) — REQUIREMENTS 6A.21.
 - Không ghi ngược ra `.doc/.xls/.xlsb/.ppt` (crate chỉ có reader).
+
+## 5. Đối chiếu với Office (2026-12-28)
+
+Cách đo: Word / Excel (bản 16.0, chạy ẩn) lưu các tệp của corpus tự sinh thành `.doc` / `.xls`; `bo-cli convert` đọc các tệp đó
+và ghi `.docx` / `.xlsx`; rồi chính Word / Excel mở cả bản gốc lẫn bản của ta và đếm. Mỗi tệp đếm đến khi hai lần liền nhau
+giống nhau. Bản đo: `27bb5faa1`. OpenXmlValidator: 199/199 `.docx`, 184/184 `.xlsx`, 86/86 `.pptx` (từ `.ppt`) hợp lệ.
+
+`.doc` → `.docx`, 199 tệp, Word mở được cả 199:
+
+| Loại | Bản gốc | Bản của ta | Ghi chú |
+|---|---|---|---|
+| Đoạn / mục danh sách | 6545 / 291 | 6545 / 291 | |
+| Bảng, section, dấu trang | 80, 241, 14 | 80, 241, 14 | |
+| Chú thích cuối trang / cuối bài | 80 / 21 | 80 / 21 | |
+| Bình luận, liên kết | 13, 17 | 13, 17 | |
+| Hình nổi | 56 | 56 | |
+| Đối tượng trong dòng | 120 | 96 | bản ảnh thứ hai của phương trình, một khung trống |
+| Trường | 177 | 150 | trường QUOTE / SHAPE Word tự bọc khi ghi `.doc` |
+| Thay đổi theo dõi | 44 | 40 | hàng chèn / xoá và đổi trang đọc từ `5969073b7`, chưa đếm lại |
+
+`.xls` → `.xlsx`, 184 tệp, Excel mở được cả 184:
+
+| Loại | Bản gốc | Bản của ta | Ghi chú |
+|---|---|---|---|
+| Công thức, biểu đồ, hình | 49, 52, 97 | 49, 52, 97 | |
+| Bảng, bình luận, liên kết | 17, 12, 10 | 17, 12, 10 | |
+| Tên | 24 | 21 | 3 tên ẩn `_FilterDatabase` của tệp không có bộ lọc |
+
+Giới hạn của phép đo: đếm số lượng và so chữ / giá trị, không so hình dạng từng trang; phép đếm không xét AutoFilter.
+Sáu tệp `.xls` (`ext-1..3`, `writer-sheet-1..3`) có bộ lọc nhưng thiếu tên ẩn `_FilterDatabase` nên mất bộ lọc khi đọc (ứng dụng
+báo thiếu): `.xlsx` nguồn không có tên đó. Định dạng cũ của bảng và ô có theo dõi thay đổi không có
+trong tệp Word ghi ra nên không đọc được.

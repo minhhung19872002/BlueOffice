@@ -19,9 +19,7 @@ async function picture(page: Page, name: string) {
   await test.info().attach(name, { body: await page.screenshot(), contentType: 'image/png' });
 }
 
-test('an equation is inserted, changed by a double click and kept in the file', async ({
-  page,
-}) => {
+test('an equation is inserted, changed in its box and kept in the file', async ({ page }) => {
   await newDeck(page);
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
   await page.getByTestId('insert.equation-menu').first().click();
@@ -31,9 +29,10 @@ test('an equation is inserted, changed by a double click and kept in the file', 
   await expect(page.getByTestId('selection-box').first()).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Equation', exact: true })).toBeVisible();
 
-  // Double click on the equation: its text; the new content takes the place of the old one.
-  const box = (await page.getByTestId('selection-box').first().boundingBox())!;
-  await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+  // The equation box shows its text; the new content takes the place of the old one.
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  await page.getByTestId('insert.equation-menu').first().click();
+  await page.getByRole('menuitem', { name: 'Equation Editor…' }).click();
   const input = page.getByTestId('equation-input');
   await expect(input).toHaveValue(/√/);
   await picture(page, 'slide-equation-edit');
@@ -45,6 +44,14 @@ test('an equation is inserted, changed by a double click and kept in the file', 
   await page.getByRole('tab', { name: 'Equation', exact: true }).click();
   await picture(page, 'slide-equation-tab');
 
+  // Where it stands on the slide, to find it again in the opened file.
+  const slide = (await page.getByTestId('slide-overlay').boundingBox())!;
+  const box = (await page.getByTestId('selection-box').first().boundingBox())!;
+  const at = {
+    x: (box.x + box.width / 2 - slide.x) / slide.width,
+    y: (box.y + box.height / 2 - slide.y) / slide.height,
+  };
+
   const download = page.waitForEvent('download');
   await page.keyboard.press('Control+s');
   const saved = await (await download).path();
@@ -55,8 +62,58 @@ test('an equation is inserted, changed by a double click and kept in the file', 
   await expect(status(page)).toHaveText(/^Slide 1/);
   await expect(page.getByTestId('slide-overlay')).toBeVisible();
   const o = (await page.getByTestId('slide-overlay').boundingBox())!;
-  await page.mouse.dblclick(o.x + o.width / 2, o.y + o.height / 2);
+  await page.mouse.click(o.x + o.width * at.x, o.y + o.height * at.y);
+  await expect(page.getByTestId('slide-math')).toBeAttached();
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  await page.getByTestId('insert.equation-menu').first().click();
+  await page.getByRole('menuitem', { name: 'Equation Editor…' }).click();
   await expect(input).toHaveValue('a/b');
+});
+
+test('an equation is typed on the slide', async ({ page }) => {
+  await newDeck(page);
+  // An empty slide shows the equation alone.
+  await page.getByTestId('slide-overlay').click({ position: { x: 10, y: 10 } });
+  await page.keyboard.press('Control+a');
+  await expect(page.getByTestId('selection-box')).toHaveCount(2);
+  await page.keyboard.press('Delete');
+  await expect(page.getByTestId('selection-box')).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  await page.getByTestId('insert.equation-menu').first().click();
+  await page.getByTestId('equation-new').click();
+  const editor = page.getByTestId('slide-math-editor');
+  await expect(editor).toBeFocused();
+  await expect(page.getByTestId('slide-math-slot')).toHaveCount(1);
+  await page.keyboard.type('x=a/b +');
+  await expect(page.getByTestId('slide-math-slot')).toHaveCount(0);
+
+  // A structure and a symbol of the tab go to the caret, and the keyboard stays there.
+  await page.getByRole('tab', { name: 'Equation', exact: true }).click();
+  await page.getByTestId('equation.radical-menu').first().click();
+  await picture(page, 'slide-equation-structures');
+  await page.locator('[data-structure]').first().click();
+  await expect(page.getByTestId('slide-math-slot')).toHaveCount(1);
+  await expect(editor).toBeFocused();
+  await picture(page, 'slide-equation-typing');
+  await page.keyboard.type('y');
+  await page.locator('[data-symbol="∞"]').first().click();
+  await expect(editor).toBeFocused();
+  await expect(page.getByTestId('slide-math-slot')).toHaveCount(0);
+  await picture(page, 'slide-equation-tab-typing');
+
+  // Escape leaves the box selected; a key goes on at the end of the equation.
+  await page.keyboard.press('Escape');
+  await expect(editor).toHaveCount(0);
+  await expect(page.getByTestId('selection-box').first()).toBeVisible();
+  await page.keyboard.type('z');
+  await expect(editor).toBeFocused();
+  await page.keyboard.press('Escape');
+
+  // The equation box shows what was typed.
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  await page.getByTestId('insert.equation-menu').first().click();
+  await page.getByRole('menuitem', { name: 'Equation Editor…' }).click();
+  await expect(page.getByTestId('equation-input')).toHaveValue(/^x=a\/b\+√.*y∞.*z$/);
 });
 
 test('a master view shows the tabs that work on masters', async ({ page }) => {

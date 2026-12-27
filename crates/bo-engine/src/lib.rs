@@ -68,6 +68,7 @@ mod legacy_ppt;
 mod legacy_slides;
 pub mod markup;
 pub mod math_edit;
+mod math_options;
 pub mod media;
 pub mod merge;
 mod merge16;
@@ -443,6 +444,8 @@ pub struct Engine {
     math: Option<math_edit::MathCaret>,
     /// Linear equations are LaTeX, not UnicodeMath.
     math_latex: bool,
+    /// Typed equations stay linear until they are converted (Equation Options).
+    math_by_hand: bool,
     /// An equation just refused for in-place editing and selected (start, document version):
     /// typing right after does not replace it (ADR-0015 addendum).
     math_refused: Option<(bo_edit::Pos, u64)>,

@@ -66,6 +66,7 @@ const base = createDesktopPlatform({
   // A host file: its version is saved and the session left before the window goes.
   closing: () => current?.close(),
   unsavedReason: () => tr('unsaved.endSession'),
+  startScreen: () => goToStart(),
 });
 // English by default; the person's own choice (View › Language) is remembered, as on the web.
 const language: 'vi-VN' | 'en-US' = (() => {
@@ -378,9 +379,14 @@ function nameWindow(): void {
 }
 
 async function showStart(): Promise<void> {
-  if (!(await base.window.leave?.mayLeave())) return;
+  if (await base.window.leave?.mayLeave()) goToStart();
+}
+
+/** The document of this window ends; its question was answered. */
+function goToStart(): void {
   void current?.close();
   current = null;
+  editor = null;
   view = 'start';
   nameWindow();
   void loadSettings();

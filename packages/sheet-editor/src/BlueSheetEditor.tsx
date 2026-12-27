@@ -1519,10 +1519,13 @@ function SheetEditorInner({
   // The commands are made before the question is: they reach it through this holder.
   const [leaving] = useState(() => {
     let ask: () => Promise<boolean> = () => Promise.resolve(true);
+    let close: () => Promise<void> = () => Promise.resolve();
     return {
       ask: () => ask(),
-      use: (question: typeof ask) => {
+      close: () => close(),
+      use: (question: typeof ask, end: typeof close) => {
         ask = question;
+        close = end;
       },
     };
   });
@@ -3862,6 +3865,12 @@ function SheetEditorInner({
       }
     };
     add('file.save', (s) => saveOrAsk(() => saveWorkbook(s)), { shortcut: 'Ctrl+S', ...has });
+    if (platform.window.closeDocument) {
+      add('file.close', () => leaving.close(), {
+        ...(platform.kind === 'desktop' ? { shortcut: 'Ctrl+W' } : {}),
+        ...has,
+      });
+    }
     // Save as: the file type first.
     add('file.saveAs', async () => setSaveAsType(true), { shortcut: 'Ctrl+Shift+S', ...has });
     add(
@@ -6013,7 +6022,7 @@ function SheetEditorInner({
     },
   });
   useEffect(() => {
-    leaving.use(leave.mayLeave);
+    leaving.use(leave.mayLeave, leave.close);
   });
   // The File screen (CORE-UI-002).
   const [backstage, setBackstage] = useState(false);
@@ -8553,7 +8562,9 @@ function SheetEditorInner({
           platform.files.openPath
             ? (path) =>
                 void platform.files.openPath?.(path).then(
-                  (f) => openFile(f),
+                  async (f) => {
+                    if (await leave.mayLeave()) await openFile(f);
+                  },
                   (e: unknown) => fail(e),
                 )
             : undefined

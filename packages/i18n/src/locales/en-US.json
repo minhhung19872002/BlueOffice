@@ -700,6 +700,7 @@
       "recoverUnsaved": "Recover unsaved documents",
       "open": "Open file",
       "openSample": "Sample document",
+      "close": "Close",
       "exportPdf": "Export PDF",
       "print": "Print",
       "new": "New",

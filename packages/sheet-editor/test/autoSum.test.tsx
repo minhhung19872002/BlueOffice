@@ -6,10 +6,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   AUTO_SUM_COMMANDS,
   AUTO_SUM_FUNCTIONS,
-  InsertFunctionDialog,
   autoSumCommand,
   filterFunctions,
 } from '../src/autoSum';
+import { InsertFunctionDialog } from '../src/InsertFunctionDialog';
 
 afterEach(cleanup);
 

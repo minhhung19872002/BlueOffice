@@ -66,20 +66,20 @@ fn ligatures_reach_the_shaper() {
     assert_eq!(off.len(), 3);
     assert!(on.len() < 3, "ligature glyph expected, got {}", on.len());
     // The same through layout: w14:ligatures none vs standard.
-    let run = |lig: &str| {
+    let run = |lig: Option<&str>| {
         Run::text(
             "ffi",
             RunProps {
                 font: Some("Carlito".into()),
                 effects: Some(Box::new(TextEffects {
-                    ligatures: Some(lig.into()),
+                    ligatures: lig.map(Into::into),
                     ..TextEffects::default()
                 })),
                 ..RunProps::default()
             },
         )
     };
-    let glyphs = |lig: &str, fm: &mut FontManager| {
+    let glyphs = |lig: Option<&str>, fm: &mut FontManager| {
         let l = layout(&doc(vec![run(lig)]), fm);
         l.pages[0].lines[0]
             .fragments
@@ -87,8 +87,10 @@ fn ligatures_reach_the_shaper() {
             .map(|f| f.glyphs.len())
             .sum::<usize>()
     };
-    assert_eq!(glyphs("none", &mut fm), 3);
-    assert_eq!(glyphs("standard", &mut fm), on.len());
+    assert_eq!(glyphs(Some("none"), &mut fm), 3);
+    // Without the property there are none either (measured, layout round 17).
+    assert_eq!(glyphs(None, &mut fm), 3);
+    assert_eq!(glyphs(Some("standard"), &mut fm), on.len());
 }
 
 const RUBY: &str = r#"<w:ruby><w:rubyPr><w:rubyAlign w:val="center"/><w:hps w:val="10"/><w:hpsRaise w:val="20"/><w:hpsBaseText w:val="24"/><w:lid w:val="vi-VN"/></w:rubyPr><w:rt><w:r><w:rPr><w:sz w:val="10"/></w:rPr><w:t>abcdefghijkl</w:t></w:r></w:rt><w:rubyBase><w:r><w:rPr><w:sz w:val="24"/></w:rPr><w:t>AB</w:t></w:r></w:rubyBase></w:ruby>"#;

@@ -429,6 +429,7 @@ fn trend(n: &Node<'_>) -> Trendline {
         forward: ahead(12),
         backward: ahead(20),
         intercept: number(2),
+        ..Trendline::default()
     }
 }
 

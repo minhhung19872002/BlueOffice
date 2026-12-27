@@ -228,7 +228,7 @@ fn what_only_reads_gives_the_same_without_an_engine() {
             "{format}"
         );
     }
-    assert!(!a.export_pdf().unwrap().is_empty());
+    assert_ne!(a.export_pdf().unwrap().len(), 0);
     let d = differences(a.workbook().unwrap(), b.workbook().unwrap());
     assert!(d.is_empty(), "{d:#?}");
 }

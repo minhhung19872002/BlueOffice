@@ -2007,8 +2007,10 @@ function SheetEditorInner({
   }, [host, info, sheet, extra, selection, revision]);
 
   // Whether the active cell shows a percentage; asked for when a digit is typed before it is known.
-  const percentCell = useRef<{ sheet: number; row: number; col: number; percent: boolean }>(null);
-  const percentAsked = useRef<Promise<boolean>>(null);
+  const percentCell = useRef<{ sheet: number; row: number; col: number; percent: boolean } | null>(
+    null,
+  );
+  const percentAsked = useRef<Promise<boolean> | null>(null);
   // Formatting + validation of the active cell (ribbon state, dropdown).
   useEffect(() => {
     if (!host || !info) return;

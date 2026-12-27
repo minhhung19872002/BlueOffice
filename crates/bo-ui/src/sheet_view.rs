@@ -1454,6 +1454,26 @@ impl SheetView {
         self.measure_edit(m);
     }
 
+    /// The first digit typed over a cell with a percent format brings the sign, the caret
+    /// stays before it; a sign typed there takes the place of that one.
+    fn percent_entry(&mut self, typed: &str, m: &dyn TextMeasure) {
+        let (row, col) = self.active();
+        let Some(e) = self.edit.as_mut().filter(|e| e.typed) else {
+            return;
+        };
+        if typed == "%" && e.text.get(e.caret..) == Some("%") {
+            e.text.pop();
+        } else {
+            let digits = e.text.strip_prefix(['-', '+']).unwrap_or(&e.text);
+            let first = digits.len() == 1 && digits.as_bytes()[0].is_ascii_digit();
+            if !first || e.caret != e.text.len() || !self.engine.is_percent(self.sheet, row, col) {
+                return;
+            }
+            e.text.push('%');
+        }
+        self.measure_edit(m);
+    }
+
     /// Whether a click on a cell now inserts its reference in the formula being typed (the
     /// caret follows an operator, a parenthesis or a separator, or a pointed reference).
     fn pointing(&self) -> bool {
@@ -2085,6 +2105,7 @@ impl SheetView {
                     }
                 }
                 self.edit_insert(&s, m);
+                self.percent_entry(&s, m);
                 self.autocomplete(m);
                 true
             }

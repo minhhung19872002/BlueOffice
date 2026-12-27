@@ -6,8 +6,9 @@
 //! its long time form; amounts, fractions and scientific formats show the bare number.
 
 use bo_model::sheet::Stylesheet;
-use bo_sheet::numfmt::{format_code, format_number, FormatOptions, NumberFormat, TypedFormat};
-use bo_sheet::Locale;
+use bo_sheet::numfmt::{
+    format_code, format_number, FormatOptions, Locale, NumberFormat, TypedFormat,
+};
 
 /// Longest number written out; a longer one is written with an exponent.
 const LONGEST: usize = 21;
@@ -86,6 +87,21 @@ pub(super) fn takes_over(
         TypedFormat::Builtin(9 | 10) => now.is_date(),
         TypedFormat::Builtin(11) | TypedFormat::Code(_) => now.is_percent(),
         TypedFormat::Builtin(_) => false,
+    }
+}
+
+impl super::SheetEngine {
+    /// Whether the cell shows percentages: a digit typed over it brings its percent sign.
+    #[must_use]
+    pub fn is_percent(&self, sheet: usize, row: u32, col: u32) -> bool {
+        let Ok(wb) = self.wb() else { return false };
+        let Some(ws) = wb.sheets.get(sheet) else {
+            return false;
+        };
+        let style = bo_sheet::style_area::style_at(ws, row, col);
+        let id = wb.styles.xf(style).map_or(0, |x| x.num_fmt_id);
+        NumberFormat::parse_with(&format_code(&wb.styles, id, &self.locale), &self.locale)
+            .is_percent()
     }
 }
 

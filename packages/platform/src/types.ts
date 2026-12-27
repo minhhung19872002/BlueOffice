@@ -2862,6 +2862,8 @@ export type SlideCommand =
     }
   | { cmd: 'tableFill'; color: string | null }
   | import('./slideTable').SlideTableCommand
+  /** Grid and guides of the file (`viewProps` of the answer). */
+  | ({ cmd: 'setViewProps' } & import('./slideView').SetSlideViewProps)
   | { cmd: 'setFill'; color: string | null }
   | { cmd: 'setLine'; color: string | null; width?: number }
   | { cmd: 'addSlide'; after?: number; layout?: number }
@@ -3687,6 +3689,8 @@ export interface SlideEditResult {
   };
   /** The selected table (its frame or cells of it). */
   tableFormat?: import('./slideTable').SlideTableFormat;
+  /** Grid and guides of the file; left out while it has none. */
+  viewProps?: import('./slideView').SlideViewProps;
   /** Answer of `tableStyles`. */
   tableStyles?: import('./slideTable').SlideTableStyle[];
   /** Lines of the tables of the slide. */

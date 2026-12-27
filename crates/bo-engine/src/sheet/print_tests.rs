@@ -3,7 +3,7 @@
 //! Expected values are derived by hand from the inputs.
 
 use super::*;
-use bo_model::sheet::{Comment, TextRun};
+use bo_model::sheet::{Chart, Comment, TextRun};
 use serde_json::{json, Value};
 
 fn engine() -> SheetEngine {
@@ -162,6 +162,26 @@ fn titles_repeat_and_print_areas_start_new_pages() {
     assert_eq!(pages.len(), 2);
     assert!(has_text(&pages[0], "r2c1") && !has_text(&pages[0], "r11c2"));
     assert!(has_text(&pages[1], "r12c2") && !has_text(&pages[1], "r1c1"));
+}
+
+/// Measured black-box: a chart whose right edge is the left edge of K reaches the page of K, one
+/// that ends inside J does not.
+#[test]
+fn a_chart_that_ends_between_two_cells_reaches_the_second() {
+    let mut e = filled(1, 1);
+    let geom = e.geometry(0).unwrap().clone();
+    let mut wb = e.workbook().unwrap().clone();
+    wb.sheets[0].charts.push(Chart {
+        from: CellRef::new(2, 3),
+        to: Some(CellRef::new(15, 10)),
+        ..Chart::default()
+    });
+    let last = |wb: &Workbook| print_areas(wb, 0, &wb.sheets[0], &geom)[0].last;
+    assert_eq!(last(&wb), CellRef::new(15, 10));
+    let chart = &mut wb.sheets[0].charts[0];
+    chart.to = Some(CellRef::new(14, 9));
+    chart.to_off = (100_000, 100_000);
+    assert_eq!(last(&wb), CellRef::new(14, 9));
 }
 
 #[test]

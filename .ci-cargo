@@ -1,3 +1,3 @@
 windows: build -p bo-cli -p bo-layout --bins --examples
-windows: clippy -p bo-layout -p bo-text -p bo-edit -p bo-pptx -p bo-docx -p bo-model -p bo-engine -p bo-cli --all-targets --keep-going -- -D warnings
+windows: test -p bo-engine --test slide_line_metrics --test slide_autofit_steps
 linux: run -p bo-engine --example snap_ab

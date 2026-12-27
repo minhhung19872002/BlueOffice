@@ -959,10 +959,11 @@ impl Engine {
     /// Load an in-memory presentation and render every slide.
     pub fn load_presentation(
         &mut self,
-        pres: bo_model::slide::Presentation,
+        mut pres: bo_model::slide::Presentation,
         name: &str,
     ) -> Result<DocInfo> {
         self.release_document_caches();
+        slide_edit::fit::grow_rows(&mut pres, &mut self.fonts);
         let mut images = BTreeMap::new();
         let mut pages = Vec::with_capacity(pres.slides.len());
         for i in 0..pres.slides.len() {

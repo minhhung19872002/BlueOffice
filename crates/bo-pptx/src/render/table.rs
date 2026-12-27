@@ -206,8 +206,9 @@ pub fn table_cell_text_geometry(
     Some((g, [x0, y0, w, h], turn))
 }
 
-/// The least height of each row, points: what its text needs (§21.1.3.18 tr `h`). Text of
-/// merged and of turned cells does not count.
+/// The least height of each row, points: what its text needs (§21.1.3.18 tr `h`). Text of a
+/// cell over several rows counts for the last of them, with what the others leave; turned text
+/// does not count (measured, layout round 18: 10 tables).
 pub fn table_row_needs(
     pres: &Presentation,
     slide: usize,
@@ -215,17 +216,32 @@ pub fn table_row_needs(
     fonts: &mut FontManager,
 ) -> Vec<f64> {
     let mut out = vec![0.0; t.rows.len()];
+    let mut merged = Vec::new();
     for (r, row) in t.rows.iter().enumerate() {
         for (c, cell) in row.cells.iter().enumerate() {
             let covered = cell.h_merge == Some(true) || cell.v_merge == Some(true);
             let turned = cell.props.as_ref().is_some_and(|p| cell_vert(p).is_some());
-            if covered || turned || cell.row_span.unwrap_or(1) > 1 {
+            if covered || turned {
                 continue;
             }
-            if let Some((g, _, _)) = table_cell_text_geometry(pres, slide, t, r, c, fonts) {
+            let Some((g, _, _)) = table_cell_text_geometry(pres, slide, t, r, c, fonts) else {
+                continue;
+            };
+            let span = cell.row_span.unwrap_or(1).max(1) as usize;
+            let last = r.saturating_add(span - 1).min(t.rows.len() - 1);
+            if last > r {
+                merged.push((last, r, g.content_height));
+            } else {
                 out[r] = f64::max(out[r], g.content_height);
             }
         }
+    }
+    merged.sort_by_key(|m| (m.0, m.1));
+    for (last, first, need) in merged {
+        let above: f64 = (first..last)
+            .map(|i| f64::max(t.rows[i].h as f64 / EMU_PT, out[i]))
+            .sum();
+        out[last] = f64::max(out[last], need - above);
     }
     out
 }

@@ -294,3 +294,59 @@ fn the_drawing_of_a_diagram_has_the_sizes_that_fit() {
     let parts = &e.presentation().unwrap().parts;
     assert!(!parts.iter().any(|p| p.data == xml.as_bytes()));
 }
+
+/// Rows lower than their text grow when a deck is opened (measured); others keep their height.
+#[test]
+fn low_table_rows_grow_when_a_deck_is_opened() {
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/corpus/slide/slide-tables-basic.pptx");
+    let mut e = Engine::with_bundled_fonts();
+    e.open(&std::fs::read(p).unwrap(), "table.pptx").unwrap();
+    let mut pres = e.presentation().unwrap().clone();
+    let frame = |pres: &bo_model::slide::Presentation| {
+        pres.slides[0].data.shapes.iter().find_map(|n| match n {
+            ShapeNode::Frame(f) => match &f.content {
+                bo_model::slide::GraphicContent::Table(t) => {
+                    let rows: Vec<i64> = t.rows.iter().map(|r| r.h).collect();
+                    Some((rows, f.xfrm.ext.unwrap().1))
+                }
+                bo_model::slide::GraphicContent::Other(_) => None,
+            },
+            _ => None,
+        })
+    };
+    let (before, _) = frame(&pres).unwrap();
+    for n in &mut pres.slides[0].data.shapes {
+        if let ShapeNode::Frame(f) = n {
+            if let bo_model::slide::GraphicContent::Table(t) = &mut f.content {
+                t.rows[0].h = 12_700;
+            }
+        }
+    }
+    let low = bo_pptx::write_pptx(&pres).unwrap();
+    e.open(&low, "low.pptx").unwrap();
+    let (after, height) = frame(e.presentation().unwrap()).unwrap();
+    assert!(after[0] > 12_700 * 15, "{after:?}");
+    assert_eq!(after[1..], before[1..]);
+    assert_eq!(height, after.iter().sum::<i64>());
+    // Text over two rows makes the second one higher.
+    for n in &mut pres.slides[0].data.shapes {
+        if let ShapeNode::Frame(f) = n {
+            if let bo_model::slide::GraphicContent::Table(t) = &mut f.content {
+                t.rows[0].h = before[0];
+                let mut long = t.rows[1].cells[0].clone();
+                let text = long.text.as_mut().unwrap();
+                let line = text.paragraphs[0].clone();
+                text.paragraphs.resize(12, line);
+                long.row_span = Some(2);
+                t.rows[1].cells[0] = long;
+                t.rows[2].cells[0].v_merge = Some(true);
+            }
+        }
+    }
+    e.open(&bo_pptx::write_pptx(&pres).unwrap(), "merged.pptx")
+        .unwrap();
+    let (merged, _) = frame(e.presentation().unwrap()).unwrap();
+    assert_eq!(merged[..2], before[..2]);
+    assert!(merged[2] > before[2] * 2, "{merged:?}");
+}

@@ -1,0 +1,3 @@
+web: typecheck
+web: --filter @blueoffice/sheet-editor test
+windows: build -p bo-cli

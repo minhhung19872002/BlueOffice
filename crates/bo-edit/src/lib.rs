@@ -2896,6 +2896,63 @@ impl Session {
         Ok(new_at)
     }
 
+    /// Every equation of the body that is not a tracked deletion: where it starts, its OMML.
+    #[must_use]
+    pub fn equations(&self) -> Vec<(Pos, String)> {
+        let mut out = Vec::new();
+        for (id, path) in bo_model::index::body_paragraphs(&self.doc)
+            .iter()
+            .enumerate()
+        {
+            let Some(p) = bo_model::index::para_at(&self.doc, path) else {
+                continue;
+            };
+            let mut off = 0;
+            for (props, c) in para::flatten(p) {
+                if let RunContent::Markup(raw) = &c {
+                    if props.del.is_none() && bo_model::index::is_math_xml(&raw.xml) {
+                        out.push((Pos::new(id, off), raw.xml.to_string()));
+                    }
+                }
+                off += para::atom_len(&c);
+            }
+        }
+        out
+    }
+
+    /// Show equations in another form (linear or built up): one undo step, no revisions, the
+    /// selection stays.
+    pub fn reformat_equations(&mut self, new: &[(Pos, String)]) -> Result<()> {
+        if new.is_empty() {
+            return Ok(());
+        }
+        self.edit(|tx, sel| {
+            let mut i = 0;
+            while i < new.len() {
+                let para_id = new[i].0.para;
+                let (path, p, mut atoms) = tx.atoms(para_id)?;
+                let mut off = 0;
+                for a in &mut atoms {
+                    let len = para::atom_len(&a.1);
+                    if i < new.len()
+                        && new[i].0 == Pos::new(para_id, off)
+                        && matches!(a.1, RunContent::Markup(_))
+                    {
+                        a.1 = RunContent::Markup(bo_model::Raw::new(new[i].1.as_str(), 0));
+                        i += 1;
+                    }
+                    off += len;
+                }
+                if i < new.len() && new[i].0.para == para_id {
+                    return Err(EditError::BadPosition);
+                }
+                tx.replace_para(&path, para::with_atoms(&p, atoms))?;
+            }
+            Ok(sel)
+        })?;
+        Ok(())
+    }
+
     /// The next in-place equation edit starts a new undo step.
     pub fn end_math_group(&mut self) {
         self.math_group = None;

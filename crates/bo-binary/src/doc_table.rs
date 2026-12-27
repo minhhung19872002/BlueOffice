@@ -8,7 +8,7 @@ use crate::doc::{ico_color, sprms};
 use bo_model::{
     Alignment, Block, Border, Borders, Cell, CellProps, CellVAlign, Color, GridSkip, HeightRule,
     Paragraph, Raw, RevMark, RevisionInfo, Row, RowProps, RowPropsChange, Table, TableFloat,
-    TableProps, TableWidth, TextDirection, Twips, VMerge,
+    TableProps, TableWidth, Twips, VMerge,
 };
 use std::iter::Peekable;
 
@@ -279,8 +279,9 @@ impl RowLook {
                     self.edges.iter_mut().for_each(|e| *e += by);
                 }
                 0x9602 => self.gap = int,
-                // sprmTFCantSplit90, sprmTFCantSplit
-                0x3403 | 0x3466 => self.whole = on,
+                // sprmTFCantSplit; 0x3403 sprmTFCantSplit90 is to be ignored (§2.6.3): it is
+                // also set on rows that may break.
+                0x3466 => self.whole = on,
                 0x3404 => self.header = on,
                 0x9407 => self.height = int,
                 0x3615 => self.autofit = on,
@@ -718,14 +719,7 @@ fn row_cells(
                     2 => Some(CellVAlign::Bottom),
                     _ => None,
                 },
-                // §2.9.323 TextFlow
-                text_direction: match c.flow {
-                    1 => Some(TextDirection::TbRl),
-                    3 => Some(TextDirection::BtLr),
-                    4 => Some(TextDirection::LrTbV),
-                    5 => Some(TextDirection::TbRlV),
-                    _ => None,
-                },
+                text_direction: text_flow(c.flow.into()),
                 ..CellProps::default()
             },
             blocks,

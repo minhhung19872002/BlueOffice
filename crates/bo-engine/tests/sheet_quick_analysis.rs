@@ -48,6 +48,47 @@ fn kinds(r: &Value) -> Vec<String> {
 }
 
 #[test]
+fn pivot_tables_are_recommended_for_a_list() {
+    let mut e = book(&[
+        &["Mã đơn", "Vùng", "Sản phẩm", "Số lượng", "Doanh thu"],
+        &["1", "Bắc", "Bút", "2", "10"],
+        &["2", "Nam", "Vở", "1", "7"],
+        &["3", "Bắc", "Vở", "4", "28"],
+        &["4", "Nam", "Bút", "5", "25"],
+    ]);
+    let ask = json!({ "cmd": "recommendPivots", "sheet": 0, "range": rng(1, 1, 1, 1) });
+    let r = exec(&mut e, &ask);
+    assert_eq!(r["range"], rng(0, 0, 4, 4));
+    assert_eq!(r["records"], 4);
+    let first = &r["pivots"][0];
+    assert_eq!(first["rows"], json!([1]), "{r}");
+    assert_eq!(
+        first["values"],
+        json!([{ "field": 3, "function": "sum" }]),
+        "the order number is not summed"
+    );
+    assert_eq!(first["lines"], json!([["Bắc", 6.0], ["Nam", 6.0]]));
+    assert_eq!(first["total"], 12.0);
+    // The report made of it has the same numbers.
+    let made = exec(
+        &mut e,
+        &json!({ "cmd": "pivotCreate", "sheet": 0, "range": r["range"],
+            "rows": first["rows"], "values": first["values"] }),
+    );
+    let sheet = usize::try_from(made["sheet"].as_u64().unwrap()).unwrap();
+    let shown: Vec<String> = (0..12)
+        .flat_map(|row| (0..3).map(move |col| (row, col)))
+        .map(|(row, col)| e.cell(sheet, row, col).unwrap().display)
+        .collect();
+    assert_eq!(shown.iter().filter(|s| *s == "6").count(), 2, "{shown:?}");
+    assert!(shown.contains(&"12".to_owned()), "{shown:?}");
+    // Nothing repeats, nothing to group: no list, no recommendations.
+    let mut e = book(&[&["x"]]);
+    let r = exec(&mut e, &ask);
+    assert_eq!(r["pivots"], json!([]));
+}
+
+#[test]
 fn quick_analysis_reports_the_data_shape() {
     let mut e = sales();
     let q = exec(

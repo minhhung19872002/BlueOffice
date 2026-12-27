@@ -398,5 +398,5 @@ fn the_lines_of_the_text_as_drawn() {
         &mut e,
         &json!({"cmd": "formatText", "format": {"kind": "body", "vert": "vert"}}),
     );
-    assert!(!r["textEdit"]["lines"].as_array().unwrap().is_empty());
+    assert_ne!(r["textEdit"]["lines"].as_array().unwrap().len(), 0);
 }

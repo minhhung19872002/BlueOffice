@@ -456,7 +456,7 @@ fn align(v: Option<&str>) -> Option<Alignment> {
     }
 }
 
-/// Fonts taken for East Asian ones without an entry in the font table.
+/// Fonts taken for East Asian ones whatever the font table says.
 const EAST_ASIAN_FONTS: [&str; 6] = [
     "SimSun",
     "宋体",
@@ -466,9 +466,51 @@ const EAST_ASIAN_FONTS: [&str; 6] = [
     "Batang",
 ];
 
+/// Fonts of East Asian text the reference knows once a text uses them; the font table, when it
+/// names them, goes first (measured with 24 files opened in order, layout round 18).
+const EAST_ASIAN_TEXT_FONTS: [&str; 36] = [
+    "Yu Gothic",
+    "Yu Gothic UI",
+    "Yu Mincho",
+    "游ゴシック",
+    "游明朝",
+    "Meiryo",
+    "メイリオ",
+    "MS PGothic",
+    "MS PMincho",
+    "MS UI Gothic",
+    "ＭＳ ゴシック",
+    "ＭＳ 明朝",
+    "ＭＳ Ｐゴシック",
+    "ＭＳ Ｐ明朝",
+    "Microsoft YaHei",
+    "Microsoft YaHei UI",
+    "微软雅黑",
+    "DengXian",
+    "等线",
+    "NSimSun",
+    "新宋体",
+    "SimHei",
+    "黑体",
+    "KaiTi",
+    "楷体",
+    "FangSong",
+    "仿宋",
+    "Microsoft JhengHei",
+    "微軟正黑體",
+    "MingLiU",
+    "新細明體",
+    "Malgun Gothic",
+    "맑은 고딕",
+    "Gulim",
+    "Dotum",
+    "바탕",
+];
+
 /// Whether the default East Asian font (§17.7.5.1 docDefaults) is a theme font, one of
 /// [`EAST_ASIAN_FONTS`] or has an East Asian character set in the font table (§17.8.3.2
-/// charset). Measured with 47 files, layout round 18; neither the styles nor the runs count.
+/// charset) or, without an entry there, is one of [`EAST_ASIAN_TEXT_FONTS`]. Measured with 47
+/// files, layout round 18; the fonts of styles and runs do not count.
 fn east_asian_default(pkg: &Package, main: &str, doc: &Document) -> Result<bool> {
     if doc.default_run.theme_east_asia.is_some() {
         return Ok(true);
@@ -482,11 +524,14 @@ fn east_asian_default(pkg: &Package, main: &str, doc: &Document) -> Result<bool>
     {
         return Ok(true);
     }
+    let known = EAST_ASIAN_TEXT_FONTS
+        .iter()
+        .any(|f| f.eq_ignore_ascii_case(font));
     let Some(p) = pkg
         .related_part(main, REL_FONT_TABLE)?
         .and_then(|n| pkg.part(&n))
     else {
-        return Ok(false);
+        return Ok(known);
     };
     let mut r = XmlReader::new(&p.data, &p.name);
     let mut here = false;
@@ -504,7 +549,7 @@ fn east_asian_default(pkg: &Package, main: &str, doc: &Document) -> Result<bool>
                 }
                 _ => {}
             },
-            Event::Eof => return Ok(false),
+            Event::Eof => return Ok(known),
             _ => {}
         }
     }

@@ -237,7 +237,8 @@ describe('DocController', () => {
       internal: '[1]',
       html: '<b>x</b>',
       text: 'x',
-      mode: 'keep',
+      // The engine takes this as "keep" for a copy of the same document.
+      mode: 'styles',
     });
   });
 });

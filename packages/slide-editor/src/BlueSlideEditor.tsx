@@ -7143,6 +7143,9 @@ function SlideEditorInner({
                         labels={mediaLabels}
                         playing={playingMedia}
                         onPlay={setPlayingMedia}
+                        link={mediaTools.link}
+                        selected={selectedClip?.id ?? null}
+                        bottom={main.height}
                       />
                     )}
                   </div>

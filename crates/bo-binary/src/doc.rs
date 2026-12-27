@@ -8,15 +8,19 @@
 
 use crate::bytes::{i16_at, i32_at, slice, u16_at, u32_at, u8_at};
 use crate::doc_fields::is_mark;
+use crate::doc_format::{apply_chp, apply_pap, Chp, Mark, Pap};
 use crate::doc_lists::{beside_level, Lists};
-use crate::doc_lost::{self, DocLost};
+use crate::doc_lost::DocLost;
+use crate::doc_objects::{self, Object};
 use crate::doc_review::{before_wall, prop_mark, Marks, Who};
 use crate::doc_section::sections;
+use crate::doc_shapes::Drawings;
+use crate::doc_styles::Stylesheet;
 use crate::doc_table::RowLook;
 use crate::{malformed, BinaryError, Cfb, Result};
 use bo_model::{
-    Alignment, Color, Document, HalfPoints, LineSpacing, ParaProps, ParaPropsChange, Paragraph,
-    Run, RunContent, RunProps, Section, Twips, Underline,
+    Color, Document, NumRef, ParaProps, ParaPropsChange, Paragraph, Run, RunContent, RunProps,
+    Section, StyleKind,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -38,10 +42,6 @@ impl Default for DocOptions {
 
 /// Maximum number of characters read from the main document.
 const MAX_CHARS: u32 = 64 * 1024 * 1024;
-/// Maximum depth of style inheritance.
-const MAX_STYLE_DEPTH: usize = 16;
-/// §2.9.255 istd value meaning "no base style".
-const ISTD_NIL: u16 = 0x0FFF;
 
 /// Read a `.doc` file with default options.
 pub fn read_doc(bytes: &[u8]) -> Result<Document> {
@@ -79,11 +79,12 @@ fn read(bytes: &[u8], opts: &DocOptions) -> Result<(Document, BTreeSet<DocLost>)
         Vec::new()
     };
     let mut reader = Reader::new(&word, &table, data, &fib)?;
-    let mut lost = doc_lost::find(&fib);
+    reader.objects = doc_objects::read(&mut cfb);
+    let mut lost = BTreeSet::new();
     let mut doc = reader.document();
     lost.append(&mut reader.unread);
     if opts.convert_legacy_vietnamese {
-        bo_encoding::convert_document(&mut doc);
+        bo_encoding::convert_document_runs(&mut doc);
     }
     Ok((doc, lost))
 }
@@ -99,6 +100,8 @@ pub(crate) struct Stories {
     pub headers: u32,
     pub comments: u32,
     pub endnotes: u32,
+    /// Of the text boxes of the main document.
+    pub boxes: u32,
 }
 
 #[derive(Debug, Clone)]
@@ -143,6 +146,9 @@ pub(crate) mod fcl {
     pub const PLCFEND_TXT: usize = 47;
     pub const PLCF_FLD_EDN: usize = 48;
     pub const STTBF_RMARK: usize = 51;
+    pub const DGG_INFO: usize = 50;
+    pub const PLCF_TXBX_TXT: usize = 56;
+    pub const PLCF_HDR_TXBX_TXT: usize = 58;
     pub const PLF_LST: usize = 73;
     pub const PLF_LFO: usize = 74;
     /// Of FibRgFcLcb2002 (§2.5.8), after 93 and 15 pairs.
@@ -191,13 +197,14 @@ impl Fib {
                 headers: ccp(5),
                 comments: ccp(7),
                 endnotes: ccp(8),
+                boxes: ccp(9),
             },
             fc_lcb,
         })
     }
 
     /// Slice of the table stream for FibRgFcLcb entry `i` (empty if absent).
-    fn table_slice<'t>(&self, table: &'t [u8], i: usize) -> Result<&'t [u8]> {
+    pub(crate) fn table_slice<'t>(&self, table: &'t [u8], i: usize) -> Result<&'t [u8]> {
         match self.fc_lcb.get(i) {
             Some(&(fc, lcb)) if lcb > 0 => slice(table, fc as usize, lcb as usize),
             _ => Ok(&[]),
@@ -229,12 +236,15 @@ pub(crate) fn sprms(grpprl: &[u8]) -> Vec<(u16, &[u8])> {
                     let Ok(cb) = u16_at(grpprl, i) else { break };
                     2 + (cb as usize).saturating_sub(1)
                 } else if sprm == 0xC615 {
-                    // sprmPChgTabs: cb 255 means a complex layout; give up on the rest.
+                    // sprmPChgTabs: a cb of 255 is the size its two lists tell.
                     let Ok(cb) = u8_at(grpprl, i) else { break };
                     if cb == 255 {
-                        break;
+                        let gone = 4 * u8_at(grpprl, i + 1).map_or(0, usize::from);
+                        let come = u8_at(grpprl, i + 2 + gone).map_or(0, usize::from);
+                        3 + gone + 3 * come
+                    } else {
+                        1 + cb as usize
                     }
-                    1 + cb as usize
                 } else {
                     let Ok(cb) = u8_at(grpprl, i) else { break };
                     1 + cb as usize
@@ -274,316 +284,9 @@ pub(crate) fn ico_color(ico: u8) -> Option<Color> {
     Some(Color { r, g, b })
 }
 
-/// Character properties being accumulated.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub(crate) struct Chp {
-    pub props: RunProps,
-    pub istd: Option<u16>,
-    /// Where in the Data stream the picture or the data of the character is, and which it is.
-    pub place: Option<u32>,
-    pub data: bool,
-}
-
-/// §2.6.1 toggle operand: 0 off, 1 on, 0x80 = style value, 0x81 = negated style value.
-fn toggle(op: u8, style: Option<bool>) -> Option<bool> {
-    match op {
-        0 => Some(false),
-        1 => Some(true),
-        0x80 => style,
-        0x81 => Some(!style.unwrap_or(false)),
-        _ => None,
-    }
-}
-
-pub(crate) fn apply_chp(grpprl: &[u8], chp: &mut Chp, style: &RunProps, fonts: &[String]) {
-    for (sprm, op) in sprms(grpprl) {
-        let b0 = op.first().copied().unwrap_or(0);
-        let w = || u16_at(op, 0).ok();
-        match sprm {
-            // sprmCFBold, sprmCFItalic, sprmCFStrike, sprmCFDStrike
-            0x0835 => chp.props.bold = toggle(b0, style.bold).or(chp.props.bold),
-            0x0836 => chp.props.italic = toggle(b0, style.italic).or(chp.props.italic),
-            0x0837 | 0x2A53 => chp.props.strike = toggle(b0, style.strike).or(chp.props.strike),
-            // sprmCFVanish (hidden text)
-            0x083C => chp.props.hidden = toggle(b0, style.hidden).or(chp.props.hidden),
-            // sprmCPicLocation, sprmCFData
-            0x6A03 => chp.place = u32_at(op, 0).ok(),
-            0x0806 => chp.data = b0 != 0,
-            // sprmCKul (§2.9.133 Kul)
-            0x2A3E => {
-                chp.props.underline = Some(match b0 {
-                    0 => Underline::None,
-                    3 => Underline::Double,
-                    _ => Underline::Single,
-                });
-            }
-            // sprmCHps
-            0x4A43 => {
-                if let Some(hps) = w().filter(|&h| h > 0) {
-                    chp.props.size = Some(HalfPoints(u32::from(hps)));
-                }
-            }
-            // sprmCRgFtc0 (ASCII font), sprmCFtcBi fallback not used
-            0x4A4F => {
-                if let Some(name) = w().and_then(|f| fonts.get(f as usize)) {
-                    chp.props.font = Some(name.clone());
-                }
-            }
-            // sprmCIco
-            0x2A42 => chp.props.color = ico_color(b0).or(chp.props.color),
-            // sprmCCv (§2.9.43 COLORREF; fAuto = 0xFF)
-            0x6870 => {
-                if op.len() >= 4 && op[3] != 0xFF {
-                    chp.props.color = Some(Color {
-                        r: op[0],
-                        g: op[1],
-                        b: op[2],
-                    });
-                }
-            }
-            // sprmCIstd (character style)
-            0x4A30 => chp.istd = w(),
-            _ => {}
-        }
-    }
-}
-
-/// Paragraph properties being accumulated.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub(crate) struct Pap {
-    pub props: ParaProps,
-    istd: u16,
-    /// 1-based LFO index (0 = not in a list).
-    ilfo: u16,
-    ilvl: u8,
-    /// Tables around the paragraph, and the mark it is there.
-    in_table: bool,
-    itap: u32,
-    end: Mark,
-}
-
-/// What the mark of a paragraph ends besides it (§2.4.3 Overview of Tables).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum Mark {
-    #[default]
-    Paragraph,
-    Cell,
-    Row,
-}
-
-pub(crate) fn apply_pap(grpprl: &[u8], pap: &mut Pap) {
-    for (sprm, op) in sprms(grpprl) {
-        let b0 = op.first().copied().unwrap_or(0);
-        let s16 = || i16_at(op, 0).ok().map(|v| Twips(i32::from(v)));
-        let u16v = || u16_at(op, 0).ok().map(|v| Twips(i32::from(v)));
-        match sprm {
-            // sprmPIstd
-            0x4600 => pap.istd = u16_at(op, 0).unwrap_or(0),
-            // sprmPIlfo / sprmPIlvl (§2.6.2)
-            0x460B => pap.ilfo = u16_at(op, 0).unwrap_or(0),
-            0x260A => pap.ilvl = b0.min(8),
-            // sprmPFInTable, sprmPItap, sprmPDtap
-            0x2416 => pap.in_table = b0 != 0,
-            0x6649 => pap.itap = u32_at(op, 0).unwrap_or(0).min(1000),
-            0x664A => {
-                let by = i32_at(op, 0).unwrap_or(0).clamp(-1000, 1000);
-                pap.itap = pap.itap.saturating_add_signed(by);
-            }
-            // sprmPFTtp, sprmPFInnerTableCell, sprmPFInnerTtp
-            0x2417 | 0x244C if b0 != 0 => pap.end = Mark::Row,
-            0x244B if b0 != 0 => pap.end = Mark::Cell,
-            // sprmPJc80, sprmPJc (§2.9.132 Jc)
-            0x2403 | 0x2461 => {
-                pap.props.align = Some(match b0 {
-                    1 => Alignment::Center,
-                    2 => Alignment::Right,
-                    3 | 4 | 5 | 7 | 8 | 9 => Alignment::Justify,
-                    _ => Alignment::Left,
-                });
-            }
-            // sprmPDxaLeft80 / sprmPDxaLeft
-            0x840F | 0x845E => pap.props.indent_left = s16().or(pap.props.indent_left),
-            // sprmPDxaRight80 / sprmPDxaRight
-            0x840E | 0x845D => pap.props.indent_right = s16().or(pap.props.indent_right),
-            // sprmPDxaLeft180 / sprmPDxaLeft1
-            0x8411 | 0x8460 => {
-                pap.props.indent_first_line = s16().or(pap.props.indent_first_line);
-            }
-            // sprmPDyaBefore / sprmPDyaAfter
-            0xA413 => pap.props.space_before = u16v().or(pap.props.space_before),
-            0xA414 => pap.props.space_after = u16v().or(pap.props.space_after),
-            // sprmPDyaLine (§2.9.150 LSPD)
-            0x6412 => {
-                if let (Ok(dya), Ok(mult)) = (i16_at(op, 0), i16_at(op, 2)) {
-                    pap.props.line_spacing = Some(if mult != 0 {
-                        LineSpacing::Auto(u32::from(dya.unsigned_abs()))
-                    } else if dya < 0 {
-                        LineSpacing::Exact(Twips(-i32::from(dya)))
-                    } else {
-                        LineSpacing::AtLeast(Twips(i32::from(dya)))
-                    });
-                }
-            }
-            // sprmPFPageBreakBefore
-            0x2407 => pap.props.page_break_before = Some(b0 != 0),
-            _ => {}
-        }
-    }
-}
-
 // ---------------------------------------------------------------------------
-// Stylesheet (§2.9.271) and fonts (§2.9.272)
+// Fonts (§2.9.272)
 // ---------------------------------------------------------------------------
-
-#[derive(Debug, Clone, Default)]
-struct StyleRaw {
-    stk: u8,
-    base: u16,
-    papx: Vec<u8>,
-    chpx: Vec<u8>,
-    tapx: Vec<u8>,
-}
-
-#[derive(Debug, Default)]
-pub(crate) struct Stylesheet {
-    styles: Vec<Option<StyleRaw>>,
-    default_font: Option<u16>,
-    resolved_chp: HashMap<u16, RunProps>,
-    resolved_pap: HashMap<u16, ParaProps>,
-}
-
-impl Stylesheet {
-    fn parse(data: &[u8]) -> Stylesheet {
-        Self::try_parse(data).unwrap_or_default()
-    }
-
-    fn try_parse(d: &[u8]) -> Result<Stylesheet> {
-        let mut out = Stylesheet::default();
-        if d.is_empty() {
-            return Ok(out);
-        }
-        let cb_stshi = u16_at(d, 0)? as usize;
-        let stshi = slice(d, 2, cb_stshi)?;
-        let cstd = u16_at(stshi, 0)? as usize;
-        let cb_base = u16_at(stshi, 2)? as usize;
-        out.default_font = u16_at(stshi, 12).ok();
-        let mut pos = 2 + cb_stshi;
-        for _ in 0..cstd.min(4096) {
-            let Ok(cb) = u16_at(d, pos) else { break };
-            let cb = cb as usize;
-            pos += 2;
-            if cb == 0 {
-                out.styles.push(None);
-                continue;
-            }
-            let Ok(std) = slice(d, pos, cb) else { break };
-            pos += cb;
-            out.styles.push(Self::parse_std(std, cb_base).ok());
-        }
-        Ok(out)
-    }
-
-    /// §2.9.260 STD.
-    fn parse_std(s: &[u8], cb_base: usize) -> Result<StyleRaw> {
-        let w2 = u16_at(s, 2)?;
-        let stk = (w2 & 0x000F) as u8;
-        let base = w2 >> 4;
-        let cupx = (u16_at(s, 4)? & 0x000F) as usize;
-        // xstzName after StdfBase (+ StdfPost2000)
-        let name_off = cb_base;
-        let cch = u16_at(s, name_off)? as usize;
-        let mut pos = name_off + 2 + cch * 2 + 2;
-        let mut upx = Vec::new();
-        for _ in 0..cupx {
-            let cb = u16_at(s, pos)? as usize;
-            pos += 2;
-            upx.push(slice(s, pos, cb)?.to_vec());
-            pos += cb + (cb & 1);
-        }
-        let mut raw = StyleRaw {
-            stk,
-            base,
-            ..StyleRaw::default()
-        };
-        match stk {
-            // paragraph style: UpxPapx (istd + grpprl), UpxChpx
-            1 => {
-                if let Some(p) = upx.first() {
-                    raw.papx = p.get(2..).unwrap_or_default().to_vec();
-                }
-                if let Some(c) = upx.get(1) {
-                    raw.chpx.clone_from(c);
-                }
-            }
-            // character style: UpxChpx
-            2 => {
-                if let Some(c) = upx.first() {
-                    raw.chpx.clone_from(c);
-                }
-            }
-            // table style: UpxTapx, UpxPapx, UpxChpx
-            3 => raw.tapx = upx.into_iter().next().unwrap_or_default(),
-            _ => {}
-        }
-        Ok(raw)
-    }
-
-    /// The table properties of style `istd` and those it is based on.
-    fn tapx(&self, istd: u16, look: &mut RowLook, depth: usize) {
-        let Some(Some(raw)) = self.styles.get(istd as usize) else {
-            return;
-        };
-        if raw.base != ISTD_NIL && raw.base != istd && depth < MAX_STYLE_DEPTH {
-            self.tapx(raw.base, look, depth + 1);
-        }
-        look.apply(&raw.tapx);
-    }
-
-    fn chp(&mut self, istd: u16, fonts: &[String], depth: usize) -> RunProps {
-        if let Some(r) = self.resolved_chp.get(&istd) {
-            return r.clone();
-        }
-        let Some(Some(raw)) = self.styles.get(istd as usize).cloned() else {
-            return RunProps::default();
-        };
-        let base = if raw.base != ISTD_NIL && raw.base != istd && depth < MAX_STYLE_DEPTH {
-            self.chp(raw.base, fonts, depth + 1)
-        } else {
-            RunProps::default()
-        };
-        let mut chp = Chp {
-            props: base.clone(),
-            ..Chp::default()
-        };
-        apply_chp(&raw.chpx, &mut chp, &base, fonts);
-        self.resolved_chp.insert(istd, chp.props.clone());
-        chp.props
-    }
-
-    fn pap(&mut self, istd: u16, depth: usize) -> ParaProps {
-        if let Some(r) = self.resolved_pap.get(&istd) {
-            return r.clone();
-        }
-        let Some(Some(raw)) = self.styles.get(istd as usize).cloned() else {
-            return ParaProps::default();
-        };
-        let base = if raw.base != ISTD_NIL && raw.base != istd && depth < MAX_STYLE_DEPTH {
-            self.pap(raw.base, depth + 1)
-        } else {
-            ParaProps::default()
-        };
-        let mut pap = Pap {
-            props: base,
-            istd,
-            ..Pap::default()
-        };
-        if raw.stk == 1 {
-            apply_pap(&raw.papx, &mut pap);
-        }
-        self.resolved_pap.insert(istd, pap.props.clone());
-        pap.props
-    }
-}
 
 /// §2.9.272 SttbfFfn: font names by index.
 fn parse_fonts(d: &[u8]) -> Vec<String> {
@@ -760,6 +463,8 @@ pub(crate) struct Reader {
     pub changes: HashMap<Who, i32>,
     /// Where locked fields end.
     pub locked: HashSet<usize>,
+    pub drawings: Drawings,
+    pub objects: HashMap<u32, Object>,
 }
 
 impl Reader {
@@ -812,6 +517,8 @@ impl Reader {
             authors: None,
             changes: HashMap::new(),
             locked: HashSet::new(),
+            drawings: Drawings::parse(word, table, fib),
+            objects: HashMap::new(),
         })
     }
 
@@ -901,12 +608,11 @@ impl Reader {
         (istd, out)
     }
 
-    /// The paragraph whose mark is at `fc`: its properties, the character properties of its
-    /// style, the list label if it is numbered, its place in the tables.
+    /// The paragraph whose mark is at `fc`: its own properties, the character properties of
+    /// its style, its place in the tables.
     pub(crate) fn para_props(&mut self, fc: u32) -> ParaLook {
         let (istd, direct) = self.papx_at(fc);
         let direct = direct.as_slice();
-        let style_chp = self.styles.chp(istd, &self.fonts, 0);
         let mut pap = self.resolve_para(istd, direct);
         // sprmPPropRMark: the formats before the change are those before sprmPWall.
         let changed = sprms(direct).iter().rev().find(|(s, _)| *s == 0xC66F);
@@ -923,48 +629,44 @@ impl Reader {
             // sprmTIstd: the properties of the table style come first.
             let style = sprms(direct).iter().rev().find(|(s, _)| *s == 0x563A);
             if let Some(istd) = style.and_then(|(_, op)| u16_at(op, 0).ok()) {
-                self.styles.tapx(istd, &mut look, 0);
+                self.styles.tapx(istd, &mut look);
+                look.style = self.styles.id(istd, StyleKind::Table);
             }
             look.apply(direct);
             row = Some(Box::new(look));
         }
         ParaLook {
             props: pap.props,
-            chp: style_chp,
+            chp: self.styles.chp(istd, &self.fonts),
             depth,
             end: pap.end,
             row,
         }
     }
 
-    /// The style `istd`, the level of its list and `direct` together.
+    /// The properties `direct` gives a paragraph of the style `istd` besides it.
     fn resolve_para(&mut self, istd: u16, direct: &[u8]) -> Pap {
-        // List membership may come from the style or from direct formatting.
-        let mut probe = Pap::default();
-        if let Some(Some(raw)) = self.styles.styles.get(istd as usize) {
-            if raw.stk == 1 {
-                apply_pap(&raw.papx, &mut probe);
-            }
-        }
-        apply_pap(direct, &mut probe);
-        let mut pap = Pap {
-            props: self.styles.pap(istd, 0),
-            istd,
-            ..Pap::default()
-        };
-        // §2.9.150 LVL.grpprlPapx sits between the style and direct formatting.
-        let level = self.lists.level(probe.ilfo, probe.ilvl);
-        if let Some((_, papx)) = level {
-            apply_pap(papx, &mut pap);
-        }
+        let mut pap = Pap::default();
         apply_pap(direct, &mut pap);
+        pap.props.style = self.styles.id(istd, StyleKind::Paragraph);
+        if pap.ilfo.is_none() && pap.ilvl.is_none() {
+            return pap;
+        }
+        // The list, or the level in the list of the style.
+        let (ilfo, ilvl) = self.styles.list(istd);
+        let level = pap.ilvl.or(ilvl).unwrap_or(0);
+        let level = self.lists.level(pap.ilfo.or(ilfo).unwrap_or(0), level);
         if let Some((num, papx)) = level {
             beside_level(&mut pap.props, papx);
             pap.props.num = Some(num);
+        } else if ilfo.is_some_and(|n| n > 0) {
+            // §17.9.18 numId: 0 takes the paragraph out of the list of its style.
+            pap.props.num = Some(NumRef { num_id: 0, ilvl: 0 });
         }
         pap
     }
 
+    /// The character properties at `fc` in a paragraph whose style gives `para_chp`.
     pub(crate) fn run_props(&mut self, fc: u32, para_chp: &RunProps) -> Chp {
         let grpprl = find_run(&self.chpx, fc)
             .map(|i| self.chpx[i].grpprl.clone())
@@ -979,18 +681,17 @@ impl Reader {
     }
 
     fn resolve_run(&mut self, grpprl: &[u8], para_chp: &RunProps) -> Chp {
-        // A character style (sprmCIstd) sits between the paragraph style and direct formatting.
-        let mut probe = Chp::default();
-        apply_chp(grpprl, &mut probe, para_chp, &self.fonts);
-        let base = match probe.istd {
-            Some(istd) => self.styles.chp(istd, &self.fonts, 0).inherit(para_chp),
+        // sprmCIstd: the character style sits between the paragraph style and the rest.
+        let istd = sprms(grpprl).iter().rev().find(|(s, _)| *s == 0x4A30);
+        let istd = istd.and_then(|(_, op)| u16_at(op, 0).ok());
+        let id = istd.and_then(|i| self.styles.id(i, StyleKind::Character));
+        let base = match istd.filter(|_| id.is_some()) {
+            Some(istd) => self.styles.chp(istd, &self.fonts).inherit(para_chp),
             None => para_chp.clone(),
         };
-        let mut chp = Chp {
-            props: base.clone(),
-            ..Chp::default()
-        };
+        let mut chp = Chp::default();
         apply_chp(grpprl, &mut chp, &base, &self.fonts);
+        chp.props.style = id;
         chp
     }
 }
@@ -1038,13 +739,6 @@ mod tests {
         assert_eq!(s[3], (0xC600, &[2, 9, 9][..]));
         // truncated operand is dropped, not a panic
         assert_eq!(sprms(&[0x43, 0x4A, 0x18]).len(), 0);
-    }
-
-    #[test]
-    fn toggles() {
-        assert_eq!(toggle(0x81, Some(true)), Some(false));
-        assert_eq!(toggle(0x80, Some(true)), Some(true));
-        assert_eq!(toggle(1, None), Some(true));
     }
 }
 
@@ -1465,6 +1159,7 @@ pub(crate) mod build {
 #[cfg(test)]
 mod read_tests {
     use super::*;
+    use bo_model::{Alignment, HalfPoints, Twips};
 
     // source: [MS-DOC] §2.4.1 (one Unicode piece), §2.6.2 sprmPJc80, §2.6.1 sprmCFBold
     #[test]
@@ -1488,10 +1183,7 @@ mod read_tests {
     fn tells_what_it_does_not_read() {
         let lost = |b: &[u8]| Vec::from_iter(read_doc_lost(b).unwrap().1);
         assert_eq!(lost(&build::simple_doc(&["a", "b"], 0, "Arial", 24)), []);
-        assert_eq!(
-            lost(&build::sample_doc()),
-            [DocLost::Fields, DocLost::Numbering]
-        );
+        assert_eq!(lost(&build::sample_doc()), []);
     }
 
     #[test]
@@ -1513,9 +1205,13 @@ mod read_tests {
         );
         assert_eq!(doc.default_run.font.as_deref(), Some("Times New Roman"));
         // heading style: centred + bold, inherits 12 pt from Normal
-        assert_eq!(paras[0].props.align, Some(Alignment::Center));
-        assert_eq!(paras[0].runs[0].props.bold, Some(true));
-        assert_eq!(paras[0].runs[0].props.size, Some(HalfPoints(24)));
+        assert_eq!(paras[0].props.style.as_deref(), Some("Heading"));
+        assert_eq!(paras[0].runs[0].props, RunProps::default());
+        let (ppr, rpr) = doc.styles.resolve_paragraph("Heading");
+        assert_eq!(ppr.align, Some(Alignment::Center));
+        assert_eq!((rpr.bold, rpr.size), (Some(true), Some(HalfPoints(24))));
+        assert_eq!(doc.styles.styles[1].based_on.as_deref(), Some("Normal"));
+        assert_eq!(paras[1].props.style, None);
         // direct bold run inside a plain paragraph
         assert_eq!(paras[1].runs.len(), 2);
         assert_eq!(paras[1].runs[1].props.bold, Some(true));
@@ -1534,7 +1230,7 @@ mod read_tests {
         assert_eq!(paras[6].props.indent_left, Some(Twips(720)));
         // A4 page setup from the SEPX
         assert_eq!(doc.sections.len(), 1);
-        assert_eq!(doc.sections[0].page, PageSetup::default());
+        assert_eq!(doc.sections[0].page, bo_model::PageSetup::default());
     }
 
     #[test]
@@ -1566,7 +1262,7 @@ mod read_tests {
                 t[i] = val;
             }
             if let Ok(fib) = Fib::parse(&w) {
-                if let Ok(r) = Reader::new(&w, &t, &fib) {
+                if let Ok(mut r) = Reader::new(&w, &t, Vec::new(), &fib) {
                     let _ = r.document();
                 }
             }
@@ -1576,7 +1272,7 @@ mod read_tests {
         fn random_bytes_never_panic(data in proptest::collection::vec(proptest::num::u8::ANY, 0..2048)) {
             let _ = read_doc(&data);
             if let Ok(fib) = Fib::parse(&data) {
-                if let Ok(r) = Reader::new(&data, &data, &fib) {
+                if let Ok(mut r) = Reader::new(&data, &data, data.clone(), &fib) {
                     let _ = r.document();
                 }
             }

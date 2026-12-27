@@ -1,26 +1,34 @@
 //! The text of a `.doc` as paragraphs and tables: the main document section by section and the
 //! stories after it ([MS-DOC] §2.3.1 the parts of a document, §2.4 text).
 
-use crate::doc::{find_run, make_paragraph, Chp, Mark, Reader};
+use crate::doc::{find_run, make_paragraph, Reader};
 use crate::doc_fields::Line;
+use crate::doc_format::{Chp, Mark};
 use crate::doc_lost::DocLost;
+use crate::doc_objects::picture_of;
 use crate::doc_table::{self, End, Par};
 use bo_model::{Block, Document, HalfPoints, RunContent, RunProps, Section};
 use std::ops::Range;
 
 impl Reader {
     pub(crate) fn document(&mut self) -> Document {
+        // §2.4.6.6 what text without a style has
+        let [font, font_east_asia, font_h_ansi, font_cs] = (self.styles.default_fonts)
+            .map(|f| f.and_then(|f| self.fonts.get(usize::from(f)).cloned()));
         let mut doc = Document {
             default_run: RunProps {
-                font: (self.styles.default_font)
-                    .and_then(|f| self.fonts.get(usize::from(f)).cloned()),
+                font_h_ansi: font_h_ansi.filter(|f| font.as_ref() != Some(f)),
+                font,
+                font_east_asia,
+                font_cs,
                 // §2.6.1 CHP default hps = 20 (10 pt)
                 size: Some(HalfPoints(20)),
                 ..RunProps::default()
             },
             // ECMA-376 Part 1, §17.15.1.21 compat: laid out as older files are.
             compat_mode: Some(0),
-            numbering: self.lists.numbering(&self.fonts),
+            numbering: self.lists.numbering(&self.fonts, &self.styles),
+            styles: self.styles.sheet(&self.fonts, &self.lists),
             ..Document::default()
         };
         let chars = std::mem::take(&mut self.chars);
@@ -81,9 +89,6 @@ impl Reader {
             out.push(self.paragraph(chars, from..end, end == at.end, &mut line));
             from = end;
         }
-        if line.objects {
-            self.unread.insert(DocLost::Objects);
-        }
         doc_table::blocks(out)
     }
 
@@ -108,7 +113,7 @@ impl Reader {
         let mut i = at.start;
         while i < end {
             let (c, fc) = chars[i];
-            let chp = self.chp_at(fc, &look.chp, line);
+            let mut chp = self.chp_at(fc, &look.chp, line);
             for item in self.before.remove(&i).into_iter().flatten() {
                 line.flush();
                 line.push(&chp, item);
@@ -128,11 +133,14 @@ impl Reader {
                     Some(RunContent::Text(t)) => line.code(&t),
                     Some(RunContent::Tab) => line.code("\t"),
                     _ if c == 0x01 => line.form(self.form_data(&chp)),
+                    _ if c == 0x08 => line.shape(self.beside(chars, i - 1)),
                     _ => {}
                 },
                 _ => {
                     let item = match mark {
                         None if c == 0x01 => self.picture(&chp),
+                        None if c == 0x08 => self.beside(chars, i - 1),
+                        None if c == 0x28 => Some(self.symbol(&mut chp)),
                         None => content(c, pair.then_some(next)),
                         mark => mark,
                     };
@@ -151,11 +159,27 @@ impl Reader {
             // §17.13.5.15 del, §17.13.5.19 ins of the mark itself
             look.props.mark_ins.clone_from(&chp.props.ins);
             look.props.mark_del.clone_from(&chp.props.del);
+            // §17.3.1.29 rPr of the mark
+            let mut own = chp.props.without_revisions();
+            look.props.mark_lang = own.lang.take();
+            look.props.mark_no_proof = own.no_proof.take();
+            if own != RunProps::default() {
+                look.props.mark_run = Some(Box::new(own));
+            }
             if mark == 0x0C && !last {
                 line.push(&chp, RunContent::PageBreak);
             }
         }
-        let items = line.take(last);
+        let mut items = line.take(last);
+        for (from, code, id) in std::mem::take(&mut line.objects) {
+            let shown = from.and_then(|from| items.get_mut(from..));
+            match shown.and_then(|s| s.iter_mut().find_map(|i| picture_of(&mut i.1))) {
+                Some(image) => self.show(image, &code, id),
+                None => {
+                    self.unread.insert(DocLost::Objects);
+                }
+            }
+        }
         let end = match (look.end, look.row) {
             _ if look.depth == 0 => End::Paragraph,
             (Mark::Row, Some(row)) => End::Row(row),
@@ -169,6 +193,20 @@ impl Reader {
             depth: look.depth,
             end,
         }
+    }
+
+    /// §2.6.1 sprmCSymbol: the character of a symbol font U+0028 stands for, or itself.
+    fn symbol(&self, chp: &mut Chp) -> RunContent {
+        let symbol = chp.symbol.and_then(|(font, c)| {
+            let c = char::from_u32(c.into())?;
+            Some((self.fonts.get(usize::from(font))?.clone(), c))
+        });
+        let Some((font, c)) = symbol else {
+            return RunContent::Text("(".into());
+        };
+        chp.props.font = Some(font);
+        chp.props.font_h_ansi = None;
+        RunContent::Text(c.into())
     }
 
     /// The character properties at `fc`; `line` remembers those of the run.

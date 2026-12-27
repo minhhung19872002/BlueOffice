@@ -73,7 +73,9 @@ pub fn read_xls(bytes: &[u8]) -> Result<Workbook> {
     } else {
         return Err(BinaryError::Missing("Workbook".into()));
     };
-    let mut wb = parse_workbook_stream(&stream)?;
+    let mut wb = parse_with(&stream, &mut |id| {
+        cfb.read(&format!("/_SX_DB_CUR/{id:04X}")).ok()
+    })?;
     wb.has_macros |= has_vba;
     Ok(wb)
 }
@@ -307,8 +309,14 @@ fn chart_sheet(
     ws
 }
 
-/// Parse a whole BIFF8 `Workbook` stream.
+/// Parse a whole BIFF8 `Workbook` stream without the caches of its pivot tables.
+#[cfg(test)]
 pub(crate) fn parse_workbook_stream(stream: &[u8]) -> Result<Workbook> {
+    parse_with(stream, &mut |_| None)
+}
+
+/// Parse a whole BIFF8 `Workbook` stream; `cache` gives the stream of a pivot cache.
+fn parse_with(stream: &[u8], cache: &mut dyn FnMut(u16) -> Option<Vec<u8>>) -> Result<Workbook> {
     let g = parse_globals(stream)?;
     let mut wb = Workbook {
         date1904: g.date1904,
@@ -325,6 +333,9 @@ pub(crate) fn parse_workbook_stream(stream: &[u8]) -> Result<Workbook> {
     let mut dxfs = Vec::new();
     let mut gallery = xls_draw::gallery(&g.drawings);
     let mut filters = Vec::new();
+    let mut pivots = crate::xls_pivot::Reader::new(stream, cache);
+    let formats = &g.look.styles.num_fmts;
+    let has_format = |id: u32| id < 164 || formats.iter().any(|f| f.id == id);
     // Place of each sheet of the file among those that are kept.
     let mut kept: Vec<Option<u32>> = Vec::new();
     for bs in &g.sheets {
@@ -360,6 +371,9 @@ pub(crate) fn parse_workbook_stream(stream: &[u8]) -> Result<Workbook> {
         let size = substream_len(stream, pos);
         if let Some(left) = bytes.checked_sub(size) {
             bytes = left;
+            if !pivots.sheet(stream, pos, wb.sheets.len(), &has_format) {
+                wb.lost.insert(Lost::PivotTables);
+            }
             ws.notes = read_notes(stream, pos, &g.look);
             let (frame, filter, lost) = read_frame(stream, pos, &g.look, &g.ctx, &mut dxfs);
             ws.frame = frame;
@@ -378,6 +392,7 @@ pub(crate) fn parse_workbook_stream(stream: &[u8]) -> Result<Workbook> {
             );
             // A damaged sheet substream yields an empty sheet rather than failing the book.
             if let Ok(cells) = parse_sheet(stream, pos, &g, &mut budget) {
+                crate::xls_table::calculated(&mut ws.frame.tables, &cells);
                 ws.cells = cells;
             } else if budget.text.is_none() {
                 return Err(malformed("too much text"));
@@ -423,6 +438,7 @@ pub(crate) fn parse_workbook_stream(stream: &[u8]) -> Result<Workbook> {
         }
     }
     wb.protection = g.guard.finish();
+    wb.pivots = pivots.pivots;
     wb.images = gallery.images;
     wb.styles = g.look.styles;
     wb.styles.dxfs = dxfs;

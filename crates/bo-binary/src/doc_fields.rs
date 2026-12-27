@@ -6,7 +6,8 @@
 //! (ECMA-376 Part 1, §17.16.18 fldChar).
 
 use crate::bytes::{i32_at, slice, u16_at};
-use crate::doc::{fcl, Chp, Reader};
+use crate::doc::{fcl, Reader};
+use crate::doc_format::Chp;
 use crate::doc_section::positions;
 use bo_model::form::{FormCheckBox, FormDropDown, FormHelpText, FormTextInput, TextInputType};
 use bo_model::{FormField, FormFieldKind, LinkExtra, Raw, RunContent};
@@ -31,10 +32,13 @@ struct Open {
     /// Whether another field is within.
     nested: bool,
     link: Option<Link>,
-    object: bool,
+    /// Of an object: the number of its storage.
+    object: Option<Option<u32>>,
     /// Its first item, when that is in this paragraph.
     start: Option<usize>,
     form: Option<FormField>,
+    /// The drawing in the code of a SHAPE field.
+    shape: Option<RunContent>,
 }
 
 /// The items of the paragraph being read and the fields around it.
@@ -44,8 +48,9 @@ pub(crate) struct Line {
     /// The character run read last, by the file offsets it has.
     pub run: Option<(Range<u32>, Chp)>,
     fields: Vec<Open>,
-    /// Whether there was a field with an object.
-    pub objects: bool,
+    /// The objects among the items: the first one of what each shows, the code of its field
+    /// and the number of its storage.
+    pub objects: Vec<(Option<usize>, String, Option<u32>)>,
 }
 
 fn fld_char(kind: &str, locked: bool) -> RunContent {
@@ -92,6 +97,14 @@ impl Line {
         }
     }
 
+    /// A drawing in the line has its anchor in the code of a field, whose value is a picture
+    /// of it.
+    pub fn shape(&mut self, shape: Option<RunContent>) {
+        if let Some(f) = self.fields.last_mut() {
+            f.shape = shape;
+        }
+    }
+
     /// The code read so far, as items.
     pub fn flush(&mut self) {
         let Some(f) = self.fields.last_mut() else {
@@ -133,11 +146,14 @@ impl Line {
             return;
         };
         f.in_value = true;
-        // The object itself is not read: its picture stays without the field around it.
+        // The picture of an object stays without the field around it.
         if let (Some(start), true) = (f.start, is_object(&f.code)) {
-            f.object = true;
-            self.objects = true;
+            f.object = Some(chp.place);
             self.keep_markup(start);
+            let from = self.items.len();
+            if let Some(f) = self.fields.last_mut() {
+                f.start = Some(from);
+            }
             return;
         }
         if let (Some(start), false, Some(link)) = (f.start, f.nested, link_of(&f.code)) {
@@ -154,7 +170,16 @@ impl Line {
         let Some(f) = self.fields.pop() else {
             return;
         };
-        if f.link.is_some() || f.object {
+        if let Some(id) = f.object {
+            self.objects.push((f.start, f.code, id));
+            return;
+        }
+        if f.link.is_some() {
+            return;
+        }
+        if let (Some(shape), Some(start)) = (f.shape, f.start) {
+            self.keep_markup(start);
+            self.push(&f.chp, shape);
             return;
         }
         let Some(start) = f.start else {
@@ -235,7 +260,7 @@ pub(crate) fn is_mark(item: &RunContent) -> bool {
 /// ECMA-376 Part 1, §17.16.5.13 EMBED, §17.16.5.32 LINK.
 fn is_object(code: &str) -> bool {
     let kind = code.split_whitespace().next().unwrap_or("");
-    ["EMBED", "LINK"]
+    ["EMBED", "LINK", "CONTROL"]
         .iter()
         .any(|k| k.eq_ignore_ascii_case(kind))
 }

@@ -2,10 +2,12 @@
 //! §2.9.133 LFOLVL) as the numbering of the model (ECMA-376 Part 1, §17.9).
 
 use crate::bytes::{i16_at, i32_at, slice, u16_at, u32_at, u8_at};
-use crate::doc::{apply_chp, apply_pap, Chp, Pap};
+use crate::doc_format::{apply_chp, apply_pap, Chp, Pap};
 use crate::doc_section::number_format;
+use crate::doc_styles::Stylesheet;
 use bo_model::{
     AbstractNum, Alignment, Level, Num, NumFormat, NumRef, Numbering, ParaProps, RunProps,
+    StyleKind,
 };
 use std::collections::HashMap;
 
@@ -17,6 +19,8 @@ struct Lvl {
     start: i32,
     /// §2.2.1.3 MSONFC of [MS-OSHARED].
     nfc: u8,
+    /// The style that puts its paragraphs on the level (LSTF.rgistdPara).
+    style: Option<u16>,
     /// Alignment, legal numbers, no restart.
     flags: u8,
     /// 0 = tab, 1 = space, 2 = nothing.
@@ -63,10 +67,11 @@ impl Lists {
             // LSTF.fSimpleList: one level instead of nine
             let n = if flags & 1 != 0 { 1 } else { 9 };
             let mut levels = Vec::with_capacity(n);
-            for _ in 0..n {
-                let Some((lvl, used)) = level(plf_lst, at) else {
+            for k in 0..n {
+                let Some((mut lvl, used)) = level(plf_lst, at) else {
                     break;
                 };
+                lvl.style = u16_at(plf_lst, o + 8 + 2 * k).ok().filter(|s| *s < 0x0FFF);
                 levels.push(lvl);
                 at += used;
             }
@@ -92,11 +97,11 @@ impl Lists {
     }
 
     /// All of it as the numbering part has it.
-    pub fn numbering(&self, fonts: &[String]) -> Numbering {
+    pub fn numbering(&self, fonts: &[String], styles: &Stylesheet) -> Numbering {
         let define = |id: usize, levels: &[Lvl]| AbstractNum {
             id: i32::try_from(id).unwrap_or(0),
             levels: (levels.iter().enumerate())
-                .map(|(k, l)| model_level(k, l, fonts))
+                .map(|(k, l)| model_level(k, l, fonts, styles))
                 .collect(),
         };
         let mut out = Numbering {
@@ -115,7 +120,9 @@ impl Lists {
                 let mut levels = self.lists[list].1.clone();
                 for (n, l) in &lfo.levels {
                     if let Some(have) = levels.get_mut(*n) {
+                        let style = have.style;
                         have.clone_from(l);
+                        have.style = style;
                     }
                 }
                 id = out.abstracts.len();
@@ -147,6 +154,7 @@ fn level(d: &[u8], at: usize) -> Option<(Lvl, usize)> {
         .collect();
     p += 2 + len * 2;
     let lvl = Lvl {
+        style: None,
         start: i32_at(lvlf, 0).ok()?,
         nfc: lvlf[4],
         flags: lvlf[5],
@@ -194,7 +202,7 @@ fn overrides(d: &[u8]) -> Option<Vec<Lfo>> {
     Some(out)
 }
 
-fn model_level(k: usize, l: &Lvl, fonts: &[String]) -> Level {
+fn model_level(k: usize, l: &Lvl, fonts: &[String], styles: &Stylesheet) -> Level {
     let mut text = String::new();
     let mut plain: Vec<u16> = Vec::new();
     for &u in &l.xst {
@@ -236,7 +244,7 @@ fn model_level(k: usize, l: &Lvl, fonts: &[String]) -> Level {
             _ => "tab",
         }
         .to_owned(),
-        pstyle: None,
+        pstyle: (l.style).and_then(|s| styles.id(s, StyleKind::Paragraph)),
         is_lgl: l.flags & 4 != 0,
         picture: None,
     }

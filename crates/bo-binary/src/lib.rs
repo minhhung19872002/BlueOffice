@@ -23,13 +23,17 @@ mod bytes;
 mod corpus_gen;
 pub mod doc;
 mod doc_fields;
+mod doc_format;
 mod doc_lists;
 mod doc_lost;
 mod doc_notes;
+mod doc_objects;
 mod doc_pictures;
 mod doc_review;
 mod doc_section;
+mod doc_shapes;
 mod doc_story;
+mod doc_styles;
 mod doc_table;
 mod filters;
 mod look;
@@ -48,10 +52,13 @@ pub mod vba;
 pub mod vba_write;
 pub mod xls;
 mod xls_chart;
+mod xls_control;
 mod xls_draw;
 pub mod xls_formula;
 mod xls_links;
 mod xls_look;
+mod xls_pivot;
+mod xls_table;
 pub mod xlsb;
 mod xlsb_look;
 mod xlsb_parts;
@@ -132,6 +139,37 @@ impl<'a> Cfb<'a> {
 
     pub(crate) fn has_storage(&self, name: &str) -> bool {
         self.inner.is_storage(name)
+    }
+
+    /// The storages in `root`, each with the paths of the streams in it.
+    pub(crate) fn storages(&self, root: &str) -> Vec<(String, Vec<String>)> {
+        let Ok(entries) = self.inner.read_storage(root) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for e in entries.filter(cfb::Entry::is_storage) {
+            let path = format!("{root}/{}", e.name());
+            let streams = (self.inner.walk_storage(&path).ok().into_iter().flatten())
+                .filter(cfb::Entry::is_stream)
+                .filter_map(|s| {
+                    let inside = s.path().strip_prefix(&path).ok()?;
+                    let names: Option<Vec<&str>> = inside.iter().map(|n| n.to_str()).collect();
+                    Some(names?.join("/"))
+                })
+                .collect();
+            out.push((e.name().to_owned(), streams));
+        }
+        out
+    }
+
+    /// Gives `file` the class of the object `storage` is of.
+    pub(crate) fn copy_class(
+        &self,
+        storage: &str,
+        file: &mut cfb::CompoundFile<Cursor<Vec<u8>>>,
+    ) -> Result<()> {
+        let class = *self.inner.entry(storage)?.clsid();
+        Ok(file.set_storage_clsid("/", class)?)
     }
 
     /// Read a stream fully (bounded by [`MAX_STREAM`]).

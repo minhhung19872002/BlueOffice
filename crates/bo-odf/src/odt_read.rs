@@ -1563,7 +1563,7 @@ impl RawColumns {
 
 /// The DrawingML preset of a shape element (§10.6.1 draw:custom-shape by its
 /// `draw:enhanced-geometry/@draw:type`, §10.3.2 draw:rect, §10.3.4 draw:ellipse).
-fn shape_preset(e: &Element) -> Option<&'static str> {
+fn shape_preset(e: &Element) -> Option<&str> {
     if e.ns != crate::ns::DRAW {
         return None;
     }
@@ -1573,8 +1573,8 @@ fn shape_preset(e: &Element) -> Option<&'static str> {
         "custom-shape" => e
             .child(crate::ns::DRAW, "enhanced-geometry")
             .and_then(|g| g.attr(crate::ns::DRAW, "type"))
-            .and_then(|k| crate::odt_write::PRESETS.iter().find(|(_, o)| *o == k))
-            .map_or("rect", |(p, _)| p),
+            .and_then(crate::outline::preset_of)
+            .unwrap_or("rect"),
         _ => return None,
     })
 }

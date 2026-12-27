@@ -3,8 +3,8 @@
 
 use bo_binary::{read_doc_lost, DocLost};
 use bo_model::{
-    Alignment, Block, Color, Document, HeightRule, NumFormat, RunContent, Table, TableWidth, Twips,
-    VMerge,
+    Alignment, Block, Color, Document, DropCap, Emu, HalfPoints, HeightRule, Image, NumFormat,
+    RunContent, Table, TableWidth, TextAnchor, Twips, Underline, VMerge, VertAlign, Wrap,
 };
 
 fn open(name: &str) -> (Document, Vec<DocLost>) {
@@ -13,22 +13,24 @@ fn open(name: &str) -> (Document, Vec<DocLost>) {
     (doc, lost.into_iter().collect())
 }
 
-/// What the reader leaves out is told, and only that.
+/// The reader has nothing to tell it leaves out.
 #[test]
-fn what_is_not_read_is_told() {
-    use DocLost::Shapes;
-    let kinds: [(&str, &[DocLost]); 8] = [
-        ("doc-tables", &[]),
-        ("doc-headers", &[]),
-        ("doc-notes", &[]),
-        ("doc-fields", &[]),
-        ("doc-lists", &[]),
-        ("doc-pictures", &[]),
-        ("doc-changes", &[]),
-        ("doc-shapes", &[Shapes]),
-    ];
-    for (name, lost) in kinds {
-        assert_eq!(open(name).1, lost, "{name}");
+fn all_of_these_is_read() {
+    for name in [
+        "doc-tables",
+        "doc-headers",
+        "doc-notes",
+        "doc-fields",
+        "doc-lists",
+        "doc-pictures",
+        "doc-changes",
+        "doc-styles",
+        "doc-shapes",
+        "doc-drawings",
+        "doc-group",
+        "doc-objects",
+    ] {
+        assert_eq!(open(name).1, [], "{name}");
     }
 }
 
@@ -263,4 +265,192 @@ fn comments_and_tracked_changes() {
     assert_eq!(bold.props.bold, Some(true));
     assert_ne!(bold.props.change.as_ref().unwrap().old.bold, Some(true));
     assert!(bold.props.change.as_ref().unwrap().info.date.is_some());
+}
+
+/// A paragraph has the name of its style, and only what differs from it.
+#[test]
+fn styles_and_what_is_said_besides() {
+    let hex = |c| Color::from_hex(c).unwrap();
+    let (doc, _) = open("doc-styles");
+    let blocks = &doc.sections[0].blocks;
+    let paras: Vec<_> = blocks.iter().filter_map(Block::as_paragraph).collect();
+    assert_eq!(paras[0].props.style.as_deref(), Some("Heading1"));
+    assert_eq!(paras[0].props.outline_level, None);
+
+    let own = paras[1].props.style.as_deref().unwrap();
+    assert_eq!(paras[1].props.align, Some(Alignment::Right));
+    assert_eq!(paras[1].props.shading, None);
+    let mut styles = doc.styles.styles.iter();
+    let style = styles.find(|s| s.id == own).unwrap();
+    assert_eq!(style.name, "Khung riêng");
+    assert_eq!(style.based_on.as_deref(), Some("Normal"));
+    assert_eq!(style.rpr.font.as_deref(), Some("Arial"));
+    assert_eq!(style.rpr.size, Some(HalfPoints(26)));
+    assert_eq!(style.ppr.shading, Some(hex("FFFFCC")));
+    assert!(style.ppr.borders.is_some());
+    assert_eq!(style.ppr.keep_next, Some(true));
+    assert_eq!(style.ppr.space_after, Some(Twips(120)));
+
+    let run = |k: usize, text: &str| {
+        let mut runs = paras[k].runs.iter();
+        let found = runs.find(|r| r.plain_text().contains(text));
+        &found.unwrap_or_else(|| panic!("{text}")).props
+    };
+    assert_eq!(run(2, "Đậm").style.as_deref(), Some("Strong"));
+    let wavy = run(2, "nghiêng");
+    assert_eq!(wavy.italic, Some(true));
+    assert_eq!(wavy.underline, Some(Underline::Wave));
+    assert_eq!(wavy.underline_color, Some(hex("FF0000")));
+    assert_eq!(run(2, "trên").vert_align, Some(VertAlign::Superscript));
+    let small = run(2, "dưới");
+    assert_eq!(
+        (small.small_caps, small.spacing),
+        (Some(true), Some(Twips(40)))
+    );
+    assert_eq!(small.highlight, Some(hex("FFFF00")));
+
+    let tabs = paras[3].props.tabs.as_deref().unwrap();
+    assert_eq!(tabs.len(), 1);
+    assert_eq!(tabs[0].pos, Twips(4000));
+    assert_eq!(paras[3].props.keep_lines, Some(true));
+    assert_eq!(paras[3].props.widow_control, Some(false));
+    assert_eq!(run(4, "\u{f0fe}").font.as_deref(), Some("Wingdings"));
+
+    let mut frames = paras.iter().filter_map(|p| p.props.frame.as_ref());
+    let frame = frames.next().unwrap();
+    assert_eq!((frame.drop_cap, frame.lines), (DropCap::Drop, 2));
+    let last = paras
+        .iter()
+        .rev()
+        .find(|p| p.plain_text().contains("Tiếng Việt"));
+    let lang = last.unwrap().runs[0].props.lang.as_ref().unwrap();
+    assert_eq!(lang.val.as_deref(), Some("vi-VN"));
+}
+
+fn images(blocks: &[Block]) -> Vec<&Image> {
+    let mut out = Vec::new();
+    for p in blocks.iter().filter_map(Block::as_paragraph) {
+        for c in p.runs.iter().flat_map(|r| &r.content) {
+            if let RunContent::Image(i) = c {
+                out.push(i.as_ref());
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn shapes_beside_the_text() {
+    use text as text_of;
+    let (doc, _) = open("doc-drawings");
+    let all = images(&doc.sections[0].blocks);
+    let named = |name: &str| -> &Image {
+        let of = |i: &&&Image| i.label.as_ref().is_some_and(|l| l.name == name);
+        all.iter().find(of).unwrap_or_else(|| panic!("{name}"))
+    };
+    let pt = |v: f64| Emu((v * 12_700.0).round() as i64);
+    let place = |i: &Image| {
+        let a = i.anchor.as_ref().unwrap();
+        (a.x, a.y, i.width, i.height)
+    };
+    assert_eq!(all.len(), 9);
+
+    let i = named("Khung xoay");
+    assert_eq!(place(i), (pt(-22.05), pt(1.5), pt(120.0), pt(40.0)));
+    assert_eq!(i.description, "Mô tả khung");
+    let a = i.anchor.as_ref().unwrap();
+    assert_eq!((a.wrap, a.behind), (Wrap::Tight, false));
+    assert_eq!((&*a.h_relative, &*a.v_relative), ("column", "paragraph"));
+    let s = i.shape.as_ref().unwrap();
+    assert_eq!((&*s.preset, s.anchor), ("rect", TextAnchor::Center));
+    assert_eq!(s.fill.unwrap().to_hex(), "FF6633");
+    let l = s.line.as_ref().unwrap();
+    assert_eq!((l.width, &*l.color.to_hex()), (Emu(28_575), "008000"));
+    assert_eq!(l.dash.as_deref(), Some("dash"));
+    assert_eq!(text_of(s.text.as_ref().unwrap()), "Chữ xoay");
+
+    let s = all.iter().filter_map(|i| i.shape.as_ref());
+    let line = s.clone().find(|s| s.preset == "line").unwrap();
+    assert_eq!(line.fill, None);
+    let ends = line.style.as_ref().unwrap().line_format.as_ref().unwrap();
+    assert_eq!(ends.head, None);
+    assert_eq!(ends.tail.as_ref().unwrap().kind, "triangle");
+
+    let s = named("Vòng").shape.as_ref().unwrap();
+    assert_eq!(s.preset, "ellipse");
+    let alpha = s.style.as_ref().unwrap().fill_alpha.unwrap();
+    assert!((alpha - 50_000).abs() < 300, "{alpha}");
+    let s = named("Mũi tên").shape.as_ref().unwrap();
+    assert_eq!(s.preset, "can");
+
+    let i = named("Tam giác");
+    assert_eq!((i.width, i.height), (pt(100.0), pt(60.0)));
+    let s = i.shape.as_ref().unwrap();
+    let points = s.style.as_ref().unwrap().cust_geom.as_ref().unwrap();
+    assert_eq!(points.matches("<a:lnTo>").count(), 3, "{points}");
+
+    let art = named("Nghệ thuật").shape.as_ref().unwrap();
+    let text = art.art.as_ref().unwrap().text.as_ref().unwrap();
+    assert_eq!((&*text.text, &*text.font), ("Chữ nghệ thuật", "Arial"));
+
+    // A text that goes on in a second box.
+    let mut linked: Vec<_> = (all.iter())
+        .filter_map(|i| i.shape.as_ref())
+        .filter(|s| s.text_link.is_some())
+        .collect();
+    linked.sort_by_key(|s| s.text_link.as_ref().unwrap().seq);
+    assert_eq!(linked.len(), 2);
+    let ids = [0, 1].map(|k| linked[k].text_link.clone().unwrap());
+    assert_eq!((ids[0].id, ids[0].seq, ids[1].seq), (ids[1].id, 0, 1));
+    let text = text_of(linked[0].text.as_ref().unwrap());
+    assert_eq!(text, "Chữ chảy từ hộp này sang hộp kia");
+    assert_eq!(linked[1].text.as_deref(), Some(&[][..]));
+
+    let i = named("Ảnh nền");
+    assert!(doc.media[&i.media].starts_with(b"\x89PNG"));
+    let a = i.anchor.as_ref().unwrap();
+    assert_eq!((a.wrap, a.behind), (Wrap::None, true));
+    assert!(i.crop.is_some_and(|c| c[0] > 0 && c[2] == 0));
+
+    let header = doc.sections[0].headers.default.as_ref().unwrap();
+    let header = images(header);
+    let a = header[0].anchor.as_ref().unwrap();
+    assert_eq!(a.h_align.as_deref(), Some("right"));
+    assert_eq!((&*a.h_relative, &*a.v_relative), ("page", "page"));
+    assert_eq!((a.wrap, a.y), (Wrap::TopAndBottom, pt(20.0)));
+}
+
+#[test]
+fn a_group_is_a_tree_of_shapes() {
+    let (doc, _) = open("doc-group");
+    let all = images(&doc.sections[0].blocks);
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].anchor, None);
+    assert_eq!(all[0].width, Emu(8504 * 635));
+    let xml = std::str::from_utf8(&doc.media[&all[0].media]).unwrap();
+    assert_eq!(xml.matches("<dsp:sp ").count(), 4);
+    assert_eq!(xml.matches("<a:blip ").count(), 1);
+    assert!(xml.contains(r#"prst="homePlate""#) && xml.contains(r#"prst="chevron""#));
+    assert!(xml.contains("<a:t>Tiếp nhận</a:t>"), "{xml}");
+}
+
+/// Two charts in the line, each an object of a spreadsheet program.
+#[test]
+fn objects_of_other_programs() {
+    let (doc, _) = open("doc-objects");
+    let all = images(&doc.sections[0].blocks);
+    let objects: Vec<_> = all.iter().filter_map(|i| i.ole.as_ref()).collect();
+    assert_eq!(objects.len(), 2);
+    for o in objects {
+        assert_eq!((&*o.prog_id, o.icon), ("Excel.Chart.8", false));
+        assert!(o.package.ends_with(".bin"));
+        let file = bo_binary::read_xls(&doc.media[&o.package]).unwrap();
+        assert!(!file.sheets.is_empty());
+    }
+    // The picture stands without the field around it.
+    let runs = doc.paragraphs().flat_map(|p| &p.runs);
+    let codes = runs
+        .flat_map(|r| &r.content)
+        .filter(|c| matches!(c, RunContent::Opaque(x) if x.xml.contains("EMBED")));
+    assert_eq!(codes.count(), 0);
 }

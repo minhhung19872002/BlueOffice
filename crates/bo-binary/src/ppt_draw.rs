@@ -542,7 +542,7 @@ impl Props {
     }
 
     /// A boolean of the property `id` that holds a set of them: its use bit is 16 higher.
-    fn flag(&self, id: u16, bit: u32) -> Option<bool> {
+    pub fn flag(&self, id: u16, bit: u32) -> Option<bool> {
         let v = self.get(id)?;
         (v & (1 << (bit + 16)) != 0).then_some(v & (1 << bit) != 0)
     }
@@ -600,19 +600,19 @@ impl Props {
     }
 
     /// Angle or share in 16.16 fixed point.
-    fn fixed(&self, id: u16) -> Option<f64> {
+    pub fn fixed(&self, id: u16) -> Option<f64> {
         self.get(id).map(|v| f64::from(v.cast_signed()) / 65_536.0)
     }
 
     /// Opacity in 1/1000 %.
     #[allow(clippy::cast_possible_truncation)]
-    fn opacity(&self, id: u16) -> i32 {
+    pub fn opacity(&self, id: u16) -> i32 {
         self.fixed(id)
             .map_or(100_000, |v| (v.clamp(0.0, 1.0) * 100_000.0).round() as i32)
     }
 
     /// A length in EMU.
-    fn emu(&self, id: u16) -> Option<i64> {
+    pub fn emu(&self, id: u16) -> Option<i64> {
         self.get(id).map(|v| i64::from(v.cast_signed()))
     }
 }
@@ -1219,7 +1219,7 @@ const PICTURE_FRAME: u16 = 75;
 
 /// The fill (§2.3.7) the properties give.
 #[allow(clippy::cast_possible_truncation)]
-fn fill(props: &Props, env: &Env<'_>) -> Option<PptFill> {
+pub(crate) fn fill(props: &Props, env: &Env<'_>) -> Option<PptFill> {
     let own = |id: u16, or: u32| colorref(props.get(id).unwrap_or(or), env.scheme);
     let (fore, back) = (own(0x0181, 0x00FF_FFFF), own(0x0183, 0x00FF_FFFF));
     let picture = || {
@@ -1297,7 +1297,7 @@ fn shade_stops(props: &Props, env: &Env<'_>) -> Option<Vec<(i32, u32)>> {
 }
 
 /// The outline (§2.3.8) the properties give.
-fn line(props: &Props, scheme: &[u32; 8]) -> PptLine {
+pub(crate) fn line(props: &Props, scheme: &[u32; 8]) -> PptLine {
     // MSOLINEDASHING (§2.4.15) → ECMA-376 Part 1, §20.1.10.49 ST_PresetLineDashVal.
     const DASHES: [&str; 10] = [
         "sysDash",

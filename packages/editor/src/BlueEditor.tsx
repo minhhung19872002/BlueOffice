@@ -117,6 +117,7 @@ import {
   type RibbonTab,
   type ThemeSetting,
   DOC_MENUS,
+  DOC_SUBMENUS,
   MiniToolbar,
   Popover,
   Icon,
@@ -245,6 +246,7 @@ import { useScriptBindings } from './scriptBindings';
 import { DocController, MATH_UNSUPPORTED, type DrawTool, type EditView } from './controller';
 import {
   arrangeGroup,
+  borderCommands,
   designTab,
   layoutTab,
   pictureTabGroups,
@@ -337,7 +339,7 @@ import { TextEffectsMenu } from './TextEffectsMenu';
 import { UnderlineMenu } from './UnderlineMenu';
 import { ZoomDialog } from './ZoomDialog';
 import { ParagraphDialog } from './ParagraphDialog';
-import { ParagraphBordersMenu } from './ParagraphBorders';
+import { cellBorder, paragraphBorder, ParagraphBordersMenu } from './ParagraphBorders';
 import styles from './Editor.module.css';
 import { SymbolPanel } from './SymbolPanel';
 import { IconPanel } from './IconPanel';
@@ -616,14 +618,26 @@ interface DocContextEvent {
 }
 
 /** What the selection is in, for its context menu. */
+/** Menus with the synonyms of the word at the caret. */
+const TEXT_MENUS = new Set<DocMenuContext>(['text', 'list', 'field', 'note', 'table']);
+
 function docMenuContext(s: EditorState): DocMenuContext {
   const f = s.edit?.format;
-  if (f?.pictureTools || f?.picture) return 'picture';
-  if (f?.smartArt) return 'shape';
-  if (f?.table) return 'table';
   const story = s.edit?.story?.kind;
+  if (s.edit?.math || s.edit?.equation) return 'equation';
+  if (f?.pictureTools || f?.picture) return 'picture';
+  if (
+    f?.smartArt ||
+    f?.chart ||
+    f?.ole ||
+    ((f?.shapeTools || f?.groupTools) && story !== 'textBox')
+  )
+    return 'shape';
+  if (f?.table) return f.table.multiCell ? 'cells' : 'table';
   if (story === 'header' || story === 'footer') return 'header';
-  return 'text';
+  if (story === 'footnote' || story === 'endnote') return 'note';
+  if (f?.reference) return 'field';
+  return f?.numbering ? 'list' : 'text';
 }
 
 let painterClickAt = 0;
@@ -3095,6 +3109,32 @@ function EditorInner({
         if (res && !res.error) store.setState({ tableGrid: on });
         view.current?.focus();
       },
+    });
+    // Borders › Horizontal Line: a rule paragraph, as the HTML `hr` becomes: a paragraph of its
+    // own with a bottom border; typing goes on below it.
+    r.register({
+      id: 'format.horizontalLine',
+      isEnabled: hasDoc,
+      run: async () => {
+        const steps: EditCommand[] = [
+          { cmd: 'splitParagraph' },
+          { cmd: 'formatParagraph', format: { kind: 'borders', preset: 'bottom' } },
+          { cmd: 'splitParagraph' },
+          { cmd: 'formatParagraph', format: { kind: 'borders', preset: 'none' } },
+        ];
+        await controller.current?.atomic(async (s) => {
+          const depth = (await s.run({ cmd: 'historyLen' }))?.count ?? null;
+          for (const c of steps) await s.run(c);
+          if (depth !== null) await s.run({ cmd: 'mergeHistory', since: depth });
+        });
+        view.current?.focus();
+      },
+    });
+    r.register({
+      id: 'format.bordersDialog',
+      isEnabled: hasDoc,
+      run: (s) =>
+        store.setState({ dialog: s.edit?.format.table ? 'tableBorders' : 'paragraphBorders' }),
     });
     r.register({
       id: 'table.bordersDialog',
@@ -6250,7 +6290,7 @@ function EditorInner({
               'format.textEffects',
               <TextEffectsMenu
                 disabled={noDoc}
-                onPick={(format) => void runFocus({ cmd: 'formatText', format })}
+                onPick={(cmds) => void runSteps(cmds).then(focusDoc)}
               />,
             ),
             custom(
@@ -6356,26 +6396,19 @@ function EditorInner({
               'format.borders',
               <ParagraphBordersMenu
                 disabled={noDoc}
-                onPick={(format) => void runFocus({ cmd: 'formatParagraph', format })}
-                onBordersDialog={() => store.setState({ dialog: 'paragraphBorders' })}
-                // Horizontal Line: a rule paragraph, as the HTML `hr` becomes (bottom border).
-                onHorizontalLine={() =>
-                  // A paragraph of its own with a bottom border; typing goes on below it.
-                  void (async () => {
-                    const c = controller.current;
-                    await c?.run({ cmd: 'splitParagraph' });
-                    await c?.run({
-                      cmd: 'formatParagraph',
-                      format: { kind: 'borders', preset: 'bottom' },
+                cells={!!fs?.table}
+                onPick={(choice) => {
+                  if (fs?.table)
+                    void runFocus({
+                      cmd: 'tableEdit',
+                      edit: cellBorder(choice, tablePen.current, fs.table.cellDiagonals),
                     });
-                    await c?.run({ cmd: 'splitParagraph' });
-                    await c?.run({
-                      cmd: 'formatParagraph',
-                      format: { kind: 'borders', preset: 'none' },
-                    });
-                    focusDoc();
-                  })()
-                }
+                  else {
+                    const format = paragraphBorder(choice);
+                    if (format) void runFocus({ cmd: 'formatParagraph', format });
+                  }
+                }}
+                commands={borderCommands(docRibbon)}
               />,
             ),
           ]),
@@ -7182,29 +7215,46 @@ function EditorInner({
     }
     // Open / remove a link only on a link; on one, "Link" edits it.
     const onLink = !!store.getState().edit?.format.link;
+    /** A command under its name in a menu, where that says more than the one on the ribbon. */
+    const named = (id: string) => {
+      const e = menuLookup(id);
+      const key = `contextMenu.${id === 'insert.link' && onLink ? 'editLink' : id.replace(/\./g, '_')}`;
+      return e && i18nInstance.exists(key) ? { ...e, label: t(key) } : e;
+    };
     const resolved = resolveMenu(
       DOC_MENUS[m.context].filter(
         (id) => onLink || (id !== 'insert.openLink' && id !== 'insert.removeLink'),
       ),
       (id) => {
-        const e = menuLookup(id);
-        return e && id === 'insert.link' && onLink ? { ...e, label: t('docLink.edit') } : e;
+        const sub = DOC_SUBMENUS[id];
+        if (sub) {
+          const submenu = resolveMenu(sub, named);
+          // Nothing of it can be used here (order of an object in line with the text).
+          const enabled = submenu.some((l) => 'id' in l && l.enabled !== false);
+          return {
+            id,
+            label: t(`contextMenu.${id.replace('.', '_')}`),
+            enabled,
+            submenu,
+            onSelect: () => undefined,
+          };
+        }
+        return named(id);
       },
     );
     // Synonyms of the word at the caret (CORE-THES-001), for text and table text.
-    const synonyms =
-      m.context === 'text' || m.context === 'table'
-        ? thesaurusMenuEntry(
-            thesMenu.state,
-            (key, o) => t(key, o ?? {}),
-            (text, word) => {
-              const c = controller.current;
-              if (!c) return;
-              void docReplaceWord((x) => c.run(x), word, text).then(() => view.current?.focus());
-            },
-            () => void registry.execute('review.thesaurus', store.getState()),
-          )
-        : null;
+    const synonyms = TEXT_MENUS.has(m.context)
+      ? thesaurusMenuEntry(
+          thesMenu.state,
+          (key, o) => t(key, o ?? {}),
+          (text, word) => {
+            const c = controller.current;
+            if (!c) return;
+            void docReplaceWord((x) => c.run(x), word, text).then(() => view.current?.focus());
+          },
+          () => void registry.execute('review.thesaurus', store.getState()),
+        )
+      : null;
     if (!synonyms) return [...lines, ...resolved];
     // Synonyms come before translate / the link commands, as in word processors.
     const at = resolved.findIndex(

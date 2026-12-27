@@ -56,7 +56,10 @@
       "blueGoldGlow": "Blue with a gold glow",
       "greyReflection": "Gray, shadow, reflection",
       "sunsetGradient": "Orange to gold",
-      "seaGradient": "Blue to green, shadow"
+      "seaGradient": "Blue to green, shadow",
+      "greenReflection": "Green with a reflection",
+      "greyWhiteLine": "Gray, white outline, shadow",
+      "navyBlueGlow": "Navy with a blue glow"
     },
     "textShadow": {
       "offsetBottomRight": "Bottom right",
@@ -795,6 +798,8 @@
       "lineSpacing1": "Single line spacing",
       "lineSpacing15": "1.5 line spacing",
       "lineSpacing2": "Double line spacing",
+      "horizontalLine": "Horizontal line",
+      "bordersDialog": "Borders and shading…",
       "spaceBefore12": "Add / remove 12 pt before the paragraph",
       "indentKey": "Move the left indent one step in",
       "outdentKey": "Move the left indent one step out",
@@ -10173,7 +10178,35 @@
   "contextMenu": {
     "label": "Context menu",
     "tabColor": "Tab color…",
-    "spelling": "Spelling suggestions"
+    "spelling": "Spelling suggestions",
+    "menu_tableInsert": "Insert",
+    "menu_tableDelete": "Delete",
+    "menu_autoFit": "AutoFit",
+    "menu_front": "Bring to Front",
+    "menu_back": "Send to Back",
+    "menu_group": "Group",
+    "menu_wrap": "Wrap Text",
+    "editLink": "Edit Link…",
+    "insert_link": "Link…",
+    "format_fontDialog": "Font…",
+    "format_paragraphDialog": "Paragraph…",
+    "table_insertColumnLeft": "Insert Columns to the Left",
+    "table_insertColumnRight": "Insert Columns to the Right",
+    "table_insertRowAbove": "Insert Rows Above",
+    "table_insertRowBelow": "Insert Rows Below",
+    "table_distributeRows": "Distribute Rows Evenly",
+    "table_distributeColumns": "Distribute Columns Evenly",
+    "table_splitCell": "Split Cells…",
+    "table_mergeCells": "Merge Cells",
+    "table_bordersDialog": "Borders and Shading…",
+    "table_properties": "Table Properties…",
+    "references_insertCaption": "Insert Caption…",
+    "picture_altText": "Edit Alt Text…",
+    "picture_sizeDialog": "Size and Position…",
+    "picture_adjust": "Format Picture…",
+    "references_updateFields": "Update Field",
+    "fields_toggleOne": "Toggle Field Codes",
+    "references_noteDialog": "Note Options…"
   },
   "miniToolbar": {
     "label": "Floating formatting bar",
@@ -19361,7 +19394,7 @@
     "all": "All borders",
     "outside": "Outside borders",
     "inside": "Inside horizontal border",
-    "dialog": "Borders and shading…"
+    "dialog": "Borders and Shading…"
   },
   "paragraphDialog": {
     "inside": "Inside",
@@ -19491,10 +19524,6 @@
   "textEffects": {
     "label": "Text effects and typography",
     "none": "None",
-    "outer": "Outer",
-    "tight": "Tight",
-    "half": "Half",
-    "full": "Full",
     "outline": "Outline",
     "shadow": "Shadow",
     "reflection": "Reflection",
@@ -19502,18 +19531,13 @@
     "numberStyles": "Number styles",
     "ligatures": "Ligatures",
     "stylisticSets": "Stylistic sets",
-    "presets": {
-      "outlineBlue": "Blue outline, white fill",
-      "gradientSea": "Blue to teal gradient",
-      "shadowSoft": "Soft shadow",
-      "glowGold": "Gold glow",
-      "reflection": "Half reflection",
-      "clear": "Clear text effects"
-    },
+    "clear": "Clear Text Effects",
     "numForms": {
       "default": "Default",
       "lining": "Lining",
-      "oldStyle": "Old-style"
+      "oldStyle": "Old-style",
+      "proportional": "Proportional",
+      "tabular": "Tabular"
     },
     "ligatureKinds": {
       "none": "None",
@@ -19707,16 +19731,18 @@
     "penColor": "Pen Color",
     "borders": "Borders",
     "presets": {
-      "bottom": "Bottom border",
-      "top": "Top border",
-      "left": "Left border",
-      "right": "Right border",
-      "none": "No border",
-      "all": "All borders",
-      "outside": "Outside borders",
-      "inside": "Inside borders",
-      "insideH": "Inside horizontal border",
-      "insideV": "Inside vertical border"
+      "bottom": "Bottom Border",
+      "top": "Top Border",
+      "left": "Left Border",
+      "right": "Right Border",
+      "none": "No Border",
+      "all": "All Borders",
+      "outside": "Outside Borders",
+      "inside": "Inside Borders",
+      "insideH": "Inside Horizontal Border",
+      "insideV": "Inside Vertical Border",
+      "diagonalDown": "Diagonal Down Border",
+      "diagonalUp": "Diagonal Up Border"
     }
   },
   "screenClip": {
@@ -20564,6 +20590,7 @@
     "designIdeas": "Design Suggestions"
   },
   "docRibbon": {
+    "moreRotation": "More Rotation Options…",
     "advancedFind": "Advanced Find…",
     "goTo": "Go To…",
     "select": "Select",
@@ -20609,6 +20636,7 @@
       "continuous": "Continuous",
       "newPage": "Restart Each Page",
       "newSection": "Restart Each Section",
+      "suppress": "Suppress for Current Paragraph",
       "options": "Line Numbering Options…"
     },
     "hyphenation": {

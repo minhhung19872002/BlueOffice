@@ -1487,6 +1487,14 @@ impl Session {
                     }
                 }
             }
+            // Some cells: only their lines, as the Borders menu of the reference.
+            TableEdit::Borders { preset, pen }
+                if !crate::cell_borders::is_whole(&t, (r0, r1), (g0, g1)) =>
+            {
+                let on = (pen.as_ref()).map_or_else(|| Border::single(4), BorderPen::border);
+                let sheet = &self.doc.styles;
+                crate::cell_borders::apply(&mut t, sheet, (r0, r1), (g0, g1), *preset, &on);
+            }
             TableEdit::Borders { preset, pen } => {
                 let on = pen
                     .as_ref()

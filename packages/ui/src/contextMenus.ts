@@ -11,7 +11,18 @@ import type { RibbonTab } from './Ribbon';
 export type MenuSpec = readonly string[];
 
 export type DocMenuContext =
-  'text' | 'table' | 'picture' | 'shape' | 'header' | 'comment' | 'spelling';
+  | 'text'
+  | 'list'
+  | 'field'
+  | 'note'
+  | 'equation'
+  | 'table'
+  | 'cells'
+  | 'picture'
+  | 'shape'
+  | 'header'
+  | 'comment'
+  | 'spelling';
 export type SheetMenuContext =
   'cell' | 'rowHeader' | 'columnHeader' | 'sheetTab' | 'chart' | 'picture' | 'shape';
 export type SlideMenuContext =
@@ -22,46 +33,132 @@ const SLIDE_LINKS = ['-', 'insert.link', 'link.open', 'link.remove'] as const;
 
 const CLIPBOARD = ['edit.cut', 'edit.copy', 'edit.paste'] as const;
 
+const FONT_PARAGRAPH = ['format.fontDialog', 'format.paragraphDialog'] as const;
+/** Synonyms (added by the editor before) translate, the link commands, a new comment. */
+const TEXT_END = [
+  'review.translate',
+  '-',
+  'insert.link',
+  'insert.openLink',
+  'insert.removeLink',
+  '-',
+  'review.newComment',
+] as const;
+
+/** Entries of a BlueDoc menu that open a menu of these commands. */
+export const DOC_SUBMENUS: Readonly<Record<string, MenuSpec>> = {
+  'menu.tableInsert': [
+    'table.insertColumnLeft',
+    'table.insertColumnRight',
+    'table.insertRowAbove',
+    'table.insertRowBelow',
+    'table.insertCell',
+  ],
+  'menu.tableDelete': [
+    'table.deleteCell',
+    'table.deleteColumn',
+    'table.deleteRow',
+    'table.deleteTable',
+  ],
+  'menu.autoFit': ['table.autoFitContents', 'table.autoFitWindow', 'table.autoFitFixed'],
+  'menu.front': ['picture.order.front', 'picture.order.forward', 'picture.wrap.inFront'],
+  'menu.back': ['picture.order.back', 'picture.order.backward', 'picture.wrap.behind'],
+  'menu.group': ['arrange.group', 'arrange.ungroup'],
+  'menu.wrap': [
+    'picture.wrap.inline',
+    'picture.wrap.square',
+    'picture.wrap.tight',
+    'picture.wrap.through',
+    'picture.wrap.topAndBottom',
+    'picture.wrap.behind',
+    'picture.wrap.inFront',
+    '-',
+    'picture.wrapPoints',
+    'picture.wrapOptions',
+  ],
+};
+
 export const DOC_MENUS: Record<DocMenuContext, MenuSpec> = {
-  // The order of word processors: clipboard, font and list commands, (synonyms, added by the
-  // editor before) translate, the link commands, a new comment.
-  text: [
+  // The order of word processors: clipboard, font and paragraph, then what the text offers.
+  text: [...CLIPBOARD, 'edit.pasteSpecial', '-', ...FONT_PARAGRAPH, '-', ...TEXT_END],
+  list: [
     ...CLIPBOARD,
     'edit.pasteSpecial',
     '-',
-    'format.fontDialog',
-    'format.bullets',
-    'format.numbering',
+    'format.setNumberingValue',
+    'format.restartNumbering',
+    'format.continueNumbering',
     '-',
-    'review.translate',
+    ...FONT_PARAGRAPH,
     '-',
-    'insert.link',
-    'insert.openLink',
-    'insert.removeLink',
+    ...TEXT_END,
+  ],
+  // A generated table (contents, figures, index…).
+  field: [
+    ...CLIPBOARD,
+    'edit.pasteSpecial',
     '-',
-    'review.newComment',
+    'references.updateFields',
+    'fields.toggleOne',
+    '-',
+    ...FONT_PARAGRAPH,
+    '-',
+    ...TEXT_END,
+  ],
+  note: [
+    ...CLIPBOARD,
+    'edit.pasteSpecial',
+    '-',
+    ...FONT_PARAGRAPH,
+    '-',
+    'references.noteDialog',
+    'references.convertNotes',
+    '-',
+    ...TEXT_END,
+  ],
+  equation: [
+    ...CLIPBOARD,
+    '-',
+    'equation.professional',
+    'equation.linear',
+    'equation.save',
+    '-',
+    ...FONT_PARAGRAPH,
   ],
   // The spelling suggestions come first (added by the editor), then the text commands.
   spelling: [...CLIPBOARD, '-', 'format.fontDialog', 'review.newComment', 'review.language'],
   table: [
     ...CLIPBOARD,
+    'edit.pasteSpecial',
     '-',
-    'table.insertRowAbove',
-    'table.insertRowBelow',
-    'table.insertColumnLeft',
-    'table.insertColumnRight',
-    '-',
-    'table.deleteRow',
-    'table.deleteColumn',
-    'table.deleteCell',
-    'table.deleteTable',
-    '-',
-    'table.mergeCells',
+    'menu.tableInsert',
+    'menu.tableDelete',
     'table.splitCell',
     '-',
+    'table.bordersDialog',
     'table.textDirection',
-    'table.autoFitContents',
     'table.properties',
+    '-',
+    ...TEXT_END,
+  ],
+  // Several cells are selected.
+  cells: [
+    ...CLIPBOARD,
+    'edit.pasteSpecial',
+    '-',
+    'menu.tableInsert',
+    'menu.tableDelete',
+    'table.mergeCells',
+    'table.distributeRows',
+    'table.distributeColumns',
+    '-',
+    'table.bordersDialog',
+    'menu.autoFit',
+    'table.textDirection',
+    'references.insertCaption',
+    'table.properties',
+    '-',
+    'review.newComment',
   ],
   picture: [
     ...CLIPBOARD,
@@ -69,10 +166,18 @@ export const DOC_MENUS: Record<DocMenuContext, MenuSpec> = {
     'picture.change',
     'picture.reset',
     'picture.customCrop',
-    'picture.adjust',
-    'picture.position',
+    '-',
+    'menu.group',
+    'menu.front',
+    'menu.back',
     '-',
     'references.insertCaption',
+    'menu.wrap',
+    'picture.altText',
+    '-',
+    'picture.sizeDialog',
+    'picture.adjust',
+    '-',
     'review.newComment',
   ],
   shape: [
@@ -81,10 +186,24 @@ export const DOC_MENUS: Record<DocMenuContext, MenuSpec> = {
     'smartart.edit',
     'object.edit',
     'object.updateLinks',
-    'picture.position',
+    'shape.editPoints',
+    '-',
+    'menu.group',
+    'menu.front',
+    'menu.back',
+    '-',
+    'references.insertCaption',
+    'menu.wrap',
+    'picture.altText',
+    '-',
+    'picture.sizeDialog',
+    '-',
+    'review.newComment',
   ],
   header: [
     ...CLIPBOARD,
+    '-',
+    ...FONT_PARAGRAPH,
     '-',
     'insert.pageNumber',
     'hf.linkToPrevious',

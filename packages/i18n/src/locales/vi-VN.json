@@ -56,7 +56,10 @@
       "blueGoldGlow": "Xanh, phát sáng vàng",
       "greyReflection": "Xám, đổ bóng, phản chiếu",
       "sunsetGradient": "Cam sang vàng",
-      "seaGradient": "Xanh dương sang lục, đổ bóng"
+      "seaGradient": "Xanh dương sang lục, đổ bóng",
+      "greenReflection": "Xanh lá, phản chiếu",
+      "greyWhiteLine": "Xám, viền trắng, đổ bóng",
+      "navyBlueGlow": "Xanh đậm, phát sáng xanh"
     },
     "textShadow": {
       "offsetBottomRight": "Dưới phải",
@@ -795,6 +798,8 @@
       "lineSpacing1": "Giãn dòng đơn",
       "lineSpacing15": "Giãn dòng 1,5",
       "lineSpacing2": "Giãn dòng đôi",
+      "horizontalLine": "Đường kẻ ngang",
+      "bordersDialog": "Viền và tô nền…",
       "spaceBefore12": "Thêm / bỏ 12 pt trước đoạn",
       "indentKey": "Thụt lề trái thêm một nấc",
       "outdentKey": "Thụt lề trái bớt một nấc",
@@ -10173,7 +10178,35 @@
   "contextMenu": {
     "label": "Menu ngữ cảnh",
     "tabColor": "Màu tab…",
-    "spelling": "Gợi ý chính tả"
+    "spelling": "Gợi ý chính tả",
+    "menu_tableInsert": "Chèn",
+    "menu_tableDelete": "Xoá",
+    "menu_autoFit": "Tự động khít",
+    "menu_front": "Đưa lên trước",
+    "menu_back": "Đưa ra sau",
+    "menu_group": "Nhóm",
+    "menu_wrap": "Ngắt dòng quanh đối tượng",
+    "editLink": "Sửa liên kết…",
+    "insert_link": "Liên kết…",
+    "format_fontDialog": "Phông chữ…",
+    "format_paragraphDialog": "Đoạn văn…",
+    "table_insertColumnLeft": "Chèn cột vào bên trái",
+    "table_insertColumnRight": "Chèn cột vào bên phải",
+    "table_insertRowAbove": "Chèn hàng ở trên",
+    "table_insertRowBelow": "Chèn hàng ở dưới",
+    "table_distributeRows": "Chia đều chiều cao hàng",
+    "table_distributeColumns": "Chia đều chiều rộng cột",
+    "table_splitCell": "Tách ô…",
+    "table_mergeCells": "Gộp ô",
+    "table_bordersDialog": "Viền và tô nền…",
+    "table_properties": "Thuộc tính bảng…",
+    "references_insertCaption": "Chèn chú thích…",
+    "picture_altText": "Sửa văn bản thay thế…",
+    "picture_sizeDialog": "Kích thước và vị trí…",
+    "picture_adjust": "Định dạng ảnh…",
+    "references_updateFields": "Cập nhật trường",
+    "fields_toggleOne": "Bật/tắt mã trường",
+    "references_noteDialog": "Tuỳ chọn chú thích…"
   },
   "miniToolbar": {
     "label": "Thanh định dạng nổi",
@@ -19491,10 +19524,6 @@
   "textEffects": {
     "label": "Hiệu ứng chữ và kiểu chữ",
     "none": "Không",
-    "outer": "Bên ngoài",
-    "tight": "Sát",
-    "half": "Một nửa",
-    "full": "Toàn bộ",
     "outline": "Viền chữ",
     "shadow": "Đổ bóng",
     "reflection": "Phản chiếu",
@@ -19502,18 +19531,13 @@
     "numberStyles": "Kiểu chữ số",
     "ligatures": "Chữ ghép",
     "stylisticSets": "Bộ kiểu chữ",
-    "presets": {
-      "outlineBlue": "Viền xanh, nền trắng",
-      "gradientSea": "Chuyển màu xanh sang ngọc",
-      "shadowSoft": "Bóng mờ",
-      "glowGold": "Phát sáng vàng",
-      "reflection": "Phản chiếu một nửa",
-      "clear": "Xoá hiệu ứng chữ"
-    },
+    "clear": "Xoá hiệu ứng chữ",
     "numForms": {
       "default": "Mặc định",
       "lining": "Thẳng hàng",
-      "oldStyle": "Kiểu cổ"
+      "oldStyle": "Kiểu cổ",
+      "proportional": "Tỉ lệ",
+      "tabular": "Thẳng cột"
     },
     "ligatureKinds": {
       "none": "Không",
@@ -19716,7 +19740,9 @@
       "outside": "Viền ngoài",
       "inside": "Viền trong",
       "insideH": "Viền ngang bên trong",
-      "insideV": "Viền dọc bên trong"
+      "insideV": "Viền dọc bên trong",
+      "diagonalDown": "Viền chéo xuống",
+      "diagonalUp": "Viền chéo lên"
     }
   },
   "screenClip": {
@@ -20564,6 +20590,7 @@
     "designIdeas": "Gợi ý thiết kế"
   },
   "docRibbon": {
+    "moreRotation": "Tuỳ chọn xoay khác…",
     "advancedFind": "Tìm nâng cao…",
     "goTo": "Đi tới…",
     "select": "Chọn",
@@ -20609,6 +20636,7 @@
       "continuous": "Liên tục",
       "newPage": "Bắt đầu lại mỗi trang",
       "newSection": "Bắt đầu lại mỗi phần",
+      "suppress": "Bỏ qua đoạn hiện tại",
       "options": "Tuỳ chọn số dòng…"
     },
     "hyphenation": {

@@ -9,7 +9,8 @@ import { ColorPalette, withTheme } from './DocColorPalette';
 import { StyleStrip, type RibbonGroup, type RibbonItem, type RibbonTab } from '@blueoffice/ui';
 import { useId, type ReactNode } from 'react';
 import { useTranslation } from '@blueoffice/i18n';
-import { arrangeGroup, kit, type DocRibbonContext } from './docRibbonTabs';
+import { arrangeGroup, borderCommands, kit, type DocRibbonContext } from './docRibbonTabs';
+import { BORDER_GROUPS, BorderChoices, cellBorder, type BorderChoice } from './ParagraphBorders';
 import { Field, lengthUnit } from './LayoutParagraph';
 import { PictureSize } from './PictureFormat';
 import { PictureEffectsPanel } from './PictureStyles';
@@ -34,13 +35,7 @@ import {
 } from './shapeFormat/panels';
 import { EditShapeEntries } from './shapeFormat/EditShapeEntries';
 import { ShapesGallery } from './shapeFormat/ShapesGallery';
-import {
-  PEN_PRESETS,
-  pointsText,
-  PRESETS,
-  TablePenControls,
-  type TablePen,
-} from './TableBorderPen';
+import { PEN_PRESETS, pointsText, TablePenControls, type TablePen } from './TableBorderPen';
 import {
   LookPreview,
   lookEdit,
@@ -118,6 +113,8 @@ export function tableDesignTab(c: DocRibbonContext, tools: DocTableTools): Ribbo
   const { big, drop, choice, control } = kit(c);
   const noDoc = !state.doc;
   const edit = (e: TableEdit) => void c.runFocus({ cmd: 'tableEdit', edit: e });
+  const border = (b: BorderChoice) =>
+    edit(cellBorder(b, pen, state.edit?.format.table?.cellDiagonals));
   const { pen } = tools;
   const table = state.edit?.format.table;
   // A table with a style shows its own look and options.
@@ -270,15 +267,20 @@ export function tableDesignTab(c: DocRibbonContext, tools: DocTableTools): Ribbo
             'table.bordersMenu',
             'docRibbon.table.borders',
             'doc.tableBorders',
-            PRESETS.map((preset) =>
-              choice(`table.borders.${preset}`, t(`tableBorders.presets.${preset}`), () =>
-                edit(
-                  preset === 'none'
-                    ? { kind: 'borders', preset }
-                    : { kind: 'borders', preset, pen },
-                ),
-              ),
+            BORDER_GROUPS.flat().map((b) =>
+              choice(`table.borders.${b}`, t(`tableBorders.presets.${b}`), () => border(b)),
             ),
+            {
+              menuContent: (close) => (
+                <BorderChoices
+                  label={t('docRibbon.table.borders')}
+                  close={close}
+                  cells
+                  onPick={border}
+                  commands={borderCommands(c)}
+                />
+              ),
+            },
           ),
           big('table.borderPainter', 'docRibbon.table.borderPainter', 'doc.borderPainter'),
         ],

@@ -393,6 +393,7 @@ import { zipStore } from './zip';
 import styles from './SlideEditor.module.css';
 import { SlideOverlay, type TextEditing } from './SlideOverlay';
 import { CropOverlay } from './cropOverlay';
+import { TransparentColorPicker } from './transparentColor';
 import { autoPreview, setAutoPreview, StagePreview, type PreviewRequest } from './stagePreview';
 import { EditPointsOverlay } from './editPoints';
 import { registerPictureMenus } from './pictureMenus';
@@ -1161,6 +1162,8 @@ function SlideEditorInner({
   }, [selectedId]);
   /** The picture being cropped on the slide. */
   const [cropFor, setCropFor] = useState<number | null>(null);
+  /** The picture whose transparent colour is being picked. */
+  const [transparentFor, setTransparentFor] = useState<number | null>(null);
   const cropLeave = useRef<(() => void) | null>(null);
   const setEditingPoints = useCallback(
     (on: boolean) => setPointsFor(on ? selectedIdRef.current : null),
@@ -4723,6 +4726,7 @@ function SlideEditorInner({
           else setCropFor(selectedIdRef.current);
         },
         icon: () => setIconsOpen({ change: true }),
+        transparent: () => setTransparentFor(selectedIdRef.current),
         clipboard: clipboardPicture,
         send: run,
       })),
@@ -6741,6 +6745,16 @@ function SlideEditorInner({
                             draw: t('slideTable.drawHint'),
                             erase: t('slideTable.eraseHint'),
                           }}
+                        />
+                      )}
+                    {transparentFor !== null &&
+                      transparentFor === selectedId &&
+                      edit?.slide === shown && (
+                        <TransparentColorPicker
+                          scale={main.width / (info?.pages[shown] ?? slideSize).width}
+                          run={(cmd) => ctrl.run(cmd)}
+                          onExit={() => setTransparentFor(null)}
+                          label={t('slideMenus.transparentColor')}
                         />
                       )}
                     {stagePreview?.slide === shown && (

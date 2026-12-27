@@ -2,6 +2,7 @@
 import type { CommandRegistry } from '@blueoffice/editor';
 import type { PictureCommand } from '@blueoffice/platform';
 import { Icon } from '@blueoffice/ui';
+import type { ReactNode } from 'react';
 import { Flyout, type FlyoutEntry } from './flyout';
 import type { RibbonContext } from './ribbonTabs';
 import { ShapeLibrary } from './shapeLibrary';
@@ -82,10 +83,45 @@ export function CropMenu({
   );
 }
 
+/** A gallery of the Adjust group with the commands under it. */
+export function PictureMenu({
+  c,
+  close,
+  rows,
+  children,
+}: {
+  c: RibbonContext;
+  close: () => void;
+  rows: { id: string; label: string }[];
+  children: ReactNode;
+}) {
+  return (
+    <>
+      {children}
+      <Flyout
+        label={rows[rows.length - 1]?.label ?? ''}
+        entries={[
+          'line',
+          ...rows.map((r) => ({
+            id: r.id,
+            label: r.label,
+            onSelect: () => {
+              close();
+              c.exec(r.id);
+            },
+          })),
+        ]}
+      />
+    </>
+  );
+}
+
 export interface PictureMenuHost {
   /** Starts cropping the selected picture on the slide, or ends it. */
   crop: () => void;
   icon: () => void;
+  /** The next press takes a colour of the picture away. */
+  transparent: () => void;
   /** The picture of the clipboard (base64). */
   clipboard: () => Promise<string | null>;
   send: (cmd: PictureCommand) => unknown;
@@ -99,6 +135,11 @@ export function registerPictureMenus<S extends { isPicture?: boolean }>(
   const isEnabled = (s: S) => !!s.isPicture;
   const off = [
     reg.register({ id: 'picture.cropOnSlide', isEnabled, run: () => host().crop() }),
+    reg.register({
+      id: 'picture.transparentColor',
+      isEnabled,
+      run: () => host().transparent(),
+    }),
     reg.register({ id: 'picture.changeIcon', isEnabled, run: () => host().icon() }),
     reg.register({
       id: 'picture.changeClipboard',

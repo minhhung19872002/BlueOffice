@@ -7659,6 +7659,7 @@
     }
   },
   "pictureTools": {
+    "tone": "Tông màu",
     "tab": "Định dạng ảnh",
     "groupAdjust": "Chỉnh ảnh",
     "groupSize": "Cắt và kích thước",
@@ -7718,6 +7719,7 @@
     "kept": "Giữ lại {{percent}}% ảnh; phần tô màu tím sẽ bị xoá",
     "bgCanvas": "Ảnh xem trước: vẽ lên ảnh để đánh dấu; phím mũi tên di chuyển con trỏ, Space đánh dấu tại con trỏ",
     "preset": {
+      "tone": "Nhiệt độ màu: {{n}} K",
       "sharp": {
         "soften50": "Làm mềm 50%",
         "soften25": "Làm mềm 25%",
@@ -24637,6 +24639,10 @@
     "reroute": "Đi lại đường nối"
   },
   "slideMenus": {
+    "clear": "Xoá",
+    "transparentColor": "Đặt màu trong suốt",
+    "correctionsOptions": "Tuỳ chọn hiệu chỉnh ảnh…",
+    "colorOptions": "Tuỳ chọn màu ảnh…",
     "insertTable": "Chèn bảng…",
     "spreadsheet": "Bảng tính…",
     "autoPreview": "Tự xem trước",

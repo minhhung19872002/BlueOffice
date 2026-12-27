@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CropOverlay, dragCrop, intoPicture, type Crop } from '../src/cropOverlay';
 import { CropMenu } from '../src/pictureMenus';
 import type { RibbonContext } from '../src/ribbonTabs';
+import { pointInPicture } from '../src/transparentColor';
 
 afterEach(cleanup);
 
@@ -29,6 +30,15 @@ describe('the crop frame', () => {
   it('reads the pointer along the axes of a turned or mirrored picture', () => {
     near(intoPicture(0, 10, 90, [false, false]), [10, 0]);
     near(intoPicture(10, 5, 0, [true, false]), [-10, 5]);
+  });
+});
+
+describe('the pixel under the pointer', () => {
+  it('is found in a cropped, mirrored and turned picture', () => {
+    const frame = { w: 100, h: 50, rot: 0 };
+    near(pointInPicture(0, 0, frame, [false, false], [0.2, 0, 0, 0]), [0.6, 0.5]);
+    near(pointInPicture(-50, 0, frame, [true, false], [0, 0, 0, 0]), [1, 0.5]);
+    near(pointInPicture(0, 50, { ...frame, rot: 90 }, [false, false], [0, 0, 0, 0]), [1, 0.5]);
   });
 });
 

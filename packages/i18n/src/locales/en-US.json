@@ -7659,6 +7659,7 @@
     }
   },
   "pictureTools": {
+    "tone": "Color Tone",
     "tab": "Picture tools",
     "groupAdjust": "Adjust",
     "groupSize": "Size",
@@ -7718,6 +7719,7 @@
     "kept": "{{percent}}% of the picture kept; the purple areas will be removed",
     "bgCanvas": "Preview: draw on the picture to mark areas; arrow keys move the cursor, Space marks at the cursor",
     "preset": {
+      "tone": "Temperature: {{n}} K",
       "sharp": {
         "soften50": "Soften 50%",
         "soften25": "Soften 25%",
@@ -24637,6 +24639,10 @@
     "reroute": "Reroute Connectors"
   },
   "slideMenus": {
+    "clear": "Clear",
+    "transparentColor": "Set Transparent Color",
+    "correctionsOptions": "Picture Corrections Options…",
+    "colorOptions": "Picture Color Options…",
     "insertTable": "Insert Table…",
     "spreadsheet": "Spreadsheet…",
     "autoPreview": "AutoPreview",

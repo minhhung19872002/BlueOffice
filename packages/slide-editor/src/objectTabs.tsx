@@ -35,7 +35,7 @@ import { Flyout } from './flyout';
 import { EffectsMenu } from './fxMenus';
 import { PaintMenu } from './paintMenus';
 import { kit, shapesGallery, type RibbonContext } from './ribbonTabs';
-import { CropMenu } from './pictureMenus';
+import { CropMenu, PictureMenu } from './pictureMenus';
 import styles from './ribbonTabs.module.css';
 
 /** Rows as columns: each category becomes a series. */
@@ -201,6 +201,7 @@ export function pictureTab(
   const { info, panels, send } = o;
   const small = { size: 'small' as const };
   const entry = (id: string, key: string) => item(id, t(key), null);
+  const options = (key: string) => ({ id: 'format.shapePane', label: t(key) });
   const remove = item('picture.removeBackground', t('pictureTools.removeBackground'), null);
   return {
     id: 'pictureFormat',
@@ -222,12 +223,32 @@ export function pictureTab(
             t('docRibbon.corrections'),
             'doc.corrections',
             [entry('picture.adjust', 'pictureTools.adjust')],
-            { menuContent: (close) => panels.gallery('corrections', close) },
+            {
+              menuContent: (close) => (
+                <PictureMenu c={c} close={close} rows={[options('slideMenus.correctionsOptions')]}>
+                  {panels.gallery('corrections', close)}
+                </PictureMenu>
+              ),
+            },
           ),
           drop('picture.color', t('docRibbon.color'), 'doc.pictureColor', [], {
             ...small,
             labelled: true,
-            menuContent: (close) => panels.gallery('color', close),
+            menuContent: (close) => (
+              <PictureMenu
+                c={c}
+                close={close}
+                rows={[
+                  {
+                    id: 'picture.transparentColor',
+                    label: t('slideMenus.transparentColor'),
+                  },
+                  options('slideMenus.colorOptions'),
+                ]}
+              >
+                {panels.gallery('color', close)}
+              </PictureMenu>
+            ),
           }),
           drop('picture.artistic', t('docRibbon.artistic'), 'doc.artistic', [], {
             ...small,

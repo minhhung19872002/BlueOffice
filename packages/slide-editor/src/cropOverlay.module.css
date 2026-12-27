@@ -165,3 +165,10 @@
 .handle[data-handle='w']::before {
   left: 2px;
 }
+
+.picker {
+  position: absolute;
+  z-index: 5;
+  cursor: crosshair;
+  touch-action: none;
+}

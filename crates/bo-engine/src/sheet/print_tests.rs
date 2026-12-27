@@ -123,7 +123,6 @@ fn titles_text_round_trip() {
     assert_eq!(t, "Sheet1!$1:$2,Sheet1!$A:$A");
     assert_eq!(parse_titles(&t), (Some((0, 1)), Some((0, 0))));
     assert_eq!(titles_text("S", None, None), None);
-    // Row numbers up to 9: one digit → 7 + 8; up to 10: two digits → 14 + 8.
 }
 
 fn filled(rows: u32, cols: u32) -> SheetEngine {

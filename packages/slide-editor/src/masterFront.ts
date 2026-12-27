@@ -30,7 +30,8 @@ export function tabsOfMaster(
   const theme = THEME_ITEMS.flatMap((id) => {
     const found = design.find((i) => i.id === id);
     // A menu button here: the gallery in the ribbon would take the place of the master commands.
-    return found ? [{ ...found, render: undefined, menuOnly: true }] : [];
+    const iconName = found?.iconName ?? (id === 'design.themes' ? 'slide.themes' : undefined);
+    return found ? [{ ...found, render: undefined, menuOnly: true, iconName }] : [];
   });
   return tabs
     .filter((t) => !away.includes(t.id))

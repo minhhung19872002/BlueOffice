@@ -186,6 +186,13 @@ function boxRect(b: SlideBox, className: string | undefined, key?: string | numb
 }
 
 /**
+ * A box with nothing but an equation has no text to put a caret in; in a placeholder text can
+ * be written around it.
+ */
+const onlyEquation = (s: SlideShapeInfo) =>
+  !!s.equation && !s.placeholder && !s.text?.trim();
+
+/**
  * Selection layer over the main slide canvas: outlines, resize/rotation
  * handles, drag previews with smart-guide lines and the text editor. All
  * geometry comes from the engine (slide points); the SVG viewBox is the slide.
@@ -569,7 +576,8 @@ export function SlideOverlay({
           const r = await controller.run({ cmd: 'select', ids: [hit] });
           setOpt(null);
           const one = r?.selection.length === 1 ? r.selection[0] : undefined;
-          if (one?.id === hit && one.editableText && pressing.current === own) {
+          const opens = one?.editableText && !(onEditEquation && onlyEquation(one));
+          if (one?.id === hit && opens && pressing.current === own) {
             // Also when the press before this one opened the text meanwhile: selecting the shape
             // has closed it again.
             // Where the caret goes is known before the editor opens: keys typed at once land there.
@@ -899,8 +907,7 @@ export function SlideOverlay({
       onActivateObject?.();
       return;
     }
-    // A box with nothing but an equation has no text to put a caret in.
-    if (one.equation && !one.text?.trim() && onEditEquation) {
+    if (onEditEquation && onlyEquation(one)) {
       onEditEquation();
       return;
     }

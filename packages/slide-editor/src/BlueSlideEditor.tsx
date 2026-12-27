@@ -46,6 +46,7 @@ import {
   useBlueAi,
   translatedName,
   useLeave,
+  useRecovery,
   useTranslate,
   thesaurusMenuEntry,
   useThesaurus,
@@ -2595,6 +2596,25 @@ function SlideEditorInner({
   // The deck keeps its type: presentation, template, slide show, with or without
   // macros (CORE-FMT-001).
   const deckVariant = info?.variant;
+  // Recovery copies: this one goes once the deck is saved.
+  const recovery = useRecovery(
+    platform,
+    t,
+    { prefix: 'blueslide.autosave', ext: 'pptx' },
+    {
+      name: saveName(deckBase(fileName) || t('slideEditor.untitled'), deckVariant, 'pptx'),
+      changed: () => count > 0 && (ctrl.last?.modified ?? false),
+      bytes: () => engine.savePptx(),
+      mayLeave: () => leaving.current(),
+      // As the deck it was, a template included.
+      open: async (file) => {
+        await load(file.bytes, file.name, undefined, true);
+        return true;
+      },
+      fail,
+    },
+  );
+  const { recovered, saved: dropCopy } = recovery;
   const saveDeck = useCallback(
     async (variant?: string | null) => {
       // The first save of a new deck where the organization saves in ODF: the type first,
@@ -2614,6 +2634,7 @@ function SlideEditorInner({
         await engine.markSaved(state);
         platform.window.leave?.saved();
         await ctrl.run({ cmd: 'state' });
+        await dropCopy();
         setStatus(t(savedMessage(saved, 'slideEditor.saved'), { name: saved.path }));
       };
       typed.send();
@@ -2654,7 +2675,7 @@ function SlideEditorInner({
         await written(saved, state);
       }
     },
-    [ctrl, fileName, deckVariant, t, platform, engine, saveTarget, typed],
+    [ctrl, fileName, deckVariant, t, platform, engine, saveTarget, typed, dropCopy],
   );
   const {
     mayLeave,
@@ -2670,7 +2691,14 @@ function SlideEditorInner({
       return ctrl.idle();
     },
     save: () => saveDeck().catch(fail),
+    discard: recovery.drop,
+    keep: async () => {
+      typed.send();
+      await ctrl.idle();
+      await recovery.keep();
+    },
   });
+  const unsaved = modified || asking || recovered;
   useEffect(() => {
     leaving.current = mayLeave;
   });
@@ -5939,13 +5967,15 @@ function SlideEditorInner({
           // Nothing to say of a new deck before its first change: it is not on disk.
           docName={newDeck ? deckBase(fileName) : fileName}
           saveState={
-            state.hasDeck && fileName && (modified || asking || !newDeck)
-              ? modified || asking
+            state.hasDeck && fileName && (unsaved || !newDeck)
+              ? unsaved
                 ? 'unsaved'
                 : 'saved'
               : null
           }
-          saveLabel={t(modified || asking ? 'titleBar.unsaved' : 'titleBar.saved')}
+          saveLabel={t(
+            recovered ? 'titleBar.recovered' : unsaved ? 'titleBar.unsaved' : 'titleBar.saved',
+          )}
           quickAccessLabel={t('titleBar.quickAccess')}
           // Desktop: the title bar is the window caption (ADR-0016).
           window={titleBarWindow(platform.window.chrome, t)}
@@ -6167,6 +6197,7 @@ function SlideEditorInner({
           void saveAsTypeChosen(ext);
         }}
       />
+      {view === 'normal' && recovery.bar}
       {macroBanner && view === 'normal' && (
         <MacroBanner
           inline

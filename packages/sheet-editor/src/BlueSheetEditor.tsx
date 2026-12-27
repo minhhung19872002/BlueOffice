@@ -230,6 +230,7 @@ import {
   CommandRegistry,
   FileBackstage,
   useLeave,
+  useRecovery,
   useWindowTools,
   FileProtectionUi,
   ProtectionStatus,
@@ -3615,13 +3616,33 @@ function SheetEditorInner({
   );
 
   /** The workbook was written: the name chosen in the file dialog, and where it is. */
+  // Recovery copies: this one goes once the workbook is saved.
+  const recovery = useRecovery(
+    platform,
+    t,
+    { prefix: 'bluesheet.autosave', ext: 'xlsx' },
+    {
+      name: saveName(fileName.replace(/\.[^.]+$/, ''), info?.variant, 'xlsx'),
+      changed: () => saveState.changes.changed,
+      bytes: async () => {
+        if (!host) throw new Error('no workbook');
+        return host.save('xlsx', sheet);
+      },
+      mayLeave: leaving.ask,
+      // As the workbook it was, a template included.
+      open: (file) => openFile(file, undefined, true),
+      fail,
+    },
+  );
+  const dropCopy = recovery.saved;
   const showSaved = useCallback(
     (saved: SavedFile) => {
       setFileName(saved.name);
       platform.window.setTitle(`${saved.name} — ${t('app.sheet')}`);
       setStatus(t(savedMessage(saved, 'sheetEditor.saved'), { name: saved.path }));
+      return dropCopy();
     },
-    [platform, t],
+    [platform, t, dropCopy],
   );
 
   /** Names of `lost` parts for a sentence. */
@@ -3656,7 +3677,7 @@ function SheetEditorInner({
           );
           if (saved) {
             saveState.saved(true);
-            showSaved(saved);
+            await showSaved(saved);
           }
           return;
         }
@@ -3674,7 +3695,7 @@ function SheetEditorInner({
         );
         if (saved) {
           saveState.saved(false);
-          showSaved(saved);
+          await showSaved(saved);
         }
       } catch (e) {
         fail(e);
@@ -3863,7 +3884,7 @@ function SheetEditorInner({
       );
       if (saved) {
         saveState.saved(ods);
-        showSaved(saved);
+        await showSaved(saved);
       }
     };
     add('file.save', (s) => saveOrAsk(() => saveWorkbook(s)), { shortcut: 'Ctrl+S', ...has });
@@ -6021,6 +6042,11 @@ function SheetEditorInner({
     idle: async () => entry.settle()?.(),
     save: async () => {
       if (state && !entry.settle()) await registry.execute('file.save', state);
+    },
+    discard: recovery.drop,
+    keep: async () => {
+      await entry.settle()?.();
+      await recovery.keep();
     },
   });
   useEffect(() => {
@@ -8738,6 +8764,7 @@ function SheetEditorInner({
           {barExpanded ? '▴' : '▾'}
         </button>
       </div>
+      {recovery.bar}
       {macroBanner && (
         <MacroBanner
           inline

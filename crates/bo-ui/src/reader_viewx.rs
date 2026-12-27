@@ -486,6 +486,7 @@ mod tests {
             origin: [x, y],
             dir: [1.0, 0.0],
             size: 10.0,
+            veil: None,
         };
         let mut chars = Vec::new();
         // "ab" at the margin, "cd" indented by four columns on the next line, a paragraph gap,

@@ -84,9 +84,14 @@ test('colours of a variant, colours and fonts of one’s own', async ({ page }) 
 test('times on the ribbon have two digits after the point', async ({ page }) => {
   await newDeck(page);
   await tab(page, 'Transitions');
-  await expect(page.getByRole('spinbutton').filter({ visible: true }).first()).toHaveValue(
-    /^(\d\d:)?\d\d\.\d\d$/,
-  );
+  await page.locator('[data-command="transition.fade"]:visible').first().click();
+  const time = page.getByTestId('ribbon-transition-duration');
+  await expect(time).toHaveValue(/^\d\d\.\d\d$/);
+  await time.fill('2');
+  await time.press('Enter');
+  await expect(time).toHaveValue('02.00');
+  await time.press('ArrowUp');
+  await expect(time).toHaveValue('02.25');
   await picture(page, 'times');
 });
 
@@ -106,8 +111,8 @@ test('the branch of an organisation chart', async ({ page }) => {
   await page.getByTestId('smartart.branch-menu').click();
   await picture(page, 'branch-menu');
   await page.locator('[data-command="smartart.branch.both"]:visible').click();
-  await picture(page, 'branch-both');
   await expect
     .poll(async () => part(page, 'ppt/diagrams/data1.xml'))
     .toContain('<dgm:hierBranch val="hang"/>');
+  await picture(page, 'branch-both');
 });

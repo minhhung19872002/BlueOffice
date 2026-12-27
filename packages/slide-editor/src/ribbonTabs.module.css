@@ -74,7 +74,7 @@
 }
 
 .galleryAll {
-  max-width: min(560px, 90vw);
+  width: min(640px, 90vw);
 }
 
 .heading {
@@ -137,6 +137,11 @@
 
 .themeColors > span {
   flex: 1;
+}
+
+.tile:has(> .themeFile) {
+  grid-column: span 2;
+  max-width: none;
 }
 
 .themeFile {

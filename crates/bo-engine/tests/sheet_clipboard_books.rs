@@ -231,6 +231,43 @@ fn formats_rules_notes_links_and_widths_come_along() {
     assert_eq!(ws.charts.len(), 1);
     let data_of = ws.charts[0].plots[0].series[0].val_ref.clone().unwrap();
     assert!(data_of.contains("[1]Src"), "{data_of}");
+    let link = &wb.external_links[0];
+    let at = link.sheets.iter().position(|s| s == "Src").unwrap();
+    assert!(!link.cells[at].is_empty(), "what the chart reads is kept");
+    // The parts of the chart are there once: none of the sheet the block came in on.
+    let parts = |b: &SheetEngine| -> Vec<String> {
+        (b.workbook().unwrap().opaque.parts.iter())
+            .filter(|p| p.name.starts_with("/xl/charts/chart"))
+            .map(|p| p.name.clone())
+            .collect()
+    };
+    let own = ws.charts[0].part.clone();
+    assert!(parts(&b).iter().all(|p| *p == own), "{:?}", parts(&b));
+}
+
+/// A chart read from a file brings its parts along, once.
+#[test]
+fn a_chart_of_a_file_leaves_no_second_part() {
+    let mut a = source();
+    put(&mut a, 0, &[("A1", "1"), ("A2", "2"), ("A3", "3")]);
+    run(
+        &mut a,
+        &json!({ "cmd": "insertChart", "sheet": 0, "range": rng("A1:A3"), "kind": "column" }),
+    );
+    let file = bo_xlsx::write_xlsx(a.workbook().unwrap()).unwrap();
+    let mut a = SheetEngine::new();
+    a.open(&file, "source.xlsx").unwrap();
+    let copied = data(&mut a, "A:H");
+    let mut b = target();
+    take(&mut b, &copied);
+    paste(&mut b, "C1", &json!({}));
+    let saved = bo_xlsx::write_xlsx(b.workbook().unwrap()).unwrap();
+    let again = bo_xlsx::read_xlsx(&saved).unwrap();
+    assert_eq!(again.sheets[0].charts.len(), 1);
+    let charts = (again.opaque.parts.iter())
+        .filter(|p| p.name.starts_with("/xl/charts/chart"))
+        .count();
+    assert_eq!(charts, 1);
 }
 
 #[test]

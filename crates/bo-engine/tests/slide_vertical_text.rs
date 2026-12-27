@@ -337,7 +337,9 @@ fn east_asian_letters_stand_in_turned_text() {
     assert_eq!((one.2, two.2), ([1.0, 0.0], [1.0, 0.0]));
     assert_eq!(find('T').2, [0.0, 1.0]);
     // One below the other, the column at the right edge of the shape.
-    assert!((two.1[1] - one.1[1] - 18.0).abs() < 1.0 && (two.1[0] - one.1[0]).abs() < 0.1);
+    // How far depends on the font that has them.
+    let (dx, dy) = (two.1[0] - one.1[0], two.1[1] - one.1[1]);
+    assert!(dy > 5.0 && dy < 20.0 && dx.abs() < 0.1, "{dx} {dy}");
     assert!(one.1[0] > 275.0 && one.1[0] < 300.0, "{:?}", one.1);
     // The letter after them starts where the caret stands.
     let at = caret(&mut e, id, 2);

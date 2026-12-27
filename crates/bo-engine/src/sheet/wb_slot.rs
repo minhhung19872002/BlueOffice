@@ -15,7 +15,8 @@ use std::ops::{Deref, DerefMut};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use bo_model::sheet::{CellRange, FormulaKind, Workbook, Worksheet};
+use bo_model::sheet::{CellRange, Workbook, Worksheet};
+use bo_sheet::formula::legacy_array_range;
 use bo_sheet::live::DeferredCalc;
 
 /// Legacy array formulas of one sheet: (anchor, range).
@@ -188,10 +189,8 @@ impl WbSlot {
             let Some(f) = ws.cells.get(&k).and_then(|c| c.formula.as_ref()) else {
                 continue;
             };
-            if let (false, FormulaKind::Array { range }) = (f.dynamic, &f.kind) {
-                if let Some(r) = CellRange::parse(range) {
-                    list.push((k, r));
-                }
+            if let Some(r) = legacy_array_range(f) {
+                list.push((k, r));
             }
         }
         *self
@@ -206,14 +205,8 @@ pub(crate) fn scan(ws: &Worksheet) -> SheetArrays {
     ws.cells
         .iter()
         .filter_map(|(&k, c)| {
-            let f = c.formula.as_ref()?;
-            if f.dynamic {
-                return None;
-            }
-            match &f.kind {
-                FormulaKind::Array { range } => CellRange::parse(range).map(|r| (k, r)),
-                _ => None,
-            }
+            let r = legacy_array_range(c.formula.as_ref()?)?;
+            Some((k, r))
         })
         .collect()
 }

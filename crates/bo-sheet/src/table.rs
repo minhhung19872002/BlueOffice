@@ -553,6 +553,71 @@ fn sync_filter(t: &mut Table) {
     }
 }
 
+/// The table's `autoFilter` (§18.3.1.2, kept as XML) after its sheet's cells moved by `m`;
+/// `old` is the range the table had, its new one is set. A criterion goes with its deleted
+/// column, a sort state (§18.3.1.92) with cells it sorted.
+pub(crate) fn move_filter(t: &mut Table, old: CellRange, m: crate::band::Shift) {
+    sync_filter(t);
+    let first = t.range.first.col;
+    let Some(af) = t.auto_filter.as_mut() else {
+        return;
+    };
+    let column = |tag: &str| {
+        let id: u32 = attr(tag, "colId")?.1.parse().ok()?;
+        let at = CellRef::new(old.first.row, old.first.col.checked_add(id)?);
+        m.cell(at)?.col.checked_sub(first)
+    };
+    let mut from = 0;
+    while let Some((start, end)) = element(af, "filterColumn", from) {
+        let new = column(&af[start..end]);
+        let id = attr(&af[start..end], "colId").map(|(at, v)| (start + at, v.len()));
+        from = match (new, id) {
+            (Some(new), Some((at, len))) => {
+                let new = new.to_string();
+                af.replace_range(at..at + len, &new);
+                end + new.len() - len
+            }
+            _ => {
+                af.replace_range(start..end, "");
+                start
+            }
+        };
+    }
+    if let Some((start, end)) = element(af, "sortState", 0) {
+        let mut sort = af[start..end].to_owned();
+        let mut from = 0;
+        let mut whole = true;
+        while let Some((at, v)) = attr(&sort[from..], "ref").map(|(at, v)| (from + at, v)) {
+            let Some(r) = CellRange::parse(v).and_then(|r| m.range(r)) else {
+                whole = false;
+                break;
+            };
+            let (len, r) = (v.len(), r.to_string());
+            sort.replace_range(at..at + len, &r);
+            from = at + r.len();
+        }
+        af.replace_range(start..end, if whole { sort.as_str() } else { "" });
+    }
+}
+
+/// Where the first element `tag` of `xml` at or after `from` starts and ends.
+fn element(xml: &str, tag: &str, from: usize) -> Option<(usize, usize)> {
+    let start = from + xml.get(from..)?.find(&format!("<{tag} "))?;
+    let open = start + xml[start..].find('>')? + 1;
+    if xml[..open].ends_with("/>") {
+        return Some((start, open));
+    }
+    let close = format!("</{tag}>");
+    Some((start, open + xml[open..].find(&close)? + close.len()))
+}
+
+/// Place and text of the first attribute `name` in `xml`.
+fn attr<'a>(xml: &'a str, name: &str) -> Option<(usize, &'a str)> {
+    let key = format!(" {name}=\"");
+    let at = xml.find(&key)? + key.len();
+    Some((at, &xml[at..at + xml[at..].find('"')?]))
+}
+
 /// Show or hide the totals row of the table at (`sheet`, `ti`). Shown for the first time, the
 /// first column gets `label` and the last column a sum (a count when it holds no numbers).
 ///

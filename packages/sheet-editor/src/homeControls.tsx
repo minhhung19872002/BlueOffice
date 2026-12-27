@@ -108,7 +108,7 @@ export function NumberFormatBox({
   return (
     <select
       className={styles.ribbonBox}
-      style={{ width: 100 }}
+      style={{ width: 126 }}
       data-testid="sheet-number-format"
       aria-label={label}
       title={label}

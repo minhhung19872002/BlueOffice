@@ -2887,6 +2887,28 @@
       "createCopy": "Tạo bản sao",
       "hide": "Ẩn trang tính",
       "unhide": "Bỏ ẩn trang tính…"
+    },
+    "editOptions": {
+      "enterMoves": "Di chuyển vùng chọn khi nhấn Enter",
+      "enterWay": "Hướng di chuyển:",
+      "autoPercent": "Tự thêm dấu phần trăm khi gõ vào ô phần trăm",
+      "autoComplete": "Tự hoàn tất nội dung ô khi gõ",
+      "ways": {
+        "down": "Xuống",
+        "right": "Sang phải",
+        "up": "Lên",
+        "left": "Sang trái"
+      }
+    },
+    "printLayout": {
+      "other": "Tùy chỉnh",
+      "scaling": "Co giãn",
+      "fit": {
+        "none": "Kích thước thật",
+        "sheet": "Cả trang tính trên một trang",
+        "columns": "Mọi cột trên một trang",
+        "rows": "Mọi hàng trên một trang"
+      }
     }
   },
   "recovery": {
@@ -8533,7 +8555,8 @@
       "titleRows": "Hàng lặp lại",
       "titleCols": "Cột lặp lại",
       "ignorePrintArea": "Bỏ qua vùng in"
-    }
+    },
+    "setup": "Thiết lập trang"
   },
   "objectTools": {
     "insertTitle": "Chèn đối tượng sổ làm việc",
@@ -9957,7 +9980,14 @@
       "review_checkDocument": "Tìm thông tin cá nhân, nội dung ẩn, vấn đề trợ năng và tương thích.",
       "review_versions": "Xem, so sánh và khôi phục các phiên bản trước.",
       "file_print": "Chọn trang, số bản, máy in và xem trước.",
-      "file_exportPdf": "Lưu một bản PDF với thiết lập mặc định."
+      "file_exportPdf": "Lưu một bản PDF với thiết lập mặc định.",
+      "file_savePassword": "Không có mật khẩu thì không mở được tệp.",
+      "review_savePassword": "Không có mật khẩu thì không mở được tệp."
+    },
+    "blank": {
+      "doc": "Tài liệu trống",
+      "sheet": "Bảng tính trống",
+      "slide": "Bản trình chiếu trống"
     }
   },
   "ai": {

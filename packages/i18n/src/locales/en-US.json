@@ -2887,6 +2887,28 @@
       "createCopy": "Create a copy",
       "hide": "Hide sheet",
       "unhide": "Unhide sheet…"
+    },
+    "editOptions": {
+      "enterMoves": "Move the selection when Enter is pressed",
+      "enterWay": "Way it moves:",
+      "autoPercent": "Add the percent sign while typing in percent cells",
+      "autoComplete": "Complete cell entries while typing",
+      "ways": {
+        "down": "Down",
+        "right": "Right",
+        "up": "Up",
+        "left": "Left"
+      }
+    },
+    "printLayout": {
+      "other": "Custom",
+      "scaling": "Scaling",
+      "fit": {
+        "none": "Actual size",
+        "sheet": "Whole sheet on one page",
+        "columns": "All columns on one page",
+        "rows": "All rows on one page"
+      }
     }
   },
   "recovery": {
@@ -8476,7 +8498,7 @@
     "prev": "Previous",
     "next": "Next",
     "nothing": "Nothing to print",
-    "sheetOf": "Sheet {{sheet}} of {{sheets}} · {{copies}} copies",
+    "sheetOf": "Sheet {{sheet}} of {{sheets}} · Copies: {{copies}}",
     "previewLabel": "Print preview",
     "doc": {
       "markup": "Print changes and comments",
@@ -8533,7 +8555,8 @@
       "titleRows": "Rows to repeat",
       "titleCols": "Columns to repeat",
       "ignorePrintArea": "Ignore print area"
-    }
+    },
+    "setup": "Page Setup"
   },
   "objectTools": {
     "insertTitle": "Insert workbook object",
@@ -9957,7 +9980,14 @@
       "review_checkDocument": "Find personal information, hidden content, accessibility and compatibility issues.",
       "review_versions": "See, compare and restore earlier versions.",
       "file_print": "Choose pages, copies, printer and preview.",
-      "file_exportPdf": "Save a PDF copy with the default settings."
+      "file_exportPdf": "Save a PDF copy with the default settings.",
+      "file_savePassword": "Nobody opens the file without the password.",
+      "review_savePassword": "Nobody opens the file without the password."
+    },
+    "blank": {
+      "doc": "Blank document",
+      "sheet": "Blank workbook",
+      "slide": "Blank presentation"
     }
   },
   "ai": {

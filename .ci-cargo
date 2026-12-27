@@ -1,3 +1,3 @@
-linux: test -p bo-formula -p bo-sheet -p bo-engine -p bo-ui -p bo-script --no-fail-fast
-linux: build -p bo-wasm --target wasm32-unknown-unknown --release
-web: e2e specs/sheet-name-box.spec.ts specs/sheet-font-boxes.spec.ts specs/sheet-typed-formats.spec.ts specs/sheet-dialogs.spec.ts specs/office-behaviour-sheet-nav.spec.ts specs/office-behaviour-sheet-format.spec.ts specs/sheet-flash-ttc-layout.spec.ts specs/sheet-frame-styles.spec.ts specs/a11y.spec.ts specs/perf-renders.spec.ts --no-deps --project=chromium
+linux: clippy -p bo-formula -p bo-sheet -p bo-engine -p bo-ui -p bo-script --all-targets -- -D warnings
+web: typecheck
+web: e2e specs/sheet-name-box.spec.ts specs/sheet-font-boxes.spec.ts specs/sheet-file-pages.spec.ts specs/sheet-typed-formats.spec.ts specs/file-backstage.spec.ts specs/command-ui.spec.ts specs/sheet-shape-format.spec.ts specs/sheet-shapes.spec.ts specs/icon-library.spec.ts specs/smartart-doc-sheet.spec.ts specs/office-behaviour-sheet-format.spec.ts specs/a11y.spec.ts specs/a11y-keyboard.spec.ts --no-deps --project=chromium

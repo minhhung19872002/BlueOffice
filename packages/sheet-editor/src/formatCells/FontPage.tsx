@@ -38,7 +38,8 @@ export function FontPage({ get, set, state }: PageProps) {
     underline === 'none' &&
     strike === false &&
     vert === 'baseline' &&
-    color === '';
+    // No colour of its own, or the text colour of the theme (what new workbooks write).
+    (color === '' || /^#?[0-9a-f]{6}@1(,0(\.0+)?)?$/i.test(color ?? ''));
   const line = [
     underline && underline !== 'none' ? 'underline' : '',
     strike ? 'line-through' : '',

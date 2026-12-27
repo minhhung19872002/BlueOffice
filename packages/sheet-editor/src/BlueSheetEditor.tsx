@@ -185,7 +185,9 @@ import {
   BackgroundRemovalMode,
   PictureActionsHub,
   type BackgroundPreviewValue,
+  hasIcon,
   Icon,
+  type MenuEntry,
 } from '@blueoffice/ui';
 import {
   AArrowDown,
@@ -267,6 +269,7 @@ import {
   IconPanel,
   insertSheetIcons,
   PrintPanel,
+  type BackstagePageId,
   clipboardHistory,
   fromBase64,
   planOpen,
@@ -391,6 +394,8 @@ import {
   TimelineFrame,
   timelineShowOf,
 } from './slicers';
+import { EditOptions, enterWay, getEditPrefs } from './editPrefs';
+import { PrintLayout } from './printLayout';
 import { SeparatorOptions } from './separatorOptions';
 import { SheetCheckDocumentDialog, type SheetGoTo } from './inspect';
 import { SheetShowChangesPane } from './showChanges';
@@ -714,6 +719,36 @@ const COMMAND_MENUS: Record<string, [string, string][]> = {
   ],
 };
 
+/** Commands whose picture stands before them in the context menus. */
+const MENU_ICONS = new Set([
+  'edit.cut',
+  'edit.copy',
+  'edit.paste',
+  'format.quickAnalysis',
+  'review.newComment',
+  'format.cells',
+  'insert.link',
+  'review.protectSheet',
+  'chart.selectData',
+  'data.fromTable',
+]);
+/** Commands that ask first: their names end in dots in the context menus. */
+const MENU_ASKS = new Set([
+  'cells.insert',
+  'cells.delete',
+  'format.cells',
+  'formulas.defineName',
+  'insert.link',
+  'review.protectSheet',
+]);
+/** A command of a context menu with its picture and its dots. */
+const menuLook = (e: MenuEntry | undefined): MenuEntry | undefined =>
+  e && {
+    ...e,
+    label: MENU_ASKS.has(e.id) && !/(…|\.\.\.)$/.test(e.label) ? `${e.label}…` : e.label,
+    icon: MENU_ICONS.has(e.id) && hasIcon(e.id) ? <Icon name={e.id} size={16} /> : e.icon,
+  };
+
 /** An open BlueSheet context menu (CORE-UI-003); `sheet` for a sheet tab. */
 type SheetMenu = OpenContextMenu & { context: SheetMenuContext; sheet?: number };
 
@@ -956,7 +991,6 @@ type DialogState =
   | { kind: 'printPreview' }
   | { kind: 'customViews' }
   | { kind: 'tempViews' }
-  | { kind: 'print' }
   | { kind: 'pivot' }
   | { kind: 'pivotField'; pivot: PivotInfo; field: number }
   | { kind: 'pivotValue'; pivot: PivotInfo; idx: number }
@@ -2006,6 +2040,13 @@ function SheetEditorInner({
     };
   }, [host, info, sheet, extra, selection, revision]);
 
+  // The File screen (CORE-UI-002) and the page it opens on (Ctrl+P: Print).
+  const [backstage, setBackstage] = useState(false);
+  const [filePage, setFilePage] = useState<BackstagePageId | undefined>(undefined);
+  const openFileScreen = useCallback((page?: BackstagePageId) => {
+    setFilePage(page);
+    setBackstage(true);
+  }, []);
   // Whether the active cell shows a percentage; asked for when a digit is typed before it is known.
   const percentCell = useRef<{ sheet: number; row: number; col: number; percent: boolean } | null>(
     null,
@@ -4339,7 +4380,7 @@ function SheetEditorInner({
     add(
       'file.print',
       async (s) => {
-        if (s.host.printPdf && s.host.printPreview) setDialog({ kind: 'print' });
+        if (s.host.printPdf && s.host.printPreview) openFileScreen('print');
         else await printNow(s);
       },
       { shortcut: 'Ctrl+P', ...has },
@@ -6156,6 +6197,7 @@ function SheetEditorInner({
       });
     return reg;
   }, [
+    openFileScreen,
     i18n,
     gridLink,
     findMemory,
@@ -6431,8 +6473,6 @@ function SheetEditorInner({
   useEffect(() => {
     leaving.use(leave.mayLeave, leave.close);
   });
-  // The File screen (CORE-UI-002).
-  const [backstage, setBackstage] = useState(false);
   const closeBackstage = useCallback(() => setBackstage(false), []);
   const backstageCommands = useMemo(
     () => ({
@@ -6566,9 +6606,12 @@ function SheetEditorInner({
     const run = tabRun.current;
     tabRun.current = null;
     const one = isOneCell(rangeOf(shownSelection(s, merges)), merges);
-    const next = advanceOver(s, up ? 'up' : 'down', hidden, merges);
+    const way = enterWay(up);
+    // With the move switched off Enter still walks through selected cells.
+    if (!way && one) return s;
+    const next = advanceOver(s, way ?? (up ? 'up' : 'down'), hidden, merges);
     if (!one) return next;
-    if (!up && run && run.at.row === s.active.row && run.at.col === s.active.col)
+    if (way === 'down' && run && run.at.row === s.active.row && run.at.col === s.active.col)
       return runReturn(next.active.row, run.startCol, merges);
     return next;
   };
@@ -7212,6 +7255,7 @@ function SheetEditorInner({
         putEditText(text, text.length);
       } else if (
         !next.percent &&
+        getEditPrefs().autoPercent &&
         startsPercent(text) &&
         at === text.length &&
         (!inputType || inputType === 'insertText' || inputType === 'insertCompositionText')
@@ -7261,6 +7305,7 @@ function SheetEditorInner({
     if (
       el &&
       !next.inPlace &&
+      getEditPrefs().autoComplete &&
       typing &&
       text &&
       !text.startsWith('=') &&
@@ -8864,7 +8909,7 @@ function SheetEditorInner({
                 submenu: resolveMenu(CELL_MENUS[id], menuLookup),
                 onSelect: () => undefined,
               }
-            : menuLookup(id),
+            : menuLook(menuLookup(id)),
       ),
     focusInput,
   );
@@ -9209,7 +9254,7 @@ function SheetEditorInner({
         fileMenu={{
           label: t('ribbon.tabs.file'),
           open: backstage,
-          onOpen: () => setBackstage(true),
+          onOpen: () => openFileScreen(),
         }}
         {...ribbonCustom.ribbonProps()}
       />
@@ -9244,7 +9289,56 @@ function SheetEditorInner({
         }
         odf={organizationOdf(platform.policy, 'sheet')}
         onSaveAs={(ext) => void saveAsTypeChosen(ext)}
-        advancedOptions={systemSeparators && <SeparatorOptions system={systemSeparators} />}
+        initialPage={filePage}
+        printPage={
+          host?.printPdf &&
+          host.printPreview && (
+            <PrintPanel
+              app="sheet"
+              page
+              revision={revision}
+              layout={(row) => (
+                <PrintLayout
+                  host={host}
+                  sheet={sheet}
+                  revision={revision}
+                  exec={exec}
+                  className={row}
+                />
+              )}
+              host={{
+                printPdf: host.printPdf.bind(host),
+                printPreview: host.printPreview.bind(host),
+                getGlyphOutlines: host.getGlyphOutlines.bind(host),
+              }}
+              initial={{
+                sheet: {
+                  scope: 'active',
+                  sheets: [sheet],
+                  selection: `${colName(r.c0)}${r.r0 + 1}:${colName(r.c1)}${r.r1 + 1}`,
+                },
+              }}
+              onPrint={(pdf) =>
+                platform.print.printPdf(
+                  pdf,
+                  fileName.replace(/\.(xlsx|xlsm|csv)$/i, '') || t('sheetEditor.untitled'),
+                )
+              }
+              onClose={closeBackstage}
+              onSetup={() => {
+                closeBackstage();
+                setDialog({ kind: 'pageSetup' });
+              }}
+              fail={fail}
+            />
+          )
+        }
+        advancedOptions={
+          <>
+            <EditOptions />
+            {systemSeparators && <SeparatorOptions system={systemSeparators} />}
+          </>
+        }
       />
       {sheetViews.state?.own && (
         <div className={styles.macroBar} role="status" data-testid="own-view-bar">
@@ -11989,31 +12083,6 @@ function SheetEditorInner({
             setDialog(null);
             run('file.printNow');
           }}
-        />
-      )}
-      {dialog?.kind === 'print' && host.printPdf && host.printPreview && (
-        <PrintPanel
-          app="sheet"
-          host={{
-            printPdf: host.printPdf.bind(host),
-            printPreview: host.printPreview.bind(host),
-            getGlyphOutlines: host.getGlyphOutlines.bind(host),
-          }}
-          initial={{
-            sheet: {
-              scope: 'active',
-              sheets: [sheet],
-              selection: `${colName(r.c0)}${r.r0 + 1}:${colName(r.c1)}${r.r1 + 1}`,
-            },
-          }}
-          onPrint={(pdf) =>
-            platform.print.printPdf(
-              pdf,
-              fileName.replace(/\.(xlsx|xlsm|csv)$/i, '') || t('sheetEditor.untitled'),
-            )
-          }
-          onClose={common.onClose}
-          fail={fail}
         />
       )}
       {finding && (

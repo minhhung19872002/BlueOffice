@@ -22,6 +22,7 @@
 mod bidi;
 mod blocks;
 mod breaks;
+mod cellwrap;
 mod charfx;
 mod drawing;
 mod enclose;
@@ -38,6 +39,7 @@ pub fn hyphenation_points(word: &str) -> Vec<usize> {
 mod incremental;
 mod markup;
 mod math;
+mod math_break;
 mod page;
 mod page_fill;
 mod paragraph;
@@ -63,7 +65,7 @@ pub use markup::{
 };
 pub use math::{
     layout_equation, layout_equation_slots, EquationGeometry, EquationGlyphs, EquationRun,
-    MathSlotBox,
+    MathLine, MathSlotBox,
 };
 pub use page::{
     border_items, border_items_around, border_lines, border_lines_around, border_width, ArtMotif,
@@ -74,7 +76,8 @@ pub use paragraph::equation_geometry;
 pub use paragraph::{FieldContext, LayoutCache};
 pub use sigline::signature_line_page;
 pub use style::{
-    author_color, auto_text_on, para_props, para_style_run, run_props, slot_families, ListCounters,
+    author_color, auto_text_on, next_label, para_props, para_style_run, run_props, slot_families,
+    ListCounters,
 };
 pub use types::{
     stacked, Carets, Fragment, GlyphPos, Layer, LayoutDocument, Line, LineRotation, LineSource,

@@ -24,7 +24,7 @@ pub mod background_styles;
 pub mod build;
 pub mod bullets;
 pub mod chart;
-mod chart_book;
+pub(crate) mod chart_book;
 pub mod chart_kinds;
 pub mod chart_source;
 pub mod clip;

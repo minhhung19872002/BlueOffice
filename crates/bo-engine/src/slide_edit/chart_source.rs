@@ -166,6 +166,15 @@ pub(super) fn keep_source(
     let Some((rid, _)) = book_of(tx.pres, part) else {
         return Ok(false);
     };
+    let Some(c) = kept(old, new, order) else {
+        return Ok(false);
+    };
+    write(tx, part, &c, &rid)?;
+    Ok(true)
+}
+
+/// `new` with the cells `old` plots; `None` = its series are others.
+pub(crate) fn kept(old: &Chart, new: &Chart, order: &[usize]) -> Option<Chart> {
     let mut c = new.clone();
     let was: Vec<_> = old.plots.iter().flat_map(|p| &p.series).collect();
     let before: Vec<_> = order.iter().filter_map(|&i| was.get(i)).collect();
@@ -179,7 +188,7 @@ pub(super) fn keep_source(
             }
         });
     if !same {
-        return Ok(false);
+        return None;
     }
     for (a, b) in after.into_iter().zip(before) {
         a.name_ref.clone_from(&b.name_ref);
@@ -188,6 +197,5 @@ pub(super) fn keep_source(
         a.name.clone_from(&b.name);
         a.categories.clone_from(&b.categories);
     }
-    write(tx, part, &c, &rid)?;
-    Ok(true)
+    Some(c)
 }

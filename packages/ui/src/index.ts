@@ -241,6 +241,7 @@ export {
 } from './ContextMenu';
 export {
   CONTEXT_MENUS,
+  DOC_FIELD_LINES,
   DOC_MENUS,
   DOC_SUBMENUS,
   SHEET_MENUS,
@@ -407,7 +408,6 @@ export {
 export {
   Backstage,
   BackstageCommands,
-  BackstageFiles,
   BackstageFormats,
   backstagePage,
   navTarget,
@@ -419,11 +419,13 @@ export {
   type BackstageSection,
 } from './Backstage';
 export {
-  BackstageBlank,
-  BackstageColumns,
-  BackstageTiles,
-  type BackstageTile,
-} from './BackstageTiles';
+  BackstageRecent,
+  type FolderList,
+  type RecentLabels,
+  type RecentRow,
+} from './BackstageRecent';
+export { BackstageMore, BackstageTemplates, type TemplateCard } from './BackstageTemplates';
+export { BackstageColumns, BackstageTiles, type BackstageTile } from './BackstageTiles';
 export {
   BackstageProperties,
   initials,

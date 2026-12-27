@@ -229,11 +229,14 @@ pub enum TableEdit {
         #[serde(default)]
         pen: Option<BorderPen>,
     },
-    /// Take away one side of each selected cell (the eraser on an outer line); the other sides
-    /// stay (§17.4.66 tcBorders).
+    /// Take away one side of each selected cell (the eraser on an outer line), or draw it with
+    /// `pen` (Border Painter); the other sides stay (§17.4.66 tcBorders).
     ClearEdge {
         /// The side.
         edge: CellEdge,
+        /// The line it gets (`None`: no line).
+        #[serde(default)]
+        pen: Option<BorderPen>,
     },
     /// Apply a border preset to the table (`w:tblBorders`).
     Borders {
@@ -1678,7 +1681,7 @@ impl Session {
                     }
                 }
             }
-            TableEdit::ClearEdge { edge } => {
+            TableEdit::ClearEdge { edge, pen } => {
                 for r in r0..=r1 {
                     for g in g0..=g1 {
                         let Some(i) = cell_covering(&t.rows[r], g) else {
@@ -1694,7 +1697,7 @@ impl Session {
                             CellEdge::Bottom => &mut b.bottom,
                             CellEdge::Right => &mut b.right,
                         };
-                        *side = Some(nil_border());
+                        *side = Some(pen.as_ref().map_or_else(nil_border, BorderPen::border));
                     }
                 }
             }

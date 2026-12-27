@@ -128,7 +128,7 @@ const onStyleChange = (f: () => void) => {
   styleListeners.add(f);
   return () => void styleListeners.delete(f);
 };
-const tableStylesChanged = () => {
+export const tableStylesChanged = () => {
   styleChanges += 1;
   for (const f of styleListeners) f();
 };

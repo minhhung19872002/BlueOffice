@@ -28,6 +28,7 @@ import {
   SymbolPanel,
   IconPanel,
   insertSlideIcons,
+  notePrinted,
   PrintPanel,
   filePlace,
   clipboardHistory,
@@ -85,6 +86,7 @@ import {
   translateSelectedShapes,
   writeShapeTexts,
 } from './translate';
+import { lostText } from './lostNotice';
 import { TypedText, useTypedPart } from './typedText';
 import { SLIDE_AI_COMMANDS, slideAiFeatures } from './slideAi';
 import { slideReplaceWord, slideWordAtCaret, wordInText } from './thesaurus';
@@ -129,6 +131,7 @@ import {
   MODEL3D_FILES,
   WRONG_PASSWORD,
   mentionFields,
+  looksSigned,
   mimeFor,
   notifyMentions,
   openExtensions,
@@ -814,6 +817,10 @@ function SlideEditorInner({
   } | null>(null);
   const [savePassword, setSavePassword] = useState(false);
   const [macroBanner, setMacroBanner] = useState(false);
+  /** The opened file is signed: a change takes its signatures away. */
+  const [signedNotice, setSignedNotice] = useState(false);
+  /** Parts of the opened `.ppt` that are not read (keys of `legacy.lost`). */
+  const [lostNotice, setLostNotice] = useState<string[]>([]);
   /**
    * Show position with the playing order it moves in (SLIDE-SHOW-001), changed
    * together; `base` = the order the show started with (a kiosk restarts on it).
@@ -1275,6 +1282,8 @@ function SlideEditorInner({
         doc = (await engine.slideCommand({ cmd: 'saveFormat', ext: plan.saveAs })).info;
       setTemplateFile(plan.variant?.template ? { bytes, name, path } : null);
       setMacroBanner(!!doc.macros);
+      setSignedNotice(!plan.fromTemplate && looksSigned(bytes));
+      setLostNotice(doc.lost ?? []);
       images.clear();
       setEditing(null);
       setNotesDraft(null);
@@ -2798,6 +2807,7 @@ function SlideEditorInner({
     {
       name: saveName(deckBase(fileName) || t('slideEditor.untitled'), deckVariant, 'pptx'),
       changed: () => count > 0 && (ctrl.last?.modified ?? false),
+      version: () => ctrl.last,
       bytes: () => engine.savePptx(),
       mayLeave: () => leaving.current(),
       // As the deck it was, a template included.
@@ -3259,6 +3269,10 @@ function SlideEditorInner({
     const printAll = async () => {
       await ctrl.idle();
       await platform.print.printPdf(await engine.exportPdf(), base());
+      notePrinted({
+        save: async (props) =>
+          (await ctrl.run({ cmd: 'setDocProperties', props }))?.docProperties ?? null,
+      });
     };
     reg.register({
       id: 'file.exportPdf',
@@ -4200,7 +4214,11 @@ function SlideEditorInner({
         if (q) setEquationBox(own ?? { ...q, id: null, items: [] });
       },
     });
-    registerEquationCommands(reg, ctrl, { latex: setMathLatex, after: focusMath });
+    registerEquationCommands(reg, (cmd) => ctrl.run(cmd), {
+      latex: setMathLatex,
+      inText: () => !!ctrl.last?.math?.text,
+      after: focusMath,
+    });
     reg.register({
       id: 'equation.edit',
       isEnabled: (s) => deck(s) && !!s.isEquation,
@@ -5079,6 +5097,17 @@ function SlideEditorInner({
     startedBlank.current = true;
     exec('file.new');
   }, [startBlank, exec]);
+  /** File › New: an empty presentation in one of the themes. */
+  const startFromTheme = async (theme: string, name: string) => {
+    if (!(await mayLeave())) return;
+    await ctrl.idle();
+    await engine.init();
+    const made = await engine.slideCommand({ cmd: 'newDeck', lang: uiLang, theme });
+    if (!made.file) throw new Error(made.error ?? 'newDeck');
+    await load(fromBase64(made.file), `${name}.pptx`);
+    Object.assign(saveTarget, { untitled: true });
+    setNewDeck(true);
+  };
   // The File screen (CORE-UI-002).
   const closeBackstage = useCallback(() => setBackstage(false), []);
   const place = useMemo(
@@ -6700,6 +6729,7 @@ function SlideEditorInner({
         odf={organizationOdf(platform.policy, 'slide')}
         onSaveAs={(ext) => void saveAsTypeChosen(ext)}
         place={place}
+        onTemplate={(id, name) => void startFromTheme(id, name).catch(fail)}
         initialPage={printOpen ? 'print' : undefined}
         printPage={
           engine.printPdf &&
@@ -6723,6 +6753,7 @@ function SlideEditorInner({
                 },
               }}
               service={platform.print}
+              onPrinted={() => notePrinted(docProperties)}
               title={fileName.replace(/\.pptx$/i, '') || t('slideEditor.untitled')}
               onClose={closeBackstage}
               fail={fail}
@@ -6755,6 +6786,22 @@ function SlideEditorInner({
           signatureDropped={!!info?.vbaSignatureDropped}
           onDismiss={() => setMacroBanner(false)}
         />
+      )}
+      {signedNotice && view === 'normal' && (
+        <div className={styles.macroBar} role="status" data-testid="signed-notice">
+          <span>{t('sign.signedFile')}</span>
+          <button type="button" onClick={() => setSignedNotice(false)}>
+            {t('security.dismiss')}
+          </button>
+        </div>
+      )}
+      {lostNotice.length > 0 && view === 'normal' && (
+        <div className={styles.macroBar} role="status" data-testid="lost-notice">
+          <span>{lostText(lostNotice, t)}</span>
+          <button type="button" onClick={() => setLostNotice([])}>
+            {t('security.dismiss')}
+          </button>
+        </div>
       )}
       {view === 'normal' && <FileProtectionUi app="slide" p={protection} name={fileName} />}
       {passwordPrompt && (
@@ -7149,7 +7196,7 @@ function SlideEditorInner({
                         onPlay={setPlayingMedia}
                         link={mediaTools.link}
                         selected={selectedClip?.id ?? null}
-                        bottom={main.height}
+                        slide={main}
                       />
                     )}
                   </div>

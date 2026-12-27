@@ -1,3 +1,5 @@
+import type { DrawTool } from './controller';
+import { savedCountNotes } from './wordCountOption';
 import { savedGrid, type AlignTo, type DrawGrid } from './objectAlign';
 import type { Language } from '@blueoffice/i18n';
 import type {
@@ -75,7 +77,6 @@ export interface EditorState {
     | 'symbols'
     | 'icons'
     | 'review'
-    | 'crossref'
     | 'merge'
     | 'savePassword'
     | 'notes'
@@ -86,12 +87,14 @@ export interface EditorState {
     | null;
   /** Verification of the opened file's digital signatures (null: unsigned / not checked). */
   signatures: SignatureReport | null;
+  /** The opened file is signed: a change takes its signatures away. */
+  signedNotice: boolean;
   /** Docked list of changes and comments (null: hidden). */
   reviewingPane: 'left' | 'bottom' | null;
   /** Drawing objects picked with Ctrl+click in the Selection pane (Arrange › Group). */
   pickedObjects: DocObject[];
   /** Pencil, eraser or link pointer in use. */
-  drawTool: 'table' | 'eraser' | 'link' | 'select' | null;
+  drawTool: Extract<DrawTool, string> | null;
   /** Table Layout › View Gridlines (borderless cells). */
   tableGrid: boolean;
   /** Mailings › Highlight Merge Fields. */
@@ -120,6 +123,7 @@ export interface EditorState {
     | 'insertTable'
     | 'tableSort'
     | 'caption'
+    | 'crossReference'
     | 'footnotes'
     | 'tableFormula'
     | 'textToTable'
@@ -130,9 +134,11 @@ export interface EditorState {
     | 'templates'
     | 'equation'
     | 'equationOptions'
+    | 'mathAutoCorrect'
     | 'saveEquation'
     | 'drawGrid'
     | 'field'
+    | 'editField'
     | 'fieldCode'
     | 'control'
     | 'controlProps'
@@ -140,6 +146,7 @@ export interface EditorState {
     | 'protectForms'
     | 'lockTracking'
     | 'defineList'
+    | 'newListStyle'
     | 'setNumbering'
     | 'paragraph'
     | 'tabs'
@@ -162,8 +169,10 @@ export interface EditorState {
     | 'columns'
     | 'lineNumbers'
     | 'hyphenation'
+    | 'manualHyphen'
     | 'pdfExport'
     | 'textDirection'
+    | 'pageNumbers'
     | 'dropCap'
     | 'fontEffects'
     | 'phoneticGuide'
@@ -189,6 +198,8 @@ export interface EditorState {
   macroWarning: boolean;
   /** Runs converted from TCVN3 / VNI to Unicode on open (0 = no notice). */
   legacyNotice: number;
+  /** Parts of the opened `.doc` that are not read (keys of `legacy.lost`). */
+  lostNotice: string[];
   /** Collaborators editing the same document (live collaboration). */
   peers: PeerCursor[];
   /** Draw collaborators' carets. */
@@ -222,12 +233,16 @@ export interface EditorState {
   navPane: 'headings' | 'pages' | 'results' | null;
   /** Open task panes besides navigation (CORE-UI-006), in opening order. */
   taskPanes: DocTaskPane[];
+  /** The Comments pane takes the keyboard for a new comment. */
+  writeComment: boolean;
   /** Formatting marks (¶ · →) shown. */
   showMarks: boolean;
   /** View › Gridlines (display only). */
   gridlines: boolean;
   /** Grid and Guides: the drawing grid and what dragged objects stop at. */
   drawGrid: DrawGrid;
+  /** Word counts take in text boxes, footnotes and endnotes. */
+  countNotes: boolean;
   /** What Arrange › Align aligns to. */
   alignTo: AlignTo;
   /** View › Page Movement › Side to Side. */
@@ -260,7 +275,9 @@ export const initialState = (language: Language, theme: ThemeSetting): EditorSta
   passwordPrompt: null,
   macroWarning: false,
   legacyNotice: 0,
+  lostNotice: [],
   signatures: null,
+  signedNotice: false,
   reviewingPane: null,
   pickedObjects: [],
   drawTool: null,
@@ -288,9 +305,11 @@ export const initialState = (language: Language, theme: ThemeSetting): EditorSta
   focusedReader: null,
   navPane: null,
   taskPanes: [],
+  writeComment: false,
   showMarks: false,
   gridlines: false,
   drawGrid: savedGrid(),
+  countNotes: savedCountNotes(),
   alignTo: null,
   sideToSide: false,
   outline: null,

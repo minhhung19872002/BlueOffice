@@ -876,14 +876,8 @@ fn what_is_not_read_is_told() {
     for ext in ["xls", "xlsb"] {
         let e = opened(&format!("parts.{ext}"));
         assert_eq!(e.info().unwrap().lost, NOTHING, "{ext}");
-        // A pivot table is kept from one of them.
         let mut e = opened(&format!("lost.{ext}"));
-        let lost: &[&str] = if ext == "xls" {
-            &["pivotTables"]
-        } else {
-            &NOTHING
-        };
-        assert_eq!(e.info().unwrap().lost, lost, "{ext}");
+        assert_eq!(e.info().unwrap().lost, NOTHING, "{ext}");
         // The next workbook starts anew.
         e.new_workbook("new.xlsx").unwrap();
         assert_eq!(e.info().unwrap().lost, NOTHING);
@@ -910,4 +904,60 @@ fn every_format_keeps_the_places_of_its_sheets() {
         back.open(&saved, "back.xlsx").unwrap();
         assert_eq!(places(&mut back), now);
     }
+}
+
+/// Every kind of form control, with its links, ranges, values and captions.
+#[test]
+fn an_xls_keeps_its_form_controls() {
+    use bo_model::sheet::{ControlAnchor, FormControl, FormControlKind};
+    let shown = |wb: &Workbook| -> Vec<String> {
+        let mut out = Vec::new();
+        for ws in &wb.sheets {
+            for c in &ws.form_controls {
+                let mut c = FormControl {
+                    name: String::new(),
+                    text_font: None,
+                    text_size: None,
+                    // The offsets differ by the width of a column on the screen.
+                    anchor: ControlAnchor {
+                        from_off: (0, 0),
+                        to_off: (0, 0),
+                        ..c.anchor
+                    },
+                    shape_id: 0,
+                    ctrl_prop_part: String::new(),
+                    vml_part: String::new(),
+                    dirty: false,
+                    first_button: false,
+                    ..c.clone()
+                };
+                // The first button has the cell of its group.
+                if c.kind == FormControlKind::OptionButton {
+                    c.link = None;
+                }
+                // These have no caption.
+                if matches!(
+                    c.kind,
+                    FormControlKind::ComboBox
+                        | FormControlKind::ListBox
+                        | FormControlKind::ScrollBar
+                        | FormControlKind::Spinner
+                ) {
+                    c.text.clear();
+                }
+                out.push(format!("{}: {c:#?}", ws.name));
+            }
+        }
+        out
+    };
+    let want = shown(opened("controls.xlsx").workbook().unwrap());
+    assert_eq!(want.len(), 10);
+    let mut e = opened("controls.xls");
+    assert_eq!(e.info().unwrap().lost, NOTHING);
+    let got = shown(e.workbook().unwrap());
+    assert_eq!(differences(&want, &got), "");
+    let saved = e.save("xlsx", 0).unwrap();
+    let mut back = SheetEngine::new();
+    back.open(&saved, "back.xlsx").unwrap();
+    assert_eq!(differences(&got, &shown(back.workbook().unwrap())), "");
 }

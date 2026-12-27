@@ -126,8 +126,17 @@ pub(crate) fn write_shape(out: &mut String, s: &SheetShape, style: &str) {
             out.push_str(&format!("<text:p>{}</text:p>", escape(line)));
         }
     }
+    #[allow(clippy::cast_possible_truncation)]
+    let emu = |v: f64| (v * 12_700.0).round() as i64;
+    // Without its outline other programs drop all drawings of the sheet, see [`crate::outline`].
+    let outline = crate::outline::preset_attributes(
+        crate::outline::preset_of(&s.kind).unwrap_or("rect"),
+        &[],
+        emu(f.width),
+        emu(f.height),
+    );
     out.push_str(&format!(
-        r#"<draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:type="{}"/></draw:custom-shape>"#,
+        r#"<draw:enhanced-geometry draw:type="{}"{outline}/></draw:custom-shape>"#,
         escape(&s.kind)
     ));
 }
@@ -237,4 +246,26 @@ pub(crate) fn read_shape(
         fill,
         stroke,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn every_shape_has_its_outline() {
+        for kind in [
+            "rectangle",
+            "round-rectangle",
+            "ooxml-homePlate",
+            "no-such-shape",
+        ] {
+            let mut out = String::new();
+            let shape = SheetShape {
+                kind: kind.into(),
+                ..SheetShape::default()
+            };
+            write_shape(&mut out, &shape, "gr1");
+            assert!(out.contains("draw:enhanced-path=\"M"), "{kind}");
+        }
+    }
 }

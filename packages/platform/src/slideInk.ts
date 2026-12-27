@@ -81,6 +81,8 @@ export interface SlideInkStrokeOut {
   opacity: number;
   highlighter: boolean;
   rectTip: boolean;
+  /** Width and height of a rectangular tip as parts of the width of a point. */
+  tip?: [number, number];
 }
 
 /** One ink object (content part). */

@@ -154,7 +154,7 @@ fn a_fit_comes_back_to_the_pixel() {
 #[test]
 fn rows_grow_and_shrink_with_the_lines_of_their_cells() {
     use bo_model::sheet::{CellXf, RowInfo};
-    let mut e = SheetEngine::new();
+    let mut e = SheetEngine::with_bundled_fonts();
     e.new_workbook("Book1.xlsx").unwrap();
     {
         let wb = e.wb.as_deref_mut().unwrap();
@@ -205,11 +205,11 @@ fn rows_grow_and_shrink_with_the_lines_of_their_cells() {
 /// workbook nor writes heights.
 #[test]
 fn fitted_rows_are_not_a_change_of_the_file() {
-    let mut e = SheetEngine::new();
+    let mut e = SheetEngine::with_bundled_fonts();
     e.new_workbook("Book1.xlsx").unwrap();
     e.set_input(0, 1, 0, "a\nb\nc").unwrap();
     let file = e.save("xlsx", 0).unwrap();
-    let mut e = SheetEngine::new();
+    let mut e = SheetEngine::with_bundled_fonts();
     e.open(&file, "Book1.xlsx").unwrap();
     e.set_screen_scale(Some(120.0 / 72.0));
     let high = e.geometry(0).unwrap().row_height(1);

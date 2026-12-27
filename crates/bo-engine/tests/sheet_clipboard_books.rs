@@ -842,7 +842,9 @@ fn a_chart_alone_goes_to_another_workbook() {
         let s = wb.sheets[0].charts[0].plots[0].series[0].clone();
         let en = bo_sheet::numfmt::Locale::EN_US;
         let values = bo_sheet::chart::series_data(wb, 0, &s, &en).2;
-        (s.val_ref.unwrap_or_default().starts_with("[1]"), values)
+        // With or without quotes around the workbook and the sheet: both are the same link.
+        let link = s.val_ref.unwrap_or_default().replace('\'', "");
+        (link.starts_with("[1]"), values)
     };
     let now = (true, vec![Some(1.0), Some(20.0), Some(3.0)]);
     assert_eq!(read(b.workbook().unwrap()), now);

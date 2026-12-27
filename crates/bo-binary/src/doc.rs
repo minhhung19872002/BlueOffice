@@ -7,15 +7,19 @@
 //! PlcfSed, §2.9.252 Sepx).
 
 use crate::bytes::{i16_at, i32_at, slice, u16_at, u32_at, u8_at};
+use crate::doc_fields::is_mark;
+use crate::doc_lists::{beside_level, Lists};
 use crate::doc_lost::{self, DocLost};
+use crate::doc_review::{before_wall, prop_mark, Marks, Who};
 use crate::doc_section::sections;
 use crate::doc_table::RowLook;
 use crate::{malformed, BinaryError, Cfb, Result};
 use bo_model::{
-    Alignment, Color, Document, HalfPoints, LineSpacing, ParaProps, Paragraph, Run, RunContent,
-    RunProps, Section, Twips, Underline,
+    Alignment, Color, Document, HalfPoints, LineSpacing, ParaProps, ParaPropsChange, Paragraph,
+    Run, RunContent, RunProps, Section, Twips, Underline,
 };
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 
 /// Options for [`read_doc_with`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,9 +78,10 @@ fn read(bytes: &[u8], opts: &DocOptions) -> Result<(Document, BTreeSet<DocLost>)
     } else {
         Vec::new()
     };
-    let reader = Reader::new(&word, &table, data, &fib)?;
-    let lost = doc_lost::find(&fib, &reader.chars, &reader.chpx, &reader.papx);
+    let mut reader = Reader::new(&word, &table, data, &fib)?;
+    let mut lost = doc_lost::find(&fib);
     let mut doc = reader.document();
+    lost.append(&mut reader.unread);
     if opts.convert_legacy_vietnamese {
         bo_encoding::convert_document(&mut doc);
     }
@@ -112,21 +117,36 @@ pub(crate) mod fcl {
     pub const STSHF: usize = 1;
     pub const PLCFFND_REF: usize = 2;
     pub const PLCFFND_TXT: usize = 3;
+    pub const PLCFAND_REF: usize = 4;
+    pub const PLCFAND_TXT: usize = 5;
     pub const PLCF_SED: usize = 6;
     pub const PLCF_HDD: usize = 11;
     pub const PLCF_BTE_CHPX: usize = 12;
     pub const PLCF_BTE_PAPX: usize = 13;
     pub const STTBF_FFN: usize = 15;
+    pub const PLCF_FLD_MOM: usize = 16;
+    pub const PLCF_FLD_HDR: usize = 17;
+    pub const PLCF_FLD_FTN: usize = 18;
     pub const STTBF_BKMK: usize = 21;
+    pub const PLCF_BKF: usize = 22;
+    pub const PLCF_BKL: usize = 23;
     pub const CLX: usize = 33;
     /// Document settings (§2.7.1 Dop).
     pub const DOP: usize = 31;
+    pub const GRP_XST_ATN_OWNERS: usize = 36;
+    pub const STTBF_ATN_BKMK: usize = 37;
     pub const PLC_SPA_MOM: usize = 40;
     pub const PLC_SPA_HDR: usize = 41;
+    pub const PLCF_ATN_BKF: usize = 42;
+    pub const PLCF_ATN_BKL: usize = 43;
     pub const PLCFEND_REF: usize = 46;
     pub const PLCFEND_TXT: usize = 47;
+    pub const PLCF_FLD_EDN: usize = 48;
+    pub const STTBF_RMARK: usize = 51;
     pub const PLF_LST: usize = 73;
     pub const PLF_LFO: usize = 74;
+    /// Of FibRgFcLcb2002 (§2.5.8), after 93 and 15 pairs.
+    pub const ATRD_EXTRA: usize = 112;
 }
 
 impl Fib {
@@ -254,12 +274,14 @@ pub(crate) fn ico_color(ico: u8) -> Option<Color> {
     Some(Color { r, g, b })
 }
 
-/// Character properties being accumulated (plus flags the model lacks).
+/// Character properties being accumulated.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Chp {
     pub props: RunProps,
-    pub vanish: bool,
     pub istd: Option<u16>,
+    /// Where in the Data stream the picture or the data of the character is, and which it is.
+    pub place: Option<u32>,
+    pub data: bool,
 }
 
 /// §2.6.1 toggle operand: 0 off, 1 on, 0x80 = style value, 0x81 = negated style value.
@@ -273,7 +295,7 @@ fn toggle(op: u8, style: Option<bool>) -> Option<bool> {
     }
 }
 
-fn apply_chp(grpprl: &[u8], chp: &mut Chp, style: &RunProps, fonts: &[String]) {
+pub(crate) fn apply_chp(grpprl: &[u8], chp: &mut Chp, style: &RunProps, fonts: &[String]) {
     for (sprm, op) in sprms(grpprl) {
         let b0 = op.first().copied().unwrap_or(0);
         let w = || u16_at(op, 0).ok();
@@ -283,7 +305,10 @@ fn apply_chp(grpprl: &[u8], chp: &mut Chp, style: &RunProps, fonts: &[String]) {
             0x0836 => chp.props.italic = toggle(b0, style.italic).or(chp.props.italic),
             0x0837 | 0x2A53 => chp.props.strike = toggle(b0, style.strike).or(chp.props.strike),
             // sprmCFVanish (hidden text)
-            0x083C => chp.vanish = b0 & 1 != 0 && b0 != 0x80,
+            0x083C => chp.props.hidden = toggle(b0, style.hidden).or(chp.props.hidden),
+            // sprmCPicLocation, sprmCFData
+            0x6A03 => chp.place = u32_at(op, 0).ok(),
+            0x0806 => chp.data = b0 != 0,
             // sprmCKul (§2.9.133 Kul)
             0x2A3E => {
                 chp.props.underline = Some(match b0 {
@@ -325,8 +350,8 @@ fn apply_chp(grpprl: &[u8], chp: &mut Chp, style: &RunProps, fonts: &[String]) {
 
 /// Paragraph properties being accumulated.
 #[derive(Debug, Clone, Default, PartialEq)]
-struct Pap {
-    props: ParaProps,
+pub(crate) struct Pap {
+    pub props: ParaProps,
     istd: u16,
     /// 1-based LFO index (0 = not in a list).
     ilfo: u16,
@@ -346,7 +371,7 @@ pub(crate) enum Mark {
     Row,
 }
 
-fn apply_pap(grpprl: &[u8], pap: &mut Pap) {
+pub(crate) fn apply_pap(grpprl: &[u8], pap: &mut Pap) {
     for (sprm, op) in sprms(grpprl) {
         let b0 = op.first().copied().unwrap_or(0);
         let s16 = || i16_at(op, 0).ok().map(|v| Twips(i32::from(v)));
@@ -592,224 +617,6 @@ fn parse_fonts(d: &[u8]) -> Vec<String> {
 }
 
 // ---------------------------------------------------------------------------
-// Lists (§2.9.147 LSTF, §2.9.150 LVL, §2.9.151 LVLF, §2.9.131 LFO)
-// ---------------------------------------------------------------------------
-
-#[derive(Debug, Clone, Default)]
-struct Lvl {
-    start: i32,
-    /// §2.9.158 MSONFC number format.
-    nfc: u8,
-    /// 0 = tab, 1 = space, 2 = nothing.
-    follow: u8,
-    papx: Vec<u8>,
-    chpx: Vec<u8>,
-    /// Number text template; code units < 9 are level placeholders.
-    xst: Vec<u16>,
-}
-
-#[derive(Debug, Default)]
-pub(crate) struct Lists {
-    /// lsid → levels.
-    by_lsid: HashMap<i32, Vec<Lvl>>,
-    /// LFO lsids (index = ilfo - 1).
-    lfo: Vec<i32>,
-    /// Current counters per list and level.
-    counters: HashMap<i32, [Option<i32>; 9]>,
-}
-
-/// Maximum number of lists read.
-const MAX_LISTS: usize = 4096;
-
-impl Lists {
-    /// `plf_lst` is the table stream from fcPlfLst on (§2.9.191 PlfLst followed
-    /// by the LVLs), `lcb_lst` the size of PlfLst itself.
-    fn parse(plf_lst: &[u8], lcb_lst: usize, plf_lfo: &[u8]) -> Lists {
-        let mut out = Lists::default();
-        let Ok(c_lst) = i16_at(plf_lst, 0) else {
-            return out;
-        };
-        let c_lst = usize::try_from(c_lst).unwrap_or(0).min(MAX_LISTS);
-        let mut lvl_pos = lcb_lst.max(2 + 28 * c_lst);
-        for i in 0..c_lst {
-            let o = 2 + 28 * i;
-            let (Ok(lsid), Ok(flags)) = (i32_at(plf_lst, o), u8_at(plf_lst, o + 26)) else {
-                break;
-            };
-            // LSTF.fSimpleList: one level instead of nine
-            let n = if flags & 1 != 0 { 1 } else { 9 };
-            let mut levels = Vec::with_capacity(n);
-            for _ in 0..n {
-                match Self::parse_lvl(plf_lst, lvl_pos) {
-                    Ok((lvl, used)) => {
-                        levels.push(lvl);
-                        lvl_pos += used;
-                    }
-                    Err(_) => break,
-                }
-            }
-            out.by_lsid.insert(lsid, levels);
-        }
-        // §2.9.192 PlfLfo: lfoMac, then LFO (16 bytes, lsid first)
-        if let Ok(mac) = i32_at(plf_lfo, 0) {
-            for k in 0..usize::try_from(mac).unwrap_or(0).min(MAX_LISTS) {
-                match i32_at(plf_lfo, 4 + 16 * k) {
-                    Ok(lsid) => out.lfo.push(lsid),
-                    Err(_) => break,
-                }
-            }
-        }
-        out
-    }
-
-    fn parse_lvl(d: &[u8], pos: usize) -> Result<(Lvl, usize)> {
-        let lvlf = slice(d, pos, 28)?;
-        let cb_chpx = lvlf[24] as usize;
-        let cb_papx = lvlf[25] as usize;
-        let mut p = pos + 28;
-        let papx = slice(d, p, cb_papx)?.to_vec();
-        p += cb_papx;
-        let chpx = slice(d, p, cb_chpx)?.to_vec();
-        p += cb_chpx;
-        // §2.9.326 Xst
-        let cch = u16_at(d, p)? as usize;
-        let xst = slice(d, p + 2, cch * 2)?
-            .chunks(2)
-            .map(|c| u16::from_le_bytes([c[0], c[1]]))
-            .collect();
-        p += 2 + cch * 2;
-        Ok((
-            Lvl {
-                start: i32_at(lvlf, 0)?,
-                nfc: lvlf[4],
-                follow: lvlf[15],
-                papx,
-                chpx,
-                xst,
-            },
-            p - pos,
-        ))
-    }
-
-    fn level(&self, ilfo: u16, ilvl: u8) -> Option<(i32, &Lvl)> {
-        let lsid = *self.lfo.get(usize::from(ilfo).checked_sub(1)?)?;
-        let levels = self.by_lsid.get(&lsid)?;
-        let lvl = levels.get(usize::from(ilvl)).or_else(|| levels.first())?;
-        Some((lsid, lvl))
-    }
-
-    /// Advance the counter of (ilfo, ilvl) and produce (label text, follow).
-    fn next_label(&mut self, ilfo: u16, ilvl: u8) -> Option<(String, u8)> {
-        let (lsid, lvl) = self.level(ilfo, ilvl)?;
-        let lvl = lvl.clone();
-        let levels = self.by_lsid.get(&lsid)?;
-        let starts: Vec<i32> = levels.iter().map(|l| l.start).collect();
-        let nfcs: Vec<u8> = levels.iter().map(|l| l.nfc).collect();
-        let ilvl = usize::from(ilvl).min(8);
-        let ctr = self.counters.entry(lsid).or_insert([None; 9]);
-        ctr[ilvl] = Some(ctr[ilvl].map_or(lvl.start, |v| v.saturating_add(1)));
-        for deeper in ctr.iter_mut().skip(ilvl + 1) {
-            *deeper = None;
-        }
-        if lvl.nfc == 255 && lvl.xst.is_empty() {
-            return None;
-        }
-        let mut label = String::new();
-        for &u in &lvl.xst {
-            if u < 9 {
-                let k = u as usize;
-                let v = ctr[k].unwrap_or_else(|| starts.get(k).copied().unwrap_or(1));
-                let nfc = if k == ilvl {
-                    lvl.nfc
-                } else {
-                    nfcs.get(k).copied().unwrap_or(0)
-                };
-                label.push_str(&format_number(v, nfc));
-            } else {
-                label.push(bullet_char(u));
-            }
-        }
-        Some((label, lvl.follow))
-    }
-}
-
-/// Symbol-font private-use bullets → Unicode.
-fn bullet_char(u: u16) -> char {
-    match u {
-        0xF0A7 => '\u{25AA}',
-        0xF0D8 => '\u{27A2}',
-        0xF076 => '\u{2756}',
-        0xF0FC => '\u{2713}',
-        0xF06F => 'o',
-        // includes U+F0B7, the usual Symbol-font bullet
-        0xF000..=0xF0FF => '\u{2022}',
-        _ => char::from_u32(u32::from(u)).unwrap_or('\u{2022}'),
-    }
-}
-
-fn roman(mut n: i32) -> String {
-    const T: [(i32, &str); 13] = [
-        (1000, "m"),
-        (900, "cm"),
-        (500, "d"),
-        (400, "cd"),
-        (100, "c"),
-        (90, "xc"),
-        (50, "l"),
-        (40, "xl"),
-        (10, "x"),
-        (9, "ix"),
-        (5, "v"),
-        (4, "iv"),
-        (1, "i"),
-    ];
-    if !(1..=3999).contains(&n) {
-        return n.to_string();
-    }
-    let mut s = String::new();
-    for (v, r) in T {
-        while n >= v {
-            s.push_str(r);
-            n -= v;
-        }
-    }
-    s
-}
-
-fn letters(n: i32) -> String {
-    if n < 1 {
-        return n.to_string();
-    }
-    // a..z, then aa, bb, … (repeated letter)
-    let k = ((n - 1) % 26) as u8;
-    let reps = ((n - 1) / 26 + 1).min(64) as usize;
-    std::iter::repeat_n(char::from(b'a' + k), reps).collect()
-}
-
-/// §2.9.158 MSONFC (subset).
-fn format_number(v: i32, nfc: u8) -> String {
-    match nfc {
-        1 => roman(v).to_uppercase(),
-        2 => roman(v),
-        3 => letters(v).to_uppercase(),
-        4 => letters(v),
-        5 => {
-            let suffix = match (v % 10, v % 100) {
-                (_, 11..=13) => "th",
-                (1, _) => "st",
-                (2, _) => "nd",
-                (3, _) => "rd",
-                _ => "th",
-            };
-            format!("{v}{suffix}")
-        }
-        22 => format!("{v:02}"),
-        23 | 255 => String::new(),
-        _ => v.to_string(),
-    }
-}
-
-// ---------------------------------------------------------------------------
 // Property runs from FKPs
 // ---------------------------------------------------------------------------
 
@@ -917,20 +724,11 @@ pub(crate) fn find_run(runs: &[PropRun], fc: u32) -> Option<usize> {
 pub(crate) struct ParaLook {
     pub props: ParaProps,
     pub chp: RunProps,
-    pub label: Option<Label>,
     /// Tables around the paragraph.
     pub depth: u32,
     pub end: Mark,
     /// The row this mark ends.
     pub row: Option<Box<RowLook>>,
-}
-
-/// A materialised list label (bo-model has no numbering model yet).
-#[derive(Debug, Clone)]
-pub(crate) struct Label {
-    pub text: String,
-    pub props: RunProps,
-    pub follow: u8,
 }
 
 pub(crate) struct Reader {
@@ -953,6 +751,15 @@ pub(crate) struct Reader {
     /// What stands for a character, and what comes before one, by its position.
     pub marks: HashMap<usize, RunContent>,
     pub before: HashMap<usize, Vec<RunContent>>,
+    /// The pictures read so far, by the name of their part.
+    pub pictures: BTreeMap<String, Arc<Vec<u8>>>,
+    /// What turned out not to be readable.
+    pub unread: BTreeSet<DocLost>,
+    /// The authors of tracked changes, and the changes met so far with their numbers.
+    pub authors: Option<Vec<String>>,
+    pub changes: HashMap<Who, i32>,
+    /// Where locked fields end.
+    pub locked: HashSet<usize>,
 }
 
 impl Reader {
@@ -1000,6 +807,11 @@ impl Reader {
             main: fib.ccp_text as usize,
             marks: HashMap::new(),
             before: HashMap::new(),
+            pictures: BTreeMap::new(),
+            unread: BTreeSet::new(),
+            authors: None,
+            changes: HashMap::new(),
+            locked: HashSet::new(),
         })
     }
 
@@ -1094,42 +906,16 @@ impl Reader {
     pub(crate) fn para_props(&mut self, fc: u32) -> ParaLook {
         let (istd, direct) = self.papx_at(fc);
         let direct = direct.as_slice();
-        let style_pap = self.styles.pap(istd, 0);
         let style_chp = self.styles.chp(istd, &self.fonts, 0);
-        // List membership may come from the style or from direct formatting.
-        let mut probe = Pap::default();
-        if let Some(Some(raw)) = self.styles.styles.get(istd as usize) {
-            if raw.stk == 1 {
-                apply_pap(&raw.papx, &mut probe);
-            }
+        let mut pap = self.resolve_para(istd, direct);
+        // sprmPPropRMark: the formats before the change are those before sprmPWall.
+        let changed = sprms(direct).iter().rev().find(|(s, _)| *s == 0xC66F);
+        let changed = changed.and_then(|(_, op)| prop_mark(op));
+        if let (Some(who), Some(old)) = (changed, before_wall(direct, 0x2664)) {
+            let old = self.resolve_para(istd, old).props;
+            let info = self.revision(who);
+            pap.props.change = Some(Box::new(ParaPropsChange { info, old }));
         }
-        apply_pap(direct, &mut probe);
-        let mut pap = Pap {
-            props: style_pap,
-            istd,
-            ..Pap::default()
-        };
-        let mut label = None;
-        if probe.ilfo != 0 {
-            if let Some((_, lvl)) = self.lists.level(probe.ilfo, probe.ilvl) {
-                // §2.9.150 LVL.grpprlPapx sits between the style and direct formatting.
-                let (lvl_papx, lvl_chpx) = (lvl.papx.clone(), lvl.chpx.clone());
-                apply_pap(&lvl_papx, &mut pap);
-                if let Some((text, follow)) = self.lists.next_label(probe.ilfo, probe.ilvl) {
-                    let mut chp = Chp {
-                        props: style_chp.clone(),
-                        ..Chp::default()
-                    };
-                    apply_chp(&lvl_chpx, &mut chp, &style_chp, &self.fonts);
-                    label = Some(Label {
-                        text,
-                        props: chp.props,
-                        follow,
-                    });
-                }
-            }
-        }
-        apply_pap(direct, &mut pap);
         let mut row = None;
         let depth = if pap.in_table { pap.itap.max(1) } else { 0 };
         if depth > 0 && pap.end == Mark::Row {
@@ -1145,20 +931,57 @@ impl Reader {
         ParaLook {
             props: pap.props,
             chp: style_chp,
-            label,
             depth,
             end: pap.end,
             row,
         }
     }
 
+    /// The style `istd`, the level of its list and `direct` together.
+    fn resolve_para(&mut self, istd: u16, direct: &[u8]) -> Pap {
+        // List membership may come from the style or from direct formatting.
+        let mut probe = Pap::default();
+        if let Some(Some(raw)) = self.styles.styles.get(istd as usize) {
+            if raw.stk == 1 {
+                apply_pap(&raw.papx, &mut probe);
+            }
+        }
+        apply_pap(direct, &mut probe);
+        let mut pap = Pap {
+            props: self.styles.pap(istd, 0),
+            istd,
+            ..Pap::default()
+        };
+        // §2.9.150 LVL.grpprlPapx sits between the style and direct formatting.
+        let level = self.lists.level(probe.ilfo, probe.ilvl);
+        if let Some((_, papx)) = level {
+            apply_pap(papx, &mut pap);
+        }
+        apply_pap(direct, &mut pap);
+        if let Some((num, papx)) = level {
+            beside_level(&mut pap.props, papx);
+            pap.props.num = Some(num);
+        }
+        pap
+    }
+
     pub(crate) fn run_props(&mut self, fc: u32, para_chp: &RunProps) -> Chp {
         let grpprl = find_run(&self.chpx, fc)
             .map(|i| self.chpx[i].grpprl.clone())
             .unwrap_or_default();
+        let mut chp = self.resolve_run(&grpprl, para_chp);
+        let marks = Marks::read(&grpprl);
+        // sprmCWall: the formats before the change are those before it.
+        let old = marks.format.and(before_wall(&grpprl, 0x2A83));
+        let old = old.map(|g| self.resolve_run(g, para_chp).props);
+        self.mark(&mut chp, marks, old);
+        chp
+    }
+
+    fn resolve_run(&mut self, grpprl: &[u8], para_chp: &RunProps) -> Chp {
         // A character style (sprmCIstd) sits between the paragraph style and direct formatting.
         let mut probe = Chp::default();
-        apply_chp(&grpprl, &mut probe, para_chp, &self.fonts);
+        apply_chp(grpprl, &mut probe, para_chp, &self.fonts);
         let base = match probe.istd {
             Some(istd) => self.styles.chp(istd, &self.fonts, 0).inherit(para_chp),
             None => para_chp.clone(),
@@ -1167,7 +990,7 @@ impl Reader {
             props: base.clone(),
             ..Chp::default()
         };
-        apply_chp(&grpprl, &mut chp, &base, &self.fonts);
+        apply_chp(grpprl, &mut chp, &base, &self.fonts);
         chp
     }
 }
@@ -1177,10 +1000,17 @@ pub(crate) fn make_paragraph(props: ParaProps, items: &[(Chp, RunContent)]) -> P
     let mut runs: Vec<Run> = Vec::new();
     for (chp, item) in items {
         match runs.last_mut() {
-            Some(last) if last.props == chp.props => match (last.content.last_mut(), item) {
-                (Some(RunContent::Text(prev)), RunContent::Text(t)) => prev.push_str(t),
-                _ => last.content.push(item.clone()),
-            },
+            // The marks of a field have a run each, as fldChar is written.
+            Some(last)
+                if last.props == chp.props
+                    && !is_mark(item)
+                    && !last.content.last().is_some_and(is_mark) =>
+            {
+                match (last.content.last_mut(), item) {
+                    (Some(RunContent::Text(prev)), RunContent::Text(t)) => prev.push_str(t),
+                    _ => last.content.push(item.clone()),
+                }
+            }
             _ => runs.push(Run {
                 props: chp.props.clone(),
                 content: vec![item.clone()],
@@ -1675,8 +1505,8 @@ mod read_tests {
                 "Heading",
                 "Hello bold",
                 "1",
-                "1.\tFirst",
-                "2.\tSecond",
+                "First",
+                "Second",
                 build::TCVN3_TEXT,
                 "Tiếng Việt"
             ]
@@ -1692,8 +1522,13 @@ mod read_tests {
         assert_ne!(paras[1].runs[0].props.bold, Some(true));
         assert_eq!(paras[1].props.space_after, Some(Twips(240)));
         // list indentation from the LVL
-        assert_eq!(paras[3].props.indent_left, Some(Twips(720)));
-        assert_eq!(paras[3].props.indent_first_line, Some(Twips(-360)));
+        let num = Some(bo_model::NumRef { num_id: 1, ilvl: 0 });
+        assert_eq!([paras[3].props.num, paras[4].props.num], [num; 2]);
+        assert_eq!(paras[3].props.indent_left, None);
+        let level = &doc.numbering.abstracts[0].levels[0];
+        assert_eq!((level.text.as_str(), level.start), ("%1.", 1));
+        assert_eq!(level.ppr.indent_left, Some(Twips(720)));
+        assert_eq!(level.ppr.indent_first_line, Some(Twips(-360)));
         // Unicode piece with direct size and indent
         assert_eq!(paras[6].runs[0].props.size, Some(HalfPoints(28)));
         assert_eq!(paras[6].props.indent_left, Some(Twips(720)));
@@ -1713,19 +1548,6 @@ mod read_tests {
         .unwrap();
         let t = doc.paragraphs().nth(5).unwrap().plain_text();
         assert_ne!(t, build::TCVN3_TEXT);
-    }
-
-    #[test]
-    fn number_formats() {
-        assert_eq!(format_number(4, 1), "IV");
-        assert_eq!(format_number(14, 2), "xiv");
-        assert_eq!(format_number(28, 4), "bb");
-        assert_eq!(format_number(3, 3), "C");
-        assert_eq!(format_number(12, 5), "12th");
-        assert_eq!(format_number(22, 5), "22nd");
-        assert_eq!(format_number(7, 22), "07");
-        assert_eq!(format_number(7, 23), "");
-        assert_eq!(bullet_char(0xF0B7), '\u{2022}');
     }
 
     proptest::proptest! {

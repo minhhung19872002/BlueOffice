@@ -3,7 +3,8 @@
 
 use bo_binary::{read_doc_lost, DocLost};
 use bo_model::{
-    Alignment, Block, Color, Document, HeightRule, RunContent, Table, TableWidth, Twips, VMerge,
+    Alignment, Block, Color, Document, HeightRule, NumFormat, RunContent, Table, TableWidth, Twips,
+    VMerge,
 };
 
 fn open(name: &str) -> (Document, Vec<DocLost>) {
@@ -15,15 +16,15 @@ fn open(name: &str) -> (Document, Vec<DocLost>) {
 /// What the reader leaves out is told, and only that.
 #[test]
 fn what_is_not_read_is_told() {
-    use DocLost::{Bookmarks, Comments, Fields, Numbering, Pictures, Shapes, TrackedChanges};
+    use DocLost::Shapes;
     let kinds: [(&str, &[DocLost]); 8] = [
         ("doc-tables", &[]),
         ("doc-headers", &[]),
         ("doc-notes", &[]),
-        ("doc-fields", &[Fields, Bookmarks]),
-        ("doc-lists", &[Numbering]),
-        ("doc-pictures", &[Pictures]),
-        ("doc-changes", &[Comments, TrackedChanges]),
+        ("doc-fields", &[]),
+        ("doc-lists", &[]),
+        ("doc-pictures", &[]),
+        ("doc-changes", &[]),
         ("doc-shapes", &[Shapes]),
     ];
     for (name, lost) in kinds {
@@ -130,4 +131,136 @@ fn notes_at_the_foot_and_at_the_end() {
     assert_eq!(text(&doc.endnotes[&1]).trim(), "Chú thích cuối tài liệu");
     let first = doc.footnotes[&1][0].as_paragraph().unwrap();
     assert_eq!(first.runs[0].content, [RunContent::NoteMark]);
+}
+
+fn items(p: &bo_model::Paragraph) -> Vec<&RunContent> {
+    p.runs.iter().flat_map(|r| &r.content).collect()
+}
+
+#[test]
+fn fields_links_and_bookmarks() {
+    let (doc, _) = open("doc-fields");
+    let p = |n: usize| doc.sections[0].blocks[n].as_paragraph().unwrap();
+    let field = |p: &bo_model::Paragraph, code: &str| {
+        (items(p).into_iter()).any(|c| {
+            matches!(c, RunContent::Field { instr, cached, .. }
+                if instr == code && !cached.is_empty())
+        })
+    };
+    assert!(field(p(0), "PAGE"), "{:?}", items(p(0)));
+    let link = p(1).runs.iter().find(|r| r.props.link.is_some()).unwrap();
+    assert_eq!(
+        link.props.link.as_deref(),
+        Some("https://example.com/a#phan-1")
+    );
+    assert_eq!(
+        link.props.link_extra.as_ref().unwrap().tip.as_deref(),
+        Some("Mở ra")
+    );
+    assert_eq!(p(1).plain_text(), "Mở trang này");
+    let marks: Vec<&str> = (items(p(2)).into_iter())
+        .filter_map(|c| match c {
+            RunContent::Markup(r) => Some(&*r.xml),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        marks[0].contains(r#"w:name="dich""#) && marks[1].starts_with("<w:bookmarkEnd"),
+        "{marks:?}"
+    );
+    assert!(field(p(3), r"REF dich \h"), "{:?}", items(p(3)));
+    assert_eq!(p(3).runs[0].props.link.as_deref(), Some("#dich"));
+}
+
+#[test]
+fn lists_are_numbering() {
+    let (doc, _) = open("doc-lists");
+    let p = |n: usize| doc.sections[0].blocks[n].as_paragraph().unwrap();
+    let nums: Vec<_> = (0..7).map(|n| p(n).props.num).collect();
+    let ilvl = |n: usize| nums[n].map(|r| r.ilvl);
+    assert_eq!([0, 1, 2, 3].map(ilvl), [0, 1, 1, 0].map(Some));
+    let one = nums[0].unwrap().num_id;
+    assert!(nums[..4].iter().all(|r| r.unwrap().num_id == one));
+    assert_eq!(nums[5], None);
+    assert_ne!(nums[6].unwrap().num_id, one);
+    let level = |n: usize| {
+        let r = nums[n].unwrap();
+        let num = doc.numbering.nums.iter().find(|x| x.id == r.num_id);
+        let id = num.unwrap().abstract_id;
+        let list = doc.numbering.abstracts.iter().find(|a| a.id == id);
+        &list.unwrap().levels[usize::from(r.ilvl)]
+    };
+    assert_eq!(level(0).format, NumFormat::Decimal);
+    assert_eq!(level(1).format, NumFormat::LowerLetter);
+    assert!(level(0).text.starts_with("%1") && level(1).text.starts_with("%2"));
+    assert_eq!(level(4).format, NumFormat::Bullet);
+    // The words have no number of their own.
+    assert_eq!(p(0).plain_text(), "Điều thứ nhất");
+}
+
+#[test]
+fn pictures_in_the_line() {
+    let (doc, _) = open("doc-pictures");
+    let picture = |n: usize| {
+        let p = doc.sections[0].blocks[n].as_paragraph().unwrap();
+        (items(p).into_iter())
+            .find_map(|c| match c {
+                RunContent::Image(i) => Some(&**i),
+                _ => None,
+            })
+            .unwrap()
+    };
+    let (png, jpeg) = (picture(0), picture(1));
+    assert_eq!(png.media, "/word/media/image1.png");
+    assert!(doc.media[&png.media].starts_with(b"\x89PNG"));
+    // 80 × 40 pt, to the tenth of a percent it is stored in.
+    assert!((png.width.0 - 80 * 12_700).abs() < 1_300, "{}", png.width.0);
+    assert!(
+        (png.height.0 - 40 * 12_700).abs() < 1_300,
+        "{}",
+        png.height.0
+    );
+    assert_eq!(png.description, "Ô màu xanh");
+    assert_eq!(png.crop, None);
+    assert!(doc.media[&jpeg.media].starts_with(b"\xFF\xD8"));
+    let [left, top, right, bottom] = jpeg.crop.unwrap();
+    assert!(left > 0 && [top, right, bottom] == [0; 3]);
+}
+
+#[test]
+fn comments_and_tracked_changes() {
+    let (doc, _) = open("doc-changes");
+    let p = |n: usize| doc.sections[0].blocks[n].as_paragraph().unwrap();
+    let [comment] = &doc.comments[..] else {
+        panic!("one comment");
+    };
+    assert_eq!(text(&comment.blocks), "Ý kiến góp ý");
+    assert!(comment.date.is_some() && !comment.author.is_empty());
+    let marks: Vec<_> = (items(p(1)).into_iter())
+        .filter(|c| {
+            matches!(
+                c,
+                RunContent::CommentStart(_) | RunContent::CommentEnd(_) | RunContent::CommentRef(_)
+            )
+        })
+        .collect();
+    let id = comment.id;
+    assert_eq!(
+        marks,
+        [
+            &RunContent::CommentStart(id),
+            &RunContent::CommentEnd(id),
+            &RunContent::CommentRef(id)
+        ]
+    );
+    let run = |n: usize, of: fn(&bo_model::RunProps) -> bool| {
+        let runs = p(n).runs.iter().filter(|r| of(&r.props));
+        runs.map(bo_model::Run::plain_text).collect::<String>()
+    };
+    assert_eq!(run(0, |r| r.del.is_some()).trim(), "cũ");
+    assert_eq!(run(1, |r| r.ins.is_some()).trim(), "Mới");
+    let bold = p(0).runs.iter().find(|r| r.props.change.is_some()).unwrap();
+    assert_eq!(bold.props.bold, Some(true));
+    assert_ne!(bold.props.change.as_ref().unwrap().old.bold, Some(true));
+    assert!(bold.props.change.as_ref().unwrap().info.date.is_some());
 }

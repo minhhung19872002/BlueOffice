@@ -5895,11 +5895,7 @@
       "notes": "ghi chú",
       "macroSheets": "trang macro",
       "docNotice": "Tài liệu này có phần BlueDoc chưa hiển thị được: {{parts}}. Tệp gốc được giữ nguyên; khi lưu sẽ tạo tệp .docx mới không có các phần này.",
-      "fields": "trường và liên kết (chỉ còn chữ)",
-      "numbering": "đánh số tự động (chỉ còn chữ)",
-      "bookmarks": "dấu trang",
-      "comments": "nhận xét",
-      "trackedChanges": "thay đổi được theo dõi"
+      "objects": "đối tượng nhúng (chỉ còn hình)"
     }
   },
   "sign": {

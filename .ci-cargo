@@ -1,0 +1,3 @@
+windows: build --release -p bo-native-win --bin bluereader-native --bin blueeditor-native
+linux: test -p bo-pdfread -p bo-savefile -p bo-ui -p bo-sign --no-fail-fast
+windows: test -p bo-native-win --no-fail-fast

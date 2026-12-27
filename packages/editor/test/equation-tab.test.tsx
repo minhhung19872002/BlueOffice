@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import enUS from '../../i18n/src/locales/en-US.json';
-import type { EditCommand, EditResult, MathSection } from '@blueoffice/platform';
+import type { EditResult, MathSection } from '@blueoffice/platform';
 import { hasIcon } from '@blueoffice/ui';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -58,7 +58,7 @@ describe('equationTab', () => {
 });
 
 describe('structures', () => {
-  it('lists the sections of the engine and inserts the one picked', async () => {
+  it('lists the sections of the engine and picks one', async () => {
     const structures: MathSection[] = [
       {
         id: 'fractions',
@@ -68,14 +68,14 @@ describe('structures', () => {
         ],
       },
     ];
-    const run = vi.fn(async (_: EditCommand) => null);
+    const pick = vi.fn();
     const close = vi.fn();
     render(
       <StructurePanel
         gallery="fraction"
         columns={4}
-        query={async () => ({ structures }) as EditResult}
-        run={run}
+        query={async () => structures}
+        pick={pick}
         close={close}
       />,
     );
@@ -86,7 +86,7 @@ describe('structures', () => {
     ]);
     fireEvent.click(buttons[1]!);
     expect(close).toHaveBeenCalled();
-    expect(run).toHaveBeenCalledWith({ cmd: 'mathStructure', id: 'fraction/fractions/1' });
+    expect(pick).toHaveBeenCalledWith('fraction/fractions/1');
   });
 });
 

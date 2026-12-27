@@ -297,7 +297,7 @@ impl<F: Fn(f64, f64) -> (i64, i64)> Pen<F> {
     /// `A B W V`: the part of the ellipse in a box between the rays to two points.
     fn boxed_arc(&mut self, v: [f64; 8], clockwise: bool, starts: bool) {
         use std::f64::consts::TAU;
-        let c = ((v[0] + v[2]) / 2.0, (v[1] + v[3]) / 2.0);
+        let c = (f64::midpoint(v[0], v[2]), f64::midpoint(v[1], v[3]));
         let r = ((v[2] - v[0]).abs() / 2.0, (v[3] - v[1]).abs() / 2.0);
         if r.0 == 0.0 || r.1 == 0.0 {
             // No ellipse: files name one for the direction that is not drawn.
@@ -464,7 +464,7 @@ fn command<F: Fn(f64, f64) -> (i64, i64)>(pen: &mut Pen<F>, cmd: char, v: &[f64;
             pen.push(OdpSeg::Quad(a, b, x, y));
         }
         'A' | 'B' | 'W' | 'V' => {
-            pen.boxed_arc(*v, matches!(cmd, 'W' | 'V'), matches!(cmd, 'B' | 'V'))
+            pen.boxed_arc(*v, matches!(cmd, 'W' | 'V'), matches!(cmd, 'B' | 'V'));
         }
         // Quarters of an ellipse that leave along the x or y axis, in turn.
         'X' | 'Y' => {
@@ -472,7 +472,7 @@ fn command<F: Fn(f64, f64) -> (i64, i64)>(pen: &mut Pen<F>, cmd: char, v: &[f64;
             const K: f64 = 0.552_284_749_830_793_4;
             let (x0, y0) = pen.at;
             let (dx, dy) = (v[0] - x0, v[1] - y0);
-            pen.cubic(if (cmd == 'X') == (round % 2 == 0) {
+            pen.cubic(if (cmd == 'X') == round.is_multiple_of(2) {
                 [x0 + dx * K, y0, v[0], v[1] - dy * K, v[0], v[1]]
             } else {
                 [x0, y0 + dy * K, v[0] - dx * K, v[1], v[0], v[1]]

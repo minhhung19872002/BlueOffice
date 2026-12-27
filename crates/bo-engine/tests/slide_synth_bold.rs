@@ -62,6 +62,7 @@ fn simulated_bold_is_narrower_and_smeared() {
             ],
             ..SlideSpec::default()
         }],
+        ..DeckSpec::default()
     })
     .unwrap();
     let mut e = Engine::new();

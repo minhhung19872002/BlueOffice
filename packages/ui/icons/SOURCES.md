@@ -616,6 +616,8 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `sheet.pivot.refresh` | Bluestar — tự vẽ (`custom.tsx` ColorPivotRefresh) |
 | `sheet.pivot.refreshAll` | Bluestar — tự vẽ (`custom.tsx` ColorPivotRefreshAll) |
 | `sheet.pivot.reportLayout` | Bluestar — tự vẽ (`custom.tsx` ColorPivotLayout) |
+| `sheet.pivot.expandField` | Bluestar — tự vẽ (`custom.tsx` ColorPivotExpand) |
+| `sheet.pivot.collapseField` | Bluestar — tự vẽ (`custom.tsx` ColorPivotCollapse) |
 | `sheet.pivot.showDetails` | Bluestar — tự vẽ (`custom.tsx` ColorPivotDetails) |
 | `sheet.pivot.styles` | Bluestar — tự vẽ (`custom.tsx` ColorPivotStyles) |
 | `sheet.pivot.subtotals` | Bluestar — tự vẽ (`custom.tsx` ColorPivotSubtotals) |
@@ -733,6 +735,7 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `slide.themeColors` | Bluestar — tự vẽ (`custom.tsx` ColorSlideThemeColors) |
 | `slide.themeEffects` | Bluestar — tự vẽ (`custom.tsx` ColorSlideThemeEffects) |
 | `slide.themeFonts` | Bluestar — tự vẽ (`custom.tsx` ColorSlideThemeFonts) |
+| `slide.themes` | Bluestar — tự vẽ (`custom.tsx` ColorSlideThemes) |
 | `slide.thesaurus` | Bluestar — tự vẽ (`custom.tsx` ColorSlideThesaurus) |
 | `slide.toDiagram` | Bluestar — tự vẽ (`custom.tsx` ColorSlideToDiagram) |
 | `slide.training` | Bluestar — tự vẽ (`custom.tsx` ColorSlideTraining) |

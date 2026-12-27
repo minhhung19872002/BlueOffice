@@ -8,7 +8,7 @@ import { useTranslation } from '@blueoffice/i18n';
 import type { DefinedNameInfo, SheetHost, SheetRange } from '@blueoffice/platform';
 import { Dialog } from '@blueoffice/ui';
 import { useCallback, useEffect, useState } from 'react';
-import { colName } from './grid';
+import { colName, MAX_COL, MAX_ROW } from './grid';
 import styles from './SheetEditor.module.css';
 
 interface Common {
@@ -25,7 +25,13 @@ export function absoluteRef(sheetName: string, r: SheetRange): string {
   const s = simple ? sheetName : `'${sheetName.replace(/'/g, "''")}'`;
   const cell = (row: number, col: number) => `$${colName(col)}$${row + 1}`;
   const body =
-    r.r0 === r.r1 && r.c0 === r.c1 ? cell(r.r0, r.c0) : `${cell(r.r0, r.c0)}:${cell(r.r1, r.c1)}`;
+    r.r0 === 0 && r.r1 === MAX_ROW
+      ? `$${colName(r.c0)}:$${colName(r.c1)}`
+      : r.c0 === 0 && r.c1 === MAX_COL
+        ? `$${r.r0 + 1}:$${r.r1 + 1}`
+        : r.r0 === r.r1 && r.c0 === r.c1
+          ? cell(r.r0, r.c0)
+          : `${cell(r.r0, r.c0)}:${cell(r.r1, r.c1)}`;
   return `=${s}!${body}`;
 }
 

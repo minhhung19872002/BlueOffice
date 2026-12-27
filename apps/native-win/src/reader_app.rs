@@ -620,6 +620,7 @@ impl Shell {
         let Some(view) = self.window.view_mut() else {
             return false;
         };
+        let kept = view.doc().keeps_deleted();
         // Unchanged parts of a large file go from the old file to the new one.
         let written = view.doc_mut().save_parts().and_then(|p| {
             bo_savefile::write_from(path, p.len() as u64, &mut |f| p.write_to(f))
@@ -630,6 +631,9 @@ impl Shell {
                 if how == bo_savefile::Written::InPlace {
                     self.window
                         .set_status(&format!("{}: written in place", path.display()));
+                }
+                if kept {
+                    self.window.kept_deleted(path);
                 }
                 true
             }

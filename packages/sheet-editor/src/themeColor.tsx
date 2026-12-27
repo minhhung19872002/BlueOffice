@@ -3,7 +3,7 @@
  * the theme, as `RRGGBB@index,tint` (`bo_sheet::style::color_of`).
  */
 import { useTranslation } from '@blueoffice/i18n';
-import type { SheetHost } from '@blueoffice/platform';
+import type { SheetCommand, SheetHost } from '@blueoffice/platform';
 import {
   BlueFluentProvider,
   MenuCloseContext,
@@ -16,6 +16,8 @@ import {
 } from '@blueoffice/ui';
 import { createContext, useContext, useEffect, useRef, useState, type ComponentProps } from 'react';
 import { Popover } from './dialogs';
+import { CellPreviewContext, useCellPreview, type ShowCells } from './cellPreview';
+import { SheetFontsContext } from './fontBoxes';
 import css from './themeColor.module.css';
 
 /** `RRGGBB` a colour is drawn with. */
@@ -38,13 +40,23 @@ export function pickedColor(text: string | null | undefined): PickedColor | null
 
 export const SheetThemeContext = createContext<ThemeColors | null>(null);
 
-/** The root of the editor: also hands the theme colours of the workbook to its palettes. */
+/** The root of the editor: also hands the theme colours of the workbook to its palettes, the fonts to the lists. */
 export const SheetRoot = ({
   colors,
+  fonts,
+  showCells,
   ...root
-}: ComponentProps<typeof BlueFluentProvider> & { colors: ThemeColors | null }) => (
+}: ComponentProps<typeof BlueFluentProvider> & {
+  colors: ThemeColors | null;
+  fonts: readonly string[];
+  showCells: ShowCells;
+}) => (
   <SheetThemeContext.Provider value={colors}>
-    <BlueFluentProvider {...root} />
+    <CellPreviewContext.Provider value={showCells}>
+      <SheetFontsContext.Provider value={fonts}>
+        <BlueFluentProvider {...root} />
+      </SheetFontsContext.Provider>
+    </CellPreviewContext.Provider>
   </SheetThemeContext.Provider>
 );
 
@@ -74,13 +86,18 @@ export function SheetPalette({
   none,
   testId,
   onPick,
+  preview,
 }: {
   value: string | null;
-  none: 'automatic' | 'noColor';
+  /** Without it a colour has to be chosen. */
+  none?: 'automatic' | 'noColor';
   testId: string;
   onPick: (color: string) => void;
+  /** The command that applies a colour, for the live preview. */
+  preview?: (color: string) => SheetCommand;
 }) {
   const { t } = useTranslation();
+  const live = useCellPreview();
   const theme = useContext(SheetThemeContext);
   const picked = pickedColor(value);
   // The engine tells a theme colour of a cell as it is drawn: the swatch is the one that looks so.
@@ -98,6 +115,7 @@ export function SheetPalette({
       none={none}
       testId={testId}
       onPick={(c) => onPick(colorText(c))}
+      hover={(c) => live(preview?.(colorText(c)))}
     />
   );
 }
@@ -109,6 +127,7 @@ export function SheetColorMenu({
   value,
   none,
   onPick,
+  preview,
   onClose,
 }: {
   x: number;
@@ -116,6 +135,7 @@ export function SheetColorMenu({
   value: string | null;
   none: 'automatic' | 'noColor';
   onPick: (color: string) => void;
+  preview?: (color: string) => SheetCommand;
   onClose: () => void;
 }) {
   return (
@@ -125,6 +145,7 @@ export function SheetColorMenu({
           value={value}
           none={none}
           testId="color-palette"
+          preview={preview}
           onPick={(c) => {
             onPick(c);
             onClose();
@@ -146,7 +167,8 @@ export function SheetColorDrop({
 }: {
   value: string | null;
   onChange: (color: string | null) => void;
-  kind?: 'color' | 'shading';
+  /** `plain`: there is no automatic colour to choose. */
+  kind?: 'color' | 'shading' | 'plain';
   testId: string;
   label: string;
   /** The selection has several colours: the box is empty. */
@@ -208,7 +230,7 @@ export function SheetColorDrop({
           className={css.sample}
           style={{ background: hex ? `#${hex}` : automatic && !mixed ? '#000' : 'transparent' }}
         />
-        <span className={css.name}>{name}</span>
+        {kind !== 'plain' && <span className={css.name}>{name}</span>}
         <svg viewBox="0 0 8 5" width="8" height="5" aria-hidden="true">
           <path d="M1 1l3 3 3-3z" fill="currentColor" />
         </svg>
@@ -218,7 +240,7 @@ export function SheetColorDrop({
           <MenuCloseContext.Provider value={close}>
             <SheetPalette
               value={mixed ? null : value}
-              none={automatic ? 'automatic' : 'noColor'}
+              none={kind === 'plain' ? undefined : automatic ? 'automatic' : 'noColor'}
               testId={`${testId}-palette`}
               onPick={(c) => {
                 onChange(c || null);

@@ -482,7 +482,7 @@ describe('photo album dialog', () => {
     const { onCreate, onClose } = open([]);
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Huỷ' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hủy' }));
     expect(onClose).toHaveBeenCalledTimes(2);
     expect(onCreate).not.toHaveBeenCalled();
   });

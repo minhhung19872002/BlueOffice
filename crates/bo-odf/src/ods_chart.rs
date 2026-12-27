@@ -268,3 +268,140 @@ pub(crate) fn read_chart(doc: &Element) -> Option<SheetChart> {
 pub(crate) fn parse_chart(data: &[u8], part: &str) -> Option<SheetChart> {
     read_chart(&dom::parse(data, part).ok()?)
 }
+
+/// A chart with its own data: one in a text or presentation, whose cell ranges are those of
+/// the `table:table` inside the `chart:chart` (§11.1).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct OdpChart {
+    /// The chart.
+    pub chart: SheetChart,
+    /// The rows of its table: what the cells show, and the number of those that have one.
+    pub rows: Vec<Vec<(String, Option<f64>)>>,
+    /// Colours of the data points by series (`chart:data-point`), `RRGGBB`.
+    pub points: Vec<Vec<Option<String>>>,
+}
+
+impl OdpChart {
+    /// The cells of a range of its table (`local-table.$A$2:.$A$5`), in reading order.
+    pub fn cells(&self, range: &str) -> Vec<(String, Option<f64>)> {
+        let Some((_, area)) = crate::odf_ranges(range).into_iter().next() else {
+            return Vec::new();
+        };
+        let (first, last) = area.split_once(':').unwrap_or((&area, &area));
+        let (Some((r0, c0)), Some((r1, c1))) = (cell(first), cell(last)) else {
+            return Vec::new();
+        };
+        self.rows
+            .iter()
+            .take(r1.saturating_add(1))
+            .skip(r0)
+            .flat_map(|row| {
+                (c0..=c1.min(c0.saturating_add(1024)))
+                    .map(|c| row.get(c).cloned().unwrap_or_default())
+            })
+            .collect()
+    }
+}
+
+/// Row and column of `$B$3`, from 0.
+fn cell(a1: &str) -> Option<(usize, usize)> {
+    let a1 = a1.replace('$', "");
+    let split = a1.find(|c: char| c.is_ascii_digit())?;
+    let (letters, digits) = a1.split_at(split);
+    if letters.is_empty() || letters.len() > 3 {
+        return None;
+    }
+    let col = letters.bytes().try_fold(0usize, |n, b| {
+        let b = b.to_ascii_uppercase();
+        b.is_ascii_uppercase()
+            .then(|| n * 26 + usize::from(b - b'A') + 1)
+    })?;
+    Some((digits.parse::<usize>().ok()?.checked_sub(1)?, col - 1))
+}
+
+/// The chart and table of a chart document.
+pub(crate) fn own_chart(doc: &Element) -> Option<OdpChart> {
+    /// Most cells of the table.
+    const MAX: usize = 1 << 20;
+    let chart = read_chart(doc)?;
+    let el = doc
+        .child(OFFICE, "body")?
+        .child(OFFICE, "chart")?
+        .child(CHART, "chart")?;
+    let mut rows = Vec::new();
+    let mut left = MAX;
+    let table = el.child(TABLE, "table")?;
+    // The rows may stand in groups (§9.1.11 – §9.1.13).
+    let lists = table.elements().flat_map(|e| {
+        let inner = e.children_named(TABLE, "table-row");
+        std::iter::once(e)
+            .filter(|e| e.is(TABLE, "table-row"))
+            .chain(inner)
+    });
+    for r in lists {
+        let mut row = Vec::new();
+        for c in r.children_named(TABLE, "table-cell") {
+            let n = c
+                .attr(TABLE, "number-columns-repeated")
+                .and_then(|v| v.parse::<usize>().ok())
+                .unwrap_or(1)
+                .clamp(1, 1024)
+                .min(left);
+            left -= n;
+            let text: Vec<String> = c
+                .children_named(TEXT, "p")
+                .map(crate::ods::paragraph_text)
+                .collect();
+            let value = c
+                .attr(OFFICE, "value")
+                .and_then(|v| v.trim().parse::<f64>().ok())
+                .filter(|v| v.is_finite());
+            let text = match value {
+                Some(v) if text.is_empty() => v.to_string(),
+                _ => text.join("\n"),
+            };
+            row.extend(std::iter::repeat_n((text, value), n));
+        }
+        rows.push(row);
+        if left == 0 {
+            break;
+        }
+    }
+    let colour = |name: Option<&str>| {
+        let c = doc
+            .child(OFFICE, "automatic-styles")?
+            .children_named(STYLE, "style")
+            .find(|s| name.is_some() && s.attr(STYLE, "name") == name)?
+            .child(STYLE, "graphic-properties")?
+            .attr(crate::ns::DRAW, "fill-color")?
+            .strip_prefix('#')?
+            .to_ascii_uppercase();
+        (c.len() == 6 && c.chars().all(|ch| ch.is_ascii_hexdigit())).then_some(c)
+    };
+    let plot = el.child(CHART, "plot-area")?;
+    let points = plot
+        .children_named(CHART, "series")
+        .take(chart.series.len())
+        .map(|s| {
+            let mut out = Vec::new();
+            for p in s.children_named(CHART, "data-point") {
+                let n = p
+                    .attr(CHART, "repeated")
+                    .and_then(|v| v.parse::<usize>().ok())
+                    .unwrap_or(1)
+                    .clamp(1, 1024);
+                let c = colour(p.attr(CHART, "style-name"));
+                out.extend(std::iter::repeat_n(c, n));
+                if out.len() > 4096 {
+                    break;
+                }
+            }
+            out
+        })
+        .collect();
+    Some(OdpChart {
+        chart,
+        rows,
+        points,
+    })
+}

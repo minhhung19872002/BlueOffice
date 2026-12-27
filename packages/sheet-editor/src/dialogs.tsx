@@ -8,11 +8,13 @@ import type {
   ChartInfo,
   ChartMapOptions,
   ChartTemplate,
+  SheetCommand,
   SheetHost,
   SheetRange,
 } from '@blueoffice/platform';
 import { ChartTemplateList, Dialog, deleteChartTemplate, loadChartTemplates } from '@blueoffice/ui';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCellPreview } from './cellPreview';
 import { layoutTexts } from './chartStyles';
 import { MapChartOptions, mapOptionsOf } from './mapChart';
 import styles from './SheetEditor.module.css';
@@ -57,6 +59,8 @@ export interface MenuItem {
   label: string;
   /** Swatch / preview drawn before the label. */
   preview?: ReactNode;
+  /** What the grid shows while the entry is pointed at. */
+  live?: SheetCommand;
 }
 
 /** A small menu anchored at a screen point; closes on outside click / Escape. */
@@ -120,6 +124,7 @@ export function Menu({
   onClose: () => void;
   testId?: string;
 }) {
+  const live = useCellPreview();
   return (
     <Popover x={x} y={y} onClose={onClose} testId={testId}>
       {items.map((i) => (
@@ -129,6 +134,7 @@ export function Menu({
           role="menuitem"
           className={styles.menuItem}
           data-menu={i.id}
+          {...live(i.live)}
           onClick={() => {
             onPick(i.id);
             onClose();
@@ -358,97 +364,6 @@ export function ChartDialog({
           )}
         </div>
       )}
-    </Dialog>
-  );
-}
-
-// ----------------------------------------------------------------- go to
-
-export function GoToDialog({
-  host,
-  sheet,
-  onClose,
-  fail,
-  onGo,
-  onSpecial,
-}: Omit<Common, 'onDone'> & {
-  onGo: (sheet: number, r: SheetRange) => void;
-  onSpecial: () => void;
-}) {
-  const { t } = useTranslation();
-  const [names, setNames] = useState<{ name: string; ref: string }[]>([]);
-  const [text, setText] = useState('');
-  const [error, setError] = useState('');
-  useEffect(() => {
-    void host.exec<{ name: string; ref: string }[]>({ cmd: 'names' }).then(setNames).catch(fail);
-  }, [host, fail]);
-  const go = async (ref: string) => {
-    try {
-      const r = await host.exec<{ sheet: number; range: SheetRange } | null>({
-        cmd: 'resolve',
-        sheet,
-        text: ref,
-      });
-      if (!r) {
-        setError(t('sheetEditor.goto.invalid'));
-        return;
-      }
-      onGo(r.sheet, r.range);
-      onClose();
-    } catch (e) {
-      fail(e);
-    }
-  };
-  return (
-    <Dialog
-      open
-      onOpenChange={(o) => !o && onClose()}
-      title={t('sheetEditor.goto.title')}
-      testId="goto-dialog"
-      footer={
-        <>
-          <button
-            type="button"
-            className={styles.btn}
-            data-testid="goto-special-open"
-            onClick={onSpecial}
-          >
-            {t('sheetDlg.special.open')}
-          </button>
-          <Buttons onCancel={onClose} onOk={() => void go(text)} okId="goto-ok" />
-        </>
-      }
-    >
-      <div className={styles.valueList}>
-        {names.map((n) => (
-          <button
-            key={n.name}
-            type="button"
-            className={styles.menuItem}
-            onDoubleClick={() => void go(n.name)}
-            onClick={() => setText(n.name)}
-          >
-            <span>{n.name}</span>
-            <span className={styles.hint}>{n.ref}</span>
-          </button>
-        ))}
-      </div>
-      <label className={styles.form}>
-        {t('sheetEditor.goto.reference')}
-        <input
-          autoFocus
-          data-testid="goto-ref"
-          value={text}
-          onChange={(e) => {
-            setText(e.target.value);
-            setError('');
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') void go(text);
-          }}
-        />
-      </label>
-      {error && <p className={styles.error}>{error}</p>}
     </Dialog>
   );
 }

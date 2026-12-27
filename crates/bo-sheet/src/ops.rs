@@ -109,6 +109,7 @@ fn structural(
         .name
         .clone();
     let m = RefShift::new(dim, at, count, insert);
+    crate::table::lose_columns(wb, sheet, m.into());
     if let Some(ws) = wb.sheets.get_mut(sheet) {
         move_sheet_content(ws, m.into(), adj);
     }
@@ -323,6 +324,7 @@ fn move_sheet_content(ws: &mut Worksheet, m: Shift, adj: &dyn FormulaAdjuster) {
             Some(((n.row, n.col), cell))
         })
         .collect();
+    crate::whatif::move_data_tables(ws, m);
     // Array formulas moved before the cells did.
     move_formula_ranges(ws, false, &|r| m.range(r));
     // Row / column properties.
@@ -367,7 +369,8 @@ fn move_sheet_content(ws: &mut Worksheet, m: Shift, adj: &dyn FormulaAdjuster) {
     for mut t in tables {
         let old = t.range;
         let Some(new) = m.range(old) else { continue };
-        if dim == Dimension::Cols {
+        // Cells moved right or left beside the table leave it alone.
+        if dim == Dimension::Cols && m.whole(old) {
             let s = m.shift;
             let mut cols = Vec::with_capacity(t.columns.len());
             let mut next_id = t.columns.iter().map(|c| c.id).max().unwrap_or(0) + 1;
@@ -375,8 +378,18 @@ fn move_sheet_content(ws: &mut Worksheet, m: Shift, adj: &dyn FormulaAdjuster) {
             for (i, col) in t.columns.into_iter().enumerate() {
                 let abs = old.first.col + i as u32;
                 if s.insert && abs == s.at && abs > old.first.col {
-                    for _ in 0..s.count {
+                    // The header cells hold the names of the columns (§18.5.1.2).
+                    let row = new.first.row;
+                    let style = (ws.cells.get(&(row, abs - 1))).map_or(0, |c| c.style);
+                    for k in 0..s.count {
                         cols.push(new_table_column(next_id, &originals));
+                        if t.header_row_count.unwrap_or(1) > 0 {
+                            let mut cell = Cell::new(bo_model::sheet::CellValue::Text(
+                                cols.last().map(|c| c.name.clone()).unwrap_or_default(),
+                            ));
+                            cell.style = style;
+                            ws.cells.insert((row, abs + k), cell);
+                        }
                         next_id += 1;
                     }
                 }
@@ -387,7 +400,21 @@ fn move_sheet_content(ws: &mut Worksheet, m: Shift, adj: &dyn FormulaAdjuster) {
             }
             t.columns = cols;
         }
+        // A deleted totals row is gone for the table too.
+        if dim == Dimension::Rows
+            && crate::table::has_totals(&t)
+            && m.cell(old.last).is_none()
+            && old.last.row > old.first.row
+        {
+            t.totals_row_count = None;
+            for c in &mut t.columns {
+                c.totals_row_function = None;
+                c.totals_row_formula = None;
+                c.totals_row_label = None;
+            }
+        }
         t.range = new;
+        crate::table::move_filter(&mut t, old, m);
         ws.tables.push(t);
     }
     for af in filters(ws) {
@@ -667,6 +694,9 @@ pub fn shift_cells(
         if let Some(b) = m.blocked(ws) {
             return Err(EditError::Blocked(b));
         }
+    }
+    crate::table::lose_columns(wb, sheet, m);
+    if let Some(ws) = wb.sheets.get_mut(sheet) {
         move_sheet_content(ws, m, adj);
     }
     let band = m.band.unwrap_or((0, u32::MAX));
@@ -760,6 +790,10 @@ pub(crate) fn adjust_sheet_formulas(
                 apply(s, host);
             }
         }
+    }
+    // The cells a linked picture shows ([MS-ODRAWXML] `cameraTool@cellRange`).
+    for g in &mut ws.shape_groups {
+        crate::camera::adjust(g, &|text| adjust(text, host));
     }
     // Form control linked cells and input ranges ([MS-XLSX] `fmlaLink`, `fmlaRange`):
     // a reference to deleted cells unlinks the control (no `#REF!` link is kept).

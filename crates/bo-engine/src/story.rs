@@ -472,7 +472,8 @@ impl Engine {
         Ok(r)
     }
 
-    fn page_count(&self) -> usize {
+    /// Pages of the laid out document (0 without one).
+    pub fn page_count(&self) -> usize {
         self.layout().map_or(0, |l| l.pages.len())
     }
 }
@@ -719,12 +720,7 @@ fn sub_command(
             } else {
                 s.copy()
             };
-            *clip = Some(crate::edit::ClipOut {
-                text: c.text,
-                html: c.html,
-                internal: c.internal,
-                png: None,
-            });
+            *clip = Some(c.into());
         }
         Command::Paste {
             internal,

@@ -372,6 +372,13 @@ fn an_earlier_state_is_offered_and_asks_for_a_name() {
     assert!(texts(&mut w).iter().any(|t| t.contains("the disk is full")));
     enter(&mut w);
     assert_eq!(w.take_requests(), [ReaderRequest::SaveAs]);
+    // What a signed file keeps is said once, and closing waits until it was read.
+    let title = w.strings.t("pdfKept37.title").to_owned();
+    w.kept_deleted(path);
+    assert!(w.unsaved_told36() && texts(&mut w).contains(&title));
+    enter(&mut w);
+    w.kept_deleted(path);
+    assert!(!w.unsaved_told36() && !texts(&mut w).contains(&title));
 }
 
 /// Self-made keys only: the list of digital IDs is a file of the test.

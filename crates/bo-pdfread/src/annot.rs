@@ -732,8 +732,9 @@ impl PdfDocument {
 
     /// The document with the changes appended as an incremental update; afterwards the
     /// document is unmodified and the returned bytes are its new original.
-    /// Page tree edits rewrite the whole file instead ([`PdfDocument::save_full`]); comments,
-    /// form values and content edits keep earlier revisions (and signatures over them) intact.
+    /// Edits of the page tree and those that take something out rewrite the whole file instead
+    /// ([`PdfDocument::save_full`]), so that it is not left in an earlier revision; a signed
+    /// file is appended to, which its signatures need.
     pub fn save(&mut self) -> Result<Vec<u8>, String> {
         self.save_parts()?.into_vec()
     }
@@ -743,6 +744,12 @@ impl PdfDocument {
         if self.edit.structural {
             return self.save_full_parts(crate::SaveOptions::default());
         }
+        if self.leaves_out() {
+            // Appended when it cannot be written anew: the change itself is not lost then.
+            if let Ok(out) = self.save_full_parts(crate::SaveOptions::default()) {
+                return Ok(out);
+            }
+        }
         if self.changed.is_empty() {
             // Nothing new, or the bytes of a save that could not be written.
             self.edit.counted += std::mem::take(&mut self.edit.edits);
@@ -750,6 +757,7 @@ impl PdfDocument {
             all.add_range(&self.bytes, 0..self.bytes.len());
             return Ok(all);
         }
+        self.changed = self.to_append();
         self.compress_changed();
         let out = crate::write::incremental(&self.bytes, &self.doc, &self.changed)?;
         if !self.sound(&out) {
@@ -758,6 +766,9 @@ impl PdfDocument {
                 return Err(crate::edit::UNSOUND.into());
             }
             return self.save_full_parts(crate::SaveOptions::default());
+        }
+        for id in &self.changed {
+            self.edit.absent.remove(id);
         }
         self.saved(Bytes::from_parts(out.clone()));
         Ok(out)
@@ -769,9 +780,14 @@ impl PdfDocument {
         if self.edit.structural {
             return self.snapshot_full(crate::SaveOptions::default());
         }
+        if self.leaves_out() {
+            if let Ok(out) = self.snapshot_full(crate::SaveOptions::default()) {
+                return Ok(out);
+            }
+        }
         if self.changed.is_empty() {
             return Ok(self.bytes.whole()?.to_vec());
         }
-        crate::write::incremental(&self.bytes, &self.doc, &self.changed)?.into_vec()
+        crate::write::incremental(&self.bytes, &self.doc, &self.to_append())?.into_vec()
     }
 }

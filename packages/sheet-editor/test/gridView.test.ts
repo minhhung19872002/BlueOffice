@@ -15,7 +15,7 @@ import {
 import { colName } from '../src/grid';
 import {
   accentDark,
-  headerSelected,
+  HEADER_SELECTED,
   headerWhole,
   overlayCommands,
   parseColor,
@@ -116,7 +116,13 @@ function view(v: ViewSpec): PageDisplayList {
       if (s > 0 && x + s > paneStart) {
         const c = x + s / 2;
         if (rows) {
-          cmds.push(label(String(i + 1), hw / 2, c));
+          // Row numbers stand near the bottom; the edge of a cut row is a line without width.
+          cmds.push(label(String(i + 1), hw / 2, x + s - 7.5));
+          if (x < paneStart)
+            cmds.push({
+              ...line(0, x, hw, x, ENGINE_CHROME.headerLine),
+              width: 0,
+            } as DisplayCommand);
           cmds.push(line(0, x + s - LW / 2, hw, x + s - LW / 2, ENGINE_CHROME.headerLine));
         } else {
           cmds.push(label(colName(i), c, hh / 2));
@@ -363,7 +369,7 @@ describe('selection layer', () => {
       { s: 4 / 3, dpr: 1 },
     );
     const bands = cmds.filter(
-      (c) => c.op === 'fillRect' && c.color.join() === headerSelected(accent).join(),
+      (c) => c.op === 'fillRect' && c.color.join() === HEADER_SELECTED.join(),
     );
     // Columns B, C and rows 2, 3.
     expect(bands).toHaveLength(4);

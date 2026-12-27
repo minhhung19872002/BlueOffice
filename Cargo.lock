@@ -577,6 +577,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bo-clipboard"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "bo-collab"
 version = "0.1.0"
 dependencies = [
@@ -610,6 +618,7 @@ name = "bo-desktop"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "bo-clipboard",
  "bo-engine",
  "bo-gpu-win",
  "bo-raster",
@@ -665,8 +674,10 @@ dependencies = [
 name = "bo-edit"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "bo-drawingml",
  "bo-encoding",
+ "bo-math",
  "bo-model",
  "proptest",
  "regex",
@@ -840,6 +851,7 @@ name = "bo-native-win"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "bo-clipboard",
  "bo-engine",
  "bo-gpu-win",
  "bo-opc",

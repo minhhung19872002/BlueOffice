@@ -98,6 +98,7 @@ pub(super) enum Dlg {
     Earlier36(PathBuf, String),
     /// The document could not be saved (round 36).
     NotSaved36,
+    Kept37,
     /// Certificate Protection: the recipients, and the one whose permissions show (round 36).
     Cert36(Vec<cert36::Recipient>, usize),
     /// Certificates of the user's digital IDs to add there.
@@ -134,6 +135,8 @@ pub(crate) struct Ids25 {
     /// The dialog makes a policy, and what it made (round 36).
     planning36: bool,
     plan36: Option<CertPlan>,
+    /// Signed files the user was told about: what is deleted stays in them.
+    kept37: Vec<PathBuf>,
     pub(super) dlg: Vec<(Form, Dlg)>,
     caret: bool,
     /// First row shown and chosen row of the list dialogs.
@@ -1303,9 +1306,29 @@ impl ReaderWindow {
         self.push25(f, Dlg::NotSaved36);
     }
 
-    /// The window says that the document could not be saved: closing waits for the answer.
+    /// The signed document was saved at `path` with what was deleted still in its earlier part:
+    /// say so, once for a file.
+    pub fn kept_deleted(&mut self, path: &Path) {
+        if self.ids25.kept37.iter().any(|p| p == path) {
+            return;
+        }
+        self.ids25.kept37.push(path.to_owned());
+        let mut f = Self::lines_form25(
+            self.t("pdfKept37.title"),
+            &[self.t("pdfKept37.signed"), self.t("pdfKept37.how")],
+            Vec::new(),
+            &[("cancel", self.t("pdfReader.ok"))],
+        );
+        f.default = "cancel";
+        self.push25(f, Dlg::Kept37);
+    }
+
+    /// The window says something about the last save: closing waits for the answer.
     pub(crate) fn unsaved_told36(&self) -> bool {
-        matches!(self.ids25.dlg.last(), Some((_, Dlg::NotSaved36)))
+        matches!(
+            self.ids25.dlg.last(),
+            Some((_, Dlg::NotSaved36 | Dlg::Kept37))
+        )
     }
 
     /// Save asks for a name when the document is an earlier state of its file.

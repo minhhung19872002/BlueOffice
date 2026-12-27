@@ -255,7 +255,14 @@ import {
   type ChartDraft,
 } from './ChartDialog';
 import { chartSwitch } from './chartSource';
-import { equationMenu, selectedEquations, SlideEquationDialog } from './equations';
+import {
+  equationMenu,
+  registerEquationCommands,
+  selectedEquations,
+  SlideEquationDialog,
+  slideEquationTab,
+} from './equations';
+import { focusMath } from './mathEditor';
 import { ChartWindows, type ChartWindow } from './chartWindow';
 import { SaveChartTemplateDialog, layoutTexts, slideGalleryLoader } from './chartStyles';
 import { SlideCheckDocumentDialog } from './inspect';
@@ -279,6 +286,7 @@ import {
   wordRange,
   toEditorText,
 } from './editing';
+import { actsOnSelection, pressAgain, typeKey } from './keysAhead';
 import { FindReplaceDialog } from './findReplace';
 import { SmartArtNodeEditor } from './SmartArtNodeEditor';
 import {
@@ -392,7 +400,7 @@ import {
 } from './monitor';
 import { zipStore } from './zip';
 import styles from './SlideEditor.module.css';
-import { SlideOverlay, type TextEditing } from './SlideOverlay';
+import { onlyEquation, SlideOverlay, type TextEditing } from './SlideOverlay';
 import { EditPointsOverlay } from './editPoints';
 import { MotionPathOverlay } from './motionPath';
 import type { PromptInsert } from './prompts';
@@ -858,6 +866,8 @@ function SlideEditorInner({
   const [commentsOpen, setCommentsOpen] = useState(false);
   /** Symbol picker panel (inserts into the text being edited, else a new text box). */
   const [symbolsOpen, setSymbolsOpen] = useState(false);
+  /** The linear form of equations is LaTeX rather than UnicodeMath. */
+  const [mathLatex, setMathLatex] = useState(false);
   /** The equation box is open on these equations (none: a new one). */
   const [equationBox, setEquationBox] = useState<Awaited<
     ReturnType<typeof selectedEquations>
@@ -1069,7 +1079,7 @@ function SlideEditorInner({
     const ed = editingRef.current;
     if (!ed || !edit) return;
     if (edit.textEdit?.id === ed.id) ed.confirmed = true;
-    else if (ed.confirmed) {
+    else if (ed.confirmed || edit.math) {
       editingRef.current = null;
       setEditing(null);
     }
@@ -1968,15 +1978,54 @@ function SlideEditorInner({
 
   /** Keys typed while a text is being opened for them; `null`: none is. */
   const typedAhead = useRef<string | null>(null);
-  // Shortcuts pressed meanwhile (Ctrl+M after a title typed at once): after those keys.
-  const shortcutsAhead = useRef<KeyboardEvent[]>([]);
+  // The other keys pressed meanwhile (Ctrl+A, Delete, Tab, …) and all after them, in their order.
+  const keysAhead = useRef<KeyboardEvent[]>([]);
   const [aheadSeq, setAheadSeq] = useState(0);
+  /** They are being pressed again: what is typed now goes after them. */
+  const replaying = useRef(false);
+  /** The key at work now is one of them. */
+  const again = useRef(false);
+  const clipboardKey = useRef<(e: KeyboardEvent) => void>(() => {});
+  const replayAhead = useCallback(() => {
+    if (replaying.current || keysAhead.current.length === 0) return;
+    replaying.current = true;
+    setAheadSeq((n) => n + 1);
+  }, []);
+  // One key for each drawing: the text is open by now, with what was typed.
   useEffect(() => {
-    // The text is open by now, with what was typed: the shortcuts go where they were meant for.
-    for (const e of shortcutsAhead.current.splice(0)) {
-      (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', e));
+    if (!replaying.current) return;
+    // The key before this one opens a text, or something else was pressed: they wait for that.
+    const e = typedAhead.current === null ? keysAhead.current.shift() : undefined;
+    if (!e) {
+      replaying.current = false;
+      return;
     }
-  }, [aheadSeq]);
+    const at = document.activeElement ?? document.body;
+    again.current = true;
+    try {
+      if (pressAgain(e, at) && at instanceof HTMLTextAreaElement && !typeKey(at, e)) {
+        // The clipboard of a text is the browser's for a real key only.
+        clipboardKey.current(e);
+      }
+    } finally {
+      again.current = false;
+    }
+    void ctrl.idle().then(() => setTimeout(() => setAheadSeq((n) => n + 1)));
+  }, [aheadSeq, ctrl]);
+  useEffect(() => {
+    const later = (e: KeyboardEvent) => {
+      if (!replaying.current || again.current) return;
+      if (/^(Control|Shift|Alt|Meta|AltGraph|CapsLock)$/.test(e.key)) return;
+      const t = e.target;
+      // A field or a dialog opened by one of them has its own keys.
+      if (t !== document.body && !(t instanceof Element && slideRef.current?.contains(t))) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      keysAhead.current.push(e);
+    };
+    window.addEventListener('keydown', later, true);
+    return () => window.removeEventListener('keydown', later, true);
+  }, []);
   const takeTypedAhead = useCallback(() => {
     const insert = typedAhead.current;
     typedAhead.current = null;
@@ -2048,11 +2097,11 @@ function SlideEditorInner({
         const one = r?.selection[0];
         if (one?.id === id && one.editableText) startEdit(one);
         typedAhead.current = null;
-        if (shortcutsAhead.current.length > 0) setAheadSeq((n) => n + 1);
+        replayAhead();
       });
       return true;
     },
-    [ctrl, edit, startEdit],
+    [ctrl, edit, startEdit, replayAhead],
   );
 
   /** Edit the text of a table cell on the canvas (the engine placed the caret). */
@@ -2076,6 +2125,34 @@ function SlideEditorInner({
   /** Give the keyboard back to the shape text after using a control. */
   /** Give the keyboard back to the slide (task panes: Escape, F6). */
   const focusSlide = useCallback(() => slideRef.current?.focus(), []);
+
+  /** Puts the caret into an equation: the one at the point, else at its end. */
+  const enterEquation = useCallback(
+    async (id: number, at?: { x: number; y: number }): Promise<boolean> => {
+      const r = await ctrl.run(
+        at ? { cmd: 'mathEnter', id, at: [at.x, at.y] } : { cmd: 'mathEnter', id, end: true },
+      );
+      if (r?.math) {
+        editingRef.current = null;
+        setEditing(null);
+        return true;
+      }
+      // Markup the caret cannot go into: the equation box edits it.
+      if (r?.error === 'mathUnsupported') setEquationBox(await selectedEquations(ctrl));
+      return false;
+    },
+    [ctrl],
+  );
+  /** A key took the caret out of an equation: on in the text around it, else on the slide. */
+  const leaveEquation = useCallback(
+    (r: SlideEditResult) => {
+      const te = r.textEdit;
+      const one = r.selection[0];
+      if (te && one) startEdit(one, undefined, { sel: [te.start, te.end] });
+      else slideRef.current?.focus();
+    },
+    [startEdit],
+  );
 
   const exitEdit = useCallback(() => {
     editingRef.current = null;
@@ -3961,12 +4038,23 @@ function SlideEditorInner({
     reg.register({ id: 'insert.icon', isEnabled: deck, run: async () => setIconsOpen({}) });
     reg.register({
       id: 'insert.equation',
-      isEnabled: deck,
+      // Into the text of one shape, or a box of its own.
+      isEnabled: (s) => deck(s) && !s.multi && !s.hasTable,
       run: async () => {
-        const q = (await ctrl.query({ cmd: 'equation' }))?.equation;
-        if (q) setEquationBox({ ...q, id: null, items: [] });
+        // The caret of the equation closes the text that was edited.
+        await ctrl.run({ cmd: 'mathNew' });
       },
     });
+    reg.register({
+      id: 'equation.dialog',
+      isEnabled: deck,
+      run: async () => {
+        const own = await selectedEquations(ctrl);
+        const q = own ?? (await ctrl.query({ cmd: 'equation' }))?.equation;
+        if (q) setEquationBox(own ?? { ...q, id: null, items: [] });
+      },
+    });
+    registerEquationCommands(reg, ctrl, { latex: setMathLatex, after: focusMath });
     reg.register({
       id: 'equation.edit',
       isEnabled: (s) => deck(s) && !!s.isEquation,
@@ -4695,7 +4783,8 @@ function SlideEditorInner({
         run,
         editText: () => {
           const one = ctrl.last?.selection[0];
-          if (one) startEdit(one, undefined, { selectAll: true });
+          if (one && onlyEquation(one)) void enterEquation(one.id);
+          else if (one) startEdit(one, undefined, { selectAll: true });
         },
         savePicture: async () => {
           const r = await ctrl.query({ cmd: 'selectionPicture' });
@@ -4705,7 +4794,7 @@ function SlideEditorInner({
           await platform.files.saveFile(fromBase64(png), `${name}.png`, 'image/png');
         },
       }),
-    [registry, run, ctrl, startEdit, platform, t],
+    [registry, run, ctrl, startEdit, enterEquation, platform, t],
   );
   useEffect(() => registerTableTools(registry, run, tableTools), [registry, run, tableTools]);
   // The style galleries are drawn in the theme of the current slide: asked again with it.
@@ -4874,6 +4963,13 @@ function SlideEditorInner({
     [registry, exec],
   );
 
+  useEffect(() => {
+    clipboardKey.current = (e) => {
+      const id = registry.match(e)?.id;
+      if (id && /^edit\.(copy|cut|paste)$/.test(id)) exec(id);
+    };
+  }, [registry, exec]);
+
   // Keyboard: shortcuts everywhere, editing keys on the slide, navigation in views and the show.
   // (With the paint, not after it: a key typed as soon as the slide shows is not lost.)
   useLayoutEffect(() => {
@@ -4908,30 +5004,19 @@ function SlideEditorInner({
         // Esc, Enter and the arrows in a dialog are not for the object behind it.
         return;
       }
-      if (view === 'normal' && typedAhead.current !== null && isTypingKey(e)) {
-        // A text is on its way open: the keys wait for it.
-        e.preventDefault();
-        typedAhead.current += e.key;
-        return;
-      }
-      if (
-        view === 'normal' &&
-        typedAhead.current &&
-        (e.ctrlKey || e.metaKey) &&
-        registry.match(e)?.id === 'slide.new'
-      ) {
-        e.preventDefault();
-        shortcutsAhead.current.push(e);
-        return;
-      }
-      if (
-        view === 'normal' &&
-        typedAhead.current !== null &&
-        /^(Home|End|Page(Up|Down)|Arrow(Left|Right|Up|Down))$/.test(e.key)
-      ) {
-        // Meant for the caret of that text, not for the slides.
-        e.preventDefault();
-        return;
+      if (view === 'normal' && typedAhead.current !== null) {
+        // A press is with the engine or a text is on its way open: the keys wait for it.
+        const typing = isTypingKey(e);
+        if (typing && keysAhead.current.length === 0) {
+          e.preventDefault();
+          typedAhead.current += e.key;
+          return;
+        }
+        if (typing || actsOnSelection(e, !!registry.match(e))) {
+          e.preventDefault();
+          keysAhead.current.push(e);
+          return;
+        }
       }
       if (
         (view === 'show' || view === 'presenter' || view === 'reading') &&
@@ -5215,7 +5300,8 @@ function SlideEditorInner({
         if ((e.key === 'Enter' || e.key === 'F2') && !mod && !e.altKey && sel.length === 1) {
           // The text of the selected shape, all of it selected.
           e.preventDefault();
-          startEdit(sel[0]!, undefined, { selectAll: true });
+          if (onlyEquation(sel[0]!)) void enterEquation(sel[0]!.id);
+          else startEdit(sel[0]!, undefined, { selectAll: true });
           return;
         }
         // Typing on a selected shape goes into its text, after what is there.
@@ -5229,7 +5315,10 @@ function SlideEditorInner({
           isTypingKey(e)
         ) {
           e.preventDefault();
-          startEdit(sel[0]!, undefined, { insert: e.key });
+          if (onlyEquation(sel[0]!)) {
+            // At the end of the equation.
+            void ctrl.run({ cmd: 'mathInsert', text: e.key });
+          } else startEdit(sel[0]!, undefined, { insert: e.key });
           return;
         }
       }
@@ -5457,6 +5546,12 @@ function SlideEditorInner({
       record: !!platform.shell.recordScreen,
       updates: !!platform.updates,
     };
+    const equationItem = equationMenu(
+      item('insert.equation', t('commands.insert.equation'), null),
+      ctrl,
+      () => exec('insert.equation'),
+      { label: t('commands.equation.dialog'), run: () => exec('equation.dialog') },
+    );
     const tabs = [
       ...(state.masterView ? [masterTab(t, item, state, run, rc.palette)] : []),
       ...(state.pageMaster ? [pageMasterTab(t, item, state.pageMaster)] : []),
@@ -5471,14 +5566,7 @@ function SlideEditorInner({
         }),
       ),
       stacked(
-        insertTab(
-          rc,
-          zoomInsertItems(t, item),
-          !!platform.shell.captureScreen,
-          equationMenu(item('insert.equation', t('commands.insert.equation'), null), ctrl, () =>
-            exec('insert.equation'),
-          ),
-        ),
+        insertTab(rc, zoomInsertItems(t, item), !!platform.shell.captureScreen, equationItem),
       ),
       drawTab(t, item, draw.state, draw.handwriting),
       stacked(designTab(rc)),
@@ -5576,6 +5664,20 @@ function SlideEditorInner({
         item,
         slideObjectContexts(edit?.selection, draw.state.tool),
         draw.state,
+        slideEquationTab({
+          t,
+          ctrl,
+          menu: {
+            ...equationItem,
+            id: 'equation.menu',
+            iconName: 'insert.equation',
+            size: 'large',
+          },
+          item: (id, label) => item(id, label, null),
+          latex: mathLatex,
+          math: edit?.math,
+          after: focusMath,
+        }),
       ),
       stacked(viewTab(rc, aids, colorMode, openWindows)),
       helpTab(rc, host),
@@ -5620,6 +5722,7 @@ function SlideEditorInner({
     smartApi,
     masterId,
     openWindows,
+    mathLatex,
   ]);
 
   // Context menus (CORE-UI-003): shape, picture, table, chart, text, thumbnail, empty slide.
@@ -6166,6 +6269,7 @@ function SlideEditorInner({
               const b = ctrl.last?.selection[0];
               if (b?.kind !== 'table') {
                 typedAhead.current = null;
+                replayAhead();
                 return;
               }
               const { cx, cy, w, h } = b.rect;
@@ -6176,6 +6280,7 @@ function SlideEditorInner({
               });
               if (r?.textEdit?.cell) startCellEdit(r.textEdit);
               typedAhead.current = null;
+              replayAhead();
             });
           }}
         />
@@ -6468,7 +6573,7 @@ function SlideEditorInner({
                           // The press hit nothing: the shortcuts go after these keys as well.
                           if (typeIntoEmpty(keys)) return;
                         }
-                        if (!on && shortcutsAhead.current.length > 0) setAheadSeq((n) => n + 1);
+                        if (!on) replayAhead();
                       }}
                       onClicked={smartClicked}
                       onExitEdit={exitEdit}
@@ -6535,7 +6640,8 @@ function SlideEditorInner({
                         });
                       }}
                       onActivateObject={() => void objectHub.activate()}
-                      onEditEquation={() => exec('equation.edit')}
+                      onEditEquation={enterEquation}
+                      onLeaveEquation={leaveEquation}
                       peers={peers
                         .filter((p) => p.slide === shown && !p.slideOnly)
                         .map((p) => {

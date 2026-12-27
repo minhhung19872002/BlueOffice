@@ -283,6 +283,9 @@ pub(crate) fn load(wb: &Workbook, now: Option<f64>) -> bo_formula::Workbook {
     load_with(wb, now, false)
 }
 
+/// Formulas parsed at a time while loading.
+const FORMULA_BLOCK: usize = 1 << 16;
+
 /// Whether the cached value of a formula cell can stand for its result when a
 /// file is opened. Array formulas and data tables (whose results live in other
 /// cells), `ca` "calculate always" cells (§18.3.1.40) and cells without a saved
@@ -319,6 +322,18 @@ pub(crate) fn nothing_to_calculate(wb: &Workbook) -> bool {
 
 type Cells = std::collections::BTreeMap<(u32, u32), Cell>;
 
+/// Threads for work of `parts` parts worth a thread: one for less than one part and in
+/// WebAssembly.
+fn threads_for(parts: usize) -> usize {
+    const MAX_THREADS: usize = 8;
+    if cfg!(target_arch = "wasm32") || parts == 0 {
+        return 1;
+    }
+    std::thread::available_parallelism()
+        .map_or(1, usize::from)
+        .min(MAX_THREADS)
+}
+
 /// Calls `f` with consecutive parts of `cells` — on several threads for a big sheet of a
 /// native build — and returns the results in order. Parts meet between blocks of rows of
 /// the engine's cell store.
@@ -328,16 +343,9 @@ fn in_parts<'a, T: Send>(
 ) -> Vec<T> {
     /// Below this many cells threads gain nothing noticeable.
     const MIN: usize = 200_000;
-    const MAX_THREADS: usize = 8;
     /// A multiple of the rows of a block of the store.
     const ALIGN: u32 = 1024;
-    let threads = if cfg!(target_arch = "wasm32") || cells.len() < MIN {
-        1
-    } else {
-        std::thread::available_parallelism()
-            .map_or(1, usize::from)
-            .min(MAX_THREADS)
-    };
+    let threads = threads_for(cells.len() / MIN);
     let rows = cells.last_key_value().map_or(0, |(k, _)| k.0) + 1;
     let step = rows.div_ceil(threads as u32).next_multiple_of(ALIGN);
     if threads < 2 || step >= rows {
@@ -360,6 +368,39 @@ fn in_parts<'a, T: Send>(
 }
 
 type CellAt<'a> = ((u32, u32), &'a Cell);
+
+/// `f` of every item, in order; on several threads for many items of a native build.
+fn map_in_parts<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    /// Below this many formulas threads gain nothing noticeable.
+    const MIN: usize = 2_000;
+    let threads = threads_for(items.len() / MIN);
+    if threads < 2 {
+        return items.iter().map(f).collect();
+    }
+    let f = &f;
+    std::thread::scope(|s| {
+        let parts: Vec<_> = items
+            .chunks(items.len().div_ceil(threads))
+            .map(|part| s.spawn(move || part.iter().map(f).collect::<Vec<R>>()))
+            .collect();
+        parts
+            .into_iter()
+            .flat_map(|p| {
+                p.join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+            })
+            .collect()
+    })
+}
+
+/// How a formula cell goes into the engine.
+enum Loading<'a> {
+    Formula(Box<bo_formula::ParsedFormula>, Option<Value>),
+    /// A legacy array formula with its text.
+    Array(&'a bo_model::sheet::Formula, std::borrow::Cow<'a, str>),
+    /// Unparsable or external-data formula: its cached value, as a constant.
+    Constant(Value),
+}
 
 /// The formula cells and the positions of the empty cells without a formula, in order.
 fn special_cells(cells: &Cells) -> (Vec<CellAt<'_>>, Vec<(u32, u32)>) {
@@ -492,28 +533,49 @@ pub(crate) fn load_with(
                 fw.load_value(si, r, c, Value::Empty);
             }
         }
-        for ((r, c), cell) in formulas {
-            let Some(f) = &cell.formula else {
-                continue;
-            };
-            let text = formula_text(&masters, r, c, f);
-            let cached = if trust_cache {
-                cached_result(cell, system)
-            } else {
-                None
-            };
-            let ok = text.is_some_and(|t| {
-                !keeps_saved_result(cell, &t, cube)
-                    && if legacy_array_range(f).is_some() {
-                        set_engine_formula(&mut fw, si, r, c, f, &t).is_ok()
-                    } else {
-                        fw.load_formula(si, r, c, &t, cached).is_ok()
+        // Parsed in blocks, so that only a part of the formulas is held twice.
+        for block in formulas.chunks(FORMULA_BLOCK) {
+            let loading = {
+                let fw = &fw;
+                map_in_parts(block, |&((r, c), cell)| {
+                    let constant = || Loading::Constant(to_value(&cell.value, system));
+                    let Some((f, text)) = (cell.formula.as_ref())
+                        .and_then(|f| Some((f, formula_text(&masters, r, c, f)?)))
+                    else {
+                        return constant();
+                    };
+                    if keeps_saved_result(cell, &text, cube) {
+                        return constant();
                     }
-            });
-            if !ok {
-                // Unparsable or external-data formula: keep its cached value
-                // as a constant. In a trusted file its readers have saved results too.
-                let value = to_value(&cell.value, system);
+                    if legacy_array_range(f).is_some() {
+                        return Loading::Array(f, text);
+                    }
+                    let cached = if trust_cache {
+                        cached_result(cell, system)
+                    } else {
+                        None
+                    };
+                    match fw.parse_formula(si, r, c, &text, cached.is_none()) {
+                        Ok(p) => Loading::Formula(Box::new(p), cached),
+                        Err(_) => constant(),
+                    }
+                })
+            };
+            for (&((r, c), cell), how) in block.iter().zip(loading) {
+                let value = match how {
+                    Loading::Formula(p, cached) => {
+                        fw.load_parsed(si, r, c, *p, cached);
+                        continue;
+                    }
+                    Loading::Array(f, text) => {
+                        if set_engine_formula(&mut fw, si, r, c, f, &text).is_ok() {
+                            continue;
+                        }
+                        to_value(&cell.value, system)
+                    }
+                    Loading::Constant(value) => value,
+                };
+                // In a trusted file the readers of the constant have saved results too.
                 if trust_cache {
                     fw.load_value(si, r, c, value);
                 } else {

@@ -2148,6 +2148,18 @@ fn wrap_transform(aff: Aff, cmds: Vec<Command>, out: &mut Vec<Command>) {
     out.push(Command::PopTransform);
 }
 
+/// The chart of a chart part, with the lines its style part gives it.
+fn chart_of(pres: &Presentation, part: &str) -> Option<bo_model::sheet::Chart> {
+    let rels = || {
+        let name = bo_opc::rels_part_name(part);
+        let data = pres.part_data(&name);
+        data.and_then(|d| bo_opc::parse_relationships(d, &name).ok())
+            .unwrap_or_default()
+    };
+    let get = |n: &str| pres.part_data(n);
+    bo_xlsx::chart_write::parse_styled_chart(pres.part_data(part)?, part, rels, get)
+}
+
 fn draw_frame(
     cx: &Ctx<'_>,
     f: &GraphicFrame,
@@ -2169,10 +2181,7 @@ fn draw_frame(
         {
             let chart = bo_drawingml::chart::chart_rel_id(gd)
                 .and_then(|rid| cx.image_part(rid))
-                .and_then(|part| {
-                    let data = cx.pres.part_data(&part)?;
-                    bo_xlsx::chart_write::parse_chart_part(data, &part)
-                });
+                .and_then(|part| chart_of(cx.pres, &part));
             if let Some(chart) = chart {
                 let mask = match &cx.opts.element_mask {
                     Some((id, ElementMask::ChartPoints(pts))) if *id == f.nv.id => Some(pts),

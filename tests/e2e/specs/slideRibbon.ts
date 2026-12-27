@@ -49,7 +49,7 @@ export async function slideCommand(page: Page, id: string): Promise<Locator> {
   }
   // Hide Slide is on the Slide Show tab.
   if (id === 'slide.hide')
-    await page.locator('[data-testid="ribbon"] [role="tab"][data-tab="slideshow"]').click();
+    await page.locator('[data-testid="ribbon"] [role="tab"][data-tab="slideShow"]').click();
   const menu = MENU_OF[id];
   if (!menu) return page.locator(`[data-command="${id}"]`).first();
   const panel = page.getByTestId(`${menu}-menu-panel`);

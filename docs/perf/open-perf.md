@@ -185,6 +185,18 @@ bản, máy đang bận, trung vị trước → sau; bộ nhớ là đỉnh c�
 
 Sổ nhiều công thức chậm đi quá mức cho phép (3 %) nên không gộp; nhánh `wip/win-robust-cell2`.
 
+### Công thức mảng trên cả một cột
+
+Một công thức `t="array"` trên `D1:D1048576` có hơn một triệu giá trị. Bản debug trên máy CI Linux, 1 lượt
+(`cargo test -p bo-engine --test sheet_array_formulas -- --ignored full_column_arrays --nocapture`;
+test in thời gian cộng dồn, bảng là từng bước):
+
+| | `ROW(A1:A1048576)*A1` | `SUM(1:1048576)` (tham chiếu vòng) |
+|---|---|---|
+| Tạo tệp và mở | 2,6 s | 2,2 s |
+| Sửa một ô mà mảng đọc | 1,9 s | 1,7 s |
+| Lưu | 3,4 s | 3,1 s |
+
 ## Không hồi quy benchmark
 
 | Benchmark | Trước | Sau | Ghi chú |

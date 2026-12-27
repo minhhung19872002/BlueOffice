@@ -113,6 +113,7 @@ pub(crate) fn parse_chartex(dom: &Node, raw: &[u8], part: &str) -> Option<Chart>
         .any(|s| s.attr("layoutId") == Some("paretoLine"));
     let mut plot = ChartPlot::default();
     let mut labels = None;
+    let mut part_line = None;
     for s in series {
         let layout = s.attr("layoutId").unwrap_or("");
         let kind = match layout {
@@ -139,6 +140,9 @@ pub(crate) fn parse_chartex(dom: &Node, raw: &[u8], part: &str) -> Option<Chart>
         };
         // spPr / dataPt: the series' and points' own colours; dataLabels: what the labels show.
         cs.fill = s.child("spPr").and_then(cf::fill_color);
+        if let Some(sp) = s.child("spPr").filter(|sp| sp.child("ln").is_some()) {
+            part_line.get_or_insert_with(|| line_of(sp));
+        }
         cs.point_fills = s
             .children
             .iter()
@@ -258,9 +262,25 @@ pub(crate) fn parse_chartex(dom: &Node, raw: &[u8], part: &str) -> Option<Chart>
     out.format.rounded = false;
     out.format.data_labels = labels;
     out.format.gap_width = gap;
+    out.format.part_line = part_line;
     // The size every title has that says none.
     out.format.title_size = out.format.title_size.filter(|s| *s != TITLE_SIZE);
     Some(out)
+}
+
+/// The line of shape properties: its colour (`None` = none) and its width in EMU, 9525 where the file
+/// gives none (measured: 0.75 pt).
+fn line_of(sp: &Node) -> (Option<ChartColor>, u32) {
+    let width = sp
+        .child("ln")
+        .and_then(|l| l.attr("w")?.trim().parse().ok());
+    (cf::line_color(sp), width.unwrap_or(9_525))
+}
+
+/// What a chart style part says about the lines of data points ([MS-ODRAWXML] 2.24 cs:dataPoint).
+pub(crate) fn style_line(style: &[u8], name: &str) -> Option<(Option<ChartColor>, u32)> {
+    let dom = crate::chart::parse_dom(style, name)?;
+    Some(line_of(dom.child("dataPoint")?.child("spPr")?))
 }
 
 /// Size of the title of an extended chart in hundredths of a point.
@@ -757,5 +777,52 @@ mod tests {
         );
         assert!(xml.contains("<a:rPr lang=\"en-US\" sz=\"1400\">"));
         assert!(xml.contains("gapWidth=\"0.8\""));
+    }
+
+    #[test]
+    fn lines_of_the_parts_come_from_the_series_or_the_style_part() {
+        let c = Chart {
+            plots: vec![ChartPlot {
+                kind: ChartKind::Treemap,
+                series: vec![ChartSeries::default()],
+                ..ChartPlot::default()
+            }],
+            ..Chart::default()
+        };
+        let read = |xml: &str, line: &str| {
+            let style = format!(
+                "<cs:chartStyle xmlns:cs=\"http://schemas.microsoft.com/office/drawing/2012/chartStyle\" \
+                 xmlns:a=\"{}\"><cs:dataPoint><cs:spPr>{line}</cs:spPr></cs:dataPoint></cs:chartStyle>",
+                "http://schemas.openxmlformats.org/drawingml/2006/main"
+            );
+            let rels = || {
+                vec![bo_opc::Relationship {
+                    id: "rId1".into(),
+                    rel_type: bo_opc::chart_style::REL_STYLE.into(),
+                    target: "style3.xml".into(),
+                    mode: bo_opc::TargetMode::Internal,
+                }]
+            };
+            let part = "/xl/charts/chartEx1.xml";
+            crate::chart_write::parse_styled_chart(xml.as_bytes(), part, rels, |n| {
+                (n == "/xl/charts/style3.xml").then_some(style.as_bytes())
+            })
+            .unwrap()
+            .format
+            .part_line
+        };
+        let xml = chartex_space_xml(&c);
+        let white = |w| Some((Some(ChartColor::Scheme("lt1".into())), w));
+        let fill = "<a:solidFill><a:schemeClr val=\"lt1\"/></a:solidFill></a:ln>";
+        assert_eq!(
+            read(&xml, &format!("<a:ln w=\"19050\">{fill}")),
+            white(19_050)
+        );
+        assert_eq!(read(&xml, &format!("<a:ln>{fill}")), white(9_525));
+        assert_eq!(read(&xml, ""), Some((None, 9_525)));
+        // The series' own goes before the style.
+        let own = "<cx:spPr><a:ln w=\"12700\"><a:noFill/></a:ln></cx:spPr><cx:dataId";
+        let xml = xml.replacen("<cx:dataId", own, 1);
+        assert_eq!(read(&xml, &format!("<a:ln>{fill}")), Some((None, 12_700)));
     }
 }

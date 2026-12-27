@@ -3,6 +3,7 @@
 //! all up to it. The page tools of the panel and Organize › Move Pages do the same as a drag.
 use super::{Panel, PanelRow, ReaderWindow};
 use crate::{Input, Key, Painter};
+use bo_render::Rgba;
 use std::collections::BTreeSet;
 
 /// The chosen pages of the panel, and a drag of them.
@@ -74,6 +75,20 @@ impl ReaderWindow {
     pub(crate) fn choose_thumbs31(&mut self, pages: impl IntoIterator<Item = usize>) {
         self.thumbs31.of = self.pages_of31();
         self.thumbs31.chosen = pages.into_iter().collect();
+    }
+
+    /// Whether page `i` was chosen in the panel: a band lies behind it, one page alone too.
+    pub(super) fn thumb_band37(&self, i: usize) -> bool {
+        self.thumb_picked36() && self.thumbs31.chosen.contains(&i)
+    }
+
+    /// The band behind a chosen page at `b` and its number (measured at 125 %).
+    pub(super) fn paint_thumb_band37(&self, p: &mut dyn Painter, b: [f32; 4]) {
+        let [x, y, w, h] = b;
+        let (side, top) = (self.px(12.0), self.px(4.0));
+        let r = [x - side, y - top, w + 2.0 * side, h + self.px(28.8)];
+        p.fill_rect(r[0], r[1], r[2], r[3], Rgba(112, 179, 230, 255));
+        super::fill11::dotted(p, r, Rgba(143, 76, 25, 255), 1.0);
     }
 
     /// Whether the panel shows page `i` as chosen.

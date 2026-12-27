@@ -1156,11 +1156,17 @@ fn review_tab_comments_and_sheet_protection() {
 #[test]
 fn the_status_bar_names_a_circular_reference() {
     let mut w = window();
-    put(&mut w, &[(0, 0, "1"), (0, 1, "=B1+A1")]);
-    assert_eq!(w.circular, "Circular Reference: B1");
-    assert_eq!(shown(&w, 0, 1), "0");
-    put(&mut w, &[(0, 1, "=A1")]);
-    assert_eq!(w.circular, "");
+    let mut enter = |f: &str| {
+        w.view_mut().select((0, 1), (0, 1), (0, 1));
+        type_in(&mut w, f);
+        w.handle(Input::Key(Key::Enter, Mods::default()), &Fixed);
+        (w.circular.clone(), shown(&w, 0, 1))
+    };
+    assert_eq!(
+        enter("=B1+A1"),
+        ("Circular Reference: B1".to_owned(), "0".to_owned())
+    );
+    assert_eq!(enter("=5"), (String::new(), "5".to_owned()));
 }
 
 #[test]
@@ -3165,22 +3171,22 @@ fn tab_then_enter_returns_to_the_first_column_and_enter_direction_is_an_option()
     }
     assert_eq!(w.view().active(), (0, 4));
     type_in(&mut w, "d");
-    key(&mut w, Key::Enter);
+    w.handle(Input::Key(Key::Enter, Mods::default()), &Fixed);
     // Measured on the reference: Tab, Tab, …, Enter goes to the next row of the first column.
     assert_eq!(w.view().active(), (1, 1));
     assert_eq!(shown(&w, 0, 3), "c");
     // An arrow ends the run: Enter then goes straight down.
     key(&mut w, Key::Tab);
     key(&mut w, Key::Right);
-    key(&mut w, Key::Enter);
+    w.handle(Input::Key(Key::Enter, Mods::default()), &Fixed);
     assert_eq!(w.view().active(), (2, 3));
     // "After pressing Enter, move selection": right, or not at all.
     w.view_mut().set_enter_move(Some((0, 1)));
-    key(&mut w, Key::Enter);
+    w.handle(Input::Key(Key::Enter, Mods::default()), &Fixed);
     assert_eq!(w.view().active(), (2, 4));
     w.view_mut().set_enter_move(None);
     type_in(&mut w, "5");
-    key(&mut w, Key::Enter);
+    w.handle(Input::Key(Key::Enter, Mods::default()), &Fixed);
     assert_eq!(w.view().active(), (2, 4));
     assert_eq!(shown(&w, 2, 4), "5");
     // Each entry is one undo step, as the reference.
@@ -4010,4 +4016,182 @@ fn copied_cells_stay_when_another_sheet_is_shown() {
     assert!(w.paste(None));
     let cell = w.view().engine().cell(1, 0, 1).expect("B1");
     assert_eq!(cell.input, "=A1*3");
+}
+
+/// Drags from one cell to another, with Ctrl held or not.
+fn mark(w: &mut SheetWindow, from: (u32, u32), to: (u32, u32), ctrl: bool) {
+    let (a, b) = (cell_xy(w, from.0, from.1), cell_xy(w, to.0, to.1));
+    w.view_mut().set_mouse_ctrl(ctrl);
+    press(w, a, 1);
+    if from != to {
+        w.handle(Input::Drag { x: b.0, y: b.1 }, &Fixed);
+    }
+    release(w, b);
+    w.view_mut().set_mouse_ctrl(false);
+}
+
+#[test]
+fn ctrl_adds_ranges_to_the_selection() {
+    let mut w = window();
+    put(
+        &mut w,
+        &[
+            (0, 0, "1"),
+            (1, 0, "2"),
+            (0, 1, "10"),
+            (0, 2, "100"),
+            (1, 2, "200"),
+        ],
+    );
+    mark(&mut w, (0, 0), (1, 0), false);
+    mark(&mut w, (0, 2), (1, 2), true);
+    assert_eq!(w.view().all_ranges(), vec![(0, 2, 1, 2), (0, 0, 1, 0)]);
+    assert_eq!(w.view().active(), (0, 2));
+    let sum = w.view().stats().sum;
+    assert!((sum - 303.0).abs() < 1e-9, "the sum of both: {sum}");
+    // A format goes to both, in one step; the column between stays.
+    let before = w.view().engine().history_len();
+    assert!(w.action("format.bold", &Fixed));
+    assert_eq!(w.view().engine().history_len(), before + 1);
+    let bold = |w: &mut SheetWindow, r: u32, c: u32| {
+        let cmd = serde_json::json!({ "cmd": "formatState", "row": r, "col": c });
+        w.view_mut().query(cmd).expect("format")["bold"] == true
+    };
+    let seen = [(0, 0), (1, 0), (0, 1), (0, 2), (1, 2)].map(|(r, c)| bold(&mut w, r, c));
+    assert_eq!(seen, [true, true, false, true, true]);
+    // Both are copied side by side.
+    assert!(w.action("edit.copy", &Fixed));
+    mark(&mut w, (5, 0), (5, 0), false);
+    assert_eq!(w.view().all_ranges().len(), 1, "a plain press starts again");
+    assert!(w.view_mut().paste(None, ""));
+    let got = [(5, 0), (6, 0), (5, 1), (6, 1)].map(|(r, c)| input(&w, r, c));
+    assert_eq!(got, ["1", "2", "100", "200"]);
+}
+
+#[test]
+fn several_ranges_are_cleared_and_walked_through() {
+    let mut w = window();
+    put(
+        &mut w,
+        &[(0, 0, "1"), (1, 0, "2"), (0, 1, "3"), (3, 2, "4")],
+    );
+    mark(&mut w, (0, 0), (1, 0), false);
+    mark(&mut w, (3, 2), (3, 2), true);
+    assert_eq!(w.view().active(), (3, 2));
+    w.handle(Input::Key(Key::Enter, Mods::default()), &Fixed);
+    assert_eq!(w.view().active(), (0, 0));
+    w.handle(Input::Key(Key::Enter, Mods::default()), &Fixed);
+    w.handle(Input::Key(Key::Enter, Mods::default()), &Fixed);
+    assert_eq!(w.view().active(), (3, 2));
+    assert_eq!(w.view().all_ranges().len(), 2);
+    w.handle(Input::Key(Key::Delete, Mods::default()), &Fixed);
+    let got = [(0, 0), (1, 0), (0, 1), (3, 2)].map(|(r, c)| input(&w, r, c));
+    assert_eq!(got, ["", "", "3", ""]);
+    assert!(w.view_mut().undo());
+    assert_eq!(input(&w, 0, 0), "1");
+    assert_eq!(input(&w, 3, 2), "4");
+}
+
+#[test]
+fn ranges_that_do_not_fit_are_refused_in_words() {
+    let mut w = window();
+    put(&mut w, &[(0, 0, "1"), (3, 2, "4"), (4, 2, "5")]);
+    mark(&mut w, (0, 0), (0, 0), false);
+    mark(&mut w, (3, 2), (4, 2), true);
+    assert_eq!(w.view_mut().copy(false), "");
+    let said = w.view_mut().take_error().expect("a reason");
+    assert!(said.contains("separate ranges"), "{said}");
+    assert!(!w.view_mut().run(serde_json::json!({
+        "cmd": "shiftCells", "range": { "r0": 3, "c0": 2, "r1": 4, "c1": 2 },
+        "down": true, "insert": false })));
+    assert_eq!(input(&w, 3, 2), "4");
+    // Cut moves one range only.
+    mark(&mut w, (3, 2), (3, 2), false);
+    mark(&mut w, (3, 0), (3, 0), true);
+    assert_eq!(w.view_mut().copy(true), "");
+    assert_eq!(input(&w, 3, 2), "4");
+}
+
+#[test]
+fn ctrl_takes_cells_out_of_the_selection() {
+    let mut w = window();
+    mark(&mut w, (1, 0), (4, 2), false);
+    mark(&mut w, (2, 1), (2, 1), true);
+    let mut left = w.view().all_ranges();
+    left.sort_unstable();
+    assert_eq!(
+        left,
+        [(1, 0, 1, 2), (2, 0, 2, 0), (2, 2, 2, 2), (3, 0, 4, 2)]
+    );
+    // Dragged over: a whole piece goes, and a part of another.
+    mark(&mut w, (3, 0), (4, 1), true);
+    let mut left = w.view().all_ranges();
+    left.sort_unstable();
+    assert_eq!(
+        left,
+        [(1, 0, 1, 2), (2, 0, 2, 0), (2, 2, 2, 2), (3, 2, 4, 2)]
+    );
+    // The active cell is a selected one.
+    let (r, c) = w.view().active();
+    let holds = |b: &(u32, u32, u32, u32)| (b.0..=b.2).contains(&r) && (b.1..=b.3).contains(&c);
+    assert!(left.iter().any(holds));
+    // The last cell stays.
+    mark(&mut w, (6, 1), (6, 1), false);
+    mark(&mut w, (6, 1), (6, 1), true);
+    assert_eq!(w.view().all_ranges(), [(6, 1, 6, 1)]);
+}
+
+#[test]
+fn columns_of_all_ranges_get_the_same_width() {
+    let mut w = window();
+    let widths = |w: &SheetWindow| {
+        let cols = w.view().cols_for_test();
+        [0, 1, 2, 3].map(|c| {
+            let col = cols.iter().find(|s| s.0 == c).expect("column shown");
+            (col.2 - col.1).round()
+        })
+    };
+    // The letters above the first row.
+    let header = |w: &SheetWindow, c: u32| {
+        let top = w.view().frame_for_test()[1];
+        let y = f32::midpoint(top, w.view().rows_for_test()[0].1);
+        let cols = w.view().cols_for_test();
+        let col = *cols.iter().find(|s| s.0 == c).expect("column shown");
+        ((f32::midpoint(col.1, col.2), y), (col.2, y))
+    };
+    let was = widths(&w);
+    for (c, ctrl) in [(0, false), (2, true)] {
+        w.view_mut().set_mouse_ctrl(ctrl);
+        let at = header(&w, c).0;
+        press(&mut w, at, 1);
+        release(&mut w, at);
+    }
+    w.view_mut().set_mouse_ctrl(false);
+    assert_eq!(w.view().all_ranges().len(), 2);
+    // The edge of one selected column sets all selected ones, as one step.
+    let steps = w.view().engine().history_len();
+    let edge = header(&w, 2).1;
+    press(&mut w, edge, 1);
+    release(&mut w, (edge.0 + 30.0, edge.1));
+    assert_eq!(w.view().engine().history_len(), steps + 1);
+    let now = widths(&w);
+    assert!(now[0] > was[0] + 20.0, "{was:?} {now:?}");
+    assert!((now[0] - now[2]).abs() < 1.5, "{now:?}");
+    let same = |a: f32, b: f32| (a - b).abs() < 0.5;
+    assert!(same(now[1], was[1]) && same(now[3], was[3]), "{now:?}");
+    // One that is not selected goes alone.
+    let edge = header(&w, 1).1;
+    press(&mut w, edge, 1);
+    release(&mut w, (edge.0 + 50.0, edge.1));
+    let last = widths(&w);
+    assert!(last[1] > was[1] + 40.0, "{last:?}");
+    assert!(same(last[0], now[0]) && same(last[2], now[2]), "{last:?}");
+    // The command does the columns of both ranges.
+    put(&mut w, &[(0, 0, "7"), (0, 2, "7")]);
+    mark(&mut w, (0, 0), (0, 0), false);
+    mark(&mut w, (0, 2), (0, 2), true);
+    assert!(w.action("cells.autofitCol", &Fixed));
+    let fit = widths(&w);
+    assert!(fit[0] < now[0] && fit[2] < now[2], "{fit:?}");
+    assert!(same(fit[1], last[1]), "{fit:?}");
 }

@@ -4756,6 +4756,8 @@ fn new_chart_types_round_trip() {
                 "writer-chartex-format" => {
                     let mut want = a.format.clone();
                     want.palette.clear();
+                    // The line around the parts of a tree comes from the style part now there.
+                    want.part_line.clone_from(&b.format.part_line);
                     assert_eq!(b.format, want, "{ctx}");
                     let (sa, sb) = (&a.plots[0].series[0], &b.plots[0].series[0]);
                     assert_eq!(sb.point_fills, sa.point_fills, "{ctx}");

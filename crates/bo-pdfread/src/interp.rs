@@ -366,6 +366,8 @@ pub(crate) struct Interp<'s, 'a> {
     /// Open marked content: where its characters start, its `/MCID`, whether an artifact.
     spans: Vec<(usize, Option<i64>, bool)>,
     hidden_depth: u32,
+    /// The groups that hide the marked content open now.
+    veils: Vec<Option<ObjectId>>,
     /// Form XObjects being run (cycle guard).
     forms: Vec<ObjectId>,
     inline_count: u32,
@@ -413,6 +415,7 @@ impl<'s, 'a> Interp<'s, 'a> {
             bo_marks: Vec::new(),
             spans: Vec::new(),
             hidden_depth: 0,
+            veils: Vec::new(),
             forms: Vec::new(),
             inline_count: 0,
             page,
@@ -1138,9 +1141,13 @@ impl<'s, 'a> Interp<'s, 'a> {
             }
             // Optional content.
             b"BDC" | b"BMC" => {
-                let hide = op.name == b"BDC"
-                    && matches!(a.first(), Some(Object::Name(t)) if t == b"OC")
-                    && self.oc_hidden(a.get(1));
+                let oc =
+                    op.name == b"BDC" && matches!(a.first(), Some(Object::Name(t)) if t == b"OC");
+                let veil = (oc.then(|| self.oc_veil(a.get(1)))).flatten();
+                let hide = veil.is_some();
+                if let Some(group) = veil {
+                    self.veils.push(group);
+                }
                 self.marked.push(hide);
                 if hide {
                     self.hidden_depth += 1;
@@ -1174,9 +1181,7 @@ impl<'s, 'a> Interp<'s, 'a> {
                         self.out.artifacts.push((start, end));
                     }
                 }
-                if self.marked.pop() == Some(true) {
-                    self.hidden_depth = self.hidden_depth.saturating_sub(1);
-                }
+                self.unmark();
             }
             _ => {}
         }
@@ -1196,16 +1201,36 @@ impl<'s, 'a> Interp<'s, 'a> {
         o.as_dict().ok()?.get(b"MCID").ok()?.as_i64().ok()
     }
 
-    fn oc_hidden(&self, prop: Option<&Object>) -> bool {
-        let obj = match prop {
-            Some(Object::Name(n)) => match self.resource(b"Properties", n) {
-                Some(o) => o,
-                None => return false,
-            },
-            Some(o) => o.clone(),
-            None => return false,
+    /// The end of marked content.
+    fn unmark(&mut self) {
+        if self.marked.pop() == Some(true) {
+            self.hidden_depth = self.hidden_depth.saturating_sub(1);
+            self.veils.pop();
+        }
+    }
+
+    /// When `prop` hides the content marked with it: the group to turn on to see it, if one
+    /// would do.
+    #[allow(clippy::option_option)]
+    fn oc_veil(&self, prop: Option<&Object>) -> Option<Option<ObjectId>> {
+        let obj = match prop? {
+            Object::Name(n) => self.resource(b"Properties", n)?,
+            o => o.clone(),
         };
-        self.ocg_off(&obj)
+        if !self.ocg_off(&obj) {
+            return None;
+        }
+        let off = |o: &Object| {
+            let id = o.as_reference().ok()?;
+            self.sh.hidden.contains(&id).then_some(id)
+        };
+        Some(off(&obj).or_else(|| {
+            let d = crate::resolve(self.doc(), &obj).as_dict().ok()?;
+            match crate::resolve(self.doc(), d.get(b"OCGs").ok()?) {
+                Object::Array(a) => a.iter().find_map(off),
+                _ => off(d.get(b"OCGs").ok()?),
+            }
+        }))
     }
 
     fn ocg_off(&self, o: &Object) -> bool {
@@ -1445,6 +1470,7 @@ impl<'s, 'a> Interp<'s, 'a> {
                         origin: [ox, oy],
                         dir: [bx - ox, by - oy],
                         size: scale_of(trm),
+                        veil: self.veils.last().copied().flatten(),
                     });
                 }
             }
@@ -1864,9 +1890,7 @@ impl<'s, 'a> Interp<'s, 'a> {
             self.restore();
         }
         while self.marked.len() > marked {
-            if self.marked.pop() == Some(true) {
-                self.hidden_depth = self.hidden_depth.saturating_sub(1);
-            }
+            self.unmark();
         }
         self.depth -= 1;
         if res.is_some() {

@@ -372,3 +372,142 @@ fn an_equation_in_a_line_of_text_hands_the_caret_back() {
     );
     assert!(a < m && m < b);
 }
+
+/// In the header row of a table an equation has the text colour of the table style, as the letters
+/// beside it (§20.1.4.2.30 tcTxStyle).
+#[test]
+fn an_equation_takes_the_text_colour_of_the_table_style() {
+    let mut e = deck();
+    let r = run(&mut e, &json!({"cmd": "insertTable", "rows": 2, "cols": 2}));
+    let id = r["selection"][0]["id"].as_u64().unwrap();
+    let at = |n: u32| json!({"cmd": "textSelect", "id": id, "start": n, "end": n, "cell": [0, 0]});
+    run(&mut e, &at(0));
+    run(&mut e, &json!({"cmd": "setCellText", "text": "so"}));
+    run(&mut e, &at(2));
+    run(&mut e, &json!({"cmd": "mathNew"}));
+    type_keys(&mut e, "x");
+    let colors: Vec<_> = (e.refresh_slide(0).unwrap().commands.clone().into_iter())
+        .filter_map(|c| match c {
+            bo_render::Command::Glyphs { text, color, .. } => Some((text, color)),
+            _ => None,
+        })
+        .collect();
+    let text = colors.iter().find(|(t, _)| t == "so").unwrap().1;
+    let letter = |t: &str| t.contains('x') || t.contains('𝑥');
+    // The deck has equations of its own; the table is in front of them.
+    let math = colors.iter().rfind(|(t, _)| letter(t)).unwrap().1;
+    assert_ne!(text, bo_render::Rgba(0, 0, 0, 255), "a coloured header");
+    assert_eq!(math, text, "{colors:?}");
+}
+
+/// An equation is typed in a table cell, stands in the file with a readable fallback and comes back.
+#[test]
+fn an_equation_is_typed_in_a_table_cell() {
+    let mut e = deck();
+    let r = run(&mut e, &json!({"cmd": "insertTable", "rows": 2, "cols": 2}));
+    let id = r["selection"][0]["id"].as_u64().unwrap();
+    let height = r["selection"][0]["rect"]["h"].as_f64().unwrap();
+    let cell =
+        |c: usize| json!({"cmd": "textSelect", "id": id, "start": 0, "end": 0, "cell": [1, c]});
+    run(&mut e, &cell(1));
+    run(&mut e, &json!({"cmd": "setCellText", "text": "so "}));
+    run(
+        &mut e,
+        &json!({"cmd": "textSelect", "id": id, "start": 3, "end": 3, "cell": [1, 1]}),
+    );
+    let plain = drawn(&mut e);
+    let r = run(&mut e, &json!({"cmd": "mathNew"}));
+    assert_eq!(r["math"]["cell"], json!([1, 1]));
+    assert_eq!(
+        r["selection"].as_array().unwrap().len(),
+        1,
+        "no box of its own"
+    );
+    assert_eq!(r["selection"][0]["equation"], true);
+    // Its zone lies in the cell: the lower right quarter of the table.
+    let (zone, frame) = (&r["math"]["zone"], &r["selection"][0]["rect"]);
+    for k in ["cx", "cy"] {
+        assert!(zone[k].as_f64() > frame[k].as_f64(), "{zone} {frame}");
+    }
+    let r = type_keys(&mut e, "(a+b)/(c/d) ");
+    assert_eq!(r["math"]["cell"], json!([1, 1]));
+    assert!(r["selection"][0]["rect"]["h"].as_f64().unwrap() > height);
+    assert_ne!(drawn(&mut e), plain);
+    let q = run(&mut e, &json!({"cmd": "equation"}));
+    assert_eq!(q["equation"]["items"][0]["linear"], "(a+b)/(c/d)");
+
+    // Out of the equation: the caret is in the text of the cell.
+    let r = run(&mut e, &json!({"cmd": "mathMove", "motion": "end"}));
+    assert!(r["math"].is_object());
+    let r = run(&mut e, &json!({"cmd": "mathMove", "motion": "right"}));
+    assert!(r["math"].is_null(), "{}", r["math"]);
+    assert_eq!(r["textEdit"]["cell"], json!([1, 1]));
+
+    // A click on it puts the caret back, one into another cell does not.
+    let at = |k: &str| zone[k].as_f64().unwrap();
+    let click = |x: f64, y: f64| json!({"cmd": "mathEnter", "id": id, "at": [x, y]});
+    run(&mut e, &json!({"cmd": "textExit"}));
+    let r = run(&mut e, &click(at("cx") + 4.0, at("cy")));
+    assert_eq!(r["math"]["cell"], json!([1, 1]));
+    run(&mut e, &json!({"cmd": "mathMove", "motion": "exit"}));
+    let r = run(
+        &mut e,
+        &click(frame["cx"].as_f64().unwrap() - 20.0, at("cy")),
+    );
+    assert!(r["math"].is_null());
+
+    let xml = slide_xml(&e);
+    let at = xml
+        .find("<mc:Choice xmlns:a14")
+        .map(|_| xml.find("<p:graphicFrame>").unwrap());
+    let choice = &xml[at.unwrap()..];
+    let (choice, fallback) = choice.split_once("<mc:Fallback>").unwrap();
+    assert!(choice.contains("<a14:m><m:oMath"), "{choice}");
+    assert!(fallback.contains("<a:t>(a+b)/(c/d)</a:t>"), "{fallback}");
+    let mut again = Engine::with_bundled_fonts();
+    again.open(&e.save_pptx().unwrap(), "t.pptx").unwrap();
+    assert_eq!(drawn(&mut again), drawn(&mut e));
+    assert_eq!(slide_xml(&again), xml);
+    let r = run(
+        &mut again,
+        &json!({"cmd": "mathEnter", "id": id, "at": [zone["cx"], zone["cy"]]}),
+    );
+    assert_eq!(r["math"]["cell"], json!([1, 1]));
+
+    // An empty equation goes, the table stays and its cell keeps the caret.
+    run(&mut e, &cell(0));
+    run(&mut e, &json!({"cmd": "mathNew"}));
+    let r = run(&mut e, &json!({"cmd": "mathMove", "motion": "right"}));
+    assert_eq!(r["textEdit"]["cell"], json!([1, 0]));
+    assert_eq!(
+        slide_xml(&e).matches("<a14:m>").count(),
+        xml.matches("<a14:m>").count()
+    );
+}
+
+/// "All" means every equation of the deck, in one step.
+#[test]
+fn all_equations_of_the_deck_change_their_form() {
+    let mut e = deck();
+    let r = run(&mut e, &json!({"cmd": "addSlide"}));
+    assert_eq!(r["slide"], 1);
+    run(&mut e, &json!({"cmd": "select", "ids": []}));
+    run(&mut e, &json!({"cmd": "insertEquation", "text": "p/q"}));
+    run(
+        &mut e,
+        &json!({"cmd": "mathFormat", "linear": true, "all": true}),
+    );
+    let count = |e: &Engine, n: usize, what: &str| {
+        let pkg =
+            bo_opc::Package::read(&e.save_pptx().unwrap(), &bo_opc::Limits::default()).unwrap();
+        let part = pkg.part(&format!("/ppt/slides/slide{n}.xml")).unwrap();
+        String::from_utf8(part.data.clone())
+            .unwrap()
+            .matches(what)
+            .count()
+    };
+    assert_eq!(count(&e, 1, "<m:sSup>") + count(&e, 2, "<m:f>"), 0);
+    run(&mut e, &json!({"cmd": "undo"}));
+    assert_eq!(count(&e, 1, "<m:sSup>"), 2);
+    assert_eq!(count(&e, 2, "<m:f>"), 1);
+}

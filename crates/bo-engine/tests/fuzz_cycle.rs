@@ -40,6 +40,28 @@ const BUDGET: Duration = Duration::from_secs(20);
 /// Heap an input may hold on top of what was in use before it (corpus files are < 1 MB).
 const HEAP: i64 = 768 << 20;
 
+/// The steps of the input that runs, with the time each began: a hang names them.
+static STEPS: Mutex<Vec<(String, Instant)>> = Mutex::new(Vec::new());
+
+fn step(name: &str) {
+    if let Ok(mut s) = STEPS.lock() {
+        s.push((name.to_owned(), Instant::now()));
+    }
+}
+
+fn step_times() -> String {
+    use std::fmt::Write as _;
+    let Ok(steps) = STEPS.lock() else {
+        return String::new();
+    };
+    let ends = steps.iter().skip(1).map(|s| s.1);
+    let mut out = String::new();
+    for ((name, from), to) in steps.iter().zip(ends.chain([Instant::now()])) {
+        let _ = write!(out, " {name} {:.1}", (to - *from).as_secs_f32());
+    }
+    out
+}
+
 struct Rng(u64);
 
 impl Rng {
@@ -299,9 +321,11 @@ fn cycle_doc(bytes: &[u8], name: &str) -> Result<(), String> {
 
 fn cycle_sheet(bytes: &[u8], name: &str) -> Result<(), String> {
     let mut e = SheetEngine::with_bundled_fonts();
+    step("open");
     let Ok(info) = e.open(bytes, name) else {
         return Ok(());
     };
+    step("draw");
     for sheet in 0..info.sheets.len().min(8) {
         for scroll in [0.0, 4_000.0] {
             let _ = e.render_json(&ViewRequest {
@@ -313,11 +337,14 @@ fn cycle_sheet(bytes: &[u8], name: &str) -> Result<(), String> {
             });
         }
     }
+    step("calculate");
     let _ = e.exec_json(r#"{"cmd":"calculate"}"#);
+    step("save");
     let saved = e
         .save("xlsx", 0)
         .map_err(|err| format!("does not save: {err}"))?;
     let mut again = SheetEngine::with_bundled_fonts();
+    step("reopen");
     let info2 = again
         .open(&saved, "saved.xlsx")
         .map_err(|err| format!("saved copy does not open: {err}"))?;
@@ -335,6 +362,7 @@ fn cycle_sheet(bytes: &[u8], name: &str) -> Result<(), String> {
 /// taken back before the usual cycle.
 fn cycle_shared(bytes: &[u8]) -> Result<(), String> {
     let mut e = SheetEngine::with_bundled_fonts();
+    step("open");
     if e.open(bytes, "fuzz.xlsx").is_err() {
         return Ok(());
     }
@@ -349,11 +377,15 @@ fn cycle_shared(bytes: &[u8]) -> Result<(), String> {
         format!(r#"{{"cmd":"shiftCells","sheet":0,"range":{col},"down":false,"insert":false}}"#),
         format!(r#"{{"cmd":"fillDir","sheet":0,"range":{block},"dir":"down"}}"#),
     ] {
+        step(c.split('"').nth(3).unwrap_or(""));
         let _ = e.exec_json(&c);
     }
+    step("type");
     let _ = e.set_input(0, 0, 0, "=B2+1");
+    step("save");
     e.save("xlsx", 0)
         .map_err(|err| format!("does not save after edits: {err}"))?;
+    step("undo");
     while matches!(e.undo(), Ok(true)) {}
     cycle_sheet(bytes, "fuzz.xlsx")
 }
@@ -422,6 +454,9 @@ fn cycle(bytes: &[u8], ext: &str) -> Result<(), String> {
     if ext == "shared" {
         return cycle_shared(bytes);
     }
+    if ext == "rtf" {
+        return cycle_rtf(bytes);
+    }
     if is_sheet(ext) {
         cycle_sheet(bytes, &name)
     } else {
@@ -483,7 +518,7 @@ fn watchdog(slot: Slot) {
         let Some(r) = guard.as_ref() else { continue };
         let grown = in_use() - r.heap;
         let kind = if r.since.elapsed() > BUDGET {
-            format!("hang {}", r.what)
+            format!("hang {} (seconds:{})", r.what, step_times())
         } else if grown > HEAP {
             format!("heap {} MB {}", grown >> 20, r.what)
         } else {
@@ -528,6 +563,9 @@ impl Driver {
     fn run(&mut self, what: &str, ext: &str, bytes: Vec<u8>) {
         let bytes = Arc::new(bytes);
         self.runs += 1;
+        if let Ok(mut s) = STEPS.lock() {
+            s.clear();
+        }
         if let Ok(mut s) = self.slot.lock() {
             *s = Some(Running {
                 what: what.to_owned(),
@@ -1094,6 +1132,132 @@ fn open_documents(d: &mut Driver, rng: &mut Rng, files: usize, count: usize, onl
     }
 }
 
+/// The answer of a command on `e`, or what it says instead.
+fn doc_command(e: &mut Engine, v: &serde_json::Value) -> Result<serde_json::Value, String> {
+    let answer = e.command_json(&v.to_string()).map_err(|x| x.to_string())?;
+    serde_json::from_str(&answer).map_err(|x| x.to_string())
+}
+
+/// Rich Text Format of another program is pasted twice, laid out and saved.
+fn cycle_rtf(bytes: &[u8]) -> Result<(), String> {
+    use serde_json::json;
+    let mut e = Engine::with_bundled_fonts();
+    e.new_document("target.docx").map_err(|x| x.to_string())?;
+    let rtf = base64::engine::general_purpose::STANDARD.encode(bytes);
+    step("read");
+    let forms = doc_command(&mut e, &json!({ "cmd": "clipForms", "rtf": rtf }))?;
+    let _ = doc_command(
+        &mut e,
+        &json!({ "cmd": "clipForms", "rtf": rtf, "html": "<img src=\"file:///a.png\">" }),
+    );
+    let internal = forms["clip"]["internal"].as_str().unwrap_or_default();
+    if internal.is_empty() {
+        return Ok(());
+    }
+    step("paste");
+    for _ in 0..2 {
+        doc_command(&mut e, &json!({ "cmd": "paste", "internal": internal }))?;
+    }
+    let _ = e.page_json(0);
+    step("save");
+    let saved = e
+        .save_docx()
+        .map_err(|x| format!("does not save after a paste: {x}"))?;
+    step("reopen");
+    Engine::with_bundled_fonts()
+        .open(&saved, "saved.docx")
+        .map(|_| ())
+        .map_err(|x| format!("saved paste does not open: {x}"))
+}
+
+/// Rich Text Format: whole documents of the corpus as they are copied, damaged.
+fn rich_texts(d: &mut Driver, rng: &mut Rng, files: usize, count: usize) {
+    use serde_json::json;
+    /// Words with numbers and groups that ask for much, or for what is not there.
+    const WORDS: &[&str] = &[
+        "{",
+        "}",
+        "\\",
+        "{{{{{{{{",
+        "\\bin999999999 ",
+        "\\bin-1 ",
+        "\\u-32768 ",
+        "\\uc99999 ",
+        "\\'8",
+        "\\trowd\\cellx1\\cellx-5\\cellx2147483647 ",
+        "\\intbl\\itap9\\nestcell ",
+        "\\cell\\row ",
+        "\\par\\pard ",
+        "\\fs-1\\fs99999999999 ",
+        "\\li2147483647\\ri2147483647 ",
+        "\\ls9\\ilvl9 ",
+        "\\cf99999\\f99999 ",
+        "\\ansicpg0 ",
+        "{\\pict\\pngblip\\picw2147483647\\pich2147483647 89504e47}",
+        "{\\field{\\*\\fldinst HYPERLINK \"",
+        "{\\fonttbl{\\f0 ",
+        "{\\*\\listtable{\\list\\listid1}}",
+    ];
+    const NUMBERS: &[&str] = &[
+        "0",
+        "-1",
+        "1",
+        "32767",
+        "-32768",
+        "2147483647",
+        "99999999999",
+    ];
+    let base64 = base64::engine::general_purpose::STANDARD;
+    let all = corpus(&["doc", "visual"], "docx");
+    for _ in 0..files {
+        let path = &all[rng.below(all.len())];
+        let bytes = std::fs::read(path).expect("corpus file");
+        let mut e = Engine::with_bundled_fonts();
+        if e.open(&bytes, "seed.docx").is_err() {
+            continue;
+        }
+        let _ = doc_command(&mut e, &json!({ "cmd": "selectAll" }));
+        let copied = doc_command(&mut e, &json!({ "cmd": "copy" }));
+        let forms = copied.and_then(|c| {
+            let internal = c["clip"]["internal"].as_str().unwrap_or_default();
+            doc_command(&mut e, &json!({ "cmd": "clipForms", "internal": internal }))
+        });
+        let rtf = (forms.ok())
+            .and_then(|f| base64.decode(f["clip"]["rtf"].as_str()?).ok())
+            .and_then(|b| String::from_utf8(b).ok());
+        let Some(rtf) = rtf else { continue };
+        for k in 0..count {
+            let mut t = rtf.clone();
+            for _ in 0..=rng.below(5) {
+                let at = rng.below(t.len() + 1);
+                if !t.is_char_boundary(at) {
+                    continue;
+                }
+                match rng.below(4) {
+                    0 => t.insert_str(at, &rng.pick(WORDS).repeat(1 + rng.below(3))),
+                    // The number of a control word.
+                    1 => {
+                        let from = t[at..].find(|c: char| c.is_ascii_digit());
+                        if let Some(a) = from.map(|i| at + i) {
+                            let len = t[a..].find(|c: char| !c.is_ascii_digit());
+                            let end = len.map_or(t.len(), |i| a + i);
+                            t.replace_range(a..end, rng.pick(NUMBERS));
+                        }
+                    }
+                    // Very deep groups.
+                    2 if rng.below(20) == 0 => t.insert_str(at, &"{\\b ".repeat(20_000)),
+                    _ => mutate_text(rng, &mut t),
+                }
+            }
+            d.run(
+                &format!("{} rtf #{k}", path.display()),
+                "rtf",
+                t.into_bytes(),
+            );
+        }
+    }
+}
+
 /// Text formats: seeds saved from the corpus, mutated as text.
 fn texts(d: &mut Driver, rng: &mut Rng, count: usize) {
     let mut seeds: Vec<(&str, Vec<u8>)> = Vec::new();
@@ -1279,6 +1443,10 @@ fn damaged_files_open_lay_out_save_and_reopen() {
                 binaries(d, rng, ext, if long { 40 } else { 2 });
             }
         }
+        if on("rtf") {
+            let (files, count) = if long { (10, 10) } else { (3, 3) };
+            rich_texts(d, rng, files, count);
+        }
         if on("text") {
             texts(d, rng, if long { 20 } else { 1 });
         }
@@ -1291,7 +1459,9 @@ fn soak_each(kinds: &[&str], seconds: u64) {
     let mut bad = 0;
     for kind in kinds {
         let start = Instant::now();
-        let mut seed = 0x51ED_2701_u64;
+        // Other files on every run; a line with a failure names the seed.
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+        let mut seed = now.map_or(0x51ED_2701, |t| t.as_secs()) | 1;
         while start.elapsed().as_secs() + 20 < seconds {
             let left = seconds - start.elapsed().as_secs();
             let out = std::process::Command::new(std::env::current_exe().expect("this program"))
@@ -1328,7 +1498,7 @@ fn soak_each(kinds: &[&str], seconds: u64) {
 #[test]
 #[ignore = "takes half an hour"]
 fn soak_documents() {
-    soak_each(&["odf", "doc", "docx", "text"], 480);
+    soak_each(&["odf", "doc", "docx", "rtf", "text"], 480);
 }
 
 #[test]

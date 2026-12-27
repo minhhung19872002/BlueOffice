@@ -10,7 +10,7 @@
 //! `fo:text-align`) and slide backgrounds.
 
 use crate::dom::{self, Element, Node};
-use crate::ns::{DRAW, FO, OFFICE, PRESENTATION, STYLE, SVG, TABLE, TEXT};
+use crate::ns::{BO, DRAW, FO, OFFICE, PRESENTATION, STYLE, SVG, TABLE, TEXT};
 use crate::package::OdfPackage;
 use crate::units::parse_length;
 use crate::{OdfError, Result, MIME_ODP};
@@ -18,6 +18,9 @@ use std::collections::HashMap;
 
 const XLINK: &str = "http://www.w3.org/1999/xlink";
 const SCRIPT: &str = "urn:oasis:names:tc:opendocument:xmlns:script:1.0";
+const MATHML: &str = "http://www.w3.org/1998/Math/MathML";
+/// `officeooo`: where LibreOffice has the comments of slides, which ODF 1.3 gives no place.
+pub(crate) const OFFICE_EXT: &str = "http://openoffice.org/2009/office";
 /// Shapes kept per slide.
 const MAX_SHAPES: usize = 4096;
 /// Style inheritance followed at most this deep.
@@ -100,6 +103,25 @@ pub struct OdpSlide {
     pub hide_master_shapes: bool,
     /// Picture that fills the background.
     pub background_picture: Option<OdpFillPicture>,
+    /// Comments (§14.1 `office:annotation`); a reply follows what it answers.
+    pub comments: Vec<OdpComment>,
+}
+
+/// A comment on a slide.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OdpComment {
+    /// `dc:creator`.
+    pub author: String,
+    /// `dc:date`.
+    pub date: String,
+    /// Its paragraphs, a line each.
+    pub text: String,
+    /// Where it is on the slide in EMU (`svg:x`, `svg:y`).
+    pub pos: Option<(i64, i64)>,
+    /// It answers the last one that is no reply (`bo:reply`: the format has no threads).
+    pub reply: bool,
+    /// The thread is settled (`bo:resolved`).
+    pub resolved: bool,
 }
 
 /// A slide transition (ODF §16.?: the transition attributes of a drawing-page style,
@@ -262,6 +284,16 @@ pub enum Paint {
 /// A shape, in EMU.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct OdpShape {
+    /// `draw:name`.
+    pub name: String,
+    /// Title and description for people who do not see it (§10.3.17 `svg:title`, §10.3.18
+    /// `svg:desc`).
+    pub alt: [String; 2],
+    /// Columns of the text and the space between them in EMU (§17.12 `style:columns`).
+    pub columns: Option<(u32, i64)>,
+    /// The formula in the frame (§10.4.6 `draw:object`), a MathML document; `image` is what
+    /// programs show that do not know it.
+    pub math: Option<String>,
     /// DrawingML preset geometry name (ECMA-376 §20.1.10.56).
     pub geometry: String,
     /// `presentation:class` of a placeholder frame.
@@ -317,6 +349,11 @@ pub struct OdpShape {
     /// Where the text stands in `path` (§19.227 `draw:text-areas`): left, top, right, bottom in
     /// EMU; `None`: the whole box.
     pub text_area: Option<[i64; 4]>,
+    /// Adjust values of a preset (ECMA-376 Part 1, §20.1.9.5 avLst): ODF has none for them, so
+    /// they stand beside the outline in attributes of our own.
+    pub adjust: Vec<(String, i64)>,
+    /// A placeholder to be filled in (§19.401 `presentation:placeholder`).
+    pub vacant: bool,
     /// The groups around the shape (§10.3.15 `draw:g`), outermost first, by a number of their
     /// own on the slide. The shapes of a group follow each other.
     pub group: Vec<u32>,
@@ -658,6 +695,17 @@ pub struct OdpRun {
     pub shadow: Option<(i64, i64, i64, String)>,
     /// The run stands for this; `text` is what it shows.
     pub field: Option<OdpField>,
+    /// `single` or `double` line through the text (`style:text-line-through-style`, `-type`).
+    pub strike: Option<String>,
+    /// Colour behind the text (`fo:background-color`), `RRGGBB`.
+    pub highlight: Option<String>,
+    /// `small` (`fo:font-variant`) or `all` (`fo:text-transform`) capitals.
+    pub caps: Option<String>,
+    /// Space between the characters in hundredths of a point (`fo:letter-spacing`).
+    pub spacing: i32,
+    /// The run is an equation, `text` its linear form: Office Math in `bo:omml`, which other
+    /// programs pass over.
+    pub omml: Option<String>,
 }
 
 /// Fields of a slide.
@@ -701,6 +749,12 @@ struct Props {
     size: Option<u32>,
     color: Option<String>,
     font: Option<String>,
+    /// Line through the text, colour behind it and capitals; empty: explicitly none.
+    strike: Option<String>,
+    highlight: Option<String>,
+    caps: Option<String>,
+    letter_spacing: Option<i32>,
+    columns: Option<(u32, i64)>,
     align: Option<String>,
     anchor: Option<String>,
     margin_left: Option<i64>,
@@ -813,6 +867,11 @@ impl Props {
             size: self.size.or(base.size),
             color: self.color.clone().or_else(|| base.color.clone()),
             font: self.font.clone().or_else(|| base.font.clone()),
+            strike: self.strike.clone().or_else(|| base.strike.clone()),
+            highlight: self.highlight.clone().or_else(|| base.highlight.clone()),
+            caps: self.caps.clone().or_else(|| base.caps.clone()),
+            letter_spacing: self.letter_spacing.or(base.letter_spacing),
+            columns: self.columns.or(base.columns),
             align: self.align.clone().or_else(|| base.align.clone()),
             anchor: self.anchor.clone().or_else(|| base.anchor.clone()),
             margin_left: self.margin_left.or(base.margin_left),
@@ -1148,6 +1207,11 @@ impl Styles {
                     .and_then(|v| v.trim().strip_suffix('%')?.trim().parse::<f64>().ok())
                     .map(|v| (v.clamp(0.0, 100.0) * 1000.0).round() as i32);
                 p.no_wrap = e.attr(FO, "wrap-option").map(|v| v == "no-wrap");
+                p.columns = e.child(STYLE, "columns").and_then(|c| {
+                    let n = c.attr(FO, "column-count")?.trim().parse::<u32>().ok()?;
+                    let gap = emu(c.attr(FO, "column-gap")).unwrap_or(0);
+                    Some((n.clamp(1, 16), gap.max(0)))
+                });
                 p.clip = e.attr(FO, "clip").map(str::to_owned);
                 p.stroke = match e.attr(DRAW, "stroke") {
                     Some("none") => Paint::None,
@@ -1292,6 +1356,34 @@ impl Styles {
                     // ECMA-376 Part 1, §20.1.10.72 ST_TextFontSize: at most 4000 pt.
                     .map(|tw| tw.min(80_000) * 5);
                 p.color = e.attr(FO, "color").and_then(hex);
+                p.strike = match e.attr(STYLE, "text-line-through-style") {
+                    Some("none") => Some(String::new()),
+                    Some(_) => Some(
+                        match e.attr(STYLE, "text-line-through-type") {
+                            Some("none") => "",
+                            Some("double") => "double",
+                            _ => "single",
+                        }
+                        .into(),
+                    ),
+                    None => None,
+                };
+                p.highlight = e
+                    .attr(FO, "background-color")
+                    .map(|c| hex(c).unwrap_or_default());
+                p.caps = match (e.attr(FO, "text-transform"), e.attr(FO, "font-variant")) {
+                    (Some("uppercase"), _) => Some("all".into()),
+                    (_, Some("small-caps")) => Some("small".into()),
+                    (None, None) => None,
+                    _ => Some(String::new()),
+                };
+                p.letter_spacing = e.attr(FO, "letter-spacing").and_then(|v| {
+                    if v == "normal" {
+                        return Some(0);
+                    }
+                    // A point is 12 700 EMU.
+                    i32::try_from(emu(Some(v))? / 127).ok()
+                });
                 p.text_shadow = e.attr(FO, "text-shadow").map(text_shadow);
                 // §20.384 text-position: how far, then the size of the characters.
                 p.position = e.attr(STYLE, "text-position").and_then(|v| {
@@ -1360,6 +1452,26 @@ impl Styles {
         }
         out
     }
+}
+
+/// The preset and its adjust values that the writer put beside the outline.
+fn own_preset(geo: &Element) -> Option<(String, Vec<(String, i64)>)> {
+    let word = |s: &str| {
+        (1..40).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    };
+    let name = geo.attr(BO, "preset").filter(|n| word(n))?;
+    if matches!(name, "table" | "chart" | "line") {
+        return None;
+    }
+    let adjust = geo.attr(BO, "adjust").unwrap_or_default();
+    let adjust = adjust
+        .split_ascii_whitespace()
+        .filter_map(|p| {
+            let (n, v) = p.split_once('=')?;
+            Some((n.to_owned(), v.parse().ok()?)).filter(|_| word(n))
+        })
+        .collect();
+    Some((name.to_owned(), adjust))
 }
 
 /// DrawingML preset for an enhanced-geometry `draw:type` (ODF §19.145).
@@ -1483,6 +1595,14 @@ impl Ctx<'_> {
             "gif"
         } else if data.starts_with(b"BM") {
             "bmp"
+        } else if data.starts_with(b"II*\0") || data.starts_with(b"MM\0*") {
+            "tiff"
+        } else if data.get(40..44) == Some(b" EMF") {
+            // [MS-EMF] 2.3.4.2 EMR_HEADER: its signature.
+            "emf"
+        } else if data.starts_with(&[0xD7, 0xCD, 0xC6, 0x9A]) {
+            // [MS-WMF] 2.3.2.3 META_PLACEABLE.
+            "wmf"
         } else {
             return None;
         };
@@ -1492,6 +1612,19 @@ impl Ctx<'_> {
     fn fill_picture(&self, p: &Props) -> Option<OdpFillPicture> {
         let (href, tile) = p.picture.as_ref()?;
         Some((self.picture(href)?, *tile))
+    }
+
+    /// The formula of a `draw:object` (§14.5 `math:math`), as the MathML document it is.
+    fn formula(&self, o: &Element) -> Option<String> {
+        let dir = o
+            .attr(XLINK, "href")?
+            .trim_start_matches("./")
+            .trim_end_matches('/');
+        let part = format!("{dir}/content.xml");
+        let data = self.pkg.file(&part)?;
+        let root = dom::parse(data, &part).ok()?;
+        (root.ns == MATHML && root.name == "math")
+            .then(|| String::from_utf8_lossy(data).into_owned())
     }
 
     /// The chart of a `draw:object`: the document in the package it names.
@@ -1621,6 +1754,14 @@ impl Ctx<'_> {
                 }
                 Node::Element(e) if e.is(TEXT, "span") => {
                     let p = self.styles.resolve(e.attr(TEXT, "style-name")).over(base);
+                    if let Some(m) = e.attr(crate::ns::BO, "omml") {
+                        out.push(OdpRun {
+                            text: plain_text(e),
+                            omml: Some(m.to_owned()),
+                            ..run_of(&p)
+                        });
+                        continue;
+                    }
                     self.runs(e, &p, out, depth + 1);
                 }
                 Node::Element(e) if e.is(TEXT, "s") => {
@@ -1940,6 +2081,10 @@ impl Ctx<'_> {
             .over(&self.styles.resolve(e.attr(DRAW, "style-name")));
         let mut s = OdpShape {
             class: e.attr(PRESENTATION, "class").map(str::to_owned),
+            vacant: e.attr(PRESENTATION, "placeholder") == Some("true"),
+            name: e.attr(DRAW, "name").unwrap_or_default().to_owned(),
+            alt: ["title", "desc"].map(|n| e.child(SVG, n).map(plain_text).unwrap_or_default()),
+            columns: style.columns.filter(|(n, _)| *n > 1),
             fill: style.fill.clone(),
             stroke: style.stroke.clone(),
             stroke_width: style.stroke_width,
@@ -2023,6 +2168,9 @@ impl Ctx<'_> {
                 s.flip_v = geo.and_then(|g| g.attr(DRAW, "mirror-vertical")) == Some("true");
                 let kind = geo.and_then(|g| g.attr(DRAW, "type"));
                 s.geometry = preset_of(kind.unwrap_or("rectangle")).into();
+                if let Some((name, adjust)) = geo.and_then(own_preset) {
+                    (s.geometry, s.adjust) = (name, adjust);
+                } else
                 // A free outline: no shape type of its own, or one this reader has no preset for.
                 if kind.is_none_or(|k| k == "non-primitive" || s.geometry == "rect") {
                     let own = geo.and_then(|g| crate::odp_geom::outline(g, cx, cy));
@@ -2045,6 +2193,8 @@ impl Ctx<'_> {
                 } else if let Some(c) = e.child(DRAW, "object").and_then(|o| self.chart(o)) {
                     s.geometry = "chart".into();
                     s.chart = Some(c);
+                } else if let Some(m) = e.child(DRAW, "object").and_then(|o| self.formula(o)) {
+                    s.math = Some(m);
                 } else if let Some(img) = e.child(DRAW, "image") {
                     if let Some(href) = img.attr(XLINK, "href") {
                         s.image = self.picture(href);
@@ -2099,12 +2249,53 @@ impl Ctx<'_> {
             && s.image.is_none()
             && s.table.is_none()
             && s.chart.is_none()
+            && s.math.is_none()
             && s.paragraphs.is_empty()
             && s.class.is_none()
         {
             return None;
         }
         Some(s)
+    }
+}
+
+/// All text in an element.
+fn plain_text(e: &Element) -> String {
+    fn add(e: &Element, out: &mut String, depth: usize) {
+        for n in &e.children {
+            match n {
+                Node::Text(t) => out.push_str(t),
+                Node::Element(e) if e.is(TEXT, "s") => {
+                    let c = e.attr(TEXT, "c").and_then(|c| c.parse().ok());
+                    out.push_str(&" ".repeat(c.unwrap_or(1usize).clamp(1, 1000)));
+                }
+                Node::Element(e) if e.is(TEXT, "tab") => out.push('\t'),
+                Node::Element(e) if depth < dom::MAX_DEPTH => add(e, out, depth + 1),
+                Node::Element(_) => {}
+            }
+        }
+    }
+    let mut out = String::new();
+    add(e, &mut out, 0);
+    out
+}
+
+/// §14.1 `office:annotation` of a page.
+fn comment(e: &Element) -> OdpComment {
+    use crate::ns::{BO, DC};
+    let of = |name: &str| e.child(DC, name).map(plain_text).unwrap_or_default();
+    let lines: Vec<String> = e
+        .elements()
+        .filter(|p| p.ns == TEXT)
+        .map(plain_text)
+        .collect();
+    OdpComment {
+        author: of("creator"),
+        date: of("date"),
+        text: lines.join("\n"),
+        pos: emu(e.attr(SVG, "x")).zip(emu(e.attr(SVG, "y"))),
+        reply: e.attr(BO, "reply") == Some("true"),
+        resolved: e.attr(BO, "resolved") == Some("true"),
     }
 }
 
@@ -2235,6 +2426,11 @@ fn run_of(p: &Props) -> OdpRun {
         position: p.position.unwrap_or(0),
         shadow: p.text_shadow.clone().flatten(),
         field: None,
+        strike: p.strike.clone().filter(|v| !v.is_empty()),
+        highlight: p.highlight.clone().filter(|v| !v.is_empty()),
+        caps: p.caps.clone().filter(|v| !v.is_empty()),
+        spacing: p.letter_spacing.unwrap_or(0),
+        omml: None,
     }
 }
 
@@ -2244,16 +2440,12 @@ fn push_run(out: &mut Vec<OdpRun>, text: String, p: &Props) {
     }
     let run = OdpRun { text, ..run_of(p) };
     if let Some(last) = out.last_mut() {
-        let same = last.field.is_none()
-            && last.position == run.position
-            && last.shadow == run.shadow
-            && last.bold == run.bold
-            && last.italic == run.italic
-            && last.underline == run.underline
-            && last.size == run.size
-            && last.color == run.color
-            && last.font == run.font
-            && last.link == run.link;
+        // An equation or field is never the same as text.
+        let same = *last
+            == OdpRun {
+                text: last.text.clone(),
+                ..run.clone()
+            };
         if same {
             last.text.push_str(&run.text);
             return;
@@ -2368,6 +2560,12 @@ pub fn read_odp_deck(bytes: &[u8]) -> Result<OdpDeck> {
         let mut ids = Vec::new();
         ctx.shapes_with_ids(page, &mut slide.shapes, &mut ids, 0);
         slide.animations = crate::odp_anim::read_animations(page, &ids);
+        slide.comments = page
+            .elements()
+            .filter(|e| e.name == "annotation" && (e.ns == OFFICE || e.ns == OFFICE_EXT))
+            .take(MAX_SHAPES)
+            .map(comment)
+            .collect();
         // The date, footer and number of the master this page shows.
         let feet = ["date-time", "footer", "page-number"];
         let texts = [

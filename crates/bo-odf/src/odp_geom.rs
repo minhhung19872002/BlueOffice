@@ -368,6 +368,29 @@ pub(crate) fn outline(geo: &Element, w: i64, h: i64) -> Option<(Vec<OdpPath>, Op
         .unwrap_or([0.0, 0.0, 21_600.0, 21_600.0]);
     #[allow(clippy::cast_precision_loss)]
     let size = (w as f64, h as f64);
+    // §19.194 / §19.195 path-stretchpoint at the edge of a view box the outline follows by its
+    // formulas alone: the view box itself takes the proportions of the shape, so that a slant or
+    // corner measured on the shorter side stays one.
+    let mut view = view;
+    let by_formulas = tokens(d)?
+        .iter()
+        .all(|t| !matches!(t, Token::Number(v) if *v != 0.0))
+        && w > 0
+        && h > 0;
+    let edge = |a: &str, end: f64| {
+        by_formulas
+            && geo
+                .attr(DRAW, a)
+                .and_then(|v| v.trim().parse::<f64>().ok())
+                .is_some_and(|p| p >= end)
+    };
+    if size.0 * view[3] > size.1 * view[2] {
+        if edge("path-stretchpoint-x", view[0] + view[2]) {
+            view[2] = view[3] * size.0 / size.1;
+        }
+    } else if edge("path-stretchpoint-y", view[1] + view[3]) {
+        view[3] = view[2] * size.1 / size.0;
+    }
     let mut values = Values {
         formulas: geo
             .children_named(DRAW, "equation")

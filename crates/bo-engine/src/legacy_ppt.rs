@@ -14,11 +14,26 @@ use bo_pptx::build::{
 
 use crate::legacy_slides::{layout_for, rgb};
 
+#[path = "legacy_ppt_tables.rs"]
+mod tables;
+#[path = "legacy_ppt_time.rs"]
+mod time;
+
 /// `.ppt` deck → package spec.
 pub(crate) fn ppt_deck(deck: &PptDeck) -> DeckSpec {
     let mut out = DeckSpec {
         width: deck.slide_width,
         height: deck.slide_height,
+        sounds: deck
+            .sounds
+            .iter()
+            .map(|s| (s.name.clone(), s.data.clone()))
+            .collect(),
+        shows: deck
+            .shows
+            .iter()
+            .map(|s| (s.name.clone(), s.slides.clone()))
+            .collect(),
         ..DeckSpec::default()
     };
     // The masters slides stand on, in their order. A file has one for each layout it knows.
@@ -38,10 +53,21 @@ pub(crate) fn ppt_deck(deck: &PptDeck) -> DeckSpec {
                     used.len() - 1
                 })
             });
-        let mut shapes: Vec<ShapeSpec> = (1..)
-            .zip(&slide.shapes)
-            .map(|(n, s)| conv.shape(n, s, false))
-            .collect();
+        let mut shapes: Vec<ShapeSpec> = Vec::new();
+        // The shapes of the file with their place in the slide.
+        let mut places: Vec<(&PptShape, usize)> = Vec::new();
+        for (n, part) in (1..).zip(slide.shapes.chunk_by(tables::same)) {
+            match tables::table(&conv, n, part) {
+                Some(t) => {
+                    places.extend(part.iter().map(|s| (s, shapes.len())));
+                    shapes.push(t);
+                }
+                None => {
+                    places.extend(part.iter().zip(shapes.len()..));
+                    shapes.extend((n..).zip(part).map(|(n, s)| conv.shape(n, s, false)));
+                }
+            }
+        }
         // A slide with text but no drawing (old files, fallback reads): text boxes.
         if shapes.is_empty() {
             let h = out.height.max(1);
@@ -74,7 +100,10 @@ pub(crate) fn ppt_deck(deck: &PptDeck) -> DeckSpec {
             hide_master_shapes: slide.hide_master_shapes,
             shapes,
             notes: slide.notes.clone(),
+            hidden: slide.hidden,
+            transition: slide.transition.as_ref().map(transition),
             background_fill: slide.background.as_ref().and_then(|f| conv.paint(f)),
+            timing: slide.timing.as_ref().and_then(|t| time::timing(t, &places)),
             ..SlideSpec::default()
         });
     }
@@ -319,6 +348,7 @@ impl Conv<'_> {
                 Some(PptField::Date) => Some("datetime1".to_owned()),
                 _ => None,
             },
+            ..RunSpec::default()
         }
     }
 
@@ -407,12 +437,30 @@ impl Conv<'_> {
             warp: s.warp.map(str::to_owned),
             autofit: (s.fit_text && free && s.text.is_some()).then_some(Autofit::Shape),
             picture: s.picture.and_then(|i| self.picture(i)),
+            stands_for: s.stands_for.clone(),
             crop: s.crop,
             group: s.group.clone(),
             link: s.link.clone(),
             hover: s.hover.clone(),
             ..ShapeSpec::default()
         }
+    }
+}
+
+fn transition(t: &bo_binary::PptTransition) -> bo_pptx::build::TransitionSpec {
+    bo_pptx::build::TransitionSpec {
+        effect: t.effect.to_owned(),
+        attrs: t
+            .attrs
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), v.clone()))
+            .collect(),
+        speed: Some(t.speed.to_owned()),
+        advance_after_ms: t.advance_after_ms,
+        no_click: t.no_click,
+        sound: t.sound,
+        stop_sound: t.stop_sound,
+        ..Default::default()
     }
 }
 

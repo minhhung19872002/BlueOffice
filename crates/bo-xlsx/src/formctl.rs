@@ -266,7 +266,7 @@ fn textbox_text(inner: &str) -> String {
     for t in &ts {
         let seg = &inner[pos..t.start];
         if !seg.trim().is_empty() {
-            out.push_str(&unescape(seg.trim_matches(|c| c == '\r' || c == '\n')));
+            out.push_str(&unescape(&one_line(seg)));
         }
         let l = t.local(inner).to_ascii_lowercase();
         if l == "br" || (l == "div" && t.kind == TagKind::Close) {
@@ -276,9 +276,40 @@ fn textbox_text(inner: &str) -> String {
     }
     let seg = &inner[pos..];
     if !seg.trim().is_empty() {
-        out.push_str(&unescape(seg.trim()));
+        out.push_str(&unescape(&one_line(seg)));
     }
     out.trim().to_owned()
+}
+
+/// The text with every line of the file it is broken into (with the spaces the next line starts
+/// with) as one space, as in HTML: a caption is broken where the file's lines get long.
+fn one_line(text: &str) -> String {
+    let text = text.trim_matches(|c| c == '\r' || c == '\n');
+    let mut out = String::with_capacity(text.len());
+    for (i, line) in text.split('\n').enumerate() {
+        if i > 0 {
+            out.truncate(out.trim_end().len());
+            out.push(' ');
+        }
+        out.push_str(if i > 0 { line.trim_start() } else { line });
+    }
+    out
+}
+
+#[cfg(test)]
+mod caption_tests {
+    use super::textbox_text;
+
+    #[test]
+    fn a_caption_broken_by_the_lines_of_the_file_stays_one_line() {
+        let one = "\r\n   <div style='text-align:left'><font size=\"160\">Check\r\n   Box 2</font></div>\r\n  ";
+        assert_eq!(textbox_text(one), "Check Box 2");
+        assert_eq!(textbox_text("<div>One<br/>Two</div>"), "One\nTwo");
+        assert_eq!(
+            textbox_text("<div>One</div>\r\n <div>Two</div>"),
+            "One\nTwo"
+        );
+    }
 }
 
 /// The shapes of a VML drawing.

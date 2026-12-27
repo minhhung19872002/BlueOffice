@@ -111,6 +111,17 @@ impl PdfDocument {
             .unwrap_or_default()
     }
 
+    /// The title to show in place of the file name, when the document asks for it.
+    #[must_use]
+    pub fn shown_title(&self) -> Option<String> {
+        let prefs = resolve(&self.doc, self.catalog12()?.get(b"ViewerPreferences").ok()?);
+        let asked = prefs.as_dict().ok()?.get(b"DisplayDocTitle").ok()?;
+        resolve(&self.doc, asked).as_bool().ok().filter(|v| *v)?;
+        let title = self.doc_info().title;
+        let line = title.split_whitespace().collect::<Vec<_>>().join(" ");
+        (!line.is_empty()).then_some(line)
+    }
+
     /// The document's initial view.
     #[must_use]
     pub fn initial_view(&self) -> InitialView {

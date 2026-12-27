@@ -102,6 +102,10 @@ pub(crate) struct Prefs {
     pub touch: bool,
     /// BlueEditor round 17. Organize › Rearrange asks before it moves the pages.
     pub ask_rearrange: bool,
+    /// Round 38. Asks whether to show the hidden layer that found words are on.
+    pub ask_veiled: bool,
+    /// Every place a search found is marked, not only the one it is at.
+    pub find_all: bool,
     /// Every start of the app has a window of its own (round 32).
     pub multi: bool,
     /// Round 24: the user's own stamps and the favourites of the stamp palette.
@@ -263,6 +267,8 @@ impl Default for Prefs {
             skin_own: [74, 128, 196],
             touch: false,
             ask_rearrange: true,
+            ask_veiled: true,
+            find_all: false,
             multi: false,
             stamps24: Vec::new(),
             fav_stamps24: Vec::new(),
@@ -299,6 +305,10 @@ impl Prefs {
             u8::from(self.touch),
             u8::from(self.ask_rearrange),
             u8::from(self.multi)
+        ) + &format!(
+            "askVeiled={}\nfindAll={}\n",
+            u8::from(self.ask_veiled),
+            u8::from(self.find_all)
         ) + &format!(
             "quickList={}\nquickBelow={}\ncustom28={}\nskinLight={}\nskinSystem={}\nskinOwn={}\n",
             self.quick_list,
@@ -377,6 +387,8 @@ impl Prefs {
                 "custom28" => p.custom = v.to_owned(),
                 "touch" => p.touch = v == "1",
                 "askRearrange" => p.ask_rearrange = v != "0",
+                "askVeiled" => p.ask_veiled = v != "0",
+                "findAll" => p.find_all = v == "1",
                 "multiInstance" => p.multi = v == "1",
                 "speechRate" => {
                     let r: i32 = v.parse().unwrap_or(0);
@@ -1170,6 +1182,8 @@ mod tests {
             multi: true,
             touch: true,
             ask_rearrange: false,
+            ask_veiled: false,
+            find_all: true,
             access: Access20 {
                 order: 2,
                 over_tags: true,

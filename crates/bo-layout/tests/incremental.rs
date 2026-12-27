@@ -506,6 +506,10 @@ fn rich_document(specs: &[Spec], split: usize, variant: u8) -> Document {
     if variant & 64 == 64 {
         d.pages.mirror_margins = true;
     }
+    // Footnotes under each column, sections ended by the page of their notes.
+    if variant & 128 == 128 {
+        d.compat_mode = Some(14);
+    }
     for id in 3..7 {
         let words = [4, 40, 160, 700][(id - 3) as usize];
         d.footnotes
@@ -598,7 +602,7 @@ proptest! {
     fn rich_edits_match_full_layout(
         specs in prop::collection::vec(rich_spec(), 5..45),
         split in 0usize..45,
-        variant in 0u8..128,
+        variant in 0u8..=255,
         view in 0u8..4,
         steps in prop::collection::vec(prop::collection::vec(rich_edit(), 1..3), 1..5),
     ) {

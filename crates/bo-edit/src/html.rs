@@ -607,6 +607,9 @@ impl<'a> Page<'a> {
                     RunContent::Text(t) => inner.push_str(&esc(t)),
                     RunContent::Tab => inner.push_str("<span style=\"white-space:pre\">\t</span>"),
                     RunContent::LineBreak => inner.push_str("<br>"),
+                    RunContent::PageBreak => inner.push_str(PAGE_BREAK),
+                    RunContent::ColumnBreak => inner.push_str(COLUMN_BREAK),
+                    RunContent::SoftHyphen => inner.push_str("&shy;"),
                     RunContent::NoBreakHyphen => inner.push('\u{2011}'),
                     RunContent::Field { instr, cached, .. } => {
                         self.styled(&eff, &std::mem::take(&mut inner), out);
@@ -918,23 +921,31 @@ impl<'a> Page<'a> {
     }
 }
 
+/// Breaks as word processors write them in a page; browsers see a new line.
+const PAGE_BREAK: &str = "<br clear=\"all\" style=\"page-break-before:always\">";
+const COLUMN_BREAK: &str = "<br clear=\"all\" style=\"mso-column-break-before:always\">";
 /// Prefix of a floating picture; the others are those of equations.
 const VML_NS: &str = "xmlns:v=\"urn:schemas-microsoft-com:vml\"";
 /// Largest picture (as base64) that is in a page twice: for browsers, and floating for word
 /// processors.
 const MAX_FLOAT: usize = 8 << 20;
+/// Highest place in the order of floating pictures, and what those behind the text are lower.
+const Z_TOP: u32 = 1_000_000_000;
+const Z_BELOW: i64 = Z_TOP as i64 + 1;
 
 /// Place and size of a floating picture (ECMA-376 Part 4, §19.1.2.19 shape `style`). `own` is
 /// the size of the object, `shown` that of its picture, which has the same middle.
 fn float_style(a: &Anchor, own: (Emu, Emu), shown: (Emu, Emu)) -> String {
     let pt = |v: i64| (v as f64 / 12_700.0 * 100.0).round() / 100.0;
+    // The order of the objects; those behind the text are below 0.
+    let z = i64::from(a.relative_height.clamp(1, Z_TOP)) - if a.behind { Z_BELOW } else { 0 };
     let mut css = format!(
         "position:absolute;margin-left:{}pt;margin-top:{}pt;width:{}pt;height:{}pt;z-index:{}",
         pt(a.x.0 - (shown.0 .0 - own.0 .0) / 2),
         pt(a.y.0 - (shown.1 .0 - own.1 .0) / 2),
         pt(shown.0 .0),
         pt(shown.1 .0),
-        if a.behind { "-1" } else { "1" }
+        z
     );
     let known = |v: &Option<String>, all: &[&str]| v.clone().filter(|v| all.contains(&v.as_str()));
     if let Some(h) = known(
@@ -1443,6 +1454,24 @@ mod tests {
         }
         // One picture for all others.
         assert_eq!(from_own_html(&h).media.len(), 1);
+        // The order of the objects, from the lowest behind the text up.
+        let order: Vec<i64> = [(true, 7), (true, 251_659_264), (false, 0), (false, 9)]
+            .into_iter()
+            .map(|(behind, relative_height)| {
+                let a = Anchor {
+                    behind,
+                    relative_height,
+                    ..Anchor::default()
+                };
+                let css = float_style(&a, (i.width, i.height), (i.width, i.height));
+                let z = css.split_once("z-index:").unwrap().1;
+                z.split(';').next().unwrap().parse().unwrap()
+            })
+            .collect();
+        assert!(
+            order.is_sorted() && order[1] < 0 && order[2] > 0,
+            "{order:?}"
+        );
     }
 
     #[test]
@@ -1564,6 +1593,11 @@ mod tests {
             .map(|b| b.as_paragraph().unwrap().plain_text())
             .collect();
         assert_eq!(texts, ["a", "", ""]);
+        let breaks = [RunContent::PageBreak, RunContent::ColumnBreak];
+        let back = from_html(&page(&[para(breaks.clone().map(holds).into())]));
+        let runs = &back.sections[0].blocks[0].as_paragraph().unwrap().runs;
+        let all: Vec<_> = runs.iter().flat_map(|r| r.content.clone()).collect();
+        assert_eq!(all, breaks);
         let one = from_html(&page(&[para(vec![text("a")]), para(vec![])]));
         assert_eq!(one.sections[0].blocks.len(), 2);
     }

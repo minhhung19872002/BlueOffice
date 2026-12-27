@@ -570,10 +570,12 @@ impl Shell {
                 Ok(_) => done += 1,
                 Err(e) => {
                     self.window.set_status(&format!("{}: {e}", path.display()));
+                    self.window.files_written(false);
                     return;
                 }
             }
         }
+        self.window.files_written(true);
         if let Some(d) = files.first().and_then(|f| f.0.parent()) {
             self.window.set_status(&format!("{done} × {}", d.display()));
         }
@@ -641,6 +643,7 @@ impl Shell {
         match written {
             Ok(how) => {
                 stamp38::seen(path);
+                temp36::saved();
                 if how == bo_savefile::Written::InPlace {
                     self.window
                         .set_status(&format!("{}: written in place", path.display()));
@@ -795,7 +798,7 @@ impl Shell {
                         self.ask_paper();
                     } else if let Some(view) = self.window.view_mut() {
                         if let Ok(bytes) = view.doc().snapshot() {
-                            match temp36::put("print.pdf", &bytes) {
+                            match temp36::put(temp36::PRINTED, &bytes) {
                                 Ok(path) => {
                                     if !win32::shell_open(&path, "print") {
                                         win32::shell_open(&path, "open");

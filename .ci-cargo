@@ -1,2 +1,3 @@
 linux: test -p bo-docx -p bo-odf -p bo-html -p bo-engine -p bo-cli --no-fail-fast
 linux: clippy --keep-going -p bo-docx --all-targets -- -D warnings
+windows: build -p bo-cli --release

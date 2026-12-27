@@ -677,8 +677,11 @@ dependencies = [
  "base64 0.22.1",
  "bo-drawingml",
  "bo-encoding",
+ "bo-html",
  "bo-math",
  "bo-model",
+ "bo-opc",
+ "bo-rtf",
  "proptest",
  "regex",
  "serde",
@@ -929,6 +932,8 @@ dependencies = [
  "md-5",
  "miniz_oxide 0.8.9",
  "png",
+ "sha1 0.10.7",
+ "sha2 0.10.9",
  "stats_alloc",
  "ttf-parser",
  "unicode-normalization",
@@ -995,6 +1000,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bo-rtf"
+version = "0.1.0"
+dependencies = [
+ "bo-encoding",
+ "bo-model",
+]
+
+[[package]]
 name = "bo-savefile"
 version = "0.1.0"
 dependencies = [
@@ -1036,12 +1049,15 @@ dependencies = [
 name = "bo-sign"
 version = "0.1.0"
 dependencies = [
+ "aes 0.9.4",
  "base64 0.22.1",
  "bo-opc",
+ "cbc 0.2.1",
  "cms 0.2.3",
  "const-oid 0.9.6",
  "cryptoki",
  "der 0.7.10",
+ "des",
  "lopdf",
  "p12-keystore",
  "p256",

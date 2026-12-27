@@ -3046,6 +3046,16 @@ impl Ctx<'_> {
                     ri + 1
                 ));
             }
+            // Grid columns left empty before the first cell: an empty cell without lines.
+            if row.props.before.cols > 0 {
+                out.push_str(&format!(
+                    r#"<table:table-cell table:number-columns-spanned="{0}"/>"#,
+                    row.props.before.cols
+                ));
+                for _ in 1..row.props.before.cols {
+                    out.push_str("<table:covered-table-cell/>");
+                }
+            }
             for (cell, &(start, span)) in row.cells.iter().zip(sp) {
                 let old = cell.props.change.as_ref().map(|c| {
                     let old = bo_model::Cell {

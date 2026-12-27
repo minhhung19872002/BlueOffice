@@ -708,7 +708,7 @@ fn read_table_column(
     let mut at = attrs(e);
     let mut c = TableColumn {
         id: take_u32(&mut at, "id").unwrap_or(0),
-        name: take(&mut at, "name").unwrap_or_default(),
+        name: take(&mut at, "name").map_or_else(String::new, |n| xstring_decode(&n)),
         totals_row_function: take(&mut at, "totalsRowFunction"),
         totals_row_label: take(&mut at, "totalsRowLabel"),
         attrs: at,
@@ -791,12 +791,17 @@ fn read_sheet(
             // §18.3.1.35 dimension — recomputed on write.
             "dimension" => {}
             // §18.3.1.88 sheetViews
-            "sheetViews" if !empty => for_children(r, |r, e, empty| {
-                if lname(e) == "sheetView" {
-                    ws.views.push(read_sheet_view(r, e, empty)?);
-                }
-                Ok(())
-            })?,
+            "sheetViews" if !empty => {
+                for_children(r, |r, e, empty| {
+                    if lname(e) == "sheetView" {
+                        ws.views.push(read_sheet_view(r, e, empty)?);
+                    }
+                    Ok(())
+                })?;
+                // One that says nothing is what the writer gives a sheet without views.
+                ws.views
+                    .retain(|v| *v != bo_model::sheet::SheetView::default());
+            }
             "sheetViews" => {}
             // §18.3.1.81 sheetFormatPr
             "sheetFormatPr" => {

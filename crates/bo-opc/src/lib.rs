@@ -22,7 +22,8 @@ pub mod xml;
 pub use content_types::ContentTypes;
 pub use package::{Limits, Package, Part};
 pub use rels::{
-    parse as parse_relationships, rels_part_name, resolve_target, Relationship, TargetMode,
+    parse as parse_relationships, rels_part_name, resolve_target, to_xml as relationships_to_xml,
+    Relationship, TargetMode,
 };
 
 /// Relationship type of the main office document part.

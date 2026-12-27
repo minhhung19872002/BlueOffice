@@ -549,7 +549,7 @@ impl Engine {
         }
         Ok(ClipOut {
             text: text.join("\n"),
-            ..self.clip_out(&out)
+            ..self.clip_out(out)
         })
     }
 }

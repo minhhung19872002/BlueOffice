@@ -99,6 +99,29 @@ pub(super) fn detach_frames(wb: &mut Workbook, name: &str) {
     }
 }
 
+/// Runs `f`, which may refresh pivot tables, and removes the slicers and timelines whose field is
+/// gone then (its source column was deleted or renamed), as the reference does; a workbook that
+/// keeps one is refused.
+pub(super) fn drop_orphans<R>(wb: &mut Workbook, f: impl FnOnce(&mut Workbook) -> R) -> R {
+    let before = bo_sheet::slicer::orphans(wb);
+    let out = f(wb);
+    for o in bo_sheet::slicer::orphans(wb) {
+        if before.contains(&o) {
+            continue;
+        }
+        let (si, timeline, name) = o;
+        let ws = &wb.sheets[si];
+        if timeline {
+            if let Some(i) = ws.timelines.iter().position(|t| t.name == name) {
+                bo_xlsx::timeline::remove_timeline(wb, si, i);
+            }
+        } else if let Some(i) = ws.slicers.iter().position(|s| s.name == name) {
+            bo_xlsx::slicer::remove_slicer(wb, si, i);
+        }
+    }
+    out
+}
+
 /// After pivot table `name` moved to another sheet: the parts of the slicers and timelines
 /// read from the file name it by its sheet (`pivotTable/@tabId`) and are written again.
 pub(super) fn sync_frames(wb: &mut Workbook, name: &str) {

@@ -92,7 +92,8 @@ pub fn self_signed(id: &NewId) -> Result<SoftwareSigner> {
         Profile::Leaf {
             issuer: name.clone(),
             enable_key_agreement: false,
-            enable_key_encipherment: false,
+            // It also opens files protected for its holder.
+            enable_key_encipherment: true,
         },
         SerialNumber::new(&serial).map_err(|e| bad("serial number", e))?,
         Validity {

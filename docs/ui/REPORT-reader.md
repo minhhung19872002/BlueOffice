@@ -1409,3 +1409,13 @@ Tìm một từ ở trang 723: BlueReader 5,8 s, BlueEditor 2,9–4,4 s, bản �
 Còn khác, lớn trước: bộ nhớ của bản quét lớn (cả tệp nằm trong bộ nhớ, ảnh đã giải nén giữ lại theo trang; vòng sau đọc tệp theo từng đoạn); chưa có Shared Files, Tracker;
 không làm Evernote, OneNote, SharePoint, eSign, AI; nút Email ở thanh nhanh và Copy File Path, Show in Folder ở thẻ Share là của riêng ta; cây dấu trang của bản đối chiếu có
 đường chấm giữa các dòng. Bản đối chiếu khoá tệp đang mở không cho chương trình khác ghi, của ta không khoá.
+
+## Vòng 36 (2026-12-27): tệp quét lớn, tệp hỏng, tệp cho chứng thư
+
+- Tệp quét 617 MB, 200 trang: đọc từng phần từ đĩa thay vì nạp cả tệp. Hiện cửa sổ 193–253 ms (Foxit Reader 350–487; lần đầu sau khi chép bản mới 1,7 s, Foxit 1,0 s).
+  Bộ nhớ 148 MB sau khi mở, 194 MB sau khi lật 100 trang (trước 747–1170 MB; Foxit 118 và 124 MB). Thêm ghi chú rồi Save: 2,4 s.
+- Tệp hỏng ở lần lưu cuối: hỏi có mở trạng thái trước đó không; tệp trên đĩa giữ nguyên, Save hỏi tên. Mỗi lần Save được đọc lại trước khi thay tệp cũ.
+- Mở được tệp bảo vệ bằng chứng thư với Digital ID của người dùng; quyền theo từng người nhận.
+- Cột Layers có menu xem: theo trang, trạng thái ban đầu, mở/gập nhóm, trạng thái khi in/xuất.
+
+Còn khác: bộ nhớ vẫn cao hơn bản đối chiếu; ký và kiểm chữ ký vẫn đọc cả tệp; xoay một trang thì vẽ lại mọi ảnh thu nhỏ.

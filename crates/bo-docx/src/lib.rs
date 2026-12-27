@@ -21,6 +21,7 @@ mod ole;
 mod page_fill;
 pub mod picstyle;
 mod picture;
+mod plain_controls;
 mod reader;
 mod shape;
 mod shapestyle;

@@ -356,6 +356,18 @@ fn data_labels_round_trip() {
         ],
     );
     assert_eq!(back.plots[0].series[0].labels, c.plots[0].series[0].labels);
+    // Bars with depth have no label position.
+    let mut c = chart(ChartKind::Bar);
+    c.plots[0].series[0].labels = Some(DataLabels {
+        value: true,
+        pos: Some("outEnd".into()),
+        ..DataLabels::default()
+    });
+    assert!(cycle(&c).0.contains("<c:dLblPos val=\"outEnd\"/>"));
+    c.plots[0].three_d = true;
+    let (xml, _) = cycle(&c);
+    has(&xml, &["<c:bar3DChart>", "<c:showVal val=\"1\"/>"]);
+    assert!(!xml.contains("dLblPos"), "{xml}");
     let mut c = chart(ChartKind::Line);
     c.plots[0].series[1].point_labels = vec![(
         2,

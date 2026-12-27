@@ -112,19 +112,37 @@ impl FormulaAdjuster for BoFormula {
 
     fn moved(&self, formula: &str, host_sheet: &str, mv: &crate::calc::CellMove) -> Option<String> {
         let expr = parse(formula).ok()?;
-        let block = bo_formula::MovedBlock {
-            from_sheet: mv.from_sheet.clone(),
-            to_sheet: mv.to_sheet.clone(),
-            first_row: mv.first_row,
-            first_col: mv.first_col,
-            last_row: mv.last_row,
-            last_col: mv.last_col,
-            d_row: mv.d_rows,
-            d_col: mv.d_cols,
-        };
-        let out = bo_formula::adjust_for_move(&expr, host_sheet, &block);
+        let out = bo_formula::adjust_for_move(&expr, host_sheet, &moved_block(mv));
         (out != expr).then(|| format(&out))
     }
+
+    fn moved_formula(&self, formula: &str, mv: &crate::calc::CellMove) -> Option<String> {
+        let expr = parse(formula).ok()?;
+        let out = bo_formula::adjust_moved_formula(&expr, &moved_block(mv));
+        (out != expr).then(|| format(&out))
+    }
+}
+
+fn moved_block(mv: &crate::calc::CellMove) -> bo_formula::MovedBlock {
+    bo_formula::MovedBlock {
+        from_sheet: mv.from_sheet.clone(),
+        to_sheet: mv.to_sheet.clone(),
+        first_row: mv.first_row,
+        first_col: mv.first_col,
+        last_row: mv.last_row,
+        last_col: mv.last_col,
+        d_row: mv.d_rows,
+        d_col: mv.d_cols,
+        only_cells: mv.only_cells,
+    }
+}
+
+/// `formula` as the copy of its cell with rows and columns swapped has it.
+#[must_use]
+pub fn transposed(formula: &str, t: &bo_formula::Transposed) -> Option<String> {
+    let expr = parse(formula).ok()?;
+    let out = bo_formula::transpose_refs(&expr, t);
+    (out != expr).then(|| format(&out))
 }
 
 pub(crate) fn to_value(v: &CellValue, system: DateSystem) -> Value {

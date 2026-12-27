@@ -103,9 +103,10 @@ impl SheetEngine {
         linked: bool,
         name: &str,
     ) -> Result<Value> {
-        let Some((from, range)) = self.clip.as_ref().map(|c| (c.sheet, c.range)) else {
+        let Some((from, range)) = self.clip.as_ref().map(|c| (c.sheet, c.pictured())) else {
             return Ok(Value::Null);
         };
+        let range = range.ok_or_else(|| EngineError::Sheet(super::clip_parts::AREAS.into()))?;
         self.refresh_drawings();
         let page = self.cells_page(from, range)?;
         let png = self.cells_png(&page)?;

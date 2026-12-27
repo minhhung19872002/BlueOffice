@@ -1603,7 +1603,10 @@ fn spans(doc: &lopdf::Document, bytes: &[u8]) -> (HashMap<ObjectId, usize>, usiz
     for (num, e) in &doc.reference_table.entries {
         match e {
             lopdf::xref::XrefEntry::Normal { offset, generation } => {
-                offsets.push((*offset as usize, (*num, *generation)));
+                // A damaged table may point behind the end of the file.
+                if (*offset as usize) < bytes.len() {
+                    offsets.push((*offset as usize, (*num, *generation)));
+                }
             }
             lopdf::xref::XrefEntry::Compressed { container, index } => {
                 packed
@@ -1644,11 +1647,8 @@ fn spans(doc: &lopdf::Document, bytes: &[u8]) -> (HashMap<ObjectId, usize>, usiz
     ends.sort_unstable();
     let mut out: HashMap<ObjectId, usize> = HashMap::new();
     for (off, id) in &offsets {
-        let end = ends
-            .iter()
-            .find(|e| **e > *off)
-            .copied()
-            .unwrap_or(bytes.len());
+        let next = ends.partition_point(|e| e <= off);
+        let end = ends.get(next).copied().unwrap_or(bytes.len());
         out.insert(*id, end - off);
     }
     // XRef streams count as the cross-reference table.

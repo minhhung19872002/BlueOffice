@@ -4,6 +4,7 @@ import { expect, test, type Page } from '@playwright/test';
 // by set, LaTeX / UnicodeMath and the two forms of an equation.
 
 const cmd = (page: Page, id: string) => page.locator(`[data-command="${id}"]`).first();
+const menuOf = (page: Page, id: string) => page.locator(`button[data-menu="${id}"]`).first();
 const linear = (page: Page) =>
   page.getByTestId('equation-dialog').getByTestId('equation-input').inputValue();
 
@@ -38,7 +39,7 @@ async function read(page: Page) {
 
 test('structures and symbols are put into the equation', async ({ page }) => {
   await newEquation(page, 'y=');
-  await cmd(page, 'equation.fraction').click();
+  await menuOf(page, 'equation.fraction').click();
   const menu = page.getByTestId('structures-fraction');
   await expect(menu.locator('[data-structure]')).toHaveCount(9);
   // Drawn, with its empty places.
@@ -47,7 +48,7 @@ test('structures and symbols are put into the equation', async ({ page }) => {
   await expect(page.getByTestId('bo-math-zone')).toBeVisible();
   await page.getByTestId('equation-strip').locator('[data-symbol="∞"]').click();
   await page.keyboard.press('Tab');
-  await cmd(page, 'equation.radical').click();
+  await menuOf(page, 'equation.radical').click();
   await page.locator('[data-structure="radical/radicals/0"]').click();
   // A symbol of another set.
   await page.getByTestId('equation-symbols').click();
@@ -61,10 +62,10 @@ test('LaTeX is typed and the equation changes form', async ({ page }) => {
   await expect(cmd(page, 'equation.unicode')).toHaveAttribute('aria-pressed', 'true');
   await cmd(page, 'equation.latex').click();
   await expect(cmd(page, 'equation.latex')).toHaveAttribute('aria-pressed', 'true');
-  await cmd(page, 'equation.convert').click();
+  await menuOf(page, 'equation.convert').click();
   await cmd(page, 'equation.linear').click();
   expect(await read(page)).toBe('\\frac{a}{b}');
-  await cmd(page, 'equation.convert').click();
+  await menuOf(page, 'equation.convert').click();
   await cmd(page, 'equation.professionalAll').click();
   expect(await read(page)).toBe('a/b');
 });
@@ -84,7 +85,7 @@ test('every structure menu opens with drawings', async ({ page }) => {
     'operator',
     'matrix',
   ]) {
-    await cmd(page, `equation.${id}`).click();
+    await menuOf(page, `equation.${id}`).click();
     const menu = page.getByTestId(`structures-${id}`);
     await expect(menu.locator('[data-structure] svg').first()).toBeVisible();
     // Names, not keys.

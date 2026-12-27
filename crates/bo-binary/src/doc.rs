@@ -50,15 +50,15 @@ pub fn read_doc(bytes: &[u8]) -> Result<Document> {
 
 /// Read a `.doc` file.
 pub fn read_doc_with(bytes: &[u8], opts: &DocOptions) -> Result<Document> {
-    read(bytes, opts).map(|r| r.0)
+    read(bytes, *opts).map(|r| r.0)
 }
 
 /// Read a `.doc` file, with what it has and the document has not.
 pub fn read_doc_lost(bytes: &[u8]) -> Result<(Document, BTreeSet<DocLost>)> {
-    read(bytes, &DocOptions::default())
+    read(bytes, DocOptions::default())
 }
 
-fn read(bytes: &[u8], opts: &DocOptions) -> Result<(Document, BTreeSet<DocLost>)> {
+fn read(bytes: &[u8], opts: DocOptions) -> Result<(Document, BTreeSet<DocLost>)> {
     let mut cfb = Cfb::open(bytes)?;
     let word = cfb.read("/WordDocument")?;
     let fib = Fib::parse(&word)?;

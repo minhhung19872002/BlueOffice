@@ -43,7 +43,7 @@ struct Lfo {
 #[derive(Debug, Default)]
 pub(crate) struct Lists {
     /// The lists in file order: lsid and levels.
-    lists: Vec<(i32, Vec<Lvl>)>,
+    all: Vec<(i32, Vec<Lvl>)>,
     by_lsid: HashMap<i32, usize>,
     /// Index = ilfo - 1.
     lfo: Vec<Lfo>,
@@ -75,8 +75,8 @@ impl Lists {
                 levels.push(lvl);
                 at += used;
             }
-            out.by_lsid.insert(lsid, out.lists.len());
-            out.lists.push((lsid, levels));
+            out.by_lsid.insert(lsid, out.all.len());
+            out.all.push((lsid, levels));
         }
         out.lfo = overrides(plf_lfo).unwrap_or_default();
         out
@@ -86,7 +86,7 @@ impl Lists {
     /// properties its paragraphs take from it.
     pub fn level(&self, ilfo: u16, ilvl: u8) -> Option<(NumRef, &[u8])> {
         let lfo = self.lfo.get(usize::from(ilfo).checked_sub(1)?)?;
-        let levels = &self.lists[*self.by_lsid.get(&lfo.lsid)?].1;
+        let levels = &self.all[*self.by_lsid.get(&lfo.lsid)?].1;
         let k = usize::from(ilvl).min(levels.len().checked_sub(1)?);
         let own = lfo.levels.iter().find(|(n, _)| *n == k).map(|(_, l)| l);
         let num = NumRef {
@@ -105,7 +105,7 @@ impl Lists {
                 .collect(),
         };
         let mut out = Numbering {
-            abstracts: (self.lists.iter().enumerate())
+            abstracts: (self.all.iter().enumerate())
                 .map(|(id, (_, levels))| define(id, levels))
                 .collect(),
             ..Numbering::default()
@@ -117,7 +117,7 @@ impl Lists {
             let mut id = list;
             if !lfo.levels.is_empty() {
                 // Levels of its own: a definition of its own.
-                let mut levels = self.lists[list].1.clone();
+                let mut levels = self.all[list].1.clone();
                 for (n, l) in &lfo.levels {
                     if let Some(have) = levels.get_mut(*n) {
                         let style = have.style;

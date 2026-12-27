@@ -171,7 +171,7 @@ impl Drawings {
             let first = if group {
                 children(body).into_iter().next().map(|(_, d)| d)
             } else {
-                Some(body).filter(|_| h.typ == SP)
+                (h.typ == SP).then_some(body)
             };
             let id = first.and_then(|d| {
                 let of = children(d);
@@ -461,11 +461,11 @@ impl Reader {
             }
             // hspNext: the text goes on in another shape.
             if p.get(0x008A).is_some_and(|next| next > 0) {
-                shape.text_link = Some(link(text_id));
+                shape.text_link = Some(Box::new(link(text_id)));
             }
         } else if text_id & 0xFFFF != 0 {
             shape.text = Some(Vec::new());
-            shape.text_link = Some(link(text_id));
+            shape.text_link = Some(Box::new(link(text_id)));
         }
         shape
     }
@@ -670,12 +670,12 @@ fn within(at: [i64; 4], from: [i64; 4], to: [i64; 4]) -> [i64; 4] {
     [x, y, w, h]
 }
 
-fn link(id: u32) -> Box<TextBoxLink> {
+fn link(id: u32) -> TextBoxLink {
     let [seq_lo, seq_hi, id_lo, id_hi] = id.to_le_bytes();
-    Box::new(TextBoxLink {
+    TextBoxLink {
         id: u16::from_le_bytes([id_lo, id_hi]),
         seq: u16::from_le_bytes([seq_lo, seq_hi]),
-    })
+    }
 }
 
 /// Group Shape Boolean Properties §2.3.4.44: fHidden, and the name.
@@ -836,9 +836,10 @@ fn look_xml(s: &Shape) -> String {
         format!(r#"<a:srgbClr val="{}">{alpha}</a:srgbClr>"#, c.to_hex())
     };
     let mut out = (style.and_then(|s| s.cust_geom.clone())).unwrap_or_else(|| {
-        let av: String = (s.adjust.iter())
-            .map(|(n, v)| format!(r#"<a:gd name="{n}" fmla="val {v}"/>"#))
-            .collect();
+        let mut av = String::new();
+        for (n, v) in &s.adjust {
+            let _ = write!(av, r#"<a:gd name="{n}" fmla="val {v}"/>"#);
+        }
         let preset = &s.preset;
         format!(r#"<a:prstGeom prst="{preset}"><a:avLst>{av}</a:avLst></a:prstGeom>"#)
     });

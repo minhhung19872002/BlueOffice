@@ -743,8 +743,8 @@ impl PdfDocument {
         Self::open_bytes(bytes.into(), fonts, password)
     }
 
-    /// Open a PDF whose bytes are read by position: only what is shown is read. An edit, a save
-    /// and the check of a signature read all of it.
+    /// Open a PDF whose bytes are read by position: only what is shown is read. A save, signing
+    /// and the check of a signature read all of it, a piece at a time.
     pub fn open_source(
         source: Box<dyn Source>,
         fonts: FontManager,

@@ -402,7 +402,7 @@ fn a_large_file_is_signed_and_checked_in_pieces() {
     let open = |bytes: Vec<u8>| {
         let most = std::sync::Arc::default();
         let source = Counted(bytes, std::sync::Arc::clone(&most));
-        let doc = PdfDocument::open_source(Box::new(source), bo_pdfread::standard_fonts());
+        let doc = PdfDocument::open_source(Box::new(source), bo_pdfread::standard_fonts(), "");
         let mut w = reader(pdf(1), &folder);
         w.open(doc.expect("opens"), "big.pdf", None);
         (w, most)

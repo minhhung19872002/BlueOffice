@@ -519,7 +519,7 @@ pub struct EditorWindow {
     /// Round 20: the outline dialog and the reading-order areas.
     pub(crate) t20: crate::editor_tags20::Tags20,
     pub(crate) report20: crate::editor_report20::Report20,
-    pub(crate) xrefs31: crate::editor_xrefs31::Xrefs31,
+    pub(crate) refs35: crate::editor_refs35::Refs35Edit,
     pub(crate) clip31: Option<crate::editor_clip31::Clip31>,
     pub(crate) boxes20: crate::editor_tags20::Boxes20,
     pub(crate) area20: crate::editor_area20::Areas20,
@@ -696,7 +696,7 @@ impl EditorWindow {
             c18: crate::editor_check18::Check18::default(),
             t20: crate::editor_tags20::Tags20::default(),
             report20: crate::editor_report20::Report20::default(),
-            xrefs31: crate::editor_xrefs31::Xrefs31::default(),
+            refs35: crate::editor_refs35::Refs35Edit::default(),
             clip31: None,
             boxes20: crate::editor_tags20::Boxes20::default(),
             area20: crate::editor_area20::Areas20::default(),
@@ -1054,6 +1054,7 @@ impl EditorWindow {
             || self.input18(&input)
             || self.pop_input16(&input)
             || self.tint31_input(&input)
+            || (!over && self.refs35_input(&input, m))
         {
             self.close_next25();
             self.r.sync_nav20(m);
@@ -1313,7 +1314,6 @@ impl EditorWindow {
         let n = self.r.view().map_or(0, ReaderView::page_count);
         self.org.clamp(n);
         self.portfolio_refresh28();
-        self.stale_xrefs31();
     }
 
     /// Commands from the reader window that it does not know.
@@ -2033,6 +2033,7 @@ impl EditorWindow {
     /// Keep the reader window's pressed / enabled states and the page grid in step.
     pub(crate) fn sync(&mut self) {
         self.follow33();
+        self.sync_refs35();
         let organize = self.organize_on();
         if organize != self.r.doc_hidden {
             self.r.doc_hidden = organize;
@@ -2367,7 +2368,7 @@ impl EditorWindow {
         self.paint_tags20(p);
         self.paint_figure20(p);
         self.paint_report20(p);
-        self.paint_xrefs31(p);
+        self.paint_refs35(p);
         self.paint_clip31(p);
         self.paint_format(p);
         // The pane is drawn over the reader window: an open menu shows over it.

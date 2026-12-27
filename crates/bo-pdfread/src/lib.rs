@@ -38,7 +38,7 @@ mod codecs;
 mod color;
 mod comments24;
 mod convert;
-mod crossrefs31;
+mod crossrefs35;
 mod crypt;
 mod design;
 mod deskew30;
@@ -144,7 +144,7 @@ pub use pdfa24::Archive24;
 pub use tags18::{tag_page, TagNode, TagSpan};
 
 pub use convert::{StyledBlock, StyledRun};
-pub use crossrefs31::CrossRef;
+pub use crossrefs35::{RefGroup, REF_MARK};
 pub use design::{NewField, NewFieldKind, PageMarks};
 pub use docprops12::{InitialView, PrintPresets, PAGE_LAYOUTS, PAGE_MODES, ZOOMS};
 pub use edit::{Cipher, Permissions, SaveOptions};

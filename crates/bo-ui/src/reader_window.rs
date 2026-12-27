@@ -163,6 +163,10 @@ mod groups25;
 // Articles panel (round 25).
 #[path = "reader_articles25_win.rs"]
 mod articles25;
+// Cross References panel (round 35).
+#[path = "reader_refs35_win.rs"]
+mod refs35;
+pub(crate) use refs35::Ref35;
 // Everyday form filling: formats, ranges, choices, keys (round 31).
 #[path = "reader_fill31_win.rs"]
 mod fill31;
@@ -217,8 +221,10 @@ const WHITE: Rgba = Rgba(255, 255, 255, 255);
 const CLOSE_BG: Rgba = Rgba(0xC4, 0x2B, 0x1C, 255);
 /// Page thumbnails measured on the reference at 125 %: pages 126 px wide in a 2 px frame,
 /// 200 px apart for Letter pages (163 px high).
-const THUMB_W: f32 = 100.8;
-const THUMB_GAP: f32 = 29.6;
+const THUMB_W: f32 = 92.8;
+const THUMB_GAP: f32 = 28.8;
+/// The shadow at a thumbnail's right and bottom edges.
+const THUMB_SHADE: Rgba = Rgba(160, 160, 160, 255);
 const THUMB_EDGE: Rgba = Rgba(207, 207, 208, 255);
 
 /// Pointer tools.
@@ -261,6 +267,8 @@ pub enum Panel {
     Articles,
     /// What Autotag found to check (BlueEditor).
     Report,
+    /// Cross references: labels and their marks (BlueEditor).
+    Refs,
 }
 
 /// A navigation panel supplied by a window built on this one: its column icon and rows.
@@ -769,6 +777,7 @@ pub struct ReaderWindow {
     ids25: ids25::Ids25,
     groups25: groups25::Groups25,
     art25: articles25::Articles25,
+    pub(crate) refs35: refs35::Refs35,
     caret24: caret24::Caret24,
     r17: r17::R17,
     /// Layers / Attachments panels and the comment list of round 8.
@@ -899,6 +908,7 @@ impl ReaderWindow {
             ids25: ids25::Ids25::default(),
             groups25: groups25::Groups25::default(),
             art25: articles25::Articles25::default(),
+            refs35: refs35::Refs35::default(),
             caret24: caret24::Caret24::default(),
             r17: r17::R17::default(),
             panels8: panels8::Panels8::default(),
@@ -1552,6 +1562,9 @@ impl ReaderWindow {
         if let Some(e) = &self.extra_panel {
             icons.push((e.nav_id, Panel::Extra));
         }
+        if self.profile.is_some() {
+            icons.push(("nav.refs35", Panel::Refs));
+        }
         if let Some(e) = &self.report_panel {
             icons.push((e.nav_id, Panel::Report));
         }
@@ -1980,6 +1993,7 @@ impl ReaderWindow {
         self.measure15(m);
         self.measure16(m);
         self.measure19(m);
+        self.measure_refs35(m);
         redraw
     }
 
@@ -3586,13 +3600,14 @@ impl ReaderWindow {
                         Kind::Nav(Panel::Attachments) => "attach",
                         Kind::Nav(Panel::Security) => "security19",
                         Kind::Nav(Panel::Fields) => "fields19",
+                        Kind::Nav(Panel::Refs) => "crossRef",
                         Kind::Nav(Panel::Articles) => "articles25",
                         Kind::Small(i) | Kind::Quick(i) => i,
                         _ => "",
                     };
                     let enabled = self.enabled(c.id);
                     let quick_band = band.is_some() && matches!(c.kind, Kind::Quick(_));
-                    let tab8 = on && matches!(c.kind, Kind::Nav(_)) && self.profile.is_none();
+                    let tab8 = on && matches!(c.kind, Kind::Nav(_));
                     if tab8 {
                         self.paint_nav_tab8(p, r);
                     } else if enabled && (on || down || hot) {
@@ -3761,6 +3776,7 @@ impl ReaderWindow {
                 )
                 | ("nav.security", Some(Panel::Security))
                 | ("nav.fields", Some(Panel::Fields))
+                | ("nav.refs35", Some(Panel::Refs))
                 | ("nav.articles", Some(Panel::Articles))
         ) || (self.panel_open() == Some(Panel::Extra)
             && self.extra_panel.as_ref().is_some_and(|e| e.nav_id == id))
@@ -4080,6 +4096,7 @@ impl ReaderWindow {
             Panel::Attachments => self.t("pdfPanels.attachments"),
             Panel::Security => self.t("pdfRound19.security"),
             Panel::Fields => self.t("pdfRound19.fields"),
+            Panel::Refs => self.t("pdfEditor31.xrefTitle"),
             Panel::Articles => self.t("pdfTabs25.articles"),
         };
         if Self::panel8(panel) {
@@ -4090,8 +4107,8 @@ impl ReaderWindow {
             self.paint_panel8(p, r, panel);
             return;
         }
-        let ts = self.style(16.0, false);
-        p.text(&title, r[0] + self.px(8.8), r[1] + self.px(10.4), ts, TEXT);
+        let ts = self.style(17.5, false);
+        p.text(&title, r[0] + self.px(8.8), r[1] + self.px(7.6), ts, TEXT);
         let list_top = r[1]
             + if panel == Panel::Bookmarks {
                 self.paint_bookmark_tools(p, r)
@@ -4116,6 +4133,8 @@ impl ReaderWindow {
                 let cur = t.view.current_page();
                 let key_base = t.key_base;
                 let tw = self.px(self.thumb_w9());
+                let several = self.thumbs_chosen31().len() > 1;
+                let label_st = self.style(16.0, false);
                 let mut rows = Vec::new();
                 for i in 0..n {
                     let (pw, ph) = t.view.page_size(i);
@@ -4125,15 +4144,17 @@ impl ReaderWindow {
                         break;
                     }
                     if y + hh > list_top {
-                        let x = (r[0] + (r[2] - tw) / 2.0).round();
+                        let x = self.thumb_x35(tw);
                         // BlueReader marks the current page by its visible area (round 9).
-                        if self.profile.is_some() && self.marked31(i, cur) {
+                        if several && self.marked31(i, cur) {
                             p.fill_rect(x - 4.0, y - 4.0, tw + 8.0, hh + 8.0, self.theme.accent);
                             p.fill_rect(x - 2.0, y - 2.0, tw + 4.0, hh + 4.0, WHITE);
                         }
                         // The reference: a 2 px light grey frame (207, 207, 208 at 125 %).
                         let b = self.px(1.6).round().max(1.0);
-                        p.fill_rect(x - b, y - b, tw + 2.0 * b, hh + 2.0 * b, THUMB_EDGE);
+                        let (ow, oh) = (tw + 2.0 * b, hh + 2.0 * b);
+                        p.fill_rect(x + b, y + b, ow, oh, THUMB_SHADE);
+                        p.fill_rect(x - b, y - b, ow, oh, THUMB_EDGE);
                         p.raw_colours(true);
                         p.fill_rect(x, y, tw, hh, WHITE);
                         if t.view.has_image(THUMB_KEY + i) {
@@ -4141,12 +4162,12 @@ impl ReaderWindow {
                         }
                         p.raw_colours(false);
                         let label = page_label_short(t.view.doc(), i);
-                        let lw = self.width_of(&label, body);
+                        let lw = self.width_of(&label, label_st);
                         p.text(
                             &label,
-                            (r[0] + (r[2] - lw) / 2.0).round(),
+                            (x + (tw - lw) / 2.0).round(),
                             y + hh + self.px(4.0),
-                            body,
+                            label_st,
                             TEXT,
                         );
                     }
@@ -4165,6 +4186,7 @@ impl ReaderWindow {
             | Panel::Attachments
             | Panel::Security
             | Panel::Fields
+            | Panel::Refs
             | Panel::Articles => {}
             Panel::Extra | Panel::Report => {
                 let extra = if panel == Panel::Report {

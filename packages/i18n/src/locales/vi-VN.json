@@ -13368,6 +13368,8 @@
     "themeFiles": "Tệp chủ đề (*.thmx)"
   },
   "pdfPanels": {
+    "describe": "Sửa mô tả",
+    "delete": "Xoá",
     "layers": "Lớp",
     "attachments": "Tệp đính kèm",
     "name": "Tên",
@@ -13545,6 +13547,13 @@
     "properties": "Thuộc tính..."
   },
   "pdfTip": {
+    "nav.refs35": "Tham chiếu chéo",
+    "ref35.new": "Thêm tham chiếu chéo",
+    "ref35.delete": "Xoá",
+    "ref35.props": "Thuộc tính",
+    "ref35.larger": "Chữ lớn hơn",
+    "ref35.smaller": "Chữ nhỏ hơn",
+    "ref35.sort": "Sắp xếp",
     "menu.touch19": "Chế độ cảm ứng/chuột",
     "menu.create19": "Tạo PDF",
     "menu.findKind19": "Công cụ tìm kiếm",
@@ -15219,7 +15228,6 @@
     "sendTo": "Gửi tới"
   },
   "pdfRound19": {
-    "commandLineIntro": "BlueEditor chạy được từ dòng lệnh:",
     "create": "Tạo PDF",
     "fromPicture": "Từ ảnh…",
     "fromClipboard": "Từ bảng tạm",
@@ -22603,13 +22611,20 @@
     "atMost": "\"{{name}}\" nhận số từ {{high}} trở xuống.",
     "notRun": "Nút này chạy kịch bản hoặc chương trình khác, chưa được hỗ trợ."
   },
+  "pdfRefs35": {
+    "none": "Chưa có tham chiếu chéo.",
+    "hint": "Bấm để đặt các dấu cùng một nhãn; nhấp đúp hoặc nhấn Enter để kết thúc.",
+    "label": "Nhãn:",
+    "rename": "Đổi tên tham chiếu chéo",
+    "renameMenu": "Đổi tên...",
+    "done": "Hoàn tất",
+    "cancel": "Huỷ",
+    "byLabel": "Xếp theo nhãn",
+    "byOrder": "Xếp theo thứ tự tạo",
+    "mark": "{{label}}, trang {{page}}"
+  },
   "pdfEditor31": {
     "xrefTitle": "Tham chiếu chéo",
-    "xrefEmpty": "Không có liên kết tới trang nào của tài liệu.",
-    "xrefLink": "Liên kết",
-    "xrefTo": "Trang {{page}} tới trang {{to}}",
-    "xrefGone": "Trang {{page}}: nơi trỏ tới không có trong tài liệu",
-    "xrefMore": "Còn {{count}} liên kết chưa liệt kê",
     "clipDraw": "Cắt theo khung...",
     "clipRemove": "Bỏ khung cắt",
     "clipHint": "Kéo một khung: đối tượng đang chọn chỉ hiện bên trong khung.",

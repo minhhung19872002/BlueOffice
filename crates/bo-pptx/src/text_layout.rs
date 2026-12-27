@@ -1473,6 +1473,50 @@ struct PlacedLine {
     x_start: f64,
 }
 
+/// Degrees the lines of a body are turned by (§21.1.2.1.1 bodyPr@vert, §20.1.10.83
+/// ST_TextVerticalType). Letters stacked upright (`wordArtVert`) are not turned.
+pub fn text_turn(bp: &BodyProps) -> f64 {
+    match bp.vert.as_deref() {
+        Some("vert" | "eaVert" | "mongolianVert") => 90.0,
+        Some("vert270") => 270.0,
+        _ => 0.0,
+    }
+}
+
+/// The text rectangle `rect` of a `w` × `h` shape and the body properties as the turned text
+/// sees them. The insets stay at their sides of the shape (measured, layout round 18).
+pub(crate) fn turned_body(
+    bp: &BodyProps,
+    rect: [f64; 4],
+    (w, h): (f64, f64),
+) -> ([f64; 4], BodyProps) {
+    let turn = text_turn(bp);
+    let mut out = bp.clone();
+    if turn == 0.0 {
+        return (rect, out);
+    }
+    let [l, t, r, b] = rect;
+    let side = Some(bp.l_ins.unwrap_or(91_440));
+    let top = Some(bp.t_ins.unwrap_or(45_720));
+    let right = Some(bp.r_ins.unwrap_or(91_440));
+    let bottom = Some(bp.b_ins.unwrap_or(45_720));
+    let sides;
+    let rect = if turn == 270.0 {
+        sides = [bottom, side, top, right];
+        [h - b, l, h - t, r]
+    } else {
+        // Lines from the left count their first side from there.
+        sides = if bp.vert.as_deref() == Some("mongolianVert") {
+            [top, side, bottom, right]
+        } else {
+            [top, right, bottom, side]
+        };
+        [t, w - r, b, w - l]
+    };
+    [out.l_ins, out.t_ins, out.r_ins, out.b_ins] = sides;
+    (rect, out)
+}
+
 /// A laid-out text body (shared by drawing and caret geometry).
 struct Arranged {
     layout: Vec<ParaLayout>,
@@ -1583,7 +1627,13 @@ fn arrange(
             } else {
                 (col_w - line.indent).max(0.0)
             };
-            let extra = (avail - line.width).max(0.0);
+            // Unwrapped text wider than its box sticks out on both sides when it is centred,
+            // on the left when it is right-aligned (measured, layout round 18).
+            let extra = if wrap {
+                (avail - line.width).max(0.0)
+            } else {
+                avail - line.width
+            };
             let x_start = x0
                 + line.indent
                 + match line.align.as_str() {
@@ -1599,6 +1649,14 @@ fn arrange(
                 x0,
                 x_start,
             });
+        }
+    }
+    // §20.1.10.83 mongolianVert: the columns run from the left to the right.
+    if bp.vert.as_deref() == Some("mongolianVert") {
+        for l in &mut lines {
+            let line = &layout[l.para].lines[l.line];
+            l.top = rect[1] + rect[3] - l.top - line.height;
+            l.baseline = l.top + line.height - line.descent;
         }
     }
     Arranged {
@@ -1740,10 +1798,12 @@ impl TextGeometry {
 
     /// Offset nearest to a local point.
     pub fn offset_at(&self, x: f64, y: f64) -> usize {
+        // Lines of `mongolianVert` text go up.
+        let up = matches!(&self.lines[..], [a, .., b] if b.top < a.top);
         let Some(line) = self
             .lines
             .iter()
-            .find(|l| y < l.top + l.height)
+            .find(|l| if up { y >= l.top } else { y < l.top + l.height })
             .or(self.lines.last())
         else {
             return 0;
@@ -2118,7 +2178,7 @@ fn line_cmd(x1: f64, y: f64, x2: f64, width: f64, color: Rgba) -> Command {
 mod tests {
     use super::{
         auto_number, layout_all, measure, prefix_advances, push_piece, symbol_bullet,
-        text_geometry, CaretLine, Piece, Style, TextEnv, TextGeometry, WordCursor,
+        text_geometry, turned_body, CaretLine, Piece, Style, TextEnv, TextGeometry, WordCursor,
         GEOMETRY_MEASURES, LONG_WORD_CHARS,
     };
     use crate::inherit::TextStyleStack;
@@ -2305,6 +2365,88 @@ mod tests {
         assert!((at(Some(Percent(150_000))) - 27.0).abs() < 1e-6);
         // The largest text of a line gives its height.
         assert!((baselines(None, &[1200, 3000])[0].1 - 36.0).abs() < 1e-6);
+    }
+
+    /// Geometry of paragraphs of 14 pt text in a 70 × 240 pt shape.
+    fn shape_lines(bp: BodyProps, algn: Option<&str>, texts: &[&str]) -> TextGeometry {
+        let (mut fm, _) = fonts_and_style();
+        let env = TextEnv {
+            theme: None,
+            colors: bo_drawingml::color::ColorContext::default(),
+            slide_number: 1,
+            part: "",
+            rels: &[],
+            followed: &[],
+        };
+        let paragraph = |t: &&str| Paragraph {
+            props: algn.map(|a| ParaProps {
+                algn: Some(a.into()),
+                ..ParaProps::default()
+            }),
+            runs: vec![TextRun::Run {
+                props: RunProps {
+                    sz: Some(1400),
+                    ..RunProps::default()
+                },
+                text: (*t).to_owned(),
+            }],
+            end_props: None,
+        };
+        let body = TextBody {
+            body_pr: bp.clone(),
+            list_style: None,
+            paragraphs: texts.iter().map(paragraph).collect(),
+        };
+        let (rect, bp) = turned_body(&bp, [0.0, 0.0, 70.0, 240.0], (70.0, 240.0));
+        let stack = TextStyleStack::default();
+        text_geometry(&body, &bp, &stack, rect, &env, &mut fm)
+    }
+
+    /// §21.1.2.1.1 vert: the lines of turned text start at the sides measured on the
+    /// reference presentation app (layout round 18).
+    #[test]
+    fn turned_text_starts_at_its_side() {
+        let at = |vert: &str| {
+            let bp = BodyProps {
+                vert: Some(vert.into()),
+                ..BodyProps::default()
+            };
+            shape_lines(bp, None, &["one", "two"])
+        };
+        // Down the page: the first column stands at the right inset, below the top one.
+        let g = at("vert");
+        assert_eq!(g.lines.len(), 2);
+        assert!((g.lines[0].top - 7.2).abs() < 1e-6 && (g.lines[0].xs[0] - 3.6).abs() < 1e-6);
+        assert!(g.lines[1].top > g.lines[0].top);
+        // Up the page: the first column at the left inset, above the bottom one.
+        let g = at("vert270");
+        assert!((g.lines[0].top - 7.2).abs() < 1e-6 && (g.lines[0].xs[0] - 3.6).abs() < 1e-6);
+        // Columns from the left, seen from the right side of the shape.
+        let g = at("mongolianVert");
+        let first = &g.lines[0];
+        assert!((first.top + first.height - (70.0 - 7.2)).abs() < 1e-6);
+        assert!(g.lines[1].top < first.top);
+        assert_eq!(g.offset_at(0.0, first.top + 1.0), 0);
+        assert_eq!(g.offset_at(0.0, g.lines[1].top + 1.0), 4);
+    }
+
+    /// §21.1.2.1.1 wrap `none`: text wider than its box is centred over it (measured).
+    #[test]
+    fn unwrapped_text_sticks_out_on_both_sides() {
+        let bp = BodyProps {
+            wrap: Some("none".into()),
+            ..BodyProps::default()
+        };
+        let ends = |algn| {
+            let g = shape_lines(bp.clone(), Some(algn), &["much wider than its own box"]);
+            let xs = &g.lines[0].xs;
+            (xs[0], *xs.last().unwrap())
+        };
+        assert!((ends("l").0 - 7.2).abs() < 1e-6);
+        let (a, b) = ends("ctr");
+        assert!(a < 0.0 && (a + b - 70.0).abs() < 0.05, "{a} {b}");
+        let (a, b) = ends("r");
+        assert!(a < 0.0 && (b - 62.8).abs() < 0.05, "{a} {b}");
     }
 
     /// Lines of `paragraphs` in a box `width` points wide: their text with the bullet.

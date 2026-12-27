@@ -231,7 +231,7 @@ mod tests {
         let limit = data.len();
         follow(&mut data, (start, end), limit);
         let now = String::from_utf8(data).unwrap();
-        assert!(now.contains("3</a:t>"), "{now}");
+        assert!(now.contains("<a:t>a&lt;b/( 3)</a:t>"), "{now}");
         assert_eq!(now.matches("Fallback").count(), 2);
         let plain_box = "<xdr:sp/>".to_owned();
         assert_eq!(in_anchor(plain_box.clone()), plain_box);

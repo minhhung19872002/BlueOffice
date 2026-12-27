@@ -183,6 +183,21 @@ pub struct Site {
     pub angle: f64,
 }
 
+/// [`connection_sites`] of a shape of `w × h` points, in points: the numbers a custom geometry
+/// writes out are EMU (as in [`crate::geom::eval_custom_pt`]).
+pub fn connection_sites_pt(geom: Option<&Geometry>, w: f64, h: f64) -> Vec<Site> {
+    use crate::geom::EMU_PT;
+    if !matches!(geom, Some(Geometry::Custom(_))) {
+        return connection_sites(geom, w, h);
+    }
+    let mut out = connection_sites(geom, w * EMU_PT, h * EMU_PT);
+    for s in &mut out {
+        s.x /= EMU_PT;
+        s.y /= EMU_PT;
+    }
+    out
+}
+
 /// Connection sites of a geometry; shapes without a definition get the four
 /// edge midpoints of their box (like `rect`).
 pub fn connection_sites(geom: Option<&Geometry>, w: f64, h: f64) -> Vec<Site> {

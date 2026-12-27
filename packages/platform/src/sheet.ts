@@ -718,6 +718,8 @@ export interface PivotFilterSpec {
 /** Captions written into pivot report cells (localized by the UI). */
 export interface PivotLabels {
   grandTotal?: string;
+  /** Header of the one value column in the classic layout. */
+  total?: string;
   values?: string;
   all?: string;
   multiple?: string;

@@ -1,0 +1,1025 @@
+//! Places read off PDF exports of the reference spreadsheet: charts of 501.6 × 290.4 pt with labels of
+//! 9 pt and a title of 14 pt, as its gallery makes them.
+#![allow(clippy::unwrap_used)]
+
+use super::*;
+
+const W: f64 = 501.6;
+const H: f64 = 290.4;
+
+/// A text drawn: what and where.
+type Text = (String, [f64; 4]);
+
+fn chart(kind: &str, cats: &[&str], values: &[&[f64]]) -> Chart {
+    let mut p = plot_for(kind);
+    p.series = values
+        .iter()
+        .enumerate()
+        .map(|(k, v)| ChartSeries {
+            name: Some(format!("Series {}", k + 1)),
+            categories: cats.iter().map(|c| (*c).to_owned()).collect(),
+            values: v.iter().map(|v| Some(*v)).collect(),
+            ..ChartSeries::default()
+        })
+        .collect();
+    let mut c = Chart {
+        plots: vec![p],
+        title: Some("Chart Title".into()),
+        ..Chart::default()
+    };
+    view_for_type(&mut c);
+    c.format.font_size = Some(900);
+    c.format.title_size = Some(1400);
+    c
+}
+
+fn drawn(c: &Chart) -> (Vec<Command>, Vec<Text>) {
+    let (mut out, mut texts) = (Vec::new(), Vec::new());
+    draw_chart_with(
+        &Workbook::default(),
+        0,
+        c,
+        W,
+        H,
+        &Locale::EN_US,
+        &default_color,
+        false,
+        &mut |t, r, _, _, _, _| {
+            if r[0] < 1e6 && r[2] - r[0] < MEASURE {
+                texts.push((t.to_owned(), r));
+            }
+        },
+        &mut out,
+    );
+    (out, texts)
+}
+
+/// Bounds of every filled shape in `c` (however transparent): left, top, right, bottom.
+fn shapes(cmds: &[Command], c: Rgba) -> Vec<[f64; 4]> {
+    let same = |x: Rgba| (x.0, x.1, x.2) == (c.0, c.1, c.2);
+    cmds.iter()
+        .filter_map(|x| match x {
+            Command::FillRect { x, y, w, h, color } if same(*color) => {
+                Some([*x, *y, *x + *w, *y + *h].map(f64::from))
+            }
+            Command::Path {
+                segs,
+                fill: Some(Paint::Solid { color }),
+                ..
+            } if same(*color) => {
+                let mut b = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+                for s in segs {
+                    if let PathSeg::M(x, y) | PathSeg::L(x, y) | PathSeg::C(_, _, _, _, x, y) = s {
+                        let (x, y) = (f64::from(*x), f64::from(*y));
+                        b = [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)];
+                    }
+                }
+                Some(b)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn near(got: &[f64], want: &[f64], by: f64) {
+    assert_eq!(got.len(), want.len());
+    for (g, w) in got.iter().zip(want) {
+        assert!((g - w).abs() <= by, "{got:?} instead of {want:?}");
+    }
+}
+
+/// Middle of the box of `text`.
+fn middle(texts: &[Text], text: &str) -> (f64, f64) {
+    let r = texts
+        .iter()
+        .find(|t| t.0 == text)
+        .unwrap_or_else(|| panic!("no {text} in {texts:?}"))
+        .1;
+    (f64::midpoint(r[0], r[2]), f64::midpoint(r[1], r[3]))
+}
+
+const QUARTERS: [&str; 4] = ["1st Qtr", "2nd Qtr", "3rd Qtr", "4th Qtr"];
+
+/// The radius of a pie is 109.7 pt, 94.6 when its labels are or may be outside.
+#[test]
+fn a_pie_leaves_room_for_labels_outside() {
+    let mut c = chart("pie", &QUARTERS, &[&[8.2, 3.2, 1.4, 1.2]]);
+    c.legend = Some("b".into());
+    let top = |c: &Chart| {
+        let (cmds, _) = drawn(c);
+        shapes(&cmds, default_color(None, 0))
+            .into_iter()
+            .map(|b| b[1])
+            .fold(f64::MAX, f64::min)
+    };
+    near(&[top(&c)], &[37.1], 0.6);
+    let label = |pos: &str| bo_model::chart_style::DataLabels {
+        value: true,
+        pos: Some(pos.into()),
+        ..bo_model::chart_style::DataLabels::default()
+    };
+    for (pos, want) in [
+        ("inEnd", 37.1),
+        ("ctr", 37.1),
+        ("outEnd", 52.2),
+        ("bestFit", 52.2),
+    ] {
+        c.format.data_labels = Some(label(pos));
+        near(&[top(&c)], &[want], 0.6);
+    }
+    // Where the labels stand, from the centre of the pie at (250.8, 146.8).
+    for (pos, first, last) in [
+        ("outEnd", (104.7, 28.9), (-33.8, -101.1)),
+        ("ctr", (52.9, 15.4), (-14.6, -52.0)),
+        ("bestFit", (77.4, 26.7), (-21.6, -80.5)),
+    ] {
+        c.format.data_labels = Some(label(pos));
+        let (_, texts) = drawn(&c);
+        for (text, want) in [("8.2", first), ("1.2", last)] {
+            let (x, y) = middle(&texts, text);
+            near(&[x - 250.8, y - 146.8], &[want.0, want.1], 6.0);
+        }
+    }
+}
+
+/// The rim of a radar chart: 101.1 pt around (250.8, 169.7), the first name 9.7 pt above it.
+#[test]
+fn a_radar_chart_is_as_large_as_measured() {
+    let cats = ["Category 1", "Category 2", "Category 3", "Category 4"];
+    let mut c = chart(
+        "radar",
+        &cats,
+        &[
+            &[4.3, 2.5, 3.5, 4.5],
+            &[2.4, 4.4, 1.8, 2.8],
+            &[2.0, 2.0, 3.0, 5.0],
+        ],
+    );
+    c.legend = Some("t".into());
+    let (_, texts) = drawn(&c);
+    near(&[middle(&texts, "Category 1").1], &[68.6 - 9.7], 1.5);
+    near(&[middle(&texts, "Category 3").1], &[270.8 + 10.4], 1.5);
+    let r = |t: &str| texts.iter().find(|x| x.0 == t).unwrap().1;
+    near(
+        &[r("Category 2")[0], r("Category 4")[2]],
+        &[356.0, 145.6],
+        1.5,
+    );
+}
+
+/// The labels a chart inserted from the gallery has.
+fn as_inserted(mut c: Chart) -> Chart {
+    insert_look(&mut c, Some("Chart Title"));
+    c.title = Some("Chart Title".into());
+    c
+}
+
+/// Bars of a waterfall chart, columns of a histogram and a Pareto chart, bars of a funnel.
+#[test]
+fn extended_charts_stand_as_measured() {
+    let color = |i| default_color(None, i);
+    let cats = ["Start", "Up", "Down", "More", "Less", "End"];
+    let c = as_inserted(chart(
+        "waterfall",
+        &cats,
+        &[&[100.0, 20.0, -35.0, 50.0, -15.0, 120.0]],
+    ));
+    let (cmds, texts) = drawn(&c);
+    // The last shapes are the bars, before them the key of the legend.
+    let up = shapes(&cmds, color(0));
+    near(&up[1][1..], &[198.5, 90.8, 267.3], 1.5);
+    near(&up[4][1..], &[101.9, 481.9, 184.6], 1.5);
+    let down = shapes(&cmds, color(1));
+    near(&down[1][1..], &[184.7, 247.3, 208.7], 1.5);
+    near(
+        &[middle(&texts, "Down").1, middle(&texts, "Total").1],
+        &[280.2, 39.6],
+        1.5,
+    );
+    near(
+        &[middle(&texts, "-35").1, middle(&texts, "20").1],
+        &[215.1, 179.9],
+        1.5,
+    );
+
+    let mut c = chart(
+        "funnel",
+        &["Stage 1", "Stage 2", "Stage 3"],
+        &[&[500.0, 425.0, 200.0]],
+    );
+    c.legend = None;
+    let (cmds, _) = drawn(&c);
+    let bars = shapes(&cmds, color(0));
+    near(
+        &[bars[0][1], bars[2][3], bars[0][2]],
+        &[28.9, 282.3, 494.9],
+        2.0,
+    );
+    // The values only when the file asks for labels, as a new chart does.
+    let value = |c: &Chart| drawn(c).1.iter().any(|t| t.0 == "425");
+    assert!(!value(&c) && value(&as_inserted(c)));
+
+    let cats = ["Wrong", "Late", "Broken", "Dirty", "Other"];
+    let mut c = chart("pareto", &cats, &[&[42.0, 61.0, 18.0, 9.0, 5.0]]);
+    c.legend = None;
+    let (cmds, texts) = drawn(&c);
+    let bars = shapes(&cmds, color(0));
+    near(
+        &[bars[0][1], bars[1][1], bars[0][3]],
+        &[62.9, 126.7, 267.4],
+        1.5,
+    );
+    // Shares by ten on the axis at the right.
+    assert!(texts.iter().any(|t| t.0 == "70%") && texts.iter().any(|t| t.0 == "70"));
+    near(&[middle(&texts, "100%").1], &[33.4], 1.5);
+}
+
+/// The largest first, clockwise from the top: branch 2, branch 3, branch 1.
+#[test]
+fn trees_are_drawn_from_the_largest() {
+    let leaves = [
+        "Leaf 1", "Leaf 2", "Leaf 3", "Leaf 4", "Leaf 5", "Leaf 6", "Leaf 7", "Leaf 8",
+    ];
+    let top = [1, 1, 1, 2, 2, 3, 3, 3]
+        .map(|b| format!("Branch {b}"))
+        .to_vec();
+    let values: &[f64] = &[22.0, 12.0, 18.0, 87.0, 88.0, 17.0, 14.0, 25.0];
+    for kind in ["treemap", "sunburst"] {
+        let mut c = chart(kind, &leaves, &[values]);
+        let names = |c: &Chart| drawn(c).1.iter().any(|t| t.0.starts_with("Leaf"));
+        assert!(!names(&c), "{kind}: names nobody asked for");
+        c = as_inserted(c);
+        c.legend = None;
+        c.plots[0].series[0].levels = vec![leaves.map(String::from).to_vec(), top.clone()];
+        let (cmds, texts) = drawn(&c);
+        let order: Vec<Rgba> = cmds
+            .iter()
+            .filter_map(|x| match x {
+                Command::Path {
+                    fill: Some(Paint::Solid { color }),
+                    ..
+                } => Some(*color),
+                _ => None,
+            })
+            .collect();
+        let want: &[usize] = if kind == "treemap" {
+            &[1, 1, 2, 2, 2, 0, 0, 0]
+        } else {
+            &[1, 2, 0, 1, 1, 2, 2, 2, 0, 0, 0]
+        };
+        let want: Vec<Rgba> = want.iter().map(|i| default_color(None, *i)).collect();
+        assert_eq!(order, want, "{kind}");
+        assert!(texts.iter().any(|t| t.0 == "Branch 2"), "{texts:?}");
+        // Fewer values than leaves, or more: nothing breaks.
+        c.plots[0].series[0].values.truncate(3);
+        drawn(&c);
+        c.plots[0].series[0].values = vec![Some(1.0); 12];
+        drawn(&c);
+    }
+}
+
+/// Bars over dates stand at their dates.
+#[test]
+fn a_date_axis_keeps_the_time_between_the_points() {
+    // 1, 2 and 5 January 2002.
+    let mut c = chart("column", &["37257", "37258", "37261"], &[&[1.0, 2.0, 3.0]]);
+    c.legend = None;
+    c.axes.date = true;
+    c.axes.cat.source_fmt = Some("d/m/yyyy".into());
+    let (cmds, texts) = drawn(&c);
+    let bars = shapes(&cmds, default_color(None, 0));
+    let step = bars[1][0] - bars[0][0];
+    near(&[bars[2][0] - bars[0][0]], &[4.0 * step], 0.1);
+    assert!(texts.iter().any(|t| t.0 == "3/1/2002"), "{texts:?}");
+}
+
+/// Where the texts of a 3-D chart of 828 × 343 pt on a slide are: the end of right-aligned ones, the
+/// start of left-aligned ones, the middle of centred ones; and the height of their middle.
+fn places(c: &Chart) -> Vec<(String, f64, f64)> {
+    let (mut out, mut texts) = (Vec::new(), Vec::new());
+    draw_chart_with(
+        &Workbook::default(),
+        0,
+        c,
+        828.0,
+        343.0,
+        &Locale::EN_US,
+        &default_color,
+        false,
+        &mut |t, r, a, size, color, out| {
+            if r[2] - r[0] >= MEASURE {
+                // Widths of a common sans serif: digits .507 em, letters about .43.
+                let em = |c: char| match c {
+                    '0'..='9' => 0.507,
+                    ' ' => 0.226,
+                    '/' => 0.386,
+                    _ => 0.43,
+                };
+                out.push(Command::Glyphs {
+                    face: 0,
+                    size: size as f32,
+                    x: (r[2] - t.chars().map(em).sum::<f64>() * size) as f32,
+                    y: 0.0,
+                    color,
+                    text: t.to_owned(),
+                    glyphs: Vec::new(),
+                });
+            } else {
+                let x = match a {
+                    Align::Left => r[0],
+                    Align::Center => f64::midpoint(r[0], r[2]),
+                    Align::Right => r[2],
+                };
+                texts.push((t.to_owned(), x, f64::midpoint(r[1], r[3])));
+            }
+        },
+        &mut out,
+    );
+    texts
+}
+
+/// Kind, grouping, texts with their places.
+type Solid = (
+    &'static str,
+    Option<&'static str>,
+    &'static [(&'static str, f64, f64)],
+);
+
+/// The labels stand at the corners of the scene: the camera, the proportions and the scale of the
+/// value axis are those of exports of the reference presentation app (12 pt labels, 18.6 pt title).
+#[test]
+fn solids_stand_where_measured() {
+    let cases: [Solid; 7] = [
+        (
+            "column",
+            Some("clustered"),
+            &[("0", 52.0, 287.1), ("5", 52.0, 73.0), ("4.5", 52.0, 94.4)][..],
+        ),
+        (
+            "column",
+            Some("stacked"),
+            &[
+                ("0", 65.0, 287.3),
+                ("14", 65.0, 89.3),
+                ("Category 4", 635.0, 302.3),
+            ],
+        ),
+        (
+            "column",
+            Some("standard"),
+            &[
+                ("0", 44.0, 287.5),
+                ("5", 44.0, 154.2),
+                ("Category 4", 535.0, 302.4),
+            ],
+        ),
+        (
+            "bar",
+            Some("clustered"),
+            &[
+                ("5", 787.0, 302.0),
+                ("Category 1", 73.0, 258.1),
+                ("Category 4", 73.0, 84.4),
+            ],
+        ),
+        (
+            "line",
+            None,
+            &[
+                ("0", 117.0, 218.6),
+                ("5", 108.0, 97.5),
+                ("Category 1", 183.0, 243.8),
+                ("Category 4", 571.5, 293.1),
+            ],
+        ),
+        (
+            "surface",
+            None,
+            &[
+                ("0", 127.0, 219.2),
+                ("5", 118.0, 97.0),
+                ("Category 1", 138.5, 237.5),
+                ("Category 4", 653.5, 302.9),
+            ],
+        ),
+        (
+            "surfaceTop",
+            None,
+            &[("Category 1", 248.0, 300.5), ("Category 4", 566.0, 300.5)],
+        ),
+    ];
+    let cats = ["Category 1", "Category 2", "Category 3", "Category 4"];
+    let vals: [&[f64]; 3] = [
+        &[4.3, 2.5, 3.5, 4.5],
+        &[2.4, 4.4, 1.8, 2.8],
+        &[2.0, 2.0, 3.0, 5.0],
+    ];
+    for (kind, grouping, want) in cases {
+        let top = kind == "surfaceTop";
+        let mut c = chart(if top { "surface" } else { kind }, &cats, &vals);
+        c.legend = Some("b".into());
+        c.format.font_size = Some(1197);
+        c.format.title_size = Some(1862);
+        c.plots[0].grouping = grouping.map(String::from).or(c.plots[0].grouping.take());
+        c.plots[0].three_d = !top;
+        c.axes.view3d = Some(bo_model::sheet::View3D {
+            r_ang_ax: matches!(kind, "column" | "bar"),
+            ..bo_model::sheet::View3D::new_chart(false)
+        });
+        c.axes.val.cross_mid = kind == "surface";
+        let got = places(&c);
+        for (text, x, y) in want {
+            // The value axis is drawn before the names of the series.
+            let g = got
+                .iter()
+                .find(|g| g.0 == *text)
+                .unwrap_or_else(|| panic!("{kind} {grouping:?}: no {text} in {got:?}"));
+            assert!(
+                (g.1 - x).abs() < 6.0 && (g.2 - y).abs() < 4.0,
+                "{kind} {grouping:?}: {g:?} instead of {x} {y} in {got:?}"
+            );
+        }
+    }
+}
+
+/// Stacked areas are higher than areas one behind the other: (n - 1) / n of the plot, whatever the
+/// number of series (eight exports, 2 - 12 points).
+#[test]
+fn stacked_area_slabs_stand_where_measured() {
+    let names = ["5/1/2002", "6/1/2002", "7/1/2002", "8/1/2002", "9/1/2002"];
+    let vals: [&[f64]; 2] = [
+        &[32.0, 32.0, 28.0, 12.0, 15.0],
+        &[12.0, 12.0, 12.0, 21.0, 28.0],
+    ];
+    let mut c = chart("area", &names, &vals);
+    c.legend = Some("b".into());
+    c.format.font_size = Some(1197);
+    c.format.title_size = Some(1862);
+    c.plots[0].grouping = Some("stacked".into());
+    c.plots[0].three_d = true;
+    c.axes.val.cross_mid = true;
+    c.axes.view3d = Some(bo_model::sheet::View3D {
+        r_ang_ax: false,
+        ..bo_model::sheet::View3D::new_chart(false)
+    });
+    let got = places(&c);
+    // Ours stands 5 - 7 pt further to the right, the size is the same.
+    for (text, x, y) in [
+        ("0", 93.9, 209.9),
+        ("45", 80.7, 63.2),
+        ("5/1/2002", 105.0, 227.8),
+        ("9/1/2002", 704.8, 302.9),
+    ] {
+        let g = got
+            .iter()
+            .find(|g| g.0 == text)
+            .unwrap_or_else(|| panic!("no {text} in {got:?}"));
+        assert!(
+            (g.1 - x).abs() < 8.0 && (g.2 - y).abs() < 4.0,
+            "{g:?} instead of {x} {y} in {got:?}"
+        );
+    }
+}
+
+/// The largest bubble of a chart is a quarter of the plot's shorter side across, the others by area;
+/// the axes make room for them (values −2 – 12, x 0 – 3.5).
+#[test]
+fn bubbles_have_the_measured_size_and_room() {
+    let mut c = chart(
+        "bubble",
+        &["1", "2", "3"],
+        &[&[0.7, 2.7, 10.0], &[2.6, 0.8, 8.0]],
+    );
+    c.legend = Some("b".into());
+    c.plots[0].series[0].sizes = vec![Some(1.8), Some(3.2), Some(4.0)];
+    c.plots[0].series[1].sizes = vec![Some(1.0); 3];
+    let (cmds, texts) = drawn(&c);
+    let got = shapes(&cmds, default_color(None, 0));
+    for (want, by) in [
+        ([137.8, 196.3, 173.6, 232.1], 1.0),
+        ([263.5, 159.0, 311.3, 206.7], 1.0),
+        ([392.4, 41.7, 445.8, 95.1], 1.0),
+    ] {
+        assert!(
+            got.iter()
+                .any(|g| g.iter().zip(want).all(|(g, w)| (g - w).abs() <= by)),
+            "no bubble {want:?} in {got:?}"
+        );
+    }
+    near(
+        &[middle(&texts, "-2").1, middle(&texts, "12").1],
+        &[256.9, 37.4],
+        1.0,
+    );
+    near(&[middle(&texts, "3.5").0], &[485.0], 1.5);
+}
+
+/// The equation and R² of a trend line stand at its end, above it.
+#[test]
+fn a_trend_label_stands_where_measured() {
+    let mut c = chart(
+        "scatter",
+        &["1", "2", "3", "4", "5", "6"],
+        &[&[2.1, 3.9, 6.8, 7.2, 11.5, 12.1]],
+    );
+    c.legend = None;
+    c.plots[0].series[0].trendlines = vec![bo_model::sheet::Trendline {
+        kind: "linear".into(),
+        disp_eq: true,
+        disp_r2: true,
+        ..bo_model::sheet::Trendline::default()
+    }];
+    let (_, texts) = drawn(&c);
+    let at = |start: &str| {
+        let t = texts.iter().find(|t| t.0.starts_with(start)).unwrap();
+        (t.0.clone(), f64::midpoint(t.1[1], t.1[3]))
+    };
+    let (equation, y) = at("y = ");
+    assert_eq!(equation, "y = 2.0914x - 0.0533");
+    near(&[y], &[57.1], 1.5);
+    // After an R with a raised 2.
+    let (fit, y) = at("= ");
+    assert_eq!(fit, "= 0.9624");
+    near(&[y], &[68.2], 1.5);
+}
+
+/// Standard errors of a column chart: 34.9 pt high, caps included, around the tops of the columns.
+#[test]
+fn error_bars_have_the_measured_length() {
+    let cats = ["Category 1", "Category 2", "Category 3", "Category 4"];
+    let mut c = chart("column", &cats, &[&[4.3, 2.5, 3.5, 4.5]]);
+    c.legend = None;
+    c.plots[0].series[0].err_bars = Some(bo_model::sheet::ErrorBars {
+        kind: "both".into(),
+        value_type: "stdErr".into(),
+        ..bo_model::sheet::ErrorBars::default()
+    });
+    let (cmds, _) = drawn(&c);
+    let mut bars: Vec<[f64; 3]> = Vec::new();
+    for x in &cmds {
+        if let Command::Line { x1, y1, x2, y2, .. } = x {
+            let (y0, y1) = span([*y1, *y2].map(f64::from).into_iter());
+            if (x1 - x2).abs() < 0.1 && y1 - y0 > 20.0 && y1 - y0 < 60.0 {
+                bars.push([f64::from(*x1), y0, y1]);
+            }
+        }
+    }
+    assert_eq!(bars.len(), 4, "{bars:?}");
+    near(&bars[0], &[79.5, 84.9, 119.7], 1.5);
+    near(&bars[3], &[432.9, 77.2, 112.1], 1.5);
+}
+
+fn span(v: impl Iterator<Item = f64>) -> (f64, f64) {
+    v.fold((f64::MAX, f64::MIN), |(a, z), x| (a.min(x), z.max(x)))
+}
+
+/// Values above clustered columns.
+#[test]
+fn labels_stand_above_columns_where_measured() {
+    let cats = ["Category 1", "Category 2", "Category 3", "Category 4"];
+    let vals: [&[f64]; 3] = [
+        &[4.3, 2.5, 3.5, 4.5],
+        &[2.4, 4.4, 1.8, 2.8],
+        &[2.0, 2.0, 3.0, 5.0],
+    ];
+    let mut c = chart("column", &cats, &vals);
+    c.legend = Some("b".into());
+    c.format.data_labels = Some(bo_model::chart_style::DataLabels {
+        value: true,
+        pos: Some("outEnd".into()),
+        ..bo_model::chart_style::DataLabels::default()
+    });
+    let (_, texts) = drawn(&c);
+    for (text, x, y) in [
+        ("4.3", 52.2, 86.6),
+        ("2.5", 170.0, 148.8),
+        ("2.4", 78.3, 152.2),
+        ("4.4", 196.1, 83.2),
+    ] {
+        let (gx, gy) = middle(&texts, text);
+        near(&[gx, gy], &[x, y], 1.2);
+    }
+}
+
+/// Pie of pie and bar of pie: the slice of the group faces the second plot, a radius (half a radius
+/// before a bar) lies between them; five exports in an area of 315 × 166 pt.
+#[test]
+fn the_group_of_a_pie_faces_the_second_plot() {
+    let vals: &[f64] = &[10.0, 17.0, 24.0, 31.0, 38.0, 8.0];
+    let names = ["A", "B", "C", "D", "E", "F"];
+    let area = [11.0, 40.7, 326.0, 206.8];
+    let look = Look::new(
+        &bo_model::chart_style::ChartFormat::default(),
+        &default_color,
+    );
+    let grey = Rgba(1, 2, 3, 255);
+    let drawn = |bar: bool, split: bo_model::sheet::OfPieSplit| {
+        let mut out = Vec::new();
+        let ser = Ser {
+            name: "S".into(),
+            cats: names.iter().map(|n| (*n).to_owned()).collect(),
+            vals: vals.iter().map(|v| Some(*v)).collect(),
+            color: grey,
+            pts: (0..6).map(|i| default_color(None, i)).collect(),
+            marks: vec![],
+            sizes: vec![],
+            explosion: 0,
+            levels: vec![],
+            subtotals: vec![],
+            trendlines: vec![],
+            err_bars: vec![],
+            xs: vec![],
+            opts: elements::SerOpts::default(),
+            hidden: vec![],
+        };
+        let text = (&look, 9.0, &Locale::EN_US);
+        let mut label = |_: &str, _: [f64; 4], _: Align, _: f64, _: Rgba, _: &mut Vec<Command>| {};
+        draw_of_pie(
+            Some(&ser),
+            bar,
+            &split,
+            grey,
+            area,
+            text,
+            &mut label,
+            &mut out,
+        );
+        // Ends of the upper connecting line.
+        let line = out
+            .iter()
+            .find_map(|c| match c {
+                Command::Path {
+                    segs, fill: None, ..
+                } => Some(
+                    segs.iter()
+                        .filter_map(|s| match s {
+                            PathSeg::M(x, y) | PathSeg::L(x, y) => {
+                                Some([f64::from(*x), f64::from(*y)])
+                            }
+                            _ => None,
+                        })
+                        .flatten()
+                        .collect::<Vec<f64>>(),
+                ),
+                _ => None,
+            })
+            .unwrap();
+        (line, shapes(&out, default_color(None, 4)))
+    };
+    let size = |second_size: u32| bo_model::sheet::OfPieSplit {
+        second_size,
+        ..bo_model::sheet::OfPieSplit::default()
+    };
+    near(&drawn(false, size(75)).0, &[110.9, 60.5, 277.0, 71.3], 0.6);
+    let (line, bar) = drawn(true, size(75));
+    near(&line, &[152.1, 48.7, 241.2, 61.5], 0.6);
+    near(&bar[0], &[241.2, 61.5, 303.5, 164.4], 0.6);
+    let (line, bar) = drawn(true, size(100));
+    near(&line, &[141.8, 48.7, 230.8, 40.7], 0.6);
+    near(&bar[0], &[230.8, 40.7, 313.9, 177.9], 0.6);
+    let below = bo_model::sheet::OfPieSplit {
+        split_type: "val".into(),
+        pos: Some(15.0),
+        ..size(60)
+    };
+    near(&drawn(false, below).0, &[153.8, 91.7, 276.4, 79.0], 0.6);
+}
+
+/// Error bars and trend lines count for the scale of the value axis with what is drawn of them
+/// (bounds and unit of a column or line chart of 480 x 288 pt in the reference spreadsheet).
+#[test]
+fn error_bars_and_trend_lines_widen_the_axis() {
+    use bo_model::sheet::{ErrorBars, Trendline};
+    let bars = |kind: &str, value_type: &str, value: f64| {
+        Some(ErrorBars {
+            kind: kind.into(),
+            value_type: value_type.into(),
+            value,
+            ..ErrorBars::default()
+        })
+    };
+    let line = |kind: &str, order: u32, back: Option<f64>, on: Option<f64>| {
+        vec![Trendline {
+            kind: kind.into(),
+            order,
+            backward: back,
+            forward: on,
+            ..Trendline::default()
+        }]
+    };
+    let (a, b): (&[f64], &[f64]) = (&[4.3, 2.5, 3.5, 4.5], &[1.0, 2.0, 40.0, 45.0]);
+    let none = Vec::new();
+    let cases = [
+        (a, None, none.clone(), (0.0, 5.0)),
+        (a, bars("both", "fixedVal", 0.2), none.clone(), (0.0, 5.0)),
+        (a, bars("both", "fixedVal", 1.0), none.clone(), (0.0, 6.0)),
+        (a, bars("both", "fixedVal", 3.0), none.clone(), (-1.0, 8.0)),
+        (a, bars("both", "fixedVal", 6.0), none.clone(), (-6.0, 12.0)),
+        (
+            a,
+            bars("both", "fixedVal", 20.0),
+            none.clone(),
+            (-20.0, 30.0),
+        ),
+        (a, bars("plus", "fixedVal", 3.0), none.clone(), (0.0, 8.0)),
+        (a, bars("minus", "fixedVal", 6.0), none.clone(), (-4.0, 5.0)),
+        (a, bars("both", "stdDev", 2.0), none.clone(), (0.0, 6.0)),
+        (a, None, line("linear", 0, None, None), (0.0, 5.0)),
+        (a, None, line("poly", 3, Some(0.5), None), (0.0, 8.0)),
+        (b, None, none, (0.0, 50.0)),
+        (b, None, line("linear", 0, None, None), (-10.0, 60.0)),
+        (b, None, line("poly", 2, None, None), (-10.0, 60.0)),
+    ];
+    for (vals, errors, trend, want) in cases {
+        for kind in ["column", "line"] {
+            let mut c = chart(kind, &["a", "b", "c", "d"], &[vals]);
+            c.legend = None;
+            c.plots[0].series[0].err_bars.clone_from(&errors);
+            c.plots[0].series[0].trendlines.clone_from(&trend);
+            let (_, texts) = drawn(&c);
+            let numbers: Vec<f64> = texts.iter().filter_map(|t| t.0.parse().ok()).collect();
+            let got = numbers
+                .iter()
+                .fold((f64::MAX, f64::MIN), |(a, z), v| (a.min(*v), z.max(*v)));
+            assert!(
+                (got.0 - want.0).abs() < 1e-6 && (got.1 - want.1).abs() < 1e-6,
+                "{kind} {errors:?} {trend:?}: {got:?} instead of {want:?}"
+            );
+        }
+    }
+}
+
+/// Bars that lie flat under a line: the plot of a chart of 384 x 228 pt without axes, its categories
+/// up for the bars and across for the line.
+#[test]
+fn a_line_over_flat_bars_keeps_its_direction() {
+    let mut c = chart("bar", &["a", "b", "c"], &[&[10.0, 20.0, 30.0]]);
+    c.title = Some("Title".into());
+    c.title_overlay = false;
+    let line = chart("line", &["a", "b", "c"], &[&[11.0, 12.0, 13.0]]);
+    c.plots.extend(line.plots);
+    c.legend = None;
+    c.axes.cat.deleted = true;
+    c.axes.val.deleted = true;
+    let (cmds, _) = drawn(&c);
+    // The plot goes to the margins, 11 pt from the edges; the axis runs from 0 to 35.
+    let (left, wide) = (11.0, W - 22.0);
+    let mut bars = shapes(&cmds, default_color(None, 0));
+    bars.retain(|b| b[3] - b[1] > 8.0);
+    bars.sort_by(|a, b| a[1].total_cmp(&b[1]));
+    let ends: Vec<f64> = bars.iter().map(|b| b[2]).collect();
+    near(
+        &ends,
+        &[30.0, 20.0, 10.0].map(|v| left + wide * v / 35.0),
+        0.6,
+    );
+    let line = cmds.iter().find_map(|x| match x {
+        Command::Path {
+            segs, fill: None, ..
+        } if segs.len() == 3 => Some(segs.clone()),
+        _ => None,
+    });
+    let across: Vec<f64> = line
+        .unwrap()
+        .iter()
+        .filter_map(|s| match s {
+            PathSeg::M(x, _) | PathSeg::L(x, _) => Some(f64::from(*x)),
+            _ => None,
+        })
+        .collect();
+    near(
+        &across,
+        &[1.0, 3.0, 5.0].map(|k| left + wide * k / 6.0),
+        0.6,
+    );
+}
+
+/// Labels of a 3-D pie, whose disc makes room for those that may be outside.
+#[test]
+fn labels_of_a_solid_pie_stand_where_measured() {
+    // The chart measured was 22.6 pt wider.
+    let shift = -11.3;
+    let mut c = chart("pie3D", &QUARTERS, &[&[8.2, 3.2, 1.4, 1.2]]);
+    c.legend = Some("b".into());
+    for (pos, want) in [
+        (
+            "outEnd",
+            [(432.3, 171.0), (92.3, 174.7), (143.7, 69.9), (217.2, 48.3)],
+        ),
+        (
+            "ctr",
+            [(351.1, 121.9), (174.6, 123.7), (198.9, 85.6), (240.5, 74.0)],
+        ),
+        (
+            "inEnd",
+            [(429.1, 131.7), (95.7, 135.0), (154.0, 67.6), (227.6, 52.2)],
+        ),
+        (
+            "bestFit",
+            [(405.5, 139.0), (118.2, 138.3), (172.2, 79.0), (234.5, 66.3)],
+        ),
+    ] {
+        c.format.data_labels = Some(bo_model::chart_style::DataLabels {
+            value: true,
+            pos: Some(pos.into()),
+            ..bo_model::chart_style::DataLabels::default()
+        });
+        // The reference puts the largest slice's label lower when it chooses the place itself.
+        let by = if pos == "bestFit" { 9.0 } else { 6.0 };
+        let (_, texts) = drawn(&c);
+        for (text, want) in ["8.2", "3.2", "1.4", "1.2"].iter().zip(want) {
+            let got = middle(&texts, text);
+            assert!(
+                (got.0 - want.0 - shift).abs() < 8.0 && (got.1 - want.1).abs() < by,
+                "{pos} {text}: {got:?} instead of {want:?} in {texts:?}"
+            );
+        }
+    }
+}
+
+/// A sheet with `rows` from A1 on: numbers where they parse, else text.
+fn sheet(rows: &[&[&str]]) -> Workbook {
+    let mut wb = Workbook::new();
+    for (r, row) in (0u32..).zip(rows) {
+        for (c, v) in (0u32..).zip(*row) {
+            if v.is_empty() {
+                continue;
+            }
+            let v = v.parse().map_or_else(
+                |_| bo_model::sheet::CellValue::Text((*v).to_owned()),
+                bo_model::sheet::CellValue::Number,
+            );
+            wb.sheets[0].set_cell(r, c, bo_model::sheet::Cell::new(v));
+        }
+    }
+    wb
+}
+
+/// Text among the X values: the points stand at 1, 2, 3…, as in the reference spreadsheet.
+#[test]
+fn x_values_with_text_are_counted() {
+    let wb = sheet(&[
+        &["X", "0"],
+        &["1", "10"],
+        &["2", "30"],
+        &["4", "20"],
+        &["7", "45"],
+    ]);
+    let of = |f: &str| ChartSeries {
+        cat_ref: Some(f.to_owned()),
+        ..ChartSeries::default()
+    };
+    let name = wb.sheets[0].name.clone();
+    let x = |f: &str, n: usize| x_values(&wb, 0, &of(&format!("{name}!{f}")), n);
+    assert_eq!(x("$A$1:$A$5", 5), [1.0, 2.0, 3.0, 4.0, 5.0]);
+    assert_eq!(x("$A$2:$A$5", 4), [1.0, 2.0, 4.0, 7.0]);
+    // The same from the cache of a file.
+    let cached = |c: &[&str]| ChartSeries {
+        categories: c.iter().map(|c| (*c).to_owned()).collect(),
+        ..ChartSeries::default()
+    };
+    assert_eq!(
+        x_values(&wb, 0, &cached(&["X", "2", "9"]), 3),
+        [1.0, 2.0, 3.0]
+    );
+    assert_eq!(x_values(&wb, 0, &cached(&["2.5", "9"]), 2), [2.5, 9.0]);
+}
+
+/// A treemap whose file has no cache: the levels are those of the columns, a group named once or
+/// in every row.
+#[test]
+fn levels_come_from_the_cells() {
+    let once: &[&[&str]] = &[&["B1", "L1", "22"], &["", "L2", "12"], &["B2", "L3", "18"]];
+    let each: &[&[&str]] = &[
+        &["B1", "L1", "22"],
+        &["B1", "L2", "12"],
+        &["B2", "L3", "18"],
+    ];
+    for rows in [once, each] {
+        let wb = sheet(rows);
+        let name = &wb.sheets[0].name;
+        let mut c = chart("treemap", &[], &[&[]]);
+        c.plots[0].series[0].cat_ref = Some(format!("{name}!$A$1:$B$3"));
+        c.plots[0].series[0].val_ref = Some(format!("{name}!$C$1:$C$3"));
+        let levels = live_levels(&wb, 0, &c.plots[0].series[0], &Locale::EN_US).unwrap();
+        assert_eq!(levels, [["L1", "L2", "L3"], ["B1", "B1", "B2"]]);
+        c.legend = Some("t".into());
+        let mut texts = Vec::new();
+        draw_chart_with(
+            &wb,
+            0,
+            &c,
+            W,
+            H,
+            &Locale::EN_US,
+            &default_color,
+            false,
+            &mut |t, _, _, _, _, _| texts.push(t.to_owned()),
+            &mut Vec::new(),
+        );
+        // Groups in the legend.
+        for t in ["B1", "B2"] {
+            assert!(texts.iter().any(|x| x == t), "no {t} in {texts:?}");
+        }
+        assert!(texts.iter().all(|x| x != "L1"), "{texts:?}");
+    }
+}
+
+/// Error bars in both directions; those along X make room on their axis (x 1 – 6 ± 0.5: 0 – 7).
+#[test]
+fn error_bars_go_both_ways() {
+    let mut c = chart(
+        "scatter",
+        &["1", "2", "3", "4", "5", "6"],
+        &[&[2.1, 3.9, 6.8, 7.2, 11.5, 12.1]],
+    );
+    c.legend = None;
+    let bars = |dir: Option<&str>, value: f64| {
+        Some(bo_model::sheet::ErrorBars {
+            kind: "both".into(),
+            value_type: "fixedVal".into(),
+            value,
+            no_end_cap: true,
+            dir: dir.map(str::to_owned),
+            ..bo_model::sheet::ErrorBars::default()
+        })
+    };
+    let count = |c: &Chart| {
+        let (cmds, _) = drawn(c);
+        let of = |across: bool| {
+            let is = |x: &&Command| {
+                matches!(x, Command::Line { x1, y1, x2, y2, color, .. }
+                    if *color == TEXT && (if across { y1 == y2 } else { x1 == x2 }))
+            };
+            cmds.iter().filter(is).count()
+        };
+        (of(true), of(false))
+    };
+    c.plots[0].series[0].err_bars = bars(None, 1.0);
+    assert_eq!(count(&c), (0, 6));
+    c.plots[0].series[0].err_bars_x = bars(Some("x"), 0.5);
+    assert_eq!(count(&c), (6, 6));
+    // The 8 is one of the value axis.
+    let (_, texts) = drawn(&c);
+    let count = |x: &str| texts.iter().filter(|t| t.0 == x).count();
+    assert_eq!((count("7"), count("8")), (1, 1));
+}
+
+/// Bins of the reference spreadsheet for 24 values (3.5 · 6.769 / ∛24 = 8.213), and the leaves of a
+/// treemap in a room almost as wide as high.
+#[test]
+fn bins_and_leaves_are_those_measured() {
+    let vals = [
+        1.0, 3.0, 3.0, 4.0, 5.0, 5.0, 6.0, 6.0, 7.0, 7.0, 7.0, 8.0, 8.0, 9.0, 9.0, 10.0, 11.0,
+        12.0, 14.0, 15.0, 17.0, 19.0, 22.0, 30.0,
+    ];
+    let got = bins(&vals, None);
+    let ends: Vec<f64> = got.iter().map(|b| b.1).collect();
+    near(&ends, &[9.2, 17.4, 25.6, 33.8], 1e-6);
+    assert_eq!(got.iter().map(|b| b.2).collect::<Vec<_>>(), [15, 6, 2, 1]);
+    // 22, 18 and 12 in 186.96 × 110.28 pt: three columns.
+    let cells = squarify(&[22.0, 18.0, 12.0], [359.22, 228.3, 186.96, 110.28]);
+    let x: Vec<f64> = cells.iter().map(|c| c[0]).collect();
+    near(&x, &[359.22, 438.3, 503.1], 0.2);
+    assert!(cells.iter().all(|c| (c[3] - 110.28).abs() < 1e-6));
+    // 25, 17 and 14 in 186.96 × 118.92 pt: the last two on each other.
+    let cells = squarify(&[25.0, 17.0, 14.0], [359.22, 109.38, 186.96, 118.92]);
+    near(&[cells[1][0], cells[2][1]], &[442.74, 174.66], 0.3);
+}
+
+/// The keys of legends at 9 pt: squares of 4.94 pt for tapes and stock prices (whose series have only
+/// their markers), discs for bubbles, squares outlined in white for slices.
+#[test]
+fn legend_keys_have_the_measured_shapes() {
+    let blue = default_color(None, 0);
+    let low = |b: &[f64; 4]| b[1] > 260.0;
+    let keys = |c: &Chart| -> Vec<Command> {
+        let (cmds, _) = drawn(c);
+        cmds.into_iter()
+            .filter(|x| shapes(std::slice::from_ref(x), blue).iter().any(low))
+            .collect()
+    };
+    let size = |x: &Command| {
+        let b = shapes(std::slice::from_ref(x), blue)[0];
+        [b[2] - b[0], b[3] - b[1]]
+    };
+    let vals: &[f64] = &[4.3, 2.5, 3.5, 4.5];
+    let mut c = chart("line", &QUARTERS, &[vals]);
+    c.legend = Some("b".into());
+    c.plots[0].three_d = true;
+    c.axes.view3d = Some(bo_model::sheet::View3D::new_chart(false));
+    let k = keys(&c);
+    near(&size(&k[0]), &[4.94, 4.94], 0.05);
+    let mut c = chart("bubble", &["1", "2", "3", "4"], &[vals]);
+    c.legend = Some("b".into());
+    let k = keys(&c);
+    assert!(matches!(k[0], Command::Path { .. }), "{k:?}");
+    near(&size(&k[0]), &[4.94, 4.94], 0.05);
+    // The names of three prices are 7.2 pt from their keys' left edges and 7.6 pt from the next.
+    let mut c = chart("stock", &QUARTERS, &[vals, vals, vals]);
+    c.legend = Some("b".into());
+    let (_, texts) = drawn(&c);
+    let at = |n: &str| texts.iter().find(|t| t.0 == n).unwrap().1[0];
+    let wide = "Series 1".len() as f64 * 4.5;
+    near(&[at("Series 2") - at("Series 1")], &[wide + 14.76], 0.1);
+}

@@ -486,7 +486,8 @@ impl Engine {
     }
 
     /// `c`, content of the open document, in all its clipboard forms.
-    pub(crate) fn clip_out(&self, c: bo_edit::ClipBlocks) -> crate::edit::ClipOut {
+    pub(crate) fn clip_out(&mut self, c: bo_edit::ClipBlocks) -> crate::edit::ClipOut {
+        self.draw_clip(&c);
         let c = (self.session.as_ref())
             .map(|s| s.clip_of(c))
             .unwrap_or_default();

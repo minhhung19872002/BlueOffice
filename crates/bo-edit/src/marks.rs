@@ -14,7 +14,7 @@ use bo_model::{Block, Comment, Document, RunContent};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// A bookmark mark: its id, and the name when it is a start (§17.13.6.2 bookmarkStart).
-fn bookmark(c: &RunContent) -> Option<(&str, Option<String>)> {
+pub(crate) fn bookmark(c: &RunContent) -> Option<(&str, Option<String>)> {
     let RunContent::Markup(raw) = c else {
         return None;
     };
@@ -120,6 +120,39 @@ fn whole(blocks: &mut [Block]) -> (BTreeSet<String>, BTreeMap<i32, Seen>) {
     // A comment on a place has its reference only.
     seen.retain(|_, s| s.mark == 1 && s.start == s.end && s.end <= 1);
     (bookmarks, seen)
+}
+
+/// Name by id of the bookmarks of which `blocks` have both marks in order, as other programs can
+/// take them: letters, digits and `_` (§17.13.6.2 bookmarkStart). Where the caret was is none.
+pub(crate) fn bookmarks(blocks: &[Block]) -> BTreeMap<String, String> {
+    fn walk(blocks: &[Block], f: &mut dyn FnMut(&RunContent)) {
+        for b in blocks {
+            match b {
+                Block::Paragraph(p) => p.runs.iter().flat_map(|r| &r.content).for_each(&mut *f),
+                Block::Table(t) => {
+                    (t.rows.iter().flat_map(|r| &r.cells)).for_each(|c| walk(&c.blocks, &mut *f));
+                }
+                Block::Opaque(_) => {}
+            }
+        }
+    }
+    let mut open: BTreeMap<String, String> = BTreeMap::new();
+    let mut out = BTreeMap::new();
+    walk(blocks, &mut |c| match bookmark(c) {
+        Some((id, Some(name))) => {
+            let fits = !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_');
+            if fits && name != "_GoBack" {
+                open.insert(id.to_owned(), name);
+            }
+        }
+        Some((id, None)) => {
+            if let Some(name) = open.remove(id) {
+                out.insert(id.to_owned(), name);
+            }
+        }
+        None => {}
+    });
+    out
 }
 
 /// Every bookmark name and the highest bookmark id of `doc`, in all its parts.

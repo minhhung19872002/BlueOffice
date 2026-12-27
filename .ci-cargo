@@ -1,0 +1,3 @@
+windows: build --release -p bo-native-win --bin bluereader-native --bin blueeditor-native
+windows: clippy --workspace --all-targets -- -D warnings
+linux: test -p bo-pdfread -p bo-savefile -p bo-ui --no-fail-fast

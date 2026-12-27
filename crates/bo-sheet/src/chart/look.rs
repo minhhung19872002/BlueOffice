@@ -34,6 +34,8 @@ pub(crate) struct Look {
     pub font: Option<f64>,
     /// Title size in points (the title's own runs).
     pub title_font: Option<f64>,
+    /// The title is plain text, in Arial.
+    pub title_plain: bool,
     pub val_grid: bool,
     pub cat_grid: bool,
     pub labels: Option<DataLabels>,
@@ -92,6 +94,7 @@ impl Look {
             title_font: f
                 .title_size
                 .map(|s| (f64::from(s) / 100.0).clamp(5.0, 48.0)),
+            title_plain: f.title_plain,
             val_grid: !f.hide_val_grid,
             cat_grid: f.cat_grid,
             labels: f.data_labels.clone().filter(DataLabels::any).map(|mut d| {

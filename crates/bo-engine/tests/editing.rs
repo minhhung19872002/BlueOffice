@@ -237,14 +237,17 @@ fn toc_captions_and_cross_references() {
         .unwrap()
         .plain_text();
     assert!(p2.starts_with("Hình 22"), "{p2}");
-    // A caption inserted before renumbers after "update fields".
+    // A caption inserted before renumbers those after it at once, the references to them after
+    // "update fields".
     cmd(&mut e, &sel(2, 0));
     cmd(
         &mut e,
         r#"{"cmd":"insertCaption","label":"Hình","text":"Mới"}"#,
     );
+    let text = e.document().unwrap().plain_text();
+    assert!(text.contains("Hình 2: Sơ đồ\nHình 3: Bảng giá"), "{text}");
     let r = cmd(&mut e, r#"{"cmd":"updateFields"}"#);
-    assert!(r["count"].as_u64().unwrap() >= 3, "{r}");
+    assert!(r["count"].as_u64().unwrap() >= 1, "{r}");
     let text = e.document().unwrap().plain_text();
     assert!(text.contains("Hình 2: Sơ đồ\nHình 3: Bảng giá"), "{text}");
     let p2 = e

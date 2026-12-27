@@ -16,9 +16,14 @@ pub(crate) fn line(font: f64) -> f64 {
     LINE * font
 }
 
-/// Height of the title, or of an axis title, of `size` points.
-pub(crate) fn title_height(size: f64) -> f64 {
-    LINE * size + 3.0
+/// Height of the title, or of an axis title, of `size` points; `plain` ones are Arial, whose lines
+/// are lower.
+pub(crate) fn title_height(size: f64, plain: bool) -> f64 {
+    if plain {
+        1.149 * size + 3.0
+    } else {
+        LINE * size + 3.0
+    }
 }
 
 /// Height of one row of the legend.

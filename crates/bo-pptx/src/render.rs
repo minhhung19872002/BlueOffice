@@ -2377,7 +2377,14 @@ fn draw_chart_frame(
                     props: RunProps {
                         sz: Some((size * 100.0) as i32),
                         b: bo_sheet::chart::is_bold_title(chart, text, align, size).then_some(true),
-                        latin: latin.clone(),
+                        latin: if bo_sheet::chart::is_plain_title(chart, text, align, size) {
+                            Some(bo_model::slide::TextFont {
+                                typeface: bo_sheet::chart::PLAIN_FACE.into(),
+                                ..Default::default()
+                            })
+                        } else {
+                            latin.clone()
+                        },
                         fill: Some(Fill::Solid(Color::srgb(
                             (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b),
                         ))),

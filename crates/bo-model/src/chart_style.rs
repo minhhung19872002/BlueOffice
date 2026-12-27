@@ -127,6 +127,10 @@ pub struct ChartFormat {
     /// Size of the chart title's text in hundredths of a point (`a:rPr@sz` / `a:defRPr@sz` of
     /// the title, §21.2.2.210); `None` = automatic.
     pub title_size: Option<u32>,
+    /// The title is rich text that names no typeface and has no default run properties
+    /// (§21.1.2.3.2 defRPr): it takes nothing from the chart and is black Arial.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub title_plain: bool,
     /// The chart part formats none of its chart area, plot area, axes and gridlines
     /// (no `c:spPr` on them, §21.2.2.197): the reference draws such a chart with its automatic
     /// ("classic") formatting — black text, gridlines and axis lines, a grey chart border.

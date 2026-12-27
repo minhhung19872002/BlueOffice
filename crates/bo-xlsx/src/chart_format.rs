@@ -572,6 +572,7 @@ pub(crate) fn read_format(dom: &Node, chart: &Node) -> ChartFormat {
     if let Some(t) = chart.child("title") {
         f.title_size = text_size(t);
         f.title_bold = text_bold(t).unwrap_or(false);
+        f.title_plain = plain_text(t);
         // Not for the extended charts of [MS-ODRAWXML] (chartSpace with chartData).
         if automatic_text(t) && dom.child("chartData").is_none() {
             f.title_bold = text_bold(t).unwrap_or(true);
@@ -728,6 +729,15 @@ fn automatic_text(title: &Node) -> bool {
         p.child("pPr")
             .is_some_and(|pr| pr.child("defRPr").is_some())
     })
+}
+
+/// A title of plain text: neither default run properties nor a typeface (§21.1.2.3.7 latin). Its
+/// letters are Arial whatever the theme and the chart's text say (measured in all three reference
+/// apps).
+pub(crate) fn plain_text(title: &Node) -> bool {
+    let mut faces = Vec::new();
+    collect(title, "latin", &mut faces);
+    !automatic_text(title) && faces.is_empty()
 }
 
 /// The chart part has a `c14:style` ([MS-ODRAWXML]) in its `mc:AlternateContent`.

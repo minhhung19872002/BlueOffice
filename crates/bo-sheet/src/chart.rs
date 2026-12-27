@@ -1632,6 +1632,10 @@ pub fn default_color(c: Option<&ChartColor>, i: usize) -> Rgba {
     }
 }
 
+/// The accents of a workbook without a theme part, as the reference spreadsheet draws them (read off
+/// its exports of waterfall, treemap and sunburst charts).
+const DEFAULT_ACCENTS: [u32; 6] = [0x4472C4, 0xED7D31, 0xA5A5A5, 0xFFC000, 0x5B9BD5, 0x70AD47];
+
 /// The colours of a chart on a sheet of `wb`: those of its theme (§20.1.6.2 clrScheme), also for
 /// series without a colour, else [`default_color`].
 pub fn book_color(wb: &Workbook) -> impl Fn(Option<&ChartColor>, usize) -> Rgba {
@@ -1697,15 +1701,37 @@ pub fn shown_title(chart: &Chart) -> Option<String> {
 /// Is `text`, drawn at `size` points, a bold title of the chart or of an axis? The same words in a
 /// legend or beside an axis have another size or are not centred.
 pub fn is_bold_title(chart: &Chart, text: &str, align: Align, size: f64) -> bool {
+    let main = chart.format.title_bold;
+    is_title(chart, text, align, size, main, |o| o.title_bold)
+}
+
+/// Is `text`, drawn at `size` points, a title of plain text ([`ChartFormat::title_plain`]), which is
+/// set in [`PLAIN_FACE`]?
+///
+/// [`ChartFormat::title_plain`]: bo_model::chart_style::ChartFormat::title_plain
+pub fn is_plain_title(chart: &Chart, text: &str, align: Align, size: f64) -> bool {
+    let main = chart.format.title_plain;
+    is_title(chart, text, align, size, main, |o| o.title_plain)
+}
+
+/// The typeface of titles of plain text.
+pub const PLAIN_FACE: &str = "Arial";
+
+/// Is `text` the chart's title, looked for if `main`, or that of an axis `of` picks?
+fn is_title(
+    chart: &Chart,
+    text: &str,
+    align: Align,
+    size: f64,
+    main: bool,
+    of: impl Fn(&bo_model::sheet::AxisOptions) -> bool,
+) -> bool {
     if !matches!(align, Align::Center) {
         return false;
     }
     let sized = |s: u32| (size - (f64::from(s) / 100.0).clamp(5.0, 48.0)).abs() < 0.01;
     let f = &chart.format;
-    if f.title_bold
-        && f.title_size.is_none_or(sized)
-        && shown_title(chart).is_some_and(|t| t == text)
-    {
+    if main && f.title_size.is_none_or(sized) && shown_title(chart).is_some_and(|t| t == text) {
         return true;
     }
     let (under, beside) = if lies(chart) {
@@ -1720,7 +1746,7 @@ pub fn is_bold_title(chart: &Chart, text: &str, align: Align, size: f64) -> bool
         (val2.title.as_deref(), val2),
     ]
     .iter()
-    .any(|(t, o)| o.title_bold && *t == Some(text) && sized(o.title_size.unwrap_or(1_800)))
+    .any(|(t, o)| of(o) && *t == Some(text) && sized(o.title_size.unwrap_or(1_800)))
 }
 
 /// Is a plot drawn as a pie (one series, a wedge per point)?
@@ -1740,18 +1766,20 @@ pub fn draw_chart(
     label: &mut LabelFn<'_>,
     out: &mut Vec<Command>,
 ) {
-    draw_chart_with(
-        wb,
-        sheet,
-        chart,
-        w,
-        h,
-        locale,
-        &book_color(wb),
-        true,
-        label,
-        out,
-    );
+    // What a file leaves to the application has the colours of its default theme where the workbook
+    // has none; charts made here are written with the colours they are drawn in, but for the
+    // extended ones.
+    let plain = wb.theme.is_none()
+        && (chart.format.auto_series || chart.plots.first().is_some_and(|p| p.kind.is_ex()));
+    let book = book_color(wb);
+    let color = |c: Option<&ChartColor>, i: usize| match c {
+        None if plain => {
+            let v = DEFAULT_ACCENTS[i % DEFAULT_ACCENTS.len()];
+            Rgba((v >> 16) as u8, (v >> 8) as u8, v as u8, 255)
+        }
+        _ => book(c, i),
+    };
+    draw_chart_with(wb, sheet, chart, w, h, locale, &color, true, label, out);
 }
 
 /// Draws `chart` into a `w × h` box at the origin (points), colours resolved by `color`; `framed`
@@ -1775,6 +1803,26 @@ pub fn draw_chart_with(
     draw_chart_masked(
         wb, sheet, chart, w, h, locale, color, place, None, label, out,
     );
+}
+
+/// Is `chart` one of those the margins of [`classic_legend`] are measured on: columns, lines and
+/// areas over names, with nothing else beside them? The others are laid out as on a slide, also
+/// where they have no formatting (measured on 78 workbooks of the corpus).
+fn upright(chart: &Chart) -> bool {
+    let titled = [&chart.x_title, &chart.y_title]
+        .iter()
+        .any(|t| t.as_deref().is_some_and(|t| !t.is_empty()));
+    !titled
+        && !chart.axes.data_table
+        && chart.plots.iter().all(|p| {
+            !p.three_d
+                && !p.secondary
+                && match p.kind {
+                    ChartKind::Bar => p.bar_dir.as_deref() != Some("bar"),
+                    ChartKind::Line | ChartKind::Area => true,
+                    _ => false,
+                }
+        })
 }
 
 /// Where a chart stands: it decides the automatic look of the parts the chart says nothing about.
@@ -1826,7 +1874,7 @@ pub fn draw_chart_masked(
     } else {
         look.automatic(fmt, framed, wb.theme.as_ref().and_then(|t| t.line_w));
     }
-    look.classic = framed && !extended && fmt.unformatted();
+    look.classic = framed && !extended && fmt.unformatted() && upright(chart);
     look.page = !extended && !look.classic;
     look.slide = place == Place::Slide;
     look.dates = date_places(wb, sheet, chart, locale);
@@ -1936,7 +1984,7 @@ fn draw_body(
         }
     } else if let Some(t) = title.filter(|_| look.page) {
         let ts = title_size;
-        let end = auto_layout::EDGE + auto_layout::title_height(ts);
+        let end = auto_layout::EDGE + auto_layout::title_height(ts, look.title_plain);
         label(
             t,
             [0.0, auto_layout::EDGE, w, end],
@@ -1949,7 +1997,8 @@ fn draw_body(
             top = end + auto_layout::MARGIN;
         }
     } else if let Some(t) = title.filter(|_| ex_chart) {
-        let end = auto_layout::EDGE + auto_layout::title_height(title_size) - extended::TITLE_UP;
+        let end =
+            auto_layout::EDGE + auto_layout::title_height(title_size, false) - extended::TITLE_UP;
         label(
             t,
             [0.0, auto_layout::EDGE - extended::TITLE_UP, w, end],
@@ -2085,7 +2134,7 @@ fn draw_body(
         }
         plots.push((p, v));
     }
-    let places = dense::thin(&mut plots);
+    let places = dense::thin(&mut plots, look.dates.is_some());
     // The points left stand at the dates of their groups.
     let dated = places.zip(look.dates.as_ref()).map(|(places, d)| {
         let at: Option<Vec<usize>> = places.iter().map(|i| d.at.get(*i).copied()).collect();
@@ -2344,7 +2393,7 @@ fn draw_body(
             .title_size
             .map_or(18.0, |s| (f64::from(s) / 100.0).clamp(5.0, 48.0));
         let room = if look.page {
-            auto_layout::title_height(size)
+            auto_layout::title_height(size, o.title_plain)
         } else {
             size * 1.6
         };
@@ -3782,7 +3831,7 @@ fn draw_xy_plain(
                             let half = if horizontal {
                                 2.0 * LABEL_GAP + text_width(label, &text, font) / 2.0
                             } else {
-                                LABEL_GAP + auto_layout::title_height(font) / 2.0
+                                LABEL_GAP + auto_layout::title_height(font, false) / 2.0
                             };
                             let below = to < from;
                             let (x, y) = match (horizontal, centre, inside) {
@@ -4550,7 +4599,7 @@ fn label_offset(
     label: &mut LabelFn<'_>,
 ) -> (f64, f64) {
     let far = reach + LABEL_GAP;
-    let up = far + auto_layout::title_height(font) / 2.0;
+    let up = far + auto_layout::title_height(font, false) / 2.0;
     match pos {
         Some("b") => (0.0, up),
         Some("ctr") => (0.0, 0.0),

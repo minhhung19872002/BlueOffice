@@ -421,6 +421,7 @@ pub(crate) fn parse_chart_space(data: &[u8], part: &str) -> Option<Chart> {
         let title_text = |ax: Option<&Node>, o: &mut bo_model::sheet::AxisOptions| {
             if let Some(t) = ax.and_then(|a| a.child("title")) {
                 (o.title_size, o.title_bold) = crate::chart_format::axis_title_text(t, &dom);
+                o.title_plain = crate::chart_format::plain_text(t);
             }
         };
         let cat_title = cat.and_then(title_of);

@@ -7,8 +7,10 @@ use std::collections::BTreeSet;
 /// Contents of a document that are not read: saving it as `.docx` leaves them out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum DocLost {
-    /// Pictures and objects in the line.
+    /// Pictures in the line of a kind that is not known.
     Pictures,
+    /// Embedded and linked objects (their picture stays).
+    Objects,
     /// Shapes, text boxes and pictures beside the text.
     Shapes,
     /// Comments.
@@ -22,6 +24,7 @@ impl DocLost {
     pub fn key(self) -> &'static str {
         match self {
             DocLost::Pictures => "pictures",
+            DocLost::Objects => "objects",
             DocLost::Shapes => "shapes",
             DocLost::Comments => "comments",
             DocLost::TrackedChanges => "trackedChanges",
@@ -52,12 +55,6 @@ pub(crate) fn find(fib: &Fib, text: &[(u16, u32)], chpx: &[PropRun]) -> BTreeSet
     };
     // §2.6.1 sprmCFRMarkDel, sprmCFRMarkIns
     add(has(&chpx_used, &[0x0800, 0x0801]), DocLost::TrackedChanges);
-    // §2.4.? a picture is U+0001 with sprmCPicLocation.
-    let picture = text.iter().filter(|c| c.0 == 0x01).any(|&(_, fc)| {
-        crate::doc::find_run(chpx, fc)
-            .is_some_and(|i| sprms(&chpx[i].grpprl).iter().any(|(s, _)| *s == 0x6A03))
-    });
-    add(picture, DocLost::Pictures);
     out
 }
 

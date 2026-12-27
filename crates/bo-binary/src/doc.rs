@@ -17,7 +17,8 @@ use bo_model::{
     Alignment, Color, Document, HalfPoints, LineSpacing, ParaProps, Paragraph, Run, RunContent,
     RunProps, Section, Twips, Underline,
 };
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 
 /// Options for [`read_doc_with`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,9 +77,10 @@ fn read(bytes: &[u8], opts: &DocOptions) -> Result<(Document, BTreeSet<DocLost>)
     } else {
         Vec::new()
     };
-    let reader = Reader::new(&word, &table, data, &fib)?;
-    let lost = doc_lost::find(&fib, &reader.chars, &reader.chpx);
+    let mut reader = Reader::new(&word, &table, data, &fib)?;
+    let mut lost = doc_lost::find(&fib, &reader.chars, &reader.chpx);
     let mut doc = reader.document();
+    lost.append(&mut reader.unread);
     if opts.convert_legacy_vietnamese {
         bo_encoding::convert_document(&mut doc);
     }
@@ -739,6 +741,10 @@ pub(crate) struct Reader {
     /// What stands for a character, and what comes before one, by its position.
     pub marks: HashMap<usize, RunContent>,
     pub before: HashMap<usize, Vec<RunContent>>,
+    /// The pictures read so far, by the name of their part.
+    pub pictures: BTreeMap<String, Arc<Vec<u8>>>,
+    /// What turned out not to be readable.
+    pub unread: BTreeSet<DocLost>,
     /// Where locked fields end.
     pub locked: HashSet<usize>,
 }
@@ -788,6 +794,8 @@ impl Reader {
             main: fib.ccp_text as usize,
             marks: HashMap::new(),
             before: HashMap::new(),
+            pictures: BTreeMap::new(),
+            unread: BTreeSet::new(),
             locked: HashSet::new(),
         })
     }

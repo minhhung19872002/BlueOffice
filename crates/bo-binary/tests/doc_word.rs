@@ -16,14 +16,14 @@ fn open(name: &str) -> (Document, Vec<DocLost>) {
 /// What the reader leaves out is told, and only that.
 #[test]
 fn what_is_not_read_is_told() {
-    use DocLost::{Comments, Pictures, Shapes, TrackedChanges};
+    use DocLost::{Comments, Shapes, TrackedChanges};
     let kinds: [(&str, &[DocLost]); 8] = [
         ("doc-tables", &[]),
         ("doc-headers", &[]),
         ("doc-notes", &[]),
         ("doc-fields", &[]),
         ("doc-lists", &[]),
-        ("doc-pictures", &[Pictures]),
+        ("doc-pictures", &[]),
         ("doc-changes", &[Comments, TrackedChanges]),
         ("doc-shapes", &[Shapes]),
     ];
@@ -196,4 +196,33 @@ fn lists_are_numbering() {
     assert_eq!(level(4).format, NumFormat::Bullet);
     // The words have no number of their own.
     assert_eq!(p(0).plain_text(), "Điều thứ nhất");
+}
+
+#[test]
+fn pictures_in_the_line() {
+    let (doc, _) = open("doc-pictures");
+    let picture = |n: usize| {
+        let p = doc.sections[0].blocks[n].as_paragraph().unwrap();
+        (items(p).into_iter())
+            .find_map(|c| match c {
+                RunContent::Image(i) => Some(&**i),
+                _ => None,
+            })
+            .unwrap()
+    };
+    let (png, jpeg) = (picture(0), picture(1));
+    assert_eq!(png.media, "/word/media/image1.png");
+    assert!(doc.media[&png.media].starts_with(b"\x89PNG"));
+    // 80 × 40 pt, to the tenth of a percent it is stored in.
+    assert!((png.width.0 - 80 * 12_700).abs() < 1_300, "{}", png.width.0);
+    assert!(
+        (png.height.0 - 40 * 12_700).abs() < 1_300,
+        "{}",
+        png.height.0
+    );
+    assert_eq!(png.description, "Ô màu xanh");
+    assert_eq!(png.crop, None);
+    assert!(doc.media[&jpeg.media].starts_with(b"\xFF\xD8"));
+    let [left, top, right, bottom] = jpeg.crop.unwrap();
+    assert!(left > 0 && [top, right, bottom] == [0; 3]);
 }

@@ -31,6 +31,7 @@ struct Open {
     /// Whether another field is within.
     nested: bool,
     link: Option<Link>,
+    object: bool,
     /// Its first item, when that is in this paragraph.
     start: Option<usize>,
     form: Option<FormField>,
@@ -43,6 +44,8 @@ pub(crate) struct Line {
     /// The character run read last, by the file offsets it has.
     pub run: Option<(Range<u32>, Chp)>,
     fields: Vec<Open>,
+    /// Whether there was a field with an object.
+    pub objects: bool,
 }
 
 fn fld_char(kind: &str, locked: bool) -> RunContent {
@@ -130,6 +133,13 @@ impl Line {
             return;
         };
         f.in_value = true;
+        // The object itself is not read: its picture stays without the field around it.
+        if let (Some(start), true) = (f.start, is_object(&f.code)) {
+            f.object = true;
+            self.objects = true;
+            self.keep_markup(start);
+            return;
+        }
         if let (Some(start), false, Some(link)) = (f.start, f.nested, link_of(&f.code)) {
             f.link = Some(link);
             self.keep_markup(start);
@@ -144,7 +154,7 @@ impl Line {
         let Some(f) = self.fields.pop() else {
             return;
         };
-        if f.link.is_some() {
+        if f.link.is_some() || f.object {
             return;
         }
         let Some(start) = f.start else {
@@ -220,6 +230,14 @@ impl Line {
 pub(crate) fn is_mark(item: &RunContent) -> bool {
     matches!(item, RunContent::Opaque(r)
         if r.xml.starts_with("<w:fldChar ") || r.xml.starts_with("<w:instrText "))
+}
+
+/// ECMA-376 Part 1, §17.16.5.13 EMBED, §17.16.5.32 LINK.
+fn is_object(code: &str) -> bool {
+    let kind = code.split_whitespace().next().unwrap_or("");
+    ["EMBED", "LINK"]
+        .iter()
+        .any(|k| k.eq_ignore_ascii_case(kind))
 }
 
 /// Fields the model has as one item, whose value is worked out.

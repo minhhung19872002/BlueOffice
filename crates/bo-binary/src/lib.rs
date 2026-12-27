@@ -26,6 +26,7 @@ mod doc_fields;
 mod doc_lists;
 mod doc_lost;
 mod doc_notes;
+mod doc_pictures;
 mod doc_section;
 mod doc_story;
 mod doc_table;

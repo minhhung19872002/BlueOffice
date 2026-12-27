@@ -3,12 +3,13 @@
 
 use crate::doc::{find_run, make_paragraph, Chp, Mark, Reader};
 use crate::doc_fields::Line;
+use crate::doc_lost::DocLost;
 use crate::doc_table::{self, End, Par};
 use bo_model::{Block, Document, HalfPoints, RunContent, RunProps, Section};
 use std::ops::Range;
 
 impl Reader {
-    pub(crate) fn document(mut self) -> Document {
+    pub(crate) fn document(&mut self) -> Document {
         let mut doc = Document {
             default_run: RunProps {
                 font: (self.styles.default_font)
@@ -57,6 +58,7 @@ impl Reader {
             doc.sections.push(Section::default());
         }
         self.headers(&chars, &mut doc);
+        doc.media = std::mem::take(&mut self.pictures);
         doc
     }
 
@@ -77,6 +79,9 @@ impl Reader {
                 .map_or(at.end, |k| from + k + 1);
             out.push(self.paragraph(chars, from..end, end == at.end, &mut line));
             from = end;
+        }
+        if line.objects {
+            self.unread.insert(DocLost::Objects);
         }
         doc_table::blocks(out)
     }
@@ -125,7 +130,12 @@ impl Reader {
                     _ => {}
                 },
                 _ => {
-                    if let Some(item) = mark.or_else(|| content(c, pair.then_some(next))) {
+                    let item = match mark {
+                        None if c == 0x01 => self.picture(&chp),
+                        None => content(c, pair.then_some(next)),
+                        mark => mark,
+                    };
+                    if let Some(item) = item {
                         line.push(&chp, item);
                     }
                 }

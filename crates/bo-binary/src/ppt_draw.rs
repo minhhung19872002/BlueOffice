@@ -564,7 +564,7 @@ impl Props {
 
     /// Reads the property table of an OfficeArtFOPT (§2.2.9): the values, then the data of the
     /// complex ones in the same order.
-    fn read(&mut self, h: &Hdr, body: &[u8]) {
+    pub fn read(&mut self, h: &Hdr, body: &[u8]) {
         let count = usize::from(h.instance);
         let mut at = count * 6;
         for k in 0..count {
@@ -590,6 +590,13 @@ impl Props {
             self.set_complex(id & 0x3FFF, data.to_vec());
             at = end;
         }
+    }
+
+    /// The words of a property that is text.
+    pub fn words(&self, id: u16) -> Option<String> {
+        let s = utf16(self.complex(id)?);
+        let s = s.trim_end_matches('\0');
+        (!s.is_empty()).then(|| s.to_owned())
     }
 
     /// Angle or share in 16.16 fixed point.
@@ -690,7 +697,7 @@ pub(crate) fn drawing_group(
 }
 
 /// The picture of an OfficeArtFBSE: embedded BLIP or `Pictures` stream at `foDelay`.
-fn fbse_picture(fbse: &[u8], pictures_stream: Option<&[u8]>) -> Option<PptPicture> {
+pub(crate) fn fbse_picture(fbse: &[u8], pictures_stream: Option<&[u8]>) -> Option<PptPicture> {
     let size = u32_at(fbse, 20).ok()? as usize;
     let fo_delay = u32_at(fbse, 28).ok()? as usize;
     let cb_name = usize::from(*fbse.get(33)?);
@@ -704,7 +711,7 @@ fn fbse_picture(fbse: &[u8], pictures_stream: Option<&[u8]>) -> Option<PptPictur
 }
 
 /// OfficeArtBlip (§2.2.23): PNG, JPEG, TIFF, DIB and metafiles.
-fn blip_picture(rec: &[u8]) -> Option<PptPicture> {
+pub(crate) fn blip_picture(rec: &[u8]) -> Option<PptPicture> {
     let h = crate::ppt::header(rec, 0).ok()?;
     let body = rec.get(8..8usize.checked_add(h.len)?)?;
     // One UID, or two for the odd instances.

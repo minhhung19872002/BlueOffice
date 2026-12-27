@@ -442,7 +442,9 @@ fn measure(fonts: &mut FontManager, st: &Style, text: &str) -> f64 {
 /// Each glyph comes with its advance in points and the kerning after it. The reference app
 /// rounds the width of every character to 1/576 inch (1/8 pt) and adds kerning to that; all
 /// 762 line ends of 168 boxes in six fonts from 10.5 to 24 pt follow from it (measured, layout
-/// round 18), 13 of them do not from the exact widths.
+/// round 18), 13 of them do not from the exact widths. A font with the older `kern` table is
+/// kerned by it alone (measured in 13 fonts, layout round 19): that of Calibri Light has "kê"
+/// but not "kế", which its `GPOS` table kerns.
 fn glyph_advances(
     fonts: &mut FontManager,
     st: &Style,
@@ -453,6 +455,16 @@ fn glyph_advances(
     let k = st.size / f64::from(fonts.info(face).units_per_em.max(1)) * st.adv();
     let step = |units: i32| (f64::from(units) * k * 8.0 + 0.5).floor() / 8.0;
     let plain = fonts.shape_features(face, text, false, &NO_LIGATURES);
+    let table = (st.kern && bo_text::is_simple_script(text))
+        .then(|| fonts.table_kerning(face, &plain))
+        .flatten();
+    if let Some(kerning) = table {
+        return plain
+            .iter()
+            .zip(kerning)
+            .map(|(g, kern)| (*g, step(g.x_advance), f64::from(kern) * k))
+            .collect();
+    }
     if st.kern {
         let kerned = fonts.shape_features(face, text, true, &NO_LIGATURES);
         if kerned.len() == plain.len() {
@@ -2954,6 +2966,21 @@ mod tests {
         assert!(tight < loose - 1.0, "{tight} {loose}");
         let cum = prefix_advances(&mut fm, &st, "AVAVAV");
         assert!((cum[6] - tight).abs() < 1e-6);
+    }
+
+    /// A font with the older `kern` table is kerned by it, another by `GPOS`.
+    #[test]
+    fn older_kerning_table_comes_first() {
+        let (mut fm, mut st) = fonts_and_style();
+        st.kern = true;
+        assert!(glyph_advances(&mut fm, &st, st.face, "AV")[0].2 < -0.1);
+        st.face = fm.resolve("Arial", false, false).expect("face");
+        let kern = glyph_advances(&mut fm, &st, st.face, "AVT\u{1ebf}");
+        let expected = [-152.0 * 20.0 / 2048.0, 0.0, 0.0, 0.0];
+        assert_eq!(kern.len(), 4);
+        for ((_, _, k), e) in kern.iter().zip(expected) {
+            assert!((k - e).abs() < 1e-9, "{k} {e}");
+        }
     }
 
     /// Baselines of `n` lines of 20 pt text at `spacing`, from the top of the text.

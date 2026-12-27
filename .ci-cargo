@@ -1,2 +1,3 @@
-windows: build --release -p bo-native-win --bin bluesheet-native
-windows: build --release -p bo-cli
+windows: clippy -p bo-text -p bo-sheet -p bo-engine -p bo-xlsx -p bo-ui --all-targets --keep-going -- -D warnings
+web: lint
+web: --filter @blueoffice/sheet-editor test

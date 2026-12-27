@@ -36,6 +36,7 @@ fn ui_size(size: f32) -> f32 {
 #[allow(clippy::too_many_lines)]
 pub fn run() -> Result<(), String> {
     let started = Instant::now();
+    bo_engine::sheet::set_stop_check(win32::escape_held);
     let mut engine = SheetEngine::with_bundled_fonts();
     // Interface language: English by default; BLUEOFFICE_LOCALE selects another one.
     let locale = std::env::var("BLUEOFFICE_LOCALE").unwrap_or_else(|_| "en-US".into());
@@ -1083,8 +1084,8 @@ impl Handler for Shell {
             Input::Preedit(_) => "preedit",
         };
         let start = Instant::now();
-        if kind == "release" {
-            // Ctrl while the fill handle is dropped toggles copy / series (MK_CONTROL of
+        if matches!(kind, "press" | "release") {
+            // Ctrl + press adds a range to the selection. Ctrl while the fill handle is dropped toggles copy / series (MK_CONTROL of
             // the mouse message, so posted input carries it too).
             self.view
                 .view_mut()

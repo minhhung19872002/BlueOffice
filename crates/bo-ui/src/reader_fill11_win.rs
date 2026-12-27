@@ -2699,7 +2699,7 @@ fn rounded_rect(b: [f32; 4], r: f32) -> Vec<PathSeg> {
 }
 
 /// A dotted outline (`step` px on, `step` px off) on the edges of box `b` (x, y, w, h).
-fn dotted(p: &mut dyn Painter, b: [f32; 4], c: Rgba, step: f32) {
+pub(super) fn dotted(p: &mut dyn Painter, b: [f32; 4], c: Rgba, step: f32) {
     let (l, t, r, bo) = (
         b[0].round(),
         b[1].round(),

@@ -350,13 +350,13 @@ fn compare_cells(
                 f.insert("formula", x.text.clone());
                 match &x.kind {
                     FormulaKind::Array { range } if x.dynamic => {
-                        f.insert("dynamic array", range.clone());
+                        f.insert("dynamic array", range.to_string());
                     }
                     FormulaKind::Array { range } => {
-                        f.insert("array formula", range.clone());
+                        f.insert("array formula", range.to_string());
                     }
                     FormulaKind::DataTable { range } => {
-                        f.insert("data table", range.clone());
+                        f.insert("data table", range.to_string());
                     }
                     FormulaKind::Normal | FormulaKind::Shared { .. } => {}
                 }

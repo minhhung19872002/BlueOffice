@@ -2061,16 +2061,15 @@ impl Renderer<'_> {
             let Some(r) = within(&p.run.range, range) else {
                 continue;
             };
-            width += match p.wide.filter(|_| r == p.run.range) {
-                Some(w) => w,
-                None => {
-                    let w = self.measure(p.face, &text[r.clone()], p.size);
-                    if r == p.run.range && !text[r].contains('\n') {
-                        p.wide = Some(w);
-                    }
-                    w
-                }
-            };
+            if let Some(w) = p.wide.filter(|_| r == p.run.range) {
+                width += w;
+                continue;
+            }
+            let w = self.measure(p.face, &text[r.clone()], p.size);
+            if r == p.run.range && !text[r].contains('\n') {
+                p.wide = Some(w);
+            }
+            width += w;
         }
         width
     }

@@ -659,6 +659,11 @@ impl LiveCalc {
             .unwrap_or_default()
     }
 
+    /// Whether the iteration of a circular reference ended before all its rounds.
+    pub fn iteration_cut_short(&self) -> bool {
+        (self.engine.as_ref()).is_some_and(bo_formula::Workbook::iteration_cut_short)
+    }
+
     /// The formula engine (dependency graph, current values), when loaded.
     pub fn engine(&self) -> Option<&bo_formula::Workbook> {
         self.engine.as_ref()
@@ -978,8 +983,8 @@ mod tests {
         wb.sheets[0].set_cell(0, 0, Cell::default().with_formula("(A1+10)/2"));
         let mut live = LiveCalc::new();
         live.rebuild(&mut wb);
-        // No iteration: a circular reference is an error, reported as such.
-        assert!(matches!(num(&wb, 0, 0, 0), CellValue::Error(_)));
+        // No iteration: a circular reference is 0, reported as such.
+        assert_eq!(num(&wb, 0, 0, 0), CellValue::Number(0.0));
         assert_eq!(live.circular_references(), vec![CellId::new(0, 0, 0)]);
         // iterate="1" iterateCount="3": 5, 7.5, 8.75.
         crate::calcopts::CalcSettings {

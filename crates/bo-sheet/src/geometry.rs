@@ -611,8 +611,18 @@ impl SheetGeometry {
                         .is_some_and(|s| s > default_size)
             })
             .collect();
-        // Text in several fonts can too.
-        let rich = |c: &bo_model::sheet::Cell| matches!(c.value, CellValue::RichText(_));
+        // Text in several fonts can too, when a part is larger, raised or in another font.
+        let base = styles.fonts.first().and_then(|f| f.name.as_deref());
+        let rich = |c: &bo_model::sheet::Cell| {
+            let CellValue::RichText(runs) = &c.value else {
+                return false;
+            };
+            runs.iter().filter_map(|r| r.font.as_ref()).any(|f| {
+                f.size.is_some_and(|s| s > default_size)
+                    || f.vert_align.as_deref().is_some_and(|v| v != "baseline")
+                    || (f.name.is_some() && f.name.as_deref() != base)
+            })
+        };
         if !tall.iter().any(|t| *t) && !ws.cells.values().any(rich) {
             return Vec::new();
         }

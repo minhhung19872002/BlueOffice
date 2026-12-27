@@ -23403,6 +23403,8 @@
   },
   "pdfRecover38": {
     "changed": "The file was changed by another window or program since it was opened. Saving over it would lose those changes.",
+    "otherTab": "This file is open in another tab. Close that tab first, or choose another name.",
+    "holds": "A copy can hold content that was removed from the document later. Delete erases the copies.",
     "title": "Recovered Documents",
     "kept": "The program ended last time before these documents were saved. Copies with the changes were kept:",
     "more": "… and {{n}} more",

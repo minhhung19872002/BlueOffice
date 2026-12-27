@@ -42,6 +42,14 @@ pub trait PdfWindow {
     fn open(&mut self, doc: PdfDocument, name: &str, path: Option<PathBuf>);
     /// Open a document made here, in no file yet: closing it asks to save it.
     fn open_new(&mut self, doc: PdfDocument, name: &str);
+    /// Whether a tab that is not in front has the file `path`.
+    fn open_elsewhere(&self, _path: &Path) -> bool {
+        false
+    }
+    /// Open `doc`, now the content of the file of the document in front, in place of that one.
+    fn replace_front(&mut self, doc: PdfDocument, name: &str, path: PathBuf) {
+        self.open(doc, name, Some(path));
+    }
     /// Recent files.
     fn recent(&self) -> &[PathBuf];
     /// Recent files remembered by the host.
@@ -285,6 +293,12 @@ impl PdfWindow for ReaderWindow {
     fn open_new(&mut self, doc: PdfDocument, name: &str) {
         ReaderWindow::open_new(self, doc, name);
     }
+    fn open_elsewhere(&self, path: &Path) -> bool {
+        self.open_elsewhere39(path)
+    }
+    fn replace_front(&mut self, doc: PdfDocument, name: &str, path: PathBuf) {
+        self.replace_front39(doc, name, path);
+    }
     fn recent(&self) -> &[PathBuf] {
         ReaderWindow::recent(self)
     }
@@ -475,6 +489,12 @@ impl PdfWindow for EditorWindow {
     }
     fn open_new(&mut self, doc: PdfDocument, name: &str) {
         EditorWindow::open_new(self, doc, name);
+    }
+    fn open_elsewhere(&self, path: &Path) -> bool {
+        self.r.open_elsewhere39(path)
+    }
+    fn replace_front(&mut self, doc: PdfDocument, name: &str, path: PathBuf) {
+        self.replace_front39(doc, name, path);
     }
     fn recent(&self) -> &[PathBuf] {
         EditorWindow::recent(self)

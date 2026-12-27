@@ -23403,6 +23403,8 @@
   },
   "pdfRecover38": {
     "changed": "Tệp đã bị cửa sổ hoặc chương trình khác thay đổi sau khi mở. Lưu đè sẽ làm mất các thay đổi đó.",
+    "otherTab": "Tệp này đang mở ở thẻ khác. Hãy đóng thẻ đó trước hoặc chọn tên khác.",
+    "holds": "Bản sao có thể còn nội dung mà sau đó đã bị xoá khỏi tài liệu. Chọn Xoá để xoá hẳn các bản sao.",
     "title": "Tài liệu khôi phục được",
     "kept": "Lần trước chương trình đã kết thúc khi các tài liệu này chưa lưu. Bản sao có các thay đổi vẫn còn:",
     "more": "… và {{n}} tài liệu nữa",

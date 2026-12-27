@@ -502,6 +502,7 @@ struct SharedFormula {
     c2: u32,
     rgce: Vec<u8>,
     rgcb: Vec<u8>,
+    array: bool,
 }
 
 /// §2.5.? CellParsedFormula (BIFF12): cce (4), rgce, cb (4), rgcb.
@@ -544,6 +545,7 @@ fn parse_sheet(
                     c2,
                     rgce: rgce.to_vec(),
                     rgcb: rgcb.to_vec(),
+                    array: rec.typ == BRT_ARR_FMLA,
                 });
             }
             continue;
@@ -600,6 +602,7 @@ fn parse_sheet(
             col,
             value,
             formula: None,
+            array: None,
             style: look.style(style),
             runs,
         };
@@ -621,6 +624,13 @@ fn parse_sheet(
             .iter()
             .find(|f| f.r1 == r && (f.r1..=f.r2).contains(&row) && (f.c1..=f.c2).contains(&col))
         {
+            if f.array {
+                // The first cell of an array has the formula, the others only their values.
+                if (row, col) != (f.r1, f.c1) {
+                    continue;
+                }
+                cells[idx].array = Some([f.r1, f.r2, f.c1, f.c2]);
+            }
             cells[idx].formula =
                 formula_to_text_with(Dialect::Biff12, &f.rgce, &f.rgcb, ctx, (row, col)).ok();
         }

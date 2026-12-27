@@ -243,6 +243,15 @@ fn formats_rules_notes_links_and_widths_come_along() {
     };
     let own = ws.charts[0].part.clone();
     assert!(parts(&b).iter().all(|p| *p == own), "{:?}", parts(&b));
+
+    // The values are read again from the workbook as it is now.
+    put(&mut a, 0, &[("A2", "20")]);
+    let now = base64::engine::general_purpose::STANDARD.encode(a.save("xlsx", 0).unwrap());
+    let c =
+        json!({ "cmd": "externalLinkUpdate", "index": 0, "base64": now, "name": "source.xlsx" });
+    run(&mut b, &c);
+    let link = &b.workbook().unwrap().external_links[0];
+    assert!(link.cells[at].contains(&(1, 0, CellValue::Number(20.0))));
 }
 
 /// A chart read from a file brings its parts along, once.

@@ -1,5 +1,7 @@
 //! BlueSheet: grid view, GPU grid image and presentation (safe code only; ADR-0018, N6).
-use crate::win32::close::{self, document_name, saves_over, write_document, Leave, Question};
+use crate::win32::close::{
+    self, document_name, own_name, saves_over, write_document, Leave, Question,
+};
 use crate::win32::{self, Handler};
 use bo_engine::{SheetEngine, SystemFontIndex};
 use bo_gpu_win::{Device, FontSpec, Frame, PageBitmap, TextRendering, WindowSurface};
@@ -844,6 +846,10 @@ impl Shell {
         let Some(path) = win32::file_dialog(true, &[("Excel workbook (*.xlsx)", "*.xlsx")], &name)
         else {
             return false;
+        };
+        let Some(path) = own_name(path, &["xlsx", "xlsm", "xltx", "xltm"], "xlsx") else {
+            // `letter.doc.xlsx` is there too: another name.
+            return self.save_as();
         };
         if !self.save_to(&path) {
             return false;

@@ -18,6 +18,7 @@
 
 use crate::edit::EditResult;
 use crate::slide_edit::chart::{self as sc, ChartData};
+use crate::slide_edit::{chart_book::edited_plain, chart_source::kept};
 use crate::{EngineError, Result};
 use bo_model::chart_part;
 use bo_model::sheet::Chart;
@@ -249,10 +250,12 @@ fn default_theme() -> Theme {
 }
 
 /// Draw chart part `bytes` (`w`×`h` EMU) with the shared chart renderer: BlueSlide's chart frame
-/// on a page of the chart's size, colours from `theme`.
+/// on a page of the chart's size, colours from `theme`, the look of an extended chart from its `style`
+/// part ([`style_of`]).
 pub(crate) fn render(
     theme: Option<&Theme>,
     bytes: &[u8],
+    style: Option<&[u8]>,
     w: i64,
     h: i64,
     fonts: &mut FontManager,
@@ -315,11 +318,23 @@ pub(crate) fn render(
             },
             ..Slide::default()
         }],
-        parts: vec![RawPart {
-            name: part.into(),
-            content_type: None,
-            data: bytes.to_vec(),
-        }],
+        parts: std::iter::once((part.to_owned(), bytes.to_vec()))
+            .chain(style.into_iter().flat_map(|s| {
+                let rels = format!(
+                    r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{}" Target="style1.xml"/></Relationships>"#,
+                    bo_opc::chart_style::REL_STYLE
+                );
+                [
+                    (bo_opc::rels_part_name(part), rels.into_bytes()),
+                    ("/ppt/charts/style1.xml".to_owned(), s.to_vec()),
+                ]
+            }))
+            .map(|(name, data)| RawPart {
+                name,
+                content_type: None,
+                data,
+            })
+            .collect(),
         ..Presentation::default()
     };
     let mut images = BTreeMap::new();
@@ -328,6 +343,15 @@ pub(crate) fn render(
         ..bo_pptx::RenderOptions::default()
     };
     bo_pptx::render_with(&pres, 0, fonts, &mut images, &opts).ok()
+}
+
+/// The style part of chart part `name` in the package `pkg` a document was read from; the document
+/// keeps only the chart part itself.
+pub(crate) fn style_of(pkg: &bo_opc::Package, name: &str) -> Option<Vec<u8>> {
+    let style = pkg
+        .related_part(name, bo_opc::chart_style::REL_STYLE)
+        .ok()??;
+    Some(pkg.part(&style)?.data.clone())
 }
 
 /// Parts of the source package (chart, embedding folders), so new parts do not take their names.
@@ -391,6 +415,26 @@ fn file_workbook(doc: &bo_model::Document, part: &str) -> bool {
         })
 }
 
+/// The embedded workbook of chart part `part`, from an edit or from the source package. One with
+/// macros or a binary one is none: a chart written here has an `.xlsx` beside it.
+fn workbook(doc: &bo_model::Document, part: &str) -> Option<Vec<u8>> {
+    if let Some(b) = doc.media.get(&chart_part::workbook_of(part)) {
+        return Some(b.to_vec());
+    }
+    let src = doc.source.as_ref()?;
+    let pkg = bo_opc::Package::read(&src.bytes, &bo_opc::Limits::default()).ok()?;
+    let rels = pkg.relationships(part).ok()?;
+    let rel = rels.iter().find(|r| {
+        r.rel_type == bo_model::ole::REL_PACKAGE && r.mode == bo_opc::TargetMode::Internal
+    })?;
+    let name = bo_opc::resolve_target(part, &rel.target);
+    let types = pkg.content_types().ok()?;
+    if types.get(&name) != Some(sc::CT_XLSX) {
+        return None;
+    }
+    pkg.part(&name).map(|p| p.data.clone())
+}
+
 /// Read the chart of frame `img`.
 fn read(doc: &bo_model::Document, img: &Image) -> Option<Chart> {
     let bytes = doc.media.get(&img.media)?;
@@ -428,7 +472,7 @@ impl crate::Engine {
     }
 
     /// Theme accents of the open document (chart colours).
-    fn doc_accents(&self) -> [u32; 6] {
+    pub(crate) fn doc_accents(&self) -> [u32; 6] {
         let theme = self.session.as_ref().and_then(|s| doc_theme(s.doc()));
         sc::accents_of(Some(&theme.unwrap_or_else(default_theme)))
     }
@@ -542,7 +586,17 @@ impl crate::Engine {
                 }
                 let c = read(s.doc(), &img).ok_or("noChart")?;
                 let was_ex = sc::is_ex(&c);
-                let (c, d, _) = sc::edit_chart(c, &spec, &accents).map_err(|e| e.to_string())?;
+                let old = c.clone();
+                let (c, d, order) =
+                    sc::edit_chart(c, &spec, &accents).map_err(|e| e.to_string())?;
+                // Its workbook stays, with the cells that changed typed into it.
+                let book = workbook(s.doc(), &img.media).and_then(|b| {
+                    let same = spec.data.is_none().then(|| kept(&old, &c, &order));
+                    match same.flatten() {
+                        Some(k) => Some((b, k)),
+                        None => edited_plain(&b, (&old, &c), &d, &order, spec.from.as_ref()),
+                    }
+                });
                 // A file's chart part stays as read: the edit gets new parts beside it. A change
                 // between the classic (c:) and chartex (cx:) families needs a part of the other
                 // kind too (§21.2.2.29 chartSpace / [MS-ODRAWXML] 2.24 cx:chartSpace).
@@ -554,10 +608,18 @@ impl crate::Engine {
                 } else {
                     img.media.clone()
                 };
-                let mut parts: Vec<(String, Option<Arc<Vec<u8>>>)> = parts_of(&name, &c, &d)?
-                    .into_iter()
-                    .map(|(n, b)| (n, Some(b)))
-                    .collect();
+                let new = match book {
+                    Some((b, k)) => vec![
+                        (
+                            name.clone(),
+                            Arc::new(sc::chart_xml(&k, chart_part::WORKBOOK_REL_ID)),
+                        ),
+                        (chart_part::workbook_of(&name), Arc::new(b)),
+                    ],
+                    None => parts_of(&name, &c, &d)?,
+                };
+                let mut parts: Vec<(String, Option<Arc<Vec<u8>>>)> =
+                    new.into_iter().map(|(n, b)| (n, Some(b))).collect();
                 if switched && !in_source {
                     // The parts of the other family are no longer used.
                     parts.push((img.media.clone(), None));
@@ -623,7 +685,7 @@ mod tests {
         for f in crate::bundled::FONTS {
             fonts.add_font(f.to_vec());
         }
-        let p = render(None, &xml, 5_400_000, 3_240_000, &mut fonts).unwrap();
+        let p = render(None, &xml, None, 5_400_000, 3_240_000, &mut fonts).unwrap();
         assert!((p.width - 425.196_85).abs() < 0.01 && (p.height - 255.118_1).abs() < 0.01);
         let a1 = PLAIN_ACCENTS[0];
         let accent = bo_render::Rgba((a1 >> 16) as u8, (a1 >> 8) as u8, a1 as u8, 255);
@@ -640,6 +702,6 @@ mod tests {
             .commands
             .iter()
             .any(|c| matches!(c, bo_render::Command::Glyphs { .. })));
-        assert!(render(None, b"<x/>", 10, 10, &mut fonts).is_none());
+        assert!(render(None, b"<x/>", None, 10, 10, &mut fonts).is_none());
     }
 }

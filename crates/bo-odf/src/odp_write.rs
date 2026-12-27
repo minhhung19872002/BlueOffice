@@ -1196,7 +1196,7 @@ fn transition_attrs(t: &crate::odp_shapes::OdpTransition) -> String {
     {
         let _ = write!(a, r#" presentation:transition-speed="{sp}""#);
     }
-    // §20.243 presentation:transition-style, of ODF before it had the SMIL types: the reference
+    // §20.239 presentation:transition-style, of ODF before it had the SMIL types: the reference
     // application knows these effects by no other name.
     // source: its own .odp of a deck with every transition, and ours read by it.
     let style = match (t.smil_type.as_str(), t.subtype.as_str()) {
@@ -1357,7 +1357,7 @@ fn write_master(
         write_groups(out, &mut open, &s.group, &s.group_looks);
         write_shape(out, styles, pics, s, z);
         if z < m.of_master {
-            // §19.146 draw:layer: the layer of the master's shapes, by which the reference
+            // §19.189 draw:layer: the layer of the master's shapes, by which the reference
             // application knows them from those of the layout.
             let owner = m.name.split("-Layout").next().unwrap_or_default();
             let layer = format!(r#" draw:layer="{}-bg" draw:z-index=""#, escape(owner));
@@ -1434,7 +1434,7 @@ fn write_slide(
             r#" presentation:background-visible="{}" presentation:background-objects-visible="{}""#,
             !own_background, !slide.hide_master_shapes
         );
-        // §20.234–§20.237: what a slide has of these it has as shapes of its own.
+        // §20.233–§20.236: what a slide has of these it has as shapes of its own.
         for foot in ["header", "footer", "page-number", "date-time"] {
             let _ = write!(props, r#" presentation:display-{foot}="false""#);
         }
@@ -1455,7 +1455,7 @@ fn write_slide(
         write_groups(out, &mut open, &s.group, &s.group_looks);
         let animated = slide.animations.iter().any(|a| a.shapes.contains(&z));
         let held = glued.iter().flatten().flatten().any(|(to, _)| *to == z);
-        // §19.191 draw:start-shape, §19.192 draw:start-glue-point and those of the end.
+        // §19.217 draw:start-shape, §19.215 draw:start-glue-point and those of the end.
         let mut names = String::new();
         for (end, to) in ["start", "end"].iter().zip(&glued[z]) {
             if let Some((to, point)) = to {

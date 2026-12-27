@@ -1,5 +1,5 @@
 //! Transitions that the reference application knows only by the older attribute
-//! `presentation:transition-style` (ODF 1.3 Part 3, §20.243).
+//! `presentation:transition-style` (ODF 1.3 Part 3, §20.239).
 #![allow(clippy::unwrap_used)]
 
 use bo_odf::{read_odp_deck, write_odp_deck, OdpDeck, OdpSlide, OdpTransition};

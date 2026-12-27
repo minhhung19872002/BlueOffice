@@ -108,7 +108,7 @@ fn shown(f: &FlatShape) -> OdpShape {
 fn page(p: &FlatPage, name: String) -> OdpMaster {
     let places = p.shapes[p.behind..].iter().map(|f| {
         let mut s = odp_shape(f);
-        // §19.392 presentation:class of the date, footer and number of the slides.
+        // §19.393 presentation:class of the date, footer and number of the slides.
         s.class = match f.placeholder.as_deref() {
             Some("dt") => Some("date-time".to_owned()),
             Some("ftr") => Some("footer".to_owned()),

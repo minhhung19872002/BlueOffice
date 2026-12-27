@@ -1,5 +1,5 @@
 //! Connectors of an `.odp` page (ODF 1.3 Part 3, §10.3.10 `draw:connector`): a line between two
-//! points that can hold on to shapes by their glue points (§19.192 `draw:start-glue-point`).
+//! points that can hold on to shapes by their glue points (§19.215 `draw:start-glue-point`).
 
 use crate::dom::{escape, Element};
 use crate::ns::{BO, DRAW};
@@ -54,7 +54,7 @@ pub fn line_ends(s: &OdpShape) -> [(f64, f64); 2] {
 }
 
 /// The glue point of `target` at `at`: 0 to 3 are the middles of its top, right, bottom and left
-/// side (§19.192).
+/// side (§19.215).
 #[allow(clippy::cast_precision_loss)]
 fn glue_point(target: &OdpShape, at: (f64, f64)) -> Option<usize> {
     let (w, h) = (target.cx as f64 / 2.0, target.cy as f64 / 2.0);
@@ -83,7 +83,7 @@ pub(crate) fn glued(s: &OdpShape, shapes: &[OdpShape]) -> [Option<(usize, usize)
 pub(crate) fn start_tag(s: &OdpShape, style: &str, z: usize) -> String {
     #[allow(clippy::cast_possible_truncation)]
     let at = line_ends(s).map(|(x, y)| [x, y].map(|v| crate::odp_write::pt(v.round() as i64)));
-    // §19.156 draw:type.
+    // §19.229 draw:type.
     let kind = match s.geometry.as_str() {
         g if g.starts_with("bent") => "standard",
         g if g.starts_with("curved") => "curve",

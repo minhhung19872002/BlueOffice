@@ -1330,7 +1330,7 @@ impl Styles {
                                 .collect(),
                             dur_ms: own("transition-duration").and_then(duration_ms),
                         });
-                    // §20.243 presentation:transition-style of effects without a SMIL type.
+                    // §20.239 presentation:transition-style of effects without a SMIL type.
                     let styled = match e.attr(PRESENTATION, "transition-style") {
                         _ if smil("type").is_some() => None,
                         Some("random") => Some(("random", "random")),
@@ -2188,7 +2188,7 @@ impl Ctx<'_> {
                 s.flip_v = y2 < y1;
                 s.geometry = "line".into();
                 s.connector = (e.name == "connector").then(|| crate::OdpConnector::read(e));
-                // §19.156 draw:type of a connector; `standard` when it is not said.
+                // §19.229 draw:type of a connector; `standard` when it is not said.
                 let kind = e.attr(DRAW, "type").unwrap_or("standard");
                 if e.name == "connector"
                     && kind != "line"
@@ -2205,7 +2205,7 @@ impl Ctx<'_> {
                         crate::odp_connector::place(&mut s, e, (x1, y1), (x2, y2));
                         (x, y, cx, cy) = (s.x, s.y, s.cx, s.cy);
                     } else
-                    // §19.192 start-glue-point 0 and 2: it leaves upwards or downwards, as the
+                    // §19.215 start-glue-point 0 and 2: it leaves upwards or downwards, as the
                     // preset turned by a quarter does.
                     if matches!(e.attr(DRAW, "start-glue-point"), Some("0" | "2")) {
                         s.rotation = 5_400_000;

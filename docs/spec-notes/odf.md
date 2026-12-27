@@ -77,8 +77,8 @@ PowerPoint đọc `.odp` của chính nó theo vài quy ước không có trong 
   `-`) được đọc thành một master với các layout; tên khác thì mỗi trang thành một master có đủ 11 layout.
 - **Hình của master** lặp lại trên trang layout ở lớp `draw:layer="Master1-bg"`; thiếu lớp này thì hình bị nhân đôi.
 - **Nền riêng của slide** chỉ được giữ khi `presentation:background-visible="false"` (§20.232).
-- **Chuyển cảnh:** `random`, `dissolve`, sọc ngẫu nhiên và bàn cờ chỉ được đọc qua `presentation:transition-style` (§20.243).
-- **Đường nối:** `draw:connector` giữ hình qua điểm dính 0–3 (trên, phải, dưới, trái; §19.192).
+- **Chuyển cảnh:** `random`, `dissolve`, sọc ngẫu nhiên và bàn cờ chỉ được đọc qua `presentation:transition-style` (§20.239).
+- **Đường nối:** `draw:connector` giữ hình qua điểm dính 0–3 (trên, phải, dưới, trái; §19.215).
 
 Giới hạn của PowerPoint, không phải của tệp ta ghi:
 

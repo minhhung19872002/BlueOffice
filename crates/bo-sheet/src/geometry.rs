@@ -210,6 +210,9 @@ impl RowFits {
     }
 }
 
+/// Cells of a sheet with their row and column.
+type Cells<'a> = Box<dyn Iterator<Item = (&'a (u32, u32), &'a bo_model::sheet::Cell)> + 'a>;
+
 /// What a format says about the height of its rows, worked out once for all its cells.
 struct TallFormat {
     face: FaceId,
@@ -890,7 +893,6 @@ impl SheetGeometry {
         }
         let mut out: Vec<(u32, u32, f64)> = Vec::new();
         let pad = 2.0 * PT_PER_PX;
-        type Cells<'a> = Box<dyn Iterator<Item = (&'a (u32, u32), &'a bo_model::sheet::Cell)> + 'a>;
         let cells: Cells = match only {
             Some(rows) => Box::new(
                 rows.iter()

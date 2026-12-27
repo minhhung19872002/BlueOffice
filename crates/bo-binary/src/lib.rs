@@ -58,6 +58,7 @@ pub mod xls_formula;
 mod xls_links;
 mod xls_look;
 mod xls_pivot;
+mod xls_pivot_cf;
 mod xls_table;
 pub mod xlsb;
 pub mod xlsb_edit;

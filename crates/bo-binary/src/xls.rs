@@ -379,6 +379,10 @@ fn parse_with(stream: &[u8], cache: &mut dyn FnMut(u16) -> Option<Vec<u8>>) -> R
             ws.frame = frame;
             filters.extend(filter.map(|f| (wb.sheets.len(), f)));
             crate::rules::at_home(&mut ws.frame.conditional_formats, &ws.name);
+            for block in &mut ws.frame.conditional_formats {
+                let mine = |p: &i32| u32::try_from(*p).is_ok_and(|p| pivots.formats.contains(&p));
+                block.pivot = block.rules.iter().any(|r| mine(&r.priority));
+            }
             wb.lost.extend(lost);
             let colors = |c: &SheetColor| rgb_of(c, &g.look.palette);
             ws.drawn = xls_draw::read(

@@ -110,3 +110,26 @@ fn a_pivot_table_with_groups_by_hand_and_one_with_a_filter() {
         ],
     );
 }
+
+#[test]
+fn a_pivot_table_with_conditional_formats() {
+    let wb = open("xls-pivot-formats");
+    let area = concat!(
+        "<pivotAreas count=\"1\"><pivotArea outline=\"0\" collapsedLevelsAreSubtotals=\"1\"",
+        " fieldPosition=\"0\"><references count=\"1\"><reference field=\"4294967294\"",
+        " selected=\"0\" count=\"1\"><x v=\"0\"/></reference></references></pivotArea></pivotAreas>"
+    );
+    let mut xml = String::from("</dataFields><conditionalFormats count=\"2\">");
+    for k in 1..=2 {
+        let one = format!("<conditionalFormat scope=\"data\" priority=\"{k}\">{area}");
+        xml += &(one + "</conditionalFormat>");
+    }
+    xml += "</conditionalFormats><pivotTableStyleInfo";
+    has(&part(&wb, "pivotTable1.xml"), &[&xml]);
+    let blocks = wb.sheets.iter().flat_map(|s| &s.frame.conditional_formats);
+    let mut own: Vec<(bool, i32)> = blocks
+        .flat_map(|b| b.rules.iter().map(|r| (b.pivot, r.priority)))
+        .collect();
+    own.sort_unstable();
+    assert_eq!(own, [(true, 1), (true, 2)]);
+}

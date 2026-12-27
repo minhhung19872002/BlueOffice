@@ -2514,7 +2514,7 @@ export interface SlideTextEdit {
   text: string;
   /** Table cell `[row, col]` being edited (`rect` is the cell's box). */
   cell?: [number, number];
-  /** The lines as drawn (none for vertical or very long text). */
+  /** The lines as drawn (none for very long text). */
   lines?: SlideTextLine[];
   /** Number of AutoCorrect corrections made so far. */
   rev?: number;
@@ -3839,8 +3839,13 @@ export interface EngineHost {
   getMedia(name: string): Promise<Uint8Array>;
   /** Serialize the open document as .docx. */
   saveDocx(): Promise<Uint8Array>;
-  /** Mark the current state as saved. */
-  markSaved(): Promise<void>;
+  /**
+   * The current state goes into a file now. Call it before taking the bytes and pass the number
+   * to {@link markSaved} once they are stored: edits made in between stay unsaved.
+   */
+  beginSave(): Promise<number>;
+  /** Mark the state of that `beginSave` as saved; without it, the current state. */
+  markSaved(save?: number): Promise<void>;
   /** Speaker notes of a slide (presentations; empty for documents). */
   getSlideNotes(index: number): Promise<string>;
   /** Saves the open presentation as `.pptx`. */

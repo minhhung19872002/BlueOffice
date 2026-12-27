@@ -2623,17 +2623,18 @@ function SlideEditorInner({
       }
       const notify = (reason: 'changed' | 'failed') => setStatus(t(replaceMessage(reason)));
       // Written: the name chosen in the file dialog, and where it is.
-      const written = async (saved: SavedFile) => {
+      const written = async (saved: SavedFile, state: number) => {
         setFileName(saved.name);
         setNewDeck(false);
         platform.window.setTitle(`${saved.name} — ${t('app.slide')}`);
-        await engine.markSaved();
+        await engine.markSaved(state);
         platform.window.leave?.saved();
         await ctrl.run({ cmd: 'state' });
         setStatus(t(savedMessage(saved, 'slideEditor.saved'), { name: saved.path }));
       };
       typed.send();
       await ctrl.idle();
+      const state = await engine.beginSave();
       // OpenDocument presentation: a copy written by the ODF writer; Save keeps that type.
       if (variant === 'odp' || (variant === undefined && saveTarget.odp)) {
         const r = await ctrl.run({ cmd: 'exportFile', format: 'odp' });
@@ -2648,7 +2649,7 @@ function SlideEditorInner({
         );
         if (saved) {
           Object.assign(saveTarget, { untitled: false, odp: true });
-          await written(saved);
+          await written(saved, state);
         }
         return;
       }
@@ -2666,7 +2667,7 @@ function SlideEditorInner({
       );
       if (saved) {
         Object.assign(saveTarget, { untitled: false, odp: false });
-        await written(saved);
+        await written(saved, state);
       }
     },
     [ctrl, fileName, deckVariant, t, platform, engine, saveTarget, typed],

@@ -10,7 +10,7 @@
 //! dictionary, §7.5.8), or the object typed `/Catalog` when no trailer names one. Objects packed
 //! in object streams (§7.5.7) are listed too.
 
-use std::collections::btree_map::{BTreeMap, Entry};
+use std::collections::BTreeMap;
 
 /// The file with a rebuilt cross-reference table, or `None` when no objects or no catalog were
 /// found.
@@ -25,14 +25,16 @@ pub(crate) fn rebuild(bytes: &[u8]) -> Option<Vec<u8>> {
         rows.insert(o.0, Row::At(o.2, o.1));
     }
     // Objects packed in object streams (§7.5.7) are in no plain table: the newest stream that
-    // has one gives it.
+    // has one gives it, unless a plain definition stands after that stream (§7.5.6).
     let (mut catalog, mut unpacked) = (None, 0);
     for &(num, _, at) in objects.iter().rev() {
         let end = bytes.len().min(at + HEAD);
         let Some(d) = dict_at(&bytes[..end], at) else {
             continue;
         };
-        if !has_name(d, b"/Type", b"/ObjStm") {
+        // Rows name a stream by its number: one that was replaced is out of reach.
+        let newest = matches!(rows.get(&num), Some(&Row::At(p, _)) if p == at);
+        if !newest || !has_name(d, b"/Type", b"/ObjStm") {
             continue;
         }
         let read = (unpacked < crate::store::MAX_UNPACKED).then_some(at);
@@ -42,8 +44,14 @@ pub(crate) fn rebuild(bytes: &[u8]) -> Option<Vec<u8>> {
         };
         unpacked += size;
         for (k, (id, o)) in packed.into_iter().enumerate() {
-            if let Entry::Vacant(e) = rows.entry(id.0) {
-                e.insert(Row::In(num, k as u16));
+            // Packed objects have generation 0 (§7.5.7).
+            let wins = match rows.get(&id.0) {
+                Some(&Row::At(p, gen)) => p < at && gen == 0,
+                Some(Row::In(..)) => false,
+                None => true,
+            };
+            if wins && id.0 != num {
+                rows.insert(id.0, Row::In(num, k as u16));
                 if catalog.is_none() && o.as_dict().is_ok_and(|d| d.has_type(b"Catalog")) {
                     catalog = Some(format!("/Root {} {} R", id.0, id.1));
                 }
@@ -364,5 +372,50 @@ xref",
         let d = lopdf::Document::load_mem(&fixed).expect("loads");
         assert_eq!(d.get_pages().len(), 1);
         assert!(rebuild(b"%PDF-1.4\nnothing here\n").is_none());
+    }
+
+    /// An object stream `num` that holds page 3 with the width `w`.
+    fn packed_page(num: u32, w: u32) -> String {
+        let page = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w} 200] >>");
+        format!(
+            "{num} 0 obj\n<< /Type /ObjStm /N 1 /First 4 /Length {} >>\nstream\n3 0 {page}\nendstream\nendobj\n",
+            page.len() + 4
+        )
+    }
+
+    /// The width of page 3 once the table of `body` (no table at all) was rebuilt.
+    fn width(body: &str) -> i64 {
+        let fixed = rebuild(body.as_bytes()).expect("rebuilt");
+        let doc = crate::store::read_any(fixed).expect("reads");
+        let page = doc.get_dictionary((3, 0)).expect("page");
+        let size = page.get(b"MediaBox").and_then(|m| m.as_array());
+        size.expect("size")[2].as_i64().expect("number")
+    }
+
+    #[test]
+    fn the_latest_definition_wins_packed_or_not() {
+        let plain = |w: u32| {
+            format!("3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w} 200] >>\nendobj\n")
+        };
+        let start = "%PDF-1.5\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n";
+        let (p, q) = (plain(200), plain(400));
+        let (s, t, again) = (
+            packed_page(6, 300),
+            packed_page(7, 500),
+            packed_page(6, 600),
+        );
+        assert_eq!(
+            width(&format!("{start}{p}{s}")),
+            300,
+            "an update in a stream"
+        );
+        assert_eq!(width(&format!("{start}{s}{q}")), 400, "a plain update");
+        assert_eq!(width(&format!("{start}{p}{s}{t}")), 500, "two streams");
+        assert_eq!(width(&format!("{start}{p}{s}{q}{t}")), 500, "in turns");
+        assert_eq!(
+            width(&format!("{start}{s}{q}{again}")),
+            600,
+            "a stream replaced"
+        );
     }
 }

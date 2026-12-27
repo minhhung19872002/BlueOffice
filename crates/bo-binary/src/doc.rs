@@ -1151,7 +1151,9 @@ impl Reader {
                             0x0C => Some(RunContent::PageBreak),
                             // non-breaking hyphen
                             0x1E => Some(RunContent::Text("\u{2011}".into())),
-                            // optional hyphen, objects, footnote refs, annotations
+                            // optional hyphen (§17.3.3.29 softHyphen)
+                            0x1F => Some(RunContent::SoftHyphen),
+                            // objects, footnote refs, annotations
                             0x00..=0x1F => None,
                             0xD800..=0xDBFF => {
                                 // UTF-16 surrogate pair spanning two CPs.

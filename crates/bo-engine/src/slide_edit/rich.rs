@@ -40,7 +40,7 @@ pub struct TextEditOut {
     pub rects: Vec<BoxR>,
     /// Box of the shape.
     pub rect: BoxR,
-    /// The lines as drawn, for Up and Down in the editor; empty for vertical and very long text.
+    /// The lines as drawn, for Up and Down in the editor; empty for very long text.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub lines: Vec<TextLine>,
     /// Number of AutoCorrect corrections made so far: what is typed names the last one it knows.
@@ -101,12 +101,6 @@ pub fn text_lines(g: &TextGeometry, body: &str) -> Vec<TextLine> {
         .collect()
 }
 
-/// The text of a shape runs down the page (§21.1.2.1.1 bodyPr@vert): its lines are columns.
-pub fn is_vertical(pres: &Presentation, slide: usize, s: &Shape) -> bool {
-    let body = effective_body(&chain(pres, Level::Slide(slide), s));
-    body.vert.as_deref().is_some_and(|v| v != "horz")
-}
-
 /// Box in which the text is laid out: the shape box turned upside down when
 /// the shape is flipped vertically (text is never mirrored, §20.1.7.6 xfrm).
 pub fn text_box(p: &Placed, node: &ShapeNode) -> BoxR {
@@ -125,15 +119,27 @@ pub fn text_box(p: &Placed, node: &ShapeNode) -> BoxR {
     }
 }
 
-/// Caret geometry of a shape's text in its box.
+/// Caret geometry of a shape's text in its box `b` ([`text_box`]), and the box its lines lie
+/// in: `b` turned with the text (§21.1.2.1.1 bodyPr@vert).
 pub fn geometry(
     pres: &Presentation,
     slide: usize,
     s: &Shape,
     b: &BoxR,
     fonts: &mut FontManager,
-) -> Option<TextGeometry> {
-    bo_pptx::shape_text_geometry(pres, slide, s, b.w, b.h, fonts)
+) -> Option<(TextGeometry, BoxR)> {
+    let g = bo_pptx::shape_text_geometry(pres, slide, s, b.w, b.h, fonts)?;
+    let turned = if g.turn == 0.0 {
+        *b
+    } else {
+        BoxR {
+            w: b.h,
+            h: b.w,
+            rot: b.rot + g.turn,
+            ..*b
+        }
+    };
+    Some((g, turned))
 }
 
 fn local_to_slide(b: &BoxR, x: f64, y: f64) -> (f64, f64) {
@@ -192,7 +198,7 @@ pub fn offset_at(g: &TextGeometry, b: &BoxR, x: f64, y: f64) -> usize {
 }
 
 /// Auto-fit a shape after its text changed: `spAutoFit` sets the height to the
-/// text (top edge fixed), `normAutofit` stores the font scale and line spacing
+/// text (top edge fixed), or the width of turned text (the edge its lines start at fixed), `normAutofit` stores the font scale and line spacing
 /// reduction the text needs. Returns the new box when it changed.
 pub fn autofit(
     pres: &Presentation,
@@ -207,6 +213,16 @@ pub fn autofit(
         Some(Autofit::Shape) => {
             let g = bo_pptx::shape_text_geometry(pres, slide, s, b.w, b.h, fonts)?;
             let h = g.content_height.max(1.0);
+            if g.turn != 0.0 {
+                if (h - b.w).abs() < 0.5 {
+                    return None;
+                }
+                // Measured: `vert` grows to the left, `vert270` and stacked columns to the right.
+                let from_right = g.turn < 180.0 && !g.reversed;
+                let dx = (h - b.w) / if from_right { -2.0 } else { 2.0 };
+                let (cx, cy) = b.to_slide(dx, 0.0);
+                return Some(BoxR { cx, cy, w: h, ..*b });
+            }
             if (h - b.h).abs() < 0.5 {
                 return None;
             }

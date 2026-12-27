@@ -1632,6 +1632,12 @@ struct Txn {
     typing: Option<(usize, u32, u8)>,
 }
 
+/// A history state that is being written to a file.
+struct SlidePoint {
+    state: u64,
+    view: u32,
+}
+
 /// Selection and history of the open presentation.
 #[derive(Default)]
 pub struct SlideEditor {
@@ -1640,6 +1646,10 @@ pub struct SlideEditor {
     redo: Vec<Txn>,
     next_txn: u64,
     saved: u64,
+    /// The state being written to a file.
+    saving: Option<SlidePoint>,
+    /// Master views opened and closed so far: history states of one view mean nothing in another.
+    views: u32,
     /// Text selection while a shape's text is edited.
     text: Option<rich::TextSel>,
     /// Selected cells while a table is edited.
@@ -1803,9 +1813,28 @@ impl SlideEditor {
 
     /// Mark the current state as saved.
     pub fn mark_saved(&mut self) {
-        self.saved = self.state_id();
-        self.master_saved();
-        self.page_saved();
+        self.begin_save();
+        self.finish_save();
+    }
+
+    /// The current state goes into a file now; typing that follows is a step of its own.
+    pub(crate) fn begin_save(&mut self) {
+        self.saving = Some(SlidePoint {
+            state: self.state_id(),
+            view: self.views,
+        });
+    }
+
+    /// The state of [`Self::begin_save`] is in the file. When a master view was opened or
+    /// closed meanwhile the states cannot be compared: the deck stays modified.
+    pub(crate) fn finish_save(&mut self) {
+        let Some(at) = self.saving.take() else { return };
+        if at.view != self.views {
+            return;
+        }
+        self.saved = at.state;
+        self.master_saved(at.state);
+        self.page_saved(at.state);
     }
 
     /// Keep the selection valid for the deck.
@@ -1866,6 +1895,7 @@ impl SlideEditor {
                     let join = typing.is_some()
                         && self.redo.is_empty()
                         && self.state_id() != self.saved
+                        && (self.saving.as_ref()).is_none_or(|s| s.state != self.state_id())
                         && self.undo.last().is_some_and(|t| t.typing == typing);
                     if let (true, Some(last)) = (join, self.undo.last_mut()) {
                         last.ops.extend(ops);
@@ -5102,7 +5132,7 @@ impl Engine {
                         };
                         let n = ShapeNode::Shape(s.clone());
                         let b = rich::text_box(p, &n);
-                        let g = rich::geometry(pres, ed.sel.slide, s, &b, fonts)?;
+                        let (g, b) = rich::geometry(pres, ed.sel.slide, s, &b, fonts)?;
                         Some((t, rich::offset_at(&g, &b, x, y)))
                     });
                     match hit {
@@ -6369,11 +6399,10 @@ impl Engine {
                     let g = rich::geometry(pres, slide, s, &b, &mut self.fonts);
                     let (caret, rects) = g
                         .as_ref()
-                        .map(|g| rich::selection_shapes(g, &b, t.start, t.end))
+                        .map(|(g, b)| rich::selection_shapes(g, b, t.start, t.end))
                         .unwrap_or_default();
                     let lines = g
-                        .filter(|_| !rich::is_vertical(pres, slide, s))
-                        .map(|g| rich::text_lines(&g, &body))
+                        .map(|(g, _)| rich::text_lines(&g, &body))
                         .unwrap_or_default();
                     let (start, end) = rich::to_utf16(&body, t);
                     text_edit = Some(rich::TextEditOut {

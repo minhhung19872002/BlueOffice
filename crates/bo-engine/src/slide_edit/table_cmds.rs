@@ -1151,6 +1151,10 @@ fn column_need(tx: &Tx<'_>, slide: usize, t: &Table, c: usize, fonts: &mut FontM
         if let Some((g, _, _)) =
             bo_pptx::table_cell_text_geometry(tx.pres, slide, &wide, r, c, fonts)
         {
+            if g.turn != 0.0 {
+                need = need.max(g.content_height);
+                continue;
+            }
             let end = g.lines.iter().map(|l| l.right).fold(0.0, f64::max);
             need = need.max(end + right as f64 / EMU_PT);
         }

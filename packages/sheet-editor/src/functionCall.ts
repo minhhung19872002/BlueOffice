@@ -35,7 +35,7 @@ function plain(text: string): boolean[] {
   return out;
 }
 
-const NAME_BEFORE = /([A-Za-z_][A-Za-z0-9_.]*)$/;
+const NAME_BEFORE = /([\p{L}_][\p{L}\p{N}_.]*)$/u;
 
 /** Every call of a formula, outer calls before the ones inside them. */
 export function callsOf(text: string): Call[] {

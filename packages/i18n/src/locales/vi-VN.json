@@ -7006,7 +7006,7 @@
     "calcFull": "Tính lại toàn bộ",
     "close": "Đóng",
     "noFormula": "Ô hiện hành không chứa công thức.",
-    "noPrecedents": "Công thức này không đọc ô nào.",
+    "noPrecedents": "Ô hiện hành không có công thức đọc ô khác.",
     "noDependents": "Không có công thức nào đọc ô này.",
     "otherSheet": "Liên kết tới trang tính khác",
     "status": {

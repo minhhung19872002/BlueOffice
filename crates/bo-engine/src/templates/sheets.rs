@@ -613,7 +613,7 @@ fn calendar(t: &mut Sheet) -> Result<()> {
         ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
     };
     t.widths(&[("B:X", 4.3), ("I:I", 2.0), ("Q:Q", 2.0)])?;
-    let month = if t.vi { "\"Tháng \"m" } else { "mmmm" };
+    let month = if t.vi { "\"Tháng \"m" } else { "[$-409]mmmm" };
     for m in 0..12u32 {
         let (top, left) = (5 + m / 3 * 9, 1 + m % 3 * 8);
         let at = |r: u32, c: u32| CellRef::new(r - 1, c).to_string();

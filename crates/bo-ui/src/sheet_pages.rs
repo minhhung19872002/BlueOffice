@@ -594,6 +594,7 @@ impl SheetView {
         if self.edit.is_some() && !self.commit() {
             return true;
         }
+        self.next_range(shift);
         if shift {
             self.extent = cell;
         } else {
@@ -619,7 +620,7 @@ impl SheetView {
         let wx = |lx: f64| origin.0 + (lx * k) as f32;
         let wy = |ly: f64| origin.1 + (ly * k) as f32;
         let (r0, c0, r1, c1) = self.range_bounds();
-        let sel = CellRange::new(CellRef::new(r0, c0), CellRef::new(r1, c1));
+        let ranges = self.all_ranges();
         let font = Font {
             family: &self.header_font.0,
             size: (self.header_font.1 as f32 * self.k()).max(1.0),
@@ -637,7 +638,9 @@ impl SheetView {
         let w2 = (2.0 * self.scale / 1.25).round().max(2.0);
         for i in 0..pl.pages.len() {
             let (px, py) = pl.page_pos(i);
-            if let Some([a, b, c, d]) = pl.cells_rect(i, sel) {
+            let on_page =
+                |range: &super::Bounds| pl.cells_rect(i, super::areas_impl::cells_of(*range));
+            for [a, b, c, d] in ranges.iter().filter_map(on_page) {
                 let (l, t, r, bt) = (
                     wx(px + a).round(),
                     wy(py + b).round(),

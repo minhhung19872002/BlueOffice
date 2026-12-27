@@ -47,12 +47,12 @@ pub use write::{
     FrameProps, GridChange, HeaderFooter, HeightRule, HfParts, Hyphenation, Image, Lang, Level,
     LineNumberRestart, LineNumbering, LineSpacing, LinkExtra, NotePos, NoteProps, NoteRestart, Num,
     NumFormat, NumRef, NumStyleLink, Numbering, ObjectLabel, PageBorder, PageBorderDisplay,
-    PageBorders, PageSetup, ParaProps, ParaPropsChange, Paragraph, Raw, RevMark, RevisionInfo, Row,
-    RowProps, RowPropsChange, Run, RunContent, RunProps, RunPropsChange, Section, SectionBreak,
-    SectionChange, Shape, ShapeArt, ShapeLine, SourcePackage, Style, StyleKind, StyleSheet,
-    TabAlign, TabLeader, TabStop, Table, TableFloat, TableGeometry, TableProps, TablePropsChange,
-    TableView, TableWidth, TextAnchor, TextBoxLink, TextDirection, TextPath, ThemeFonts, Underline,
-    VMerge, VertAlign, Wrap, WrapText,
+    PageBorders, PageSetup, ParaProps, ParaPropsChange, Paragraph, PictureBullet, Raw, RevMark,
+    RevisionInfo, Row, RowProps, RowPropsChange, Run, RunContent, RunProps, RunPropsChange,
+    Section, SectionBreak, SectionChange, Shape, ShapeArt, ShapeLine, SourcePackage, Style,
+    StyleKind, StyleSheet, TabAlign, TabLeader, TabStop, Table, TableFloat, TableGeometry,
+    TableProps, TablePropsChange, TableView, TableWidth, TextAnchor, TextBoxLink, TextDirection,
+    TextPath, ThemeFonts, Underline, VMerge, VertAlign, Wrap, WrapText,
 };
 pub use write::{
     DocGrid, DocGridType, PageFill, PageFillKind, PageNumberFormat, PageVAlign, PagesSettings,

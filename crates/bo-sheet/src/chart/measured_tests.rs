@@ -1390,6 +1390,11 @@ fn names_of_a_surface_are_listed_as_measured() {
     ];
     let mut c = chart("surface3D", &cats, &vals);
     c.format.font_size = Some(1000);
+    c.axes.view3d = Some(bo_model::sheet::View3D {
+        rot_x: 15,
+        rot_y: 20,
+        ..Default::default()
+    });
     for (side, order) in [("r", true), ("b", false)] {
         c.legend = Some(side.into());
         let (_, texts) = drawn(&c);

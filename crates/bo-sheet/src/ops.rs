@@ -381,7 +381,7 @@ fn move_sheet_content(ws: &mut Worksheet, m: Shift, adj: &dyn FormulaAdjuster) {
                     for k in 0..s.count {
                         cols.push(new_table_column(next_id, &originals));
                         if t.header_row_count.unwrap_or(1) > 0 {
-                            let mut cell = Cell::new(CellValue::Text(
+                            let mut cell = Cell::new(bo_model::sheet::CellValue::Text(
                                 cols.last().map(|c| c.name.clone()).unwrap_or_default(),
                             ));
                             cell.style = style;

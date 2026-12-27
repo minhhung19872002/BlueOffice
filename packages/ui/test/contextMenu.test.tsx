@@ -152,6 +152,33 @@ describe('ContextMenu', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it('picture buttons stand in one row and tell when the pointer or keys are on them', () => {
+    const hover = vi.fn();
+    const tile = (id: string): MenuEntry => ({
+      ...entry(id),
+      tile: true,
+      onHover: (over) => hover(id, over),
+    });
+    const items: MenuLine[] = [{ heading: 'Paste' }, tile('k'), tile('t'), entry('z')];
+    render(<ContextMenu x={10} y={10} items={items} label="Menu" onClose={vi.fn()} />);
+    const menu = screen.getByRole('menu');
+    const now = () => document.activeElement?.getAttribute('data-menu-command');
+    expect(screen.getByRole('menuitem', { name: 't' }).parentElement).toBe(
+      screen.getByRole('menuitem', { name: 'k' }).parentElement,
+    );
+    // The menu that just opened shows nothing yet.
+    expect(hover).not.toHaveBeenCalled();
+    fireEvent.keyDown(menu, { key: 'ArrowRight' });
+    expect(now()).toBe('t');
+    expect(hover.mock.calls).toEqual([['t', true]]);
+    fireEvent.keyDown(menu, { key: 'ArrowLeft' });
+    expect(now()).toBe('k');
+    // Down leaves the row.
+    fireEvent.keyDown(menu, { key: 'ArrowDown' });
+    expect(now()).toBe('z');
+    expect(hover.mock.calls.at(-1)).toEqual(['k', false]);
+  });
+
   it('Shift+F10 and the context-menu key open menus', () => {
     const k = { ctrlKey: false, altKey: false, metaKey: false };
     expect(isContextMenuKey({ key: 'F10', shiftKey: true, ...k })).toBe(true);

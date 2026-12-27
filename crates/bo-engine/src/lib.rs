@@ -67,6 +67,7 @@ mod legacy_comments;
 mod legacy_odp;
 mod legacy_ppt;
 mod legacy_slides;
+mod manual_hyphen;
 pub mod markup;
 pub mod math_edit;
 mod math_options;
@@ -211,6 +212,9 @@ pub struct DocInfo {
     pub pages: Vec<PageSize>,
     /// Words in the main story.
     pub word_count: usize,
+    /// Words in text boxes, footnotes and endnotes, which `word_count` leaves out.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub words_beside: usize,
     /// The file contains a VBA project or XLM macros ([MS-OVBA]); kept, never run.
     pub macros: bool,
     /// The document is saved with a password ([MS-OFFCRYPTO] Agile Encryption).
@@ -229,6 +233,11 @@ pub struct DocInfo {
     /// What the opened `.doc` has and the document has not (keys of `legacy.lost`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub lost: Vec<&'static str>,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // the shape serde calls
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 impl DocInfo {
@@ -255,13 +264,19 @@ pub struct GlyphOutline {
 /// Word count of the main story kept per top-level block (DocInfo after each edit).
 #[derive(Default)]
 struct WordCount {
-    blocks: Vec<Vec<usize>>,
+    /// Words of the block and of the text boxes anchored in it.
+    blocks: Vec<Vec<(usize, usize)>>,
     total: usize,
+    boxes: usize,
 }
 
 impl WordCount {
-    fn block(b: &Block) -> usize {
-        bo_model::write::blocks_word_count(std::slice::from_ref(b))
+    fn block(b: &Block) -> (usize, usize) {
+        let one = std::slice::from_ref(b);
+        (
+            bo_model::write::blocks_word_count(one),
+            word_count::box_words(one),
+        )
     }
 
     /// Recount the changed blocks; everything when `changes` says so.
@@ -287,7 +302,14 @@ impl WordCount {
                 v.splice(c.start.min(e)..e, new);
             }
         }
-        self.total = self.blocks.iter().flatten().sum();
+        let all = || self.blocks.iter().flatten();
+        (self.total, self.boxes) = (all().map(|w| w.0).sum(), all().map(|w| w.1).sum());
+    }
+
+    /// Words beside the main story: text boxes, footnotes and endnotes.
+    fn beside(&self, doc: &Document) -> usize {
+        let notes = doc.footnotes.values().chain(doc.endnotes.values());
+        self.boxes + notes.map(|b| word_count::all_words(b)).sum::<usize>()
     }
 
     /// Words of `doc` (as `Document::plain_text` counts them).
@@ -591,7 +613,9 @@ impl Engine {
                 Some(spec) => {
                     let pptx = bo_pptx::build::build_pptx(&spec)
                         .map_err(|e| EngineError::Format(e.to_string()))?;
-                    self.open_pptx(&pptx, &deck_name)?;
+                    let mut pres = bo_pptx::read_pptx(&pptx)?;
+                    slide_edit::fit::store_missing(&mut pres, &mut self.fonts);
+                    self.load_presentation(pres, &deck_name)?;
                 }
             }
             self.lost = deck_lost;
@@ -613,9 +637,7 @@ impl Engine {
         let doc = if is_zip && bo_odf::detect_mimetype(bytes).as_deref() == Some(bo_odf::MIME_ODT) {
             bo_odf::read_odt(bytes).map_err(|e| EngineError::Format(e.to_string()))?
         } else if is_zip {
-            let mut d = bo_docx::read_docx(bytes)?;
-            media::convert_media(&mut d, &mut self.fonts);
-            d
+            bo_docx::read_docx(bytes)?
         } else if bytes.starts_with(CFB_SIGNATURE) {
             match bo_binary::detect(bytes) {
                 Some(bo_binary::LegacyKind::Doc) => {
@@ -628,9 +650,7 @@ impl Engine {
             pdf_import::read_pdf(bytes)?
         } else if let Some(kind) = web_formats::detect(bytes, name) {
             // HTML and MHTML (CORE-FMT-003): scripts are dropped, nothing is fetched.
-            let mut d = web_formats::read_web_document(bytes, kind)?;
-            media::convert_media(&mut d, &mut self.fonts);
-            d
+            web_formats::read_web_document(bytes, kind)?
         } else if lower.ends_with(".txt")
             || lower.ends_with(".md")
             || std::str::from_utf8(bytes).is_ok()
@@ -647,7 +667,7 @@ impl Engine {
             Some((_, "xml")) if from_flat => with_ext(name, "docx"),
             _ => name.to_owned(),
         };
-        self.load(doc, &name)?;
+        self.load_file(doc, &name)?;
         // Pictures of signed signature lines (CORE-SIGLINE-001).
         self.register_signature_images();
         // Fields read the document properties (§17.16.5: AUTHOR, TITLE, SAVEDATE, …).
@@ -690,6 +710,13 @@ impl Engine {
     /// Password for the next `.docx` saves (`None` or empty: no encryption).
     pub fn set_save_password(&mut self, password: Option<&str>) {
         self.save_password = password.filter(|p| !p.is_empty()).map(str::to_owned);
+    }
+
+    /// Load a document read from a file: its pictures of kinds that are not drawn as they are
+    /// (metafiles, TIFF, …) are converted first.
+    pub fn load_file(&mut self, mut doc: Document, name: &str) -> Result<DocInfo> {
+        media::convert_media(&mut doc, &mut self.fonts);
+        self.load(doc, name)
     }
 
     /// Load an in-memory document model.
@@ -966,10 +993,11 @@ impl Engine {
     /// Load an in-memory presentation and render every slide.
     pub fn load_presentation(
         &mut self,
-        pres: bo_model::slide::Presentation,
+        mut pres: bo_model::slide::Presentation,
         name: &str,
     ) -> Result<DocInfo> {
         self.release_document_caches();
+        slide_edit::fit::grow_rows(&mut pres, &mut self.fonts);
         let mut images = BTreeMap::new();
         let mut pages = Vec::with_capacity(pres.slides.len());
         for i in 0..pres.slides.len() {
@@ -1208,6 +1236,7 @@ impl Engine {
             page_count: pages.len(),
             pages,
             word_count: words,
+            words_beside: self.document().map_or(0, |d| self.words.beside(d)),
             macros: self.macros,
             protected: self.save_password.is_some(),
             legacy_converted: self.legacy_converted,

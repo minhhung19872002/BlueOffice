@@ -1428,3 +1428,11 @@ Còn khác: bộ nhớ vẫn cao hơn bản đối chiếu; ký và kiểm chữ
 - Find tìm cả chữ trên lớp ẩn và hỏi có hiện lớp không. Xoá ghi chú rồi Save thì nội dung không còn trong tệp; tệp đã ký thì báo.
 
 Còn khác: Time Stamp Document và ký nhiều tệp một lúc vẫn nạp cả tệp vào bộ nhớ.
+
+## Vòng 38 (2026-12-27): tệp thật
+
+- Phông CFF với bảng ký tự định sẵn nay có chữ: một tệp luật 243 trang trước đó trống. Ảnh rất lớn và bản đồ hàng triệu nét vẽ đủ; xem `REPORT-editor.md`, vòng 38.
+- Tên tài liệu hiện trên thanh tiêu đề và thẻ khi tệp yêu cầu; tệp yêu cầu cột Pages hoặc Layers thì cột đó mở sẵn.
+- Form 1040 điền và lưu ở cả hai ứng dụng: cùng tên trường, cùng giá trị. Trường điền chữ Latin nay dùng phông của biểu mẫu, không kèm cả phông của ứng dụng (khoảng 210 KB mỗi tệp).
+- Save giữ kiểu nén của tệp gốc. Thời gian mở mười một tệp: 440–940 ms; hai bản đồ 5,5 s (bản đối chiếu 4,3–11,7 s; các tệp khác 1,5–8,6 s).
+- "Do not show again" được nhớ sau khi đóng ứng dụng.

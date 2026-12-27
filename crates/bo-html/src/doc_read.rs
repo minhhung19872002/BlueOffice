@@ -977,8 +977,12 @@ impl<'a> Ctx<'a> {
                     .is_some_and(|v| matches!(v.to_ascii_lowercase().as_str(), "always" | "page"));
                 let p = flow.para(&blk.pp, &mut self.pending_num);
                 p.pending_space = false;
+                let column = (decls.get("mso-column-break-before"))
+                    .is_some_and(|v| v.eq_ignore_ascii_case("always"));
                 if page {
                     push_content(p, &inl.rp, RunContent::PageBreak);
+                } else if column {
+                    push_content(p, &inl.rp, RunContent::ColumnBreak);
                 } else {
                     push_content(p, &inl.rp, RunContent::LineBreak);
                     p.had_break = true;

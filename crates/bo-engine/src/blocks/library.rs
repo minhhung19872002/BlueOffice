@@ -329,6 +329,69 @@ fn page_numbers() -> Vec<(&'static str, &'static str, &'static str, Vec<Block>)>
     ]
 }
 
+/// Page numbers added to the library later (at its end: the ids follow the order).
+fn more_page_numbers() -> Vec<(&'static str, &'static str, &'static str, Vec<Block>)> {
+    let plain = |align| vec![block(para(vec![field("PAGE", "1", 22)], align))];
+    vec![
+        (
+            "Số trang – Dưới trái",
+            "Số trang bên trái chân trang",
+            "pgNumB",
+            plain(Alignment::Left),
+        ),
+        (
+            "Số trang – Trên trái",
+            "Số trang bên trái đầu trang",
+            "pgNumT",
+            plain(Alignment::Left),
+        ),
+        (
+            "Số trang – Lề trái",
+            "Số trang giữa chiều cao trang, ở lề trái",
+            "pgNumMargins",
+            vec![margin_number("leftMargin")],
+        ),
+        (
+            "Số trang – Lề phải",
+            "Số trang giữa chiều cao trang, ở lề phải",
+            "pgNumMargins",
+            vec![margin_number("rightMargin")],
+        ),
+    ]
+}
+
+/// The page number between two rules in a margin, half way down the page (§20.4.3.4
+/// `ST_RelFromH`, §20.4.3.5 `ST_RelFromV`).
+fn margin_number(margin: &str) -> Block {
+    let mut ruled = para(
+        vec![tinted(field("PAGE", "1", 24), ACCENT)],
+        Alignment::Center,
+    );
+    ruled.props.borders = Some(Borders {
+        top: Some(line(8, ACCENT)),
+        bottom: Some(line(8, ACCENT)),
+        ..Borders::default()
+    });
+    let mut b = text_box(640_080, 411_480, "center", None, None, vec![block(ruled)]);
+    if let Block::Paragraph(p) = &mut b {
+        for c in p.runs.iter_mut().flat_map(|r| &mut r.content) {
+            let RunContent::Image(img) = c else { continue };
+            img.description = "Số trang".into();
+            if let Some(s) = &mut img.shape {
+                s.insets = [Emu(0); 4];
+            }
+            if let Some(a) = &mut img.anchor {
+                a.h_relative = margin.into();
+                a.v_relative = "page".into();
+                a.v_align = Some("center".into());
+                a.wrap = Wrap::None;
+                a.dist = [Emu(0); 4];
+            }
+        }
+    }
+    b
+}
+
 // ---- cover pages --------------------------------------------------------------------
 
 fn gap(lines: usize, size: u32) -> Vec<Block> {
@@ -1143,6 +1206,9 @@ pub fn parts() -> Vec<DocPart> {
     for (n, d, behavior, b) in admin_snippets() {
         add(n, "autoTxt", CATEGORY_ADMIN, d, behavior, b);
     }
+    for (n, d, g, b) in more_page_numbers() {
+        add(n, g, CATEGORY, d, "p", b);
+    }
     v
 }
 
@@ -1183,7 +1249,8 @@ mod tests {
         assert_eq!(count("coverPg"), 3);
         assert_eq!(count("hdrs"), 4);
         assert_eq!(count("ftrs"), 4);
-        assert_eq!(count("pgNumB") + count("pgNumT"), 6);
+        assert_eq!(count("pgNumB") + count("pgNumT"), 8);
+        assert_eq!(count("pgNumMargins"), 2);
         assert_eq!(count("txtBox"), 3);
         assert_eq!(count("tbls"), 6);
         assert!(count("autoTxt") >= 4);

@@ -285,6 +285,18 @@ impl<'a> Drawn<'a> {
         if known {
             return;
         }
+        // Glyphs of a Type 3 font without resources draw with those of the page (§9.6.5).
+        if let Object::Dictionary(d) = o {
+            let glyphs = d.get(b"CharProcs").ok().filter(|_| !d.has(b"Resources"));
+            let glyphs = glyphs.and_then(|g| resolve(self.doc, g).as_dict().ok());
+            for (_, g) in glyphs.into_iter().flatten() {
+                if let Object::Stream(s) = resolve(self.doc, g) {
+                    if let Ok(bytes) = filters::stream_bytes(self.doc, s) {
+                        self.content(&bytes, res, depth + 1);
+                    }
+                }
+            }
+        }
         let of_dict = |d: &'a Dictionary| d.iter().filter(|(k, _)| !AWAY.contains(&k.as_slice()));
         match o {
             Object::Array(a) => a.iter().for_each(|o| self.follow(o, res, depth + 1)),
@@ -484,7 +496,7 @@ impl PdfDocument {
     }
 
     /// Pictures, forms and patterns page `index` can draw.
-    fn listed(&self, index: usize, out: &mut HashSet<ObjectId>) {
+    pub(crate) fn listed(&self, index: usize, out: &mut HashSet<ObjectId>) {
         let doc = &self.doc;
         let page = self.pages.get(index).map(|p| p.id);
         let page = page.and_then(|id| doc.get_dictionary(id).ok());
@@ -511,21 +523,33 @@ impl PdfDocument {
 
     /// Empty those of `ids` that nothing draws: a resource dictionary shared with other pages
     /// may still name them.
-    fn empty_undrawn(&mut self, mut ids: HashSet<ObjectId>) {
+    pub(crate) fn empty_undrawn(&mut self, ids: HashSet<ObjectId>) {
+        for id in self.undrawn(ids) {
+            self.empty(id);
+        }
+    }
+
+    /// Those of `ids` that nothing draws.
+    pub(crate) fn undrawn(&self, mut ids: HashSet<ObjectId>) -> HashSet<ObjectId> {
         if ids.is_empty() {
-            return;
+            return ids;
         }
         let doc = &self.doc;
         let mut drawn = Drawn {
             doc,
             ids: HashSet::new(),
         };
-        for p in &self.pages {
+        for (i, p) in self.pages.iter().enumerate() {
             let Ok(page) = doc.get_dictionary(p.id) else {
                 continue;
             };
-            let res = inherited(doc, page, b"Resources").and_then(|r| r.as_dict().ok());
-            drawn.content(&page_content(doc, page), res, 0);
+            // Only pages that can draw one of them are read.
+            let mut can = HashSet::new();
+            self.listed(i, &mut can);
+            if !can.is_disjoint(&ids) {
+                let res = inherited(doc, page, b"Resources").and_then(|r| r.as_dict().ok());
+                drawn.content(&page_content(doc, page), res, 0);
+            }
             if let Ok(a) = page.get(b"Annots") {
                 drawn.follow(a, None, 0);
             }
@@ -538,9 +562,7 @@ impl PdfDocument {
             }
         }
         ids.retain(|id| !drawn.ids.contains(id));
-        for id in ids {
-            self.empty(id);
-        }
+        ids
     }
 
     /// Nothing is left of object `id`, whoever refers to it.

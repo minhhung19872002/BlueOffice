@@ -32,9 +32,11 @@ mod ods_pivot;
 mod ods_shape;
 mod ods_validation;
 mod odt_fields;
+mod odt_objects;
 mod odt_read;
 mod odt_revision;
 mod odt_write;
+mod outline;
 mod package;
 mod picture;
 mod styles;
@@ -45,10 +47,10 @@ pub use formula::{from_openformula, to_openformula};
 pub use odp::{read_odp, write_odp, Presentation, Slide, TextFrame};
 pub use odp_anim::{OdpAnim, OdpAnimClass};
 pub use odp_shapes::{
-    read_odp_deck, OdpAutofit, OdpBackground, OdpCell, OdpDash, OdpDeck, OdpField, OdpFillPicture,
-    OdpGradient, OdpHatch, OdpLevel, OdpMarker, OdpMaster, OdpMedia, OdpOriginalTransition,
-    OdpParagraph, OdpPath, OdpRow, OdpRun, OdpSeg, OdpShadow, OdpShape, OdpSlide, OdpSpacing,
-    OdpTable, OdpTransition, Paint,
+    read_odp_deck, OdpAutofit, OdpBackground, OdpCell, OdpComment, OdpDash, OdpDeck, OdpField,
+    OdpFillPicture, OdpGradient, OdpHatch, OdpLevel, OdpMarker, OdpMaster, OdpMedia,
+    OdpOriginalTransition, OdpParagraph, OdpPath, OdpRow, OdpRun, OdpSeg, OdpShadow, OdpShape,
+    OdpSlide, OdpSpacing, OdpTable, OdpTransition, Paint,
 };
 pub use odp_write::write_odp_deck;
 pub use ods::{
@@ -63,8 +65,8 @@ pub use ods_page::{HfPart, HfRegions, HfSet, Margins, PageSetup};
 pub use ods_pivot::{DataPilotField, DataPilotTable};
 pub use ods_shape::{SheetGroup, SheetShape};
 pub use ods_validation::{ContentValidation, ValidationArea, ValidationMessage};
-pub use odt_read::read_odt;
-pub use odt_write::write_odt;
+pub use odt_read::{read_odt, read_odt_with_charts};
+pub use odt_write::{write_odt, write_odt_with};
 pub use package::{detect_mimetype, OdfPackage};
 
 /// `mimetype` of text documents (ODF 1.3 Part 1, Appendix C).

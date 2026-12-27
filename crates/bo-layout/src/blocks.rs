@@ -6,6 +6,7 @@
 //! band are relative to its top-left corner (x = 0 is the left edge of the
 //! content box the band was laid out for).
 
+use crate::cellwrap::{stack_around, CellRoom, CellWrap};
 use crate::drawing::Float;
 use crate::paragraph::{layout_paragraph, FieldContext, LayoutCache, ParaInput, RelLine, WrapZone};
 use crate::style::{para_props, ListCounters};
@@ -13,7 +14,7 @@ use crate::types::{Layer, Line, LineRotation, LineSource, NoteKey, PageItem};
 use crate::{LayoutError, RevisionView};
 use bo_model::{
     Block, Border, Borders, CellPlace, CellVAlign, Color, Document, HeightRule, Image, ParaProps,
-    Paragraph, RunContent, Table, TableGeometry, TableView, TableWidth, Twips, VMerge,
+    Paragraph, RunContent, Table, TableGeometry, TableView, TableWidth, TextAnchor, Twips, VMerge,
 };
 use bo_text::FontManager;
 use std::collections::HashMap;
@@ -55,11 +56,16 @@ pub(crate) struct Ctx<'a> {
     /// x from its left) narrowing its lines to the frame each will stand in. Taken by
     /// that stack only (nested stacks such as table cells do not see them).
     pub story_zones: Option<Vec<WrapZone>>,
+    /// Objects the text of the next stack, a table cell, flows around. Taken by that stack
+    /// only, as [`Ctx::story_zones`].
+    pub cell_wrap: Option<CellWrap>,
     /// Shading behind the paragraphs being stacked (a table cell's fill): auto-coloured
     /// text on a dark one is drawn white (see `crate::style::auto_text_on`).
     pub background: Option<Color>,
     /// The blocks laid out are inside a table cell.
     pub in_cell: bool,
+    /// The blocks laid out are vertical text of a box or a cell.
+    pub vertical: bool,
     /// Line pitch of the section's document grid (§17.6.5 docGrid `lines` /
     /// `linesAndChars`) for the body paragraphs being built, in points.
     pub line_grid: Option<f32>,
@@ -422,7 +428,9 @@ pub(crate) fn build_para(
         } else {
             &mut ctx.other_lists
         };
-        props.num.and_then(|n| lists.next(ctx.doc, n))
+        props
+            .num
+            .and_then(|n| crate::style::next_label(lists, ctx.doc, n))
     };
     let pure = props.num.is_none()
         && !p.runs.iter().any(|r| {
@@ -542,6 +550,7 @@ pub(crate) fn para_block(
         fields: ctx.fields,
         default_tab: ctx.default_tab,
         in_cell: ctx.in_cell,
+        vertical: ctx.vertical,
         note_numbers: &ctx.notes,
         note_mark,
         view: ctx.view,
@@ -908,6 +917,8 @@ pub(crate) struct Stack {
     /// (top, band) pairs, top relative to the stack top.
     pub bands: Vec<(f32, Band)>,
     pub h: f32,
+    /// Width a note was broken at.
+    pub width: f32,
     /// Header / footer frames anchored to the page or the margins.
     pub placed: Vec<PlacedFrame>,
     /// Anchored pictures with the top of their anchor paragraph.
@@ -939,13 +950,26 @@ pub(crate) fn stack_blocks(
     stack_blocks_impl(ctx, blocks, width, body, note_mark, false)
 }
 
-/// Stack a header or footer, whose floating frames do not advance its text flow.
+/// Stack a header or footer, whose floating frames do not advance its text flow. From
+/// compatibility mode 15 on its text flows around its own objects (measured, layout round 19:
+/// 66 headers).
 pub(crate) fn stack_header_footer(
     ctx: &mut Ctx<'_>,
     blocks: &[Block],
     width: f32,
+    setup: &bo_model::PageSetup,
 ) -> Result<Stack, LayoutError> {
-    stack_blocks_impl(ctx, blocks, width, false, None, true)
+    if !ctx.doc.modern_layout() {
+        return stack_blocks_impl(ctx, blocks, width, false, None, true);
+    }
+    let room = CellRoom {
+        width,
+        margins: (setup.margin_left.to_pt(), setup.margin_right.to_pt()),
+        page: true,
+    };
+    stack_around(ctx, blocks, room, |ctx| {
+        stack_blocks_impl(ctx, blocks, width, false, None, true)
+    })
 }
 
 fn header_frame(
@@ -1068,6 +1092,7 @@ fn stack_blocks_impl(
 ) -> Result<Stack, LayoutError> {
     let mut st = Stack::default();
     let story = ctx.story_zones.take();
+    let mut cell = ctx.cell_wrap.take();
     let inherited_frames = header_footer
         && (ctx.doc.default_para.floating_frame.is_some()
             || ctx
@@ -1164,6 +1189,9 @@ fn stack_blocks_impl(
                     pb
                 };
                 let mut before = pb.space_before;
+                // Objects are placed from the top of the space before that exceeds the space
+                // after above (measured in table cells, layout round 19).
+                let mut lead = before;
                 let spacing_prev = group
                     .as_ref()
                     .map(|(_, previous)| previous)
@@ -1179,6 +1207,7 @@ fn stack_blocks_impl(
                             after = 0.0;
                         }
                     }
+                    lead = (before - *pa).max(0.0);
                     before = if group.is_some() {
                         crate::flow::collapse_spacing(&mut frame_offset, *pa, after, before)
                     } else {
@@ -1212,6 +1241,29 @@ fn stack_blocks_impl(
                     }
                     _ => pb,
                 };
+                // Objects of the paragraph, and its lines around those of the cell.
+                let mut tops = Vec::new();
+                let pb = match &mut cell {
+                    Some(c) if frame.is_none() => {
+                        if !c.place(k, &pb.floats, y - lead, &st.bands, &mut tops) {
+                            break;
+                        }
+                        let first = pb.lines.first().map_or(0.0, |l| l.text_h);
+                        y = c.skip(y - lead, lead + first) + lead;
+                        let local = c.zones(y, lead);
+                        if local.is_empty() {
+                            pb
+                        } else {
+                            let again = rewrap_story_para(ctx, p, &pb, paragraph_width, &local)?;
+                            if joined_above.is_some() || joined_below {
+                                regroup(&again, joined_above.is_some(), joined_below)
+                            } else {
+                                again
+                            }
+                        }
+                    }
+                    _ => pb,
+                };
                 let y0 = y;
                 let first_idx = st.bands.len();
                 // The empty paragraph that must follow a nested table at the end of a cell
@@ -1232,6 +1284,9 @@ fn stack_blocks_impl(
                     }
                     let h = band.h;
                     band.widow_control = pb.widow_control && !band.lines.is_empty();
+                    if let Some(c) = cell.as_ref().filter(|_| !hidden) {
+                        y = c.skip(y, band.text_h);
+                    }
                     st.bands.push((y, band));
                     y += h;
                 }
@@ -1257,9 +1312,9 @@ fn stack_blocks_impl(
                         open = Some((d.clone(), y));
                     }
                 }
-                let _ = y0;
-                for f in pb.floats {
-                    st.floats.push((y0, f));
+                for (i, f) in pb.floats.into_iter().enumerate() {
+                    st.floats
+                        .push((tops.get(i).copied().unwrap_or(y0 - lead), f));
                 }
                 if !hidden {
                     y += pb.space_after;
@@ -1322,8 +1377,9 @@ fn stack_blocks_impl(
             }
         }
     }
-    st.h = y.max(0.0);
+    st.h = y.max(cell.as_ref().map_or(0.0, |c| c.low));
     ctx.story_zones = story;
+    ctx.cell_wrap = cell;
     Ok(st)
 }
 
@@ -1462,6 +1518,8 @@ pub(crate) struct RowBox {
     pub cant_split: bool,
     /// The first paragraph of the row's first cell has §17.3.1.14 keepNext.
     pub keep_next: bool,
+    /// Height set exactly (§17.18.37 `exact`): text that needs more is cut off.
+    pub exact: bool,
     /// The table's last row: its bottom border lies inside its height.
     pub last: bool,
     /// Tracked row insertion/deletion in markup (§17.13.5.19, §17.13.5.12): (author
@@ -2261,8 +2319,14 @@ pub(crate) fn layout_table(
                 }
                 None => &cell.blocks,
             };
+            let room = |w: f32| CellRoom {
+                width: (w - ml - mr).max(1.0),
+                margins: (ml, mr),
+                page: false,
+            };
             let saved_background = ctx.background;
             let nested = std::mem::replace(&mut ctx.in_cell, true);
+            let outer = std::mem::replace(&mut ctx.vertical, rot != 0);
             if let Some(fill) = crate::charfx::mixed_shading(
                 cell.props.shading,
                 cell.props.shading_pattern.as_ref(),
@@ -2291,10 +2355,14 @@ pub(crate) fn layout_table(
                 } else {
                     w
                 };
-                stack_blocks(ctx, cell_blocks, (lw - ml - mr).max(1.0), body, None)?
+                let room = room(lw);
+                stack_around(ctx, cell_blocks, room, |ctx| {
+                    stack_blocks(ctx, cell_blocks, room.width, body, None)
+                })?
             };
             ctx.background = saved_background;
             ctx.in_cell = nested;
+            ctx.vertical = outer;
             let mut stack = stack;
             if pl.hidden {
                 stack = Stack::default();
@@ -2310,10 +2378,9 @@ pub(crate) fn layout_table(
             // Floating pictures inside cells are positioned relative to the cell (approximation).
             for (top, f) in stack.floats {
                 let img = &f.img;
-                let (ix, iy) = img
-                    .anchor
-                    .as_ref()
-                    .map_or((0.0, 0.0), |a| (a.x.to_pt(), a.y.to_pt()));
+                let (ix, iy) = img.anchor.as_ref().map_or((0.0, 0.0), |a| {
+                    (room(w).object_x(a, img.width.to_pt()), a.y.to_pt())
+                });
                 let mut band = Band::empty(0.0);
                 if let Some(d) = &f.drawing {
                     let (items, lines) = d.placed(ix, 0.0, f.para);
@@ -2343,19 +2410,15 @@ pub(crate) fn layout_table(
             if rot != 0 {
                 // The stacked lines turn into columns `stack.h` wide; §17.4.84 vAlign
                 // then places them across the cell (top = where the lines begin).
-                // Columns stand further apart than lines (as in vertical text boxes).
-                let (spread, thick) =
-                    crate::drawing::spread_vertical(std::mem::take(&mut content), stack.h);
-                // The first column keeps to the start edge even when the columns overflow
-                // the cell (black-box: tbRl keeps the first column at the right border and
-                // the overset ones run on past the left one).
-                let free = w - ml - mr - thick;
-                let shift = match (v_align, rot > 0) {
-                    (CellVAlign::Center, _) => free.max(0.0) / 2.0,
-                    (CellVAlign::Top, true) | (CellVAlign::Bottom, false) => free,
-                    _ => 0.0,
+                let anchor = match v_align {
+                    CellVAlign::Center => TextAnchor::Center,
+                    CellVAlign::Bottom => TextAnchor::Bottom,
+                    CellVAlign::Top => TextAnchor::Top,
                 };
-                let mut turned = rotate_content(spread, rot, thick, vlen, shift);
+                let modern = ctx.doc.modern_layout();
+                let shift = crate::drawing::across(w - ml - mr - stack.h, anchor, rot > 0, modern);
+                let columns = std::mem::take(&mut content);
+                let mut turned = rotate_content(columns, rot, stack.h, vlen, shift);
                 // Overset columns are cut at the cell's left and right edges (black-box:
                 // the reference shows only the columns inside a fixed-height tbRl cell).
                 for l in &mut turned.lines {
@@ -2606,6 +2669,7 @@ pub(crate) fn layout_table(
             header,
             cant_split: row.props.cant_split,
             keep_next: row_keep_next(ctx.doc, t, row),
+            exact: matches!(row.props.height, Some((_, HeightRule::Exact))),
             last: ri + 1 == nrows,
             revision,
             changed,
@@ -2770,11 +2834,22 @@ pub(crate) fn row_band(
                     CellVAlign::Bottom => free,
                 };
             for (top, b) in &c.content {
-                let from = band.lines.len();
+                let (from, first) = (band.lines.len(), band.items.len());
                 band.absorb(b.translated(x0 + ml, dy + top));
+                if row.exact {
+                    for item in &mut band.items[first..] {
+                        cut_picture(item, h + c.span_below);
+                    }
+                }
                 for l in &mut band.lines[from..] {
                     // The lines of a table in the cell keep their own cell.
-                    l.cell.get_or_insert([x0, 0.0, c.w, h + c.span_below]);
+                    let cell = *l.cell.get_or_insert([x0, 0.0, c.w, h + c.span_below]);
+                    let low = cell[1] + cell[3];
+                    if row.exact && l.rotation.is_none() && l.top + l.height > low + 0.01 {
+                        // Only the height is cut: the text may hang out of the cell's sides.
+                        l.clip
+                            .get_or_insert([x0 - c.w, 0.0, 3.0 * c.w, h + c.span_below]);
+                    }
                 }
             }
         }
@@ -2871,6 +2946,43 @@ pub(crate) fn row_band(
     // After the cells' lines (the first line of a row stays its first cell's).
     band.lines.extend(row_end);
     band
+}
+
+/// Cut an inline picture at `low`, the end of its row of exact height (§17.18.37).
+fn cut_picture(item: &mut PageItem, low: f32) {
+    let PageItem::Image {
+        y,
+        h,
+        crop,
+        rotation,
+        z: 0,
+        ..
+    } = item
+    else {
+        return;
+    };
+    if *rotation != 0.0 || *y + *h <= low + 0.01 || *h <= 0.0 {
+        return;
+    }
+    let left = (low - *y).max(0.0);
+    let c = crop.get_or_insert([0.0; 4]);
+    // The part of the picture shown so far loses its lower end.
+    c[3] += (1.0 - c[1] - c[3]) * (1.0 - left / *h);
+    *h = left;
+}
+
+/// The lines under the vertically merged cells of `row`, `y` its end, where the next page
+/// goes on with them (§17.4.84 vMerge; reference, layout round 18).
+pub(crate) fn merged_closing(row: &RowBox, table_x: f32, y: f32) -> Vec<PageItem> {
+    row.cells
+        .iter()
+        .filter(|c| c.merged_below && row.frame.is_none())
+        .filter_map(|c| {
+            let b = c.edges[2].as_ref()?;
+            let (x, y) = (table_x + c.x, y + border_extent(b) / 2.0);
+            Some(rule(b, x, y, x + c.w, y))
+        })
+        .collect()
 }
 
 /// Notes referenced anywhere in a row.
@@ -3083,5 +3195,42 @@ pub(crate) fn grow_rows(rows: &mut [RowBox], start: usize, from: usize, to: usiz
         for (ci, end, _) in merges(rows, s) {
             rows[s].cells[ci].span_below = rows[s + 1..=end].iter().map(|r| r.h).sum();
         }
+    }
+}
+
+#[cfg(test)]
+mod cut_tests {
+    use super::{cut_picture, Layer, PageItem};
+
+    #[test]
+    fn a_picture_ends_with_its_row_of_exact_height() {
+        let picture = |y: f32, crop| PageItem::Image {
+            x: 0.0,
+            y,
+            w: 40.0,
+            h: 100.0,
+            media: "m".into(),
+            crop,
+            rotation: 0.0,
+            layer: Layer::Front,
+            alpha: 1.0,
+            z: 0,
+            body: true,
+        };
+        let cut = |y, crop| {
+            let mut item = picture(y, crop);
+            cut_picture(&mut item, 60.0);
+            let PageItem::Image { h, crop, .. } = item else {
+                panic!("picture");
+            };
+            (h, crop)
+        };
+        assert_eq!(cut(-50.0, None), (100.0, None));
+        assert_eq!(cut(10.0, None), (50.0, Some([0.0, 0.0, 0.0, 0.5])));
+        // Half of what an own crop leaves.
+        assert_eq!(
+            cut(10.0, Some([0.0, 0.25, 0.0, 0.25])),
+            (50.0, Some([0.0, 0.25, 0.0, 0.5]))
+        );
     }
 }

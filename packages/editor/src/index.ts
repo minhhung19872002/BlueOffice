@@ -120,8 +120,10 @@ export {
   type BackstageCommandAccess,
   type BackstagePageId,
   type BackstagePropertiesAccess,
+  notePrinted,
   type FileBackstageProps,
 } from './FileBackstage';
+export { todaySerial } from './fileTemplates';
 export { PdfExportDialog, type PdfExportDialogProps } from './PdfExportDialog';
 export {
   FileProtectionUi,
@@ -213,6 +215,10 @@ export {
   type PrintApp,
   type PrintPanelProps,
 } from './print/PrintPanel';
+export { filePlace, type FilePlaceAccess } from './FilePlace';
+export { PageTiles, type PageTilesProps } from './print/PageTiles';
+export { PrintPicture, PrintTile } from './print/PrintTile';
+export { PrintMargins, type MarginSide, type PageMargins } from './print/PrintMargins';
 // Read aloud shared with BlueSheet / BlueSlide (CORE-LANG-003).
 export {
   READ_RATES,
@@ -364,7 +370,13 @@ export { QuickStylesPanel, QuickStylesStrip } from './PictureStyles';
 // Hand drawing shared with BlueSlide (CORE-INK-001).
 export { DrawLayer, type DrawLayerProps } from './draw/DrawLayer';
 export { drawReplay, InkReplay, type InkReplayProps } from './draw/InkReplay';
-export { DRAW_TOOLS, WIDTH_PRESETS, applyDrawCommand, isDrawChecked } from './draw/drawState';
+export {
+  DRAW_TOOLS,
+  ERASERS,
+  WIDTH_PRESETS,
+  applyDrawCommand,
+  isDrawChecked,
+} from './draw/drawState';
 export {
   HIGHLIGHTER_COLORS,
   INITIAL_DRAW,

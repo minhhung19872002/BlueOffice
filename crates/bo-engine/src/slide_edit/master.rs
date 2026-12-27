@@ -20,6 +20,7 @@
 use super::build;
 use super::font_scale;
 use super::geom::{Rect, EMU_PT};
+use super::master_elements::MasterElements;
 use super::ops::{PresFields, SlideOp, Tx};
 use super::{next_shape_id, refuse, EditError, Outcome, SizeFit, SlideEditor, SlideSel, Txn, R};
 use crate::{Engine, EngineError};
@@ -357,6 +358,7 @@ fn exit(ed: &mut SlideEditor, pres: &mut Presentation, out: &mut Outcome) {
             before: ed.sel.clone(),
             after: ed.sel.clone(),
             typing: None,
+            view_only: false,
         });
         ed.redo.clear();
     }
@@ -560,6 +562,12 @@ pub enum MasterCommand {
         #[serde(default)]
         footers: Option<bool>,
     },
+    /// The placeholders of the current master ([`super::master_elements`]).
+    MasterElements {
+        /// Those it has after the command.
+        #[serde(flatten)]
+        want: MasterElements,
+    },
     /// Hide the master's graphics behind the current layout or slide (§19.3.1.39 /
     /// §19.3.1.38 `showMasterSp`).
     HideBackgroundGraphics {
@@ -575,6 +583,15 @@ pub enum MasterCommand {
         /// Apply to every slide.
         #[serde(default)]
         all: bool,
+    },
+    /// One of the theme's twelve background styles (§19.3.1.3 bgRef with a colour map), row by
+    /// row. Left out `slides`: the master of the current slide with all of its slides.
+    SetBackgroundStyle {
+        /// 1 to 12.
+        style: u8,
+        /// Only these slides.
+        #[serde(default)]
+        slides: Option<Vec<usize>>,
     },
     /// Gradient or pattern background of the current slide (Format Background), as
     /// §19.3.1.2 bgPr with §20.1.8.33 gradFill or §20.1.8.47 pattFill: `kind` `gradient`
@@ -703,6 +720,30 @@ pub enum MasterCommand {
         #[serde(default)]
         all: bool,
     },
+    /// Colours and / or fonts of one's own for the current master's theme.
+    SetThemeParts {
+        /// `RRGGBB` for the twelve slots (§20.1.6.2 clrScheme) in schema order.
+        #[serde(default)]
+        colors: Option<Vec<String>>,
+        /// Heading and body typeface.
+        #[serde(default)]
+        fonts: Option<[String; 2]>,
+        /// Name of the set.
+        name: String,
+        /// Every master.
+        #[serde(default)]
+        all: bool,
+    },
+    /// Take a colour set out of the list the deck keeps (§20.1.6.5 extraClrSchemeLst).
+    ForgetThemeColors {
+        /// Its name.
+        name: String,
+    },
+    /// The theme of another master of the deck for the current one.
+    ApplyDeckTheme {
+        /// Its master.
+        master: usize,
+    },
     /// Change the slide size (EMU) and move / scale the content.
     SetSlideSize {
         /// Width in EMU.
@@ -714,6 +755,12 @@ pub enum MasterCommand {
         kind: Option<String>,
         /// Scale or fit.
         mode: SizeMode,
+        /// Number of the first slide (§19.2.1.26 `firstSlideNum`), 0 – 9999.
+        #[serde(default)]
+        first_number: Option<usize>,
+        /// Notes, handouts and outline lie on their long side (§19.2.1.23 notesSz).
+        #[serde(default)]
+        notes_landscape: Option<bool>,
     },
     /// Base slides on another layout (default: the current slide).
     ApplyLayout {
@@ -782,8 +829,10 @@ pub const COMMANDS: &[&str] = &[
     "preserveMaster",
     "insertPlaceholder",
     "layoutElements",
+    "masterElements",
     "hideBackgroundGraphics",
     "setBackground",
+    "setBackgroundStyle",
     "setBackgroundFill",
     "setBackgroundGradient",
     "setBackgroundPicture",
@@ -791,6 +840,9 @@ pub const COMMANDS: &[&str] = &[
     "addMaster",
     "applyTheme",
     "themeVariant",
+    "setThemeParts",
+    "forgetThemeColors",
+    "applyDeckTheme",
     "setSlideSize",
     "applyLayout",
 ];
@@ -802,10 +854,10 @@ pub(super) struct Ctx {
 }
 
 /// Masters, layouts and themes edited as a whole (view structure commands).
-struct Real {
-    layouts: Vec<bo_model::slide::SlideLayout>,
-    masters: Vec<SlideMaster>,
-    themes: Vec<Theme>,
+pub(super) struct Real {
+    pub(super) layouts: Vec<bo_model::slide::SlideLayout>,
+    pub(super) masters: Vec<SlideMaster>,
+    pub(super) themes: Vec<Theme>,
 }
 
 fn current_target(pres: &Presentation, sel: &SlideSel) -> Option<Target> {
@@ -814,7 +866,7 @@ fn current_target(pres: &Presentation, sel: &SlideSel) -> Option<Target> {
 
 /// Rebuild masters / layouts / themes through `f` and the view slides after
 /// them; `f` returns the target to select.
-fn restructure(
+pub(super) fn restructure(
     tx: &mut Tx<'_>,
     sel: &mut SlideSel,
     f: impl FnOnce(&mut Real, Option<Target>, &Presentation) -> R<Option<Target>>,
@@ -1069,9 +1121,16 @@ fn run(tx: &mut Tx<'_>, sel: &mut SlideSel, ctx: &Ctx, cmd: MasterCommand) -> R<
             need_view(ctx)?;
             layout_elements(tx, sel, title, footers)
         }
+        MasterCommand::MasterElements { want } => {
+            need_view(ctx)?;
+            super::master_elements::set(tx, sel, want)
+        }
         MasterCommand::HideBackgroundGraphics { hide } => hide_graphics(tx, sel, ctx, hide),
         MasterCommand::SetBackground { color, all } => {
             set_background(tx, sel, ctx, color.as_deref(), all)
+        }
+        MasterCommand::SetBackgroundStyle { style, slides } => {
+            super::background_styles::set(tx, sel, ctx, style, slides.as_deref())
         }
         MasterCommand::SetBackgroundFill {
             kind,
@@ -1160,7 +1219,19 @@ fn run(tx: &mut Tx<'_>, sel: &mut SlideSel, ctx: &Ctx, cmd: MasterCommand) -> R<
             let m = current_master(tx.pres, sel, ctx.view).ok_or(EditError::Refused("noMaster"))?;
             let own = theme.has_background();
             super::theme_media::apply(tx, theme, m, all, ctx.view)?;
-            super::theme_look::put(tx, look.as_deref(), m, all, ctx.view, own)
+            super::theme_look::put(tx, look.as_deref(), m, all, ctx.view, own)?;
+            if look.is_none() {
+                return Ok(());
+            }
+            // Our themes start with their first variant.
+            pres_edit(tx, |p| {
+                for (i, x) in p.masters.iter_mut().enumerate() {
+                    if all || i == m {
+                        set_ground(x, &GROUNDS[0].1);
+                    }
+                }
+                Ok(())
+            })
         }
         MasterCommand::ThemeVariant {
             colors,
@@ -1198,17 +1269,11 @@ fn run(tx: &mut Tx<'_>, sel: &mut SlideSel, ctx: &Ctx, cmd: MasterCommand) -> R<
             let m = current_master(tx.pres, sel, ctx.view).ok_or(EditError::Refused("noMaster"))?;
             pres_edit(tx, |p| {
                 if let Some((_, map)) = ground {
-                    // §19.3.1.6 clrMap: the four slots of background and text.
                     for (i, x) in p.masters.iter_mut().enumerate() {
                         if i != m && !all {
                             continue;
                         }
-                        for (slot, to) in GROUND_SLOTS.iter().zip(map) {
-                            match x.clr_map.iter_mut().find(|(k, _)| k == slot) {
-                                Some((_, v)) => *v = (*to).to_owned(),
-                                None => x.clr_map.push(((*slot).to_owned(), (*to).to_owned())),
-                            }
-                        }
+                        set_ground(x, map);
                     }
                     if cs.is_none() && fs.is_none() {
                         return Ok(());
@@ -1235,8 +1300,30 @@ fn run(tx: &mut Tx<'_>, sel: &mut SlideSel, ctx: &Ctx, cmd: MasterCommand) -> R<
                 Ok(())
             })
         }
-        MasterCommand::SetSlideSize { cx, cy, kind, mode } => {
+        MasterCommand::SetThemeParts {
+            colors,
+            fonts,
+            name,
+            all,
+        } => {
+            let m = current_master(tx.pres, sel, ctx.view).ok_or(EditError::Refused("noMaster"))?;
+            super::theme_parts::set(tx, m, all, colors.as_deref(), fonts.as_ref(), &name)
+        }
+        MasterCommand::ForgetThemeColors { name } => super::theme_parts::forget(tx, &name),
+        MasterCommand::ApplyDeckTheme { master } => {
+            let m = current_master(tx.pres, sel, ctx.view).ok_or(EditError::Refused("noMaster"))?;
+            super::theme_parts::apply_deck(tx, m, master, ctx.view)
+        }
+        MasterCommand::SetSlideSize {
+            cx,
+            cy,
+            kind,
+            mode,
+            first_number,
+            notes_landscape,
+        } => {
             need_normal(ctx)?;
+            page_setup(tx, first_number, notes_landscape)?;
             set_slide_size(tx, cx, cy, kind, mode)
         }
         MasterCommand::ApplyLayout { layout, slides } => {
@@ -1247,7 +1334,7 @@ fn run(tx: &mut Tx<'_>, sel: &mut SlideSel, ctx: &Ctx, cmd: MasterCommand) -> R<
     }
 }
 
-fn default_ns() -> Vec<(String, String)> {
+pub(super) fn default_ns() -> Vec<(String, String)> {
     vec![
         (
             "xmlns:a".into(),
@@ -1265,7 +1352,7 @@ fn default_ns() -> Vec<(String, String)> {
 }
 
 /// Placeholder kinds of a shape tree, normalised (`title` covers `ctrTitle`).
-fn has_ph(nodes: &[ShapeNode], kinds: &[&str]) -> bool {
+pub(super) fn has_ph(nodes: &[ShapeNode], kinds: &[&str]) -> bool {
     nodes.iter().any(|n| {
         n.nv()
             .and_then(|nv| nv.placeholder.as_ref())
@@ -1273,7 +1360,7 @@ fn has_ph(nodes: &[ShapeNode], kinds: &[&str]) -> bool {
     })
 }
 
-fn max_id(nodes: &[ShapeNode]) -> u32 {
+pub(super) fn max_id(nodes: &[ShapeNode]) -> u32 {
     let mut max = 1;
     bo_pptx::visit(nodes, &mut |n| {
         if let Some(nv) = n.nv() {
@@ -1927,6 +2014,10 @@ pub(super) fn put_background(
             continue;
         }
         let mut s = old.clone();
+        // A background style brought its colour map (§19.3.1.7 clrMapOvr); it goes with it.
+        if bg.is_none() && !ctx.view && matches!(s.data.background, Some(Background::Ref { .. })) {
+            s.clr_map_ovr = Some(bo_model::slide::ColorMapOverride::Master);
+        }
         s.data.background.clone_from(&bg);
         tx.op(SlideOp::Slides {
             index: i,
@@ -2111,6 +2202,23 @@ const SIZE_KINDS: &[&str] = &[
     "screen16x10",
 ];
 
+/// Number of the first slide and the orientation of the notes page.
+fn page_setup(tx: &mut Tx<'_>, first: Option<usize>, landscape: Option<bool>) -> R<()> {
+    if first.is_some_and(|n| n > 9999) {
+        return refuse("badSize");
+    }
+    pres_edit(tx, |p| {
+        if let Some(n) = first {
+            p.first_number = n;
+        }
+        let s = &mut p.notes_size;
+        if landscape.is_some_and(|l| s.cx != s.cy && l != (s.cx > s.cy)) {
+            std::mem::swap(&mut s.cx, &mut s.cy);
+        }
+        Ok(())
+    })
+}
+
 fn set_slide_size(
     tx: &mut Tx<'_>,
     cx: i64,
@@ -2282,33 +2390,11 @@ fn apply_layout(tx: &mut Tx<'_>, layout: usize, slides: &[usize]) -> R<()> {
 // BlueOffice themes (own designs)
 // ---------------------------------------------------------------------------
 
-/// §20.1.6.2 clrScheme slots in schema order.
-const SLOTS: [&str; 12] = [
-    "dk1", "lt1", "dk2", "lt2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6",
-    "hlink", "folHlink",
-];
-
-/// A colour scheme: the twelve slots of [`SLOTS`].
-pub struct ColorSet {
-    /// Stable id (UI label key).
-    pub id: &'static str,
-    /// Scheme name written to the file.
-    pub name: &'static str,
-    /// `0xRRGGBB` per slot.
-    pub c: [u32; 12],
-}
-
-/// A font scheme (Latin typefaces of headings and body text).
-pub struct FontSet {
-    /// Stable id.
-    pub id: &'static str,
-    /// Scheme name written to the file.
-    pub name: &'static str,
-    /// Heading typeface (`majorFont`).
-    pub major: &'static str,
-    /// Body typeface (`minorFont`).
-    pub minor: &'static str,
-}
+use super::theme_library::SLOTS;
+pub use super::theme_library::{
+    builtin_theme, ColorSet, FontSet, ThemeDef, COLOR_SETS, FONT_SETS, STANDARD, STANDARD_VARIANTS,
+    THEMES,
+};
 
 /// Attributes of §19.3.1.6 clrMap a variant sets.
 const GROUND_SLOTS: [&str; 4] = ["bg1", "tx1", "bg2", "tx2"];
@@ -2321,11 +2407,22 @@ const GROUNDS: [(&str, [&str; 4]); 4] = [
     ("dark", ["dk1", "lt1", "dk2", "lt2"]),
 ];
 
-/// The variants of a theme for the gallery: background, text and four accents.
+/// Ground and colour set of the variants of one of our themes.
+fn variants_of(theme: &Theme) -> Option<&'static [(&'static str, &'static str); 4]> {
+    let name = theme.name.as_deref()?;
+    if name == STANDARD {
+        return Some(&STANDARD_VARIANTS);
+    }
+    THEMES.iter().find(|t| t.name == name).map(|t| &t.variants)
+}
+
+/// The variants of a theme for the gallery: background, text and four accents. One of our
+/// themes has a colour set for each, another theme shows its own colours in other roles.
 fn grounds(theme: Option<&Theme>) -> Vec<Choice> {
     let Some(theme) = theme else {
         return Vec::new();
     };
+    let own = variants_of(theme);
     let rgb = bo_drawingml::theme::scheme_rgb(theme);
     let of = |slot: &str| {
         rgb.iter()
@@ -2334,14 +2431,22 @@ fn grounds(theme: Option<&Theme>) -> Vec<Choice> {
                 format!("{:02X}{:02X}{:02X}", c.r, c.g, c.b)
             })
     };
+    let set = |ground: &str| {
+        let (_, id) = own?.iter().find(|v| v.0 == ground)?;
+        COLOR_SETS.iter().find(|c| c.id == *id)
+    };
     GROUNDS
         .iter()
         .map(|(id, map)| Choice {
             id,
             colors: [map[0], map[1], "accent1", "accent2", "accent3", "accent4"]
                 .iter()
-                .map(|s| of(s))
+                .map(|s| match set(id) {
+                    Some(c) => slot_hex(c, s),
+                    None => of(s),
+                })
                 .collect(),
+            color_set: set(id).map(|c| c.id),
             fonts: None,
             background: None,
             decor: Vec::new(),
@@ -2349,7 +2454,39 @@ fn grounds(theme: Option<&Theme>) -> Vec<Choice> {
         .collect()
 }
 
-/// The variant a master shows.
+/// §19.3.1.6 clrMap: the four slots of background and text.
+fn set_ground(m: &mut SlideMaster, map: &[&str; 4]) {
+    for (slot, to) in GROUND_SLOTS.iter().zip(map) {
+        match m.clr_map.iter_mut().find(|(k, _)| k == slot) {
+            Some((_, v)) => (*to).clone_into(v),
+            None => m.clr_map.push(((*slot).to_owned(), (*to).to_owned())),
+        }
+    }
+}
+
+/// `RRGGBB` of a slot of a colour set.
+fn slot_hex(c: &ColorSet, slot: &str) -> String {
+    let i = SLOTS.iter().position(|s| *s == slot).unwrap_or(0);
+    format!("{:06X}", c.c[i])
+}
+
+/// The variant a master shows: the ground, and the colour set where the variant has one.
+fn shown_variant(m: &SlideMaster, theme: Option<&Theme>) -> Option<&'static str> {
+    let ground = ground_of(m)?;
+    let theme = theme?;
+    // The grounds of the standard theme differ already: with other colours it is still the one.
+    let set = variants_of(theme)
+        .filter(|_| theme.name.as_deref() != Some(STANDARD))
+        .and_then(|v| v.iter().find(|v| v.0 == ground));
+    let same = |(_, id): &(&str, &str)| {
+        COLOR_SETS
+            .iter()
+            .any(|c| c.id == *id && c.name == theme.colors.name)
+    };
+    set.is_none_or(same).then_some(ground)
+}
+
+/// The ground a master stands on.
 fn ground_of(m: &SlideMaster) -> Option<&'static str> {
     let at = |slot: &str| {
         m.clr_map
@@ -2368,188 +2505,6 @@ fn ground_of(m: &SlideMaster) -> Option<&'static str> {
         .map(|g| g.0)
 }
 
-/// Colour variants offered by BlueSlide.
-// `0xRRGGBB` reads best without digit separators.
-#[allow(clippy::unreadable_literal)]
-pub const COLOR_SETS: &[ColorSet] = &[
-    ColorSet {
-        id: "harbor",
-        name: "BlueOffice Harbor",
-        c: [
-            0x000000, 0xFFFFFF, 0x14324F, 0xE8EEF4, 0x1B6CA8, 0x2BA3C4, 0xF2A541, 0x5C946E,
-            0x8E6C8A, 0xD9534F, 0x1B6CA8, 0x6F5A8C,
-        ],
-    },
-    ColorSet {
-        id: "lotus",
-        name: "BlueOffice Lotus",
-        c: [
-            0x000000, 0xFFFFFF, 0x4A2040, 0xF7EEF3, 0xC2185B, 0xF48FB1, 0x7CB342, 0xFFB300,
-            0x5C6BC0, 0x8D6E63, 0xAD1457, 0x6A1B9A,
-        ],
-    },
-    ColorSet {
-        id: "bamboo",
-        name: "BlueOffice Bamboo",
-        c: [
-            0x000000, 0xFFFFFF, 0x1E3B2A, 0xEEF4EC, 0x2E7D32, 0x9CCC65, 0x00897B, 0xFBC02D,
-            0x6D4C41, 0x558B2F, 0x00695C, 0x4E342E,
-        ],
-    },
-    ColorSet {
-        id: "ember",
-        name: "BlueOffice Ember",
-        c: [
-            0x000000, 0xFFFFFF, 0x3E2723, 0xFBEFE6, 0xD84315, 0xFF8F00, 0x6D4C41, 0xC62828,
-            0x8D6E63, 0xFFCA28, 0xBF360C, 0x795548,
-        ],
-    },
-    ColorSet {
-        id: "slate",
-        name: "BlueOffice Slate",
-        c: [
-            0x000000, 0xFFFFFF, 0x263238, 0xECEFF1, 0x455A64, 0x78909C, 0x26A69A, 0xEF6C00,
-            0x5E35B1, 0x9E9D24, 0x0277BD, 0x5E35B1,
-        ],
-    },
-    ColorSet {
-        id: "mono",
-        name: "BlueOffice Mono",
-        c: [
-            0x000000, 0xFFFFFF, 0x212121, 0xEEEEEE, 0x424242, 0x616161, 0x757575, 0x9E9E9E,
-            0xBDBDBD, 0x303030, 0x424242, 0x757575,
-        ],
-    },
-];
-
-/// Font variants (bundled typefaces, ADR-0003).
-pub const FONT_SETS: &[FontSet] = &[
-    FontSet {
-        id: "carlito",
-        name: "BlueOffice Carlito",
-        major: "Carlito",
-        minor: "Carlito",
-    },
-    FontSet {
-        id: "caladea",
-        name: "BlueOffice Caladea",
-        major: "Caladea",
-        minor: "Carlito",
-    },
-    FontSet {
-        id: "liberation",
-        name: "BlueOffice Liberation",
-        major: "Liberation Sans",
-        minor: "Liberation Sans",
-    },
-    FontSet {
-        id: "tinos",
-        name: "BlueOffice Tinos",
-        major: "Tinos",
-        minor: "Liberation Sans",
-    },
-];
-
-/// A BlueOffice theme: a colour and a font scheme; `theme_look` has its background and shapes.
-pub struct ThemeDef {
-    /// Stable id.
-    pub id: &'static str,
-    /// Theme name written to the file.
-    pub name: &'static str,
-    /// [`COLOR_SETS`] id.
-    pub colors: &'static str,
-    /// [`FONT_SETS`] id.
-    pub fonts: &'static str,
-}
-
-/// Themes offered on the Design tab.
-pub const THEMES: &[ThemeDef] = &[
-    ThemeDef {
-        id: "harbor",
-        name: "BlueOffice Harbor",
-        colors: "harbor",
-        fonts: "carlito",
-    },
-    ThemeDef {
-        id: "lotus",
-        name: "BlueOffice Lotus",
-        colors: "lotus",
-        fonts: "caladea",
-    },
-    ThemeDef {
-        id: "bamboo",
-        name: "BlueOffice Bamboo",
-        colors: "bamboo",
-        fonts: "liberation",
-    },
-    ThemeDef {
-        id: "ember",
-        name: "BlueOffice Ember",
-        colors: "ember",
-        fonts: "tinos",
-    },
-    ThemeDef {
-        id: "slate",
-        name: "BlueOffice Slate",
-        colors: "slate",
-        fonts: "liberation",
-    },
-];
-
-/// Theme part markup (§20.1.6.9 theme) of a built-in theme.
-fn theme_xml(name: &str, c: &ColorSet, f: &FontSet) -> String {
-    let mut clr = String::new();
-    for (slot, v) in SLOTS.iter().zip(c.c) {
-        clr.push_str(&format!(
-            r#"<a:{slot}><a:srgbClr val="{v:06X}"/></a:{slot}>"#
-        ));
-    }
-    let ln = |w: u32| {
-        format!(
-            r#"<a:ln w="{w}" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:prstDash val="solid"/><a:miter lim="800000"/></a:ln>"#
-        )
-    };
-    let font = |tag: &str, face: &str| {
-        format!(
-            r#"<a:{tag}><a:latin typeface="{face}"/><a:ea typeface=""/><a:cs typeface=""/></a:{tag}>"#
-        )
-    };
-    format!(
-        concat!(
-            r#"<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="{name}">"#,
-            r#"<a:themeElements><a:clrScheme name="{cn}">{clr}</a:clrScheme>"#,
-            r#"<a:fontScheme name="{fname}">{major}{minor}</a:fontScheme>"#,
-            r#"<a:fmtScheme name="{name}"><a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill>"#,
-            r#"<a:solidFill><a:schemeClr val="phClr"><a:tint val="50000"/></a:schemeClr></a:solidFill>"#,
-            r#"<a:solidFill><a:schemeClr val="phClr"><a:shade val="80000"/></a:schemeClr></a:solidFill></a:fillStyleLst>"#,
-            r#"<a:lnStyleLst>{l1}{l2}{l3}</a:lnStyleLst>"#,
-            r#"<a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst>"#,
-            r#"<a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill>"#,
-            r#"<a:solidFill><a:schemeClr val="phClr"><a:tint val="95000"/></a:schemeClr></a:solidFill>"#,
-            r#"<a:solidFill><a:schemeClr val="phClr"><a:shade val="90000"/></a:schemeClr></a:solidFill></a:bgFillStyleLst></a:fmtScheme>"#,
-            r#"</a:themeElements><a:objectDefaults/><a:extraClrSchemeLst/></a:theme>"#
-        ),
-        name = build::esc(name),
-        cn = build::esc(c.name),
-        clr = clr,
-        fname = build::esc(f.name),
-        major = font("majorFont", f.major),
-        minor = font("minorFont", f.minor),
-        l1 = ln(6350),
-        l2 = ln(12700),
-        l3 = ln(19050),
-    )
-}
-
-/// A built-in theme as a model theme.
-pub fn builtin_theme(id: &str) -> Option<Theme> {
-    let d = THEMES.iter().find(|t| t.id == id)?;
-    let c = COLOR_SETS.iter().find(|c| c.id == d.colors)?;
-    let f = FONT_SETS.iter().find(|f| f.id == d.fonts)?;
-    bo_drawingml::theme::parse_theme(theme_xml(d.name, c, f).as_bytes(), "/ppt/theme/theme1.xml")
-        .ok()
-}
-
 // ---------------------------------------------------------------------------
 // Results
 // ---------------------------------------------------------------------------
@@ -2560,8 +2515,12 @@ pub fn builtin_theme(id: &str) -> Option<Theme> {
 pub struct Choice {
     /// Stable id.
     pub id: &'static str,
-    /// Preview colours `RRGGBB` (dk2, lt2, accent1–4), or empty for fonts.
+    /// Preview colours `RRGGBB`: the six accents (themes), dk2, lt2 and the accents (colour
+    /// sets), or empty for fonts.
     pub colors: Vec<String>,
+    /// The colour set a variant brings.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color_set: Option<&'static str>,
     /// Heading / body typefaces (font schemes and themes).
     pub fonts: Option<[&'static str; 2]>,
     /// Background of a theme's slides, from top to bottom (`RRGGBB`).
@@ -2606,6 +2565,10 @@ pub struct DesignOut {
     pub cy: i64,
     /// Preset size type.
     pub size_kind: Option<String>,
+    /// Number of the first slide.
+    pub first_number: usize,
+    /// The notes page lies on its long side.
+    pub notes_landscape: bool,
     /// Theme name of the current master.
     pub theme: Option<String>,
     /// Colour scheme name of the current master's theme.
@@ -2625,6 +2588,21 @@ pub struct DesignOut {
     /// The variant shown.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ground: Option<&'static str>,
+    /// The themes of the masters of the deck.
+    pub deck_themes: Vec<super::theme_parts::DeckTheme>,
+    /// The twelve colours of the current theme, `RRGGBB`.
+    pub scheme: Vec<String>,
+    /// Its heading and body typefaces.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font_pair: Option<[String; 2]>,
+    /// The colour sets made for this deck.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub custom_colors: Vec<super::theme_parts::NamedColors>,
+    /// The background styles of the theme.
+    pub background_styles: Vec<super::background_styles::BackgroundStyle>,
+    /// The one the current slide shows.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub background_style: Option<u8>,
     /// The theme as a `.thmx` file, base64 (`saveThemeFile` only, CORE-FMT-001).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub theme_file: Option<String>,
@@ -2650,6 +2628,9 @@ pub struct ViewItem {
     pub title: bool,
     /// Has date / footer / slide number placeholders.
     pub footers: bool,
+    /// The placeholders of a master.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub elements: Option<MasterElements>,
 }
 
 /// The open master view.
@@ -2661,10 +2642,11 @@ pub struct MasterViewOut {
 }
 
 fn choices() -> (Vec<Choice>, Vec<Choice>, Vec<Choice>) {
-    let preview = |c: &ColorSet| {
-        [2, 3, 4, 5, 6, 7]
+    // Themes show their six accents, colour sets also the second pair of ground and text.
+    let hex = |c: &ColorSet, r: std::ops::Range<usize>| {
+        c.c[r]
             .iter()
-            .map(|&i| format!("{:06X}", c.c[i]))
+            .map(|v| format!("{v:06X}"))
             .collect::<Vec<_>>()
     };
     let themes = THEMES
@@ -2689,7 +2671,8 @@ fn choices() -> (Vec<Choice>, Vec<Choice>, Vec<Choice>) {
                 id: t.id,
                 background,
                 decor,
-                colors: c.map(preview).unwrap_or_default(),
+                colors: c.map(|c| hex(c, 4..10)).unwrap_or_default(),
+                color_set: None,
                 fonts: f.map(|f| [f.major, f.minor]),
             }
         })
@@ -2698,7 +2681,8 @@ fn choices() -> (Vec<Choice>, Vec<Choice>, Vec<Choice>) {
         .iter()
         .map(|c| Choice {
             id: c.id,
-            colors: preview(c),
+            colors: hex(c, 2..10),
+            color_set: None,
             fonts: None,
             background: None,
             decor: Vec::new(),
@@ -2709,6 +2693,7 @@ fn choices() -> (Vec<Choice>, Vec<Choice>, Vec<Choice>) {
         .map(|f| Choice {
             id: f.id,
             colors: Vec::new(),
+            color_set: None,
             fonts: Some([f.major, f.minor]),
             background: None,
             decor: Vec::new(),
@@ -2758,6 +2743,8 @@ pub(crate) fn design_out(pres: &Presentation, ed: &SlideEditor) -> DesignOut {
         cx: pres.slide_size.cx,
         cy: pres.slide_size.cy,
         size_kind: pres.slide_size.kind.clone(),
+        first_number: pres.first_slide_number(),
+        notes_landscape: pres.notes_size.cx > pres.notes_size.cy,
         theme: theme.and_then(|t| t.name.clone()),
         colors: theme.map(|t| t.colors.name.clone()).unwrap_or_default(),
         fonts: theme.map(|t| t.fonts.name.clone()).unwrap_or_default(),
@@ -2766,7 +2753,22 @@ pub(crate) fn design_out(pres: &Presentation, ed: &SlideEditor) -> DesignOut {
         color_variants,
         font_variants,
         grounds: grounds(theme),
-        ground: m.and_then(|m| pres.masters.get(m)).and_then(ground_of),
+        ground: m
+            .and_then(|m| pres.masters.get(m))
+            .and_then(|m| shown_variant(m, theme)),
+        deck_themes: super::theme_parts::deck_themes(pres),
+        scheme: theme.map(super::theme_parts::scheme).unwrap_or_default(),
+        font_pair: theme.map(super::theme_parts::font_pair),
+        custom_colors: theme
+            .map(super::theme_parts::kept_colors)
+            .unwrap_or_default(),
+        background_styles: super::background_styles::styles(
+            theme,
+            &m.and_then(|m| pres.masters.get(m))
+                .map(|m| m.clr_map.clone())
+                .unwrap_or_default(),
+        ),
+        background_style: super::background_styles::style_of(pres, ed.sel.slide),
         theme_file: None,
     }
 }
@@ -2802,6 +2804,7 @@ pub(crate) fn view_out(pres: &Presentation, ed: &SlideEditor) -> Option<MasterVi
                     hide_graphics: false,
                     title: has_ph(&x.data.shapes, &["title", "ctrTitle"]),
                     footers: has_ph(&x.data.shapes, &["dt", "ftr", "sldNum"]),
+                    elements: Some(super::master_elements::of(&x.data.shapes)),
                 }
             }
             Target::Layout(l) => {
@@ -2815,6 +2818,7 @@ pub(crate) fn view_out(pres: &Presentation, ed: &SlideEditor) -> Option<MasterVi
                     hide_graphics: x.show_master_sp == Some(false),
                     title: has_ph(&x.data.shapes, &["title", "ctrTitle"]),
                     footers: has_ph(&x.data.shapes, &["dt", "ftr", "sldNum"]),
+                    elements: None,
                 }
             }
         })
@@ -2862,6 +2866,7 @@ impl Engine {
                     out.all = true;
                 }
             }
+            ed.fit_sync(pres, &mut out, &mut self.fonts);
             ed.master_sync(pres, &mut out, mark, false);
             ed.clamp(pres);
         }

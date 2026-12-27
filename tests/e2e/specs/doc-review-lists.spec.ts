@@ -42,7 +42,7 @@ test('a comment is answered in its balloon', async ({ page }) => {
   await expect(thread).toContainText('Làm rõ');
   await accessible(page, '[data-testid="balloon-thread"]');
   await thread.getByTestId('comment-reply-input').fill('Đã rõ');
-  await thread.getByTestId('comment-reply-input').press('Enter');
+  await thread.getByTestId('comment-reply-input').press('Control+Enter');
   await expect(thread.getByTestId('comment-reply')).toHaveCount(1);
   await expect(thread.getByTestId('comment-reply')).toContainText('Đã rõ');
   await page.keyboard.press('Escape');
@@ -101,7 +101,8 @@ test('print: only the selected text', async ({ page }) => {
   await page.keyboard.press('Control+p');
   const count = page.getByTestId('print-preview-count');
   await expect(count).toContainText('2');
-  await page.getByTestId('print-pages').selectOption('selection');
+  await page.getByTestId('print-pages').click();
+  await page.getByTestId('print-pages-selection').click();
   await expect(count).not.toContainText('2');
   await expect(page.getByTestId('print-preview-canvas')).toBeVisible();
 });

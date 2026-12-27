@@ -1,6 +1,6 @@
 # Tiến độ
 
-Cập nhật 2026-12-25 (app desktop), 2026-12-07 (bộ Blue; phần còn lại 2026-11-08). Theo yêu cầu của chủ dự án, các phase được làm liên tục, **không dừng chờ duyệt**
+Cập nhật 2026-12-27 (app desktop), 2026-12-07 (bộ Blue; phần còn lại 2026-11-08). Theo yêu cầu của chủ dự án, các phase được làm liên tục, **không dừng chờ duyệt**
 giữa các phase; ưu tiên bộ ứng dụng văn phòng (BlueDoc/BlueSheet/BlueSlide). Tích hợp BlueDrive giữ ở mức đã làm
 (BOHP/WOPI + BlueDrive giả lập), không phát triển thêm cho tới khi có API thật.
 
@@ -27,25 +27,31 @@ Chưa kiểm: so với ứng dụng tham chiếu, Windows/Tauri, OpenXmlValidato
 Ca E2E chập chờn có sẵn trên máy chậm (cũng đỏ ở `bd9cb3a8`): `doc-features:51`, `fields-controls:87`,
 `ribbon-labels:665/1752/1782`, `office-behaviour-doc:149/166/353`.
 
-## Đang làm: năm app desktop giống bản đối chiếu (từ 2026-12-22, nhánh `feat/blueid`)
+## Đang làm: năm app desktop giống bản đối chiếu (từ 2026-12-22, nhánh `merge/next4`)
 
 Chủ dự án yêu cầu làm song song BlueDoc, BlueSheet, BlueSlide, BlueReader, BlueEditor; desktop trước, web sau, giao diện
-tiếng Anh. Mỗi app một nhánh `worktree-agent-*`, gộp vào `merge/next3` rồi `feat/blueid`. Tình trạng 2026-12-25 23:15:
+tiếng Anh. Các nhánh agent gộp vào `merge/next4`; bản đã kiểm xanh được đẩy lên `wip/cloud-handoff-merge-next3`.
+Tình trạng 2026-12-27 20:50:
 
-| App | Đã gộp vào `merge/next3` | Đang làm (chưa gộp) |
+- **Đã kiểm và đẩy:** `38511bca8`: test Rust Linux 6.431 đạt / 0 hỏng, clippy Windows, vitest (run 52111371751).
+- **Đã gộp, đang kiểm:** `94cda5df7` = `38511bca8` + `b0d6771fe` (biểu đồ dán sang sổ khác) + `827f57083` (chọn nhiều vùng, tham chiếu
+  mất giữ tên trang) + `c68247277` (ô nhỏ hơn trong bộ nhớ, chống tệp hỏng). `bo_formula::RESULTS_VERSION` = 2.
+
+| App | Đã gộp vào `merge/next4` | Đang làm (chưa gộp) |
 |---|---|---|
-| Chung | Thanh tiêu đề màu app (ADR-0016); màu và nét tự động của biểu đồ theo từng phần như Office (`1afcfd64`); cửa sổ Insert Chart; `BlueID.AspNetCore` 1.80.0 | Màu nền ribbon, trạng thái trợ năng ở thanh trạng thái |
-| BlueDoc (`…a295d423ced9f37b2`) | Hộp thoại của ribbon, chọn nhiều vùng, phần .odt còn lại, biểu đồ mới có kiểu và cỡ như Word | Kiểu bảng đủ hàng tiêu đề/dải màu, lưới Insert Table, chữ trong bảng không bị viền che, dấu chính tả; nút kéo bảng, mốc bảng trên thước |
-| BlueSheet (`…aa4792a01bc06dd59`) | Ghi chú ô, tệp có slicer/truy vấn/biểu đồ contour mở được trong Excel, Convert to Number | `.xls`/`.xlsb` giữ định dạng, quy tắc, bộ lọc, khoá, ảnh, biểu đồ; cảnh báo trước khi lưu làm mất dữ liệu |
-| BlueSlide (`…abe1204c6e6cfd2d9`) | Thanh cuộn qua slide, thời lượng chuyển cảnh, trục/vạch chia/chú giải biểu đồ | Phương trình chọn được khi bấm, chấm trên biểu đồ đường, phần còn thiếu của Insert Chart |
-| BlueReader, BlueEditor (`…af1c59ab651c18057`) | Vòng 29: Portfolio, Run Action, tuỳ chọn chỉ mục, màu giao diện riêng (`docs/ui/REPORT.md`) | Vòng 30: khác biệt nhìn thấy được, Deskew, Manage Embedded Index |
+| BlueDoc | Phương trình trong dòng, menu viền/danh sách, căn hình có đường gióng, ribbon thu gọn; dán giữ ảnh, biểu đồ, SmartArt, bình luận | Chép sang Word (ảnh nổi, mục lục, danh sách), đoạn trống sau bảng cuối; dàn trang so với Word |
+| BlueSheet | Chép, cắt, dán giữa hai cửa sổ và hai sổ như Excel; Transpose; Print, Equation | Ô nhiều kiểu chữ, PivotTable đề xuất, PivotChart, Info |
+| BlueSlide | Vòng `63ef30b00`; chữ xếp dọc, hiệu ứng chữ, liên kết tới trình chiếu tuỳ biến | Bản sao slide có bảng tính nhúng và bình luận; thẻ Table/SmartArt; chiều cao hàng của bảng |
+| BlueReader, BlueEditor | Vòng 37: nội dung đã xoá không còn trong tệp, gộp/nhập lớp, tệp ký lớn (`docs/ui/REPORT.md`) | Vòng 38 |
+| Biểu đồ | Viền, nét, nhãn cây | Kiểu biểu đồ (nền, chữ), bề mặt, slicer |
 
-- Bản dùng thử ở `out/desktop`: `bluedoc.exe`, `bluesheet.exe` từ `a5b78f63` (chưa thử tay, chưa có phần sửa biểu đồ `1afcfd64`),
-  `blueslide.exe` đang build từ cùng bản đó, hai app PDF từ vòng 29.
-- Bộ test engine trên `a5b78f63`: xanh trừ ảnh ghi `chart_elements`; ảnh ghi đó cập nhật ở `a8847380` (`doc_charts` + `chart_elements` 16/16).
-  Chưa chạy lại trọn bộ sau khi gộp phần biểu đồ.
-- `pnpm fidelity` trên `a5b78f63`: docx 99 %, xlsx 94,5 % (ngoại lệ có lý do trong `known-issues.txt`), pptx 98,8 %.
-- Ảnh mẫu ở `tests/fidelity/baseline`: các tệp có biểu đồ đang khác, chờ duyệt lại khi BlueSlide xong phần nét biểu đồ (CI Fidelity đỏ tới lúc đó).
+- **Kiểm bằng Office thật** (nhiều bản dựng trong hai ngày): mở không cần sửa 402/402 .xlsx, 397/398 .docx, 172/172 .pptx đã chỉnh sửa.
+- **Mất nội dung đã biết, đang sửa:**
+  - Mở `.doc`: chỉ có chữ, định dạng, khổ trang; mất bảng, ảnh, chú thích, trường, danh sách, sửa đổi theo dõi (199 tệp thử).
+  - Lưu `.odp`/`.ods`/`.odt`: hình không có `draw:enhanced-path` bị Office bỏ, kéo theo cả slide hoặc mọi hình của trang tính.
+  - Tệp OOXML đã ký, sửa rồi lưu: chữ ký cũ còn trong tệp nhưng không còn hợp lệ.
+- **Chưa chạy:** ảnh mẫu `tests/visual`, `tests/fidelity/baseline` (208/486 trang khác, chờ chủ dự án duyệt), E2E đủ bộ, `dotnet test`, E2E desktop.
+- Bản dùng thử ở `out/desktop` (2026-12-27): `bluedoc`, `bluesheet`, `blueslide` từ `5b5b36807`; `bluereader-native`, `blueeditor-native` từ `8f2528536`.
 - Yêu cầu của BlueAdmin: P-OFFICE-14 xong (`eb2b5ad9`, chưa thử với BlueAdmin thật); P-OFFICE-15 (add-in), 16 (số liệu theo
   web/máy tính), 17 (thông điệp của tổ chức, hợp đồng mục 2.6) chưa làm, không gấp.
   P-OFFICE-15: khuôn đã chốt với BlueAdmin ngày 2026-12-26 (docs/05 mục 9.2 của BlueAdmin), chưa viết route (404 không mã = "chưa hỗ trợ"):

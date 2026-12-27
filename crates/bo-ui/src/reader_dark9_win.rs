@@ -280,7 +280,8 @@ impl ReaderWindow {
     /// One tick: count the rest on the hovered control; true when the tooltip appears or goes.
     pub(crate) fn tick9(&mut self, m: &dyn TextMeasure) -> bool {
         let busy = self.menu.is_some() || self.dialog.is_some() || self.pressed.is_some();
-        let id = if busy { None } else { self.hover };
+        let over = self.hover.or_else(|| self.thumb_tool38().map(|t| t.0));
+        let id = if busy { None } else { over };
         if id != self.nine.tip_id {
             self.nine.tip_id = id;
             self.nine.tip_ticks = 0;
@@ -289,7 +290,8 @@ impl ReaderWindow {
         let Some(id) = id else { return false };
         self.nine.tip_ticks += 1;
         if self.nine.tip_ticks == TIP_TICKS {
-            if let Some(text) = self.tip_text9(id) {
+            let tool = self.thumb_tool38().and_then(|t| self.thumb_tip38(t.0));
+            if let Some(text) = tool.or_else(|| self.tip_text9(id)) {
                 let st = self.tip_style9();
                 let w = m.measure(&text, st).0;
                 self.nine.tip = Some((text, w));
@@ -317,10 +319,12 @@ impl ReaderWindow {
         let (Some((text, w)), Some(id)) = (&self.nine.tip, self.nine.tip_id) else {
             return;
         };
-        if self.hover != Some(id) || self.menu.is_some() || self.dialog.is_some() {
+        let tool = self.thumb_tool38().filter(|t| t.0 == id);
+        let over = tool.is_some() || self.hover == Some(id);
+        if !over || self.menu.is_some() || self.dialog.is_some() {
             return;
         }
-        let Some(r) = self.control_rect(id) else {
+        let Some(r) = tool.map(|t| t.1).or_else(|| self.control_rect(id)) else {
             return;
         };
         paint_tooltip(p, &self.theme, text, *w, r, self.size.0, self.scale);
@@ -486,11 +490,12 @@ mod tests {
     }
 
     /// Text greys of disabled commands (exempt from WCAG 1.4.3), in the light skin.
-    const DISABLED: [Rgba; 4] = [
+    const DISABLED: [Rgba; 5] = [
         Rgba(175, 175, 176, 255),
         Rgba(0xC1, 0xC1, 0xC1, 255),
         Rgba(0x9a, 0x9a, 0x9a, 255),
         Rgba(160, 160, 162, 255),
+        Rgba(160, 160, 160, 255),
     ];
 
     fn skin_window(skin: usize, open: bool) -> ReaderWindow {

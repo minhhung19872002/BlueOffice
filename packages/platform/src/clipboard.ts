@@ -102,6 +102,7 @@ interface Found {
   rtf?: string;
   png?: string;
   xml?: string;
+  document?: string;
   own?: ClipboardOwn[];
 }
 
@@ -149,6 +150,20 @@ export class DesktopClipboard extends BrowserClipboard {
     }
   }
 
+  /**
+   * Through the shell like the other forms: the web view may ask for a permission first, or
+   * refuse while its window is not in front, and Paste would do nothing.
+   */
+  override async readText(): Promise<string> {
+    let f: Found;
+    try {
+      f = await this.call<Found>('clipboard_read', { own: [] });
+    } catch {
+      return super.readText();
+    }
+    return f.text ?? '';
+  }
+
   override async readHtml(): Promise<string> {
     return (await this.read()).html ?? '';
   }
@@ -166,6 +181,7 @@ export class DesktopClipboard extends BrowserClipboard {
     if (f.png) out.image = fromBase64(f.png);
     if (f.rtf) out.rtf = fromBase64(f.rtf);
     if (f.xml) out.xml = fromBase64(f.xml);
+    if (f.document) out.document = fromBase64(f.document);
     if (f.own?.length) out.own = f.own;
     return out;
   }

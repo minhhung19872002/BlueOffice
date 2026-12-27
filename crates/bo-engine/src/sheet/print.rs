@@ -12,7 +12,8 @@
 //! * each print area starts on a new page and is paginated on its own;
 //! * page numbers (`&P`) and the page count (`&N`) are counted per sheet;
 //! * even / first page headers follow the physical page position (1 = odd);
-//! * row / column headings are 14 pt high and `7 × digits + 8` pt wide, 9 pt text;
+//! * row / column headings have the size of a row and of its number in the workbook's first
+//!   font, black lines and no fill, as the reference prints them;
 //! * black and white: fills become white, text and lines black, shape fills grey;
 //! * draft: charts, pictures and SmartArt are left out;
 //! * comments "at end": one line per comment `A1: author: text` on pages after
@@ -24,7 +25,7 @@ use bo_model::sheet::{
     letters_to_col, CellRange, CellRef, CellValue, RawAttr, Workbook, Worksheet,
 };
 use bo_render::{Command, DisplayList, PageList, Paint, Rgba};
-use bo_sheet::geometry::SheetGeometry;
+use bo_sheet::geometry::{SheetGeometry, PT_PER_PX};
 use bo_sheet::headerfooter::{self as hf, HfAlign, HfBase, HfContext, HfFormat};
 use bo_sheet::render::{render_viewport, RenderOptions};
 use bo_sheet::viewport::{right_to_left, Viewport};
@@ -34,10 +35,7 @@ pub(crate) type PrintedPages = (Vec<PageList>, Vec<(String, usize)>);
 
 /// Points per inch.
 const PT_PER_IN: f64 = 72.0;
-/// Height of the printed column-heading band (points).
-pub(super) const HEADING_H: f64 = 14.0;
-/// Font size of printed headings and end-of-sheet comment lines.
-const HEADING_SIZE: f64 = 9.0;
+/// Font size of end-of-sheet comment lines.
 const COMMENT_SIZE: f64 = 10.0;
 
 /// Paper size in points for `paperSize` (§18.3.1.63; default A4).
@@ -507,12 +505,6 @@ pub(super) fn fill_span(size: &dyn Fn(u32) -> f64, span: (u32, u32), avail: f64,
     end
 }
 
-/// Width of the printed row-heading column for row numbers up to `last_row` (0-based).
-pub(super) fn heading_width(last_row: u32) -> f64 {
-    let digits = (last_row + 1).to_string().len();
-    7.0 * digits as f64 + 8.0
-}
-
 /// One printed page before drawing.
 enum Frame {
     Cells {
@@ -638,6 +630,25 @@ impl SheetEngine {
         )
     }
 
+    /// Width of the printed row numbers up to `last_row` (0-based) and height of the printed
+    /// column letters: room for three digits at least with the padding of a column (§18.3.1.13),
+    /// a row of the first font, and half a line (measured black-box in Calibri 11 and 16).
+    fn heading_box(&mut self, sheet: usize, last_row: u32) -> Result<(f64, f64)> {
+        const HALF: f64 = 0.48;
+        let row = self.print_geometry(sheet)?.metrics.default_row_height_pt;
+        let (name, size) = self.base_font();
+        #[allow(clippy::cast_possible_truncation)]
+        let digit = match self.fonts.resolve(&name, false, false) {
+            Some(face) => f64::from(self.fonts.measure(face, "0", size as f32)),
+            None => size * 0.507,
+        };
+        let digits = (last_row + 1).to_string().len().max(3);
+        let padding = 2.0 * (digit / PT_PER_PX / 4.0).ceil() + 1.0;
+        #[allow(clippy::cast_precision_loss)]
+        let width = digits as f64 * digit + padding * PT_PER_PX;
+        Ok((width + HALF, row + HALF))
+    }
+
     /// Values for `&D` `&T` `&Z` `&F` `&A` (from the engine clock, file and sheet names).
     fn hf_context(&self, sheet: usize) -> HfContext {
         let wb = self.wb.as_deref();
@@ -738,7 +749,7 @@ impl SheetEngine {
         let tw = cols_band.map_or(0.0, |(a, b)| width(a, b));
         let (hw, hh) = if st.headings {
             let last = titles_rows.map_or(r1, |(_, b)| b.max(r1));
-            (heading_width(last), HEADING_H)
+            self.heading_box(sheet, last)?
         } else {
             (0.0, 0.0)
         };
@@ -883,7 +894,7 @@ impl SheetEngine {
         for area in areas {
             let last_row = titles_rows.map_or(area.last.row, |(_, b)| b.max(area.last.row));
             let (hw, hh) = if st.headings {
-                (heading_width(last_row), HEADING_H)
+                self.heading_box(sheet, last_row)?
             } else {
                 (0.0, 0.0)
             };
@@ -994,7 +1005,7 @@ impl SheetEngine {
     /// position of the first body cell; the printed pages, then with `spare` the empty ones
     /// around them.
     pub(super) fn page_layout(&mut self, sheet: usize, spare: bool) -> Result<Vec<PageBox>> {
-        let st = settings_on(self.sheet(sheet)?, self.default_paper);
+        let st = settings_on(self.sheet(sheet)?, self.paper_unless_set());
         let frames = self.frames_for(sheet, &st, true)?;
         let print = printed(&frames);
         let shown = if spare { frames.len() } else { print };
@@ -1156,8 +1167,8 @@ impl SheetEngine {
                         ly,
                     )?;
                 }
-                if opts.paper && st.gridlines {
-                    // Printed grid lines have a frame of 8 dots of 600 dpi around them, its
+                if opts.paper && (st.gridlines || st.headings) {
+                    // Printed grid lines and headings have a frame of 8 dots of 600 dpi around them, its
                     // far edges 3 dots past the last line (measured black-box).
                     let (t, past) = (0.96, 0.36);
                     let w = (hw + tw + bw) * scale + past;
@@ -1191,65 +1202,45 @@ impl SheetEngine {
                     rows.push((r0, r1, by));
                     let base = HfBase {
                         font: &font,
-                        size: HEADING_SIZE,
+                        size,
                         theme: None,
                         scale: 1.0,
                     };
+                    let all = hw + tw + bw;
                     let mut local = Vec::new();
-                    let line = Rgba(0x80, 0x80, 0x80, 255);
-                    let cell = |local: &mut Vec<Command>,
-                                fonts: &mut bo_text::FontManager,
-                                (x, y, w, h): (f64, f64, f64, f64),
-                                label: &str| {
-                        let x = if right.is_some() {
-                            hw + tw + bw - x - w
-                        } else {
-                            x
-                        };
-                        local.push(Command::FillRect {
-                            x: f(x),
-                            y: f(y),
-                            w: f(w),
-                            h: f(h),
-                            color: Rgba(0xF0, 0xF0, 0xF0, 255),
-                        });
-                        for (x1, y1, x2, y2) in [
-                            (x, y, x + w, y),
-                            (x, y + h, x + w, y + h),
-                            (x, y, x, y + h),
-                            (x + w, y, x + w, y + h),
-                        ] {
-                            local.push(Command::Line {
-                                x1: f(x1),
-                                y1: f(y1),
-                                x2: f(x2),
-                                y2: f(y2),
-                                width: 0.5,
-                                color: line,
-                                dash: None,
-                            });
-                        }
-                        if !label.is_empty() {
-                            let runs = vec![(HfFormat::default(), label.to_owned())];
-                            let top = y + (h - HEADING_SIZE * 1.2) / 2.0;
-                            local.extend(hf::draw(
-                                fonts,
-                                &runs,
-                                &base,
-                                HfAlign::Center,
-                                x + w / 2.0,
-                                top,
-                            ));
-                        }
+                    let mut label = |(x, y, w, h): (f64, f64, f64, f64), label: String| {
+                        let x = if right.is_some() { all - x - w } else { x };
+                        local.extend(hf::draw(
+                            &mut self.fonts,
+                            &[(HfFormat::default(), label)],
+                            &base,
+                            HfAlign::Center,
+                            x + w / 2.0,
+                            y + (h - size * 1.2) / 2.0,
+                        ));
                     };
-                    cell(&mut local, &mut self.fonts, (0.0, 0.0, hw, hh), "");
+                    // Black lines of 8 dots of 600 dpi around the headings whatever the scale,
+                    // in the middle of the grid's own lines, and nothing behind the labels
+                    // (measured black-box).
+                    let t = 0.96;
+                    let mut lines = Vec::new();
+                    let down = |x: f64, len: f64| {
+                        let x = if right.is_some() { all - x } else { x };
+                        (x0 + x * scale - t / 2.0, y0, t, len * scale)
+                    };
+                    let across = |y: f64, len: f64| {
+                        let x = if right.is_some() { all - len } else { 0.0 };
+                        (x0 + x * scale, y0 + y * scale - t / 2.0, len * scale, t)
+                    };
+                    lines.push(down(hw, hh + th + bh));
+                    lines.push(across(hh, all));
                     for (a, b, x) in cols {
                         let mut cx = x;
                         for c in a..=b {
                             let w = g.col_width(c);
                             if w > 0.0 {
-                                let label = bo_model::sheet::col_to_letters(c);
-                                cell(&mut local, &mut self.fonts, (cx, 0.0, w, hh), &label);
+                                label((cx, 0.0, w, hh), bo_model::sheet::col_to_letters(c));
+                                lines.push(down(cx + w, hh));
                             }
                             cx += w;
                         }
@@ -1259,11 +1250,20 @@ impl SheetEngine {
                         for r in a..=b {
                             let h = g.row_height(r);
                             if h > 0.0 {
-                                let label = (r + 1).to_string();
-                                cell(&mut local, &mut self.fonts, (0.0, cy, hw, h), &label);
+                                label((0.0, cy, hw, h), (r + 1).to_string());
+                                lines.push(across(cy + h, hw));
                             }
                             cy += h;
                         }
+                    }
+                    for (x, y, w, h) in lines {
+                        commands.push(Command::FillRect {
+                            x: f(x),
+                            y: f(y),
+                            w: f(w),
+                            h: f(h),
+                            color: Rgba(0, 0, 0, 255),
+                        });
                     }
                     commands.push(Command::PushTransform {
                         m: [f(scale), 0.0, 0.0, f(scale), f(x0), f(y0)],
@@ -1395,7 +1395,7 @@ impl SheetEngine {
 
     /// The printed pages of one sheet (empty when there is nothing to print).
     pub(crate) fn print_pages(&mut self, sheet: usize) -> Result<Vec<PageList>> {
-        let st = settings_on(self.sheet(sheet)?, self.default_paper);
+        let st = settings_on(self.sheet(sheet)?, self.paper_unless_set());
         let frames = self.frames(sheet, &st)?;
         let opts = self.print_options(&st);
         let n = frames.len();
@@ -1441,7 +1441,7 @@ impl SheetEngine {
         page: usize,
         layout: bool,
     ) -> Result<serde_json::Value> {
-        let st = settings_on(self.sheet(sheet)?, self.default_paper);
+        let st = settings_on(self.sheet(sheet)?, self.paper_unless_set());
         let frames = self.frames_for(sheet, &st, layout)?;
         let n = printed(&frames);
         let mut opts = self.print_options(&st);
@@ -1517,7 +1517,7 @@ impl SheetEngine {
                     None => None,
                 };
                 let r = (|| -> Result<()> {
-                    let st = settings_on(e.sheet(sheet)?, e.default_paper);
+                    let st = settings_on(e.sheet(sheet)?, e.paper_unless_set());
                     let frames = e.frames(sheet, &st)?;
                     let n = frames.len();
                     if shown.is_none() && page >= total && page < total + n {
@@ -1554,7 +1554,7 @@ impl SheetEngine {
         sheet: usize,
         pages: &[usize],
     ) -> Result<Vec<(usize, PageList)>> {
-        let st = settings_on(self.sheet(sheet)?, self.default_paper);
+        let st = settings_on(self.sheet(sheet)?, self.paper_unless_set());
         let frames = self.frames_for(sheet, &st, true)?;
         let n = printed(&frames);
         let mut opts = self.print_options(&st);

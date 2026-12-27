@@ -174,8 +174,6 @@ export interface AnimationPaneProps {
   revision: number;
   run: (cmd: SlideCommand) => void;
   onClose: () => void;
-  /** Start the preview from outside (ribbon command). */
-  previewToken: number;
   /** Bumped to pick up the effects of the selected shape (ribbon command `anim.painter`). */
   painterToken?: number;
   /** Ask for a WAV file (through the platform); `null` when cancelled. */
@@ -248,7 +246,6 @@ export function AnimationPane({
   revision,
   run,
   onClose,
-  previewToken,
   painterToken = 0,
   pickSound,
   embedded = false,
@@ -301,17 +298,11 @@ export function AnimationPane({
   // Preview: the slide plays with its transition and every click step in turn.
   // Each run has its own show data (`run` = deck revision + slide + start).
   const [preview, setPreview] = useState<(ShowPos & { run: string }) | null>(null);
-  const [token, setToken] = useState(previewToken);
   const runId = `${revision}:${slide}`;
   const startPreview = useCallback(
     () => setPreview({ slide, click: 0, enter: 'transition', run: `${runId}:${Date.now()}` }),
     [slide, runId],
   );
-  if (token !== previewToken) {
-    // Asked from the ribbon (adjusting state while rendering, React docs).
-    setToken(previewToken);
-    setPreview({ slide, click: 0, enter: 'transition', run: `${runId}:${previewToken}` });
-  }
   const active = preview && preview.run.startsWith(`${runId}:`) ? preview : null;
   const runKey = active?.run ?? '';
   const cache = useMemo(() => new ShowCache(engine, runKey), [engine, runKey]);

@@ -47,7 +47,7 @@ fn geometry(xml: &str) -> (EquationGeometry, f32) {
     let Some(Block::Paragraph(p)) = d.sections[0].blocks.first() else {
         panic!("no paragraph")
     };
-    let g = equation_geometry(&d, &mut fm, p, 2, xml).unwrap();
+    let g = equation_geometry(&d, &mut fm, p, 2, xml, None).unwrap();
     // The equation is an object of the line from offset 2 to 5 (U+FFFC): its width as laid out.
     let line = &layout.pages[0].lines[0];
     let x = |o: u32| line.carets.iter().find(|c| c.0 == o).unwrap().1;
@@ -121,4 +121,34 @@ fn caret_stops_inside_a_matrix() {
     assert!(c22.w > 0.0);
     assert_eq!(c22.stops.len(), 1);
     insta::assert_json_snapshot!(rounded(&g));
+}
+
+/// A display equation wider than its column goes on in the next line (§22.1.2.16 brkBin).
+#[test]
+fn a_wide_display_equation_is_in_lines() {
+    let terms = "+aaaaaaaaaa".repeat(12);
+    let zone = format!("<m:oMath><m:r><m:t>y=b{terms}</m:t></m:r></m:oMath>");
+    let xml = format!(
+        "<m:oMathPara xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\">{zone}</m:oMathPara>"
+    );
+    let d = doc(&xml);
+    let mut fm = fonts();
+    let layout = layout_document(&d, &mut fm, &mut LayoutCache::new()).unwrap();
+    let lines = &layout.pages[0].lines;
+    let line = lines
+        .iter()
+        .find(|l| l.carets.iter().any(|c| c.0 == 2) && l.carets.iter().any(|c| c.0 == 5))
+        .unwrap();
+    let x = |o: u32| line.carets.iter().find(|c| c.0 == o).unwrap().1;
+    let width = x(5) - x(2);
+    let Some(Block::Paragraph(p)) = d.sections[0].blocks.first() else {
+        panic!("no paragraph")
+    };
+    let g = equation_geometry(&d, &mut fm, p, 2, &xml, Some(width)).unwrap();
+    let zone = &g.slots[0];
+    assert!(zone.lines.len() > 1, "{:?}", zone.lines);
+    assert!(line.height > (g.asc + g.desc) * 0.95);
+    // Every caret stands inside the column, and the later ones lower.
+    assert!(zone.stops.iter().all(|x| *x <= width + 1.0));
+    assert!(zone.band(zone.stops.len() - 1).0 > zone.band(0).1);
 }

@@ -13,6 +13,10 @@ use bo_sheet::cells::{abs_ref, resolve_ref};
 use bo_sheet::numfmt::Locale;
 use std::collections::BTreeSet;
 
+#[path = "chart_shift.rs"]
+mod shift;
+pub use shift::GridFrom;
+
 /// A column of the grid as the chart has it: the values of a series, or the sizes of its bubbles.
 struct Line {
     name: String,
@@ -113,6 +117,50 @@ impl Span {
     }
 }
 
+/// Where the values of a chart are.
+struct Layout {
+    sheet: usize,
+    /// Each series goes down a column.
+    down: bool,
+    /// The first row (column) of the first series.
+    start: u32,
+    spans: Vec<Span>,
+}
+
+/// The cells of a range of `n` cells in one line.
+fn span(r: &CellRange, down: bool, n: usize) -> Option<Span> {
+    let (one, long) = if down {
+        (r.cols(), r.rows())
+    } else {
+        (r.rows(), r.cols())
+    };
+    (one == 1 && usize::try_from(long) == Ok(n)).then_some(Span {
+        down,
+        major: if down { r.first.col } else { r.first.row },
+        start: if down { r.first.row } else { r.first.col },
+    })
+}
+
+/// `None`: values of several sheets or files, or not in lines of `n` cells.
+fn layout(wb: &Workbook, was: &[Line], n: usize) -> Option<Layout> {
+    let ranges: Vec<(usize, CellRange)> = was
+        .iter()
+        .map(|l| resolve_ref(wb, 0, l.val_ref.as_deref()?))
+        .collect::<Option<_>>()?;
+    let sheet = ranges.first()?.0;
+    let down = !ranges.iter().any(|(_, r)| r.cols() > 1);
+    let spans: Vec<Span> = ranges
+        .iter()
+        .map(|(s, r)| span(r, down, n).filter(|_| *s == sheet))
+        .collect::<Option<_>>()?;
+    Some(Layout {
+        sheet,
+        down,
+        start: spans.first()?.start,
+        spans,
+    })
+}
+
 /// What to type and where the chart finds its data afterwards.
 struct Plan {
     sheet: usize,
@@ -140,34 +188,22 @@ fn typed(text: &str, was: Option<&CellValue>, name: bool) -> String {
 }
 
 /// `None`: the cells cannot take the grid (several rows of labels, references to other files, a
-/// longer grid that would run over other cells).
+/// longer grid that would run over other cells). `map` = which old column each new one is,
+/// `places` = where a new one between others stands.
 #[allow(clippy::too_many_lines)]
-fn plan(wb: &Workbook, old: &Chart, d: &ChartData, order: &[usize]) -> Option<Plan> {
+fn plan(
+    wb: &Workbook,
+    old: &Chart,
+    d: &ChartData,
+    map: &[Option<usize>],
+    places: &[Option<u32>],
+) -> Option<Plan> {
     let was = lines(old);
     let before = data_of(old).categories;
     let (n0, n) = (before.len(), d.categories.len());
-    let ranges: Vec<(usize, CellRange)> = was
-        .iter()
-        .map(|l| resolve_ref(wb, 0, l.val_ref.as_deref()?))
-        .collect::<Option<_>>()?;
-    let sheet = ranges.first()?.0;
-    let down = !ranges.iter().any(|(_, r)| r.cols() > 1);
-    let span = |r: &CellRange| {
-        let (one, long) = if down {
-            (r.cols(), r.rows())
-        } else {
-            (r.rows(), r.cols())
-        };
-        (one == 1 && usize::try_from(long) == Ok(n0)).then_some(Span {
-            down,
-            major: if down { r.first.col } else { r.first.row },
-            start: if down { r.first.row } else { r.first.col },
-        })
-    };
-    let spans: Vec<Span> = ranges
-        .iter()
-        .map(|(s, r)| span(r).filter(|_| *s == sheet))
-        .collect::<Option<_>>()?;
+    let Layout {
+        sheet, down, spans, ..
+    } = layout(wb, &was, n0)?;
     let ws = wb.sheets.get(sheet)?;
     let value = |(r, c): (u32, u32)| ws.cell(r, c).map(|c| &c.value);
     let free = |(r, c): (u32, u32)| {
@@ -192,7 +228,7 @@ fn plan(wb: &Workbook, old: &Chart, d: &ChartData, order: &[usize]) -> Option<Pl
                 continue;
             }
             let (s, r) = resolve_ref(wb, 0, f)?;
-            labels.push((f.to_owned(), span(&r).filter(|_| s == sheet)?));
+            labels.push((f.to_owned(), span(&r, down, n0).filter(|_| s == sheet)?));
         }
         let numbered = (d.categories.iter().enumerate()).all(|(i, c)| *c == (i + 1).to_string());
         // X values of their own for each series cannot be told from one column.
@@ -220,7 +256,6 @@ fn plan(wb: &Workbook, old: &Chart, d: &ChartData, order: &[usize]) -> Option<Pl
             .map_or_else(|| f.to_owned(), |(_, l)| l.reference(&ws.name, n))
     };
 
-    let map = matched(&was, d, order);
     let first = *spans.first()?;
     let name_at = was.first()?.name_ref.as_deref().and_then(one_cell);
     let name_minor = name_at
@@ -231,7 +266,7 @@ fn plan(wb: &Workbook, old: &Chart, d: &ChartData, order: &[usize]) -> Option<Pl
         .max()?;
     let mut refs = Vec::new();
     let mut cats = Vec::new();
-    for (s, from) in d.series.iter().zip(&map) {
+    for ((s, from), place) in d.series.iter().zip(map).zip(places) {
         let (at, old, name_ref) = if let Some(i) = *from {
             let l = &was[i];
             if let (true, Some(f)) = (l.name != s.name, l.name_ref.as_deref()) {
@@ -247,12 +282,16 @@ fn plan(wb: &Workbook, old: &Chart, d: &ChartData, order: &[usize]) -> Option<Pl
             (spans[i], Some(l), l.name_ref.as_deref().and_then(one_cell))
         } else {
             // The next free line beside the data.
-            let at = (last + 1..last + 200)
-                .map(|major| Span { major, ..first })
-                .find(|a| {
-                    (0..n).all(|i| free(a.at(i))) && name_minor.is_none_or(|m| free(a.cell(m)))
-                })?;
-            last = at.major;
+            let at = if let Some(major) = *place {
+                Span { major, ..first }
+            } else {
+                (last + 1..last + 200)
+                    .map(|major| Span { major, ..first })
+                    .find(|a| {
+                        (0..n).all(|i| free(a.at(i))) && name_minor.is_none_or(|m| free(a.cell(m)))
+                    })?
+            };
+            last = last.max(at.major);
             let name = name_minor.map(|m| at.cell(m));
             if let Some(c) = name {
                 cells.push((c.0, c.1, typed(&s.name, None, true)));
@@ -407,70 +446,220 @@ fn refer(c: &mut Chart, p: &Plan, wb: &Workbook, old: &Chart, n: usize) {
     }
 }
 
-/// The workbook with the grid `d` in it, and `new` referring to it. `None`: not a workbook that
-/// can be changed.
+/// Kind of an embedded workbook, by its content type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Plain,
+    /// With macros ([MS-OFFMACRO2] §2.2).
+    Macros,
+    /// [MS-XLSB].
+    Binary,
+}
+
+const CT_XLSM: &str = "application/vnd.ms-excel.sheet.macroEnabled.12";
+const CT_XLSB: &str = "application/vnd.ms-excel.sheet.binary.macroEnabled.12";
+
+impl Kind {
+    fn of(content_type: Option<&str>) -> Option<Self> {
+        match content_type {
+            None => Some(Kind::Plain),
+            Some(t) if t.eq_ignore_ascii_case(CT_XLSX) => Some(Kind::Plain),
+            Some(t) if t.eq_ignore_ascii_case(CT_XLSM) => Some(Kind::Macros),
+            Some(t) if t.eq_ignore_ascii_case(CT_XLSB) => Some(Kind::Binary),
+            Some(_) => None,
+        }
+    }
+
+    fn ext(self) -> &'static str {
+        match self {
+            Kind::Plain => "xlsx",
+            Kind::Macros => "xlsm",
+            Kind::Binary => "xlsb",
+        }
+    }
+
+    fn content_type(self) -> &'static str {
+        match self {
+            Kind::Plain => CT_XLSX,
+            Kind::Macros => CT_XLSM,
+            Kind::Binary => CT_XLSB,
+        }
+    }
+}
+
+/// The new values of `after` in the binary workbook `book`, which showed `before`. `None`: more
+/// than values changed (formulas, tables, sheets).
+fn patched(book: &[u8], before: &Workbook, after: &Workbook) -> Option<Vec<u8>> {
+    use bo_binary::xlsb_edit::CellEdit;
+    use bo_binary::CellValue as V;
+    if before.sheets.len() != after.sheets.len() {
+        return None;
+    }
+    let mut edits = Vec::new();
+    for (a, b) in before.sheets.iter().zip(&after.sheets) {
+        if a.name != b.name || a.tables != b.tables {
+            return None;
+        }
+        let places: BTreeSet<_> = a.cells.keys().chain(b.cells.keys()).collect();
+        for &(row, col) in places {
+            let (was, now) = (a.cell(row, col), b.cell(row, col));
+            let formula = |c: Option<&bo_model::sheet::Cell>| {
+                c.and_then(|c| c.formula.as_ref()).map(|f| f.text.clone())
+            };
+            if formula(was) != formula(now) {
+                return None;
+            }
+            let value =
+                |c: Option<&bo_model::sheet::Cell>| c.map_or(CellValue::Empty, |c| c.value.clone());
+            let new = value(now);
+            if value(was) == new {
+                continue;
+            }
+            edits.push(CellEdit {
+                sheet: b.name.clone(),
+                row,
+                col,
+                formula: formula(now).is_some(),
+                value: match &new {
+                    CellValue::Empty => V::Empty,
+                    CellValue::Number(v) => V::Number(*v),
+                    CellValue::Bool(v) => V::Bool(*v),
+                    CellValue::Error(e) => V::Error(e.as_str().to_owned()),
+                    other => V::Text(other.as_text()?),
+                },
+            });
+        }
+    }
+    bo_binary::xlsb_edit::set_cells(book, &edits).ok()
+}
+
+/// The workbook with the grid `d` in it (and which kind it is now), and `new` referring to it.
+/// `None`: not a workbook that can be changed.
 fn edited(
-    book: &[u8],
+    (book, kind): (&[u8], Kind),
     old: &Chart,
     new: &Chart,
     d: &ChartData,
     order: &[usize],
-) -> Option<(Vec<u8>, Chart)> {
+    from: Option<&GridFrom>,
+) -> Option<(Vec<u8>, Kind, Chart)> {
     let open = || {
         let mut e = SheetEngine::new();
         // The numbers of the grid are written with a point.
         e.set_locale("en-US");
-        e.open(book, "data.xlsx").ok()?;
+        e.open(book, &format!("data.{}", kind.ext())).ok()?;
         Some(e)
     };
     let mut e = open()?;
-    let mut p = plan(e.workbook()?, old, d, order);
+    let before = (kind == Kind::Binary).then(|| e.workbook().cloned());
+    let m = shift::moves(old, d, order, from);
+    let moved = shift::apply(&mut e, old, d, &m, from);
+    let mut p = if let Some(s) = &moved {
+        plan(e.workbook()?, &s.old, d, &m.cols, &s.places)
+    } else {
+        // The lines stay where they are: the values are typed over them.
+        e = open()?;
+        plan(e.workbook()?, old, d, &m.cols, &vec![None; d.series.len()])
+    };
+    let was = moved.as_ref().map_or(old, |s| &s.old);
+    let shifted = moved.as_ref().is_some_and(|s| s.moved);
     if let Some(q) = &p {
-        if q.cells.is_empty() {
+        if q.cells.is_empty() && !shifted {
             let mut c = new.clone();
-            refer(&mut c, q, e.workbook()?, old, d.categories.len());
-            return Some((book.to_vec(), c));
+            refer(&mut c, q, e.workbook()?, was, d.categories.len());
+            return Some((book.to_vec(), kind, c));
         }
         if e.set_inputs(q.sheet, &q.cells).is_err() {
             // Protected, or part of an array formula.
             p = None;
-            e = open()?;
         }
     }
     let p = if let Some(p) = p {
         p
     } else {
+        e = open()?;
         let p = own_sheet(&mut e, d).ok()?;
         e.set_inputs(p.sheet, &p.cells).ok()?;
         p
     };
     let mut c = new.clone();
-    refer(&mut c, &p, e.workbook()?, old, d.categories.len());
+    refer(&mut c, &p, e.workbook()?, was, d.categories.len());
+    if let Some(bytes) = before
+        .flatten()
+        .and_then(|b| patched(book, &b, e.workbook()?))
+    {
+        return Some((bytes, kind, c));
+    }
     let bytes = e.save("xlsx", 0).ok()?;
+    if kind != Kind::Binary {
+        return Some((bytes, kind, c));
+    }
+    // Rows, columns or formulas came or went: the workbook goes on as an XML one, with its macros.
+    Some(match vba_project(book) {
+        Some(bin) => {
+            let bytes = crate::variant::attach_vba(&bytes, &bin).ok()?;
+            let bytes = crate::variant::convert(&bytes, crate::variant::Variant::Xlsm).ok()?;
+            (bytes.bytes, Kind::Macros, c)
+        }
+        None => (bytes, Kind::Plain, c),
+    })
+}
+
+/// [`edited`] for the workbook without macros of a chart in a document.
+pub(crate) fn edited_plain(
+    book: &[u8],
+    (old, new): (&Chart, &Chart),
+    d: &ChartData,
+    order: &[usize],
+    from: Option<&GridFrom>,
+) -> Option<(Vec<u8>, Chart)> {
+    let (bytes, _, c) = edited((book, Kind::Plain), old, new, d, order, from)?;
     Some((bytes, c))
 }
 
+/// The embedded workbook `name`, of whichever kind.
+pub(super) fn read(pres: &bo_model::slide::Presentation, name: &str) -> Option<Workbook> {
+    let p = (pres.parts.iter()).find(|p| p.name.eq_ignore_ascii_case(name))?;
+    if Kind::of(p.content_type.as_deref()) == Some(Kind::Binary) {
+        let locale = Locale::of_interface();
+        return crate::sheet::read_workbook_bytes(&p.data, "data.xlsb", &locale).ok();
+    }
+    bo_xlsx::read_xlsx(&p.data).ok()
+}
+
+/// The macros of a package.
+fn vba_project(book: &[u8]) -> Option<Vec<u8>> {
+    let pkg = bo_opc::Package::read(book, &bo_opc::Limits::default()).ok()?;
+    let part =
+        (pkg.parts().iter()).find(|p| p.name.to_ascii_lowercase().ends_with("vbaproject.bin"))?;
+    Some(part.data.clone())
+}
+
 /// Writes chart `new` with its grid `d`, changed from `old`, to `part`: only the cells that
-/// changed are written in its workbook. `order` = where each series was in `old`. `false`: it has
-/// no workbook that can be changed.
+/// changed are written in its workbook. `order` = where each series was in `old`, `from` = where
+/// its rows were. `false`: it has no workbook that can be changed.
 pub(super) fn write_data(
     tx: &mut Tx<'_>,
     part: &str,
-    old: &Chart,
-    new: &Chart,
+    (old, new): (&Chart, &Chart),
     d: &ChartData,
     order: &[usize],
+    from: Option<&GridFrom>,
 ) -> R<bool> {
     let Some((rid, name)) = book_of(tx.pres, part) else {
         return Ok(false);
     };
     let book = (tx.pres.parts.iter())
         .find(|p| p.name.eq_ignore_ascii_case(&name))
-        .filter(|p| p.content_type.as_deref().is_none_or(|t| t == CT_XLSX));
-    let Some((bytes, c)) = book.and_then(|b| edited(&b.data, old, new, d, order)) else {
+        .and_then(|p| Some((&p.data[..], Kind::of(p.content_type.as_deref())?)));
+    let Some((bytes, kind, c)) = book.and_then(|b| edited(b, old, new, d, order, from)) else {
         return Ok(false);
     };
-    put_part(tx, &name, Some(CT_XLSX), bytes)?;
+    if book.is_some_and(|(_, was)| was == kind) {
+        put_part(tx, &name, Some(kind.content_type()), bytes)?;
+    } else {
+        super::chart::replace_book(tx, part, &name, (kind.ext(), kind.content_type()), bytes)?;
+    }
     let ct = if is_ex(&c) {
         bo_xlsx::chartex::CT_CHARTEX
     } else {

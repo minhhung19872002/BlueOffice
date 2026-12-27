@@ -108,7 +108,7 @@ fn ribbon(tab: usize) -> Vec<(&'static str, Kind)> {
             // The reference closes the last group with a separator too.
             ("sep7", Sep),
         ]),
-        // The reference's Convert tab; the scanner and text recognition stay grey.
+        // The reference's Convert tab.
         1 => v.extend([
             ("sep1", Sep),
             ("conv.create", Big("createPdf", "pdfEditor.fromFiles", true)),
@@ -489,7 +489,7 @@ pub(crate) enum Ask {
 pub struct EditorWindow {
     pub(crate) r: ReaderWindow,
     pub(crate) org: Organize,
-    tool: Option<EditTool>,
+    pub(crate) tool: Option<EditTool>,
     pub(crate) dialog: Option<(Dialog, Ask)>,
     pub(crate) requests: Vec<ReaderRequest>,
     /// Panel shown before the page grid hid it.
@@ -548,6 +548,10 @@ pub struct EditorWindow {
     pub(crate) policies36: crate::editor_policies36::Policies36,
     pub(crate) import37: crate::editor_import37::Import37,
     pub(crate) scan36: crate::editor_scan36::Scan36,
+    pub(crate) scans38: crate::editor_scan38::Scans38,
+    pub(crate) draw38: crate::editor_draw38::Draw38,
+    pub(crate) split38: crate::editor_split38::Split38,
+    pub(crate) ocr39: crate::editor_ocr39::Ocr39,
     /// The types of attachments were read (`editor_types36`).
     pub(crate) types_read36: bool,
     /// Password Protection permissions: print, copy, change, comment.
@@ -683,6 +687,10 @@ impl EditorWindow {
             policies36: crate::editor_policies36::Policies36::default(),
             import37: crate::editor_import37::Import37::default(),
             scan36: crate::editor_scan36::Scan36::default(),
+            scans38: crate::editor_scan38::Scans38::default(),
+            draw38: crate::editor_draw38::Draw38::default(),
+            split38: crate::editor_split38::Split38::default(),
+            ocr39: crate::editor_ocr39::Ocr39::default(),
             types_read36: false,
             perm8: (true, true, true, true),
             comment_pane8: false,
@@ -1011,11 +1019,15 @@ impl EditorWindow {
 
     pub(crate) fn handle_input(&mut self, input: Input, m: &dyn TextMeasure) -> bool {
         self.dialog_front33(&input);
+        if matches!(input, Input::Tick) {
+            let busy = self.busy32() || self.ocr39.busy() || !self.typing38().is_empty();
+            self.r.reviews38.hold = busy;
+        }
         self.edit.object_lines = self.tool == Some(EditTool::Object);
         if let Input::Move { x, y } | Input::Drag { x, y } = input {
             self.pointer = (x, y);
         }
-        if matches!(input, Input::Tick) && (self.tick18() | self.tick28()) {
+        if matches!(input, Input::Tick) && (self.tick18() | self.tick28() | self.tick39()) {
             self.sync();
             return true;
         }
@@ -1412,6 +1424,7 @@ impl EditorWindow {
             || self.share11_command(cmd)
             || self.edit10_command(cmd)
             || self.scan36_command(cmd)
+            || self.ocr39_command(cmd)
             || self.layers36_command(cmd)
             || self.org9_command(cmd)
             || self.combine9_command(cmd)
@@ -1559,7 +1572,7 @@ impl EditorWindow {
                 let pages = self.target_pages();
                 let name = format!("{}-{}.pdf", self.doc_name(), page_list_label(&pages));
                 let Some(v) = self.r.view() else { return };
-                match v.doc().extract_pages(&pages, SaveOptions::default()) {
+                match v.doc().extract_pages(&pages, v.doc().file_style()) {
                     Ok(bytes) => self.requests.push(ReaderRequest::SaveBytes { name, bytes }),
                     Err(e) => self.r.set_status(&e),
                 }
@@ -1748,7 +1761,7 @@ impl EditorWindow {
                     .unwrap_or(1);
                 let stem = self.doc_name();
                 let Some(v) = self.r.view() else { return };
-                match v.doc().split(every, SaveOptions::default()) {
+                match v.doc().split(every, v.doc().file_style()) {
                     Ok(parts) => {
                         let files = parts
                             .into_iter()
@@ -1898,6 +1911,7 @@ impl EditorWindow {
             || self.picked28(purpose, path)
             || self.index28_picked(purpose, path)
             || self.run29_picked(purpose, path)
+            || self.split38_picked(purpose, path)
             || self.act29_picked(purpose, path)
             || self.r.file_picked9(purpose, path)
         {
@@ -2098,6 +2112,10 @@ impl EditorWindow {
 
     /// Keep the reader window's pressed / enabled states and the page grid in step.
     pub(crate) fn sync(&mut self) {
+        if std::mem::take(&mut self.r.reviews38.took) {
+            // What was chosen on the page goes by numbers that are no longer so.
+            self.after_doc_edit();
+        }
         self.follow33();
         self.sync_refs35();
         let organize = self.organize_on();
@@ -2142,7 +2160,6 @@ impl EditorWindow {
         {
             self.r.on.insert("ed.selectMenu");
         }
-        self.r.enabled_override.insert("ed.ocr", false);
         for id in ["ed.scanner", "conv.scanner"] {
             self.r.enabled_override.insert(id, true);
         }
@@ -2155,13 +2172,24 @@ impl EditorWindow {
         }
         self.sync_folio29();
         self.r.check_fill33();
-        // Round 4: commands shown grey with a tooltip; the reader's Time Stamp works here.
-        for (id, _) in &crate::editor_more::NOT_OFFERED {
-            self.r.enabled_override.insert(*id, false);
-        }
         self.r.enabled_override.insert("prot.timestamp", doc);
         let (areas, fields) = (self.areas20(), doc && self.fields_untagged20());
         for (id, on) in [
+            // What makes or opens a document needs none (round 38, as in the reference).
+            ("conv.create", true),
+            ("conv.clipboard", true),
+            ("conv.portfolio", true),
+            ("conv.combine", true),
+            ("conv.blank", true),
+            ("conv.templateMenu", true),
+            ("prot.batchEncrypt", true),
+            ("conv.ocr", true),
+            ("ed.ocr", doc),
+            ("conv.quickOcr", doc),
+            ("conv.suspect", doc),
+            ("share.tracker", true),
+            ("share.sharedReview", doc),
+            ("share.manageShared", doc),
             ("conv.web", true),
             ("conv.form", true),
             ("conv.preflight", doc),
@@ -2380,6 +2408,7 @@ impl EditorWindow {
         // Round 9: selected text of the paragraph being typed goes into the page image.
         self.sync_text_mark9();
         let folio = self.prepare_folio29(store) | self.prepare_import37(store);
+        let folio = folio | self.prepare_draw38(store) | self.prepare_suspect39(store);
         self.r.prepare(store) || closed || folio
     }
 
@@ -2435,6 +2464,7 @@ impl EditorWindow {
         self.paint_figure20(p);
         self.paint_report20(p);
         self.paint_refs35(p);
+        self.paint_marks39(p);
         self.paint_clip31(p);
         self.paint_format(p);
         // The pane is drawn over the reader window: an open menu shows over it.
@@ -2446,7 +2476,6 @@ impl EditorWindow {
         }
         self.paint_pop16(p);
         self.paint_menu18(p);
-        self.paint_more_tip(p);
         self.paint_backstage(p);
         self.paint_shapes11(p);
         self.paint_stamps12(p);

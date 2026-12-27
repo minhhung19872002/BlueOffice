@@ -2,7 +2,7 @@
 //! Email ▾ | Send for Shared Review ▾, Manage Shared Review ▾, Send for Email Review, Manage
 //! Email Review ▾, Tracker. The reference's buttons for third-party note-taking and
 //! document-management services are not offered (their names are other companies' brands);
-//! its review services need an online account, so they stay grey here as in BlueReader.
+//! shared reviews go through a folder everybody can reach (`reader_review39_win`).
 use crate::editor_window::EditorWindow;
 use crate::reader_window::Kind;
 
@@ -15,7 +15,7 @@ pub(crate) fn share_tab_items() -> Vec<(&'static str, Kind)> {
         ("sep2", Sep),
         (
             "share.sharedReview",
-            Big("sharedReview", "pdfEditor11.sendShared", true),
+            Big("sharedReview", "pdfEditor11.sendShared", false),
         ),
         (
             "share.manageShared",
@@ -34,13 +34,8 @@ pub(crate) fn share_tab_items() -> Vec<(&'static str, Kind)> {
     ]
 }
 
-/// Share tab commands shown grey (online review services).
-pub(crate) const SHARE_LATER: [&str; 4] = [
-    "share.sharedReview",
-    "share.manageShared",
-    "share.manageEmail",
-    "share.tracker",
-];
+/// Share tab commands shown grey.
+pub(crate) const SHARE_LATER: [&str; 1] = ["share.manageEmail"];
 
 impl EditorWindow {
     /// Run a command of the reader window under the editor.

@@ -89,7 +89,7 @@ describe('SmartArt layout library', () => {
       'picture',
     ]);
     for (const g of SMARTART_LIBRARY) expect(g.layouts[0]).toBe(g.category);
-    expect(new Set(SMARTART_LAYOUTS).size).toBe(17);
+    expect(new Set(SMARTART_LAYOUTS).size).toBe(27);
   });
 
   it('names every category and layout in both languages', () => {

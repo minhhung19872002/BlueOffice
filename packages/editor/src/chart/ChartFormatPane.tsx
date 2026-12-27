@@ -46,7 +46,7 @@ export function parseAmounts(text: string): { ref: string | null; values: number
   return { ref: s, values: [] };
 }
 
-function Row({ label, children }: { label: string; children: ReactNode }) {
+export function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <label className={styles.row}>
       <span>{label}</span>
@@ -55,7 +55,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function Check({
+export function Check({
   label,
   checked,
   onChange,
@@ -82,7 +82,7 @@ function Check({
   );
 }
 
-function Choice({
+export function Choice({
   label,
   value,
   options,
@@ -178,7 +178,7 @@ function Field({
 }
 
 /** A number field; empty = automatic (`null`) when `auto` is given as its placeholder. */
-function Num({
+export function Num({
   label,
   value,
   onCommit,
@@ -213,7 +213,7 @@ function Num({
   );
 }
 
-function Color({
+export function Color({
   label,
   value,
   onChange,
@@ -224,7 +224,8 @@ function Color({
   value: string | null;
   onChange: (v: string | null) => void;
   testId: string;
-  t: T;
+  /** With it, a button gives back the automatic colour. */
+  t?: T;
 }) {
   const hex = value && /^#[0-9a-f]{6}$/i.test(value) ? value : '#808080';
   return (
@@ -237,14 +238,16 @@ function Color({
           aria-label={label}
           onChange={(e) => onChange(e.target.value.toUpperCase())}
         />
-        <button
-          type="button"
-          data-testid={`${testId}-auto`}
-          disabled={value === null}
-          onClick={() => onChange(null)}
-        >
-          {t('chartFormat.automatic')}
-        </button>
+        {t && (
+          <button
+            type="button"
+            data-testid={`${testId}-auto`}
+            disabled={value === null}
+            onClick={() => onChange(null)}
+          >
+            {t('chartFormat.automatic')}
+          </button>
+        )}
       </span>
     </Row>
   );

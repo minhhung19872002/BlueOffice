@@ -9,7 +9,7 @@ use crate::editor_form8::{
 use crate::editor_window::EditorWindow;
 use crate::reader_window::ReaderRequest;
 use crate::Input;
-use bo_pdfread::{PageMarks, SaveOptions};
+use bo_pdfread::PageMarks;
 
 /// What an open classic dialog is for.
 #[derive(Debug, Clone)]
@@ -1350,7 +1350,7 @@ impl EditorWindow {
         let Some(v) = self.r.view() else { return };
         let mut files = Vec::new();
         for pages in &parts {
-            match v.doc().extract_pages(pages, SaveOptions::default()) {
+            match v.doc().extract_pages(pages, v.doc().file_style()) {
                 Ok(b) => files.push((
                     format!("{stem}-{}.pdf", crate::editor_dlg8::ranges_label(pages)),
                     b,
@@ -1390,6 +1390,7 @@ impl EditorWindow {
     // --- Split ---------------------------------------------------------------------------
 
     fn open_split(&mut self) {
+        self.split38.files.clear();
         let t = |k: &str| self.t(k);
         let n = self.page_total();
         let mut c = vec![
@@ -1397,7 +1398,7 @@ impl EditorWindow {
                 "more",
                 [17.0, 46.0, 160.0, 28.0],
                 t("pdfEditor8.selectMore"),
-                On::Never,
+                On::Always,
             ),
             group(t("pdfEditor8.splitBy"), [17.0, 95.0, 460.0, 272.0]),
             radio("by", 0, 28.0, 128.0, t("pdfEditor8.numberOfPages")),
@@ -1438,109 +1439,6 @@ impl EditorWindow {
             .with("mb", Val::Text("1.00".into()))
             .focused("pages");
         self.open_form(f, FormWhat::Split);
-    }
-
-    /// Page groups of Split Document for the chosen way.
-    pub(crate) fn split_groups(&mut self, f: &Form) -> Vec<Vec<usize>> {
-        let n = self.page_total();
-        match f.pick("by") {
-            0 => {
-                let every = (f.num("pages", 1.0) as usize).max(1);
-                (0..n)
-                    .step_by(every)
-                    .map(|s| (s..(s + every).min(n)).collect())
-                    .collect()
-            }
-            1 => {
-                // Greedy: add pages while the part stays under the size (a page alone may not).
-                let limit = (f.num("mb", 1.0) * 1_048_576.0) as usize;
-                let Some(v) = self.r.view() else {
-                    return Vec::new();
-                };
-                let mut out: Vec<Vec<usize>> = Vec::new();
-                let mut cur: Vec<usize> = Vec::new();
-                for p in 0..n {
-                    cur.push(p);
-                    let size = v
-                        .doc()
-                        .extract_pages(&cur, SaveOptions::default())
-                        .map_or(0, |b| b.len());
-                    if size > limit && cur.len() > 1 {
-                        cur.pop();
-                        out.push(std::mem::take(&mut cur));
-                        cur.push(p);
-                    }
-                }
-                if !cur.is_empty() {
-                    out.push(cur);
-                }
-                out
-            }
-            2 => page_groups(&f.text("range"), n),
-            3 => {
-                let Some(v) = self.r.view() else {
-                    return Vec::new();
-                };
-                let mut starts: Vec<usize> = v
-                    .doc()
-                    .outline()
-                    .iter()
-                    .filter_map(|o| match o.target {
-                        Some(bo_pdfread::LinkTarget::Page { index, .. }) => Some(index),
-                        _ => None,
-                    })
-                    .collect();
-                starts.push(0);
-                starts.sort_unstable();
-                starts.dedup();
-                starts
-                    .iter()
-                    .enumerate()
-                    .map(|(k, s)| (*s..starts.get(k + 1).copied().unwrap_or(n)).collect())
-                    .filter(|g: &Vec<usize>| !g.is_empty())
-                    .collect()
-            }
-            _ => {
-                // Blank pages separate the parts and are left out.
-                let Some(v) = self.r.view_mut() else {
-                    return Vec::new();
-                };
-                let mut out: Vec<Vec<usize>> = vec![Vec::new()];
-                for p in 0..n {
-                    let blank = v
-                        .doc_mut()
-                        .render(p, bo_pdfread::RenderOptions::default())
-                        .is_ok_and(|pg| pg.list.commands.is_empty());
-                    if blank {
-                        out.push(Vec::new());
-                    } else if let Some(last) = out.last_mut() {
-                        last.push(p);
-                    }
-                }
-                out.retain(|g| !g.is_empty());
-                out
-            }
-        }
-    }
-
-    fn split_ok(&mut self, f: &Form) {
-        let groups = self.split_groups(f);
-        let stem = self.doc_name();
-        let Some(v) = self.r.view() else { return };
-        let mut files = Vec::new();
-        for (i, g) in groups.iter().enumerate() {
-            match v.doc().extract_pages(g, SaveOptions::default()) {
-                // Round 12: named as Output Options says.
-                Ok(b) => files.push((self.f12.out.name(&stem, i + 1, None), b)),
-                Err(e) => {
-                    self.r.set_status(&e);
-                    return;
-                }
-            }
-        }
-        if !files.is_empty() {
-            self.push(ReaderRequest::SaveMany(files));
-        }
     }
 
     // --- Edit Object: image ------------------------------------------------------------
@@ -1598,6 +1496,13 @@ impl EditorWindow {
         if self.preflight20_wheel(input) {
             return true;
         }
+        if self.draw38.over_form(self.colors17.is_some()) {
+            // More Colors lies over the sheet.
+            return false;
+        }
+        if self.draw38_input(input) {
+            return true;
+        }
         let Some((f, _)) = self.form8.last_mut() else {
             return false;
         };
@@ -1630,6 +1535,8 @@ impl EditorWindow {
         self.c18_after_input();
         if out != FormOut::Kept {
             self.action_after_input28();
+            self.draw38_after_input();
+            self.suspect39_after_input();
             self.index_list_refill29();
         }
         // Round 11: the field Properties dialog shows the page and rows its values call for.
@@ -1773,6 +1680,8 @@ impl EditorWindow {
             paint_preview(p, f, what, scale, img);
         }
         self.paint_import37(p);
+        self.paint_draw38(p);
+        self.paint_piece39(p);
     }
 }
 
@@ -1798,7 +1707,7 @@ pub(crate) fn ranges_label(pages: &[usize]) -> String {
     out.join(",")
 }
 
-fn today() -> String {
+pub(crate) fn today() -> String {
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());

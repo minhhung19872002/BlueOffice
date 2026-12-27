@@ -6,7 +6,7 @@
 
 use crate::sheet_cmds::SheetState;
 use bo_engine::sheet::SheetEngine;
-use bo_engine::{Engine, SystemFontIndex};
+use bo_engine::{Engine, PendingSave, SystemFontIndex};
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use tauri::ipc::{CommandArg, CommandItem, InvokeError};
@@ -47,6 +47,8 @@ impl<'de, R: Runtime> CommandArg<'de, R> for SheetState {
 pub(crate) struct Engines {
     docs: Mutex<HashMap<String, Cell<Engine>>>,
     sheets: Mutex<HashMap<String, Cell<SheetEngine>>>,
+    /// Contents taken for a recovery copy and not written yet, by window label.
+    taken: Mutex<HashMap<String, Vec<(u32, PendingSave)>>>,
     /// Installed fonts, once scanned; engines created later start with them.
     fonts: Arc<Mutex<Option<SystemFontIndex>>>,
 }
@@ -59,6 +61,7 @@ impl Engines {
             .or_insert_with(|| {
                 Arc::new(LazyLock::new(Box::new(move || {
                     let mut e = crate::perf::timed("engine_create", Engine::with_bundled_fonts);
+                    e.set_utc_offset_minutes(crate::clock::utc_offset_minutes());
                     if let Some(f) = lock(&fonts).clone() {
                         e.set_system_fonts(f);
                     }
@@ -102,6 +105,29 @@ impl Engines {
     pub(crate) fn remove(&self, window: &str) {
         lock(&self.docs).remove(window);
         lock(&self.sheets).remove(window);
+        lock(&self.taken).remove(window);
+    }
+
+    /// Keeps what was taken of the file in `window`; the number is for [`Engines::claim`].
+    pub(crate) fn keep_taken(&self, window: &str, copy: PendingSave) -> u32 {
+        /// One being asked for by a timer, one because the session ends.
+        const MOST: usize = 2;
+        let mut all = lock(&self.taken);
+        let list = all.entry(window.to_owned()).or_default();
+        let id = list.last().map_or(1, |(id, _)| id.wrapping_add(1));
+        if list.len() == MOST {
+            list.remove(0);
+        }
+        list.push((id, copy));
+        id
+    }
+
+    /// What was taken as `id`, once.
+    pub(crate) fn claim(&self, window: &str, id: u32) -> Option<PendingSave> {
+        let mut all = lock(&self.taken);
+        let list = all.get_mut(window)?;
+        let at = list.iter().position(|(i, _)| *i == id)?;
+        Some(list.remove(at).1)
     }
 }
 
@@ -160,6 +186,34 @@ mod tests {
         assert_eq!(first, lock(&engines.doc(MAIN)).save_docx().unwrap());
         // A window opened later under the same label starts without a document.
         assert!(lock(&engines.doc("doc-1")).save_docx().is_err());
+    }
+
+    #[test]
+    fn what_was_taken_is_claimed_once_by_its_own_window() {
+        let engines = Engines::default();
+        let take = |text: &str| {
+            let cell = engines.doc(MAIN);
+            let mut e = lock(&cell);
+            e.new_document("a.docx").unwrap();
+            e.command_json(&format!(r#"{{"cmd":"insertText","text":"{text}"}}"#))
+                .unwrap();
+            let bytes = e.save_docx().unwrap();
+            (
+                engines.keep_taken(MAIN, e.save_docx_later().unwrap()),
+                bytes,
+            )
+        };
+        let (one, _) = take("one");
+        let (two, bytes) = take("two");
+        let (three, _) = take("three");
+        assert!(engines.claim("doc-1", two).is_none());
+        // Only the last two are kept.
+        assert!(engines.claim(MAIN, one).is_none());
+        // Another document is open since: the copy is that of its moment.
+        assert_eq!(engines.claim(MAIN, two).unwrap().write().unwrap(), bytes);
+        assert!(engines.claim(MAIN, two).is_none());
+        engines.remove(MAIN);
+        assert!(engines.claim(MAIN, three).is_none());
     }
 
     #[test]

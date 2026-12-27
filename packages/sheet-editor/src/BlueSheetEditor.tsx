@@ -12,6 +12,7 @@ import {
 import { LastCopy } from './lastCopy';
 import { takeCells, writeCells } from './cellClipboard';
 import { CUT_CHANNEL, CutDesk } from './cutLink';
+import { fitColumns, hideLines, linesAtEdge } from './edgeLines';
 import {
   registerShapeFormat,
   shapeLabel,
@@ -22,6 +23,13 @@ import {
   type ShapeFormatState,
 } from './shapeTabs';
 import { SheetSelectionPane } from './SelectionPane';
+import { SHEET_DRAW_COMMANDS, SheetDrawHub, useSheetDraw } from './sheetDraw';
+import {
+  focusMath,
+  registerEquationCommands,
+  slideEquationTab,
+} from '@blueoffice/slide-editor/shapes';
+import { EquationLink, EquationOverlay, useEquationInPlace } from './equationInPlace';
 import { ShapeTextEditor, type ShapeTextHandle } from './shapeText';
 import {
   cellNear,
@@ -51,6 +59,8 @@ import {
   wheelScrollPt,
   type FontMetrics,
 } from './gridFeel';
+import { equationMenu, shapeEquations, SheetEquationDialog, type EquationBox } from './equations';
+import { clickTab, forOneSheet, groupable, groupedSheetHost, SheetGroup } from './sheetGroup';
 import { MoveCopySheetDialog, UnhideSheetDialog } from './sheetTabs';
 import { DRAG_SCROLL_MS, dragScrollPt, dragStep } from './dragScroll';
 import { GlyphStore, ImageStore, pxPerPt, renderPage } from '@blueoffice/canvas-host';
@@ -63,6 +73,7 @@ import {
 } from '@blueoffice/i18n';
 import type {
   CellAt,
+  PageSetupInfo,
   TimelineInfo,
   SlicerInfo,
   BorderSpec,
@@ -109,6 +120,7 @@ import type {
   PivotSettings,
   PivotStyle,
   TableStyleEntry,
+  SheetEquations,
 } from '@blueoffice/platform';
 import {
   onTextScaleChange,
@@ -133,6 +145,7 @@ import {
   WRONG_PASSWORD,
   WRONG_PROTECTION_PASSWORD,
   mentionFields,
+  looksSigned,
   mimeFor,
   notifyMentions,
   openExtensions,
@@ -257,6 +270,7 @@ import {
   securityMessage,
   SmartArtDialog,
   smartArtPicturePicker,
+  type SmartArtPatch,
   type SmartArtPreviewLoader,
   SmartArtLivePreview,
   SmartArtPaneToggle,
@@ -267,11 +281,16 @@ import {
   smartArtDesignLabels,
   type SmartArtToolsApi,
   latestOnly,
+  ScreenClipDialog,
   SymbolPanel,
   IconPanel,
   insertSheetIcons,
+  notePrinted,
   PrintPanel,
+  todaySerial,
+  filePlace,
   type BackstagePageId,
+  type CheckTab,
   clipboardHistory,
   fromBase64,
   planOpen,
@@ -342,7 +361,7 @@ import {
   type SheetPasteChoice,
 } from './pasteOptions';
 import { AnalysisDialog } from './analysis';
-import { QuickAnalysis, RecommendedChartsDialog } from './quickAnalysis';
+import { QuickAnalysis, RecommendedChartsDialog, RecommendedPivotsDialog } from './quickAnalysis';
 import { AUTO_SUM_COMMANDS, AUTO_SUM_FUNCTIONS, AutoSumLink, autoSumCommand } from './autoSum';
 import { registerMapDatasets } from './mapDatasets';
 import {
@@ -398,7 +417,8 @@ import {
   timelineShowOf,
 } from './slicers';
 import { EditOptions, enterWay, getEditPrefs } from './editPrefs';
-import { PrintLayout } from './printLayout';
+import { PrintLayout, useSheetMargins } from './printLayout';
+import { gridLines, loadSnap, saveSnap } from './snap';
 import { SeparatorOptions } from './separatorOptions';
 import { SheetCheckDocumentDialog, type SheetGoTo } from './inspect';
 import { SheetShowChangesPane } from './showChanges';
@@ -493,12 +513,14 @@ import {
   SplitButton,
 } from './homeControls';
 import { VERTICAL_TEXT, shownRotation } from './orientation';
-import { PageSetupDialog, PrintPreviewDialog } from './pageSetup';
+import { areaText } from './hfCodes';
+import { PageSetupDialog, PrintPreviewDialog, parseAreas } from './pageSetup';
 import { rememberFunction } from './functionCategories';
 import {
   ACCOUNTING_CURRENCIES,
   accountingCode,
   CHART_FAMILIES,
+  HEADER_MARGINS,
   MARGIN_PRESETS,
   PAPER_PRESETS,
   ribbonButtons,
@@ -511,6 +533,9 @@ import { useObjectPick } from './objectPick';
 import { FontNameBox, FontSizeBox, useSheetFonts } from './fontBoxes';
 import { askTarget, GoToDialog, noTargetKey, PlacesBefore, rangesFormula } from './goTo';
 import { PageLayoutView } from './pageLayout';
+import { ApplyNamesDialog } from './namesApply';
+import { OutlineSettingsDialog } from './outlineSettings';
+import { withArea } from './printAreas';
 import { CreateNamesDialog, NameEditDialog, NameManagerDialog, absoluteRef } from './names';
 import { SeriesDialog } from './fillSeries';
 import {
@@ -583,6 +608,7 @@ import {
 } from './mergedSelection';
 import { asPercent, isPercentFormat, overtypedPercent, startsPercent } from './percentEntry';
 import { PeerSelections, usePeerBoxes } from './peers';
+import { pendingSteps } from './pendingSteps';
 import styles from './SheetEditor.module.css';
 
 /**
@@ -783,6 +809,8 @@ export interface SheetEditorState {
   objectsTurn: boolean;
   /** The only selected object takes text. */
   shapeTyping: boolean;
+  /** The only selected shape has an equation. */
+  shapeEquation: boolean;
   /** A group of objects is selected. */
   shapeGroup: boolean;
   /** The selected objects over the cells, by kind. */
@@ -939,6 +967,8 @@ interface EditState {
   sheet?: number;
   /** A percent sign came with the first digit. */
   percent?: boolean;
+  /** Began with the content of the cell: parts of it with fonts of their own keep them. */
+  opened?: boolean;
 }
 
 type DialogState =
@@ -968,6 +998,8 @@ type DialogState =
   | { kind: 'series'; firstIsDate: boolean }
   | { kind: 'defineName' }
   | { kind: 'createNames'; guess: { top: boolean; left: boolean } }
+  | { kind: 'applyNames' }
+  | { kind: 'outlineSettings' }
   | { kind: 'advancedFilter' }
   /** Dialogs of the Home tab with commands of their own (homeExtras.tsx). */
   | { kind: 'home'; open: HomeDialog }
@@ -981,7 +1013,7 @@ type DialogState =
   | { kind: 'tableRename' }
   | { kind: 'tableResize' }
   | { kind: 'tableTotals' }
-  | { kind: 'checkDocument'; tab?: 'accessibility' }
+  | { kind: 'checkDocument'; tab?: CheckTab }
   | { kind: 'stats'; stats: SheetStats }
   | { kind: 'dataTable' }
   | { kind: 'solver' }
@@ -999,7 +1031,8 @@ type DialogState =
   | { kind: 'printPreview' }
   | { kind: 'customViews' }
   | { kind: 'tempViews' }
-  | { kind: 'pivot' }
+  | { kind: 'pivot'; chart?: boolean }
+  | { kind: 'recommendedPivots' }
   | { kind: 'pivotField'; pivot: PivotInfo; field: number }
   | { kind: 'pivotValue'; pivot: PivotInfo; idx: number }
   | { kind: 'pivotOptions'; pivot: PivotInfo }
@@ -1074,12 +1107,18 @@ function SheetEditorInner({
   const [saveState] = useState(() => new SaveTarget(platform.window.leave));
   // Macro recorder (CORE-SCRIPT-002): it sees every sheet host call the editor makes.
   const [recorder] = useState(() => new ScriptRecorder('sheet'));
+  // Sheets selected together: edits of the one shown are made on all of them.
+  const [sheetGroup] = useState(() => new SheetGroup());
+  const grouped = useSyncExternalStore(sheetGroup.subscribe, sheetGroup.get);
   const host = useMemo(
     () =>
       platform.sheet
-        ? countSheetChanges(recordSheetHost(platform.sheet, recorder), saveState.changes)
+        ? groupedSheetHost(
+            countSheetChanges(recordSheetHost(platform.sheet, recorder), saveState.changes),
+            sheetGroup.get,
+          )
         : platform.sheet,
-    [platform.sheet, recorder, saveState],
+    [platform.sheet, recorder, saveState, sheetGroup],
   );
   const [, setRecorderTick] = useState(0);
   useEffect(() => recorder.subscribe(() => setRecorderTick((n) => n + 1)), [recorder]);
@@ -1123,11 +1162,15 @@ function SheetEditorInner({
   }, [selection]);
   const [scroll, setScroll] = useState({ x: 0, y: 0 });
   const [size, setSize] = useState({ w: 800, h: 500 });
-  const [content, setContent] = useState<{ w: number; h: number; sheet: number | null }>({
-    w: 2000,
-    h: 4000,
-    sheet: null,
-  });
+  /** Size of the sheet in points, with room for the view, and the `scale` it was worked out for. */
+  const [content, setContent] = useState<{
+    w: number;
+    h: number;
+    sheet: number | null;
+    scale: number;
+  }>({ w: 2000, h: 4000, sheet: null, scale: 0 });
+  /** The sheet whose own zoom is the one shown, as `loadSeq:sheet`. */
+  const [zoomed, setZoomed] = useState('');
   const [zoom, setZoom] = useState(1);
   const [edit, setEdit] = useState<EditState | null>(null);
   const [barText, setBarText] = useState('');
@@ -1153,6 +1196,8 @@ function SheetEditorInner({
   const [legacyNotice, setLegacyNotice] = useState(0);
   /** What the opened binary workbook has and is not shown; saving asks once. */
   const [lostNotice, setLostNotice] = useState<string[]>([]);
+  /** The opened file is signed: a change takes its signatures away. */
+  const [signedNotice, setSignedNotice] = useState(false);
   const [lostAsk, setLostAsk] = useState(false);
   const [stats, setStats] = useState<(RangeStats & { key: string }) | null>(null);
   /** Split panes of the grid (View › Window › Split); a view of this window only. */
@@ -1284,6 +1329,8 @@ function SheetEditorInner({
   /** Selected SmartArt diagram, its anchors and on-screen box (px) (CORE-SMART-005). */
   const [smartArt, setSmartArt] = useState<number | null>(null);
   const [smartInfo, setSmartInfo] = useState<SheetSmartArtInfo | null>(null);
+  /** Steps on the diagram the engine has not answered yet: `smartInfo` is ahead of it. */
+  const smartSteps = useMemo(() => pendingSteps(), []);
   /** Selected pictures, shapes, groups and charts; they belong to one sheet of one opened file. */
   const [shapeAt, setShapeAt] = useState<{ key: string; list: number[] } | null>(null);
   const shapeKey = `${loadSeq}:${sheet}`;
@@ -1368,6 +1415,10 @@ function SheetEditorInner({
   const [notesLink] = useState(() => new NotesLink());
   /** Symbol picker panel (insert into the cell being edited, else the active cell). */
   const [symbolsOpen, setSymbolsOpen] = useState(false);
+  /** The equation box is open for these equations. */
+  const [equationBox, setEquationBox] = useState<EquationBox | null>(null);
+  /** The window or screen a part of is being picked from. */
+  const [screenClip, setScreenClip] = useState<Uint8Array | null>(null);
   const [iconsOpen, setIconsOpen] = useState(false);
   /** Clipboard history panel (Edit group launcher). */
   const [clipPanel, setClipPanel] = useState(false);
@@ -1514,6 +1565,18 @@ function SheetEditorInner({
     [t],
   );
 
+  /** Where a sheet is scrolled to, maybe past its used cells: there is room for the view there. */
+  const room = useRef<{ sheet: number; x: number; y: number } | null>(null);
+  const makeRoom = useCallback(
+    (to: number, at: { x: number; y: number }) => {
+      room.current = { sheet: to, ...at };
+      // Another sheet has a zoom of its own: its room is made once it is shown.
+      const [w, h] = [at.x + size.w / scale, at.y + size.h / scale];
+      setContent((c) => ({ ...c, w: Math.max(c.w, w), h: Math.max(c.h, h) }));
+    },
+    [size, scale],
+  );
+
   const {
     enter: enterSheet,
     opened: openedPlaces,
@@ -1528,17 +1591,22 @@ function SheetEditorInner({
     scroll,
     scale,
     scroller: scrollerRef,
-    laidOut: content.sheet,
+    // A place in points is a place in pixels once the sheet has its zoom.
+    laidOut:
+      content.scale === scale && (loadSeq === 0 || zoomed === `${loadSeq}:${sheet}`)
+        ? content.sheet
+        : null,
+    makeRoom,
   });
   /** The workbook as a file, with the places its sheets are at. */
   const fileBytes = useCallback(
     async (format: Parameters<SheetHost['save']>[0]) => {
       if (!host) throw new Error('no workbook');
-      await storePlaces().catch(() => {});
+      await storePlaces(sheetGroup.get()).catch(() => {});
       saveState.writing();
       return host.save(format, sheet);
     },
-    [host, sheet, storePlaces, saveState],
+    [host, sheet, sheetGroup, storePlaces, saveState],
   );
 
   // ------------------------------------------------------------- loading
@@ -1551,10 +1619,12 @@ function SheetEditorInner({
       setInfo(wb);
       setLegacyNotice(wb.legacyConverted ?? 0);
       setLostNotice(wb.lost ?? []);
+      setSignedNotice(false);
       setLostAsk(!!wb.lost?.length);
       setFileName(name);
       // Its size is that of the workbook before.
       setContent((c) => ({ ...c, sheet: null }));
+      sheetGroup.open(places?.group ?? []);
       const first = openedPlaces(wb, places);
       setSheet(first.sheet);
       setSelection(first.selection);
@@ -1569,7 +1639,7 @@ function SheetEditorInner({
       setStatus('');
       platform.window.setTitle(`${name} — ${t('app.sheet')}`);
     },
-    [platform, t, cellImages, copied, openedPlaces, saveState],
+    [platform, t, cellImages, copied, openedPlaces, saveState, sheetGroup],
   );
 
   /**
@@ -1626,6 +1696,7 @@ function SheetEditorInner({
           if (isShown) {
             saveState.reset(false);
             saveState.file.opened(fromTemplate ? null : f.path);
+            setSignedNotice(!fromTemplate && looksSigned(f.bytes));
           }
           if (fromTemplate) {
             setFileName(shown);
@@ -1705,8 +1776,6 @@ function SheetEditorInner({
     return () => ro.disconnect();
   }, []);
 
-  /** Room for cells gone to past the used ones, in points. */
-  const room = useRef<{ sheet: number; w: number; h: number } | null>(null);
   useEffect(() => {
     if (!host || !info) return;
     void host
@@ -1717,10 +1786,12 @@ function SheetEditorInner({
         setContent((c) => {
           // A view past the used cells stays where it is.
           const seen = el && c.sheet === sheet;
+          const [vw, vh] = el ? [el.clientWidth / scale, el.clientHeight / scale] : [0, 0];
           return {
-            w: Math.max(w, more?.w ?? 0, seen ? (scrolledX(el) + el.clientWidth) / scale : 0),
-            h: Math.max(h, more?.h ?? 0, seen ? (el.scrollTop + el.clientHeight) / scale : 0),
+            w: Math.max(w, more ? more.x + vw : 0, seen ? scrolledX(el) / scale + vw : 0),
+            h: Math.max(h, more ? more.y + vh : 0, seen ? el.scrollTop / scale + vh : 0),
             sheet,
+            scale,
           };
         });
       })
@@ -2054,12 +2125,13 @@ function SheetEditorInner({
         c1: Math.min(r.c1, lastCol),
       }))
       .filter((r) => r.r1 >= r.r0 && r.c1 >= r.c0);
+    const active: [number, number] = [selection.active.row, selection.active.col];
     let cancelled = false;
     const timer = setTimeout(
       () => {
         void (
           ranges.length
-            ? host.exec<RangeStats>({ cmd: 'rangeStats', sheet, ranges })
+            ? host.exec<RangeStats>({ cmd: 'rangeStats', sheet, ranges, active })
             : Promise.resolve<RangeStats>(NO_STATS)
         )
           .then((st) => !cancelled && st && setStats({ ...st, key }))
@@ -2167,13 +2239,13 @@ function SheetEditorInner({
       }
       const r = await host.rangeRect(view, a.from[0], a.from[1], a.to[0] - 1, a.to[1] - 1);
       if (cancelled) return;
-      setSmartInfo(a);
+      setSmartInfo((s) => (smartSteps.waiting() && s?.index === a.index ? s : a));
       setSmartBox(px(r));
     })().catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [host, smartArt, sheet, view, px, revision]);
+  }, [host, smartArt, sheet, view, px, revision, smartSteps]);
 
   // The pivot table a selected pivot chart plots: its fields get filter buttons on the chart.
   const [chartPivotLoaded, setChartPivotLoaded] = useState<{
@@ -2340,6 +2412,8 @@ function SheetEditorInner({
     }
     // A selected shape takes the text typed.
     if (shapeText.current?.focus()) return;
+    // An equation with the caret in it.
+    if (focusMath()) return;
     // Right away, so keys typed straight after (Name Box Enter, a click) reach the
     // grid even when animation frames are delayed (background tab); again on the
     // next frame for an input that is only rendered by this update.
@@ -2347,7 +2421,8 @@ function SheetEditorInner({
     requestAnimationFrame(() => {
       // Another text box was clicked meanwhile: what is typed goes there.
       if (document.activeElement === barRef.current) return;
-      if (!shapeText.current?.focus()) inputRef.current?.focus({ preventScroll: true });
+      if (!shapeText.current?.focus() && !focusMath())
+        inputRef.current?.focus({ preventScroll: true });
     });
   }, []);
 
@@ -2405,6 +2480,45 @@ function SheetEditorInner({
     [host, refreshInfo, fail],
   );
 
+  /** Puts a picture at a cell of the sheet shown, in its own size. */
+  const putPicture = useCallback(
+    (bytes: Uint8Array, { row, col }: CellPos) => {
+      void exec<{ index: number }>({
+        cmd: 'putDrawing',
+        sheet,
+        rect: [0, 0, 0, 0],
+        cell: [row, col],
+        image: toBase64(bytes),
+        name: t('sheetEditor.shapeTools.picture'),
+      }).then((r) => {
+        if (r) selectShapes([r.index]);
+      });
+    },
+    [exec, selectShapes, sheet, t],
+  );
+  /** Puts an equation at the active cell. */
+  const putEquation = useCallback(
+    (text: string, latex = false) => {
+      const { row, col } = selection.active;
+      void exec<{ index: number }>({
+        cmd: 'insertEquation',
+        sheet,
+        cell: [row, col],
+        text,
+        latex,
+        name: t('sheetEditor.shapeTools.textBox'),
+      }).then((r) => {
+        if (r) selectShapes([r.index]);
+      });
+    },
+    [exec, selectShapes, selection.active, sheet, t],
+  );
+  /** The equation box for a new equation. */
+  const openEquationBox = useCallback(async () => {
+    const equations = await exec<SheetEquations>({ cmd: 'equation', sheet }, false);
+    if (equations) setEquationBox({ sheet, index: null, equations });
+  }, [exec, sheet]);
+
   /** Shows sheet `i` with its own selection. */
   const goSheet = useCallback(
     (i: number) => {
@@ -2414,8 +2528,27 @@ function SheetEditorInner({
     },
     [enterSheet, clearShape],
   );
+  // Another set of sheets, or a sheet outside the group shown: the group ends.
+  const tabNames = info?.sheets.map((s) => `${s.hidden ? '-' : '+'}${s.name}`).join('\n');
+  useEffect(() => sheetGroup.restart(), [sheetGroup, tabNames]);
+  useEffect(() => {
+    if (!sheetGroup.get().includes(sheet)) sheetGroup.set([]);
+  }, [sheetGroup, sheet]);
   /** Moves sheet `from`, or puts a copy of it, before sheet `before`. */
   const placeSheet = (from: number, before: number, copy: boolean) => {
+    const all = sheetGroup.get();
+    if (all.length > 1 && all.includes(from)) {
+      // Those selected with it go along; the one shown is shown there.
+      void exec<{ sheets: number[] }>({
+        cmd: 'arrangeSheets',
+        sheets: [...all],
+        before,
+        copy,
+      }).then((r) => {
+        if (r) goSheet(r.sheets[all.indexOf(from)] ?? before);
+      });
+      return;
+    }
     const to = !copy && before > from ? before - 1 : before;
     if (!copy && to === from) return;
     void exec(copy ? { cmd: 'copySheet', sheet: from, to } : { cmd: 'moveSheet', from, to }).then(
@@ -2425,6 +2558,8 @@ function SheetEditorInner({
     );
   };
 
+  const [snap, setSnap] = useState(loadSnap);
+  useEffect(() => saveSnap(snap), [snap]);
   const shapeSel = useShapeSelection({
     host: host ?? null,
     sheet,
@@ -2436,6 +2571,8 @@ function SheetEditorInner({
     exec,
     label: t('sheetEditor.shape'),
     chartLabel: (i) => t('sheetEditor.objects.chart', { n: i + 1 }),
+    snap,
+    lines: () => (grid ? gridLines(grid.g) : null),
   });
   const objectPick = useObjectPick({
     host: host ?? null,
@@ -2444,8 +2581,69 @@ function SheetEditorInner({
     scale,
     onSelect: selectShapes,
   });
+  /** Keys pressed since a click, until it is known what it selects and whether that takes text. */
+  const shapeKeys = useRef<readonly HeldKey[] | null>(null);
+  const playShapeKeys = useCallback(
+    (target: () => HTMLTextAreaElement | null) => {
+      const keys = shapeKeys.current;
+      shapeKeys.current = null;
+      if (keys && opening.done(keys)) playKeys(target, keys);
+    },
+    [opening],
+  );
+  const holdShapeKeys = () => {
+    if (shapeKeys.current) return;
+    const keys = opening.begin();
+    shapeKeys.current = keys;
+    // Never without a keyboard, whatever the engine does.
+    if (keys)
+      window.setTimeout(() => {
+        if (shapeKeys.current === keys) playShapeKeys(editInput);
+      }, 3000);
+  };
+  const textless = picks.length !== 1 || (shapeSel.objects.length === 1 && !shapeSel.takesText);
+  useEffect(() => {
+    if (textless) playShapeKeys(editInput);
+  }, [textless, picks, playShapeKeys, editInput]);
+  // A click that selected no other object, once its selection is shown.
+  const [clicked, setClicked] = useState(0);
+  useEffect(() => {
+    if (clicked) playShapeKeys(() => shapeText.current?.box() ?? editInput());
+  }, [clicked, playShapeKeys, editInput]);
   const { on: pickingObjects, set: setPickingObjects } = objectPick;
   const shapeTyping = shapeSel.takesText;
+  const shapeEquation = shapeSel.objects.length === 1 && !!shapeSel.objects[0]?.equation;
+  const equation = useEquationInPlace({
+    host: host ?? null,
+    sheet,
+    selected: shapeEquation ? shape : null,
+    refresh: refreshInfo,
+    fail,
+    onGone: clearShape,
+  });
+  const { enter: enterMath, run: runMath, query: queryMath, inText: mathInText } = equation;
+  const { latex: mathLatex, setLatex: setMathLatex } = equation;
+  const mathShown = equation.shown?.math;
+  const [equationLink] = useState(() => new EquationLink());
+  useEffect(
+    () =>
+      equationLink.follow({
+        run: runMath,
+        query: queryMath,
+        inText: mathInText,
+        after: focusInput,
+      }),
+    [equationLink, runMath, queryMath, mathInText, focusInput],
+  );
+  /** Puts the caret into the equation of an object; the box takes what the caret cannot. */
+  const enterEquation = useCallback(
+    async (index: number, at?: [number, number]) => {
+      const r = await enterMath(index, at);
+      if (r?.error !== 'mathUnsupported' || !host) return;
+      setEquationBox(await shapeEquations(host, sheet, index));
+    },
+    [enterMath, host, sheet],
+  );
   const shapeTextShown = shape !== null && shapeTyping && !!shapeSel.box;
   // The text box of a shape goes away with its selection, or when an object without text (a
   // picture) is selected instead: the grid has the keyboard again.
@@ -2468,6 +2666,7 @@ function SheetEditorInner({
   const [shapeAlt, setShapeAlt] = useState(false);
   const [shapePictures] = useState(() => new PictureActionsHub());
   const [wordArtHub] = useState(() => new WordArtHub());
+  const [drawHub] = useState(() => new SheetDrawHub());
   /** Page Layout › Selection Pane. */
   const [objectsOpen, setObjectsOpen] = useState(false);
   /** Charts, pictures or shapes may be over the cells: only the engine knows what is hit. */
@@ -2633,12 +2832,13 @@ function SheetEditorInner({
 
   // The dialog of diagrams: layout thumbnails from the engine, node pictures from a file.
   const loadSmartArtPreviews = useCallback<SmartArtPreviewLoader>(
-    async (colors, style) =>
+    async (colors, style, one) =>
       (
         await host?.exec<{ previews: SmartArtPreview[] }>({
           cmd: 'smartArtPreviews',
           colors,
           style,
+          ...one,
         })
       )?.previews ?? [],
     [host],
@@ -2659,13 +2859,35 @@ function SheetEditorInner({
     if (smartKey === null) setSmartPane(false);
   }
   const latestPreview = useMemo(() => latestOnly(), []);
+  /** One step on the selected diagram. Its outline is then the engine's answer to the last step:
+   * one read for the step before may still be on its way. */
+  const changeSmartArt = useCallback(
+    async (patch: SmartArtPatch) => {
+      if (smartArt === null) return false;
+      smartSteps.begin();
+      const r = await exec<{ index: number; smartArt: SheetSmartArtInfo }>({
+        cmd: 'setSmartArt',
+        sheet,
+        index: smartArt,
+        ...patch,
+      });
+      const last = smartSteps.end();
+      if (r && last) setSmartInfo((s) => (s?.index === r.index ? r.smartArt : s));
+      return r !== null;
+    },
+    [exec, sheet, smartArt, smartSteps],
+  );
   const smartApi = useMemo<SmartArtToolsApi>(
     () => ({
       state: () => (smartArt !== null ? smartInfo : null),
       node: () => smartNode,
       setNode: setSmartNode,
       apply: async (patch) => {
-        if (smartArt !== null) await exec({ cmd: 'setSmartArt', sheet, index: smartArt, ...patch });
+        if (smartArt === null) return;
+        // The outline shows the change at once: the text pane opened now, or the next action,
+        // must not start from the one before it.
+        setSmartInfo((s) => s && { ...s, ...patch });
+        if (!(await changeSmartArt(patch))) setSmartInfo(smartInfo);
       },
       toShapes: async () => {
         if (smartArt === null) return;
@@ -2685,6 +2907,7 @@ function SheetEditorInner({
           host
             .exec<{ previews: SmartArtPreview[] }>({
               cmd: 'smartArtPreviews',
+              layout,
               items: smartInfo.items,
               colors: patch.colors ?? smartInfo.colors,
               style: patch.style ?? smartInfo.style,
@@ -2705,6 +2928,7 @@ function SheetEditorInner({
       smartPane,
       sheet,
       exec,
+      changeSmartArt,
       host,
       loadSmartArtPreviews,
       latestPreview,
@@ -2760,6 +2984,7 @@ function SheetEditorInner({
     loadKey: loadSeq,
     zoom,
     setZoom,
+    onZoomed: setZoomed,
     exec,
   });
   const {
@@ -2857,14 +3082,12 @@ function SheetEditorInner({
         setExtra(rest.map((r) => ({ r0: r.r0, c0: r.c0, r1: r.r1, c1: r.c1 })));
         clearShape();
         if (!at) return;
-        const [w, h] = [at.x + shown.w, at.y + shown.h];
-        room.current = { sheet: to, w, h };
-        setContent((c) => ({ ...c, w: Math.max(c.w, w), h: Math.max(c.h, h) }));
+        makeRoom(to, at);
         scrollSheet(to, at);
       });
       if (keys) playKeys(editInput, keys);
     },
-    [info, size, scale, placeFor, scrollSheet, clearShape, opening, editInput],
+    [info, size, scale, placeFor, makeRoom, scrollSheet, clearShape, opening, editInput],
   );
   // They change with the selection and the scroll position; the commands are built once.
   const [gridLink] = useState(() => new GridLink());
@@ -2943,6 +3166,7 @@ function SheetEditorInner({
 
   const hasThreads = (info?.threads ?? 0) > 0;
   const hasLinks = (info?.links ?? 0) > 0;
+  const hasNames = (info?.names ?? 0) > 0;
   const [threadsRev, setThreadsRev] = useState(0);
   const hasBook = !!info;
   useEffect(() => {
@@ -3176,6 +3400,13 @@ function SheetEditorInner({
               { cmd: 'format', sheet: target, range: at, patch: { numFmt: e.numFmt } },
             ],
           });
+        } else if (e.opened) {
+          await host.exec({
+            cmd: 'setInputs',
+            sheet: target,
+            cells: [[e.pos.row, e.pos.col, e.text]],
+            edited: true,
+          });
         } else {
           await host.setInputs(target, [[e.pos.row, e.pos.col, e.text]]);
         }
@@ -3262,7 +3493,7 @@ function SheetEditorInner({
       const inBar = !!barRef.current && document.activeElement === barRef.current;
       if (!inBar) lastInput.current = 'cell';
       const open = (text: string) => {
-        setEdit({ pos, text, inPlace, sheet });
+        setEdit({ pos, text, inPlace, sheet, opened: initial === undefined });
         setBarText(text);
         if (!inBar) focusInput();
         putEditText(text, text.length);
@@ -3672,7 +3903,21 @@ function SheetEditorInner({
       if (!whole) setStatus(t('sheetEditor.copiedPart'));
       else setStatus(cut ? t('sheetEditor.cutDone') : t('sheetEditor.copied'));
     },
-    [host, selection, extra, sheet, platform, t, picks, exec, clearShape, copied, fail, fileName, cuts],
+    [
+      host,
+      selection,
+      extra,
+      sheet,
+      platform,
+      t,
+      picks,
+      exec,
+      clearShape,
+      copied,
+      fail,
+      fileName,
+      cuts,
+    ],
   );
   const copy = useCallback((cut: boolean) => copied.track(copyNow(cut)), [copied, copyNow]);
 
@@ -4107,15 +4352,6 @@ function SheetEditorInner({
     document.querySelector<HTMLElement>(`[data-testid="${testId}"]`)?.focus();
   }, []);
 
-  /** Column (or row) span of the selection when it covers whole columns (rows). */
-  const axisSpan = useCallback(
-    (rows: boolean): [number, number] => {
-      const r = rangeOf(selection);
-      return rows ? [r.r0, r.r1] : [r.c0, r.c1];
-    },
-    [selection],
-  );
-
   const anchorOf = (id: string): { x: number; y: number } => {
     const el = document.querySelector(`[data-command="${id}"]`);
     const b = el?.getBoundingClientRect();
@@ -4143,6 +4379,7 @@ function SheetEditorInner({
     {
       name: saveName(fileName.replace(/\.[^.]+$/, ''), info?.variant, 'xlsx'),
       changed: () => saveState.changes.changed,
+      version: () => saveState.changes.now,
       bytes: async () => {
         if (!host) throw new Error('no workbook');
         return host.save('xlsx', sheet);
@@ -4259,7 +4496,8 @@ function SheetEditorInner({
   }, [loadSeq, windowReveal]);
   const statusBar = useStatusBarPrefs(platform.shell, 'sheet');
   const accessibility = useAccessibilityState({
-    check: async () => host?.exec<InspectReport>({ cmd: 'inspect' }) ?? null,
+    check: async () =>
+      host?.exec<InspectReport>({ cmd: 'inspect', accessibilityOnly: true }) ?? null,
     revision,
     document: loadSeq,
     enabled: !!info && statusBar.shown('accessibility'),
@@ -4335,7 +4573,13 @@ function SheetEditorInner({
         isEnabled: (s: SheetEditorState) => boolean;
         isChecked: (s: SheetEditorState) => boolean;
       }> = {},
-    ) => reg.register({ id, run: (st) => guard(st, run), ...extra });
+    ) =>
+      reg.register({
+        id,
+        run: (st) => guard(st, run),
+        ...extra,
+        ...(grouped.length > 1 && forOneSheet(id) && { isEnabled: () => false }),
+      });
     const open = (d: DialogState) => async () => setDialog(d);
     const popup = (kind: string, id: string) => async () => setMenu({ kind, ...anchorOf(id) });
 
@@ -4503,8 +4747,12 @@ function SheetEditorInner({
       has,
     );
     add('file.exportPdfOptions', async () => setPdfOptions(true), has);
-    const printNow = async (s: SheetEditorState) =>
-      platform.print.printPdf(await s.host.exportPdf(), baseName());
+    const printNow = async (s: SheetEditorState) => {
+      await platform.print.printPdf(await s.host.exportPdf(), baseName());
+      notePrinted({
+        save: (props) => s.host.exec<DocProperties>({ cmd: 'setDocProperties', props }),
+      });
+    };
     // The print panel (sheets, selection, titles, gridlines, pages per sheet, preview).
     add(
       'file.print',
@@ -4932,40 +5180,16 @@ function SheetEditorInner({
     };
     add('cells.colWidth', sizeDialog(false));
     add('cells.rowHeight', sizeDialog(true));
-    const axis = (rows: boolean) => {
-      const [first, last] = axisSpan(rows);
-      return { rows, first, last };
-    };
-    add('cells.autofitCol', (s) => exec({ cmd: 'autofit', sheet: s.sheet, ...axis(false) }));
-    add('cells.autofitRow', (s) => exec({ cmd: 'autofit', sheet: s.sheet, ...axis(true) }));
-    add('cells.hideRows', (s) =>
-      exec({ cmd: 'hide', sheet: s.sheet, ...axis(true), hidden: true }),
+    const hide = (rows: boolean, hidden: boolean) => (s: SheetEditorState) =>
+      onAllRanges((r) => hideLines(s.sheet, r, rows, hidden));
+    add('cells.autofitCol', (s) => onAllRanges((r) => fitColumns(s.sheet, r)));
+    add('cells.autofitRow', (s) =>
+      onAllRanges((r) => ({ cmd: 'autofit', sheet: s.sheet, rows: true, first: r.r0, last: r.r1 })),
     );
-    add('cells.unhideRows', (s) => {
-      const [a, b] = axisSpan(true);
-      return exec({
-        cmd: 'hide',
-        sheet: s.sheet,
-        rows: true,
-        first: Math.max(0, a - 1),
-        last: b + 1,
-        hidden: false,
-      });
-    });
-    add('cells.hideCols', (s) =>
-      exec({ cmd: 'hide', sheet: s.sheet, ...axis(false), hidden: true }),
-    );
-    add('cells.unhideCols', (s) => {
-      const [a, b] = axisSpan(false);
-      return exec({
-        cmd: 'hide',
-        sheet: s.sheet,
-        rows: false,
-        first: Math.max(0, a - 1),
-        last: b + 1,
-        hidden: false,
-      });
-    });
+    add('cells.hideRows', hide(true, true));
+    add('cells.unhideRows', hide(true, false));
+    add('cells.hideCols', hide(false, true));
+    add('cells.unhideCols', hide(false, false));
 
     // Sheets
     // A new sheet goes after the active one (+ button), or before it (Shift+F11), as one
@@ -5001,11 +5225,25 @@ function SheetEditorInner({
     add(
       'sheet.delete',
       async (s) => {
-        await s.host.deleteSheet(s.sheet);
-        setSheet(Math.max(0, s.sheet - 1));
+        const all = sheetGroup.get();
+        if (all.length < 2) {
+          await s.host.deleteSheet(s.sheet);
+          setSheet(Math.max(0, s.sheet - 1));
+        } else {
+          const { history } = await s.host.exec<{ history: number }>({ cmd: 'historyLen' });
+          // From the last one: the places of the others stay.
+          for (const i of [...all].sort((a, b) => b - a)) await s.host.deleteSheet(i);
+          await s.host.exec({ cmd: 'mergeHistory', since: history });
+          setSheet(Math.max(0, Math.min(...all) - 1));
+        }
         await refreshInfo();
       },
-      { isEnabled: () => (info?.sheets.length ?? 0) > 1 },
+      {
+        // A sheet with a tab has to stay.
+        isEnabled: () =>
+          (info?.sheets.length ?? 0) > 1 &&
+          grouped.length < (info?.sheets.filter((x) => !x.hidden).length ?? 0),
+      },
     );
     // WCAG 2.5.7: reorder sheets without dragging their tabs.
     const moveSheet = (by: -1 | 1) => async (s: SheetEditorState) => {
@@ -5023,14 +5261,30 @@ function SheetEditorInner({
       'sheet.hide',
       async (s) => {
         const sheets = info?.sheets ?? [];
-        const next = sheets.findIndex((x, i) => i > s.sheet && !x.hidden);
-        const r = await exec({ cmd: 'setSheetHidden', sheet: s.sheet, hidden: true });
+        const all = sheetGroup.get().length > 1 ? sheetGroup.get() : [s.sheet];
+        const stays = (i: number) => !sheets[i]?.hidden && !all.includes(i);
+        const next = sheets.findIndex((_, i) => i > s.sheet && stays(i));
+        const r = await exec({
+          cmd: 'batch',
+          cmds: all.map((i) => ({ cmd: 'setSheetHidden', sheet: i, hidden: true })),
+        });
         if (r === null) return;
-        const back = sheets.findLastIndex((x, i) => i < s.sheet && !x.hidden);
+        const back = sheets.findLastIndex((_, i) => i < s.sheet && stays(i));
         goSheet(next >= 0 ? next : Math.max(0, back));
       },
-      { isEnabled: () => (info?.sheets.filter((x) => !x.hidden).length ?? 0) > 1 },
+      {
+        isEnabled: () =>
+          (info?.sheets.filter((x) => !x.hidden).length ?? 0) > Math.max(1, grouped.length),
+      },
     );
+    // Sheets selected together (`sheetGroup.ts`).
+    const tabs = groupable(info?.sheets ?? []);
+    add('sheet.selectAll', async () => sheetGroup.set(tabs), {
+      isEnabled: () => tabs.length > 1 && grouped.length < tabs.length,
+    });
+    if (grouped.length > 1) add('sheet.ungroup', async () => sheetGroup.set([]));
+    // The macros of the file, only read (CORE-VBA-002).
+    if (info?.macros) add('sheet.viewCode', async () => showMacros());
     add('sheet.unhide', open({ kind: 'unhideSheet' }), {
       isEnabled: () => info?.sheets.some((x) => x.hidden) ?? false,
     });
@@ -5272,8 +5526,56 @@ function SheetEditorInner({
       { isEnabled: (s) => s.smartArt !== null },
     );
     add('insert.symbol', async () => setSymbolsOpen(true), has);
+    // Hand drawing (Draw tab, Review › Hide Ink).
+    for (const id of SHEET_DRAW_COMMANDS) add(id, () => drawHub.run(id), has);
+    add(
+      'insert.equation',
+      async (s) => {
+        // An empty one with the caret in it.
+        const { row, col } = s.selection.active;
+        const r = await exec<{ index: number }>({
+          cmd: 'insertEquation',
+          sheet: s.sheet,
+          cell: [row, col],
+          text: '',
+          blank: true,
+          name: t('sheetEditor.shapeTools.textBox'),
+        });
+        if (!r) return;
+        selectShapes([r.index]);
+        await enterEquation(r.index);
+      },
+      has,
+    );
+    add('equation.dialog', openEquationBox, has);
+    registerEquationCommands(reg, equationLink.run, {
+      latex: setMathLatex,
+      inText: equationLink.inText,
+      after: equationLink.after,
+    });
+    add(
+      'equation.edit',
+      async (s) => {
+        if (s.shape !== null) await enterEquation(s.shape);
+      },
+      { isEnabled: (s) => s.shapeEquation },
+    );
+    // A window or screen picked in the system's own picker, whole or a part of it.
+    const capture = platform.shell.captureScreen?.bind(platform.shell);
+    if (capture) {
+      add(
+        'insert.screenshot',
+        async (s) => {
+          const png = await capture();
+          if (png) putPicture(png, s.selection.active);
+        },
+        has,
+      );
+      add('insert.screenClipping', async () => setScreenClip(await capture()), has);
+    }
     add('insert.icon', async () => setIconsOpen(true), has);
     add('insert.pivot', open({ kind: 'pivot' }), has);
+    add('insert.pivotRecommended', open({ kind: 'recommendedPivots' }), has);
     add(
       'insert.link',
       async (s) => {
@@ -5403,6 +5705,12 @@ function SheetEditorInner({
             await exec({ cmd: 'drawingOrder', sheet: s.sheet, kind: d.kind, index: d.index, to });
         },
         { isEnabled: (s) => selectedDrawing(s) !== null },
+      );
+    for (const part of ['grid', 'shape'] as const)
+      add(
+        part === 'grid' ? 'arrange.snapGrid' : 'arrange.snapShape',
+        async () => setSnap((v) => ({ ...v, [part]: !v[part] })),
+        { isEnabled: has.isEnabled, isChecked: () => snap[part] },
       );
     // Several objects: aligned, grouped, turned.
     const objects = (
@@ -5739,7 +6047,11 @@ function SheetEditorInner({
     add(
       'pivot.chart',
       async (s) => {
-        if (s.pivot === null) return;
+        // Outside a report: a new one is made first.
+        if (s.pivot === null) {
+          setDialog({ kind: 'pivot', chart: true });
+          return;
+        }
         const done = await exec<{ index: number }>({
           cmd: 'pivotChart',
           sheet: s.sheet,
@@ -5750,7 +6062,7 @@ function SheetEditorInner({
           setStatus(t('sheetEditor.pivot.chartInserted'));
         }
       },
-      inPivot,
+      has,
     );
     add(
       'pivot.calculatedItem',
@@ -5983,6 +6295,14 @@ function SheetEditorInner({
       },
       { isEnabled: (s) => !!s.table?.query },
     );
+    add(
+      'data.refresh',
+      async (s) => {
+        if (s.table?.query) await queryRefresh([s.table.query]);
+      },
+      { isEnabled: (s) => !!s.table?.query },
+    );
+    add('data.outlineSettings', open({ kind: 'outlineSettings' }), has);
     add('data.refreshAll', () => queryRefresh(), { shortcut: 'Ctrl+Alt+F5' });
     add('data.editLinks', open({ kind: 'editLinks' }), { isEnabled: () => hasLinks });
     add('data.modelTables', () => openModel('tables'));
@@ -6111,7 +6431,17 @@ function SheetEditorInner({
     add('page.printTitles', open({ kind: 'pageSetup', tab: 'sheet' }), has);
     // The choices of the Margins, Orientation and Size menus.
     for (const [id, margins] of Object.entries(MARGIN_PRESETS))
-      add(`page.${id}`, (s) => exec({ cmd: 'setPageSetup', sheet: s.sheet, margins }), has);
+      add(
+        `page.${id}`,
+        (s) =>
+          exec({
+            cmd: 'setPageSetup',
+            sheet: s.sheet,
+            margins,
+            hfMargins: HEADER_MARGINS[id],
+          }),
+        has,
+      );
     for (const orientation of ['portrait', 'landscape'] as const)
       add(
         `page.${orientation}`,
@@ -6123,6 +6453,18 @@ function SheetEditorInner({
     add('page.setPrintArea', (s) =>
       exec({ cmd: 'setPageSetup', sheet: s.sheet, printArea: rng(s) }),
     );
+    // Offered as soon as there is an area the selection does not touch.
+    add(
+      'page.addPrintArea',
+      async (s) => {
+        const p = await s.host.exec<PageSetupInfo>({ cmd: 'pageSetup', sheet: s.sheet });
+        const areas = withArea(parseAreas(areaText(p.printArea)) ?? [], rng(s));
+        if (areas) await exec({ cmd: 'setPageSetup', sheet: s.sheet, printAreas: areas });
+        else setStatus(t('sheetRibbon.areaTaken'));
+      },
+      has,
+    );
+    add('page.morePaper', open({ kind: 'pageSetup' }), has);
     add('page.clearPrintArea', (s) =>
       exec({ cmd: 'setPageSetup', sheet: s.sheet, printArea: null }),
     );
@@ -6299,6 +6641,9 @@ function SheetEditorInner({
     // Defined names.
     add('formulas.nameManager', open({ kind: 'nameManager' }), { shortcut: 'Ctrl+F3', ...has });
     add('formulas.defineName', open({ kind: 'defineName' }), has);
+    add('formulas.applyNames', open({ kind: 'applyNames' }), {
+      isEnabled: (s) => s.hasWorkbook && hasNames,
+    });
     add(
       'formulas.createFromSelection',
       async (s) => {
@@ -6344,7 +6689,11 @@ function SheetEditorInner({
       });
     return reg;
   }, [
+    grouped.length,
+    putPicture,
+    sheetGroup,
     openFileScreen,
+    snap,
     i18n,
     gridLink,
     findMemory,
@@ -6361,6 +6710,7 @@ function SheetEditorInner({
     shapePane,
     shapePictures,
     wordArtHub,
+    drawHub,
     barShown,
     clearShape,
     deleting,
@@ -6395,6 +6745,11 @@ function SheetEditorInner({
     setAuditDialog,
     setWatchOpen,
     hasLinks,
+    hasNames,
+    enterEquation,
+    equationLink,
+    openEquationBox,
+    setMathLatex,
     hasThreads,
     auditTraces,
     watchOpen,
@@ -6419,7 +6774,7 @@ function SheetEditorInner({
     setPickingObjects,
     painter,
     summary,
-    axisSpan,
+    onAllRanges,
     pivotLabels,
     pivotPanel,
     commentsOpen,
@@ -6545,6 +6900,7 @@ function SheetEditorInner({
             picks,
             objectsTurn,
             shapeTyping,
+            shapeEquation,
             shapeGroup,
             shapeKinds,
             pivot: activePivot?.index ?? null,
@@ -6573,6 +6929,7 @@ function SheetEditorInner({
       picks,
       objectsTurn,
       shapeTyping,
+      shapeEquation,
       shapeGroup,
       shapeKinds,
       activePivot?.index,
@@ -6624,6 +6981,19 @@ function SheetEditorInner({
     leaving.use(leave.mayLeave, leave.close);
   });
   const closeBackstage = useCallback(() => setBackstage(false), []);
+  const openPageSetup = () => {
+    closeBackstage();
+    setDialog({ kind: 'pageSetup' });
+  };
+  const place = useMemo(
+    () =>
+      filePlace(
+        platform,
+        () => saveState.file.place,
+        () => saveState.file.size,
+      ),
+    [platform, saveState],
+  );
   const backstageCommands = useMemo(
     () => ({
       has: (id: string) => registry.has(id),
@@ -6642,6 +7012,21 @@ function SheetEditorInner({
   );
 
   // ------------------------------------------------------------- input
+
+  /** File › New: a workbook of its own, made by the engine. */
+  const startFromTemplate = async (id: string, name: string) => {
+    if (!host || !(await leaving.ask())) return;
+    const lang = i18n.language;
+    const made = await host.exec<{ file: string }>({
+      cmd: 'template',
+      id,
+      lang,
+      today: todaySerial(),
+    });
+    const title = `${name}.xlsx`;
+    if (await load(() => host.open(fromBase64(made.file), title), title)) saveState.reset(true);
+  };
+  const printMargins = useSheetMargins(host ?? null, sheet, revision, backstage, exec);
 
   const navKey: Record<string, Direction> = {
     ArrowUp: 'up',
@@ -7230,7 +7615,7 @@ function SheetEditorInner({
     const put = (base: string, start: number, end: number, pos: CellPos) => {
       const text = base.slice(0, start) + char + base.slice(end);
       const caret = start + char.length - back;
-      setEdit({ pos, text, inPlace: true });
+      setEdit({ pos, text, inPlace: true, opened: edit ? edit.opened : true });
       setBarText(text);
       putEditText(text, caret);
     };
@@ -7622,9 +8007,12 @@ function SheetEditorInner({
       if (quick) void commit();
       else await commit();
     }
+    // Letters typed right after the click belong to what it selects.
+    if (!quick) holdShapeKeys();
     const hit = quick ? local : await hitAt(e);
-    if (!hit || !host) return;
-    await gridMouseDown(e, hit, before, quick);
+    const id = hit?.kind === 'chart' ? ~hit.index : hit?.kind === 'shape' ? hit.index : null;
+    if (hit && host) await gridMouseDown(e, hit, before, quick);
+    if (!quick && (id === null || picks.includes(id))) setClicked((n) => n + 1);
   };
 
   const gridMouseDown = async (
@@ -7651,7 +8039,8 @@ function SheetEditorInner({
     // Ctrl+click / Ctrl+drag starts another range of a multi-range selection.
     if (multi && (hit.kind === 'cell' || hit.kind === 'columnHeader' || hit.kind === 'rowHeader'))
       setExtra((x) => [...x, rangeOf(selection)]);
-    else if (!e.shiftKey) setExtra([]);
+    // The edge of a header sizes what is selected.
+    else if (!e.shiftKey && hit.kind !== 'columnEdge' && hit.kind !== 'rowEdge') setExtra([]);
     if (hit.kind === 'cell' && !multi && !e.shiftKey && onDrill(e, hit)) {
       // The + / − button of a pivot item (the selection stays where it was, as in the
       // reference).
@@ -7710,7 +8099,10 @@ function SheetEditorInner({
         if (!had) selectShapes([...picks, id]);
         shapeSel.grab(e, id, () => had && selectShapes(picks.filter((i) => i !== id)));
       } else {
-        if (!had) selectShapes([id]);
+        if (!had) {
+          selectShapes([id]);
+          holdShapeKeys();
+        }
         shapeSel.grab(e, id, () => had && picks.length > 1 && selectShapes([id]));
       }
       focusInput();
@@ -8079,15 +8471,19 @@ function SheetEditorInner({
       const delta =
         (((d.rows ? e.clientY : e.clientX) - d.start) / scale) * (!d.rows && rtl ? -1 : 1);
       const sizePt = Math.max(0, d.size + delta);
-      const r = rangeOf(selection);
-      const whole = d.rows ? r.c0 === 0 && r.c1 >= 25 : r.r0 === 0 && r.r1 >= 999;
-      const inSel = d.rows
-        ? d.index >= r.r0 && d.index <= r.r1
-        : d.index >= r.c0 && d.index <= r.c1;
-      const [first, last] =
-        whole && inSel ? (d.rows ? [r.r0, r.r1] : [r.c0, r.c1]) : [d.index, d.index];
       if (Math.abs(delta) > 0.5)
-        void exec({ cmd: 'resize', sheet, rows: d.rows, first, last, size: sizePt });
+        void exec(
+          oneStep(
+            linesAtEdge(allRanges, d.rows, d.index).map(([first, last]) => ({
+              cmd: 'resize',
+              sheet,
+              rows: d.rows,
+              first,
+              last,
+              size: sizePt,
+            })),
+          ),
+        );
     } else if (d.kind === 'frame') {
       const target = frameTarget.current;
       frameTarget.current = null;
@@ -8198,13 +8594,32 @@ function SheetEditorInner({
     if (hit.kind === 'columnEdge' || hit.kind === 'rowEdge') {
       const rows = hit.kind === 'rowEdge';
       const index = rows ? hit.row : hit.col;
-      const [a, b] = axisSpan(rows);
-      const [first, last] = index >= a && index <= b ? [a, b] : [index, index];
-      void exec({ cmd: 'autofit', sheet, rows, first, last });
+      void exec(
+        oneStep(
+          linesAtEdge(allRanges, rows, index).map(([first, last]) => ({
+            cmd: 'autofit',
+            sheet,
+            rows,
+            first,
+            last,
+          })),
+        ),
+      );
     } else if (hit.kind === 'chart') {
       setDialog({ kind: 'chart', index: hit.index });
     } else if (hit.kind === 'shape') {
-      setShapeOpen(`${shapeKey}:${hit.index}`);
+      const math = host ? await shapeEquations(host, sheet, hit.index).catch(() => null) : null;
+      if (math) {
+        const box = shapeSel.box;
+        const over = canvasRef.current?.getBoundingClientRect();
+        selectShapes([hit.index]);
+        await enterEquation(
+          hit.index,
+          box && over
+            ? [(e.clientX - over.left - box.x) / scale, (e.clientY - over.top - box.y) / scale]
+            : undefined,
+        );
+      } else setShapeOpen(`${shapeKey}:${hit.index}`);
     } else if (hit.kind === 'smartArt') {
       void openSmartArt(sheet, hit.index);
     } else if (hit.kind === 'cell') {
@@ -8468,12 +8883,13 @@ function SheetEditorInner({
         icon,
         size,
         shortcut: registry.get(id)?.shortcut,
-        enabled: state ? registry.isEnabled(id, state) : false,
+        enabled:
+          state && !(grouped.length > 1 && forOneSheet(id)) ? registry.isEnabled(id, state) : false,
         checked: state && registry.get(id)?.isChecked ? registry.isChecked(id, state) : undefined,
         onSelect: () => run(id),
       };
     },
-    [registry, state, run, shortcutsVersion],
+    [registry, state, run, shortcutsVersion, grouped],
   );
   const pickPicture = useCallback(
     () => platform.files.openFile(['.png', '.jpg', '.jpeg', '.gif', '.bmp', '.svg']),
@@ -8502,6 +8918,28 @@ function SheetEditorInner({
     },
   });
 
+  const drawing = useSheetDraw({
+    t,
+    hub: drawHub,
+    host: host ?? null,
+    sheet,
+    view,
+    scale,
+    area: useMemo(() => {
+      if (!grid || !state?.hasWorkbook) return null;
+      const [left, top] = [grid.g.headerW * grid.scale, grid.g.headerH * grid.scale];
+      return { left: rtl ? 0 : left, top, width: size.w - left, height: size.h - top };
+    }, [grid, state?.hasWorkbook, rtl, size]),
+    revision,
+    workbook: loadSeq,
+    selected: shapes,
+    exec,
+    onSelect: selectShapes,
+    repaint: useCallback(() => setRevision((n) => n + 1), []),
+    notify: setStatus,
+    focus: focusInput,
+  });
+
   // A new WordArt goes to the middle of what is in view.
   useEffect(() => {
     wordArtHub.set(async (wordArt) => {
@@ -8527,6 +8965,11 @@ function SheetEditorInner({
     /** The commands of a Home menu (Insert ▾, Merge ▾) under their menu names. */
     const listed = (kind: string) =>
       (COMMAND_MENUS[kind] ?? []).map(([id, label]) => item(id, t(label), null, 'small'));
+    const equationButton = (button: RibbonItem) =>
+      equationMenu(button, host ?? null, sheet, putEquation, {
+        label: t('commands.equation.dialog'),
+        run: () => void openEquationBox(),
+      });
     // New … Print are on the File screen, Save / Undo / Redo in the title bar, Dictate on Review.
     const tabs: RibbonTab[] = [
       {
@@ -8838,6 +9281,7 @@ function SheetEditorInner({
         sheetProtected: !!state?.sheetProtected,
         hasNote: !!activeNote,
         structureLocked: !!state?.structureLocked,
+        hasNames,
         frozen: frozenPanes,
         windows: {
           title: fileName,
@@ -8853,6 +9297,10 @@ function SheetEditorInner({
         goToCell: (at) => spellShow(at.sheet, at.row, at.col),
         shapes: shapesDrop({ t, item }, 'large'),
         wordArt: wordArtDrop({ t, item }, loadWordArt),
+        capture: !!platform.shell.captureScreen,
+        draw: drawing.state,
+        inkHidden: drawing.hidden,
+        equation: equationButton,
       }),
     ];
     // PivotTable contextual tabs while the active cell is in a pivot table.
@@ -8907,7 +9355,6 @@ function SheetEditorInner({
             api: smartApi,
             labels: smartArtDesignLabels(t).design,
             mk: (id, label, icon, size) => item(id, label, icon, size),
-            enabled: (id) => !!state && registry.isEnabled(id, state),
           }),
           {
             id: 'smartartEdit',
@@ -8922,6 +9369,24 @@ function SheetEditorInner({
     }
     // Shape Format and Picture Format while pictures or shapes are selected.
     tabs.push(...shapeFormat.tabs);
+    if (shapeEquation) {
+      tabs.push(
+        slideEquationTab({
+          t,
+          ctrl: equationLink,
+          menu: {
+            ...equationButton(item('insert.equation', t('commands.insert.equation'), null)),
+            id: 'equation.menu',
+            iconName: 'insert.equation',
+            size: 'large',
+          },
+          item: (id, label) => item(id, label, null),
+          latex: mathLatex,
+          math: mathShown,
+          after: equationLink.after,
+        }),
+      );
+    }
     // Chart Design contextual tab (CORE-CHART-007) while a chart is selected.
     if (chart === null) return tabs;
     const [layouts, looks, ...templates] = chartDesignGroups({
@@ -8993,6 +9458,9 @@ function SheetEditorInner({
       },
     ];
   }, [
+    drawing.state,
+    drawing.hidden,
+    putEquation,
     t,
     registry,
     state,
@@ -9036,6 +9504,12 @@ function SheetEditorInner({
     spellShow,
     smartApi,
     askTable,
+    hasNames,
+    shapeEquation,
+    equationLink,
+    openEquationBox,
+    mathLatex,
+    mathShown,
   ]);
 
   // Context menus (CORE-UI-003): cell, row / column header, sheet tab, chart, picture.
@@ -9056,20 +9530,23 @@ function SheetEditorInner({
     t('contextMenu.label'),
     (m) =>
       resolveMenu(SHEET_MENUS[m.context], (id) =>
-        id === 'sheet.tabColor'
-          ? {
-              id,
-              label: t('contextMenu.tabColor'),
-              onSelect: () => setTabMenu({ sheet: m.sheet ?? sheet, x: m.x, y: m.y }),
-            }
-          : CELL_MENUS[id]
+        // Only where there is something to do.
+        (id === 'equation.edit' && !shapeEquation) || (id === 'shape.editText' && shapeEquation)
+          ? undefined
+          : id === 'sheet.tabColor'
             ? {
                 id,
-                label: t(`sheetRibbon.cmd.${id}`),
-                submenu: resolveMenu(CELL_MENUS[id], menuLookup),
-                onSelect: () => undefined,
+                label: t('contextMenu.tabColor'),
+                onSelect: () => setTabMenu({ sheet: m.sheet ?? sheet, x: m.x, y: m.y }),
               }
-            : menuLook(menuLookup(id)),
+            : CELL_MENUS[id]
+              ? {
+                  id,
+                  label: t(`sheetRibbon.cmd.${id}`),
+                  submenu: resolveMenu(CELL_MENUS[id], menuLookup),
+                  onSelect: () => undefined,
+                }
+              : menuLook(menuLookup(id)),
       ),
     focusInput,
   );
@@ -9138,8 +9615,12 @@ function SheetEditorInner({
   const shownStats =
     statCells > 1 && stats && stats.key === statsKeyOf(sheet, allRanges, revision) ? stats : null;
   const statsPending = statCells > STATS_ASYNC && !shownStats;
-  const fmtNum = (n: number) =>
-    new Intl.NumberFormat(numberLocale, { maximumFractionDigits: 10 }).format(n);
+  // Ten digits in all, as a cell of the General format shows.
+  const fmtNum = (n: number) => {
+    const whole = Math.trunc(Math.abs(n)).toFixed(0).length;
+    const maximumFractionDigits = Math.max(0, 10 - whole);
+    return new Intl.NumberFormat(numberLocale, { maximumFractionDigits }).format(n);
+  };
   // Status bar texts (also the current values in its "customise" checklist).
   const cellMode = edit ? (edit.inPlace ? 'edit' : 'enter') : 'ready';
   // The cell editor shows on the edited cell's sheet (not while picking on another one).
@@ -9205,6 +9686,7 @@ function SheetEditorInner({
   // Fewer than two filled cells: nothing to summarise (the bar stays empty).
   const filledStats = shownStats && shownStats.count > 1 ? shownStats : null;
   const numeric = filledStats && filledStats.numbers > 0 ? filledStats : null;
+  const texts = numeric?.texts;
   const statValues: Record<string, string | undefined> = {
     cellMode:
       cellMode === 'edit'
@@ -9212,12 +9694,14 @@ function SheetEditorInner({
         : cellMode === 'enter'
           ? t('statusBar.enter')
           : t('sheetEditor.ready'),
-    average: numeric ? fmtNum(numeric.sum / numeric.numbers) : undefined,
+    average: numeric ? (texts?.average ?? fmtNum(numeric.sum / numeric.numbers)) : undefined,
     count: filledStats ? String(filledStats.count) : undefined,
     numericalCount: filledStats ? String(filledStats.numbers) : undefined,
-    min: numeric && typeof numeric.min === 'number' ? fmtNum(numeric.min) : undefined,
-    max: numeric && typeof numeric.max === 'number' ? fmtNum(numeric.max) : undefined,
-    sum: numeric ? fmtNum(numeric.sum) : undefined,
+    min:
+      numeric && typeof numeric.min === 'number' ? (texts?.min ?? fmtNum(numeric.min)) : undefined,
+    max:
+      numeric && typeof numeric.max === 'number' ? (texts?.max ?? fmtNum(numeric.max)) : undefined,
+    sum: numeric ? (texts?.sum ?? fmtNum(numeric.sum)) : undefined,
     zoom: `${Math.round(zoom * 100)}%`,
   };
 
@@ -9232,6 +9716,27 @@ function SheetEditorInner({
     },
     onDone: refreshInfo,
     fail,
+  };
+
+  /** Goes to a pivot table just made, with a chart of it for a PivotChart. */
+  const showPivot = async (at: number, index: number, chart = false) => {
+    try {
+      const list = await host.exec<PivotInfo[]>({ cmd: 'pivots', sheet: at });
+      const p = list?.[index];
+      setSheet(at);
+      setPivotPanel(true);
+      if (p) setSelection(single({ row: p.location.r0, col: p.location.c0 }));
+      setStatus(t('sheetEditor.pivot.created'));
+      if (!chart) return;
+      const done = await exec<{ index: number }>({ cmd: 'pivotChart', sheet: at, index });
+      if (done) {
+        // The sheet shown is another one than when the dialog was opened.
+        setShapeAt({ key: `${loadSeq}:${at}`, list: [~done.index] });
+        setStatus(t('sheetEditor.pivot.chartInserted'));
+      }
+    } catch (e) {
+      fail(e);
+    }
   };
 
   /** The dialog steps aside until cells are picked; the selection it was opened for comes back. */
@@ -9366,12 +9871,15 @@ function SheetEditorInner({
       data-load-seq={loadSeq}
       aria-busy={loading}
       onKeyDown={onShellKey}
-      onMouseDownCapture={() => opening.cancel()}
+      onMouseDownCapture={() => {
+        opening.cancel();
+        shapeKeys.current = null;
+      }}
     >
       <TitleBar
         app="sheet"
         appName={t('app.sheet')}
-        docName={fileName}
+        docName={grouped.length > 1 ? t('sheetEditor.groupTitle', { name: fileName }) : fileName}
         quickAccessLabel={t('titleBar.quickAccess')}
         // Desktop: the title bar is the window caption (ADR-0016).
         window={titleBarWindow(platform.window.chrome, t)}
@@ -9435,6 +9943,11 @@ function SheetEditorInner({
         variant={info?.variant}
         macros={info?.macros}
         properties={docProperties}
+        check={{
+          inspect: async () => host?.exec<InspectReport>({ cmd: 'inspect' }) ?? null,
+          open: (tab) => setDialog({ kind: 'checkDocument', tab }),
+        }}
+        copies={recovery.copies}
         shell={platform.shell}
         openPath={
           platform.files.openPath
@@ -9450,22 +9963,23 @@ function SheetEditorInner({
         odf={organizationOdf(platform.policy, 'sheet')}
         onSaveAs={(ext) => void saveAsTypeChosen(ext)}
         initialPage={filePage}
+        place={place}
+        onTemplate={(id, name) => void startFromTemplate(id, name).catch(fail)}
         printPage={
           host?.printPdf &&
           host.printPreview && (
             <PrintPanel
               app="sheet"
-              page
               revision={revision}
-              layout={(row) => (
+              layout={
                 <PrintLayout
                   host={host}
                   sheet={sheet}
                   revision={revision}
                   exec={exec}
-                  className={row}
+                  onMore={openPageSetup}
                 />
-              )}
+              }
               host={{
                 printPdf: host.printPdf.bind(host),
                 printPreview: host.printPreview.bind(host),
@@ -9478,17 +9992,12 @@ function SheetEditorInner({
                   selection: `${colName(r.c0)}${r.r0 + 1}:${colName(r.c1)}${r.r1 + 1}`,
                 },
               }}
-              onPrint={(pdf) =>
-                platform.print.printPdf(
-                  pdf,
-                  fileName.replace(/\.(xlsx|xlsm|csv)$/i, '') || t('sheetEditor.untitled'),
-                )
-              }
+              service={platform.print}
+              margins={printMargins}
+              onPrinted={() => notePrinted(docProperties)}
+              title={fileName.replace(/\.(xlsx|xlsm|csv)$/i, '') || t('sheetEditor.untitled')}
               onClose={closeBackstage}
-              onSetup={() => {
-                closeBackstage();
-                setDialog({ kind: 'pageSetup' });
-              }}
+              setup={{ label: t('commands.layout.pageSetup'), onOpen: openPageSetup }}
               fail={fail}
             />
           )
@@ -9512,6 +10021,20 @@ function SheetEditorInner({
             }}
           >
             {t('sheetViews.ownLeave')}
+          </button>
+        </div>
+      )}
+      {signedNotice && (
+        <div className={styles.macroBar} role="status" data-testid="signed-notice">
+          <span>{t('sign.signedFile')}</span>
+          <button
+            type="button"
+            onClick={() => {
+              setSignedNotice(false);
+              focusInput();
+            }}
+          >
+            {t('security.dismiss')}
           </button>
         </div>
       )}
@@ -9624,7 +10147,9 @@ function SheetEditorInner({
           rows={barExpanded ? 4 : 1}
           data-expanded={barExpanded || undefined}
           aria-label={t('sheetEditor.formulaBar')}
-          value={fnArgs ? fnText : object !== null && !edit ? '' : barText}
+          // A text box holds line feeds only: with the carriage returns of a file, leaving it
+          // would look like typing.
+          value={fnArgs ? fnText : object !== null && !edit ? '' : barText.replace(/\r\n?/g, '\n')}
           readOnly={object !== null && !edit}
           disabled={windowHidden}
           spellCheck={false}
@@ -9635,7 +10160,7 @@ function SheetEditorInner({
             const { row, col } = selection.active;
             const shown = barCell.current;
             if (shown?.sheet === sheet && shown.row === row && shown.col === col)
-              setEdit({ pos: selection.active, text: barText, inPlace: true, sheet });
+              setEdit({ pos: selection.active, text: barText, inPlace: true, sheet, opened: true });
             // The bar still shows the cell selected before.
             else void startEdit(true);
           }}
@@ -10111,6 +10636,7 @@ function SheetEditorInner({
                   />
                 </div>
               )}
+              {drawing.layer}
               {shapeSel.frame}
               {objectPick.frame}
               {shapeArmed && (
@@ -10148,6 +10674,7 @@ function SheetEditorInner({
                   handle={shapeText}
                   open={shapeOpen === `${shapeKey}:${shape}`}
                   onOpened={() => setShapeOpen(null)}
+                  onReady={() => playShapeKeys(() => shapeText.current?.box() ?? null)}
                   host={host}
                   sheet={sheet}
                   index={shape}
@@ -10163,6 +10690,21 @@ function SheetEditorInner({
                   }}
                   onChanged={refreshInfo}
                   fail={fail}
+                />
+              )}
+              {equation.shown && shapeSel.box && (
+                <EquationOverlay
+                  equation={equation}
+                  shown={equation.shown}
+                  box={shapeSel.box}
+                  scale={scale}
+                  label={t('sheetEditor.equationText')}
+                  onLeave={focusInput}
+                  onShortcut={(e) => {
+                    const id = registry.match(e)?.id;
+                    if (id?.startsWith('file.')) run(id);
+                    return !!id?.startsWith('file.');
+                  }}
                 />
               )}
               {timelines.map(({ info, rect }) => (
@@ -10568,6 +11110,36 @@ function SheetEditorInner({
             focusInput();
           }}
         />
+        {equationBox && (
+          <SheetEquationDialog
+            box={equationBox}
+            onClose={() => {
+              setEquationBox(null);
+              focusInput();
+            }}
+            onApply={(text, latex, place) => {
+              if (equationBox.index === null || place === null) return putEquation(text, latex);
+              void exec({
+                cmd: 'setEquation',
+                sheet: equationBox.sheet,
+                index: equationBox.index,
+                item: place,
+                text,
+                latex,
+              });
+            }}
+          />
+        )}
+        {screenClip && (
+          <ScreenClipDialog
+            png={screenClip}
+            onInsert={(png) => {
+              setScreenClip(null);
+              putPicture(png, selection.active);
+            }}
+            onClose={() => setScreenClip(null)}
+          />
+        )}
         {symbolsOpen && (
           <SymbolPanel
             fonts={[...new Set([fmt?.fontName, ...SYMBOL_FONTS].filter((f): f is string => !!f))]}
@@ -10914,8 +11486,9 @@ function SheetEditorInner({
                 key={i}
                 type="button"
                 role="tab"
-                aria-selected={i === sheet}
-                className={i === sheet ? styles.tabActive : styles.tab}
+                aria-selected={i === sheet || grouped.includes(i)}
+                aria-current={i === sheet ? 'page' : undefined}
+                className={`${i === sheet ? styles.tabActive : styles.tab} ${grouped.includes(i) ? styles.tabGrouped : ''}`}
                 data-testid={`sheet-tab-${i}`}
                 data-tab-color={s.tabColor ?? undefined}
                 style={s.tabColor ? { boxShadow: `inset 0 -4px 0 #${s.tabColor}` } : undefined}
@@ -10939,6 +11512,11 @@ function SheetEditorInner({
                   // With Ctrl a copy goes there, before the tab it is dropped on.
                   if (e.ctrlKey || e.metaKey) {
                     placeSheet(from, i, true);
+                    return;
+                  }
+                  // Several sheets go behind the tab when they come from its left.
+                  if (grouped.length > 1 && grouped.includes(from)) {
+                    placeSheet(from, from < i ? i + 1 : i, false);
                     return;
                   }
                   void exec({ cmd: 'moveSheet', from, to: i }).then((r) => {
@@ -10968,9 +11546,17 @@ function SheetEditorInner({
                     pointSheet(i);
                     return;
                   }
-                  if (i !== sheet) {
-                    setSheet(i);
-                    setSelection(enterSheet(i));
+                  const next = clickTab(
+                    grouped,
+                    sheet,
+                    i,
+                    { toggle: e.ctrlKey || e.metaKey, extend: e.shiftKey },
+                    groupable(info.sheets),
+                  );
+                  sheetGroup.set(next.group);
+                  if (next.show !== sheet) {
+                    setSheet(next.show);
+                    setSelection(enterSheet(next.show));
                   }
                   clearShape();
                   // The second click of a double click leaves the focus to the name box
@@ -11496,6 +12082,22 @@ function SheetEditorInner({
           onCreated={(names) => setStatus(t('sheetNames.created', { count: names.length }))}
         />
       )}
+      {dialog?.kind === 'applyNames' && (
+        <ApplyNamesDialog
+          {...common}
+          range={toRange(r)}
+          onApplied={(count) => setStatus(t('sheetNames.apply.done', { count }))}
+        />
+      )}
+      {dialog?.kind === 'outlineSettings' && (
+        <OutlineSettingsDialog
+          {...common}
+          range={isOneCell(r, info?.sheets[sheet]?.merges ?? []) ? null : toRange(r)}
+          onCreate={async () => {
+            if (state) await registry.execute('data.autoOutline', state);
+          }}
+        />
+      )}
       {dialog?.kind === 'sortWarning' && (
         <SortWarningDialog
           onClose={() => setDialog(null)}
@@ -11959,7 +12561,7 @@ function SheetEditorInner({
           items={smartInfo.items}
           node={smartNode}
           onNode={setSmartNode}
-          onCommit={(items) => exec({ cmd: 'setSmartArt', sheet, index: smartArt, items })}
+          onCommit={(items) => changeSmartArt({ items })}
           onClose={() => {
             setSmartPane(false);
             focusInput();
@@ -12015,17 +12617,28 @@ function SheetEditorInner({
           range={toRange(rangeOf(selection))}
           sheets={info?.sheets.map((s) => s.name) ?? []}
           labels={pivotLabels}
-          onCreated={(s, index) => {
-            void host
-              .exec<PivotInfo[]>({ cmd: 'pivots', sheet: s })
-              .then((list) => {
-                const p = list?.[index];
-                setSheet(s);
-                setPivotPanel(true);
-                if (p) setSelection(single({ row: p.location.r0, col: p.location.c0 }));
-                setStatus(t('sheetEditor.pivot.created'));
-              })
-              .catch(fail);
+          chart={dialog.chart}
+          onCreated={(s, index) => void showPivot(s, index, dialog.chart)}
+        />
+      )}
+      {dialog?.kind === 'recommendedPivots' && (
+        <RecommendedPivotsDialog
+          sheet={sheet}
+          range={toRange(rangeOf(selection))}
+          query={query}
+          onBlank={() => setDialog({ kind: 'pivot' })}
+          onClose={common.onClose}
+          onInsert={async (range, pick) => {
+            const made = await exec<{ sheet: number; index: number }>({
+              cmd: 'pivotCreate',
+              sheet,
+              range,
+              dest: null,
+              labels: pivotLabels,
+              rows: pick.rows,
+              values: pick.values,
+            });
+            if (made) await showPivot(made.sheet, made.index);
           }}
         />
       )}

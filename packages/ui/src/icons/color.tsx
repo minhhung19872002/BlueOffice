@@ -5,6 +5,7 @@
 // modelled on, another product's icon. Colours come from `--bo-ic-*` (theme.css): dark theme
 // darkens the page, high contrast and forced colours draw everything in the text colour.
 import { DOC_COLOR_ICONS } from './color-doc';
+import { FILE_COLOR_ICONS } from './color-file';
 import { INK_COLOR_ICONS } from './color-ink';
 import { SLIDE_COLOR_ICONS } from './color-slide';
 import type { IconDrawingProps, IconSpec } from './types';
@@ -46,6 +47,14 @@ const sheet = (
   <>
     <path d={SHEET} fill={PAGE} />
     <path d={FOLD} />
+  </>
+);
+
+/** The clipboard behind what is pasted. */
+const CLIPBOARD = (
+  <>
+    <rect x="3.5" y="4" width="12" height="16.5" rx="1.5" fill={ORANGE} stroke={ORANGE} />
+    <path d="M7 4V3a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1h1v2.5H6V4z" fill={PAGE} />
   </>
 );
 
@@ -250,6 +259,72 @@ export const COLOR_ICONS: Record<string, IconSpec> = {
     frame(
       <path d="M5 19.5h4.5v-2a6.5 6.5 0 1 1 5 0v2H19" stroke={BLUE} strokeWidth={2.2} />,
       'ColorSymbol',
+    ),
+  ),
+  'paste.keep': own(
+    frame(
+      <>
+        {CLIPBOARD}
+        <path d="M11 14.5l5-5 3 3-5 5-3.5.5z" fill={ORANGE} />
+        <path d="M9.5 21.5h11" stroke={BLUE} strokeWidth={2} />
+      </>,
+      'ColorPasteKeep',
+    ),
+  ),
+  'paste.styles': own(
+    frame(
+      <>
+        {CLIPBOARD}
+        <path d="M10 9.5h10.5v12H10z" fill={PAGE} />
+        <path d="M12 12.5h6.5" stroke={BLUE} strokeWidth={2.2} />
+        <path d="M12 15.8h6.5M12 18.6h4.5" />
+      </>,
+      'ColorPasteStyles',
+    ),
+  ),
+  'paste.merge': own(
+    frame(
+      <>
+        {CLIPBOARD}
+        <path d="M10 9.5h10.5v12H10z" fill={PAGE} />
+        <path d="M12 15.5h6.5M15.8 12.5l3 3-3 3" stroke={BLUE} strokeWidth={2} />
+      </>,
+      'ColorPasteMerge',
+    ),
+  ),
+  'paste.text': own(
+    frame(
+      <>
+        {CLIPBOARD}
+        <path d="M10 9.5h10.5v12H10z" fill={PAGE} />
+        <path d="M12.6 18.8l2.7-6.8 2.7 6.8M13.5 16.6h3.6" />
+      </>,
+      'ColorPasteText',
+    ),
+  ),
+  'paste.picture': own(
+    frame(
+      <>
+        {CLIPBOARD}
+        <path d="M10 9.5h11v12H10z" fill={PAGE} />
+        <path d="M10.5 20.5l3.5-4.5 2.5 2.6 1.5-1.6 2.5 3.5z" fill={BLUE} stroke={BLUE} />
+        <circle cx="17.8" cy="12.8" r="1.2" fill={ORANGE} stroke={ORANGE} />
+      </>,
+      'ColorPastePicture',
+    ),
+  ),
+  'paste.link': own(
+    frame(
+      <>
+        {CLIPBOARD}
+        <path d="M9.5 9.5h11.5v12H9.5z" fill={PAGE} />
+        <path
+          d="M14 17.3h-1a1.8 1.8 0 0 1 0-3.6h1M16.5 13.7h1a1.8 1.8 0 0 1 0 3.6h-1M13.7 15.5h3.1"
+          stroke={BLUE}
+          strokeWidth={1.8}
+        />
+      </>,
+      'ColorPasteLink',
     ),
   ),
   'edit.paste': own(
@@ -543,6 +618,7 @@ export const COLOR_ICONS: Record<string, IconSpec> = {
     ),
   ),
   ...DOC_COLOR_ICONS,
+  ...FILE_COLOR_ICONS,
   ...INK_COLOR_ICONS,
   ...SLIDE_COLOR_ICONS,
 };

@@ -67,6 +67,34 @@ test('BlueDoc: paste options switch the last paste in one undo step', async ({ p
   expect(errors).toEqual([]);
 });
 
+test('BlueDoc: the right-click menu shows each way to paste on the page first', async ({
+  page,
+}) => {
+  await newDocument(page);
+  await page.keyboard.insertText('Một hai');
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Control+c');
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('Một hai');
+  await page.keyboard.press('Control+End');
+  await page.keyboard.press('Enter');
+  const words = page.getByTestId('status-words');
+  await page.keyboard.press('Shift+F10');
+  const text = page.locator('[data-menu-command="paste.text"]');
+  await expect(page.locator('[data-menu-command="paste.keep"]')).toBeVisible();
+  const preview = page.getByTestId('drawing-live-preview');
+  await text.hover();
+  await expect(preview).toBeVisible();
+  // Only a look: nothing is pasted yet.
+  await expect(words).toHaveText('2 từ');
+  await page.locator('[data-menu-command="format.fontDialog"]').hover();
+  await expect(preview).toHaveCount(0);
+  await text.click();
+  await expect(words).toHaveText('4 từ');
+  await expect(preview).toHaveCount(0);
+  await page.keyboard.press('Control+z');
+  await expect(words).toHaveText('2 từ');
+});
+
 test('BlueDoc: a pasted web address can become a link', async ({ page }) => {
   await newDocument(page);
   await page.evaluate(() => navigator.clipboard.writeText('https://bluestar.vn'));

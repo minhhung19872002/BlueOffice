@@ -67,3 +67,6 @@ font giao diện của hệ điều hành. Ràng buộc: `#![forbid(unsafe_code)
 - `apps/desktop` phụ thuộc thêm `@blueoffice/ui`, `@blueoffice/i18n` (caption của màn hình Bắt đầu).
 - Ảnh chụp kiểm tra: `docs/ui/screenshots/desktop-win11-*.png`. Chưa kiểm thử trên macOS/Linux (khung native) và
   Windows 10 thật (đường màu đặc chỉ qua test đơn vị + giả lập).
+
+Bổ sung 2026-12-27: `bo-winchrome` là crate duy nhất gọi Win32 trực tiếp của desktop, nên phần máy in (`printer.rs`:
+liệt kê máy in, hộp thuộc tính, gửi trang ảnh qua GDI) cũng nằm ở đây, cùng ngoại lệ `unsafe`.

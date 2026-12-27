@@ -6,8 +6,9 @@
 use bo_layout::{layout_document, LayoutCache, LayoutDocument, Line, LineSource, PageItem};
 use bo_model::shape_style::ShapeStyle;
 use bo_model::{
-    Anchor, Block, Color, Document, Emu, HalfPoints, Image, LineSpacing, ParaProps, Paragraph, Run,
-    RunContent, RunProps, Section, Shape, TextAnchor, Twips, Wrap, WrapText,
+    Anchor, Block, Color, Columns, Document, Emu, HalfPoints, Image, LineSpacing, ParaProps,
+    Paragraph, Run, RunContent, RunProps, Section, SectionBreak, Shape, TextAnchor, Twips, Wrap,
+    WrapText,
 };
 use bo_text::FontManager;
 
@@ -312,6 +313,27 @@ fn picture_bullets_follow_the_number_size() {
         assert!(near(y + h, line.baseline), "{y} {}", line.baseline);
         assert!(x + w < line.fragments[0].x + 0.1);
         assert_eq!(line.fragments.len(), 1);
+        // The font of the text it stands for does not count.
+        if let Block::Paragraph(p) = &mut doc.sections[0].blocks[0] {
+            p.props.line_spacing = None;
+        }
+        // A picture higher than the text starts at the page's top, without a gap above it.
+        if drawn.1 > 12.0 {
+            let l = layout_document(&doc, &mut fonts(), &mut LayoutCache::new()).unwrap();
+            let top = doc.sections[0].page.margin_top.to_pt();
+            let line = &l.pages[0].lines[0];
+            assert!(
+                near(line.baseline - drawn.1, top),
+                "{} {top}",
+                line.baseline
+            );
+        }
+        let mut height = |font: &str| {
+            doc.numbering.abstracts[0].levels[0].rpr.font = Some(font.into());
+            let l = layout_document(&doc, &mut fonts(), &mut LayoutCache::new()).unwrap();
+            l.pages[0].lines[0].height
+        };
+        assert!(near(height("Courier New"), height("Cambria")));
     }
 }
 
@@ -441,7 +463,7 @@ fn east_asian_text_keeps_apart_from_letters_and_digits() {
 /// character still fits; from compatibility mode 15 on only in justified text.
 #[test]
 fn east_asian_punctuation_hangs() {
-    let first_line = |mode: u16, align: bo_model::Alignment| {
+    let first_line = |mode: u16, align: bo_model::Alignment, none: bool| {
         // Ten characters of 6 pt fit, the eleventh is the sign.
         let mut p = para(
             &format!("{}。{}", "重".repeat(10), "重".repeat(5)),
@@ -455,12 +477,20 @@ fn east_asian_punctuation_hangs() {
         let page = Section::new(Vec::new()).page;
         let text = page.width.0 - page.margin_left.0 - page.margin_right.0;
         p.props.indent_right = Some(Twips(text - 61 * 20));
-        let l = lay(vec![Block::Paragraph(p)], mode);
+        let doc = Document {
+            sections: vec![Section::new(vec![Block::Paragraph(p)])],
+            compat_mode: Some(mode),
+            no_east_asian_default: none,
+            ..Document::default()
+        };
+        let l = layout_document(&doc, &mut fonts(), &mut LayoutCache::new()).unwrap();
         l.pages[0].lines[0].fragments[0].text.chars().count()
     };
-    assert_eq!(first_line(15, bo_model::Alignment::Justify), 11);
-    assert_eq!(first_line(15, bo_model::Alignment::Left), 9);
-    assert_eq!(first_line(14, bo_model::Alignment::Left), 11);
+    assert_eq!(first_line(15, bo_model::Alignment::Justify, false), 11);
+    assert_eq!(first_line(15, bo_model::Alignment::Left, false), 9);
+    assert_eq!(first_line(14, bo_model::Alignment::Left, false), 11);
+    // Not when the file's default East Asian font is none for East Asian text.
+    assert_eq!(first_line(14, bo_model::Alignment::Left, true), 9);
 }
 
 /// The last row of a merge is divided at the page end: its first part grows with the merged
@@ -563,5 +593,663 @@ fn a_line_above_an_object_needs_its_spacing_too() {
             (page, page),
             "{above}"
         );
+    }
+}
+
+/// §17.6.17: the empty paragraph that only holds a section break stays on a full page
+/// (measured in modes 11 to 15); one with text goes on to the next.
+#[test]
+fn a_section_mark_never_starts_a_page() {
+    let pages = |lines: usize, mark: &str, mode: u16| {
+        let mut blocks = vec![plain("x"); lines];
+        blocks.push(plain(mark));
+        let doc = Document {
+            sections: vec![Section::new(blocks), Section::new(vec![plain("next")])],
+            compat_mode: Some(mode),
+            ..Document::default()
+        };
+        layout_document(&doc, &mut fonts(), &mut LayoutCache::new())
+            .unwrap()
+            .pages
+            .len()
+    };
+    let full = (1..200)
+        .find(|n| lay(vec![plain("x"); n + 1], 15).pages.len() == 2)
+        .unwrap();
+    for mode in [11, 14, 15] {
+        assert_eq!(pages(full - 1, "mark", mode), 2);
+        assert_eq!(pages(full, "mark", mode), 3);
+        assert_eq!(pages(full, "", mode), 2, "mode {mode}");
+    }
+}
+
+/// Two sections of `a` and `b` columns, five and three lines long; the second line of a
+/// section in `notes` has a footnote of `long` lines.
+fn sections_with_notes(
+    (a, b): (u16, u16),
+    kind: SectionBreak,
+    notes: [bool; 2],
+    long: usize,
+    mode: u16,
+) -> LayoutDocument {
+    let mut doc = Document {
+        compat_mode: Some(mode),
+        ..Document::default()
+    };
+    for (s, (cols, count)) in [(a, 5), (b, 3)].into_iter().enumerate() {
+        let mut blocks = vec![plain(["a", "b"][s]); count];
+        if notes[s] {
+            let id = i32::try_from(s).unwrap() + 1;
+            let mut p = para(["a", "b"][s], Vec::new());
+            p.runs[0].content.push(RunContent::FootnoteRef(id));
+            blocks[1] = Block::Paragraph(p);
+            doc.footnotes.insert(id, vec![plain("n"); long]);
+        }
+        let mut sec = Section::new(blocks);
+        sec.columns = Columns::equal(cols, Twips(400));
+        sec.break_type = kind;
+        doc.sections.push(sec);
+    }
+    layout_document(&doc, &mut fonts(), &mut LayoutCache::new()).unwrap()
+}
+
+/// (page, left edge) of the lines with `text`, of the body or of the notes.
+fn places(l: &LayoutDocument, text: &str, note: bool) -> Vec<(usize, f32)> {
+    let mut out = Vec::new();
+    for (i, p) in l.pages.iter().enumerate() {
+        for line in &p.lines {
+            let same = matches!(line.source, LineSource::Note { .. }) == note;
+            if same
+                && line
+                    .fragments
+                    .first()
+                    .is_some_and(|f| f.text.starts_with(text))
+            {
+                out.push((i, line.fragments[0].x.round()));
+            }
+        }
+    }
+    out
+}
+
+/// §17.18.77 continuous: before compatibility mode 15 a section whose page has footnotes
+/// ends that page, its columns filled one after the other; from mode 15 the next section
+/// follows on the page (measured, 4 × 16 pairs of sections in modes 11, 12, 14 and 15).
+#[test]
+fn footnotes_end_the_page_of_a_section_before_mode_15() {
+    for cols in [(1, 1), (1, 2), (2, 1), (2, 3)] {
+        let page = |notes, mode| {
+            let l = sections_with_notes(cols, SectionBreak::Continuous, notes, 1, mode);
+            places(&l, "b", false)[0].0
+        };
+        for mode in [11, 14, 15] {
+            assert_eq!(page([false, false], mode), 0, "{cols:?} {mode}");
+            assert_eq!(page([false, true], mode), 0, "{cols:?} {mode}");
+            let next = usize::from(mode < 15);
+            assert_eq!(page([true, false], mode), next, "{cols:?} {mode}");
+        }
+    }
+}
+
+/// §17.18.77 nextColumn: only into a section of as many columns; else the next page.
+#[test]
+fn a_next_column_section_needs_the_same_columns() {
+    for mode in [14, 15] {
+        for (cols, page) in [
+            ((2, 2), 0),
+            ((3, 3), 0),
+            ((2, 3), 1),
+            ((3, 2), 1),
+            ((1, 2), 1),
+        ] {
+            let l = sections_with_notes(cols, SectionBreak::NextColumn, [true, false], 1, mode);
+            let (a, b) = (places(&l, "a", false), places(&l, "b", false));
+            // The first section is not balanced.
+            assert!(a.iter().all(|p| *p == a[0]), "{cols:?} {mode}");
+            assert_eq!(b[0].0, page, "{cols:?} {mode}");
+            assert_eq!(b[0].1 > a[0].1 + 10.0, page == 0, "{cols:?} {mode}");
+        }
+    }
+}
+
+/// From mode 15 all notes of a page flow through the columns of the section with the first
+/// one (27 pairs of sections measured).
+#[test]
+fn notes_take_the_columns_of_the_first_note() {
+    let columns = |cols, notes| {
+        let l = sections_with_notes(cols, SectionBreak::Continuous, notes, 4, 15);
+        let mut x: Vec<f32> = places(&l, "n", true).iter().map(|p| p.1).collect();
+        x.dedup();
+        x.len()
+    };
+    assert_eq!(columns((2, 1), [true, true]), 2);
+    assert_eq!(columns((1, 2), [true, true]), 1);
+    assert_eq!(columns((1, 2), [false, true]), 2);
+}
+
+/// Before mode 15 the notes of a column stand under it.
+#[test]
+fn notes_stand_under_their_column_before_mode_15() {
+    let mut doc = Document {
+        compat_mode: Some(14),
+        ..Document::default()
+    };
+    let mut blocks = vec![plain("a"); 90];
+    for (id, at) in [(1, 0), (2, 70)] {
+        let mut p = para("a", Vec::new());
+        p.runs[0].content.push(RunContent::FootnoteRef(id));
+        blocks[at] = Block::Paragraph(p);
+        doc.footnotes.insert(id, vec![plain("n"); 3]);
+    }
+    let mut sec = Section::new(blocks);
+    sec.columns = Columns::equal(2, Twips(400));
+    doc.sections = vec![sec];
+    let l = layout_document(&doc, &mut fonts(), &mut LayoutCache::new()).unwrap();
+    let (a, n) = (places(&l, "a", false), places(&l, "n", true));
+    assert_eq!(n.len(), 6);
+    assert_eq!((n[0], n[2]), (a[0], a[0]));
+    assert_eq!((n[3], n[5]), (a[89], a[89]));
+    assert!(a[89].1 > a[0].1);
+}
+
+/// Before mode 15 the notes under a column stand on its bottom, also when the last lines of a
+/// note went on to the next column.
+#[test]
+fn parted_notes_stand_on_the_bottom_of_their_column() {
+    let mut bottoms = Vec::new();
+    let mut parted = 0;
+    for at in 20..60 {
+        let mut blocks = vec![plain("a"); 90];
+        let mut p = para("a", Vec::new());
+        p.runs[0].content.push(RunContent::FootnoteRef(1));
+        blocks[at] = Block::Paragraph(p);
+        let mut sec = Section::new(blocks);
+        sec.columns = Columns::equal(2, Twips(400));
+        let mut doc = Document {
+            sections: vec![sec],
+            compat_mode: Some(14),
+            ..Document::default()
+        };
+        doc.footnotes.insert(1, vec![plain(&"note ".repeat(200))]);
+        let l = layout_document(&doc, &mut fonts(), &mut LayoutCache::new()).unwrap();
+        let middle = doc.sections[0].page.width.to_pt() / 2.0;
+        let notes = l.pages[0]
+            .lines
+            .iter()
+            .filter(|n| matches!(n.source, LineSource::Note { .. }));
+        let (left, right): (Vec<_>, Vec<_>) =
+            notes.partition(|n| n.fragments.first().is_some_and(|f| f.x < middle));
+        if let Some(last) = left.last() {
+            bottoms.push(last.baseline);
+            parted += usize::from(!right.is_empty());
+        }
+    }
+    assert!(parted > 1 && parted < bottoms.len(), "{parted}");
+    assert!(bottoms.iter().all(|b| near(*b, bottoms[0])), "{bottoms:?}");
+}
+
+/// The body text keeps clear of the wrapped objects of its page's header, tables and pages
+/// without that header not at all (§17.10.5; 48 cases measured in modes 11, 14 and 15).
+#[test]
+fn body_text_flows_around_the_objects_of_the_header() {
+    for (wrap, mode, moved) in [
+        (Wrap::Square, 14, (true, false)),
+        (Wrap::Square, 15, (true, false)),
+        (Wrap::TopAndBottom, 14, (false, true)),
+        (Wrap::None, 15, (false, false)),
+    ] {
+        let object = |wrap| text_box((0.0, 0.0), (100.0, 90.0), wrap, false);
+        let mut sec = Section::new(vec![plain("body"); 90]);
+        sec.page.header = Twips(720);
+        sec.page.margin_top = Twips(1440);
+        sec.title_page = true;
+        sec.headers.first = Some(vec![Block::Paragraph(para("head", vec![object(wrap)]))]);
+        sec.headers.default = Some(vec![plain("head")]);
+        let doc = Document {
+            sections: vec![sec],
+            compat_mode: Some(mode),
+            ..Document::default()
+        };
+        let l = layout_document(&doc, &mut fonts(), &mut LayoutCache::new()).unwrap();
+        let at = starts(&l, "body");
+        let next = at.iter().find(|p| p.0 == 1).unwrap();
+        // The object reaches from 36 to 126 pt, the text starts at 72 pt.
+        assert_eq!(at[0].2 > next.2 + 50.0, moved.0, "{wrap:?} {mode}");
+        assert_eq!(at[0].1 > next.1 + 50.0, moved.1, "{wrap:?} {mode}");
+        assert!(near(at[8].2, next.2), "{wrap:?} {mode}");
+    }
+}
+
+/// §17.18.77 oddPage: the page left blank before the section shows no header.
+#[test]
+fn a_blank_page_has_no_header() {
+    let mut first = Section::new(vec![plain("one")]);
+    first.headers.default = Some(vec![plain("head")]);
+    let mut second = Section::new(vec![plain("two")]);
+    second.break_type = SectionBreak::OddPage;
+    let doc = Document {
+        sections: vec![first, second],
+        ..Document::default()
+    };
+    let l = layout_document(&doc, &mut fonts(), &mut LayoutCache::new()).unwrap();
+    let lines: Vec<usize> = l.pages.iter().map(|p| p.lines.len()).collect();
+    assert_eq!(lines, [2, 0, 2]);
+}
+
+/// §17.4.84 vMerge: where the page ends between two rows of a merged cell, the cell is
+/// closed by a line like the cells beside it.
+#[test]
+fn a_merged_cell_is_closed_at_the_page_end() {
+    let (n, _) = page_lines();
+    let mut blocks = merged_table(n - 7, 2, 5, 3);
+    let Some(Block::Table(t)) = blocks.last_mut() else {
+        unreachable!()
+    };
+    t.props.borders = Some(bo_model::Borders::all(&bo_model::Border::single(4)));
+    for r in &mut t.rows {
+        r.props.cant_split = true;
+    }
+    let l = lay(blocks, 15);
+    let under = |page: usize| -> Vec<(f32, f32)> {
+        let rules = l.pages[page].items.iter().filter_map(|it| match it {
+            PageItem::Rule { x1, y1, x2, y2, .. } if near(*y1, *y2) => Some((*x1, *y1)),
+            _ => None,
+        });
+        let all: Vec<_> = rules.collect();
+        let low = all.iter().fold(0.0f32, |m, r| m.max(r.1));
+        all.into_iter().filter(|r| near(r.1, low)).collect()
+    };
+    assert!(starts(&l, "R2").iter().all(|p| p.0 == 1));
+    let ends = under(0);
+    assert_eq!(ends.len(), 2, "{ends:?}");
+    assert_ne!(ends[0].0, ends[1].0);
+}
+
+/// §17.18.37 `exact`: text higher than its row is cut off at the row's end.
+#[test]
+fn text_of_a_row_of_exact_height_is_cut_off() {
+    let mut blocks = merged_table(1, 1, 1, 4);
+    let Some(Block::Table(t)) = blocks.last_mut() else {
+        unreachable!()
+    };
+    t.rows[0].props.height = Some((Twips(600), bo_model::HeightRule::Exact));
+    let l = lay(blocks, 15);
+    let row = starts(&l, "R0");
+    let end = row[0].1 + 30.0;
+    assert!(near(starts(&l, "E")[0].1, end));
+    for (k, (_, top, _)) in row.iter().enumerate() {
+        let mut lines = l.pages[0].lines.iter();
+        let line = lines.find(|l| near(l.top, *top) && l.clip.is_some());
+        assert_eq!(line.is_some(), k >= 2, "line {k}");
+        if let Some([_, y, _, h]) = line.and_then(|l| l.clip) {
+            assert!(near(y + h, end));
+        }
+    }
+}
+
+/// §20.4.3.7 `largest`: from compatibility mode 15 on the larger side is that of the whole
+/// line, before it that of what the other objects leave (64 pairs of objects measured).
+#[test]
+fn the_larger_side_counts_the_whole_line() {
+    let width = {
+        let p = bo_model::PageSetup::default();
+        p.width.to_pt() - p.margin_left.to_pt() - p.margin_right.to_pt()
+    };
+    // The first gap (40 pt) is narrower than the one on the right (more than 60 pt), the
+    // left side of the second object wider than its right one.
+    let second = (width - 100.0) / 2.0 + 20.0;
+    let start = |mode| {
+        let mut objects = vec![
+            text_box((0.0, 0.0), (second - 40.0, 60.0), Wrap::Square, false),
+            text_box((second, 0.0), (100.0, 60.0), Wrap::Square, false),
+        ];
+        objects[1].anchor.as_mut().unwrap().wrap_text = WrapText::Largest;
+        let l = lay(vec![Block::Paragraph(para("aa bb cc", objects))], mode);
+        let left = bo_model::PageSetup::default().margin_left.to_pt();
+        starts(&l, "aa")[0].2 - left
+    };
+    assert!(near(start(15), second - 40.0), "{}", start(15));
+    assert!(near(start(14), second + 100.0), "{}", start(14));
+}
+
+/// Lines pushed down by an object with text only above and below it are broken for the
+/// place they get, not for the one beside the object they left.
+#[test]
+fn pushed_lines_are_broken_where_they_stand() {
+    let objects = vec![
+        text_box((0.0, 0.0), (200.0, 40.0), Wrap::Square, false),
+        text_box((250.0, 0.0), (100.0, 80.0), Wrap::TopAndBottom, false),
+    ];
+    let l = lay(vec![Block::Paragraph(para("aa bb cc", objects))], 15);
+    let page = bo_model::PageSetup::default();
+    let (_, top, left) = starts(&l, "aa")[0];
+    assert!(near(left, page.margin_left.to_pt()), "{left}");
+    assert!(near(top, page.margin_top.to_pt() + 80.0), "{top}");
+}
+
+fn spaced(mut p: Paragraph, before: f32, after: f32) -> Block {
+    p.props.space_before = Some(Twips((before * 20.0) as i32));
+    p.props.space_after = Some(Twips((after * 20.0) as i32));
+    Block::Paragraph(p)
+}
+
+/// An object is placed from the space after the paragraph above; the last line there stands
+/// beside it when they meet, before compatibility mode 15 also when it starts in that space
+/// (layout round 19).
+#[test]
+fn object_in_the_spacing_catches_the_line_above() {
+    let left = bo_model::PageSetup::default().margin_left.to_pt();
+    for (mode, after, before, y, caught) in [
+        (14, 10.0, 0.0, -1.0, true),
+        (14, 10.0, 0.0, 1.0, false),
+        (14, 4.0, 10.0, -1.0, true),
+        (15, 10.0, 0.0, -5.0, false),
+        (15, 0.0, 10.0, -1.0, true),
+        (15, 6.0, 6.0, -3.0, false),
+        (15, 4.0, 10.0, -5.0, true),
+        (15, 4.0, 10.0, -3.0, false),
+    ] {
+        let object = text_box((0.0, y), (100.0, 40.0), Wrap::Square, false);
+        let l = lay(
+            vec![
+                plain("first"),
+                spaced(para("above", Vec::new()), 0.0, after),
+                spaced(para("body", vec![object]), before, 0.0),
+            ],
+            mode,
+        );
+        let x = |w: &str| starts(&l, w)[0].2;
+        assert!(near(x("first"), left) && near(x("body"), left + 100.0));
+        let at = if caught { left + 100.0 } else { left };
+        assert!(near(x("above"), at), "{mode} {after} {before} {y}");
+        let above = starts(&l, "above")[0].1;
+        let top = shape(&l).2;
+        // Its own area does not push it aside.
+        assert!(near(shape(&l).1, left), "{mode} {after} {before} {y}");
+        assert!(
+            near(top, above + 12.0 + after + y),
+            "{mode} {after} {before} {y}"
+        );
+    }
+}
+
+/// The space before that exceeds the space after above belongs to the first line: an object
+/// beside that space stands beside the line, one text does not flow beside takes the line
+/// with the space below itself (layout round 19).
+#[test]
+fn space_before_belongs_to_the_first_line() {
+    let left = bo_model::PageSetup::default().margin_left.to_pt();
+    for mode in [14, 15] {
+        // The object belongs to the line above (12 pt high) and ends `y` + 8 below its top.
+        for (after, before, y, beside) in [
+            (0.0, 12.0, 3.0, false),
+            (0.0, 12.0, 5.0, true),
+            (12.0, 0.0, 15.0, false),
+            (6.0, 12.0, 9.0, false),
+            (6.0, 12.0, 11.0, true),
+        ] {
+            let object = text_box((0.0, y), (100.0, 8.0), Wrap::Square, false);
+            let l = lay(
+                vec![
+                    plain("first"),
+                    spaced(para("above", vec![object]), 0.0, after),
+                    spaced(para("body", Vec::new()), before, 0.0),
+                    plain("next"),
+                ],
+                mode,
+            );
+            let at = if beside { left + 100.0 } else { left };
+            let got = starts(&l, "body")[0].2;
+            assert!(near(got, at), "{mode} {after} {before} {y}");
+            assert!(near(starts(&l, "next")[0].2, left));
+        }
+        for y in [8.0, 16.0, 24.0, 32.0] {
+            let object = text_box((0.0, y), (100.0, 8.0), Wrap::TopAndBottom, false);
+            let l = lay(
+                vec![
+                    plain("above"),
+                    spaced(para("body", vec![object]), 40.0, 0.0),
+                    plain("next"),
+                ],
+                mode,
+            );
+            let above = starts(&l, "above")[0].1;
+            let body = starts(&l, "body")[0].1;
+            assert!(near(shape(&l).2, above + 12.0 + y), "{mode} {y}");
+            assert!(near(body, above + 12.0 + y + 8.0 + 40.0), "{mode} {y}");
+            assert!(near(starts(&l, "next")[0].1, body + 12.0));
+        }
+    }
+}
+
+/// Before compatibility mode 15 a paragraph keeps its space before after its own page break,
+/// less the space after above; from then on wrapped objects stay below the top margin
+/// (layout round 19).
+#[test]
+fn page_top_by_compatibility_mode() {
+    let top = bo_model::PageSetup::default().margin_top.to_pt();
+    for (mode, space, y) in [(14, 12.0, -10.0), (15, 0.0, 0.0)] {
+        let mut body = para("body", Vec::new());
+        body.props.page_break_before = Some(true);
+        let l = lay(
+            vec![
+                spaced(para("above", Vec::new()), 0.0, 8.0),
+                spaced(body, 20.0, 0.0),
+            ],
+            mode,
+        );
+        let (page, at, _) = starts(&l, "body")[0];
+        assert!(page == 1 && near(at, top + space), "{mode} {at}");
+        let object = text_box((0.0, -10.0), (100.0, 30.0), Wrap::Square, false);
+        let l = lay(vec![Block::Paragraph(para("body", vec![object]))], mode);
+        assert!(near(shape(&l).2, top + y), "{mode}");
+        let object = text_box((0.0, -10.0), (100.0, 30.0), Wrap::None, false);
+        let l = lay(vec![Block::Paragraph(para("body", vec![object]))], mode);
+        assert!(near(shape(&l).2, top - 10.0), "{mode}");
+    }
+}
+
+/// An object goes to the next page with its paragraph (layout round 19).
+#[test]
+fn object_goes_with_its_paragraph() {
+    let top = bo_model::PageSetup::default().margin_top.to_pt();
+    let (n, _) = page_lines();
+    for mode in [14, 15] {
+        for wrap in [Wrap::None, Wrap::Square] {
+            let mut blocks: Vec<Block> = (0..n).map(|_| plain("pppp")).collect();
+            let object = text_box((0.0, 5.0), (100.0, 40.0), wrap, false);
+            blocks.push(spaced(para("body", vec![object]), 20.0, 0.0));
+            let l = lay(blocks, mode);
+            assert_eq!(starts(&l, "body")[0].0, 1, "{mode}");
+            let s = shape(&l);
+            assert!(s.0 == 1 && near(s.2, top + 5.0), "{mode} {s:?}");
+        }
+    }
+}
+
+/// Before compatibility mode 15 the space after belongs to a paragraph's last line beside an
+/// object: the line stands beside what starts in it, and both must fit on the page (layout
+/// round 19).
+#[test]
+fn space_after_belongs_to_the_last_line_beside_an_object() {
+    let left = bo_model::PageSetup::default().margin_left.to_pt();
+    for (mode, y, beside) in [(14, 14.0, true), (14, 23.0, false), (15, 14.0, false)] {
+        let object = text_box((0.0, y), (100.0, 40.0), Wrap::Square, false);
+        let l = lay(
+            vec![
+                spaced(para("body", vec![object]), 0.0, 10.0),
+                plain("next"),
+                plain("next"),
+            ],
+            mode,
+        );
+        let at = if beside { left + 100.0 } else { left };
+        assert!(near(starts(&l, "body")[0].2, at), "{mode} {y}");
+    }
+    let (n, rest) = page_lines();
+    for (mode, height, page) in [
+        (14, n as f32 * 12.0, 1),
+        (14, 24.0, 0),
+        (15, n as f32 * 12.0, 0),
+    ] {
+        let object = text_box((0.0, 0.0), (100.0, height), Wrap::Square, false);
+        let mut blocks = vec![Block::Paragraph(para("pppp", vec![object]))];
+        blocks.extend((2..n).map(|_| plain("pppp")));
+        blocks.push(spaced(para("last", Vec::new()), 0.0, rest + 5.0));
+        blocks.push(plain("next"));
+        let l = lay(blocks, mode);
+        assert_eq!(starts(&l, "last")[0].0, page, "{mode} {height}");
+    }
+}
+
+/// A one-cell table 200 pt wide without cell margins.
+fn one_cell(blocks: Vec<Block>) -> Block {
+    Block::Table(bo_model::Table {
+        grid: vec![Twips(4000)],
+        rows: vec![bo_model::Row {
+            cells: vec![bo_model::Cell {
+                blocks,
+                ..bo_model::Cell::default()
+            }],
+            ..bo_model::Row::default()
+        }],
+        props: bo_model::TableProps {
+            fixed_layout: true,
+            cell_margin: Some((Twips(0), Twips(0))),
+            ..bo_model::TableProps::default()
+        },
+        ..bo_model::Table::default()
+    })
+}
+
+/// The text of a table cell flows around the objects anchored in it, also above the anchor;
+/// the row holds them (layout round 19).
+#[test]
+fn cell_text_flows_around_its_objects() {
+    for mode in [14, 15] {
+        let lay_cell = |wrap: Wrap, align: Option<&str>, y: f32| {
+            let mut object = text_box((0.0, y), (60.0, 40.0), wrap, false);
+            if let Some(a) = &mut object.anchor {
+                a.h_align = align.map(Into::into);
+            }
+            let l = lay(
+                vec![
+                    one_cell(vec![
+                        plain("first"),
+                        Block::Paragraph(para("body", vec![object])),
+                        plain("last"),
+                    ]),
+                    plain("after"),
+                ],
+                mode,
+            );
+            let at = |w: &str| {
+                let s = starts(&l, w)[0];
+                (s.1, s.2)
+            };
+            (at("first"), at("body"), at("last"), at("after"), shape(&l))
+        };
+        let (first, body, last, after, object) = lay_cell(Wrap::None, None, 0.0);
+        let left = first.1;
+        assert!(near(body.1, left) && near(last.1, left) && near(object.2, body.0));
+        assert!(near(after.0, last.0 + 12.0), "no room for it in the row");
+
+        let (first, body, last, after, object) = lay_cell(Wrap::Square, None, 0.0);
+        assert!(near(first.1, left), "{mode}");
+        assert!(near(body.1, left + 60.0) && near(last.1, left + 60.0));
+        assert!(
+            near(after.0, object.2 + 40.0),
+            "{mode} {after:?} {object:?}"
+        );
+
+        // Six points up: the line above stands beside it too.
+        let (first, body, _, _, object) = lay_cell(Wrap::Square, None, -6.0);
+        assert!(near(first.1, left + 60.0) && near(body.1, left + 60.0));
+        assert!(near(object.2, body.0 - 6.0), "{mode}");
+
+        let (_, body, _, _, object) = lay_cell(Wrap::Square, Some("right"), 0.0);
+        assert!(
+            near(body.1, left) && near(object.1, left + 140.0),
+            "{mode} {object:?}"
+        );
+
+        let (first, body, last, _, object) = lay_cell(Wrap::TopAndBottom, None, 0.0);
+        assert!(near(object.2, first.0 + 12.0));
+        assert!(near(body.0, object.2 + 40.0) && near(last.0, body.0 + 12.0));
+    }
+}
+
+/// From compatibility mode 15 on the text of a header flows around its own objects, which are
+/// placed from the top of the space before as in the body (layout round 19).
+#[test]
+fn header_text_flows_around_its_objects() {
+    let left = bo_model::PageSetup::default().margin_left.to_pt();
+    for (wrap, mode, x, y) in [
+        (Wrap::None, 14, 0.0, 20.0),
+        (Wrap::None, 15, 0.0, 20.0),
+        (Wrap::Square, 14, 0.0, 20.0),
+        (Wrap::Square, 15, 60.0, 20.0),
+        (Wrap::TopAndBottom, 14, 0.0, 20.0),
+        (Wrap::TopAndBottom, 15, 0.0, 44.0),
+    ] {
+        let object = text_box((0.0, 0.0), (60.0, 24.0), wrap, false);
+        let mut sec = Section::new(vec![plain("body")]);
+        sec.page.header = Twips(720);
+        sec.page.margin_top = Twips(2880);
+        sec.headers.default = Some(vec![spaced(para("head", vec![object]), 20.0, 0.0)]);
+        let doc = Document {
+            sections: vec![sec],
+            compat_mode: Some(mode),
+            ..Document::default()
+        };
+        let l = layout_document(&doc, &mut fonts(), &mut LayoutCache::new()).unwrap();
+        let head = l.pages[0]
+            .lines
+            .iter()
+            .find(|l| l.fragments.iter().any(|f| f.text.starts_with("head")))
+            .unwrap();
+        assert!(near(shape(&l).2, 36.0), "{wrap:?} {mode}");
+        assert!(near(head.fragments[0].x, left + x), "{wrap:?} {mode}");
+        assert!(near(head.top, 36.0 + y), "{wrap:?} {mode} {}", head.top);
+    }
+}
+
+/// At the top of a page: an object placed further down catches the lines of the paragraph the
+/// page starts with, and a line pushed below an object gets the space before the page top
+/// dropped (layout round 19).
+#[test]
+fn objects_at_the_top_of_a_page() {
+    let left = bo_model::PageSetup::default().margin_left.to_pt();
+    let top = bo_model::PageSetup::default().margin_top.to_pt();
+    for mode in [14, 15] {
+        let mut first = para("first", Vec::new());
+        first.props.page_break_before = Some(true);
+        let object = text_box((0.0, -12.0), (100.0, 30.0), Wrap::Square, false);
+        let l = lay(
+            vec![
+                plain("before"),
+                Block::Paragraph(first),
+                Block::Paragraph(para("body", vec![object])),
+            ],
+            mode,
+        );
+        let s = shape(&l);
+        assert!(
+            s.0 == 1 && near(s.1, left) && near(s.2, top),
+            "{mode} {s:?}"
+        );
+        for w in ["first", "body"] {
+            let at = starts(&l, w)[0];
+            assert!(at.0 == 1 && near(at.2, left + 100.0), "{mode} {w} {at:?}");
+        }
+        assert!(near(starts(&l, "before")[0].2, left));
+
+        let (n, _) = page_lines();
+        let mut blocks: Vec<Block> = (0..n).map(|_| plain("pppp")).collect();
+        let object = text_box((0.0, 5.0), (100.0, 40.0), Wrap::TopAndBottom, false);
+        blocks.push(spaced(para("body", vec![object]), 20.0, 0.0));
+        let l = lay(blocks, mode);
+        let at = starts(&l, "body")[0];
+        assert!(at.0 == 1 && near(at.1, top + 65.0), "{mode} {at:?}");
     }
 }

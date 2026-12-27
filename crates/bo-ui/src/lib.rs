@@ -91,6 +91,7 @@ mod editor_dlg8;
 #[cfg(test)]
 mod editor_dlg8_tests;
 mod editor_dlg8b;
+mod editor_draw38;
 mod editor_edit;
 mod editor_edit10;
 mod editor_fields11;
@@ -136,6 +137,7 @@ mod editor_multi28_tests;
 mod editor_objtext;
 #[cfg(test)]
 mod editor_objtext_tests;
+mod editor_ocr39;
 mod editor_opt10;
 mod editor_org9;
 mod editor_organize;
@@ -168,12 +170,15 @@ mod editor_round7_tests;
 mod editor_round9_tests;
 mod editor_run29;
 mod editor_scan36;
+mod editor_scan38;
 mod editor_selhi9;
 mod editor_setup20;
 mod editor_shapes11;
 mod editor_share11;
 mod editor_sign;
+mod editor_split38;
 mod editor_stamps12;
+mod editor_suspect39;
 mod editor_tags20;
 #[cfg(test)]
 mod editor_tags20_tests;
@@ -258,6 +263,7 @@ pub use reader_print::{
     PrintDialog, PrintScaling, PrintSettings,
 };
 pub use reader_view::{Fit, Layout, PdfStore, ReaderView, THUMB_KEY};
+pub use reader_window::recover38::UnsavedDoc;
 pub use reader_window::{AccessItem, AccessRole, AccessText};
 pub use reader_window::{Panel, ReaderRequest, ReaderWindow, Tool};
 pub use ribbon::{Ribbon, RibbonHit};
@@ -394,6 +400,15 @@ pub trait Painter {
         let _ = degrees;
         self.page_part(index, src, dest, opacity);
     }
+    /// Show what follows, until [`Painter::pop_mask`], through `mask` stretched over `rect`
+    /// (soft-edged slide transitions). `false` (the default): this backend has no masks, the
+    /// caller draws parts and must not call `pop_mask`.
+    fn push_mask(&mut self, rect: [f32; 4], mask: &bo_raster::soft_edge::AlphaMask) -> bool {
+        let _ = (rect, mask);
+        false
+    }
+    /// End the mask of a [`Painter::push_mask`] that returned `true`.
+    fn pop_mask(&mut self) {}
     /// Start cached layer `id` over `rect` (x, y, width, height) showing content `key`.
     /// `true`: the backend's image of the layer still shows `key` and was drawn, so the
     /// caller skips painting; `false`: paint the layer, then call [`Painter::layer_end`].

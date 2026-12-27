@@ -14,9 +14,19 @@ type Run = (cmd: EditCommand) => Promise<EditResult | null>;
 
 const ROWS: readonly (keyof WordCounts)[] = ['words', 'chars', 'charsWithSpaces', 'paragraphs'];
 
-export function WordCountDialog({ query, onClose }: { query: Run; onClose: () => void }) {
+export function WordCountDialog({
+  query,
+  notes,
+  onNotes,
+  onClose,
+}: {
+  query: Run;
+  /** Count text boxes, footnotes and endnotes too; the status bar follows. */
+  notes: boolean;
+  onNotes: (on: boolean) => void;
+  onClose: () => void;
+}) {
   const { t, i18n } = useTranslation();
-  const [notes, setNotes] = useState(false);
   const [info, setInfo] = useState<WordCountInfo | null>(null);
 
   useEffect(() => {
@@ -91,7 +101,7 @@ export function WordCountDialog({ query, onClose }: { query: Run; onClose: () =>
           type="checkbox"
           data-testid="word-count-notes"
           checked={notes}
-          onChange={(e) => setNotes(e.target.checked)}
+          onChange={(e) => onNotes(e.target.checked)}
         />{' '}
         {t('wordCount.includeNotes')}
       </label>

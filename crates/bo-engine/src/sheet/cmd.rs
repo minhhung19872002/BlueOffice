@@ -14,6 +14,7 @@ use super::pivot_cmd::{
 use super::shape_arrange::Picks;
 use super::shapes_cmd::DrawingView;
 use super::{edit_text, input_to_cell, SheetEngine, UndoEntry, MAX_COLS, MAX_ROWS};
+use crate::slide_edit::ink::{EraseMode, InkStrokeIn};
 use crate::{EngineError, Result};
 use bo_model::sheet::{
     AutoFilter, Cell, CellRange, CellRef, CellValue, ColumnFilter, CustomFilter, FilterColumn,
@@ -308,7 +309,12 @@ pub enum SheetCommand {
     },
     /// Check document (CORE-INSPECT-001): inspector, accessibility and
     /// compatibility report (`bo_engine::inspect::Report`).
-    Inspect,
+    Inspect {
+        /// The accessibility issues alone (the state in the status bar): the rest of the
+        /// report reads every cell and formula.
+        #[serde(default)]
+        accessibility_only: bool,
+    },
     /// Remove what the inspector found in `categories` (comments, hidden rows /
     /// columns / sheets, headers and footers: one undo step; package parts on the
     /// next save). Returns the new report.
@@ -568,6 +574,10 @@ pub enum SheetCommand {
         first: u32,
         /// Last row / column (0-based, inclusive).
         last: u32,
+        /// Columns: only the cells of these rows (first, last) count, as the reference does
+        /// when cells are selected and not whole columns.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        within: Option<(u32, u32)>,
     },
     /// Hides or unhides rows / columns.
     Hide {
@@ -1134,6 +1144,9 @@ pub enum SheetCommand {
         /// with it.
         #[serde(default)]
         pasted: bool,
+        /// The text of the cell was opened and changed: its parts keep their fonts.
+        #[serde(default)]
+        edited: bool,
     },
     /// One entry typed in `(row, col)` written into every cell of `ranges` (Ctrl+Enter):
     /// relative references of a formula follow each cell, as when filling. One undo step.
@@ -1384,6 +1397,107 @@ pub enum SheetCommand {
         /// Distance of the copies.
         #[serde(default)]
         by: Option<[f64; 2]>,
+    },
+    /// The equations of a shape in the linear format and the ready-made ones:
+    /// `{ items, templates }`.
+    Equation {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based index in the sheet's list of shapes; `None`: the ready-made ones only.
+        #[serde(default)]
+        index: Option<usize>,
+    },
+    /// A text box with an equation at the corner of a cell: `{ index }`.
+    InsertEquation {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// The cell, `[row, col]`.
+        cell: [u32; 2],
+        /// The equation in the linear format, or in LaTeX.
+        text: String,
+        /// `text` is LaTeX.
+        #[serde(default)]
+        latex: bool,
+        /// An empty equation that is then typed in place (`shapeMath`).
+        #[serde(default)]
+        blank: bool,
+        /// Name without its number.
+        name: String,
+    },
+    /// A command of the caret in an equation of a shape ([`super::math_cmd`]).
+    ShapeMath(super::math_cmd::ShapeMath),
+    /// Changes an equation of a shape.
+    SetEquation {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based index in the sheet's list of shapes.
+        index: usize,
+        /// 0-based place among the equations of the shape.
+        #[serde(default)]
+        item: usize,
+        /// The equation in the linear format, or in LaTeX.
+        text: String,
+        /// `text` is LaTeX.
+        #[serde(default)]
+        latex: bool,
+    },
+    /// The hand drawing of a sheet: `{ objects, hidden }`, in points of the view or of the sheet.
+    Ink {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// The viewport the points are in.
+        #[serde(default)]
+        view: Option<DrawingView>,
+    },
+    /// Draws a stroke over the cells: `{ index }`, and `shape` for one that became a shape.
+    AddInk {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// The viewport the points are in; without it they are points of the sheet.
+        #[serde(default)]
+        view: Option<DrawingView>,
+        /// The stroke.
+        stroke: InkStrokeIn,
+        /// Name of the ink without its number.
+        name: String,
+        /// A stroke that looks like a shape becomes one with this name.
+        #[serde(default)]
+        auto_shape: Option<String>,
+    },
+    /// Erases ink along a path: `{ changed }`.
+    EraseInk {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// The viewport the points are in.
+        #[serde(default)]
+        view: Option<DrawingView>,
+        /// Path of the eraser.
+        points: Vec<[f64; 2]>,
+        /// Radius of the eraser (points).
+        radius: f64,
+        /// Whole strokes or only the points under the eraser.
+        #[serde(default)]
+        mode: EraseMode,
+    },
+    /// Deletes all ink of a sheet: `{ count }`.
+    DeleteInk {
+        /// 0-based sheet index.
+        sheet: usize,
+    },
+    /// Turns strokes that look like shapes into shapes: `{ shapes, kept }`.
+    InkToShapes {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based indexes in the sheet's list of shapes; none: all ink of the sheet.
+        #[serde(default)]
+        indexes: Vec<usize>,
+        /// Name of the shapes without their number.
+        name: String,
+    },
+    /// Hides ink or shows it again; a view setting, not saved.
+    HideInk {
+        /// Hidden.
+        hidden: bool,
     },
     /// The text of a shape and how it is set (`null`: the object takes no text).
     ShapeText {
@@ -2171,6 +2285,17 @@ pub enum SheetCommand {
         #[serde(default)]
         to: Option<usize>,
     },
+    /// Moves sheets selected together before sheet `before` (their count: to the end), or copies
+    /// of them: `{ sheets }`, their new places. One undo step.
+    ArrangeSheets {
+        /// 0-based sheet indexes.
+        sheets: Vec<usize>,
+        /// The sheet they are put before.
+        before: usize,
+        /// Copies go there.
+        #[serde(default)]
+        copy: bool,
+    },
     /// Hides or shows a sheet (§18.2.19 sheet/@state `hidden`); the last visible sheet
     /// cannot be hidden. One undo step.
     SetSheetHidden {
@@ -2888,6 +3013,9 @@ pub enum SheetCommand {
         sheet: usize,
         /// The ranges of the selection.
         ranges: Vec<Rng>,
+        /// Row and column of the active cell: the figures come as texts in its number format too.
+        #[serde(default)]
+        active: Option<[u32; 2]>,
     },
     /// Flash Fill: learn a text pattern from the filled cells of column `col` in the
     /// block of data around `row`, `col` (the other columns of the block are the
@@ -3058,6 +3186,19 @@ pub enum SheetCommand {
         /// The range.
         #[serde(default)]
         range: Option<Rng>,
+    },
+    /// The sides of the summaries and the automatic styles of the outline.
+    OutlineOptions {
+        /// 0-based sheet index.
+        sheet: usize,
+    },
+    /// Change them, or style the summaries there are. One undo step.
+    SetOutlineOptions {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// What changes.
+        #[serde(flatten)]
+        options: super::outline_cmd::OutlineOptions,
     },
     /// Show outline level `level` of rows / columns (deeper levels hidden). One undo step.
     OutlineShowLevel {
@@ -3253,6 +3394,14 @@ fn follow_merged_values(
 /// block's rows once, so a list of a million rows is found in a few passes (no
 /// cap on its size).
 pub(crate) fn current_region(ws: &Worksheet, r: CellRange) -> CellRange {
+    let all = CellRange::new(CellRef::new(0, 0), CellRef::new(MAX_ROWS - 1, MAX_COLS - 1));
+    region_within(ws, r, all)
+}
+
+/// [`current_region`], growing no further than `bounds` (which holds `r`).
+pub(super) fn region_within(ws: &Worksheet, r: CellRange, bounds: CellRange) -> CellRange {
+    let (top, start) = (bounds.first.row, bounds.first.col);
+    let (bottom, end) = (bounds.last.row, bounds.last.col);
     // One merged cell is a single cell too.
     if (r.rows() > 1 || r.cols() > 1) && ws.merge_at(r.first) != Some(&r) {
         return r;
@@ -3265,20 +3414,24 @@ pub(crate) fn current_region(ws: &Worksheet, r: CellRange) -> CellRange {
     let (mut r0, mut c0, mut r1, mut c1) = (r.first.row, r.first.col, r.last.row, r.last.col);
     loop {
         let mut grown = false;
-        let lc = c0.saturating_sub(1);
-        let rc = (c1 + 1).min(MAX_COLS - 1);
-        while r0 > 0 && filled(r0 - 1, lc, rc) {
+        let lc = c0.saturating_sub(1).max(start);
+        let rc = (c1 + 1).min(end);
+        while r0 > top && filled(r0 - 1, lc, rc) {
             r0 -= 1;
             grown = true;
         }
-        while r1 + 1 < MAX_ROWS && filled(r1 + 1, lc, rc) {
+        while r1 < bottom && filled(r1 + 1, lc, rc) {
             r1 += 1;
             grown = true;
         }
-        let (left, right) = (c0.checked_sub(1), (c1 + 1 < MAX_COLS).then_some(c1 + 1));
+        let left = (c0 > start).then(|| c0 - 1);
+        let right = (c1 < end).then_some(c1 + 1);
         let (mut grow_left, mut grow_right) = (false, false);
-        let last = (r1 + 1).min(MAX_ROWS - 1);
-        for (&(_, c), cell) in ws.cells.range((r0.saturating_sub(1), 0)..=(last, u32::MAX)) {
+        let last = (r1 + 1).min(bottom);
+        for (&(_, c), cell) in ws
+            .cells
+            .range((r0.saturating_sub(1).max(top), 0)..=(last, u32::MAX))
+        {
             if (Some(c) == left || Some(c) == right) && non_empty(cell) {
                 grow_left |= Some(c) == left;
                 grow_right |= Some(c) == right;
@@ -3507,6 +3660,10 @@ impl SheetEngine {
     /// Runs a command given as JSON; returns the JSON result.
     pub fn exec_json(&mut self, json: &str) -> Result<String> {
         let v: Value = serde_json::from_str(json).map_err(|e| bad(format!("bad command: {e}")))?;
+        // A template of File › New: a file of its own, the open workbook stays.
+        if let Some(r) = crate::templates::sheets::command(&v) {
+            return Ok(r?.to_string());
+        }
         // Macro source, read-only (CORE-VBA-002).
         if crate::vba_view::is_command(&v) {
             self.wb()?;
@@ -3711,6 +3868,13 @@ impl SheetEngine {
             | C::PasteShapes { sheet, .. }
             | C::DuplicateShapes { sheet, .. }
             | C::SetShapeText { sheet, .. }
+            | C::InsertEquation { sheet, .. }
+            | C::SetEquation { sheet, .. }
+            | C::ShapeMath(super::math_cmd::ShapeMath { sheet, .. })
+            | C::AddInk { sheet, .. }
+            | C::EraseInk { sheet, .. }
+            | C::DeleteInk { sheet }
+            | C::InkToShapes { sheet, .. }
             | C::AlignShapes { sheet, .. }
             | C::TurnShapes { sheet, .. }
             | C::GroupShapes { sheet, .. }
@@ -3740,9 +3904,10 @@ impl SheetEngine {
             | C::PivotMove { sheet, .. }
             | C::PivotChangeSource { sheet, .. }
             | C::PivotRefresh { sheet, .. } => check(ws(*sheet)?, A::PivotTables),
-            C::MoveSheet { .. } | C::CopySheet { .. } | C::SetSheetHidden { .. } => {
-                super::protect::check_structure(wb)
-            }
+            C::MoveSheet { .. }
+            | C::CopySheet { .. }
+            | C::ArrangeSheets { .. }
+            | C::SetSheetHidden { .. } => super::protect::check_structure(wb),
             C::Subtotal { sheet, .. } | C::RemoveSubtotals { sheet, .. } => {
                 let w = ws(*sheet)?;
                 check(w, A::InsertRows)?;
@@ -3751,7 +3916,9 @@ impl SheetEngine {
             C::OutlineGroup { sheet, rows, .. } | C::OutlineShowLevel { sheet, rows, .. } => {
                 check(ws(*sheet)?, rows_or_cols(*rows))
             }
-            C::AutoOutline { sheet, .. } | C::ClearOutline { sheet, .. } => {
+            C::AutoOutline { sheet, .. }
+            | C::ClearOutline { sheet, .. }
+            | C::SetOutlineOptions { sheet, .. } => {
                 let w = ws(*sheet)?;
                 check(w, A::FormatRows)?;
                 check(w, A::FormatColumns)
@@ -4139,6 +4306,11 @@ impl SheetEngine {
                 Ok(out)
             }
             C::CopySheet { sheet, to } => self.copy_sheet(sheet, to),
+            C::ArrangeSheets {
+                sheets,
+                before,
+                copy,
+            } => self.arrange_sheets(&sheets, before, copy),
             C::SetSheetHidden { sheet, hidden } => {
                 use bo_model::sheet::SheetState;
                 let wb = self.wb()?;
@@ -4649,9 +4821,16 @@ impl SheetEngine {
                 offset,
             } => self.form_control_resize(sheet, index, row, col, offset.unwrap_or_default()),
             C::DeleteFormControl { sheet, index } => self.form_control_delete(sheet, index),
-            C::RangeStats { sheet, ranges } => {
-                let ws = self.sheet(sheet)?;
-                Ok(range_stats(ws, &ranges))
+            C::RangeStats {
+                sheet,
+                ranges,
+                active,
+            } => {
+                let mut stats = range_stats(self.sheet(sheet)?, &ranges);
+                if let Some([row, col]) = active {
+                    self.stats_texts(sheet, (row, col), &mut stats);
+                }
+                Ok(stats)
             }
             C::TextToColumns {
                 sheet,
@@ -4738,6 +4917,9 @@ impl SheetEngine {
             } => self.edit(sheet, Recalc::No, |wb, _| {
                 let changed =
                     bo_sheet::outline::group(&mut wb.sheets[sheet], rows, first, last, ungroup);
+                if !ungroup {
+                    super::outline_cmd::style_new(wb, sheet);
+                }
                 Ok(json!({ "changed": changed }))
             }),
             C::AutoOutline { sheet, range } => self.auto_outline(sheet, range),
@@ -4745,6 +4927,8 @@ impl SheetEngine {
                 bo_sheet::outline::clear_outline(&mut wb.sheets[sheet], range.map(Rng::range));
                 Ok(json!({ "ok": true }))
             }),
+            C::OutlineOptions { sheet } => self.outline_options(sheet),
+            C::SetOutlineOptions { sheet, options } => self.set_outline_options(sheet, &options),
             C::OutlineShowLevel { sheet, rows, level } => self.edit(sheet, Recalc::All, |wb, _| {
                 let ws = &mut wb.sheets[sheet];
                 let after = summary_after(ws, rows);
@@ -4814,7 +4998,10 @@ impl SheetEngine {
                     .collect();
                 Ok(json!({ "cells": cells, "across": fills.across }))
             }
-            C::Inspect => self.inspect_json(),
+            C::Inspect {
+                accessibility_only: false,
+            } => self.inspect_json(),
+            C::Inspect { .. } => self.accessibility_json(),
             C::DocProperties => serde_json::to_value(self.props.get())
                 .map_err(|e| EngineError::Sheet(e.to_string())),
             C::SetDocProperties { props } => {
@@ -4956,7 +5143,8 @@ impl SheetEngine {
                 rows,
                 first,
                 last,
-            } => self.autofit(sheet, rows, first.min(last), first.max(last)),
+                within,
+            } => self.autofit(sheet, rows, first.min(last), first.max(last), within),
             C::Hide {
                 sheet,
                 rows,
@@ -5866,9 +6054,15 @@ impl SheetEngine {
                 cells,
                 validate,
                 pasted,
+                edited,
             } => {
                 let cells = shown_inputs(self.sheet(sheet)?, cells)?;
-                let r = self.put_inputs(sheet, &cells, validate, pasted)?;
+                let entry = match (pasted, edited) {
+                    (true, _) => super::Entry::Pasted,
+                    (_, true) => super::Entry::Edited,
+                    _ => super::Entry::Typed,
+                };
+                let r = self.put_inputs(sheet, &cells, validate, entry)?;
                 let blocked = r
                     .as_ref()
                     .is_some_and(bo_sheet::validation::Rejection::blocks);
@@ -6235,6 +6429,45 @@ impl SheetEngine {
                 charts,
                 by,
             } => self.duplicate_shapes(sheet, picks(&indexes, &charts), by),
+            C::Equation { sheet, index } => self.equations(sheet, index),
+            C::InsertEquation {
+                sheet,
+                cell,
+                text,
+                latex,
+                blank,
+                name,
+            } => self.insert_equation(sheet, cell, &text, latex, blank, &name),
+            C::ShapeMath(c) => self.shape_math(&c),
+            C::SetEquation {
+                sheet,
+                index,
+                item,
+                text,
+                latex,
+            } => self.set_equation(sheet, index, item, &text, latex),
+            C::Ink { sheet, view } => self.ink_list(sheet, view),
+            C::AddInk {
+                sheet,
+                view,
+                stroke,
+                name,
+                auto_shape,
+            } => self.add_ink(sheet, view, &stroke, &name, auto_shape.as_deref()),
+            C::EraseInk {
+                sheet,
+                view,
+                points,
+                radius,
+                mode,
+            } => self.erase_ink(sheet, view, &points, radius, mode),
+            C::DeleteInk { sheet } => self.delete_ink(sheet),
+            C::InkToShapes {
+                sheet,
+                indexes,
+                name,
+            } => self.ink_to_shapes(sheet, &indexes, &name),
+            C::HideInk { hidden } => Ok(self.hide_ink(hidden)),
             C::ShapeText { sheet, index } => self.shape_text(sheet, index),
             C::SetShapeText { sheet, index, text } => self.set_shape_text(sheet, index, &text),
             C::TypeInShape { sheet, index } => self.type_in_shape(sheet, index),
@@ -6541,7 +6774,7 @@ impl SheetEngine {
                     .map_or((None, None), super::print::parse_titles);
                 Ok(json!({
                     "orientation": p.orientation.clone().unwrap_or_else(|| "portrait".into()),
-                    "paperSize": p.paper_size.or(self.default_paper).unwrap_or(9),
+                    "paperSize": p.paper_size.or(self.paper_unless_set()).unwrap_or(9),
                     "scale": p.scale.unwrap_or(100),
                     "fit": (ws.props.fit_to_page == Some(true))
                         .then(|| [p.fit_to_width.unwrap_or(1), p.fit_to_height.unwrap_or(1)]),
@@ -7053,7 +7286,15 @@ impl SheetEngine {
         }
     }
 
-    fn autofit(&mut self, sheet: usize, rows: bool, first: u32, last: u32) -> Result<Value> {
+    fn autofit(
+        &mut self,
+        sheet: usize,
+        rows: bool,
+        first: u32,
+        last: u32,
+        within: Option<(u32, u32)>,
+    ) -> Result<Value> {
+        let (top, bottom) = within.unwrap_or((0, MAX_ROWS));
         let locale = self.locale;
         let geom = self.geometry(sheet)?.clone();
         let metrics = geom.metrics;
@@ -7066,6 +7307,9 @@ impl SheetEngine {
         // display scale is set: the number is kept.
         let own_default = ws.format.custom_height || self.display_ppp.is_none();
         let follow = self.screen_ppp.is_some() && !ws.format.custom_height;
+        let ppp = geom.screen.unwrap_or(bo_sheet::fit::PLAIN);
+        let screen = bo_sheet::fit::Screen::new(&wb.styles, &mut self.fonts, ppp);
+        let row_ppp = self.display_ppp.or(self.screen_ppp).unwrap_or(ppp);
         let mut sizes: Vec<(u32, f64)> = Vec::new();
         let in_merge = |r: u32, c: u32| ws.merge_at(CellRef::new(r, c)).is_some();
         if rows {
@@ -7082,8 +7326,8 @@ impl SheetEngine {
                         );
                         let fonts = &mut self.fonts;
                         h = h.max(
-                            bo_sheet::render::measure_cell(
-                                wb, cell, fonts, &locale, metrics, width,
+                            bo_sheet::fit::fit_cell(
+                                wb, cell, fonts, &locale, metrics, screen, row_ppp, width,
                             )
                             .1,
                         );
@@ -7119,15 +7363,17 @@ impl SheetEngine {
                 let over = |at| bo_sheet::across::is_centred_over(ws, &wb.styles, &ws.merges, at);
                 if cc >= first
                     && cc <= last
+                    && (top..=bottom).contains(&rr)
                     && non_empty(cell)
                     && !in_merge(rr, cc)
                     && !over(CellRef::new(rr, cc))
                 {
                     let width = geom.col_width(cc);
                     let fonts = &mut self.fonts;
-                    let w =
-                        bo_sheet::render::measure_cell(wb, cell, fonts, &locale, metrics, width).0
-                            + drill.get(&(rr, cc)).copied().unwrap_or(0.0);
+                    let w = bo_sheet::fit::fit_cell(
+                        wb, cell, fonts, &locale, metrics, screen, row_ppp, width,
+                    )
+                    .0 + drill.get(&(rr, cc)).copied().unwrap_or(0.0);
                     let e = widths.entry(cc).or_insert(0.0);
                     *e = e.max(w);
                 }
@@ -8410,6 +8656,20 @@ mod tests {
             false
         );
         assert!(back.exec_json("{\"cmd\":\"nope\"}").is_err());
+    }
+
+    #[test]
+    fn autofit_of_selected_cells_leaves_the_others_out() {
+        let mut e = engine();
+        e.set_input(0, 0, 0, "Một chuỗi văn bản khá dài để tự giãn cột")
+            .unwrap();
+        // Selected cells alone: what is above or below them does not count.
+        e.set_input(0, 1, 0, "7").unwrap();
+        let cells = json!({ "cmd": "autofit", "sheet": 0, "rows": false, "first": 0, "last": 0,
+            "within": [1, 1] });
+        run(&mut e, cells);
+        let w = e.geometry(0).unwrap().col_width(0);
+        assert!(w < 30.0, "autofit width of one cell {w}");
     }
 
     #[test]

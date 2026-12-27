@@ -203,7 +203,7 @@ test.describe('Window', () => {
     expect(Math.abs(sl.y + sl.height / 2 - (st.y + st.height / 2))).toBeLessThan(2);
     // The canvas behind the slide is grey, not white.
     const bg = await stage.evaluate((e) => {
-      let el: HTMLElement | null = e;
+      let el: Element | null = e;
       while (el) {
         const c = getComputedStyle(el).backgroundColor;
         if (c && c !== 'rgba(0, 0, 0, 0)' && c !== 'transparent') return c;
@@ -274,7 +274,7 @@ test.describe('Window', () => {
     expect(zoom.x).toBeGreaterThan(left.x);
   });
 
-  test('Home tab groups: clipboard, slides, font, paragraph, drawing, editing, speech', async ({
+  test('Home tab groups: clipboard, slides, font, paragraph, drawing, editing', async ({
     page,
   }) => {
     await openDeck(page);
@@ -282,7 +282,7 @@ test.describe('Window', () => {
     const ids = await page
       .locator('[role="tabpanel"] [data-group]')
       .evaluateAll((els) => [...new Set(els.map((e) => e.getAttribute('data-group')))]);
-    expect(ids).toEqual(['clipboard', 'slides', 'font', 'paragraph', 'drawing', 'find', 'voice']);
+    expect(ids).toEqual(['clipboard', 'slides', 'font', 'paragraph', 'drawing', 'find']);
     // Undo and redo are in the title bar, on every tab.
     await expect(page.locator('[data-command="qat:edit.undo"]')).toBeVisible();
     await expect(page.locator('[data-command="qat:edit.redo"]')).toBeVisible();

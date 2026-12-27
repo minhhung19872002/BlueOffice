@@ -19,9 +19,12 @@ use std::fmt::Write as _;
 
 /// Resource name of the font of searchable text.
 const BLANK: &str = "BoOcr";
-/// Resolution the recognition works best at, the least worth trying, and the finest.
+/// The finest resolution the recognition gains from.
 const BEST: f32 = 300.0;
-const LEAST: f32 = 200.0;
+/// Scans from this resolution on are read dot by dot: measured, making them larger blurs more
+/// than it helps. Coarser ones are read better at `LARGER`.
+const FINE: f32 = 145.0;
+const LARGER: f32 = 200.0;
 /// Most dots of a page (a sheet of 1 m² at 300 dpi and more; as in the helper program).
 const MOST: f32 = 120_000_000.0;
 
@@ -335,7 +338,8 @@ impl PdfDocument {
             return Ok(None);
         }
         let most = (MOST / (pw * ph)).sqrt() * 72.0;
-        let dpi = dpi.clamp(LEAST, BEST).min(most).floor().max(1.0);
+        let dpi = if dpi < FINE { LARGER } else { dpi.round() };
+        let dpi = dpi.min(BEST).min(most.floor()).max(1.0);
         let k = dpi / 72.0;
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let (width, height, dpi) = (

@@ -396,6 +396,9 @@ mod tests {
 
     #[test]
     fn every_template_is_drawn_built_up() {
+        let picture = |linear: &str, fonts: &mut bo_text::FontManager| {
+            zone_picture(&build(linear, false, true), fonts)
+        };
         let mut e = crate::Engine::with_bundled_fonts();
         for (id, linear) in TEMPLATES {
             let p = picture(linear, &mut e.fonts).expect(id);

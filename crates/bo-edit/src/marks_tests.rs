@@ -256,3 +256,71 @@ fn marks_that_do_not_match_stay_behind() {
     let all: Vec<&RunContent> = p.runs.iter().flat_map(|r| &r.content).collect();
     assert_eq!(all, [&text("tot")]);
 }
+
+/// An object the model does not know has no place in the text; what is around it takes it along.
+#[test]
+fn unseen_objects_go_with_the_text_around_them() {
+    let xml = "<mc:AlternateContent><mc:Choice Requires=\"x\"><w:t>secret</w:t></mc:Choice></mc:AlternateContent>";
+    let object = || RunContent::Opaque(Raw::new(xml, 0));
+    let doc = || {
+        let mut d = document(false);
+        d.sections[0].blocks = vec![
+            para(vec![object()]),
+            para(vec![text("ab"), object(), text("cd")]),
+            para(vec![object(), text("e")]),
+            para(vec![object()]),
+        ];
+        d
+    };
+    let left = |s: &Session| {
+        let all = serde_json::to_string(s.doc()).unwrap();
+        all.matches("secret").count()
+    };
+    let run = |a: Pos, b: Pos, typed: bool| {
+        let mut s = session(doc(), "a");
+        s.set_selection(Selection {
+            anchor: a,
+            focus: b,
+        });
+        if typed {
+            s.insert_text("x").unwrap();
+        } else {
+            s.delete_backward().unwrap();
+        }
+        let n = left(&s);
+        s.undo();
+        assert_eq!(left(&s), 4);
+        n
+    };
+    for typed in [false, true] {
+        // Everything.
+        assert_eq!(run(Pos::new(0, 0), Pos::new(3, 0), typed), 0);
+        // Around the one in the middle, up to it and after it.
+        assert_eq!(run(Pos::new(1, 1), Pos::new(1, 3), typed), 3);
+        assert_eq!(run(Pos::new(1, 0), Pos::new(1, 2), typed), 4);
+        assert_eq!(run(Pos::new(1, 2), Pos::new(1, 4), typed), 4);
+        // A whole paragraph with its mark: not what is at the start of the next one.
+        assert_eq!(run(Pos::new(1, 0), Pos::new(2, 0), typed), 3);
+    }
+    // What is cut comes back when it is pasted.
+    for (a, b, stay) in [
+        (Pos::new(0, 0), Pos::new(3, 0), 0),
+        (Pos::new(1, 1), Pos::new(1, 3), 3),
+        (Pos::new(1, 0), Pos::new(2, 0), 3),
+    ] {
+        let mut s = session(doc(), "a");
+        s.set_selection(Selection {
+            anchor: a,
+            focus: b,
+        });
+        let clip = s.cut().unwrap();
+        assert_eq!(left(&s), stay);
+        paste(&mut s, &clip.internal);
+        assert_eq!(left(&s), 4, "{a:?} {b:?}");
+    }
+    // One character without a selection.
+    let mut s = session(doc(), "a");
+    s.set_selection(Selection::caret(Pos::new(2, 1)));
+    s.delete_backward().unwrap();
+    assert_eq!(left(&s), 4);
+}

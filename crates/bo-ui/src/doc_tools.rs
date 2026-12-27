@@ -274,13 +274,14 @@ pub(crate) fn static_id(id: &str) -> Option<&'static str> {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Tool {
     /// An editing command.
-    Edit(Command),
+    Edit(Box<Command>),
     /// A picture tools command (`{"cmd": "picture…"}`).
     Picture(Value),
 }
 
 fn table(edit: &Value) -> Option<Tool> {
-    crate::catalog::from_json(json!({ "cmd": "tableEdit", "edit": edit })).map(Tool::Edit)
+    crate::catalog::from_json(json!({ "cmd": "tableEdit", "edit": edit }))
+        .map(|c| Tool::Edit(Box::new(c)))
 }
 
 /// The command of contextual button or menu entry `id`, given the formatting state and the
@@ -293,7 +294,7 @@ pub(crate) fn command(
     markup: &MarkupOptions,
 ) -> Option<Tool> {
     if let Some(cmd) = crate::doc_table::command(id) {
-        return Some(Tool::Edit(cmd));
+        return Some(Tool::Edit(Box::new(cmd)));
     }
     if let Some(hex) = id.strip_prefix("table.shade.") {
         let hex = (hex != "none").then(|| hex.to_owned());
@@ -309,7 +310,7 @@ pub(crate) fn command(
             json!({ "cmd": "pictureCropShape", "preset": preset }),
         ));
     }
-    let edit = |v: Value| crate::catalog::from_json(v).map(Tool::Edit);
+    let edit = |v: Value| crate::catalog::from_json(v).map(|c| Tool::Edit(Box::new(c)));
     if let Some(mode) = id.strip_prefix("review.markup.") {
         let v = match mode {
             "simple" | "all" | "none" | "original" => json!({ "cmd": "setMarkup", "mode": mode }),
@@ -375,7 +376,7 @@ pub(crate) fn command(
             };
             table(&json!({ "kind": "textDirection", "dir": dir }))
         }
-        "hf.close" => Some(Tool::Edit(Command::CloseHeaderFooter)),
+        "hf.close" => Some(Tool::Edit(Box::new(Command::CloseHeaderFooter))),
         "hf.gotoHeader" | "hf.gotoFooter" => edit(json!({
             "cmd": "editHeaderFooter", "page": page, "header": id == "hf.gotoHeader",
         })),

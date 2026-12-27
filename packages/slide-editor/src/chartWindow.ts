@@ -32,6 +32,7 @@ export function chartDraftOf(c: SlideChartInfo): ChartDraft {
     title: c.title ?? '',
     legend: c.legend ?? 'none',
     data: c.data,
+    locked: c.locked,
   };
 }
 

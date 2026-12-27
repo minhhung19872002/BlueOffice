@@ -31,13 +31,13 @@ transform [1.000 0.000 0.000 1.000 96.0 108.0]
   path n=6 [256.0 117.0 512.0 234.0] fill=#3f4752ff
   path n=6 [256.0 117.0 512.0 234.0] stroke=#ffffffff w1.00
   transform [1.000 0.000 0.000 1.000 256.0 117.0]
-    text 11.0pt 108.9,51.6 #ffffffff "Khảo "
-    text 11.0pt 133.9,51.6 #ffffffff "sát"
-    text 8.8pt 106.1,62.8 #ffffffff "• "
-    text 8.8pt 112.5,62.8 #ffffffff "Phỏng "
-    text 8.8pt 137.0,62.8 #ffffffff "vấn"
-    text 8.8pt 113.0,73.3 #ffffffff "• "
-    text 8.8pt 119.4,73.3 #ffffffff "Số "
-    text 8.8pt 130.0,73.3 #ffffffff "liệu"
+    text 18.0pt 96.7,47.3 #ffffffff "Khảo "
+    text 18.0pt 137.8,47.3 #ffffffff "sát"
+    text 14.4pt 92.2,65.5 #ffffffff "• "
+    text 14.4pt 102.6,65.5 #ffffffff "Phỏng "
+    text 14.4pt 143.0,65.5 #ffffffff "vấn"
+    text 14.4pt 103.4,82.8 #ffffffff "• "
+    text 14.4pt 113.8,82.8 #ffffffff "Số "
+    text 14.4pt 131.3,82.8 #ffffffff "liệu"
   pop transform
 pop transform

@@ -40,6 +40,15 @@ impl ReaderWindow {
         .collect()
     }
 
+    /// Whether a tab that is not in front has the file `path`.
+    pub(crate) fn open_elsewhere39(&self, path: &std::path::Path) -> bool {
+        let low = |p: &std::path::Path| p.to_string_lossy().to_lowercase();
+        let all = self.tabs.iter().enumerate();
+        all.filter(|(i, _)| *i != self.active)
+            .filter_map(|(_, t)| t.path.as_deref())
+            .any(|p| low(p) == low(path))
+    }
+
     /// The document of the tab with `key`.
     pub(crate) fn document38(&self, key: usize) -> Option<&PdfDocument> {
         let t = self.tabs.iter().find(|t| t.key_base == key)?;
@@ -56,6 +65,7 @@ impl ReaderWindow {
             lines.push(self.strings.fmt("pdfRecover38.more", &[("n", &n)]));
         }
         lines.push(self.t("pdfRecover38.how"));
+        lines.push(self.t("pdfRecover38.holds"));
         let mut f = Self::lines_form25(
             self.t("pdfRecover38.title"),
             &lines,
@@ -68,6 +78,20 @@ impl ReaderWindow {
         );
         f.default = "ok";
         self.push25(f, Dlg::Recover38);
+    }
+
+    /// `doc` in place of the document in front, whose content it has.
+    pub(crate) fn replace_front39(&mut self, doc: PdfDocument, name: &str, path: PathBuf) {
+        let old = self.tabs.get(self.active).map(|t| t.key_base);
+        self.open(doc, name, Some(path));
+        self.close_key39(old);
+    }
+
+    /// Close the tab with key `old` without asking.
+    pub(crate) fn close_key39(&mut self, old: Option<usize>) {
+        if let Some(i) = old.and_then(|k| self.tabs.iter().position(|t| t.key_base == k)) {
+            self.close_tab_now(i);
+        }
     }
 
     /// A button of that question.

@@ -7,7 +7,7 @@
 
 use crate::fit::FitFont;
 use crate::geometry::row_px;
-use bo_model::sheet::{Cell, CellValue, Font};
+use bo_model::sheet::{Cell, CellRange, CellValue, Font, TextRun, Worksheet};
 use bo_text::FontManager;
 use std::ops::Range;
 
@@ -71,6 +71,90 @@ pub fn runs(cell: &Cell, shown: &str, own: &Font) -> Option<Vec<Run>> {
         at = end;
     }
     (at == shown.len()).then_some(out)
+}
+
+/// The runs of a cell whose text was edited to `text` (F2, not typed anew): characters typed
+/// between others have the font of the one before them, at the start that of the first
+/// (measured black-box). `None`: one font is left, that of the cell.
+#[must_use]
+pub fn edited(runs: &[TextRun], text: &str) -> Option<Vec<TextRun>> {
+    let mut runs = runs.to_vec();
+    // An editor gives a line break back without its carriage return.
+    if !text.contains('\r') {
+        for r in &mut runs {
+            r.text.retain(|c| c != '\r');
+        }
+    }
+    let old: String = runs.iter().map(|r| r.text.as_str()).collect();
+    let same = |(a, b): &(char, char)| a == b;
+    let front: usize = (old.chars().zip(text.chars()))
+        .take_while(same)
+        .map(|(c, _)| c.len_utf8())
+        .sum();
+    let back: usize = (old[front..].chars().rev())
+        .zip(text[front..].chars().rev())
+        .take_while(same)
+        .map(|(c, _)| c.len_utf8())
+        .sum();
+    if front + back == 0 {
+        return None;
+    }
+    let (gone, new) = (front..old.len() - back, &text[front..text.len() - back]);
+    let mut out: Vec<TextRun> = Vec::with_capacity(runs.len());
+    let mut at = 0;
+    let mut open = !new.is_empty();
+    for run in runs {
+        let range = at..at + run.text.len();
+        at = range.end;
+        let keep = |part: Range<usize>| {
+            within(&range, &part).map_or("", |r| {
+                &run.text[r.start - range.start..r.end - range.start]
+            })
+        };
+        let mut kept = keep(0..gone.start).to_owned();
+        if open && range.end >= front && !range.is_empty() {
+            kept.push_str(new);
+            open = false;
+        }
+        kept.push_str(keep(gone.end..old.len()));
+        if kept.is_empty() {
+            continue;
+        }
+        match out.last_mut() {
+            Some(last) if last.font == run.font => last.text.push_str(&kept),
+            _ => out.push(TextRun {
+                text: kept,
+                font: run.font,
+            }),
+        }
+    }
+    out.iter().any(|r| r.font.is_some()).then_some(out)
+}
+
+/// Changes the fonts the parts of texts in `range` have of their own.
+pub(crate) fn restyle(ws: &mut Worksheet, range: CellRange, change: &dyn Fn(&Font) -> Font) {
+    let rows = (range.first.row, 0)..=(range.last.row, u32::MAX);
+    for (_, cell) in (ws.cells.range_mut(rows))
+        .filter(|((_, c), _)| (range.first.col..=range.last.col).contains(c))
+    {
+        if let CellValue::RichText(runs) = &mut cell.value {
+            for font in runs.iter_mut().filter_map(|r| r.font.as_mut()) {
+                *font = change(font);
+            }
+        }
+    }
+}
+
+/// Texts in `range` lose the fonts of their parts.
+pub(crate) fn flatten(ws: &mut Worksheet, range: CellRange) {
+    let rows = (range.first.row, 0)..=(range.last.row, u32::MAX);
+    for (_, cell) in (ws.cells.range_mut(rows))
+        .filter(|((_, c), _)| (range.first.col..=range.last.col).contains(c))
+    {
+        if matches!(cell.value, CellValue::RichText(_)) {
+            cell.value = CellValue::Text(cell.value.as_text().unwrap_or_default());
+        }
+    }
 }
 
 /// The part of `range` in `run`.

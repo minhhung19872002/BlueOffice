@@ -4,7 +4,7 @@
  * `eraseInk`: one undo step each. The pointer layer, the recording of strokes and the replay
  * are those of BlueSlide.
  */
-import { PX_PER_PT, type DocumentView } from '@blueoffice/canvas-host';
+import type { DocumentView } from '@blueoffice/canvas-host';
 import type {
   DocCanvas,
   DocInkAt,
@@ -505,8 +505,8 @@ function DrawPages(p: DrawPagesProps) {
       {sheets.map((s) => {
         const size = pages[s.page];
         if (!size) return null;
-        const width = size.width * PX_PER_PT * s.view.zoom;
-        const height = size.height * PX_PER_PT * s.view.zoom;
+        const width = size.width * s.view.pxPerPoint;
+        const height = size.height * s.view.pxPerPoint;
         return createPortal(
           replay ? (
             replay.page === s.page ? (

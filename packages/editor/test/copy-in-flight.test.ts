@@ -11,6 +11,7 @@ import type {
 import { DocController, type EditView } from '../src/controller';
 import { CopyInFlight } from '../src/clipboard/copyInFlight';
 import { ClipboardHistory } from '../src/clipboard/history';
+import { clipMark, withClipMark } from '../src/clipboard/mark';
 
 function result(over: Partial<EditResult> = {}): EditResult {
   return {
@@ -120,6 +121,16 @@ describe('copy in flight (CORE-MISC-003)', () => {
     await c.pasteEvent('from elsewhere', '<i>from elsewhere</i>');
     expect(pastes()[0]).toMatchObject({ text: 'from elsewhere', html: '<i>from elsewhere</i>' });
     expect(pastes()[0]).toMatchObject({ internal: '' });
+  });
+});
+
+describe('the mark of a copy', () => {
+  it('is on the first element that browsers keep', () => {
+    const page = '<body><!--StartFragment--><p><!--[if x]><span>a</span><![endif]--><span>b</span>';
+    const marked = withClipMark(page);
+    expect(clipMark(marked)).not.toBe('');
+    expect(marked).toMatch(/<!\[endif\]--><span data-bo-clip="[a-z0-9]+">b/);
+    expect(marked.match(/data-bo-clip/g)).toHaveLength(1);
   });
 });
 

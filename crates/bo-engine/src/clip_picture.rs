@@ -205,7 +205,9 @@ mod tests {
             e.open(&std::fs::read(path).unwrap(), "a.docx").unwrap();
             e.session.as_mut().unwrap().select_all();
             let clip = e.command(Command::Copy).unwrap().clip.unwrap();
-            assert_eq!(clip.html.matches("<img ").count(), n, "{name}");
+            // A floating one is there twice: in its box, and for browsers.
+            let boxes = clip.html.matches("<v:textbox").count();
+            assert_eq!(clip.html.matches("<img ").count() - boxes, n, "{name}");
             let r = e
                 .clip_forms(Some(&clip.internal), None, None, None)
                 .unwrap()

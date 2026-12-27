@@ -390,6 +390,21 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_that_is_gone_is_an_error_and_not_made_again() {
+        let d = dir("gone");
+        let p = d.join("share").join("a.docx");
+        fs::create_dir(d.join("share")).expect("share");
+        write(&p, b"old").expect("saved");
+        fs::rename(d.join("share"), d.join("away")).expect("goes away");
+        assert!(write(&p, b"new").is_err());
+        assert_eq!(files(&d), ["away"]);
+        fs::rename(d.join("away"), d.join("share")).expect("comes back");
+        assert_eq!(fs::read(&p).expect("read"), b"old");
+        write(&p, b"new").expect("saved");
+        assert_eq!(files(&d.join("share")), ["a.docx"]);
+    }
+
+    #[test]
     fn says_so_when_the_file_can_only_be_written_in_place() {
         let d = dir("inplace");
         let p = d.join("a.docx");

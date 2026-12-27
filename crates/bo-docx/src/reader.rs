@@ -230,6 +230,7 @@ pub fn read_docx(bytes: &[u8]) -> Result<Document> {
         ),
         do_not_shade_form_data: doc.design.do_not_shade_form_data,
         math: doc.design.math.clone(),
+        merge_kind: doc.design.merge_kind,
         protection: doc.protection.clone(),
         hyphenation: doc.hyphenation,
         track_revisions: doc.track_revisions,
@@ -867,6 +868,11 @@ fn read_settings(data: &[u8], part: &str, doc: &mut Document) -> Result<()> {
                 }
             }
             Event::Start(e) | Event::Empty(e) => match name(&e) {
+                // §17.14.22 mainDocumentType (in §17.14.20 mailMerge)
+                b"mainDocumentType" => {
+                    doc.design.merge_kind =
+                        attr(&e, b"val").and_then(|v| bo_model::MergeKind::from_xml(&v));
+                }
                 b"defaultTabStop" => doc.default_tab_stop = twips(&e, b"val"),
                 b"evenAndOddHeaders" => doc.even_and_odd_headers = on_off(&e),
                 // §17.15.1.57 mirrorMargins, §17.15.1.49 gutterAtTop, §17.15.1.13

@@ -172,6 +172,7 @@ pub fn write_docx(doc: &Document) -> Result<Vec<u8>> {
                 )
             || src.do_not_shade_form_data != doc.design.do_not_shade_form_data
             || src.math != doc.design.math
+            || src.merge_kind != doc.design.merge_kind
             || src.protection != doc.protection
             || src.hyphenation != doc.hyphenation
             || src.track_revisions != doc.track_revisions
@@ -606,6 +607,31 @@ const AFTER_HYPHENATION: &[&str] = &[
     "decimalSymbol",
     "listSeparator",
 ];
+
+/// `w:mailMerge` (§17.14.20) of a main document that names no data source: the recipients are
+/// chosen when the merge is done.
+fn merge_xml(kind: bo_model::MergeKind) -> String {
+    format!(
+        "<w:mailMerge><w:mainDocumentType w:val=\"{}\"/><w:dataType w:val=\"textFile\"/></w:mailMerge>",
+        kind.xml()
+    )
+}
+
+/// Settings `s` with the main document type `kind`; `None` ends the merge (§17.14.20).
+fn with_merge_kind(s: &str, kind: Option<bo_model::MergeKind>) -> String {
+    const TYPE: &str = "<w:mainDocumentType w:val=\"";
+    if let (Some(k), Some(at)) = (kind, s.find(TYPE)) {
+        let from = at + TYPE.len();
+        if let Some(len) = s[from..].find('"') {
+            return format!("{}{}{}", &s[..from], k.xml(), &s[from + len..]);
+        }
+    }
+    let s = remove_empty_element(s, "w:mailMerge");
+    match kind {
+        Some(k) => insert_setting(&s, &merge_xml(k), settings_after("mailMerge")),
+        None => s,
+    }
+}
 
 /// Hyphenation settings in CT_Settings order: §17.15.1.10 autoHyphenation,
 /// §17.15.1.21 consecutiveHyphenLimit, §17.15.1.52 hyphenationZone, §17.15.1.40
@@ -1882,9 +1908,7 @@ impl Writer<'_> {
                     }
                 }
             }
-            format!(
-                "<a:hlinkClick xmlns:a=\"{A_NS}\" xmlns:r=\"{R_NS}\" r:id=\"{rid}\"{more}/>"
-            )
+            format!("<a:hlinkClick xmlns:a=\"{A_NS}\" xmlns:r=\"{R_NS}\" r:id=\"{rid}\"{more}/>")
         });
         // Round 19: §20.4.2.6 effectExtent, the room the picture's effects take.
         let [el, et, er, eb] = img
@@ -2878,6 +2902,11 @@ impl Writer<'_> {
             let after = settings_after_even_odd("mathPr");
             s = insert_setting(&s, &math_settings_xml(&self.doc.design.math), after);
         }
+        // §17.14.20 mailMerge at its CT_Settings place; the data source of the file stays.
+        let kind = self.doc.design.merge_kind;
+        if src.is_none_or(|p| p.merge_kind != kind) {
+            s = with_merge_kind(&s, kind);
+        }
         // Page Setup › Multiple pages (§17.15.1.57 mirrorMargins, §17.15.1.49 gutterAtTop,
         // §17.15.1.13 bookFoldPrinting, §17.15.1.65 printTwoOnOne), each at its CT_Settings
         // place (§17.15.1.78).
@@ -3153,6 +3182,10 @@ impl Writer<'_> {
         // §17.15.1.49 gutterAtTop follows them.
         if self.doc.pages.gutter_at_top {
             s.push_str("<w:gutterAtTop/>");
+        }
+        // §17.14.20 mailMerge precedes trackRevisions.
+        if let Some(k) = self.doc.design.merge_kind {
+            s.push_str(&merge_xml(k));
         }
         // §17.15.1.89 trackRevisions precedes documentProtection.
         if self.doc.track_revisions {

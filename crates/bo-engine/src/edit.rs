@@ -2594,6 +2594,7 @@ impl crate::Engine {
                     | Command::ProofCheck
                     | Command::ProofOptions { .. }
                     | Command::EditHeaderFooter { .. }
+                    | Command::RemoveHeaderFooter { .. }
                     | Command::CloseHeaderFooter
                     | Command::SetHeaderLink { .. }
                     | Command::EditNote { .. }

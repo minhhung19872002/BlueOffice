@@ -1526,7 +1526,7 @@ mod tests {
             .unwrap();
         let p = &s.doc().style("Normal").unwrap().ppr;
         assert_eq!(
-            (p.space_before, p.space_after, p.line_spacing.clone()),
+            (p.space_before, p.space_after, p.line_spacing),
             (
                 Some(Twips(60)),
                 Some(Twips(140)),
@@ -1536,7 +1536,7 @@ mod tests {
         assert_eq!(s.doc().design.style_set, None);
         s.set_default_spacing(None, None, None).unwrap();
         let p = &s.doc().style("Normal").unwrap().ppr;
-        assert_eq!((p.space_after, p.line_spacing.clone()), (None, None));
+        assert_eq!((p.space_after, p.line_spacing), (None, None));
         assert!(s.undo());
         assert_eq!(
             s.doc().style("Normal").unwrap().ppr.space_after,

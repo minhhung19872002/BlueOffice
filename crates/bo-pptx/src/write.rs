@@ -11,7 +11,7 @@ use crate::{rel_is, Result, REL_NS};
 use bo_drawingml::dom::{self, El, Kids};
 use bo_drawingml::text::write_list_style;
 use bo_drawingml::theme::write_theme;
-use bo_model::slide::{Attrs, Extra, Presentation, Rel, SlideSize, XmlNode};
+use bo_model::slide::{Attrs, Extra, Presentation, Rel, SlideSize, XmlElement, XmlNode};
 use bo_opc::{ContentTypes, Package, Relationship, TargetMode};
 use std::collections::HashSet;
 
@@ -49,6 +49,102 @@ fn root_attrs(attrs: &Attrs) -> Attrs {
         ]
     } else {
         attrs.clone()
+    }
+}
+
+/// Namespaces an application declares on the root of a part and uses in shapes far below
+/// ([MS-ODRAWXML], [MS-PPTX], ECMA-376 Part 1, §22.1 and Part 3).
+const PREFIXES: &[(&str, &str)] = &[
+    (
+        "a14",
+        "http://schemas.microsoft.com/office/drawing/2010/main",
+    ),
+    (
+        "a16",
+        "http://schemas.microsoft.com/office/drawing/2014/main",
+    ),
+    (
+        "c",
+        "http://schemas.openxmlformats.org/drawingml/2006/chart",
+    ),
+    (
+        "dgm",
+        "http://schemas.openxmlformats.org/drawingml/2006/diagram",
+    ),
+    (
+        "m",
+        "http://schemas.openxmlformats.org/officeDocument/2006/math",
+    ),
+    (
+        "mc",
+        "http://schemas.openxmlformats.org/markup-compatibility/2006",
+    ),
+    (
+        "p14",
+        "http://schemas.microsoft.com/office/powerpoint/2010/main",
+    ),
+    (
+        "p15",
+        "http://schemas.microsoft.com/office/powerpoint/2012/main",
+    ),
+    ("v", "urn:schemas-microsoft-com:vml"),
+    ("o", "urn:schemas-microsoft-com:office:office"),
+];
+
+/// A shape pasted from another slide may use a prefix that only the root of its old slide
+/// declared: it is declared on this root too, or the part could not be read.
+fn declare_prefixes(root: &mut XmlElement, roots: &[&Attrs]) {
+    fn visit<'a>(el: &'a XmlElement, scope: &mut Vec<&'a str>, out: &mut Vec<&'a str>) {
+        let depth = scope.len();
+        scope.extend(el.attrs.iter().filter_map(|a| a.0.strip_prefix("xmlns:")));
+        let names = std::iter::once(&el.name).chain(el.attrs.iter().map(|a| &a.0));
+        let required = (el.attrs.iter())
+            .filter(|a| a.0 == "Requires")
+            .flat_map(|a| a.1.split_whitespace());
+        for p in (names.filter_map(|n| Some(n.split_once(':')?.0))).chain(required) {
+            if !matches!(p, "xmlns" | "xml") && !scope.contains(&p) && !out.contains(&p) {
+                out.push(p);
+            }
+        }
+        for c in &el.children {
+            if let XmlNode::Element(e) = c {
+                visit(e, scope, out);
+            }
+        }
+        scope.truncate(depth);
+    }
+    let mut missing = Vec::new();
+    visit(root, &mut Vec::new(), &mut missing);
+    let new: Attrs = missing
+        .into_iter()
+        .filter_map(|p| {
+            let key = format!("xmlns:{p}");
+            let known = PREFIXES.iter().find(|x| x.0 == p).map(|x| x.1.to_owned());
+            let ns = known.or_else(|| {
+                let mut declared = roots.iter().flat_map(|r| r.iter());
+                declared.find(|a| a.0 == key).map(|a| a.1.clone())
+            })?;
+            Some((key, ns))
+        })
+        .collect();
+    root.attrs.extend(new);
+}
+
+/// §21.1.2.3.5 hlinkClick: a link to a custom show (§19.2.1.5) that was deleted, or stayed in the
+/// deck the shape was copied from, does nothing any more; with it the presentation is refused.
+fn retire_show_links(el: &mut XmlElement, shows: &HashSet<&str>) {
+    for (k, v) in &mut el.attrs {
+        let id = (v.strip_prefix("ppaction://customshow?id="))
+            .filter(|_| k == "action")
+            .map(|rest| rest.split('&').next().unwrap_or(rest));
+        if id.is_some_and(|id| !shows.contains(id)) {
+            *v = "ppaction://noaction".into();
+        }
+    }
+    for c in &mut el.children {
+        if let XmlNode::Element(e) = c {
+            retire_show_links(e, shows);
+        }
     }
 }
 
@@ -290,6 +386,17 @@ pub fn write_pptx(pres: &Presentation) -> Result<Vec<u8>> {
         }
     }
 
+    let roots: Vec<&Attrs> = (pres.slides.iter().map(|s| &s.info.root_attrs))
+        .chain(pres.layouts.iter().map(|l| &l.info.root_attrs))
+        .chain(pres.masters.iter().map(|m| &m.info.root_attrs))
+        .collect();
+
+    let shows: HashSet<&str> = (pres.extra.iter())
+        .filter(|x| x.xml.local() == "custShowLst")
+        .flat_map(|x| x.xml.elements())
+        .filter_map(|show| show.attr("id"))
+        .collect();
+
     // Masters.
     for (mi, (m, name)) in pres.masters.iter().zip(&master_names).enumerate() {
         let mut rels: Vec<Rel> = m.info.rels.clone();
@@ -349,7 +456,9 @@ pub fn write_pptx(pres: &Presentation) -> Result<Vec<u8>> {
         k.push(lst.done());
         k.push(tk.build(El::new("p:txStyles")));
         k.extras(&m.extra);
-        let root = k.build(El::new("p:sldMaster").rest(&root_attrs(&m.info.root_attrs)));
+        let mut root = k.build(El::new("p:sldMaster").rest(&root_attrs(&m.info.root_attrs)));
+        declare_prefixes(&mut root, &roots);
+        retire_show_links(&mut root, &shows);
         put(&mut pkg, name, &root, &rels);
         overrides.push((name.clone(), format!("{CT_PML}slideMaster+xml")));
     }
@@ -364,12 +473,14 @@ pub fn write_pptx(pres: &Presentation) -> Result<Vec<u8>> {
         k.push(write_csld(&l.data));
         k.push_opt(l.clr_map_ovr.as_ref().map(write_clr_map_ovr));
         k.extras(&l.extra);
-        let root = k.build(
+        let mut root = k.build(
             El::new("p:sldLayout")
                 .rest(&root_attrs(&l.info.root_attrs))
                 .opt("type", l.kind.as_ref())
                 .optb("showMasterSp", l.show_master_sp),
         );
+        declare_prefixes(&mut root, &roots);
+        retire_show_links(&mut root, &shows);
         put(&mut pkg, name, &root, &rels);
         overrides.push((name.clone(), format!("{CT_PML}slideLayout+xml")));
     }
@@ -405,11 +516,13 @@ pub fn write_pptx(pres: &Presentation) -> Result<Vec<u8>> {
             k.extras(&[x]);
         }
         k.extras(&s.extra);
-        let root = k.build(
+        let mut root = k.build(
             El::new("p:sld")
                 .rest(&root_attrs(&s.info.root_attrs))
                 .optb("show", s.show),
         );
+        declare_prefixes(&mut root, &roots);
+        retire_show_links(&mut root, &shows);
         put(&mut pkg, name, &root, &rels);
         overrides.push((name.clone(), format!("{CT_PML}slide+xml")));
     }
@@ -560,7 +673,37 @@ fn put_rels(pkg: &mut Package, name: &str, rels: &[Rel]) {
 
 #[cfg(test)]
 mod tests {
-    use super::relative;
+    use super::{declare_prefixes, relative, retire_show_links};
+
+    #[test]
+    fn links_to_shows_that_are_gone_do_nothing() {
+        let link = |action: &str| {
+            format!(r#"<p:sld><a:hlinkClick r:id="" action="ppaction://{action}"/></p:sld>"#)
+        };
+        let parse = |x: &str| bo_drawingml::dom::parse(x.as_bytes(), "/t").unwrap();
+        for (action, after) in [
+            ("customshow?id=0&amp;return=true", "noaction"),
+            ("customshow?id=1", "customshow?id=1"),
+            (
+                "hlinkshowjump?jump=nextslide",
+                "hlinkshowjump?jump=nextslide",
+            ),
+        ] {
+            let mut root = parse(&link(action));
+            retire_show_links(&mut root, &["1"].into());
+            assert_eq!(root, parse(&link(after)));
+        }
+    }
+
+    #[test]
+    fn prefixes_of_pasted_shapes_are_declared() {
+        let xml = r#"<p:sld xmlns:p="p"><p:sp x:k="1"><a14:m/></p:sp><q:own xmlns:q="q"><q:in/></q:own></p:sld>"#;
+        let mut root = bo_drawingml::dom::parse(xml.as_bytes(), "/t").unwrap();
+        let other = vec![("xmlns:x".to_owned(), "urn:x".to_owned())];
+        declare_prefixes(&mut root, &[&other]);
+        let names: Vec<&str> = root.attrs.iter().map(|a| a.0.as_str()).collect();
+        assert_eq!(names, ["xmlns:p", "xmlns:x", "xmlns:a14"]);
+    }
 
     #[test]
     fn relative_paths() {

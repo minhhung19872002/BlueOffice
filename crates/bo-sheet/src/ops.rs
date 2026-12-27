@@ -109,6 +109,7 @@ fn structural(
         .name
         .clone();
     let m = RefShift::new(dim, at, count, insert);
+    crate::table::lose_columns(wb, sheet, m.into());
     if let Some(ws) = wb.sheets.get_mut(sheet) {
         move_sheet_content(ws, m.into(), adj);
     }
@@ -367,7 +368,8 @@ fn move_sheet_content(ws: &mut Worksheet, m: Shift, adj: &dyn FormulaAdjuster) {
     for mut t in tables {
         let old = t.range;
         let Some(new) = m.range(old) else { continue };
-        if dim == Dimension::Cols {
+        // Cells moved right or left beside the table leave it alone.
+        if dim == Dimension::Cols && m.whole(old) {
             let s = m.shift;
             let mut cols = Vec::with_capacity(t.columns.len());
             let mut next_id = t.columns.iter().map(|c| c.id).max().unwrap_or(0) + 1;
@@ -691,6 +693,9 @@ pub fn shift_cells(
         if let Some(b) = m.blocked(ws) {
             return Err(EditError::Blocked(b));
         }
+    }
+    crate::table::lose_columns(wb, sheet, m);
+    if let Some(ws) = wb.sheets.get_mut(sheet) {
         move_sheet_content(ws, m, adj);
     }
     let band = m.band.unwrap_or((0, u32::MAX));
@@ -784,6 +789,10 @@ pub(crate) fn adjust_sheet_formulas(
                 apply(s, host);
             }
         }
+    }
+    // The cells a linked picture shows ([MS-ODRAWXML] `cameraTool@cellRange`).
+    for g in &mut ws.shape_groups {
+        crate::camera::adjust(g, &|text| adjust(text, host));
     }
     // Form control linked cells and input ranges ([MS-XLSX] `fmlaLink`, `fmlaRange`):
     // a reference to deleted cells unlinks the control (no `#REF!` link is kept).

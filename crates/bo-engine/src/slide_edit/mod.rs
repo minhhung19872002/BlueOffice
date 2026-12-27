@@ -3898,6 +3898,7 @@ fn paste_shapes(tx: &mut Tx<'_>, sel: &mut SlideSel, c: &mut clip::Clip, deck: u
     };
     let mut map = copier.frames(&ids, (&part_name, &source), &part_name, &mut slide_rels);
     let mut new_parts = copier.new;
+    let mut dropped = Vec::new();
     for cr in rels {
         if is_frame_part(&cr.rel) {
             continue;
@@ -3906,12 +3907,18 @@ fn paste_shapes(tx: &mut Tx<'_>, sel: &mut SlideSel, c: &mut clip::Clip, deck: u
         if !rel.external {
             let same_deck = c.deck == deck;
             let exists = clip::rel_part(&part_name, &rel).is_some_and(|name| {
-                tx.pres
-                    .parts
-                    .iter()
-                    .any(|p| p.name.eq_ignore_ascii_case(&name))
+                let parts = tx.pres.parts.iter().map(|p| &p.name);
+                let slides = tx.pres.slides.iter().map(|s| &s.info.part_name);
+                parts.chain(slides).any(|n| n.eq_ignore_ascii_case(&name))
             });
             if !(same_deck && exists) {
+                // A link to a slide (§21.1.2.3.5 hlinkClick) the deck does not have is left
+                // out, as for whole slides; a zoom is nothing without its slide.
+                let links_only = nodes.iter().all(|n| bo_pptx::zoom::node_zoom(n).is_none());
+                if rel.rel_type.ends_with("/slide") && links_only {
+                    dropped.push(rel.id);
+                    continue;
+                }
                 // Another deck: bring the part along under a new name.
                 let Some(part) = &cr.part else {
                     return refuse("clipMissingPart");
@@ -3969,7 +3976,7 @@ fn paste_shapes(tx: &mut Tx<'_>, sel: &mut SlideSel, c: &mut clip::Clip, deck: u
     let mut ids = Vec::new();
     let mut out = Vec::new();
     for n in nodes {
-        let mut n = clip::remap_rels(n, &map);
+        let mut n = clip::remap_rels(&clip::strip_rel_refs(n, &dropped), &map);
         if let Some(look) = &c.look {
             n = keep_source::apply_look(&n, look);
         }

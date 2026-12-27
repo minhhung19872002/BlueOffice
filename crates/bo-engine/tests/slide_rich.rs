@@ -422,7 +422,8 @@ fn copies_of_charts_and_diagrams_have_their_own_parts() {
         &format!(r#"{{"cmd":"setChart","id":{copy},"title":"Second"}}"#),
     );
     assert_eq!(part(&e, &first[0].1), was);
-    let second = frame_parts(e.presentation().unwrap())[2].1.clone();
+    // The copy stands right over its original.
+    let second = frame_parts(e.presentation().unwrap())[1].1.clone();
     assert!(String::from_utf8_lossy(&part(&e, &second)).contains("Second"));
     run(&mut e, r#"{"cmd":"undo"}"#);
     run(&mut e, r#"{"cmd":"undo"}"#);
@@ -1271,4 +1272,36 @@ fn blurred_shadows_and_picture_transparency_render() {
         .commands
         .iter()
         .any(|c| matches!(c, bo_render::Command::PushOpacity { .. })));
+}
+
+// ECMA-376 Part 1, §21.1.2.3.5 hlinkClick: a shape that leads to a slide is pasted with its link
+// in the same deck and without it in another one.
+#[test]
+fn shapes_with_links_to_slides_are_pasted() {
+    let links = |e: &Engine, slide: usize| {
+        let s = &e.presentation().unwrap().slides[slide].info;
+        let to_slide = |r: &&bo_model::slide::Rel| r.rel_type.ends_with("/slide");
+        s.rels.iter().filter(to_slide).count()
+    };
+    let shapes = |e: &Engine, s: usize| e.presentation().unwrap().slides[s].data.shapes.len();
+    let mut e = open("slide-action-links.pptx");
+    let from = (0..e.presentation().unwrap().slides.len())
+        .find(|&i| links(&e, i) > 0)
+        .unwrap();
+    run(&mut e, &format!(r#"{{"cmd":"goTo","slide":{from}}}"#));
+    run(&mut e, r#"{"cmd":"selectAll"}"#);
+    run(&mut e, r#"{"cmd":"copy"}"#);
+    let new = run(&mut e, r#"{"cmd":"addSlide"}"#).slide;
+    run(&mut e, &format!(r#"{{"cmd":"goTo","slide":{new}}}"#));
+    let empty = shapes(&e, new);
+    let r = run(&mut e, r#"{"cmd":"paste"}"#);
+    let pasted = r.selection.len();
+    assert!(pasted > 0);
+    assert_eq!(shapes(&e, new), empty + pasted);
+    assert!(links(&e, new) > 0);
+    e.open(&deck("slide-shapes-presets.pptx"), "b.pptx")
+        .unwrap();
+    let r = run(&mut e, r#"{"cmd":"paste"}"#);
+    assert_eq!(r.selection.len(), pasted);
+    assert_eq!(links(&e, r.slide), 0);
 }

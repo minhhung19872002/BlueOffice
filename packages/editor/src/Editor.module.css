@@ -750,7 +750,7 @@
   justify-content: space-between;
   gap: 4px;
   box-sizing: border-box;
-  min-width: 100px;
+  min-width: 92px;
   height: 24px;
   padding: 0 4px;
   border: 1px solid var(--bo-border);
@@ -838,6 +838,28 @@
   gap: 4px;
   min-height: 24px;
   white-space: nowrap;
+}
+
+/* The check boxes of the ribbon (Ruler, Gridlines): an outline and a tick, no fill. */
+.lookOptions input {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  appearance: none;
+  border: 1px solid currentColor;
+  background: var(--bo-surface);
+}
+
+.lookOptions input:checked::before {
+  content: '';
+  width: 7px;
+  height: 3px;
+  border: solid currentColor;
+  border-width: 0 0 1.5px 1.5px;
+  transform: translateY(-1px) rotate(-45deg);
 }
 
 .tabStops {

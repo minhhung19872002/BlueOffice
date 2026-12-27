@@ -1058,7 +1058,11 @@ impl ReaderWindow {
         if refused {
             self.extra.selected = None;
             self.document_changed();
-            let line = self.t("pdfRound32.locked");
+            let line = self.t(if self.sealed32() {
+                "pdfRound32.locked"
+            } else {
+                "pdfRights35.refused"
+            });
             self.tell_text25(line);
         }
     }

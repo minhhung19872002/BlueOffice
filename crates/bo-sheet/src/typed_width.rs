@@ -38,7 +38,9 @@ pub fn may_widen(wb: &Workbook, ws: &Worksheet, r: u32, c: u32) -> bool {
         .xf(cell.style)
         .and_then(|x| x.alignment.as_ref())
         .is_some_and(|a| a.shrink_to_fit || a.text_rotation.is_some_and(|t| t != 0));
-    !fixed && !fitted && ws.merge_at(CellRef::new(r, c)).is_none()
+    let at = CellRef::new(r, c);
+    let over = crate::across::is_centred_over(ws, &wb.styles, &ws.merges, at);
+    !fixed && !fitted && !over && ws.merge_at(at).is_none()
 }
 
 /// Width in points that cell (`r`, `c`) needs for its number, `None` when it adapts to its

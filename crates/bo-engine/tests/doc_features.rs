@@ -908,3 +908,30 @@ fn date_field_shows_the_host_local_date() {
     assert!(page.contains("15/11/2026"), "local date missing");
     assert!(!page.contains("14/11/2026"));
 }
+
+// ECMA-376 Part 1, §22.1.2.77 oMath: a copied paragraph brings its equations along.
+#[test]
+fn copied_text_keeps_its_equations() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/corpus/doc/math-01-inline.docx"
+    );
+    let mut e = Engine::with_bundled_fonts();
+    e.open(&std::fs::read(path).unwrap(), "math.docx").unwrap();
+    let count = |e: &Engine| {
+        let bytes = e.save_docx().unwrap();
+        let pkg = bo_opc::Package::read(&bytes, &bo_opc::Limits::default()).unwrap();
+        let part = pkg.part("/word/document.xml").unwrap();
+        String::from_utf8_lossy(&part.data)
+            .matches("<m:oMath>")
+            .count()
+    };
+    let before = count(&e);
+    assert!(before > 0);
+    cmd(&mut e, r#"{"cmd":"selectAll"}"#);
+    let r = cmd(&mut e, r#"{"cmd":"copy"}"#);
+    cmd(&mut e, r#"{"cmd":"move","motion":"docEnd"}"#);
+    let paste = serde_json::json!({"cmd": "paste", "internal": r["clip"]["internal"]});
+    cmd(&mut e, &paste.to_string());
+    assert_eq!(count(&e), 2 * before);
+}

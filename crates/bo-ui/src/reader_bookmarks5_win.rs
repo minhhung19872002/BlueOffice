@@ -17,6 +17,8 @@ use std::collections::HashSet;
 const CHOSEN: Rgba = Rgba(0, 120, 215, 255);
 const CHOSEN_GREY: Rgba = Rgba(217, 217, 217, 255);
 /// Grey of the dotted tree connectors.
+/// Between the first tool and the others.
+const LINE: Rgba = Rgba(222, 222, 222, 255);
 const DOTS: Rgba = Rgba(160, 160, 160, 255);
 
 type Row<'o> = (Vec<usize>, &'o OutlineItem, usize, bool, bool);
@@ -108,7 +110,7 @@ fn hdots(p: &mut dyn Painter, x0: f32, x1: f32, y: f32) {
 impl ReaderWindow {
     /// The tool row and the search box; returns where the list starts below the panel top.
     pub(crate) fn paint_bookmark_tools(&mut self, p: &mut dyn Painter, r: [f32; 4]) -> f32 {
-        let is = self.px(17.6);
+        let is = self.px(19.2);
         let cy = r[1] + self.px(41.6);
         self.tabs5.bm_tools.clear();
         // Without bookmarks only the options can be used, as on the reference.
@@ -131,7 +133,9 @@ impl ReaderWindow {
         .filter(|t| editor || !t.0.starts_with("bm9."))
         .enumerate()
         {
-            let cx = r[0] + self.px(15.2 + 24.8 * k as f32);
+            // The editor's first tool stands apart (125 %: 21, then 63 and every 31 px).
+            let apart = if editor && k > 0 { 8.8 } else { 0.0 };
+            let cx = r[0] + self.px(16.8 + apart + 24.8 * k as f32);
             let b = [
                 (cx - is / 2.0 - 2.0).round(),
                 (cy - is / 2.0 - 2.0).round(),
@@ -158,6 +162,14 @@ impl ReaderWindow {
             if on {
                 self.tabs5.bm_tools.push((id, b));
             }
+        }
+        // The editor finds bookmarks with its Find box (Include Bookmarks), as the reference.
+        if editor {
+            let x = r[0] + self.px(33.6);
+            p.fill_rect(x.round(), cy - is / 2.0, 1.0, is, LINE);
+            self.panel_rule35(p, r, 58.8);
+            self.tabs5.bm_search_box = [0.0; 4];
+            return self.px(69.2);
         }
         // Search box (125 %: 280 × 25 px, 73 px under the panel top).
         let sb = [
@@ -202,6 +214,7 @@ impl ReaderWindow {
         }
         p.pop_clip();
         self.tabs5.bm_search_box = sb;
+        self.panel_rule35(p, r, 85.6);
         self.px(93.6)
     }
 
@@ -256,7 +269,7 @@ impl ReaderWindow {
                     bold: item.bold,
                     ..body
                 };
-                let x = self.px(8.0) + *depth as f32 * step + self.px(12.8) + self.px(17.6);
+                let x = self.px(8.0) + *depth as f32 * step + self.px(12.8) + self.px(20.0);
                 (item.title.as_str(), st, x)
             })
             .collect();
@@ -284,7 +297,7 @@ impl ReaderWindow {
             let ix = x + self.px(12.8);
             let mid = (y + row_h / 2.0).round();
             let look = (item.color, item.bold, item.italic);
-            let tx = ix + self.px(17.6);
+            let tx = ix + self.px(20.0);
             let st = crate::TextStyle {
                 bold: item.bold,
                 ..body

@@ -17,6 +17,7 @@ pub mod bookmarks17;
 pub mod captions;
 pub mod charfx;
 pub mod cite;
+mod clip;
 mod collate;
 pub mod comments;
 pub mod compare;
@@ -2896,6 +2897,63 @@ impl Session {
         Ok(new_at)
     }
 
+    /// Every equation of the body that is not a tracked deletion: where it starts, its OMML.
+    #[must_use]
+    pub fn equations(&self) -> Vec<(Pos, String)> {
+        let mut out = Vec::new();
+        for (id, path) in bo_model::index::body_paragraphs(&self.doc)
+            .iter()
+            .enumerate()
+        {
+            let Some(p) = bo_model::index::para_at(&self.doc, path) else {
+                continue;
+            };
+            let mut off = 0;
+            for (props, c) in para::flatten(p) {
+                if let RunContent::Markup(raw) = &c {
+                    if props.del.is_none() && bo_model::index::is_math_xml(&raw.xml) {
+                        out.push((Pos::new(id, off), raw.xml.to_string()));
+                    }
+                }
+                off += para::atom_len(&c);
+            }
+        }
+        out
+    }
+
+    /// Show equations in another form (linear or built up): one undo step, no revisions, the
+    /// selection stays.
+    pub fn reformat_equations(&mut self, new: &[(Pos, String)]) -> Result<()> {
+        if new.is_empty() {
+            return Ok(());
+        }
+        self.edit(|tx, sel| {
+            let mut i = 0;
+            while i < new.len() {
+                let para_id = new[i].0.para;
+                let (path, p, mut atoms) = tx.atoms(para_id)?;
+                let mut off = 0;
+                for a in &mut atoms {
+                    let len = para::atom_len(&a.1);
+                    if i < new.len()
+                        && new[i].0 == Pos::new(para_id, off)
+                        && matches!(a.1, RunContent::Markup(_))
+                    {
+                        a.1 = RunContent::Markup(bo_model::Raw::new(new[i].1.as_str(), 0));
+                        i += 1;
+                    }
+                    off += len;
+                }
+                if i < new.len() && new[i].0.para == para_id {
+                    return Err(EditError::BadPosition);
+                }
+                tx.replace_para(&path, para::with_atoms(&p, atoms))?;
+            }
+            Ok(sel)
+        })?;
+        Ok(())
+    }
+
     /// The next in-place equation edit starts a new undo step.
     pub fn end_math_group(&mut self) {
         self.math_group = None;
@@ -3640,7 +3698,7 @@ impl Session {
             let (_, _, atoms) = tx.atoms(at.para)?;
             let props = pending
                 .or(replaced)
-                .unwrap_or_else(|| para::props_at(&atoms, at.offset));
+                .unwrap_or_else(|| para::typed_props(&atoms, at.offset));
             let mut caret = at;
             for (i, line) in text.split('\n').enumerate() {
                 if i > 0 {
@@ -4062,7 +4120,7 @@ impl Session {
         paths
             .get(at.para)
             .and_then(|p| para_at(&self.doc, p))
-            .map(|p| para::props_at(&para::flatten(p), at.offset))
+            .map(|p| para::typed_props(&para::flatten(p), at.offset))
             .unwrap_or_default()
     }
 
@@ -4072,15 +4130,14 @@ impl Session {
             return self.doc.default_run.clone();
         };
         // With a selection, report the formatting of its first character.
-        let probe = if self.selection.is_collapsed() {
-            at.offset
-        } else {
-            at.offset + 1
-        };
-        let direct = self
-            .pending
-            .clone()
-            .unwrap_or_else(|| para::props_at(&para::flatten(p), probe));
+        let atoms = para::flatten(p);
+        let direct = self.pending.clone().unwrap_or_else(|| {
+            if self.selection.is_collapsed() {
+                para::typed_props(&atoms, at.offset)
+            } else {
+                para::props_at(&atoms, at.offset + 1)
+            }
+        });
         effective_run(&self.doc, p, &direct)
     }
 
@@ -4512,6 +4569,7 @@ impl Session {
                 Twips(s.page.width.0 - s.page.margin_left.0 - s.page.margin_right.0)
             });
             let mut table = Table::simple(rows, cols, width);
+            table_tools::keep_cell_margins(&tx.doc.styles, &mut table);
             if let Some(tr) = tx.track.as_mut() {
                 // §17.13.5.19: a tracked new table is a set of inserted rows.
                 let m = tr.mark();
@@ -4926,14 +4984,8 @@ impl Session {
 
     /// Copy the selection.
     pub fn copy(&self) -> Clip {
-        let blocks = self.selected_blocks();
-        let text = blocks
-            .iter()
-            .filter_map(Block::as_paragraph)
-            .map(Paragraph::plain_text)
-            .collect::<Vec<_>>()
-            .join("\n")
-            .replace('\u{FFFC}', "");
+        let blocks = self.clip_content(self.selection);
+        let text = clip::plain(&blocks);
         let mut refs = Vec::new();
         section::note_refs(&blocks, &mut refs);
         let internal = if refs.is_empty() {
@@ -4974,7 +5026,12 @@ impl Session {
             } else {
                 0
             };
+            let depth = self.undo.len();
+            if !self.track {
+                self.drop_cut_marks()?;
+            }
             self.delete_backward()?;
+            self.merge_history_since(depth);
             self.remember_cut(&c.internal, before);
         }
         Ok(c)
@@ -4984,12 +5041,14 @@ impl Session {
     /// track-changes mode is a tracked move.
     pub fn paste_internal(&mut self, json: &str) -> Result<Selection> {
         let depth = self.undo.len();
-        let sel = self.paste_clip(json)?;
+        let sel = self.paste_clip(json, false)?;
         self.link_paste_to_cut(json, depth)?;
         Ok(sel)
     }
 
-    fn paste_clip(&mut self, json: &str) -> Result<Selection> {
+    /// Paste internal content with the notes it references; `merge`: its text takes the
+    /// formatting at the caret, with the emphasis it has.
+    pub(crate) fn paste_clip(&mut self, json: &str, merge: bool) -> Result<Selection> {
         let clip: ClipBlocks = match serde_json::from_str::<Vec<Block>>(json) {
             Ok(blocks) => ClipBlocks {
                 blocks,
@@ -4999,23 +5058,28 @@ impl Session {
                 serde_json::from_str(json).map_err(|e| EditError::Clipboard(e.to_string()))?
             }
         };
-        if clip.footnotes.is_empty() && clip.endnotes.is_empty() {
-            return self.paste_blocks(clip.blocks);
-        }
-        // Copied notes become new notes with fresh ids, then the blocks are pasted;
-        // both are one undo step.
+        // Copied notes become new notes with fresh ids, then the blocks are pasted; both are one
+        // undo step. Every reference gets a note of its own: two that name one note make a file
+        // desktop word processors call damaged.
         let mut blocks = clip.blocks;
+        clip::tidy(&mut blocks);
         let mut maps = [self.doc.footnotes.clone(), self.doc.endnotes.clone()];
-        for (endnote, src) in [(false, &clip.footnotes), (true, &clip.endnotes)] {
+        let seed = self.id_seed;
+        clip::own_notes(&mut blocks, &mut |endnote, old_id| {
+            let src = if endnote {
+                &clip.endnotes
+            } else {
+                &clip.footnotes
+            };
+            let mut content = src.get(&old_id)?.clone();
+            clip::tidy_note(&mut content);
             let map = &mut maps[usize::from(endnote)];
-            for (old_id, content) in src {
-                let id = seeded_id(
-                    map.keys().copied().max().unwrap_or(0).max(1) + 1,
-                    self.id_seed,
-                );
-                map.insert(id, content.clone());
-                section::renumber_note_ref(&mut blocks, endnote, *old_id, id);
-            }
+            let id = seeded_id(map.keys().copied().max().unwrap_or(0).max(1) + 1, seed);
+            map.insert(id, content);
+            Some(id)
+        });
+        if maps[0] == self.doc.footnotes && maps[1] == self.doc.endnotes {
+            return self.paste_as(blocks, merge);
         }
         let [foot, end] = maps;
         let before = self.undo.len();
@@ -5032,7 +5096,7 @@ impl Session {
             }
             Ok(sel)
         })?;
-        let res = self.paste_blocks(blocks);
+        let res = self.paste_as(blocks, merge);
         if res.is_err() {
             if self.undo.len() > before {
                 self.undo();
@@ -5097,6 +5161,15 @@ impl Session {
         blocks: Vec<Block>,
         keep_para_props: bool,
     ) -> Result<Selection> {
+        let blocks = self.ready_to_paste(blocks);
+        if !clip::flows(&blocks) {
+            self.leave_floating_object();
+            return self.edit(|tx, sel| {
+                let (a, b) = sel.ordered();
+                let at = tx.delete_range(a, b)?;
+                clip::insert(tx, at, blocks, keep_para_props)
+            });
+        }
         let paras: Vec<Paragraph> = blocks
             .into_iter()
             .filter_map(|b| match b {

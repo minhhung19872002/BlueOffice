@@ -176,7 +176,7 @@ test('handles in the lower pane of a split window and in Web Layout', async ({ p
   await page.keyboard.press('Control+z');
   await page.locator('[data-command="window.split"]').first().click();
   await expect(lower).toHaveCount(0);
-  await page.locator('[data-command="view.web"]').first().click();
+  await page.locator('[data-command="view.webLayout"]').first().click();
   await expect(move).toBeVisible();
   const line = page.getByTestId('table-size-handle');
   const s0 = await mid(line);

@@ -627,7 +627,6 @@ fn an_own_view_does_not_sort_the_cells_of_everybody() {
     assert_eq!(a.input_at(0, 0, 0), "a");
 }
 
-<<<<<<< HEAD
 #[test]
 fn cells_of_another_workbook_reach_everybody() {
     let mut src = SheetEngine::new();
@@ -654,7 +653,8 @@ fn cells_of_another_workbook_reach_everybody() {
     let links = |p: &Peer| p.engine.workbook().unwrap().external_links.clone();
     assert_eq!(links(&b).len(), 1);
     assert_eq!(links(&a), links(&b));
-=======
+}
+
 // ECMA-376 Part 1, §18.3.1.40: a shared formula of the opened file while two people edit.
 #[test]
 fn a_shared_formula_converges() {
@@ -706,5 +706,4 @@ fn a_shared_formula_converges() {
         assert_eq!(p.input_at(0, 4, 1), "=A3*10");
         assert_eq!(p.engine.cell(0, 4, 1).unwrap().display, "30");
     }
->>>>>>> wip/win-shared-formulas
 }

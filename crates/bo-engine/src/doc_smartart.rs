@@ -481,8 +481,8 @@ impl crate::Engine {
                 };
                 let mut built =
                     dl::build_parts_with(&nodes, cat, &styling, (cx, cy), DRAWING_REL_PLACEHOLDER);
-                let theme = crate::doc_chart::doc_theme(s.doc());
-                crate::smartart::fit_drawing(&mut built.drawing, theme.as_ref(), fonts);
+                let theme = crate::doc_chart::drawing_theme(s.doc());
+                crate::smartart::fit_drawing(&mut built.drawing, Some(&theme), fonts);
                 let img = Image {
                     label: None,
                     media: names[4].clone(),
@@ -571,8 +571,8 @@ impl crate::Engine {
                     (img.width.0, img.height.0),
                     DRAWING_REL_PLACEHOLDER,
                 );
-                let theme = crate::doc_chart::doc_theme(s.doc());
-                crate::smartart::fit_drawing(&mut built.drawing, theme.as_ref(), fonts);
+                let theme = crate::doc_chart::drawing_theme(s.doc());
+                crate::smartart::fit_drawing(&mut built.drawing, Some(&theme), fonts);
                 let mut parts: Vec<(String, Option<Arc<Vec<u8>>>)> =
                     parts_of(&names, built).map(|(n, b)| (n, Some(b))).collect();
                 parts.extend(

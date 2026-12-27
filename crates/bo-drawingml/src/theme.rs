@@ -5,7 +5,9 @@ use crate::color::{find_color, write_color};
 use crate::dom::{self, walk, AttrBag, El, Kids};
 use crate::props::{parse_fill, parse_line, write_fill, write_line};
 use crate::text::{parse_font, write_font};
-use bo_model::slide::{Extra, FontCollection, FormatScheme, TextFont, Theme, XmlElement, XmlNode};
+use bo_model::slide::{
+    Color, ColorScheme, Extra, FontCollection, FormatScheme, TextFont, Theme, XmlElement, XmlNode,
+};
 
 const THEME: &[&str] = &[
     "a:themeElements",
@@ -115,6 +117,34 @@ pub fn scheme_rgb(t: &Theme) -> Vec<(String, bo_model::Color)> {
             )
         })
         .collect()
+}
+
+/// The accents of drawings in documents without a theme part, as the reference word processor
+/// draws them (read off its PDF export).
+pub const PLAIN_ACCENTS: [u32; 6] = [
+    0x44_72C4, 0xED_7D31, 0xA5_A5A5, 0xFF_C000, 0x5B_9BD5, 0x70_AD47,
+];
+
+/// The theme of a document without a theme part.
+#[must_use]
+pub fn plain_theme() -> Theme {
+    let mut colors: Vec<(String, Color)> = vec![
+        ("dk1".into(), Color::srgb(0x00_0000)),
+        ("lt1".into(), Color::srgb(0xFF_FFFF)),
+        ("dk2".into(), Color::srgb(0x44_546A)),
+        ("lt2".into(), Color::srgb(0xE7_E6E6)),
+    ];
+    for (i, v) in PLAIN_ACCENTS.iter().enumerate() {
+        colors.push((format!("accent{}", i + 1), Color::srgb(*v)));
+    }
+    Theme {
+        colors: ColorScheme {
+            name: "BlueOffice".into(),
+            colors,
+            extra: Vec::new(),
+        },
+        ..Theme::default()
+    }
 }
 
 /// Parse a theme part (`/ppt/theme/themeN.xml`).

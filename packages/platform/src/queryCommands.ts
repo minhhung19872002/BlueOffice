@@ -55,6 +55,7 @@ export const DOC_QUERY_COMMANDS: readonly string[] = [
   'equationTemplates',
   'mathStructures',
   'mathLatex',
+  'mathOptions',
   'pageLayout',
   'pictureArtisticPreviews',
   'revealFormatting',

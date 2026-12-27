@@ -1271,6 +1271,9 @@ export type EditCommand =
   | { cmd: 'mathStructures'; gallery: string }
   /** Insert a structure (`MathStructureItem.id`) into the equation, or as a new one. */
   | { cmd: 'mathStructure'; id: string }
+  /** The equation settings of the document, in `mathOptions`. */
+  | { cmd: 'mathOptions' }
+  | { cmd: 'setMathOptions'; settings: MathSettings; autoBuild: boolean }
   /** A new equation that shows `prompt` until something is typed; in an equation: leave it. */
   | { cmd: 'mathNew'; prompt: string }
   /** What is typed next in the equation is ordinary text. */
@@ -1966,6 +1969,34 @@ export interface EquationPicture {
   empty?: [number, number, number, number][];
 }
 
+type LimitsAt = 'subSup' | 'undOvr';
+
+/** Document-wide equation settings (ECMA-376 Part 1, §22.1.2.62 mathPr); lengths in twips. */
+export interface MathSettings {
+  font: string;
+  breakBin: 'before' | 'after' | 'repeat';
+  breakBinSub: '--' | '+-' | '-+';
+  /** Fractions in fractions of display equations are smaller. */
+  smallFrac: boolean;
+  /** Margins and justification below apply. */
+  displayDefaults: boolean;
+  leftMargin: number;
+  rightMargin: number;
+  justify: EquationJustify;
+  wrapIndent: number;
+  wrapRight: boolean;
+  intLimits: LimitsAt;
+  naryLimits: LimitsAt;
+}
+
+export interface MathOptions {
+  settings: MathSettings;
+  /** Typed equations are built up at a space. */
+  autoBuild: boolean;
+  /** Math fonts to choose from. */
+  fonts: string[];
+}
+
 /** A titled part of a gallery of the Equation tab (`mathStructures`). */
 export interface MathSection {
   id: string;
@@ -2091,6 +2122,8 @@ export interface EditResult {
   protection?: ProtectionInfo;
   /** The gallery of `mathStructures`. */
   structures?: MathSection[];
+  /** The equation settings of the document (`mathOptions`). */
+  mathOptions?: MathOptions;
   /** Equation templates (`equationTemplates`). */
   templates?: EquationTemplate[];
   /** Current AutoCorrect options (`autoCorrect`). */

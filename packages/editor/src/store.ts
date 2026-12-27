@@ -128,6 +128,7 @@ export interface EditorState {
     | 'drawingWrap'
     | 'templates'
     | 'equation'
+    | 'equationOptions'
     | 'field'
     | 'fieldCode'
     | 'control'

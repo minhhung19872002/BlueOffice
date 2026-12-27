@@ -1815,7 +1815,8 @@ Quy tắc đo được và đã làm (test: `crates/bo-layout/tests/layout18.rs`
 24. **Phương trình trên trang chiếu** ([MS-ODRAWXML] a14:m, 144 dòng, 14–48 pt): dòng cao ít nhất như dòng chữ cùng cỡ (0,973 trên và
     0,227 dưới đường gốc); phân số và phần cao hơn được chừa thêm khoảng 0,15 cỡ chữ ở trên. Căn thức còn lệch tới 0,07 cỡ chữ.
 25. **Hàng bảng trên trang chiếu** (§21.1.3.18 tr `h`, 10 bảng): `h` là chiều cao ít nhất; khi mở tệp, hàng thấp hơn chữ của nó
-    được nâng lên. Ô gộp dọc: hàng cuối nhận phần còn thiếu. Chữ xoay không tính.
+    được nâng lên. Ô gộp dọc: hàng cuối nhận phần còn thiếu. Chữ xoay không tính. Tệp giữ chiều cao cũ
+    cho tới khi chính chiều cao của bảng được sửa: mở rồi lưu không đổi trang chiếu.
 26. **Chân của chữ trên trang chiếu** (§21.1.2.2.5 lnSpc, 14 hộp + 7 bảng): dưới dòng cuối luôn là phần dưới đường chân của
     giãn dòng đơn, dù giãn dòng là bao nhiêu; quyết định chỗ đứng khi neo giữa/dưới, chiều cao hàng bảng và hộp tự giãn.
 

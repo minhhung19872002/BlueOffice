@@ -364,6 +364,10 @@ mod tests {
         );
         rename_references(&mut wb, "It's", "Its");
         assert_eq!(text(&wb, 1, 0), "Its!A1+A2");
+        // Also where the cells are gone.
+        put(&mut wb, 1, 1, "Its!#REF!*2");
+        rename_references(&mut wb, "Its", "New one");
+        assert_eq!(text(&wb, 1, 1), "'New one'!#REF!*2");
     }
 
     #[test]

@@ -5,7 +5,6 @@
 
 use crate::ast::{Expr, UnaryOp};
 use crate::reference::{same_name, CellAddr, RefKind, Reference, MAX_COLS, MAX_ROWS};
-use crate::value::ErrorKind;
 
 /// A structural change to one worksheet. `at` is 0-based.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -202,7 +201,7 @@ fn map_kind(
 /// `#REF!#` is not valid formula text, and the spill of an error is that error.
 pub(crate) fn collapse_spill_error(e: Expr) -> Expr {
     match e {
-        Expr::Unary(UnaryOp::SpillRange, inner) if matches!(*inner, Expr::Error(_)) => *inner,
+        Expr::Unary(UnaryOp::SpillRange, inner) if inner.is_error() => *inner,
         other => other,
     }
 }
@@ -325,7 +324,7 @@ fn adjust_refs(
                     sheet: r.sheet,
                     kind,
                 }),
-                None => Expr::Error(ErrorKind::Ref),
+                None => Expr::lost(r.sheet),
             }
         }
         other => collapse_spill_error(other),
@@ -368,7 +367,7 @@ pub fn adjust_for_band_change(
                     sheet: r.sheet,
                     kind,
                 }),
-                None => Expr::Error(ErrorKind::Ref),
+                None => Expr::lost(r.sheet),
             }
         }
         other => collapse_spill_error(other),
@@ -434,7 +433,7 @@ pub fn offset_relative(expr: &Expr, d_row: i64, d_col: i64) -> Expr {
                     sheet: r.sheet,
                     kind,
                 }),
-                None => Expr::Error(ErrorKind::Ref),
+                None => Expr::lost(r.sheet),
             }
         }
         other => collapse_spill_error(other),

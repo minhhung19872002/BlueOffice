@@ -594,7 +594,7 @@ impl SheetView {
         if self.edit.is_some() && !self.commit() {
             return true;
         }
-        self.next_range(shift);
+        self.next_range(shift, (cell.0, cell.1, cell.0, cell.1));
         if shift {
             self.extent = cell;
         } else {

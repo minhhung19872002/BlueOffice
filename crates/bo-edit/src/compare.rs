@@ -12,9 +12,67 @@ use bo_model::{
     RunProps, RunPropsChange, Table,
 };
 
+/// Differences a comparison leaves alone: the result has what the revised document has there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Ignored {
+    /// Character and paragraph formatting.
+    Formatting,
+    /// Capital and small letters.
+    Case,
+    /// Spaces and tabs.
+    WhiteSpace,
+    /// Tables, with the text in them.
+    Tables,
+}
+
+/// Settings of a comparison; the default finds every difference, word by word.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CompareOptions {
+    /// What is not compared.
+    pub ignore: Vec<Ignored>,
+    /// Marks the changed characters of a word instead of the whole word.
+    pub characters: bool,
+}
+
+impl CompareOptions {
+    fn skips(&self, what: Ignored) -> bool {
+        self.ignore.contains(&what)
+    }
+
+    /// `text` as it is compared.
+    fn key(&self, text: String) -> String {
+        let text = if self.skips(Ignored::Case) {
+            text.to_lowercase()
+        } else {
+            text
+        };
+        if self.skips(Ignored::WhiteSpace) {
+            text.split_whitespace().collect::<Vec<_>>().join(" ")
+        } else {
+            text
+        }
+    }
+
+    /// The tokens of `a` as they are compared.
+    fn tokens(&self, a: &[Atom]) -> Vec<(usize, usize, String)> {
+        if self.characters {
+            (0..a.len())
+                .map(|i| (i, i + 1, self.key(token_key(&a[i]))))
+                .collect()
+        } else {
+            tokens(a)
+                .into_iter()
+                .map(|(i, j, k)| (i, j, self.key(k)))
+                .collect()
+        }
+    }
+}
+
 /// Revision ids and attribution of the comparison.
 struct Rev {
     info: RevisionInfo,
+    options: CompareOptions,
 }
 
 impl Rev {
@@ -101,6 +159,14 @@ fn atoms(p: &Paragraph) -> Vec<Atom> {
     out
 }
 
+/// What an atom is compared by.
+fn token_key(x: &Atom) -> String {
+    match &x.item {
+        RunContent::Text(t) => t.clone(),
+        other => format!("\u{1}{other:?}"),
+    }
+}
+
 /// Words, spaces and single other characters / items.
 fn tokens(a: &[Atom]) -> Vec<(usize, usize, String)> {
     let class = |x: &Atom| match &x.item {
@@ -116,10 +182,6 @@ fn tokens(a: &[Atom]) -> Vec<(usize, usize, String)> {
         }
         _ => 4,
     };
-    let key = |x: &Atom| match &x.item {
-        RunContent::Text(t) => t.clone(),
-        other => format!("\u{1}{other:?}"),
-    };
     let mut out = Vec::new();
     let mut i = 0;
     while i < a.len() {
@@ -130,7 +192,7 @@ fn tokens(a: &[Atom]) -> Vec<(usize, usize, String)> {
                 j += 1;
             }
         }
-        out.push((i, j, a[i..j].iter().map(key).collect()));
+        out.push((i, j, a[i..j].iter().map(token_key).collect()));
         i = j;
     }
     out
@@ -205,14 +267,23 @@ fn inserted_paragraph(p: &Paragraph, rev: &mut Rev) -> Paragraph {
 /// `new` with its differences from `old`: words deleted / inserted, formatting changes.
 fn paragraph_diff(old: &Paragraph, new: &Paragraph, rev: &mut Rev) -> Paragraph {
     let (oa, na) = (atoms(old), atoms(new));
-    let (ot, nt) = (tokens(&oa), tokens(&na));
+    let (ot, nt) = (rev.options.tokens(&oa), rev.options.tokens(&na));
+    let formatting = !rev.options.skips(Ignored::Formatting);
+    // Spaces that are not compared: only those of the revised document stay, unmarked.
+    let loose = rev.options.skips(Ignored::WhiteSpace);
+    let blank = |a: &[Atom]| {
+        loose
+            && a.iter()
+                .all(|x| matches!(&x.item, RunContent::Text(t) if t.trim().is_empty()))
+    };
     let all = lcs(&ot, &nt, |x, y| x.2 == y.2);
     // A space alone between changed words is part of the change (no "a␣b" → "c␣d" stripes).
     let pairs: Vec<(usize, usize)> = all
         .iter()
         .enumerate()
         .filter(|(k, (pi, pj))| {
-            !ot[*pi].2.trim().is_empty()
+            rev.options.characters
+                || !ot[*pi].2.trim().is_empty()
                 || (*k > 0 && all[k - 1] == (pi.wrapping_sub(1), pj.wrapping_sub(1)))
                 || all.get(k + 1) == Some(&(pi + 1, pj + 1))
         })
@@ -222,7 +293,7 @@ fn paragraph_diff(old: &Paragraph, new: &Paragraph, rev: &mut Rev) -> Paragraph 
     let (mut i, mut j) = (0, 0);
     let mut changed = false;
     let push_del = |out: &mut Vec<Atom>, from: usize, to: usize, rev: &mut Rev| {
-        if from < to {
+        if from < to && !blank(&oa[ot[from].0..ot[to - 1].1]) {
             let m = rev.mark();
             out.extend(with_mark(&oa[ot[from].0..ot[to - 1].1], |r| {
                 r.del = Some(m.clone());
@@ -230,7 +301,9 @@ fn paragraph_diff(old: &Paragraph, new: &Paragraph, rev: &mut Rev) -> Paragraph 
         }
     };
     let push_ins = |out: &mut Vec<Atom>, from: usize, to: usize, rev: &mut Rev| {
-        if from < to {
+        if from < to && blank(&na[nt[from].0..nt[to - 1].1]) {
+            out.extend_from_slice(&na[nt[from].0..nt[to - 1].1]);
+        } else if from < to {
             let m = rev.mark();
             out.extend(with_mark(&na[nt[from].0..nt[to - 1].1], |r| {
                 r.ins = Some(m.clone());
@@ -244,9 +317,13 @@ fn paragraph_diff(old: &Paragraph, new: &Paragraph, rev: &mut Rev) -> Paragraph 
         if pi < ot.len() && pj < nt.len() {
             // Equal words: the new formatting, with the old one recorded where it differs.
             let (o, n) = (&oa[ot[pi].0..ot[pi].1], &na[nt[pj].0..nt[pj].1]);
-            for (x, y) in o.iter().zip(n) {
+            for (k, y) in n.iter().enumerate() {
                 let mut a = y.clone();
-                if plain(&x.props) != plain(&y.props) {
+                // As many characters unless their case or the spaces are not compared.
+                let Some(x) = o.get(k).or(o.last()) else {
+                    continue;
+                };
+                if formatting && plain(&x.props) != plain(&y.props) {
                     changed = true;
                     a.props.change = Some(Box::new(RunPropsChange {
                         info: RevisionInfo::default(),
@@ -266,7 +343,7 @@ fn paragraph_diff(old: &Paragraph, new: &Paragraph, rev: &mut Rev) -> Paragraph 
     po.mark_del = None;
     let mut pn = new.props.clone();
     pn.change = None;
-    if po != pn {
+    if formatting && po != pn {
         props.change = Some(Box::new(ParaPropsChange {
             info: rev.next(),
             old: po,
@@ -360,6 +437,9 @@ fn same_grid(a: &Table, b: &Table) -> bool {
 
 /// `new` with the differences of `old` in its cells, or `None` when the grids differ.
 fn table_diff(old: &Table, new: &Table, rev: &mut Rev) -> Option<Table> {
+    if rev.options.skips(Ignored::Tables) {
+        return Some(new.clone());
+    }
     if !same_grid(old, new) {
         return None;
     }
@@ -396,6 +476,7 @@ fn deleted_block(b: &Block, rev: &mut Rev) -> Block {
 fn inserted_block(b: &Block, rev: &mut Rev) -> Block {
     match b {
         Block::Paragraph(p) => Block::Paragraph(inserted_paragraph(p, rev)),
+        Block::Table(_) if rev.options.skips(Ignored::Tables) => b.clone(),
         Block::Table(t) => {
             let mut t = t.clone();
             t.src = None;
@@ -413,11 +494,16 @@ fn inserted_block(b: &Block, rev: &mut Rev) -> Block {
     }
 }
 
+/// A table of the original that is not compared: the result is without it.
+fn lost(b: &Block, rev: &Rev) -> bool {
+    matches!(b, Block::Table(_)) && rev.options.skips(Ignored::Tables)
+}
+
 /// The blocks of `new` with their differences from `old`.
 fn blocks_diff(old: &[Block], new: &[Block], rev: &mut Rev) -> Vec<Block> {
     let (ok, nk): (Vec<String>, Vec<String>) = (
-        old.iter().map(block_key).collect(),
-        new.iter().map(block_key).collect(),
+        (old.iter().map(|b| rev.options.key(block_key(b)))).collect(),
+        (new.iter().map(|b| rev.options.key(block_key(b)))).collect(),
     );
     let pairs = lcs(&ok, &nk, |a, b| a == b);
     let mut out = Vec::new();
@@ -448,7 +534,9 @@ fn blocks_diff(old: &[Block], new: &[Block], rev: &mut Rev) -> Vec<Block> {
                 a += 1;
                 b += 1;
             } else if a < pi && (b >= pj || (pi - a) >= (pj - b)) {
-                dels.push(deleted_block(&old[a], rev));
+                if !lost(&old[a], rev) {
+                    dels.push(deleted_block(&old[a], rev));
+                }
                 a += 1;
             } else {
                 inss.push(inserted_block(&new[b], rev));
@@ -558,8 +646,10 @@ pub fn compare(
     author: &str,
     date: Option<String>,
     first_id: i32,
+    options: &CompareOptions,
 ) -> Document {
     let mut rev = Rev {
+        options: options.clone(),
         info: RevisionInfo {
             id: first_id,
             author: author.to_owned(),
@@ -582,7 +672,12 @@ pub fn compare(
     }
     if let Some(last) = out.sections.last_mut() {
         for s in old.sections.iter().skip(n) {
-            for b in &s.blocks {
+            for b in s
+                .blocks
+                .iter()
+                .filter(|b| !lost(b, &rev))
+                .collect::<Vec<_>>()
+            {
                 last.blocks.push(deleted_block(b, &mut rev));
             }
         }
@@ -770,6 +865,7 @@ pub fn combine(
     first_id: i32,
 ) -> Document {
     let rev = |author: &str, id: i32| Rev {
+        options: CompareOptions::default(),
         info: RevisionInfo {
             id,
             author: author.to_owned(),
@@ -878,13 +974,64 @@ mod tests {
 
     /// Accepting everything gives the new text, rejecting everything the old.
     fn check(old: &[Block], new: &[Block]) -> Vec<Block> {
-        let out = compare(&doc(old.to_vec()), &doc(new.to_vec()), "BlueDoc", None, 0);
+        let out = compare(
+            &doc(old.to_vec()),
+            &doc(new.to_vec()),
+            "BlueDoc",
+            None,
+            0,
+            &CompareOptions::default(),
+        );
         let blocks = out.sections[0].blocks.clone();
         let acc = resolve_blocks(&blocks, &|_| true, true);
         let rej = resolve_blocks(&blocks, &|_| true, false);
         assert_eq!(text(&acc), text(new), "accept");
         assert_eq!(text(&rej), text(old), "reject");
         blocks
+    }
+
+    /// Every setting leaves its own kind of difference alone, the others stay.
+    #[test]
+    fn settings_leave_differences_alone() {
+        let run = |text: &str, bold: bool| {
+            let mut r = Run::default();
+            r.props.bold = bold.then_some(true);
+            r.content.push(RunContent::Text(text.into()));
+            Block::Paragraph(Paragraph {
+                runs: vec![r],
+                ..Paragraph::default()
+            })
+        };
+        let made = |old: &Block, new: &Block, ignore: &[Ignored], characters: bool| {
+            let options = CompareOptions {
+                ignore: ignore.to_vec(),
+                characters,
+            };
+            let (old, new) = (doc(vec![old.clone()]), doc(vec![new.clone()]));
+            let out = compare(&old, &new, "BlueDoc", None, 0, &options);
+            let all = crate::revisions::list(&out).len();
+            let b = &out.sections[0].blocks[0];
+            (all, marks(b))
+        };
+        let old = run("The first draft", false);
+        assert_eq!(made(&old, &run("The first draft", true), &[], false).0, 1);
+        let skip = [Ignored::Formatting];
+        assert_eq!(made(&old, &run("The first draft", true), &skip, false).0, 0);
+
+        let caps = run("The FIRST draft", false);
+        assert_eq!(made(&old, &caps, &[], false).0, 2);
+        let (n, m) = made(&old, &caps, &[Ignored::Case], false);
+        assert_eq!((n, m[0].0.as_str()), (0, "The FIRST draft"));
+
+        let wide = run("The  first draft ", false);
+        assert_ne!(made(&old, &wide, &[], false).0, 0);
+        let (n, m) = made(&old, &wide, &[Ignored::WhiteSpace], false);
+        assert_eq!((n, m[0].0.as_str()), (0, "The  first draft "));
+
+        // Only the letters that changed.
+        let (n, m) = made(&old, &run("The first drafts", false), &[], true);
+        assert_eq!(n, 1);
+        assert_eq!(m.last(), Some(&("s".to_owned(), "ins")));
     }
 
     fn marks(b: &Block) -> Vec<(String, &'static str)> {

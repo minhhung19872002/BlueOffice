@@ -26289,6 +26289,14 @@
     "loading": "Reading…",
     "pages": "Pages",
     "page": "Page {{n}}",
-    "resultName": "Compare Result of {{name}}"
+    "resultName": "Compare Result of {{name}}",
+    "settings": "Compare",
+    "formatting": "&Formatting",
+    "case": "C&ase changes",
+    "whiteSpace": "White &space",
+    "tables": "&Tables",
+    "level": "Mark changes by",
+    "characters": "&Characters",
+    "words": "W&hole words"
   }
 }

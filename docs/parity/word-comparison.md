@@ -209,7 +209,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Tracking › Show Markup | Marks to show | Có | |
 | Tracking › Reviewing Pane | Change list pane / bottom | Có | |
 | Changes › Accept / Reject / Previous / Next | Có đủ | Có | |
-| Compare › Compare, Combine, Show Source Documents | Compare…, Combine… (hai tài liệu tuỳ chọn), Hide / Show Original / Revised / Both | Có | chưa có bảng chọn loại khác biệt (định dạng, hoa thường, khoảng trắng…) |
+| Compare › Compare, Combine, Show Source Documents | Compare…, Combine… (hai tài liệu tuỳ chọn), Hide / Show Original / Revised / Both | Có | chọn được loại khác biệt (định dạng, hoa thường, khoảng trắng, bảng) và mức từ / ký tự; đầu trang, chú thích, hộp chữ chưa so sánh |
 | Protect › Block Authors | — | Ngoài phạm vi | cần SharePoint |
 | Protect › Restrict Editing | Save with password, Restrict to form filling… | Một phần | chưa có ngoại lệ theo người dùng |
 | Ink › Hide Ink | Hide Ink, Delete Ink | Có | |

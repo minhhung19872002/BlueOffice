@@ -6140,7 +6140,13 @@ function EditorInner({
       const source = { name: other.name, base64: bytesToBase64(other.bytes) };
       await runCommand(
         r.mode === 'compare'
-          ? { cmd: 'compareWith', ...source, ...(r.author ? { author: r.author } : {}) }
+          ? {
+              cmd: 'compareWith',
+              ...source,
+              ...(r.author ? { author: r.author } : {}),
+              ignore: r.ignore,
+              characters: r.characters,
+            }
           : { cmd: 'combineWith', ...source },
       );
       if (!r.inPlace) store.setState({ sourceDocs: 'both' });

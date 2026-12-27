@@ -19,6 +19,12 @@
   width: 100%;
 }
 
+.kinds {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 12px;
+}
+
 .swap {
   width: 28px;
   height: 28px;

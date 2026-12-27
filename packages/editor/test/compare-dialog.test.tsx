@@ -29,6 +29,8 @@ function show(mode: CompareMode) {
   return { onApply, files };
 }
 
+const plain = { ignore: [], characters: false };
+
 describe('compare documents', () => {
   it('compares a file with the open document in its place', async () => {
     const { onApply, files } = show('compare');
@@ -36,7 +38,7 @@ describe('compare documents', () => {
     press('compare-original-browse');
     await waitFor(() => expect(enabled('compare-ok')).toBe(true));
     press('compare-ok');
-    const r = { mode: 'compare', original: files[0], revised: 'open', author: 'An' };
+    const r = { mode: 'compare', original: files[0], revised: 'open', author: 'An', ...plain };
     expect(onApply).toHaveBeenLastCalledWith({ ...r, inPlace: true });
     // The other way round the result cannot stand in the open document.
     press('compare-swap');
@@ -48,6 +50,18 @@ describe('compare documents', () => {
       revised: files[0],
       inPlace: false,
     });
+  });
+
+  it('leaves out what is not to be compared', async () => {
+    const { onApply } = show('compare');
+    press('compare-original-browse');
+    await waitFor(() => expect(enabled('compare-ok')).toBe(true));
+    press('compare-case');
+    press('compare-tables');
+    press('compare-tables');
+    press('compare-characters');
+    press('compare-ok');
+    expect(onApply.mock.calls[0]?.[0]).toMatchObject({ ignore: ['case'], characters: true });
   });
 
   it('takes two files, never one document twice', async () => {

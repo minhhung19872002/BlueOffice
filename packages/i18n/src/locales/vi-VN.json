@@ -26289,6 +26289,14 @@
     "loading": "Đang đọc…",
     "pages": "Các trang",
     "page": "Trang {{n}}",
-    "resultName": "Kết quả so sánh {{name}}"
+    "resultName": "Kết quả so sánh {{name}}",
+    "settings": "So sánh",
+    "formatting": "Định dạng",
+    "case": "Chữ hoa, chữ thường",
+    "whiteSpace": "Khoảng trắng",
+    "tables": "Bảng",
+    "level": "Đánh dấu thay đổi theo",
+    "characters": "Ký tự",
+    "words": "Từ"
   }
 }

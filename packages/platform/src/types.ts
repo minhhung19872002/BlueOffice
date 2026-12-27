@@ -1139,6 +1139,9 @@ export interface ListLevelSpec {
 /** Set numbering value (mirrors `bo_edit::ListNumbering`). */
 export type ListNumbering = { kind: 'restart'; value: number } | { kind: 'continue' };
 
+/** What a comparison of two documents can leave alone. */
+export type CompareIgnored = 'formatting' | 'case' | 'whiteSpace' | 'tables';
+
 /** Editing command sent to the engine (JSON bridge, ADR-0008). */
 export type EditCommand =
   | import('./security').SecurityCommand
@@ -1370,7 +1373,16 @@ export type EditCommand =
   | { cmd: 'fixAdminFormat'; ids?: string[] }
   | { cmd: 'review' | 'acceptAllRevisions' | 'rejectAllRevisions' }
   /** Compare with an original (.docx / .odt / .doc): the differences become tracked changes. */
-  | { cmd: 'compareWith'; name: string; base64: string; author?: string }
+  | {
+      cmd: 'compareWith';
+      name: string;
+      base64: string;
+      author?: string;
+      /** Differences left alone. */
+      ignore?: CompareIgnored[];
+      /** Marks changed characters instead of whole words. */
+      characters?: boolean;
+    }
   /** A page of the text before (or, `revised`, after) all tracked changes. */
   | { cmd: 'sourceDocument'; revised: boolean; page: number }
   /** Combine with another reviewer's copy: both reviewers' changes as tracked changes. */

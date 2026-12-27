@@ -44,12 +44,11 @@ pub(crate) fn middle_count(r: &PivotRangeGroup, sys: DateSystem) -> usize {
         PivotGroupBy::Quarters => 4,
         PivotGroupBy::Months => 12,
         // Ranges of n days from the start (`groupInterval` > 1).
-        PivotGroupBy::Days if r.interval > 1.0 => {
-            (((r.end.floor() - r.start.floor()) / r.interval)
-                .floor()
-                .max(0.0) as usize)
-                + 1
-        }
+        // As many as reach the end, which itself is not in them when it is on a bound
+        // (black-box measurement of 2026-12-28).
+        PivotGroupBy::Days if r.interval > 1.0 => ((r.end.floor() - r.start.floor()) / r.interval)
+            .ceil()
+            .max(1.0) as usize,
         PivotGroupBy::Days => 366,
         PivotGroupBy::Hours => 24,
         PivotGroupBy::Minutes | PivotGroupBy::Seconds => 60,
@@ -100,20 +99,21 @@ pub(crate) fn bucket(r: &PivotRangeGroup, v: &CellValue, items: usize, sys: Date
     let Some(x) = number_of(v, sys) else {
         return if has_blank { last } else { 0 };
     };
-    // Dates compare by day: the end bound covers its whole day.
-    let (start, end) = if r.dates {
-        (r.start.floor(), r.end.floor() + 1.0)
-    } else {
-        (r.start, r.end)
-    };
-    let after = (mid + 1) as u32;
-    if x < start {
+    let after = ((mid + 1) as u32).min(last);
+    if x < r.start {
         return 0;
     }
-    if (r.dates && x >= end) || (!r.dates && x > end) {
-        return after.min(last);
+    if x > r.end {
+        return after;
     }
-    middle_index(r, x, sys).map_or(0, |i| (1 + i.min(mid - 1)) as u32)
+    let days = r.group_by == PivotGroupBy::Days && r.interval > 1.0;
+    middle_index(r, x, sys).map_or(0, |i| {
+        if days && i >= mid {
+            after
+        } else {
+            (1 + i.min(mid - 1)) as u32
+        }
+    })
 }
 
 /// Short text of a number for range captions.
@@ -187,10 +187,11 @@ pub(crate) fn range_items(
             }
         }
         PivotGroupBy::Days if r.interval > 1.0 => {
-            // "first day - last day" of each range, in the captions' date form.
+            // "first day - last day" of each range, in the captions' date form; none goes past
+            // the end.
             for i in 0..middle_count(r, sys) {
                 let a = r.start.floor() + r.interval * i as f64;
-                let b = a + r.interval - 1.0;
+                let b = (a + r.interval - 1.0).min(r.end.floor());
                 out.push(text(format!(
                     "{} - {}",
                     date_text(a, sys),
@@ -248,9 +249,10 @@ pub(crate) fn value_bounds<'a>(
     (lo <= hi).then_some((lo, hi, integers, blank))
 }
 
-/// Date range bounds for `rangePr` with dates: from the first day to the last day.
+/// Date range bounds for `rangePr` with dates: from the first value to the day after the last
+/// one, or to the last value itself when it has a time (black-box measurement of 2026-12-28).
 pub(crate) fn date_bounds(lo: f64, hi: f64) -> (f64, f64) {
-    (lo.floor(), hi.floor())
+    (lo, if hi.fract() == 0.0 { hi + 1.0 } else { hi })
 }
 
 /// First serial of the year of `serial` (for tests and year captions).
@@ -319,7 +321,7 @@ mod tests {
         let r = PivotRangeGroup {
             group_by: PivotGroupBy::Days,
             start: date(2025, 1, 1),
-            end: date(2025, 1, 20),
+            end: date(2025, 1, 21),
             interval: 7.0,
             dates: true,
             ..PivotRangeGroup::default()
@@ -330,6 +332,67 @@ mod tests {
         assert_eq!(items[1], CellValue::Text("01/01/2025 - 07/01/2025".into()));
         let b = |d| bucket(&r, &CellValue::Number(date(2025, 1, d)), 5, sys);
         assert_eq!((b(1), b(7), b(8), b(20)), (1, 1, 2, 3));
+        // An end of one's own (days of January): the last range stops there, and on a bound it
+        // is the first day after them.
+        for (end, last, on_end) in [
+            (10, "03/01/2025 - 09/01/2025", 2),
+            (11, "10/01/2025 - 11/01/2025", 2),
+            (13, "10/01/2025 - 13/01/2025", 2),
+            (17, "10/01/2025 - 16/01/2025", 3),
+            (18, "17/01/2025 - 18/01/2025", 3),
+        ] {
+            let r = PivotRangeGroup {
+                start: date(2025, 1, 3),
+                end: date(2025, 1, end),
+                ..r.clone()
+            };
+            let items = range_items(&r, true, false, &labels(), sys);
+            let n = items.len();
+            assert_eq!(items[n - 2], CellValue::Text(last.into()));
+            assert_eq!(items[n - 1], CellValue::Text(format!(">{end:02}/01/2025")));
+            let b = |v: f64| bucket(&r, &CellValue::Number(v), n, sys);
+            assert_eq!(b(r.end), on_end, "{end}");
+            assert_eq!(b(r.end + 0.5) as usize, n - 1, "{end}");
+        }
+        // Times: the first day counts whole; a last value with a time is the end itself.
+        assert_eq!(date_bounds(5.0, 9.0), (5.0, 10.0));
+        assert_eq!(date_bounds(5.5, 9.5), (5.5, 9.5));
+        let r = PivotRangeGroup {
+            start: r.start + 0.5,
+            end: r.start + 20.5,
+            interval: 2.0,
+            ..r
+        };
+        let b = |v: f64| bucket(&r, &CellValue::Number(r.start + v), 12, sys);
+        assert_eq!((b(0.0), b(6.25), b(6.75), b(20.0)), (1, 4, 4, 11));
+    }
+
+    // source: black-box measurement of 2026-12-28 (the values of a refreshed report)
+    #[test]
+    fn numeric_ranges_of_grown_data() {
+        let sys = DateSystem::Date1900;
+        for (start, end, interval, n, last, after) in [
+            (1.0, 38.0, 10.0, 4, "31-40", ">41"),
+            (1.0, 55.0, 10.0, 6, "51-60", ">61"),
+            (0.5, 9.5, 2.5, 4, "8-10.5", ">10.5"),
+            (0.5, 12.25, 2.5, 5, "10.5-13", ">13"),
+            (0.0, 30.0, 10.0, 3, "20-30", ">30"),
+            (3.0, 17.0, 5.0, 3, "13-17", ">18"),
+            (-5.0, 40.0, 5.0, 9, "35-40", ">40"),
+        ] {
+            let r = PivotRangeGroup {
+                group_by: PivotGroupBy::Range,
+                start,
+                end,
+                interval,
+                ..PivotRangeGroup::default()
+            };
+            let whole = [start, end, interval].iter().all(|v| v.fract() == 0.0);
+            let items = range_items(&r, whole, false, &labels(), sys);
+            assert_eq!(items.len(), n + 2);
+            assert_eq!(items[n], CellValue::Text(last.into()));
+            assert_eq!(items[n + 1], CellValue::Text(after.into()));
+        }
     }
 
     #[test]

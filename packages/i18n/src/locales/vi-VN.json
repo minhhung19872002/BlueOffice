@@ -22611,6 +22611,13 @@
     "atMost": "\"{{name}}\" nhận số từ {{high}} trở xuống.",
     "notRun": "Nút này chạy kịch bản hoặc chương trình khác, chưa được hỗ trợ."
   },
+  "pdfRights35": {
+    "secured": "(ĐƯỢC BẢO VỆ)",
+    "denied": "Bảo mật của tài liệu này không cho phép thao tác đó.",
+    "refused": "Bảo mật của tài liệu này không cho phép thay đổi đó; thay đổi đã được hoàn lại.",
+    "owner": "Mật khẩu quyền hạn:",
+    "wrong": "Đó không phải mật khẩu quyền hạn của tài liệu này."
+  },
   "pdfRefs35": {
     "none": "Chưa có tham chiếu chéo.",
     "hint": "Bấm để đặt các dấu cùng một nhãn; nhấp đúp hoặc nhấn Enter để kết thúc.",

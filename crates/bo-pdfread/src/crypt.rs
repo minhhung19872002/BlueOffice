@@ -95,6 +95,17 @@ pub(crate) fn unlock(
     EncryptionState::decode(doc, &pw).map_err(|e| e.to_string())
 }
 
+/// Whether `password` is the permissions password (§7.6.3.4 Algorithm 7); `doc` as for
+/// [`unlock`].
+pub(crate) fn is_owner(doc: &mut Document, enc_id: ObjectId, password: &str) -> bool {
+    if let Some(Object::Dictionary(d)) = doc.objects.get_mut(&enc_id) {
+        settle(d);
+    }
+    PasswordAlgorithm::try_from(&*doc)
+        .and_then(|a| a.sanitize_password(password))
+        .is_ok_and(|pw| doc.authenticate_raw_owner_password(&pw).is_ok())
+}
+
 /// What `lopdf` refuses although readers take it.
 fn settle(d: &mut Dictionary) {
     let int = |d: &Dictionary, k: &[u8]| d.get(k).and_then(Object::as_i64).ok();

@@ -190,6 +190,9 @@ mod access32;
 // Tab, Space and the arrows in the dialogs drawn here (round 32).
 #[path = "reader_lock33_win.rs"]
 mod lock33;
+// What a protected document allows (round 35).
+#[path = "reader_rights35_win.rs"]
+mod rights35;
 // Clicks stay with what lies over the page (round 34).
 #[path = "reader_layer34_win.rs"]
 mod layer34;
@@ -1201,7 +1204,9 @@ impl ReaderWindow {
     /// Window title text.
     pub fn title(&self) -> String {
         match self.tabs.get(self.active) {
-            Some(t) if !self.show_start => format!("{} - {}", t.name, self.app_name()),
+            Some(_) if !self.show_start => {
+                format!("{} - {}", self.shown_name35(self.active), self.app_name())
+            }
             _ => self.app_name().into(),
         }
     }
@@ -1655,7 +1660,7 @@ impl ReaderWindow {
         let title = self.title();
         let ts = self.style(self.look.title_font.0, self.look.title_font.1);
         self.measure(m, &title, ts);
-        let names: Vec<String> = self.tabs.iter().map(|t| t.name.clone()).collect();
+        let names: Vec<String> = (0..self.tabs.len()).map(|i| self.shown_name35(i)).collect();
         for bold in [false, true] {
             let ds = self.style(self.look.doc_tab_font, bold);
             for n in &names {
@@ -2798,7 +2803,11 @@ impl ReaderWindow {
             (Key::F(3), _) => t.view.next_hit(!mods.shift),
             (Key::Letter('f'), true) => self.focus_search21(),
             (Key::Letter('c'), true) => {
-                if let Some(s) = t.view.selected_text() {
+                if let Some(s) = t
+                    .view
+                    .selected_text()
+                    .filter(|_| t.view.doc().rights().copy)
+                {
                     self.requests.push(ReaderRequest::Copy(s));
                 }
             }
@@ -3020,6 +3029,10 @@ impl ReaderWindow {
 
     #[allow(clippy::too_many_lines)]
     fn command(&mut self, cmd: &str, m: &dyn TextMeasure) {
+        if self.denied35(cmd) {
+            self.status = self.t("pdfRights35.denied");
+            return;
+        }
         if self.command_groups25(cmd, m)
             || self.command25(cmd)
             || self.command24(cmd, m)
@@ -3929,7 +3942,7 @@ impl ReaderWindow {
                 let r = [x, ty0, tab_w, th];
                 let on = self.shown25(i) && !(start_on && g == 0);
                 let hot = on && grouped && !start_on && i == self.active;
-                let name = self.tabs[i].name.clone();
+                let name = self.shown_name35(i);
                 let typed = i == self.active && self.typed30();
                 let modified = typed || self.tabs[i].view.modified();
                 let label = if modified { format!("{name}*") } else { name };

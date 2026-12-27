@@ -147,7 +147,7 @@ pub use convert::{StyledBlock, StyledRun};
 pub use crossrefs35::{RefGroup, REF_MARK};
 pub use design::{NewField, NewFieldKind, PageMarks};
 pub use docprops12::{InitialView, PrintPresets, PAGE_LAYOUTS, PAGE_MODES, ZOOMS};
-pub use edit::{Cipher, Permissions, SaveOptions};
+pub use edit::{Cipher, Permissions, Rights, SaveOptions};
 pub use exchange::SummaryLabels;
 pub use exchange_data::ImportReport;
 pub use extract::ExtractedImage;
@@ -725,7 +725,7 @@ impl PdfDocument {
             return Err("the document has no pages".into());
         }
         let hidden = hidden_groups(&doc);
-        Ok(Self {
+        let mut me = Self {
             doc,
             bytes,
             pages,
@@ -739,7 +739,9 @@ impl PdfDocument {
             // An update appended to a damaged file would point at its damaged table: the next
             // save writes the whole file.
             edit: edit::EditState::whole_file(repaired),
-        })
+        };
+        me.hold_rights(password);
+        Ok(me)
     }
 
     /// The objects and pages of a file, read on demand where its cross-reference information

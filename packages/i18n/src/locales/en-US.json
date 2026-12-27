@@ -22611,6 +22611,13 @@
     "atMost": "\"{{name}}\" takes numbers of {{high}} or less.",
     "notRun": "This button runs a script or another program, which is not supported."
   },
+  "pdfRights35": {
+    "secured": "(SECURED)",
+    "denied": "The security of this document does not allow that.",
+    "refused": "The security of this document does not allow this change; it was taken back.",
+    "owner": "Permissions password:",
+    "wrong": "That is not the permissions password of this document."
+  },
   "pdfRefs35": {
     "none": "No cross references.",
     "hint": "Click to place marks with one label; double-click or press Enter to finish.",

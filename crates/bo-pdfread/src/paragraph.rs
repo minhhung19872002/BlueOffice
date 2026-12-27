@@ -1418,7 +1418,9 @@ impl PdfDocument {
         self.typing.clear();
         if let Some(sid) = e.sid {
             let bytes = match self.doc.get_object(sid) {
-                Ok(Object::Stream(s)) if s.dict.get(b"Filter").is_err() => Some(s.content.clone()),
+                Ok(Object::Stream(s)) if s.dict.get(b"Filter").is_err() => {
+                    self.doc.data(s).ok().map(std::borrow::Cow::into_owned)
+                }
                 _ => None,
             };
             if let Some(b) = bytes {

@@ -132,7 +132,7 @@ describe('conditional formatting editors', () => {
     fireEvent.click(screen.getByText('Greater than…'));
     expect(onQuick).toHaveBeenCalledWith('greater');
     expect(close).toHaveBeenCalled();
-    fireEvent.click(screen.getByText('Colour scales'));
+    fireEvent.click(screen.getByText('Color scales'));
     fireEvent.click(screen.getByLabelText('Green, yellow, red'));
     expect(onRule.mock.calls[0]![0]).toMatchObject({ kind: 'colorScale' });
     fireEvent.click(screen.getByText('Remove rules'));

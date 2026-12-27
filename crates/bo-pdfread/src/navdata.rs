@@ -484,7 +484,7 @@ fn stream_size(doc: &crate::store::Document, s: &lopdf::Stream) -> usize {
                 .ok()
                 .and_then(|v| resolve(doc, v).as_i64().ok())
         })
-        .map_or(s.content.len(), |v| usize::try_from(v.max(0)).unwrap_or(0))
+        .map_or(doc.data_len(s), |v| usize::try_from(v.max(0)).unwrap_or(0))
 }
 
 fn stream_date(doc: &crate::store::Document, s: &lopdf::Stream) -> String {

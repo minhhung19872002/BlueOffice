@@ -8,11 +8,13 @@ import type {
   ChartInfo,
   ChartMapOptions,
   ChartTemplate,
+  SheetCommand,
   SheetHost,
   SheetRange,
 } from '@blueoffice/platform';
 import { ChartTemplateList, Dialog, deleteChartTemplate, loadChartTemplates } from '@blueoffice/ui';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCellPreview } from './cellPreview';
 import { layoutTexts } from './chartStyles';
 import { MapChartOptions, mapOptionsOf } from './mapChart';
 import styles from './SheetEditor.module.css';
@@ -57,6 +59,8 @@ export interface MenuItem {
   label: string;
   /** Swatch / preview drawn before the label. */
   preview?: ReactNode;
+  /** What the grid shows while the entry is pointed at. */
+  live?: SheetCommand;
 }
 
 /** A small menu anchored at a screen point; closes on outside click / Escape. */
@@ -120,6 +124,7 @@ export function Menu({
   onClose: () => void;
   testId?: string;
 }) {
+  const live = useCellPreview();
   return (
     <Popover x={x} y={y} onClose={onClose} testId={testId}>
       {items.map((i) => (
@@ -129,6 +134,7 @@ export function Menu({
           role="menuitem"
           className={styles.menuItem}
           data-menu={i.id}
+          {...live(i.live)}
           onClick={() => {
             onPick(i.id);
             onClose();

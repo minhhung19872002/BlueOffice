@@ -152,7 +152,7 @@ fn a_cut_takes_the_comment_along() {
     let mut s = session(document(true), "a");
     select(&mut s, 2, 12);
     let clip = s.cut().unwrap();
-    assert!(s.doc().comments.is_empty());
+    assert_eq!(s.doc().comments, Vec::<bo_model::Comment>::new());
     paste(&mut s, &clip.internal);
     let list = s.comments();
     assert_eq!(list.len(), 2);

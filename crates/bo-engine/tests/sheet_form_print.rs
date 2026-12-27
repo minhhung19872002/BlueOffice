@@ -6,10 +6,8 @@
 
 use bo_engine::print::PrintOptions;
 use bo_engine::SheetEngine;
-use bo_render::{Command, PageList, Paint, Rgba};
+use bo_render::{Command, PageList};
 use serde_json::{json, Value};
-
-const ACCENT: Rgba = Rgba(0x0B, 0x7A, 0x6B, 255);
 
 fn run(e: &mut SheetEngine, v: Value) -> Value {
     let out = e.exec_json(&v.to_string());
@@ -59,9 +57,9 @@ fn texts(p: &PageList) -> Vec<String> {
     out
 }
 
-/// Boxes filled with the accent colour (marks that are on).
+/// Ticks in check boxes: a line of two strokes.
 fn on_marks(p: &PageList) -> usize {
-    let on = |c: &&Command| matches!(c, Command::Path { fill: Some(Paint::Solid { color }), .. } if *color == ACCENT);
+    let on = |c: &&Command| matches!(c, Command::Path { segs, fill: None, stroke: Some(_) } if segs.len() == 3);
     p.commands.iter().filter(on).count()
 }
 
@@ -201,4 +199,54 @@ fn not_printing_is_kept_in_the_file() {
     let sheet = pkg.part("/xl/worksheets/sheet1.xml").unwrap();
     let xml = String::from_utf8_lossy(&sheet.data);
     assert_eq!(xml.matches("print=\"0\"").count(), 1, "{xml}");
+}
+
+/// First glyph run saying `text`: its left end, baseline and size.
+fn run_at(p: &PageList, text: &str) -> (f32, f32, f32) {
+    p.commands
+        .iter()
+        .find_map(|c| match c {
+            Command::Glyphs {
+                x,
+                y,
+                size,
+                text: t,
+                ..
+            } if t.trim() == text => Some((*x, *y, *size)),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{text}"))
+}
+
+#[test]
+fn a_caption_stands_where_the_file_says() {
+    let mut e = new_engine();
+    insert(&mut e, "button", 1, "Nut", json!({"print": true}));
+    insert(&mut e, "checkBox", 6, "Dau", json!({}));
+    let first = page(&mut e);
+    // The same in the file as in the window that made it: a button in the middle.
+    let mut f = reopen(&mut e);
+    for want in ["Nut", "Dau"] {
+        assert_eq!(run_at(&page(&mut f), want), run_at(&first, want), "{want}");
+    }
+    assert!((run_at(&first, "Dau").2 - 8.0).abs() < 1e-3);
+    // A file that names no place has the caption at the top left.
+    let bytes = f.save("xlsx", 0).unwrap();
+    let mut pkg = bo_opc::Package::read(&bytes, &bo_opc::Limits::default()).unwrap();
+    let name = pkg
+        .parts()
+        .iter()
+        .map(|p| p.name.clone())
+        .find(|n| n.ends_with(".vml"))
+        .unwrap();
+    let vml = String::from_utf8(pkg.part(&name).unwrap().data.clone()).unwrap();
+    assert!(vml.contains("<x:TextHAlign>Center</x:TextHAlign>"), "{vml}");
+    let vml = vml
+        .replace("<x:TextHAlign>Center</x:TextHAlign>", "")
+        .replace("<x:TextVAlign>Center</x:TextVAlign>", "");
+    pkg.put_part(&name, vml.into_bytes());
+    let mut g = SheetEngine::with_bundled_fonts();
+    g.open(&pkg.write().unwrap(), "t.xlsx").unwrap();
+    let (old, new) = (run_at(&first, "Nut"), run_at(&page(&mut g), "Nut"));
+    assert!(new.0 < old.0 && new.1 < old.1, "{old:?} {new:?}");
 }

@@ -4246,22 +4246,48 @@ export interface DocumentStorage {
   saveAs(name: string, bytes: Uint8Array): Promise<StoredDocument | null>;
 }
 
-/** What the system clipboard holds (each format when present). */
+/** A format of the apps' own on the clipboard, named by its media type. */
+export interface ClipboardOwn {
+  mime: string;
+  data: string;
+}
+
+/** What the system clipboard holds (each format when present). Any program may have put it there. */
 export interface ClipboardContent {
   text?: string;
+  /** Desktop: the whole page with the styles in its head; web: what the browser hands out. */
   html?: string;
   /** PNG picture. */
   image?: Uint8Array;
+  /** Rich Text Format (desktop). */
+  rtf?: Uint8Array;
+  /** A workbook as XML, "XML Spreadsheet" (desktop). */
+  xml?: Uint8Array;
+  /** Formats of the apps' own ({@link CLIP_MIME}). */
+  own?: ClipboardOwn[];
+}
+
+/** A copy in all its forms. */
+export interface ClipboardItems {
+  text: string;
+  html?: string;
+  png?: Uint8Array;
+  /** Rich Text Format; only the desktop can write it. */
+  rtf?: Uint8Array;
+  /** Formats of the apps' own ({@link CLIP_MIME}); left out where the browser has none. */
+  own?: ClipboardOwn[];
 }
 
 export interface ClipboardAccess {
+  /** `read` never asks the user and gives more than a `paste` event does (desktop). */
+  readonly direct?: boolean;
   readText(): Promise<string>;
   writeText(text: string): Promise<void>;
   /** Write rich content (HTML + plain-text fallback). */
   writeHtml(html: string, text: string): Promise<void>;
-  /** Write several formats at once (plain text, HTML, a PNG picture). */
-  writeItems?(items: { text: string; html?: string; png?: Uint8Array }): Promise<void>;
-  /** Read text, HTML and a PNG picture (may ask the user for permission). */
+  /** Write several formats at once; rejects when nothing was written. */
+  writeItems?(items: ClipboardItems): Promise<void>;
+  /** Read all formats (may ask the user for permission). */
   read?(): Promise<ClipboardContent>;
   /** HTML on the clipboard ('' when none or not readable; Paste Special). */
   readHtml?(): Promise<string>;

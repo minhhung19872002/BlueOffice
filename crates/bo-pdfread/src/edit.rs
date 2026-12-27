@@ -93,6 +93,8 @@ pub(crate) struct Step {
     seen: HashSet<ObjectId>,
     /// Page tree order changed (pages info must be rescanned).
     structural: bool,
+    /// It takes something out that a page showed (`traces37`).
+    shown: bool,
     /// It takes something out for good ([`PdfDocument::for_good`]).
     for_good: bool,
     label: String,
@@ -126,6 +128,18 @@ pub(crate) struct EditState {
     pub embedded: HashMap<usize, ObjectId>,
     /// Pages deleted since opening: a saved file does not carry them.
     pub gone: HashSet<ObjectId>,
+    /// Comments, fields and layers taken out since opening (`traces37`).
+    pub gone_parts: HashSet<ObjectId>,
+    /// Something of the file was taken out or replaced since the last save.
+    pub lost: bool,
+    /// Something a page showed was taken out by an edit that is not listed for Undo any more.
+    pub seen: bool,
+    /// Objects made since the last save.
+    pub fresh: HashSet<ObjectId>,
+    /// Objects the file does not have since it was written anew: nothing referred to them.
+    pub absent: HashSet<ObjectId>,
+    /// What changed since a window asked which pages it has to draw again (`redraw37`).
+    pub moved: redraw37::Moved,
     /// Page contents swapped out by `hide_text`.
     pub hidden_text: Option<crate::convert::HiddenText>,
     /// Whether a signature locks the document (`seal32`; `None`: not looked at yet).
@@ -136,10 +150,14 @@ pub(crate) struct EditState {
     pub held: Option<i32>,
 }
 
+#[path = "redraw37.rs"]
+mod redraw37;
 #[path = "rights35.rs"]
 mod rights35;
 #[path = "seal32.rs"]
 mod seal32;
+#[path = "traces37.rs"]
+mod traces37;
 pub use rights35::Rights;
 
 impl EditState {
@@ -303,7 +321,7 @@ impl PdfDocument {
         if self.edit.group {
             return;
         }
-        let Some(step) = self.edit.open.take() else {
+        let Some(mut step) = self.edit.open.take() else {
             return;
         };
         if step.before.is_empty() && step.id.is_none() {
@@ -313,6 +331,8 @@ impl PdfDocument {
             self.refuse(step);
             return;
         }
+        step.shown = self.note_lost(&step);
+        self.edit.moved.note(&step);
         if step.structural {
             self.edit.structural = true;
             self.refresh_pages();
@@ -321,7 +341,7 @@ impl PdfDocument {
         self.edit.redo.clear();
         self.edit.undo.push(step);
         if self.edit.undo.len() > UNDO_LIMIT {
-            self.edit.undo.remove(0);
+            self.edit.seen |= self.edit.undo.remove(0).shown;
         }
     }
 
@@ -341,6 +361,7 @@ impl PdfDocument {
             }
             first.structural |= s.structural;
             first.for_good |= s.for_good;
+            first.shown |= s.shown;
             first.id = first.id.take().or(s.id);
         }
         self.edit.undo.push(first);
@@ -372,6 +393,7 @@ impl PdfDocument {
             label: step.label.clone(),
             structural: step.structural,
             for_good: step.for_good,
+            shown: step.shown,
             ..Step::default()
         };
         for (id, value) in step.before.into_iter().rev() {
@@ -389,7 +411,10 @@ impl PdfDocument {
         if let Some(old) = step.id {
             inverse.id = Some(self.swap_file_id(old));
         }
-        if inverse.structural {
+        self.note_lost(&inverse);
+        self.edit.moved.note(&inverse);
+        // What the step refers to may not be in the file any more.
+        if inverse.structural || !self.edit.absent.is_empty() {
             self.edit.structural = true;
         }
         self.refresh_pages();
@@ -973,7 +998,7 @@ impl PdfDocument {
 
     /// [`PdfDocument::save_full`] without reading what is copied from a large file.
     pub fn save_full_parts(&mut self, opts: SaveOptions) -> Result<Parts, String> {
-        let (out, encrypt) = write_document(self.sound_doc()?, opts, true)?;
+        let (out, encrypt, kept) = write_document(self.sound_doc()?, opts, true)?;
         if !self.sound(&out) {
             return Err(UNSOUND.into());
         }
@@ -999,18 +1024,28 @@ impl PdfDocument {
             self.doc.max_id = self.doc.max_id.max(top);
         }
         self.saved(bytes);
+        let left = self.doc.objects.keys().filter(|id| !kept.contains(id));
+        self.edit.absent = left.copied().collect();
         Ok(out)
     }
 
     /// The bytes [`PdfDocument::save_full`] would write, for a copy: the document stays as it is.
     pub fn snapshot_full(&self, opts: SaveOptions) -> Result<Vec<u8>, String> {
-        write_document(self.sound_doc()?, opts, true)?.0.into_vec()
+        self.snapshot_full_parts(opts)?.into_vec()
+    }
+
+    /// [`Self::snapshot_full`] in parts.
+    pub fn snapshot_full_parts(&self, opts: SaveOptions) -> Result<Parts, String> {
+        Ok(write_document(self.sound_doc()?, opts, true)?.0)
     }
 
     /// The document to write, when all of its file could be read: what is missing would be
     /// missing from the new file too.
     fn sound_doc(&self) -> Result<Document, String> {
-        let d = self.clean_doc();
+        let mut d = self.clean_doc();
+        if self.old_thumbs() {
+            self.drop_thumbs(&mut d);
+        }
         self.fault().map_or(Ok(d), |e| Err(e.to_owned()))
     }
 
@@ -1035,6 +1070,9 @@ impl PdfDocument {
         self.bytes = bytes;
         self.changed.clear();
         self.edit.structural = false;
+        self.edit.lost = false;
+        self.forget_thumbs();
+        self.edit.fresh.clear();
         self.edit.counted += std::mem::take(&mut self.edit.edits);
         // What a saved redaction took out cannot come back into the file.
         if let Some(k) = self.edit.undo.iter().rposition(|s| s.for_good) {
@@ -1072,8 +1110,9 @@ fn new_file_id(salt: usize) -> Vec<u8> {
         .collect()
 }
 
-/// The written file, and the encryption dictionary it got (id and object) when encrypted.
-type Written = (Parts, Option<(ObjectId, Object)>);
+/// The written file, the encryption dictionary it got (id and object) when encrypted, and the
+/// objects in it.
+type Written = (Parts, Option<(ObjectId, Object)>, HashSet<ObjectId>);
 
 /// Write a whole document. `keep_encryption`: encrypt again with the state it was opened with.
 pub(crate) fn write_document(
@@ -1127,8 +1166,10 @@ pub(crate) fn write_document(
     }
     doc.max_id = doc.objects.keys().map(|k| k.0).max().unwrap_or(0);
     let encrypt = keep_encryption.then_some(state).flatten();
+    let kept = doc.objects.keys().copied().collect();
     if doc.objects.values().any(crate::store::unread_data) {
-        return crate::write::whole(&doc, encrypt.as_ref(), opts.object_streams);
+        let (out, dict) = crate::write::whole(&doc, encrypt.as_ref(), opts.object_streams)?;
+        return Ok((out, dict, kept));
     }
     let mut out = Vec::new();
     let mut dict = None;
@@ -1150,7 +1191,7 @@ pub(crate) fn write_document(
         doc.reference_table.cross_reference_type = lopdf::xref::XrefType::CrossReferenceTable;
         doc.save_to(&mut out).map_err(|e| e.to_string())?;
     }
-    Ok((out.into(), dict))
+    Ok((out.into(), dict, kept))
 }
 
 /// Objects in `doc` keyed by id (for tests comparing revisions).

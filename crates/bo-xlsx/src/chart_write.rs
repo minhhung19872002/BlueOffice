@@ -989,6 +989,28 @@ pub fn parse_chart_part(data: &[u8], part: &str) -> Option<Chart> {
     crate::chart::parse_chart_space(data, part)
 }
 
+/// [`parse_chart_part`] of an extended chart with what its style part (`rels`: the relationships of
+/// `part`, `get`: the parts of the package) says about lines the chart leaves open.
+pub fn parse_styled_chart<'a>(
+    data: &[u8],
+    part: &str,
+    rels: impl FnOnce() -> Vec<bo_opc::Relationship>,
+    get: impl FnOnce(&str) -> Option<&'a [u8]>,
+) -> Option<Chart> {
+    let mut chart = parse_chart_part(data, part)?;
+    let tree = |p: &ChartPlot| matches!(p.kind, ChartKind::Treemap | ChartKind::Sunburst);
+    if chart.format.part_line.is_none() && chart.plots.iter().any(tree) {
+        chart.format.part_line = rels()
+            .iter()
+            .find(|r| r.rel_type == bo_opc::chart_style::REL_STYLE)
+            .and_then(|r| {
+                let name = bo_opc::resolve_target(part, &r.target);
+                crate::chartex::style_line(get(&name)?, &name)
+            });
+    }
+    Some(chart)
+}
+
 /// The `c:chartSpace` part of `chart` (§21.2.2.29).
 pub fn chart_space_xml(chart: &Chart) -> String {
     chart_space_xml_with(chart, None)

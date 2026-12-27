@@ -4095,3 +4095,87 @@ fn ranges_that_do_not_fit_are_refused_in_words() {
     assert_eq!(w.view_mut().copy(true), "");
     assert_eq!(input(&w, 3, 2), "4");
 }
+
+#[test]
+fn ctrl_takes_cells_out_of_the_selection() {
+    let mut w = window();
+    mark(&mut w, (1, 0), (4, 2), false);
+    mark(&mut w, (2, 1), (2, 1), true);
+    let mut left = w.view().all_ranges();
+    left.sort_unstable();
+    assert_eq!(
+        left,
+        [(1, 0, 1, 2), (2, 0, 2, 0), (2, 2, 2, 2), (3, 0, 4, 2)]
+    );
+    // Dragged over: a whole piece goes, and a part of another.
+    mark(&mut w, (3, 0), (4, 1), true);
+    let mut left = w.view().all_ranges();
+    left.sort_unstable();
+    assert_eq!(
+        left,
+        [(1, 0, 1, 2), (2, 0, 2, 0), (2, 2, 2, 2), (3, 2, 4, 2)]
+    );
+    // The active cell is a selected one.
+    let (r, c) = w.view().active();
+    let holds = |b: &(u32, u32, u32, u32)| (b.0..=b.2).contains(&r) && (b.1..=b.3).contains(&c);
+    assert!(left.iter().any(holds));
+    // The last cell stays.
+    mark(&mut w, (6, 1), (6, 1), false);
+    mark(&mut w, (6, 1), (6, 1), true);
+    assert_eq!(w.view().all_ranges(), [(6, 1, 6, 1)]);
+}
+
+#[test]
+fn columns_of_all_ranges_get_the_same_width() {
+    let mut w = window();
+    let widths = |w: &SheetWindow| {
+        let cols = w.view().cols_for_test();
+        [0, 1, 2, 3].map(|c| {
+            let col = cols.iter().find(|s| s.0 == c).expect("column shown");
+            (col.2 - col.1).round()
+        })
+    };
+    // The letters above the first row.
+    let header = |w: &SheetWindow, c: u32| {
+        let top = w.view().frame_for_test()[1];
+        let y = f32::midpoint(top, w.view().rows_for_test()[0].1);
+        let cols = w.view().cols_for_test();
+        let col = *cols.iter().find(|s| s.0 == c).expect("column shown");
+        ((f32::midpoint(col.1, col.2), y), (col.2, y))
+    };
+    let was = widths(&w);
+    for (c, ctrl) in [(0, false), (2, true)] {
+        w.view_mut().set_mouse_ctrl(ctrl);
+        let at = header(&w, c).0;
+        press(&mut w, at, 1);
+        release(&mut w, at);
+    }
+    w.view_mut().set_mouse_ctrl(false);
+    assert_eq!(w.view().all_ranges().len(), 2);
+    // The edge of one selected column sets all selected ones, as one step.
+    let steps = w.view().engine().history_len();
+    let edge = header(&w, 2).1;
+    press(&mut w, edge, 1);
+    release(&mut w, (edge.0 + 30.0, edge.1));
+    assert_eq!(w.view().engine().history_len(), steps + 1);
+    let now = widths(&w);
+    assert!(now[0] > was[0] + 20.0, "{was:?} {now:?}");
+    assert!((now[0] - now[2]).abs() < 1.5, "{now:?}");
+    let same = |a: f32, b: f32| (a - b).abs() < 0.5;
+    assert!(same(now[1], was[1]) && same(now[3], was[3]), "{now:?}");
+    // One that is not selected goes alone.
+    let edge = header(&w, 1).1;
+    press(&mut w, edge, 1);
+    release(&mut w, (edge.0 + 50.0, edge.1));
+    let last = widths(&w);
+    assert!(last[1] > was[1] + 40.0, "{last:?}");
+    assert!(same(last[0], now[0]) && same(last[2], now[2]), "{last:?}");
+    // The command does the columns of both ranges.
+    put(&mut w, &[(0, 0, "7"), (0, 2, "7")]);
+    mark(&mut w, (0, 0), (0, 0), false);
+    mark(&mut w, (0, 2), (0, 2), true);
+    assert!(w.action("cells.autofitCol", &Fixed));
+    let fit = widths(&w);
+    assert!(fit[0] < now[0] && fit[2] < now[2], "{fit:?}");
+    assert!(same(fit[1], last[1]), "{fit:?}");
+}

@@ -165,6 +165,10 @@ fn names_in(text: &str) -> Vec<String> {
     if let Ok(expr) = parse(text) {
         expr.walk(&mut |e| {
             if let Expr::Name { name, .. } = e {
+                // `Sheet1!#REF!` is no name.
+                if e.is_error() {
+                    return;
+                }
                 out.push(name.clone());
             }
         });
@@ -456,7 +460,7 @@ impl SheetEngine {
         self.clip = Some(clip).filter(|c| !(done && c.cut));
         let wb = self.wb.as_deref_mut().ok_or(EngineError::NoDocument)?;
         if done {
-            wb.sheets.truncate(count);
+            drop_sheets(wb, count);
             links_cmd::keep_used(wb, &before.external_links);
             self.live.reload(wb);
             self.push_undo(UndoEntry::Workbook(before));
@@ -517,7 +521,7 @@ impl SheetEngine {
                 .filter(|(_, c)| c.value != CellValue::Empty)
                 .map(|(&(r, c), cell)| (r, c, cell.value.clone()))
                 .collect();
-            wb.sheets.truncate(count);
+            drop_sheets(wb, count);
             bo_xlsx::extlink::add(wb, link(cells));
             links_cmd::keep_used(wb, &before.external_links);
             self.live.reload(wb);
@@ -748,6 +752,15 @@ impl SheetEngine {
         });
         Ok(())
     }
+}
+
+/// Takes the sheets from `count` on away, with the parts of their charts: nothing else refers
+/// to those.
+fn drop_sheets(wb: &mut Workbook, count: usize) {
+    for i in count..wb.sheets.len() {
+        while bo_xlsx::chart_write::remove_chart(wb, i, 0) {}
+    }
+    wb.sheets.truncate(count);
 }
 
 /// The values the formulas of the cut cells read on their own sheet beside them; `None`: too

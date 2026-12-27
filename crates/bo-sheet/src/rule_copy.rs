@@ -3,7 +3,9 @@
 //! painter gives the target the rules of the source, their relative references moved with the
 //! cells.
 
-use bo_model::sheet::{CellRange, CellRef, CfRule, ConditionalFormat, Workbook};
+use bo_model::sheet::{
+    CellRange, CellRef, CfRule, ConditionalFormat, Hyperlink, Sparkline, Workbook,
+};
 
 use crate::cf_manage::normalize;
 use crate::validation::{cut_rules, disjoint, origin, rebase, without};
@@ -24,6 +26,13 @@ pub struct RuleCopy {
     /// The cells moved: their rules leave the source.
     pub cut: bool,
 }
+
+/// Ranges of a rule compared with each other when rules are merged.
+const MAX_JOINED: usize = 2_000;
+/// Most hyperlinks of a sheet (as many as the reference keeps).
+const MAX_LINKS: usize = 65_530;
+/// Most sparklines a paste makes.
+const MAX_SPARKLINES: usize = 100_000;
 
 fn common(a: CellRange, b: CellRange) -> Option<CellRange> {
     let first = CellRef::new(a.first.row.max(b.first.row), a.first.col.max(b.first.col));
@@ -90,6 +99,13 @@ impl RuleCopy {
         let at = self.moved(CellRange::new(first, first)).first;
         Some(Plan {
             was,
+            keep: self.cut && self.from_sheet == self.to_sheet,
+            swap: self.transpose.then_some(bo_formula::Transposed {
+                rows: (self.from.first.row, self.from.last.row),
+                cols: (self.from.first.col, self.from.last.col),
+                to: (self.to.first.row, self.to.first.col),
+                cell: (first.row, first.col),
+            }),
             first: (first.row, first.col),
             at: (at.row, at.col),
             top: new.first().map_or((0, 0), |r| (r.first.row, r.first.col)),
@@ -97,10 +113,11 @@ impl RuleCopy {
         })
     }
 
-    /// Validation rules: the target has those of the copied cells, and only those.
-    pub fn validation(&self, wb: &mut Workbook) {
+    /// Validation rules: the target has those of the copied cells, and only those. How many
+    /// rules it got (the last ones of the sheet).
+    pub fn validation(&self, wb: &mut Workbook) -> usize {
         let Some(source) = wb.sheets.get(self.from_sheet) else {
-            return;
+            return 0;
         };
         let mut new = Vec::new();
         for dv in &source.data_validations {
@@ -119,17 +136,19 @@ impl RuleCopy {
                 cut_rules(ws, &[self.from]);
             }
         }
+        let n = new.len();
         if let Some(ws) = wb.sheets.get_mut(self.to_sheet) {
             cut_rules(ws, &[self.to]);
             ws.data_validations.extend(new);
         }
+        n
     }
 
     /// Conditional formats: the target has those of the copied cells; with `merge` its own
-    /// stay. Formats of pivot tables stay where they are.
-    pub fn conditional_formats(&self, wb: &mut Workbook, merge: bool) {
+    /// stay. Formats of pivot tables stay where they are. How many the sheet got (its last ones).
+    pub fn conditional_formats(&self, wb: &mut Workbook, merge: bool) -> usize {
         let Some(source) = wb.sheets.get(self.from_sheet) else {
-            return;
+            return 0;
         };
         let same = self.from_sheet == self.to_sheet;
         let mut plans: Vec<(usize, ConditionalFormat, Plan)> = Vec::new();
@@ -149,16 +168,18 @@ impl RuleCopy {
             changed |= take_out(wb, self.to_sheet, self.to);
         }
         if !changed {
-            return;
+            return 0;
         }
         let Some(ws) = wb.sheets.get_mut(self.to_sheet) else {
-            return;
+            return 0;
         };
         let mut added: Vec<ConditionalFormat> = Vec::new();
         for (i, mut cf, plan) in plans {
             // A rule that looks at one cell at a time takes the new cells in: the same rule
             // is not there twice. Scales and ranks compare the cells of their own range.
-            if same && cf.rules.iter().all(by_cell) {
+            // A part that moved tests what it tested, not what the rest does.
+            let apart = same && self.cut && !ws.conditional_formats[i].sqref.is_empty();
+            if same && !apart && cf.rules.iter().all(by_cell) {
                 let old = &mut ws.conditional_formats[i];
                 if old.sqref.is_empty() {
                     old.rules.clone_from(&cf.rules);
@@ -167,7 +188,12 @@ impl RuleCopy {
                     }
                 }
                 let all: Vec<CellRange> = old.sqref.iter().chain(&plan.new).copied().collect();
-                old.sqref = disjoint(&all);
+                // The target was taken out of the rule before, unless rules are merged.
+                old.sqref = if merge && all.len() <= MAX_JOINED {
+                    disjoint(&all)
+                } else {
+                    all
+                };
                 continue;
             }
             for r in &mut cf.rules {
@@ -196,16 +222,119 @@ impl RuleCopy {
                 raise(&mut c.priority);
             }
         }
+        let n = added.len();
         ws.conditional_formats.extend(added);
         for i in [self.from_sheet, self.to_sheet] {
             if let Some(ws) = wb.sheets.get_mut(i) {
-                let n = ws.conditional_formats.len();
+                let was = ws.conditional_formats.len();
                 ws.conditional_formats.retain(|c| !c.sqref.is_empty());
-                if i == self.to_sheet || ws.conditional_formats.len() != n {
+                if i == self.to_sheet || ws.conditional_formats.len() != was {
                     normalize(ws);
                 }
             }
         }
+        n
+    }
+}
+
+impl RuleCopy {
+    /// Hyperlinks (§18.3.1.47): the target has those of the copied cells; with `add` its own
+    /// stay where the copied cells have none. A link over more cells than were cut stays.
+    pub fn hyperlinks(&self, wb: &mut Workbook, add: bool) {
+        let Some(source) = wb.sheets.get(self.from_sheet) else {
+            return;
+        };
+        let mut new = Vec::new();
+        for h in &source.hyperlinks {
+            let Some(part) = common(h.range, self.from) else {
+                continue;
+            };
+            if self.cut && part != h.range {
+                continue;
+            }
+            for range in self.everywhere(part) {
+                if new.len() < MAX_LINKS {
+                    new.push(Hyperlink { range, ..h.clone() });
+                }
+            }
+        }
+        if self.cut {
+            if let Some(ws) = wb.sheets.get_mut(self.from_sheet) {
+                ws.hyperlinks
+                    .retain(|h| common(h.range, self.from) != Some(h.range));
+            }
+        }
+        let Some(ws) = wb.sheets.get_mut(self.to_sheet) else {
+            return;
+        };
+        let to = |r: CellRange| {
+            if !add {
+                return without(&[r], &[self.to]);
+            }
+            let over: Vec<CellRange> = new.iter().filter_map(|n| common(n.range, r)).collect();
+            without(&[r], &over)
+        };
+        ws.hyperlinks = std::mem::take(&mut ws.hyperlinks)
+            .into_iter()
+            .flat_map(|h| {
+                let apart = common(h.range, self.to).is_none();
+                let left = if apart { vec![h.range] } else { to(h.range) };
+                left.into_iter()
+                    .map(move |range| Hyperlink { range, ..h.clone() })
+            })
+            .collect();
+        ws.hyperlinks.extend(new);
+    }
+
+    /// Sparklines ([MS-XLSX] `x14:sparkline`) of copied cells, their data as far away as
+    /// before; those at the target are gone. Cut ones move with
+    /// [`crate::block_move::BlockMove::belongings`].
+    pub fn sparklines(&self, wb: &mut Workbook) {
+        let Some(source) = wb.sheets.get(self.from_sheet) else {
+            return;
+        };
+        let mut new = Vec::new();
+        let mut count = 0;
+        for g in &source.sparkline_groups {
+            let mut own = Vec::new();
+            for s in g
+                .sparklines
+                .iter()
+                .filter(|s| self.from.contains(s.location))
+            {
+                for r in self.everywhere(CellRange::single(s.location)) {
+                    // One that stands for a whole row or column of copies is each of them.
+                    for row in r.first.row..=r.last.row {
+                        for col in r.first.col..=r.last.col {
+                            if count == MAX_SPARKLINES {
+                                break;
+                            }
+                            count += 1;
+                            let from = (s.location.row, s.location.col);
+                            own.push(Sparkline {
+                                formula: s.formula.as_deref().map(|f| rebase(f, from, (row, col))),
+                                location: CellRef::new(row, col),
+                            });
+                        }
+                    }
+                }
+            }
+            if !own.is_empty() {
+                let mut g = g.clone();
+                g.sparklines = own;
+                // The id names one group ([MS-XLSX] `xr2:uid`).
+                g.attrs.retain(|(k, _)| k != "xr2:uid");
+                new.push(g);
+            }
+        }
+        let Some(ws) = wb.sheets.get_mut(self.to_sheet) else {
+            return;
+        };
+        for g in &mut ws.sparkline_groups {
+            g.sparklines.retain(|s| !self.to.contains(s.location));
+        }
+        ws.sparkline_groups.retain(|g| !g.sparklines.is_empty());
+        ws.sparkline_groups.extend(new);
     }
 }
 
@@ -215,6 +344,11 @@ struct Plan {
     /// The first copied cell of the rule, and where it goes.
     first: (u32, u32),
     at: (u32, u32),
+    /// The cells moved on their sheet: the rule tests what it tested, references to the cells
+    /// follow with all others.
+    keep: bool,
+    /// Rows and columns are swapped.
+    swap: Option<bo_formula::Transposed>,
     /// The first cell of the new ranges.
     top: (u32, u32),
     new: Vec<CellRange>,
@@ -223,8 +357,14 @@ struct Plan {
 impl Plan {
     fn formula(&self, f: &str) -> String {
         let here = rebase(f, self.was, self.first);
+        if self.keep {
+            return here;
+        }
         // Its place in the rule, then the cell the new ranges start with.
-        let there = rebase(&here, self.first, self.at);
+        let there = match &self.swap {
+            Some(t) => crate::formula::transposed(&here, t).unwrap_or(here),
+            None => rebase(&here, self.first, self.at),
+        };
         rebase(&there, self.at, self.top)
     }
 }
@@ -369,10 +509,9 @@ mod tests {
             ..copy("A1:A2", "G4:G5")
         };
         cut.conditional_formats(&mut wb, false);
-        assert_eq!(
-            list(&wb)[0],
-            pairs(&[("A3:A5 G4:G5", "expression A3>$C3")])[0]
-        );
+        assert_eq!(list(&wb)[0], pairs(&[("A3:A5", "expression A3>$C3")])[0]);
+        // The formula reads the cells it read; those that moved follow with all references.
+        assert!(list(&wb).contains(&pairs(&[("G4:G5", "expression A1>$C1")])[0]));
         // All of it moved.
         let mut wb = workbook();
         let cut = RuleCopy {
@@ -380,7 +519,7 @@ mod tests {
             ..copy("A1:A5", "B2:B6")
         };
         cut.conditional_formats(&mut wb, false);
-        assert_eq!(list(&wb)[0], pairs(&[("B2:B6", "expression B2>$C2")])[0]);
+        assert_eq!(list(&wb)[0], pairs(&[("B2:B6", "expression A1>$C1")])[0]);
     }
 
     #[test]

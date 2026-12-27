@@ -32,11 +32,12 @@ export type DocInkCommand =
       radius: number;
       mode?: SlideEraseMode;
     }
-  | { cmd: 'moveInk'; objects: DocInkAt[]; dx: number; dy: number }
+  /** `parts`: the `part` of each object; when one is not there any more, nothing is done. */
+  | { cmd: 'moveInk'; objects: DocInkAt[]; parts?: string[]; dx: number; dy: number }
   /** No objects: all ink of the document. */
-  | { cmd: 'deleteInk'; objects?: DocInkAt[] }
+  | { cmd: 'deleteInk'; objects?: DocInkAt[]; parts?: string[] }
   /** Recognised strokes become shapes; no objects: all ink of the document. */
-  | { cmd: 'inkToShapes'; objects?: DocInkAt[] }
+  | { cmd: 'inkToShapes'; objects?: DocInkAt[]; parts?: string[] }
   /** A drawing canvas at the caret: what is drawn on it stays with it. */
   | { cmd: 'insertCanvas' }
   /** Review › Hide Ink: a view setting, not saved; hidden ink is not printed either. */
@@ -44,6 +45,8 @@ export type DocInkCommand =
 
 export interface DocInkObject extends SlideInkObject {
   at: DocInkAt;
+  /** The part of its strokes: tells it from another one standing at `at` later. */
+  part: string;
   /** From 0. */
   page: number;
 }

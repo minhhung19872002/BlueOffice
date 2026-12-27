@@ -68,4 +68,10 @@ export const DOC_QUERY_COMMANDS: readonly string[] = [
   'inkInfo',
   // Draws generated chart texts in the language of the interface.
   'setUiLanguage',
+  // Results of Find, the table line under the pointer, more dialogs.
+  'findResults',
+  'tableLineAt',
+  'design',
+  'equation',
+  'signatureLines',
 ];

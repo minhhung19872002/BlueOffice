@@ -77,6 +77,25 @@ export class ChartWindows {
     return { cmd: 'setChart', id: now.chart, ...changed };
   };
 
+  /**
+   * The chart as a command left it: what its cells show otherwise than typed (results of formulas)
+   * the window shows as well.
+   */
+  settle(chart: SlideChartInfo | null | undefined): void {
+    const now = this.now;
+    if (now?.mode !== 'edit' || !chart || chart.id !== now.chart) return;
+    const [was, data] = [now.initial.data, chart.data];
+    if (
+      was.categories.length !== data.categories.length ||
+      was.series.length !== data.series.length ||
+      JSON.stringify(was) === JSON.stringify(data)
+    )
+      return;
+    const initial = { ...now.initial, data };
+    this.now = { ...now, initial };
+    this.set((w) => (w?.mode === 'edit' && w.chart === chart.id ? { ...w, initial } : w));
+  }
+
   /** Opens a window about the selected chart. */
   async open(mode: ChartDialogMode = 'edit'): Promise<void> {
     await this.ctrl.idle();

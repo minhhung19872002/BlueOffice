@@ -405,18 +405,27 @@ export {
   BackstageCommands,
   BackstageFiles,
   BackstageFormats,
-  BackstageProperties,
   backstagePage,
   navTarget,
   type BackstageCommand,
-  type BackstageField,
   type BackstageFile,
   type BackstageFormat,
   type BackstageLabels,
   type BackstageProps,
   type BackstageSection,
 } from './Backstage';
-export { BackstageBlank, BackstageColumns, BackstageTiles } from './BackstageTiles';
+export {
+  BackstageBlank,
+  BackstageColumns,
+  BackstageTiles,
+  type BackstageTile,
+} from './BackstageTiles';
+export {
+  BackstageProperties,
+  initials,
+  type BackstageField,
+  type BackstageFieldGroup,
+} from './BackstageProperties';
 export {
   loadPinned,
   pinnedKey,

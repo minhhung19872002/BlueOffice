@@ -668,3 +668,34 @@ fn dynamic_array_formulas_get_cell_metadata() {
     let meta3 = String::from_utf8(part(&third, "/xl/metadata.xml").unwrap()).unwrap();
     assert_eq!(meta, meta3);
 }
+
+/// A damaged table: as many columns as its range has, whichever says less (§18.5.1.2 `ref`).
+#[test]
+fn tables_have_a_column_for_each_column_of_their_range() {
+    use bo_model::sheet::{CellRange, Table, TableColumn};
+    for (range, names, want, count) in [
+        ("A1:XFD9", 2, "A1:B9", 2),
+        ("B2:C9", 5, "B2:C9", 2),
+        ("B2:F9", 0, "", 0), // no table without columns
+    ] {
+        let mut wb = read_xlsx(&fixture()).unwrap();
+        wb.sheets[0].tables = vec![Table {
+            id: 1,
+            name: "T".into(),
+            display_name: "T".into(),
+            range: CellRange::parse(range).unwrap(),
+            columns: (1..=names)
+                .map(|id| TableColumn {
+                    id,
+                    name: format!("c{id}"),
+                    ..TableColumn::default()
+                })
+                .collect(),
+            ..Table::default()
+        }];
+        let back = read_xlsx(&write_xlsx(&wb).unwrap()).unwrap();
+        let t = back.sheets[0].tables.first();
+        let got = t.map(|t| (t.range.to_string(), t.columns.len()));
+        assert_eq!(got.unwrap_or_default(), (want.to_owned(), count));
+    }
+}

@@ -13,7 +13,7 @@ use bo_pdfread::{LinkTarget, OutlineItem};
 use bo_render::{PathSeg, Rgba};
 
 /// The signatures of a file: name, what was found.
-type Signs<'a> = &'a dyn Fn(&[u8]) -> Vec<(String, String)>;
+type Signs<'a> = &'a dyn Fn(bo_pdfread::Parts) -> Vec<(String, String)>;
 
 const WHITE: Rgba = Rgba(255, 255, 255, 255);
 const INK: Rgba = Rgba(34, 34, 34, 255);
@@ -136,12 +136,8 @@ impl Rail30 {
                     ..Row30::default()
                 })),
             Some(5) => {
-                let bytes = if doc.has_signature() {
-                    doc.bytes()
-                } else {
-                    &[]
-                };
-                let made = signs(bytes).into_iter().map(|(text, note)| Row30 {
+                let found = doc.has_signature().then(|| signs(doc.file_parts()));
+                let made = found.into_iter().flatten().map(|(text, note)| Row30 {
                     text,
                     note,
                     ..Row30::default()

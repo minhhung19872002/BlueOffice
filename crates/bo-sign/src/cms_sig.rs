@@ -269,7 +269,10 @@ fn ski_of(cert: &Certificate) -> Option<Vec<u8>> {
 /// message-digest attribute against `detached` content (or the
 /// encapsulated content) and the RSA signature over the signed attributes.
 /// Certificate trust is checked separately ([`crate::trust`]).
-pub(crate) fn verify_signed_data(cms_der: &[u8], detached: Option<&[u8]>) -> Result<VerifiedCms> {
+pub(crate) fn verify_signed_data(
+    cms_der: &[u8],
+    detached: Option<&HashOf<'_>>,
+) -> Result<VerifiedCms> {
     let ci = ContentInfo::from_der(cms_der)?;
     if ci.content_type != rfc5911::ID_SIGNED_DATA {
         return Err(SignError::Malformed("not a SignedData".into()));
@@ -311,12 +314,12 @@ pub(crate) fn verify_signed_data(cms_der: &[u8], detached: Option<&[u8]>) -> Res
         Some(any) => Some(any.decode_as::<OctetString>()?.into_bytes()),
         None => None,
     };
+    let digest_alg = HashAlg::from_digest_oid(si.digest_alg.oid)?;
     let content = match (detached, &econtent) {
-        (Some(d), _) => d,
-        (None, Some(e)) => e.as_slice(),
+        (Some(hash), _) => hash(digest_alg)?,
+        (None, Some(e)) => digest_alg.digest(e),
         (None, None) => return Err(SignError::Malformed("no content to verify".into())),
     };
-    let digest_alg = HashAlg::from_digest_oid(si.digest_alg.oid)?;
     let attrs = si
         .signed_attrs
         .as_ref()
@@ -330,7 +333,7 @@ pub(crate) fn verify_signed_data(cms_der: &[u8], detached: Option<&[u8]>) -> Res
     let md: OctetString = first_value(rfc5911::ID_MESSAGE_DIGEST)
         .ok_or_else(|| SignError::Malformed("no message-digest attribute".into()))?
         .decode_as()?;
-    if md.as_bytes() != digest_alg.digest(content).as_slice() {
+    if md.as_bytes() != content.as_slice() {
         return Err(SignError::Invalid("content digest mismatch".into()));
     }
     // RFC 5652 §11.1: the content-type attribute must match eContentType.
@@ -388,7 +391,15 @@ pub(crate) fn verify_signed_data(cms_der: &[u8], detached: Option<&[u8]>) -> Res
 /// digest + RSA signature, plus the signature time-stamp if present;
 /// certificate trust is checked separately with [`crate::trust`]).
 pub fn verify_detached(cms_der: &[u8], content: &[u8]) -> Result<VerifiedSigner> {
-    let v = verify_signed_data(cms_der, Some(content))?;
+    verify_hashed(cms_der, &|alg| Ok(alg.digest(content)))
+}
+
+/// Hash of content that need not be in memory.
+pub(crate) type HashOf<'a> = dyn Fn(HashAlg) -> Result<Vec<u8>> + 'a;
+
+/// [`verify_detached`] over content known by its hash.
+pub(crate) fn verify_hashed(cms_der: &[u8], hash: &HashOf<'_>) -> Result<VerifiedSigner> {
+    let v = verify_signed_data(cms_der, Some(hash))?;
     let timestamp = match v.unsigned_attrs.as_ref().and_then(|attrs| {
         attrs
             .iter()

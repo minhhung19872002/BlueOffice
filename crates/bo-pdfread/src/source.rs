@@ -82,6 +82,14 @@ impl std::fmt::Debug for Parts {
     }
 }
 
+impl PartialEq for Parts {
+    /// The same bytes; reads them when the sizes are the same.
+    fn eq(&self, other: &Self) -> bool {
+        let all = |p: &Self| p.clone().into_vec();
+        self.len == other.len && all(self).is_ok_and(|a| all(other).is_ok_and(|b| a == b))
+    }
+}
+
 impl From<Vec<u8>> for Parts {
     fn from(v: Vec<u8>) -> Self {
         let mut p = Self::default();
@@ -113,6 +121,13 @@ impl Parts {
     pub(crate) fn add(&mut self, v: Vec<u8>) {
         let r = 0..v.len();
         self.push(Part::Memory(Arc::new(v), r));
+    }
+
+    /// These bytes and `tail` after them.
+    #[must_use]
+    pub fn followed_by(mut self, tail: Vec<u8>) -> Self {
+        self.add(tail);
+        self
     }
 
     /// Append `r` of `bytes` without reading it.

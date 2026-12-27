@@ -36,7 +36,9 @@
 }
 
 .form label.layout {
-  display: inline;
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: center;
 }
 
 .nodeBar {

@@ -102,10 +102,15 @@ describe('Backstage', () => {
     const onChange = vi.fn();
     render(
       <BackstageProperties
-        title="Thuộc tính"
-        fields={[
-          { id: 'title', label: 'Tiêu đề', value: 'A' },
-          { id: 'created', label: 'Ngày tạo', value: '', readOnly: true },
+        groups={[
+          {
+            id: 'properties',
+            title: 'Thuộc tính',
+            fields: [
+              { id: 'title', label: 'Tiêu đề', value: 'A' },
+              { id: 'created', label: 'Ngày tạo', value: '', readOnly: true },
+            ],
+          },
         ]}
         onChange={onChange}
       />,

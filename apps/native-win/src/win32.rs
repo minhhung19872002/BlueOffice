@@ -360,6 +360,7 @@ pub fn follow_region() {
         short_date: region_value("sShortDate"),
         long_date: region_value("sLongDate"),
         long_time: region_value("sTimeFormat"),
+        paper: region_value("iPaperSize").and_then(|v| v.trim().parse().ok()),
     });
 }
 

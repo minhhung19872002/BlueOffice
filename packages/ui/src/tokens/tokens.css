@@ -32,6 +32,7 @@
   --bo-control-h: 28px;
   --bo-ribbon-large-h: 66px;
   --bo-bg: #eef1f5;
+  --bo-backstage-bg: #f3f3f3;
   --bo-surface: #ffffff;
   --bo-surface-2: #f7f8fa;
   --bo-border: #d3d9e2;
@@ -116,6 +117,7 @@
 
 [data-theme='dark'] {
   --bo-bg: #1e232b;
+  --bo-backstage-bg: #1e232b;
   --bo-surface: #1a1f27;
   --bo-surface-2: #242a33;
   --bo-border: #323a46;
@@ -200,6 +202,7 @@
 
 [data-theme='hc'] {
   --bo-bg: #000000;
+  --bo-backstage-bg: #000000;
   --bo-surface: #000000;
   --bo-surface-2: #0a0a0a;
   --bo-border: #ffffff;

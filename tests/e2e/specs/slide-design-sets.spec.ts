@@ -110,7 +110,13 @@ test('the branch of an organisation chart', async ({ page }) => {
   await page.getByTestId('smartart-pane').locator('input').first().focus();
   await page.getByTestId('smartart.branch-menu').click();
   await picture(page, 'branch-menu');
+  const mark = page.getByTestId('smartart-node-selection');
+  const before = (await mark.boundingBox())?.width ?? 0;
   await page.locator('[data-command="smartart.branch.both"]:visible').click();
+  // The children go below each other: wider boxes, and the mark goes with its shape.
+  await expect
+    .poll(async () => (await mark.boundingBox())?.width ?? 0)
+    .toBeGreaterThan(1.5 * before);
   await expect
     .poll(async () => part(page, 'ppt/diagrams/data1.xml'))
     .toContain('<dgm:hierBranch val="hang"/>');

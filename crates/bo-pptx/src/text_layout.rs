@@ -473,9 +473,21 @@ fn shaped(
     text: &str,
 ) -> Vec<(bo_text::ShapedGlyph, f64)> {
     if !st.stacked {
+        let mut last = None;
         return glyph_advances(fonts, st, face, text)
             .into_iter()
-            .map(|(g, advance, kern)| (g, advance + kern))
+            .map(|(g, advance, kern)| {
+                let first = last.replace(g.cluster) != Some(g.cluster);
+                let c = text
+                    .get(g.cluster as usize..)
+                    .and_then(|t| t.chars().next());
+                if st.east && c.is_some_and(stands) {
+                    // An upright letter takes its height down the line, not its width.
+                    let length = upright(fonts, face, g.glyph_id, st.size).0;
+                    return (g, if first { length } else { 0.0 });
+                }
+                (g, advance + kern)
+            })
             .collect();
     }
     let mut out = Vec::new();
@@ -789,38 +801,55 @@ fn spacing(s: Option<Spacing>, size: f64) -> f64 {
     }
 }
 
-/// A bullet written with a letter of a symbol font (§21.1.2.4.6 buFont), as the Unicode
-/// character it looks like: such fonts are not bundled, and the letter itself means nothing.
-fn symbol_bullet(font: &str, text: &str) -> Option<&'static str> {
+/// The one letter of a symbol font (§21.1.2.4.6 buFont) in `text`, in the private-use range
+/// U+F020-U+F0FF where such a font has its glyphs; `None` for any other font.
+fn symbol_letter(font: &str, text: &str) -> Option<char> {
     let mut chars = text.chars();
     let (c, None) = (chars.next()?, chars.next()) else {
         return None;
     };
-    // The same glyphs are also written in the private-use range U+F020-U+F0FF.
-    let code = match u32::from(c) {
-        u @ 0xF020..=0xF0FF => u - 0xF000,
-        u => u,
-    };
     let font = font.to_ascii_lowercase();
-    if font == "wingdings" {
-        Some(match code {
-            0x6C => "\u{25CF}",        // disc
-            0x6E => "\u{25A0}",        // square
-            0x6F..=0x72 => "\u{25A1}", // hollow squares
-            0x75 | 0x76 => "\u{25C6}", // diamonds
-            0xA7 => "\u{25AA}",        // small square
-            0xA8 => "\u{25CB}",        // ring
-            0xAB => "\u{2605}",        // star
-            0xD8 => "\u{25BA}",        // arrowhead
-            0xE0 | 0xE8 => "\u{2192}", // arrow
-            0xFC => "\u{2713}",        // check mark
-            _ => return None,
-        })
-    } else if font == "symbol" && code == 0xB7 {
-        Some("\u{2022}")
-    } else {
-        None
+    if font != "symbol" && !font.starts_with("wingdings") {
+        return None;
     }
+    match u32::from(c) {
+        0xF020..=0xF0FF => Some(c),
+        u @ 0x20..=0xFF => char::from_u32(u + 0xF000),
+        _ => None,
+    }
+}
+
+/// A bullet written with a letter of a symbol font, as the Unicode character it looks like:
+/// for when the font is not there, as the letter itself means nothing.
+fn symbol_bullet(font: &str, text: &str) -> Option<&'static str> {
+    let code = u32::from(symbol_letter(font, text)?) - 0xF000;
+    Some(match (font.to_ascii_lowercase().as_str(), code) {
+        ("wingdings", 0x6C) => "\u{25CF}",        // disc
+        ("wingdings", 0x6E) => "\u{25A0}",        // square
+        ("wingdings", 0x6F..=0x72) => "\u{25A1}", // hollow squares
+        ("wingdings", 0x75 | 0x76) => "\u{25C6}", // diamonds
+        ("wingdings", 0xA7) => "\u{25AA}",        // small square
+        ("wingdings", 0xA8) => "\u{25CB}",        // ring
+        ("wingdings", 0xAB) => "\u{2605}",        // star
+        ("wingdings", 0xD8) => "\u{25BA}",        // arrowhead
+        ("wingdings", 0xE0 | 0xE8) => "\u{2192}", // arrow
+        ("wingdings", 0xFC) => "\u{2713}",        // check mark
+        ("wingdings 2", 0x50) => "\u{2713}",
+        ("wingdings 2", 0x51..=0x54 | 0xA3..=0xAA) => "\u{25A1}", // boxes
+        ("wingdings 2", 0x95 | 0x96) => "\u{2022}",
+        ("wingdings 2", 0x97 | 0x98) => "\u{25CF}",
+        ("wingdings 2", 0x99..=0x9E) => "\u{25CB}",
+        ("wingdings 2", 0x9F | 0xA0) => "\u{25AA}",
+        ("wingdings 2", 0xA1 | 0xA2) => "\u{25A0}",
+        ("wingdings 2", 0xAB..=0xAE | 0xB4..=0xB7) => "\u{25C6}",
+        // Filled and hollow triangles; the small ones look the same at the size of a bullet.
+        ("wingdings 3", 0x70 | 0x7E | 0x81) => "\u{25B2}",
+        ("wingdings 3", 0x71 | 0x80 | 0x82) => "\u{25BC}",
+        ("wingdings 3", 0x74 | 0x7C | 0x83) => "\u{25C4}",
+        ("wingdings 3", 0x75 | 0x7D | 0x84) => "\u{25BA}",
+        ("wingdings 2" | "wingdings 3", _) | ("symbol", 0xB7) => "\u{2022}",
+        _ => return None,
+    })
 }
 
 /// §21.1.2.4.1 buAutoNum schemes (common subset).
@@ -1009,9 +1038,17 @@ fn layout_paragraph(
             brp.spc = None;
             let mut bt = bt;
             if let Some(Some(f)) = &ppr.bu_font {
-                match symbol_bullet(&f.typeface, &bt) {
+                let installed = fonts
+                    .display_family(&f.typeface)
+                    .is_some_and(|n| n.eq_ignore_ascii_case(&f.typeface));
+                match symbol_bullet(&f.typeface, &bt).filter(|_| !installed) {
                     Some(c) => bt = c.into(),
-                    None => brp.latin = Some(f.clone()),
+                    None => {
+                        if let Some(c) = symbol_letter(&f.typeface, &bt).filter(|_| installed) {
+                            bt = c.to_string();
+                        }
+                        brp.latin = Some(f.clone());
+                    }
                 }
             }
             if let Some(Some(c)) = &ppr.bu_clr {
@@ -2473,6 +2510,45 @@ fn draw_glyphs(
 /// 0.88 above, 0.12 below).
 const EAST_ASCENT: f64 = 0.88;
 
+/// Length an upright letter of `eaVert` / `mongolianVert` text takes down the line, and how far
+/// its baseline is below its top: the vertical metrics of the font (`vmtx`: the advance height;
+/// the top side bearing above the top of the letter). Measured on the reference app, 18 and
+/// 36 pt, both directions: six fonts 1.000 of the size, Malgun Gothic 1.0625, STKaiti 1.301.
+/// A font without them (not measured): the square of [`EAST_ASCENT`].
+fn upright(fonts: &FontManager, face: FaceId, glyph: u16, size: f64) -> (f64, f64) {
+    let id = bo_text::ttf::GlyphId(glyph);
+    let own = fonts.face(face).and_then(|f| {
+        let length = f.glyph_ver_advance(id).filter(|a| *a > 0)?;
+        let k = size / f64::from(f.units_per_em().max(1));
+        let top = (f.glyph_ver_side_bearing(id))
+            .zip(f.glyph_bounding_box(id))
+            .map_or(EAST_ASCENT * size, |(above, b)| {
+                (f64::from(above) + f64::from(b.y_max)) * k
+            });
+        Some((f64::from(length) * k, top))
+    });
+    own.unwrap_or((size, EAST_ASCENT * size))
+}
+
+/// How far the middle of the upright letters of `face` is above the baseline of the line. The
+/// Windows box of the font (`OS/2.usWin*`) lies in the middle of the line of 1.2 × the size, the
+/// letters in the middle of its typographic box (`OS/2.sTypo*`) in there. Measured on the
+/// reference app in eight fonts: seven within 0.01 of the size, Microsoft YaHei 0.03 off.
+fn upright_middle(fonts: &FontManager, face: FaceId, size: f64) -> f64 {
+    let square = (EAST_ASCENT - 0.5) * size;
+    let Some(f) = fonts.face(face).filter(|f| f.tables().vmtx.is_some()) else {
+        return square;
+    };
+    let (Some(up), Some(down)) = (f.typographic_ascender(), f.typographic_descender()) else {
+        return square;
+    };
+    let k = size / f64::from(f.units_per_em().max(1));
+    let (asc, desc) = face_metrics(fonts, face, size);
+    // The line shares its height in the proportion of the two ([`single_line`]).
+    let line = (asc - desc) / 2.0 * (size * 1.2 / (asc + desc).max(1e-6) - 1.0);
+    line + (f64::from(up) + f64::from(down)) / 2.0 * k
+}
+
 /// Draws letters of East Asia upright in a line running down, from (`x`, `y`) on its baseline;
 /// answers how far the line went on. Each fills its square: the middle of the letters is over
 /// that of the squares the line has for them when they lie.
@@ -2485,22 +2561,22 @@ fn emit_east(
     fx: &mut Vec<TextFx>,
 ) -> f64 {
     let k = st.size / f64::from(fonts.info(face).units_per_em.max(1)) * st.adv();
-    let mid = y - (EAST_ASCENT - 0.5) * st.size;
-    let shaped = shaped(fonts, st, face, sub);
+    let mid = y - upright_middle(fonts, face, st.size);
+    let shaped = glyph_advances(fonts, st, face, sub);
     let mut gone = 0.0;
     let mut i = 0;
     while i < shaped.len() {
         let at = shaped[i].0.cluster;
         let n = shaped[i..]
             .iter()
-            .take_while(|(g, _)| g.cluster == at)
+            .take_while(|(g, ..)| g.cluster == at)
             .count();
         let end = shaped
             .get(i + n)
-            .map_or(sub.len(), |(g, _)| g.cluster as usize);
+            .map_or(sub.len(), |(g, ..)| g.cluster as usize);
         let mut width = 0.0;
         let mut glyphs = Vec::with_capacity(n);
-        for (g, advance) in &shaped[i..i + n] {
+        for (g, advance, _) in &shaped[i..i + n] {
             glyphs.push(Glyph(
                 g.glyph_id,
                 (width + f64::from(g.x_offset) * k) as f32,
@@ -2510,9 +2586,11 @@ fn emit_east(
             width += advance;
         }
         let letter = sub.get(at as usize..end).unwrap_or_default();
-        let place = (-mid - width / 2.0, x + gone + EAST_ASCENT * st.size, width);
+        let (length, ascent) = upright(fonts, face, shaped[i].0.glyph_id, st.size);
+        let place = (-mid - width / 2.0, x + gone + ascent, width);
         draw_glyphs(fonts, st, (face, letter), place, glyphs, true, out, fx);
-        gone += width + st.track;
+        // As [`shaped`] counts it.
+        gone += length + st.track;
         i += n;
     }
     gone
@@ -2644,8 +2722,8 @@ fn line_cmd(x1: f64, y: f64, x2: f64, width: f64, color: Rgba) -> Command {
 mod tests {
     use super::{
         auto_number, cells, layout_all, measure, prefix_advances, push_piece, symbol_bullet,
-        text_geometry, turned_body, CaretLine, Piece, Style, TextEnv, TextGeometry, WordCursor,
-        GEOMETRY_MEASURES, LONG_WORD_CHARS,
+        symbol_letter, text_geometry, turned_body, CaretLine, Piece, Style, TextEnv, TextGeometry,
+        WordCursor, GEOMETRY_MEASURES, LONG_WORD_CHARS,
     };
     use crate::inherit::TextStyleStack;
     use bo_model::slide::{
@@ -2714,6 +2792,9 @@ mod tests {
         assert_eq!(symbol_bullet("Symbol", "\u{B7}"), Some("\u{2022}"));
         assert_eq!(symbol_bullet("Arial", "\u{A7}"), None);
         assert_eq!(symbol_bullet("Wingdings", "ab"), None);
+        assert_eq!(symbol_bullet("Wingdings 3", "\u{F075}"), Some("\u{25BA}"));
+        assert_eq!(symbol_letter("Wingdings", "\u{A7}"), Some('\u{F0A7}'));
+        assert_eq!(symbol_letter("Arial", "\u{A7}"), None);
     }
 
     #[test]

@@ -482,9 +482,9 @@ fn shaped(
                     .get(g.cluster as usize..)
                     .and_then(|t| t.chars().next());
                 if st.east && c.is_some_and(stands) {
-                    // An upright letter takes its height down the line: the size of the text,
-                    // however wide the letter is in the font that has it.
-                    return (g, if first { st.size } else { 0.0 });
+                    // An upright letter takes its height down the line, not its width.
+                    let length = upright(fonts, face, g.glyph_id, st.size).0;
+                    return (g, if first { length } else { 0.0 });
                 }
                 (g, advance + kern)
             })
@@ -2485,6 +2485,26 @@ fn draw_glyphs(
 /// 0.88 above, 0.12 below).
 const EAST_ASCENT: f64 = 0.88;
 
+/// Length an upright letter of `eaVert` / `mongolianVert` text takes down the line, and how far
+/// its baseline is below its top: the vertical metrics of the font (`vmtx`: the advance height;
+/// the top side bearing above the top of the letter). Measured on the reference app, 18 and
+/// 36 pt, both directions: MS Gothic, Microsoft YaHei, Yu Gothic 1.000 of the size, Malgun
+/// Gothic 1.0625. A font without them (not measured): the square of [`EAST_ASCENT`].
+fn upright(fonts: &FontManager, face: FaceId, glyph: u16, size: f64) -> (f64, f64) {
+    let id = bo_text::ttf::GlyphId(glyph);
+    let own = fonts.face(face).and_then(|f| {
+        let length = f.glyph_ver_advance(id).filter(|a| *a > 0)?;
+        let k = size / f64::from(f.units_per_em().max(1));
+        let top = (f.glyph_ver_side_bearing(id))
+            .zip(f.glyph_bounding_box(id))
+            .map_or(EAST_ASCENT * size, |(above, b)| {
+                (f64::from(above) + f64::from(b.y_max)) * k
+            });
+        Some((f64::from(length) * k, top))
+    });
+    own.unwrap_or((size, EAST_ASCENT * size))
+}
+
 /// Draws letters of East Asia upright in a line running down, from (`x`, `y`) on its baseline;
 /// answers how far the line went on. Each fills its square: the middle of the letters is over
 /// that of the squares the line has for them when they lie.
@@ -2522,10 +2542,11 @@ fn emit_east(
             width += advance;
         }
         let letter = sub.get(at as usize..end).unwrap_or_default();
-        let place = (-mid - width / 2.0, x + gone + EAST_ASCENT * st.size, width);
+        let (length, ascent) = upright(fonts, face, shaped[i].0.glyph_id, st.size);
+        let place = (-mid - width / 2.0, x + gone + ascent, width);
         draw_glyphs(fonts, st, (face, letter), place, glyphs, true, out, fx);
         // As [`shaped`] counts it.
-        gone += st.size + st.track;
+        gone += length + st.track;
         i += n;
     }
     gone

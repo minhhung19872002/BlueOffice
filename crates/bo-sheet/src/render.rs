@@ -2363,7 +2363,7 @@ impl Renderer<'_> {
                 let slanted = deg.abs() > 0.5 && deg.abs() < 89.5;
                 let geo = if slanted && (self.opts.paper || leaning.is_some()) {
                     // The height of the line as Windows has it, whatever the font says besides.
-                    let mut tall = |face: FaceId, size: f32| {
+                    let tall = |face: FaceId, size: f32| {
                         let i = self.fonts.info(face);
                         let of = |v: u16| {
                             f64::from(v) * f64::from(size) / f64::from(i.units_per_em.max(1))

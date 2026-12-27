@@ -158,6 +158,13 @@ pub enum SmartArtCommand {
         /// Right to left.
         #[serde(default)]
         rtl: Option<bool>,
+        /// Only this layout.
+        #[serde(default)]
+        layout: Option<String>,
+        /// `colors` / `styles`: this layout in every colouring or look; `layout` of an answer is
+        /// the name of the colouring or look then.
+        #[serde(default)]
+        of: Option<String>,
     },
 }
 
@@ -847,18 +854,22 @@ impl SheetEngine {
                 height,
                 items,
                 rtl,
+                layout,
+                of,
             } => {
                 let mut lk = look(Look::default(), colors.as_deref(), style.as_deref())?;
                 lk.rtl = rtl.unwrap_or(false);
-                Ok(json!({
-                    "previews": crate::smartart::layout_previews_of(
-                        lk,
-                        items.as_deref(),
-                        width.unwrap_or(96.0),
-                        height.unwrap_or(64.0),
-                        &mut self.fonts,
-                    ),
-                }))
+                let theme = self.wb().ok().and_then(super::shape_theme);
+                let what = crate::smartart::PreviewSpec {
+                    items: items.as_deref(),
+                    layout: layout.as_deref(),
+                    of: of.as_deref(),
+                    size: (width.unwrap_or(96.0), height.unwrap_or(64.0)),
+                    theme: theme.as_ref(),
+                };
+                let previews =
+                    crate::smartart::layout_previews_of(lk, &what, &mut self.fonts).map_err(bad)?;
+                Ok(json!({ "previews": previews }))
             }
         }
     }

@@ -2482,8 +2482,8 @@ function SlideEditorInner({
     [ctrl, t],
   );
   const loadSmartArtPreviews = useCallback<SmartArtPreviewLoader>(
-    async (colors, style) =>
-      (await ctrl.run({ cmd: 'smartArtPreviews', colors, style }))?.smartartPreviews ?? [],
+    async (colors, style, one) =>
+      (await ctrl.run({ cmd: 'smartArtPreviews', colors, style, ...one }))?.smartartPreviews ?? [],
     [ctrl],
   );
   const pickSmartArtPicture = useMemo(() => smartArtPicturePicker(platform.files), [platform]);
@@ -2553,6 +2553,7 @@ function SlideEditorInner({
           ctrl
             .run({
               cmd: 'smartArtPreviews',
+              layout,
               items: s.items,
               colors: patch.colors ?? s.colors,
               style: patch.style ?? s.style,

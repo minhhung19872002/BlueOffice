@@ -2392,7 +2392,8 @@ fn apply_layout(tx: &mut Tx<'_>, layout: usize, slides: &[usize]) -> R<()> {
 
 use super::theme_library::SLOTS;
 pub use super::theme_library::{
-    builtin_theme, ColorSet, FontSet, ThemeDef, COLOR_SETS, FONT_SETS, THEMES,
+    builtin_theme, ColorSet, FontSet, ThemeDef, COLOR_SETS, FONT_SETS, STANDARD, STANDARD_VARIANTS,
+    THEMES,
 };
 
 /// Attributes of §19.3.1.6 clrMap a variant sets.
@@ -2406,15 +2407,22 @@ const GROUNDS: [(&str, [&str; 4]); 4] = [
     ("dark", ["dk1", "lt1", "dk2", "lt2"]),
 ];
 
+/// Ground and colour set of the variants of one of our themes.
+fn variants_of(theme: &Theme) -> Option<&'static [(&'static str, &'static str); 4]> {
+    let name = theme.name.as_deref()?;
+    if name == STANDARD {
+        return Some(&STANDARD_VARIANTS);
+    }
+    THEMES.iter().find(|t| t.name == name).map(|t| &t.variants)
+}
+
 /// The variants of a theme for the gallery: background, text and four accents. One of our
 /// themes has a colour set for each, another theme shows its own colours in other roles.
 fn grounds(theme: Option<&Theme>) -> Vec<Choice> {
     let Some(theme) = theme else {
         return Vec::new();
     };
-    let own = THEMES
-        .iter()
-        .find(|t| Some(t.name) == theme.name.as_deref());
+    let own = variants_of(theme);
     let rgb = bo_drawingml::theme::scheme_rgb(theme);
     let of = |slot: &str| {
         rgb.iter()
@@ -2424,7 +2432,7 @@ fn grounds(theme: Option<&Theme>) -> Vec<Choice> {
             })
     };
     let set = |ground: &str| {
-        let (_, id) = own?.variants.iter().find(|v| v.0 == ground)?;
+        let (_, id) = own?.iter().find(|v| v.0 == ground)?;
         COLOR_SETS.iter().find(|c| c.id == *id)
     };
     GROUNDS
@@ -2466,10 +2474,10 @@ fn slot_hex(c: &ColorSet, slot: &str) -> String {
 fn shown_variant(m: &SlideMaster, theme: Option<&Theme>) -> Option<&'static str> {
     let ground = ground_of(m)?;
     let theme = theme?;
-    let own = THEMES
-        .iter()
-        .find(|t| Some(t.name) == theme.name.as_deref());
-    let set = own.and_then(|t| t.variants.iter().find(|v| v.0 == ground));
+    // The grounds of the standard theme differ already: with other colours it is still the one.
+    let set = variants_of(theme)
+        .filter(|_| theme.name.as_deref() != Some(STANDARD))
+        .and_then(|v| v.iter().find(|v| v.0 == ground));
     let same = |(_, id): &(&str, &str)| {
         COLOR_SETS
             .iter()

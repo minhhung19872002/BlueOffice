@@ -53,7 +53,7 @@ test('colours of a variant, colours and fonts of one’s own', async ({ page }) 
   await picture(page, 'themes');
   await page.keyboard.press('Escape');
   await page.getByTestId('design.colorsMenu-menu').click();
-  await expect(page.locator('[data-command^="design.colors."]:visible')).toHaveCount(20);
+  await expect(page.locator('[data-command^="design.colors."]:visible')).toHaveCount(21);
   await picture(page, 'colours');
   await page.locator('[data-command="design.customizeColors"]:visible').first().click();
   const dialog = page.getByTestId('theme-colors-dialog');
@@ -81,6 +81,22 @@ test('colours of a variant, colours and fonts of one’s own', async ({ page }) 
   await expect(page.locator('[data-command^="design.customColors."]:visible')).not.toHaveCount(0);
 });
 
+test('the variants of the standard theme have colours of their own', async ({ page }) => {
+  await newDeck(page);
+  await tab(page, 'Design');
+  const pick = async (id: string) => {
+    await page.getByTestId('design.variants-menu').click();
+    if (id === 'dark') await picture(page, 'variants');
+    await page.locator(`[data-command="design.ground.${id}"]:visible`).last().click();
+  };
+  await pick('dark');
+  expect(await part(page, 'ppt/theme/theme1.xml')).toContain(
+    '<a:clrScheme name="BlueOffice Orchid"',
+  );
+  await pick('light');
+  expect(await part(page, 'ppt/theme/theme1.xml')).toContain('<a:clrScheme name="BlueSlide"');
+});
+
 test('times on the ribbon have two digits after the point', async ({ page }) => {
   await newDeck(page);
   await tab(page, 'Transitions');
@@ -93,6 +109,40 @@ test('times on the ribbon have two digits after the point', async ({ page }) => 
   await time.press('ArrowUp');
   await expect(time).toHaveValue('02.25');
   await picture(page, 'times');
+});
+
+test('colourings and looks of a diagram', async ({ page }) => {
+  await newDeck(page);
+  await tab(page, 'Insert');
+  await command(page, 'insert.smartart').click();
+  const dialog = page.getByTestId('smartart-dialog');
+  await dialog.getByTestId('smartart-layout-process').check();
+  await dialog.getByTestId('smartart-text').fill('Plan\nBuild\nTest\nShip');
+  await dialog.getByTestId('smartart-ok').click();
+  await expect(dialog).toHaveCount(0);
+  await tab(page, 'Smart Diagram');
+  await page.getByTestId('smartart.colors-menu').click();
+  const colours = page.getByTestId('smartart-colors-list');
+  await expect(colours.locator('img')).toHaveCount(44);
+  await picture(page, 'diagram-colours');
+  await page.getByTestId('smartart-colors-list-accent2Range').click();
+  await page.getByTestId('smartart-styles-menu').click();
+  const looks = page.getByTestId('smartart-styles-list');
+  await expect(looks.locator('img')).toHaveCount(15);
+  await picture(page, 'diagram-looks');
+  await page.getByTestId('smartart-styles-list-bevel').click();
+  await expect(looks).toHaveCount(0);
+  await picture(page, 'diagram-bevel');
+  const download = page.waitForEvent('download');
+  await page.keyboard.press('Control+s');
+  const zip = readZip(readFileSync(await (await download).path()));
+  const xml = (start: string) => {
+    const name = [...zip.keys()].find((n) => n.startsWith(`ppt/diagrams/${start}`));
+    return name ? (zip.get(name)?.toString('utf8') ?? '') : '';
+  };
+  expect(xml('drawing')).toMatch(/<a:schemeClr val="accent2">.*<a:bevelT /);
+  expect(xml('colors')).toContain('colors/accent2Range"');
+  expect(xml('quickStyle')).toContain('quickstyle/bevel"');
 });
 
 test('the branch of an organisation chart', async ({ page }) => {

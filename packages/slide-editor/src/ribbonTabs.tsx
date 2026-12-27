@@ -550,7 +550,7 @@ function layoutItems(
       id: `${prefix}.${l.index}`,
       label: l.name,
       iconName: 'slide.layout',
-      menuHeading: i > 0 ? undefined : masters.length > 1 ? m.name : heading,
+      menuHeading: i > 0 ? undefined : m.theme || m.name || heading,
       enabled: state.hasDeck,
       onSelect: () => onPick(l.index),
     })),
@@ -1387,7 +1387,7 @@ export function designTab(c: RibbonContext): RibbonTab {
       t(`slideEditor.design.theme.${x.id}`),
       null,
       'large',
-      design?.colors.toLowerCase() === `blueoffice ${x.id}`,
+      [`blueoffice ${x.id}`, x.id].includes(design?.colors.toLowerCase() ?? ''),
     ),
     iconName: '',
   }));

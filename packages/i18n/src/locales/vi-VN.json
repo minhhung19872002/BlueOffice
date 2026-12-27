@@ -4475,6 +4475,14 @@
       "resolved": "đã xử lý"
     },
     "smartart": {
+      "looks": {
+        "dark": "Màu chữ của chủ đề",
+        "accents": "Nhiều màu",
+        "accent": "Màu nhấn {{n}}",
+        "own": "BlueOffice",
+        "flat": "Phẳng",
+        "solid": "3-D"
+      },
       "pictures": "Nút có ảnh",
       "pictureHint": "Ảnh của nút hiện trong các bố cục nhóm Ảnh.",
       "nodeEditor": "Sửa chữ của nút",
@@ -4586,6 +4594,16 @@
       "colors": "Màu",
       "style": "Kiểu",
       "palette": {
+        "dark1Lines": "Khung màu chữ",
+        "dark2Lines": "Khung màu tối",
+        "dark2": "Tô màu tối",
+        "accents": "Lần lượt màu nhấn 2 đến 6",
+        "accentsBetween": "Từ màu nhấn {{a}} đến màu nhấn {{b}}",
+        "accentLines": "Khung màu nhấn {{n}}",
+        "accentPlain": "Tô màu nhấn {{n}}",
+        "accentRange": "Màu nhấn {{n}}, đậm đến nhạt",
+        "accentCycle": "Màu nhấn {{n}}, đậm đến nhạt rồi đậm lại",
+        "accentClear": "Màu nhấn {{n}}, mờ dần",
         "colorful": "Nhiều màu",
         "blue": "Xanh dương",
         "green": "Xanh lá",
@@ -4595,6 +4613,19 @@
         "file": "Theo tệp"
       },
       "styles": {
+        "flat": "Không viền",
+        "soft": "Dịu",
+        "gradient": "Chuyển màu",
+        "deep": "Chuyển màu có bóng",
+        "bevel": "Cạnh tròn",
+        "sunken": "Cạnh lõm",
+        "ridge": "Gờ nổi",
+        "matte": "Mờ",
+        "block": "Khối",
+        "slab": "Phiến mỏng",
+        "metal": "Kim loại",
+        "well": "Cạnh khoét",
+        "tilt": "Tấm nằm",
         "fill": "Tô màu",
         "outline": "Viền màu",
         "file": "Theo tệp"
@@ -4773,6 +4804,7 @@
       "slideSize": "Kích thước trang chiếu",
       "size": "Kích thước",
       "theme": {
+        "blueslide": "BlueSlide",
         "harbor": "Bến cảng",
         "lotus": "Hoa sen",
         "bamboo": "Tre xanh",

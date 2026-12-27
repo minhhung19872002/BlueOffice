@@ -33,6 +33,7 @@ const { values: opt } = parseArgs({
     rounds: { type: 'string', default: '20' },
     phase: { type: 'string' },
     seed: { type: 'string', default: '1' },
+    file: { type: 'string' },
   },
 });
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -205,9 +206,17 @@ async function ownClipboard() {
             headers: { 'content-type': 'application/json', 'Tauri-Response': 'ok' },
           }))
         : send.call(window, url, init);
-    };`);
+    };
+    // The web view's own clipboard is that of the computer as well.
+    const none = () => Promise.reject(new Error('not in this test'));
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+      readText: () => Promise.resolve(window.killClip?.text ?? ''),
+      read: none, write: none, writeText: none,
+    } });`);
   const probe = 'return window.__TAURI_INTERNALS__.invoke("kill_probe").then((r) => "own" in r);';
-  if ((await exec(probe)) !== true) throw new Error('the clipboard would be the real one');
+  const web = 'return navigator.clipboard.readText().then((t) => t === "");';
+  if ((await exec(probe)) !== true || (await exec(web)) !== true)
+    throw new Error('the clipboard would be the real one');
 }
 async function paste(token) {
   await exec(
@@ -227,6 +236,17 @@ async function paste(token) {
     (b?.matches('button') ? b : b?.querySelector('button'))?.click();
     return !!b;`);
   if (!pressed) throw new Error('no Paste button');
+  // The active cell is the first of the pasted ones.
+  if (opt.app === 'sheet')
+    await waitFor(
+      () =>
+        exec(
+          `return [...document.querySelectorAll('textarea, input')]
+            .some((i) => i.value === arguments[0] + ' row 0');`,
+          token,
+        ),
+      'what was pasted to be in the sheet',
+    );
 }
 
 /** The members of a zip, each checked; throws when the file is not whole. */
@@ -298,6 +318,7 @@ async function round(phase, n) {
         if (phase === 'pasting') await paste(token);
         else await put(token);
         sent = i;
+        r.first ??= Date.now();
         if (phase === 'saving') {
           await keys('\uE009s\uE000');
           await sleep(random() * 60);
@@ -318,6 +339,8 @@ async function round(phase, n) {
     r.left = readdirSync(dir).filter((f) => f.startsWith('~bo') || f.includes('(saved copy'));
     r.copy = Math.max(0, ...copies().map(last));
     if (r.disk < saved) r.bad = `the file has ${r.disk}, saved was ${saved}`;
+    if (r.first && r.killed - r.first > 3 * PHASES[phase] && !r.copy && !r.disk)
+      r.bad = 'nothing was kept though a copy was due';
     if (phase !== 'saving' && r.disk !== 0) r.bad = 'the file changed without a save';
     // The next start.
     await start(file);
@@ -445,7 +468,44 @@ async function trouble(name) {
   return r;
 }
 
+/** What one recovery copy of `--file` costs: the engine answers nothing else while it is read. */
+async function cost() {
+  dir = mkdtempSync(join(tmpdir(), 'bo-kill-'));
+  for (const d of ['cache', 'out', 'local', 'roaming']) mkdirSync(join(dir, d));
+  const file = join(dir, `kill${app.ext}`);
+  copyFileSync(opt.file, file);
+  try {
+    await start(file);
+    await put('K0001');
+    await sleep(1000);
+    const [read, write, bytes] = await exec(
+      `const { invoke } = window.__TAURI_INTERNALS__;
+      return (async (sheet) => {
+        const read = [], write = [];
+        let b;
+        for (let i = 0; i < 5; i++) {
+          let at = performance.now();
+          b = await (sheet
+            ? invoke('sheet_binary', { method: 'save', args: ['xlsx', 0] })
+            : invoke('engine_save_pptx'));
+          read.push(Math.round(performance.now() - at));
+          at = performance.now();
+          await invoke('cache_put', new Uint8Array(b), { headers: { 'x-cache-key': 'kill.cost' } });
+          write.push(Math.round(performance.now() - at));
+        }
+        return [read, write, b.byteLength];
+      })(arguments[0]);`,
+      opt.app === 'sheet',
+    );
+    console.log(JSON.stringify({ app: opt.app, file: basename(opt.file), bytes, read, write }));
+  } finally {
+    await stop();
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
+  }
+}
+
 const all = [];
+if (opt.phase === 'cost') await cost();
 if (opt.phase === 'trouble')
   for (const name of ['locked', 'gone', 'windows']) all.push(await trouble(name));
 for (const phase of Object.keys(PHASES).filter((p) => !opt.phase || p === opt.phase))

@@ -156,9 +156,14 @@ fn columns_and_rows_fit_text_in_several_fonts() {
 fn drawn(wb: &Workbook, paper: bool) -> Vec<(String, f32, f32, Rgba, u32)> {
     let mut fonts = fonts();
     let geom =
-        SheetGeometry::for_display(&wb.sheets[0], &wb.styles, &mut fonts, PPP, paper, &|c| {
+        SheetGeometry::for_display(&wb.sheets[0], &wb.styles, &mut fonts, PPP, &|c| {
             c.value.as_text().unwrap_or_default()
         });
+    let geom = if paper {
+        geom.for_print(&wb.sheets[0], &wb.styles, &mut fonts)
+    } else {
+        geom
+    };
     let view = Viewport::new(400.0, 200.0);
     let opts = RenderOptions {
         paper,

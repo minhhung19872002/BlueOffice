@@ -22,12 +22,12 @@
 
 use super::{EngineError, Result, SheetEngine, ViewRequest, MAX_COLS, MAX_ROWS};
 use bo_model::sheet::{
-    letters_to_col, CellRange, CellRef, CellValue, RawAttr, Workbook, Worksheet,
+    letters_to_col, Cell, CellRange, CellRef, CellValue, RawAttr, Workbook, Worksheet,
 };
 use bo_render::{Command, DisplayList, PageList, Paint, Rgba};
 use bo_sheet::geometry::{SheetGeometry, PT_PER_PX};
 use bo_sheet::headerfooter::{self as hf, HfAlign, HfBase, HfContext, HfFormat};
-use bo_sheet::render::{render_viewport, RenderOptions};
+use bo_sheet::render::{format_cell, render_viewport, RenderOptions};
 use bo_sheet::viewport::{right_to_left, Viewport};
 
 /// Printed pages of every visible sheet plus (sheet name, first page index).
@@ -581,22 +581,40 @@ fn black_and_white(commands: &mut [Command]) {
     }
 }
 
+/// Cells begin 4 dots of 600 dpi inside the margins, below and beside the headings too
+/// (measured black-box, with and without grid lines).
+const INSET: f64 = 0.48;
+
 impl SheetEngine {
     /// Rows and columns of `sheet` as the pages have them.
     pub(super) fn print_geometry(&mut self, sheet: usize) -> Result<SheetGeometry> {
-        // Rows in whole pixels of the web editor's screen are nothing for paper.
-        let own = if self.screen_ppp.is_some() && self.display_ppp.is_none() {
-            None
-        } else {
+        let own = if self.display_ppp.is_some() {
             Some(self.printing(|e| e.geometry(sheet).cloned())?)
+        } else {
+            self.print_geometry.get(sheet).cloned().flatten()
         };
         let wb = self.wb.as_deref().ok_or(EngineError::NoDocument)?;
         let ws = wb
             .sheets
             .get(sheet)
             .ok_or(EngineError::PageOutOfRange(sheet))?;
-        let g = own.unwrap_or_else(|| SheetGeometry::new(ws, &wb.styles, &mut self.fonts));
-        Ok(g.for_print(ws, &wb.styles, &mut self.fonts))
+        if let (Some(g), None) = (&own, self.display_ppp) {
+            return Ok(g.clone());
+        }
+        let screen = own.unwrap_or_else(|| {
+            // Without a screen of its own (and on the web, whose rows follow the browser's):
+            // the rows of the screen the pages were measured with.
+            let locale = self.locale;
+            let text_of = |c: &Cell| format_cell(wb, c, &locale).text;
+            let ppp = bo_sheet::geometry::PAGE_PPP;
+            SheetGeometry::for_display(ws, &wb.styles, &mut self.fonts, ppp, &text_of)
+        });
+        let g = screen.for_print(ws, &wb.styles, &mut self.fonts);
+        if self.display_ppp.is_none() {
+            self.print_geometry.resize_with(wb.sheets.len(), || None);
+            self.print_geometry[sheet] = Some(g.clone());
+        }
+        Ok(g)
     }
 
     fn render_band(
@@ -632,9 +650,8 @@ impl SheetEngine {
 
     /// Width of the printed row numbers up to `last_row` (0-based) and height of the printed
     /// column letters: room for three digits at least with the padding of a column (§18.3.1.13),
-    /// a row of the first font, and half a line (measured black-box in Calibri 11 and 16).
+    /// a row of the first font, and [`INSET`] (measured black-box in Calibri 11 and 16).
     fn heading_box(&mut self, sheet: usize, last_row: u32) -> Result<(f64, f64)> {
-        const HALF: f64 = 0.48;
         let row = self.print_geometry(sheet)?.metrics.default_row_height_pt;
         let (name, size) = self.base_font();
         #[allow(clippy::cast_possible_truncation)]
@@ -646,7 +663,7 @@ impl SheetEngine {
         let padding = 2.0 * (digit / PT_PER_PX / 4.0).ceil() + 1.0;
         #[allow(clippy::cast_precision_loss)]
         let width = digits as f64 * digit + padding * PT_PER_PX;
-        Ok((width + HALF, row + HALF))
+        Ok((width + INSET, row + INSET))
     }
 
     /// Values for `&D` `&T` `&Z` `&F` `&A` (from the engine clock, file and sheet names).
@@ -751,7 +768,7 @@ impl SheetEngine {
             let last = titles_rows.map_or(r1, |(_, b)| b.max(r1));
             self.heading_box(sheet, last)?
         } else {
-            (0.0, 0.0)
+            (INSET, INSET)
         };
         let bw = width(c0, c1);
         let bh = height(r0, r1);
@@ -1169,8 +1186,8 @@ impl SheetEngine {
                 }
                 if opts.paper && (st.gridlines || st.headings) {
                     // Printed grid lines and headings have a frame of 8 dots of 600 dpi around them, its
-                    // far edges 3 dots past the last line (measured black-box).
-                    let (t, past) = (0.96, 0.36);
+                    // far edges 4 dots past the last line (measured black-box).
+                    let (t, past) = (0.96, INSET);
                     let w = (hw + tw + bw) * scale + past;
                     let h = (hh + th + bh) * scale + past;
                     for (x, y, w, h) in [

@@ -6,7 +6,8 @@
 //! own font. All rules here were measured black-box at 120 dpi: 953 column widths of seven
 //! default fonts and ten cell fonts, 90 widths a number just shows in, 162 wrapped rows.
 //!
-//! Drawing keeps the advances of the font. Pages of paper are not fitted by these rules.
+//! Drawing keeps the advances of the font. Pages of paper have the same with the dots of the
+//! printer and other margins.
 
 use crate::cell_layout::{wrap_lines, wrap_ranges};
 use crate::geometry::{row_px, SheetMetrics, PT_PER_PX};
@@ -120,6 +121,27 @@ impl FitFont {
     #[must_use]
     pub fn pad(&self) -> f64 {
         2.0 * (self.digit / 4.0).ceil() + 1.0
+    }
+
+    /// A quarter of a digit, up to whole pixels.
+    pub(crate) fn quarter(&self) -> f64 {
+        (self.digit / 4.0).ceil()
+    }
+
+    /// Half a digit, up to whole pixels.
+    pub(crate) fn half_digit(&self) -> f64 {
+        (self.digit / 2.0).ceil()
+    }
+
+    /// Dots a column has around a number that just shows on paper (measured black-box in 48
+    /// columns, two fonts of 8, 11 and 16 points, as [`FitFont::paper_line_room`]).
+    pub(crate) fn paper_pad(&self) -> f64 {
+        2.0 * self.quarter() + 5.0
+    }
+
+    /// Points lines of a wrapped text have on paper in a column with `width` points left.
+    pub(crate) fn paper_line_room(&self, width: f64) -> f64 {
+        (width - (2.0 * self.quarter() + 6.0) / self.ppp).max(1.0 / self.ppp) + 1e-6
     }
 
     /// Points lines of a wrapped text have in a column with `width` points left for them:

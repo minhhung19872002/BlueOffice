@@ -1549,6 +1549,26 @@ impl Renderer<'_> {
             _ => {}
         }
         let (x0, y0, x1, y1) = (rect.x, rect.y, rect.x + rect.w, rect.y + rect.h);
+        if g.kind.as_deref() == Some("path") {
+            // From the inner rectangle to the edges (measured on seven of them).
+            let v = |v: Option<f64>| v.unwrap_or(0.0);
+            let frame = bo_render::pathgrad::Frame {
+                corners: [(x0, y0), (x1, y0), (x0, y1)],
+                inner: [v(g.left), v(g.top), 1.0 - v(g.right), 1.0 - v(g.bottom)],
+            };
+            let (x0, y0, x1, y1) = (x0 as f32, y0 as f32, x1 as f32, y1 as f32);
+            let cell = [
+                PathSeg::M(x0, y0),
+                PathSeg::L(x1, y0),
+                PathSeg::L(x1, y1),
+                PathSeg::L(x0, y1),
+                PathSeg::Z,
+            ];
+            if let Some(cmds) = bo_render::pathgrad::fill(&cell, &frame, &stops) {
+                self.out.extend(cmds);
+                return;
+            }
+        }
         let paint = if g.kind.as_deref() == Some("path") {
             let fx = |a: Option<f64>, b: Option<f64>| {
                 (a.unwrap_or(0.0) + b.unwrap_or(0.0)).clamp(0.0, 2.0) / 2.0

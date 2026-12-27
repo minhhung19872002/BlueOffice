@@ -5132,7 +5132,7 @@ impl Engine {
                         };
                         let n = ShapeNode::Shape(s.clone());
                         let b = rich::text_box(p, &n);
-                        let g = rich::geometry(pres, ed.sel.slide, s, &b, fonts)?;
+                        let (g, b) = rich::geometry(pres, ed.sel.slide, s, &b, fonts)?;
                         Some((t, rich::offset_at(&g, &b, x, y)))
                     });
                     match hit {
@@ -6399,11 +6399,10 @@ impl Engine {
                     let g = rich::geometry(pres, slide, s, &b, &mut self.fonts);
                     let (caret, rects) = g
                         .as_ref()
-                        .map(|g| rich::selection_shapes(g, &b, t.start, t.end))
+                        .map(|(g, b)| rich::selection_shapes(g, b, t.start, t.end))
                         .unwrap_or_default();
                     let lines = g
-                        .filter(|_| !rich::is_vertical(pres, slide, s))
-                        .map(|g| rich::text_lines(&g, &body))
+                        .map(|(g, _)| rich::text_lines(&g, &body))
                         .unwrap_or_default();
                     let (start, end) = rich::to_utf16(&body, t);
                     text_edit = Some(rich::TextEditOut {

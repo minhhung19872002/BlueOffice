@@ -586,7 +586,7 @@ impl Engine {
             if found.is_empty() {
                 continue;
             }
-            let Some(g) = rich::geometry(pres, slide, s, &b, &mut self.fonts) else {
+            let Some((g, b)) = rich::geometry(pres, slide, s, &b, &mut self.fonts) else {
                 continue;
             };
             for (pi, issue) in found {

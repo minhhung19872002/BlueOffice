@@ -1,2 +1,1 @@
 apps: doc sheet slide wd
-windows: build --release -p bo-native-win -p bo-ocr --features bo-ocr/helper --bin bluereader-native --bin blueeditor-native --bin blueocr

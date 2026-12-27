@@ -8,11 +8,12 @@
 
 use crate::bytes::{i16_at, i32_at, slice, u16_at, u32_at, u8_at};
 use crate::doc_lost::{self, DocLost};
+use crate::doc_section::sections;
 use crate::doc_table::RowLook;
 use crate::{malformed, BinaryError, Cfb, Result};
 use bo_model::{
-    Alignment, Color, Document, HalfPoints, LineSpacing, PageSetup, ParaProps, Paragraph, Run,
-    RunContent, RunProps, Twips, Underline,
+    Alignment, Color, Document, HalfPoints, LineSpacing, ParaProps, Paragraph, Run, RunContent,
+    RunProps, Section, Twips, Underline,
 };
 use std::collections::{BTreeSet, HashMap};
 
@@ -67,16 +68,6 @@ fn read(bytes: &[u8], opts: &DocOptions) -> Result<(Document, BTreeSet<DocLost>)
     } else {
         return Err(BinaryError::Missing(table_name.into()));
     };
-    // §2.8.22 PlcfHdd: where the stories begin; the first six are separators of notes, each
-    // other one has at least its paragraph mark and the one of the story.
-    let hdd = fib.table_slice(&table, fcl::PLCF_HDD).unwrap_or_default();
-    let starts: Vec<u32> = (hdd.chunks_exact(4))
-        .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-        .collect();
-    let stories = starts.get(6..).unwrap_or_default();
-    // The last position is undefined.
-    let stories = stories.split_last().map_or(stories, |s| s.1);
-    fib.has_headers = stories.windows(2).any(|w| w[1] > w[0].saturating_add(2));
     // §2.3.3 Data stream
     let data = if cfb.has("/Data") {
         cfb.read("/Data").unwrap_or_default()
@@ -84,8 +75,7 @@ fn read(bytes: &[u8], opts: &DocOptions) -> Result<(Document, BTreeSet<DocLost>)
         Vec::new()
     };
     let reader = Reader::new(&word, &table, data, &fib)?;
-    let text = reader.chars.get(..reader.main).unwrap_or(&reader.chars);
-    let lost = doc_lost::find(&fib, text, &reader.chpx, &reader.papx);
+    let lost = doc_lost::find(&fib, &reader.chars, &reader.chpx, &reader.papx);
     let mut doc = reader.document();
     if opts.convert_legacy_vietnamese {
         bo_encoding::convert_document(&mut doc);
@@ -101,6 +91,7 @@ fn read(bytes: &[u8], opts: &DocOptions) -> Result<(Document, BTreeSet<DocLost>)
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct Stories {
     pub footnotes: u32,
+    pub headers: u32,
     pub comments: u32,
     pub endnotes: u32,
 }
@@ -112,8 +103,6 @@ pub(crate) struct Fib {
     /// Characters of all stories.
     pub ccp_all: u32,
     pub ccp: Stories,
-    /// Whether a section has a header or footer with text.
-    pub has_headers: bool,
     /// fibRgFcLcb97 pairs.
     pub fc_lcb: Vec<(u32, u32)>,
 }
@@ -128,7 +117,10 @@ pub(crate) mod fcl {
     pub const STTBF_FFN: usize = 15;
     pub const STTBF_BKMK: usize = 21;
     pub const CLX: usize = 33;
+    /// Document settings (§2.7.1 Dop).
+    pub const DOP: usize = 31;
     pub const PLC_SPA_MOM: usize = 40;
+    pub const PLC_SPA_HDR: usize = 41;
     pub const PLF_LST: usize = 73;
     pub const PLF_LFO: usize = 74;
 }
@@ -172,10 +164,10 @@ impl Fib {
                 .min(MAX_CHARS),
             ccp: Stories {
                 footnotes: ccp(4),
+                headers: ccp(5),
                 comments: ccp(7),
                 endnotes: ccp(8),
             },
-            has_headers: false,
             fc_lcb,
         })
     }
@@ -913,56 +905,6 @@ pub(crate) fn find_run(runs: &[PropRun], fc: u32) -> Option<usize> {
 }
 
 // ---------------------------------------------------------------------------
-// Sections (§2.9.255 PlcfSed, §2.8.? Sed, §2.9.252 Sepx)
-// ---------------------------------------------------------------------------
-
-fn sections(word: &[u8], plc: &[u8]) -> Vec<(u32, PageSetup)> {
-    let mut out = Vec::new();
-    if plc.len() < 4 {
-        return out;
-    }
-    let n = (plc.len() - 4) / 16;
-    for i in 0..n {
-        let Ok(cp_end) = u32_at(plc, 4 * (i + 1)) else {
-            break;
-        };
-        let sed = 4 * (n + 1) + 12 * i;
-        let fc_sepx = u32_at(plc, sed + 2).unwrap_or(u32::MAX);
-        // §2.6.4 SEP defaults (US Letter, 1"/1.25" margins).
-        let mut page = PageSetup {
-            width: Twips(12_240),
-            height: Twips(15_840),
-            margin_top: Twips(1440),
-            margin_bottom: Twips(1440),
-            margin_left: Twips(1800),
-            margin_right: Twips(1800),
-            ..PageSetup::default()
-        };
-        if fc_sepx != u32::MAX {
-            if let Ok(cb) = i16_at(word, fc_sepx as usize) {
-                if let Ok(grpprl) = slice(word, fc_sepx as usize + 2, cb.max(0) as usize) {
-                    for (sprm, op) in sprms(grpprl) {
-                        let v = u16_at(op, 0).map(|v| Twips(i32::from(v)));
-                        let s = i16_at(op, 0).map(|v| Twips(i32::from(v).abs()));
-                        match sprm {
-                            0xB01F => page.width = v.unwrap_or(page.width),
-                            0xB020 => page.height = v.unwrap_or(page.height),
-                            0xB021 => page.margin_left = v.unwrap_or(page.margin_left),
-                            0xB022 => page.margin_right = v.unwrap_or(page.margin_right),
-                            0x9023 => page.margin_top = s.unwrap_or(page.margin_top),
-                            0x9024 => page.margin_bottom = s.unwrap_or(page.margin_bottom),
-                            _ => {}
-                        }
-                    }
-                }
-            }
-        }
-        out.push((cp_end, page));
-    }
-    out
-}
-
-// ---------------------------------------------------------------------------
 // Text assembly
 // ---------------------------------------------------------------------------
 
@@ -994,8 +936,12 @@ pub(crate) struct Reader {
     pub papx: Vec<PropRun>,
     pub fonts: Vec<String>,
     pub styles: Stylesheet,
-    pub sections: Vec<(u32, PageSetup)>,
+    pub sections: Vec<(u32, Section)>,
     pub lists: Lists,
+    /// The table stream, its parts by [`fcl`] and the lengths of the stories.
+    pub table: Vec<u8>,
+    pub fc_lcb: Vec<(u32, u32)>,
+    pub ccp: Stories,
     /// The Data stream: properties too long for their page, pictures.
     pub data: Vec<u8>,
     /// Characters of the main document.
@@ -1003,6 +949,12 @@ pub(crate) struct Reader {
 }
 
 impl Reader {
+    /// Part `i` of the table stream (empty if absent).
+    pub(crate) fn part(&self, i: usize) -> &[u8] {
+        let (fc, lcb) = self.fc_lcb.get(i).copied().unwrap_or_default();
+        slice(&self.table, fc as usize, lcb as usize).unwrap_or_default()
+    }
+
     fn new(word: &[u8], table: &[u8], data: Vec<u8>, fib: &Fib) -> Result<Self> {
         let clx = fib.table_slice(table, fcl::CLX)?;
         let chars = Self::piece_text(word, clx, fib.ccp_all)?;
@@ -1034,6 +986,9 @@ impl Reader {
             ),
             fonts,
             lists,
+            table: table.to_vec(),
+            fc_lcb: fib.fc_lcb.clone(),
+            ccp: fib.ccp,
             data,
             main: fib.ccp_text as usize,
         })

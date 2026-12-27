@@ -7,8 +7,6 @@ use std::collections::BTreeSet;
 /// Contents of a document that are not read: saving it as `.docx` leaves them out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum DocLost {
-    /// Headers and footers.
-    Headers,
     /// Footnotes and endnotes.
     Footnotes,
     /// Pictures and objects in the line.
@@ -31,7 +29,6 @@ impl DocLost {
     /// Its name for the user interface.
     pub fn key(self) -> &'static str {
         match self {
-            DocLost::Headers => "headers",
             DocLost::Footnotes => "footnotes",
             DocLost::Pictures => "pictures",
             DocLost::Shapes => "shapes",
@@ -44,7 +41,7 @@ impl DocLost {
     }
 }
 
-/// The parts of the document `fib` tells of; `text`: the characters of the main document,
+/// The parts of the document `fib` tells of; `text`: the characters of all stories,
 /// `chpx` and `papx`: the direct formats of the file.
 pub(crate) fn find(
     fib: &Fib,
@@ -64,14 +61,12 @@ pub(crate) fn find(
         DocLost::Footnotes,
     );
     add(fib.ccp.comments > 0, DocLost::Comments);
-    // §2.8.? PlcfHdd: six stories of note separators, then those of the sections.
-    add(fib.has_headers, DocLost::Headers);
     // §2.8.37 PlcfSpa: anchors of shapes; §2.9.? SttbfBkmk: names of bookmarks.
     let len = |i: usize| fib.fc_lcb.get(i).map_or(0, |e| e.1);
-    add(len(fcl::PLC_SPA_MOM) > 0, DocLost::Shapes);
+    let shapes = [fcl::PLC_SPA_MOM, fcl::PLC_SPA_HDR];
+    add(shapes.iter().any(|i| len(*i) > 0), DocLost::Shapes);
     add(len(fcl::STTBF_BKMK) > 0, DocLost::Bookmarks);
     add(text.iter().any(|c| c.0 == 0x13), DocLost::Fields);
-    // The direct formats of the main document only.
     let chpx_used = used(chpx, text);
     let papx_used = used(papx, text);
     let has = |runs: &[&PropRun], skip: usize, sprm: &[u16]| {

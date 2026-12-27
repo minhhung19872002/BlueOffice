@@ -3,7 +3,7 @@
 
 use crate::doc::{find_run, make_paragraph, Chp, Mark, Reader};
 use crate::doc_table::{self, End, Par};
-use bo_model::{Block, Document, HalfPoints, PageSetup, RunContent, RunProps, Section};
+use bo_model::{Block, Document, HalfPoints, RunContent, RunProps, Section};
 use std::ops::Range;
 
 /// The paragraph being read.
@@ -46,18 +46,17 @@ impl Reader {
         let main = self.main.min(chars.len());
         let mut ends = std::mem::take(&mut self.sections);
         if ends.is_empty() {
-            ends.push((u32::MAX, PageSetup::default()));
+            ends.push((u32::MAX, Section::default()));
         }
         let mut from = 0;
-        for (end, page) in ends {
+        for (end, section) in ends {
             let to = (end as usize).min(main);
             if to <= from {
                 continue;
             }
             doc.sections.push(Section {
-                page,
                 blocks: self.story(&chars, from..to),
-                ..Section::default()
+                ..section
             });
             from = to;
         }
@@ -74,6 +73,7 @@ impl Reader {
         if doc.sections.is_empty() {
             doc.sections.push(Section::default());
         }
+        self.headers(&chars, &mut doc);
         doc
     }
 

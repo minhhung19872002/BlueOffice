@@ -300,7 +300,7 @@ Tên test Rust được ghi ngắn (`tên_hàm`); đường dẫn là file chứ
 
 | # | Yêu cầu | TT | Bằng chứng |
 |---|---|---|---|
-| P5.1 | `.doc` (FIB, piece table, CHP/PAP/SEP, stylesheet, list) → model → lưu OOXML | 🟡 | `crates/bo-binary/src/doc.rs`: chữ, định dạng ký tự / đoạn, khổ trang, bảng (`doc_table.rs`). **Chưa đọc** (danh sách trong `doc_lost.rs`): đầu / chân trang, chú thích, trường và liên kết, đánh số tự động (thành chữ), hình ảnh, hình vẽ, dấu trang, nhận xét, thay đổi được theo dõi; app báo loại nào thiếu khi mở, lưu luôn ra tệp `.docx` mới. Đo với 199 tệp do Word ghi (2026-12-27). Kiểm: `reads_built_doc`, `tests/doc_word.rs`, `mutated_doc_never_panics` |
+| P5.1 | `.doc` (FIB, piece table, CHP/PAP/SEP, stylesheet, list) → model → lưu OOXML | 🟡 | `crates/bo-binary/src/doc.rs`: chữ, định dạng ký tự / đoạn, phần (khổ trang, cột, số trang), đầu / chân trang (`doc_section.rs`), bảng (`doc_table.rs`). **Chưa đọc** (danh sách trong `doc_lost.rs`): chú thích, trường và liên kết, đánh số tự động (thành chữ), hình ảnh, hình vẽ, dấu trang, nhận xét, thay đổi được theo dõi; app báo loại nào thiếu khi mở, lưu luôn ra tệp `.docx` mới. Đo với 199 tệp do Word ghi (2026-12-27). Kiểm: `reads_built_doc`, `tests/doc_word.rs`, `mutated_doc_never_panics` |
 | P5.2 | `.xls` (BIFF8, SST, formula tokens) → lưu `.xlsx` | ✅ | `xls.rs` `reads_sample_workbook`; `xls_formula.rs` `functions_and_strings`, `three_d_and_names`, `shared_relative`, `array_constants` |
 | P5.3 | `.xlsb` | ✅ | `xlsb.rs` `reads_sample`; `xls_formula.rs` `biff12_tokens` |
 | P5.4 | `.ppt` → bo-model → lưu OOXML | 🟡 | Chỉ chữ (`ppt.rs` `reads_sample_deck`); không có shape/ảnh, không lưu `.pptx` |

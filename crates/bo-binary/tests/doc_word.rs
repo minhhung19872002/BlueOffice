@@ -14,12 +14,11 @@ fn open(name: &str) -> (Document, Vec<DocLost>) {
 #[test]
 fn what_is_not_read_is_told() {
     use DocLost::{
-        Bookmarks, Comments, Fields, Footnotes, Headers, Numbering, Pictures, Shapes,
-        TrackedChanges,
+        Bookmarks, Comments, Fields, Footnotes, Numbering, Pictures, Shapes, TrackedChanges,
     };
     let kinds: [(&str, &[DocLost]); 8] = [
         ("doc-tables", &[]),
-        ("doc-headers", &[Headers]),
+        ("doc-headers", &[]),
         ("doc-notes", &[Footnotes]),
         ("doc-fields", &[Fields, Bookmarks]),
         ("doc-lists", &[Numbering]),
@@ -84,4 +83,28 @@ fn a_table_with_merged_cells_and_one_inside() {
     let inner = table(&t.rows[2].cells[1].blocks);
     let words = Vec::from_iter(inner.rows[0].cells.iter().map(|c| text(&c.blocks)));
     assert_eq!(words, ["trong 1", "trong 2"]);
+}
+
+#[test]
+fn headers_and_footers_of_each_section() {
+    let (doc, _) = open("doc-headers");
+    assert!(doc.even_and_odd_headers);
+    let [one, two] = &doc.sections[..] else {
+        panic!("two sections");
+    };
+    assert!(one.title_page);
+    let words = |b: &Option<Vec<Block>>| b.as_deref().map(text);
+    let (h, f) = (&one.headers, &one.footers);
+    assert_eq!(words(&h.default).as_deref(), Some("Đầu trang lẻ"));
+    assert_eq!(words(&h.first).as_deref(), Some("Đầu trang đầu"));
+    assert_eq!(words(&h.even).as_deref(), Some("Đầu trang chẵn"));
+    assert_eq!(words(&f.default).as_deref(), Some("Chân trang lẻ"));
+    // The header goes on, the footer is another.
+    assert_eq!(two.headers.default, None);
+    assert_eq!(
+        words(&two.footers.default).as_deref(),
+        Some("Chân phần hai")
+    );
+    assert!(two.page.width > two.page.height && one.page.width < one.page.height);
+    assert_eq!((one.columns.count, two.columns.count), (1, 2));
 }

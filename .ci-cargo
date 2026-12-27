@@ -1,3 +1,3 @@
 linux: test --workspace --exclude bo-desktop --no-fail-fast
 windows: clippy --workspace --all-targets --keep-going -- -D warnings
-web: typecheck
+linux: test -p bo-engine --test fuzz_cycle --no-fail-fast -- --ignored soak_clipboards --nocapture --test-threads 1

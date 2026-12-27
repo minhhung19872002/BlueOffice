@@ -5,7 +5,7 @@ use super::{
     bullet_pictures, draw_shadow, draw_solid, line_deco, make_stroke, paint_fill, rect_segs,
     table_text_stack, wrap_transform, Aff, Ctx, EMU_PT,
 };
-use crate::inherit::{clr_map_of, theme_of, Level};
+use crate::inherit::{clr_map_of, theme_of, Level, TextStyleStack};
 use crate::table_style::{cell_style, resolve, table_look, table_props, CellLook};
 use crate::text_layout::{draw_text, text_turn, turned_body, TextEnv, TextGeometry};
 use bo_drawingml::color::ColorContext;
@@ -13,7 +13,7 @@ use bo_drawingml::geom::{rect_geometry, FillMode};
 use bo_drawingml::props::parse_line;
 use bo_model::slide::{
     BodyProps, CellProps, Color, Effect, Extra, Fill, Line, Presentation, RunProps, Table,
-    TextBody, TextRun, Theme, XmlElement, XmlNode,
+    TableCell, TextBody, TextRun, Theme, XmlElement, XmlNode,
 };
 use bo_render::{Command, PathSeg};
 use bo_text::FontManager;
@@ -137,8 +137,40 @@ pub fn table_cell_text_geometry(
     col: usize,
     fonts: &mut FontManager,
 ) -> Option<(TextGeometry, [f64; 4], f64)> {
+    let looks = Looks::of(pres, theme_of(pres, Level::Slide(slide)), t);
+    let measure = crate::text_layout::text_geometry;
+    lay_cell_text(
+        pres,
+        slide,
+        t,
+        (row, col),
+        &looks,
+        &edges(t),
+        fonts,
+        measure,
+    )
+}
+
+/// What `measure` finds for the text of a cell, the cell's box and the turn of the text.
+#[allow(clippy::too_many_arguments)]
+fn lay_cell_text<R>(
+    pres: &Presentation,
+    slide: usize,
+    t: &Table,
+    (row, col): (usize, usize),
+    looks: &Looks,
+    (xs, ys): &(Vec<f64>, Vec<f64>),
+    fonts: &mut FontManager,
+    measure: impl FnOnce(
+        &TextBody,
+        &BodyProps,
+        &TextStyleStack,
+        [f64; 4],
+        &TextEnv<'_>,
+        &mut FontManager,
+    ) -> R,
+) -> Option<(R, [f64; 4], f64)> {
     let level = Level::Slide(slide);
-    let (xs, ys) = edges(t);
     let cell = t.rows.get(row)?.cells.get(col)?;
     if col >= t.grid.len() {
         return None;
@@ -151,7 +183,7 @@ pub fn table_cell_text_geometry(
     let props = cell.props.clone().unwrap_or_default();
     let empty = TextBody::default();
     let theme = theme_of(pres, level);
-    let tb = Looks::of(pres, theme, t).text(cell.text.as_ref().unwrap_or(&empty), row, col);
+    let tb = looks.text(cell.text.as_ref().unwrap_or(&empty), row, col);
     let bp = body_props(&tb, &props);
     let stack = table_text_stack(pres, level);
     let clr_map = clr_map_of(pres, level);
@@ -173,12 +205,16 @@ pub fn table_cell_text_geometry(
     };
     let turn = text_turn(&bp);
     let (rect, bp) = turned_body(&bp, [0.0, 0.0, w, h], (w, h));
-    let g = crate::text_layout::text_geometry(&tb, &bp, &stack, rect, &env, fonts);
+    let g = measure(&tb, &bp, &stack, rect, &env, fonts);
     Some((g, [x0, y0, w, h], turn))
 }
 
-/// The least height of each row, points: what its text needs (§21.1.3.18 tr `h`). Text of
-/// merged and of turned cells does not count.
+/// A cell, its width, bold and italic of the table's style and the height of its text.
+type Measured<'a> = (&'a TableCell, i64, (Option<bool>, Option<bool>), f64);
+
+/// The least height of each row, points: what its text needs (§21.1.3.18 tr `h`). Text of a
+/// cell over several rows counts for the last of them, with what the others leave; turned text
+/// does not count (measured, layout round 18: 10 tables).
 pub fn table_row_needs(
     pres: &Presentation,
     slide: usize,
@@ -186,17 +222,52 @@ pub fn table_row_needs(
     fonts: &mut FontManager,
 ) -> Vec<f64> {
     let mut out = vec![0.0; t.rows.len()];
+    let mut merged = Vec::new();
+    let looks = Looks::of(pres, theme_of(pres, Level::Slide(slide)), t);
+    let at = edges(t);
+    // The cell measured last: long tables repeat their cells.
+    let mut last_cell: Option<Measured<'_>> = None;
     for (r, row) in t.rows.iter().enumerate() {
         for (c, cell) in row.cells.iter().enumerate() {
             let covered = cell.h_merge == Some(true) || cell.v_merge == Some(true);
             let turned = cell.props.as_ref().is_some_and(|p| cell_vert(p).is_some());
-            if covered || turned || cell.row_span.unwrap_or(1) > 1 {
+            if covered || turned {
                 continue;
             }
-            if let Some((g, _, _)) = table_cell_text_geometry(pres, slide, t, r, c, fonts) {
-                out[r] = f64::max(out[r], g.content_height);
+            let Some(col) = t.grid.get(c) else {
+                continue;
+            };
+            let face = looks.at(r, c).map_or((None, None), |l| (l.2, l.3));
+            let again = last_cell.filter(|(old, w, f, _)| {
+                *w == col.w && *f == face && cell.grid_span.unwrap_or(1) <= 1 && *old == cell
+            });
+            let need = if let Some((_, _, _, h)) = again {
+                h
+            } else {
+                let measure = crate::text_layout::text_height;
+                let Some((h, _, _)) =
+                    lay_cell_text(pres, slide, t, (r, c), &looks, &at, fonts, measure)
+                else {
+                    continue;
+                };
+                last_cell = Some((cell, col.w, face, h));
+                h
+            };
+            let span = cell.row_span.unwrap_or(1).max(1) as usize;
+            let last = r.saturating_add(span - 1).min(t.rows.len() - 1);
+            if last > r {
+                merged.push((last, r, need));
+            } else {
+                out[r] = f64::max(out[r], need);
             }
         }
+    }
+    merged.sort_by_key(|m| (m.0, m.1));
+    for (last, first, need) in merged {
+        let above: f64 = (first..last)
+            .map(|i| f64::max(t.rows[i].h as f64 / EMU_PT, out[i]))
+            .sum();
+        out[last] = f64::max(out[last], need - above);
     }
     out
 }

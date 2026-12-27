@@ -5,7 +5,7 @@ use bo_pdfread::{AnnotKind, NewAnnot, PrintWhat};
 use bo_ui::{Input, PrintColor, PrintSettings, ReaderWindow, TextMeasure, TextStyle};
 use std::fmt::Write as _;
 
-struct Fixed;
+pub(crate) struct Fixed;
 impl TextMeasure for Fixed {
     fn measure(&self, text: &str, style: TextStyle) -> (f32, f32) {
         (
@@ -16,7 +16,7 @@ impl TextMeasure for Fixed {
 }
 
 /// One Letter page with a line of text.
-fn pdf() -> Vec<u8> {
+pub(crate) fn pdf() -> Vec<u8> {
     let text = "BT /F1 24 Tf 72 700 Td (Document management system) Tj ET";
     let objs = [
         "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),

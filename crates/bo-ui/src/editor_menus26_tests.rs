@@ -422,3 +422,23 @@ fn bookmarks_are_cut_pasted_and_pointed_elsewhere() {
         "{target:?}"
     );
 }
+
+#[test]
+fn pages_with_bookmarks_carry_a_ribbon_and_tools_say_what_they_do() {
+    let mut w = window(3);
+    w.run("bm9.add", &Fixed);
+    w.handle(Input::Key(Key::Enter, Mods::default()), &Fixed);
+    w.r.show_pages26();
+    texts(&mut w);
+    assert!(w.r.ribbons38().is_empty());
+    let (x, y) = w.r.thumb_tool_point26("thumb38.marks").expect("tool");
+    w.handle(Input::Move { x, y }, &Fixed);
+    for _ in 0..60 {
+        w.handle(Input::Tick, &Fixed);
+    }
+    assert_eq!(w.r.tip9(), Some("Show Which Pages Have Bookmarks"));
+    let (count, shift) = (1, false);
+    w.handle(Input::Press { x, y, count, shift }, &Fixed);
+    w.handle(Input::Release { x, y }, &Fixed);
+    assert_eq!(w.r.ribbons38().into_iter().collect::<Vec<_>>(), [0]);
+}

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '../test';
-import { runDocCommand } from './docRibbon';
 import { savedDocx } from './docxFile';
+import { runDocCommand } from './docRibbon';
 
 // What is copied in BlueDoc arrives whole (real keys, the real clipboard of the browser).
 

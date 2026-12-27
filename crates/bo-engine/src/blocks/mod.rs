@@ -212,6 +212,9 @@ pub(crate) struct BlockState {
 
 /// Pixels per point of the previews.
 const PREVIEW_SCALE: f32 = 0.5;
+/// Pixels per point of a page number, which is laid out on a small page: the number and its place
+/// can be read in the width of the gallery.
+const NUMBER_PREVIEW_SCALE: f32 = 2.0;
 /// Pixels per point of a whole-page preview (cover pages).
 const PAGE_PREVIEW_SCALE: f32 = 0.25;
 
@@ -738,11 +741,13 @@ impl crate::Engine {
     }
 
     /// PNG (base64) of block `key` laid out by the engine: flow content on an A4
-    /// text column cropped to its height, a cover page as the whole page.
+    /// text column cropped to its height, a cover page as the whole page, a page number on a small
+    /// page.
     fn block_preview(&mut self, key: &str) -> Option<String> {
         let (from, part) = self.block(key)?;
         let fp = bo_model::fingerprint(&(
             part.content_fingerprint(),
+            &part.props.gallery,
             &from.styles,
             &from.default_run,
             &from.default_para,
@@ -750,15 +755,26 @@ impl crate::Engine {
         if let Some(p) = self.blocks.previews.get(&fp) {
             return Some(p.clone());
         }
-        let whole_page = part.props.behavior() == "pg";
-        let margin = if whole_page { 1_418 } else { 170 };
+        let number = part.props.gallery.contains("gNum");
+        let in_margin = part.props.gallery == "pgNumMargins";
+        let whole_page = part.props.behavior() == "pg" || in_margin;
+        let margin = if part.props.behavior() == "pg" {
+            1_418
+        } else {
+            170
+        };
+        let (width, height, side) = match (number, in_margin) {
+            (_, true) => (6_000, 2_400, 1_200),
+            (true, _) => (6_000, 16_838, 300),
+            _ => (11_906, 16_838, 1_418),
+        };
         let page = PageSetup {
-            width: Twips(11_906),
-            height: Twips(16_838),
+            width: Twips(width),
+            height: Twips(height),
             margin_top: Twips(margin),
             margin_bottom: Twips(margin),
-            margin_left: Twips(1_418),
-            margin_right: Twips(1_418),
+            margin_left: Twips(side),
+            margin_right: Twips(side),
             header: Twips(0),
             footer: Twips(0),
         };
@@ -793,7 +809,9 @@ impl crate::Engine {
         .ok()?;
         let first = layout.pages.first()?;
         let mut list = bo_render::build_page_list(first, &self.fonts);
-        let scale = if whole_page {
+        let scale = if in_margin {
+            NUMBER_PREVIEW_SCALE
+        } else if whole_page {
             PAGE_PREVIEW_SCALE
         } else {
             let top = page.margin_top.to_pt();
@@ -804,7 +822,11 @@ impl crate::Engine {
                 .fold(top, f32::max);
             let bottom = text.max(top + floating + 8.0) + top;
             list.height = bottom.clamp(24.0, list.height);
-            PREVIEW_SCALE
+            if number {
+                NUMBER_PREVIEW_SCALE
+            } else {
+                PREVIEW_SCALE
+            }
         };
         let images = bo_render::image::Chain(&doc.media, &self.images);
         let png = bo_raster::render_page_png_with(&list, &self.fonts, scale, &images).ok()?;

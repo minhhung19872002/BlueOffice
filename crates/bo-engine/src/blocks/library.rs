@@ -363,11 +363,15 @@ fn more_page_numbers() -> Vec<(&'static str, &'static str, &'static str, Vec<Blo
 /// The page number between two rules in a margin, half way down the page (§20.4.3.4
 /// `ST_RelFromH`, §20.4.3.5 `ST_RelFromV`).
 fn margin_number(margin: &str) -> Block {
-    let number = para(
+    let mut ruled = para(
         vec![tinted(field("PAGE", "1", 24), ACCENT)],
         Alignment::Center,
     );
-    let ruled = border_bottom(border_top(number, line(8, ACCENT)), line(8, ACCENT));
+    ruled.props.borders = Some(Borders {
+        top: Some(line(8, ACCENT)),
+        bottom: Some(line(8, ACCENT)),
+        ..Borders::default()
+    });
     let mut b = text_box(640_080, 411_480, "center", None, None, vec![block(ruled)]);
     if let Block::Paragraph(p) = &mut b {
         for c in p.runs.iter_mut().flat_map(|r| &mut r.content) {
@@ -1245,7 +1249,8 @@ mod tests {
         assert_eq!(count("coverPg"), 3);
         assert_eq!(count("hdrs"), 4);
         assert_eq!(count("ftrs"), 4);
-        assert_eq!(count("pgNumB") + count("pgNumT"), 6);
+        assert_eq!(count("pgNumB") + count("pgNumT"), 8);
+        assert_eq!(count("pgNumMargins"), 2);
         assert_eq!(count("txtBox"), 3);
         assert_eq!(count("tbls"), 6);
         assert!(count("autoTxt") >= 4);

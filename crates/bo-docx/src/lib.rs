@@ -25,6 +25,7 @@ mod plain_controls;
 mod reader;
 mod shape;
 mod shape_defaults;
+mod shape_ids;
 mod shapestyle;
 pub mod sigline;
 pub(crate) mod textfx;

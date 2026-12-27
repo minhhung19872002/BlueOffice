@@ -15,7 +15,7 @@ import {
   type MentionComposerLabels,
   type MentionSubmit,
 } from '@blueoffice/ui';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import styles from './Editor.module.css';
 
 type Run = (cmd: EditCommand) => Promise<EditResult | null>;
@@ -360,6 +360,8 @@ export function CommentsPanel({
   onClose,
   people,
   embedded = false,
+  write = false,
+  onWriting,
 }: {
   review: ReviewState | null;
   run: Run;
@@ -369,9 +371,19 @@ export function CommentsPanel({
   people?: PeopleDirectory | undefined;
   /** Inside a task pane (CORE-UI-006): the host draws the title bar and close button. */
   embedded?: boolean;
+  /** The user asked for a new comment: the box takes the keyboard. A pane that came back with
+   * the document leaves it on the page. */
+  write?: boolean;
+  onWriting?: () => void;
 }) {
   const { t } = useTranslation();
   const labels = useCommentLabels();
+  const composer = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!write) return;
+    composer.current?.querySelector('textarea')?.focus();
+    onWriting?.();
+  }, [write, onWriting]);
   const { top, repliesOf } = threads(review?.comments ?? []);
 
   const Root = embedded ? 'div' : 'aside';
@@ -389,9 +401,8 @@ export function CommentsPanel({
           </button>
         </div>
       )}
-      <div className={styles.panelRow}>
+      <div className={styles.panelRow} ref={composer}>
         <MentionComposer
-          autoFocus
           testId="comment-input"
           buttonTestId="comment-add"
           labels={labels(t('comments.placeholder'), t('comments.add'))}

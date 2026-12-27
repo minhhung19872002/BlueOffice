@@ -395,7 +395,7 @@ impl Engine {
 }
 
 /// `img` alone in a document like `main`, at (`x`, `y`) of a page of the given size.
-fn alone(
+pub(crate) fn alone(
     main: &bo_model::Document,
     mut img: Image,
     (x, y): (f32, f32),

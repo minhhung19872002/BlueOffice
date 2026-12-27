@@ -1341,6 +1341,12 @@ export class DocController {
     const { text = '', html = '', image, rtf } = all;
     if (this.ownClip(text, html)) return this.recordOf(text, html);
     const internal = ownForm(all, CLIP_MIME.doc);
+    // All of the copy, also what a page cannot say (charts, diagrams, objects).
+    if (all.document && !internal) {
+      const document = toBase64(all.document);
+      const r = await this.query({ cmd: 'clipForms', document, html }).catch(() => null);
+      if (r?.clip?.internal) return this.recordOf(text, html, r.clip.internal);
+    }
     // The page of a word processor only names its pictures; the RTF of the same copy has them.
     if (rtf && !internal && (!html || /<img\b[^>]*\bfile:/i.test(html))) {
       const r = await this.query({ cmd: 'clipForms', rtf: toBase64(rtf), html });

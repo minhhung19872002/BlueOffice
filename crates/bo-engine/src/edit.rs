@@ -311,7 +311,8 @@ pub enum Command {
     },
     /// Other forms of a copy, for the system clipboard (→ `clip`): of `internal` its Rich Text
     /// Format; of `rtf` (base64) from another program the content in the internal form, or
-    /// `html` of the same copy with the pictures it only names. Nothing changes.
+    /// `html` of the same copy with the pictures it only names; the `document` of a copy in the
+    /// internal form. Nothing changes.
     ClipForms {
         /// BlueOffice internal clipboard payload.
         #[serde(default)]
@@ -322,6 +323,9 @@ pub enum Command {
         /// HTML clipboard content.
         #[serde(default)]
         html: Option<String>,
+        /// Compound file with the document a word processor made of its copy, base64.
+        #[serde(default)]
+        document: Option<String>,
     },
     /// Review state only (track changes, revisions, comments).
     Review,
@@ -2091,19 +2095,25 @@ impl crate::Engine {
     }
 
     /// See [`Command::ClipForms`].
-    fn clip_forms(
-        &self,
+    pub(crate) fn clip_forms(
+        &mut self,
         internal: Option<&str>,
         rtf: Option<&str>,
         html: Option<&str>,
+        document: Option<&str>,
     ) -> crate::Result<EditResult> {
         use base64::Engine as _;
         let base64 = base64::engine::general_purpose::STANDARD;
         let mut r = self.query_result()?;
         let mut out = ClipOut::from(bo_edit::Clip::default());
         out.rtf = internal
-            .and_then(bo_edit::rtf::from_clip)
+            .and_then(|i| bo_edit::rtf::from_clip(i, &mut |doc, o| self.drawn(doc, o)))
             .map(|b| base64.encode(b));
+        if let Some(d) = document.and_then(|t| base64.decode(t).ok()) {
+            let clip = crate::clip_document::read(&d)
+                .and_then(|d| bo_edit::Session::clip_of_file(d, html.unwrap_or("")));
+            out.internal = clip.unwrap_or_default();
+        }
         if let Some(rtf) = rtf.and_then(|t| base64.decode(t).ok()) {
             if let Some(h) = html.filter(|h| !h.is_empty()) {
                 out.html = bo_edit::rtf::fill_pictures(h, &rtf).unwrap_or_default();
@@ -2126,9 +2136,15 @@ impl crate::Engine {
             internal,
             rtf,
             html,
+            document,
         } = &cmd
         {
-            return self.clip_forms(internal.as_deref(), rtf.as_deref(), html.as_deref());
+            return self.clip_forms(
+                internal.as_deref(),
+                rtf.as_deref(),
+                html.as_deref(),
+                document.as_deref(),
+            );
         }
         let click = match &cmd {
             Command::Click { page, x, y, .. } => Some((*page, *x, *y)),
@@ -2138,6 +2154,9 @@ impl crate::Engine {
         let picture = matches!(cmd, Command::Copy | Command::Cut)
             .then(|| self.selection_picture())
             .flatten();
+        if matches!(cmd, Command::Copy | Command::Cut) {
+            self.draw_selection();
+        }
         // Editing inside an equation (CORE-MATH-010); its tracked changes are dated by the host
         // clock like other edits.
         if self.math.is_some() {

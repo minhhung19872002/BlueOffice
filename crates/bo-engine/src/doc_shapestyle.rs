@@ -894,7 +894,7 @@ mod tests {
             r#"{"cmd":"move","motion":"right","extend":true}"#,
             r#"{"cmd":"shapeGradient","variation":"light","index":1}"#,
             r#"{"cmd":"setShapeDefault"}"#,
-            r##"{"cmd":"setLinkWith","target":"https://example.com/a","tip":"go"}"##,
+            r#"{"cmd":"setLinkWith","target":"https://example.com/a","tip":"go"}"#,
         ] {
             let r = e.command_json(json).expect("command");
             let r: serde_json::Value = serde_json::from_str(&r).expect("json");

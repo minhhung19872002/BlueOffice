@@ -554,13 +554,12 @@ fn edited(
     let before = (kind == Kind::Binary).then(|| e.workbook().cloned());
     let m = shift::moves(old, d, order, from);
     let moved = shift::apply(&mut e, old, d, &m, from);
-    let mut p = match &moved {
-        Some(s) => plan(e.workbook()?, &s.old, d, &m.cols, &s.places),
+    let mut p = if let Some(s) = &moved {
+        plan(e.workbook()?, &s.old, d, &m.cols, &s.places)
+    } else {
         // The lines stay where they are: the values are typed over them.
-        None => {
-            e = open()?;
-            plan(e.workbook()?, old, d, &m.cols, &vec![None; d.series.len()])
-        }
+        e = open()?;
+        plan(e.workbook()?, old, d, &m.cols, &vec![None; d.series.len()])
     };
     let was = moved.as_ref().map_or(old, |s| &s.old);
     let shifted = moved.as_ref().is_some_and(|s| s.moved);

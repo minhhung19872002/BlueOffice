@@ -13954,7 +13954,7 @@
     "stateNone": "None",
     "stateAccepted": "Accepted",
     "stateRejected": "Rejected",
-    "stateCancelled": "Canceled",
+    "stateCancelled": "Cancelled",
     "stateCompleted": "Completed",
     "checked": "Checked",
     "unchecked": "Unchecked",

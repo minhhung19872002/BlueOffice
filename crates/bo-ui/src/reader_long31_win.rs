@@ -1,5 +1,5 @@
 //! Page thumbnails of long documents (round 31, a child of `reader_window`).
-use super::{marks9, ReaderWindow, THUMB_GAP};
+use super::{marks9, ReaderWindow, THUMB_FIRST, THUMB_GAP};
 use crate::TextStyle;
 use std::hash::{Hash, Hasher};
 
@@ -9,7 +9,7 @@ impl ReaderWindow {
     pub(crate) fn thumbs_in_sight31(&mut self) -> Vec<(usize, f32)> {
         let r = self.panel_rect;
         let (tw, gap) = (self.px(self.thumb_w9()), self.px(THUMB_GAP));
-        let top = r[1] + self.px(marks9::THUMB_TOP) + self.px(4.0);
+        let top = r[1] + self.px(marks9::THUMB_TOP) + self.px(THUMB_FIRST);
         let last = self.thumb31;
         let Some(t) = self.tabs.get_mut(self.active) else {
             return Vec::new();

@@ -9,10 +9,10 @@ fn main() {
     for file in std::env::args().skip(1) {
         let bytes = std::fs::read(&file).expect("file");
         let mut e = SheetEngine::with_bundled_fonts();
-        print!("{file}:");
+        println!("{file}:");
         let mut t = Instant::now();
         let mut lap = |name: &str, note: String| {
-            print!(" {name} {:.2}{note}", t.elapsed().as_secs_f32());
+            println!("  {name} {:.2}{note} {}", t.elapsed().as_secs_f32(), bo_engine::sheet::trace());
             t = Instant::now();
         };
         let ok = e.open(&bytes, "fuzz.xlsx").is_ok();

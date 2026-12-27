@@ -1,1 +1,1 @@
-windows: build --release -p bo-engine --example sheet_steps
+windows: build --release -p bo-engine --example sheet_steps --example big_ops_trace

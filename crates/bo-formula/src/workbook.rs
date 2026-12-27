@@ -243,6 +243,17 @@ impl Readers {
 const SMALL_AREA: u64 = 64;
 /// Maximum number of extra passes to settle spill ranges.
 const SPILL_PASSES: usize = 8;
+pub static TRACE: [std::sync::atomic::AtomicU64; 10] = [const { std::sync::atomic::AtomicU64::new(0) }; 10];
+fn took(i: usize, t: std::time::Instant) {
+    TRACE[i].fetch_add(t.elapsed().as_micros() as u64, Ordering::Relaxed);
+}
+pub fn trace() -> String {
+    let names = ["recalcs", "propagate", "steps", "cycle", "eval", "store", "passes", "nodes", "edges", "evals"];
+    names.iter().zip(&TRACE).map(|(n, v)| {
+        let v = v.swap(0, Ordering::Relaxed);
+        if ["recalcs", "passes", "nodes", "edges", "evals"].contains(n) { format!(" {n}={v}") } else { format!(" {n}={:.2}s", v as f64 / 1e6) }
+    }).collect()
+}
 
 /// Tells whether the person asked to stop a long calculation.
 static STOP_CHECK: std::sync::OnceLock<fn() -> bool> = std::sync::OnceLock::new();
@@ -1725,6 +1736,7 @@ impl Workbook {
             seeds
         };
         // Visited cell → node index (`u32::MAX` for non-formula cells).
+        let t0 = std::time::Instant::now();
         let mut seen: FxHashMap<CellId, u32> = FxHashMap::default();
         let mut nodes = Vec::new();
         let mut edges: Vec<(u32, CellId)> = Vec::new();
@@ -1755,6 +1767,9 @@ impl Workbook {
                 None => self.for_each_reader(c, &mut reader),
             }
         }
+        TRACE[7].fetch_add(nodes.len() as u64, Ordering::Relaxed);
+        TRACE[8].fetch_add(edges.len() as u64, Ordering::Relaxed);
+        took(1, t0);
         let mut succ = vec![Vec::new(); nodes.len()];
         for (ci, d) in edges {
             if let Some(&di) = seen.get(&d) {
@@ -1886,6 +1901,7 @@ impl Workbook {
     }
 
     fn calc_set(&mut self, dirty: &DirtyGraph) {
+        TRACE[6].fetch_add(1, Ordering::Relaxed);
         let steps = dirty.steps(PAR_MIN_LEVEL);
         self.calc_steps(&steps);
     }
@@ -1896,6 +1912,8 @@ impl Workbook {
             let (Step::Seq(ids) | Step::Level(ids) | Step::Cycle(ids)) = step;
             self.set_pending(ids, true);
         }
+        let t0 = std::time::Instant::now();
+        TRACE[0].fetch_add(1, Ordering::Relaxed);
         let mut in_progress = FxHashSet::default();
         for step in steps {
             match step {
@@ -1906,11 +1924,14 @@ impl Workbook {
                 }
                 Step::Level(ids) => self.calc_level(ids, &mut in_progress),
                 Step::Cycle(ids) => {
+                    let t1 = std::time::Instant::now();
                     self.calc_cycle(ids);
                     self.set_pending(ids, false);
+                    took(3, t1);
                 }
             }
         }
+        took(2, t0);
     }
 
     /// Evaluate one topological level: the cells do not read each other
@@ -2069,7 +2090,10 @@ impl Workbook {
                     misses: RefCell::new(Vec::new()),
                     cache: true,
                 };
+                let t1 = std::time::Instant::now();
                 let v = self.eval_counted(top, &view);
+                took(4, t1);
+                TRACE[9].fetch_add(1, Ordering::Relaxed);
                 (v, view.misses.into_inner())
             };
             let fresh: Vec<CellId> = misses
@@ -2077,7 +2101,9 @@ impl Workbook {
                 .filter(|m| self.is_pending(*m) && !in_progress.contains(m))
                 .collect();
             if fresh.is_empty() || stack.len() > 100_000 {
+                let t1 = std::time::Instant::now();
                 self.store(top, v);
+                took(5, t1);
                 if !self.circular.is_empty() {
                     self.circular.remove(&top);
                 }

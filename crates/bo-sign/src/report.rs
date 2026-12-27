@@ -186,6 +186,155 @@ fn summarize(
     (ts_summary, chain.into(), at)
 }
 
+/// The part of [`verify_document`] for a PDF: what was found in it goes into `report`.
+fn report_pdf(
+    pdf: &dyn crate::pdf::PdfBytes,
+    (signatures, timestamps): crate::pdf::Verified,
+    store: &TrustStore,
+    now: SystemTime,
+    report: &mut DocumentReport,
+) {
+    match signatures {
+        Ok(sigs) => {
+            // Long-term validation data in the file (PAdES B-LT DSS): its
+            // certificates help build paths, its CRLs / OCSP responses
+            // answer revocation without the network.
+            let dss = crate::pdf::read_dss_parts(pdf).unwrap_or_default();
+            let mut with_dss = store.clone();
+            for d in &dss.crls {
+                let _ = with_dss.add_crl_der(d);
+            }
+            for d in &dss.ocsps {
+                let _ = with_dss.add_ocsp_der(d);
+            }
+            let mut proofs: Vec<(usize, SystemTime)> = Vec::new();
+            match timestamps {
+                Ok(list) => {
+                    // Latest first: a trusted later document time-stamp covering an earlier one
+                    // proves it existed then, so the earlier one is validated at that time (the
+                    // B-LTA renewal chain, ETSI EN 319 102-1 §5.6.2.3 / §5.6.3).
+                    let mut order: Vec<usize> = (0..list.len()).collect();
+                    order.sort_by_key(|&i| std::cmp::Reverse(list[i].covered_end));
+                    let mut summaries: Vec<Option<DocumentTimestampSummary>> =
+                        vec![None; list.len()];
+                    for i in order {
+                        let t = &list[i];
+                        let end = t.covered_end;
+                        let at = proofs
+                            .iter()
+                            .filter(|(e, _)| *e > end)
+                            .map(|(_, p)| *p)
+                            .min()
+                            .filter(|p| *p < now)
+                            .unwrap_or(now);
+                        let gen = UNIX_EPOCH + Duration::from_secs(t.info.gen_time_unix);
+                        let pool: Vec<Vec<u8>> = t
+                            .info
+                            .certificates
+                            .iter()
+                            .chain(&dss.certs)
+                            .cloned()
+                            .collect();
+                        let summary = DocumentTimestampSummary {
+                            timestamp: TimestampSummary {
+                                time: t.info.gen_time.clone(),
+                                tsa: t.info.tsa_subject.clone(),
+                                chain: validate_chain(
+                                    &t.info.tsa_certificate_der,
+                                    &pool,
+                                    &with_dss,
+                                    at,
+                                    Purpose::TimeStamping,
+                                )
+                                .into(),
+                            },
+                            covers_whole_document: t.covers_whole_file
+                                || t.only_validation_data_after,
+                        };
+                        if summary.timestamp.chain.trusted {
+                            proofs.push((end, gen));
+                        }
+                        summaries[i] = Some(summary);
+                    }
+                    report
+                        .document_timestamps
+                        .extend(summaries.into_iter().flatten());
+                }
+                Err(e) => report.error = Some(e.to_string()),
+            }
+            for s in sigs {
+                let pool: Vec<Vec<u8>> = s
+                    .signer
+                    .certificates
+                    .iter()
+                    .chain(&dss.certs)
+                    .cloned()
+                    .collect();
+                // A trusted document time-stamp over this signature proves it
+                // existed at its time (ETSI EN 319 102-1 §5.6.2.3, PAdES B-LTA):
+                // without a signature time-stamp, validate at the earliest one.
+                let poe = proofs
+                    .iter()
+                    .filter(|(end, _)| *end > s.covered_end)
+                    .map(|(_, t)| *t)
+                    .min()
+                    .filter(|t| *t < now)
+                    .unwrap_or(now);
+                let (timestamp, chain, at) = summarize(
+                    &s.signer.certificate_der,
+                    &pool,
+                    s.signer.timestamp.as_ref(),
+                    &with_dss,
+                    poe,
+                    Some(s.signer.digest_alg),
+                );
+                report.signatures.push(SignatureSummary {
+                    signer: s.signer.subject,
+                    signing_time: None,
+                    covers_whole_document: s.covers_whole_file || s.only_validation_data_after,
+                    timestamp,
+                    chain,
+                    validated_at: crate::iso_utc(crate::unix_secs(at)),
+                    signature_line: None,
+                });
+            }
+        }
+        Err(e) => report.error = Some(e.to_string()),
+    }
+}
+
+/// The signatures of a PDF read in pieces, and what [`verify_document`] says of them.
+///
+/// # Errors
+/// The file cannot be read, or a signature is damaged or does not match it.
+pub fn verify_pdf_parts(
+    pdf: &dyn crate::pdf::PdfBytes,
+    store: &TrustStore,
+    now: SystemTime,
+) -> Result<(Vec<crate::pdf::PdfSignature>, DocumentReport)> {
+    let (signatures, timestamps) = crate::pdf::verify_parts(pdf)?;
+    let signatures = signatures?;
+    let mut report = empty_report("pdf");
+    report_pdf(
+        pdf,
+        (Ok(signatures.clone()), timestamps),
+        store,
+        now,
+        &mut report,
+    );
+    Ok((signatures, report))
+}
+
+fn empty_report(kind: &str) -> DocumentReport {
+    DocumentReport {
+        kind: kind.to_owned(),
+        signatures: Vec::new(),
+        document_timestamps: Vec::new(),
+        error: None,
+        signature_lines: Vec::new(),
+    }
+}
+
 /// Verifies every signature of a PDF or OOXML file.
 pub fn verify_document(
     bytes: &[u8],
@@ -194,123 +343,13 @@ pub fn verify_document(
 ) -> Result<DocumentReport> {
     let kind = DocumentKind::sniff(bytes)
         .ok_or_else(|| SignError::Unsupported("not a PDF or OOXML file".into()))?;
-    let mut report = DocumentReport {
-        kind: match kind {
-            DocumentKind::Pdf => "pdf",
-            DocumentKind::Ooxml => "ooxml",
-        }
-        .to_owned(),
-        signatures: Vec::new(),
-        document_timestamps: Vec::new(),
-        error: None,
-        signature_lines: Vec::new(),
-    };
+    let mut report = empty_report(match kind {
+        DocumentKind::Pdf => "pdf",
+        DocumentKind::Ooxml => "ooxml",
+    });
     match kind {
-        DocumentKind::Pdf => match crate::pdf::verify_pdf(bytes) {
-            Ok(sigs) => {
-                // Long-term validation data in the file (PAdES B-LT DSS): its
-                // certificates help build paths, its CRLs / OCSP responses
-                // answer revocation without the network.
-                let dss = crate::pdf::read_dss(bytes).unwrap_or_default();
-                let mut with_dss = store.clone();
-                for d in &dss.crls {
-                    let _ = with_dss.add_crl_der(d);
-                }
-                for d in &dss.ocsps {
-                    let _ = with_dss.add_ocsp_der(d);
-                }
-                let mut proofs: Vec<(usize, SystemTime)> = Vec::new();
-                match crate::pdf::verify_pdf_timestamps(bytes) {
-                    Ok(list) => {
-                        // Latest first: a trusted later document time-stamp covering an earlier one
-                        // proves it existed then, so the earlier one is validated at that time (the
-                        // B-LTA renewal chain, ETSI EN 319 102-1 §5.6.2.3 / §5.6.3).
-                        let mut order: Vec<usize> = (0..list.len()).collect();
-                        order.sort_by_key(|&i| std::cmp::Reverse(list[i].covered_end));
-                        let mut summaries: Vec<Option<DocumentTimestampSummary>> =
-                            vec![None; list.len()];
-                        for i in order {
-                            let t = &list[i];
-                            let end = t.covered_end;
-                            let at = proofs
-                                .iter()
-                                .filter(|(e, _)| *e > end)
-                                .map(|(_, p)| *p)
-                                .min()
-                                .filter(|p| *p < now)
-                                .unwrap_or(now);
-                            let gen = UNIX_EPOCH + Duration::from_secs(t.info.gen_time_unix);
-                            let pool: Vec<Vec<u8>> = t
-                                .info
-                                .certificates
-                                .iter()
-                                .chain(&dss.certs)
-                                .cloned()
-                                .collect();
-                            let summary = DocumentTimestampSummary {
-                                timestamp: TimestampSummary {
-                                    time: t.info.gen_time.clone(),
-                                    tsa: t.info.tsa_subject.clone(),
-                                    chain: validate_chain(
-                                        &t.info.tsa_certificate_der,
-                                        &pool,
-                                        &with_dss,
-                                        at,
-                                        Purpose::TimeStamping,
-                                    )
-                                    .into(),
-                                },
-                                covers_whole_document: t.covers_whole_file
-                                    || t.only_validation_data_after,
-                            };
-                            if summary.timestamp.chain.trusted {
-                                proofs.push((end, gen));
-                            }
-                            summaries[i] = Some(summary);
-                        }
-                        report
-                            .document_timestamps
-                            .extend(summaries.into_iter().flatten());
-                    }
-                    Err(e) => report.error = Some(e.to_string()),
-                }
-                for s in sigs {
-                    let pool: Vec<Vec<u8>> = s
-                        .signer
-                        .certificates
-                        .iter()
-                        .chain(&dss.certs)
-                        .cloned()
-                        .collect();
-                    // A trusted document time-stamp over this signature proves it
-                    // existed at its time (ETSI EN 319 102-1 §5.6.2.3, PAdES B-LTA):
-                    // without a signature time-stamp, validate at the earliest one.
-                    let poe = proofs
-                        .iter()
-                        .filter(|(end, _)| *end > s.covered_end)
-                        .map(|(_, t)| *t)
-                        .min()
-                        .filter(|t| *t < now)
-                        .unwrap_or(now);
-                    let (timestamp, chain, at) = summarize(
-                        &s.signer.certificate_der,
-                        &pool,
-                        s.signer.timestamp.as_ref(),
-                        &with_dss,
-                        poe,
-                        Some(s.signer.digest_alg),
-                    );
-                    report.signatures.push(SignatureSummary {
-                        signer: s.signer.subject,
-                        signing_time: None,
-                        covers_whole_document: s.covers_whole_file || s.only_validation_data_after,
-                        timestamp,
-                        chain,
-                        validated_at: crate::iso_utc(crate::unix_secs(at)),
-                        signature_line: None,
-                    });
-                }
-            }
+        DocumentKind::Pdf => match crate::pdf::verify_parts(&bytes) {
+            Ok(found) => report_pdf(&bytes, found, store, now, &mut report),
             Err(e) => report.error = Some(e.to_string()),
         },
         DocumentKind::Ooxml => match crate::ooxml::verify_ooxml(bytes) {

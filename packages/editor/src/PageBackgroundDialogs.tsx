@@ -16,6 +16,7 @@ import type {
 import { Dialog, Popover } from '@blueoffice/ui';
 import { ChevronDown } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
+import { cssColor } from './DocColorPalette';
 import styles from './Editor.module.css';
 import own from './PageBackgroundDialogs.module.css';
 
@@ -247,7 +248,7 @@ export function BorderPreview({ spec }: { spec: PageBordersSpec | null }) {
   const H = 170;
   const items: ReactNode[] = [];
   if (spec) {
-    const color = spec.color ? `#${spec.color}` : '#000000';
+    const color = cssColor(spec.color, '#000000');
     const art = ART_STYLES.includes(spec.style);
     const w = art ? Math.max(4, spec.size / 2) : Math.max(0.75, spec.size / 8);
     const inset = spec.offsetFromPage ? 6 + w / 2 : 14 + w / 2;

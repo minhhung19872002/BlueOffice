@@ -17,6 +17,7 @@ import {
 } from '@blueoffice/platform';
 import { useEffect, useMemo, useState } from 'react';
 import edStyles from './Editor.module.css';
+import { colorTextName } from './DocColorPalette';
 import styles from './StylesPane.module.css';
 
 export interface StyleInspectorPaneProps {
@@ -32,7 +33,7 @@ function useValue() {
   return (key: string, value: string) => {
     if (value === 'true') return t('docStyles.reveal.yes');
     if (value === 'false') return t('docStyles.reveal.no');
-    if (key === 'color' || key === 'highlight' || key === 'shading') return `#${value}`;
+    if (key === 'color' || key === 'highlight' || key === 'shading') return colorTextName(value, t);
     return value;
   };
 }

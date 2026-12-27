@@ -76,6 +76,7 @@ fn table(widths: &[i32], rows: Vec<Vec<Vec<Block>>>) -> Block {
         style: "nil".into(),
         size: 0,
         color: None,
+        theme: None,
         space: 0,
         shadow: false,
         frame: false,

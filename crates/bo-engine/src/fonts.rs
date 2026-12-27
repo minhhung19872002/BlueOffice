@@ -150,6 +150,9 @@ impl Engine {
                 _ => Ok(None),
             };
         }
+        if let Some(r) = self.dialog_question(cmd)? {
+            return Ok(Some(r));
+        }
         if self.hf.is_some() {
             if let Some(r) = self.story_command(cmd)? {
                 return Ok(Some(r));

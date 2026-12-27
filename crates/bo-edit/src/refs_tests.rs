@@ -6,8 +6,8 @@
 #![allow(clippy::unwrap_used)]
 
 use super::*;
-use crate::fields::{bookmark_xml, caption_paragraph, update, FieldEnv};
-use bo_model::Run;
+use crate::fields::{bookmark_xml, update, FieldEnv};
+use bo_model::{Alignment, Run};
 
 fn field(instr: &str) -> RunContent {
     RunContent::Field {
@@ -293,6 +293,33 @@ fn table_of_authorities_by_category_with_passim() {
         vec!["Hiến pháp 2013, 6"]
     );
     assert_eq!(toa_category_name(9, true), "Nhóm 9");
+}
+
+/// Caption paragraph: `label n[: text]` with a `SEQ label` field (§17.16.5.56).
+fn caption_paragraph(label: &str, n: i64, text: &str) -> Paragraph {
+    let mut runs = vec![
+        Run::text(format!("{label} "), RunProps::default()),
+        Run {
+            props: RunProps::default(),
+            content: vec![RunContent::Field {
+                instr: format!("SEQ {label} \\* ARABIC"),
+                cached: n.to_string(),
+                locked: false,
+                codes: false,
+            }],
+        },
+    ];
+    if !text.trim().is_empty() {
+        runs.push(Run::text(format!(": {}", text.trim()), RunProps::default()));
+    }
+    Paragraph::new(
+        ParaProps {
+            style: Some("Caption".into()),
+            align: Some(Alignment::Center),
+            ..ParaProps::default()
+        },
+        runs,
+    )
 }
 
 fn caption(label: &str, n: i64, text: &str) -> Block {

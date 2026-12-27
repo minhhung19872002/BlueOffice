@@ -1246,9 +1246,27 @@ impl Session {
     /// (or the address) is typed as the link. An empty `target` removes the links of the
     /// selection. The caret goes after the link; one undo step.
     pub fn set_link(&mut self, target: &str, display: &str) -> Result<Selection> {
+        self.set_link_with(&crate::link::LinkSpec {
+            target: target.to_owned(),
+            display: display.to_owned(),
+            ..crate::link::LinkSpec::default()
+        })
+    }
+
+    /// [`Self::set_link`] with a screen tip and a target frame, or to a heading, which gets a
+    /// bookmark when it has none.
+    pub fn set_link_with(&mut self, spec: &crate::link::LinkSpec) -> Result<Selection> {
+        let (target, display) = (spec.target.as_str(), spec.display.as_str());
+        let extra = bo_model::LinkExtra::new(spec.tip.clone(), spec.frame.clone());
+        let heading = spec.heading;
+        let name = spec.name.clone().filter(|n| !n.trim().is_empty());
         let target = target.trim().to_owned();
         let display = display.to_owned();
         self.edit(move |tx, sel| {
+            let target = match heading {
+                Some(h) => format!("#{}", tx.bookmark_paragraph(h)?),
+                None => target,
+            };
             let (a, b) = sel.ordered();
             let paths = tx.paths();
             let path = path_of(tx.doc, &paths, a.para)?;
@@ -1263,7 +1281,7 @@ impl Session {
             let text = bo_model::index::para_index_text(&p);
             let current = text.get(a.offset..end).unwrap_or_default();
             let display = match (display.is_empty(), current.is_empty()) {
-                (true, true) => target.clone(),
+                (true, true) => name.clone().unwrap_or_else(|| target.clone()),
                 (true, false) => current.to_owned(),
                 _ => display.clone(),
             };
@@ -1277,6 +1295,7 @@ impl Session {
                 let i = para::split_at(&mut atoms, from);
                 let j = para::split_at(&mut atoms, to);
                 for (r, _) in &mut atoms[i..j] {
+                    r.link_extra = None;
                     if r.link.take().is_some() {
                         r.color = None;
                         r.theme_color = None;
@@ -1289,6 +1308,7 @@ impl Session {
             let (s, e) = if current.is_empty() || current != display {
                 let mut props = para::props_at(&atoms, a.offset);
                 link_props(&mut props, &target);
+                props.link_extra.clone_from(&extra);
                 let before = para::len(&atoms);
                 replace_range(tx, &mut atoms, a.offset, end, &display, &props);
                 // Tracked: the replaced text stays (deleted) before the new text.
@@ -1302,6 +1322,7 @@ impl Session {
             let j = para::split_at(&mut atoms, e);
             for (r, _) in &mut atoms[i..j] {
                 link_props(r, &target);
+                r.link_extra.clone_from(&extra);
             }
             tx.replace_para(&path, para::with_atoms(&p, atoms))?;
             Ok(Selection::caret(Pos::new(a.para, e)))

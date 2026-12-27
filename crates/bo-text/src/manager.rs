@@ -286,6 +286,9 @@ pub struct FontManager {
     /// Lower-case families whose system files were already read.
     #[cfg(not(target_arch = "wasm32"))]
     system_loaded: std::collections::HashSet<String>,
+    /// System files read for a family, with their faces (a file can hold two families).
+    #[cfg(not(target_arch = "wasm32"))]
+    system_files: HashMap<std::path::PathBuf, Vec<FaceId>>,
     /// (character, bold, italic) → the face that draws it when the text's own cannot.
     glyph_cache: HashMap<(char, bool, bool), Option<FaceId>>,
     /// Searches of every installed font done ([`MAX_FULL_SEARCHES`]).
@@ -472,11 +475,34 @@ impl FontManager {
             return false;
         }
         for path in idx.files_of(family) {
+            if self.system_files.contains_key(path) {
+                continue;
+            }
             if let Ok(bytes) = std::fs::read(path) {
-                self.add_font(bytes);
+                let ids = self.add_font(bytes);
+                self.system_files.insert(path.clone(), ids);
             }
         }
         self.by_family.contains_key(family)
+    }
+
+    /// Whether the faces known as `family` all came with system files read for another
+    /// one: "Calibri Light" also belongs to the typographic family "Calibri" (OpenType
+    /// `name` ids 1 and 16), whose regular face is then still to be read.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn partly_loaded(&self, family: &str) -> bool {
+        !self.system_loaded.contains(family)
+            && self.by_family.get(family).is_some_and(|faces| {
+                faces
+                    .iter()
+                    .all(|f| self.system_files.values().any(|ids| ids.contains(f)))
+            })
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    #[allow(clippy::unused_self)]
+    fn partly_loaded(&self, _family: &str) -> bool {
+        false
     }
 
     #[cfg(target_arch = "wasm32")]
@@ -601,7 +627,7 @@ impl FontManager {
         for fam in candidates {
             // Loaded (bundled) family first, then the installed font of that name;
             // the metric-compatible substitute only when neither exists.
-            if !self.by_family.contains_key(fam) {
+            if !self.by_family.contains_key(fam) || self.partly_loaded(fam) {
                 self.load_system_family(fam);
             }
             if let Some(ids) = self.by_family.get(fam) {

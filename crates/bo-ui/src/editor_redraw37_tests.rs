@@ -52,3 +52,14 @@ fn what_needs_two_pages_is_grey_with_one() {
     let two = window(2);
     assert!(ids.iter().all(|id| two.r.enabled(id)));
 }
+
+#[test]
+fn a_portfolio_is_made_from_the_convert_tab() {
+    let mut w = window(1);
+    w.show_tab(1, &Fixed);
+    w.paint(&mut crate::editor_tests::Rec::default());
+    w.run("conv.portfolio", &Fixed);
+    let rows = w.r.menu_commands26();
+    let commands: Vec<&str> = rows.iter().map(|r| r.1.as_str()).collect();
+    assert_eq!(commands, ["folio28.files", "folio28.blank"]);
+}

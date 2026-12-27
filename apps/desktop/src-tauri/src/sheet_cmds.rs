@@ -155,23 +155,13 @@ pub(crate) fn sheet_call(
 }
 
 /// Binary results: `save` (format, sheet), `exportPdf` and `printPdf` (options JSON).
-///
-/// Not on the thread of the window, and a `.xlsx` is written without holding the engine: a
-/// recovery copy must not stop the typing.
-#[tauri::command(async)]
+/// A `.xlsx` is taken by `side_save` before it gets here.
+#[tauri::command]
 pub(crate) fn sheet_binary(
     state: SheetState,
     method: String,
     args: Vec<Value>,
 ) -> Result<Response, String> {
-    if method == "save" && text(&args, 0)? == "xlsx" {
-        let later = {
-            let mut e = state.0.lock().map_err(|e| e.to_string())?;
-            e.save_later().map_err(|e| e.to_string())?
-        };
-        let bytes = later.write(false).map_err(|e| e.to_string())?;
-        return Ok(Response::new(bytes));
-    }
     let mut e = state.0.lock().map_err(|e| e.to_string())?;
     crate::clock::tell(&mut e);
     let bytes = match method.as_str() {

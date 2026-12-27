@@ -34,7 +34,7 @@ fn main() {
         lap("engine waits", t);
         let writing = std::thread::spawn(move || {
             let t = Instant::now();
-            later.write(false).expect("written");
+            later.write().expect("written");
             t.elapsed()
         });
         std::thread::sleep(Duration::from_millis(100));

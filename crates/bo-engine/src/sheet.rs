@@ -69,7 +69,6 @@ mod ole_cmd;
 mod paste_arith;
 mod paste_aspect;
 mod paste_opts;
-pub mod pending_save;
 mod pivot_cmd;
 mod places;
 mod png;
@@ -5898,7 +5897,7 @@ impl SheetEngine {
     }
 
     /// `f` with the view everybody shares in place of the user's own.
-    fn with_shared_views<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
+    pub(crate) fn with_shared_views<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
         let own = self.wb.as_deref().is_some_and(bo_sheet::own_view::any);
         if !own {
             return f(self);
@@ -5913,13 +5912,18 @@ impl SheetEngine {
     fn save_shown(&mut self, format: &str, sheet: usize) -> Result<Vec<u8>> {
         if matches!(format, "xlsx" | "xml") {
             self.refresh_for_file();
-            return self.shared()?.write(format == "xml");
+            let (bytes, packing) = self.shared()?.package()?;
+            if format == "xml" {
+                return bo_opc::flat::zip_to_flat(&bytes)
+                    .map_err(|e| EngineError::Format(e.to_string()));
+            }
+            return packing.lock(bytes);
         }
         self.save_other(format, sheet)
     }
 
     /// What a `.xlsx` file keeps of calculated things, brought up to date.
-    fn refresh_for_file(&mut self) {
+    pub(crate) fn refresh_for_file(&mut self) {
         let locale = self.locale;
         // Without anything to bring up to date the workbook is only read, so that saving a
         // file just opened does not wait for its formula engine.
@@ -5963,6 +5967,21 @@ impl SheetEngine {
                 query_cmd::sync_ecma_parts(wb);
             }
         }
+    }
+
+    pub(crate) fn shared(&self) -> Result<crate::PendingSave> {
+        let wb = self.wb.as_ref().ok_or(EngineError::NoDocument)?;
+        let app = saved_results::app_to_save(wb, &self.live);
+        let packing = crate::later_save::Packing {
+            file_variant: self.file_variant,
+            save_variant: self.save_variant,
+            legacy_vba: self.legacy_vba.clone(),
+            props: self.props.clone(),
+            scrub: self.scrub.clone(),
+            sec: self.sec.clone(),
+            password: self.save_password.clone(),
+        };
+        Ok(crate::PendingSave::workbook(wb.share(), app, packing))
     }
 
     fn save_other(&self, format: &str, sheet: usize) -> Result<Vec<u8>> {

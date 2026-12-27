@@ -25,6 +25,7 @@ import type {
   MessageBus,
   NativePageRaster,
   OfflineCache,
+  TakenCopy,
   OpenedFile,
   PageDisplayList,
   PeerRects,
@@ -36,6 +37,8 @@ import type {
   PrinterInfo,
   PrintService,
   PrintTarget,
+  FileTimes,
+  FolderContents,
   RecentFile,
   ShellIntegration,
   SignatureReport,
@@ -371,6 +374,13 @@ export class DesktopDiskCache implements OfflineCache {
   async delete(key: string): Promise<void> {
     await this.call('cache_delete', { key });
   }
+  async take(kind: 'docx' | 'xlsx' | 'pptx'): Promise<TakenCopy> {
+    const id = await this.call<number>('copy_take', { kind });
+    return {
+      store: (key) => this.call<void>('copy_store', { id, key }),
+      forget: () => this.call<void>('copy_forget', { id }),
+    };
+  }
 }
 
 /** Desktop uses the fonts compiled into the native engine (same list/order as the web). */
@@ -522,6 +532,12 @@ class DesktopShell implements ShellIntegration {
   }
   async addRecentFile(file: RecentFile): Promise<void> {
     this.recent.add(file);
+  }
+  fileTimes(path: string): Promise<FileTimes> {
+    return this.call<FileTimes>('file_times', { path });
+  }
+  listFolder(path: string, extensions: readonly string[]): Promise<FolderContents> {
+    return this.call<FolderContents>('list_folder', { path, extensions });
   }
   async revealFile(path: string): Promise<void> {
     await this.call<null>('reveal_file', { path });

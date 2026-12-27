@@ -21,15 +21,18 @@ function Theme() {
 
 it('Border Styles has the accents of the theme beside black', async () => {
   const onPick = vi.fn();
+  const onSample = vi.fn();
   const { container } = render(
     <I18nextProvider i18n={createI18n('en-US')}>
       <ThemeColorsScope>
         <Theme />
-        <PenPresets onPick={onPick} />
+        <PenPresets onPick={onPick} onSample={onSample} />
       </ThemeColorsScope>
     </I18nextProvider>,
   );
   await waitFor(() => expect(container.querySelectorAll('[data-choice]')).toHaveLength(28));
   fireEvent.click(container.querySelector('[data-choice="double:4:AA0002@accent2"]')!);
   expect(onPick).toHaveBeenCalledWith({ style: 'double', size: 4, color: 'AA0002@accent2' });
+  fireEvent.click(container.querySelector('[data-command="table.borderSampler"]')!);
+  expect(onSample).toHaveBeenCalled();
 });

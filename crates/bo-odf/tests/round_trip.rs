@@ -1130,7 +1130,7 @@ fn numbers(doc: &Document) -> Vec<String> {
         .blocks
         .iter()
         .filter_map(|b| b.as_paragraph()?.props.num)
-        .filter_map(|n| Some(lists.next(doc, n)?.0))
+        .filter_map(|n| Some(lists.next(&doc.numbering, n)?.0))
         .collect()
 }
 
@@ -1199,4 +1199,63 @@ fn legal_numbers_and_restarts_round_trip() {
     level.restart = Some(0);
     assert_eq!(numbers(&doc), ["I.", "1.1.", "II.", "2.2."]);
     assert_eq!(numbers(&back(&doc)), numbers(&doc));
+}
+
+fn markup(xml: &str) -> Run {
+    Run {
+        props: RunProps::default(),
+        content: vec![RunContent::Opaque(bo_model::Raw::new(xml, 0))],
+    }
+}
+
+fn markup_of(p: &Paragraph) -> Vec<&str> {
+    p.runs
+        .iter()
+        .flat_map(|r| &r.content)
+        .filter_map(|c| match c {
+            RunContent::Opaque(r) => Some(&*r.xml),
+            _ => None,
+        })
+        .collect()
+}
+
+/// §10.4.6 draw:object with a §14.5 math:math document.
+#[test]
+fn equations_round_trip() {
+    let inline = "<m:oMath><m:f><m:num><m:r><m:t>a</m:t></m:r></m:num><m:den><m:r><m:t>b</m:t></m:r></m:den></m:f></m:oMath>";
+    let display = "<m:oMathPara><m:oMath><m:r><w:rPr><w:rFonts w:ascii=\"Cambria Math\"/></w:rPr><m:t>x=1</m:t></m:r></m:oMath></m:oMathPara>";
+    let doc = doc_of(vec![
+        Run::text("Cho ", RunProps::default()),
+        markup(inline),
+        Run::text(" và ", RunProps::default()),
+        markup(display),
+    ]);
+    let file = bo_odf::write_odt(&doc).unwrap();
+    let pkg = bo_odf::OdfPackage::read(&file).unwrap();
+    let math = pkg.file("Object 1/content.xml").unwrap();
+    assert!(String::from_utf8_lossy(math).contains("<mfrac>"));
+    assert!(pkg.file("Object 2/content.xml").is_some());
+    let got = bo_odf::read_odt(&file).unwrap();
+    assert_eq!(markup_of(first(&got)), [inline, display]);
+    assert_eq!(got.plain_text(), doc.plain_text());
+}
+
+/// §6.4 text:ruby with §20.300 style:ruby-align.
+#[test]
+fn phonetic_guides_round_trip() {
+    let xml = "<w:ruby><w:rubyPr><w:rubyAlign w:val=\"distributeSpace\"/><w:hps w:val=\"12\"/><w:hpsRaise w:val=\"26\"/><w:hpsBaseText w:val=\"28\"/><w:lid w:val=\"ja-JP\"/></w:rubyPr><w:rt><w:r><w:rPr><w:sz w:val=\"12\"/></w:rPr><w:t xml:space=\"preserve\">hán  tự</w:t></w:r></w:rt><w:rubyBase><w:r><w:rPr><w:sz w:val=\"28\"/></w:rPr><w:t xml:space=\"preserve\">漢字</w:t></w:r></w:rubyBase></w:ruby>";
+    let doc = doc_of(vec![Run::text("Chữ ", RunProps::default()), markup(xml)]);
+    assert_eq!(markup_of(first(&back(&doc))), [xml]);
+    // Another application keeps the element and its styles only.
+    let file = support::with_content(&bo_odf::write_odt(&doc).unwrap(), |x| {
+        x.replace(" bo:raise=", " bo:x=")
+            .replace(" bo:base-size=", " bo:y=")
+    });
+    let got = bo_odf::read_odt(&file).unwrap();
+    let got = markup_of(first(&got))[0].to_owned();
+    assert!(got.contains(r#"<w:hps w:val="12"/>"#), "{got}");
+    assert!(
+        got.contains(r#"<w:rubyAlign w:val="distributeSpace"/>"#),
+        "{got}"
+    );
 }

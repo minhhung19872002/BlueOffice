@@ -258,3 +258,59 @@ fn presets_keep_their_adjust_values_and_empty_placeholders_stay() {
     assert_eq!(want.len(), 7);
     assert_eq!(list(&back), want);
 }
+
+/// Whether a file of the package has the word or is the picture.
+fn holds(odp: &[u8], word: &str, picture: &[u8]) -> (bool, bool) {
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(odp)).unwrap();
+    let mut found = (false, false);
+    for i in 0..zip.len() {
+        let mut data = Vec::new();
+        std::io::Read::read_to_end(&mut zip.by_index(i).unwrap(), &mut data).unwrap();
+        found.0 |= data.windows(word.len()).any(|w| w == word.as_bytes());
+        found.1 |= data == picture;
+    }
+    found
+}
+
+#[test]
+fn nothing_of_a_deleted_slide_is_in_the_file() {
+    let word = "Zyxwvut";
+    let list = bo_render::PageList {
+        width: 13.0,
+        height: 7.0,
+        commands: Vec::new(),
+    };
+    let picture = bo_raster::render_page_png(&list, &bo_text::FontManager::new(), 1.0).unwrap();
+    let secret = SlideSpec {
+        shapes: vec![
+            shape(word, 1_000_000, vec![RunSpec::text(word)]),
+            ShapeSpec {
+                picture: Some(Picture {
+                    data: picture.clone(),
+                    ext: "png".into(),
+                }),
+                ..shape("Picture", 3_000_000, Vec::new())
+            },
+        ],
+        notes: vec![word.into()],
+        ..SlideSpec::default()
+    };
+    let deck = DeckSpec {
+        width: 12_192_000,
+        height: 6_858_000,
+        slides: vec![SlideSpec::default(), secret],
+        ..DeckSpec::default()
+    };
+    let mut e = Engine::with_bundled_fonts();
+    e.open(&build_pptx(&deck).unwrap(), "a.pptx").unwrap();
+    assert_eq!(
+        holds(&e.export_odp().unwrap(), word, &picture),
+        (true, true)
+    );
+    e.slide_command_json(r#"{"cmd":"deleteSlide","index":1}"#)
+        .unwrap();
+    assert_eq!(
+        holds(&e.export_odp().unwrap(), word, &picture),
+        (false, false)
+    );
+}

@@ -82,6 +82,7 @@ fn render_group(
     img: &bo_model::Image,
     bytes: &[u8],
     theme: Option<&bo_model::slide::Theme>,
+    pkg: &mut SourcePackage,
     fonts: &mut FontManager,
 ) -> Option<Vec<u8>> {
     let size = (img.width.0, img.height.0);
@@ -95,7 +96,9 @@ fn render_group(
     let (tree, charts) = bo_docx::charts_as_pictures(bytes).unzip();
     let mut drawn: BTreeMap<String, Vec<u8>> = BTreeMap::new();
     for (name, (w, h)) in charts.into_iter().flatten() {
-        let page = crate::doc_chart::render(theme, doc.media.get(&name)?, w, h, fonts)?;
+        let bytes = doc.media.get(&name)?;
+        let style = pkg.chart_style(doc, &name, bytes);
+        let page = crate::doc_chart::render(theme, bytes, style.as_deref(), w, h, fonts)?;
         let png =
             bo_raster::render_page_png_with(&page, fonts, 2.0, &BTreeMap::<String, Vec<u8>>::new())
                 .ok()?;
@@ -134,6 +137,13 @@ impl SourcePackage {
             self.pkg = bo_docx::diagram::source_package(doc);
         }
         self.pkg.as_ref()
+    }
+
+    /// The style part of the extended chart part `name` of the document.
+    fn chart_style(&mut self, doc: &Document, name: &str, bytes: &[u8]) -> Option<Vec<u8>> {
+        bo_model::chart_part::is_chartex_xml(bytes)
+            .then(|| crate::doc_chart::style_of(self.get(doc)?, name))
+            .flatten()
     }
 }
 
@@ -426,7 +436,7 @@ impl SmartArtImages {
                     let theme = theme.get_or_insert_with(|| crate::doc_chart::doc_theme(doc));
                     let png = match frames.get(name.as_str()) {
                         Some(img) if diagram::is_group_name(&name) => {
-                            render_group(doc, img, bytes, theme.as_ref(), fonts)
+                            render_group(doc, img, bytes, theme.as_ref(), &mut pkg, fonts)
                         }
                         Some(img) => render_frame(doc, img, bytes, theme.as_ref(), &mut pkg, fonts),
                         None => render_png(bytes, w, h, fonts),
@@ -450,8 +460,10 @@ impl SmartArtImages {
                 }
                 _ => {
                     let theme = theme.get_or_insert_with(|| crate::doc_chart::doc_theme(doc));
-                    let Some(page) = crate::doc_chart::render(theme.as_ref(), bytes, w, h, fonts)
-                    else {
+                    let style = pkg.chart_style(doc, &name, bytes);
+                    let style = style.as_deref();
+                    let page = crate::doc_chart::render(theme.as_ref(), bytes, style, w, h, fonts);
+                    let Some(page) = page else {
                         continue;
                     };
                     let png = bo_raster::render_page_png_with(

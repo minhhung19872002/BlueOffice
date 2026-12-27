@@ -1,7 +1,7 @@
 //! A new, empty deck for the photo album (SLIDE-ALBUM-001): the album's
 //! pictures are then inserted by the ordinary slide commands.
 //!
-//! `{"cmd":"newDeck","title","lang"}` (a query, also without an open document) answers
+//! `{"cmd":"newDeck","title","lang","theme"}` (a query, also without an open document) answers
 //! `{ file }`: a `.pptx` (base64) with one title slide made from the title
 //! layout (ECMA-376 Part 1, §19.3.1.39 sldLayout, §19.7.15 ST_SlideLayoutType
 //! `title`), its placeholders empty.
@@ -64,6 +64,22 @@ fn with_title_slide(mut pres: Presentation) -> crate::Result<Vec<u8>> {
         pres.slides[0] = slide;
     }
     Ok(bo_pptx::write_pptx(&pres)?)
+}
+
+/// The deck `bytes` in a BlueOffice theme ([`super::master::THEMES`]).
+///
+/// # Errors
+/// The file cannot be read or there is no such theme.
+pub fn themed(bytes: &[u8], theme: &str) -> crate::Result<Vec<u8>> {
+    let mut e = crate::Engine::new();
+    e.open(bytes, "deck.pptx")?;
+    let cmd = serde_json::json!({ "cmd": "applyTheme", "builtin": theme, "all": true });
+    let r: serde_json::Value = serde_json::from_str(&e.slide_command_json(&cmd.to_string())?)
+        .map_err(|e| crate::EngineError::Format(e.to_string()))?;
+    if let Some(error) = r.get("error").and_then(|e| e.as_str()) {
+        return Err(crate::EngineError::Format(error.to_owned()));
+    }
+    e.save_pptx()
 }
 
 /// Every text of a package without text of its own, tagged `lang` instead of the template's
@@ -134,7 +150,12 @@ impl crate::Engine {
         }
         let title = v.get("title").and_then(|t| t.as_str()).unwrap_or("");
         let lang = v.get("lang").and_then(|t| t.as_str());
-        Some(new_deck_in(title, lang.unwrap_or(build::LANG)).map(|b| {
+        let made = new_deck_in(title, lang.unwrap_or(build::LANG));
+        let made = match v.get("theme").and_then(|t| t.as_str()) {
+            Some(theme) => made.and_then(|b| themed(&b, theme)),
+            None => made,
+        };
+        Some(made.map(|b| {
             serde_json::json!({ "file": base64::engine::general_purpose::STANDARD.encode(b) })
                 .to_string()
         }))
@@ -199,5 +220,12 @@ mod tests {
             .expect("ok");
         assert!(r.contains("\"file\""));
         assert!(crate::Engine::new_deck_json(r#"{"cmd":"state"}"#).is_none());
+        for theme in super::super::master::THEMES {
+            let deck = themed(&new_deck("").expect("deck"), theme.id).expect(theme.id);
+            let p = bo_pptx::read_pptx(&deck).expect("read");
+            let name = p.themes.first().map(|t| t.name.clone());
+            assert_eq!(name.flatten().as_deref(), Some(theme.name));
+        }
+        assert!(themed(&new_deck("").expect("deck"), "none").is_err());
     }
 }

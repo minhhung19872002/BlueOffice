@@ -7,14 +7,14 @@ transform [1.000 0.000 0.000 1.000 96.0 108.0]
   path n=6 [0.0 123.1 174.5 227.9] fill=#ffffffff
   path n=6 [0.0 123.1 174.5 227.9] stroke=#7b4ba0ff w2.00
   transform [1.000 0.000 0.000 1.000 0.0 123.1]
-    text 10.0pt 56.8,46.1 #7b4ba0ff "Khảo "
-    text 10.0pt 79.6,46.1 #7b4ba0ff "sát"
-    text 8.0pt 54.2,56.3 #7b4ba0ff "• "
-    text 8.0pt 60.0,56.3 #7b4ba0ff "Phỏng "
-    text 8.0pt 82.4,56.3 #7b4ba0ff "vấn"
-    text 8.0pt 60.5,65.9 #7b4ba0ff "• "
-    text 8.0pt 66.2,65.9 #7b4ba0ff "Số "
-    text 8.0pt 75.9,65.9 #7b4ba0ff "liệu"
+    text 16.0pt 46.4,42.4 #7b4ba0ff "Khảo "
+    text 16.0pt 82.9,42.4 #7b4ba0ff "sát"
+    text 12.8pt 42.5,58.6 #7b4ba0ff "• "
+    text 12.8pt 51.7,58.6 #7b4ba0ff "Phỏng "
+    text 12.8pt 87.5,58.6 #7b4ba0ff "vấn"
+    text 12.8pt 52.2,73.9 #7b4ba0ff "• "
+    text 12.8pt 61.5,73.9 #7b4ba0ff "Số "
+    text 12.8pt 77.0,73.9 #7b4ba0ff "liệu"
   pop transform
   path n=7 [148.4 123.1 322.9 227.9] fill=#ffffffff
   path n=7 [148.4 123.1 322.9 227.9] stroke=#7b4ba0ff w2.00

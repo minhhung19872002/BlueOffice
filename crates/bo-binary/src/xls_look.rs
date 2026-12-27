@@ -14,9 +14,10 @@ use crate::protect::SheetProtection;
 use crate::rules::XlsRules;
 use crate::sheet::{builtin_format, Lost};
 use crate::xls::{
-    records, short_xl_unicode_string, xl_unicode_string, Rec, BOF, CONTINUE, EOF, FONT, OBJ, XF,
+    records, short_xl_unicode_string, xl_unicode_string, Rec, BOF, CONTINUE, EOF, FONT, XF,
 };
 use crate::xls_formula::FormulaCtx;
+use crate::xls_table::Tables;
 use crate::Result;
 use bo_model::sheet::{
     Border, CellRange, CellRef, CellStyle, CellXf, ColInfo, Dxf, Font, Hyperlink, NumFmt,
@@ -63,14 +64,12 @@ const HEADER_FOOTER: u16 = 0x089C;
 const PLV: u16 = 0x088B;
 // Records of rules, and of parts that are not read yet.
 const AUTO_FILTER_INFO: u16 = 0x009D;
-const SX_VIEW: u16 = 0x00B0;
 const COND_FMT: u16 = 0x01B0;
 const COND_FMT12: u16 = 0x0879;
 const CF: u16 = 0x01B1;
 const CF12: u16 = 0x087A;
 const CF_EX: u16 = 0x087B;
 const DV: u16 = 0x01BE;
-const FEATURE11: u16 = 0x0872;
 
 /// Most formats and fonts taken from a file; the format allows 4,050 and fewer fonts.
 const MAX_XFS: usize = 8192;
@@ -627,8 +626,11 @@ pub(crate) fn read_frame(
             }
             _ => {
                 let _ = guard.xls(rec.typ, d);
+                if (frame.tables).record(rec.typ, d, ctx, rules.dxfs, &look.palette) {
+                    continue;
+                }
                 frame.filter.record(rec.typ, d, rules.dxfs, &look.palette);
-                let _ = frame.record(rec, look, &mut ws, &mut view, &mut lost);
+                let _ = frame.record(rec, look, &mut ws, &mut view);
                 continue;
             }
         };
@@ -641,13 +643,14 @@ pub(crate) fn read_frame(
     if incomplete {
         lost.insert(Lost::ConditionalFormats);
     }
+    ws.tables = frame.tables.finish(ctx, dxfs, &look.palette);
+    if frame.tables.incomplete {
+        lost.insert(Lost::Tables);
+    }
     if guard.ranges {
         lost.insert(Lost::Protection);
     }
     ws.unknown.extend(guard.finish());
-    if frame.combo && !frame.filtered && !has_list(&ws) {
-        lost.insert(Lost::Controls);
-    }
     let filter = frame.filtered.then(|| std::mem::take(&mut frame.filter));
     frame.finish(&mut ws, view);
     (ws, filter, lost)
@@ -661,17 +664,10 @@ struct Frame {
     margins: [Option<f64>; 6],
     fit: Option<(u32, u32)>,
     rows: BTreeMap<u32, (RowInfo, u16)>,
-    /// There is an arrow button: of a filter, of a list of values, or a control.
-    combo: bool,
     /// The sheet has filter arrows.
     filtered: bool,
     filter: XlsFilter,
-}
-
-/// The arrow button can be that of a list of values.
-fn has_list(ws: &Worksheet) -> bool {
-    let mut rules = ws.data_validations.iter();
-    rules.any(|v| v.kind.as_deref() == Some("list"))
+    tables: Tables,
 }
 
 impl Frame {
@@ -681,7 +677,6 @@ impl Frame {
         look: &Look,
         ws: &mut Worksheet,
         view: &mut SheetView,
-        lost: &mut BTreeSet<Lost>,
     ) -> Result<()> {
         let d = rec.data;
         let p = &mut ws.page_setup;
@@ -880,22 +875,7 @@ impl Frame {
                     p.col_breaks = breaks;
                 }
             }
-            SX_VIEW => {
-                lost.insert(Lost::PivotTables);
-            }
             AUTO_FILTER_INFO => self.filtered = true,
-            FEATURE11 => {
-                lost.insert(Lost::Tables);
-            }
-            // §2.5.143 FtCmo: the kind of object after the first four bytes.
-            OBJ if u16_at(d, 0)? == 0x15 => match u16_at(d, 4)? {
-                0x14 => self.combo = true,
-                0x07 | 0x0B..=0x13 => {
-                    lost.insert(Lost::Controls);
-                }
-                // Charts, pictures and shapes: see `xls_draw`.
-                _ => {}
-            },
             _ => {}
         }
         Ok(())
@@ -1224,7 +1204,7 @@ mod tests {
                 let mut ws = Worksheet::default();
                 let mut view = SheetView::default();
                 let mut frame = Frame::default();
-                let _ = frame.record(Rec { typ, data: &data }, &look, &mut ws, &mut view, &mut BTreeSet::new());
+                let _ = frame.record(Rec { typ, data: &data }, &look, &mut ws, &mut view);
                 frame.finish(&mut ws, view);
             }
         }

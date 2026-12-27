@@ -9,8 +9,8 @@ use crate::look::{intern, palette_in_dxf};
 use crate::rules::{dxfn, ICONS, MAX_DXFS};
 use crate::{malformed, Result};
 use bo_model::sheet::{
-    AutoFilter, CellError, CellRange, ColumnFilter, CustomFilter, DateGroup, Dxf, FilterColumn,
-    SheetColor,
+    AutoFilter, CellError, CellRange, CellRef, ColumnFilter, CustomFilter, DateGroup, Dxf,
+    FilterColumn, SheetColor,
 };
 
 const AUTO_FILTER: u16 = 0x009E;
@@ -229,6 +229,16 @@ impl XlsFilter {
         }
     }
 
+    /// Column `col_id` has no arrow.
+    pub fn hide(&mut self, col_id: u32) {
+        let column = FilterColumn {
+            col_id,
+            hidden_button: true,
+            ..FilterColumn::default()
+        };
+        self.incomplete |= self.push(column).is_err();
+    }
+
     /// Puts the values read so far in their column.
     fn settle(&mut self) {
         if let (Some(newer), Some(column)) = (self.newer.take(), self.columns.last_mut()) {
@@ -379,6 +389,52 @@ impl XlsFilter {
         };
         (out, self.incomplete)
     }
+}
+
+/// The condition of a filter of a pivot table ([MS-XLS] §2.4.273.86, from `cft` on) as the
+/// filter of one column; `texts`: what the first and the second condition compare with.
+pub(crate) fn pivot_filter(d: &[u8], texts: &[Option<String>; 2]) -> Result<AutoFilter> {
+    let (kind, count) = (u32_at(d, 0)?, u32_at(d, 4)?.min(2));
+    let mut conditions = Vec::new();
+    if kind != 3 {
+        for (k, text) in texts.iter().enumerate().take(count as usize) {
+            let mut c = Condition::read(d, 8 + 10 * k)?;
+            if c.kind == 6 {
+                c.text = text.clone().unwrap_or_default();
+            }
+            conditions.push(c);
+        }
+    }
+    let filter = match kind {
+        // §2.5.292 XlsFilter_Top10
+        3 => ColumnFilter::Top10 {
+            top: u16_at(d, 12)? & 1 != 0,
+            percent: u32_at(d, 8)? == 2,
+            val: f64_at(d, 14)?,
+            filter_val: None,
+        },
+        8..=39 => ColumnFilter::Dynamic {
+            kind: dynamic(kind).unwrap_or_default(),
+            val: conditions.first().and_then(|c| c.number),
+            max_val: conditions.get(1).and_then(|c| c.number),
+        },
+        _ => ColumnFilter::Custom {
+            and: u32_at(d, 28)? == 1,
+            conditions: conditions.into_iter().map(Condition::custom).collect(),
+        },
+    };
+    let place = CellRange {
+        first: CellRef { row: 0, col: 0 },
+        last: CellRef { row: 0, col: 0 },
+    };
+    Ok(AutoFilter {
+        range: place,
+        columns: vec![FilterColumn {
+            filter,
+            ..FilterColumn::default()
+        }],
+        ..AutoFilter::default()
+    })
 }
 
 fn icon(set: u32, icon: u32) -> Result<ColumnFilter> {

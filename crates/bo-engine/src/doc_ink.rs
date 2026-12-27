@@ -10,16 +10,18 @@
 
 use crate::doc_canvas::{Canvas, DocCanvas};
 use crate::edit::EditResult;
-use crate::slide_edit::ink::{InkStrokeIn, InkStrokeOut};
+use crate::slide_edit::ink::{tip_parts, InkStrokeIn, InkStrokeOut};
 use crate::slide_edit::ink_recognize::{self as rec, Fit, Pt, Recognized, ShapeKind};
 use crate::{EngineError, Result};
 use bo_drawingml::geom::Seg;
-use bo_drawingml::ink::{paint, tips, EraseMode, InkDoc, NewStroke, Placement, Tip, TipAt, Trace};
+use bo_drawingml::ink::{
+    paint, reach, tips, EraseMode, InkDoc, NewStroke, Placement, Tip, TipAt, Trace,
+};
 use bo_edit::ink::DrawingChange;
 use bo_layout::LineSource;
 use bo_model::shape_style::{LineArrow, LineFormat, ShapeStyle};
 use bo_model::{Anchor, Block, Color, Document, Emu, Image, RunContent, Shape, ShapeLine};
-use bo_render::{Command, PageList, Paint, PathSeg, Rgba};
+use bo_render::{PageList, PathSeg};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
@@ -193,21 +195,11 @@ pub(crate) fn page_of(bytes: &[u8], (w, h): (i64, i64)) -> Option<PageList> {
     let traces = InkDoc::parse(bytes)?.traces();
     let (w, h) = ((w as f64 / EMU_PT).max(0.01), (h as f64 / EMU_PT).max(0.01));
     let place = Placement::fit(&traces, w, h)?;
-    let commands = paint(&traces, &place)
-        .into_iter()
-        .map(|p| Command::Path {
-            segs: p.segs.iter().map(path_seg).collect(),
-            fill: Some(Paint::Solid {
-                color: Rgba(
-                    p.color[0],
-                    p.color[1],
-                    p.color[2],
-                    (p.opacity.clamp(0.0, 1.0) * 255.0).round() as u8,
-                ),
-            }),
-            stroke: None,
-        })
-        .collect();
+    let mut commands = Vec::new();
+    for p in paint(&traces, &place) {
+        let segs = p.segs.iter().map(path_seg).collect();
+        bo_render::push_ink(&mut commands, segs, p.color, p.opacity, p.multiply);
+    }
     Some(PageList {
         width: w as f32,
         height: h as f32,
@@ -228,10 +220,38 @@ fn path_seg(s: &Seg) -> PathSeg {
 }
 
 /// PNG of ink for the formats that have no vector drawing (HTML, EPUB, ODF).
-fn png_of(bytes: &[u8], size: (i64, i64), fonts: &bo_text::FontManager) -> Option<Vec<u8>> {
-    let page = page_of(bytes, size)?;
+/// The picture is larger than the frame on each side by the points it returns, as the pen is drawn
+/// around the frame.
+fn png_of(bytes: &[u8], size: (i64, i64), fonts: &bo_text::FontManager) -> Option<(Vec<u8>, f64)> {
+    let mut page = page_of(bytes, size)?;
+    let edge = reach(&InkDoc::parse(bytes)?.traces());
+    let frame = [edge as f32, edge as f32, page.width, page.height];
+    let place = crate::smartart::placed(&page, frame, 0.0);
+    page.commands.insert(0, place);
+    page.commands.push(bo_render::Command::PopTransform);
+    page.width += 2.0 * edge as f32;
+    page.height += 2.0 * edge as f32;
     let none = std::collections::BTreeMap::<String, Vec<u8>>::new();
-    bo_raster::render_page_png_with(&page, fonts, 3.0, &none).ok()
+    let png = bo_raster::render_page_png_with(&page, fonts, 3.0, &none).ok()?;
+    Some((png, edge))
+}
+
+/// [`retain_images`] over the body, the headers and footers and the notes of `doc`.
+pub(crate) fn retain_all_images(doc: &mut Document, f: &mut dyn FnMut(&mut Image) -> bool) {
+    for s in &mut doc.sections {
+        retain_images(&mut s.blocks, f);
+        for set in [&mut s.headers, &mut s.footers] {
+            for b in [&mut set.default, &mut set.first, &mut set.even]
+                .into_iter()
+                .flatten()
+            {
+                retain_images(b, f);
+            }
+        }
+    }
+    for b in doc.footnotes.values_mut().chain(doc.endnotes.values_mut()) {
+        retain_images(b, f);
+    }
 }
 
 /// Call `f` for every drawing object of `blocks`; the object goes when it says no.
@@ -356,8 +376,8 @@ impl Obj {
         let [x, y, ..] = self.rect;
         // The new frame inside the old one, unturned.
         let (left, top) = (
-            x + (np.min.0 - np.margin.0 - self.place.min.0 + self.place.margin.0) * s.0,
-            y + (np.min.1 - np.margin.1 - self.place.min.1 + self.place.margin.1) * s.1,
+            x + (np.min.0 - self.place.min.0) * s.0,
+            y + (np.min.1 - self.place.min.1) * s.1,
         );
         let (w, h) = (size.0 * s.0, size.1 * s.1);
         // It turns about its own centre.
@@ -607,6 +627,7 @@ impl crate::Engine {
                         opacity: t.brush.opacity(),
                         highlighter: t.brush.is_highlighter(),
                         rect_tip: t.brush.tip == Tip::Rectangle,
+                        tip: tip_parts(&t.brush, o.page_tips(t).first().map(|p| (p.rx, p.ry))),
                     })
                     .collect(),
             })
@@ -749,12 +770,7 @@ impl crate::Engine {
         };
         let doc = InkDoc::from_strokes(&[stroke]);
         let (place, size) = Placement::natural(&doc.traces()).ok_or("badInk")?;
-        let rect = [
-            place.min.0 - place.margin.0,
-            place.min.1 - place.margin.1,
-            size.0,
-            size.1,
-        ];
+        let rect = [place.min.0, place.min.1, size.0, size.1];
         let name = self.ink_names(1).pop().ok_or("badInk")?;
         let part = (name.clone(), Arc::new(doc.to_bytes()));
         if let Some(c) = self.canvas_under(page, rect) {
@@ -1220,16 +1236,29 @@ impl crate::Engine {
         Ok(Some(r))
     }
 
-    /// The document with its ink and drawing canvases as pictures, for the formats that know no ink; hidden ink is
-    /// left out.
-    pub(crate) fn document_with_ink_pictures(&self) -> Result<Cow<'_, Document>> {
+    /// The document with its ink, drawing canvases, charts and SmartArt as pictures, for the
+    /// formats that know none of them; hidden ink is left out.
+    pub fn document_with_pictures(&self) -> Result<Cow<'_, Document>> {
+        Ok(self.document_with_charts()?.0)
+    }
+
+    /// [`Self::document_with_pictures`] and the charts behind its pictures, by media part.
+    pub(crate) fn document_with_charts(
+        &self,
+    ) -> Result<(
+        Cow<'_, Document>,
+        std::collections::BTreeMap<String, bo_odf::OdpChart>,
+    )> {
+        let mut charts = std::collections::BTreeMap::new();
         let doc = self.document().ok_or(EngineError::NoDocument)?;
         if !doc.media.iter().any(|(k, b)| {
             bo_model::ink::is_ink_name(k)
                 || (bo_model::diagram::is_group_name(k) && bo_docx::is_canvas(b))
+                || self.smartart_png.get(k).is_some()
         }) {
-            return Ok(Cow::Borrowed(doc));
+            return Ok((Cow::Borrowed(doc), charts));
         }
+        let accents = self.doc_accents();
         let mut out = doc.clone();
         let mut pictures = std::collections::BTreeMap::new();
         let mut f = |i: &mut Image| {
@@ -1251,39 +1280,54 @@ impl crate::Engine {
                 return true;
             }
             if !bo_model::ink::is_ink_name(&i.media) {
+                // A chart or a diagram, drawn as it shows on the page; groups of shapes stay.
+                let png = (group.is_none() && i.shape.is_none())
+                    .then(|| self.smartart_png.get(&i.media))
+                    .flatten();
+                if let Some(png) = png {
+                    let name = i.media.trim_start_matches("/word/").replace('/', "-");
+                    let name = format!("/word/media/{}.png", name.trim_end_matches(".xml"));
+                    let pt = |v: bo_model::Emu| v.0 as f64 / 12_700.0;
+                    let size = (pt(i.width), pt(i.height));
+                    let chart = doc
+                        .media
+                        .get(&i.media)
+                        .filter(|_| bo_model::chart_part::is_chart_name(&i.media))
+                        .and_then(|b| crate::odf_chart::of_part(b, &i.media, size, &accents));
+                    if let Some(c) = chart {
+                        charts.insert(name.clone(), c);
+                    }
+                    i.media = name;
+                    i.src = None;
+                    pictures.insert(i.media.clone(), Arc::new(png.to_vec()));
+                }
                 return true;
             }
             if self.hide_ink {
                 return false;
             }
-            let Some(png) = doc
+            let Some((png, edge)) = doc
                 .media
                 .get(&i.media)
                 .and_then(|b| png_of(b, (i.width.0, i.height.0), &self.fonts))
             else {
                 return false;
             };
+            let edge = emu(edge);
+            i.width = Emu(i.width.0 + 2 * edge);
+            i.height = Emu(i.height.0 + 2 * edge);
+            if let Some(a) = i.anchor.as_mut() {
+                a.x = Emu(a.x.0 - edge);
+                a.y = Emu(a.y.0 - edge);
+            }
             i.media = i.media.replace("/ink/", "/media/").replace(".xml", ".png");
             i.src = None;
             pictures.insert(i.media.clone(), Arc::new(png));
             true
         };
-        for s in &mut out.sections {
-            retain_images(&mut s.blocks, &mut f);
-            for set in [&mut s.headers, &mut s.footers] {
-                for b in [&mut set.default, &mut set.first, &mut set.even]
-                    .into_iter()
-                    .flatten()
-                {
-                    retain_images(b, &mut f);
-                }
-            }
-        }
-        for b in out.footnotes.values_mut().chain(out.endnotes.values_mut()) {
-            retain_images(b, &mut f);
-        }
+        retain_all_images(&mut out, &mut f);
         out.media.extend(pictures);
-        Ok(Cow::Owned(out))
+        Ok((Cow::Owned(out), charts))
     }
 
     /// The display list of a page without its ink.

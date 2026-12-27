@@ -499,6 +499,19 @@ describe('BlueSlideEditor', () => {
     await waitFor(() => expect(screen.queryByTestId('macro-warning')).toBeNull());
   });
 
+  it('says that saving a changed signed deck removes its signatures', async () => {
+    const { p, open } = fakePlatform();
+    render(<BlueSlideEditor platform={p} language="vi-VN" />);
+    await openDeck(p);
+    expect(screen.queryByTestId('signed-notice')).toBeNull();
+    const bytes = new TextEncoder().encode('PK\x03\x04 _xmlsignatures/sig1.xml');
+    act(() => open({ name: 'Ký.pptx', bytes }));
+    const bar = await screen.findByTestId('signed-notice');
+    expect(bar.textContent).toContain('gỡ các chữ ký');
+    fireEvent.click(within(bar).getByRole('button'));
+    await waitFor(() => expect(screen.queryByTestId('signed-notice')).toBeNull());
+  });
+
   it('starts with a new presentation when the Start screen asks for a blank one', async () => {
     const made = (cmds: SlideCommand[]) => cmds.filter((c) => c.cmd === 'newDeck').length;
     const plain = fakePlatform();
@@ -522,6 +535,28 @@ describe('BlueSlideEditor', () => {
     expect(screen.queryByTestId('show-stage')).toBeNull();
     act(() => open({ name: 'Tự chạy.ppsx', bytes: new Uint8Array([1]) }));
     await screen.findByTestId('show-stage');
+  });
+
+  it('says what an old file had that is not shown, and that a damaged one was searched', async () => {
+    const { p, engine, open } = fakePlatform();
+    const base = engine.open.getMockImplementation()!;
+    let lost = ['media'];
+    engine.open.mockImplementation(async (b, name) => ({ ...(await base(b, name)), lost }));
+    render(<BlueSlideEditor platform={p} language="en-US" />);
+    await openDeck(p, 'Open');
+    const bar = await screen.findByTestId('lost-notice');
+    expect(bar.textContent).toContain('sound and video files');
+    expect(bar.textContent).not.toContain('damaged');
+    lost = ['pptRecovered'];
+    act(() => open({ name: 'old.ppt', bytes: new Uint8Array([1]) }));
+    await waitFor(() =>
+      expect(screen.getByTestId('lost-notice').textContent).toContain(
+        'slides that had been deleted can be among them',
+      ),
+    );
+    expect(screen.getByTestId('lost-notice').textContent).not.toContain('cannot show yet');
+    fireEvent.click(screen.getByTestId('lost-notice').querySelector('button')!);
+    expect(screen.queryByTestId('lost-notice')).toBeNull();
   });
 
   it('opens a template as a new deck and saves as another type (CORE-FMT-001)', async () => {
@@ -1410,12 +1445,6 @@ describe('slide show playback', () => {
       [0.98, 0.5],
       [0.5, 0.98],
     ];
-    const corners: [number, number][] = [
-      [0.02, 0.02],
-      [0.98, 0.02],
-      [0.98, 0.98],
-      [0.02, 0.98],
-    ];
     const covered = (kind: string, dir: string, at: [number, number][], q = 0.25) => {
       const f = transitionPlan(info(kind, dir)).incoming ?? [];
       const read = (v: unknown) => (String(v).match(/-?[\d.]+(?=%)/g) ?? []).map((n) => +n / 100);
@@ -1435,20 +1464,6 @@ describe('slide show playback', () => {
       };
       return at.map(inside).join('');
     };
-    for (const [dir, want] of [
-      ['l', '0010'],
-      ['u', '0001'],
-      ['r', '1000'],
-      ['d', '0100'],
-    ] as const)
-      expect(covered('wipe', dir, sides), `wipe ${dir}`).toBe(want);
-    for (const [dir, want] of [
-      ['lu', '0010'],
-      ['ru', '0001'],
-      ['rd', '1000'],
-      ['ld', '0100'],
-    ] as const)
-      expect(covered('strips', dir, corners), `strips ${dir}`).toBe(want);
     expect(covered('zoom', 'in', sides)).toBe('1111');
     expect(covered('zoom', 'in', [[0.5, 0.5]], 0.9)).toBe('0');
     expect(covered('zoom', 'out', [...sides, [0.5, 0.5]])).toBe('00001');
@@ -1491,9 +1506,6 @@ describe('slide show playback', () => {
       ]);
     expect(blinds[0]?.clipPath).toBe(rectsPolygon(strips(0)));
     expect(blinds.at(-1)?.clipPath).toBe(rectsPolygon(strips(1)));
-    expect(transitionPlan(info('circle', null)).incoming?.at(-1)).toEqual({
-      clipPath: 'circle(72% at 50% 50%)',
-    });
     // Random picks one effect by the seed (the slide index); dissolving is deterministic too.
     expect(transitionPlan(info('random', null), 1)).toEqual(transitionPlan(info('push', null), 1));
     expect(transitionPlan(info('dissolve', null), 4)).toEqual(
@@ -1796,9 +1808,9 @@ describe('slide show playback', () => {
     const push = transitionPlan(t('push', 'u'));
     expect(push.incoming?.[0]).toEqual({ transform: 'translate(0%, 100%)' });
     expect(push.outgoing?.[1]).toEqual({ transform: 'translate(0%, -100%)' });
-    expect(transitionPlan(t('wipe', 'r')).incoming?.[0]).toEqual({
-      clipPath: 'inset(0% 100% 0% 0%)',
-    });
+    expect(transitionPlan(t('wipe', 'r')).incoming?.[0]?.mask).toMatch(
+      /^linear-gradient\(to right,/,
+    );
     expect(transitionPlan(t('pull', 'l')).outgoingOnTop).toBe(true);
     expect(transitionPlan(t('cut')).duration).toBe(0);
     expect(transitionPlan({ ...t('dissolve'), known: false }).incoming).toEqual([

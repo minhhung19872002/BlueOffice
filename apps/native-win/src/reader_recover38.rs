@@ -186,7 +186,9 @@ impl Recovery {
         self.kept.retain(|key, _| {
             let stays = open.contains(key);
             if !stays {
-                let _ = fs::remove_dir_all(dir.join(key.to_string()));
+                let copy = dir.join(key.to_string());
+                // In use by a virus scanner just now: the next step tries again.
+                return fs::remove_dir_all(&copy).is_err() && copy.exists();
             }
             stays
         });
@@ -341,7 +343,12 @@ impl Recovery {
         self.drop_saved(&[]);
         if let Some((dir, lock)) = self.dir.take() {
             drop(lock);
-            let _ = fs::remove_dir_all(dir);
+            for _ in 0..20 {
+                if fs::remove_dir_all(&dir).is_ok() || !dir.exists() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(25));
+            }
         }
     }
 }

@@ -284,8 +284,14 @@ enum Cmd {
     },
     /// Write the BlueSlide corpus decks into a directory.
     SampleSlides { dir: PathBuf },
-    /// Write the built-in BlueDoc templates (.docx) and their thumbnails (.png).
-    Templates { dir: PathBuf },
+    /// Write the built-in templates of File > New: those of BlueDoc (.docx) with their
+    /// pictures (.png), or the pictures of BlueSheet's and BlueSlide's.
+    Templates {
+        dir: PathBuf,
+        /// `doc`, `sheet` or `slide`.
+        #[arg(long, default_value = "doc")]
+        app: String,
+    },
     /// Write the BlueDoc building block library (.dotx) and its index.
     Blocks { dir: PathBuf },
     /// Write the §5 benchmark document: about N A4 pages of text with inline pictures.
@@ -1178,8 +1184,8 @@ fn run(cli: Cli) -> R {
                 println!("{}", path.display());
             }
         }
-        Cmd::Templates { dir } => {
-            for (name, bytes) in templates::files()? {
+        Cmd::Templates { dir, app } => {
+            for (name, bytes) in templates::files_of(&app)? {
                 let path = dir.join(name);
                 write_file(&path, &bytes)?;
                 println!("{}", path.display());
@@ -1414,9 +1420,17 @@ fn run_convert(
             }
             docx
         }
-        (Loaded::Document { doc, .. }, "odt") => bo_odf::write_odt(&doc)?,
-        (Loaded::Document { doc, .. }, "html") => bo_html::write_html(&doc, title).into_bytes(),
-        (Loaded::Document { doc, .. }, "mht") => bo_html::write_mht(&doc, title),
+        // Charts, SmartArt and ink, which these formats do not know, as pictures.
+        (Loaded::Document { doc, .. }, "odt" | "html" | "mht") => {
+            let mut engine = doc_engine();
+            engine.load(doc, &name)?;
+            let doc = &*engine.document_with_pictures()?;
+            match to {
+                "odt" => engine.export_as("odt")?,
+                "html" => bo_html::write_html(doc, title).into_bytes(),
+                _ => bo_html::write_mht(doc, title),
+            }
+        }
         (Loaded::Document { doc, .. }, "txt") => doc.plain_text().into_bytes(),
         (Loaded::Workbook(wb), "csv") => {
             let s = wb

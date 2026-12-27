@@ -17,7 +17,7 @@ use bo_model::{
 use serde::{Deserialize, Serialize};
 
 /// §17.5.2.12 docPartGallery value of a table of contents.
-const TOC_GALLERY: &str = "Table of Contents";
+pub const TOC_GALLERY: &str = "Table of Contents";
 /// Style of the title above a table.
 const TITLE_STYLE: &str = "TOCHeading";
 
@@ -220,7 +220,7 @@ struct Found {
 }
 
 /// The control's properties are those of a table of contents of the gallery.
-fn is_toc_control(cc: &ContentControl) -> bool {
+pub fn is_toc_control(cc: &ContentControl) -> bool {
     cc.block
         && cc
             .props_xml
@@ -262,6 +262,8 @@ fn title_style(sheet: &StyleSheet) -> Style {
     s.ui_priority = Some(39);
     // §17.3.1.20 outlineLvl 9: body text.
     s.ppr.outline_level = Some(9);
+    // §17.9.18 numId 0: the title takes no number from numbered headings (measured).
+    s.ppr.num = Some(bo_model::NumRef { num_id: 0, ilvl: 0 });
     if heading.is_none() {
         s.ppr.space_after = Some(Twips(120));
         s.rpr.bold = Some(true);

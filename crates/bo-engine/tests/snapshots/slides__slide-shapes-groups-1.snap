@@ -23,7 +23,7 @@ pop transform
 blur path n=6 [648.0 109.5 828.0 217.5] #000000a1 r4.5
 path n=6 [648.0 108.0 828.0 216.0] fill=#2e75b6ff
 path n=6 [648.0 108.0 828.0 216.0] stroke=#1f5485ff w1.00
-path n=6 [498.5 261.5 657.6 420.6] fill=radial(2)
+path n=6 [498.5 261.5 657.6 420.6] fill=radial(17)
 transform [-0.707 -0.707 0.707 -0.707 625.8 452.5]
   text 18.0pt 7.2,51.0 #000000ff "Xoay "
   text 18.0pt 46.3,51.0 #000000ff "45°"

@@ -254,7 +254,7 @@ fn decorate(
         let Some(blocks) = blocks else {
             continue;
         };
-        let st = stack_header_footer(ctx, blocks, w)?;
+        let st = stack_header_footer(ctx, blocks, w, &setup)?;
         let y0 = if header {
             setup.header.to_pt()
         } else {
@@ -434,6 +434,7 @@ fn new_ctx<'a>(
         note: None,
         textbox: None,
         story_zones: None,
+        cell_wrap: None,
         background: None,
         in_cell: false,
         vertical: false,
@@ -858,6 +859,7 @@ impl IncrementalLayout {
             .filter_map(|k| st.foot_cache.get(k).map(|s| (*k, s.clone())))
             .collect();
         flow.old_foot_order = std::mem::take(&mut st.foot_order);
+        flow.changed_notes = changes.footnotes().iter().map(|&n| (false, n)).collect();
         flow.old_moved = std::mem::take(&mut st.moved);
         flow.moved = flow
             .old_moved
@@ -985,6 +987,11 @@ impl IncrementalLayout {
                 }
             }
             st.foot_order = std::mem::take(&mut flow.old_foot_order);
+            for key in &flow.changed_notes {
+                if let Some(stack) = flow.foot_cache.remove(key) {
+                    st.foot_cache.insert(*key, stack);
+                }
+            }
             end_other_lists = st.end_other_lists.clone();
         } else {
             st.foot_cache = std::mem::take(&mut flow.foot_cache);
@@ -1056,7 +1063,7 @@ fn hf_heights(
             for v in 0..3u8 {
                 if let Some(blocks) = hf_blocks(doc, si, header, v) {
                     hf_fields |= blocks_have_fields(blocks);
-                    let st = stack_header_footer(ctx, blocks, w)?;
+                    let st = stack_header_footer(ctx, blocks, w, &setup)?;
                     let slot = &mut room.heights[usize::from(v)];
                     let y0 = if header {
                         slot.0 = st.h;

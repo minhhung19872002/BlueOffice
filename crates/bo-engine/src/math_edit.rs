@@ -570,12 +570,13 @@ impl crate::Engine {
         nodes: &[Node],
         display: &Zone,
     ) -> Option<bo_layout::EquationGeometry> {
+        let width = nav::object_width(self.layout.document(), at);
         let s = self.session.as_ref()?;
         let doc = s.doc();
         let paths = bo_model::index::body_paragraphs(doc);
         let para = bo_model::index::para_at(doc, paths.get(at.para)?)?;
         let xml = display.xml(nodes);
-        bo_layout::equation_geometry(doc, &mut self.fonts, para, at.offset, &xml)
+        bo_layout::equation_geometry(doc, &mut self.fonts, para, at.offset, &xml, width)
     }
 
     fn math_move(&mut self, motion: MathMotion) -> crate::Result<EditResult> {
@@ -678,7 +679,12 @@ impl crate::Engine {
                 return self.math_write(nodes, &display, &p, false);
             }
         }
-        let Some(p) = me::insert_styled(&mut nodes, &pos, text, m.text) else {
+        let insert = if self.math_latex || self.math_by_hand {
+            me::insert_styled
+        } else {
+            me::insert_typed
+        };
+        let Some(p) = insert(&mut nodes, &pos, text, m.text) else {
             return self.query_result();
         };
         let group = single && text != " " && !m.selected;
@@ -688,6 +694,8 @@ impl crate::Engine {
     fn autobuild(&self, nodes: &mut Vec<Node>, pos: &MathPos) -> Option<MathPos> {
         let at = if self.math_latex {
             me::autobuild_latex(nodes, pos)
+        } else if let Some(o) = &self.autocorrect {
+            me::autobuild_with(nodes, pos, &o.math_words())
         } else {
             me::autobuild(nodes, pos)
         }?;
@@ -822,11 +830,13 @@ impl crate::Engine {
             w: (x1 - x0).max(0.5),
             h: (b - t).max(0.5),
         };
+        // On the line of a broken equation the caret is in.
+        let band = slot.band(pos.offset);
         r.caret = Some(CaretRect {
             page,
             x: ox + x,
-            y: base + slot.top,
-            h: slot.bottom - slot.top,
+            y: base + band.0,
+            h: band.1 - band.0,
         });
         let zone = SelRect {
             page,
@@ -940,12 +950,7 @@ pub(crate) fn hit_slot(
     let Some(s) = geo.slots.get(id) else {
         return MathPos::default();
     };
-    let offset = s
-        .stops
-        .iter()
-        .enumerate()
-        .min_by(|a, b| (a.1 - x).abs().total_cmp(&(b.1 - x).abs()))
-        .map_or(0, |(k, _)| k);
+    let offset = s.stop_at(x, y);
     let path: Vec<Step> = paths.get(id).cloned().unwrap_or_default();
     MathPos::new(path, offset)
 }

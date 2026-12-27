@@ -13,6 +13,8 @@
 //! Row/column default styles are drawn on empty cells; rotated (and stacked) text is drawn
 //! with a transform (§18.8.1 `textRotation`).
 
+mod frames;
+
 use crate::across::{self, Across};
 use crate::cell_layout::{
     layout_line, mirrored_rotation, rotated_extent, rotation_degrees, shrink_scale, wrap_lines,
@@ -229,6 +231,12 @@ fn general_fit(n: f64, decimal: char, fits: &mut dyn FnMut(&str) -> bool) -> Opt
         }
     }
     None
+}
+
+/// General number `n` in at most `chars` characters, a minus aside.
+pub fn general_text(n: f64, decimal: char, chars: usize) -> String {
+    let mut fits = |t: &str| t.trim_start_matches('-').chars().count() <= chars;
+    general_fit(n, decimal, &mut fits).unwrap_or_default()
 }
 
 /// Display text of a cell value with its number format (§18.8.30 / §18.8.31).
@@ -788,171 +796,6 @@ impl Renderer<'_> {
         self.out.push(Command::PopClip);
     }
 
-    /// A slicer or timeline as a static picture of its state ([MS-XLSX] `sle:slicer` /
-    /// `tsle:timeslicer` frames over the cells of their anchor, §20.5.2.33): the header, then
-    /// the item buttons or the strip of periods, selected ones filled with the style's colour.
-    fn frame(&mut self, p: &PaneRegion, which: DrawingRef) {
-        // (anchor, caption, colours, cells): cells are (label, selected) laid out in
-        // `columns` columns (a slicer) or in one row (a timeline, `columns` = 0).
-        struct Frame {
-            from: CellRef,
-            to: CellRef,
-            caption: String,
-            colors: crate::slicer::FrameColors,
-            cells: Vec<(String, bool)>,
-            columns: usize,
-        }
-        let Some(sheet) = self.wb.sheets.iter().position(|s| std::ptr::eq(s, self.ws)) else {
-            return;
-        };
-        let name = self
-            .wb
-            .styles
-            .fonts
-            .first()
-            .and_then(|f| f.name.clone())
-            .unwrap_or_else(|| "Calibri".into());
-        let Some(face) = self.fonts.resolve(&name, false, false) else {
-            return;
-        };
-        let rgba = |hex: &str| {
-            crate::color::parse_hex(hex)
-                .map_or(Rgba(0x44, 0x72, 0xC4, 255), |(r, g, b)| Rgba(r, g, b, 255))
-        };
-        let info = self.fonts.info(face).clone();
-        let upem = f64::from(info.units_per_em.max(1));
-        let size = 9.0_f32;
-        let asc = f64::from(info.ascender) * f64::from(size) / upem;
-        let desc = -f64::from(info.descender) * f64::from(size) / upem;
-        let off = Rgba(0xF2, 0xF2, 0xF2, 255);
-        let off_text = Rgba(0x59, 0x59, 0x59, 255);
-        let mut list: Vec<Frame> = Vec::new();
-        let at = |kind| (which.kind == kind).then_some(which.index);
-        if let Some((i, s)) =
-            at(DrawingKind::Slicer).and_then(|i| Some((i, self.ws.slicers.get(i)?)))
-        {
-            list.push(Frame {
-                from: s.from,
-                to: s
-                    .to
-                    .unwrap_or(CellRef::new(s.from.row + 10, s.from.col + 2)),
-                caption: s.caption.clone(),
-                colors: crate::slicer::frame_colors(self.wb, s.style.as_deref()),
-                cells: crate::slicer::items(self.wb, sheet, i, &self.opts.locale)
-                    .into_iter()
-                    .map(|it| (it.label, it.selected))
-                    .collect(),
-                columns: s.columns.max(1) as usize,
-            });
-        }
-        let vi = self.opts.locale.vietnamese_names();
-        if let Some((i, t)) =
-            at(DrawingKind::Timeline).and_then(|i| Some((i, self.ws.timelines.get(i)?)))
-        {
-            let filtered = t.start.is_some();
-            list.push(Frame {
-                from: t.from,
-                to: t.to.unwrap_or(CellRef::new(t.from.row + 7, t.from.col + 6)),
-                caption: t.caption.clone(),
-                colors: crate::slicer::frame_colors(self.wb, t.style.as_deref()),
-                cells: crate::timeline::periods(self.wb, sheet, i, vi)
-                    .into_iter()
-                    .map(|x| (x.label, filtered && x.selected))
-                    .collect(),
-                columns: 0,
-            });
-        }
-        for fr in list {
-            let x0 = self.geom.col_x(fr.from.col);
-            let y0 = self.geom.row_y(fr.from.row);
-            let w = (self.geom.col_x(fr.to.col) - x0).max(60.0);
-            let h = (self.geom.row_y(fr.to.row) - y0).max(40.0);
-            let at = p.to_screen_rect(Rect { x: x0, y: y0, w, h });
-            let (sx, sy) = (at.x, at.y);
-            let s = p.screen;
-            if sx > s.x + s.w || sy > s.y + s.h || sx + w < s.x || sy + h < s.y {
-                continue;
-            }
-            self.out.push(Command::PushClip {
-                x: f(sx),
-                y: f(sy),
-                w: f(w),
-                h: f(h),
-            });
-            let border = rgba(&fr.colors.border);
-            let rect = |x: f64, y: f64, w: f64, h: f64| Rect { x, y, w, h };
-            self.fill_rect(rect(sx, sy, w, h), Rgba(255, 255, 255, 255));
-            let head = 20.0;
-            self.fill_rect(rect(sx, sy, w, head), rgba(&fr.colors.header));
-            let base = |top: f64, height: f64| top + (height - asc - desc) / 2.0 + asc;
-            self.emit_text(
-                face,
-                &fr.caption,
-                size + 1.0,
-                sx + 6.0,
-                base(sy, head),
-                rgba(&fr.colors.header_text),
-            );
-            self.line(sx, sy + head, sx + w, sy + head, 0.75, border);
-            let pad = 4.0;
-            let item_h = 17.0;
-            let gap = 2.0;
-            let selected = rgba(&fr.colors.selected);
-            let selected_text = rgba(&fr.colors.selected_text);
-            if fr.columns == 0 {
-                // A strip of periods, as many as fit.
-                let n = fr.cells.len().max(1) as f64;
-                let cell_w = ((w - 2.0 * pad) / n).max(44.0);
-                for (k, (label, on)) in fr.cells.iter().enumerate() {
-                    let x = sx + pad + k as f64 * cell_w;
-                    if x > sx + w {
-                        break;
-                    }
-                    let y = sy + head + pad;
-                    self.fill_rect(
-                        rect(x, y, cell_w - gap, item_h + 6.0),
-                        if *on { selected } else { off },
-                    );
-                    let tw = self.measure(face, label, size);
-                    self.emit_text(
-                        face,
-                        label,
-                        size,
-                        x + ((cell_w - gap - tw) / 2.0).max(1.0),
-                        base(y, item_h + 6.0),
-                        if *on { selected_text } else { off_text },
-                    );
-                }
-            } else {
-                let cols = fr.columns as f64;
-                let cell_w = (w - 2.0 * pad - (cols - 1.0) * gap) / cols;
-                for (k, (label, on)) in fr.cells.iter().enumerate() {
-                    let (r, c) = ((k / fr.columns) as f64, (k % fr.columns) as f64);
-                    let x = sx + pad + c * (cell_w + gap);
-                    let y = sy + head + pad + r * (item_h + gap);
-                    if y > sy + h {
-                        break;
-                    }
-                    self.fill_rect(rect(x, y, cell_w, item_h), if *on { selected } else { off });
-                    self.emit_text(
-                        face,
-                        label,
-                        size,
-                        x + 5.0,
-                        base(y, item_h),
-                        if *on { selected_text } else { off_text },
-                    );
-                }
-            }
-            // The frame's border on top of its content.
-            self.line(sx, sy, sx + w, sy, 0.75, border);
-            self.line(sx, sy + h, sx + w, sy + h, 0.75, border);
-            self.line(sx, sy, sx, sy + h, 0.75, border);
-            self.line(sx + w, sy, sx + w, sy + h, 0.75, border);
-            self.out.push(Command::PopClip);
-        }
-    }
-
     /// Sparklines ([MS-XLSX] `x14:sparklineGroup`) located in the pane, clipped to their cell.
     fn sparklines(&mut self, p: &PaneRegion) {
         for (gi, g) in self.ws.sparkline_groups.iter().enumerate() {
@@ -1313,8 +1156,10 @@ impl Renderer<'_> {
                              align: crate::chart::Align,
                              size: f64,
                              color: Rgba,
+                             pen: crate::chart::Pen,
                              out: &mut Vec<Command>| {
-                let heavy = crate::chart::is_bold_title(chart, text, align, size);
+                let heavy = pen.bold;
+                let spacing = pen.spacing as f32;
                 let face = if crate::chart::is_plain_title(chart, text, align, size) {
                     plain[usize::from(heavy)]
                 } else if heavy {
@@ -1330,6 +1175,7 @@ impl Renderer<'_> {
                     let fscale = size32 / f32::from(fonts.info(fid).units_per_em.max(1));
                     let shaped = fonts.shape_kern(fid, &text[range], kern);
                     width += shaped.iter().map(|g| g.x_advance as f32).sum::<f32>() * fscale;
+                    width += spacing * shaped.len() as f32;
                 }
                 let width = f64::from(width);
                 let info = fonts.info(face).clone();
@@ -1358,7 +1204,7 @@ impl Renderer<'_> {
                                 -(g.y_offset as f32) * fscale,
                                 g.cluster,
                             );
-                            gx += g.x_advance as f32 * fscale;
+                            gx += g.x_advance as f32 * fscale + spacing;
                             gl
                         })
                         .collect();
@@ -1376,7 +1222,7 @@ impl Renderer<'_> {
                     x_run = x + f64::from(gx);
                 }
             };
-            crate::chart::draw_chart(
+            crate::chart::draw_chart_pen(
                 self.wb, self.sheet, chart, w, h, &locale, &mut label, &mut cmds,
             );
         }
@@ -2005,6 +1851,20 @@ impl Renderer<'_> {
         self.shape_runs(face, text, size).1
     }
 
+    /// The width of `text` where each letter takes whole pixels of a screen of `ppp` device
+    /// pixels a point.
+    fn screen_width(&mut self, face: FaceId, text: &str, size: f32, ppp: f64) -> f64 {
+        let em = (f64::from(size) * ppp).round();
+        let mut px = 0.0;
+        for (range, fid) in self.fonts.itemize(face, text) {
+            let upem = f64::from(self.fonts.info(fid).units_per_em.max(1));
+            for g in self.fonts.shape(fid, &text[range]).iter() {
+                px += (f64::from(g.x_advance) * em / upem).round();
+            }
+        }
+        px / ppp
+    }
+
     /// The parts of a cell's text with fonts of their own (§18.4.4 r), ready to be drawn. The
     /// font of a conditional format goes over all of them; a part without a font has the cell's,
     /// one without a colour is black.
@@ -2514,8 +2374,21 @@ impl Renderer<'_> {
         } else {
             self.open_block(p, block);
             if filled && fmt.fill.is_none() {
-                let slack = (room * 0.03).clamp(0.5, pad);
-                let n = across::repeats(single.width, room, slack);
+                let n = if let Some(ppp) = self.geom.screen {
+                    // Measured black-box at 120 dpi over 960 px, 20 texts in Calibri 11 and
+                    // Arial 10: letters are whole pixels wide, and only the margin at the start
+                    // is kept free.
+                    let known = crate::fit::FitFont::new(&font, self.fonts, ppp)
+                        .filter(crate::fit::FitFont::exact);
+                    let width = match known {
+                        Some(f) => f.extent(self.fonts, &one.text) / ppp,
+                        None => self.screen_width(face, &one.text, size, ppp),
+                    };
+                    across::repeats(width, room + pad, 0.0)
+                } else {
+                    let slack = (room * 0.03).clamp(0.5, pad);
+                    across::repeats(single.width, room, slack)
+                };
                 if n > 1 {
                     one.text = one.text.repeat(n);
                     single = layout_line(&one, room, &mut |t: &str| self.measure(face, t, size));
@@ -3525,6 +3398,64 @@ mod tests {
             })
             .count();
         (texts, open)
+    }
+
+    /// Black-box at 120 dpi: how often a text is repeated over twelve columns of 80 pixels.
+    #[test]
+    fn a_filled_text_is_repeated_by_whole_pixels_of_the_screen() {
+        for (name, size, text, times) in [
+            ("Calibri", 11.0, "x", 119),
+            ("Calibri", 11.0, "-", 159),
+            ("Calibri", 11.0, "*", 106),
+            ("Calibri", 11.0, "ab", 53),
+            ("Calibri", 11.0, "Hello", 25),
+            ("Calibri", 11.0, ".", 191),
+            ("Calibri", 11.0, "W", 59),
+            ("Arial", 10.0, "-", 159),
+            ("Arial", 10.0, "ab", 53),
+            ("Arial", 10.0, "W", 56),
+            ("Arial", 10.0, "Hello", 27),
+        ] {
+            let mut wb = workbook();
+            let font_id = wb.styles.fonts.len() as u32;
+            let mut font = wb.styles.fonts.first().cloned().unwrap_or_default();
+            (font.name, font.size) = (Some(name.into()), Some(size));
+            wb.styles.fonts.push(font);
+            let style = wb.styles.add_xf(CellXf {
+                font_id,
+                alignment: Some(CellAlignment {
+                    horizontal: Some("fill".into()),
+                    ..CellAlignment::default()
+                }),
+                ..CellXf::default()
+            });
+            let ws = &mut wb.sheets[0];
+            ws.cells.clear();
+            for c in 0..12 {
+                let v = if c == 0 {
+                    CellValue::Text(text.into())
+                } else {
+                    CellValue::Empty
+                };
+                ws.set_cell(2, c, Cell::new(v).with_style(style));
+            }
+            let mut fonts = fonts();
+            let ppp = 120.0 / 72.0;
+            let mut geom = SheetGeometry::with_metrics(&wb.sheets[0], SheetMetrics::default());
+            geom.screen = Some(ppp);
+            assert!((geom.col_width(3) * ppp - 80.0).abs() < 0.01);
+            let opts = RenderOptions {
+                headers: Some(false),
+                ..RenderOptions::default()
+            };
+            let vp = Viewport::new(800.0, 200.0);
+            let page = render_viewport(&wb, 0, &geom, &vp, &opts, &mut fonts);
+            let drawn = page.commands.iter().find_map(|c| match c {
+                Command::Glyphs { text, .. } => Some(text.len()),
+                _ => None,
+            });
+            assert_eq!(drawn.map(|n| n / text.len()), Some(times), "{name} {text}");
+        }
     }
 
     /// Black-box: a content is centred over the empty cells after it with the same alignment,

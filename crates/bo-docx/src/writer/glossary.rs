@@ -224,6 +224,7 @@ impl Writer<'_> {
             picture_media: std::collections::BTreeSet::new(),
             chart_media: std::collections::BTreeSet::new(),
             ink_parts: std::collections::BTreeMap::new(),
+            as_read: false,
         };
         let res = sub.write_glossary_parts(g, &part, &dir, src.is_some());
         // Hand the package back whatever happened.

@@ -109,6 +109,7 @@ fn pop_of(c: &Command) -> Option<Command> {
         Command::PushTransform { .. } => Some(Command::PopTransform),
         Command::PushClip { .. } | Command::PushClipPath { .. } => Some(Command::PopClip),
         Command::PushOpacity { .. } => Some(Command::PopOpacity),
+        Command::PushGroup { .. } => Some(Command::PopGroup),
         _ => None,
     }
 }
@@ -159,11 +160,12 @@ pub fn split_text(page: &PageList) -> Option<TextSplit> {
             }
             Command::PushClip { .. }
             | Command::PushClipPath { .. }
-            | Command::PushOpacity { .. } => {
+            | Command::PushOpacity { .. }
+            | Command::PushGroup { .. } => {
                 open.push((c.clone(), m));
                 body.push(c.clone());
             }
-            Command::PopTransform | Command::PopClip | Command::PopOpacity => {
+            Command::PopTransform | Command::PopClip | Command::PopOpacity | Command::PopGroup => {
                 if let Some((_, before)) = open.pop() {
                     m = before;
                 }

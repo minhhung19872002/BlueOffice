@@ -266,9 +266,14 @@
   overflow: hidden;
 }
 
-.paper canvas {
+.sheet {
+  position: relative;
   flex: none;
   margin: auto;
+}
+
+.paper canvas {
+  display: block;
   background: #fff;
   box-shadow: 0 0 0 1px var(--bo-border-strong, #8f99a8);
 }

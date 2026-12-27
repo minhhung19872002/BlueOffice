@@ -120,8 +120,10 @@ export {
   type BackstageCommandAccess,
   type BackstagePageId,
   type BackstagePropertiesAccess,
+  notePrinted,
   type FileBackstageProps,
 } from './FileBackstage';
+export { todaySerial } from './fileTemplates';
 export { PdfExportDialog, type PdfExportDialogProps } from './PdfExportDialog';
 export {
   FileProtectionUi,
@@ -216,6 +218,7 @@ export {
 export { filePlace, type FilePlaceAccess } from './FilePlace';
 export { PageTiles, type PageTilesProps } from './print/PageTiles';
 export { PrintPicture, PrintTile } from './print/PrintTile';
+export { PrintMargins, type MarginSide, type PageMargins } from './print/PrintMargins';
 // Read aloud shared with BlueSheet / BlueSlide (CORE-LANG-003).
 export {
   READ_RATES,

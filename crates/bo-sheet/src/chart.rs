@@ -2013,7 +2013,7 @@ pub fn draw_chart_styled(
             .plots
             .iter()
             .any(|p| matches!(p.kind, ChartKind::Treemap | ChartKind::Sunburst));
-        look.extended(fmt, (place == Place::Sheet, tree), &pal);
+        look.extended(fmt, (place, tree), &pal);
         look.plain = chart
             .plots
             .iter()

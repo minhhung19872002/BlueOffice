@@ -303,6 +303,16 @@ pub(crate) struct ExStyle {
 }
 
 impl ExStyle {
+    /// Without the fill, the line of the chart area.
+    pub(crate) fn leave_out(&mut self, (fill, line): (bool, bool)) {
+        if fill {
+            self.area = ExFill::None;
+        }
+        if line {
+            self.area_line = None;
+        }
+    }
+
     /// `font`: the size the chart itself gives its texts but the title.
     pub(crate) fn new(s: &PartStyle, font: Option<f64>, color: &ColorFn<'_>) -> ExStyle {
         let first = color(None, 0);

@@ -51,6 +51,10 @@ fn chart(kind: ChartKind, vals: &[f64], style: PartStyle) -> Chart {
 type Set = (String, Rgba, Pen);
 
 fn drawn(c: &Chart) -> (Vec<Command>, Vec<Set>) {
+    drawn_on(c, Place::Sheet)
+}
+
+fn drawn_on(c: &Chart, place: Place) -> (Vec<Command>, Vec<Set>) {
     let (mut out, mut texts) = (Vec::new(), Vec::new());
     draw_chart_styled(
         &Workbook::default(),
@@ -60,7 +64,7 @@ fn drawn(c: &Chart) -> (Vec<Command>, Vec<Set>) {
         216.0,
         &Locale::EN_US,
         &color,
-        Place::Sheet,
+        place,
         None,
         &mut |t, r, _, _, c, pen, _| {
             if r[2] - r[0] < MEASURE {
@@ -319,4 +323,43 @@ fn a_waterfall_takes_the_fill_of_its_series() {
         _ => false,
     };
     assert_eq!(cmds.iter().filter(own).count(), 4 + 3);
+}
+
+// Styles 385, 397 and 424 on a slide: 385, whose chart area may go without fill and line, has neither,
+// the other two have both; in a workbook all three have.
+#[test]
+fn an_optional_chart_area_is_left_out_on_slides() {
+    let area = |optional: bool, place: Place| {
+        let style = PartStyle {
+            area: StyleEntry {
+                fill: solid("bg1"),
+                line: Some((solid("tx2"), 9_525)),
+                ..StyleEntry::default()
+            },
+            area_optional: (optional, optional),
+            ..PartStyle::default()
+        };
+        let (cmds, _) = drawn_on(&chart(ChartKind::Funnel, &[30.0, 20.0], style), place);
+        let edge = |c: &&Command| {
+            matches!(c, Command::Line { x1, x2, y1, y2, .. }
+                if (x2 - x1).abs() > 359.0 && y1 == y2 && (*y1 < 1.0 || *y1 > 215.0))
+        };
+        let back = |c: &&Command| match c {
+            Command::Path {
+                fill: Some(_),
+                segs,
+                ..
+            } => segs
+                .iter()
+                .any(|s| matches!(s, PathSeg::L(x, y) if *x > 359.0 && *y > 215.0)),
+            _ => false,
+        };
+        (
+            cmds.iter().any(|c| back(&c)),
+            cmds.iter().filter(edge).count(),
+        )
+    };
+    assert_eq!(area(true, Place::Slide), (false, 0));
+    assert_eq!(area(false, Place::Slide), (true, 2));
+    assert_eq!(area(true, Place::Sheet), (true, 2));
 }

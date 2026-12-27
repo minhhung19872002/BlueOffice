@@ -1264,8 +1264,9 @@ fn soft_edged(
     }
 }
 
-/// §20.1.8.32 glow: a soft band of the glow colour `rad` wide around the shape's
-/// outline, behind the shape (the outline grown by half the radius, blurred by it).
+/// §20.1.8.32 glow: a soft band of the glow colour around the shape's outline, behind the shape.
+/// Black-box measurement of the reference presentation app (2026-12-27, a square of 60 pt with
+/// glows of 3 to 30 pt): the edge is half covered 0.47 of the radius away, and blurred by 0.34.
 fn draw_glow(
     cx: &Ctx<'_>,
     glow: Option<&bo_model::slide::Glow>,
@@ -1290,8 +1291,8 @@ fn draw_glow(
         out.push(Command::BlurPath {
             segs: to_segs(&p.segs, aff),
             color,
-            radius: rad as f32,
-            spread: (rad / 2.0) as f32,
+            radius: (rad * 0.34) as f32,
+            spread: (rad * 0.47) as f32,
         });
     }
 }

@@ -409,6 +409,10 @@ enum ScriptAction {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
+    // The language of texts that charts generate, as in the desktop apps.
+    if let Ok(tag) = std::env::var("BLUEOFFICE_LOCALE") {
+        bo_sheet::numfmt::set_interface_language(&tag);
+    }
     // Map chart boundary datasets (CORE-CHART-006): every folder with a `dataset.json` under
     // BLUEOFFICE_MAPS_DIR (e.g. `assets/maps`, holding `vn-provinces/` once approved data exists).
     if let Some(dir) = std::env::var_os("BLUEOFFICE_MAPS_DIR") {
@@ -1007,7 +1011,7 @@ fn run(cli: Cli) -> R {
                 )?;
             } else {
                 let engine = open(&input)?;
-                write_file(&out, &engine.save_docx()?)?;
+                write_office(&out, engine.save_docx()?)?;
                 println!("{}", out.display());
             }
         }
@@ -1021,7 +1025,7 @@ fn run(cli: Cli) -> R {
             if let Some(e) = r.error {
                 return Err(e.into());
             }
-            write_file(&out, &engine.save_docx()?)?;
+            write_office(&out, engine.save_docx()?)?;
             println!(
                 "{} fields updated → {}",
                 r.count.unwrap_or(0),
@@ -1059,7 +1063,7 @@ fn run(cli: Cli) -> R {
             } else {
                 engine.save_docx()?
             };
-            write_file(&out, &bytes)?;
+            write_office(&out, bytes)?;
             println!("{records} records → {}", out.display());
         }
         Cmd::Edit {
@@ -1085,7 +1089,7 @@ fn run(cli: Cli) -> R {
                     );
                 }
             }
-            write_file(&out, &bytes)?;
+            write_office(&out, bytes)?;
             println!("{}", serde_json::to_string(&report)?);
         }
         Cmd::Script {
@@ -1511,8 +1515,8 @@ fn run_convert(
     if out == input {
         return Err("output would overwrite the input; pass --out".into());
     }
-    write_file(&out, &data)?;
-    println!("{} ({} bytes)", out.display(), data.len());
+    let size = write_office(&out, data)?;
+    println!("{} ({size} bytes)", out.display());
     Ok(())
 }
 
@@ -1631,6 +1635,23 @@ fn inspect_json(
         }
     }
     Ok(v.to_string())
+}
+
+/// Write an output file whose package type fits its extension
+/// ([`bo_engine::variant::fit_to_name`]); returns its size.
+fn write_office(path: &Path, data: Vec<u8>) -> Result<usize, Box<dyn std::error::Error>> {
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    let data = match bo_engine::variant::fit_to_name(&data, name)? {
+        Some(c) => {
+            if c.macros_dropped {
+                eprintln!("warning: {name} cannot hold macros; the VBA project was removed");
+            }
+            c.bytes
+        }
+        None => data,
+    };
+    write_file(path, &data)?;
+    Ok(data.len())
 }
 
 fn write_file(path: &Path, data: &[u8]) -> std::io::Result<()> {

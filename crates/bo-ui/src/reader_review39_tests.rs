@@ -23,6 +23,7 @@ impl Drop for Folder {
 
 /// Write what the window asks for, as the host does.
 fn host(w: &mut EditorWindow) {
+    w.run("nothing", &Fixed);
     for r in w.take_requests() {
         if let ReaderRequest::WriteMany(files) = r {
             for (path, bytes) in files {

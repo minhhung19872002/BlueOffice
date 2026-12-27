@@ -49,7 +49,7 @@ fn piece(g: &GreyPage, rect: [f32; 4], wide: f32) -> bo_raster::codecs::Rgba {
     // Something of the words and lines around it.
     let high = (h * 2.4).max(w * 1.3 / wide).clamp(24.0, 2000.0);
     let (nx, ny) = ((high * wide) as usize, high as usize);
-    let (cx, cy) = ((rect[0] + rect[2]) / 2.0 * k, (rect[1] + rect[3]) / 2.0 * k);
+    let (cx, cy) = (rect[0].midpoint(rect[2]) * k, rect[1].midpoint(rect[3]) * k);
     let (x0, y0) = (cx - nx as f32 / 2.0, cy - ny as f32 / 2.0);
     let mut pixels = Vec::with_capacity(nx * ny * 4);
     for y in 0..ny {
@@ -95,6 +95,9 @@ fn placed(r: [f32; 4], frame: [f32; 4], scale: f32) -> [f32; 4] {
         q(r[3]) - 2.0,
     ]
 }
+
+/// Doubtful words of a page by number, and what they say (`None`: no text).
+type Answers = Vec<(usize, Option<String>)>;
 
 impl EditorWindow {
     fn dialog39(&self) -> Option<(&Form, bool)> {
@@ -421,7 +424,7 @@ impl EditorWindow {
     /// Words `which` say what is written, or are no text.
     fn settle39(&mut self, which: &[usize], text: bool) {
         let s = &self.ocr39.suspects;
-        let mut pages: Vec<(usize, Vec<(usize, Option<String>)>)> = Vec::new();
+        let mut pages: Vec<(usize, Answers)> = Vec::new();
         for k in which {
             let (Some(w), Some(said)) = (s.words.get(*k), s.said.get(*k)) else {
                 continue;

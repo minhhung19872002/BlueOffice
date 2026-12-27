@@ -901,10 +901,7 @@ fn node(
                     };
                     let Some(chart) = bo_drawingml::chart::chart_rel_id(gd)
                         .and_then(|rid| cx.image_part(rid))
-                        .and_then(|part| {
-                            let data = cx.pres.part_data(&part)?;
-                            bo_xlsx::chart_write::parse_chart_part(data, &part)
-                        })
+                        .and_then(|part| super::chart_of(cx.pres, &part))
                     else {
                         return;
                     };

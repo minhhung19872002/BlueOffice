@@ -2325,15 +2325,16 @@ fn draw_body(
     let by_point = |p: &ChartPlot| !pie_like(&p.kind) && chart.varies(p);
     let overlay = chart.legend_overlay && (look.slide || !chart.plots.iter().any(by_point));
     spans[1].0 = out.len();
-    let inset = if ex.is_some_and(|(p, _)| p.kind == ChartKind::Treemap) {
-        0.75
+    let tree = |p: &ChartPlot| matches!(p.kind, ChartKind::Treemap | ChartKind::Sunburst);
+    let line = if ex.is_some_and(|(p, _)| tree(p)) {
+        look.part_line
     } else {
-        0.0
+        look::PartLine::None
     };
     let below = chart.legend.as_deref() == Some("b");
     let edge = if below { bottom } else { top };
     let row = (ex.is_some() && !overlay && (below || chart.legend.as_deref() == Some("t")))
-        .then(|| extended::legend_row(&ex_names, inset, (w, edge, below), font, label, out))
+        .then(|| extended::legend_row(&ex_names, line, (w, edge, below), font, label, out))
         .flatten();
     if let Some(rest) = row {
         *(if below { &mut bottom } else { &mut top }) = rest;
@@ -2343,7 +2344,7 @@ fn draw_body(
     ) {
         let room = [left0, top, right, bottom];
         let rest =
-            extended::legend_column(&ex_names, inset, pos == "l", (w, font), room, label, out);
+            extended::legend_column(&ex_names, line, pos == "l", (w, font), room, label, out);
         if !overlay {
             [left0, top, right, bottom] = rest;
         }

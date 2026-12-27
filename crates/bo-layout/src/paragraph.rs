@@ -5,7 +5,7 @@ use crate::bidi::{bidi_levels, mirror, object_levels, visual_order};
 use crate::blocks::Ctx;
 use crate::drawing::{shape_drawing, Drawing, Float};
 use crate::style::{para_style_run, revision_style, run_props, run_style, slot_of, RunStyle, Slot};
-use crate::types::{Fragment, GlyphPos, NoteKey};
+use crate::types::{Fragment, GlyphPos, NoteKey, PageItem};
 use crate::LayoutError;
 use crate::RevisionView;
 use bo_model::index::para_index;
@@ -1660,7 +1660,12 @@ fn layout_uncached(
     if snap.is_none() && index_text.bytes().any(|b| b >= 0xE3) {
         let on = |v: Option<bool>| v.unwrap_or(true);
         let kinds = (on(props.auto_space_de), on(props.auto_space_dn));
-        space_scripts(&mut words, kinds, &styles, fonts);
+        // A `linesAndChars` grid widens the space with the characters (measured, 3 sizes).
+        let grid = match inp.char_grid {
+            CharGrid::Add(v) => v,
+            _ => 0.0,
+        };
+        space_scripts(&mut words, kinds, grid, &styles, fonts);
     }
 
     // A display equation takes a line of its own: virtual line breaks end the text before it and the
@@ -3586,6 +3591,7 @@ fn split_scripts(
 fn space_scripts(
     words: &mut [Word],
     kinds: (bool, bool),
+    grid: f32,
     styles: &[RunStyle],
     fonts: &FontManager,
 ) {
@@ -3619,7 +3625,7 @@ fn space_scripts(
                     } else {
                         f32::from(info.avg_width) / f32::from(info.units_per_em) / 2.0
                     };
-                    b.auto = em * st.size;
+                    b.auto = em * (st.size + grid);
                     b.width += b.auto;
                 }
             }

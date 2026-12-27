@@ -341,7 +341,8 @@ test('plays embedded media, shows the poster otherwise, inserts audio and keeps 
   writeFileSync(file, wav());
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('tab', { name: 'Chèn' }).click();
-  await page.getByRole('button', { name: 'Video / âm thanh' }).click();
+  await page.getByTestId('insert.audioMenu-menu').click();
+  await page.locator('[data-command="insert.audio"]').last().click();
   await (await chooser).setFiles(file);
   await expect(page.locator('[data-testid^="media-play-"]')).toHaveCount(2);
   await page.locator('[data-testid^="media-play-"]').last().click();

@@ -100,6 +100,56 @@ const LOOKS: &[Look] = &[
             ("rect", [0.069, 0.81, 0.12, 0.018], "accent3", None, 100),
         ],
     },
+    Look {
+        id: "tide",
+        background: ("bg1", None),
+        master: &[
+            ("rect", [0.0, 0.976, 1.0, 0.024], "accent1", None, 100),
+            ("rect", [0.0, 0.964, 0.62, 0.012], "accent2", None, 60),
+            ("rect", [0.0, 0.952, 0.34, 0.012], "accent3", None, 60),
+        ],
+        title: &[
+            ("wave", [-0.04, 0.8, 1.08, 0.17], "accent2", None, 35),
+            ("wave", [-0.08, 0.85, 1.16, 0.18], "accent1", None, 85),
+        ],
+    },
+    Look {
+        id: "lantern",
+        background: ("bg1", Some("bg2")),
+        master: &[
+            ("rect", [0.0, 0.0, 0.012, 1.0], "accent1", None, 100),
+            ("ellipse", [0.935, 0.03, 0.045, 0.08], "accent2", None, 70),
+        ],
+        title: &[
+            ("ellipse", [0.8, 0.06, 0.12, 0.213], "accent2", None, 45),
+            ("ellipse", [0.73, 0.16, 0.06, 0.107], "accent3", None, 55),
+            ("rect", [0.012, 0.82, 0.988, 0.01], "accent1", None, 100),
+        ],
+    },
+    Look {
+        id: "granite",
+        background: ("bg1", None),
+        master: &[
+            ("rect", [0.0, 0.0, 1.0, 0.018], "tx2", None, 100),
+            ("rect", [0.931, 0.018, 0.035, 0.03], "accent3", None, 100),
+        ],
+        title: &[
+            ("rect", [0.0, 0.8, 0.5, 0.012], "tx2", None, 100),
+            ("rect", [0.5, 0.8, 0.5, 0.012], "accent3", None, 100),
+        ],
+    },
+    Look {
+        id: "meadow",
+        background: ("bg2", None),
+        master: &[
+            ("rtTriangle", [0.0, 0.86, 0.1, 0.14], "accent1", None, 80),
+            ("rtTriangle", [0.0, 0.9, 0.16, 0.1], "accent2", None, 60),
+        ],
+        title: &[
+            ("ellipse", [-0.1, 0.84, 0.7, 0.5], "accent2", None, 55),
+            ("ellipse", [0.35, 0.87, 0.8, 0.5], "accent1", None, 80),
+        ],
+    },
 ];
 
 /// The fill of a decor or background (§20.1.8.54 solidFill, §20.1.8.33 gradFill).
@@ -280,6 +330,9 @@ pub(super) fn put(
 pub struct DecorOut {
     /// An ellipse rather than a rectangle.
     pub round: bool,
+    /// The preset of any other shape (§20.1.10.56 ST_ShapeType).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shape: Option<&'static str>,
     /// Left, top, width and height.
     pub rect: [f64; 4],
     /// `RRGGBB`.
@@ -307,6 +360,7 @@ pub(super) fn preview(
         .chain(l.title)
         .map(|(geometry, r, from, to, opacity)| DecorOut {
             round: *geometry == "ellipse",
+            shape: (!matches!(*geometry, "ellipse" | "rect")).then_some(*geometry),
             rect: r.map(|v| (v * 1000.0).round() / 10.0),
             color: rgb(from),
             to: to.map(rgb),

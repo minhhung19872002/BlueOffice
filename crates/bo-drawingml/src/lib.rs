@@ -22,6 +22,7 @@ pub mod dom;
 pub mod effects;
 pub mod freeform;
 pub mod geom;
+pub mod gradient;
 pub mod handles;
 pub mod hlink;
 pub mod ink;

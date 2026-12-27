@@ -272,10 +272,17 @@ impl PictureCommand {
 
 /// Largest preview side in pixels.
 pub const MAX_PREVIEW: u32 = 256;
+/// That of a single preview (the picture while it is cropped on the slide).
+pub const MAX_SINGLE_PREVIEW: u32 = 1600;
 
 /// PNG (base64) previews of `bytes` with each of `presets` applied.
 pub fn previews(bytes: &[u8], presets: &[PictureFx], size: u32) -> Vec<String> {
-    let size = size.clamp(16, MAX_PREVIEW);
+    let most = if presets.len() == 1 {
+        MAX_SINGLE_PREVIEW
+    } else {
+        MAX_PREVIEW
+    };
+    let size = size.clamp(16, most);
     presets
         .iter()
         .take(64)

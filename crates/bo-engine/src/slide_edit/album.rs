@@ -21,6 +21,22 @@ pub fn new_deck(title: &str) -> crate::Result<Vec<u8>> {
 /// [`new_deck`] whose text is in `lang` (§19.2.1.8 defaultTextStyle, §21.1.2.3.9 rPr@lang) until
 /// something else is typed.
 pub fn new_deck_in(title: &str, lang: &str) -> crate::Result<Vec<u8>> {
+    let mut pres = base(title)?;
+    super::standard_layouts::complete(&mut pres);
+    let bytes = with_title_slide(pres)?;
+    if lang != build::LANG && super::typed_lang::valid(lang) {
+        return relabel(&bytes, lang);
+    }
+    Ok(bytes)
+}
+
+/// The deck copied slides and shapes travel in: without the layouts nobody asked for.
+pub(crate) fn clip_deck() -> crate::Result<Vec<u8>> {
+    with_title_slide(base("")?)
+}
+
+/// One title slide and the layouts of the template.
+fn base(title: &str) -> crate::Result<Presentation> {
     let spec = DeckSpec {
         width: WIDE.0,
         height: WIDE.1,
@@ -31,13 +47,14 @@ pub fn new_deck_in(title: &str, lang: &str) -> crate::Result<Vec<u8>> {
         title: Some(title.to_owned()).filter(|t| !t.is_empty()),
         ..DeckSpec::default()
     };
-    let mut bytes =
+    let bytes =
         bo_pptx::build::build_pptx(&spec).map_err(|e| crate::EngineError::Format(e.to_string()))?;
-    if lang != build::LANG && super::typed_lang::valid(lang) {
-        bytes = relabel(&bytes, lang)?;
-    }
     let mut pres = bo_pptx::read_pptx(&bytes)?;
     title_layout_style(&mut pres);
+    Ok(pres)
+}
+
+fn with_title_slide(mut pres: Presentation) -> crate::Result<Vec<u8>> {
     // The title slide gets the placeholders of its layout.
     if let Some(first) = pres.slides.first().cloned() {
         let mut slide = build::slide_from_layout(&pres, first.layout);
@@ -166,6 +183,24 @@ mod tests {
         let o = super::super::outline::slide_outline(s);
         assert!(o.has_title && o.has_body);
         assert_eq!(o.title, "");
+        // Eleven layouts in the order of the gallery, each with date, footer and number.
+        let kinds: Vec<_> = p.masters[0]
+            .layouts
+            .iter()
+            .map(|r| p.layouts[r.layout].kind.clone().unwrap_or_default())
+            .collect();
+        assert_eq!(kinds.len(), 11);
+        assert_eq!(kinds[..4], ["title", "obj", "secHead", "twoObj"]);
+        assert_eq!(kinds[6], "blank");
+        let feet = |shapes: &[ShapeNode]| {
+            ["dt", "ftr", "sldNum"]
+                .iter()
+                .all(|k| super::super::master::has_ph(shapes, &[k]))
+        };
+        assert!(feet(&p.masters[0].data.shapes));
+        assert!(p.layouts.iter().all(|l| feet(&l.data.shapes)));
+        // The slide itself shows none until they are asked for.
+        assert!(!feet(&s.data.shapes));
         // It opens and renders like any deck.
         let mut e = crate::Engine::with_bundled_fonts();
         e.open(&bytes, "album.pptx").expect("open");

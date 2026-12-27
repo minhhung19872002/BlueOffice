@@ -59,13 +59,16 @@ mod legacy;
 mod light_undo;
 mod links_cmd;
 mod look_cmd;
+mod math_cmd;
 pub mod model_cmd;
+mod names_apply;
 mod names_cmd;
 mod notes_cmd;
 mod odf_lost;
 mod ods_cond;
 mod ods_extra;
 mod ole_cmd;
+mod outline_cmd;
 mod paste_arith;
 mod paste_aspect;
 mod paste_opts;
@@ -102,6 +105,7 @@ mod sortfilter_cmd;
 mod sparkline_cmd;
 mod spell_cmd;
 mod stats_cmd;
+mod status_cmd;
 mod structure_undo;
 mod table_cmd;
 mod theme_file;
@@ -175,6 +179,7 @@ fn diagram_overlays(
                     bo_pptx::diagram::render_shapes(s, &assets, size, fonts, &mut BTreeMap::new())
                 })
             {
+                let commands = ink_cmd::blended(wb, &sg.grp_sp, commands);
                 out.insert(sg.key.clone(), DrawingOverlay { w, h, commands });
             }
         }
@@ -347,6 +352,9 @@ pub struct WorkbookInfo {
     /// Number of links to other workbooks (§18.14 externalLink).
     #[serde(skip_serializing_if = "is_zero")]
     pub links: usize,
+    /// Number of defined names people see (§18.2.5 definedName).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub names: usize,
     /// Number of cells with a comment thread, in every sheet.
     #[serde(skip_serializing_if = "is_zero")]
     pub threads: usize,
@@ -826,6 +834,11 @@ fn csv_options(locale: &Locale) -> bo_xlsx::CsvOptions {
 /// the bytes do not.
 pub(crate) fn read_workbook_bytes(bytes: &[u8], name: &str, locale: &Locale) -> Result<Workbook> {
     read_workbook_and_losses(bytes, name, locale).map(|r| r.0)
+}
+
+/// The `.xls` workbook in `bytes`, such as that of a chart in a `.ppt`.
+pub(crate) fn legacy_workbook(bytes: &[u8]) -> Option<Workbook> {
+    bo_binary::read_xls(bytes).ok().map(legacy::from_legacy)
 }
 
 /// The workbook, and what the file has that is not read ([`bo_binary::Lost`]).
@@ -4715,6 +4728,7 @@ impl SheetEngine {
                 .or(self.file_variant)
                 .map(|v| v.ext().to_owned()),
             links: wb.external_links.len(),
+            names: names_cmd::shown(wb).count(),
             threads: (wb.sheets.iter().flat_map(|ws| &ws.threaded_comments))
                 .filter(|c| c.parent_id.is_none())
                 .count(),

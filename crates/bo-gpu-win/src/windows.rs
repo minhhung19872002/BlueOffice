@@ -28,6 +28,7 @@ use windows::Win32::Graphics::Dxgi::{IDXGIAdapter, IDXGIDevice};
 
 mod image18;
 mod page;
+mod soft_mask;
 mod surface;
 pub use surface::{FontSpec, Frame, PageBitmap, WindowSurface};
 

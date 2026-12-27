@@ -122,7 +122,8 @@ impl Reveal {
         })
     }
 
-    /// The pattern of a transition kind and variant that uncovers the new slide in place.
+    /// The pattern of a transition kind and variant that uncovers the new slide in place
+    /// (those with a soft edge: `bo_raster::soft_edge`).
     #[must_use]
     pub fn from_transition(kind: &str, dir: Option<&str>) -> Option<Reveal> {
         let dir = dir.unwrap_or("");
@@ -132,17 +133,8 @@ impl Reveal {
             "checker" => Reveal::Checker { down: vert },
             "randomBar" => Reveal::RandomBars { vert },
             "dissolve" => Reveal::Dissolve,
-            "circle" => Reveal::Circle { out: true },
-            "diamond" => Reveal::Diamond { out: true },
-            "plus" => Reveal::Plus { out: true },
             // `in` closes from the edges to the middle.
             "zoom" => Reveal::Box { out: dir != "in" },
-            "wedge" => Reveal::Wedge,
-            "wheel" | "wheelReverse" => Reveal::Wheel(dir.parse().unwrap_or(4)),
-            "strips" => Reveal::Strips {
-                left: dir.starts_with('l'),
-                up: dir.ends_with('u'),
-            },
             "comb" => Reveal::Comb { vert },
             _ => return None,
         })
@@ -411,15 +403,6 @@ mod tests {
                     .any(|p| x > p[0] && x < p[0] + p[2] && y > p[1] && y < p[1] + p[3])
             })
         };
-        for (dir, x, y) in [
-            ("lu", 0.98, 0.98),
-            ("ru", 0.02, 0.98),
-            ("ld", 0.98, 0.02),
-            ("rd", 0.02, 0.02),
-        ] {
-            assert!(on("strips", dir, x, y), "{dir}");
-            assert!(!on("strips", dir, 1.0 - x, 1.0 - y), "{dir}");
-        }
         assert!(on("zoom", "in", 0.02, 0.5) && !on("zoom", "in", 0.5, 0.5));
         assert!(on("zoom", "out", 0.5, 0.5) && !on("zoom", "out", 0.02, 0.5));
         assert!(on("comb", "horz", 0.02, 0.07) && on("comb", "horz", 0.98, 0.21));

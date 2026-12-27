@@ -95,7 +95,12 @@ fn picture_fills(t: &mut Theme) -> impl Iterator<Item = &mut BlipFill> {
 
 /// The theme and master background of a presentation.
 fn of_presentation(p: &Presentation) -> Option<ThemeSource> {
-    let m = p.masters.first()?;
+    of_master(p, 0)
+}
+
+/// The theme and background of master `i`.
+pub(super) fn of_master(p: &Presentation, i: usize) -> Option<ThemeSource> {
+    let m = p.masters.get(i)?;
     let theme = p.themes.get(m.theme)?.clone();
     let load = |part: &str, r: &Rel| {
         let name = bo_opc::resolve_target(part, &r.target);

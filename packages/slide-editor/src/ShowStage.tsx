@@ -276,6 +276,8 @@ export interface ShowStageProps {
   narration?: boolean;
   /** Clips play without sound and no other sound is made (another window makes it). */
   silent?: boolean;
+  /** Players show their controls (Slide Show › Show Media Controls). */
+  mediaControls?: boolean;
 }
 
 /** Transition into the slide; a zoom (SLIDE-ZOOM-001) replaces the slide's own. */
@@ -293,7 +295,8 @@ function stagePlan(
       outgoingOnTop: zoom.out,
     };
   }
-  return transitionPlan(show?.transition ?? null, slide);
+  const ratio = show ? show.width / Math.max(1, show.height) : undefined;
+  return transitionPlan(show?.transition ?? null, slide, ratio);
 }
 
 /** The transition sound playing (§19.3.1.42 sndAc), shared by the show's slides. */
@@ -379,6 +382,7 @@ export function ShowStage({
   onLink,
   narration = true,
   silent = false,
+  mediaControls = true,
 }: ShowStageProps) {
   const [show, setShow] = useState<SlideShowInfo | null>(null);
   /** Hot area flashing after its action ran (`highlightClick`). */
@@ -594,7 +598,8 @@ export function ShowStage({
         const t = stagePlan(show, pos.slide, pos.zoom);
         if (soundRef.current.media) playTransitionSound(engine, show.transition?.sound ?? null);
         if (t.duration > 0) {
-          const opts = { duration: t.duration, easing: 'ease-in-out', fill: 'both' as const };
+          const easing = t.easing ?? 'ease-in-out';
+          const opts = { duration: t.duration, easing, fill: 'both' as const };
           if (t.incoming) {
             const a = animate(incomingRef.current, t.incoming, opts);
             if (a) anims.push(a);
@@ -893,6 +898,7 @@ export function ShowStage({
                 stage={{ width, height }}
                 labels={mediaLabels}
                 silent={silent}
+                controls={mediaControls}
                 onBookmark={(id, name) => playTrigger(id, name)}
                 onHidden={(id, hidden) =>
                   setHiddenMedia((h) =>

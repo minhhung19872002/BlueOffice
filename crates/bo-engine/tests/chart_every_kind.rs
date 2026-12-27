@@ -114,6 +114,8 @@ fn check(bytes: &[u8], charts: usize) {
             let tag = choice.split('>').next().unwrap();
             assert!(tag.contains(" Requires=\""), "{}: {tag}", part.name);
         }
+        // PowerPoint refuses the default split of a pie of pie when it is written.
+        assert!(!xml.contains(r#"splitType val="auto""#), "{}", part.name);
         assert!(
             bo_opc::namespaces::undeclared(&part.data).is_empty(),
             "{}",

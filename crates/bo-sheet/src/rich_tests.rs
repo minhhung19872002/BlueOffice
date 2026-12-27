@@ -198,10 +198,7 @@ fn parts_are_drawn_in_their_own_fonts_on_screen_and_on_paper() {
         assert!((got[2].2 - got[0].2 - 4.0).abs() < 0.01, "{got:?}");
 
         // The second line is as far below the first as its large word needs.
-        let got = drawn(
-            &book(11.0, true, &[("one\ntwo ", ""), ("big", "20")]),
-            paper,
-        );
+        let got = drawn(&book(11.0, true, &[("a\nb ", ""), ("big", "20")]), paper);
         assert_eq!(got.len(), 3, "{got:?}");
         assert!(got[1].2 - got[0].2 > 20.0, "{got:?}");
         assert_eq!(got[1].2, got[2].2);

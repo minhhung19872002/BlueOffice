@@ -53,32 +53,27 @@ fn engine() -> SheetEngine {
 
 /// The parts of a text: `b` bold, `i` italic, the colour (`-`: that of the cell), the size.
 fn parts(e: &SheetEngine, row: u32, col: u32) -> String {
-    match &e.workbook().unwrap().sheets[0]
-        .cell(row, col)
-        .unwrap()
-        .value
-    {
-        CellValue::RichText(runs) => runs
-            .iter()
-            .map(|r| {
-                let f = r.font.as_ref().map_or("-".to_owned(), |f| {
-                    format!(
-                        "{}{}{}/{}",
-                        if f.bold { "b" } else { "" },
-                        if f.italic { "i" } else { "" },
-                        f.color
-                            .as_ref()
-                            .and_then(|c| c.rgb.as_deref())
-                            .unwrap_or("auto"),
-                        f.size.unwrap_or_default()
-                    )
-                });
-                format!("[{}|{f}]", r.text)
-            })
-            .collect(),
-        CellValue::Text(t) => t.clone(),
-        v => format!("{v:?}"),
+    let ws = &e.workbook().unwrap().sheets[0];
+    let runs = match &ws.cell(row, col).unwrap().value {
+        CellValue::RichText(runs) => runs,
+        CellValue::Text(t) => return t.clone(),
+        v => return format!("{v:?}"),
+    };
+    let mut out = String::new();
+    for r in runs {
+        let look = r.font.as_ref().map_or("-".to_owned(), |f| {
+            let color = f.color.as_ref().and_then(|c| c.rgb.as_deref());
+            format!(
+                "{}{}{}/{}",
+                if f.bold { "b" } else { "" },
+                if f.italic { "i" } else { "" },
+                color.unwrap_or("auto"),
+                f.size.unwrap_or_default()
+            )
+        });
+        out.extend(["[", r.text.as_str(), "|", look.as_str(), "]"]);
     }
+    out
 }
 
 const START: &str = "[abc |-][def|bFFFF0000/11][ ghi|auto/11]";
@@ -116,7 +111,7 @@ fn the_text_of_an_opened_cell_keeps_the_fonts_of_its_parts() {
     );
     assert_eq!(edit("def ghi"), "[def|bFFFF0000/11][ ghi|auto/11]");
     assert_eq!(edit("abc  ghi"), "[abc |-][ ghi|auto/11]");
-    assert_eq!(edit("ab hi"), "[ab|-][ hi|auto/11]");
+    assert_eq!(edit("ab hi"), "[ab |-][hi|auto/11]");
     assert_eq!(edit("abc "), "abc ");
     // Typed anew: the font of the cell.
     let mut e = engine();

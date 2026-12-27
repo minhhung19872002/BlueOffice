@@ -48,6 +48,8 @@ struct Part {
     underline: f64,
     strikeout: f64,
     thick: f64,
+    /// Width of all its text on one line, once measured.
+    wide: Option<f64>,
 }
 
 impl Part {
@@ -57,6 +59,7 @@ impl Part {
         self.run.rise *= k;
         self.run.full *= k;
         self.run.font.size = self.run.font.size.map(|s| s * k);
+        self.wide = None;
     }
 }
 
@@ -2036,6 +2039,7 @@ impl Renderer<'_> {
                 underline: f64::from(info.underline_position) / upem,
                 strikeout: f64::from(info.strikeout_position) / upem,
                 thick: f64::from(info.underline_thickness) / upem,
+                wide: None,
                 run,
             });
         }
@@ -2043,12 +2047,22 @@ impl Renderer<'_> {
     }
 
     /// Width of the part `range` of `text`.
-    fn parts_width(&mut self, parts: &[Part], text: &str, range: &Range<usize>) -> f64 {
+    fn parts_width(&mut self, parts: &mut [Part], text: &str, range: &Range<usize>) -> f64 {
         let mut width = 0.0;
         for p in parts {
-            if let Some(r) = within(&p.run.range, range) {
-                width += self.measure(p.face, &text[r], p.size);
-            }
+            let Some(r) = within(&p.run.range, range) else {
+                continue;
+            };
+            width += match p.wide.filter(|_| r == p.run.range) {
+                Some(w) => w,
+                None => {
+                    let w = self.measure(p.face, &text[r.clone()], p.size);
+                    if r == p.run.range && !text[r].contains('\n') {
+                        p.wide = Some(w);
+                    }
+                    w
+                }
+            };
         }
         width
     }
@@ -2056,7 +2070,7 @@ impl Renderer<'_> {
     /// Draws the part `range` of `text` from `x` on, no wider than `room`.
     fn emit_parts(
         &mut self,
-        parts: &[Part],
+        parts: &mut [Part],
         text: &str,
         range: &Range<usize>,
         mut x: f64,
@@ -2070,10 +2084,13 @@ impl Renderer<'_> {
                 continue;
             };
             let part = &text[r];
-            let own = self.measure(p.face, part, p.size) * k;
             let at = baseline - p.run.rise;
-            let limit = if k < 1.0 { own } else { f64::INFINITY };
-            self.emit_within(p.face, part, p.size, x, at, p.color, limit);
+            let limit = if k < 1.0 {
+                self.measure(p.face, part, p.size) * k
+            } else {
+                f64::INFINITY
+            };
+            let own = self.emit_within(p.face, part, p.size, x, at, p.color, limit);
             // §18.8.22 font u / strike.
             let size = f64::from(p.size);
             let thick = (p.thick * size).max(0.5);
@@ -2274,7 +2291,7 @@ impl Renderer<'_> {
             let avail = (rect.w - 2.0 * pad - indent).max(0.0);
             let mut one = fmt.clone();
             one.text = one.text.replace('\n', " ");
-            let w = match &parts {
+            let w = match &mut parts {
                 Some(parts) => self.parts_width(parts, &one.text, &(0..one.text.len())),
                 None => layout_line(&one, 0.0, &mut |t: &str| self.measure(face, t, size)).width,
             };
@@ -2336,7 +2353,7 @@ impl Renderer<'_> {
             } else {
                 let deg = rotation_degrees(rot).unwrap_or(0.0);
                 let whole = 0..text.len();
-                let w = match &parts {
+                let w = match &mut parts {
                     Some(parts) => self.parts_width(parts, &text, &whole),
                     None => self.measure(face, &text, size),
                 };
@@ -2362,7 +2379,7 @@ impl Renderer<'_> {
                     m: geo.matrix().map(f),
                 });
                 let (x0, baseline) = (geo.local_x, geo.local_y);
-                if let Some(parts) = &parts {
+                if let Some(parts) = &mut parts {
                     self.emit_parts(parts, &text, &whole, x0, baseline, f64::INFINITY);
                 } else {
                     let width = self.emit_text(face, &text, size, x0, baseline, color);
@@ -2438,7 +2455,7 @@ impl Renderer<'_> {
         let wraps = align.wrap_text && !is_number && !filled;
         // Text in several fonts: its lines as parts of `text`.
         let mut ranges: Vec<Range<usize>> = Vec::new();
-        if let Some(parts) = &parts {
+        if let Some(parts) = &mut parts {
             if wraps {
                 let runs: Vec<Run> = parts.iter().map(|p| p.run.clone()).collect();
                 let pixels = fit.as_ref().and_then(|(fit, ppp)| {
@@ -2509,7 +2526,7 @@ impl Renderer<'_> {
         let (mut low, mut high) = (at.col, block.last.col);
         let width0 = if use_single {
             single.width
-        } else if let Some(parts) = &parts {
+        } else if let Some(parts) = &mut parts {
             self.parts_width(parts, &lines[0], &(0..lines[0].len()))
         } else {
             self.measure(face, &lines[0], size)
@@ -2617,10 +2634,15 @@ impl Renderer<'_> {
         // Every line of text in several fonts has a height of its own.
         let mut rows: Vec<Line> = Vec::new();
         if let Some(parts) = &parts {
-            let runs: Vec<Run> = parts.iter().map(|p| p.run.clone()).collect();
+            // The height of a single line does not matter.
+            let pixels = (self.geom.screen).filter(|_| !self.opts.paper && ranges.len() > 1);
+            let runs: Vec<Run> = match pixels {
+                Some(_) => parts.iter().map(|p| p.run.clone()).collect(),
+                None => Vec::new(),
+            };
             for r in &ranges {
                 let mut line = line_of(parts, &text, r);
-                if let Some(ppp) = self.geom.screen.filter(|_| !self.opts.paper) {
+                if let Some(ppp) = pixels {
                     line.pitch = crate::rich::line_px(&runs, &text, r, self.fonts, ppp) / ppp;
                 }
                 rows.push(line);
@@ -2652,7 +2674,7 @@ impl Renderer<'_> {
             };
             let w = if use_single {
                 single.width
-            } else if let Some(parts) = &parts {
+            } else if let Some(parts) = &mut parts {
                 self.parts_width(parts, &text, &ranges[i]).min(room)
             } else {
                 self.measure(face, line, size).min(room)
@@ -2662,7 +2684,7 @@ impl Renderer<'_> {
                 HAlign::Right => rect.x + rect.w - pad - w - indent,
                 HAlign::Center => rect.x + (rect.w - w) / 2.0 - shift,
             };
-            if let (Some(parts), Some(row)) = (&parts, rows.get(i)) {
+            if let (Some(parts), Some(row)) = (&mut parts, rows.get(i)) {
                 let baseline = top + above + row.ascent;
                 above += row.pitch;
                 self.emit_parts(parts, &text, &ranges[i], x, baseline, room);

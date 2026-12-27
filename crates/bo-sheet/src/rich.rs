@@ -179,12 +179,11 @@ pub fn line_px(
     for run in runs.iter().filter(|r| within(&r.range, &line).is_some()) {
         let name = run.font.name.as_deref().unwrap_or("Calibri");
         px = px.max(row_px(name, run.full, fonts, ppp));
-        // What a small character leaves the line by: with nine tenths of an em over the
-        // baseline and a quarter under it.
+        // What a small character leaves the line by (measured at 11 and at 20 points).
         if run.rise > 0.0 {
             above = above.max((0.18 * run.full * ppp).floor());
         } else if run.rise < 0.0 {
-            below = below.max((0.11 * run.full * ppp).floor());
+            below = below.max((0.1 * run.full * ppp).floor());
         }
     }
     px + above + below

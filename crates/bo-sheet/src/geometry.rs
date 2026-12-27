@@ -664,12 +664,15 @@ impl SheetGeometry {
                     let width =
                         crate::across::wrap_width(ws, styles, &g.merges, at, &|c| g.col_width(c));
                     let screen = g.screen.unwrap_or(ppp);
-                    let fits = crate::fit::FitFont::new(&font, fonts, screen)
-                        .zip(crate::rich::RichFit::new(&runs, fonts, screen));
-                    let room = match &fits {
-                        Some((fit, _)) if align.wrap_text => fit.line_room(width - indent),
-                        _ => f64::INFINITY,
+                    // Widths matter only where lines are broken.
+                    let fits = if align.wrap_text {
+                        crate::fit::FitFont::new(&font, fonts, screen)
+                            .zip(crate::rich::RichFit::new(&runs, fonts, screen))
+                    } else {
+                        None
                     };
+                    let room = (fits.as_ref())
+                        .map_or(f64::INFINITY, |(fit, _)| fit.line_room(width - indent));
                     let mut extent = |r| {
                         fits.as_ref()
                             .map_or(0.0, |(_, f)| f.extent(fonts, &text, &r) / screen)

@@ -59,6 +59,14 @@ fn text_with_its_formatting() {
 }
 
 #[test]
+fn the_name_of_a_symbol_font_is_text() {
+    let d = bo_rtf::read(br"{\rtf1{\fonttbl{\f1\fcharset2 Symbol;}}\f1 a}");
+    let r = &para(&d, 0).runs[0];
+    assert_eq!(r.props.font.as_deref(), Some("Symbol"));
+    assert_eq!(r.content, [RunContent::Text("\u{f061}".into())]);
+}
+
+#[test]
 fn lists_links_and_what_is_left_out() {
     let rtf = br#"{\rtf1\ansi{\fonttbl{\f0 Arial;}{\f1\fcharset2 Symbol;}}
 {\stylesheet{\s1 heading 1;}{\*\cs10 heading 2;}}
@@ -82,10 +90,6 @@ fn lists_links_and_what_is_left_out() {
     };
     assert_eq!((level(1).start, level(1).text.as_str()), (3, "%1."));
     assert_eq!(level(2).format, NumFormat::Bullet);
-    let d = bo_rtf::read(br"{\rtf1{\fonttbl{\f1\fcharset2 Symbol;}}\f1 a}");
-    let r = &para(&d, 0).runs[0];
-    assert_eq!(r.props.font.as_deref(), Some("Symbol"));
-    assert_eq!(r.content, [RunContent::Text("\u{f061}".into())]);
     let links: Vec<_> = (para(&d, 3).runs.iter())
         .map(|r| r.props.link.as_deref())
         .collect();

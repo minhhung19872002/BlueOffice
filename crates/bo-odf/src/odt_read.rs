@@ -521,6 +521,7 @@ fn list_levels(style: &Element) -> Vec<(Level, Option<String>)> {
                 suffix: suffix.into(),
                 pstyle: None,
                 is_lgl: c.attr(crate::ns::BO, "legal") == Some("true"),
+                picture: None,
             },
             label_style,
         ));
@@ -3739,11 +3740,17 @@ fn own_scripts(doc: &mut Document) {
                             .default_of(bo_model::StyleKind::Paragraph)
                             .map(|s| s.id.as_str())
                     });
-                    let around = id
-                        .map(|id| sheet.resolve_paragraph(id).1)
-                        .unwrap_or_default()
-                        .inherit(base);
+                    let (above, around) =
+                        id.map(|id| sheet.resolve_paragraph(id)).unwrap_or_default();
+                    let around = around.inherit(base);
+                    let rtl = p.props.bidi.or(above.bidi) == Some(true);
                     for r in &mut p.runs {
+                        // ODF has no direction of runs: the writing mode of the paragraph
+                        // goes for its signs too, which §17.3.2.30 rtl says per run.
+                        let sign = |c: &RunContent| matches!(c, RunContent::Text(t) if t.contains(|c: char| !c.is_ascii_alphanumeric()));
+                        if rtl && r.content.iter().any(sign) {
+                            r.props.rtl = Some(true);
+                        }
                         match &r.props.style {
                             Some(id) => {
                                 let around = sheet.resolve_character(id).inherit(&around);

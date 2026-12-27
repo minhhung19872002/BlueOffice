@@ -28,6 +28,8 @@ export interface BackstageSection {
   enabled?: boolean;
   /** Shown after a separator, at the bottom of the column (Options, Account…). */
   bottom?: boolean;
+  /** A line is drawn above the entry. */
+  ruled?: boolean;
   /** Command id for tests / KeyTips (`file.save`). */
   command?: string;
 }
@@ -142,7 +144,7 @@ export function Backstage({
     buttons[next]?.focus();
   };
   const entry = (s: BackstageSection) => (
-    <li key={s.id}>
+    <li key={s.id} className={s.ruled ? styles.ruled : undefined}>
       <button
         type="button"
         className={styles.navItem}

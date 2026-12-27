@@ -28,8 +28,8 @@ export function patchText(t: T, p: StylePatch): string {
     ...FLAGS.filter((k) => p[k] !== undefined).map(
       (k) => `${accelText(t(`sheetDlg.pickFormat.${k}`))}${p[k] ? '' : ' ✕'}`,
     ),
-    p.fontColor ? `${accelText(t('sheetDlg.cf.fontColor'))} #${p.fontColor}` : null,
-    p.fillColor ? `${accelText(t('sheetDlg.cf.fill'))} #${p.fillColor}` : null,
+    p.fontColor ? `${accelText(t('sheetDlg.cf.fontColor'))} #${hexOf(p.fontColor)}` : null,
+    p.fillColor ? `${accelText(t('sheetDlg.cf.fill'))} #${hexOf(p.fillColor)}` : null,
     p.hAlign ? t(`sheetDlg.pickFormat.aligns.${p.hAlign}`) : null,
   ];
   return parts.filter(Boolean).join(', ');
@@ -70,8 +70,8 @@ export function FormatPickDialog({
         fontSize: f.fontSize,
         bold: f.bold,
         italic: f.italic,
-        ...(f.fontColor ? { fontColor: f.fontColor } : {}),
-        ...(f.fillColor ? { fillColor: f.fillColor } : {}),
+        fontColor: f.fontColorText || f.fontColor || undefined,
+        fillColor: f.fillColorText || f.fillColor || undefined,
         hAlign: f.hAlign || 'general',
       });
     } catch (e) {
@@ -136,7 +136,7 @@ export function FormatPickDialog({
               value={p.fontColor ?? null}
               label={accelText(t('sheetDlg.cf.fontColor'))}
               testId="format-pick-color"
-              onChange={(c) => set({ fontColor: c ? hexOf(c) : undefined })}
+              onChange={(c) => set({ fontColor: c || undefined })}
             />
           </DialogField>
         </DialogGroup>
@@ -161,7 +161,7 @@ export function FormatPickDialog({
               kind="shading"
               label={accelText(t('sheetDlg.cf.fill'))}
               testId="format-pick-fill"
-              onChange={(c) => set({ fillColor: c ? hexOf(c) : undefined })}
+              onChange={(c) => set({ fillColor: c || undefined })}
             />
           </DialogField>
           <DialogField text={t('sheetDlg.cf.numFmt')} width={120}>

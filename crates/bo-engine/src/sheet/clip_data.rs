@@ -16,8 +16,8 @@ use crate::{EngineError, Result};
 use base64::Engine as _;
 use bo_formula::{format, parse, same_name, Expr, SheetRef};
 use bo_model::sheet::{
-    CellRange, CellRef, CellValue, DefinedName, ExternalLink, Table, Workbook, Worksheet, MAX_COLS,
-    MAX_ROWS,
+    CellRange, CellRef, CellValue, DefinedName, ExternalLink, RowInfo, Table, Workbook, Worksheet,
+    MAX_COLS, MAX_ROWS,
 };
 use bo_sheet::line_copy::Lines;
 use bo_sheet::merged::{overlaps, within};
@@ -262,9 +262,14 @@ fn slim(ws: &Worksheet, clip: &Clip) -> Worksheet {
     let mut out = Worksheet::new(&ws.name);
     out.sheet_id = 1;
     out.format = ws.format.clone();
+    // Kept attributes have prefixes the root of this sheet does not declare (`x14ac:`).
+    out.format.attrs.clear();
     out.cols.clone_from(&ws.cols);
     out.rows = (ws.rows.range(..=range.last.row))
-        .map(|(r, i)| (*r, i.clone()))
+        .map(|(r, i)| {
+            let attrs = Vec::new();
+            (*r, RowInfo { attrs, ..i.clone() })
+        })
         .collect();
     for (r, c, cell) in &clip.cells {
         let at = (range.first.row + r, range.first.col + c);

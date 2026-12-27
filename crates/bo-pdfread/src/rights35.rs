@@ -26,9 +26,16 @@ pub struct Rights {
 
 impl Rights {
     /// Everything.
-    pub const ALL: Self = Self::of(-1);
+    pub const ALL: Self = Self {
+        print: true,
+        modify: true,
+        copy: true,
+        annotate: true,
+        fill: true,
+        assemble: true,
+    };
 
-    const fn of(p: i32) -> Self {
+    fn of(p: i32) -> Self {
         let bit = |n: u32| p & (1 << (n - 1)) != 0;
         Self {
             print: bit(3),

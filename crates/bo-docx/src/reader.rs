@@ -43,6 +43,8 @@ const REL_NUMBERING: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering";
 const REL_SETTINGS: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings";
+const REL_FONT_TABLE: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/fontTable";
 const REL_FOOTNOTES: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes";
 const REL_ENDNOTES: &str =
@@ -126,6 +128,7 @@ pub fn read_docx(bytes: &[u8]) -> Result<Document> {
     {
         read_settings(&p.data, &p.name, &mut doc)?;
     }
+    doc.no_east_asian_default = !east_asian_default(&pkg, &main, &doc)?;
     // A file that names no compatibility mode is laid out as an older one.
     doc.compat_mode.get_or_insert(0);
     let mut media = BTreeMap::new();
@@ -230,6 +233,7 @@ pub fn read_docx(bytes: &[u8]) -> Result<Document> {
         ),
         do_not_shade_form_data: doc.design.do_not_shade_form_data,
         math: doc.design.math.clone(),
+        merge_kind: doc.design.merge_kind,
         protection: doc.protection.clone(),
         hyphenation: doc.hyphenation,
         track_revisions: doc.track_revisions,
@@ -278,6 +282,7 @@ fn read_comments(
                         .rev()
                         .find_map(Block::as_paragraph)
                         .and_then(para_id_of);
+                    crate::story_end::close(&mut c.blocks);
                     out.push(c);
                 }
                 b"comments" => root = r.slice(0, r.pos()),
@@ -480,6 +485,105 @@ fn align(v: Option<&str>) -> Option<Alignment> {
         }
         "left" | "start" => Some(Alignment::Left),
         _ => None,
+    }
+}
+
+/// Fonts taken for East Asian ones whatever the font table says.
+const EAST_ASIAN_FONTS: [&str; 6] = [
+    "SimSun",
+    "宋体",
+    "MS Mincho",
+    "MS Gothic",
+    "PMingLiU",
+    "Batang",
+];
+
+/// Fonts of East Asian text the reference knows once a text uses them; the font table, when it
+/// names them, goes first (measured with 24 files opened in order, layout round 18).
+const EAST_ASIAN_TEXT_FONTS: [&str; 36] = [
+    "Yu Gothic",
+    "Yu Gothic UI",
+    "Yu Mincho",
+    "游ゴシック",
+    "游明朝",
+    "Meiryo",
+    "メイリオ",
+    "MS PGothic",
+    "MS PMincho",
+    "MS UI Gothic",
+    "ＭＳ ゴシック",
+    "ＭＳ 明朝",
+    "ＭＳ Ｐゴシック",
+    "ＭＳ Ｐ明朝",
+    "Microsoft YaHei",
+    "Microsoft YaHei UI",
+    "微软雅黑",
+    "DengXian",
+    "等线",
+    "NSimSun",
+    "新宋体",
+    "SimHei",
+    "黑体",
+    "KaiTi",
+    "楷体",
+    "FangSong",
+    "仿宋",
+    "Microsoft JhengHei",
+    "微軟正黑體",
+    "MingLiU",
+    "新細明體",
+    "Malgun Gothic",
+    "맑은 고딕",
+    "Gulim",
+    "Dotum",
+    "바탕",
+];
+
+/// Whether the default East Asian font (§17.7.5.1 docDefaults) is a theme font, one of
+/// [`EAST_ASIAN_FONTS`] or has an East Asian character set in the font table (§17.8.3.2
+/// charset) or, without an entry there, is one of [`EAST_ASIAN_TEXT_FONTS`]. Measured with 47
+/// files, layout round 18; the fonts of styles and runs do not count.
+fn east_asian_default(pkg: &Package, main: &str, doc: &Document) -> Result<bool> {
+    if doc.default_run.theme_east_asia.is_some() {
+        return Ok(true);
+    }
+    let Some(font) = doc.default_run.font_east_asia.as_deref() else {
+        return Ok(false);
+    };
+    if EAST_ASIAN_FONTS
+        .iter()
+        .any(|f| f.eq_ignore_ascii_case(font))
+    {
+        return Ok(true);
+    }
+    let known = EAST_ASIAN_TEXT_FONTS
+        .iter()
+        .any(|f| f.eq_ignore_ascii_case(font));
+    let Some(p) = pkg
+        .related_part(main, REL_FONT_TABLE)?
+        .and_then(|n| pkg.part(&n))
+    else {
+        return Ok(known);
+    };
+    let mut r = XmlReader::new(&p.data, &p.name);
+    let mut here = false;
+    loop {
+        match r.read()? {
+            Event::Start(e) | Event::Empty(e) => match name(&e) {
+                // §17.8.3.10 font
+                b"font" => {
+                    here = attr(&e, b"name").is_some_and(|n| n.eq_ignore_ascii_case(font));
+                }
+                // Shift JIS, Hangul, Johab, GB 2312, Big5.
+                b"charset" if here => {
+                    let set = attr(&e, b"val").unwrap_or_default();
+                    return Ok(["80", "81", "82", "86", "88"].contains(&set.as_str()));
+                }
+                _ => {}
+            },
+            Event::Eof => return Ok(known),
+            _ => {}
+        }
     }
 }
 
@@ -867,6 +971,11 @@ fn read_settings(data: &[u8], part: &str, doc: &mut Document) -> Result<()> {
                 }
             }
             Event::Start(e) | Event::Empty(e) => match name(&e) {
+                // §17.14.22 mainDocumentType (in §17.14.20 mailMerge)
+                b"mainDocumentType" => {
+                    doc.design.merge_kind =
+                        attr(&e, b"val").and_then(|v| bo_model::MergeKind::from_xml(&v));
+                }
                 b"defaultTabStop" => doc.default_tab_stop = twips(&e, b"val"),
                 b"evenAndOddHeaders" => doc.even_and_odd_headers = on_off(&e),
                 // §17.15.1.57 mirrorMargins, §17.15.1.49 gutterAtTop, §17.15.1.13
@@ -955,7 +1064,8 @@ fn read_notes(
                     // §17.18.33 ST_FtnEdn: separator, continuationSeparator,
                     // continuationNotice or normal.
                     let kind = attr(&e, b"type");
-                    let blocks = read_blocks(&mut r, ctx, media, &mut None)?;
+                    let mut blocks = read_blocks(&mut r, ctx, media, &mut None)?;
+                    crate::story_end::close(&mut blocks);
                     match kind.as_deref() {
                         None | Some("normal") => {
                             out.insert(id, blocks);
@@ -1026,6 +1136,7 @@ fn read_body(
                             let n = name(&e);
                             if n == b"sectPr" {
                                 let mut sec = read_sect_pr(&mut r, ctx, media, before)?;
+                                crate::story_end::close(&mut blocks);
                                 sec.blocks = std::mem::take(&mut blocks);
                                 sections.push(sec);
                             } else {
@@ -1045,6 +1156,7 @@ fn read_body(
                                     r.slice(before, r.pos()),
                                     sec.props_fingerprint(),
                                 ));
+                                crate::story_end::close(&mut blocks);
                                 sec.blocks = std::mem::take(&mut blocks);
                                 sections.push(sec);
                             } else if name(&e) == b"p" {
@@ -1070,6 +1182,7 @@ fn read_body(
                 }
                 if !blocks.is_empty() || sections.is_empty() {
                     // Body without a final sectPr: defaults (§17.6.17).
+                    crate::story_end::close(&mut blocks);
                     sections.push(Section::new(blocks));
                 }
                 doc.sections = sections;
@@ -2049,7 +2162,7 @@ fn with_src(mut img: Image, raw: Raw) -> Image {
             p.format.svg = p.format.svg.and(svg);
             img.format = (!p.format.is_plain()).then(|| Box::new(p.format));
         }
-        fingerprint(&img.anchor)
+        crate::frame::fingerprint(&img)
     };
     img.src = Some(Raw::new(raw.xml, fp));
     img
@@ -2071,6 +2184,7 @@ fn read_theme(pkg: &Package, main: &str, doc: &mut Document) -> Option<Arc<Theme
         minor_east_asia: f.minor.ea.typeface.clone(),
         minor_cs: f.minor.cs.typeface.clone(),
     };
+    doc.design.shape_defaults = crate::shape_defaults::read(&t);
     Some(Arc::new(t))
 }
 
@@ -2084,7 +2198,9 @@ fn txbx_blocks(
     loop {
         match r.read().ok()? {
             Event::Start(e) if name(&e) == b"txbxContent" => {
-                return read_blocks(&mut r, ctx, media, &mut None).ok();
+                let mut blocks = read_blocks(&mut r, ctx, media, &mut None).ok()?;
+                crate::story_end::close(&mut blocks);
+                return Some(blocks);
             }
             Event::Empty(e) if name(&e) == b"txbxContent" => return Some(Vec::new()),
             Event::Eof => return None,
@@ -2516,6 +2632,21 @@ fn read_drawing_frame(
                     &attr(&e, b"name").unwrap_or_default(),
                     attr(&e, b"hidden").is_some_and(|v| matches!(v.as_str(), "1" | "true")),
                 );
+            }
+            // §21.1.2.3.5 hlinkClick of the docPr (a picture repeats it in the graphic).
+            b"hlinkClick" if !in_graphic => {
+                let target = attr(&e, b"id")
+                    .filter(|id| !id.is_empty())
+                    .and_then(|id| ctx.external(&id).or_else(|| ctx.target(&id)));
+                if let Some(target) = target {
+                    img.set_link(Some(bo_model::ObjectLink {
+                        target,
+                        extra: bo_model::LinkExtra::new(
+                            attr(&e, b"tooltip"),
+                            attr(&e, b"tgtFrame"),
+                        ),
+                    }));
+                }
             }
             // §20.1.8.13 blip
             b"blip" => {
@@ -3454,6 +3585,7 @@ fn read_tc(
             _ => {}
         }
     }
+    crate::story_end::close(&mut cell.blocks);
     Ok(cell)
 }
 

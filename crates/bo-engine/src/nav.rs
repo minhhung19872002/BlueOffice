@@ -187,6 +187,14 @@ pub fn object_origin(layout: &LayoutDocument, pos: Pos) -> Option<(usize, f32, f
     Some((page, caret_x(l, pos.offset), l.baseline))
 }
 
+/// Width of the inline object at `pos` as laid out.
+pub fn object_width(layout: &LayoutDocument, pos: Pos) -> Option<f32> {
+    let lines = body_lines(layout);
+    let (_, _, l) = line_of(&lines, pos)?;
+    let end = caret_x(l, pos.offset + '\u{FFFC}'.len_utf8());
+    Some(end - caret_x(l, pos.offset)).filter(|w| *w > 0.0)
+}
+
 /// Top and height of the line holding `pos` (`None` for rotated lines).
 pub fn line_band(layout: &LayoutDocument, pos: Pos) -> Option<(f32, f32)> {
     let lines = body_lines(layout);

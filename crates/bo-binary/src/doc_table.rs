@@ -7,8 +7,8 @@ use crate::bytes::{i16_at, u16_at, u32_at, u8_at};
 use crate::doc::{ico_color, sprms};
 use bo_model::{
     Alignment, Block, Border, Borders, Cell, CellProps, CellVAlign, Color, GridSkip, HeightRule,
-    Paragraph, Raw, Row, RowProps, Table, TableFloat, TableProps, TableWidth, TextDirection, Twips,
-    VMerge,
+    Paragraph, Raw, RevMark, RevisionInfo, Row, RowProps, RowPropsChange, Table, TableFloat,
+    TableProps, TableWidth, TextDirection, Twips, VMerge,
 };
 use std::iter::Peekable;
 
@@ -58,6 +58,10 @@ struct CellLook {
 pub(crate) struct RowLook {
     /// The id of the table style.
     pub style: Option<String>,
+    /// The row was inserted, deleted.
+    pub changes: [Option<RevMark>; 2],
+    /// Who changed its formats, and the row before that.
+    pub format: Option<(RevisionInfo, Box<RowLook>)>,
     /// Edges of the cells from the left margin of the text, one more than there are cells.
     edges: Vec<i32>,
     cells: Vec<CellLook>,
@@ -241,6 +245,14 @@ impl RowLook {
         let first = d.first().copied().map_or(0, usize::from);
         let lim = d.get(1).copied().map_or(0, usize::from);
         (self.cells.iter_mut().take(lim)).skip(first)
+    }
+
+    fn height(&self) -> Option<(Twips, HeightRule)> {
+        match self.height {
+            0 => None,
+            h if h < 0 => Some((Twips(-h), HeightRule::Exact)),
+            h => Some((Twips(h), HeightRule::AtLeast)),
+        }
     }
 
     /// Applies the table properties among `grpprl`.
@@ -595,7 +607,8 @@ fn build(mut rows: Vec<(RowLook, Vec<Vec<Block>>)>) -> Table {
         .unwrap_or_default();
     let count = rows.len();
     let out = (rows.into_iter().enumerate())
-        .map(|(n, (look, cells))| {
+        .map(|(n, (mut look, cells))| {
+            let [ins, del] = std::mem::take(&mut look.changes);
             let (first, last) = (line(look.edges[0]), line(look.edges[look.cells.len()]));
             let skip = |a: usize, b: usize| GridSkip {
                 cols: u32::try_from(b.saturating_sub(a)).unwrap_or(0),
@@ -604,13 +617,20 @@ fn build(mut rows: Vec<(RowLook, Vec<Vec<Block>>)>) -> Table {
             let props = RowProps {
                 header: look.header,
                 cant_split: look.whole,
-                height: match look.height {
-                    0 => None,
-                    h if h < 0 => Some((Twips(-h), HeightRule::Exact)),
-                    h => Some((Twips(h), HeightRule::AtLeast)),
-                },
+                height: look.height(),
                 before: skip(0, first),
                 after: skip(last, grid.len().saturating_sub(1)),
+                ins,
+                del,
+                // §17.13.5.37 trPrChange
+                change: look.format.take().map(|(info, old)| {
+                    Box::new(RowPropsChange {
+                        info,
+                        header: old.header,
+                        cant_split: old.whole,
+                        height: old.height(),
+                    })
+                }),
                 ..RowProps::default()
             };
             // Borders of the row where they are not those of the table.

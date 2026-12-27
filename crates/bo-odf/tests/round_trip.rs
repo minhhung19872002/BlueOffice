@@ -1130,7 +1130,7 @@ fn numbers(doc: &Document) -> Vec<String> {
         .blocks
         .iter()
         .filter_map(|b| b.as_paragraph()?.props.num)
-        .filter_map(|n| Some(lists.next(doc, n)?.0))
+        .filter_map(|n| Some(lists.next(&doc.numbering, n)?.0))
         .collect()
 }
 

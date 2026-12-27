@@ -3,6 +3,7 @@
 
 use crate::bytes::{i16_at, slice, u16_at, u32_at, u8_at};
 use crate::doc::{fcl, sprms, Reader};
+use crate::doc_review::{before_wall, prop_mark, Who};
 use bo_model::form::{DocProtection, PROTECT_FORMS, PROTECT_TRACKED};
 use bo_model::{
     Block, ColumnDef, Document, HeaderFooter, Hyphenation, LineNumberRestart, LineNumbering,
@@ -34,14 +35,32 @@ pub(crate) fn number_format(nfc: u16) -> NumFormat {
     NumFormat::Other(name.to_owned())
 }
 
-/// The sections, each with the character position of its end and no text yet.
-pub(crate) fn sections(word: &[u8], plc: &[u8]) -> Vec<(u32, Section)> {
+/// A section without its text.
+pub(crate) struct SectionLook {
+    /// The character position of its end.
+    pub end: u32,
+    pub section: Section,
+    /// Who changed it, and what it was before.
+    pub change: Option<(Who, Section)>,
+}
+
+/// The sections, in order.
+pub(crate) fn sections(word: &[u8], plc: &[u8]) -> Vec<SectionLook> {
     let n = plc.len().saturating_sub(4) / 16;
     (0..n)
         .map_while(|i| {
             let end = u32_at(plc, 4 * (i + 1)).ok()?;
             let at = u32_at(plc, 4 * (n + 1) + 12 * i + 2).unwrap_or(u32::MAX);
-            Some((end, section(sepx(word, at).unwrap_or_default())))
+            let grpprl = sepx(word, at).unwrap_or_default();
+            // sprmSPropRMark; what is before sprmSWall is from before the change.
+            let mut marks = sprms(grpprl).into_iter().rev();
+            let who = marks.find(|(s, _)| *s == 0xD243);
+            let old = before_wall(grpprl, 0x3239).map(section);
+            Some(SectionLook {
+                end,
+                section: section(grpprl),
+                change: who.and_then(|(_, op)| prop_mark(op)).zip(old),
+            })
         })
         .collect()
 }
@@ -235,8 +254,7 @@ pub(crate) fn settings(dop: &[u8], doc: &mut Document) {
             consecutive_limit: size(16),
         };
     }
-    // fProtEnabled, fLockRev, fLockAtn, which fTreatLockAtnAsReadOnly makes read-only. The
-    // hash of the password (lKeyProtDoc) is not one of the new format: it is not kept.
+    // fProtEnabled, fLockRev, fLockAtn, which fTreatLockAtnAsReadOnly makes read-only.
     let edit = if bit(7, 1) {
         PROTECT_FORMS
     } else if bit(7, 6) {
@@ -251,8 +269,32 @@ pub(crate) fn settings(dop: &[u8], doc: &mut Document) {
     doc.protection = Some(DocProtection {
         edit: edit.to_owned(),
         enforced: true,
+        attrs: password(dop),
         ..DocProtection::default()
     });
+}
+
+/// lKeyProtDoc, the key of the password, as the attributes §17.15.1.29 documentProtection has
+/// for it: the hash there is made from the same key.
+fn password(dop: &[u8]) -> Vec<(String, String)> {
+    const SPINS: u32 = 100_000;
+    let (Ok(key @ 1..), Ok(salt)) = (u32_at(dop, 78), slice(dop, 20, 16)) else {
+        return Vec::new();
+    };
+    // The salt: dates and times of the document.
+    let alg = bo_crypto::HashAlgorithm::Sha512;
+    let h = bo_crypto::protection::word_legacy_hash_of_key(alg, key, salt, SPINS);
+    [
+        ("cryptProviderType", "rsaAES"),
+        ("cryptAlgorithmClass", "hash"),
+        ("cryptAlgorithmType", "typeAny"),
+        ("cryptAlgorithmSid", "14"),
+        ("cryptSpinCount", &SPINS.to_string()),
+        ("hash", &h.hash),
+        ("salt", &h.salt),
+    ]
+    .map(|(n, v)| (n.to_owned(), v.to_owned()))
+    .into()
 }
 
 impl Reader {
@@ -320,6 +362,21 @@ mod tests {
             settings(&dop, &mut doc);
             let p = doc.protection.unwrap();
             assert_eq!((&*p.edit, p.enforced), (edit, true));
+            assert_eq!(p.attrs, []);
+            // The key of "Example" (§17.15.1.29).
+            dop[78..82].copy_from_slice(&0x64CE_ED7E_u32.to_le_bytes());
+            settings(&dop, &mut doc);
+            let p = doc.protection.unwrap();
+            let of = |n: &str| p.attr(n).unwrap().to_owned();
+            assert_eq!(of("cryptAlgorithmSid"), "14");
+            let known = bo_crypto::protection::WordLegacyHash {
+                algorithm: bo_crypto::HashAlgorithm::Sha512,
+                hash: of("hash"),
+                salt: of("salt"),
+                spin_count: 100_000,
+            };
+            let opens = |p: &str| bo_crypto::protection::verify_word_legacy(p, &known);
+            assert_eq!([opens("Example"), opens("example")], [true, false]);
         }
         settings(&[], &mut doc);
     }

@@ -53,6 +53,8 @@ pub struct OdpAnim {
     /// `dissolve`, `plus`, `randomBars`, `wedge`, `spin`, `custom` (a motion path) or another
     /// name kept as its preset id.
     pub effect: String,
+    /// The preset id and sub type of a file PowerPoint wrote, which numbers them; read only.
+    pub preset: Option<(u32, Option<u32>)>,
     /// The motion of a motion path: SVG path data in slide widths and heights from where the
     /// shape is (§19.556 svg:path of anim:animateMotion), without PowerPoint's end mark `E`.
     pub path: Option<String>,
@@ -149,43 +151,53 @@ fn to_ms(ms: f64) -> Option<u32> {
     (ms.is_finite() && ms >= 0.0).then(|| ms.round().min(f64::from(u32::MAX)) as u32)
 }
 
-/// SMIL 2.0 transition filter (`smil:type`, `smil:subtype`, reversed) playing an effect.
+/// SMIL 2.0 transition filter (`smil:type`, `smil:subtype`, reversed) playing an effect. Only the
+/// types PowerPoint plays from an `.odp` file: it leaves out an effect with any other filter
+/// (`barWipe`, `blindsWipe`, `dissolve`, `randomBarWipe`, …), so those play as a fade; the preset
+/// id keeps their name.
 fn filter(effect: &str, dir: Option<&str>) -> Option<(&'static str, &'static str, bool)> {
     let inward = dir == Some("in");
     Some(match effect {
-        "wipe" => match dir {
-            Some("l") => ("barWipe", "leftToRight", false),
-            Some("r") => ("barWipe", "leftToRight", true),
-            Some("t") => ("barWipe", "topToBottom", false),
-            _ => ("barWipe", "topToBottom", true),
+        "wipe" | "peek" => match dir {
+            Some("l") => ("slideWipe", "fromLeft", false),
+            Some("r") => ("slideWipe", "fromRight", false),
+            Some("t") => ("slideWipe", "fromTop", false),
+            _ => ("slideWipe", "fromBottom", false),
         },
-        "blinds" => match dir {
-            Some("vert") => ("blindsWipe", "vertical", false),
-            _ => ("blindsWipe", "horizontal", false),
+        "split" => match dir {
+            Some("vertIn") => ("barnDoorWipe", "vertical", true),
+            Some("vertOut") => ("barnDoorWipe", "vertical", false),
+            Some("horzOut") => ("barnDoorWipe", "horizontal", false),
+            _ => ("barnDoorWipe", "horizontal", true),
         },
-        "randomBars" => match dir {
-            Some("vert") => ("randomBarWipe", "vertical", false),
-            _ => ("randomBarWipe", "horizontal", false),
-        },
+        "wheel" if dir == Some("4") => ("pinWheelWipe", "fourBlade", false),
+        "wheel" if dir != Some("1") => ("pinWheelWipe", "twoBladeVertical", false),
         "box" => ("irisWipe", "rectangle", inward),
         "circle" => ("ellipseWipe", "circle", inward),
         "diamond" => ("irisWipe", "diamond", inward),
         "plus" => ("fourBoxWipe", "cornersIn", inward),
-        "dissolve" => ("dissolve", "default", false),
         "wedge" => ("fanWipe", "centerTop", false),
-        "appear" | "flyIn" => return None,
+        "appear" | "flyIn" | "crawl" => return None,
         // `fade`, and effects without a SMIL filter, which play as a fade (the preset id
         // keeps their name).
         _ => ("fade", "crossfade", false),
     })
 }
 
-/// The effect a filter plays (inverse of [`filter`]).
+/// The effect a filter plays: [`filter`]'s and those of other applications.
 fn effect_of_filter(ty: &str, sub: &str, reverse: bool) -> (&'static str, Option<&'static str>) {
     let inward = reverse.then_some("in");
     match (ty, sub) {
         ("barWipe", "leftToRight") => ("wipe", Some(if reverse { "r" } else { "l" })),
         ("barWipe", _) => ("wipe", Some(if reverse { "b" } else { "t" })),
+        ("slideWipe", "fromLeft") => ("wipe", Some("l")),
+        ("slideWipe", "fromRight") => ("wipe", Some("r")),
+        ("slideWipe", "fromTop") => ("wipe", Some("t")),
+        ("slideWipe", _) => ("wipe", Some("b")),
+        ("barnDoorWipe", "vertical") => ("split", Some(if reverse { "vertIn" } else { "vertOut" })),
+        ("barnDoorWipe", _) => ("split", Some(if reverse { "horzIn" } else { "horzOut" })),
+        ("pinWheelWipe", "fourBlade") => ("wheel", Some("4")),
+        ("pinWheelWipe", _) => ("wheel", Some("2")),
         ("blindsWipe", "vertical") => ("blinds", Some("vert")),
         ("blindsWipe", _) => ("blinds", Some("horz")),
         ("randomBarWipe", "vertical") => ("randomBars", Some("vert")),
@@ -335,20 +347,23 @@ fn write_effect(out: &mut String, slide: usize, a: &OdpAnim) {
             set(out, "0s", "visible");
         }
         if a.class == OdpAnimClass::MotionPath {
-            // §19.5 anim:animateMotion along the path, from where the shape is. The schema
-            // requires smil:attributeName, which SMIL leaves undefined for motion: `translate`.
+            // §19.5 anim:animateMotion along the path, from where the shape is. Without the
+            // smil:attributeName the schema asks for: SMIL leaves it undefined for motion, no
+            // application writes it and PowerPoint drops the effect that has one.
             let path = a.path.as_deref().unwrap_or("M 0 0");
             let _ = write!(
                 out,
-                r#"<anim:animateMotion smil:dur="{dur}" smil:fill="hold" smil:targetElement="{id}" smil:attributeName="translate" svg:path="{}"/>"#,
+                r#"<anim:animateMotion smil:dur="{dur}" smil:fill="hold" smil:targetElement="{id}" svg:path="{}"/>"#,
                 crate::dom::escape(path)
             );
         } else if a.class == OdpAnimClass::Emphasis {
             if a.effect == "spin" {
-                // §19.8 anim:animateTransform: a full turn.
+                // §19.1 anim:animate of the angle by a full turn (PowerPoint leaves out an
+                // effect with §19.8 anim:animateTransform).
                 let _ = write!(
                     out,
-                    r#"<anim:animateTransform smil:dur="{dur}" smil:fill="hold" smil:targetElement="{id}" smil:attributeName="transform" smil:by="360" svg:type="rotate"/>"#
+                    r#"<anim:animate smil:dur="{dur}" smil:fill="hold" smil:targetElement="{id}" smil:attributeName="rotate" smil:by="{}360"/>"#,
+                    if dir == Some("ccw") { "-" } else { "" }
                 );
             } else {
                 // Other emphasis effects keep their name as the preset id only: the shape stays
@@ -358,7 +373,7 @@ fn write_effect(out: &mut String, slide: usize, a: &OdpAnim) {
                     r#"<anim:set smil:begin="0s" smil:dur="{dur}" smil:fill="hold" smil:targetElement="{id}" smil:attributeName="visibility" smil:to="visible"/>"#
                 );
             }
-        } else if a.effect == "flyIn" {
+        } else if matches!(a.effect.as_str(), "flyIn" | "crawl") {
             let (attr, off) = fly(dir);
             let values = if exit {
                 format!("{attr};{off}")
@@ -382,7 +397,8 @@ fn write_effect(out: &mut String, slide: usize, a: &OdpAnim) {
             );
         }
         if exit {
-            set(out, &dur, "hidden");
+            // It is gone when the effect ends, not later.
+            set(out, &secs(a.dur_ms.saturating_sub(1)), "hidden");
         }
     }
     out.push_str("</anim:par>");
@@ -510,7 +526,16 @@ fn read_effect(par: &Element, ids: &[Target]) -> Option<OdpAnim> {
         .map(str::to_owned);
     let (mut effect, mut direction) = match played {
         Some(e) if e.name == "animateMotion" => ("custom".to_owned(), None),
-        Some(e) if e.name == "animateTransform" => ("spin".to_owned(), None),
+        Some(e)
+            if e.name == "animateTransform"
+                || (class == OdpAnimClass::Emphasis && e.attr(SMIL, "by").is_some()) =>
+        {
+            let back = e.attr(SMIL, "by").is_some_and(|b| b.starts_with('-'));
+            (
+                "spin".to_owned(),
+                Some(if back { "ccw" } else { "cw" }.to_owned()),
+            )
+        }
         _ if class == OdpAnimClass::Emphasis => ("emphasis".to_owned(), None),
         _ if class == OdpAnimClass::MediaCall => {
             let command = all
@@ -576,13 +601,20 @@ fn read_effect(par: &Element, ids: &[Target]) -> Option<OdpAnim> {
         };
         effect = named;
     }
-    if let Some(s) = par.attr(PRESENTATION, "preset-sub-type") {
+    // PowerPoint numbers its presets (`2`, sub type `8`) as in its own files.
+    let number = |name: &str| {
+        par.attr(PRESENTATION, name)
+            .and_then(|p| p.parse::<u32>().ok())
+    };
+    let preset = number("preset-id").map(|id| (id, number("preset-sub-type")));
+    if let (None, Some(s)) = (preset, par.attr(PRESENTATION, "preset-sub-type")) {
         direction = Some(direction_of(s));
     }
     Some(OdpAnim {
         shapes,
         paragraphs,
         class,
+        preset,
         effect,
         path,
         direction,
@@ -647,7 +679,9 @@ mod tests {
         for (e, d) in [
             ("wipe", Some("l")),
             ("wipe", Some("b")),
-            ("blinds", Some("vert")),
+            ("split", Some("vertIn")),
+            ("split", Some("horzOut")),
+            ("wheel", Some("4")),
             ("box", Some("in")),
             ("circle", None),
             ("plus", Some("in")),
@@ -656,5 +690,14 @@ mod tests {
             let (back, dir) = effect_of_filter(ty, sub, rev);
             assert_eq!((back, dir), (e, d));
         }
+        // Filters of other applications.
+        assert_eq!(
+            effect_of_filter("blindsWipe", "vertical", false),
+            ("blinds", Some("vert"))
+        );
+        assert_eq!(
+            effect_of_filter("barWipe", "leftToRight", true),
+            ("wipe", Some("r"))
+        );
     }
 }

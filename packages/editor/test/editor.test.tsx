@@ -868,14 +868,14 @@ describe('BlueDoc status bar, word count and split view (CORE-UI-007)', { timeou
     const p = await open();
     fireEvent.click(screen.getByTestId('status-words'));
     const dialog = await screen.findByTestId('word-count-dialog');
-    await waitFor(() => expect(screen.getByTestId('word-count-words').textContent).toBe('42'));
+    await waitFor(() => expect(screen.getByTestId('word-count-words').textContent).toBe('50'));
     expect(screen.getByTestId('word-count-pages').textContent).toBe('3');
     expect(screen.getByTestId('word-count-charsWithSpaces').textContent).toBe('241');
     expect(dialog.textContent).toContain('Paragraphs');
-    // Text boxes, footnotes and endnotes on request.
-    fireEvent.click(screen.getByTestId('word-count-notes'));
-    await waitFor(() => expect(screen.getByTestId('word-count-words').textContent).toBe('50'));
+    // Text boxes, footnotes and endnotes until it is turned off.
     expect(p.commands).toContainEqual({ cmd: 'wordCount', notes: true });
+    fireEvent.click(screen.getByTestId('word-count-notes'));
+    await waitFor(() => expect(screen.getByTestId('word-count-words').textContent).toBe('42'));
     fireEvent.click(screen.getByTestId('word-count-close'));
     await waitFor(() => expect(screen.queryByTestId('word-count-dialog')).toBeNull());
   });

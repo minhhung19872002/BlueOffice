@@ -532,6 +532,7 @@ name = "bo-binary"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "bo-crypto",
  "bo-encoding",
  "bo-model",
  "bo-opc",
@@ -568,6 +569,7 @@ dependencies = [
  "bo-sign",
  "bo-tabular",
  "bo-xlsx",
+ "chrono",
  "clap",
  "png",
  "quick-xml",
@@ -626,6 +628,7 @@ dependencies = [
  "bo-savefile",
  "bo-sign",
  "bo-winchrome",
+ "chrono",
  "rand 0.8.8",
  "serde",
  "serde_json",
@@ -1107,6 +1110,7 @@ version = "0.1.0"
 dependencies = [
  "rustybuzz",
  "serde",
+ "skrifa",
  "ttf-parser",
  "unicode-normalization",
  "unicode-segmentation",

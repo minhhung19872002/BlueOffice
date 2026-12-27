@@ -28,7 +28,7 @@ pub enum ClipKind {
         /// Relationships the copied shapes reference (pictures, media, charts).
         rels: Vec<ClipRel>,
         /// What the shapes do in the show.
-        timing: Timing,
+        timing: Box<Timing>,
         /// Box around the copied shapes (slide points).
         bounds: Rect,
     },

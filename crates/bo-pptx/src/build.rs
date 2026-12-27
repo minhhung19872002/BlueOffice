@@ -2429,7 +2429,7 @@ mod tests {
     /// has an id of its own and each slide stands on its master.
     #[test]
     fn slides_stand_on_their_own_master() {
-        let title = |size: i32| MasterSpec {
+        let title = |size: u32| MasterSpec {
             title: vec![LevelSpec {
                 run: RunSpec {
                     size: Some(size),

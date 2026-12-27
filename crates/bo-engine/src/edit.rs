@@ -3487,6 +3487,7 @@ impl crate::Engine {
             equation: s
                 .selected_equation()
                 .and_then(|(_, xml)| crate::equation::info(&xml, self.math_latex)),
+            structures: None,
             ruby: s.selected_ruby().map(|(_, r)| r),
             enclosed: None,
             control: s

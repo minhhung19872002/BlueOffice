@@ -1356,9 +1356,10 @@ pub(super) fn draw(
             };
             at([x_open, 0.0, z])
         };
-        // Names closer than a line of text are left out (measured: the second of three 10 pt apart).
+        // Names that stand close are left out. Measured on 40 surfaces of 8 to 12.5 pt letters: the
+        // reference app decides between 1.5 and 2 em, mostly as if at 1.75.
         let pitch = (foot(1).1 - foot(0).1).abs().max(1e-6);
-        let every = (auto_layout::line(font) / pitch).ceil().clamp(1.0, 1e6) as usize;
+        let every = (1.75 * font / pitch).ceil().clamp(1.0, 1e6) as usize;
         for (j, s) in ss.iter().enumerate().step_by(every) {
             let (x, y) = foot(j);
             let gap = 0.9 * font;

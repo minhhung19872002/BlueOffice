@@ -2973,9 +2973,9 @@ mod tests {
     fn older_kerning_table_comes_first() {
         let (mut fm, mut st) = fonts_and_style();
         st.kern = true;
-        assert!(glyph_advances(&mut fm, &st, st.face, "AV")[0].2 < -0.1);
+        assert!(super::glyph_advances(&mut fm, &st, st.face, "AV")[0].2 < -0.1);
         st.face = fm.resolve("Arial", false, false).expect("face");
-        let kern = glyph_advances(&mut fm, &st, st.face, "AVT\u{1ebf}");
+        let kern = super::glyph_advances(&mut fm, &st, st.face, "AVT\u{1ebf}");
         let expected = [-152.0 * 20.0 / 2048.0, 0.0, 0.0, 0.0];
         assert_eq!(kern.len(), 4);
         for ((_, _, k), e) in kern.iter().zip(expected) {

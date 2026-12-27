@@ -424,6 +424,7 @@ function pageSetupGroup(c: DocRibbonContext): RibbonGroup {
   return {
     id: 'pageSetup',
     compactNamed: true,
+    compactFirst: true,
     label: t('docRibbon.groups.pageSetup'),
     launcher: {
       id: 'layout.pageSetup',
@@ -461,7 +462,7 @@ function pageSetupGroup(c: DocRibbonContext): RibbonGroup {
       ),
       drop('layout.breaks', 'commands.layout.breaks', 'doc.breaks', [], {
         ...small,
-        compactAs: 'icon',
+        compactAs: 'narrowIcon',
         menuContent: (close) => <BreaksPanel close={close} run={(cmd) => void runFocus(cmd)} />,
       }),
       drop(
@@ -473,14 +474,18 @@ function pageSetupGroup(c: DocRibbonContext): RibbonGroup {
           suppress,
           apart(entry('layout.lineNumbers', 'docRibbon.lineNumbers.options')),
         ],
-        { ...small, ...enabled, compactAs: 'icon' },
+        { ...small, ...enabled, compactAs: 'narrowIcon' },
       ),
       drop(
         'layout.hyphenationMenu',
         'commands.layout.hyphenation',
         'doc.hyphenation',
-        [...hyphenation, apart(entry('layout.hyphenation', 'docRibbon.hyphenation.options'))],
-        { ...small, ...enabled, compactAs: 'icon' },
+        [
+          ...hyphenation,
+          entry('layout.manualHyphen', 'docRibbon.hyphenation.manual'),
+          apart(entry('layout.hyphenation', 'docRibbon.hyphenation.options')),
+        ],
+        { ...small, ...enabled, compactAs: 'narrowIcon' },
       ),
     ],
   };
@@ -629,7 +634,7 @@ export function arrangeGroup(c: DocRibbonContext, id: string, large: boolean): R
           entry('view.gridSettings', 'drawGrid.settings'),
         ],
         // Open without an object too: the alignments are grey then, the grid is not.
-        { ...small, compactAs: 'icon' },
+        { ...small, compactAs: 'narrowIcon' },
       ),
       drop(
         'arrange.groupMenu',
@@ -639,7 +644,7 @@ export function arrangeGroup(c: DocRibbonContext, id: string, large: boolean): R
           entry('arrange.group', 'commands.arrange.group', 'arrange.group'),
           entry('arrange.ungroup', 'commands.arrange.ungroup', 'arrange.ungroup'),
         ],
-        { ...small, compactAs: 'icon', enabled: canGroup },
+        { ...small, compactAs: 'narrowIcon', enabled: canGroup },
       ),
       drop(
         'picture.rotateMenu',
@@ -656,7 +661,7 @@ export function arrangeGroup(c: DocRibbonContext, id: string, large: boolean): R
             ),
           ),
         ],
-        { ...small, compactAs: 'icon', enabled: !!drawing && !state.edit?.format.groupTools },
+        { ...small, compactAs: 'narrowIcon', enabled: !!drawing && !state.edit?.format.groupTools },
       ),
     ],
   };
@@ -1018,6 +1023,7 @@ export function reviewTab(c: DocRibbonContext): RibbonTab {
       },
       {
         id: 'language',
+        collapseBelow: 1010,
         // Folds whole before the others lose their labels, as in desktop word processors.
         collapseFirst: true,
         label: t('ribbon.groups.language'),
@@ -1051,6 +1057,7 @@ export function reviewTab(c: DocRibbonContext): RibbonTab {
       {
         id: 'markup',
         keepLarge: true,
+        collapseBelow: 1010,
         label: t('docRibbon.groups.markup'),
         items: [
           control(
@@ -1206,6 +1213,8 @@ export function viewTab(c: DocRibbonContext): RibbonTab {
       },
       {
         id: 'show',
+        iconName: 'view.ruler',
+        collapseBelow: 1010,
         label: t('ribbon.groups.show'),
         items: [
           check('view.ruler', 'commands.view.ruler'),
@@ -1216,6 +1225,7 @@ export function viewTab(c: DocRibbonContext): RibbonTab {
       {
         id: 'zoom',
         keepLarge: true,
+        collapseBelow: 900,
         label: t('ribbon.groups.zoom'),
         items: [
           big('view.zoomDialog', 'ribbon.groups.zoom', 'doc.zoom'),
@@ -1228,6 +1238,7 @@ export function viewTab(c: DocRibbonContext): RibbonTab {
       {
         id: 'window',
         keepLarge: true,
+        collapseBelow: 900,
         label: t('ribbon.groups.window'),
         items: [
           named('window.new', 'commands.window.new', 'slide.windowNew'),

@@ -1,12 +1,11 @@
 import { useTranslation } from '@blueoffice/i18n';
-import type { MergeState } from '@blueoffice/platform';
+import type { MergeKind, MergeState } from '@blueoffice/platform';
 import { useState } from 'react';
 import styles from './Editor.module.css';
 import type { BackstageCommandAccess } from './FileBackstage';
 
 /** What the merge makes (step 1); envelopes and labels open their own dialogs. */
-const DOC_TYPES = ['letters', 'email', 'envelopes', 'labels', 'directory'] as const;
-type DocType = (typeof DOC_TYPES)[number];
+const DOC_TYPES: MergeKind[] = ['letters', 'email', 'envelopes', 'labels', 'directory'];
 
 /** Steps of the wizard, in order. */
 export const WIZARD_STEPS = ['type', 'recipients', 'write', 'preview', 'complete'] as const;
@@ -14,7 +13,12 @@ export const WIZARD_STEPS = ['type', 'recipients', 'write', 'preview', 'complete
 /** Commands each step offers (run as from the Mailings tab). */
 const STEP_COMMANDS: Record<(typeof WIZARD_STEPS)[number], string[]> = {
   type: [],
-  recipients: ['mailings.selectRecipients', 'mailings.editRecipients', 'mailings.fromServer'],
+  recipients: [
+    'mailings.newList',
+    'mailings.selectRecipients',
+    'mailings.editRecipients',
+    'mailings.fromServer',
+  ],
   write: [
     'mailings.addressBlock',
     'mailings.greetingLine',
@@ -29,6 +33,7 @@ const STEP_COMMANDS: Record<(typeof WIZARD_STEPS)[number], string[]> = {
   ],
   complete: [
     'mailings.finishDocument',
+    'mailings.finishPrint',
     'mailings.finishPdfs',
     'mailings.finishEmail',
     'mailings.mergePdf',
@@ -42,14 +47,17 @@ const STEP_COMMANDS: Record<(typeof WIZARD_STEPS)[number], string[]> = {
  */
 export function MergeWizardPane({
   merge,
+  kind,
   commands,
 }: {
   merge: MergeState | null;
+  /** What the document is so far. */
+  kind?: MergeKind;
   commands: BackstageCommandAccess;
 }) {
   const { t } = useTranslation();
   const [step, setStep] = useState(0);
-  const [docType, setDocType] = useState<DocType>('letters');
+  const docType = kind ?? 'letters';
   const id = WIZARD_STEPS[step] ?? 'type';
   const last = WIZARD_STEPS.length - 1;
   const button = (cmd: string) =>
@@ -78,7 +86,7 @@ export function MergeWizardPane({
                 name="merge-wizard-type"
                 value={d}
                 checked={docType === d}
-                onChange={() => setDocType(d)}
+                onChange={() => commands.run(`mailings.kind.${d}`)}
               />
               {t(`mergeWizard.types.${d}`)}
             </label>
@@ -100,9 +108,6 @@ export function MergeWizardPane({
         </p>
       )}
       <p className={styles.hint}>{t(`mergeWizard.help.${id}`)}</p>
-      {id === 'type' && (docType === 'envelopes' || docType === 'labels') && (
-        <div className={styles.mergeWizardCommands}>{button(`mailings.${docType}`)}</div>
-      )}
       {id === 'preview' && merge && merge.preview === null && (
         <div className={styles.mergeWizardCommands}>{button('mailings.preview')}</div>
       )}

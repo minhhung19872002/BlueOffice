@@ -510,12 +510,13 @@ fn parse_effect(ctn: &XmlElement) -> Option<Animation> {
         if f.starts_with("fade") {
             (AnimEffect::Fade, None)
         } else if let Some(d) = f.strip_prefix("wipe(") {
-            // wipe(down) reveals from the top, etc.
+            // wipe(down) starts at the bottom edge (measured: "From Bottom" writes it, and so it
+            // plays), etc.
             let dir = match d.trim_end_matches(')') {
-                "down" => "t",
-                "up" => "b",
-                "right" => "l",
-                _ => "r",
+                "up" => "t",
+                "left" => "l",
+                "right" => "r",
+                _ => "b",
             };
             (AnimEffect::Wipe, Some(dir.to_owned()))
         } else {
@@ -1451,10 +1452,10 @@ fn effect_node(ids: &mut Ids, a: &Animation) -> XmlElement {
         )),
         AnimEffect::Wipe => {
             let f = match dir {
-                "t" => "wipe(down)",
-                "b" => "wipe(up)",
-                "l" => "wipe(right)",
-                _ => "wipe(left)",
+                "t" => "wipe(up)",
+                "l" => "wipe(left)",
+                "r" => "wipe(right)",
+                _ => "wipe(down)",
             };
             behaviours.push(anim_effect(
                 ids,
@@ -2233,6 +2234,31 @@ mod tests {
         let w = write_transition(&edited);
         let back = parse_transition(&w.xml, w.key).unwrap();
         assert!(same_transition(&back, &edited));
+    }
+
+    #[test]
+    fn a_wipe_starts_at_the_side_it_names() {
+        for (dir, filter) in [
+            ("t", "wipe(up)"),
+            ("l", "wipe(left)"),
+            ("r", "wipe(right)"),
+            ("b", "wipe(down)"),
+        ] {
+            let t = Timing {
+                animations: vec![anim(AnimEffect::Wipe, Some(dir), AnimTrigger::OnClick)],
+                ..Timing::default()
+            };
+            let x = write_timing(&t).unwrap();
+            let mut xml = String::new();
+            bo_drawingml::dom::write_element(&x.xml, &mut xml);
+            assert!(
+                xml.contains(&format!("filter=\"{filter}\"")),
+                "{dir}: {xml}"
+            );
+            let back = parse_timing(&x.xml, x.key);
+            assert_eq!(back.animations[0].effect, AnimEffect::Wipe);
+            assert_eq!(back.animations[0].direction.as_deref(), Some(dir));
+        }
     }
 
     #[test]

@@ -1,2 +1,3 @@
+linux: test -p bo-engine -p bo-sheet -p bo-formula -p bo-math -p bo-cli -p bo-drawingml -p bo-docx -p bo-pptx -p bo-raster -p bo-pdf -p bo-xlsx -p bo-render --no-fail-fast
+linux: build -p bo-wasm --target wasm32-unknown-unknown --release
 windows: clippy -p bo-desktop -p bo-cli -p bo-engine -p bo-sheet -p bo-formula -p bo-math -p bo-drawingml -p bo-docx -p bo-xlsx -p bo-render --all-targets --keep-going -- -D warnings
-web: e2e file-backstage.spec.ts sheet-group-insert.spec.ts sheet-file-pages.spec.ts a11y.spec.ts a11y-keyboard.spec.ts office-behaviour-sheet-format.spec.ts sheet-slicer.spec.ts slide-feel.spec.ts sheet-autosum.spec.ts sheet-outline-tools.spec.ts equation-tab.spec.ts equation.spec.ts slide-equation.spec.ts equation-inline.spec.ts ink-to-shape.spec.ts sheet-array-links.spec.ts sheet.spec.ts sheet-whatif.spec.ts --no-deps --project=chromium

@@ -89,6 +89,8 @@ describe('drawing objects on the page', () => {
     mouse('drag', 70, 25);
     mouse('up', 75, 35);
     await c.idle();
+    // The other objects of the page are asked for as the drag begins.
+    expect(sent.shift()).toEqual({ cmd: 'docObjects' });
     expect(sent).toEqual([
       { cmd: 'historyLen' },
       { cmd: 'setDrawingFrame', para: 0, at: 4, dx: 10, dy: 20 },

@@ -41,6 +41,7 @@ export function mailParts(href: string): { to: string; subject: string } | null 
 export function LinkDialog({
   current,
   extra,
+  ofObject = false,
   query,
   run,
   onClose,
@@ -49,6 +50,8 @@ export function LinkDialog({
   current?: string;
   /** Its screen tip and target frame. */
   extra?: { tip?: string; frame?: string };
+  /** The link of a picture or shape: there is no text to display. */
+  ofObject?: boolean;
   query: Query;
   run: (cmd: EditCommand) => void;
   onClose: () => void;
@@ -135,7 +138,8 @@ export function LinkDialog({
               <input
                 data-testid="doc-link-display"
                 value={display}
-                placeholder={t('docLink.displayPlaceholder')}
+                placeholder={t(ofObject ? 'docLink.ofObject' : 'docLink.displayPlaceholder')}
+                disabled={ofObject}
                 onChange={(e) => setDisplay(e.target.value)}
               />
             </DialogField>

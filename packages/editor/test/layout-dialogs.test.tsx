@@ -12,6 +12,7 @@ import {
   HyphenationDialog,
   isEqual,
   LineNumbersDialog,
+  ManualHyphenDialog,
   lineNumberingCommand,
   presetOf,
   TextDirectionDialog,
@@ -197,5 +198,42 @@ describe('DropCapDialog', () => {
     fireEvent.click(screen.getByTestId('drop-cap-ok'));
     await waitFor(() => expect(e.sent).toHaveLength(1));
     expect(e.sent[0]).toEqual({ cmd: 'setDropCap', dropCap: null });
+  });
+});
+
+describe('manual hyphenation', () => {
+  it('asks about each word and puts an optional hyphen where the user says', async () => {
+    const { run, sent } = engine();
+    const asked: unknown[] = [];
+    const words = [
+      { start: { p: 0, o: 10 }, word: 'international', points: [2, 5, 8], point: 5 },
+      { start: { p: 1, o: 4 }, word: 'example', points: [2, 4], point: 4 },
+      null,
+    ];
+    const query = async (c: EditCommand) => {
+      asked.push(c.cmd === 'hyphenCandidate' ? c.from : c.cmd);
+      return { hyphenCandidate: words[asked.length - 1] } as EditResult;
+    };
+    wrap(<ManualHyphenDialog run={run} query={query} onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Break after “in”' }));
+    fireEvent.click(screen.getByTestId('manual-hyphen-yes'));
+    await waitFor(() =>
+      expect(screen.getByTestId('manual-hyphen-word').textContent).toBe('ex-am-ple'),
+    );
+    fireEvent.click(screen.getByTestId('manual-hyphen-no'));
+    expect((await screen.findByRole('status')).textContent).toBe('Hyphenation is complete.');
+    // After the word and its new hyphen (two bytes); after the word left whole.
+    expect(asked).toEqual([
+      { p: 0, o: 0 },
+      { p: 0, o: 25 },
+      { p: 1, o: 11 },
+    ]);
+    expect(sent.filter((c) => c.cmd === 'insertText')).toEqual([
+      { cmd: 'insertText', text: '\u00AD' },
+    ]);
+    expect(sent).toContainEqual({
+      cmd: 'setSelection',
+      selection: { anchor: { p: 0, o: 12 }, focus: { p: 0, o: 12 } },
+    });
   });
 });

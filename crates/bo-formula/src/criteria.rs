@@ -32,29 +32,50 @@ enum Operand {
 pub struct Criterion {
     op: Op,
     operand: Operand,
+    /// The pattern of a text operand.
+    pattern: Vec<Pat>,
 }
 
 impl Criterion {
+    fn new(op: Op, operand: Operand) -> Criterion {
+        let pattern = match &operand {
+            Operand::Text(p) => compile(p),
+            _ => Vec::new(),
+        };
+        Criterion {
+            op,
+            operand,
+            pattern,
+        }
+    }
+
+    /// The value whose exact equals are all that satisfies the criterion, if there is one
+    /// (see [`crate::ExactIndex`]).
+    pub(crate) fn exact(&self) -> Option<Value> {
+        if self.op != Op::Eq {
+            return None;
+        }
+        match &self.operand {
+            Operand::Number(n) => Some(Value::Number(*n)),
+            Operand::Bool(b) => Some(Value::Bool(*b)),
+            // The index puts a final sigma in lower case its own way.
+            Operand::Text(p)
+                if !p.is_empty() && !has_wildcards(p) && !p.contains(['Σ', 'σ', 'ς']) =>
+            {
+                Some(Value::Text(p.clone()))
+            }
+            _ => None,
+        }
+    }
+
     /// Build a criterion from a criteria argument value.
     pub fn parse(v: &Value, system: DateSystem) -> Criterion {
         match v.first() {
-            Value::Number(n) => Criterion {
-                op: Op::Eq,
-                operand: Operand::Number(*n),
-            },
-            Value::Bool(b) => Criterion {
-                op: Op::Eq,
-                operand: Operand::Bool(*b),
-            },
-            Value::Error(e) => Criterion {
-                op: Op::Eq,
-                operand: Operand::Error(*e),
-            },
+            Value::Number(n) => Criterion::new(Op::Eq, Operand::Number(*n)),
+            Value::Bool(b) => Criterion::new(Op::Eq, Operand::Bool(*b)),
+            Value::Error(e) => Criterion::new(Op::Eq, Operand::Error(*e)),
             Value::Text(s) => Self::parse_text(s, system),
-            _ => Criterion {
-                op: Op::Eq,
-                operand: Operand::Text(String::new()),
-            },
+            _ => Criterion::new(Op::Eq, Operand::Text(String::new())),
         }
     }
 
@@ -93,7 +114,7 @@ impl Criterion {
         } else {
             Operand::Text(rest.to_owned())
         };
-        Criterion { op, operand }
+        Criterion::new(op, operand)
     }
 
     /// Whether a cell value satisfies the criterion.
@@ -104,7 +125,7 @@ impl Criterion {
                 (Operand::Number(a), Value::Number(b)) => num_eq(*a, *b),
                 (Operand::Bool(a), Value::Bool(b)) => a == b,
                 (Operand::Error(a), Value::Error(b)) => a == b,
-                (Operand::Text(p), Value::Text(t)) => wildcard_match(p, t),
+                (Operand::Text(_), Value::Text(t)) => matches_pattern(&self.pattern, t),
                 (Operand::Text(p), Value::Empty) => p.is_empty(),
                 _ => false,
             }
@@ -141,7 +162,7 @@ pub fn has_wildcards(p: &str) -> bool {
     p.contains(['*', '?', '~'])
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Pat {
     Char(char),
     Any,
@@ -167,33 +188,39 @@ fn compile(p: &str) -> Vec<Pat> {
 
 /// Case-insensitive match of `text` against a pattern with `*`, `?` and `~` escapes.
 pub fn wildcard_match(pattern: &str, text: &str) -> bool {
-    let p = compile(pattern);
-    let t: Vec<char> = text.chars().flat_map(char::to_lowercase).collect();
-    let (mut pi, mut ti) = (0usize, 0usize);
-    let mut star: Option<(usize, usize)> = None;
-    while ti < t.len() {
+    matches_pattern(&compile(pattern), text)
+}
+
+/// [`wildcard_match`] with a pattern ready made.
+fn matches_pattern(p: &[Pat], text: &str) -> bool {
+    let mut t = text.chars().flat_map(char::to_lowercase);
+    let mut pi = 0usize;
+    // The last `*` and the text it does not cover yet.
+    let mut star = None;
+    loop {
+        let mut rest = t.clone();
+        let Some(next) = rest.next() else {
+            break;
+        };
         match p.get(pi) {
             Some(Pat::Star) => {
-                star = Some((pi, ti));
+                star = Some((pi, t.clone()));
                 pi += 1;
+                continue;
             }
-            Some(Pat::Any) => {
-                pi += 1;
-                ti += 1;
+            Some(Pat::Any) => pi += 1,
+            Some(Pat::Char(c)) if *c == next => pi += 1,
+            _ => {
+                let Some((sp, mut from)) = star.take() else {
+                    return false;
+                };
+                from.next();
+                pi = sp + 1;
+                rest = from.clone();
+                star = Some((sp, from));
             }
-            Some(Pat::Char(c)) if *c == t[ti] => {
-                pi += 1;
-                ti += 1;
-            }
-            _ => match star {
-                Some((sp, st)) => {
-                    pi = sp + 1;
-                    ti = st + 1;
-                    star = Some((sp, st + 1));
-                }
-                None => return false,
-            },
         }
+        t = rest;
     }
     p[pi..].iter().all(|x| *x == Pat::Star)
 }

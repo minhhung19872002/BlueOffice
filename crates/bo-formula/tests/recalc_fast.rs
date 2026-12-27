@@ -104,3 +104,72 @@ fn far_apart_cells_and_structural_changes() {
     wb.recalculate();
     assert_eq!(wb.value(0, 0, 0), num(20.0));
 }
+
+/// ECMA-376 Part 1, §18.17.7 COUNTIF, SUMIF, SUMIFS: the first search of a range compares cell by
+/// cell, the later ones of the same pass use an index. All give the same.
+#[test]
+fn repeated_criteria_on_one_range() {
+    const ROWS: u32 = 600;
+    let criteria: [(&str, fn(u32) -> bool); 7] = [
+        ("\"HUE\"", |r| r % 6 == 0 || r % 6 == 1),
+        ("\"h*\"", |r| r % 6 == 0 || r % 6 == 1 || r % 6 == 2),
+        ("5", |r| r % 6 == 3),
+        ("\"5\"", |r| r % 6 == 3),
+        ("TRUE", |r| r % 6 == 4),
+        ("\"\"", |r| r % 6 == 5),
+        ("\"<>hue\"", |r| r % 6 > 1),
+    ];
+    let mut wb = Workbook::new();
+    let s = wb.add_sheet("S");
+    for r in 0..ROWS {
+        match r % 6 {
+            0 => wb.set_value(s, r, 0, "Hue"),
+            1 => wb.set_value(s, r, 0, "hue"),
+            2 => wb.set_value(s, r, 0, "Hanoi"),
+            3 => wb.set_value(s, r, 0, 5.0),
+            4 => wb.set_value(s, r, 0, true),
+            _ => {}
+        }
+        wb.set_value(s, r, 1, f64::from(r));
+        wb.set_value(s, r, 2, f64::from(r % 2));
+    }
+    // Formulas of every kind twice, so that each criterion meets the index.
+    for (i, (c, _)) in criteria.iter().enumerate() {
+        for twice in 0..2 {
+            let row = 2 * i as u32 + twice;
+            for (col, f) in [
+                format!("COUNTIF($A$1:$A$600,{c})"),
+                format!("SUMIF($A$1:$A$600,{c},$B$1:$B$600)"),
+                format!("SUMIFS($B$1:$B$600,$C$1:$C$600,1,$A$1:$A$600,{c})"),
+            ]
+            .iter()
+            .enumerate()
+            {
+                wb.set_formula(s, row, 5 + col as u32, f).unwrap();
+            }
+        }
+    }
+    let check = |wb: &Workbook, last: f64| {
+        for (i, (c, fits)) in criteria.iter().enumerate() {
+            let rows: Vec<u32> = (0..ROWS).filter(|r| fits(*r)).collect();
+            let value = |r: &u32| if *r == 599 { last } else { f64::from(*r) };
+            let expected = [
+                rows.len() as f64,
+                rows.iter().map(value).sum(),
+                rows.iter().filter(|r| **r % 2 == 1).map(value).sum(),
+            ];
+            for twice in 0..2 {
+                for (col, e) in expected.iter().enumerate() {
+                    let got = wb.value(s, 2 * i as u32 + twice, 5 + col as u32);
+                    assert_eq!(got, Value::Number(*e), "{c}, formula {col}");
+                }
+            }
+        }
+    };
+    wb.recalculate();
+    check(&wb, 599.0);
+    // The index does not outlive the pass.
+    wb.set_value(s, 599, 1, 1000.0);
+    wb.recalculate();
+    check(&wb, 1000.0);
+}

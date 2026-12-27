@@ -2,7 +2,7 @@
 
 use std::f64::consts::PI;
 
-use super::math::{ifs_mask, paired_numbers, resized_range};
+use super::math::{ifs_matches, ifs_target, ifs_values, numbers_at, paired_numbers};
 use super::{cell_count, f, flatten, gather, num, numbers, opt_num, s, FnSpec, Gather, VAR};
 use crate::eval::{Ctx, R};
 use crate::value::{num_eq, text_to_number, ErrorKind, Value};
@@ -192,32 +192,15 @@ fn averagea(ctx: &mut Ctx, args: &[Value]) -> R {
     num(mean(&gather(ctx, args, A_MODE)?)?)
 }
 
-fn masked_numbers(values: &[Value], mask: &[bool]) -> Vec<f64> {
-    values
-        .iter()
-        .zip(mask)
-        .filter_map(|(v, m)| match (v, m) {
-            (Value::Number(n), true) => Some(*n),
-            _ => None,
-        })
-        .collect()
-}
-
 fn averageif(ctx: &mut Ctx, args: &[Value]) -> R {
-    let (mask, _) = ifs_mask(ctx, &args[..2])?;
-    let target = match args.get(2) {
-        Some(v) if !matches!(v, Value::Empty) => resized_range(ctx, &args[0], v)?,
-        _ => flatten(ctx, &args[0])?,
-    };
-    num(mean(&masked_numbers(&target, &mask))?)
+    let (at, _) = ifs_matches(ctx, &args[..2])?;
+    let values = ifs_target(ctx, args)?;
+    num(mean(&numbers_at(&values, &at))?)
 }
 
 fn averageifs(ctx: &mut Ctx, args: &[Value]) -> R {
-    let (mask, shp) = ifs_mask(ctx, &args[1..])?;
-    if super::shape(ctx, &args[0]) != shp {
-        return Err(ErrorKind::Value);
-    }
-    num(mean(&masked_numbers(&flatten(ctx, &args[0])?, &mask))?)
+    let (values, at) = ifs_values(ctx, args)?;
+    num(mean(&numbers_at(&values, &at))?)
 }
 
 fn count(ctx: &mut Ctx, args: &[Value]) -> R {
@@ -257,8 +240,8 @@ fn countblank(ctx: &mut Ctx, args: &[Value]) -> R {
 }
 
 fn countif(ctx: &mut Ctx, args: &[Value]) -> R {
-    let (mask, _) = ifs_mask(ctx, args)?;
-    Ok(Value::Number(mask.iter().filter(|m| **m).count() as f64))
+    let (at, _) = ifs_matches(ctx, args)?;
+    Ok(Value::Number(at.len() as f64))
 }
 
 fn countifs(ctx: &mut Ctx, args: &[Value]) -> R {
@@ -297,14 +280,8 @@ fn mina(ctx: &mut Ctx, args: &[Value]) -> R {
 }
 
 fn extreme_ifs(ctx: &Ctx, args: &[Value], largest: bool) -> R {
-    let (mask, shp) = ifs_mask(ctx, &args[1..])?;
-    if super::shape(ctx, &args[0]) != shp {
-        return Err(ErrorKind::Value);
-    }
-    num(extreme(
-        &masked_numbers(&flatten(ctx, &args[0])?, &mask),
-        largest,
-    ))
+    let (values, at) = ifs_values(ctx, args)?;
+    num(extreme(&numbers_at(&values, &at), largest))
 }
 
 fn maxifs(ctx: &mut Ctx, args: &[Value]) -> R {

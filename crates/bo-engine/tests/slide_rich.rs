@@ -855,7 +855,7 @@ fn table_cells_rows_columns_merge_fill_and_style() {
         r#"{"cmd":"insertTable","rows":3,"cols":3,"rect":{"x":100,"y":100,"w":300,"h":90}}"#,
     );
     let id = r.selection[0].id;
-    // The built-in style is written to the deck's table styles part.
+    // Its style is written to the deck's table styles part.
     let styles = e
         .presentation()
         .unwrap()
@@ -863,7 +863,7 @@ fn table_cells_rows_columns_merge_fill_and_style() {
         .map(|d| String::from_utf8_lossy(d).into_owned())
         .unwrap();
     assert!(
-        styles.contains(bo_pptx::table_style::BUILTIN_IDS[0]),
+        styles.contains(bo_pptx::table_presets::MEDIUM_2_ACCENT_1),
         "{styles}"
     );
     // Click a cell and type.

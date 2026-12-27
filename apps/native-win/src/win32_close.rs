@@ -8,8 +8,9 @@ use windows::Win32::System::Shutdown::{ShutdownBlockReasonCreate, ShutdownBlockR
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, MessageBoxW, SetDlgItemTextW, SetWindowsHookExW, UnhookWindowsHookEx,
-    HCBT_ACTIVATE, IDCANCEL, IDNO, IDYES, MB_DEFBUTTON1, MB_ICONERROR, MB_ICONWARNING, MB_OK,
-    MB_YESNOCANCEL, MESSAGEBOX_STYLE, WH_CBT,
+    HCBT_ACTIVATE, IDCANCEL, IDNO, IDOK, IDYES, MB_DEFBUTTON1, MB_DEFBUTTON2, MB_ICONERROR,
+    MB_ICONWARNING, MB_OK, MB_OKCANCEL, MB_YESNOCANCEL, MESSAGEBOX_RESULT, MESSAGEBOX_STYLE,
+    WH_CBT,
 };
 
 /// The answer to "save the changes?".
@@ -65,7 +66,9 @@ unsafe extern "system" fn name_buttons(code: i32, wparam: WPARAM, lparam: LPARAM
     if code == HCBT_ACTIVATE as i32 {
         if let Some(texts) = BUTTONS.with(|b| b.borrow_mut().take()) {
             let dialog = HWND(wparam.0 as *mut _);
-            for (id, text) in [IDYES, IDNO, IDCANCEL].iter().zip(&texts) {
+            // OK stands for the first button where there are only two; ids a box lacks do nothing.
+            let texts = texts.iter().chain(&texts[..1]);
+            for (id, text) in [IDYES, IDNO, IDCANCEL, IDOK].iter().zip(texts) {
                 // SAFETY: the text is NUL-terminated and outlives the call; `dialog` is the
                 // window being activated on this thread.
                 unsafe {
@@ -88,6 +91,20 @@ pub fn ask(owner: isize, app: PCWSTR, q: &Question) -> Leave {
         Ok("cancel") => return Leave::Cancel,
         _ => {}
     }
+    match question(owner, app, q, MB_YESNOCANCEL | MB_DEFBUTTON1) {
+        IDYES => Leave::Save,
+        IDNO => Leave::Discard,
+        _ => Leave::Cancel,
+    }
+}
+
+/// Shows `q` as a warning with the button set `buttons`, named by its texts.
+fn question(
+    owner: isize,
+    app: PCWSTR,
+    q: &Question,
+    buttons: MESSAGEBOX_STYLE,
+) -> MESSAGEBOX_RESULT {
     BUTTONS.with(|b| *b.borrow_mut() = Some([0, 1, 2].map(|i| wide(&q.buttons[i]))));
     let text = wide(&q.text);
     // SAFETY: the strings are NUL-terminated and outlive the call; the hook is for this thread
@@ -98,7 +115,7 @@ pub fn ask(owner: isize, app: PCWSTR, q: &Question) -> Leave {
             owner_of(owner),
             PCWSTR(text.as_ptr()),
             app,
-            MB_YESNOCANCEL | MB_ICONWARNING | MB_DEFBUTTON1,
+            buttons | MB_ICONWARNING,
         );
         if let Ok(h) = hook {
             let _ = UnhookWindowsHookEx(h);
@@ -106,11 +123,33 @@ pub fn ask(owner: isize, app: PCWSTR, q: &Question) -> Leave {
         r
     };
     BUTTONS.with(|b| *b.borrow_mut() = None);
-    match answer {
-        IDYES => Leave::Save,
-        IDNO => Leave::Discard,
-        _ => Leave::Cancel,
+    answer
+}
+
+/// Asks whether to save a copy that leaves out the things named by the text keys `lost`; true
+/// without asking when there are none.
+#[allow(dead_code)] // BlueSheet only.
+pub fn accept_losses(owner: isize, app: PCWSTR, strings: &Strings, lost: &[String]) -> bool {
+    if lost.is_empty() {
+        return true;
     }
+    let mut text = format!("{}\n", strings.get("odfLost.prompt"));
+    for key in lost {
+        text.push_str("\n\u{2022} ");
+        text.push_str(strings.get(key));
+    }
+    text.push_str("\n\n");
+    text.push_str(strings.get("odfLost.detail"));
+    let q = Question {
+        text,
+        buttons: ["save", "cancel", "cancel"].map(|k| strings.get(&format!("odfLost.{k}")).into()),
+    };
+    // A scripted check has nobody to answer.
+    if let Ok(answer) = std::env::var("BLUEOFFICE_CLOSE") {
+        eprintln!("{}", q.text);
+        return answer != "cancel";
+    }
+    question(owner, app, &q, MB_OKCANCEL | MB_DEFBUTTON2) == IDOK
 }
 
 /// Tells about a file that was not saved (`error`), or saved but not as a whole.

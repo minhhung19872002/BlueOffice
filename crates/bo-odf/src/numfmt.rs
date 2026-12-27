@@ -24,6 +24,7 @@ enum Tok {
     Second(usize, bool, usize),
     AmPm,
     Number(NumPart),
+    Fraction(FracPart),
     Percent,
     TextAt,
 }
@@ -75,6 +76,57 @@ struct NumPart {
     decimals: usize,
     min_decimals: usize,
     exponent: Option<usize>,
+}
+
+/// A number shown as a fraction (§18.8.31 `# ?/?`, `?/?`, `# ?/8`).
+#[derive(Debug, Clone, PartialEq)]
+struct FracPart {
+    /// Zeros of the whole number; `None` shows the fraction only.
+    int_zeros: Option<usize>,
+    numerator: usize,
+    denominator: usize,
+    /// A denominator that does not change.
+    fixed: Option<u32>,
+}
+
+/// The fraction at the start of `chars` and its length.
+fn fraction(chars: &[char]) -> Option<(FracPart, usize)> {
+    let digits = |i: usize| {
+        chars[i..]
+            .iter()
+            .take_while(|c| matches!(c, '0' | '#' | '?'))
+            .count()
+    };
+    let (mut at, mut numerator, mut int_zeros) = (0, digits(0), None);
+    if numerator > 0 && chars.get(numerator) == Some(&' ') {
+        int_zeros = Some(chars[..numerator].iter().filter(|c| **c == '0').count());
+        at = numerator + 1;
+        numerator = digits(at);
+    }
+    at += numerator;
+    if numerator == 0 || chars.get(at) != Some(&'/') {
+        return None;
+    }
+    at += 1;
+    let value: String = (chars[at..].iter())
+        .take_while(|c| c.is_ascii_digit())
+        .take(5)
+        .collect();
+    let fixed = value.parse().ok().filter(|v| *v > 0);
+    let denominator = if fixed.is_some() {
+        value.len()
+    } else {
+        digits(at)
+    };
+    (denominator > 0).then_some((
+        FracPart {
+            int_zeros,
+            numerator,
+            denominator,
+            fixed,
+        },
+        at + denominator,
+    ))
 }
 
 /// The sections of `code`, split at `;` outside quotes and brackets.
@@ -258,6 +310,12 @@ fn tokenize(code: &str) -> Vec<Tok> {
                     ..NumPart::default()
                 }));
                 i += 7;
+            }
+            '0' | '#' | '?' if fraction(&chars[i..]).is_some() => {
+                if let Some((part, n)) = fraction(&chars[i..]) {
+                    toks.push(Tok::Fraction(part));
+                    i += n;
+                }
             }
             '0' | '#' | '?' | '.' | ',' if starts_number(&chars, i) => {
                 let mut part = NumPart::default();
@@ -458,7 +516,7 @@ fn write_section(
                     out.push_str("/>");
                 }
                 Tok::AmPm => out.push_str("<number:am-pm/>"),
-                Tok::Number(_) | Tok::Percent | Tok::TextAt => {}
+                Tok::Number(_) | Tok::Fraction(_) | Tok::Percent | Tok::TextAt => {}
             }
         }
         out.push_str(&tail);
@@ -498,7 +556,9 @@ fn write_section(
     out.push_str(&format!(r#"<number:{el} style:name="{name}">"#));
     out.push_str(&head);
     // §16.29.2: at most one text before and one after the number.
-    let at = toks.iter().position(|t| matches!(t, Tok::Number(_)));
+    let at = toks
+        .iter()
+        .position(|t| matches!(t, Tok::Number(_) | Tok::Fraction(_)));
     let piece = |range: &[Tok]| {
         range
             .iter()
@@ -556,6 +616,21 @@ fn write_section(
         }
         out.push_str("/>");
     }
+    // §16.29.6 number:fraction.
+    if let Some(Tok::Fraction(f)) = at.map(|k| &toks[k]) {
+        out.push_str("<number:fraction");
+        if let Some(k) = f.int_zeros {
+            out.push_str(&format!(r#" number:min-integer-digits="{k}""#));
+        }
+        out.push_str(&format!(
+            r#" number:min-numerator-digits="{}""#,
+            f.numerator
+        ));
+        out.push_str(&match f.fixed {
+            Some(v) => format!(r#" number:denominator-value="{v}"/>"#),
+            None => format!(r#" number:min-denominator-digits="{}"/>"#, f.denominator),
+        });
+    }
     around(out, after);
     out.push_str(&tail);
     out.push_str(&format!("</number:{el}>"));
@@ -572,8 +647,9 @@ fn plain(c: char) -> bool {
     " $-+/():!^&'~{}<>=,.".contains(c)
 }
 
-/// `s` as literal text of a format code.
-fn literal(s: &str, percent_unquoted: bool) -> String {
+/// `s` as literal text of a format code; `number`: beside digits, where `/`, `,` and `.` mean
+/// something of their own.
+fn literal(s: &str, percent_unquoted: bool, number: bool) -> String {
     let mut out = String::new();
     let mut quoted = String::new();
     let flush = |out: &mut String, q: &mut String| {
@@ -585,7 +661,8 @@ fn literal(s: &str, percent_unquoted: bool) -> String {
         }
     };
     for c in s.chars() {
-        if plain(c) || (percent_unquoted && c == '%') {
+        let special = number && matches!(c, '/' | ',' | '.');
+        if (plain(c) && !special) || (percent_unquoted && c == '%') {
             flush(&mut out, &mut quoted);
             out.push(c);
         } else if c == '"' {
@@ -646,6 +723,7 @@ fn digits(e: &Element) -> String {
 pub(crate) fn read_number_style(st: &Element) -> Option<String> {
     let kind = st.name.as_str();
     let percent = kind == "percentage-style";
+    let number = !matches!(kind, "date-style" | "time-style");
     let elapsed = st.attr(NUMBER, "truncate-on-overflow") == Some("false");
     let mut code = String::new();
     for e in st.elements() {
@@ -653,7 +731,7 @@ pub(crate) fn read_number_style(st: &Element) -> Option<String> {
             continue;
         }
         match e.name.as_str() {
-            "text" => code.push_str(&literal(&raw_text(e), percent)),
+            "text" => code.push_str(&literal(&raw_text(e), percent, number)),
             "currency-symbol" => {
                 let symbol = raw_text(e);
                 let locale = (e.attr(NUMBER, "language"), e.attr(NUMBER, "country"));
@@ -664,7 +742,7 @@ pub(crate) fn read_number_style(st: &Element) -> Option<String> {
                     Some((id, ..)) if !symbol.is_empty() && !symbol.contains(['[', ']']) => {
                         code.push_str(&format!("[${symbol}-{id:X}]"));
                     }
-                    _ => code.push_str(&literal(&symbol, false)),
+                    _ => code.push_str(&literal(&symbol, false, number)),
                 }
             }
             "number" => code.push_str(&digits(e)),
@@ -675,11 +753,18 @@ pub(crate) fn read_number_style(st: &Element) -> Option<String> {
                 code.push_str(&"0".repeat(x));
             }
             "fraction" => {
-                let n = attr_n(e, "min-denominator-digits").unwrap_or(1).clamp(1, 5);
-                code.push_str("# ");
-                code.push_str(&"?".repeat(n));
+                let marks = |name| "?".repeat(attr_n(e, name).unwrap_or(1).clamp(1, 5));
+                match attr_n(e, "min-integer-digits") {
+                    Some(0) => code.push_str("# "),
+                    Some(k) => code.push_str(&format!("{} ", "0".repeat(k.min(30)))),
+                    None => {}
+                }
+                code.push_str(&marks("min-numerator-digits"));
                 code.push('/');
-                code.push_str(&"?".repeat(n));
+                match attr_n(e, "denominator-value").filter(|v| (1..100_000).contains(v)) {
+                    Some(v) => code.push_str(&v.to_string()),
+                    None => code.push_str(&marks("min-denominator-digits")),
+                }
             }
             "text-content" => code.push('@'),
             "year" => code.push_str(if is_long(e) { "yyyy" } else { "yy" }),
@@ -845,6 +930,15 @@ mod tests {
             ("0;(0);\"zero\"", "0;(0);\"zero\""),
             ("0;-0;;@", "0;-0;"),
             ("0.0#", "0.0#"),
+            // §16.29.6 number:fraction.
+            ("# ?/?", "# ?/?"),
+            ("# ??/??", "# ??/??"),
+            ("?/?", "?/?"),
+            ("0 ?/8", "0 ?/8"),
+            ("-# ?/16;0", "-# ?/16;0"),
+            // Beside digits these are text only in quotes.
+            ("0\"/\"", "0\"/\""),
+            ("0\",\"", "0\",\""),
         ] {
             assert_eq!(round(code), want, "{code}");
         }

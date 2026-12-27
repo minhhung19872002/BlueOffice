@@ -135,6 +135,18 @@ impl WasmEngine {
         self.inner.mark_saved();
     }
 
+    /// The current state goes into a file now; returns the number for `finishSave`.
+    #[wasm_bindgen(js_name = beginSave)]
+    pub fn begin_save(&mut self) -> u32 {
+        self.inner.begin_save()
+    }
+
+    /// The file of `beginSave` is stored: edits made since stay unsaved.
+    #[wasm_bindgen(js_name = finishSave)]
+    pub fn finish_save(&mut self, id: u32) {
+        self.inner.finish_save(id);
+    }
+
     /// Number of slides of the open presentation (0 for documents).
     #[wasm_bindgen(js_name = slideCount)]
     pub fn slide_count(&self) -> usize {

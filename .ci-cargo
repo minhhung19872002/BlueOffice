@@ -1,3 +1,2 @@
 windows: build -p bo-cli --release
-linux: test -p bo-cli --test cli
-linux: clippy -p bo-cli --all-targets -- -D warnings
+windows: clippy -p bo-native-win --all-targets -- -D warnings

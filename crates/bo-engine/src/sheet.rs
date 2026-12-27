@@ -36,8 +36,10 @@ mod datatools_cmd;
 mod drawing_insert;
 mod flash_cmd;
 mod forecast_cmd;
+mod format_cmd;
 mod formctl_cmd;
 mod formctl_print;
+mod home_cmd;
 mod inspect_cmd;
 mod legacy;
 mod light_undo;
@@ -46,10 +48,12 @@ mod look_cmd;
 pub mod model_cmd;
 mod names_cmd;
 mod notes_cmd;
+mod odf_lost;
 mod ods_cond;
 mod ods_extra;
 mod ole_cmd;
 mod paste_arith;
+mod paste_aspect;
 mod paste_opts;
 mod pivot_cmd;
 mod places;
@@ -82,6 +86,7 @@ mod stats_cmd;
 mod structure_undo;
 mod table_cmd;
 mod theme_file;
+mod validation_cmd;
 mod view_cmd;
 mod wb_slot;
 
@@ -976,6 +981,13 @@ fn from_ods(src: &bo_odf::SpreadsheetDoc) -> Workbook {
                     text,
                     ..Formula::default()
                 });
+            // ODF has no error type: a formula with an error is a string that shows it.
+            if let (Some(_), O::String(t)) = (&cell.formula, &c.value) {
+                let e = bo_model::sheet::CellError::parse(t);
+                if !matches!(e, bo_model::sheet::CellError::Other(_)) {
+                    cell.value = CellValue::Error(e);
+                }
+            }
             if let Some(&xf) = c.style.as_deref().and_then(|n| xfs.get(n)) {
                 cell.style = xf;
             }
@@ -3292,7 +3304,7 @@ fn validations_from_ods(src: &bo_odf::SpreadsheetDoc, os: &bo_odf::Sheet, ws: &m
             prompt: opt(help.map(|h| &h.text)),
             formula1,
             formula2: v.formula2.as_deref().and_then(from),
-            attrs: Vec::new(),
+            ..DataValidation::default()
         });
     }
 }
@@ -4226,7 +4238,7 @@ impl SheetEngine {
             recalc_on_open: false,
             wb: None,
             geometry: Vec::new(),
-            locale: Locale::VI_VN,
+            locale: Locale::of_interface(),
             ui_language: false,
             default_paper: None,
             undo: Vec::new(),
@@ -5283,30 +5295,8 @@ impl SheetEngine {
         let now = self.live.now();
         let mut notice = None;
         if validate {
-            let wb = self.wb()?;
-            let ws = self.sheet(sheet)?;
             for (row, col, input) in cells {
-                let cand =
-                    input_to_cell_typed(input, ws.cell(*row, *col), &locale, wb.date1904, now).0;
-                let value = cand.map_or(CellValue::Empty, |c| {
-                    if c.formula.is_some() {
-                        CellValue::Empty
-                    } else {
-                        c.value
-                    }
-                });
-                if input.starts_with('=') {
-                    continue;
-                }
-                if let Err(r) = bo_sheet::validation::check(
-                    wb,
-                    sheet,
-                    *row,
-                    *col,
-                    &value,
-                    &locale,
-                    self.live.now(),
-                ) {
+                if let Some(r) = self.refusal(sheet, *row, *col, input)? {
                     if r.blocks() {
                         return Ok(Some(r));
                     }
@@ -6745,6 +6735,25 @@ mod tests {
             let mut back = SheetEngine::with_bundled_fonts();
             back.open(&ods, "a.ods").unwrap();
             assert_eq!(look(&back, cols), want, "{name}");
+        }
+    }
+
+    /// A formula whose result is an error stays one (Excel took the string for text).
+    #[test]
+    fn ods_keeps_errors_of_formulas() {
+        let mut e = SheetEngine::with_bundled_fonts();
+        e.new_workbook("a.xlsx").unwrap();
+        e.set_input(0, 0, 0, "=1/0").unwrap();
+        e.set_input(0, 1, 0, "=NA()").unwrap();
+        let ods = e.save("ods", 0).unwrap();
+        let mut back = SheetEngine::with_bundled_fonts();
+        back.open(&ods, "a.ods").unwrap();
+        for engine in [&e, &back] {
+            let cells = &engine.workbook().unwrap().sheets[0].cells;
+            let kinds: Vec<bool> = (cells.values())
+                .map(|c| matches!(c.value, CellValue::Error(_)))
+                .collect();
+            assert_eq!(kinds, [true, true]);
         }
     }
 

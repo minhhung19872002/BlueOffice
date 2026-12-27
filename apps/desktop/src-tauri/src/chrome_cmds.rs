@@ -115,6 +115,10 @@ pub fn follow_region() {
 #[cfg(windows)]
 pub const MAX_BUTTON_EVENT: &str = "bo-chrome:max-button";
 
+/// The session of the user wants to end and this window held it back.
+#[cfg(windows)]
+const SESSION_ENDING_EVENT: &str = "session-ending";
+
 /// A rectangle in CSS pixels of the web view.
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -241,6 +245,34 @@ pub fn chrome_system_menu(window: WebviewWindow, x: f64, y: f64, scale: f64) -> 
     #[cfg(not(windows))]
     {
         let _ = (window, x, y, scale);
+        Ok(())
+    }
+}
+
+/// The page's news about unsaved changes: with a `reason` (shown by Windows) the window holds a
+/// sign-out or shutdown back and hears [`SESSION_ENDING_EVENT`]. No-op off Windows.
+#[tauri::command]
+#[cfg_attr(not(windows), allow(clippy::unnecessary_wraps))]
+pub fn session_hold(window: WebviewWindow, reason: Option<String>) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use bo_winchrome::session;
+        let h = window.hwnd().map_err(|e| e.to_string())?.0 as isize;
+        let target = window.clone();
+        window
+            .run_on_main_thread(move || {
+                if !session::watched(h) {
+                    session::watch(h, move || {
+                        let _ = target.emit_to(target.label(), SESSION_ENDING_EVENT, ());
+                    });
+                }
+                session::hold(h, reason.as_deref());
+            })
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (window, reason);
         Ok(())
     }
 }

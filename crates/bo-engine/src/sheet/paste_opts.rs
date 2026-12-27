@@ -17,6 +17,8 @@ pub(super) struct PasteExtras {
     metrics: Option<SheetMetrics>,
     /// Remove the borders of the pasted cells.
     no_borders: bool,
+    /// The conditional formats of the target stay beside the pasted ones.
+    pub(super) merge_rules: bool,
 }
 
 impl SheetEngine {

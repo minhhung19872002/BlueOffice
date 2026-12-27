@@ -342,7 +342,7 @@ fn every_structure_kind_takes_typing_in_its_slots() {
         );
         // Saved OMML is well formed and reads back the same.
         let omml = saved_omml(&e);
-        let back = crate::equation::info(&omml).unwrap().linear;
+        let back = crate::equation::info(&omml, false).unwrap().linear;
         assert_eq!(back, after, "{src}");
     }
 }
@@ -797,7 +797,10 @@ fn tracked_edit_is_one_revision_of_the_whole_equation() {
     assert_eq!(eqs.len(), 2, "{eqs:?}");
     assert_eq!(eqs[0].1, original);
     assert!(eqs[0].2 && !eqs[1].2);
-    assert_eq!(crate::equation::info(&eqs[1].1).unwrap().linear, "a/b+c");
+    assert_eq!(
+        crate::equation::info(&eqs[1].1, false).unwrap().linear,
+        "a/b+c"
+    );
     // More typing, an autobuild, a structure deleted: the same pending revision.
     typed(&mut e, "+x^2 ");
     run(&mut e, Command::DeleteBackward);
@@ -813,7 +816,10 @@ fn tracked_edit_is_one_revision_of_the_whole_equation() {
     let id = revs[0].id;
     let edited = equations(&e)[1].1.clone();
     // "+x^2 " built a superscript the two Backspaces removed (select, delete).
-    assert_eq!(crate::equation::info(&edited).unwrap().linear, "a/b+c+d");
+    assert_eq!(
+        crate::equation::info(&edited, false).unwrap().linear,
+        "a/b+c+d"
+    );
     // The deleted original is not edited in place.
     run(
         &mut e,
@@ -893,7 +899,7 @@ fn linear_of_para0(e: &mut Engine) -> String {
     let s = e.session.as_ref().unwrap();
     let text = s.para_text(0).unwrap();
     let at = bo_edit::Pos::new(0, text.find('\u{FFFC}').unwrap());
-    crate::equation::info(&s.equation_at(at).unwrap())
+    crate::equation::info(&s.equation_at(at).unwrap(), false)
         .unwrap()
         .linear
 }

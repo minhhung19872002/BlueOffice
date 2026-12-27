@@ -24,6 +24,7 @@ export const DOC_REPEATABLE: ReadonlySet<string> = new Set([
   'insertEquation',
   'insertShape',
   'insertTextBox',
+  'insertEquation',
 ]);
 
 /** BlueSlide commands repeated on the current selection / slide. */
@@ -75,6 +76,9 @@ const NEUTRAL = new Set<string>([
   'chartGallery',
   'chartPreview',
   'equationTemplates',
+  'mathStructures',
+  'mathLatex',
+  'mathText',
   'click',
   'dragTo',
   'move',

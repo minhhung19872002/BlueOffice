@@ -28,7 +28,8 @@ const NS_CP: &str = "http://schemas.openxmlformats.org/package/2006/metadata/cor
 const NS_DC: &str = "http://purl.org/dc/elements/1.1/";
 const NS_DCTERMS: &str = "http://purl.org/dc/terms/";
 /// Part 1 §22.2 namespace.
-const NS_APP: &str = "http://schemas.openxmlformats.org/officeDocument/2006/extended-properties";
+pub(crate) const NS_APP: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/extended-properties";
 
 /// Document properties shown and edited on the Info page (Part 2 §11 core
 /// properties, Part 1 §22.2 extended properties). Empty = not set.
@@ -359,7 +360,13 @@ fn prefix_of(root: &str, ns: &str) -> Option<String> {
 
 /// `xml` with the first element `local_name` (any prefix) holding `value`:
 /// replaced, removed when `value` is empty, or added at the end of the root.
-fn set_element(xml: &str, ns: &str, local_name: &str, fallback: &str, value: &str) -> String {
+pub(crate) fn set_element(
+    xml: &str,
+    ns: &str,
+    local_name: &str,
+    fallback: &str,
+    value: &str,
+) -> String {
     let all: Vec<Tag<'_>> = tags(xml).collect();
     let text = bo_opc::xml::escape(value);
     if let Some(i) = all

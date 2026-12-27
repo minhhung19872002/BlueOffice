@@ -859,7 +859,7 @@ impl EditorWindow {
         let t = |k: &str| self.t(k);
         let (size, path) = self.r.view().map_or((0, String::new()), |v| {
             (
-                v.doc().bytes().len(),
+                v.doc().byte_len(),
                 self.r
                     .path()
                     .and_then(|p| p.parent())
@@ -1175,6 +1175,8 @@ impl EditorWindow {
             }
             Err(e) => self.set_status(&e),
         }
+        crate::pdf_ids25::wipe(user);
+        crate::pdf_ids25::wipe(owner);
         true
     }
 
@@ -1654,7 +1656,9 @@ impl EditorWindow {
         };
         match (id, &*what) {
             ("cancel", _) => {
-                self.form8.pop();
+                if let Some((mut f, _)) = self.form8.pop() {
+                    f.wipe_secrets();
+                }
             }
             ("insert", FormWhat::HeaderFooter) => {
                 let macro_text = match f.pick("macro") {
@@ -1679,7 +1683,7 @@ impl EditorWindow {
             }
             ("perm", FormWhat::Password) => self.open_permissions(),
             ("ok", _) => {
-                let Some((f, what)) = self.form8.pop() else {
+                let Some((mut f, what)) = self.form8.pop() else {
                     return;
                 };
                 if !f
@@ -1698,7 +1702,9 @@ impl EditorWindow {
                     FormWhat::BatesFiles => self.open_bates_options(),
                     FormWhat::BatesOptions => self.bates_ok(&f),
                     FormWhat::Password => {
-                        if !self.password_ok(&f) {
+                        if self.password_ok(&f) {
+                            f.wipe_secrets();
+                        } else {
                             self.form8.push((f, FormWhat::Password));
                         }
                     }

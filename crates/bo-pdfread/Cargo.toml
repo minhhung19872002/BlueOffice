@@ -15,6 +15,8 @@ bundled-fonts = []
 bo-render.workspace = true
 bo-text.workspace = true
 lopdf = { version = "0.42", default-features = false, features = ["rayon"] }
+md-5 = "0.10"
+getrandom = "0.4"
 ttf-parser.workspace = true
 unicode-normalization.workspace = true
 miniz_oxide = "0.8"
@@ -25,6 +27,10 @@ hayro-ccitt = { version = "0.5", default-features = false }
 hayro-jbig2 = { version = "0.4", default-features = false, features = ["std"] }
 hayro-jpeg2000 = { version = "0.5", default-features = false, features = ["std"] }
 zune-jpeg = { version = "0.4", default-features = false, features = ["std"] }
+
+# Browser: crypto.getRandomValues.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { version = "0.4", features = ["wasm_js"] }
 
 [dev-dependencies]
 bo-raster.workspace = true

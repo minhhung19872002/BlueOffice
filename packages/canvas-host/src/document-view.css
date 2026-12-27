@@ -185,7 +185,8 @@
 }
 .bo-math-zone {
   position: absolute;
-  background: rgba(0, 0, 0, 0.05);
+  outline: 1px solid #8a8a8a;
+  outline-offset: 2px;
   pointer-events: none;
 }
 .bo-math-slot {

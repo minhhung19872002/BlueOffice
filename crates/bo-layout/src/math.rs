@@ -530,6 +530,12 @@ impl MathCtx<'_> {
                 let den = self.arg(el, "den", size * 0.9);
                 if ty == "lin" || ty == "skw" {
                     let slash = self.text("/", size, true);
+                    // A skewed fraction (§22.1.3.12 skw): the numerator raised, the denominator lowered.
+                    let (num, den) = if ty == "skw" {
+                        (num.shifted(0.0, -size * 0.35), den.shifted(0.0, size * 0.2))
+                    } else {
+                        (num, den)
+                    };
                     return Some(MathBox::row(vec![num, slash, den]));
                 }
                 let w = num.w.max(den.w) + size * 0.2;
@@ -1366,7 +1372,7 @@ fn flag(el: &XmlElement, pr: &str, name: &str) -> bool {
 /// The slot elements of a zone by address, numbered in pre-order: the zone (`m:oMath`, the first one of
 /// an `m:oMathPara`) and the shown arguments of its structures in reading order — the slots of the
 /// tree `bo_math::from_omml` reads (`bo_math::edit::all_slots`). Hidden radical degrees and n-ary
-/// limits (degHide, subHide / supHide of radPr and naryPr, §22.1.2) and empty ones are not slots.
+/// limits (degHide, subHide / supHide of radPr and naryPr, §22.1.2) are not slots.
 pub(crate) fn slot_ids(root: &XmlElement) -> HashMap<usize, usize> {
     fn slot(el: &XmlElement, ids: &mut HashMap<usize, usize>) {
         let n = ids.len();
@@ -1374,9 +1380,6 @@ pub(crate) fn slot_ids(root: &XmlElement) -> HashMap<usize, usize> {
         for c in el.elements() {
             node(c, ids);
         }
-    }
-    fn shown(el: &XmlElement) -> bool {
-        el.elements().any(|c| !c.local().ends_with("Pr"))
     }
     fn args(el: &XmlElement, names: &[&str], ids: &mut HashMap<usize, usize>) {
         for name in names {
@@ -1391,20 +1394,14 @@ pub(crate) fn slot_ids(root: &XmlElement) -> HashMap<usize, usize> {
             "f" => args(el, &["num", "den"], ids),
             "sSup" | "sSub" | "sSubSup" => args(el, &["e", "sub", "sup"], ids),
             "rad" => {
-                if let Some(d) = el
-                    .kid("deg")
-                    .filter(|d| !flag(el, "radPr", "degHide") && shown(d))
-                {
+                if let Some(d) = el.kid("deg").filter(|_| !flag(el, "radPr", "degHide")) {
                     slot(d, ids);
                 }
                 args(el, &["e"], ids);
             }
             "nary" => {
                 for (name, hide) in [("sub", "subHide"), ("sup", "supHide")] {
-                    if let Some(d) = el
-                        .kid(name)
-                        .filter(|d| !flag(el, "naryPr", hide) && shown(d))
-                    {
+                    if let Some(d) = el.kid(name).filter(|_| !flag(el, "naryPr", hide)) {
                         slot(d, ids);
                     }
                 }
@@ -1820,6 +1817,22 @@ pub struct EquationGeometry {
     pub slots: Vec<MathSlotBox>,
 }
 
+impl EquationGeometry {
+    pub(crate) fn of(b: MathBox) -> EquationGeometry {
+        let n = b.slots.iter().map(|s| s.0 + 1).max().unwrap_or(0);
+        let mut slots = vec![MathSlotBox::default(); n];
+        for (id, g) in b.slots {
+            slots[id] = g;
+        }
+        EquationGeometry {
+            w: b.w,
+            asc: b.asc,
+            desc: b.desc,
+            slots,
+        }
+    }
+}
+
 /// A glyph run of an [`EquationGlyphs`]: position (x, y from the baseline), face, size, text and
 /// glyphs (id, x offset, y offset, cluster).
 pub type EquationRun = (f32, f32, FaceId, f32, String, Vec<(u16, f32, f32, u32)>);
@@ -1838,6 +1851,28 @@ pub struct EquationGlyphs {
     pub runs: Vec<EquationRun>,
     /// Rules (x1, y1, x2, y2, width).
     pub rules: Vec<(f32, f32, f32, f32, f32)>,
+    /// Boxes of the empty arguments (left, top, width, height), for a picture that shows them.
+    pub empty: Vec<[f32; 4]>,
+}
+
+fn box_of(xml: &str, size: f32, fonts: &mut FontManager, face: FaceId) -> Option<MathBox> {
+    let family = fonts.info(face).family.clone();
+    let upright = fonts.resolve(&family, false, false).unwrap_or(face);
+    let italic = fonts.resolve(&family, false, true).unwrap_or(upright);
+    let math = fonts
+        .resolve("cambria math", false, false)
+        .filter(|f| fonts.math_constants(*f).is_some());
+    layout_math(xml, size, fonts, upright, italic, math)
+}
+
+/// The slots of the equation [`layout_equation`] lays out, for a caret in it.
+pub fn layout_equation_slots(
+    xml: &str,
+    size: f32,
+    fonts: &mut FontManager,
+    face: FaceId,
+) -> Option<EquationGeometry> {
+    box_of(xml, size, fonts, face).map(EquationGeometry::of)
 }
 
 /// Lay out an OMML zone (`m:oMath` / `m:oMathPara`) at `size` points with the text face `face`
@@ -1849,14 +1884,15 @@ pub fn layout_equation(
     fonts: &mut FontManager,
     face: FaceId,
 ) -> Option<EquationGlyphs> {
-    let family = fonts.info(face).family.clone();
-    let upright = fonts.resolve(&family, false, false).unwrap_or(face);
-    let italic = fonts.resolve(&family, false, true).unwrap_or(upright);
-    let math = fonts
-        .resolve("cambria math", false, false)
-        .filter(|f| fonts.math_constants(*f).is_some());
-    let b = layout_math(xml, size, fonts, upright, italic, math)?;
+    let b = box_of(xml, size, fonts, face)?;
+    let empty = b
+        .slots
+        .iter()
+        .filter(|(_, s)| s.stops.len() == 1)
+        .map(|(_, s)| [s.x, s.top, s.w, s.bottom - s.top])
+        .collect();
     Some(EquationGlyphs {
+        empty,
         w: b.w,
         asc: b.asc,
         desc: b.desc,

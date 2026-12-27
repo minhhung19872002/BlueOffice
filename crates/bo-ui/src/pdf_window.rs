@@ -21,6 +21,8 @@ pub trait PdfWindow {
     fn cursor(&self) -> u8;
     /// Window title.
     fn title(&self) -> String;
+    /// Name offered when the document in front is saved for the first time.
+    fn new_name(&self) -> String;
     /// Requests since the last call.
     fn take_requests(&mut self) -> Vec<ReaderRequest>;
     /// The active document view.
@@ -31,6 +33,10 @@ pub trait PdfWindow {
     fn set_path(&mut self, path: PathBuf);
     /// A status message.
     fn set_status(&mut self, s: &str);
+    /// The window became the active one or ceased to be; `true` when that shows.
+    fn set_active(&mut self, _on: bool) -> bool {
+        false
+    }
     /// Open a document in a new tab.
     fn open(&mut self, doc: PdfDocument, name: &str, path: Option<PathBuf>);
     /// Open a document made here, in no file yet: closing it asks to save it.
@@ -60,6 +66,15 @@ pub trait PdfWindow {
             "{}: the document is protected by a password",
             path.display()
         ));
+    }
+    /// The last save in the file is damaged and an earlier state of it opens: ask (then
+    /// [`ReaderRequest::OpenEarlier`]).
+    fn offer_earlier(&mut self, _path: &Path, _password: &str) {
+        self.set_status(bo_pdfread::EARLIER);
+    }
+    /// The document could not be saved.
+    fn not_saved(&mut self, error: &str) {
+        self.set_status(error);
     }
     /// Text caret in window pixels (for the input method window), when editing text.
     fn caret(&self) -> Option<[f32; 4]> {
@@ -199,6 +214,9 @@ impl PdfWindow for ReaderWindow {
     fn title(&self) -> String {
         ReaderWindow::title(self)
     }
+    fn new_name(&self) -> String {
+        self.new_name35()
+    }
     fn take_requests(&mut self) -> Vec<ReaderRequest> {
         ReaderWindow::take_requests(self)
     }
@@ -213,6 +231,9 @@ impl PdfWindow for ReaderWindow {
     }
     fn set_status(&mut self, s: &str) {
         ReaderWindow::set_status(self, s);
+    }
+    fn set_active(&mut self, on: bool) -> bool {
+        std::mem::replace(&mut self.active35, on) != on
     }
     fn open(&mut self, doc: PdfDocument, name: &str, path: Option<PathBuf>) {
         ReaderWindow::open(self, doc, name, path);
@@ -240,6 +261,12 @@ impl PdfWindow for ReaderWindow {
     }
     fn password_needed(&mut self, path: &Path) {
         ReaderWindow::password_needed25(self, path);
+    }
+    fn offer_earlier(&mut self, path: &Path, password: &str) {
+        ReaderWindow::offer_earlier(self, path, password);
+    }
+    fn not_saved(&mut self, error: &str) {
+        ReaderWindow::not_saved(self, error);
     }
     fn set_ids_file(&mut self, file: PathBuf) {
         ReaderWindow::set_ids_file(self, file);
@@ -348,6 +375,9 @@ impl PdfWindow for EditorWindow {
     fn title(&self) -> String {
         EditorWindow::title(self)
     }
+    fn new_name(&self) -> String {
+        self.r.new_name35()
+    }
     fn take_requests(&mut self) -> Vec<ReaderRequest> {
         EditorWindow::take_requests(self)
     }
@@ -407,6 +437,12 @@ impl PdfWindow for EditorWindow {
     }
     fn password_needed(&mut self, path: &Path) {
         EditorWindow::password_needed(self, path);
+    }
+    fn offer_earlier(&mut self, path: &Path, password: &str) {
+        self.r.offer_earlier(path, password);
+    }
+    fn not_saved(&mut self, error: &str) {
+        self.r.not_saved(error);
     }
     fn caret(&self) -> Option<[f32; 4]> {
         EditorWindow::caret(self)

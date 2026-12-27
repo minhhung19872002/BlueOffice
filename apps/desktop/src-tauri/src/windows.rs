@@ -75,6 +75,7 @@ impl Engines {
             .or_insert_with(|| {
                 Arc::new(LazyLock::new(Box::new(move || {
                     let mut e = SheetEngine::with_bundled_fonts();
+                    e.set_recalc_on_open(true);
                     if let Some(f) = lock(&fonts).clone() {
                         e.set_system_fonts(f);
                     }
@@ -129,6 +130,10 @@ impl DocWindows {
 
     pub(crate) fn remove(&self, window: &str) {
         lock(&self.0).retain(|w| w != window);
+    }
+
+    pub(crate) fn all(&self) -> Vec<String> {
+        lock(&self.0).clone()
     }
 
     pub(crate) fn last_used(&self) -> Option<String> {

@@ -31,7 +31,7 @@ pub use cell_media::{
 pub use custom_view::{CustomSheetView, CustomWorkbookView, SheetViewType};
 pub use draw_order::{DrawingKind, DrawingMove, DrawingRef, OtherDrawing, DRAW_ORDER_STEP};
 pub use form_control::{
-    CheckState, ControlAnchor, ControlPlacement, FormControl, FormControlKind, SelType,
+    CheckState, ControlAnchor, ControlPlacement, FormControl, FormControlKind, SelType, TextPlace,
 };
 pub use note::NoteBox;
 
@@ -3172,6 +3172,25 @@ pub struct PivotDataField {
     pub base_item: u32,
     /// `numFmtId`: number format of the value cells (`None` = from the source).
     pub num_fmt_id: Option<u32>,
+}
+
+impl PivotDataField {
+    /// The name shown in the report: `name`, or the function and the field ("Sum of Sales").
+    #[must_use]
+    pub fn caption(&self, cache: &PivotCache) -> String {
+        self.name.clone().unwrap_or_else(|| {
+            let field = cache
+                .fields
+                .get(self.field as usize)
+                .map_or("", |f| f.name.as_str());
+            let mut cap = self.function.as_str().chars();
+            let f = cap
+                .next()
+                .map(|c| c.to_uppercase().collect::<String>() + cap.as_str())
+                .unwrap_or_default();
+            format!("{f} of {field}")
+        })
+    }
 }
 
 /// Report layout (`compact` / `outline` attributes of §18.10.1.73 and §18.10.1.69).

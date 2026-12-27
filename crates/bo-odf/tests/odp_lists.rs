@@ -37,6 +37,7 @@ fn deck(paragraphs: Vec<OdpParagraph>) -> OdpDeck {
             }],
             ..OdpSlide::default()
         }],
+        ..OdpDeck::default()
     }
 }
 

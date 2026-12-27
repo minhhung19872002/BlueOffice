@@ -251,9 +251,11 @@ impl EditorWindow {
                 self.open_access18();
             }
             "acc.report" => {
-                if self.c18_reported() {
-                    self.open_access18();
+                // No report of this document yet: it is made now.
+                if !self.c18_reported() {
+                    return self.check18_command("acc.check");
                 }
+                self.open_access18();
             }
             "acc.order" => self.order20(),
             "acc.alt" => self.open_alt18(),
@@ -261,7 +263,8 @@ impl EditorWindow {
             "acc.autotagField" => self.autotag_fields20(),
             _ => {
                 return self.report20_command(cmd)
-                    || self.xrefs31_command(cmd)
+                    || self.refs35_command(cmd)
+                    || self.files35_command(cmd)
                     || self.area20_command(cmd)
             }
         }

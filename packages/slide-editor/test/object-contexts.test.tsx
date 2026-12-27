@@ -26,10 +26,10 @@ describe('slideObjectContexts', () => {
 });
 
 describe('slideObjectTabs', () => {
-  it('reuses the arrange / edit, object and draw commands', () => {
-    const [eq, obj, ink] = slideObjectTabs(t, item, ['equation', 'object', 'ink']);
-    expect(eq?.context).toBe('equation');
-    expect(ids(eq)).toEqual(['arrange.front', 'arrange.back', 'edit.duplicate', 'edit.delete']);
+  it('reuses the object and draw commands, the Equation tab among them', () => {
+    const own: RibbonTab = { id: 'equationTools', label: 'Equation', groups: [] };
+    const [eq, obj, ink] = slideObjectTabs(t, item, ['equation', 'object', 'ink'], undefined, own);
+    expect(eq).toBe(own);
     expect(obj?.context).toBe('object');
     for (const id of ids(obj) ?? []) expect(OBJECT_COMMANDS).toContain(id);
     expect(ink?.context).toBe('ink');

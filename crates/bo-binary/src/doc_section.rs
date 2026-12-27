@@ -3,6 +3,7 @@
 
 use crate::bytes::{i16_at, slice, u16_at, u32_at, u8_at};
 use crate::doc::{fcl, sprms, Reader};
+use crate::doc_review::{before_wall, prop_mark, Who};
 use bo_model::form::{DocProtection, PROTECT_FORMS, PROTECT_TRACKED};
 use bo_model::{
     Block, ColumnDef, Document, HeaderFooter, Hyphenation, LineNumberRestart, LineNumbering,
@@ -34,14 +35,32 @@ pub(crate) fn number_format(nfc: u16) -> NumFormat {
     NumFormat::Other(name.to_owned())
 }
 
-/// The sections, each with the character position of its end and no text yet.
-pub(crate) fn sections(word: &[u8], plc: &[u8]) -> Vec<(u32, Section)> {
+/// A section without its text.
+pub(crate) struct SectionLook {
+    /// The character position of its end.
+    pub end: u32,
+    pub section: Section,
+    /// Who changed it, and what it was before.
+    pub change: Option<(Who, Section)>,
+}
+
+/// The sections, in order.
+pub(crate) fn sections(word: &[u8], plc: &[u8]) -> Vec<SectionLook> {
     let n = plc.len().saturating_sub(4) / 16;
     (0..n)
         .map_while(|i| {
             let end = u32_at(plc, 4 * (i + 1)).ok()?;
             let at = u32_at(plc, 4 * (n + 1) + 12 * i + 2).unwrap_or(u32::MAX);
-            Some((end, section(sepx(word, at).unwrap_or_default())))
+            let grpprl = sepx(word, at).unwrap_or_default();
+            // sprmSPropRMark; what is before sprmSWall is from before the change.
+            let mut marks = sprms(grpprl).into_iter().rev();
+            let who = marks.find(|(s, _)| *s == 0xD243);
+            let old = before_wall(grpprl, 0x3239).map(section);
+            Some(SectionLook {
+                end,
+                section: section(grpprl),
+                change: who.and_then(|(_, op)| prop_mark(op)).zip(old),
+            })
         })
         .collect()
 }

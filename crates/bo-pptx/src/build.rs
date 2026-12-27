@@ -1058,7 +1058,7 @@ fn shape_xml(
         format!("<p:txBody><a:bodyPr{wrap}{anchor}>{fit}</a:bodyPr><a:lstStyle/>{paras}</p:txBody>")
     };
     format!(
-        r#"<p:sp><p:nvSpPr>{nv}{c_nv_sp}<p:nvPr>{ph}</p:nvPr></p:nvSpPr><p:spPr>{sp_pr}</p:spPr>{tx}</p:sp>"#
+        "<p:sp><p:nvSpPr>{nv}{c_nv_sp}<p:nvPr>{ph}</p:nvPr></p:nvSpPr><p:spPr>{sp_pr}</p:spPr>{tx}</p:sp>"
     )
 }
 

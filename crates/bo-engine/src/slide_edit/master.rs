@@ -2342,6 +2342,8 @@ fn grounds(theme: Option<&Theme>) -> Vec<Choice> {
                 .map(|s| of(s))
                 .collect(),
             fonts: None,
+            background: None,
+            decor: Vec::new(),
         })
         .collect()
 }

@@ -311,7 +311,7 @@ async function round(phase, n) {
   dir = mkdtempSync(join(tmpdir(), 'bo-kill-'));
   for (const d of ['cache', 'out', 'local', 'roaming']) mkdirSync(join(dir, d));
   const file = join(dir, `kill${app.ext}`);
-  copyFileSync(join(root, 'tests/corpus', app.corpus), file);
+  copyFileSync(opt.file ?? join(root, 'tests/corpus', app.corpus), file);
   const r = { app: opt.app, phase, round: n };
   try {
     await start(file);

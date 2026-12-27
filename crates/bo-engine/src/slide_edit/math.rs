@@ -928,6 +928,7 @@ impl Engine {
             } else if let Err(code) = act((ed, pres, &mut out, fonts), latex, cmd) {
                 out.error = Some(code.into());
             }
+            ed.fit_sync(pres, &mut out, fonts);
             ed.master_sync(pres, &mut out, mark, false);
             ed.zoom_sync(pres, &mut out, mark, false, fonts);
             ed.clamp(pres);

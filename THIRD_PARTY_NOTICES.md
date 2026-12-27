@@ -42,6 +42,7 @@ Bảng dưới liệt kê dependency **trực tiếp**. Danh sách đầy đủ 
 | zune-jpeg / zune-core | 0.4.21 / 0.4.12 | MIT OR Apache-2.0 OR Zlib | Giải mã ảnh JPEG khi raster hoá |
 | libm | 0.2.16 | MIT | Hàm toán học thuần Rust (sin/cos/tan/pow) cho `bo-model3d` và khối 3D của `bo-pptx`: ảnh và mô hình sinh ra giống hệt nhau trên mọi nền tảng (thư viện C của hệ điều hành có thể khác bit cuối) |
 | subsetter | 0.2.6 | MIT OR Apache-2.0 | Subset font nhúng PDF |
+| skrifa | 0.42.1 | MIT OR Apache-2.0 | Bề rộng chữ theo pixel trên trang tính (hint TrueType) |
 | regex | 1.13.1 | MIT OR Apache-2.0 | Tìm/thay thế bằng biểu thức chính quy (`bo-edit`) |
 | serde / serde_json | 1.0.229 / 1.0.154 | MIT OR Apache-2.0 | Tuần tự hoá display list / DocInfo |
 | thiserror | 2.0.21 | MIT OR Apache-2.0 | Kiểu lỗi |
@@ -59,6 +60,7 @@ Bảng dưới liệt kê dependency **trực tiếp**. Danh sách đầy đủ 
 | tauri-plugin-deep-link | 2.6.3 | Apache-2.0 OR MIT | Deep link `bluedoc://` · `bluesheet://` · `blueslide://` |
 | tauri-plugin-single-instance | 2.5.5 | Apache-2.0 OR MIT | Chuyển file/deep link sang tiến trình đang chạy |
 | tauri-plugin-updater (feature `updater`) | 2.14.1 | Apache-2.0 OR MIT | Tự cập nhật bản desktop |
+| chrono (bo-desktop, bo-cli) | 0.4.45 | MIT OR Apache-2.0 | Giờ địa phương của máy cho NOW(), TODAY() và trường ngày giờ |
 | windows-sys (bo-winchrome, chỉ Windows) | 0.61.2 | MIT OR Apache-2.0 | Binding Win32 (microsoft/windows-rs): vùng bấm snap layouts trên nút phóng to, menu hệ thống của thanh tiêu đề tự vẽ (ADR-0016) |
 | windows (thử nghiệm DirectWrite, chỉ Windows) | 0.62.2 | MIT OR Apache-2.0 | Binding Win32 của microsoft/windows-rs, dùng trong `tools/dwrite-spike`; chưa được nối vào ứng dụng. |
 | windows-sys (bo-savefile, chỉ Windows) | 0.61.2 | MIT OR Apache-2.0 | `ReplaceFileW`: thay tệp đã lưu bằng tệp tạm, giữ quyền và thuộc tính |

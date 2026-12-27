@@ -94,6 +94,6 @@ transform [1.000 0.000 0.000 1.000 180.0 99.0]
   text 9.0pt 327.2,363.6 #595959ff "A"
   rect 339.9,356.6 7.1x7.1 #ed7d31ff
   text 9.0pt 350.9,363.6 #595959ff "B"
-  path n=9 [224.3 27.4 507.0 357.8] fill=#ed7d31ff stroke=#ffffffff w1.50
-  path n=7 [165.7 27.4 336.0 297.0] fill=#2e75b6ff stroke=#ffffffff w1.50
+  path n=9 [224.3 27.4 507.0 357.8] fill=#ed7d31ff
+  path n=7 [165.7 27.4 336.0 297.0] fill=#2e75b6ff
 pop transform

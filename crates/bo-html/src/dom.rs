@@ -418,8 +418,8 @@ fn after_endif(src: &str, from: usize) -> Option<usize> {
     loop {
         i += src.get(i..)?.find("<!")?;
         let rest = &src[i..];
-        if rest.starts_with("<!--") {
-            i += 4 + rest[4..].find("-->")? + 3;
+        if let Some(comment) = rest.strip_prefix("<!--") {
+            i += 4 + comment.find("-->")? + 3;
             continue;
         }
         if rest.starts_with("<![if") {

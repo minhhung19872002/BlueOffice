@@ -57,6 +57,7 @@ const CT_COMMENTS_EXT: &str =
 const CT_COMMENTS_IDS: &str =
     "application/vnd.openxmlformats-officedocument.wordprocessingml.commentsIds+xml";
 const W14_NS: &str = "http://schemas.microsoft.com/office/word/2010/wordml";
+const M_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/math";
 const W15_NS: &str = "http://schemas.microsoft.com/office/word/2012/wordml";
 const W16CID_NS: &str = "http://schemas.microsoft.com/office/word/2016/wordml/cid";
 const MC_NS: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
@@ -497,12 +498,22 @@ fn insert_setting(xml: &str, el: &str, after: &[&str]) -> String {
 
 /// When `content` holds w14 or w15 elements ([MS-DOCX] 2.6.1.1 collapsed, 2.6.1.18 ligatures …),
 /// the root start tag `root` of `xml` declares their namespaces as ignorable (ECMA-376 Part 3,
-/// §10.2.1 mc:Ignorable), as the reference writes them, so older consumers skip them.
+/// §10.2.1 mc:Ignorable), as the reference writes them, so older consumers skip them. The same for
+/// attributes (`w14:paraId`), and the namespace of equations (ECMA-376 Part 1, §22.1) is declared.
 fn ignorable_ext(xml: &str, root: &str, content: &str) -> String {
     let mut out = xml.to_owned();
     for (prefix, ns) in [("w14", W14_NS), ("w15", W15_NS)] {
-        if content.contains(&format!("<{prefix}:")) {
+        if content.contains(&format!("<{prefix}:")) || content.contains(&format!(" {prefix}:")) {
             out = ignorable(&out, root, prefix, ns);
+        }
+    }
+    if content.contains("<m:") {
+        if let Some(at) = find_element(&out, root) {
+            let end = out[at..].find('>').map_or(out.len(), |e| at + e);
+            if !out[at..end].contains("xmlns:m=") {
+                let ns = format!(" xmlns:m=\"{M_NS}\"");
+                out.insert_str(at + 1 + root.len(), &ns);
+            }
         }
     }
     out
@@ -2217,6 +2228,7 @@ impl Writer<'_> {
             // Root start tag: the source part's (its namespace declarations serve the
             // verbatim content), completed with the ones generated content uses.
             let root = self.part_root(src_part, tag);
+            let root = ignorable_ext(&root, &format!("w:{tag}"), &body);
             let xml = format!(
                 "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n{root}{body}</w:{tag}>"
             );
@@ -2591,6 +2603,7 @@ impl Writer<'_> {
             if note_rels.changed {
                 self.pkg.set_relationships(part, &note_rels.list);
             }
+            let s = ignorable_ext(&s, &format!("w:{root}"), &s);
             self.pkg.add_part(part, ct, s.into_bytes())?;
             self.rels.id_for(rel, part, false);
         }
@@ -5717,6 +5730,19 @@ mod tests {
             read_docx(&out).unwrap().plain_text().lines().next(),
             Some("ĐÃ SỬA")
         );
+    }
+
+    #[test]
+    fn roots_declare_what_the_content_uses() {
+        let of = |xml: &str, body: &str| ignorable_ext(xml, "w:hdr", body);
+        let root = "<w:hdr xmlns:w=\"w\">";
+        assert_eq!(of(root, "<w:p/>"), root);
+        let math = of(root, "<w:p><m:oMath/></w:p>");
+        assert_eq!(math, format!("<w:hdr xmlns:m=\"{M_NS}\" xmlns:w=\"w\">"));
+        assert_eq!(of(&math, "<m:oMath/>"), math);
+        let id = of(root, "<w:p w14:paraId=\"1\"/>");
+        assert!(id.contains(&format!("xmlns:w14=\"{W14_NS}\"")), "{id}");
+        assert!(id.contains("mc:Ignorable=\"w14\""), "{id}");
     }
 
     #[test]

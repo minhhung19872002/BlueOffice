@@ -1225,12 +1225,11 @@ impl<'a> Ctx<'a> {
             return;
         };
         let author = (e.descendants().into_iter())
-            .filter_map(|x| {
+            .find_map(|x| {
                 css::parse_decls(x.attr("style")?)
                     .get("mso-comment-author")
                     .map(str::to_owned)
             })
-            .next()
             .unwrap_or_default();
         let mut body = Flow::default();
         let saved_num = self.pending_num.take();

@@ -7,9 +7,10 @@
 //!
 //! Inserting writes the chart part with BlueSheet's chart writer
 //! (`bo_xlsx::chart_write`) and an embedded `.xlsx` holding the same data.
-//! Editing data, type, title or legend regenerates both from the chart summary
+//! Editing data, type, title or legend regenerates the chart part from the chart summary
 //! (styling of a chart read from a file is not kept once it is edited, like
-//! BlueSheet); a chart that is not edited stays byte-for-byte.
+//! BlueSheet); of the workbook only the cells that changed are written (`chart_book`).
+//! A chart that is not edited stays byte-for-byte.
 
 use super::build;
 use super::chart_kinds::{self, ComboSeries};
@@ -22,7 +23,8 @@ use bo_opc::{Package, Relationship, TargetMode};
 use serde::{Deserialize, Serialize};
 
 /// Content type of an embedded workbook (ECMA-376 Part 1, §12.3.24 SpreadsheetML package).
-const CT_XLSX: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+pub(super) const CT_XLSX: &str =
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 /// Relationship type of an embedded package (§15.2.11 / §21.2.2.63 externalData).
 pub(super) const REL_PACKAGE: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/package";
@@ -94,7 +96,7 @@ pub struct ChartSpec {
     /// `none` = no legend.
     #[serde(default)]
     pub legend: Option<String>,
-    /// New data grid (rewrites the caches and the embedded workbook).
+    /// New data grid (the caches and the cells of the embedded workbook).
     #[serde(default)]
     pub data: Option<ChartData>,
     /// Chart template, style, colour variation, quick layout (CORE-CHART-007).
@@ -855,8 +857,8 @@ fn switch_family(
     slide: usize,
     path: &[usize],
     old_part: &str,
-    c: &Chart,
-    d: &ChartData,
+    was: &Chart,
+    (c, d, order): (&Chart, &ChartData, &[usize]),
 ) -> R<()> {
     let Some(ShapeNode::Frame(old)) = node_at(tx.pres, slide, path).cloned() else {
         return Err(EditError::Refused("noChart"));
@@ -874,6 +876,20 @@ fn switch_family(
     f.nv = old.nv.clone();
     f.xfrm = old.xfrm.clone();
     tx.replace_node(slide, path, ShapeNode::Frame(f))?;
+    // The new chart takes the workbook of the old one, with the changed cells.
+    let new_part = node_at(tx.pres, slide, path).and_then(|n| chart_part_of(tx.pres, slide, n));
+    let book = |tx: &Tx<'_>, p: &str| super::chart_source::book_of(tx.pres, p).map(|b| b.1);
+    if let Some((part, from, to)) =
+        new_part.and_then(|p| Some((p.clone(), book(tx, old_part)?, book(tx, &p)?)))
+    {
+        if let Some(data) = tx.pres.part_data(&from).map(<[u8]>::to_vec) {
+            let own = tx.pres.part_data(&to).map(<[u8]>::to_vec);
+            put_part(tx, &to, Some(CT_XLSX), data)?;
+            if !super::chart_book::write_data(tx, &part, was, c, d, order)? {
+                put_part(tx, &to, Some(CT_XLSX), own.unwrap_or_default())?;
+            }
+        }
+    }
     tx.fields(slide, |fl| fl.rels.retain(|r| r.id != old_rid))?;
     if !part_in_use(tx.pres, old_part) {
         let book = read_rels(tx.pres, old_part)
@@ -1154,9 +1170,12 @@ pub fn cmd_set_chart(tx: &mut Tx<'_>, sel: &SlideSel, id: Option<u32>, spec: &Ch
         (c.format.chart_fill, c.format.chart_line) = (None, None);
     }
     if is_ex(&c) != was_ex {
-        return switch_family(tx, sel.slide, &p.path, &part, &c, &d);
+        return switch_family(tx, sel.slide, &p.path, &part, &old, (&c, &d, &order));
     }
     if spec.data.is_none() && super::chart_source::keep_source(tx, &part, &old, &c, &order)? {
+        return Ok(());
+    }
+    if super::chart_book::write_data(tx, &part, &old, &c, &d, &order)? {
         return Ok(());
     }
     store(tx, &part, &c, &d)

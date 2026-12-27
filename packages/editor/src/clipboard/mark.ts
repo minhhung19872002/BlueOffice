@@ -4,10 +4,15 @@
  */
 const MARK = 'data-bo-clip';
 
-/** `html` with a new mark on its outermost element. */
+/** `html` with a new mark on its first element. Browsers drop comments, so not in one. */
 export function withClipMark(html: string): string {
   const id = Array.from({ length: 4 }, () => Math.random().toString(36).slice(2, 8)).join('');
-  return html.replace(/<(div|span)\b/, `<$1 ${MARK}="${id}"`);
+  let done = false;
+  return html.replace(/<!--[\s\S]*?-->|<(?:div|span)\b/g, (found) => {
+    if (done || found.startsWith('<!--')) return found;
+    done = true;
+    return `${found} ${MARK}="${id}"`;
+  });
 }
 
 /** The mark in `html`, '' without one. */

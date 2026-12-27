@@ -1079,11 +1079,12 @@ function SlideEditorInner({
     const ed = editingRef.current;
     if (!ed || !edit) return;
     if (edit.textEdit?.id === ed.id) ed.confirmed = true;
-    else if (ed.confirmed || edit.math) {
+    // This may be the result of a key in an equation while the next one has left it already.
+    else if (ed.confirmed || (edit.math && !ctrl.last?.textEdit)) {
       editingRef.current = null;
       setEditing(null);
     }
-  }, [edit]);
+  }, [edit, ctrl]);
 
   // Live collaboration: collaborators' edits and selected objects.
   useEffect(() => {
@@ -2148,10 +2149,11 @@ function SlideEditorInner({
     (r: SlideEditResult) => {
       const te = r.textEdit;
       const one = r.selection[0];
-      if (te && one) startEdit(one, undefined, { sel: [te.start, te.end] });
+      if (te?.cell) startCellEdit(te);
+      else if (te && one) startEdit(one, undefined, { sel: [te.start, te.end] });
       else slideRef.current?.focus();
     },
-    [startEdit],
+    [startEdit, startCellEdit],
   );
 
   const exitEdit = useCallback(() => {
@@ -4038,8 +4040,8 @@ function SlideEditorInner({
     reg.register({ id: 'insert.icon', isEnabled: deck, run: async () => setIconsOpen({}) });
     reg.register({
       id: 'insert.equation',
-      // Into the text of one shape, or a box of its own.
-      isEnabled: (s) => deck(s) && !s.multi && !s.hasTable,
+      // Into the text of one shape or table cell, or a box of its own.
+      isEnabled: (s) => deck(s) && !s.multi,
       run: async () => {
         // The caret of the equation closes the text that was edited.
         await ctrl.run({ cmd: 'mathNew' });
@@ -5256,11 +5258,15 @@ function SlideEditorInner({
       const onSlide = view === 'normal' && !thumbFocus && sel.length > 0;
       if (onSlide) {
         // Arrows on the selected objects: move, Shift resize, Alt rotate (Ctrl: fine steps).
-        const one = sel.length === 1 ? sel[0]!.rect : null;
-        const n = nudgeCommand(e.key, { shift: e.shiftKey, ctrl: mod, alt: e.altKey }, one);
+        const mods = { shift: e.shiftKey, ctrl: mod, alt: e.altKey };
+        const nudge = (objects: typeof sel) =>
+          nudgeCommand(e.key, mods, objects.length === 1 ? objects[0]!.rect : null);
+        const n = nudge(sel);
         if (n) {
           e.preventDefault();
-          run(n);
+          // A turn is told by the new angle: from the one the keys before it leave.
+          if (e.altKey) void ctrl.runLate((last) => nudge(last?.selection ?? sel));
+          else run(n);
           return;
         }
       }

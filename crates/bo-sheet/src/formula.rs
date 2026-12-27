@@ -574,6 +574,50 @@ fn load_sheet(
 /// Master formulas of shared formulas (§18.3.1.40 `si`), by index.
 type Masters = std::collections::HashMap<u32, (u32, u32, bo_formula::Expr)>;
 
+/// Gives the followers of shared formulas (§18.3.1.40 `f` with `si` only) their own text. An edit
+/// changes the text of one cell at a time: with followers left, inserted rows would move the
+/// references of the first cell only, and deleting that cell would take the formulas of all.
+pub fn unshare(ws: &mut Worksheet) {
+    fn shared(cell: &Cell) -> Option<(&bo_model::sheet::Formula, u32)> {
+        let f = cell.formula.as_ref()?;
+        match f.kind {
+            FormulaKind::Shared { index, .. } => Some((f, index)),
+            _ => None,
+        }
+    }
+    // The cells of the groups; most workbooks have none.
+    let cells = in_parts(&ws.cells, |cells| {
+        (cells.filter_map(|(k, c)| shared(c).map(|(_, si)| (*k, si)))).collect::<Vec<_>>()
+    })
+    .concat();
+    let mut masters = Masters::new();
+    for (at, _) in &cells {
+        if let Some(cell) = ws.cells.get(at) {
+            note_master(&mut masters, *at, cell);
+        }
+    }
+    let masters: std::collections::HashMap<_, _> = (masters.into_iter())
+        .map(|(si, (r, c, e))| (si, (r, c, bo_formula::FilledFormula::new(e))))
+        .collect();
+    let texts = map_in_parts(&cells, |((r, c), si)| {
+        let (mr, mc, master) = masters.get(si)?;
+        Some(master.text(
+            i64::from(*r) - i64::from(*mr),
+            i64::from(*c) - i64::from(*mc),
+        ))
+    });
+    for ((at, _), text) in cells.iter().zip(texts) {
+        let Some(f) = ws.cells.get_mut(at).and_then(|c| c.formula.as_mut()) else {
+            continue;
+        };
+        if f.text.is_empty() {
+            let Some(text) = text else { continue };
+            f.text = text;
+        }
+        f.kind = FormulaKind::Normal;
+    }
+}
+
 fn note_master(masters: &mut Masters, (r, c): (u32, u32), cell: &Cell) {
     let Some(f) = &cell.formula else {
         return;

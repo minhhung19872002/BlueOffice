@@ -254,6 +254,10 @@ pub struct RenderExtra {
     /// The widget drawn without a background: the check box with the keyboard
     /// ([`FormField::widget_number`], round 31).
     pub plain_widget: Option<(u32, u16)>,
+    /// Device pixels per point the page is drawn at: large pictures come no larger than they
+    /// are shown ([`Page::sharp_to`]). 0 gives them at full size, a negative number leaves
+    /// them out (for the text of the page).
+    pub picture_scale: f32,
 }
 
 /// Parts of a page printed (the reference reader's Print What choices).
@@ -332,6 +336,9 @@ pub struct Page {
     pub list: PageList,
     /// Pictures referenced by the list's `Image` commands.
     pub images: HashMap<String, Arc<Image>>,
+    /// Device pixels per point up to which `images` are good, when some were made smaller
+    /// ([`RenderExtra::picture_scale`]): drawn larger, the page has to be rendered again.
+    pub sharp_to: Option<f32>,
     /// Shown characters in content order.
     pub chars: Vec<TextChar>,
     /// Link areas.
@@ -993,6 +1000,7 @@ impl PdfDocument {
         } else {
             None
         };
+        self.images.scale = extra.picture_scale;
         let mut shared = Shared {
             doc,
             fonts: &mut self.fonts,
@@ -1185,6 +1193,7 @@ impl PdfDocument {
                 commands: out.commands,
             },
             images: out.images,
+            sharp_to: out.sharp_to,
             chars: out.chars,
             links,
             tags: out.tags,

@@ -105,6 +105,8 @@ const MAX_ZOOM: f32 = 64.0;
 pub(crate) struct Rendered {
     pub(crate) list: PageList,
     images: HashMap<String, Arc<bo_pdfread::Image>>,
+    /// Largest scale `images` are good for ([`bo_pdfread::Page::sharp_to`]).
+    sharp_to: Option<f32>,
     pub(crate) text: crate::reader_typed31::PageText,
     /// The drawing's name when typing can change it in place (`reader_typed31`).
     pub(crate) typed: Option<u64>,
@@ -1000,18 +1002,24 @@ impl ReaderView {
 
     /// Make sure page `i` is rendered into a display list.
     fn ensure(&mut self, i: usize) -> bool {
-        if self.cache.contains_key(&i) {
+        self.ensure_at(i, self.px_per_pt())
+    }
+
+    /// [`Self::ensure`] with pictures good to be drawn at `scale`.
+    fn ensure_at(&mut self, i: usize, scale: f32) -> bool {
+        let held = self.cache.get(&i).map(|r| r.sharp_to);
+        if held.is_some_and(|to| to.is_none_or(|to| to > scale * 0.999)) {
             if let Some(p) = self.lru.iter().position(|&k| k == i) {
                 self.lru.remove(p);
             }
             self.lru.push_back(i);
             return true;
         }
-        if self.retyped31(i) {
+        if held.is_none() && self.retyped31(i) {
             return true;
         }
         let opts = self.render_opts();
-        let page = match self.doc.render_extra(i, opts, self.render_extra()) {
+        let page = match self.doc.render_extra(i, opts, self.render_extra(scale)) {
             Ok(p) => p,
             Err(e) => {
                 draw_log(&format!("render page {i}: {e}"));
@@ -1046,6 +1054,7 @@ impl ReaderView {
             Rendered {
                 list,
                 images: page.images,
+                sharp_to: page.sharp_to,
                 text: crate::reader_typed31::PageText::new(chars),
                 typed: self.plain_drawing31(i),
                 links,
@@ -1055,8 +1064,15 @@ impl ReaderView {
         self.lru.retain(|&k| k != i);
         self.lru.push_back(i);
         // At most 48 pages and the cache budget of display lists, text and images (the least
-        // recently used go first; the pages on screen are always the most recent).
-        while self.lru.len() > 48 || (self.lru.len() > 6 && self.cache_bytes() > cache_budget()) {
+        // recently used go first; the pages on screen are always the most recent). Six pages
+        // stay whatever they take, fewer when they hold large pictures (scans zoomed in).
+        let shown = (self.visible_pages().len() + 1).min(6);
+        while self.lru.len() > 48
+            || (self.lru.len() > shown && {
+                let bytes = self.cache_bytes();
+                bytes > 4 * cache_budget() || (self.lru.len() > 6 && bytes > cache_budget())
+            })
+        {
             if let Some(old) = self.lru.pop_front() {
                 self.cache.remove(&old);
             }
@@ -1084,7 +1100,7 @@ impl ReaderView {
 
     /// What a page is drawn with.
     pub(crate) fn look31(&self) -> (RenderOptions, bo_pdfread::RenderExtra) {
-        (self.render_opts(), self.render_extra())
+        (self.render_opts(), self.render_extra(self.px_per_pt()))
     }
 
     /// Estimated bytes of the page cache.
@@ -1099,8 +1115,9 @@ impl ReaderView {
             .sum()
     }
 
-    /// Night Mode greys every shown text, outlined text included.
-    fn render_extra(&self) -> bo_pdfread::RenderExtra {
+    /// Night Mode greys every shown text, outlined text included. `scale`: see
+    /// [`bo_pdfread::RenderExtra::picture_scale`].
+    fn render_extra(&self, scale: f32) -> bo_pdfread::RenderExtra {
         bo_pdfread::RenderExtra {
             text_color: self
                 .contrast
@@ -1117,6 +1134,7 @@ impl ReaderView {
             } else {
                 bo_pdfread::PrintWhat::default()
             },
+            picture_scale: scale,
             ..bo_pdfread::RenderExtra::default()
         }
     }
@@ -1127,10 +1145,10 @@ impl ReaderView {
     }
 
     /// Re-render page `i` with glyphs as outlines (after the text engine refused a font).
-    fn render_paths(&mut self, i: usize) -> bool {
+    fn render_paths(&mut self, i: usize, scale: f32) -> bool {
         let mut opts = self.render_opts();
         opts.text_as_paths = true;
-        let page = match self.doc.render_extra(i, opts, self.render_extra()) {
+        let page = match self.doc.render_extra(i, opts, self.render_extra(scale)) {
             Ok(p) => p,
             Err(e) => {
                 draw_log(&format!("render page {i}: {e}"));
@@ -1141,6 +1159,7 @@ impl ReaderView {
         if let Some(r) = self.cache.get_mut(&i) {
             r.list = list;
             r.images = page.images;
+            r.sharp_to = page.sharp_to;
             r.paths = true;
         }
         true
@@ -1211,7 +1230,10 @@ impl ReaderView {
             }
             // A neighbour waits for its large pictures (decoded aside) instead of holding the
             // frame.
-            if n >= visible.len() && !self.cache.contains_key(&i) && self.doc.pictures_pending(i) {
+            if n >= visible.len()
+                && !self.cache.contains_key(&i)
+                && self.doc.pictures_pending(i, scale)
+            {
                 more = true;
                 continue;
             }
@@ -1244,7 +1266,7 @@ impl ReaderView {
         if let Some((i, s)) = self.preview_wanted.take() {
             if i < self.sizes.len()
                 && !self.has_preview(i, s)
-                && self.ensure(i)
+                && self.ensure_at(i, s)
                 && self.draw(store, PREVIEW_KEY, i, s).is_ok()
             {
                 self.preview_drawn = Some((i, s, self.generation[i]));
@@ -1266,7 +1288,7 @@ impl ReaderView {
             let key = PREVIEW_KEY + 1 + k;
             let done = match self.preview_print {
                 Some(look) => self.draw_printed(store, key, i, s, look),
-                None => self.ensure(i) && self.draw(store, key, i, s).is_ok(),
+                None => self.ensure_at(i, s) && self.draw(store, key, i, s).is_ok(),
             };
             if done {
                 self.previews_drawn[k] = Some((i, s, self.generation[i]));
@@ -1287,7 +1309,7 @@ impl ReaderView {
                 more = true;
                 break;
             }
-            if self.ensure(i) && self.draw(store, key, i, s).is_ok() {
+            if self.ensure_at(i, s) && self.draw(store, key, i, s).is_ok() {
                 self.drawn.insert(key, (s, self.generation[i]));
             }
         }
@@ -1389,6 +1411,7 @@ impl ReaderView {
             printing: true,
             print_what,
             overprint,
+            picture_scale: scale,
             ..bo_pdfread::RenderExtra::default()
         };
         // Glyphs as outlines when the text engine refuses a font.
@@ -1540,7 +1563,7 @@ impl ReaderView {
             return first;
         }
         // The text engine refused a font: draw the glyphs as outlines.
-        if !self.render_paths(i) {
+        if !self.render_paths(i, scale) {
             return first;
         }
         let r = self.cache.get(&i).ok_or("not rendered")?;
@@ -1738,7 +1761,9 @@ impl ReaderView {
     /// Text of page `i` (rotated like the view) without keeping it in the page cache.
     fn page_text(&mut self, i: usize) -> Option<TextLayer> {
         let opts = self.render_opts();
-        let page = self.doc.render_extra(i, opts, self.render_extra()).ok()?;
+        // The pictures of a scan take a hundred times as long as its text.
+        let extra = self.render_extra(-1.0);
+        let page = self.doc.render_extra(i, opts, extra).ok()?;
         let chars = page
             .chars
             .into_iter()
@@ -2175,5 +2200,67 @@ mod cache_tests {
         assert!(v.cache_bytes() <= CACHE_BYTES || v.cache.len() <= 6);
         // The most recent pages stay.
         assert!(v.cache.contains_key(&59) && !v.cache.contains_key(&0));
+    }
+
+    /// Letter pages scanned at 300 dots per inch: 33 MB each at full size.
+    fn scan(pages: usize) -> Vec<u8> {
+        let kids: Vec<String> = (0..pages).map(|i| format!("{} 0 R", 3 + 3 * i)).collect();
+        let mut out = format!(
+            "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type \
+             /Pages /Kids [{}] /Count {pages} >>\nendobj\n",
+            kids.join(" ")
+        );
+        for i in 0..pages {
+            let n = 3 + 3 * i;
+            let draw = "q 612 0 0 792 0 0 cm /S Do Q";
+            out += &format!(
+                "{n} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents {} 0 R \
+                 /Resources << /XObject << /S {} 0 R >> >> >>\nendobj\n{} 0 obj\n<< /Length {} \
+                 >>\nstream\n{draw}\nendstream\nendobj\n{} 0 obj\n<< /Type /XObject /Subtype \
+                 /Image /Width 2550 /Height 3300 /BitsPerComponent 1 /ColorSpace /DeviceGray \
+                 /Length 4 >>\nstream\nscan\nendstream\nendobj\n",
+                n + 1,
+                n + 2,
+                n + 1,
+                draw.len(),
+                n + 2
+            );
+        }
+        out += &format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\n%%EOF\n",
+            3 + 3 * pages
+        );
+        out.into_bytes()
+    }
+
+    #[test]
+    fn scans_are_held_at_the_size_shown() {
+        let doc = PdfDocument::open(scan(8), bo_pdfread::standard_fonts()).expect("pdf");
+        let mut v = ReaderView::new(doc);
+        v.set_frame([0.0, 0.0, 1000.0, 800.0], 1.0);
+        v.set_zoom(1.0);
+        let width = |v: &ReaderView, i: usize| {
+            let images = &v.cache.get(&i).expect("page").images;
+            images.values().next().expect("picture").width
+        };
+        for i in 0..8 {
+            assert!(v.ensure(i));
+            assert_eq!(width(&v, i), 850, "816 are shown");
+        }
+        assert!(v.cache.len() <= 6 && v.cache_bytes() < 24 << 20);
+        // A thumbnail takes what is there; a page not yet seen comes small.
+        assert!(v.ensure_at(7, 0.2) && v.ensure_at(0, 0.2));
+        assert_eq!((width(&v, 7), width(&v, 0)), (850, 128));
+        assert!(v.ensure(0));
+        assert_eq!(width(&v, 0), 850);
+        // Zoomed in every pixel is there, and only for the pages in sight.
+        v.set_zoom(4.0);
+        for i in 0..4 {
+            assert!(v.ensure(i));
+            assert_eq!(width(&v, i), 2550);
+        }
+        assert!(v.cache.len() <= 3, "{}", v.cache.len());
+        // Reading the text decodes no picture.
+        assert!(v.page_text(6).is_some() && !v.cache.contains_key(&6));
     }
 }

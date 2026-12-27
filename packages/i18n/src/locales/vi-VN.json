@@ -19382,6 +19382,12 @@
   "listLibrary": {
     "bullets": "Thư viện dấu đầu dòng",
     "numbering": "Thư viện đánh số",
+    "multilevel": "Thư viện danh sách",
+    "none": "Không",
+    "changeLevel": "Đổi cấp danh sách",
+    "level": "Cấp {{n}}",
+    "heading": "Đề mục {{n}}",
+    "chapter": "Chương",
     "item": "Danh sách: {{sample}}"
   },
   "paragraphBorders": {
@@ -19506,6 +19512,7 @@
     "fill": "Tô nền"
   },
   "underlineMenu": {
+    "more": "Kiểu gạch chân khác…",
     "color": "Màu gạch chân",
     "automatic": "Tự động",
     "label": "Kiểu gạch chân",

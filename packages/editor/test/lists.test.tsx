@@ -221,4 +221,28 @@ describe('multilevel list menu', () => {
     fireEvent.click(item);
     expect(define).toHaveBeenCalled();
   });
+
+  it('offers the library, None and the nine levels', () => {
+    const onPick = vi.fn();
+    const onLevel = vi.fn();
+    wrap(
+      <MultilevelMenu disabled={false} entries={[]} level={1} onPick={onPick} onLevel={onLevel} />,
+    );
+    const open = () => fireEvent.click(screen.getByTestId('multilevel-list'));
+    const choose = (selector: string) =>
+      fireEvent.click(document.querySelector(selector) as HTMLButtonElement);
+    open();
+    choose('[data-list-choice="legal"]');
+    expect(onPick.mock.calls[0]?.[0]).toHaveLength(9);
+    expect(onPick.mock.calls[0]?.[0][2].text).toBe('%1.%2.%3.');
+    open();
+    choose('[data-list-choice="none"]');
+    expect(onLevel).toHaveBeenLastCalledWith(null);
+    open();
+    choose('[data-command="format.listLevel"]');
+    const second = document.querySelector('[data-command="format.listLevel.2"]');
+    expect(second?.getAttribute('aria-checked')).toBe('true');
+    choose('[data-command="format.listLevel.4"]');
+    expect(onLevel).toHaveBeenLastCalledWith(3);
+  });
 });

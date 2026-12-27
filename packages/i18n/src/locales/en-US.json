@@ -19380,8 +19380,14 @@
     "colStartNew": "Start new column"
   },
   "listLibrary": {
-    "bullets": "Bullet library",
-    "numbering": "Numbering library",
+    "bullets": "Bullet Library",
+    "numbering": "Numbering Library",
+    "multilevel": "List Library",
+    "none": "None",
+    "changeLevel": "Change List Level",
+    "level": "Level {{n}}",
+    "heading": "Heading {{n}}",
+    "chapter": "Chapter",
     "item": "List: {{sample}}"
   },
   "paragraphBorders": {
@@ -19506,6 +19512,7 @@
     "fill": "Fill"
   },
   "underlineMenu": {
+    "more": "More Underlines…",
     "color": "Underline color",
     "automatic": "Automatic",
     "label": "Underline style",

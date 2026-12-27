@@ -348,6 +348,11 @@ pub enum ParaFormat {
     Bullets,
     /// Toggle a numbered list (`w:numPr`).
     Numbering,
+    /// List level of the listed paragraphs (§17.9.3 ilvl); no level takes them out of the list.
+    ListLevel {
+        /// Zero-based level, 0–8.
+        level: Option<u8>,
+    },
     /// Apply a paragraph style (`w:pStyle`).
     Style {
         /// Style id (`w:styleId`).
@@ -739,6 +744,9 @@ pub struct FormatState {
     pub bullets: bool,
     /// The paragraph is in a numbered list.
     pub numbering: bool,
+    /// List level of the paragraph (zero-based), in a list.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub list_level: Option<u8>,
     /// There is an edit to undo.
     pub can_undo: bool,
     /// There is an edit to redo.
@@ -4338,6 +4346,24 @@ impl Session {
                     ParaFormat::Bullets | ParaFormat::Numbering => {
                         pr.num = list_num.flatten();
                     }
+                    ParaFormat::ListLevel { level } => {
+                        let Some(n) = lists::effective_num(tx.doc, p) else {
+                            continue;
+                        };
+                        pr.num = match level {
+                            Some(l) => Some(NumRef {
+                                ilvl: (*l).min(8),
+                                ..n
+                            }),
+                            // Numbered through its style: `numId` 0 says "not here" (§17.9.18).
+                            None => {
+                                let mut bare = p.clone();
+                                bare.props.num = None;
+                                lists::effective_num(tx.doc, &bare)
+                                    .map(|_| NumRef { num_id: 0, ilvl: 0 })
+                            }
+                        };
+                    }
                     ParaFormat::Style { id } => pr.style = Some(id.clone()),
                     ParaFormat::IndentRight { twips } => pr.indent_right = Some(Twips(*twips)),
                     ParaFormat::Indents {
@@ -4625,6 +4651,7 @@ impl Session {
             style,
             bullets: list(true),
             numbering: list(false),
+            list_level: pp.num.filter(|n| n.num_id != 0).map(|n| n.ilvl),
             can_undo: self.can_undo(),
             can_redo: self.can_redo(),
             indent_left: eff.indent_left.map_or(0, |t| t.0),

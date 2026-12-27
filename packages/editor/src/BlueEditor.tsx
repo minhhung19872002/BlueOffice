@@ -5947,6 +5947,13 @@ function EditorInner({
     notify: (key, params) => store.setState({ status: { kind: 'info', key, params } }),
   });
   /** What the Design … View tabs are built from (docRibbonTabs.tsx). */
+  const setListLevel = (level: number | null) =>
+    void runFocus({ cmd: 'formatParagraph', format: { kind: 'listLevel', level } });
+  const listEntries = (ids: string[]) =>
+    ids.map((id) => {
+      const it = item(id, `commands.${id}`, null);
+      return { id, label: it.label, enabled: it.enabled !== false, onSelect: it.onSelect };
+    });
   const docRibbon: DocRibbonContext = {
     t,
     item,
@@ -6279,6 +6286,7 @@ function EditorInner({
               <UnderlineMenu
                 disabled={noDoc}
                 underlined={!!state.edit?.format?.underline}
+                onMore={() => void registry.execute('format.fontDialog', store.getState())}
                 color={fs?.advanced?.underlineColor}
                 onPick={(format) => void runFocus({ cmd: 'formatText', format })}
               />,
@@ -6338,6 +6346,9 @@ function EditorInner({
               <ListLibrary
                 kind="bullet"
                 disabled={noDoc}
+                level={fs?.listLevel}
+                onLevel={setListLevel}
+                entries={listEntries(['format.defineList'])}
                 onPick={(level) => void runFocus({ cmd: 'defineList', levels: [level] })}
               />,
             ),
@@ -6347,6 +6358,9 @@ function EditorInner({
               <ListLibrary
                 kind="numbering"
                 disabled={noDoc}
+                level={fs?.listLevel}
+                onLevel={setListLevel}
+                entries={listEntries(['format.defineList', 'format.setNumberingValue'])}
                 onPick={(level) => void runFocus({ cmd: 'defineList', levels: [level] })}
               />,
             ),
@@ -6354,17 +6368,15 @@ function EditorInner({
               'format.multilevel',
               <MultilevelMenu
                 disabled={noDoc}
-                entries={(
-                  [
-                    ['format.defineList', 'commands.format.defineList'],
-                    ['format.setNumberingValue', 'commands.format.setNumberingValue'],
-                    ['format.restartNumbering', 'commands.format.restartNumbering'],
-                    ['format.continueNumbering', 'commands.format.continueNumbering'],
-                  ] as const
-                ).map(([id, key]) => {
-                  const it = item(id, key, null);
-                  return { id, label: it.label, enabled: it.enabled, onSelect: it.onSelect };
-                })}
+                level={fs?.listLevel}
+                onLevel={setListLevel}
+                onPick={(levels) => void runFocus({ cmd: 'defineList', levels })}
+                entries={listEntries([
+                  'format.defineList',
+                  'format.setNumberingValue',
+                  'format.restartNumbering',
+                  'format.continueNumbering',
+                ])}
               />,
             ),
             s('format.outdent', 'commands.format.outdent', <ListIndentDecrease size={SMALL} />),

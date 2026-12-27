@@ -8,6 +8,7 @@ export {
   type WindowTools,
   type WindowToolsOptions,
 } from './windowTools';
+export { useRecovery, type RecoverySource, type RecoveryTools } from './useRecovery';
 export { useLeave, type LeaveDocument, type LeaveTools } from './useLeave';
 export { overtypeInsert } from './overtype';
 export { WordCountDialog } from './WordCountDialog';
@@ -136,6 +137,9 @@ export {
 } from './ProtectionPanels';
 export type { EditorState } from './store';
 export { SymbolPanel, useSymbolPickerLabels } from './SymbolPanel';
+export { EquationDialog } from './DocDialogs';
+export { EquationMenuPanel } from './InsertMenus';
+export { equationInsertGroups } from './EquationTab';
 export { IconPanel, useIconLibraryLabels } from './IconPanel';
 export {
   insertDocIcons,

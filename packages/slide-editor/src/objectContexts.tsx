@@ -4,15 +4,12 @@
  *  - Object: the selected frame is an embedded / linked workbook (`kind: 'object'`);
  *  - Ink: a pen, highlighter or eraser of the Draw tab is in use (ink objects are content
  *    parts the engine does not select, so the tab follows the inking instead).
- * The tabs only gather registry commands that already exist (`arrange.*`, `edit.*`,
- * `object.*`, `draw.*`).
+ * The tabs only gather registry commands that already exist (`object.*`, `draw.*`).
  */
 import { INITIAL_DRAW, isDrawChecked, type DrawState } from '@blueoffice/editor';
 import type { SlideShapeInfo } from '@blueoffice/platform';
 import type { RibbonContext, RibbonItem, RibbonTab } from '@blueoffice/ui';
 import {
-  BringToFront,
-  Copy,
   Download,
   Eraser,
   Highlighter,
@@ -22,8 +19,6 @@ import {
   Play,
   RefreshCw,
   Scissors,
-  SendToBack,
-  Trash,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 
@@ -55,6 +50,8 @@ export function slideObjectTabs(
   item: Item,
   contexts: readonly RibbonContext[],
   draw: DrawState = INITIAL_DRAW,
+  /** The Equation tab (`equations.tsx`). */
+  equation?: RibbonTab,
 ): RibbonTab[] {
   const sm = 'small' as const;
   // The Draw tools' pressed state comes from the tool state itself (the registry reads it
@@ -64,29 +61,7 @@ export function slideObjectTabs(
   const tabs: RibbonTab[] = [];
   for (const c of contexts) {
     if (c === 'equation') {
-      tabs.push({
-        id: 'equationTools',
-        context: 'equation',
-        label: t('ribbon.objectTabs.equation'),
-        groups: [
-          {
-            id: 'equationArrange',
-            label: t('ribbon.objectTabs.groupArrange'),
-            items: [
-              item('arrange.front', t('slideEditor.bringToFront'), <BringToFront size={16} />, sm),
-              item('arrange.back', t('slideEditor.sendToBack'), <SendToBack size={16} />, sm),
-            ],
-          },
-          {
-            id: 'equationEdit',
-            label: t('slideEditor.groupEdit'),
-            items: [
-              item('edit.duplicate', t('slideEditor.duplicate'), <Copy size={16} />, sm),
-              item('edit.delete', t('slideEditor.delete'), <Trash size={16} />, sm),
-            ],
-          },
-        ],
-      });
+      if (equation) tabs.push(equation);
     } else if (c === 'object') {
       tabs.push({
         id: 'objectTools',

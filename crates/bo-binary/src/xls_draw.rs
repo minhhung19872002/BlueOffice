@@ -7,7 +7,7 @@
 
 use crate::bytes::{i32_at, slice, u16_at, u32_at, utf16};
 use crate::ppt::{children, Hdr};
-use crate::ppt_draw::preset_for;
+use crate::ppt_geom::preset_for;
 use crate::sheet::Lost;
 use crate::xls::{records, CONTINUE, EOF, OBJ};
 use crate::xls_formula::FormulaCtx;
@@ -775,17 +775,7 @@ fn cropped(p: &Props) -> String {
 
 /// The ready-made outline of a shape type.
 fn geometry(s: &Shape) -> String {
-    let name = match s.kind {
-        33 => "bentConnector2",
-        34 => "bentConnector3",
-        35 => "bentConnector4",
-        36 => "bentConnector5",
-        37 => "curvedConnector2",
-        38 => "curvedConnector3",
-        39 => "curvedConnector4",
-        40 => "curvedConnector5",
-        k => preset_for(k),
-    };
+    let name = preset_for(s.kind);
     // How round the corners are: 21600ths of the shorter side.
     let round = (s.props.signed(0x0147)).filter(|_| s.kind == 2);
     let adjust = round.map_or_else(

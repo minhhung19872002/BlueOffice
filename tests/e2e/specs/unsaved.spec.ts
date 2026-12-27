@@ -198,3 +198,86 @@ test('BlueSlide: views, panes, zoom and settings alone never bring the question'
   await expect(page.getByTestId('thumb-2')).toHaveCount(0);
   await expect(page.getByTestId('unsaved-dialog')).toHaveCount(0);
 });
+
+test('BlueDoc: New asks; the title bar does not say saved while the question is open', async ({
+  page,
+}) => {
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  const dialog = page.getByTestId('unsaved-dialog');
+  const text = page.getByTestId('doc-a11y-mirror');
+  // Nothing changed: no question.
+  await page.keyboard.press('Control+n');
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+
+  await page.keyboard.insertText('Bản thảo');
+  await page.keyboard.press('Control+n');
+  await expect(dialog).toBeVisible();
+  await expect(page.getByTestId('save-state')).toHaveText('Chưa lưu');
+  await picture(page, 'doc-new');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(text).toContainText('Bản thảo');
+
+  await page.keyboard.press('Control+n');
+  const parts = await savedBy(page, () => page.getByTestId('unsaved-save').click());
+  expect(parts.get('word/document.xml')?.toString('utf8')).toContain('Bản thảo');
+  await expect(text).not.toContainText('Bản thảo');
+  expect(await asksOnClose(page)).toBe(false);
+});
+
+/** File › Close. */
+async function clickClose(page: Page) {
+  await page.getByTestId('file-tab').click();
+  const screen = page.getByTestId('backstage');
+  await screen.getByRole('navigation').getByRole('button', { name: 'Đóng', exact: true }).click();
+  await expect(screen).toHaveCount(0);
+}
+
+/** Don't Save, and the app starts again. */
+const discardAndReload = (page: Page) =>
+  Promise.all([page.waitForEvent('load'), page.getByTestId('unsaved-discard').click()]);
+
+test('File › Close asks, then the app is there without the document', async ({ page }) => {
+  const dialog = page.getByTestId('unsaved-dialog');
+  // The browser's own question would be one too many.
+  page.on('dialog', (d) => {
+    throw new Error(`asked again: ${d.type()}`);
+  });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.keyboard.insertText('Bỏ đi');
+  await clickClose(page);
+  await page.getByTestId('unsaved-cancel').click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByTestId('doc-a11y-mirror')).toContainText('Bỏ đi');
+  await clickClose(page);
+  await picture(page, 'doc-close');
+  await discardAndReload(page);
+  await expect(page.getByTestId('new-document')).toBeVisible();
+  await expect(page.getByTestId('caret')).toHaveCount(0);
+  await expect(page.getByTestId('recovery')).toHaveCount(0);
+
+  await openSheet(page);
+  await page.keyboard.type('nháp');
+  await clickClose(page);
+  await expect(dialog).toBeVisible();
+  await discardAndReload(page);
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('[data-app="sheet"]')).toHaveAttribute('aria-busy', 'false');
+  await expect.poll(() => asksOnClose(page)).toBe(false);
+
+  await page.goto('/slide');
+  await openPresentation(page, deck);
+  await expect(page.getByTestId('slide-status')).toHaveText(/^Slide 1 \//);
+  await page.getByTestId('notes-editor').click();
+  await page.keyboard.insertText('Ghi chú');
+  await clickClose(page);
+  await expect(page.getByTestId('save-state')).toHaveText('Chưa lưu');
+  await discardAndReload(page);
+  await expect(page.getByTestId('thumb-2')).toHaveCount(0);
+  expect(await asksOnClose(page)).toBe(false);
+});

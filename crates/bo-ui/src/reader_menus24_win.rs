@@ -894,13 +894,9 @@ impl ReaderWindow {
                         !has,
                     );
                     rows.insert(6, fields);
-                    let on = panel(Panel::Report)
-                        && self
-                            .report_panel
-                            .as_ref()
-                            .is_some_and(|e| e.nav_id == "nav.xref31");
+                    let on = panel(Panel::Refs);
                     let refs = (
-                        "nav.xref31",
+                        "nav.refs35",
                         "pdfEditor31.xrefTitle",
                         Some("crossRef"),
                         on,

@@ -125,7 +125,7 @@ test('bolds part of a shape text, copies/pastes a shape, edits a table cell, sav
   await expect(page.getByTestId('slide-text-editor')).toHaveValue('');
   await page.keyboard.insertText('Đà Nẵng');
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('tab', { name: 'Bảng' })).toBeVisible();
+  await expect(page.locator('[role="tab"][data-tab="tableLayout"]')).toBeVisible();
   await expect(page.getByTestId('table-cell-selected')).toHaveCount(1);
 
   // Save and reopen.

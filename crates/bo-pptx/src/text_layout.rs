@@ -315,6 +315,22 @@ fn run_color(rp: &RunProps, env: &TextEnv<'_>) -> Rgba {
     }
 }
 
+/// The DrawingML run properties of the first run of an Office Math zone that has some, without
+/// its typeface: the letters come from the math font whatever it names.
+fn zone_props(e: &bo_model::slide::XmlElement) -> Option<RunProps> {
+    e.elements().find_map(|c| {
+        if e.local() == "r" && c.name == "a:rPr" {
+            let mut p = bo_drawingml::text::parse_rpr(c);
+            p.latin = None;
+            // Italics are the math style of each run (§22.1.2.111 sty).
+            p.i = None;
+            Some(p)
+        } else {
+            zone_props(c)
+        }
+    })
+}
+
 fn style_for(
     rp: &RunProps,
     scale: f64,
@@ -798,8 +814,13 @@ fn layout_paragraph(
             }
             // [MS-ODRAWXML] a14:m: an Office Math zone inside the paragraph.
             TextRun::Other(el) if el.local() == "m" => {
-                let rp =
-                    TextStyleStack::run(ppr, first_rp.as_ref().unwrap_or(&RunProps::default()));
+                // The size and the colour are those of the math runs (§21.1.2.3.9 rPr in m:r).
+                let rp = match zone_props(el) {
+                    Some(own) => TextStyleStack::run(ppr, &own),
+                    None => {
+                        TextStyleStack::run(ppr, first_rp.as_ref().unwrap_or(&RunProps::default()))
+                    }
+                };
                 let Some(st) = style_for(&rp, scale, env, fonts) else {
                     continue;
                 };
@@ -1609,6 +1630,19 @@ pub struct CaretLine {
     pub right: f64,
 }
 
+/// Where an equation of a text body is drawn.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MathPlace {
+    /// Its left edge, in points.
+    pub x: f64,
+    /// Its baseline, in points.
+    pub baseline: f64,
+    /// Font size, in points.
+    pub size: f64,
+    /// Face of the text around it.
+    pub face: FaceId,
+}
+
 /// Caret geometry of a text body (local points, like [`draw_text`]).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct TextGeometry {
@@ -1620,6 +1654,8 @@ pub struct TextGeometry {
     pub font_scale: f64,
     /// Line spacing reduction as a fraction (0.2 = 20 %).
     pub ln_spc_reduction: f64,
+    /// The equations in reading order, without those that cannot be laid out.
+    pub maths: Vec<MathPlace>,
 }
 
 impl TextGeometry {
@@ -1704,6 +1740,7 @@ pub fn text_geometry(
     // text in one box, hostile files — the rest takes the advances of each piece shaped
     // once, so the geometry stays linear in the text.
     let mut budget = GEOMETRY_MEASURES;
+    let mut maths = Vec::new();
     for pl in &a.lines {
         let line = &a.layout[pl.para].lines[pl.line];
         let start = starts[pl.para][pl.line];
@@ -1711,6 +1748,14 @@ pub fn text_geometry(
         let mut xs = vec![pl.x_start; end - start + 1];
         let mut x = pl.x_start;
         for p in &line.pieces {
+            if p.math.is_some() {
+                maths.push(MathPlace {
+                    x,
+                    baseline: pl.baseline,
+                    size: p.style.size,
+                    face: p.style.face,
+                });
+            }
             let n = p.src.1.saturating_sub(p.src.0);
             let chars: Vec<(usize, char)> = p.text.char_indices().collect();
             let cum = if budget >= chars.len() {
@@ -1755,6 +1800,7 @@ pub fn text_geometry(
         content_height: a.content_h,
         font_scale: a.scale,
         ln_spc_reduction: a.reduction,
+        maths,
     }
 }
 

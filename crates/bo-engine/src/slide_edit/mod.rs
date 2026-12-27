@@ -35,6 +35,7 @@ pub mod designer;
 pub mod draw;
 mod duplicate;
 pub mod effects;
+mod equation;
 mod fill_placeholder;
 mod font_scale;
 pub mod freeform;
@@ -48,6 +49,7 @@ pub mod ink_recognize;
 mod inspect_cmd;
 pub mod keep_source;
 pub mod master;
+pub mod math;
 pub mod media;
 pub mod media_playback;
 pub mod model3d;
@@ -82,6 +84,7 @@ pub mod table_cmds;
 pub mod tabs;
 pub mod text;
 pub mod textures;
+mod theme_look;
 mod theme_media;
 mod to_smartart;
 mod turn;
@@ -859,6 +862,39 @@ pub enum SlideCommand {
     },
     /// Picture of the chart `insertChart` would insert (in the result's `chartPreview`; read-only).
     ChartPreview(chart::PreviewSpec),
+    /// The equations of a box in the linear format and the templates of new ones (in the result's
+    /// `equation`; read-only).
+    Equation {
+        /// Shape id (default: the selected one).
+        #[serde(default)]
+        id: Option<u32>,
+    },
+    /// Insert a box with an equation typed as UnicodeMath or LaTeX.
+    InsertEquation {
+        /// The equation text.
+        text: String,
+        /// LaTeX rather than UnicodeMath.
+        #[serde(default)]
+        latex: bool,
+        /// Box in points. Default: in the text being edited or of the selected shape, else a box
+        /// of its own near the middle of the slide.
+        #[serde(default)]
+        rect: Option<Rect>,
+    },
+    /// New content of an equation; its size and colour stay.
+    SetEquation {
+        /// Shape id (default: the selected one).
+        #[serde(default)]
+        id: Option<u32>,
+        /// Which equation of the box, from 0.
+        #[serde(default)]
+        index: usize,
+        /// The equation text.
+        text: String,
+        /// LaTeX rather than UnicodeMath.
+        #[serde(default)]
+        latex: bool,
+    },
     /// The cells of the embedded workbook chart `id` (default: the selected one) plots, or would
     /// plot over `range` (in the result's `chartSource`; read-only).
     ChartSource {
@@ -1087,6 +1123,23 @@ impl SlideCommand {
             _ => false,
         }
     }
+    /// Commands that keep the caret in an equation.
+    fn keeps_math(&self) -> bool {
+        matches!(
+            self,
+            SlideCommand::State
+                | SlideCommand::HistoryLen
+                | SlideCommand::MergeHistory { .. }
+                | SlideCommand::CommentList
+                | SlideCommand::SelectionPicture
+                | SlideCommand::ShapeBoxes
+                | SlideCommand::Equation { .. }
+                | SlideCommand::HeaderFooterInfo
+                | SlideCommand::Undo
+                | SlideCommand::Redo
+        )
+    }
+
     /// Commands that keep the text selection of the shape being edited.
     fn keeps_text_selection(&self) -> bool {
         matches!(
@@ -1102,6 +1155,8 @@ impl SlideCommand {
                 | SlideCommand::CommentList
                 | SlideCommand::SelectionPicture
                 | SlideCommand::ShapeBoxes
+                | SlideCommand::Equation { .. }
+                | SlideCommand::InsertEquation { .. }
                 | SlideCommand::TextSelect { .. }
                 | SlideCommand::TextHit { .. }
                 | SlideCommand::CellTextHit { .. }
@@ -1446,6 +1501,12 @@ pub struct SlideEditResult {
     /// Text being edited inside a shape: selection, caret and highlight.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text_edit: Option<rich::TextEditOut>,
+    /// The caret inside an equation typed in place.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub math: Option<math::SlideMath>,
+    /// The gallery of `mathStructures`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub structures: Option<Vec<crate::edit::MathSection>>,
     /// Table being edited: cells and selection.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub table: Option<table::TableOut>,
@@ -1495,6 +1556,9 @@ pub struct SlideEditResult {
     /// Result of `chartSource`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chart_source: Option<serde_json::Value>,
+    /// Result of `equation`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub equation: Option<serde_json::Value>,
     /// Text warp gallery thumbnails (`shapeEffects` / `warpPreviews`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub warp_previews: Option<Vec<effects::WarpPreview>>,
@@ -1652,6 +1716,8 @@ pub struct SlideEditor {
     views: u32,
     /// Text selection while a shape's text is edited.
     text: Option<rich::TextSel>,
+    /// The caret inside an equation.
+    math: Option<math::Caret>,
     /// Selected cells while a table is edited.
     table: Option<table::TableSel>,
     /// Hyperlinks followed in the running show ([`bo_pptx::link_key`]).
@@ -1770,6 +1836,8 @@ struct Outcome {
     show: Option<usize>,
     /// Data asked for by `chartSource`.
     chart_source: Option<serde_json::Value>,
+    /// Equations asked for by `equation`.
+    equation: Option<serde_json::Value>,
     /// Picture asked for by `chartPreview`.
     chart_preview: Option<String>,
     /// Gallery asked for by `chartGallery`.
@@ -1846,6 +1914,7 @@ impl SlideEditor {
         }
         let placed = place_slide(pres, self.sel.slide);
         self.sel.ids.retain(|id| find(&placed, *id).is_some());
+        self.math_clamp(pres);
         if let Some(t) = self.text {
             self.text = edit_text(pres, self.sel.slide, t).map(|s| {
                 let n = s.chars().count();
@@ -4415,6 +4484,9 @@ impl Engine {
         if let Some(sc) = spell::SlideSpellCommand::parse(json) {
             return self.slide_spell(sc);
         }
+        if let Some(r) = self.slide_math_json(json) {
+            return r;
+        }
         if let Some(r) = self.slide_autocorrect_json(json) {
             return r;
         }
@@ -4666,6 +4738,9 @@ impl Engine {
             } else {
                 cmd
             };
+            if !cmd.keeps_math() {
+                ed.math_leave(pres, &mut out, fonts);
+            }
             if !cmd.keeps_text_selection() {
                 ed.text = None;
             }
@@ -5775,6 +5850,37 @@ impl Engine {
                         Err(code) => out.error = Some(code.into()),
                     }
                 }
+                SlideCommand::Equation { id } => {
+                    let id = id.or(single(&ed.sel.ids));
+                    let placed = place_slide(pres, ed.sel.slide);
+                    let node = id
+                        .and_then(|id| find(&placed, id))
+                        .and_then(|p| ops::node_at(pres, ed.sel.slide, &p.path));
+                    let shape = match node {
+                        Some(ShapeNode::Shape(s)) => Some(s),
+                        _ => None,
+                    };
+                    out.equation = Some(equation::describe(id, shape.map(|s| &**s), fonts));
+                }
+                SlideCommand::InsertEquation { text, latex, rect } => {
+                    let content = equation::Content::Text(&text, latex);
+                    math::insert((&mut *ed, &mut *pres, &mut out, &mut *fonts), content, rect);
+                }
+                SlideCommand::SetEquation {
+                    id,
+                    index,
+                    text,
+                    latex,
+                } => {
+                    let target = id.or(single(&ed.sel.ids));
+                    ed.mutate(pres, &mut out, |tx, sel| {
+                        equation::cmd_set(tx, sel, target, index, &text, latex)?;
+                        match target {
+                            Some(id) => math::fit(tx, sel.slide, id, fonts),
+                            None => Ok(()),
+                        }
+                    });
+                }
                 SlideCommand::ChartSource { id, range, by_row } => {
                     let id = id.or(match ed.sel.ids.as_slice() {
                         [one] => Some(*one),
@@ -6380,6 +6486,7 @@ impl Engine {
         let mut selection = Vec::new();
         let mut format = None;
         let mut text_edit = None;
+        let math = math::state(ed, pres, &mut self.fonts);
         if let Some((t, rc)) = ed.text.and_then(|t| Some((t, t.cell?))) {
             if let (Some(p), Some(tbl)) = (find(&placed, t.id), table_of(pres, slide, t.id)) {
                 let s = cell_shape(&tbl, rc);
@@ -6606,6 +6713,8 @@ impl Engine {
             error: out.error,
             collab: None,
             text_edit,
+            math,
+            structures: None,
             table: table_state,
             table_format,
             table_styles: None,
@@ -6631,6 +6740,7 @@ impl Engine {
             chart_gallery: out.chart_gallery,
             chart_preview: out.chart_preview,
             chart_source: out.chart_source,
+            equation: out.equation,
             warp_previews: out.warp_previews,
             smartart: match items.as_slice() {
                 [one] => smartart::smartart_out(pres, slide, one.id),

@@ -6,15 +6,21 @@ import {
   type OfflineCache,
 } from '@blueoffice/platform';
 
-/**
- * AutoRecover copies: every window keeps the document it shows under a key of its own, so no
- * window and no later document writes over the copy of another one. A window holds a lock
- * named after its copy while it runs; a copy nobody holds was left behind and is offered.
- */
-const PREFIX = 'bluedoc.autosave';
-const LIST_KEY = 'bluedoc.autosave.list';
-/** Copies of versions that kept one for all windows. */
-const OLD_COPIES = ['bluedoc.recovered', PREFIX] as const;
+/** The copies of one app. */
+export interface CopyKind {
+  /** Start of the keys. */
+  prefix: string;
+  /** The type of the copies. */
+  ext: string;
+  /** Copies of versions that kept one for all windows. */
+  old?: readonly string[];
+}
+
+const DOCUMENTS: CopyKind = {
+  prefix: 'bluedoc.autosave',
+  ext: 'docx',
+  old: ['bluedoc.recovered', 'bluedoc.autosave'],
+};
 
 /** An AutoRecover copy: its key without the extension, and the name of the document. */
 export interface RecoveryCopy {
@@ -24,17 +30,38 @@ export interface RecoveryCopy {
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
-const newId = () => `${PREFIX}.${newWindowId()}`;
 
+/**
+ * AutoRecover copies: every window keeps the document it shows under a key of its own, so no
+ * window and no later document writes over the copy of another one. A window holds a lock
+ * named after its copy while it runs; a copy nobody holds was left behind and is offered.
+ */
 export class AutosaveSlots {
-  private id = newId();
+  private id: string;
   private release: () => void = () => {};
   private queue: Promise<unknown> = Promise.resolve();
   /** This window has a copy of the open document. */
   private written = false;
   private switching = 0;
 
-  constructor(private readonly offline: OfflineCache) {}
+  constructor(
+    private readonly offline: OfflineCache,
+    private readonly kind: CopyKind = DOCUMENTS,
+  ) {
+    this.id = this.newId();
+  }
+
+  private newId(): string {
+    return `${this.kind.prefix}.${newWindowId()}`;
+  }
+
+  private get listKey(): string {
+    return `${this.kind.prefix}.list`;
+  }
+
+  private file(id: string): string {
+    return `${id}.${this.kind.ext}`;
+  }
 
   /** Mark the copies of this window as in use; returns the undo. */
   hold(): () => void {
@@ -75,15 +102,17 @@ export class AutosaveSlots {
 
   async read(id: string): Promise<{ name: string; bytes: Uint8Array } | null> {
     const [bytes, name] = await Promise.all([
-      this.offline.get(`${id}.docx`),
+      this.offline.get(this.file(id)),
       this.offline.get(`${id}.name`),
     ]);
-    return bytes?.length ? { bytes, name: (name && dec.decode(name)) || 'document.docx' } : null;
+    return bytes?.length
+      ? { bytes, name: (name && dec.decode(name)) || `document.${this.kind.ext}` }
+      : null;
   }
 
   /** A copy nobody holds, as if left behind (Recover Unsaved Documents). */
   async leave(name: string, bytes: Uint8Array): Promise<RecoveryCopy> {
-    const id = newId();
+    const id = this.newId();
     await this.run(() => this.put(id, name, bytes));
     return { id, name };
   }
@@ -96,7 +125,7 @@ export class AutosaveSlots {
 
   remove(id: string): Promise<void> {
     return this.run(async () => {
-      await this.offline.delete(`${id}.docx`);
+      await this.offline.delete(this.file(id));
       await this.offline.delete(`${id}.name`);
       await this.list((ids) => ids.filter((x) => x !== id));
     });
@@ -110,7 +139,7 @@ export class AutosaveSlots {
     if (!this.written) return false;
     this.written = false;
     this.release();
-    this.id = newId();
+    this.id = this.newId();
     this.release = holdWindowLock(this.id);
     return true;
   }
@@ -119,7 +148,7 @@ export class AutosaveSlots {
   async leftovers(): Promise<RecoveryCopy[]> {
     await this.queue.catch(() => {});
     const held = await heldWindowLocks();
-    const ids = [...(await this.ids()).reverse(), ...OLD_COPIES];
+    const ids = [...(await this.ids()).reverse(), ...(this.kind.old ?? [])];
     const out: RecoveryCopy[] = [];
     for (const id of ids) {
       if (id === this.id || held.has(id)) continue;
@@ -132,12 +161,14 @@ export class AutosaveSlots {
   private async put(id: string, name: string, bytes: Uint8Array): Promise<void> {
     await this.list((ids) => (ids.includes(id) ? ids : [...ids, id]));
     await this.offline.put(`${id}.name`, enc.encode(name));
-    await this.offline.put(`${id}.docx`, bytes);
+    await this.offline.put(this.file(id), bytes);
   }
 
   private async ids(): Promise<string[]> {
     try {
-      const v: unknown = JSON.parse(dec.decode((await this.offline.get(LIST_KEY)) ?? undefined));
+      const v: unknown = JSON.parse(
+        dec.decode((await this.offline.get(this.listKey)) ?? undefined),
+      );
       return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
     } catch {
       return [];
@@ -146,11 +177,11 @@ export class AutosaveSlots {
 
   /** Change the list of copies, one window at a time. */
   private list(change: (ids: string[]) => string[]): Promise<void> {
-    return withWindowLock(LIST_KEY, async () => {
+    return withWindowLock(this.listKey, async () => {
       const ids = await this.ids();
       const next = change(ids);
       if (next.length !== ids.length)
-        await this.offline.put(LIST_KEY, enc.encode(JSON.stringify(next)));
+        await this.offline.put(this.listKey, enc.encode(JSON.stringify(next)));
     });
   }
 

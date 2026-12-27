@@ -17,7 +17,7 @@ use bo_formula::{
     adjust_for_change, adjust_for_row_set, format, offset_relative, parse, DateSystem, ErrorKind,
     LoadedValues, RowSet, TableInfo, Value,
 };
-use bo_model::sheet::{Cell, CellError, CellRange, CellValue, FormulaKind, Workbook};
+use bo_model::sheet::{Cell, CellError, CellRange, CellValue, FormulaKind, Workbook, Worksheet};
 
 use crate::calc::{Dimension, FormulaAdjuster, FormulaEngine, StructuralChange};
 
@@ -283,6 +283,9 @@ pub(crate) fn load(wb: &Workbook, now: Option<f64>) -> bo_formula::Workbook {
     load_with(wb, now, false)
 }
 
+/// Formulas parsed at a time while loading.
+const FORMULA_BLOCK: usize = 1 << 16;
+
 /// Whether the cached value of a formula cell can stand for its result when a
 /// file is opened. Array formulas and data tables (whose results live in other
 /// cells), `ca` "calculate always" cells (§18.3.1.40) and cells without a saved
@@ -301,7 +304,35 @@ fn cached_result(cell: &Cell, system: DateSystem) -> Option<Value> {
     Some(to_value(&cell.value, system))
 }
 
+/// Whether the results saved in a workbook just read all stand, so that no formula has to be
+/// calculated to show it: each formula has a result to trust ([`cached_result`]) and none is
+/// volatile, by itself or through a defined name.
+pub(crate) fn nothing_to_calculate(wb: &Workbook) -> bool {
+    let system = DateSystem::Date1900; // only whether there is a result matters
+    crate::calcopts::CalcSettings::read(wb).full_precision
+        && !(wb.defined_names.iter()).any(|n| bo_formula::calls_volatile(&n.formula))
+        && wb.sheets.iter().all(|ws| {
+            ws.cells.values().all(|c| {
+                c.formula.as_ref().is_none_or(|f| {
+                    cached_result(c, system).is_some() && !bo_formula::calls_volatile(&f.text)
+                })
+            })
+        })
+}
+
 type Cells = std::collections::BTreeMap<(u32, u32), Cell>;
+
+/// Threads for work of `parts` parts worth a thread: one for less than one part and in
+/// WebAssembly.
+fn threads_for(parts: usize) -> usize {
+    const MAX_THREADS: usize = 8;
+    if cfg!(target_arch = "wasm32") || parts == 0 {
+        return 1;
+    }
+    std::thread::available_parallelism()
+        .map_or(1, usize::from)
+        .min(MAX_THREADS)
+}
 
 /// Calls `f` with consecutive parts of `cells` — on several threads for a big sheet of a
 /// native build — and returns the results in order. Parts meet between blocks of rows of
@@ -312,16 +343,9 @@ fn in_parts<'a, T: Send>(
 ) -> Vec<T> {
     /// Below this many cells threads gain nothing noticeable.
     const MIN: usize = 200_000;
-    const MAX_THREADS: usize = 8;
     /// A multiple of the rows of a block of the store.
     const ALIGN: u32 = 1024;
-    let threads = if cfg!(target_arch = "wasm32") || cells.len() < MIN {
-        1
-    } else {
-        std::thread::available_parallelism()
-            .map_or(1, usize::from)
-            .min(MAX_THREADS)
-    };
+    let threads = threads_for(cells.len() / MIN);
     let rows = cells.last_key_value().map_or(0, |(k, _)| k.0) + 1;
     let step = rows.div_ceil(threads as u32).next_multiple_of(ALIGN);
     if threads < 2 || step >= rows {
@@ -344,6 +368,39 @@ fn in_parts<'a, T: Send>(
 }
 
 type CellAt<'a> = ((u32, u32), &'a Cell);
+
+/// `f` of every item, in order; on several threads for many items of a native build.
+fn map_in_parts<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    /// Below this many formulas threads gain nothing noticeable.
+    const MIN: usize = 2_000;
+    let threads = threads_for(items.len() / MIN);
+    if threads < 2 {
+        return items.iter().map(f).collect();
+    }
+    let f = &f;
+    std::thread::scope(|s| {
+        let parts: Vec<_> = items
+            .chunks(items.len().div_ceil(threads))
+            .map(|part| s.spawn(move || part.iter().map(f).collect::<Vec<R>>()))
+            .collect();
+        parts
+            .into_iter()
+            .flat_map(|p| {
+                p.join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+            })
+            .collect()
+    })
+}
+
+/// How a formula cell goes into the engine.
+enum Loading<'a> {
+    Formula(Box<bo_formula::ParsedFormula>, Option<Value>),
+    /// A legacy array formula with its text.
+    Array(&'a bo_model::sheet::Formula, std::borrow::Cow<'a, str>),
+    /// Unparsable or external-data formula: its cached value, as a constant.
+    Constant(Value),
+}
 
 /// The formula cells and the positions of the empty cells without a formula, in order.
 fn special_cells(cells: &Cells) -> (Vec<CellAt<'_>>, Vec<(u32, u32)>) {
@@ -375,11 +432,28 @@ pub(crate) fn load_with(
     now: Option<f64>,
     trust_cache: bool,
 ) -> bo_formula::Workbook {
-    let system = if wb.date1904 {
+    let mut fw = start_loading(wb, now);
+    for (si, ws) in wb.sheets.iter().enumerate() {
+        load_sheet(&mut fw, wb, si, ws, trust_cache);
+        finish_sheet(&mut fw, si, ws);
+    }
+    if !crate::calcopts::CalcSettings::read(wb).full_precision {
+        crate::calcopts::apply_display_precision(&mut fw, wb);
+    }
+    fw
+}
+
+fn date_system(wb: &Workbook) -> DateSystem {
+    if wb.date1904 {
         DateSystem::Date1904
     } else {
         DateSystem::Date1900
-    };
+    }
+}
+
+/// The formula engine of `wb` with everything but the content of its sheets.
+fn start_loading(wb: &Workbook, now: Option<f64>) -> bo_formula::Workbook {
+    let system = date_system(wb);
     let names: Vec<&str> = wb.sheets.iter().map(|s| s.name.as_str()).collect();
     let mut fw = bo_formula::Workbook::with_sheets(&names);
     // Sheets of linked workbooks (§18.14), after the workbook's own: `[n]Sheet` holds the
@@ -427,92 +501,242 @@ pub(crate) fn load_with(
     if crate::datamodel::cube::workbook_reads_cube(wb) {
         fw.set_cube(crate::datamodel::cube::source(wb));
     }
-    let cube = fw.recalculates_cube();
-    for (si, ws) in wb.sheets.iter().enumerate() {
-        fw.reserve_cells(si, ws.cells.len());
-        // The formula cells and the empty (styled) cells, in order.
-        let (formulas, empty) = special_cells(&ws.cells);
-        // Cells covered by an array formula hold its previous results, not inputs.
-        let mut covered: Vec<CellRange> = Vec::new();
-        let mut masters = std::collections::HashMap::new();
-        for &((r, c), cell) in &formulas {
-            if let Some(f) = &cell.formula {
-                if let Some(range) = array_range(f) {
-                    covered.push(range);
-                }
-                if let (
-                    FormulaKind::Shared {
-                        index,
-                        range: Some(_),
-                    },
-                    false,
-                ) = (&f.kind, f.text.is_empty())
-                {
-                    if let Ok(e) = parse(&f.text) {
-                        masters.entry(*index).or_insert((r, c, e));
-                    }
-                }
-            }
+    fw
+}
+
+/// Loads the constants and formulas of sheet `si`.
+fn load_sheet(
+    fw: &mut bo_formula::Workbook,
+    wb: &Workbook,
+    si: usize,
+    ws: &Worksheet,
+    trust_cache: bool,
+) {
+    let system = date_system(wb);
+    fw.reserve_cells(si, ws.cells.len());
+    // The formula cells and the empty (styled) cells, in order.
+    let (formulas, empty) = special_cells(&ws.cells);
+    // Cells covered by an array formula hold its previous results, not inputs.
+    let mut covered: Vec<CellRange> = Vec::new();
+    let mut masters = Masters::new();
+    for &(at, cell) in &formulas {
+        if let Some(range) = cell.formula.as_ref().and_then(array_range) {
+            covered.push(range);
         }
-        let is_covered = |(row, col): (u32, u32)| {
-            let here = bo_model::sheet::CellRef { row, col };
-            covered.iter().any(|a| a.contains(here) && a.first != here)
-        };
-        // Constants first: they are most of a big sheet and are prepared by several threads.
-        let constants = in_parts(&ws.cells, |cells| {
-            LoadedValues::from_sorted(
-                cells
-                    .filter(|(k, c)| c.formula.is_none() && !is_covered(**k))
-                    .map(|(k, c)| (*k, to_value(&c.value, system))),
-            )
-        });
-        for part in constants {
-            fw.load_values(si, part);
-        }
-        // An empty cell counts as edited: saved results of formulas reading it are not
-        // trusted.
+        note_master(&mut masters, at, cell);
+    }
+    let is_covered = |(row, col): (u32, u32)| {
+        let here = bo_model::sheet::CellRef { row, col };
+        covered.iter().any(|a| a.contains(here) && a.first != here)
+    };
+    // Constants first: they are most of a big sheet and are prepared by several threads.
+    let constants = in_parts(&ws.cells, |cells| {
+        LoadedValues::from_sorted(
+            cells
+                .filter(|(k, c)| c.formula.is_none() && !is_covered(**k))
+                .map(|(k, c)| (*k, to_value(&c.value, system))),
+        )
+    });
+    for part in constants {
+        fw.load_values(si, part);
+    }
+    // An empty cell counts as edited, except in a file whose saved results are trusted:
+    // those of the formulas reading it are as good as the others.
+    if !trust_cache {
         for &(r, c) in empty.iter().filter(|k| !is_covered(**k)) {
             fw.load_value(si, r, c, Value::Empty);
         }
-        for ((r, c), cell) in formulas {
-            let Some(f) = &cell.formula else {
-                continue;
+    }
+    // Parsed in blocks, so that only a part of the formulas is held twice.
+    for block in formulas.chunks(FORMULA_BLOCK) {
+        load_formulas(fw, wb, si, &masters, block, trust_cache);
+    }
+}
+
+/// Master formulas of shared formulas (§18.3.1.40 `si`), by index.
+type Masters = std::collections::HashMap<u32, (u32, u32, bo_formula::Expr)>;
+
+fn note_master(masters: &mut Masters, (r, c): (u32, u32), cell: &Cell) {
+    let Some(f) = &cell.formula else {
+        return;
+    };
+    let FormulaKind::Shared {
+        index,
+        range: Some(_),
+    } = f.kind
+    else {
+        return;
+    };
+    if let (false, Ok(e)) = (f.text.is_empty(), parse(&f.text)) {
+        masters.entry(index).or_insert((r, c, e));
+    }
+}
+
+/// Loads the formula cells `block` of sheet `si`.
+fn load_formulas(
+    fw: &mut bo_formula::Workbook,
+    wb: &Workbook,
+    si: usize,
+    masters: &Masters,
+    block: &[CellAt],
+    trust_cache: bool,
+) {
+    let system = date_system(wb);
+    let cube = fw.recalculates_cube();
+    let loading = {
+        let fw = &*fw;
+        map_in_parts(block, |&((r, c), cell)| {
+            let constant = || Loading::Constant(to_value(&cell.value, system));
+            let Some((f, text)) =
+                (cell.formula.as_ref()).and_then(|f| Some((f, formula_text(masters, r, c, f)?)))
+            else {
+                return constant();
             };
-            let text = formula_text(&masters, r, c, f);
+            if keeps_saved_result(cell, &text, cube) {
+                return constant();
+            }
+            if legacy_array_range(f).is_some() {
+                return Loading::Array(f, text);
+            }
             let cached = if trust_cache {
                 cached_result(cell, system)
             } else {
                 None
             };
-            let ok = text.is_some_and(|t| {
-                !keeps_saved_result(cell, &t, cube)
-                    && if legacy_array_range(f).is_some() {
-                        set_engine_formula(&mut fw, si, r, c, f, &t).is_ok()
-                    } else {
-                        fw.load_formula(si, r, c, &t, cached).is_ok()
+            match fw.parse_formula(si, r, c, &text, cached.is_none()) {
+                Ok(p) => Loading::Formula(Box::new(p), cached),
+                Err(_) => constant(),
+            }
+        })
+    };
+    for (&((r, c), cell), how) in block.iter().zip(loading) {
+        let value = match how {
+            Loading::Formula(p, cached) => {
+                fw.load_parsed(si, r, c, *p, cached);
+                continue;
+            }
+            Loading::Array(f, text) => {
+                if set_engine_formula(fw, si, r, c, f, &text).is_ok() {
+                    continue;
+                }
+                to_value(&cell.value, system)
+            }
+            Loading::Constant(value) => value,
+        };
+        // In a trusted file the readers of the constant have saved results too.
+        if trust_cache {
+            fw.load_value(si, r, c, value);
+        } else {
+            fw.set_value(si, r, c, value);
+        }
+    }
+}
+
+/// What a sheet has besides cells: hidden and filtered rows.
+fn finish_sheet(fw: &mut bo_formula::Workbook, si: usize, ws: &Worksheet) {
+    // Bulk: `set_row_hidden` would mark every formula once per hidden row (a
+    // filtered list of a million rows). Without a trusted cache every formula
+    // is already marked by `load_formula`; with one, cached `SUBTOTAL`
+    // results already account for the hidden rows.
+    for (&r, info) in &ws.rows {
+        if info.hidden {
+            fw.load_row_hidden(si, r);
+        }
+    }
+    fw.load_filter_spans(si, crate::filter::filter_spans(ws));
+}
+
+/// [`load_with`] of a workbook with trusted results in slices, for a thread that has other
+/// work in between. Only for a workbook with [`nothing_to_calculate`]; it must not change
+/// between two slices.
+pub(crate) struct Slices {
+    fw: bo_formula::Workbook,
+    sheet: usize,
+    /// Where the next slice of the sheet starts.
+    next: (u32, u32),
+    /// The constants of the sheet are loaded.
+    formulas: bool,
+    masters: Masters,
+}
+
+impl Slices {
+    pub(crate) fn new(wb: &Workbook, now: Option<f64>) -> Self {
+        Slices {
+            fw: start_loading(wb, now),
+            sheet: 0,
+            next: (0, 0),
+            formulas: false,
+            masters: Masters::new(),
+        }
+    }
+
+    /// Loads about `cells` more cells; whether there are more.
+    pub(crate) fn step(&mut self, wb: &Workbook, cells: usize) -> bool {
+        /// Rows of constants loaded together: whole blocks of the engine's cell store.
+        const ROWS: u32 = 1024;
+        let Some(ws) = wb.sheets.get(self.sheet) else {
+            return false;
+        };
+        let si = self.sheet;
+        // Passing over a cell of the other kind is cheap.
+        let (mut budget, look) = (cells.max(1), cells.saturating_mul(8).max(8));
+        if self.formulas {
+            let mut block: Vec<CellAt> = Vec::new();
+            let mut last = None;
+            for (&at, cell) in ws.cells.range(self.next..).take(look) {
+                last = Some(at);
+                if cell.formula.is_some() {
+                    block.push((at, cell));
+                    if block.len() >= budget {
+                        break;
                     }
-            });
-            if !ok {
-                // Unparsable or external-data formula: keep its cached value
-                // as a constant.
-                fw.set_value(si, r, c, to_value(&cell.value, system));
+                }
+            }
+            load_formulas(&mut self.fw, wb, si, &self.masters, &block, true);
+            if let Some((r, c)) = last {
+                self.next = (r, c + 1);
+                return true;
+            }
+            finish_sheet(&mut self.fw, si, ws);
+            self.sheet += 1;
+            self.next = (0, 0);
+            self.formulas = false;
+            self.masters.clear();
+            return self.sheet < wb.sheets.len();
+        }
+        if self.next == (0, 0) {
+            self.fw.reserve_cells(si, ws.cells.len());
+        }
+        let system = date_system(wb);
+        while let Some((&(row, _), _)) = ws.cells.range(self.next..).next() {
+            let end = (row / ROWS + 1) * ROWS;
+            let (mut seen, masters) = (0, &mut self.masters);
+            let values = LoadedValues::from_sorted(ws.cells.range(self.next..(end, 0)).filter_map(
+                |(&at, c)| {
+                    seen += 1;
+                    if c.formula.is_some() {
+                        note_master(masters, at, c);
+                        return None;
+                    }
+                    Some((at, to_value(&c.value, system)))
+                },
+            ));
+            self.fw.load_values(si, values);
+            self.next = (end, 0);
+            budget = budget.saturating_sub(seen);
+            if budget == 0 {
+                return true;
             }
         }
-        // Bulk: `set_row_hidden` would mark every formula once per hidden row (a
-        // filtered list of a million rows). Without a trusted cache every formula
-        // is already marked by `load_formula`; with one, cached `SUBTOTAL`
-        // results already account for the hidden rows.
-        for (&r, info) in &ws.rows {
-            if info.hidden {
-                fw.load_row_hidden(si, r);
-            }
-        }
-        fw.load_filter_spans(si, crate::filter::filter_spans(ws));
+        self.next = (0, 0);
+        self.formulas = true;
+        true
     }
-    if !calc.full_precision {
-        crate::calcopts::apply_display_precision(&mut fw, wb);
+
+    /// The engine, after [`Slices::step`] had no more.
+    pub(crate) fn finish(self) -> bo_formula::Workbook {
+        self.fw
     }
-    fw
 }
 
 impl FormulaEngine for BoFormula {

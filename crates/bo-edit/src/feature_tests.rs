@@ -507,3 +507,54 @@ fn default_tab_stop_and_collapsed_heading_round14() {
     assert_eq!(p.props.collapsed, Some(true));
     undo_all(&mut s, &original);
 }
+
+/// Text typed after a note mark is not raised, in the same and in the next paragraph.
+#[test]
+fn text_after_a_note_mark_is_plain() {
+    for raised in [false, true] {
+        let mut s = Session::new(doc(&["thân"]));
+        if raised {
+            select(&mut s, (0, 0), (0, "thân".len()));
+            s.format_text(&CharFormat::Superscript).unwrap();
+        }
+        caret(&mut s, 0, "thân".len());
+        s.insert_note(false, "Chú thích").unwrap();
+        // The text before the mark says how the text after it looks.
+        let want = raised.then_some(bo_model::VertAlign::Superscript);
+        s.insert_text("sau").unwrap();
+        s.split_paragraph().unwrap();
+        s.insert_text("tiếp").unwrap();
+        let props = |p: usize, find: &dyn Fn(&RunContent) -> bool| {
+            let b = s.doc().sections[0].blocks[p].as_paragraph().unwrap();
+            let r = b.runs.iter().find(|r| r.content.iter().any(find));
+            r.expect("run").props.clone()
+        };
+        for (p, t) in [(0, "sau"), (1, "tiếp")] {
+            let r = props(p, &|c| *c == RunContent::Text(t.into()));
+            assert_eq!(r.vert_align, want, "{t}");
+            assert_eq!(r.style, None, "{t}");
+        }
+        // The mark itself stays raised.
+        let mark = props(0, &|c| matches!(c, RunContent::FootnoteRef(_)));
+        assert!(mark.vert_align.is_some() || mark.style.is_some());
+    }
+}
+
+/// A new table names its side margins when no default table style of the document does.
+#[test]
+fn a_new_table_names_its_cell_margins() {
+    let mut s = Session::new(doc(&[""]));
+    let original = s.doc().clone();
+    s.insert_table(1, 2).unwrap();
+    assert_eq!(table(&s).props.cell_margin, Some((Twips(108), Twips(108))));
+    undo_all(&mut s, &original);
+
+    let mut d = doc(&[""]);
+    d.styles.styles.push(bo_model::Style {
+        is_default: true,
+        ..bo_model::Style::new("TableNormal", "Normal Table", StyleKind::Table)
+    });
+    let mut s = Session::new(d);
+    s.insert_table(1, 2).unwrap();
+    assert_eq!(table(&s).props.cell_margin, None);
+}

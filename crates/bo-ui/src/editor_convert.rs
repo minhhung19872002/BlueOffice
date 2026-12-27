@@ -111,6 +111,7 @@ pub(crate) fn pages_to_pptx(pages: Vec<PageText>) -> Result<Vec<u8>, String> {
         height: emu(size.1),
         slides,
         title: None,
+        ..DeckSpec::default()
     };
     bo_pptx::build::build_pptx(&deck).map_err(|e| e.to_string())
 }

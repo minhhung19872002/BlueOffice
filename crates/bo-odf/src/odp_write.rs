@@ -25,7 +25,7 @@ use crate::{Result, MIME_ODP};
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
-const NS_PRESENTATION: &str = r#"xmlns:presentation="urn:oasis:names:tc:opendocument:xmlns:presentation:1.0" xmlns:smil="urn:oasis:names:tc:opendocument:xmlns:smil-compatible:1.0" xmlns:anim="urn:oasis:names:tc:opendocument:xmlns:animation:1.0""#;
+const NS_PRESENTATION: &str = r#"xmlns:script="urn:oasis:names:tc:opendocument:xmlns:script:1.0" xmlns:presentation="urn:oasis:names:tc:opendocument:xmlns:presentation:1.0" xmlns:smil="urn:oasis:names:tc:opendocument:xmlns:smil-compatible:1.0" xmlns:anim="urn:oasis:names:tc:opendocument:xmlns:animation:1.0""#;
 
 /// An ODF length in points of `emu` (1 pt = 12 700 EMU).
 fn pt(emu: i64) -> String {
@@ -770,7 +770,38 @@ fn write_table(out: &mut String, styles: &mut Styles, t: &OdpTable) {
     out.push_str("</table:table>");
 }
 
+/// The shape with its click listener (§10.3.19 `office:event-listeners`): the last child but the
+/// text of a drawn shape, after the content of a frame.
 fn write_shape(out: &mut String, styles: &mut Styles, pics: &mut Pictures, s: &OdpShape, z: usize) {
+    let listener = match (&s.link, &s.action) {
+        (Some(href), _) => format!(
+            r#"show" xlink:href="{}" xlink:type="simple" xlink:show="embed" xlink:actuate="onRequest"#,
+            escape(href)
+        ),
+        (None, Some(action)) => escape(action),
+        (None, None) => return write_drawing(out, styles, pics, s, z),
+    };
+    let mut el = String::new();
+    write_drawing(&mut el, styles, pics, s, z);
+    let listener = format!(
+        r#"<office:event-listeners><presentation:event-listener script:event-name="dom:click" presentation:action="{listener}"/></office:event-listeners>"#
+    );
+    let at = el
+        .strip_suffix("</draw:frame>")
+        .map(str::len)
+        .or_else(|| el.find('>').map(|i| i + 1))
+        .unwrap_or(el.len());
+    el.insert_str(at, &listener);
+    out.push_str(&el);
+}
+
+fn write_drawing(
+    out: &mut String,
+    styles: &mut Styles,
+    pics: &mut Pictures,
+    s: &OdpShape,
+    z: usize,
+) {
     if let Some(t) = &s.table {
         let _ = write!(
             out,
@@ -879,9 +910,13 @@ fn write_shape(out: &mut String, styles: &mut Styles, pics: &mut Pictures, s: &O
     if let Some(paths) = s.path.as_ref().filter(|p| !p.is_empty() && !named) {
         // §19.145 draw:enhanced-path in a view box of the shape's own size in EMU
         // (§19.570 svg:viewBox), no shape type (`non-primitive`).
+        // §19.227 draw:text-areas: where the text stands in it.
+        let text = s.text_area.map_or_else(String::new, |[l, t, r, b]| {
+            format!(r#" draw:text-areas="{l} {t} {r} {b}""#)
+        });
         let _ = write!(
             out,
-            r#"<draw:enhanced-geometry svg:viewBox="0 0 {} {}"{mirror} draw:enhanced-path="{}"/></draw:custom-shape>"#,
+            r#"<draw:enhanced-geometry svg:viewBox="0 0 {} {}"{mirror}{text} draw:enhanced-path="{}"/></draw:custom-shape>"#,
             s.cx.max(1),
             s.cy.max(1),
             enhanced_path(paths)
@@ -1272,12 +1307,14 @@ mod tests {
                             ..OdpShape::default()
                         },
                     ],
+                    ..OdpSlide::default()
                 },
                 OdpSlide {
                     name: "Trang 2".into(),
                     ..OdpSlide::default()
                 },
             ],
+            ..OdpDeck::default()
         };
         let bytes = write_odp_deck(&deck).unwrap();
         assert_eq!(crate::detect_mimetype(&bytes).as_deref(), Some(MIME_ODP));
@@ -1357,6 +1394,7 @@ mod tests {
                     ],
                 },
             ],
+            ..OdpTable::default()
         };
         let deck = OdpDeck {
             width: 12_192_000,
@@ -1374,6 +1412,7 @@ mod tests {
                 name: "page1".into(),
                 ..OdpSlide::default()
             }],
+            ..OdpDeck::default()
         };
         let back = read_odp_deck(&write_odp_deck(&deck).unwrap()).unwrap();
         assert_eq!(back.slides[0], deck.slides[0]);
@@ -1426,6 +1465,7 @@ mod tests {
                 ],
                 ..OdpSlide::default()
             }],
+            ..OdpDeck::default()
         };
         let bytes = write_odp_deck(&deck).unwrap();
         let styles = crate::package::OdfPackage::read(&bytes).unwrap();
@@ -1467,6 +1507,7 @@ mod tests {
                 ],
                 ..OdpSlide::default()
             }],
+            ..OdpDeck::default()
         };
         let bytes = write_odp_deck(&deck).unwrap();
         let pkg = crate::package::OdfPackage::read(&bytes).unwrap();
@@ -1544,6 +1585,7 @@ mod tests {
                 ],
                 ..OdpSlide::default()
             }],
+            ..OdpDeck::default()
         };
         let back = read_odp_deck(&write_odp_deck(&deck).unwrap()).unwrap();
         let s = &back.slides[0].shapes;
@@ -1588,7 +1630,7 @@ mod tests {
     }
 
     #[test]
-    fn enhanced_paths_with_formulas_or_arcs_are_not_read_as_points() {
+    fn enhanced_paths_are_read_as_points() {
         let doc = |d: &str| {
             format!(
                 r#"<draw:custom-shape svg:x="0cm" svg:y="0cm" svg:width="2cm" svg:height="2cm"><draw:enhanced-geometry svg:viewBox="0 0 100 100" draw:enhanced-path="{d}"/></draw:custom-shape>"#
@@ -1613,8 +1655,24 @@ mod tests {
             (x - 720_000).abs() < 200 && (y - 720_000).abs() < 200,
             "{x} {y}"
         );
+        // A formula the geometry does not have.
         assert!(read("M ?f0 0 L 100 100 N").is_none());
-        assert!(read("M 0 0 U 50 50 50 50 0 360 N").is_none());
+        // §19.145 `U`: a whole ellipse in four curves from its right end.
+        let p = read("U 50 50 50 50 0 360 N").unwrap();
+        assert_eq!(p[0].segs.len(), 5, "{p:?}");
+    }
+
+    #[test]
+    fn the_place_of_the_text_round_trips() {
+        let body = r#"<draw:page draw:name="p"><draw:custom-shape svg:x="0cm" svg:y="0cm" svg:width="2cm" svg:height="2cm"><draw:enhanced-geometry svg:viewBox="0 0 100 100" draw:text-areas="25 50 75 100" draw:enhanced-path="M 0 100 L 50 0 100 100 Z N"/></draw:custom-shape></draw:page>"#;
+        let deck = read_odp_deck(&crate::odp_shapes::tests::odp_package(body, &[])).unwrap();
+        let back = read_odp_deck(&write_odp_deck(&deck).unwrap()).unwrap();
+        for d in [&deck, &back] {
+            let area = d.slides[0].shapes[0].text_area.unwrap();
+            for (v, want) in area.iter().zip([180_000, 360_000, 540_000, 720_000]) {
+                assert!((v - want).abs() < 200, "{area:?}");
+            }
+        }
     }
 
     #[test]
@@ -1650,6 +1708,7 @@ mod tests {
                 }],
                 ..OdpSlide::default()
             }],
+            ..OdpDeck::default()
         };
         let back = read_odp_deck(&write_odp_deck(&deck).unwrap()).unwrap();
         let l = &back.slides[0].shapes[0];
@@ -1687,6 +1746,7 @@ mod tests {
                 }],
                 ..OdpSlide::default()
             }],
+            ..OdpDeck::default()
         };
         let back = read_odp_deck(&write_odp_deck(&deck).unwrap()).unwrap();
         assert_eq!(back.slides[0].shapes[0].shadow.as_ref(), Some(&shadow));
@@ -1749,6 +1809,7 @@ mod tests {
                     ..OdpSlide::default()
                 },
             ],
+            ..OdpDeck::default()
         };
         let bytes = write_odp_deck(&deck).unwrap();
         let back = read_odp_deck(&bytes).unwrap();
@@ -1821,6 +1882,7 @@ mod tests {
                     ..OdpSlide::default()
                 },
             ],
+            ..OdpDeck::default()
         };
         let back = read_odp_deck(&write_odp_deck(&deck).unwrap()).unwrap();
         assert_eq!(back.slides[0].transition.as_ref(), Some(&t));
@@ -1918,6 +1980,7 @@ mod tests {
                 animations: animations.clone(),
                 ..OdpSlide::default()
             }],
+            ..OdpDeck::default()
         };
         let back = read_odp_deck(&write_odp_deck(&deck).unwrap()).unwrap();
         assert_eq!(back.slides[0].animations, animations);

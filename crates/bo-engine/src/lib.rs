@@ -49,6 +49,7 @@ pub mod doc_smartart;
 pub mod doc_styles;
 pub mod edit;
 pub mod equation;
+mod equation_structures;
 pub mod fill;
 pub mod fonts;
 mod form_shading;
@@ -61,6 +62,8 @@ mod guid;
 mod hf_marks;
 pub mod include_file;
 pub mod inspect;
+mod legacy_odp;
+mod legacy_ppt;
 mod legacy_slides;
 pub mod markup;
 pub mod math_edit;
@@ -437,6 +440,8 @@ pub struct Engine {
     blocks: Box<blocks::BlockState>,
     /// The caret inside an equation being edited in place (BlueDoc, CORE-MATH-010).
     math: Option<math_edit::MathCaret>,
+    /// Linear equations are LaTeX, not UnicodeMath.
+    math_latex: bool,
     /// An equation just refused for in-place editing and selected (start, document version):
     /// typing right after does not replace it (ADR-0015 addendum).
     math_refused: Option<(bo_edit::Pos, u64)>,
@@ -559,7 +564,7 @@ impl Engine {
             && matches!(bo_binary::detect(bytes), Some(bo_binary::LegacyKind::Ppt))
         {
             let d = bo_binary::read_ppt(bytes).map_err(|e| EngineError::Format(e.to_string()))?;
-            Some((Some(legacy_slides::ppt_deck(&d)), with_ext(name, "pptx")))
+            Some((Some(legacy_ppt::ppt_deck(&d)), with_ext(name, "pptx")))
         } else {
             None
         };

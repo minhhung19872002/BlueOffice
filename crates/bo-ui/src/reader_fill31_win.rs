@@ -213,7 +213,7 @@ impl ReaderWindow {
         };
         match p {
             Pressed::Done => self.fields_changed31(edits),
-            Pressed::Page(i) => t.view.go_to(i, None),
+            Pressed::Page(i, top) => t.view.go_to(i, top),
             Pressed::Link(u) => self.confirm_url(u, m),
             Pressed::Named(n) => {
                 let cmd = match n.as_str() {

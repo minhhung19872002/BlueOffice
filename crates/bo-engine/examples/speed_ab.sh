@@ -1,8 +1,8 @@
 set -euo pipefail
 export RUST_MIN_STACK=67108864 CARGO_PROFILE_RELEASE_LTO=thin CARGO_PROFILE_RELEASE_CODEGEN_UNITS=4 CARGO_PROFILE_RELEASE_DEBUG=1 CARGO_PROFILE_RELEASE_STRIP=none
-sudo apt-get install -y -qq valgrind > /dev/null
+sudo apt-get update -qq || true; sudo apt-get install -y -qq valgrind > /dev/null
 NEW=$PWD; OLD=/tmp/old
-git fetch -q --depth 1 origin "$(cat .speed-base)"; git worktree add -q $OLD FETCH_HEAD
+git fetch -q --depth 1 origin "$(head -1 .speed-base)"; git worktree add -q $OLD FETCH_HEAD
 cp crates/bo-engine/examples/keyprof.rs $OLD/crates/bo-engine/examples/
 for d in $NEW $OLD; do (cd $d; cargo build -q --release -p bo-engine --example keyprof); done
 run() { # version name

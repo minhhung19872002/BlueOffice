@@ -233,6 +233,8 @@ pub struct Layout {
     pub first_data_row: u32,
     /// Body column of the first value column (after the row labels).
     pub first_data_col: u32,
+    /// Tabular form: outer labels stand beside the items on their lines.
+    pub tabular: bool,
     /// Body rows drawn bold (headers, subtotals, grand total).
     pub bold_rows: Vec<u32>,
     /// Body columns holding values: `(col, value index)`.
@@ -1786,6 +1788,7 @@ impl<'a> Engine<'a> {
                 CellValue::Text(labels.values.clone()),
             );
         }
+        out.tabular = spec.layout == PivotLayout::Tabular;
         out.bold_rows.extend(0..hr);
         out.row_kinds.extend((0..hr).map(|_| RowKind::Header));
         // Body.

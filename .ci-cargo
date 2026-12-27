@@ -1,0 +1,2 @@
+windows: build -p bo-cli
+linux: test -p bo-engine --test slide_equation --no-fail-fast

@@ -430,10 +430,10 @@ test('BlueSheet grid: header boundary drag shows the line and the size tip; whee
   await page.mouse.move(c.x + 20, y + 10, { steps: 3 });
   await expect(page.getByTestId('resize-tip')).toHaveText('Cao: 22,50 (30 điểm ảnh)');
   await page.mouse.up();
-  // The row is higher: the next one starts 10 px later.
+  // The row is higher: the one after it ends 10 px later.
   await expect(async () => {
-    await page.mouse.click(c.x + 50, y + 10 + 5);
-    await expect(page.getByLabel('Hộp tên')).toHaveValue('A5', { timeout: 500 });
+    await page.mouse.click(c.x + 50, y + 10 + 15);
+    await expect(page.getByLabel('Hộp tên')).toHaveValue('A4', { timeout: 500 });
   }).toPass();
 
   // One wheel notch: three rows.
@@ -480,7 +480,9 @@ for (const dpr of [1, 1.25, 1.5]) {
   });
 }
 
-test('BlueSheet grid: a row without a height has 24 device pixels at 125 %', async ({ browser }) => {
+test('BlueSheet grid: a row without a height has 24 device pixels at 125 %', async ({
+  browser,
+}) => {
   const ctx = await browser.newContext({
     storageState: test.info().project.use.storageState,
     deviceScaleFactor: 1.25,

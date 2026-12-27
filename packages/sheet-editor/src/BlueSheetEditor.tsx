@@ -939,6 +939,8 @@ interface EditState {
   sheet?: number;
   /** A percent sign came with the first digit. */
   percent?: boolean;
+  /** Began with the content of the cell: parts of it with fonts of their own keep them. */
+  opened?: boolean;
 }
 
 type DialogState =
@@ -1515,6 +1517,17 @@ function SheetEditorInner({
     [t],
   );
 
+  /** Room for cells gone to past the used ones, in points. */
+  const room = useRef<{ sheet: number; w: number; h: number } | null>(null);
+  const makeRoom = useCallback(
+    (to: number, at: { x: number; y: number }) => {
+      const [w, h] = [at.x + size.w / scale, at.y + size.h / scale];
+      room.current = { sheet: to, w, h };
+      setContent((c) => ({ ...c, w: Math.max(c.w, w), h: Math.max(c.h, h) }));
+    },
+    [size, scale],
+  );
+
   const {
     enter: enterSheet,
     opened: openedPlaces,
@@ -1530,6 +1543,7 @@ function SheetEditorInner({
     scale,
     scroller: scrollerRef,
     laidOut: content.sheet,
+    makeRoom,
   });
   /** The workbook as a file, with the places its sheets are at. */
   const fileBytes = useCallback(
@@ -1706,8 +1720,6 @@ function SheetEditorInner({
     return () => ro.disconnect();
   }, []);
 
-  /** Room for cells gone to past the used ones, in points. */
-  const room = useRef<{ sheet: number; w: number; h: number } | null>(null);
   useEffect(() => {
     if (!host || !info) return;
     void host
@@ -2445,7 +2457,7 @@ function SheetEditorInner({
     scale,
     onSelect: selectShapes,
   });
-  /** Keys pressed since the click on an object, until it is known whether it takes text. */
+  /** Keys pressed since a click, until it is known what it selects and whether that takes text. */
   const shapeKeys = useRef<readonly HeldKey[] | null>(null);
   const playShapeKeys = useCallback(
     (target: () => HTMLTextAreaElement | null) => {
@@ -2456,19 +2468,24 @@ function SheetEditorInner({
     [opening],
   );
   const holdShapeKeys = () => {
+    if (shapeKeys.current) return;
     const keys = opening.begin();
     shapeKeys.current = keys;
     // Never without a keyboard, whatever the engine does.
     if (keys)
       window.setTimeout(() => {
-        if (shapeKeys.current === keys) playShapeKeys(() => null);
+        if (shapeKeys.current === keys) playShapeKeys(editInput);
       }, 3000);
   };
-  const textless =
-    picks.length !== 1 || (shapeSel.objects.length === 1 && !shapeSel.takesText);
+  const textless = picks.length !== 1 || (shapeSel.objects.length === 1 && !shapeSel.takesText);
   useEffect(() => {
-    if (textless) playShapeKeys(picks.length ? editInput : () => null);
+    if (textless) playShapeKeys(editInput);
   }, [textless, picks, playShapeKeys, editInput]);
+  // A click that selected no other object, once its selection is shown.
+  const [clicked, setClicked] = useState(0);
+  useEffect(() => {
+    if (clicked) playShapeKeys(() => shapeText.current?.box() ?? editInput());
+  }, [clicked, playShapeKeys, editInput]);
   const { on: pickingObjects, set: setPickingObjects } = objectPick;
   const shapeTyping = shapeSel.takesText;
   const shapeTextShown = shape !== null && shapeTyping && !!shapeSel.box;
@@ -2882,14 +2899,12 @@ function SheetEditorInner({
         setExtra(rest.map((r) => ({ r0: r.r0, c0: r.c0, r1: r.r1, c1: r.c1 })));
         clearShape();
         if (!at) return;
-        const [w, h] = [at.x + shown.w, at.y + shown.h];
-        room.current = { sheet: to, w, h };
-        setContent((c) => ({ ...c, w: Math.max(c.w, w), h: Math.max(c.h, h) }));
+        makeRoom(to, at);
         scrollSheet(to, at);
       });
       if (keys) playKeys(editInput, keys);
     },
-    [info, size, scale, placeFor, scrollSheet, clearShape, opening, editInput],
+    [info, size, scale, placeFor, makeRoom, scrollSheet, clearShape, opening, editInput],
   );
   // They change with the selection and the scroll position; the commands are built once.
   const [gridLink] = useState(() => new GridLink());
@@ -3201,6 +3216,13 @@ function SheetEditorInner({
               { cmd: 'format', sheet: target, range: at, patch: { numFmt: e.numFmt } },
             ],
           });
+        } else if (e.opened) {
+          await host.exec({
+            cmd: 'setInputs',
+            sheet: target,
+            cells: [[e.pos.row, e.pos.col, e.text]],
+            edited: true,
+          });
         } else {
           await host.setInputs(target, [[e.pos.row, e.pos.col, e.text]]);
         }
@@ -3287,7 +3309,7 @@ function SheetEditorInner({
       const inBar = !!barRef.current && document.activeElement === barRef.current;
       if (!inBar) lastInput.current = 'cell';
       const open = (text: string) => {
-        setEdit({ pos, text, inPlace, sheet });
+        setEdit({ pos, text, inPlace, sheet, opened: initial === undefined });
         setBarText(text);
         if (!inBar) focusInput();
         putEditText(text, text.length);
@@ -3697,7 +3719,21 @@ function SheetEditorInner({
       if (!whole) setStatus(t('sheetEditor.copiedPart'));
       else setStatus(cut ? t('sheetEditor.cutDone') : t('sheetEditor.copied'));
     },
-    [host, selection, extra, sheet, platform, t, picks, exec, clearShape, copied, fail, fileName, cuts],
+    [
+      host,
+      selection,
+      extra,
+      sheet,
+      platform,
+      t,
+      picks,
+      exec,
+      clearShape,
+      copied,
+      fail,
+      fileName,
+      cuts,
+    ],
   );
   const copy = useCallback((cut: boolean) => copied.track(copyNow(cut)), [copied, copyNow]);
 
@@ -7260,7 +7296,7 @@ function SheetEditorInner({
     const put = (base: string, start: number, end: number, pos: CellPos) => {
       const text = base.slice(0, start) + char + base.slice(end);
       const caret = start + char.length - back;
-      setEdit({ pos, text, inPlace: true });
+      setEdit({ pos, text, inPlace: true, opened: edit ? edit.opened : true });
       setBarText(text);
       putEditText(text, caret);
     };
@@ -7652,9 +7688,12 @@ function SheetEditorInner({
       if (quick) void commit();
       else await commit();
     }
+    // Letters typed right after the click belong to what it selects.
+    if (!quick) holdShapeKeys();
     const hit = quick ? local : await hitAt(e);
-    if (!hit || !host) return;
-    await gridMouseDown(e, hit, before, quick);
+    const id = hit?.kind === 'chart' ? ~hit.index : hit?.kind === 'shape' ? hit.index : null;
+    if (hit && host) await gridMouseDown(e, hit, before, quick);
+    if (!quick && (id === null || picks.includes(id))) setClicked((n) => n + 1);
   };
 
   const gridMouseDown = async (
@@ -9279,7 +9318,8 @@ function SheetEditorInner({
       if (!chart) return;
       const done = await exec<{ index: number }>({ cmd: 'pivotChart', sheet: at, index });
       if (done) {
-        selectChart(done.index);
+        // The sheet shown is another one than when the dialog was opened.
+        setShapeAt({ key: `${loadSeq}:${at}`, list: [~done.index] });
         setStatus(t('sheetEditor.pivot.chartInserted'));
       }
     } catch (e) {
@@ -9419,7 +9459,10 @@ function SheetEditorInner({
       data-load-seq={loadSeq}
       aria-busy={loading}
       onKeyDown={onShellKey}
-      onMouseDownCapture={() => opening.cancel()}
+      onMouseDownCapture={() => {
+        opening.cancel();
+        shapeKeys.current = null;
+      }}
     >
       <TitleBar
         app="sheet"
@@ -9688,7 +9731,7 @@ function SheetEditorInner({
             const { row, col } = selection.active;
             const shown = barCell.current;
             if (shown?.sheet === sheet && shown.row === row && shown.col === col)
-              setEdit({ pos: selection.active, text: barText, inPlace: true, sheet });
+              setEdit({ pos: selection.active, text: barText, inPlace: true, sheet, opened: true });
             // The bar still shows the cell selected before.
             else void startEdit(true);
           }}

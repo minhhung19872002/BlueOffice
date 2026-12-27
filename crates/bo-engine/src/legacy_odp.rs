@@ -4,11 +4,11 @@
 use bo_odf::{OdpBackground, OdpChart, OdpDeck, OdpField, OdpLevel, OdpParagraph, OdpRun};
 use bo_odf::{OdpFillPicture, OdpMaster, OdpSpacing};
 use bo_pptx::build::{
-    ChartSpec, LevelSpec, MasterSpec, Paint, ParaSpec, Picture, Placeholder, RunSpec, ShapeSpec,
-    Spacing,
+    ChartSpec, LevelSpec, MasterSpec, Paint, ParaSpec, Picture, Placeholder, RunSpec, ShadowSpec,
+    ShapeSpec, Spacing,
 };
 
-use crate::legacy_slides::gradient_spec;
+use crate::legacy_slides::{gradient_spec, shadow_spec};
 use crate::slide_edit::chart::{self, ChartData, SeriesData};
 use crate::slide_edit::chart_kinds::ComboSeries;
 
@@ -166,7 +166,17 @@ pub(crate) fn run(
         color: r.color.clone().filter(|c| Some(c) != base.color.as_ref()),
         font: r.font.clone().filter(|f| Some(f) != base.font.as_ref()),
         link: r.link.as_ref().and_then(link_to),
+        hover: None,
         baseline: r.position * 1000,
+        shadow: r.shadow.as_ref().map(|(dx, dy, blur, color)| ShadowSpec {
+            blur: *blur,
+            ..shadow_spec(&bo_odf::OdpShadow {
+                dx: *dx,
+                dy: *dy,
+                color: color.clone(),
+                opacity: 100,
+            })
+        }),
         field: match r.field {
             Some(OdpField::PageNumber) => Some("slidenum".into()),
             Some(OdpField::Date) => Some("datetime1".into()),
@@ -214,10 +224,10 @@ pub(crate) fn paragraphs(
             ParaSpec {
                 runs: p.runs.iter().map(|r| run(r, &base.run, link_to)).collect(),
                 level: p.level,
-                align: p
-                    .align
-                    .clone()
-                    .filter(|a| a != b.align.as_deref().unwrap_or("l")),
+                // Not said is at the start, which the master may not be.
+                align: Some(p.align.as_deref().unwrap_or("l"))
+                    .filter(|a| *a != b.align.as_deref().unwrap_or("l"))
+                    .map(str::to_owned),
                 bullet: (!same_bullet).then_some(p.bullet),
                 numbered: p.numbered,
                 number_scheme: p.number_scheme.clone(),

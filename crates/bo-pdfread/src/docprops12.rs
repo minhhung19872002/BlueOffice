@@ -316,6 +316,7 @@ impl PdfDocument {
                 d.set(key.as_bytes().to_vec(), text_obj(value));
             }
         }
+        self.info_in_xmp(key, value);
         self.commit();
         Ok(())
     }

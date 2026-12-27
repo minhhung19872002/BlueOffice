@@ -76,6 +76,8 @@ pub trait PdfWindow {
     fn not_saved(&mut self, error: &str) {
         self.set_status(error);
     }
+    /// The signed document saved at `path` still holds what was deleted.
+    fn kept_deleted(&mut self, _path: &Path) {}
     /// Text caret in window pixels (for the input method window), when editing text.
     fn caret(&self) -> Option<[f32; 4]> {
         None
@@ -268,6 +270,9 @@ impl PdfWindow for ReaderWindow {
     fn not_saved(&mut self, error: &str) {
         ReaderWindow::not_saved(self, error);
     }
+    fn kept_deleted(&mut self, path: &Path) {
+        ReaderWindow::kept_deleted(self, path);
+    }
     fn set_ids_file(&mut self, file: PathBuf) {
         ReaderWindow::set_ids_file(self, file);
     }
@@ -443,6 +448,9 @@ impl PdfWindow for EditorWindow {
     }
     fn not_saved(&mut self, error: &str) {
         self.r.not_saved(error);
+    }
+    fn kept_deleted(&mut self, path: &Path) {
+        self.r.kept_deleted(path);
     }
     fn caret(&self) -> Option<[f32; 4]> {
         EditorWindow::caret(self)

@@ -79,6 +79,9 @@ function fakeHost() {
     getGlyphOutlines: async () => [],
     exec: vi.fn(async (cmd: SheetCommand) => {
       switch (cmd.cmd) {
+        case 'setInputs':
+          for (const [r, c, v] of cmd.cells) cells.set(`${r},${c}`, v);
+          return { rejected: null, warning: null };
         case 'presets':
           return {
             numberFormats: [
@@ -312,6 +315,13 @@ describe('BlueSheetEditor', () => {
     await waitFor(() => expect(bar.value).toBe('other1'));
     fireEvent.keyDown(bar, { key: 'Enter' });
     await waitFor(() => expect(cells.get('0,1')).toBe('other1'));
+    // The engine is told that the text was changed, not typed anew: its parts keep their fonts.
+    expect(host.exec).toHaveBeenCalledWith({
+      cmd: 'setInputs',
+      sheet: 0,
+      cells: [[0, 1, 'other1']],
+      edited: true,
+    });
     expect(cells.get('0,0')).toBe('abc');
   });
 

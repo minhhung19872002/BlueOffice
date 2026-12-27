@@ -3038,7 +3038,7 @@ mod tests {
                 .lines
                 .len()
         };
-        assert_eq!((lines(up), lines((width + up) / 2.0)), (1, 2));
+        assert_eq!((lines(up), lines(f64::midpoint(width, up))), (1, 2));
     }
 
     /// Baselines of `n` lines of 20 pt text at `spacing`, from the top of the text.

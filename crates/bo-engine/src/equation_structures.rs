@@ -24,6 +24,7 @@ pub(crate) struct Section {
 }
 
 /// The galleries, in the order of the ribbon.
+#[cfg(test)]
 pub(crate) const GALLERIES: [&str; 11] = [
     "fraction",
     "script",

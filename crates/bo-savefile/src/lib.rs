@@ -35,21 +35,21 @@ pub fn write(path: &Path, bytes: &[u8]) -> io::Result<Written> {
     )
 }
 
-/// [`write`] for content of `len` bytes that `fill` puts out piece by piece (again, should the
+/// [`write`] for content of `len` bytes that `put` puts out piece by piece (again, should the
 /// file have to be written in place).
 pub fn write_from(
     path: &Path,
     len: u64,
-    fill: &mut dyn FnMut(&mut dyn io::Write) -> io::Result<()>,
+    put: &mut dyn FnMut(&mut dyn io::Write) -> io::Result<()>,
 ) -> io::Result<Written> {
-    write_with(path, fill, len, replace)
+    write_with(path, put, len, replace)
 }
 
 type Replace = fn(&Path, &Path, bool) -> io::Result<()>;
 
 fn write_with(
     path: &Path,
-    fill: &mut dyn FnMut(&mut dyn io::Write) -> io::Result<()>,
+    put: &mut dyn FnMut(&mut dyn io::Write) -> io::Result<()>,
     len: u64,
     replace: Replace,
 ) -> io::Result<Written> {
@@ -73,11 +73,11 @@ fn write_with(
         // No place for a second file here: nothing is written yet.
         Err(e) if e.kind() == io::ErrorKind::StorageFull => return Err(e),
         Err(_) => {
-            write_in_place(&target, fill, len)?;
+            write_in_place(&target, put, len)?;
             return Ok(Written::InPlace);
         }
     };
-    let content = fill(&mut file).and_then(|()| flush(&file));
+    let content = put(&mut file).and_then(|()| flush(&file));
     drop(file);
     if let Err(e) = content {
         // The disk is full or gone: the document is untouched, only our own file goes.
@@ -97,7 +97,7 @@ fn write_with(
     }
     // Another program holds the file open, or the file system cannot replace files. The
     // complete temporary file stays until the document is written.
-    match write_in_place(&target, fill, len) {
+    match write_in_place(&target, put, len) {
         Ok(()) => {
             let _ = fs::remove_file(&temp);
             Ok(Written::InPlace)
@@ -129,7 +129,7 @@ impl From<InPlaceError> for io::Error {
 
 fn write_in_place(
     path: &Path,
-    fill: &mut dyn FnMut(&mut dyn io::Write) -> io::Result<()>,
+    put: &mut dyn FnMut(&mut dyn io::Write) -> io::Result<()>,
     need: u64,
 ) -> Result<(), InPlaceError> {
     let mut f = OpenOptions::new()
@@ -146,7 +146,7 @@ fn write_in_place(
             InPlaceError::Untouched(e)
         })?;
     }
-    fill(&mut f)
+    put(&mut f)
         .and_then(|()| f.set_len(need))
         .and_then(|()| flush(&f))
         .map_err(InPlaceError::Damaged)

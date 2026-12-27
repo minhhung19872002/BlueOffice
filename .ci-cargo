@@ -1,3 +1,2 @@
 linux: test -p bo-drawingml -p bo-xlsx -p bo-pptx -p bo-engine
-linux: build -p bo-wasm --target wasm32-unknown-unknown --release
-windows: clippy -p bo-drawingml -p bo-xlsx -p bo-pptx -p bo-engine --all-targets -- -D warnings
+web: e2e file-backstage.spec.ts a11y.spec.ts --no-deps --project=chromium

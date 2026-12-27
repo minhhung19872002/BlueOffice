@@ -154,3 +154,11 @@ fn names_of_copies_are_safe() {
     let up = file_name("..\\..\\up.pdf");
     assert!(!up.contains(['\\', '/']) && up.to_lowercase().ends_with(".pdf"));
 }
+
+#[test]
+fn the_host_gets_texts_and_not_keys() {
+    let w = window("a.pdf", "");
+    for key in ["pdfRecover38.changed", "pdfPrint.failed"] {
+        assert_ne!(PdfWindow::text(&w, key, &[("error", "x")]), key);
+    }
+}

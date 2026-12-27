@@ -19,9 +19,7 @@ const TEXT: f32 = 11.0;
 /// From the frame to its content.
 const PAD: f64 = 6.75;
 /// Room kept in the header of a slicer for its two buttons, which are not printed.
-const HEAD_BUTTONS: f64 = 37.5;
-/// Names are fitted by their width on the screen, which is less than the printed one.
-const ON_SCREEN: f64 = 0.96;
+const HEAD_BUTTONS: f64 = 40.2;
 /// Between two buttons.
 const GAP: f64 = 2.25;
 /// Scroll bar of a slicer and the space before it.
@@ -162,13 +160,10 @@ impl Renderer<'_> {
             ),
             _ => return,
         };
-        // Offsets end with their cell.
-        let [dx0, dy0, dx1, dy1] = offsets.unwrap_or_default().map(|v| v as f64 / 12_700.0);
-        let across = |c: u32, d: f64| self.geom.col_x(c) + d.min(self.geom.col_width(c));
-        let down = |r: u32, d: f64| self.geom.row_y(r) + d.min(self.geom.row_height(r));
-        let (x0, y0) = (across(from.col, dx0), down(from.row, dy0));
-        let w = (across(to.col, dx1) - x0).max(24.0);
-        let h = (down(to.row, dy1) - y0).max(24.0);
+        let [dx0, dy0, dx1, dy1] = offsets.unwrap_or_default();
+        let (x0, y0) = crate::shapes::marker(self.geom, from, (dx0, dy0));
+        let (x1, y1) = crate::shapes::marker(self.geom, to, (dx1, dy1));
+        let (w, h) = ((x1 - x0).max(24.0), (y1 - y0).max(24.0));
         let at = p.to_screen_rect(Rect { x: x0, y: y0, w, h });
         let s = p.screen;
         if at.x > s.x + s.w || at.y > s.y + s.h || at.x + w < s.x || at.y + h < s.y {
@@ -261,18 +256,18 @@ impl Renderer<'_> {
 
     /// `text`, shortened with dots to `room`; where three dots do not fit, fewer of them.
     fn shortened(&mut self, face: FaceId, text: &str, size: f32, room: f64) -> String {
-        if ON_SCREEN * self.measure(face, text, size) <= room {
+        if self.measure(face, text, size) <= room {
             return text.to_owned();
         }
         let mut out = text.to_owned();
         while out.pop().is_some() {
             let s = format!("{out}...");
-            if ON_SCREEN * self.measure(face, &s, size) <= room {
+            if self.measure(face, &s, size) <= room {
                 return s;
             }
         }
         for s in ["..", "."] {
-            if ON_SCREEN * self.measure(face, s, size) <= room {
+            if self.measure(face, s, size) <= room {
                 return s.to_owned();
             }
         }
@@ -470,7 +465,7 @@ impl Renderer<'_> {
                     c,
                 );
             }
-            let label = self.shortened(face, &item.label, TEXT, cell - 11.4);
+            let label = self.shortened(face, &item.label, TEXT, cell - 13.6);
             let base = y + high / 2.0 + 0.35 * f64::from(TEXT);
             self.emit_text(face, &label, TEXT, x + PAD, base, b.text);
         }
@@ -838,8 +833,8 @@ mod tests {
         .commands
     }
 
-    // Slicers from 50 to 168 pt wide in steps of two: a caption fits when 0.96 of its width and
-    // 51 pt do, a name when 0.96 of its width and 11.4 pt fit its button.
+    // Slicers from 52.5 to 176 pt wide on paper in steps of 2.1: a caption fits with 53.7 pt beside
+    // it, a name with 13.6 pt in its button.
     #[test]
     fn names_are_shortened_as_measured() {
         let texts = |w: f64| -> Vec<String> {
@@ -852,10 +847,10 @@ mod tests {
                 .collect()
         };
         for (w, caption) in [
-            (54.0, "."),
-            (66.0, "R..."),
-            (78.0, "Reg..."),
-            (82.0, "Region"),
+            (56.7, "."),
+            (69.3, "R..."),
+            (81.9, "Reg..."),
+            (86.1, "Region"),
         ] {
             let all = texts(w);
             assert!(all.iter().any(|t| t == caption), "{w}: {all:?}");

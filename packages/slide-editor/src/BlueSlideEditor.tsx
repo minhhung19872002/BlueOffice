@@ -1022,11 +1022,18 @@ function SlideEditorInner({
 
   const ctrl = useMemo(() => new SlideController(engine, apply, fail), [engine, apply, fail]);
   // Chart texts the engine generates follow the language of the interface, now and when it changes.
+  const engineLanguage = useRef<string | null>(null);
   useEffect(() => {
-    void engine
-      .init()
-      .then(() => ctrl.setUiLanguage(uiLang))
-      .catch(() => undefined);
+    const before = engineLanguage.current;
+    if (before === uiLang) return;
+    engineLanguage.current = uiLang;
+    // At the start no slide is drawn yet: the answer is no result of the deck.
+    if (before !== null) void ctrl.setUiLanguage(uiLang);
+    else
+      void engine
+        .init()
+        .then(() => engine.slideCommand({ cmd: 'setUiLanguage', language: uiLang }))
+        .catch(() => undefined);
   }, [engine, ctrl, uiLang]);
   // Stop recording waits for queued commands (CORE-SCRIPT-002).
   useEffect(() => recorder.setSettle(() => ctrl.idle()), [recorder, ctrl]);

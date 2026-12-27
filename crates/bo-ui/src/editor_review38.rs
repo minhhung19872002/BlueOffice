@@ -614,6 +614,8 @@ impl EditorWindow {
             let by = bytes.map_or_else(Vec::new, |b| bo_pdfread::published_by(&b));
             // Replies of others come along with the comment they answer.
             let n = by.iter().filter(|a| reviewer(a) == who).count();
+            // The file keeps its name when the reviewer changes theirs.
+            let n = if n == 0 { by.len() } else { n };
             shown.people.push((who, n));
         }
         self.reviews38.shown = shown;

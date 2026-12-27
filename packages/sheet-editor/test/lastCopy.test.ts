@@ -22,4 +22,19 @@ describe('LastCopy', () => {
     last.setCells('new');
     expect(await last.settled()).toEqual({ shapes: null, cells: 'new' });
   });
+
+  it('knows the text a failed copy left on the clipboard', async () => {
+    const last = new LastCopy();
+    last.fail();
+    expect(last.isStale('')).toBe(false);
+    last.setCells('1\t2\r\n3\t4');
+    expect(last.isStale('1\t2\n3\t4\n')).toBe(false);
+    last.fail();
+    expect(await last.settled()).toEqual({ shapes: null, cells: null });
+    last.fail();
+    expect(last.isStale('1\t2\n3\t4\n')).toBe(true);
+    expect(last.isStale('from elsewhere')).toBe(false);
+    last.setCells('new');
+    expect(last.isStale('1\t2\n3\t4')).toBe(false);
+  });
 });

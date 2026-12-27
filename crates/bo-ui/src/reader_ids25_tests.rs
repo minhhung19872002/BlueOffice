@@ -348,3 +348,28 @@ fn a_protected_file_asks_for_its_password() {
         matches!(&req, Some(ReaderRequest::OpenWithPassword { password, .. }) if password == "abc")
     );
 }
+
+#[test]
+fn an_earlier_state_is_offered_and_asks_for_a_name() {
+    let folder = Folder::new("earlier");
+    let mut w = reader(pdf(1), &folder);
+    let path = std::path::Path::new("D:/x/torn.pdf");
+    w.offer_earlier(path, "abc");
+    assert!(texts(&mut w).iter().any(|t| t.contains("torn.pdf")));
+    enter(&mut w);
+    let req = w.take_requests().pop();
+    assert!(
+        matches!(&req, Some(ReaderRequest::OpenEarlier { path: p, password }) if p == path && password == "abc")
+    );
+    // Saved over the file only when the user says so.
+    let save = |w: &mut ReaderWindow| w.ask_name36(vec![ReaderRequest::Save]);
+    assert_eq!(save(&mut w), [ReaderRequest::Save]);
+    w.view_mut().expect("view").doc_mut().set_recovered(true);
+    assert_eq!(save(&mut w), [ReaderRequest::SaveAs]);
+    w.set_path("D:/x/new.pdf".into());
+    assert_eq!(save(&mut w), [ReaderRequest::Save]);
+    w.not_saved("the disk is full");
+    assert!(texts(&mut w).iter().any(|t| t.contains("the disk is full")));
+    enter(&mut w);
+    assert_eq!(w.take_requests(), [ReaderRequest::SaveAs]);
+}

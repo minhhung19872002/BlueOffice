@@ -1966,6 +1966,15 @@ impl Writer<'_> {
                     v
                 };
             let mut trpr = base(row.props.header, row.props.cant_split, row.props.height);
+            for (skip, grid, width) in [
+                (row.props.before, "gridBefore", "wBefore"),
+                (row.props.after, "gridAfter", "wAfter"),
+            ] {
+                if skip.cols > 0 {
+                    trpr.push(format!("<w:{grid} w:val=\"{}\"/>", skip.cols));
+                    trpr.extend(skip.width.map(|w| width_xml(width, w)));
+                }
+            }
             trpr.extend(
                 row.props
                     .unknown

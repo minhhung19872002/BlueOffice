@@ -642,7 +642,7 @@ impl SheetGeometry {
         // The same columns in whole pixels of that screen, which the offsets of drawings count in.
         let on_screen = |chars: f64| {
             let px = chars * screen_mdw + (128.0 / screen_mdw).trunc() / 256.0 * screen_mdw;
-            px.trunc().max(0.0) / SCREEN * widen
+            px.trunc().max(0.0) / PAGE_PPP * widen
         };
         let default = ws.format.default_col_width.unwrap_or_else(|| {
             // §18.3.1.81 baseColWidth: the digits and the padding, up to a multiple of 8 px.

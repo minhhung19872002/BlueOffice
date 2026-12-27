@@ -96,6 +96,18 @@ test('keys sent with a click wait for what it selects, in their order', async ({
   await expect(editor(page)).toHaveValue('dAb c');
   await page.keyboard.press('Escape');
   await expect(editor(page)).toHaveCount(0);
+  await burst([0.5, 0.42], 'End', 'Z');
+  await expect(editor(page)).toHaveValue('dAb cZ');
+  await page.keyboard.press('Escape');
+  await expect(editor(page)).toHaveCount(0);
+  // The next click does not overtake an Undo that waits for the one before.
+  await Promise.all([
+    burst(empty, 'Control+z'),
+    page.mouse.click(o.x + o.width * 0.5, o.y + o.height * 0.42),
+  ]);
+  await expect(editor(page)).toHaveValue('dAb c');
+  await page.keyboard.press('Escape');
+  await expect(editor(page)).toHaveCount(0);
   await burst(empty, 'Control+a', 'Delete');
   await expect(page.getByTestId('selection-box')).toHaveCount(0);
 });

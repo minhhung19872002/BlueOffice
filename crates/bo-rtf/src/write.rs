@@ -1,10 +1,12 @@
 //! Document → RTF.
 
+use bo_model::field_marks::{field_steps, mark_of, FieldStep};
 use bo_model::{
     Alignment, Block, Border, Borders, Cell, CellVAlign, Color, Document, HeightRule, Image,
     LineSpacing, NumFormat, NumRef, ParaProps, Paragraph, Row, Run, RunContent, RunProps, TabAlign,
     TabLeader, Table, Twips, Underline, VMerge, VertAlign,
 };
+use std::collections::VecDeque;
 use std::fmt::Write as _;
 
 /// Writes `blocks`, whose formatting is direct (no styles), as RTF. `other` gives the text of
@@ -21,6 +23,8 @@ pub fn write(
         fonts: vec!["Times New Roman".into()],
         colors: Vec::new(),
         lists: Vec::new(),
+        steps: VecDeque::new(),
+        para: String::new(),
         out: String::new(),
     };
     w.blocks(blocks, 0, closed);
@@ -43,6 +47,8 @@ pub fn write(
     }
     out.push('}');
     out.push_str(&lists);
+    // Without it a word processor takes footnotes for endnotes and the other way round.
+    out.push_str("\\fet2\\ftnbj\\aenddoc\n");
     out.push_str(&body);
     out.push('}');
     out.into_bytes()
@@ -55,6 +61,10 @@ struct Writer<'a> {
     colors: Vec<Color>,
     /// Lists in use (`numId`); `\ls` is the place here, from 1.
     lists: Vec<i32>,
+    /// What the field marks to come in this text do.
+    steps: VecDeque<FieldStep>,
+    /// The properties of the paragraph being written.
+    para: String,
     out: String,
 }
 
@@ -112,6 +122,7 @@ impl Writer<'_> {
 
     /// `depth`: tables around the blocks.
     fn blocks(&mut self, blocks: &[Block], depth: usize, closed: bool) {
+        let around = std::mem::replace(&mut self.steps, field_steps(blocks).into());
         for (i, b) in blocks.iter().enumerate() {
             match b {
                 Block::Paragraph(p) => {
@@ -125,9 +136,11 @@ impl Writer<'_> {
                 Block::Opaque(_) => {}
             }
         }
+        self.steps = around;
     }
 
     fn paragraph(&mut self, p: &Paragraph, depth: usize) {
+        let start = self.out.len();
         self.out.push_str("\\pard\\plain");
         if depth > 0 {
             self.out.push_str("\\intbl");
@@ -137,6 +150,7 @@ impl Writer<'_> {
         }
         self.para_props(&p.props);
         self.out.push(' ');
+        self.para = self.out[start..].to_owned();
         for r in &p.runs {
             self.run(r);
         }
@@ -323,9 +337,50 @@ impl Writer<'_> {
 
     fn run(&mut self, r: &Run) {
         if r.props.del.is_some() {
+            for _ in r.content.iter().filter(|c| mark_of(c).is_some()) {
+                self.steps.pop_front();
+            }
             return;
         }
-        let link = r.props.link.as_deref().filter(|l| !l.is_empty());
+        let mut rest = r.content.as_slice();
+        while let Some(at) = rest.iter().position(|c| mark_of(c).is_some()) {
+            self.piece(&r.props, &rest[..at]);
+            self.step(&r.props);
+            rest = &rest[at + 1..];
+        }
+        self.piece(&r.props, rest);
+    }
+
+    /// The next step of the fields of this text (§17.16.18 fldChar as `\field` groups).
+    fn step(&mut self, look: &RunProps) {
+        match self.steps.pop_front() {
+            Some(FieldStep::Open) => self.out.push_str("{\\field{\\*\\fldinst "),
+            Some(FieldStep::Code(t)) => {
+                self.out.push('{');
+                self.char_props(look);
+                self.out.push(' ');
+                escape(&t, &mut self.out);
+                self.out.push('}');
+            }
+            Some(FieldStep::Result) => self.out.push_str("}{\\fldrslt "),
+            Some(FieldStep::Close { result, across }) => {
+                self.out
+                    .push_str(if result { "}}" } else { "}{\\fldrslt }}" });
+                if across {
+                    // The end of the group brought back the paragraph it started in.
+                    self.out.push_str(&self.para);
+                }
+            }
+            Some(FieldStep::Nothing) | None => {}
+        }
+    }
+
+    /// `content`, which has no marks of fields, with the look of its run.
+    fn piece(&mut self, look: &RunProps, content: &[RunContent]) {
+        if content.is_empty() {
+            return;
+        }
+        let link = look.link.as_deref().filter(|l| !l.is_empty());
         if let Some(l) = link {
             self.out.push_str("{\\field{\\*\\fldinst HYPERLINK ");
             let (url, place) = l.split_once('#').map_or((l, None), |(a, b)| (a, Some(b)));
@@ -340,9 +395,9 @@ impl Writer<'_> {
             self.out.push_str("}{\\fldrslt ");
         }
         self.out.push('{');
-        self.char_props(&r.props);
+        self.char_props(look);
         self.out.push(' ');
-        for c in &r.content {
+        for c in content {
             self.content(c);
         }
         self.out.push('}');
@@ -361,7 +416,22 @@ impl Writer<'_> {
             RunContent::NoBreakHyphen => self.out.push_str("\\_"),
             RunContent::SoftHyphen => self.out.push_str("\\-"),
             RunContent::NoteMark => self.out.push_str("\\chftn "),
-            RunContent::Field { cached, .. } => escape(cached, &mut self.out),
+            RunContent::Field {
+                instr,
+                cached,
+                locked,
+                ..
+            } => {
+                self.out.push_str("{\\field");
+                if *locked {
+                    self.out.push_str("\\fldlock");
+                }
+                self.out.push_str("{\\*\\fldinst  ");
+                escape(instr, &mut self.out);
+                self.out.push_str(" }{\\fldrslt ");
+                escape(cached, &mut self.out);
+                self.out.push_str("}}");
+            }
             RunContent::Image(i) => self.picture(i),
             RunContent::FootnoteRef(id) => self.note(self.doc.footnotes.get(id), false),
             RunContent::EndnoteRef(id) => self.note(self.doc.endnotes.get(id), true),

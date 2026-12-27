@@ -821,6 +821,8 @@ fn symbol_letter(font: &str, text: &str) -> Option<char> {
 
 /// A bullet written with a letter of a symbol font, as the Unicode character it looks like:
 /// for when the font is not there, as the letter itself means nothing.
+// A table in the order of the fonts.
+#[allow(clippy::match_same_arms)]
 fn symbol_bullet(font: &str, text: &str) -> Option<&'static str> {
     let code = u32::from(symbol_letter(font, text)?) - 0xF000;
     Some(match (font.to_ascii_lowercase().as_str(), code) {
@@ -1041,14 +1043,13 @@ fn layout_paragraph(
                 let installed = fonts
                     .display_family(&f.typeface)
                     .is_some_and(|n| n.eq_ignore_ascii_case(&f.typeface));
-                match symbol_bullet(&f.typeface, &bt).filter(|_| !installed) {
-                    Some(c) => bt = c.into(),
-                    None => {
-                        if let Some(c) = symbol_letter(&f.typeface, &bt).filter(|_| installed) {
-                            bt = c.to_string();
-                        }
-                        brp.latin = Some(f.clone());
+                if let Some(c) = symbol_bullet(&f.typeface, &bt).filter(|_| !installed) {
+                    bt = c.into();
+                } else {
+                    if let Some(c) = symbol_letter(&f.typeface, &bt).filter(|_| installed) {
+                        bt = c.to_string();
                     }
+                    brp.latin = Some(f.clone());
                 }
             }
             if let Some(Some(c)) = &ppr.bu_clr {
@@ -2546,7 +2547,7 @@ fn upright_middle(fonts: &FontManager, face: FaceId, size: f64) -> f64 {
     let (asc, desc) = face_metrics(fonts, face, size);
     // The line shares its height in the proportion of the two ([`single_line`]).
     let line = (asc - desc) / 2.0 * (size * 1.2 / (asc + desc).max(1e-6) - 1.0);
-    line + (f64::from(up) + f64::from(down)) / 2.0 * k
+    line + f64::midpoint(f64::from(up), f64::from(down)) * k
 }
 
 /// Draws letters of East Asia upright in a line running down, from (`x`, `y`) on its baseline;

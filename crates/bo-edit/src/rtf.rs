@@ -2,15 +2,20 @@
 //! the pictures of a word processor's web page, which only names files).
 
 use crate::blocks::{for_each_paragraph_mut, for_each_table_mut};
+use crate::drawn::{replace, to_draw, Drawn};
 use crate::parcel::{each_list, plain_para, resolved};
 use crate::{effective_para, effective_run, html, paste, Session};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use bo_model::index::is_math_xml;
-use bo_model::{Document, RunContent, Twips};
+use bo_model::{Block, Document, Image, Paragraph, RunContent, Twips};
 use bo_rtf::Picture;
 
-/// The content of a copy ([`crate::Clip::internal`]) as RTF.
-pub fn from_clip(json: &str) -> Option<Vec<u8>> {
+/// The content of a copy ([`crate::Clip::internal`]) as RTF. `draw` makes pictures of the
+/// objects RTF has no other form for.
+pub fn from_clip(
+    json: &str,
+    draw: &mut dyn FnMut(&Document, &[Image]) -> Drawn,
+) -> Option<Vec<u8>> {
     let mut clip = paste::parse_clip(json).ok()?;
     let mut doc = clip.document()?;
     let look = Document {
@@ -49,6 +54,11 @@ pub fn from_clip(json: &str) -> Option<Vec<u8>> {
     let closed = !html::is_open(&blocks) && blocks.len() > 1;
     if closed {
         blocks.pop();
+    }
+    let objects = to_draw(&doc, &blocks);
+    if !objects.is_empty() {
+        let drawn = draw(&doc, &objects);
+        replace(&mut doc, &mut blocks, &drawn);
     }
     let other = |c: &RunContent| match c {
         RunContent::Markup(m) if is_math_xml(&m.xml) => Some(crate::clip::math_text(&m.xml)),
@@ -159,6 +169,31 @@ pub fn fill_pictures(page: &str, rtf: &[u8]) -> Option<String> {
 }
 
 impl Session {
+    /// All of `file`, the document a word processor made of its copy, as a copy of another
+    /// document ([`crate::Clip::internal`]). `page` is the web page of the same copy: a document
+    /// ends with a paragraph mark also where the copy does not.
+    pub fn clip_of_file(file: Document, page: &str) -> Option<String> {
+        let end = html::from_html(page);
+        let end = end.sections.last().map_or(&[][..], |s| &s.blocks);
+        let mut from = Session::new(file);
+        from.set_clip_key("file");
+        from.select_all();
+        let mut clip = from.copied();
+        let empty = |b: Option<&Block>| matches!(b, Some(Block::Paragraph(p)) if p.runs.is_empty());
+        if matches!(end.last(), Some(Block::Table(_))) {
+            if clip.blocks.len() > 1 && empty(clip.blocks.last()) {
+                clip.blocks.pop();
+            }
+        } else if (end.is_empty() || empty(end.last()))
+            && matches!(clip.blocks.last(), Some(Block::Paragraph(_)))
+        {
+            clip.blocks.push(Block::Paragraph(Paragraph::default()));
+        }
+        clip.whole = false;
+        let internal = from.clip_of(clip).internal;
+        (!internal.is_empty()).then_some(internal)
+    }
+
     /// The content of RTF as a copy of another document ([`crate::Clip::internal`]).
     pub fn clip_of_rtf(&self, rtf: &[u8]) -> Option<String> {
         if !bo_rtf::is_rtf(rtf) {

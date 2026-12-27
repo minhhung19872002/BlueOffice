@@ -41,6 +41,8 @@ pub struct Found {
     png: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     xml: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    document: Option<String>,
     own: Vec<Own>,
 }
 
@@ -89,6 +91,7 @@ pub fn clipboard_write(content: Copied) -> Result<(), String> {
         dib: picture.as_deref().and_then(dib),
         picture,
         xml: None,
+        document: None,
         own: content.own.into_iter().map(|o| (o.mime, o.data)).collect(),
     })
     .map_err(|e| e.to_string())
@@ -112,6 +115,7 @@ pub fn clipboard_read(own: Vec<String>) -> Result<Found, String> {
         rtf: f.rtf.map(|b| STANDARD.encode(b)),
         png: picture.map(|b| STANDARD.encode(b)),
         xml: f.xml.map(|b| STANDARD.encode(b)),
+        document: f.document.map(|b| STANDARD.encode(b)),
         own: f
             .own
             .into_iter()

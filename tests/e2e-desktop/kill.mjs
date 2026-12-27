@@ -387,7 +387,9 @@ async function round(phase, n) {
         );
       await waitFor(input, 'the editor with the copy');
       await keys('\uE009s\uE000');
-      const out = await waitFor(() => readdirSync(join(dir, 'out'))[0], 'the saved copy');
+      // Not the name it has while it is written.
+      const whole = () => readdirSync(join(dir, 'out')).find((f) => !f.startsWith('~bo'));
+      const out = await waitFor(whole, 'the saved copy');
       r.recovered = await waitFor(() => last(join(dir, 'out', out)), 'its content');
       if (r.recovered !== r.copy) r.bad = `recovered ${r.recovered} of ${r.copy}`;
       if (last(file) !== r.disk) r.bad = 'the copy went over the file';

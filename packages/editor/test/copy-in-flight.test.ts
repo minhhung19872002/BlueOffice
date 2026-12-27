@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CLIP_MIME } from '@blueoffice/platform';
 import type {
+  ClipboardAccess,
   ClipboardItems,
   ClipPayload,
   EditCommand,
@@ -119,6 +120,60 @@ describe('copy in flight (CORE-MISC-003)', () => {
     await c.pasteEvent('from elsewhere', '<i>from elsewhere</i>');
     expect(pastes()[0]).toMatchObject({ text: 'from elsewhere', html: '<i>from elsewhere</i>' });
     expect(pastes()[0]).toMatchObject({ internal: '' });
+  });
+});
+
+describe('a copy of another window', () => {
+  const HTML = '<div data-bo-clip="abc123"><p>a</p></div>';
+
+  /** A controller whose clipboard holds `own` content of another window beside the HTML. */
+  function other(over: Partial<ClipboardAccess>) {
+    const commands: EditCommand[] = [];
+    const engine = {
+      command: async (cmd: EditCommand) => {
+        commands.push(cmd);
+        return result({ pastedOther: cmd.cmd === 'paste' });
+      },
+    } as unknown as EngineHost;
+    const c = new DocController(
+      engine,
+      { refresh: () => {}, setSelection: () => {} },
+      { readText: async () => '', writeText: async () => {}, writeHtml: async () => {}, ...over },
+      () => {},
+      () => {},
+    );
+    c.history = new ClipboardHistory(memoryStorage());
+    return { c, commands };
+  }
+  const own = [{ mime: CLIP_MIME.doc, data: '{"blocks":[]}' }];
+
+  it('is pasted whole, with the styles of this document', async () => {
+    const { c, commands } = other({ read: async () => ({ text: 'a', html: HTML, own }) });
+    await c.pasteEvent('a', HTML);
+    expect(commands.at(-1)).toMatchObject({ internal: '{"blocks":[]}', mode: 'styles' });
+    expect(c.lastPaste).toMatchObject({ source: 'other', mode: 'styles' });
+    await c.switchPaste('keep');
+    expect(commands.at(-1)).toMatchObject({ internal: '{"blocks":[]}', mode: 'keep' });
+  });
+
+  it('is pasted from its HTML when the clipboard may not be read', async () => {
+    const { c, commands } = other({ read: () => Promise.reject(new Error('NotAllowed')) });
+    await c.pasteEvent('a', HTML);
+    expect(commands.at(-1)).toMatchObject({ internal: '', html: HTML, mode: 'keep' });
+  });
+
+  it('the clipboard of other programs is read only where it asks nobody', async () => {
+    let reads = 0;
+    const read = async () => {
+      reads++;
+      return { text: 'a', html: '<html><p>a</p></html>' };
+    };
+    await other({ read }).c.pasteEvent('a', '<p>a</p>');
+    expect(reads).toBe(0);
+    const desktop = other({ read, direct: true });
+    await desktop.c.pasteEvent('a', '<p>a</p>');
+    expect(reads).toBe(1);
+    expect(desktop.commands.at(-1)).toMatchObject({ html: '<html><p>a</p></html>' });
   });
 });
 

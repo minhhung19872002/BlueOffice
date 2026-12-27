@@ -679,6 +679,7 @@ dependencies = [
  "bo-encoding",
  "bo-math",
  "bo-model",
+ "bo-opc",
  "proptest",
  "regex",
  "serde",

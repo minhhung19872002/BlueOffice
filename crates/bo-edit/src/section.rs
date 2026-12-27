@@ -130,6 +130,10 @@ pub enum PasteMode {
     /// Keep the source formatting (internal format or HTML).
     #[default]
     Keep,
+    /// Take the destination's definition of the styles both documents have, keep the rest: what
+    /// the desktop word processor does with content of another document unless asked otherwise.
+    /// The same as [`PasteMode::Keep`] within a document.
+    Styles,
     /// Take the destination's formatting, keep bold/italic/underline/strike/sub/sup.
     Merge,
     /// Unformatted text.
@@ -1090,18 +1094,17 @@ impl Session {
             return self.paste_text(&t);
         }
         let blocks: Vec<Block> = match (internal, html_src) {
-            // Our own copy, with the notes it references.
-            (Some(j), _) if mode == PasteMode::Keep => return self.paste_internal(j),
+            // Our own copy, with what it needs.
             (Some(j), _) => {
                 let depth = self.undo.len();
-                let sel = self.paste_clip(j, true)?;
+                let sel = self.paste_clip(j, Some(mode))?;
                 self.link_paste_to_cut(j, depth)?;
                 return Ok(sel);
             }
             (None, Some(h)) => html::from_html(h),
             (None, None) => return self.paste_text(text.unwrap_or("")),
         };
-        self.paste_as(blocks, mode != PasteMode::Keep)
+        self.paste_as(blocks, mode == PasteMode::Merge)
     }
 
     /// Paste `blocks`; with `merge` their text takes the destination's formatting and keeps its

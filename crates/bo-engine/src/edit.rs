@@ -1617,6 +1617,9 @@ pub struct EditResult {
     /// Clipboard payload of `copy` / `cut`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub clip: Option<ClipOut>,
+    /// `paste` brought content copied in another document.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub pasted_other: bool,
     /// Error message of a command that could not be applied (state is unchanged).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
@@ -3549,6 +3552,7 @@ impl crate::Engine {
             count: extra.1,
             highlights: None,
             clip: extra.2,
+            pasted_other: (self.session.as_ref()).is_some_and(bo_edit::Session::take_pasted_other),
             error,
             review: None,
             targets: None,

@@ -47,6 +47,8 @@ import type {
   ViewLayoutMode,
 } from '@blueoffice/platform';
 import {
+  CLIP_MIME,
+  ownForm,
   onTextScaleChange,
   textScale,
   BLOCK_STORE_KEY,
@@ -2744,7 +2746,7 @@ function EditorInner({
         setPasteClip({
           text: text || own?.text || '',
           html: html || own?.html || '',
-          internal: own?.internal ?? '',
+          internal: own?.internal ?? (all && ownForm(all, CLIP_MIME.doc)) ?? '',
           png: own?.png ?? (all?.image ? toBase64(all.image) : undefined),
         });
         store.setState({ dialog: 'pasteSpecial' });

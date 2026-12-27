@@ -828,6 +828,10 @@
   gap: 8px;
 }
 
+.form > label.stacked:not(.check) {
+  grid-template-columns: 1fr;
+}
+
 .form input,
 .form select,
 .row select,
@@ -1822,4 +1826,64 @@
 }
 .stats dd {
   margin: 0;
+}
+
+/* The equation typed in place: its frame, empty slots, selection and caret over the grid. */
+.mathLayer {
+  position: absolute;
+  z-index: 6;
+  width: 0;
+  height: 0;
+}
+
+.mathDrawing {
+  position: absolute;
+  inset: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.mathZone,
+.mathSlot {
+  fill: none;
+  stroke: #777;
+}
+
+.mathSlot {
+  stroke-dasharray: 1 2;
+}
+
+.mathSelected {
+  fill: rgb(37 99 235 / 28%);
+}
+
+.mathCaret {
+  stroke: #000;
+  stroke-width: 1px;
+  animation: math-caret 1.06s steps(1) infinite;
+}
+
+@keyframes math-caret {
+  50% {
+    opacity: 0;
+  }
+}
+
+/* The caret shows where typing goes. */
+.mathLayer textarea:focus-visible {
+  outline: none;
+}
+
+.mathHit {
+  fill: transparent;
+  pointer-events: all;
+  cursor: text;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mathCaret {
+    animation: none;
+  }
 }

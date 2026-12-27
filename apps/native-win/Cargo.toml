@@ -33,6 +33,7 @@ bo-raster.workspace = true
 bo-ui = { path = "../../crates/bo-ui" }
 bo-pdfread = { path = "../../crates/bo-pdfread" }
 bo-opc.workspace = true
+bo-clipboard = { path = "../../crates/bo-clipboard" }
 bo-savefile = { path = "../../crates/bo-savefile" }
 bo-text.workspace = true
 png.workspace = true

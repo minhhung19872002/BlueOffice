@@ -1,0 +1,102 @@
+/* Pages of the File screen: large buttons, the blank file, two columns. */
+.tiles {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 16px;
+}
+
+.row {
+  display: flex;
+  gap: 18px;
+  align-items: flex-start;
+}
+
+.tile,
+.blank {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  background: var(--bo-surface, #fff);
+  border: 1px solid var(--bo-border-strong, #8f99a8);
+}
+
+.tile {
+  flex: none;
+  box-sizing: border-box;
+  width: 112px;
+  min-height: 100px;
+  padding: 10px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: center;
+}
+
+.blank {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 0 0 10px;
+  margin-bottom: 24px;
+  font-weight: 600;
+  background: transparent;
+  border-color: transparent;
+}
+
+.picture {
+  display: block;
+  line-height: 0;
+  border: 1px solid var(--bo-border, #d7dde7);
+}
+
+.tile:hover:not(:disabled),
+.blank:hover:not(:disabled) {
+  background: var(--bo-hover, #eef2f8);
+}
+
+.tile:focus-visible,
+.blank:focus-visible {
+  outline: 2px solid var(--bo-focus, #1f6feb);
+  outline-offset: 1px;
+}
+
+.tile:disabled,
+.blank:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.what {
+  margin: 6px 0 0;
+  max-width: 420px;
+}
+
+.sideFirst,
+.sideLast {
+  display: grid;
+  gap: 48px;
+  align-items: start;
+}
+
+.sideFirst {
+  grid-template-columns: 260px minmax(0, 760px);
+}
+
+.sideLast {
+  grid-template-columns: minmax(0, 620px) minmax(300px, 440px);
+}
+
+@media (width <= 1000px) {
+  .sideFirst,
+  .sideLast {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+}

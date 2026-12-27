@@ -29,6 +29,12 @@ mod camera_cmd;
 mod cell_media_cmd;
 pub(crate) mod chart_data_cmd;
 mod chart_design_cmd;
+mod clip_arrays;
+mod clip_data;
+mod clip_move;
+mod clip_objects;
+mod clip_parts;
+mod clip_places;
 mod cmd;
 pub(crate) mod collab;
 mod comments;
@@ -37,6 +43,7 @@ mod datatools_cmd;
 #[cfg(test)]
 mod deferred_tests;
 mod drawing_insert;
+mod edit_text;
 mod flash_cmd;
 mod forecast_cmd;
 mod format_cmd;
@@ -51,6 +58,7 @@ mod look_cmd;
 pub mod model_cmd;
 mod names_cmd;
 mod notes_cmd;
+mod odf_lost;
 mod ods_cond;
 mod ods_extra;
 mod ole_cmd;
@@ -997,6 +1005,13 @@ fn from_ods(src: &bo_odf::SpreadsheetDoc) -> Workbook {
                     text,
                     ..Formula::default()
                 });
+            // ODF has no error type: a formula with an error is a string that shows it.
+            if let (Some(_), O::String(t)) = (&cell.formula, &c.value) {
+                let e = bo_model::sheet::CellError::parse(t);
+                if !matches!(e, bo_model::sheet::CellError::Other(_)) {
+                    cell.value = CellValue::Error(e);
+                }
+            }
             if let Some(&xf) = c.style.as_deref().and_then(|n| xfs.get(n)) {
                 cell.style = xf;
             }
@@ -4109,11 +4124,16 @@ fn formula_number_format(
 }
 
 /// Style index giving `style` the number format a typed entry implies (built-in id,
-/// §18.8.30, or a code, §18.8.31), when its current format is General (id 0); any
-/// other format (a date format chosen by the user, text `@`, …) is kept.
-fn date_style(styles: &mut bo_model::sheet::Stylesheet, style: u32, fmt: &TypedFormat) -> u32 {
+/// §18.8.30, or a code, §18.8.31), when its current format is General (id 0) or of another
+/// kind (see [`edit_text::takes_over`]); any other format is kept.
+fn date_style(
+    styles: &mut bo_model::sheet::Stylesheet,
+    style: u32,
+    fmt: &TypedFormat,
+    locale: &Locale,
+) -> u32 {
     let mut xf = styles.xf(style).cloned().unwrap_or_default();
-    if xf.num_fmt_id != 0 {
+    if xf.num_fmt_id != 0 && !edit_text::takes_over(styles, xf.num_fmt_id, fmt, locale) {
         return style;
     }
     xf.num_fmt_id = match fmt {
@@ -4190,48 +4210,6 @@ fn input_to_cell(input: &str, old: Option<&Cell>, locale: &Locale) -> Option<Cel
         },
     };
     Some(cell)
-}
-
-/// Formula-bar text of a number in a cell with a date / time format — built-in
-/// (§18.8.30 ids 14–22) or custom (§18.8.31 with date/time tokens): the date in
-/// the locale's short date form, plus the time when the value has one (always
-/// for id 22), or the time alone below 1; so that editing and confirming keeps
-/// the value. `None` for other formats.
-fn date_input(
-    n: f64,
-    styles: &bo_model::sheet::Stylesheet,
-    fmt_id: u32,
-    locale: &Locale,
-    date1904: bool,
-) -> Option<String> {
-    if n < 0.0 || !n.is_finite() {
-        return None;
-    }
-    let fmt_code = bo_sheet::numfmt::format_code(styles, fmt_id, locale);
-    if !bo_sheet::numfmt::NumberFormat::parse_with(&fmt_code, locale).is_date() {
-        return None;
-    }
-    let code = if n < 1.0 && fmt_id != 14 {
-        "h:mm:ss".to_owned()
-    } else if fmt_id == 22 || n.fract() != 0.0 {
-        format!("{} h:mm:ss", locale.short_date)
-    } else {
-        locale.short_date.to_owned()
-    };
-    let opts = bo_sheet::numfmt::FormatOptions {
-        locale: *locale,
-        date1904,
-    };
-    Some(bo_sheet::numfmt::format_number(n, &code, &opts).text)
-}
-
-fn number_input(n: f64, locale: &Locale) -> String {
-    let s = format!("{n}");
-    if locale.decimal == '.' {
-        s
-    } else {
-        s.replace('.', &locale.decimal.to_string())
-    }
 }
 
 impl SheetEngine {
@@ -4463,7 +4441,9 @@ impl SheetEngine {
     }
 
     fn open_plain(&mut self, bytes: &[u8], name: &str) -> Result<()> {
-        let (wb, lost) = read_workbook_and_losses(bytes, name, &self.locale)?;
+        let (mut wb, lost) = read_workbook_and_losses(bytes, name, &self.locale)?;
+        bo_sheet::table::repair_headers(&mut wb, &self.locale);
+        wb.sheets.iter_mut().for_each(bo_sheet::formula::unshare);
         self.load_opened(wb, name);
         self.lost = lost;
         self.convert_legacy_text()?;
@@ -5140,8 +5120,7 @@ impl SheetEngine {
                 links_cmd::display_links(wb, &format!("={}", f.text))
             }
             (_, CellValue::Number(n)) => {
-                date_input(*n, &wb.styles, fmt_id, &self.locale, wb.date1904)
-                    .unwrap_or_else(|| number_input(*n, &self.locale))
+                edit_text::number(*n, &wb.styles, fmt_id, &self.locale, wb.date1904)
             }
             (_, CellValue::Bool(b)) => if *b { "TRUE" } else { "FALSE" }.to_owned(),
             (_, CellValue::Text(t)) => t.clone(),
@@ -5393,7 +5372,7 @@ impl SheetEngine {
                         c.style = quoted_style(styles, c.style);
                     }
                     if let Some(f) = &date_fmt {
-                        c.style = date_style(styles, c.style, f);
+                        c.style = date_style(styles, c.style, f, &locale);
                     }
                     ws.cells.insert((*row, *col), c);
                 }
@@ -5532,6 +5511,18 @@ impl SheetEngine {
         };
         let shift = bo_sheet::shift::RefShift::new(dim, at, count, !delete);
         structure_undo::check(&wb.sheets[sheet], shift.into())?;
+        // A table keeps one data row.
+        if let Some((kept, rest)) =
+            bo_sheet::band::Shift::from(shift).keep_data_row(&wb.sheets[sheet])
+        {
+            let depth = self.undo.len();
+            self.empty_cells(sheet, kept)?;
+            if rest.is_some() {
+                self.structural(sheet, true, at + 1, count - 1, true)?;
+            }
+            self.merge_history_since(depth);
+            return Ok(());
+        }
         let before = structure_undo::Before::new(wb, sheet, shift.into());
         let adj: &dyn FormulaAdjuster = &self.adjuster;
         match (rows, delete) {
@@ -6788,6 +6779,25 @@ mod tests {
             let mut back = SheetEngine::with_bundled_fonts();
             back.open(&ods, "a.ods").unwrap();
             assert_eq!(look(&back, cols), want, "{name}");
+        }
+    }
+
+    /// A formula whose result is an error stays one (Excel took the string for text).
+    #[test]
+    fn ods_keeps_errors_of_formulas() {
+        let mut e = SheetEngine::with_bundled_fonts();
+        e.new_workbook("a.xlsx").unwrap();
+        e.set_input(0, 0, 0, "=1/0").unwrap();
+        e.set_input(0, 1, 0, "=NA()").unwrap();
+        let ods = e.save("ods", 0).unwrap();
+        let mut back = SheetEngine::with_bundled_fonts();
+        back.open(&ods, "a.ods").unwrap();
+        for engine in [&e, &back] {
+            let cells = &engine.workbook().unwrap().sheets[0].cells;
+            let kinds: Vec<bool> = (cells.values())
+                .map(|c| matches!(c.value, CellValue::Error(_)))
+                .collect();
+            assert_eq!(kinds, [true, true]);
         }
     }
 

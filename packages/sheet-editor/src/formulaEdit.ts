@@ -149,7 +149,7 @@ export function functionPrefix(
 ): { from: number; prefix: string } | null {
   if (!text.startsWith('=')) return null;
   const head = maskStrings(text.slice(0, caret));
-  const m = /([A-Za-z][A-Za-z0-9.]*)$/.exec(head);
+  const m = /([\p{L}_][\p{L}\p{N}_.]*)$/u.exec(head);
   if (!m) return null;
   const from = caret - m[1]!.length;
   const before = head.slice(0, from).trimEnd().slice(-1);
@@ -159,10 +159,15 @@ export function functionPrefix(
   return { from, prefix: m[1]! };
 }
 
-/** Function names starting with `prefix` (ignoring case), at most `limit`. */
-export function functionMatches(names: readonly string[], prefix: string, limit = 12): string[] {
+/** Function names starting with `prefix` (ignoring case), those of the workbook first. */
+export function functionMatches(
+  names: readonly string[],
+  prefix: string,
+  own: readonly string[] = [],
+  limit = 12,
+): string[] {
   const p = prefix.toUpperCase();
-  return names.filter((n) => n.startsWith(p)).slice(0, limit);
+  return [...own, ...names].filter((n) => n.toUpperCase().startsWith(p)).slice(0, limit);
 }
 
 /** The innermost function call around `caret`: its name and the index of the argument. */
@@ -173,7 +178,7 @@ export function callAt(text: string, caret: number): { name: string; arg: number
   for (let i = 0; i < head.length; i++) {
     const ch = head[i]!;
     if (ch === '(') {
-      const m = /([A-Za-z][A-Za-z0-9.]*)\s*$/.exec(head.slice(0, i));
+      const m = /([\p{L}_][\p{L}\p{N}_.]*)\s*$/u.exec(head.slice(0, i));
       stack.push({ name: m ? m[1]!.toUpperCase() : '', arg: 0 });
     } else if (ch === ')') stack.pop();
     else if ((ch === ',' || ch === ';') && stack.length) stack[stack.length - 1]!.arg++;
@@ -188,13 +193,15 @@ export function callAt(text: string, caret: number): { name: string; arg: number
 export function argumentHint(
   name: string,
   arg: number,
+  word: (w: string) => string = (w) => w,
 ): { name: string; args: { text: string; current: boolean }[] } | null {
-  const args = functionInfo(name)?.words;
-  if (!args) return null;
+  const info = functionInfo(name);
+  if (!info) return null;
+  const args = info.words.map(word);
   const repeat = args.indexOf('…');
   // Past the listed ones, a repeating list keeps the one before `…` current.
   const current = repeat > 0 && arg >= repeat ? repeat - 1 : arg;
-  return { name, args: args.map((text, i) => ({ text, current: i === current })) };
+  return { name: info.name, args: args.map((text, i) => ({ text, current: i === current })) };
 }
 
 /** Puts text at the caret of the formula being typed, for the ribbon and the dialogs. */

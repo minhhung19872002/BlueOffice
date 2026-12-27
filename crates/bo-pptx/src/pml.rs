@@ -12,6 +12,7 @@ use bo_model::slide::{
     Background, ColorMapOverride, CommonSlideData, Connector, Extra, GraphicContent, GraphicFrame,
     GroupShape, NonVisual, Picture, Placeholder, Shape, ShapeNode, ShapeProps, XmlElement,
 };
+use std::collections::HashSet;
 
 /// `graphicData@uri` of DrawingML tables (§21.1.3).
 pub const URI_TABLE: &str = "http://schemas.openxmlformats.org/drawingml/2006/table";
@@ -417,6 +418,41 @@ fn write_frame(f: &GraphicFrame) -> XmlElement {
     k.build(El::new("p:graphicFrame"))
 }
 
+/// Gives new ids to shapes whose id (§19.3.1.12 `cNvPr/@id`, unique in its part) is taken by an
+/// earlier one, as `PowerPoint` does: every command, animation and link finds a shape by its id.
+fn unique_ids(shapes: &mut [ShapeNode]) {
+    fn each(shapes: &mut [ShapeNode], f: &mut impl FnMut(&mut u32)) {
+        for n in shapes {
+            match n {
+                ShapeNode::Shape(s) => f(&mut s.nv.id),
+                ShapeNode::Picture(p) => f(&mut p.nv.id),
+                ShapeNode::Connector(c) => f(&mut c.nv.id),
+                ShapeNode::Frame(x) => f(&mut x.nv.id),
+                ShapeNode::Group(g) => {
+                    f(&mut g.nv.id);
+                    each(&mut g.children, f);
+                }
+                ShapeNode::Other(_) => {}
+            }
+        }
+    }
+    let (mut used, mut twice) = (HashSet::from([1]), false);
+    each(shapes, &mut |id| twice |= !used.insert(*id));
+    if !twice {
+        return;
+    }
+    let (mut seen, mut next) = (HashSet::new(), 2);
+    each(shapes, &mut |id| {
+        if !seen.insert(*id) {
+            while used.contains(&next) {
+                next += 1;
+            }
+            used.insert(next);
+            *id = next;
+        }
+    });
+}
+
 /// §19.3.1.16 cSld.
 pub fn parse_csld(el: &XmlElement) -> CommonSlideData {
     let mut d = CommonSlideData {
@@ -456,6 +492,7 @@ pub fn parse_csld(el: &XmlElement) -> CommonSlideData {
             }
             "p:spTree" => {
                 d.tree_extra = walk_tree(c, &mut d.tree_nv, &mut d.tree_props, &mut d.shapes);
+                unique_ids(&mut d.shapes);
             }
             _ => return false,
         }

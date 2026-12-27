@@ -3036,6 +3036,17 @@ export type SlideCommand =
     }
   /** Chart Design gallery of the selected chart (answer in `chartGallery`). */
   | { cmd: 'chartGallery'; id?: number; width?: number; height?: number }
+  /** The equations of a box in the linear format and the templates of new ones (`equation`). */
+  | { cmd: 'equation'; id?: number }
+  /** A box with an equation typed as UnicodeMath or LaTeX. */
+  | {
+      cmd: 'insertEquation';
+      text: string;
+      latex?: boolean;
+      rect?: { x: number; y: number; w: number; h: number };
+    }
+  /** New content of equation `index` of a box; its size and colour stay. */
+  | { cmd: 'setEquation'; id?: number; index?: number; text: string; latex?: boolean }
   /** Cells of the embedded workbook the chart plots, or would plot over `range` (`chartSource`). */
   | { cmd: 'chartSource'; id?: number; range?: string; byRow?: boolean }
   /** Plot other cells; nothing given = read the present ones again (Refresh Data). */
@@ -3851,6 +3862,8 @@ export interface SlideEditResult {
   chartGallery?: import('./chartDesign').ChartGallery;
   /** SVG picture (`chartPreview`). */
   chartPreview?: string;
+  /** Answer of `equation`: `null` items are equations the linear format cannot hold. */
+  equation?: { id: number | null; items: (EquationInfo | null)[]; templates: EquationTemplate[] };
   /** Answer of `chartSource`. */
   chartSource?: {
     range: string | null;
@@ -4321,6 +4334,11 @@ export interface WindowManager {
   focus?(): Promise<void>;
   /** Hides or shows this window (View › Hide); absent where a page cannot (browser tabs). */
   setVisible?(visible: boolean): Promise<void>;
+  /**
+   * File › Close, after the question about unsaved changes: the window goes when others are
+   * open, else it stays without a document. Set by the shell; absent where a host decides.
+   */
+  closeDocument?(): Promise<void>;
   /** Asks before unsaved work is lost; one per window (absent: the editor keeps its own). */
   readonly leave?: import('./unsaved').LeaveGuard;
   /**
@@ -4590,8 +4608,11 @@ export type UpdateStatus =
 /** Application updates (desktop only). */
 export interface UpdateService {
   check(): Promise<UpdateStatus>;
-  /** Downloads, verifies and installs the announced update, then restarts the app. */
-  install(): Promise<void>;
+  /**
+   * Downloads and verifies the announced update, asks every window about unsaved changes,
+   * installs and restarts the app. `false`: a window stays open, nothing was installed.
+   */
+  install(): Promise<boolean>;
 }
 
 /**

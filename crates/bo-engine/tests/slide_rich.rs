@@ -422,7 +422,8 @@ fn copies_of_charts_and_diagrams_have_their_own_parts() {
         &format!(r#"{{"cmd":"setChart","id":{copy},"title":"Second"}}"#),
     );
     assert_eq!(part(&e, &first[0].1), was);
-    let second = frame_parts(e.presentation().unwrap())[2].1.clone();
+    // The copy stands right over its original.
+    let second = frame_parts(e.presentation().unwrap())[1].1.clone();
     assert!(String::from_utf8_lossy(&part(&e, &second)).contains("Second"));
     run(&mut e, r#"{"cmd":"undo"}"#);
     run(&mut e, r#"{"cmd":"undo"}"#);

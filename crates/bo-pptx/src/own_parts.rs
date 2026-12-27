@@ -252,7 +252,7 @@ fn name_drawing(data: &mut Vec<u8>, old: &str, new: &str) {
 fn free_name(used: &mut HashSet<String>, old: &str) -> String {
     let (stem, ext) = old.rsplit_once('.').unwrap_or((old, "bin"));
     let stem = stem.trim_end_matches(|c: char| c.is_ascii_digit());
-    let name = (1u32..)
+    let name = (1..=u32::MAX)
         .map(|n| format!("{stem}{n}.{ext}"))
         .find(|n| !used.contains(&n.to_ascii_lowercase()))
         .unwrap_or_default();
@@ -385,20 +385,22 @@ mod tests {
     fn frames_that_share_a_part_get_their_own() {
         let chart = r#"<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="2" name="C"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm/><a:graphic><a:graphicData uri="c"><c:chart r:id="rId1"/></a:graphicData></a:graphic></p:graphicFrame>"#;
         let art = r#"<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="3" name="D"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm/><a:graphic><a:graphicData uri="d"><dgm:relIds r:dm="rId2"/></a:graphicData></a:graphic></p:graphicFrame>"#;
-        let mut pres = Presentation::default();
-        pres.parts = vec![
-            part("/ppt/charts/chart1.xml", "<c/>"),
-            part(
-                "/ppt/charts/_rels/chart1.xml.rels",
-                r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://x/package" Target="../embeddings/Book1.xlsx"/></Relationships>"#,
-            ),
-            part("/ppt/embeddings/Book1.xlsx", "book"),
-            part(
-                "/ppt/diagrams/data1.xml",
-                r#"<d><dsp:dataModelExt relId="rId3"/></d>"#,
-            ),
-            part("/ppt/diagrams/drawing1.xml", "<s/>"),
-        ];
+        let mut pres = Presentation {
+            parts: vec![
+                part("/ppt/charts/chart1.xml", "<c/>"),
+                part(
+                    "/ppt/charts/_rels/chart1.xml.rels",
+                    r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://x/package" Target="../embeddings/Book1.xlsx"/></Relationships>"#,
+                ),
+                part("/ppt/embeddings/Book1.xlsx", "book"),
+                part(
+                    "/ppt/diagrams/data1.xml",
+                    r#"<d><dsp:dataModelExt relId="rId3"/></d>"#,
+                ),
+                part("/ppt/diagrams/drawing1.xml", "<s/>"),
+            ],
+            ..Presentation::default()
+        };
         let mut s = bo_model::slide::Slide::default();
         s.info.part_name = "/ppt/slides/slide1.xml".into();
         s.info.rels = vec![

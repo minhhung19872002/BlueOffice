@@ -129,16 +129,7 @@ impl Engine {
                 }
                 Command::EquationTemplates => {
                     let mut r = self.edit_result(Vec::new(), (None, None, None), None)?;
-                    r.templates = Some(
-                        crate::equation::TEMPLATES
-                            .iter()
-                            .map(|(id, linear)| crate::edit::EquationTemplate {
-                                id: (*id).to_owned(),
-                                linear: (*linear).to_owned(),
-                                picture: self.equation_picture(linear),
-                            })
-                            .collect(),
-                    );
+                    r.templates = Some(crate::equation::templates(&mut self.fonts));
                     Ok(Some(r))
                 }
                 Command::FontList => {

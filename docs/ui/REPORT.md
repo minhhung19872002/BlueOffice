@@ -1830,3 +1830,13 @@ Còn lại: chú thích một dòng cuối trang bản đối chiếu dời sang
 vật trên-và-dưới trong đầu trang chưa đẩy chữ của chính đầu trang ở chế độ 15;
 phông thay thế khi phông Đông Á thiếu chữ (dòng cao khác); một mục hai cột ở chế độ 15 không được chia đều; vài dòng đơn lẻ; tiếng Thái còn vài chỗ cuối
 dòng (r14-11 65/67 dòng, r14-23 26/30 dòng, so theo chữ không tính dấu).
+
+## Dàn trang vòng 19: dấu đầu dòng, khoảng cách đoạn cạnh hình, chữ Đông Á không ghi ngôn ngữ
+
+1. **Dấu đầu dòng cao hơn chữ** (§17.3.1.33 spacing@line, 88 trường hợp, Times New Roman / Calibri 12 pt, Symbol, Courier New 20 pt, số
+   20 pt): nâng dòng một lượng không đổi ở mọi giãn dòng từ 0,8 đến 3; trước đây lượng này bị nhân với giãn dòng.
+2. **Khoảng cách đoạn cạnh hình có chữ chảy quanh** (§20.4.2.17, 640 vị trí): trước chế độ 15, khoảng sau thuộc dòng cuối của đoạn:
+   hình bắt đầu trong khoảng đó đứng cạnh dòng ấy, và dòng cùng khoảng sau phải vừa trang. Hình của đoạn sau bắt đầu trong khoảng
+   giữa hai đoạn cũng bắt dòng cuối của đoạn trước: trước chế độ 15 cả khoảng, từ chế độ 15 chỉ phần khoảng trước vượt khoảng sau.
+   Chưa đo: hình bao sát (đa giác) và hình trên-và-dưới.
+3. **Chữ Đông Á không ghi ngôn ngữ** (§17.3.2.20 lang@eastAsia, 135 dấu, 5 tệp): không dấu nào bị giữ ở đầu hay cuối dòng.

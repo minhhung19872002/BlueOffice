@@ -1699,8 +1699,9 @@ impl Flow {
     /// already on the page: the reference word processor wraps the text above the anchor
     /// around it too (r13-16: a text box anchored three paragraphs down beside the first
     /// lines). Its area is kept for the page and the page is laid out again (once per
-    /// picture, or when it moved by more than a point).
-    fn note_back_float(&mut self, key: (u32, usize), e: &Excl) {
+    /// picture, or when it moved by more than a point). An area that only reaches into the
+    /// spacing below the line above catches that line too ([`Flow::catches_line_above`]).
+    fn note_back_float(&mut self, key: (u32, usize), e: &Excl, modern: bool) {
         let y0 = excl_top(e);
         let y1 = match e {
             Excl::Band(_, b) => *b,
@@ -1717,10 +1718,47 @@ impl Flow {
                     && l.top + l.height > y0
             })
         });
-        if overlaps {
-            self.back_floats.push((page, key, e.clone()));
-            self.back_restart = true;
-        }
+        let e = if overlaps {
+            e.clone()
+        } else if let Some(caught) = self.catches_line_above(e, modern) {
+            caught
+        } else {
+            return;
+        };
+        self.back_floats.push((page, key, e));
+        self.back_restart = true;
+    }
+
+    /// The area `e` of an object of the paragraph about to be placed, reaching up to the last
+    /// line above when it starts in the spacing that belongs to that line: all of it before
+    /// compatibility mode 15, from then on what the space before adds to the space after
+    /// (measured, layout round 19: 280 places, spacing 0 to 10 pt; rectangular areas).
+    fn catches_line_above(&self, e: &Excl, modern: bool) -> Option<Excl> {
+        let Excl::Side(z) = e else { return None };
+        let after = self.prev.as_ref()?.after;
+        let line = self
+            .pages
+            .last()?
+            .lines
+            .iter()
+            .rev()
+            .find(|l| matches!(l.source, LineSource::Body(_)))?;
+        let bottom = line.top + line.height;
+        let end = self.y - if modern { after } else { 0.0 };
+        (z.outline.is_none() && bottom <= z.y0 + EPS && z.y0 < end - EPS).then(|| {
+            Excl::Side(SideZone {
+                y0: line.top + 0.2,
+                ..z.clone()
+            })
+        })
+    }
+
+    /// Whether an object stands beside a line of the current column from `y0` to `y1`.
+    fn beside_object(&self, y0: f32, y1: f32) -> bool {
+        let (x0, x1) = (self.col_x(), self.col_x() + self.col_w());
+        self.sides
+            .iter()
+            .any(|z| z.y1 > y0 + EPS && z.y0 < y1 - EPS && z.x1 > x0 && z.x0 < x1)
     }
 
     /// The wrap areas of pictures placed above their paragraphs on the current page.
@@ -2844,7 +2882,7 @@ impl Flow {
             }
             if pinned.is_none() {
                 if let Some(e) = &excl {
-                    self.note_back_float(key, e);
+                    self.note_back_float(key, e, modern);
                 }
             }
             // A tracked floating picture (inserted / deleted, or both sides of a move
@@ -2903,15 +2941,15 @@ impl Flow {
                 if self.sides.iter().any(|z| z.y1 > self.y)
                     || (self.col_w() - pb.width).abs() > 0.01 =>
             {
-                let zones = self.zones_here();
+                let mut zones = self.zones_here();
+                let mut again = rewrap_para(ctx, p, pb, self.col_w(), &zones)?;
+                if !modern && reach_last_line(&mut zones, &again) {
+                    again = rewrap_para(ctx, p, pb, self.col_w(), &zones)?;
+                }
                 rewrapped = if joined_above || joined_below {
-                    regroup(
-                        &rewrap_para(ctx, p, pb, self.col_w(), &zones)?,
-                        joined_above,
-                        joined_below,
-                    )
+                    regroup(&again, joined_above, joined_below)
                 } else {
-                    rewrap_para(ctx, p, pb, self.col_w(), &zones)?
+                    again
                 };
                 around = zones;
                 &rewrapped
@@ -2966,6 +3004,18 @@ impl Flow {
                     && !self.fits(self.y, rest + after, 0.0, self.foot_slack)
                 {
                     take = remaining - tail;
+                }
+            }
+            // Before compatibility mode 15 the space after the paragraph belongs to its last
+            // line beside an object: both must fit (measured, layout round 19).
+            if !modern && take == remaining && !breaks_inside && pb.space_after > 0.0 {
+                let rest: f32 = pb.lines[i..].iter().map(|l| l.h).sum();
+                let last = pb.lines.last().map_or(0.0, |l| l.h);
+                let end = self.y + rest;
+                if self.beside_object(end - last, end + pb.space_after)
+                    && !self.fits(self.y, rest + pb.space_after, 0.0, self.foot_slack)
+                {
+                    take -= 1;
                 }
             }
             if take < remaining && !breaks_inside {
@@ -4466,6 +4516,28 @@ impl Flow {
         }
         Ok(())
     }
+}
+
+/// Before compatibility mode 15 the space after a paragraph belongs to its last line: objects
+/// that start in it stand beside that line (measured, layout round 19: 144 places). Lowers the
+/// tops of such `zones` of the paragraph `pb`; whether there are any.
+fn reach_last_line(zones: &mut [WrapZone], pb: &ParaBlock) -> bool {
+    let bottom = pb.height();
+    let Some(last) = pb.lines.last().filter(|l| l.brk == Brk::None) else {
+        return false;
+    };
+    let mut any = false;
+    for z in zones {
+        if !z.is_band()
+            && z.outline.is_none()
+            && z.top >= bottom - EPS
+            && z.top < bottom + pb.space_after - EPS
+        {
+            z.top = bottom - last.h + 0.2;
+            any = true;
+        }
+    }
+    any
 }
 
 /// Top of a picture's wrap area.

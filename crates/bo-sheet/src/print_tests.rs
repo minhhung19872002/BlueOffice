@@ -164,10 +164,10 @@ fn widths_tell_the_screen_of_the_rows() {
     for (width, dpi) in [
         (Some(50.710_937_5), 96.0),
         (Some(50.777_343_75), 120.0),
-        // Of no screen, of several, and none at all: the measured one.
-        (Some(50.3), 120.0),
-        (Some(20.0), 120.0),
-        (None, 120.0),
+        // Of no screen, of several, and none at all.
+        (Some(50.3), 96.0),
+        (Some(20.0), 96.0),
+        (None, 96.0),
     ] {
         let ws = &mut wb.sheets[0];
         ws.cols = (width.iter())

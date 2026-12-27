@@ -579,7 +579,7 @@ impl SheetEngine {
         }
         let screen = own.unwrap_or_else(|| {
             // Without a screen of its own (and on the web, whose rows follow the browser's):
-            // the rows of the screen the file tells of, or of the one the pages were measured with.
+            // the rows of the screen the widths in the file were set on.
             let locale = self.locale;
             let text_of = |c: &Cell| format_cell(wb, c, &locale).text;
             let ppp = bo_sheet::geometry::page_ppp(ws, &wb.styles, &mut self.fonts);

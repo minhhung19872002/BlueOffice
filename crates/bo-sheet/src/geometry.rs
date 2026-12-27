@@ -396,12 +396,7 @@ pub struct Rect {
 /// nothing is set. A default column has 48 pt at both, a wide one is up to 4 % off otherwise.
 fn saved_scale(ws: &Worksheet, digit_pt: f64) -> f64 {
     const PLAIN: f64 = 96.0 / 72.0;
-    saved_scales(ws, digit_pt).next().unwrap_or(PLAIN)
-}
-
-/// The usual scales that explain all widths of `ws` ([`saved_scale`]); all of them without any.
-fn saved_scales(ws: &Worksheet, digit_pt: f64) -> impl Iterator<Item = f64> + '_ {
-    let explains = move |ppp: f64| {
+    let explains = |ppp: f64| {
         let mdw = (digit_pt * ppp).round().max(1.0);
         ws.cols
             .iter()
@@ -416,25 +411,18 @@ fn saved_scales(ws: &Worksheet, digit_pt: f64) -> impl Iterator<Item = f64> + '_
     [96.0, 120.0, 144.0, 168.0, 192.0]
         .into_iter()
         .map(|dpi| dpi / 72.0)
-        .filter(move |ppp| explains(*ppp))
+        .find(|ppp| explains(*ppp))
+        .unwrap_or(PLAIN)
 }
 
-/// Pixels a point to lay the rows of `ws` out in for pages where no screen is known. The
-/// reference takes the screen it runs on, so this is a choice, not a measurement: the scale the
-/// widths were set on, and the measured one ([`PAGE_PPP`]) where they fit it too or tell none.
+/// Pixels a point to lay the rows of `ws` out in for pages where no screen is known: those the
+/// drawings on them count in ([`saved_scale`]), so that both fit together.
 #[must_use]
 pub fn page_ppp(ws: &Worksheet, styles: &Stylesheet, fonts: &mut FontManager) -> f64 {
     let f = styles.fonts.first();
     let name = f.and_then(|f| f.name.as_deref()).unwrap_or("Calibri");
     let size = f.and_then(|f| f.size).unwrap_or(11.0);
-    let digit_pt = widest_digit(name, size, fonts);
-    let mut scales = saved_scales(ws, digit_pt).peekable();
-    let first = scales.peek().copied().unwrap_or(PAGE_PPP);
-    if scales.any(|s| (s - PAGE_PPP).abs() < 1e-9) {
-        PAGE_PPP
-    } else {
-        first
-    }
+    saved_scale(ws, widest_digit(name, size, fonts))
 }
 
 /// Width of the widest digit of a font in points.

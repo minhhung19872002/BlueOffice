@@ -1,4 +1,4 @@
-linux: test -p bo-model -p bo-docx -p bo-edit -p bo-layout -p bo-odf -p bo-html -p bo-ui -p bo-engine -p bo-cli --no-fail-fast
+linux: test -p bo-edit -p bo-engine -p bo-docx -p bo-layout -p bo-ui -p bo-cli -p bo-collab --no-fail-fast
 linux: clippy -p bo-edit -p bo-engine -p bo-ui -p bo-wasm -p bo-cli --all-targets --keep-going -- -D warnings
 web: lint
 web: --filter @blueoffice/editor --filter @blueoffice/script test

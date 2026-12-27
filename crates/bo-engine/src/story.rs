@@ -720,12 +720,7 @@ fn sub_command(
             } else {
                 s.copy()
             };
-            *clip = Some(crate::edit::ClipOut {
-                text: c.text,
-                html: c.html,
-                internal: c.internal,
-                png: None,
-            });
+            *clip = Some(c.into());
         }
         Command::Paste {
             internal,

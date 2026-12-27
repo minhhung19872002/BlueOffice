@@ -1570,6 +1570,17 @@ pub struct ClipOut {
     pub png: Option<String>,
 }
 
+impl From<bo_edit::Clip> for ClipOut {
+    fn from(c: bo_edit::Clip) -> Self {
+        Self {
+            text: c.text,
+            html: c.html,
+            internal: c.internal,
+            png: None,
+        }
+    }
+}
+
 /// Result of a command.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -2957,22 +2968,10 @@ impl crate::Engine {
                         });
                     }
                     Command::Copy => {
-                        let c = s.copy();
-                        extra.2 = Some(ClipOut {
-                            text: c.text,
-                            html: c.html,
-                            internal: c.internal,
-                            png: None,
-                        });
+                        extra.2 = Some(s.copy().into());
                     }
                     Command::Cut => {
-                        let c = s.cut()?;
-                        extra.2 = Some(ClipOut {
-                            text: c.text,
-                            html: c.html,
-                            internal: c.internal,
-                            png: None,
-                        });
+                        extra.2 = Some(s.cut()?.into());
                     }
                     Command::Paste {
                         internal,

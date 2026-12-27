@@ -674,8 +674,10 @@ dependencies = [
 name = "bo-edit"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "bo-drawingml",
  "bo-encoding",
+ "bo-math",
  "bo-model",
  "proptest",
  "regex",
@@ -917,6 +919,7 @@ dependencies = [
  "bo-raster",
  "bo-render",
  "bo-text",
+ "getrandom 0.4.3",
  "hayro-ccitt",
  "hayro-jbig2",
  "hayro-jpeg2000",

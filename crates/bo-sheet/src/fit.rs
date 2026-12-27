@@ -180,12 +180,14 @@ pub fn fit_cell(
             f64::INFINITY
         };
         let lines = wrap_ranges(&text, room, &mut |r| parts.extent(fonts, &text, &r) / ppp);
+        // The margins are those of the font the text begins with (measured black-box).
+        let first = parts.first().unwrap_or(&fit);
         let (mut width, mut height) = (0.0_f64, 0.0);
         for l in &lines {
             let extent = parts.extent(fonts, &text, l).round();
             let drawn = parts.drawn(fonts, &text, l);
             width = width
-                .max(extent + screen.beside(&fit, extent))
+                .max(extent + screen.beside(first, extent))
                 .max((drawn * ppp + 4.0 * PT_PER_PX * ppp).ceil());
             height += rich::line_px(&runs, &text, l, fonts, row_ppp);
         }

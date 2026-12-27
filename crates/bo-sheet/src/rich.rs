@@ -202,6 +202,11 @@ impl RichFit {
             .map(RichFit)
     }
 
+    /// The font of the first run.
+    pub(crate) fn first(&self) -> Option<&FitFont> {
+        self.0.first().map(|(_, f)| f)
+    }
+
     /// Whether all widths are those of the fonts asked for, to the pixel.
     #[must_use]
     pub fn exact(&self) -> bool {

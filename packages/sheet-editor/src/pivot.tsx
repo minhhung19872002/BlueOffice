@@ -34,6 +34,7 @@ export function usePivotLabels(): PivotLabels {
   return {
     grandTotal: t('sheetEditor.pivot.labels.grandTotal'),
     total: t('sheetEditor.pivot.labels.total'),
+    totalOf: t('sheetEditor.pivot.labels.totalOf'),
     values: t('sheetEditor.pivot.labels.values'),
     all: t('sheetEditor.pivot.labels.all'),
     multiple: t('sheetEditor.pivot.labels.multiple'),

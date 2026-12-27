@@ -648,8 +648,7 @@ impl PdfDocument {
                 })
             } else if aes256 {
                 filters.insert(b"StdCF".to_vec(), std::sync::Arc::new(Aes256CryptFilter));
-                let mut key = new_file_id(1);
-                key.extend(new_file_id(2));
+                let key = file_key()?;
                 EncryptionState::try_from(EncryptionVersion::V5 {
                     encrypt_metadata,
                     crypt_filters: filters,
@@ -984,6 +983,9 @@ impl PdfDocument {
             self.doc.max_id = self.doc.max_id.max(id.0);
         }
         self.saved(out.clone());
+        // The object streams of the file have numbers this document does not know: an object
+        // added later could take one of them. So the next save writes the whole file again.
+        self.edit.structural = opts.object_streams;
         Ok(out)
     }
 
@@ -1028,8 +1030,15 @@ impl PdfDocument {
     }
 }
 
-/// Write a whole document. `keep_encryption`: encrypt again with the state it was opened with.
-/// A new file identifier (§14.4): 16 bytes from the clock and `salt`.
+/// A new file encryption key (ISO 32000-2 §7.6.4.4.7), from the operating system: it must not
+/// be guessed from anything the file shows, as [`new_file_id`] can be.
+fn file_key() -> Result<[u8; 32], String> {
+    let mut key = [0; 32];
+    getrandom::fill(&mut key).map_err(|e| format!("no random numbers: {e}"))?;
+    Ok(key)
+}
+
+/// A new file identifier (§14.4): 16 bytes from the clock and `salt`. Not a secret.
 fn new_file_id(salt: usize) -> Vec<u8> {
     let seed = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1049,6 +1058,7 @@ fn new_file_id(salt: usize) -> Vec<u8> {
 /// The written file, and the encryption dictionary it got (id and object) when encrypted.
 type Written = (Vec<u8>, Option<(ObjectId, Object)>);
 
+/// Write a whole document. `keep_encryption`: encrypt again with the state it was opened with.
 pub(crate) fn write_document(
     mut doc: Document,
     opts: SaveOptions,

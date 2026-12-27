@@ -1010,7 +1010,7 @@ fn write_pivot_caches(
             put(
                 def.clone(),
                 CT_PIVOT_CACHE_DEFINITION,
-                cache_definition_xml(c, "rId1", wb.date1904).into_bytes(),
+                cache_definition_xml(c, "rId1", &wb.styles, wb.date1904).into_bytes(),
                 out_parts,
             );
             put(
@@ -1142,17 +1142,10 @@ fn write_pivot_tables(
             // a header line our own older files gave wrongly (see `read_pivot_table`); the rest
             // of the part is kept.
             let (place, header) = (pt.location.to_string(), pt.first_header_row.to_string());
-            let mut patches = vec![
-                ("location", "ref", place.as_str()),
-                ("location", "firstHeaderRow", header.as_str()),
-            ];
-            if !pt.options.grid_drop_zones {
-                patches.push(("pivotTableDefinition", "gridDropZones", "0"));
-            }
             let mut data: Option<Vec<u8>> = None;
-            for (element, attr, value) in patches {
+            for (attr, value) in [("ref", &place), ("firstHeaderRow", &header)] {
                 let now = data.as_deref().unwrap_or(&p.data);
-                if let Some(x) = patch_attr(now, element, attr, value) {
+                if let Some(x) = patch_attr(now, "location", attr, value) {
                     data = Some(x);
                 }
             }

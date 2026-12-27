@@ -627,6 +627,8 @@ function newSlide(c: RibbonContext): RibbonItem {
           label: t(key),
           icon: <Icon name={id} size={20} />,
           enabled: item(id, '', null).enabled !== false,
+          // The pane of the reused slides is open.
+          ...(id === 'slide.reuse' && { checked: !!item(id, '', null).checked }),
           onSelect: () => {
             close();
             c.exec(id);

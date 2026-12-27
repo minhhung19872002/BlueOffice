@@ -329,4 +329,24 @@ fn low_table_rows_grow_when_a_deck_is_opened() {
     assert!(after[0] > 12_700 * 15, "{after:?}");
     assert_eq!(after[1..], before[1..]);
     assert_eq!(height, after.iter().sum::<i64>());
+    // Text over two rows makes the second one higher.
+    for n in &mut pres.slides[0].data.shapes {
+        if let ShapeNode::Frame(f) = n {
+            if let bo_model::slide::GraphicContent::Table(t) = &mut f.content {
+                t.rows[0].h = before[0];
+                let mut long = t.rows[1].cells[0].clone();
+                let text = long.text.as_mut().unwrap();
+                let line = text.paragraphs[0].clone();
+                text.paragraphs.resize(12, line);
+                long.row_span = Some(2);
+                t.rows[1].cells[0] = long;
+                t.rows[2].cells[0].v_merge = Some(true);
+            }
+        }
+    }
+    e.open(&bo_pptx::write_pptx(&pres).unwrap(), "merged.pptx")
+        .unwrap();
+    let (merged, _) = frame(e.presentation().unwrap()).unwrap();
+    assert_eq!(merged[..2], before[..2]);
+    assert!(merged[2] > before[2] * 2, "{merged:?}");
 }

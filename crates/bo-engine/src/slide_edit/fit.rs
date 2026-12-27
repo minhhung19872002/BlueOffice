@@ -270,8 +270,8 @@ impl SlideEditor {
 }
 
 /// Rows of tables lower than their text get its height when a deck is opened, as in the reference
-/// presentation app (§21.1.3.18 tr `h` is the least height). Less than half a point is a
-/// difference between fonts and leaves the file as it is.
+/// presentation app (§21.1.3.18 tr `h` is the least height). A tenth of a point
+/// and less is rounding and leaves the file as it is.
 pub(crate) fn grow_rows(pres: &mut Presentation, fonts: &mut FontManager) {
     for slide in 0..pres.slides.len() {
         let mut nodes = std::mem::take(&mut pres.slides[slide].data.shapes);
@@ -297,7 +297,7 @@ fn grow_rows_in(
                 let mut more = 0;
                 for (r, need) in t.rows.iter_mut().zip(needs) {
                     let need = (need * 12_700.0).ceil() as i64;
-                    if need > r.h.saturating_add(6_350) {
+                    if need > r.h.saturating_add(1_270) {
                         more += need - r.h;
                         r.h = need;
                     }

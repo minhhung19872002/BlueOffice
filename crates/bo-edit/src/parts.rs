@@ -273,6 +273,17 @@ impl Mover<'_> {
         self.file(old, &|n| format!("/word/media/image{n}.{e}"))
     }
 
+    /// The pictures of list levels (§17.9.20 numPicBullet); a level whose picture is not there
+    /// shows its text.
+    pub fn bullets(&mut self, lists: &mut [bo_model::AbstractNum]) {
+        for l in lists.iter_mut().flat_map(|a| &mut a.levels) {
+            l.picture = l.picture.take().and_then(|mut p| {
+                p.media = self.picture(&p.media)?;
+                Some(p)
+            });
+        }
+    }
+
     fn ink(&mut self, old: &str) -> Option<String> {
         let bytes = (self.bytes)(old)?;
         self.xml(&bytes, old, &[])?;

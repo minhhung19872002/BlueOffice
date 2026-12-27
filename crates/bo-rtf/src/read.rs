@@ -1399,6 +1399,7 @@ fn level(ilvl: u8) -> Level {
         suffix: "tab".into(),
         pstyle: None,
         is_lgl: false,
+        picture: None,
     }
 }
 

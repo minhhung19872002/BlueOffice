@@ -520,7 +520,7 @@ mod tests {
             ("Nm+Data!A1+A1", "Nm+Data!K20+K20"),
             ("OFFSET(Data!A1,1,0)", "OFFSET(Data!K20,1,0)"),
         ] {
-            assert_eq!(swap(f, &t), there, "{f}");
+            assert_eq!(swap(f, &t), format(&parse(there).unwrap()), "{f}");
         }
         // D6:F10 copied to B2: what would be before the first row or column is gone.
         let t = Transposed {
@@ -540,7 +540,7 @@ mod tests {
             ("SUM($D:$D)", "SUM($D:$D)"),
             ("SUM($D:G)", "SUM($D:G)"),
         ] {
-            assert_eq!(swap(f, &t), there, "{f}");
+            assert_eq!(swap(f, &t), format(&parse(there).unwrap()), "{f}");
         }
     }
 }

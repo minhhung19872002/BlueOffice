@@ -13,7 +13,7 @@ pub(super) struct PasteExtras {
     /// Destination column of each copied column with a width of its own, and its record.
     widths: Vec<(u32, ColInfo)>,
     /// Remove the borders of the pasted cells.
-    no_borders: bool,
+    pub(super) no_borders: bool,
     /// The conditional formats of the target stay beside the pasted ones.
     pub(super) merge_rules: bool,
     /// Pictures, charts and shapes over the copied cells stay behind.

@@ -2075,6 +2075,16 @@ impl Workbook {
 
     /// [`Workbook::eval_cell`] counted in [`Workbook::last_recalc_evaluations`].
     fn eval_counted(&self, id: CellId, view: &dyn CellProvider) -> Value {
+        let t = std::time::Instant::now();
+        let v = self.eval_counted_inner(id, view);
+        let ms = t.elapsed().as_millis();
+        if ms >= 4 {
+            eprintln!("  slow\t{ms}\t{}!R{}C{}\t{:?}", id.sheet, id.row + 1, id.col + 1, self.cell_formula(id.sheet, id.row, id.col));
+        }
+        v
+    }
+
+    fn eval_counted_inner(&self, id: CellId, view: &dyn CellProvider) -> Value {
         self.evaluations.fetch_add(1, Ordering::Relaxed);
         self.eval_cell(id, view)
     }

@@ -1841,7 +1841,10 @@ dòng (r14-11 65/67 dòng, r14-23 26/30 dòng, so theo chữ không tính dấu)
    này cũng đẩy hoặc thu hẹp dòng đầu, và dòng bị đẩy giữ nguyên khoảng ấy dưới hình. Trước chế độ 15, khoảng sau thuộc dòng cuối: hình bắt
    đầu trong khoảng đó đứng cạnh dòng ấy, và dòng cùng khoảng sau phải vừa trang. Từ chế độ 15, hình có chữ chảy quanh không lên quá lề
    trên. Trước chế độ 15, đoạn có "ngắt trang trước" giữ khoảng trước (trừ khoảng sau của đoạn trên) ở đầu trang.
-   Chưa làm: chữ trong ô bảng chưa chảy quanh hình neo trong ô. Hình bao sát (đa giác) mới đo một phần.
+   Hình bao sát (đa giác) mới đo một phần. **Trong ô bảng** (78 ô): chữ chảy quanh hình neo trong ô, kể cả dòng phía trên đoạn neo; canh trái /
+   giữa / phải theo bề rộng chữ của ô, vị trí theo "trang" tính từ mép ô, hình có chữ chảy quanh không ra khỏi ô; hàng cao tới đáy hình, từ chế độ
+   15 cộng thêm khoảng cách dưới của hình. Hình không bao không làm hàng cao thêm. Chưa làm: hình đặt ngoài ô
+   (`layoutInCell` tắt) trước chế độ 15 đẩy cả bảng xuống.
 3. **Chữ Đông Á không ghi ngôn ngữ** (§17.3.2.20 lang@eastAsia, 135 dấu, 5 tệp): không dấu nào bị giữ ở đầu hay cuối dòng.
 4. **Kerning** (§17.3.2.19 kern, 112 dòng, 7 phông, 28 pt): khi bật kerning, chữ ghép dấu của Cambria được tách như phông quy định nên "Yế"
    kern như "Ye"; khi bật chữ ghép (`w14:ligatures`), bảng `kern` cũ không còn tác dụng ở phông không kern chữ Latinh qua GPOS (Tahoma). Ứng dụng trình chiếu

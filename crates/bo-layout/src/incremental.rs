@@ -434,6 +434,7 @@ fn new_ctx<'a>(
         note: None,
         textbox: None,
         story_zones: None,
+        cell_wrap: None,
         background: None,
         in_cell: false,
         vertical: false,

@@ -1,3 +1,3 @@
-linux: cargo clippy -p bo-pptx -p bo-engine --all-targets --keep-going -- -D warnings
-linux: cargo test -p bo-engine --no-fail-fast
-linux: cargo test -p bo-pptx -p bo-ui -p bo-odf --no-fail-fast
+linux: clippy -p bo-pptx -p bo-engine --all-targets --keep-going -- -D warnings
+linux: test -p bo-engine --no-fail-fast
+linux: test -p bo-pptx -p bo-ui -p bo-odf --no-fail-fast

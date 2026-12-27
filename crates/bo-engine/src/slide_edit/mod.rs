@@ -87,6 +87,7 @@ mod to_smartart;
 mod turn;
 mod typed_lang;
 pub mod video;
+pub mod view_props;
 pub mod views;
 pub mod zoom;
 mod zoom_summary;
@@ -1148,9 +1149,14 @@ impl SlideCommand {
     }
 }
 
-/// Add or replace a package part; a new table styles part is also related
-/// from the presentation part (ECMA-376 Part 1, §13.3.11).
+/// Add or replace the table styles part (ECMA-376 Part 1, §13.3.11).
 fn ensure_part(tx: &mut Tx<'_>, part: bo_model::slide::RawPart) -> R<()> {
+    ensure_part_as(tx, part, "tableStyles")
+}
+
+/// Add or replace a package part; a new one is also related from the presentation part by a
+/// relationship of the type `rel`.
+fn ensure_part_as(tx: &mut Tx<'_>, part: bo_model::slide::RawPart, rel: &str) -> R<()> {
     if let Some(i) = tx
         .pres
         .parts
@@ -1188,7 +1194,7 @@ fn ensure_part(tx: &mut Tx<'_>, part: bo_model::slide::RawPart) -> R<()> {
         };
         after.rels.push(Rel {
             id,
-            rel_type: format!("{}tableStyles", bo_pptx::RELATIONSHIP_NS),
+            rel_type: format!("{}{rel}", bo_pptx::RELATIONSHIP_NS),
             target,
             external: false,
         });
@@ -1452,6 +1458,9 @@ pub struct SlideEditResult {
     /// Table Design and Table Layout of the selected table (its frame or cells of it).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub table_format: Option<table_cmds::TableFormat>,
+    /// Grid and guides of the file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub view_props: Option<view_props::ViewProps>,
     /// Table style gallery (`tableStyles`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub table_styles: Option<Vec<table_cmds::TableStyleOut>>,
@@ -4488,6 +4497,11 @@ impl Engine {
             let r = self.slide_table_command(&tc?)?;
             return Ok(serde_json::to_string(&r).unwrap_or_default());
         }
+        // Grid and guides.
+        if let Some(vc) = view_props::SetViewProps::parse(json) {
+            let r = self.slide_view_props_command(&vc?)?;
+            return Ok(serde_json::to_string(&r).unwrap_or_default());
+        }
         // Quick styles, WordArt, theme effects, reset, text to SmartArt.
         if let Some(sc) = style_cmds::StyleCommand::parse(json) {
             let r = self.slide_style_command(sc?)?;
@@ -6594,6 +6608,7 @@ impl Engine {
             text_edit,
             table: table_state,
             table_format,
+            view_props: view_props::read(pres),
             table_styles: None,
             table_grids,
             adjust,

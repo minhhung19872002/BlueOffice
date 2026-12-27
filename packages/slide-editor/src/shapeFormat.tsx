@@ -7,9 +7,15 @@
 import type { CommandRegistry } from '@blueoffice/editor';
 import type { useTranslation } from '@blueoffice/i18n';
 import type { SlideCommand, SlideMergeOp } from '@blueoffice/platform';
-import { Popover, type RibbonGroup, type RibbonItem, type RibbonTab } from '@blueoffice/ui';
+import {
+  PRESET_SHAPES,
+  Popover,
+  type RibbonGroup,
+  type RibbonItem,
+  type RibbonTab,
+} from '@blueoffice/ui';
 import { Combine, PenTool } from 'lucide-react';
-import { CHANGE_SHAPES, ChangeShapeTiles } from './ribbonTabs';
+import { ChangeShapeTiles } from './ribbonTabs';
 import styles from './shapeFormat.module.css';
 
 type T = ReturnType<typeof useTranslation>['t'];
@@ -55,7 +61,7 @@ export function registerShapeTools<S extends ShapeToolState>(
       },
     }),
   );
-  for (const { preset } of CHANGE_SHAPES) {
+  for (const preset of PRESET_SHAPES) {
     off.push(
       reg.register({
         id: `shape.change.${preset}`,

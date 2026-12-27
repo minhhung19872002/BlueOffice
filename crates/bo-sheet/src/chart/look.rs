@@ -12,6 +12,7 @@ use bo_render::{Command, GradientStop, Paint, PathSeg, Rgba, Stroke};
 const EMU_PT: f64 = 12_700.0;
 
 /// The look of one chart.
+#[derive(Clone)]
 pub(crate) struct Look {
     pub fill: SeriesFill,
     pub outline: Option<Rgba>,

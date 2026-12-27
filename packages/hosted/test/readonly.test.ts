@@ -204,4 +204,21 @@ describe('dirty tracking', () => {
     await p.engine.command({ cmd: 'insertText', text: 'a' } as never);
     expect(state.dirty).toBe(true);
   });
+
+  it('an edit made while a version is on its way stays unsaved', async () => {
+    const { DirtyState, trackDirty } = await import('../src/dirty');
+    const engine = Object.assign(new Engine(), { saveDocx: async () => new Uint8Array([1]) });
+    const state = new DirtyState();
+    const p = trackDirty({ engine } as unknown as Platform, state);
+    const edit = () => p.engine.command({ cmd: 'insertText', text: 'a' } as never);
+    await edit();
+    const first = await p.engine.saveDocx();
+    await edit();
+    // A recovery copy taken meanwhile is not the version.
+    await p.engine.saveDocx();
+    state.saved(first);
+    expect(state.dirty).toBe(true);
+    state.saved(await p.engine.saveDocx());
+    expect(state.dirty).toBe(false);
+  });
 });

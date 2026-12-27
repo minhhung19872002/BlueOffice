@@ -134,6 +134,7 @@ function fakePlatform(): Platform & { opened: string[]; commands: EditCommand[];
       slideInsertPicture: async () => {
         throw new Error('not a presentation');
       },
+      beginSave: async () => 1,
       markSaved: async () => {
         modified = false;
       },

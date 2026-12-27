@@ -381,7 +381,7 @@ impl crate::Engine {
                         if let Some(p) = self.pres.as_mut() {
                             set_pptx_verifier(p, &password)?;
                             self.sec.write_unlocked = true;
-                            self.sec.model_changed = true;
+                            self.sec.model_changes += 1;
                         }
                     }
                     SecurityCommand::Security => {}

@@ -1539,6 +1539,7 @@ function EditorInner({
     platform.engine.init().then(
       () => {
         store.setState({ engineReady: true });
+        void controller.current?.setUiLanguage(store.getState().language);
         // User dictionary kept by this browser / app (a convenience: words re-added each start).
         for (const word of loadUserWords())
           void controller.current?.run({ cmd: 'spellAddWord', word });
@@ -2071,6 +2072,7 @@ function EditorInner({
       store.setState({ status: { kind: 'busy', key: 'status.saving' } });
       try {
         await controller.current?.idle();
+        const written = await platform.engine.beginSave();
         let bytes: Uint8Array;
         let name: string;
         if (odt) {
@@ -2106,10 +2108,11 @@ function EditorInner({
         stored.current = doc;
         savedOdt.current = odt;
         showSavedName(doc.ref.name);
-        await platform.engine.markSaved();
+        await platform.engine.markSaved(written);
         platform.window.leave?.saved();
-        await slots.drop();
-        await controller.current?.run({ cmd: 'state' });
+        // Typed while the file was written: the recovery copy stays for that.
+        const now = await controller.current?.run({ cmd: 'state' });
+        if (!now?.modified) await slots.drop();
         store.setState({
           recovered: false,
           status: {
@@ -3501,6 +3504,7 @@ function EditorInner({
         const next: Language = s.language === 'vi-VN' ? 'en-US' : 'vi-VN';
         await i18nInstance.changeLanguage(next);
         store.setState({ language: next });
+        void controller.current?.setUiLanguage(next);
         onLanguageChangeRef.current?.(next);
       },
     });

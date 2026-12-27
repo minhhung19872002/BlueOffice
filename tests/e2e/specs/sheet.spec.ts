@@ -42,7 +42,7 @@ test('BlueSheet: numbers + SUM, bold + fill, sort, save .xlsx and reopen', async
   const bold = page.locator('[data-command="format.bold"]');
   await expect(bold).toHaveAttribute('aria-pressed', 'true');
   await page.locator('[data-command="format.fillColor"]').click();
-  await page.getByTestId('color-menu').locator('[data-color="FFEE00"]').click();
+  await page.getByTestId('color-menu').locator('[data-color="FFFF00"]').click();
 
   // Sort A1:A3 ascending from the Data tab.
   await goTo(page, 'A1:A3');

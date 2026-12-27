@@ -694,8 +694,24 @@ fn normalise_series(c: &mut Chart) {
     }
 }
 
+/// A line chart that is a stock chart of other than three or four series (§21.2.2.198
+/// `CT_StockChart` holds no other number): high-low lines between lines that are not drawn.
+fn is_stock_of_lines(g: &Node) -> bool {
+    let sers = || g.children.iter().filter(|c| c.name == "ser");
+    let undrawn = |s: &Node| {
+        let ln = s.child("spPr").and_then(|p| p.child("ln"));
+        ln.is_some_and(|l| l.child("noFill").is_some())
+    };
+    g.name == "lineChart"
+        && g.child("hiLowLines").is_some()
+        && matches!(sers().count(), 1 | 2 | 5..)
+        && sers().all(undrawn)
+}
+
 fn parse_plot(g: &Node) -> ChartPlot {
+    let stock_of_lines = is_stock_of_lines(g);
     let kind = match g.name.as_str() {
+        _ if stock_of_lines => ChartKind::Stock,
         "barChart" | "bar3DChart" => ChartKind::Bar,
         "lineChart" | "line3DChart" => ChartKind::Line,
         "areaChart" | "area3DChart" => ChartKind::Area,
@@ -768,7 +784,7 @@ fn parse_plot(g: &Node) -> ChartPlot {
         gap_depth: percent("gapDepth", 500).filter(|v| *v != 150),
         of_pie,
         drop_lines: g.child("dropLines").is_some(),
-        hi_low_lines: g.child("hiLowLines").is_some() && g.name != "stockChart",
+        hi_low_lines: g.child("hiLowLines").is_some() && kind != ChartKind::Stock,
         secondary: false,
         three_d: g.name.contains("3D"),
         // Not a child of stock and surface groups.
@@ -789,12 +805,19 @@ fn parse_plot(g: &Node) -> ChartPlot {
                     .any(|n| n.child("bubble3D").is_some() && flag(n, "bubble3D"))),
         kind,
         bar_dir: g.val_of("barDir"),
-        grouping: g.val_of("grouping"),
+        grouping: g.val_of("grouping").filter(|_| !stock_of_lines),
         series: g
             .children
             .iter()
             .filter(|c| c.name == "ser")
-            .map(|c| parse_series(c, &g.name))
+            .map(|c| {
+                let group = if stock_of_lines {
+                    "stockChart"
+                } else {
+                    &g.name
+                };
+                parse_series(c, group)
+            })
             .collect(),
     }
 }

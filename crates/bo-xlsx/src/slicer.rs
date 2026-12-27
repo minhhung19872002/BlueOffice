@@ -629,7 +629,15 @@ pub(crate) fn with_ext(
         .position(|u| u.after == "extLst" && u.xml.trim_start().starts_with("<extLst"))
         .or_else(|| out.iter().position(|u| u.xml.contains("<extLst")));
     if let Some(x) = own.map(|i| &mut out[i]) {
-        if let Some(k) = x.xml.rfind("</extLst>") {
+        if let Some(end) = x.xml.rfind("</extLst>") {
+            // [MS-XLSX] 2.3.2: the extensions have an order. A workbook that lists its table
+            // slicer caches before those of its pivot tables is refused.
+            let first = ext.contains(EXT_WB_SLICER_CACHES);
+            let k = (first
+                .then(|| x.xml.find(EXT_WB_TABLE_SLICER_CACHES))
+                .flatten())
+            .and_then(|at| x.xml[..at].rfind("<ext "))
+            .unwrap_or(end);
             x.xml.insert_str(k, ext);
             return out;
         }
@@ -967,6 +975,19 @@ pub fn patch_slicer(wb: &mut bo_model::sheet::Workbook, sheet: usize, index: usi
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // [MS-XLSX] 2.3.2: pivot slicer caches come before the caches of table slicers.
+    #[test]
+    fn pivot_slicer_caches_stand_before_table_slicer_caches() {
+        let ext = with_ext_item(&[], &workbook_ext("rId1", true));
+        let ext = with_ext_item(&ext, &workbook_ext("rId2", false));
+        let ext = with_ext_item(&ext, &workbook_ext("rId3", true));
+        assert_eq!(ext.len(), 1);
+        let xml = &ext[0].xml;
+        let at = |s: &str| xml.find(s).unwrap_or_else(|| panic!("{s}: {xml}"));
+        assert!(at("rId2") < at("rId1") && at("rId1") < at("rId3"));
+        assert!(xml.starts_with(&format!("<extLst><ext uri=\"{EXT_WB_SLICER_CACHES}")));
+    }
 
     #[test]
     fn patches_selection_flags() {

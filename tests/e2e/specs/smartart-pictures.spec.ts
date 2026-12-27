@@ -90,7 +90,7 @@ test('BlueSlide: own name, previews, a node picture and on-canvas text edit', as
   await expect(pane).toHaveValue('Hà Nội\nCố đô Huế\nĐà Nẵng');
   // The picture stayed on its node.
   await expect(dialog.getByTestId('smartart-pictures').locator('li')).toHaveText(['Hà Nội']);
-  await dialog.getByRole('button', { name: 'Huỷ' }).click();
+  await dialog.getByRole('button', { name: 'Hủy' }).click();
   // One undo step takes the edit back; redo brings it again.
   await page.mouse.click(at.x, at.y);
   await expect(page.getByRole('tab', { name: NAME })).toBeVisible();
@@ -122,7 +122,7 @@ test('BlueSlide: own name, previews, a node picture and on-canvas text edit', as
   await expect(dialog.getByTestId('smartart-layout-pictureStrip')).toBeChecked();
   await expect(pane).toHaveValue('Hà Nội\nCố đô Huế\nĐà Nẵng');
   await expect(dialog.getByTestId('smartart-pictures').locator('li')).toHaveText(['Hà Nội']);
-  await dialog.getByRole('button', { name: 'Huỷ' }).click();
+  await dialog.getByRole('button', { name: 'Hủy' }).click();
   expect(errors).toEqual([]);
 });
 

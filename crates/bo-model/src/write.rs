@@ -1850,6 +1850,12 @@ pub struct ParaProps {
     pub widow_control: Option<bool>,
     /// Ignore spacing between paragraphs of the same style (`w:contextualSpacing`).
     pub contextual_spacing: Option<bool>,
+    /// Space between East Asian and Latin text (§17.3.1.2 `w:autoSpaceDE`); on by default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_space_de: Option<bool>,
+    /// Space between East Asian text and digits (§17.3.1.3 `w:autoSpaceDN`); on by default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_space_dn: Option<bool>,
     /// List numbering (`w:numPr`).
     pub num: Option<NumRef>,
     /// Custom tab stops (`w:tabs`); merged with inherited stops.
@@ -1931,6 +1937,8 @@ impl ParaProps {
             keep_lines: self.keep_lines.or(base.keep_lines),
             widow_control: self.widow_control.or(base.widow_control),
             contextual_spacing: self.contextual_spacing.or(base.contextual_spacing),
+            auto_space_de: self.auto_space_de.or(base.auto_space_de),
+            auto_space_dn: self.auto_space_dn.or(base.auto_space_dn),
             num: self.num.or(base.num),
             tabs: merge_tabs(base.tabs.as_ref(), self.tabs.as_ref()),
             shading: self.shading.or(base.shading),
@@ -3954,6 +3962,20 @@ pub struct Level {
     /// decimal, whatever the format of the level it comes from.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub is_lgl: bool,
+    /// Picture drawn instead of the level text (§17.9.9 lvlPicBulletId, §17.9.20 numPicBullet).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<Box<PictureBullet>>,
+}
+
+/// The picture of a list level (§17.9.20 numPicBullet).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct PictureBullet {
+    /// Media part name (key into [`Document::media`]).
+    pub media: String,
+    /// Width the file gives the picture, in EMU.
+    pub width: Emu,
+    /// Height the file gives it, in EMU.
+    pub height: Emu,
 }
 
 /// Abstract numbering definition (§17.9.1 abstractNum).
@@ -4085,6 +4107,7 @@ impl Numbering {
                 suffix: "tab".into(),
                 pstyle: None,
                 is_lgl: false,
+                picture: None,
             })
             .collect();
         self.abstracts.push(AbstractNum { id: abs_id, levels });

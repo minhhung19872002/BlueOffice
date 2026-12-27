@@ -649,6 +649,7 @@ mod tests {
             origin: [x, y],
             dir: [10.0, 0.0],
             size: 10.0,
+            veil: None,
         }
     }
 

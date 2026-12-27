@@ -5,6 +5,8 @@
 //! * `recommendCharts { sheet, range, width?, height?, limit? }` → `{ shape, charts }`: chart
 //!   types ranked by [`bo_sheet::chart_recommend`] with an SVG preview of each, drawn by the
 //!   shared chart renderer from the chart `insertChart` would insert.
+//! * `recommendPivots { sheet, range, limit? }` → `{ range, fields, records, pivots }`: fields to
+//!   put into rows and values, each with the first lines of the report ([`super::quick_pivot`]).
 //! * `quickAnalysis { sheet, range }` → the data shape, the numeric rows and columns, and
 //!   whether the row below / the column right of the range are free for totals.
 
@@ -40,6 +42,16 @@ pub enum QuickCommand {
         #[serde(default)]
         limit: Option<usize>,
     },
+    /// Pivot tables worth making of the list around a range.
+    RecommendPivots {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// The selected cells.
+        range: Rng,
+        /// Most recommendations (default 8).
+        #[serde(default)]
+        limit: Option<usize>,
+    },
     /// What Quick Analysis offers for a range.
     QuickAnalysis {
         /// 0-based sheet index.
@@ -53,7 +65,10 @@ impl QuickCommand {
     /// Parses a JSON command when it is a Quick Analysis command.
     pub fn parse(v: &Value) -> Option<QuickCommand> {
         let name = v.get("cmd")?.as_str()?;
-        if !matches!(name, "recommendCharts" | "quickAnalysis") {
+        if !matches!(
+            name,
+            "recommendCharts" | "recommendPivots" | "quickAnalysis"
+        ) {
             return None;
         }
         serde_json::from_value(v.clone()).ok()
@@ -97,6 +112,14 @@ impl SheetEngine {
                     })
                     .collect();
                 Ok(json!({ "shape": shape, "range": Rng::of(r), "charts": charts }))
+            }
+            QuickCommand::RecommendPivots {
+                sheet,
+                range,
+                limit,
+            } => {
+                let r = current_region(self.sheet(sheet)?, range.range());
+                super::quick_pivot::recommend(self.wb()?, sheet, r, limit.unwrap_or(8))
             }
             QuickCommand::QuickAnalysis { sheet, range } => {
                 let wb = self.wb()?;

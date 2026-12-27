@@ -6,7 +6,7 @@
 //! band are relative to its top-left corner (x = 0 is the left edge of the
 //! content box the band was laid out for).
 
-use crate::cellwrap::{stack_cell, CellRoom, CellWrap};
+use crate::cellwrap::{stack_around, CellRoom, CellWrap};
 use crate::drawing::Float;
 use crate::paragraph::{layout_paragraph, FieldContext, LayoutCache, ParaInput, RelLine, WrapZone};
 use crate::style::{para_props, ListCounters};
@@ -950,13 +950,26 @@ pub(crate) fn stack_blocks(
     stack_blocks_impl(ctx, blocks, width, body, note_mark, false)
 }
 
-/// Stack a header or footer, whose floating frames do not advance its text flow.
+/// Stack a header or footer, whose floating frames do not advance its text flow. From
+/// compatibility mode 15 on its text flows around its own objects (measured, layout round 19:
+/// 66 headers).
 pub(crate) fn stack_header_footer(
     ctx: &mut Ctx<'_>,
     blocks: &[Block],
     width: f32,
+    setup: &bo_model::PageSetup,
 ) -> Result<Stack, LayoutError> {
-    stack_blocks_impl(ctx, blocks, width, false, None, true)
+    if !ctx.doc.modern_layout() {
+        return stack_blocks_impl(ctx, blocks, width, false, None, true);
+    }
+    let room = CellRoom {
+        width,
+        margins: (setup.margin_left.to_pt(), setup.margin_right.to_pt()),
+        page: true,
+    };
+    stack_around(ctx, blocks, room, |ctx| {
+        stack_blocks_impl(ctx, blocks, width, false, None, true)
+    })
 }
 
 fn header_frame(
@@ -2309,6 +2322,7 @@ pub(crate) fn layout_table(
             let room = |w: f32| CellRoom {
                 width: (w - ml - mr).max(1.0),
                 margins: (ml, mr),
+                page: false,
             };
             let saved_background = ctx.background;
             let nested = std::mem::replace(&mut ctx.in_cell, true);
@@ -2341,7 +2355,10 @@ pub(crate) fn layout_table(
                 } else {
                     w
                 };
-                stack_cell(ctx, cell_blocks, body, room(lw))?
+                let room = room(lw);
+                stack_around(ctx, cell_blocks, room, |ctx| {
+                    stack_blocks(ctx, cell_blocks, room.width, body, None)
+                })?
             };
             ctx.background = saved_background;
             ctx.in_cell = nested;

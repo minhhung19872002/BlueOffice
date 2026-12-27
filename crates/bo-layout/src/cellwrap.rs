@@ -1,8 +1,9 @@
-//! Text of a table cell around the objects anchored in it (ECMA-376 Part 1, §20.4.2.17
-//! wrapSquare, §20.4.2.19 wrapTopAndBottom, §20.4.2.20 wrapTight; measured in 78 cells of
-//! compatibility modes 14 and 15, docs/ui/REPORT.md "Dàn trang vòng 19").
+//! Text of a table cell, a header or a footer around the objects anchored in it (ECMA-376
+//! Part 1, §20.4.2.17 wrapSquare, §20.4.2.19 wrapTopAndBottom, §20.4.2.20 wrapTight; measured
+//! in 78 cells and 66 headers of compatibility modes 14 and 15, docs/ui/REPORT.md "Dàn trang
+//! vòng 19").
 
-use crate::blocks::{stack_blocks, Band, Ctx, Stack};
+use crate::blocks::{Band, Ctx, Stack};
 use crate::drawing::Float;
 use crate::flow::{wrap_area, Excl, SideZone};
 use crate::paragraph::{WrapZone, MIN_SEGMENT};
@@ -11,27 +12,36 @@ use bo_model::{Anchor, Block, RunContent, Wrap, WrapText};
 
 const EPS: f32 = 0.01;
 
-/// Where the objects of a cell go.
+/// Where the objects of a cell, a header or a footer go.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct CellRoom {
-    /// Width of the cell's text.
+    /// Width of the text.
     pub width: f32,
-    /// Left and right cell margins (§17.4.42 tblCellMar).
+    /// Left and right cell margins (§17.4.42 tblCellMar) or page margins.
     pub margins: (f32, f32),
+    /// A header or footer rather than a cell.
+    pub page: bool,
 }
 
 impl CellRoom {
     /// Left edge of an object `w` wide from that of the cell's text: aligned within the text,
     /// from the edge of the cell for one placed from the page; one text flows around stays
-    /// inside the cell.
+    /// inside the cell or the page.
     pub fn object_x(self, a: &Anchor, w: f32) -> f32 {
         let (left, right) = self.margins;
-        let start = if a.h_relative == "page" { -left } else { 0.0 };
+        // Reference area (§20.4.3.4 ST_RelFromH): start, extent.
+        let area = match a.h_relative.as_str() {
+            "page" if self.page => (-left, left + self.width + right),
+            "leftMargin" | "insideMargin" if self.page => (-left, left),
+            "rightMargin" | "outsideMargin" if self.page => (self.width, right),
+            _ => (0.0, self.width),
+        };
         let x = match a.h_align.as_deref() {
-            Some("center") => (self.width - w) / 2.0,
-            Some("right" | "outside") => self.width - w,
-            Some(_) => 0.0,
-            None => start + a.x.to_pt(),
+            Some("center") => area.0 + (area.1 - w) / 2.0,
+            Some("right" | "outside") => area.0 + area.1 - w,
+            Some(_) => area.0,
+            None if a.h_relative == "page" => a.x.to_pt() - left,
+            None => area.0 + a.x.to_pt(),
         };
         if a.wrap == Wrap::None {
             x
@@ -86,7 +96,9 @@ impl CellWrap {
             let area = self.beside(area);
             // The row holds the object; from compatibility mode 15 on its distance too.
             let (y0, y1) = span(&area);
-            self.low = self.low.max(if self.modern { y1 } else { at.1 + size.1 });
+            if !self.room.page {
+                self.low = self.low.max(if self.modern { y1 } else { at.1 + size.1 });
+            }
             if pinned.is_some() {
                 continue;
             }
@@ -181,13 +193,17 @@ fn flows(a: &Anchor, modern: bool) -> bool {
         && (modern || !a.flags.out_of_cell)
 }
 
-/// Stack the blocks of a table cell, its text around the objects anchored in it.
-pub(crate) fn stack_cell(
+/// Stack the `blocks` of a table cell, a header or a footer with `stack`, the text around the
+/// objects anchored in it.
+pub(crate) fn stack_around<F>(
     ctx: &mut Ctx<'_>,
     blocks: &[Block],
-    body: bool,
     room: CellRoom,
-) -> Result<Stack, LayoutError> {
+    stack: F,
+) -> Result<Stack, LayoutError>
+where
+    F: Fn(&mut Ctx<'_>) -> Result<Stack, LayoutError>,
+{
     let modern = ctx.doc.modern_layout();
     let objects = blocks
         .iter()
@@ -202,7 +218,7 @@ pub(crate) fn stack_cell(
         })
         .count();
     if objects == 0 {
-        return stack_blocks(ctx, blocks, room.width, body, None);
+        return stack(ctx);
     }
     let start = (
         ctx.lists.clone(),
@@ -223,12 +239,12 @@ pub(crate) fn stack_cell(
     // Each pass places one more object for good.
     loop {
         ctx.cell_wrap = Some(wrap);
-        let stack = stack_blocks(ctx, blocks, room.width, body, None);
+        let laid = stack(ctx);
         let done = ctx.cell_wrap.take();
-        let stack = stack?;
+        let laid = laid?;
         match done {
             Some(w) if w.again => wrap = CellWrap { again: false, ..w },
-            _ => return Ok(stack),
+            _ => return Ok(laid),
         }
         (ctx.lists, ctx.other_lists) = (start.0.clone(), start.1.clone());
         ctx.next_id = start.2;

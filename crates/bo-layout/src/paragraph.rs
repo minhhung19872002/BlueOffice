@@ -3940,7 +3940,7 @@ pub(crate) fn shape_run(
         && !(st.features.iter().any(|&(t, v)| t == *b"liga" && v > 0)
             && fonts.info(face).kern_table_only);
     let simple = bo_text::is_simple_script(text);
-    let g = if set && !(kern && simple) || !simple {
+    let g = if !simple || set && !kern {
         fonts.shape_features(face, text, kern, &st.features)
     } else if st.features.is_empty() && !kern {
         fonts.shape_features(face, text, kern, &NO_LIGATURES)

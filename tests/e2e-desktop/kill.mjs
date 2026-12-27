@@ -36,6 +36,8 @@ const { values: opt } = parseArgs({
     seed: { type: 'string', default: '1' },
     file: { type: 'string' },
     busy: { type: 'boolean', default: false },
+    // Killed this much later (ms): a copy of a large file takes its time.
+    later: { type: 'string', default: '0' },
   },
 });
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -330,7 +332,7 @@ async function round(phase, n) {
     );
     if (phase === 'pasting') await ownClipboard();
     const own = pid;
-    r.after = Math.round(1500 + random() * (phase === 'typing' ? 7000 : 4000));
+    r.after = Math.round(1500 + Number(opt.later) + random() * (phase === 'typing' ? 7000 : 4000));
     const timer = setTimeout(() => {
       r.killed = Date.now();
       process.kill(own);
@@ -363,8 +365,10 @@ async function round(phase, n) {
     r.disk = last(file);
     r.left = readdirSync(dir).filter((f) => f.startsWith('~bo') || f.includes('(saved copy'));
     r.copy = Math.max(0, ...copies().map(last));
+    // What a copy cut off while it was written has left.
+    r.cut = readdirSync(join(dir, 'cache')).filter((f) => f.startsWith('~bo')).length;
     if (r.disk < saved) r.bad = `the file has ${r.disk}, saved was ${saved}`;
-    if (r.first && r.killed - r.first > 3 * PHASES[phase] && !r.copy && !r.disk)
+    if (r.first && r.killed - r.first > 3 * PHASES[phase] + Number(opt.later) && !r.copy && !r.disk)
       r.bad = 'nothing was kept though a copy was due';
     if (phase !== 'saving' && r.disk !== 0) r.bad = 'the file changed without a save';
     // The next start.

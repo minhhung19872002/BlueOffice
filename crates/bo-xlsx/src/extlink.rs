@@ -61,7 +61,8 @@ fn reference_ids(xml: &str) -> Vec<String> {
     out
 }
 
-fn is_references(x: &RawXml) -> bool {
+/// Whether `x` is the `externalReferences` element of a workbook (§18.2.9).
+pub fn is_references(x: &RawXml) -> bool {
     let t = x.xml.trim_start();
     let name = t
         .strip_prefix('<')
@@ -162,7 +163,7 @@ fn read_part(parts: &[OpaquePart], part: &str, rel_id: &str) -> Option<ExternalL
 /// After reading: the summary of every external workbook link, in `externalReferences`
 /// order. A link that is not to a workbook keeps its place with an empty summary (the
 /// numbering of the others stays right).
-pub(crate) fn resolve(wb: &mut Workbook) {
+pub fn resolve(wb: &mut Workbook) {
     let Some(refs) = wb.unknown.iter().find(|x| is_references(x)) else {
         return;
     };

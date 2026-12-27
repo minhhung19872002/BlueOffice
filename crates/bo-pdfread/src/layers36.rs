@@ -157,7 +157,7 @@ impl PdfDocument {
         let mut found: HashSet<ObjectId> = HashSet::new();
         let Some(page) = (self.pages.get(index)).and_then(|p| self.doc.get_dictionary(p.id).ok())
         else {
-            return found;
+            return HashSet::new();
         };
         if let Some(r) = crate::inherited(&self.doc, page, b"Resources") {
             self.layers_in(r, &mut found, &mut HashSet::new(), DEPTH);

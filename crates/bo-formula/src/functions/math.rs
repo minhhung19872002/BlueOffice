@@ -1,8 +1,9 @@
 //! Math & trigonometry functions (ECMA-376 Part 1, §18.17.7).
 
 use std::f64::consts::PI;
+use std::sync::Arc;
 
-use super::{f, flatten, num, numbers, opt_num, s, shape, FnSpec, VAR};
+use super::{array_cells, cell_count, f, flatten, num, numbers, opt_num, s, shape, FnSpec, VAR};
 use crate::criteria::Criterion;
 use crate::eval::{Ctx, R};
 use crate::value::{round_sig15, Array, ErrorKind, Value};
@@ -132,40 +133,60 @@ fn sumproduct(ctx: &mut Ctx, args: &[Value]) -> R {
     num(acc.unwrap_or_default().iter().sum())
 }
 
-/// Pairs (criteria-range value, sum-range value) where the sum range is resized
-/// to the shape of the criteria range from its top-left cell.
+/// The values of an argument in order, shared with other formulas when it is a range.
+fn cells(ctx: &Ctx, v: &Value) -> Result<Arc<Array>, ErrorKind> {
+    match v {
+        Value::Array(a) => return Ok(a.clone()),
+        Value::Ref(a) if !a.is_single() => {
+            array_cells(cell_count(ctx, v), 1)?;
+            if let Value::Array(a) = ctx.area_value(a) {
+                return Ok(a);
+            }
+        }
+        _ => {}
+    }
+    let list = flatten(ctx, v)?;
+    if list.is_empty() {
+        return Err(ErrorKind::Value);
+    }
+    Ok(Arc::new(Array::new(list.len(), 1, list)))
+}
+
+/// The values of `other`, resized to the shape of the criteria range `base` from its top-left
+/// cell when it is a range.
 pub(crate) fn resized_range(
     ctx: &Ctx,
     base: &Value,
     other: &Value,
-) -> Result<Vec<Value>, ErrorKind> {
+) -> Result<Arc<Array>, ErrorKind> {
     let (rows, cols) = shape(ctx, base);
     match other {
         Value::Ref(a) => {
             let r2 = a.r1 + rows as u32 - 1;
             let c2 = a.c1 + cols as u32 - 1;
             let area = crate::value::Area::new(a.sheet, a.r1, a.c1, r2, c2);
-            Ok(flatten(ctx, &Value::Ref(area))?)
+            cells(ctx, &Value::Ref(area))
         }
         v => {
             if shape(ctx, v) != (rows, cols) {
                 return Err(ErrorKind::Value);
             }
-            Ok(flatten(ctx, v)?)
+            cells(ctx, v)
         }
     }
 }
 
-/// Indices of cells satisfying all (range, criterion) pairs; ranges must share a shape.
-pub(crate) fn ifs_mask(
+/// Positions of the cells satisfying all (range, criterion) pairs, in order; ranges must share
+/// the shape returned with them.
+pub(crate) fn ifs_matches(
     ctx: &Ctx,
     pairs: &[Value],
-) -> Result<(Vec<bool>, (usize, usize)), ErrorKind> {
+) -> Result<(Vec<u32>, (usize, usize)), ErrorKind> {
     if !pairs.len().is_multiple_of(2) || pairs.is_empty() {
         return Err(ErrorKind::Value);
     }
     let shp = shape(ctx, &pairs[0]);
-    let mut mask: Option<Vec<bool>> = None;
+    let mut list = Vec::with_capacity(pairs.len() / 2);
     for pair in pairs.chunks(2) {
         if matches!(pair[0], Value::Error(_)) {
             return Err(pair[0].error().unwrap_or(ErrorKind::Value));
@@ -173,46 +194,96 @@ pub(crate) fn ifs_mask(
         if shape(ctx, &pair[0]) != shp {
             return Err(ErrorKind::Value);
         }
+        array_cells(cell_count(ctx, &pair[0]), 1)?;
         let crit = Criterion::parse(&ctx.scalar(&pair[1]), ctx.date_system);
-        let vals = flatten(ctx, &pair[0])?;
-        let m: Vec<bool> = vals.iter().map(|v| crit.matches(v)).collect();
-        mask = Some(match mask {
-            None => m,
-            Some(prev) => prev.iter().zip(&m).map(|(a, b)| *a && *b).collect(),
+        list.push((&pair[0], crit));
+    }
+    // A pair looked up in an index leaves few cells for the others to look at.
+    let mut found: Option<Vec<u32>> = None;
+    for (i, (range, crit)) in list.iter().enumerate() {
+        if let Some(at) = indexed_matches(ctx, range, crit) {
+            found = Some(at);
+            list.remove(i);
+            break;
+        }
+    }
+    for (range, crit) in &list {
+        let values = cells(ctx, range)?;
+        let values = values.data();
+        let ok = |i: &u32| values.get(*i as usize).is_some_and(|v| crit.matches(v));
+        found = Some(match found {
+            Some(mut at) => {
+                at.retain(ok);
+                at
+            }
+            None => (0..values.len() as u32).filter(ok).collect(),
         });
     }
-    Ok((mask.unwrap_or_default(), shp))
+    Ok((found.unwrap_or_default(), shp))
 }
 
-fn sum_masked(values: &[Value], mask: &[bool]) -> R {
+/// [`ifs_matches`] of one pair when equality is all that is asked for.
+fn indexed_matches(ctx: &Ctx, range: &Value, crit: &Criterion) -> Option<Vec<u32>> {
+    /// Shorter ranges are searched as fast.
+    const MIN: u64 = 256;
+    let Value::Ref(a) = range else {
+        return None;
+    };
+    let needle = crit.exact()?;
+    let a = ctx.clip(a);
+    if a.size() < MIN {
+        return None;
+    }
+    Some(ctx.provider.criteria_index(&a)?.find_all(&needle))
+}
+
+fn sum_at(values: &Array, at: &[u32]) -> R {
     let mut total = 0.0;
-    for (v, &m) in values.iter().zip(mask) {
-        if m {
-            match v {
-                Value::Number(n) => total += n,
-                Value::Error(e) => return Err(*e),
-                _ => {}
-            }
+    for i in at {
+        match values.data().get(*i as usize) {
+            Some(Value::Number(n)) => total += n,
+            Some(Value::Error(e)) => return Err(*e),
+            _ => {}
         }
     }
     num(total)
 }
 
 fn sumif(ctx: &mut Ctx, args: &[Value]) -> R {
-    let (mask, _) = ifs_mask(ctx, &args[..2])?;
-    let target = match args.get(2) {
-        Some(v) if !matches!(v, Value::Empty) => resized_range(ctx, &args[0], v)?,
-        _ => flatten(ctx, &args[0])?,
-    };
-    sum_masked(&target, &mask)
+    let (at, _) = ifs_matches(ctx, &args[..2])?;
+    sum_at(&ifs_target(ctx, args)?, &at)
 }
 
-fn sumifs(ctx: &mut Ctx, args: &[Value]) -> R {
-    let (mask, shp) = ifs_mask(ctx, &args[1..])?;
+/// The values `SUMIF` and `AVERAGEIF` take: of the third argument, else of the first.
+pub(crate) fn ifs_target(ctx: &Ctx, args: &[Value]) -> Result<Arc<Array>, ErrorKind> {
+    match args.get(2) {
+        Some(v) if !matches!(v, Value::Empty) => resized_range(ctx, &args[0], v),
+        _ => cells(ctx, &args[0]),
+    }
+}
+
+/// The numbers of `values` at the positions `at`.
+pub(crate) fn numbers_at(values: &Array, at: &[u32]) -> Vec<f64> {
+    let number = |i: &u32| match values.data().get(*i as usize) {
+        Some(Value::Number(n)) => Some(*n),
+        _ => None,
+    };
+    at.iter().filter_map(number).collect()
+}
+
+/// `SUMIFS` and its kind: the values of the first argument and the positions the pairs after it
+/// leave.
+pub(crate) fn ifs_values(ctx: &Ctx, args: &[Value]) -> Result<(Arc<Array>, Vec<u32>), ErrorKind> {
+    let (at, shp) = ifs_matches(ctx, &args[1..])?;
     if shape(ctx, &args[0]) != shp {
         return Err(ErrorKind::Value);
     }
-    sum_masked(&flatten(ctx, &args[0])?, &mask)
+    Ok((cells(ctx, &args[0])?, at))
+}
+
+fn sumifs(ctx: &mut Ctx, args: &[Value]) -> R {
+    let (values, at) = ifs_values(ctx, args)?;
+    sum_at(&values, &at)
 }
 
 /// Round half away from zero at `digits` decimals, after snapping to 15

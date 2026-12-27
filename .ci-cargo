@@ -1,2 +1,3 @@
 windows: build --release -p bo-engine --example big_ops
-linux: clippy -p bo-engine --all-targets -- -D warnings
+linux: test -p bo-formula -p bo-sheet --no-fail-fast
+linux: clippy -p bo-formula --all-targets -- -D warnings

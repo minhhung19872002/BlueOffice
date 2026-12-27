@@ -681,6 +681,7 @@ dependencies = [
  "bo-math",
  "bo-model",
  "bo-opc",
+ "bo-rtf",
  "proptest",
  "regex",
  "serde",
@@ -991,6 +992,14 @@ dependencies = [
  "bo-text",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "bo-rtf"
+version = "0.1.0"
+dependencies = [
+ "bo-encoding",
+ "bo-model",
 ]
 
 [[package]]

@@ -80,7 +80,7 @@ pub fn to_html(doc: &Document, blocks: &[Block]) -> String {
 const OPEN: &str = "<div data-bo-open=\"\">";
 
 /// The last block is text that joins what follows.
-fn is_open(blocks: &[Block]) -> bool {
+pub(crate) fn is_open(blocks: &[Block]) -> bool {
     !matches!(blocks.last(), Some(Block::Paragraph(p)) if p.runs.is_empty())
 }
 
@@ -113,16 +113,21 @@ fn line_css(side: &str, b: Option<&Border>) -> Option<String> {
     Some(format!("border-{side}:{pt}pt {style} {color}"))
 }
 
-/// A table with its merged cells (§17.4.17 gridSpan, §17.4.85 vMerge), widths, lines and fills.
-fn write_table(doc: &Document, t: &Table, out: &mut String) {
-    let lines = t.props.borders.clone().or_else(|| {
+/// The lines of a table: its own or those of its style.
+pub(crate) fn table_lines(doc: &Document, t: &Table) -> Option<Borders> {
+    t.props.borders.clone().or_else(|| {
         let id = t.props.style.as_deref()?;
         let chain = doc.styles.chain(id);
         chain
             .iter()
             .rev()
             .find_map(|s| s.tblpr.as_ref()?.borders.clone())
-    });
+    })
+}
+
+/// A table with its merged cells (§17.4.17 gridSpan, §17.4.85 vMerge), widths, lines and fills.
+fn write_table(doc: &Document, t: &Table, out: &mut String) {
+    let lines = table_lines(doc, t);
     out.push_str("<table cellspacing=\"0\" cellpadding=\"0\" style=\"border-collapse:collapse\">");
     let last = t.rows.len().saturating_sub(1);
     for (ri, r) in t.rows.iter().enumerate() {

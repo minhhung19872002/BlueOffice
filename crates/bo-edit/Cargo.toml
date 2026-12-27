@@ -11,6 +11,7 @@ base64 = "0.22"
 bo-math.workspace = true
 bo-model.workspace = true
 bo-html.workspace = true
+bo-rtf.workspace = true
 bo-opc.workspace = true
 bo-drawingml = { path = "../bo-drawingml" }
 bo-encoding = { path = "../bo-encoding" }

@@ -328,7 +328,7 @@ fn closure(styles: &StyleSheet, ids: impl IntoIterator<Item = String>) -> Vec<&S
 }
 
 /// Every list of blocks of `c`: the content and its notes.
-fn each_list(c: &mut ClipBlocks, f: &mut dyn FnMut(&mut Vec<Block>)) {
+pub(crate) fn each_list(c: &mut ClipBlocks, f: &mut dyn FnMut(&mut Vec<Block>)) {
     f(&mut c.blocks);
     for b in c.footnotes.values_mut().chain(c.endnotes.values_mut()) {
         f(b);
@@ -439,7 +439,7 @@ fn unset_para(key: &str) -> Option<Value> {
 }
 
 /// `r` with the fonts and colour of the theme of `doc` by name and value.
-fn resolved(doc: &Document, mut r: RunProps) -> RunProps {
+pub(crate) fn resolved(doc: &Document, mut r: RunProps) -> RunProps {
     r.color = doc.run_color(&r);
     r.theme_color = None;
     for (theme, font) in [
@@ -462,7 +462,7 @@ fn resolved(doc: &Document, mut r: RunProps) -> RunProps {
 }
 
 /// Paragraph properties to compare: the style and what belongs to the paragraph itself aside.
-fn plain_para(mut p: ParaProps) -> ParaProps {
+pub(crate) fn plain_para(mut p: ParaProps) -> ParaProps {
     p.style = None;
     p.num = None;
     p.mark_ins = None;
@@ -494,6 +494,26 @@ impl Parcel {
             },
             ..Document::default()
         }
+    }
+}
+
+impl ClipBlocks {
+    /// A document with what the parcel of `self` brings and nothing in it.
+    pub(crate) fn document(&self) -> Option<Document> {
+        let parcel = self.parcel.as_ref()?;
+        let media = (parcel.parts.iter())
+            .filter_map(|(n, b)| Some((n.clone(), Arc::new(STANDARD.decode(b).ok()?))))
+            .collect();
+        Some(Document {
+            media,
+            ..parcel.document()
+        })
+    }
+
+    /// The notes go into `doc`.
+    pub(crate) fn move_notes(&mut self, doc: &mut Document) {
+        doc.footnotes = std::mem::take(&mut self.footnotes);
+        doc.endnotes = std::mem::take(&mut self.endnotes);
     }
 }
 

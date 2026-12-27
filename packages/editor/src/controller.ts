@@ -104,6 +104,7 @@ const QUESTIONS: ReadonlySet<EditCommand['cmd']> = new Set([
   'tocState',
   'captionState',
   'noteSetup',
+  'clipForms',
 ]);
 
 /** How far from a table line the eraser still takes it (points). */
@@ -1200,13 +1201,19 @@ export class DocController {
   private async elsewhere(html: string): Promise<ClipboardContent | null> {
     if (!this.clipboard.read || !(this.clipboard.direct || clipMark(html))) return null;
     const all = await this.clipboard.read().catch(() => null);
-    return all && (all.text || all.html || all.image || all.own) ? all : null;
+    return all && (all.text || all.html || all.image || all.own || all.rtf) ? all : null;
   }
 
-  private pasteContent(all: ClipboardContent): Promise<EditResult | null> {
-    const { text = '', html = '', image } = all;
+  private async pasteContent(all: ClipboardContent): Promise<EditResult | null> {
+    const { text = '', html = '', image, rtf } = all;
     if (this.ownClip(text, html)) return this.paste(text, html);
-    return this.paste(text, html, ownForm(all, CLIP_MIME.doc), image);
+    const internal = ownForm(all, CLIP_MIME.doc);
+    // The page of a word processor only names its pictures; the RTF of the same copy has them.
+    if (rtf && !internal && (!html || /<img\b[^>]*\bfile:/i.test(html))) {
+      const r = await this.query({ cmd: 'clipForms', rtf: toBase64(rtf), html });
+      return this.paste(text, r?.clip?.html || html, r?.clip?.internal, image);
+    }
+    return this.paste(text, html, internal, image);
   }
 
   /** The last copy made here, when it is what the clipboard holds: by the mark in its HTML, or
@@ -1353,14 +1360,14 @@ export class DocController {
     if (!cut) {
       const clip = this.kept(await this.run({ cmd: 'copy' }));
       // The copy can still be pasted here when the system clipboard refuses it.
-      if (clip) await this.toClipboard(clip).catch(() => {});
+      if (clip) await this.toClipboard(clip, this).catch(() => {});
       return clip;
     }
     return this.atomic(async (steps) => {
       const clip = this.kept(await steps.run({ cmd: 'copy' }));
       if (!clip) return null;
       try {
-        await this.toClipboard(clip);
+        await this.toClipboard(clip, steps);
       } catch {
         this.onError(new Error('cutNotCopied'));
         return clip;
@@ -1387,15 +1394,22 @@ export class DocController {
   }
 
   /** Rejects when the system clipboard took nothing, or not in time. */
-  private async toClipboard(clip: ClipPayload): Promise<void> {
+  private async toClipboard(clip: ClipPayload, ask: Pick<DocSteps, 'query'>): Promise<void> {
     const { html, text, png, internal } = clip;
     const write = async () => {
       try {
         if (!this.clipboard.writeItems) await this.clipboard.writeHtml(html, text);
         else {
+          // Browsers take no RTF.
+          const forms =
+            this.clipboard.direct && internal
+              ? await ask.query({ cmd: 'clipForms', internal })
+              : null;
+          const rtf = forms?.clip?.rtf;
           await this.clipboard.writeItems({
             text,
             html,
+            rtf: rtf ? fromBase64(rtf) : undefined,
             // What has no text is a picture for other programs.
             png: !text && png ? fromBase64(png) : undefined,
             own: internal ? [{ mime: CLIP_MIME.doc, data: internal }] : undefined,
@@ -1429,7 +1443,7 @@ export class DocController {
     const all = await Promise.resolve()
       .then(() => this.clipboard.read?.())
       .catch(() => undefined);
-    if (all && (all.text || all.html || all.image || all.own)) {
+    if (all && (all.text || all.html || all.image || all.own || all.rtf)) {
       await this.pasteContent(all);
       return;
     }

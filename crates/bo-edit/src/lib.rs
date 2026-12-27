@@ -57,6 +57,7 @@ mod range_doc;
 pub mod refs;
 pub mod revisions;
 mod row_controls;
+pub mod rtf;
 pub mod section;
 pub mod shapes;
 pub mod sigline;

@@ -608,7 +608,7 @@ pub fn revision_props(
 pub use bo_model::list_counters::ListCounters;
 
 /// Advance the counter for `n`: the label text, its run properties and what follows it.
-pub(crate) fn next_label(
+pub fn next_label(
     lists: &mut ListCounters,
     doc: &Document,
     n: NumRef,

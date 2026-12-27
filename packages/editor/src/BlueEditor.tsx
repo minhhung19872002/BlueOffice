@@ -5277,6 +5277,8 @@ function EditorInner({
     return r;
   }, [
     acceptAutoText,
+    armPainter,
+    pickPen,
     showMacros,
     togglePaneShown,
     platform,

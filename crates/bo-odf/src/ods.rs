@@ -814,6 +814,18 @@ pub struct MergedRange {
     pub cols: u32,
 }
 
+/// The cells of an array formula (ODF 1.3 Part 3, §9.1.4 `table:number-matrix-rows-spanned`,
+/// `table:number-matrix-columns-spanned`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Matrix {
+    /// Rows, with that of the formula.
+    pub rows: u32,
+    /// Columns, with that of the formula.
+    pub cols: u32,
+    /// The range follows the size of the result (`bo:spills`, an attribute of our own).
+    pub spills: bool,
+}
+
 /// Most merged areas read from one sheet.
 const MAX_MERGES: usize = 100_000;
 
@@ -828,6 +840,8 @@ pub struct Cell {
     pub value: CellValue,
     /// `table:formula` verbatim, including the namespace prefix (e.g. `of:=SUM([.A1:.A3])`).
     pub formula: Option<String>,
+    /// The cells the formula fills, for an array formula.
+    pub matrix: Option<Matrix>,
     /// `table:style-name` (§19.726), a [`CellStyle::name`].
     pub style: Option<String>,
     /// §6.1.8 `text:a` `xlink:href` around the cell text: a URL, or `#Sheet.A1` in the file.
@@ -1411,7 +1425,7 @@ impl TableReader<'_> {
         }
         // Parse once; expand only if the row has values.
         let mut col = 0u32;
-        let mut row_cells = Vec::new();
+        let mut row_cells: Vec<Cell> = Vec::new();
         let mut weight = 0;
         for c in r.elements() {
             if !(c.is(TABLE, "table-cell") || c.is(TABLE, "covered-table-cell")) {
@@ -1523,6 +1537,19 @@ impl TableReader<'_> {
                     .attr(TABLE, "formula")
                     .or_else(|| c.attr(crate::ns::BO, "formula"))
                     .map(str::to_owned);
+                let size = |name| -> Option<u32> { c.attr(TABLE, name)?.parse().ok() };
+                let matrix = size("number-matrix-rows-spanned")
+                    .zip(size("number-matrix-columns-spanned"))
+                    .filter(|&(r, c)| {
+                        formula.is_some()
+                            && (1..=MAX_ROWS).contains(&r)
+                            && (1..=MAX_COLS).contains(&c)
+                    })
+                    .map(|(rows, cols)| Matrix {
+                        rows,
+                        cols,
+                        spills: c.attr(crate::ns::BO, "spills") == Some("true"),
+                    });
                 let style = c.attr(TABLE, "style-name").map(str::to_owned);
                 let link = first_link(c, 0);
                 let spans = if matches!(v, CellValue::String(_))
@@ -1545,14 +1572,17 @@ impl TableReader<'_> {
                         self.repeat(size)?;
                     }
                     weight += size;
-                    row_cells.push((
-                        cc,
-                        v.clone(),
-                        formula.clone(),
-                        style.clone(),
-                        link.clone(),
-                        spans.clone(),
-                    ));
+                    row_cells.push(Cell {
+                        row: 0,
+                        col: cc,
+                        value: v.clone(),
+                        formula: formula.clone(),
+                        matrix,
+                        style: style.clone(),
+                        link: link.as_ref().map(|l| l.0.clone()),
+                        link_title: link.as_ref().and_then(|l| l.1.clone()),
+                        spans: spans.clone(),
+                    });
                     if row_cells.len() > MAX_CELLS {
                         return Err(OdfError::LimitExceeded("too many cells".into()));
                     }
@@ -1574,18 +1604,10 @@ impl TableReader<'_> {
             if self.cells.len() + row_cells.len() > MAX_CELLS {
                 return Err(OdfError::LimitExceeded("too many cells".into()));
             }
-            for (c, v, f, st, link, spans) in &row_cells {
-                self.cells.push(Cell {
-                    row: self.row,
-                    col: *c,
-                    value: v.clone(),
-                    formula: f.clone(),
-                    style: st.clone(),
-                    link: link.as_ref().map(|l| l.0.clone()),
-                    link_title: link.as_ref().and_then(|l| l.1.clone()),
-                    spans: spans.clone(),
-                });
-            }
+            self.cells.extend(row_cells.iter().map(|c| Cell {
+                row: self.row,
+                ..c.clone()
+            }));
             if self.cells.len() > MAX_CELLS {
                 return Err(OdfError::LimitExceeded("too many cells".into()));
             }
@@ -2788,6 +2810,15 @@ fn write_cell(
             "bo:formula"
         };
         out.push_str(&format!(r#" {name}="{}""#, escape(f)));
+        if let Some(m) = &c.matrix {
+            out.push_str(&format!(
+                r#" table:number-matrix-rows-spanned="{}" table:number-matrix-columns-spanned="{}""#,
+                m.rows, m.cols
+            ));
+            if m.spills {
+                out.push_str(r#" bo:spills="true""#);
+            }
+        }
     }
     let text = match &c.value {
         CellValue::Float(v) => {
@@ -3172,6 +3203,7 @@ mod tests {
             col,
             value,
             formula: formula.map(str::to_owned),
+            matrix: None,
             style: (row == 0).then(|| "ce1".to_owned()),
             link: (row == 1 && col == 0).then(|| "https://example.vn/a?b=1&c=2".to_owned()),
             spans: Vec::new(),
@@ -3945,6 +3977,7 @@ mod tests {
                 col: 0,
                 value: CellValue::Float(200.0),
                 formula: Some(f.to_owned()),
+                matrix: None,
                 style: None,
                 link: None,
                 spans: Vec::new(),
@@ -3985,6 +4018,7 @@ mod tests {
                 col: 0,
                 value: CellValue::String("một\r\nhai".into()),
                 formula: None,
+                matrix: None,
                 style: None,
                 link: None,
                 spans: Vec::new(),
@@ -4012,6 +4046,7 @@ mod tests {
             col: 0,
             value: CellValue::String("đậm thường".into()),
             formula: None,
+            matrix: None,
             style: None,
             link: Some("https://example.vn/".into()),
             spans: vec![span("đậm", Some("T1")), span(" thường", None)],

@@ -2,11 +2,10 @@
  * Format tab of a chart: Shape Styles and WordArt Styles act on the chart element picked in
  * Current Selection, through the element options of `setChart` (one undo step each).
  */
-import type { ChartElementsPatch, SlidePaintColor } from '@blueoffice/platform';
+import type { ChartElementsInfo, ChartElementsPatch, SlidePaintColor } from '@blueoffice/platform';
 import { Icon, StyleStrip, type RibbonGroup, type RibbonItem } from '@blueoffice/ui';
 import { useEffect, useState } from 'react';
 import { ShapeColorMenu, type PaletteLoader } from './format/ShapeColorMenu';
-import { kit, noPalette, type RibbonContext } from './ribbonTabs';
 import styles from './ribbonTabs.module.css';
 
 /** A colour as the chart options take it: a theme colour stays one, with its lighter variant. */
@@ -194,20 +193,51 @@ function TextLooks({ c, send }: GroupProps) {
   );
 }
 
+const noPalette: PaletteLoader = () => Promise.resolve(null);
+
+/** What the style groups need of an editor. */
+export interface ChartStyleContext {
+  t: (key: string, o?: Record<string, unknown>) => string;
+  /** The elements of the selected chart. */
+  elements: ChartElementsInfo | null;
+  /** Colours of the file's theme. */
+  palette?: PaletteLoader | undefined;
+  apply: (patch: ChartElementsPatch) => void;
+}
+
 interface GroupProps {
-  c: RibbonContext;
+  c: ChartStyleContext;
   /** The chart element picked. */
   element: string;
   send: (patch: ChartElementsPatch | null) => void;
 }
 
 /** Shape Styles and WordArt Styles of the Format tab of a chart. */
-export function chartStyleGroups(c: RibbonContext, element: string): RibbonGroup[] {
-  const { t, run, edit } = c;
-  const { drop, control } = kit(c);
-  const info = edit?.chart?.elements ?? null;
+export function chartStyleGroups(c: ChartStyleContext, element: string): RibbonGroup[] {
+  const { t, elements: info, apply } = c;
+  const drop = (
+    id: string,
+    label: string,
+    iconName: string,
+    menu: RibbonItem[],
+    extra: Partial<RibbonItem>,
+  ): RibbonItem => ({
+    id,
+    label,
+    iconName,
+    menu,
+    menuOnly: true,
+    onSelect: () => undefined,
+    ...extra,
+  });
+  const control = (
+    id: string,
+    label: string,
+    render: JSX.Element,
+    extra: Partial<RibbonItem> = {},
+  ): RibbonItem => ({ id, label, onSelect: () => undefined, render, ...extra });
   const send = (patch: ChartElementsPatch | null) => {
-    if (patch) run({ cmd: 'setChart', elements: patch });
+    if (patch) apply(patch);
   };
   const color = (
     id: string,

@@ -132,6 +132,7 @@ describe('commands', () => {
         totalLabel: () => 'Total',
         openRename: () => opened.push('rename'),
         openResize: () => opened.push('resize'),
+        openAltText: () => opened.push('altText'),
         openTotals: () => opened.push('totals'),
         openDedupe: (r) => opened.push(`dedupe:${r.r0},${r.c0},${r.r1},${r.c1}`),
       },

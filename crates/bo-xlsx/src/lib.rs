@@ -23,6 +23,7 @@ mod camera;
 mod cellctl;
 mod cf_ext;
 mod chart;
+pub mod chart_alt;
 #[cfg(test)]
 mod chart_elements_tests;
 #[cfg(test)]
@@ -40,6 +41,7 @@ pub mod extlink;
 pub mod formctl;
 pub mod group;
 pub mod hfpicture;
+pub mod implicit;
 pub mod ink;
 mod notes;
 pub mod picture;
@@ -53,6 +55,7 @@ mod sheetdata;
 pub mod slicer;
 pub mod sparkline;
 mod styles;
+pub mod table_alt;
 mod threaded;
 pub mod timeline;
 mod validation;

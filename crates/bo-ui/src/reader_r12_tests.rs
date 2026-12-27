@@ -163,14 +163,14 @@ fn marquee_zooms_to_the_dragged_rectangle() {
 fn share_online_commands_are_grey() {
     let mut w = window();
     w.set_ribbon_tab(5, &Fixed);
-    for id in [
-        "share.files",
-        "share.sharedReview",
-        "share.emailReview",
-        "share.tracker",
-    ] {
+    for id in ["share.files", "share.emailReview"] {
         assert!(w.control_rect(id).is_some(), "{id}");
-        assert_eq!(w.twelve_enabled(id), Some(false), "{id}");
+        assert!(!w.enabled(id), "{id}");
+    }
+    // Reviews through a shared folder need no online service (round 39).
+    for id in ["share.sharedReview", "share.tracker"] {
+        assert!(w.control_rect(id).is_some(), "{id}");
+        assert!(w.enabled(id), "{id}");
     }
     assert!(w.control_rect("share.mail").is_some());
 }

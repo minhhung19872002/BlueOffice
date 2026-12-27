@@ -13,14 +13,14 @@ use crate::doc_lists::{beside_level, Lists};
 use crate::doc_lost::DocLost;
 use crate::doc_objects::{self, Object};
 use crate::doc_review::{before_wall, prop_mark, Marks, Who};
-use crate::doc_section::sections;
+use crate::doc_section::{sections, SectionLook};
 use crate::doc_shapes::Drawings;
 use crate::doc_styles::Stylesheet;
 use crate::doc_table::RowLook;
 use crate::{malformed, BinaryError, Cfb, Result};
 use bo_model::{
     Color, Document, NumRef, ParaProps, ParaPropsChange, Paragraph, Run, RunContent, RunProps,
-    Section, StyleKind,
+    StyleKind,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -441,7 +441,7 @@ pub(crate) struct Reader {
     pub papx: Vec<PropRun>,
     pub fonts: Vec<String>,
     pub styles: Stylesheet,
-    pub sections: Vec<(u32, Section)>,
+    pub sections: Vec<SectionLook>,
     pub lists: Lists,
     /// The table stream, its parts by [`fcl`] and the lengths of the stories.
     pub table: Vec<u8>,
@@ -633,6 +633,13 @@ impl Reader {
                 look.style = self.styles.id(istd, StyleKind::Table);
             }
             look.apply(direct);
+            // sprmTPropRMark; the old values are there only when sprmTWall is.
+            let changed = sprms(direct).into_iter().rev().find(|(s, _)| *s == 0xD667);
+            if let Some(who) = changed.and_then(|(_, op)| prop_mark(op)) {
+                let mut old = RowLook::default();
+                old.apply(before_wall(direct, 0x3668).unwrap_or(direct));
+                look.format = Some((self.revision(who), Box::new(old)));
+            }
             row = Some(Box::new(look));
         }
         ParaLook {

@@ -2,7 +2,7 @@
 //! field list of the side panel, report settings, grouping, calculated
 //! fields, delete / move / change source / refresh all.
 
-use super::cmd::{At, Rng};
+use super::cmd::{At, Recalc, Rng};
 use super::SheetEngine;
 use crate::{EngineError, Result};
 use bo_model::sheet::{
@@ -57,42 +57,50 @@ pub struct PivotFilterSpec {
     pub items: Vec<usize>,
 }
 
-/// Settings of one row / column field from the field settings dialog.
+/// A value that is there, `null` included (absent = `None`).
+fn given<'de, D: serde::Deserializer<'de>, V: Deserialize<'de>>(
+    d: D,
+) -> std::result::Result<Option<Option<V>>, D::Error> {
+    Option::deserialize(d).map(Some)
+}
+
+/// Settings of one row / column field; those left out stay as they are.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PivotFieldSpec {
     pub field: u32,
-    #[serde(default = "yes")]
-    pub subtotal: bool,
-    #[serde(default = "yes")]
-    pub subtotal_top: bool,
     #[serde(default)]
-    pub blank_row: bool,
+    pub subtotal: Option<bool>,
     #[serde(default)]
-    pub repeat_labels: bool,
+    pub subtotal_top: Option<bool>,
     #[serde(default)]
-    pub sort: PivotSort,
-    /// Sort by this value field (index into the values) instead of by label.
+    pub blank_row: Option<bool>,
     #[serde(default)]
-    pub sort_by: Option<u32>,
+    pub repeat_labels: Option<bool>,
+    #[serde(default)]
+    pub sort: Option<PivotSort>,
+    /// Sort by this value field (index into the values); `null`, or left out beside a `sort`:
+    /// by label.
+    #[serde(default, deserialize_with = "given")]
+    pub sort_by: Option<Option<u32>>,
     /// Hidden items by index into the field's items.
     #[serde(default)]
-    pub hidden: Vec<usize>,
-    /// Collapsed items by index into the field's items; left out, they stay as they are.
+    pub hidden: Option<Vec<usize>>,
+    /// Collapsed items by index into the field's items.
     #[serde(default)]
     pub collapsed: Option<Vec<usize>>,
     /// Custom caption of the field (`None` = the source name).
-    #[serde(default)]
-    pub name: Option<String>,
+    #[serde(default, deserialize_with = "given")]
+    pub name: Option<Option<String>>,
     /// Include new items in a manual filter.
     #[serde(default)]
-    pub include_new_items: bool,
+    pub include_new_items: Option<bool>,
     /// Show items with no data.
     #[serde(default)]
-    pub show_all: bool,
+    pub show_all: Option<bool>,
     /// Page break after each item.
     #[serde(default)]
-    pub page_break: bool,
+    pub page_break: Option<bool>,
 }
 
 /// `pivotTableStyleInfo` from the UI.
@@ -216,27 +224,30 @@ pub(super) fn updated_spec(
                 spec.fields.resize(i + 1, PivotFieldOptions::default());
             }
             let items = axis_values(&cache, o.field);
-            let collapsed = match &o.collapsed {
-                Some(list) => list.iter().filter_map(|x| items.get(*x).cloned()).collect(),
-                None => std::mem::take(&mut spec.fields[i].collapsed),
+            let values = |list: &[usize]| -> Vec<CellValue> {
+                list.iter().filter_map(|x| items.get(*x).cloned()).collect()
             };
+            let was = std::mem::take(&mut spec.fields[i]);
             spec.fields[i] = PivotFieldOptions {
-                subtotal: o.subtotal,
-                subtotal_top: o.subtotal_top,
-                blank_row: o.blank_row,
-                repeat_labels: o.repeat_labels,
-                sort: o.sort,
-                sort_by: o.sort_by,
-                hidden: o
-                    .hidden
-                    .iter()
-                    .filter_map(|x| items.get(*x).cloned())
-                    .collect(),
-                collapsed,
-                name: o.name.filter(|n| !n.is_empty()),
-                include_new_items: o.include_new_items,
-                show_all: o.show_all,
-                page_break: o.page_break,
+                subtotal: o.subtotal.unwrap_or(was.subtotal),
+                subtotal_top: o.subtotal_top.unwrap_or(was.subtotal_top),
+                blank_row: o.blank_row.unwrap_or(was.blank_row),
+                repeat_labels: o.repeat_labels.unwrap_or(was.repeat_labels),
+                sort: o.sort.unwrap_or(was.sort),
+                sort_by: match (o.sort_by, o.sort) {
+                    (Some(by), _) => by,
+                    (None, Some(_)) => None,
+                    (None, None) => was.sort_by,
+                },
+                hidden: o.hidden.as_deref().map_or(was.hidden, values),
+                collapsed: o.collapsed.as_deref().map_or(was.collapsed, values),
+                name: match o.name {
+                    Some(n) => n.filter(|n| !n.is_empty()),
+                    None => was.name,
+                },
+                include_new_items: o.include_new_items.unwrap_or(was.include_new_items),
+                show_all: o.show_all.unwrap_or(was.show_all),
+                page_break: o.page_break.unwrap_or(was.page_break),
             };
         }
     }
@@ -571,6 +582,28 @@ impl SheetEngine {
                 .ok_or("select a cell of a pivot table")?;
             let f = bo_sheet::pivot::drill_pivot(wb, at.sheet, index, target, state, &labels)?;
             Ok(json!({ "field": f }))
+        })
+    }
+
+    /// `pivotShowPages`: the new sheets stand before the one of the report.
+    pub(super) fn pivot_show_pages(
+        &mut self,
+        sheet: usize,
+        index: usize,
+        field: u32,
+        labels: &PivotLabels,
+    ) -> Result<Value> {
+        if self.sheet(sheet)?.pivots.len() <= index {
+            return Err(bad("no such pivot table"));
+        }
+        let n = self.wb()?.sheets.len();
+        self.edit(sheet, Recalc::All, |wb, _| {
+            let made =
+                bo_sheet::pivot::pages::show_pages(wb, sheet, index, field, labels).map_err(bad)?;
+            for k in 0..made {
+                super::cmd::move_sheet(wb, n + k, sheet + k);
+            }
+            Ok(json!({ "sheets": made }))
         })
     }
 

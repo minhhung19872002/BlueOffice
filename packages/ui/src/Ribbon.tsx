@@ -95,6 +95,8 @@ export interface RibbonItem {
   menuContent?: (close: () => void) => ReactNode;
   /** Title above this command in its menu (e.g. Order objects). */
   menuHeading?: string;
+  /** A second line under the name in a menu: what the command does, or its measures. */
+  description?: string;
   /** A line above this command in its menu: a new group starts. */
   menuSeparator?: boolean;
   /** Icon of the set to draw instead of the command's own (`Icon` name). */
@@ -371,6 +373,7 @@ function RibbonButton({
   mode?: ButtonMode;
   onDone?: () => void;
 }) {
+  const hint = useId();
   const disabled = item.enabled === false;
   const icon = itemIcon(item, mode === 'iconOnly');
   const drops = item.menuOnly || item.size === 'small' || (mode === 'iconOnly' && item.compactMenu);
@@ -390,13 +393,15 @@ function RibbonButton({
     return <SplitButton item={item} icon={icon} onDone={onDone} />;
   }
   const large = mode === 'normal' && item.size !== 'small';
+  const described = mode === 'menu' && !!item.description;
   const button = (
     <button
       type="button"
       className={`${styles.button} ${sizeClass}`}
       data-command={item.id}
       // The drawn name may hold a line break.
-      aria-label={large ? item.label : undefined}
+      aria-label={large || described ? item.label : undefined}
+      aria-describedby={described ? hint : undefined}
       data-checkbox={item.checkbox ? '' : undefined}
       aria-disabled={disabled}
       aria-pressed={item.checked ?? undefined}
@@ -414,7 +419,14 @@ function RibbonButton({
       {large ? (
         <LargeName label={item.label} arrow={item.opensPanel} />
       ) : (
-        <span className={hideLabel ? styles.srOnly : undefined}>{item.label}</span>
+        <span className={hideLabel ? styles.srOnly : undefined}>
+          {item.label}
+          {mode === 'menu' && item.description && (
+            <span id={hint} className={styles.menuHint}>
+              {item.description}
+            </span>
+          )}
+        </span>
       )}
       {item.opensPanel && mode !== 'menu' && !large && (
         <ChevronDown size={12} className={styles.dropArrow} aria-hidden />

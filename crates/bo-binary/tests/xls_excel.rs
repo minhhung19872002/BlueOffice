@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used)]
 
 use bo_binary::{read_xls, Lost, Workbook};
+use bo_model::sheet::CellRange;
 
 fn open(name: &str) -> Workbook {
     let path = format!("{}/tests/data/{name}.xls", env!("CARGO_MANIFEST_DIR"));
@@ -133,4 +134,18 @@ fn a_pivot_table_with_conditional_formats() {
         .collect();
     own.sort_unstable();
     assert_eq!(own, [(true, 1), (true, 2)]);
+}
+
+/// The program writes no hidden name for a filter that came without one; it still shows the
+/// filter over A1:C5.
+#[test]
+fn a_filter_without_its_hidden_name() {
+    let wb = open("xls-filter");
+    assert!(!wb.lost.contains(&Lost::Filters));
+    assert!(wb.names.iter().all(|n| n.name != "_FilterDatabase"));
+    let filter = wb.sheets[0].frame.auto_filter.as_ref().unwrap();
+    assert_eq!(Some(filter.range), CellRange::parse("A1:C5"));
+    let columns = Vec::from_iter(filter.columns.iter().map(|c| c.col_id));
+    assert_eq!(columns, [1, 2]);
+    assert!(wb.sheets[1].frame.auto_filter.is_none());
 }

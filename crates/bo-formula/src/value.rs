@@ -281,10 +281,19 @@ impl Array {
 pub struct Lambda {
     /// Parameter names (upper-cased).
     pub params: Vec<String>,
+    /// How many of the last ones a call may leave out (`[name]`).
+    pub optional: usize,
     /// Body expression.
     pub body: Expr,
     /// Captured `LET`/`LAMBDA` bindings.
     pub(crate) env: Vec<(String, Value)>,
+}
+
+impl Lambda {
+    /// Whether it can be called with `n` arguments.
+    pub(crate) fn takes(&self, n: usize) -> bool {
+        (self.params.len() - self.optional..=self.params.len()).contains(&n)
+    }
 }
 
 /// A formula or cell value.

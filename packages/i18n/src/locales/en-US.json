@@ -1606,7 +1606,8 @@
     "groupFreeze": "Freeze",
     "dlg": {
       "ok": "OK",
-      "cancel": "Cancel"
+      "cancel": "Cancel",
+      "close": "Close"
     },
     "fmt": {
       "title": "Format Cells",
@@ -2402,7 +2403,9 @@
         "M10": "October",
         "M11": "November",
         "M12": "December"
-      }
+      },
+      "nameTaken": "Another PivotTable has this name.",
+      "pagesOf": "Make a sheet for every item of:"
     },
     "comments": {
       "title": "Comments",
@@ -2955,7 +2958,13 @@
         "rows": "All rows on one page"
       }
     },
-    "groupTitle": "{{name}}  –  Group"
+    "groupTitle": "{{name}}  –  Group",
+    "themeFont": {
+      "major": "{{font}} (Headings)",
+      "minor": "{{font}} (Body)",
+      "theme": "Theme Fonts",
+      "all": "All Fonts"
+    }
   },
   "odfLost": {
     "prompt": "The OpenDocument copy cannot keep everything in this workbook. It will be without:",
@@ -7996,7 +8005,11 @@
       "stdDev": "Standard deviation",
       "var": "Variance",
       "custom": "Other formula…"
-    }
+    },
+    "altTitle": "Alternative text of the table",
+    "altName": "Title",
+    "altText": "Description",
+    "altHint": "Screen readers read these texts to people who cannot see the table."
   },
   "sheetSlicer": {
     "insertTimeline": "Timeline",
@@ -8688,7 +8701,12 @@
       "print": "Print documents",
       "documentRecords": "Records to merge",
       "printRecords": "Records to print",
-      "range": { "all": "All", "current": "Current record", "range": "From", "to": "To" },
+      "range": {
+        "all": "All",
+        "current": "Current record",
+        "range": "From",
+        "to": "To"
+      },
       "document": "Merge into one document",
       "pdfs": "One PDF per recipient",
       "email": "Send by e-mail",
@@ -9936,7 +9954,6 @@
     "resizePages": "Resize Pages",
     "pageNumbers": "Format Page Numbers",
     "pagesFlattened": "Flattened: {count}",
-    "tipOcr": "Text recognition (OCR) is not offered.",
     "pagesField": "Pages",
     "beforePage": "Before page",
     "movePages": "Move Pages",
@@ -11089,6 +11106,19 @@
       "every": "Refresh every",
       "minutes": "minutes",
       "everyHint": "While the file is open, and only once its data has been loaded or refreshed in this session."
+    },
+    "status": {
+      "title": "Refresh Status",
+      "query": "Query",
+      "state": "Status",
+      "stop": "Stop Refresh",
+      "waiting": "Waiting",
+      "reading": "Reading the source…",
+      "calculating": "Loading into the sheet…",
+      "done": "Done – rows: {{count}}",
+      "failed": "Failed, the table is as before",
+      "stopped": "Stopped, the table is as before",
+      "time": "Time: {{seconds}} s"
     }
   },
   "showRecord": {
@@ -11560,7 +11590,11 @@
       "slide": "Slide number",
       "notes": "Notes",
       "comments": "Comments",
-      "fit": "Fit slide to window"
+      "fit": "Fit slide to window",
+      "selectionMode": "Selection mode",
+      "endMode": "End mode",
+      "numLock": "Num Lock",
+      "scrollLock": "Scroll Lock"
     },
     "wordsSelected": "{{selected}} of {{count}} words",
     "proofingErrors": "Proofing errors found",
@@ -11585,7 +11619,12 @@
     "notes": "Notes",
     "comments": "Comments",
     "fit": "Fit slide to window",
-    "edit": "Edit"
+    "edit": "Edit",
+    "point": "Point",
+    "select": {
+      "extend": "Extend Selection",
+      "add": "Add to Selection"
+    }
   },
   "wordCount": {
     "title": "Word Count",
@@ -14404,9 +14443,9 @@
     "tool.underline": "Underline",
     "menu.split": "Split",
     "share.files": "Shared Files: needs an online sharing service, not available in this build",
-    "share.sharedReview": "Shared review: comments collected in a folder every reviewer can reach (in BlueEditor)",
+    "share.sharedReview": "Shared review: comments collected in a folder every reviewer can reach",
     "share.emailReview": "Manage Email Review: needs a review server, not available in this build",
-    "share.tracker": "Tracker: the shared reviews you sent and joined (in BlueEditor)",
+    "share.tracker": "Tracker: the shared reviews you sent and joined",
     "comment.fdfMail": "FDF via Email: save the comments as FDF and start a message to attach them to",
     "nav.layers": "Layers",
     "nav.signatures": "Signatures"
@@ -20588,7 +20627,9 @@
       "drawConvert": "Convert",
       "drawRuler": "Ruler",
       "drawReplay": "Replay",
-      "ink": "Ink"
+      "ink": "Ink",
+      "tableData": "Table Data",
+      "chartAccessibility": "Accessibility"
     },
     "cmd": {
       "insert": {
@@ -20649,11 +20690,8 @@
         "calculatedItem": "Calculated Item",
         "fieldList": "Field List",
         "subtotals": "Subtotals",
-        "subtotalsShow": "Show Subtotals",
         "subtotalsHide": "Do Not Show Subtotals",
         "grandTotals": "Grand Totals",
-        "grandTotalsRows": "Grand Total Row (totals of each column)",
-        "grandTotalsColumns": "Grand Total Column (totals of each row)",
         "reportLayout": "Report Layout",
         "layoutCompact": "Compact Form",
         "layoutOutline": "Outline Form",
@@ -20668,7 +20706,45 @@
           "rowStripes": "Banded Rows",
           "colStripes": "Banded Columns"
         },
-        "styles": "PivotTable Styles"
+        "styles": "PivotTable Styles",
+        "sortAsc": "Ascending",
+        "sortDesc": "Descending",
+        "moreSort": "More Sort Options…",
+        "moreFilters": "Label and Value Filters…",
+        "clearFilter": "Clear Filter of the Field",
+        "keepItem": "Keep Only This Item",
+        "hideItem": "Hide This Item",
+        "expand": "Expand",
+        "collapse": "Collapse",
+        "subtotalField": "Subtotal of the Field",
+        "moveFirst": "Field to the Beginning",
+        "moveBefore": "Field One Place Up",
+        "moveAfter": "Field One Place Down",
+        "moveLast": "Field to the End",
+        "moveToRows": "Field to the Rows",
+        "moveToColumns": "Field to the Columns",
+        "removeField": "Remove Field",
+        "valueFormat": "Number Format…",
+        "showPages": "Show Report Filter Pages…",
+        "groupField": "Group Field",
+        "clearMenu": "Clear",
+        "clearAll": "Clear All",
+        "clearFilters": "Clear Filters",
+        "selectMenu": "Select",
+        "selectLabelsValues": "Labels and Values",
+        "selectValues": "Values",
+        "selectLabels": "Labels",
+        "selectAll": "Entire PivotTable",
+        "drillButtons": "+/- Buttons",
+        "fieldHeaders": "Field Headers",
+        "subtotalsBottom": "Subtotals at the Bottom of the Group",
+        "subtotalsTop": "Subtotals at the Top of the Group",
+        "grandOff": "Off for Rows and Columns",
+        "grandOn": "On for Rows and Columns",
+        "grandRows": "On for Rows Only",
+        "grandColumns": "On for Columns Only",
+        "repeatLabels": "Repeat All Item Labels",
+        "noRepeatLabels": "Do Not Repeat Item Labels"
       },
       "slicer": {
         "settings": "Slicer Options",
@@ -20711,7 +20787,8 @@
         "themeColors": "Colors",
         "themeFonts": "Fonts",
         "themeEffects": "Effects",
-        "background": "Background"
+        "background": "Background",
+        "marginsCustom": "Last Custom Setting"
       },
       "file": {
         "themeFile": "Theme from a File…",
@@ -20754,7 +20831,8 @@
           "auto": "Automatic",
           "autoNoTable": "Automatic Except for Data Tables",
           "manual": "Manual"
-        }
+        },
+        "pasteName": "Paste Names…"
       },
       "data": {
         "getData": "Get Data",
@@ -20812,7 +20890,9 @@
         "connections": "Existing Connections",
         "reapply": "Reapply",
         "forecastSheet": "Forecast Sheet",
-        "properties": "Properties"
+        "properties": "Properties",
+        "refreshStatus": "Refresh Status",
+        "cancelRefresh": "Cancel Refresh"
       },
       "review": {
         "spellingDialog": "Spelling",
@@ -21003,7 +21083,9 @@
         "delete": "Delete Chart",
         "switchRowColumn": "Switch Row/Column",
         "selectData": "Select Data",
-        "move": "Move Chart"
+        "move": "Move Chart",
+        "altText": "Alt Text…",
+        "reset": "Reset to Match Style"
       },
       "tableDesign": {
         "resize": "Resize Table",
@@ -21019,7 +21101,9 @@
         "filterButton": "Filter Button",
         "totals": "Totals Functions",
         "autoExpand": "Grow Automatically",
-        "autoCalc": "Fill Formula Columns"
+        "autoCalc": "Fill Formula Columns",
+        "altText": "Alternative Text…",
+        "unlink": "Unlink"
       },
       "arrange": {
         "forward": "Bring Forward",
@@ -21061,21 +21145,37 @@
         "shortcuts": "Keyboard Shortcuts"
       },
       "shape": {
-        "altText": "Alt Text"
+        "altText": "Alt Text…",
+        "formatPane": "Format Object…"
       },
       "menu": {
         "sort": "Sort",
         "filter": "Filter",
-        "paste": "Paste as"
+        "paste": "Paste as",
+        "sparklines": "Sparklines",
+        "tableInsert": "Insert",
+        "tableDelete": "Delete",
+        "tableSelect": "Select",
+        "table": "Table",
+        "pivotSort": "Sort",
+        "pivotFilter": "Filter",
+        "pivotExpand": "Expand/Collapse",
+        "pivotMove": "Move",
+        "pivotSummarize": "Summarize Values By",
+        "pivotShowAs": "Show Values As",
+        "group": "Group",
+        "order": "Order"
       },
       "sort": {
         "fontColor": "Text color of the cell first",
-        "cellColor": "Color of the cell first"
+        "cellColor": "Color of the cell first",
+        "icon": "Icon of the cell first"
       },
       "filter": {
         "fontColor": "By the text color of the cell",
         "cellColor": "By the color of the cell",
-        "cellValue": "By the value of the cell"
+        "cellValue": "By the value of the cell",
+        "icon": "By the icon of the cell"
       },
       "equation": {
         "edit": "Edit Equation…"
@@ -21098,6 +21198,17 @@
         "rulerRight": "Turn Right 15°",
         "replay": "Ink Replay",
         "autoShape": "Convert While Drawing"
+      },
+      "table": {
+        "insertLeft": "Table Columns to the Left",
+        "insertRight": "Table Column to the Right",
+        "insertAbove": "Table Rows Above",
+        "insertBelow": "Table Row Below",
+        "deleteColumns": "Table Columns",
+        "deleteRows": "Table Rows",
+        "selectColumnData": "Table Column Data",
+        "selectColumn": "Entire Table Column",
+        "selectRow": "Table Row"
       }
     },
     "view": "View",
@@ -21110,7 +21221,14 @@
     "tableName": "Table Name:",
     "summarizePivot": "Summarize with PivotTable",
     "activeField": "Active Field:",
-    "areaTaken": "These cells are already in the print area."
+    "areaTaken": "These cells are already in the print area.",
+    "freezeHint": {
+      "panes": "The rows above and the columns left of the active cell stay in sight while you scroll.",
+      "off": "All rows and columns scroll again.",
+      "row": "The first row stays in sight while you scroll down.",
+      "column": "The first column stays in sight while you scroll sideways."
+    },
+    "pivotName": "PivotTable Name:"
   },
   "slideRibbon": {
     "layout": "Layout",
@@ -23739,6 +23857,12 @@
     "change": "Change",
     "end": "End Review",
     "again": "Start Again",
+    "noReview": "This document does not belong to a review.",
+    "unreachable": "The review's folder cannot be reached: {{folder}}. Check the network connection, then try again. Nothing was changed.",
+    "away": "The review's folder cannot be reached: {{folder}}",
+    "looking": "Looking for new comments…",
+    "auto": "Check for new comments every",
+    "minutes": "min.",
     "drop": "Remove from Tracker"
   },
   "pdfVeil37": {
@@ -23755,6 +23879,8 @@
   },
   "pdfRecover38": {
     "changed": "The file was changed by another window or program since it was opened. Saving over it would lose those changes.",
+    "otherTab": "This file is open in another tab. Close that tab first, or choose another name.",
+    "holds": "A copy can hold content that was removed from the document later. Delete erases the copies.",
     "title": "Recovered Documents",
     "kept": "The program ended last time before these documents were saved. Copies with the changes were kept:",
     "more": "… and {{n}} more",
@@ -25558,7 +25684,10 @@
       "optional": "optional",
       "unknown": "No description for this function.",
       "badFormula": "The formula cannot be read. Check the arguments marked as invalid.",
-      "userText": "A function made in this workbook. A comment on its name appears here."
+      "userText": "A function made in this workbook. A comment on its name appears here.",
+      "help": "Help on this function",
+      "helpTitle": "{{name}} – Help",
+      "repeats": "The last arguments can be repeated."
     },
     "cf": {
       "menu": "Conditional formatting",
@@ -26141,6 +26270,50 @@
     "noInk": "This sheet has no ink.",
     "nothingInLasso": "No ink is inside the loop."
   },
+  "pdfOcr39": {
+    "currentFile": "Current File...",
+    "multipleFiles": "Multiple Files...",
+    "pagesFrom": "Pages from",
+    "to": "to",
+    "of": "of {{n}}",
+    "language": "Document Language",
+    "vietnamese": "Vietnamese",
+    "english": "English",
+    "settings": "Settings",
+    "output": "Output:",
+    "searchable": "Searchable Image Text",
+    "editable": "Editable Text",
+    "kept": "The picture of the page is not changed.",
+    "findAll": "Go through all doubtful words afterwards",
+    "noLanguage": "Choose at least one language.",
+    "badPages": "Write pages between 1 and {{n}}.",
+    "missing": "The recognition program {{name}} is not beside BlueEditor. Install BlueEditor again to get it back.",
+    "signed": "This document is signed. Recognized text changes it, and its signatures will no longer be valid. Continue?",
+    "reading": "Reading page {{n}} of {{total}}...",
+    "stopped": "Stopped",
+    "nothing": "No text was found in the pictures of these pages.",
+    "unread": "Pages that could not be read: {{n}}.",
+    "unsound": "Left alone: the result could not be opened",
+    "done": "Recognized {{words}} words on {{pages}} pages, {{doubtful}} of them doubtful.",
+    "fileDone": "{{words}} words, {{doubtful}} doubtful",
+    "first": "First Suspect",
+    "all": "All Suspects",
+    "none": "There are no doubtful words in this document.",
+    "findTitle": "Find OCR Suspects",
+    "allTitle": "OCR Suspects",
+    "explain": "Is the text below what the picture says? Correct it if not.",
+    "original": "Original Document",
+    "text": "OCR Text",
+    "searchPage": "Search Page",
+    "searchDocument": "Search Document",
+    "notText": "Not Text",
+    "next": "Find Next",
+    "accept": "Accept and Find",
+    "acceptAll": "Accept",
+    "checkAll": "Check All",
+    "page": "Page {{n}}",
+    "count": "Doubtful words: {{n}}"
+  },
   "sheetTemplates": {
     "budget": {
       "name": "Monthly budget",
@@ -26165,6 +26338,13 @@
     "timesheet": {
       "name": "Hours of the week",
       "description": "Times, breaks and pay for a week."
+    }
+  },
+  "sheetKeys": {
+    "pasteName": {
+      "title": "Paste Name",
+      "names": "Names of the workbook",
+      "list": "Write the List"
     }
   }
 }

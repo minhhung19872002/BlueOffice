@@ -248,6 +248,21 @@ fn info_and_isomitted() {
                 "hand: 5+2",
             ),
             (
+                "=LAMBDA(a,[b],IF(ISOMITTED(b),a,a+b))(5)",
+                N(5.0),
+                "hand: an optional parameter is left out",
+            ),
+            (
+                "=LAMBDA(a,[b],IF(ISOMITTED(b),a,a+b))(5,2)",
+                N(7.0),
+                "hand: 5+2",
+            ),
+            (
+                "=LAMBDA(a,b,a)(5)",
+                E("#VALUE!"),
+                "MS-XLSX _xlfn.LAMBDA: too few arguments",
+            ),
+            (
                 "=LAMBDA(a,a)(1,2)",
                 E("#VALUE!"),
                 "MS-XLSX _xlfn.LAMBDA: too many arguments",

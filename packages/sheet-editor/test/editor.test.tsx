@@ -994,15 +994,20 @@ describe('BlueSheetEditor', () => {
         expect.objectContaining({ cmd: 'pivotGroup', field: 0, by: 'dates', months: true }),
       ),
     );
-    // Report options: outline layout, no grand total column.
+    // Report options: no grand total column, text of empty cells.
     fireEvent.click(await screen.findByTestId('pivot-options'));
     await screen.findByTestId('pivot-options-dialog');
-    fireEvent.click(screen.getByTestId('pivot-layout-outline'));
+    fireEvent.change(screen.getByTestId('pivot-opt-missingCaption'), { target: { value: '-' } });
+    fireEvent.click(screen.getByTestId('pivot-options-tab-totals'));
     fireEvent.click(screen.getByTestId('pivot-row-grand-totals'));
     fireEvent.click(screen.getByTestId('pivot-options-ok'));
     await waitFor(() =>
       expect(host.exec).toHaveBeenCalledWith(
-        expect.objectContaining({ cmd: 'pivotUpdate', layout: 'outline', rowGrandTotals: false }),
+        expect.objectContaining({
+          cmd: 'pivotUpdate',
+          rowGrandTotals: false,
+          options: expect.objectContaining({ missingCaption: '-', showDrill: true }),
+        }),
       ),
     );
     // Calculated field.

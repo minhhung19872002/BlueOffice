@@ -6,7 +6,9 @@
 //! * a reference with the very cells of a name, `$` or not (`ignoreAbsolute`), or only when all
 //!   of it has `$`;
 //! * with `useRowColumn`, one cell where a name of a part of its row and one of its column meet
-//!   becomes both names with a space between, one of them left out in the same row or column.
+//!   becomes both names with a space between, one of them left out in the same row or column;
+//! * the first and the last cell of an area are replaced in the same way, each by itself, with
+//!   both names always.
 
 use super::cmd::{Recalc, Rng};
 use super::names_cmd::NameKey;
@@ -131,32 +133,71 @@ fn replaced(
     if let Some(n) = areas.iter().find(|n| n.at == at) {
         return Some(name(n));
     }
+    if let RefKind::Range(a, b) = &r.kind {
+        // The first or the last cell of an area has a name of its own.
+        let end = |c: &CellAddr| {
+            let at = (c.row, c.col, c.row, c.col);
+            if !(o.ignore_absolute || fixed(c)) {
+                return None;
+            }
+            let own = areas.iter().find(|n| n.at == at).map(name);
+            own.or_else(|| Some(both(meeting(areas, c.row, c.col, o)?, o)))
+        };
+        let cell = |c: &CellAddr| {
+            Expr::Ref(Reference {
+                sheet: None,
+                kind: RefKind::Cell(*c),
+            })
+        };
+        let (first, last) = (end(a), end(b));
+        return (first.is_some() || last.is_some()).then(|| {
+            Expr::Binary(
+                BinaryOp::Range,
+                Box::new(first.unwrap_or_else(|| cell(a))),
+                Box::new(last.unwrap_or_else(|| cell(b))),
+            )
+        });
+    }
     let (r0, c0, r1, c1) = at;
-    if !o.use_row_column || (r0, c0) != (r1, c1) {
+    if (r0, c0) != (r1, c1) {
         return None;
     }
-    let along = |a: &&Named| {
-        let (t, l, b, e) = a.at;
-        t == b && e > l && t == r0 && (l..=e).contains(&c0)
-    };
-    let down = |a: &&Named| {
-        let (t, l, b, e) = a.at;
-        l == e && b > t && l == c0 && (t..=b).contains(&r0)
-    };
-    let in_row = name(areas.iter().find(along)?);
-    let in_col = name(areas.iter().find(down)?);
+    let (in_row, in_col) = meeting(areas, r0, c0, o)?;
     if o.omit_column && !whole && col == c0 {
         return Some(own_cell(in_row));
     }
     if o.omit_row && !whole && row == r0 {
         return Some(own_cell(in_col));
     }
+    Some(both((in_row, in_col), o))
+}
+
+/// The name of a part of the row and that of a part of the column which meet in a cell.
+fn meeting(areas: &[Named], row: u32, col: u32, o: &ApplyNames) -> Option<(Expr, Expr)> {
+    if !o.use_row_column {
+        return None;
+    }
+    let along = |a: &&Named| {
+        let (t, l, b, e) = a.at;
+        t == b && e > l && t == row && (l..=e).contains(&col)
+    };
+    let down = |a: &&Named| {
+        let (t, l, b, e) = a.at;
+        l == e && b > t && l == col && (t..=b).contains(&row)
+    };
+    Some((
+        name(areas.iter().find(along)?),
+        name(areas.iter().find(down)?),
+    ))
+}
+
+fn both((in_row, in_col): (Expr, Expr), o: &ApplyNames) -> Expr {
     let (a, b) = if o.column_first {
         (in_col, in_row)
     } else {
         (in_row, in_col)
     };
-    Some(Expr::Binary(BinaryOp::Intersect, Box::new(a), Box::new(b)))
+    Expr::Binary(BinaryOp::Intersect, Box::new(a), Box::new(b))
 }
 
 impl SheetEngine {
@@ -325,6 +366,47 @@ mod tests {
         e.undo().unwrap();
         let turned = applied(&mut e, &json!({ "columnFirst": true }));
         assert!(turned.contains(&(8, "=cc rr".to_owned())));
+    }
+
+    /// Measured: the ends of an area are named each by itself.
+    #[test]
+    fn an_end_of_an_area_becomes_a_name() {
+        let mut e = book();
+        for (row, col, v) in [(0, 1, "1"), (3, 1, "2"), (2, 2, "4"), (3, 2, "8")] {
+            e.set_input(0, row, col, v).unwrap();
+        }
+        for (was, rows, no_rows, fixed) in [
+            ("SUM(B1:B5)", "SUM(one:B5)", "SUM(one:B5)", ""),
+            ("SUM(A1:B1)", "SUM(A1:one)", "SUM(A1:one)", ""),
+            ("SUM(C3:C4)", "SUM((rr cc):C4)", "", ""),
+            ("SUM(A3:C3)", "SUM(A3:(rr cc))", "", ""),
+            ("SUM(B3:C5)", "", "", ""),
+            (
+                "SUM($C$3:$C$4)",
+                "SUM((rr cc):$C$4)",
+                "",
+                "SUM((rr cc):$C$4)",
+            ),
+        ] {
+            let before = |e: &mut SheetEngine| {
+                e.set_input(0, 20, 9, &format!("={was}")).unwrap();
+                e.cell(0, 20, 9).unwrap().display
+            };
+            for (more, want) in [
+                (json!({}), rows),
+                (json!({ "useRowColumn": false }), no_rows),
+                (json!({ "ignoreAbsolute": false }), fixed),
+            ] {
+                let value = before(&mut e);
+                applied(&mut e, &more);
+                let ws = &e.workbook().unwrap().sheets[0];
+                let f = ws.cell(20, 9).unwrap().formula.clone().unwrap();
+                let want = if want.is_empty() { was } else { want };
+                assert_eq!(f.text, want, "{more}");
+                assert_eq!(e.cell(0, 20, 9).unwrap().display, value, "{was}");
+                e.undo().unwrap();
+            }
+        }
     }
 
     #[test]

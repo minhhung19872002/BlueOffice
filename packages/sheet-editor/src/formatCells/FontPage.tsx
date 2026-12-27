@@ -1,7 +1,7 @@
 import { useTranslation } from '@blueoffice/i18n';
 import { DialogCheck, DialogField, DialogGroup } from '@blueoffice/ui';
 import { useContext, useState } from 'react';
-import { SheetFontsContext } from '../fontBoxes';
+import { SheetFontsContext, useThemeFontNames } from '../fontBoxes';
 import { SHEET_FONT_SIZES } from '../homeFormat';
 import type { PageProps } from './FormatCellsDialog';
 import styles from './formatCells.module.css';
@@ -29,6 +29,7 @@ export function FontPage({ get, set, state }: PageProps) {
   const vert = get('vertAlign');
   const color = get('fontColor');
   const fonts = useContext(SheetFontsContext);
+  const theme = useThemeFontNames();
   const [sizeText, setSizeText] = useState<string | null>(null);
   const [normalName, normalSize, normalColor] = state.normalFont;
   const normal =
@@ -53,9 +54,9 @@ export function FontPage({ get, set, state }: PageProps) {
             width={210}
             text={name ?? ''}
             value={name}
-            options={fonts.map((f) => ({ value: f, label: f }))}
-            onText={(fontName) => set({ fontName })}
-            onPick={(fontName) => set({ fontName })}
+            options={[...theme.names, ...fonts].map((f) => ({ value: f, label: f }))}
+            onText={(v) => set({ fontScheme: undefined, ...theme.patch(v) })}
+            onPick={(v) => set({ fontScheme: undefined, ...theme.patch(v) })}
           />
         </DialogGroup>
         <DialogGroup title={t('sheetFc.fontStyle')} className={styles.stack}>
@@ -124,6 +125,7 @@ export function FontPage({ get, set, state }: PageProps) {
               setSizeText(null);
               set({
                 fontName: normalName,
+                fontScheme: undefined,
                 fontSize: normalSize,
                 bold: false,
                 italic: false,

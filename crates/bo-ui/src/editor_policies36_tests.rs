@@ -59,7 +59,7 @@ fn policies_survive_the_file_and_broken_rights_are_not_all_rights() {
         panic!("certificates");
     };
     assert_eq!(c.to.len(), 1);
-    assert!(parse_policies("BluePolicies 1\nx\ny\t\t\n").is_empty());
+    assert_eq!(parse_policies("BluePolicies 1\nx\ny\t\t\n").len(), 0);
 }
 
 #[test]

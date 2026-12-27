@@ -96,6 +96,13 @@ impl ReaderWindow {
         rows.iter().find(|r| r.1 == Hit::LayerName(g)).map(|r| r.0)
     }
 
+    /// The middle of a panel's tool (tests).
+    #[cfg(test)]
+    pub(crate) fn panel_tool_point36(&self, id: &str) -> Option<(f32, f32)> {
+        let b = self.panels8.tools.iter().find(|t| t.0 == id)?.1;
+        Some((b[0] + b[2] / 2.0, b[1] + b[3] / 2.0))
+    }
+
     /// Layers came, went or have another order.
     pub(crate) fn layers_changed36(&mut self) {
         self.panels8.layer_selected = None;

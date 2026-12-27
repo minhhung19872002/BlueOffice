@@ -403,7 +403,7 @@ impl EditorWindow {
             radio("method", 1, 158.0, 247.0, t("pdfPolicies36.byCertificate")),
             label(24.0, 283.0, t("pdfPolicies36.noPasswords")),
         ];
-        c.extend(self.ok_cancel(384.0, 308.0));
+        c.extend(self.ok_cancel(312.0, 389.0));
         let f = Form::new(title, (600.0, 356.0), c)
             .with("name", Val::Text(p.name.clone()))
             .with("note", Val::Text(p.note.clone()))
@@ -454,8 +454,8 @@ impl EditorWindow {
             group(t("pdfEditor8.encryptSettings"), [17.0, 250.0, 626.0, 94.0]),
             label(28.0, 285.0, t("pdfEditor8.algorithm")),
             radio("alg", 0, 192.0, 285.0, t("pdfEditor8.aes128")),
-            radio("alg", 1, 347.0, 285.0, t("pdfEditor8.aes256")),
-            radio("alg", 2, 502.0, 285.0, t("pdfEditor8.rc4")),
+            radio("alg", 1, 337.0, 285.0, t("pdfEditor8.aes256")),
+            radio("alg", 2, 482.0, 285.0, t("pdfEditor8.rc4")),
             Ctl::Check {
                 id: "meta",
                 x: 28.0,

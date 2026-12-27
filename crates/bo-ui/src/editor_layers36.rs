@@ -173,32 +173,44 @@ mod tests {
         w.handle(Input::Release { x, y }, &Fixed);
     }
 
+    /// Open the menu with its button and choose a row, which has to be one that can be used.
+    fn pick(w: &mut EditorWindow, cmd: &str) {
+        texts(w);
+        let (x, y) = w.r.panel_tool_point36("layers36.menu").expect("tool");
+        let (count, shift) = (1, false);
+        w.handle(Input::Press { x, y, count, shift }, &Fixed);
+        assert!(w.r.menu_commands26().iter().any(|c| c.1 == cmd), "{cmd}");
+        w.r.close_menu26();
+        w.r.run_command(cmd, &Fixed);
+        w.drain(&Fixed);
+    }
+
     #[test]
     fn layers_are_looked_at_changed_and_deleted() {
         let mut w = layered();
         assert_eq!(on(&w), [true, false]);
-        w.run("layers36.show", &Fixed);
+        pick(&mut w, "layers36.show");
         assert_eq!(on(&w), [true, true]);
-        w.run("layers36.reset", &Fixed);
+        pick(&mut w, "layers36.reset");
         assert_eq!(on(&w), [true, false]);
-        w.run("layers36.collapse", &Fixed);
+        pick(&mut w, "layers36.collapse");
         assert!(!texts(&mut w).iter().any(|t| t == "Doors"));
-        w.run("layers36.expand", &Fixed);
+        pick(&mut w, "layers36.expand");
         assert!(texts(&mut w).iter().any(|t| t == "Doors"));
         // Its name chooses a layer and leaves it as it is.
         choose(&mut w, 1);
         assert_eq!((on(&w), w.r.layer_chosen36()), (vec![true, false], Some(1)));
-        w.run("layers36.props", &Fixed);
+        pick(&mut w, "layers36.props");
         let f = &mut w.form8.last_mut().expect("dialog").0;
         f.set("name", Val::Text("Windows".into()));
         w.form8_button("ok");
         assert!(texts(&mut w).iter().any(|t| t == "Windows"));
         choose(&mut w, 0);
-        w.run("layers36.merge", &Fixed);
+        pick(&mut w, "layers36.merge");
         w.form8_button("ok");
         assert_eq!(on(&w).len(), 1);
         choose(&mut w, 0);
-        w.run("layers36.delete", &Fixed);
+        pick(&mut w, "layers36.delete");
         assert_eq!(on(&w).len(), 0);
         for _ in 0..3 {
             w.run("edit.undo", &Fixed);

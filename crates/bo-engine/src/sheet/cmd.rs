@@ -6269,7 +6269,7 @@ impl SheetEngine {
                                 json!({ "name": d.name, "ref": d.formula, "at": at.map(name_at) });
                             if let Some(args) = super::names_cmd::parameters(&d.formula) {
                                 row["args"] = json!(args);
-                                let text = d.attrs.iter().find(|(k, v)| k == "comment" && v != "");
+                                let text = d.attrs.iter().find(|(k, v)| k == "comment" && !v.is_empty());
                                 if let Some((_, text)) = text {
                                     row["text"] = json!(text);
                                 }

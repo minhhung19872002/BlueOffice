@@ -27,8 +27,9 @@ pub(crate) fn col_style(ws: &Worksheet, col: u32) -> u32 {
         .unwrap_or(0)
 }
 
-/// Whole columns / whole rows of a sheet.
-pub(crate) fn whole(range: &CellRange) -> (bool, bool) {
+/// Whether `range` is whole columns, whole rows of a sheet.
+#[must_use]
+pub fn whole(range: &CellRange) -> (bool, bool) {
     (
         range.first.row == 0 && range.last.row >= MAX_ROWS - 1,
         range.first.col == 0 && range.last.col >= MAX_COLS - 1,

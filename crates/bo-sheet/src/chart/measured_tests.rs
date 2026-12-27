@@ -1268,6 +1268,23 @@ fn legends_of_extended_charts_stand_as_measured() {
     near(&[up[2] - up[0], down[1] - up[1]], &[7.1, 18.0], 0.1);
     let name = texts.iter().find(|t| t.0 == "Increase").unwrap().1;
     near(&[name[0] - up[2]], &[3.96], 0.1);
+    // Under the plot, whose lowest line is then 28.8 pt higher, and at the left.
+    let mut other = c.clone();
+    other.legend = Some("b".into());
+    let k = shapes(&drawn(&other).0, default_color(None, 0))[0];
+    near(&[H - f64::midpoint(k[1], k[3])], &[17.9], 0.2);
+    // The first bar stands on the axis; the keys, lower than that, are left out by their size.
+    let axis = |c: &Chart| {
+        let bars = shapes(&drawn(c).0, default_color(None, 0));
+        let bars = bars.iter().filter(|b| b[3] - b[1] > 8.0);
+        bars.map(|b| b[3]).fold(0.0_f64, f64::max)
+    };
+    let under = axis(&other);
+    other.legend = None;
+    near(&[axis(&other) - under], &[28.8], 0.2);
+    other.legend = Some("l".into());
+    let k = shapes(&drawn(&other).0, default_color(None, 0))[0];
+    near(&[k[0], k[2]], &[14.5, 21.6], 0.1);
     // A gap of the file's own.
     let width = |c: &Chart| {
         let b = shapes(&drawn(c).0, default_color(None, 1));
@@ -1382,10 +1399,19 @@ fn bubbles_take_their_sizes_from_the_cells() {
 /// series that stand closer than their lines are left out.
 #[test]
 fn names_of_a_surface_are_listed_as_measured() {
-    let cats = ["a", "b", "c"];
-    let vals: [&[f64]; 3] = [&[4.0, 12.0, 38.0], &[8.0, 22.0, 30.0], &[15.0, 25.0, 35.0]];
+    let cats = ["a", "b", "c", "d", "e", "f"];
+    let vals: [&[f64]; 3] = [
+        &[10.0, 17.0, 24.0, 31.0, 38.0, 8.0],
+        &[15.0, 22.0, 29.0, 36.0, 6.0, 13.0],
+        &[20.0, 27.0, 34.0, 4.0, 11.0, 18.0],
+    ];
     let mut c = chart("surface3D", &cats, &vals);
     c.format.font_size = Some(1000);
+    c.axes.view3d = Some(bo_model::sheet::View3D {
+        rot_x: 15,
+        rot_y: 20,
+        ..Default::default()
+    });
     for (side, order) in [("r", true), ("b", false)] {
         c.legend = Some(side.into());
         let (_, texts) = drawn(&c);
@@ -1396,25 +1422,26 @@ fn names_of_a_surface_are_listed_as_measured() {
             low.0 < high.0
         });
     }
-    c.legend = None;
+    c.legend = Some("r".into());
     let mut small = Vec::new();
     draw_chart_with(
         &Workbook::default(),
         0,
         &c,
         401.3,
-        170.0,
+        140.0,
         &Locale::EN_US,
         &default_color,
         false,
         &mut |t, r, _, _, _, _| {
             if r[0] < 1e6 && r[2] - r[0] < MEASURE && t.starts_with("Series") {
-                small.push(t.to_owned());
+                small.push((t.to_owned(), r[1]));
             }
         },
         &mut Vec::new(),
     );
-    assert_eq!(small, ["Series 1", "Series 3"]);
+    let names: Vec<&str> = small.iter().map(|s| s.0.as_str()).collect();
+    assert_eq!(names, ["Series 1", "Series 3"], "{small:?}");
 }
 
 /// An accent named in a workbook without a theme is that of the default theme: a point of `accent4`
@@ -1434,7 +1461,7 @@ fn accents_without_a_theme_are_the_default_ones() {
         &mut |_, _, _, _, _, _| {},
         &mut out,
     );
-    assert!(!shapes(&out, Rgba(255, 192, 0, 255)).is_empty());
+    assert_eq!(shapes(&out, Rgba(255, 192, 0, 255)).len(), 1);
 }
 
 /// Chart text is kerned from 12 pt up, never in extended charts (measured in the three apps).

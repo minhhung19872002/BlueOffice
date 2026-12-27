@@ -2330,11 +2330,13 @@ fn draw_body(
     } else {
         0.0
     };
-    let row = (ex.is_some() && !overlay && chart.legend.as_deref() == Some("t"))
-        .then(|| extended::legend_row(&ex_names, inset, (w, top), font, label, out))
+    let below = chart.legend.as_deref() == Some("b");
+    let edge = if below { bottom } else { top };
+    let row = (ex.is_some() && !overlay && (below || chart.legend.as_deref() == Some("t")))
+        .then(|| extended::legend_row(&ex_names, inset, (w, edge, below), font, label, out))
         .flatten();
-    if let Some(under) = row {
-        top = under;
+    if let Some(rest) = row {
+        *(if below { &mut bottom } else { &mut top }) = rest;
     } else if let (Some(pos), true) = (
         chart.legend.as_deref().filter(|p| matches!(*p, "l" | "r")),
         ex.is_some(),

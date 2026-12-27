@@ -22,7 +22,7 @@
 
 use super::{EngineError, Result, SheetEngine, ViewRequest, MAX_COLS, MAX_ROWS};
 use bo_model::sheet::{
-    letters_to_col, Cell, CellRange, CellRef, CellValue, RawAttr, Workbook, Worksheet,
+    letters_to_col, Cell, CellRange, CellRef, CellValue, Fill, RawAttr, Workbook, Worksheet,
 };
 use bo_render::{Command, DisplayList, PageList, Paint, Rgba};
 use bo_sheet::geometry::{SheetGeometry, PT_PER_PX};
@@ -419,13 +419,32 @@ fn print_areas(
         }
     }
     let mut r = ws.used_range();
-    // Charts, slicers and timelines: the cells under their anchors. An edge exactly between two
+    for cr in object_areas(ws, geom) {
+        r = Some(match r {
+            Some(u) => CellRange::new(
+                CellRef::new(u.first.row.min(cr.first.row), u.first.col.min(cr.first.col)),
+                CellRef::new(u.last.row.max(cr.last.row), u.last.col.max(cr.last.col)),
+            ),
+            None => cr,
+        });
+    }
+    // The pages start at A1 whatever is empty before the data (measured: a value in L3 alone is
+    // on the second of two pages).
+    r.map(|r| CellRange::new(CellRef::new(0, 0), r.last))
+        .into_iter()
+        .collect()
+}
+
+/// The cells under everything that lies over the sheet `ws` and is printed.
+fn object_areas(ws: &Worksheet, geom: &SheetGeometry) -> Vec<CellRange> {
+    // Charts, slicers, timelines and SmartArt: the cells under their anchors. An edge exactly between two
     // cells is in the second one (measured black-box: a chart that ends with column J needs the
     // page of K, one 0.6 pt narrower does not).
     let charts = ws.charts.iter().filter(|c| c.in_group.is_none());
     let frames = (charts.map(|c| (c.from, c.to, (14, 7))))
         .chain((ws.slicers.iter()).map(|s| (s.from, s.to, (9, 1))))
         .chain((ws.timelines.iter()).map(|t| (t.from, t.to, (6, 5))))
+        .chain((ws.diagrams.iter()).map(|d| (d.from, d.to, (0, 0))))
         .map(|(from, to, (rows, cols))| {
             let to = to.unwrap_or(CellRef::new(from.row + rows, from.col + cols));
             CellRange::new(
@@ -449,20 +468,30 @@ fn print_areas(
     let shown = attr(&ws.page_setup.attrs, "cellComments") == Some("asDisplayed");
     let notes = super::notes_cmd::shown_cells(ws).filter(|_| shown);
     let controls = super::formctl_print::printed_cells(ws, geom);
-    for cr in frames.chain(shapes).chain(notes).chain(controls) {
-        r = Some(match r {
-            Some(u) => CellRange::new(
-                CellRef::new(u.first.row.min(cr.first.row), u.first.col.min(cr.first.col)),
-                CellRef::new(u.last.row.max(cr.last.row), u.last.col.max(cr.last.col)),
-            ),
-            None => cr,
-        });
-    }
-    // The pages start at A1 whatever is empty before the data (measured: a value in L3 alone is
-    // on the second of two pages).
-    r.map(|r| CellRange::new(CellRef::new(0, 0), r.last))
-        .into_iter()
-        .collect()
+    (frames.chain(shapes).chain(notes).chain(controls)).collect()
+}
+
+/// Takes the pages after the last one with something on it from the end of `p`: without a print
+/// area the reference does not print them (measured in its PDF files, in both page orders: values
+/// in A1, A60 and L1 make three pages, in L60 instead of L1 four). A fill or a border is something;
+/// gridlines, headings, headers and footers are not. Empty pages before it are printed.
+fn drop_blank_end(p: &mut Pagination, over_then_down: bool, marks: impl Iterator<Item = CellRef>) {
+    let span = |spans: &[(u32, u32)], at: u32| {
+        let i = spans.partition_point(|s| s.1 < at);
+        i.min(spans.len().saturating_sub(1))
+    };
+    let (across, down) = (p.cols.len(), p.rows.len());
+    let last = marks
+        .map(|m| {
+            let (c, r) = (span(&p.cols, m.col), span(&p.rows, m.row));
+            if over_then_down {
+                r * across + c
+            } else {
+                c * down + r
+            }
+        })
+        .max();
+    p.order.truncate(last.map_or(1, |i| i + 1));
 }
 
 /// End of `span` grown by the next columns / rows while their total size stays within
@@ -912,6 +941,90 @@ impl SheetEngine {
         Ok(out)
     }
 
+    /// The last cells of everything a page of `ws` shows: values with the text running over
+    /// their edge, fills and borders, coloured ranges and objects. Rather one too many: a page is
+    /// left out only when it is empty for certain.
+    fn marks(
+        &mut self,
+        sheet: usize,
+        geom: &SheetGeometry,
+        pages: &[(u32, u32)],
+    ) -> Result<Vec<CellRef>> {
+        let locale = self.locale;
+        let wb = self.wb.as_deref().ok_or(EngineError::NoDocument)?;
+        let ws = (wb.sheets.get(sheet)).ok_or(EngineError::PageOutOfRange(sheet))?;
+        let styles = &wb.styles;
+        // Styles that show on an empty cell.
+        let shown: Vec<bool> = (styles.cell_xfs.iter())
+            .map(|x| {
+                let fill = styles.fills.get(x.fill_id as usize);
+                let border = styles.borders.get(x.border_id as usize);
+                fill.is_some_and(|f| match f {
+                    Fill::Pattern(p) => p.pattern.as_deref().is_some_and(|p| p != "none"),
+                    Fill::Gradient(_) => true,
+                }) || border.is_some_and(|b| {
+                    [&b.left, &b.right, &b.top, &b.bottom, &b.diagonal]
+                        .into_iter()
+                        .any(|e| e.style.as_deref().is_some_and(|s| s != "none"))
+                })
+            })
+            .collect();
+        let mut marks: Vec<CellRef> = object_areas(ws, geom).iter().map(|r| r.last).collect();
+        marks.extend(ws.tables.iter().map(|t| t.range.last));
+        marks.extend(ws.pivots.iter().map(|p| p.location.last));
+        marks.extend(
+            (ws.sparkline_groups.iter())
+                .flat_map(|g| &g.sparklines)
+                .map(|s| s.location),
+        );
+        // Colours by a rule may be on empty cells as well, as far as cells were used.
+        if let Some(used) = ws.used_range() {
+            let rules = ws.conditional_formats.iter().flat_map(|c| &c.sqref);
+            marks.extend(
+                rules
+                    .filter(|r| r.first.row <= used.last.row && r.first.col <= used.last.col)
+                    .map(|r| {
+                        CellRef::new(r.last.row.min(used.last.row), r.last.col.min(used.last.col))
+                    }),
+            );
+        }
+        for (&(row, col), cell) in &ws.cells {
+            let looks = shown.get(cell.style as usize).copied().unwrap_or(false);
+            let chars = match &cell.value {
+                CellValue::Empty if !looks => continue,
+                CellValue::Text(t) => t.chars().count(),
+                CellValue::RichText(runs) => runs.iter().map(|r| r.text.chars().count()).sum(),
+                _ => 0,
+            };
+            let mut last = CellRef::new(row, col);
+            // Letters are not wider than high: most texts need no measuring.
+            let xf = styles.xf(cell.style);
+            let size = xf
+                .and_then(|x| styles.fonts.get(x.font_id as usize)?.size)
+                .unwrap_or(11.0);
+            let at = |reach: f64| geom.cols.index_at(geom.col_x(col) + reach).max(col);
+            let same = |c: u32| pages.iter().any(|p| p.0 <= col && c <= p.1);
+            let turned = xf
+                .and_then(|x| x.alignment.as_ref())
+                .is_some_and(|a| a.wrap_text || a.text_rotation.is_some_and(|r| r != 0));
+            if chars > 0 && !turned && !same(at(chars as f64 * size * 1.2 + 6.0)) {
+                let own = geom.col_width(col);
+                let fonts = &mut self.fonts;
+                let (w, _) =
+                    bo_sheet::render::measure_cell(wb, cell, fonts, &locale, geom.metrics, own);
+                last.col = at(w);
+            }
+            marks.push(last);
+        }
+        marks.extend(
+            ws.merges
+                .iter()
+                .filter(|m| ws.cells.contains_key(&(m.first.row, m.first.col)))
+                .map(|m| m.last),
+        );
+        Ok(marks)
+    }
+
     /// Pages of one sheet in print order (cells pages, then comments pages).
     fn frames(&mut self, sheet: usize, st: &Settings) -> Result<Vec<Frame>> {
         self.frames_for(sheet, st, false)
@@ -968,6 +1081,15 @@ impl SheetEngine {
                             });
                         }
                     }
+                }
+            }
+        } else if self.sheet(sheet)?.print_area.is_none() {
+            // Repeated titles are on every page.
+            if self.sheet(sheet)?.print_titles.is_none() {
+                let g = self.print_geometry(sheet)?;
+                for (_, p) in &mut pags {
+                    let marks = self.marks(sheet, &g, &p.cols)?;
+                    drop_blank_end(p, st.over_then_down, marks.into_iter());
                 }
             }
         }

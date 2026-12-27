@@ -184,6 +184,47 @@ fn a_chart_that_ends_between_two_cells_reaches_the_second() {
     assert_eq!(last(&wb), CellRef::new(14, 9));
 }
 
+/// Measured black-box in the reference's PDF files (Letter, columns A:J and 47 rows a page).
+#[test]
+fn blank_pages_at_the_end_are_not_printed() {
+    let pages = |cells: &str, setup: Value| {
+        let mut e = engine();
+        run(
+            &mut e,
+            json!({ "cmd": "setPageSetup", "sheet": 0, "paperSize": 1 }),
+        );
+        run(&mut e, setup);
+        let at = |a: &str| CellRange::parse(a).unwrap().first;
+        let inputs: Vec<_> = (cells.split(' ').map(at))
+            .map(|c| (c.row, c.col, "1".to_owned()))
+            .collect();
+        e.set_inputs(0, &inputs).unwrap();
+        e.print_pages(0).unwrap().len()
+    };
+    let down = json!({ "cmd": "setPageSetup", "sheet": 0, "pageOrder": "downThenOver" });
+    let over = json!({ "cmd": "setPageSetup", "sheet": 0, "pageOrder": "overThenDown" });
+    for (cells, a, b) in [
+        ("A1 A60", 2, 2),
+        ("A1 A60 L1", 3, 3),
+        ("A1 A60 L60", 4, 4),
+        ("A1 A110 L1", 4, 5),
+        ("A1 A110 L60", 5, 5),
+        ("L60", 4, 4),
+        ("A1 V110", 9, 9),
+        ("A110 V1", 7, 7),
+        ("A110 L60 V1", 7, 7),
+    ] {
+        assert_eq!(pages(cells, down.clone()), a, "{cells}, down first");
+        assert_eq!(pages(cells, over.clone()), b, "{cells}, over first");
+    }
+    // Asked for, or with titles on them, they are printed.
+    let area = json!({ "cmd": "setPageSetup", "sheet": 0,
+        "printAreas": [{ "r0": 0, "c0": 0, "r1": 59, "c1": 11 }] });
+    assert_eq!(pages("A1 A60 L1", area), 4);
+    let titles = json!({ "cmd": "setPageSetup", "sheet": 0, "titleRows": [0, 0] });
+    assert_eq!(pages("A1 A60 L1", titles), 4);
+}
+
 #[test]
 fn header_footer_codes_with_fixed_clock() {
     let mut e = filled(120, 1);

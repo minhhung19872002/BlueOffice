@@ -313,6 +313,22 @@ fn run_color(rp: &RunProps, env: &TextEnv<'_>) -> Rgba {
     }
 }
 
+/// The DrawingML run properties of the first run of an Office Math zone that has some, without
+/// its typeface: the letters come from the math font whatever it names.
+fn zone_props(e: &bo_model::slide::XmlElement) -> Option<RunProps> {
+    e.elements().find_map(|c| {
+        if e.local() == "r" && c.name == "a:rPr" {
+            let mut p = bo_drawingml::text::parse_rpr(c);
+            p.latin = None;
+            // Italics are the math style of each run (§22.1.2.111 sty).
+            p.i = None;
+            Some(p)
+        } else {
+            zone_props(c)
+        }
+    })
+}
+
 fn style_for(
     rp: &RunProps,
     scale: f64,
@@ -758,8 +774,13 @@ fn layout_paragraph(
             }
             // [MS-ODRAWXML] a14:m: an Office Math zone inside the paragraph.
             TextRun::Other(el) if el.local() == "m" => {
-                let rp =
-                    TextStyleStack::run(ppr, first_rp.as_ref().unwrap_or(&RunProps::default()));
+                // The size and the colour are those of the math runs (§21.1.2.3.9 rPr in m:r).
+                let rp = match zone_props(el) {
+                    Some(own) => TextStyleStack::run(ppr, &own),
+                    None => {
+                        TextStyleStack::run(ppr, first_rp.as_ref().unwrap_or(&RunProps::default()))
+                    }
+                };
                 let Some(st) = style_for(&rp, scale, env, fonts) else {
                     continue;
                 };

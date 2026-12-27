@@ -98,6 +98,8 @@ export interface SlideOverlayProps {
   ) => void;
   /** Double-click on an embedded / linked object (CORE-EMBED-001). */
   onActivateObject?: () => void;
+  /** Double click on a box that holds only an equation. */
+  onEditEquation?: () => void;
   /** A plain click selected shapes (the engine's answer and the point, slide points). */
   onClicked?: (r: SlideEditResult, at: { x: number; y: number }) => void;
   /** Leave text editing (Escape, click outside the shape). */
@@ -198,6 +200,7 @@ export function SlideOverlay({
   editing,
   onStartEdit,
   onActivateObject,
+  onEditEquation,
   onClicked,
   onPress,
   onExitEdit,
@@ -894,6 +897,11 @@ export function SlideOverlay({
     }
     if (one.kind === 'object') {
       onActivateObject?.();
+      return;
+    }
+    // A box with nothing but an equation has no text to put a caret in.
+    if (one.equation && !one.text?.trim() && onEditEquation) {
+      onEditEquation();
       return;
     }
     if (one.kind === 'group') {

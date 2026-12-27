@@ -4,18 +4,18 @@ expression: summary(&page.commands)
 ---
 path n=5 [0.0 0.0 960.0 540.0] fill=#ffffffff
 transform [1.000 0.000 0.000 1.000 36.0 18.0]
-  text 28.0pt 7.2,30.3 #000000ff "Doanh "
-  text 28.0pt 90.1,30.3 #000000ff "số "
-  text 28.0pt 122.7,30.3 #000000ff "theo "
-  text 28.0pt 182.9,30.3 #000000ff "quận "
-  text 28.0pt 248.1,30.3 #000000ff "(treemap)"
+  text 28.0pt 7.2,29.8 #000000ff "Doanh "
+  text 28.0pt 90.1,29.8 #000000ff "số "
+  text 28.0pt 122.6,29.8 #000000ff "theo "
+  text 28.0pt 182.8,29.8 #000000ff "quận "
+  text 28.0pt 248.1,29.8 #000000ff "(treemap)"
 pop transform
 transform [1.000 0.000 0.000 1.000 72.0 108.0]
-  text 14.0pt 200.4,18.8 #3c4043ff "Doanh "
-  text 14.0pt 241.0,18.8 #3c4043ff "số "
-  text 14.0pt 257.0,18.8 #3c4043ff "theo "
-  text 14.0pt 286.6,18.8 #3c4043ff "quận "
-  text 14.0pt 318.5,18.8 #3c4043ff "(treemap)"
+  text 14.0pt 200.2,18.7 #3c4043ff "Doanh "
+  text 14.0pt 240.8,18.7 #3c4043ff "số "
+  text 14.0pt 256.8,18.7 #3c4043ff "theo "
+  text 14.0pt 286.4,18.7 #3c4043ff "quận "
+  text 14.0pt 318.4,18.7 #3c4043ff "(treemap)"
   path n=5 [6.0 27.4 148.7 282.0] fill=#a5a5a5ff stroke=#ffffffff w1.50
   path n=5 [148.7 27.4 277.6 282.0] fill=#a5a5a5ff stroke=#ffffffff w1.50
   path n=5 [277.6 27.4 493.4 167.0] fill=#2e75b6ff stroke=#ffffffff w1.50

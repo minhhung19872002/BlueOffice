@@ -2,7 +2,6 @@ import {
   DocumentView,
   MAX_ZOOM,
   MIN_ZOOM,
-  PX_PER_PT,
   type DocumentViewOptions,
   type ImeEvent,
   type StoryFrame,
@@ -49,6 +48,8 @@ import type {
   ViewLayoutMode,
 } from '@blueoffice/platform';
 import {
+  onTextScaleChange,
+  textScale,
   BLOCK_STORE_KEY,
   FileSaveError,
   PASSWORD_REQUIRED,
@@ -230,7 +231,15 @@ import {
 } from 'lucide-react';
 import { docScriptHost, recordEngine, ScriptPane, ScriptRecorder } from '@blueoffice/script';
 import { docSelection, useAddins } from '@blueoffice/addins';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import { CommandRegistry } from './commands';
 import { useScriptBindings } from './scriptBindings';
 import { DocController, MATH_UNSUPPORTED, type DrawTool, type EditView } from './controller';
@@ -733,6 +742,8 @@ function EditorInner({
   });
   const windowsRef = useRef<WindowTools | null>(null);
   const density = useDensity();
+  // Documents keep their size on screen when the system's text size changes.
+  const uiTextScale = useSyncExternalStore(onTextScaleChange, textScale);
   const viewHost = useRef<HTMLDivElement>(null);
   // Command UI (CORE-UI-003 / 004): context menu, mini toolbar, shortcut dialog.
   const contextMenuAt = useRef<(e: DocContextEvent) => Promise<void>>(async () => {});
@@ -1770,6 +1781,7 @@ function EditorInner({
   }, [
     state.viewMode,
     state.zoom,
+    uiTextScale,
     state.navPane,
     state.reviewingPane,
     state.focusMode,
@@ -5437,7 +5449,7 @@ function EditorInner({
     const v = view.current;
     const page = v?.pageRect(r.page);
     if (!v || !page) return null;
-    const k = PX_PER_PT * v.zoom;
+    const k = v.pxPerPoint;
     return { left: page.left + r.x * k, top: page.top + r.y * k, width: r.w * k, height: r.h * k };
   };
   /** Insert a field; an ASK / FILLIN field asks its question at once (§17.16.5.4, §17.16.5.20). */

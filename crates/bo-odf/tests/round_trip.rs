@@ -1202,9 +1202,16 @@ fn legal_numbers_and_restarts_round_trip() {
 }
 
 fn markup(xml: &str) -> Run {
+    let raw = bo_model::Raw::new(xml, 0);
+    // As the .docx reader has them.
+    let content = if bo_model::index::is_math_xml(xml) {
+        RunContent::Markup(raw)
+    } else {
+        RunContent::Opaque(raw)
+    };
     Run {
         props: RunProps::default(),
-        content: vec![RunContent::Opaque(bo_model::Raw::new(xml, 0))],
+        content: vec![content],
     }
 }
 
@@ -1213,7 +1220,7 @@ fn markup_of(p: &Paragraph) -> Vec<&str> {
         .iter()
         .flat_map(|r| &r.content)
         .filter_map(|c| match c {
-            RunContent::Opaque(r) => Some(&*r.xml),
+            RunContent::Opaque(r) | RunContent::Markup(r) => Some(&*r.xml),
             _ => None,
         })
         .collect()

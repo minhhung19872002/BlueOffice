@@ -1436,3 +1436,11 @@ Còn khác: Time Stamp Document và ký nhiều tệp một lúc vẫn nạp c�
 - Form 1040 điền và lưu ở cả hai ứng dụng: cùng tên trường, cùng giá trị. Trường điền chữ Latin nay dùng phông của biểu mẫu, không kèm cả phông của ứng dụng (khoảng 210 KB mỗi tệp).
 - Save giữ kiểu nén của tệp gốc. Thời gian mở mười một tệp: 440–940 ms; hai bản đồ 5,5 s (bản đối chiếu 4,3–11,7 s; các tệp khác 1,5–8,6 s).
 - "Do not show again" được nhớ sau khi đóng ứng dụng.
+
+## Vòng 39 (2026-12-28): duyệt chung, dùng được khi chưa mở tài liệu
+
+- Share có Manage Shared Review (Publish, Check, Archive) và Tracker; tự tìm ghi chú mới mỗi 5 phút. Đã thử hai người qua một thư mục trên máy: ghi chú đăng ở BlueReader tự hiện
+  trong BlueEditor. Ảnh `pdf39-shared-review.png`.
+- Khi chưa mở tài liệu, trước chỉ có Help; nay có Search & Highlight, View Setting, Form to sheet, Sign & Certify, Tracker như bản đối chiếu.
+- Thông báo dài ở thanh trạng thái không còn đè lên các nút bên phải.
+- Bản khôi phục: như BlueEditor. Chưa thử trên ổ mạng.

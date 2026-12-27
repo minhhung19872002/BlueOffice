@@ -20,7 +20,7 @@ use crate::odp_shapes::{
     OdpSpacing, OdpTable, Paint,
 };
 use crate::ods::write_text;
-use crate::package::{meta_xml, OdfPackage};
+use crate::package::{link_from_package, meta_xml, OdfPackage};
 use crate::units::fmt_num;
 use crate::{Result, MIME_ODP};
 use std::collections::HashMap;
@@ -722,13 +722,14 @@ fn write_runs(out: &mut String, styles: &mut Styles, runs: &[OdpRun]) {
         if number {
             inner.push_str("</text:page-number>");
         }
-        if let Some(href) = r.link.as_deref().map(escape) {
+        if let Some(link) = r.link.as_deref() {
+            let (href, own) = (escape(&link_from_package(link)), escape(link));
             // Spaces and breaks say themselves that they are the link's.
             crate::ods::write_links(
                 out,
                 &inner,
                 &format!(r#"xlink:type="simple" xlink:href="{href}""#),
-                &format!(r#" bo:href="{href}""#),
+                &format!(r#" bo:href="{own}""#),
             );
         } else {
             out.push_str(&inner);
@@ -878,7 +879,8 @@ impl Pictures {
         self.charts += 1;
         let dir = format!("Chart {}", self.charts);
         let xml = crate::ods_chart::own_chart_xml(c);
-        self.add_object(dir, crate::ods_chart::MIME_CHART, &xml)
+        (self.files).extend(crate::ods_chart::object_files(&dir, xml));
+        dir
     }
 
     fn add_object(&mut self, dir: String, mime: &'static str, content: &str) -> String {
@@ -999,7 +1001,7 @@ fn write_shape(out: &mut String, styles: &mut Styles, pics: &mut Pictures, s: &O
     let action = match (&s.link, &s.action) {
         (Some(href), _) => Some(format!(
             r#"show" xlink:href="{}" xlink:type="simple" xlink:show="embed" xlink:actuate="onRequest"#,
-            escape(href)
+            escape(&link_from_package(href))
         )),
         (None, Some(action)) => Some(escape(action)),
         (None, None) => None,
@@ -1011,13 +1013,8 @@ fn write_shape(out: &mut String, styles: &mut Styles, pics: &mut Pictures, s: &O
             r#"<office:event-listeners><presentation:event-listener script:event-name="dom:click" presentation:action="{a}"/></office:event-listeners>"#
         )
     });
-    // §10.3.17 svg:title, §10.3.18 svg:desc.
     let mut alt = String::new();
-    for (tag, v) in ["title", "desc"].iter().zip(&s.alt) {
-        if !v.is_empty() {
-            let _ = write!(alt, "<svg:{tag}>{}</svg:{tag}>", escape(v));
-        }
-    }
+    write_alt(&mut alt, &s.alt);
     // The schema has them in this order after what is in a frame, the other way round before
     // the text of a drawn shape.
     if let Some(at) = el.strip_suffix("</draw:frame>").map(str::len) {
@@ -1280,11 +1277,38 @@ fn master_name(i: Option<usize>) -> String {
     i.map_or_else(|| "Default".to_owned(), |i| format!("Master{}", i + 1))
 }
 
+/// §10.3.17 `svg:title`, §10.3.18 `svg:desc`.
+fn write_alt(out: &mut String, alt: &[String]) {
+    for (tag, v) in ["title", "desc"].iter().zip(alt) {
+        if !v.is_empty() {
+            let _ = write!(out, "<svg:{tag}>{}</svg:{tag}>", escape(v));
+        }
+    }
+}
+
 /// Closes the groups (§10.3.15 `draw:g`) `s` is not in and opens those it is in.
-fn write_groups<'a>(out: &mut String, open: &mut &'a [u32], s: &'a [u32]) {
+fn write_groups<'a>(
+    out: &mut String,
+    open: &mut &'a [u32],
+    s: &'a [u32],
+    looks: &[crate::odp_shapes::OdpGroup],
+) {
     let same = open.iter().zip(s).take_while(|(a, b)| a == b).count();
     out.push_str(&"</draw:g>".repeat(open.len() - same));
-    out.push_str(&"<draw:g>".repeat(s.len() - same));
+    for (i, number) in s[same..].iter().enumerate() {
+        // Groups in each other that start at one shape can have one number: inner ones are first.
+        let outer = s[same..][..i].iter().filter(|n| *n == number).count();
+        let look = (looks.iter().rev())
+            .filter(|g| g.number == *number)
+            .nth(outer);
+        match look.filter(|g| !g.name.is_empty()) {
+            Some(g) => {
+                let _ = write!(out, r#"<draw:g draw:name="{}">"#, escape(&g.name));
+            }
+            None => out.push_str("<draw:g>"),
+        }
+        write_alt(out, look.map_or(&[], |g| &g.alt[..]));
+    }
     *open = s;
 }
 
@@ -1307,10 +1331,10 @@ fn write_master(
     );
     let mut open: &[u32] = &[];
     for (z, s) in m.shapes.iter().enumerate() {
-        write_groups(out, &mut open, &s.group);
+        write_groups(out, &mut open, &s.group, &s.group_looks);
         write_shape(out, styles, pics, s, z);
     }
-    write_groups(out, &mut open, &[]);
+    write_groups(out, &mut open, &[], &[]);
     out.push_str("</style:master-page>");
 }
 
@@ -1388,7 +1412,7 @@ fn write_slide(
     let mut open: &[u32] = &[];
     for (z, s) in slide.shapes.iter().enumerate() {
         // §10.3.15 draw:g around the shapes of a group; positions stay those of the page.
-        write_groups(out, &mut open, &s.group);
+        write_groups(out, &mut open, &s.group, &s.group_looks);
         let animated = slide.animations.iter().any(|a| a.shapes.contains(&z));
         if !animated {
             write_shape(out, styles, pics, s, z);
@@ -1411,7 +1435,7 @@ fn write_slide(
         ));
         styles.paragraph_ids = None;
     }
-    write_groups(out, &mut open, &[]);
+    write_groups(out, &mut open, &[], &[]);
     crate::odp_anim::write_animations(out, i, &slide.animations);
     for c in &slide.comments {
         write_comment(out, c);
@@ -2229,6 +2253,24 @@ mod tests {
             group: group.to_vec(),
             ..OdpShape::default()
         };
+        let look = crate::odp_shapes::OdpGroup {
+            number: 1,
+            name: "A & B".into(),
+            alt: ["Khối".into(), "Hai khối".into()],
+        };
+        let within = |name: &str| crate::odp_shapes::OdpGroup {
+            number: 4,
+            name: name.into(),
+            ..crate::odp_shapes::OdpGroup::default()
+        };
+        let nested = OdpShape {
+            group_looks: vec![within("Inner"), within("Outer")],
+            ..shape(508_000, &[4, 4])
+        };
+        let named = OdpShape {
+            group_looks: vec![look.clone()],
+            ..shape(127_000, &[1])
+        };
         let href = "https://example.com/a?b=1&c=\"2\"";
         let mut linked = shape(0, &[]);
         linked.paragraphs = vec![OdpParagraph {
@@ -2254,10 +2296,10 @@ mod tests {
                     // Two groups next to each other, the first with a group inside.
                     shapes: vec![
                         linked,
-                        shape(127_000, &[1]),
+                        named,
                         shape(254_000, &[1, 2]),
                         shape(381_000, &[1, 2]),
-                        shape(508_000, &[4]),
+                        nested,
                         shape(635_000, &[4]),
                         shape(762_000, &[]),
                     ],
@@ -2295,6 +2337,9 @@ mod tests {
             .iter()
             .map(|s| (s.x, s.group.clone()))
             .collect();
+        assert_eq!(back.slides[0].shapes[1].group_looks, [look]);
+        let looks = &back.slides[0].shapes[4].group_looks;
+        assert_eq!(looks[..], [within("Inner"), within("Outer")]);
         assert_eq!(
             groups,
             [
@@ -2302,7 +2347,7 @@ mod tests {
                 (127_000, vec![1]),
                 (254_000, vec![1, 2]),
                 (381_000, vec![1, 2]),
-                (508_000, vec![4]),
+                (508_000, vec![4, 4]),
                 (635_000, vec![4]),
                 (762_000, vec![]),
             ]

@@ -70,6 +70,8 @@ fn a_table_with_merged_cells_and_one_inside() {
         [spans(0), spans(1), spans(2)],
         [vec![2, 1], vec![1; 3], vec![1; 3]]
     );
+    // Rows with merged cells carry sprmTFCantSplit90, which says nothing about the row.
+    assert!(t.rows.iter().all(|r| !r.props.cant_split));
     let first = &t.rows[0].cells[0];
     assert_eq!(text(&first.blocks), "Ô 1.1|Ô 1.2");
     assert_eq!(first.props.width, Some(TableWidth::Dxa(Twips(3600))));
@@ -507,4 +509,55 @@ fn inserted_and_deleted_rows_and_a_changed_page() {
         (old.page.width, old.page.height),
         (section.page.height, section.page.width)
     );
+}
+
+/// 36 arrows of 540 000 × 270 000 EMU, nine angles with each way of mirroring; the names say
+/// what the word processor shows (`r30h1v0`: 30°, mirrored left to right).
+#[test]
+fn turned_and_mirrored_shapes() {
+    let (doc, lost) = open("doc-turned");
+    assert_eq!(lost, []);
+    let shapes = images(&doc.sections[0].blocks);
+    assert_eq!(shapes.len(), 36);
+    for (n, i) in shapes.iter().enumerate() {
+        let shape = i.shape.as_ref().unwrap();
+        let (h, v) = (u8::from(shape.flip_h), u8::from(shape.flip_v));
+        let shown = format!("r{}h{h}v{v}", i.rotation / 60_000);
+        assert_eq!(i.label.name, shown);
+        // Twips in the file.
+        assert!((i.width.0 - 540_000).abs() < 1300, "{shown} {}", i.width.0);
+        assert!(
+            (i.height.0 - 270_000).abs() < 1300,
+            "{shown} {}",
+            i.height.0
+        );
+        let at = i.anchor.as_ref().unwrap();
+        let x = i64::try_from(n % 9).unwrap() * 600_000;
+        assert!((at.x.0 - x).abs() < 1300, "{shown} {}", at.x.0);
+    }
+}
+
+/// A paragraph made a heading while changes are tracked: it is one, and was none.
+#[test]
+fn a_style_given_as_a_tracked_change() {
+    let (doc, _) = open("doc-restyled");
+    let paras = Vec::from_iter(doc.paragraphs());
+    let heading = &paras[2].props;
+    assert_eq!(heading.style.as_deref(), Some("Heading1"));
+    let change = heading.change.as_ref().unwrap();
+    assert_ne!(change.old.style.as_deref(), Some("Heading1"));
+    assert_ne!(paras[3].props.style.as_deref(), Some("Heading1"));
+}
+
+/// What stands under a footnote that goes on on the next page.
+#[test]
+fn the_notice_of_a_footnote_that_goes_on() {
+    let (doc, _) = open("doc-notice");
+    let notice = doc.continuation_notice.as_ref().unwrap();
+    let p = notice[0].as_paragraph().unwrap();
+    assert_eq!(p.plain_text(), "(xem tiếp trang sau)");
+    assert_eq!(p.props.align, Some(Alignment::Right));
+    assert_eq!(p.runs[0].props.italic, Some(true));
+    // The usual one is empty.
+    assert!(open("doc-notes").0.continuation_notice.is_none());
 }

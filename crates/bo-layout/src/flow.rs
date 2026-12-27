@@ -447,6 +447,8 @@ pub(crate) struct Flow {
     back_floats: Vec<(usize, (u32, usize), Excl)>,
     /// A picture above its paragraph overlaps text already on the page: lay the page out again.
     back_restart: bool,
+    /// The first line of its page such a picture catches.
+    caught_line: Option<usize>,
     /// Pictures of `back_floats` whose paragraph left the page once the text above flowed
     /// around them: they go to the next page with it and the text above stays as it was
     /// (page index, anchor key; layout round 18).
@@ -642,6 +644,9 @@ pub(crate) struct FloatRoom {
     /// Lowest place of its bottom edge: that of the text area, before compatibility mode 15
     /// that of the page.
     bottom: Option<f32>,
+    /// Highest place of its top edge, from compatibility mode 15 on: the top of the text area
+    /// (measured, layout round 19).
+    top: Option<f32>,
     /// Where the first line of its paragraph starts beside the objects of earlier paragraphs:
     /// before compatibility mode 15 offsets from the column count from there.
     pushed: f32,
@@ -730,9 +735,14 @@ pub(crate) fn float_item(
     } else {
         x.min(page_w - w).max(0.0)
     };
-    let y = match &a.v_align {
-        Some(al) => aligned(al, vref, h),
-        None => vref.0 + room.lifted(a, para_top, h),
+    let y = if let Some(al) = &a.v_align {
+        aligned(al, vref, h)
+    } else {
+        let y = vref.0 + room.lifted(a, para_top, h);
+        match room.top {
+            Some(t) if a.wrap != Wrap::None && a.v_relative == "paragraph" => y.max(t),
+            _ => y,
+        }
     };
     let (mut items, lines) = draw(x, y, if a.behind { Layer::Back } else { Layer::Front });
     // §20.4.2.3 relativeHeight: the stacking order among floating objects.
@@ -740,13 +750,23 @@ pub(crate) fn float_item(
     for i in &mut items {
         i.set_z(z);
     }
+    let excl = wrap_area(a, (x, y), (w, h));
+    (items, lines, excl)
+}
+
+/// The area text keeps clear of around an object of anchor `a` at (`x`, `y`), `w` × `h`.
+pub(crate) fn wrap_area(
+    a: &bo_model::Anchor,
+    (x, y): (f32, f32),
+    (w, h): (f32, f32),
+) -> Option<Excl> {
     let [dt, db, dl, dr] = a.dist.map(Emu::to_pt);
     // §20.4.2.6 effectExtent: square and top-and-bottom wrapping start from the box with
     // the room its effects take (measured, layout round 14 / r13-29: a text box with a
     // 1.5 pt outline and effectExtent r = 12 700 EMU puts the text beside it 1 pt + distR
     // right of its extent).
     let [el, et, er, eb] = a.effect.map(Emu::to_pt);
-    let excl = match a.wrap {
+    match a.wrap {
         Wrap::None => None,
         // §20.4.2.19 wrapTopAndBottom: no text beside the picture.
         Wrap::TopAndBottom => Some(Excl::Band(y - et - dt, y + h + eb + db)),
@@ -783,8 +803,7 @@ pub(crate) fn float_item(
                 outline,
             }))
         }
-    };
-    (items, lines, excl)
+    }
 }
 
 /// Revision of the run holding floating picture `img` in `p`: (author colour,
@@ -1076,6 +1095,7 @@ impl Flow {
             sides: Vec::new(),
             back_floats: Vec::new(),
             back_restart: false,
+            caught_line: None,
             sent_on: Vec::new(),
             left_page: None,
             placed_floats: Vec::new(),
@@ -1703,8 +1723,9 @@ impl Flow {
     /// already on the page: the reference word processor wraps the text above the anchor
     /// around it too (r13-16: a text box anchored three paragraphs down beside the first
     /// lines). Its area is kept for the page and the page is laid out again (once per
-    /// picture, or when it moved by more than a point).
-    fn note_back_float(&mut self, key: (u32, usize), e: &Excl) {
+    /// picture, or when it moved by more than a point). `spaced`: the end of the space after
+    /// that belongs to the line above ([`Flow::catches_line_above`]).
+    fn note_back_float(&mut self, key: (u32, usize), e: &Excl, spaced: Option<f32>) {
         let y0 = excl_top(e);
         let y1 = match e {
             Excl::Band(_, b) => *b,
@@ -1714,17 +1735,56 @@ impl Flow {
             return;
         }
         let page = self.pages.len().saturating_sub(1);
-        let overlaps = self.pages.last().is_some_and(|p| {
-            p.lines.iter().any(|l| {
+        let overlaps = self.pages.last().and_then(|p| {
+            p.lines.iter().position(|l| {
                 matches!(l.source, LineSource::Body(_))
                     && l.top < y1.min(self.y)
                     && l.top + l.height > y0
             })
         });
-        if overlaps {
-            self.back_floats.push((page, key, e.clone()));
-            self.back_restart = true;
+        self.caught_line = overlaps;
+        let e = if overlaps.is_some() {
+            e.clone()
+        } else if let Some(caught) = spaced.and_then(|end| self.catches_line_above(e, end)) {
+            caught
+        } else {
+            return;
+        };
+        self.back_floats.push((page, key, e));
+        self.back_restart = true;
+    }
+
+    /// The area `e` of an object of the paragraph about to be placed, reaching up to the last
+    /// line above when it starts in the space after that line, which ends at `end`: before
+    /// compatibility mode 15 that space belongs to the line (measured, layout round 19;
+    /// rectangular areas).
+    fn catches_line_above(&self, e: &Excl, end: f32) -> Option<Excl> {
+        let line = self
+            .pages
+            .last()?
+            .lines
+            .iter()
+            .rev()
+            .find(|l| matches!(l.source, LineSource::Body(_)))?;
+        let bottom = line.top + line.height;
+        let from = excl_top(e);
+        if from < bottom - EPS || from >= end - EPS {
+            return None;
         }
+        let y0 = line.top + 0.2;
+        match e {
+            Excl::Band(_, y1) => Some(Excl::Band(y0, *y1)),
+            Excl::Side(z) if z.outline.is_none() => Some(Excl::Side(SideZone { y0, ..z.clone() })),
+            Excl::Side(_) => None,
+        }
+    }
+
+    /// Whether an object stands beside a line of the current column from `y0` to `y1`.
+    fn beside_object(&self, y0: f32, y1: f32) -> bool {
+        let (x0, x1) = (self.col_x(), self.col_x() + self.col_w());
+        self.sides
+            .iter()
+            .any(|z| z.y1 > y0 + EPS && z.y0 < y1 - EPS && z.x1 > x0 && z.x0 < x1)
     }
 
     /// The wrap areas of pictures placed above their paragraphs on the current page.
@@ -2381,18 +2441,28 @@ impl Flow {
         y
     }
 
-    /// Where a line `h` high at the current position starts beside the wrapped objects
-    /// already on the page, from the column's left edge.
-    fn pushed_start(&self, h: f32) -> f32 {
-        let mut zones: Vec<_> = self
-            .zones_here()
-            .into_iter()
-            .filter(|z| z.top < h - EPS && z.bottom > EPS && !z.is_band())
+    /// Where a line `h` high at the current position starts beside the wrapped objects of
+    /// earlier paragraphs on the page, from the column's left edge; `lead` as for
+    /// [`Flow::zones_here`].
+    fn pushed_start(&self, h: f32, lead: f32) -> f32 {
+        let page = self.pages.len().saturating_sub(1);
+        // Objects of this paragraph already have their area when they catch lines above.
+        let own = |z: &SideZone| {
+            self.back_floats.iter().any(|(p, k, e)| {
+                *p == page && k.0 == self.id_base && matches!(e, Excl::Side(s) if s == z)
+            })
+        };
+        let cx = self.col_x();
+        let mut zones: Vec<(f32, f32)> = self
+            .sides
+            .iter()
+            .filter(|z| z.y0 < self.y + h - EPS && z.y1 > self.y - lead + EPS && !own(z))
+            .map(|z| (z.x0 - cx, z.x1 - cx))
             .collect();
-        zones.sort_by(|a, b| a.left.total_cmp(&b.left));
-        zones.iter().fold(0.0, |x, z| {
-            if z.left - x < MIN_SEGMENT && z.right > x {
-                z.right
+        zones.sort_by(|a, b| a.0.total_cmp(&b.0));
+        zones.iter().fold(0.0, |x, &(left, right)| {
+            if left - x < MIN_SEGMENT && right > x {
+                right
             } else {
                 x
             }
@@ -2400,20 +2470,30 @@ impl Flow {
     }
 
     /// Whether the picture of anchor `a`, from `at` to `below` the top of its paragraph `pb`,
-    /// leaves no room under it for the lines the paragraph starts with: §20.4.2.19
+    /// leaves no room under it for the lines the paragraph starts with, `lead` its extra space
+    /// before: §20.4.2.19
     /// wrapTopAndBottom over the first line. The picture then goes to the next page with its
     /// text. Its distance from the text above may push the last line there under it as well
     /// (measured, layout round 18: 600 places).
-    fn pushes_text_off(&self, pb: &ParaBlock, a: &bo_model::Anchor, at: f32, below: f32) -> bool {
+    fn pushes_text_off(
+        &self,
+        pb: &ParaBlock,
+        a: &bo_model::Anchor,
+        (at, below): (f32, f32),
+        lead: f32,
+    ) -> bool {
+        let origin = self.y - lead;
         let above = at - a.dist[0].to_pt() - a.effect[1].to_pt();
-        if a.wrap != bo_model::Wrap::TopAndBottom || pb.lines.first().is_none_or(|l| above >= l.h) {
+        if a.wrap != bo_model::Wrap::TopAndBottom
+            || pb.lines.first().is_none_or(|l| above >= lead + l.h)
+        {
             return false;
         }
-        let top = self.y + below + a.dist[1].to_pt() + a.effect[3].to_pt();
+        let top = origin + below + a.dist[1].to_pt() + a.effect[3].to_pt() + lead;
         let caught = |l: &&Line| {
             matches!(l.source, LineSource::Body(_))
-                && l.top < self.y - EPS
-                && l.top + l.height > self.y + above + EPS
+                && l.top < origin - EPS
+                && l.top + l.height > origin + above + EPS
         };
         let over: f32 = match self.pages.last() {
             Some(p) if above < -0.5 => p.lines.iter().filter(caught).map(|l| l.height).sum(),
@@ -2586,16 +2666,18 @@ impl Flow {
         Ok(())
     }
 
-    /// The wrapped pictures beside a paragraph that starts at the current position.
-    fn zones_here(&self) -> Vec<WrapZone> {
+    /// The wrapped pictures beside a paragraph that starts at the current position. Its extra
+    /// space before, `lead`, belongs to its first line: what stands only beside that space
+    /// stands beside the line (measured, layout round 19: 112 places; rectangular areas).
+    fn zones_here(&self, lead: f32) -> Vec<WrapZone> {
         let (top, cx) = (self.y, self.col_x());
         let mut zones: Vec<WrapZone> = self
             .sides
             .iter()
-            .filter(|z| z.y1 > top)
+            .filter(|z| z.y1 > top || z.outline.is_none() && z.y1 > top - lead + EPS)
             .map(|z| WrapZone {
                 top: z.y0 - top,
-                bottom: z.y1 - top,
+                bottom: (z.y1 - top).max(0.2),
                 left: z.x0 - cx,
                 right: z.x1 - cx,
                 side: z.side,
@@ -2610,8 +2692,14 @@ impl Flow {
         zones
     }
 
-    /// How many of `lines` fit from the current position.
-    fn fit_count(&mut self, ctx: &mut Ctx<'_>, lines: &[Band]) -> Result<usize, LayoutError> {
+    /// How many of `lines` fit from the current position; `tail`: the space after that belongs
+    /// to the last of them beside an object.
+    fn fit_count(
+        &mut self,
+        ctx: &mut Ctx<'_>,
+        lines: &[Band],
+        tail: f32,
+    ) -> Result<usize, LayoutError> {
         let mut y = self.y;
         let mut foot = self.foot_h;
         let mut slack = self.foot_slack;
@@ -2650,7 +2738,8 @@ impl Flow {
                     seen.push(*key);
                 }
             }
-            let ly = self.skip_excl(y, l.text_h);
+            let own = if i + 1 == lines.len() { tail } else { 0.0 };
+            let ly = self.skip_excl(y, l.text_h + own);
             // The extra space a multiple of single spacing adds below the text may pass the
             // bottom margin (only the text must fit), but not into a footnote area on the
             // page: measured black-box, docs/ui/REPORT.md "Dàn trang vòng 3" (cal-31:
@@ -2697,7 +2786,14 @@ impl Flow {
         src: Option<&Paragraph>,
         joined_below: bool,
     ) -> Result<(), LayoutError> {
+        let modern = ctx.doc.modern_layout();
+        // Before compatibility mode 15 the space before stays after a page break of the
+        // paragraph's own, less the space after above it (measured, layout round 19).
+        let mut kept_after = None;
         if pb.page_break_before && self.page_has_content {
+            if !modern {
+                kept_after = Some(self.prev.as_ref().map_or(0.0, |p| p.after));
+            }
             self.new_page();
         }
         // §17.3.1.24: a paragraph sharing its box with the one above and / or below.
@@ -2711,6 +2807,9 @@ impl Flow {
             (joined_above || joined_below).then(|| regroup(pb, joined_above, joined_below));
         let pb = grouped.as_ref().unwrap_or(pb);
         let mut before = pb.space_before;
+        // The part of the space before that exceeds the space after above. It belongs to the
+        // first line; objects are placed from its top (measured, layout round 19).
+        let mut lead = 0.0;
         if let Some(p) = &self.prev {
             let mut after = p.after;
             if p.style == pb.style {
@@ -2723,13 +2822,17 @@ impl Flow {
                 }
             }
             if self.col_has_content {
+                lead = (before - p.after).max(0.0);
                 before = collapse_spacing(&mut self.y, p.after, after, before);
             }
+        } else if self.col_has_content {
+            lead = before;
         }
         // Space before is dropped at the top of a page or column, except at the start of a
         // section's first page (the document start, a new-page section break): measured
         // black-box in the reference word processor (docs/ui/REPORT.md, Fidelity round 1) —
-        // natural, hard and §17.3.1.23 pageBreakBefore page breaks all drop it.
+        // natural, hard and (from compatibility mode 15 on) §17.3.1.23 pageBreakBefore page
+        // breaks all drop it.
         let section_top = !self.page_has_content
             && self.col == 0
             && self.section_start.get(self.section).copied().flatten()
@@ -2740,7 +2843,11 @@ impl Flow {
             // The previous section's last space after, spent on its page, still counts
             // against this space before (cal-36: after 6 / before 12 pt leaves 6 pt; after
             // 12 / before 12 leaves none).
-            self.y += (before - self.page_after).max(0.0);
+            lead = (before - self.page_after).max(0.0);
+            self.y += lead;
+        } else if let Some(after) = kept_after {
+            lead = (before - after).max(0.0);
+            self.y += lead;
         }
         let total = pb.height();
         let full = self.full_height();
@@ -2752,6 +2859,7 @@ impl Flow {
         });
         if self.room_ahead() && need.is_some_and(|h| !self.fits(self.y, h, 0.0, self.foot_slack)) {
             self.next_room();
+            lead = 0.0;
         }
 
         // A wrapped picture placed relative to the paragraph that would run below the
@@ -2760,8 +2868,8 @@ impl Flow {
         // word processor, gen-16: an 81 pt square-wrapped picture 1 pt too low moves its
         // paragraph; docs/ui/REPORT.md "Dàn trang vòng 6", "vòng 18"). Before compatibility
         // mode 15 it stays, inside the page.
-        let modern = ctx.doc.modern_layout();
         let room = FloatRoom {
+            top: modern.then_some(self.top),
             bottom: Some(if modern {
                 self.bottom - self.foot_h
             } else {
@@ -2786,9 +2894,9 @@ impl Flow {
                     .filter(|_| !placed(fi))
                     .is_some_and(|a| {
                         let h = f.img.height.to_pt();
-                        let at = room.lifted(a, self.y, h);
+                        let at = room.lifted(a, self.y - lead, h);
                         let below = at + h;
-                        let first = pb.lines.first().map_or(0.0, |l| l.text_h);
+                        let first = lead + pb.lines.first().map_or(0.0, |l| l.text_h);
                         let beside = at - a.dist[0].to_pt() - a.effect[1].to_pt() < first - EPS;
                         a.v_relative == "paragraph"
                             && a.v_align.is_none()
@@ -2796,11 +2904,17 @@ impl Flow {
                             && a.wrap != bo_model::Wrap::None
                             && below <= full
                             && (modern && beside && at + 0.01 < a.y.to_pt()
-                                || self.pushes_text_off(pb, a, at, below))
+                                || self.pushes_text_off(pb, a, (at, below), lead))
                     })
             });
-            if overflows {
+            // Objects go to the next page with the lines their paragraph starts with.
+            let head = kept_head(pb, false);
+            let moves = !pb.floats.is_empty()
+                && head <= full
+                && !self.fits(self.y, head, 0.0, self.foot_slack);
+            if overflows || moves {
                 self.next_room();
+                lead = 0.0;
             }
         }
         if !self.sent_on.is_empty() && self.room_ahead() {
@@ -2808,12 +2922,15 @@ impl Flow {
             let here = |k: &(u32, usize)| k.0 == self.id_base && k.1 < pb.floats.len();
             if self.sent_on.iter().any(|(p, k)| *p == page && here(k)) {
                 self.next_room();
+                lead = 0.0;
             }
         }
         if let Some(d) = self.drop.take() {
             self.place_drop(&d, pb);
         }
-        // Anchored pictures are positioned relative to the paragraph's first line.
+        // Anchored pictures are positioned relative to the top of the paragraph, its extra space
+        // before included.
+        let origin = self.y - lead;
         let mut float_items = Vec::new();
         let mut float_lines = Vec::new();
         let first_h = pb.lines.first().map_or(0.0, |l| l.h);
@@ -2821,7 +2938,7 @@ impl Flow {
             pushed: if modern {
                 0.0
             } else {
-                self.pushed_start(first_h)
+                self.pushed_start(first_h, lead)
             },
             ..room
         };
@@ -2830,13 +2947,18 @@ impl Flow {
             let page = self.pages.len().saturating_sub(1);
             // Laid out again for a picture above its paragraph: every picture of the page
             // keeps the place it took in the first pass (the reference does not move them
-            // with the text the wrap pushed down — r13-16).
+            // with the text the wrap pushed down — r13-16), but for those the text does not
+            // flow around: they go with their paragraph (measured, layout round 19).
             let pinned = self
                 .pinned_floats
                 .iter()
                 .find(|(p, k, _)| *p == page && *k == key)
+                .filter(|_| {
+                    let a = img.img.anchor.as_ref();
+                    a.is_some_and(|a| a.wrap != Wrap::None)
+                })
                 .map(|&(_, _, y)| y);
-            let top = pinned.unwrap_or(self.y);
+            let top = pinned.unwrap_or(origin);
             let (items, lines, excl) = float_item(img, &self.setup, self.col_x(), top, room);
             self.placed_floats.push((page, key, top));
             let left = |(p, k, _): &(usize, (u32, usize), Excl)| *p < page && *k == key;
@@ -2848,7 +2970,7 @@ impl Flow {
             }
             if pinned.is_none() {
                 if let Some(e) = &excl {
-                    self.note_back_float(key, e);
+                    self.note_back_float(key, e, (!modern).then_some(origin));
                 }
             }
             // A tracked floating picture (inserted / deleted, or both sides of a move
@@ -2899,23 +3021,33 @@ impl Flow {
             page.items.extend(float_items);
             page.lines.extend(float_lines);
         }
+        // The first line goes below a top-and-bottom object with its extra space before, also
+        // where the top of a page dropped that space.
+        let at_top = !self.col_has_content && lead <= 0.0;
+        let space = if at_top { pb.space_before } else { lead };
+        if let Some(first) = pb.lines.first().filter(|_| space > 0.0) {
+            let y = self.skip_excl(origin, lead + first.text_h);
+            if y > origin + EPS {
+                self.y = y + space;
+            }
+        }
         // Lines beside square/tight-wrapped pictures are laid out again around them.
         let mut around: Vec<WrapZone> = Vec::new();
         let rewrapped;
         let pb = match src {
             Some(p)
-                if self.sides.iter().any(|z| z.y1 > self.y)
+                if self.sides.iter().any(|z| z.y1 > self.y - lead)
                     || (self.col_w() - pb.width).abs() > 0.01 =>
             {
-                let zones = self.zones_here();
+                let mut zones = self.zones_here(lead);
+                let mut again = rewrap_para(ctx, p, pb, self.col_w(), &zones)?;
+                if !modern && reach_last_line(&mut zones, &again) {
+                    again = rewrap_para(ctx, p, pb, self.col_w(), &zones)?;
+                }
                 rewrapped = if joined_above || joined_below {
-                    regroup(
-                        &rewrap_para(ctx, p, pb, self.col_w(), &zones)?,
-                        joined_above,
-                        joined_below,
-                    )
+                    regroup(&again, joined_above, joined_below)
                 } else {
-                    rewrap_para(ctx, p, pb, self.col_w(), &zones)?
+                    again
                 };
                 around = zones;
                 &rewrapped
@@ -2924,7 +3056,7 @@ impl Flow {
         };
 
         let first = pb;
-        let wrapped = self.sides.iter().any(|z| z.y1 > self.y);
+        let wrapped = self.sides.iter().any(|z| z.y1 > self.y - lead);
         // Laid out again when it continues in a column of another width.
         let mut owned: Option<ParaBlock> = None;
         // Placed parts of the paragraph: (top, bottom, width) from its first line's top.
@@ -2956,7 +3088,9 @@ impl Flow {
                 }
             }
             let pb = owned.as_ref().unwrap_or(first);
-            let fit = self.fit_count(ctx, &pb.lines[i..])?;
+            // Before compatibility mode 15 the space after belongs to the last line.
+            let tail = if modern { 0.0 } else { pb.space_after };
+            let fit = self.fit_count(ctx, &pb.lines[i..], tail)?;
             let remaining = n - i;
             let mut take = fit.min(remaining);
             let breaks_inside = pb.lines[i..i + take].iter().any(|l| l.brk != Brk::None);
@@ -2970,6 +3104,18 @@ impl Flow {
                     && !self.fits(self.y, rest + after, 0.0, self.foot_slack)
                 {
                     take = remaining - tail;
+                }
+            }
+            // Before compatibility mode 15 the space after the paragraph belongs to its last
+            // line beside an object: both must fit (measured, layout round 19).
+            if !modern && take == remaining && !breaks_inside && pb.space_after > 0.0 {
+                let rest: f32 = pb.lines[i..].iter().map(|l| l.h).sum();
+                let last = pb.lines.last().map_or(0.0, |l| l.h);
+                let end = self.y + rest;
+                if self.beside_object(end - last, end + pb.space_after)
+                    && !self.fits(self.y, rest + pb.space_after, 0.0, self.foot_slack)
+                {
+                    take -= 1;
                 }
             }
             if take < remaining && !breaks_inside {
@@ -2987,7 +3133,8 @@ impl Flow {
                     // whole paragraph is laid out for the place it starts in (measured,
                     // layout round 17).
                     if let Some(p) = src.filter(|_| i == 0 && wrapped && first.floats.is_empty()) {
-                        let again = rewrap_para(ctx, p, first, self.col_w(), &self.zones_here())?;
+                        let again =
+                            rewrap_para(ctx, p, first, self.col_w(), &self.zones_here(0.0))?;
                         let again = if joined_above || joined_below {
                             regroup(&again, joined_above, joined_below)
                         } else {
@@ -3005,7 +3152,8 @@ impl Flow {
             let col_x = self.col_x();
             let mut y0 = None;
             for line in &pb.lines[i..i + take] {
-                let y = self.skip_excl(self.y, line.text_h);
+                let own = if i + 1 == n { tail } else { 0.0 };
+                let y = self.skip_excl(self.y, line.text_h + own);
                 y0.get_or_insert(y);
                 self.put(ctx, line, y)?;
                 if self.cols.len() > 1 {
@@ -3053,7 +3201,7 @@ impl Flow {
                                 ..z.clone()
                             })
                             .collect();
-                        zones.extend(self.zones_here().into_iter().map(|z| WrapZone {
+                        zones.extend(self.zones_here(0.0).into_iter().map(|z| WrapZone {
                             top: z.top.max(0.0) + from,
                             bottom: z.bottom + from,
                             outline: z.outline.as_ref().map(|o| o.offset(0.0, -from)),
@@ -4324,22 +4472,34 @@ impl Flow {
                     if left.is_some() && page_before.as_ref().map(|p| p.1.page) == left {
                         page_start = page_before.take();
                     }
+                    // Lines of a paragraph the page starts with are laid out again from the
+                    // page before (measured, layout round 19).
+                    let mut last = page_start.as_ref().map_or(0, |p| p.1.page);
+                    let caught = self.caught_line.take().filter(|_| left.is_none());
+                    let above = page_start
+                        .as_ref()
+                        .is_some_and(|(_, cp)| caught.is_some_and(|line| line < cp.lines));
+                    if above && page_before.as_ref().is_some_and(|p| p.1.page + 1 == last) {
+                        page_start = page_before.take();
+                    } else if let Some((_, cp)) = &page_start {
+                        last = cp.page;
+                    }
                     if let Some((k0, cp)) = page_start.clone().filter(|p| may_restart(p.1.page)) {
                         let page = cp.page;
-                        self.placed_floats.retain(|(p, ..)| *p <= page);
+                        self.placed_floats.retain(|(p, ..)| *p <= last);
                         let first: Vec<_> = self
                             .placed_floats
                             .iter()
-                            .filter(|(p, ..)| *p == page)
+                            .filter(|(p, ..)| (page..=last).contains(p))
                             .copied()
                             .collect();
                         self.pinned_floats.extend(first);
                         self.rewind(ctx, &cp);
-                        self.moved.push(Moved {
+                        self.moved.extend((page..=last).map(|page| Moved {
                             page,
                             from: 0,
                             before: usize::MAX,
-                        });
+                        }));
                         self.seed_back_floats();
                         next.clear();
                         k = k0;
@@ -4470,6 +4630,28 @@ impl Flow {
         }
         Ok(())
     }
+}
+
+/// Before compatibility mode 15 the space after a paragraph belongs to its last line: objects
+/// that start in it stand beside that line (measured, layout round 19: 144 places). Lowers the
+/// tops of such `zones` of the paragraph `pb`; whether there are any.
+fn reach_last_line(zones: &mut [WrapZone], pb: &ParaBlock) -> bool {
+    let bottom = pb.height();
+    let Some(last) = pb.lines.last().filter(|l| l.brk == Brk::None) else {
+        return false;
+    };
+    let mut any = false;
+    for z in zones {
+        if !z.is_band()
+            && z.outline.is_none()
+            && z.top >= bottom - EPS
+            && z.top < bottom + pb.space_after - EPS
+        {
+            z.top = bottom - last.h + 0.2;
+            any = true;
+        }
+    }
+    any
 }
 
 /// Top of a picture's wrap area.

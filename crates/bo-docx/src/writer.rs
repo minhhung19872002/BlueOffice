@@ -2678,10 +2678,12 @@ impl Writer<'_> {
                 changed: false,
             };
             let main_rels = std::mem::replace(&mut self.rels, note_rels);
-            // §17.11.23 separator / §17.11.1 continuationSeparator.
+            // §17.11.23 separator / §17.11.1 continuationSeparator, without the spacing the
+            // default style may have, as the word processor writes them.
+            let tight = r#"<w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr>"#;
             let _ = write!(
                 s,
-                "<w:{item} w:type=\"separator\" w:id=\"-1\"><w:p><w:r><w:separator/></w:r></w:p></w:{item}><w:{item} w:type=\"continuationSeparator\" w:id=\"0\"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:{item}>"
+                "<w:{item} w:type=\"separator\" w:id=\"-1\"><w:p>{tight}<w:r><w:separator/></w:r></w:p></w:{item}><w:{item} w:type=\"continuationSeparator\" w:id=\"0\"><w:p>{tight}<w:r><w:continuationSeparator/></w:r></w:p></w:{item}>"
             );
             // §17.18.33 continuationNotice (footnotes only in the model): the first
             // id ≥ 1 no note uses (Word files give it 1 and number notes from 2).
@@ -3301,18 +3303,20 @@ impl Writer<'_> {
         // [MS-DOCX] §2.3.1 compatSetting compatibilityMode: a new document is 15; a read
         // file keeps its own mode (none named: no compat element, laid out as older files).
         // §17.15.3 doNotExpandShiftReturn comes before the compatSetting elements.
-        let shift = if self.doc.do_not_expand_shift_return {
-            "<w:doNotExpandShiftReturn/>"
-        } else {
-            ""
-        };
+        let mut options = String::new();
+        for name in &self.doc.compat_options {
+            let _ = write!(options, "<w:{name}/>");
+        }
+        if options.is_empty() && self.doc.do_not_expand_shift_return {
+            options.push_str("<w:doNotExpandShiftReturn/>");
+        }
         match self.doc.compat_mode {
-            Some(0) if shift.is_empty() => {}
+            Some(0) if options.is_empty() => {}
             Some(0) => {
-                let _ = write!(s, "<w:compat>{shift}</w:compat>");
+                let _ = write!(s, "<w:compat>{options}</w:compat>");
             }
             mode => {
-                let _ = write!(s, "<w:compat>{shift}<w:compatSetting w:name=\"compatibilityMode\" w:uri=\"http://schemas.microsoft.com/office/word\" w:val=\"{}\"/></w:compat>", mode.unwrap_or(15));
+                let _ = write!(s, "<w:compat>{options}<w:compatSetting w:name=\"compatibilityMode\" w:uri=\"http://schemas.microsoft.com/office/word\" w:val=\"{}\"/></w:compat>", mode.unwrap_or(15));
             }
         }
         if !self.doc.design.math.is_default() {
@@ -3404,6 +3408,12 @@ impl Writer<'_> {
             {
                 continue;
             }
+            let part = if chart_owner.is_some() {
+                book_part(name, data)
+            } else {
+                name.clone()
+            };
+            let name = &part;
             // A re-embedded object (CORE-EMBED-001) replaces its part; other parts of
             // the source stay (e.g. a SmartArt drawing part whose rendering lives here).
             let reembedded = name.starts_with("/word/embeddings/")
@@ -3608,6 +3618,15 @@ fn is_chart_child(name: &str) -> bool {
         && (name.starts_with("/word/drawings/") || name.starts_with("/word/theme/"))
 }
 
+/// The part of the workbook of a chart, kept as `name` (`.xlsx`): one with macros or a binary one
+/// has the extension of its kind, or Office does not open it.
+fn book_part(name: &str, data: &[u8]) -> String {
+    match (name.strip_suffix(".xlsx"), bo_opc::embedded_book(data)) {
+        (Some(stem), bo_opc::EmbeddedBook::Known(ext)) => format!("{stem}.{ext}"),
+        _ => name.to_owned(),
+    }
+}
+
 /// The relationships of part `name` of a chart BlueOffice writes, with the parts they lead to:
 /// those kept with it (a copied chart brings its style, colours and drawing), else the workbook
 /// (§21.2.2.63 externalData, §15.2.11 package).
@@ -3624,8 +3643,9 @@ fn chart_rels(
         .and_then(|b| bo_opc::parse_relationships(b, &kept).ok())
         .unwrap_or_default();
     let book = workbook_of(name);
-    if depth == 0 && is_chart_name(name) && media.contains_key(&book) {
+    if let Some(data) = (media.get(&book)).filter(|_| depth == 0 && is_chart_name(name)) {
         rels.retain(|r| r.id != WORKBOOK_REL_ID);
+        let book = book_part(&book, data);
         let file = book.rsplit('/').next().unwrap_or_default();
         rels.insert(
             0,

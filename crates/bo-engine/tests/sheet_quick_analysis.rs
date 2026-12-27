@@ -86,6 +86,10 @@ fn pivot_tables_are_recommended_for_a_list() {
     let mut e = book(&[&["x"]]);
     let r = exec(&mut e, &ask);
     assert_eq!(r["pivots"], json!([]));
+    // Only numbers: nothing to group by.
+    let mut e = book(&[&["a", "b"], &["1.5", "2"], &["3", "4.5"]]);
+    let r = exec(&mut e, &ask);
+    assert_eq!((&r["records"], &r["pivots"]), (&json!(2), &json!([])));
 }
 
 #[test]

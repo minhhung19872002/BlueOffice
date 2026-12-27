@@ -1079,7 +1079,8 @@ fn first_link(el: &Element, depth: usize) -> Option<(String, Option<String>)> {
     for e in el.elements() {
         if e.is(TEXT, "a") {
             if let Some(h) = e.attr(crate::ns::XLINK, "href") {
-                return Some((h.to_owned(), e.attr(OFFICE, "title").map(str::to_owned)));
+                let h = crate::package::link_from_document(h).to_owned();
+                return Some((h, e.attr(OFFICE, "title").map(str::to_owned)));
             }
         }
         if e.is(OFFICE, "annotation") {
@@ -2887,7 +2888,8 @@ fn write_cell(
 
 /// `text` in links to `href` (§6.1.8 text:a) for a cell.
 fn write_linked(out: &mut String, text: &str, href: &str, title: Option<&str>) {
-    let mut attrs = format!(r#"xlink:type="simple" xlink:href="{}""#, escape(href));
+    let href = crate::package::link_from_package(href);
+    let mut attrs = format!(r#"xlink:type="simple" xlink:href="{}""#, escape(&href));
     if let Some(t) = title {
         // §19.387 office:title
         attrs.push_str(&format!(
@@ -3126,18 +3128,8 @@ pub fn write_ods(doc: &SpreadsheetDoc) -> Result<Vec<u8>> {
         .flat_map(|s| &s.charts)
         .enumerate()
         .flat_map(|(k, c)| {
-            [
-                (
-                    format!("Object {}/", k + 1),
-                    crate::ods_chart::MIME_CHART,
-                    Vec::new(),
-                ),
-                (
-                    format!("Object {}/content.xml", k + 1),
-                    "text/xml",
-                    crate::ods_chart::chart_content_xml(c).into_bytes(),
-                ),
-            ]
+            let xml = crate::ods_chart::chart_content_xml(c);
+            crate::ods_chart::object_files(&format!("Object {}", k + 1), xml)
         })
         .map(|(p, m, d)| (p, m.to_owned(), d))
         .collect();

@@ -11,13 +11,16 @@ import {
   type SlideMediaStart,
 } from '@blueoffice/platform';
 import { Dialog, toBase64, type RibbonItem, type RibbonTab } from '@blueoffice/ui';
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { canPlay, useClipUrl } from './MediaLayer';
-import { MediaController, parseVtt } from './mediaControl';
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { canPlay, useClipUrl } from './mediaClip';
+import { MediaPosition, type MediaPlayerLink } from './mediaBar';
+import { formatClock, MediaController, parseVtt } from './mediaControl';
 import { DEFAULT_PLAYBACK } from './showMedia';
 import styles from './SlideEditor.module.css';
 import own from './mediaPlayback.module.css';
 import { TimeField } from './timeField';
+
+export { formatClock };
 
 /**
  * The "Playback" and "Video format" contextual tabs of a selected clip (SLIDE-MEDIA-001):
@@ -31,6 +34,8 @@ export const MEDIA_COMMANDS = [
   'media.play',
   'media.trim',
   'media.bookmarks',
+  'media.bookmarkAdd',
+  'media.bookmarkRemove',
   'media.captionsInsert',
   'media.captionsManage',
   'media.captionsRemove',
@@ -84,15 +89,6 @@ const STARTS = [
   ['auto', 'slideMedia.startAuto'],
   ['click', 'slideMedia.startClick'],
 ] as const;
-
-/** `m:ss.t` of a time in ms. */
-export function formatClock(ms: number): string {
-  if (!Number.isFinite(ms) || ms < 0) return '0:00.0';
-  const tenths = Math.round(ms / 100);
-  const m = Math.floor(tenths / 600);
-  const s = (tenths % 600) / 10;
-  return `${m}:${s.toFixed(1).padStart(4, '0')}`;
-}
 
 /** Seconds typed in a field, as ms (`null` when not a time). */
 export function secondsToMs(v: string): number | null {
@@ -684,7 +680,11 @@ function CaptionAddDialog({
 }
 
 /** The media tabs, their dialogs and the actions behind the `media.*` commands. */
-export function useMediaTools(host: MediaToolsHost): { tabs: RibbonTab[]; dialogs: ReactNode } {
+export function useMediaTools(host: MediaToolsHost): {
+  tabs: RibbonTab[];
+  dialogs: ReactNode;
+  link: MediaPlayerLink;
+} {
   const { t } = useTranslation();
   const { clip, engine, hub, animations } = host;
   const [open, setOpen] = useState<Open>(null);
@@ -694,6 +694,22 @@ export function useMediaTools(host: MediaToolsHost): { tabs: RibbonTab[]; dialog
     hostRef.current = host;
   });
   const pb = clip?.playback ?? DEFAULT_PLAYBACK;
+  const [position] = useState(() => new MediaPosition());
+  const [chosen, setChosen] = useState<MediaPlayerLink['mark']>(null);
+  // A bookmark removed (or undone) is no longer chosen.
+  const mark =
+    chosen && chosen.clip === clip?.id && pb.bookmarks.some((b) => b.name === chosen.name)
+      ? chosen
+      : null;
+  const link = useMemo<MediaPlayerLink>(
+    () => ({
+      position,
+      mark,
+      onMark: setChosen,
+      onMute: (id, mute) => void hostRef.current.run({ cmd: 'mediaPlayback', id, mute }),
+    }),
+    [position, mark],
+  );
   const set = (patch: Omit<Extract<SlideCommand, { cmd: 'mediaPlayback' }>, 'cmd'>) => {
     const c = hostRef.current.clip;
     if (c) void hostRef.current.run({ cmd: 'mediaPlayback', id: c.id, ...patch });
@@ -717,6 +733,23 @@ export function useMediaTools(host: MediaToolsHost): { tabs: RibbonTab[]; dialog
     },
     'media.trim': () => setOpen({ kind: 'trim' }),
     'media.bookmarks': () => setOpen({ kind: 'bookmarks' }),
+    // At the place the player under the clip stands; the new one is the chosen one.
+    'media.bookmarkAdd': () => {
+      const c = hostRef.current.clip;
+      if (!c) return;
+      const timeMs = position.of(c.id, pb.trimStartMs);
+      void hostRef.current.run({ cmd: 'mediaBookmarkAdd', id: c.id, timeMs }).then((r) => {
+        const added = r?.media
+          ?.find((m) => m.id === c.id)
+          ?.playback?.bookmarks.find((b) => b.timeMs === timeMs);
+        if (added) setChosen({ clip: c.id, name: added.name });
+      });
+    },
+    'media.bookmarkRemove': () => {
+      if (!mark) return;
+      void hostRef.current.run({ cmd: 'mediaBookmarkRemove', id: mark.clip, name: mark.name });
+      setChosen(null);
+    },
     'media.captionsManage': () => setOpen({ kind: 'captions' }),
     'media.captionsRemove': () => {
       const c = hostRef.current.clip;
@@ -765,7 +798,7 @@ export function useMediaTools(host: MediaToolsHost): { tabs: RibbonTab[]; dialog
     return () => hub.set(null);
   });
 
-  if (!clip) return { tabs: [], dialogs: null };
+  if (!clip) return { tabs: [], dialogs: null, link };
   const exec = (id: MediaCommandId) => () => actions[id]();
   const button = (
     id: MediaCommandId,
@@ -806,7 +839,7 @@ export function useMediaTools(host: MediaToolsHost): { tabs: RibbonTab[]; dialog
           {
             ...named(
               'media.play',
-              t(host.playing ? 'slideMedia.stop' : 'slideMedia.play'),
+              t(host.playing ? 'slideMedia.pause' : 'slideMedia.play'),
               'media.play',
             ),
             checked: !!host.playing,
@@ -816,7 +849,25 @@ export function useMediaTools(host: MediaToolsHost): { tabs: RibbonTab[]; dialog
       {
         id: 'mediaBookmarks',
         label: t('slideMedia.groupBookmarks'),
-        items: [named('media.bookmarks', t('slideMedia.bookmarks'), 'media.bookmarks')],
+        launcher: {
+          id: 'media.bookmarks',
+          label: t('slideMedia.bookmarks'),
+          onSelect: exec('media.bookmarks'),
+        },
+        items: [
+          {
+            ...named('media.bookmarkAdd', t('slideMedia.bookmarkNew'), 'media.bookmarks'),
+            enabled: !mark,
+          },
+          {
+            ...named(
+              'media.bookmarkRemove',
+              t('slideMedia.bookmarkDelete'),
+              'media.bookmarkRemove',
+            ),
+            enabled: !!mark,
+          },
+        ],
       },
       {
         id: 'mediaEditing',
@@ -1016,5 +1067,5 @@ export function useMediaTools(host: MediaToolsHost): { tabs: RibbonTab[]; dialog
       )}
     </>
   );
-  return { tabs: [playback, format], dialogs };
+  return { tabs: [playback, format], dialogs, link };
 }

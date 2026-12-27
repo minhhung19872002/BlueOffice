@@ -13,6 +13,7 @@ import type {
   SlideShowInfo,
   SlideTransitionInfo,
 } from '@blueoffice/platform';
+import { filterMask } from '../src/softEdge';
 import {
   ALL_TRANSITIONS,
   advance,
@@ -1445,12 +1446,6 @@ describe('slide show playback', () => {
       [0.98, 0.5],
       [0.5, 0.98],
     ];
-    const corners: [number, number][] = [
-      [0.02, 0.02],
-      [0.98, 0.02],
-      [0.98, 0.98],
-      [0.02, 0.98],
-    ];
     const covered = (kind: string, dir: string, at: [number, number][], q = 0.25) => {
       const f = transitionPlan(info(kind, dir)).incoming ?? [];
       const read = (v: unknown) => (String(v).match(/-?[\d.]+(?=%)/g) ?? []).map((n) => +n / 100);
@@ -1470,20 +1465,6 @@ describe('slide show playback', () => {
       };
       return at.map(inside).join('');
     };
-    for (const [dir, want] of [
-      ['l', '0010'],
-      ['u', '0001'],
-      ['r', '1000'],
-      ['d', '0100'],
-    ] as const)
-      expect(covered('wipe', dir, sides), `wipe ${dir}`).toBe(want);
-    for (const [dir, want] of [
-      ['lu', '0010'],
-      ['ru', '0001'],
-      ['rd', '1000'],
-      ['ld', '0100'],
-    ] as const)
-      expect(covered('strips', dir, corners), `strips ${dir}`).toBe(want);
     expect(covered('zoom', 'in', sides)).toBe('1111');
     expect(covered('zoom', 'in', [[0.5, 0.5]], 0.9)).toBe('0');
     expect(covered('zoom', 'out', [...sides, [0.5, 0.5]])).toBe('00001');
@@ -1526,9 +1507,6 @@ describe('slide show playback', () => {
       ]);
     expect(blinds[0]?.clipPath).toBe(rectsPolygon(strips(0)));
     expect(blinds.at(-1)?.clipPath).toBe(rectsPolygon(strips(1)));
-    expect(transitionPlan(info('circle', null)).incoming?.at(-1)).toEqual({
-      clipPath: 'circle(72% at 50% 50%)',
-    });
     // Random picks one effect by the seed (the slide index); dissolving is deterministic too.
     expect(transitionPlan(info('random', null), 1)).toEqual(transitionPlan(info('push', null), 1));
     expect(transitionPlan(info('dissolve', null), 4)).toEqual(
@@ -1679,26 +1657,17 @@ describe('slide show playback', () => {
       )?.transform,
     ).toBe('translate(0%, 0%) rotate(0deg) scale(1.5, 1.5)');
     // The wipe that starts from the top edge, `wipe(up)`, inside the shape box (x 0.4..0.5,
-    // y 0.4..0.5): nothing first, the whole box last.
+    // y 0.4..0.5): nothing first, the whole box last, with a soft edge.
     const wipe = playFrames(
       anim('entr', [show, { ...t, kind: 'filter', filter: 'wipe(up)', entering: true }]),
       W,
       H,
     )!;
-    expect(wipe[0]?.clipPath).toBe(rectsPolygon([[0.4, 0.4, 0.5, 0.4]]));
-    expect(wipe.at(-1)?.clipPath).toBe(rectsPolygon([[0.4, 0.4, 0.5, 0.5]]));
-    // Every filter keeps one polygon shape from frame to frame.
+    expect(wipe[0]?.mask).toBe(filterMask('wipe(up)', 0, [0.4, 0.4, 0.1, 0.1], true));
+    expect(wipe.at(-1)?.mask).toBe(filterMask('wipe(up)', 1, [0.4, 0.4, 0.1, 0.1], true));
+    // Every filter with hard edges keeps one polygon shape from frame to frame.
     for (const f of [
-      'blinds(vertical)',
       'checkerboard(down)',
-      'barn(inVertical)',
-      'box(out)',
-      'circle(in)',
-      'diamond(out)',
-      'plus(in)',
-      'wedge',
-      'wheel(4)',
-      'strips(upLeft)',
       'randombar(horizontal)',
       'dissolve',
       'slide(fromLeft)',
@@ -1831,9 +1800,9 @@ describe('slide show playback', () => {
     const push = transitionPlan(t('push', 'u'));
     expect(push.incoming?.[0]).toEqual({ transform: 'translate(0%, 100%)' });
     expect(push.outgoing?.[1]).toEqual({ transform: 'translate(0%, -100%)' });
-    expect(transitionPlan(t('wipe', 'r')).incoming?.[0]).toEqual({
-      clipPath: 'inset(0% 100% 0% 0%)',
-    });
+    expect(transitionPlan(t('wipe', 'r')).incoming?.[0]?.mask).toMatch(
+      /^linear-gradient\(to right,/,
+    );
     expect(transitionPlan(t('pull', 'l')).outgoingOnTop).toBe(true);
     expect(transitionPlan(t('cut')).duration).toBe(0);
     expect(transitionPlan({ ...t('dissolve'), known: false }).incoming).toEqual([

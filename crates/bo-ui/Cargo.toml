@@ -22,6 +22,8 @@ bo-pdfread = { path = "../bo-pdfread" }
 bo-pdf.workspace = true
 # BlueEditor signs PDFs with certificates from .p12 / .pfx files.
 bo-sign = { path = "../bo-sign", features = ["pkcs12", "http"] }
+# Recognize Text: talks to the helper program blueocr.
+bo-ocr = { path = "../bo-ocr" }
 # Text encodings of web pages (From Web Page).
 bo-encoding.workspace = true
 bo-text.workspace = true

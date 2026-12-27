@@ -496,6 +496,9 @@ fn inserted_and_deleted_rows_and_a_changed_page() {
         marks,
         [(None, None), (an, None), (None, binh), (None, None)]
     );
+    // Somebody formatted the last row; the file does not say what it was before.
+    let formatted = Vec::from_iter(rows.iter().map(|r| r.props.change.is_some()));
+    assert_eq!(formatted, [false, false, false, true]);
     // The page was turned.
     let old = section.change.as_ref().unwrap();
     assert_eq!(old.info.date.as_deref(), Some("2026-11-07T08:00:00Z"));

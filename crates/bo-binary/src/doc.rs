@@ -633,6 +633,13 @@ impl Reader {
                 look.style = self.styles.id(istd, StyleKind::Table);
             }
             look.apply(direct);
+            // sprmTPropRMark; the old values are there only when sprmTWall is.
+            let changed = sprms(direct).into_iter().rev().find(|(s, _)| *s == 0xD667);
+            if let Some(who) = changed.and_then(|(_, op)| prop_mark(op)) {
+                let mut old = RowLook::default();
+                old.apply(before_wall(direct, 0x3668).unwrap_or(direct));
+                look.format = Some((self.revision(who), Box::new(old)));
+            }
             row = Some(Box::new(look));
         }
         ParaLook {

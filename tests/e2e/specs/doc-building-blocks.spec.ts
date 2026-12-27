@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '../test';
 import { unfoldGroup } from './docRibbon';
+import { documentXml, save } from './docShapes';
 
 // DOC-BB-001: save the selection as a building block (the user's store), insert it in a
 // new document by typing its name and pressing F3 and from the gallery; a block kept in
@@ -194,7 +195,8 @@ test('Page Number: a number at the caret and one in the margin', async ({ page }
   await page.getByTestId('page-number-gallery').click();
   await page.locator('[data-place="current"]').hover();
   await page.locator('[data-design="pageX"]').click();
-  await expect(page.getByTestId('doc-a11y-mirror')).toContainText('Trang 1');
+  await expect(page.getByTestId('doc-a11y-mirror')).toContainText('Trang');
+  expect(documentXml(await save(page))).toMatch(/w:instr="\s*PAGE\b/);
   await page.getByTestId('page-number-gallery').click();
   await page.locator('[data-place="margins"]').click();
   await page.locator('[data-block="Số trang – Lề phải"]').click();

@@ -502,7 +502,9 @@ fn an_equation_alone_is_content() {
     let mut s = session(vec![para_of(vec![text("a"), math()]), para("sau")]);
     let clip = copy(&mut s, (0, 1), (0, 4));
     assert_eq!(clip.text, "x");
-    assert!(clip.html.contains(">x</span>"));
+    // For word processors, and as text for all others.
+    assert!(clip.html.contains("<m:r>"));
+    assert!(clip.html.contains("<![if !msEquation]>x<![endif]>"));
     paste(&mut s, &clip, (1, 3));
     let p = blocks(&s)[1].as_paragraph().unwrap();
     let last = p.runs.iter().flat_map(|r| &r.content).next_back();

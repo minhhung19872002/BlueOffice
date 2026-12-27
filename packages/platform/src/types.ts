@@ -1244,8 +1244,9 @@ export type EditCommand =
     }
   | { cmd: 'paste'; internal?: string; html?: string; text?: string; mode?: DocPasteMode }
   /** Query → `clip`: `internal` as RTF, or RTF (base64) of another program as `internal`, or
-   * `html` of the same copy with the pictures it only names filled in. */
-  | { cmd: 'clipForms'; internal?: string; rtf?: string; html?: string }
+   * `html` of the same copy with the pictures it only names filled in; the `document` (base64)
+   * of a copy as `internal`, whose `html` says where it ends. */
+  | { cmd: 'clipForms'; internal?: string; rtf?: string; html?: string; document?: string }
   | { cmd: 'tab'; back?: boolean }
   | { cmd: 'tableEdit'; edit: TableEdit }
   /** Move the floating picture at the selection (points from its position references). */
@@ -4444,6 +4445,8 @@ export interface ClipboardContent {
   rtf?: Uint8Array;
   /** A workbook as XML, "XML Spreadsheet" (desktop). */
   xml?: Uint8Array;
+  /** The document a word processor puts there with its copy, in a compound file (desktop). */
+  document?: Uint8Array;
   /** Formats of the apps' own ({@link CLIP_MIME}). */
   own?: ClipboardOwn[];
 }

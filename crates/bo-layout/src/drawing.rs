@@ -860,6 +860,14 @@ pub(crate) fn shape_drawing(
     ctx.textbox = saved.0;
     ctx.other_lists = saved.1;
     let st = st?;
+    // §21.1.2.1.4 spAutoFit: the box takes the height of its text, more or less than the
+    // stored one (measured, layout round 18: stale heights in both directions).
+    let resize = body.is_some_and(|b| b.auto_fit)
+        && turn == 0
+        && img.rotation == 0
+        && (st.h - inner_h).abs() > 0.5;
+    let grow = if resize { st.h - inner_h } else { 0.0 };
+    let inner_h = inner_h + grow;
     if turn != 0 {
         // The lines run down (or up) the box; the anchor places the stack across it.
         // The first column stands at the start edge even when the columns overflow the
@@ -897,9 +905,8 @@ pub(crate) fn shape_drawing(
             *layer = own_layer;
         }
     }
-    // Resize shape to fit text: the outline grows down to hold the text.
-    if body.is_some_and(|b| b.auto_fit) && turn == 0 && img.rotation == 0 && st.h > inner_h + 0.5 {
-        let grow = st.h - inner_h;
+    // The outline takes the height of the text, from its top down.
+    if resize {
         if let Some(PageItem::Shape { h: sh, paths, .. }) = out.items.first_mut() {
             *sh += grow;
             let k = (h as f32 + grow) / (h as f32).max(1.0);
@@ -978,11 +985,7 @@ pub(crate) fn shape_drawing(
     // insets; black-box: a vertical column that does not fit is cut 7.2 pt inside the
     // border); text that does not wrap in a quarter-turned shape is left as it is.
     if !no_wrap || fit_width {
-        let grown = match out.items.first() {
-            Some(PageItem::Shape { h: sh, .. }) => (*sh - h as f32).max(0.0),
-            _ => 0.0,
-        };
-        let rect = [x0, y0, inner_w, inner_h + grown];
+        let rect = [x0, y0, inner_w, inner_h];
         for l in &mut out.lines {
             // The box rectangle is in unrotated shape coordinates: lines turned with the
             // shape share them, quarter-turned columns take the rectangle back through

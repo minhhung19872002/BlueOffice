@@ -32,6 +32,13 @@ fn engine() -> SheetEngine {
 fn the_whole_dialog_is_one_step_and_survives_the_file() {
     let mut e = engine();
     let before = read(&mut e, "B2:C3");
+    // An untouched cell has the font of the Normal style, its colour too.
+    let normal = [
+        &before["fontName"],
+        &before["fontSize"],
+        &before["fontColor"],
+    ];
+    assert_eq!(json!(normal), before["normalFont"]);
     let patch = json!({
         "numFmt": "0.000", "fontName": "Arial", "fontSize": 14.0, "bold": true, "italic": true,
         "underline": "doubleAccounting", "strike": true, "vertAlign": "superscript",

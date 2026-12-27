@@ -124,6 +124,45 @@ fn linked_cells_direct_or_all() {
     );
 }
 
+/// Links to other sheets: this sheet comes first, or the sheet of the first link.
+#[test]
+fn linked_cells_of_other_sheets() {
+    let mut e = engine();
+    e.add_sheet(Some("Two")).unwrap();
+    put(&mut e, 1, &[(1, 1, "=Sheet1!C5"), (8, 5, "=Sheet1!C9")]);
+    put(
+        &mut e,
+        0,
+        &[
+            (0, 0, "=Two!B2"),
+            (1, 0, "=Two!B2+C5"),
+            (2, 0, "=Two!B2:C4+Two!F9"),
+            (4, 2, "=C9"),
+        ],
+    );
+    let mut go = |cell: &str, kind: &str, more: Value| {
+        let r = rng(cell);
+        let mut cmd = json!({ "cmd": "specialCells", "sheet": 0, "ranges": [r], "row": r["r0"],
+            "col": r["c0"], "kind": kind, "same": true });
+        for (k, v) in more.as_object().unwrap() {
+            cmd[k] = v.clone();
+        }
+        let got = run(&mut e, cmd);
+        let list: Vec<String> = got["ranges"].as_array().unwrap().iter().map(a1).collect();
+        (got["sheet"].as_u64().unwrap_or(0), list.join(","))
+    };
+    let first = json!({ "first": true });
+    assert_eq!(go("A1", "precedents", json!({})), (1, "B2".into()));
+    assert_eq!(go("A2", "precedents", json!({})), (0, "C5".into()));
+    assert_eq!(go("A2", "precedents", first.clone()), (1, "B2".into()));
+    assert_eq!(go("A3", "precedents", json!({})), (1, "B2:C4,F9".into()));
+    // An empty cell that formulas read.
+    assert_eq!(go("C9", "dependents", json!({})), (0, "C5".into()));
+    let all = json!({ "same": false });
+    assert_eq!(go("C9", "dependents", all).1, "A1:A3,C5");
+    assert_eq!(go("A2", "dependents", first), (0, String::new()));
+}
+
 #[test]
 fn copied_formulas_do_not_differ() {
     let mut e = engine();
@@ -197,6 +236,43 @@ fn find_with_wildcards_order_and_format() {
         found(&mut e, &json!({ "format": { "bold": true } })),
         ["A2"]
     );
+}
+
+/// A colour of the theme and the same digits find each other.
+#[test]
+fn formats_with_colours_of_the_theme() {
+    let mut e = sample();
+    let mut fill = |at: &str, color: &str| {
+        let patch = json!({ "fillColor": color });
+        run(
+            &mut e,
+            json!({ "cmd": "format", "sheet": 0, "range": rng(at), "patch": patch }),
+        );
+    };
+    fill("A1", "000000@5,0");
+    fill("A2", "000000@5,0.4");
+    let state = |e: &mut SheetEngine, row: u32| {
+        let v = run(
+            e,
+            json!({ "cmd": "formatState", "sheet": 0, "row": row, "col": 0 }),
+        );
+        v["fillColorText"].as_str().unwrap().to_owned()
+    };
+    let accent = state(&mut e, 0);
+    assert!(accent.ends_with("@5,0"), "{accent}");
+    let digits = accent[..6].to_owned();
+    let patch = json!({ "fillColor": digits });
+    run(
+        &mut e,
+        json!({ "cmd": "format", "sheet": 0, "range": rng("B2"), "patch": patch }),
+    );
+    for color in [&accent, &digits] {
+        let spec = json!({ "format": { "fillColor": color } });
+        assert_eq!(found(&mut e, &spec), ["A1", "B2"], "{color}");
+    }
+    let tinted = state(&mut e, 1);
+    let spec = json!({ "format": { "fillColor": tinted } });
+    assert_eq!(found(&mut e, &spec), ["A2"]);
 }
 
 #[test]

@@ -13,8 +13,8 @@ transform [1.000 0.000 0.000 1.000 96.0 108.0]
   path n=9 [0.0 4.4 669.8 83.4] fill=#7b4ba0ff
   path n=9 [0.0 4.4 669.8 83.4] stroke=#ffffffff w1.00
   transform [1.000 0.000 0.000 1.000 0.0 4.4]
-    text 19.0pt 296.7,46.0 #ffffffff "Tiếp "
-    text 19.0pt 334.1,46.0 #ffffffff "nhận"
+    text 19.0pt 296.7,45.9 #ffffffff "Tiếp "
+    text 19.0pt 334.0,45.9 #ffffffff "nhận"
   pop transform
   path n=6 [689.0 92.1 768.0 171.1] fill=#e7ecf2ff
   path n=6 [689.0 92.1 768.0 171.1] stroke=#7b4ba0ff w2.00
@@ -25,8 +25,8 @@ transform [1.000 0.000 0.000 1.000 96.0 108.0]
   path n=9 [0.0 92.1 669.8 171.1] fill=#7b4ba0ff
   path n=9 [0.0 92.1 669.8 171.1] stroke=#ffffffff w1.00
   transform [1.000 0.000 0.000 1.000 0.0 92.1]
-    text 19.0pt 315.8,46.0 #ffffffff "Xử "
-    text 19.0pt 341.1,46.0 #ffffffff "lý"
+    text 19.0pt 315.8,45.9 #ffffffff "Xử "
+    text 19.0pt 341.0,45.9 #ffffffff "lý"
   pop transform
   path n=6 [689.0 179.9 768.0 258.9] fill=#e7ecf2ff
   path n=6 [689.0 179.9 768.0 258.9] stroke=#7b4ba0ff w2.00
@@ -37,8 +37,8 @@ transform [1.000 0.000 0.000 1.000 96.0 108.0]
   path n=9 [0.0 179.9 669.8 258.9] fill=#7b4ba0ff
   path n=9 [0.0 179.9 669.8 258.9] stroke=#ffffffff w1.00
   transform [1.000 0.000 0.000 1.000 0.0 179.9]
-    text 19.0pt 296.1,46.0 #ffffffff "Phê "
-    text 19.0pt 329.7,46.0 #ffffffff "duyệt"
+    text 19.0pt 296.0,45.9 #ffffffff "Phê "
+    text 19.0pt 329.6,45.9 #ffffffff "duyệt"
   pop transform
   path n=6 [689.0 267.6 768.0 346.6] fill=#e7ecf2ff
   path n=6 [689.0 267.6 768.0 346.6] stroke=#7b4ba0ff w2.00
@@ -49,8 +49,8 @@ transform [1.000 0.000 0.000 1.000 96.0 108.0]
   path n=9 [0.0 267.6 669.8 346.6] fill=#7b4ba0ff
   path n=9 [0.0 267.6 669.8 346.6] stroke=#ffffffff w1.00
   transform [1.000 0.000 0.000 1.000 0.0 267.6]
-    text 19.0pt 292.5,46.0 #ffffffff "Trả "
-    text 19.0pt 320.2,46.0 #ffffffff "kết "
-    text 19.0pt 348.3,46.0 #ffffffff "quả"
+    text 19.0pt 292.5,45.9 #ffffffff "Trả "
+    text 19.0pt 320.2,45.9 #ffffffff "kết "
+    text 19.0pt 348.2,45.9 #ffffffff "quả"
   pop transform
 pop transform

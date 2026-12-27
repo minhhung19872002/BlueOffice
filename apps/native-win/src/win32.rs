@@ -29,7 +29,7 @@ use windows::Win32::UI::Input::Ime::{
     GCS_COMPSTR, GCS_RESULTSTR, IME_COMPOSITION_STRING,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetDoubleClickTime, GetKeyState, MapVirtualKeyW, ReleaseCapture, SetCapture,
+    GetAsyncKeyState, GetDoubleClickTime, GetKeyState, MapVirtualKeyW, ReleaseCapture, SetCapture,
     MAPVK_VSC_TO_VK_EX, VIRTUAL_KEY, VK_BACK, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE,
     VK_HOME, VK_LEFT, VK_MENU, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_TAB, VK_UP,
 };
@@ -37,16 +37,16 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     TrackMouseEvent, TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetClientRect, GetMessageTime, GetMessageW,
-    LoadCursorW, MessageBoxW, PostQuitMessage, RegisterClassExW, SetCursor, SetTimer, SetWindowPos,
-    ShowWindow, SystemParametersInfoW, TranslateMessage, CS_DBLCLKS, CW_USEDEFAULT, IDC_ARROW,
-    IDC_CROSS, IDC_IBEAM, IDC_SIZENS, IDC_SIZEWE, MB_ICONERROR, MB_OK, MSG,
-    SPI_GETWHEELSCROLLLINES, SWP_NOACTIVATE, SWP_NOZORDER, SW_SHOWMAXIMIZED,
-    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WINDOW_EX_STYLE, WM_CHAR, WM_DESTROY, WM_DPICHANGED,
-    WM_ERASEBKGND, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION, WM_IME_STARTCOMPOSITION, WM_KEYDOWN,
-    WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOVE, WM_PAINT,
-    WM_SETTINGCHANGE, WM_SIZE, WM_SYSCHAR, WM_SYSKEYDOWN, WM_TIMER, WNDCLASSEXW,
-    WS_OVERLAPPEDWINDOW,
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetClientRect, GetForegroundWindow,
+    GetMessageTime, GetMessageW, GetWindowThreadProcessId, LoadCursorW, MessageBoxW,
+    PostQuitMessage, RegisterClassExW, SetCursor, SetTimer, SetWindowPos, ShowWindow,
+    SystemParametersInfoW, TranslateMessage, CS_DBLCLKS, CW_USEDEFAULT, IDC_ARROW, IDC_CROSS,
+    IDC_IBEAM, IDC_SIZENS, IDC_SIZEWE, MB_ICONERROR, MB_OK, MSG, SPI_GETWHEELSCROLLLINES,
+    SWP_NOACTIVATE, SWP_NOZORDER, SW_SHOWMAXIMIZED, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+    WINDOW_EX_STYLE, WM_CHAR, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_IME_COMPOSITION,
+    WM_IME_ENDCOMPOSITION, WM_IME_STARTCOMPOSITION, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOVE, WM_PAINT, WM_SETTINGCHANGE, WM_SIZE,
+    WM_SYSCHAR, WM_SYSKEYDOWN, WM_TIMER, WNDCLASSEXW, WS_OVERLAPPEDWINDOW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     IsZoomed, PeekMessageW, PostMessageW, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION,
@@ -206,6 +206,18 @@ fn mods() -> Mods {
     }
 }
 
+/// Whether Esc is held down in a window of this program, also while it handles no messages: a
+/// long calculation asks.
+#[allow(dead_code)] // BlueSheet only (each window is its own binary)
+pub(crate) fn escape_held() -> bool {
+    // SAFETY: plain queries; the id is written by the call and the window only looked at.
+    unsafe {
+        let mut process = 0;
+        GetWindowThreadProcessId(GetForegroundWindow(), Some(&raw mut process));
+        process == std::process::id() && GetAsyncKeyState(i32::from(VK_ESCAPE.0)) < 0
+    }
+}
+
 /// Shift / Ctrl held with the last mouse message (its MK_SHIFT / MK_CONTROL flags, so they
 /// hold for posted messages too).
 #[allow(dead_code)] // BlueSlide only.
@@ -348,6 +360,7 @@ pub fn follow_region() {
         short_date: region_value("sShortDate"),
         long_date: region_value("sLongDate"),
         long_time: region_value("sTimeFormat"),
+        paper: region_value("iPaperSize").and_then(|v| v.trim().parse().ok()),
     });
 }
 

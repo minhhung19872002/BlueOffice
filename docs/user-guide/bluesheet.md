@@ -304,6 +304,8 @@ Mũi tên **▾** cạnh nút Σ: **Trung bình** (`AVERAGE`), **Đếm số** (
 
 - **Tuỳ chọn tính toán:** **Tự động**; **Tự động, trừ bảng dữ liệu**; **Chỉ khi yêu cầu (F9)**; **Tính trước khi
   lưu**; **Cho phép tính lặp** (cho tham chiếu vòng) với **Số lần lặp tối đa**; **Tính theo độ chính xác hiển thị**.
+- Ô tham chiếu vòng hiện 0 khi chưa bật tính lặp; thanh trạng thái ghi ô đó. Giữ `Esc` để dừng tính lặp lâu (ứng dụng
+  Windows); khi dừng trước đủ số lần lặp, thanh trạng thái ghi **Tính lặp dừng giữa chừng**.
 - **Tính ngay** (`F9`), **Tính trang tính** (`Shift+F9`), **Tính lại toàn bộ** (`Ctrl+Alt+F9`).
 
 > **Hạn chế:** ở chế độ tính thủ công, chèn hàng vẫn tính lại toàn bộ. Mũi tên truy vết bỏ qua tham chiếu gián tiếp

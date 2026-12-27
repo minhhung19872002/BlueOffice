@@ -662,6 +662,39 @@ fn what_lies_over_a_shape_is_told_and_what_is_under_it_is_not() {
     assert_eq!(c.as_array().expect("list").len(), 1);
 }
 
+/// A table is drawn in a coordinate system of its own; it hides what is under it
+/// where it stands on the slide.
+#[test]
+fn a_table_hides_the_prompt_under_it() {
+    let mut e = open();
+    let r = run(&mut e, &json!({"cmd": "addSlide"}));
+    let slide = r["slide"].as_u64().expect("slide");
+    let title = r["placeholderIds"][0].as_u64().expect("title");
+    let area = |e: &mut Engine| {
+        let r = run(
+            e,
+            &json!({"cmd": "slideCovers", "slide": slide, "ids": [title]}),
+        );
+        let d = r["slideCovers"][0]["d"].as_str().unwrap_or("").to_owned();
+        let n: Vec<f64> = d
+            .split(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-'))
+            .filter_map(|v| v.parse().ok())
+            .collect();
+        let side = |k: usize| n.iter().skip(k).step_by(2).copied().collect::<Vec<_>>();
+        let least = |v: Vec<f64>| v.into_iter().fold(f64::MAX, f64::min);
+        (least(side(0)), least(side(1)))
+    };
+    let rect = json!({"x": 120, "y": 70, "w": 300, "h": 90});
+    run(
+        &mut e,
+        &json!({"cmd": "insertTable", "rows": 3, "cols": 2, "rect": rect}),
+    );
+    let (x, y) = area(&mut e);
+    assert!((x - 120.0).abs() < 1.0 && (y - 70.0).abs() < 1.0, "{x} {y}");
+    run(&mut e, &json!({"cmd": "undo"}));
+    assert_eq!(area(&mut e), (f64::MAX, f64::MAX));
+}
+
 /// Text and language of the first text run of shape `id`.
 fn run_lang(e: &Engine, slide: usize, id: u64) -> Vec<(String, String)> {
     let mut out = Vec::new();

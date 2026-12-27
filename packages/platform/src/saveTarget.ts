@@ -49,10 +49,22 @@ export const sameType = (a: string, b: string): boolean => extension(a) === exte
  */
 export class SaveFile {
   private path: string | null = null;
+  private written: number | null = null;
+
+  /** Where the file is; null when it has no place of its own yet. */
+  get place(): string | null {
+    return this.path;
+  }
+
+  /** Bytes of the last save; null when the open document was not saved since it was opened. */
+  get size(): number | null {
+    return this.written;
+  }
 
   /** Another document is open: its file, or none (new, from a template). */
   opened(path?: string | null): void {
     this.path = path && isPath(path) ? path : null;
+    this.written = null;
   }
 
   /** `null` when the user cancelled. `notify` tells why Save has to ask after all. */
@@ -66,13 +78,16 @@ export class SaveFile {
     const path = this.path;
     if (!options.as && path && files.replaceFile && sameType(path, name)) {
       const r = await files.replaceFile(path, bytes);
-      if (r === 'saved') return { path, name: pathName(path) };
-      if (r === 'inPlace') return { path, name: pathName(path), inPlace: true };
+      if (r === 'saved' || r === 'inPlace') {
+        this.written = bytes.length;
+        return { path, name: pathName(path), ...(r === 'inPlace' && { inPlace: true }) };
+      }
       options.notify?.(r);
     }
     const saved = await files.saveFile(bytes, name, mime);
     if (!saved) return null;
     this.opened(saved);
+    this.written = bytes.length;
     return { path: saved, name: isPath(saved) ? pathName(saved) : name };
   }
 }

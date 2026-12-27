@@ -144,6 +144,9 @@ impl Engine {
         }
         let mut out = Drawn::new();
         let Some(mut pages) = pages else { return out };
+        // The colour of the page is not part of an object.
+        pages.design.background = None;
+        pages.design.background_fill = None;
         for s in &mut pages.sections {
             // Nothing but the object: the page is as large as it is.
             let p = &mut s.page;
@@ -165,7 +168,14 @@ impl Engine {
             for (n, i) in list.iter().enumerate() {
                 let (_, _, w, h) = size(i);
                 let scale = SCALE.min(MAX_SIDE / w.max(h));
-                if let Ok(png) = lone.render_png(n, scale) {
+                // What is behind an object shows through where it has no fill.
+                let png = (lone.page(n).ok())
+                    .and_then(|page| {
+                        let images = lone.image_source();
+                        bo_raster::render_layer(page, &lone.fonts, scale, &images).ok()
+                    })
+                    .and_then(|layer| layer.encode_png().ok());
+                if let Some(png) = png {
                     let d = DrawnObject {
                         png: std::sync::Arc::new(png),
                         width: bo_model::Emu::from_pt(w),
@@ -208,6 +218,17 @@ mod tests {
             // A floating one is there twice: in its box, and for browsers.
             let boxes = clip.html.matches("<v:textbox").count();
             assert_eq!(clip.html.matches("<img ").count() - boxes, n, "{name}");
+            if name == "r13-22-smartart" {
+                // Two that overlap: the lower one is seen between the boxes of the other.
+                for data in clip.html.split("<img src=\"data:image/png;base64,").skip(1) {
+                    let data = data.split('"').next().unwrap();
+                    let png = base64::engine::general_purpose::STANDARD
+                        .decode(data)
+                        .unwrap();
+                    let shown = bo_raster::decode_png_rgba(&png).unwrap();
+                    assert_eq!(shown.pixels[3], 0, "the corner");
+                }
+            }
             let r = e
                 .clip_forms(Some(&clip.internal), None, None, None)
                 .unwrap()

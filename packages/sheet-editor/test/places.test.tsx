@@ -58,6 +58,7 @@ describe('places of the sheets', () => {
   it('brings a sheet back to where it was and tells the file', async () => {
     const h = host();
     const scrollTo = vi.fn();
+    const makeRoom = vi.fn();
     const start: PlacesOptions = {
       host: h as unknown as SheetHost,
       info: null,
@@ -67,6 +68,7 @@ describe('places of the sheets', () => {
       scale: 2,
       scroller: { current: { scrollTo } as unknown as HTMLElement },
       laidOut: null,
+      makeRoom,
     };
     const { result, rerender } = renderHook((p: PlacesOptions) => usePlaces(p), {
       initialProps: start,
@@ -78,6 +80,8 @@ describe('places of the sheets', () => {
     let now: PlacesOptions = { ...start, info, sheet: 1, selection: first.selection };
     await act(async () => rerender(now));
     expect(scrollTo).not.toHaveBeenCalled();
+    // The place may be past the used cells.
+    expect(makeRoom).toHaveBeenCalledWith(1, { x: 100, y: 200 });
     now = { ...now, laidOut: 1 };
     await act(async () => rerender(now));
     expect(scrollTo).toHaveBeenCalledWith(200, 400);
@@ -103,10 +107,11 @@ describe('places of the sheets', () => {
     now = { ...now, scroll: { x: 100, y: 200 } };
     await act(async () => rerender(now));
 
-    await result.current.store();
+    await result.current.store([0, 1]);
     expect(h.exec).toHaveBeenCalledWith({
       cmd: 'setPlaces',
       active: 1,
+      group: [0, 1],
       sheets: [
         { sheet: 0, active: [0, 0], range: [0, 0, 0, 0], topLeft: [0, 0] },
         { sheet: 1, active: [6, 3], range: [4, 1, 6, 3], topLeft: [20, 2] },

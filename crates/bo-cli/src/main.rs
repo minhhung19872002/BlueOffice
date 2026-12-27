@@ -284,8 +284,14 @@ enum Cmd {
     },
     /// Write the BlueSlide corpus decks into a directory.
     SampleSlides { dir: PathBuf },
-    /// Write the built-in BlueDoc templates (.docx) and their thumbnails (.png).
-    Templates { dir: PathBuf },
+    /// Write the built-in templates of File > New: those of BlueDoc (.docx) with their
+    /// pictures (.png), or the pictures of BlueSheet's and BlueSlide's.
+    Templates {
+        dir: PathBuf,
+        /// `doc`, `sheet` or `slide`.
+        #[arg(long, default_value = "doc")]
+        app: String,
+    },
     /// Write the BlueDoc building block library (.dotx) and its index.
     Blocks { dir: PathBuf },
     /// Write the §5 benchmark document: about N A4 pages of text with inline pictures.
@@ -648,6 +654,18 @@ fn deck_export(
     Ok(Some((engine.export_slides(&opts)?, ext.to_owned())))
 }
 
+/// A workbook engine on the local clock: `NOW()` and `TODAY()` give the local time.
+fn sheet_engine() -> bo_engine::SheetEngine {
+    local_clock(bo_engine::SheetEngine::new())
+}
+
+fn local_clock(mut e: bo_engine::SheetEngine) -> bo_engine::SheetEngine {
+    let now = chrono::Local::now();
+    let ms = now.timestamp_millis() + i64::from(now.offset().local_minus_utc()) * 1000;
+    e.set_now_ms(u64::try_from(ms).unwrap_or(0));
+    e
+}
+
 /// A document engine with the bundled fonts; `BLUEOFFICE_SYSTEM_FONTS=1` also gives it the
 /// installed OS fonts, as the desktop apps lay documents out (default: bundled fonts only,
 /// deterministic output).
@@ -717,7 +735,7 @@ fn run(cli: Cli) -> R {
                 .any(|e| lower.ends_with(e))
             {
                 // Spreadsheets: printed pages (page setup, print area/titles).
-                let mut sheet = bo_engine::SheetEngine::with_bundled_fonts();
+                let mut sheet = local_clock(bo_engine::SheetEngine::with_bundled_fonts());
                 sheet.open(&std::fs::read(&input)?, &lower)?;
                 let count = sheet.print_page_count()?;
                 let pages: Vec<usize> = match page {
@@ -954,7 +972,7 @@ fn run(cli: Cli) -> R {
                     println!("slides: {}", engine.open_pptx(&b, "deck.pptx")?.page_count);
                 }
                 convert::Loaded::Xlsx(b) => {
-                    let mut engine = bo_engine::SheetEngine::new();
+                    let mut engine = sheet_engine();
                     for s in engine.open(&b, "book.xlsx")?.sheets {
                         println!("sheet: {}", s.name);
                     }
@@ -1166,8 +1184,8 @@ fn run(cli: Cli) -> R {
                 println!("{}", path.display());
             }
         }
-        Cmd::Templates { dir } => {
-            for (name, bytes) in templates::files()? {
+        Cmd::Templates { dir, app } => {
+            for (name, bytes) in templates::files_of(&app)? {
                 let path = dir.join(name);
                 write_file(&path, &bytes)?;
                 println!("{}", path.display());
@@ -1345,7 +1363,7 @@ fn run_convert(
     let web_in = matches!(facts.format, "html" | "mht");
     let loaded = match loaded {
         Loaded::Document { .. } if web_in && matches!(to, "xlsx" | "csv" | "ods") => {
-            let mut engine = bo_engine::SheetEngine::new();
+            let mut engine = sheet_engine();
             engine.open(&bytes, &name)?;
             Loaded::Xlsx(engine.save("xlsx", 0)?)
         }
@@ -1360,7 +1378,7 @@ fn run_convert(
     let data: Vec<u8> = match (loaded, to) {
         (Loaded::Document { doc, .. }, "pdf") => {
             let mut engine = doc_engine();
-            engine.load(doc, &name)?;
+            engine.load_file(doc, &name)?;
             // Like a print, the export refreshes SEQ, REF, PAGEREF… (not tables of
             // contents), as the reference word processor's PDF export does.
             engine.command(bo_engine::Command::UpdateFields {
@@ -1386,12 +1404,12 @@ fn run_convert(
             engine.print_pdf_json(job.as_deref().unwrap_or("{}"))?
         }
         (Loaded::Xlsx(b), "pdf") if job.is_some() => {
-            let mut engine = bo_engine::SheetEngine::with_bundled_fonts();
+            let mut engine = local_clock(bo_engine::SheetEngine::with_bundled_fonts());
             engine.open(&b, &name)?;
             engine.print_pdf_json(job.as_deref().unwrap_or("{}"))?
         }
         (Loaded::Workbook(_) | Loaded::Spreadsheet(_), "pdf") if job.is_some() => {
-            let mut engine = bo_engine::SheetEngine::with_bundled_fonts();
+            let mut engine = local_clock(bo_engine::SheetEngine::with_bundled_fonts());
             engine.open(&bytes, &name)?;
             engine.print_pdf_json(job.as_deref().unwrap_or("{}"))?
         }
@@ -1402,9 +1420,17 @@ fn run_convert(
             }
             docx
         }
-        (Loaded::Document { doc, .. }, "odt") => bo_odf::write_odt(&doc)?,
-        (Loaded::Document { doc, .. }, "html") => bo_html::write_html(&doc, title).into_bytes(),
-        (Loaded::Document { doc, .. }, "mht") => bo_html::write_mht(&doc, title),
+        // Charts, SmartArt and ink, which these formats do not know, as pictures.
+        (Loaded::Document { doc, .. }, "odt" | "html" | "mht") => {
+            let mut engine = doc_engine();
+            engine.load(doc, &name)?;
+            let doc = &*engine.document_with_pictures()?;
+            match to {
+                "odt" => engine.export_as("odt")?,
+                "html" => bo_html::write_html(doc, title).into_bytes(),
+                _ => bo_html::write_mht(doc, title),
+            }
+        }
         (Loaded::Document { doc, .. }, "txt") => doc.plain_text().into_bytes(),
         (Loaded::Workbook(wb), "csv") => {
             let s = wb
@@ -1444,7 +1470,7 @@ fn run_convert(
             sheet_convert(&b, &with_xlsx_ext(&name), to, sheet, pdf)?
         }
         (Loaded::Xlsx(b), "ods") => {
-            let mut engine = bo_engine::SheetEngine::new();
+            let mut engine = sheet_engine();
             engine.open(&b, &name)?;
             let wb = engine.workbook().ok_or("no workbook")?;
             bo_odf::write_ods(&convert::model_to_ods(wb))?
@@ -1627,7 +1653,7 @@ fn inspect_json(
             v["slides"] = engine.open_pptx(&b, "deck.pptx")?.page_count.into();
         }
         convert::Loaded::Xlsx(b) => {
-            let mut engine = bo_engine::SheetEngine::new();
+            let mut engine = sheet_engine();
             v["kind"] = "spreadsheet".into();
             v["sheets"] = sheets(
                 engine
@@ -1682,7 +1708,7 @@ fn big_sheet() -> Result<Vec<u8>, Box<dyn std::error::Error>> {
             (r.wrapping_mul(2_654_435_761) ^ c.wrapping_mul(40_503)).wrapping_mul(2_246_822_519);
         h % 1000
     };
-    let mut e = bo_engine::SheetEngine::new();
+    let mut e = sheet_engine();
     e.new_workbook("bench.xlsx")?;
     let mut cells = Vec::with_capacity(1_000_000);
     for r in 0..ROWS {
@@ -1718,9 +1744,9 @@ fn big_sheet() -> Result<Vec<u8>, Box<dyn std::error::Error>> {
 /// read by the VLOOKUP table (10 000 dependents) and one cell of a row.
 fn bench_sheet(bytes: &[u8], name: &str, iterations: u32) -> R {
     let mut opens = Vec::new();
-    let mut e = bo_engine::SheetEngine::new();
+    let mut e = sheet_engine();
     for _ in 0..iterations.max(1) {
-        let mut fresh = bo_engine::SheetEngine::new();
+        let mut fresh = sheet_engine();
         let t = Instant::now();
         fresh.open(bytes, name)?;
         opens.push(t.elapsed());
@@ -1796,7 +1822,7 @@ fn sheet_convert(
     sheet: usize,
     pdf: bo_pdf::ExportChoices,
 ) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
-    let mut engine = bo_engine::SheetEngine::with_bundled_fonts();
+    let mut engine = local_clock(bo_engine::SheetEngine::with_bundled_fonts());
     engine.open(bytes, name)?;
     Ok(match to {
         "pdf" if pdf == bo_pdf::ExportChoices::default() => engine.export_pdf()?,

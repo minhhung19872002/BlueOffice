@@ -45,6 +45,14 @@ const TEXT_END = [
   'review.newComment',
 ] as const;
 
+/** What the menu of any text has first after the clipboard on a field. */
+export const DOC_FIELD_LINES = [
+  'references.updateFields',
+  'fields.edit',
+  'fields.toggleOne',
+  '-',
+] as const;
+
 /** Entries of a BlueDoc menu that open a menu of these commands. */
 export const DOC_SUBMENUS: Readonly<Record<string, MenuSpec>> = {
   'menu.tableInsert': [
@@ -99,6 +107,7 @@ export const DOC_MENUS: Record<DocMenuContext, MenuSpec> = {
     'edit.pasteSpecial',
     '-',
     'references.updateFields',
+    'fields.edit',
     'fields.toggleOne',
     '-',
     ...FONT_PARAGRAPH,
@@ -171,6 +180,11 @@ export const DOC_MENUS: Record<DocMenuContext, MenuSpec> = {
     'menu.front',
     'menu.back',
     '-',
+    'insert.link',
+    'insert.openLink',
+    'insert.removeLink',
+    'shape.savePicture',
+    '-',
     'references.insertCaption',
     'menu.wrap',
     'picture.altText',
@@ -193,11 +207,18 @@ export const DOC_MENUS: Record<DocMenuContext, MenuSpec> = {
     'menu.front',
     'menu.back',
     '-',
+    'insert.link',
+    'insert.openLink',
+    'insert.removeLink',
+    'shape.savePicture',
+    '-',
     'references.insertCaption',
     'menu.wrap',
     'picture.altText',
     '-',
+    'shape.setDefault',
     'picture.sizeDialog',
+    'shape.formatPane',
     '-',
     'review.newComment',
   ],
@@ -287,11 +308,15 @@ export const SHEET_MENUS: Record<SheetMenuContext, MenuSpec> = {
     'sheet.delete',
     'sheet.rename',
     'sheet.moveCopy',
+    'sheet.viewCode',
     'review.protectSheet',
     'sheet.tabColor',
     '-',
     'sheet.hide',
     'sheet.unhide',
+    '-',
+    'sheet.selectAll',
+    'sheet.ungroup',
   ],
   chart: [
     'chart.edit',
@@ -306,6 +331,7 @@ export const SHEET_MENUS: Record<SheetMenuContext, MenuSpec> = {
     ...CLIPBOARD,
     '-',
     'shape.editText',
+    'equation.edit',
     '-',
     'arrange.group',
     'arrange.ungroup',
@@ -498,6 +524,7 @@ export function ribbonMenuLookup(tabs: readonly RibbonTab[], fallback?: MenuLook
         byId.set(item.id, {
           id: item.id,
           label: item.label,
+          iconName: item.iconName,
           shortcut: item.shortcut,
           enabled: item.enabled !== false,
           checked: item.checked,

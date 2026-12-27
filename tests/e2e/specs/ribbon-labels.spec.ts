@@ -1165,6 +1165,7 @@ test('Recover unsaved documents opens the autosaved copy', async ({ page, contex
   const recover = async () => {
     await page.getByTestId('file-tab').click();
     await page.locator('[data-testid="backstage"] [data-section="info"]').click();
+    await page.getByTestId('info-manage').click();
     await page.locator('[data-testid="backstage"] [data-command="file.recoverUnsaved"]').click();
   };
   await recover();
@@ -1322,7 +1323,7 @@ test('Border painter paints the cells it reaches', async ({ page }) => {
   const canvas = page.locator('canvas').first();
   const shot = () => canvas.screenshot();
   const painter = page.locator('[data-command="table.borderPainter"]').first();
-  await painter.click();
+  // The pen chosen is put to use at once.
   await expect(painter).toHaveAttribute('aria-pressed', 'true');
   const before = await shot();
   await page.keyboard.press('Tab');
@@ -1335,6 +1336,25 @@ test('Border painter paints the cells it reaches', async ({ page }) => {
   await page.keyboard.press('Tab');
   await page.waitForTimeout(500);
   expect((await shot()).equals(still)).toBe(true);
+
+  // A click on a line draws that line only, and the sampler takes the pen of a line clicked.
+  // The line is where the text of the next row begins.
+  const caret = page.getByTestId('caret');
+  const first = (await caret.boundingBox())!;
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(async () => (await caret.boundingBox())!.y).toBeGreaterThan(first.y);
+  const at = { x: first.x + 40, y: (await caret.boundingBox())!.y - 1 };
+  await page.getByTestId('table-pen-size').click();
+  await page.getByTestId('table-pen-size-panel').locator('[data-choice="24"]').click();
+  await page.mouse.click(at.x, at.y);
+  await expect.poll(async () => (await shot()).equals(still)).toBe(false);
+  await page.getByTestId('table-pen-size').click();
+  await page.getByTestId('table-pen-size-panel').locator('[data-choice="4"]').click();
+  await page.locator('[data-menu="table.borderStyles"]').first().click();
+  await page.getByRole('menuitem', { name: 'Border Sampler' }).click();
+  await page.mouse.click(at.x, at.y);
+  await expect(page.getByTestId('table-pen-size')).toHaveAccessibleName(/3 pt/);
+  await expect(painter).toHaveAttribute('aria-pressed', 'true');
 });
 
 // Borders and Shading › Page Border: the section's page borders from the same dialog; the

@@ -9,10 +9,14 @@ import type { PictureCommand } from './picture';
 import type { SparklineCommand } from './sparkline';
 import type { TableCommand } from './sheetTable';
 import type {
+  EquationInfo,
+  EquationTemplate,
   GlyphOutline,
+  MathSection,
   PageDisplayList,
   SheetPeer,
   SlideCommand,
+  SlideMathState,
   SlideSmartArtColors,
   SlideSmartArtItem,
   SlideSmartArtLayout,
@@ -149,6 +153,8 @@ export interface WorkbookInfo {
   vbaSignatureDropped?: boolean;
   /** Number of links to other workbooks (absent: none). */
   links?: number;
+  /** Number of defined names people see (absent: none). */
+  names?: number;
   /** Number of cells with a comment thread in the workbook (absent: none). */
   threads?: number;
   /** There is an edit to undo / an undone one to redo (absent: not known). */
@@ -188,6 +194,8 @@ export interface RangeStats {
   /** Smallest / largest number (`null` without numbers; absent from older engines). */
   min?: number | null;
   max?: number | null;
+  /** The figures in the number format of the active cell (when it was named). */
+  texts?: { sum?: string; average?: string; min?: string; max?: string };
 }
 
 /** Result of the `flashFill` command. */
@@ -1093,6 +1101,10 @@ export interface SheetDrawing {
   turns?: boolean;
   /** A shape that may have text. */
   takesText?: boolean;
+  /** A shape with an equation: a double click edits it. */
+  equation?: boolean;
+  /** Hand drawing. */
+  ink?: boolean;
   /** Sizing from a corner keeps the proportions. */
   lockAspect?: boolean;
   /** Box on the drawn grid in points, when a view was given (`null`: not on it). */
@@ -1109,6 +1121,39 @@ export type SheetObjects = {
 /** Where `alignShapes` puts objects. */
 export type SheetShapeAlign =
   'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom' | 'distributeH' | 'distributeV';
+
+/** Equations of a shape (`equation`): `null` is one the linear format cannot hold. */
+/** The caret in an equation as the engine takes it back. */
+export interface MathCaret {
+  /** Which equation of the object. */
+  index: number;
+  path: [number, number][];
+  offset: number;
+  selected?: boolean;
+  text?: boolean | null;
+}
+
+/** Answer of `shapeMath`. */
+export interface SheetMathResult {
+  /** Points of the sheet; `null` when the caret is in no equation. */
+  math: SlideMathState | null;
+  /** The object `[x, y, width, height]`, points of the sheet. */
+  frame: [number, number, number, number];
+  caret: MathCaret | null;
+  changed: boolean;
+  /** It typed or took back one character. */
+  typed: boolean;
+  /** The equation was empty and its object went. */
+  gone: boolean;
+  /** `mathUnsupported`: markup the caret cannot go into. */
+  error?: string | null;
+  structures?: MathSection[] | null;
+}
+
+export interface SheetEquations {
+  items: (EquationInfo | null)[];
+  templates: EquationTemplate[];
+}
 
 /** Text of a shape and how it is drawn (`shapeText`); points. */
 export interface SheetShapeText {
@@ -1155,6 +1200,8 @@ export type SheetCommand =
   /** Workbook views (SHEET-VIEW-001). */
   | import('./sheetViews').SheetViewCommand
   | import('./sheetLooks').SheetLookCommand
+  /** Hand drawing over the cells (CORE-INK-001). */
+  | import('./sheetInk').SheetInkCommand
   | { cmd: 'presets' }
   /** File › Info document properties (CORE-UI-002) → `DocProperties`. */
   | import('./docProperties').DocPropertiesCommand
@@ -1246,7 +1293,15 @@ export type SheetCommand =
     }
   /** Row height in points or column width in characters → `{ size }`. */
   | { cmd: 'sizeOf'; sheet: number; rows: boolean; index: number }
-  | { cmd: 'autofit'; sheet: number; rows: boolean; first: number; last: number }
+  | {
+      cmd: 'autofit';
+      sheet: number;
+      rows: boolean;
+      first: number;
+      last: number;
+      /** Columns: only the cells of these rows (first, last) count. */
+      within?: [number, number];
+    }
   | { cmd: 'hide'; sheet: number; rows: boolean; first: number; last: number; hidden: boolean }
   | { cmd: 'freeze'; sheet: number; rows: number; cols: number }
   | { cmd: 'merge'; sheet: number; range: SheetRange; across?: boolean; center?: boolean }
@@ -1313,6 +1368,18 @@ export type SheetCommand =
       left?: boolean;
       bottom?: boolean;
       right?: boolean;
+    }
+  /** References of `range` (one cell: the sheet) become names → `{ changed }`. */
+  | {
+      cmd: 'applyNames';
+      sheet: number;
+      range?: SheetRange | null;
+      names: { name: string; scope: number | null }[];
+      ignoreAbsolute?: boolean;
+      useRowColumn?: boolean;
+      omitColumn?: boolean;
+      omitRow?: boolean;
+      columnFirst?: boolean;
     }
   | { cmd: 'toggleFilter'; sheet: number; range: SheetRange }
   /** `row`: a header or data row of a table with filter buttons filters that table (§18.5.1.2 table/autoFilter). */
@@ -1465,6 +1532,8 @@ export type SheetCommand =
       cells: [number, number, string][];
       validate?: boolean;
       pasted?: boolean;
+      /** The text of the cell was opened and changed (F2): its parts keep their fonts. */
+      edited?: boolean;
     }
   /** Review › Workbook Statistics → `SheetStats`. */
   | { cmd: 'workbookStats'; sheet: number }
@@ -1559,6 +1628,41 @@ export type SheetCommand =
   | { cmd: 'pasteShapes'; sheet: number; data: string; at?: [number, number] }
   /** Copies beside the objects, or `by` points away (answer: `SheetObjects`). */
   | ({ cmd: 'duplicateShapes'; sheet: number; by?: [number, number] } & SheetObjects)
+  /** Answer: `SheetEquations`; without `index` the ready-made ones only. */
+  | { cmd: 'equation'; sheet: number; index?: number }
+  /** A text box with an equation at the corner of a cell: `{ index }`. */
+  | {
+      cmd: 'insertEquation';
+      sheet: number;
+      cell: [number, number];
+      text: string;
+      latex?: boolean;
+      /** An empty one, then typed in place. */
+      blank?: boolean;
+      /** Name without its number. */
+      name: string;
+    }
+  /** A command of the caret in an equation of an object; answer: `SheetMathResult`. */
+  | {
+      cmd: 'shapeMath';
+      sheet: number;
+      index: number;
+      /** `mathEnter` counts `at` from the corner of the object. */
+      command: SlideCommand;
+      caret?: MathCaret;
+      latex?: boolean;
+      /** One undo step with the command before it. */
+      join?: boolean;
+    }
+  | {
+      cmd: 'setEquation';
+      sheet: number;
+      index: number;
+      /** Place among the equations of the shape. */
+      item?: number;
+      text: string;
+      latex?: boolean;
+    }
   /** Answer: `SheetShapeText`, `null` for an object without text. */
   | { cmd: 'shapeText'; sheet: number; index: number }
   | { cmd: 'setShapeText'; sheet: number; index: number; text: string }
@@ -1818,13 +1922,23 @@ export type SheetCommand =
   | { cmd: 'moveSheet'; from: number; to: number }
   /** Copy of a sheet at `to` (the end when left out) → `{ sheet }`. */
   | { cmd: 'copySheet'; sheet: number; to?: number }
+  /** Several sheets, or copies of them, before `before`; answer: `{ sheets }`, their places. */
+  | { cmd: 'arrangeSheets'; sheets: number[]; before: number; copy?: boolean }
   | { cmd: 'setTabColor'; sheet: number; color?: string | null }
   | { cmd: 'setSheetHidden'; sheet: number; hidden: boolean }
   | { cmd: 'batch'; cmds: SheetCommand[] }
   /** Undo history length → `{ history }`; join the steps after `since` into one (BlueScript, CORE-SCRIPT-001). */
+  /** A workbook of File › New in the language `lang`, made on day `today` (serial) → `{ file }` (base64). */
+  | { cmd: 'template'; id: string; lang: string; today: number }
   | { cmd: 'historyLen' }
   | { cmd: 'mergeHistory'; since: number }
-  | { cmd: 'rangeStats'; sheet: number; ranges: SheetRange[] }
+  | {
+      cmd: 'rangeStats';
+      sheet: number;
+      ranges: SheetRange[];
+      /** Row and column of the active cell: asks for `texts` in its number format. */
+      active?: [number, number];
+    }
   /**
    * Flash Fill: learn a pattern from the filled cells of column `col` (the other columns of
    * the block around the cell are the sources) and fill its empty cells below the examples; or
@@ -2487,6 +2601,10 @@ export type SheetSmartArtCommand =
       /** Draw this outline instead of sample nodes (live preview of a layout). */
       items?: SlideSmartArtItem[];
       rtl?: boolean;
+      /** Only this layout. */
+      layout?: SlideSmartArtLayout;
+      /** This layout in every colouring or look: `layout` of an answer is its name then. */
+      of?: 'colors' | 'styles';
     };
 
 /** A SmartArt diagram of a sheet (result of `smartArtInfo`). */

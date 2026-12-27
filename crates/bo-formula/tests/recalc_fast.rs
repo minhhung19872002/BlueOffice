@@ -2,7 +2,7 @@
 //! programs (`simple.rs`), the cached evaluation order of a repeated edit, the column
 //! cell store.
 
-use bo_formula::{ErrorKind, Value, Workbook};
+use bo_formula::{CellId, ErrorKind, Value, Workbook};
 
 fn num(n: f64) -> Value {
     Value::Number(n)
@@ -244,6 +244,6 @@ fn many_readers_of_one_range() {
     // Without the circle.
     wb.set_value(0, 6, 0, 0.0);
     wb.recalculate();
-    assert!(wb.circular_references().is_empty());
+    assert_eq!(wb.circular_references(), [] as [CellId; 0]);
     assert_eq!(wb.value(0, 0, 1), num(all * 4.0));
 }

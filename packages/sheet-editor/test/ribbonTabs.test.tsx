@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { createI18n } from '@blueoffice/i18n';
+import { INITIAL_DRAW } from '@blueoffice/editor';
 import { hasIcon, type RibbonItem } from '@blueoffice/ui';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FUNCTION_CATEGORIES, recentFunctions, rememberFunction } from '../src/functionCategories';
 import {
@@ -9,6 +11,7 @@ import {
   sheetRibbonTabs,
   type TabContext,
 } from '../src/ribbonTabs';
+import { functionsOf } from '../src/functionMenu';
 import { SHEET_LESSONS } from '../src/lessons';
 import { CHART_TYPES } from '../src/dialogs';
 
@@ -27,6 +30,7 @@ function tabs(patch: Partial<TabContext> = {}, language: 'en-US' | 'vi-VN' = 'en
     sheetProtected: false,
     hasNote: false,
     structureLocked: false,
+    hasNames: true,
     frozen: false,
     windows: { title: 'Book1.xlsx', peers: [], switchTo: () => undefined },
     view: { gridlines: true, headings: true },
@@ -37,6 +41,10 @@ function tabs(patch: Partial<TabContext> = {}, language: 'en-US' | 'vi-VN' = 'en
     goToCell: () => undefined,
     shapes: { id: 'insert.shapes', label: 'Shapes', onSelect: () => undefined },
     wordArt: { id: 'insert.wordArtMenu', label: 'WordArt', icon: 'A', onSelect: () => undefined },
+    draw: INITIAL_DRAW,
+    inkHidden: false,
+    capture: true,
+    equation: (button) => button,
     ...patch,
   });
 }
@@ -57,7 +65,8 @@ describe('ribbon tabs after Home', () => {
         .groups[group]!.items.map((i) => i.id);
     expect(ids('review', 4)).toEqual(['review.newNote', 'review.showNote', 'review.showAllNotes']);
     expect(ids('review', 5)).toContain('review.unshareWorkbook');
-    expect(ids('review', 6)).toEqual(['review.readAloud', 'edit.dictate']);
+    expect(ids('review', 6)).toEqual(['review.hideInk']);
+    expect(ids('review', 7)).toEqual(['review.readAloud', 'edit.dictate']);
     expect(ids('data', 1)).toEqual([
       'data.refreshAll',
       'data.queries',
@@ -86,6 +95,7 @@ describe('ribbon tabs after Home', () => {
   it('come in the order of the desktop spreadsheet', () => {
     expect(tabs().map((x) => x.label)).toEqual([
       'Insert',
+      'Draw',
       'Page Layout',
       'Formulas',
       'Data',
@@ -250,6 +260,35 @@ describe('ribbon tabs after Home', () => {
   });
 });
 
+describe('menus found beside the reference', () => {
+  const labels = (id: string) => find(id).menu!.map((i) => i.label);
+  it('has Apply Names, the refresh of one query and the paper sizes', () => {
+    expect(labels('formulas.defineName')).toEqual(['Define Name', 'Apply Names…']);
+    expect(labels('data.refreshAll')).toContain('Refresh This Query');
+    expect(labels('page.size').at(-1)).toBe('More Paper Sizes…');
+    expect(labels('page.printArea')).toContain('Add to Print Area');
+    expect(labels('review.checkDocument')).toEqual([
+      'Check Accessibility',
+      'Alt Text',
+      'Unmerge Cells',
+    ]);
+  });
+  it('Use in Formula needs a name', () => {
+    expect(find('formulas.useInFormula').enabled).toBe(true);
+    expect(find('formulas.useInFormula', { hasNames: false }).enabled).toBe(false);
+  });
+  it('More Functions opens the other categories with all their functions', () => {
+    const insertFunction = vi.fn();
+    const close = vi.fn();
+    render(<>{find('formula.catMore', { insertFunction }).menuContent!(close)}</>);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Statistical' }));
+    expect(functionsOf('stat').length).toBeGreaterThan(90);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'STDEV.S' }));
+    expect(insertFunction).toHaveBeenCalledWith('STDEV.S');
+    expect(close).toHaveBeenCalled();
+  });
+});
+
 describe('accounting formats', () => {
   it('put the symbol where the currency writes it', () => {
     expect(accountingCode('Usd')).toBe(
@@ -277,5 +316,16 @@ describe('recently used functions', () => {
     expect(recentFunctions()[0]).toBe('SUM');
     localStorage.setItem('blueoffice.sheet.recentFunctions', '["=HACK(",3]');
     expect(recentFunctions()[0]).toBe('SUM');
+  });
+});
+
+describe('Insert', () => {
+  const ids = (patch?: Partial<TabContext>) =>
+    tabs(patch)
+      .find((x) => x.id === 'insert')!
+      .groups.flatMap((g) => g.items.map((i) => i.id));
+  it('has equations, and pictures of the screen only where it can be captured', () => {
+    expect(ids()).toEqual(expect.arrayContaining(['insert.equation', 'insert.screenshot']));
+    expect(ids({ capture: false })).not.toContain('insert.screenshot');
   });
 });

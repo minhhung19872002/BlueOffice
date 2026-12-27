@@ -28,9 +28,9 @@ test('BlueSheet: a table slicer filters the table rows', async ({ page }) => {
   ];
   for (const [i, [a, b]] of rows.entries()) {
     await goTo(page, `A${i + 1}`);
-    await page.keyboard.type(a);
+    await page.keyboard.type(a!);
     await page.keyboard.press('Tab');
-    await page.keyboard.type(b);
+    await page.keyboard.type(b!);
     await page.keyboard.press('Enter');
   }
   // Visible total of the numbers (SUBTOTAL 109 skips hidden rows).

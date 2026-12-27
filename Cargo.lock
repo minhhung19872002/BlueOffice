@@ -532,6 +532,7 @@ name = "bo-binary"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "bo-crypto",
  "bo-encoding",
  "bo-model",
  "bo-opc",
@@ -568,6 +569,7 @@ dependencies = [
  "bo-sign",
  "bo-tabular",
  "bo-xlsx",
+ "chrono",
  "clap",
  "png",
  "quick-xml",
@@ -626,6 +628,7 @@ dependencies = [
  "bo-savefile",
  "bo-sign",
  "bo-winchrome",
+ "chrono",
  "rand 0.8.8",
  "serde",
  "serde_json",
@@ -793,6 +796,7 @@ dependencies = [
  "bo-docx",
  "bo-encoding",
  "bo-formula",
+ "bo-math",
  "bo-model",
  "bo-sheet",
  "png",
@@ -871,12 +875,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "bo-ocr"
+version = "0.1.0"
+dependencies = [
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "bo-odf"
 version = "0.1.0"
 dependencies = [
  "bo-docx",
+ "bo-drawingml",
  "bo-engine",
  "bo-layout",
+ "bo-math",
  "bo-model",
  "bo-pptx",
  "bo-sheet",
@@ -1033,6 +1046,7 @@ version = "0.1.0"
 name = "bo-sheet"
 version = "0.1.0"
 dependencies = [
+ "bo-drawingml",
  "bo-formula",
  "bo-model",
  "bo-opc",
@@ -1104,6 +1118,7 @@ version = "0.1.0"
 dependencies = [
  "rustybuzz",
  "serde",
+ "skrifa",
  "ttf-parser",
  "unicode-normalization",
  "unicode-segmentation",
@@ -1121,6 +1136,7 @@ dependencies = [
  "bo-formula",
  "bo-layout",
  "bo-model",
+ "bo-ocr",
  "bo-opc",
  "bo-pdf",
  "bo-pdfread",
@@ -1168,7 +1184,9 @@ dependencies = [
 name = "bo-xlsx"
 version = "0.1.0"
 dependencies = [
+ "bo-drawingml",
  "bo-formula",
+ "bo-math",
  "bo-model",
  "bo-opc",
  "bo-sheet",

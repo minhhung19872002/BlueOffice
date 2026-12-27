@@ -215,7 +215,8 @@ pub enum Command {
         fg: Rgba,
         /// Fill colour.
         bg: Rgba,
-        /// Drawn on paper too (§20.1.8.47 pattFill of slides), in pixels of [`PAPER_PIXEL`].
+        /// §20.1.8.47 pattFill of slides: drawn on paper too, and everywhere in pixels of
+        /// [`PAPER_PIXEL`] from the page origin (measured: the pattern grows with the slide).
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         paper: bool,
     },
@@ -274,6 +275,39 @@ pub enum BlendMode {
     Color,
     /// `Luminosity`.
     Luminosity,
+}
+
+/// The outline `segs` of ink in `color`: `opacity` as plain paint, or, for a highlighter,
+/// `multiply` as its opacity when its colour multiplies with what is below.
+pub fn push_ink(
+    out: &mut Vec<Command>,
+    segs: Vec<PathSeg>,
+    color: [u8; 3],
+    opacity: f64,
+    multiply: Option<f64>,
+) {
+    let a = (multiply.unwrap_or(opacity).clamp(0.0, 1.0) * 255.0).round() as u8;
+    let path = Command::Path {
+        segs,
+        fill: Some(Paint::Solid {
+            color: Rgba(color[0], color[1], color[2], a),
+        }),
+        stroke: None,
+    };
+    if multiply.is_none() {
+        out.push(path);
+        return;
+    }
+    out.extend([
+        Command::PushGroup {
+            blend: Some(BlendMode::Multiply),
+            mask: None,
+            knockout: false,
+            isolated: false,
+        },
+        path,
+        Command::PopGroup,
+    ]);
 }
 
 impl BlendMode {

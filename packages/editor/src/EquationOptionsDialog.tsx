@@ -8,17 +8,45 @@ import own from './EquationOptionsDialog.module.css';
 
 type Run = (cmd: EditCommand) => Promise<EditResult | null>;
 
+const DEFAULTS_KEY = 'bo.doc.mathDefaults';
+
+/** Equation settings of new documents (Equation Options › Set As Default). */
+export interface MathDefaults {
+  settings: MathSettings;
+  autoBuild: boolean;
+}
+
+export function loadMathDefaults(): MathDefaults | null {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(DEFAULTS_KEY) ?? 'null');
+    return v && typeof v === 'object' && 'settings' in v ? (v as MathDefaults) : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveMathDefaults(v: MathDefaults): void {
+  try {
+    localStorage.setItem(DEFAULTS_KEY, JSON.stringify(v));
+  } catch {
+    // Storage unavailable (private mode): only this document gets the settings.
+  }
+}
+
 /** Equation Options (launcher of Conversions): the equation settings the document carries
  * (ECMA-376 Part 1, §22.1.2.62 mathPr) and whether typed equations are built up. */
 export function EquationOptionsDialog({
   run,
   query,
   language,
+  onMathAutoCorrect,
   onClose,
 }: {
   run: Run;
   query: Run;
   language: string;
+  /** Opens the lists of Math AutoCorrect, once these options are applied. */
+  onMathAutoCorrect?: () => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -117,6 +145,18 @@ export function EquationOptionsDialog({
         <>
           <button
             type="button"
+            className={styles.dialogButton}
+            data-testid="equation-options-default"
+            title={key('setDefaultHint')}
+            onClick={() => {
+              saveMathDefaults({ settings: s, autoBuild: o.autoBuild });
+              apply();
+            }}
+          >
+            {key('setDefault')}
+          </button>
+          <button
+            type="button"
             className={styles.dialogPrimary}
             data-testid="equation-options-ok"
             onClick={apply}
@@ -138,6 +178,19 @@ export function EquationOptionsDialog({
           (font) => set({ font }),
         )}
         {check('autoBuild', o.autoBuild, (autoBuild) => setO({ ...o, autoBuild }))}
+        {onMathAutoCorrect && (
+          <button
+            type="button"
+            className={`${styles.dialogButton} ${own.lists}`}
+            data-testid="eq-options-math-autocorrect"
+            onClick={() => {
+              apply();
+              onMathAutoCorrect();
+            }}
+          >
+            {t('mathAutoCorrect.open')}
+          </button>
+        )}
         {check('smallFrac', s.smallFrac, (smallFrac) => set({ smallFrac }))}
         {select(
           'break',

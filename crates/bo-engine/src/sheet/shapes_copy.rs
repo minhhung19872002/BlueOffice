@@ -15,7 +15,9 @@ use bo_model::sheet::{
 };
 use bo_model::slide::XmlElement;
 use bo_opc::xml::{escape, unescape};
+use bo_sheet::chart::with_live_caches;
 use bo_sheet::geometry::{Rect, SheetGeometry};
+use bo_sheet::numfmt::Locale;
 use bo_sheet::shapes::{chart_box, place_shape, shape_box};
 use bo_xlsx::chart_write::{add_chart_parts, chart_parts};
 use serde::{Deserialize, Serialize};
@@ -57,6 +59,17 @@ impl Copied {
             .flat_map(|p| &p.series)
             .flat_map(|s| [&s.name_ref, &s.cat_ref, &s.val_ref])
             .flatten()
+    }
+
+    /// Its charts with the values the cells of `sheet` have now: in another workbook they show
+    /// what they bring, and a part with other values is written anew.
+    pub(super) fn take_values(&mut self, wb: &Workbook, sheet: usize, locale: &Locale) {
+        for c in &mut self.charts {
+            let now = with_live_caches(wb, sheet, &c.chart, locale);
+            if now != c.chart {
+                c.chart = Chart { dirty: true, ..now };
+            }
+        }
     }
 }
 
@@ -162,6 +175,16 @@ pub(super) fn new_key(wb: &Workbook) -> String {
 pub(super) fn image_name(wb: &Workbook, name: &str, bytes: &[u8]) -> Result<String> {
     if image_bytes(wb, name).is_some_and(|b| b == bytes) {
         return Ok(name.to_owned());
+    }
+    if bo_xlsx::ink::is_ink_name(name) {
+        // Copied ink has strokes of its own.
+        if bo_drawingml::ink::InkDoc::parse(bytes).is_none() {
+            return Err(bad("badInk"));
+        }
+        return (1..=usize::MAX)
+            .map(bo_xlsx::ink::ink_name)
+            .find(|c| image_bytes(wb, c).is_none_or(|b| b == bytes))
+            .ok_or_else(|| bad("badInk"));
     }
     let ext = image_ext(bytes).ok_or_else(|| bad("unknown picture format"))?;
     (1..=u32::MAX)

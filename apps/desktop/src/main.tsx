@@ -130,14 +130,15 @@ function withFile(file: OpenedFile | null): Platform {
   const p = platform;
   return {
     ...p,
-    shell: {
-      recentFiles: p.shell.recentFiles.bind(p.shell),
-      addRecentFile: p.shell.addRecentFile.bind(p.shell),
-      onOpenRequest: (handler) => {
+    // All other calls stay: a copy made by hand silently loses the optional ones (the folder of
+    // the file, web links, settings, screen pictures). Links to host files are this shell's own.
+    shell: Object.assign(Object.create(p.shell) as Platform['shell'], {
+      onOpenLink: undefined,
+      onOpenRequest: (handler: (file: OpenedFile) => void) => {
         if (file) queueMicrotask(() => handler(file));
         return () => {};
       },
-    },
+    }),
   };
 }
 

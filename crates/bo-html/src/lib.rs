@@ -22,6 +22,7 @@ pub mod entities;
 pub mod epub;
 pub mod image;
 pub mod mht;
+pub mod omml;
 pub mod sheet;
 
 pub use doc_read::{read_clipboard, read_html, read_html_str, read_html_with, Page, ReadOptions};

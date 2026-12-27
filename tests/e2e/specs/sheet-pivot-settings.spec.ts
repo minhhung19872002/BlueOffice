@@ -82,15 +82,15 @@ test('BlueSheet: group a pivot date field by month, outline layout, % of total, 
   await page.keyboard.press('Escape');
 
   // Value field settings → show values as % of the grand total (0.00 % format; the
-  // formula bar shows the value).
+  // formula bar shows the value the same way).
   await page.getByTestId('pivot-settings-values-0').click();
   await expect(page.getByTestId('pivot-value-dialog')).toBeVisible();
   await page.getByTestId('pivot-show-as').selectOption('percentOfTotal');
   await page.getByTestId('pivot-value-ok').click();
   await expect(page.getByTestId('pivot-value-dialog')).toBeHidden();
-  await expect(await valueOf(page, 'B4')).toHaveValue('0,4');
-  await expect(await valueOf(page, 'B5')).toHaveValue('0,2');
-  await expect(await valueOf(page, 'B7')).toHaveValue('1');
+  await expect(await valueOf(page, 'B4')).toHaveValue('40%');
+  await expect(await valueOf(page, 'B5')).toHaveValue('20%');
+  await expect(await valueOf(page, 'B7')).toHaveValue('100%');
 
   // Save (Ctrl+S) and reopen the file.
   await page.getByLabel('Ô đang nhập').focus();
@@ -104,7 +104,7 @@ test('BlueSheet: group a pivot date field by month, outline layout, % of total, 
   await (await chooser).setFiles(path);
   await page.getByRole('tab', { name: 'Sheet2' }).click();
   await expect(await valueOf(page, 'A4')).toHaveValue('Thg 1');
-  await expect(await valueOf(page, 'B4')).toHaveValue('0,4');
+  await expect(await valueOf(page, 'B4')).toHaveValue('40%');
 
   // The settings come back: outline layout, grouping by month, % of total.
   await goTo(page, 'A3');

@@ -4,16 +4,17 @@ use crate::inherit::{
     chain, clr_map_of, effective_body, effective_props, show_master_shapes, theme_of, Level,
     TextStyleStack,
 };
-use crate::text_layout::{draw_text, draw_text_fx, text_turn, turned_body, TextEnv};
+use crate::text_layout::{draw_text, draw_text_fx, text_turn, turn_matrix, turned_body, TextEnv};
+use crate::text_pose::text_pose;
 use crate::{PptxError, Result};
 use bo_drawingml::color::{resolve, ColorContext};
 use bo_drawingml::geom::{evaluate_pt, rect_geometry, Evaluated, FillMode, Seg};
 use bo_drawingml::props::parse_effects;
 use bo_layout::{end_size, ArrowDeco, LineDeco, PathPaint, ARROW_MIN_LINE};
 use bo_model::slide::{
-    Background, BlipFill, Color, CommonSlideData, Effect, Fill, GradientFill, GraphicContent,
-    GraphicFrame, Line, OuterShadow, Presentation, Rel, ShapeNode, ShapeStyle, TextBody, Theme,
-    Xfrm,
+    Autofit, Background, BlipFill, BodyProps, Color, CommonSlideData, Effect, Fill, GradientFill,
+    GraphicContent, GraphicFrame, Line, OuterShadow, Presentation, Rel, ShapeNode, ShapeStyle,
+    TextBody, Theme, Xfrm,
 };
 use bo_render::{Command, GradientStop, PageList, Paint, PathSeg, Rgba, Stroke};
 use bo_text::FontManager;
@@ -24,6 +25,7 @@ const EMU_PT: f64 = 12_700.0;
 pub mod flat;
 mod picture;
 pub mod table;
+mod text3d;
 
 use table::{draw_table, styled_text};
 
@@ -95,6 +97,14 @@ impl Aff {
             a * e2 + c * f2 + e,
             b * e2 + d * f2 + f,
         ])
+    }
+    /// For what is drawn in the reading frame of turned text.
+    fn then_turn(self, turn: f64, size: (f64, f64)) -> Aff {
+        if turn == 0.0 {
+            self
+        } else {
+            self.then(Aff(turn_matrix(turn, size)))
+        }
     }
     fn apply(self, x: f64, y: f64) -> (f64, f64) {
         let [a, b, c, d, e, f] = self.0;
@@ -174,6 +184,8 @@ struct Ctx<'a> {
     part: &'a str,
     slide_number: usize,
     opts: &'a RenderOptions,
+    /// Shapes of a diagram: its text takes the scale it needs where none is stored.
+    diagram: bool,
 }
 
 impl Ctx<'_> {
@@ -463,9 +475,10 @@ fn make_ctx<'a>(
         slide_number: if is_page_master_part(part) {
             0
         } else {
-            index + 1
+            index + pres.first_slide_number()
         },
         opts,
+        diagram: false,
     }
 }
 
@@ -590,16 +603,23 @@ fn gradient_paint(
     (w, h): (f64, f64),
     mode: FillMode,
 ) -> Paint {
-    let stops: Vec<GradientStop> = g
+    let mut stops: Vec<bo_drawingml::gradient::Stop> = g
         .stops
         .iter()
-        .map(|s| GradientStop {
-            offset: (f64::from(s.pos) / 100_000.0).clamp(0.0, 1.0) as f32,
-            color: shade(cx.color(&s.color, ph), mode),
+        .map(|s| {
+            let Rgba(r, g, b, a) = shade(cx.color(&s.color, ph), mode);
+            let at = (f64::from(s.pos) / 100_000.0).clamp(0.0, 1.0) as f32;
+            (at, [r, g, b, a])
         })
         .collect();
-    let mut stops = stops;
-    stops.sort_by(|a, b| a.offset.total_cmp(&b.offset));
+    stops.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let stops: Vec<GradientStop> = bo_drawingml::gradient::shaded(stops)
+        .into_iter()
+        .map(|(offset, [r, g, b, a])| GradientStop {
+            offset,
+            color: Rgba(r, g, b, a),
+        })
+        .collect();
     match &g.shade {
         // §20.1.8.46 path gradient: approximated by a radial gradient.
         Some(bo_model::slide::GradientShade::Path { fill_to, .. }) => {
@@ -607,7 +627,11 @@ fn gradient_paint(
             let fx = (f64::from(l) + (100_000.0 - f64::from(r))) / 200_000.0;
             let fy = (f64::from(t) + (100_000.0 - f64::from(b))) / 200_000.0;
             let (cxp, cyp) = aff.apply(w * fx, h * fy);
-            let rad = (w.max(h) / 2.0) * std::f64::consts::SQRT_2;
+            // To the farthest corner (measured: half the diagonal from the middle).
+            let rad = [(0.0, 0.0), (w, 0.0), (0.0, h), (w, h)]
+                .iter()
+                .map(|(x, y)| (x - w * fx).hypot(y - h * fy))
+                .fold(0.0_f64, f64::max);
             Paint::Radial {
                 cx: cxp as f32,
                 cy: cyp as f32,
@@ -624,6 +648,22 @@ fn gradient_paint(
             let a = f64::from(ang) / 60_000.0 * std::f64::consts::PI / 180.0;
             let (s, c) = a.sin_cos();
             let half = f64::midpoint(w * c.abs(), h * s.abs());
+            // A scaled angle is one in the square stretched to the box: the lines of one colour are
+            // stretched with it, the direction is square to them (measured on 3 : 1 and 1 : 1.8).
+            let scaled = matches!(
+                other,
+                Some(bo_model::slide::GradientShade::Linear {
+                    scaled: Some(true),
+                    ..
+                })
+            );
+            let (c, s, half) = if scaled && w > 0.0 && h > 0.0 {
+                let (gx, gy) = (c / w, s / h);
+                let long = gx.hypot(gy);
+                (gx / long, gy / long, f64::midpoint(c.abs(), s.abs()) / long)
+            } else {
+                (c, s, half)
+            };
             let (x1, y1) = aff.apply(w / 2.0 - c * half, h / 2.0 - s * half);
             let (x2, y2) = aff.apply(w / 2.0 + c * half, h / 2.0 + s * half);
             Paint::Linear {
@@ -715,108 +755,36 @@ fn seg_bounds(segs: &[PathSeg]) -> Option<[f32; 4]> {
     (b[0] <= b[2]).then_some(b)
 }
 
+/// The average colour of a preset pattern, and over it its pixels (which replace it: a transparent
+/// pattern has the pixels only).
 fn pattern_fill(preset: &str, fg: Rgba, bg: Rgba, segs: &[PathSeg], out: &mut Vec<Command>) {
-    // (horizontal, vertical, down-diagonal, up-diagonal, spacing pt, width pt)
-    let hatch = match preset {
-        "horz" => Some((true, false, false, false, 4.0, 0.75)),
-        "ltHorz" | "narHorz" => Some((true, false, false, false, 3.0, 0.5)),
-        "dkHorz" => Some((true, false, false, false, 4.0, 1.5)),
-        "wdHorz" | "dashHorz" => Some((true, false, false, false, 6.0, 0.75)),
-        "vert" => Some((false, true, false, false, 4.0, 0.75)),
-        "ltVert" | "narVert" => Some((false, true, false, false, 3.0, 0.5)),
-        "dkVert" => Some((false, true, false, false, 4.0, 1.5)),
-        "wdVert" | "dashVert" => Some((false, true, false, false, 6.0, 0.75)),
-        "dnDiag" | "ltDnDiag" | "dashDnDiag" => Some((false, false, true, false, 4.0, 0.6)),
-        "dkDnDiag" | "wdDnDiag" => Some((false, false, true, false, 4.0, 1.5)),
-        "upDiag" | "ltUpDiag" | "dashUpDiag" => Some((false, false, false, true, 4.0, 0.6)),
-        "dkUpDiag" | "wdUpDiag" => Some((false, false, false, true, 4.0, 1.5)),
-        "cross" | "smGrid" | "lgGrid" => Some((true, true, false, false, 4.0, 0.6)),
-        "diagCross" | "openDmnd" => Some((false, false, true, true, 4.0, 0.6)),
-        _ => None,
-    };
-    let Some((h, v, dn, up, gap, width)) = hatch else {
-        // The other presets: their average colour, and over it the pixels (which replace it: a
-        // transparent pattern has the pixels only).
-        let tile = crate::pattern::tile(preset);
-        let k = tile.map_or(0.5, crate::pattern::coverage);
-        if tile.is_none() || (fg.3 == 255 && bg.3 == 255) {
-            out.push(Command::Path {
-                segs: segs.to_vec(),
-                fill: Some(Paint::Solid {
-                    color: blend(fg, bg, k),
-                }),
-                stroke: None,
-            });
-        }
-        if let (Some(tile), Some([x0, y0, x1, y1])) = (tile, seg_bounds(segs)) {
-            out.push(Command::PushClipPath {
-                segs: segs.to_vec(),
-            });
-            out.push(Command::FillPattern {
-                x: x0,
-                y: y0,
-                w: x1 - x0,
-                h: y1 - y0,
-                tile,
-                fg,
-                bg,
-                paper: true,
-            });
-            out.push(Command::PopClip);
-        }
-        return;
-    };
-    out.push(Command::Path {
-        segs: segs.to_vec(),
-        fill: Some(Paint::Solid { color: bg }),
-        stroke: None,
-    });
-    let Some(b) = seg_bounds(segs) else {
-        return;
-    };
-    let (x0, y0, x1, y1) = (
-        f64::from(b[0]),
-        f64::from(b[1]),
-        f64::from(b[2]),
-        f64::from(b[3]),
-    );
-    let mut lines: Vec<PathSeg> = Vec::new();
-    let mut seg = |ax: f64, ay: f64, bx: f64, by: f64| {
-        lines.push(PathSeg::M(ax as f32, ay as f32));
-        lines.push(PathSeg::L(bx as f32, by as f32));
-    };
-    let span = (x1 - x0) + (y1 - y0);
-    let n = ((span / gap).ceil() as usize).min(2000);
-    for i in 0..=n {
-        let d = i as f64 * gap;
-        if h && y0 + d <= y1 {
-            seg(x0, y0 + d, x1, y0 + d);
-        }
-        if v && x0 + d <= x1 {
-            seg(x0 + d, y0, x0 + d, y1);
-        }
-        if dn {
-            seg(x0 + d - (y1 - y0), y0, x0 + d, y1);
-        }
-        if up {
-            seg(x0 + d - (y1 - y0), y1, x0 + d, y0);
-        }
+    let tile = crate::pattern::tile(preset);
+    let k = tile.map_or(0.5, crate::pattern::coverage);
+    if tile.is_none() || (fg.3 == 255 && bg.3 == 255) {
+        out.push(Command::Path {
+            segs: segs.to_vec(),
+            fill: Some(Paint::Solid {
+                color: blend(fg, bg, k),
+            }),
+            stroke: None,
+        });
     }
-    out.push(Command::PushClipPath {
-        segs: segs.to_vec(),
-    });
-    out.push(Command::Path {
-        segs: lines,
-        fill: None,
-        stroke: Some(Stroke {
-            width: width as f32,
-            color: fg,
-            dash: vec![],
-            cap: "butt".into(),
-            join: "miter".into(),
-        }),
-    });
-    out.push(Command::PopClip);
+    if let (Some(tile), Some([x0, y0, x1, y1])) = (tile, seg_bounds(segs)) {
+        out.push(Command::PushClipPath {
+            segs: segs.to_vec(),
+        });
+        out.push(Command::FillPattern {
+            x: x0,
+            y: y0,
+            w: x1 - x0,
+            h: y1 - y0,
+            tile,
+            fg,
+            bg,
+            paper: true,
+        });
+        out.push(Command::PopClip);
+    }
 }
 
 fn draw_image(
@@ -1264,8 +1232,9 @@ fn soft_edged(
     }
 }
 
-/// §20.1.8.32 glow: a soft band of the glow colour `rad` wide around the shape's
-/// outline, behind the shape (the outline grown by half the radius, blurred by it).
+/// §20.1.8.32 glow: a soft band of the glow colour around the shape's outline, behind the shape.
+/// Black-box measurement of the reference presentation app (2026-12-27, a square of 60 pt with
+/// glows of 3 to 30 pt): the edge is half covered 0.47 of the radius away, and blurred by 0.34.
 fn draw_glow(
     cx: &Ctx<'_>,
     glow: Option<&bo_model::slide::Glow>,
@@ -1290,8 +1259,8 @@ fn draw_glow(
         out.push(Command::BlurPath {
             segs: to_segs(&p.segs, aff),
             color,
-            radius: rad as f32,
-            spread: (rad / 2.0) as f32,
+            radius: (rad * 0.34) as f32,
+            spread: (rad * 0.47) as f32,
         });
     }
 }
@@ -1829,12 +1798,7 @@ fn draw_node(
                 if let Some(tb) = &s.text {
                     // Text follows the shape rotation but is never mirrored: a vertical
                     // flip turns it upside down, a horizontal flip leaves it as is.
-                    let text_rot = x.rot.unwrap_or(0)
-                        + if x.flip_v == Some(true) {
-                            10_800_000
-                        } else {
-                            0
-                        };
+                    let text_rot = text_rotation(Some(&x));
                     let text_aff = frame
                         .aff
                         .then(Aff::translate(r.0, r.1))
@@ -1851,7 +1815,8 @@ fn draw_node(
                         None => text_aff,
                     };
                     let size = (r.2, r.3);
-                    draw_shape_text(cx, &ch, tb, (&geom, size), text_aff, fonts, images, out);
+                    let of = (&geom, size, text_rot);
+                    draw_shape_text(cx, &ch, tb, of, text_aff, fonts, images, out);
                 }
             }
             if let Some(rf) = &reflection {
@@ -1996,21 +1961,26 @@ fn draw_ink(
         frame.aff.then(Aff::translate(frame.off.0, frame.off.1)),
         Placement {
             min: frame.ch,
-            margin: (0.0, 0.0),
             scale: frame.scale,
+            pen: frame.scale,
         },
     ));
     for p in paint(&traces, &place) {
-        let a = (p.opacity.clamp(0.0, 1.0) * 255.0).round() as u8;
-        out.push(Command::Path {
-            segs: to_segs(&p.segs, aff),
-            fill: Some(Paint::Solid {
-                color: Rgba(p.color[0], p.color[1], p.color[2], a),
-            }),
-            stroke: None,
-        });
+        bo_render::push_ink(out, to_segs(&p.segs, aff), p.color, p.opacity, p.multiply);
     }
     true
+}
+
+/// How far the text turns with its shape, 60,000ths of a degree (§20.1.7.6 xfrm).
+pub fn text_rotation(x: Option<&bo_model::slide::Xfrm>) -> i32 {
+    x.map_or(0, |x| {
+        let flipped = if x.flip_v == Some(true) {
+            10_800_000
+        } else {
+            0
+        };
+        x.rot.unwrap_or(0) + flipped
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2018,33 +1988,22 @@ fn draw_shape_text(
     cx: &Ctx<'_>,
     ch: &[&bo_model::slide::Shape],
     tb: &TextBody,
-    (geom, (w, h)): (&Evaluated, (f64, f64)),
+    (geom, shape, rot): (&Evaluated, (f64, f64), i32),
     aff: Aff,
     fonts: &mut FontManager,
     images: &mut BTreeMap<String, Vec<u8>>,
     out: &mut Vec<Command>,
 ) {
     let bp = effective_body(ch);
+    // §21.1.2.1.1 bodyPr@rot, @upright: the box of the text against the shape.
+    let pose = text_pose(&bp, rot);
+    let (w, h) = pose.size(shape);
+    let aff = pose.matrix(shape).map_or(aff, |m| aff.then(Aff(m)));
     // §21.1.2.1.1 bodyPr@vert: laid out in the box turned with the text.
-    let (rect, bp) = turned_body(&bp, geom.text_rect, (w, h));
-    let aff = match text_turn(&bp) {
-        90.0 => aff.then(Aff([0.0, 1.0, -1.0, 0.0, w, 0.0])),
-        270.0 => aff.then(Aff([0.0, -1.0, 1.0, 0.0, 0.0, h])),
-        _ => aff,
-    };
+    let turn = text_turn(&bp);
+    let (rect, bp) = turned_body(&bp, pose.rect(geom.text_rect, shape), (w, h));
+    let aff = aff.then_turn(turn, (w, h));
     let stack = TextStyleStack::new(cx.pres, cx.level, ch);
-    let env = TextEnv {
-        theme: cx.theme,
-        colors: cx.colors(None),
-        slide_number: cx.slide_number,
-        part: cx.part,
-        rels: cx.rels,
-        followed: &cx.opts.followed,
-    };
-    let mut cmds = Vec::new();
-    // Text rotation follows the shape unless bodyPr@upright is set.
-    let fx = draw_text_fx(tb, &bp, &stack, rect, &env, fonts, &mut cmds);
-    bullet_pictures(cx, &mut cmds, images);
     // §20.1.9.19 prstTxWarp: WordArt transform over the text box.
     // (bodyPr children are not merged by `effective_body`: the nearest one wins.)
     let warp = ch.iter().find_map(|s| {
@@ -2052,12 +2011,42 @@ fn draw_shape_text(
             .as_ref()
             .and_then(|t| crate::wordart::warp_of(&t.body_pr))
     });
+    // §21.1.2.1.1: the text as a solid.
+    let solid = text3d::solid(ch);
+    let env = TextEnv {
+        theme: cx.theme,
+        colors: cx.colors(None),
+        slide_number: cx.slide_number,
+        part: cx.part,
+        rels: cx.rels,
+        followed: &cx.opts.followed,
+        stacked: false,
+        east: false,
+        whole: warp.is_some() || solid.is_some(),
+    };
+    // §21.1.2.1.3 normAutofit: diagrams are laid out anew for every size, without scales.
+    let mut bp = bp;
+    let bare = Autofit::Normal {
+        font_scale: None,
+        ln_spc_reduction: None,
+    };
+    if cx.diagram && bp.autofit.as_ref() == Some(&bare) {
+        let (scale, reduction) = crate::text_layout::text_fit(tb, &bp, &stack, rect, &env, fonts);
+        bp.autofit = Some(Autofit::Normal {
+            font_scale: Some((scale * 100_000.0).round() as i32),
+            ln_spc_reduction: Some((reduction * 100_000.0).round() as i32),
+        });
+    }
+    let mut cmds = Vec::new();
+    let fx = draw_text_fx(tb, &bp, &stack, rect, &env, fonts, &mut cmds);
+    bullet_pictures(cx, &mut cmds, images);
+    let whole = env.whole;
     if let Some(w) = warp {
         let bx = crate::wordart::inner_box(rect, &bp);
         crate::wordart::apply_warp(&mut cmds, fonts, bx, &w);
     }
     // §21.1.2.3.9 rPr ln / gradFill / pattFill / blipFill of WordArt runs.
-    let cmds = crate::wordart::finish(
+    let mut cmds = crate::wordart::finish(
         cmds,
         &fx,
         |f, segs, ink, o| {
@@ -2094,13 +2083,26 @@ fn draw_shape_text(
             }
         },
     );
+    if let Some(d) = &solid {
+        let middle = geom.bounds().map_or((0.0, 0.0), |[x0, y0, x1, y1]| {
+            (f64::midpoint(x0, x1), f64::midpoint(y0, y1))
+        });
+        let side = d.extrusion_color.as_ref().map(|c| cx.color(c, None));
+        cmds = text3d::draw(d, turn_matrix(turn, (w, h)), middle, side, fonts, cmds);
+    }
+    if whole {
+        if let Some(r) = text3d::reflection(tb) {
+            cmds = text3d::reflect(&r, cmds);
+        }
+    }
     wrap_transform(aff, cmds, out);
 }
 
 /// Caret geometry of a slide shape's text laid out in a `w × h` box (local
 /// points, origin at the box's top-left corner, before rotation) — exactly as
 /// [`render_slide`] draws it (§21.1.2 text body, inherited styles and body properties).
-/// Turned text ([`text_turn`]) is measured in the box turned with it, `h` wide and `w` high.
+/// Turned text ([`text_turn`]) is measured in the box turned with it, `h` wide and `w` high;
+/// the box itself lies in the shape as [`text_pose`] says.
 pub fn shape_text_geometry(
     pres: &Presentation,
     slide: usize,
@@ -2109,6 +2111,45 @@ pub fn shape_text_geometry(
     h: f64,
     fonts: &mut FontManager,
 ) -> Option<crate::text_layout::TextGeometry> {
+    use crate::text_layout::text_geometry;
+    Some(with_shape_text(
+        pres,
+        slide,
+        shape,
+        (w, h),
+        |tb, bp, st, rect, env| text_geometry(tb, bp, st, rect, env, fonts),
+    ))
+}
+
+/// Font scale and line spacing reduction (of 1) the text of a slide shape needs in a `w × h`
+/// box when it shrinks on overflow (§21.1.2.1.3 normAutofit).
+pub fn shape_text_fit(
+    pres: &Presentation,
+    slide: usize,
+    shape: &bo_model::slide::Shape,
+    w: f64,
+    h: f64,
+    fonts: &mut FontManager,
+) -> Option<(f64, f64)> {
+    use crate::text_layout::text_fit;
+    shape.text.as_ref()?;
+    Some(with_shape_text(
+        pres,
+        slide,
+        shape,
+        (w, h),
+        |tb, bp, st, rect, env| text_fit(tb, bp, st, rect, env, fonts),
+    ))
+}
+
+/// The text of a slide shape with all it is laid out with, in a box of `w × h`.
+fn with_shape_text<T>(
+    pres: &Presentation,
+    slide: usize,
+    shape: &bo_model::slide::Shape,
+    (w, h): (f64, f64),
+    f: impl FnOnce(&TextBody, &BodyProps, &TextStyleStack, [f64; 4], &TextEnv<'_>) -> T,
+) -> T {
     let level = Level::Slide(slide);
     let empty = TextBody::default();
     let tb = shape.text.as_ref().unwrap_or(&empty);
@@ -2116,7 +2157,13 @@ pub fn shape_text_geometry(
     let props = effective_props(&ch);
     let mut warnings = Vec::new();
     let geom = evaluate_pt(props.geometry.as_ref(), w, h, &mut warnings);
-    let (rect, bp) = turned_body(&effective_body(&ch), geom.text_rect, (w, h));
+    let bp = effective_body(&ch);
+    let pose = text_pose(
+        &bp,
+        text_rotation(crate::inherit::effective_xfrm(&ch).as_ref()),
+    );
+    let rect = pose.rect(geom.text_rect, (w, h));
+    let (rect, bp) = turned_body(&bp, rect, pose.size((w, h)));
     let stack = TextStyleStack::new(pres, level, &ch);
     let clr_map = clr_map_of(pres, level);
     let env = TextEnv {
@@ -2126,15 +2173,16 @@ pub fn shape_text_geometry(
             clr_map: &clr_map,
             ph_clr: None,
         },
-        slide_number: slide + 1,
+        slide_number: slide + pres.first_slide_number(),
         // Geometry only: link colours do not move the text.
         part: "",
         rels: &[],
         followed: &[],
+        stacked: false,
+        east: false,
+        whole: false,
     };
-    Some(crate::text_layout::text_geometry(
-        tb, &bp, &stack, rect, &env, fonts,
-    ))
+    f(tb, &bp, &stack, rect, &env)
 }
 
 /// Text style layers of table cells: presentation defaults and the master's
@@ -2242,6 +2290,11 @@ fn draw_frame(
             let mask = match &cx.opts.element_mask {
                 Some((id, ElementMask::DiagramShapes(k))) if *id == f.nv.id => Some(k),
                 _ => None,
+            };
+            let cx = &Ctx {
+                clr_map: cx.clr_map.clone(),
+                diagram: true,
+                ..*cx
             };
             for (k, node) in shapes.unwrap_or_default().iter().enumerate() {
                 if mask.is_some_and(|m| !m.contains(&k)) {
@@ -2402,6 +2455,9 @@ fn draw_chart_frame(
         part: cx.part,
         rels: cx.rels,
         followed: &cx.opts.followed,
+        stacked: false,
+        east: false,
+        whole: false,
     };
     let stack = TextStyleStack::default();
     let color = |c: Option<&ChartColor>, i: usize| -> Rgba {
@@ -2453,13 +2509,22 @@ fn draw_chart_frame(
                      align: bo_sheet::chart::Align,
                      size: f64,
                      ink: Rgba,
+                     pen: bo_sheet::chart::Pen,
                      out: &mut Vec<Command>| {
         let algn = match align {
             bo_sheet::chart::Align::Left => "l",
             bo_sheet::chart::Align::Right => "r",
             bo_sheet::chart::Align::Center => "ctr",
         };
-        let Rgba(r, g, b, _) = ink;
+        let Rgba(r, g, b, a) = ink;
+        let mut fill = Color::srgb((u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b));
+        if a < 255 {
+            // §20.1.2.3.1 alpha.
+            fill.mods.push(bo_model::slide::ColorMod {
+                name: "alpha".into(),
+                val: Some(i32::from(a) * 100_000 / 255),
+            });
+        }
         let tb = TextBody {
             body_pr: bo_model::slide::BodyProps {
                 l_ins: Some(0),
@@ -2479,7 +2544,8 @@ fn draw_chart_frame(
                 runs: vec![TextRun::Run {
                     props: RunProps {
                         sz: Some((size * 100.0) as i32),
-                        b: bo_sheet::chart::is_bold_title(chart, text, align, size).then_some(true),
+                        b: pen.bold.then_some(true),
+                        spc: Some((pen.spacing * 100.0).round() as i32).filter(|s| *s != 0),
                         latin: if bo_sheet::chart::is_plain_title(chart, text, align, size) {
                             Some(bo_model::slide::TextFont {
                                 typeface: bo_sheet::chart::PLAIN_FACE.into(),
@@ -2488,9 +2554,7 @@ fn draw_chart_frame(
                         } else {
                             latin.clone()
                         },
-                        fill: Some(Fill::Solid(Color::srgb(
-                            (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b),
-                        ))),
+                        fill: Some(Fill::Solid(fill)),
                         line: line.clone(),
                         extra: shadow.iter().cloned().collect(),
                         attrs: {
@@ -2520,7 +2584,7 @@ fn draw_chart_frame(
         ..bo_model::sheet::Workbook::default()
     };
     let shown = |s: usize, i: usize| mask.is_none_or(|m| m.contains(&(s, i)));
-    bo_sheet::chart::draw_chart_masked(
+    bo_sheet::chart::draw_chart_styled(
         &wb,
         0,
         chart,
@@ -2637,10 +2701,13 @@ pub fn notes_text(
             clr_map,
             ph_clr: None,
         },
-        slide_number: slide + 1,
+        slide_number: slide + pres.first_slide_number(),
         part: &notes.info.part_name,
         rels: &notes.info.rels,
         followed: &[],
+        stacked: false,
+        east: false,
+        whole: false,
     };
     let rect = [0.0, 0.0, width.max(1.0), 1.0e7];
     let geom = crate::text_layout::text_geometry(tb, &bp, &stack, rect, &env, fonts);

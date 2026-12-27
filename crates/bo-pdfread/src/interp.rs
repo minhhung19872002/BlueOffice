@@ -11,7 +11,7 @@ use crate::store::Document;
 use crate::{RenderOptions, TextChar};
 use bo_render::{BlendMode, Command, Glyph, GradientStop, Paint, PathSeg, Rgba, SoftMask, Stroke};
 use bo_text::FontManager;
-use lopdf::{Dictionary, Object, ObjectId};
+use lopdf::{Dictionary, Object, ObjectId, Stream};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -53,8 +53,10 @@ fn scale_of(m: M) -> f32 {
 
 /// Largest number of operators run for one page (hostile files).
 const MAX_OPS: u64 = 4_000_000;
-/// Time budget for one page.
-const MAX_TIME_MS: u128 = 6_000;
+/// Largest number of pieces of paths, besides: a geological map has 5 million.
+const MAX_SEGMENTS: u64 = 12_000_000;
+/// Time budget for one page. A page that takes longer is not whole ([`Out::cut`]).
+const MAX_TIME_MS: u128 = 10_000;
 /// Most bytes of decoded pictures on one page.
 const PAGE_IMAGE_BYTES: usize = 768 << 20;
 
@@ -167,6 +169,8 @@ pub(crate) struct Out {
     /// Device pixels per point up to which the pictures have a pixel for each one shown, when
     /// some were made smaller.
     pub sharp_to: Option<f32>,
+    /// Something of the page is missing: it took too long ([`MAX_TIME_MS`]).
+    pub cut: bool,
     pub chars: Vec<TextChar>,
     /// Characters of identified marked content (§14.7.4.3) and of artifacts (§14.8.2.2).
     pub tags: Vec<crate::TagSpan>,
@@ -357,12 +361,16 @@ pub(crate) struct Interp<'s, 'a> {
     started: Instant,
     /// The budget is spent ([`Self::over_budget`]).
     stopped: bool,
+    /// Pieces of paths so far.
+    segments: u64,
     /// Bytes of the pictures on the page.
     image_bytes: usize,
     /// Marked content nesting: whether each level hides its content.
     marked: Vec<bool>,
     /// `/BOLine <</N n>> BDC` sequences open (BlueEditor's split text objects), innermost last.
     bo_marks: Vec<Option<i64>>,
+    /// Marked content open in the page itself: where a `/Suspect … BDC` stands (`ocr39`).
+    suspects: Vec<Option<(usize, usize)>>,
     /// Open marked content: where its characters start, its `/MCID`, whether an artifact.
     spans: Vec<(usize, Option<i64>, bool)>,
     hidden_depth: u32,
@@ -410,9 +418,11 @@ impl<'s, 'a> Interp<'s, 'a> {
             ops: 0,
             started: Instant::now(),
             stopped: false,
+            segments: 0,
             image_bytes: 0,
             marked: Vec::new(),
             bo_marks: Vec::new(),
+            suspects: Vec::new(),
             spans: Vec::new(),
             hidden_depth: 0,
             veils: Vec::new(),
@@ -482,7 +492,9 @@ impl<'s, 'a> Interp<'s, 'a> {
     fn over_budget(&mut self, clock: bool) -> bool {
         self.stopped = self.stopped
             || self.ops > MAX_OPS
+            || self.segments > MAX_SEGMENTS
             || clock && self.started.elapsed().as_millis() > MAX_TIME_MS;
+        self.out.cut |= self.stopped;
         self.stopped
     }
 
@@ -491,13 +503,22 @@ impl<'s, 'a> Interp<'s, 'a> {
         let mut lexer = Lexer::new(content);
         let mut path_start: Option<usize> = None;
         while let Some(op) = lexer.next() {
-            self.ops += 1;
+            let segment = matches!(
+                op.name.as_slice(),
+                b"l" | b"c" | b"m" | b"v" | b"y" | b"h" | b"re"
+            );
+            if segment {
+                self.segments += 1;
+            } else {
+                self.ops += 1;
+            }
             // Operators that unpack streams or run other content look at the clock each time.
             let slow = matches!(
                 op.name.as_slice(),
                 b"Do" | b"cs" | b"CS" | b"scn" | b"SCN" | b"sh" | b"gs" | b"Tf" | b"BI"
             );
-            if self.over_budget(slow || self.ops.is_multiple_of(256)) {
+            let look = (self.ops + self.segments).is_multiple_of(256);
+            if self.over_budget(slow || look) {
                 break;
             }
             if self.out.objects.is_some() && self.depth == 0 {
@@ -521,6 +542,16 @@ impl<'s, 'a> Interp<'s, 'a> {
         }
         let ctm = self.gs.ctm;
         self.op(op);
+        match name {
+            b"BDC" | b"BMC" => {
+                let doubt = matches!(op.args.first(), Some(Object::Name(t)) if t == b"Suspect");
+                self.suspects.push(doubt.then_some(span));
+            }
+            b"EMC" => {
+                self.suspects.pop();
+            }
+            _ => {}
+        }
         let mut start = span.0;
         let kind = match name {
             b"Tj" | b"TJ" | b"'" | b"\"" => Some(ObjectKind::Text),
@@ -575,6 +606,7 @@ impl<'s, 'a> Interp<'s, 'a> {
             args: op.args.clone(),
             text: text_state,
             mark: self.bo_marks.iter().rev().find_map(|m| *m),
+            suspect: self.suspects.iter().rev().find_map(|m| *m),
         };
         if let Some(list) = self.out.objects.as_mut() {
             list.push(rec);
@@ -1682,11 +1714,26 @@ impl<'s, 'a> Interp<'s, 'a> {
         let Some(Object::Stream(s)) = id.and_then(|i| doc.get_object(i).ok()) else {
             return;
         };
-        if let Ok(oc) = s.dict.get(b"OC") {
-            if self.ocg_off(oc) {
-                return;
-            }
+        let veil = s.dict.get(b"OC").ok().and_then(|oc| self.oc_veil(Some(oc)));
+        let Some(group) = veil else {
+            self.draw_xobject(id, s);
+            return;
+        };
+        // On a hidden layer: only what it says is noted, to be found.
+        if s.dict
+            .get(b"Subtype")
+            .is_ok_and(|n| n.as_name().ok() == Some(b"Form"))
+        {
+            self.veils.push(group);
+            self.hidden_depth += 1;
+            self.draw_xobject(id, s);
+            self.hidden_depth -= 1;
+            self.veils.pop();
         }
+    }
+
+    fn draw_xobject(&mut self, id: Option<ObjectId>, s: &'a Stream) {
+        let doc = self.doc();
         match s.dict.get(b"Subtype").and_then(Object::as_name) {
             Ok(b"Image") => {
                 if self.hidden() || self.sh.images.scale < 0.0 {

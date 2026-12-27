@@ -8,6 +8,7 @@ publish = false
 
 [dependencies]
 bo-model.workspace = true
+bo-math.workspace = true
 bo-encoding.workspace = true
 bo-sheet.workspace = true
 bo-formula.workspace = true

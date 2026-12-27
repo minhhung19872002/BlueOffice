@@ -10,6 +10,7 @@
 pub mod edit;
 pub mod latex;
 pub mod linear;
+pub mod mathml;
 pub mod omml;
 pub mod prompt;
 pub mod read;

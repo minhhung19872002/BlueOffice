@@ -12,6 +12,8 @@ path = "src/main.rs"
 
 [dependencies]
 base64 = "0.22"
+# Local time zone of the computer (NOW, TODAY).
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 bo-engine = { workspace = true, features = ["bundled-fonts"] }
 bo-model.workspace = true
 bo-docx.workspace = true

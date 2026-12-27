@@ -10,23 +10,24 @@
 import { useTranslation } from '@blueoffice/i18n';
 import {
   dropsMacros,
-  EDITABLE_DOC_PROPERTIES,
+  openExtensions,
   saveVariants,
   variantOf,
   type DocProperties,
-  type EditableDocProperty,
+  type DocPropertiesChange,
+  type FolderContents,
+  type InspectReport,
   type RecentFile,
   type VariantApp,
 } from '@blueoffice/platform';
 import {
   Backstage,
-  BackstageBlank,
   BackstageColumns,
   BackstageCommands,
-  BackstageFiles,
   BackstageFormats,
-  BackstageProperties,
-  BackstageTiles,
+  BackstageRecent,
+  BackstageMore,
+  BackstageTemplates,
   hasIcon,
   Icon,
   setDensity,
@@ -43,7 +44,13 @@ import {
 } from '@blueoffice/ui';
 import { FilePlus, FolderOpen, House } from 'lucide-react';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import type { CheckTab } from './CheckDocument';
+import type { RecoveryCopy } from './autosaveSlots';
+import type { FilePlaceAccess } from './FilePlace';
+import { templatesOf } from './fileTemplates';
+import { INFO_COMMANDS, InfoPage, type InfoFact } from './InfoPage';
 import styles from './Editor.module.css';
+import { folderList, foldersOf, recentRows } from './recentRows';
 import { clampMinutes, loadAutosavePref, saveAutosavePref } from './autosavePref';
 
 /** Access to the app's command registry. */
@@ -69,7 +76,13 @@ const TOGGLE_GROUPS = [
 /** Reads / changes the document properties (`docProperties` / `setDocProperties`). */
 export interface BackstagePropertiesAccess {
   load(): Promise<DocProperties | null>;
-  save(change: Partial<Pick<DocProperties, EditableDocProperty>>): Promise<DocProperties | null>;
+  save(change: DocPropertiesChange): Promise<DocProperties | null>;
+}
+
+/** Notes in the properties that the document was printed now (§11.1 `cp:lastPrinted`). */
+export function notePrinted(properties: Pick<BackstagePropertiesAccess, 'save'> | undefined): void {
+  const now = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
+  void properties?.save({ lastPrinted: now }).catch(() => {});
 }
 
 export type BackstagePageId =
@@ -89,7 +102,12 @@ export interface FileBackstageProps {
   macros?: boolean;
   properties?: BackstagePropertiesAccess;
   /** Recent files and the user's settings (pinned files). */
-  shell: SettingStore & { recentFiles(): Promise<RecentFile[]> };
+  shell: SettingStore & {
+    recentFiles(): Promise<RecentFile[]>;
+    listFolder?(path: string, extensions: readonly string[]): Promise<FolderContents>;
+  };
+  /** Starts a file from the template `id`, called `name` (absent: only a blank one). */
+  onTemplate?: (id: string, name: string) => void;
   /** Opens a recent / pinned file by path (absent: the platform cannot, e.g. the web). */
   openPath?: (path: string) => void;
   /** Save As one of the app's document types (`saveVariants`, or `odf`). */
@@ -103,6 +121,14 @@ export interface FileBackstageProps {
   printPage?: ReactNode;
   /** The app's own settings under Options › Advanced. */
   advancedOptions?: ReactNode;
+  /** Where the file is, shown on the Info page. */
+  place?: FilePlaceAccess;
+  /** What the file contains that others may not be meant to see, and the dialog about it. */
+  check?: { inspect(): Promise<InspectReport | null>; open(tab: CheckTab): void };
+  /** Copies kept of documents that were not saved. */
+  copies?: { list(): Promise<RecoveryCopy[]>; open(copy: RecoveryCopy): void };
+  /** Counts of the document shown with its properties (pages, words, slides). */
+  facts?: readonly InfoFact[];
   /** Page shown when the screen opens. */
   initialPage?: BackstagePageId;
 }
@@ -121,7 +147,9 @@ const COMMAND_LABELS: Record<string, string> = {
   'file.protect': 'protect.cmd.protect',
   'review.savePassword': 'commands.review.savePassword',
   'file.savePassword': 'commands.review.savePassword',
-  'review.checkDocument': 'inspect.command',
+  'review.protectSheet': 'sheetRibbon.cmd.review.protectSheet',
+  'review.protectWorkbook': 'sheetRibbon.cmd.review.protectWorkbook',
+  'review.checkDocument': 'backstage.info.check.inspector',
   'review.versions': 'versions.title',
   'file.sign': 'commands.file.sign',
   'file.signLine': 'commands.file.signLine',
@@ -163,17 +191,7 @@ export const BACKSTAGE_COMMANDS: Record<
 > = {
   new: ['file.new', 'file.newFromTemplate'],
   browse: ['file.open', 'file.openSample', 'file.editTemplate', 'file.themeFile'],
-  info: [
-    'file.protect',
-    'review.savePassword',
-    'file.savePassword',
-    'review.checkDocument',
-    'review.versions',
-    'file.sign',
-    'file.signLine',
-    'file.verifySignatures',
-    'file.recoverUnsaved',
-  ],
+  info: [...INFO_COMMANDS.protect, ...INFO_COMMANDS.check, ...INFO_COMMANDS.manage],
   print: ['file.print', 'file.printNow'],
   share: ['file.sendCopy', 'file.sendPdf'],
   export: [
@@ -233,6 +251,16 @@ export const OTHER_FORMATS: Record<VariantApp, readonly (readonly [string, strin
   ],
 };
 
+/** Templates shown on the Home page beside the blank file. */
+const HOME_TEMPLATES = 4;
+
+/** Files offered while looking into a folder. */
+const FOLDER_EXTENSIONS: Readonly<Record<VariantApp, readonly string[]>> = {
+  doc: [...openExtensions('doc'), '.doc', '.dot', '.odt'],
+  sheet: [...openExtensions('sheet'), '.xlsb', '.xls', '.ods', '.csv'],
+  slide: [...openExtensions('slide'), '.ppt', '.odp'],
+};
+
 const DENSITIES = ['normal', 'compact', 'touch'] as const;
 
 /** The File screen of an app. */
@@ -241,7 +269,14 @@ export function FileBackstage(p: FileBackstageProps) {
   const { app, open, onClose, commands } = p;
   const [page, setPage] = useState<string>(p.initialPage ?? (p.hasDocument ? 'info' : 'home'));
   const [props, setProps] = useState<DocProperties | null>(null);
+  const [path, setPath] = useState<string | null>(null);
+  const [report, setReport] = useState<InspectReport | null>(null);
+  const [copies, setCopies] = useState<RecoveryCopy[]>([]);
   const [recent, setRecent] = useState<RecentFile[]>([]);
+  /** When the screen opened: today's files are those since that day began. */
+  const [openedAt, setOpenedAt] = useState(0);
+  /** The folder looked into on the Open page. */
+  const [folder, setFolder] = useState<FolderContents | null>(null);
   const { pinned, toggle } = usePinnedFiles(p.shell, app);
   const density = useDensity();
   /** Options › Save: AutoRecover on / off and its interval. */
@@ -255,7 +290,7 @@ export function FileBackstage(p: FileBackstageProps) {
   // Options checkboxes being changed: the value chosen, shown until the command is done.
   const [pendingToggles, setPendingToggles] = useState<Record<string, boolean>>({});
   const themeSetting = useThemePref('auto');
-  const { properties, shell, hasDocument } = p;
+  const { properties, shell, hasDocument, place } = p;
   // Each time the screen opens: the start page (set while rendering), then the
   // properties and the recent files.
   const [wasOpen, setWasOpen] = useState(open);
@@ -264,13 +299,22 @@ export function FileBackstage(p: FileBackstageProps) {
     if (open) {
       setPage(p.initialPage ?? (hasDocument ? 'info' : 'home'));
       setProps(null);
+      setReport(null);
+      setFolder(null);
     }
   }
   useEffect(() => {
     if (!open) return undefined;
     let live = true;
+    void Promise.resolve(place && hasDocument ? place.path() : null).then(
+      (v) => live && setPath(v),
+    );
     void shell.recentFiles().then(
-      (r) => live && setRecent(r),
+      (r) => {
+        if (!live) return;
+        setOpenedAt(Date.now());
+        setRecent(r);
+      },
       () => {},
     );
     if (properties && hasDocument) {
@@ -282,7 +326,29 @@ export function FileBackstage(p: FileBackstageProps) {
     return () => {
       live = false;
     };
+    // Read once as the screen opens; the access may be another object on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, properties, shell, hasDocument]);
+
+  // What the Info page tells about the file, while that page is shown.
+  const informs = open && hasDocument && page === 'info';
+  useEffect(() => {
+    if (!informs) return undefined;
+    let live = true;
+    void p.check?.inspect().then(
+      (r) => live && setReport(r),
+      () => {},
+    );
+    void p.copies?.list().then(
+      (c) => live && setCopies(c),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+    // Once each time the page is shown, as above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [informs]);
 
   const runAndClose = useCallback(
     (id: string) => {
@@ -300,24 +366,25 @@ export function FileBackstage(p: FileBackstageProps) {
         id,
         label: t(COMMAND_LABELS[id] ?? id),
         description: i18n.exists(describeKey(id)) ? t(describeKey(id)) : undefined,
-        icon: hasIcon(id) ? <Icon name={id} size={24} /> : undefined,
+        icon: iconOf(id),
         enabled: commands.enabled(id),
         onSelect: () => runAndClose(id),
       }));
 
-  // Open: pinned first, then the other recent files.
-  const pinnedPaths = new Set(pinned.map((f) => f.path));
-  const files: BackstageFile[] = [
-    ...pinned.map((f) => ({ id: f.path, name: f.name, detail: f.path, pinned: true })),
-    ...recent
-      .filter((r) => !pinnedPaths.has(r.path))
-      .map((r) => ({
-        id: r.path,
-        name: r.name,
-        detail: new Date(r.openedAt).toLocaleString(i18n.language),
-        pinned: false,
-      })),
-  ];
+  // Open and Home: the pinned files and the recent ones of the app.
+  const time = (at: number) =>
+    new Date(at).toLocaleString(i18n.language, { dateStyle: 'short', timeStyle: 'short' });
+  const files = recentRows(app, recent, pinned, openedAt, {
+    time,
+    group: (g) => t(`backstage.open.groups.${g}`),
+  });
+  const lookInto = (to: string | null) => {
+    if (to === null || !shell.listFolder) {
+      setFolder(null);
+      return;
+    }
+    void shell.listFolder(to, FOLDER_EXTENSIONS[app]).then(setFolder, () => setFolder(null));
+  };
   const openFile = (f: BackstageFile) => {
     if (!p.openPath) return;
     onClose();
@@ -368,49 +435,47 @@ export function FileBackstage(p: FileBackstageProps) {
       () => {},
     );
   };
-  const readOnly: (keyof DocProperties)[] = ['lastModifiedBy', 'created', 'modified', 'revision'];
-  const infoProperties = (
-    <>
-      {properties && props && (
-        <BackstageProperties
-          title={t('backstage.info.properties')}
-          fields={[
-            ...EDITABLE_DOC_PROPERTIES.map((k) => ({
-              id: k,
-              label: t(`backstage.props.${k}`),
-              value: props[k],
-              multiline: k === 'comments',
-            })),
-            ...readOnly.map((k) => ({
-              id: k,
-              label: t(`backstage.props.${k}`),
-              value: k === 'created' || k === 'modified' ? date(props[k], i18n.language) : props[k],
-              readOnly: true,
-            })),
-          ]}
-          onChange={saveProps}
-        />
-      )}
-    </>
-  );
   const infoPage = (
-    <BackstageColumns
-      main={
-        <BackstageTiles
-          title={t('backstage.info.manage')}
-          commands={list(BACKSTAGE_COMMANDS.info)}
-        />
-      }
-      side={infoProperties}
+    <InfoPage
+      app={app}
+      name={p.fileName ?? ''}
+      path={path}
+      place={place}
+      properties={props}
+      onProperty={saveProps}
+      facts={p.facts}
+      list={list}
+      check={p.check && { report, open: (tab) => (onClose(), p.check?.open(tab)) }}
+      copies={copies}
+      onCopy={(copy) => (onClose(), p.copies?.open(copy))}
     />
   );
   const ways = list(BACKSTAGE_COMMANDS.new);
   const blank = ways.find((c) => c.id === 'file.new');
   const moreWays = ways.filter((c) => c !== blank);
+  const cards = p.onTemplate
+    ? templatesOf(app, i18n.language).map((x) => ({
+        id: x.id,
+        name: t(x.name),
+        detail: x.detail && t(x.detail),
+        picture: x.picture,
+        onSelect: () => {
+          onClose();
+          p.onTemplate?.(x.id, t(x.name));
+        },
+      }))
+    : [];
+  const blankCard = blank && { label: t(`backstage.blank.${app}`), command: blank };
   const newFile = (
     <>
-      {blank && <BackstageBlank app={app} label={t(`backstage.blank.${app}`)} command={blank} />}
-      {moreWays.length > 0 && <BackstageCommands commands={moreWays} />}
+      <BackstageTemplates
+        app={app}
+        blank={blankCard}
+        templates={cards}
+        search={t('backstage.new.search')}
+        noMatch={t('backstage.new.noMatch')}
+      />
+      {cards.length === 0 && moreWays.length > 0 && <BackstageCommands commands={moreWays} />}
     </>
   );
 
@@ -531,16 +596,31 @@ export function FileBackstage(p: FileBackstageProps) {
     </>
   );
 
-  const recentFiles = (
-    <BackstageFiles
-      title={t('backstage.open.recent')}
+  const recentFiles = (grouped: boolean) => (
+    <BackstageRecent
+      app={app}
       files={files}
-      empty={t('backstage.open.noRecent')}
+      folders={shell.listFolder && p.openPath ? foldersOf(files) : undefined}
+      folder={folder && folderList(folder, pinned, time)}
+      onFolder={lookInto}
       canOpen={!!p.openPath}
       onOpen={openFile}
       onTogglePin={(f) => toggle({ name: f.name, path: f.id })}
-      pinLabel={t('backstage.open.pin')}
-      unpinLabel={t('backstage.open.unpin')}
+      grouped={grouped}
+      labels={{
+        recent: t('backstage.open.recentTab'),
+        pinned: t('backstage.open.pinnedTab'),
+        folders: t('backstage.open.foldersTab'),
+        search: t('backstage.open.search'),
+        name: t('backstage.open.name'),
+        time: t(folder ? 'backstage.open.modified' : 'backstage.open.opened'),
+        empty: t('backstage.open.noRecent'),
+        noPinned: t('backstage.open.noPinned'),
+        noMatch: t('backstage.open.noMatch'),
+        pin: t('backstage.open.pin'),
+        unpin: t('backstage.open.unpin'),
+        up: t('backstage.open.up'),
+      }}
     />
   );
 
@@ -552,9 +632,15 @@ export function FileBackstage(p: FileBackstageProps) {
       icon: <House size={18} />,
       content: (
         <>
-          {newFile}
-          <BackstageCommands commands={list(['file.open'])} />
-          {recentFiles}
+          <BackstageTemplates
+            app={app}
+            title={t('backstage.nav.new')}
+            blank={blankCard}
+            templates={cards.slice(0, HOME_TEMPLATES)}
+            more={{ label: t('backstage.new.more'), onSelect: () => setPage('new') }}
+          />
+          {recentFiles(false)}
+          <BackstageMore label={t('backstage.open.more')} onSelect={() => setPage('open')} />
         </>
       ),
     },
@@ -574,10 +660,22 @@ export function FileBackstage(p: FileBackstageProps) {
           side={
             <BackstageCommands
               title={t('backstage.open.browse')}
-              commands={list(BACKSTAGE_COMMANDS.browse)}
+              commands={[
+                ...(shell.listFolder && p.openPath
+                  ? [
+                      {
+                        id: 'open.documents',
+                        label: t('backstage.open.documents'),
+                        icon: iconOf('file.open'),
+                        onSelect: () => lookInto(''),
+                      },
+                    ]
+                  : []),
+                ...list(BACKSTAGE_COMMANDS.browse),
+              ]}
             />
           }
-          main={recentFiles}
+          main={recentFiles(true)}
         />
       ),
     },
@@ -702,9 +800,19 @@ export function FileBackstage(p: FileBackstageProps) {
 /** i18n key of a command's description (`file.new` → `backstage.describe.file_new`). */
 const describeKey = (id: string) => `backstage.describe.${id.replace('.', '_')}`;
 
-/** A W3CDTF date of the properties as a local date and time. */
-function date(v: string, lang: string): string {
-  if (!v) return '';
-  const d = new Date(v);
-  return Number.isNaN(d.getTime()) ? v : d.toLocaleString(lang);
+/** The drawings of the Info page, else the icon of the command. */
+const INFO_ICONS: Record<string, string> = {
+  'file.protect': 'info.restrict',
+  'review.savePassword': 'info.password',
+  'file.savePassword': 'info.password',
+  'file.sign': 'info.sign',
+  'file.signLine': 'info.sign',
+  'file.verifySignatures': 'info.verify',
+  'review.checkDocument': 'info.check',
+  'review.versions': 'info.manage',
+  'file.recoverUnsaved': 'info.recover',
+};
+function iconOf(id: string): ReactNode {
+  const name = INFO_ICONS[id] ?? id;
+  return hasIcon(name) ? <Icon name={name} size={24} /> : undefined;
 }

@@ -308,7 +308,8 @@ fn series(
                 cf::series_sp_pr(&fill, fmt, false)
             );
         }
-    } else {
+    } else if *kind != ChartKind::Surface {
+        // CT_SurfaceSer (§21.2.2.189) has no points of their own.
         for (i, c) in &s.point_fills {
             let _ = write!(
                 out,
@@ -318,7 +319,7 @@ fn series(
         }
     }
     // §21.2.2.49 dLbls of the series (its own settings, the labels of single points).
-    if *kind != ChartKind::Stock {
+    if !matches!(kind, ChartKind::Stock | ChartKind::Surface) {
         out.push_str(&cf::labels_xml(s.labels.as_ref(), &s.point_labels, p));
     }
     // §21.2.2.211 trendline*, §21.2.2.58 errBars (after dPt / dLbls, before the data).
@@ -990,7 +991,7 @@ pub fn parse_chart_part(data: &[u8], part: &str) -> Option<Chart> {
 }
 
 /// [`parse_chart_part`] of an extended chart with what its style part (`rels`: the relationships of
-/// `part`, `get`: the parts of the package) says about lines the chart leaves open.
+/// `part`, `get`: the parts of the package) says about what the chart leaves open.
 pub fn parse_styled_chart<'a>(
     data: &[u8],
     part: &str,
@@ -998,14 +999,13 @@ pub fn parse_styled_chart<'a>(
     get: impl FnOnce(&str) -> Option<&'a [u8]>,
 ) -> Option<Chart> {
     let mut chart = parse_chart_part(data, part)?;
-    let tree = |p: &ChartPlot| matches!(p.kind, ChartKind::Treemap | ChartKind::Sunburst);
-    if chart.format.part_line.is_none() && chart.plots.iter().any(tree) {
-        chart.format.part_line = rels()
+    if chart.plots.iter().any(|p| p.kind.is_ex()) {
+        chart.format.part_style = rels()
             .iter()
             .find(|r| r.rel_type == bo_opc::chart_style::REL_STYLE)
             .and_then(|r| {
                 let name = bo_opc::resolve_target(part, &r.target);
-                crate::chartex::style_line(get(&name)?, &name)
+                crate::chartex::part_style(get(&name)?, &name).map(Box::new)
             });
     }
     Some(chart)

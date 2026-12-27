@@ -41,6 +41,54 @@ pub(super) struct Caret {
     text: Option<bool>,
 }
 
+/// The caret as a host keeps it that has the equations but no session of slides
+/// (`sheet::math_cmd`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CaretState {
+    /// Which equation of the box.
+    index: usize,
+    /// `[structure index, slot index]` per level.
+    path: Vec<[usize; 2]>,
+    offset: usize,
+    #[serde(default)]
+    selected: bool,
+    /// What is typed was said to be ordinary text or math.
+    #[serde(default)]
+    text: Option<bool>,
+}
+
+impl Engine {
+    /// Puts the math caret of the slide into box `id` as `c` says.
+    pub(crate) fn place_math(&mut self, id: u32, c: Option<&CaretState>, latex: bool) {
+        self.math_latex = latex;
+        self.slides.math = c.map(|c| Caret {
+            at: Place { id, cell: None },
+            index: c.index,
+            pos: MathPos::new(
+                c.path
+                    .iter()
+                    .map(|&[item, slot]| me::Step { item, slot })
+                    .collect(),
+                c.offset,
+            ),
+            selected: c.selected,
+            text: c.text,
+        });
+    }
+
+    /// The math caret of the slide.
+    pub(crate) fn math_state(&self) -> Option<CaretState> {
+        self.slides.math.as_ref().map(|m| CaretState {
+            index: m.index,
+            path: m.pos.path.iter().map(|s| [s.item, s.slot]).collect(),
+            offset: m.pos.offset,
+            selected: m.selected,
+            text: m.text,
+        })
+    }
+}
+
 /// Commands of the math caret; the names are those of the JSON.
 #[allow(clippy::enum_variant_names)]
 #[derive(Debug, Clone, Deserialize)]
@@ -725,7 +773,12 @@ fn at_caret(
                     return Some(());
                 }
             }
-            let p = me::insert_styled(&mut nodes, &pos, text, m.text)?;
+            let insert = if latex {
+                me::insert_styled
+            } else {
+                me::insert_typed
+            };
+            let p = insert(&mut nodes, &pos, text, m.text)?;
             let typed = text.chars().count() == 1 && text != " " && !m.selected;
             write((ed, pres, out, fonts), m, &zone, nodes, &p, typed);
         }
@@ -875,6 +928,7 @@ impl Engine {
             } else if let Err(code) = act((ed, pres, &mut out, fonts), latex, cmd) {
                 out.error = Some(code.into());
             }
+            ed.fit_sync(pres, &mut out, fonts);
             ed.master_sync(pres, &mut out, mark, false);
             ed.zoom_sync(pres, &mut out, mark, false, fonts);
             ed.clamp(pres);

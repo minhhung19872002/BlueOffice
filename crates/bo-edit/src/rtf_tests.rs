@@ -29,7 +29,7 @@ fn rtf_is_pasted_and_copied() {
         anchor: Pos::new(0, 0),
         focus: Pos::new(1, end),
     });
-    let out = from_clip(&s.copy().internal).unwrap();
+    let out = from_clip(&s.copy().internal, &mut |_, _| Drawn::new()).unwrap();
     let d = bo_rtf::read(&out);
     let p = d.sections[0].blocks[0].as_paragraph().unwrap();
     assert_eq!(p.plain_text(), "Title");
@@ -38,7 +38,7 @@ fn rtf_is_pasted_and_copied() {
     assert_eq!(p.runs[0].props.font.as_deref(), Some("Arial"));
     assert_eq!(bo_rtf::pictures(&out), bo_rtf::pictures(rtf.as_bytes()));
     assert!(s.clip_of_rtf(b"no rtf").is_none());
-    assert!(from_clip("nonsense").is_none());
+    assert!(from_clip("nonsense", &mut |_, _| Drawn::new()).is_none());
 }
 
 #[test]
@@ -65,4 +65,58 @@ fn a_page_gets_its_pictures_from_the_rtf() {
     assert_eq!(fill_pictures("<p>x</p>", both.as_bytes()), None);
     assert_eq!(fill_pictures("<img src=file:x", b""), None);
     assert_eq!(fill_pictures("<img src", b""), None);
+}
+
+#[test]
+fn fields_are_groups_and_notes_stay_footnotes() {
+    let mark = |x: &str| bo_model::Run {
+        content: vec![bo_model::RunContent::Opaque(bo_model::Raw::new(x, 0))],
+        ..bo_model::Run::default()
+    };
+    let text = |t: &str| bo_model::Run {
+        content: vec![bo_model::RunContent::Text(t.into())],
+        ..bo_model::Run::default()
+    };
+    let page = bo_model::Run {
+        content: vec![bo_model::RunContent::Field {
+            instr: "PAGE".into(),
+            cached: "7".into(),
+            locked: false,
+            codes: false,
+        }],
+        ..bo_model::Run::default()
+    };
+    let para = |runs| {
+        Block::Paragraph(Paragraph {
+            runs,
+            ..Paragraph::default()
+        })
+    };
+    let blocks = [
+        para(vec![
+            mark("<w:fldChar w:fldCharType=\"begin\"/>"),
+            mark("<w:instrText> TOC </w:instrText>"),
+            mark("<w:fldChar w:fldCharType=\"separate\"/>"),
+            text("Một"),
+        ]),
+        para(vec![
+            page,
+            mark("<w:fldChar w:fldCharType=\"end\"/>"),
+            text("hết"),
+        ]),
+        // The end of a field that is not here.
+        para(vec![mark("<w:fldChar w:fldCharType=\"end\"/>"), text("x")]),
+    ];
+    let out = bo_rtf::write(&Document::default(), &blocks, true, &|_| None);
+    let rtf = String::from_utf8(out.clone()).unwrap();
+    let head = rtf.split("\\pard").next().unwrap();
+    assert!(head.ends_with("\\fet2\\ftnbj\\aenddoc\n"), "{rtf}");
+    assert_eq!(rtf.matches("{\\field").count(), 2);
+    assert_eq!(rtf.matches("{\\fldrslt").count(), 2);
+    assert_eq!(rtf.matches('{').count(), rtf.matches('}').count());
+    let d = bo_rtf::read(&out);
+    let texts: Vec<_> = (d.sections[0].blocks.iter())
+        .filter_map(|b| b.as_paragraph().map(Paragraph::plain_text))
+        .collect();
+    assert_eq!(texts[..3], ["Một", "7hết", "x"]);
 }

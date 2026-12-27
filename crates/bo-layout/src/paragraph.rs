@@ -73,6 +73,22 @@ pub(crate) struct WrapZone {
 }
 
 impl WrapZone {
+    /// The whole width kept free of text (§20.4.2.18 wrapTopAndBottom): lines start below it.
+    pub fn band(top: f32, bottom: f32) -> WrapZone {
+        WrapZone {
+            top,
+            bottom,
+            left: f32::NEG_INFINITY,
+            right: f32::INFINITY,
+            side: WrapText::BothSides,
+            outline: None,
+        }
+    }
+
+    pub fn is_band(&self) -> bool {
+        self.left == f32::NEG_INFINITY && self.right == f32::INFINITY
+    }
+
     /// The zone seen from the right edge of a content box `width` wide.
     fn mirrored(&self, width: f32) -> Self {
         Self {
@@ -96,10 +112,16 @@ impl WrapZone {
 pub(crate) const MIN_SEGMENT: f32 = 18.0;
 
 /// Text segments `(start x, width)` of a line spanning `y..y + h` between `x0` and
-/// `x1`, left to right, around the zones it overlaps.
-fn segments(zones: &[WrapZone], x0: f32, x1: f32, y: f32, h: f32) -> Vec<(f32, f32)> {
+/// `x1`, left to right, around the zones it overlaps. `modern`: compatibility mode 15 or later.
+fn segments(
+    zones: &[WrapZone],
+    (x0, x1): (f32, f32),
+    y: f32,
+    h: f32,
+    modern: bool,
+) -> Vec<(f32, f32)> {
     let mut segs = vec![(x0, x1)];
-    for z in zones {
+    for z in zones.iter().filter(|z| !z.is_band()) {
         if y >= z.bottom || y + h <= z.top + 0.05 {
             continue;
         }
@@ -110,6 +132,14 @@ fn segments(zones: &[WrapZone], x0: f32, x1: f32, y: f32, h: f32) -> Vec<(f32, f
             },
             None => (z.left, z.right),
         };
+        // The larger side is that of the whole line from compatibility mode 15 on, before it
+        // that of what other objects leave of it (measured, layout round 18: 32 pairs of
+        // objects in each mode).
+        let side = match z.side {
+            WrapText::Largest if modern && x1 - zr > zl - x0 => WrapText::Right,
+            WrapText::Largest if modern => WrapText::Left,
+            side => side,
+        };
         let mut next = Vec::with_capacity(segs.len() + 1);
         // §20.4.3.7 ST_WrapText: text on one side only also leaves the other side of
         // the object empty where it is already cut by another object (measured
@@ -117,7 +147,7 @@ fn segments(zones: &[WrapZone], x0: f32, x1: f32, y: f32, h: f32) -> Vec<(f32, f
         for &(a, b) in &segs {
             if zr <= a || zl >= b {
                 let right_of = zr <= a;
-                let keep = match z.side {
+                let keep = match side {
                     WrapText::BothSides | WrapText::Largest => true,
                     WrapText::Left => !right_of,
                     WrapText::Right => right_of,
@@ -131,7 +161,7 @@ fn segments(zones: &[WrapZone], x0: f32, x1: f32, y: f32, h: f32) -> Vec<(f32, f
             let right = (zr.max(a), b);
             let wl = left.1 - left.0;
             let wr = right.1 - right.0;
-            match z.side {
+            match side {
                 WrapText::BothSides => {
                     next.push(left);
                     next.push(right);
@@ -184,7 +214,7 @@ fn indented_segments(
     let hung = ind.left + ind.first;
     let (lo, hi) = (hung.min(ind.left).min(0.0), width.max(ind.right));
     let mut out = Vec::new();
-    for (a, b) in segments(zones, lo, hi, y, h) {
+    for (a, b) in segments(zones, (lo, hi), y, h, ind.modern) {
         let pushed = a > lo + 0.01;
         let start = if !out.is_empty() {
             a.max(ind.left)
@@ -218,9 +248,27 @@ struct Extents {
     descent: f32,
     /// Top and descent of the text as if none of it were raised or lowered.
     flat: (f32, f32),
+    /// Added above and below the text, against its size ([`VERTICAL_ROOM`]).
+    extra: f32,
+    /// Highest ascent + external leading of the text and of the list label.
+    text_top: f32,
+    label_top: f32,
 }
 
+/// Room vertical text has more above and below its line than horizontal text, against the
+/// font size. It belongs to the font's height: multiples of single spacing scale it, exact and
+/// minimum heights and the space between paragraphs do not (measured, layout round 18: 84
+/// boxes, four fonts of 10 to 22 pt).
+const VERTICAL_ROOM: f32 = 0.0163;
+
 impl Extents {
+    fn new(vertical: bool) -> Self {
+        Extents {
+            extra: if vertical { VERTICAL_ROOM } else { 0.0 },
+            ..Extents::default()
+        }
+    }
+
     /// Add a run: its own font's extents, not those of a fallback face that only
     /// supplies missing glyphs (Cambria lines keep Cambria's height where our
     /// stand-in lacks Vietnamese glyphs).
@@ -235,6 +283,7 @@ impl Extents {
             Some(f) if f == st.faces[2] && f != st.face => st.line_ea,
             _ => st.line,
         };
+        let (a, d) = (a + self.extra, d + self.extra);
         let (size, shift) = match st.script {
             Some((base, s)) => (base, st.shift - s),
             None => (st.size, st.shift),
@@ -245,11 +294,21 @@ impl Extents {
         let ascent = a * size - shift;
         self.ascent = self.ascent.max(ascent);
         self.top = self.top.max(ascent + g * size);
-        self.flat.0 = self.flat.0.max((a + g) * size);
-        if !st.label {
+        if st.label {
+            self.label_top = self.label_top.max(ascent + g * size);
+        } else {
+            self.text_top = self.text_top.max(ascent + g * size);
+            self.flat.0 = self.flat.0.max((a + g) * size);
             self.descent = self.descent.max(d * size + shift);
             self.flat.1 = self.flat.1.max(d * size);
         }
+    }
+
+    /// A picture bullet `height` pt high: a line it makes higher has no external leading above
+    /// it (measured, layout round 18).
+    fn add_bullet_picture(&mut self, height: f32) {
+        self.ascent = self.ascent.max(height);
+        self.top = self.top.max(height);
     }
 
     /// External leading above the highest ascent.
@@ -257,17 +316,23 @@ impl Extents {
         (self.top - self.ascent).max(0.0)
     }
 
+    /// How far the list label lifts the line above its text and objects `obj` pt high.
+    fn label_lift(&self, obj: f32) -> f32 {
+        (self.label_top - self.text_top.max(obj)).max(0.0)
+    }
+
     /// Single line height of the line's text, or of the paragraph mark's font on a line
     /// holding only objects: what a multiple of single spacing scales (§17.3.1.33). Raising
     /// or lowering text does not count (measured, layout round 17: 6 pt raised beside plain
-    /// text adds 6 pt at 1.25 lines too).
+    /// text adds 6 pt at 1.25 lines too), nor does a list label (layout round 19: a label adds
+    /// the same height from 0.8 to 3 lines, Symbol 12 pt and a number of 20 pt).
     fn text_line(&self, mark: &RunStyle) -> f32 {
         let (top, descent) = self.flat;
         if top > 0.0 || descent > 0.0 {
             top + descent
         } else {
             let (a, d, g) = mark.line;
-            (a + d + g) * mark.size
+            (a + d + g + 2.0 * self.extra) * mark.size
         }
     }
 }
@@ -281,15 +346,23 @@ fn needs_mark_extents(pieces: &[Piece], styles: &[RunStyle]) -> bool {
     })
 }
 
-/// Height of a line made of `pieces` (same rules as the positioning pass, §17.3.1.33).
-fn row_height(pieces: &[Piece], styles: &[RunStyle], mark: &RunStyle, spacing: LineSpacing) -> f32 {
-    let mut ext = Extents::default();
+/// Height of a line made of `pieces`, `ext` a line without any (same rules as the positioning pass, §17.3.1.33).
+fn row_height(
+    mut ext: Extents,
+    pieces: &[Piece],
+    styles: &[RunStyle],
+    mark: &RunStyle,
+    spacing: LineSpacing,
+) -> f32 {
     let mut obj = 0.0f32;
     let mut obj_depth = 0.0f32;
     for p in pieces {
         if p.kind == Kind::Object && p.image.is_some() {
             obj = obj.max(p.obj_h);
             obj_depth = obj_depth.max(p.obj_d);
+            if styles[p.style].label {
+                ext.add_bullet_picture(p.obj_h);
+            }
         } else {
             ext.add_face(&styles[p.style], Some(p.face));
         }
@@ -342,6 +415,8 @@ pub(crate) struct ParaInput<'a> {
     pub default_tab: f32,
     /// The paragraph is in a table cell.
     pub in_cell: bool,
+    /// Vertical text of a box or a cell.
+    pub vertical: bool,
     /// Note numbering: (endnote?, id) → displayed number.
     pub note_numbers: &'a HashMap<NoteKey, String>,
     /// Number shown by a `footnoteRef` mark inside a note's own text.
@@ -668,10 +743,12 @@ fn hash_inputs(inp: &ParaInput<'_>) -> u64 {
     inp.char_grid.bits().hash(&mut h);
     inp.default_tab.to_bits().hash(&mut h);
     inp.in_cell.hash(&mut h);
+    inp.vertical.hash(&mut h);
     inp.doc.default_run.hash(&mut h);
     inp.doc.theme_fonts.hash(&mut h);
     inp.doc.hyphenation.hash(&mut h);
     inp.doc.compat_mode.hash(&mut h);
+    inp.doc.no_east_asian_default.hash(&mut h);
     inp.doc.design.do_not_shade_form_data.hash(&mut h);
     inp.doc.design.math.hash(&mut h);
     // Run properties coming from the style definitions (ECMA-376 Part 1,
@@ -1044,8 +1121,9 @@ fn math_object(
     st: &RunStyle,
     fonts: &mut FontManager,
     set: &bo_model::MathSettings,
+    room: Option<f32>,
 ) -> Option<(Image, Arc<Drawing>, f32)> {
-    let b = math_box(xml, st, fonts, set)?;
+    let b = math_box(xml, st, fonts, set, room)?;
     // The line holds each text run's ink plus the math font's leading above it (black-box,
     // office-29: the reference's line tops sit 0.80 em over a superscript "2" (ink 0.674 em) and
     // 0.59 em over a numerator "a" (ink 0.47 em) — the ink plus its math font's MathLeading,
@@ -1163,6 +1241,7 @@ fn math_box(
     st: &RunStyle,
     fonts: &mut FontManager,
     set: &bo_model::MathSettings,
+    room: Option<f32>,
 ) -> Option<crate::math::MathBox> {
     let family = fonts.info(st.face).family.clone();
     let bold = fonts.info(st.face).bold;
@@ -1175,18 +1254,20 @@ fn math_box(
                 .resolve(name, false, false)
                 .filter(|f| fonts.math_constants(*f).is_some())
         });
-    crate::math::layout_math(xml, st.size, fonts, upright, italic, math, set)
+    crate::math::layout_math(xml, st.size, fonts, upright, italic, math, set, room)
 }
 
 /// Slot geometry (CORE-MATH-010) of the equation at index offset `offset` of `para`, laid out from
 /// `xml` (the zone as written from its tree) in the style of the equation's run, as the paragraph lays
-/// it out: coordinates from the equation's left edge (its caret stop) and the line's baseline.
+/// it out: coordinates from the equation's left edge (its caret stop) and the line's baseline. `width`
+/// is the width it has there: a display equation wider than that is in several lines.
 pub fn equation_geometry(
     doc: &bo_model::Document,
     fonts: &mut FontManager,
     para: &Paragraph,
     offset: usize,
     xml: &str,
+    width: Option<f32>,
 ) -> Option<crate::math::EquationGeometry> {
     let (_, spans) = para_index(para);
     let sp = spans.iter().find(|sp| {
@@ -1200,7 +1281,7 @@ pub fn equation_geometry(
     let base = para_style_run(doc, &props);
     let rp = run_props(doc, &base, &para.runs.get(sp.run)?.props);
     let st = run_style(doc, fonts, &rp)?;
-    let b = math_box(xml, &st, fonts, &doc.design.math)?;
+    let b = math_box(xml, &st, fonts, &doc.design.math, width)?;
     Some(crate::math::EquationGeometry::of(b))
 }
 
@@ -1230,8 +1311,10 @@ fn drawing_of(
         note: None,
         textbox: None,
         story_zones: None,
+        cell_wrap: None,
         background: None,
         in_cell: false,
+        vertical: inp.vertical,
         line_grid: None,
         char_grid: CharGrid::None,
     };
@@ -1325,6 +1408,7 @@ fn layout_uncached(
         None => base_run.clone(),
     };
     let mark_style = run_style(doc, fonts, &mark_rp).ok_or(LayoutError::NoFonts)?;
+    let no_text = Extents::new(inp.vertical);
     if styles.is_empty() {
         styles.push(mark_style.clone());
     }
@@ -1396,7 +1480,16 @@ fn layout_uncached(
                 if let Some(a) = crate::math::display_alignment(&raw.xml, &doc.design.math) {
                     display_at.insert(sp.start as u32, a);
                 }
-                math_object(&raw.xml, &styles[style], fonts, &doc.design.math)
+                // The line of a display equation, less its margins (§22.1.2.59 lMargin, §22.1.2.91
+                // rMargin).
+                let set = &doc.design.math;
+                let margins = if set.display_defaults {
+                    set.left_margin.to_pt() + set.right_margin.to_pt()
+                } else {
+                    0.0
+                };
+                let room = inp.width - indent_left - indent_right - margins;
+                math_object(&raw.xml, &styles[style], fonts, set, Some(room))
             }
             // §17.3.3.25 ruby; §17.3.2.10 eastAsianLayout combine.
             RunContent::Opaque(raw) if bo_model::index::is_ruby_xml(&raw.xml) => {
@@ -1415,8 +1508,9 @@ fn layout_uncached(
             {
                 match bo_model::enclose::Enclosed::parse(instr) {
                     Some(e) => crate::enclose::enclosed_object(&e, &styles[style], fonts),
-                    None => bo_model::eq::to_omml(instr)
-                        .and_then(|x| math_object(&x, &styles[style], fonts, &doc.design.math)),
+                    None => bo_model::eq::to_omml(instr).and_then(|x| {
+                        math_object(&x, &styles[style], fonts, &doc.design.math, None)
+                    }),
                 }
             }
             _ => None,
@@ -1574,6 +1668,19 @@ fn layout_uncached(
         let picture = props
             .num
             .and_then(|n| crate::style::label_picture(doc, n, lstyle.size));
+        if picture.is_some() {
+            // The picture stands on a line of the paragraph's font, not of the font of the
+            // text it replaces (reference, layout round 18: Courier New beside Symbol).
+            let lrp = RunProps {
+                font: None,
+                font_h_ansi: None,
+                theme_ascii: None,
+                theme_h_ansi: None,
+                ..lrp.clone()
+            };
+            lstyle = run_style(doc, fonts, &lrp.inherit(&base_run)).ok_or(LayoutError::NoFonts)?;
+            lstyle.label = true;
+        }
         let si = push_style(&mut styles, lstyle);
         let mut pieces = Vec::new();
         if let Some(img) = picture {
@@ -1616,7 +1723,9 @@ fn layout_uncached(
     // §17.3.1.21 overflowPunct: punctuation past the end of the line, from compatibility
     // mode 15 on of justified text only (measured, layout round 18).
     let overhang = |pieces: &[Piece]| {
-        if align == Alignment::Justify || !doc.modern_layout() {
+        if doc.no_east_asian_default {
+            0.0
+        } else if align == Alignment::Justify || !doc.modern_layout() {
             overhang(pieces, east_asian)
         } else {
             0.0
@@ -1679,7 +1788,7 @@ fn layout_uncached(
 
     // U+3000 and above start with these bytes.
     if snap.is_none() && index_text.bytes().any(|b| b >= 0xE3) {
-        let on = |v: Option<bool>| v.unwrap_or(true);
+        let on = |v: Option<bool>| v.unwrap_or(true) && !doc.no_east_asian_default;
         let kinds = (on(props.auto_space_de), on(props.auto_space_dn));
         // A `linesAndChars` grid widens the space with the characters (measured, 3 sizes).
         let grid = match inp.char_grid {
@@ -1848,8 +1957,9 @@ fn layout_uncached(
             }
             let is_first = lines.is_empty();
             if row.is_empty() {
-                let h = prev_h
-                    .unwrap_or_else(|| row_height(&word.pieces, &styles, &mark_style, spacing));
+                let h = prev_h.unwrap_or_else(|| {
+                    row_height(no_text, &word.pieces, &styles, &mark_style, spacing)
+                });
                 let ind = LineIndent {
                     left: indent_left,
                     first: if is_first { first } else { 0.0 },
@@ -1862,6 +1972,12 @@ fn layout_uncached(
                     LineSpacing::Auto(m) if ind.modern && m > 240 => h * 240.0 / m as f32,
                     _ => h,
                 };
+                while let Some(z) = wrap
+                    .iter()
+                    .find(|z| z.is_band() && y < z.bottom - 0.01 && y + inked > z.top + 0.01)
+                {
+                    y = z.bottom;
+                }
                 row = indented_segments(wrap, &ind, inp.width, y, inked);
                 cur_segs = vec![(0, row[0].0, row[0].1)];
             }
@@ -1901,8 +2017,9 @@ fn layout_uncached(
                 let x0 = indent_left + if is_first { first } else { 0.0 };
                 let narrowed = row.len() > 1 || row[0].1 < x1 - x0 - 0.01;
                 if narrowed && ink - start_x <= x1 - x0 + 0.01 {
-                    let h = prev_h
-                        .unwrap_or_else(|| row_height(&word.pieces, &styles, &mark_style, spacing));
+                    let h = prev_h.unwrap_or_else(|| {
+                        row_height(no_text, &word.pieces, &styles, &mark_style, spacing)
+                    });
                     // Down to the bottom of the nearest object beside the line.
                     let gap = wrap
                         .iter()
@@ -1997,7 +2114,7 @@ fn layout_uncached(
                 brk.map(Some)
             };
             if let Some(brk) = end {
-                let h = row_height(&cur, &styles, &mark_style, spacing);
+                let h = row_height(no_text, &cur, &styles, &mark_style, spacing);
                 lines.push(std::mem::take(&mut cur));
                 line_breaks.push(brk);
                 segs.push(std::mem::take(&mut cur_segs));
@@ -2176,7 +2293,7 @@ fn layout_uncached(
         } else {
             (0.0, 0.0)
         };
-        let mut ext = Extents::default();
+        let mut ext = no_text;
         let mut obj_ascent = 0.0f32;
         let mut obj_descent = 0.0f32;
         let mut frags: Vec<Draft> = Vec::new();
@@ -2339,6 +2456,9 @@ fn layout_uncached(
                 if p.kind == Kind::Object && p.image.is_some() {
                     obj_ascent = obj_ascent.max(p.obj_h);
                     obj_descent = obj_descent.max(p.obj_d);
+                    if st.label {
+                        ext.add_bullet_picture(p.obj_h);
+                    }
                 } else {
                     ext.add_face(st, Some(p.face));
                 }
@@ -2510,7 +2630,8 @@ fn layout_uncached(
                 // 0.8 / 0.9 lines, baselines within 0.2 pt; the space below each line keeps
                 // the steps unchanged).
                 let base = if m < 1.0 {
-                    (gap + ascent) * m.max(0.0)
+                    let lift = ext.label_lift(obj_ascent);
+                    (gap + ascent - lift) * m.max(0.0) + lift
                 } else {
                     gap + ascent
                 };
@@ -3813,13 +3934,27 @@ pub(crate) fn shape_run(
     // round 17: "shift", "After", "tiến" of Calibri keep the width of their single letters).
     // Scripts that need ligatures to be drawn (Arabic…) keep the font's defaults.
     let set = st.features.iter().any(|(t, _)| t == b"liga");
-    let g = if set || !bo_text::is_simple_script(text) {
-        fonts.shape_features(face, text, st.kern, &st.features)
-    } else if st.features.is_empty() {
-        fonts.shape_features(face, text, st.kern, &NO_LIGATURES)
+    // With ligatures the older `kern` table of a font no longer counts (measured, layout
+    // round 19: Tahoma; six other fonts kern through GPOS either way).
+    let kern = st.kern
+        && !(st.features.iter().any(|&(t, v)| t == *b"liga" && v > 0)
+            && fonts.info(face).kern_table_only);
+    let simple = bo_text::is_simple_script(text);
+    let g = if !simple || set && !kern {
+        fonts.shape_features(face, text, kern, &st.features)
+    } else if st.features.is_empty() && !kern {
+        fonts.shape_features(face, text, kern, &NO_LIGATURES)
     } else {
-        let all = [&st.features[..], &NO_LIGATURES].concat();
-        fonts.shape_features(face, text, st.kern, &all)
+        let mut all = st.features.to_vec();
+        if !set {
+            all.extend(NO_LIGATURES);
+        }
+        // Kerned text takes its letters apart where the font does: Cambria kerns "Yế" as "Ye"
+        // (measured, layout round 19).
+        if kern && !all.iter().any(|(t, _)| t == b"ccmp") {
+            all.push((*b"ccmp", 1));
+        }
+        fonts.shape_features(face, text, kern, &all)
     };
     if (st.scale_x - 1.0).abs() < 1e-6 {
         return g;

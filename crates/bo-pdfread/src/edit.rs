@@ -17,8 +17,7 @@ use std::collections::{HashMap, HashSet};
 pub struct SaveOptions {
     /// Flate-compress streams that have no filter (§7.4.4).
     pub compress: bool,
-    /// Pack objects into object streams with a cross-reference stream (§7.5.7, §7.5.8);
-    /// ignored for encrypted output.
+    /// Pack objects into object streams with a cross-reference stream (§7.5.7, §7.5.8).
     pub object_streams: bool,
     /// Drop objects nothing refers to (deleted pages, replaced content).
     pub prune: bool,
@@ -95,6 +94,8 @@ pub(crate) struct Step {
     structural: bool,
     /// It takes something out that a page showed (`traces37`).
     shown: bool,
+    /// Pages, page contents and forms it takes something out of (`spare38`).
+    cut: HashSet<ObjectId>,
     /// It takes something out for good ([`PdfDocument::for_good`]).
     for_good: bool,
     label: String,
@@ -138,6 +139,8 @@ pub(crate) struct EditState {
     pub fresh: HashSet<ObjectId>,
     /// Objects the file does not have since it was written anew: nothing referred to them.
     pub absent: HashSet<ObjectId>,
+    /// What edits cut (`Step::cut`) that are not listed for Undo any more.
+    pub cut: HashSet<ObjectId>,
     /// What changed since a window asked which pages it has to draw again (`redraw37`).
     pub moved: redraw37::Moved,
     /// Page contents swapped out by `hide_text`.
@@ -156,6 +159,8 @@ mod redraw37;
 mod rights35;
 #[path = "seal32.rs"]
 mod seal32;
+#[path = "spare38.rs"]
+mod spare38;
 #[path = "traces37.rs"]
 mod traces37;
 pub use rights35::Rights;
@@ -331,7 +336,8 @@ impl PdfDocument {
             self.refuse(step);
             return;
         }
-        step.shown = self.note_lost(&step);
+        step.cut = self.note_lost(&step);
+        step.shown = !step.cut.is_empty();
         self.edit.moved.note(&step);
         if step.structural {
             self.edit.structural = true;
@@ -341,7 +347,9 @@ impl PdfDocument {
         self.edit.redo.clear();
         self.edit.undo.push(step);
         if self.edit.undo.len() > UNDO_LIMIT {
-            self.edit.seen |= self.edit.undo.remove(0).shown;
+            let old = self.edit.undo.remove(0);
+            self.edit.seen |= old.shown;
+            self.edit.cut.extend(old.cut);
         }
     }
 
@@ -362,6 +370,7 @@ impl PdfDocument {
             first.structural |= s.structural;
             first.for_good |= s.for_good;
             first.shown |= s.shown;
+            first.cut.extend(s.cut);
             first.id = first.id.take().or(s.id);
         }
         self.edit.undo.push(first);
@@ -394,6 +403,7 @@ impl PdfDocument {
             structural: step.structural,
             for_good: step.for_good,
             shown: step.shown,
+            cut: step.cut.clone(),
             ..Step::default()
         };
         for (id, value) in step.before.into_iter().rev() {
@@ -535,17 +545,28 @@ impl PdfDocument {
             return Err("no pages".into());
         }
         self.begin("rotate");
-        // Flatten first so the page's own /Rotate wins over an inherited one.
-        let order = self.page_ids();
-        self.set_page_order(&order)?;
-        for (id, rot) in ids {
-            self.touch(id);
-            let r = (i32::from(rot) + quarter_turns * 90).rem_euclid(360);
-            if let Ok(d) = self.doc.get_dictionary_mut(id) {
+        // A page's own /Rotate wins over an inherited one, so the page tree stays as it is.
+        for (id, rot) in &ids {
+            self.touch(*id);
+            let r = (i32::from(*rot) + quarter_turns * 90).rem_euclid(360);
+            if let Ok(d) = self.doc.get_dictionary_mut(*id) {
                 d.set("Rotate", i64::from(r));
             }
         }
         self.commit();
+        // Only these pages have another shape (unless the edit was refused).
+        let turned: HashSet<ObjectId> = ids.into_iter().map(|p| p.0).collect();
+        for p in self.pages.iter_mut().filter(|p| turned.contains(&p.id)) {
+            let own = self.doc.get_dictionary(p.id).ok();
+            let Some(r) = own.and_then(|d| d.get(b"Rotate").ok()?.as_i64().ok()) else {
+                continue;
+            };
+            let r = (r.rem_euclid(360) / 90 * 90) as u16;
+            if (r + p.rotate) % 180 == 90 {
+                std::mem::swap(&mut p.width, &mut p.height);
+            }
+            p.rotate = r;
+        }
         Ok(())
     }
 
@@ -989,6 +1010,17 @@ impl PdfDocument {
         self.doc.is_encrypted()
     }
 
+    /// How to write this document so that it stays about as small as it was: with object streams
+    /// (§7.5.7) when its file has them. A tagged form of 140 KB would grow to 460 KB without.
+    #[must_use]
+    pub fn file_style(&self) -> SaveOptions {
+        let kind = self.doc.trailer.get(b"Type").and_then(Object::as_name);
+        SaveOptions {
+            object_streams: kind.is_ok_and(|t| t == b"XRef"),
+            ..SaveOptions::default()
+        }
+    }
+
     /// The whole document rewritten: no earlier revisions, unused objects dropped, streams
     /// compressed, encrypted again with the original security handler when it was encrypted.
     /// Afterwards the returned bytes are the document's original.
@@ -1046,6 +1078,7 @@ impl PdfDocument {
         if self.old_thumbs() {
             self.drop_thumbs(&mut d);
         }
+        self.drop_spare(&mut d);
         self.fault().map_or(Ok(d), |e| Err(e.to_owned()))
     }
 
@@ -1068,6 +1101,7 @@ impl PdfDocument {
 
     pub(crate) fn saved(&mut self, bytes: Bytes) {
         self.bytes = bytes;
+        self.signed39.set(None);
         self.changed.clear();
         self.edit.structural = false;
         self.edit.lost = false;
@@ -1076,7 +1110,9 @@ impl PdfDocument {
         self.edit.counted += std::mem::take(&mut self.edit.edits);
         // What a saved redaction took out cannot come back into the file.
         if let Some(k) = self.edit.undo.iter().rposition(|s| s.for_good) {
-            self.edit.undo.drain(..=k);
+            for s in self.edit.undo.drain(..=k) {
+                self.edit.cut.extend(s.cut);
+            }
         }
     }
 }
@@ -1167,7 +1203,8 @@ pub(crate) fn write_document(
     doc.max_id = doc.objects.keys().map(|k| k.0).max().unwrap_or(0);
     let encrypt = keep_encryption.then_some(state).flatten();
     let kept = doc.objects.keys().copied().collect();
-    if doc.objects.values().any(crate::store::unread_data) {
+    let locked = encrypt.is_some() && opts.object_streams;
+    if locked || doc.objects.values().any(crate::store::unread_data) {
         let (out, dict) = crate::write::whole(&doc, encrypt.as_ref(), opts.object_streams)?;
         return Ok((out, dict, kept));
     }

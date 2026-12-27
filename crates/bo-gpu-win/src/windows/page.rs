@@ -711,7 +711,8 @@ impl Device {
         &self,
         (tile, fg, bg): (&[u8; 8], Rgba, Rgba),
         alpha: f32,
-        ppp: f32,
+        // Pixels per point of the tile, and of the page.
+        (tile_ppp, ppp): (f32, f32),
         origin: &Matrix3x2,
         world: &Matrix3x2,
     ) -> Result<ID2D1Brush, String> {
@@ -743,7 +744,9 @@ impl Device {
             M32: origin.M32,
             ..IDENTITY
         };
-        let dpi = 96.0 * ppp;
+        let dpi = 96.0 * tile_ppp;
+        // Tile pixels that are no whole ones on the page are smoothed.
+        let whole = (ppp / tile_ppp - (ppp / tile_ppp).round()).abs() < 1e-3;
         let props = D2D1_BITMAP_PROPERTIES1 {
             pixelFormat: D2D1_PIXEL_FORMAT {
                 format: DXGI_FORMAT_B8G8R8A8_UNORM,
@@ -775,7 +778,11 @@ impl Device {
                     Some(&D2D1_BITMAP_BRUSH_PROPERTIES1 {
                         extendModeX: D2D1_EXTEND_MODE_WRAP,
                         extendModeY: D2D1_EXTEND_MODE_WRAP,
-                        interpolationMode: D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
+                        interpolationMode: if whole {
+                            D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR
+                        } else {
+                            D2D1_INTERPOLATION_MODE_LINEAR
+                        },
                     }),
                     Some(&D2D1_BRUSH_PROPERTIES {
                         opacity: alpha,
@@ -2080,12 +2087,18 @@ impl Device {
                             tile,
                             fg,
                             bg,
-                            ..
+                            paper,
                         } => {
+                            // §17.18.78 in device pixels, §20.1.8.47 in those of the slide.
+                            let tile_ppp = if *paper {
+                                bo_render::PAPER_PIXEL.recip()
+                            } else {
+                                pixels_per_point
+                            };
                             let Ok(brush) = self.pattern_brush(
                                 (tile, *fg, *bg),
                                 alpha,
-                                pixels_per_point,
+                                (tile_ppp, pixels_per_point),
                                 &prep.base,
                                 &state.transform,
                             ) else {

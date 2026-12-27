@@ -24,6 +24,8 @@ export interface PictureFx {
   sharpen?: number;
   /** Saturation, 100000 = unchanged. */
   saturation?: number | null;
+  /** [MS-ODRAWXML] a14:colorTemperature, kelvins; 6500 = unchanged. */
+  temperature?: number | null;
   /** §20.1.8.34 grayscl. */
   grayscale?: boolean;
   /** §20.1.8.11 biLevel threshold. */
@@ -243,13 +245,76 @@ export type PictureCommand =
   /** Queries (`DRAWING_QUERY_COMMANDS`): `drawingLayout`, `drawingPreview`, `textWarps`. */
   | { cmd: 'drawingLayout' }
   | { cmd: 'drawingPreview'; steps: import('./types').EditCommand[] }
+  /** Query: the page with the caret after a paste (answers `drawingPreview`). */
+  | { cmd: 'pastePreview'; paste: import('./types').EditCommand }
   | { cmd: 'textWarpPreviews' }
+  /** Query: what the Format Shape pane shows. */
+  | { cmd: 'shapeSettings' }
+  /** Query: the object at the selection as a picture file. */
+  | { cmd: 'objectPicture' }
+  /** Set as Default Shape. */
+  | { cmd: 'setShapeDefault' }
   /** Query: the preset patterns, and the one that fills the shape at the selection. */
   | { cmd: 'patternFills' }
   /** Query: the points of the object; with an `edit`, as they are after it. */
   | { cmd: 'drawingPoints'; of: DrawingPart; edit?: PointEdit }
   /** Edit Points / Edit Wrap Points: one change, one undo step. */
   | { cmd: 'editDrawingPoint'; of: DrawingPart; edit: PointEdit };
+
+/** A gradient of a shape: positions and opacity in 1/1000 %, the angle in 1/60000 degree. */
+export interface ShapeGradient {
+  kind: string;
+  angle: number;
+  focus: [number, number, number, number];
+  stops: { pos: number; color: number; alpha: number }[];
+}
+
+/** Fill, line, effects and text box of a shape (mirrors `bo_model::shape_style`). */
+export interface ShapeSettings {
+  /** `RRGGBB`; `null`: no fill. */
+  fill: string | null;
+  line: { color: string; weight: number; dash: string } | null;
+  /** A line: neither fill nor text. */
+  open: boolean;
+  text: boolean;
+  /** Left, top, right, bottom in points. */
+  insets: [number, number, number, number];
+  anchor: 't' | 'ctr' | 'b';
+  /** Opacities in 1/1000 %, lengths in EMU, angles in 1/60000 degree. */
+  style: {
+    gradient?: ShapeGradient;
+    picture?: { tile: boolean; alpha: number };
+    pattern?: { preset: string; fg: number; bg: number };
+    fillAlpha?: number;
+    lineAlpha?: number;
+    rotWithShape?: boolean;
+    vert?: 'vert' | 'vert270';
+    autoFit?: boolean;
+    noWrap?: boolean;
+    lineFormat?: {
+      head?: LineEnd;
+      tail?: LineEnd;
+      cap: string;
+      join: string;
+      compound: string;
+      gradient?: ShapeGradient;
+    };
+    effects?: {
+      shadow?: {
+        inner: boolean;
+        blur: number;
+        dist: number;
+        dir: number;
+        color: number;
+        alpha: number;
+        sx: number;
+      };
+      glow?: { rad: number; color: number; alpha: number };
+      reflection?: { blur: number; stA: number; endPos: number; dist: number };
+      softEdge?: number;
+    };
+  };
+}
 
 /** The outline of a shape, or the polygon the text wraps around (§20.4.2.16). */
 export type DrawingPart = 'outline' | 'wrap';

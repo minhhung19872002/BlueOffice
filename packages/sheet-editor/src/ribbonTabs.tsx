@@ -5,6 +5,7 @@
  * command; a menu lists the commands that share its subject.
  */
 import { ALIGN_COMMANDS, TURN_COMMANDS } from './arrange';
+import type { DrawState } from '@blueoffice/editor';
 import type { SheetHost, ThemePart } from '@blueoffice/platform';
 import { hasIcon, Icon, type RibbonGroup, type RibbonItem, type RibbonTab } from '@blueoffice/ui';
 import {
@@ -22,9 +23,11 @@ import type { ReactNode } from 'react';
 import { AUTO_SUM_COMMANDS, AUTO_SUM_FUNCTIONS } from './autoSum';
 import { INSERTABLE } from './formControls';
 import { Names } from './NameList';
+import { MoreFunctions } from './functionMenu';
 import { FUNCTION_CATEGORIES, recentFunctions, type FunctionCategory } from './functionCategories';
 import { ScaleToFit, SheetOptions } from './pageControls';
 import { ThemeGallery } from './pageLooks';
+import { inkGroup, sheetDrawTab } from './sheetDraw';
 
 type T = (key: string, options?: Record<string, unknown>) => string;
 
@@ -126,6 +129,17 @@ export const PAPER_PRESETS: Readonly<Record<string, number>> = {
   sizeA5: 11,
   sizeLetter: 1,
   sizeLegal: 5,
+  sizeStatement: 6,
+  sizeExecutive: 7,
+  sizeB4: 12,
+  sizeB5: 13,
+};
+
+/** Header and footer margins that go with {@link MARGIN_PRESETS}, in inches. */
+export const HEADER_MARGINS: Readonly<Record<string, [number, number]>> = {
+  marginsNormal: [0.3, 0.3],
+  marginsWide: [0.5, 0.5],
+  marginsNarrow: [0.3, 0.3],
 };
 
 const CONTROL_ICONS: Readonly<Record<string, ReactNode>> = {
@@ -205,7 +219,10 @@ export const arrangeItems = (b: ReturnType<typeof ribbonButtons>): RibbonItem[] 
   b.named('arrange.forward', { menu: b.menu('arrange.forward', 'arrange.front') }),
   b.named('arrange.backward', { menu: b.menu('arrange.backward', 'arrange.back') }),
   b.named('arrange.selectionPane', shared('doc.selectionPane')),
-  b.drop(b.named('arrange.alignMenu', shared('doc.align')), b.menu(...Object.keys(ALIGN_COMMANDS))),
+  b.drop(b.named('arrange.alignMenu', shared('doc.align')), [
+    ...b.menu(...Object.keys(ALIGN_COMMANDS)),
+    ...b.menu('arrange.snapGrid', 'arrange.snapShape', 'view.gridlines'),
+  ]),
   b.drop(
     b.named('arrange.groupMenu', shared('doc.group')),
     b.menu('arrange.group', 'arrange.ungroup'),
@@ -230,6 +247,8 @@ export interface TabContext extends RibbonTools {
   /** The active cell has a note: it is edited instead of a new one. */
   hasNote: boolean;
   structureLocked: boolean;
+  /** The workbook has defined names. */
+  hasNames: boolean;
   frozen: boolean;
   /** The open windows of the app: this one's title and the others (Switch Windows). */
   windows: {
@@ -252,6 +271,14 @@ export interface TabContext extends RibbonTools {
   shapes: RibbonItem;
   /** WordArt ▾. */
   wordArt: RibbonItem;
+  /** Tools of the Draw tab. */
+  draw: DrawState;
+  /** Review › Hide Ink. */
+  inkHidden: boolean;
+  /** Windows and screens can be captured here. */
+  capture: boolean;
+  /** Equation with its ready-made ones. */
+  equation: (button: RibbonItem) => RibbonItem;
 }
 
 function insertTab(c: TabContext): RibbonTab {
@@ -270,6 +297,7 @@ function insertTab(c: TabContext): RibbonTab {
     groups: [
       b.group('tables', [
         b.big('insert.pivot', { menu: b.menu('insert.pivot', 'data.modelPivot') }),
+        b.big('insert.pivotRecommended'),
         b.big('insert.table'),
       ]),
       b.group('illustrations', [
@@ -284,6 +312,25 @@ function insertTab(c: TabContext): RibbonTab {
         c.shapes,
         b.named('insert.icon'),
         b.named('insert.smartart'),
+        ...(c.capture
+          ? [
+              b.named('insert.screenshot', {
+                iconName: 'slide.screenshot',
+                menu: [
+                  c.item('insert.screenshot', t('slideStyles.screenshotWhole'), null, 'small'),
+                  {
+                    ...c.item(
+                      'insert.screenClipping',
+                      t('commands.insert.screenClipping'),
+                      null,
+                      'small',
+                    ),
+                    iconName: 'slide.screenshot',
+                  },
+                ],
+              }),
+            ]
+          : []),
       ]),
       b.group('cellControls', [b.big('insert.checkbox')]),
       b.group(
@@ -320,7 +367,7 @@ function insertTab(c: TabContext): RibbonTab {
         ],
         { collapseFirst: true },
       ),
-      b.group('symbols', [b.big('insert.symbol')]),
+      b.group('symbols', [c.equation(b.big('insert.equation')), b.big('insert.symbol')]),
     ],
   };
 }
@@ -376,10 +423,13 @@ function pageTab(c: TabContext): RibbonTab {
             ...b.menu('page.marginsTab'),
           ]),
           b.drop(b.big('page.orientation'), b.menu('page.portrait', 'page.landscape')),
-          b.drop(b.big('page.size'), b.menu(...Object.keys(PAPER_PRESETS).map((x) => `page.${x}`))),
+          b.drop(b.big('page.size'), [
+            ...b.menu(...Object.keys(PAPER_PRESETS).map((x) => `page.${x}`)),
+            ...b.menu('page.morePaper'),
+          ]),
           b.drop(
             b.big('page.printArea'),
-            b.menu('page.setPrintArea', 'page.clearPrintArea', 'page.preview'),
+            b.menu('page.setPrintArea', 'page.addPrintArea', 'page.clearPrintArea', 'page.preview'),
           ),
           b.drop(
             b.big('page.breaks'),
@@ -436,12 +486,29 @@ function formulasTab(c: TabContext): RibbonTab {
       ],
     };
   };
+  const more = b.named('formula.catMore');
+  const insert = b.make('formula.insertFunction', 'small');
+  const moreFunctions: RibbonItem = {
+    ...more,
+    menuOnly: true,
+    enabled: c.hasWorkbook,
+    menuContent: (close: () => void) => (
+      <MoreFunctions
+        t={c.t}
+        label={more.label}
+        more={insert.label}
+        close={close}
+        onPick={c.insertFunction}
+        onInsert={insert.onSelect}
+      />
+    ),
+  };
   const { host } = c;
   const names = b.named('formulas.useInFormula');
   const useInFormula: RibbonItem = {
     ...names,
     menuOnly: true,
-    enabled: c.hasWorkbook && host !== null,
+    enabled: c.hasWorkbook && host !== null && c.hasNames,
     ...(host
       ? {
           menuContent: (close: () => void) => (
@@ -472,13 +539,15 @@ function formulasTab(c: TabContext): RibbonTab {
         of('formula.catDate', 'date'),
         of('formula.catLookup', 'lookup'),
         of('formula.catMath', 'math'),
-        of('formula.catMore', 'more'),
+        moreFunctions,
       ]),
       b.group(
         'definedNames',
         [
           b.big('formulas.nameManager'),
-          b.named('formulas.defineName'),
+          b.named('formulas.defineName', {
+            menu: b.menu('formulas.defineName', 'formulas.applyNames'),
+          }),
           useInFormula,
           b.named('formulas.createFromSelection'),
         ],
@@ -553,7 +622,9 @@ function dataTab(c: TabContext): RibbonTab {
         b.named('data.connections'),
       ]),
       b.group('queries', [
-        b.big('data.refreshAll', { menu: b.menu('data.refreshAll', 'pivot.refreshAll') }),
+        b.big('data.refreshAll', {
+          menu: b.menu('data.refreshAll', 'data.refresh', 'pivot.refreshAll', 'data.properties'),
+        }),
         b.named('data.queries'),
         b.named('data.properties'),
         b.named('data.editLinks'),
@@ -617,7 +688,7 @@ function dataTab(c: TabContext): RibbonTab {
           b.mini('data.showDetail'),
           b.mini('data.hideDetail'),
         ],
-        { collapseFirst: true },
+        { collapseFirst: true, launcher: b.launcher('data.outlineSettings') },
       ),
       b.group('analysis', [b.named('data.analysis'), b.named('data.solver')]),
     ],
@@ -639,7 +710,11 @@ function reviewTab(c: TabContext): RibbonTab {
         b.big('review.thesaurus'),
         b.big('review.workbookStats'),
       ]),
-      b.group('check', [b.big('review.checkDocument')]),
+      b.group('check', [
+        b.big('review.checkDocument', {
+          menu: b.menu('review.checkDocument', 'shape.altText', 'format.unmerge'),
+        }),
+      ]),
       b.group('language', [
         b.big('review.translate', {
           menu: b.menu('review.translate', 'review.translateCells', 'review.translateCellsInPlace'),
@@ -674,6 +749,7 @@ function reviewTab(c: TabContext): RibbonTab {
         b.big('review.allowEditRanges'),
         b.big('review.unshareWorkbook'),
       ]),
+      inkGroup(b, c.inkHidden),
       b.group('speech', [b.big('review.readAloud'), b.big('edit.dictate')]),
       b.group('ai', [b.big('ai.pane')]),
     ],
@@ -799,6 +875,7 @@ function helpTab(c: TabContext): RibbonTab {
 export function sheetRibbonTabs(c: TabContext): RibbonTab[] {
   return [
     insertTab(c),
+    sheetDrawTab(c, ribbonButtons(c), c.draw),
     pageTab(c),
     formulasTab(c),
     dataTab(c),

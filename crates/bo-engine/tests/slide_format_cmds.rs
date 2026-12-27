@@ -354,6 +354,30 @@ fn the_picker_offers_theme_colours_and_patterns() {
 }
 
 #[test]
+fn layouts_are_shown_without_their_placeholders() {
+    let mut e = open();
+    let before = e.save_pptx().unwrap();
+    let state = run(&mut e, &json!({"cmd":"state"}));
+    let r = run(&mut e, &json!({"cmd":"layoutPreviews"}));
+    let shown = r["layoutPreviews"].as_array().unwrap();
+    assert_eq!(shown.len(), state["layouts"].as_array().unwrap().len());
+    assert_eq!(shown.iter().filter(|l| l["used"] == true).count(), 1);
+    let boxes = shown.iter().flat_map(|l| l["boxes"].as_array().unwrap());
+    let mut n = 0;
+    for b in boxes {
+        n += 1;
+        let kind = b["kind"].as_str();
+        assert!(!matches!(kind, Some("dt" | "ftr" | "sldNum")));
+        let w = b["rect"][2].as_f64().unwrap();
+        assert!(w > 0.0 && w <= 1.0, "{b}");
+    }
+    assert!(n > 0);
+    // The slides are what they were, and there is nothing to undo.
+    assert_eq!(e.save_pptx().unwrap(), before);
+    assert_eq!(r["canUndo"], state["canUndo"]);
+}
+
+#[test]
 fn an_object_goes_into_an_empty_placeholder() {
     let mut e = open();
     let r = run(&mut e, &json!({"cmd":"addSlide","after":0}));
@@ -660,6 +684,39 @@ fn what_lies_over_a_shape_is_told_and_what_is_under_it_is_not() {
     );
     let c = ask(&mut e, vec![title, low]);
     assert_eq!(c.as_array().expect("list").len(), 1);
+}
+
+/// A table is drawn in a coordinate system of its own; it hides what is under it
+/// where it stands on the slide.
+#[test]
+fn a_table_hides_the_prompt_under_it() {
+    let mut e = open();
+    let r = run(&mut e, &json!({"cmd": "addSlide"}));
+    let slide = r["slide"].as_u64().expect("slide");
+    let title = r["placeholderIds"][0].as_u64().expect("title");
+    let area = |e: &mut Engine| {
+        let r = run(
+            e,
+            &json!({"cmd": "slideCovers", "slide": slide, "ids": [title]}),
+        );
+        let d = r["slideCovers"][0]["d"].as_str().unwrap_or("").to_owned();
+        let n: Vec<f64> = d
+            .split(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-'))
+            .filter_map(|v| v.parse().ok())
+            .collect();
+        let side = |k: usize| n.iter().skip(k).step_by(2).copied().collect::<Vec<_>>();
+        let least = |v: Vec<f64>| v.into_iter().fold(f64::MAX, f64::min);
+        (least(side(0)), least(side(1)))
+    };
+    let rect = json!({"x": 120, "y": 70, "w": 300, "h": 90});
+    run(
+        &mut e,
+        &json!({"cmd": "insertTable", "rows": 3, "cols": 2, "rect": rect}),
+    );
+    let (x, y) = area(&mut e);
+    assert!((x - 120.0).abs() < 1.0 && (y - 70.0).abs() < 1.0, "{x} {y}");
+    run(&mut e, &json!({"cmd": "undo"}));
+    assert_eq!(area(&mut e), (f64::MAX, f64::MAX));
 }
 
 /// Text and language of the first text run of shape `id`.

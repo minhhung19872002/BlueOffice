@@ -53,7 +53,7 @@ fn scanned_pages_become_a_document_or_go_into_the_open_one() {
         w.file_picked("scan36", p, &page);
         w.file_picked("scan36done", p, b"");
     };
-    w.run("conv.scanner", &Fixed);
+    w.run("scan38.go", &Fixed);
     scan(&mut w);
     w.form8_button("more");
     scan(&mut w);
@@ -69,7 +69,7 @@ fn scanned_pages_become_a_document_or_go_into_the_open_one() {
     w.form8_button("ok");
     assert_eq!(w.view().expect("view").page_count(), 3);
     // Cancelled in the system's window: nothing happens; no scanner: it says so.
-    w.run("conv.scanner", &Fixed);
+    w.run("scan38.go", &Fixed);
     w.file_picked("scan36done", p, b"");
     assert!(w.form8.is_empty());
     w.file_picked("scan36done", p, b"none");

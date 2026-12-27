@@ -81,6 +81,7 @@ mod mesh;
 mod navdata;
 mod note16;
 mod objects;
+mod ocr39;
 mod openaction;
 mod optimize;
 mod optimize10;
@@ -93,6 +94,7 @@ mod paragraph;
 mod paragraph_push;
 mod pdfa24;
 mod place33;
+mod places39;
 mod prefetch28;
 #[cfg(test)]
 mod prefetch28_tests;
@@ -153,6 +155,7 @@ pub use crossrefs35::{RefGroup, REF_MARK};
 pub use design::{NewField, NewFieldKind, PageMarks};
 pub use docprops12::{InitialView, PrintPresets, PAGE_LAYOUTS, PAGE_MODES, ZOOMS};
 pub use edit::{Cipher, Permissions, Rights, SaveOptions};
+pub use exchange::replies31::review38::{published_by, Received};
 pub use exchange::SummaryLabels;
 pub use exchange_data::ImportReport;
 pub use extract::ExtractedImage;
@@ -176,6 +179,7 @@ pub use media_edit::ShapeKind;
 pub use navdata::{Attachment, CommentState, LayerRow};
 pub use objects::redact34::{Leftover, Redacted};
 pub use objects::{image_size, text_lines, NewImage, ObjectKind, PageObject, TextLine};
+pub use ocr39::{GreyPage, OcrLine, OcrOutput, OcrWord, Suspect};
 pub use openaction::OpenFit;
 pub use optimize::{JpegEncoder, OptimizeOptions, OptimizeReport};
 pub use optimize10::{
@@ -351,6 +355,8 @@ pub struct Page {
     /// Device pixels per point up to which `images` are good, when some were made smaller
     /// ([`RenderExtra::picture_scale`]): drawn larger, the page has to be rendered again.
     pub sharp_to: Option<f32>,
+    /// The page took too long to draw: something of it is missing.
+    pub cut: bool,
     /// Shown characters in content order.
     pub chars: Vec<TextChar>,
     /// Link areas.
@@ -415,6 +421,8 @@ pub struct PdfDocument {
     labelled: bool,
     /// Undo / redo and page tree edits (BlueEditor).
     edit: edit::EditState,
+    /// Whether the file with this key has a signature (`has_signature`).
+    signed39: std::cell::Cell<Option<((usize, usize), bool)>>,
 }
 
 fn resolve<'a>(doc: &'a Document, o: &'a Object) -> &'a Object {
@@ -815,6 +823,7 @@ impl PdfDocument {
             // An update appended to a damaged file would point at its damaged table: the next
             // save writes the whole file.
             edit: edit::EditState::whole_file(repaired),
+            signed39: std::cell::Cell::new(None),
         };
         me.edit.recovered = earlier;
         me.hold_rights(password);
@@ -1022,7 +1031,16 @@ impl PdfDocument {
     /// Whether the saved file has a signature.
     pub fn has_signature(&self) -> bool {
         if let Some(b) = self.bytes.memory() {
-            return b.windows(10).any(|w| w == b"/ByteRange");
+            // Asked for after every edit: a large file is searched once.
+            let key = self.bytes.key();
+            if let Some((of, found)) = self.signed39.get() {
+                if of == key {
+                    return found;
+                }
+            }
+            let found = b.windows(10).any(|w| w == b"/ByteRange");
+            self.signed39.set(Some((key, found)));
+            return found;
         }
         self.signed_fields()
     }
@@ -1177,6 +1195,7 @@ impl PdfDocument {
                     .collect();
                 widget_tint16::under(&mut it, &fields);
             }
+            let places = places39::Places::new(&self.pages);
             for a in annots {
                 let Ok(d) = resolve(doc, a).as_dict() else {
                     continue;
@@ -1186,7 +1205,7 @@ impl PdfDocument {
                     continue;
                 };
                 if subtype == b"Link" {
-                    if let Some(target) = link_target(doc, d, &self.pages) {
+                    if let Some(target) = link_target(doc, d, &places) {
                         links.push(Link {
                             rect: device_rect(base, rect),
                             target,
@@ -1249,6 +1268,7 @@ impl PdfDocument {
             },
             images: out.images,
             sharp_to: out.sharp_to,
+            cut: out.cut,
             chars: out.chars,
             links,
             tags: out.tags,
@@ -1268,7 +1288,13 @@ impl PdfDocument {
             return Vec::new();
         };
         let mut seen = HashSet::new();
-        outline_children(doc, root, &self.pages, &mut seen, 0)
+        outline_children(
+            doc,
+            root,
+            &places39::Places::many(&self.pages),
+            &mut seen,
+            0,
+        )
     }
 
     /// Page index of a page object.
@@ -1505,10 +1531,10 @@ fn draw_annotation<'a>(
     }
 }
 
-fn dest_target(
-    doc: &Document,
-    dest: &Object,
-    pages: &[PageInfo],
+fn dest_target<'a>(
+    doc: &'a Document,
+    dest: &'a Object,
+    to: &places39::Places<'a>,
     depth: u32,
 ) -> Option<LinkTarget> {
     if depth > 8 {
@@ -1517,11 +1543,11 @@ fn dest_target(
     match resolve(doc, dest) {
         Object::Array(a) => {
             let index = match a.first()? {
-                Object::Reference(id) => PdfDocument::page_index(pages, *id)?,
+                Object::Reference(id) => to.index(*id)?,
                 Object::Integer(i) => usize::try_from(*i).ok()?,
                 _ => return None,
             };
-            let info = pages.get(index)?;
+            let info = to.pages.get(index)?;
             let kind = a.get(1).and_then(|o| o.as_name().ok()).unwrap_or(b"Fit");
             let top_user = match kind {
                 b"XYZ" => a.get(3).and_then(|o| resolve(doc, o).as_float().ok()),
@@ -1537,17 +1563,16 @@ fn dest_target(
             });
             Some(LinkTarget::Page { index, top })
         }
-        Object::Dictionary(d) => dest_target(doc, d.get(b"D").ok()?, pages, depth + 1),
+        Object::Dictionary(d) => dest_target(doc, d.get(b"D").ok()?, to, depth + 1),
         Object::String(name, _) | Object::Name(name) => {
-            let d = named_dest(doc, name)?;
-            dest_target(doc, &d, pages, depth + 1)
+            dest_target(doc, to.named(doc, name)?, to, depth + 1)
         }
         _ => None,
     }
 }
 
 /// Look up a named destination (`/Dests` dictionary or the `/Names /Dests` name tree).
-fn named_dest(doc: &Document, name: &[u8]) -> Option<Object> {
+fn named_dest<'a>(doc: &'a Document, name: &[u8]) -> Option<&'a Object> {
     let cat = doc.catalog().ok()?;
     if let Some(d) = cat
         .get(b"Dests")
@@ -1555,7 +1580,7 @@ fn named_dest(doc: &Document, name: &[u8]) -> Option<Object> {
         .and_then(|o| resolve(doc, o).as_dict().ok())
     {
         if let Ok(v) = d.get(name) {
-            return Some(resolve(doc, v).clone());
+            return Some(resolve(doc, v));
         }
     }
     let names = cat
@@ -1578,7 +1603,7 @@ fn named_dest(doc: &Document, name: &[u8]) -> Option<Object> {
             for pair in n.chunks(2) {
                 if let [k, v] = pair {
                     if resolve(doc, k).as_str().ok() == Some(name) {
-                        return Some(resolve(doc, v).clone());
+                        return Some(resolve(doc, v));
                     }
                 }
             }
@@ -1616,9 +1641,13 @@ fn named_dest(doc: &Document, name: &[u8]) -> Option<Object> {
     None
 }
 
-fn action_target(doc: &Document, a: &Dictionary, pages: &[PageInfo]) -> Option<LinkTarget> {
+fn action_target<'a>(
+    doc: &'a Document,
+    a: &'a Dictionary,
+    to: &places39::Places<'a>,
+) -> Option<LinkTarget> {
     match a.get(b"S").and_then(Object::as_name).ok()? {
-        b"GoTo" => dest_target(doc, a.get(b"D").ok()?, pages, 0),
+        b"GoTo" => dest_target(doc, a.get(b"D").ok()?, to, 0),
         b"URI" => {
             let u = resolve(doc, a.get(b"URI").ok()?).as_str().ok()?;
             Some(LinkTarget::Uri(String::from_utf8_lossy(u).into_owned()))
@@ -1627,18 +1656,22 @@ fn action_target(doc: &Document, a: &Dictionary, pages: &[PageInfo]) -> Option<L
     }
 }
 
-fn link_target(doc: &Document, d: &Dictionary, pages: &[PageInfo]) -> Option<LinkTarget> {
+fn link_target<'a>(
+    doc: &'a Document,
+    d: &'a Dictionary,
+    to: &places39::Places<'a>,
+) -> Option<LinkTarget> {
     if let Ok(dest) = d.get(b"Dest") {
-        return dest_target(doc, dest, pages, 0);
+        return dest_target(doc, dest, to, 0);
     }
     let a = resolve(doc, d.get(b"A").ok()?).as_dict().ok()?;
-    action_target(doc, a, pages)
+    action_target(doc, a, to)
 }
 
-fn outline_children(
-    doc: &Document,
+fn outline_children<'a>(
+    doc: &'a Document,
     parent: &Dictionary,
-    pages: &[PageInfo],
+    to: &places39::Places<'a>,
     seen: &mut HashSet<ObjectId>,
     depth: u32,
 ) -> Vec<OutlineItem> {
@@ -1655,8 +1688,8 @@ fn outline_children(
             break;
         }
         let Ok(d) = doc.get_dictionary(id) else { break };
-        let mut item = outline27::entry(doc, Some(id), d, pages);
-        item.children = outline_children(doc, d, pages, seen, depth + 1);
+        let mut item = outline27::entry(doc, Some(id), d, to);
+        item.children = outline_children(doc, d, to, seen, depth + 1);
         out.push(item);
         next = d.get(b"Next").ok().and_then(|o| o.as_reference().ok());
     }
@@ -1717,6 +1750,8 @@ mod paragraph_push_tests;
 mod paragraph_tests;
 #[cfg(test)]
 mod render13_tests;
+#[cfg(test)]
+mod round38_tests;
 #[cfg(test)]
 mod templates_tests;
 #[cfg(test)]

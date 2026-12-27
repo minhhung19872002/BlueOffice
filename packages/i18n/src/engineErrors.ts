@@ -28,6 +28,7 @@ const CODES = [
   'noSection',
   'noObject',
   'noChart',
+  'chartDataLocked',
   'noStyle',
   'noTheme',
   'masterView',

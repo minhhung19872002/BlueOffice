@@ -281,6 +281,17 @@ pub enum Paint {
     Solid(String),
 }
 
+/// What a group of shapes (§10.3.15 `draw:g`) is itself.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct OdpGroup {
+    /// Its number in [`OdpShape::group`].
+    pub number: u32,
+    /// Its name (§19.197 `draw:name`).
+    pub name: String,
+    /// Title and description (§10.3.17 `svg:title`, §10.3.18 `svg:desc`).
+    pub alt: [String; 2],
+}
+
 /// A shape, in EMU.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct OdpShape {
@@ -357,6 +368,8 @@ pub struct OdpShape {
     /// The groups around the shape (§10.3.15 `draw:g`), outermost first, by a number of their
     /// own on the slide. The shapes of a group follow each other.
     pub group: Vec<u32>,
+    /// What the groups that start with this shape are themselves.
+    pub group_looks: Vec<OdpGroup>,
     /// Address a click leads to (`xlink:href` of a §10.9.2 `presentation:event-listener` or a
     /// §10.4.12 `draw:a`); `#` and the name of a page in this file.
     pub link: Option<String>,
@@ -1929,6 +1942,13 @@ impl Ctx<'_> {
                     for s in &mut out[first..] {
                         s.group.insert(0, id);
                     }
+                    if let Some(s) = out.get_mut(first) {
+                        s.group_looks.push(OdpGroup {
+                            number: id,
+                            name: e.attr(DRAW, "name").unwrap_or_default().to_owned(),
+                            alt: alt_of(e),
+                        });
+                    }
                     // A click on the group is one on each of its shapes without one of its own.
                     let (link, action) = click(e);
                     clicked(&mut out[first..], link.as_ref(), action.as_ref());
@@ -2087,7 +2107,7 @@ impl Ctx<'_> {
             class: e.attr(PRESENTATION, "class").map(str::to_owned),
             vacant: e.attr(PRESENTATION, "placeholder") == Some("true"),
             name: e.attr(DRAW, "name").unwrap_or_default().to_owned(),
-            alt: ["title", "desc"].map(|n| e.child(SVG, n).map(plain_text).unwrap_or_default()),
+            alt: alt_of(e),
             columns: style.columns.filter(|(n, _)| *n > 1),
             fill: style.fill.clone(),
             stroke: style.stroke.clone(),
@@ -2304,6 +2324,11 @@ fn comment(e: &Element) -> OdpComment {
         reply: e.attr(BO, "reply") == Some("true"),
         resolved: e.attr(BO, "resolved") == Some("true"),
     }
+}
+
+/// Title and description of a shape or group (§10.3.17 `svg:title`, §10.3.18 `svg:desc`).
+fn alt_of(e: &Element) -> [String; 2] {
+    ["title", "desc"].map(|n| e.child(SVG, n).map(plain_text).unwrap_or_default())
 }
 
 /// Address and action of the click listener of a shape or group (§10.3.19

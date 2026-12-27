@@ -172,6 +172,14 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
                     video: m.video,
                 }),
                 group: s.group.clone(),
+                group_looks: (s.group_looks.iter())
+                    .map(|g| bo_pptx::build::GroupSpec {
+                        number: g.number,
+                        name: g.name.clone(),
+                        alt: g.alt.clone(),
+                        frame: None,
+                    })
+                    .collect(),
                 link: match (&s.link, &s.action) {
                     (Some(l), _) => link_to(l),
                     (None, Some(a)) => SHOW_ACTIONS
@@ -196,6 +204,7 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
             slide.master.and_then(|m| deck.masters.get(m)),
         );
         out.slides.push(SlideSpec {
+            id: None,
             comments: crate::legacy_comments::threads(&slide.comments, &mut out.authors),
             layout: layout_for(&shapes),
             shapes,
@@ -1486,6 +1495,13 @@ fn odp_shape(f: &bo_pptx::FlatShape) -> bo_odf::OdpShape {
         .and_then(|r| bo_math::mathml::to_mathml(r.omml.as_deref()?));
     bo_odf::OdpShape {
         group: f.group.clone(),
+        group_looks: (f.group_looks.iter())
+            .map(|g| bo_odf::OdpGroup {
+                number: g.number,
+                name: g.name.clone(),
+                alt: g.alt.clone(),
+            })
+            .collect(),
         link: f.link.as_deref().and_then(odp_href),
         action: f.link.as_deref().and_then(|l| {
             let jump = l.strip_prefix(SHOW_JUMP)?;

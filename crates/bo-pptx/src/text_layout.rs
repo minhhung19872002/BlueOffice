@@ -363,13 +363,15 @@ fn style_for(
     } else {
         base * 2.0 / 3.0
     };
-    // Kerned from this size up; without the attribute, and at 0, not at all (measured).
+    // Kerned from this size up; without the attribute, and at 0, not at all. Raised and
+    // lowered text counts at its full size, autofit text at the size it is drawn in
+    // (measured, layout round 18: 11 limits at 9 sizes, 99 raised, 208 shrunk words).
     let kern = rp
         .attrs
         .iter()
         .find(|(k, _)| k == "kern")
         .and_then(|(_, v)| v.parse::<f64>().ok())
-        .is_some_and(|k| k > 0.0 && size * 100.0 >= k);
+        .is_some_and(|k| k > 0.0 && base * 100.0 + 1e-6 >= k);
     Some(Style {
         face,
         size: size.max(1.0),
@@ -2202,7 +2204,7 @@ fn line_cmd(x1: f64, y: f64, x2: f64, width: f64, color: Rgba) -> Command {
 #[cfg(test)]
 mod tests {
     use super::{
-        auto_number, layout_all, measure, prefix_advances, push_piece, symbol_bullet,
+        auto_number, layout_all, measure, prefix_advances, push_piece, style_for, symbol_bullet,
         text_geometry, turned_body, CaretLine, Piece, Style, TextEnv, TextGeometry, WordCursor,
         GEOMETRY_MEASURES, LONG_WORD_CHARS,
     };
@@ -2390,6 +2392,36 @@ mod tests {
         assert!((at(Some(Percent(150_000))) - 27.0).abs() < 1e-6);
         // The largest text of a line gives its height.
         assert!((baselines(None, &[1200, 3000])[0].1 - 36.0).abs() < 1e-6);
+    }
+
+    /// §21.1.2.3.9 rPr@kern: the size the limit is held against.
+    #[test]
+    fn kerning_starts_at_the_full_size_of_raised_text() {
+        let (mut fm, _) = fonts_and_style();
+        let env = TextEnv {
+            theme: None,
+            colors: bo_drawingml::color::ColorContext::default(),
+            slide_number: 1,
+            part: "",
+            rels: &[],
+            followed: &[],
+        };
+        let mut kerned = |kern: &str, sz: i32, baseline: Option<i32>, scale: f64| {
+            let rp = RunProps {
+                sz: Some(sz),
+                baseline,
+                attrs: vec![("kern".into(), kern.into())],
+                ..RunProps::default()
+            };
+            style_for(&rp, scale, &env, &mut fm).unwrap().kern
+        };
+        assert!(kerned("1200", 1200, None, 1.0) && !kerned("1200", 1150, None, 1.0));
+        assert!(!kerned("0", 4000, None, 1.0) && kerned("1", 600, None, 1.0));
+        assert!(
+            kerned("1200", 1200, Some(30_000), 1.0) && !kerned("1200", 1100, Some(-25_000), 1.0)
+        );
+        // 13 pt at 92.5 % is drawn in 12 pt, 12 pt in 11.
+        assert!(kerned("1200", 1300, None, 0.925) && !kerned("1200", 1200, None, 0.925));
     }
 
     /// Geometry of paragraphs of 14 pt text in a 70 × 240 pt shape.

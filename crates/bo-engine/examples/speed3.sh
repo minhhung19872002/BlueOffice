@@ -7,7 +7,7 @@ for d in $NEW /tmp/base /tmp/old; do (cd $d; cargo build -q --release -p bo-engi
 cargo build -q --release -p bo-cli
 target/release/bo-cli sample-big /tmp/big-1000.docx --pages 1000 --rich
 F="/tmp/big-1000.docx"; for n in layout-02-line-numbers-hyphenation office-38-bao-cao-tai-chinh r13-12-ba-cot-can-bang r13-18-bang-dai-lap-tieu-de-tach-hang r14-05-hyphenation-auto-zone r14-15-footnotes-two-columns; do F="$F $NEW/tests/corpus/doc/$n.docx"; done
-for i in 1 2 3 4 5 6; do
+for i in 1 2 3; do
   case $((i % 3)) in 1) O="old base new";; 2) O="new old base";; *) O="base new old";; esac
   for v in $O; do d=/tmp/$v; [ $v = new ] && d=$NEW; (cd $d; target/release/examples/speed $F > /tmp/$v$i.txt); done
 done
@@ -15,7 +15,7 @@ python3 - <<'P'
 import statistics as s
 R={}
 for v in('old','base','new'):
-    for i in range(1,7):
+    for i in range(1,4):
         for l in open(f'/tmp/{v}{i}.txt'):
             n,x=l.rstrip('\n').split('\t');R.setdefault(n,{}).setdefault(v,[]).append(float(x))
 print(f"SPEED {'':56}{'33e5':>9}{'next4':>9}{'new':>9}  new/next4 % (best)   new/33e5 %")

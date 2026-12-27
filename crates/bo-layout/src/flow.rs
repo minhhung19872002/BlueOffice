@@ -3987,13 +3987,14 @@ impl Flow {
                     None => self.build(ctx, si, k, &sec.blocks[k])?,
                 };
                 // §17.3.1.14 keepNext: the blocks kept together from here on move together.
-                let chained = k > 0 && keeps_next(ctx.doc, &sec.blocks[k - 1]);
+                let doc = ctx.doc;
+                let chained = || k > 0 && keeps_next(doc, &sec.blocks[k - 1]);
                 let mut keep = Keep::default();
                 match &cur {
                     Built::Para(pb)
                         if pb.keep_next && pb.frame.is_none() && pb.floating_frame.is_none() =>
                     {
-                        if !chained {
+                        if !chained() {
                             keep =
                                 self.chain_need(ctx, si, &sec.blocks, k, Some(&cur), &mut next)?;
                         }
@@ -4101,7 +4102,7 @@ impl Flow {
                         }
                     }
                     Built::Table(tb) => {
-                        self.place_table(ctx, tb, chained, keep.total.unwrap_or(0.0))?;
+                        self.place_table(ctx, tb, chained(), keep.total.unwrap_or(0.0))?;
                     }
                     Built::Skip => {}
                 }

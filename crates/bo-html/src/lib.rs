@@ -24,7 +24,7 @@ pub mod image;
 pub mod mht;
 pub mod sheet;
 
-pub use doc_read::{read_html, read_html_str, read_html_with, ReadOptions};
+pub use doc_read::{read_clipboard, read_html, read_html_str, read_html_with, ReadOptions};
 pub use doc_write::{
     write_html, write_html_with, write_xhtml_chapters, Chapter, Images, Resource, WriteOptions,
     XhtmlBook,

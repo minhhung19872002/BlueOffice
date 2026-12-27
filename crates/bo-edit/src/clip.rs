@@ -577,12 +577,17 @@ pub(crate) fn insert(
         num: q.num.or(p.props.num),
         ..p.props.clone()
     };
+    let fresh = left.is_empty() && !keep_para_props;
     if head.is_some() || !left.is_empty() {
         if let Some(h) = head.as_ref().and_then(Block::as_paragraph) {
             let new = tx.mark_new(&left, at.offset, para::flatten(h));
             left.extend(new);
         }
         let mut q = para::with_atoms(&p, left);
+        if let (true, Some(h)) = (fresh, head.as_ref().and_then(Block::as_paragraph)) {
+            // Nothing stands before it: a paragraph as it was copied.
+            q.props = h.props.clone();
+        }
         tx.new_mark(&mut q.props);
         out.push(Block::Paragraph(q));
     }

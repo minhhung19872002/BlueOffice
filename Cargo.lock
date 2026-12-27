@@ -677,6 +677,7 @@ dependencies = [
  "base64 0.22.1",
  "bo-drawingml",
  "bo-encoding",
+ "bo-html",
  "bo-math",
  "bo-model",
  "bo-opc",

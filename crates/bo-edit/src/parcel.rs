@@ -561,6 +561,38 @@ impl Session {
         self.redo.clear();
     }
 
+    /// The content of `page`, a document that is no file: its styles are the built-in ones where
+    /// there are any, and what it does not say is as in this document.
+    pub(crate) fn clip_of_page(&self, page: &Document) -> ClipBlocks {
+        let mut styles = page.styles.clone();
+        for s in &mut styles.styles {
+            if let Some(b) = crate::builtin_style(&s.id) {
+                *s = b;
+            }
+        }
+        ClipBlocks {
+            blocks: (page.sections.iter())
+                .flat_map(|s| s.blocks.iter().cloned())
+                .collect(),
+            footnotes: page.footnotes.clone(),
+            endnotes: page.endnotes.clone(),
+            parcel: Some(Box::new(Parcel {
+                doc: "page".into(),
+                default_run: self.doc.default_run.clone(),
+                default_para: self.doc.default_para.clone(),
+                styles,
+                numbering: page.numbering.clone(),
+                theme_fonts: self.doc.theme_fonts.clone(),
+                theme_colors: self.doc.design.theme_colors.clone(),
+                color_map: self.doc.design.color_map.clone(),
+                parts: (page.media.iter())
+                    .map(|(n, b)| (n.clone(), STANDARD.encode(b.as_slice())))
+                    .collect(),
+            })),
+            ..ClipBlocks::default()
+        }
+    }
+
     /// Pack what the content of `c` needs in another document.
     pub(crate) fn pack(&self, c: &mut ClipBlocks) {
         if self.copies_stay {

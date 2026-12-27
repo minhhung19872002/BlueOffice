@@ -1087,24 +1087,27 @@ impl Session {
         if mode == PasteMode::Text {
             let t = match (text.filter(|t| !t.is_empty()), html_src, internal) {
                 (Some(t), _, _) => t.to_owned(),
-                (None, Some(h), _) => blocks_plain(&html::from_html(h)),
+                (None, Some(h), _) => html::from_html(h).plain_text(),
                 (None, None, Some(j)) => blocks_plain(&crate::paste::clip_blocks(j)?),
                 _ => String::new(),
             };
             return self.paste_text(&t);
         }
-        let blocks: Vec<Block> = match (internal, html_src) {
+        match (internal, html_src) {
             // Our own copy, with what it needs.
             (Some(j), _) => {
                 let depth = self.undo.len();
                 let sel = self.paste_clip(j, Some(mode))?;
                 self.link_paste_to_cut(j, depth)?;
-                return Ok(sel);
+                Ok(sel)
             }
-            (None, Some(h)) => html::from_html(h),
-            (None, None) => return self.paste_text(text.unwrap_or("")),
-        };
-        self.paste_as(blocks, mode == PasteMode::Merge)
+            // What a page declares is direct formatting: it is kept with the styles here.
+            (None, Some(h)) => {
+                let merge = (mode == PasteMode::Merge).then_some(mode);
+                self.paste_content(self.clip_of_page(&html::from_html(h)), merge)
+            }
+            (None, None) => self.paste_text(text.unwrap_or("")),
+        }
     }
 
     /// Paste `blocks`; with `merge` their text takes the destination's formatting and keeps its

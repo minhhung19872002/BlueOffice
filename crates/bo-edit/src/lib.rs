@@ -5107,7 +5107,15 @@ impl Session {
         json: &str,
         mode: Option<section::PasteMode>,
     ) -> Result<Selection> {
-        let mut clip = paste::parse_clip(json)?;
+        self.paste_content(paste::parse_clip(json)?, mode)
+    }
+
+    /// As [`Self::paste_clip`].
+    pub(crate) fn paste_content(
+        &mut self,
+        mut clip: ClipBlocks,
+        mode: Option<section::PasteMode>,
+    ) -> Result<Selection> {
         let added = self.unpack(&mut clip, mode == Some(section::PasteMode::Keep));
         let merge = mode == Some(section::PasteMode::Merge);
         // Copied notes become new notes with fresh ids, then the blocks are pasted; both are one
@@ -5179,7 +5187,7 @@ impl Session {
 
     /// Paste HTML (from browsers and other applications).
     pub fn paste_html(&mut self, html: &str) -> Result<Selection> {
-        self.paste_blocks(html::from_html(html))
+        self.paste_content(self.clip_of_page(&html::from_html(html)), None)
     }
 
     /// Paste plain text (one paragraph per line).
@@ -5214,10 +5222,6 @@ impl Session {
             })
             .collect();
         self.paste_blocks_inner(blocks, true)
-    }
-
-    fn paste_blocks(&mut self, blocks: Vec<Block>) -> Result<Selection> {
-        self.paste_blocks_inner(blocks, false)
     }
 
     pub(crate) fn paste_blocks_inner(
@@ -5261,9 +5265,14 @@ impl Session {
             let n = paras.len();
             let mut out = Vec::with_capacity(n);
             let mut first = atoms;
+            // Nothing stands before it: a paragraph as it was copied.
+            let fresh = first.is_empty() && !keep_para_props;
             let pasted = tx.mark_new(&first, at.offset, para::flatten(&paras[0]));
             first.extend(pasted);
             let mut first = para::with_atoms(&p, first);
+            if fresh {
+                first.props = paras[0].props.clone();
+            }
             tx.new_mark(&mut first.props);
             out.push(Block::Paragraph(first));
             for q in &paras[1..n - 1] {

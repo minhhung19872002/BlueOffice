@@ -1065,7 +1065,7 @@ impl<'a> Ctx<'a> {
             return;
         };
         flow.flush();
-        let marker = (e.descendants())
+        let marker = (e.descendants().into_iter())
             .find(|x| x.attr("style").is_some() && is_word_marker(&self.css.computed(x)))
             .map(Element::text)
             .unwrap_or_default();

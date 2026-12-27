@@ -16,6 +16,8 @@ export function presetName(t: T, id: string): string {
       return t('pictureTools.preset.lum', { b: a, c: b });
     case 'sat':
       return t('pictureTools.preset.sat', { n: a });
+    case 'tone':
+      return t('pictureTools.preset.tone', { n: a });
     case 'alpha':
       return t('pictureTools.preset.alpha', { n: a });
     default:
@@ -41,6 +43,7 @@ export function pictureTabLabels(t: T): PictureTabLabels {
     brightnessContrast: k('brightnessContrast'),
     color: k('color'),
     saturation: k('saturation'),
+    tone: k('tone'),
     recolor: k('recolor'),
     transparency: k('transparency'),
     crop: k('crop'),

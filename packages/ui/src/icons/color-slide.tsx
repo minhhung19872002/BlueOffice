@@ -57,6 +57,15 @@ const screen = (
 const STAR = 'M12 5l2 4.4 4.8.5-3.6 3.2 1 4.7-4.2-2.4-4.2 2.4 1-4.7-3.6-3.2 4.8-.5z';
 const star = (c: string) => solid(STAR, c);
 
+const pasted = (sheet: ReactNode) => (
+  <>
+    <rect x="3.5" y="4" width="12" height="16.5" rx="1.5" fill={ORANGE} stroke={ORANGE} />
+    <path d="M7 4V3a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1h1v2.5H6V4z" fill={PAGE} />
+    <path d="M10 9.5h10.5v12H10z" fill={PAGE} />
+    {sheet}
+  </>
+);
+
 export const SLIDE_COLOR_ICONS: Record<string, IconSpec> = {
   // Home
   'slide.new': own(
@@ -73,6 +82,121 @@ export const SLIDE_COLOR_ICONS: Record<string, IconSpec> = {
       {slide}
       {solid('M5 7.5h14v2.5H5z', BLUE)}
       <path d="M5 13h6v3.5H5zM13.5 13H19v3.5h-5.5z" />
+    </>,
+  ),
+  'slide.newMaster': own(
+    'NewMaster',
+    <>
+      <rect x="7" y="4" width="14.5" height="11" rx="1" fill={PAGE} />
+      <rect x="4" y="8" width="15" height="12" rx="1" fill={PAGE} />
+      {line('M7.5 12h8M7.5 15.5h8', SOFT)}
+      {solid('M6 1.5l1.1 3.4L10.5 6 7.1 7.1 6 10.5 4.9 7.1 1.5 6l3.4-1.1z', ORANGE)}
+    </>,
+  ),
+  'slide.newLayout': own(
+    'NewLayout',
+    <>
+      <rect x="4" y="6.5" width="17.5" height="13" rx="1" fill={PAGE} />
+      {solid('M11.5 9h7v1.5h-7z', BLUE)}
+      <path d="M7 13h5v4H7zM14 13h5v4h-5z" />
+      {solid('M6 1.5l1.1 3.4L10.5 6 7.1 7.1 6 10.5 4.9 7.1 1.5 6l3.4-1.1z', ORANGE)}
+    </>,
+  ),
+  'slide.masterDelete': own(
+    'MasterDelete',
+    <>
+      {slide}
+      {line('M6 9h8', SOFT)}
+      {line('M14.5 14l6 6M20.5 14l-6 6', '#c42b1c', 2.2)}
+    </>,
+  ),
+  'slide.masterRename': own(
+    'MasterRename',
+    <>
+      {slide}
+      {line('M6 9h12', SOFT)}
+      {solid('M12 20.5l.8-3.2 6.7-6.7 2.4 2.4-6.7 6.7z', ORANGE)}
+    </>,
+  ),
+  'slide.masterPreserve': own(
+    'MasterPreserve',
+    <>
+      {slide}
+      {line('M6 9h8', SOFT)}
+      {solid('M15 11.5h5.5l-1 3 1.5 2h-6.5l1.5-2z', BLUE)}
+      {line('M17.7 16.5v5', BLUE, 1.8)}
+    </>,
+  ),
+  'slide.masterClose': own(
+    'MasterClose',
+    <>
+      {solid(
+        'M4.5 3.5h15a1 1 0 0 1 1 1v15a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1z',
+        ORANGE,
+      )}
+      {line('M8 8l8 8M16 8l-8 8', PAGE, 2.2)}
+    </>,
+  ),
+  'slide.ph.content': own(
+    'PlaceholderContent',
+    <>
+      <rect x="3" y="4.5" width="18" height="15" fill={PAGE} strokeDasharray="2 1.6" />
+      <path d="M7 8.5h4v3H7zM13 8.5h4v3h-4zM7 13.5h4v3H7zM13 13.5h4v3h-4z" />
+    </>,
+  ),
+  'slide.ph.text': own(
+    'PlaceholderText',
+    <>
+      <rect x="3" y="4.5" width="18" height="15" fill={PAGE} strokeDasharray="2 1.6" />
+      {line('M8 9V7.5h8V9M12 7.5v9M10.5 16.5h3', INK, 1.6)}
+    </>,
+  ),
+  'slide.ph.picture': own(
+    'PlaceholderPicture',
+    <>
+      <rect x="3" y="4.5" width="18" height="15" fill={PAGE} strokeDasharray="2 1.6" />
+      {solid('M5.5 17l4.5-6 3 4 2-2.5 3.5 4.5z', GREEN)}
+      <circle cx="16" cy="8.5" r="1.5" fill={ORANGE} stroke={ORANGE} />
+    </>,
+  ),
+  'slide.ph.chart': own(
+    'PlaceholderChart',
+    <>
+      <rect x="3" y="4.5" width="18" height="15" fill={PAGE} strokeDasharray="2 1.6" />
+      {solid('M7 12h2.5v5H7z', BLUE)}
+      {solid('M10.8 8h2.5v9h-2.5z', ORANGE)}
+      {solid('M14.6 10h2.5v7h-2.5z', GREEN)}
+    </>,
+  ),
+  'slide.ph.table': own(
+    'PlaceholderTable',
+    <>
+      <rect x="3" y="4.5" width="18" height="15" fill={PAGE} strokeDasharray="2 1.6" />
+      {solid('M6 7.5h12v3H6z', BLUE)}
+      <path d="M6 10.5h12v6H6zM10 10.5v6M14 10.5v6M6 13.5h12" />
+    </>,
+  ),
+  'slide.ph.diagram': own(
+    'PlaceholderDiagram',
+    <>
+      <rect x="3" y="4.5" width="18" height="15" fill={PAGE} strokeDasharray="2 1.6" />
+      {solid('M6 9h7l3 3-3 3H6l3-3z', GREEN)}
+      {line('M15 9l3 3-3 3', GREEN, 1.6)}
+    </>,
+  ),
+  'slide.ph.media': own(
+    'PlaceholderMedia',
+    <>
+      <rect x="3" y="4.5" width="18" height="15" fill={PAGE} strokeDasharray="2 1.6" />
+      {solid('M9.5 8v8l7-4z', BLUE)}
+    </>,
+  ),
+  'slide.ph.onlineImage': own(
+    'PlaceholderOnlineImage',
+    <>
+      <rect x="3" y="4.5" width="18" height="15" fill={PAGE} strokeDasharray="2 1.6" />
+      <circle cx="12" cy="12" r="5" />
+      {line('M7 12h10M12 7c-3 3-3 7 0 10M12 7c3 3 3 7 0 10', BLUE, 1.2)}
     </>,
   ),
   'slide.reset': own(
@@ -124,6 +248,25 @@ export const SLIDE_COLOR_ICONS: Record<string, IconSpec> = {
     <>
       {line('M2.5 13.5L6.5 4l4 9.5M4 10.5h5M12.5 4l4 9.5 4-9.5', INK, 1.8)}
       {line('M3 19h18M5.5 16.5L3 19l2.5 2.5M18.5 16.5L21 19l-2.5 2.5', BLUE, 1.7)}
+    </>,
+  ),
+  // Paste ▾: a clipboard board and the sheet in front of it.
+  'slide.paste.theme': own('PasteTheme', pasted(solid('M12.5 17h5.5v2h-5.5z', BLUE))),
+  'slide.paste.keep': own('PasteKeep', pasted(line('M12.5 19l5-5.5', ORANGE, 2.4))),
+  'slide.paste.picture': own(
+    'PastePicture',
+    pasted(solid('M12 19.5l2.3-3 1.7 1.6 1-1 1.8 2.4z', GREEN)),
+  ),
+  'slide.paste.text': own(
+    'PasteText',
+    pasted(line('M12.5 19.5l2.8-7 2.8 7M13.6 17h3.4', INK, 1.6)),
+  ),
+  'review.language': own(
+    'Language',
+    <>
+      <circle cx="9.5" cy="9.5" r="7" fill={PAGE} />
+      {line('M2.5 9.5h14M9.5 2.5c-5 4.5-5 9.5 0 14M9.5 2.5c5 4.5 5 9.5 0 14', SOFT)}
+      {line('M12 21.5l4.7-11 4.8 11M13.6 18h6.3', BLUE, 2)}
     </>,
   ),
   'slide.columns': own(
@@ -374,6 +517,20 @@ export const SLIDE_COLOR_ICONS: Record<string, IconSpec> = {
       <rect x="2.5" y="5" width="19" height="14" rx="1" />
     </>,
   ),
+  'design.size.standard': own(
+    'Standard',
+    <>
+      <rect x="4" y="5" width="16" height="12.5" rx="1" fill={PAGE} />
+      {line('M7 9h10M7 12h7', BLUE)}
+    </>,
+  ),
+  'design.size.widescreen': own(
+    'Widescreen',
+    <>
+      <rect x="2" y="6" width="20" height="11.3" rx="1" fill={PAGE} />
+      {line('M5 10h14M5 13h9', BLUE)}
+    </>,
+  ),
   'design.slideSize': own(
     'Size',
     <>
@@ -424,6 +581,24 @@ export const SLIDE_COLOR_ICONS: Record<string, IconSpec> = {
       {line('M10.5 12H5.5M8 9.5L5.5 12 8 14.5', ORANGE, 2)}
     </>,
   ),
+  'transition.cut': own(
+    'TransitionCut',
+    <>
+      <rect x="7" y="8" width="14.5" height="11.5" rx="1" fill={PAGE} />
+      {solid('M2.5 4.5h14.5v11h-14.5z', BLUE)}
+    </>,
+  ),
+  'transition.randomBar': own(
+    'TransitionRandomBar',
+    <>
+      {slide}
+      {solid(
+        'M4 5.7h1.6v12.6H4zM7.5 5.7h.6v12.6h-.6zM10 5.7h2.6v12.6H10zM15 5.7h.8v12.6H15z',
+        BLUE,
+      )}
+      {solid('M17.6 5.7h2v12.6h-2z', BLUE)}
+    </>,
+  ),
   'transition.split': own(
     'TransitionSplit',
     <>
@@ -471,6 +646,184 @@ export const SLIDE_COLOR_ICONS: Record<string, IconSpec> = {
       {line('M9 20h9M15.5 17.5L18 20l-2.5 2.5', BLUE, 1.9)}
     </>,
   ),
+  'media.play': own('MediaPlay', solid('M6.5 4v16L19 12z', GREEN)),
+  'media.trim': own(
+    'MediaTrim',
+    <>
+      {line('M3 4.5h18M6 3v3M10 3v3M14 3v3M18 3v3', INK)}
+      {solid('M2.5 7.5h5L5 11zM16.5 7.5h5L19 11z', ORANGE)}
+      {solid('M7 13.5h3l4-3v11l-4-3H7z', INK)}
+      {line('M16.5 13a4 4 0 0 1 0 6', BLUE, 1.8)}
+    </>,
+  ),
+  'media.bookmarks': own(
+    'MediaBookmarks',
+    <>
+      <rect x="2.5" y="8" width="19" height="11" rx="1" fill={PAGE} />
+      {line('M5 16h14')}
+      {solid('M9.5 3.5h5v10L12 11.2l-2.5 2.3z', GREEN)}
+    </>,
+  ),
+  'media.bookmarkRemove': own(
+    'MediaBookmarkRemove',
+    <>
+      <rect x="2.5" y="8" width="19" height="11" rx="1" fill={PAGE} />
+      {line('M5 16h14')}
+      {solid('M7.5 3.5h5v10L10 11.2l-2.5 2.3z', INK)}
+      {line('M15.5 3l5 5M20.5 3l-5 5', ORANGE, 2)}
+    </>,
+  ),
+  'media.volume': own(
+    'MediaVolume',
+    <>
+      {solid('M2.5 9.5h3.5l5-4.5v14l-5-4.5H2.5z', INK)}
+      {solid('M14 15h1.8v4H14zM17 11.5h1.8V19H17zM20 8h1.8v11H20z', GREEN)}
+    </>,
+  ),
+  'media.noStyle': own(
+    'MediaNoStyle',
+    <>
+      {solid('M8 10h3.5l5-4.5v14l-5-4.5H8z', INK)}
+      {line('M3 3.5v4.5h4.5M3 8c1.5-3 4-4.5 7-4', BLUE, 1.9)}
+    </>,
+  ),
+  'media.background': own(
+    'MediaBackground',
+    <>
+      {solid('M2.5 9.5H6l5-4.5v14l-5-4.5H2.5z', INK)}
+      {line('M15.5 17.5V8.5l5-1.5v9', BLUE, 1.8)}
+      {solid('M13 17.5a1.6 1.6 0 1 0 2.5 0zM18 16a1.6 1.6 0 1 0 2.5 0z', BLUE)}
+    </>,
+  ),
+  'media.captions': own(
+    'MediaCaptions',
+    <>
+      <rect x="2.5" y="5" width="19" height="14" rx="1.5" fill={PAGE} />
+      {line('M5.5 12.5h5M13 12.5h5.5M5.5 15.8h8M16 15.8h2.5', BLUE, 1.7)}
+    </>,
+  ),
+  'media.save': own(
+    'MediaSave',
+    <>
+      {solid('M2.5 8H6l5-4.5v13L6 12H2.5z', INK)}
+      <path d="M11 11h9l1.5 1.5v9H11z" fill={PAGE} />
+      {solid('M13.5 11h5v3h-5zM13 17h6.5v4.5H13z', BLUE)}
+    </>,
+  ),
+  'media.posterFrame': own(
+    'MediaPosterFrame',
+    <>
+      <rect x="2.5" y="4" width="19" height="16" fill={PAGE} />
+      {line('M5.5 4v16M18.5 4v16')}
+      {solid('M7 17l3.5-5 2.7 3.2 1.6-1.6L17 17z', GREEN)}
+    </>,
+  ),
+  'smartart.addAfter': own(
+    'SmartAddAfter',
+    <>
+      <rect x="4" y="8" width="17" height="13" fill={PAGE} />
+      {line('M5.5 2v7M2 5.5h7', GREEN, 2)}
+    </>,
+  ),
+  'smartart.addBefore': own(
+    'SmartAddBefore',
+    <>
+      <rect x="10" y="9" width="11.5" height="11" fill={BLUE} stroke={BLUE} />
+      <rect x="2.5" y="9" width="6" height="11" fill={PAGE} />
+      {line('M5.5 1.5v5.5M2.7 4.2h5.6', GREEN, 2)}
+    </>,
+  ),
+  'smartart.addAbove': own(
+    'SmartAddAbove',
+    <>
+      <rect x="6" y="14" width="13" height="7" fill={BLUE} stroke={BLUE} />
+      <rect x="9" y="4" width="10" height="6" fill={PAGE} />
+      {line('M4 2v6M1.2 5h5.6', GREEN, 2)}
+    </>,
+  ),
+  'smartart.addBelow': own(
+    'SmartAddBelow',
+    <>
+      <rect x="6" y="3" width="13" height="7" fill={BLUE} stroke={BLUE} />
+      <rect x="9" y="14" width="10" height="6" fill={PAGE} />
+      {line('M4 14v6M1.2 17h5.6', GREEN, 2)}
+    </>,
+  ),
+  'smartart.addAssistant': own(
+    'SmartAddAssistant',
+    <>
+      <rect x="9" y="2.5" width="12" height="7" fill={BLUE} stroke={BLUE} />
+      {line('M15 9.5v7.5h-3')}
+      <rect x="3" y="14" width="9" height="6.5" fill={PAGE} />
+      {line('M4.5 5v6M1.6 8h5.8', GREEN, 2)}
+    </>,
+  ),
+  'smartart.bullet': own(
+    'SmartBullet',
+    <>
+      {line('M10 6h11M10 12h11M10 18h11')}
+      {solid('M3 4.5h3v3H3zM3 10.5h3v3H3zM3 16.5h3v3H3z', BLUE)}
+    </>,
+  ),
+  'smartart.textPane': own(
+    'SmartTextPane',
+    <>
+      <rect x="2.5" y="4" width="19" height="16" fill={PAGE} />
+      {solid('M2.5 4h19v3h-19z', BLUE)}
+      {line('M9.5 7v13')}
+      {line('M4.5 10.5h3M4.5 13.5h3M4.5 16.5h3', BLUE, 1.5)}
+    </>,
+  ),
+  'smartart.branch': own('SmartBranch', line('M12 4v16M12 10H6M12 14h6M12 20H6', BLUE, 2)),
+  'smartart.branch.standard': own(
+    'SmartBranchStandard',
+    line('M12 3v7M5 18v-8h14v8M12 10v8', BLUE, 2),
+  ),
+  'smartart.branch.both': own('SmartBranchBoth', line('M12 3v16M4 11h16M4 19h16', BLUE, 2)),
+  'smartart.branch.left': own('SmartBranchLeft', line('M16 3v16M16 11H5M16 19H5', BLUE, 2)),
+  'smartart.branch.right': own('SmartBranchRight', line('M8 3v16M8 11h11M8 19h11', BLUE, 2)),
+  'smartart.promote': own('SmartPromote', line('M21 12H4M10 6l-6 6 6 6', BLUE, 2.2)),
+  'smartart.demote': own('SmartDemote', line('M3 12h17M14 6l6 6-6 6', BLUE, 2.2)),
+  'smartart.up': own('SmartUp', line('M12 21V4M6 10l6-6 6 6', BLUE, 2.2)),
+  'smartart.down': own('SmartDown', line('M12 3v17M6 14l6 6 6-6', BLUE, 2.2)),
+  'smartart.rtl': own(
+    'SmartRtl',
+    line('M3 8h17M15.5 3.5L20 8l-4.5 4.5M21 16H4M8.5 11.5L4 16l4.5 4.5', BLUE, 2),
+  ),
+  'smartart.colors': own(
+    'SmartColors',
+    <>
+      <circle cx="12" cy="5.5" r="3" fill={ORANGE} stroke={ORANGE} />
+      <circle cx="19" cy="11" r="3" fill={GREEN} stroke={GREEN} />
+      <circle cx="16" cy="19" r="3" fill={BLUE} stroke={BLUE} />
+      <circle cx="8" cy="19" r="3" fill={INK} stroke={INK} />
+      <circle cx="5" cy="11" r="3" fill={PAGE} />
+    </>,
+  ),
+  'smartart.reset': own(
+    'SmartReset',
+    <>
+      {solid('M8 8h10l3.5 6L18 20H8l3-6z', GREEN)}
+      {line('M2.5 4v5h5M2.5 9c1.5-4 5.5-6 10-5', BLUE, 2)}
+    </>,
+  ),
+  'smartart.toShapes': own(
+    'SmartToShapes',
+    <>
+      {solid('M3 3h11l3 4.5L14 12H3l2.5-4.5z', GREEN)}
+      {line('M3 15v5h5M5.5 17.5L8 20l-2.5 2.5', BLUE, 1.9)}
+      <rect x="11" y="14.5" width="5.5" height="6" fill={PAGE} />
+      <circle cx="19.5" cy="17.5" r="2.8" fill={PAGE} />
+    </>,
+  ),
+  'smartart.toText': own(
+    'SmartToText',
+    <>
+      {solid('M3 3h11l3 4.5L14 12H3l2.5-4.5z', GREEN)}
+      {line('M3 15v5h5M5.5 17.5L8 20l-2.5 2.5', BLUE, 1.9)}
+      {line('M11 21l3.5-8 3.5 8M12.3 18.3h4.5', INK, 1.8)}
+    </>,
+  ),
   'slide.sound': own(
     'Sound',
     <>
@@ -509,6 +862,31 @@ export const SLIDE_COLOR_ICONS: Record<string, IconSpec> = {
       {line('M4 18c2-10 7-1 9-7s5-5 7-5', BLUE, 1.9)}
       <circle cx="4" cy="18.5" r="1.9" fill={GREEN} stroke={GREEN} />
       <circle cx="20" cy="6" r="1.9" fill={ORANGE} stroke={ORANGE} />
+    </>,
+  ),
+  'anim.in.appear': own(
+    'AnimAppear',
+    <>
+      <g transform="translate(3 3) scale(.75)">{star(GREEN)}</g>
+      {line(
+        'M12 1.8v2.4M4.5 4.8l1.7 1.7M19.5 4.8l-1.7 1.7M3.5 14.5l2.2-.8M20.5 14.5l-2.2-.8',
+        GREEN,
+      )}
+      {line('M8 20.8l1-2M16 20.8l-1-2', GREEN)}
+    </>,
+  ),
+  'anim.in.float': own(
+    'AnimFloat',
+    <>
+      <g transform="translate(0 -3)">{star(GREEN)}</g>
+      {line('M12 21.5V13M9 15.5l3-3 3 3', SOFT, 1.9)}
+    </>,
+  ),
+  'anim.in.split': own(
+    'AnimSplit',
+    <>
+      <path d={STAR} fill={GREEN} fillOpacity={0.35} stroke={GREEN} />
+      {solid('M10.5 8.5L12 5l1.5 3.5v7L12 14.8l-1.5.7z', GREEN)}
     </>,
   ),
   'anim.in.fade': own(

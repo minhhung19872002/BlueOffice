@@ -309,7 +309,12 @@ pub enum SheetCommand {
     },
     /// Check document (CORE-INSPECT-001): inspector, accessibility and
     /// compatibility report (`bo_engine::inspect::Report`).
-    Inspect,
+    Inspect {
+        /// The accessibility issues alone (the state in the status bar): the rest of the
+        /// report reads every cell and formula.
+        #[serde(default)]
+        accessibility_only: bool,
+    },
     /// Remove what the inspector found in `categories` (comments, hidden rows /
     /// columns / sheets, headers and footers: one undo step; package parts on the
     /// next save). Returns the new report.
@@ -1413,9 +1418,14 @@ pub enum SheetCommand {
         /// `text` is LaTeX.
         #[serde(default)]
         latex: bool,
+        /// An empty equation that is then typed in place (`shapeMath`).
+        #[serde(default)]
+        blank: bool,
         /// Name without its number.
         name: String,
     },
+    /// A command of the caret in an equation of a shape ([`super::math_cmd`]).
+    ShapeMath(super::math_cmd::ShapeMath),
     /// Changes an equation of a shape.
     SetEquation {
         /// 0-based sheet index.
@@ -2275,6 +2285,17 @@ pub enum SheetCommand {
         #[serde(default)]
         to: Option<usize>,
     },
+    /// Moves sheets selected together before sheet `before` (their count: to the end), or copies
+    /// of them: `{ sheets }`, their new places. One undo step.
+    ArrangeSheets {
+        /// 0-based sheet indexes.
+        sheets: Vec<usize>,
+        /// The sheet they are put before.
+        before: usize,
+        /// Copies go there.
+        #[serde(default)]
+        copy: bool,
+    },
     /// Hides or shows a sheet (§18.2.19 sheet/@state `hidden`); the last visible sheet
     /// cannot be hidden. One undo step.
     SetSheetHidden {
@@ -2992,6 +3013,9 @@ pub enum SheetCommand {
         sheet: usize,
         /// The ranges of the selection.
         ranges: Vec<Rng>,
+        /// Row and column of the active cell: the figures come as texts in its number format too.
+        #[serde(default)]
+        active: Option<[u32; 2]>,
     },
     /// Flash Fill: learn a text pattern from the filled cells of column `col` in the
     /// block of data around `row`, `col` (the other columns of the block are the
@@ -3162,6 +3186,19 @@ pub enum SheetCommand {
         /// The range.
         #[serde(default)]
         range: Option<Rng>,
+    },
+    /// The sides of the summaries and the automatic styles of the outline.
+    OutlineOptions {
+        /// 0-based sheet index.
+        sheet: usize,
+    },
+    /// Change them, or style the summaries there are. One undo step.
+    SetOutlineOptions {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// What changes.
+        #[serde(flatten)]
+        options: super::outline_cmd::OutlineOptions,
     },
     /// Show outline level `level` of rows / columns (deeper levels hidden). One undo step.
     OutlineShowLevel {
@@ -3357,6 +3394,14 @@ fn follow_merged_values(
 /// block's rows once, so a list of a million rows is found in a few passes (no
 /// cap on its size).
 pub(crate) fn current_region(ws: &Worksheet, r: CellRange) -> CellRange {
+    let all = CellRange::new(CellRef::new(0, 0), CellRef::new(MAX_ROWS - 1, MAX_COLS - 1));
+    region_within(ws, r, all)
+}
+
+/// [`current_region`], growing no further than `bounds` (which holds `r`).
+pub(super) fn region_within(ws: &Worksheet, r: CellRange, bounds: CellRange) -> CellRange {
+    let (top, start) = (bounds.first.row, bounds.first.col);
+    let (bottom, end) = (bounds.last.row, bounds.last.col);
     // One merged cell is a single cell too.
     if (r.rows() > 1 || r.cols() > 1) && ws.merge_at(r.first) != Some(&r) {
         return r;
@@ -3369,20 +3414,24 @@ pub(crate) fn current_region(ws: &Worksheet, r: CellRange) -> CellRange {
     let (mut r0, mut c0, mut r1, mut c1) = (r.first.row, r.first.col, r.last.row, r.last.col);
     loop {
         let mut grown = false;
-        let lc = c0.saturating_sub(1);
-        let rc = (c1 + 1).min(MAX_COLS - 1);
-        while r0 > 0 && filled(r0 - 1, lc, rc) {
+        let lc = c0.saturating_sub(1).max(start);
+        let rc = (c1 + 1).min(end);
+        while r0 > top && filled(r0 - 1, lc, rc) {
             r0 -= 1;
             grown = true;
         }
-        while r1 + 1 < MAX_ROWS && filled(r1 + 1, lc, rc) {
+        while r1 < bottom && filled(r1 + 1, lc, rc) {
             r1 += 1;
             grown = true;
         }
-        let (left, right) = (c0.checked_sub(1), (c1 + 1 < MAX_COLS).then_some(c1 + 1));
+        let left = (c0 > start).then(|| c0 - 1);
+        let right = (c1 < end).then_some(c1 + 1);
         let (mut grow_left, mut grow_right) = (false, false);
-        let last = (r1 + 1).min(MAX_ROWS - 1);
-        for (&(_, c), cell) in ws.cells.range((r0.saturating_sub(1), 0)..=(last, u32::MAX)) {
+        let last = (r1 + 1).min(bottom);
+        for (&(_, c), cell) in ws
+            .cells
+            .range((r0.saturating_sub(1).max(top), 0)..=(last, u32::MAX))
+        {
             if (Some(c) == left || Some(c) == right) && non_empty(cell) {
                 grow_left |= Some(c) == left;
                 grow_right |= Some(c) == right;
@@ -3611,6 +3660,10 @@ impl SheetEngine {
     /// Runs a command given as JSON; returns the JSON result.
     pub fn exec_json(&mut self, json: &str) -> Result<String> {
         let v: Value = serde_json::from_str(json).map_err(|e| bad(format!("bad command: {e}")))?;
+        // A template of File › New: a file of its own, the open workbook stays.
+        if let Some(r) = crate::templates::sheets::command(&v) {
+            return Ok(r?.to_string());
+        }
         // Macro source, read-only (CORE-VBA-002).
         if crate::vba_view::is_command(&v) {
             self.wb()?;
@@ -3817,6 +3870,7 @@ impl SheetEngine {
             | C::SetShapeText { sheet, .. }
             | C::InsertEquation { sheet, .. }
             | C::SetEquation { sheet, .. }
+            | C::ShapeMath(super::math_cmd::ShapeMath { sheet, .. })
             | C::AddInk { sheet, .. }
             | C::EraseInk { sheet, .. }
             | C::DeleteInk { sheet }
@@ -3850,9 +3904,10 @@ impl SheetEngine {
             | C::PivotMove { sheet, .. }
             | C::PivotChangeSource { sheet, .. }
             | C::PivotRefresh { sheet, .. } => check(ws(*sheet)?, A::PivotTables),
-            C::MoveSheet { .. } | C::CopySheet { .. } | C::SetSheetHidden { .. } => {
-                super::protect::check_structure(wb)
-            }
+            C::MoveSheet { .. }
+            | C::CopySheet { .. }
+            | C::ArrangeSheets { .. }
+            | C::SetSheetHidden { .. } => super::protect::check_structure(wb),
             C::Subtotal { sheet, .. } | C::RemoveSubtotals { sheet, .. } => {
                 let w = ws(*sheet)?;
                 check(w, A::InsertRows)?;
@@ -3861,7 +3916,9 @@ impl SheetEngine {
             C::OutlineGroup { sheet, rows, .. } | C::OutlineShowLevel { sheet, rows, .. } => {
                 check(ws(*sheet)?, rows_or_cols(*rows))
             }
-            C::AutoOutline { sheet, .. } | C::ClearOutline { sheet, .. } => {
+            C::AutoOutline { sheet, .. }
+            | C::ClearOutline { sheet, .. }
+            | C::SetOutlineOptions { sheet, .. } => {
                 let w = ws(*sheet)?;
                 check(w, A::FormatRows)?;
                 check(w, A::FormatColumns)
@@ -4217,6 +4274,11 @@ impl SheetEngine {
                 Ok(out)
             }
             C::CopySheet { sheet, to } => self.copy_sheet(sheet, to),
+            C::ArrangeSheets {
+                sheets,
+                before,
+                copy,
+            } => self.arrange_sheets(&sheets, before, copy),
             C::SetSheetHidden { sheet, hidden } => {
                 use bo_model::sheet::SheetState;
                 let wb = self.wb()?;
@@ -4727,9 +4789,16 @@ impl SheetEngine {
                 offset,
             } => self.form_control_resize(sheet, index, row, col, offset.unwrap_or_default()),
             C::DeleteFormControl { sheet, index } => self.form_control_delete(sheet, index),
-            C::RangeStats { sheet, ranges } => {
-                let ws = self.sheet(sheet)?;
-                Ok(range_stats(ws, &ranges))
+            C::RangeStats {
+                sheet,
+                ranges,
+                active,
+            } => {
+                let mut stats = range_stats(self.sheet(sheet)?, &ranges);
+                if let Some([row, col]) = active {
+                    self.stats_texts(sheet, (row, col), &mut stats);
+                }
+                Ok(stats)
             }
             C::TextToColumns {
                 sheet,
@@ -4816,6 +4885,9 @@ impl SheetEngine {
             } => self.edit(sheet, Recalc::No, |wb, _| {
                 let changed =
                     bo_sheet::outline::group(&mut wb.sheets[sheet], rows, first, last, ungroup);
+                if !ungroup {
+                    super::outline_cmd::style_new(wb, sheet);
+                }
                 Ok(json!({ "changed": changed }))
             }),
             C::AutoOutline { sheet, range } => self.auto_outline(sheet, range),
@@ -4823,6 +4895,8 @@ impl SheetEngine {
                 bo_sheet::outline::clear_outline(&mut wb.sheets[sheet], range.map(Rng::range));
                 Ok(json!({ "ok": true }))
             }),
+            C::OutlineOptions { sheet } => self.outline_options(sheet),
+            C::SetOutlineOptions { sheet, options } => self.set_outline_options(sheet, &options),
             C::OutlineShowLevel { sheet, rows, level } => self.edit(sheet, Recalc::All, |wb, _| {
                 let ws = &mut wb.sheets[sheet];
                 let after = summary_after(ws, rows);
@@ -4892,7 +4966,10 @@ impl SheetEngine {
                     .collect();
                 Ok(json!({ "cells": cells, "across": fills.across }))
             }
-            C::Inspect => self.inspect_json(),
+            C::Inspect {
+                accessibility_only: false,
+            } => self.inspect_json(),
+            C::Inspect { .. } => self.accessibility_json(),
             C::DocProperties => serde_json::to_value(self.props.get())
                 .map_err(|e| EngineError::Sheet(e.to_string())),
             C::SetDocProperties { props } => {
@@ -6324,8 +6401,10 @@ impl SheetEngine {
                 cell,
                 text,
                 latex,
+                blank,
                 name,
-            } => self.insert_equation(sheet, cell, &text, latex, &name),
+            } => self.insert_equation(sheet, cell, &text, latex, blank, &name),
+            C::ShapeMath(c) => self.shape_math(&c),
             C::SetEquation {
                 sheet,
                 index,

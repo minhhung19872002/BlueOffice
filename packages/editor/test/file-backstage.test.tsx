@@ -293,9 +293,10 @@ describe('FileBackstage', () => {
         { name: 'b.docx', path: 'C:/b.docx' },
       ]),
     );
-    const items = within(screen.getByRole('list', { name: 'Đã ghim và gần đây' })).getAllByRole(
-      'listitem',
-    );
+    const items = [
+      ...within(screen.getByRole('list', { name: 'Đã ghim' })).getAllByRole('listitem'),
+      ...within(screen.getByRole('list', { name: 'Cũ hơn' })).getAllByRole('listitem'),
+    ];
     expect(items.map((li) => li.textContent?.slice(0, 6))).toEqual(['b.docx', 'a.docx']);
     expect(items[0]!.dataset.pinned).toBe('true');
     expect(

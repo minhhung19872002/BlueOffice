@@ -273,36 +273,38 @@ fn live_levels(
     Some(levels)
 }
 
+/// `chart` of sheet `si` with the values its ranges have now in its caches.
+#[must_use]
+pub fn with_live_caches(wb: &Workbook, si: usize, chart: &Chart, locale: &Locale) -> Chart {
+    let mut c = chart.clone();
+    for p in &mut c.plots {
+        for s in &mut p.series {
+            let (name, cats, vals) = series_data(wb, si, s, locale);
+            s.name = name;
+            s.categories = cats;
+            s.values = vals;
+            s.err_bars = s.err_bars.as_ref().map(|e| live_err_bars(wb, si, e));
+            s.err_bars_x = s.err_bars_x.as_ref().map(|e| live_err_bars(wb, si, e));
+        }
+    }
+    // A map of categories caches its value texts too.
+    if let (Some(m), Some(s)) = (
+        c.map.as_ref().filter(|m| m.categorical),
+        c.plots.first().and_then(|p| p.series.first()),
+    ) {
+        let texts = map::value_texts(wb, si, s, m, locale);
+        if let Some(m) = c.map.as_mut() {
+            m.text_values = texts;
+        }
+    }
+    c
+}
+
 /// Refreshes the cached values of every chart from its ranges (before saving).
 pub fn refresh_caches(wb: &mut Workbook, locale: &Locale) {
     for si in 0..wb.sheets.len() {
-        let updated: Vec<Chart> = wb.sheets[si]
-            .charts
-            .iter()
-            .map(|c| {
-                let mut c = c.clone();
-                for p in &mut c.plots {
-                    for s in &mut p.series {
-                        let (name, cats, vals) = series_data(wb, si, s, locale);
-                        s.name = name;
-                        s.categories = cats;
-                        s.values = vals;
-                        s.err_bars = s.err_bars.as_ref().map(|e| live_err_bars(wb, si, e));
-                        s.err_bars_x = s.err_bars_x.as_ref().map(|e| live_err_bars(wb, si, e));
-                    }
-                }
-                // A map of categories caches its value texts too.
-                if let (Some(m), Some(s)) = (
-                    c.map.as_ref().filter(|m| m.categorical),
-                    c.plots.first().and_then(|p| p.series.first()),
-                ) {
-                    let texts = map::value_texts(wb, si, s, m, locale);
-                    if let Some(m) = c.map.as_mut() {
-                        m.text_values = texts;
-                    }
-                }
-                c
-            })
+        let updated: Vec<Chart> = (wb.sheets[si].charts.iter())
+            .map(|c| with_live_caches(wb, si, c, locale))
             .collect();
         wb.sheets[si].charts = updated;
     }

@@ -263,9 +263,8 @@ impl ReaderWindow {
     pub(crate) fn twelve_enabled(&self, id: &str) -> Option<bool> {
         match id {
             // Online services the reference reaches through its account; none here.
-            "share.files" | "share.sharedReview" | "share.emailReview" | "share.tracker" => {
-                Some(false)
-            }
+            "share.files" | "share.emailReview" => Some(false),
+            "share.sharedReview" => Some(true),
             "comment.fdfMail" => Some(self.tabs.get(self.active).is_some()),
             _ => None,
         }

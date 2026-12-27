@@ -57,7 +57,7 @@ export function MoveCopySheetDialog({
       footer={<Footer onClose={onClose} onOk={ok} testId="sheet-move-ok" />}
     >
       <div className={styles.form}>
-        <label>
+        <label className={styles.stacked}>
           {t('sheetEditor.sheets.before')}
           <select
             size={8}
@@ -76,7 +76,7 @@ export function MoveCopySheetDialog({
             <option value={sheets.length}>{t('sheetEditor.sheets.toEnd')}</option>
           </select>
         </label>
-        <label>
+        <label className={styles.check}>
           <input
             type="checkbox"
             data-testid="sheet-move-copy"

@@ -128,6 +128,8 @@ pub struct FlatShape {
     /// The groups around the shape (§19.3.1.22 grpSp), outermost first, by a number of their own
     /// on the slide. The shapes of a group follow each other.
     pub group: Vec<u32>,
+    /// What the groups that start with this shape are themselves; their boxes are left out.
+    pub group_looks: Vec<crate::build::GroupSpec>,
     /// Where a click leads ([`crate::build::ShapeSpec::link`]).
     pub link: Option<String>,
     /// Preset geometry (§20.1.10.56); `line` for a connector or line.
@@ -892,6 +894,7 @@ fn node(
                 media: None,
                 source_id: None,
                 group: Vec::new(),
+                group_looks: Vec::new(),
                 link: link_of(cx, &s.nv.cnv_extra),
                 shadow: super::shadow_of(cx, props.effects.as_ref(), style)
                     .map(|sh| flat_shadow(cx, &sh, fph)),
@@ -1142,6 +1145,14 @@ fn node(
             for s in &mut out[first..] {
                 s.group.insert(0, id);
                 s.link = s.link.take().or_else(|| link.clone());
+            }
+            if let Some(s) = out.get_mut(first) {
+                s.group_looks.push(crate::build::GroupSpec {
+                    number: id,
+                    name: g.nv.name.clone(),
+                    alt: alt_of(&g.nv),
+                    frame: None,
+                });
             }
         }
         ShapeNode::Frame(f) => {

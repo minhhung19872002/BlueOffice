@@ -83,6 +83,17 @@ function itemTargets(panel: HTMLElement): { id: string; label: string; el: HTMLE
   return out;
 }
 
+/** The element of a target now: a group laid out again after the letters has new buttons. */
+function current(t: Target): HTMLElement {
+  if (t.el.isConnected) return t.el;
+  const panels = document.querySelectorAll<HTMLElement>('[role="tabpanel"][data-state="active"]');
+  for (const panel of panels) {
+    const el = itemTargets(panel).find((x) => x.id === t.id)?.el;
+    if (el) return el;
+  }
+  return t.el;
+}
+
 /** Run a command element: click a button, focus an input / combobox. */
 function activate(el: HTMLElement) {
   if (el.matches('button')) {
@@ -227,7 +238,7 @@ export function KeyTipsLayer({
           setLevel({ level: 'items', tab: id });
         } else if (t) {
           exit();
-          activate(t.el);
+          activate(current(t));
         }
         return;
       }

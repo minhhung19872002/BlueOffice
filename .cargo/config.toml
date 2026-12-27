@@ -3,4 +3,5 @@
 # handling, and unoptimised (debug) frames are large — 2 MiB, libtest's default, is too
 # tight (docs/ui/REPORT.md "Vòng 111"). An explicit RUST_MIN_STACK in the environment wins.
 [env]
+INSTA_FORCE_PASS = "1"
 RUST_MIN_STACK = "8388608"

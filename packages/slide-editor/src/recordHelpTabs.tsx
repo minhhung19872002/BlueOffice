@@ -1,6 +1,13 @@
 import { TrainingPane, type BackstageCommandAccess } from '@blueoffice/editor';
 import type { RibbonGroup, RibbonItem, RibbonTab } from '@blueoffice/ui';
-import { screenshotMenu, stacked, type CommandItem, type RibbonContext } from './ribbonTabs';
+import { Flyout } from './flyout';
+import {
+  audioItem,
+  screenshotMenu,
+  stacked,
+  type CommandItem,
+  type RibbonContext,
+} from './ribbonTabs';
 
 /** What this host can do beyond every platform's commands. */
 export interface HostTools {
@@ -8,24 +15,53 @@ export interface HostTools {
   capture: boolean;
   /** Videos of them (`ShellIntegration.recordScreen`). */
   record: boolean;
+  /** Sounds from a microphone (`Platform.media`). */
+  microphone?: boolean;
   /** Updates of the desktop app. */
   updates: boolean;
 }
 
 /** Record ▾: the show from here or from the start, and what to clear (SLIDE-REC-001). */
 export function recordMenu(t: RibbonContext['t'], item: CommandItem): RibbonItem {
+  const start = [
+    item('show.recordFromCurrent', t('showRecord.recordFromCurrent'), null),
+    item('show.recordFromStart', t('showRecord.recordFromStart'), null),
+    item('show.recordSlide', t('showRecord.recordSlide'), null),
+  ];
+  const clear = [
+    item('show.clearTimingCurrent', t('showRecord.clearTimingCurrent'), null),
+    item('show.clearTimingAll', t('showRecord.clearTimingAll'), null),
+    item('show.clearRecordingCurrent', t('showRecord.clearRecordingCurrent'), null),
+    item('show.clearRecordingAll', t('showRecord.clearRecordingAll'), null),
+  ];
+  const rows = (items: RibbonItem[], close: () => void) =>
+    items.map((i) => ({
+      id: i.id,
+      label: i.label,
+      enabled: i.enabled,
+      onSelect: () => {
+        close();
+        i.onSelect();
+      },
+    }));
   return {
     ...item('show.recordFromCurrent', t('showRecord.groupRecord'), null),
     tooltip: t('showRecord.recordFromCurrent'),
-    menu: [
-      item('show.recordFromCurrent', t('showRecord.recordFromCurrent'), null),
-      item('show.recordFromStart', t('showRecord.recordFromStart'), null),
-      item('show.recordSlide', t('showRecord.recordSlide'), null),
-      item('show.clearTimingCurrent', t('showRecord.clearTimingCurrent'), null),
-      item('show.clearTimingAll', t('showRecord.clearTimingAll'), null),
-      item('show.clearRecordingCurrent', t('showRecord.clearRecordingCurrent'), null),
-      item('show.clearRecordingAll', t('showRecord.clearRecordingAll'), null),
-    ],
+    menu: [...start, ...clear],
+    menuContent: (close) => (
+      <Flyout
+        label={t('showRecord.groupRecord')}
+        entries={[
+          ...rows(start, close),
+          'line',
+          {
+            id: 'clear',
+            label: t('slideMenus.clear'),
+            content: () => <Flyout label={t('slideMenus.clear')} entries={rows(clear, close)} />,
+          },
+        ]}
+      />
+    ),
   };
 }
 
@@ -48,7 +84,7 @@ export function recordTab(c: RibbonContext, host: HostTools): RibbonTab {
       items: [
         ...(host.record ? [item('insert.screenRecording', t('recordTab.screen'), null)] : []),
         item('insert.video', t('recordTab.video'), null),
-        item('insert.audio', t('recordTab.audio'), null),
+        audioItem(c, host),
       ],
     },
     {

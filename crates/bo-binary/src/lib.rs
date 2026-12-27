@@ -50,6 +50,7 @@ pub mod vba;
 pub mod vba_write;
 pub mod xls;
 mod xls_chart;
+mod xls_control;
 mod xls_draw;
 pub mod xls_formula;
 mod xls_links;

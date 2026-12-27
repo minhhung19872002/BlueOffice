@@ -1,0 +1,3 @@
+linux: test -p bo-opc -p bo-engine --no-fail-fast
+linux: clippy --keep-going -p bo-opc -p bo-engine --all-targets -- -D warnings
+windows: build -p bo-cli --release

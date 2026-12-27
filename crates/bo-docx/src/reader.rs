@@ -118,6 +118,7 @@ pub fn read_docx(bytes: &[u8]) -> Result<Document> {
         .and_then(|n| pkg.part(&n))
     {
         doc.numbering = read_numbering(&p.data, &p.name)?;
+        bullet_pictures(&pkg, &p.name, &mut doc)?;
     }
     if let Some(p) = pkg
         .related_part(&main, REL_SETTINGS)?
@@ -190,7 +191,8 @@ pub fn read_docx(bytes: &[u8]) -> Result<Document> {
         doc.glossary =
             glossary::read_glossary(&pkg, &name, ctx.theme.as_ref(), &mut media)?.map(Arc::new);
     }
-    doc.media = media;
+    // The pictures of list bullets are there already.
+    doc.media.extend(media);
     // §15.2.4 custom XML parts; bound content controls show their nodes (§17.5.2.6).
     doc.custom_xml = crate::custom_xml::read_parts(&pkg, &main)?;
     let custom_xml = doc.custom_xml.clone();
@@ -227,6 +229,7 @@ pub fn read_docx(bytes: &[u8]) -> Result<Document> {
             doc.design.borders_do_not_surround_footer,
         ),
         do_not_shade_form_data: doc.design.do_not_shade_form_data,
+        math: doc.design.math.clone(),
         protection: doc.protection.clone(),
         hyphenation: doc.hyphenation,
         track_revisions: doc.track_revisions,
@@ -390,6 +393,35 @@ fn on_off(e: &BytesStart<'_>) -> bool {
 /// An `ST_OnOff` attribute value (§17.17.4).
 fn on_off_value(v: &str) -> bool {
     !matches!(v, "0" | "false" | "off")
+}
+
+/// One child of §22.1.2.62 mathPr.
+fn math_setting(m: &mut bo_model::MathSettings, name: &[u8], e: &BytesStart<'_>) {
+    let word = |to: &mut String| {
+        if let Some(v) = attr(e, b"val") {
+            *to = v;
+        }
+    };
+    let length = |to: &mut Twips| {
+        if let Some(v) = twips(e, b"val") {
+            *to = v;
+        }
+    };
+    match name {
+        b"mathFont" => word(&mut m.font),
+        b"brkBin" => word(&mut m.break_bin),
+        b"brkBinSub" => word(&mut m.break_bin_sub),
+        b"smallFrac" => m.small_frac = on_off(e),
+        b"dispDef" => m.display_defaults = on_off(e),
+        b"lMargin" => length(&mut m.left_margin),
+        b"rMargin" => length(&mut m.right_margin),
+        b"defJc" => word(&mut m.justify),
+        b"wrapIndent" => length(&mut m.wrap_indent),
+        b"wrapRight" => m.wrap_right = on_off(e),
+        b"intLim" => word(&mut m.int_limits),
+        b"naryLim" => word(&mut m.nary_limits),
+        _ => {}
+    }
 }
 
 fn twips(e: &BytesStart<'_>, a: &[u8]) -> Option<Twips> {
@@ -631,12 +663,47 @@ pub(crate) fn reread_table_part(xml: &str) -> Option<(TablePart, Vec<(String, St
 
 // ---------------------------------------------------------------- numbering
 
+/// Names the media of the picture bullets (read as relationship ids of the numbering part)
+/// and keeps their data; a bullet without its picture shows its text.
+fn bullet_pictures(pkg: &Package, part: &str, doc: &mut Document) -> Result<()> {
+    let levels = doc
+        .numbering
+        .abstracts
+        .iter_mut()
+        .flat_map(|a| &mut a.levels);
+    let mut levels = levels.filter(|l| l.picture.is_some()).peekable();
+    if levels.peek().is_none() {
+        return Ok(());
+    }
+    let rels = pkg.relationships(part)?;
+    for l in levels {
+        let found = l.picture.as_ref().and_then(|p| {
+            let r = rels.iter().find(|r| r.id == p.media)?;
+            let name = (r.mode == TargetMode::Internal)
+                .then(|| bo_opc::resolve_target(part, &r.target))?;
+            Some((pkg.part(&name)?.data.clone(), name))
+        });
+        match (found, l.picture.as_mut()) {
+            (Some((data, name)), Some(p)) => {
+                doc.media
+                    .entry(name.clone())
+                    .or_insert_with(|| Arc::new(data));
+                p.media = name;
+            }
+            _ => l.picture = None,
+        }
+    }
+    Ok(())
+}
+
 /// ECMA-376 Part 1, §17.9 Numbering.
 fn read_numbering(data: &[u8], part: &str) -> Result<Numbering> {
     let mut r = XmlReader::new(data, part);
     let mut n = Numbering::default();
     let mut links: Vec<NumStyleLink> = Vec::new();
+    let mut pictures: HashMap<i64, Box<bo_model::PictureBullet>> = HashMap::new();
     loop {
+        let at = r.pos();
         match r.read()? {
             Event::Start(e) => match name(&e) {
                 // §17.9.1 abstractNum
@@ -645,7 +712,7 @@ fn read_numbering(data: &[u8], part: &str) -> Result<Numbering> {
                     let mut levels = Vec::new();
                     children(&mut r, |r, e, s, _| {
                         if s && name(e) == b"lvl" {
-                            levels.push(read_level(r, e)?);
+                            levels.push(read_level(r, e, &pictures)?);
                             return Ok(true);
                         }
                         // §17.9.27 styleLink, §17.9.21 numStyleLink.
@@ -691,6 +758,19 @@ fn read_numbering(data: &[u8], part: &str) -> Result<Numbering> {
                         start_overrides: overrides,
                     });
                 }
+                // §17.9.20 numPicBullet (before the abstract definitions).
+                b"numPicBullet" => {
+                    let id = int(&e, b"numPicBulletId").unwrap_or(0);
+                    let raw = capture(&mut r, true, at)?;
+                    if let Some((media, w, h)) = crate::ole::bullet_picture(&raw.xml, part) {
+                        let picture = bo_model::PictureBullet {
+                            media,
+                            width: Emu(w),
+                            height: Emu(h),
+                        };
+                        pictures.insert(id, Box::new(picture));
+                    }
+                }
                 b"numbering" => {}
                 _ => r.skip_element()?,
             },
@@ -720,7 +800,11 @@ fn read_numbering(data: &[u8], part: &str) -> Result<Numbering> {
 }
 
 /// §17.9.6 lvl
-fn read_level<'a>(r: &mut XmlReader<'a>, e: &BytesStart<'a>) -> Result<Level> {
+fn read_level<'a>(
+    r: &mut XmlReader<'a>,
+    e: &BytesStart<'a>,
+    pictures: &HashMap<i64, Box<bo_model::PictureBullet>>,
+) -> Result<Level> {
     let mut l = Level {
         ilvl: int(e, b"ilvl").unwrap_or(0).clamp(0, 8) as u8,
         start: 1,
@@ -733,11 +817,16 @@ fn read_level<'a>(r: &mut XmlReader<'a>, e: &BytesStart<'a>) -> Result<Level> {
         suffix: "tab".into(),
         pstyle: None,
         is_lgl: false,
+        picture: None,
     };
     children(r, |r, e, s, _| {
         match name(e) {
             b"start" => l.start = first_number(e),
             b"numFmt" => l.format = NumFormat::parse(&attr(e, b"val").unwrap_or_default()),
+            // §17.9.9 lvlPicBulletId.
+            b"lvlPicBulletId" => {
+                l.picture = int(e, b"val").and_then(|id| pictures.get(&id)).cloned();
+            }
             b"lvlText" => l.text = attr(e, b"val").unwrap_or_default(),
             b"lvlJc" => l.align = align(attr(e, b"val").as_deref()).unwrap_or_default(),
             // ECMA-376 Part 1, §17.9.10 lvlRestart.
@@ -821,6 +910,10 @@ fn read_settings(data: &[u8], part: &str, doc: &mut Document) -> Result<()> {
                 }
                 // §17.15.1 doNotShadeFormData (CT_OnOff)
                 b"doNotShadeFormData" => doc.design.do_not_shade_form_data = on_off(&e),
+                // §22.1.2.62 mathPr, its children.
+                n if e.name().prefix().is_some_and(|p| p.as_ref() == "m") => {
+                    math_setting(&mut doc.design.math, n, &e);
+                }
                 // §17.15.1.29 documentProtection
                 b"documentProtection" => {
                     doc.protection = Some(crate::forms::read_protection(&e));
@@ -2627,6 +2720,9 @@ fn read_ppr(r: &mut XmlReader<'_>, mut sect: Option<SectCtx<'_, '_>>) -> Result<
             b"keepLines" => p.keep_lines = Some(on_off(e)),
             b"pageBreakBefore" => p.page_break_before = Some(on_off(e)), // §17.3.1.23
             b"widowControl" => p.widow_control = Some(on_off(e)),
+            // §17.3.1.2 autoSpaceDE, §17.3.1.3 autoSpaceDN.
+            b"autoSpaceDE" => p.auto_space_de = Some(on_off(e)),
+            b"autoSpaceDN" => p.auto_space_dn = Some(on_off(e)),
             b"contextualSpacing" => p.contextual_spacing = Some(on_off(e)),
             // §17.3.1.18 mirrorIndents
             b"mirrorIndents" => p.mirror_indents = Some(on_off(e)),
@@ -3230,7 +3326,20 @@ fn read_table(
             .unwrap_or(1);
         t.grid = vec![Twips(9000 / cols.max(1) as i32); cols];
     }
+    // The cells of a row are there whatever it says to leave empty.
+    for row in &mut t.rows {
+        let spans = row.cells.iter().map(|c| c.props.grid_span.max(1)).sum();
+        let room = (t.grid.len() as u32).saturating_sub(spans);
+        let props = &mut row.props;
+        props.before.cols = props.before.cols.min(room);
+        props.after.cols = props.after.cols.min(room - props.before.cols);
+    }
     Ok(t)
+}
+
+/// Columns of a gridBefore / gridAfter.
+fn grid_skip(e: &BytesStart<'_>) -> u32 {
+    int(e, b"val").unwrap_or(0).clamp(0, 64) as u32
 }
 
 /// §17.4.79 tr.
@@ -3263,6 +3372,11 @@ fn read_row(
                         }
                         b"cantSplit" => row.props.cant_split = on_off(e),
                         b"trHeight" => row.props.height = tr_height(e),
+                        // §17.4.15 gridBefore, §17.4.14 gridAfter (cut to the grid by `read_table`)
+                        b"gridBefore" => row.props.before.cols = grid_skip(e),
+                        b"gridAfter" => row.props.after.cols = grid_skip(e),
+                        b"wBefore" => row.props.before.width = table_width(e),
+                        b"wAfter" => row.props.after.width = table_width(e),
                         // §17.13.5.37 trPrChange (previous CT_TrPrBase)
                         b"trPrChange" if s => {
                             let mut ch = RowPropsChange {

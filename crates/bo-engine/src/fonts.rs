@@ -34,45 +34,50 @@ const COMMON: &[&str] = &[
     "Courier New",
 ];
 
+/// The fonts of a manager by name, then the common names it does not have.
+pub(crate) fn choices(fonts: &mut bo_text::FontManager) -> Vec<FontChoice> {
+    let mut out: Vec<FontChoice> = Vec::new();
+    for i in 0..fonts.len() {
+        let fam = fonts.info(FaceId(i as u32)).family.clone();
+        if !out.iter().any(|c| c.name.eq_ignore_ascii_case(&fam)) {
+            out.push(FontChoice {
+                name: fam,
+                substitute: None,
+                available: true,
+            });
+        }
+    }
+    // Installed OS fonts (desktop): loaded when first used.
+    for fam in fonts.system_families() {
+        if !out.iter().any(|c| c.name.eq_ignore_ascii_case(&fam)) {
+            out.push(FontChoice {
+                name: fam,
+                substitute: None,
+                available: true,
+            });
+        }
+    }
+    out.sort_by_key(|c| c.name.to_lowercase());
+    for name in COMMON {
+        if out.iter().any(|c| c.name.eq_ignore_ascii_case(name)) {
+            continue;
+        }
+        // Named without loading installed fonts (they load when a document uses them).
+        let sub = fonts.display_family(name);
+        out.push(FontChoice {
+            name: (*name).to_owned(),
+            substitute: sub,
+            available: false,
+        });
+    }
+    out
+}
+
 impl Engine {
     /// Font picker entries: loaded families first, then common names with the family
     /// that displays them.
     pub fn font_choices(&mut self) -> Vec<FontChoice> {
-        let mut out: Vec<FontChoice> = Vec::new();
-        for i in 0..self.fonts.len() {
-            let fam = self.fonts.info(FaceId(i as u32)).family.clone();
-            if !out.iter().any(|c| c.name.eq_ignore_ascii_case(&fam)) {
-                out.push(FontChoice {
-                    name: fam,
-                    substitute: None,
-                    available: true,
-                });
-            }
-        }
-        // Installed OS fonts (desktop): loaded when first used.
-        for fam in self.fonts.system_families() {
-            if !out.iter().any(|c| c.name.eq_ignore_ascii_case(&fam)) {
-                out.push(FontChoice {
-                    name: fam,
-                    substitute: None,
-                    available: true,
-                });
-            }
-        }
-        out.sort_by_key(|c| c.name.to_lowercase());
-        for name in COMMON {
-            if out.iter().any(|c| c.name.eq_ignore_ascii_case(name)) {
-                continue;
-            }
-            // Named without loading installed fonts (they load when a document uses them).
-            let sub = self.fonts.display_family(name);
-            out.push(FontChoice {
-                name: (*name).to_owned(),
-                substitute: sub,
-                available: false,
-            });
-        }
-        out
+        choices(&mut self.fonts)
     }
 
     /// Commands answered without touching the document model (header/footer editor,
@@ -111,7 +116,14 @@ impl Engine {
         // Background lists must not close an active header, footer, or note editor.
         if matches!(
             cmd,
-            Command::Notes | Command::StyleList | Command::EquationTemplates | Command::FontList
+            Command::Notes
+                | Command::StyleList
+                | Command::EquationTemplates
+                | Command::MathStructures { .. }
+                | Command::MathLatex { .. }
+                | Command::MathOptions
+                | Command::SetMathOptions { .. }
+                | Command::FontList
         ) {
             return match cmd {
                 Command::Notes => {
@@ -129,18 +141,33 @@ impl Engine {
                 }
                 Command::EquationTemplates => {
                     let mut r = self.edit_result(Vec::new(), (None, None, None), None)?;
-                    r.templates = Some(
-                        crate::equation::TEMPLATES
-                            .iter()
-                            .map(|(id, linear)| crate::edit::EquationTemplate {
-                                id: (*id).to_owned(),
-                                linear: (*linear).to_owned(),
-                                picture: self.equation_picture(linear),
-                            })
-                            .collect(),
-                    );
+                    r.templates = Some(crate::equation::templates(&mut self.fonts));
                     Ok(Some(r))
                 }
+                Command::MathStructures { gallery } => {
+                    let sections = self.math_structures(gallery);
+                    let mut r = self.edit_result(Vec::new(), (None, None, None), None)?;
+                    r.structures = Some(sections);
+                    Ok(Some(r))
+                }
+                Command::MathLatex { on } => {
+                    self.math_latex = *on;
+                    Ok(Some(self.edit_result(
+                        Vec::new(),
+                        (None, None, None),
+                        None,
+                    )?))
+                }
+                Command::MathOptions => {
+                    let options = self.math_options();
+                    let mut r = self.edit_result(Vec::new(), (None, None, None), None)?;
+                    r.math_options = options;
+                    Ok(Some(r))
+                }
+                Command::SetMathOptions {
+                    settings,
+                    auto_build,
+                } => self.set_math_options(settings, *auto_build).map(Some),
                 Command::FontList => {
                     let fonts = self.font_choices();
                     let mut r = self.edit_result(Vec::new(), (None, None, None), None)?;

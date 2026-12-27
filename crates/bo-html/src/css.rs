@@ -75,7 +75,15 @@ fn split_top(s: &str, sep: char) -> Vec<&str> {
     let mut depth = 0u32;
     let mut quote: Option<char> = None;
     let mut start = 0;
+    let mut escaped = false;
     for (i, c) in s.char_indices() {
+        if std::mem::take(&mut escaped) {
+            continue;
+        }
+        if c == '\\' {
+            escaped = true;
+            continue;
+        }
         match quote {
             Some(q) => {
                 if c == q {

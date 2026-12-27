@@ -104,6 +104,36 @@ pub fn props_at(atoms: &[Atom], off: usize) -> RunProps {
         .unwrap_or_default()
 }
 
+/// Properties for text typed at `off`. As [`props_at`], but a note mark (§17.11.14
+/// footnoteReference, §17.11.7 endnoteReference) does not raise what is typed after it: the
+/// text before the mark counts, or the mark without its style and raising.
+pub fn typed_props(atoms: &[Atom], off: usize) -> RunProps {
+    let mut pos = 0;
+    let mut text: Option<&RunProps> = None;
+    let mut mark: Option<&RunProps> = None;
+    for (props, item) in atoms {
+        let l = atom_len(item);
+        if l > 0 && pos < off {
+            match item {
+                RunContent::FootnoteRef(_) | RunContent::EndnoteRef(_) | RunContent::NoteMark => {
+                    mark = Some(props);
+                }
+                _ => (text, mark) = (Some(props), None),
+            }
+        }
+        pos += l;
+    }
+    match (mark, text) {
+        (None, _) => props_at(atoms, off),
+        (Some(_), Some(t)) => t.clone(),
+        (Some(m), None) => RunProps {
+            style: None,
+            vert_align: None,
+            ..m.clone()
+        },
+    }
+}
+
 /// Number of atoms of the complete complex field (§17.16.18 fldChar) `atoms` starts with, when
 /// it shows nothing.
 fn silent_field(atoms: &[Atom]) -> Option<usize> {
@@ -389,6 +419,34 @@ fn is_perm_start(xml: &str) -> bool {
         .next()
         .unwrap_or_default();
     name.rsplit(':').next() == Some("permStart")
+}
+
+/// The atom of the equation (§22.1.2.77 oMath) that starts at `offset`.
+pub(crate) fn equation_atom(atoms: &[Atom], offset: usize) -> Option<usize> {
+    let mut off = 0;
+    for (i, a) in atoms.iter().enumerate() {
+        if off == offset
+            && matches!(&a.1, RunContent::Markup(r) if bo_model::index::is_math_xml(&r.xml))
+        {
+            return Some(i);
+        }
+        off += atom_len(&a.1);
+    }
+    None
+}
+
+/// Remove the content control that holds only the equation at atom `i` and shows it as its
+/// placeholder (§17.5.2.39 showingPlcHdr); the equation's new place.
+pub(crate) fn drop_prompt_control(atoms: &mut Vec<Atom>, i: usize) -> Option<usize> {
+    let start = i.checked_sub(1)?;
+    let shows =
+        matches!(&atoms[start].1, RunContent::ControlStart(cc) if !cc.block && cc.placeholder);
+    if !shows || !matches!(atoms.get(i + 1), Some((_, RunContent::ControlEnd(false)))) {
+        return None;
+    }
+    atoms.remove(i + 1);
+    atoms.remove(start);
+    Some(start)
 }
 
 #[cfg(test)]

@@ -1,31 +1,42 @@
-//! Form controls on paper and in PDF (SHEET-FORMCTL-001): drawn as they look on screen, with
-//! the state of their linked cells. A control whose `controlPr/@print` (ECMA-376 Part 1,
+//! Form controls on paper and in PDF (SHEET-FORMCTL-001): flat, square, black on grey, with
+//! the state of their linked cells; the caption in the font and at the place the file says
+//! (sizes measured black-box, own drawing). A control whose `controlPr/@print` (ECMA-376 Part 1,
 //! §18.3.1.20) is off is not printed.
 
 use super::notes_cmd::anchor_box;
 use super::SheetEngine;
 use crate::Result;
 use bo_model::sheet::{
-    CellRange, CellRef, CheckState, FormControl, FormControlKind as K, SelType, Worksheet,
+    CellRange, CellRef, CheckState, FormControl, FormControlKind as K, SelType, TextPlace,
+    Worksheet,
 };
 use bo_render::{metafile, Command, Paint, PathSeg, Rgba, Stroke};
 use bo_sheet::formctl::{self as fc, ControlState};
 use bo_sheet::geometry::{Rect, SheetGeometry};
 use bo_sheet::headerfooter::{self as hf, HfAlign, HfBase, HfColor, HfFormat};
 
-/// Caption size (points): the 11 px of the screen.
-const SIZE: f64 = 8.25;
-/// Side of the mark of a check box or option button.
-const MARK: f64 = 9.75;
-/// Length of an arrow of a scroll bar.
-const ARROW: f64 = 12.0;
-const TEXT: Rgba = Rgba(0x1F, 0x29, 0x33, 255);
-const MUTED: Rgba = Rgba(0x52, 0x60, 0x6D, 255);
-const BORDER: Rgba = Rgba(0xC9, 0xD1, 0xDC, 255);
-const ACCENT: Rgba = Rgba(0x0B, 0x7A, 0x6B, 255);
-const THUMB: Rgba = Rgba(0x79, 0xB5, 0xAD, 255);
-const PALE: Rgba = Rgba(0xF3, 0xF6, 0xF8, 255);
+/// Size of the items of a list (points).
+const SIZE: f64 = 8.0;
+/// Size of a caption without its own (points).
+const CAPTION: f64 = 11.0;
+/// Side of the mark of a check box or option button, and its place from the left.
+const MARK: f64 = 7.5;
+const MARK_LEFT: f64 = 2.9;
+/// Start of the caption beside a mark.
+const BESIDE_MARK: f64 = 13.4;
+/// Room between a caption or an item and the edge.
+const INSET: f64 = 2.25;
+/// Height of an item of a list and width of its scroll bar.
+const ROW: f64 = 10.1;
+const LIST_BAR: f64 = 15.0;
+const INK: Rgba = Rgba(0, 0, 0, 255);
+const EDGE: Rgba = Rgba(0x80, 0x80, 0x80, 255);
+const LINE: Rgba = Rgba(0xBF, 0xBF, 0xBF, 255);
+const FACE: Rgba = Rgba(0xF0, 0xF0, 0xF0, 255);
+const TRACK: Rgba = Rgba(0xCB, 0xCB, 0xCB, 255);
 const WHITE: Rgba = Rgba(255, 255, 255, 255);
+/// Width of a thin line.
+const THIN: f64 = 0.35;
 
 #[allow(clippy::cast_possible_truncation)]
 fn f(v: f64) -> f32 {
@@ -103,62 +114,52 @@ fn frame(out: &mut Vec<Command>, b: Rect, r: f64, fill: Option<Rgba>, line: Rgba
     out.push(path(rounded(inner, r), fill, Some((line, width))));
 }
 
-#[derive(Clone, Copy)]
-enum Point {
-    Up,
-    Down,
-    Left,
-    Right,
-}
-
-/// A small triangle in the middle of `b`.
-fn arrow(out: &mut Vec<Command>, b: Rect, to: Point) {
+/// A triangle in the middle of `b`, up or down (or left / right when `across`).
+fn arrow(out: &mut Vec<Command>, b: Rect, across: bool, first: bool) {
     let (cx, cy) = (b.x + b.w / 2.0, b.y + b.h / 2.0);
-    let s = 2.6f64.min(b.w / 3.0).min(b.h / 3.0);
-    let pts = match to {
-        Point::Up => [(-s, s * 0.6), (s, s * 0.6), (0.0, -s * 0.6)],
-        Point::Down => [(-s, -s * 0.6), (s, -s * 0.6), (0.0, s * 0.6)],
-        Point::Left => [(s * 0.6, -s), (s * 0.6, s), (-s * 0.6, 0.0)],
-        Point::Right => [(-s * 0.6, -s), (-s * 0.6, s), (s * 0.6, 0.0)],
-    };
-    let at = |i: usize| (f(cx + pts[i].0), f(cy + pts[i].1));
-    let (a, b1, c) = (at(0), at(1), at(2));
+    let half = 4.4f64.min(b.w / 4.0).min(b.h / 2.5);
+    let deep = if first { -half * 0.57 } else { half * 0.57 };
+    let pts = [(-half, -deep), (half, -deep), (0.0, deep)].map(|(x, y)| {
+        if across {
+            (cx + y, cy + x)
+        } else {
+            (cx + x, cy + y)
+        }
+    });
     let segs = vec![
-        PathSeg::M(a.0, a.1),
-        PathSeg::L(b1.0, b1.1),
-        PathSeg::L(c.0, c.1),
+        PathSeg::M(f(pts[0].0), f(pts[0].1)),
+        PathSeg::L(f(pts[1].0), f(pts[1].1)),
+        PathSeg::L(f(pts[2].0), f(pts[2].1)),
         PathSeg::Z,
     ];
-    out.push(path(segs, Some(MUTED), None));
+    out.push(path(segs, Some(INK), None));
 }
 
 /// The mark of a check box / option button, its left top corner at `x`, `y`.
 fn mark(out: &mut Vec<Command>, x: f64, y: f64, radio: bool, state: CheckState) {
     let b = rect(x, y, MARK, MARK);
-    let on = state != CheckState::Unchecked;
     if radio {
-        frame(out, b, MARK, Some(WHITE), MUTED, 1.1);
-        if on {
-            let d = rect(x + 2.9, y + 2.9, MARK - 5.8, MARK - 5.8);
-            out.push(path(rounded(d, MARK), Some(ACCENT), None));
+        frame(out, b, MARK, Some(WHITE), INK, 0.6);
+        if state != CheckState::Unchecked {
+            let d = rect(x + 1.7, y + 1.7, MARK - 3.4, MARK - 3.4);
+            out.push(path(rounded(d, MARK), Some(INK), None));
         }
         return;
     }
-    let (fill, line) = if on { (ACCENT, ACCENT) } else { (WHITE, MUTED) };
-    frame(out, b, 2.0, Some(fill), line, 1.1);
-    let segs = match state {
-        CheckState::Unchecked => return,
-        CheckState::Checked => vec![
-            PathSeg::M(f(x + 2.3), f(y + 5.0)),
-            PathSeg::L(f(x + 4.2), f(y + 7.0)),
-            PathSeg::L(f(x + 7.6), f(y + 2.8)),
-        ],
-        CheckState::Mixed => vec![
-            PathSeg::M(f(x + 2.3), f(y + MARK / 2.0)),
-            PathSeg::L(f(x + MARK - 2.3), f(y + MARK / 2.0)),
-        ],
+    let fill = if state == CheckState::Mixed {
+        EDGE
+    } else {
+        WHITE
     };
-    out.push(path(segs, None, Some((WHITE, 1.4))));
+    frame(out, b, 0.0, Some(fill), INK, 0.6);
+    if state == CheckState::Checked {
+        let segs = vec![
+            PathSeg::M(f(x + 2.0), f(y + 4.0)),
+            PathSeg::L(f(x + 3.2), f(y + 5.4)),
+            PathSeg::L(f(x + 5.6), f(y + 2.0)),
+        ];
+        out.push(path(segs, None, Some((INK, 0.6))));
+    }
 }
 
 /// How far along its track the thumb of a scroll bar is (0–1).
@@ -223,34 +224,39 @@ impl SheetEngine {
         Ok(out)
     }
 
-    /// One line of text in the middle of the height of `b`.
+    /// One line of text in `b`, `INSET` from its top or bottom; returns its right end.
     fn control_text(
         &mut self,
         out: &mut Vec<Command>,
         b: Rect,
         text: &str,
-        align: HfAlign,
-        (color, bold): (Rgba, bool),
-    ) {
+        (font, size): (Option<&str>, f64),
+        (across, down): (TextPlace, TextPlace),
+    ) -> f64 {
         let line = text.replace(['\r', '\n'], " ");
         let run = HfFormat {
-            bold,
-            color: Some(HfColor::Rgb(color.0, color.1, color.2)),
+            color: Some(HfColor::Rgb(INK.0, INK.1, INK.2)),
             ..HfFormat::default()
         };
-        let x = match align {
-            HfAlign::Left => b.x,
-            HfAlign::Center => b.x + b.w / 2.0,
-            HfAlign::Right => b.x + b.w,
+        let (align, x) = match across {
+            TextPlace::Start => (HfAlign::Left, b.x),
+            TextPlace::Middle => (HfAlign::Center, b.x + b.w / 2.0),
+            TextPlace::End => (HfAlign::Right, b.x + b.w),
         };
-        let (font, _) = self.base_font();
+        let own = self.base_font().0;
         let base = HfBase {
-            font: &font,
-            size: SIZE,
+            font: font.unwrap_or(&own),
+            size,
             theme: None,
             scale: 1.0,
         };
-        let top = b.y + (b.h - SIZE * 1.2) / 2.0;
+        let height = size * 1.2;
+        let top = match down {
+            TextPlace::Start => b.y + INSET,
+            TextPlace::Middle => b.y + (b.h - height) / 2.0,
+            TextPlace::End => b.y + b.h - height - INSET,
+        };
+        let from = out.len();
         out.extend(hf::draw(
             &mut self.fonts,
             &[(run, line)],
@@ -259,6 +265,10 @@ impl SheetEngine {
             x,
             top,
         ));
+        out[from..]
+            .iter()
+            .filter_map(right_edge)
+            .fold(b.x, f64::max)
     }
 
     fn draw_control(
@@ -269,82 +279,91 @@ impl SheetEngine {
         state: &ControlState,
         items: &[String],
     ) {
+        let size = c.text_size.map_or(CAPTION, |v| f64::from(v) / 20.0);
+        let font = (c.text_font.as_deref(), size);
+        let place = (c.text_h, c.text_v);
         match c.kind {
             K::Button => {
-                frame(out, b, 4.5, Some(PALE), ACCENT, 0.75);
-                self.control_text(out, b, &c.text, HfAlign::Center, (ACCENT, true));
+                frame(out, b, 4.0, Some(WHITE), LINE, 0.5);
+                let text = rect(b.x + INSET, b.y, (b.w - 2.0 * INSET).max(0.0), b.h);
+                self.control_text(out, text, &c.text, font, place);
             }
             K::CheckBox | K::OptionButton => {
-                let top = b.y + (b.h - MARK) / 2.0;
-                mark(out, b.x, top, c.kind == K::OptionButton, state.checked);
-                let x = b.x + MARK + 4.5;
-                let text = rect(x, b.y, (b.x + b.w - x).max(0.0), b.h);
-                self.control_text(out, text, &c.text, HfAlign::Left, (TEXT, false));
+                // The mark is beside the caption.
+                let top = match c.text_v {
+                    TextPlace::Start => b.y + INSET,
+                    TextPlace::Middle => b.y + (b.h - MARK) / 2.0,
+                    TextPlace::End => b.y + b.h - MARK - INSET,
+                };
+                let radio = c.kind == K::OptionButton;
+                mark(out, b.x + MARK_LEFT, top, radio, state.checked);
+                let text = rect(
+                    b.x + BESIDE_MARK,
+                    b.y,
+                    (b.w - BESIDE_MARK - INSET).max(0.0),
+                    b.h,
+                );
+                self.control_text(out, text, &c.text, font, place);
             }
             K::ComboBox => {
-                frame(out, b, 3.0, Some(WHITE), BORDER, 0.75);
-                let side = 12.0f64.min(b.w / 2.0);
-                let text = rect(b.x + 4.0, b.y, (b.w - 4.0 - side).max(0.0), b.h);
+                frame(out, b, 0.0, Some(WHITE), EDGE, THIN);
+                let side = (b.h - 2.0 * THIN).min(17.25).min(b.w / 2.0).max(0.0);
+                let button = rect(
+                    b.x + b.w - side - THIN,
+                    b.y + THIN,
+                    side,
+                    (b.h - 2.0 * THIN).max(0.0),
+                );
+                let text = rect(b.x + INSET, b.y, (b.w - INSET - side).max(0.0), b.h);
                 let chosen = (state.sel as usize)
                     .checked_sub(1)
                     .and_then(|i| items.get(i));
                 if let Some(item) = chosen {
-                    out.push(Command::PushClip {
-                        x: f(text.x),
-                        y: f(text.y),
-                        w: f(text.w),
-                        h: f(text.h),
-                    });
-                    self.control_text(out, text, item, HfAlign::Left, (TEXT, false));
-                    out.push(Command::PopClip);
+                    let middle = (TextPlace::Start, TextPlace::Middle);
+                    self.control_text(out, text, item, (None, SIZE), middle);
                 }
-                arrow(out, rect(b.x + b.w - side, b.y, side, b.h), Point::Down);
+                fill(out, button, FACE);
+                arrow(out, button, false, false);
             }
             K::ListBox => self.draw_list(out, c, b, state, items),
             K::ScrollBar | K::Spinner => draw_bar(out, c, b, state.val),
             K::GroupBox => {
-                // The frame runs through the middle of its caption, open behind it.
-                let half = SIZE * 0.6;
-                let body = rect(b.x, b.y + half, b.w, (b.h - half).max(0.0));
+                // The line runs along the top of the control, open behind the caption.
                 let from = out.len();
-                self.control_text(
-                    out,
-                    rect(b.x + 6.75, b.y, b.w, half * 2.0),
-                    &c.text,
-                    HfAlign::Left,
-                    (TEXT, false),
-                );
+                let text = rect(b.x + 9.0, b.y - INSET, (b.w - 18.0).max(0.0), b.h);
+                let top = (TextPlace::Start, TextPlace::Start);
+                let end = self.control_text(out, text, &c.text, font, top);
                 let words = out.split_off(from);
-                let end = words.iter().filter_map(right_edge).fold(0.0, f64::max);
-                let gap = (end > 0.0).then_some((b.x + 4.5, (end + 2.25).min(b.x + b.w - 3.0)));
-                group_frame(out, body, gap);
+                let gap = (end > text.x).then_some((b.x + 5.6, end + 3.0));
+                group_frame(out, b, gap);
                 out.extend(words);
             }
             K::Label => {
-                let (font, _) = self.base_font();
+                let own = self.base_font().0;
                 let base = HfBase {
-                    font: &font,
-                    size: SIZE,
+                    font: font.0.unwrap_or(&own),
+                    size: font.1,
                     theme: None,
                     scale: 1.0,
                 };
                 let run = HfFormat {
-                    color: Some(HfColor::Rgb(TEXT.0, TEXT.1, TEXT.2)),
+                    color: Some(HfColor::Rgb(INK.0, INK.1, INK.2)),
                     ..HfFormat::default()
                 };
-                let runs = hf::wrapped(
-                    &mut self.fonts,
-                    &[(run, c.text.clone())],
-                    &base,
-                    b.w.max(1.0),
-                );
+                let room = (b.w - 2.0 * INSET).max(1.0);
+                let runs = hf::wrapped(&mut self.fonts, &[(run, c.text.clone())], &base, room);
+                let (align, x) = match c.text_h {
+                    TextPlace::Start => (HfAlign::Left, b.x + INSET),
+                    TextPlace::Middle => (HfAlign::Center, b.x + b.w / 2.0),
+                    TextPlace::End => (HfAlign::Right, b.x + b.w - INSET),
+                };
                 out.extend(hf::draw(
                     &mut self.fonts,
                     &runs,
                     &base,
-                    HfAlign::Left,
-                    b.x,
-                    b.y,
+                    align,
+                    x,
+                    b.y + INSET,
                 ));
             }
             K::ActiveX => self.draw_picture(out, c, b),
@@ -359,9 +378,10 @@ impl SheetEngine {
         state: &ControlState,
         items: &[String],
     ) {
-        frame(out, b, 3.0, Some(WHITE), BORDER, 0.75);
-        let step = SIZE * 1.2 + 1.5;
-        let mut y = b.y + 0.75;
+        frame(out, b, 0.0, Some(WHITE), EDGE, THIN);
+        let bar = LIST_BAR.min(b.w / 2.0);
+        let width = b.w - bar;
+        let mut y = b.y + THIN;
         for (n, item) in (1u32..).zip(items) {
             if y >= b.y + b.h {
                 break;
@@ -372,19 +392,19 @@ impl SheetEngine {
                 c.multi_sel.contains(&n)
             };
             if on {
-                out.push(Command::FillRect {
-                    x: f(b.x + 0.75),
-                    y: f(y),
-                    w: f((b.w - 1.5).max(0.0)),
-                    h: f(step.min(b.y + b.h - 0.75 - y).max(0.0)),
-                    color: ACCENT,
-                });
+                frame(out, rect(b.x, y, width, ROW), 0.0, None, INK, 1.0);
             }
-            let color = if on { WHITE } else { TEXT };
-            let line = rect(b.x + 4.5, y, b.w, step);
-            self.control_text(out, line, item, HfAlign::Left, (color, false));
-            y += step;
+            let line = rect(b.x + INSET, y, width - INSET, ROW);
+            let middle = (TextPlace::Start, TextPlace::Middle);
+            self.control_text(out, line, item, (None, SIZE), middle);
+            y += ROW;
         }
+        // Its scroll bar: a white track between two grey ends.
+        let x = b.x + width;
+        let end = LIST_BAR.min(b.h / 2.0);
+        frame(out, rect(x, b.y, bar, b.h), 0.0, Some(WHITE), EDGE, THIN);
+        fill(out, rect(x, b.y, bar, end), FACE);
+        fill(out, rect(x, b.y + b.h - end, bar, end), FACE);
     }
 
     /// The picture an ActiveX control keeps in the file (metafiles as vectors), else its name.
@@ -394,8 +414,9 @@ impl SheetEngine {
             parts.iter().find(|p| &p.name == n).map(|p| p.data.clone())
         });
         let (Some(part), Some(bytes)) = (&c.image_part, bytes) else {
-            frame(out, b, 0.0, Some(PALE), BORDER, 0.75);
-            self.control_text(out, b, &c.name, HfAlign::Center, (MUTED, false));
+            frame(out, b, 0.0, Some(FACE), EDGE, THIN);
+            let middle = (TextPlace::Middle, TextPlace::Middle);
+            self.control_text(out, b, &c.name, (None, SIZE), middle);
             return;
         };
         let meta = metafile::is_emf(&bytes) || metafile::is_wmf(&bytes);
@@ -438,57 +459,61 @@ fn right_edge(c: &Command) -> Option<f64> {
     Some(f64::from(*x + last + size * 0.6))
 }
 
+fn fill(out: &mut Vec<Command>, b: Rect, color: Rgba) {
+    out.push(Command::FillRect {
+        x: f(b.x),
+        y: f(b.y),
+        w: f(b.w),
+        h: f(b.h),
+        color,
+    });
+}
+
 /// The line of a group box, broken between the two places of `gap` at its top.
 fn group_frame(out: &mut Vec<Command>, b: Rect, gap: Option<(f64, f64)>) {
-    let Some((from, to)) = gap.filter(|g| g.1 > g.0) else {
-        return frame(out, b, 3.0, None, MUTED, 0.75);
+    let Some((from, to)) = gap else {
+        return frame(out, b, 0.0, None, INK, 1.0);
     };
-    let (d, r) = (0.375, 3.0);
-    let (x0, y0, x1, y1) = (b.x + d, b.y + d, b.x + b.w - d, b.y + b.h - d);
-    let q = |cx: f64, cy: f64, x: f64, y: f64| PathSeg::Q(f(cx), f(cy), f(x), f(y));
+    let (x0, y0, x1, y1) = (b.x + 0.5, b.y + 0.5, b.x + b.w - 0.5, b.y + b.h - 0.5);
     let segs = vec![
         PathSeg::M(f(to.min(x1)), f(y0)),
-        PathSeg::L(f((x1 - r).max(to.min(x1))), f(y0)),
-        q(x1, y0, x1, y0 + r),
-        PathSeg::L(f(x1), f(y1 - r)),
-        q(x1, y1, x1 - r, y1),
-        PathSeg::L(f(x0 + r), f(y1)),
-        q(x0, y1, x0, y1 - r),
-        PathSeg::L(f(x0), f(y0 + r)),
-        q(x0, y0, x0 + r, y0),
-        PathSeg::L(f(from), f(y0)),
+        PathSeg::L(f(x1), f(y0)),
+        PathSeg::L(f(x1), f(y1)),
+        PathSeg::L(f(x0), f(y1)),
+        PathSeg::L(f(x0), f(y0)),
+        PathSeg::L(f(from.min(x1)), f(y0)),
     ];
-    out.push(path(segs, None, Some((MUTED, 0.75))));
+    out.push(path(segs, None, Some((INK, 1.0))));
 }
 
 /// A scroll bar or spin button: across when it says so or is wider than high.
 fn draw_bar(out: &mut Vec<Command>, c: &FormControl, b: Rect, val: i32) {
     let across = c.horiz || b.w > b.h;
-    frame(out, b, 3.0, Some(PALE), BORDER, 0.75);
-    let length = if across { b.w } else { b.h };
-    let end = if c.kind == K::Spinner {
-        length / 2.0
-    } else {
-        ARROW.min(length / 2.0)
-    };
+    let (length, thick) = if across { (b.w, b.h) } else { (b.h, b.w) };
     // A part of the bar: from `at`, `len` long.
-    let part = |at: f64, len: f64, inset: f64| {
+    let part = |at: f64, len: f64| {
         if across {
-            rect(b.x + at, b.y + inset, len, (b.h - 2.0 * inset).max(0.0))
+            rect(b.x + at, b.y, len, b.h)
         } else {
-            rect(b.x + inset, b.y + at, (b.w - 2.0 * inset).max(0.0), len)
+            rect(b.x, b.y + at, b.w, len)
         }
     };
-    let (first, last) = if across {
-        (Point::Left, Point::Right)
-    } else {
-        (Point::Up, Point::Down)
-    };
-    arrow(out, part(0.0, end, 0.0), first);
-    arrow(out, part(length - end, end, 0.0), last);
-    let track = length - 2.0 * end;
-    if c.kind == K::ScrollBar && track > 0.0 {
-        let thumb = part(end + position(c, val) * track * 0.8, track * 0.2, 1.5);
-        out.push(path(rounded(thumb, 2.25), Some(THUMB), None));
+    if c.kind == K::Spinner {
+        fill(out, b, FACE);
+        let half = length / 2.0;
+        arrow(out, part(0.0, half), across, true);
+        arrow(out, part(half, half), across, false);
+        fill(out, part(half - THIN / 2.0, THIN), LINE);
+        return;
     }
+    // On paper only the track is there, with a groove at the value; its ends stay white.
+    let end = thick.min(length / 2.0);
+    let track = length - 2.0 * end;
+    if track <= 0.0 {
+        return;
+    }
+    frame(out, part(end, track), 0.0, Some(TRACK), EDGE, THIN);
+    let at = end + position(c, val) * (track - 2.0).max(0.0);
+    fill(out, part(at, 1.0), WHITE);
+    fill(out, part(at + 1.0, 0.8), EDGE);
 }

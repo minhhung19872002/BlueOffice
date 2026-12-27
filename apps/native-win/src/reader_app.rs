@@ -94,8 +94,13 @@ fn register_fonts() {
 }
 
 fn open_pdf(path: &std::path::Path) -> Result<PdfDocument, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    PdfDocument::open(bytes, bo_pdfread::standard_fonts())
+    open_with(path, "")
+}
+
+/// A large file on a drive of this computer is not read into memory.
+fn open_with(path: &std::path::Path, password: &str) -> Result<PdfDocument, String> {
+    let here = win32::fixed_drive(path);
+    PdfDocument::open_file(path, bo_pdfread::standard_fonts(), password, here)
 }
 
 fn recent_file(app: &str) -> Option<std::path::PathBuf> {
@@ -184,6 +189,7 @@ pub fn run(editor: bool) -> Result<(), String> {
         drop(device);
     });
     register_fonts();
+    temp36::clean();
     let locale = std::env::var("BLUEOFFICE_LOCALE").unwrap_or_else(|_| "en-US".into());
     let mut window: Box<dyn PdfWindow> = if editor {
         Box::new(EditorWindow::new(&locale))
@@ -214,6 +220,7 @@ pub fn run(editor: bool) -> Result<(), String> {
                     .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
                 window.open(doc, &name, Some(abs));
             }
+            Err(e) if e == bo_pdfread::EARLIER => window.offer_earlier(path, ""),
             Err(e) if e.contains("password") => window.password_needed(path),
             Err(e) => window.set_status(&e),
         }
@@ -229,7 +236,7 @@ pub fn run(editor: bool) -> Result<(), String> {
             .ok()
     });
     let initial = title.clone();
-    win32::run(
+    let ended = win32::run(
         &initial,
         Box::new(Shell {
             window,
@@ -249,7 +256,9 @@ pub fn run(editor: bool) -> Result<(), String> {
             warm: Some(ready),
             coming: Vec::new(),
         }),
-    )
+    );
+    temp36::close();
+    ended
 }
 
 /// `path` from the root of its drive.
@@ -514,6 +523,7 @@ impl Shell {
                 self.window.open(doc, &name, Some(path.to_path_buf()));
                 save_recent(self.window.app(), self.window.recent());
             }
+            Err(e) if e == bo_pdfread::EARLIER => self.window.offer_earlier(path, ""),
             Err(e) if e.contains("password") => self.window.password_needed(path),
             Err(e) => self.window.set_status(&e),
         }
@@ -610,8 +620,12 @@ impl Shell {
         let Some(view) = self.window.view_mut() else {
             return false;
         };
-        let bytes = view.doc_mut().save();
-        match bytes.and_then(|b| bo_savefile::write(path, &b).map_err(|e| e.to_string())) {
+        // Unchanged parts of a large file go from the old file to the new one.
+        let written = view.doc_mut().save_parts().and_then(|p| {
+            bo_savefile::write_from(path, p.len() as u64, &mut |f| p.write_to(f))
+                .map_err(|e| e.to_string())
+        });
+        match written {
             Ok(how) => {
                 if how == bo_savefile::Written::InPlace {
                     self.window
@@ -624,10 +638,38 @@ impl Shell {
                 if let Some(view) = self.window.view_mut() {
                     view.doc_mut().save_failed();
                 }
-                self.window.set_status(&e);
+                self.window.not_saved(&format!("{}: {e}", path.display()));
                 false
             }
         }
+    }
+
+    /// From Scanner: the pictures of one go of the system's scan window, in the order of their
+    /// names, then the end of them. They are on the disk only until they are read.
+    fn scan36(&mut self) {
+        let done = std::path::Path::new("scan");
+        let said = match temp36::folder() {
+            Ok(dir) => {
+                let r = win32::scan(self.hwnd, &dir);
+                let list = std::fs::read_dir(&dir).into_iter().flatten().flatten();
+                let mut files: Vec<_> = list.map(|e| e.path()).collect();
+                // "Scan (2)" before "Scan (10)".
+                files.sort_by_key(|p| (p.as_os_str().len(), p.clone()));
+                for f in files {
+                    if let Ok(bytes) = std::fs::read(&f) {
+                        self.window.file_picked("scan36", &f, &bytes);
+                    }
+                }
+                temp36::remove(&dir);
+                match r {
+                    Ok(true) => String::new(),
+                    Ok(false) => "none".to_owned(),
+                    Err(e) => e,
+                }
+            }
+            Err(e) => e,
+        };
+        self.window.file_picked("scan36done", done, said.as_bytes());
     }
 
     /// Ask the driver of the printer chosen in the Print dialog for its paper.
@@ -711,7 +753,7 @@ impl Shell {
                         _ => None,
                     };
                     let name = self.window.path().and_then(|p| p.file_name()).map_or_else(
-                        || "document.pdf".to_owned(),
+                        || self.window.new_name(),
                         |n| n.to_string_lossy().into_owned(),
                     );
                     let kinds = [("PDF (*.pdf)", "*.pdf")];
@@ -731,12 +773,13 @@ impl Shell {
                         self.ask_paper();
                     } else if let Some(view) = self.window.view_mut() {
                         if let Ok(bytes) = view.doc().snapshot() {
-                            let path = std::env::temp_dir()
-                                .join(format!("bluereader-print-{}.pdf", std::process::id()));
-                            if std::fs::write(&path, bytes).is_ok()
-                                && !win32::shell_open(&path, "print")
-                            {
-                                win32::shell_open(&path, "open");
+                            match temp36::put("print.pdf", &bytes) {
+                                Ok(path) => {
+                                    if !win32::shell_open(&path, "print") {
+                                        win32::shell_open(&path, "open");
+                                    }
+                                }
+                                Err(e) => self.window.set_status(&e),
                             }
                         }
                     }
@@ -798,6 +841,8 @@ impl Shell {
                         &dib,
                     );
                 }
+                // BlueEditor's From Scanner: the system's own scan window.
+                ReaderRequest::Command(c) if c == "host.scan" => self.scan36(),
                 // BlueEditor's Ctrl+V while typing: plain text from the clipboard.
                 ReaderRequest::Command(c) if c == "host.pasteText" => {
                     let (_, _, text) = win32::read_clipboard();
@@ -979,16 +1024,7 @@ impl Shell {
                     Err(e) => self.window.set_status(&e),
                 },
                 ReaderRequest::OpenWithPassword { path, password } => {
-                    let r = std::fs::read(&path)
-                        .map_err(|e| e.to_string())
-                        .and_then(|b| {
-                            PdfDocument::open_with_password(
-                                b,
-                                bo_pdfread::standard_fonts(),
-                                &password,
-                            )
-                        });
-                    match r {
+                    match open_with(&path, &password) {
                         Ok(doc) => {
                             let name = path
                                 .file_name()
@@ -996,8 +1032,25 @@ impl Shell {
                             self.window.open(doc, &name, Some(path));
                             save_recent(self.window.app(), self.window.recent());
                         }
+                        Err(e) if e == bo_pdfread::EARLIER => {
+                            self.window.offer_earlier(&path, &password);
+                        }
                         Err(e) => self.window.set_status(&e),
                     }
+                    bo_ui::pdf_ids25::wipe(password);
+                }
+                ReaderRequest::OpenEarlier { path, password } => {
+                    let fonts = bo_pdfread::standard_fonts();
+                    let read = std::fs::read(&path).map_err(|e| e.to_string());
+                    match read.and_then(|b| PdfDocument::open_earlier(b, fonts, &password)) {
+                        Ok(doc) => {
+                            let name = path.file_name().unwrap_or_default().to_string_lossy();
+                            let name = name.into_owned();
+                            self.window.open(doc, &name, Some(path));
+                        }
+                        Err(e) => self.window.set_status(&e),
+                    }
+                    bo_ui::pdf_ids25::wipe(password);
                 }
                 ReaderRequest::OpenDocument { name, bytes } => {
                     match PdfDocument::open(bytes, bo_pdfread::standard_fonts()) {
@@ -1116,6 +1169,7 @@ impl Handler for Shell {
             if let Some((page, a, b)) = uia::take_select() {
                 self.more |= self.window.select_text(page, a, b);
             }
+            self.more |= self.window.set_active(single32::active());
             if let Some(at) = autoscroll::take_anchor() {
                 self.more |= self.window.set_autoscroll(at);
             }
@@ -1325,6 +1379,8 @@ mod papers31;
 #[path = "reader_print.rs"]
 #[allow(unsafe_code)]
 mod print;
+#[path = "reader_temp36.rs"]
+mod temp36;
 use paper32::{page_image, paper_image, printed_page};
 
 /// Print `s` from `doc` (the GUI's Print dialog and `--print`); `output` writes the job to a
@@ -1791,10 +1847,7 @@ fn open_attachment(name: &str, bytes: &[u8]) -> Result<(), String> {
     if !SAFE.contains(&ext.as_str()) {
         return Err(format!("{base}: not opened"));
     }
-    let dir = std::env::temp_dir().join("BlueReader");
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let path = dir.join(&base);
-    std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+    let path = temp36::put(&base, bytes)?;
     win32::shell_open(&path, "open");
     Ok(())
 }

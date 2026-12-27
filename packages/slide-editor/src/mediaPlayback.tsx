@@ -32,6 +32,7 @@ export const MEDIA_COMMANDS = [
   'media.bookmarks',
   'media.captionsInsert',
   'media.captionsManage',
+  'media.captionsRemove',
   'media.loop',
   'media.rewind',
   'media.hide',
@@ -694,10 +695,10 @@ function SecondsField({
   onCommit: (ms: number) => void;
 }) {
   // Keyed on `ms` by the caller: a new value starts a fresh field.
-  const [text, setText] = useState(String(ms / 1000));
+  const [text, setText] = useState((ms / 1000).toFixed(2));
   const commit = () => {
     const v = secondsToMs(text);
-    if (v === null) setText(String(ms / 1000));
+    if (v === null) setText((ms / 1000).toFixed(2));
     else if (v !== ms) onCommit(v);
   };
   return (
@@ -754,6 +755,10 @@ export function useMediaTools(host: MediaToolsHost): { tabs: RibbonTab[]; dialog
     'media.trim': () => setOpen({ kind: 'trim' }),
     'media.bookmarks': () => setOpen({ kind: 'bookmarks' }),
     'media.captionsManage': () => setOpen({ kind: 'captions' }),
+    'media.captionsRemove': () => {
+      const c = hostRef.current.clip;
+      if (c) void hostRef.current.run({ cmd: 'mediaCaptionRemove', id: c.id });
+    },
     'media.captionsInsert': () => {
       void (async () => {
         const f = await hostRef.current.pickFile(['.vtt']);
@@ -853,7 +858,7 @@ export function useMediaTools(host: MediaToolsHost): { tabs: RibbonTab[]; dialog
       {
         id: 'mediaEditing',
         label: t('slideMedia.groupEditing'),
-        threeRows: true,
+        smallColumns: true,
         items: [
           named('media.trim', t('slideMedia.trim'), 'media.trim'),
           field(
@@ -888,7 +893,7 @@ export function useMediaTools(host: MediaToolsHost): { tabs: RibbonTab[]; dialog
       {
         id: 'mediaOptions',
         label: t(video ? 'slideMedia.videoOptions' : 'slideMedia.audioOptions'),
-        threeRows: true,
+        smallColumns: true,
         items: [
           {
             id: 'media.volume',
@@ -933,8 +938,9 @@ export function useMediaTools(host: MediaToolsHost): { tabs: RibbonTab[]; dialog
           ...(video
             ? [check('media.fullScreen', t('slideMedia.fullScreen'), pb.fullScreen)]
             : [check('media.acrossSlides', t('slideMedia.acrossSlides'), pb.slides > 1)]),
+          ...(video ? [check('media.hide', t('slideMedia.hide'), pb.hideWhenStopped)] : []),
           check('media.loop', t('slideMedia.loop'), pb.loop),
-          check('media.hide', t('slideMedia.hide'), pb.hideWhenStopped),
+          ...(video ? [] : [check('media.hide', t('slideMedia.hide'), pb.hideWhenStopped)]),
           check('media.rewind', t('slideMedia.rewind'), pb.rewind),
           ...(video
             ? [check('media.acrossSlides', t('slideMedia.acrossSlides'), pb.slides > 1)]
@@ -974,6 +980,10 @@ export function useMediaTools(host: MediaToolsHost): { tabs: RibbonTab[]; dialog
               {
                 ...button('media.captionsManage', t('slideMedia.captionsManage'), undefined),
                 iconName: 'media.captions',
+              },
+              {
+                ...button('media.captionsRemove', t('slideMenus.removeCaptions'), undefined),
+                enabled: pb.captions.length > 0,
               },
             ],
           },

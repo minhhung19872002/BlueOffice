@@ -34,8 +34,10 @@ import { alignEntries, commandsOf, groupEntries, rotateEntries } from './arrange
 import { Flyout } from './flyout';
 import { EffectsMenu } from './fxMenus';
 import { PaintMenu } from './paintMenus';
+import { ToDiagramPanel, styleItems } from './styleTools';
 import { kit, shapesGallery, type RibbonContext } from './ribbonTabs';
 import { CropMenu, PictureMenu } from './pictureMenus';
+import { RecolorGallery, RecolorMore } from './pictureRecolor';
 import styles from './ribbonTabs.module.css';
 
 /** Rows as columns: each category becomes a series. */
@@ -57,6 +59,7 @@ export interface ObjectTabOptions {
 }
 
 const none = () => {};
+const noPalette = () => Promise.resolve(null);
 
 /** Only the icon, the name in the tooltip. */
 const bare = (iconName: string): Partial<RibbonItem> => ({
@@ -200,6 +203,8 @@ export function pictureTab(
   const { tiny, named, drop } = kit(c);
   const { info, panels, send } = o;
   const small = { size: 'small' as const };
+  const palette = c.palette ?? noPalette;
+  const diagrams = styleItems(t, item).pictureDiagrams();
   const entry = (id: string, key: string) => item(id, t(key), null);
   const options = (key: string) => ({ id: 'format.shapePane', label: t(key) });
   const remove = item('picture.removeBackground', t('pictureTools.removeBackground'), null);
@@ -240,13 +245,30 @@ export function pictureTab(
                 close={close}
                 rows={[
                   {
+                    id: 'recolorMore',
+                    label: t('slideMenus.moreVariations'),
+                    content: () => (
+                      <RecolorMore
+                        load={palette}
+                        onPick={(duotone) => {
+                          close();
+                          panels.recolor(duotone);
+                        }}
+                      />
+                    ),
+                  },
+                  {
                     id: 'picture.transparentColor',
                     label: t('slideMenus.transparentColor'),
                   },
                   options('slideMenus.colorOptions'),
                 ]}
               >
-                {panels.gallery('color', close)}
+                <RecolorGallery
+                  t={t}
+                  load={palette}
+                  gallery={(recolors) => panels.gallery('color', close, recolors)}
+                />
               </PictureMenu>
             ),
           }),
@@ -316,6 +338,24 @@ export function pictureTab(
             labelled: true,
             menuContent: (close) => <EffectsMenu c={c} of="picture" close={close} />,
           }),
+          drop(
+            'picture.toDiagramMenu',
+            t('slideMenus.pictureLayout'),
+            'slide.toDiagram',
+            diagrams,
+            {
+              ...small,
+              labelled: true,
+              menuContent: (close) => (
+                <ToDiagramPanel
+                  t={t}
+                  items={new Map(diagrams.map((i) => [i.id.split('.').at(-1) ?? '', i]))}
+                  load={c.diagrams ?? (() => Promise.resolve([]))}
+                  close={close}
+                />
+              ),
+            },
+          ),
         ],
       },
       accessibilityGroup(c, 'pictureAccessibility'),

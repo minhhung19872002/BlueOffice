@@ -11,6 +11,7 @@
 
 mod calc;
 pub(crate) mod compute;
+pub mod drill;
 pub(crate) mod formula_info;
 pub use formula_info::{active_field, ActiveField};
 mod group;
@@ -53,6 +54,8 @@ pub struct PivotLabels {
     pub column: String,
     /// Prefix of new pivot table names (followed by a number).
     pub name: String,
+    /// Grand total of one of several value fields; `{value}` is replaced by its name.
+    pub total_of: String,
     /// Subtotal caption; `{item}` is replaced by the item.
     pub subtotal: String,
     /// Header of the row label column (compact layout).
@@ -91,6 +94,7 @@ impl Default for PivotLabels {
         PivotLabels {
             grand_total: "Grand Total".into(),
             total: "Total".into(),
+            total_of: "Total {value}".into(),
             values: "Values".into(),
             all: "(All)".into(),
             multiple: "(Multiple Items)".into(),
@@ -477,21 +481,59 @@ pub fn axis_items(f: &PivotCacheField) -> &[CellValue] {
     }
 }
 
+/// Items of cache field `f`, see [`axis_items`]; empty for an unknown field.
+fn axis_values(cache: &PivotCache, f: u32) -> &[CellValue] {
+    cache.fields.get(f as usize).map_or(&[], axis_items)
+}
+
+/// What [`drill_pivot`] does with an item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DrillState {
+    /// Show what is below it.
+    Expand,
+    /// Show only its own line.
+    Collapse,
+    /// The other way round.
+    #[default]
+    Toggle,
+}
+
+/// Expand or collapse items of a pivot table (§18.10.1.45 `item/@sd`): the item with its label
+/// at a cell, or every item of an outer field. Returns the cache field.
+pub fn drill_pivot(
+    wb: &mut Workbook,
+    sheet: usize,
+    index: usize,
+    target: drill::DrillTarget,
+    state: DrillState,
+    labels: &PivotLabels,
+) -> Result<u32, String> {
+    let pt = wb
+        .sheets
+        .get(sheet)
+        .and_then(|s| s.pivots.get(index))
+        .ok_or("no such pivot table")?;
+    let cache = wb
+        .pivot_caches
+        .iter()
+        .find(|c| c.cache_id == pt.cache_id)
+        .ok_or("pivot cache missing")?;
+    let (field, list) =
+        drill::change(pt, cache, target, state).ok_or("nothing to expand or collapse here")?;
+    let mut spec = PivotSpec::of(pt);
+    let i = field as usize;
+    if spec.fields.len() <= i {
+        spec.fields.resize(i + 1, PivotFieldOptions::default());
+    }
+    spec.fields[i].collapsed = list;
+    update_pivot(wb, sheet, index, &spec, labels)?;
+    Ok(field)
+}
+
 /// Caption of a data field.
 pub fn value_name(cache: &PivotCache, d: &PivotDataField) -> String {
-    d.name.clone().unwrap_or_else(|| {
-        let field = cache
-            .fields
-            .get(d.field as usize)
-            .map_or("", |f| f.name.as_str());
-        let f = d.function.as_str();
-        let mut cap = f.chars();
-        let f = cap
-            .next()
-            .map(|c| c.to_uppercase().collect::<String>() + cap.as_str())
-            .unwrap_or_default();
-        format!("{f} of {field}")
-    })
+    d.caption(cache)
 }
 
 /// Compute the report of `spec` over `cache` (1900 date system).
@@ -1361,6 +1403,11 @@ fn refresh_cache(
             .map(|i| i as u32);
     }
     for (oi, of) in old.iter().enumerate().filter(|(_, f)| f.derived) {
+        // A group field goes with the field it groups (§18.10.1.27 fieldGroup/@base).
+        let base = of.group.as_ref().and_then(|g| g.base);
+        if base.is_some_and(|b| map.get(b as usize).copied().flatten().is_none()) {
+            continue;
+        }
         map[oi] = Some(fields.len() as u32);
         fields.push(PivotCacheField {
             items: Vec::new(),
@@ -1874,6 +1921,7 @@ pub fn group_field(
         }
         if let Some(o) = pt.fields.get_mut(field as usize) {
             o.hidden.clear();
+            o.collapsed.clear();
         }
         pt.field_filters
             .retain(|f| f.field != field || !f.kind.is_caption());

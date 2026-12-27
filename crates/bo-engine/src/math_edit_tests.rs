@@ -342,7 +342,7 @@ fn every_structure_kind_takes_typing_in_its_slots() {
         );
         // Saved OMML is well formed and reads back the same.
         let omml = saved_omml(&e);
-        let back = crate::equation::info(&omml).unwrap().linear;
+        let back = crate::equation::info(&omml, false).unwrap().linear;
         assert_eq!(back, after, "{src}");
     }
 }
@@ -797,7 +797,10 @@ fn tracked_edit_is_one_revision_of_the_whole_equation() {
     assert_eq!(eqs.len(), 2, "{eqs:?}");
     assert_eq!(eqs[0].1, original);
     assert!(eqs[0].2 && !eqs[1].2);
-    assert_eq!(crate::equation::info(&eqs[1].1).unwrap().linear, "a/b+c");
+    assert_eq!(
+        crate::equation::info(&eqs[1].1, false).unwrap().linear,
+        "a/b+c"
+    );
     // More typing, an autobuild, a structure deleted: the same pending revision.
     typed(&mut e, "+x^2 ");
     run(&mut e, Command::DeleteBackward);
@@ -813,7 +816,10 @@ fn tracked_edit_is_one_revision_of_the_whole_equation() {
     let id = revs[0].id;
     let edited = equations(&e)[1].1.clone();
     // "+x^2 " built a superscript the two Backspaces removed (select, delete).
-    assert_eq!(crate::equation::info(&edited).unwrap().linear, "a/b+c+d");
+    assert_eq!(
+        crate::equation::info(&edited, false).unwrap().linear,
+        "a/b+c+d"
+    );
     // The deleted original is not edited in place.
     run(
         &mut e,
@@ -893,7 +899,141 @@ fn linear_of_para0(e: &mut Engine) -> String {
     let s = e.session.as_ref().unwrap();
     let text = s.para_text(0).unwrap();
     let at = bo_edit::Pos::new(0, text.find('\u{FFFC}').unwrap());
-    crate::equation::info(&s.equation_at(at).unwrap())
+    crate::equation::info(&s.equation_at(at).unwrap(), false)
         .unwrap()
         .linear
+}
+
+fn new_equation(e: &mut Engine) -> EditResult {
+    run(
+        e,
+        Command::MathNew {
+            prompt: "Type equation here.".into(),
+        },
+    )
+}
+
+fn document_xml(e: &Engine) -> String {
+    let bytes = bo_docx::write_docx(e.session.as_ref().unwrap().doc()).unwrap();
+    let pkg = bo_opc::Package::read(&bytes, &bo_opc::Limits::default()).unwrap();
+    String::from_utf8(pkg.part("/word/document.xml").unwrap().data.clone()).unwrap()
+}
+
+// source: §17.5.2.39 showingPlcHdr, §17.5.2.43 temporary: the prompt stands in a control that goes
+// away with the first edit.
+#[test]
+fn a_new_equation_shows_its_prompt_until_something_is_typed() {
+    let mut e = Engine::with_bundled_fonts();
+    e.load(crate::plain_text_document(""), "t.docx").unwrap();
+    let r = new_equation(&mut e);
+    let m = r.math.as_ref().unwrap();
+    assert!(m.selected && !m.text && m.placeholders.is_empty());
+    assert_eq!(r.rects, vec![m.zone], "the whole prompt is selected");
+    assert!(r.equation.unwrap().display, "alone in its paragraph");
+    assert!(r.control.is_none());
+    let xml = document_xml(&e);
+    assert!(
+        xml.contains(
+            "<w:temporary/><w:showingPlcHdr/><w:equation/></w:sdtPr><w:sdtContent><m:oMathPara"
+        ),
+        "{xml}"
+    );
+    assert!(super::lossless(&equations(&e)[0].1));
+    // What is typed takes its place, the control goes.
+    let r = typed(&mut e, "x");
+    assert!(!r.math.unwrap().selected);
+    assert_eq!(linear(&mut e), "x");
+    assert!(!document_xml(&e).contains("<w:sdt>"));
+    // Undo: the prompt is back, and selected.
+    let r = run(&mut e, Command::Undo);
+    assert!(r.math.unwrap().selected);
+    // Backspace removes the empty equation with its control.
+    let r = run(&mut e, Command::DeleteBackward);
+    assert!(r.math.is_none());
+    assert_eq!(equations(&e).len(), 0);
+    assert!(!document_xml(&e).contains("<w:sdt>"));
+}
+
+#[test]
+fn a_structure_or_the_selection_fills_a_new_equation() {
+    let mut e = Engine::with_bundled_fonts();
+    e.load(crate::plain_text_document("so E=mc"), "t.docx")
+        .unwrap();
+    run(
+        &mut e,
+        Command::SetSelection {
+            selection: bo_edit::Selection {
+                anchor: bo_edit::Pos::new(0, 3),
+                focus: bo_edit::Pos::new(0, 7),
+            },
+        },
+    );
+    let r = new_equation(&mut e);
+    assert!(!r.equation.unwrap().display, "text before it: in the line");
+    typed(&mut e, "^2 ");
+    assert_eq!(linear(&mut e), "E=mc^2");
+    // Again: out of the equation, the caret after it.
+    assert!(new_equation(&mut e).math.is_none());
+    typed(&mut e, " and ");
+    new_equation(&mut e);
+    let r = run(
+        &mut e,
+        Command::MathStructure {
+            id: "fraction/fractions/3".into(),
+        },
+    );
+    let m = r.math.unwrap();
+    assert_eq!(m.placeholders.len(), 2);
+    let xml = &equations(&e)[1].1;
+    assert!(xml.contains(r#"<m:argSz m:val="-1"/>"#), "{xml}");
+    assert!(super::lossless(xml));
+}
+
+// source: ECMA-376 Part 1, §22.1.2.62 mathPr (settings part), §22.1.2.71 naryLim, §22.1.2.25 defJc.
+#[test]
+fn equation_options_belong_to_the_document() {
+    let mut e = Engine::with_bundled_fonts();
+    e.load(crate::plain_text_document(""), "t.docx").unwrap();
+    let r = run(&mut e, Command::MathOptions);
+    let o = r.math_options.unwrap();
+    assert!(o.auto_build && o.settings.is_default());
+    assert_eq!(o.fonts[0], "Cambria Math");
+    new_equation(&mut e);
+    let centred = typed(&mut e, "x").math.unwrap().zone.x;
+    let settings = bo_model::MathSettings {
+        justify: "left".into(),
+        left_margin: bo_model::Twips(720),
+        nary_limits: "subSup".into(),
+        small_frac: true,
+        ..Default::default()
+    };
+    let r = run(
+        &mut e,
+        Command::SetMathOptions {
+            settings: Box::new(settings.clone()),
+            auto_build: true,
+        },
+    );
+    let zone = r.math.expect("the caret stays in the equation").zone;
+    assert!(zone.x < centred, "at the left margin, half an inch in");
+    typed(&mut e, "+∑_(k=1)^n ");
+    let xml = equations(&e)[0].1.clone();
+    assert!(xml.contains(r#"<m:limLoc m:val="subSup"/>"#), "{xml}");
+    // By hand: a space is only a space.
+    run(
+        &mut e,
+        Command::SetMathOptions {
+            settings: Box::new(settings.clone()),
+            auto_build: false,
+        },
+    );
+    typed(&mut e, "a/b ");
+    assert!(!equations(&e)[0].1.contains("<m:f>"));
+    // Saved, in a new file and in one that is read and changed.
+    let bytes = bo_docx::write_docx(e.session.as_ref().unwrap().doc()).unwrap();
+    let mut doc = bo_docx::read_docx(&bytes).unwrap();
+    assert_eq!(doc.design.math, settings);
+    doc.design.math.wrap_right = true;
+    let again = bo_docx::read_docx(&bo_docx::write_docx(&doc).unwrap()).unwrap();
+    assert_eq!(again.design.math, doc.design.math);
 }

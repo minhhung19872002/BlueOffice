@@ -944,10 +944,8 @@ impl<'a> Writer<'a> {
             .rows
             .iter()
             .map(|r| {
-                r.cells
-                    .iter()
-                    .map(|c| c.props.grid_span.max(1) as usize)
-                    .sum::<usize>()
+                let cells = r.cells.iter().map(|c| c.props.grid_span.max(1) as usize);
+                r.props.before.cols as usize + cells.sum::<usize>()
             })
             .max()
             .unwrap_or(0);
@@ -968,7 +966,14 @@ impl<'a> Writer<'a> {
                 let _ = write!(tr, " style=\"height:{}pt\"", pt(h.0));
             }
             let _ = write!(self.out, "{tr}>");
-            let mut col = 0usize;
+            let mut col = row.props.before.cols as usize;
+            // Grid columns left empty before the first cell (§17.4.15 gridBefore).
+            if col > 0 {
+                let _ = write!(
+                    self.out,
+                    "<td colspan=\"{col}\" style=\"border:none\"></td>"
+                );
+            }
             for cell in &row.cells {
                 let span = cell.props.grid_span.max(1) as usize;
                 let at = col;
@@ -980,7 +985,7 @@ impl<'a> Writer<'a> {
                 let mut rowspan = 1;
                 if cell.props.v_merge == Some(VMerge::Restart) {
                     for below in &t.rows[ri + 1..] {
-                        let mut c = 0usize;
+                        let mut c = below.props.before.cols as usize;
                         let cont = below.cells.iter().any(|x| {
                             let here = c;
                             c += x.props.grid_span.max(1) as usize;

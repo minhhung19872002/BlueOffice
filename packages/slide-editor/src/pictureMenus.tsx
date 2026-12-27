@@ -3,7 +3,7 @@ import type { CommandRegistry } from '@blueoffice/editor';
 import type { PictureCommand } from '@blueoffice/platform';
 import { Icon } from '@blueoffice/ui';
 import type { ReactNode } from 'react';
-import { Flyout, type FlyoutEntry } from './flyout';
+import { Flyout, type FlyoutEntry, type FlyoutRow } from './flyout';
 import type { RibbonContext } from './ribbonTabs';
 import { ShapeLibrary } from './shapeLibrary';
 
@@ -92,7 +92,8 @@ export function PictureMenu({
 }: {
   c: RibbonContext;
   close: () => void;
-  rows: { id: string; label: string }[];
+  /** Commands, and what opens beside the menu. */
+  rows: Pick<FlyoutRow, 'id' | 'label' | 'icon' | 'content'>[];
   children: ReactNode;
 }) {
   return (
@@ -103,12 +104,15 @@ export function PictureMenu({
         entries={[
           'line',
           ...rows.map((r) => ({
-            id: r.id,
-            label: r.label,
-            onSelect: () => {
-              close();
-              c.exec(r.id);
-            },
+            ...r,
+            ...(r.content
+              ? {}
+              : {
+                  onSelect: () => {
+                    close();
+                    c.exec(r.id);
+                  },
+                }),
           })),
         ]}
       />

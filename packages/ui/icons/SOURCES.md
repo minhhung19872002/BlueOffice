@@ -100,6 +100,8 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `data.whatIf` | Bluestar — tự vẽ (`custom.tsx` ColorWhatIf) |
 | `design.ideas` | Bluestar — tự vẽ (`custom.tsx` ColorSlideIdeas) |
 | `design.saveThemeFile` | Lucide (ISC) `SwatchBook` |
+| `design.size.standard` | Bluestar — tự vẽ (`custom.tsx` ColorSlideStandard) |
+| `design.size.widescreen` | Bluestar — tự vẽ (`custom.tsx` ColorSlideWidescreen) |
 | `design.slideSize` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSize) |
 | `doc.accept` | Bluestar — tự vẽ (`custom.tsx` ColorDocAccept) |
 | `doc.addressBlock` | Bluestar — tự vẽ (`custom.tsx` ColorDocAddressBlock) |
@@ -283,6 +285,21 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `edit.replace` | Bluestar — tự vẽ (`custom.tsx` ColorReplace) |
 | `edit.selectAll` | Bluestar — tự vẽ (`custom.tsx` ColorSelect) |
 | `edit.undo` | Lucide (ISC) `Undo2` |
+| `eq.accent` | Bluestar — tự vẽ (`custom.tsx` ColorDocEqAccent) |
+| `eq.bracket` | Bluestar — tự vẽ (`custom.tsx` ColorDocEqBracket) |
+| `eq.convert` | Bluestar — tự vẽ (`custom.tsx` ColorDocEqConvert) |
+| `eq.fraction` | Bluestar — tự vẽ (`custom.tsx` ColorDocEqFraction) |
+| `eq.function` | Bluestar — tự vẽ (`custom.tsx` ColorDocEqFunction) |
+| `eq.integral` | Bluestar — tự vẽ (`custom.tsx` ColorDocEqIntegral) |
+| `eq.largeOperator` | Bluestar — tự vẽ (`custom.tsx` ColorDocEqLargeOperator) |
+| `eq.latex` | Bluestar — tự vẽ (`custom.tsx` ColorDocEqLatex) |
+| `eq.limitLog` | Bluestar — tự vẽ (`custom.tsx` ColorDocEqLimitLog) |
+| `eq.matrix` | Bluestar — tự vẽ (`custom.tsx` ColorDocEqMatrix) |
+| `eq.operator` | Bluestar — tự vẽ (`custom.tsx` ColorDocEqOperator) |
+| `eq.radical` | Bluestar — tự vẽ (`custom.tsx` ColorDocEqRadical) |
+| `eq.script` | Bluestar — tự vẽ (`custom.tsx` ColorDocEqScript) |
+| `eq.text` | Bluestar — tự vẽ (`custom.tsx` ColorDocEqText) |
+| `eq.unicode` | Bluestar — tự vẽ (`custom.tsx` ColorDocEqUnicode) |
 | `equation.linear` | Lucide (ISC) `TextCursorInput` |
 | `equation.professional` | Lucide (ISC) `SquareFunction` |
 | `fields.lock` | Lucide (ISC) `Lock` |
@@ -609,7 +626,9 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `sheet.pivot.calculatedField` | Bluestar — tự vẽ (`custom.tsx` ColorPivotCalcField) |
 | `sheet.pivot.calculatedItem` | Bluestar — tự vẽ (`custom.tsx` ColorPivotCalcItem) |
 | `sheet.pivot.changeSource` | Bluestar — tự vẽ (`custom.tsx` ColorPivotSource) |
+| `sheet.pivot.collapseField` | Bluestar — tự vẽ (`custom.tsx` ColorPivotCollapse) |
 | `sheet.pivot.delete` | Bluestar — tự vẽ (`custom.tsx` ColorPivotDelete) |
+| `sheet.pivot.expandField` | Bluestar — tự vẽ (`custom.tsx` ColorPivotExpand) |
 | `sheet.pivot.fieldList` | Bluestar — tự vẽ (`custom.tsx` ColorPivotFieldList) |
 | `sheet.pivot.fieldSettings` | Bluestar — tự vẽ (`custom.tsx` ColorPivotField) |
 | `sheet.pivot.grandTotals` | Bluestar — tự vẽ (`custom.tsx` ColorPivotGrandTotals) |
@@ -709,10 +728,16 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `slide.italic` | Bluestar — tự vẽ (`custom.tsx` ColorSlideItalic) |
 | `slide.layout` | Bluestar — tự vẽ (`custom.tsx` ColorSlideLayout) |
 | `slide.macros` | Bluestar — tự vẽ (`custom.tsx` ColorSlideMacros) |
+| `slide.masterClose` | Bluestar — tự vẽ (`custom.tsx` ColorSlideMasterClose) |
+| `slide.masterDelete` | Bluestar — tự vẽ (`custom.tsx` ColorSlideMasterDelete) |
+| `slide.masterPreserve` | Bluestar — tự vẽ (`custom.tsx` ColorSlideMasterPreserve) |
+| `slide.masterRename` | Bluestar — tự vẽ (`custom.tsx` ColorSlideMasterRename) |
 | `slide.monitor` | Bluestar — tự vẽ (`custom.tsx` ColorSlideMonitor) |
 | `slide.moveDown` | Lucide (ISC) `ArrowDown` |
 | `slide.moveUp` | Lucide (ISC) `ArrowUp` |
 | `slide.new` | Bluestar — tự vẽ (`custom.tsx` ColorSlideNew) |
+| `slide.newLayout` | Bluestar — tự vẽ (`custom.tsx` ColorSlideNewLayout) |
+| `slide.newMaster` | Bluestar — tự vẽ (`custom.tsx` ColorSlideNewMaster) |
 | `slide.notes` | Bluestar — tự vẽ (`custom.tsx` ColorSlideNotes) |
 | `slide.number` | Bluestar — tự vẽ (`custom.tsx` ColorSlideNumber) |
 | `slide.object` | Bluestar — tự vẽ (`custom.tsx` ColorSlideObject) |
@@ -723,6 +748,14 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `slide.paste.text` | Bluestar — tự vẽ (`custom.tsx` ColorSlidePasteText) |
 | `slide.paste.theme` | Bluestar — tự vẽ (`custom.tsx` ColorSlidePasteTheme) |
 | `slide.path` | Bluestar — tự vẽ (`custom.tsx` ColorSlidePath) |
+| `slide.ph.chart` | Bluestar — tự vẽ (`custom.tsx` ColorSlidePlaceholderChart) |
+| `slide.ph.content` | Bluestar — tự vẽ (`custom.tsx` ColorSlidePlaceholderContent) |
+| `slide.ph.diagram` | Bluestar — tự vẽ (`custom.tsx` ColorSlidePlaceholderDiagram) |
+| `slide.ph.media` | Bluestar — tự vẽ (`custom.tsx` ColorSlidePlaceholderMedia) |
+| `slide.ph.onlineImage` | Bluestar — tự vẽ (`custom.tsx` ColorSlidePlaceholderOnlineImage) |
+| `slide.ph.picture` | Bluestar — tự vẽ (`custom.tsx` ColorSlidePlaceholderPicture) |
+| `slide.ph.table` | Bluestar — tự vẽ (`custom.tsx` ColorSlidePlaceholderTable) |
+| `slide.ph.text` | Bluestar — tự vẽ (`custom.tsx` ColorSlidePlaceholderText) |
 | `slide.quickStyles` | Bluestar — tự vẽ (`custom.tsx` ColorSlideQuickStyles) |
 | `slide.readAloud` | Bluestar — tự vẽ (`custom.tsx` ColorSlideReadAloud) |
 | `slide.reset` | Bluestar — tự vẽ (`custom.tsx` ColorSlideReset) |
@@ -740,6 +773,7 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `slide.themeColors` | Bluestar — tự vẽ (`custom.tsx` ColorSlideThemeColors) |
 | `slide.themeEffects` | Bluestar — tự vẽ (`custom.tsx` ColorSlideThemeEffects) |
 | `slide.themeFonts` | Bluestar — tự vẽ (`custom.tsx` ColorSlideThemeFonts) |
+| `slide.themes` | Bluestar — tự vẽ (`custom.tsx` ColorSlideThemes) |
 | `slide.thesaurus` | Bluestar — tự vẽ (`custom.tsx` ColorSlideThesaurus) |
 | `slide.toDiagram` | Bluestar — tự vẽ (`custom.tsx` ColorSlideToDiagram) |
 | `slide.training` | Bluestar — tự vẽ (`custom.tsx` ColorSlideTraining) |
@@ -766,6 +800,11 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `smartart.addAssistant` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSmartAddAssistant) |
 | `smartart.addBefore` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSmartAddBefore) |
 | `smartart.addBelow` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSmartAddBelow) |
+| `smartart.branch` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSmartBranch) |
+| `smartart.branch.both` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSmartBranchBoth) |
+| `smartart.branch.left` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSmartBranchLeft) |
+| `smartart.branch.right` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSmartBranchRight) |
+| `smartart.branch.standard` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSmartBranchStandard) |
 | `smartart.bullet` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSmartBullet) |
 | `smartart.colors` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSmartColors) |
 | `smartart.delete` | Lucide (ISC) `Trash` |
@@ -776,7 +815,6 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `smartart.reset` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSmartReset) |
 | `smartart.rtl` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSmartRtl) |
 | `smartart.textPane` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSmartTextPane) |
-| `smartart.toShapes` | Lucide (ISC) `Shapes` |
 | `smartart.toShapes` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSmartToShapes) |
 | `smartart.toText` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSmartToText) |
 | `smartart.up` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSmartUp) |
@@ -785,6 +823,7 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `style.heading3` | Lucide (ISC) `Heading3` |
 | `style.normal` | Lucide (ISC) `Pilcrow` |
 | `style.title` | Lucide (ISC) `Type` |
+| `styles.gallery` | Bluestar — tự vẽ (`custom.tsx` ColorStyles) |
 | `table.bandedRows` | Lucide (ISC) `Rows3` |
 | `table.bordersAll` | Lucide (ISC) `Grid3x3` |
 | `table.bordersInside` | Lucide (ISC) `Grid2x2` |

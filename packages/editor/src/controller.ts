@@ -7,15 +7,19 @@ import type {
   EditResult,
   EngineHost,
   ClipboardAccess,
+  ClipboardContent,
   SelRect,
 } from '@blueoffice/platform';
+import { CLIP_MIME, ownForm } from '@blueoffice/platform';
 import { blockMotion, keyToCommand } from './keys';
 import type { DocShapeTool } from './shapeFormat/catalog';
 import { keySize, objectKey, type ObjectKeyAction } from './shapeFormat/objectKeys';
 import { DOC_REPEATABLE, RepeatTracker } from './repeat';
 import { clipboardHistory, type ClipboardHistory, type ClipItem } from './clipboard/history';
+import type { Box, Snap } from './objectAlign';
 import { GRIP, dragged, handleAt, inFrame, knobSide, onKnob, turnTo } from './objectHandles';
 import { CopyInFlight } from './clipboard/copyInFlight';
+import { clipMark, withClipMark } from './clipboard/mark';
 import {
   DEFAULT_PASTE,
   defaultChoice,
@@ -47,10 +51,14 @@ export interface EditView {
     frame: SelRect | null,
     sizes?: boolean,
     turn?: import('@blueoffice/canvas-host').ObjectTurn,
+    guides?: { x: number[]; y: number[] },
   ): void;
   /** The caret for the screen-reader mirror (`edited`: the result changed the document). */
   setAccessibleSelection?(focus: EditResult['selection']['focus'], edited: boolean): void;
 }
+
+/** How long a copy may take to reach the system clipboard (ms). */
+const CLIPBOARD_WAIT = 5000;
 
 /** Engine error of a click / `mathEnter` on an equation that cannot be edited in place (it is
  * selected instead; ADR-0015 addendum). */
@@ -98,6 +106,7 @@ const QUESTIONS: ReadonlySet<EditCommand['cmd']> = new Set([
   'tocState',
   'captionState',
   'noteSetup',
+  'clipForms',
 ]);
 
 /** How far from a table line the eraser still takes it (points). */
@@ -500,11 +509,18 @@ export class DocController {
 
   /** Moves the picked objects by (`dx`, `dy`) points, one undo step. */
   private movePicked(dx: number, dy: number): Promise<void> {
-    const objects = [...this.picked()];
+    return this.moveObjects(this.picked().map((object) => ({ object, dx, dy })));
+  }
+
+  /** Where the object dragged to `box` stops: alignment guides, the drawing grid. */
+  snap: ((page: number, box: Box) => Snap) | null = null;
+
+  /** Moves objects, each by its own (`dx`, `dy`) points, one undo step. */
+  moveObjects(moves: readonly { object: DocObject; dx: number; dy: number }[]): Promise<void> {
     return this.atomic(async (steps) => {
       const depth = (await steps.run({ cmd: 'historyLen' }))?.count ?? null;
       try {
-        for (const o of objects) {
+        for (const { object: o, dx, dy } of moves) {
           const { p, o: at } = o.selection.anchor;
           await steps.run({ cmd: 'setDrawingFrame', para: p, at, dx, dy });
         }
@@ -936,14 +952,22 @@ export class DocController {
         }
       }
       // Shift, and a picture's corner always, keep the proportions.
+      const free = { x: o.d.x + dx, y: o.d.y + dy, w: o.d.w, h: o.d.h };
+      // Alt: anywhere, whatever is near.
+      const stop = o.handle || e.alt || (dx === 0 && dy === 0) ? null : this.snap?.(o.d.page, free);
       const to = o.handle
         ? dragged(o.d, o.handle, dx, dy, e.shift || !!o.d.picture)
-        : { x: o.d.x + dx, y: o.d.y + dy, w: o.d.w, h: o.d.h };
+        : { ...free, ...(stop && { x: stop.x, y: stop.y }) };
       if (e.type === 'drag') {
         o.moved = true;
         // The frame shows where the object goes.
         if (e.page === o.d.page)
-          this.view.setObjectHandles?.({ page: o.d.page, ...to }, true, this.turnOf(o.d));
+          this.view.setObjectHandles?.(
+            { page: o.d.page, ...to },
+            true,
+            this.turnOf(o.d),
+            stop?.guides,
+          );
         return;
       }
       this.objectDrag = null;
@@ -1178,25 +1202,71 @@ export class DocController {
     image?: Blob,
   ): Promise<EditResult | null> {
     const copied = await this.copies.settle();
-    if (copied.result) return this.paste(copied.result.text, copied.result.html);
+    if (copied.result) return this.pasteOwn(copied.result);
+    if (!internal && !this.ownClip(text, html)) {
+      const all = await this.elsewhere(html);
+      if (all) return this.pasteContent(all);
+    }
     if (image && !text && !html && !internal) {
       return this.paste('', '', '', new Uint8Array(await image.arrayBuffer()));
     }
     return this.paste(text, html, internal);
   }
 
+  /** All the clipboard holds, for a paste event that carries the common forms only. In a browser
+   * reading it may ask the user, so only for a copy of another window of BlueDoc. */
+  private async elsewhere(html: string): Promise<ClipboardContent | null> {
+    if (!this.clipboard.read || !(this.clipboard.direct || clipMark(html))) return null;
+    const all = await this.clipboard.read().catch(() => null);
+    return all && (all.text || all.html || all.image || all.own || all.rtf) ? all : null;
+  }
+
+  private async pasteContent(all: ClipboardContent): Promise<EditResult | null> {
+    const { text = '', html = '', image, rtf } = all;
+    if (this.ownClip(text, html)) return this.paste(text, html);
+    const internal = ownForm(all, CLIP_MIME.doc);
+    // The page of a word processor only names its pictures; the RTF of the same copy has them.
+    if (rtf && !internal && (!html || /<img\b[^>]*\bfile:/i.test(html))) {
+      const r = await this.query({ cmd: 'clipForms', rtf: toBase64(rtf), html });
+      return this.paste(text, r?.clip?.html || html, r?.clip?.internal, image);
+    }
+    return this.paste(text, html, internal, image);
+  }
+
+  /** The last copy made here, when it is what the clipboard holds: by the mark in its HTML, or
+   * by its text where the clipboard keeps no HTML (or drops the mark). A copy without text (a
+   * picture, a drawing) needs the mark, else any other program's picture would be taken for it. */
+  ownClip(text: string, html: string): ClipPayload | null {
+    const own = this.lastClip;
+    if (!own) return null;
+    const mark = clipMark(html);
+    if (mark) return mark === clipMark(own.html) ? own : null;
+    return own.text && own.text === text ? own : null;
+  }
+
+  private pasteOwn(own: ClipPayload): Promise<EditResult | null> {
+    return this.pasteRecord({
+      text: own.text,
+      html: own.html,
+      internal: own.internal,
+      png: own.png,
+      source: own.internal ? 'same' : own.html ? 'other' : 'plain',
+      mode: 'keep',
+    });
+  }
+
   /** Paste, preferring the lossless internal format of our own copies; the mode comes
    * from the user's defaults for where the content comes from. */
   paste(text: string, html: string, internal = '', image?: Uint8Array): Promise<EditResult | null> {
-    const own = !internal && this.lastClip && this.lastClip.text === text ? this.lastClip : null;
-    const ownInternal = internal || own?.internal || '';
+    const own = internal ? null : this.ownClip(text, html);
+    if (own) return this.pasteOwn(own);
     return this.pasteRecord({
       text,
       html,
-      internal: ownInternal,
-      png: own?.png ?? (image ? toBase64(image) : undefined),
+      internal,
+      png: image ? toBase64(image) : undefined,
       pictureOnly: !!image && !text && !html && !internal,
-      source: ownInternal ? 'same' : html ? 'other' : 'plain',
+      source: internal ? 'same' : html ? 'other' : 'plain',
       mode: 'keep',
     });
   }
@@ -1224,8 +1294,16 @@ export class DocController {
     if (!rec.text && !rec.html && !rec.internal && !rec.png) return null;
     this.setPaste(null);
     rec.mode = defaultChoice(rec, this.pasteDefaults);
+    // Content of another document keeps its look but for the styles this one has too.
+    if (rec.internal && rec.mode === 'keep') rec.mode = 'styles';
     const ends = this.pasteEnds;
     const r = await this.pasteAs(rec, rec.mode);
+    if (rec.internal && r && !r.error) {
+      // Only the engine knows which document a copy is from.
+      rec.source = r.pastedOther ? 'other' : 'same';
+      if (rec.source === 'same' && rec.mode === 'styles') rec.mode = 'keep';
+    }
+    if (r?.leftOut) this.onError(new Error('pasteIncomplete'));
     if (r && !r.error && this.pasteEnds === ends) this.setPaste(rec);
     return r;
   }
@@ -1294,24 +1372,81 @@ export class DocController {
     await this.copies.track(this.copyNow(cut));
   }
 
+  /** A cut deletes only what is on the clipboard: the content is copied first, and stays in the
+   * document when that failed. */
   private async copyNow(cut: boolean): Promise<ClipPayload | null> {
-    const r = await this.run({ cmd: cut ? 'cut' : 'copy' });
-    if (!r?.clip || !r.clip.text) return null;
-    this.lastClip = r.clip;
+    if (!cut) {
+      const clip = this.kept(await this.run({ cmd: 'copy' }));
+      // The copy can still be pasted here when the system clipboard refuses it.
+      if (clip) await this.toClipboard(clip, this).catch(() => {});
+      return clip;
+    }
+    return this.atomic(async (steps) => {
+      const clip = this.kept(await steps.run({ cmd: 'copy' }));
+      if (!clip) return null;
+      try {
+        await this.toClipboard(clip, steps);
+      } catch {
+        this.onError(new Error('cutNotCopied'));
+        return clip;
+      }
+      await steps.run({ cmd: 'cut' });
+      return clip;
+    });
+  }
+
+  /** The copy of a result, marked and kept for pasting here and in the clipboard history. */
+  private kept(r: EditResult | null): ClipPayload | null {
+    if (!r?.clip || r.error || (!r.clip.text && !r.clip.internal)) return null;
+    const clip = { ...r.clip, html: withClipMark(r.clip.html) };
+    this.lastClip = clip;
     this.history.push({
       app: 'doc',
-      kind: r.clip.internal ? 'formatted' : 'text',
-      text: r.clip.text,
-      html: r.clip.html || undefined,
-      internal: r.clip.internal || undefined,
-      png: r.clip.png,
+      kind: clip.internal ? 'formatted' : 'text',
+      text: clip.text,
+      html: clip.html || undefined,
+      internal: clip.internal || undefined,
+      png: clip.png,
+    });
+    return clip;
+  }
+
+  /** Rejects when the system clipboard took nothing, or not in time. */
+  private async toClipboard(clip: ClipPayload, ask: Pick<DocSteps, 'query'>): Promise<void> {
+    const { html, text, png, internal } = clip;
+    const write = async () => {
+      try {
+        if (!this.clipboard.writeItems) await this.clipboard.writeHtml(html, text);
+        else {
+          // Browsers take no RTF.
+          const forms =
+            this.clipboard.direct && internal
+              ? await ask.query({ cmd: 'clipForms', internal })
+              : null;
+          const rtf = forms?.clip?.rtf;
+          await this.clipboard.writeItems({
+            text,
+            html,
+            rtf: rtf ? fromBase64(rtf) : undefined,
+            // What has no text is a picture for other programs.
+            png: !text && png ? fromBase64(png) : undefined,
+            own: internal ? [{ mime: CLIP_MIME.doc, data: internal }] : undefined,
+          });
+        }
+      } catch (e) {
+        if (!text) throw e;
+        await this.clipboard.writeText(text);
+      }
+    };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('clipboard')), CLIPBOARD_WAIT);
     });
     try {
-      await this.clipboard.writeHtml(r.clip.html, r.clip.text);
-    } catch {
-      await this.clipboard.writeText(r.clip.text).catch(() => {});
+      await Promise.race([write(), late]);
+    } finally {
+      clearTimeout(timer);
     }
-    return r.clip;
   }
 
   /** Paste from the system clipboard (ribbon button): text, HTML and pictures when the
@@ -1320,14 +1455,14 @@ export class DocController {
   async pasteFromClipboard(): Promise<void> {
     const copied = await this.copies.settle();
     if (copied.result) {
-      await this.paste(copied.result.text, copied.result.html);
+      await this.pasteOwn(copied.result);
       return;
     }
     const all = await Promise.resolve()
       .then(() => this.clipboard.read?.())
       .catch(() => undefined);
-    if (all && (all.text || all.html || all.image)) {
-      await this.paste(all.text ?? '', all.html ?? '', '', all.image);
+    if (all && (all.text || all.html || all.image || all.own || all.rtf)) {
+      await this.pasteContent(all);
       return;
     }
     const text = await this.clipboard.readText().catch(() => '');

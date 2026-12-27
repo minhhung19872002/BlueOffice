@@ -7,7 +7,7 @@ use super::{
 };
 use crate::inherit::{clr_map_of, theme_of, Level};
 use crate::table_style::{cell_style, resolve, table_look, table_props, CellLook};
-use crate::text_layout::{draw_text, TextEnv, TextGeometry, Turn};
+use crate::text_layout::{draw_text, text_turn, turned_body, TextEnv, TextGeometry};
 use bo_drawingml::color::ColorContext;
 use bo_drawingml::geom::{rect_geometry, FillMode};
 use bo_drawingml::props::parse_line;
@@ -47,24 +47,20 @@ fn edges(t: &Table) -> (Vec<f64>, Vec<f64>) {
     )
 }
 
-fn turn_of(p: &CellProps) -> Turn {
-    Turn::of(cell_vert(p))
-}
-
 /// Body properties of a cell's text: its margins and anchor (§21.1.3.17 tcPr, by default
-/// 0.1" at the sides and 0.05" above and below), turned with the text.
+/// 0.1" at the sides and 0.05" above and below).
 fn body_props(tb: &TextBody, p: &CellProps) -> BodyProps {
     let mut bp = tb.body_pr.clone();
     bp.l_ins = Some(p.mar_l.unwrap_or(91_440));
     bp.t_ins = Some(p.mar_t.unwrap_or(45_720));
     bp.r_ins = Some(p.mar_r.unwrap_or(91_440));
     bp.b_ins = Some(p.mar_b.unwrap_or(45_720));
-    bp.vert = cell_vert(p).map(str::to_owned);
     bp.anchor.clone_from(&p.anchor);
+    bp.vert = cell_vert(p).map(str::to_owned);
     if matches!(attr(p, "anchorCtr"), Some("1" | "true")) {
         bp.anchor_ctr = Some(true);
     }
-    turn_of(p).body(&bp)
+    bp
 }
 
 /// The look a table's style gives each grid position; empty without a style.
@@ -171,15 +167,14 @@ pub fn table_cell_text_geometry(
         part: "",
         rels: &[],
         followed: &[],
-        upright: false,
+        stacked: false,
+        east: false,
         whole: false,
     };
-    let turn = turn_of(&props);
-    let rect = turn.rect([0.0, 0.0, w, h]);
-    let mut g = crate::text_layout::text_geometry(&tb, &bp, &stack, rect, &env, fonts);
-    turn.shift(&mut g, w, h);
-    g.turn = turn.degrees();
-    Some((g, [x0, y0, w, h], turn.degrees()))
+    let turn = text_turn(&bp);
+    let (rect, bp) = turned_body(&bp, [0.0, 0.0, w, h], (w, h));
+    let g = crate::text_layout::text_geometry(&tb, &bp, &stack, rect, &env, fonts);
+    Some((g, [x0, y0, w, h], turn))
 }
 
 /// The least height of each row, points: what its text needs (§21.1.3.18 tr `h`). Text of
@@ -450,7 +445,14 @@ pub(super) fn draw_table(
         _ => None,
     });
     if let (Some(s), true) = (shadow, filled) {
-        draw_shadow(cx, s, &rect_geometry(size.0, size.1), Aff::ID, &mut out);
+        draw_shadow(
+            cx,
+            s,
+            &rect_geometry(size.0, size.1),
+            Aff::ID,
+            (None, None),
+            &mut out,
+        );
     }
     let mut paint = |f: &Fill, aff: Aff, (w, h): (f64, f64), out: &mut Vec<Command>| {
         let segs = rect_segs(aff, w, h);
@@ -500,7 +502,8 @@ pub(super) fn draw_table(
         part: cx.part,
         rels: cx.rels,
         followed: &cx.opts.followed,
-        upright: false,
+        stacked: false,
+        east: false,
         whole: false,
     };
     let stack = table_text_stack(cx.pres, cx.level);
@@ -511,9 +514,8 @@ pub(super) fn draw_table(
         let tb = looks.text(tb, *r, *c);
         let bp = body_props(&tb, props);
         let at = Aff::translate(xs[*c], ys[*r]);
-        let turn = turn_of(props);
-        let aff = at.then_turn(turn);
-        let rect = turn.rect([0.0, 0.0, *w, *h]);
+        let aff = at.then_turn(text_turn(&bp), (*w, *h));
+        let (rect, bp) = turned_body(&bp, [0.0, 0.0, *w, *h], (*w, *h));
         let mut cmds = Vec::new();
         draw_text(&tb, &bp, &stack, rect, &env, fonts, &mut cmds);
         bullet_pictures(cx, &mut cmds, images);
@@ -525,8 +527,36 @@ pub(super) fn draw_table(
     page.append(&mut out);
 }
 
+/// The runs of an equation (§22.1.2.87 r) without a colour of their own in `color`.
+fn colored_zone(el: &mut XmlElement, color: &Color) {
+    let is_run = el.name == "m:r";
+    for c in &mut el.children {
+        if let XmlNode::Element(e) = c {
+            if is_run && e.name == "a:rPr" {
+                let mut p = bo_drawingml::text::parse_rpr(e);
+                if p.fill.is_none() {
+                    p.fill = Some(Fill::Solid(color.clone()));
+                    *e = bo_drawingml::text::write_rpr(&p, "a:rPr");
+                }
+                return;
+            }
+            colored_zone(e, color);
+        }
+    }
+    if is_run {
+        let p = RunProps {
+            fill: Some(Fill::Solid(color.clone())),
+            ..RunProps::default()
+        };
+        let p = bo_drawingml::text::write_rpr(&p, "a:rPr");
+        let text = |c: &XmlNode| matches!(c, XmlNode::Element(e) if e.name == "m:t");
+        let at = el.children.iter().position(text).unwrap_or(0);
+        el.children.insert(at, XmlNode::Element(p));
+    }
+}
+
 /// Apply a table style's text colour / bold / italic (tcTxStyle) to runs that
-/// do not set them.
+/// do not set them; an equation takes the colour.
 pub(super) fn styled_text(
     tb: &TextBody,
     (color, bold, italic): &(Option<Color>, Option<bool>, Option<bool>),
@@ -551,6 +581,11 @@ pub(super) fn styled_text(
                 TextRun::Run { props, .. }
                 | TextRun::Break { props }
                 | TextRun::Field { props, .. } => apply(props),
+                TextRun::Other(el) if el.local() == "m" => {
+                    if let Some(c) = color {
+                        colored_zone(el, c);
+                    }
+                }
                 TextRun::Other(_) => {}
             }
         }

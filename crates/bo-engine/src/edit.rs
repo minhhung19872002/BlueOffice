@@ -309,6 +309,20 @@ pub enum Command {
         #[serde(default)]
         mode: Option<PasteMode>,
     },
+    /// Other forms of a copy, for the system clipboard (→ `clip`): of `internal` its Rich Text
+    /// Format; of `rtf` (base64) from another program the content in the internal form, or
+    /// `html` of the same copy with the pictures it only names. Nothing changes.
+    ClipForms {
+        /// BlueOffice internal clipboard payload.
+        #[serde(default)]
+        internal: Option<String>,
+        /// Rich Text Format, base64.
+        #[serde(default)]
+        rtf: Option<String>,
+        /// HTML clipboard content.
+        #[serde(default)]
+        html: Option<String>,
+    },
     /// Review state only (track changes, revisions, comments).
     Review,
     /// Convert text in legacy Vietnamese fonts (TCVN3 `.Vn*`, VNI-*) to Unicode
@@ -906,12 +920,65 @@ pub enum Command {
     },
     /// The equation templates ([`crate::equation::TEMPLATES`]): `{ "templates": [{id, linear}] }`.
     EquationTemplates,
+    /// One gallery of the Equation tab (`fraction`, `script`, …; CORE-MATH-011): its sections and
+    /// structures with pictures, in `structures`.
+    MathStructures {
+        /// The gallery.
+        gallery: String,
+    },
+    /// Insert the structure `id` of a gallery at the caret of the equation being edited (a new
+    /// equation when there is none); the caret goes into its first empty argument.
+    MathStructure {
+        /// `<gallery>/<section>/<index>`.
+        id: String,
+    },
+    /// A new equation at the caret, showing `prompt` until something is typed; selected text becomes
+    /// its content. In an equation: leave it.
+    MathNew {
+        /// The text of the empty equation.
+        prompt: String,
+    },
+    /// Select the whole equation the caret is in.
+    MathSelect,
+    /// What is typed next in the equation: ordinary text (`on`) or math.
+    MathText {
+        /// Ordinary text.
+        on: bool,
+    },
+    /// Linear equations are LaTeX (`on`) rather than UnicodeMath: typed text is built up from it and
+    /// `equationFormat` writes it.
+    MathLatex {
+        /// LaTeX.
+        on: bool,
+    },
+    /// Report the equation settings of the document (`mathOptions` of the result).
+    MathOptions,
+    /// Change them (Equation Options); `autoBuild`: typed equations are built up at a space.
+    SetMathOptions {
+        /// The settings of the document.
+        settings: Box<bo_model::MathSettings>,
+        /// Kept by the program, not the document.
+        #[serde(rename = "autoBuild")]
+        auto_build: bool,
+    },
     /// Report the selected equation (`equation` of the result; every result carries it).
     Equation,
     /// Show the selected equation in the linear form (`linear`) or build it up (professional form).
     EquationFormat {
         /// Linear form.
         linear: bool,
+        /// Every equation of the document.
+        #[serde(default)]
+        all: bool,
+    },
+    /// The selected equation on a line of its own (`m:oMathPara`, ECMA-376 Part 1, §22.1.2.78) or
+    /// in the text (`m:oMath`); the caret stays where it is in it.
+    EquationDisplay {
+        /// On its own line.
+        display: bool,
+        /// Where on that line (§22.1.2.51 jc): `left`, `right`, `center`, `centerGroup`.
+        #[serde(default)]
+        justify: Option<crate::equation::Justify>,
     },
     /// Put the caret into the equation at (or just before) the caret to edit it in place
     /// (CORE-MATH-010): at the start of the zone, or its end with `end`.
@@ -1533,6 +1600,26 @@ pub struct ClipOut {
     /// pasting as a picture.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub png: Option<String>,
+    /// Rich Text Format (`clipForms`), base64.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rtf: Option<String>,
+}
+
+/// See [`EditResult::left_out`].
+pub(crate) fn left_out(s: &bo_edit::Session) -> Option<usize> {
+    Some(s.take_left_out()).filter(|n| *n > 0)
+}
+
+impl From<bo_edit::Clip> for ClipOut {
+    fn from(c: bo_edit::Clip) -> Self {
+        Self {
+            text: c.text,
+            html: c.html,
+            internal: c.internal,
+            png: None,
+            rtf: None,
+        }
+    }
 }
 
 /// Result of a command.
@@ -1571,6 +1658,12 @@ pub struct EditResult {
     /// Clipboard payload of `copy` / `cut`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub clip: Option<ClipOut>,
+    /// `paste` brought content copied in another document.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub pasted_other: bool,
+    /// Objects `paste` left out, because what they show did not come along.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub left_out: Option<usize>,
     /// Error message of a command that could not be applied (state is unchanged).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
@@ -1634,6 +1727,12 @@ pub struct EditResult {
     /// Equation templates (`equationTemplates`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub templates: Option<Vec<EquationTemplate>>,
+    /// The gallery of `mathStructures`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub structures: Option<Vec<MathSection>>,
+    /// The equation settings of the document (`mathOptions`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub math_options: Option<crate::math_options::MathOptions>,
     /// Misspelt words (`spelling`, ignore / add-word commands).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spelling: Option<Vec<crate::spell::SpellMark>>,
@@ -1961,12 +2060,46 @@ impl crate::Engine {
         }
     }
 
+    /// See [`Command::ClipForms`].
+    fn clip_forms(
+        &self,
+        internal: Option<&str>,
+        rtf: Option<&str>,
+        html: Option<&str>,
+    ) -> crate::Result<EditResult> {
+        use base64::Engine as _;
+        let base64 = base64::engine::general_purpose::STANDARD;
+        let mut r = self.query_result()?;
+        let mut out = ClipOut::from(bo_edit::Clip::default());
+        out.rtf = internal
+            .and_then(bo_edit::rtf::from_clip)
+            .map(|b| base64.encode(b));
+        if let Some(rtf) = rtf.and_then(|t| base64.decode(t).ok()) {
+            if let Some(h) = html.filter(|h| !h.is_empty()) {
+                out.html = bo_edit::rtf::fill_pictures(h, &rtf).unwrap_or_default();
+            } else {
+                let clip = self.session.as_ref().and_then(|s| s.clip_of_rtf(&rtf));
+                out.internal = clip.unwrap_or_default();
+            }
+        }
+        r.clip = Some(out);
+        Ok(r)
+    }
+
     /// Run a command at host time `now` (Unix ms; the system clock when absent).
     pub(crate) fn command_at(
         &mut self,
         cmd: Command,
         now: Option<i64>,
     ) -> crate::Result<EditResult> {
+        if let Command::ClipForms {
+            internal,
+            rtf,
+            html,
+        } = &cmd
+        {
+            return self.clip_forms(internal.as_deref(), rtf.as_deref(), html.as_deref());
+        }
         let click = match &cmd {
             Command::Click { page, x, y, .. } => Some((*page, *x, *y)),
             _ => None,
@@ -2245,6 +2378,7 @@ impl crate::Engine {
                 measure_for_table_tool(edit, s, fonts, cache);
             }
             // Lays a document out for field updates (page numbers per body paragraph).
+            let math_latex = self.math_latex;
             let mut pages_of = |doc: &bo_model::Document| -> Vec<u32> {
                 let n = bo_model::index::body_paragraphs(doc).len();
                 bo_layout::layout_document_with(doc, fonts, cache, opts)
@@ -2332,6 +2466,7 @@ impl crate::Engine {
                     | Command::MoveText { .. }
                     | Command::ExportFile { .. }
                     | Command::AutoCorrect { .. }
+                    | Command::ClipForms { .. }
                     | Command::Review
                     | Command::SetRevisionView { .. }
                     | Command::SetMarkup(_)
@@ -2356,6 +2491,14 @@ impl crate::Engine {
                     | Command::SetSavePassword { .. }
                     | Command::SaveFormat { .. }
                     | Command::EquationTemplates
+                    | Command::MathStructures { .. }
+                    | Command::MathStructure { .. }
+                    | Command::MathNew { .. }
+                    | Command::MathSelect
+                    | Command::MathText { .. }
+                    | Command::MathLatex { .. }
+                    | Command::MathOptions
+                    | Command::SetMathOptions { .. }
                     // Outside an equation (handled by `math_command` inside one).
                     | Command::MathEnter { .. }
                     | Command::MathMove { .. }
@@ -2493,9 +2636,26 @@ impl crate::Engine {
                         }
                         s.insert_ruby(&ruby)?;
                     }
-                    Command::EquationFormat { linear } => {
+                    Command::EquationDisplay { display, justify } => {
                         if let Some((sel, xml)) = s.selected_equation() {
-                            if let Some(new) = crate::equation::reformat(&xml, linear) {
+                            if let Some(new) = crate::equation::redisplay(&xml, display, justify) {
+                                s.reformat_equations(&[(sel.ordered().0, new)])?;
+                            }
+                        }
+                    }
+                    Command::EquationFormat { linear, all: true } => {
+                        let new: Vec<(Pos, String)> = s
+                            .equations()
+                            .into_iter()
+                            .filter_map(|(at, xml)| {
+                                Some((at, crate::equation::reformat(&xml, linear, math_latex)?))
+                            })
+                            .collect();
+                        s.reformat_equations(&new)?;
+                    }
+                    Command::EquationFormat { linear, all: false } => {
+                        if let Some((sel, xml)) = s.selected_equation() {
+                            if let Some(new) = crate::equation::reformat(&xml, linear, math_latex) {
                                 s.set_selection(sel);
                                 let at = s.insert_equation(&new)?;
                                 // As after inserting one: the caret just after the equation.
@@ -2897,22 +3057,10 @@ impl crate::Engine {
                         });
                     }
                     Command::Copy => {
-                        let c = s.copy();
-                        extra.2 = Some(ClipOut {
-                            text: c.text,
-                            html: c.html,
-                            internal: c.internal,
-                            png: None,
-                        });
+                        extra.2 = Some(s.copy().into());
                     }
                     Command::Cut => {
-                        let c = s.cut()?;
-                        extra.2 = Some(ClipOut {
-                            text: c.text,
-                            html: c.html,
-                            internal: c.internal,
-                            png: None,
-                        });
+                        extra.2 = Some(s.cut()?.into());
                     }
                     Command::Paste {
                         internal,
@@ -3490,6 +3638,8 @@ impl crate::Engine {
             count: extra.1,
             highlights: None,
             clip: extra.2,
+            pasted_other: (self.session.as_ref()).is_some_and(bo_edit::Session::take_pasted_other),
+            left_out: self.session.as_ref().and_then(left_out),
             error,
             review: None,
             targets: None,
@@ -3500,12 +3650,16 @@ impl crate::Engine {
             spell: None,
             equation: s
                 .selected_equation()
-                .and_then(|(_, xml)| crate::equation::info(&xml)),
+                .and_then(|(_, xml)| crate::equation::info(&xml, self.math_latex)),
+            structures: None,
+            math_options: None,
             ruby: s.selected_ruby().map(|(_, r)| r),
             enclosed: None,
             control: s
                 .control_at_caret()
                 .or_else(|| s.block_control_at_caret())
+                // An empty equation has its own frame.
+                .filter(|c| !(c.temporary && c.kind == bo_model::ControlKind::Other))
                 .map(|c| {
                     let mut i = ControlInfo::of(&c);
                     i.bound = s.control_binding_status();
@@ -3720,6 +3874,29 @@ pub struct EquationTemplate {
     pub picture: Option<EquationPicture>,
 }
 
+/// A titled part of a gallery of the Equation tab (`mathStructures`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct MathSection {
+    /// Key of its title.
+    pub id: String,
+    /// Its structures.
+    pub items: Vec<MathStructureItem>,
+}
+
+/// A structure of a gallery.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct MathStructureItem {
+    /// Id for `mathStructure`.
+    pub id: String,
+    /// Key of its name.
+    pub name: String,
+    /// The characters the name is about (an operator, a function, brackets).
+    pub what: String,
+    /// As the document shows it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub picture: Option<EquationPicture>,
+}
+
 /// An equation drawn for a menu: glyph outlines as SVG paths around a baseline at y = 0.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct EquationPicture {
@@ -3733,6 +3910,9 @@ pub struct EquationPicture {
     pub glyphs: Vec<(f32, f32, f32, String)>,
     /// Rules: x1, y1, x2, y2, width.
     pub rules: Vec<(f32, f32, f32, f32, f32)>,
+    /// Empty arguments: left, top, width, height.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub empty: Vec<[f32; 4]>,
 }
 
 /// The field the selection covers or the caret touches.

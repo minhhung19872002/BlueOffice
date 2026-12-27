@@ -231,11 +231,10 @@ test('BlueSheet grid: neutral grid lines, highlighted headers, unshaded active c
   expect(rgb(await pixel(page, 40 + 64 * 6 - 2, 300))).toEqual([255, 255, 255]);
   expect(rgb(await pixel(page, 40 + 64 * 6, 300))).toEqual([255, 255, 255]);
   // Header band of an unselected column: light grey.
-  expect(rgb(await pixel(page, 40 + 64 * 5 + 6, 4))).toEqual([243, 243, 243]);
-  // Header of a selected column: darker band (12 % accent over #DCDCDC), accent line at its
+  expect(rgb(await pixel(page, 40 + 64 * 5 + 6, 4))).toEqual([230, 230, 230]);
+  // Header of a selected column: darker grey band, accent line at its
   // bottom edge; the row header of a selected row has the line on its right edge.
-  const band = [220, 220, 220].map((v, i) => Math.round(v + (acc[i]! - v) * 0.12));
-  expect(rgb(await pixel(page, 40 + 64 + 6, 4))).toEqual(band);
+  expect(rgb(await pixel(page, 40 + 64 + 6, 4))).toEqual([210, 210, 210]);
   expect(rgb(await pixel(page, 40 + 64 + 6, 19))).toEqual(acc);
   expect(rgb(await pixel(page, 39, 20 + 20 * 2 + 10))).toEqual(acc);
   // Border: 2 px on the grid line before B and one pixel inside; nothing outside.
@@ -475,3 +474,30 @@ for (const dpr of [1, 1.25, 1.5]) {
     await ctx.close();
   });
 }
+
+test('BlueSheet grid: a row without a height has 24 device pixels at 125 %', async ({ browser }) => {
+  const ctx = await browser.newContext({
+    storageState: test.info().project.use.storageState,
+    deviceScaleFactor: 1.25,
+    viewport: { width: 1000, height: 600 },
+  });
+  const page = await ctx.newPage();
+  await openSheet(page);
+  // Grid lines down column E, in device pixels.
+  const lines = () =>
+    page.evaluate(() => {
+      const base = document.querySelector<HTMLCanvasElement>('[data-testid="sheet-canvas"]')!;
+      const k = base.width / base.getBoundingClientRect().width;
+      const x = Math.floor((40 + 64 * 4 + 30) * k);
+      const data = base.getContext('2d')!.getImageData(x, 0, 1, base.height).data;
+      const out: number[] = [];
+      // Every shade: a line spread over two pixels would show as a step of 1.
+      for (let y = 0; y < base.height; y++) if (data[y * 4]! < 245) out.push(y);
+      return out.slice(1).map((y, i) => y - out[i]!);
+    });
+  await expect
+    // The first line is the lower edge of the header.
+    .poll(async () => (await lines()).slice(-12))
+    .toEqual(Array<number>(12).fill(24));
+  await ctx.close();
+});

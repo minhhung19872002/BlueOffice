@@ -460,8 +460,8 @@ pub fn links_out(pres: &Presentation, slide: usize, fonts: &mut FontManager) -> 
                 let Some(tb) = s.text.as_ref().filter(|tb| has_text_links(tb)) else {
                     continue;
                 };
-                let b = rich::text_box(p, node);
-                if let Some((g, b)) = rich::geometry(pres, slide, s, &b, fonts) {
+                let b = rich::text_box(pres, slide, p, node);
+                if let Some(g) = rich::geometry(pres, slide, s, &b, fonts) {
                     text_links(pres, slide, p.id, tb, &g, &b, &mut out);
                 }
             }

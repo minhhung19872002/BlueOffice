@@ -300,6 +300,8 @@ export interface FormatState {
   style: string | null;
   bullets: boolean;
   numbering: boolean;
+  /** List level of the paragraph (zero-based), in a list. */
+  listLevel?: number;
   canUndo: boolean;
   canRedo: boolean;
   /** Effective paragraph indents and spacing (twips); `firstLine` < 0 = hanging. */
@@ -421,6 +423,8 @@ export type PageSetupSpec = Omit<SectionState, 'index' | 'count' | 'titlePage' |
 
 /** The table holding the caret (mirrors `bo_edit::TableState`). */
 export interface TableState {
+  /** Diagonals of the caret's cell (§17.4.80 tl2br, §17.4.79 tr2bl), when it has one. */
+  cellDiagonals?: [object | null, object | null];
   rows: number;
   cols: number;
   row: number;
@@ -764,8 +768,8 @@ export interface DocStyleEntry {
   };
 }
 
-/** Paste modes of BlueDoc: `link` pastes a URL / e-mail address as a hyperlink. */
-export type DocPasteMode = 'keep' | 'merge' | 'text' | 'link';
+/** Paste modes of BlueDoc: `styles` takes this document's definition of styles both have, `link` pastes a URL / e-mail address as a hyperlink. */
+export type DocPasteMode = 'keep' | 'styles' | 'merge' | 'text' | 'link';
 
 export interface FindOptions {
   matchCase?: boolean;
@@ -825,6 +829,8 @@ export type CharFormat =
 export type ParaFormat =
   | { kind: 'align'; align: Alignment }
   | { kind: 'increaseIndent' | 'decreaseIndent' | 'bullets' | 'numbering' | 'clear' | 'reset' }
+  /** §17.9.3 ilvl of the listed paragraphs (0–8); null takes them out of the list. */
+  | { kind: 'listLevel'; level: number | null }
   | { kind: 'lineSpacing'; value: number }
   | { kind: 'lineSpacingRule'; rule: LineRule; value: number }
   | {
@@ -1215,6 +1221,9 @@ export type EditCommand =
       replaceFormat?: FindFormat;
     }
   | { cmd: 'paste'; internal?: string; html?: string; text?: string; mode?: DocPasteMode }
+  /** Query → `clip`: `internal` as RTF, or RTF (base64) of another program as `internal`, or
+   * `html` of the same copy with the pictures it only names filled in. */
+  | { cmd: 'clipForms'; internal?: string; rtf?: string; html?: string }
   | { cmd: 'tab'; back?: boolean }
   | { cmd: 'tableEdit'; edit: TableEdit }
   /** Move the floating picture at the selection (points from its position references). */
@@ -1260,11 +1269,28 @@ export type EditCommand =
   | { cmd: 'insertRuby'; ruby: RubySpec; replace?: boolean }
   | { cmd: 'equationTemplates' }
   | { cmd: 'equation' }
-  | { cmd: 'equationFormat'; linear: boolean }
+  | { cmd: 'equationFormat'; linear: boolean; all?: boolean }
   /** Edit an equation in place (CORE-MATH-010): enter it, move / type / delete inside it, build up. */
   | { cmd: 'mathEnter'; end?: boolean }
   | { cmd: 'mathMove'; motion: MathMotion }
   | { cmd: 'mathInsert'; text: string }
+  /** The selected equation on a line of its own, or in the text. */
+  | { cmd: 'equationDisplay'; display: boolean; justify?: EquationJustify }
+  /** A gallery of the Equation tab, in `structures`. */
+  | { cmd: 'mathStructures'; gallery: string }
+  /** Insert a structure (`MathStructureItem.id`) into the equation, or as a new one. */
+  | { cmd: 'mathStructure'; id: string }
+  /** The equation settings of the document, in `mathOptions`. */
+  | { cmd: 'mathOptions' }
+  | { cmd: 'setMathOptions'; settings: MathSettings; autoBuild: boolean }
+  /** A new equation that shows `prompt` until something is typed; in an equation: leave it. */
+  | { cmd: 'mathNew'; prompt: string }
+  /** Select the whole equation the caret is in. */
+  | { cmd: 'mathSelect' }
+  /** What is typed next in the equation is ordinary text. */
+  | { cmd: 'mathText'; on: boolean }
+  /** The linear form is LaTeX rather than UnicodeMath. */
+  | { cmd: 'mathLatex'; on: boolean }
   | { cmd: 'mathDelete'; back?: boolean }
   | { cmd: 'mathAutobuild' }
   /** Grammar and style as you type (CORE-GRAM-001). */
@@ -1272,6 +1298,8 @@ export type EditCommand =
   | { cmd: 'grammarIgnore'; rule: string; text: string }
   /** End the editing of a shape's text; the shape stays selected. */
   | { cmd: 'closeTextBox' }
+  /** Opens the text of the shape at this anchor, the caret at its end. */
+  | { cmd: 'editTextBox'; para: number; at: number }
   | { cmd: 'closeHeaderFooter' | 'notes' | 'clearFormatting' | 'fontList' | 'styleList' }
   | { cmd: 'pickFormat' | 'applyFormat' | 'cancelFormat' }
   | { cmd: 'insertField'; instr: string }
@@ -1761,6 +1789,8 @@ export interface ClipPayload {
   internal: string;
   /** Picture of the copied content as laid out (PNG, base64; paste as picture). */
   png?: string;
+  /** Rich Text Format, base64 (`clipForms`). */
+  rtf?: string;
 }
 
 /**
@@ -1938,16 +1968,62 @@ export interface EquationTemplate {
   id: string;
   /** UnicodeMath. */
   linear: string;
-  /** Built up, for menus: points around a baseline at y = 0. */
-  picture?: {
-    w: number;
-    asc: number;
-    desc: number;
-    /** x, y, scale and the outline in font units. */
-    glyphs: [number, number, number, string][];
-    /** x1, y1, x2, y2, width. */
-    rules: [number, number, number, number, number][];
-  };
+  picture?: EquationPicture;
+}
+
+/** An equation built up, for menus: points around a baseline at y = 0. */
+export interface EquationPicture {
+  w: number;
+  asc: number;
+  desc: number;
+  /** x, y, scale and the outline in font units. */
+  glyphs: [number, number, number, string][];
+  /** x1, y1, x2, y2, width. */
+  rules: [number, number, number, number, number][];
+  /** Empty arguments: left, top, width, height. */
+  empty?: [number, number, number, number][];
+}
+
+type LimitsAt = 'subSup' | 'undOvr';
+
+/** Document-wide equation settings (ECMA-376 Part 1, §22.1.2.62 mathPr); lengths in twips. */
+export interface MathSettings {
+  font: string;
+  breakBin: 'before' | 'after' | 'repeat';
+  breakBinSub: '--' | '+-' | '-+';
+  /** Fractions in fractions of display equations are smaller. */
+  smallFrac: boolean;
+  /** Margins and justification below apply. */
+  displayDefaults: boolean;
+  leftMargin: number;
+  rightMargin: number;
+  justify: EquationJustify;
+  wrapIndent: number;
+  wrapRight: boolean;
+  intLimits: LimitsAt;
+  naryLimits: LimitsAt;
+}
+
+export interface MathOptions {
+  settings: MathSettings;
+  /** Typed equations are built up at a space. */
+  autoBuild: boolean;
+  /** Math fonts to choose from. */
+  fonts: string[];
+}
+
+/** A titled part of a gallery of the Equation tab (`mathStructures`). */
+export interface MathSection {
+  id: string;
+  items: MathStructureItem[];
+}
+
+export interface MathStructureItem {
+  id: string;
+  /** Key of its name; `what` the operator, function or brackets it is about. */
+  name: string;
+  what: string;
+  picture?: EquationPicture;
 }
 
 export interface EditResult {
@@ -1992,6 +2068,10 @@ export interface EditResult {
   highlights?: SelRect[];
   count?: number;
   clip?: ClipPayload;
+  /** `paste` brought content copied in another document. */
+  pastedOther?: boolean;
+  /** Objects `paste` left out, because what they show did not come along. */
+  leftOut?: number;
   error?: string;
   /** `exportFile`: the file, base64. */
   file?: string;
@@ -2059,6 +2139,10 @@ export interface EditResult {
   autoTextTip?: import('./buildingBlocks').BlockInfo | null;
   /** The document's editing restriction, when it has one. */
   protection?: ProtectionInfo;
+  /** The gallery of `mathStructures`. */
+  structures?: MathSection[];
+  /** The equation settings of the document (`mathOptions`). */
+  mathOptions?: MathOptions;
   /** Equation templates (`equationTemplates`). */
   templates?: EquationTemplate[];
   /** Current AutoCorrect options (`autoCorrect`). */
@@ -2367,11 +2451,16 @@ export interface MathState {
   offset: number;
   /** A structure is selected (the next Backspace / Delete removes it). */
   selected: boolean;
+  /** What is typed is ordinary text. */
+  text?: boolean;
   /** Box of the whole equation. */
   zone: SelRect;
   /** Empty slots (drawn as placeholders). */
   placeholders: SelRect[];
 }
+
+/** Where a display equation stands on its line. */
+export type EquationJustify = 'left' | 'right' | 'center' | 'centerGroup';
 
 export interface EquationInfo {
   /** UnicodeMath linear form. */
@@ -2380,6 +2469,10 @@ export interface EquationInfo {
   display: boolean;
   /** Currently shown in the linear form. */
   isLinear: boolean;
+  /** The linear form that is typed and written is LaTeX. */
+  latex?: boolean;
+  /** Where a display equation stands, when it says so (default `centerGroup`). */
+  justify?: EquationJustify;
 }
 
 /** A misspelt word: wavy line on `page` from `x` to `x + w` at `y` (points). */
@@ -2650,6 +2743,31 @@ export interface SlideTextEdit {
   lines?: SlideTextLine[];
   /** Number of AutoCorrect corrections made so far. */
   rev?: number;
+}
+
+/** The caret inside an equation of a slide (slide points). */
+export interface SlideMathState {
+  /** Shape id of the box. */
+  id: number;
+  /** The table cell `[row, col]` it stands in. */
+  cell?: [number, number];
+  /** Which equation of the box. */
+  index: number;
+  /** Slot path: `[structure, slot]` per level. */
+  path: [number, number][];
+  offset: number;
+  /** A structure is selected: the next Backspace removes it. */
+  selected: boolean;
+  /** What is typed is ordinary text. */
+  text: boolean;
+  /** The equation is shown in the linear form. */
+  linear: boolean;
+  /** Caret line `[x1, y1, x2, y2]`. */
+  caret: [number, number, number, number];
+  rects: SlideBox[];
+  zone: SlideBox;
+  /** Empty slots. */
+  placeholders: SlideBox[];
 }
 
 /** A line of the edited text as drawn (UTF-16 offsets). */
@@ -3047,6 +3165,34 @@ export type SlideCommand =
     }
   /** Chart Design gallery of the selected chart (answer in `chartGallery`). */
   | { cmd: 'chartGallery'; id?: number; width?: number; height?: number }
+  /** The equations of a box in the linear format and the templates of new ones (`equation`). */
+  | { cmd: 'equation'; id?: number }
+  /** A box with an equation typed as UnicodeMath or LaTeX. */
+  | {
+      cmd: 'insertEquation';
+      text: string;
+      latex?: boolean;
+      rect?: { x: number; y: number; w: number; h: number };
+    }
+  /** New content of equation `index` of a box; its size and colour stay. */
+  | { cmd: 'setEquation'; id?: number; index?: number; text: string; latex?: boolean }
+  /**
+   * The caret into an equation (`math`): the one at the point, else equation `index` of the box
+   * (default: the box being edited or selected). At a point without an equation nothing happens.
+   */
+  | { cmd: 'mathEnter'; id?: number; index?: number; end?: boolean; at?: [number, number] }
+  /** An empty equation with the caret in it. */
+  | { cmd: 'mathNew' }
+  | { cmd: 'mathMove'; motion: MathMotion }
+  | { cmd: 'mathInsert'; text: string }
+  | { cmd: 'mathDelete'; back?: boolean }
+  | { cmd: 'mathAutobuild' }
+  | { cmd: 'mathStructure'; id: string }
+  | { cmd: 'mathStructures'; gallery: string }
+  | { cmd: 'mathText'; on: boolean }
+  | { cmd: 'mathLatex'; on: boolean }
+  /** Linear or built-up form of the equation, or of all on the slide. */
+  | { cmd: 'mathFormat'; linear: boolean; all?: boolean }
   /** Cells of the embedded workbook the chart plots, or would plot over `range` (`chartSource`). */
   | { cmd: 'chartSource'; id?: number; range?: string; byRow?: boolean }
   /** Plot other cells; nothing given = read the present ones again (Refresh Data). */
@@ -3660,7 +3806,17 @@ export type SlideSmartArtLayout =
   | 'matrixCentered'
   | 'pyramidInverted'
   | 'relationshipTarget'
-  | 'pictureStrip';
+  | 'pictureStrip'
+  | 'listColumns'
+  | 'processSteps'
+  | 'processTimeline'
+  | 'cycleBlocks'
+  | 'hierarchyTable'
+  | 'matrixTitled'
+  | 'pyramidList'
+  | 'relationshipResult'
+  | 'pictureCaption'
+  | 'pictureCircles';
 
 /**
  * SmartArt colours and look: BlueOffice palettes, or `file` — the colour / quick style definition
@@ -3701,7 +3857,14 @@ export interface SlideSmartArtItem {
   picture?: string;
   /** An assistant of its parent (organisation charts; ignored on a top-level node). */
   assistant?: boolean;
+  /** How the children of a node of an organisation chart hang (absent: side by side). */
+  branch?: SmartArtBranch;
+  /** What is cut off the picture: left, top, right, bottom in 1000ths of a percent of it. */
+  crop?: number[];
 }
+
+/** Children below each other: both sides of the line down from their parent, left or right. */
+export type SmartArtBranch = 'both' | 'left' | 'right';
 
 /** The selected SmartArt. */
 export interface SlideSmartArtInfo {
@@ -3800,6 +3963,8 @@ export interface SlideEditResult {
   collab?: { change: CollabChange; shape?: string; slide?: string };
   /** Comment threads of the current slide. */
   comments?: SlideThreadInfo[];
+  /** Any slide has a comment. */
+  deckComments?: boolean;
   /** Slide and id of every comment thread (`commentList`). */
   commentList?: { slide: number; id: string }[];
   /** Check document report (`inspect` and the inspector commands). */
@@ -3808,6 +3973,10 @@ export interface SlideEditResult {
   docProperties?: import('./docProperties').DocProperties;
   /** Text editing inside a shape. */
   textEdit?: SlideTextEdit;
+  /** The caret inside an equation typed in place. */
+  math?: SlideMathState;
+  /** The gallery of `mathStructures`. */
+  structures?: MathSection[];
   /** Table being edited: anchor cells (merged cells once) and the selection. */
   table?: {
     id: number;
@@ -3865,6 +4034,8 @@ export interface SlideEditResult {
   chartGallery?: import('./chartDesign').ChartGallery;
   /** SVG picture (`chartPreview`). */
   chartPreview?: string;
+  /** Answer of `equation`: `null` items are equations the linear format cannot hold. */
+  equation?: { id: number | null; items: (EquationInfo | null)[]; templates: EquationTemplate[] };
   /** Answer of `chartSource`. */
   chartSource?: {
     range: string | null;
@@ -4213,22 +4384,48 @@ export interface DocumentStorage {
   saveAs(name: string, bytes: Uint8Array): Promise<StoredDocument | null>;
 }
 
-/** What the system clipboard holds (each format when present). */
+/** A format of the apps' own on the clipboard, named by its media type. */
+export interface ClipboardOwn {
+  mime: string;
+  data: string;
+}
+
+/** What the system clipboard holds (each format when present). Any program may have put it there. */
 export interface ClipboardContent {
   text?: string;
+  /** Desktop: the whole page with the styles in its head; web: what the browser hands out. */
   html?: string;
   /** PNG picture. */
   image?: Uint8Array;
+  /** Rich Text Format (desktop). */
+  rtf?: Uint8Array;
+  /** A workbook as XML, "XML Spreadsheet" (desktop). */
+  xml?: Uint8Array;
+  /** Formats of the apps' own ({@link CLIP_MIME}). */
+  own?: ClipboardOwn[];
+}
+
+/** A copy in all its forms. */
+export interface ClipboardItems {
+  text: string;
+  html?: string;
+  png?: Uint8Array;
+  /** Rich Text Format; only the desktop can write it. */
+  rtf?: Uint8Array;
+  /** Formats of the apps' own ({@link CLIP_MIME}); left out where the browser has none. */
+  own?: ClipboardOwn[];
 }
 
 export interface ClipboardAccess {
+  /** `read` never asks the user and gives more than a `paste` event does (desktop). */
+  readonly direct?: boolean;
   readText(): Promise<string>;
   writeText(text: string): Promise<void>;
   /** Write rich content (HTML + plain-text fallback). */
   writeHtml(html: string, text: string): Promise<void>;
-  /** Write several formats at once (plain text, HTML, a PNG picture). */
-  writeItems?(items: { text: string; html?: string; png?: Uint8Array }): Promise<void>;
-  /** Read text, HTML and a PNG picture (may ask the user for permission). */
+  /** Write several formats at once; rejects when nothing was written. */
+  writeItems?(items: ClipboardItems): Promise<void>;
+  /** Read all formats (may ask the user for permission). */
   read?(): Promise<ClipboardContent>;
   /** HTML on the clipboard ('' when none or not readable; Paste Special). */
   readHtml?(): Promise<string>;

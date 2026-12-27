@@ -4,7 +4,8 @@ use crate::inherit::{
     chain, clr_map_of, effective_body, effective_props, show_master_shapes, theme_of, Level,
     TextStyleStack,
 };
-use crate::text_layout::{draw_text, draw_text_fx, TextEnv, Turn};
+use crate::text_layout::{draw_text, draw_text_fx, text_turn, turn_matrix, turned_body, TextEnv};
+use crate::text_pose::text_pose;
 use crate::{PptxError, Result};
 use bo_drawingml::color::{resolve, ColorContext};
 use bo_drawingml::geom::{evaluate_pt, rect_geometry, Evaluated, FillMode, Seg};
@@ -98,10 +99,11 @@ impl Aff {
         ])
     }
     /// For what is drawn in the reading frame of turned text.
-    fn then_turn(self, turn: Turn) -> Aff {
-        match turn {
-            Turn::None => self,
-            _ => self.then(Aff(turn.matrix())),
+    fn then_turn(self, turn: f64, size: (f64, f64)) -> Aff {
+        if turn == 0.0 {
+            self
+        } else {
+            self.then(Aff(turn_matrix(turn, size)))
         }
     }
     fn apply(self, x: f64, y: f64) -> (f64, f64) {
@@ -471,7 +473,7 @@ fn make_ctx<'a>(
         slide_number: if is_page_master_part(part) {
             0
         } else {
-            index + 1
+            index + pres.first_slide_number()
         },
         opts,
     }
@@ -644,6 +646,12 @@ fn gradient_paint(
         }
     }
 }
+
+/// Fill and line of a shape, each with the colour its style puts in.
+type ShapePaint<'a> = (
+    Option<(&'a Fill, Option<bo_drawingml::Rgba>)>,
+    Option<(&'a Line, Option<bo_drawingml::Rgba>)>,
+);
 
 #[allow(clippy::too_many_arguments)]
 fn paint_fill(
@@ -1044,8 +1052,12 @@ fn effective_line(
             if o.cmpd.is_some() {
                 b.cmpd.clone_from(&o.cmpd);
             }
-            if o.dash.is_some() {
+            // A line has a preset dash or one of its own.
+            let own_dash = o.extra.iter().find(|e| e.xml.name == "a:custDash");
+            if o.dash.is_some() || own_dash.is_some() {
                 b.dash.clone_from(&o.dash);
+                b.extra.retain(|e| e.xml.name != "a:custDash");
+                b.extra.extend(own_dash.cloned());
             }
             if o.cap.is_some() {
                 b.cap.clone_from(&o.cap);
@@ -1064,6 +1076,53 @@ fn effective_line(
     }
 }
 
+/// §20.1.10.48 ST_PresetLineDashVal, lengths in multiples of the line width.
+const PRESET_DASHES: [(&str, &[f64]); 10] = [
+    ("dot", &[1.0, 3.0]),
+    ("dash", &[4.0, 3.0]),
+    ("lgDash", &[8.0, 3.0]),
+    ("dashDot", &[4.0, 3.0, 1.0, 3.0]),
+    ("lgDashDot", &[8.0, 3.0, 1.0, 3.0]),
+    ("lgDashDotDot", &[8.0, 3.0, 1.0, 3.0, 1.0, 3.0]),
+    ("sysDash", &[3.0, 1.0]),
+    ("sysDot", &[1.0, 1.0]),
+    ("sysDashDot", &[3.0, 1.0, 1.0, 1.0]),
+    ("sysDashDotDot", &[3.0, 1.0, 1.0, 1.0, 1.0, 1.0]),
+];
+
+/// The preset dash of a line, or the one nearest to its own dashes.
+fn dash_name(l: &Line) -> Option<String> {
+    if l.dash.is_some() {
+        return l.dash.clone().filter(|d| d != "solid");
+    }
+    let own = custom_dash(l)?;
+    let far = |p: &[f64]| -> f64 {
+        let pairs = p.iter().zip(&own).map(|(a, b)| (a - b).abs()).sum::<f64>();
+        pairs + 100.0 * p.len().abs_diff(own.len()) as f64
+    };
+    PRESET_DASHES
+        .iter()
+        .min_by(|a, b| far(a.1).total_cmp(&far(b.1)))
+        .map(|p| p.0.to_owned())
+}
+
+/// §20.1.8.21 custDash: lengths of the dashes and gaps (§20.1.8.22 ds@d, ds@sp) in line widths.
+fn custom_dash(l: &Line) -> Option<Vec<f64>> {
+    let own = &l.extra.iter().find(|e| e.xml.name == "a:custDash")?.xml;
+    let part = |v: &str| -> Option<f64> {
+        let v = match v.strip_suffix('%') {
+            Some(p) => p.trim().parse::<f64>().ok()? / 100.0,
+            None => v.trim().parse::<f64>().ok()? / 100_000.0,
+        };
+        v.is_finite().then(|| v.clamp(0.0, 1000.0))
+    };
+    let mut out = Vec::new();
+    for ds in own.elements().filter(|e| e.name == "a:ds").take(64) {
+        out.extend([part(ds.attr("d")?)?, part(ds.attr("sp")?)?]);
+    }
+    (out.iter().sum::<f64>() > 0.05).then_some(out)
+}
+
 fn make_stroke(
     cx: &Ctx<'_>,
     l: &Line,
@@ -1077,27 +1136,31 @@ fn make_stroke(
         _ => return None,
     };
     let width = (l.w.unwrap_or(9_525) as f64 / EMU_PT * scale).max(0.25);
-    // §20.1.10.48 ST_PresetLineDashVal, lengths in multiples of the line width.
-    let pattern: &[f64] = match l.dash.as_deref() {
-        Some("dot") => &[1.0, 3.0],
-        Some("dash") => &[4.0, 3.0],
-        Some("lgDash") => &[8.0, 3.0],
-        Some("dashDot") => &[4.0, 3.0, 1.0, 3.0],
-        Some("lgDashDot") => &[8.0, 3.0, 1.0, 3.0],
-        Some("lgDashDotDot") => &[8.0, 3.0, 1.0, 3.0, 1.0, 3.0],
-        Some("sysDash") => &[3.0, 1.0],
-        Some("sysDot") => &[1.0, 1.0],
-        Some("sysDashDot") => &[3.0, 1.0, 1.0, 1.0],
-        Some("sysDashDotDot") => &[3.0, 1.0, 1.0, 1.0, 1.0, 1.0],
-        _ => &[],
-    };
+    let preset = l.dash.as_deref();
+    let pattern = PRESET_DASHES
+        .iter()
+        .find(|p| Some(p.0) == preset)
+        .map_or(&[][..], |p| p.1);
+    let own = custom_dash(l).filter(|_| l.dash.is_none());
+    let pattern = own.as_deref().unwrap_or(pattern);
+    // §20.1.10.31 ST_LineCap: a dash keeps its length, whatever the cap of the line (measured):
+    // the round ends stand inside it (a dot is a circle) and square ones add nothing.
+    let round = l.cap.as_deref() == Some("rnd") && !pattern.is_empty();
+    let dashes = pattern.iter().enumerate().map(|(i, v)| {
+        let ends = f64::from(u8::from(round));
+        if i % 2 == 0 {
+            (v - ends).max(0.01)
+        } else {
+            v + ends
+        }
+    });
     Some(Stroke {
         width: width as f32,
         color,
-        dash: pattern.iter().map(|v| (v * width) as f32).collect(),
+        dash: dashes.map(|v| (v * width) as f32).collect(),
         cap: match l.cap.as_deref() {
             Some("rnd") => "round",
-            Some("sq") => "square",
+            Some("sq") if pattern.is_empty() => "square",
             _ => "butt",
         }
         .into(),
@@ -1246,7 +1309,27 @@ fn draw_glow(
 /// §20.1.8.45 outerShdw: the shape scaled and leaning about its `algn` point, moved by `dist`
 /// along `dir` and blurred by `blurRad`. `rotWithShape` (on by default) says whether the shadow
 /// turns and flips with the shape or falls the same way on the page.
-fn draw_shadow(cx: &Ctx<'_>, s: &OuterShadow, geom: &Evaluated, aff: Aff, out: &mut Vec<Command>) {
+/// A see-through fill lets as much through in its shadow, where the outline is then seen
+/// (measured).
+fn draw_shadow(
+    cx: &Ctx<'_>,
+    s: &OuterShadow,
+    geom: &Evaluated,
+    aff: Aff,
+    (fill, line): ShapePaint<'_>,
+    out: &mut Vec<Command>,
+) {
+    let seen = match fill {
+        Some((Fill::Solid(c), ph)) => cx.color(c, ph).3,
+        _ => 255,
+    };
+    let edge = line
+        .filter(|_| seen < 255)
+        .and_then(|(l, ph)| make_stroke(cx, l, ph, 1.0));
+    let through = |c: Rgba, a: u8| {
+        let a = (u16::from(c.3) * u16::from(a) + 127) / 255;
+        Rgba(c.0, c.1, c.2, u8::try_from(a).unwrap_or(255))
+    };
     let dist = s.dist.unwrap_or(0) as f64 / EMU_PT;
     let (dy, dx) = (f64::from(s.dir.unwrap_or(0)) / 60_000.0)
         .to_radians()
@@ -1308,6 +1391,11 @@ fn draw_shadow(cx: &Ctx<'_>, s: &OuterShadow, geom: &Evaluated, aff: Aff, out: &
         let off = place(far);
         for p in geom.paths.iter().filter(|p| p.fill != FillMode::None) {
             let segs = to_segs(&p.segs, off);
+            let stroke = edge.as_ref().filter(|_| p.stroke).map(|e| Stroke {
+                color: through(color, e.color.3),
+                ..e.clone()
+            });
+            let color = through(color, seen);
             out.push(if blur > 0.0 {
                 Command::BlurPath {
                     segs,
@@ -1319,7 +1407,7 @@ fn draw_shadow(cx: &Ctx<'_>, s: &OuterShadow, geom: &Evaluated, aff: Aff, out: &
                 Command::Path {
                     segs,
                     fill: Some(Paint::Solid { color }),
-                    stroke: None,
+                    stroke,
                 }
             });
         }
@@ -1581,7 +1669,7 @@ fn draw_geometry(
 ) {
     let has_fill = fill.is_some_and(|(f, _)| !matches!(f, Fill::None | Fill::Group));
     if let (Some(s), true) = (shadow, has_fill) {
-        draw_shadow(cx, s, geom, aff, out);
+        draw_shadow(cx, s, geom, aff, (fill, line), out);
     }
     let stroke = line.and_then(|(l, ph)| make_stroke(cx, l, ph, 1.0));
     let mut deco = line
@@ -1654,6 +1742,10 @@ fn draw_node(
             let shadow = shadow_of(cx, props.effects.as_ref(), style);
             let glow = glow_of(cx, props.effects.as_ref(), style);
             draw_glow(cx, glow.as_ref(), &geom, aff, out);
+            let paint: ShapePaint<'_> = (
+                fill.as_ref().map(|f| (f, fph)),
+                line.as_ref().map(|l| (l, lph)),
+            );
             // §20.1.5 3-D: shadow, then the solid (sides, face, bevel, contour).
             let solid = crate::three_d::solid_of(&props.extra);
             let light = crate::three_d::light_of(&props.extra);
@@ -1663,7 +1755,7 @@ fn draw_node(
                         .as_ref()
                         .is_some_and(|f| !matches!(f, Fill::None | Fill::Group));
                     if let (Some(sh), true) = (shadow.as_ref(), has_fill) {
-                        draw_shadow(cx, sh, &geom, aff, out);
+                        draw_shadow(cx, sh, &geom, aff, paint, out);
                     }
                     let fill = fill.as_ref().map(|f| (f, fph));
                     let edge = line
@@ -1707,7 +1799,7 @@ fn draw_node(
                             .as_ref()
                             .is_some_and(|f| !matches!(f, Fill::None | Fill::Group));
                         if let (Some(sh), true) = (shadow.as_ref(), has_fill) {
-                            draw_shadow(cx, sh, &geom, aff, out);
+                            draw_shadow(cx, sh, &geom, aff, paint, out);
                         }
                         let mut flat = Vec::new();
                         draw_geometry(
@@ -1725,7 +1817,7 @@ fn draw_node(
                         soft_edged(rad, &geom, aff, (r.2, r.3), flat, out);
                     } else {
                         if let (Some(sh), true) = (shadow.as_ref(), filled) {
-                            draw_shadow(cx, sh, &geom, aff, out);
+                            draw_shadow(cx, sh, &geom, aff, paint, out);
                         }
                         let first = out.len();
                         draw_geometry(
@@ -1747,12 +1839,7 @@ fn draw_node(
                 if let Some(tb) = &s.text {
                     // Text follows the shape rotation but is never mirrored: a vertical
                     // flip turns it upside down, a horizontal flip leaves it as is.
-                    let text_rot = x.rot.unwrap_or(0)
-                        + if x.flip_v == Some(true) {
-                            10_800_000
-                        } else {
-                            0
-                        };
+                    let text_rot = text_rotation(Some(&x));
                     let text_aff = frame
                         .aff
                         .then(Aff::translate(r.0, r.1))
@@ -1768,7 +1855,9 @@ fn draw_node(
                         }
                         None => text_aff,
                     };
-                    draw_shape_text(cx, &ch, tb, &geom, text_aff, fonts, images, out);
+                    let size = (r.2, r.3);
+                    let of = (&geom, size, text_rot);
+                    draw_shape_text(cx, &ch, tb, of, text_aff, fonts, images, out);
                 }
             }
             if let Some(rf) = &reflection {
@@ -1930,22 +2019,38 @@ fn draw_ink(
     true
 }
 
+/// How far the text turns with its shape, 60,000ths of a degree (§20.1.7.6 xfrm).
+pub fn text_rotation(x: Option<&bo_model::slide::Xfrm>) -> i32 {
+    x.map_or(0, |x| {
+        let flipped = if x.flip_v == Some(true) {
+            10_800_000
+        } else {
+            0
+        };
+        x.rot.unwrap_or(0) + flipped
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 fn draw_shape_text(
     cx: &Ctx<'_>,
     ch: &[&bo_model::slide::Shape],
     tb: &TextBody,
-    geom: &Evaluated,
+    (geom, shape, rot): (&Evaluated, (f64, f64), i32),
     aff: Aff,
     fonts: &mut FontManager,
     images: &mut BTreeMap<String, Vec<u8>>,
     out: &mut Vec<Command>,
 ) {
     let bp = effective_body(ch);
-    // §21.1.2.1.1 bodyPr@vert: the text is laid out in the box turned with it.
-    let turn = Turn::of(bp.vert.as_deref());
-    let (bp, rect) = (turn.body(&bp), turn.rect(geom.text_rect));
-    let aff = aff.then_turn(turn);
+    // §21.1.2.1.1 bodyPr@rot, @upright: the box of the text against the shape.
+    let pose = text_pose(&bp, rot);
+    let (w, h) = pose.size(shape);
+    let aff = pose.matrix(shape).map_or(aff, |m| aff.then(Aff(m)));
+    // §21.1.2.1.1 bodyPr@vert: laid out in the box turned with the text.
+    let turn = text_turn(&bp);
+    let (rect, bp) = turned_body(&bp, pose.rect(geom.text_rect, shape), (w, h));
+    let aff = aff.then_turn(turn, (w, h));
     let stack = TextStyleStack::new(cx.pres, cx.level, ch);
     // §20.1.9.19 prstTxWarp: WordArt transform over the text box.
     // (bodyPr children are not merged by `effective_body`: the nearest one wins.)
@@ -1963,11 +2068,11 @@ fn draw_shape_text(
         part: cx.part,
         rels: cx.rels,
         followed: &cx.opts.followed,
-        upright: false,
+        stacked: false,
+        east: false,
         whole: warp.is_some() || solid.is_some(),
     };
     let mut cmds = Vec::new();
-    // Text rotation follows the shape unless bodyPr@upright is set.
     let fx = draw_text_fx(tb, &bp, &stack, rect, &env, fonts, &mut cmds);
     bullet_pictures(cx, &mut cmds, images);
     let whole = env.whole;
@@ -2018,7 +2123,7 @@ fn draw_shape_text(
             (f64::midpoint(x0, x1), f64::midpoint(y0, y1))
         });
         let side = d.extrusion_color.as_ref().map(|c| cx.color(c, None));
-        cmds = text3d::draw(d, turn, middle, side, fonts, cmds);
+        cmds = text3d::draw(d, turn_matrix(turn, (w, h)), middle, side, fonts, cmds);
     }
     if whole {
         if let Some(r) = text3d::reflection(tb) {
@@ -2029,9 +2134,10 @@ fn draw_shape_text(
 }
 
 /// Caret geometry of a slide shape's text laid out in a `w × h` box (local
-/// points, origin at the box's top-left corner, before rotation; turned text in the
-/// `h × w` box turned by [`TextGeometry::turn`](crate::TextGeometry) about the centre) — exactly as
+/// points, origin at the box's top-left corner, before rotation) — exactly as
 /// [`render_slide`] draws it (§21.1.2 text body, inherited styles and body properties).
+/// Turned text ([`text_turn`]) is measured in the box turned with it, `h` wide and `w` high;
+/// the box itself lies in the shape as [`text_pose`] says.
 pub fn shape_text_geometry(
     pres: &Presentation,
     slide: usize,
@@ -2048,7 +2154,12 @@ pub fn shape_text_geometry(
     let mut warnings = Vec::new();
     let geom = evaluate_pt(props.geometry.as_ref(), w, h, &mut warnings);
     let bp = effective_body(&ch);
-    let turn = Turn::of(bp.vert.as_deref());
+    let pose = text_pose(
+        &bp,
+        text_rotation(crate::inherit::effective_xfrm(&ch).as_ref()),
+    );
+    let rect = pose.rect(geom.text_rect, (w, h));
+    let (rect, bp) = turned_body(&bp, rect, pose.size((w, h)));
     let stack = TextStyleStack::new(pres, level, &ch);
     let clr_map = clr_map_of(pres, level);
     let env = TextEnv {
@@ -2058,19 +2169,18 @@ pub fn shape_text_geometry(
             clr_map: &clr_map,
             ph_clr: None,
         },
-        slide_number: slide + 1,
+        slide_number: slide + pres.first_slide_number(),
         // Geometry only: link colours do not move the text.
         part: "",
         rels: &[],
         followed: &[],
-        upright: false,
+        stacked: false,
+        east: false,
         whole: false,
     };
-    let (bp, rect) = (turn.body(&bp), turn.rect(geom.text_rect));
-    let mut g = crate::text_layout::text_geometry(tb, &bp, &stack, rect, &env, fonts);
-    turn.shift(&mut g, w, h);
-    g.turn = turn.degrees();
-    Some(g)
+    Some(crate::text_layout::text_geometry(
+        tb, &bp, &stack, rect, &env, fonts,
+    ))
 }
 
 /// Text style layers of table cells: presentation defaults and the master's
@@ -2128,6 +2238,18 @@ fn wrap_transform(aff: Aff, cmds: Vec<Command>, out: &mut Vec<Command>) {
     out.push(Command::PopTransform);
 }
 
+/// The chart of a chart part, with the lines its style part gives it.
+fn chart_of(pres: &Presentation, part: &str) -> Option<bo_model::sheet::Chart> {
+    let rels = || {
+        let name = bo_opc::rels_part_name(part);
+        let data = pres.part_data(&name);
+        data.and_then(|d| bo_opc::parse_relationships(d, &name).ok())
+            .unwrap_or_default()
+    };
+    let get = |n: &str| pres.part_data(n);
+    bo_xlsx::chart_write::parse_styled_chart(pres.part_data(part)?, part, rels, get)
+}
+
 fn draw_frame(
     cx: &Ctx<'_>,
     f: &GraphicFrame,
@@ -2149,10 +2271,7 @@ fn draw_frame(
         {
             let chart = bo_drawingml::chart::chart_rel_id(gd)
                 .and_then(|rid| cx.image_part(rid))
-                .and_then(|part| {
-                    let data = cx.pres.part_data(&part)?;
-                    bo_xlsx::chart_write::parse_chart_part(data, &part)
-                });
+                .and_then(|part| chart_of(cx.pres, &part));
             if let Some(chart) = chart {
                 let mask = match &cx.opts.element_mask {
                     Some((id, ElementMask::ChartPoints(pts))) if *id == f.nv.id => Some(pts),
@@ -2329,7 +2448,8 @@ fn draw_chart_frame(
         part: cx.part,
         rels: cx.rels,
         followed: &cx.opts.followed,
-        upright: false,
+        stacked: false,
+        east: false,
         whole: false,
     };
     let stack = TextStyleStack::default();
@@ -2409,12 +2529,23 @@ fn draw_chart_frame(
                     props: RunProps {
                         sz: Some((size * 100.0) as i32),
                         b: bo_sheet::chart::is_bold_title(chart, text, align, size).then_some(true),
-                        latin: latin.clone(),
+                        latin: if bo_sheet::chart::is_plain_title(chart, text, align, size) {
+                            Some(bo_model::slide::TextFont {
+                                typeface: bo_sheet::chart::PLAIN_FACE.into(),
+                                ..Default::default()
+                            })
+                        } else {
+                            latin.clone()
+                        },
                         fill: Some(Fill::Solid(Color::srgb(
                             (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b),
                         ))),
                         line: line.clone(),
                         extra: shadow.iter().cloned().collect(),
+                        attrs: {
+                            let kern = bo_sheet::chart::is_kerned(chart, size);
+                            vec![("kern".into(), if kern { "1200" } else { "0" }.into())]
+                        },
                         ..RunProps::default()
                     },
                     text: text.to_owned(),
@@ -2555,11 +2686,12 @@ pub fn notes_text(
             clr_map,
             ph_clr: None,
         },
-        slide_number: slide + 1,
+        slide_number: slide + pres.first_slide_number(),
         part: &notes.info.part_name,
         rels: &notes.info.rels,
         followed: &[],
-        upright: false,
+        stacked: false,
+        east: false,
         whole: false,
     };
     let rect = [0.0, 0.0, width.max(1.0), 1.0e7];

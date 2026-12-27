@@ -15,7 +15,7 @@ import {
   type RibbonItem,
   type RibbonTab,
 } from '@blueoffice/ui';
-import { Combine, PenTool } from 'lucide-react';
+import { ChevronDown, Combine, PenTool } from 'lucide-react';
 import { Flyout } from './flyout';
 import { ChangeShapeTiles } from './ribbonTabs';
 import styles from './shapeFormat.module.css';
@@ -180,12 +180,14 @@ export function shapeFormatTab<S extends ShapeToolState>({
       {
         id: 'shapeOutline',
         label: t('slideEditor.shapeTools.group'),
+        smallColumns: true,
         items: [
-          ...(shapes ? [shapes] : []),
+          ...(shapes ? [{ ...shapes, size: 'large' as const }] : []),
           {
             id: 'shape.editShape',
             label: t('slideEditor.shapeTools.editShape'),
             onSelect: none,
+            size: 'small',
             enabled: editEntries.some((e) => e.enabled),
             render: (
               <Popover
@@ -193,6 +195,7 @@ export function shapeFormatTab<S extends ShapeToolState>({
                   <span className={styles.trigger}>
                     <PenTool size={18} aria-hidden="true" />
                     <span>{t('slideEditor.shapeTools.editShape')}</span>
+                    <ChevronDown size={12} aria-hidden="true" />
                   </span>
                 }
                 label={t('slideEditor.shapeTools.editShape')}
@@ -225,9 +228,19 @@ export function shapeFormatTab<S extends ShapeToolState>({
             ),
           },
           {
+            id: 'insert.textBox',
+            label: t('slideEditor.textBox'),
+            iconName: 'insert.textBox',
+            size: 'small',
+            labelled: true,
+            enabled: enabled('insert.textBox'),
+            onSelect: () => exec('insert.textBox'),
+          },
+          {
             id: 'shape.mergeShapes',
             label: t('slideEditor.shapeTools.mergeShapes'),
             onSelect: none,
+            size: 'small',
             enabled: anyMerge,
             render: (
               <Popover
@@ -235,6 +248,7 @@ export function shapeFormatTab<S extends ShapeToolState>({
                   <span className={styles.trigger}>
                     <Combine size={18} aria-hidden="true" />
                     <span>{t('slideEditor.shapeTools.mergeShapes')}</span>
+                    <ChevronDown size={12} aria-hidden="true" />
                   </span>
                 }
                 label={t('slideEditor.shapeTools.mergeShapes')}

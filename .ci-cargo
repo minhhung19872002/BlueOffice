@@ -1,3 +1,1 @@
-web: lint
-web: typecheck
-web: --no-bail --filter @blueoffice/slide-editor --filter @blueoffice/ui --filter @blueoffice/i18n --filter @blueoffice/editor --filter @blueoffice/platform --filter @blueoffice/hosted --filter @blueoffice/script test
+windows: clippy --workspace --all-targets --keep-going -- -D warnings

@@ -29,6 +29,7 @@ pub fn new_deck_in(title: &str, lang: &str) -> crate::Result<Vec<u8>> {
             ..SlideSpec::default()
         }],
         title: Some(title.to_owned()).filter(|t| !t.is_empty()),
+        ..DeckSpec::default()
     };
     let mut bytes =
         bo_pptx::build::build_pptx(&spec).map_err(|e| crate::EngineError::Format(e.to_string()))?;
@@ -37,6 +38,7 @@ pub fn new_deck_in(title: &str, lang: &str) -> crate::Result<Vec<u8>> {
     }
     let mut pres = bo_pptx::read_pptx(&bytes)?;
     title_layout_style(&mut pres);
+    super::standard_layouts::complete(&mut pres);
     // The title slide gets the placeholders of its layout.
     if let Some(first) = pres.slides.first().cloned() {
         let mut slide = build::slide_from_layout(&pres, first.layout);
@@ -144,6 +146,24 @@ mod tests {
         let o = super::super::outline::slide_outline(s);
         assert!(o.has_title && o.has_body);
         assert_eq!(o.title, "");
+        // Eleven layouts in the order of the gallery, each with date, footer and number.
+        let kinds: Vec<_> = p.masters[0]
+            .layouts
+            .iter()
+            .map(|r| p.layouts[r.layout].kind.clone().unwrap_or_default())
+            .collect();
+        assert_eq!(kinds.len(), 11);
+        assert_eq!(kinds[..4], ["title", "obj", "secHead", "twoObj"]);
+        assert_eq!(kinds[6], "blank");
+        let feet = |shapes: &[ShapeNode]| {
+            ["dt", "ftr", "sldNum"]
+                .iter()
+                .all(|k| super::super::master::has_ph(shapes, &[k]))
+        };
+        assert!(feet(&p.masters[0].data.shapes));
+        assert!(p.layouts.iter().all(|l| feet(&l.data.shapes)));
+        // The slide itself shows none until they are asked for.
+        assert!(!feet(&s.data.shapes));
         // It opens and renders like any deck.
         let mut e = crate::Engine::with_bundled_fonts();
         e.open(&bytes, "album.pptx").expect("open");

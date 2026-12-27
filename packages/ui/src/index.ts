@@ -242,6 +242,7 @@ export {
 export {
   CONTEXT_MENUS,
   DOC_MENUS,
+  DOC_SUBMENUS,
   SHEET_MENUS,
   SLIDE_MENUS,
   registryMenuLookup,
@@ -296,6 +297,7 @@ export {
   TONE_PRESETS,
   LUM_PRESETS,
   RECOLOR_PRESETS,
+  RECOLOR_RESET,
   SATURATION_PRESETS,
   SHARPNESS_PRESETS,
   TRANSPARENCY_PRESETS,
@@ -418,6 +420,7 @@ export {
   type BackstageProps,
   type BackstageSection,
 } from './Backstage';
+export { BackstageBlank, BackstageColumns, BackstageTiles } from './BackstageTiles';
 export {
   loadPinned,
   pinnedKey,
@@ -442,3 +445,4 @@ export const TitleBar = stableMemo(TitleBarView);
 export const QuickAccessBar = stableMemo(QuickAccessBarView);
 export * from './color';
 export { PRESET_SHAPES, SHAPE_GROUPS, shapeIconPath } from './shapeCatalog';
+export { darkRecolor, lightRecolor, themeRecolors, type RecolorTint } from './pictureRecolor';

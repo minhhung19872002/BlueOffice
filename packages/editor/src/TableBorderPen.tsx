@@ -1,9 +1,8 @@
 import { useTranslation } from '@blueoffice/i18n';
-import type { TableEdit } from '@blueoffice/platform';
-import { Popover } from '@blueoffice/ui';
+import { Popover, THEME_SLOTS, wordColor } from '@blueoffice/ui';
 import { ChevronDown, Pen } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { ColorPalette, cssColor } from './DocColorPalette';
+import { ColorPalette, colorTextName, cssColor, useThemeColors } from './DocColorPalette';
 import styles from './Editor.module.css';
 
 /** The pen table borders are drawn with (§17.18.2 ST_Border, eighths of a point, RRGGBB). */
@@ -14,27 +13,8 @@ export interface TablePen {
 }
 export const DEFAULT_TABLE_PEN: TablePen = { style: 'single', size: 4, color: null };
 
-/** Border Styles ▾: ready-made pens. */
-export const PEN_PRESETS: TablePen[] = [null, '2F6DB5', '3F8F5B', 'C8641B'].flatMap((color) =>
-  [4, 12, 18].map((size) => ({ style: 'single', size, color })),
-);
-
 const PEN_STYLES = ['single', 'double', 'dotted', 'dashed', 'thick', 'thinThickSmallGap', 'wave'];
 const PEN_SIZES = [2, 4, 6, 8, 12, 18, 24, 36, 48];
-type Preset = Extract<TableEdit, { kind: 'borders' }>['preset'];
-export const PRESETS: Preset[] = [
-  'bottom',
-  'top',
-  'left',
-  'right',
-  'none',
-  'all',
-  'outside',
-  'inside',
-  'insideH',
-  'insideV',
-];
-
 /** A border `size` eighths of a point thick, drawn in its style (§17.18.2 ST_Border). */
 export function BorderSample({
   style,
@@ -132,6 +112,13 @@ function LineList({
   );
 }
 
+/** A line weight as word processors write it: ¼, ½, 1½. */
+export function pointsText(points: number): string {
+  const whole = Math.floor(points);
+  const part = { 0.25: '¼', 0.5: '½', 0.75: '¾' }[points - whole];
+  return part ? `${whole || ''}${part}` : String(points);
+}
+
 /** Table Design › Borders: line style, weight and pen colour. */
 export function TablePenControls({
   pen,
@@ -164,7 +151,7 @@ export function TablePenControls({
         disabled={disabled}
         value={String(pen.size)}
         lines={PEN_SIZES.map((size) => {
-          const name = `${t('docRibbon.table.points', { n: size / 8 })}`;
+          const name = `${t('docRibbon.table.points', { n: pointsText(size / 8) })}`;
           return { id: String(size), name, caption: name, style: 'single', size };
         })}
         onPick={(size) => onChange({ ...pen, size: Number(size) })}
@@ -198,6 +185,61 @@ export function TablePenControls({
           />
         )}
       </Popover>
+    </div>
+  );
+}
+
+/** Lines of the ready-made pens: a row of Border Styles each. */
+const PRESET_LINES: [style: string, size: number][] = [
+  ['single', 4],
+  ['single', 12],
+  ['single', 18],
+  ['double', 4],
+];
+
+/** Border Styles ▾: ready-made pens, a column for black and each accent of the theme. */
+export function PenPresets({ onPick }: { onPick: (pen: TablePen) => void }) {
+  const { t } = useTranslation();
+  const theme = useThemeColors();
+  const colors = [
+    null,
+    ...(theme
+      ? THEME_SLOTS.filter((s) => s.startsWith('accent')).map((slot) =>
+          wordColor({ rgb: theme[slot], slot }),
+        )
+      : []),
+  ];
+  return (
+    <div
+      className={styles.penPresets}
+      role="menu"
+      aria-label={t('docRibbon.table.borderStyles')}
+      style={{ gridTemplateColumns: `repeat(${colors.length}, 44px)` }}
+    >
+      {PRESET_LINES.flatMap(([style, size]) =>
+        colors.map((color) => {
+          const name = [
+            t(`paragraphBordersDialog.styles.${style}`),
+            t('docRibbon.table.points', { n: pointsText(size / 8) }),
+            color ? colorTextName(color, t) : t('colorPicker.automatic'),
+          ].join(', ');
+          return (
+            <button
+              key={`${style}${size}${color ?? ''}`}
+              type="button"
+              role="menuitem"
+              data-choice={`${style}:${size}:${color ?? 'auto'}`}
+              aria-label={name}
+              title={name}
+              style={{ color: cssColor(color, 'inherit') }}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => onPick({ style, size, color })}
+            >
+              <BorderSample style={style} size={size} width={32} />
+            </button>
+          );
+        }),
+      )}
     </div>
   );
 }

@@ -123,6 +123,10 @@ pub enum TableCommand {
         index: usize,
         /// Points to the right or down.
         by: f64,
+        /// The left or upper border of the table instead (`index` 0): the first column or row
+        /// takes what is dragged, the others stay where they are.
+        #[serde(default)]
+        outer: bool,
     },
     /// Column `index` just as wide as its text needs.
     TableFitColumn {
@@ -717,6 +721,19 @@ pub(super) fn fit_rows(tx: &mut Tx<'_>, slide: usize, id: u32, fonts: &mut FontM
     })
 }
 
+/// Moves the frame of a table (§19.3.1.21 graphicFrame, §19.3.1.53 xfrm).
+fn shift_table(tx: &mut Tx<'_>, slide: usize, id: u32, (dx, dy): (i64, i64)) -> R<()> {
+    let placed = place_slide(tx.pres, slide);
+    let p = find(&placed, id).ok_or(EditError::Refused("noTable"))?;
+    let mut n = super::node_clone(tx.pres, slide, &p.path)?;
+    if let ShapeNode::Frame(f) = &mut n {
+        let (x, y) = f.xfrm.off.unwrap_or_default();
+        f.xfrm.off = Some((x + dx, y + dy));
+        tx.replace_node(slide, &p.path, n)?;
+    }
+    Ok(())
+}
+
 /// Attribute `name` of `tcPr`.
 fn set_attr(p: &mut CellProps, name: &str, v: Option<&str>) {
     p.attrs.retain(|(k, _)| k != name);
@@ -1244,10 +1261,10 @@ fn column_need(tx: &Tx<'_>, slide: usize, t: &Table, c: usize, fonts: &mut FontM
             .as_ref()
             .and_then(|p| p.mar_r)
             .unwrap_or(91_440);
-        if let Some((g, _, _)) =
+        if let Some((g, _, turn)) =
             bo_pptx::table_cell_text_geometry(tx.pres, slide, &wide, r, c, fonts)
         {
-            if g.turn != 0.0 {
+            if turn != 0.0 {
                 need = need.max(g.content_height);
                 continue;
             }
@@ -1405,6 +1422,43 @@ fn change(
                 }
                 true
             })?;
+        }
+        TableCommand::TableMoveLine {
+            column,
+            by,
+            outer: true,
+            ..
+        } => {
+            let by = (by.clamp(-MAX_LEN, MAX_LEN) * EMU_PT).round() as i64;
+            let size = |tx: &Tx<'_>| {
+                table_of(tx.pres, sel.slide, s.id)
+                    .map(|t| table::size(&t))
+                    .ok_or(EditError::Refused("noTable"))
+            };
+            let before = size(tx)?;
+            edit_table(tx, sel, s.id, |t| {
+                if *column {
+                    let Some(c) = t.grid.first_mut() else {
+                        return false;
+                    };
+                    c.w = (c.w - by).max(MIN_COL.min(c.w));
+                } else {
+                    let Some(r) = t.rows.first_mut() else {
+                        return false;
+                    };
+                    r.h = (r.h - by).max(0);
+                }
+                true
+            })?;
+            fit_rows(tx, sel.slide, s.id, fonts)?;
+            let after = size(tx)?;
+            // The far border stays: a narrower column can also make rows higher.
+            let to = if *column {
+                (before.0 - after.0, 0)
+            } else {
+                (0, before.1 - after.1)
+            };
+            shift_table(tx, sel.slide, s.id, to)?;
         }
         TableCommand::TableMoveLine {
             column, index, by, ..

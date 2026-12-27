@@ -24,6 +24,7 @@ import { DocCheckDocumentDialog, statusIssues } from './DocCheckDocument';
 import { VersionsPane } from './versions/VersionsPane';
 import { createI18n, engineErrorText, I18nextProvider, type Language } from '@blueoffice/i18n';
 import type {
+  DocObject,
   CharFormat,
   DocSmartArtInfo,
   EditCommand,
@@ -47,6 +48,8 @@ import type {
   ViewLayoutMode,
 } from '@blueoffice/platform';
 import {
+  CLIP_MIME,
+  ownForm,
   onTextScaleChange,
   textScale,
   BLOCK_STORE_KEY,
@@ -116,6 +119,7 @@ import {
   type RibbonTab,
   type ThemeSetting,
   DOC_MENUS,
+  DOC_SUBMENUS,
   MiniToolbar,
   Popover,
   Icon,
@@ -244,6 +248,7 @@ import { useScriptBindings } from './scriptBindings';
 import { DocController, MATH_UNSUPPORTED, type DrawTool, type EditView } from './controller';
 import {
   arrangeGroup,
+  borderCommands,
   designTab,
   layoutTab,
   pictureTabGroups,
@@ -278,6 +283,9 @@ import {
   tableLayoutTab,
 } from './docContextTabs';
 import contextStyles from './ContextTabs.module.css';
+import { EquationOptionsDialog } from './EquationOptionsDialog';
+import { EquationFrame } from './EquationFrame';
+import { canSaveEquation, equationTab } from './EquationTab';
 import { EquationMenuPanel, SymbolMenuPanel } from './InsertMenus';
 import {
   MoreColors,
@@ -291,6 +299,18 @@ import { goToPlace } from './goTo';
 import { focusBack } from './focusBack';
 import { DEFAULT_TABLE_PEN, type TablePen } from './TableBorderPen';
 import { TabsDialog } from './TabsDialog';
+import { DrawGridDialog } from './DrawGridDialog';
+import {
+  alignMove,
+  alignsTo,
+  areaOf,
+  around,
+  canDistribute,
+  distributeMoves,
+  keepGrid,
+  SNAP_PX,
+  snapBox,
+} from './objectAlign';
 import { ScreenClipDialog } from './ScreenClipDialog';
 import { SortTextDialog } from './SortTextDialog';
 import { FindRecipientDialog } from './FindRecipientDialog';
@@ -321,7 +341,7 @@ import { TextEffectsMenu } from './TextEffectsMenu';
 import { UnderlineMenu } from './UnderlineMenu';
 import { ZoomDialog } from './ZoomDialog';
 import { ParagraphDialog } from './ParagraphDialog';
-import { ParagraphBordersMenu } from './ParagraphBorders';
+import { cellBorder, paragraphBorder, ParagraphBordersMenu } from './ParagraphBorders';
 import styles from './Editor.module.css';
 import { SymbolPanel } from './SymbolPanel';
 import { IconPanel } from './IconPanel';
@@ -457,7 +477,7 @@ import { PageSetupDialog } from './PageSetupDialog';
 import { InsertTableDialog, TablePropertiesDialog } from './TableDialogs';
 import { isReferenceDialog, ReferenceDialog } from './ReferenceDialogs';
 import { CitationDialog, isCitationDialog, errorKey as citeErrorKey } from './CitationDialogs';
-import { Rulers, type PageBox } from './Ruler';
+import { pageBoxIn, Rulers, type PageBox } from './Ruler';
 import { NavigationPane } from './NavigationPane';
 import { XmlMappingPane } from './XmlMappingPane';
 import { OutlineView } from './OutlineView';
@@ -600,14 +620,28 @@ interface DocContextEvent {
 }
 
 /** What the selection is in, for its context menu. */
+/** Menus with the synonyms of the word at the caret. */
+const TEXT_MENUS = new Set<DocMenuContext>(['text', 'list', 'field', 'note', 'table']);
+
 function docMenuContext(s: EditorState): DocMenuContext {
   const f = s.edit?.format;
-  if (f?.pictureTools || f?.picture) return 'picture';
-  if (f?.smartArt) return 'shape';
-  if (f?.table) return 'table';
   const story = s.edit?.story?.kind;
+  if (s.edit?.math || s.edit?.equation) return 'equation';
+  if (f?.pictureTools) return 'picture';
+  if (
+    f?.smartArt ||
+    f?.chart ||
+    f?.ole ||
+    ((f?.shapeTools || f?.groupTools) && story !== 'textBox')
+  )
+    return 'shape';
+  // `picture` is the place of any floating object, so the shapes come first.
+  if (f?.picture) return 'picture';
+  if (f?.table) return f.table.multiCell ? 'cells' : 'table';
   if (story === 'header' || story === 'footer') return 'header';
-  return 'text';
+  if (story === 'footnote' || story === 'endnote') return 'note';
+  if (f?.reference) return 'field';
+  return f?.numbering ? 'list' : 'text';
 }
 
 let painterClickAt = 0;
@@ -797,7 +831,7 @@ function EditorInner({
   const thesMenu = useThesaurusMenu(platform.thesaurus);
   const controller = useRef<DocController | null>(null);
   const spellSchedule = useRef<SpellSchedule | null>(null);
-  // Runs the `insert.equation` command (set once the registry exists): a double click or Enter
+  // Runs the `equation.dialog` command (set once the registry exists): a double click or Enter
   // on a selected equation edits it in the equation dialog.
   const equationDialog = useRef<() => void>(() => {});
   // Stop recording waits for keys typed just before it (queued in the controller).
@@ -1007,21 +1041,9 @@ function EditorInner({
     boxFrame.current = requestAnimationFrame(() => {
       const s = store.getState();
       const page = s.edit?.caret?.page ?? s.edit?.rects[0]?.page ?? s.page;
-      const r = view.current?.pageRect(page);
-      const w = workspace.current?.getBoundingClientRect();
-      if (!r || !w) return setPageBox(null);
-      setPageBox((old) => {
-        const k = view.current?.pxPerPoint ?? 1;
-        const n = { x: r.left - w.left, y: r.top - w.top, w: r.width, h: r.height, k };
-        return old &&
-          old.x === n.x &&
-          old.y === n.y &&
-          old.w === n.w &&
-          old.h === n.h &&
-          old.k === k
-          ? old
-          : n;
-      });
+      const v = (activePane.current === 1 && splitView.current) || view.current;
+      const n = v && workspace.current ? pageBoxIn(workspace.current, v, page) : null;
+      setPageBox((old) => (JSON.stringify(old) === JSON.stringify(n) ? old : n));
     });
   }, [store]);
 
@@ -1126,9 +1148,14 @@ function EditorInner({
     [platform, store, t, onDocumentOpened, slots, offerCopies],
   );
 
-  /** Show `file` in this window; the changes of the open document are already settled. */
+  /** Show `file` in this window; the changes of the open document are already settled. True when it is open. */
   const openHere = useCallback(
-    async (file: OpenedFile, doc?: StoredDocument, password?: string, editTemplate = false) => {
+    async (
+      file: OpenedFile,
+      doc?: StoredDocument,
+      password?: string,
+      editTemplate = false,
+    ): Promise<boolean> => {
       store.setState({ status: { kind: 'busy', key: 'status.loading' } });
       try {
         const { info, plan } = await slots.during(async () => {
@@ -1174,6 +1201,7 @@ function EditorInner({
             path: file.path,
             openedAt: Date.now(),
           });
+        return true;
       } catch (e) {
         // Encrypted file ([MS-OFFCRYPTO]): ask for the password and retry.
         const msg = e instanceof Error ? e.message : String(e);
@@ -1182,9 +1210,10 @@ function EditorInner({
             status: { kind: 'idle' },
             passwordPrompt: { file, doc: doc ?? null, wrong: msg.includes(WRONG_PASSWORD) },
           });
-          return;
+          return false;
         }
         fail('errors.open', e);
+        return false;
       }
     },
     [platform, store, fail, loaded, slots],
@@ -1202,9 +1231,8 @@ function EditorInner({
   // Asks about unsaved changes before another document takes the place of this one.
   const mayLeave = useRef<() => Promise<boolean>>(() => Promise.resolve(true));
   const openFile = useCallback(
-    async (...args: Parameters<typeof openHere>) => {
-      if (await mayLeave.current()) await openHere(...args);
-    },
+    async (...args: Parameters<typeof openHere>) =>
+      (await mayLeave.current()) && (await openHere(...args)),
     [openHere],
   );
 
@@ -1296,8 +1324,9 @@ function EditorInner({
       activePane.current = pane;
       const v = pane === 1 ? splitView.current : view.current;
       if (v) store.setState({ zoom: v.zoom });
+      measure();
     },
-    [store],
+    [store, measure],
   );
   const activeView = useCallback(
     () => (activePane.current === 1 && splitView.current) || view.current,
@@ -1447,9 +1476,9 @@ function EditorInner({
       scrollToStart: () => activeView()?.scrollToStart(),
       screenStep: (down) => activeView()?.screenStep(down) ?? null,
       scrollToY: (top) => activeView()?.scrollToY(top),
-      setObjectHandles: (frame, sizes, turn) => {
-        v.setObjectHandles(frame, sizes, turn);
-        splitView.current?.setObjectHandles(frame, sizes, turn);
+      setObjectHandles: (frame, sizes, turn, guides) => {
+        v.setObjectHandles(frame, sizes, turn, guides);
+        splitView.current?.setObjectHandles(frame, sizes, turn, guides);
       },
       setAccessibleSelection: (focus, edited) => v.setAccessibleCaret(focus, edited),
     };
@@ -1521,6 +1550,17 @@ function EditorInner({
     );
     controller.current.onEquationDialog = () => equationDialog.current();
     controller.current.picked = () => store.getState().pickedObjects;
+    controller.current.snap = (page, box) => {
+      const s = store.getState();
+      const size = s.doc?.pages[page] ?? { width: Infinity, height: Infinity };
+      const section = s.edit?.format.section;
+      return snapBox(box, SNAP_PX / (view.current?.pxPerPoint ?? 1), {
+        page: areaOf('page', size, section),
+        margin: areaOf('margin', size, section),
+        settings: s.drawGrid,
+        gridShown: s.gridlines,
+      });
+    };
     // Select Objects: what the frame holds, or the object that was clicked.
     controller.current.onSelectArea = (area, add) =>
       void (async () => {
@@ -1698,7 +1738,6 @@ function EditorInner({
     const info = store.getState().doc;
     if (!splitOn || !host || !main || !info) return;
     const base = { ...paneOptions.current };
-    delete base.onViewport;
     const second = new DocumentView(host, platform.engine, {
       ...base,
       onPageChange: (page) => {
@@ -1731,6 +1770,34 @@ function EditorInner({
       store.setState({ zoom: main.zoom });
     };
   }, [splitOn, platform, store, activatePane]);
+  // View › Gridlines: from the margins of the caret's section, or from a point of the page.
+  const gridSection = state.edit?.format.section;
+  const [gridTop, gridRight, gridBottom, gridLeft] = gridSection
+    ? [
+        gridSection.marginTop,
+        gridSection.marginRight,
+        gridSection.marginBottom,
+        gridSection.marginLeft,
+      ].map((v) => v / 20)
+    : [72, 72, 72, 72];
+  useEffect(() => {
+    const g = state.drawGrid;
+    for (const v of drawViews())
+      v.setGridlines(state.gridlines, {
+        dx: g.dx * Math.max(1, g.everyX),
+        dy: g.dy * Math.max(1, g.everyY),
+        inset: g.fromMargins ? [gridTop!, gridRight!, gridBottom!, gridLeft!] : [g.y, 0, 0, g.x],
+      });
+  }, [
+    drawViews,
+    splitOn,
+    state.gridlines,
+    state.drawGrid,
+    gridTop,
+    gridRight,
+    gridBottom,
+    gridLeft,
+  ]);
   // The panes changed size without a window resize: lay the pages out again.
   useEffect(() => {
     window.dispatchEvent(new Event('resize'));
@@ -2732,12 +2799,11 @@ function EditorInner({
         const all = await Promise.resolve(clip.read?.()).catch(() => undefined);
         const text = all?.text ?? (await clip.readText().catch(() => ''));
         const html = all?.html ?? (await clip.readHtml?.().catch(() => '')) ?? '';
-        const last = controller.current?.lastClip;
-        const own = last && (!text || last.text === text) ? last : null;
+        const own = controller.current?.ownClip(text, html);
         setPasteClip({
           text: text || own?.text || '',
           html: html || own?.html || '',
-          internal: own?.internal ?? '',
+          internal: own?.internal ?? (all && ownForm(all, CLIP_MIME.doc)) ?? '',
           png: own?.png ?? (all?.image ? toBase64(all.image) : undefined),
         });
         store.setState({ dialog: 'pasteSpecial' });
@@ -3046,6 +3112,32 @@ function EditorInner({
         if (res && !res.error) store.setState({ tableGrid: on });
         view.current?.focus();
       },
+    });
+    // Borders › Horizontal Line: a rule paragraph, as the HTML `hr` becomes: a paragraph of its
+    // own with a bottom border; typing goes on below it.
+    r.register({
+      id: 'format.horizontalLine',
+      isEnabled: hasDoc,
+      run: async () => {
+        const steps: EditCommand[] = [
+          { cmd: 'splitParagraph' },
+          { cmd: 'formatParagraph', format: { kind: 'borders', preset: 'bottom' } },
+          { cmd: 'splitParagraph' },
+          { cmd: 'formatParagraph', format: { kind: 'borders', preset: 'none' } },
+        ];
+        await controller.current?.atomic(async (s) => {
+          const depth = (await s.run({ cmd: 'historyLen' }))?.count ?? null;
+          for (const c of steps) await s.run(c);
+          if (depth !== null) await s.run({ cmd: 'mergeHistory', since: depth });
+        });
+        view.current?.focus();
+      },
+    });
+    r.register({
+      id: 'format.bordersDialog',
+      isEnabled: hasDoc,
+      run: (s) =>
+        store.setState({ dialog: s.edit?.format.table ? 'tableBorders' : 'paragraphBorders' }),
     });
     r.register({
       id: 'table.bordersDialog',
@@ -3426,6 +3518,37 @@ function EditorInner({
       id: 'insert.equation',
       shortcut: 'Alt+=',
       isEnabled: hasDoc,
+      // An empty place in the text to type in; where equations are not edited in place (headers,
+      // notes, text boxes) the equation dialog.
+      run: async () => {
+        const leaving = !!store.getState().edit?.math;
+        const r = await focusBack(
+          controller.current?.run({
+            cmd: 'mathNew',
+            prompt: i18nInstance.t('equation.prompt'),
+          }) ?? Promise.resolve(null),
+          () => view.current?.focus(),
+        );
+        if (r && !r.error && !r.math && !leaving) store.setState({ dialog: 'equation' });
+      },
+    });
+    // The equation as a building block of the Equations gallery (§17.18.15 `eq`).
+    r.register({
+      id: 'equation.save',
+      isEnabled: (s) => hasDoc(s) && canSaveEquation(s.edit),
+      run: async () => {
+        if (store.getState().edit?.math) await controller.current?.run({ cmd: 'mathSelect' });
+        store.setState({ dialog: 'saveEquation' });
+      },
+    });
+    r.register({
+      id: 'equation.options',
+      isEnabled: hasDoc,
+      run: () => store.setState({ dialog: 'equationOptions' }),
+    });
+    r.register({
+      id: 'equation.dialog',
+      isEnabled: hasDoc,
       run: () => store.setState({ dialog: 'equation' }),
     });
     r.register({
@@ -3437,6 +3560,31 @@ function EditorInner({
       id: 'equation.professional',
       isEnabled: (s) => hasDoc(s) && !!s.edit?.equation?.isLinear,
       run: () => run({ cmd: 'equationFormat', linear: false }),
+    });
+    // The same for every equation of the document (CORE-MATH-011).
+    for (const [id, linear] of [
+      ['equation.linearAll', true],
+      ['equation.professionalAll', false],
+    ] as const)
+      r.register({
+        id,
+        isEnabled: (s) => hasDoc(s) && !!s.edit?.equation,
+        run: () => run({ cmd: 'equationFormat', linear, all: true }),
+      });
+    // The linear form that is typed and written; ordinary text in the equation.
+    for (const [id, on] of [
+      ['equation.unicode', false],
+      ['equation.latex', true],
+    ] as const)
+      r.register({
+        id,
+        isEnabled: (s) => hasDoc(s) && !!s.edit?.equation,
+        run: () => run({ cmd: 'mathLatex', on }),
+      });
+    r.register({
+      id: 'equation.text',
+      isEnabled: (s) => hasDoc(s) && !!s.edit?.math,
+      run: (s) => run({ cmd: 'mathText', on: !s.edit?.math?.text }),
     });
     // Put the caret into the equation to edit it in place (CORE-MATH-010).
     r.register({
@@ -3491,11 +3639,28 @@ function EditorInner({
       isEnabled: hasDoc,
       isChecked: (s) => s.gridlines,
       run: (s) => {
-        const on = !s.gridlines;
-        view.current?.setGridlines(on);
-        splitView.current?.setGridlines(on);
-        store.setState({ gridlines: on });
+        // The grid or the guides, as the menu of the desktop has it.
+        const gridlines = !s.gridlines;
+        store.setState({
+          gridlines,
+          drawGrid: gridlines ? { ...s.drawGrid, guides: false } : s.drawGrid,
+        });
       },
+    });
+    r.register({
+      id: 'view.alignmentGuides',
+      isEnabled: hasDoc,
+      isChecked: (s) => s.drawGrid.guides,
+      run: (s) => {
+        const drawGrid = { ...s.drawGrid, guides: !s.drawGrid.guides };
+        keepGrid(drawGrid);
+        store.setState({ drawGrid, gridlines: s.gridlines && !drawGrid.guides });
+      },
+    });
+    r.register({
+      id: 'view.gridSettings',
+      isEnabled: hasDoc,
+      run: () => store.setState({ dialog: 'drawGrid' }),
     });
     r.register({
       id: 'view.zoomDialog',
@@ -4090,7 +4255,8 @@ function EditorInner({
         // The copy: the current state saved, opened as a new untitled document, then rewritten.
         const bytes = await platform.engine.saveDocx();
         const name = translatedName(store.getState().doc?.name ?? 'document.docx', to);
-        await openFile({ bytes, name });
+        // Kept open (Cancel, or the copy failed): the original is not rewritten.
+        if (!(await openFile({ bytes, name }))) return;
         await controller.current?.run({ cmd: 'translationApply', segments });
         return i18nInstance.t('translate.done.document', { name, count: segments.length });
       },
@@ -4806,6 +4972,17 @@ function EditorInner({
       isEnabled: (s) => hasDoc(s) && !!f(s)?.drawing?.floating,
       run: () => store.setState({ pointEdit: 'wrap' }),
     });
+    // Right-click › Edit Text: a shape that has no text yet gets an empty body first.
+    r.register({
+      id: 'shape.editText',
+      isEnabled: (s) => hasDoc(s) && !!f(s)?.shapeTools && !!s.edit?.drawing,
+      run: async (s) => {
+        const d = s.edit?.drawing;
+        if (!d) return;
+        if (!d.textBox) await run({ cmd: 'shapeAddText' });
+        await run({ cmd: 'editTextBox', para: d.para, at: d.at });
+      },
+    });
     r.register({
       id: 'shape.editPoints',
       isEnabled: (s) => hasDoc(s) && !!f(s)?.drawing,
@@ -4832,11 +5009,59 @@ function EditorInner({
         run: () => run({ cmd: 'pictureOrder', order }),
       });
     }
+    /** The page or its margins; `null`: the objects themselves. */
+    const areaFor = (s: EditorState, to: 'page' | 'margin' | 'objects', page: number) => {
+      const size = s.doc?.pages[page];
+      return size && to !== 'objects' ? areaOf(to, size, f(s)?.section) : null;
+    };
+    const arrange = async (
+      objects: readonly DocObject[],
+      by: (frame: NonNullable<DocObject['frame']>) => { dx: number; dy: number },
+    ) => {
+      await controller.current?.moveObjects(
+        objects.flatMap((object) => (object.frame ? [{ object, ...by(object.frame) }] : [])),
+      );
+      view.current?.focus();
+    };
     for (const align of PICTURE_ALIGNS) {
       r.register({
         id: `picture.align.${align}`,
         isEnabled: onFloating,
-        run: () => run({ cmd: 'pictureAlign', align }),
+        run: (s) => {
+          const picked = s.pickedObjects;
+          const to = alignsTo(s.alignTo, picked.length);
+          if (picked.length < 2) return run({ cmd: 'pictureAlign', align, page: to === 'page' });
+          const all = around(picked.flatMap((o) => o.frame ?? []));
+          return arrange(picked, (o) => alignMove(o, align, areaFor(s, to, o.page) ?? all));
+        },
+      });
+    }
+    for (const axis of ['horizontal', 'vertical'] as const) {
+      r.register({
+        id: `picture.distribute.${axis}`,
+        isEnabled: (s) =>
+          onFloating(s) && canDistribute(s.alignTo, Math.max(1, s.pickedObjects.length)),
+        run: async (s) => {
+          let objects = s.pickedObjects;
+          if (objects.length === 0) {
+            const all = (await controller.current?.query({ cmd: 'docObjects' }))?.objects ?? [];
+            objects = all.filter((o) => o.selected && o.floating);
+          }
+          const frames = objects.flatMap((o) => o.frame ?? []);
+          const first = frames[0];
+          if (!first) return;
+          const area = areaFor(s, alignsTo(s.alignTo, objects.length), first.page);
+          const moves = distributeMoves(frames, axis, area ?? undefined);
+          await arrange(objects, (f) => moves[frames.indexOf(f)]!);
+        },
+      });
+    }
+    for (const to of ['page', 'margin', 'objects'] as const) {
+      r.register({
+        id: `picture.alignTo.${to}`,
+        isEnabled: (s) => onFloating(s) && (to !== 'objects' || s.pickedObjects.length > 1),
+        isChecked: (s) => alignsTo(s.alignTo, s.pickedObjects.length) === to,
+        run: () => store.setState({ alignTo: to }),
       });
     }
     // Group: the objects picked in the Selection pane; Ungroup: the group at the selection.
@@ -4918,7 +5143,7 @@ function EditorInner({
   }, [registry]);
   /* eslint-enable react-hooks/refs */
   useEffect(() => {
-    equationDialog.current = () => void registry.execute('insert.equation', store.getState());
+    equationDialog.current = () => void registry.execute('equation.dialog', store.getState());
   }, [registry, store]);
 
   // Keyboard shortcuts (registry); plain typing and caret keys go through the IME textarea.
@@ -5263,6 +5488,17 @@ function EditorInner({
   /** Lay a group out in two rows: the first `top` items on top, the rest below. */
   const twoRows = <T extends object>(top: number, items: T[]) =>
     items.map((it, i) => ({ ...it, row: (i < top ? 1 : 2) as 1 | 2 }));
+  /** In a narrower window the group has three rows: the ids of each, in their order. */
+  const narrowRows = <T extends { id: string }>(rows: [string[], string[], string[]], items: T[]) =>
+    items.map((it) => {
+      const row = rows.findIndex((ids) => ids.includes(it.id));
+      if (row < 0) return it;
+      return {
+        ...it,
+        compactRow: (row + 1) as 1 | 2 | 3,
+        compactOrder: rows[row]?.indexOf(it.id),
+      };
+    });
   /** A custom ribbon control (combobox, colour picker). */
   const custom = (id: string, render: ReactNode) => ({ id, label: id, onSelect: () => {}, render });
   /** A checkable registry command shown in a review markup menu. */
@@ -5450,11 +5686,10 @@ function EditorInner({
   // The loader only dereferences the controller ref when a menu opens, never during render.
   // eslint-disable-next-line react-hooks/refs
   const chartGallery = docGalleryLoader(runCommand);
-  // The table lines, handles and ruler markers of Print Layout (one view of the document).
+  // The table lines, handles and ruler markers of the views with a page (or strip) to edit.
   const framesOn =
     !!state.doc &&
-    state.viewMode === 'print' &&
-    !splitOn &&
+    (state.viewMode === 'print' || state.viewMode === 'web') &&
     !state.drawTool &&
     !state.security?.readOnly;
   const edited = state.edit;
@@ -5609,9 +5844,6 @@ function EditorInner({
       paneOpen: chartFormatOpen,
     },
   });
-  // Equation and embedded object tabs (CORE-UI-008); the object tab comes before the picture
-  // tab its preview also shows, so selecting an object activates it.
-  const objectTabs = docObjectTabs(t, item, docObjectContexts(state.edit));
   /** Quick Parts ▾ of the Insert and the Header & Footer tabs. */
   const quickParts = (iconOnly: boolean) => (
     <BlockGalleryMenu
@@ -5738,6 +5970,13 @@ function EditorInner({
     notify: (key, params) => store.setState({ status: { kind: 'info', key, params } }),
   });
   /** What the Design … View tabs are built from (docRibbonTabs.tsx). */
+  const setListLevel = (level: number | null) =>
+    void runFocus({ cmd: 'formatParagraph', format: { kind: 'listLevel', level } });
+  const listEntries = (ids: string[]) =>
+    ids.map((id) => {
+      const it = item(id, `commands.${id}`, null);
+      return { id, label: it.label, enabled: it.enabled !== false, onSelect: it.onSelect };
+    });
   const docRibbon: DocRibbonContext = {
     t,
     item,
@@ -5781,6 +6020,11 @@ function EditorInner({
   // The callbacks of the context read refs when a command runs, never while rendering.
   /* eslint-disable react-hooks/refs */
   const review = reviewTab(docRibbon);
+  // Equation and embedded object tabs (CORE-UI-008); the object tab comes before the picture
+  // tab its preview also shows, so selecting an object activates it.
+  const objectTabs = docObjectTabs(t, item, docObjectContexts(state.edit), () =>
+    equationTab(docRibbon),
+  );
   const docTabs = {
     design: designTab(docRibbon),
     layout: layoutTab(docRibbon, arrangeGroup(docRibbon, 'arrange', true)),
@@ -6038,74 +6282,98 @@ function EditorInner({
           // character formats, effects, highlight and colour below.
           // Phonetic Guide and Combine Characters (East Asian typography) are in Find a
           // command, as desktop word processors show them only with an East Asian language.
-          items: twoRows(6, [
-            custom(
-              'format.fontFamily',
-              <FontFamilyPicker
-                format={fs}
-                fonts={state.fonts}
-                run={runCommand}
-                disabled={noDoc}
-                onDone={focusDoc}
-              />,
-            ),
-            custom(
-              'format.fontSize',
-              <FontSizeBox format={fs} run={runCommand} disabled={noDoc} onDone={focusDoc} />,
-            ),
-            s('format.growStep', 'commands.format.growStep', <AArrowUp size={SMALL} />),
-            s('format.shrinkStep', 'commands.format.shrinkStep', <AArrowDown size={SMALL} />),
-            s('format.changeCase', 'commands.format.changeCase', <CaseSensitive size={SMALL} />),
-            s('format.clear', 'commands.format.clear', <RemoveFormatting size={SMALL} />),
-            s('format.bold', 'commands.format.bold', <Bold size={SMALL} />),
-            s('format.italic', 'commands.format.italic', <Italic size={SMALL} />),
-            s('format.underline', 'commands.format.underline', <Underline size={SMALL} />),
-            custom(
-              'format.underlineStyles',
-              <UnderlineMenu
-                disabled={noDoc}
-                underlined={!!state.edit?.format?.underline}
-                color={fs?.advanced?.underlineColor}
-                onPick={(format) => void runFocus({ cmd: 'formatText', format })}
-              />,
-            ),
-            s('format.strike', 'commands.format.strike', <Strikethrough size={SMALL} />),
-            s('format.subscript', 'commands.format.subscript', <Subscript size={SMALL} />),
-            s('format.superscript', 'commands.format.superscript', <Superscript size={SMALL} />),
-            custom(
-              'format.textEffects',
-              <TextEffectsMenu
-                disabled={noDoc}
-                onPick={(format) => void runFocus({ cmd: 'formatText', format })}
-              />,
-            ),
-            custom(
-              'format.highlight',
-              <ColorPicker
-                kind="highlight"
-                label={t('commands.format.highlight')}
-                testId="highlight-color"
-                value={fs?.highlight}
-                disabled={noDoc}
-                onPick={(hex) =>
-                  void runFocus({ cmd: 'formatText', format: { kind: 'highlight', hex } })
-                }
-              />,
-            ),
-            custom(
-              'format.color',
-              <ColorPicker
-                kind="color"
-                label={t('commands.format.color')}
-                testId="text-color"
-                value={fs ? textColorOf(fs) : undefined}
-                disabled={noDoc}
-                onPick={(hex) =>
-                  void runFocus({ cmd: 'formatText', format: { kind: 'color', hex } })
-                }
-              />,
-            ),
-          ]),
+          items: narrowRows(
+            [
+              ['format.fontFamily', 'format.fontSize'],
+              [
+                'format.bold',
+                'format.italic',
+                'format.underline',
+                'format.underlineStyles',
+                'format.strike',
+                'format.subscript',
+                'format.superscript',
+                'format.clear',
+              ],
+              [
+                'format.textEffects',
+                'format.highlight',
+                'format.color',
+                'format.changeCase',
+                'format.growStep',
+                'format.shrinkStep',
+              ],
+            ],
+            twoRows(6, [
+              custom(
+                'format.fontFamily',
+                <FontFamilyPicker
+                  format={fs}
+                  fonts={state.fonts}
+                  run={runCommand}
+                  disabled={noDoc}
+                  onDone={focusDoc}
+                />,
+              ),
+              custom(
+                'format.fontSize',
+                <FontSizeBox format={fs} run={runCommand} disabled={noDoc} onDone={focusDoc} />,
+              ),
+              s('format.growStep', 'commands.format.growStep', <AArrowUp size={SMALL} />),
+              s('format.shrinkStep', 'commands.format.shrinkStep', <AArrowDown size={SMALL} />),
+              s('format.changeCase', 'commands.format.changeCase', <CaseSensitive size={SMALL} />),
+              s('format.clear', 'commands.format.clear', <RemoveFormatting size={SMALL} />),
+              s('format.bold', 'commands.format.bold', <Bold size={SMALL} />),
+              s('format.italic', 'commands.format.italic', <Italic size={SMALL} />),
+              s('format.underline', 'commands.format.underline', <Underline size={SMALL} />),
+              custom(
+                'format.underlineStyles',
+                <UnderlineMenu
+                  disabled={noDoc}
+                  underlined={!!state.edit?.format?.underline}
+                  onMore={() => void registry.execute('format.fontDialog', store.getState())}
+                  color={fs?.advanced?.underlineColor}
+                  onPick={(format) => void runFocus({ cmd: 'formatText', format })}
+                />,
+              ),
+              s('format.strike', 'commands.format.strike', <Strikethrough size={SMALL} />),
+              s('format.subscript', 'commands.format.subscript', <Subscript size={SMALL} />),
+              s('format.superscript', 'commands.format.superscript', <Superscript size={SMALL} />),
+              custom(
+                'format.textEffects',
+                <TextEffectsMenu
+                  disabled={noDoc}
+                  onPick={(cmds) => void runSteps(cmds).then(focusDoc)}
+                />,
+              ),
+              custom(
+                'format.highlight',
+                <ColorPicker
+                  kind="highlight"
+                  label={t('commands.format.highlight')}
+                  testId="highlight-color"
+                  value={fs?.highlight}
+                  disabled={noDoc}
+                  onPick={(hex) =>
+                    void runFocus({ cmd: 'formatText', format: { kind: 'highlight', hex } })
+                  }
+                />,
+              ),
+              custom(
+                'format.color',
+                <ColorPicker
+                  kind="color"
+                  label={t('commands.format.color')}
+                  testId="text-color"
+                  value={fs ? textColorOf(fs) : undefined}
+                  disabled={noDoc}
+                  onPick={(hex) =>
+                    void runFocus({ cmd: 'formatText', format: { kind: 'color', hex } })
+                  }
+                />,
+              ),
+            ]),
+          ),
         },
         {
           id: 'paragraph',
@@ -6116,95 +6384,113 @@ function EditorInner({
             onSelect: () => void registry.execute('format.paragraphDialog', store.getState()),
           },
           // Two rows as in word processors: lists and indents on top, alignment below.
-          items: twoRows(9, [
-            s('format.bullets', 'commands.format.bullets', <List size={SMALL} />),
-            // ▾ beside the list buttons: the bullet / numbering libraries.
-            custom(
-              'format.bulletLibrary',
-              <ListLibrary
-                kind="bullet"
-                disabled={noDoc}
-                onPick={(level) => void runFocus({ cmd: 'defineList', levels: [level] })}
-              />,
-            ),
-            s('format.numbering', 'commands.format.numbering', <ListOrdered size={SMALL} />),
-            custom(
-              'format.numberingLibrary',
-              <ListLibrary
-                kind="numbering"
-                disabled={noDoc}
-                onPick={(level) => void runFocus({ cmd: 'defineList', levels: [level] })}
-              />,
-            ),
-            custom(
-              'format.multilevel',
-              <MultilevelMenu
-                disabled={noDoc}
-                entries={(
-                  [
-                    ['format.defineList', 'commands.format.defineList'],
-                    ['format.setNumberingValue', 'commands.format.setNumberingValue'],
-                    ['format.restartNumbering', 'commands.format.restartNumbering'],
-                    ['format.continueNumbering', 'commands.format.continueNumbering'],
-                  ] as const
-                ).map(([id, key]) => {
-                  const it = item(id, key, null);
-                  return { id, label: it.label, enabled: it.enabled, onSelect: it.onSelect };
-                })}
-              />,
-            ),
-            s('format.outdent', 'commands.format.outdent', <ListIndentDecrease size={SMALL} />),
-            s('format.indent', 'commands.format.indent', <ListIndentIncrease size={SMALL} />),
-            s('format.sort', 'commands.format.sort', <ArrowDownAZ size={SMALL} />),
-            s('view.formattingMarks', 'commands.view.formattingMarks', <Pilcrow size={SMALL} />),
-            s('format.alignLeft', 'commands.format.alignLeft', <AlignLeft size={SMALL} />),
-            s('format.alignCenter', 'commands.format.alignCenter', <AlignCenter size={SMALL} />),
-            s('format.alignRight', 'commands.format.alignRight', <AlignRight size={SMALL} />),
-            s('format.justify', 'commands.format.justify', <AlignJustify size={SMALL} />),
-            custom(
-              'format.spacing',
-              <SpacingMenu format={fs} run={runCommand} disabled={noDoc} onDone={focusDoc} />,
-            ),
-            custom(
-              'format.shading',
-              <ColorPicker
-                kind="shading"
-                label={t('commands.format.shading')}
-                testId="paragraph-shading"
-                value={fs ? withTheme(fs.shading, fs.shadingTheme) : undefined}
-                disabled={noDoc}
-                onPick={(hex) =>
-                  void runFocus({ cmd: 'formatParagraph', format: { kind: 'shading', hex } })
-                }
-              />,
-            ),
-            custom(
-              'format.borders',
-              <ParagraphBordersMenu
-                disabled={noDoc}
-                onPick={(format) => void runFocus({ cmd: 'formatParagraph', format })}
-                onBordersDialog={() => store.setState({ dialog: 'paragraphBorders' })}
-                // Horizontal Line: a rule paragraph, as the HTML `hr` becomes (bottom border).
-                onHorizontalLine={() =>
-                  // A paragraph of its own with a bottom border; typing goes on below it.
-                  void (async () => {
-                    const c = controller.current;
-                    await c?.run({ cmd: 'splitParagraph' });
-                    await c?.run({
-                      cmd: 'formatParagraph',
-                      format: { kind: 'borders', preset: 'bottom' },
-                    });
-                    await c?.run({ cmd: 'splitParagraph' });
-                    await c?.run({
-                      cmd: 'formatParagraph',
-                      format: { kind: 'borders', preset: 'none' },
-                    });
-                    focusDoc();
-                  })()
-                }
-              />,
-            ),
-          ]),
+          items: narrowRows(
+            [
+              [
+                'format.bullets',
+                'format.bulletLibrary',
+                'format.numbering',
+                'format.numberingLibrary',
+                'format.multilevel',
+                'format.outdent',
+                'format.indent',
+              ],
+              [
+                'format.alignLeft',
+                'format.alignCenter',
+                'format.alignRight',
+                'format.justify',
+                'format.spacing',
+              ],
+              ['format.shading', 'format.borders', 'format.sort', 'view.formattingMarks'],
+            ],
+            twoRows(9, [
+              s('format.bullets', 'commands.format.bullets', <List size={SMALL} />),
+              // ▾ beside the list buttons: the bullet / numbering libraries.
+              custom(
+                'format.bulletLibrary',
+                <ListLibrary
+                  kind="bullet"
+                  disabled={noDoc}
+                  level={fs?.listLevel}
+                  onLevel={setListLevel}
+                  entries={listEntries(['format.defineList'])}
+                  onPick={(level) => void runFocus({ cmd: 'defineList', levels: [level] })}
+                />,
+              ),
+              s('format.numbering', 'commands.format.numbering', <ListOrdered size={SMALL} />),
+              custom(
+                'format.numberingLibrary',
+                <ListLibrary
+                  kind="numbering"
+                  disabled={noDoc}
+                  level={fs?.listLevel}
+                  onLevel={setListLevel}
+                  entries={listEntries(['format.defineList', 'format.setNumberingValue'])}
+                  onPick={(level) => void runFocus({ cmd: 'defineList', levels: [level] })}
+                />,
+              ),
+              custom(
+                'format.multilevel',
+                <MultilevelMenu
+                  disabled={noDoc}
+                  level={fs?.listLevel}
+                  onLevel={setListLevel}
+                  onPick={(levels) => void runFocus({ cmd: 'defineList', levels })}
+                  entries={listEntries([
+                    'format.defineList',
+                    'format.setNumberingValue',
+                    'format.restartNumbering',
+                    'format.continueNumbering',
+                  ])}
+                />,
+              ),
+              s('format.outdent', 'commands.format.outdent', <ListIndentDecrease size={SMALL} />),
+              s('format.indent', 'commands.format.indent', <ListIndentIncrease size={SMALL} />),
+              s('format.sort', 'commands.format.sort', <ArrowDownAZ size={SMALL} />),
+              s('view.formattingMarks', 'commands.view.formattingMarks', <Pilcrow size={SMALL} />),
+              s('format.alignLeft', 'commands.format.alignLeft', <AlignLeft size={SMALL} />),
+              s('format.alignCenter', 'commands.format.alignCenter', <AlignCenter size={SMALL} />),
+              s('format.alignRight', 'commands.format.alignRight', <AlignRight size={SMALL} />),
+              s('format.justify', 'commands.format.justify', <AlignJustify size={SMALL} />),
+              custom(
+                'format.spacing',
+                <SpacingMenu format={fs} run={runCommand} disabled={noDoc} onDone={focusDoc} />,
+              ),
+              custom(
+                'format.shading',
+                <ColorPicker
+                  kind="shading"
+                  label={t('commands.format.shading')}
+                  testId="paragraph-shading"
+                  value={fs ? withTheme(fs.shading, fs.shadingTheme) : undefined}
+                  disabled={noDoc}
+                  onPick={(hex) =>
+                    void runFocus({ cmd: 'formatParagraph', format: { kind: 'shading', hex } })
+                  }
+                />,
+              ),
+              custom(
+                'format.borders',
+                <ParagraphBordersMenu
+                  disabled={noDoc}
+                  cells={!!fs?.table}
+                  onPick={(choice) => {
+                    if (fs?.table)
+                      void runFocus({
+                        cmd: 'tableEdit',
+                        edit: cellBorder(choice, tablePen.current, fs.table.cellDiagonals),
+                      });
+                    else {
+                      const format = paragraphBorder(choice);
+                      if (format) void runFocus({ cmd: 'formatParagraph', format });
+                    }
+                  }}
+                  commands={borderCommands(item)}
+                />,
+              ),
+            ]),
+          ),
         },
         {
           id: 'styles',
@@ -6248,6 +6534,8 @@ function EditorInner({
           id: 'editing',
           label: t('ribbon.groups.editing'),
           smallColumns: true,
+          // The first to fold in a narrower window: the styles stay longer.
+          collapseFirst: true,
           items: [
             // Find ▾, Replace and Select ▾ with their names, as desktop word processors show them.
             {
@@ -6359,6 +6647,7 @@ function EditorInner({
         },
         {
           id: 'illustrations',
+          keepLarge: true,
           label: t('ribbon.groups.illustrations'),
           items: [
             {
@@ -6408,6 +6697,7 @@ function EditorInner({
         },
         {
           id: 'media',
+          keepLarge: true,
           label: t('ribbon.groups.media'),
           items: [item('insert.onlineVideo', 'commands.insert.onlineVideo', <Film size={ICON} />)],
         },
@@ -6429,6 +6719,7 @@ function EditorInner({
         {
           // Insert › Comments, as word processors offer it beside Review › Comments.
           id: 'insertComments',
+          keepLarge: true,
           label: t('ribbon.groups.comments'),
           items: [
             item('review.newComment', 'docRibbon.comment', <MessageSquarePlus size={ICON} />),
@@ -6444,6 +6735,7 @@ function EditorInner({
           // Text box, then building blocks, WordArt, drop cap; signature line, date, object;
           // fields and controls — small buttons in columns as word processors group them.
           id: 'text',
+          keepLarge: true,
           label: t('ribbon.groups.text'),
           items: [
             {
@@ -6507,6 +6799,7 @@ function EditorInner({
           // Equation ▾ and Symbol ▾ stacked as word processors show them; the equation tools
           // live on the Equation tab that shows while the caret is in an equation.
           id: 'symbols',
+          collapseFirst: true,
           stacked: true,
           label: t('ribbon.groups.symbols'),
           items: [
@@ -6527,6 +6820,22 @@ function EditorInner({
                     })
                   }
                   onNew={() => void registry.execute('insert.equation', store.getState())}
+                  query={queryCommand}
+                  onBlock={(key) => void runFocus({ cmd: 'insertBuildingBlock', key })}
+                  extra={[
+                    {
+                      id: 'equation.dialog',
+                      label: t('commands.equation.dialog'),
+                      enabled: true,
+                      run: () => void registry.execute('equation.dialog', store.getState()),
+                    },
+                    {
+                      id: 'equation.save',
+                      label: t('commands.equation.save'),
+                      enabled: canSaveEquation(state.edit),
+                      run: () => void registry.execute('equation.save', store.getState()),
+                    },
+                  ]}
                   close={close}
                 />
               ),
@@ -6992,29 +7301,51 @@ function EditorInner({
     }
     // Open / remove a link only on a link; on one, "Link" edits it.
     const onLink = !!store.getState().edit?.format.link;
+    // The object commands are for embedded objects; text for shapes only.
+    const format = store.getState().edit?.format;
+    const left = (id: string) =>
+      (!format?.ole && id.startsWith('object.')) ||
+      (!format?.shapeTools && id === 'shape.editText');
+    /** A command under its name in a menu, where that says more than the one on the ribbon. */
+    const named = (id: string) => {
+      const e = menuLookup(id);
+      const key = `contextMenu.${id === 'insert.link' && onLink ? 'editLink' : id.replace(/\./g, '_')}`;
+      return e && i18nInstance.exists(key) ? { ...e, label: t(key) } : e;
+    };
     const resolved = resolveMenu(
       DOC_MENUS[m.context].filter(
-        (id) => onLink || (id !== 'insert.openLink' && id !== 'insert.removeLink'),
+        (id) => !left(id) && (onLink || (id !== 'insert.openLink' && id !== 'insert.removeLink')),
       ),
       (id) => {
-        const e = menuLookup(id);
-        return e && id === 'insert.link' && onLink ? { ...e, label: t('docLink.edit') } : e;
+        const sub = DOC_SUBMENUS[id];
+        if (sub) {
+          const submenu = resolveMenu(sub, named);
+          // Nothing of it can be used here (order of an object in line with the text).
+          const enabled = submenu.some((l) => 'id' in l && l.enabled !== false);
+          return {
+            id,
+            label: t(`contextMenu.${id.replace('.', '_')}`),
+            enabled,
+            submenu,
+            onSelect: () => undefined,
+          };
+        }
+        return named(id);
       },
     );
     // Synonyms of the word at the caret (CORE-THES-001), for text and table text.
-    const synonyms =
-      m.context === 'text' || m.context === 'table'
-        ? thesaurusMenuEntry(
-            thesMenu.state,
-            (key, o) => t(key, o ?? {}),
-            (text, word) => {
-              const c = controller.current;
-              if (!c) return;
-              void docReplaceWord((x) => c.run(x), word, text).then(() => view.current?.focus());
-            },
-            () => void registry.execute('review.thesaurus', store.getState()),
-          )
-        : null;
+    const synonyms = TEXT_MENUS.has(m.context)
+      ? thesaurusMenuEntry(
+          thesMenu.state,
+          (key, o) => t(key, o ?? {}),
+          (text, word) => {
+            const c = controller.current;
+            if (!c) return;
+            void docReplaceWord((x) => c.run(x), word, text).then(() => view.current?.focus());
+          },
+          () => void registry.execute('review.thesaurus', store.getState()),
+        )
+      : null;
     if (!synonyms) return [...lines, ...resolved];
     // Synonyms come before translate / the link commands, as in word processors.
     const at = resolved.findIndex(
@@ -7058,9 +7389,10 @@ function EditorInner({
       );
       if (!inside)
         await c.run({ cmd: 'click', page: e.page, x: e.x, y: e.y, extend: false, count: 1 });
-      const w = await docWordAtCaret((x) => c.run(x));
-      prepareSynonyms(w?.word);
-      openDocMenu({ ...at, context: docMenuContext(store.getState()) });
+      const context = docMenuContext(store.getState());
+      // Only text has synonyms; asking for the word would drop the address of the object.
+      if (TEXT_MENUS.has(context)) prepareSynonyms((await docWordAtCaret((x) => c.run(x)))?.word);
+      openDocMenu({ ...at, context });
     };
     menuAtCaret.current = () => {
       if (!store.getState().doc) return;
@@ -7317,17 +7649,6 @@ function EditorInner({
               data-testid="document-view"
               data-marks={state.showMarks ? 'true' : undefined}
             />
-            {framesOn && draw.state.tool === 'select' && (
-              <TableFrames
-                workspace={workspace}
-                view={view}
-                pageBox={pageBox}
-                caret={caretTable}
-                revision={state.layoutVersion}
-                query={queryCommand}
-                run={runInTable}
-              />
-            )}
             {draw.layer}
             {splitOn && (
               <>
@@ -7374,6 +7695,29 @@ function EditorInner({
                   data-testid="document-view-split"
                 />
               </>
+            )}
+            {/* Over both panes. */}
+            {framesOn && draw.state.tool === 'select' && (
+              <TableFrames
+                workspace={workspace}
+                views={drawViews}
+                pageBox={pageBox}
+                caret={caretTable}
+                revision={state.layoutVersion}
+                movable={state.viewMode === 'print'}
+                query={queryCommand}
+                run={runInTable}
+              />
+            )}
+            {framesOn && state.edit?.math && pageBox && draw.state.tool === 'select' && (
+              <EquationFrame
+                box={pageBox}
+                math={state.edit.math}
+                equation={state.edit.equation}
+                run={runCommand}
+                onSave={() => void registry.execute('equation.save', store.getState())}
+                onDone={focusDoc}
+              />
             )}
             <TaskPaneHost
               layout={paneLayout}
@@ -7700,6 +8044,26 @@ function EditorInner({
                     numbered: numbered && !replace ? t('equation.numberLabel') : undefined,
                   });
                 }}
+              />
+            )}
+            {state.dialog === 'drawGrid' && (
+              <DrawGridDialog
+                settings={state.drawGrid}
+                shown={state.gridlines}
+                language={state.language}
+                onApply={(drawGrid, gridlines) => {
+                  keepGrid(drawGrid);
+                  store.setState({ drawGrid, gridlines });
+                }}
+                onClose={closeDialog}
+              />
+            )}
+            {state.dialog === 'equationOptions' && (
+              <EquationOptionsDialog
+                run={runCommand}
+                query={queryCommand}
+                language={state.language}
+                onClose={closeDialog}
               />
             )}
             {state.dialog === 'autoCorrect' && (
@@ -8280,8 +8644,13 @@ function EditorInner({
                 onContinue={(choice) => signLineRef.current?.(choice)}
               />
             )}
-            {state.dialog === 'saveBlock' && (
-              <SaveBlockDialog run={runCommand} query={queryCommand} onClose={closeDialog} />
+            {(state.dialog === 'saveBlock' || state.dialog === 'saveEquation') && (
+              <SaveBlockDialog
+                run={runCommand}
+                query={queryCommand}
+                gallery={state.dialog === 'saveEquation' ? 'eq' : undefined}
+                onClose={closeDialog}
+              />
             )}
             {state.dialog === 'blocksOrganizer' && (
               <BlocksOrganizer

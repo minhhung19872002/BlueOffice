@@ -32,6 +32,13 @@ fn engine() -> SheetEngine {
 fn the_whole_dialog_is_one_step_and_survives_the_file() {
     let mut e = engine();
     let before = read(&mut e, "B2:C3");
+    // An untouched cell has the font of the Normal style, its colour too.
+    let normal = [
+        &before["fontName"],
+        &before["fontSize"],
+        &before["fontColor"],
+    ];
+    assert_eq!(json!(normal), before["normalFont"]);
     let patch = json!({
         "numFmt": "0.000", "fontName": "Arial", "fontSize": 14.0, "bold": true, "italic": true,
         "underline": "doubleAccounting", "strike": true, "vertAlign": "superscript",
@@ -169,4 +176,27 @@ fn a_theme_colour_stays_one_in_the_file() {
         Some(0.4),
         s.borders.iter().map(|b| &b.top.color).collect()
     ));
+}
+
+#[test]
+fn an_own_number_format_can_be_deleted() {
+    let mut e = SheetEngine::with_bundled_fonts();
+    e.new_workbook("a.xlsx").unwrap();
+    e.set_input(0, 0, 0, "5").unwrap();
+    let run = |e: &mut SheetEngine, c: serde_json::Value| e.exec_json(&c.to_string()).unwrap();
+    let at = serde_json::json!({ "r0": 0, "c0": 0, "r1": 0, "c1": 0 });
+    let set = serde_json::json!({ "cmd": "format", "sheet": 0, "range": at,
+        "patch": { "numFmt": "0.0 \"kg\"" } });
+    run(&mut e, set);
+    assert_eq!(e.cell(0, 0, 0).unwrap().display, "5,0 kg");
+    let drop = serde_json::json!({ "cmd": "dropNumberFormats", "sheet": 0,
+        "codes": ["0.0 \"kg\"", "0.00"] });
+    assert!(run(&mut e, drop).contains('1'));
+    assert_eq!(e.cell(0, 0, 0).unwrap().display, "5");
+    let bytes = e.save("xlsx", 0).unwrap();
+    let mut back = SheetEngine::with_bundled_fonts();
+    back.open(&bytes, "a.xlsx").unwrap();
+    assert_eq!(back.workbook().unwrap().styles.num_fmts.len(), 0);
+    e.undo().unwrap();
+    assert_eq!(e.cell(0, 0, 0).unwrap().display, "5,0 kg");
 }

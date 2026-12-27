@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '../test';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { docCommand, insertDocTable } from './docRibbon';
+import { docCommand, insertDocTable, runDocCommand } from './docRibbon';
 
 // CORE-UI-001: contextual ribbon tabs, simplified ribbon, collapse / expand (Ctrl+F1).
 // CORE-UI-008: equation / ink / embedded object tabs, auto-hidden ribbon.
@@ -111,7 +111,7 @@ test('doc: the Equation tab shows while the caret is at an equation', async ({ p
   await newDocument(page);
   await page.keyboard.insertText('Ta có ');
   await page.getByRole('tab', { name: 'Chèn' }).click();
-  await cmd(page, 'insert.equation').click();
+  await runDocCommand(page, 'equation.dialog');
   const dialog = page.getByTestId('equation-dialog');
   await dialog.getByTestId('equation-input').fill('x^2+1');
   await dialog.getByTestId('equation-ok').click();
@@ -121,9 +121,12 @@ test('doc: the Equation tab shows while the caret is at an equation', async ({ p
   await expect(band).toContainText('Công cụ phương trình');
   await expect(activeTab(page)).toHaveText('Chèn');
   await band.getByRole('tab', { name: 'Phương trình' }).click();
+  await page.locator('[data-menu="equation.convert"]').click();
   await expect(cmd(page, 'equation.linear')).toBeEnabled();
   await cmd(page, 'equation.linear').click();
+  await page.locator('[data-menu="equation.convert"]').click();
   await expect(cmd(page, 'equation.professional')).toBeEnabled();
+  await page.keyboard.press('Escape');
   // Typing after it on a new line leaves the equation: the tab goes. The format switch
   // leaves the equation selected, and Enter on a selected equation opens its dialog
   // (CORE-MATH-010): End puts the caret after it first.
@@ -185,7 +188,7 @@ test('slide: equation shape, inking and embedded object tabs', async ({ page }) 
   await clickSlide(page, 468, 302);
   await expect(equation).toContainText('Công cụ phương trình');
   await expect(activeTab(page)).toHaveText('Phương trình');
-  await expect(cmd(page, 'arrange.front')).toBeVisible();
+  await expect(cmd(page, 'equation.unicode')).toBeVisible();
   // The title holds no equation.
   await clickSlide(page, 100, 40);
   await expect(equation).toHaveCount(0);
@@ -195,18 +198,14 @@ test('slide: equation shape, inking and embedded object tabs', async ({ page }) 
   await clickSlide(page, 100, 40);
   await expect(equation).toHaveCount(0);
 
-  // Inking from the Draw tab shows the Ink tab (the Draw tab stays active).
+  // Inking happens on the Draw tab itself: it holds the pens, no tab is added.
   await page.getByRole('tab', { name: 'Vẽ', exact: true }).click();
   await page.locator('[data-pen="1"]').click();
-  const ink = ribbon(page).locator('[data-context-group="ink"]');
-  await expect(ink).toContainText('Công cụ mực');
+  await expect(page.locator('[data-pen="1"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(activeTab(page)).toHaveText('Vẽ');
-  await ink.getByRole('tab', { name: 'Mực' }).click();
-  await expect(cmd(page, 'draw.pen')).toHaveAttribute('aria-pressed', 'true');
-  await cmd(page, 'draw.eraserStroke').click();
-  await expect(cmd(page, 'draw.eraserStroke')).toHaveAttribute('aria-pressed', 'true');
+  await expect(ribbon(page).locator('[data-context-group="ink"]')).toHaveCount(0);
   await cmd(page, 'draw.select').click();
-  await expect(ink).toHaveCount(0);
+  await expect(page.locator('[data-pen="1"]')).toHaveAttribute('aria-pressed', 'false');
 
   // A new embedded workbook is selected: the Object tab activates.
   await page.getByRole('tab', { name: 'Chèn' }).click();

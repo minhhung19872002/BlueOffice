@@ -86,6 +86,7 @@ fn system_calibri_first_baseline_follows_the_windows_ascent() {
             ],
             ..SlideSpec::default()
         }],
+        ..DeckSpec::default()
     })
     .unwrap();
     let mut e = Engine::new();

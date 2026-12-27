@@ -14,7 +14,7 @@ use crate::edit::{Command, EditResult};
 use crate::nav::{self, CaretRect, Motion, SelRect};
 use bo_edit::{Pos, Selection};
 use bo_math::edit::{self as me, Deleted, MathPos, Step};
-use bo_math::Node;
+use bo_math::{prompt, Node};
 use serde::{Deserialize, Serialize};
 
 /// Length in the index text of an equation (one object placeholder, U+FFFC).
@@ -29,6 +29,8 @@ pub(crate) struct MathCaret {
     pub pos: MathPos,
     /// The structure just before `pos` is selected (the first Backspace / Delete on a structure).
     pub selected: bool,
+    /// What is typed is ordinary text (`Some(true)`) or math; `None`: as the text at the caret.
+    pub text: Option<bool>,
 }
 
 /// Caret motions inside an equation (`mathMove`).
@@ -61,6 +63,8 @@ pub struct MathState {
     pub offset: usize,
     /// A structure is selected (the next Backspace / Delete removes it).
     pub selected: bool,
+    /// What is typed is ordinary text.
+    pub text: bool,
     /// Box of the whole zone on its page.
     pub zone: SelRect,
     /// Empty slots of the zone (drawn as placeholders).
@@ -74,13 +78,13 @@ pub const MATH_UNSUPPORTED: &str = "mathUnsupported";
 /// What is around the tree of a zone: inline (`m:oMath`) or display (`m:oMathPara`), and the
 /// display properties (`m:oMathParaPr`, ECMA-376 Part 1, §22.1.2.79) to keep.
 #[derive(Debug, Clone)]
-struct Zone {
+pub(crate) struct Zone {
     display: bool,
     para_pr: Option<String>,
 }
 
 impl Zone {
-    fn of(xml: &str) -> Zone {
+    pub(crate) fn of(xml: &str) -> Zone {
         Zone {
             display: crate::equation::is_display(xml),
             para_pr: bo_math::read::para_props(xml),
@@ -88,7 +92,7 @@ impl Zone {
     }
 
     /// The zone holding `nodes`.
-    fn xml(&self, nodes: &[Node]) -> String {
+    pub(crate) fn xml(&self, nodes: &[Node]) -> String {
         crate::equation::wrap_with(
             &bo_math::to_omml(nodes),
             self.display,
@@ -176,6 +180,17 @@ impl crate::Engine {
             return self.math_entry(cmd);
         }
         let r = match cmd {
+            // Again: the caret leaves the equation.
+            Command::MathNew { .. } => {
+                self.math_leave(true);
+                self.query_result()?
+            }
+            Command::MathSelect => {
+                if let Some(at) = self.math.as_ref().map(|m| m.at) {
+                    self.select_equation(at);
+                }
+                self.edit_result(Vec::new(), (None, None, None), None)?
+            }
             Command::MathMove { motion } => self.math_move(*motion)?,
             Command::MathInsert { text } => self.math_type(text)?,
             Command::InsertText { text } if !text.contains(['\n', '\r', '\t']) => {
@@ -185,6 +200,13 @@ impl crate::Engine {
             Command::DeleteBackward => self.math_delete(true)?,
             Command::DeleteForward => self.math_delete(false)?,
             Command::MathAutobuild => self.math_build()?,
+            Command::MathStructure { id } => self.math_structure(id)?,
+            Command::MathText { on } => {
+                if let Some(m) = self.math.as_mut() {
+                    m.text = Some(*on);
+                }
+                self.math_result(Vec::new())?
+            }
             Command::Tab { back } => self.math_move(if *back {
                 MathMotion::Prev
             } else {
@@ -212,7 +234,7 @@ impl crate::Engine {
                 }
                 self.math_result(Vec::new())?
             }
-            Command::Undo | Command::Redo => return Ok(None),
+            Command::Undo | Command::Redo | Command::EquationDisplay { .. } => return Ok(None),
             // The host asks in the background, between two keys of the user.
             c if only_reads(c) => return Ok(None),
             Command::Click {
@@ -310,12 +332,126 @@ impl crate::Engine {
                 extend: false,
                 count: 2,
             } => self.math_select_click(*page, *x, *y),
+            Command::MathStructure { id } => self.math_structure_outside(id),
+            Command::MathNew { prompt } => self.math_new(prompt).map(Some),
             Command::MathMove { .. }
+            | Command::MathSelect
             | Command::MathInsert { .. }
             | Command::MathDelete { .. }
+            | Command::MathText { .. }
             | Command::MathAutobuild => Ok(Some(self.query_result()?)),
             _ => Ok(None),
         }
+    }
+
+    /// Insert a structure of the galleries at the caret (it replaces a selected structure).
+    fn math_structure(&mut self, id: &str) -> crate::Result<EditResult> {
+        let (Some(m), Some(new)) = (self.math.clone(), crate::equation_structures::find(id)) else {
+            return self.query_result();
+        };
+        let Some((mut nodes, display)) = self.session.as_ref().and_then(|s| read(s, m.at)) else {
+            return self.query_result();
+        };
+        let mut pos = me::clamp(&nodes, &m.pos);
+        if prompt::is_prompt(&nodes) {
+            nodes.clear();
+            pos = me::zone_end(&nodes, false);
+        } else if m.selected {
+            if let Some(p) = me::delete_selected(&mut nodes, &pos) {
+                pos = p;
+            }
+        }
+        let Some(p) = me::insert_nodes(&mut nodes, &pos, new) else {
+            return self.query_result();
+        };
+        if let Some(s) = self.session.as_mut() {
+            s.end_math_group();
+        }
+        self.math_write(nodes, &display, &p, false)
+    }
+
+    /// A structure picked outside an equation: into the one at the caret, else into a new one (on
+    /// its own line in an empty paragraph).
+    fn math_structure_outside(&mut self, id: &str) -> crate::Result<Option<EditResult>> {
+        let Some(new) = crate::equation_structures::find(id) else {
+            return Ok(Some(self.query_result()?));
+        };
+        if let Some(r) = self.math_entry(&Command::MathEnter { end: true })? {
+            if self.math.is_none() {
+                return Ok(Some(r));
+            }
+            return self.math_structure(id).map(Some);
+        }
+        let Some(s) = self.session.as_mut() else {
+            return Ok(None);
+        };
+        let empty = s
+            .para_text(s.selection().focus.para)
+            .is_some_and(|t| t.is_empty());
+        let zone = Zone {
+            display: empty,
+            para_pr: None,
+        };
+        let sel = match s.insert_equation(&zone.xml(&new)) {
+            Ok(sel) => sel,
+            Err(e) => {
+                let r = self.edit_result(Vec::new(), (None, None, None), Some(e.to_string()))?;
+                return Ok(Some(r));
+            }
+        };
+        let pos = me::first_place(&new);
+        self.set_math(sel.ordered().0, pos);
+        self.math_edited().map(Some)
+    }
+
+    /// A new equation at the caret (on its own line in an empty paragraph): the selected text of one
+    /// paragraph, else empty, showing `prompt` until something is typed.
+    fn math_new(&mut self, prompt: &str) -> crate::Result<EditResult> {
+        let Some(s) = self.session.as_mut() else {
+            return self.query_result();
+        };
+        let (a, b) = s.selection().ordered();
+        let text = s.para_text(a.para).unwrap_or_default();
+        let picked = (a.para == b.para)
+            .then(|| text.get(a.offset..b.offset))
+            .flatten()
+            .filter(|t| !t.is_empty() && !t.contains(['\u{FFFC}', '\u{2028}', '\t']))
+            .map(str::to_owned);
+        if picked.is_none() && a != b {
+            s.set_selection(Selection::caret(b));
+        }
+        let zone = Zone {
+            display: text.is_empty() || picked.as_deref() == Some(text.as_str()),
+            para_pr: None,
+        };
+        let (nodes, res) = if let Some(t) = picked {
+            let mut nodes = Vec::new();
+            me::insert_text(&mut nodes, &me::zone_end(&[], false), &t);
+            let res = s.insert_equation(&zone.xml(&nodes));
+            (nodes, res)
+        } else {
+            let nodes = prompt::prompt(prompt);
+            let res = s.insert_equation_prompt(&zone.xml(&nodes));
+            (nodes, res)
+        };
+        match res {
+            Ok(sel) => {
+                self.set_math(sel.ordered().0, me::zone_end(&nodes, true));
+                self.math_edited()
+            }
+            Err(e) => self.edit_result(Vec::new(), (None, None, None), Some(e.to_string())),
+        }
+    }
+
+    /// The result of an edit made here: laid out again, for the others and the review pane.
+    fn math_edited(&mut self) -> crate::Result<EditResult> {
+        let dirty = self.relayout()?;
+        let mut r = self.math_result(dirty)?;
+        r.collab = self.collab_after_edit();
+        if let Some(s) = self.session.as_ref() {
+            r.review = Some(crate::review::review_state(s, &self.markup));
+        }
+        Ok(r)
     }
 
     fn set_math(&mut self, at: Pos, pos: MathPos) {
@@ -323,6 +459,7 @@ impl crate::Engine {
             at,
             pos,
             selected: false,
+            text: None,
         });
         if let Some(s) = self.session.as_mut() {
             s.end_math_group();
@@ -391,7 +528,11 @@ impl crate::Engine {
                 continue;
             };
             let (lx, ly) = (x - ox, y - base);
-            if gpage != page || lx < 0.0 || lx > geo.w || ly < -geo.asc || ly > geo.desc {
+            // Anywhere in its line, as in its frame.
+            let (top, bottom) = nav::line_band(self.layout.document(), at)
+                .map_or((-geo.asc, geo.desc), |(t, h)| (t - base, t - base + h));
+            let (top, bottom) = (top.min(-geo.asc), bottom.max(geo.desc));
+            if gpage != page || lx < 0.0 || lx > geo.w || ly < top || ly > bottom {
                 continue;
             }
             return Some((at, hit_slot(&geo, &nodes, lx, ly)));
@@ -445,6 +586,15 @@ impl crate::Engine {
             return self.query_result();
         };
         let pos = me::clamp(&nodes, &m.pos);
+        // The prompt is passed over as one thing.
+        if prompt::is_prompt(&nodes) {
+            match motion {
+                MathMotion::Left => self.math_leave(false),
+                MathMotion::Right | MathMotion::Exit => self.math_leave(true),
+                _ => {}
+            }
+            return self.math_result(Vec::new());
+        }
         let next = match motion {
             MathMotion::Left => me::left(&nodes, &pos),
             MathMotion::Right => me::right(&nodes, &pos),
@@ -490,6 +640,7 @@ impl crate::Engine {
             at,
             pos: me::clamp(&back, pos),
             selected: false,
+            text: m.text,
         });
         let dirty = self.relayout()?;
         let mut r = self.math_result_with(dirty, error)?;
@@ -508,27 +659,44 @@ impl crate::Engine {
             return self.query_result();
         };
         let mut pos = me::clamp(&nodes, &m.pos);
-        // Typing replaces a selected structure.
-        if m.selected {
+        // Typing replaces the prompt or a selected structure.
+        if prompt::is_prompt(&nodes) {
+            nodes.clear();
+            pos = me::zone_end(&nodes, false);
+        } else if m.selected {
             if let Some(p) = me::delete_selected(&mut nodes, &pos) {
                 pos = p;
             }
         }
         let single = text.chars().count() == 1;
-        if text == " " {
+        if text == " " && m.text != Some(true) && !self.math_by_hand {
             // A space builds up the linear text before it; nothing to build: a space.
-            if let Some(p) = me::autobuild(&mut nodes, &pos) {
+            if let Some(p) = self.autobuild(&mut nodes, &pos) {
                 if let Some(s) = self.session.as_mut() {
                     s.end_math_group();
                 }
                 return self.math_write(nodes, &display, &p, false);
             }
         }
-        let Some(p) = me::insert_text(&mut nodes, &pos, text) else {
+        let Some(p) = me::insert_styled(&mut nodes, &pos, text, m.text) else {
             return self.query_result();
         };
         let group = single && text != " " && !m.selected;
         self.math_write(nodes, &display, &p, group)
+    }
+
+    fn autobuild(&self, nodes: &mut Vec<Node>, pos: &MathPos) -> Option<MathPos> {
+        let at = if self.math_latex {
+            me::autobuild_latex(nodes, pos)
+        } else {
+            me::autobuild(nodes, pos)
+        }?;
+        // §22.1.2.49 intLim, §22.1.2.71 naryLim: where the limits of what was built go.
+        if let Some(s) = self.session.as_ref() {
+            let set = &s.doc().design.math;
+            bo_math::omml::place_limits(nodes, &set.int_limits, &set.nary_limits);
+        }
+        Some(at)
     }
 
     fn math_build(&mut self) -> crate::Result<EditResult> {
@@ -538,8 +706,11 @@ impl crate::Engine {
         let Some((mut nodes, display)) = self.session.as_ref().and_then(|s| read(s, m.at)) else {
             return self.query_result();
         };
+        if prompt::is_prompt(&nodes) {
+            return self.math_result(Vec::new());
+        }
         let pos = me::clamp(&nodes, &m.pos);
-        match me::autobuild(&mut nodes, &pos) {
+        match self.autobuild(&mut nodes, &pos) {
             Some(p) => self.math_write(nodes, &display, &p, false),
             None => self.math_result(Vec::new()),
         }
@@ -552,6 +723,17 @@ impl crate::Engine {
         let Some((mut nodes, display)) = self.session.as_ref().and_then(|s| read(s, m.at)) else {
             return self.query_result();
         };
+        // The prompt goes with its equation.
+        if prompt::is_prompt(&nodes) {
+            self.math = None;
+            if let Some(s) = self.session.as_mut() {
+                s.end_math_group();
+                if let Err(e) = s.delete_equation(m.at) {
+                    return self.edit_result(Vec::new(), (None, None, None), Some(e.to_string()));
+                }
+            }
+            return self.math_edited();
+        }
         let pos = me::clamp(&nodes, &m.pos);
         if m.selected {
             return match me::delete_selected(&mut nodes, &pos) {
@@ -608,6 +790,7 @@ impl crate::Engine {
                 at: m.at,
                 pos: pos.clone(),
                 selected,
+                text: m.text,
             });
         }
         let Some((page, ox, base)) = nav::object_origin(self.layout.document(), m.at) else {
@@ -625,6 +808,13 @@ impl crate::Engine {
             .or(slot.stops.last())
             .copied()
             .unwrap_or(slot.x);
+        // The frame is as high as the line with the space below it (black-box, at 125 %: 42 px for
+        // "x" and 60 px for a fraction in 11 pt text with 8 pt after).
+        let (top, height) = nav::line_band(self.layout.document(), m.at)
+            .map_or((base - geo.asc, geo.asc + geo.desc), |(t, h)| {
+                (t, h + self.space_after(m.at))
+            });
+        let prompt = prompt::is_prompt(&nodes);
         let rect = |x0: f32, x1: f32, t: f32, b: f32| SelRect {
             page,
             x: ox + x0,
@@ -638,7 +828,16 @@ impl crate::Engine {
             y: base + slot.top,
             h: slot.bottom - slot.top,
         });
-        r.rects = if selected {
+        let zone = SelRect {
+            page,
+            x: ox,
+            y: top,
+            w: geo.w.max(0.5),
+            h: height,
+        };
+        r.rects = if prompt {
+            vec![zone]
+        } else if selected {
             me::structure_before(&nodes, &pos)
                 .and_then(|i| slot.items.get(i))
                 .map(|b| vec![rect(b[0], b[1], b[2], b[3])])
@@ -655,10 +854,28 @@ impl crate::Engine {
         r.math = Some(MathState {
             path: pos.path.iter().map(|s| [s.item, s.slot]).collect(),
             offset: pos.offset,
-            selected,
-            zone: rect(0.0, geo.w, -geo.asc, geo.desc),
+            selected: selected || prompt,
+            text: m
+                .text
+                .unwrap_or_else(|| !prompt && me::is_text(&nodes, &pos)),
+            zone,
             placeholders,
         });
+    }
+}
+
+impl crate::Engine {
+    /// Space below the paragraph of `at` that a selection covers (§17.3.1.33 spacing).
+    fn space_after(&self, at: Pos) -> f32 {
+        let after = || {
+            let doc = self.session.as_ref()?.doc();
+            let paths = bo_model::index::body_paragraphs(doc);
+            let p = bo_model::index::para_at(doc, paths.get(at.para)?)?;
+            bo_layout::para_props(doc, p).space_after
+        };
+        after().map_or(0.0, |t| {
+            (t.0 as f32 / 20.0).clamp(0.0, nav::MAX_SPACE_AFTER)
+        })
     }
 }
 
@@ -670,6 +887,10 @@ fn only_reads(cmd: &Command) -> bool {
         Command::State
             | Command::Equation
             | Command::EquationTemplates
+            | Command::MathStructures { .. }
+            | Command::MathLatex { .. }
+            | Command::MathOptions
+            | Command::SetMathOptions { .. }
             | Command::StyleList
             | Command::FontList
             | Command::HistoryLen
@@ -700,7 +921,12 @@ fn only_reads(cmd: &Command) -> bool {
 
 /// The position under a point of an equation (coordinates from its origin): the smallest slot around
 /// the point (the innermost), its nearest caret stop.
-fn hit_slot(geo: &bo_layout::EquationGeometry, nodes: &[Node], x: f32, y: f32) -> MathPos {
+pub(crate) fn hit_slot(
+    geo: &bo_layout::EquationGeometry,
+    nodes: &[Node],
+    x: f32,
+    y: f32,
+) -> MathPos {
     let paths = me::all_slots(nodes);
     let mut best: Option<(usize, f32)> = None;
     for (i, s) in geo.slots.iter().enumerate() {

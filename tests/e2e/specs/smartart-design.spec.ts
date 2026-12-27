@@ -64,7 +64,7 @@ async function expectDiagram(page: Page, want: { text: string; layout?: string; 
   await expect(dialog.getByTestId('smartart-text')).toHaveValue(want.text);
   if (want.layout) await expect(dialog.getByTestId(`smartart-layout-${want.layout}`)).toBeChecked();
   if (want.colors) await expect(dialog.getByTestId('smartart-colors')).toHaveValue(want.colors);
-  await dialog.getByRole('button', { name: 'Huỷ' }).click();
+  await dialog.getByRole('button', { name: 'Hủy' }).click();
   await expect(dialog).toHaveCount(0);
 }
 

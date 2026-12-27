@@ -1,0 +1,44 @@
+/* Over the pages; only its parts take the pointer. */
+.layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.handle,
+.arrow {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  justify-content: center;
+  border: 1px solid #8a8a8a;
+  background: #e1e1e1;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.handle {
+  align-items: center;
+  width: 12px;
+  height: 20px;
+  cursor: default;
+}
+
+.arrow {
+  align-items: flex-end;
+  width: 15px;
+  min-height: 20px;
+  padding-bottom: 5px;
+  cursor: default;
+}
+
+.handle:hover,
+.arrow:hover {
+  background: #cfcfcf;
+}
+
+/* The menu is a child of the layer. */
+.layer [role='menu'] {
+  pointer-events: auto;
+}

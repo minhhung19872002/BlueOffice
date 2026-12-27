@@ -247,6 +247,41 @@ fn sizes_are_set_shared_and_never_below_the_text() {
         &json!({"cmd": "tableMoveLine", "id": id, "column": true, "index": 2, "by": 10}),
     );
     assert_eq!(points(&e).0, vec![150, 90, 130]);
+    // The left border: the first column takes it, the right border stays.
+    let at = |e: &Engine| {
+        let n = e.presentation().unwrap().slides[0]
+            .data
+            .shapes
+            .iter()
+            .find_map(|n| match n {
+                bo_model::slide::ShapeNode::Frame(f) => f.xfrm.off,
+                _ => None,
+            });
+        let (x, y) = n.unwrap();
+        (x / 12_700, y / 12_700)
+    };
+    let (from, rows) = (at(&e), points(&e).1);
+    for (column, by) in [(true, -20), (false, -15)] {
+        run(
+            &mut e,
+            &json!({"cmd": "tableMoveLine", "id": id, "column": column, "index": 0, "by": by, "outer": true}),
+        );
+    }
+    assert_eq!(points(&e).0, vec![170, 90, 130]);
+    assert_eq!(points(&e).1[0], rows[0] + 15);
+    assert_eq!(at(&e), (from.0 - 20, from.1 - 15));
+    // Down past what the text needs: the row stops there, and so does the border.
+    run(
+        &mut e,
+        &json!({"cmd": "tableMoveLine", "id": id, "column": false, "index": 0, "by": 500, "outer": true}),
+    );
+    let row = points(&e).1[0];
+    assert!((25..=31).contains(&row), "{row}");
+    assert!((at(&e).1 - (from.1 + rows[0] - row)).abs() <= 1);
+    run(&mut e, &json!({"cmd": "undo"}));
+    run(&mut e, &json!({"cmd": "undo"}));
+    run(&mut e, &json!({"cmd": "undo"}));
+    assert_eq!(at(&e), from);
     // Text of 18 points needs its line and the margins.
     run(&mut e, &json!({"cmd": "tableCellSize", "height": 5}));
     let h = points(&e).1[1];

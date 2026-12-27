@@ -16,7 +16,7 @@ const Y: f64 = 50.0;
 const W: f64 = 175.0;
 const H: f64 = 165.0;
 /// Height of a line and side of the cell of an upright letter.
-const LINE: f64 = 21.97;
+const LINE: f64 = 21.6;
 const CELL: f64 = 25.64;
 
 fn run(e: &mut Engine, cmd: &Value) -> Value {
@@ -257,4 +257,86 @@ fn the_direction_survives_the_file_and_one_undo() {
     assert!(r["textEdit"].is_null());
     run(&mut e, &json!({"cmd": "undo"}));
     near(&caret(&mut e, id, 0), &at);
+}
+
+/// A shape of 200 × 80 pt at (100, 100) turned by `deg`, its text at the top left.
+fn posed(deg: i32, set: impl Fn(&mut bo_model::slide::BodyProps), text: &str) -> (Engine, u64) {
+    let (mut e, id) = shape("horz", "t", text);
+    let shapes = &mut e.presentation_mut().unwrap().slides[0].data.shapes;
+    let Some(ShapeNode::Shape(s)) = shapes.last_mut() else {
+        panic!("the text box is on top");
+    };
+    let bp = &mut s.text.as_mut().unwrap().body_pr;
+    [bp.l_ins, bp.t_ins, bp.r_ins, bp.b_ins] = [Some(0); 4];
+    set(bp);
+    let x = s.props.xfrm.as_mut().unwrap();
+    x.off = Some((1_270_000, 1_270_000));
+    x.ext = Some((2_540_000, 1_016_000));
+    x.rot = Some(deg * 60_000);
+    run(
+        &mut e,
+        &json!({"cmd": "formatText", "format": {"kind": "size", "points": 18}}),
+    );
+    (e, id)
+}
+
+/// The first letter stands on the caret before it, 78 % down the line.
+fn letter_at_caret(e: &mut Engine, id: u64, dir: [f64; 2]) -> [f64; 4] {
+    let c = caret(e, id, 0);
+    let (at, drawn) = first(e);
+    near(&drawn, &dir);
+    assert!((drawn[0] - dir[0]).abs() < 0.01 && (drawn[1] - dir[1]).abs() < 0.01);
+    near(
+        &at,
+        &[c[0] + (c[2] - c[0]) * 0.78, c[1] + (c[3] - c[1]) * 0.78],
+    );
+    c
+}
+
+#[test]
+fn text_turns_in_its_shape_and_stays_level_when_upright() {
+    let text = "Top left words that wrap here";
+    let (s, c) = 30.0_f64.to_radians().sin_cos();
+    // bodyPr@rot turns the box about the middle of the shape, (200, 140).
+    let (mut e, id) = posed(0, |bp| bp.rot = Some(30 * 60_000), text);
+    let at = letter_at_caret(&mut e, id, [c, s]);
+    let corner = [200.0 - 100.0 * c + 40.0 * s, 140.0 - 100.0 * s - 40.0 * c];
+    near(&at[..2], &corner);
+    // bodyPr@upright: level, in a box across the shape from a turn of 45° on.
+    let upright = |bp: &mut bo_model::slide::BodyProps| {
+        bp.attrs.push(("upright".into(), "1".into()));
+    };
+    for (deg, left, top) in [(30, 100.0, 100.0), (60, 160.0, 40.0), (90, 160.0, 40.0)] {
+        let (mut e, id) = posed(deg, upright, text);
+        let at = letter_at_caret(&mut e, id, [1.0, 0.0]);
+        near(&at[..2], &[left, top]);
+        // The file keeps the attribute.
+        let bytes = e.save_pptx().unwrap();
+        let mut back = Engine::with_bundled_fonts();
+        back.open(&bytes, "b.pptx").unwrap();
+        let drawn = letters(&mut back);
+        assert!(drawn
+            .iter()
+            .any(|l| l.0 == 'T' && (l.1[0] - left).abs() < 1.0 && l.2 == [1.0, 0.0]));
+    }
+}
+
+#[test]
+fn east_asian_letters_stand_in_turned_text() {
+    let (mut e, id) = posed(
+        0,
+        |bp| bp.vert = Some("eaVert".into()),
+        "\u{6F22}\u{5B57}Tab",
+    );
+    let drawn = letters(&mut e);
+    let find = |c: char| drawn.iter().find(|l| l.0 == c).unwrap();
+    let (one, two) = (find('\u{6F22}'), find('\u{5B57}'));
+    assert_eq!((one.2, two.2), ([1.0, 0.0], [1.0, 0.0]));
+    assert_eq!(find('T').2, [0.0, 1.0]);
+    // One below the other, the column at the right edge of the shape.
+    assert!((two.1[1] - one.1[1] - 18.0).abs() < 1.0 && (two.1[0] - one.1[0]).abs() < 0.1);
+    assert!(one.1[0] > 275.0 && one.1[0] < 300.0, "{:?}", one.1);
+    // The letter after them starts where the caret stands.
+    let at = caret(&mut e, id, 2);
+    assert!((find('T').1[1] - at[1]).abs() < 0.8, "{at:?}");
 }

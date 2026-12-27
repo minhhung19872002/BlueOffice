@@ -132,6 +132,28 @@ giả đếm handle ảnh còn sống; 100 tài liệu (5 ảnh mỗi tài liệ
 còn 0 handle, đỉnh ≤ 10. Trình sửa dùng một engine (một worker) cho mọi tài liệu và mở tệp mới thay tệp cũ,
 nên không có handle engine theo tài liệu để rò; `WebEngineHost.dispose` kết thúc worker.
 
+## Mở sổ nhiều công thức: bộ tính dựng sau (2026-12-27)
+
+Tệp có kết quả lưu tin được mở mà chưa dựng bộ tính công thức; bộ tính dựng sau khi vẽ lần đầu (native,
+desktop: một luồng; web: từng lát trong worker) và luôn từ sổ chưa sửa. Sửa đổi đến sớm hơn thì chờ phần
+còn lại. Lưu ngay sau khi mở không cần bộ tính (trừ sổ có điều khiển biểu mẫu, truy vấn, biểu đồ chưa ghi).
+
+Quy tắc tin kết quả lưu, một chỗ cho mọi ứng dụng (`crates/bo-engine/src/sheet/saved_results.rs`):
+`docProps/app.xml` ghi `BlueSheet` + `AppVersion` `01.nnnn` đúng `bo_formula::RESULTS_VERSION` (**tăng số này
+mỗi khi một hàm cho kết quả khác**), hoặc `calcPr/@calcId` của bộ tính hiện hành; còn lại tính lại hết khi mở.
+Kết quả chưa tính (tính thủ công, tệp chuyển đổi không tính lại) không bao giờ được ghi là tin được.
+
+`formulas.xlsx`: 1 triệu ô, 800 000 công thức; `big-1m.xlsx`: 1 triệu ô, 100 000 công thức. Bản release, trung vị:
+
+| | formulas.xlsx | big-1m.xlsx |
+|---|---|---|
+| `SheetEngine::open` native, trước → sau (5 lượt) | 3,40 s / 844 MB → 0,68 s / 261 MB | 0,88 s / 335 MB → 0,49 s / 221 MB |
+| Cửa sổ native, tới khung hình đầu: tính lại hết → tin (3 lượt) | 3,49 s → 1,53 s | 1,93 s → 1,49 s |
+| Lần sửa đầu, native: bộ tính đã xong / gõ ngay khi mở (1 lượt) | 0,05 s / 1,5 s | 0,14 s / 0,65 s |
+| WASM (Node, 1 lượt), lát 10 000 ô: lát dài nhất / lần sửa đầu | 36 ms / 39 ms | 61 ms / 269 ms |
+
+Đo lại: `cargo run --release -p bo-engine --example open_phases -- <tệp.xlsx>`.
+
 ## Không hồi quy benchmark
 
 | Benchmark | Trước | Sau | Ghi chú |

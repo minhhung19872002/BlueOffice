@@ -1383,3 +1383,39 @@ Xem trong ứng dụng (bản dev), cạnh bản đối chiếu; ảnh `pdf33-*.
   sổ bị báo là không dùng được mà không có phần tử nào của hộp.
 
 Còn khác: Form › Export của tệp có chữ ký mà không có trường xuất FDF trống; kéo trang trong cột Pages: trang đang chọn có khung cam, bản đối chiếu có nền xanh.
+
+## Vòng 35 (2026-12-27): tệp có mật khẩu quyền hạn, tệp lớn, các thẻ và cột bên
+
+Xem trong ứng dụng (bản dev), cạnh bản đối chiếu; ảnh `pdf35-reader-*.png`.
+
+- Tệp cấm một số quyền: lệnh mờ theo quyền bị cấm, tên có "(SECURED)" ở tiêu đề và thẻ, như bản đối chiếu.
+- Mở tệp RC4 hoặc AES-128 bằng mật khẩu quyền hạn: trước đây các trang trắng (khoá tính sai từ mật khẩu đó), nay đọc được.
+- Tên tệp ở thanh tiêu đề màu đen khi cửa sổ đang dùng, xám khi không; nút thu gọn ribbon màu xám.
+- Bấm dấu Cross Reference trong tệp thì tới dấu kế tiếp như bản đối chiếu.
+
+Tốc độ (bản release của `d6814773`, trước vòng này, cùng máy; mở ấm):
+
+| Việc | Bản đối chiếu | BlueReader |
+| --- | --- | --- |
+| Tài liệu 756 trang: mở xong | 3,38 s | 0,77 s |
+| Bộ nhớ sau khi mở | 107–121 MB | 138–145 MB |
+| Bản quét 200 trang, 617 MB: cửa sổ hiện / mở xong | 0,36 / 1,98 s | 1,81 / 2,19 s |
+| Bộ nhớ sau khi mở / sau khi lật hết | 109 / 122 MB | 747 / 1170 MB |
+| Bản quét: End | 438 ms | 331 ms |
+| Bản quét: PageDown | 252–334 ms | 173–218 ms |
+
+Tìm một từ ở trang 723: BlueReader 5,8 s, BlueEditor 2,9–4,4 s, bản đối chiếu của BlueEditor 11,8 s; ô tìm của bản đối chiếu BlueReader không nhận thông điệp nên chưa đo.
+
+Còn khác, lớn trước: bộ nhớ của bản quét lớn (cả tệp nằm trong bộ nhớ, ảnh đã giải nén giữ lại theo trang; vòng sau đọc tệp theo từng đoạn); chưa có Shared Files, Tracker;
+không làm Evernote, OneNote, SharePoint, eSign, AI; nút Email ở thanh nhanh và Copy File Path, Show in Folder ở thẻ Share là của riêng ta; cây dấu trang của bản đối chiếu có
+đường chấm giữa các dòng. Bản đối chiếu khoá tệp đang mở không cho chương trình khác ghi, của ta không khoá.
+
+## Vòng 36 (2026-12-27): tệp quét lớn, tệp hỏng, tệp cho chứng thư
+
+- Tệp quét 617 MB, 200 trang: đọc từng phần từ đĩa thay vì nạp cả tệp. Hiện cửa sổ 193–253 ms (Foxit Reader 350–487; lần đầu sau khi chép bản mới 1,7 s, Foxit 1,0 s).
+  Bộ nhớ 148 MB sau khi mở, 194 MB sau khi lật 100 trang (trước 747–1170 MB; Foxit 118 và 124 MB). Thêm ghi chú rồi Save: 2,4 s.
+- Tệp hỏng ở lần lưu cuối: hỏi có mở trạng thái trước đó không; tệp trên đĩa giữ nguyên, Save hỏi tên. Mỗi lần Save được đọc lại trước khi thay tệp cũ.
+- Mở được tệp bảo vệ bằng chứng thư với Digital ID của người dùng; quyền theo từng người nhận.
+- Cột Layers có menu xem: theo trang, trạng thái ban đầu, mở/gập nhóm, trạng thái khi in/xuất.
+
+Còn khác: bộ nhớ vẫn cao hơn bản đối chiếu; ký và kiểm chữ ký vẫn đọc cả tệp; xoay một trang thì vẽ lại mọi ảnh thu nhỏ.

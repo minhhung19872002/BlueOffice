@@ -1,0 +1,345 @@
+//! Comments and bookmarks of copied content (ECMA-376 Part 1, §17.13.4 comments, §17.13.6
+//! bookmarks). Both are pairs of marks around content and unique in a document, so they come
+//! along as desktop word processors take them:
+//!
+//! - a comment with its replies only when its whole range is copied; the pasted ones are comments
+//!   of their own;
+//! - a bookmark only when it is copied whole, and only where its name is free: a name that is
+//!   taken stays with what has it.
+
+use crate::blocks::for_each_paragraph_mut;
+use crate::fields::unescape;
+use crate::{comments, seeded_id, ClipBlocks, Op, Result, Session};
+use bo_model::{Block, Comment, Document, RunContent};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+/// A bookmark mark: its id, and the name when it is a start (§17.13.6.2 bookmarkStart).
+fn bookmark(c: &RunContent) -> Option<(&str, Option<String>)> {
+    let RunContent::Markup(raw) = c else {
+        return None;
+    };
+    let x = raw.xml.trim_start();
+    let start = x.starts_with("<w:bookmarkStart");
+    if !start && !x.starts_with("<w:bookmarkEnd") {
+        return None;
+    }
+    let id = attr(x, "w:id").map_or("", |a| &x[a]);
+    let name = attr(x, "w:name").map(|a| unescape(&x[a]));
+    Some((id, start.then(|| name.unwrap_or_default())))
+}
+
+/// Where the value of attribute `name` is in the start tag `x`.
+fn attr(x: &str, name: &str) -> Option<std::ops::Range<usize>> {
+    let key = format!(" {name}=\"");
+    let a = x.find(&key)? + key.len();
+    Some(a..a + x[a..].find('"')?)
+}
+
+/// `c` with bookmark id `id`.
+fn set_bookmark_id(c: &mut RunContent, id: i64) {
+    if let RunContent::Markup(raw) = c {
+        if let Some(a) = attr(&raw.xml, "w:id") {
+            let x = &raw.xml;
+            raw.xml = format!("{}{id}{}", &x[..a.start], &x[a.end..]).into();
+        }
+    }
+}
+
+/// The comment a mark belongs to.
+fn comment(c: &RunContent) -> Option<i32> {
+    match c {
+        RunContent::CommentStart(id) | RunContent::CommentEnd(id) | RunContent::CommentRef(id) => {
+            Some(*id)
+        }
+        _ => None,
+    }
+}
+
+/// Is `c` a mark this module looks after?
+pub(crate) fn is_mark(c: &RunContent) -> bool {
+    comment(c).is_some() || bookmark(c).is_some()
+}
+
+/// Keep the content of `blocks` that `f` wants, also in tables and text boxes.
+fn retain(blocks: &mut [Block], f: &mut dyn FnMut(&mut RunContent) -> bool) {
+    for_each_paragraph_mut(blocks, &mut |p| {
+        let mut gone = false;
+        for r in &mut p.runs {
+            let n = r.content.len();
+            r.content.retain_mut(&mut *f);
+            gone |= n != r.content.len();
+        }
+        if gone {
+            p.runs.retain(|r| !r.content.is_empty());
+        }
+    });
+}
+
+/// No comment or bookmark marks in `blocks`.
+pub(crate) fn strip(blocks: &mut [Block]) {
+    retain(blocks, &mut |c| !is_mark(c));
+}
+
+/// What a comment has of its three marks.
+#[derive(Default, Clone, Copy, PartialEq)]
+struct Seen {
+    start: u8,
+    end: u8,
+    mark: u8,
+}
+
+/// The bookmarks and comments whose marks are all in `blocks`, once and in order.
+fn whole(blocks: &mut [Block]) -> (BTreeSet<String>, BTreeMap<i32, Seen>) {
+    let mut open: BTreeMap<String, Option<bool>> = BTreeMap::new();
+    let mut seen: BTreeMap<i32, Seen> = BTreeMap::new();
+    retain(blocks, &mut |c| {
+        if let Some((id, name)) = bookmark(c) {
+            let start = name.is_some_and(|n| !n.is_empty());
+            let next = match (open.get(id), start) {
+                (None, true) => Some(false),
+                (Some(Some(false)), false) => Some(true),
+                _ => None,
+            };
+            open.insert(id.to_owned(), next);
+        }
+        if let Some(id) = comment(c) {
+            let s = seen.entry(id).or_default();
+            match c {
+                RunContent::CommentStart(_) => s.start = s.start.saturating_add(1),
+                RunContent::CommentEnd(_) if s.start == 1 => s.end = s.end.saturating_add(1),
+                RunContent::CommentRef(_) => s.mark = s.mark.saturating_add(1),
+                _ => s.end = 9,
+            }
+        }
+        true
+    });
+    let bookmarks = (open.into_iter())
+        .filter(|(_, s)| *s == Some(true))
+        .map(|(id, _)| id)
+        .collect();
+    // A comment on a place has its reference only.
+    seen.retain(|_, s| s.mark == 1 && s.start == s.end && s.end <= 1);
+    (bookmarks, seen)
+}
+
+/// Every bookmark name and the highest bookmark id of `doc`, in all its parts.
+fn names(doc: &Document) -> (BTreeSet<String>, i64) {
+    fn walk(blocks: &[Block], out: &mut (BTreeSet<String>, i64)) {
+        for b in blocks {
+            match b {
+                Block::Paragraph(p) => {
+                    for c in p.runs.iter().flat_map(|r| &r.content) {
+                        if let RunContent::Image(i) = c {
+                            if let Some(t) = i.shape.as_ref().and_then(|s| s.text.as_ref()) {
+                                walk(t, out);
+                            }
+                        }
+                        if let Some((id, name)) = bookmark(c) {
+                            out.0.extend(name.map(|n| n.to_lowercase()));
+                            out.1 = out.1.max(id.parse().unwrap_or(0));
+                        }
+                    }
+                }
+                Block::Table(t) => {
+                    for c in t.rows.iter().flat_map(|r| &r.cells) {
+                        walk(&c.blocks, out);
+                    }
+                }
+                Block::Opaque(_) => {}
+            }
+        }
+    }
+    let mut out = (BTreeSet::new(), 0);
+    for s in &doc.sections {
+        walk(&s.blocks, &mut out);
+        for h in [&s.headers, &s.footers] {
+            for b in [&h.default, &h.first, &h.even].into_iter().flatten() {
+                walk(b, &mut out);
+            }
+        }
+    }
+    for b in doc.footnotes.values().chain(doc.endnotes.values()) {
+        walk(b, &mut out);
+    }
+    out
+}
+
+/// Keep the comments that lead up to the first of a thread, each id once.
+fn whole_threads(list: &mut Vec<Comment>) {
+    let mut ids = BTreeSet::new();
+    list.retain(|c| ids.insert(c.id));
+    let mut keep: BTreeSet<i32> = BTreeSet::new();
+    loop {
+        let n = keep.len();
+        let paras: BTreeSet<&String> = (list.iter())
+            .filter(|c| keep.contains(&c.id))
+            .filter_map(|c| c.para_id.as_ref())
+            .collect();
+        let more: Vec<i32> = (list.iter())
+            .filter(|c| (c.parent_para_id.as_ref()).is_none_or(|p| paras.contains(p)))
+            .map(|c| c.id)
+            .collect();
+        keep.extend(more);
+        if keep.len() == n {
+            break;
+        }
+    }
+    list.retain(|c| keep.contains(&c.id));
+}
+
+impl ClipBlocks {
+    /// Only whole bookmarks, and only the comments of `comments` whose marks are all here
+    /// (`unmarked`: those that have none in the document either).
+    fn keep_whole(&mut self, comments: &[Comment], unmarked: &dyn Fn(i32) -> bool) {
+        let (bookmarks, seen) = whole(&mut self.blocks);
+        self.comments = (comments.iter())
+            .filter(|c| seen.contains_key(&c.id) || (c.parent_para_id.is_some() && unmarked(c.id)))
+            .cloned()
+            .collect();
+        whole_threads(&mut self.comments);
+        let ids: BTreeSet<i32> = self.comments.iter().map(|c| c.id).collect();
+        retain(&mut self.blocks, &mut |c| match (comment(c), bookmark(c)) {
+            (Some(id), _) => ids.contains(&id),
+            (_, Some((id, _))) => bookmarks.contains(id),
+            _ => true,
+        });
+    }
+}
+
+impl Session {
+    /// The comments and bookmarks copied content `c` of this document takes along.
+    pub(crate) fn copy_marks(&self, c: &mut ClipBlocks) {
+        let anchors = comments::anchors(&self.doc);
+        let mut starts = BTreeSet::new();
+        retain(&mut c.blocks, &mut |m| {
+            if let RunContent::CommentStart(id) = m {
+                starts.insert(*id);
+            }
+            true
+        });
+        // The reference alone does not make a comment on a range whole.
+        let on_place = |id| !matches!(anchors.get(&id), Some([Some(_), _, _]));
+        let list: Vec<Comment> = (self.doc.comments.iter())
+            .filter(|x| starts.contains(&x.id) || on_place(x.id))
+            .cloned()
+            .collect();
+        c.keep_whole(&list, &|id| !anchors.contains_key(&id));
+    }
+
+    /// The comments of `c` as new comments of this document: returns all comments then, `None`
+    /// when nothing is added. Its bookmarks with free names get new ids, others go.
+    pub(crate) fn own_marks(&self, c: &mut ClipBlocks) -> Option<Vec<Comment>> {
+        // Only the main text has comments.
+        let comments = if self.main_names.is_some() {
+            Vec::new()
+        } else {
+            std::mem::take(&mut c.comments)
+        };
+        c.keep_whole(&comments, &|_| true);
+        let (mut taken, mut last) = names(&self.doc);
+        taken.extend(self.main_names.iter().flatten().cloned());
+        let mut new: HashMap<String, Option<i64>> = HashMap::new();
+        retain(&mut c.blocks, &mut |m| {
+            let Some((id, name)) = bookmark(m) else {
+                return true;
+            };
+            let id = id.to_owned();
+            if let Some(name) = name {
+                let free = taken.insert(name.to_lowercase());
+                if free {
+                    last = self.next_mark_id(last);
+                }
+                new.insert(id.clone(), free.then_some(last));
+            }
+            let to = new.get(&id).copied().flatten();
+            if let Some(to) = to {
+                set_bookmark_id(m, to);
+            }
+            to.is_some()
+        });
+        if c.comments.is_empty() {
+            return None;
+        }
+        let mut all = self.doc.comments.clone();
+        let mut next = comments::next_id(&self.doc);
+        let mut ids: HashMap<i32, i32> = HashMap::new();
+        let mut para_ids: HashMap<String, String> = HashMap::new();
+        for mut x in std::mem::take(&mut c.comments) {
+            let id = seeded_id(next, self.id_seed);
+            next = id.saturating_add(1);
+            ids.insert(x.id, id);
+            let para = comments::free_para_id(&all, &(id, &x.para_id, &x.author, &x.date));
+            if let Some(old) = x.para_id.replace(para.clone()) {
+                para_ids.insert(old, para);
+            }
+            x.id = id;
+            x.durable_id = None;
+            crate::clip::tidy_note(&mut x.blocks);
+            all.push(x);
+        }
+        let first = self.doc.comments.len();
+        for x in &mut all[first..] {
+            x.parent_para_id = (x.parent_para_id.as_ref()).and_then(|p| para_ids.get(p).cloned());
+        }
+        retain(&mut c.blocks, &mut |m| match m {
+            RunContent::CommentStart(id)
+            | RunContent::CommentEnd(id)
+            | RunContent::CommentRef(id) => ids.get(id).map(|n| *id = *n).is_some(),
+            _ => true,
+        });
+        Some(all)
+    }
+
+    /// The comments and bookmarks of `c`, which is cut from here, go with it.
+    pub(crate) fn cut_marks(&mut self, mut c: ClipBlocks) -> Result<()> {
+        let mut bookmarks = BTreeSet::new();
+        retain(&mut c.blocks, &mut |m| {
+            bookmarks.extend(bookmark(m).map(|b| b.0.to_owned()));
+            true
+        });
+        let comments: BTreeSet<i32> = c.comments.iter().map(|c| c.id).collect();
+        if bookmarks.is_empty() && comments.is_empty() {
+            return Ok(());
+        }
+        self.edit(|tx, sel| {
+            let (a, b) = sel.ordered();
+            for id in a.para..=b.para {
+                let (path, p, mut atoms) = tx.atoms(id)?;
+                let n = atoms.len();
+                atoms.retain(|(_, m)| match (comment(m), bookmark(m)) {
+                    (Some(id), _) => !comments.contains(&id),
+                    (_, Some((id, _))) => !bookmarks.contains(id),
+                    _ => true,
+                });
+                if atoms.len() != n {
+                    tx.replace_para(&path, crate::para::with_atoms(&p, atoms))?;
+                }
+            }
+            if !comments.is_empty() {
+                let old = tx.doc.comments.clone();
+                let new = (old.iter())
+                    .filter(|c| !comments.contains(&c.id))
+                    .cloned()
+                    .collect();
+                tx.push(Op::Comments { old, new })?;
+            }
+            Ok(sel)
+        })?;
+        Ok(())
+    }
+
+    /// A bookmark id after `last`, another one than somebody else takes at the same time.
+    fn next_mark_id(&self, last: i64) -> i64 {
+        i32::try_from(last + 1).map_or(1, |n| i64::from(seeded_id(n, self.id_seed)))
+    }
+
+    /// The bookmark names of the document, for the session of one of its stories.
+    pub(crate) fn bookmark_names(&self) -> BTreeSet<String> {
+        names(&self.doc).0
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+#[path = "marks_tests.rs"]
+mod tests;

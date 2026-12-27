@@ -460,8 +460,7 @@ impl Engine {
         pieces: &[Piece],
         now: Option<i64>,
     ) -> crate::Result<crate::edit::ClipOut> {
-        let mut blocks: Vec<bo_model::Block> = Vec::new();
-        let mut text = Vec::new();
+        let mut all = bo_edit::ClipBlocks::default();
         for p in pieces {
             let r = self.command_inner(
                 Command::SetSelection {
@@ -476,23 +475,22 @@ impl Engine {
             let Some(s) = self.session.as_ref() else {
                 break;
             };
-            let c = s.copy();
-            text.push(c.text);
-            if let Ok(b) = serde_json::from_str::<Vec<bo_model::Block>>(&c.internal) {
-                blocks.extend(b);
+            let mut blocks = all.join(s.copied());
+            if blocks.is_empty() {
+                // A line shorter than the block is an empty one.
+                blocks.push(bo_model::Block::Paragraph(bo_model::Paragraph::default()));
             }
+            all.blocks.extend(blocks);
         }
-        let html = self
-            .session
-            .as_ref()
-            .map(|s| bo_edit::html::to_html(s.doc(), &blocks))
+        Ok(self.clip_out(all))
+    }
+
+    /// `c`, content of the open document, in all its clipboard forms.
+    pub(crate) fn clip_out(&self, c: bo_edit::ClipBlocks) -> crate::edit::ClipOut {
+        let c = (self.session.as_ref())
+            .map(|s| s.clip_of(c))
             .unwrap_or_default();
-        Ok(crate::edit::ClipOut {
-            text: text.join("\n"),
-            html,
-            internal: serde_json::to_string(&blocks).unwrap_or_default(),
-            png: None,
-        })
+        c.into()
     }
 
     /// Delete every piece (last first, so earlier positions stay valid) as one undo step; the

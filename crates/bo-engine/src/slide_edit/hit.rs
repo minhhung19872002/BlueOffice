@@ -24,11 +24,12 @@ pub fn zones(pres: &Presentation, slide: usize, p: &Placed, fonts: &mut FontMana
         return Zones::default();
     };
     // An equation is content without a character of its own.
-    let empty = s.text.as_ref().is_none_or(|t| t.text().is_empty()) && !super::has_equation(node);
+    let empty =
+        s.text.as_ref().is_none_or(|t| t.text().is_empty()) && !super::has_equation(node, None);
     let text = if empty {
         s.nv.placeholder.is_some().then_some(p.b)
     } else {
-        lines_box(pres, slide, s, &rich::text_box(p, node), fonts)
+        lines_box(pres, slide, s, &rich::text_box(pres, slide, p, node), fonts)
     };
     Zones {
         text,
@@ -53,7 +54,7 @@ fn lines_box(
     b: &BoxR,
     fonts: &mut FontManager,
 ) -> Option<BoxR> {
-    let (g, b) = rich::geometry(pres, slide, s, b, fonts)?;
+    let g = rich::geometry(pres, slide, s, b, fonts)?;
     let (mut x0, mut x1) = (f64::MAX, f64::MIN);
     for l in &g.lines {
         for x in l.xs.iter().chain([&l.right]) {
@@ -61,10 +62,13 @@ fn lines_box(
             x1 = x1.max(*x);
         }
     }
-    // Columns may follow each other upwards in the turned box.
-    let (a, z) = (g.lines.first()?, g.lines.last()?);
-    let (top, end) = (a.top.min(z.top), (a.top + a.height).max(z.top + z.height));
-    if x1 < x0 {
+    let top = g.lines.iter().map(|l| l.top).fold(f64::MAX, f64::min);
+    let end = g
+        .lines
+        .iter()
+        .map(|l| l.top + l.height)
+        .fold(f64::MIN, f64::max);
+    if x1 < x0 || end < top {
         return None;
     }
     let (cx, cy) = b.to_slide(

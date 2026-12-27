@@ -7,7 +7,6 @@
 //! measured on the reference app.
 
 use crate::shape_fx::{box_of, draw_reflection, reflection_in};
-use crate::text_layout::Turn;
 use crate::three_d::{solid_of, Solid};
 use bo_drawingml::effects::Reflection;
 use bo_drawingml::props::parse_effects;
@@ -79,11 +78,12 @@ fn darker(c: Rgba, k: f64) -> Rgba {
     Rgba(ch(c.0), ch(c.1), ch(c.2), c.3)
 }
 
-/// The commands of a text (letters in the reading frame of `turn`) as the solid `s`, seen by a
+/// The commands of a text (letters in a reading frame, `frame` its
+/// matrix to the box) as the solid `s`, seen by a
 /// camera in front of `middle`.
 pub(super) fn draw(
     s: &Solid,
-    turn: Turn,
+    frame: [f64; 6],
     middle: (f64, f64),
     side: Option<Rgba>,
     fonts: &FontManager,
@@ -99,15 +99,15 @@ pub(super) fn draw(
     crate::wordart::outline_text(&mut cmds, fonts);
     s.lit.apply(&mut cmds);
     let view = s.view();
-    let [a, b, c, d, ..] = turn.matrix();
-    // The frame is a pure rotation: its inverse is its transpose.
-    let turned = |x: f64, y: f64| (a * x + c * y, b * x + d * y);
+    let [a, b, c, d, dx, dy] = frame;
+    // The frame is turned and moved only: the inverse of the turn is its transpose.
+    let turned = |x: f64, y: f64| (a * x + c * y + dx, b * x + d * y + dy);
     let back = |x: f64, y: f64| (a * x + b * y, c * x + d * y);
     let see = |x: f64, y: f64| {
         let (px, py) = turned(x, y);
         let size = (middle.0 * 2.0, middle.1 * 2.0);
         let (vx, vy) = view.point((px, py), size);
-        back(vx, vy)
+        back(vx - dx, vy - dy)
     };
     for c in &mut cmds {
         if let Command::Path { segs, .. }

@@ -377,21 +377,30 @@ export function DialogButton({
   onClick,
   testId,
   disabled,
+  icon,
+  iconOnly,
 }: {
   text: string;
   onClick: () => void;
   testId?: string;
   disabled?: boolean;
+  icon?: ReactNode;
+  /** The text is the button's name, its picture is shown. */
+  iconOnly?: boolean;
 }) {
   return (
     <button
       type="button"
       className={styles.button}
       data-testid={testId}
+      data-icon={iconOnly ? 'only' : icon ? '' : undefined}
+      aria-label={iconOnly ? accelText(text) : undefined}
+      title={iconOnly ? accelText(text) : undefined}
       disabled={disabled}
       onClick={onClick}
     >
-      <Accel text={text} />
+      {icon}
+      {!iconOnly && <Accel text={text} />}
     </button>
   );
 }

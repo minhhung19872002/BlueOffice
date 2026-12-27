@@ -78,10 +78,11 @@ test('inserts, edits and converts a SmartArt; kept after save and reopen', async
   await expect(dialog.getByTestId('smartart-layout-hierarchy')).toBeChecked();
   await expect(dialog.getByTestId('smartart-colors')).toHaveValue('green');
   await expect(dialog.getByTestId('smartart-style')).toHaveValue('outline');
-  await dialog.getByRole('button', { name: 'Huỷ' }).click();
+  await dialog.getByRole('button', { name: 'Hủy' }).click();
 
   // Convert to shapes: the SmartArt tab goes away (a group of shapes is selected).
-  await page.getByRole('button', { name: 'Chuyển thành hình' }).click();
+  await page.getByTestId('smartart.convert-menu').click();
+  await page.locator('[data-command="smartart.toShapes"]').click();
   await expect(page.getByRole('tab', { name: 'Sơ đồ thông minh' })).toHaveCount(0);
   expect(errors).toEqual([]);
 });

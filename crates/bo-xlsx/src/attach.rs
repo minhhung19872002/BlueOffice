@@ -81,7 +81,7 @@ pub fn attach_pivots(
             part: part.clone(),
             ..PivotCache::default()
         };
-        crate::pivot::read_cache_definition(&pkg, &mut cache, date1904);
+        crate::pivot::read_cache_definition(&pkg, &mut cache, &wb.styles, date1904);
         wb.pivot_caches.push(cache);
         wb.opaque.workbook_rels.push(OpaqueRel {
             id: rel_id,

@@ -62,6 +62,7 @@ fn deck_bytes() -> Vec<u8> {
                 ..SlideSpec::default()
             },
         ],
+        ..DeckSpec::default()
     })
     .unwrap()
 }
@@ -405,6 +406,46 @@ fn master_title_style_changes_slide_titles() {
 }
 
 #[test]
+fn a_master_takes_and_gives_back_its_placeholders() {
+    let mut e = open();
+    run_json(&mut e, &json!({"cmd":"masterView","on":true}));
+    run_json(&mut e, &json!({"cmd":"goTo","slide":0}));
+    let all = json!({"title":true,"body":true,"date":true,"footer":true,"number":true});
+    let before = pres(&e).masters[0].clone();
+    let mut cmd = all.clone();
+    cmd["cmd"] = "masterElements".into();
+    let r = run_json(&mut e, &cmd);
+    assert_eq!(r["masterView"]["items"][0]["elements"], all);
+    assert!(r["masterView"]["items"][1].get("elements").is_none());
+    // Twice changes nothing.
+    let full = pres(&e).masters[0].clone();
+    run_json(&mut e, &cmd);
+    assert_eq!(pres(&e).masters[0], full);
+    let r = run_json(
+        &mut e,
+        &json!({"cmd":"masterElements","title":true,"footer":true}),
+    );
+    let left = &r["masterView"]["items"][0]["elements"];
+    assert_eq!(left["body"], false);
+    assert_eq!(left["footer"], true);
+    assert_eq!(left["number"], false);
+    let bytes = e.save_pptx().unwrap();
+    keep("master-elements.pptx", &bytes);
+    let back = bo_pptx::read_pptx(&bytes).unwrap();
+    let kinds: Vec<_> = back.masters[0]
+        .data
+        .shapes
+        .iter()
+        .filter_map(|n| n.nv()?.placeholder.as_ref()?.kind.clone())
+        .collect();
+    assert_eq!(kinds, ["title", "ftr"]);
+    run_json(&mut e, &json!({"cmd":"undo"}));
+    assert_eq!(pres(&e).masters[0], full);
+    run_json(&mut e, &json!({"cmd":"undo"}));
+    assert_eq!(pres(&e).masters[0], before);
+}
+
+#[test]
 fn several_masters_round_trip_with_unique_ids() {
     let mut e = open();
     run_json(&mut e, &json!({"cmd":"masterView","on":true}));
@@ -541,6 +582,50 @@ fn slide_size_scale_versus_fit() {
     assert!(
         xml.contains(r#"<p:sldSz cx="12192000" cy="6858000"/>"#),
         "{xml}"
+    );
+}
+
+/// §19.2.1.26 `firstSlideNum` and §19.2.1.23 notesSz go with the slide size, in one step;
+/// the number fields of the slides count from there.
+#[test]
+fn page_setup_numbers_the_slides_and_turns_the_notes() {
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/corpus/slide/slide-text-bullets.pptx");
+    let mut e = Engine::with_bundled_fonts();
+    e.open(&std::fs::read(file).unwrap(), "deck.pptx").unwrap();
+    run_json(
+        &mut e,
+        &json!({"cmd":"headerFooter","spec":{"slideNumber":true},"all":true}),
+    );
+    let drawn = |e: &Engine, slide: usize| e.page_json(slide).unwrap();
+    let before = drawn(&e, 0);
+    let notes = pres(&e).notes_size.clone();
+    let r = run_json(
+        &mut e,
+        &json!({"cmd":"setSlideSize","cx":12_192_000,"cy":6_858_000,"mode":"fit",
+            "firstNumber":7,"notesLandscape":true}),
+    );
+    assert_eq!(r["design"]["firstNumber"], 7);
+    assert_eq!(r["design"]["notesLandscape"], true);
+    assert_ne!(drawn(&e, 0), before, "the number is drawn anew");
+    assert_eq!(pres(&e).notes_size.cx, notes.cy);
+    let bytes = e.save_pptx().unwrap();
+    let xml = String::from_utf8(part(&bytes, "/ppt/presentation.xml").unwrap()).unwrap();
+    assert!(xml.contains(r#" firstSlideNum="7""#), "{xml}");
+    let mut back = Engine::with_bundled_fonts();
+    back.open(&bytes, "numbered.pptx").unwrap();
+    assert_eq!(pres(&back).first_slide_number(), 7);
+    run_json(&mut e, &json!({"cmd":"undo"}));
+    assert_eq!(pres(&e).notes_size, notes);
+    assert_eq!(pres(&e).first_slide_number(), 1);
+    assert_eq!(drawn(&e, 0), before);
+    assert_eq!(
+        error_of(
+            &mut e,
+            &json!({"cmd":"setSlideSize","cx":12_192_000,"cy":6_858_000,"mode":"fit","firstNumber":10_000})
+        )
+        .as_deref(),
+        Some("badSize")
     );
 }
 

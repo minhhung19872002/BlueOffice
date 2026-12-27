@@ -598,7 +598,8 @@ impl RubySpec {
         let texts = |el: &str| -> Option<String> {
             let block = regex::Regex::new(&format!(r"(?s)<w:{el}>(.*?)</w:{el}>")).ok()?;
             let inner = block.captures(xml)?.get(1)?.as_str().to_owned();
-            let t = regex::Regex::new(r"(?s)<w:t(?:\s[^>]*)?>(.*?)</w:t>").ok()?;
+            let t = regex::Regex::new(r"(?s)<w:(?:t|delText)(?:\s[^>]*)?>(.*?)</w:(?:t|delText)>")
+                .ok()?;
             Some(t.captures_iter(&inner).map(|c| unesc(&c[1])).collect())
         };
         Some(RubySpec {

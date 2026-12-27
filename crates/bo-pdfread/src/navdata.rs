@@ -87,7 +87,7 @@ fn usage_state(
 }
 
 impl PdfDocument {
-    fn oc_properties(&self) -> Option<&Dictionary> {
+    pub(crate) fn oc_properties(&self) -> Option<&Dictionary> {
         let c = self.doc.catalog().ok()?;
         resolve(&self.doc, c.get(b"OCProperties").ok()?)
             .as_dict()
@@ -95,7 +95,7 @@ impl PdfDocument {
     }
 
     /// Optional content groups of the document (`/OCProperties /OCGs`).
-    fn layer_groups(&self) -> Vec<ObjectId> {
+    pub(crate) fn layer_groups(&self) -> Vec<ObjectId> {
         self.oc_properties()
             .map(|p| refs(&self.doc, p.get(b"OCGs").ok()))
             .unwrap_or_default()
@@ -226,12 +226,17 @@ impl PdfDocument {
     /// Groups hidden when printing: those hidden on screen, then the `/Usage /Print` states
     /// (a group marked not to print is left out, one marked to print is printed).
     pub(crate) fn print_hidden(&self) -> HashSet<ObjectId> {
+        self.usage_hidden(b"Print", b"PrintState")
+    }
+
+    /// The same for another use (`/Usage` category `cat` with its state `key`).
+    pub(crate) fn usage_hidden(&self, cat: &[u8], key: &[u8]) -> HashSet<ObjectId> {
         let mut out = self.hidden.clone();
         for id in self.layer_groups() {
             let Ok(g) = self.doc.get_dictionary(id) else {
                 continue;
             };
-            match usage_state(&self.doc, g, b"Print", b"PrintState") {
+            match usage_state(&self.doc, g, cat, key) {
                 Some(false) => {
                     out.insert(id);
                 }
@@ -305,6 +310,32 @@ impl PdfDocument {
         }
         out.sort_by_key(|a| a.name.to_lowercase());
         out
+    }
+
+    /// Take an attachment from [`PdfDocument::attachments`] out of the document.
+    ///
+    /// # Errors
+    /// When it is not there any more.
+    pub fn remove_attachment(&mut self, a: &Attachment) -> Result<(), String> {
+        match a.source {
+            Source::Embedded(n) => self.remove_embedded_file(n),
+            Source::Annot(id) => {
+                let list = self.annotations();
+                let mark = list.iter().find(|m| m.id == Some(id));
+                self.delete_annotation(mark.ok_or("no such file")?)
+            }
+        }
+    }
+
+    /// Describe an attachment of the document (those on a page have no description).
+    ///
+    /// # Errors
+    /// When it is on a page or not there any more.
+    pub fn describe_attachment(&mut self, a: &Attachment, note: &str) -> Result<(), String> {
+        match a.source {
+            Source::Embedded(n) => self.describe_embedded_file(n, note),
+            Source::Annot(_) => Err("the file is on a page".into()),
+        }
     }
 
     /// Bytes of an attachment from [`PdfDocument::attachments`].
@@ -458,7 +489,7 @@ fn stream_size(doc: &crate::store::Document, s: &lopdf::Stream) -> usize {
                 .ok()
                 .and_then(|v| resolve(doc, v).as_i64().ok())
         })
-        .map_or(s.content.len(), |v| usize::try_from(v.max(0)).unwrap_or(0))
+        .map_or(doc.data_len(s), |v| usize::try_from(v.max(0)).unwrap_or(0))
 }
 
 fn stream_date(doc: &crate::store::Document, s: &lopdf::Stream) -> String {

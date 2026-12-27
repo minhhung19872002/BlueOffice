@@ -12,7 +12,7 @@ use bo_model::sheet::{
     CellError, CellRange, CellValue, PivotAxisItem, PivotCache, PivotCacheField,
     PivotConditionalFormat, PivotDataField, PivotFieldFilter, PivotFieldGroup, PivotFieldOptions,
     PivotFilter, PivotFilterType, PivotFunction, PivotGroupBy, PivotLayout, PivotOptions,
-    PivotRangeGroup, PivotShowAs, PivotSort, PivotStyleInfo, PivotTable,
+    PivotRangeGroup, PivotShowAs, PivotSort, PivotStyleInfo, PivotTable, Stylesheet,
 };
 use bo_opc::{resolve_target, Package, TargetMode};
 
@@ -121,6 +121,46 @@ pub(crate) fn serial_to_iso_in(serial: f64, date1904: bool) -> String {
     })
 }
 
+/// Whether number format `id` shows a date or a time (§18.8.30 built-in ids; custom codes).
+fn date_format(styles: &Stylesheet, id: u32) -> bool {
+    if matches!(id, 14..=22 | 27..=36 | 45..=47 | 50..=58) {
+        return true;
+    }
+    let mut code = styles.custom_num_fmt(id).unwrap_or_default().chars();
+    while let Some(c) = code.next() {
+        match c {
+            '"' => {
+                code.by_ref().find(|c| *c == '"');
+            }
+            '\\' | '_' | '*' => {
+                code.next();
+            }
+            '[' => {
+                // [h], [mm], [ss] count time; colours, conditions and locales do not.
+                let inner: String = code.by_ref().take_while(|c| *c != ']').collect();
+                let unit = |c: char| matches!(c.to_ascii_lowercase(), 'h' | 'm' | 's');
+                if !inner.is_empty() && inner.chars().all(unit) {
+                    return true;
+                }
+            }
+            'd' | 'D' | 'm' | 'M' | 'y' | 'Y' | 'h' | 'H' | 's' | 'S' => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
+/// Whether the shared items of `f` (field `i` of its cache) are dates: numbers and blanks of a
+/// column with a date format, or the base of a date grouping. They are `d` items in the file
+/// (§18.10.1.21), without which date filters are dropped when the report is refreshed
+/// elsewhere, and serials in the model, like the cells of the source.
+pub(crate) fn date_field(styles: &Stylesheet, f: &PivotCacheField, i: usize) -> bool {
+    let grouped = f.group.as_ref().is_some_and(|g| {
+        g.base.is_none_or(|b| b as usize == i) && g.range.as_ref().is_some_and(|r| r.dates)
+    });
+    grouped || date_format(styles, f.num_fmt_id)
+}
+
 /// `fieldGroup` (§18.10.1.27) with `rangePr` (§18.10.1.77), `discretePr`
 /// (§18.10.1.26) and `groupItems` (§18.10.1.37). `startDate` / `endDate` are
 /// read into serials of the workbook's date system.
@@ -173,7 +213,12 @@ fn read_group(g: &Node, date1904: bool) -> PivotFieldGroup {
 }
 
 /// Fill `cache` from its definition part.
-pub(crate) fn read_cache_definition(pkg: &Package, cache: &mut PivotCache, date1904: bool) {
+pub(crate) fn read_cache_definition(
+    pkg: &Package,
+    cache: &mut PivotCache,
+    styles: &Stylesheet,
+    date1904: bool,
+) {
     let Some(p) = pkg.part(&cache.part) else {
         return;
     };
@@ -219,6 +264,20 @@ pub(crate) fn read_cache_definition(pkg: &Package, cache: &mut PivotCache, date1
                 derived: !flag(f, "databaseField", true),
                 num_fmt_id: num(f, "numFmtId").unwrap_or(0),
             });
+            let i = cache.fields.len() - 1;
+            if let Some(f) = cache.fields.last_mut() {
+                if date_field(styles, f, i) {
+                    for v in &mut f.items {
+                        let serial = match v {
+                            CellValue::Date(d) => iso_to_serial_in(d, date1904),
+                            _ => None,
+                        };
+                        if let Some(n) = serial {
+                            *v = CellValue::Number(n);
+                        }
+                    }
+                }
+            }
             if cache.fields.len() >= MAX_ITEMS {
                 break;
             }
@@ -307,6 +366,37 @@ fn read_axis_items(n: Option<&Node>) -> Vec<PivotAxisItem> {
     .unwrap_or_default()
 }
 
+/// Cache index of each item of a `pivotField`, empty when they are in the order of the cache.
+fn item_order(f: &Node) -> Vec<u32> {
+    let order: Vec<u32> = f
+        .child("items")
+        .map(|i| {
+            i.children
+                .iter()
+                .filter(|c| c.name == "item" && c.attr("t").is_none())
+                .map(|c| num(c, "x").unwrap_or(0))
+                .collect()
+        })
+        .unwrap_or_default();
+    if (0u32..).zip(&order).all(|(i, x)| i == *x) {
+        return Vec::new();
+    }
+    order
+}
+
+/// Turns the item numbers of axis lines into cache indexes ([`item_order`] of each field).
+fn cache_order(lines: &mut [PivotAxisItem], fields: &[u32], orders: &[Vec<u32>]) {
+    for line in lines.iter_mut().filter(|l| l.kind != "grand") {
+        let first = line.repeat as usize;
+        for (x, f) in line.items.iter_mut().zip(fields.iter().skip(first)) {
+            let order = orders.get(*f as usize);
+            if let Some(i) = order.and_then(|o| o.get(*x as usize)) {
+                *x = *i;
+            }
+        }
+    }
+}
+
 /// An `ext` child of `extLst` by local element name.
 fn ext_child<'a>(n: &'a Node, name: &str) -> Option<&'a Node> {
     n.child("extLst")?
@@ -327,16 +417,17 @@ fn read_field_options(f: &Node, values: &[CellValue]) -> PivotFieldOptions {
             .and_then(|r| r.child("x"))
             .map(|x| num(x, "v").unwrap_or(0))
     });
-    let hidden = f
-        .child("items")
-        .map(|i| {
-            i.children
-                .iter()
-                .filter(|c| c.name == "item" && flag(c, "h", false) && c.attr("t").is_none())
-                .filter_map(|c| values.get(num(c, "x")? as usize).cloned())
-                .collect()
-        })
-        .unwrap_or_default();
+    let marked = |is: &dyn Fn(&Node) -> bool| -> Vec<CellValue> {
+        f.child("items")
+            .map(|i| {
+                i.children
+                    .iter()
+                    .filter(|c| c.name == "item" && c.attr("t").is_none() && is(c))
+                    .filter_map(|c| values.get(num(c, "x")? as usize).cloned())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
     PivotFieldOptions {
         subtotal: flag(f, "defaultSubtotal", true),
         subtotal_top: flag(f, "subtotalTop", true),
@@ -344,7 +435,9 @@ fn read_field_options(f: &Node, values: &[CellValue]) -> PivotFieldOptions {
         repeat_labels: ext_child(f, "pivotField").is_some_and(|x| flag(x, "fillDownLabels", false)),
         sort: PivotSort::parse(f.attr("sortType").unwrap_or("manual")),
         sort_by,
-        hidden,
+        hidden: marked(&|c| flag(c, "h", false)),
+        // §18.10.1.45 item/@sd: details shown unless it says no.
+        collapsed: marked(&|c| !flag(c, "sd", true)),
         name: f.attr("name").map(str::to_owned),
         include_new_items: flag(f, "includeNewItemsInFilter", false),
         // Schema default true; the reference writes showAll="0" for its fields.
@@ -445,8 +538,6 @@ pub(crate) fn read_pivot_table(
         first_data_col: num(loc, "firstDataCol").unwrap_or(0),
         data_on_rows: flag(&dom, "dataOnRows", false),
         data_caption: dom.attr("dataCaption").unwrap_or("Values").to_owned(),
-        row_grand_totals: flag(&dom, "rowGrandTotals", true),
-        col_grand_totals: flag(&dom, "colGrandTotals", true),
         row_items: read_axis_items(dom.child("rowItems")),
         col_items: read_axis_items(dom.child("colItems")),
         options: read_options(&dom),
@@ -467,11 +558,40 @@ pub(crate) fn read_pivot_table(
     };
     pt.rows = axis("rowFields");
     pt.cols = axis("colFields");
+    // rowGrandTotals is the total row, colGrandTotals the total column. Files written before
+    // 2026-12-27 have the two the other way round. Only the report itself can tell: its size
+    // agrees with its lines, and each axis that has fields shows a total where the attributes
+    // say none, or none where they say one. Anything else stays as it is.
+    let (mut row, mut column) = (
+        flag(&dom, "rowGrandTotals", true),
+        flag(&dom, "colGrandTotals", true),
+    );
+    let evidence = |fields: &[u32], items: &[PivotAxisItem], lines: u32, said: bool| {
+        if fields.is_empty() || items.is_empty() {
+            return None;
+        }
+        let shown = items.iter().any(|i| i.kind == "grand");
+        Some(items.len() == lines as usize && shown != said)
+    };
+    let height = pt.location.rows().saturating_sub(pt.first_data_row);
+    let width = pt.location.cols().saturating_sub(pt.first_data_col);
+    let wrong = [
+        evidence(&pt.rows, &pt.row_items, height, row),
+        evidence(&pt.cols, &pt.col_items, width, column),
+    ];
+    let mut known = wrong.into_iter().flatten().peekable();
+    if row != column && known.peek().is_some() && known.all(|w| w) {
+        std::mem::swap(&mut row, &mut column);
+        pt.dirty = true;
+    }
+    (pt.col_grand_totals, pt.row_grand_totals) = (row, column);
     // Files written before 2026-12-27 have firstHeaderRow="0" for every report without column
     // fields, and gridDropZones for every tabular one. The reference never writes 0 for its
     // classic layout, so the two together are ours; a report with column fields has the same
     // size either way and keeps the option.
     if pt.cols.is_empty() && pt.first_header_row == 0 && pt.first_data_row == 1 {
+        // Ours: written anew, nothing of another program is lost.
+        pt.dirty |= pt.options.grid_drop_zones;
         pt.options.grid_drop_zones = false;
         let values = dom.child("dataFields").map_or(0, |d| {
             d.children.iter().filter(|c| c.name == "dataField").count()
@@ -527,6 +647,11 @@ pub(crate) fn read_pivot_table(
             *pt.field_mut(i) = o;
         }
     }
+    // The axis lines count the items in the order of the field (§18.10.1.98 `x/@v` →
+    // §18.10.1.46 `items`); the model counts them as the cache does, and writes them so.
+    let orders: Vec<Vec<u32>> = pivot_fields.iter().map(|f| item_order(f)).collect();
+    cache_order(&mut pt.row_items, &pt.rows, &orders);
+    cache_order(&mut pt.col_items, &pt.cols, &orders);
     // Layout (§18.10.1.73 `compact` / `outline`, §18.10.1.69 per field): the
     // first row field decides, else the table attributes.
     let (compact, outline) = match pt.rows.first().and_then(|f| pivot_fields.get(*f as usize)) {
@@ -671,5 +796,32 @@ mod tests {
         assert_eq!(serial_to_iso(45306.5), "2024-01-15T12:00:00");
         assert_eq!(iso_to_serial(&serial_to_iso(45657.0)), Some(45657.0));
         assert_eq!(iso_to_serial("2024-13-01"), None);
+    }
+
+    /// §18.10.1.45 `item/@x`: the axis lines count the items of the field, which need not be in
+    /// the order of the cache.
+    #[test]
+    fn axis_lines_count_as_the_cache_does() {
+        let line = |repeat: u32, items: &[u32], kind: &str| PivotAxisItem {
+            kind: kind.into(),
+            repeat,
+            data_index: 0,
+            items: items.to_vec(),
+        };
+        let mut lines = vec![
+            line(0, &[0, 1], ""),
+            line(1, &[0], ""),
+            line(0, &[2, 1_048_832, 1], ""),
+            line(0, &[1], "default"),
+            line(0, &[0], "grand"),
+        ];
+        // The outer field (3) shows its items as 2, 0, 1; the inner one (1) as the cache.
+        let orders = vec![Vec::new(), Vec::new(), Vec::new(), vec![2, 0, 1]];
+        cache_order(&mut lines, &[3, 1], &orders);
+        let items: Vec<_> = lines.iter().map(|l| l.items.clone()).collect();
+        assert_eq!(
+            items,
+            [vec![2, 1], vec![0], vec![1, 1_048_832, 1], vec![0], vec![0]]
+        );
     }
 }

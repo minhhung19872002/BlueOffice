@@ -96,6 +96,8 @@ export function pivotTabs(
           },
           b.named('pivot.fieldSettings'),
           b.big('pivot.showDetails'),
+          b.named('pivot.expandField'),
+          b.named('pivot.collapseField'),
         ]),
         b.group('pivotGroup', [b.named('pivot.groupSelection'), b.named('pivot.ungroupSelection')]),
         b.group('pivotFilter', [b.named('insert.slicer'), b.named('insert.timeline')]),
@@ -224,6 +226,12 @@ export function tableDesignTab(
         label={t('tableDesign.styles')}
         load={deps.loadStyles}
         current={deps.table.style}
+        preview={(style) => ({
+          cmd: 'tableUpdate',
+          sheet: deps.sheet,
+          table: deps.table.index,
+          style,
+        })}
         onPick={(name) => deps.run(`tableDesign.style.${name}`)}
         onNone={() => deps.run('tableDesign.styleNone')}
       />

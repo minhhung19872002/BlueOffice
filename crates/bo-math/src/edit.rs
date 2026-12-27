@@ -344,6 +344,26 @@ pub fn zone_end(root: &[Node], end: bool) -> MathPos {
 /// Insert `text` at `pos` as math text: into the run at the caret (the one before it at a boundary),
 /// else as a new run. Returns the caret after the text.
 pub fn insert_text(root: &mut Vec<Node>, pos: &MathPos, text: &str) -> Option<MathPos> {
+    insert_styled(root, pos, text, None)
+}
+
+/// [`insert_text`], ordinary text (`Some(true)`, §22.1.2.73 nor) or math text (`Some(false)`)
+/// whatever the run at the caret is; `None`: as that run.
+pub fn insert_styled(
+    root: &mut Vec<Node>,
+    pos: &MathPos,
+    text: &str,
+    normal: Option<bool>,
+) -> Option<MathPos> {
+    if let Some(normal) = normal {
+        let near = |n: Option<&Node>| matches!(n, Some(Node::Run(_, s, _)) if (*s == Style::Normal) == normal);
+        let s = slot_at(root, &pos.path)?;
+        // The run before the caret (or around it) takes the text when it is of that kind.
+        if !near(before(s, pos.offset).and_then(|(i, _)| s.get(i))) {
+            let style = if normal { Style::Normal } else { Style::Math };
+            return insert_nodes(root, pos, vec![Node::run(text, style)]);
+        }
+    }
     let fmt = ambient(root, pos);
     let s = slot_mut(root, &pos.path)?;
     if pos.offset > slot_len(s) {
@@ -512,6 +532,52 @@ pub fn structure_before(root: &[Node], pos: &MathPos) -> Option<usize> {
     }
 }
 
+/// Insert structures (or a run of another style) at `pos`, the run around it split. They take the
+/// formatting of the text at the caret. Returns the caret: in their first empty slot, else after them.
+pub fn insert_nodes(root: &mut Vec<Node>, pos: &MathPos, mut new: Vec<Node>) -> Option<MathPos> {
+    let typed = RunPr::text_only(
+        match slot_at(root, &pos.path).and_then(|s| {
+            before(s, pos.offset)
+                .or_else(|| after(s, pos.offset))
+                .and_then(|(i, _)| s.get(i))
+        }) {
+            Some(Node::Run(_, _, p)) => p.text.clone(),
+            _ => ambient(root, pos),
+        },
+    );
+    dress(&mut new, &typed, true);
+    let s = slot_mut(root, &pos.path)?;
+    if pos.offset > slot_len(s) {
+        return None;
+    }
+    let mut index = s.len();
+    if let Some((i, inside)) = after(s, pos.offset) {
+        index = i;
+        if let Some(c) = inside.filter(|c| *c > 0) {
+            let Some(Node::Run(t, style, pr)) = s.get_mut(i) else {
+                return None;
+            };
+            let b = t.char_indices().nth(c).map_or(t.len(), |(b, _)| b);
+            let rest = Node::Run(t.split_off(b), *style, pr.clone());
+            s.insert(i + 1, rest);
+            index = i + 1;
+        }
+    }
+    let caret = match first_empty(&new) {
+        Some(mut rel) => {
+            if let Some(f) = rel.first_mut() {
+                f.item += index;
+            }
+            let mut path = pos.path.clone();
+            path.extend(rel);
+            MathPos::new(path, 0)
+        }
+        None => MathPos::new(pos.path.clone(), pos.offset + slot_len(&new)),
+    };
+    s.splice(index..index, new);
+    Some(caret)
+}
+
 /// Path (relative to `nodes`) of the first empty slot in reading order.
 fn first_empty(nodes: &[Node]) -> Option<Vec<Step>> {
     for (i, n) in nodes.iter().enumerate() {
@@ -528,6 +594,22 @@ fn first_empty(nodes: &[Node]) -> Option<Vec<Step>> {
     None
 }
 
+/// Where the caret goes in a new equation holding `nodes`: its first empty slot, else its end.
+#[must_use]
+pub fn first_place(nodes: &[Node]) -> MathPos {
+    first_empty(nodes).map_or_else(|| zone_end(nodes, true), |path| MathPos::new(path, 0))
+}
+
+/// The text at the caret is ordinary text (§22.1.2.73 nor).
+#[must_use]
+pub fn is_text(root: &[Node], pos: &MathPos) -> bool {
+    slot_at(root, &pos.path).is_some_and(|s| {
+        before(s, pos.offset)
+            .and_then(|(i, _)| s.get(i))
+            .is_some_and(|n| matches!(n, Node::Run(_, Style::Normal, _)))
+    })
+}
+
 /// Stand-in operand for a structure that scripts typed after it apply to (private use character).
 const HOLE: char = '\u{E000}';
 
@@ -537,6 +619,20 @@ const HOLE: char = '\u{E000}';
 /// A run starting with `^` / `_` right after a structure scripts that structure. Returns the caret
 /// (in the first empty slot of what was built, else after it), `None` when nothing builds.
 pub fn autobuild(root: &mut Vec<Node>, pos: &MathPos) -> Option<MathPos> {
+    build(root, pos, expand_control_words, parse)
+}
+
+/// [`autobuild`] of text typed as LaTeX (`\frac{a}{b}`, `x^{2}`).
+pub fn autobuild_latex(root: &mut Vec<Node>, pos: &MathPos) -> Option<MathPos> {
+    build(root, pos, str::to_owned, crate::latex::parse)
+}
+
+fn build(
+    root: &mut Vec<Node>,
+    pos: &MathPos,
+    expand: fn(&str) -> String,
+    parse: fn(&str) -> Vec<Node>,
+) -> Option<MathPos> {
     let s = slot_mut(root, &pos.path)?;
     let (i, c) = before(s, pos.offset)?;
     let c = c?;
@@ -551,10 +647,10 @@ pub fn autobuild(root: &mut Vec<Node>, pos: &MathPos) -> Option<MathPos> {
     let scripted = (typed.starts_with('^') || typed.starts_with('_'))
         && i > 0
         && !matches!(s[i - 1], Node::Run(..));
-    let expanded = expand_control_words(&typed);
+    let expanded = expand(&typed);
     let mut built = if scripted {
         let mut v = parse(&format!("{HOLE}{expanded}"));
-        dress(&mut v, &typed_pr);
+        dress(&mut v, &typed_pr, false);
         match v.first_mut() {
             Some(Node::Scripts { base, .. }) if matches!(base.as_slice(), [Node::Run(h, ..)] if h == &HOLE.to_string()) =>
             {
@@ -565,16 +661,20 @@ pub fn autobuild(root: &mut Vec<Node>, pos: &MathPos) -> Option<MathPos> {
         v
     } else {
         let mut v = parse(&expanded);
-        dress(&mut v, &typed_pr);
+        dress(&mut v, &typed_pr, false);
         v
     };
     let structure = built.iter().any(|n| !matches!(n, Node::Run(..)));
     if !structure {
-        if expanded == typed {
+        // LaTeX commands are read by its parser, not expanded before.
+        let command = expanded == typed && typed.contains('\\');
+        if expanded == typed && !command {
             return None;
         }
         // Only symbols changed (`\alpha` → α): keep the text as typed otherwise.
-        built = vec![Node::Run(expanded, Style::Math, typed_pr.clone())];
+        if !command {
+            built = vec![Node::Run(expanded, Style::Math, typed_pr.clone())];
+        }
     }
     let first = if scripted { i - 1 } else { i };
     let base_off = if scripted { start - 1 } else { start };
@@ -605,38 +705,33 @@ pub fn autobuild(root: &mut Vec<Node>, pos: &MathPos) -> Option<MathPos> {
 /// run's formatting (its style set anew, [`RunPr::inherit`]), every structure control properties with
 /// its `w:rPr` ([`Pr::with_ctrl`], ECMA-376 Part 1, §22.1.2 ctrlPr), so the math font of the
 /// document is kept.
-fn dress(nodes: &mut [Node], typed: &RunPr) {
+/// With `keep`, structures keep the properties they came with.
+fn dress(nodes: &mut [Node], typed: &RunPr, keep: bool) {
     for n in nodes {
         if let Node::Run(_, _, p) = n {
             *p = typed.inherit();
             continue;
         }
         if let Some(pr) = n.pr_mut() {
-            *pr = Pr::with_ctrl(typed.text.as_ref());
+            let ctrl = Pr::with_ctrl(typed.text.as_ref());
+            if keep {
+                // Control properties close every property element (§22.1.2 ctrlPr).
+                pr.kids.extend(ctrl.kids);
+            } else {
+                *pr = ctrl;
+            }
         }
         for s in slots_mut(n) {
-            dress(s, typed);
+            dress(s, typed, keep);
         }
     }
 }
 
 /// The tree as it reads back after being written: adjacent math runs of every slot joined, empty runs
-/// dropped, empty radical degrees and n-ary limits hidden (`degHide`, `subHide`, `supHide`).
+/// dropped. A radical degree or an n-ary limit left empty stays, as a place to fill in.
 pub fn normalize(nodes: &mut Vec<Node>) {
     nodes.retain(|n| !matches!(n, Node::Run(t, ..) if t.is_empty()));
     for n in nodes.iter_mut() {
-        match n {
-            Node::Rad { deg, .. } if deg.as_ref().is_some_and(Vec::is_empty) => *deg = None,
-            Node::Nary { sub, sup, .. } => {
-                if sub.as_ref().is_some_and(Vec::is_empty) {
-                    *sub = None;
-                }
-                if sup.as_ref().is_some_and(Vec::is_empty) {
-                    *sup = None;
-                }
-            }
-            _ => {}
-        }
         for s in slots_mut(n) {
             normalize(s);
         }
@@ -935,7 +1030,8 @@ mod tests {
             },
         ];
         normalize(&mut v);
-        assert_eq!(v, parse("ab√x"));
+        assert_eq!(v, parse("ab√(⬚&x)"));
+        assert_eq!(all_slots(&v).len(), 3, "the empty degree can be filled in");
     }
 
     proptest::proptest! {

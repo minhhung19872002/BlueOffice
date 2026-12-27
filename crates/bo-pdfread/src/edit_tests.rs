@@ -214,7 +214,11 @@ fn encrypted_files_are_written_back_encrypted() {
         let bytes = encrypted(&pages_pdf(3), aes);
         // The page text is not readable in the encrypted bytes.
         assert!(!bytes.windows(6).any(|w| w == b"Page 2"));
-        let mut doc = open(bytes);
+        // One of the two allows no comments and no page edits without this password.
+        let owner = |b: Vec<u8>| {
+            PdfDocument::open_with_password(b, standard_fonts(), "owner").expect("opens")
+        };
+        let mut doc = owner(bytes);
         assert!(doc.is_encrypted());
         assert_eq!(texts(&mut doc), ["Page 1", "Page 2", "Page 3"]);
         // Incremental save of a comment, encrypted with the same key.
@@ -232,7 +236,7 @@ fn encrypted_files_are_written_back_encrypted() {
         let again = open(inc.clone());
         assert_eq!(again.annotations()[0].contents, "Bí mật");
         // Page edits: full rewrite, still encrypted with the original handler.
-        let mut doc = open(inc);
+        let mut doc = owner(inc);
         doc.delete_pages(&[1]).expect("deletes");
         let full = doc.save().expect("saves");
         assert!(full.windows(8).any(|w| w == b"/Encrypt"));

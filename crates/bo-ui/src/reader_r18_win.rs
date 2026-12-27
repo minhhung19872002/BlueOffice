@@ -198,6 +198,21 @@ const NUDGE_EDITOR: &[(usize, &str, f32)] = &[
     (7, "prot.timestamp", -4.0),
     (7, "prot.validate", -2.0),
     (7, "sep6", 5.0),
+    (9, "acc.autotag", -2.0),
+    (9, "acc.autotagField", -4.0),
+    (9, "sep1", 3.0),
+    (9, "acc.check", -4.0),
+    (9, "acc.report", -4.0),
+    (9, "sep2", 2.0),
+    (9, "acc.setup", -3.0),
+    (9, "acc.option", -5.0),
+    (9, "acc.order", -5.0),
+    (9, "sep3", -1.0),
+    (9, "sep4", 1.0),
+    (9, "acc.area", -3.0),
+    (9, "acc.areaChange", -5.0),
+    (9, "acc.areaApply", -4.0),
+    (9, "sep5", 3.0),
 ];
 
 /// State of the round 18 additions.

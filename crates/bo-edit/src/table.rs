@@ -614,7 +614,7 @@ fn record_tracked(old: &Table, t: &mut Table, inserted: &[(usize, usize)], mark:
 /// Mark the content of a cell deleted (§17.13.5.14 del, §17.13.5.15 on paragraph
 /// marks but the last, §17.13.5.12 for rows of nested tables); the author's own
 /// insertions are removed.
-fn mark_blocks_deleted(blocks: &mut [Block], tr: &Tracker, mark: &RevMark) {
+pub(crate) fn mark_blocks_deleted(blocks: &mut [Block], tr: &Tracker, mark: &RevMark) {
     let last = blocks
         .iter()
         .rposition(|b| matches!(b, Block::Paragraph(_)));

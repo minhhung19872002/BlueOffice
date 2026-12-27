@@ -209,6 +209,9 @@ pub struct DocInfo {
     pub pages: Vec<PageSize>,
     /// Words in the main story.
     pub word_count: usize,
+    /// Words in text boxes, footnotes and endnotes, which `word_count` leaves out.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub words_beside: usize,
     /// The file contains a VBA project or XLM macros ([MS-OVBA]); kept, never run.
     pub macros: bool,
     /// The document is saved with a password ([MS-OFFCRYPTO] Agile Encryption).
@@ -224,6 +227,11 @@ pub struct DocInfo {
     /// carried into the new file type and is left out when saving.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub vba_signature_dropped: bool,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // the shape serde calls
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 impl DocInfo {
@@ -250,13 +258,19 @@ pub struct GlyphOutline {
 /// Word count of the main story kept per top-level block (DocInfo after each edit).
 #[derive(Default)]
 struct WordCount {
-    blocks: Vec<Vec<usize>>,
+    /// Words of the block and of the text boxes anchored in it.
+    blocks: Vec<Vec<(usize, usize)>>,
     total: usize,
+    boxes: usize,
 }
 
 impl WordCount {
-    fn block(b: &Block) -> usize {
-        bo_model::write::blocks_word_count(std::slice::from_ref(b))
+    fn block(b: &Block) -> (usize, usize) {
+        let one = std::slice::from_ref(b);
+        (
+            bo_model::write::blocks_word_count(one),
+            word_count::box_words(one),
+        )
     }
 
     /// Recount the changed blocks; everything when `changes` says so.
@@ -282,7 +296,14 @@ impl WordCount {
                 v.splice(c.start.min(e)..e, new);
             }
         }
-        self.total = self.blocks.iter().flatten().sum();
+        let all = || self.blocks.iter().flatten();
+        (self.total, self.boxes) = (all().map(|w| w.0).sum(), all().map(|w| w.1).sum());
+    }
+
+    /// Words beside the main story: text boxes, footnotes and endnotes.
+    fn beside(&self, doc: &Document) -> usize {
+        let notes = doc.footnotes.values().chain(doc.endnotes.values());
+        self.boxes + notes.map(|b| word_count::all_words(b)).sum::<usize>()
     }
 
     /// Words of `doc` (as `Document::plain_text` counts them).
@@ -708,6 +729,7 @@ impl Engine {
         self.saving = None;
         let mut session = bo_edit::Session::new(doc);
         session.take_changes();
+        session.set_clip_key(&clip_key());
         if let Some(a) = &self.author {
             session.set_author(a);
         }
@@ -1194,6 +1216,7 @@ impl Engine {
             page_count: pages.len(),
             pages,
             word_count: words,
+            words_beside: self.document().map_or(0, |d| self.words.beside(d)),
             macros: self.macros,
             protected: self.save_password.is_some(),
             legacy_converted: self.legacy_converted,
@@ -1575,6 +1598,18 @@ impl Engine {
             _ => Ok(bytes),
         }
     }
+}
+
+/// A random key for the copies made in a document that is opened (`Session::set_clip_key`).
+fn clip_key() -> String {
+    static OPENED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let mut b = [0u8; 16];
+    if bo_crypto::os_random(&mut b).is_err() {
+        // Different at least among the documents of this process.
+        let n = OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        return format!("n{n}");
+    }
+    format!("{:032x}", u128::from_be_bytes(b))
 }
 
 /// `name` with its extension replaced by `ext`.

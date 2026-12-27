@@ -215,6 +215,11 @@ impl Document {
         }))
     }
 
+    /// The encryption dictionary of a file, whose key is not known yet.
+    pub(crate) fn encryption_of(bytes: &Bytes, base: usize) -> Option<Dictionary> {
+        Lazy::open(bytes, base)?.encryption()
+    }
+
     /// [`Document::open_lazy`] for a file just made, whose key is known.
     pub(crate) fn open_known(
         bytes: &Bytes,
@@ -332,7 +337,8 @@ impl Document {
             (Some((own, _)), Some(new)) => {
                 left.id == id
                     && own.file_encryption_key() == new.file_encryption_key()
-                    && own.encode().ok()? == new.encode().ok()?
+                    && crate::pubkey36::dictionary(own).ok()?
+                        == crate::pubkey36::dictionary(new).ok()?
             }
             _ => false,
         };
@@ -669,10 +675,23 @@ impl Lazy {
         Some(me)
     }
 
+    /// The encryption dictionary, without references.
+    fn encryption(&self) -> Option<Dictionary> {
+        let get = |r: ObjectId| self.get(r, 0);
+        let e = self.trailer.get(b"Encrypt").ok()?;
+        match crate::pubkey36::inlined(e, &get, 0) {
+            Object::Dictionary(d) => Some(d),
+            _ => None,
+        }
+    }
+
     /// The key `password` gives (`None`: a dictionary written into the trailer, or none).
     fn unlock(&self, password: &str) -> Option<Result<(EncryptionState, ObjectId), String>> {
         let id = self.trailer.get(b"Encrypt").and_then(Object::as_reference);
         let id = id.ok()?;
+        if let Some(d) = self.encryption().filter(crate::pubkey36::is_ours) {
+            return Some(crate::pubkey36::unlock(&d, password).map(|s| (s, id)));
+        }
         let mut d = lopdf::Document::new();
         d.trailer = self.trailer.clone();
         if let Ok(Object::Reference(r)) = self.trailer.get(b"ID") {
@@ -961,6 +980,15 @@ fn end_of_line(b: &[u8]) -> usize {
         2
     } else {
         usize::from(matches!(b.last(), Some(b'\r' | b'\n')))
+    }
+}
+
+/// The dictionary written in `text`.
+pub(crate) fn dictionary_of(text: &[u8]) -> Option<Dictionary> {
+    let all = [b"1 0 obj ", text, b" endobj"].concat();
+    match object_at(&all, 0, &|_| None)?.1 {
+        Object::Dictionary(d) => Some(d),
+        _ => None,
     }
 }
 

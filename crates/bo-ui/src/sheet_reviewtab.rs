@@ -279,7 +279,7 @@ impl SheetWindow {
             self.view.commit();
         }
         // The dictionary of the interface language (Vietnamese when the ribbon is).
-        let lang = usize::from(self.t("common.cancel", "Cancel") == "Huỷ");
+        let lang = usize::from(self.t("common.cancel", "Cancel") == "Hủy");
         self.spell = Some(SpellState {
             queue: self.text_cells(),
             lang,

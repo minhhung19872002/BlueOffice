@@ -1,1 +1,4 @@
-web: e2e --no-deps --project=chromium doc-shape-format.spec.ts --repeat-each=5 --retries=0
+linux: test -p bo-edit -p bo-engine --no-fail-fast
+linux: clippy -p bo-edit -p bo-engine --all-targets -- -D warnings
+web: e2e --no-deps --project=chromium doc-shape-format.spec.ts ribbon-responsive.spec.ts ribbon-labels.spec.ts ribbon-context.spec.ts doc-table-frame.spec.ts online-look.spec.ts perf-renders.spec.ts command-ui.spec.ts
+web: test

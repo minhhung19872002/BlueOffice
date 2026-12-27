@@ -482,11 +482,11 @@ impl Engine {
             }
             all.blocks.extend(blocks);
         }
-        Ok(self.clip_out(&all))
+        Ok(self.clip_out(all))
     }
 
     /// `c`, content of the open document, in all its clipboard forms.
-    pub(crate) fn clip_out(&self, c: &bo_edit::ClipBlocks) -> crate::edit::ClipOut {
+    pub(crate) fn clip_out(&self, c: bo_edit::ClipBlocks) -> crate::edit::ClipOut {
         let c = (self.session.as_ref())
             .map(|s| s.clip_of(c))
             .unwrap_or_default();

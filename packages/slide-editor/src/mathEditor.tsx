@@ -16,8 +16,8 @@ const MOTIONS: Record<string, MathMotion> = {
 };
 
 /** Gives the keyboard back to the equation after a control of the ribbon. */
-export function focusMath(root: ParentNode | null): void {
-  root?.querySelector<HTMLTextAreaElement>('[data-testid="slide-math-editor"]')?.focus();
+export function focusMath(): void {
+  document.querySelector<HTMLTextAreaElement>('[data-testid="slide-math-editor"]')?.focus();
 }
 
 export function MathEditor({

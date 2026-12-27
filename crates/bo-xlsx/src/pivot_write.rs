@@ -162,17 +162,26 @@ fn shared_items_xml(out: &mut String, items: &[CellValue], calculated: &[PivotIt
         a(out, "containsString", "0");
         a(out, "minDate", &min_d);
         a(out, "maxDate", &max_d);
+    } else if dates > 0 {
+        // Dates with other values (written as Excel does): numbers are not mentioned.
+        if !text && !other {
+            if !blank {
+                a(out, "containsSemiMixedTypes", "0");
+            }
+            a(out, "containsString", "0");
+        }
+        a(out, "containsDate", "1");
+        a(out, "containsMixedTypes", "1");
+        a(out, "minDate", &min_d);
+        a(out, "maxDate", &max_d);
     } else if numbers > 0 {
         // Numbers only (plus blanks): not "semi-mixed" unless text is present.
-        if !text && !other && dates == 0 {
+        if !text && !other {
             a(out, "containsSemiMixedTypes", if blank { "1" } else { "0" });
             a(out, "containsString", "0");
         }
-        if text || other || dates > 0 {
+        if text || other {
             a(out, "containsMixedTypes", "1");
-        }
-        if dates > 0 {
-            a(out, "containsDate", "1");
         }
         a(out, "containsNumber", "1");
         if integers {
@@ -180,9 +189,8 @@ fn shared_items_xml(out: &mut String, items: &[CellValue], calculated: &[PivotIt
         }
         a(out, "minValue", &fmt_f64(min));
         a(out, "maxValue", &fmt_f64(max));
-    } else if !text && other {
-        a(out, "containsString", "0");
     }
+    // Logical values and errors count as text here: containsString="0" is refused with them.
     if blank {
         a(out, "containsBlank", "1");
     }
@@ -782,6 +790,8 @@ pub fn pivot_table_xml(pt: &PivotTable, cache: &PivotCache) -> String {
             } else {
                 opts.hidden.iter().map(PivotItemKey::of).collect()
             };
+            let collapsed: Vec<PivotItemKey> =
+                opts.collapsed.iter().map(PivotItemKey::of).collect();
             // Page fields have the default item too: without it the report is "repaired".
             let subtotal = opts.subtotal;
             let n = values.len() + usize::from(subtotal);
@@ -794,10 +804,16 @@ pub fn pivot_table_xml(pt: &PivotTable, cache: &PivotCache) -> String {
                     c.field == i && PivotItemKey::of(&CellValue::Text(c.name.clone())) == key
                 });
                 let f_attr = if calc { " f=\"1\"" } else { "" };
-                if (!shown.is_empty() && !shown.contains(&key)) || hidden.contains(&key) {
-                    let _ = write!(out, "<item h=\"1\"{f_attr} x=\"{x}\"/>");
+                // §18.10.1.45 item/@sd: a collapsed item.
+                let sd = if collapsed.contains(&key) {
+                    " sd=\"0\""
                 } else {
-                    let _ = write!(out, "<item{f_attr} x=\"{x}\"/>");
+                    ""
+                };
+                if (!shown.is_empty() && !shown.contains(&key)) || hidden.contains(&key) {
+                    let _ = write!(out, "<item h=\"1\"{sd}{f_attr} x=\"{x}\"/>");
+                } else {
+                    let _ = write!(out, "<item{sd}{f_attr} x=\"{x}\"/>");
                 }
             }
             if subtotal {
@@ -975,4 +991,36 @@ pub fn single_rels_xml(rel_type: &str, target: &str) -> String {
         "{XML_DECL}<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"{rel_type}\" Target=\"{}\"/></Relationships>",
         escape(target)
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // §18.10.1.90 sharedItems: the flags the reference takes for each mix of items.
+    #[test]
+    fn flags_of_mixed_shared_items() {
+        let date = CellValue::Date("2026-01-15T00:00:00".into());
+        let text = CellValue::Text("x".into());
+        let xml = |items: &[CellValue]| {
+            let mut out = String::new();
+            shared_items_xml(&mut out, items, &[]);
+            out[..=out.find('>').unwrap_or(0)].to_owned()
+        };
+        assert_eq!(xml(&[CellValue::Bool(true)]), r#"<sharedItems count="1">"#);
+        assert_eq!(
+            xml(&[date.clone(), text.clone()]),
+            r#"<sharedItems containsDate="1" containsMixedTypes="1" minDate="2026-01-15T00:00:00" maxDate="2026-01-15T00:00:00" count="2">"#
+        );
+        // Numbers beside dates stay numbers.
+        let number = CellValue::Number(7.123_456_789);
+        assert_eq!(
+            xml(&[date.clone(), number.clone()]),
+            r#"<sharedItems containsSemiMixedTypes="0" containsString="0" containsDate="1" containsMixedTypes="1" minDate="2026-01-15T00:00:00" maxDate="2026-01-15T00:00:00" count="2">"#
+        );
+        assert_eq!(
+            xml(&[date, number, text]),
+            r#"<sharedItems containsDate="1" containsMixedTypes="1" minDate="2026-01-15T00:00:00" maxDate="2026-01-15T00:00:00" count="3">"#
+        );
+    }
 }

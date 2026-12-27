@@ -10,7 +10,7 @@
 
 use crate::edit::{Command, EditResult};
 use crate::nav::{self, Story};
-use crate::story::{sync_tracking, typed_command, StoryState};
+use crate::story::{sync_tracking, take_story, typed_command, StoryState};
 use crate::{Engine, EngineError, Result};
 use bo_edit::section::HfVariant;
 use bo_edit::{Pos, Selection, Session};
@@ -109,6 +109,7 @@ impl Engine {
         }
         let mut sub = Session::new(note_doc(s.doc(), blocks));
         sub.set_author(s.author());
+        sub.set_story_of(s);
         sync_tracking(&mut sub, s);
         let version = sub.version();
         self.note = Some(Box::new(NoteEdit {
@@ -130,10 +131,12 @@ impl Engine {
         let blocks = sub_blocks(&ne.sub);
         let s = self.session.as_mut().ok_or(EngineError::NoDocument)?;
         s.preview_note(ne.endnote, ne.id, ne.original.clone());
-        if blocks != ne.original {
+        let changed = blocks != ne.original;
+        if changed {
             s.set_note_blocks(ne.endnote, ne.id, blocks)
                 .map_err(|e| EngineError::BadCommand(e.to_string()))?;
         }
+        s.end_story(changed);
         self.relayout()?;
         Ok(true)
     }
@@ -215,6 +218,7 @@ impl Engine {
             ne.version = ne.sub.version();
             let blocks = sub_blocks(&ne.sub);
             if let Some(s) = self.session.as_mut() {
+                take_story(s, &ne.sub)?;
                 s.preview_note(ne.endnote, ne.id, blocks);
             }
             dirty = self.relayout()?;
@@ -223,6 +227,11 @@ impl Engine {
         let mut r = self.note_result(dirty, error)?;
         r.corrected = corrected;
         r.clip = clip;
+        r.pasted_other = self
+            .note
+            .as_ref()
+            .is_some_and(|o| o.sub.take_pasted_other());
+        r.left_out = (self.note.as_ref()).and_then(|o| crate::edit::left_out(&o.sub));
         Ok(Some(r))
     }
 

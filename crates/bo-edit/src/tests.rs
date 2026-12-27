@@ -256,7 +256,7 @@ fn clipboard_internal_html_text() {
     s.paste_text("x\ny").unwrap();
     assert_eq!(texts(&s), vec!["một hai", "ba bốnhai", "bax", "y"]);
     s.paste_html("<p>p1</p><p><i>p2</i></p>").unwrap();
-    assert_eq!(texts(&s)[3..], ["yp1".to_owned(), "p2".to_owned()]);
+    assert_eq!(texts(&s)[3..], ["yp1", "p2", ""]);
     assert!(s.paste_internal("not json").is_err());
     select(&mut s, (0, 0), (0, "một".len()));
     let c = s.cut().unwrap();

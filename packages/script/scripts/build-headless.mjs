@@ -42,7 +42,9 @@ export async function bundle() {
   const outputs = (Array.isArray(out) ? out : [out]).flatMap((o) => o.output ?? []);
   const chunk = outputs.find((o) => o.type === 'chunk');
   if (!chunk) throw new Error('no bundle produced');
-  return HEADER + chunk.code.replace(/\r\n/g, '\n');
+  // The bundler names each source from the folder it was started in.
+  const code = chunk.code.replace(/\r\n/g, '\n');
+  return HEADER + code.replace(/^(\s*\/\/ )packages\/script\/(src\/)/gm, '$1$2');
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

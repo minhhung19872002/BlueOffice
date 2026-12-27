@@ -309,6 +309,20 @@ pub enum Command {
         #[serde(default)]
         mode: Option<PasteMode>,
     },
+    /// Other forms of a copy, for the system clipboard (→ `clip`): of `internal` its Rich Text
+    /// Format; of `rtf` (base64) from another program the content in the internal form, or
+    /// `html` of the same copy with the pictures it only names. Nothing changes.
+    ClipForms {
+        /// BlueOffice internal clipboard payload.
+        #[serde(default)]
+        internal: Option<String>,
+        /// Rich Text Format, base64.
+        #[serde(default)]
+        rtf: Option<String>,
+        /// HTML clipboard content.
+        #[serde(default)]
+        html: Option<String>,
+    },
     /// Review state only (track changes, revisions, comments).
     Review,
     /// Convert text in legacy Vietnamese fonts (TCVN3 `.Vn*`, VNI-*) to Unicode
@@ -1586,6 +1600,14 @@ pub struct ClipOut {
     /// pasting as a picture.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub png: Option<String>,
+    /// Rich Text Format (`clipForms`), base64.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rtf: Option<String>,
+}
+
+/// See [`EditResult::left_out`].
+pub(crate) fn left_out(s: &bo_edit::Session) -> Option<usize> {
+    Some(s.take_left_out()).filter(|n| *n > 0)
 }
 
 impl From<bo_edit::Clip> for ClipOut {
@@ -1595,6 +1617,7 @@ impl From<bo_edit::Clip> for ClipOut {
             html: c.html,
             internal: c.internal,
             png: None,
+            rtf: None,
         }
     }
 }
@@ -1635,6 +1658,12 @@ pub struct EditResult {
     /// Clipboard payload of `copy` / `cut`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub clip: Option<ClipOut>,
+    /// `paste` brought content copied in another document.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub pasted_other: bool,
+    /// Objects `paste` left out, because what they show did not come along.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub left_out: Option<usize>,
     /// Error message of a command that could not be applied (state is unchanged).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
@@ -2031,12 +2060,46 @@ impl crate::Engine {
         }
     }
 
+    /// See [`Command::ClipForms`].
+    fn clip_forms(
+        &self,
+        internal: Option<&str>,
+        rtf: Option<&str>,
+        html: Option<&str>,
+    ) -> crate::Result<EditResult> {
+        use base64::Engine as _;
+        let base64 = base64::engine::general_purpose::STANDARD;
+        let mut r = self.query_result()?;
+        let mut out = ClipOut::from(bo_edit::Clip::default());
+        out.rtf = internal
+            .and_then(bo_edit::rtf::from_clip)
+            .map(|b| base64.encode(b));
+        if let Some(rtf) = rtf.and_then(|t| base64.decode(t).ok()) {
+            if let Some(h) = html.filter(|h| !h.is_empty()) {
+                out.html = bo_edit::rtf::fill_pictures(h, &rtf).unwrap_or_default();
+            } else {
+                let clip = self.session.as_ref().and_then(|s| s.clip_of_rtf(&rtf));
+                out.internal = clip.unwrap_or_default();
+            }
+        }
+        r.clip = Some(out);
+        Ok(r)
+    }
+
     /// Run a command at host time `now` (Unix ms; the system clock when absent).
     pub(crate) fn command_at(
         &mut self,
         cmd: Command,
         now: Option<i64>,
     ) -> crate::Result<EditResult> {
+        if let Command::ClipForms {
+            internal,
+            rtf,
+            html,
+        } = &cmd
+        {
+            return self.clip_forms(internal.as_deref(), rtf.as_deref(), html.as_deref());
+        }
         let click = match &cmd {
             Command::Click { page, x, y, .. } => Some((*page, *x, *y)),
             _ => None,
@@ -2403,6 +2466,7 @@ impl crate::Engine {
                     | Command::MoveText { .. }
                     | Command::ExportFile { .. }
                     | Command::AutoCorrect { .. }
+                    | Command::ClipForms { .. }
                     | Command::Review
                     | Command::SetRevisionView { .. }
                     | Command::SetMarkup(_)
@@ -3574,6 +3638,8 @@ impl crate::Engine {
             count: extra.1,
             highlights: None,
             clip: extra.2,
+            pasted_other: (self.session.as_ref()).is_some_and(bo_edit::Session::take_pasted_other),
+            left_out: self.session.as_ref().and_then(left_out),
             error,
             review: None,
             targets: None,

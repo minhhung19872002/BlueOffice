@@ -463,7 +463,8 @@ fn paste_special_modes() {
     let html = "<p><b style=\"font-family:Arial\">nguồn</b> chữ</p>";
     s.paste_with(PasteMode::Merge, None, Some(html), Some("nguồn chữ"))
         .unwrap();
-    assert_eq!(texts(&s), vec!["đíchnguồn chữ"]);
+    // The end of a page's paragraph comes along, as in desktop word processors.
+    assert_eq!(texts(&s), vec!["đíchnguồn chữ", ""]);
     // Merged: destination font, source bold kept.
     select(&mut s, (0, "đích".len()), (0, "đíchng".len()));
     let f = s.format_state();

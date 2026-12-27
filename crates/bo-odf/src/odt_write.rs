@@ -4529,6 +4529,7 @@ mod tests {
                     suffix: "tab".into(),
                     pstyle: Some("ListNumber".into()),
                     is_lgl: false,
+                    picture: None,
                 }],
             }],
             nums: vec![Num {
@@ -4608,6 +4609,7 @@ mod tests {
             suffix: "tab".into(),
             pstyle: None,
             is_lgl: false,
+            picture: None,
         };
         let mut doc = Document {
             numbering: Numbering {

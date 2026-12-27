@@ -118,7 +118,7 @@ test('BlueSheet: group a pivot date field by month, outline layout, % of total, 
   await page.keyboard.press('Escape');
   await page.getByTestId('pivot-settings-values-0').click();
   await expect(page.getByTestId('pivot-show-as')).toHaveValue('percentOfTotal');
-  await page.getByRole('button', { name: 'Huỷ' }).click();
+  await page.getByRole('button', { name: 'Hủy' }).click();
   await page.getByTestId('pivot-settings-rows-0').click();
   await expect(page.getByTestId('pivot-group-by')).toHaveValue('dates');
   await expect(page.getByTestId('pivot-group-months')).toBeChecked();

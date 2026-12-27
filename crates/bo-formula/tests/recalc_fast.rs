@@ -109,8 +109,10 @@ fn far_apart_cells_and_structural_changes() {
 /// cell, the later ones of the same pass use an index. All give the same.
 #[test]
 fn repeated_criteria_on_one_range() {
+    /// Whether a row has what the criterion asks for.
+    type Fits = fn(u32) -> bool;
     const ROWS: u32 = 600;
-    let criteria: [(&str, fn(u32) -> bool); 7] = [
+    let criteria: [(&str, Fits); 7] = [
         ("\"HUE\"", |r| r % 6 == 0 || r % 6 == 1),
         ("\"h*\"", |r| r % 6 == 0 || r % 6 == 1 || r % 6 == 2),
         ("5", |r| r % 6 == 3),

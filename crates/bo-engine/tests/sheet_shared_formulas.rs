@@ -442,7 +442,8 @@ fn rows_and_columns_inserted_into_the_corpus_change_no_result() {
                 let what = format!("{name} sheet {s} rows {rows} at {at}");
                 let now = cells(&e);
                 for (k @ &(si, r, c), (text, value)) in &before {
-                    if text.is_empty() || places.contains(k) {
+                    // A constant array does not grow with the range beside it.
+                    if text.is_empty() || text.contains('{') || places.contains(k) {
                         continue;
                     }
                     compared += 1;

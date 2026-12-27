@@ -281,6 +281,7 @@ import {
   smartArtDesignLabels,
   type SmartArtToolsApi,
   latestOnly,
+  openSteps,
   ScreenClipDialog,
   SymbolPanel,
   IconPanel,
@@ -1329,7 +1330,7 @@ function SheetEditorInner({
   const [smartArt, setSmartArt] = useState<number | null>(null);
   const [smartInfo, setSmartInfo] = useState<SheetSmartArtInfo | null>(null);
   /** Steps on the diagram the engine has not answered yet: `smartInfo` is ahead of it. */
-  const smartSteps = useRef(0);
+  const smartSteps = useMemo(() => openSteps(), []);
   /** Selected pictures, shapes, groups and charts; they belong to one sheet of one opened file. */
   const [shapeAt, setShapeAt] = useState<{ key: string; list: number[] } | null>(null);
   const shapeKey = `${loadSeq}:${sheet}`;
@@ -2238,13 +2239,13 @@ function SheetEditorInner({
       }
       const r = await host.rangeRect(view, a.from[0], a.from[1], a.to[0] - 1, a.to[1] - 1);
       if (cancelled) return;
-      setSmartInfo((s) => (smartSteps.current > 0 && s?.index === a.index ? s : a));
+      setSmartInfo((s) => (smartSteps.count() > 0 && s?.index === a.index ? s : a));
       setSmartBox(px(r));
     })().catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [host, smartArt, sheet, view, px, revision]);
+  }, [host, smartArt, sheet, view, px, revision, smartSteps]);
 
   // The pivot table a selected pivot chart plots: its fields get filter buttons on the chart.
   const [chartPivotLoaded, setChartPivotLoaded] = useState<{
@@ -2863,19 +2864,19 @@ function SheetEditorInner({
   const changeSmartArt = useCallback(
     async (patch: SmartArtPatch) => {
       if (smartArt === null) return false;
-      smartSteps.current += 1;
+      smartSteps.begin();
       const r = await exec<{ index: number; smartArt: SheetSmartArtInfo }>({
         cmd: 'setSmartArt',
         sheet,
         index: smartArt,
         ...patch,
       });
-      smartSteps.current -= 1;
-      if (r && smartSteps.current === 0)
+      smartSteps.end();
+      if (r && smartSteps.count() === 0)
         setSmartInfo((s) => (s?.index === r.index ? r.smartArt : s));
       return r !== null;
     },
-    [exec, sheet, smartArt],
+    [exec, sheet, smartArt, smartSteps],
   );
   const smartApi = useMemo<SmartArtToolsApi>(
     () => ({

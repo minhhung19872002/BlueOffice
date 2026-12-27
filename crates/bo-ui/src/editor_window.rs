@@ -1681,7 +1681,9 @@ impl EditorWindow {
         if let Some(b) = done {
             if let Some((d, what)) = self.dialog.take() {
                 if b == DialogButton::Ok {
-                    self.answer(&what, &d.values());
+                    let values = d.values();
+                    self.answer(&what, &values);
+                    values.into_iter().for_each(crate::pdf_ids25::wipe);
                 }
             }
         }

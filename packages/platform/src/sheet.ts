@@ -1090,6 +1090,8 @@ export interface SheetDrawing {
   takesText?: boolean;
   /** A shape with an equation: a double click edits it. */
   equation?: boolean;
+  /** Hand drawing. */
+  ink?: boolean;
   /** Sizing from a corner keeps the proportions. */
   lockAspect?: boolean;
   /** Box on the drawn grid in points, when a view was given (`null`: not on it). */
@@ -1158,6 +1160,8 @@ export type SheetCommand =
   /** Workbook views (SHEET-VIEW-001). */
   | import('./sheetViews').SheetViewCommand
   | import('./sheetLooks').SheetLookCommand
+  /** Hand drawing over the cells (CORE-INK-001). */
+  | import('./sheetInk').SheetInkCommand
   | { cmd: 'presets' }
   /** File › Info document properties (CORE-UI-002) → `DocProperties`. */
   | import('./docProperties').DocPropertiesCommand

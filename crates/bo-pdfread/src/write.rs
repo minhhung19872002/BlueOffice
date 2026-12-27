@@ -182,7 +182,6 @@ pub(crate) fn whole(
     state: Option<&EncryptionState>,
     packed: bool,
 ) -> Result<(Parts, Option<(ObjectId, Object)>), String> {
-    let packed = packed && state.is_none();
     let mut out = Out::default();
     let version = if packed && doc.version.as_str() < "1.5" {
         "1.5"
@@ -237,7 +236,8 @@ pub(crate) fn whole(
         let z = miniz_oxide::deflate::compress_to_vec_zlib(&all, 6);
         places.insert(next, Place::At(out.len(), 0));
         let s = Object::Stream(lopdf::Stream::new(d, z));
-        indirect(&mut out, doc, (next, 0), &s, None)?;
+        // Encrypted as a whole; what is in it is not once more (§7.5.7).
+        indirect(&mut out, doc, (next, 0), &s, state)?;
         next += 1;
     }
     let at = out.len();

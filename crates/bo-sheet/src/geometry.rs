@@ -7,8 +7,8 @@
 //! `Truncate(((256 * width + Truncate(128 / MDW)) / 256) * MDW)`. Pixels are at
 //! 96 dpi (1 px = 0.75 pt).
 
-use crate::cell_layout::wrap_lines;
-use bo_model::sheet::{CellRange, CellRef, Stylesheet, Worksheet, MAX_COLS, MAX_ROWS};
+use crate::cell_layout::{wrap_lines, wrap_ranges};
+use bo_model::sheet::{CellRange, CellRef, CellValue, Stylesheet, Worksheet, MAX_COLS, MAX_ROWS};
 use bo_text::FontManager;
 
 pub use bo_model::sheet::{col_to_letters, letters_to_col};
@@ -56,6 +56,9 @@ pub struct SheetMetrics {
     /// (§18.8.1). Measured black-box on paper: 7.56 pt with Calibri 11, 8.28 pt with Arial 10,
     /// whatever the font of the cell.
     pub indent_pt: f64,
+    /// Pixels of a digit and device pixels a point of the screen stored widths are shown for,
+    /// where that is not the 96 dpi one ([`SheetGeometry::for_display`]).
+    pub screen_digit: Option<(f64, f64)>,
 }
 
 impl Default for SheetMetrics {
@@ -65,6 +68,7 @@ impl Default for SheetMetrics {
             mdw_px: 7.0,
             default_row_height_pt: 15.0,
             indent_pt: 7.5,
+            screen_digit: None,
         }
     }
 }
@@ -75,6 +79,12 @@ fn default_row_px(styles: &Stylesheet, fonts: &mut FontManager, ppp: f64) -> f64
     let f = styles.fonts.first();
     let name = f.and_then(|f| f.name.as_deref()).unwrap_or("Calibri");
     let size = f.and_then(|f| f.size).unwrap_or(11.0);
+    row_px(name, size, fonts, ppp)
+}
+
+/// Pixels of a row for a line in the font `name` at `ppp` device pixels a point. A row of several
+/// lines is as many times as high (measured black-box: 162 wrapped rows, three fonts).
+pub(crate) fn row_px(name: &str, size: f64, fonts: &mut FontManager, ppp: f64) -> f64 {
     let em = (size * ppp).round().clamp(1.0, 1_000.0);
     let known = ROW_PX
         .iter()
@@ -146,6 +156,7 @@ impl SheetMetrics {
                 mdw_px: (size * 7.0 / 11.0).round().max(1.0),
                 default_row_height_pt: size * 15.0 / 11.0,
                 indent_pt: size * 7.5 / 11.0,
+                screen_digit: None,
             };
         };
         let digit_pt = (0..10)
@@ -164,6 +175,7 @@ impl SheetMetrics {
             mdw_px,
             default_row_height_pt: px * PT_PER_PX,
             indent_pt: 3.0 * f64::from(fonts.measure(face, " ", size as f32)),
+            screen_digit: None,
         }
     }
 
@@ -320,6 +332,9 @@ pub struct SheetGeometry {
     pub rows: Axis,
     /// Default sizes and font metrics used to convert units.
     pub metrics: SheetMetrics,
+    /// Device pixels a point of the screen lines are broken and numbers fitted for
+    /// ([`crate::fit`]), `None` for paper.
+    pub screen: Option<f64>,
     merges: Vec<CellRange>,
 }
 
@@ -379,6 +394,7 @@ impl SheetGeometry {
             cols: Axis::new(col_default, MAX_COLS, cols),
             rows: Axis::new(row_default, MAX_ROWS, rows),
             metrics,
+            screen: Some(crate::fit::PLAIN),
             merges: ws.merges.clone(),
         }
     }
@@ -428,7 +444,11 @@ impl SheetGeometry {
         text_of: &dyn Fn(&bo_model::sheet::Cell) -> String,
     ) -> SheetGeometry {
         let mut g = Self::new(ws, styles, fonts);
-        if !(ppp.is_finite() && ppp > 0.0) || ws.format.zero_height {
+        if !(ppp.is_finite() && ppp > 0.0) {
+            return g;
+        }
+        g.screen = (!paper).then_some(ppp);
+        if ws.format.zero_height {
             return g;
         }
         let f = styles.fonts.first();
@@ -483,6 +503,7 @@ impl SheetGeometry {
                 })
                 .collect();
             g.cols = Axis::new(g.cols.default, MAX_COLS, cols);
+            g.metrics.screen_digit = Some((mdw, ppp));
         }
         let auto = ((line * ppp).round() + 2.0) / ppp;
         let file_default = ws.format.default_row_height;
@@ -515,6 +536,7 @@ impl SheetGeometry {
         const DOTS: f64 = 600.0 / 72.0;
         /// Pixels a point of the 120 dpi screen the default widths were measured on.
         const SCREEN: f64 = 120.0 / 72.0;
+        self.screen = None;
         let f = styles.fonts.first();
         let name = f.and_then(|f| f.name.as_deref()).unwrap_or("Calibri");
         let size = f.and_then(|f| f.size).unwrap_or(11.0);
@@ -589,13 +611,25 @@ impl SheetGeometry {
                         .is_some_and(|s| s > default_size)
             })
             .collect();
-        if !tall.iter().any(|t| *t) {
+        // Text in several fonts can too, when a part is larger, raised or in another font.
+        let base = styles.fonts.first().and_then(|f| f.name.as_deref());
+        let rich = |c: &bo_model::sheet::Cell| {
+            let CellValue::RichText(runs) = &c.value else {
+                return false;
+            };
+            runs.iter().filter_map(|r| r.font.as_ref()).any(|f| {
+                f.size.is_some_and(|s| s > default_size)
+                    || f.vert_align.as_deref().is_some_and(|v| v != "baseline")
+                    || (f.name.is_some() && f.name.as_deref() != base)
+            })
+        };
+        if !tall.iter().any(|t| *t) && !ws.cells.values().any(rich) {
             return Vec::new();
         }
         let mut out: Vec<(u32, u32, f64)> = Vec::new();
         let pad = 2.0 * PT_PER_PX;
         for (&(r, c), cell) in &ws.cells {
-            if !tall.get(cell.style as usize).copied().unwrap_or(false)
+            if !(tall.get(cell.style as usize).copied().unwrap_or(false) || rich(cell))
                 || ws
                     .rows
                     .get(&r)
@@ -613,7 +647,7 @@ impl SheetGeometry {
                 .cloned()
                 .unwrap_or_default();
             let size = font.size.unwrap_or(default_size);
-            let name = font.name.unwrap_or_else(|| "Calibri".into());
+            let name = font.name.clone().unwrap_or_else(|| "Calibri".into());
             let Some(face) = fonts.resolve(&name, font.bold, font.italic) else {
                 continue;
             };
@@ -628,7 +662,38 @@ impl SheetGeometry {
             ) * size
                 / upem;
             let align = xf.alignment.clone().unwrap_or_default();
+            let runs = match align.text_rotation {
+                None | Some(0) => crate::rich::runs(cell, &text, &font),
+                _ => None,
+            };
             let need = match align.text_rotation.filter(|r| *r != 0) {
+                None if runs.is_some() => {
+                    let runs = runs.unwrap_or_default();
+                    let indent = f64::from(align.indent.unwrap_or(0)) * g.metrics.indent_pt;
+                    let at = CellRef::new(r, c);
+                    let width =
+                        crate::across::wrap_width(ws, styles, &g.merges, at, &|c| g.col_width(c));
+                    let screen = g.screen.unwrap_or(ppp);
+                    // Widths matter only where lines are broken.
+                    let fits = if align.wrap_text {
+                        crate::fit::FitFont::new(&font, fonts, screen)
+                            .zip(crate::rich::RichFit::new(&runs, fonts, screen))
+                    } else {
+                        None
+                    };
+                    let room = (fits.as_ref())
+                        .map_or(f64::INFINITY, |(fit, _)| fit.line_room(width - indent));
+                    let mut extent = |r| {
+                        fits.as_ref()
+                            .map_or(0.0, |(_, f)| f.extent(fonts, &text, &r) / screen)
+                    };
+                    let one = text.replace('\n', " ");
+                    let shown = if align.wrap_text { &text } else { &one };
+                    let lines = wrap_ranges(shown, room, &mut extent);
+                    (lines.iter())
+                        .map(|l| crate::rich::line_px(&runs, shown, l, fonts, ppp) / ppp)
+                        .sum()
+                }
                 Some(255) => {
                     let n = text.chars().filter(|c| !c.is_whitespace()).count() as f64;
                     n * line_h + 2.0 * pad
@@ -647,13 +712,24 @@ impl SheetGeometry {
                     let at = CellRef::new(r, c);
                     let width =
                         crate::across::wrap_width(ws, styles, &g.merges, at, &|c| g.col_width(c));
-                    let avail = (width - 2.0 * pad - indent).max(1.0);
-                    let lines = wrap_lines(&text, avail, &mut |t| {
-                        f64::from(fonts.measure(face, t, size as f32))
-                    })
-                    .len();
-                    line_h * lines as f64 + 2.0 * PT_PER_PX
+                    let fit = g
+                        .screen
+                        .and_then(|s| crate::fit::FitFont::new(&font, fonts, s));
+                    if let Some(fit) = fit {
+                        let room = fit.line_room(width - indent);
+                        let mut extent = |t: &str| fit.extent(fonts, t) / ppp;
+                        let lines = wrap_lines(&text, room, &mut extent).len();
+                        row_px(&name, size, fonts, ppp) / ppp * lines as f64
+                    } else {
+                        let avail = (width - 2.0 * pad - indent).max(1.0);
+                        let lines = wrap_lines(&text, avail, &mut |t| {
+                            f64::from(fonts.measure(face, t, size as f32))
+                        })
+                        .len();
+                        line_h * lines as f64 + 2.0 * PT_PER_PX
+                    }
                 }
+                None if g.screen.is_some() => row_px(&name, size, fonts, ppp) / ppp,
                 None => line_h + 2.0 * PT_PER_PX,
             };
             // Whole pixels, as the default height is.

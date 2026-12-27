@@ -38,7 +38,8 @@ const ONE: &[&str] = &[
     "dataTable",
 ];
 
-/// What is left of `a` without `b`: above, below, left and right of it.
+/// What is left of `a` without `b`: below, right, left and above, the order the reference
+/// keeps them in (measured: the last range of a selection has the active cell).
 fn without(a: Bounds, b: Bounds) -> Vec<Bounds> {
     let (top, bottom) = (a.0.max(b.0), a.2.min(b.2));
     let (left, right) = (a.1.max(b.1), a.3.min(b.3));
@@ -46,17 +47,17 @@ fn without(a: Bounds, b: Bounds) -> Vec<Bounds> {
         return vec![a];
     }
     let mut out = Vec::new();
-    if a.0 < top {
-        out.push((a.0, a.1, top - 1, a.3));
-    }
     if bottom < a.2 {
         out.push((bottom + 1, a.1, a.2, a.3));
+    }
+    if right < a.3 {
+        out.push((top, right + 1, bottom, a.3));
     }
     if a.1 < left {
         out.push((top, a.1, bottom, left - 1));
     }
-    if right < a.3 {
-        out.push((top, right + 1, bottom, a.3));
+    if a.0 < top {
+        out.push((a.0, a.1, top - 1, a.3));
     }
     out
 }
@@ -85,6 +86,19 @@ fn on_lines(cmd: &Value, runs: &[(u32, u32)]) -> Vec<Value> {
         c
     };
     runs.iter().map(with).collect()
+}
+
+/// AutoFit Column Width: whole columns fit all their cells, selected cells only themselves
+/// (measured on the reference).
+fn fit_columns(cmd: &Value, all: &[Bounds]) -> Vec<Value> {
+    let with = |&(r0, c0, r1, c1): &Bounds| {
+        let mut c = on_lines(cmd, &[(c0, c1)]).remove(0);
+        if r0 != 0 || r1 != MAX_ROWS - 1 {
+            c["within"] = json!([r0, r1]);
+        }
+        c
+    };
+    all.iter().map(with).collect()
 }
 
 fn json_of((r0, c0, r1, c1): Bounds) -> Value {
@@ -210,7 +224,7 @@ impl SheetView {
     /// on a single range.
     pub(super) fn on_ranges(&self, mut cmd: Value) -> Result<Value, String> {
         let all = self.all_ranges();
-        if all.len() < 2 {
+        if all.len() < 2 && cmd["cmd"] != "autofit" {
             return Ok(cmd);
         }
         if cmd["cmd"] == "batch" {
@@ -240,6 +254,9 @@ impl SheetView {
         if !elsewhere && LINES.contains(&name.as_str()) {
             let rows = cmd["rows"] == true;
             let own = lines_of(rows, &all[..1])[0];
+            if name == "autofit" && !rows && cmd["first"] == own.0 && cmd["last"] == own.1 {
+                return Ok(fit_columns(&cmd, all));
+            }
             if cmd["first"] == own.0 && cmd["last"] == own.1 {
                 return Ok(on_lines(&cmd, &lines_of(rows, all)));
             }

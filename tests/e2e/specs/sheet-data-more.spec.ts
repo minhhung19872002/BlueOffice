@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '../test';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { savedDocx } from './docxFile';
 import { clickOpen } from './sheetFile';
 
 // Data features of BlueSheet through the real UI: filters by measure on a pivot of three
@@ -56,9 +57,11 @@ test('a pivot of related tables is filtered by its measures', async ({ page }) =
   const errors = await openSheet(page);
   await openFile(page, join(corpus, 'datamodel-1.xlsx'));
   // Quantity by product group: food 46, stationery 21 (the group is in the products table,
-  // the quantity in the orders table).
-  await expectInput(page, 'A16', 'Thực phẩm');
-  await expectInput(page, 'B16', '46');
+  // the quantity in the orders table). Household goods have not been ordered: they are a line
+  // because one of the measures gives 0 for them.
+  await expectInput(page, 'A16', 'Gia dụng');
+  await expectInput(page, 'A17', 'Thực phẩm');
+  await expectInput(page, 'B17', '46');
   const panel = page.getByTestId('pivot-panel');
   await expect(panel).toBeVisible();
 
@@ -91,8 +94,8 @@ test('a pivot of related tables is filtered by its measures', async ({ page }) =
   await expectInput(page, 'B16', '46');
   await expectInput(page, 'A18', '');
   await page.keyboard.press('Control+z');
-  await expectInput(page, 'B17', '21');
-  await expectInput(page, 'B18', '67');
+  await expectInput(page, 'B18', '21');
+  await expectInput(page, 'B19', '67');
   expect(errors).toEqual([]);
 });
 
@@ -256,5 +259,34 @@ test('analysis tools draw their charts and make patterned numbers', async ({ pag
   await expectInput(page, 'A7', '1');
   await expectInput(page, 'A12', '3');
   await expectInput(page, 'A13', '');
+  expect(errors).toEqual([]);
+});
+
+test('F2 and Bold leave the parts of a text their fonts, also in the saved file', async ({
+  page,
+}) => {
+  const errors = await openSheet(page);
+  // A1: "Đỏ đậm" bold and red, " và thường" in the font of the cell.
+  await openFile(page, join(corpus, 'sst-1.xlsx'));
+  await goTo(page, 'A1');
+  await page.keyboard.press('F2');
+  await page.keyboard.type(' 1');
+  await page.keyboard.press('Enter');
+  await expectInput(page, 'A1', 'Đỏ đậm và thường 1');
+  // In the formula bar: typed inside the red part.
+  const bar = page.getByLabel('Thanh công thức');
+  await bar.click();
+  await bar.press('Home');
+  await bar.press('ArrowRight');
+  await page.keyboard.type('ỏ');
+  await page.keyboard.press('Enter');
+  await expectInput(page, 'A1', 'Đỏỏ đậm và thường 1');
+  await page.keyboard.press('Control+i');
+  const strings = (await savedDocx(page)).get('xl/sharedStrings.xml')!().toString('utf8');
+  const red = /<r><rPr>((?:(?!<\/rPr>).)*)<\/rPr><t[^>]*>Đỏỏ đậm<\/t><\/r>/.exec(strings)?.[1];
+  expect(red).toContain('FFFF0000');
+  expect(red).toContain('<b/>');
+  expect(red).toContain('<i/>');
+  expect(strings).toMatch(/<t xml:space="preserve"> và thường 1<\/t>/);
   expect(errors).toEqual([]);
 });

@@ -22,13 +22,14 @@ pub(super) const UNDER_TITLE: f64 = 3.3;
 /// How much higher than in other charts the title stands.
 pub(super) const TITLE_UP: f64 = 2.0;
 
-/// The legend above the plot (the place it has unless moved): one centred row with keys of 7.1 pt.
+/// The legend above the plot (the place it has unless moved) or `below` it: one centred row with keys
+/// of 7.1 pt at the `edge` of the room of the plot.
 /// Those of a treemap are outlined like its cells: `inset` points less at each side.
-/// Returns where the plot may begin, `None` when the row is too wide.
+/// Returns where the plot may begin or end, `None` when the row is too wide.
 pub(super) fn legend_row(
     entries: &[(String, Rgba)],
     inset: f64,
-    (w, top): (f64, f64),
+    (w, edge, below): (f64, f64, bool),
     font: f64,
     label: &mut LabelFn<'_>,
     out: &mut Vec<Command>,
@@ -43,7 +44,12 @@ pub(super) fn legend_row(
     if entries.is_empty() || whole > w - 2.0 * EDGE {
         return None;
     }
-    let mid = top + 1.26 * font;
+    // Measured on charts of 576 × 288 pt of four kinds.
+    let (mid, rest) = if below {
+        (edge - 1.32 * font, edge - 3.2 * font)
+    } else {
+        (edge + 1.26 * font, edge + 3.1 * font)
+    };
     let mut x = (w - whole) / 2.0;
     for ((name, color), wide) in entries.iter().zip(widths) {
         let side = key - 2.0 * inset;
@@ -54,12 +60,12 @@ pub(super) fn legend_row(
         label(name, r, Align::Left, font, TEXT, out);
         x += wide + far;
     }
-    Some(top + 3.1 * font)
+    Some(rest)
 }
 
 /// The legend in a column at the right, or at the left: keys as in [`legend_row`], rows of two ems
-/// about the middle of the room under the title, 10.4 pt from the edge and 13.85 from the plot
-/// (measured on charts of 401 × 218 pt). Returns the room it leaves.
+/// about the middle of the room under the title, 10.4 pt from the edge and 13.85 from the plot, at the
+/// left 14.5 and 9.4 (measured on charts of 401 × 218 and 576 × 288 pt). Returns the room it leaves.
 pub(super) fn legend_column(
     entries: &[(String, Rgba)],
     inset: f64,
@@ -69,8 +75,7 @@ pub(super) fn legend_column(
     label: &mut LabelFn<'_>,
     out: &mut Vec<Command>,
 ) -> [f64; 4] {
-    const OUT: f64 = 10.4;
-    const IN: f64 = 13.85;
+    let (outer, inner) = if at_left { (14.5, 9.4) } else { (10.4, 13.85) };
     if entries.is_empty() {
         return [l, t, r, b];
     }
@@ -80,7 +85,7 @@ pub(super) fn legend_column(
         .fold(0.0_f64, |m, e| m.max(text_width(label, &e.0, font)))
         .min(0.4 * w);
     let wide = key + near + names;
-    let x = if at_left { OUT } else { w - OUT - wide };
+    let x = if at_left { outer } else { w - outer - wide };
     let row = 2.0 * font;
     let first = f64::midpoint(t, b) - (entries.len() as f64 - 1.0) / 2.0 * row;
     for (i, (name, color)) in entries.iter().enumerate() {
@@ -92,9 +97,9 @@ pub(super) fn legend_column(
         label(name, place, Align::Left, font, TEXT, out);
     }
     if at_left {
-        [x + wide + IN, t, r, b]
+        [x + wide + inner, t, r, b]
     } else {
-        [l, t, x - IN, b]
+        [l, t, x - inner, b]
     }
 }
 

@@ -290,6 +290,13 @@ impl Painter for WinPainter<'_, '_> {
                 .draw_page_part_rotated(bitmap, src, dest, opacity, degrees);
         }
     }
+    fn push_mask(&mut self, rect: [f32; 4], mask: &bo_raster::soft_edge::AlphaMask) -> bool {
+        self.frame
+            .push_mask(rect, mask.cols, mask.rows, &mask.alpha)
+    }
+    fn pop_mask(&mut self) {
+        self.frame.pop_mask();
+    }
     fn text(&mut self, text: &str, x: f32, y: f32, style: TextStyle, color: Rgba) {
         self.frame
             .text(text, x, y, ui_size(style.size), style.bold, color);

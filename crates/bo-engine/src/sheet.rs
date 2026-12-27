@@ -5911,33 +5911,51 @@ impl SheetEngine {
     ///
     /// A file has the shared sheet, not what somebody filters in a view of their own.
     pub fn save(&mut self, format: &str, sheet: usize) -> Result<Vec<u8>> {
+        self.with_shared_views(|e| e.save_shown(format, sheet))
+    }
+
+    /// `f` with the view everybody shares in place of the user's own.
+    pub(crate) fn with_shared_views<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
         let own = self.wb.as_deref().is_some_and(bo_sheet::own_view::any);
         if !own {
-            return self.save_shown(format, sheet);
+            return f(self);
         }
         let swap = |e: &mut Self| e.wb.as_deref_mut().map(bo_sheet::own_view::swap_all);
         swap(self);
-        let saved = self.save_shown(format, sheet);
+        let done = f(self);
         swap(self);
-        saved
+        done
     }
 
     fn save_shown(&mut self, format: &str, sheet: usize) -> Result<Vec<u8>> {
+        if matches!(format, "xlsx" | "xml") {
+            self.refresh_for_file();
+            let (bytes, packing) = self.shared()?.package()?;
+            if format == "xml" {
+                return bo_opc::flat::zip_to_flat(&bytes)
+                    .map_err(|e| EngineError::Format(e.to_string()));
+            }
+            return packing.lock(bytes);
+        }
+        self.save_other(format, sheet)
+    }
+
+    /// What a `.xlsx` file keeps of calculated things, brought up to date.
+    pub(crate) fn refresh_for_file(&mut self) {
         let locale = self.locale;
         // Without anything to bring up to date the workbook is only read, so that saving a
         // file just opened does not wait for its formula engine.
-        let stale = matches!(format, "xlsx" | "xml")
-            && self.wb.as_deref().is_some_and(|wb| {
-                self.live.needs_calculation()
-                    || theme_file::has_own_drawings(wb)
-                    || query_cmd::has_ecma_parts(wb)
-                    || wb.sheets.iter().any(|s| {
-                        !s.form_controls.is_empty()
+        let stale = self.wb.as_deref().is_some_and(|wb| {
+            self.live.needs_calculation()
+                || theme_file::has_own_drawings(wb)
+                || query_cmd::has_ecma_parts(wb)
+                || wb.sheets.iter().any(|s| {
+                    !s.form_controls.is_empty()
                             || s.charts.iter().any(|c| c.dirty || c.part.is_empty())
                             // Linked pictures that are new or changed (`store_linked_pictures`).
                             || s.shape_groups.iter().any(|g| !g.in_file)
-                    })
-            });
+                })
+        });
         if stale {
             // Manual calculation with calcPr/@calcOnSave (§18.2.2): calculate first, so that the
             // stored pictures and chart values below are those of the saved cells.
@@ -5967,45 +5985,27 @@ impl SheetEngine {
                 query_cmd::sync_ecma_parts(wb);
             }
         }
+    }
+
+    pub(crate) fn shared(&self) -> Result<crate::PendingSave> {
+        let wb = self.wb.as_ref().ok_or(EngineError::NoDocument)?;
+        let app = saved_results::app_to_save(wb, &self.live);
+        let packing = crate::later_save::Packing {
+            file_variant: self.file_variant,
+            save_variant: self.save_variant,
+            legacy_vba: self.legacy_vba.clone(),
+            props: self.props.clone(),
+            scrub: self.scrub.clone(),
+            sec: self.sec.clone(),
+            signed: self.signed.clone(),
+            password: self.save_password.clone(),
+        };
+        Ok(crate::PendingSave::workbook(wb.share(), app, packing))
+    }
+
+    fn save_other(&self, format: &str, sheet: usize) -> Result<Vec<u8>> {
         let wb = self.wb()?;
         match format {
-            "xlsx" | "xml" => {
-                let app = saved_results::app_to_save(wb, &self.live);
-                let bytes = bo_xlsx::write_xlsx_with_app(wb, app)
-                    .map_err(|e| EngineError::Sheet(e.to_string()))?;
-                let target = self.save_variant.or(self.file_variant);
-                let bytes = match (&self.legacy_vba, target) {
-                    // A project from a legacy file: added to a macro-enabled target.
-                    (Some(p), Some(v)) => {
-                        let bytes = if v.macros() {
-                            crate::variant::attach_vba(&bytes, &p.bin)?
-                        } else {
-                            bytes
-                        };
-                        crate::variant::convert(&bytes, v)?.bytes
-                    }
-                    _ => match self.save_variant {
-                        Some(v) if Some(v) != self.file_variant => {
-                            crate::variant::convert(&bytes, v)?.bytes
-                        }
-                        _ => bytes,
-                    },
-                };
-                let bytes = self.props.apply(bytes)?;
-                let bytes = crate::inspect::package::scrub(&bytes, &self.scrub)?;
-                let bytes = self.sec.apply(bytes)?;
-                let bytes = crate::signed_file::settle(bytes, self.signed.as_ref())?;
-                if format == "xml" {
-                    return bo_opc::flat::zip_to_flat(&bytes)
-                        .map_err(|e| EngineError::Format(e.to_string()));
-                }
-                match &self.save_password {
-                    // [MS-OFFCRYPTO] §2.3.4.10 Agile Encryption (AES-256 / SHA-512).
-                    Some(pw) => bo_crypto::encrypt(&bytes, pw)
-                        .map_err(|e| EngineError::Crypto(e.to_string())),
-                    None => Ok(bytes),
-                }
-            }
             "csv" => {
                 let opts = csv_options(&self.locale);
                 let ws = self.sheet(sheet)?;

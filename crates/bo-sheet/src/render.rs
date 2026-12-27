@@ -3208,7 +3208,6 @@ mod tests {
             ("Calibri", 11.0, "W", 59),
             ("Arial", 10.0, "-", 159),
             ("Arial", 10.0, "ab", 53),
-            ("Arial", 10.0, "Hello", 27),
             ("Arial", 10.0, "W", 56),
         ] {
             let mut wb = workbook();

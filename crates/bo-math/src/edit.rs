@@ -610,21 +610,108 @@ pub fn is_text(root: &[Node], pos: &MathPos) -> bool {
     })
 }
 
-/// Stand-in operand for a structure that scripts typed after it apply to (private use character).
-const HOLE: char = '\u{E000}';
+/// Stand-ins for the structures inside the text that is built: private use characters from here.
+const HOLE: u32 = 0xE000;
+
+fn hole(k: usize) -> Option<char> {
+    let k = u32::try_from(k).ok().filter(|k| *k < 0x1900)?;
+    char::from_u32(HOLE + k)
+}
+
+fn is_open(c: char) -> bool {
+    matches!(c, '(' | '[' | '{' | '〖' | '⟨')
+}
+
+fn is_close(c: char) -> bool {
+    matches!(c, ')' | ']' | '}' | '〗' | '⟩')
+}
+
+/// Byte after the last bracket of `t` that opens and does not close.
+fn last_open(t: &str) -> usize {
+    let mut depth = 0_usize;
+    for (b, c) in t.char_indices().rev() {
+        if is_close(c) {
+            depth += 1;
+        } else if is_open(c) {
+            if depth == 0 {
+                return b + c.len_utf8();
+            }
+            depth -= 1;
+        }
+    }
+    0
+}
+
+/// Where the text before item `end` of `s` with `depth` brackets that close more than they open
+/// begins: the item and the byte in its run.
+fn opened(s: &[Node], end: usize, mut depth: usize) -> Option<(usize, usize)> {
+    for (j, n) in s[..end].iter().enumerate().rev() {
+        let Node::Run(t, style, _) = n else { continue };
+        if !matches!(style, Style::Math) {
+            return None;
+        }
+        for (b, c) in t.char_indices().rev() {
+            if is_close(c) {
+                depth += 1;
+            } else if is_open(c) {
+                depth -= 1;
+                if depth == 0 {
+                    return Some((j, last_open(&t[..b])));
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Puts the structures back for their stand-ins.
+fn fill_holes(nodes: &mut Vec<Node>, held: &[Node]) {
+    let at = |c: char| (u32::from(c).checked_sub(HOLE)).and_then(|k| held.get(k as usize));
+    let mut out = Vec::with_capacity(nodes.len());
+    for mut n in std::mem::take(nodes) {
+        match &n {
+            Node::Run(t, style, pr) if t.contains(|c| at(c).is_some()) => {
+                let mut text = String::new();
+                for c in t.chars() {
+                    let Some(node) = at(c) else {
+                        text.push(c);
+                        continue;
+                    };
+                    if !text.is_empty() {
+                        out.push(Node::Run(std::mem::take(&mut text), *style, pr.clone()));
+                    }
+                    out.push(node.clone());
+                }
+                if !text.is_empty() {
+                    out.push(Node::Run(text, *style, pr.clone()));
+                }
+            }
+            Node::Run(..) => out.push(n),
+            _ => {
+                for s in slots_mut(&mut n) {
+                    fill_holes(s, held);
+                }
+                out.push(n);
+            }
+        }
+    }
+    *nodes = out;
+}
 
 /// Autobuild (UnicodeMath build-up, after UTN #28 §3.13 "build-up on typing"): the math text typed just
 /// before the caret in its run is parsed as UnicodeMath (control words such as `\alpha`, `\sqrt`,
 /// `\sum` expanded) and replaced by the structures it denotes — `x^2`, `a/b`, `√x`, `∑`, `(…)`, …
-/// A run starting with `^` / `_` right after a structure scripts that structure. Returns the caret
+/// A run starting with `^`, `_` or `/` right after a structure takes that structure as its operand,
+/// what follows a bracket that is still open is built alone, and a bracket that closes one before
+/// a structure takes that along (`√(b^2 -4ac)`). Returns the caret
 /// (in the first empty slot of what was built, else after it), `None` when nothing builds.
 pub fn autobuild(root: &mut Vec<Node>, pos: &MathPos) -> Option<MathPos> {
-    build(root, pos, expand_control_words, parse)
+    build(root, pos, expand_control_words, parse, true)
 }
 
 /// [`autobuild`] of text typed as LaTeX (`\frac{a}{b}`, `x^{2}`).
 pub fn autobuild_latex(root: &mut Vec<Node>, pos: &MathPos) -> Option<MathPos> {
-    build(root, pos, str::to_owned, crate::latex::parse)
+    build(root, pos, str::to_owned, crate::latex::parse, false)
 }
 
 fn build(
@@ -632,6 +719,7 @@ fn build(
     pos: &MathPos,
     expand: fn(&str) -> String,
     parse: fn(&str) -> Vec<Node>,
+    brackets: bool,
 ) -> Option<MathPos> {
     let s = slot_mut(root, &pos.path)?;
     let (i, c) = before(s, pos.offset)?;
@@ -641,34 +729,57 @@ fn build(
     };
     let typed_pr = typed_pr.clone();
     let split = t.char_indices().nth(c + 1).map_or(t.len(), |(b, _)| b);
-    let (typed, rest) = (t[..split].to_owned(), t[split..].to_owned());
-    let start = item_start(s, i);
-    // Scripts typed after a structure: `□^2` with the structure as the base.
-    let scripted = (typed.starts_with('^') || typed.starts_with('_'))
-        && i > 0
-        && !matches!(s[i - 1], Node::Run(..));
-    let expanded = expand(&typed);
-    let mut built = if scripted {
-        let mut v = parse(&format!("{HOLE}{expanded}"));
-        dress(&mut v, &typed_pr, false);
-        match v.first_mut() {
-            Some(Node::Scripts { base, .. }) if matches!(base.as_slice(), [Node::Run(h, ..)] if h == &HOLE.to_string()) =>
-            {
-                *base = vec![s[i - 1].clone()];
-            }
-            _ => return None,
-        }
-        v
-    } else {
-        let mut v = parse(&expanded);
-        dress(&mut v, &typed_pr, false);
-        v
+    let (typed, rest) = (&t[..split], t[split..].to_owned());
+    // What is built: from byte `from` of item `first` to the caret.
+    let (mut first, mut from) = (i, 0);
+    if brackets {
+        // Brackets that close without one that opens in the run.
+        let missing = missing_open(typed);
+        (first, from) = (missing > 0)
+            .then(|| opened(s, i, missing))
+            .flatten()
+            .unwrap_or_else(|| (i, last_open(typed)));
+    }
+    let Node::Run(t, _, first_pr) = &s[first] else {
+        return None;
     };
-    let structure = built.iter().any(|n| !matches!(n, Node::Run(..)));
-    if !structure {
+    let head = t[..from].to_owned();
+    let head_pr = first_pr.clone();
+    // Scripts and fractions typed after a structure: it is their operand.
+    let operator: &[char] = if brackets {
+        &['^', '_', '/']
+    } else {
+        &['^', '_']
+    };
+    if head.is_empty()
+        && first > 0
+        && t.starts_with(operator)
+        && !matches!(s[first - 1], Node::Run(..))
+    {
+        first -= 1;
+    }
+    let mut held = Vec::new();
+    let mut text = String::new();
+    for (k, n) in s[first..=i].iter().enumerate() {
+        match n {
+            Node::Run(..) if first + k == i => {
+                let begin = if k == 0 { from } else { 0 };
+                text.push_str(typed.get(begin..)?);
+            }
+            Node::Run(t, ..) => text.push_str(if k == 0 { &t[from..] } else { t }),
+            n => {
+                text.push(hole(held.len())?);
+                held.push(n.clone());
+            }
+        }
+    }
+    let expanded = expand(&text);
+    let mut built = parse(&expanded);
+    dress(&mut built, &typed_pr, false);
+    if !built.iter().any(|n| !matches!(n, Node::Run(..))) {
         // LaTeX commands are read by its parser, not expanded before.
-        let command = expanded == typed && typed.contains('\\');
-        if expanded == typed && !command {
+        let command = expanded == text && text.contains('\\');
+        if !held.is_empty() || (expanded == text && !command) {
             return None;
         }
         // Only symbols changed (`\alpha` → α): keep the text as typed otherwise.
@@ -676,15 +787,16 @@ fn build(
             built = vec![Node::Run(expanded, Style::Math, typed_pr.clone())];
         }
     }
-    let first = if scripted { i - 1 } else { i };
-    let base_off = if scripted { start - 1 } else { start };
+    fill_holes(&mut built, &held);
+    let kept = usize::from(!head.is_empty());
+    let base_off = item_start(s, first) + head.chars().count();
     let caret = match first_empty(&built) {
         Some(rel) => {
             let mut path = pos.path.clone();
             let mut rel = rel.into_iter();
             if let Some(f) = rel.next() {
                 path.push(Step {
-                    item: first + f.item,
+                    item: first + kept + f.item,
                     slot: f.slot,
                 });
             }
@@ -693,12 +805,33 @@ fn build(
         }
         None => MathPos::new(pos.path.clone(), base_off + slot_len(&built)),
     };
-    let mut tail = built;
+    let mut tail = Vec::with_capacity(built.len() + 2);
+    if kept > 0 {
+        tail.push(Node::Run(head, Style::Math, head_pr));
+    }
+    tail.append(&mut built);
     if !rest.is_empty() {
         tail.push(Node::Run(rest, Style::Math, typed_pr));
     }
     s.splice(first..=i, tail);
     Some(caret)
+}
+
+/// Brackets of `t` that close one before it.
+fn missing_open(t: &str) -> usize {
+    let (mut depth, mut missing) = (0_usize, 0);
+    for c in t.chars() {
+        if is_open(c) {
+            depth += 1;
+        } else if is_close(c) {
+            if depth == 0 {
+                missing += 1;
+            } else {
+                depth -= 1;
+            }
+        }
+    }
+    missing
 }
 
 /// Formatting of what autobuild made from text typed into a run with `typed`: every run takes that
@@ -1011,6 +1144,42 @@ mod tests {
         let at = autobuild(&mut root, &p(&[(0, 1)], 3)).unwrap();
         assert_eq!(root, parse("a/b^2"));
         assert_eq!(at, p(&[(0, 1)], 1));
+    }
+
+    /// Keys one after another, with a build at every space as the editors do.
+    fn typed(keys: &str) -> Vec<Node> {
+        let mut root = Vec::new();
+        let mut at = p(&[], 0);
+        for c in keys.chars() {
+            if c == ' ' {
+                at = autobuild(&mut root, &at).unwrap_or(at);
+            } else {
+                at = insert_text(&mut root, &at, &c.to_string()).unwrap();
+            }
+        }
+        normalize(&mut root);
+        root
+    }
+
+    #[test]
+    fn open_brackets_wait_for_their_end() {
+        // Inside an open bracket only what follows it is built.
+        assert_eq!(typed("√(b^2 "), {
+            let mut v = vec![r("√(")];
+            v.extend(parse("b^2"));
+            v
+        });
+        for (keys, want) in [
+            ("√(b^2 -4ac) ", "√(b^2-4ac)"),
+            ("x=(-b±√(b^2 -4ac))/2a ", "x=(-b±√(b^2-4ac))/2a"),
+            ("(x^2 +y^2 )/z ", "(x^2+y^2)/z"),
+            ("x^2 /3 ", "x^2/3"),
+            ("(a/b )^2 ", "(a/b)^2"),
+        ] {
+            let mut want = parse(want);
+            normalize(&mut want);
+            assert_eq!(typed(keys), want, "{keys}");
+        }
     }
 
     #[test]

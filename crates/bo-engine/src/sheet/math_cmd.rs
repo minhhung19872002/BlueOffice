@@ -163,7 +163,7 @@ mod tests {
         }
         assert_eq!(t.last["math"]["path"].as_array().unwrap().len(), 1);
         t.run(json!({ "cmd": "mathInsert", "text": "c" }));
-        assert_eq!(t.linear(), "a/cb+xy");
+        assert_eq!(t.linear(), "a/(cb)+xy");
         t.e.undo().unwrap();
         assert_eq!(t.linear(), "a/b+xy");
         t.e.undo().unwrap();

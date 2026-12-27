@@ -12,7 +12,7 @@ use super::cmd::{Recalc, Rng};
 use super::names_cmd::NameKey;
 use super::SheetEngine;
 use crate::{EngineError, Result};
-use bo_formula::{format, parse, same_name, BinaryOp, CellAddr, Expr, RefKind, Reference};
+use bo_formula::{format, parse, same_name, BinaryOp, CellAddr, Expr, RefKind, Reference, UnaryOp};
 use bo_model::sheet::{CellRange, FormulaKind, Workbook};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -110,6 +110,11 @@ fn name(n: &Named) -> Expr {
     }
 }
 
+/// `@name`: the cell of the name in the formula's own row or column.
+fn own_cell(name: Expr) -> Expr {
+    Expr::Unary(UnaryOp::ImplicitIntersection, Box::new(name))
+}
+
 /// What stands for the reference `r` of a formula at (`row`, `col`), if a name does.
 /// `whole`: the formula takes a whole area where one cell is meant, so no name is left out.
 fn replaced(
@@ -141,10 +146,10 @@ fn replaced(
     let in_row = name(areas.iter().find(along)?);
     let in_col = name(areas.iter().find(down)?);
     if o.omit_column && !whole && col == c0 {
-        return Some(in_row);
+        return Some(own_cell(in_row));
     }
     if o.omit_row && !whole && row == r0 {
-        return Some(in_col);
+        return Some(own_cell(in_col));
     }
     let (a, b) = if o.column_first {
         (in_col, in_row)
@@ -336,7 +341,7 @@ mod tests {
 
         // In the row of the cell the column's name is enough, in its column the row's.
         e.set_input(0, 2, 2, "4").unwrap();
-        for (row, col, text, value) in [(2, 9, "cc", "4"), (11, 2, "rr", "4")] {
+        for (row, col, text, value) in [(2, 9, "@cc", "4"), (11, 2, "@rr", "4")] {
             e.set_input(0, row, col, "=C3").unwrap();
             applied(&mut e, &json!({}));
             let ws = &e.workbook().unwrap().sheets[0];

@@ -782,19 +782,20 @@ mod tests {
 
     #[test]
     fn a_highlighter_multiplies_on_the_screen_and_in_a_pdf() {
-        let blends = |e: &SheetEngine| {
+        let blends = |e: &mut SheetEngine| {
+            e.refresh_drawings();
             let all = e.drawings.values().flat_map(|d| &d.commands);
             all.filter(|c| matches!(c, Command::PushGroup { blend: Some(_), .. }))
                 .count()
         };
         let mut e = engine();
         draw(&mut e, &line(50.0));
-        assert_eq!(blends(&e), 0);
+        assert_eq!(blends(&mut e), 0);
         draw(
             &mut e,
             &json!({ "points": [[100.0, 90.0], [200.0, 90.0]], "color": "FFE600", "width": 14.0, "highlighter": true }),
         );
-        assert_eq!(blends(&e), 1);
+        assert_eq!(blends(&mut e), 1);
         // Where nothing blends (the fallback of the file) it is a half opaque shape.
         let xml = part(&save(&mut e), "/xl/drawings/drawing1.xml");
         assert!(xml.contains("<a:alpha "), "{xml}");

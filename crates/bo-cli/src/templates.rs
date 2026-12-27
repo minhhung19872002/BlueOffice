@@ -69,8 +69,8 @@ fn slide_pictures() -> Result<Vec<(String, Vec<u8>)>, Error> {
         let title = e
             .presentation()
             .and_then(|p| p.slides.first())
-            .and_then(|s| s.shapes.first())
-            .map_or(0, |s| s.id);
+            .and_then(|s| s.data.shapes.first()?.nv())
+            .map_or(0, |nv| nv.id);
         let cmd = serde_json::json!({ "cmd": "setText", "id": title, "text": name });
         e.slide_command_json(&cmd.to_string())?;
         out.push((format!("{}.png", theme.id), e.render_png(0, 0.27)?));

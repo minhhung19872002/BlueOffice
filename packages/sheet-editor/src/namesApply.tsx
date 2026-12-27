@@ -124,7 +124,7 @@ export function ApplyNamesDialog({
       }
     >
       <div className={styles.form}>
-        <label>
+        <label className={styles.stacked}>
           <span>{t('sheetNames.apply.names')}</span>
           <select
             multiple

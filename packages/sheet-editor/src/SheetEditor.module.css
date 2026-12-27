@@ -828,6 +828,10 @@
   gap: 8px;
 }
 
+.form > label.stacked:not(.check) {
+  grid-template-columns: 1fr;
+}
+
 .form input,
 .form select,
 .row select,
@@ -1865,6 +1869,11 @@
   50% {
     opacity: 0;
   }
+}
+
+/* The caret shows where typing goes. */
+.mathLayer textarea:focus-visible {
+  outline: none;
 }
 
 .mathHit {

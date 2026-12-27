@@ -1105,7 +1105,7 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
           enabled: item('format.shapePane', '', null).enabled,
         },
         items: [
-          shapesGallery(c, true),
+          { ...shapesGallery(c, true), size: 'large' },
           arrangeMenu(c),
           quickStylesMenu(c),
           shapeColor(

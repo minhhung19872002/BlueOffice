@@ -721,6 +721,12 @@ pub enum MasterCommand {
         kind: Option<String>,
         /// Scale or fit.
         mode: SizeMode,
+        /// Number of the first slide (§19.2.1.26 `firstSlideNum`), 0 – 9999.
+        #[serde(default)]
+        first_number: Option<usize>,
+        /// Notes, handouts and outline lie on their long side (§19.2.1.23 notesSz).
+        #[serde(default)]
+        notes_landscape: Option<bool>,
     },
     /// Base slides on another layout (default: the current slide).
     ApplyLayout {
@@ -1247,8 +1253,16 @@ fn run(tx: &mut Tx<'_>, sel: &mut SlideSel, ctx: &Ctx, cmd: MasterCommand) -> R<
                 Ok(())
             })
         }
-        MasterCommand::SetSlideSize { cx, cy, kind, mode } => {
+        MasterCommand::SetSlideSize {
+            cx,
+            cy,
+            kind,
+            mode,
+            first_number,
+            notes_landscape,
+        } => {
             need_normal(ctx)?;
+            page_setup(tx, first_number, notes_landscape)?;
             set_slide_size(tx, cx, cy, kind, mode)
         }
         MasterCommand::ApplyLayout { layout, slides } => {
@@ -2122,6 +2136,23 @@ const SIZE_KINDS: &[&str] = &[
     "screen16x10",
 ];
 
+/// Number of the first slide and the orientation of the notes page.
+fn page_setup(tx: &mut Tx<'_>, first: Option<usize>, landscape: Option<bool>) -> R<()> {
+    if first.is_some_and(|n| n > 9999) {
+        return refuse("badSize");
+    }
+    pres_edit(tx, |p| {
+        if let Some(n) = first {
+            p.first_number = n;
+        }
+        let s = &mut p.notes_size;
+        if landscape.is_some_and(|l| s.cx != s.cy && l != (s.cx > s.cy)) {
+            std::mem::swap(&mut s.cx, &mut s.cy);
+        }
+        Ok(())
+    })
+}
+
 fn set_slide_size(
     tx: &mut Tx<'_>,
     cx: i64,
@@ -2617,6 +2648,10 @@ pub struct DesignOut {
     pub cy: i64,
     /// Preset size type.
     pub size_kind: Option<String>,
+    /// Number of the first slide.
+    pub first_number: usize,
+    /// The notes page lies on its long side.
+    pub notes_landscape: bool,
     /// Theme name of the current master.
     pub theme: Option<String>,
     /// Colour scheme name of the current master's theme.
@@ -2772,6 +2807,8 @@ pub(crate) fn design_out(pres: &Presentation, ed: &SlideEditor) -> DesignOut {
         cx: pres.slide_size.cx,
         cy: pres.slide_size.cy,
         size_kind: pres.slide_size.kind.clone(),
+        first_number: pres.first_slide_number(),
+        notes_landscape: pres.notes_size.cx > pres.notes_size.cy,
         theme: theme.and_then(|t| t.name.clone()),
         colors: theme.map(|t| t.colors.name.clone()).unwrap_or_default(),
         fonts: theme.map(|t| t.fonts.name.clone()).unwrap_or_default(),

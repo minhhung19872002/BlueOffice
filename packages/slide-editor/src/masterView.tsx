@@ -8,22 +8,15 @@ import type { CommandRegistry } from '@blueoffice/editor';
 import { useTranslation } from '@blueoffice/i18n';
 import {
   SLIDE_PLACEHOLDER_KINDS,
-  SLIDE_SIZE_MAX,
-  SLIDE_SIZE_MIN,
-  SLIDE_SIZES,
   type SlideCommand,
   type SlideDesignInfo,
   type SlideEditResult,
   type SlideMasterElements,
   type SlideMasterItem,
-  type SlideSizeMode,
 } from '@blueoffice/platform';
 import { Dialog } from '@blueoffice/ui';
 import { useState } from 'react';
 import styles from './masterView.module.css';
-
-/** 1 cm = 360 000 EMU (§20.1.10.16 ST_Coordinate: 914 400 EMU per inch). */
-export const EMU_PER_CM = 360_000;
 
 /** What the master / design commands look at. */
 export interface MasterState {
@@ -61,15 +54,6 @@ export function masterState(edit: SlideEditResult | null): Omit<MasterState, 'ha
   };
 }
 
-/** A custom slide size in centimetres → EMU, or `null` outside §19.2.1.39's range. */
-export function sizeFromCm(width: number, height: number): { cx: number; cy: number } | null {
-  if (!Number.isFinite(width) || !Number.isFinite(height)) return null;
-  const cx = Math.round(width * EMU_PER_CM);
-  const cy = Math.round(height * EMU_PER_CM);
-  const ok = (v: number) => v >= SLIDE_SIZE_MIN && v <= SLIDE_SIZE_MAX;
-  return ok(cx) && ok(cy) ? { cx, cy } : null;
-}
-
 /** Standard bytes → base64 (theme files sent through the JSON bridge). */
 export function toBase64(bytes: Uint8Array): string {
   let bin = '';
@@ -83,7 +67,8 @@ export function toBase64(bytes: Uint8Array): string {
 export interface MasterDeps {
   run: (cmd: SlideCommand) => void;
   /** Opens the slide size dialog. */
-  openSize: () => void;
+  /** The dialog, or one of the two sizes of the menu. */
+  openSize: (preset?: 'standard' | 'widescreen') => void;
   /** Opens the box with the placeholders of the current master. */
   openElements: () => void;
   /** Opens the rename dialog for the current master / layout. */
@@ -158,7 +143,9 @@ export function registerMasterCommands<S extends MasterState>(
     isEnabled: (s) => inView(s) && s.masterItem === 'master',
     run: deps.openElements,
   });
-  reg.register({ id: 'design.slideSize', isEnabled: deck, run: deps.openSize });
+  reg.register({ id: 'design.slideSize', isEnabled: deck, run: () => deps.openSize() });
+  for (const p of ['standard', 'widescreen'] as const)
+    reg.register({ id: `design.size.${p}`, isEnabled: deck, run: () => deps.openSize(p) });
   reg.register({
     id: 'design.themeFile',
     isEnabled: deck,
@@ -215,134 +202,6 @@ export function registerDesignChoices<S extends MasterState>(
     );
   }
   return () => off.forEach((f) => f());
-}
-
-export interface SlideSizeDialogProps {
-  open: boolean;
-  /** Current size, EMU. */
-  cx: number;
-  cy: number;
-  onClose: () => void;
-  onApply: (cmd: Extract<SlideCommand, { cmd: 'setSlideSize' }>) => void;
-}
-
-type Preset = 'standard' | 'widescreen' | 'custom';
-
-/** Slide size: 4:3, 16:9 or custom (cm), with "scale" or "fit" of the content. */
-export function SlideSizeDialog(props: SlideSizeDialogProps) {
-  // Mounted while open: the fields start from the current size each time.
-  return props.open ? <SlideSizeForm {...props} /> : null;
-}
-
-function SlideSizeForm({ open, cx, cy, onClose, onApply }: SlideSizeDialogProps) {
-  const { t } = useTranslation();
-  const initial: Preset =
-    cx === SLIDE_SIZES.standard.cx && cy === SLIDE_SIZES.standard.cy
-      ? 'standard'
-      : cx === SLIDE_SIZES.widescreen.cx && cy === SLIDE_SIZES.widescreen.cy
-        ? 'widescreen'
-        : 'custom';
-  const [preset, setPreset] = useState<Preset>(initial);
-  const [w, setW] = useState(String(Math.round((cx / EMU_PER_CM) * 100) / 100));
-  const [h, setH] = useState(String(Math.round((cy / EMU_PER_CM) * 100) / 100));
-  const [mode, setMode] = useState<SlideSizeMode>('fit');
-  const custom = sizeFromCm(Number(w), Number(h));
-  const size =
-    preset === 'custom'
-      ? custom && { ...custom, kind: 'custom' }
-      : { cx: SLIDE_SIZES[preset].cx, cy: SLIDE_SIZES[preset].cy, kind: SLIDE_SIZES[preset].kind };
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(o) => !o && onClose()}
-      title={t('slideEditor.design.slideSize')}
-      testId="slide-size-dialog"
-      footer={
-        <>
-          <button type="button" onClick={onClose}>
-            {t('slideEditor.cancel')}
-          </button>
-          <button
-            type="button"
-            data-testid="slide-size-ok"
-            disabled={!size}
-            onClick={() => {
-              if (!size) return;
-              onApply({
-                cmd: 'setSlideSize',
-                cx: size.cx,
-                cy: size.cy,
-                ...(size.kind ? { kind: size.kind } : {}),
-                mode,
-              });
-            }}
-          >
-            {t('slideEditor.design.apply')}
-          </button>
-        </>
-      }
-    >
-      <fieldset className={styles.form}>
-        <legend>{t('slideEditor.design.size')}</legend>
-        {(['standard', 'widescreen', 'custom'] as const).map((p) => (
-          <label key={p} className={styles.row}>
-            <input
-              type="radio"
-              name="slide-size"
-              data-testid={`slide-size-${p}`}
-              checked={preset === p}
-              onChange={() => setPreset(p)}
-            />
-            {t(`slideEditor.design.size_${p}`)}
-          </label>
-        ))}
-        {preset === 'custom' && (
-          <div className={styles.row}>
-            <label>
-              {t('slideEditor.design.widthCm')}
-              <input
-                type="number"
-                step="0.01"
-                data-testid="slide-size-width"
-                value={w}
-                onChange={(e) => setW(e.target.value)}
-              />
-            </label>
-            <label>
-              {t('slideEditor.design.heightCm')}
-              <input
-                type="number"
-                step="0.01"
-                data-testid="slide-size-height"
-                value={h}
-                onChange={(e) => setH(e.target.value)}
-              />
-            </label>
-          </div>
-        )}
-        {preset === 'custom' && !custom && (
-          <p role="alert" className={styles.hint}>
-            {t('slideEditor.design.sizeRange')}
-          </p>
-        )}
-      </fieldset>
-      <fieldset className={styles.form}>
-        <legend>{t('slideEditor.design.content')}</legend>
-        {(['scale', 'fit'] as const).map((m) => (
-          <label key={m} className={styles.row}>
-            <input
-              type="radio"
-              name="slide-size-mode"
-              data-testid={`slide-size-${m}`}
-              checked={mode === m}
-              onChange={() => setMode(m)}
-            />
-            {t(`slideEditor.design.mode_${m}`)}
-          </label>
-        ))}
-      </fieldset>
-    </Dialog>
-  );
 }
 
 export interface RenameDialogProps {

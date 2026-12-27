@@ -91,7 +91,17 @@ export type SlideMasterCommand =
   | { cmd: 'applyTheme'; builtin?: string; file?: string; all?: boolean }
   /** `ground`: which theme colours are background and text (`design.grounds`). */
   | { cmd: 'themeVariant'; colors?: string; fonts?: string; ground?: string; all?: boolean }
-  | { cmd: 'setSlideSize'; cx: number; cy: number; kind?: string; mode: SlideSizeMode }
+  | {
+      cmd: 'setSlideSize';
+      cx: number;
+      cy: number;
+      kind?: string;
+      mode: SlideSizeMode;
+      /** Number of the first slide, 0 – 9999. */
+      firstNumber?: number;
+      /** Notes, handouts and outline lie on their long side. */
+      notesLandscape?: boolean;
+    }
   | { cmd: 'applyLayout'; layout: number; slides?: number[] };
 
 /** A built-in theme or variant (preview colours `RRGGBB`, heading / body typefaces). */
@@ -115,6 +125,9 @@ export interface SlideDesignInfo {
   cx: number;
   cy: number;
   sizeKind: string | null;
+  /** Number of the first slide. */
+  firstNumber?: number;
+  notesLandscape?: boolean;
   theme: string | null;
   colors: string;
   fonts: string;

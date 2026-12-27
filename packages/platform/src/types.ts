@@ -3811,6 +3811,8 @@ export interface SlideEditResult {
   collab?: { change: CollabChange; shape?: string; slide?: string };
   /** Comment threads of the current slide. */
   comments?: SlideThreadInfo[];
+  /** Any slide has a comment. */
+  deckComments?: boolean;
   /** Slide and id of every comment thread (`commentList`). */
   commentList?: { slide: number; id: string }[];
   /** Check document report (`inspect` and the inspector commands). */

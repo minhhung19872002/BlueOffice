@@ -124,7 +124,11 @@ describe('Review › Comments', () => {
       markup: true,
       setMarkup: vi.fn(),
     };
-    const reg = new CommandRegistry<{ hasDeck: boolean; hasComments?: boolean }>();
+    const reg = new CommandRegistry<{
+      hasDeck: boolean;
+      hasComments?: boolean;
+      deckComments?: boolean;
+    }>();
     registerCommentTools(reg, tools, {
       last: () => ({ slide: 0, comments: threads }) as unknown as SlideEditResult,
       run,
@@ -132,7 +136,8 @@ describe('Review › Comments', () => {
       goTo,
       openPane,
     });
-    const s = { hasDeck: true, hasComments: true };
+    const s = { hasDeck: true, hasComments: true, deckComments: true };
+    expect(reg.isEnabled('review.nextComment', { hasDeck: true })).toBe(false);
     expect(reg.isEnabled('review.deleteComment', { hasDeck: true })).toBe(false);
     await reg.execute('review.deleteComment', s);
     await reg.execute('review.deleteAllComments', s);

@@ -13,7 +13,7 @@ import { useState } from 'react';
 import { ShapeColorMenu } from './format/ShapeColorMenu';
 import type { MasterState } from './masterView';
 import styles from './masterView.module.css';
-import { kit, type RibbonContext } from './ribbonTabs';
+import { kit, slideSizeMenu, type RibbonContext } from './ribbonTabs';
 
 /** What the theme and background groups take over from the Design tab ({@link tabsOfMaster}). */
 export function masterTab(c: RibbonContext, state: MasterState): RibbonTab {
@@ -123,7 +123,7 @@ export function masterTab(c: RibbonContext, state: MasterState): RibbonTab {
       {
         id: 'masterSize',
         label: t('slideEditor.design.size'),
-        items: [item('design.slideSize', t('slideEditor.design.slideSize'), null)],
+        items: [slideSizeMenu(c)],
       },
       {
         id: 'masterClose',

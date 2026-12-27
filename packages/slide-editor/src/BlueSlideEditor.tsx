@@ -375,6 +375,7 @@ import { SlideScroller, useSlideWheel } from './SlideScroller';
 import { DesignIdeasPane, PageThumb } from './designIdeas';
 import { SlideLanguageDialog } from './languageDialog';
 import { RecordAudioDialog } from './recordAudio';
+import { FitDialog, presetSize, shrinks, SlideSizeDialog } from './slideSize';
 import { fillTarget, type InsertKind } from './fillTarget';
 import { FormatShapePane, type FormatPart } from './format/FormatShapePane';
 import type { PaletteLoader } from './format/ShapeColorMenu';
@@ -448,7 +449,6 @@ import {
 import { effectItems, registerShapeEffects, warpPreviewLoader } from './shapeEffects';
 import {
   RenameDialog,
-  SlideSizeDialog,
   masterState,
   masterThumbLabel,
   registerDesignChoices,
@@ -589,6 +589,8 @@ export interface SlideEditorState
   editingPoints?: boolean;
   /** The slide has comments. */
   hasComments?: boolean;
+  /** Any slide has one. */
+  deckComments?: boolean;
   /** One object whose text can be edited. */
   canEditText?: boolean;
   /** One shape, text box or line. */
@@ -949,7 +951,10 @@ function SlideEditorInner({
     },
   );
   /** Slide size dialog and master / layout rename dialog (SLIDE-MASTER-001). */
-  const [sizeOpen, setSizeOpen] = useState(false);
+  /** Slide Size: the dialog, or a smaller size that waits for what the content does. */
+  const [sizeOpen, setSizeOpen] = useState<
+    { cmd: Extract<SlideCommand, { cmd: 'setSlideSize' }> } | 'setup' | null
+  >(null);
   const [renameOpen, setRenameOpen] = useState(false);
   const [elementsOpen, setElementsOpen] = useState(false);
   /** Sections (SLIDE-VIEW-001): the header picked last, rename dialog. */
@@ -1123,6 +1128,25 @@ function SlideEditorInner({
   }, [engine, apply]);
   usePromptFonts(platform.fonts, edit?.placeholderLooks);
   const run = useCallback((cmd: SlideCommand) => void ctrl.run(cmd), [ctrl]);
+  const applySize = useCallback(
+    (cmd: SlideCommand) => {
+      const master = !!ctrl.last?.masterView;
+      // The slides are away while their masters are edited: the size is changed with them.
+      if (master) run({ cmd: 'masterView', on: false });
+      run(cmd);
+      if (master) run({ cmd: 'masterView', on: true });
+    },
+    [ctrl, run],
+  );
+  /** A new slide size; content that has to become smaller is asked about first. */
+  const sizeSlides = useCallback(
+    (cmd: Extract<SlideCommand, { cmd: 'setSlideSize' }>) => {
+      const now = ctrl.last?.design;
+      if (now && shrinks(now, cmd)) setSizeOpen({ cmd });
+      else applySize(cmd);
+    },
+    [ctrl, applySize],
+  );
   // Spelling of the shown slide and of the whole deck (CORE-SPELL-006).
   const spelling = useSlideSpelling(engine, edit, current, count > 0);
   const { setDialog: setSpellDialog, toggle: toggleSpelling, asYouType } = spelling;
@@ -4540,7 +4564,12 @@ function SlideEditorInner({
     simple('shape.reroute', { cmd: 'rerouteConnectors' }, (s) => !!s.isGlued);
     registerMasterCommands(reg, {
       run,
-      openSize: () => setSizeOpen(true),
+      openSize: (preset) => {
+        const now = ctrl.last?.design;
+        if (!preset || !now) return setSizeOpen('setup');
+        const cmd = presetSize(now, preset);
+        if (cmd) sizeSlides(cmd);
+      },
       openElements: () => setElementsOpen(true),
       openRename: () => setRenameOpen(true),
       pickThemeFile: async () => {
@@ -4596,6 +4625,7 @@ function SlideEditorInner({
     return reg;
   }, [
     autoPlay,
+    sizeSlides,
     playOnStage,
     runResult,
     i18n,
@@ -4758,6 +4788,7 @@ function SlideEditorInner({
       mergeable: s.length > 1 && s.every((x) => x.kind === 'shape'),
       editingPoints: pointsFor !== null && pointsFor === selectedId,
       hasComments: (edit?.comments?.length ?? 0) > 0,
+      deckComments: !!edit?.deckComments,
       canEditText: s.length === 1 && !!s[0]?.editableText,
       oneObject: s.length === 1 && ['shape', 'connector'].includes(s[0]!.kind),
       ...masterState(edit),
@@ -7007,23 +7038,25 @@ function SlideEditorInner({
               onChanged={spelling.refresh}
             />
           )}
-          <SlideSizeDialog
-            open={sizeOpen}
-            cx={edit?.design?.cx ?? 12_192_000}
-            cy={edit?.design?.cy ?? 6_858_000}
-            onClose={() => setSizeOpen(false)}
-            onApply={(cmd) => {
-              setSizeOpen(false);
-              if (!state.masterView) {
-                run(cmd);
-                return;
-              }
-              // The slides are away while their masters are edited: the size is changed with them.
-              run({ cmd: 'masterView', on: false });
-              run(cmd);
-              run({ cmd: 'masterView', on: true });
-            }}
-          />
+          {sizeOpen === 'setup' && edit?.design && (
+            <SlideSizeDialog
+              setup={edit.design}
+              onClose={() => setSizeOpen(null)}
+              onApply={(cmd) => {
+                setSizeOpen(null);
+                sizeSlides(cmd);
+              }}
+            />
+          )}
+          {sizeOpen && sizeOpen !== 'setup' && (
+            <FitDialog
+              onClose={() => setSizeOpen(null)}
+              onPick={(mode) => {
+                setSizeOpen(null);
+                applySize({ ...sizeOpen.cmd, mode });
+              }}
+            />
+          )}
           {elementsOpen && state.elements && (
             <MasterLayoutDialog
               has={state.elements}

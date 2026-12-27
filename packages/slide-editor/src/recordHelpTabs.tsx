@@ -1,7 +1,7 @@
 import { TrainingPane, type BackstageCommandAccess } from '@blueoffice/editor';
 import type { RibbonGroup, RibbonItem, RibbonTab } from '@blueoffice/ui';
 import { Flyout } from './flyout';
-import { screenshotMenu, stacked, type CommandItem, type RibbonContext } from './ribbonTabs';
+import { audioItem, screenshotMenu, stacked, type CommandItem, type RibbonContext } from './ribbonTabs';
 
 /** What this host can do beyond every platform's commands. */
 export interface HostTools {
@@ -78,7 +78,7 @@ export function recordTab(c: RibbonContext, host: HostTools): RibbonTab {
       items: [
         ...(host.record ? [item('insert.screenRecording', t('recordTab.screen'), null)] : []),
         item('insert.video', t('recordTab.video'), null),
-        item('insert.audio', t('recordTab.audio'), null),
+        audioItem(c, host),
       ],
     },
     {

@@ -9,8 +9,8 @@ use crate::PhysRect;
 use std::sync::{Arc, Mutex, Once};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Globalization::{
-    GetLocaleInfoEx, LCIDToLocaleName, LOCALE_IPAPERSIZE, LOCALE_SDECIMAL, LOCALE_SLIST,
-    LOCALE_SLONGDATE, LOCALE_SNAME, LOCALE_SSHORTDATE, LOCALE_STHOUSAND, LOCALE_STIMEFORMAT,
+    GetLocaleInfoEx, LCIDToLocaleName, LOCALE_SDECIMAL, LOCALE_SLIST, LOCALE_SLONGDATE,
+    LOCALE_SNAME, LOCALE_SSHORTDATE, LOCALE_STHOUSAND, LOCALE_STIMEFORMAT,
 };
 use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -147,8 +147,6 @@ pub struct RegionSettings {
     pub long_date: Option<String>,
     /// Long time (`HH:mm:ss`).
     pub long_time: Option<String>,
-    /// Paper of the region (1 Letter, 9 A4).
-    pub paper: Option<String>,
 }
 
 /// The region settings with the person's own changes, not those the region's name stands for.
@@ -172,7 +170,6 @@ pub fn region_settings() -> RegionSettings {
         short_date: value(LOCALE_SSHORTDATE),
         long_date: value(LOCALE_SLONGDATE),
         long_time: value(LOCALE_STIMEFORMAT),
-        paper: value(LOCALE_IPAPERSIZE),
     }
 }
 

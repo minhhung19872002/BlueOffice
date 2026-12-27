@@ -205,10 +205,7 @@ export const arrangeItems = (b: ReturnType<typeof ribbonButtons>): RibbonItem[] 
   b.named('arrange.forward', { menu: b.menu('arrange.forward', 'arrange.front') }),
   b.named('arrange.backward', { menu: b.menu('arrange.backward', 'arrange.back') }),
   b.named('arrange.selectionPane', shared('doc.selectionPane')),
-  b.drop(b.named('arrange.alignMenu', shared('doc.align')), [
-    ...b.menu(...Object.keys(ALIGN_COMMANDS)),
-    ...b.menu('arrange.snapGrid', 'arrange.snapShape', 'view.gridlines'),
-  ]),
+  b.drop(b.named('arrange.alignMenu', shared('doc.align')), b.menu(...Object.keys(ALIGN_COMMANDS))),
   b.drop(
     b.named('arrange.groupMenu', shared('doc.group')),
     b.menu('arrange.group', 'arrange.ungroup'),
@@ -255,10 +252,6 @@ export interface TabContext extends RibbonTools {
   shapes: RibbonItem;
   /** WordArt ▾. */
   wordArt: RibbonItem;
-  /** Windows and screens can be captured here. */
-  capture: boolean;
-  /** Equation with its ready-made ones. */
-  equation: (button: RibbonItem) => RibbonItem;
 }
 
 function insertTab(c: TabContext): RibbonTab {
@@ -291,25 +284,6 @@ function insertTab(c: TabContext): RibbonTab {
         c.shapes,
         b.named('insert.icon'),
         b.named('insert.smartart'),
-        ...(c.capture
-          ? [
-              b.named('insert.screenshot', {
-                iconName: 'slide.screenshot',
-                menu: [
-                  c.item('insert.screenshot', t('slideStyles.screenshotWhole'), null, 'small'),
-                  {
-                    ...c.item(
-                      'insert.screenClipping',
-                      t('commands.insert.screenClipping'),
-                      null,
-                      'small',
-                    ),
-                    iconName: 'slide.screenshot',
-                  },
-                ],
-              }),
-            ]
-          : []),
       ]),
       b.group('cellControls', [b.big('insert.checkbox')]),
       b.group(
@@ -346,7 +320,7 @@ function insertTab(c: TabContext): RibbonTab {
         ],
         { collapseFirst: true },
       ),
-      b.group('symbols', [c.equation(b.big('insert.equation')), b.big('insert.symbol')]),
+      b.group('symbols', [b.big('insert.symbol')]),
     ],
   };
 }

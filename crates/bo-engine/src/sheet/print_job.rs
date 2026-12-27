@@ -174,24 +174,6 @@ impl SheetEngine {
         .map_err(EngineError::from)
     }
 
-    /// Every sheet of every copy of the job in `json`, for a printer that takes pixels
-    /// ([`SheetEngine::sheet_pixels`]).
-    pub fn print_job(&mut self, json: &str) -> Result<Vec<PageList>> {
-        let o = PrintOptions::from_json(json)?;
-        let sheets = with_copies(self.print_sheets(&o)?, &o);
-        if sheets.is_empty() {
-            return Err(nothing());
-        }
-        Ok(sheets)
-    }
-
-    /// A sheet of [`SheetEngine::print_job`] at `scale` pixels per point: width, height, RGBA.
-    pub fn sheet_pixels(&self, sheet: &PageList, scale: f32) -> Result<(u32, u32, Vec<u8>)> {
-        let images = self.media_of(std::slice::from_ref(sheet));
-        let pm = bo_raster::render_page_with(sheet, &self.fonts, scale, &images)?;
-        Ok((pm.width(), pm.height(), bo_raster::compose::to_rgba(&pm)))
-    }
-
     /// JSON variant of [`SheetEngine::print_pdf`].
     pub fn print_pdf_json(&mut self, json: &str) -> Result<Vec<u8>> {
         self.print_pdf(&PrintOptions::from_json(json)?)

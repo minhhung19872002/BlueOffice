@@ -20,7 +20,6 @@ import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from 'react';
-import { snapDrag, type Snap, type SnapLines } from './snap';
 import styles from './SheetEditor.module.css';
 
 /**
@@ -157,10 +156,6 @@ export interface ShapeSelectionOptions {
   label: string;
   /** Name of a chart by its place in the list. */
   chartLabel: (index: number) => string;
-  /** Edges go to cell borders and other objects while dragging. */
-  snap?: Snap;
-  /** The cell borders on screen. */
-  lines?: () => SnapLines | null;
 }
 
 export interface ShapeSelection {
@@ -270,8 +265,6 @@ export function useShapeSelection({
   exec,
   label,
   chartLabel,
-  snap,
-  lines,
 }: ShapeSelectionOptions): ShapeSelection {
   const [at, setAt] = useState<{ sheet: number; list: Shown[] } | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -310,9 +303,9 @@ export function useShapeSelection({
   );
 
   // The mouse listeners of a drag read the latest objects and scale.
-  const latest = useRef({ objects, exec, scale, sheet, onSelect, snap, lines, at });
+  const latest = useRef({ objects, exec, scale, sheet, onSelect });
   useEffect(() => {
-    latest.current = { objects, exec, scale, sheet, onSelect, snap, lines, at };
+    latest.current = { objects, exec, scale, sheet, onSelect };
   });
   const stop = useRef<(() => void) | null>(null);
   // The engine says what was hit after the mouse went down: a quick click is over by then.
@@ -367,27 +360,13 @@ export function useShapeSelection({
       }
       const { clientX: x0, clientY: y0 } = e;
       let moved = false;
-      const dragAt = (m: MouseEvent): Drag => {
-        const { scale: k, objects: list, snap: to, lines: borders, at: shown } = latest.current;
-        let by: [number, number] = [(m.clientX - x0) / k, (m.clientY - y0) / k];
-        const held = list.find((o) => o.id === id);
-        const onGrid = (to?.grid ?? false) !== m.altKey;
-        // The edges of a turned object do not run along the cells.
-        if (held && !held.rotation && (onGrid || to?.shape)) {
-          const others = to?.shape
-            ? (shown?.list ?? []).filter((o) => !list.some((s) => s.id === o.id) && !o.hidden)
-            : [];
-          const grid = onGrid ? (borders?.() ?? null) : null;
-          by = snapDrag(
-            held.rect,
-            handle,
-            by,
-            grid,
-            others.map((o) => o.rect),
-          );
-        }
-        return { id, handle, dx: by[0], dy: by[1], shift: m.shiftKey };
-      };
+      const dragAt = (m: MouseEvent): Drag => ({
+        id,
+        handle,
+        dx: (m.clientX - x0) / latest.current.scale,
+        dy: (m.clientY - y0) / latest.current.scale,
+        shift: m.shiftKey,
+      });
       const move = (m: MouseEvent) => {
         moved ||= Math.abs(m.clientX - x0) >= 3 || Math.abs(m.clientY - y0) >= 3;
         if (moved) setDrag(dragAt(m));

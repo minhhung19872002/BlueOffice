@@ -35,7 +35,6 @@ mod csv;
 mod custom_views;
 pub mod diagram_write;
 mod draw_order;
-pub mod equation;
 pub mod extlink;
 pub mod formctl;
 pub mod group;

@@ -107,7 +107,6 @@ pub fn follow_region() {
             short_date: r.short_date,
             long_date: r.long_date,
             long_time: r.long_time,
-            paper: r.paper.and_then(|p| p.trim().parse().ok()),
         });
     }
 }

@@ -33,7 +33,7 @@ pub use input::{
     TypedNumber,
 };
 pub use locale::{format_code_from_windows, set_interface_language, Locale};
-pub use region::{region_locale, region_paper, set_region, Region};
+pub use region::{region_locale, set_region, Region};
 
 use calendar::Calendar;
 

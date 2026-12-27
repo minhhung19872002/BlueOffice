@@ -35,7 +35,7 @@ pub mod designer;
 pub mod draw;
 mod duplicate;
 pub mod effects;
-pub(crate) mod equation;
+mod equation;
 mod fill_placeholder;
 mod font_scale;
 pub mod freeform;

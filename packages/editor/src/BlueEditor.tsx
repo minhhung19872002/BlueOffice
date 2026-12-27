@@ -459,7 +459,7 @@ import { PageSetupDialog } from './PageSetupDialog';
 import { InsertTableDialog, TablePropertiesDialog } from './TableDialogs';
 import { isReferenceDialog, ReferenceDialog } from './ReferenceDialogs';
 import { CitationDialog, isCitationDialog, errorKey as citeErrorKey } from './CitationDialogs';
-import { Rulers, setupOf, type PageBox } from './Ruler';
+import { Rulers, type PageBox } from './Ruler';
 import { NavigationPane } from './NavigationPane';
 import { XmlMappingPane } from './XmlMappingPane';
 import { OutlineView } from './OutlineView';
@@ -467,8 +467,6 @@ import { MergeRulesDialog } from './MergeRulesDialog';
 import { ReadMode } from './ReadMode';
 import { FocusedReader } from './FocusedReader';
 import { docReaderBlocks, readerStart } from './docFocusedReader';
-import { filePlace } from './FilePlace';
-import { DocPrintLayout } from './print/DocPrintLayout';
 import { PrintPanel } from './print/PrintPanel';
 import { useReadAloud, type ReadAloud } from './ReadAloudBar';
 import { registerReadAloudCommands } from './readAloudCommands';
@@ -960,7 +958,7 @@ function EditorInner({
     () => platform.engine.command({ cmd: 'vbaProject' }) as unknown as Promise<VbaProjectInfo>,
     [platform],
   );
-  /** The File screen opens on its Print page (Ctrl+P). */
+  /** Print panel (CORE-PRINT-001). */
   const [printOpen, setPrintOpen] = useState(false);
   // Alt+Q only: Ctrl+Q removes paragraph formatting, as in word processors.
   useCommandSearchShortcut(() => setSearchOpen(true), { ctrl: false });
@@ -2455,7 +2453,6 @@ function EditorInner({
         if (platform.engine.printPdf && platform.engine.printPreview) {
           await controller.current?.run({ cmd: 'updateFields', print: true });
           setPrintOpen(true);
-          setBackstage(true);
         } else await printNow(s);
       },
     });
@@ -5256,19 +5253,6 @@ function EditorInner({
     [registry, store],
   );
   const closeBackstage = useCallback(() => setBackstage(false), [setBackstage]);
-  const openPageSetup = () => {
-    closeBackstage();
-    void registry.execute('layout.pageSetup', store.getState());
-  };
-  const place = useMemo(
-    () =>
-      filePlace(platform, () => {
-        const ref = stored.current?.ref;
-        return ref?.provider === 'local' && /[\\/]/.test(ref.id) ? ref.id : null;
-      }),
-    [platform],
-  );
-  const printSetup = setupOf(state.edit?.format);
   const item = (
     id: string,
     labelKey: string,
@@ -7336,10 +7320,7 @@ function EditorInner({
               fileMenu={{
                 label: t('ribbon.tabs.file'),
                 open: backstage,
-                onOpen: () => {
-                  setPrintOpen(false);
-                  setBackstage(true);
-                },
+                onOpen: () => setBackstage(true),
               }}
               {...ribbonCustom.ribbonProps()}
             />
@@ -7822,6 +7803,22 @@ function EditorInner({
                   {t('recovery.savePrompt', { name: state.doc?.name ?? '', copy: restoring.name })}
                 </p>
               </Dialog>
+            )}
+            {printOpen && platform.engine.printPdf && platform.engine.printPreview && (
+              <PrintPanel
+                app="doc"
+                host={{
+                  printPdf: platform.engine.printPdf.bind(platform.engine),
+                  printPreview: platform.engine.printPreview.bind(platform.engine),
+                  getGlyphOutlines: platform.engine.getGlyphOutlines.bind(platform.engine),
+                  getMedia: platform.engine.getMedia.bind(platform.engine),
+                }}
+                initial={{ current: state.edit?.caret?.page ?? state.page }}
+                allowSelection={hasSelection && !state.edit?.story}
+                onPrint={(pdf) => platform.print.printPdf(pdf, state.doc?.name ?? '')}
+                onClose={() => setPrintOpen(false)}
+                fail={(e) => fail('errors.export', e)}
+              />
             )}
             {state.dialog === 'checkDocument' && (
               <DocCheckDocumentDialog
@@ -8950,40 +8947,6 @@ function EditorInner({
         }}
         onShare={host?.showShare ? host.onShare : undefined}
         onCloseDocument={host?.showClose ? host.onClose : undefined}
-        place={place}
-        initialPage={printOpen ? 'print' : undefined}
-        printPage={
-          platform.engine.printPdf &&
-          platform.engine.printPreview && (
-            <PrintPanel
-              app="doc"
-              host={{
-                printPdf: platform.engine.printPdf.bind(platform.engine),
-                printPreview: platform.engine.printPreview.bind(platform.engine),
-                getGlyphOutlines: platform.engine.getGlyphOutlines.bind(platform.engine),
-                getMedia: platform.engine.getMedia.bind(platform.engine),
-              }}
-              initial={{ current: state.edit?.caret?.page ?? state.page }}
-              allowSelection={hasSelection && !state.edit?.story}
-              revision={state.layoutVersion}
-              layout={
-                printSetup && (
-                  <DocPrintLayout
-                    setup={printSetup}
-                    run={runCommand}
-                    onTurn={() => void registry.execute('layout.orientation', store.getState())}
-                    onMore={openPageSetup}
-                  />
-                )
-              }
-              setup={{ label: t('commands.layout.pageSetup'), onOpen: openPageSetup }}
-              service={platform.print}
-              title={state.doc?.name ?? ''}
-              onClose={closeBackstage}
-              fail={(e) => fail('errors.export', e)}
-            />
-          )
-        }
       />
       <MoreColors />
     </BlueFluentProvider>

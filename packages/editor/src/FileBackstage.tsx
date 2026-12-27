@@ -43,7 +43,6 @@ import {
 } from '@blueoffice/ui';
 import { FilePlus, FolderOpen, House } from 'lucide-react';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { FilePlace, type FilePlaceAccess } from './FilePlace';
 import styles from './Editor.module.css';
 import { clampMinutes, loadAutosavePref, saveAutosavePref } from './autosavePref';
 
@@ -104,8 +103,6 @@ export interface FileBackstageProps {
   printPage?: ReactNode;
   /** The app's own settings under Options › Advanced. */
   advancedOptions?: ReactNode;
-  /** Where the file is, shown on the Info page. */
-  place?: FilePlaceAccess;
   /** Page shown when the screen opens. */
   initialPage?: BackstagePageId;
 }
@@ -244,7 +241,6 @@ export function FileBackstage(p: FileBackstageProps) {
   const { app, open, onClose, commands } = p;
   const [page, setPage] = useState<string>(p.initialPage ?? (p.hasDocument ? 'info' : 'home'));
   const [props, setProps] = useState<DocProperties | null>(null);
-  const [path, setPath] = useState<string | null>(null);
   const [recent, setRecent] = useState<RecentFile[]>([]);
   const { pinned, toggle } = usePinnedFiles(p.shell, app);
   const density = useDensity();
@@ -259,7 +255,7 @@ export function FileBackstage(p: FileBackstageProps) {
   // Options checkboxes being changed: the value chosen, shown until the command is done.
   const [pendingToggles, setPendingToggles] = useState<Record<string, boolean>>({});
   const themeSetting = useThemePref('auto');
-  const { properties, shell, hasDocument, place } = p;
+  const { properties, shell, hasDocument } = p;
   // Each time the screen opens: the start page (set while rendering), then the
   // properties and the recent files.
   const [wasOpen, setWasOpen] = useState(open);
@@ -273,7 +269,6 @@ export function FileBackstage(p: FileBackstageProps) {
   useEffect(() => {
     if (!open) return undefined;
     let live = true;
-    setPath(place && hasDocument ? place.path() : null);
     void shell.recentFiles().then(
       (r) => live && setRecent(r),
       () => {},
@@ -287,8 +282,6 @@ export function FileBackstage(p: FileBackstageProps) {
     return () => {
       live = false;
     };
-    // Read once as the screen opens; the access may be another object on every render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, properties, shell, hasDocument]);
 
   const runAndClose = useCallback(
@@ -403,13 +396,10 @@ export function FileBackstage(p: FileBackstageProps) {
   const infoPage = (
     <BackstageColumns
       main={
-        <>
-          {path && place && <FilePlace path={path} access={place} />}
-          <BackstageTiles
-            title={t('backstage.info.manage')}
-            commands={list(BACKSTAGE_COMMANDS.info)}
-          />
-        </>
+        <BackstageTiles
+          title={t('backstage.info.manage')}
+          commands={list(BACKSTAGE_COMMANDS.info)}
+        />
       }
       side={infoProperties}
     />

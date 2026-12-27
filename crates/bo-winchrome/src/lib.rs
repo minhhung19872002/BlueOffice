@@ -13,8 +13,6 @@
 //! platform. The Win32 part ([`win32`]) only exists on Windows.
 
 #[cfg(windows)]
-pub mod printer;
-#[cfg(windows)]
 pub mod session;
 #[cfg(windows)]
 pub mod win32;

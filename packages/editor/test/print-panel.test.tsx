@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { createI18n, I18nextProvider } from '@blueoffice/i18n';
-import type { PrintOptions, PrintPreview, PrintService } from '@blueoffice/platform';
+import type { PrintOptions, PrintPreview } from '@blueoffice/platform';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -35,22 +35,15 @@ function fakeHost(sheets = 3) {
   return { host, previews, pdfs };
 }
 
-function panel(
-  app: PrintApp,
-  h = fakeHost(),
-  initial: PrintOptions = {},
-  more: Partial<PrintService> = {},
-) {
+function panel(app: PrintApp, h = fakeHost(), initial: PrintOptions = {}) {
   const onPrint = vi.fn(async () => {});
-  const service = { printPdf: onPrint, ...more };
   const onClose = vi.fn();
   wrap(
     <PrintPanel
       app={app}
       host={h.host}
       initial={initial}
-      service={service}
-      title="Job"
+      onPrint={onPrint}
       onClose={onClose}
       fail={(e) => {
         throw e;
@@ -59,12 +52,6 @@ function panel(
   );
   return { onPrint, onClose };
 }
-
-/** Picks `value` in the list of setting `id`. */
-const pick = (id: string, value: string) => {
-  fireEvent.click(screen.getByTestId(`print-${id}`));
-  fireEvent.click(screen.getByTestId(`print-${id}-${value}`));
-};
 
 const last = <T,>(v: T[]): T => v[v.length - 1] as T;
 
@@ -95,22 +82,21 @@ describe('PrintPanel', () => {
   it('previews the job and pages through its sheets', async () => {
     const h = fakeHost(3);
     panel('doc', h);
-    await waitFor(() => expect(screen.getByTestId('print-preview-count').textContent).toBe('of 3'));
+    await waitFor(() =>
+      expect(screen.getByTestId('print-preview-count').textContent).toBe(
+        'Sheet 1 of 3 · Copies: 1',
+      ),
+    );
     fireEvent.click(screen.getByTestId('print-next'));
     await waitFor(() => expect(h.host.printPreview).toHaveBeenLastCalledWith(expect.anything(), 1));
-    const page = () => screen.getByTestId('print-page-number') as HTMLInputElement;
-    expect(page().value).toBe('2');
-    // A number typed goes there, the last sheet for one beyond.
-    fireEvent.change(page(), { target: { value: '9' } });
-    fireEvent.keyDown(page(), { key: 'Enter' });
-    await waitFor(() => expect(h.host.printPreview).toHaveBeenLastCalledWith(expect.anything(), 2));
-    expect(page().value).toBe('3');
+    expect(screen.getByTestId('print-preview-count').textContent).toContain('Sheet 2 of 3');
   });
 
   it('sends pages per sheet, range and copies to preview and print', async () => {
     const h = fakeHost(2);
     const { onPrint, onClose } = panel('doc', h, { current: 4 });
-    pick('per-sheet', '4');
+    fireEvent.change(screen.getByTestId('print-per-sheet'), { target: { value: '4' } });
+    fireEvent.change(screen.getByTestId('print-pages'), { target: { value: 'range' } });
     fireEvent.change(screen.getByTestId('print-range'), { target: { value: '1-3, 5' } });
     fireEvent.change(screen.getByTestId('print-copies'), { target: { value: '2' } });
     fireEvent.click(screen.getByTestId('print-markup'));
@@ -145,6 +131,7 @@ describe('PrintPanel', () => {
   it('shows a bad range and disables printing', async () => {
     const h = fakeHost();
     panel('slide', h);
+    fireEvent.change(screen.getByTestId('print-pages'), { target: { value: 'range' } });
     fireEvent.change(screen.getByTestId('print-range'), { target: { value: 'x' } });
     await waitFor(() => expect(screen.getByTestId('print-range-error')).toBeTruthy());
     expect((screen.getByTestId('print-go') as HTMLButtonElement).disabled).toBe(true);
@@ -154,11 +141,11 @@ describe('PrintPanel', () => {
     const h = fakeHost();
     panel('slide', h);
     expect(screen.queryByTestId('print-handout-per-page')).toBeNull();
-    pick('slide-layout', 'handouts');
+    fireEvent.change(screen.getByTestId('print-slide-layout'), { target: { value: 'handouts' } });
     fireEvent.change(screen.getByTestId('print-handout-per-page'), { target: { value: '3' } });
     fireEvent.click(screen.getByTestId('print-hidden'));
     fireEvent.click(screen.getByTestId('print-frame'));
-    pick('color', 'grayscale');
+    fireEvent.change(screen.getByTestId('print-color'), { target: { value: 'grayscale' } });
     await waitFor(() =>
       expect(last(h.previews)).toMatchObject({
         slide: { layout: 'handouts', handoutPerPage: 3, hidden: true },
@@ -172,7 +159,7 @@ describe('PrintPanel', () => {
   it('sheet scope, gridlines, titles and paper', async () => {
     const h = fakeHost();
     panel('sheet', h, { sheet: { scope: 'active', sheets: [1], selection: 'B2:C3' } });
-    pick('sheet-scope', 'selection');
+    fireEvent.change(screen.getByTestId('print-sheet-scope'), { target: { value: 'selection' } });
     fireEvent.change(screen.getByTestId('print-gridlines'), { target: { value: 'on' } });
     fireEvent.change(screen.getByTestId('print-headings'), { target: { value: 'off' } });
     fireEvent.change(screen.getByTestId('print-title-rows'), { target: { value: '1:2' } });
@@ -195,61 +182,5 @@ describe('PrintPanel', () => {
     // "Keep the page size" removes the paper again.
     fireEvent.change(screen.getByTestId('print-paper'), { target: { value: 'none' } });
     await waitFor(() => expect(last(h.previews).paper).toBeUndefined());
-  });
-
-  it('from and to give the pages of a workbook, and clearing them gives all', async () => {
-    const h = fakeHost();
-    panel('sheet', h);
-    const type = (id: string, value: string) =>
-      fireEvent.change(screen.getByTestId(id), { target: { value } });
-    type('print-to', '3');
-    await waitFor(() => expect(last(h.previews)).toMatchObject({ pages: 'range', range: '1-3' }));
-    type('print-from', '2');
-    type('print-to', '');
-    await waitFor(() => expect(last(h.previews)).toMatchObject({ pages: 'range', range: '2-' }));
-    type('print-from', '');
-    await waitFor(() => expect(last(h.previews).pages).toBe('all'));
-  });
-
-  it('chooses a setting with the keyboard', async () => {
-    const h = fakeHost();
-    panel('sheet', h);
-    const tile = screen.getByTestId('print-collate');
-    fireEvent.keyDown(tile, { key: 'ArrowDown' });
-    const list = screen.getByRole('listbox');
-    fireEvent.keyDown(list, { key: 'End' });
-    fireEvent.keyDown(list, { key: 'Enter' });
-    await waitFor(() => expect(last(h.previews).collate).toBe(false));
-    expect(screen.queryByRole('listbox')).toBeNull();
-    expect(tile.getAttribute('aria-label')).toContain('Uncollated');
-  });
-
-  it('sends the job to the printer chosen, or through the print window', async () => {
-    const h = fakeHost();
-    const printTo = vi.fn(async () => {});
-    const printers = async () => [
-      { name: 'Lobby', default: false, offline: false, bothSides: false },
-      { name: 'Office', default: true, offline: false, bothSides: true },
-    ];
-    const { onPrint, onClose } = panel('doc', h, {}, { printers, printTo });
-    await waitFor(() =>
-      expect(screen.getByTestId('print-printer').textContent).toContain('Office'),
-    );
-    const go = screen.getByTestId('print-go') as HTMLButtonElement;
-    await waitFor(() => expect(go.disabled).toBe(false));
-    pick('sides', 'longEdge');
-    fireEvent.click(go);
-    await waitFor(() =>
-      expect(printTo).toHaveBeenLastCalledWith('doc', expect.anything(), {
-        printer: 'Office',
-        title: 'Job',
-        sides: 'longEdge',
-      }),
-    );
-    expect(onPrint).not.toHaveBeenCalled();
-    await waitFor(() => expect(onClose).toHaveBeenCalled());
-    pick('printer', '');
-    fireEvent.click(go);
-    await waitFor(() => expect(onPrint).toHaveBeenCalled());
   });
 });

@@ -29,55 +29,22 @@ pub struct Region {
     pub long_date: Option<String>,
     /// Long time as a Windows pattern (`HH:mm:ss`).
     pub long_time: Option<String>,
-    /// Paper of the region (`paperSize` code, §18.3.1.63); absent: the one `language` stands for.
-    pub paper: Option<u32>,
 }
 
-/// Territories whose paper is Letter (CLDR supplemental data, `paperSize`); A4 elsewhere.
-const LETTER: [&str; 14] = [
-    "BZ", "CA", "CL", "CO", "CR", "GT", "MX", "NI", "PA", "PH", "PR", "SV", "US", "VE",
-];
-
-/// Paper of the region a language tag names: `en-US` 1 (Letter), `vi-VN` 9 (A4). A bare `en`
-/// is read as American English, like its numbers.
-fn paper_of(tag: &str) -> u32 {
-    let letter = tag.eq_ignore_ascii_case("en")
-        || tag
-            .split(['-', '_'])
-            .skip(1)
-            .any(|part| LETTER.iter().any(|l| l.eq_ignore_ascii_case(part)));
-    if letter {
-        1
-    } else {
-        9
-    }
-}
-
-/// The locale and the paper of the region ([`set_region`]).
-static REGION: RwLock<Option<(Locale, u32)>> = RwLock::new(None);
+/// The locale of the region ([`set_region`]).
+static REGION: RwLock<Option<Locale>> = RwLock::new(None);
 
 /// Numbers and dates of this process follow `region`.
 pub fn set_region(region: &Region) {
     if let Ok(mut r) = REGION.write() {
-        let paper = region.paper.filter(|p| *p > 0);
-        *r = Some((
-            region.locale(),
-            paper.unwrap_or_else(|| paper_of(&region.language)),
-        ));
+        *r = Some(region.locale());
     }
 }
 
 /// The locale of the region when a host has set one.
 #[must_use]
 pub fn region_locale() -> Option<Locale> {
-    REGION.read().ok().and_then(|r| r.map(|(l, _)| l))
-}
-
-/// The paper of the region (`paperSize` code) when a host has set one: sheets without a paper
-/// size of their own are printed on it.
-#[must_use]
-pub fn region_paper() -> Option<u32> {
-    REGION.read().ok().and_then(|r| r.map(|(_, p)| p))
+    REGION.read().ok().and_then(|r| *r)
 }
 
 /// `code` for the life of the process: a locale keeps static patterns, and only a few distinct
@@ -202,19 +169,6 @@ mod tests {
         // The list separator of American English is the decimal sign here.
         assert_eq!(l.list, ';');
         assert_eq!(l.long_date, Locale::EN_US.long_date);
-    }
-
-    #[test]
-    fn the_paper_follows_the_territory() {
-        for (tag, paper) in [
-            ("en-US", 1),
-            ("en", 1),
-            ("es-MX", 1),
-            ("vi-VN", 9),
-            ("en-GB", 9),
-        ] {
-            assert_eq!(paper_of(tag), paper, "{tag}");
-        }
     }
 
     #[test]

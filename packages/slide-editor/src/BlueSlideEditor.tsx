@@ -30,7 +30,6 @@ import {
   IconPanel,
   insertSlideIcons,
   PrintPanel,
-  filePlace,
   clipboardHistory,
   pictureTabLabels,
   planOpen,
@@ -976,9 +975,8 @@ function SlideEditorInner({
   } | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [exportDocsOpen, setExportDocsOpen] = useState(false);
-  /** The File screen opens on its Print page (Ctrl+P). */
+  /** Print panel (CORE-PRINT-001). */
   const [printOpen, setPrintOpen] = useState(false);
-  const [backstage, setBackstage] = useState(false);
   /** PDF/A, tagged PDF and bookmarks dialog (CORE-FMT-002). */
   const [pdfOptionsOpen, setPdfOptionsOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -3115,10 +3113,7 @@ function SlideEditorInner({
       // The print panel (slides / notes / outline / handouts, pages per sheet, preview).
       run: () =>
         engine.printPdf && engine.printPreview
-          ? ctrl.settled(() => {
-              setPrintOpen(true);
-              setBackstage(true);
-            })
+          ? ctrl.settled(() => setPrintOpen(true))
           : guard(printAll),
     });
     reg.register({
@@ -4766,11 +4761,8 @@ function SlideEditorInner({
     exec('file.new');
   }, [startBlank, exec]);
   // The File screen (CORE-UI-002).
+  const [backstage, setBackstage] = useState(false);
   const closeBackstage = useCallback(() => setBackstage(false), []);
-  const place = useMemo(
-    () => filePlace(platform, () => saveTarget.file.place),
-    [platform, saveTarget],
-  );
   const backstageCommands = useMemo(
     () => ({
       has: (id: string) => registry.has(id),
@@ -6298,10 +6290,7 @@ function SlideEditorInner({
           fileMenu={{
             label: t('ribbon.tabs.file'),
             open: backstage,
-            onOpen: () => {
-              setPrintOpen(false);
-              setBackstage(true);
-            },
+            onOpen: () => setBackstage(true),
           }}
           {...ribbonCustom.ribbonProps()}
           // Contextual tabs come and go with the selection; the ribbon falls back by itself.
@@ -6340,36 +6329,6 @@ function SlideEditorInner({
         }
         odf={organizationOdf(platform.policy, 'slide')}
         onSaveAs={(ext) => void saveAsTypeChosen(ext)}
-        place={place}
-        initialPage={printOpen ? 'print' : undefined}
-        printPage={
-          engine.printPdf &&
-          engine.printPreview && (
-            <PrintPanel
-              app="slide"
-              host={{
-                printPdf: engine.printPdf.bind(engine),
-                printPreview: engine.printPreview.bind(engine),
-                getGlyphOutlines: engine.getGlyphOutlines.bind(engine),
-                getMedia: engine.getMedia.bind(engine),
-              }}
-              initial={{ current, selected: selectedSlides() }}
-              allowSelection
-              revision={revs.reduce((a, b) => a + b, epoch * 1_000_000)}
-              setup={{
-                label: t('print.slide.headerFooter'),
-                onOpen: () => {
-                  closeBackstage();
-                  exec('insert.headerFooter');
-                },
-              }}
-              service={platform.print}
-              title={fileName.replace(/\.pptx$/i, '') || t('slideEditor.untitled')}
-              onClose={closeBackstage}
-              fail={fail}
-            />
-          )
-        }
       />
       <SaveAsTypeDialog
         open={saveAsType}
@@ -7613,6 +7572,26 @@ function SlideEditorInner({
           onClose={() => setVideoOpen(false)}
           run={exportVideo}
           narrated={deckNarrated}
+        />
+      )}
+      {printOpen && engine.printPdf && engine.printPreview && (
+        <PrintPanel
+          app="slide"
+          host={{
+            printPdf: engine.printPdf.bind(engine),
+            printPreview: engine.printPreview.bind(engine),
+            getGlyphOutlines: engine.getGlyphOutlines.bind(engine),
+            getMedia: engine.getMedia.bind(engine),
+          }}
+          initial={{ current }}
+          onPrint={(pdf) =>
+            platform.print.printPdf(
+              pdf,
+              fileName.replace(/\.pptx$/i, '') || t('slideEditor.untitled'),
+            )
+          }
+          onClose={() => setPrintOpen(false)}
+          fail={fail}
         />
       )}
       {pdfOptionsOpen && (

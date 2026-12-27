@@ -17,15 +17,14 @@ test('Ctrl+P shows settings and preview; Options sets where Enter leads', async 
   await page.keyboard.press('Control+p');
   const file = page.getByTestId('backstage');
   await expect(file).toHaveAttribute('data-page', 'print');
-  await expect(page.getByTestId('print-preview-count')).toHaveText('of 1');
+  await expect(page.getByTestId('print-preview-count')).toHaveText('Sheet 1 of 1 · Copies: 1');
   await expect(page.getByTestId('print-go')).toBeEnabled();
   // The preview uses the height of the window, not the room of the old dialog.
   const paper = await page.getByTestId('print-panel').locator('canvas').boundingBox();
   expect(paper?.height ?? 0).toBeGreaterThan(400);
 
   // Landscape turns the previewed page.
-  await page.getByTestId('print-orientation').click();
-  await page.getByTestId('print-orientation-landscape').click();
+  await page.getByTestId('print-orientation').selectOption('landscape');
   await expect
     .poll(async () => {
       const b = await page.getByTestId('print-panel').locator('canvas').boundingBox();

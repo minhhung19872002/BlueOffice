@@ -1356,44 +1356,6 @@ pub enum SheetCommand {
         #[serde(default)]
         by: Option<[f64; 2]>,
     },
-    /// The equations of a shape in the linear format and the ready-made ones:
-    /// `{ items, templates }`.
-    Equation {
-        /// 0-based sheet index.
-        sheet: usize,
-        /// 0-based index in the sheet's list of shapes; `None`: the ready-made ones only.
-        #[serde(default)]
-        index: Option<usize>,
-    },
-    /// A text box with an equation at the corner of a cell: `{ index }`.
-    InsertEquation {
-        /// 0-based sheet index.
-        sheet: usize,
-        /// The cell, `[row, col]`.
-        cell: [u32; 2],
-        /// The equation in the linear format, or in LaTeX.
-        text: String,
-        /// `text` is LaTeX.
-        #[serde(default)]
-        latex: bool,
-        /// Name without its number.
-        name: String,
-    },
-    /// Changes an equation of a shape.
-    SetEquation {
-        /// 0-based sheet index.
-        sheet: usize,
-        /// 0-based index in the sheet's list of shapes.
-        index: usize,
-        /// 0-based place among the equations of the shape.
-        #[serde(default)]
-        item: usize,
-        /// The equation in the linear format, or in LaTeX.
-        text: String,
-        /// `text` is LaTeX.
-        #[serde(default)]
-        latex: bool,
-    },
     /// The text of a shape and how it is set (`null`: the object takes no text).
     ShapeText {
         /// 0-based sheet index.
@@ -3647,8 +3609,6 @@ impl SheetEngine {
             | C::PasteShapes { sheet, .. }
             | C::DuplicateShapes { sheet, .. }
             | C::SetShapeText { sheet, .. }
-            | C::InsertEquation { sheet, .. }
-            | C::SetEquation { sheet, .. }
             | C::AlignShapes { sheet, .. }
             | C::TurnShapes { sheet, .. }
             | C::GroupShapes { sheet, .. }
@@ -6112,21 +6072,6 @@ impl SheetEngine {
                 charts,
                 by,
             } => self.duplicate_shapes(sheet, picks(&indexes, &charts), by),
-            C::Equation { sheet, index } => self.equations(sheet, index),
-            C::InsertEquation {
-                sheet,
-                cell,
-                text,
-                latex,
-                name,
-            } => self.insert_equation(sheet, cell, &text, latex, &name),
-            C::SetEquation {
-                sheet,
-                index,
-                item,
-                text,
-                latex,
-            } => self.set_equation(sheet, index, item, &text, latex),
             C::ShapeText { sheet, index } => self.shape_text(sheet, index),
             C::SetShapeText { sheet, index, text } => self.set_shape_text(sheet, index, &text),
             C::TypeInShape { sheet, index } => self.type_in_shape(sheet, index),

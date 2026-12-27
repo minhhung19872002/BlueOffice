@@ -186,9 +186,6 @@ fn write(n: &Node, xdr: bool, blip: &dyn Fn(&str) -> Option<String>, out: &mut S
             _ => {}
         }
     }
-    if !xdr && equation::is_zone(n) {
-        return equation::write_zone(n, &|c, out| write(c, false, blip, out), out);
-    }
     let prefix = if xdr { "xdr" } else { "a" };
     let _ = write!(out, "<{prefix}:{}", n.name);
     for (k, v) in &n.attrs {
@@ -275,7 +272,6 @@ fn object(anchor: &Node) -> Option<&Node> {
         .children
         .iter()
         .find(|c| matches!(c.name.as_str(), "grpSp" | "sp" | "pic" | "cxnSp"))
-        .or_else(|| equation::object(anchor))
 }
 
 /// Whether the object is hidden (`cNvPr@hidden`, §20.5.2.8).
@@ -550,10 +546,7 @@ pub fn edit_object(
                 else {
                     return false;
                 };
-                let grown = new.len();
                 part.data.splice(start..end, new.into_bytes());
-                let limit = a.end - (end - start) + grown;
-                equation::follow(&mut part.data, (start, start + grown), limit);
                 true
             });
     if edited {
@@ -571,12 +564,7 @@ fn object_range(data: &[u8], start: usize, end: usize) -> Option<(usize, usize)>
     let els = crate::xmlpatch::index(data, "drawing")?;
     let anchor = els.iter().position(|e| e.start == start)?;
     // The parent is the anchor, or one in alternate content.
-    // An equation stands in alternate content inside its anchor.
-    let of = |p: usize| {
-        p == anchor
-            || (p > anchor && matches!(els[p].local.as_str(), "Choice"))
-            || (p > anchor && els[p].local.ends_with("Anchor"))
-    };
+    let of = |p: usize| p == anchor || (p > anchor && els[p].local.ends_with("Anchor"));
     let e = els.iter().find(|e| {
         e.parent.is_some_and(of) && matches!(e.local.as_str(), "grpSp" | "sp" | "pic" | "cxnSp")
     })?;
@@ -694,7 +682,6 @@ pub(crate) fn append_new(
                 grp = grp.replacen(&attr(&id), &attr(&rel), 1);
             }
         }
-        let grp = equation::in_anchor(grp);
         let to = g.to.unwrap_or(bo_model::sheet::CellRef::new(
             g.from.row.saturating_add(10),
             g.from.col.saturating_add(6),

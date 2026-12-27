@@ -240,7 +240,8 @@ test('shapes are aligned to each other, the page and the margins; guides stop a 
   await expect(page.getByTestId('align-guide-x')).toHaveCount(1);
   await page.mouse.up();
   await expect
-    .poll(async () => Math.abs((await handles.boundingBox())!.x - c.x - margin))
+    // No box while the handles are drawn anew: asked again.
+    .poll(async () => Math.abs(((await handles.boundingBox())?.x ?? NaN) - c.x - margin))
     .toBeLessThan(1.5);
   await expect(page.getByTestId('align-guide-x')).toHaveCount(0);
 

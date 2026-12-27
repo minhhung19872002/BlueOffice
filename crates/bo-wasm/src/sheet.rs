@@ -40,7 +40,7 @@ impl WasmSheet {
         self.inner.add_font(bytes)
     }
 
-    /// Clock for `NOW()`/`TODAY()` (`Date.now()`).
+    /// Clock for `NOW()`/`TODAY()`: milliseconds from 1970-01-01 00:00 on the local clock.
     #[wasm_bindgen(js_name = setNow)]
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     pub fn set_now(&mut self, unix_ms: f64) {

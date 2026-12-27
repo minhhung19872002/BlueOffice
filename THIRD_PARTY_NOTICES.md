@@ -60,6 +60,7 @@ Bảng dưới liệt kê dependency **trực tiếp**. Danh sách đầy đủ 
 | tauri-plugin-deep-link | 2.6.3 | Apache-2.0 OR MIT | Deep link `bluedoc://` · `bluesheet://` · `blueslide://` |
 | tauri-plugin-single-instance | 2.5.5 | Apache-2.0 OR MIT | Chuyển file/deep link sang tiến trình đang chạy |
 | tauri-plugin-updater (feature `updater`) | 2.14.1 | Apache-2.0 OR MIT | Tự cập nhật bản desktop |
+| chrono (bo-desktop, bo-cli) | 0.4.45 | MIT OR Apache-2.0 | Giờ địa phương của máy cho NOW(), TODAY() và trường ngày giờ |
 | windows-sys (bo-winchrome, chỉ Windows) | 0.61.2 | MIT OR Apache-2.0 | Binding Win32 (microsoft/windows-rs): vùng bấm snap layouts trên nút phóng to, menu hệ thống của thanh tiêu đề tự vẽ (ADR-0016) |
 | windows (thử nghiệm DirectWrite, chỉ Windows) | 0.62.2 | MIT OR Apache-2.0 | Binding Win32 của microsoft/windows-rs, dùng trong `tools/dwrite-spike`; chưa được nối vào ứng dụng. |
 | windows-sys (bo-savefile, chỉ Windows) | 0.61.2 | MIT OR Apache-2.0 | `ReplaceFileW`: thay tệp đã lưu bằng tệp tạm, giữ quyền và thuộc tính |

@@ -893,6 +893,10 @@ enum Atom<'a> {
     Mark(String),
     /// The start or end tag of a content control: no span or link is open across it.
     Control(String),
+    /// An equation (ECMA-376 Part 1, §22.1.2.77 oMath) and the size of its text.
+    Math(&'a str, bo_model::HalfPoints),
+    /// A phonetic guide.
+    Ruby(crate::odt_objects::Ruby),
     /// A shape with its written text.
     Shape(&'a bo_model::Image, &'a str),
     /// A group of shapes with each shape's written text.
@@ -916,6 +920,8 @@ pub(crate) struct Pictures<'a> {
     /// `style:style` elements of the graphic family.
     xml: String,
     frames: usize,
+    /// Formula objects written (`Object 1/`…).
+    objects: usize,
     /// Prefix of the style names (`M` for headers and footers, in styles.xml).
     prefix: &'static str,
 }
@@ -1082,6 +1088,54 @@ impl Pictures<'_> {
                 r#"<draw:custom-shape draw:style-name="{style}" draw:name="Shape {n}"{place}{size}>{desc}{text}<draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:type="{kind}"{mirror}/></draw:custom-shape>"#
             ));
         }
+    }
+
+    /// An equation as a formula object in a frame (§10.4.6 draw:object).
+    fn equation(&mut self, out: &mut String, omml: &str, size: bo_model::HalfPoints) {
+        let Some(math) = bo_math::mathml::to_mathml(omml) else {
+            return;
+        };
+        self.objects += 1;
+        self.frames += 1;
+        let dir = format!("Object {}", self.objects);
+        self.files.push((
+            format!("{dir}/"),
+            crate::odt_objects::MIME_FORMULA,
+            Vec::new(),
+        ));
+        self.files
+            .push((format!("{dir}/content.xml"), "text/xml", math.into_bytes()));
+        // Readers lay the equation out themselves; the frame says about how much room it needs.
+        let (w, h) = bo_math::mathml::extent(omml);
+        let em = f64::from(size.0) / 2.0;
+        let pt = |v: f64| format!("{}pt", fmt_num(v * em, 1));
+        let style = self.graphic_style(
+            r#" style:vertical-pos="middle" style:vertical-rel="text" style:horizontal-pos="from-left" style:horizontal-rel="paragraph-content""#
+                .to_owned(),
+        );
+        let linear = bo_math::from_omml(omml).map(|n| bo_math::to_linear(&n));
+        out.push_str(&format!(
+            r#"<draw:frame draw:style-name="{style}" draw:name="Equation {0}" text:anchor-type="as-char" svg:width="{1}" svg:height="{2}" draw:z-index="{3}"><draw:object xlink:href="./{dir}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/><svg:desc>{4}</svg:desc></draw:frame>"#,
+            self.objects,
+            pt(w),
+            pt(h),
+            self.frames - 1,
+            escape(&linear.unwrap_or_default())
+        ));
+    }
+
+    /// A phonetic guide (§6.4 text:ruby).
+    fn ruby(&mut self, out: &mut String, r: &crate::odt_objects::Ruby) {
+        let key = format!("ruby {} {}", r.align, r.size);
+        let name = if let Some(n) = self.styles.get(&key) {
+            n.clone()
+        } else {
+            let name = format!("{}Ru{}", self.prefix, self.styles.len() + 1);
+            self.xml.push_str(&r.styles(&name));
+            self.styles.insert(key, name.clone());
+            name
+        };
+        out.push_str(&r.element(&name));
     }
 
     fn frame(&mut self, out: &mut String, img: &bo_model::Image) {
@@ -1496,6 +1550,13 @@ fn write_inline(
                 },
                 RunContent::NoBreakHyphen => atoms.push(Atom::Char('\u{2011}')),
                 RunContent::SoftHyphen => atoms.push(Atom::Char('\u{AD}')),
+                RunContent::Opaque(x) if bo_model::index::is_math_xml(&x.xml) => {
+                    let size = r.props.size.unwrap_or(bo_model::HalfPoints(22));
+                    atoms.push(Atom::Math(&x.xml, size));
+                }
+                RunContent::Opaque(x) if bo_model::index::is_ruby_xml(&x.xml) => {
+                    atoms.extend(crate::odt_objects::Ruby::parse(&x.xml).map(Atom::Ruby));
+                }
                 RunContent::Opaque(_) if fields::fld_char(c).is_some() => {
                     atoms.push(Atom::Mark(match fields::fld_char(c) {
                         Some("begin") => {
@@ -1645,6 +1706,16 @@ fn write_inline(
             Atom::Image(img) => {
                 flush(out, &mut spaces);
                 pictures.frame(out, img);
+                ws = false;
+            }
+            Atom::Math(xml, size) => {
+                flush(out, &mut spaces);
+                pictures.equation(out, xml, *size);
+                ws = false;
+            }
+            Atom::Ruby(r) => {
+                flush(out, &mut spaces);
+                pictures.ruby(out, r);
                 ws = false;
             }
             Atom::Shape(img, text) => {

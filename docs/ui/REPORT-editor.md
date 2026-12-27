@@ -1314,3 +1314,49 @@ Thử trong cửa sổ: xoá một trong hai ảnh thì tệp từ 544 còn 274 
 Còn khác: nhận dạng chữ (chờ quyết định về bộ máy); .doc (kho mã chỉ có bộ đọc, không có bộ ghi); xoay trang ở tệp 756 trang có 823 bookmark và thẻ cấu trúc vẫn mất
 khoảng 135–165 ms dù không còn ghi lại cây trang (tệp 194 trang: 10 ms), chưa rõ nguyên nhân; trường chia ô: chữ số đặt giữa từng ô theo tiêu chuẩn, bản đối chiếu dồn sang phải;
 View > Compare, Watermark, Bates và một số lệnh Protect vẫn mờ khi chưa mở tài liệu (bản đối chiếu cho bấm).
+
+## Vòng 39 (2026-12-28): nhận dạng chữ, dùng được khi chưa mở tài liệu, duyệt chung tự kiểm tra
+
+Ảnh `pdf39-*.png`.
+
+Nhận dạng chữ (Convert > Recognize Text, Quick Recognition, Suspect Results): Tesseract 5.5.6 với Leptonica 1.87.0, chạy ngoại tuyến trong chương trình riêng `blueocr.exe`
+đặt cạnh ứng dụng. Chọn chương trình riêng vì ứng dụng không phải có mã `unsafe`, và ảnh hỏng chỉ làm dừng chương trình đó. Ứng dụng gửi điểm xám thô nên không cần thư viện
+định dạng ảnh nào. `blueocr.exe` nặng 9,1 MB, gồm cả mô hình tiếng Việt (0,53 MB) và tiếng Anh (4,11 MB); dùng khoảng 65 MB bộ nhớ.
+
+Tỉ lệ ký tự sai trên năm trang tự làm (nghiêng nhẹ, có nhiễu), mô hình Việt + Anh, đưa ảnh thẳng vào chương trình:
+
+| Trang | 300 dpi | 150 dpi |
+| --- | --- | --- |
+| Hợp đồng tiếng Việt | 0,00 % | 0,32 % |
+| Thư tiếng Anh | 0,00 % | 0,00 % |
+| Biên bản song ngữ | 0,00 % | 0,23 % |
+| Chữ nhỏ | 0,00 % | 1,29 % |
+| Dòng chữ cái rời đủ mọi dấu | 9,9 % | 7,1 % |
+
+- Current File: trang, ngôn ngữ, kiểu kết quả. Năm trang mất 1,5–2 s trong cửa sổ. Tất cả các trang là một bước Undo.
+- Searchable Image Text: chữ ẩn dưới ảnh, ảnh giữ nguyên từng byte. Editable Text: che chữ cũ bằng màu giấy rồi viết chữ mới; từ đoán quá yếu giữ nguyên ảnh.
+- Multiple Files ghi tệp mới có đuôi `_ocr`. Tệp có chữ ký thì hỏi trước khi đổi.
+- Suspect Results: từ có độ tin dưới 80 được khoanh; sửa, nhận, hoặc bỏ. Mức này bắt được khoảng một nửa số từ sai.
+- Khác bản đối chiếu: chỉ có tiếng Việt và tiếng Anh (bản đối chiếu có 41 ngôn ngữ, không có tiếng Việt); không giảm độ phân giải ảnh, không đổi nét vẽ thành đường.
+
+Lệnh dùng được khi chưa mở tài liệu:
+
+| Thẻ | Trước vòng này | Nay, như bản đối chiếu |
+| --- | --- | --- |
+| Organize | không có | Interleaving, Watermark, Background, Header & Footer, Bates |
+| Comment | không có | Search & Highlight, Calculator |
+| View | không có | Compare, View Setting |
+| Form | không có | Form to sheet |
+| Protect | Batch Encrypt | thêm Mark for Redaction, Protect Redactions, Secure, Restrict, Settings, Sensitivity, Sign & Certify |
+| Share | Tracker | thêm Send for Shared Review |
+
+Lệnh cần tài liệu thì hỏi tệp trước rồi chạy tiếp. Còn khác: Email Review và JavaScript console vẫn mờ; From Clipboard luôn bấm được.
+
+- Duyệt chung: tự tìm ghi chú mới mỗi 5 phút như bản đối chiếu (đổi hoặc tắt trong Tracker), báo ở thanh trạng thái. Thư mục không vào được thì báo rõ tên thư mục, không đổi gì.
+- Xoay trang ở tệp 756 trang: từ 130–185 ms còn 10 ms xử lý và 28 ms vẽ. Thời gian mất ở việc tìm lại đích của từng bookmark và tìm chữ ký trong cả tệp sau mỗi lần sửa.
+- Trường chia ô: MuPDF và PDFium cũng đặt chữ số giữa ô như tiêu chuẩn; chỉ bản đối chiếu dồn sang phải nên giữ nguyên.
+- Bản khôi phục (`%LOCALAPPDATA%\BlueOffice\Recovery`) bị xoá sau Save và khi đóng bình thường; sau khi che nội dung thì được ghi lại không còn nội dung đó trong khoảng 15 s.
+  Sau sự cố, ứng dụng hỏi Open, Delete hay Not Now và nói rõ bản sao có thể chứa nội dung đã xoá. Bảng "Nơi có thể còn nội dung đã xoá" của vòng 38 nay thêm nơi này.
+- In thử ra PDF bằng `--print` (thường, hai trang một tờ, sổ, xám): đúng; bản in là ảnh, không có chữ chọn được.
+
+Chưa kiểm: máy quét thật, ổ mạng, tài liệu quét thật.

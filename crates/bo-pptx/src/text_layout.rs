@@ -1142,6 +1142,9 @@ fn layout_paragraph(
         for &b in breaks.iter().filter(|&&b| b > start && b < start + t.len()) {
             let seg = &t[pos..b - start];
             push_piece(&mut cur, seg, st, fonts, map.range(pos, b - start));
+            if let (Some(p), Some(next)) = (cur.last_mut(), t[b - start..].chars().next()) {
+                kern_over_space(p, next, fonts);
+            }
             words.push((std::mem::take(&mut cur), false));
             pos = b - start;
         }
@@ -1420,6 +1423,24 @@ fn push_piece(
         math: None,
         blip: None,
     });
+}
+
+/// Kerning of the space a word ends with and the letter the next one starts with: Arial and
+/// Times New Roman have such pairs (" T", " Y", " A"; measured, layout round 19). It goes with
+/// the space, which hangs at the end of a line.
+fn kern_over_space(p: &mut Piece, next: char, fonts: &mut FontManager) {
+    if !p.style.kern || p.style.stacked || !p.text.ends_with(' ') || next.is_whitespace() {
+        return;
+    }
+    let mut pair = String::from(" ");
+    pair.push(next);
+    let apart = measure(fonts, &p.style, " ") + measure(fonts, &p.style, &pair[1..]);
+    let kern = measure(fonts, &p.style, &pair) - apart;
+    // A letter from another font has none.
+    if kern.abs() < p.style.size / 4.0 {
+        p.width += kern;
+        p.trailing += kern;
+    }
 }
 
 /// Characters of a word beyond which it is broken into lines by summed advances alone.
@@ -2987,6 +3008,28 @@ mod tests {
         }
     }
 
+    /// The pair of a space and the letter after it is kerned across the end of a word.
+    #[test]
+    fn a_space_is_kerned_with_the_next_word() {
+        let (mut fm, mut st) = fonts_and_style();
+        st.kern = true;
+        st.face = fm.resolve("Arial", false, false).expect("face");
+        let piece = |fm: &mut FontManager, next: char| {
+            let mut cur = Vec::new();
+            push_piece(&mut cur, "nn ", &st, fm, (0, 3));
+            let mut p = cur.remove(0);
+            let plain = (p.width, p.trailing);
+            super::kern_over_space(&mut p, next, fm);
+            (p.width - plain.0, p.trailing - plain.1)
+        };
+        let (width, trailing) = piece(&mut fm, 'A');
+        let expected = -113.0 * 20.0 / 2048.0;
+        assert!((width - expected).abs() < 1e-6, "{width} {expected}");
+        assert!((trailing - expected).abs() < 1e-6);
+        let (width, _) = piece(&mut fm, 'n');
+        assert!(width.abs() < 1e-9, "{width}");
+    }
+
     /// Kerned text needs room for its width rounded up to 1/8 pt.
     #[test]
     fn a_kerned_line_is_rounded_up_against_the_room() {
@@ -3038,7 +3081,7 @@ mod tests {
                 .lines
                 .len()
         };
-        assert_eq!((lines(up), lines((width + up) / 2.0)), (1, 2));
+        assert_eq!((lines(up), lines(f64::midpoint(width, up))), (1, 2));
     }
 
     /// Baselines of `n` lines of 20 pt text at `spacing`, from the top of the text.

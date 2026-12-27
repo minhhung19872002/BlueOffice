@@ -160,6 +160,12 @@ mod caret24;
 pub(crate) mod ids25;
 #[path = "reader_recover38_win.rs"]
 pub(crate) mod recover38;
+// Shared reviews through a folder (round 38; in both apps since round 39).
+#[path = "reader_review39_win.rs"]
+pub(crate) mod review39;
+// Commands without a document (round 39).
+#[path = "reader_nodoc39_win.rs"]
+pub(crate) mod nodoc39;
 #[path = "reader_tabs32_win.rs"]
 mod tabs32;
 // Document tab groups (round 25).
@@ -706,6 +712,10 @@ pub struct ReaderWindow {
     active: usize,
     front33: front33::Front33,
     next_key: usize,
+    /// Shared reviews through a folder (round 38).
+    pub(crate) reviews38: review39::Reviews38,
+    /// The command that waits for its document (round 39).
+    first39: nodoc39::First39,
     show_start: bool,
     /// A tool of the window built on this one takes the page: no page menus (round 26).
     pub(crate) busy26: bool,
@@ -867,6 +877,8 @@ impl ReaderWindow {
             active: 0,
             front33: front33::Front33::default(),
             next_key: 0,
+            reviews38: review39::Reviews38::default(),
+            first39: nodoc39::First39::default(),
             show_start: true,
             busy26: false,
             strings: Strings::load(locale),
@@ -1136,6 +1148,7 @@ impl ReaderWindow {
     /// Open a menu of commands under `r`.
     pub(crate) fn menu_at(&mut self, items: Vec<MenuItem>, r: [f32; 4], id: &'static str) {
         self.menu = Some((self.reader_menu(items, r), id));
+        self.dim_rows39();
     }
 
     /// Ribbon tab label boxes (File first), from the last layout.
@@ -2094,7 +2107,8 @@ impl ReaderWindow {
                 let searched = self.tick_search();
                 let tip = self.tick9(m);
                 let advanced = self.tick_search9(m);
-                self.tick_viewx(m) || self.search_focus || searched || tip || advanced
+                let more = self.tick_review39() | self.tick_first39(m);
+                more || self.tick_viewx(m) || self.search_focus || searched || tip || advanced
             }
             Input::Blink => self.blink24() || self.search_focus,
             Input::Leave => self.hover.take().is_some(),
@@ -3096,6 +3110,9 @@ impl ReaderWindow {
             self.status = self.t("pdfRights35.denied");
             return;
         }
+        if self.open_first39(cmd) {
+            return;
+        }
         if self.command_groups25(cmd, m)
             || self.command25(cmd)
             || self.command24(cmd, m)
@@ -3103,6 +3120,7 @@ impl ReaderWindow {
             || self.command19(cmd, m)
             || self.command18(cmd, m)
             || self.command17(cmd)
+            || self.review39_command(cmd)
         {
             return;
         }
@@ -3896,6 +3914,9 @@ impl ReaderWindow {
         if self.locked33(id) {
             return false;
         }
+        if self.free39(id) {
+            return true;
+        }
         let recent = self.enabled20(id).or_else(|| self.enabled19(id));
         if let Some(e) = recent.or_else(|| self.enabled18(id)) {
             return e;
@@ -4462,7 +4483,6 @@ impl ReaderWindow {
     fn paint_status(&self, p: &mut dyn Painter) {
         let (w, h) = self.size;
         let sh = self.status_h();
-        let _ = w;
         let st = self.style(self.look.status_font, false);
         // Page box.
         let b = self.page_box;
@@ -4533,6 +4553,9 @@ impl ReaderWindow {
         // Status message (search results, errors) after the view buttons.
         if !self.status.is_empty() {
             let x = self.px(304.0);
+            // A long one ends before the buttons on the right.
+            let end = w - self.ox18(385.0);
+            p.push_clip(x, h - sh, (end - x).max(0.0), sh);
             p.text(
                 &self.status,
                 x,
@@ -4540,6 +4563,7 @@ impl ReaderWindow {
                 st,
                 TEXT,
             );
+            p.pop_clip();
         }
     }
 }
@@ -4811,6 +4835,7 @@ impl ReaderWindow {
     /// Open `menu` as the drop-down of control `id` (BlueEditor's menus with icons, round 9).
     pub(crate) fn set_menu9(&mut self, menu: Menu, id: &'static str) {
         self.menu = Some((menu, id));
+        self.dim_rows39();
     }
 
     /// Paint the open popup menu again, over what a host drew after [`ReaderWindow::paint`]

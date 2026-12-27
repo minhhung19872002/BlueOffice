@@ -2,7 +2,7 @@
 //! Email ▾ | Send for Shared Review ▾, Manage Shared Review ▾, Send for Email Review, Manage
 //! Email Review ▾, Tracker. The reference's buttons for third-party note-taking and
 //! document-management services are not offered (their names are other companies' brands);
-//! shared reviews go through a folder everybody can reach (`editor_review38`).
+//! shared reviews go through a folder everybody can reach (`reader_review39_win`).
 use crate::editor_window::EditorWindow;
 use crate::reader_window::Kind;
 
@@ -48,7 +48,7 @@ impl EditorWindow {
         match cmd {
             // Send for Email Review: the document goes out as an e-mail attachment.
             "share.emailReview11" => self.run_reader11("share.mail"),
-            _ => return self.review38_command(cmd),
+            _ => return false,
         }
         true
     }

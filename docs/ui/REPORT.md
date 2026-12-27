@@ -1856,3 +1856,4 @@ dòng (r14-11 65/67 dòng, r14-23 26/30 dòng, so theo chữ không tính dấu)
    Segoe UI, Palatino Linotype, Garamond, Century kern khác với GPOS.
    Bề rộng cả dòng, tính cả kern, được làm tròn lên bội của 1/8 pt trước khi so với chỗ có (1.800 hộp hẹp dần từng 0,03 pt, 30 dòng, 6 phông:
    29 dòng đúng, Arial 16 pt lệch một nấc xuống).
+   Cặp dấu cách – chữ đầu từ sau (" T", " Y", " A" của Arial, Times New Roman) cũng được kern.

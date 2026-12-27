@@ -3,8 +3,8 @@
  * 24 px at 125 %): the engine is told the scale of the screen, without the zoom of the sheet.
  */
 import { useEffect } from 'react';
-import { PX_PER_PT } from '@blueoffice/canvas-host';
-import type { SheetHost } from '@blueoffice/platform';
+import { pxPerPt } from '@blueoffice/canvas-host';
+import { onTextScaleChange, type SheetHost } from '@blueoffice/platform';
 
 /** Calls `use` with the device pixels a CSS pixel has, now and when the window gets others. */
 export function watchPixelRatio(use: (ratio: number) => void): () => void {
@@ -28,17 +28,21 @@ export function useScreenScale(host: SheetHost | undefined, onChange: () => void
   useEffect(() => {
     if (!host) return;
     let gone = false;
-    const stop = watchPixelRatio((ratio) => {
+    // Larger text of the system is zoom of the window: in its pixels, not in the sheet's points.
+    const tell = (ratio: number) => {
       void host
-        .exec<{ changed?: boolean } | undefined>({ cmd: 'displayScale', ppp: PX_PER_PT * ratio })
+        .exec<{ changed?: boolean } | undefined>({ cmd: 'displayScale', ppp: pxPerPt() * ratio })
         .then((r) => {
           if (!gone && r?.changed) onChange();
         })
         .catch(() => {});
-    });
+    };
+    const stop = watchPixelRatio(tell);
+    const stopText = onTextScaleChange(() => tell(window.devicePixelRatio || 1));
     return () => {
       gone = true;
       stop();
+      stopText();
     };
   }, [host, onChange]);
 }

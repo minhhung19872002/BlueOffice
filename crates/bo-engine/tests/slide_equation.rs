@@ -256,7 +256,9 @@ fn an_equation_is_typed_on_the_slide() {
         "{zone} {rect}"
     );
     let end = zone["cx"].as_f64().unwrap() + zone["w"].as_f64().unwrap() / 2.0;
-    assert!((m["caret"][0].as_f64().unwrap() - end).abs() < 0.5, "{m}");
+    // An equation of 18 pt keeps 0.08 em free at both ends.
+    let caret = m["caret"][0].as_f64().unwrap();
+    assert!((end - 18.0 * 0.08 - caret).abs() < 0.1, "{m}");
 
     // What is typed has the look of equations.
     let xml = slide_xml(&e);

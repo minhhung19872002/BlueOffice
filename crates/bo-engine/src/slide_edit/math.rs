@@ -38,7 +38,8 @@ pub(super) struct Caret {
     text: Option<bool>,
 }
 
-/// Commands of the math caret.
+/// Commands of the math caret; the names are those of the JSON.
+#[allow(clippy::enum_variant_names)]
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "cmd", rename_all = "camelCase")]
 enum MathCommand {

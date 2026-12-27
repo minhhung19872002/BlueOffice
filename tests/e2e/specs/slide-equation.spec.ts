@@ -19,9 +19,7 @@ async function picture(page: Page, name: string) {
   await test.info().attach(name, { body: await page.screenshot(), contentType: 'image/png' });
 }
 
-test('an equation is inserted, changed in its box and kept in the file', async ({
-  page,
-}) => {
+test('an equation is inserted, changed in its box and kept in the file', async ({ page }) => {
   await newDeck(page);
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
   await page.getByTestId('insert.equation-menu').first().click();
@@ -46,6 +44,14 @@ test('an equation is inserted, changed in its box and kept in the file', async (
   await page.getByRole('tab', { name: 'Equation', exact: true }).click();
   await picture(page, 'slide-equation-tab');
 
+  // Where it stands on the slide, to find it again in the opened file.
+  const slide = (await page.getByTestId('slide-overlay').boundingBox())!;
+  const box = (await page.getByTestId('selection-box').first().boundingBox())!;
+  const at = {
+    x: (box.x + box.width / 2 - slide.x) / slide.width,
+    y: (box.y + box.height / 2 - slide.y) / slide.height,
+  };
+
   const download = page.waitForEvent('download');
   await page.keyboard.press('Control+s');
   const saved = await (await download).path();
@@ -56,7 +62,7 @@ test('an equation is inserted, changed in its box and kept in the file', async (
   await expect(status(page)).toHaveText(/^Slide 1/);
   await expect(page.getByTestId('slide-overlay')).toBeVisible();
   const o = (await page.getByTestId('slide-overlay').boundingBox())!;
-  await page.mouse.click(o.x + o.width / 2, o.y + o.height / 2);
+  await page.mouse.click(o.x + o.width * at.x, o.y + o.height * at.y);
   await expect(page.getByTestId('slide-math')).toBeAttached();
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
   await page.getByTestId('insert.equation-menu').first().click();

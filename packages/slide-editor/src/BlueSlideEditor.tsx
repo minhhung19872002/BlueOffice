@@ -5633,7 +5633,12 @@ function SlideEditorInner({
         slideEquationTab({
           t,
           ctrl,
-          menu: { ...equationItem, id: 'equation.menu', size: 'large' },
+          menu: {
+            ...equationItem,
+            id: 'equation.menu',
+            iconName: 'insert.equation',
+            size: 'large',
+          },
           item: (id, label) => item(id, label, null),
           latex: mathLatex,
           math: edit?.math,

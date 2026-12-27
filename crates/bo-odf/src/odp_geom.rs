@@ -375,13 +375,18 @@ pub(crate) fn outline(geo: &Element, w: i64, h: i64) -> Option<Vec<OdpPath>> {
     // and what is longer is let in at this point.
     let (mut sx, mut sy) = (size.0 / view[2], size.1 / view[3]);
     let mut stretch = [None; 2];
-    let point = |a: &str| geo.attr(DRAW, a).and_then(|v| v.trim().parse::<f64>().ok());
+    // At the edge nothing is behind it: the outline is stretched as a whole.
+    let point = |a: &str, end: f64| {
+        geo.attr(DRAW, a)
+            .and_then(|v| v.trim().parse::<f64>().ok())
+            .filter(|p| *p < end)
+    };
     if sx > sy {
-        if let Some(p) = point("path-stretchpoint-x") {
+        if let Some(p) = point("path-stretchpoint-x", view[0] + view[2]) {
             stretch[0] = Some((p, size.0 - view[2] * sy));
             sx = sy;
         }
-    } else if let Some(p) = point("path-stretchpoint-y").filter(|_| sy > sx) {
+    } else if let Some(p) = point("path-stretchpoint-y", view[1] + view[3]).filter(|_| sy > sx) {
         stretch[1] = Some((p, size.1 - view[3] * sx));
         sy = sx;
     }
@@ -747,6 +752,26 @@ mod tests {
             matches!(s[5], OdpSeg::Cubic(2000, _, _, 0, 1750, 0)),
             "{:?}",
             s[5]
+        );
+    }
+
+    #[test]
+    fn a_stretch_point_at_the_edge_does_nothing() {
+        // As the reference writes it: a shape twice as wide as high fills its box.
+        let p = read(
+            r#"svg:viewBox="0 0 21600 21600" draw:path-stretchpoint-x="21600" draw:path-stretchpoint-y="21600" draw:enhanced-path="M 0 21600 L 10800 0 21600 21600 Z N""#,
+            &[],
+            2000,
+            1000,
+        )
+        .unwrap();
+        assert_eq!(
+            p[0].segs[..3],
+            [
+                OdpSeg::Move(0, 1000),
+                OdpSeg::Line(1000, 0),
+                OdpSeg::Line(2000, 1000),
+            ]
         );
     }
 

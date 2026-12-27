@@ -176,7 +176,6 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
                 .background_picture
                 .as_ref()
                 .map(legacy_odp::fill_picture),
-            ..SlideSpec::default()
         });
     }
     out

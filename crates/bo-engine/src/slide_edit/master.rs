@@ -1143,6 +1143,7 @@ fn run(tx: &mut Tx<'_>, sel: &mut SlideSel, ctx: &Ctx, cmd: MasterCommand) -> R<
             add_master(tx, sel, &name)
         }
         MasterCommand::ApplyTheme { builtin, file, all } => {
+            let look = builtin.clone();
             let theme = match (builtin, file) {
                 (Some(id), _) => builtin_theme(&id)
                     .ok_or(EditError::Refused("noTheme"))?
@@ -1153,7 +1154,9 @@ fn run(tx: &mut Tx<'_>, sel: &mut SlideSel, ctx: &Ctx, cmd: MasterCommand) -> R<
                 (None, None) => return refuse("noTheme"),
             };
             let m = current_master(tx.pres, sel, ctx.view).ok_or(EditError::Refused("noMaster"))?;
-            super::theme_media::apply(tx, theme, m, all, ctx.view)
+            let own = theme.has_background();
+            super::theme_media::apply(tx, theme, m, all, ctx.view)?;
+            super::theme_look::put(tx, look.as_deref(), m, all, ctx.view, own)
         }
         MasterCommand::ThemeVariant { colors, fonts, all } => {
             let cs = match colors.as_deref() {
@@ -2353,7 +2356,7 @@ pub const FONT_SETS: &[FontSet] = &[
     },
 ];
 
-/// A BlueOffice theme: a colour and a font scheme.
+/// A BlueOffice theme: a colour and a font scheme; `theme_look` has its background and shapes.
 pub struct ThemeDef {
     /// Stable id.
     pub id: &'static str,
@@ -2467,6 +2470,12 @@ pub struct Choice {
     pub colors: Vec<String>,
     /// Heading / body typefaces (font schemes and themes).
     pub fonts: Option<[&'static str; 2]>,
+    /// Background of a theme's slides, from top to bottom (`RRGGBB`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub background: Option<[String; 2]>,
+    /// Shapes on a theme's title slide.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub decor: Vec<super::theme_look::DecorOut>,
 }
 
 /// A layout in the Design / Layout menus.
@@ -2564,8 +2573,23 @@ fn choices() -> (Vec<Choice>, Vec<Choice>, Vec<Choice>) {
         .map(|t| {
             let c = COLOR_SETS.iter().find(|c| c.id == t.colors);
             let f = FONT_SETS.iter().find(|f| f.id == t.fonts);
+            // The colour map of our masters: bg1 = lt1, tx1 = dk1, bg2 = lt2, tx2 = dk2.
+            let rgb = |slot: &str| {
+                let slot = match slot {
+                    "bg1" => "lt1",
+                    "tx1" => "dk1",
+                    "bg2" => "lt2",
+                    "tx2" => "dk2",
+                    s => s,
+                };
+                let i = SLOTS.iter().position(|s| *s == slot).unwrap_or(0);
+                format!("{:06X}", c.map_or(0, |c| c.c[i]))
+            };
+            let (background, decor) = super::theme_look::preview(t.id, &rgb);
             Choice {
                 id: t.id,
+                background,
+                decor,
                 colors: c.map(preview).unwrap_or_default(),
                 fonts: f.map(|f| [f.major, f.minor]),
             }
@@ -2577,6 +2601,8 @@ fn choices() -> (Vec<Choice>, Vec<Choice>, Vec<Choice>) {
             id: c.id,
             colors: preview(c),
             fonts: None,
+            background: None,
+            decor: Vec::new(),
         })
         .collect();
     let fonts = FONT_SETS
@@ -2585,6 +2611,8 @@ fn choices() -> (Vec<Choice>, Vec<Choice>, Vec<Choice>) {
             id: f.id,
             colors: Vec::new(),
             fonts: Some([f.major, f.minor]),
+            background: None,
+            decor: Vec::new(),
         })
         .collect();
     (themes, colors, fonts)

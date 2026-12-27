@@ -154,7 +154,7 @@ impl PdfDocument {
     /// Layers with content or annotations on page `index`.
     pub fn layers_on_page(&self, index: usize) -> HashSet<usize> {
         let groups = self.layer_groups();
-        let mut found = HashSet::new();
+        let mut found: HashSet<ObjectId> = HashSet::new();
         let Some(page) = (self.pages.get(index)).and_then(|p| self.doc.get_dictionary(p.id).ok())
         else {
             return found;

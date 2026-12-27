@@ -12,7 +12,6 @@ use lopdf::encryption::crypt_filters::{
 };
 use lopdf::encryption::DecryptionError;
 use lopdf::{Dictionary, EncryptionState, EncryptionVersion, Object, ObjectId, StringFormat};
-use sha2::Digest as _;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 

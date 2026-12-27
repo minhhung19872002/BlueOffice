@@ -133,7 +133,7 @@ pub(crate) struct EditState {
     /// An edit of a locked document was taken back.
     refused: bool,
     /// The `/P` permissions while the permissions password is not given (`rights35`).
-    held: Option<i32>,
+    pub held: Option<i32>,
 }
 
 #[path = "rights35.rs"]

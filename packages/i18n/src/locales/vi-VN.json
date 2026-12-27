@@ -3812,6 +3812,11 @@
     },
     "commentsStatus": "Bình luận"
   },
+  "designMenus": {
+    "style": "Kiểu {{n}}",
+    "applyAll": "Áp dụng cho mọi trang chiếu",
+    "applySelected": "Áp dụng cho các trang chiếu đã chọn"
+  },
   "slideSize": {
     "standard": "Chuẩn (4:3)",
     "widescreen": "Màn ảnh rộng (16:9)",
@@ -4664,7 +4669,6 @@
       "groupBackground": "Nền",
       "groupLayouts": "Bố cục của trang chiếu này",
       "themeFile": "Chủ đề từ tệp…",
-      "colorsOf": "Màu: {{name}}",
       "fontsOf": "Phông: {{major}} / {{minor}}",
       "background": "Màu nền",
       "resetBackground": "Đặt lại nền",
@@ -8117,8 +8121,8 @@
     "trimTitle": "Cắt đoạn phát",
     "trimStart": "Điểm đầu (giây)",
     "trimEnd": "Điểm cuối (giây)",
-    "fadeIn": "Hiện dần (giây)",
-    "fadeOut": "Tắt dần (giây)",
+    "fadeIn": "Hiện dần:",
+    "fadeOut": "Tắt dần:",
     "volume": "Âm lượng",
     "volumeLevel": "{{n}} %",
     "start": "Bắt đầu",

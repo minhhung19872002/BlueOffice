@@ -30,6 +30,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ShapeColorMenu, type PaletteLoader } from './format/ShapeColorMenu';
 import { shadowTiles, reflectionTiles } from './format/effectTiles';
 import { EffectsMenu as TextEffectsMenu } from './fxMenus';
+import { PaintMenu } from './paintMenus';
 import { NumberField, Tiles, cssOf, lengthUnit, plain, roundTo, scheme } from './format/fields';
 import format from './format/format.module.css';
 import dialog from './officeFeel.module.css';
@@ -900,33 +901,12 @@ export function tableDesignTab(c: RibbonContext, o: TableTabOptions): RibbonTab 
           drop('table.textFill', t('slideObject.textFill'), 'format.fontColor', [], {
             size: 'small',
             labelled: true,
-            menuContent: (close) => (
-              <ShapeColorMenu
-                load={c.palette ?? noPalette}
-                none={t('slideFormat.noFill')}
-                onPick={(color) => {
-                  close();
-                  run({ cmd: 'tableTextPaint', fill: color ? solid(color) : { kind: 'none' } });
-                }}
-              />
-            ),
+            menuContent: (close) => <PaintMenu c={c} of="cells" part="fill" close={close} />,
           }),
           drop('table.textOutline', t('slideObject.textOutline'), 'slide.outline', [], {
             size: 'small',
             labelled: true,
-            menuContent: (close) => (
-              <ShapeColorMenu
-                load={c.palette ?? noPalette}
-                none={t('slideRibbon.noOutline')}
-                onPick={(color) => {
-                  close();
-                  run({
-                    cmd: 'tableTextPaint',
-                    line: { fill: color ? solid(color) : { kind: 'none' } },
-                  });
-                }}
-              />
-            ),
+            menuContent: (close) => <PaintMenu c={c} of="cells" part="line" close={close} />,
           }),
           drop('table.textEffects', t('shapeEffects.textEffects'), 'format.textEffects', [], {
             size: 'small',

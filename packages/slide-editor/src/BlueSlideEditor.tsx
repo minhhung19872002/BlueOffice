@@ -180,6 +180,7 @@ import {
   type TaskPaneDef,
   type ThemeSetting,
   MiniToolbar,
+  MoreColorsHost,
   isContextMenuKey,
   menuPointOf,
   registryMenuLookup,
@@ -558,6 +559,13 @@ export interface SlideEditorState
   transition?: string;
   /** One plain shape is selected (edit points). */
   isShape?: boolean;
+  /** Every selected object is a line with two ends. */
+  openLine?: boolean;
+  /** A connector glued to a shape is selected. */
+  isGlued?: boolean;
+  canRegroup?: boolean;
+  /** Align and Distribute go by the slide for several objects too. */
+  alignToSlide?: boolean;
   /** Two or more top-level shapes are selected (merge shapes). */
   mergeable?: boolean;
   /** The point editor is open on the selected shape. */
@@ -882,6 +890,8 @@ function SlideEditorInner({
   const [selectionOpen, setSelectionOpen] = useState(false);
   // Design suggestions pane (CORE-DESIGN-001).
   const [designOpen, setDesignOpen] = useState(false);
+  /** Arrange › Align: several objects go by the slide. */
+  const [alignToSlide, setAlignToSlide] = useState(false);
   const [formatOpen, setFormatOpen] = useState(false);
   // Where the pane opens; `n` counts the calls.
   const [formatPart, setFormatPart] = useState<{ part: FormatPart; n: number }>({
@@ -4334,10 +4344,35 @@ function SlideEditorInner({
     simple('arrange.group', { cmd: 'group' }, (s) => s.multi, 'Ctrl+G');
     simple('arrange.ungroup', { cmd: 'ungroup' }, (s) => s.isGroup, 'Ctrl+Shift+G');
     for (const to of ['left', 'center', 'right', 'top', 'middle', 'bottom'] as const) {
-      simple(`arrange.align.${to}`, { cmd: 'align', to }, sel);
+      reg.register({
+        id: `arrange.align.${to}`,
+        isEnabled: sel,
+        run: (s) => run({ cmd: s.alignToSlide ? 'alignOnSlide' : 'align', to }),
+      });
     }
-    simple('arrange.distributeH', { cmd: 'distribute', axis: 'horizontal' }, sel);
-    simple('arrange.distributeV', { cmd: 'distribute', axis: 'vertical' }, sel);
+    for (const [id, axis] of [
+      ['arrange.distributeH', 'horizontal'],
+      ['arrange.distributeV', 'vertical'],
+    ] as const)
+      reg.register({
+        id,
+        isEnabled: sel,
+        run: (s) => run({ cmd: s.alignToSlide ? 'distributeOnSlide' : 'distribute', axis }),
+      });
+    reg.register({
+      id: 'arrange.toSlide',
+      isEnabled: sel,
+      isChecked: (s) => !!s.alignToSlide || !s.multi,
+      run: () => setAlignToSlide(true),
+    });
+    reg.register({
+      id: 'arrange.toObjects',
+      isEnabled: (s) => s.multi,
+      isChecked: (s) => !s.alignToSlide && s.multi,
+      run: () => setAlignToSlide(false),
+    });
+    simple('arrange.regroup', { cmd: 'regroup' }, (s) => !!s.canRegroup);
+    simple('shape.reroute', { cmd: 'rerouteConnectors' }, (s) => !!s.isGlued);
     registerMasterCommands(reg, {
       run,
       openSize: () => setSizeOpen(true),
@@ -4545,6 +4580,10 @@ function SlideEditorInner({
         s.length === 1 && s[0]?.kind === 'model3d' && panZoomFor === (edit?.model3d?.id ?? null),
       transition: edit?.transition?.kind ?? 'none',
       isShape: s.length === 1 && s[0]?.kind === 'shape',
+      openLine: s.length > 0 && s.every((x) => x.openLine),
+      isGlued: !!edit?.connector?.attached.some(Boolean),
+      canRegroup: !!edit?.canRegroup,
+      alignToSlide,
       styleable: s.some((x) => ['shape', 'connector', 'group'].includes(x.kind)),
       mergeable: s.length > 1 && s.every((x) => x.kind === 'shape'),
       editingPoints: pointsFor !== null && pointsFor === selectedId,
@@ -4555,7 +4594,17 @@ function SlideEditorInner({
       ...sectionState(edit?.sections, current, sectionPick),
       ...pageMasterState(edit),
     };
-  }, [count, current, edit, sectionPick, pointsFor, selectedId, panZoomFor, chartDataOf]);
+  }, [
+    count,
+    current,
+    edit,
+    sectionPick,
+    pointsFor,
+    selectedId,
+    panZoomFor,
+    chartDataOf,
+    alignToSlide,
+  ]);
   // Built-in themes and variants (one command each).
   // Every engine result carries the design list afresh: registered again only when it changed
   // (re-registering on each keystroke re-rendered the whole ribbon twice; RESULTS.md step 4).
@@ -5357,6 +5406,9 @@ function SlideEditorInner({
       gallery: loadStyles,
       palette: loadPalette,
       diagrams: loadSmartArtPreviews,
+      query: queryResult,
+      pickPicture: pickPictureData,
+      pickColor: platform.shell.pickScreenColor,
     };
   }, [
     t,
@@ -5370,6 +5422,9 @@ function SlideEditorInner({
     loadStyles,
     loadPalette,
     loadSmartArtPreviews,
+    queryResult,
+    pickPictureData,
+    platform,
   ]);
   useMasterTabInFront(
     state.masterView ? 'slideMaster' : state.pageMaster ? 'pageMaster' : null,
@@ -6155,6 +6210,7 @@ function SlideEditorInner({
         aids={aids}
         toggle={toggleAid}
       />
+      <MoreColorsHost t={t} />
       <TableDialogs tools={tableTools} table={edit?.tableFormat} run={run} />
       {replaceFonts && (
         <ReplaceFontsDialog

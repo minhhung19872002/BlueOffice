@@ -17,6 +17,7 @@ pub mod action;
 pub mod album;
 pub mod anim_build;
 pub mod anim_text;
+pub mod arrange;
 mod autocorrect;
 pub mod background;
 pub mod build;
@@ -1339,6 +1340,9 @@ pub struct ShapeInfo {
     /// It holds an equation (`a14:m`, [MS-ODRAWXML]) — CORE-UI-008.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub equation: bool,
+    /// A line with two ends (§20.1.8.38 headEnd, §20.1.8.57 tailEnd are drawn on it).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub open_line: bool,
 }
 
 /// The shape's text holds an equation: an `a14:m` Office Math zone in a paragraph
@@ -1462,6 +1466,9 @@ pub struct SlideEditResult {
     /// Grid and guides of the file.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub view_props: Option<view_props::ViewProps>,
+    /// `regroup` has something to do.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub can_regroup: bool,
     /// Table style gallery (`tableStyles`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub table_styles: Option<Vec<table_cmds::TableStyleOut>>,
@@ -1678,6 +1685,8 @@ pub struct SlideEditor {
     painter: Option<Painter>,
     /// The copies `duplicate` made last, while they stay selected.
     duplicated: Option<duplicate::Copies>,
+    /// The shapes of the groups taken apart, the latest last (`regroup`).
+    ungrouped: Vec<Vec<u32>>,
     /// Corrections made while typing.
     corrections: autocorrect::Corrections,
     /// Review > Hide Ink: ink content parts are left out of the slides, thumbnails and the
@@ -2795,7 +2804,8 @@ fn cmd_group(tx: &mut Tx<'_>, sel: &mut SlideSel) -> R<()> {
     Ok(())
 }
 
-fn cmd_ungroup(tx: &mut Tx<'_>, sel: &mut SlideSel) -> R<()> {
+/// `parts`: the shapes each group had, for `regroup`.
+fn cmd_ungroup(tx: &mut Tx<'_>, sel: &mut SlideSel, parts: &mut Vec<Vec<u32>>) -> R<()> {
     let placed = place_slide(tx.pres, sel.slide);
     let groups: Vec<Placed> = selected(&placed, &sel.ids)
         .into_iter()
@@ -2819,6 +2829,7 @@ fn cmd_ungroup(tx: &mut Tx<'_>, sel: &mut SlideSel) -> R<()> {
         // The group's flips move onto its children (§20.1.7.6 xfrm flipH/flipV).
         let gx = node.props.xfrm.clone().unwrap_or_default();
         let (fh, fv) = (gx.flip_h.unwrap_or(false), gx.flip_v.unwrap_or(false));
+        let first = new_sel.len();
         let mut kids = Vec::new();
         for (i, mut c) in node.children.into_iter().enumerate() {
             if fh || fv {
@@ -2837,6 +2848,7 @@ fn cmd_ungroup(tx: &mut Tx<'_>, sel: &mut SlideSel) -> R<()> {
             }
             kids.push(c);
         }
+        parts.push(new_sel[first..].to_vec());
         let (last, parent) = g.path.split_last().ok_or(OpError::NoContainer)?;
         tx.remove_node(sel.slide, &g.path)?;
         tx.insert_nodes(sel.slide, parent, *last, kids)?;
@@ -2877,14 +2889,15 @@ fn move_items(tx: &mut Tx<'_>, slide: usize, moves: &[(Placed, f64, f64)]) -> R<
     Ok(())
 }
 
-fn cmd_align(tx: &mut Tx<'_>, sel: &SlideSel, to: AlignTo) -> R<()> {
+/// `on_slide`: several shapes too go by the slide, not by the box around them.
+fn cmd_align(tx: &mut Tx<'_>, sel: &SlideSel, to: AlignTo, on_slide: bool) -> R<()> {
     let placed = place_slide(tx.pres, sel.slide);
     let items: Vec<Placed> = selected(&placed, &sel.ids).into_iter().cloned().collect();
     if items.is_empty() {
         return refuse("noSelection");
     }
     let (sw, sh) = slide_size(tx.pres);
-    let target = if items.len() == 1 {
+    let target = if on_slide || items.len() == 1 {
         Rect {
             x: 0.0,
             y: 0.0,
@@ -2912,7 +2925,7 @@ fn cmd_align(tx: &mut Tx<'_>, sel: &SlideSel, to: AlignTo) -> R<()> {
     move_items(tx, sel.slide, &moves)
 }
 
-fn cmd_distribute(tx: &mut Tx<'_>, sel: &SlideSel, axis: Axis) -> R<()> {
+fn cmd_distribute(tx: &mut Tx<'_>, sel: &SlideSel, axis: Axis, on_slide: bool) -> R<()> {
     let placed = place_slide(tx.pres, sel.slide);
     let mut items: Vec<(Placed, Rect)> = selected(&placed, &sel.ids)
         .into_iter()
@@ -2927,7 +2940,7 @@ fn cmd_distribute(tx: &mut Tx<'_>, sel: &SlideSel, axis: Axis) -> R<()> {
     let size = |r: &Rect| if horizontal { r.w } else { r.h };
     items.sort_by(|a, b| key(&a.1).total_cmp(&key(&b.1)));
     // Three or more shapes spread between the outer ones; fewer across the slide.
-    let (start, end) = if items.len() >= 3 {
+    let (start, end) = if items.len() >= 3 && !on_slide {
         let u = Rect::union_all(items.iter().map(|i| i.1)).unwrap_or_default();
         if horizontal {
             (u.x, u.right())
@@ -4517,6 +4530,10 @@ impl Engine {
             return Ok(serde_json::to_string(&r).unwrap_or_default());
         }
         // Grid and guides.
+        if let Some(ac) = arrange::ArrangeCommand::parse(json) {
+            let r = self.slide_arrange_command(ac?)?;
+            return Ok(serde_json::to_string(&r).unwrap_or_default());
+        }
         if let Some(vc) = view_props::SetViewProps::parse(json) {
             let r = self.slide_view_props_command(&vc?)?;
             return Ok(serde_json::to_string(&r).unwrap_or_default());
@@ -4871,12 +4888,18 @@ impl Engine {
                     ed.mutate(pres, &mut out, |tx, sel| cmd_zorder(tx, sel, to));
                 }
                 SlideCommand::Group => ed.mutate(pres, &mut out, cmd_group),
-                SlideCommand::Ungroup => ed.mutate(pres, &mut out, cmd_ungroup),
+                SlideCommand::Ungroup => {
+                    let mut parts = Vec::new();
+                    ed.mutate(pres, &mut out, |tx, sel| cmd_ungroup(tx, sel, &mut parts));
+                    ed.ungrouped.extend(parts);
+                }
                 SlideCommand::Align { to } => {
-                    ed.mutate(pres, &mut out, |tx, sel| cmd_align(tx, sel, to));
+                    ed.mutate(pres, &mut out, |tx, sel| cmd_align(tx, sel, to, false));
                 }
                 SlideCommand::Distribute { axis } => {
-                    ed.mutate(pres, &mut out, |tx, sel| cmd_distribute(tx, sel, axis));
+                    ed.mutate(pres, &mut out, |tx, sel| {
+                        cmd_distribute(tx, sel, axis, false)
+                    });
                 }
                 SlideCommand::InsertShape { preset, rect } => {
                     ed.mutate(pres, &mut out, |tx, sel| {
@@ -6480,6 +6503,7 @@ impl Engine {
                 lock_aspect: shape_box::aspect_locked(n),
                 editable_text: editable,
                 equation: has_equation(n),
+                open_line: arrange::is_open_line(n),
             });
         }
         let table_format = table_cmds::table_format(pres, &ed.sel, ed.table);
@@ -6628,6 +6652,7 @@ impl Engine {
             table: table_state,
             table_format,
             view_props: view_props::read(pres),
+            can_regroup: arrange::regroupable(pres, &ed.sel, &ed.ungrouped).is_some(),
             table_styles: None,
             table_grids,
             adjust,

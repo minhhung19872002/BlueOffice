@@ -2447,6 +2447,8 @@ export interface SlideShapeInfo {
   editableText: boolean;
   /** It holds an equation (`a14:m`), CORE-UI-008. */
   equation?: boolean;
+  /** A line with two ends: arrow heads can be drawn on it. */
+  openLine?: boolean;
 }
 
 export type SlideAlign = 'left' | 'center' | 'right' | 'justify' | 'distribute';
@@ -2809,6 +2811,13 @@ export type SlideCommand =
   | { cmd: 'zOrder'; to: 'front' | 'back' | 'forward' | 'backward' }
   | { cmd: 'align'; to: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom' }
   | { cmd: 'distribute'; axis: 'horizontal' | 'vertical' }
+  /** The same by the slide, for several shapes too. */
+  | { cmd: 'alignOnSlide'; to: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom' }
+  | { cmd: 'distributeOnSlide'; axis: 'horizontal' | 'vertical' }
+  /** Groups the shapes of the group taken apart last again (`canRegroup` of the answer). */
+  | { cmd: 'regroup' }
+  /** The selected connectors take the shortest way between their shapes. */
+  | { cmd: 'rerouteConnectors' }
   | { cmd: 'insertShape'; preset: string; rect?: SlideRect }
   | { cmd: 'insertTextBox'; text?: string; rect?: SlideRect }
   | { cmd: 'insertTable'; rows: number; cols: number; rect?: SlideRect }
@@ -3695,6 +3704,7 @@ export interface SlideEditResult {
   tableFormat?: import('./slideTable').SlideTableFormat;
   /** Grid and guides of the file; left out while it has none. */
   viewProps?: import('./slideView').SlideViewProps;
+  canRegroup?: boolean;
   /** Answer of `tableStyles`. */
   tableStyles?: import('./slideTable').SlideTableStyle[];
   /** Lines of the tables of the slide. */
@@ -4326,6 +4336,11 @@ export interface ShellIntegration {
    * `stop` or until they end the sharing; null when cancelled. Absent where it cannot be done.
    */
   recordScreen?(): Promise<ScreenRecorder | null>;
+  /**
+   * The eyedropper of the colour menus: a colour (`RRGGBB`) picked anywhere on the screen; null
+   * when cancelled. Absent where the browser has none.
+   */
+  pickScreenColor?(): Promise<string | null>;
   /** Language of the keyboard typed with (`en-US`); null or absent: not known. */
   inputLanguage?(): Promise<string | null>;
   /** Sign-in redirects to the app (`bluedoc://auth?code=…&state=…`). */

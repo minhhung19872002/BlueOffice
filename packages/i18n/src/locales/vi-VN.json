@@ -24338,5 +24338,35 @@
     "oblique": "Xiên",
     "transform": "Biến dạng",
     "textEffects": "Hiệu ứng chữ"
+  },
+  "slidePaint": {
+    "noFill": "Không tô",
+    "noLine": "Không viền",
+    "moreFill": "Màu tô khác…",
+    "moreLine": "Màu viền khác…",
+    "eyedropper": "Lấy màu trên màn hình",
+    "picture": "Ảnh…",
+    "gradient": "Chuyển màu",
+    "noGradient": "Không chuyển màu",
+    "light": "Biến thể sáng",
+    "dark": "Biến thể tối",
+    "moreGradients": "Kiểu chuyển màu khác…",
+    "moreTextures": "Hoạ tiết khác…",
+    "weight": "Độ dày",
+    "dashes": "Nét đứt",
+    "arrows": "Mũi tên",
+    "arrowEnds": "Đầu: {{head}}, cuối: {{tail}}",
+    "moreLines": "Kiểu đường khác…",
+    "moreArrows": "Mũi tên khác…"
+  },
+  "slideArrange": {
+    "toSlide": "Căn theo trang chiếu",
+    "toObjects": "Căn theo các đối tượng đã chọn",
+    "moreRotation": "Tuỳ chọn xoay khác…",
+    "regroup": "Nhóm lại",
+    "order": "Thứ tự đối tượng",
+    "group": "Nhóm đối tượng",
+    "position": "Vị trí đối tượng",
+    "reroute": "Đi lại đường nối"
   }
 }

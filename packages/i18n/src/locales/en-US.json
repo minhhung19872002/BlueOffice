@@ -24338,5 +24338,35 @@
     "oblique": "Oblique",
     "transform": "Transform",
     "textEffects": "Text Effects"
+  },
+  "slidePaint": {
+    "noFill": "No Fill",
+    "noLine": "No Outline",
+    "moreFill": "More Fill Colors…",
+    "moreLine": "More Outline Colors…",
+    "eyedropper": "Eyedropper",
+    "picture": "Picture…",
+    "gradient": "Gradient",
+    "noGradient": "No Gradient",
+    "light": "Light Variations",
+    "dark": "Dark Variations",
+    "moreGradients": "More Gradients…",
+    "moreTextures": "More Textures…",
+    "weight": "Weight",
+    "dashes": "Dashes",
+    "arrows": "Arrows",
+    "arrowEnds": "Begin: {{head}}, end: {{tail}}",
+    "moreLines": "More Lines…",
+    "moreArrows": "More Arrows…"
+  },
+  "slideArrange": {
+    "toSlide": "Align to Slide",
+    "toObjects": "Align Selected Objects",
+    "moreRotation": "More Rotation Options…",
+    "regroup": "Regroup",
+    "order": "Order Objects",
+    "group": "Group Objects",
+    "position": "Position Objects",
+    "reroute": "Reroute Connectors"
   }
 }

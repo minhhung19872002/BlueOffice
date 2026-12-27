@@ -4,7 +4,6 @@ import type {
   SlideCommand,
   SlideDesignChoice,
   SlideEditResult,
-  SlidePaintColor,
 } from '@blueoffice/platform';
 import { Icon, Popover, type RibbonGroup, type RibbonItem, type RibbonTab } from '@blueoffice/ui';
 import { ChevronDown } from 'lucide-react';
@@ -23,6 +22,8 @@ import { COLOR_MODES, type ColorMode } from './colorMode';
 import { CASE_MODES } from './editing';
 import { ShapeColorMenu, type PaletteLoader } from './format/ShapeColorMenu';
 import { EffectsMenu } from './fxMenus';
+import { ArrangeMenu, arrangeCommands } from './arrangeMenus';
+import { PaintMenu } from './paintMenus';
 import { BulletMenu } from './bullets';
 import styles from './ribbonTabs.module.css';
 import { type MasterState } from './masterView';
@@ -64,6 +65,10 @@ export interface RibbonContext {
     hasText: boolean;
     hasSelection: boolean;
     isShape?: boolean;
+    /** Every selected object is a line with two ends. */
+    openLine?: boolean;
+    /** Align and Distribute go by the slide for several objects too. */
+    alignToSlide?: boolean;
     mergeable?: boolean;
     multi?: boolean;
     isGroup?: boolean;
@@ -82,6 +87,12 @@ export interface RibbonContext {
   palette?: PaletteLoader;
   /** Thumbnails of the smart diagram layouts. */
   diagrams?: SmartArtPreviewLoader;
+  /** An answer of the engine that changes nothing. */
+  query?: (cmd: SlideCommand) => Promise<SlideEditResult | null>;
+  /** A picture file as base64; `null` when none is chosen. */
+  pickPicture?: () => Promise<string | null>;
+  /** A colour from the screen (`RRGGBB`), where the platform can pick one. */
+  pickColor?: () => Promise<string | null>;
 }
 
 /** Drawings of commands whose icon in the set belongs to another app or has one colour. */
@@ -645,28 +656,15 @@ function ShapeDrawing({ path }: { path: string }) {
 
 /** Arrange ▾: order, group, align and the selection pane. */
 function arrangeMenu(c: RibbonContext): RibbonItem {
-  const { t, item } = c;
-  const at = (id: string, key: string, heading?: string): RibbonItem => ({
-    ...item(id, t(`slideEditor.${key}`), null),
-    menuHeading: heading,
-  });
-  return kit(c).drop('slide.arrange', t('slideEditor.arrangeTab'), 'slide.arrange', [
-    at('arrange.front', 'bringToFront', t('slideEditor.groupOrder')),
-    at('arrange.back', 'sendToBack'),
-    at('arrange.forward', 'bringForward'),
-    at('arrange.backward', 'sendBackward'),
-    at('arrange.group', 'group', t('slideEditor.groupGroup')),
-    at('arrange.ungroup', 'ungroup'),
-    at('arrange.align.left', 'objLeft', t('slideEditor.groupAlign')),
-    at('arrange.align.center', 'objCenter'),
-    at('arrange.align.right', 'objRight'),
-    at('arrange.align.top', 'objTop'),
-    at('arrange.align.middle', 'objMiddle'),
-    at('arrange.align.bottom', 'objBottom'),
-    at('arrange.distributeH', 'distributeH'),
-    at('arrange.distributeV', 'distributeV'),
-    at('view.selectionPane', 'selectionPane', t('slideRibbon.panes')),
-  ]);
+  return kit(c).drop(
+    'slide.arrange',
+    c.t('slideEditor.arrangeTab'),
+    'slide.arrange',
+    arrangeCommands(c),
+    {
+      menuContent: (close) => <ArrangeMenu c={c} close={close} />,
+    },
+  );
 }
 
 const noGallery: GalleryLoader = () => Promise.resolve(null);
@@ -761,23 +759,13 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
     label: string,
     icon: ReactNode,
     none: { id: string; label: string },
-    onPick: (color: SlidePaintColor) => void,
+    part: 'fill' | 'line',
   ): RibbonItem => ({
     ...drop(`${id}Menu`, label, '', [item(id, label, icon), item(none.id, none.label, null)], {
       icon,
       size: 'small',
       enabled: state.hasSelection,
-      menuContent: (close) => (
-        <ShapeColorMenu
-          load={c.palette ?? noPalette}
-          none={none.label}
-          onPick={(color) => {
-            close();
-            if (color) onPick(color);
-            else exec(none.id);
-          }}
-        />
-      ),
+      menuContent: (close) => <PaintMenu c={c} of="shape" part={part} close={close} />,
     }),
     labelled: true,
   });
@@ -1003,14 +991,14 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
             t('slideRibbon.shapeFill'),
             <Icon name="slide.fill" size={16} />,
             { id: 'format.noFill', label: t('slideEditor.noFill') },
-            (color) => run({ cmd: 'setShapeFill', fill: { kind: 'solid', color } }),
+            'fill',
           ),
           shapeColor(
             'format.line',
             t('slideRibbon.shapeOutline'),
             <Icon name="slide.outline" size={16} />,
             { id: 'format.noLine', label: t('slideRibbon.noOutline') },
-            (color) => run({ cmd: 'setShapeLine', line: { fill: { kind: 'solid', color } } }),
+            'line',
           ),
           drop('slide.effectsMenu', t('slideRibbon.shapeEffects'), 'slide.effects', [], {
             size: 'small',

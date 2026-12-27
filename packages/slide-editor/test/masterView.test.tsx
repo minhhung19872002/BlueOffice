@@ -138,7 +138,10 @@ describe('BlueSlide master commands', () => {
     expect(reg.isEnabled('master.insertLayout', normal)).toBe(false);
     expect(reg.isEnabled('master.placeholder.picture', master)).toBe(false);
     expect(reg.isEnabled('master.placeholder.picture', layout)).toBe(true);
-    expect(reg.isEnabled('design.slideSize', layout)).toBe(false);
+    // The Slide Master tab has a Size group of its own.
+    expect(reg.isEnabled('design.slideSize', layout)).toBe(true);
+    expect(reg.isEnabled('master.elements', layout)).toBe(false);
+    expect(reg.isEnabled('master.elements', master)).toBe(true);
     await reg.execute('view.slideMaster', normal);
     await reg.execute('master.insertLayout', layout);
     await reg.execute('master.insertMaster', master);

@@ -517,7 +517,7 @@ fn click(info: &[u8], ctx: &DrawCtx) -> Option<String> {
 }
 
 /// §2.3.2.12 metroBlob.
-const METRO_BLOB: u16 = 0x03A9;
+pub(crate) const METRO_BLOB: u16 = 0x03A9;
 
 /// The properties of a shape (OfficeArtRGFOPTE §2.2.7).
 #[derive(Debug, Clone, Default)]
@@ -1575,9 +1575,7 @@ fn shape(body: &[u8], map: &Map, env: &Env<'_>) -> Option<PptShape> {
         shape_type: spt,
         geometry: preset_for(spt),
         adjust: adjust(spt, &props, b[2], b[3]),
-        preset: props
-            .get(0x0145)
-            .and_then(|_| crate::ppt_own::preset(props.complex(METRO_BLOB)?)),
+        preset: crate::ppt_own::shape_preset(&props),
         path: outline(&props, cx, cy),
         x: emu(b[0]),
         y: emu(b[1]),

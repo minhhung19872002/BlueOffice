@@ -77,13 +77,15 @@ export function EquationPicture({
   scale?: number;
 }) {
   if (!p) return <span className={styles.linear}>{linear}</span>;
-  const h = p.asc + p.desc;
+  // The boxes of empty places may stand out of the line of the glyphs.
+  const top = Math.min(-p.asc, ...(p.empty ?? []).map(([, y]) => y));
+  const h = Math.max(p.desc, ...(p.empty ?? []).map(([, y, , height]) => y + height)) - top;
   return (
     <svg
       className={styles.built}
       width={(p.w + 2) * scale}
       height={(h + 2) * scale}
-      viewBox={`-1 ${-p.asc - 1} ${p.w + 2} ${h + 2}`}
+      viewBox={`-1 ${top - 1} ${p.w + 2} ${h + 2}`}
       aria-hidden="true"
       focusable="false"
     >

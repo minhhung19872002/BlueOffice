@@ -92,7 +92,76 @@ pub(crate) fn unlock(
         .map_err(|e| e.to_string())?;
     doc.authenticate_raw_password(&pw)
         .map_err(|_| WRONG.to_owned())?;
+    // `lopdf` makes the key of the older handlers from what it takes for the user password.
+    let pw = if doc.authenticate_raw_user_password(&pw).is_ok() {
+        pw
+    } else {
+        user_password(doc, enc_id, &pw).unwrap_or(pw)
+    };
     EncryptionState::decode(doc, &pw).map_err(|e| e.to_string())
+}
+
+/// The user password (padded) that the owner password `pw` gives; `None` for the handlers of
+/// revision 5 and 6, whose key it opens itself (ISO 32000-1 §7.6.3.4, Algorithms 3 and 7).
+fn user_password(doc: &Document, enc_id: ObjectId, pw: &[u8]) -> Option<Vec<u8>> {
+    use md5::{Digest as _, Md5};
+    let d = doc.objects.get(&enc_id)?.as_dict().ok()?;
+    let int = |k: &[u8]| d.get(k).and_then(Object::as_i64).ok();
+    let revision = int(b"R")?;
+    if revision > 4 {
+        return None;
+    }
+    let n = pw.len().min(32);
+    let mut hash = Md5::new()
+        .chain_update(&pw[..n])
+        .chain_update(&PAD[..32 - n])
+        .finalize();
+    let (len, rounds) = if revision >= 3 {
+        for _ in 0..50 {
+            hash = Md5::digest(hash);
+        }
+        (int(b"Length").unwrap_or(40) / 8, 20)
+    } else {
+        (5, 1)
+    };
+    let key = hash.get(..usize::try_from(len).ok()?)?;
+    let mut out = d
+        .get(b"O")
+        .and_then(Object::as_str)
+        .ok()?
+        .get(..32)?
+        .to_vec();
+    for i in (0..rounds).rev() {
+        let key: Vec<u8> = key.iter().map(|k| k ^ i).collect();
+        rc4(&key, &mut out);
+    }
+    Some(out)
+}
+
+/// What fills passwords up to 32 bytes (§7.6.3.3, Algorithm 2).
+const PAD: [u8; 32] = [
+    0x28, 0xBF, 0x4E, 0x5E, 0x4E, 0x75, 0x8A, 0x41, 0x64, 0x00, 0x4E, 0x56, 0xFF, 0xFA, 0x01, 0x08,
+    0x2E, 0x2E, 0x00, 0xB6, 0xD0, 0x68, 0x3E, 0x80, 0x2F, 0x0C, 0xA9, 0xFE, 0x64, 0x53, 0x69, 0x7A,
+];
+
+/// RC4 over `data`, to read old files only.
+fn rc4(key: &[u8], data: &mut [u8]) {
+    if key.is_empty() {
+        return;
+    }
+    let mut s: [u8; 256] = std::array::from_fn(|i| i as u8);
+    let mut j = 0_u8;
+    for i in 0..256 {
+        j = j.wrapping_add(s[i]).wrapping_add(key[i % key.len()]);
+        s.swap(i, usize::from(j));
+    }
+    let (mut i, mut j) = (0_u8, 0_u8);
+    for b in data {
+        i = i.wrapping_add(1);
+        j = j.wrapping_add(s[usize::from(i)]);
+        s.swap(usize::from(i), usize::from(j));
+        *b ^= s[usize::from(s[usize::from(i)].wrapping_add(s[usize::from(j)]))];
+    }
 }
 
 /// Whether `password` is the permissions password (§7.6.3.4 Algorithm 7); `doc` as for

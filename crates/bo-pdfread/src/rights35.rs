@@ -234,7 +234,15 @@ mod tests {
             assert!(!d.unlock_rights("khac") && d.owner_needed());
             assert!(d.unlock_rights("chu") && !d.owner_needed());
             assert_eq!(d.rights(), Rights::ALL);
-            assert_eq!(opened(NOTHING, aes256, "chu").rights(), Rights::ALL);
+            let mut d = opened(NOTHING, aes256, "chu");
+            assert_eq!(d.rights(), Rights::ALL);
+            // It opens the contents too, also where it is not what they were locked with.
+            let page = |d: &mut PdfDocument| {
+                let p = d.render(0, crate::RenderOptions::default()).expect("page");
+                p.chars.iter().map(|c| c.text.as_str()).collect::<String>()
+            };
+            assert_eq!(page(&mut d), page(&mut plain()));
+            assert!(!page(&mut d).is_empty());
         }
         assert_eq!(plain().rights(), Rights::ALL);
     }

@@ -249,10 +249,14 @@ fn sizes_are_set_shared_and_never_below_the_text() {
     assert_eq!(points(&e).0, vec![150, 90, 130]);
     // The left border: the first column takes it, the right border stays.
     let at = |e: &Engine| {
-        let n = e.presentation().unwrap().slides[0].data.shapes.iter().find_map(|n| match n {
-            bo_model::slide::ShapeNode::Frame(f) => f.xfrm.off,
-            _ => None,
-        });
+        let n = e.presentation().unwrap().slides[0]
+            .data
+            .shapes
+            .iter()
+            .find_map(|n| match n {
+                bo_model::slide::ShapeNode::Frame(f) => f.xfrm.off,
+                _ => None,
+            });
         let (x, y) = n.unwrap();
         (x / 12_700, y / 12_700)
     };

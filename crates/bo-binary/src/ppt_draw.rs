@@ -261,8 +261,14 @@ pub struct PptShadow {
 }
 
 /// A shape of a slide, in slide coordinates (EMU).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct PptShape {
+    /// Its number in the drawing ([MS-ODRAW] §2.2.40 OfficeArtFSP.spid).
+    pub id: u32,
+    /// Its name (wzName, [MS-ODRAW] §2.3.4.1); empty: none.
+    pub name: String,
+    /// What it shows in words (wzDescription, §2.3.4.2).
+    pub alt: String,
     /// MSOSPT shape type ([MS-ODRAW] §2.4.24).
     pub shape_type: u16,
     /// DrawingML preset geometry for the shape type (ECMA-376 §20.1.10.56).
@@ -295,6 +301,12 @@ pub struct PptShape {
     pub shadow: Option<PptShadow>,
     /// Index into [`crate::PptDeck::pictures`].
     pub picture: Option<usize>,
+    /// What the picture stands for in newer terms: a package with a shape, a diagram or ink.
+    pub stands_for: Option<Vec<u8>>,
+    /// What it holds: a chart, a recorded sound, an object of another application.
+    pub object: Option<crate::PptObject>,
+    /// Its clip starts by itself after what plays before it.
+    pub plays: bool,
     /// Crop of the picture left, top, right, bottom in 1/1000 %.
     pub crop: [i32; 4],
     /// A picture whose format is not kept (EMF, WMF, …).
@@ -323,9 +335,12 @@ pub struct PptShape {
     pub link: Option<String>,
     /// Where the pointer over it leads.
     pub hover: Option<String>,
-    /// The groups around the shape, outermost first, by a number of their own on the slide. The
-    /// shapes of a group follow each other.
+    /// The groups around the shape, outermost first, by their numbers in the drawing. The shapes
+    /// of a group follow each other.
     pub group: Vec<u32>,
+    /// The table whose cell or border the shape is, by its number in the drawing: its cells
+    /// are rectangles, its borders lines ([MS-ODRAW] §2.3.4.37 `fIsTable`).
+    pub table: Option<u32>,
 }
 
 /// A text block of the slide list (`OutlineTextRefAtom` targets).
@@ -416,6 +431,10 @@ pub(crate) struct DrawCtx {
     pub blips: Vec<Option<usize>>,
     /// Hyperlinks of the document by id ([`hyperlinks`]).
     pub links: HashMap<u32, String>,
+    /// Its sounds and custom shows.
+    pub show: crate::ppt_show::ShowCtx,
+    /// Its charts, clips and other objects.
+    pub objects: crate::ppt_objects::ObjectCtx,
 }
 
 impl DrawCtx {
@@ -490,6 +509,17 @@ fn click(info: &[u8], ctx: &DrawCtx) -> Option<String> {
     let (_, atom) = children(info)
         .into_iter()
         .find(|(h, _)| h.typ == RT_INTERACTIVE_INFO_ATOM)?;
+    ctx.show.with_sound(target(info, atom, ctx), atom)
+}
+
+fn target(info: &[u8], atom: &[u8], ctx: &DrawCtx) -> Option<String> {
+    // The MacroNameAtom: a macro, a program or a custom show.
+    let name = || {
+        let (_, name) = children(info)
+            .into_iter()
+            .find(|(h, _)| h.typ == RT_CSTRING)?;
+        Some(utf16(name).trim_matches(['\0', ' ']).to_owned()).filter(|n| !n.is_empty())
+    };
     let link = u32_at(atom, 4).ok()?;
     let (action, jump, kind) = (*atom.get(8)?, *atom.get(10)?, *atom.get(12)?);
     match action {
@@ -501,17 +531,14 @@ fn click(info: &[u8], ctx: &DrawCtx) -> Option<String> {
             .get(&link)
             .cloned()
             .or_else(|| (kind < 4).then(|| show_jump(usize::from(kind)))?),
-        // II_MacroAction, II_RunProgramAction: the name in the MacroNameAtom.
+        // II_MacroAction, II_RunProgramAction.
         1 | 2 => {
-            let (_, name) = children(info)
-                .into_iter()
-                .find(|(h, _)| h.typ == RT_CSTRING)?;
-            let name = utf16(name);
-            let name = name.trim_matches(['\0', ' ']);
             let start = ["ppaction://macro?name=", "ppaction://program?"][usize::from(action) - 1];
-            (!name.is_empty()).then(|| format!("{start}{name}"))
+            Some(format!("{start}{}", name()?))
         }
-        // Embedded objects, clips and custom shows are left out.
+        // II_CustomShowAction; fCustomShowReturn is bit 2 of the flags.
+        7 => ctx.show.show(&name()?, *atom.get(11)? & 4 != 0),
+        // Embedded objects and clips are left out.
         _ => None,
     }
 }
@@ -526,6 +553,12 @@ pub(crate) struct Props {
     complex: HashMap<u16, Vec<u8>>,
 }
 
+/// Properties that are an IMsoArray (§2.2.49): vertices, segments, adjust handles, guides,
+/// connection sites and their angles, text boxes, colour stops, dashes, the wrap outline.
+const ARRAYS: &[u16] = &[
+    0x0145, 0x0146, 0x0151, 0x0152, 0x0155, 0x0156, 0x0157, 0x0197, 0x01CF, 0x0383,
+];
+
 impl Props {
     pub fn get(&self, id: u16) -> Option<u32> {
         self.simple.get(&id).copied()
@@ -536,7 +569,7 @@ impl Props {
     }
 
     /// A boolean of the property `id` that holds a set of them: its use bit is 16 higher.
-    fn flag(&self, id: u16, bit: u32) -> Option<bool> {
+    pub fn flag(&self, id: u16, bit: u32) -> Option<bool> {
         let v = self.get(id)?;
         (v & (1 << (bit + 16)) != 0).then_some(v & (1 << bit) != 0)
     }
@@ -558,7 +591,7 @@ impl Props {
 
     /// Reads the property table of an OfficeArtFOPT (§2.2.9): the values, then the data of the
     /// complex ones in the same order.
-    fn read(&mut self, h: &Hdr, body: &[u8]) {
+    pub fn read(&mut self, h: &Hdr, body: &[u8]) {
         let count = usize::from(h.instance);
         let mut at = count * 6;
         for k in 0..count {
@@ -569,7 +602,15 @@ impl Props {
                 self.set(id & 0x3FFF, v);
                 continue;
             }
-            let end = at.saturating_add(v as usize);
+            let mut len = v as usize;
+            if let Some(b) = body.get(at..).filter(|_| ARRAYS.contains(&(id & 0x3FFF))) {
+                // Office writes some arrays with a length that leaves out their six byte head:
+                // the properties after them would begin inside the array.
+                if crate::ppt_geom::array_len(b) == Some(len.saturating_add(6)) {
+                    len += 6;
+                }
+            }
+            let end = at.saturating_add(len);
             let Some(data) = body.get(at..end) else {
                 break;
             };
@@ -578,20 +619,27 @@ impl Props {
         }
     }
 
+    /// The words of a property that is text.
+    pub fn words(&self, id: u16) -> Option<String> {
+        let s = utf16(self.complex(id)?);
+        let s = s.trim_end_matches('\0');
+        (!s.is_empty()).then(|| s.to_owned())
+    }
+
     /// Angle or share in 16.16 fixed point.
-    fn fixed(&self, id: u16) -> Option<f64> {
+    pub fn fixed(&self, id: u16) -> Option<f64> {
         self.get(id).map(|v| f64::from(v.cast_signed()) / 65_536.0)
     }
 
     /// Opacity in 1/1000 %.
     #[allow(clippy::cast_possible_truncation)]
-    fn opacity(&self, id: u16) -> i32 {
+    pub fn opacity(&self, id: u16) -> i32 {
         self.fixed(id)
             .map_or(100_000, |v| (v.clamp(0.0, 1.0) * 100_000.0).round() as i32)
     }
 
     /// A length in EMU.
-    fn emu(&self, id: u16) -> Option<i64> {
+    pub fn emu(&self, id: u16) -> Option<i64> {
         self.get(id).map(|v| i64::from(v.cast_signed()))
     }
 }
@@ -676,7 +724,7 @@ pub(crate) fn drawing_group(
 }
 
 /// The picture of an OfficeArtFBSE: embedded BLIP or `Pictures` stream at `foDelay`.
-fn fbse_picture(fbse: &[u8], pictures_stream: Option<&[u8]>) -> Option<PptPicture> {
+pub(crate) fn fbse_picture(fbse: &[u8], pictures_stream: Option<&[u8]>) -> Option<PptPicture> {
     let size = u32_at(fbse, 20).ok()? as usize;
     let fo_delay = u32_at(fbse, 28).ok()? as usize;
     let cb_name = usize::from(*fbse.get(33)?);
@@ -690,7 +738,7 @@ fn fbse_picture(fbse: &[u8], pictures_stream: Option<&[u8]>) -> Option<PptPictur
 }
 
 /// OfficeArtBlip (§2.2.23): PNG, JPEG, TIFF, DIB and metafiles.
-fn blip_picture(rec: &[u8]) -> Option<PptPicture> {
+pub(crate) fn blip_picture(rec: &[u8]) -> Option<PptPicture> {
     let h = crate::ppt::header(rec, 0).ok()?;
     let body = rec.get(8..8usize.checked_add(h.len)?)?;
     // One UID, or two for the odd instances.
@@ -1198,7 +1246,7 @@ const PICTURE_FRAME: u16 = 75;
 
 /// The fill (§2.3.7) the properties give.
 #[allow(clippy::cast_possible_truncation)]
-fn fill(props: &Props, env: &Env<'_>) -> Option<PptFill> {
+pub(crate) fn fill(props: &Props, env: &Env<'_>) -> Option<PptFill> {
     let own = |id: u16, or: u32| colorref(props.get(id).unwrap_or(or), env.scheme);
     let (fore, back) = (own(0x0181, 0x00FF_FFFF), own(0x0183, 0x00FF_FFFF));
     let picture = || {
@@ -1276,7 +1324,7 @@ fn shade_stops(props: &Props, env: &Env<'_>) -> Option<Vec<(i32, u32)>> {
 }
 
 /// The outline (§2.3.8) the properties give.
-fn line(props: &Props, scheme: &[u32; 8]) -> PptLine {
+pub(crate) fn line(props: &Props, scheme: &[u32; 8]) -> PptLine {
     // MSOLINEDASHING (§2.4.15) → ECMA-376 Part 1, §20.1.10.49 ST_PresetLineDashVal.
     const DASHES: [&str; 10] = [
         "sysDash",
@@ -1367,6 +1415,8 @@ fn group(body: &[u8], map: Map, top: bool, depth: usize, env: &Env<'_>, out: &mu
     let first = out.len();
     let mut link = [None, None];
     let mut turn = None;
+    let mut number = 0;
+    let mut table = false;
     for (i, (h, data)) in children(body).into_iter().enumerate() {
         if out.len() >= MAX_SHAPES {
             break;
@@ -1395,11 +1445,16 @@ fn group(body: &[u8], map: Map, top: bool, depth: usize, env: &Env<'_>, out: &mu
                         }
                         OA_CLIENT_ANCHOR | OA_CHILD_ANCHOR => anchor = anchor_rect(&ch, cd),
                         OA_CLIENT_DATA => link = shape_links(cd, env.ctx),
-                        OA_FSP => flags = u32_at(cd, 4).unwrap_or(0),
-                        OA_FOPT => props.read(&ch, cd),
+                        OA_FSP => {
+                            number = u32_at(cd, 0).unwrap_or(0);
+                            flags = u32_at(cd, 4).unwrap_or(0);
+                        }
+                        OA_FOPT | OA_FOPT_2 | OA_FOPT_3 => props.read(&ch, cd),
                         _ => {}
                     }
                 }
+                // §2.3.4.37 tableProperties: fIsTable.
+                table = props.get(0x039F).is_some_and(|v| v & 1 != 0);
                 if let (Some(c), Some(a)) = (child, anchor) {
                     let rot = props.fixed(0x0004).unwrap_or(0.0).rem_euclid(360.0);
                     let a = upright(map.apply(a), rot);
@@ -1438,13 +1493,20 @@ fn group(body: &[u8], map: Map, top: bool, depth: usize, env: &Env<'_>, out: &mu
     if top {
         return;
     }
-    // Two groups of one level never start at the same shape.
-    let id = u32::try_from(first).unwrap_or(u32::MAX);
+    // Without a number: two groups of one level never start at the same shape.
+    let id = match number {
+        0 => u32::try_from(first).map_or(u32::MAX, |n| u32::MAX - 1 - n),
+        n => n,
+    };
     for s in &mut out[first..] {
         if let Some((middle, rot, flip_h, flip_v)) = turn {
             turned(s, middle, rot, flip_h, flip_v);
         }
-        s.group.insert(0, id);
+        if table {
+            s.table = Some(id);
+        } else {
+            s.group.insert(0, id);
+        }
         // A click on the group is one on each of its shapes without a link of its own.
         s.link = s.link.take().or_else(|| link[0].clone());
         s.hover = s.hover.take().or_else(|| link[1].clone());
@@ -1504,11 +1566,14 @@ fn shape_links(data: &[u8], ctx: &DrawCtx) -> [Option<String>; 2] {
 #[allow(clippy::too_many_lines, clippy::cast_possible_truncation)]
 fn shape(body: &[u8], map: &Map, env: &Env<'_>) -> Option<PptShape> {
     let mut spt = 1u16;
+    let mut id = 0;
     let mut flags = 0u32;
     let mut rect: Option<[f64; 4]> = None;
     let mut placeholder = None;
     let mut text = None;
     let mut link = [None, None];
+    let mut object = None;
+    let mut plays = false;
     let mut numbers = Vec::new();
     let records = children(body);
     let props = own_props(&records, env.ctx);
@@ -1516,11 +1581,14 @@ fn shape(body: &[u8], map: &Map, env: &Env<'_>) -> Option<PptShape> {
         match h.typ {
             OA_FSP => {
                 spt = h.instance;
+                id = u32_at(data, 0).unwrap_or(0);
                 flags = u32_at(data, 4).unwrap_or(0);
             }
             OA_CLIENT_ANCHOR | OA_CHILD_ANCHOR => rect = anchor_rect(h, data),
             OA_CLIENT_DATA => {
                 link = shape_links(data, env.ctx);
+                object = env.ctx.objects.of(data);
+                plays = object.is_some() && crate::ppt_objects::plays(data);
                 numbers = tag_numbers(data);
                 for (ch, cd) in children(data) {
                     if ch.typ == RT_PLACEHOLDER_ATOM {
@@ -1571,7 +1639,14 @@ fn shape(body: &[u8], map: &Map, env: &Env<'_>) -> Option<PptShape> {
     let edge = (lined && (!textbox_shape || props.get(0x01C0).is_some()))
         .then(|| line(&props, env.scheme));
     let [link, hover] = link;
+    let words = |id: u16| {
+        let text = props.complex(id).map(utf16).unwrap_or_default();
+        text.trim_end_matches('\0').to_owned()
+    };
     let mut out = PptShape {
+        id,
+        name: words(0x0380),
+        alt: words(0x0381),
         shape_type: spt,
         geometry: preset_for(spt),
         adjust: adjust(spt, &props, b[2], b[3]),
@@ -1588,6 +1663,11 @@ fn shape(body: &[u8], map: &Map, env: &Env<'_>) -> Option<PptShape> {
         line: edge,
         shadow: shadow(&props, env.scheme),
         picture: blip.flatten(),
+        stands_for: (spt == PICTURE_FRAME && blip.is_some())
+            .then(|| crate::ppt_own::stands_for(&props))
+            .flatten(),
+        object,
+        plays,
         crop: [0x0102, 0x0100, 0x0103, 0x0101].map(|id| {
             let v = props.fixed(id).unwrap_or(0.0).clamp(-1.0, 1.0);
             (v * 100_000.0).round() as i32
@@ -1598,6 +1678,7 @@ fn shape(body: &[u8], map: &Map, env: &Env<'_>) -> Option<PptShape> {
         link,
         hover,
         group: Vec::new(),
+        table: None,
         anchor: props.get(0x0087).map(|a| match a {
             1 | 4 | 6 | 8 => "ctr",
             2 | 5 | 7 | 9 => "b",
@@ -1691,6 +1772,32 @@ pub(crate) mod tests {
                 list: &[],
             },
         )
+    }
+
+    /// Office gives some arrays a length without their head of six bytes; the name after one is
+    /// the name all the same.
+    #[test]
+    fn the_property_after_an_array_begins_where_the_array_ends() {
+        let array = [2, 0, 2, 0, 2, 0, 0x00, 0x40, 0x00, 0x80];
+        let name: Vec<u8> = "Hình\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        for len in [array.len(), array.len() - 6] {
+            let mut body = Vec::new();
+            for (id, n) in [(0x8146_u16, len), (0x8380, name.len())] {
+                body.extend(id.to_le_bytes());
+                body.extend(u32::try_from(n).unwrap().to_le_bytes());
+            }
+            body.extend(array);
+            body.extend(&name);
+            let mut p = Props::default();
+            let h = Hdr {
+                ver: 3,
+                instance: 2,
+                typ: 0xF00B,
+                len: body.len(),
+            };
+            p.read(&h, &body);
+            assert_eq!(p.complex(0x0380), Some(name.as_slice()), "{len}");
+        }
     }
 
     #[test]
@@ -1932,17 +2039,17 @@ pub(crate) mod tests {
         assert_eq!(runs, expected);
         let clicks: Vec<_> = out
             .iter()
-            .map(|s| (s.group.clone(), s.link.as_deref()))
+            .map(|s| (s.group.len(), s.link.as_deref()))
             .collect();
         assert_eq!(
             clicks,
             [
-                (vec![], None),
-                (vec![1], Some("https://example.com/#top")),
-                (vec![1], Some("ppaction://hlinkshowjump?jump=endshow")),
-                (vec![], None),
-                (vec![], Some("ppaction://program?notepad.exe a.txt")),
-                (vec![], None),
+                (0, None),
+                (1, Some("https://example.com/#top")),
+                (1, Some("ppaction://hlinkshowjump?jump=endshow")),
+                (0, None),
+                (0, Some("ppaction://program?notepad.exe a.txt")),
+                (0, None),
             ]
         );
         let hovers: Vec<_> = out.iter().filter_map(|s| s.hover.as_deref()).collect();

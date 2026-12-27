@@ -87,6 +87,8 @@ export interface EditorState {
     | null;
   /** Verification of the opened file's digital signatures (null: unsigned / not checked). */
   signatures: SignatureReport | null;
+  /** The opened file is signed: a change takes its signatures away. */
+  signedNotice: boolean;
   /** Docked list of changes and comments (null: hidden). */
   reviewingPane: 'left' | 'bottom' | null;
   /** Drawing objects picked with Ctrl+click in the Selection pane (Arrange › Group). */
@@ -196,6 +198,8 @@ export interface EditorState {
   macroWarning: boolean;
   /** Runs converted from TCVN3 / VNI to Unicode on open (0 = no notice). */
   legacyNotice: number;
+  /** Parts of the opened `.doc` that are not read (keys of `legacy.lost`). */
+  lostNotice: string[];
   /** Collaborators editing the same document (live collaboration). */
   peers: PeerCursor[];
   /** Draw collaborators' carets. */
@@ -271,7 +275,9 @@ export const initialState = (language: Language, theme: ThemeSetting): EditorSta
   passwordPrompt: null,
   macroWarning: false,
   legacyNotice: 0,
+  lostNotice: [],
   signatures: null,
+  signedNotice: false,
   reviewingPane: null,
   pickedObjects: [],
   drawTool: null,

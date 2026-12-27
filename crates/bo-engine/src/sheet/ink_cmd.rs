@@ -11,7 +11,7 @@ use super::shapes_cmd::{shape_name, DrawingView};
 use super::shapes_copy::{last_id, new_key};
 use super::smartart_cmd::image_bytes;
 use super::{SheetEngine, ViewRequest};
-use crate::slide_edit::ink::{InkStrokeIn, InkStrokeOut};
+use crate::slide_edit::ink::{tip_parts, InkStrokeIn, InkStrokeOut};
 use crate::slide_edit::ink_recognize::{self as rec, Fit, Pt, Recognized, ShapeKind};
 use crate::{EngineError, Result};
 use bo_drawingml::ink::{tips, EraseMode, InkDoc, NewStroke, Placement, Tip, TipAt, Trace};
@@ -421,6 +421,7 @@ impl SheetEngine {
                     opacity: t.brush.opacity(),
                     highlighter: t.brush.is_highlighter(),
                     rect_tip: t.brush.tip == Tip::Rectangle,
+                    tip: tip_parts(&t.brush, o.tips(t).first().map(|p| (p.rx, p.ry))),
                 })
                 .collect();
             out.push(InkObjectOut {

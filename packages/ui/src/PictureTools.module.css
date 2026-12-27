@@ -3,7 +3,7 @@
   flex-direction: column;
   gap: 6px;
   padding: 6px;
-  max-height: 420px;
+  max-height: min(640px, 80vh);
   overflow-y: auto;
 }
 
@@ -14,9 +14,10 @@
 }
 
 .sectionTitle {
-  padding: 4px 6px 2px;
-  color: var(--bo-text-muted);
-  font-size: 11px;
+  margin: 0 -6px;
+  padding: 5px 8px;
+  background: var(--bo-surface-2, #ececec);
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -28,8 +29,8 @@
 .thumb {
   all: unset;
   box-sizing: border-box;
-  width: 64px;
-  height: 48px;
+  width: 88px;
+  height: 60px;
   padding: 2px;
   border: 1px solid var(--bo-border);
   border-radius: var(--bo-radius);
@@ -41,6 +42,7 @@
 }
 
 .thumb:hover,
+.thumb[aria-selected='true'],
 .thumb:focus-visible {
   border-color: var(--bo-accent);
   box-shadow: 0 0 0 1px var(--bo-accent);

@@ -370,7 +370,13 @@ export { QuickStylesPanel, QuickStylesStrip } from './PictureStyles';
 // Hand drawing shared with BlueSlide (CORE-INK-001).
 export { DrawLayer, type DrawLayerProps } from './draw/DrawLayer';
 export { drawReplay, InkReplay, type InkReplayProps } from './draw/InkReplay';
-export { DRAW_TOOLS, WIDTH_PRESETS, applyDrawCommand, isDrawChecked } from './draw/drawState';
+export {
+  DRAW_TOOLS,
+  ERASERS,
+  WIDTH_PRESETS,
+  applyDrawCommand,
+  isDrawChecked,
+} from './draw/drawState';
 export {
   HIGHLIGHTER_COLORS,
   INITIAL_DRAW,

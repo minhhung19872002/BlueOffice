@@ -21,6 +21,36 @@ export interface InkReplayProps {
   labels: { region: string; stop: string; again: string; progress: string };
 }
 
+/** A rectangle drawn along the points: one path, so that nothing is painted twice. */
+function sweep(
+  ctx: CanvasRenderingContext2D,
+  pts: [number, number, number][],
+  [tw, th]: [number, number],
+): void {
+  ctx.beginPath();
+  for (let k = 1; k < pts.length; k++) {
+    const [ax, ay, aw] = pts[k - 1]!;
+    const [bx, by, bw] = pts[k]!;
+    const right = bx >= ax ? 1 : -1;
+    const down = by >= ay ? 1 : -1;
+    const [ar, ad] = [(right * aw * tw) / 2, (down * aw * th) / 2];
+    const [br, bd] = [(right * bw * tw) / 2, (down * bw * th) / 2];
+    // The hull of the tip at both ends, always in the same direction of turn.
+    const hull: [number, number][] = [
+      [ax - ar, ay - ad],
+      [ax + ar, ay - ad],
+      [bx + br, by - bd],
+      [bx + br, by + bd],
+      [bx - br, by + bd],
+      [ax - ar, ay + ad],
+    ];
+    if (right * down < 0) hull.reverse();
+    hull.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+    ctx.closePath();
+  }
+  ctx.fill();
+}
+
 /** Draw the visible part of each stroke (slide points, context already scaled). */
 export function drawReplay(
   ctx: CanvasRenderingContext2D,
@@ -45,6 +75,8 @@ export function drawReplay(
       ctx.beginPath();
       ctx.arc(p[0], p[1], p[2] / 2, 0, Math.PI * 2);
       ctx.fill();
+    } else if (s.rectTip && s.tip) {
+      sweep(ctx, pts, s.tip);
     } else if (s.opacity < 1 || s.highlighter) {
       // Translucent ink: one path, so overlapping segments do not darken.
       ctx.lineWidth = pts.reduce((a, p) => a + p[2], 0) / pts.length;

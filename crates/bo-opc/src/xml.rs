@@ -9,7 +9,14 @@ use quick_xml::Reader;
 /// Maximum element nesting accepted when parsing untrusted XML.
 pub const MAX_DEPTH: usize = 256;
 
-/// Escape text for XML element content / attribute values.
+/// Whether XML 1.0 (§2.2 Char) allows `c`: a control character makes a part unreadable, also
+/// as a character reference.
+#[must_use]
+pub fn is_xml_char(c: char) -> bool {
+    !matches!(c, '\0'..='\u{8}' | '\u{B}' | '\u{C}' | '\u{E}'..='\u{1F}' | '\u{FFFE}' | '\u{FFFF}')
+}
+
+/// Escape text for XML element content / attribute values; characters XML has no form for go.
 pub fn escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
@@ -19,6 +26,7 @@ pub fn escape(s: &str) -> String {
             '>' => out.push_str("&gt;"),
             '"' => out.push_str("&quot;"),
             '\'' => out.push_str("&apos;"),
+            _ if !is_xml_char(c) => {}
             _ => out.push(c),
         }
     }
@@ -230,6 +238,8 @@ mod tests {
         assert_eq!(unescape(&escape(s)), s);
         assert_eq!(unescape("&#x1EA0;&#273;"), "Ạđ");
         assert_eq!(unescape("a & b"), "a & b");
+        // XML 1.0, §2.2: no control characters but tab and line ends.
+        assert_eq!(escape("a\u{1}\tb\n\u{FFFF}ệ"), "a\tb\nệ");
     }
 
     #[test]

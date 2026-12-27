@@ -3,6 +3,7 @@
  * (`apps/desktop/src-tauri`), exposing the same {@link EngineHost} API as the
  * WASM worker. Binary payloads use Tauri's raw IPC bodies (no JSON arrays).
  */
+import { screenColorPicker } from '../web/eyeDropper';
 import { invoke } from '@tauri-apps/api/core';
 import { emit, listen } from '@tauri-apps/api/event';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
@@ -512,6 +513,7 @@ class DesktopShell implements ShellIntegration {
   /** Insert › Screenshot (getDisplayMedia; see `web/screenCapture.ts`). */
   captureScreen = canCaptureScreen() ? captureScreenPng : undefined;
   recordScreen = canRecordScreen() ? recordScreenVideo : undefined;
+  pickScreenColor = screenColorPicker();
   private recent = new LocalRecentFiles('blueoffice.desktop.recent');
   constructor(private readonly call: Invoke) {}
   inputLanguage(): Promise<string | null> {

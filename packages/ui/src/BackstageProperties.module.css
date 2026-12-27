@@ -1,0 +1,81 @@
+/* Properties of the Info page: text that turns into a field. */
+.group {
+  margin-bottom: 20px;
+}
+
+.group h2 {
+  margin: 0 0 6px;
+  font-family: var(--bo-font-display, inherit);
+  font-size: 17px;
+  font-weight: 400;
+}
+
+.group dl {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 1px 4px;
+  margin: 0;
+  align-items: center;
+}
+
+.group dd {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 24px;
+  margin: 0;
+}
+
+.group dd > span:last-child {
+  padding: 0 7px;
+  overflow-wrap: anywhere;
+}
+
+.input {
+  box-sizing: border-box;
+  flex: 1;
+  min-width: 0;
+  min-height: 24px;
+  padding: 2px 6px;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid transparent;
+  resize: none;
+}
+
+.input::placeholder {
+  color: var(--bo-text-muted, #5b6575);
+  opacity: 1;
+}
+
+.input:hover:not(:disabled) {
+  background: var(--bo-surface, #fff);
+  border-color: var(--bo-border-strong, #8f99a8);
+}
+
+.input:focus {
+  background: var(--bo-surface, #fff);
+  border-color: var(--bo-focus, #1f6feb);
+  outline: 1px solid var(--bo-focus, #1f6feb);
+}
+
+.person {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin: 2px 0;
+  font-size: 12px;
+  color: var(--bo-text, #1b2430);
+  background: var(--bo-border, #d7dde7);
+  border-radius: 50%;
+}
+
+@media (width <= 640px) {
+  .group dl {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

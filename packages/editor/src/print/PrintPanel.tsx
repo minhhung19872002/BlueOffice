@@ -335,11 +335,11 @@ export function PrintPanel({
             disabled={busy || error || sheets === 0}
             onClick={() => void print()}
           >
-            <Icon name="file.print" size={32} />
+            <Icon name="info.print" size={32} />
             {t('print.print')}
           </button>
           <label className={own.copies}>
-            <span>{t('print.copies')}</span>
+            <span>{t('print.copiesLabel')}</span>
             <input
               type="number"
               min={1}

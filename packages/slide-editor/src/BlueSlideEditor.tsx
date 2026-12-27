@@ -62,6 +62,7 @@ import {
   useReadAloud,
   useScriptBindings,
   type BackstagePropertiesAccess,
+  type CheckTab,
   type ClipItem,
   type SmartArtDraft,
   commandLabel,
@@ -266,7 +267,7 @@ import {
 import { focusMath } from './mathEditor';
 import { ChartWindows, type ChartWindow } from './chartWindow';
 import { SaveChartTemplateDialog, layoutTexts, slideGalleryLoader } from './chartStyles';
-import { SlideCheckDocumentDialog } from './inspect';
+import { slideCheckBridge, SlideCheckDocumentDialog } from './inspect';
 import { SlideController } from './controller';
 import { NotesPane } from './NotesPane';
 import { useInputLanguage } from './inputLanguage';
@@ -875,7 +876,7 @@ function SlideEditorInner({
   > | null>(null);
   // `placeholder`: the empty one the icon goes into.
   const [iconsOpen, setIconsOpen] = useState<{ placeholder?: number } | null>(null);
-  const [checkOpen, setCheckOpen] = useState(false);
+  const [checkOpen, setCheckOpen] = useState<CheckTab | null>(null);
   const [autoCorrectOpen, setAutoCorrectOpen] = useState(false);
   /** Version history / compare versions pane (CORE-VERSION-001). */
   const [versionsOpen, setVersionsOpen] = useState(false);
@@ -4068,7 +4069,7 @@ function SlideEditorInner({
     reg.register({
       id: 'review.checkDocument',
       isEnabled: deck,
-      run: async () => setCheckOpen(true),
+      run: async () => setCheckOpen('inspector'),
     });
     reg.register({
       id: 'review.autoCorrect',
@@ -4857,7 +4858,12 @@ function SlideEditorInner({
   // The File screen (CORE-UI-002).
   const closeBackstage = useCallback(() => setBackstage(false), []);
   const place = useMemo(
-    () => filePlace(platform, () => saveTarget.file.place),
+    () =>
+      filePlace(
+        platform,
+        () => saveTarget.file.place,
+        () => saveTarget.file.size,
+      ),
     [platform, saveTarget],
   );
   const backstageCommands = useMemo(
@@ -6431,6 +6437,9 @@ function SlideEditorInner({
         variant={info?.variant}
         macros={info?.macros}
         properties={docProperties}
+        facts={[{ id: 'slides', value: count }]}
+        check={{ inspect: slideCheckBridge(runResult).inspect, open: setCheckOpen }}
+        copies={recovery.copies}
         shell={platform.shell}
         openPath={
           platform.files.openPath
@@ -6891,7 +6900,11 @@ function SlideEditorInner({
             )}
           </div>
           {checkOpen && (
-            <SlideCheckDocumentDialog run={runResult} onClose={() => setCheckOpen(false)} />
+            <SlideCheckDocumentDialog
+              run={runResult}
+              initialTab={checkOpen}
+              onClose={() => setCheckOpen(null)}
+            />
           )}
           {autoCorrectOpen && (
             <SlideAutoCorrectDialog

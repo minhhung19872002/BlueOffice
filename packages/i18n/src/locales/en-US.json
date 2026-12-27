@@ -2002,6 +2002,9 @@
       "invalid": "Invalid reference"
     },
     "copiedPart": "Copied. It is too much to paste whole into another window: large pictures, or everything but the text, stay behind.",
+    "cutLeft": "The cut cells are in the other workbook now.",
+    "cutCopied": "Pasted a copy: the window these cells were cut in did not answer, so they stay there as well.",
+    "cutKept": "Pasted, but the cells stay in the window they were cut in as well: they were changed there, are protected, or other cells read their table.",
     "pasteObjectsLeft": "The cells were pasted, but a picture or chart over them could not be copied.",
     "pasteSpecial": {
       "title": "Paste special",
@@ -8676,7 +8679,8 @@
       "moreScaling": "Other scaling…",
       "otherScale": "Scaled to {{scale}}%",
       "otherFit": "Fitted to {{wide}} × {{tall}} pages"
-    }
+    },
+    "copiesLabel": "Copies:"
   },
   "objectTools": {
     "insertTitle": "Insert workbook object",
@@ -10002,22 +10006,81 @@
     },
     "info": {
       "properties": "Properties",
-      "manage": "Protect, check and versions"
+      "actions": "Protect, check and versions",
+      "add": "Click to add",
+      "notSaved": "Not saved yet",
+      "never": "Never",
+      "dates": "Related dates",
+      "people": "Related people",
+      "documents": "Related documents",
+      "showAll": "Show all properties",
+      "showFewer": "Show fewer properties",
+      "protect": {
+        "label": {
+          "doc": "Protect document",
+          "sheet": "Protect workbook",
+          "slide": "Protect presentation"
+        },
+        "heading": {
+          "doc": "Protect document",
+          "sheet": "Protect workbook",
+          "slide": "Protect presentation"
+        },
+        "text": "Decide who can open this file and what they can change in it."
+      },
+      "check": {
+        "label": "Check for issues",
+        "heading": {
+          "doc": "Look over the document",
+          "sheet": "Look over the workbook",
+          "slide": "Look over the presentation"
+        },
+        "contains": "Before you publish this file, note that it contains:",
+        "none": "Nothing was found that you might not want to share.",
+        "hardToRead": "Content that is hard to read for people with disabilities",
+        "inspector": "Inspect content",
+        "accessibility": "Check accessibility",
+        "compatibility": "Check compatibility",
+        "about": {
+          "accessibility": "Find what a screen reader cannot read out or people find hard to see.",
+          "compatibility": "Find what other file formats do not keep."
+        }
+      },
+      "manage": {
+        "label": {
+          "doc": "Manage document",
+          "sheet": "Manage workbook",
+          "slide": "Manage presentation"
+        },
+        "heading": {
+          "doc": "Versions of the document",
+          "sheet": "Versions of the workbook",
+          "slide": "Versions of the presentation"
+        },
+        "kept": "Copies that were not saved:",
+        "none": "No unsaved copies are kept.",
+        "open": "Open the copy of “{{name}}”"
+      }
     },
     "props": {
       "title": "Title",
       "subject": "Subject",
       "author": "Author",
-      "keywords": "Keywords",
+      "keywords": "Tags",
       "comments": "Comments",
       "category": "Category",
       "status": "Status",
       "company": "Company",
       "manager": "Manager",
-      "lastModifiedBy": "Last saved by",
+      "lastModifiedBy": "Last modified by",
       "created": "Created",
-      "modified": "Modified",
-      "revision": "Revision"
+      "modified": "Last modified",
+      "revision": "Revision",
+      "lastPrinted": "Last printed",
+      "size": "Size",
+      "pages": "Pages",
+      "words": "Words",
+      "slides": "Slides"
     },
     "saveAs": {
       "types": "Document types",
@@ -10101,7 +10164,9 @@
       "file_print": "Choose pages, copies, printer and preview.",
       "file_exportPdf": "Save a PDF copy with the default settings.",
       "file_savePassword": "Nobody opens the file without the password.",
-      "review_savePassword": "Nobody opens the file without the password."
+      "review_savePassword": "Nobody opens the file without the password.",
+      "review_protectSheet": "Choose what others can change on this sheet.",
+      "review_protectWorkbook": "Sheets cannot be added, moved, renamed or deleted."
     },
     "blank": {
       "doc": "Blank document",

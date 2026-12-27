@@ -845,6 +845,8 @@ function EditorInner({
   const stored = useRef<StoredDocument | null>(null);
   /** Bytes of the opened file (its digital signatures are verified on them). */
   const openedBytes = useRef<Uint8Array | null>(null);
+  /** Bytes of the last save since the document was opened. */
+  const savedSize = useRef<number | null>(null);
   /** The template the open document was created from (CORE-FMT-001: "Edit template"). */
   const templateFile = useRef<OpenedFile | null>(null);
   /** "Save as" file type dialog, and the type it picked (for `file.saveAsType`). */
@@ -1177,6 +1179,7 @@ function EditorInner({
         stored.current = plan.fromTemplate ? null : (doc ?? platform.storage.adopt?.(file) ?? null);
         savedOdt.current = false;
         openedBytes.current = file.bytes;
+        savedSize.current = null;
         // Another document: its blocks (keys `doc:N`) are not the previous one's.
         clearBlockPreviews();
         await loaded(info);
@@ -1244,6 +1247,7 @@ function EditorInner({
       if (!(await mayLeave.current())) return;
       stored.current = null;
       openedBytes.current = null;
+      savedSize.current = null;
       templateFile.current = null;
       savedOdt.current = false;
       const info = await slots.during(() => platform.engine.newDocument(t('app.newDocName')));
@@ -2202,6 +2206,7 @@ function EditorInner({
           return;
         }
         stored.current = doc;
+        savedSize.current = bytes.length;
         savedOdt.current = odt;
         showSavedName(doc.ref.name);
         await platform.engine.markSaved(written);
@@ -5454,6 +5459,7 @@ function EditorInner({
   const placeTools = useMemo(() => filePlace(platform, () => null), [platform]);
   const place = {
     ...placeTools,
+    size: () => savedSize.current,
     path: () => {
       const ref = stored.current?.ref;
       return ref?.provider === 'local' && /[\\/]/.test(ref.id) ? ref.id : null;
@@ -9257,6 +9263,18 @@ function EditorInner({
         variant={state.doc?.variant}
         macros={state.doc?.macros}
         properties={docProperties}
+        facts={[
+          { id: 'pages', value: state.doc?.pageCount ?? 0 },
+          { id: 'words', value: state.doc?.wordCount ?? 0 },
+        ]}
+        check={{
+          inspect: async () => (await runCommand({ cmd: 'inspect' }))?.inspection ?? null,
+          open: (tab) => {
+            setCheckTab(tab);
+            store.setState({ dialog: 'checkDocument' });
+          },
+        }}
+        copies={{ list: () => slots.leftovers(), open: (copy) => void restore(copy) }}
         shell={platform.shell}
         openPath={
           platform.files.openPath

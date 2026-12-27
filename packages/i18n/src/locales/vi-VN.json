@@ -2002,6 +2002,9 @@
       "invalid": "Tham chiếu không hợp lệ"
     },
     "copiedPart": "Đã chép. Quá nhiều để dán trọn vẹn sang cửa sổ khác: hình lớn, hoặc mọi thứ ngoài văn bản, sẽ không đi theo.",
+    "cutLeft": "Các ô đã cắt giờ nằm ở sổ tính kia.",
+    "cutCopied": "Đã dán một bản sao: cửa sổ nơi cắt không trả lời nên các ô vẫn còn ở đó.",
+    "cutKept": "Đã dán, nhưng các ô vẫn còn ở cửa sổ nơi cắt: ở đó chúng đã bị sửa, được bảo vệ, hoặc có ô khác đọc bảng của chúng.",
     "pasteObjectsLeft": "Đã dán các ô, nhưng không chép được một hình hoặc biểu đồ nằm trên chúng.",
     "pasteSpecial": {
       "title": "Dán đặc biệt",
@@ -8676,7 +8679,8 @@
       "moreScaling": "Tỉ lệ khác…",
       "otherScale": "Theo tỉ lệ {{scale}}%",
       "otherFit": "Vừa {{wide}} × {{tall}} trang"
-    }
+    },
+    "copiesLabel": "Số bản:"
   },
   "objectTools": {
     "insertTitle": "Chèn đối tượng sổ làm việc",
@@ -10002,22 +10006,81 @@
     },
     "info": {
       "properties": "Thuộc tính",
-      "manage": "Bảo vệ, kiểm tra và phiên bản"
+      "actions": "Bảo vệ, kiểm tra và phiên bản",
+      "add": "Bấm để thêm",
+      "notSaved": "Chưa lưu",
+      "never": "Chưa in",
+      "dates": "Ngày liên quan",
+      "people": "Người liên quan",
+      "documents": "Tài liệu liên quan",
+      "showAll": "Hiện mọi thuộc tính",
+      "showFewer": "Hiện ít thuộc tính hơn",
+      "protect": {
+        "label": {
+          "doc": "Bảo vệ tài liệu",
+          "sheet": "Bảo vệ sổ tính",
+          "slide": "Bảo vệ bài trình chiếu"
+        },
+        "heading": {
+          "doc": "Bảo vệ tài liệu",
+          "sheet": "Bảo vệ sổ tính",
+          "slide": "Bảo vệ bài trình chiếu"
+        },
+        "text": "Chọn ai mở được tệp này và họ được sửa những gì."
+      },
+      "check": {
+        "label": "Kiểm tra vấn đề",
+        "heading": {
+          "doc": "Rà lại tài liệu",
+          "sheet": "Rà lại sổ tính",
+          "slide": "Rà lại bài trình chiếu"
+        },
+        "contains": "Trước khi phát hành tệp này, lưu ý tệp có chứa:",
+        "none": "Không thấy nội dung nào bạn có thể không muốn chia sẻ.",
+        "hardToRead": "Nội dung khó đọc với người khuyết tật",
+        "inspector": "Rà soát nội dung",
+        "accessibility": "Kiểm tra trợ năng",
+        "compatibility": "Kiểm tra tương thích",
+        "about": {
+          "accessibility": "Tìm nội dung trình đọc màn hình không đọc được hoặc khó nhìn.",
+          "compatibility": "Tìm nội dung mà định dạng tệp khác không giữ được."
+        }
+      },
+      "manage": {
+        "label": {
+          "doc": "Quản lý tài liệu",
+          "sheet": "Quản lý sổ tính",
+          "slide": "Quản lý bài trình chiếu"
+        },
+        "heading": {
+          "doc": "Các phiên bản của tài liệu",
+          "sheet": "Các phiên bản của sổ tính",
+          "slide": "Các phiên bản của bài trình chiếu"
+        },
+        "kept": "Các bản chưa được lưu:",
+        "none": "Không có bản chưa lưu nào được giữ.",
+        "open": "Mở bản của “{{name}}”"
+      }
     },
     "props": {
       "title": "Tiêu đề",
       "subject": "Chủ đề",
       "author": "Tác giả",
-      "keywords": "Từ khóa",
+      "keywords": "Thẻ",
       "comments": "Ghi chú",
       "category": "Thể loại",
       "status": "Trạng thái",
       "company": "Đơn vị",
       "manager": "Người quản lý",
-      "lastModifiedBy": "Người lưu gần nhất",
+      "lastModifiedBy": "Người sửa cuối",
       "created": "Ngày tạo",
-      "modified": "Ngày sửa",
-      "revision": "Số lần sửa"
+      "modified": "Sửa lần cuối",
+      "revision": "Số lần sửa",
+      "lastPrinted": "In lần cuối",
+      "size": "Dung lượng",
+      "pages": "Số trang",
+      "words": "Số từ",
+      "slides": "Số trang chiếu"
     },
     "saveAs": {
       "types": "Kiểu tài liệu",
@@ -10101,7 +10164,9 @@
       "file_print": "Chọn trang, số bản, máy in và xem trước.",
       "file_exportPdf": "Lưu một bản PDF với thiết lập mặc định.",
       "file_savePassword": "Không có mật khẩu thì không mở được tệp.",
-      "review_savePassword": "Không có mật khẩu thì không mở được tệp."
+      "review_savePassword": "Không có mật khẩu thì không mở được tệp.",
+      "review_protectSheet": "Chọn những gì người khác được sửa trên trang tính này.",
+      "review_protectWorkbook": "Không thêm, di chuyển, đổi tên hay xoá trang tính được."
     },
     "blank": {
       "doc": "Tài liệu trống",

@@ -4,13 +4,14 @@
 //! full size and may run out of its box, as the reference presentation app opens such a deck.
 //! The scale is worked out when the text, its format or its box is edited, and stored in the
 //! same undo step ([`SlideEditor::fit_sync`]). Decks converted from another format get the
-//! scales they lack once, while they are read ([`store_missing`]).
+//! scales they lack once, while they are read ([`store_missing`]). The drawing part of a
+//! diagram laid out here gets the final sizes of its text in the same way.
 
 use super::geom::{node_xfrm, place_slide};
 use super::ops::{node_at, PresFields};
 use super::{find, Outcome, SlideEditor, SlideOp, Tx};
 use bo_model::slide::{Autofit, Presentation, Shape, ShapeNode, Slide};
-use bo_pptx::inherit::{chain, effective_body, Level};
+use bo_pptx::inherit::{chain, effective_body, theme_of, Level};
 use bo_text::FontManager;
 use std::collections::BTreeSet;
 
@@ -163,12 +164,14 @@ impl SlideEditor {
         out: &mut Outcome,
         fonts: &mut FontManager,
     ) {
-        let seen = std::mem::replace(&mut self.fit_seen, self.seen_now());
-        if self.fit_seen == seen {
+        let (seen, now) = (self.fit_seen, self.seen_now());
+        if now == seen {
             return;
         }
+        self.fit_seen = now;
         let (mut edited, mut new) = (BTreeSet::new(), BTreeSet::new());
         let mut everywhere = false;
+        let mut drawings = BTreeSet::new();
         for t in &self.undo {
             let from = match t.id {
                 id if id > seen.newest => 0,
@@ -202,7 +205,10 @@ impl SlideEditor {
                         }
                     }
                     SlideOp::Pres { before, after } => everywhere |= restyled(before, after),
-                    SlideOp::Fields { .. } | SlideOp::Parts { .. } => {}
+                    SlideOp::Parts { insert, .. } => {
+                        drawings.extend(insert.iter().map(|p| p.name.clone()));
+                    }
+                    SlideOp::Fields { .. } => {}
                 }
             }
         }
@@ -235,6 +241,21 @@ impl SlideEditor {
                 }
             }
             if tx.replace_node(slide, &path, n).is_err() {
+                tx.rollback();
+                return;
+            }
+        }
+        // Diagrams laid out by the edit: their drawing parts.
+        for name in drawings {
+            let theme = theme_of(tx.pres, Level::Slide(self.sel.slide));
+            let Some(part) = tx.pres.parts.iter().find(|p| p.name == name) else {
+                continue;
+            };
+            let kind = part.content_type.clone();
+            let Some(data) = bo_pptx::diagram::fit_drawing(&part.data, theme, fonts) else {
+                continue;
+            };
+            if super::chart::put_part(&mut tx, &name, kind.as_deref(), data).is_err() {
                 tx.rollback();
                 return;
             }

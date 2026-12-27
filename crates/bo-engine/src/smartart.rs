@@ -29,6 +29,18 @@ pub fn render_png(xml: &[u8], w: i64, h: i64, fonts: &mut FontManager) -> Option
     )
 }
 
+/// The text of the drawing part of a diagram laid out here gets the size that fits
+/// ([`bo_pptx::diagram::fit_drawing`]).
+pub(crate) fn fit_drawing(
+    drawing: &mut Vec<u8>,
+    theme: Option<&bo_model::slide::Theme>,
+    fonts: &mut FontManager,
+) {
+    if let Some(fitted) = bo_pptx::diagram::fit_drawing(drawing, theme, fonts) {
+        *drawing = fitted;
+    }
+}
+
 /// [`render_png`] with the diagram's pictures, definitions and the document theme.
 pub fn render_png_with(
     xml: &[u8],
@@ -42,7 +54,8 @@ pub fn render_png_with(
     if shapes.is_empty() || w <= 0 || h <= 0 {
         return None;
     }
-    let pres = bo_pptx::diagram::shapes_presentation(shapes, assets, (w, h));
+    let mut pres = bo_pptx::diagram::shapes_presentation(shapes, assets, (w, h));
+    bo_pptx::diagram::fit_shapes(&mut pres, fonts);
     let mut images = BTreeMap::new();
     let page = bo_pptx::render_slide(&pres, 0, fonts, &mut images).ok()?;
     transparent_png(&page, fonts, &images)
@@ -100,7 +113,8 @@ fn render_group(
         theme,
         image: Some(&image),
     };
-    let pres = bo_pptx::diagram::shapes_presentation(shapes, &assets, size);
+    let mut pres = bo_pptx::diagram::shapes_presentation(shapes, &assets, size);
+    bo_pptx::diagram::fit_shapes(&mut pres, fonts);
     let mut images = BTreeMap::new();
     let page = bo_pptx::render_slide(&pres, 0, fonts, &mut images).ok()?;
     transparent_png(&page, fonts, &images)

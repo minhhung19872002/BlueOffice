@@ -1791,7 +1791,7 @@ Quy tắc đo được và đã làm (test: `crates/bo-layout/tests/layout18.rs`
     kết thúc trang. Mục kiểu nextColumn chỉ ở lại trang khi số cột bằng nhau.
 16. **Đầu và chân trang**: chữ thân trang tránh cả vật của đầu / chân trang (48 ca × 3 chế độ). Trang trống chèn trước mục trang
     lẻ / chẵn không có đầu và chân trang. Đoạn trống chỉ mang dấu ngắt mục không mở trang mới.
-17. **Hàng cao cố định và ô gộp ở cuối trang**: chữ thừa của hàng `exact` bị cắt; ô gộp dọc có đường đóng ở cuối trang.
+17. **Hàng cao cố định và ô gộp ở cuối trang**: chữ và ảnh thừa của hàng `exact` bị cắt; ô gộp dọc có đường đóng ở cuối trang.
 18. **Dòng có dấu đầu dòng bằng ảnh** cao theo phông của chữ, không theo phông của cấp danh sách.
 19. **Nhiều vật cạnh nhau** (§20.4.3.7 `largest`, 32 cặp × 2 chế độ): từ chế độ 15 bên rộng hơn tính trên cả dòng, trước đó tính trên
     khoảng mà vật khác chừa lại. Dòng bị vật trên-và-dưới đẩy xuống được ngắt theo chỗ mới, không theo chỗ cũ.
@@ -1805,9 +1805,11 @@ Quy tắc đo được và đã làm (test: `crates/bo-layout/tests/layout18.rs`
     dài cho mọi cột thì chia đều, tức lấy chiều cao cột nhỏ nhất để vừa số cột.
 23. **Chữ tự thu khi tràn khung** (§21.1.2.1.3 normAutofit): trang chiếu chỉ hiện tỉ lệ đã lưu trong tệp; tệp không có tỉ lệ thì chữ
     hiện đủ cỡ và có thể tràn khung. Tỉ lệ được tính và ghi vào tệp khi sửa chữ, định dạng hoặc kích thước khung, trong cùng bước
-    hoàn tác. Tệp chuyển từ định dạng khác (.odp, .ppt) được ghi tỉ lệ ngay khi mở.
+    hoàn tác. Tệp chuyển từ định dạng khác (.odp, .ppt) được ghi tỉ lệ ngay khi mở. Phần hình vẽ
+    của sơ đồ do ta xếp ghi sẵn cỡ chữ cuối cùng (point nguyên) và giãn dòng, không ghi tự thu, như tệp của ứng dụng đối chiếu;
+    phần hình vẽ có sẵn trong tệp thì giữ nguyên.
 24. **Phương trình trên trang chiếu** ([MS-ODRAWXML] a14:m, 144 dòng, 14–48 pt): dòng cao ít nhất như dòng chữ cùng cỡ (0,973 trên và
     0,227 dưới đường gốc); phân số và phần cao hơn được chừa thêm khoảng 0,15 cỡ chữ ở trên. Căn thức còn lệch tới 0,07 cỡ chữ.
 
-Còn lại: vật trên-và-dưới trong đầu trang chưa đẩy chữ của chính đầu trang ở chế độ 15; ảnh trong hàng cao cố định chưa bị cắt;
+Còn lại: vật trên-và-dưới trong đầu trang chưa đẩy chữ của chính đầu trang ở chế độ 15;
 phông thay thế khi phông Đông Á thiếu chữ (dòng cao khác); một mục hai cột ở chế độ 15 không được chia đều; vài dòng đơn lẻ; tiếng Thái cần từ điển.

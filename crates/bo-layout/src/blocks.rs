@@ -2775,8 +2775,13 @@ pub(crate) fn row_band(
                     CellVAlign::Bottom => free,
                 };
             for (top, b) in &c.content {
-                let from = band.lines.len();
+                let (from, first) = (band.lines.len(), band.items.len());
                 band.absorb(b.translated(x0 + ml, dy + top));
+                if row.exact {
+                    for item in &mut band.items[first..] {
+                        cut_picture(item, h + c.span_below);
+                    }
+                }
                 for l in &mut band.lines[from..] {
                     // The lines of a table in the cell keep their own cell.
                     let cell = *l.cell.get_or_insert([x0, 0.0, c.w, h + c.span_below]);
@@ -2882,6 +2887,29 @@ pub(crate) fn row_band(
     // After the cells' lines (the first line of a row stays its first cell's).
     band.lines.extend(row_end);
     band
+}
+
+/// Cut an inline picture at `low`, the end of its row of exact height (§17.18.37).
+fn cut_picture(item: &mut PageItem, low: f32) {
+    let PageItem::Image {
+        y,
+        h,
+        crop,
+        rotation,
+        z: 0,
+        ..
+    } = item
+    else {
+        return;
+    };
+    if *rotation != 0.0 || *y + *h <= low + 0.01 || *h <= 0.0 {
+        return;
+    }
+    let left = (low - *y).max(0.0);
+    let c = crop.get_or_insert([0.0; 4]);
+    // The part of the picture shown so far loses its lower end.
+    c[3] += (1.0 - c[1] - c[3]) * (1.0 - left / *h);
+    *h = left;
 }
 
 /// The lines under the vertically merged cells of `row`, `y` its end, where the next page
@@ -3108,5 +3136,42 @@ pub(crate) fn grow_rows(rows: &mut [RowBox], start: usize, from: usize, to: usiz
         for (ci, end, _) in merges(rows, s) {
             rows[s].cells[ci].span_below = rows[s + 1..=end].iter().map(|r| r.h).sum();
         }
+    }
+}
+
+#[cfg(test)]
+mod cut_tests {
+    use super::{cut_picture, Layer, PageItem};
+
+    #[test]
+    fn a_picture_ends_with_its_row_of_exact_height() {
+        let picture = |y: f32, crop| PageItem::Image {
+            x: 0.0,
+            y,
+            w: 40.0,
+            h: 100.0,
+            media: "m".into(),
+            crop,
+            rotation: 0.0,
+            layer: Layer::Front,
+            alpha: 1.0,
+            z: 0,
+            body: true,
+        };
+        let cut = |y, crop| {
+            let mut item = picture(y, crop);
+            cut_picture(&mut item, 60.0);
+            let PageItem::Image { h, crop, .. } = item else {
+                panic!("picture");
+            };
+            (h, crop)
+        };
+        assert_eq!(cut(-50.0, None), (100.0, None));
+        assert_eq!(cut(10.0, None), (50.0, Some([0.0, 0.0, 0.0, 0.5])));
+        // Half of what an own crop leaves.
+        assert_eq!(
+            cut(10.0, Some([0.0, 0.25, 0.0, 0.25])),
+            (50.0, Some([0.0, 0.25, 0.0, 0.5]))
+        );
     }
 }

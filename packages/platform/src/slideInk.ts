@@ -19,7 +19,7 @@ export interface SlideInkStrokeIn {
   highlighter?: boolean;
 }
 
-export type SlideEraseMode = 'stroke' | 'point';
+export type SlideEraseMode = 'stroke' | 'point' | 'segment';
 
 export type SlideInkCommand =
   /** Ink of the current slide → `ink`; `backdrop`: also the slide drawn without ink. */

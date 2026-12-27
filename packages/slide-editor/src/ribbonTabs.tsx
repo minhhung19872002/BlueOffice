@@ -65,6 +65,7 @@ export interface RibbonContext {
     hasText: boolean;
     hasSelection: boolean;
     isShape?: boolean;
+    isPicture?: boolean;
     /** Every selected object is a line with two ends. */
     openLine?: boolean;
     /** Align and Distribute go by the slide for several objects too. */
@@ -1085,6 +1086,8 @@ export function searchOnlyTab(c: RibbonContext): RibbonTab {
           item('edit.delete', t('slideEditor.delete'), null),
           item('format.superscript', t('commands.format.superscript'), null),
           item('format.subscript', t('commands.format.subscript'), null),
+          item('draw.pen', t('drawTools.pen'), null),
+          item('draw.highlighter', t('drawTools.highlighter'), null),
         ],
       },
     ],

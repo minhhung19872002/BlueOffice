@@ -5468,7 +5468,14 @@ function SlideEditorInner({
         }),
       ),
       stacked(insertTab(rc, zoomInsertItems(t, item), !!platform.shell.captureScreen)),
-      drawTab(t, item, draw.state, draw.handwriting),
+      drawTab(
+        t,
+        item,
+        draw.state,
+        draw.handwriting,
+        draw.box,
+        registry.isEnabled('draw.pen', state),
+      ),
       stacked(designTab(rc)),
       stacked(transitionsTab(rc, { pickSound: () => platform.files.openFile(['.wav']) })),
       stacked(animationsTab(rc)),
@@ -5558,13 +5565,8 @@ function SlideEditorInner({
           ]
         : []),
       ...(state.hasTable ? [tableDesignTab(rc, tableTab), tableLayoutTab(rc, tableTab)] : []),
-      // Equation, embedded object and ink tabs (CORE-UI-008).
-      ...slideObjectTabs(
-        t,
-        item,
-        slideObjectContexts(edit?.selection, draw.state.tool),
-        draw.state,
-      ),
+      // Equation and embedded object tabs (CORE-UI-008).
+      ...slideObjectTabs(t, item, slideObjectContexts(edit?.selection)),
       stacked(viewTab(rc, aids, colorMode, openWindows)),
       helpTab(rc, host),
     ];

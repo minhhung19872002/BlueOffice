@@ -24340,6 +24340,32 @@
     "transform": "Biến dạng",
     "textEffects": "Hiệu ứng chữ"
   },
+  "slidePens": {
+    "group": "Bút",
+    "add": "Thêm",
+    "thickness": "Độ dày",
+    "thinner": "Mảnh hơn",
+    "thicker": "Dày hơn",
+    "mm": "{{mm}} mm",
+    "colors": "Màu",
+    "delete": "Xoá",
+    "options": "{{name}}: tuỳ chọn",
+    "name": {
+      "pen": "Bút: {{color}}, {{mm}} mm",
+      "highlighter": "Bút dạ quang: {{color}}, {{mm}} mm"
+    },
+    "eraser": "Tẩy",
+    "eraserStroke": "Tẩy cả nét",
+    "eraserSmall": "Tẩy nhỏ",
+    "eraserMedium": "Tẩy vừa",
+    "eraserSegment": "Tẩy đoạn",
+    "lasso": "Chọn lasso",
+    "stencils": "Thước vẽ",
+    "toShape": "Nét vẽ thành hình",
+    "toMath": "Nét vẽ thành công thức",
+    "toText": "Nét vẽ thành chữ",
+    "autoShape": "Thành hình khi vẽ"
+  },
   "slidePaint": {
     "noFill": "Không tô",
     "noLine": "Không viền",

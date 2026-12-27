@@ -76,7 +76,7 @@ pub enum InkCommand {
         points: Vec<[f64; 2]>,
         /// Eraser radius in points.
         radius: f64,
-        /// Whole strokes or only the points under the eraser.
+        /// Whole strokes, only the points under the eraser, or up to the next crossings.
         #[serde(default)]
         mode: EraseMode,
     },
@@ -501,10 +501,24 @@ pub fn cmd_erase(
     if path.is_empty() {
         return Ok(());
     }
-    for o in objects(tx.pres, slide).into_iter().rev() {
-        let tips: Vec<_> = o.traces.iter().map(|t| o.slide_tips(t)).collect();
-        if let Some(doc) = o.doc.erased(&tips, &path, radius, mode) {
-            put_doc(tx, slide, &o, &doc)?;
+    let all: Vec<_> = objects(tx.pres, slide)
+        .into_iter()
+        .map(|o| {
+            let tips: Vec<_> = o.traces.iter().map(|t| o.slide_tips(t)).collect();
+            (o, tips)
+        })
+        .collect();
+    for (n, (o, tips)) in all.iter().enumerate().rev() {
+        let others: Vec<Vec<(f64, f64)>> = if mode == EraseMode::Segment {
+            let rest = all.iter().enumerate().filter(|(m, _)| *m != n);
+            rest.flat_map(|(_, (_, t))| t)
+                .map(|t| t.iter().map(|p| (p.x, p.y)).collect())
+                .collect()
+        } else {
+            Vec::new()
+        };
+        if let Some(doc) = o.doc.erased_among(tips, &path, radius, mode, &others) {
+            put_doc(tx, slide, o, &doc)?;
         }
     }
     sel.ids.clear();

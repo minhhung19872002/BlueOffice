@@ -1445,7 +1445,7 @@ function TextBoxFields({
 
 // ------------------------------------------------------------------------ Pane
 
-type Page = 'paint' | 'effects' | 'size' | 'picture' | 'textPaint' | 'textBox';
+type Page = 'paint' | 'effects' | 'size' | 'picture' | 'textPaint' | 'textEffects' | 'textBox';
 
 const PAGE_OF = {
   shape: 'paint',

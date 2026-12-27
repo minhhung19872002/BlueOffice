@@ -408,11 +408,13 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `formulas.tracePrecedents` | Bluestar — tự vẽ (`custom.tsx` ColorTracePrecedents) |
 | `formulas.useInFormula` | Bluestar — tự vẽ (`custom.tsx` ColorUseInFormula) |
 | `formulas.watch` | Bluestar — tự vẽ (`custom.tsx` ColorWatch) |
+| `ink.addPen` | Bluestar — tự vẽ (`custom.tsx` ColorInkAddPen) |
 | `ink.autoShape` | Bluestar — tự vẽ (`custom.tsx` ColorInkAutoShape) |
 | `ink.canvas` | Bluestar — tự vẽ (`custom.tsx` ColorInkCanvas) |
 | `ink.color` | Bluestar — tự vẽ (`custom.tsx` ColorInkColor) |
 | `ink.delete` | Bluestar — tự vẽ (`custom.tsx` ColorInkDelete) |
 | `ink.eraserPoint` | Bluestar — tự vẽ (`custom.tsx` ColorInkEraserPoint) |
+| `ink.eraserSegment` | Bluestar — tự vẽ (`custom.tsx` ColorInkEraserSegment) |
 | `ink.eraserStroke` | Bluestar — tự vẽ (`custom.tsx` ColorInkEraserStroke) |
 | `ink.hide` | Bluestar — tự vẽ (`custom.tsx` ColorInkHide) |
 | `ink.highlighter` | Bluestar — tự vẽ (`custom.tsx` ColorInkHighlighter) |
@@ -420,9 +422,12 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `ink.next` | Bluestar — tự vẽ (`custom.tsx` ColorInkNext) |
 | `ink.pen` | Bluestar — tự vẽ (`custom.tsx` ColorInkPen) |
 | `ink.replay` | Bluestar — tự vẽ (`custom.tsx` ColorInkReplay) |
+| `ink.ruler` | Bluestar — tự vẽ (`custom.tsx` ColorInkRuler) |
 | `ink.select` | Bluestar — tự vẽ (`custom.tsx` ColorInkSelect) |
 | `ink.selectAll` | Bluestar — tự vẽ (`custom.tsx` ColorInkSelectAll) |
+| `ink.toMath` | Bluestar — tự vẽ (`custom.tsx` ColorInkToMath) |
 | `ink.toShape` | Bluestar — tự vẽ (`custom.tsx` ColorInkToShape) |
+| `ink.toText` | Bluestar — tự vẽ (`custom.tsx` ColorInkToText) |
 | `ink.touch` | Bluestar — tự vẽ (`custom.tsx` ColorInkTouch) |
 | `insert.action` | Bluestar — tự vẽ (`custom.tsx` ColorSlideAction) |
 | `insert.arrow` | Lucide (ISC) `ArrowRight` |

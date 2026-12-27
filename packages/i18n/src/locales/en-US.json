@@ -24340,6 +24340,32 @@
     "transform": "Transform",
     "textEffects": "Text Effects"
   },
+  "slidePens": {
+    "group": "Pens",
+    "add": "Add",
+    "thickness": "Thickness",
+    "thinner": "Thinner",
+    "thicker": "Thicker",
+    "mm": "{{mm}} mm",
+    "colors": "Colors",
+    "delete": "Delete",
+    "options": "{{name}}: options",
+    "name": {
+      "pen": "Pen: {{color}}, {{mm}} mm",
+      "highlighter": "Highlighter: {{color}}, {{mm}} mm"
+    },
+    "eraser": "Eraser",
+    "eraserStroke": "Stroke Eraser",
+    "eraserSmall": "Small Eraser",
+    "eraserMedium": "Medium Eraser",
+    "eraserSegment": "Segment Eraser",
+    "lasso": "Lasso Select",
+    "stencils": "Stencils",
+    "toShape": "Ink to Shape",
+    "toMath": "Ink to Math",
+    "toText": "Ink to Text",
+    "autoShape": "Shapes While Drawing"
+  },
   "slidePaint": {
     "noFill": "No Fill",
     "noLine": "No Outline",

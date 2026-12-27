@@ -20,6 +20,7 @@ mod group;
 mod numfmt;
 mod odp;
 mod odp_anim;
+mod odp_connector;
 mod odp_geom;
 mod odp_shapes;
 mod odp_write;
@@ -46,6 +47,7 @@ pub use address::{a1_to_odf_ranges, odf_ranges, odf_to_a1_ranges};
 pub use formula::{from_openformula, to_openformula};
 pub use odp::{read_odp, write_odp, Presentation, Slide, TextFrame};
 pub use odp_anim::{OdpAnim, OdpAnimClass};
+pub use odp_connector::{line_ends, OdpConnector};
 pub use odp_shapes::{
     read_odp_deck, OdpAutofit, OdpBackground, OdpCell, OdpComment, OdpDash, OdpDeck, OdpField,
     OdpFillPicture, OdpGradient, OdpGroup, OdpHatch, OdpLevel, OdpMarker, OdpMaster, OdpMedia,

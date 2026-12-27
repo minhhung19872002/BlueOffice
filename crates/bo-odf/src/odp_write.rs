@@ -29,7 +29,7 @@ use std::fmt::Write as _;
 const NS_PRESENTATION: &str = r#"xmlns:script="urn:oasis:names:tc:opendocument:xmlns:script:1.0" xmlns:presentation="urn:oasis:names:tc:opendocument:xmlns:presentation:1.0" xmlns:smil="urn:oasis:names:tc:opendocument:xmlns:smil-compatible:1.0" xmlns:anim="urn:oasis:names:tc:opendocument:xmlns:animation:1.0" xmlns:officeooo="http://openoffice.org/2009/office""#;
 
 /// An ODF length in points of `emu` (1 pt = 12 700 EMU).
-fn pt(emu: i64) -> String {
+pub(crate) fn pt(emu: i64) -> String {
     #[allow(clippy::cast_precision_loss)]
     let v = emu as f64 / 12_700.0;
     format!("{}pt", fmt_num(v, 3))
@@ -1048,6 +1048,12 @@ fn write_drawing(
             }
         )
     });
+    if s.connector.is_some() {
+        out.push_str(&crate::odp_connector::start_tag(s, &style, z));
+        write_paragraphs(out, styles, &s.paragraphs);
+        out.push_str("</draw:connector>");
+        return;
+    }
     if s.geometry == "line" {
         // §10.3.3 draw:line between the ends of the box's diagonal (top left to bottom
         // right, mirrored by the flips), turned about the box's centre.
@@ -1190,12 +1196,6 @@ fn transition_attrs(t: &crate::odp_shapes::OdpTransition) -> String {
     {
         let _ = write!(a, r#" presentation:transition-speed="{sp}""#);
     }
-    if !t.smil_type.is_empty() {
-        let _ = write!(a, r#" smil:type="{}""#, escape(&t.smil_type));
-        if !t.subtype.is_empty() {
-            let _ = write!(a, r#" smil:subtype="{}""#, escape(&t.subtype));
-        }
-        if t.reverse {
     // §20.243 presentation:transition-style, of ODF before it had the SMIL types: the reference
     // application knows these effects by no other name.
     // source: its own .odp of a deck with every transition, and ours read by it.
@@ -1214,6 +1214,12 @@ fn transition_attrs(t: &crate::odp_shapes::OdpTransition) -> String {
         }
         let _ = write!(a, r#" presentation:transition-style="{style}""#);
     }
+    if !t.smil_type.is_empty() {
+        let _ = write!(a, r#" smil:type="{}""#, escape(&t.smil_type));
+        if !t.subtype.is_empty() {
+            let _ = write!(a, r#" smil:subtype="{}""#, escape(&t.subtype));
+        }
+        if t.reverse {
             a.push_str(r#" smil:direction="reverse""#);
         }
         if let Some(c) = &t.fade_color {
@@ -1275,8 +1281,12 @@ fn page_style(styles: &mut Styles, props: &str) -> String {
 }
 
 /// `style:name` of master page `i` of the deck.
-fn master_name(i: Option<usize>) -> String {
-    i.map_or_else(|| "Default".to_owned(), |i| format!("Master{}", i + 1))
+fn master_name(masters: &[OdpMaster], i: Option<usize>) -> String {
+    match i.map(|i| (i, masters.get(i))) {
+        None => "Default".to_owned(),
+        Some((_, Some(m))) if !m.name.is_empty() => escape(&m.name),
+        Some((i, _)) => format!("Master{}", i + 1),
+    }
 }
 
 /// §10.3.17 `svg:title`, §10.3.18 `svg:desc`.
@@ -1319,22 +1329,41 @@ fn write_master(
     out: &mut String,
     styles: &mut Styles,
     pics: &mut Pictures,
-    m: &OdpMaster,
+    masters: &[OdpMaster],
     i: usize,
 ) {
+    let m = &masters[i];
     let bg = &m.background;
     let picture = bg.picture.as_ref().map(|p| styles.picture_fill(pics, p));
-    let props = background_attrs(styles, bg.color.as_ref(), bg.gradient.as_ref(), picture);
+    let mut props = background_attrs(styles, bg.color.as_ref(), bg.gradient.as_ref(), picture);
+    if m.name.contains("-Layout") {
+        // §20.232 presentation:background-visible, §20.231
+        // presentation:background-objects-visible: of the master the layout belongs to.
+        let _ = write!(
+            props,
+            r#" presentation:background-visible="{}" presentation:background-objects-visible="{}""#,
+            !m.own_background, !m.hides_master
+        );
+    }
     let style = page_style(styles, &props);
     let _ = write!(
         out,
         r#"<style:master-page style:name="{}" style:page-layout-name="PM1"{style}>"#,
-        master_name(Some(i))
+        master_name(masters, Some(i))
     );
     let mut open: &[u32] = &[];
     for (z, s) in m.shapes.iter().enumerate() {
+        let from = out.len();
         write_groups(out, &mut open, &s.group, &s.group_looks);
         write_shape(out, styles, pics, s, z);
+        if z < m.of_master {
+            // §19.146 draw:layer: the layer of the master's shapes, by which the reference
+            // application knows them from those of the layout.
+            let owner = m.name.split("-Layout").next().unwrap_or_default();
+            let layer = format!(r#" draw:layer="{}-bg" draw:z-index=""#, escape(owner));
+            let shape = out.split_off(from);
+            out.push_str(&shape.replace(r#" draw:z-index=""#, &layer));
+        }
     }
     write_groups(out, &mut open, &[], &[]);
     out.push_str("</style:master-page>");
@@ -1389,6 +1418,8 @@ fn write_slide(
         slide.background_gradient.as_ref(),
         picture,
     );
+    // The page of the slide, not that of its master, is what is seen then.
+    let own_background = !props.is_empty();
     if let Some(t) = &slide.transition {
         props.push_str(&transition_attrs(t));
     }
@@ -1400,23 +1431,42 @@ fn write_slide(
         // §20.232 presentation:background-visible, §20.231 presentation:background-objects-visible.
         let _ = write!(
             props,
-            r#" presentation:background-visible="true" presentation:background-objects-visible="{}""#,
-            !slide.hide_master_shapes
+            r#" presentation:background-visible="{}" presentation:background-objects-visible="{}""#,
+            !own_background, !slide.hide_master_shapes
         );
+        // §20.234–§20.237: what a slide has of these it has as shapes of its own.
+        for foot in ["header", "footer", "page-number", "date-time"] {
+            let _ = write!(props, r#" presentation:display-{foot}="false""#);
+        }
     }
     let bg = page_style(styles, &props);
     let _ = write!(
         out,
         r#"<draw:page draw:name="{}"{bg} draw:master-page-name="{}">"#,
         escape(&name),
-        master_name(slide.master)
+        master_name(&deck.masters, slide.master)
     );
+    let glued: Vec<_> = (slide.shapes.iter())
+        .map(|s| crate::odp_connector::glued(s, &slide.shapes))
+        .collect();
     let mut open: &[u32] = &[];
     for (z, s) in slide.shapes.iter().enumerate() {
         // §10.3.15 draw:g around the shapes of a group; positions stay those of the page.
         write_groups(out, &mut open, &s.group, &s.group_looks);
         let animated = slide.animations.iter().any(|a| a.shapes.contains(&z));
-        if !animated {
+        let held = glued.iter().flatten().flatten().any(|(to, _)| *to == z);
+        // §19.191 draw:start-shape, §19.192 draw:start-glue-point and those of the end.
+        let mut names = String::new();
+        for (end, to) in ["start", "end"].iter().zip(&glued[z]) {
+            if let Some((to, point)) = to {
+                let id = crate::odp_anim::shape_id(i, *to);
+                let _ = write!(
+                    names,
+                    r#" draw:{end}-shape="{id}" draw:{end}-glue-point="{point}""#
+                );
+            }
+        }
+        if !animated && !held && names.is_empty() {
             write_shape(out, styles, pics, s, z);
             continue;
         }
@@ -1432,7 +1482,7 @@ fn write_slide(
         let z_attr = format!(r#" draw:z-index="{z}""#);
         out.push_str(&el.replacen(
             &z_attr,
-            &format!(r#"{z_attr} xml:id="{id}" draw:id="{id}""#),
+            &format!(r#"{z_attr} xml:id="{id}" draw:id="{id}"{names}"#),
             1,
         ));
         styles.paragraph_ids = None;
@@ -1483,14 +1533,14 @@ pub fn write_odp_deck(deck: &OdpDeck) -> Result<Vec<u8>> {
     let mut styles = Styles::default();
     let mut pics = Pictures::default();
     let mut masters = String::new();
-    for (i, m) in deck.masters.iter().enumerate() {
-        write_master(&mut masters, &mut styles, &mut pics, m, i);
+    for i in 0..deck.masters.len() {
+        write_master(&mut masters, &mut styles, &mut pics, &deck.masters, i);
     }
     if deck.masters.is_empty() || deck.slides.iter().any(|s| s.master.is_none()) {
         let _ = write!(
             masters,
             r#"<style:master-page style:name="{}" style:page-layout-name="PM1"/>"#,
-            master_name(None)
+            master_name(&[], None)
         );
     }
     let of_masters = styles.take_automatic();
@@ -1792,6 +1842,29 @@ mod tests {
                 },
             ],
         };
+        // source: a deck of the reference application with a master, two layouts and a slide with
+        // a background of its own, saved as .odp.
+        let mut named = deck.clone();
+        named.masters[0].name = "Master1-Harbour".into();
+        named.masters[1].name = "Master1-Layout1-obj-Title-and-Content".into();
+        named.masters[1].of_master = 1;
+        let odp = write_odp_deck(&named).unwrap();
+        let part = |name: &str| {
+            let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&odp)).unwrap();
+            std::io::read_to_string(zip.by_name(name).unwrap()).unwrap()
+        };
+        let (styles, content) = (part("styles.xml"), part("content.xml"));
+        assert!(styles.contains(r#"style:name="Master1-Harbour""#));
+        assert_eq!(styles.matches(r#"draw:layer="Master1-bg""#).count(), 1);
+        assert!(
+            content.contains(r#"draw:master-page-name="Master1-Layout1-obj-Title-and-Content""#)
+        );
+        assert!(content.contains(
+            r#"presentation:background-visible="true" presentation:background-objects-visible="true""#
+        ));
+        assert!(content.contains(
+            r#"presentation:background-visible="false" presentation:background-objects-visible="false""#
+        ));
         let back = read_odp_deck(&write_odp_deck(&deck).unwrap()).unwrap();
         // The masters come back in the order the slides use them.
         let [dark, white] = &back.masters[..] else {

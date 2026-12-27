@@ -572,9 +572,20 @@ pub struct Picture {
     pub ext: String,
 }
 
+/// What an end of a connector holds on to (§20.1.2.2.36 stCxn, §20.1.2.2.13 endCxn).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ConnectorEnd {
+    /// The shape: where it is in the list this one is in.
+    pub shape: usize,
+    /// Which of its connection sites (§20.1.9.10 cxnLst), from 0.
+    pub site: u32,
+}
+
 /// A shape, text box or picture.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ShapeSpec {
+    /// A connector (§19.3.1.19 cxnSp) and what its start and end hold on to.
+    pub connector: Option<[Option<ConnectorEnd>; 2]>,
     /// Title and description for people who do not see it (§20.1.2.2.8 cNvPr@title, @descr).
     pub alt: [String; 2],
     /// Columns of the text and the space between them in EMU (§21.1.2.1.1 bodyPr@numCol,
@@ -1618,6 +1629,20 @@ fn shape_xml(
         };
         return format!(
             r#"<p:pic><p:nvPicPr>{nv}<p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr>{nv_pr}</p:nvPicPr><p:blipFill><a:blip r:embed="{rid}"/>{crop}<a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>{sp_pr}</p:spPr></p:pic>"#
+        );
+    }
+    if let Some(ends) = s.connector.filter(|_| s.text.is_empty()) {
+        let mut held = String::new();
+        // As the shapes of a list are numbered in [`shapes_of`].
+        let first = if master { 4 } else { 2 };
+        for (tag, end) in ["stCxn", "endCxn"].iter().zip(ends) {
+            if let Some(e) = end {
+                let (id, idx) = (e.shape.saturating_add(first), e.site);
+                let _ = write!(held, r#"<a:{tag} id="{id}" idx="{idx}"/>"#);
+            }
+        }
+        return format!(
+            "<p:cxnSp><p:nvCxnSpPr>{nv}<p:cNvCxnSpPr>{held}</p:cNvCxnSpPr><p:nvPr/></p:nvCxnSpPr><p:spPr>{sp_pr}</p:spPr></p:cxnSp>"
         );
     }
     let locks = s.placeholder.is_some();

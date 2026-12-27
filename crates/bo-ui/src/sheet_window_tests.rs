@@ -3977,7 +3977,10 @@ fn cut_cells_go_to_another_window() {
         assert!(!a.cut_taken("other", place));
         assert!(a.view().cut_held(name));
         assert!(a.cut_taken(name, place));
-        assert_eq!((input(&a, 0, 0), input(&a, 0, 1)), ("".into(), "".into()));
+        assert_eq!(
+            (input(&a, 0, 0), input(&a, 0, 1)),
+            (String::new(), String::new())
+        );
         assert!(input(&a, 0, 3).ends_with("!E4+1"), "{}", input(&a, 0, 3));
         assert!(!a.cut_taken(name, place));
     }

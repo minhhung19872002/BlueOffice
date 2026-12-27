@@ -61,6 +61,9 @@ pub struct RenderOptions {
     pub frames: bool,
     /// Lay the sheet out without its frozen panes (printing).
     pub ignore_frozen: bool,
+    /// Drawn for a page of paper: grid lines are black hairlines and headers have no filter
+    /// buttons, as the reference prints them (measured black-box).
+    pub paper: bool,
     /// Pre-drawn SmartArt fallbacks by drawing part name ([`DrawingOverlay`]),
     /// placed at the anchors of the sheet's [`Worksheet::diagrams`].
     pub drawings: std::sync::Arc<std::collections::BTreeMap<String, DrawingOverlay>>,
@@ -110,6 +113,7 @@ impl Default for RenderOptions {
             charts: true,
             frames: false,
             ignore_frozen: false,
+            paper: false,
             drawings: std::sync::Arc::default(),
             error_text: None,
             show_formulas: None,
@@ -324,6 +328,7 @@ pub fn render_viewport(
         grid: show_grid,
         filled: std::collections::HashSet::new(),
         open: std::collections::HashSet::new(),
+        drill: std::collections::HashMap::new(),
         geom,
         opts,
         fonts,
@@ -378,6 +383,8 @@ struct Renderer<'a> {
     /// Cells of the pane being drawn whose edge towards the column before is under a text that
     /// runs over it.
     open: std::collections::HashSet<(u32, u32)>,
+    /// Item labels of pivot tables in the pane being drawn that leave room for a + / − button.
+    drill: std::collections::HashMap<(u32, u32), crate::pivot::drill::Label>,
     geom: &'a SheetGeometry,
     opts: &'a RenderOptions,
     fonts: &'a mut FontManager,
@@ -523,6 +530,17 @@ impl Renderer<'_> {
         self.backdrop(p);
         self.filled.clear();
         self.open.clear();
+        // Printed only when the report asks for it (§18.10.1.73 `printDrill`).
+        self.drill = crate::pivot::drill::sheet_labels(
+            self.wb,
+            self.sheet,
+            &p.rows,
+            &p.cols,
+            !self.opts.ignore_frozen,
+        )
+        .into_iter()
+        .map(|l| ((l.row, l.col), l))
+        .collect();
         let merges: Vec<CellRange> = self
             .geom
             .merges()
@@ -683,7 +701,9 @@ impl Renderer<'_> {
             self.cell_borders(at, cell, rect, p.rtl);
         }
         self.rule_borders(p, &merges);
-        self.filter_buttons(p);
+        if !self.opts.paper {
+            self.filter_buttons(p);
+        }
         // Objects over the cells, the last one on top (§20.5.2.35 wsDr).
         for (r, _) in self.ws.drawings() {
             match r.kind {
@@ -1223,6 +1243,8 @@ impl Renderer<'_> {
         });
         let regular = self.fonts.resolve(&name, false, false);
         let bold = self.fonts.resolve(&name, true, false).or(regular);
+        let mut plain = |b| self.fonts.resolve(crate::chart::PLAIN_FACE, b, false);
+        let plain = [plain(false).or(regular), plain(true).or(bold)];
         let locale = self.opts.locale;
         {
             let fonts = &mut *self.fonts;
@@ -1232,14 +1254,24 @@ impl Renderer<'_> {
                              size: f64,
                              color: Rgba,
                              out: &mut Vec<Command>| {
-                let face = if crate::chart::is_bold_title(chart, text, align, size) {
+                let heavy = crate::chart::is_bold_title(chart, text, align, size);
+                let face = if crate::chart::is_plain_title(chart, text, align, size) {
+                    plain[usize::from(heavy)]
+                } else if heavy {
                     bold
                 } else {
                     regular
                 };
                 let Some(face) = face else { return };
                 let size32 = size as f32;
-                let width = f64::from(fonts.measure(face, text, size32));
+                let kern = crate::chart::is_kerned(chart, size);
+                let mut width = 0f32;
+                for (range, fid) in fonts.itemize(face, text) {
+                    let fscale = size32 / f32::from(fonts.info(fid).units_per_em.max(1));
+                    let shaped = fonts.shape_kern(fid, &text[range], kern);
+                    width += shaped.iter().map(|g| g.x_advance as f32).sum::<f32>() * fscale;
+                }
+                let width = f64::from(width);
                 let info = fonts.info(face).clone();
                 let upem = f64::from(info.units_per_em.max(1));
                 let asc = f64::from(info.ascender) * size / upem;
@@ -1255,7 +1287,7 @@ impl Renderer<'_> {
                 for (range, fid) in fonts.itemize(face, text) {
                     let part = &text[range];
                     let fscale = size32 / f32::from(fonts.info(fid).units_per_em.max(1));
-                    let shaped = fonts.shape(fid, part);
+                    let shaped = fonts.shape_kern(fid, part, kern);
                     let start = gx;
                     let glyphs: Vec<Glyph> = shaped
                         .iter()
@@ -1295,8 +1327,12 @@ impl Renderer<'_> {
 
     fn gridlines(&mut self, p: &PaneRegion, merges: &[CellRange]) {
         let s = p.screen;
-        let color = self.opts.gridline_color;
-        let w = PT_PER_PX;
+        let (color, w) = if self.opts.paper {
+            // One dot of a printer of 600 dpi.
+            (Rgba(0, 0, 0, 255), 0.12)
+        } else {
+            (self.opts.gridline_color, PT_PER_PX)
+        };
         for c in p.cols.clone() {
             if self.geom.col_width(c) <= 0.0 {
                 continue;
@@ -1323,6 +1359,88 @@ impl Renderer<'_> {
                 h: r.h - w,
             };
             self.fill_rect(inner, self.opts.background);
+        }
+        // Neither has a pivot table in compact or outline form (measured in the reference).
+        for pt in &self.ws.pivots {
+            if pt.layout == bo_model::sheet::PivotLayout::Tabular
+                || !intersects(&pt.location, &p.rows, &p.cols)
+            {
+                continue;
+            }
+            let r = Self::screen_rect(p, self.geom.range_rect(pt.location));
+            let inner = Rect {
+                x: if p.rtl { r.x + w } else { r.x },
+                y: r.y,
+                w: r.w - w,
+                h: r.h - w,
+            };
+            self.fill_rect(inner, self.opts.background);
+        }
+    }
+
+    /// The + / − button of an outer pivot item: a small box in front of its label, standing on
+    /// the line of the text (measured black-box: 11 px at 125 %, 7 px from the cell's edge).
+    fn drill_button(&mut self, rtl: bool, rect: Rect, indent: f64, baseline: f64, closed: bool) {
+        use crate::pivot::drill::{BUTTON, BUTTON_X};
+        let from = BUTTON_X + indent;
+        let px = 0.6;
+        let x = if rtl {
+            rect.x + rect.w - from - BUTTON
+        } else {
+            rect.x + from
+        };
+        let y = baseline - BUTTON;
+        let edge = Rgba(0x9A, 0xA8, 0xC2, 255);
+        // The edge with its corners left out, then the face.
+        self.fill_rect(
+            Rect {
+                x: x + px,
+                y,
+                w: BUTTON - 2.0 * px,
+                h: BUTTON,
+            },
+            edge,
+        );
+        self.fill_rect(
+            Rect {
+                x,
+                y: y + px,
+                w: BUTTON,
+                h: BUTTON - 2.0 * px,
+            },
+            edge,
+        );
+        self.fill_rect(
+            Rect {
+                x: x + px,
+                y: y + px,
+                w: BUTTON - 2.0 * px,
+                h: BUTTON - 2.0 * px,
+            },
+            Rgba(0xE4, 0xE6, 0xE6, 255),
+        );
+        let mark = Rgba(0x3D, 0x4D, 0x7A, 255);
+        let middle = (BUTTON - px) / 2.0;
+        let long = BUTTON - 4.0 * px;
+        self.fill_rect(
+            Rect {
+                x: x + 2.0 * px,
+                y: y + middle,
+                w: long,
+                h: px,
+            },
+            mark,
+        );
+        if closed {
+            self.fill_rect(
+                Rect {
+                    x: x + middle,
+                    y: y + 2.0 * px,
+                    w: px,
+                    h: long,
+                },
+                mark,
+            );
         }
     }
 
@@ -1902,13 +2020,23 @@ impl Renderer<'_> {
             Self::screen_rect(p, self.geom.range_rect(block))
         };
         let pad = 2.0 * PT_PER_PX;
-        let mut indent = f64::from(align.indent.unwrap_or(0)) * self.geom.metrics.indent_pt;
+        let mut own_indent = f64::from(align.indent.unwrap_or(0)) * self.geom.metrics.indent_pt;
         // An indent moves a centred block half its width (measured black-box).
         let shift = if across == Some(Across::Center) {
-            std::mem::take(&mut indent) / 2.0
+            std::mem::take(&mut own_indent) / 2.0
         } else {
             0.0
         };
+        // Room for the + / − button of a pivot item, on the side its text starts from.
+        let drill = self
+            .drill
+            .get(&(at.row, at.col))
+            .copied()
+            .filter(|_| align.text_rotation.unwrap_or(0) == 0);
+        let indent = own_indent
+            + drill
+                .filter(|_| (halign == HAlign::Left) != p.rtl)
+                .map_or(0.0, |d| d.shift);
         let info = self.fonts.info(face).clone();
         let upem = f64::from(info.units_per_em.max(1));
         let rotation = align
@@ -2200,6 +2328,10 @@ impl Renderer<'_> {
             Some("center" | "justify" | "distributed") => rect.y + (rect.h - total_h) / 2.0,
             _ => rect.y + rect.h - total_h - pad / 2.0,
         };
+        if let Some((d, b)) = drill.and_then(|d| Some((d, d.button?))) {
+            let before = own_indent + d.shift - crate::pivot::drill::SHIFT;
+            self.drill_button(p.rtl, rect, before, top + ascent, b.collapsed);
+        }
         for (i, line) in lines.iter().enumerate() {
             let w = if use_single {
                 single.width

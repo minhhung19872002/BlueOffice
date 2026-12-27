@@ -1654,6 +1654,22 @@ export const SHEET_COLOR_ICONS: Record<string, IconSpec> = {
       <path d="M12.5 17.5h8M16.5 13.5v8" stroke={GREEN} strokeWidth={2.4} />
     </>,
   ),
+  'sheet.pivot.expandField': icon(
+    'ColorPivotExpand',
+    <>
+      <rect x="3" y="4" width="8" height="8" rx="1.5" fill={PAGE} stroke={BLUE} strokeWidth={1.8} />
+      <path d="M5 8h4M7 6v4" stroke={GREEN} strokeWidth={1.8} />
+      <path d="M14 8h7M14 14h7M14 19h7" stroke={SOFT} strokeWidth={1.8} />
+    </>,
+  ),
+  'sheet.pivot.collapseField': icon(
+    'ColorPivotCollapse',
+    <>
+      <rect x="3" y="4" width="8" height="8" rx="1.5" fill={PAGE} stroke={BLUE} strokeWidth={1.8} />
+      <path d="M5 8h4" stroke={ORANGE} strokeWidth={1.8} />
+      <path d="M14 8h7" stroke={SOFT} strokeWidth={1.8} />
+    </>,
+  ),
   'sheet.pivot.groupSelection': icon(
     'ColorPivotGroup',
     <>

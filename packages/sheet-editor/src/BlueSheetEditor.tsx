@@ -368,6 +368,7 @@ import {
 } from './audit';
 import { ProtectSheetDialog, UnprotectDialog, UnshareDialog } from './protection';
 import { ScenarioDialog } from './scenarios';
+import { useScreenScale } from './screenScale';
 import {
   EditSparklineDataDialog,
   InsertSparklinesDialog,
@@ -528,6 +529,8 @@ import { OutlineBar, outlineBarSize } from './outlineBar';
 import {
   PivotDialog,
   PivotPanel,
+  drillButton,
+  onDrillButton,
   pivotAt,
   pivotSelectionItems,
   usePivotField,
@@ -1306,6 +1309,18 @@ function SheetEditorInner({
   /** Copied objects, and the text put on the clipboard for them. */
   const [copied] = useState(() => new LastCopy());
   const clearShape = useCallback(() => setShapeAt(null), []);
+  /**
+   * Deselects the objects `run` deletes before the engine answers, so that one clicked meanwhile
+   * stays selected. They are selected again when it refused and nothing else is.
+   */
+  const deleting = useCallback(async (run: () => Promise<unknown>) => {
+    let was: typeof shapeAt = null;
+    setShapeAt((now) => {
+      was = now;
+      return null;
+    });
+    if ((await run()) === null) setShapeAt((now) => now ?? was);
+  }, []);
   const [smartBox, setSmartBox] = useState<Rect | null>(null);
   const [smartArtDialog, setSmartArtDialog] = useState<{
     mode: 'insert' | 'edit';
@@ -1645,6 +1660,10 @@ function SheetEditorInner({
       },
     };
   });
+  // Before the first workbook: it is laid out once.
+  const rowsChanged = useCallback(() => setRevision((r) => r + 1), []);
+  useScreenScale(host, rowsChanged);
+
   useEffect(() => {
     if (!host) return;
     void load(
@@ -2911,6 +2930,13 @@ function SheetEditorInner({
       setStatus(t('sheetSlicer.detailShown', { count: r.rows, name: r.name }));
     },
     [exec, sheet, t, pivotLabels],
+  );
+
+  /** Expand or collapse the pivot item labelled in a cell, or every item of an outer field. */
+  const drill = useCallback(
+    (at: CellPos, state: 'expand' | 'collapse' | 'toggle', field?: number) =>
+      exec({ cmd: 'pivotDrill', sheet, ...at, state, field, labels: pivotLabels }),
+    [exec, sheet, pivotLabels],
   );
 
   // ------------------------------------------------------------- comments
@@ -4541,8 +4567,9 @@ function SheetEditorInner({
           return;
         }
         if (s.picks.length) {
-          await exec({ cmd: 'deleteObjects', sheet: s.sheet, ...objectsOf(s.picks) });
-          clearShape();
+          await deleting(() =>
+            exec({ cmd: 'deleteObjects', sheet: s.sheet, ...objectsOf(s.picks) }),
+          );
           return;
         }
         // Checkbox cells: values first, then the control (SHEET-CELL-001).
@@ -5314,6 +5341,23 @@ function SheetEditorInner({
       },
       { isEnabled: (s) => s.pivot !== null && !!activePivot },
     );
+    // Expand Field / Collapse Field: every item of the active field that has others below it.
+    const outerField = (): number | null => {
+      const f = activeField?.field;
+      if (!activePivot || f === undefined) return null;
+      const outer = [...activePivot.rows.slice(0, -1), ...activePivot.cols.slice(0, -1)];
+      return outer.includes(f) ? f : null;
+    };
+    for (const state of ['expand', 'collapse'] as const) {
+      add(
+        `pivot.${state}Field`,
+        async (s) => {
+          const f = outerField();
+          if (f !== null) await drill(s.selection.active, state, f);
+        },
+        { isEnabled: (s) => s.pivot !== null && outerField() !== null },
+      );
+    }
     add('pivot.showDetails', (s) => drillDown(s.selection.active.row, s.selection.active.col), {
       isEnabled: (s) => {
         const a = activePivot?.dataArea;
@@ -5809,9 +5853,9 @@ function SheetEditorInner({
     add(
       'chart.delete',
       async (s) => {
-        if (s.chart === null) return;
-        await exec({ cmd: 'deleteChart', sheet: s.sheet, index: s.chart });
-        clearShape();
+        const index = s.chart;
+        if (index !== null)
+          await deleting(() => exec({ cmd: 'deleteChart', sheet: s.sheet, index }));
       },
       { isEnabled: (s) => s.chart !== null },
     );
@@ -6319,6 +6363,7 @@ function SheetEditorInner({
     wordArtHub,
     barShown,
     clearShape,
+    deleting,
     selectShapes,
     shapeKey,
     toggleBar,
@@ -6329,7 +6374,9 @@ function SheetEditorInner({
     focusBox,
     decimal,
     deleteFrame,
+    drill,
     drillDown,
+    activeField,
     frameSel,
     showMacros,
     openSmartArt,
@@ -7492,6 +7539,16 @@ function SheetEditorInner({
     );
   };
 
+  /** Whether a client point is on the + / − button of the pivot item in a cell. */
+  const onDrill = (e: { clientX: number; clientY: number }, at: CellPos): boolean => {
+    if (pivots.sheet !== sheet) return false;
+    const left = drillButton(pivots.list, at.row, at.col);
+    const p = left === null ? null : gridPoint(e);
+    if (!p || !grid) return false;
+    const box = rangeBox(grid.g, { r0: at.row, c0: at.col, r1: at.row, c1: at.col }, hidden);
+    return !!box && onDrillButton(left, rtl ? box.x + box.w - p.x : p.x - box.x);
+  };
+
   /** Points of a client position on the drawn grid. */
   const gridPoint = (e: { clientX: number; clientY: number }) => {
     const rect = canvasRef.current?.getBoundingClientRect();
@@ -7595,6 +7652,13 @@ function SheetEditorInner({
     if (multi && (hit.kind === 'cell' || hit.kind === 'columnHeader' || hit.kind === 'rowHeader'))
       setExtra((x) => [...x, rangeOf(selection)]);
     else if (!e.shiftKey) setExtra([]);
+    if (hit.kind === 'cell' && !multi && !e.shiftKey && onDrill(e, hit)) {
+      // The + / − button of a pivot item (the selection stays where it was, as in the
+      // reference).
+      await drill({ row: hit.row, col: hit.col }, 'toggle');
+      focusInput();
+      return;
+    }
     if (hit.kind === 'cell') {
       const p = { row: hit.row, col: hit.col };
       setSelection(e.shiftKey ? extendTo(selection, p) : single(shownCell(p, merges)));
@@ -8113,14 +8177,15 @@ function SheetEditorInner({
     const pivot = hit?.kind === 'cell' && pivots.sheet === sheet;
     const source = pivot ? pivotAt(pivots.list, hit.row, hit.col) : null;
     const a = source && !source.model ? source.dataArea : null;
-    const drill =
+    const onValue =
       !!a &&
       hit?.kind === 'cell' &&
       hit.row >= a.r0 &&
       hit.row <= a.r1 &&
       hit.col >= a.c0 &&
       hit.col <= a.c1;
-    if (hit?.kind === 'cell' && !drill) {
+    const onItem = pivot && drillButton(pivots.list, hit.row, hit.col) !== null;
+    if (hit?.kind === 'cell' && !onValue && !onItem) {
       // Edit in place with the caret where the cell was double-clicked.
       const pos = shownCell({ row: hit.row, col: hit.col }, merges);
       const text = await startEdit(true, undefined, pos, keys);
@@ -8143,6 +8208,13 @@ function SheetEditorInner({
     } else if (hit.kind === 'smartArt') {
       void openSmartArt(sheet, hit.index);
     } else if (hit.kind === 'cell') {
+      // Two quick clicks on a + / − button were two clicks; on the item's name they expand or
+      // collapse it.
+      if (onDrill(e, hit)) return;
+      if (onItem) {
+        await drill({ row: hit.row, col: hit.col }, 'toggle');
+        return;
+      }
       // A value cell of a pivot table shows its source records instead of being edited.
       void drillDown(hit.row, hit.col);
     }

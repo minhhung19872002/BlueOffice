@@ -78,7 +78,7 @@ impl Session {
         self.insert_page_break()?;
         let before = body_paragraphs(&self.doc).len();
         self.set_selection(start);
-        self.paste_html(html)?;
+        self.paste_content(self.clip_of_page(&crate::html::from_own_html(html)), None)?;
         let added = body_paragraphs(&self.doc).len().saturating_sub(before);
         // The pasted paragraphs and the one holding the page break.
         self.wrap_cover(added)?;

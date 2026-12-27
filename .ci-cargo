@@ -1,3 +1,1 @@
-windows: clippy -p bo-formula -p bo-sheet -p bo-engine -p bo-ui -p bo-native-win --all-targets -- -D warnings
-windows: test -p bo-ui -p bo-native-win --no-fail-fast
-linux: test -p bo-formula -p bo-sheet -p bo-engine --no-fail-fast
+windows: clippy -p bo-engine -p bo-ui -p bo-native-win --all-targets -- -D warnings

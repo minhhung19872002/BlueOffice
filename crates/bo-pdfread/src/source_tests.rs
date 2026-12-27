@@ -106,7 +106,8 @@ fn a_file_is_read_in_place() {
 /// Pages that each draw a picture of 200 × 200 pixels and many rectangles: 240 and 150 KB of
 /// stream data a page.
 fn heavy(pages: usize) -> Vec<u8> {
-    let kids: String = (0..pages).map(|i| format!("{} 0 R ", 3 + 3 * i)).collect();
+    let kids: Vec<String> = (0..pages).map(|i| format!("{} 0 R", 3 + 3 * i)).collect();
+    let kids = kids.join(" ");
     let mut objs = vec![
         "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
         format!("<< /Type /Pages /Kids [{kids}] /Count {pages} >>"),
@@ -123,8 +124,10 @@ fn heavy(pages: usize) -> Vec<u8> {
             c.push_str(&format!("{} {} {} 1 re f\n", k % 590, k % 780, i + 2));
         }
         objs.push(format!("<< /Length {} >>\nstream\n{c}\nendstream", c.len()));
+        let digit = |v: usize| char::from(b"0123456789abcdef"[v % 16]);
         let hex: String = (0..120_000)
-            .map(|k| format!("{:02x}", (k * (i + 3)) % 256))
+            .map(|k| (k * (i + 3)) % 256)
+            .flat_map(|v| [digit(v / 16), digit(v)])
             .collect();
         objs.push(format!(
             "<< /Type /XObject /Subtype /Image /Width 200 /Height 200 /BitsPerComponent 8 /ColorSpace /DeviceRGB /Filter /ASCIIHexDecode /Length {} >>\nstream\n{hex}>\nendstream",
@@ -245,10 +248,10 @@ fn encrypted_streams_are_decrypted_when_they_are_read() {
 #[test]
 fn damaged_files_open_as_they_do_from_memory() {
     let file = heavy(2);
-    // Its last bytes are gone, and with them the table.
+    // Its last bytes are gone: the table and the end of the last picture.
     let cut = &file[..file.len() - 300];
     let mut a = open(cut, "");
-    assert_eq!(drawn(&mut a.doc, 1), drawn(&mut plain(&file, ""), 1));
+    assert_eq!(drawn(&mut a.doc, 1), drawn(&mut plain(cut, ""), 1));
     // A wrong length: the data ends at its keyword.
     let at = file
         .windows(10)

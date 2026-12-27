@@ -180,8 +180,8 @@ struct Gs {
     /// Blend mode (§11.3.5, ExtGState `/BM`); `None` = Normal.
     blend: Option<BlendMode>,
     /// Soft mask (§11.6.5, ExtGState `/SMask`) in page space.
-    /// And what copying it costs, in operators.
-    smask: Option<Rc<(SoftMask, u64)>>,
+    /// And what drawing through it costs, in operators.
+    smask: Option<(Arc<SoftMask>, u64)>,
     /// Clips pushed while this state was current.
     clips: u32,
     /// Overprint of fills and strokes (§8.7.4.5, ExtGState `/op` and `/OP`).
@@ -854,14 +854,14 @@ impl<'s, 'a> Interp<'s, 'a> {
         self.op_inner(op);
         let end = self.clip_mark.take().unwrap_or(self.out.commands.len());
         if end > start {
-            // The mask is copied into the group.
+            // The mask is drawn again for the group.
             self.ops += mask.as_ref().map_or(0, |m| m.1);
             self.out.commands.insert(end, Command::PopGroup);
             self.out.commands.insert(
                 start,
                 Command::PushGroup {
                     blend: group_blend,
-                    mask: mask.as_ref().map(|m| Box::new(m.0.clone())),
+                    mask: mask.as_ref().map(|m| m.0.clone()),
                     knockout: false,
                     isolated: false,
                 },
@@ -1238,7 +1238,7 @@ impl<'s, 'a> Interp<'s, 'a> {
                             // Masks inside it were counted when they were drawn.
                             let before = self.ops;
                             let m = self.soft_mask(m);
-                            m.map(|m| Rc::new((m, self.ops - before)))
+                            m.map(|m| (Arc::new(m), self.ops - before))
                         }
                         _ => None,
                     };

@@ -393,4 +393,37 @@ fn a_table_is_listed_with_the_names_and_resolves_to_its_data() {
         json!({ "cmd": "resolve", "sheet": 0, "text": name }),
     );
     assert_eq!(at["range"], json!({ "r0": 1, "c0": 0, "r1": 3, "c1": 1 }));
+    let listed = names.as_array().unwrap();
+    assert_eq!(listed.last().unwrap()["at"], at);
+}
+
+/// The Name Box shows a name for its cells: only a fixed range has some, and a name of one
+/// sheet only on that sheet.
+#[test]
+fn names_say_which_cells_they_name() {
+    let mut e = engine();
+    e.add_sheet(Some("Khác")).unwrap();
+    for (name, refers_to, scope) in [
+        ("Lãi", "=Sheet1!$B$2:$B$4", None),
+        ("Thuế", "=0,1", None),
+        ("Động", "=OFFSET(Sheet1!$A$1,1,0)", None),
+        ("Riêng", "=Sheet1!$A$1", Some(0)),
+        ("Lạc", "=Sheet1!$A$1", Some(1)),
+    ] {
+        run(
+            &mut e,
+            json!({ "cmd": "defineName", "name": name, "refersTo": refers_to, "scope": scope }),
+        );
+    }
+    let names = run(&mut e, json!({ "cmd": "names" }));
+    let at = |name: &str| {
+        let n = names.as_array().unwrap().iter();
+        n.clone().find(|n| n["name"] == name).unwrap()["at"].clone()
+    };
+    let cells = |r0: u32, c0: u32, r1: u32, c1: u32| json!({ "sheet": 0, "range": { "r0": r0, "c0": c0, "r1": r1, "c1": c1 } });
+    assert_eq!(at("Lãi"), cells(1, 1, 3, 1));
+    assert_eq!(at("Riêng"), cells(0, 0, 0, 0));
+    for other in ["Thuế", "Động", "Lạc"] {
+        assert_eq!(at(other), Value::Null, "{other}");
+    }
 }

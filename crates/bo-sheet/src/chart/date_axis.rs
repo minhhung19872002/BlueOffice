@@ -4,7 +4,7 @@
 use crate::numfmt::{datetime_to_serial, serial_to_datetime};
 
 /// The most places an axis has; charts over longer times keep one place a point.
-const MOST: i64 = 20_000;
+pub(super) const MOST: i64 = 20_000;
 
 /// The places of a date axis.
 #[derive(Debug, Clone, PartialEq)]

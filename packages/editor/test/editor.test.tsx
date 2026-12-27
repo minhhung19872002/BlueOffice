@@ -113,6 +113,7 @@ function fakePlatform(): Platform & { opened: string[]; commands: EditCommand[];
       getGlyphOutlines: async () => [],
       exportPdf: async () => new Uint8Array([37]),
       newDocument: async (name) => {
+        modified = false;
         current = name;
         openedInfo = undefined;
         return info(name);
@@ -434,7 +435,7 @@ describe('BlueEditor', () => {
       expect(h.texts()).toHaveLength(2);
     });
 
-    it('keeps text typed after the last autosave when a new document replaces it', async () => {
+    it('asks before a new document replaces typed text', async () => {
       const h = withCopy();
       render(<BlueEditor platform={h.p} language="vi-VN" autosaveMs={0} />);
       await screen.findByTestId('recovery');
@@ -443,23 +444,34 @@ describe('BlueEditor', () => {
       const input = document.querySelector('textarea')!;
       fireEvent.input(input, { target: { value: TYPED }, data: TYPED, inputType: 'insertText' });
       await waitFor(() => expect(h.p.commands.some((c) => c.cmd === 'insertText')).toBe(true));
-      expect(h.texts()).toHaveLength(1);
       fireEvent.keyDown(window, { key: 'n', ctrlKey: true });
-      await waitFor(() => expect(h.texts()).toHaveLength(2));
-      await waitFor(() => expect(screen.getAllByText('Khôi phục')).toHaveLength(2));
+      fireEvent.click(await screen.findByTestId('unsaved-cancel'));
+      await waitFor(() => expect(screen.queryByTestId('unsaved-dialog')).toBeNull());
+      expect(screen.getByTestId('save-state').textContent).toBe('Chưa lưu');
+      fireEvent.keyDown(window, { key: 'n', ctrlKey: true });
+      fireEvent.click(await screen.findByTestId('unsaved-discard'));
+      await waitFor(() =>
+        expect(screen.getByTestId('save-state').textContent).not.toBe('Chưa lưu'),
+      );
+      // Given up: only the copy of the earlier session is left.
+      expect(h.texts()).toEqual([OLD]);
     });
 
-    it('keeps text typed after the last autosave when an opened file replaces it', async () => {
+    it('asks before an opened file replaces typed text', async () => {
       const h = withCopy();
       render(<BlueEditor platform={h.p} language="vi-VN" autosaveMs={0} startBlank />);
       await screen.findByTestId('recovery');
       const input = document.querySelector('textarea')!;
       fireEvent.input(input, { target: { value: TYPED }, data: TYPED, inputType: 'insertText' });
       await waitFor(() => expect(h.p.commands.some((c) => c.cmd === 'insertText')).toBe(true));
-      expect(h.texts()).toHaveLength(1);
       fireEvent.keyDown(window, { key: 'o', ctrlKey: true });
+      fireEvent.click(await screen.findByTestId('unsaved-cancel'));
+      await waitFor(() => expect(screen.queryByTestId('unsaved-dialog')).toBeNull());
+      expect(h.p.opened).toEqual([]);
+      fireEvent.keyDown(window, { key: 'o', ctrlKey: true });
+      fireEvent.click(await screen.findByTestId('unsaved-discard'));
       await waitFor(() => expect(h.p.opened).toEqual(['a.docx']));
-      expect(h.texts()).toHaveLength(2);
+      expect(h.texts()).toEqual([OLD]);
     });
 
     it('asks where to save a restored copy, whatever file was open before', async () => {
@@ -528,14 +540,14 @@ describe('BlueEditor', () => {
       expect(h.p.opened).toEqual([]);
     });
 
-    it('keeps and offers the copy of a changed document another one replaces', async () => {
+    it('drops the copy of a document whose changes are given up, not that of an earlier session', async () => {
       const h = withCopy();
       render(<BlueEditor platform={h.p} language="vi-VN" autosaveMs={20} />);
       await screen.findByTestId('recovery');
       await typeSomething(h);
       fireEvent.keyDown(window, { key: 'n', ctrlKey: true });
-      await waitFor(() => expect(screen.getAllByText('Khôi phục')).toHaveLength(2));
-      expect(h.texts().length).toBeGreaterThanOrEqual(2);
+      fireEvent.click(await screen.findByTestId('unsaved-discard'));
+      await waitFor(() => expect(h.texts()).toEqual([OLD]));
       expect(h.kept.get('bluedoc.autosave.docx')).toBe(OLD);
     });
   });

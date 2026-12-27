@@ -396,6 +396,12 @@ fn filter_is(d: &Dictionary, n: &[u8]) -> bool {
     }
 }
 
+/// Where drawing operators are: a page, or a form or appearance stream.
+enum Contents<'a> {
+    Page(&'a Dictionary),
+    Stream(&'a lopdf::Stream),
+}
+
 impl PdfDocument {
     /// Compress the pictures as the Compress Images panel says (inside the open step).
     fn compress_images10(
@@ -727,8 +733,8 @@ impl PdfDocument {
         let mut codes: HashMap<ObjectId, BTreeSet<u32>> = HashMap::new();
         let mut blocked: HashSet<ObjectId> = HashSet::new();
         let mut seen: HashSet<ObjectId> = HashSet::new();
-        // (content bytes, resources) to read.
-        let mut todo: Vec<(Vec<u8>, Option<Dictionary>)> = Vec::new();
+        // Contents to read with their resources, unpacked one at a time.
+        let mut todo: Vec<(Contents<'_>, Option<Dictionary>)> = Vec::new();
         let doc = &self.doc;
         for p in &self.pages {
             let Ok(page) = doc.get_dictionary(p.id) else {
@@ -737,7 +743,7 @@ impl PdfDocument {
             let res = inherited(doc, page, b"Resources")
                 .and_then(|r| r.as_dict().ok())
                 .cloned();
-            todo.push((crate::page_content(doc, page), res));
+            todo.push((Contents::Page(page), res));
             // Appearance streams of the annotations.
             if let Ok(annots) = page
                 .get(b"Annots")
@@ -777,9 +783,7 @@ impl PdfDocument {
                                 .and_then(Object::as_dict)
                                 .ok()
                                 .cloned();
-                            if let Ok(b) = crate::filters::stream_bytes(doc, s) {
-                                todo.push((b, r));
-                            }
+                            todo.push((Contents::Stream(s), r));
                         }
                     }
                 }
@@ -805,7 +809,14 @@ impl PdfDocument {
                 }
             }
         }
-        while let Some((bytes, res)) = todo.pop() {
+        while let Some((from, res)) = todo.pop() {
+            let bytes = match from {
+                Contents::Page(page) => crate::page_content(doc, page),
+                Contents::Stream(s) => match crate::filters::stream_bytes(doc, s) {
+                    Ok(b) => b,
+                    Err(_) => continue,
+                },
+            };
             let fonts: Vec<(Vec<u8>, ObjectId)> = res
                 .as_ref()
                 .and_then(|r| r.get(b"Font").ok())
@@ -843,9 +854,7 @@ impl PdfDocument {
                                 .ok()
                                 .cloned()
                                 .or_else(|| res.clone());
-                            if let Ok(b) = crate::filters::stream_bytes(doc, s) {
-                                todo.push((b, r));
-                            }
+                            todo.push((Contents::Stream(s), r));
                         }
                     }
                 }

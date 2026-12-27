@@ -702,6 +702,7 @@
       "recoverUnsaved": "Recover unsaved documents",
       "open": "Open file",
       "openSample": "Sample document",
+      "close": "Close",
       "exportPdf": "Export PDF",
       "print": "Print",
       "new": "New",
@@ -734,7 +735,9 @@
       "dictatePause": "Pause or resume dictation",
       "dictateStop": "Stop dictation",
       "selectObjects": "Select Objects",
-      "selectSimilar": "Select text with similar formatting"
+      "selectSimilar": "Select text with similar formatting",
+      "lastEdit": "Go to the previous edit",
+      "lastEditBack": "Go back to an earlier edit"
     },
     "format": {
       "autoFormat": "AutoFormat now",
@@ -882,7 +885,10 @@
       "wordArt": "WordArt",
       "dateTime": "Date & Time",
       "bookmark": "Bookmark",
-      "tableDialog": "Insert Table…"
+      "tableDialog": "Insert Table…",
+      "copyrightSign": "Insert ©",
+      "registeredSign": "Insert ®",
+      "trademarkSign": "Insert ™"
     },
     "layout": {
       "margins": "Margins",
@@ -1026,7 +1032,10 @@
       "citationStyle": "Citation style",
       "insertBibliography": "Bibliography",
       "convertNotes": "Convert notes",
-      "toc": "Table of Contents"
+      "toc": "Table of Contents",
+      "customToc": "Custom Table of Contents…",
+      "markTocEntry": "Mark table of contents entry",
+      "noteDialog": "Footnote and Endnote…"
     },
     "mailings": {
       "highlightFields": "Highlight Merge Fields",
@@ -1092,12 +1101,11 @@
       "fromText": "Convert Text to Table…",
       "draw": "Draw Table",
       "textDirection": "Turn text",
-      "wrap": "Wrap text around table"
+      "wrap": "Wrap text around table",
+      "modifyStyle": "Modify Table Style",
+      "newStyle": "New Table Style"
     },
     "chart": {
-      "changeType": "Change Chart Type…",
-      "saveTemplate": "Save as Template…",
-      "format": "Format Chart…",
       "edit": "Edit chart data",
       "type": {
         "column": "Change to column chart",
@@ -1113,7 +1121,10 @@
         "topAndBottom": "Top and bottom wrapping",
         "behind": "Chart behind text",
         "inFront": "Chart in front of text"
-      }
+      },
+      "changeType": "Change Chart Type…",
+      "saveTemplate": "Save as Template…",
+      "format": "Format Chart…"
     },
     "picture": {
       "wrapText": "Wrap text",
@@ -1413,14 +1424,6 @@
     "deleteSheet": "Delete sheet",
     "moveSheetLeft": "Move sheet left",
     "moveSheetRight": "Move sheet right",
-    "sheets": {
-      "moveCopyTitle": "Move or Copy",
-      "before": "Before sheet:",
-      "toEnd": "(move to end)",
-      "createCopy": "Create a copy",
-      "hide": "Hide sheet",
-      "unhide": "Unhide sheet…"
-    },
     "zoomIn": "Zoom in",
     "zoomOut": "Zoom out",
     "groupFile": "File",
@@ -2365,9 +2368,6 @@
     },
     "tabColorNone": "No color",
     "protection": {
-      "unshareTitle": "Unshare Workbook",
-      "unshareText": "The workbook will no longer be shared. The history of changes kept with it is removed, and people who have it open cannot save their changes to it any more.",
-      "unshareOk": "Unshare",
       "group": "Protect",
       "protectSheet": "Protect sheet",
       "unprotectSheet": "Unprotect sheet",
@@ -2397,7 +2397,10 @@
         "autoFilter": "Use AutoFilter",
         "pivotTables": "Use pivot tables",
         "objects": "Edit objects (charts)"
-      }
+      },
+      "unshareTitle": "Unshare Workbook",
+      "unshareText": "The workbook will no longer be shared. The history of changes kept with it is removed, and people who have it open cannot save their changes to it any more.",
+      "unshareOk": "Unshare"
     },
     "dataTools": {
       "columnN": "Column {{name}}",
@@ -2495,8 +2498,8 @@
         "errors": {
           "noColumns": "Choose at least one column for the subtotal.",
           "noData": "The list has no rows below its header.",
-          "tooManyRows": "The totals would push the end of the list past the last row of the sheet.",
-          "badColumn": "The chosen columns are outside the list."
+          "badColumn": "The chosen columns are outside the list.",
+          "tooManyRows": "The totals would push the end of the list past the last row of the sheet."
         }
       },
       "outline": {
@@ -2870,16 +2873,15 @@
       "change": "Change Shape",
       "draw": "Drag over the cells to draw the shape",
       "formatPicture": "Format Picture"
+    },
+    "sheets": {
+      "moveCopyTitle": "Move or Copy",
+      "before": "Before sheet:",
+      "toEnd": "(move to end)",
+      "createCopy": "Create a copy",
+      "hide": "Hide sheet",
+      "unhide": "Unhide sheet…"
     }
-  },
-  "unsaved": {
-    "title": "Unsaved Changes",
-    "prompt": "Do you want to save the changes you made to “{{name}}”?",
-    "detail": "Your changes will be lost if you don’t save them.",
-    "save": "&Save",
-    "dontSave": "Do&n’t Save",
-    "cancel": "Cancel",
-    "failed": "The file “{{name}}” was not saved: {{error}}"
   },
   "recovery": {
     "pane": "Document Recovery",
@@ -2919,7 +2921,20 @@
       "letter": "Any letter (^$)",
       "anyChar": "Any character (^?)",
       "caret": "Caret character (^^)",
-      "found": "Found text (^&)"
+      "found": "Found text (^&)",
+      "columnBreak": "Column break (^n)",
+      "whiteSpace": "White space (^w)",
+      "nbsp": "Nonbreaking space (^s)",
+      "nbHyphen": "Nonbreaking hyphen (^~)",
+      "softHyphen": "Optional hyphen (^-)",
+      "emDash": "Em dash (^+)",
+      "enDash": "En dash (^=)",
+      "sectionSign": "Section sign § (^%)",
+      "paragraphSign": "Paragraph sign ¶ (^v)",
+      "footnote": "Footnote mark (^f)",
+      "endnote": "Endnote mark (^e)",
+      "field": "Field (^d)",
+      "graphic": "Object or picture (^g)"
     }
   },
   "slideExport": {
@@ -4140,17 +4155,6 @@
     "chartTab": "Chart",
     "groupChartData": "Data",
     "editChart": "Edit chart",
-    "chartYValues": "Y-Values",
-    "chartSize": "Size",
-    "chartMoreKinds": "More shapes",
-    "chartRecentHint": "This category contains recently used charts.",
-    "chartRecentEmpty": "Charts you insert or change to are listed here.",
-    "comboHint": "Choose the chart type and axis for your data series:",
-    "comboSeriesName": "Series Name",
-    "comboType": "Chart Type",
-    "comboSecondaryAxis": "Secondary Axis",
-    "comboTypeOf": "Chart type of {{name}}",
-    "comboSecondaryOf": "{{name}} on the secondary axis",
     "insertChart": "Insert chart",
     "chartType": "Chart type",
     "chartGroups": {
@@ -4563,7 +4567,7 @@
       "firstSection": "First section"
     },
     "master": {
-      "tab": "Slide master",
+      "tab": "Slide Master",
       "view": "Slide Master",
       "groupEdit": "Edit master",
       "groupLayout": "Master layout",
@@ -4821,7 +4825,18 @@
       "diagram": "Insert Smart Diagram",
       "icon": "Insert Icon",
       "video": "Insert Video"
-    }
+    },
+    "chartYValues": "Y-Values",
+    "chartSize": "Size",
+    "chartMoreKinds": "More shapes",
+    "chartRecentHint": "This category contains recently used charts.",
+    "chartRecentEmpty": "Charts you insert or change to are listed here.",
+    "comboHint": "Choose the chart type and axis for your data series:",
+    "comboSeriesName": "Series Name",
+    "comboType": "Chart Type",
+    "comboSecondaryAxis": "Secondary Axis",
+    "comboTypeOf": "Chart type of {{name}}",
+    "comboSecondaryOf": "{{name}} on the secondary axis"
   },
   "review": {
     "title": "Review",
@@ -5105,7 +5120,22 @@
       "a5": "A5 (5.83 × 8.27 in)",
       "letter": "Letter (8.5 × 11 in)",
       "legal": "Legal (8.5 × 14 in)",
-      "custom": "Custom"
+      "custom": "Custom",
+      "a3": "A3 (11.69 × 16.54 in)",
+      "a6": "A6 (4.13 × 5.83 in)",
+      "b4": "B4 (JIS) (10.12 × 14.33 in)",
+      "b5": "B5 (JIS) (7.17 × 10.12 in)",
+      "executive": "Executive (7.25 × 10.5 in)",
+      "tabloid": "Tabloid (11 × 17 in)",
+      "statement": "Statement (5.5 × 8.5 in)",
+      "folio": "Folio (8.5 × 13 in)",
+      "postcard": "Postcard (3.94 × 5.83 in)",
+      "envelope10": "Envelope #10 (4.12 × 9.5 in)",
+      "envelopeMonarch": "Envelope Monarch (3.88 × 7.5 in)",
+      "envelopeDL": "Envelope DL (4.33 × 8.66 in)",
+      "envelopeC5": "Envelope C5 (6.38 × 9.02 in)",
+      "envelopeC6": "Envelope C6 (4.49 × 6.38 in)",
+      "envelopeB5": "Envelope B5 (6.93 × 9.84 in)"
     },
     "orientation": "Orientation",
     "portrait": "Portrait",
@@ -5137,22 +5167,55 @@
   "docLink": {
     "title": "Insert link",
     "edit": "Edit link…",
-    "display": "Text to display",
     "displayPlaceholder": "(the selection)",
-    "address": "Address (web page, e-mail, #bookmark)",
-    "remove": "Remove link",
-    "ok": "OK"
+    "displayText": "&Text to display:",
+    "removeLink": "&Remove Link",
+    "screenTip": "ScreenTi&p…",
+    "linkTo": "Link to",
+    "pages": {
+      "web": "Web Page or File",
+      "place": "Place in This Document",
+      "mail": "E-mail Address"
+    },
+    "webAddress": "Addr&ess:",
+    "selectPlace": "Sele&ct a place in this document:",
+    "top": "Top of the Document",
+    "headings": "Headings",
+    "bookmarks": "Bookmarks",
+    "mailAddress": "&E-mail address:",
+    "subject": "S&ubject:",
+    "frame": "Target &frame:",
+    "frames": {
+      "default": "Page default (none)",
+      "blank": "New window",
+      "self": "Same frame",
+      "parent": "Parent frame",
+      "top": "Whole page"
+    },
+    "tipTitle": "Set Hyperlink ScreenTip",
+    "tipText": "Screen&Tip text:"
   },
   "paste": {
-    "title": "Paste special",
-    "ok": "Paste",
-    "as": "Paste as",
-    "html": "Formatted text (HTML)",
-    "text": "Unformatted text",
-    "formatting": "Formatting",
-    "keep": "Keep source formatting",
-    "merge": "Merge with destination formatting",
-    "empty": "The clipboard has nothing to paste (or the browser does not allow reading it yet)."
+    "title": "Paste Special",
+    "empty": "The clipboard has nothing to paste (or the browser does not allow reading it yet).",
+    "asList": "&As:",
+    "result": "Result",
+    "forms": {
+      "document": "BlueDoc Content",
+      "html": "HTML Format",
+      "merge": "Text in the Format of the Destination",
+      "text": "Unformatted Text",
+      "link": "Hyperlink",
+      "picture": "Picture (PNG)"
+    },
+    "about": {
+      "document": "Inserts what was copied with its text, formatting, tables and pictures.",
+      "html": "Inserts the contents of the clipboard as formatted text of a web page.",
+      "merge": "Inserts the text with the font of the place it goes to; bold, italic and underline stay.",
+      "text": "Inserts the text without any formatting.",
+      "link": "Inserts the address as a link that opens it.",
+      "picture": "Inserts the contents of the clipboard as a picture."
+    }
   },
   "table": {
     "properties": "Table properties",
@@ -5185,7 +5248,8 @@
     "sepComma": "Comma",
     "sepParagraph": "Each paragraph",
     "sepOther": "Other character",
-    "columns": "Number of columns"
+    "columns": "Number of columns",
+    "caseSensitive": "Case sensitive"
   },
   "chartDesign": {
     "groupLayouts": "Chart Layouts",
@@ -5212,7 +5276,6 @@
     "xTitleText": "Axis title",
     "yTitleText": "Axis title",
     "style": {
-      "standard": "Standard",
       "clean": "Clean",
       "crisp": "Crisp",
       "soft": "Soft",
@@ -5224,7 +5287,8 @@
       "slate": "Slate",
       "night": "Night",
       "blueprint": "Blueprint",
-      "minimal": "Minimal"
+      "minimal": "Minimal",
+      "standard": "Standard"
     },
     "palette": {
       "colorful": "Colorful (theme)",
@@ -5895,7 +5959,8 @@
     "failed": "Could not check for updates: {{message}}",
     "notConfigured": "This installation has no update server configured.",
     "disabled": "This build has no automatic updates.",
-    "installFailed": "Could not install the update: {{message}}"
+    "installFailed": "Could not install the update: {{message}}",
+    "postponed": "The update was not installed: a window with unsaved changes stayed open."
   },
   "spell": {
     "title": "Spelling",
@@ -5983,6 +6048,7 @@
     "toneStyle": "Tone mark placed in a different style than the rest of the document"
   },
   "equation": {
+    "which": "Equation of this box:",
     "title": "Insert equation",
     "editTitle": "Edit equation",
     "inPlaceUnsupported": "This equation has formatting that in-place editing cannot keep. Double-click it or press Enter to edit it in the equation box.",
@@ -6115,7 +6181,10 @@
       "nwCell": "Top left cell",
       "seCell": "Bottom right cell",
       "swCell": "Bottom left cell"
-    }
+    },
+    "newTitle": "New table style",
+    "name": "Name",
+    "basedOn": "Starts from: {{name}}"
   },
   "fieldDialog": {
     "title": "Insert field",
@@ -8009,7 +8078,6 @@
   },
   "fileVariants": {
     "changedElsewhere": "The file was changed by another program since it was opened. Save your version under another name.",
-    "savedInPlace": "Saved “{{name}}”. This folder does not allow replacing files: the file was written directly, so an interruption while saving could damage it.",
     "cannotReplace": "The file cannot be written (read-only, open in another program, or moved). Choose where to save.",
     "saveAsTitle": "Save as",
     "type": "File type",
@@ -8046,7 +8114,8 @@
     "saveThemeFile": "Save theme…",
     "themeSaved": "Theme saved to “{{name}}”.",
     "themeApplied": "Theme applied from “{{name}}”.",
-    "noTheme": "This file has no theme to use."
+    "noTheme": "This file has no theme to use.",
+    "savedInPlace": "Saved “{{name}}”. This folder does not allow replacing files: the file was written directly, so an interruption while saving could damage it."
   },
   "macroViewer": {
     "title": "Macros (VBA) — view only",
@@ -9913,13 +9982,13 @@
       "shapes": "Translate the selected shapes (in place)"
     },
     "done": {
-      "moved": "The slide or its text changed meanwhile: nothing was replaced.",
-      "left": "Translated {{count}} shapes; {{left}} changed meanwhile and were left as they are.",
       "document": "Opened the translation “{{name}}” ({{count}} text segments). The original document is unchanged.",
       "cells": "Translated {{count}} cells.",
       "deck": "Opened the translation “{{name}}” ({{count}} texts). The original presentation is unchanged.",
       "nothing": "There is no text to translate.",
-      "shapes": "Translated {{count}} shapes."
+      "shapes": "Translated {{count}} shapes.",
+      "moved": "The slide or its text changed meanwhile: nothing was replaced.",
+      "left": "Translated {{count}} shapes; {{left}} changed meanwhile and were left as they are."
     },
     "errors": {
       "unavailable": "No translation service is configured.",
@@ -10006,16 +10075,6 @@
       "edit": "Edit",
       "delete": "Delete",
       "lostValues": "{{name}}: {{count}} values or notes you added next to rows that are no longer in the source were removed. Undo brings them back."
-    },
-    "properties": {
-      "title": "Query Properties",
-      "name": "Name",
-      "description": "Description",
-      "taken": "Another query has this name.",
-      "source": "Source",
-      "every": "Refresh every",
-      "minutes": "minutes",
-      "everyHint": "While the file is open, and only once its data has been loaded or refreshed in this session."
     },
     "kinds": {
       "csv": "CSV/Text",
@@ -10334,6 +10393,16 @@
       "value": "Value (empty: blank)",
       "noneIsAll": "Columns (none picked: all)",
       "wholeNumber": "Enter a whole number in range."
+    },
+    "properties": {
+      "title": "Query Properties",
+      "name": "Name",
+      "description": "Description",
+      "taken": "Another query has this name.",
+      "source": "Source",
+      "every": "Refresh every",
+      "minutes": "minutes",
+      "everyHint": "While the file is open, and only once its data has been loaded or refreshed in this session."
     }
   },
   "showRecord": {
@@ -19286,7 +19355,7 @@
   },
   "sortText": {
     "title": "Sort Text",
-    "sortBy": "Sort by:",
+    "sortBy": "&Sort by",
     "paragraphs": "Paragraphs",
     "type": "Type:",
     "text": "Text",
@@ -19295,7 +19364,28 @@
     "order": "Order",
     "ascending": "Ascending",
     "descending": "Descending",
-    "dayFirst": "Day before month (31/12)"
+    "dayFirst": "Day before month (31/12)",
+    "thenBy": "Then by",
+    "none": "(none)",
+    "field": "Field {{n}}",
+    "list": "My list has",
+    "header": "&Header paragraph that stays first",
+    "options": "&Options…",
+    "optionsTitle": "Sort Options",
+    "separator": "Separate fields at",
+    "separators": {
+      "tab": "&Tabs",
+      "comma": "Co&mmas",
+      "other": "&Other:"
+    },
+    "otherText": "Separator",
+    "sortOptions": "Sort options",
+    "caseSensitive": "&Case sensitive",
+    "language": "Sorting &language:",
+    "languages": {
+      "vi": "Vietnamese",
+      "en": "English"
+    }
   },
   "bookmark": {
     "title": "Bookmark",
@@ -19330,7 +19420,11 @@
       "footnote": "Footnote",
       "endnote": "Endnote",
       "graphic": "Graphic",
-      "object": "Object"
+      "object": "Object",
+      "line": "Line",
+      "field": "Field",
+      "table": "Table",
+      "equation": "Equation"
     }
   },
   "nextNote": {
@@ -19384,6 +19478,34 @@
       "listBlue": "List blue",
       "gridGreen": "Grid green",
       "gridOrange": "Grid orange"
+    },
+    "groups": {
+      "own": "In This Document",
+      "basic": "Simple Tables",
+      "theme": "Theme Colors"
+    },
+    "setName": "{{design}}, {{color}}",
+    "modify": "Modify Table Style…",
+    "clear": "Clear",
+    "new": "New Table Style…",
+    "colors": {
+      "text1": "Text Color",
+      "accent1": "Accent 1",
+      "accent2": "Accent 2",
+      "accent3": "Accent 3",
+      "accent4": "Accent 4",
+      "accent5": "Accent 5",
+      "accent6": "Accent 6"
+    },
+    "designs": {
+      "rules": "Rules",
+      "ledger": "Ledger",
+      "frame": "Frame",
+      "mesh": "Mesh",
+      "soft": "Soft",
+      "banner": "Banner",
+      "block": "Block",
+      "night": "Night"
     }
   },
   "tableBorders": {
@@ -19915,10 +20037,10 @@
         "sortFilterMenu": "Sort & Filter",
         "fromTable": "From Table/Range",
         "recentSources": "Recent Sources",
-        "properties": "Properties",
         "connections": "Existing Connections",
         "reapply": "Reapply",
-        "forecastSheet": "Forecast Sheet"
+        "forecastSheet": "Forecast Sheet",
+        "properties": "Properties"
       },
       "review": {
         "spellingDialog": "Spelling",
@@ -19934,7 +20056,6 @@
         "protectSheet": "Protect Sheet",
         "protectWorkbook": "Protect Workbook",
         "allowEditRanges": "Allow Edit Ranges",
-        "unshareWorkbook": "Unshare Workbook",
         "savePassword": "Save with Password",
         "readAloud": "Read Aloud",
         "newComment": "New Comment",
@@ -19946,7 +20067,8 @@
         "showNote": "Show/Hide Note",
         "showAllNotes": "Show All Notes",
         "prevNote": "Previous Note",
-        "nextNote": "Next Note"
+        "nextNote": "Next Note",
+        "unshareWorkbook": "Unshare Workbook"
       },
       "format": {
         "lockCell": "Lock Cell",
@@ -22551,64 +22673,6 @@
     "mouseNote": "Standard spacing between commands",
     "touchNote": "More space between commands, for fingers"
   },
-  "pdfRound32": {
-    "info": "Info...",
-    "preview": "Signature Preview",
-    "look": "Appearance type",
-    "create": "Create...",
-    "edit": "Edit...",
-    "standard": "Standard style",
-    "textOnly": "Text only",
-    "nameOnly": "Name only",
-    "invisible": "This signature is not shown on a page.",
-    "text": "Text For Signing",
-    "noReason": "(No reason)",
-    "reason1": "I am the author of this document",
-    "reason2": "I have read this document",
-    "reason3": "I approve this document",
-    "reason4": "I agree to the content of this document",
-    "reason5": "I confirm that this document is correct",
-    "otherReason": "Other reason...",
-    "yourReason": "Your reason",
-    "range": "Page Range",
-    "all": "All pages",
-    "pages": "Pages:",
-    "of": "of {{n}}",
-    "sample": "Example: 1,5-9,12",
-    "subset": "Subset:",
-    "lock": "Lock Document After Signing",
-    "multiple": "Apply to Multiple Files...",
-    "noPages": "No page of the document is in this range.",
-    "lookTitle": "Signature Appearance",
-    "lookName": "Name of this style",
-    "graphic": "Picture or Name",
-    "gNothing": "Neither",
-    "gName": "Signer's name",
-    "gPicture": "Picture:",
-    "lines": "Text",
-    "l_name": "Name",
-    "l_date": "Date",
-    "l_reason": "Reason",
-    "l_location": "Location",
-    "l_subject": "Certificate subject",
-    "labels": "Labels before the text",
-    "needLook": "Type a name for this style.",
-    "lookTaken": "There is already a style with this name.",
-    "badPicture": "The picture cannot be read: {{error}}",
-    "yourName": "Your name",
-    "filesTitle": "Sign Multiple Files",
-    "filesNote": "The files are signed in the same place, with the same settings. Signed copies are saved in this folder; the files themselves are not changed.",
-    "addFiles": "Add Files...",
-    "removeFile": "Remove",
-    "folder": "Save to",
-    "needFiles": "Add the files to sign.",
-    "needFolder": "Choose a folder for the signed copies.",
-    "signedMany": "Signed: {{n}} of {{total}} files.",
-    "savedIn": "Saved in {{folder}}",
-    "locked": "This document was locked when it was signed. It cannot be changed; the change was taken back.",
-    "lockedState": "No changes are allowed after this signature.",
-    "needPassword": "The digital ID or its password is not usable for these files."
-  },
   "pdfFill31": {
     "title": "Form field",
     "format": "\"{{name}}\" does not take this value. It has to look like: {{example}}",
@@ -22707,6 +22771,181 @@
       "reciprocal": "One divided by",
       "point": "Decimal point"
     }
+  },
+  "toc": {
+    "contents": "Contents",
+    "builtIn": "Built-in",
+    "sample": "Heading {{n}}",
+    "typeHere": "Type the title of level {{n}}",
+    "designs": {
+      "dotted": "Dotted",
+      "ruled": "Ruled chapters",
+      "accent": "Accent color",
+      "report": "Report",
+      "chapters": "Chapters only",
+      "manual": "Typed by hand (does not follow the headings)"
+    },
+    "title": "Table of Contents",
+    "printPreview": "Print preview",
+    "webPreview": "Web preview",
+    "pageNumbers": "&Show page numbers",
+    "rightAlign": "&Right align page numbers",
+    "leader": "Ta&b leader:",
+    "leaders": {
+      "none": "(none)",
+      "dot": "Dots ……",
+      "hyphen": "Dashes - - -",
+      "underscore": "Line ____"
+    },
+    "links": "Use &hyperlinks instead of page numbers on the web",
+    "general": "General",
+    "formats": "Forma&ts:",
+    "formatNames": {
+      "template": "From template",
+      "clear": "Clear",
+      "ruled": "Ruled",
+      "compact": "Compact",
+      "accent": "Accent color",
+      "report": "Report"
+    },
+    "showLevels": "Show &levels:",
+    "options": "&Options…",
+    "modify": "&Modify…",
+    "optionsTitle": "Table of Contents Options",
+    "buildFrom": "Build the table of contents from:",
+    "fromStyles": "&Styles",
+    "fromOutline": "&Outline levels",
+    "fromEntries": "Marked &entries",
+    "availableStyles": "Available styles",
+    "level": "Level",
+    "levelOf": "Level of {{style}}",
+    "reset": "&Reset",
+    "stylesTitle": "Table of Contents Styles",
+    "styles": "&Styles:",
+    "styleN": "Table of contents, level {{n}}",
+    "replaceQuestion": "Replace the table of contents of this document?",
+    "yes": "&Yes",
+    "no": "&No",
+    "updateTitle": "Update Table of Contents",
+    "updateHint": "What should be updated in the table of contents?",
+    "updatePages": "&Page numbers only",
+    "updateAll": "&Entire table",
+    "entryTitle": "Mark Table of Contents Entry",
+    "entry": "&Entry:",
+    "mark": "&Mark"
+  },
+  "noteDialog": {
+    "title": "Footnote and Endnote",
+    "location": "Location",
+    "footnotes": "&Footnotes:",
+    "endnotes": "&Endnotes:",
+    "footnotePlace": "Place of the footnotes",
+    "endnotePlace": "Place of the endnotes",
+    "places": {
+      "pageBottom": "Bottom of page",
+      "beneathText": "Below text",
+      "sectEnd": "End of section",
+      "docEnd": "End of document"
+    },
+    "convert": "Con&vert…",
+    "format": "Format",
+    "numberFormat": "&Number format:",
+    "startAt": "&Start at:",
+    "numbering": "Nu&mbering:",
+    "applyGroup": "Apply changes",
+    "applyTo": "A&pply changes to:",
+    "scopes": {
+      "section": "This section",
+      "forward": "This section and later",
+      "document": "Whole document"
+    },
+    "insert": "Insert",
+    "apply": "&Apply"
+  },
+  "captionDialog": {
+    "title": "Caption",
+    "caption": "&Caption:",
+    "after": "Text after {{lead}}",
+    "options": "Options",
+    "label": "&Label:",
+    "position": "&Position:",
+    "above": "Above selected item",
+    "below": "Below selected item",
+    "exclude": "E&xclude label from caption",
+    "newLabel": "&New Label…",
+    "deleteLabel": "&Delete Label",
+    "numbering": "N&umbering…",
+    "newLabelTitle": "New Label",
+    "numberingTitle": "Caption Numbering",
+    "format": "&Format:"
+  },
+  "unsaved": {
+    "endSession": "The document has unsaved changes.",
+    "title": "Unsaved Changes",
+    "prompt": "Do you want to save the changes you made to “{{name}}”?",
+    "detail": "Your changes will be lost if you don’t save them.",
+    "save": "&Save",
+    "dontSave": "Do&n’t Save",
+    "cancel": "Cancel",
+    "failed": "The file “{{name}}” was not saved: {{error}}"
+  },
+  "pdfRound32": {
+    "info": "Info...",
+    "preview": "Signature Preview",
+    "look": "Appearance type",
+    "create": "Create...",
+    "edit": "Edit...",
+    "standard": "Standard style",
+    "textOnly": "Text only",
+    "nameOnly": "Name only",
+    "invisible": "This signature is not shown on a page.",
+    "text": "Text For Signing",
+    "noReason": "(No reason)",
+    "reason1": "I am the author of this document",
+    "reason2": "I have read this document",
+    "reason3": "I approve this document",
+    "reason4": "I agree to the content of this document",
+    "reason5": "I confirm that this document is correct",
+    "otherReason": "Other reason...",
+    "yourReason": "Your reason",
+    "range": "Page Range",
+    "all": "All pages",
+    "pages": "Pages:",
+    "of": "of {{n}}",
+    "sample": "Example: 1,5-9,12",
+    "subset": "Subset:",
+    "lock": "Lock Document After Signing",
+    "multiple": "Apply to Multiple Files...",
+    "noPages": "No page of the document is in this range.",
+    "lookTitle": "Signature Appearance",
+    "lookName": "Name of this style",
+    "graphic": "Picture or Name",
+    "gNothing": "Neither",
+    "gName": "Signer's name",
+    "gPicture": "Picture:",
+    "lines": "Text",
+    "l_name": "Name",
+    "l_date": "Date",
+    "l_reason": "Reason",
+    "l_location": "Location",
+    "l_subject": "Certificate subject",
+    "labels": "Labels before the text",
+    "needLook": "Type a name for this style.",
+    "lookTaken": "There is already a style with this name.",
+    "badPicture": "The picture cannot be read: {{error}}",
+    "yourName": "Your name",
+    "filesTitle": "Sign Multiple Files",
+    "filesNote": "The files are signed in the same place, with the same settings. Signed copies are saved in this folder; the files themselves are not changed.",
+    "addFiles": "Add Files...",
+    "removeFile": "Remove",
+    "folder": "Save to",
+    "needFiles": "Add the files to sign.",
+    "needFolder": "Choose a folder for the signed copies.",
+    "signedMany": "Signed: {{n}} of {{total}} files.",
+    "savedIn": "Saved in {{folder}}",
+    "locked": "This document was locked when it was signed. It cannot be changed; the change was taken back.",
+    "lockedState": "No changes are allowed after this signature.",
+    "needPassword": "The digital ID or its password is not usable for these files."
   },
   "pdfRedact34": {
     "title": "Apply Redactions",

@@ -573,7 +573,14 @@ impl ReaderWindow {
         }
     }
 
-    fn tool8(&mut self, p: &mut dyn Painter, id: &'static str, icon: &str, b: [f32; 4], on: bool) {
+    pub(super) fn tool8(
+        &mut self,
+        p: &mut dyn Painter,
+        id: &'static str,
+        icon: &str,
+        b: [f32; 4],
+        on: bool,
+    ) {
         if on && self.panels8.hover == Some(id) {
             p.path(&rounded(b[0], b[1], b[2], b[3], 2.0), Some(BAND), None);
         }

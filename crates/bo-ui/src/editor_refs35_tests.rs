@@ -4,7 +4,7 @@ use crate::reader_window::comments31::Nowhere;
 use crate::reader_window::Panel;
 use crate::{EditorWindow, Input, Key, Mods};
 
-fn click(w: &mut EditorWindow, (x, y): (f32, f32), count: u32) {
+fn click(w: &mut EditorWindow, (x, y): (f32, f32), count: u8) {
     let shift = false;
     w.handle(Input::Press { x, y, count, shift }, &Fixed);
     w.handle(Input::Release { x, y }, &Fixed);

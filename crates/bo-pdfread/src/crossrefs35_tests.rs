@@ -122,5 +122,5 @@ fn rings_of_other_applications_are_found_and_plain_buttons_are_not() {
     assert_eq!((g.len(), g[0].label.as_str()), (1, "R-01"));
     assert_eq!(leads(&mut d, &g[0])[0], Pressed::Page(0, Some(300.0)));
     let d = open(form, &[up, &mark(300, 200), &mark(100, 300)]);
-    assert!(d.ref_groups().is_empty());
+    assert_eq!(d.ref_groups().len(), 0);
 }

@@ -2,9 +2,9 @@
 //! a tree, with the tools that make, change and list them. The window around this one does the
 //! work ([`crate::editor_refs35`]); measured on the reference editor at 125 %.
 use super::{inside, Panel, ReaderRequest, ReaderWindow, TEXT, WHITE};
-use crate::access::{AccessItem, AccessRole};
 use crate::popup::{Choice, MenuItem};
 use crate::reader_icons::{self, Ink};
+use crate::{AccessItem, AccessRole};
 use crate::{Painter, TextMeasure};
 use bo_pdfread::RefGroup;
 use bo_render::Rgba;

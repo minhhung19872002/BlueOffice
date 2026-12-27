@@ -4082,7 +4082,7 @@ fn ranges_that_do_not_fit_are_refused_in_words() {
     put(&mut w, &[(0, 0, "1"), (3, 2, "4"), (4, 2, "5")]);
     mark(&mut w, (0, 0), (0, 0), false);
     mark(&mut w, (3, 2), (4, 2), true);
-    assert!(w.view_mut().copy(false).is_empty());
+    assert_eq!(w.view_mut().copy(false), "");
     let said = w.view_mut().take_error().expect("a reason");
     assert!(said.contains("separate ranges"), "{said}");
     assert!(!w.view_mut().run(serde_json::json!({
@@ -4092,6 +4092,6 @@ fn ranges_that_do_not_fit_are_refused_in_words() {
     // Cut moves one range only.
     mark(&mut w, (3, 2), (3, 2), false);
     mark(&mut w, (3, 0), (3, 0), true);
-    assert!(w.view_mut().copy(true).is_empty());
+    assert_eq!(w.view_mut().copy(true), "");
     assert_eq!(input(&w, 3, 2), "4");
 }

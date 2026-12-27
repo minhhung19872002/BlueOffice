@@ -5610,6 +5610,7 @@ impl SheetEngine {
         let Some(e) = self.undo.pop() else {
             return Ok(false);
         };
+        self.preview = None;
         let watches = self.watches_by_sheet();
         let inv = self.apply(e)?;
         self.restore_watches(watches);
@@ -5623,6 +5624,7 @@ impl SheetEngine {
         let Some(e) = self.redo.pop() else {
             return Ok(false);
         };
+        self.preview = None;
         let watches = self.watches_by_sheet();
         let inv = self.apply(e)?;
         self.restore_watches(watches);

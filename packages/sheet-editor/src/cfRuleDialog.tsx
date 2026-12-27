@@ -775,31 +775,33 @@ function ValuesBody({ spec, onChange }: { spec: CfRuleSpec; onChange: (s: CfRule
       </DialogField>
       {spec.kind === 'colorScale' && (
         <>
-          {(
-            [
-              ['min', 'minColor', ['min', 'num', 'percent', 'percentile', 'formula'], 'min'],
-              ['mid', 'midColor', ['num', 'percent', 'percentile', 'formula'], 'percentile'],
-              ['max', 'maxColor', ['max', 'num', 'percent', 'percentile', 'formula'], 'max'],
-            ] as const
-          )
-            .filter(([, color]) => spec[color])
-            .map(([at, color, kinds, usual]) => (
-              <div key={at} className={css.line}>
-                <CfvoField
-                  label={t(`sheetDlg.cf.${at}Point`)}
-                  kinds={[...kinds]}
-                  value={spec[at] ?? { kind: usual, value: at === 'mid' ? '50' : null }}
-                  onChange={(v) => onChange({ ...spec, [at]: v })}
-                  testId={`cf-scale-${at}`}
-                />
-                <ColorField
-                  label={t(`sheetEditor.cf.${color}`)}
-                  value={spec[color] ?? 'FFFFFF'}
-                  onChange={(c) => onChange({ ...spec, [color]: c })}
-                  testId={`cf-scale-${at}-color`}
-                />
-              </div>
-            ))}
+          <div className={css.points}>
+            {(
+              [
+                ['min', 'minColor', ['min', 'num', 'percent', 'percentile', 'formula'], 'min'],
+                ['mid', 'midColor', ['num', 'percent', 'percentile', 'formula'], 'percentile'],
+                ['max', 'maxColor', ['max', 'num', 'percent', 'percentile', 'formula'], 'max'],
+              ] as const
+            )
+              .filter(([, color]) => spec[color])
+              .map(([at, color, kinds, usual]) => (
+                <div key={at} className={css.point}>
+                  <CfvoField
+                    label={t(`sheetDlg.cf.${at}Point`)}
+                    kinds={[...kinds]}
+                    value={spec[at] ?? { kind: usual, value: at === 'mid' ? '50' : null }}
+                    onChange={(v) => onChange({ ...spec, [at]: v })}
+                    testId={`cf-scale-${at}`}
+                  />
+                  <ColorField
+                    label={t(`sheetEditor.cf.${color}`)}
+                    value={spec[color] ?? 'FFFFFF'}
+                    onChange={(c) => onChange({ ...spec, [color]: c })}
+                    testId={`cf-scale-${at}-color`}
+                  />
+                </div>
+              ))}
+          </div>
           <div
             className={css.scale}
             aria-hidden="true"

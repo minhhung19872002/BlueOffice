@@ -225,7 +225,7 @@ export function SheetColorDrop({
           className={css.sample}
           style={{ background: hex ? `#${hex}` : automatic && !mixed ? '#000' : 'transparent' }}
         />
-        <span className={css.name}>{name}</span>
+        {kind !== 'plain' && <span className={css.name}>{name}</span>}
         <svg viewBox="0 0 8 5" width="8" height="5" aria-hidden="true">
           <path d="M1 1l3 3 3-3z" fill="currentColor" />
         </svg>

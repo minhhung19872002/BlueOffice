@@ -277,7 +277,7 @@ mod tests {
     fn engine() -> SheetEngine {
         let mut e = SheetEngine::with_bundled_fonts();
         e.new_workbook("a.xlsx").unwrap();
-        for (r, c, v) in [(0, 0, "11"), (0, 1, "22"), (1, 0, "33")] {
+        for (r, c, v) in [(0, 0, "111"), (0, 1, "222"), (1, 0, "333")] {
             e.set_input(0, r, c, v).unwrap();
         }
         run(
@@ -300,7 +300,7 @@ mod tests {
         )
     }
 
-    /// How often `text` is drawn on the sheet.
+    /// How often `text` (longer than a row number) is drawn on the sheet.
     fn drawn(e: &mut SheetEngine, text: &str) -> usize {
         let vp = Viewport::new(600.0, 300.0);
         let page = e.render_viewport_with(0, &vp, |_| {}).unwrap();
@@ -311,11 +311,11 @@ mod tests {
     #[test]
     fn a_linked_picture_shows_the_cells_of_now() {
         let mut e = engine();
-        assert_eq!(drawn(&mut e, "11"), 1);
+        assert_eq!(drawn(&mut e, "111"), 1);
         assert_eq!(paste(&mut e, true)["index"], 0);
-        assert_eq!(drawn(&mut e, "11"), 2);
-        e.set_input(0, 0, 0, "44").unwrap();
-        assert_eq!((drawn(&mut e, "11"), drawn(&mut e, "44")), (0, 2));
+        assert_eq!(drawn(&mut e, "111"), 2);
+        e.set_input(0, 0, 0, "444").unwrap();
+        assert_eq!((drawn(&mut e, "111"), drawn(&mut e, "444")), (0, 2));
         // Its reference follows the cells, and it is there again after saving.
         e.rename_sheet(0, "My data").unwrap();
         e.structural(0, true, 0, 1, false).unwrap();
@@ -327,7 +327,7 @@ mod tests {
             camera::range_of(&g.grp_sp).as_deref(),
             Some("'My data'!$A$2:$B$3")
         );
-        assert_eq!(drawn(&mut back, "44"), 2);
+        assert_eq!(drawn(&mut back, "444"), 2);
         e.undo().unwrap();
         e.undo().unwrap();
         e.undo().unwrap();
@@ -339,8 +339,8 @@ mod tests {
     fn a_picture_stays_as_it_was_pasted() {
         let mut e = engine();
         paste(&mut e, false);
-        e.set_input(0, 0, 0, "44").unwrap();
-        assert_eq!((drawn(&mut e, "11"), drawn(&mut e, "44")), (0, 1));
+        e.set_input(0, 0, 0, "444").unwrap();
+        assert_eq!((drawn(&mut e, "111"), drawn(&mut e, "444")), (0, 1));
         let g = &e.workbook().unwrap().sheets[0].shape_groups[0];
         assert_eq!(camera::range_of(&g.grp_sp), None);
         let (_, png) = &g.images[0];

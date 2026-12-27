@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use bo_model::sheet::{CellRef, Timeline};
 use bo_opc::{resolve_target, Package, Relationship, TargetMode};
 
-use crate::chart::{anchor_cell, parse_dom, Node};
+use crate::chart::{anchor_cell, anchor_offset, parse_dom, Node};
 
 /// Worksheet → timelines part.
 pub const REL_TIMELINE: &str = "http://schemas.microsoft.com/office/2011/relationships/timeline";
@@ -73,11 +73,10 @@ fn caches(pkg: &Package, wb_part: &str) -> HashMap<String, Cache> {
     out
 }
 
-fn anchors(
-    pkg: &Package,
-    sheet_part: &str,
-    rels: &[Relationship],
-) -> HashMap<String, (CellRef, Option<CellRef>)> {
+/// Anchor cells of a frame and the offsets into them.
+type Place = (CellRef, Option<CellRef>, Option<[i64; 4]>);
+
+fn anchors(pkg: &Package, sheet_part: &str, rels: &[Relationship]) -> HashMap<String, Place> {
     let mut out = HashMap::new();
     for rel in rels {
         if rel.mode != TargetMode::Internal || !rel.rel_type.ends_with("/drawing") {
@@ -97,7 +96,10 @@ fn anchors(
                 if let Some(name) = s.attr("name") {
                     let from = anchor.child("from").map(anchor_cell).unwrap_or_default();
                     let to = anchor.child("to").map(anchor_cell);
-                    out.insert(name.to_owned(), (from, to));
+                    let off = |m: &str| anchor.child(m).map(anchor_offset).unwrap_or_default();
+                    let ((a, b), (c, d)) = (off("from"), off("to"));
+                    let offsets = Some([a, b, c, d]).filter(|o| *o != [0; 4]);
+                    out.insert(name.to_owned(), (from, to, offsets));
                 }
             }
         }
@@ -133,7 +135,7 @@ pub(crate) fn read_timelines(
             let Some(cache) = caches.get(&cache_name) else {
                 continue;
             };
-            let (from, to) = places.get(&name).copied().unwrap_or_default();
+            let (from, to, offsets) = places.get(&name).copied().unwrap_or_default();
             // [MS-XLSX] CT_Timeline booleans default to true: only an explicit false hides.
             let off = |a: &str| t.attr(a).is_some_and(|v| v == "0" || v == "false");
             out.push(Timeline {
@@ -153,6 +155,7 @@ pub(crate) fn read_timelines(
                 end: cache.end.clone(),
                 from,
                 to,
+                offsets,
                 cache_part: cache.part.clone(),
                 part: part.clone(),
                 dirty: false,

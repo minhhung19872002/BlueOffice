@@ -11,32 +11,36 @@ import type {
 import { Dialog } from '@blueoffice/ui';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import styles from './SmartArtDialog.module.css';
+import {
+  followsTheme,
+  SMARTART_COLOR_GROUPS,
+  SMARTART_STYLE_GROUPS,
+  smartArtColorName,
+  smartArtGroupName,
+} from './smartArtLooks';
 
 /** The BlueOffice layout library by category (`bo_pptx::diagram_layout::Layout::ALL`). */
 export const SMARTART_LIBRARY: {
   category: SlideSmartArtCategory;
   layouts: SlideSmartArtLayout[];
 }[] = [
-  { category: 'list', layouts: ['list', 'listVertical'] },
-  { category: 'process', layouts: ['process', 'processChevron', 'processVertical'] },
-  { category: 'cycle', layouts: ['cycle', 'cycleRadial'] },
-  { category: 'hierarchy', layouts: ['hierarchy', 'hierarchyHorizontal'] },
-  { category: 'matrix', layouts: ['matrix', 'matrixCentered'] },
-  { category: 'pyramid', layouts: ['pyramid', 'pyramidInverted'] },
-  { category: 'relationship', layouts: ['relationship', 'relationshipTarget'] },
-  { category: 'picture', layouts: ['picture', 'pictureStrip'] },
+  { category: 'list', layouts: ['list', 'listVertical', 'listColumns'] },
+  {
+    category: 'process',
+    layouts: ['process', 'processChevron', 'processVertical', 'processSteps', 'processTimeline'],
+  },
+  { category: 'cycle', layouts: ['cycle', 'cycleRadial', 'cycleBlocks'] },
+  { category: 'hierarchy', layouts: ['hierarchy', 'hierarchyHorizontal', 'hierarchyTable'] },
+  { category: 'matrix', layouts: ['matrix', 'matrixCentered', 'matrixTitled'] },
+  { category: 'pyramid', layouts: ['pyramid', 'pyramidInverted', 'pyramidList'] },
+  {
+    category: 'relationship',
+    layouts: ['relationship', 'relationshipTarget', 'relationshipResult'],
+  },
+  { category: 'picture', layouts: ['picture', 'pictureStrip', 'pictureCaption', 'pictureCircles'] },
 ];
 
 export const SMARTART_LAYOUTS: SlideSmartArtLayout[] = SMARTART_LIBRARY.flatMap((g) => g.layouts);
-
-const SMARTART_COLORS: SlideSmartArtColors[] = [
-  'colorful',
-  'blue',
-  'green',
-  'orange',
-  'purple',
-  'gray',
-];
 
 /** Outline text → items: one node per line, each leading tab (or two spaces) one level deeper. */
 export function itemsOf(text: string): SlideSmartArtItem[] {
@@ -64,10 +68,14 @@ export type SmartArtNodeOp = 'add' | 'remove' | 'promote' | 'demote' | 'up' | 'd
  */
 const previewCache = new Map<string, Promise<SmartArtPreview[]>>();
 
-/** Loads the layout thumbnails for colours `colors` and look `style` (from the engine). */
+/**
+ * Loads the layout thumbnails for colours `colors` and look `style` (from the engine); with `one`
+ * the thumbnails of that layout in every colouring or look.
+ */
 export type SmartArtPreviewLoader = (
   colors: SlideSmartArtColors,
   style: SlideSmartArtStyle,
+  one?: { layout: SlideSmartArtLayout; of: 'colors' | 'styles' },
 ) => Promise<SmartArtPreview[]>;
 
 /** The cached thumbnails for `colors` / `style` (a failed load is not kept). */
@@ -79,6 +87,8 @@ export function smartArtPreviews(
   // A diagram's own colours / look are in its file: the library is shown in the defaults.
   const c = colors === 'file' ? 'colorful' : colors;
   const s = style === 'file' ? 'fill' : style;
+  // The theme may be another one the next time.
+  if (followsTheme(c)) return load(c, s);
   const key = `${c}|${s}`;
   let hit = previewCache.get(key);
   if (!hit) {
@@ -136,6 +146,31 @@ export function realignPictures(
     if (k < 0) return undefined;
     used.add(k);
     return pictures[k];
+  });
+}
+
+/**
+ * What the outline as text does not show, back from the items the dialog opened with: an assistant
+ * and a branch belong to the node of the same text and level, a crop to the picture.
+ */
+export function withHidden(
+  items: SlideSmartArtItem[],
+  before: SlideSmartArtItem[],
+): SlideSmartArtItem[] {
+  const used = new Set<number>();
+  return items.map((it) => {
+    const k = before.findIndex(
+      (b, i) => !used.has(i) && b.text === it.text && b.level === it.level,
+    );
+    if (k >= 0) used.add(k);
+    const old = before[k];
+    const crop = it.picture && before.find((b) => b.picture === it.picture)?.crop;
+    return {
+      ...it,
+      ...(old?.assistant && { assistant: true }),
+      ...(old?.branch && { branch: old.branch }),
+      ...(crop && { crop }),
+    };
   });
 }
 
@@ -379,7 +414,9 @@ export function SmartArtDialog({
             type="button"
             data-testid="smartart-ok"
             disabled={items.length === 0}
-            onClick={() => onApply({ layout, items, colors, style })}
+            onClick={() =>
+              onApply({ layout, items: withHidden(items, initial.items), colors, style })
+            }
           >
             {t(mode === 'insert' ? 'slideEditor.smartart.insert' : 'slideEditor.smartart.apply')}
           </button>
@@ -436,10 +473,14 @@ export function SmartArtDialog({
             {initial.colors === 'file' && (
               <option value="file">{t('slideEditor.smartart.palette.file')}</option>
             )}
-            {SMARTART_COLORS.map((c) => (
-              <option key={c} value={c}>
-                {t(`slideEditor.smartart.palette.${c}`)}
-              </option>
+            {SMARTART_COLOR_GROUPS.map((g) => (
+              <optgroup key={g.title + (g.n ?? '')} label={smartArtGroupName(t, g)}>
+                {g.ids.map((c) => (
+                  <option key={c} value={c}>
+                    {smartArtColorName(t, c)}
+                  </option>
+                ))}
+              </optgroup>
             ))}
           </select>
         </label>
@@ -453,8 +494,15 @@ export function SmartArtDialog({
             {initial.style === 'file' && (
               <option value="file">{t('slideEditor.smartart.styles.file')}</option>
             )}
-            <option value="fill">{t('slideEditor.smartart.styles.fill')}</option>
-            <option value="outline">{t('slideEditor.smartart.styles.outline')}</option>
+            {SMARTART_STYLE_GROUPS.map((g) => (
+              <optgroup key={g.title} label={smartArtGroupName(t, g)}>
+                {g.ids.map((c) => (
+                  <option key={c} value={c}>
+                    {t(`slideEditor.smartart.styles.${c}`)}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
           </select>
         </label>
         <div

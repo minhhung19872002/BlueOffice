@@ -23,7 +23,7 @@ use bo_opc::{Package, Relationship, TargetMode};
 use serde::{Deserialize, Serialize};
 
 /// Content type of an embedded workbook (ECMA-376 Part 1, §12.3.24 SpreadsheetML package).
-pub(super) const CT_XLSX: &str =
+pub(crate) const CT_XLSX: &str =
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 /// Relationship type of an embedded package (§15.2.11 / §21.2.2.63 externalData).
 pub(super) const REL_PACKAGE: &str =

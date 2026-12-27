@@ -602,8 +602,11 @@ fn value_scale(
     )
 }
 
-/// The value axis of a surface in a chart `h` points high: its divisions are the bands of the legend,
-/// which stands before the walls do.
+/// The value axis of a surface with `h` points of the chart left under its title and beside its
+/// legend: its divisions are the bands of the legend, which stands before the walls do. The walls
+/// are 0.605 of what the names of the categories leave (measured at 9 and 14 pt with and without title
+/// and legend: up to 60 by 10 from 121 pt of plot, not in 117). From above there is no axis and the
+/// unit is the next coarser one at every height from 80 to 620 pt.
 pub(super) fn surface_scale(
     plot: &ChartPlot,
     ss: &[Ser],
@@ -611,7 +614,18 @@ pub(super) fn surface_scale(
     h: f64,
     font: f64,
 ) -> elements::ValScale {
-    value_scale(plot, ss, axes, (0.3 * h, scales::WALL_EM * font))
+    let above = !plot.three_d
+        || axes
+            .view3d
+            .as_ref()
+            .is_some_and(|v| !v.r_ang_ax && v.rot_x.abs() > 85);
+    let room = scales::WALL_EM * font;
+    let wall = if above {
+        5.5 * room
+    } else {
+        0.605 * (h - 12.5 - 1.72 * font).max(0.0)
+    };
+    value_scale(plot, ss, axes, (wall, room))
 }
 
 /// The series stand on each other.
@@ -973,8 +987,13 @@ pub(super) fn draw(
     };
     // Grid lines along the wall (or the floor, under bars) and the back.
     let text_gap = auto_layout::text_gap(font);
-    // Lines in a scene are half as wide again as flat ones.
-    let grid_w = 1.5 * look.grid_w.unwrap_or(0.75);
+    // Lines in a scene are half as wide again as flat ones, not those behind a surface.
+    let wider = if plot.kind == ChartKind::Surface {
+        1.0
+    } else {
+        1.5
+    };
+    let grid_w = wider * look.grid_w.unwrap_or(0.75);
     for tv in scale.ticks() {
         let v = scale.untf(tv);
         let y = scale.frac(tv) * height;
@@ -1050,13 +1069,23 @@ pub(super) fn draw(
             elements::tick(kind, spot, horizontal, inward, len, out);
         }
     }
-    if look.axis_auto && !chart_axes.cat.deleted && chart_axes.cat.line.unwrap_or(true) {
-        for i in 0..=n {
-            let kind = elements::major_tick(&chart_axes.cat);
-            let len = elements::tick_len(false, font);
-            let spot = at([i as f64, if horizontal { 0.0 } else { base }, z_near]);
+    if !chart_axes.cat.deleted && chart_axes.cat.line.unwrap_or(true) {
+        let kind = elements::major_tick(&chart_axes.cat);
+        let len = elements::tick_len(false, font);
+        // Between the categories, or at each where they stand on the edges.
+        for i in 0..n + usize::from(!edges) {
+            let x = if edges { cx(i) } else { i as f64 };
+            let spot = at([x, if horizontal { 0.0 } else { base }, z_near]);
             let inward = if horizontal && at_left { 1.0 } else { -1.0 };
             elements::tick(kind, spot, !horizontal, inward, len, out);
+        }
+        // The series axis has those of the categories (measured on a surface).
+        if rows > 1 && !horizontal && plot.kind == ChartKind::Surface {
+            let inward = if at_left { -1.0 } else { 1.0 };
+            for j in 0..rows {
+                let z = depth * j as f64 / (rows - 1) as f64;
+                elements::tick(kind, at([x_open, base, z]), false, inward, len, out);
+            }
         }
     }
     // Objects.

@@ -46,6 +46,14 @@ export const RULER_SNAP = 18;
 export const RULER_LENGTH = 520;
 export const RULER_THICKNESS = 56;
 
+export interface Brush {
+  /** `RRGGBB`. */
+  color: string;
+  /** Points. */
+  width: number;
+  highlighter: boolean;
+}
+
 export interface DrawState {
   tool: DrawTool;
   penColor: PenColor;
@@ -53,6 +61,10 @@ export interface DrawState {
   penWidth: WidthPreset;
   highlighterWidth: WidthPreset;
   ruler: Ruler | null;
+  /** Colour and width of the pen or highlighter in hand, in place of the presets. */
+  brush?: Brush;
+  /** What the point eraser takes; left out: the points within {@link ERASER_RADIUS}. */
+  eraser?: { radius: number; mode: 'point' | 'segment' };
   /** Recognised pen strokes become shapes as they are drawn (CORE-INK-002). */
   autoShape: boolean;
 }
@@ -68,7 +80,8 @@ export const INITIAL_DRAW: DrawState = {
 };
 
 /** Colour and width of the active pen or highlighter. */
-export function brushOf(s: DrawState): { color: string; width: number; highlighter: boolean } {
+export function brushOf(s: DrawState): Brush {
+  if (s.brush && s.brush.highlighter === (s.tool === 'highlighter')) return s.brush;
   if (s.tool === 'highlighter') {
     return {
       color: HIGHLIGHTER_COLORS[s.highlighterColor],

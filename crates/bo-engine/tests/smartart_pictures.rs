@@ -277,7 +277,7 @@ fn a_node_is_found_and_its_text_edited_in_one_undo_step() {
     // Layout previews for the dialog.
     let r = run(&mut e, r#"{"cmd":"smartArtPreviews","colors":"green"}"#);
     let list = r.smartart_previews.unwrap();
-    assert_eq!(list.as_array().unwrap().len(), 17);
+    assert_eq!(list.as_array().unwrap().len(), 27);
     assert!(list[0]["svg"].as_str().unwrap().contains("#2E8B57"));
     assert!(
         try_run(&mut e, r#"{"cmd":"smartArtPreviews","colors":"rainbow"}"#)

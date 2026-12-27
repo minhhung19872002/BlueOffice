@@ -138,7 +138,7 @@ impl Engine {
     pub fn export_as_at(&self, format: &str, now: Option<i64>) -> Result<Vec<u8>> {
         match format.to_ascii_lowercase().as_str() {
             "epub" => {
-                let doc = &*self.document_with_ink_pictures()?;
+                let doc = &*self.document_with_pictures()?;
                 let props = self.props.get();
                 let title = if props.title.trim().is_empty() {
                     title_of(&self.name)
@@ -174,13 +174,13 @@ impl Engine {
                 .map_err(|e| EngineError::Format(e.to_string()))
             }
             "html" | "htm" => {
-                let doc = &*self.document_with_ink_pictures()?;
+                let doc = &*self.document_with_pictures()?;
                 let filled = doc.with_table_style_fills();
                 let doc = filled.as_ref().unwrap_or(doc);
                 Ok(bo_html::write_html(doc, title_of(&self.name)).into_bytes())
             }
             "mht" | "mhtml" => {
-                let doc = &*self.document_with_ink_pictures()?;
+                let doc = &*self.document_with_pictures()?;
                 let filled = doc.with_table_style_fills();
                 let doc = filled.as_ref().unwrap_or(doc);
                 Ok(bo_html::write_mht(doc, title_of(&self.name)))
@@ -196,10 +196,10 @@ impl Engine {
             // ODF 1.3 text document (the organization's default format, BlueAdmin):
             // paragraphs with their character and paragraph formatting (`bo-odf`).
             "odt" => {
-                let doc = &*self.document_with_ink_pictures()?;
+                let (doc, charts) = self.document_with_charts()?;
                 let filled = doc.with_table_style_fills();
-                let doc = filled.as_ref().unwrap_or(doc);
-                bo_odf::write_odt(doc).map_err(|e| EngineError::Format(e.to_string()))
+                let doc = filled.as_ref().unwrap_or(&doc);
+                bo_odf::write_odt_with(doc, &charts).map_err(|e| EngineError::Format(e.to_string()))
             }
             // ODF 1.3 presentation (the organization's default format, BlueAdmin).
             "odp" => {

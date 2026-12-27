@@ -1,28 +1,19 @@
 /**
- * Shape effects and WordArt in BlueSlide (CORE-SHAPE-002): the "Effects" group of the
- * shape tab with the shared galleries of `@blueoffice/ui` (`ShapeEffectsMenu`,
- * `TextEffectsMenu`). Every gallery entry is a registry command mapped onto the engine's
- * `shapeEffects` command.
+ * Shape effects and WordArt in BlueSlide (CORE-SHAPE-002): the menus of the Shape Format tab, and
+ * every ready-made effect as a registry command (`shapeEffects` of the engine).
  */
 import type { CommandRegistry } from '@blueoffice/editor';
-import type { useTranslation } from '@blueoffice/i18n';
 import type { SlideCommand } from '@blueoffice/platform';
 import {
-  Popover,
-  ShapeEffectsMenu,
-  TextEffectsMenu,
   WARP_PRESETS,
   allEffectIds,
   effectOpOf,
-  type EffectLabel,
-  type RibbonGroup,
+  type RibbonItem,
   type WarpPreview,
 } from '@blueoffice/ui';
-import { Sparkles, Type } from 'lucide-react';
+import { EffectsMenu } from './fxMenus';
+import { kit, type RibbonContext } from './ribbonTabs';
 import type { ShapeToolState } from './shapeFormat';
-import styles from './shapeFormat.module.css';
-
-type T = ReturnType<typeof useTranslation>['t'];
 
 /** Effects apply to every selected shape. */
 const anyShape = (s: ShapeToolState) => !!s.isShape || !!s.mergeable;
@@ -58,74 +49,24 @@ export function warpPreviewLoader(
   };
 }
 
-/** The "Effects" group of the shape tab. */
-export function shapeEffectsGroup<S extends ShapeToolState>({
-  t,
-  state,
-  exec,
-  loadPreviews,
-}: {
-  t: T;
-  state: S;
-  exec: (id: string) => void;
-  loadPreviews: () => Promise<WarpPreview[] | null>;
-}): RibbonGroup {
-  const label: EffectLabel = (key, vars) => t(`shapeEffects.${key}`, vars);
-  const on = anyShape(state);
-  const none = () => {};
-  return {
-    id: 'shapeEffects',
-    label: t('shapeEffects.group'),
-    items: [
-      {
-        id: 'shape.effects',
-        label: label('shapeEffects'),
-        onSelect: none,
-        enabled: on,
-        render: (
-          <Popover
-            trigger={
-              <span className={styles.trigger}>
-                <Sparkles size={18} aria-hidden="true" />
-                <span>{label('shapeEffects')}</span>
-              </span>
-            }
-            label={label('shapeEffects')}
-            disabled={!on}
-            testId="shape-effects-menu"
-          >
-            {(close) => <ShapeEffectsMenu label={label} exec={exec} close={close} />}
-          </Popover>
-        ),
-      },
-      {
-        id: 'text.effects',
-        label: label('textEffects'),
-        onSelect: none,
-        enabled: on,
-        render: (
-          <Popover
-            trigger={
-              <span className={styles.trigger}>
-                <Type size={18} aria-hidden="true" />
-                <span>{label('textEffects')}</span>
-              </span>
-            }
-            label={label('textEffects')}
-            disabled={!on}
-            testId="text-effects-menu"
-          >
-            {(close) => (
-              <TextEffectsMenu
-                label={label}
-                exec={exec}
-                close={close}
-                loadPreviews={loadPreviews}
-              />
-            )}
-          </Popover>
-        ),
-      },
-    ],
-  };
+/** Shape Effects and Text Effects of the Shape Format tab. */
+export function effectItems(
+  c: RibbonContext,
+  loadWarps: () => Promise<WarpPreview[] | null>,
+): [shape: RibbonItem, text: RibbonItem] {
+  const { t, state } = c;
+  const { drop } = kit(c);
+  const small = { size: 'small' as const, labelled: true };
+  return [
+    drop('shape.effects', t('slideRibbon.shapeEffects'), 'slide.effects', [], {
+      ...small,
+      enabled: anyShape(state),
+      menuContent: (close) => <EffectsMenu c={c} of="shape" close={close} />,
+    }),
+    drop('text.effects', t('shapeEffects.textEffects'), 'format.textEffects', [], {
+      ...small,
+      enabled: state.hasText,
+      menuContent: (close) => <EffectsMenu c={c} of="text" close={close} loadWarps={loadWarps} />,
+    }),
+  ];
 }

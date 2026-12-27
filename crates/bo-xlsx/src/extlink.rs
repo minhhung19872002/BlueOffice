@@ -200,11 +200,11 @@ fn part_xml(link: &ExternalLink) -> (String, String) {
     if !link.names.is_empty() {
         s.push_str("<definedNames>");
         for (n, r) in &link.names {
-            s.push_str(&format!(
-                "<definedName name=\"{}\" refersTo=\"{}\"/>",
-                escape(n),
-                escape(r)
-            ));
+            s.push_str(&format!("<definedName name=\"{}\"", escape(n)));
+            if !r.is_empty() {
+                s.push_str(&format!(" refersTo=\"{}\"", escape(r)));
+            }
+            s.push_str("/>");
         }
         s.push_str("</definedNames>");
     }
@@ -311,6 +311,11 @@ pub fn add(wb: &mut Workbook, link: ExternalLink) -> usize {
         store(wb, i);
         return i;
     }
+    append(wb, link)
+}
+
+/// Adds `link` after the links the workbook has and gives its place (0-based).
+pub fn append(wb: &mut Workbook, link: ExternalLink) -> usize {
     let free = |taken: &dyn Fn(&str) -> bool, name: &dyn Fn(usize) -> String| {
         (1..=usize::MAX)
             .map(name)

@@ -29,6 +29,7 @@ import type {
   CharFormat,
   DocSmartArtInfo,
   EditCommand,
+  EditResult,
   ControlInfo,
   MergePrompt,
   OpenedFile,
@@ -5362,6 +5363,21 @@ function EditorInner({
     (c: EditCommand) => controller.current?.run(c) ?? Promise.resolve(null),
     [],
   );
+  /** Envelopes and labels take the place of the open document, whose changes are asked about. */
+  const runMain = useCallback(
+    async (cmd: EditCommand) =>
+      cmd.cmd === 'mergePresets' || (await mayLeave.current()) ? runCommand(cmd) : null,
+    [runCommand],
+  );
+  const mainDone = useCallback(
+    async (res: EditResult) => {
+      const kind = store.getState().dialog === 'mergeEnvelope' ? 'envelopes' : 'labels';
+      stored.current = null;
+      await loaded(res.info);
+      await runCommand({ cmd: 'mergeSetKind', kind });
+    },
+    [loaded, runCommand, store],
+  );
   const previewChart = useCallback(
     async (d: ChartDraft) => (await runCommand(chartPreviewCommand(d, t)))?.chartPreview ?? null,
     [runCommand, t],
@@ -9012,20 +9028,8 @@ function EditorInner({
                 return (
                   <Comp
                     fields={state.merge?.fields ?? []}
-                    // It takes the place of the open document, whose changes are asked about.
-                    run={async (cmd) =>
-                      cmd.cmd === 'mergePresets' || (await mayLeave.current())
-                        ? runCommand(cmd)
-                        : null
-                    }
-                    onDone={async (res) => {
-                      stored.current = null;
-                      await loaded(res.info);
-                      await runCommand({
-                        cmd: 'mergeSetKind',
-                        kind: Comp === EnvelopeDialog ? 'envelopes' : 'labels',
-                      });
-                    }}
+                    run={runMain}
+                    onDone={mainDone}
                     onClose={closeDialog}
                   />
                 );

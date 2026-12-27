@@ -969,6 +969,10 @@ export class DocController {
       const stop = e.alt || still ? null : this.snap?.(o.page, free, this.near);
       const to = { ...free, ...(stop && { x: stop.x, y: stop.y }) };
       if (e.type === 'drag') {
+        if (!o.moved) {
+          const keys = new Set(this.picked().map(keyOf));
+          this.lookAround(o.page, (x) => keys.has(keyOf(x)));
+        }
         o.moved = true;
         // One frame around them shows where they go, with the guides they stop at.
         if (e.page === o.page)
@@ -999,8 +1003,7 @@ export class DocController {
         const frames = picks.flatMap(({ frame }) => (frame?.page === e.page ? [frame] : []));
         const box = around(frames);
         this.picksDrag = { page: e.page, x: e.x, y: e.y, moved: false, box };
-        const keys = new Set(picks.map(keyOf));
-        this.lookAround(e.page, (o) => keys.has(keyOf(o)));
+        this.near = [];
         return;
       }
     }
@@ -1028,7 +1031,7 @@ export class DocController {
       const body = d.textBox ? within(GRIP) && !within(-GRIP) : within(0);
       if (handle || (body && d.anchored)) {
         this.objectDrag = { d, x: e.x, y: e.y, handle, moved: false };
-        if (!handle) this.lookAround(d.page, (o) => o.selected);
+        this.near = [];
         return;
       }
     }
@@ -1067,6 +1070,7 @@ export class DocController {
         ? dragged(o.d, o.handle, dx, dy, e.shift || !!o.d.picture)
         : { ...free, ...(stop && { x: stop.x, y: stop.y }) };
       if (e.type === 'drag') {
+        if (!o.moved && !o.handle) this.lookAround(o.d.page, (x) => x.selected);
         o.moved = true;
         // The frame shows where the object goes.
         if (e.page === o.d.page)

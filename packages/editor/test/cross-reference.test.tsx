@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { I18nextProvider, createI18n } from '@blueoffice/i18n';
 import type { EditCommand, EditResult, RefTarget } from '@blueoffice/platform';

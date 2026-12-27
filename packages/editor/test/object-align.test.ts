@@ -23,9 +23,9 @@ describe('aligning several objects', () => {
 
 describe('a dragged object', () => {
   it('stops at other objects when that is on', () => {
-    const others = [box(200, 300, 50, 40)];
+    const others = [box(200, 50, 300, 40)];
     const at = (snapObjects: boolean) =>
-      snapBox(box(252, 400, 30, 30), 4, {
+      snapBox(box(252, 30, 400, 30), 4, {
         page,
         margin,
         settings: { ...GRID_DEFAULT, snapObjects },

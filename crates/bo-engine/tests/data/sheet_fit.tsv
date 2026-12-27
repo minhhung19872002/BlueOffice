@@ -1,0 +1,581 @@
+# Sizes of columns and rows of the reference spreadsheet at 125 % (1 px = 0.6 pt), read
+# through its automation on 2026-12-27.
+# fit  font size  width after auto-fit  text
+# num  font size  width after auto-fit  narrowest width that still shows the number  number as shown
+# wrap font size  column width  height of the row after auto-fit  text
+fit	Calibri	10	65	TP.HCM
+fit	Calibri	10	43	Tổng
+fit	Calibri	10	37	Vốn
+fit	Calibri	10	49	Trung
+fit	Calibri	10	57	Ngày 1
+fit	Calibri	10	82	Doanh thu
+fit	Calibri	10	89	Khách hàng
+fit	Calibri	10	70	Mã hàng
+fit	Calibri	10	71	Số lượng
+fit	Calibri	10	63	Đơn giá
+fit	Calibri	10	83	Thành tiền
+fit	Calibri	10	62	Ghi chú
+fit	Calibri	10	44	Total
+fit	Calibri	10	64	Product
+fit	Calibri	10	56	Region
+fit	Calibri	10	70	Quantity
+fit	Calibri	10	66	AVATAR
+fit	Calibri	10	89	WAVE Type
+fit	Calibri	10	78	Yearly Tax
+fit	Calibri	10	91	2026-01-15
+fit	Calibri	10	80	1.234.567
+fit	Calibri	10	91	Grand Total
+fit	Calibri	10	119	Tồn kho cuối kỳ
+fit	Calibri	10	56	Hà Nội
+fit	Calibri	10	68	Đà Nẵng
+fit	Calibri	10	107	Product name
+fit	Calibri	10	118	Invoice number
+fit	Calibri	10	269	Công ty TNHH Thương mại Việt Nam
+fit	Calibri	10	402	Báo cáo doanh thu theo khu vực và nhân viên bán hàng
+fit	Calibri	10	431	Tổng hợp công nợ phải thu của khách hàng đến ngày 31/12
+fit	Calibri	10	325	The quick brown fox jumps over the lazy dog
+fit	Calibri	10	387	Total amount to be paid before the end of the month
+fit	Calibri	10	375	Two lines of text that do not quite fit in one column
+fit	Calibri	10	425	Vật tư, thiết bị văn phòng và chi phí vận chuyển năm 2026
+fit	Calibri	10	330	AVAILABLE TYPES TO VERIFY TODAY AT WORK
+fit	Calibri	10	466	Figures are shown in thousands of euros unless noted otherwise
+num	Calibri	10	49	47	1,000
+num	Calibri	10	58	56	12,000
+num	Calibri	10	67	65	345,000
+num	Calibri	10	85	83	1234,5000
+num	Calibri	10	85	83	98765,000
+num	Calibri	10	103	101	1234567,000
+num	Calibri	10	81	79	-4711,000
+num	Calibri	10	58	56	,12500
+num	Calibri	10	103	101	31415,92650
+num	Calibri	10	122	119	777777777,000
+wrap	Calibri	10	115	69	Công ty TNHH Thương mại Việt Nam
+wrap	Calibri	10	115	92	Báo cáo doanh thu theo khu vực và nhân viên bán hàng
+wrap	Calibri	10	115	115	Tổng hợp công nợ phải thu của khách hàng đến ngày 31/12
+wrap	Calibri	10	115	92	The quick brown fox jumps over the lazy dog
+wrap	Calibri	10	115	92	Total amount to be paid before the end of the month
+wrap	Calibri	10	115	92	Two lines of text that do not quite fit in one column
+wrap	Calibri	10	115	115	Vật tư, thiết bị văn phòng và chi phí vận chuyển năm 2026
+wrap	Calibri	10	115	92	AVAILABLE TYPES TO VERIFY TODAY AT WORK
+wrap	Calibri	10	115	138	Figures are shown in thousands of euros unless noted otherwise
+wrap	Calibri	10	187	46	Công ty TNHH Thương mại Việt Nam
+wrap	Calibri	10	187	69	Báo cáo doanh thu theo khu vực và nhân viên bán hàng
+wrap	Calibri	10	187	69	Tổng hợp công nợ phải thu của khách hàng đến ngày 31/12
+wrap	Calibri	10	187	46	The quick brown fox jumps over the lazy dog
+wrap	Calibri	10	187	69	Total amount to be paid before the end of the month
+wrap	Calibri	10	187	69	Two lines of text that do not quite fit in one column
+wrap	Calibri	10	187	69	Vật tư, thiết bị văn phòng và chi phí vận chuyển năm 2026
+wrap	Calibri	10	187	46	AVAILABLE TYPES TO VERIFY TODAY AT WORK
+wrap	Calibri	10	187	69	Figures are shown in thousands of euros unless noted otherwise
+fit	Calibri	11	68	TP.HCM
+fit	Calibri	11	45	Tổng
+fit	Calibri	11	38	Vốn
+fit	Calibri	11	50	Trung
+fit	Calibri	11	59	Ngày 1
+fit	Calibri	11	85	Doanh thu
+fit	Calibri	11	92	Khách hàng
+fit	Calibri	11	72	Mã hàng
+fit	Calibri	11	73	Số lượng
+fit	Calibri	11	64	Đơn giá
+fit	Calibri	11	86	Thành tiền
+fit	Calibri	11	63	Ghi chú
+fit	Calibri	11	47	Total
+fit	Calibri	11	66	Product
+fit	Calibri	11	59	Region
+fit	Calibri	11	72	Quantity
+fit	Calibri	11	68	AVATAR
+fit	Calibri	11	93	WAVE Type
+fit	Calibri	11	84	Yearly Tax
+fit	Calibri	11	93	2026-01-15
+fit	Calibri	11	82	1.234.567
+fit	Calibri	11	95	Grand Total
+fit	Calibri	11	124	Tồn kho cuối kỳ
+fit	Calibri	11	59	Hà Nội
+fit	Calibri	11	71	Đà Nẵng
+fit	Calibri	11	111	Product name
+fit	Calibri	11	123	Invoice number
+fit	Calibri	11	279	Công ty TNHH Thương mại Việt Nam
+fit	Calibri	11	420	Báo cáo doanh thu theo khu vực và nhân viên bán hàng
+fit	Calibri	11	444	Tổng hợp công nợ phải thu của khách hàng đến ngày 31/12
+fit	Calibri	11	338	The quick brown fox jumps over the lazy dog
+fit	Calibri	11	405	Total amount to be paid before the end of the month
+fit	Calibri	11	393	Two lines of text that do not quite fit in one column
+fit	Calibri	11	436	Vật tư, thiết bị văn phòng và chi phí vận chuyển năm 2026
+fit	Calibri	11	353	AVAILABLE TYPES TO VERIFY TODAY AT WORK
+fit	Calibri	11	484	Figures are shown in thousands of euros unless noted otherwise
+num	Calibri	11	49	47	1,000
+num	Calibri	11	58	56	12,000
+num	Calibri	11	67	65	345,000
+num	Calibri	11	85	83	1234,5000
+num	Calibri	11	85	83	98765,000
+num	Calibri	11	103	101	1234567,000
+num	Calibri	11	82	80	-4711,000
+num	Calibri	11	58	56	,12500
+num	Calibri	11	103	101	31415,92650
+num	Calibri	11	122	119	777777777,000
+wrap	Calibri	11	115	72	Công ty TNHH Thương mại Việt Nam
+wrap	Calibri	11	115	120	Báo cáo doanh thu theo khu vực và nhân viên bán hàng
+wrap	Calibri	11	115	120	Tổng hợp công nợ phải thu của khách hàng đến ngày 31/12
+wrap	Calibri	11	115	96	The quick brown fox jumps over the lazy dog
+wrap	Calibri	11	115	120	Total amount to be paid before the end of the month
+wrap	Calibri	11	115	96	Two lines of text that do not quite fit in one column
+wrap	Calibri	11	115	120	Vật tư, thiết bị văn phòng và chi phí vận chuyển năm 2026
+wrap	Calibri	11	115	96	AVAILABLE TYPES TO VERIFY TODAY AT WORK
+wrap	Calibri	11	115	144	Figures are shown in thousands of euros unless noted otherwise
+wrap	Calibri	11	187	48	Công ty TNHH Thương mại Việt Nam
+wrap	Calibri	11	187	72	Báo cáo doanh thu theo khu vực và nhân viên bán hàng
+wrap	Calibri	11	187	72	Tổng hợp công nợ phải thu của khách hàng đến ngày 31/12
+wrap	Calibri	11	187	48	The quick brown fox jumps over the lazy dog
+wrap	Calibri	11	187	72	Total amount to be paid before the end of the month
+wrap	Calibri	11	187	72	Two lines of text that do not quite fit in one column
+wrap	Calibri	11	187	72	Vật tư, thiết bị văn phòng và chi phí vận chuyển năm 2026
+wrap	Calibri	11	187	72	AVAILABLE TYPES TO VERIFY TODAY AT WORK
+wrap	Calibri	11	187	72	Figures are shown in thousands of euros unless noted otherwise
+fit	Calibri	14	84	TP.HCM
+fit	Calibri	14	55	Tổng
+fit	Calibri	14	46	Vốn
+fit	Calibri	14	63	Trung
+fit	Calibri	14	73	Ngày 1
+fit	Calibri	14	107	Doanh thu
+fit	Calibri	14	118	Khách hàng
+fit	Calibri	14	91	Mã hàng
+fit	Calibri	14	92	Số lượng
+fit	Calibri	14	80	Đơn giá
+fit	Calibri	14	108	Thành tiền
+fit	Calibri	14	80	Ghi chú
+fit	Calibri	14	56	Total
+fit	Calibri	14	83	Product
+fit	Calibri	14	72	Region
+fit	Calibri	14	90	Quantity
+fit	Calibri	14	84	AVATAR
+fit	Calibri	14	115	WAVE Type
+fit	Calibri	14	102	Yearly Tax
+fit	Calibri	14	120	2026-01-15
+fit	Calibri	14	105	1.234.567
+fit	Calibri	14	120	Grand Total
+fit	Calibri	14	153	Tồn kho cuối kỳ
+fit	Calibri	14	71	Hà Nội
+fit	Calibri	14	88	Đà Nẵng
+fit	Calibri	14	141	Product name
+fit	Calibri	14	155	Invoice number
+fit	Calibri	14	353	Công ty TNHH Thương mại Việt Nam
+fit	Calibri	14	534	Báo cáo doanh thu theo khu vực và nhân viên bán hàng
+fit	Calibri	14	573	Tổng hợp công nợ phải thu của khách hàng đến ngày 31/12
+fit	Calibri	14	429	The quick brown fox jumps over the lazy dog
+fit	Calibri	14	512	Total amount to be paid before the end of the month
+fit	Calibri	14	496	Two lines of text that do not quite fit in one column
+fit	Calibri	14	560	Vật tư, thiết bị văn phòng và chi phí vận chuyển năm 2026
+fit	Calibri	14	443	AVAILABLE TYPES TO VERIFY TODAY AT WORK
+fit	Calibri	14	616	Figures are shown in thousands of euros unless noted otherwise
+num	Calibri	14	63	61	1,000
+num	Calibri	14	75	73	12,000
+num	Calibri	14	87	85	345,000
+num	Calibri	14	111	109	1234,5000
+num	Calibri	14	111	109	98765,000
+num	Calibri	14	136	133	1234567,000
+num	Calibri	14	106	104	-4711,000
+num	Calibri	14	75	73	,12500
+num	Calibri	14	136	133	31415,92650
+num	Calibri	14	161	157	777777777,000
+wrap	Calibri	14	115	150	Công ty TNHH Thương mại Việt Nam
+wrap	Calibri	14	115	180	Báo cáo doanh thu theo khu vực và nhân viên bán hàng
+wrap	Calibri	14	115	180	Tổng hợp công nợ phải thu của khách hàng đến ngày 31/12
+wrap	Calibri	14	115	150	The quick brown fox jumps over the lazy dog
+wrap	Calibri	14	115	180	Total amount to be paid before the end of the month
+wrap	Calibri	14	115	180	Two lines of text that do not quite fit in one column
+wrap	Calibri	14	115	180	Vật tư, thiết bị văn phòng và chi phí vận chuyển năm 2026
+wrap	Calibri	14	115	150	AVAILABLE TYPES TO VERIFY TODAY AT WORK
+wrap	Calibri	14	115	210	Figures are shown in thousands of euros unless noted otherwise
+wrap	Calibri	14	187	90	Công ty TNHH Thương mại Việt Nam
+wrap	Calibri	14	187	120	Báo cáo doanh thu theo khu vực và nhân viên bán hàng
+wrap	Calibri	14	187	120	Tổng hợp công nợ phải thu của khách hàng đến ngày 31/12
+wrap	Calibri	14	187	90	The quick brown fox jumps over the lazy dog
+wrap	Calibri	14	187	90	Total amount to be paid before the end of the month
+wrap	Calibri	14	187	90	Two lines of text that do not quite fit in one column
+wrap	Calibri	14	187	120	Vật tư, thiết bị văn phòng và chi phí vận chuyển năm 2026
+wrap	Calibri	14	187	90	AVAILABLE TYPES TO VERIFY TODAY AT WORK
+wrap	Calibri	14	187	120	Figures are shown in thousands of euros unless noted otherwise
+fit	Arial	10	70	TP.HCM
+fit	Arial	10	45	Tổng
+fit	Arial	10	38	Vốn
+fit	Arial	10	51	Trung
+fit	Arial	10	61	Ngày 1
+fit	Arial	10	84	Doanh thu
+fit	Arial	10	97	Khách hàng
+fit	Arial	10	72	Mã hàng
+fit	Arial	10	77	Số lượng
+fit	Arial	10	68	Đơn giá
+fit	Arial	10	85	Thành tiền
+fit	Arial	10	66	Ghi chú
+fit	Arial	10	43	Total
+fit	Arial	10	66	Product
+fit	Arial	10	60	Region
+fit	Arial	10	69	Quantity
+fit	Arial	10	73	AVATAR
+fit	Arial	10	100	WAVE Type
+fit	Arial	10	86	Yearly Tax
+fit	Arial	10	93	2026-01-15
+fit	Arial	10	82	1.234.567
+fit	Arial	10	93	Grand Total
+fit	Arial	10	126	Tồn kho cuối kỳ
+fit	Arial	10	58	Hà Nội
+fit	Arial	10	73	Đà Nẵng
+fit	Arial	10	111	Product name
+fit	Arial	10	122	Invoice number
+fit	Arial	10	283	Công ty TNHH Thương mại Việt Nam
+fit	Arial	10	424	Báo cáo doanh thu theo khu vực và nhân viên bán hàng
+fit	Arial	10	460	Tổng hợp công nợ phải thu của khách hàng đến ngày 31/12
+fit	Arial	10	337	The quick brown fox jumps over the lazy dog
+fit	Arial	10	392	Total amount to be paid before the end of the month
+fit	Arial	10	378	Two lines of text that do not quite fit in one column
+fit	Arial	10	442	Vật tư, thiết bị văn phòng và chi phí vận chuyển năm 2026
+fit	Arial	10	395	AVAILABLE TYPES TO VERIFY TODAY AT WORK
+fit	Arial	10	486	Figures are shown in thousands of euros unless noted otherwise
+num	Arial	10	50	48	1,000
+num	Arial	10	59	57	12,000
+num	Arial	10	68	66	345,000
+num	Arial	10	86	84	1234,5000
+num	Arial	10	86	84	98765,000
+num	Arial	10	104	102	1234567,000
+num	Arial	10	83	81	-4711,000
+num	Arial	10	59	57	,12500
+num	Arial	10	104	102	31415,92650
+num	Arial	10	123	120	777777777,000
+wrap	Arial	10	115	66	Công ty TNHH Thương mại Việt Nam
+wrap	Arial	10	115	110	Báo cáo doanh thu theo khu vực và nhân viên bán hàng
+wrap	Arial	10	115	110	Tổng hợp công nợ phải thu của khách hàng đến ngày 31/12
+wrap	Arial	10	115	88	The quick brown fox jumps over the lazy dog
+wrap	Arial	10	115	88	Total amount to be paid before the end of the month
+wrap	Arial	10	115	88	Two lines of text that do not quite fit in one column
+wrap	Arial	10	115	110	Vật tư, thiết bị văn phòng và chi phí vận chuyển năm 2026
+wrap	Arial	10	115	110	AVAILABLE TYPES TO VERIFY TODAY AT WORK
+wrap	Arial	10	115	132	Figures are shown in thousands of euros unless noted otherwise
+wrap	Arial	10	187	44	Công ty TNHH Thương mại Việt Nam
+wrap	Arial	10	187	66	Báo cáo doanh thu theo khu vực và nhân viên bán hàng
+wrap	Arial	10	187	66	Tổng hợp công nợ phải thu của khách hàng đến ngày 31/12
+wrap	Arial	10	187	44	The quick brown fox jumps over the lazy dog
+wrap	Arial	10	187	66	Total amount to be paid before the end of the month
+wrap	Arial	10	187	66	Two lines of text that do not quite fit in one column
+wrap	Arial	10	187	66	Vật tư, thiết bị văn phòng và chi phí vận chuyển năm 2026
+wrap	Arial	10	187	66	AVAILABLE TYPES TO VERIFY TODAY AT WORK
+wrap	Arial	10	187	66	Figures are shown in thousands of euros unless noted otherwise
+fit	Arial	11	79	TP.HCM
+fit	Arial	11	51	Tổng
+fit	Arial	11	40	Vốn
+fit	Arial	11	57	Trung
+fit	Arial	11	66	Ngày 1
+fit	Arial	11	92	Doanh thu
+fit	Arial	11	105	Khách hàng
+fit	Arial	11	79	Mã hàng
+fit	Arial	11	84	Số lượng
+fit	Arial	11	73	Đơn giá
+fit	Arial	11	95	Thành tiền
+fit	Arial	11	71	Ghi chú
+fit	Arial	11	50	Total
+fit	Arial	11	71	Product
+fit	Arial	11	66	Region
+fit	Arial	11	76	Quantity
+fit	Arial	11	78	AVATAR
+fit	Arial	11	106	WAVE Type
+fit	Arial	11	95	Yearly Tax
+fit	Arial	11	101	2026-01-15
+fit	Arial	11	89	1.234.567
+fit	Arial	11	105	Grand Total
+fit	Arial	11	137	Tồn kho cuối kỳ
+fit	Arial	11	64	Hà Nội
+fit	Arial	11	80	Đà Nẵng
+fit	Arial	11	121	Product name
+fit	Arial	11	131	Invoice number
+fit	Arial	11	314	Công ty TNHH Thương mại Việt Nam
+fit	Arial	11	466	Báo cáo doanh thu theo khu vực và nhân viên bán hàng
+fit	Arial	11	500	Tổng hợp công nợ phải thu của khách hàng đến ngày 31/12
+fit	Arial	11	370	The quick brown fox jumps over the lazy dog
+fit	Arial	11	432	Total amount to be paid before the end of the month
+fit	Arial	11	417	Two lines of text that do not quite fit in one column
+fit	Arial	11	482	Vật tư, thiết bị văn phòng và chi phí vận chuyển năm 2026
+fit	Arial	11	430	AVAILABLE TYPES TO VERIFY TODAY AT WORK
+fit	Arial	11	535	Figures are shown in thousands of euros unless noted otherwise
+num	Arial	11	54	52	1,000
+num	Arial	11	64	62	12,000
+num	Arial	11	74	72	345,000
+num	Arial	11	94	92	1234,5000
+num	Arial	11	94	92	98765,000
+num	Arial	11	114	112	1234567,000
+num	Arial	11	90	88	-4711,000
+num	Arial	11	64	62	,12500
+num	Arial	11	114	112	31415,92650
+num	Arial	11	135	132	777777777,000
+wrap	Arial	11	115	92	Công ty TNHH Thương mại Việt Nam
+wrap	Arial	11	115	115	Báo cáo doanh thu theo khu vực và nhân viên bán hàng
+wrap	Arial	11	115	138	Tổng hợp công nợ phải thu của khách hàng đến ngày 31/12
+wrap	Arial	11	115	92	The quick brown fox jumps over the lazy dog
+wrap	Arial	11	115	115	Total amount to be paid before the end of the month
+wrap	Arial	11	115	115	Two lines of text that do not quite fit in one column
+wrap	Arial	11	115	115	Vật tư, thiết bị văn phòng và chi phí vận chuyển năm 2026
+wrap	Arial	11	115	115	AVAILABLE TYPES TO VERIFY TODAY AT WORK
+wrap	Arial	11	115	138	Figures are shown in thousands of euros unless noted otherwise
+wrap	Arial	11	187	46	Công ty TNHH Thương mại Việt Nam
+wrap	Arial	11	187	69	Báo cáo doanh thu theo khu vực và nhân viên bán hàng
+wrap	Arial	11	187	69	Tổng hợp công nợ phải thu của khách hàng đến ngày 31/12
+wrap	Arial	11	187	69	The quick brown fox jumps over the lazy dog
+wrap	Arial	11	187	69	Total amount to be paid before the end of the month
+wrap	Arial	11	187	69	Two lines of text that do not quite fit in one column
+wrap	Arial	11	187	69	Vật tư, thiết bị văn phòng và chi phí vận chuyển năm 2026
+wrap	Arial	11	187	69	AVAILABLE TYPES TO VERIFY TODAY AT WORK
+wrap	Arial	11	187	92	Figures are shown in thousands of euros unless noted otherwise
+fit	Arial	14	99	TP.HCM
+fit	Arial	14	62	Tổng
+fit	Arial	14	51	Vốn
+fit	Arial	14	69	Trung
+fit	Arial	14	83	Ngày 1
+fit	Arial	14	114	Doanh thu
+fit	Arial	14	131	Khách hàng
+fit	Arial	14	98	Mã hàng
+fit	Arial	14	103	Số lượng
+fit	Arial	14	91	Đơn giá
+fit	Arial	14	116	Thành tiền
+fit	Arial	14	89	Ghi chú
+fit	Arial	14	61	Total
+fit	Arial	14	89	Product
+fit	Arial	14	83	Region
+fit	Arial	14	94	Quantity
+fit	Arial	14	102	AVATAR
+fit	Arial	14	136	WAVE Type
+fit	Arial	14	118	Yearly Tax
+fit	Arial	14	132	2026-01-15
+fit	Arial	14	114	1.234.567
+fit	Arial	14	131	Grand Total
+fit	Arial	14	170	Tồn kho cuối kỳ
+fit	Arial	14	82	Hà Nội
+fit	Arial	14	101	Đà Nẵng
+fit	Arial	14	152	Product name
+fit	Arial	14	166	Invoice number
+fit	Arial	14	394	Công ty TNHH Thương mại Việt Nam
+fit	Arial	14	578	Báo cáo doanh thu theo khu vực và nhân viên bán hàng
+fit	Arial	14	619	Tổng hợp công nợ phải thu của khách hàng đến ngày 31/12
+fit	Arial	14	461	The quick brown fox jumps over the lazy dog
+fit	Arial	14	539	Total amount to be paid before the end of the month
+fit	Arial	14	517	Two lines of text that do not quite fit in one column
+fit	Arial	14	599	Vật tư, thiết bị văn phòng và chi phí vận chuyển năm 2026
+fit	Arial	14	547	AVAILABLE TYPES TO VERIFY TODAY AT WORK
+fit	Arial	14	671	Figures are shown in thousands of euros unless noted otherwise
+num	Arial	14	69	67	1,000
+num	Arial	14	82	80	12,000
+num	Arial	14	95	93	345,000
+num	Arial	14	122	119	1234,5000
+num	Arial	14	122	119	98765,000
+num	Arial	14	148	145	1234567,000
+num	Arial	14	116	114	-4711,000
+num	Arial	14	82	80	,12500
+num	Arial	14	148	145	31415,92650
+num	Arial	14	175	171	777777777,000
+wrap	Arial	14	115	145	Công ty TNHH Thương mại Việt Nam
+wrap	Arial	14	115	174	Báo cáo doanh thu theo khu vực và nhân viên bán hàng
+wrap	Arial	14	115	203	Tổng hợp công nợ phải thu của khách hàng đến ngày 31/12
+wrap	Arial	14	115	145	The quick brown fox jumps over the lazy dog
+wrap	Arial	14	115	174	Total amount to be paid before the end of the month
+wrap	Arial	14	115	174	Two lines of text that do not quite fit in one column
+wrap	Arial	14	115	203	Vật tư, thiết bị văn phòng và chi phí vận chuyển năm 2026
+wrap	Arial	14	115	232	AVAILABLE TYPES TO VERIFY TODAY AT WORK
+wrap	Arial	14	115	232	Figures are shown in thousands of euros unless noted otherwise
+wrap	Arial	14	187	87	Công ty TNHH Thương mại Việt Nam
+wrap	Arial	14	187	116	Báo cáo doanh thu theo khu vực và nhân viên bán hàng
+wrap	Arial	14	187	116	Tổng hợp công nợ phải thu của khách hàng đến ngày 31/12
+wrap	Arial	14	187	87	The quick brown fox jumps over the lazy dog
+wrap	Arial	14	187	116	Total amount to be paid before the end of the month
+wrap	Arial	14	187	87	Two lines of text that do not quite fit in one column
+wrap	Arial	14	187	116	Vật tư, thiết bị văn phòng và chi phí vận chuyển năm 2026
+wrap	Arial	14	187	116	AVAILABLE TYPES TO VERIFY TODAY AT WORK
+wrap	Arial	14	187	145	Figures are shown in thousands of euros unless noted otherwise
+fit	Times New Roman	10	70	TP.HCM
+fit	Times New Roman	10	43	Tổng
+fit	Times New Roman	10	37	Vốn
+fit	Times New Roman	10	48	Trung
+fit	Times New Roman	10	57	Ngày 1
+fit	Times New Roman	10	78	Doanh thu
+fit	Times New Roman	10	87	Khách hàng
+fit	Times New Roman	10	66	Mã hàng
+fit	Times New Roman	10	70	Số lượng
+fit	Times New Roman	10	62	Đơn giá
+fit	Times New Roman	10	79	Thành tiền
+fit	Times New Roman	10	62	Ghi chú
+fit	Times New Roman	10	44	Total
+fit	Times New Roman	10	63	Product
+fit	Times New Roman	10	58	Region
+fit	Times New Roman	10	67	Quantity
+fit	Times New Roman	10	73	AVATAR
+fit	Times New Roman	10	94	WAVE Type
+fit	Times New Roman	10	82	Yearly Tax
+fit	Times New Roman	10	93	2026-01-15
+fit	Times New Roman	10	80	1.234.567
+fit	Times New Roman	10	89	Grand Total
+fit	Times New Roman	10	119	Tồn kho cuối kỳ
+fit	Times New Roman	10	58	Hà Nội
+fit	Times New Roman	10	67	Đà Nẵng
+fit	Times New Roman	10	103	Product name
+fit	Times New Roman	10	114	Invoice number
+fit	Times New Roman	10	269	Công ty TNHH Thương mại Việt Nam
+fit	Times New Roman	10	378	Báo cáo doanh thu theo khu vực và nhân viên bán hàng
+fit	Times New Roman	10	409	Tổng hợp công nợ phải thu của khách hàng đến ngày 31/12
+fit	Times New Roman	10	318	The quick brown fox jumps over the lazy dog
+fit	Times New Roman	10	368	Total amount to be paid before the end of the month
+fit	Times New Roman	10	366	Two lines of text that do not quite fit in one column
+fit	Times New Roman	10	403	Vật tư, thiết bị văn phòng và chi phí vận chuyển năm 2026
+fit	Times New Roman	10	384	AVAILABLE TYPES TO VERIFY TODAY AT WORK
+fit	Times New Roman	10	451	Figures are shown in thousands of euros unless noted otherwise
+num	Times New Roman	10	49	47	1,000
+num	Times New Roman	10	58	56	12,000
+num	Times New Roman	10	67	65	345,000
+num	Times New Roman	10	85	83	1234,5000
+num	Times New Roman	10	85	83	98765,000
+num	Times New Roman	10	103	101	1234567,000
+num	Times New Roman	10	82	80	-4711,000
+num	Times New Roman	10	58	56	,12500
+num	Times New Roman	10	103	101	31415,92650
+num	Times New Roman	10	122	119	777777777,000
+wrap	Times New Roman	10	115	66	Công ty TNHH Thương mại Việt Nam
+wrap	Times New Roman	10	115	88	Báo cáo doanh thu theo khu vực và nhân viên bán hàng
+wrap	Times New Roman	10	115	88	Tổng hợp công nợ phải thu của khách hàng đến ngày 31/12
+wrap	Times New Roman	10	115	88	The quick brown fox jumps over the lazy dog
+wrap	Times New Roman	10	115	88	Total amount to be paid before the end of the month
+wrap	Times New Roman	10	115	88	Two lines of text that do not quite fit in one column
+wrap	Times New Roman	10	115	110	Vật tư, thiết bị văn phòng và chi phí vận chuyển năm 2026
+wrap	Times New Roman	10	115	110	AVAILABLE TYPES TO VERIFY TODAY AT WORK
+wrap	Times New Roman	10	115	132	Figures are shown in thousands of euros unless noted otherwise
+wrap	Times New Roman	10	187	44	Công ty TNHH Thương mại Việt Nam
+wrap	Times New Roman	10	187	66	Báo cáo doanh thu theo khu vực và nhân viên bán hàng
+wrap	Times New Roman	10	187	66	Tổng hợp công nợ phải thu của khách hàng đến ngày 31/12
+wrap	Times New Roman	10	187	44	The quick brown fox jumps over the lazy dog
+wrap	Times New Roman	10	187	66	Total amount to be paid before the end of the month
+wrap	Times New Roman	10	187	66	Two lines of text that do not quite fit in one column
+wrap	Times New Roman	10	187	66	Vật tư, thiết bị văn phòng và chi phí vận chuyển năm 2026
+wrap	Times New Roman	10	187	66	AVAILABLE TYPES TO VERIFY TODAY AT WORK
+wrap	Times New Roman	10	187	66	Figures are shown in thousands of euros unless noted otherwise
+fit	Times New Roman	11	78	TP.HCM
+fit	Times New Roman	11	47	Tổng
+fit	Times New Roman	11	39	Vốn
+fit	Times New Roman	11	53	Trung
+fit	Times New Roman	11	61	Ngày 1
+fit	Times New Roman	11	85	Doanh thu
+fit	Times New Roman	11	95	Khách hàng
+fit	Times New Roman	11	72	Mã hàng
+fit	Times New Roman	11	74	Số lượng
+fit	Times New Roman	11	66	Đơn giá
+fit	Times New Roman	11	87	Thành tiền
+fit	Times New Roman	11	66	Ghi chú
+fit	Times New Roman	11	47	Total
+fit	Times New Roman	11	66	Product
+fit	Times New Roman	11	59	Region
+fit	Times New Roman	11	71	Quantity
+fit	Times New Roman	11	81	AVATAR
+fit	Times New Roman	11	104	WAVE Type
+fit	Times New Roman	11	90	Yearly Tax
+fit	Times New Roman	11	93	2026-01-15
+fit	Times New Roman	11	82	1.234.567
+fit	Times New Roman	11	97	Grand Total
+fit	Times New Roman	11	130	Tồn kho cuối kỳ
+fit	Times New Roman	11	61	Hà Nội
+fit	Times New Roman	11	73	Đà Nẵng
+fit	Times New Roman	11	110	Product name
+fit	Times New Roman	11	123	Invoice number
+fit	Times New Roman	11	295	Công ty TNHH Thương mại Việt Nam
+fit	Times New Roman	11	421	Báo cáo doanh thu theo khu vực và nhân viên bán hàng
+fit	Times New Roman	11	448	Tổng hợp công nợ phải thu của khách hàng đến ngày 31/12
+fit	Times New Roman	11	346	The quick brown fox jumps over the lazy dog
+fit	Times New Roman	11	397	Total amount to be paid before the end of the month
+fit	Times New Roman	11	389	Two lines of text that do not quite fit in one column
+fit	Times New Roman	11	443	Vật tư, thiết bị văn phòng và chi phí vận chuyển năm 2026
+fit	Times New Roman	11	435	AVAILABLE TYPES TO VERIFY TODAY AT WORK
+fit	Times New Roman	11	477	Figures are shown in thousands of euros unless noted otherwise
+num	Times New Roman	11	50	48	1,000
+num	Times New Roman	11	59	57	12,000
+num	Times New Roman	11	68	66	345,000
+num	Times New Roman	11	86	84	1234,5000
+num	Times New Roman	11	86	84	98765,000
+num	Times New Roman	11	104	102	1234567,000
+num	Times New Roman	11	83	81	-4711,000
+num	Times New Roman	11	59	57	,12500
+num	Times New Roman	11	104	102	31415,92650
+num	Times New Roman	11	123	120	777777777,000
+wrap	Times New Roman	11	115	92	Công ty TNHH Thương mại Việt Nam
+wrap	Times New Roman	11	115	115	Báo cáo doanh thu theo khu vực và nhân viên bán hàng
+wrap	Times New Roman	11	115	115	Tổng hợp công nợ phải thu của khách hàng đến ngày 31/12
+wrap	Times New Roman	11	115	92	The quick brown fox jumps over the lazy dog
+wrap	Times New Roman	11	115	92	Total amount to be paid before the end of the month
+wrap	Times New Roman	11	115	92	Two lines of text that do not quite fit in one column
+wrap	Times New Roman	11	115	115	Vật tư, thiết bị văn phòng và chi phí vận chuyển năm 2026
+wrap	Times New Roman	11	115	115	AVAILABLE TYPES TO VERIFY TODAY AT WORK
+wrap	Times New Roman	11	115	138	Figures are shown in thousands of euros unless noted otherwise
+wrap	Times New Roman	11	187	46	Công ty TNHH Thương mại Việt Nam
+wrap	Times New Roman	11	187	69	Báo cáo doanh thu theo khu vực và nhân viên bán hàng
+wrap	Times New Roman	11	187	69	Tổng hợp công nợ phải thu của khách hàng đến ngày 31/12
+wrap	Times New Roman	11	187	46	The quick brown fox jumps over the lazy dog
+wrap	Times New Roman	11	187	69	Total amount to be paid before the end of the month
+wrap	Times New Roman	11	187	69	Two lines of text that do not quite fit in one column
+wrap	Times New Roman	11	187	69	Vật tư, thiết bị văn phòng và chi phí vận chuyển năm 2026
+wrap	Times New Roman	11	187	69	AVAILABLE TYPES TO VERIFY TODAY AT WORK
+wrap	Times New Roman	11	187	69	Figures are shown in thousands of euros unless noted otherwise
+fit	Times New Roman	14	91	TP.HCM
+fit	Times New Roman	14	58	Tổng
+fit	Times New Roman	14	49	Vốn
+fit	Times New Roman	14	66	Trung
+fit	Times New Roman	14	75	Ngày 1
+fit	Times New Roman	14	107	Doanh thu
+fit	Times New Roman	14	121	Khách hàng
+fit	Times New Roman	14	89	Mã hàng
+fit	Times New Roman	14	93	Số lượng
+fit	Times New Roman	14	83	Đơn giá
+fit	Times New Roman	14	109	Thành tiền
+fit	Times New Roman	14	83	Ghi chú
+fit	Times New Roman	14	57	Total
+fit	Times New Roman	14	82	Product
+fit	Times New Roman	14	75	Region
+fit	Times New Roman	14	90	Quantity
+fit	Times New Roman	14	102	AVATAR
+fit	Times New Roman	14	130	WAVE Type
+fit	Times New Roman	14	112	Yearly Tax
+fit	Times New Roman	14	113	2026-01-15
+fit	Times New Roman	14	98	1.234.567
+fit	Times New Roman	14	122	Grand Total
+fit	Times New Roman	14	167	Tồn kho cuối kỳ
+fit	Times New Roman	14	74	Hà Nội
+fit	Times New Roman	14	91	Đà Nẵng
+fit	Times New Roman	14	139	Product name
+fit	Times New Roman	14	159	Invoice number
+fit	Times New Roman	14	369	Công ty TNHH Thương mại Việt Nam
+fit	Times New Roman	14	540	Báo cáo doanh thu theo khu vực và nhân viên bán hàng
+fit	Times New Roman	14	574	Tổng hợp công nợ phải thu của khách hàng đến ngày 31/12
+fit	Times New Roman	14	445	The quick brown fox jumps over the lazy dog
+fit	Times New Roman	14	508	Total amount to be paid before the end of the month
+fit	Times New Roman	14	501	Two lines of text that do not quite fit in one column
+fit	Times New Roman	14	567	Vật tư, thiết bị văn phòng và chi phí vận chuyển năm 2026
+fit	Times New Roman	14	541	AVAILABLE TYPES TO VERIFY TODAY AT WORK
+fit	Times New Roman	14	619	Figures are shown in thousands of euros unless noted otherwise
+num	Times New Roman	14	59	57	1,000
+num	Times New Roman	14	70	68	12,000
+num	Times New Roman	14	81	79	345,000
+num	Times New Roman	14	103	101	1234,5000
+num	Times New Roman	14	103	101	98765,000
+num	Times New Roman	14	126	123	1234567,000
+num	Times New Roman	14	100	98	-4711,000
+num	Times New Roman	14	70	68	,12500
+num	Times New Roman	14	126	123	31415,92650
+num	Times New Roman	14	148	145	777777777,000
+wrap	Times New Roman	14	115	150	Công ty TNHH Thương mại Việt Nam
+wrap	Times New Roman	14	115	180	Báo cáo doanh thu theo khu vực và nhân viên bán hàng
+wrap	Times New Roman	14	115	180	Tổng hợp công nợ phải thu của khách hàng đến ngày 31/12
+wrap	Times New Roman	14	115	150	The quick brown fox jumps over the lazy dog
+wrap	Times New Roman	14	115	180	Total amount to be paid before the end of the month
+wrap	Times New Roman	14	115	180	Two lines of text that do not quite fit in one column
+wrap	Times New Roman	14	115	180	Vật tư, thiết bị văn phòng và chi phí vận chuyển năm 2026
+wrap	Times New Roman	14	115	180	AVAILABLE TYPES TO VERIFY TODAY AT WORK
+wrap	Times New Roman	14	115	210	Figures are shown in thousands of euros unless noted otherwise
+wrap	Times New Roman	14	187	90	Công ty TNHH Thương mại Việt Nam
+wrap	Times New Roman	14	187	120	Báo cáo doanh thu theo khu vực và nhân viên bán hàng
+wrap	Times New Roman	14	187	120	Tổng hợp công nợ phải thu của khách hàng đến ngày 31/12
+wrap	Times New Roman	14	187	90	The quick brown fox jumps over the lazy dog
+wrap	Times New Roman	14	187	90	Total amount to be paid before the end of the month
+wrap	Times New Roman	14	187	90	Two lines of text that do not quite fit in one column
+wrap	Times New Roman	14	187	120	Vật tư, thiết bị văn phòng và chi phí vận chuyển năm 2026
+wrap	Times New Roman	14	187	120	AVAILABLE TYPES TO VERIFY TODAY AT WORK
+wrap	Times New Roman	14	187	120	Figures are shown in thousands of euros unless noted otherwise

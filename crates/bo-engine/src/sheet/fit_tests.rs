@@ -1,0 +1,148 @@
+//! Auto-fit widths, the first width that shows "####" and the heights of wrapped rows against
+//! those of the reference spreadsheet (`tests/data/sheet_fit.tsv`, measured black-box).
+use super::*;
+use serde_json::json;
+use std::collections::BTreeMap;
+
+const PX: f64 = 0.6;
+const FACTS: &str = include_str!("../../tests/data/sheet_fit.tsv");
+
+fn px(pt: f64) -> i64 {
+    #[allow(clippy::cast_possible_truncation)]
+    let n = (pt / PX).round() as i64;
+    n
+}
+
+fn run(e: &mut SheetEngine, c: serde_json::Value) {
+    e.exec_json(&c.to_string()).expect("command");
+}
+
+/// Puts `text` into a cell in the font of `f`, wrapped or as the look of a number.
+fn put(e: &mut SheetEngine, row: usize, col: usize, f: &[&str], text: &str) {
+    let number = f[0] == "num";
+    let fmt = if number {
+        format!("\"{text}\"")
+    } else {
+        "@".into()
+    };
+    let size: f64 = f[2].parse().unwrap();
+    run(
+        e,
+        json!({ "cmd": "format", "sheet": 0,
+            "range": { "r0": row, "c0": col, "r1": row, "c1": col },
+            "patch": { "numFmt": fmt, "fontName": f[1], "fontSize": size, "wrap": f[0] == "wrap" } }),
+    );
+    let (row, col) = (u32::try_from(row).unwrap(), u32::try_from(col).unwrap());
+    e.set_input(0, row, col, if number { "1" } else { text })
+        .unwrap();
+}
+
+fn hashes(e: &mut SheetEngine, col: usize, width: i64) -> bool {
+    #[allow(clippy::cast_precision_loss)]
+    let size = width as f64 * PX;
+    run(
+        e,
+        json!({ "cmd": "resize", "sheet": 0, "rows": false, "first": col, "last": col, "size": size }),
+    );
+    let x = e.geometry(0).unwrap().col_x(u32::try_from(col).unwrap());
+    let page = e
+        .render(&ViewRequest {
+            sheet: 0,
+            scroll_x: x,
+            scroll_y: 0.0,
+            width: size + 30.0,
+            height: 40.0,
+        })
+        .unwrap();
+    page.commands
+        .iter()
+        .any(|c| matches!(c, bo_render::Command::Glyphs { text, .. } if text.starts_with('#')))
+}
+
+/// Differences to the reference in pixels, by kind of fact and font.
+fn differences() -> BTreeMap<String, Vec<i64>> {
+    let mut out: BTreeMap<String, Vec<i64>> = BTreeMap::new();
+    let facts: Vec<Vec<&str>> = FACTS
+        .lines()
+        .filter(|l| !l.starts_with('#'))
+        .map(|l| l.split('\t').collect())
+        .collect();
+    let mut e = SheetEngine::with_bundled_fonts();
+    e.new_workbook("Book1.xlsx").unwrap();
+    e.set_display_scale(Some(1.0 / PX));
+    for (i, f) in facts.iter().enumerate() {
+        // Wrapped texts have a row of their own each.
+        let row = if f[0] == "wrap" { i } else { 0 };
+        put(&mut e, row, i, f, f[f.len() - 1]);
+        if f[0] == "wrap" {
+            let size = f[3].parse::<f64>().unwrap() * PX;
+            run(
+                &mut e,
+                json!({ "cmd": "resize", "sheet": 0, "rows": false, "first": i, "last": i, "size": size }),
+            );
+        }
+        let wrap = f[0] == "wrap";
+        run(
+            &mut e,
+            json!({ "cmd": "autofit", "sheet": 0, "rows": wrap, "first": i, "last": i }),
+        );
+    }
+    for (i, f) in facts.iter().enumerate() {
+        let n = u32::try_from(i).unwrap();
+        let g = e.geometry(0).unwrap();
+        let (w, h) = (px(g.col_width(n)), px(g.row_height(n)));
+        let mut add = |kind: &str, d: i64| {
+            out.entry(format!("{kind} {} {}", f[1], f[2]))
+                .or_default()
+                .push(d);
+        };
+        let want = |k: usize| f[k].parse::<i64>().unwrap();
+        match f[0] {
+            "wrap" => add("wrapped row", h - want(4)),
+            "fit" => add("text column", w - want(3)),
+            _ => {
+                add("number column", w - want(3));
+                let mut last = w;
+                while last > 5 && !hashes(&mut e, i, last - 1) {
+                    last -= 1;
+                }
+                add("hashes", last - want(4));
+            }
+        }
+    }
+    out
+}
+
+/// Exactly the reference's sizes with fonts whose widths are known to the pixel (Liberation Sans
+/// for Arial, Carlito for Calibri at these sizes) but for a few letters, most of them at the 23
+/// pixels of 14 points; Tinos only comes near to Times New Roman.
+#[test]
+fn sizes_fitted_to_the_text_are_those_of_the_reference() {
+    let mut wrong = Vec::new();
+    for (k, v) in differences() {
+        let same = v.iter().filter(|d| **d == 0).count();
+        let (lo, hi) = (v.iter().min().unwrap(), v.iter().max().unwrap());
+        println!("{k:<34} same {same:>3}/{:<3} {lo}..{hi}", v.len());
+        if !k.contains("Times") && same * 100 < v.len() * if k.ends_with("14") { 75 } else { 94 } {
+            wrong.push(k);
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+}
+
+/// A width chosen on a screen is shown there as it was chosen, also at 120 dpi.
+#[test]
+fn a_fit_comes_back_to_the_pixel() {
+    let mut e = SheetEngine::with_bundled_fonts();
+    e.new_workbook("Book1.xlsx").unwrap();
+    e.set_display_scale(Some(1.0 / PX));
+    for width in 20..160 {
+        #[allow(clippy::cast_precision_loss)]
+        let size = width as f64 * PX;
+        run(
+            &mut e,
+            json!({ "cmd": "resize", "sheet": 0, "rows": false, "first": 2, "last": 2, "size": size }),
+        );
+        assert_eq!(px(e.geometry(0).unwrap().col_width(2)), width);
+    }
+}

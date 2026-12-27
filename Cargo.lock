@@ -1102,6 +1102,7 @@ version = "0.1.0"
 dependencies = [
  "rustybuzz",
  "serde",
+ "skrifa",
  "ttf-parser",
  "unicode-normalization",
  "unicode-segmentation",

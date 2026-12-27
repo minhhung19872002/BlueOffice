@@ -18,6 +18,7 @@ fn open() -> Engine {
         height: 6_858_000,
         title: None,
         slides: vec![slide(LayoutKind::Title), slide(LayoutKind::TitleContent)],
+        masters: Vec::new(),
     })
     .unwrap();
     let mut e = Engine::with_bundled_fonts();

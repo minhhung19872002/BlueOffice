@@ -22889,6 +22889,15 @@
   "pdfSource36": {
     "gone": "This file can no longer be read: its drive is gone or another program changed it. Open it again."
   },
+  "pdfSound36": {
+    "title": "Damaged Last Save",
+    "damaged": "The last save in “{name}” is damaged, so the newest changes in it cannot be read.",
+    "earlier": "The file also holds an earlier state that can be opened. The file itself stays as it is; Save will ask for a name.",
+    "open": "Open Earlier State",
+    "notSaved": "Document Not Saved",
+    "elsewhere": "Your changes are still open here. You can save them under another name or in another folder.",
+    "saveAs": "Save As…"
+  },
   "pdfRights35": {
     "secured": "(SECURED)",
     "denied": "The security of this document does not allow that.",

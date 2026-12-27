@@ -998,7 +998,7 @@ fn set_count(xml: &str, local: &str, n: usize) -> String {
 }
 
 /// The custom table styles of a stylesheet: each §18.8.40 `tableStyle` of §18.8.41
-/// `tableStyles` usable for tables (`table` not 0) with its §18.8.85 elements, formats from
+/// `tableStyles`, for tables and for reports, with its §18.8.85 elements, formats from
 /// §18.8.15 `dxfs`.
 #[must_use]
 pub fn table_styles(ss: &Stylesheet) -> Vec<bo_model::sheet::TableStyleParts> {
@@ -1016,7 +1016,8 @@ pub fn table_styles(ss: &Stylesheet) -> Vec<bo_model::sheet::TableStyleParts> {
         dom.descendants("tableStyle", &mut found);
         for t in found {
             let Some(name) = t.attr("name") else { continue };
-            if t.attr("table") == Some("0") {
+            // Neither: a style of slicers or timelines.
+            if t.attr("table") == Some("0") && t.attr("pivot") == Some("0") {
                 continue;
             }
             let elements = t
@@ -1041,6 +1042,7 @@ pub fn table_styles(ss: &Stylesheet) -> Vec<bo_model::sheet::TableStyleParts> {
             out.push(TableStyleParts {
                 name: name.to_owned(),
                 pivot: t.attr("pivot") != Some("0"),
+                pivot_only: t.attr("table") == Some("0"),
                 elements,
             });
         }
@@ -1393,6 +1395,7 @@ mod frame_style_tests {
         let style = TableStyleParts {
             name: "Bảng & xanh".into(),
             pivot: false,
+            pivot_only: false,
             elements: vec![
                 TableStyleElementParts {
                     kind: "headerRow".into(),

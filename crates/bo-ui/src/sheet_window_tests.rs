@@ -2608,6 +2608,128 @@ fn paste_special_leaves_charts_behind() {
     assert_eq!(charts(&w), 2, "a plain paste brings the chart");
 }
 
+/// The clipboard a window asked for: text and the form for other windows.
+fn clipboard_of(w: &mut SheetWindow) -> (String, String) {
+    let set = w.take_requests().into_iter().find_map(|r| match r {
+        Request::SetClipboard { text, internal, .. } => Some((text, internal)),
+        _ => None,
+    });
+    set.expect("something for the clipboard")
+}
+
+fn chart_count(w: &SheetWindow) -> usize {
+    let book = w.view().engine().workbook().expect("workbook");
+    book.sheets[0].charts.len()
+}
+
+/// Two numbers with a selected column chart over the cells.
+fn window_with_chart() -> SheetWindow {
+    let mut w = window();
+    put(&mut w, &[(0, 0, "2"), (1, 0, "3")]);
+    w.view_mut().select((0, 0), (1, 0), (0, 0));
+    assert!(w.action("chart.column", &Fixed));
+    assert_eq!(w.chart_sel, Some(0));
+    w.take_requests();
+    w
+}
+
+/// Copy and Cut take the selected chart and never the cells under it.
+#[test]
+fn a_selected_chart_is_copied_and_cut() {
+    for cut in [false, true] {
+        let mut w = window_with_chart();
+        assert!(w.action(if cut { "edit.cut" } else { "edit.copy" }, &Fixed));
+        let (text, form) = clipboard_of(&mut w);
+        assert!(!form.is_empty() && !text.contains('2'), "{text}");
+        let cells = (input(&w, 0, 0), input(&w, 1, 0));
+        assert_eq!(cells, ("2".into(), "3".into()));
+        assert_eq!(chart_count(&w), usize::from(!cut));
+        assert_eq!(w.chart_sel, if cut { None } else { Some(0) });
+        // At the active cell; the copy is the selected one, and there may be more of them.
+        w.set_chart_selection(None, false);
+        w.view_mut().select((20, 2), (20, 2), (20, 2));
+        for n in 1..3 {
+            assert!(w.paste_forms(Some(&form), None, None, Some(text.clone())));
+            assert_eq!(chart_count(&w), n + usize::from(!cut));
+            assert_eq!(w.chart_sel, Some(chart_count(&w) - 1));
+        }
+        let first = usize::from(!cut);
+        let book = w.view().engine().workbook().expect("workbook");
+        let chart = &book.sheets[0].charts[first];
+        assert_eq!((chart.from.row, chart.from.col), (20, 2));
+        let series = chart.plots[0].series[0].val_ref.clone();
+        assert_eq!(series.as_deref(), Some("Sheet1!$A$1:$A$2"), "own cells");
+        assert_eq!(input(&w, 20, 2), "");
+    }
+}
+
+/// In another workbook a chart reads its own workbook as a link and shows its values.
+#[test]
+fn a_chart_goes_to_another_window() {
+    let mut a = window_with_chart();
+    assert!(a.action("edit.copy", &Fixed));
+    let (text, form) = clipboard_of(&mut a);
+    let mut b = window();
+    put(&mut b, &[(0, 0, "70"), (1, 0, "80")]);
+    assert!(b.paste_forms(Some(&form), None, None, Some(text)));
+    let wb = b.view().engine().workbook().expect("workbook");
+    let series = wb.sheets[0].charts[0].plots[0].series[0].clone();
+    assert_eq!(series.val_ref.as_deref(), Some("[1]Sheet1!$A$1:$A$2"));
+    let en = bo_sheet::numfmt::Locale::EN_US;
+    let values = bo_sheet::chart::series_data(wb, 0, &series, &en).2;
+    assert_eq!(values, [Some(2.0), Some(3.0)]);
+    assert_eq!(wb.external_links.len(), 1);
+}
+
+/// A failed copy leaves neither the older cells nor the ones under the chart.
+#[test]
+fn a_chart_that_cannot_be_cut_stays() {
+    let mut w = window_with_chart();
+    assert!(w.view_mut().run(json!({ "cmd": "protectSheet" })));
+    assert!(w.action("edit.cut", &Fixed));
+    assert_eq!(clipboard_of(&mut w), (String::new(), String::new()));
+    assert_eq!((chart_count(&w), input(&w, 0, 0)), (1, "2".into()));
+}
+
+/// The frame follows the edges of the chart, not those of the cells, and so does a drag.
+#[test]
+fn the_frame_is_around_the_chart() {
+    let mut w = window_with_chart();
+    let grow = json!({ "cmd": "moveChartBy", "index": 0, "by": [7.5, 4.5], "size": [21.0, 12.0] });
+    assert!(w.view_mut().run(grow));
+    w.refresh_chart_cache();
+    let near = |a: f32, b: f32| assert!((a - b).abs() <= 1.0, "{a} {b}");
+    // The corners the file has: cells and offsets into them (EMU).
+    let k = w.view.cell_point(0, 0);
+    let corners = {
+        let book = w.view().engine().workbook().expect("workbook");
+        let c = &book.sheets[0].charts[0];
+        [(c.from, c.from_off), (c.to.expect("two cells"), c.to_off)]
+    };
+    let [(x0, y0), (x1, y1)] = corners.map(|(cell, off)| {
+        let at = w.view.cell_rect(cell.row, cell.col).expect("shown");
+        let px = |emu: i64| emu as f32 / 12_700.0 * k;
+        (at[0] + px(off.0), at[1] + px(off.1))
+    });
+    assert!(corners[0].1 .0 > 0 && corners[1].1 .0 > 0, "{corners:?}");
+    let frame = |w: &SheetWindow| w.chart_rect(&w.chart_cache[0]).expect("shown");
+    let was = frame(&w);
+    near(was[0], x0);
+    near(was[1], y0);
+    near(was[0] + was[2], x1);
+    near(was[1] + was[3], y1);
+    // By the bottom right handle, nine and five pixels: no whole cell.
+    let (hx, hy) = (was[0] + was[2], was[1] + was[3]);
+    press(&mut w, (hx, hy), 1);
+    let (x, y) = (hx + 9.0, hy + 5.0);
+    w.handle(Input::Drag { x, y }, &Fixed);
+    w.handle(Input::Release { x, y }, &Fixed);
+    let now = frame(&w);
+    near(now[2], was[2] + 9.0);
+    near(now[3], was[3] + 5.0);
+    near(now[0], was[0]);
+}
+
 #[test]
 fn paste_special_aspects_are_one_step() {
     let mut w = window();

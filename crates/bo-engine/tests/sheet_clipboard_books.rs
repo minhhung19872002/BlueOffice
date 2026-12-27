@@ -785,3 +785,33 @@ fn cut_cells_stay_when_they_cannot_leave() {
     assert!(!removed(&mut c, &taken("b.xlsx", "Dst", 0)));
     assert_eq!(value(&c, "A2"), CellValue::Number(3.0));
 }
+
+/// A chart copied alone: the values of the cells now, its workbook as a link, one undo step.
+#[test]
+fn a_chart_alone_goes_to_another_workbook() {
+    let mut a = source();
+    put(&mut a, 0, &[("A1", "1"), ("A2", "2"), ("A3", "3")]);
+    let chart =
+        json!({ "cmd": "insertChart", "sheet": 0, "range": rng("A1:A3"), "kind": "column" });
+    run(&mut a, &chart);
+    put(&mut a, 0, &[("A2", "20")]);
+    let copy = json!({ "cmd": "copyShapes", "sheet": 0, "charts": [0], "name": "source.xlsx" });
+    let form = run(&mut a, &copy)["data"].clone();
+    let mut b = target();
+    let paste = json!({ "cmd": "pasteShapes", "sheet": 0, "data": form, "at": [4, 2],
+        "foreign": true });
+    run(&mut b, &paste);
+    let read = |wb: &bo_model::sheet::Workbook| {
+        let s = wb.sheets[0].charts[0].plots[0].series[0].clone();
+        let en = bo_sheet::numfmt::Locale::EN_US;
+        let values = bo_sheet::chart::series_data(wb, 0, &s, &en).2;
+        (s.val_ref.unwrap_or_default().starts_with("[1]"), values)
+    };
+    let now = (true, vec![Some(1.0), Some(20.0), Some(3.0)]);
+    assert_eq!(read(b.workbook().unwrap()), now);
+    let saved = b.save("xlsx", 0).unwrap();
+    assert_eq!(read(&bo_xlsx::read_xlsx(&saved).unwrap()), now);
+    assert!(b.undo().unwrap());
+    let wb = b.workbook().unwrap();
+    assert_eq!((wb.sheets[0].charts.len(), wb.external_links.len()), (0, 0));
+}

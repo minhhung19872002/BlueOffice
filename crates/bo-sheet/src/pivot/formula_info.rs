@@ -192,11 +192,19 @@ pub fn active_field(wb: &Workbook, sheet: usize, row: u32, col: u32) -> Option<A
         return spec.cols.get(level).and_then(|f| axis(*f)).or_else(outer);
     }
     if spec.layout != PivotLayout::Compact {
-        return spec
-            .rows
-            .get(c as usize)
-            .and_then(|f| axis(*f))
-            .or_else(outer);
+        // The column of the value names belongs to no field.
+        let place = super::drill::values_level(
+            &spec.rows,
+            spec.values.len(),
+            spec.data_on_rows,
+            spec.data_position,
+        );
+        let level = match place {
+            Some(p) if c as usize == p => return outer(),
+            Some(p) if c as usize > p => c as usize - 1,
+            _ => c as usize,
+        };
+        return spec.rows.get(level).and_then(|f| axis(*f)).or_else(outer);
     }
     outer()
 }

@@ -1363,6 +1363,9 @@ pub enum SheetCommand {
         /// They are taken away (one undo step).
         #[serde(default)]
         cut: bool,
+        /// The file they are of: what charts need in another workbook goes along.
+        #[serde(default)]
+        name: Option<String>,
     },
     /// Puts copied objects on the sheet: `{ indexes }`. They go where they were, or with their
     /// corner in cell `at`, and a little further while an object is right there.
@@ -1374,6 +1377,9 @@ pub enum SheetCommand {
         /// `[row, col]`, zero-based.
         #[serde(default)]
         at: Option<[u32; 2]>,
+        /// They are of another workbook: charts read that one as a link.
+        #[serde(default)]
+        foreign: bool,
     },
     /// Copies objects beside themselves: `{ indexes }`; with `by`, that far (points).
     DuplicateShapes {
@@ -6037,7 +6043,21 @@ impl SheetEngine {
                 super::chart_design_cmd::template_import(&base64, &name)
             }
             C::Charts { sheet } => {
+                // Its corners and size in points: `[row, col, down, along]`, from the cell they are
+                // over.
+                let geom = self.geometry(sheet)?.clone();
                 let ws = self.sheet(sheet)?;
+                let spot = |x: f64, y: f64| {
+                    let at = geom.hit_test(x, y);
+                    json!([at.row, at.col, y - geom.row_y(at.row), x - geom.col_x(at.col)])
+                };
+                let boxes: Vec<Value> = (ws.charts.iter())
+                    .map(|c| bo_sheet::shapes::chart_rect(ws, c, &geom))
+                    .map(|r| {
+                        json!({ "start": spot(r.x, r.y), "end": spot(r.x + r.w, r.y + r.h),
+                            "size": [r.w, r.h] })
+                    })
+                    .collect();
                 Ok(Value::Array(
                     ws.charts
                         .iter()
@@ -6055,6 +6075,8 @@ impl SheetEngine {
                                 "pivot": c.pivot_source,
                                 "pivotAt": pivot_at_of(self.wb().ok(), c),
                                 "from": [c.from.row, c.from.col],
+                                "place": boxes.get(i),
+                                "grouped": c.in_group.is_some(),
                                 "to": c.to.map_or([c.from.row + 15, c.from.col + 8], |t| [t.row, t.col]),
                                 "series": c.plots.iter().map(|p| p.series.len()).sum::<usize>(),
                                 "editable": true,
@@ -6305,8 +6327,14 @@ impl SheetEngine {
                 indexes,
                 charts,
                 cut,
-            } => self.copy_shapes(sheet, picks(&indexes, &charts), cut),
-            C::PasteShapes { sheet, data, at } => self.paste_shapes(sheet, &data, at),
+                name,
+            } => self.copy_shapes(sheet, picks(&indexes, &charts), cut, name.as_deref()),
+            C::PasteShapes {
+                sheet,
+                data,
+                at,
+                foreign,
+            } => self.paste_shapes(sheet, &data, at, foreign),
             C::DuplicateShapes {
                 sheet,
                 indexes,

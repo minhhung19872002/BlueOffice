@@ -2014,11 +2014,7 @@ impl SheetView {
             Err(e) => {
                 // `error` says why; the next paste brings nothing instead of the copy before.
                 self.error = Some(e.to_string());
-                self.copied = None;
-                self.copy_failed = true;
-                self.foreign = false;
-                self.cut_name = None;
-                self.clip_text.clear();
+                self.forget_copy();
                 return String::new();
             }
         };
@@ -2038,6 +2034,65 @@ impl SheetView {
         }
         self.clip_text.clone_from(&out);
         out
+    }
+
+    /// Nothing is copied any more: the next paste of the own text brings nothing.
+    pub(crate) fn forget_copy(&mut self) {
+        self.copied = None;
+        self.copy_failed = true;
+        self.foreign = false;
+        self.foreign_cut = None;
+        self.cut_name = None;
+        self.clip_text.clear();
+        self.redraw_all();
+    }
+
+    /// Copies or cuts the charts `charts` of the sheet: the form for other windows and the text;
+    /// `None` when it failed, and nothing is copied then.
+    pub(crate) fn copy_charts(
+        &mut self,
+        charts: &[usize],
+        cut: bool,
+        name: &str,
+    ) -> Option<(String, String)> {
+        let sheet = self.sheet;
+        let cmd = json!({ "cmd": "copyShapes", "sheet": sheet, "charts": charts, "cut": cut,
+            "name": name });
+        self.forget_copy();
+        let out: Value = match self.engine.exec_json(&cmd.to_string()) {
+            Ok(out) => serde_json::from_str(&out).ok()?,
+            Err(e) => {
+                self.error = Some(e.to_string());
+                return None;
+            }
+        };
+        let of = |k: &str| out[k].as_str().unwrap_or_default().to_owned();
+        let data = of("data");
+        self.own_cells = Some(fingerprint(&data));
+        if cut {
+            self.changed();
+        }
+        Some((data, of("text")))
+    }
+
+    /// Whether `form` holds copied objects, not cells.
+    pub(crate) fn is_objects(form: &str) -> bool {
+        form.starts_with("{\"shapes\"")
+    }
+
+    /// Pastes copied objects: at the active cell, or `beside` where they were. The places of the
+    /// charts among them in the list of the sheet; `None`: nothing was pasted.
+    pub(crate) fn paste_objects(&mut self, form: &str, beside: bool) -> Option<Vec<usize>> {
+        let foreign = self.own_cells != Some(fingerprint(form));
+        let mut cmd = json!({ "cmd": "pasteShapes", "data": form, "foreign": foreign });
+        if !beside {
+            cmd["at"] = json!([self.active.0, self.active.1]);
+        }
+        let out = self.query(cmd).filter(|o| !o.is_null())?;
+        self.changed();
+        let charts = out["charts"].as_array().cloned().unwrap_or_default();
+        let index = |v: &Value| v.as_u64().and_then(|v| usize::try_from(v).ok());
+        Some(charts.iter().filter_map(index).collect())
     }
 
     /// The cells just copied for other windows and as a table, and whether they are all there.
@@ -3746,6 +3801,27 @@ impl SheetView {
             1.0
         };
         self.scale * self.zoom() * 96.0 / 72.0 * page
+    }
+
+    /// Window pixels of the point `off` (down, along) into cell (`r`, `c`), each side by itself:
+    /// `None` where its row or column is not shown.
+    pub(crate) fn spot(&self, (r, c): (u32, u32), off: [f32; 2]) -> (Option<f32>, Option<f32>) {
+        let k = self.cell_point(r, c);
+        let rtl = self.rtl();
+        let along = |a: f32, b: f32| if rtl { b - off[1] * k } else { a + off[1] * k };
+        if self.page_layout() {
+            let cell = self.layout_cell_box(r, c).map(|b| b.0);
+            return (
+                cell.map(|b| along(b[0], b[2])),
+                cell.map(|b| b[1] + off[0] * k),
+            );
+        }
+        let col = self.cols.iter().find(|s| s.index == c);
+        let row = self.rows.iter().find(|s| s.index == r);
+        (
+            col.map(|s| along(s.start, s.line)),
+            row.map(|s| s.start + off[0] * k),
+        )
     }
 
     /// Placed rows: index, first pixel, closing gridline (tests).

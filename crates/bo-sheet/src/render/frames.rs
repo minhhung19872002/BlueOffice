@@ -19,7 +19,7 @@ const TEXT: f32 = 11.0;
 /// From the frame to its content.
 const PAD: f64 = 6.75;
 /// Room kept in the header of a slicer for its two buttons, which are not printed.
-const HEAD_BUTTONS: f64 = 40.2;
+const HEAD_BUTTONS: f64 = 39.5;
 /// Between two buttons.
 const GAP: f64 = 2.25;
 /// Scroll bar of a slicer and the space before it.
@@ -465,7 +465,7 @@ impl Renderer<'_> {
                     c,
                 );
             }
-            let label = self.shortened(face, &item.label, TEXT, cell - 13.6);
+            let label = self.shortened(face, &item.label, TEXT, cell - 13.3);
             let base = y + high / 2.0 + 0.35 * f64::from(TEXT);
             self.emit_text(face, &label, TEXT, x + PAD, base, b.text);
         }
@@ -833,8 +833,8 @@ mod tests {
         .commands
     }
 
-    // Slicers from 52.5 to 176 pt wide on paper in steps of 2.1: a caption fits with 53.7 pt beside
-    // it, a name with 13.6 pt in its button.
+    // Slicers from 52.5 to 176 pt wide on paper in steps of 2.1: a caption fits with 53 pt beside
+    // it, a name with 13.3 pt in its button.
     #[test]
     fn names_are_shortened_as_measured() {
         let texts = |w: f64| -> Vec<String> {
@@ -847,7 +847,7 @@ mod tests {
                 .collect()
         };
         for (w, caption) in [
-            (56.7, "."),
+            (56.3, "."),
             (69.3, "R..."),
             (81.9, "Reg..."),
             (86.1, "Region"),

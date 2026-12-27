@@ -15,8 +15,8 @@ use super::compute::{ColKind, Layout, RowKind};
 use crate::style::{apply_borders, apply_patch, BorderPreset, BorderSpec, StylePatch};
 use crate::table_style::{Edge, GalleryEntry, Look, PreviewRow};
 use bo_model::sheet::{
-    BorderEdge, Cell, CellRange, CellRef, PivotLayout, PivotStyleInfo, PivotTable, ThemeColors,
-    Workbook,
+    BorderEdge, Cell, CellRange, CellRef, PivotLayout, PivotStyleInfo, PivotTable, TableStyleParts,
+    ThemeColors, Workbook,
 };
 use std::ops::Range;
 
@@ -291,6 +291,10 @@ pub(crate) fn apply(
         }
         return;
     };
+    // A style of the workbook is not written into the cells: it is drawn over them ([`looks`]).
+    if own_style(wb, info).is_some() {
+        return;
+    }
     if let Some(e) = elements(&info.name, wb.theme.as_ref()).filter(|e| e.len() >= 10) {
         apply_measured(wb, sheet, body, lay, info, &e);
         return;
@@ -684,9 +688,203 @@ fn layout_of(pt: &PivotTable, rows: &Range<u32>) -> Option<(Layout, u32)> {
     Some((lay, skip))
 }
 
+/// The style of the workbook (§18.8.40 `tableStyle`) a report names, if it is one.
+pub(crate) fn own_style<'a>(
+    wb: &'a Workbook,
+    info: &PivotStyleInfo,
+) -> Option<&'a TableStyleParts> {
+    if elements(&info.name, None).is_some() {
+        return None;
+    }
+    let name = info.name.to_lowercase();
+    let styles = &wb.styles.table_styles;
+    (styles.iter()).find(|s| s.pivot && s.name.to_lowercase() == name)
+}
+
+/// The band (`first`, `second`: their sizes) of the line or column `i` counted from the first,
+/// and where it starts and ends.
+fn band(i: u32, first: u32, second: u32) -> (bool, u32, u32) {
+    let at = i % (first + second);
+    let start = i - at;
+    if at < first {
+        (false, start, start + first - 1)
+    } else {
+        (true, start + first, start + first + second - 1)
+    }
+}
+
+/// Names of the elements (§18.18.83 ST_TableStyleType) that differ by the depth of a field.
+pub(super) const COLUMN_TOTALS: [&str; 3] = [
+    "firstSubtotalColumn",
+    "secondSubtotalColumn",
+    "thirdSubtotalColumn",
+];
+pub(super) const ROW_TOTALS: [&str; 3] =
+    ["firstSubtotalRow", "secondSubtotalRow", "thirdSubtotalRow"];
+pub(super) const COLUMN_HEADS: [&str; 3] = [
+    "firstColumnSubheading",
+    "secondColumnSubheading",
+    "thirdColumnSubheading",
+];
+pub(super) const ROW_HEADS: [&str; 3] = [
+    "firstRowSubheading",
+    "secondRowSubheading",
+    "thirdRowSubheading",
+];
+
+/// The look of a cell of report `pt` in the style `style` of the workbook. The elements lie over
+/// each other in the order measured black-box in the compact form: whole table, column and row
+/// stripes, first column, header lines, first header cell, subtotal columns and lines, blank
+/// lines, headings of columns and of lines, last column, grand total line. `None` where the
+/// lines the file names (`rowItems`, `colItems`) are not those of the report.
+fn own_look(
+    pt: &PivotTable,
+    info: &PivotStyleInfo,
+    style: &TableStyleParts,
+    (row, col): (u32, u32),
+    theme: Option<&ThemeColors>,
+) -> Option<Look> {
+    let area = pt.location;
+    let (top, left, bottom, right) = (area.first.row, area.first.col, area.last.row, area.last.col);
+    let head = pt.first_data_row;
+    let labels = pt.first_data_col;
+    let first = top + head;
+    let size = |kind: &str| {
+        let el = style.elements.iter().find(|e| e.kind == kind);
+        el.map_or(1, |e| e.size.clamp(1, 1 << 14))
+    };
+    let mut on: Vec<(&str, [u32; 4])> = vec![("wholeTable", [top, bottom, left, right])];
+    let (r, c) = (row - top, col - left);
+    // The column item of a value column: its kind and how many fields it names.
+    let deep = |i: &bo_model::sheet::PivotAxisItem| i.repeat as usize + i.items.len();
+    let column = c
+        .checked_sub(labels)
+        .and_then(|i| pt.col_items.get(i as usize));
+    let grand_col = column.is_some_and(|i| i.kind == "grand") && col == right;
+    let total_col = column.filter(|i| !matches!(i.kind.as_str(), "" | "data" | "blank" | "grand"));
+    let line = r
+        .checked_sub(head)
+        .and_then(|i| pt.row_items.get(i as usize));
+    if row >= first && c >= labels && info.show_col_stripes {
+        let sizes = (size("firstColumnStripe"), size("secondColumnStripe"));
+        let (second, a, b) = band(c - labels, sizes.0, sizes.1);
+        let at = left + labels;
+        let kind = if second {
+            "secondColumnStripe"
+        } else {
+            "firstColumnStripe"
+        };
+        on.push((kind, [first, bottom, at + a, (at + b).min(right)]));
+    }
+    if row >= first && info.show_row_stripes {
+        let sizes = (size("firstRowStripe"), size("secondRowStripe"));
+        let (second, a, b) = band(row - first, sizes.0, sizes.1);
+        let kind = if second {
+            "secondRowStripe"
+        } else {
+            "firstRowStripe"
+        };
+        on.push((kind, [first + a, (first + b).min(bottom), left, right]));
+    }
+    if info.show_row_headers && c == 0 {
+        on.push(("firstColumn", [top, bottom, left, left]));
+    }
+    if info.show_col_headers && r < head {
+        on.push(("headerRow", [top, first - 1, left, right]));
+        if c == 0 && r + 1 < head {
+            on.push(("firstHeaderCell", [top, first - 2, left, left]));
+        }
+    }
+    // The caption line has no column of its own.
+    let below = top + 1.min(head.saturating_sub(1));
+    if let Some(i) = total_col.filter(|_| row >= below) {
+        let level = deep(i).saturating_sub(1).min(2);
+        on.push((COLUMN_TOTALS[level], [below, bottom, col, col]));
+    }
+    let whole = [row, row, left, right];
+    let fields = pt.rows.len() + usize::from(pt.data_on_rows);
+    match line.map(|i| (i.kind.as_str(), deep(i))) {
+        Some(("" | "data", depth)) => {
+            if !info.show_row_headers || fields < 2 {
+            } else if pt.layout != PivotLayout::Tabular {
+                if depth < fields {
+                    on.push((ROW_HEADS[depth.saturating_sub(1).min(2)], whole));
+                }
+            } else if c + 1 < labels {
+                // Outer labels stand beside the items.
+                on.push((ROW_HEADS[c.min(2) as usize], [row, row, col, col]));
+            }
+        }
+        Some(("blank", _)) => on.push(("blankRow", whole)),
+        Some(("grand", _)) | None => {}
+        Some((_, depth)) => on.push((ROW_TOTALS[depth.saturating_sub(1).min(2)], whole)),
+    }
+    // Headings of columns: the last header lines, one for each field.
+    let levels = pt.cols.len() + usize::from(!pt.data_on_rows && pt.values.len() > 1);
+    if let Some(i) = column.filter(|_| info.show_col_headers && (1..head).contains(&r)) {
+        let level = (levels as u64 + u64::from(r)).checked_sub(u64::from(head));
+        let level = level.and_then(|l| usize::try_from(l).ok());
+        if let Some(level) = level.filter(|l| i.kind != "grand" && *l < deep(i)) {
+            on.push((COLUMN_HEADS[level.min(2)], [row, row, left + labels, right]));
+        }
+    }
+    if info.show_last_column && grand_col && row >= below {
+        on.push(("lastColumn", [below, bottom, col, col]));
+    }
+    if line.is_some_and(|i| i.kind == "grand") {
+        on.push(("totalRow", whole));
+    }
+    crate::table_style::compose(style, &on, (row, col), theme)
+}
+
+/// The looks of report `pt` in the style `style` of the workbook within `rows` × `cols`: its
+/// lines, and the names and choices of its report filters above them.
+fn own_looks(
+    pt: &PivotTable,
+    info: &PivotStyleInfo,
+    style: &TableStyleParts,
+    (rows, cols): (&Range<u32>, &Range<u32>),
+    theme: Option<&ThemeColors>,
+    out: &mut Vec<(u32, u32, Look)>,
+) {
+    let area = pt.location;
+    let within = |a: u32, b: u32, r: &Range<u32>| a.max(r.start)..(b + 1).min(r.end);
+    let lines = area.last.row - area.first.row + 1;
+    let fits = pt.first_data_row <= lines
+        && pt.row_items.len() as u64 == u64::from(lines - pt.first_data_row);
+    if fits {
+        for r in within(area.first.row, area.last.row, rows) {
+            for c in within(area.first.col, area.last.col, cols) {
+                if let Some(l) = own_look(pt, info, style, (r, c), theme) {
+                    out.push((r, c, l));
+                }
+            }
+        }
+    }
+    // One below the other, with an empty line under them (filters side by side: not drawn).
+    let n = pt.filters.len() as u32;
+    let top = area.first.row.checked_sub(n + 1);
+    let Some(top) = top.filter(|_| n > 0 && pt.options.page_wrap == 0) else {
+        return;
+    };
+    let left = area.first.col;
+    for r in within(top, top + n - 1, rows) {
+        for (c, kind) in [(left, "pageFieldLabels"), (left + 1, "pageFieldValues")] {
+            let on = [
+                ("wholeTable", [top, top + n - 1, left, left + 1]),
+                (kind, [top, top + n - 1, c, c]),
+            ];
+            let look = crate::table_style::compose(style, &on, (r, c), theme);
+            if let Some(l) = look.filter(|_| cols.contains(&c)) {
+                out.push((r, c, l));
+            }
+        }
+    }
+}
+
 /// What the styles of the sheet's reports draw in `rows` × `cols`. A report written by the
 /// reference keeps only number formats in its cells (§18.10.1 `pivotTableStyleInfo`); the look
-/// comes from the style. Reports without a built-in style have none.
+/// comes from the style. A report whose style is neither built in nor in the workbook has none.
 pub(crate) fn looks(
     wb: &Workbook,
     sheet: usize,
@@ -699,6 +897,11 @@ pub(crate) fn looks(
     };
     for pt in &ws.pivots {
         let area = pt.location;
+        if let Some((info, style)) = (pt.style.as_ref()).and_then(|i| Some((i, own_style(wb, i)?)))
+        {
+            own_looks(pt, info, style, (rows, cols), wb.theme.as_ref(), &mut out);
+            continue;
+        }
         let apart = area.first.row >= rows.end
             || area.last.row < rows.start
             || area.first.col >= cols.end

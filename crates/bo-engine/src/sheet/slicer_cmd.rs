@@ -490,6 +490,7 @@ impl SheetEngine {
         let parts = bo_model::sheet::TableStyleParts {
             name: name.trim().to_owned(),
             pivot: false,
+            pivot_only: false,
             elements: TABLE_ELEMENTS
                 .iter()
                 .filter_map(|k| {

@@ -1417,6 +1417,137 @@ fn a_report_read_from_a_file_looks_like_one_made_here() {
     }
 }
 
+// source: ECMA-376 Part 1, §18.8.40 tableStyle, §18.18.83; own_style.txt measured black-box
+#[test]
+fn a_style_of_the_workbook_is_drawn_over_the_report() {
+    use crate::table_style::Look;
+    use bo_model::sheet::{
+        Dxf, Fill, PatternFill, SheetColor, TableStyleElementParts, TableStyleParts,
+    };
+    let mut wb = Workbook::new();
+    let ws = &mut wb.sheets[0];
+    ws.name = "Data".into();
+    let put = |ws: &mut Worksheet, r: u32, c: u32, v: CellValue| {
+        ws.cells.insert((r, c), Cell::new(v));
+    };
+    for (c, h) in ["A", "B", "C", "D", "E", "P", "N"].iter().enumerate() {
+        put(ws, 0, c as u32, CellValue::Text((*h).into()));
+    }
+    for i in 0..32_u32 {
+        for (c, name) in ["a", "b", "c", "d", "e"].iter().enumerate() {
+            let n = (i >> (4 - c)) % 2 + 1;
+            put(ws, i + 1, c as u32, CellValue::Text(format!("{name}{n}")));
+        }
+        put(ws, i + 1, 5, CellValue::Text("p".into()));
+        put(ws, i + 1, 6, CellValue::Number(f64::from(i + 1)));
+    }
+    let mut kinds: Vec<(u32, &str)> = vec![
+        (0, "wholeTable"),
+        (1, "headerRow"),
+        (2, "totalRow"),
+        (3, "firstColumn"),
+        (4, "lastColumn"),
+        (5, "firstRowStripe"),
+        (6, "secondRowStripe"),
+        (7, "firstColumnStripe"),
+        (8, "secondColumnStripe"),
+        (9, "firstHeaderCell"),
+        (19, "blankRow"),
+        (26, "pageFieldLabels"),
+        (27, "pageFieldValues"),
+    ];
+    kinds.extend((13..).zip(style::COLUMN_TOTALS));
+    kinds.extend((16..).zip(style::ROW_TOTALS));
+    kinds.extend((20..).zip(style::COLUMN_HEADS));
+    kinds.extend((23..).zip(style::ROW_HEADS));
+    let element = |(id, kind): &(u32, &str)| TableStyleElementParts {
+        kind: (*kind).to_owned(),
+        size: 1,
+        dxf: Some(Dxf {
+            fill: Some(Fill::Pattern(PatternFill {
+                bg: Some(SheetColor {
+                    rgb: Some(format!("FF0000{id:02X}")),
+                    ..SheetColor::default()
+                }),
+                ..PatternFill::default()
+            })),
+            ..Dxf::default()
+        }),
+    };
+    let mut fields = vec![PivotFieldOptions::default(); 7];
+    fields[0].blank_row = true;
+    let i = create_pivot(
+        &mut wb,
+        0,
+        CellRange::parse("A1:G33").unwrap(),
+        1,
+        CellRef::new(0, 0),
+        &PivotSpec {
+            rows: vec![0, 1, 2],
+            cols: vec![3, 4],
+            filters: vec![PivotFilter {
+                field: 5,
+                ..PivotFilter::default()
+            }],
+            values: vec![sum_of(6, PivotFunction::Sum)],
+            fields,
+            layout: PivotLayout::Compact,
+            style: Some(PivotStyleInfo {
+                name: "Của tôi".into(),
+                show_row_stripes: true,
+                show_col_stripes: true,
+                show_last_column: true,
+                ..default_style()
+            }),
+            ..PivotSpec::default()
+        },
+        &PivotLabels::default(),
+    )
+    .unwrap();
+    assert_eq!(wb.sheets[1].pivots[i].location.to_string(), "A3:H22");
+    let mut seen = 0;
+    let measured = include_str!("own_style.txt").lines();
+    for line in measured.filter(|l| !l.starts_with('#')) {
+        let (what, cells) = line.split_once(' ').unwrap();
+        let of = |k: &&(u32, &str)| what == "all" || k.0.to_string() == what;
+        wb.styles.table_styles = vec![TableStyleParts {
+            name: "của Tôi".into(),
+            pivot: true,
+            pivot_only: true,
+            elements: kinds.iter().filter(of).map(element).collect(),
+        }];
+        assert!(!wb.styles.table_styles[0].elements.is_empty(), "{what}");
+        let looks = style::looks(&wb, 1, &(0..100), &(0..50));
+        for (r, row) in cells.split(" / ").enumerate() {
+            let row: Vec<String> = if what == "all" {
+                row.split(' ').map(str::to_owned).collect()
+            } else {
+                row.chars().map(String::from).collect()
+            };
+            for (c, want) in row.iter().enumerate() {
+                let at = |l: &&(u32, u32, Look)| (l.0, l.1) == (r as u32, c as u32);
+                let got = looks.iter().find(at).and_then(|l| l.2.fill.clone());
+                let got = got.map_or(".".to_owned(), |f| {
+                    if what == "all" {
+                        u32::from_str_radix(&f, 16).unwrap().to_string()
+                    } else {
+                        "#".to_owned()
+                    }
+                });
+                assert_eq!(&got, want, "element {what}, line {r}, column {c}");
+                seen += 1;
+            }
+        }
+    }
+    assert_eq!(seen, 26 * 22 * 8);
+    // Nothing of it is in the cells: another program draws the style itself.
+    refresh_pivot(&mut wb, 1, i, &PivotLabels::default()).unwrap();
+    assert!(wb.sheets[1]
+        .cells
+        .values()
+        .all(|c| { crate::color::cell_fill_rgb(&wb, c).is_none() }));
+}
+
 // source: black-box measurement of the 84 built-in styles
 #[test]
 fn total_columns_follow_the_style() {
@@ -2734,4 +2865,137 @@ fn items_are_expanded_and_collapsed_by_their_label() {
     assert!(go(&mut wb, inner, DrillState::Collapse).is_err());
     let value = drill::DrillTarget::Item { row: 1, col: 1 };
     assert!(go(&mut wb, value, DrillState::Toggle).is_err());
+}
+
+/// The list of `values_on_rows.txt`: A, B and C with two items each, X = 1–8, Y = ten times X.
+fn eight_rows() -> Workbook {
+    let mut wb = Workbook::new();
+    let ws = &mut wb.sheets[0];
+    ws.name = "Data".into();
+    for (c, h) in ["A", "B", "C", "X", "Y"].iter().enumerate() {
+        ws.set_cell(0, c as u32, Cell::new(CellValue::Text((*h).into())));
+    }
+    for i in 0..8u32 {
+        for (c, (name, bit)) in [("a", 4), ("b", 2), ("c", 1)].iter().enumerate() {
+            let item = format!("{name}{}", u32::from(i & bit != 0) + 1);
+            ws.set_cell(i + 1, c as u32, Cell::new(CellValue::Text(item)));
+        }
+        let x = f64::from(i + 1);
+        ws.set_cell(i + 1, 3, Cell::new(CellValue::Number(x)));
+        ws.set_cell(i + 1, 4, Cell::new(CellValue::Number(x * 10.0)));
+    }
+    wb.sheets.push(Worksheet::new("Pivot"));
+    wb
+}
+
+fn eight_rows_report(rows: u32, place: u32, layout: PivotLayout, column: bool) -> PivotSpec {
+    let value = |field, name: &str| PivotDataField {
+        name: Some(name.into()),
+        ..sum_of(field, PivotFunction::Sum)
+    };
+    PivotSpec {
+        rows: (0..rows).collect(),
+        cols: if column { vec![2] } else { Vec::new() },
+        values: vec![value(3, "SX"), value(4, "SY")],
+        layout,
+        data_on_rows: true,
+        data_position: Some(place),
+        ..PivotSpec::default()
+    }
+}
+
+/// §18.10.1.73 `dataOnRows`, `dataPosition`: every place of the value names among up to two row
+/// fields in the three forms, with and without a column field, as the reference lays them out
+/// (measured black-box on this list).
+#[test]
+fn value_names_at_every_place_of_the_row_fields() {
+    let mut cases = 0;
+    for case in include_str!("values_on_rows.txt").split("\nv") {
+        let mut lines = case.lines();
+        let head: Vec<&str> = lines.next().unwrap().split(' ').collect();
+        let number = |i: usize| head[i].parse::<u32>().unwrap();
+        let layout = match number(7) {
+            0 => PivotLayout::Compact,
+            1 => PivotLayout::Tabular,
+            _ => PivotLayout::Outline,
+        };
+        let spec = eight_rows_report(number(2), number(5) - 1, layout, head[9] == "True");
+        let mut wb = eight_rows();
+        let i = create_pivot(
+            &mut wb,
+            0,
+            CellRange::parse("A1:E9").unwrap(),
+            1,
+            CellRef::new(0, 0),
+            &spec,
+            &PivotLabels::default(),
+        )
+        .unwrap();
+        let expected: Vec<Vec<String>> = lines
+            .map(|l| l.trim_start().split('|').map(str::to_owned).collect())
+            .map(|mut l: Vec<String>| {
+                l.pop();
+                l
+            })
+            .collect();
+        let shown = |wb: &Workbook| -> Vec<Vec<String>> {
+            let area = wb.sheets[1].pivots[i].location;
+            (0..=area.last.row)
+                .map(|r| {
+                    (0..=area.last.col)
+                        .map(|c| {
+                            wb.sheets[1]
+                                .cell(r, c)
+                                .map(|c| value_text(&c.value))
+                                .unwrap_or_default()
+                        })
+                        .collect()
+                })
+                .collect()
+        };
+        assert_eq!(shown(&wb), expected, "{}", head.join(" "));
+        // A refresh keeps the place.
+        refresh_pivot(&mut wb, 1, i, &PivotLabels::default()).unwrap();
+        assert_eq!(shown(&wb), expected, "refreshed {}", head.join(" "));
+        cases += 1;
+    }
+    assert_eq!(cases, 34);
+}
+
+/// The lines name their value field (`i/@i`), and the buttons follow the items, not the levels.
+#[test]
+fn value_names_outside_the_items() {
+    let mut wb = eight_rows();
+    let labels = PivotLabels::default();
+    let spec = eight_rows_report(2, 0, PivotLayout::Compact, false);
+    let source = CellRange::parse("A1:E9").unwrap();
+    create_pivot(&mut wb, 0, source, 1, CellRef::new(0, 0), &spec, &labels).unwrap();
+    let pt = &wb.sheets[1].pivots[0];
+    assert_eq!(pt.data_position, Some(0));
+    let line = |i: usize| (pt.row_items[i].items.clone(), pt.row_items[i].data_index);
+    assert_eq!(line(0), (vec![0], 0));
+    assert_eq!(line(1), (vec![0, 0], 0));
+    assert_eq!(line(7), (vec![1], 1));
+    assert_eq!(line(9), (vec![1, 0, 0], 1));
+    let buttons = |wb: &Workbook| -> Vec<u32> {
+        drill::sheet_labels(wb, 1, &(0..30), &(0..3), true)
+            .iter()
+            .filter(|l| l.button.is_some())
+            .map(|l| l.row)
+            .collect()
+    };
+    // Row Labels, SX, a1, b1, b2, a2, …
+    assert_eq!(buttons(&wb), [2, 5, 9, 12]);
+    let item = drill::DrillTarget::Item { row: 9, col: 0 };
+    drill_pivot(&mut wb, 1, 0, item, DrillState::Collapse, &labels).unwrap();
+    let ws = &wb.sheets[1];
+    let shown = ["A3", "B3", "A4", "A7", "A8", "B8", "A9"].map(|a| text(ws, a));
+    assert_eq!(shown, ["a1", "10", "a2", "SY", "a1", "100", "a2"]);
+    assert_eq!(buttons(&wb), [2, 3, 7, 8]);
+    // Without its last outer field the values are innermost again.
+    let mut spec = PivotSpec::of(&wb.sheets[1].pivots[0]);
+    spec.data_position = Some(1);
+    spec.rows = vec![0];
+    update_pivot(&mut wb, 1, 0, &spec, &labels).unwrap();
+    assert_eq!(wb.sheets[1].pivots[0].data_position, None);
 }

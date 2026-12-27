@@ -3,6 +3,8 @@
 //! `extLst` of the sheet ([MS-XLSX] §2.6 `x14:sparklineGroups`, `x14:conditionalFormattings`,
 //! `x14:dataValidations`).
 
+use std::fmt::Write as _;
+
 use bo_model::sheet::{
     CellRange, CfIcon, CfRule, Cfvo, ColorScale, ConditionalFormat, DataBar, DataBarX14,
     DataValidation, Dxf, IconSet, RawXml, SheetColor, Sparkline, SparklineAxis, SparklineEmpty,
@@ -16,6 +18,9 @@ use crate::rules::{
 use crate::xls_formula::{Dialect, FormulaCtx};
 use crate::xlsb::wide_string;
 use crate::{malformed, Result};
+
+/// A colour of a data bar that a later record brings.
+type BarColor = fn(&mut DataBarX14) -> &mut Option<SheetColor>;
 
 /// Sparklines of one sheet.
 const MAX_SPARKLINES: usize = 1_000_000;
@@ -83,7 +88,10 @@ impl<'a> Header<'a> {
 /// A GUID (MS-DTYP §2.3.4) as attributes write it.
 pub(crate) fn guid(d: &[u8], off: usize) -> Result<String> {
     let b = slice(d, off, 16)?;
-    let tail: String = b[10..].iter().map(|x| format!("{x:02X}")).collect();
+    let mut tail = String::new();
+    for x in &b[10..] {
+        let _ = write!(tail, "{x:02X}");
+    }
     Ok(format!(
         "{{{:08X}-{:04X}-{:04X}-{:02X}{:02X}-{tail}}}",
         u32_at(b, 0)?,
@@ -113,7 +121,7 @@ pub(crate) struct Later {
     /// The rule only adds to one of the older records.
     adds: bool,
     /// The colours of a data bar still to come, in their order (§2.4.44).
-    colors: Vec<fn(&mut DataBarX14) -> &mut Option<SheetColor>>,
+    colors: Vec<BarColor>,
     validations: Vec<DataValidation>,
 }
 
@@ -355,7 +363,7 @@ impl Later {
                     }),
                     ..DataBar::default()
                 });
-                let slots: [(bool, fn(&mut DataBarX14) -> &mut Option<SheetColor>); 5] = [
+                let slots: [(bool, BarColor); 5] = [
                     (axis != 2, |b| &mut b.axis_color),
                     (bit(3) && bit(0), |b| &mut b.negative_border_color),
                     (bit(2), |b| &mut b.negative_fill_color),

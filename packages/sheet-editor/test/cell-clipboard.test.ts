@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CLIP_MIME, type ClipboardAccess, type SheetHost } from '@blueoffice/platform';
-import { takeCells, writeCells } from '../src/cellClipboard';
+import { readObjects, takeCells, writeCells, writeObjects } from '../src/cellClipboard';
 
 const hostOf = (exec: (c: { cmd: string }) => unknown) =>
   ({ exec: async (c: { cmd: string }) => exec(c) }) as unknown as SheetHost;
@@ -88,5 +88,22 @@ describe('cells on the system clipboard', () => {
       { cmd: 'takeClip', data: 'x' },
       { cmd: 'takeClip', data: 'x', copy: true },
     ]);
+  });
+
+  it('keeps objects apart from cells', async () => {
+    const clipboard = clipboardOf();
+    const data = '{"shapes":[]}';
+    await writeObjects(clipboard, { data, text: 'Sales' });
+    const own = [{ mime: CLIP_MIME.sheet, data }];
+    expect(clipboard.writeItems).toHaveBeenCalledWith({ text: 'Sales', own });
+    const host = hostOf(() => {
+      throw new Error('not cells');
+    });
+    const there = clipboardOf({ own, html: '<table>' });
+    expect(await takeCells(host, there)).toEqual({ cut: null, stay: false, objects: data });
+    expect(await readObjects(there)).toBe(data);
+    expect(await readObjects(clipboardOf())).toBeNull();
+    const cells = clipboardOf({ own: [{ mime: CLIP_MIME.sheet, data: '{"v":1}' }] });
+    expect(await readObjects(cells)).toBeNull();
   });
 });

@@ -306,7 +306,13 @@ type LeafKey<'p> = (&'p [u32], &'p [u32]);
 #[derive(Debug, Clone)]
 struct Line {
     kind: RowKind,
+    /// The items it totals.
     key: Vec<u32>,
+    /// Its place on the axis: `key` with the value field at the level of the value names, and
+    /// [`super::drill::NO_ITEM`] for the levels a collapsed item leaves out before it.
+    path: Vec<u32>,
+    /// The value field it shows, with several of them on the rows.
+    value: Option<usize>,
     /// The line shows values (group lines only with subtotals on top).
     values: bool,
 }
@@ -1444,75 +1450,134 @@ impl<'a> Engine<'a> {
     /// Lines of the row axis in display order.
     fn row_lines(&self) -> Vec<Line> {
         let mut out = Vec::new();
-        let mut prefix = Vec::new();
-        self.emit_rows(&mut prefix, &mut out);
+        self.emit_rows(&mut Vec::new(), &mut Vec::new(), None, &mut out);
         out
     }
 
-    fn emit_rows(&self, prefix: &mut Vec<u32>, out: &mut Vec<Line>) {
-        let level = prefix.len();
+    /// The lines below `path`, whose items are `key` and whose value field is `value`.
+    fn emit_rows(
+        &self,
+        path: &mut Vec<u32>,
+        key: &mut Vec<u32>,
+        value: Option<usize>,
+        out: &mut Vec<Line>,
+    ) {
+        let k = self.spec.values.len();
+        let tabular = self.spec.layout == PivotLayout::Tabular;
         let m = self.spec.rows.len();
-        let f = self.spec.rows[level];
-        let opts = self.spec.field(f);
-        let items = self.siblings(Axis::Row, prefix).to_vec();
-        for x in items {
-            prefix.push(x);
-            if level + 1 == m {
-                out.push(Line {
-                    kind: RowKind::Data,
-                    key: prefix.clone(),
-                    values: true,
-                });
-            } else if self.closed(f, x) {
-                // The item's own line with the values of all below it, whatever its subtotals.
-                out.push(Line {
-                    kind: if self.spec.layout == PivotLayout::Tabular {
-                        RowKind::Data
-                    } else {
-                        RowKind::Group
-                    },
-                    key: prefix.clone(),
-                    values: true,
-                });
-            } else {
-                // With the values on the rows subtotals follow the group in every form.
-                let top = opts.subtotal && opts.subtotal_top && !self.data_rows();
-                match self.spec.layout {
-                    PivotLayout::Tabular => {
-                        self.emit_rows(prefix, out);
-                        if opts.subtotal {
-                            out.push(Line {
-                                kind: RowKind::Subtotal,
-                                key: prefix.clone(),
-                                values: true,
-                            });
-                        }
-                    }
-                    PivotLayout::Outline | PivotLayout::Compact => {
+        let names = self.values_level();
+        if names == Some(path.len()) {
+            // The value names (§18.10.1.73 `dataPosition`): the innermost show the values,
+            // others stand above the items below them without totals of their own.
+            for vi in 0..k {
+                path.push(vi as u32);
+                if key.len() == m {
+                    out.push(Line {
+                        kind: RowKind::Data,
+                        key: key.clone(),
+                        path: path.clone(),
+                        value: Some(vi),
+                        values: true,
+                    });
+                } else {
+                    if !tabular {
                         out.push(Line {
                             kind: RowKind::Group,
-                            key: prefix.clone(),
-                            values: top,
+                            key: key.clone(),
+                            path: path.clone(),
+                            value: None,
+                            values: false,
                         });
-                        self.emit_rows(prefix, out);
-                        if opts.subtotal && !top {
-                            out.push(Line {
-                                kind: RowKind::Subtotal,
-                                key: prefix.clone(),
-                                values: true,
-                            });
-                        }
+                    }
+                    self.emit_rows(path, key, Some(vi), out);
+                }
+                path.pop();
+            }
+            return;
+        }
+        let level = key.len();
+        let f = self.spec.rows[level];
+        let opts = self.spec.field(f);
+        // The value names stand somewhere below this field.
+        let below = names.is_some_and(|p| p > path.len());
+        let items = self.siblings(Axis::Row, key).to_vec();
+        for x in items {
+            key.push(x);
+            path.push(x);
+            let line = |kind: RowKind, values: bool| Line {
+                kind,
+                key: key.clone(),
+                path: path.clone(),
+                value,
+                values,
+            };
+            let group = if tabular {
+                RowKind::Data
+            } else {
+                RowKind::Group
+            };
+            if level + 1 == m {
+                if !below {
+                    out.push(line(RowKind::Data, true));
+                } else {
+                    // Compact and outline form: the item line, then the value names below it.
+                    if !tabular {
+                        out.push(line(RowKind::Data, false));
+                    }
+                    self.emit_rows(path, key, value, out);
+                }
+            } else if self.closed(f, x) {
+                // The item's own line with the values of all below it, whatever its subtotals.
+                if !below {
+                    out.push(line(group, true));
+                } else {
+                    if !tabular {
+                        out.push(line(group, false));
+                    }
+                    for vi in 0..k {
+                        let mut path = path.clone();
+                        path.resize(names.unwrap_or(m), super::drill::NO_ITEM);
+                        path.push(vi as u32);
+                        out.push(Line {
+                            path,
+                            value: Some(vi),
+                            ..line(RowKind::Data, true)
+                        });
+                    }
+                }
+            } else {
+                // Totals of several value fields follow the group in every form.
+                let top = !tabular && opts.subtotal && opts.subtotal_top && !below;
+                if !tabular {
+                    out.push(line(RowKind::Group, top));
+                }
+                self.emit_rows(path, key, value, out);
+                if opts.subtotal && !top {
+                    let line = |value| Line {
+                        kind: RowKind::Subtotal,
+                        key: key.clone(),
+                        path: path.clone(),
+                        value,
+                        values: true,
+                    };
+                    if below {
+                        out.extend((0..k).map(|vi| line(Some(vi))));
+                    } else {
+                        out.push(line(value));
                     }
                 }
             }
             if opts.blank_row {
                 out.push(Line {
                     kind: RowKind::Blank,
-                    key: prefix.clone(),
+                    key: key.clone(),
+                    path: path.clone(),
+                    value: None,
                     values: false,
                 });
             }
-            prefix.pop();
+            path.pop();
+            key.pop();
         }
     }
 
@@ -1547,6 +1612,16 @@ impl<'a> Engine<'a> {
     /// Several value fields listed down the rows (`dataOnRows`).
     fn data_rows(&self) -> bool {
         self.spec.data_on_rows && self.spec.values.len() > 1
+    }
+
+    /// The level of the row axis that holds the value names, `None` when they are not there.
+    fn values_level(&self) -> Option<usize> {
+        super::drill::values_level(
+            &self.spec.rows,
+            self.spec.values.len(),
+            self.spec.data_on_rows,
+            self.spec.data_position,
+        )
     }
 
     /// Subtotal caption of one of several value fields: the item and the value field.
@@ -1605,9 +1680,9 @@ impl<'a> Engine<'a> {
         let m = spec.rows.len() as u32;
         let n = spec.cols.len() as u32;
         let compact = spec.layout == PivotLayout::Compact;
-        // `dataOnRows` (§18.10.1.73): the values pseudo-field is the innermost
-        // row field — every line with values is repeated once per value field.
+        // `dataOnRows` (§18.10.1.73): the values pseudo-field is a level of the row axis.
         let data_rows = self.data_rows();
+        let names_level = self.values_level();
         // Several value columns per column item.
         let side = k > 1 && !data_rows;
         let names: Vec<String> = spec
@@ -1654,51 +1729,29 @@ impl<'a> Engine<'a> {
         } else {
             1 + n + u32::from(k > 1 && !data_rows)
         };
-        let mut lines: Vec<Line> = if m == 0 {
+        let mut rows: Vec<Line> = if m == 0 && !data_rows {
             vec![Line {
                 kind: RowKind::Data,
                 key: Vec::new(),
+                path: Vec::new(),
+                value: None,
                 values: true,
             }]
         } else {
             self.row_lines()
         };
         if m > 0 && spec.col_grand_totals {
-            lines.push(Line {
+            let grand = |value| Line {
                 kind: RowKind::Grand,
                 key: Vec::new(),
+                path: Vec::new(),
+                value,
                 values: true,
-            });
-        }
-        // Report lines with the value field each one shows (data on rows):
-        // `(line, value index, first line of the item)`.
-        let mut rows: Vec<(Line, Option<usize>, bool)> = Vec::with_capacity(lines.len());
-        for line in lines {
-            if !data_rows || !line.values {
-                rows.push((line, None, true));
-                continue;
-            }
-            let lead = spec.layout != PivotLayout::Tabular
-                && m > 0
-                && matches!(line.kind, RowKind::Data | RowKind::Group);
-            if lead {
-                // Compact and outline form: the item line, then the value names below it.
-                rows.push((
-                    Line {
-                        values: false,
-                        ..line.clone()
-                    },
-                    None,
-                    true,
-                ));
-            }
-            // The value lines of a collapsed item look like those of any item.
-            let line = Line {
-                kind: if lead { RowKind::Data } else { line.kind },
-                ..line
             };
-            for vi in 0..k {
-                rows.push((line.clone(), Some(vi), vi == 0 && !lead));
+            if data_rows {
+                rows.extend((0..k).map(|vi| grand(Some(vi))));
+            } else {
+                rows.push(grand(None));
             }
         }
         let height = hr + rows.len() as u32;
@@ -1832,15 +1885,17 @@ impl<'a> Engine<'a> {
                 );
             } else {
                 for (l, f) in spec.rows.iter().enumerate() {
-                    put(&mut out, hr - 1, l as u32, field_name(*f));
+                    let names = u32::from(names_level.is_some_and(|p| l >= p));
+                    put(&mut out, hr - 1, l as u32 + names, field_name(*f));
                 }
             }
         }
         if data_rows && (!compact || m == 0) {
+            let col = names_level.unwrap_or(0) as u32;
             put(
                 &mut out,
                 hr - 1,
-                lc - 1,
+                col,
                 CellValue::Text(labels.values.clone()),
             );
         }
@@ -1849,13 +1904,11 @@ impl<'a> Engine<'a> {
         out.row_kinds.extend((0..hr).map(|_| RowKind::Header));
         // Body.
         let mut prev_data: Option<Vec<u32>> = None;
-        for (i, (line, line_vi, first)) in rows.iter().enumerate() {
+        for (i, line) in rows.iter().enumerate() {
             let row = hr + i as u32;
             out.row_kinds.push(line.kind);
-            let level = line.key.len().saturating_sub(1);
-            let label_col = |l: usize| if compact { 0 } else { l as u32 };
             let label = |out: &mut Layout, l: usize, v: CellValue, f: Option<u32>| {
-                let col = label_col(l);
+                let col = if compact { 0 } else { l as u32 };
                 put(out, row, col, v);
                 if compact && l > 0 {
                     out.indents.push((row, col, l as u32));
@@ -1864,106 +1917,88 @@ impl<'a> Engine<'a> {
                     out.label_fields.push((row, col, f));
                 }
             };
-            // The total lines name the value field in the caption, one line per field.
-            let total = line_vi.filter(|_| matches!(line.kind, RowKind::Subtotal | RowKind::Grand));
-            if let Some(vi) = line_vi.filter(|_| total.is_none()) {
-                // The value field's name in its label column.
-                let (col, indent) = if compact { (0, m) } else { (lc - 1, 0) };
-                put(&mut out, row, col, CellValue::Text(names[vi].clone()));
-                if indent > 0 {
-                    out.indents.push((row, col, indent));
-                }
-            }
-            // Outer labels repeated on a line that does not start its item.
-            let repeat = |out: &mut Layout, levels: usize| {
-                for l in 0..levels {
-                    let f = spec.rows[l];
-                    if !compact && spec.field(f).repeat_labels {
-                        label(out, l, self.label(f, line.key[l]), Some(f));
+            // The row field of axis level `l`, `None` for the value names.
+            let field_at = |l: usize| match names_level {
+                Some(p) if l == p => None,
+                Some(p) if l > p => spec.rows.get(l - 1).copied(),
+                _ => spec.rows.get(l).copied(),
+            };
+            let item = |out: &mut Layout, l: usize| {
+                let x = line.path[l];
+                match field_at(l) {
+                    Some(f) => label(out, l, self.label(f, x), Some(f)),
+                    None => {
+                        let name = names.get(x as usize).cloned().unwrap_or_default();
+                        label(out, l, CellValue::Text(name), None);
                     }
                 }
             };
-            if let Some(vi) = total {
-                if line.kind == RowKind::Grand {
-                    let v = labels.total_of.replace("{value}", &names[vi]);
+            match line.kind {
+                RowKind::Blank | RowKind::Header => {}
+                RowKind::Grand => {
+                    // The total lines name the value field, one line per field.
+                    let v = match line.value {
+                        Some(vi) => labels.total_of.replace("{value}", &names[vi]),
+                        None => labels.grand_total.clone(),
+                    };
                     label(&mut out, 0, CellValue::Text(v), None);
-                } else {
-                    repeat(&mut out, level);
-                    let v = self.total_value_caption(spec.rows[level], line.key[level], &names[vi]);
-                    label(&mut out, level, v, None);
+                    out.bold_rows.push(row);
                 }
-                out.bold_rows.push(row);
-            } else if *first {
-                match line.kind {
-                    RowKind::Grand => {
-                        label(
-                            &mut out,
-                            0,
-                            CellValue::Text(labels.grand_total.clone()),
-                            None,
-                        );
-                        out.bold_rows.push(row);
-                    }
-                    RowKind::Blank | RowKind::Header => {}
-                    RowKind::Data if m == 0 => {
-                        if n > 0 && !data_rows {
+                RowKind::Data | RowKind::Group | RowKind::Subtotal => {
+                    let Some(level) = line.path.len().checked_sub(1) else {
+                        if n > 0 {
                             put(&mut out, row, 0, CellValue::Text(caption.clone()));
                         }
+                        out.value_rows.push((row, Vec::new()));
+                        for (x, (e, vi)) in columns.iter().enumerate() {
+                            let v = self.shown(&[], &entries[*e].1, *vi);
+                            put(&mut out, row, lc + x as u32, v);
+                        }
+                        continue;
+                    };
+                    // Outer labels: the first line of a group, or every line when repeated.
+                    let beside = spec.layout == PivotLayout::Tabular && line.kind == RowKind::Data;
+                    for l in 0..level {
+                        if compact || line.path[l] == super::drill::NO_ITEM {
+                            continue;
+                        }
+                        let first = beside
+                            && prev_data
+                                .as_ref()
+                                .is_none_or(|p| p.get(..=l) != line.path.get(..=l));
+                        if first || field_at(l).is_some_and(|f| spec.field(f).repeat_labels) {
+                            item(&mut out, l);
+                        }
                     }
-                    RowKind::Data | RowKind::Group | RowKind::Subtotal => {
-                        let own_from =
-                            if spec.layout == PivotLayout::Tabular && line.kind == RowKind::Data {
-                                0
-                            } else {
-                                level
+                    match (line.kind, field_at(level)) {
+                        (RowKind::Subtotal, Some(f)) => {
+                            let x = line.path[level];
+                            // A total above the value names stands for one of them.
+                            let v = match line.value.filter(|_| names_level > Some(level)) {
+                                Some(vi) => self.total_value_caption(f, x, &names[vi]),
+                                None => self.total_caption(f, x),
                             };
-                        // Outer labels: the first line of a group, or every line when repeated.
-                        if !compact {
-                            for l in 0..level {
-                                let f = spec.rows[l];
-                                let first = line.kind == RowKind::Data
-                                    && own_from == 0
-                                    && prev_data
-                                        .as_ref()
-                                        .is_none_or(|p| p.get(..=l) != line.key.get(..=l));
-                                if first || spec.field(f).repeat_labels {
-                                    label(&mut out, l, self.label(f, line.key[l]), Some(f));
-                                }
-                            }
+                            label(&mut out, level, v, None);
                         }
-                        let f = spec.rows[level];
-                        if line.kind == RowKind::Subtotal {
-                            label(
-                                &mut out,
-                                level,
-                                self.total_caption(f, line.key[level]),
-                                None,
-                            );
-                            out.bold_rows.push(row);
-                        } else {
-                            label(&mut out, level, self.label(f, line.key[level]), Some(f));
-                            if line.kind == RowKind::Group {
-                                out.bold_rows.push(row);
-                            }
-                        }
-                        if line.kind == RowKind::Data {
-                            prev_data = Some(line.key.clone());
-                        }
+                        _ => item(&mut out, level),
+                    }
+                    if line.kind != RowKind::Data {
+                        out.bold_rows.push(row);
+                    } else {
+                        prev_data = Some(line.path.clone());
                     }
                 }
-            } else if m > 0 {
-                repeat(&mut out, line.key.len());
             }
             if !line.values {
                 continue;
             }
-            if let Some(vi) = line_vi {
-                out.data_rows.push((row, *vi));
+            if let Some(vi) = line.value {
+                out.data_rows.push((row, vi));
             }
             out.value_rows.push((row, line.key.clone()));
             for (x, (e, vi)) in columns.iter().enumerate() {
                 let ck = &entries[*e].1;
-                let v = self.shown(&line.key, ck, line_vi.unwrap_or(*vi));
+                let v = self.shown(&line.key, ck, line.value.unwrap_or(*vi));
                 put(&mut out, row, lc + x as u32, v);
             }
         }
@@ -1974,33 +2009,28 @@ impl<'a> Engine<'a> {
             .collect();
         out.col_kinds = columns.iter().map(|(e, _)| entries[*e].0).collect();
         out.col_keys = columns.iter().map(|(e, _)| entries[*e].1.clone()).collect();
-        // rowItems (§18.10.1.84): one `i` per body line; with the values on
-        // the rows the data field index ends each line's path (`i`).
+        // rowItems (§18.10.1.84): one `i` per body line with its place on the axis; `i` names
+        // the value field, a grand total line names it there only.
         out.row_items = rows
             .iter()
-            .map(|(l, vi, _)| {
-                let mut items = if l.kind == RowKind::Grand {
+            .map(|l| PivotAxisItem {
+                kind: match l.kind {
+                    RowKind::Subtotal => "default".into(),
+                    RowKind::Blank => "blank".into(),
+                    RowKind::Grand => "grand".into(),
+                    _ => String::new(),
+                },
+                repeat: 0,
+                // The line of a value name above its items names the value field too.
+                data_index: names_level
+                    .and_then(|p| l.path.get(p).copied())
+                    .or(l.value.map(|v| v as u32))
+                    .unwrap_or(0),
+                items: if l.kind == RowKind::Grand {
                     vec![0]
                 } else {
-                    l.key.clone()
-                };
-                // A total line names its value field in `i` only.
-                if let Some(vi) = vi.filter(|_| l.kind == RowKind::Data) {
-                    // The levels a collapsed item leaves out keep their places.
-                    items.resize(m as usize, super::drill::NO_ITEM);
-                    items.push(vi as u32);
-                }
-                PivotAxisItem {
-                    kind: match l.kind {
-                        RowKind::Subtotal => "default".into(),
-                        RowKind::Blank => "blank".into(),
-                        RowKind::Grand => "grand".into(),
-                        _ => String::new(),
-                    },
-                    repeat: 0,
-                    data_index: vi.map_or(0, |v| v as u32),
-                    items,
-                }
+                    l.path.clone()
+                },
             })
             .collect();
         // colItems (§18.10.1.10): one `i` per data column; the values

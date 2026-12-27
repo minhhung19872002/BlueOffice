@@ -1675,13 +1675,13 @@ Cách đo: bản sao của tệp mở chỉ đọc trong bản đối chiếu, �
 BlueDoc in cùng dạng bằng `cargo run -p bo-layout --example breaks -- --system <thư mục> *.docx` (phông hệ thống: hai bên
 dùng cùng tệp phông). Hai chuỗi chữ được so bằng diff; một dòng khớp khi hai bên bắt đầu ở cùng một chữ, một trang khớp khi
 chữ đầu trang nằm đầu một trang của BlueDoc. Tệp: 186 tệp của `tests/corpus/doc` và ba bộ tự sinh (30, 20 và 20 tệp; bộ
-cuối không dùng để tìm quy tắc).
+cuối chỉ độc lập ở đợt sửa đầu: 96,90 → 98,19 % số dòng; sau đó cũng được xem để tìm quy tắc).
 
 | Bộ tệp | Dòng khớp trước | Dòng khớp sau | Đầu trang khớp trước | sau |
 |---|---|---|---|---|
 | tự sinh 1 (30) | 4217 / 4273 = 98,69 % | 4269 = 99,91 % | 125 / 136 | 132 |
 | tự sinh 2 (20) | 3328 / 3439 = 96,77 % | 3411 = 99,19 % | 62 / 112 | 92 |
-| tự sinh 3 (20, tệp kiểm tra) | 3314 / 3420 = 96,90 % | 3386 = 99,01 % | 66 / 107 | 93 |
+| tự sinh 3 (20) | 3314 / 3420 = 96,90 % | 3386 = 99,01 % | 66 / 107 | 93 |
 | `tests/corpus/doc` (186) | 7885 / 8112 = 97,20 % | 7994 = 98,55 % | 351 / 362 | 352 |
 
 Hàng bảng tách qua trang không so được bằng cách trên (bản đối chiếu đọc lần lượt từng ô); so theo chữ của từng trang trong

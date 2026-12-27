@@ -8,6 +8,7 @@ publish = false
 
 [dependencies]
 bo-formula.workspace = true
+bo-math.workspace = true
 bo-model.workspace = true
 bo-opc.workspace = true
 quick-xml.workspace = true

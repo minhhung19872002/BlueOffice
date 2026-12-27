@@ -673,7 +673,7 @@ async fn cache_put(app: tauri::AppHandle, request: Request<'_>) -> Result<(), St
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
     // Flushed, then put in place: neither a crash nor a power cut leaves a half-written save.
-    bo_savefile::write(&path, raw_body(&request)?)
+    bo_savefile::write(&path, &raw_body(&request)?)
         .map(|_| ())
         .map_err(|e| e.to_string())
 }

@@ -11,12 +11,53 @@ use bo_render::{Command, GradientStop, Paint, PathSeg, Rgba, Stroke};
 /// EMU per point.
 const EMU_PT: f64 = 12_700.0;
 
+/// The line around the parts of an extended chart.
+#[derive(Clone, Copy)]
+pub(crate) enum PartLine {
+    None,
+    /// A colour and a width in points.
+    Of(Rgba, f64),
+    /// The colour of the part itself, with this opacity.
+    Own(u8, f64),
+}
+
+impl PartLine {
+    fn new(f: &ChartFormat, color: &ColorFn<'_>) -> PartLine {
+        let Some((c, w)) = &f.part_line else {
+            // What a new chart has.
+            return PartLine::Of(Rgba(255, 255, 255, 255), 1.5);
+        };
+        let w = (f64::from(*w) / EMU_PT).clamp(0.0, 12.0);
+        match c {
+            None => PartLine::None,
+            Some(c) if c.scheme_name() == Some("phClr") => {
+                // §20.1.2.3.1 alpha, in thousandths of a percent.
+                let alpha = c.mods().iter().find(|m| m.0 == "alpha");
+                let part = alpha.map_or(1.0, |m| f64::from(m.1.clamp(0, 100_000)) / 100_000.0);
+                PartLine::Own((part * 255.0).round() as u8, w)
+            }
+            Some(c) => PartLine::Of(color(Some(c), 0), w),
+        }
+    }
+
+    /// The colour and the width around a part filled with `fill`.
+    pub(crate) fn around(self, fill: Rgba) -> Option<(Rgba, f64)> {
+        match self {
+            PartLine::None => None,
+            PartLine::Of(c, w) => Some((c, w)),
+            PartLine::Own(a, w) => Some((Rgba(fill.0, fill.1, fill.2, a), w)),
+        }
+    }
+}
+
 /// The look of one chart.
 #[derive(Clone)]
 pub(crate) struct Look {
     pub fill: SeriesFill,
     pub outline: Option<Rgba>,
     pub outline_w: f64,
+    /// The line around the parts of an extended chart ([`ChartFormat::part_line`]).
+    pub part_line: PartLine,
     pub line_w: f64,
     pub markers: bool,
     pub shadow: bool,
@@ -76,6 +117,7 @@ impl Look {
             } else {
                 f64::from(f.outline_w) / EMU_PT
             },
+            part_line: PartLine::new(f, color),
             line_w: f
                 .line_w
                 .map_or(2.0, |w| (f64::from(w) / EMU_PT).clamp(0.25, 12.0)),

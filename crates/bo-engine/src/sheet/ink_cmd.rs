@@ -85,11 +85,11 @@ impl Obj {
 
     /// The frame of `doc`, what is left of the ink, which stays where it is.
     fn rest(&self, doc: &InkDoc) -> Option<Rect> {
-        let (np, size) = Placement::natural(&doc.traces())?;
+        let (np, size) = Placement::natural_points(&doc.traces())?;
         let s = self.place.scale;
         let (w, h) = (size.0 * s.0, size.1 * s.1);
-        let left = (np.min.0 - np.margin.0 - self.place.min.0 + self.place.margin.0) * s.0;
-        let top = (np.min.1 - np.margin.1 - self.place.min.1 + self.place.margin.1) * s.1;
+        let left = (np.min.0 - self.place.min.0) * s.0;
+        let top = (np.min.1 - self.place.min.1) * s.1;
         // It turns about its own centre.
         let c = self.map(left + w / 2.0, top + h / 2.0);
         Some(Rect {
@@ -317,7 +317,7 @@ impl SheetEngine {
             let rect = mirrored(rtl, frame_of(g, turn.rot, &geom));
             Some(Obj {
                 index,
-                place: Placement::fit(&traces, rect.w, rect.h)?,
+                place: Placement::fit_points(&traces, rect.w, rect.h)?,
                 shape: g.clone(),
                 doc,
                 traces,
@@ -457,10 +457,10 @@ impl SheetEngine {
             width,
             highlighter: stroke.highlighter,
         }]);
-        let (p, size) = Placement::natural(&doc.traces()).ok_or_else(|| bad("badInk"))?;
+        let (p, size) = Placement::natural_points(&doc.traces()).ok_or_else(|| bad("badInk"))?;
         let rect = inside(Rect {
-            x: p.min.0 - p.margin.0,
-            y: p.min.1 - p.margin.1,
+            x: p.min.0,
+            y: p.min.1,
             w: size.0,
             h: size.1,
         });
@@ -609,7 +609,7 @@ impl SheetEngine {
             shapes.push(u.rec.kind);
             let pen = Pen {
                 color: brush.hex(),
-                width: brush.width * o.place.scale.0.midpoint(o.place.scale.1),
+                width: brush.width * o.place.pen.0.midpoint(o.place.pen.1),
                 opacity: brush.opacity(),
             };
             made[oi].push((u.rec, pen));
@@ -729,6 +729,26 @@ mod tests {
         assert!(pkg.part("/xl/ink/ink1.xml").is_none());
         back.undo().unwrap();
         assert_eq!(ink(&mut back).len(), 1);
+    }
+
+    #[test]
+    fn the_frame_is_the_box_of_the_points_and_the_pen_keeps_its_width() {
+        let mut e = engine();
+        draw(
+            &mut e,
+            &json!({ "points": [[100.0, 50.0], [200.0, 80.0]], "color": "FFE600", "width": 14.0 }),
+        );
+        let o = &ink(&mut e)[0];
+        for (i, v) in [100.0, 50.0, 100.0, 30.0].iter().enumerate() {
+            assert!((o["rect"][i].as_f64().unwrap() - v).abs() < 0.1, "{o}");
+        }
+        run(
+            &mut e,
+            &json!({ "cmd": "moveShape", "sheet": 0, "index": 0, "size": [100.0, 0.0] }),
+        );
+        let p = &ink(&mut e)[0]["strokes"][0]["points"][1];
+        assert!((p[0].as_f64().unwrap() - 300.0).abs() < 0.1, "{p}");
+        assert!((p[2].as_f64().unwrap() - 14.0).abs() < 0.1, "{p}");
     }
 
     #[test]

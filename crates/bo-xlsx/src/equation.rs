@@ -223,7 +223,8 @@ mod tests {
     #[test]
     fn the_fallback_is_the_linear_format_and_follows() {
         let xml = in_anchor(BOX.to_owned());
-        assert!(xml.contains("<a:t>(a&lt;b)/"), "{xml}");
+        // Upright text reads whole, so it needs no parentheses.
+        assert!(xml.contains("<a:t>a&lt;b/( 2)</a:t>"), "{xml}");
         let start = xml.find("<xdr:sp>").unwrap();
         let end = start + BOX.len();
         let mut data = xml.replacen(" 2</m:t>", " 3</m:t>", 1).into_bytes();

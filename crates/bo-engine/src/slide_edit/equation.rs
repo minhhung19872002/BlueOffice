@@ -11,13 +11,20 @@ use serde_json::{json, Value};
 
 use super::ops::Tx;
 use super::text::{para_ranges, run_len, split_at};
-use super::{build, node_clone, text_target, EditError, Rect, SlideSel, R};
+use super::{build, edit_table, node_clone, text_target, EditError, Rect, SlideSel, R};
 use crate::equation as eq;
 
 /// Longest equation taken from a dialog.
 const MAX_TEXT: usize = 10_000;
 /// Size of a new equation in points, as of new text boxes.
 const SIZE: f32 = 18.0;
+
+/// A text that holds equations: of shape `id`, or of its table cell (row, grid column).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Place {
+    pub id: u32,
+    pub cell: Option<(usize, usize)>,
+}
 
 /// The `a14:m` elements of a shape's text, in reading order.
 fn zones(s: &Shape) -> impl Iterator<Item = &XmlElement> {
@@ -237,48 +244,63 @@ fn refresh_alternate(alt: &mut XmlElement, zones: &[XmlElement]) {
 pub(super) fn cmd_set(
     tx: &mut Tx<'_>,
     sel: &SlideSel,
-    id: Option<u32>,
+    at: Place,
     index: usize,
     text: &str,
     latex: bool,
 ) -> R<()> {
-    let path = text_target(tx, sel, id)?;
-    let old = match node_clone(tx.pres, sel.slide, &path)? {
-        ShapeNode::Shape(s) => zone_xml(&s, index),
-        _ => None,
-    };
+    let placed = super::place_slide(tx.pres, sel.slide);
+    let old =
+        super::math::text_at(tx.pres, sel.slide, &placed, at).and_then(|s| zone_xml(&s, index));
     let display = eq::is_display(&old.ok_or(EditError::Refused("noEquation"))?);
     let new = zone(Content::Text(text, latex), display, None)?;
     let mut xml = String::new();
     bo_drawingml::dom::write_element(&new, &mut xml);
-    put(tx, sel, id, index, &xml)
+    put(tx, sel, at, index, &xml)
 }
 
-/// The shape of box `id` changed by `change`, which gets the paragraph and the run of its equation
+/// The paragraph and the run of equation `index` of a text.
+fn seat(body: &TextBody, index: usize) -> Option<(usize, usize)> {
+    body.paragraphs
+        .iter()
+        .enumerate()
+        .flat_map(|(k, p)| p.runs.iter().enumerate().map(move |(i, r)| (k, i, r)))
+        .filter(|(_, _, r)| matches!(r, TextRun::Other(el) if el.local() == "m"))
+        .nth(index)
+        .map(|(k, i, _)| (k, i))
+}
+
+/// The text of `at` changed by `change`, which gets the paragraph and the run of its equation
 /// `index`; its fallback follows.
 fn change(
     tx: &mut Tx<'_>,
     sel: &SlideSel,
-    id: Option<u32>,
+    at: Place,
     index: usize,
     change: impl FnOnce(&mut Paragraph, usize) -> R<()>,
 ) -> R<()> {
-    let path = text_target(tx, sel, id)?;
+    const NONE: EditError = EditError::Refused("noEquation");
+    if let Some((r, c)) = at.cell {
+        // The writer makes the fallback of a table with equations.
+        let mut done = Err(NONE);
+        edit_table(tx, sel, at.id, |t| {
+            let cell = t.rows.get_mut(r).and_then(|row| row.cells.get_mut(c));
+            if let Some(body) = cell.and_then(|c| c.text.as_mut()) {
+                if let Some((k, i)) = seat(body, index) {
+                    done = change(&mut body.paragraphs[k], i);
+                }
+            }
+            true
+        })?;
+        return done;
+    }
+    let path = text_target(tx, sel, Some(at.id))?;
     let mut n = node_clone(tx.pres, sel.slide, &path)?;
     let ShapeNode::Shape(s) = &mut n else {
-        return Err(EditError::Refused("noEquation"));
+        return Err(NONE);
     };
-    let at = s
-        .text
-        .iter()
-        .flat_map(|t| t.paragraphs.iter().enumerate())
-        .flat_map(|(k, p)| p.runs.iter().enumerate().map(move |(i, r)| (k, i, r)))
-        .filter(|(_, _, r)| matches!(r, TextRun::Other(el) if el.local() == "m"))
-        .nth(index)
-        .map(|(k, i, _)| (k, i));
-    let (Some((k, i)), Some(body)) = (at, &mut s.text) else {
-        return Err(EditError::Refused("noEquation"));
-    };
+    let body = s.text.as_mut().ok_or(NONE)?;
+    let (k, i) = seat(body, index).ok_or(NONE)?;
     change(&mut body.paragraphs[k], i)?;
     let all: Vec<XmlElement> = zones(s).cloned().collect();
     if all.is_empty() {
@@ -320,15 +342,9 @@ fn choice_zones(alt: &XmlElement) -> usize {
 
 /// Equation `index` of the box becomes the math zone `xml`; runs that say nothing about their look
 /// get that of the equation before, else of the text around it.
-pub(super) fn put(
-    tx: &mut Tx<'_>,
-    sel: &SlideSel,
-    id: Option<u32>,
-    index: usize,
-    xml: &str,
-) -> R<()> {
+pub(super) fn put(tx: &mut Tx<'_>, sel: &SlideSel, at: Place, index: usize, xml: &str) -> R<()> {
     let mut new = build::parse(xml).ok_or(EditError::Refused("build"))?;
-    change(tx, sel, id, index, |p, i| {
+    change(tx, sel, at, index, |p, i| {
         let around = props_at(p, i);
         let Some(TextRun::Other(m)) = p.runs.get_mut(i) else {
             return Err(EditError::Refused("noEquation"));
@@ -346,9 +362,9 @@ pub(super) fn put(
     })
 }
 
-/// Takes equation `index` out of the text of box `id`.
-pub(super) fn remove(tx: &mut Tx<'_>, sel: &SlideSel, id: u32, index: usize) -> R<()> {
-    change(tx, sel, Some(id), index, |p, i| {
+/// Takes equation `index` out of a text.
+pub(super) fn remove(tx: &mut Tx<'_>, sel: &SlideSel, at: Place, index: usize) -> R<()> {
+    change(tx, sel, at, index, |p, i| {
         p.runs.remove(i);
         Ok(())
     })
@@ -430,23 +446,51 @@ fn wrap(sp: &XmlElement) -> R<XmlElement> {
     Ok(alt)
 }
 
-/// `insertEquation` into the text of shape `id`: in place of the characters `range`, or at the
-/// start of the text; after the equations of a box that holds nothing else. Returns which equation
-/// of the shape it is; `None`: the shape takes no text (a picture, a line, a table, a group).
+/// `insertEquation` into a text: in place of the characters `range`, or at the start of the text;
+/// after the equations of a box that holds nothing else. Returns which equation of the text it is;
+/// `None`: the shape takes no text (a picture, a line, a table without a cell, a group).
 pub(super) fn cmd_insert(
     tx: &mut Tx<'_>,
     sel: &SlideSel,
-    id: u32,
+    at: Place,
     range: Option<(usize, usize)>,
     content: Content<'_>,
 ) -> R<Option<usize>> {
-    let path = text_target(tx, sel, Some(id))?;
+    if let Some((r, c)) = at.cell {
+        let mut new = Ok(None);
+        edit_table(tx, sel, at.id, |t| {
+            if let Some(cell) = t.rows.get_mut(r).and_then(|row| row.cells.get_mut(c)) {
+                let body = cell.text.get_or_insert_with(TextBody::default);
+                new = put_new(body, false, range, content).map(Some);
+            }
+            true
+        })?;
+        return new;
+    }
+    let path = text_target(tx, sel, Some(at.id))?;
     let mut n = node_clone(tx.pres, sel.slide, &path)?;
     let ShapeNode::Shape(s) = &mut n else {
         return Ok(None);
     };
     let only = zones(s).next().is_some() && s.text.as_ref().is_some_and(|t| t.text().is_empty());
     let body = s.text.get_or_insert_with(TextBody::default);
+    let index = put_new(body, only, range, content)?;
+    s.alt = None;
+    let alt = wrap(&bo_pptx::write_node(&n))?;
+    if let ShapeNode::Shape(s) = &mut n {
+        s.alt = Some(Box::new(alt));
+    }
+    tx.replace_node(sel.slide, &path, n)?;
+    Ok(Some(index))
+}
+
+/// A new equation in a text, which has `only` equations; which one it is.
+fn put_new(
+    body: &mut TextBody,
+    only: bool,
+    range: Option<(usize, usize)>,
+    content: Content<'_>,
+) -> R<usize> {
     if body.paragraphs.is_empty() {
         body.paragraphs.push(Paragraph::default());
     }
@@ -492,17 +536,10 @@ pub(super) fn cmd_insert(
     p.runs.insert(i, TextRun::Other(m));
     let math = |r: &&TextRun| matches!(r, TextRun::Other(el) if el.local() == "m");
     let before = body.paragraphs[..at].iter().flat_map(|p| &p.runs);
-    let index = before
+    Ok(before
         .chain(&body.paragraphs[at].runs[..i])
         .filter(math)
-        .count();
-    s.alt = None;
-    let alt = wrap(&bo_pptx::write_node(&n))?;
-    if let ShapeNode::Shape(s) = &mut n {
-        s.alt = Some(Box::new(alt));
-    }
-    tx.replace_node(sel.slide, &path, n)?;
-    Ok(Some(index))
+        .count())
 }
 
 /// A box with one display equation at `rect` (x, y, width, height in points).

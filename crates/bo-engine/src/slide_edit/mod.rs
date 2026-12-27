@@ -22,6 +22,7 @@ pub mod background;
 pub mod build;
 pub mod bullets;
 pub mod chart;
+mod chart_book;
 pub mod chart_kinds;
 pub mod chart_source;
 pub mod clip;
@@ -29,6 +30,7 @@ pub mod clip_xfer;
 pub mod collab;
 pub mod comments;
 pub mod connect;
+mod copy_timing;
 mod cover;
 pub mod defaults;
 pub mod designer;
@@ -1391,9 +1393,17 @@ pub struct ShapeInfo {
 }
 
 /// The shape's text holds an equation: an `a14:m` Office Math zone in a paragraph
-/// ([MS-ODRAWXML]).
-fn has_equation(n: &ShapeNode) -> bool {
-    matches!(n, ShapeNode::Shape(s) if bo_pptx::equation_shape::is_equation(s))
+/// ([MS-ODRAWXML]); of a table the cell that is edited.
+fn has_equation(n: &ShapeNode, cell: Option<(usize, usize)>) -> bool {
+    use bo_pptx::equation_shape::is_equation;
+    match (n, cell) {
+        (ShapeNode::Shape(s), _) => is_equation(s),
+        (ShapeNode::Frame(f), Some(rc)) => match &f.content {
+            bo_model::slide::GraphicContent::Table(t) => is_equation(&cell_shape(t, rc)),
+            bo_model::slide::GraphicContent::Other(_) => false,
+        },
+        _ => false,
+    }
 }
 
 /// A slide layout new slides can be based on.
@@ -2768,17 +2778,26 @@ fn cmd_duplicate(tx: &mut Tx<'_>, sel: &mut SlideSel, (dx, dy): (f64, f64)) -> R
     }
     let mut next = next_shape_id(tx.pres, sel.slide);
     let mut new_ids = Vec::new();
+    // What they do in the show goes with the copies.
+    let all: Vec<_> = (items.iter().rev())
+        .map(|p| node_clone(tx.pres, sel.slide, &p.path))
+        .collect::<Result<_, _>>()?;
+    let timing = copy_timing::take(tx.pres, sel.slide, &all);
+    let mut ids = Vec::new();
     for p in items.iter().rev() {
         let n = node_clone(tx.pres, sel.slide, &p.path)?;
         let mut n = with_own_parts(tx, sel.slide, n)?;
         apply_box(tx.pres, sel.slide, &mut n, p, &p.b.translated(dx, dy));
         renumber(&mut n, &mut next);
+        ids.extend(copy_timing::ids_of(std::slice::from_ref(&n)));
         if let Some(nv) = n.nv() {
             new_ids.push(nv.id);
         }
         let (last, parent) = p.path.split_last().ok_or(OpError::NoContainer)?;
         tx.insert_nodes(sel.slide, parent, last + 1, vec![n])?;
     }
+    let ids: Vec<_> = copy_timing::ids_of(&all).into_iter().zip(ids).collect();
+    copy_timing::give(tx, sel.slide, &timing, &ids, &[])?;
     new_ids.reverse();
     sel.ids = new_ids;
     Ok(())
@@ -3873,6 +3892,7 @@ fn copy_shapes(pres: &Presentation, sel: &SlideSel, deck: u64) -> R<(clip::Clip,
         top.push(p.path[0]);
         nodes.push(n);
     }
+    let timing = copy_timing::take(pres, sel.slide, &nodes);
     let (rels, frame_parts) = clip::collect_rels(pres, sel.slide, &nodes);
     // Top-level shapes to draw for the clipboard picture.
     top.sort_unstable();
@@ -3896,6 +3916,7 @@ fn copy_shapes(pres: &Presentation, sel: &SlideSel, deck: u64) -> R<(clip::Clip,
                 slide: sel.slide,
                 nodes,
                 rels,
+                timing: Box::new(timing),
                 frame_parts,
                 bounds: clip::bounds_of(&boxes),
             },
@@ -3911,6 +3932,7 @@ fn paste_shapes(tx: &mut Tx<'_>, sel: &mut SlideSel, c: &mut clip::Clip, deck: u
         slide: from,
         nodes,
         rels,
+        timing,
         frame_parts,
         ..
     } = &c.kind
@@ -4029,7 +4051,10 @@ fn paste_shapes(tx: &mut Tx<'_>, sel: &mut SlideSel, c: &mut clip::Clip, deck: u
         .data
         .shapes
         .len();
+    let new = copy_timing::ids_of(&out);
     tx.insert_nodes(slide, &[], len, out)?;
+    let named: Vec<_> = copy_timing::ids_of(nodes).into_iter().zip(new).collect();
+    copy_timing::give(tx, slide, timing, &named, &map)?;
     sel.ids = ids;
     Ok(())
 }
@@ -5924,16 +5949,10 @@ impl Engine {
                     }
                 }
                 SlideCommand::Equation { id } => {
-                    let id = id.or(single(&ed.sel.ids));
+                    let at = math::target(ed, id);
                     let placed = place_slide(pres, ed.sel.slide);
-                    let node = id
-                        .and_then(|id| find(&placed, id))
-                        .and_then(|p| ops::node_at(pres, ed.sel.slide, &p.path));
-                    let shape = match node {
-                        Some(ShapeNode::Shape(s)) => Some(s),
-                        _ => None,
-                    };
-                    out.equation = Some(equation::describe(id, shape.map(|s| &**s), fonts));
+                    let s = at.and_then(|at| math::text_at(pres, ed.sel.slide, &placed, at));
+                    out.equation = Some(equation::describe(at.map(|a| a.id), s.as_deref(), fonts));
                 }
                 SlideCommand::InsertEquation { text, latex, rect } => {
                     let content = equation::Content::Text(&text, latex);
@@ -5945,13 +5964,11 @@ impl Engine {
                     text,
                     latex,
                 } => {
-                    let target = id.or(single(&ed.sel.ids));
+                    let target = math::target(ed, id);
                     ed.mutate(pres, &mut out, |tx, sel| {
-                        equation::cmd_set(tx, sel, target, index, &text, latex)?;
-                        match target {
-                            Some(id) => math::fit(tx, sel.slide, id, fonts),
-                            None => Ok(()),
-                        }
+                        let at = target.ok_or(EditError::Refused("noSelection"))?;
+                        equation::cmd_set(tx, sel, at, index, &text, latex)?;
+                        math::fit(tx, sel.slide, at, fonts)
                     });
                 }
                 SlideCommand::ChartSource { id, range, by_row } => {
@@ -6640,7 +6657,7 @@ impl Engine {
                     .map(|ph| ph.kind.clone().unwrap_or_else(|| "obj".into())),
                 lock_aspect: shape_box::aspect_locked(n),
                 editable_text: editable,
-                equation: has_equation(n),
+                equation: has_equation(n, math::target(ed, Some(p.id)).and_then(|t| t.cell)),
             });
         }
         let table_format = table_cmds::table_format(pres, &ed.sel, ed.table);

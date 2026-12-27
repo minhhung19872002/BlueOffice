@@ -80,6 +80,14 @@
 .bo-story-tag[data-edge='bottom'] {
   bottom: 0;
 }
+/* What a dragged object is aligned with. */
+.bo-guide {
+  position: absolute;
+  border: 0 solid #2e8b57;
+  border-left-width: 1px;
+  border-top-width: 1px;
+  pointer-events: none;
+}
 .bo-object-handles {
   position: absolute;
   box-sizing: border-box;
@@ -185,8 +193,10 @@
 }
 .bo-math-zone {
   position: absolute;
+  /* As high as the line; a little room beside the equation. */
+  margin-inline: -2px;
+  padding-inline: 2px;
   outline: 1px solid #8a8a8a;
-  outline-offset: 2px;
   pointer-events: none;
 }
 .bo-math-slot {

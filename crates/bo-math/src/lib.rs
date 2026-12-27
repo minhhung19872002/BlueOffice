@@ -11,6 +11,7 @@ pub mod edit;
 pub mod latex;
 pub mod linear;
 pub mod omml;
+pub mod prompt;
 pub mod read;
 pub mod unicode_math;
 
@@ -140,6 +141,9 @@ pub enum Node {
     Boxed {
         /// Base.
         base: Vec<Node>,
+        /// §22.1.2.6 argSz: how much larger or smaller the base is drawn (−2…2; the small
+        /// fraction of the galleries is a box of size −1).
+        size: i8,
         /// `m:boxPr`.
         pr: Pr,
     },

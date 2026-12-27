@@ -90,10 +90,15 @@ fn table_design_pen_and_borders_menu_apply_to_the_table() {
             "{id} on Table Design"
         );
     }
-    // Double, 1½ pt, red pen; then Inside Horizontal Border.
+    // Double, 1½ pt, red pen; then Inside Horizontal Border. A cell has no line between rows: with
+    // the caret in one nothing changes, with the table selected its lines do (black-box).
     assert!(run(&mut w, "table.pen.style.5"));
     assert!(run(&mut w, "table.pen.weight.4"));
     assert!(run(&mut w, "table.pen.color.2"));
+    let before = table_borders(&w);
+    assert!(run(&mut w, "table.border.insideH"));
+    assert_eq!(table_borders(&w), before);
+    assert!(w.action("table.select.table"));
     assert!(run(&mut w, "table.border.insideH"));
     let b = table_borders(&w);
     let h = b.inside_h.expect("inside h");

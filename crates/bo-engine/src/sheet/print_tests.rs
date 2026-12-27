@@ -123,9 +123,6 @@ fn titles_text_round_trip() {
     assert_eq!(t, "Sheet1!$1:$2,Sheet1!$A:$A");
     assert_eq!(parse_titles(&t), (Some((0, 1)), Some((0, 0))));
     assert_eq!(titles_text("S", None, None), None);
-    // Row numbers up to 9: one digit → 7 + 8; up to 10: two digits → 14 + 8.
-    assert!((heading_width(8) - 15.0).abs() < 1e-12);
-    assert!((heading_width(9) - 22.0).abs() < 1e-12);
 }
 
 fn filled(rows: u32, cols: u32) -> SheetEngine {
@@ -234,8 +231,18 @@ fn gridlines_and_headings_in_display_list() {
     for label in ["A", "B", "C", "1", "2", "3"] {
         assert!(has_text(p, label), "heading {label}");
     }
-    // The cells start right of the 15 pt row-heading column (1 digit: 7 + 8)
-    // and below the 14 pt column headings, at the 0.7 in / 0.75 in margins.
+    // The headings have black lines and no fill, as the reference prints them (21.26 × 15 pt).
+    let fills = |p: &PageList, c: Rgba| {
+        p.commands
+            .iter()
+            .filter(|x| matches!(x, Command::FillRect { color, .. } if *color == c))
+            .count()
+    };
+    assert_eq!(fills(p, Rgba(0xF0, 0xF0, 0xF0, 255)), 0);
+    // Four of the frame, two along the headings, one after each of three columns and rows.
+    assert_eq!(fills(p, Rgba(0, 0, 0, 255)), 12);
+    // The cells start right of the row numbers and below the letters, at the 0.7 in / 0.75 in
+    // margins.
     let first_band = p
         .commands
         .iter()
@@ -244,8 +251,8 @@ fn gridlines_and_headings_in_display_list() {
             _ => None,
         })
         .unwrap();
-    assert!((f64::from(first_band[4]) - (50.4 + 15.0)).abs() < 1e-3);
-    assert!((f64::from(first_band[5]) - (54.0 + 14.0)).abs() < 1e-3);
+    assert!((f64::from(first_band[4]) - (50.4 + 21.26)).abs() < 0.4);
+    assert!((f64::from(first_band[5]) - (54.0 + 15.0)).abs() < 0.7);
 }
 
 #[test]

@@ -137,6 +137,6 @@ test('BlueSheet: a recommended pivot table, and a PivotChart made from plain dat
   await expect(page.getByTestId('pivot-source')).toHaveValue('A1:B4');
   await page.getByTestId('pivot-ok').click();
   await expect(page.getByRole('tab', { name: 'Sheet3' })).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByTestId('shape-selection')).toHaveCount(1);
+  await expect(page.getByTestId('chart-selection')).toHaveCount(1);
   expect(errors).toEqual([]);
 });

@@ -932,6 +932,14 @@ pub enum Command {
         /// `<gallery>/<section>/<index>`.
         id: String,
     },
+    /// A new equation at the caret, showing `prompt` until something is typed; selected text becomes
+    /// its content. In an equation: leave it.
+    MathNew {
+        /// The text of the empty equation.
+        prompt: String,
+    },
+    /// Select the whole equation the caret is in.
+    MathSelect,
     /// What is typed next in the equation: ordinary text (`on`) or math.
     MathText {
         /// Ordinary text.
@@ -942,6 +950,16 @@ pub enum Command {
     MathLatex {
         /// LaTeX.
         on: bool,
+    },
+    /// Report the equation settings of the document (`mathOptions` of the result).
+    MathOptions,
+    /// Change them (Equation Options); `autoBuild`: typed equations are built up at a space.
+    SetMathOptions {
+        /// The settings of the document.
+        settings: Box<bo_model::MathSettings>,
+        /// Kept by the program, not the document.
+        #[serde(rename = "autoBuild")]
+        auto_build: bool,
     },
     /// Report the selected equation (`equation` of the result; every result carries it).
     Equation,
@@ -1712,6 +1730,9 @@ pub struct EditResult {
     /// The gallery of `mathStructures`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub structures: Option<Vec<MathSection>>,
+    /// The equation settings of the document (`mathOptions`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub math_options: Option<crate::math_options::MathOptions>,
     /// Misspelt words (`spelling`, ignore / add-word commands).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spelling: Option<Vec<crate::spell::SpellMark>>,
@@ -2472,8 +2493,12 @@ impl crate::Engine {
                     | Command::EquationTemplates
                     | Command::MathStructures { .. }
                     | Command::MathStructure { .. }
+                    | Command::MathNew { .. }
+                    | Command::MathSelect
                     | Command::MathText { .. }
                     | Command::MathLatex { .. }
+                    | Command::MathOptions
+                    | Command::SetMathOptions { .. }
                     // Outside an equation (handled by `math_command` inside one).
                     | Command::MathEnter { .. }
                     | Command::MathMove { .. }
@@ -3627,11 +3652,14 @@ impl crate::Engine {
                 .selected_equation()
                 .and_then(|(_, xml)| crate::equation::info(&xml, self.math_latex)),
             structures: None,
+            math_options: None,
             ruby: s.selected_ruby().map(|(_, r)| r),
             enclosed: None,
             control: s
                 .control_at_caret()
                 .or_else(|| s.block_control_at_caret())
+                // An empty equation has its own frame.
+                .filter(|c| !(c.temporary && c.kind == bo_model::ControlKind::Other))
                 .map(|c| {
                     let mut i = ControlInfo::of(&c);
                     i.bound = s.control_binding_status();

@@ -342,6 +342,27 @@ impl Session {
         Ok(())
     }
 
+    /// Equation settings of the document (§22.1.2.62 mathPr); one undo step.
+    ///
+    /// # Errors
+    /// The document changed under the edit.
+    pub fn set_math_settings(&mut self, math: &bo_model::MathSettings) -> crate::Result<()> {
+        if self.doc.design.math == *math {
+            return Ok(());
+        }
+        self.edit(|tx, sel| {
+            let old = (tx.doc.design.clone(), tx.doc.theme_fonts.clone());
+            let mut new = old.clone();
+            new.0.math = math.clone();
+            tx.push(crate::Op::Design {
+                old: Box::new(old),
+                new: Box::new(new),
+            })?;
+            Ok(sel)
+        })?;
+        Ok(())
+    }
+
     /// Filling in forms is enforced (§17.15.1.29 `w:edit="forms"`).
     #[must_use]
     pub fn forms_locked(&self) -> bool {

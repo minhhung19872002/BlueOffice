@@ -56,9 +56,11 @@ test('a pivot of related tables is filtered by its measures', async ({ page }) =
   const errors = await openSheet(page);
   await openFile(page, join(corpus, 'datamodel-1.xlsx'));
   // Quantity by product group: food 46, stationery 21 (the group is in the products table,
-  // the quantity in the orders table).
-  await expectInput(page, 'A16', 'Thực phẩm');
-  await expectInput(page, 'B16', '46');
+  // the quantity in the orders table). Household goods have not been ordered: they are a line
+  // because one of the measures gives 0 for them.
+  await expectInput(page, 'A16', 'Gia dụng');
+  await expectInput(page, 'A17', 'Thực phẩm');
+  await expectInput(page, 'B17', '46');
   const panel = page.getByTestId('pivot-panel');
   await expect(panel).toBeVisible();
 
@@ -91,8 +93,8 @@ test('a pivot of related tables is filtered by its measures', async ({ page }) =
   await expectInput(page, 'B16', '46');
   await expectInput(page, 'A18', '');
   await page.keyboard.press('Control+z');
-  await expectInput(page, 'B17', '21');
-  await expectInput(page, 'B18', '67');
+  await expectInput(page, 'B18', '21');
+  await expectInput(page, 'B19', '67');
   expect(errors).toEqual([]);
 });
 

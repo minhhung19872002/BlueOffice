@@ -53,6 +53,10 @@ fn role(header: &str, column: &[&CellValue], date: bool) -> Role {
     let mut items: Vec<String> = full.iter().map(|v| label(v)).collect();
     items.sort_unstable();
     items.dedup();
+    // One of its own for every record: it says which record it is.
+    if items.len() == full.len() && names_a_record(header) {
+        return Role::Other;
+    }
     // Repeats itself: groups of at least two records on average, a short list more freely.
     if items.len() <= MAX_ITEMS && (items.len() * 2 <= full.len() || column.len() <= 12) {
         Role::Category(items.len())
@@ -99,8 +103,9 @@ pub(super) fn recommend(wb: &Workbook, sheet: usize, r: CellRange, limit: usize)
             _ => None,
         })
         .collect();
-    // Few items, but more than one, are read best.
-    rows.sort_by_key(|(i, n)| (*n < 2, n.abs_diff(6), *i));
+    // Few items, but more than one, are read best; a report with a line for every record
+    // only repeats the list.
+    rows.sort_by_key(|(i, n)| (*n < 2 || *n == records.len(), n.abs_diff(6), *i));
     let numbers: Vec<usize> = (0..roles.len())
         .filter(|i| roles[*i] == Role::Number)
         .collect();

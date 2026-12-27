@@ -11,6 +11,7 @@ import {
 } from './shapes';
 import { LastCopy } from './lastCopy';
 import { takeCells, writeCells } from './cellClipboard';
+import { CUT_CHANNEL, CutDesk } from './cutLink';
 import {
   registerShapeFormat,
   shapeLabel,
@@ -1216,6 +1217,12 @@ function SheetEditorInner({
     /** The other copied ranges. */
     areas: Range[];
   } | null>(null);
+  /** Cut cells and the other windows. */
+  const [cuts] = useState(() => new CutDesk());
+  useEffect(() => {
+    const bus = platform.channel?.(CUT_CHANNEL);
+    return bus && cuts.open(bus);
+  }, [platform, cuts]);
   const [copyRect, setCopyRect] = useState<{ mark: object; rects: (Rect | null)[] } | null>(null);
   /** Size of the row / column headers on screen (px), for their selection highlight. */
   const [headers, setHeaders] = useState<{ w: number; h: number } | null>(null);
@@ -2438,7 +2445,7 @@ function SheetEditorInner({
     scale,
     onSelect: selectShapes,
   });
-  /** Keys pressed since the click on an object, until it is known whether it takes text. */
+  /** Keys pressed since a click, until it is known what it selects and whether that takes text. */
   const shapeKeys = useRef<readonly HeldKey[] | null>(null);
   const playShapeKeys = useCallback(
     (target: () => HTMLTextAreaElement | null) => {
@@ -2449,19 +2456,25 @@ function SheetEditorInner({
     [opening],
   );
   const holdShapeKeys = () => {
+    if (shapeKeys.current) return;
     const keys = opening.begin();
     shapeKeys.current = keys;
     // Never without a keyboard, whatever the engine does.
     if (keys)
       window.setTimeout(() => {
-        if (shapeKeys.current === keys) playShapeKeys(() => null);
+        if (shapeKeys.current === keys) playShapeKeys(editInput);
       }, 3000);
   };
   const textless =
     picks.length !== 1 || (shapeSel.objects.length === 1 && !shapeSel.takesText);
   useEffect(() => {
-    if (textless) playShapeKeys(picks.length ? editInput : () => null);
+    if (textless) playShapeKeys(editInput);
   }, [textless, picks, playShapeKeys, editInput]);
+  // A click that selected no other object, once its selection is shown.
+  const [clicked, setClicked] = useState(0);
+  useEffect(() => {
+    if (clicked) playShapeKeys(() => shapeText.current?.box() ?? editInput());
+  }, [clicked, playShapeKeys, editInput]);
   const { on: pickingObjects, set: setPickingObjects } = objectPick;
   const shapeTyping = shapeSel.takesText;
   const shapeTextShown = shape !== null && shapeTyping && !!shapeSel.box;
@@ -3683,13 +3696,14 @@ function SheetEditorInner({
       copied.setCells(text);
       setLastCopy(text);
       setLastCut(cut);
+      const name = cuts.start(cut);
       setCopyMark({ sheet, range: r, cut, areas: extra });
       clipboardHistory.push({ app: 'sheet', kind: 'cells', text });
-      const whole = await writeCells(host, platform.clipboard, text, fileName);
+      const whole = await writeCells(host, platform.clipboard, text, fileName, name);
       if (!whole) setStatus(t('sheetEditor.copiedPart'));
       else setStatus(cut ? t('sheetEditor.cutDone') : t('sheetEditor.copied'));
     },
-    [host, selection, extra, sheet, platform, t, picks, exec, clearShape, copied, fail, fileName],
+    [host, selection, extra, sheet, platform, t, picks, exec, clearShape, copied, fail, fileName, cuts],
   );
   const copy = useCallback((cut: boolean) => copied.track(copyNow(cut)), [copied, copyNow]);
 
@@ -3804,6 +3818,26 @@ function SheetEditorInner({
     });
   });
 
+  // Another window pasted the cells cut here: they leave this workbook.
+  useEffect(() => {
+    if (!host) return;
+    const held = (name: string) => !edit && !!copyMark?.cut && cuts.isOwn(name);
+    return cuts.serve({
+      held,
+      leave: async (name, place) => {
+        if (!held(name)) return false;
+        cuts.letGo();
+        setCopyMark(null);
+        const { removed } = await host.exec<{ removed: boolean }>({ cmd: 'cutTaken', ...place });
+        if (removed) {
+          setStatus(t('sheetEditor.cutLeft'));
+          await refreshInfo();
+        }
+        return removed;
+      },
+    });
+  }, [host, edit, copyMark, refreshInfo, t, cuts]);
+
   /** Paste our own copied cells, then offer the other paste modes. */
   const ownPaste = useCallback(
     async (cut = lastCut): Promise<boolean> => {
@@ -3828,9 +3862,23 @@ function SheetEditorInner({
       setPasteUi(cut ? null : (old) => ({ n: (old?.n ?? 0) + 1, mode: 'all', base, sel }));
       // Cut cells move once: their mark ends with the paste (copied ones stay marked).
       if (cut) setCopyMark(null);
+      const name = cuts.brought();
+      if (name) {
+        const left = await cuts.taken(name, {
+          book: fileName || (info?.name ?? ''),
+          to: info?.sheets[sheet]?.name ?? '',
+          row: res.range.r0,
+          col: res.range.c0,
+        });
+        if (!left) setStatus(t('sheetEditor.cutKept'));
+        // Nothing is there for a second time.
+        setLastCopy(null);
+        copied.setCells('');
+        await platform.clipboard.writeText('');
+      }
       return true;
     },
-    [host, selection, sheet, refreshInfo, lastCut, fail, t],
+    [host, selection, sheet, refreshInfo, lastCut, fail, t, info, fileName, copied, platform, cuts],
   );
 
   /** Redo the last paste in another mode: undo it, paste again (one undo step overall). */
@@ -3908,15 +3956,33 @@ function SheetEditorInner({
       return;
     }
     // Cells of another window, or a table of another program.
-    if (await takeCells(host, platform.clipboard)) {
+    const taken = await takeCells(host, platform.clipboard, (name) => cuts.held(name));
+    if (taken) {
+      cuts.bring(taken.cut);
       copied.setCells(text);
       setLastCopy(text);
-      setLastCut(false);
+      setLastCut(taken.cut !== null);
       setCopyMark(null);
-      if (await ownPaste(false)) return;
+      if (await ownPaste(taken.cut !== null)) {
+        if (taken.stay) setStatus(t('sheetEditor.cutCopied'));
+        return;
+      }
     }
     await pasteTsv(text);
-  }, [host, platform, selection, sheet, ownPaste, pasteTsv, picks, exec, selectShapes, copied, t]);
+  }, [
+    host,
+    platform,
+    selection,
+    sheet,
+    ownPaste,
+    pasteTsv,
+    picks,
+    exec,
+    selectShapes,
+    copied,
+    t,
+    cuts,
+  ]);
 
   /** Enter with copied cells marked: paste them once and end the mark. */
   const enterPaste = useCallback(async () => {
@@ -7592,9 +7658,12 @@ function SheetEditorInner({
       if (quick) void commit();
       else await commit();
     }
+    // Letters typed right after the click belong to what it selects.
+    if (!quick) holdShapeKeys();
     const hit = quick ? local : await hitAt(e);
-    if (!hit || !host) return;
-    await gridMouseDown(e, hit, before, quick);
+    const id = hit?.kind === 'chart' ? ~hit.index : hit?.kind === 'shape' ? hit.index : null;
+    if (hit && host) await gridMouseDown(e, hit, before, quick);
+    if (!quick && (id === null || picks.includes(id))) setClicked((n) => n + 1);
   };
 
   const gridMouseDown = async (
@@ -9219,7 +9288,8 @@ function SheetEditorInner({
       if (!chart) return;
       const done = await exec<{ index: number }>({ cmd: 'pivotChart', sheet: at, index });
       if (done) {
-        selectChart(done.index);
+        // The sheet shown is another one than when the dialog was opened.
+        setShapeAt({ key: `${loadSeq}:${at}`, list: [~done.index] });
         setStatus(t('sheetEditor.pivot.chartInserted'));
       }
     } catch (e) {
@@ -9359,7 +9429,10 @@ function SheetEditorInner({
       data-load-seq={loadSeq}
       aria-busy={loading}
       onKeyDown={onShellKey}
-      onMouseDownCapture={() => opening.cancel()}
+      onMouseDownCapture={() => {
+        opening.cancel();
+        shapeKeys.current = null;
+      }}
     >
       <TitleBar
         app="sheet"

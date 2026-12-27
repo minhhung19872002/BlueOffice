@@ -62,7 +62,7 @@ test('edits an equation in place', async ({ page }) => {
 
   // Insert a/b.
   await page.getByRole('tab', { name: 'Chèn' }).click();
-  await cmd(page, 'insert.equation').click();
+  await runDocCommand(page, 'equation.dialog');
   const dialog = page.getByTestId('equation-dialog');
   await dialog.getByTestId('equation-input').fill('a/b');
   await dialog.getByTestId('equation-ok').click();
@@ -120,7 +120,7 @@ test('edits an equation in place', async ({ page }) => {
 
   // The equation dialog reads the edited equation back.
   await page.getByRole('tab', { name: 'Chèn' }).click();
-  await cmd(page, 'insert.equation').click();
+  await runDocCommand(page, 'equation.dialog');
   await expect(dialog.getByTestId('equation-input')).toHaveValue(/^a\/\((cb|bc)\)\+x\^2$/);
   const linear = await dialog.getByTestId('equation-input').inputValue();
   await page.keyboard.press('Escape');
@@ -140,7 +140,7 @@ test('edits an equation in place', async ({ page }) => {
   await expect(page1(page)).toHaveAttribute('data-rendered', 'true');
   await page.keyboard.press('Control+End');
   await page.getByRole('tab', { name: 'Chèn' }).click();
-  await cmd(page, 'insert.equation').click();
+  await runDocCommand(page, 'equation.dialog');
   await expect(page.getByTestId('equation-input')).toHaveValue(linear);
   expect(errors).toEqual([]);
 });
@@ -155,7 +155,7 @@ test('with track changes an in-place edit is one revision; rejecting it restores
   await expect(page.getByTestId('caret')).toBeVisible();
   await page.keyboard.insertText('Ta có ');
   await page.getByRole('tab', { name: 'Chèn' }).click();
-  await cmd(page, 'insert.equation').click();
+  await runDocCommand(page, 'equation.dialog');
   const dialog = page.getByTestId('equation-dialog');
   await dialog.getByTestId('equation-input').fill('a/b');
   await dialog.getByTestId('equation-ok').click();
@@ -195,7 +195,7 @@ test('with track changes an in-place edit is one revision; rejecting it restores
   await expect(page.getByTestId('revision-count')).toHaveText('0 thay đổi');
   await page.keyboard.press('Control+End');
   await page.getByRole('tab', { name: 'Chèn' }).click();
-  await cmd(page, 'insert.equation').click();
+  await runDocCommand(page, 'equation.dialog');
   await expect(dialog.getByTestId('equation-input')).toHaveValue('a/b');
   await page.keyboard.press('Escape');
   expect(errors).toEqual([]);
@@ -269,7 +269,7 @@ test('an equation written by another application is edited in place and keeps it
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('bo-math-zone')).toHaveCount(0);
   await page.getByRole('tab', { name: 'Chèn' }).click();
-  await cmd(page, 'insert.equation').click();
+  await runDocCommand(page, 'equation.dialog');
   const dialog = page.getByTestId('equation-dialog');
   await expect(dialog.getByTestId('equation-input')).toHaveValue('y=(a+b)/c+x^2+z_1');
   await page.keyboard.press('Escape');

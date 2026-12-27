@@ -332,6 +332,11 @@ fn table_rows_columns_merge_split_delete() {
         s.format_state().table.unwrap().shading.as_deref(),
         Some("DDEEFF")
     );
+    // With the whole table selected: the borders of the table.
+    s.edit_table(&TableEdit::Select {
+        part: "table".into(),
+    })
+    .unwrap();
     s.edit_table(&TableEdit::Borders {
         preset: BorderPreset::Outside,
         pen: None,

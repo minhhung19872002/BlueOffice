@@ -21,6 +21,7 @@ pub mod form;
 pub mod glossary;
 pub mod index;
 pub mod ink;
+pub mod math_settings;
 pub mod mention;
 pub mod ole;
 pub mod picture;
@@ -38,6 +39,7 @@ pub mod units;
 pub mod write;
 
 pub use form::{DocProtection, FormField, FormFieldKind};
+pub use math_settings::MathSettings;
 pub use sigline::{SignatureLine, SignedLine};
 pub use theme_color::ThemeColorRef;
 pub use units::{Emu, HalfPoints, Twips};

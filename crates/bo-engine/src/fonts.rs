@@ -121,6 +121,8 @@ impl Engine {
                 | Command::EquationTemplates
                 | Command::MathStructures { .. }
                 | Command::MathLatex { .. }
+                | Command::MathOptions
+                | Command::SetMathOptions { .. }
                 | Command::FontList
         ) {
             return match cmd {
@@ -156,6 +158,16 @@ impl Engine {
                         None,
                     )?))
                 }
+                Command::MathOptions => {
+                    let options = self.math_options();
+                    let mut r = self.edit_result(Vec::new(), (None, None, None), None)?;
+                    r.math_options = options;
+                    Ok(Some(r))
+                }
+                Command::SetMathOptions {
+                    settings,
+                    auto_build,
+                } => self.set_math_options(settings, *auto_build).map(Some),
                 Command::FontList => {
                     let fonts = self.font_choices();
                     let mut r = self.edit_result(Vec::new(), (None, None, None), None)?;

@@ -34,7 +34,7 @@ pub struct Workbook {
     pub images: Vec<(String, Vec<u8>)>,
     /// What the file has and the readers leave out.
     pub lost: BTreeSet<Lost>,
-    /// Pivot tables of a `.xlsb`, as the parts of an `.xlsx`.
+    /// Pivot tables, as the parts of an `.xlsx`.
     pub pivots: crate::Pivots,
     /// The workbooks its formulas read; `[1]` is the first.
     pub links: Vec<bo_model::sheet::ExternalLink>,

@@ -1064,7 +1064,7 @@ impl Pictures<'_> {
             ));
         }
         let style = self.graphic_style(g);
-        let size = format!(
+        let extent = format!(
             r#" svg:width="{}" svg:height="{}" draw:z-index="{}""#,
             emu(size.0),
             emu(size.1),
@@ -1073,13 +1073,23 @@ impl Pictures<'_> {
         let n = self.frames;
         if shape.preset == "rect" && shape.text.is_some() && !member {
             out.push_str(&format!(
-                r#"<draw:frame draw:style-name="{style}" draw:name="Text Box {n}"{place}{size}><draw:text-box>{text}</draw:text-box>{desc}</draw:frame>"#
+                r#"<draw:frame draw:style-name="{style}" draw:name="Text Box {n}"{place}{extent}><draw:text-box>{text}</draw:text-box>{desc}</draw:frame>"#
             ));
         } else {
-            let kind = PRESETS
-                .iter()
-                .find(|(o, _)| *o == shape.preset)
-                .map_or("rectangle", |(_, k)| k);
+            let known = PRESETS.iter().find(|(o, _)| *o == shape.preset);
+            let kind = match known {
+                Some((_, k)) => (*k).to_owned(),
+                None if crate::outline::preset_of(&shape.preset).is_some() => {
+                    format!("ooxml-{}", shape.preset)
+                }
+                None => "rectangle".to_owned(),
+            };
+            let outline = crate::outline::preset_attributes(
+                &shape.preset,
+                &shape.adjust,
+                size.0 .0,
+                size.1 .0,
+            );
             let mirror = match (shape.flip_h, shape.flip_v) {
                 (false, false) => "",
                 (true, false) => r#" draw:mirror-horizontal="true""#,
@@ -1087,7 +1097,7 @@ impl Pictures<'_> {
                 (true, true) => r#" draw:mirror-horizontal="true" draw:mirror-vertical="true""#,
             };
             out.push_str(&format!(
-                r#"<draw:custom-shape draw:style-name="{style}" draw:name="Shape {n}"{place}{size}>{desc}{text}<draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:type="{kind}"{mirror}/></draw:custom-shape>"#
+                r#"<draw:custom-shape draw:style-name="{style}" draw:name="Shape {n}"{place}{extent}>{desc}{text}<draw:enhanced-geometry draw:type="{kind}"{mirror}{outline}/></draw:custom-shape>"#
             ));
         }
     }
@@ -5620,7 +5630,7 @@ mod tests {
             ..Shape::default()
         };
         let arrow = Shape {
-            preset: "rightArrow".into(),
+            preset: "wave".into(),
             insets: [Emu(91_440), Emu(45_720), Emu(91_440), Emu(45_720)],
             ..Shape::default()
         };
@@ -5653,7 +5663,13 @@ mod tests {
             }],
             ..Document::default()
         };
-        let back = read_odt(&write_odt(&doc).unwrap()).unwrap();
+        let odt = write_odt(&doc).unwrap();
+        // Other programs drop the shape when its outline is missing.
+        let pkg = crate::package::OdfPackage::read(&odt).unwrap();
+        let xml = String::from_utf8_lossy(pkg.file("content.xml").unwrap());
+        assert_eq!(xml.matches("draw:enhanced-path=").count(), 2);
+        assert!(xml.contains("draw:type=\"ooxml-wave\""));
+        let back = read_odt(&odt).unwrap();
         let Some(Block::Paragraph(p)) = back.sections[0].blocks.first() else {
             panic!("paragraph expected");
         };

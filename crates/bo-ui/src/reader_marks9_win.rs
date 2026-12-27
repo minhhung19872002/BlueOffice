@@ -233,6 +233,7 @@ impl ReaderWindow {
                     }
                 }
             }
+            "thumb38.marks" => self.thumbs31.marks = !self.thumbs31.marks,
             "thumb9.larger" => self.step_thumbs9(1),
             "thumb9.smaller" => self.step_thumbs9(-1),
             c if c.starts_with("bm27.") => return self.marks_command27(c),
@@ -476,7 +477,7 @@ impl ReaderWindow {
         let cy = r[1] + self.px(41.6);
         self.marks9.tools.clear();
         // The page tools are the editor's (round 26).
-        let n = if self.profile.is_some() { 6 } else { 2 };
+        let n = if self.profile.is_some() { 7 } else { 2 };
         for (k, (id, icon)) in [
             ("thumb9.larger", "thumbLarger"),
             ("thumb9.smaller", "thumbSmaller"),
@@ -484,6 +485,7 @@ impl ReaderWindow {
             ("org.rotateRight", "rotateRight"),
             ("tool26.insert", "insertPage"),
             ("org.delete", "deletePage"),
+            ("thumb38.marks", "thumbMarks"),
         ]
         .into_iter()
         .take(n)
@@ -502,6 +504,8 @@ impl ReaderWindow {
                 p.fill_rect(b[0], b[1], b[2], b[3], self.look.hover);
             }
             let ink = if on { TEXT } else { super::panels8::DIM };
+            let pressed = id == "thumb38.marks" && self.thumbs31.marks;
+            let ink = if pressed { self.theme.accent } else { ink };
             let ink = Ink { ink, accent: ink };
             reader_icons::draw(p, icon, b[0] + 2.0, b[1] + 2.0, is, ink);
             self.marks9.tools.push((id, b));

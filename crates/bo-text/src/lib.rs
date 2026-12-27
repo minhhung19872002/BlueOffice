@@ -13,6 +13,7 @@
 mod manager;
 pub mod math;
 mod outline;
+mod pixel;
 #[cfg(not(target_arch = "wasm32"))]
 mod system;
 

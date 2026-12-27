@@ -101,6 +101,8 @@ pub(super) enum Dlg {
     /// The document could not be saved (round 36).
     NotSaved36,
     Kept37,
+    /// Copies a crash left (round 38).
+    Recover38,
     Veiled37,
     /// Certificate Protection: the recipients, and the one whose permissions show (round 36).
     Cert36(Vec<cert36::Recipient>, usize),
@@ -756,7 +758,7 @@ impl ReaderWindow {
     }
 
     /// A small dialog of text lines, with buttons at the bottom right (id, text, width).
-    fn lines_form25(
+    pub(super) fn lines_form25(
         title: String,
         lines: &[String],
         extra: Vec<Ctl>,
@@ -995,6 +997,7 @@ impl ReaderWindow {
                 | Dlg::CertOpen36(..)),
                 _,
             ) => self.press36(what, id),
+            (Dlg::Recover38, _) => self.recover38(id == "ok"),
             (Dlg::NotSaved36, "ok") => {
                 self.pop25();
                 self.requests.push(ReaderRequest::SaveAs);

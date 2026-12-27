@@ -6,6 +6,7 @@
 import init, { setRegion, WasmSheet } from '@blueoffice/engine-wasm';
 import wasmUrl from '@blueoffice/engine-wasm/wasm?url';
 import type { SheetMethod } from '../sheet';
+import { localNow } from './localNow';
 import type { Region } from './region';
 
 declare const self: DedicatedWorkerGlobalScope;
@@ -140,7 +141,7 @@ self.onmessage = async (ev: MessageEvent<SheetWorkerRequest>) => {
       result = null;
     } else {
       if (!engine) throw new Error('engine.notInitialized');
-      engine.setNow(Date.now());
+      engine.setNow(localNow());
       result = dispatch(engine, req.method, req.args);
       // After the first view of the file is drawn.
       if (req.method === 'open') prepareWhenIdle(500);

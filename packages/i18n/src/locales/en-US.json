@@ -1137,6 +1137,7 @@
       "linear": "Linear format",
       "professional": "Professional format",
       "editInPlace": "Edit equation in place",
+      "dialog": "Equation Editor…",
       "unicode": "Unicode",
       "latex": "LaTeX",
       "text": "Text",

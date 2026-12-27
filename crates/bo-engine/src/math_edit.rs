@@ -689,6 +689,9 @@ fn only_reads(cmd: &Command) -> bool {
             | Command::PageLayout
             | Command::EncloseInfo
             | Command::Design
+            | Command::TocState
+            | Command::CaptionState
+            | Command::NoteSetup
             | Command::FindResults { .. }
             | Command::SignatureLines
             | Command::Copy

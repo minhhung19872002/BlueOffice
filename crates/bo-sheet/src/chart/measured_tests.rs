@@ -294,10 +294,11 @@ fn a_date_axis_keeps_the_time_between_the_points() {
 }
 
 /// A chart of so many points that only the peaks of their groups are drawn keeps them at their dates:
-/// a gap of 5 500 days in the middle of 11 000 stays empty.
+/// a gap of 5 500 days in the middle of 11 000, with two points each, stays empty.
 #[test]
 fn peaks_of_many_points_stand_at_their_dates() {
-    let days: Vec<String> = (0..11_000)
+    let days: Vec<String> = (0..22_000)
+        .map(|i| i / 2)
         .map(|i| (20_000 + i + if i < 5_500 { 0 } else { 5_500 }).to_string())
         .collect();
     let days: Vec<&str> = days.iter().map(String::as_str).collect();
@@ -311,6 +312,31 @@ fn peaks_of_many_points_stand_at_their_dates() {
         .map(|b| b[1][0] - b[0][0])
         .fold(0.0, f64::max);
     near(&[gap], &[(to - from) / 3.0], 1.0);
+}
+
+/// Days of thirty years in no order: the only high one stands at its own date.
+#[test]
+fn a_peak_among_unordered_dates_stands_at_its_own() {
+    let day = |i: u32| i * 7_919 % 11_000;
+    let days: Vec<String> = (0..11_000).map(|i| (20_000 + day(i)).to_string()).collect();
+    let days: Vec<&str> = days.iter().map(String::as_str).collect();
+    let values: Vec<f64> = (0..11_000)
+        .map(|i| if day(i) == 2_750 { 9.0 } else { 1.0 })
+        .collect();
+    let mut c = chart("column", &days, &[&values]);
+    c.legend = None;
+    c.axes.date = true;
+    let bars = shapes(&drawn(&c).0, default_color(None, 0));
+    let lefts = || bars.iter().map(|b| b[0]);
+    let (from, to) = (
+        lefts().fold(f64::MAX, f64::min),
+        lefts().fold(0.0, f64::max),
+    );
+    let top = bars.iter().map(|b| b[1]).fold(f64::MAX, f64::min);
+    let peak: Vec<f64> = (bars.iter().filter(|b| b[1] < top + 1.0))
+        .map(|b| b[0])
+        .collect();
+    near(&peak, &[from + (to - from) / 4.0], 0.5);
 }
 
 /// Where the texts of a 3-D chart of 828 × 343 pt on a slide are: the end of right-aligned ones, the
@@ -642,6 +668,7 @@ fn the_group_of_a_pie_faces_the_second_plot() {
             color: grey,
             pts: (0..6).map(|i| default_color(None, i)).collect(),
             marks: vec![],
+            own: HashMap::new(),
             sizes: vec![],
             explosion: 0,
             levels: vec![],
@@ -1048,14 +1075,6 @@ fn legend_keys_have_the_measured_shapes() {
 #[test]
 fn extended_charts_are_light_grey() {
     let (text, line) = (Rgba(0x59, 0x59, 0x59, 255), Rgba(0xD9, 0xD9, 0xD9, 255));
-    // The theme's text colour is black.
-    let ink = |c: Option<&ChartColor>, i: usize| match c {
-        Some(ChartColor::SchemeMod(name, mods)) if name == "tx1" => {
-            let v = (f64::from(mods[1].1) / 100_000.0 * 255.0).round() as u8;
-            Rgba(v, v, v, 255)
-        }
-        _ => default_color(c, i),
-    };
     for kind in ["waterfall", "histogram", "boxWhisker", "pareto", "funnel"] {
         let c = chart(kind, &["A", "B", "C"], &[&[5.0, 3.0, 9.0]]);
         let (mut out, mut inks) = (Vec::new(), Vec::new());
@@ -1066,7 +1085,7 @@ fn extended_charts_are_light_grey() {
             W,
             H,
             &Locale::EN_US,
-            &ink,
+            &default_color,
             false,
             &mut |_, r, _, _, c, _| {
                 if r[0] < 1e6 && r[2] - r[0] < MEASURE {
@@ -1146,4 +1165,114 @@ fn a_wireframe_has_no_folds() {
     assert_eq!(lines(0.5), [5, 3]);
     // A side level with the end of a band belongs to the band above.
     assert_eq!(lines(1.0), [0, 4]);
+}
+
+/// A chart of 351.1 × 217.8 pt in a file that leaves out every size and style: the titles are Arial
+/// 18 and centred on the plot, which is laid out as in a formatted chart; axes that are hidden leave
+/// 11 pt around it.
+#[test]
+fn a_chart_without_sizes_stands_where_measured() {
+    let draw = |c: &Chart| {
+        let (mut out, mut texts) = (Vec::new(), Vec::new());
+        draw_chart(
+            &Workbook::default(),
+            0,
+            c,
+            351.1,
+            217.8,
+            &Locale::EN_US,
+            &mut |t, r, a, size, _, _| {
+                if r[2] - r[0] < MEASURE {
+                    texts.push((t.to_owned(), r, is_plain_title(c, t, a, size)));
+                }
+            },
+            &mut out,
+        );
+        (out, texts)
+    };
+    let mut c = chart(
+        "column",
+        &["Ha Noi", "Hue", "Da Nang"],
+        &[&[10.0, 20.0, 30.0], &[12.5, 25.0, 37.5]],
+    );
+    c.format = bo_model::chart_style::ChartFormat::default();
+    for (s, name) in c.plots[0].series.iter_mut().zip(["2024", "2025"]) {
+        s.name = Some(name.into());
+    }
+    (c.x_title, c.y_title) = (Some("Province".into()), Some("Billion".into()));
+    c.legend = Some("r".into());
+    let (out, texts) = draw(&c);
+    let of = |t: &str| texts.iter().find(|x| x.0 == t).unwrap();
+    // The plot from 55.7 to 296.9 across, from 40.8 to 163.0 down.
+    let ([l, _, r, _], plain) = (of("Province").1, of("Province").2);
+    near(&[l, r], &[55.7, 296.9], 1.6);
+    let half = of("Billion").1[2];
+    let turned = out.iter().find_map(|c| match c {
+        Command::PushTransform { m } => Some(f64::from(m[5])),
+        _ => None,
+    });
+    near(&[turned.unwrap(), half], &[101.9, 61.1], 1.6);
+    assert!(plain && of("Chart Title").2 && !of("2024").2);
+    // Text with a look of its own gives it to the titles as they are written.
+    c.format.text_color = Some(ChartColor::Rgb(0));
+    assert!(!draw(&c).1.iter().any(|t| t.2));
+
+    c.format.text_color = None;
+    (c.x_title, c.y_title, c.legend) = (None, None, None);
+    (c.axes.cat.deleted, c.axes.val.deleted) = (true, true);
+    let (out, _) = draw(&c);
+    let bars: Vec<[f64; 4]> = shapes(&out, PALETTE[0]);
+    let bottom = bars.iter().fold(0.0_f64, |m, b| m.max(b[3]));
+    near(&[bottom], &[206.8], 0.3);
+}
+
+/// Treemaps for which the mean of the ratios decides, not the worst: left and top of each cell.
+#[test]
+fn cells_of_a_tree_stand_where_measured() {
+    let check = |values: &[f64], room: [f64; 4], want: &[[f64; 2]]| {
+        let got = squarify(values, room);
+        for (g, w) in got.iter().zip(want) {
+            near(&g[..2], w, 1.0);
+        }
+    };
+    check(
+        &[41.0, 37.0, 16.0],
+        [181.6, 69.9, 197.4, 230.4],
+        &[[181.6, 69.9], [285.4, 69.9], [181.6, 261.1]],
+    );
+    check(
+        &[50.0, 30.0, 20.0, 10.0, 8.0, 5.0, 3.0],
+        [181.6, 69.9, 239.3, 190.0],
+        &[
+            [181.6, 69.9],
+            [276.5, 69.9],
+            [363.1, 69.9],
+            [276.5, 194.9],
+            [332.0, 194.9],
+            [376.4, 194.9],
+            [376.4, 235.6],
+        ],
+    );
+}
+
+/// The legend of an extended chart at the right: keys of 7.1 pt, rows 18 pt apart.
+#[test]
+fn legends_of_extended_charts_stand_as_measured() {
+    let mut c = as_inserted(chart("waterfall", &["a", "b", "c"], &[&[10.0, 20.0, -5.0]]));
+    c.legend = Some("r".into());
+    let (cmds, texts) = drawn(&c);
+    let key = |i: usize| shapes(&cmds, default_color(None, i))[0];
+    let (up, down) = (key(0), key(1));
+    near(&[up[2] - up[0], down[1] - up[1]], &[7.1, 18.0], 0.1);
+    let name = texts.iter().find(|t| t.0 == "Increase").unwrap().1;
+    near(&[name[0] - up[2]], &[3.96], 0.1);
+    // A gap of the file's own.
+    let width = |c: &Chart| {
+        let b = shapes(&drawn(c).0, default_color(None, 1));
+        let last = b.last().unwrap();
+        last[2] - last[0]
+    };
+    let usual = width(&c);
+    c.format.gap_width = Some(200);
+    near(&[width(&c)], &[usual / 2.0], 0.1);
 }

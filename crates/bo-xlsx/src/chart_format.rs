@@ -319,14 +319,6 @@ pub(crate) fn cx_sp_pr(c_sp_pr: &str) -> String {
     format!("<cx:spPr>{inner}</cx:spPr>")
 }
 
-/// Whether the chart's text has a look of its own beside its size.
-pub(crate) fn has_text_look(fmt: &ChartFormat) -> bool {
-    fmt.text_color.is_some()
-        || fmt.font_face.is_some()
-        || fmt.text_line.is_some()
-        || fmt.text_shadow
-}
-
 /// The children of the `a:defRPr` with the look of the chart's text
 /// (§21.1.2.3.2 CT_TextCharacterProperties: ln, fill, effects, then §21.1.2.3.7 latin).
 pub(crate) fn text_props(fmt: &ChartFormat) -> String {
@@ -368,7 +360,7 @@ pub(crate) fn space_props_in(fmt: &ChartFormat, p: &str) -> String {
         }
         let _ = write!(out, "</{p}:spPr>");
     }
-    if fmt.font_size.is_some() || has_text_look(fmt) {
+    if fmt.font_size.is_some() || fmt.has_text_look() {
         // §21.1.2.3.2 defRPr: sz in hundredths of a point (100..=400000).
         let _ = write!(
             out,
@@ -728,6 +720,17 @@ fn automatic_text(title: &Node) -> bool {
         p.child("pPr")
             .is_some_and(|pr| pr.child("defRPr").is_some())
     })
+}
+
+/// Is a title plain text, with neither default run properties nor a typeface (§21.1.2.3.7 latin)? Its
+/// letters are Arial whatever the theme and the chart's text say (measured in all three reference
+/// apps). `None` where it is as the text of a chart with the look `f` is written.
+pub(crate) fn plain_text(title: &Node, f: &ChartFormat) -> Option<bool> {
+    title.path(&["tx", "rich"])?;
+    let mut faces = Vec::new();
+    collect(title, "latin", &mut faces);
+    let plain = !automatic_text(title) && faces.is_empty();
+    (plain == f.has_text_look()).then_some(plain)
 }
 
 /// The chart part has a `c14:style` ([MS-ODRAWXML]) in its `mc:AlternateContent`.

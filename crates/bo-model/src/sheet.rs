@@ -1821,6 +1821,9 @@ pub struct AxisOptions {
     /// Bold axis title (`a:rPr@b` / `a:defRPr@b`).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub title_bold: bool,
+    /// Plain text, as [`ChartFormat::title_plain`](crate::chart_style::ChartFormat::title_plain).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title_plain: Option<bool>,
     /// Colour of the axis' line where it is not `ChartFormat::axis_line` (`c:spPr/a:ln`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub color: Option<ChartColor>,
@@ -2408,6 +2411,17 @@ impl ChartKind {
                 | ChartKind::Funnel
                 | ChartKind::RegionMap
         )
+    }
+
+    /// The gap between the bars of a new waterfall or box chart in percent of a bar ([MS-ODRAWXML]
+    /// cx:catScaling@gapWidth, there a share); `None` for the other types, whose gap is fixed.
+    #[must_use]
+    pub fn ex_gap(&self) -> Option<u32> {
+        match self {
+            ChartKind::Waterfall => Some(50),
+            ChartKind::BoxWhisker => Some(100),
+            _ => None,
+        }
     }
 }
 

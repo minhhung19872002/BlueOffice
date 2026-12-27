@@ -198,6 +198,9 @@ pub(crate) fn parse_chartex(dom: &Node, raw: &[u8], part: &str) -> Option<Chart>
                 }
             }
         }
+        if matches!(plot.kind, ChartKind::Treemap | ChartKind::Sunburst) {
+            cs.point_fills = leaf_fills(&cs.levels, &cs.point_fills);
+        }
         if let Some(lp) = s.child("layoutPr") {
             if let Some(st) = lp.child("subtotals") {
                 cs.subtotals = st
@@ -240,14 +243,106 @@ pub(crate) fn parse_chartex(dom: &Node, raw: &[u8], part: &str) -> Option<Chart>
             out.map.get_or_insert(m);
         }
     }
+    // cx:catScaling@gapWidth: a share of a bar; what the type has anyway is not kept.
+    let gap = plot.kind.ex_gap().and_then(|usual| {
+        let axes = chart.child("plotArea")?.children.iter();
+        let mut scales = axes.filter_map(|a| a.child("catScaling")?.attr("gapWidth"));
+        let gap = scales.next()?.trim().parse::<f64>().ok()?;
+        let gap = (gap.clamp(0.0, 5.0) * 100.0).round() as u32;
+        (gap != usual).then_some(gap)
+    });
     out.plots = vec![plot];
     // Chart space and plot area shape / text properties (the same elements as a c:chartSpace).
     out.format = cf::read_format(dom, chart);
     // Not an element of [MS-ODRAWXML] 2.24 chartSpace.
     out.format.rounded = false;
     out.format.data_labels = labels;
+    out.format.gap_width = gap;
+    // The size every title has that says none.
+    out.format.title_size = out.format.title_size.filter(|s| *s != TITLE_SIZE);
     Some(out)
 }
+
+/// Size of the title of an extended chart in hundredths of a point.
+const TITLE_SIZE: u32 = 1_400;
+
+/// The place of each leaf of a tree among all its nodes: a branch comes before its branches and
+/// leaves, as `cx:dataPt@idx` counts them (measured: with branches of 3, 2 and 3 leaves 0, 4 and 7
+/// are the branches). Beside it the nodes of the branches above, the topmost first.
+fn tree_nodes(levels: &[Vec<String>]) -> Vec<(usize, Vec<usize>)> {
+    let Some((leaves, above)) = levels.split_first() else {
+        return Vec::new();
+    };
+    let name = |l: &Vec<String>, i: usize| l.get(i).cloned().unwrap_or_default();
+    let mut next = 0;
+    let mut open: Vec<(String, usize)> = Vec::new();
+    (0..leaves.len())
+        .map(|i| {
+            for (depth, level) in above.iter().rev().enumerate() {
+                let n = name(level, i);
+                if open.get(depth).is_none_or(|o| o.0 != n) {
+                    open.truncate(depth);
+                    open.push((n, next));
+                    next += 1;
+                }
+            }
+            next += 1;
+            (next - 1, open.iter().map(|o| o.1).collect())
+        })
+        .collect()
+}
+
+/// The colours of the leaves from those of the nodes of a tree: their own, else that of the nearest
+/// branch.
+fn leaf_fills(levels: &[Vec<String>], fills: &[(usize, ChartColor)]) -> Vec<(usize, ChartColor)> {
+    let of = |n: usize| fills.iter().find(|f| f.0 == n).map(|f| f.1.clone());
+    tree_nodes(levels)
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, (leaf, above))| {
+            let c = of(leaf).or_else(|| above.iter().rev().find_map(|n| of(*n)))?;
+            Some((i, c))
+        })
+        .collect()
+}
+
+/// `cx:txPr` of one element (or its `cx:rich` with the `text` of a title), where the chart's text has
+/// a look of its own. The reference spreadsheet takes neither the text properties of the chart space
+/// nor default run properties alone: each element says its own, and once more at the end of the
+/// paragraph (measured on a funnel). Labels keep their colour, which goes with the shape under them.
+fn text_pr(fmt: &ChartFormat, tag: &str, text: Option<&str>) -> String {
+    let own = text.is_some() && (fmt.title_size.is_some() || fmt.title_bold);
+    if fmt.font_size.is_none() && !fmt.has_text_look() && !own {
+        return String::new();
+    }
+    let size = match text {
+        Some(_) => fmt.title_size.unwrap_or(TITLE_SIZE),
+        None => fmt.font_size.unwrap_or(900),
+    };
+    let bold = if text.is_some() && fmt.title_bold {
+        " b=\"1\""
+    } else {
+        ""
+    };
+    let attrs = format!("sz=\"{}\"{bold}", size.clamp(100, 400_000));
+    let look = if tag == LABELS {
+        String::new()
+    } else {
+        cf::text_props(fmt)
+    };
+    let end = match text {
+        Some(t) => format!(
+            "<a:r><a:rPr lang=\"en-US\" {attrs}>{look}</a:rPr><a:t>{}</a:t></a:r>",
+            escape(t)
+        ),
+        None => format!("<a:endParaRPr lang=\"en-US\" {attrs}>{look}</a:endParaRPr>"),
+    };
+    let tag = if text.is_some() { "cx:rich" } else { "cx:txPr" };
+    format!("<{tag}><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr {attrs}>{look}</a:defRPr></a:pPr>{end}</a:p></{tag}>")
+}
+
+/// [`text_pr`] of data labels.
+const LABELS: &str = "dataLabels";
 
 fn str_dim(out: &mut String, f: Option<&str>, levels: &[Vec<String>]) {
     str_dim_of(out, "cat", f, levels);
@@ -378,11 +473,12 @@ pub fn chartex_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
     out.push_str("</cx:chartData><cx:chart>");
     if let Some(t) = chart.title.as_deref().filter(|t| !t.is_empty()) {
         out.push_str("<cx:title pos=\"t\" align=\"ctr\" overlay=\"0\">");
-        let _ = write!(
-            out,
-            "<cx:tx><cx:txData><cx:v>{}</cx:v></cx:txData></cx:tx>",
-            escape(t)
-        );
+        let rich = text_pr(&chart.format, "title", Some(t));
+        if rich.is_empty() {
+            text_data(&mut out, "tx", t);
+        } else {
+            let _ = write!(out, "<cx:tx>{rich}</cx:tx>");
+        }
         out.push_str("</cx:title>");
     } else if chart.auto_title {
         out.push_str("<cx:title pos=\"t\" align=\"ctr\" overlay=\"0\"/>");
@@ -428,8 +524,13 @@ pub fn chartex_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
             }
             crate::chartex_map::write_labels(&mut out, &map_opts);
         } else {
-            // dataPt: the colour of one point.
+            // dataPt: the colour of one point; in a tree the branches are counted too.
+            let nodes = match kind {
+                ChartKind::Treemap | ChartKind::Sunburst => tree_nodes(&s.levels),
+                _ => Vec::new(),
+            };
             for (k, c) in &s.point_fills {
+                let k = nodes.get(*k).map_or(*k, |n| n.0);
                 let _ = write!(
                     out,
                     "<cx:dataPt idx=\"{k}\">{}</cx:dataPt>",
@@ -495,31 +596,30 @@ pub fn chartex_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
         }
     }
     out.push_str("</cx:plotAreaRegion>");
+    let ticks = text_pr(&chart.format, "axis", None);
     match kind {
         ChartKind::Treemap | ChartKind::Sunburst | ChartKind::RegionMap => {}
         ChartKind::Funnel => {
-            out.push_str(
-                "<cx:axis id=\"0\"><cx:catScaling gapWidth=\"0.06\"/><cx:tickLabels/></cx:axis>",
+            let _ = write!(
+                out,
+                "<cx:axis id=\"0\"><cx:catScaling gapWidth=\"0.06\"/><cx:tickLabels/>{ticks}</cx:axis>"
             );
         }
         ChartKind::Pareto => {
-            out.push_str(
-                "<cx:axis id=\"0\"><cx:catScaling gapWidth=\"0\"/><cx:tickLabels/></cx:axis>",
-            );
-            out.push_str(
-                "<cx:axis id=\"1\"><cx:valScaling/><cx:majorGridlines/><cx:tickLabels/></cx:axis>",
-            );
-            out.push_str("<cx:axis id=\"2\"><cx:valScaling max=\"1\" min=\"0\"/><cx:units unit=\"percentage\"/><cx:tickLabels/></cx:axis>");
-        }
-        _ => {
-            let gap = if kind == ChartKind::Histogram {
-                "0"
-            } else {
-                "0.5"
-            };
             let _ = write!(
                 out,
-                "<cx:axis id=\"0\"><cx:catScaling gapWidth=\"{gap}\"/><cx:tickLabels/></cx:axis><cx:axis id=\"1\"><cx:valScaling/><cx:majorGridlines/><cx:tickLabels/></cx:axis>"
+                "<cx:axis id=\"0\"><cx:catScaling gapWidth=\"0\"/><cx:tickLabels/>{ticks}</cx:axis><cx:axis id=\"1\"><cx:valScaling/><cx:majorGridlines/><cx:tickLabels/>{ticks}</cx:axis><cx:axis id=\"2\"><cx:valScaling max=\"1\" min=\"0\"/><cx:units unit=\"percentage\"/><cx:tickLabels/>{ticks}</cx:axis>"
+            );
+        }
+        _ => {
+            // As a share of a bar.
+            let gap = kind
+                .ex_gap()
+                .map_or(0, |usual| chart.format.gap_width.unwrap_or(usual));
+            let _ = write!(
+                out,
+                "<cx:axis id=\"0\"><cx:catScaling gapWidth=\"{}\"/><cx:tickLabels/>{ticks}</cx:axis><cx:axis id=\"1\"><cx:valScaling/><cx:majorGridlines/><cx:tickLabels/>{ticks}</cx:axis>",
+                f64::from(gap) / 100.0
             );
         }
     }
@@ -536,7 +636,8 @@ pub fn chartex_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
         };
         let _ = write!(
             out,
-            "<cx:legend pos=\"{pos}\" align=\"ctr\" overlay=\"0\"/>"
+            "<cx:legend pos=\"{pos}\" align=\"ctr\" overlay=\"0\">{}</cx:legend>",
+            text_pr(&chart.format, "legend", None)
         );
     }
     out.push_str("</cx:chart>");
@@ -567,7 +668,8 @@ fn data_labels(out: &mut String, fmt: &ChartFormat, kind: &ChartKind) {
     let b = |v: bool| u8::from(v);
     let _ = write!(
         out,
-        "><cx:visibility seriesName=\"{}\" categoryName=\"{}\" value=\"{}\"/></cx:dataLabels>",
+        ">{}<cx:visibility seriesName=\"{}\" categoryName=\"{}\" value=\"{}\"/></cx:dataLabels>",
+        text_pr(fmt, LABELS, None),
         b(d.series),
         b(d.category),
         b(d.value || d.percent)
@@ -591,4 +693,69 @@ fn labels_of(s: &Node) -> Option<DataLabels> {
         ..DataLabels::default()
     };
     l.any().then_some(l)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rgb(c: u32) -> ChartColor {
+        ChartColor::Rgb(c)
+    }
+
+    /// Branches of 3, 2 and 3 leaves.
+    fn tree() -> Vec<Vec<String>> {
+        let own = |v: [&str; 8]| v.iter().map(|x| (*x).to_owned()).collect();
+        vec![
+            own(["a", "b", "c", "d", "e", "f", "g", "h"]),
+            own(["A", "A", "A", "B", "B", "C", "C", "C"]),
+        ]
+    }
+
+    #[test]
+    fn points_of_a_tree_are_counted_with_their_branches() {
+        let nodes: Vec<usize> = tree_nodes(&tree()).iter().map(|n| n.0).collect();
+        assert_eq!(nodes, [1, 2, 3, 5, 6, 8, 9, 10]);
+        // A branch colours its leaves, but for those with a colour of their own.
+        let fills = [(0, rgb(1)), (2, rgb(2)), (5, rgb(3)), (8, rgb(4))];
+        assert_eq!(
+            leaf_fills(&tree(), &fills),
+            [
+                (0, rgb(1)),
+                (1, rgb(2)),
+                (2, rgb(1)),
+                (3, rgb(3)),
+                (5, rgb(4))
+            ]
+        );
+        assert!(tree_nodes(&[]).is_empty());
+    }
+
+    #[test]
+    fn each_element_says_the_look_of_its_text() {
+        let mut c = Chart {
+            title: Some("T".into()),
+            legend: Some("r".into()),
+            plots: vec![ChartPlot {
+                kind: ChartKind::Waterfall,
+                series: vec![ChartSeries::default()],
+                ..ChartPlot::default()
+            }],
+            ..Chart::default()
+        };
+        let plain = chartex_space_xml(&c);
+        assert!(!plain.contains("defRPr") && plain.contains("gapWidth=\"0.5\""));
+        c.format.font_size = Some(1_200);
+        c.format.gap_width = Some(80);
+        let xml = chartex_space_xml(&c);
+        // The chart itself, two axes and the legend; the title keeps its size.
+        assert_eq!(xml.matches("<a:defRPr sz=\"1200\"").count(), 4, "{xml}");
+        assert_eq!(
+            xml.matches("<a:endParaRPr lang=\"en-US\" sz=\"1200\"")
+                .count(),
+            3
+        );
+        assert!(xml.contains("<a:rPr lang=\"en-US\" sz=\"1400\">"));
+        assert!(xml.contains("gapWidth=\"0.8\""));
+    }
 }

@@ -57,6 +57,47 @@ pub(super) fn legend_row(
     Some(top + 3.1 * font)
 }
 
+/// The legend in a column at the right, or at the left: keys as in [`legend_row`], rows of two ems
+/// about the middle of the room under the title, 10.4 pt from the edge and 13.85 from the plot
+/// (measured on charts of 401 × 218 pt). Returns the room it leaves.
+pub(super) fn legend_column(
+    entries: &[(String, Rgba)],
+    inset: f64,
+    at_left: bool,
+    (w, font): (f64, f64),
+    [l, t, r, b]: [f64; 4],
+    label: &mut LabelFn<'_>,
+    out: &mut Vec<Command>,
+) -> [f64; 4] {
+    const OUT: f64 = 10.4;
+    const IN: f64 = 13.85;
+    if entries.is_empty() {
+        return [l, t, r, b];
+    }
+    let (key, near) = (0.79 * font, 0.44 * font);
+    let names = entries
+        .iter()
+        .fold(0.0_f64, |m, e| m.max(text_width(label, &e.0, font)))
+        .min(0.4 * w);
+    let wide = key + near + names;
+    let x = if at_left { OUT } else { w - OUT - wide };
+    let row = 2.0 * font;
+    let first = f64::midpoint(t, b) - (entries.len() as f64 - 1.0) / 2.0 * row;
+    for (i, (name, color)) in entries.iter().enumerate() {
+        let mid = first + i as f64 * row;
+        let side = key - 2.0 * inset;
+        out.push(rect(x + inset, mid - side / 2.0, side, side, *color));
+        let (tx, y) = (x + key + near, mid + 0.05 * font);
+        let place = [tx, y - 0.7 * font, tx + names + font, y + 0.7 * font];
+        label(name, place, Align::Left, font, TEXT, out);
+    }
+    if at_left {
+        [x + wide + IN, t, r, b]
+    } else {
+        [l, t, x - IN, b]
+    }
+}
+
 /// The room between the plot and the chart's edges, and the scale of the value axis.
 struct Plot {
     area: [f64; 4],
@@ -282,7 +323,7 @@ fn column_label(
 }
 
 /// Waterfall: each value goes on from where the one before it ended; totals stand on zero. The bars
-/// have gaps of half their width.
+/// have gaps of half their width unless the file says otherwise.
 fn waterfall(
     s: &Ser,
     vals: &[f64],
@@ -312,12 +353,12 @@ fn waterfall(
     let plot = Plot::new(area, (lo, hi), None, text, label);
     plot.grid(look, text, label, out);
     let slot = plot.slot(bars.len());
-    let bar = slot / 1.5;
+    let bar = slot / (1.0 + look.gap);
     let left = |i: usize| plot.area[0] + i as f64 * slot + (slot - bar) / 2.0;
     for (i, (a, z, k)) in bars.iter().enumerate() {
         let (top, bottom) = (plot.y(a.max(*z)), plot.y(a.min(*z)));
         let b = [left(i), top, bar, (bottom - top).max(0.5)];
-        look.bar(b, color(None, *k), out);
+        look.bar(b, s.own(&[i]).unwrap_or_else(|| color(None, *k)), out);
         // A line to the next bar at the level reached.
         if i + 1 < bars.len() {
             out.push(hline(left(i) + bar, left(i + 1), plot.y(*z), GRID, 0.75));
@@ -472,10 +513,11 @@ fn boxes(
     };
     let plot = Plot::new(area, (lo.min(0.0), hi), None, text, label);
     plot.grid(look, text, label, out);
-    // Half of a category is free; a fifth of a box between two boxes.
+    // Half of a category is free unless the file says otherwise; a fifth of a box between two boxes.
     let slot = plot.slot(groups.len());
     let k = ss.len().max(1) as f64;
-    let wide = slot / 2.0 / (k + 0.2 * (k - 1.0));
+    let group = slot / (1.0 + look.gap);
+    let wide = group / (k + 0.2 * (k - 1.0));
     for (gi, g) in groups.iter().enumerate() {
         for (si, s) in ss.iter().enumerate() {
             let mut v: Vec<f64> = if g.is_empty() {
@@ -497,7 +539,7 @@ fn boxes(
             let low = v.iter().find(|x| **x >= q1 - reach).map_or(q1, |x| *x);
             let high = v.iter().rfind(|x| **x <= q3 + reach).map_or(q3, |x| *x);
             let mean = v.iter().sum::<f64>() / v.len() as f64;
-            let x = plot.area[0] + (gi as f64 + 0.25) * slot + si as f64 * 1.2 * wide;
+            let x = plot.area[0] + (gi as f64 + 0.5) * slot - group / 2.0 + si as f64 * 1.2 * wide;
             let mid = x + wide / 2.0;
             let c = darker(s.color);
             for (end, from) in [(low, q1), (high, q3)] {
@@ -562,6 +604,7 @@ fn treemap(
             if w <= 0.0 || h <= 0.0 {
                 continue;
             }
+            let c = s.own(&[*leaf]).unwrap_or(c);
             out.push(framed(place, c, border(WHITE, 1.5)));
             // A name that does not fit is left out.
             let mut put = |text: &str, mid: f64, out: &mut Vec<Command>| {
@@ -657,7 +700,7 @@ fn sunburst(
             out.push(Command::Path {
                 segs: wedge(cx, cy, inner + ring, inner, from, sweep),
                 fill: Some(Paint::Solid {
-                    color: color(None, group),
+                    color: s.own(part).unwrap_or_else(|| color(None, group)),
                 }),
                 stroke: Some(border(WHITE, 1.5)),
             });

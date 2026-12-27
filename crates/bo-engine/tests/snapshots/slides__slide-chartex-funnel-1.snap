@@ -10,17 +10,17 @@ transform [1.000 0.000 0.000 1.000 36.0 18.0]
   text 28.0pt 186.3,30.3 #000000ff "(funnel)"
 pop transform
 transform [1.000 0.000 0.000 1.000 72.0 108.0]
-  text 14.0pt 221.6,18.8 #3c4043ff "Phễu "
-  text 14.0pt 253.7,18.8 #3c4043ff "bán "
-  text 14.0pt 278.2,18.8 #3c4043ff "hàng "
-  text 14.0pt 309.4,18.8 #3c4043ff "(funnel)"
+  text 14.0pt 221.6,18.8 #595959ff "Phễu "
+  text 14.0pt 253.7,18.8 #595959ff "bán "
+  text 14.0pt 278.2,18.8 #595959ff "hàng "
+  text 14.0pt 309.4,18.8 #595959ff "(funnel)"
   rect 43.0,29.8 527.0x80.1 #2e75b6ff
-  text 9.0pt 6.0,73.3 #3c4043ff "Truy "
-  text 9.0pt 23.8,73.3 #3c4043ff "cập"
+  text 9.0pt 6.0,73.3 #595959ff "Truy "
+  text 9.0pt 23.8,73.3 #595959ff "cập"
   rect 211.6,114.7 189.7x80.1 #2e75b6ff
-  text 9.0pt 7.5,158.1 #3c4043ff "Đăng "
-  text 9.0pt 28.4,158.1 #3c4043ff "ký"
+  text 9.0pt 7.5,158.1 #595959ff "Đăng "
+  text 9.0pt 28.4,158.1 #595959ff "ký"
   rect 293.8,199.5 25.3x80.1 #2e75b6ff
-  text 9.0pt 19.8,243.0 #3c4043ff "Mua"
+  text 9.0pt 19.8,243.0 #595959ff "Mua"
   line 43.0,27.4 → 43.0,282.0 w0.75
 pop transform

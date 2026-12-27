@@ -467,33 +467,6 @@
   border: 1px solid var(--bo-border);
 }
 
-.palette {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.paletteRow {
-  display: flex;
-  gap: 4px;
-}
-
-.swatch {
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 1px solid rgb(0 0 0 / 18%);
-  border-radius: 4px;
-  cursor: pointer;
-}
-
-.swatch[aria-pressed='true'] {
-  outline: 2px solid var(--bo-accent);
-  outline-offset: 1px;
-}
-
-.paletteWide,
-.customColor button,
 .menu button,
 .dialogButton,
 .dialogPrimary,
@@ -511,20 +484,6 @@
   background: var(--bo-brand);
   border-color: var(--bo-brand);
   color: var(--bo-brand-contrast);
-}
-
-.customColor {
-  display: flex;
-  gap: 4px;
-}
-
-.customColor input {
-  width: 90px;
-  padding: 3px 6px;
-  border: 1px solid var(--bo-border);
-  border-radius: 4px;
-  background: transparent;
-  color: inherit;
 }
 
 .menu {
@@ -1472,4 +1431,8 @@
   border-radius: 4px;
   font-size: 12px;
   cursor: pointer;
+}
+
+.underlineColors {
+  padding: 2px 6px 6px;
 }

@@ -1525,6 +1525,7 @@ mod tests {
     fn ser(vals: &[f64]) -> Ser {
         Ser {
             marks: Vec::new(),
+            own: std::collections::HashMap::new(),
             name: "S".into(),
             cats: (1..=vals.len()).map(|i| format!("C{i}")).collect(),
             vals: vals.iter().map(|v| Some(*v)).collect(),

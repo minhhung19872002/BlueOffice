@@ -3,7 +3,7 @@
  * for its own scroll position and zoom, with the selection drawn on it. Clicking a cell
  * selects it; typing and commands go to the editor as in the main pane.
  */
-import { GlyphStore, ImageStore, PX_PER_PT, renderPage } from '@blueoffice/canvas-host';
+import { GlyphStore, ImageStore, pxPerPt, renderPage } from '@blueoffice/canvas-host';
 import { dragSplit, type SheetHost, type SheetRange, type SheetView } from '@blueoffice/platform';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import styles from './SheetEditor.module.css';
@@ -97,7 +97,7 @@ export function SplitPane(p: SplitPaneProps) {
     range: null,
     active: null,
   });
-  const scale = PX_PER_PT * split.zoom;
+  const scale = pxPerPt() * split.zoom;
   const cb = useRef(p);
   useEffect(() => {
     cb.current = p;

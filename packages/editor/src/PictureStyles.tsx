@@ -2,7 +2,7 @@ import { useTranslation } from '@blueoffice/i18n';
 import type { PictureCommand } from '@blueoffice/platform';
 import { StyleStrip } from '@blueoffice/ui';
 import { useState, type CSSProperties, type ReactNode } from 'react';
-import { ColorPalette } from './FontControls';
+import { ColorPalette, plainColor } from './DocColorPalette';
 import { usePreview } from './shapeFormat/livePreview';
 import styles from './PictureStyles.module.css';
 
@@ -197,8 +197,8 @@ export function PictureBorderPanel({
           value={null}
           testId="picture-border"
           // "No fill" of the palette is the picture without a border.
-          onPick={(hex) => set({ color: hex ?? 'none' })}
-          hover={(hex) => preview({ cmd: 'pictureBorder', color: hex ?? 'none' })}
+          onPick={(hex) => set({ color: hex ? plainColor(hex) : 'none' })}
+          hover={(hex) => preview({ cmd: 'pictureBorder', color: hex ? plainColor(hex) : 'none' })}
         />
       )}
       <div className={styles.heading}>{t('pictureStyles.weight')}</div>

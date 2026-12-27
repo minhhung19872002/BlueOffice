@@ -2445,7 +2445,7 @@ function SheetEditorInner({
     scale,
     onSelect: selectShapes,
   });
-  /** Keys pressed since the click on an object, until it is known whether it takes text. */
+  /** Keys pressed since a click, until it is known what it selects and whether that takes text. */
   const shapeKeys = useRef<readonly HeldKey[] | null>(null);
   const playShapeKeys = useCallback(
     (target: () => HTMLTextAreaElement | null) => {
@@ -2456,19 +2456,25 @@ function SheetEditorInner({
     [opening],
   );
   const holdShapeKeys = () => {
+    if (shapeKeys.current) return;
     const keys = opening.begin();
     shapeKeys.current = keys;
     // Never without a keyboard, whatever the engine does.
     if (keys)
       window.setTimeout(() => {
-        if (shapeKeys.current === keys) playShapeKeys(() => null);
+        if (shapeKeys.current === keys) playShapeKeys(editInput);
       }, 3000);
   };
   const textless =
     picks.length !== 1 || (shapeSel.objects.length === 1 && !shapeSel.takesText);
   useEffect(() => {
-    if (textless) playShapeKeys(picks.length ? editInput : () => null);
+    if (textless) playShapeKeys(editInput);
   }, [textless, picks, playShapeKeys, editInput]);
+  // A click that selected no other object, once its selection is shown.
+  const [clicked, setClicked] = useState(0);
+  useEffect(() => {
+    if (clicked) playShapeKeys(() => shapeText.current?.box() ?? editInput());
+  }, [clicked, playShapeKeys, editInput]);
   const { on: pickingObjects, set: setPickingObjects } = objectPick;
   const shapeTyping = shapeSel.takesText;
   const shapeTextShown = shape !== null && shapeTyping && !!shapeSel.box;
@@ -7652,9 +7658,12 @@ function SheetEditorInner({
       if (quick) void commit();
       else await commit();
     }
+    // Letters typed right after the click belong to what it selects.
+    if (!quick) holdShapeKeys();
     const hit = quick ? local : await hitAt(e);
-    if (!hit || !host) return;
-    await gridMouseDown(e, hit, before, quick);
+    const id = hit?.kind === 'chart' ? ~hit.index : hit?.kind === 'shape' ? hit.index : null;
+    if (hit && host) await gridMouseDown(e, hit, before, quick);
+    if (!quick && (id === null || picks.includes(id))) setClicked((n) => n + 1);
   };
 
   const gridMouseDown = async (
@@ -9279,7 +9288,8 @@ function SheetEditorInner({
       if (!chart) return;
       const done = await exec<{ index: number }>({ cmd: 'pivotChart', sheet: at, index });
       if (done) {
-        selectChart(done.index);
+        // The sheet shown is another one than when the dialog was opened.
+        setShapeAt({ key: `${loadSeq}:${at}`, list: [~done.index] });
         setStatus(t('sheetEditor.pivot.chartInserted'));
       }
     } catch (e) {
@@ -9419,7 +9429,10 @@ function SheetEditorInner({
       data-load-seq={loadSeq}
       aria-busy={loading}
       onKeyDown={onShellKey}
-      onMouseDownCapture={() => opening.cancel()}
+      onMouseDownCapture={() => {
+        opening.cancel();
+        shapeKeys.current = null;
+      }}
     >
       <TitleBar
         app="sheet"

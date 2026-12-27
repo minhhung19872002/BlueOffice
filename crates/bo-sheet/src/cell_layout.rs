@@ -15,6 +15,7 @@
 
 use crate::geometry::Rect;
 use crate::numfmt::Formatted;
+use std::ops::Range;
 
 /// A run of text placed at `x` (points from the start of the line).
 #[derive(Debug, Clone, PartialEq)]
@@ -173,26 +174,35 @@ pub fn mirrored_rotation(rotation: u32) -> u32 {
 /// `text` broken at spaces, and inside words wider than a line, into lines no wider than
 /// `avail`; line breaks stay.
 pub fn wrap_lines(text: &str, avail: f64, measure: &mut dyn FnMut(&str) -> f64) -> Vec<String> {
+    wrap_ranges(text, avail, &mut |r| measure(&text[r]))
+        .into_iter()
+        .map(|r| text[r].to_owned())
+        .collect()
+}
+
+/// [`wrap_lines`] as the parts of `text` the lines are, for text in several fonts.
+pub fn wrap_ranges(
+    text: &str,
+    avail: f64,
+    measure: &mut dyn FnMut(Range<usize>) -> f64,
+) -> Vec<Range<usize>> {
     let mut lines = Vec::new();
+    let mut at = 0;
     for para in text.split('\n') {
-        let mut cur = String::new();
+        let mut cur = at..at;
         for word in para.split(' ') {
-            let cand = if cur.is_empty() {
-                word.to_owned()
+            let end = at + word.len();
+            if cur.is_empty() {
+                cur = at..end;
+                cut_word(text, &mut cur, avail, measure, &mut lines);
+            } else if measure(cur.start..end) > avail {
+                lines.push(cur);
+                cur = at..end;
+                cut_word(text, &mut cur, avail, measure, &mut lines);
             } else {
-                format!("{cur} {word}")
-            };
-            if !cur.is_empty() && measure(&cand) > avail {
-                lines.push(std::mem::take(&mut cur));
-                word.clone_into(&mut cur);
-                cut_word(&mut cur, avail, measure, &mut lines);
-            } else {
-                let first = cur.is_empty();
-                cur = cand;
-                if first {
-                    cut_word(&mut cur, avail, measure, &mut lines);
-                }
+                cur.end = end;
             }
+            at = end + 1;
         }
         lines.push(cur);
     }
@@ -201,25 +211,27 @@ pub fn wrap_lines(text: &str, avail: f64, measure: &mut dyn FnMut(&str) -> f64) 
 
 /// Cuts lines off the front of `word` until the rest fits into `avail`, at least a character each.
 fn cut_word(
-    word: &mut String,
+    text: &str,
+    word: &mut Range<usize>,
     avail: f64,
-    measure: &mut dyn FnMut(&str) -> f64,
-    lines: &mut Vec<String>,
+    measure: &mut dyn FnMut(Range<usize>) -> f64,
+    lines: &mut Vec<Range<usize>>,
 ) {
-    if word.chars().nth(1).is_none() || measure(word) <= avail {
+    if text[word.clone()].chars().nth(1).is_none() || measure(word.clone()) <= avail {
         return;
     }
-    let (mut start, mut width) = (0, 0.0);
-    let mut buf = [0; 4];
-    for (at, c) in word.char_indices() {
-        let w = measure(c.encode_utf8(&mut buf));
-        if at > start && w > 0.0 && width + w > avail {
-            lines.push(word[start..at].to_owned());
-            (start, width) = (at, 0.0);
+    let from = word.start;
+    let mut width = 0.0;
+    for (at, c) in text[word.clone()].char_indices() {
+        let at = from + at;
+        let w = measure(at..at + c.len_utf8());
+        if at > word.start && w > 0.0 && width + w > avail {
+            lines.push(word.start..at);
+            word.start = at;
+            width = 0.0;
         }
         width += w;
     }
-    word.drain(..start);
 }
 
 /// Size (width, height) of the axis-aligned box around a `w`×`h` line rotated by `deg`.

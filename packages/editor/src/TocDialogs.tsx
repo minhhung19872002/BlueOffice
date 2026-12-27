@@ -21,9 +21,11 @@ import {
   DialogField,
   DialogGroup,
   Spin,
+  shade,
   type SpinUnit,
 } from '@blueoffice/ui';
 import { useEffect, useId, useState, type CSSProperties } from 'react';
+import { useThemeColors } from './DocColorPalette';
 import { StyleDialog } from './StyleDialog';
 import own from './TocDialogs.module.css';
 
@@ -61,8 +63,14 @@ export const TOC_DESIGNS: readonly {
   { id: 'chapters', format: 'compact', leader: 'hyphen', levels: 1 },
 ];
 
+/** The colour of the designs: the document's first accent, 25 % darker, as the styles get it. */
+function useTocAccent(): string {
+  const theme = useThemeColors();
+  return theme ? `#${shade(theme.accent1, -25)}` : 'currentColor';
+}
+
 /** How level `n` looks in a preview (the styles of `bo_edit::toc::format_level`, in small). */
-function levelCss(format: TocFormat, n: number): CSSProperties {
+function levelCss(format: TocFormat, n: number, accent: string): CSSProperties {
   const indent = (step: number) => ({ paddingInlineStart: step * (n - 1) });
   const first = n === 1;
   switch (format) {
@@ -72,12 +80,12 @@ function levelCss(format: TocFormat, n: number): CSSProperties {
       return {
         ...indent(10),
         fontWeight: first ? 700 : 400,
-        borderBottom: first ? '1px solid #2f5496' : undefined,
+        borderBottom: first ? `1px solid ${accent}` : undefined,
       };
     case 'compact':
       return { ...indent(9), fontSize: first ? 10.5 : 9.5 };
     case 'accent':
-      return { ...indent(12), fontWeight: first ? 700 : 400, color: first ? '#2f5496' : undefined };
+      return { ...indent(12), fontWeight: first ? 700 : 400, color: first ? accent : undefined };
     case 'report':
       return {
         ...indent(14),
@@ -94,11 +102,13 @@ function levelCss(format: TocFormat, n: number): CSSProperties {
 function TocPicture({
   spec,
   format,
+  accent,
   title,
   className,
 }: {
   spec: Pick<TocSpec, 'levels' | 'pageNumbers' | 'rightAlign' | 'leader'>;
   format: TocFormat;
+  accent: string;
   title?: string;
   className?: string;
 }) {
@@ -107,7 +117,7 @@ function TocPicture({
     <span className={className ? `${own.paper} ${className}` : own.paper} aria-hidden="true">
       {title && <strong style={{ display: 'block', fontSize: 13 }}>{title}</strong>}
       {Array.from({ length: spec.levels }, (_, i) => i + 1).map((n) => (
-        <span key={n} className={own.line} style={levelCss(format, n)}>
+        <span key={n} className={own.line} style={levelCss(format, n, accent)}>
           <span>{t('toc.sample', { n })}</span>
           {spec.pageNumbers && (
             <>
@@ -133,6 +143,7 @@ export function TocGallery({
 }) {
   const { t } = useTranslation();
   const title = t('toc.contents');
+  const accent = useTocAccent();
   const insert = (cmd: Omit<Extract<EditCommand, { cmd: 'insertToc' }>, 'cmd'>) => {
     close();
     void run({ cmd: 'insertToc', title, control: true, replace: true, ...cmd });
@@ -160,6 +171,7 @@ export function TocGallery({
           <TocPicture
             title={title}
             format={d.format}
+            accent={accent}
             spec={{ ...DEFAULT, levels: d.levels, leader: d.leader }}
           />
         </button>
@@ -418,6 +430,7 @@ function TocStyles({ run, onClose }: { run: Run; onClose: () => void }) {
 /** Custom Table of Contents…: all the choices, for a new table or for the one there is. */
 export function TocDialog({ run, onClose }: { run: Run; onClose: () => void }) {
   const { t } = useTranslation();
+  const accent = useTocAccent();
   const [state, setState] = useState<TocState | null>(null);
   const [spec, setSpec] = useState<TocSpec>(DEFAULT);
   const [format, setFormat] = useState<TocFormat>('template');
@@ -501,13 +514,14 @@ export function TocDialog({ run, onClose }: { run: Run; onClose: () => void }) {
     >
       <div className={own.columns}>
         <DialogGroup title={t('toc.printPreview')}>
-          <TocPicture spec={preview} format={format} className={own.preview} />
+          <TocPicture spec={preview} format={format} accent={accent} className={own.preview} />
         </DialogGroup>
         <DialogGroup title={t('toc.webPreview')}>
           <TocPicture
             // On screen the links take the place of the page numbers (`\z`).
             spec={{ ...preview, pageNumbers: spec.pageNumbers && !spec.links }}
             format={format}
+            accent={accent}
             className={own.preview}
           />
         </DialogGroup>

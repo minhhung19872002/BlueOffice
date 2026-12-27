@@ -822,8 +822,15 @@ pub(crate) fn resolve_blocks(blocks: &[Block], f: Filter<'_>, accept: bool) -> V
                     atoms.extend(para::flatten(&q));
                     q.runs = para::rebuild(atoms);
                 }
-                let next_is_para = matches!(blocks.get(i + 1), Some(Block::Paragraph(_)));
-                if remove_mark && next_is_para {
+                // The paragraph it joins; tables between them that go away do not count.
+                let joins = || {
+                    let next = blocks[i + 1..].iter().find(|b| match b {
+                        Block::Table(t) => resolve_table(t, f, accept).is_some(),
+                        _ => true,
+                    });
+                    matches!(next, Some(Block::Paragraph(_)))
+                };
+                if remove_mark && joins() {
                     carry = Some(para::flatten(&q));
                 } else {
                     out.push(Block::Paragraph(q));

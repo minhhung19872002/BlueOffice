@@ -1,1 +1,4 @@
-web: e2e secondary-formats.spec.ts translate.spec.ts --no-deps --project=chromium
+web: e2e secondary-formats.spec.ts translate.spec.ts unsaved.spec.ts doc-features.spec.ts equation-tab.spec.ts a11y.spec.ts --no-deps --project=chromium
+windows: clippy --workspace --all-targets --keep-going -- -D warnings
+linux: test -p bo-math -p bo-edit -p bo-engine -p bo-docx -p bo-odf --no-fail-fast
+web: --filter @blueoffice/editor --filter @blueoffice/ui --filter @blueoffice/i18n test

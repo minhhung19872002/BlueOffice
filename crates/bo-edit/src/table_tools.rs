@@ -769,6 +769,14 @@ fn split_runs(p: &Paragraph, sep: &str) -> Vec<Vec<Run>> {
     cells
 }
 
+/// Write the usual side margins (§17.4.42 tblCellMar, 0.075") into a new table of a document
+/// without a default table style: desktop word processors take no margin there as zero.
+pub(crate) fn keep_cell_margins(styles: &bo_model::StyleSheet, t: &mut Table) {
+    if styles.default_of(bo_model::StyleKind::Table).is_none() {
+        t.props.cell_margin.get_or_insert((Twips(108), Twips(108)));
+    }
+}
+
 /// A table made of `paras`: one row per paragraph with cells split at `sep`, or with
 /// `sep` = `"\n"` one cell per paragraph, `cols` cells per row. Columns share `width`.
 pub(crate) fn paragraphs_to_table(

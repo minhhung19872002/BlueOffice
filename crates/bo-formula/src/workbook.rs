@@ -28,7 +28,9 @@ use crate::functions::is_volatile_function;
 use crate::fxhash::{FxHashMap, FxHashSet};
 use crate::lookupindex::ExactIndex;
 use crate::parser::{parse, parse_with, ParseError, ParseOptions};
-use crate::provider::{CellProvider, CubeCells, CubeSource, PivotInfo, TableInfo, WebProvider};
+use crate::provider::{
+    CellProvider, CubeCells, CubeSource, PivotInfo, StoredCells, TableInfo, WebProvider,
+};
 use crate::rangeindex::RangeIndex;
 use crate::reference::{parse_a1_cell, MAX_COLS, MAX_ROWS};
 use crate::shift::{
@@ -288,6 +290,8 @@ pub struct Workbook {
     area_cache: AreaCache<Array>,
     /// Exact-match indexes of lookup vectors, valid during one recalculation pass.
     index_cache: AreaCache<ExactIndex>,
+    /// The cells that hold something in areas too large for an array, valid as long.
+    stored_cache: AreaCache<StoredCells>,
     /// Areas searched by a criterion in this pass.
     searched: Mutex<FxHashSet<Area>>,
     /// Decimal places numbers of a cell are rounded to when read ("precision
@@ -338,6 +342,7 @@ impl Workbook {
             recalculated: Vec::new(),
             area_cache: RwLock::new(FxHashMap::default()),
             index_cache: RwLock::new(FxHashMap::default()),
+            stored_cache: RwLock::new(FxHashMap::default()),
             searched: Mutex::default(),
             round_to: FxHashMap::default(),
             web_cached: FxHashSet::default(),
@@ -1888,6 +1893,9 @@ impl Workbook {
         if let Ok(mut c) = self.index_cache.write() {
             c.clear();
         }
+        if let Ok(mut c) = self.stored_cache.write() {
+            c.clear();
+        }
         if let Ok(mut c) = self.searched.lock() {
             c.clear();
         }
@@ -2875,23 +2883,11 @@ impl CellProvider for RecalcView<'_> {
         })
     }
 
-    fn stored_cells(&self, area: &Area) -> Option<Vec<(u32, u32)>> {
-        let sheet = self.wb.sheets.get(area.sheet)?;
-        let spilled = self.wb.spill_owner.keys();
-        let mut cells: Vec<(u32, u32)> = sheet
-            .cells
-            .iter()
-            .map(|(at, _)| at)
-            .chain(
-                spilled
-                    .filter(|id| id.sheet == area.sheet)
-                    .map(|id| (id.row, id.col)),
-            )
-            .filter(|&(r, c)| area.contains(area.sheet, r, c))
-            .collect();
-        cells.sort_unstable();
-        cells.dedup();
-        Some(cells)
+    fn stored_cells(&self, area: &Area) -> Option<Arc<StoredCells>> {
+        if !self.cache {
+            return self.collect_cells(area).map(Arc::new);
+        }
+        cached(&self.wb.stored_cache, area, || self.collect_cells(area))
     }
 
     fn exact_index(&self, area: &Area) -> Option<Arc<ExactIndex>> {
@@ -2912,6 +2908,32 @@ impl CellProvider for RecalcView<'_> {
 }
 
 impl RecalcView<'_> {
+    /// The cells of an area that hold something. Those not waiting to be calculated keep
+    /// their value for the rest of the pass (a changed array clears the caches).
+    fn collect_cells(&self, area: &Area) -> Option<StoredCells> {
+        let sheet = self.wb.sheets.get(area.sheet)?;
+        let spilled = self.wb.spill_owner.keys();
+        let mut cells: Vec<(u32, u32)> = sheet
+            .cells
+            .iter()
+            .map(|(at, _)| at)
+            .chain(
+                spilled
+                    .filter(|id| id.sheet == area.sheet)
+                    .map(|id| (id.row, id.col)),
+            )
+            .filter(|&(r, c)| area.contains(area.sheet, r, c))
+            .collect();
+        cells.sort_unstable();
+        cells.dedup();
+        let value = |(r, c)| {
+            let id = CellId::new(area.sheet, r, c);
+            let known = self.cache && !(self.check_pending && self.wb.is_pending(id));
+            (r, c, known.then(|| self.wb.read(id)))
+        };
+        Some(cells.into_iter().map(value).collect())
+    }
+
     /// The values of an area, row by row; `None` when one is not final in this pass yet.
     fn final_values(&self, area: &Area) -> Option<Vec<Value>> {
         let mut data = Vec::with_capacity(area.size() as usize);

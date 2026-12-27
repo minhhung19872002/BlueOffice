@@ -58,7 +58,7 @@ fn every_id_is_there_once_and_leads_to_a_set() {
             .iter()
             .all(|x| x.id != f.id && x.name != f.name));
     }
-    for t in &THEMES {
+    for t in THEMES {
         assert_eq!(t.colors, t.variants[0].1);
         assert!(FONT_SETS.iter().any(|f| f.id == t.fonts));
         for (_, set) in &t.variants {
@@ -69,7 +69,7 @@ fn every_id_is_there_once_and_leads_to_a_set() {
 
 #[test]
 fn a_variant_brings_its_colours_and_is_the_one_shown() {
-    for t in &THEMES {
+    for t in THEMES {
         let mut e = open();
         let r = run(&mut e, &json!({"cmd":"applyTheme","builtin":t.id}));
         assert_eq!(r["design"]["ground"], "light", "{}", t.id);

@@ -86,6 +86,7 @@ import {
   translateSelectedShapes,
   writeShapeTexts,
 } from './translate';
+import { lostText } from './lostNotice';
 import { TypedText, useTypedPart } from './typedText';
 import { SLIDE_AI_COMMANDS, slideAiFeatures } from './slideAi';
 import { slideReplaceWord, slideWordAtCaret, wordInText } from './thesaurus';
@@ -800,6 +801,8 @@ function SlideEditorInner({
   const [macroBanner, setMacroBanner] = useState(false);
   /** The opened file is signed: a change takes its signatures away. */
   const [signedNotice, setSignedNotice] = useState(false);
+  /** Parts of the opened `.ppt` that are not read (keys of `legacy.lost`). */
+  const [lostNotice, setLostNotice] = useState<string[]>([]);
   /**
    * Show position with the playing order it moves in (SLIDE-SHOW-001), changed
    * together; `base` = the order the show started with (a kiosk restarts on it).
@@ -1219,6 +1222,7 @@ function SlideEditorInner({
       setTemplateFile(plan.variant?.template ? { bytes, name, path } : null);
       setMacroBanner(!!doc.macros);
       setSignedNotice(!plan.fromTemplate && looksSigned(bytes));
+      setLostNotice(doc.lost ?? []);
       images.clear();
       setEditing(null);
       setNotesDraft(null);
@@ -6526,6 +6530,14 @@ function SlideEditorInner({
         <div className={styles.macroBar} role="status" data-testid="signed-notice">
           <span>{t('sign.signedFile')}</span>
           <button type="button" onClick={() => setSignedNotice(false)}>
+            {t('security.dismiss')}
+          </button>
+        </div>
+      )}
+      {lostNotice.length > 0 && view === 'normal' && (
+        <div className={styles.macroBar} role="status" data-testid="lost-notice">
+          <span>{lostText(lostNotice, t)}</span>
+          <button type="button" onClick={() => setLostNotice([])}>
             {t('security.dismiss')}
           </button>
         </div>

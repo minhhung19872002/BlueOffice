@@ -13,6 +13,7 @@ fn px(pt: f64) -> i64 {
     n
 }
 
+#[allow(clippy::needless_pass_by_value)]
 fn run(e: &mut SheetEngine, c: serde_json::Value) {
     e.exec_json(&c.to_string()).expect("command");
 }

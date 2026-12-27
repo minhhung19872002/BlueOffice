@@ -1017,7 +1017,13 @@ impl Writer<'_> {
                                         && !self.is_canvas(img)
                                         && !bo_model::chart_part::is_chart_name(&img.media))) =>
                         {
-                            self.patched_picture(&r.xml, img)
+                            let xml = self.patched_picture(&r.xml, img);
+                            // Text in the choice the picture stands for.
+                            if xml.contains("txbxContent") {
+                                xml
+                            } else {
+                                deleted_text(&xml, deleted)
+                            }
                         }
                         _ => self.drawing(img),
                     };

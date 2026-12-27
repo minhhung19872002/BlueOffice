@@ -183,7 +183,7 @@ mod tests {
             .unwrap();
         assert_eq!(r.notes, notes);
         a.slide_command(SlideCommand::Undo).unwrap();
-        assert!(a.presentation().cloned() == old);
+        assert_eq!(a.presentation().cloned(), old);
     }
 
     #[test]

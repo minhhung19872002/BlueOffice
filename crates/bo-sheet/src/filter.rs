@@ -598,6 +598,39 @@ pub fn column_values(
     v
 }
 
+/// The number of `cell` is shown as a date.
+fn shows_date(wb: &Workbook, cell: &bo_model::sheet::Cell) -> bool {
+    let id = wb.styles.xf(cell.style).map_or(0, |x| x.num_fmt_id);
+    let code = crate::numfmt::format_code(&wb.styles, id, &Locale::VI_VN);
+    crate::numfmt::NumberFormat::parse(&code).is_date()
+}
+
+/// What most cells of filter column `col_id` hold (`text`, `number` or `date`): the filters
+/// its menu offers.
+pub fn column_type(wb: &Workbook, ws: &Worksheet, af: &AutoFilter, col_id: u32) -> &'static str {
+    let col = af.range.first.col + col_id;
+    let (mut text, mut number, mut date) = (0_u32, 0_u32, 0_u32);
+    for r in af.range.first.row + 1..=af.range.last.row {
+        let Some(cell) = ws.cell(r, col) else {
+            continue;
+        };
+        match &cell.value {
+            CellValue::Empty => {}
+            CellValue::Date(_) => date += 1,
+            CellValue::Number(_) if shows_date(wb, cell) => date += 1,
+            CellValue::Number(_) => number += 1,
+            _ => text += 1,
+        }
+    }
+    if date > 0 && date >= number && date >= text {
+        "date"
+    } else if number > 0 && number >= text {
+        "number"
+    } else {
+        "text"
+    }
+}
+
 /// Years and months of the date-formatted numbers of filter column `col_id`
 /// (for the date tree of the dropdown), ascending.
 pub fn column_dates(
@@ -614,14 +647,7 @@ pub fn column_dates(
             continue;
         };
         let serial = match &cell.value {
-            CellValue::Number(n) => {
-                let id = wb.styles.xf(cell.style).map_or(0, |x| x.num_fmt_id);
-                let code = crate::numfmt::format_code(&wb.styles, id, &Locale::VI_VN);
-                if !crate::numfmt::NumberFormat::parse(&code).is_date() {
-                    continue;
-                }
-                *n
-            }
+            CellValue::Number(n) if shows_date(wb, cell) => *n,
             v @ CellValue::Date(_) => match date_of(wb, v) {
                 Some(s) => s,
                 None => continue,
@@ -683,6 +709,18 @@ mod tests {
     fn hidden(f: &AutoFilter) -> Vec<u32> {
         let wb = wb();
         hidden_rows(&wb, &wb.sheets[0], f, &Locale::VI_VN)
+    }
+
+    #[test]
+    fn column_type_follows_most_cells() {
+        let wb = wb();
+        let ws = &wb.sheets[0];
+        let af = AutoFilter {
+            range: CellRange::new(CellRef::new(0, 0), CellRef::new(5, 1)),
+            ..AutoFilter::default()
+        };
+        assert_eq!(column_type(&wb, ws, &af, 0), "text");
+        assert_eq!(column_type(&wb, ws, &af, 1), "number");
     }
 
     #[test]

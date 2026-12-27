@@ -1122,6 +1122,8 @@ export type EditCommand =
   | DocSmartArtCommand
   | DocChartCommand
   | { cmd: 'state' | 'selectAll' | 'deleteBackward' | 'deleteForward' | 'splitParagraph' }
+  /** Language of the texts charts generate: drawn only, never stored in the file. */
+  | { cmd: 'setUiLanguage'; language: string }
   | { cmd: 'insertStyleSeparator' | 'autoFormatDocument' }
   | { cmd: 'undo' | 'redo' | 'insertPageBreak' | 'insertColumnBreak' | 'copy' | 'cut' }
   /** Insert › Cover Page: the cover at the document's start (replaces the current one). */
@@ -2602,6 +2604,8 @@ export interface SlideFormatState {
   align: SlideAlign | null;
   bullets: boolean;
   numbering: boolean;
+  /** The bullet of the first selected paragraph. */
+  bullet?: import('./slideTable').SlideBulletFormat;
   /** List level, 0-based. */
   level: number;
   /** Line spacing multiple (`null` = single / exact points). */
@@ -2700,6 +2704,8 @@ export type SlideTextFormat =
         lineExact: number | null;
       };
     }
+  /** Bullet or number: its look, size, colour, first number. */
+  | { kind: 'bullet'; bullet: import('./slideTable').SlideBulletFormat }
   /** The tab stops, replacing those there are. */
   | { kind: 'tabs'; values: SlideTabs }
   /** Proofing language (BCP 47); `null` = do not check spelling. */
@@ -2858,6 +2864,8 @@ export type SlideCommand =
   /** Reuse slides of another deck (SLIDE-ALBUM-001) → `reuse`. */
   | import('./slideReuse').SlideReuseCommand
   | { cmd: 'state' | 'selectAll' | 'delete' | 'duplicate' | 'group' | 'ungroup' }
+  /** Language of the texts charts generate: drawn only, never stored in the file. */
+  | { cmd: 'setUiLanguage'; language: string }
   /** File › Info document properties (CORE-UI-002) → `docProperties`. */
   | import('./docProperties').DocPropertiesCommand
   /** Check document (CORE-INSPECT-001) → `inspection`. */
@@ -2898,6 +2906,26 @@ export type SlideCommand =
   /** Format painter: take the formatting of the selection / apply it to the selection. */
   | { cmd: 'copyFormat' | 'pasteFormat' }
   | { cmd: 'headerFooterInfo' }
+  /** Every thread of the current slide, or of the deck. */
+  | { cmd: 'deleteComments'; deck?: boolean }
+  /** Query: the threads of all slides → `commentList`. */
+  | { cmd: 'commentList' }
+  /** A line or connector from one point to another; ends near a connection site are glued. */
+  | {
+      cmd: 'insertLine';
+      preset: string;
+      from: [number, number];
+      to: [number, number];
+      head?: boolean;
+      tail?: boolean;
+      tolerance?: number;
+    }
+  /** An outline drawn point by point. */
+  | { cmd: 'insertFreeform'; points: [number, number][]; closed?: boolean; smooth?: boolean }
+  /** The selected object's look is the default of new ones of its kind in this theme. */
+  | { cmd: 'setShapeDefault' }
+  /** Query: the selected objects as a PNG → `clipboard.png`. */
+  | { cmd: 'selectionPicture' }
   | { cmd: 'headerFooter'; spec: SlideHfSpec; slides?: number[]; all?: boolean }
   | {
       cmd: 'transform';
@@ -2965,7 +2993,7 @@ export type SlideCommand =
       cmd: 'tableDeleteRows' | 'tableDeleteCols' | 'tableMerge' | 'tableSplit' | 'tableExit';
     }
   | { cmd: 'tableFill'; color: string | null }
-  | { cmd: 'tableOptions'; firstRow?: boolean; bandRow?: boolean }
+  | import('./slideTable').SlideTableCommand
   | { cmd: 'setFill'; color: string | null }
   | { cmd: 'setLine'; color: string | null; width?: number }
   | { cmd: 'addSlide'; after?: number; layout?: number }
@@ -3706,6 +3734,12 @@ export interface SlideThreadInfo {
   done: boolean;
   /** First comment, then the replies. */
   comments: import('./people').ThreadCommentInfo[];
+  /** Where its marker sits on the slide (points), when the file says. */
+  pos?: [number, number];
+  /** Shape the thread is anchored to. */
+  shape?: number;
+  /** A comment of an older file format: shown, not edited. */
+  legacy?: boolean;
 }
 
 export interface SlideEditResult {
@@ -3755,6 +3789,8 @@ export interface SlideEditResult {
   collab?: { change: CollabChange; shape?: string; slide?: string };
   /** Comment threads of the current slide. */
   comments?: SlideThreadInfo[];
+  /** Slide and id of every comment thread (`commentList`). */
+  commentList?: { slide: number; id: string }[];
   /** Check document report (`inspect` and the inspector commands). */
   inspection?: InspectReport;
   /** Document properties (`docProperties`, `setDocProperties`). */
@@ -3781,6 +3817,12 @@ export interface SlideEditResult {
     /** Text of the first selected cell. */
     text: string;
   };
+  /** The selected table (its frame or cells of it). */
+  tableFormat?: import('./slideTable').SlideTableFormat;
+  /** Answer of `tableStyles`. */
+  tableStyles?: import('./slideTable').SlideTableStyle[];
+  /** Lines of the tables of the slide. */
+  tableGrids?: import('./slideTable').SlideTableGrid[];
   /** Adjust handles of the selected preset shape (§20.1.9.5 avLst). */
   adjust: { index: number; x: number; y: number }[];
   /** The selected connector: ends and whether each is attached to a shape. */
@@ -3929,8 +3971,13 @@ export interface EngineHost {
   getMedia(name: string): Promise<Uint8Array>;
   /** Serialize the open document as .docx. */
   saveDocx(): Promise<Uint8Array>;
-  /** Mark the current state as saved. */
-  markSaved(): Promise<void>;
+  /**
+   * The current state goes into a file now. Call it before taking the bytes and pass the number
+   * to {@link markSaved} once they are stored: edits made in between stay unsaved.
+   */
+  beginSave(): Promise<number>;
+  /** Mark the state of that `beginSave` as saved; without it, the current state. */
+  markSaved(save?: number): Promise<void>;
   /** Speaker notes of a slide (presentations; empty for documents). */
   getSlideNotes(index: number): Promise<string>;
   /** Saves the open presentation as `.pptx`. */
@@ -4268,6 +4315,8 @@ export interface WindowManager {
    * Absent where the platform cannot move windows (browser tabs).
    */
   arrangeAll?(): Promise<number>;
+  /** The same windows one over the other, a step apart (View › Cascade). */
+  cascade?(): Promise<number>;
   /** Brings this window to the front (View › Switch Windows); best effort in browsers. */
   focus?(): Promise<void>;
   /** Hides or shows this window (View › Hide); absent where a page cannot (browser tabs). */

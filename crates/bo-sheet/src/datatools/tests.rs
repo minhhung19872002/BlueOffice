@@ -382,14 +382,14 @@ fn lists_invalid_cells() {
         show_error: true,
         in_cell_dropdown: true,
     };
-    assert!(set_rule(&mut wb, 0, rng("A1:A6"), &spec));
+    assert!(set_rule(&mut wb, 0, &[rng("A1:A6")], &spec));
     let list = ValidationSpec {
         kind: "list".into(),
         formula1: "Có,Không".into(),
         formula2: None,
         ..spec.clone()
     };
-    assert!(set_rule(&mut wb, 0, rng("C1:C3"), &list));
+    assert!(set_rule(&mut wb, 0, &[rng("C1:C3")], &list));
     let ws = &mut wb.sheets[0];
     ws.set_a1("A1", num(5.0));
     ws.set_a1("A2", num(11.0));

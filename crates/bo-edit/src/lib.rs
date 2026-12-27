@@ -3640,7 +3640,7 @@ impl Session {
             let (_, _, atoms) = tx.atoms(at.para)?;
             let props = pending
                 .or(replaced)
-                .unwrap_or_else(|| para::props_at(&atoms, at.offset));
+                .unwrap_or_else(|| para::typed_props(&atoms, at.offset));
             let mut caret = at;
             for (i, line) in text.split('\n').enumerate() {
                 if i > 0 {
@@ -4062,7 +4062,7 @@ impl Session {
         paths
             .get(at.para)
             .and_then(|p| para_at(&self.doc, p))
-            .map(|p| para::props_at(&para::flatten(p), at.offset))
+            .map(|p| para::typed_props(&para::flatten(p), at.offset))
             .unwrap_or_default()
     }
 
@@ -4072,15 +4072,14 @@ impl Session {
             return self.doc.default_run.clone();
         };
         // With a selection, report the formatting of its first character.
-        let probe = if self.selection.is_collapsed() {
-            at.offset
-        } else {
-            at.offset + 1
-        };
-        let direct = self
-            .pending
-            .clone()
-            .unwrap_or_else(|| para::props_at(&para::flatten(p), probe));
+        let atoms = para::flatten(p);
+        let direct = self.pending.clone().unwrap_or_else(|| {
+            if self.selection.is_collapsed() {
+                para::typed_props(&atoms, at.offset)
+            } else {
+                para::props_at(&atoms, at.offset + 1)
+            }
+        });
         effective_run(&self.doc, p, &direct)
     }
 
@@ -4512,6 +4511,7 @@ impl Session {
                 Twips(s.page.width.0 - s.page.margin_left.0 - s.page.margin_right.0)
             });
             let mut table = Table::simple(rows, cols, width);
+            table_tools::keep_cell_margins(&tx.doc.styles, &mut table);
             if let Some(tr) = tx.track.as_mut() {
                 // §17.13.5.19: a tracked new table is a set of inserted rows.
                 let m = tr.mark();

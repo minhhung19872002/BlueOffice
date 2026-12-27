@@ -22,6 +22,7 @@ mod date;
 pub mod dbnum;
 pub mod input;
 mod locale;
+mod region;
 
 pub use builtin::builtin_format;
 pub use date::{
@@ -31,7 +32,8 @@ pub use input::{
     parse_typed_date, parse_typed_date_in_year, parse_typed_number, TypedDate, TypedFormat,
     TypedNumber,
 };
-pub use locale::{format_code_from_windows, Locale};
+pub use locale::{format_code_from_windows, set_interface_language, Locale};
+pub use region::{region_locale, set_region, Region};
 
 use calendar::Calendar;
 

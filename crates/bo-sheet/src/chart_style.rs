@@ -83,7 +83,11 @@ pub fn style_format(id: &str, base: &ChartFormat) -> Option<ChartFormat> {
         palette: base.palette.clone(),
         hide_val_grid: base.hide_val_grid,
         cat_grid: base.cat_grid,
-        data_labels: base.data_labels.clone(),
+        // The labels take the text colour of the style.
+        data_labels: base
+            .data_labels
+            .clone()
+            .map(|d| DataLabels { color: None, ..d }),
         ..ChartFormat::default()
     };
     match id {
@@ -808,7 +812,7 @@ pub fn picture_svg(c: &Chart, w: f64, h: f64, color: &ColorFn<'_>) -> String {
         c,
         w,
         h,
-        &crate::numfmt::Locale::default(),
+        &crate::numfmt::Locale::of_interface(),
         color,
         false,
         &mut label,
@@ -867,7 +871,7 @@ fn preview_commands(c: &Chart, w: f64, h: f64, color: &ColorFn<'_>) -> Vec<Comma
         c,
         w,
         h,
-        &crate::numfmt::Locale::default(),
+        &crate::numfmt::Locale::of_interface(),
         color,
         true,
         &mut label,

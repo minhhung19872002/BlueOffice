@@ -43,12 +43,19 @@ impl EditorWindow {
             }
             return true;
         }
+        if self.r.spent34(&input) {
+            return false;
+        }
+        let click = self.click34(&input);
         let asking = self.tw.is_some() || self.dialog.is_some() || self.dialog2.is_some();
         let before = self
             .comment
             .tool
             .and_then(|_| self.r.before_keep19(&input, asking));
         let redraw = self.handle_input(input, m);
+        if let Some((click, search)) = click {
+            self.clicked34(&click, search);
+        }
         // The end of a comment's text was handled before the states were worked out again.
         if self.r.placed19(before) {
             // The click that ended the text started another one.

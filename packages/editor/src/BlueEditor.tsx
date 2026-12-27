@@ -2,7 +2,6 @@ import {
   DocumentView,
   MAX_ZOOM,
   MIN_ZOOM,
-  PX_PER_PT,
   type DocumentViewOptions,
   type ImeEvent,
   type StoryFrame,
@@ -48,6 +47,8 @@ import type {
   ViewLayoutMode,
 } from '@blueoffice/platform';
 import {
+  onTextScaleChange,
+  textScale,
   BLOCK_STORE_KEY,
   FileSaveError,
   PASSWORD_REQUIRED,
@@ -229,7 +230,15 @@ import {
 } from 'lucide-react';
 import { docScriptHost, recordEngine, ScriptPane, ScriptRecorder } from '@blueoffice/script';
 import { docSelection, useAddins } from '@blueoffice/addins';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import { CommandRegistry } from './commands';
 import { useScriptBindings } from './scriptBindings';
 import { DocController, MATH_UNSUPPORTED, type DrawTool, type EditView } from './controller';
@@ -744,6 +753,8 @@ function EditorInner({
   });
   const windowsRef = useRef<WindowTools | null>(null);
   const density = useDensity();
+  // Documents keep their size on screen when the system's text size changes.
+  const uiTextScale = useSyncExternalStore(onTextScaleChange, textScale);
   const viewHost = useRef<HTMLDivElement>(null);
   // Command UI (CORE-UI-003 / 004): context menu, mini toolbar, shortcut dialog.
   const contextMenuAt = useRef<(e: DocContextEvent) => Promise<void>>(async () => {});
@@ -1549,6 +1560,10 @@ function EditorInner({
     platform.engine.init().then(
       () => {
         store.setState({ engineReady: true });
+        // Nothing is open yet, so there is nothing to draw again.
+        void platform.engine
+          .command({ cmd: 'setUiLanguage', language: store.getState().language })
+          .catch(() => undefined);
         // User dictionary kept by this browser / app (a convenience: words re-added each start).
         for (const word of loadUserWords())
           void controller.current?.run({ cmd: 'spellAddWord', word });
@@ -1779,6 +1794,7 @@ function EditorInner({
   }, [
     state.viewMode,
     state.zoom,
+    uiTextScale,
     state.navPane,
     state.reviewingPane,
     state.focusMode,
@@ -2081,6 +2097,7 @@ function EditorInner({
       store.setState({ status: { kind: 'busy', key: 'status.saving' } });
       try {
         await controller.current?.idle();
+        const written = await platform.engine.beginSave();
         let bytes: Uint8Array;
         let name: string;
         if (odt) {
@@ -2116,10 +2133,11 @@ function EditorInner({
         stored.current = doc;
         savedOdt.current = odt;
         showSavedName(doc.ref.name);
-        await platform.engine.markSaved();
+        await platform.engine.markSaved(written);
         platform.window.leave?.saved();
-        await slots.drop();
-        await controller.current?.run({ cmd: 'state' });
+        // Typed while the file was written: the recovery copy stays for that.
+        const now = await controller.current?.run({ cmd: 'state' });
+        if (!now?.modified) await slots.drop();
         store.setState({
           recovered: false,
           status: {
@@ -3544,6 +3562,7 @@ function EditorInner({
         const next: Language = s.language === 'vi-VN' ? 'en-US' : 'vi-VN';
         await i18nInstance.changeLanguage(next);
         store.setState({ language: next });
+        void controller.current?.setUiLanguage(next);
         onLanguageChangeRef.current?.(next);
       },
     });
@@ -5502,7 +5521,7 @@ function EditorInner({
     const v = view.current;
     const page = v?.pageRect(r.page);
     if (!v || !page) return null;
-    const k = PX_PER_PT * v.zoom;
+    const k = v.pxPerPoint;
     return { left: page.left + r.x * k, top: page.top + r.y * k, width: r.w * k, height: r.h * k };
   };
   /** Insert a field; an ASK / FILLIN field asks its question at once (§17.16.5.4, §17.16.5.20). */

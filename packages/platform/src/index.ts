@@ -75,6 +75,7 @@ export * from './slideZoom';
 export * from './designIdeas';
 export * from './slideStyles';
 export * from './slidePaint';
+export type * from './slideTable';
 export {
   WebCodecsVideo,
   VIDEO_CODECS,
@@ -85,6 +86,7 @@ export {
 } from './webcodecs';
 export * from './sheetDataTools';
 export * from './speech';
+export * from './textScale';
 export * from './windows';
 export * from './translation';
 export * from './thesaurus';

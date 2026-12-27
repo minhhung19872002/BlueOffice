@@ -354,12 +354,18 @@ impl SheetEngine {
         Ok(json!({ "data": text, "html": html, "left": left }))
     }
 
-    /// Takes cells of another window (`data`) or program (`html`) as the copied ones; whether
-    /// there are any.
-    pub(super) fn take_clip(&mut self, data: Option<&str>, html: Option<&str>) -> Result<Value> {
+    /// Takes cells of another window (`data`) or program (`xml`, `html`) as the copied ones;
+    /// whether there are any.
+    pub(super) fn take_clip(
+        &mut self,
+        data: Option<&str>,
+        html: Option<&str>,
+        xml: Option<&str>,
+    ) -> Result<Value> {
         self.wb()?;
-        let clip = match (data, html) {
-            (Some(d), _) => from_data(d)?,
+        let clip = match (data.or(xml), html) {
+            (Some(d), _) if data.is_some() => from_data(d)?,
+            (Some(x), _) => from_xml(x)?,
             (None, Some(h)) => from_html(h, &self.locale, self.wb()?.date1904, self.live.now())?,
             (None, None) => None,
         };
@@ -730,6 +736,31 @@ fn from_data(text: &str) -> Result<Option<Clip>> {
         .ok_or_else(not)
 }
 
+/// The first sheet of a workbook as XML, as another spreadsheet copies it: what its formulas
+/// read on other sheets is not there, those keep their values.
+fn from_xml(text: &str) -> Result<Option<Clip>> {
+    let not = || bad("not copied cells");
+    if text.len() > MAX_READ {
+        return Err(not());
+    }
+    let xml = text.trim_end_matches('\0');
+    let mut book = bo_xlsx::xml2003::read_xml_spreadsheet(xml.as_bytes()).map_err(|_| not())?;
+    book.sheets.truncate(1);
+    book.defined_names.clear();
+    Ok(all_of(book))
+}
+
+/// The used cells of the only sheet of `book`, from its corner.
+fn all_of(book: Workbook) -> Option<Clip> {
+    let ws = book.sheets.first()?;
+    let mut last = ws.used_range()?.last;
+    for m in &ws.merges {
+        last = CellRef::new(last.row.max(m.last.row), last.col.max(m.last.col));
+    }
+    let range = CellRange::new(CellRef::new(0, 0), last);
+    clip_of(book, range, (Vec::new(), Vec::new()))
+}
+
 /// The first table of an HTML page; `None` without one (its text is pasted then).
 fn from_html(
     text: &str,
@@ -762,14 +793,5 @@ fn from_html(
             cell.style = super::date_style(styles, cell.style, &f);
         }
     }
-    let ws = &book.sheets[0];
-    let Some(used) = ws.used_range() else {
-        return Ok(None);
-    };
-    let mut last = used.last;
-    for m in &ws.merges {
-        last = CellRef::new(last.row.max(m.last.row), last.col.max(m.last.col));
-    }
-    let range = CellRange::new(CellRef::new(0, 0), last);
-    Ok(clip_of(book, range, (Vec::new(), Vec::new())))
+    Ok(all_of(book))
 }

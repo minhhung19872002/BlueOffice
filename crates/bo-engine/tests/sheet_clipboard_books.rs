@@ -250,6 +250,27 @@ fn tables_of_other_programs() {
 }
 
 #[test]
+fn a_workbook_as_xml_brings_values_and_formulas() {
+    let xml =
+        "<?xml version=\"1.0\"?><Workbook xmlns=\"urn:schemas-microsoft-com:office:spreadsheet\"\
+        xmlns:ss=\"urn:schemas-microsoft-com:office:spreadsheet\"><Worksheet ss:Name=\"S\"><Table>\
+        <Row><Cell><Data ss:Type=\"Number\">1.23456</Data></Cell>\
+        <Cell ss:Formula=\"=RC[-1]*2\"><Data ss:Type=\"Number\">2.46912</Data></Cell>\
+        <Cell ss:Formula=\"=Other!R1C1\"><Data ss:Type=\"Number\">9</Data></Cell></Row>\
+        </Table></Worksheet></Workbook>\0";
+    let mut b = target();
+    let took = run(&mut b, &json!({ "cmd": "takeClip", "xml": xml }));
+    assert_eq!(took["taken"], true);
+    paste(&mut b, "C3", &json!({}));
+    assert_eq!(value(&b, "C3"), CellValue::Number(1.23456));
+    assert_eq!(input(&b, "D3"), "=C3*2");
+    assert_eq!(value(&b, "E3"), CellValue::Number(9.0));
+    assert_eq!(input(&b, "E3"), "9");
+    let bad = json!({ "cmd": "takeClip", "xml": "<x/>" }).to_string();
+    assert!(b.exec_json(&bad).is_err());
+}
+
+#[test]
 fn hostile_data_is_refused_or_harmless() {
     let mut a = source();
     put(&mut a, 0, &[("A1", "1"), ("B1", "='Other one'!A1")]);

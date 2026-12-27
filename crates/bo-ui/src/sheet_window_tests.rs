@@ -2571,6 +2571,77 @@ fn paste_special_values_and_transpose() {
 }
 
 #[test]
+fn paste_special_aspects_are_one_step() {
+    let mut w = window();
+    put(&mut w, &[(0, 0, "50%"), (0, 2, "7")]);
+    w.view_mut().select((0, 0), (0, 0), (0, 0));
+    assert!(w.action("edit.copy", &Fixed));
+    let choose = |w: &mut SheetWindow, id: &'static str| {
+        assert!(w.action("sheet.pasteSpecial", &Fixed));
+        if let Some(f) = w.form.as_mut() {
+            f.set_on(id, true);
+        }
+        w.paste_special_event(&form_impl::Event::Changed(id));
+        w.paste_special_event(&form_impl::Event::Ok);
+        assert!(w.form.is_none());
+    };
+    w.view_mut().select((0, 2), (0, 2), (0, 2));
+    let before = w.view().engine().history_len();
+    choose(&mut w, "pValuesNum");
+    let shown = w.view().engine().cell(0, 0, 2).expect("C1").display;
+    assert_eq!(shown, "50%");
+    assert_eq!(w.view().engine().history_len(), before + 1);
+    choose(&mut w, "pWidths");
+    assert_eq!(input(&w, 0, 2), "50%", "widths leave the cell alone");
+    w.view_mut().select((4, 0), (4, 0), (4, 0));
+    assert!(w.action("sheet.pasteSpecial", &Fixed));
+    w.paste_special_event(&form_impl::Event::Clicked("link"));
+    assert_eq!(input(&w, 4, 0), "=$A$1");
+}
+
+#[test]
+fn cells_go_to_another_window() {
+    let mut a = window();
+    put(&mut a, &[(0, 0, "2"), (0, 1, "=A1*3")]);
+    a.view_mut().select((0, 0), (0, 1), (0, 0));
+    let copied = |w: &mut SheetWindow| {
+        assert!(w.action("edit.copy", &Fixed));
+        let set = w.take_requests().into_iter().find_map(|r| match r {
+            Request::SetClipboard {
+                text,
+                html,
+                internal,
+            } => Some((text, html, internal)),
+            _ => None,
+        });
+        set.expect("a copy sets the clipboard")
+    };
+    let (text, html, cells) = copied(&mut a);
+    assert!(html.contains("<table") && text == "2\t6\r\n");
+    let mut b = window();
+    let into = |w: &mut SheetWindow, forms: (Option<&str>, Option<&str>), text: &str| {
+        w.paste_forms(forms.0, None, forms.1, Some(text.to_owned()))
+    };
+    b.view_mut().select((3, 3), (3, 3), (3, 3));
+    assert!(into(&mut b, (Some(&cells), Some(&html)), &text));
+    assert_eq!(input(&b, 3, 4), "=D4*3");
+    // Damaged cells: the table; no table: the text.
+    b.view_mut().select((5, 3), (5, 3), (5, 3));
+    assert!(into(&mut b, (Some("junk"), Some(&html)), "2\t6"));
+    assert_eq!(input(&b, 5, 4), "6");
+    b.view_mut().select((7, 3), (7, 3), (7, 3));
+    assert!(into(&mut b, (None, None), "8\t9"));
+    assert_eq!(input(&b, 7, 4), "9");
+    // Its own copy is pasted as such, not what an older clipboard had.
+    put(&mut b, &[(0, 0, "own")]);
+    b.view_mut().select((0, 0), (0, 0), (0, 0));
+    let (text, _, _) = copied(&mut b);
+    b.view_mut().select((9, 0), (9, 0), (9, 0));
+    assert!(into(&mut b, (Some(&cells), Some(&html)), &text));
+    assert_eq!(input(&b, 9, 0), "own");
+}
+
+#[test]
 fn paste_special_operation_multiplies() {
     let mut w = window();
     put(&mut w, &[(0, 0, "2"), (0, 2, "5"), (1, 2, "7")]);

@@ -1532,9 +1532,14 @@ fn get(format: u32) -> Option<Vec<u8>> {
 
 /// CF_HTML ("HTML Format") wrapper with its byte offsets.
 fn cf_html(fragment: &str) -> String {
+    cf_html_in("<html>", fragment)
+}
+
+/// [`cf_html`] in a page that starts with `html`.
+fn cf_html_in(html: &str, fragment: &str) -> String {
     const HEADER: &str =
         "Version:0.9\r\nStartHTML:{0}\r\nEndHTML:{1}\r\nStartFragment:{2}\r\nEndFragment:{3}\r\n";
-    let pre = "<html><body><!--StartFragment-->";
+    let pre = format!("{html}<body><!--StartFragment-->");
     let post = "<!--EndFragment--></body></html>";
     let header_len = HEADER
         .replace("{0}", "0000000000")
@@ -1552,7 +1557,7 @@ fn cf_html(fragment: &str) -> String {
         .replace("{1}", &n(end_html))
         .replace("{2}", &n(start_frag))
         .replace("{3}", &n(end_frag))
-        + pre
+        + &pre
         + fragment
         + post
 }
@@ -1594,6 +1599,104 @@ pub fn set_clipboard(text: &str, html: &str, internal: &str) {
         }
         let _ = CloseClipboard();
     }
+}
+
+/// Browsers list the formats pages define (W3C Clipboard API, "web custom formats") in this
+/// one; the web version puts cells there.
+const WEB_FORMATS: &str = "Web Custom Format Map";
+const WEB_CELLS: &str = "application/x-blueoffice-cells+json";
+
+/// Copied cells for the clipboard, and what is there.
+#[derive(Debug, Default)]
+pub struct CellForms {
+    /// For other windows, also those of the web version.
+    pub cells: Option<String>,
+    /// A workbook as XML (what another spreadsheet copies, with values and formulas).
+    pub xml: Option<Vec<u8>>,
+    /// A page with a table.
+    pub html: Option<String>,
+    pub text: Option<String>,
+}
+
+/// Put cells on the clipboard: text, a table, and the form other windows read.
+pub fn set_cells(text: &str, html: &str, cells: &str) {
+    let table = html
+        .find("<table")
+        .zip(html.rfind("</table>"))
+        .and_then(|(a, b)| html.get(a..b + "</table>".len()))
+        .unwrap_or_default();
+    // SAFETY: the clipboard is opened for this thread and closed before returning.
+    unsafe {
+        if OpenClipboard(None).is_err() {
+            return;
+        }
+        let _ = EmptyClipboard();
+        if !cells.is_empty() {
+            put(format_id("BlueOffice.Internal"), &with_nul(cells));
+            let map = format!("{{\"{WEB_CELLS}\":\"Web Custom Format0\"}}");
+            put(format_id(WEB_FORMATS), map.as_bytes());
+            put(format_id("Web Custom Format0"), cells.as_bytes());
+        }
+        if !table.is_empty() {
+            let page = "<html xmlns:x=\"urn:schemas-microsoft-com:office:excel\">";
+            put(
+                format_id("HTML Format"),
+                &with_nul(&cf_html_in(page, table)),
+            );
+        }
+        let wide: Vec<u8> = text
+            .encode_utf16()
+            .chain([0])
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        put(CF_UNICODETEXT, &wide);
+        let _ = CloseClipboard();
+    }
+}
+
+fn with_nul(s: &str) -> Vec<u8> {
+    let mut out = s.as_bytes().to_vec();
+    out.push(0);
+    out
+}
+
+/// The cells or the table on the clipboard, best form first.
+pub fn read_cells() -> CellForms {
+    let (cells, _, text) = read_clipboard();
+    let mut out = CellForms {
+        cells,
+        text,
+        ..CellForms::default()
+    };
+    let string = |b: Vec<u8>| {
+        let end = b.iter().rposition(|x| *x != 0).map_or(0, |i| i + 1);
+        String::from_utf8_lossy(&b[..end]).into_owned()
+    };
+    // SAFETY: the clipboard is opened for this thread and closed before returning.
+    unsafe {
+        if OpenClipboard(None).is_err() {
+            return out;
+        }
+        if out.cells.is_none() {
+            let map = get(format_id(WEB_FORMATS)).map(string);
+            let name = map.and_then(|m| {
+                let map: std::collections::HashMap<String, String> =
+                    serde_json::from_str(&m).ok()?;
+                map.get(WEB_CELLS)
+                    .filter(|n| n.starts_with("Web Custom Format"))
+                    .cloned()
+            });
+            out.cells = name.and_then(|n| get(format_id(&n))).map(string);
+        }
+        out.xml = get(format_id("XML Spreadsheet"));
+        // The whole page: the formats of the table are in its head.
+        out.html = get(format_id("HTML Format")).map(string).and_then(|p| {
+            let at = p.find('<')?;
+            Some(p[at..].to_owned())
+        });
+        let _ = CloseClipboard();
+    }
+    out
 }
 
 /// The clipboard's internal form, HTML fragment and text, as far as they are present.

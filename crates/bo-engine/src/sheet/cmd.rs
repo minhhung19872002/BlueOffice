@@ -1665,6 +1665,9 @@ pub enum SheetCommand {
         /// An HTML page or fragment with a table.
         #[serde(default)]
         html: Option<String>,
+        /// A workbook as XML (SpreadsheetML 2003), its first sheet.
+        #[serde(default)]
+        xml: Option<String>,
     },
     /// Pastes the internal clipboard at a cell.
     Paste {
@@ -3860,7 +3863,9 @@ impl SheetEngine {
         }
         match cmd {
             C::ClipData { name } => self.clip_data(&name),
-            C::TakeClip { data, html } => self.take_clip(data.as_deref(), html.as_deref()),
+            C::TakeClip { data, html, xml } => {
+                self.take_clip(data.as_deref(), html.as_deref(), xml.as_deref())
+            }
             C::Preview { edit } => self.preview_edit(edit.map(|c| *c)),
             C::SetUiLanguage {
                 language,

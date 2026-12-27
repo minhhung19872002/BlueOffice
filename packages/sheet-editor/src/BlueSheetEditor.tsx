@@ -572,6 +572,7 @@ import { PeerSelections, usePeerBoxes } from './peers';
 import styles from './SheetEditor.module.css';
 
 /**
+import { asPercent, isPercentFormat, overtypedPercent, startsPercent } from './percentEntry';
  * Contexts whose tab is activated when they appear (CORE-UI-001);
  * the active cell moves through tables and sparklines while typing: those tabs only show.
  */
@@ -926,6 +927,8 @@ type DialogState =
   /** Dialogs of the Home tab with commands of their own (homeExtras.tsx). */
   | { kind: 'home'; open: HomeDialog }
   | { kind: 'cfManage' }
+  /** A percent sign came with the first digit. */
+  percent?: boolean;
   | { kind: 'dv' }
   | { kind: 'goalSeek' }
   | { kind: 'scenarios' }
@@ -2070,6 +2073,7 @@ function SheetEditorInner({
   }, [host, chart, sheet, revision]);
 
   // Selected SmartArt: anchors and selection box.
+      percentCell.current = { sheet, row, col, percent: isPercentFormat(f?.numFmt ?? '') };
   useEffect(() => {
     if (!host || smartArt === null) return;
     let cancelled = false;
@@ -3014,7 +3018,9 @@ function SheetEditorInner({
         return true;
       }
       typed.current += 1;
-      const e = entry;
+      let e = entry;
+      const asked = e.percent ? null : percentAsked.current;
+      percentAsked.current = null;
       const hint = flashHintRef.current;
       setFlashHint(null);
       // The edited cell's sheet (references may have been picked on another one).
@@ -3071,6 +3077,8 @@ function SheetEditorInner({
             }
             if (next) setSelection(next);
           }
+        // Typed and entered before the format of the cell was known.
+        if (asked && (await asked)) e = { ...e, text: asPercent(e.text) };
         }
         if (e.numFmt && e.text.startsWith('=')) {
           // A proposed total takes the number format of its numbers in the same undo step.
@@ -5101,7 +5109,7 @@ function SheetEditorInner({
         const input = cell.input;
         const locked =
           input.startsWith('=') ||
-          (input !== '' && Number.isFinite(Number(input.replace(',', '.'))));
+          (input !== '' && Number.isFinite(Number(input.replace(',', '.').replace(/%$/, ''))));
         // The dialog shows the text, without the apostrophe that marks it as one.
         setDialog({ kind: 'link', row, col, link, text: input.replace(/^'/, ''), locked });
       },
@@ -7192,7 +7200,6 @@ function SheetEditorInner({
     const next: EditState = edit ? { ...edit, text } : { pos, text, inPlace: false, sheet };
     // Typing ends the reference being picked with the arrows.
     picking.current = null;
-    const at = el?.selectionEnd ?? text.length;
     setCaret(at);
     // Function names completing the one being typed (Tab accepts).
     const fn = functionPrefix(text, at);
@@ -7235,7 +7242,38 @@ function SheetEditorInner({
         el.value = full;
         el.setSelectionRange(text.length, full.length);
         setEdit({ ...next, text: full });
+    const at = el?.selectionEnd ?? text.length;
         setBarText(full);
+    if (!edit) percentAsked.current = null;
+    if (el && !composing.current && !next.inPlace) {
+      const over = next.percent ? overtypedPercent(text, at) : null;
+      if (over !== null) {
+        text = over;
+        putEditText(text, text.length);
+      } else if (
+        !next.percent &&
+        startsPercent(text) &&
+        at === text.length &&
+        (!inputType || inputType === 'insertText' || inputType === 'insertCompositionText')
+      ) {
+        const known = percentCell.current;
+        const sign = () => {
+          next.percent = true;
+          text = `${text}%`;
+          putEditText(text, at);
+        };
+        if (known?.sheet === sheet && known.row === pos.row && known.col === pos.col) {
+          if (known.percent) sign();
+        } else
+          percentAsked.current ??= query<CellFormatState>({
+            cmd: 'formatState',
+            sheet,
+            row: pos.row,
+            col: pos.col,
+          }).then((f) => isPercentFormat(f?.numFmt ?? ''));
+      }
+      next.text = text;
+    }
       };
       if (entries.current?.key === key) complete(entries.current.list);
       else

@@ -37,6 +37,7 @@ mod datatools_cmd;
 #[cfg(test)]
 mod deferred_tests;
 mod drawing_insert;
+mod edit_text;
 mod flash_cmd;
 mod forecast_cmd;
 mod format_cmd;
@@ -4109,11 +4110,16 @@ fn formula_number_format(
 }
 
 /// Style index giving `style` the number format a typed entry implies (built-in id,
-/// §18.8.30, or a code, §18.8.31), when its current format is General (id 0); any
-/// other format (a date format chosen by the user, text `@`, …) is kept.
-fn date_style(styles: &mut bo_model::sheet::Stylesheet, style: u32, fmt: &TypedFormat) -> u32 {
+/// §18.8.30, or a code, §18.8.31), when its current format is General (id 0) or of another
+/// kind (see [`edit_text::takes_over`]); any other format is kept.
+fn date_style(
+    styles: &mut bo_model::sheet::Stylesheet,
+    style: u32,
+    fmt: &TypedFormat,
+    locale: &Locale,
+) -> u32 {
     let mut xf = styles.xf(style).cloned().unwrap_or_default();
-    if xf.num_fmt_id != 0 {
+    if xf.num_fmt_id != 0 && !edit_text::takes_over(styles, xf.num_fmt_id, fmt, locale) {
         return style;
     }
     xf.num_fmt_id = match fmt {
@@ -4190,48 +4196,6 @@ fn input_to_cell(input: &str, old: Option<&Cell>, locale: &Locale) -> Option<Cel
         },
     };
     Some(cell)
-}
-
-/// Formula-bar text of a number in a cell with a date / time format — built-in
-/// (§18.8.30 ids 14–22) or custom (§18.8.31 with date/time tokens): the date in
-/// the locale's short date form, plus the time when the value has one (always
-/// for id 22), or the time alone below 1; so that editing and confirming keeps
-/// the value. `None` for other formats.
-fn date_input(
-    n: f64,
-    styles: &bo_model::sheet::Stylesheet,
-    fmt_id: u32,
-    locale: &Locale,
-    date1904: bool,
-) -> Option<String> {
-    if n < 0.0 || !n.is_finite() {
-        return None;
-    }
-    let fmt_code = bo_sheet::numfmt::format_code(styles, fmt_id, locale);
-    if !bo_sheet::numfmt::NumberFormat::parse_with(&fmt_code, locale).is_date() {
-        return None;
-    }
-    let code = if n < 1.0 && fmt_id != 14 {
-        "h:mm:ss".to_owned()
-    } else if fmt_id == 22 || n.fract() != 0.0 {
-        format!("{} h:mm:ss", locale.short_date)
-    } else {
-        locale.short_date.to_owned()
-    };
-    let opts = bo_sheet::numfmt::FormatOptions {
-        locale: *locale,
-        date1904,
-    };
-    Some(bo_sheet::numfmt::format_number(n, &code, &opts).text)
-}
-
-fn number_input(n: f64, locale: &Locale) -> String {
-    let s = format!("{n}");
-    if locale.decimal == '.' {
-        s
-    } else {
-        s.replace('.', &locale.decimal.to_string())
-    }
 }
 
 impl SheetEngine {
@@ -5140,8 +5104,7 @@ impl SheetEngine {
                 links_cmd::display_links(wb, &format!("={}", f.text))
             }
             (_, CellValue::Number(n)) => {
-                date_input(*n, &wb.styles, fmt_id, &self.locale, wb.date1904)
-                    .unwrap_or_else(|| number_input(*n, &self.locale))
+                edit_text::number(*n, &wb.styles, fmt_id, &self.locale, wb.date1904)
             }
             (_, CellValue::Bool(b)) => if *b { "TRUE" } else { "FALSE" }.to_owned(),
             (_, CellValue::Text(t)) => t.clone(),
@@ -5393,7 +5356,7 @@ impl SheetEngine {
                         c.style = quoted_style(styles, c.style);
                     }
                     if let Some(f) = &date_fmt {
-                        c.style = date_style(styles, c.style, f);
+                        c.style = date_style(styles, c.style, f, &locale);
                     }
                     ws.cells.insert((*row, *col), c);
                 }

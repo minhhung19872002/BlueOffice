@@ -12,7 +12,7 @@ use super::pivot_cmd::{
 };
 use super::shape_arrange::Picks;
 use super::shapes_cmd::DrawingView;
-use super::{date_input, input_to_cell, number_input, SheetEngine, UndoEntry, MAX_COLS, MAX_ROWS};
+use super::{edit_text, input_to_cell, SheetEngine, UndoEntry, MAX_COLS, MAX_ROWS};
 use crate::{EngineError, Result};
 use bo_model::sheet::{
     AutoFilter, Cell, CellRange, CellRef, CellValue, ColumnFilter, CustomFilter, FilterColumn,
@@ -6965,14 +6965,13 @@ impl SheetEngine {
     pub(super) fn input_of(&self, cell: &Cell) -> String {
         match (&cell.formula, &cell.value) {
             (Some(f), _) if !f.text.is_empty() => format!("={}", f.text),
-            (_, CellValue::Number(n)) => self
-                .wb
-                .as_deref()
-                .and_then(|wb| {
+            (_, CellValue::Number(n)) => match self.wb.as_deref() {
+                Some(wb) => {
                     let fmt_id = wb.styles.xf(cell.style).map_or(0, |x| x.num_fmt_id);
-                    date_input(*n, &wb.styles, fmt_id, &self.locale, wb.date1904)
-                })
-                .unwrap_or_else(|| number_input(*n, &self.locale)),
+                    edit_text::number(*n, &wb.styles, fmt_id, &self.locale, wb.date1904)
+                }
+                None => edit_text::plain(*n, &self.locale),
+            },
             (_, CellValue::Bool(b)) => if *b { "TRUE" } else { "FALSE" }.to_owned(),
             (_, CellValue::Error(e)) => e.as_str().to_owned(),
             (_, v) => v.as_text().unwrap_or_default(),
@@ -7668,9 +7667,9 @@ mod tests {
             json!({ "cmd": "format", "sheet": 0, "range": rng(5, 0, 5, 0), "patch": { "numFmt": "d mmm yyyy" } }),
         );
         e.set_input(0, 5, 0, "45351,5").unwrap();
-        assert_eq!(e.cell(0, 5, 0).unwrap().input, "29/02/2024 12:00:00");
+        assert_eq!(e.cell(0, 5, 0).unwrap().input, "29/02/2024  12:00:00");
         e.set_input(0, 5, 0, "0,25").unwrap();
-        assert_eq!(e.cell(0, 5, 0).unwrap().input, "6:00:00");
+        assert_eq!(e.cell(0, 5, 0).unwrap().input, "06:00:00");
     }
 
     #[test]
@@ -7794,7 +7793,7 @@ mod tests {
             (d.display.as_str(), d.input.as_str()),
             ("29/02/2024", "29/02/2024")
         );
-        assert_eq!(e.cell(0, 1, 0).unwrap().input, "29/02/2024 18:00:00");
+        assert_eq!(e.cell(0, 1, 0).unwrap().input, "29/02/2024  18:00:00");
         // Re-confirming the formula-bar text keeps the value and format.
         e.set_input(0, 1, 0, "29/02/2024 18:00:00").unwrap();
         assert_eq!(

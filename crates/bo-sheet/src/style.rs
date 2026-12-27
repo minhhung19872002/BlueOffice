@@ -449,7 +449,14 @@ pub fn patched_xf(styles: &mut Stylesheet, xf: u32, patch: &StylePatch) -> u32 {
     } else if let Some(c) = &patch.fill_color {
         // §18.8.20: fills 0 (none) and 1 (gray125) are reserved.
         x.fill_id = match color_of(c) {
-            Some(_) => styles.add_fill(Fill::solid(c.trim().trim_start_matches('#'))),
+            Some(c) => styles.add_fill(Fill::Pattern(bo_model::sheet::PatternFill {
+                pattern: Some("solid".to_owned()),
+                fg: Some(c),
+                bg: Some(SheetColor {
+                    indexed: Some(64),
+                    ..SheetColor::default()
+                }),
+            })),
             None => 0,
         };
         x.apply_fill = Some(true);

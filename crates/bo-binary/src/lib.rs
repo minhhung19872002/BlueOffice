@@ -27,6 +27,7 @@ mod look;
 pub mod ppt;
 mod ppt_draw;
 mod ppt_geom;
+mod ppt_own;
 mod ppt_text;
 mod protect;
 mod rules;

@@ -1676,9 +1676,25 @@ pub enum SheetCommand {
         /// Name or path of the file they are of.
         #[serde(default)]
         name: String,
+        /// Cut cells: what the window that pastes them names them by, in
+        /// [`SheetCommand::TakeClip`]. Without it they are copied there.
+        #[serde(default)]
+        cut: Option<String>,
+    },
+    /// The cells cut here were pasted in another workbook: they leave this one and what reads
+    /// them reads them there, `{ removed }`. Not when they changed since.
+    CutTaken {
+        /// Name or path of that file.
+        book: String,
+        /// Its sheet.
+        to: String,
+        /// Where they are there: top-left row (0-based).
+        row: u32,
+        /// Top-left column (0-based).
+        col: u32,
     },
     /// Takes the cells another window (`data`) or program (`html`) copied as the copied ones:
-    /// `{ taken }`.
+    /// `{ taken, cut? }`, `cut` as in [`SheetCommand::ClipData`].
     TakeClip {
         /// The `data` of [`SheetCommand::ClipData`].
         #[serde(default)]
@@ -1689,6 +1705,9 @@ pub enum SheetCommand {
         /// A workbook as XML (SpreadsheetML 2003), its first sheet.
         #[serde(default)]
         xml: Option<String>,
+        /// Cut cells are copied: the other window keeps them.
+        #[serde(default)]
+        copy: bool,
     },
     /// Pastes the internal clipboard at a cell.
     Paste {
@@ -3889,10 +3908,14 @@ impl SheetEngine {
             return self.paste_foreign(cmd);
         }
         match cmd {
-            C::ClipData { name } => self.clip_data(&name),
-            C::TakeClip { data, html, xml } => {
-                self.take_clip(data.as_deref(), html.as_deref(), xml.as_deref())
-            }
+            C::ClipData { name, cut } => self.clip_data(&name, cut),
+            C::CutTaken { book, to, row, col } => self.cut_taken(&book, &to, (row, col)),
+            C::TakeClip {
+                data,
+                html,
+                xml,
+                copy,
+            } => self.take_clip(data.as_deref(), html.as_deref(), xml.as_deref(), copy),
             C::Preview { edit } => self.preview_edit(edit.map(|c| *c)),
             C::SetUiLanguage {
                 language,

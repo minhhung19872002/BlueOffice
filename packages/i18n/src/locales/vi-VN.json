@@ -1996,6 +1996,9 @@
       "invalid": "Tham chiếu không hợp lệ"
     },
     "copiedPart": "Đã chép. Quá nhiều để dán trọn vẹn sang cửa sổ khác: hình lớn, hoặc mọi thứ ngoài văn bản, sẽ không đi theo.",
+    "cutLeft": "Các ô đã cắt giờ nằm ở sổ tính kia.",
+    "cutCopied": "Đã dán một bản sao: cửa sổ nơi cắt không trả lời nên các ô vẫn còn ở đó.",
+    "cutKept": "Đã dán, nhưng các ô vẫn còn ở cửa sổ nơi cắt: ở đó chúng đã bị sửa, được bảo vệ, hoặc có ô khác đọc bảng của chúng.",
     "pasteObjectsLeft": "Đã dán các ô, nhưng không chép được một hình hoặc biểu đồ nằm trên chúng.",
     "pasteSpecial": {
       "title": "Dán đặc biệt",

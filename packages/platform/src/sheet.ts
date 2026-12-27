@@ -1661,9 +1661,11 @@ export type SheetCommand =
   /** `areas`: the other selected ranges, copied as one block with `range`. */
   | { cmd: 'copy'; sheet: number; range: SheetRange; cut?: boolean; areas?: SheetRange[] }
   /** The copied cells for other windows and programs, right after `copy`: {@link SheetClipData}. */
-  | { cmd: 'clipData'; name: string }
-  /** Cells another window (`data`) or program (`html`) copied, as the copied ones: `{ taken }`. */
-  | { cmd: 'takeClip'; data?: string; html?: string; xml?: string }
+  | { cmd: 'clipData'; name: string; cut?: string }
+  /** Cells another window (`data`) or program (`html`) copied, as the copied ones: `{ taken, cut? }`. */
+  | { cmd: 'takeClip'; data?: string; html?: string; xml?: string; copy?: boolean }
+  /** The cells cut here are in another workbook now: they leave this one, `{ removed }`. */
+  | { cmd: 'cutTaken'; book: string; to: string; row: number; col: number }
   | {
       cmd: 'paste';
       sheet: number;

@@ -907,7 +907,7 @@ fn validation(
         prompt,
         formula1,
         formula2,
-        attrs: Vec::new(),
+        ..DataValidation::default()
     }
 }
 

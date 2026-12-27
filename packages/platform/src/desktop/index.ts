@@ -203,8 +203,11 @@ export class NativeEngineHost implements EngineHost {
       }),
     ) as SlideEditResult;
   }
-  async markSaved(): Promise<void> {
-    await this.call<null>('engine_mark_saved');
+  beginSave(): Promise<number> {
+    return this.call<number>('engine_begin_save');
+  }
+  async markSaved(save?: number): Promise<void> {
+    await this.call<null>('engine_mark_saved', { save: save ?? null });
   }
   async collabStart(seed: boolean, clientId?: number): Promise<CollabChange> {
     return JSON.parse(
@@ -455,6 +458,10 @@ class DesktopWindow implements WindowManager {
 
   arrangeAll(): Promise<number> {
     return this.call<number>('arrange_windows');
+  }
+  /** Puts them one over the other, a step apart (View › Cascade). */
+  cascade(): Promise<number> {
+    return this.call<number>('arrange_windows', { cascade: true });
   }
   /** Restores and focuses this window (View › Switch Windows). */
   async focus(): Promise<void> {

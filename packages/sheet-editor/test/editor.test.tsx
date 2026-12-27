@@ -9,6 +9,7 @@ import type {
   WorkbookInfo,
 } from '@blueoffice/platform';
 import { BlueSheetEditor } from '../src';
+import { PLAIN_FORMAT } from './plainFormat';
 
 afterEach(cleanup);
 
@@ -105,6 +106,10 @@ function fakeHost() {
             styleName: 'Normal',
             merged: false,
           };
+        case 'rangeFormat':
+          return PLAIN_FORMAT;
+        case 'numberSamples':
+          return cmd.items.map(() => ({ text: '', color: null, valid: true }));
         case 'validation':
           return { list: null };
         case 'copy': {
@@ -683,11 +688,14 @@ describe('BlueSheetEditor', () => {
     fireEvent.keyDown(input, { key: '1', ctrlKey: true });
     await screen.findByTestId('format-cells');
     fireEvent.click(screen.getByRole('tab', { name: 'Fill' }));
-    fireEvent.change(screen.getByTestId('fill-color-input'), { target: { value: '#ffee00' } });
+    fireEvent.click(screen.getByTestId('fill-color-input').querySelector('[data-color="FFFF00"]')!);
     fireEvent.click(screen.getByTestId('format-cells-ok'));
     await waitFor(() =>
       expect(host.exec).toHaveBeenCalledWith(
-        expect.objectContaining({ cmd: 'format', patch: { fillColor: 'FFEE00' } }),
+        expect.objectContaining({
+          cmd: 'setRangeFormat',
+          patch: { fillColor: 'FFFF00', fillPattern: 'keep' },
+        }),
       ),
     );
     // Fill down and freeze panes are registry commands too.
@@ -1019,6 +1027,9 @@ describe('BlueSheet auto total (Σ, Alt+=)', { timeout: 30_000 }, () => {
       if (cmd.cmd === 'autoSum') return plan;
       return base(cmd);
     }) as SheetHost['exec'];
+    host.collabSelect = (_sheet, selection) => {
+      range = selection;
+    };
     const { p } = platform(host);
     render(<BlueSheetEditor platform={p} language="en-US" />);
     await screen.findByRole('tab', { name: 'Sheet1' });
@@ -1031,6 +1042,9 @@ describe('BlueSheet auto total (Σ, Alt+=)', { timeout: 30_000 }, () => {
     return { host, cells, sent, select, input };
   }
   const nameBox = () => (screen.getByLabelText('Name box') as HTMLInputElement).value;
+  /** The selected range as the editor tells it to the host (the grid is not drawn here). */
+  let range = '';
+  const selected = () => range;
 
   it('Alt+= on a range writes the planned totals as one batch and selects them too', async () => {
     const { sent, select, input } = await open({
@@ -1040,7 +1054,7 @@ describe('BlueSheet auto total (Σ, Alt+=)', { timeout: 30_000 }, () => {
       select: { r0: 1, c0: 2, r1: 4, c1: 2 },
     });
     select('C2:C4');
-    await waitFor(() => expect(nameBox()).toBe('C2:C4'));
+    await waitFor(() => expect(selected()).toBe('C2:C4'));
     fireEvent.keyDown(input, { key: '=', code: 'Equal', altKey: true });
     await waitFor(() =>
       expect(sent).toContainEqual({
@@ -1057,7 +1071,7 @@ describe('BlueSheet auto total (Σ, Alt+=)', { timeout: 30_000 }, () => {
       }),
     );
     // The selection grows over the total.
-    await waitFor(() => expect(nameBox()).toBe('C2:C5'));
+    await waitFor(() => expect(selected()).toBe('C2:C5'));
   });
 
   it('Alt+= on one cell proposes the formula with its range selected; Enter commits, Esc cancels', async () => {
@@ -1090,7 +1104,7 @@ describe('BlueSheet auto total (Σ, Alt+=)', { timeout: 30_000 }, () => {
   it('the Σ menu runs the other functions and opens the function list', async () => {
     const { sent, select } = await open({ mode: 'none' });
     select('C2:C4');
-    await waitFor(() => expect(nameBox()).toBe('C2:C4'));
+    await waitFor(() => expect(selected()).toBe('C2:C4'));
     const more = screen.getByTestId('formula.autoSum-menu');
     fireEvent.click(more);
     const menu = await screen.findByTestId('formula.autoSum-menu-panel');

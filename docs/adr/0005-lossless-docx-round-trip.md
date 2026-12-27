@@ -27,6 +27,10 @@ trong một phase, và việc *sinh lại* XML từ mô hình luôn có rủi ro
 - Footnote/endnote, header/footer của tài liệu có nguồn chưa sửa được trong Phase 2 nên part của chúng luôn được giữ nguyên.
 - Thân văn bản, ô, text box, chú thích, bình luận kết thúc bằng bảng được thêm một đoạn trống khi mở (đo black-box; đầu/chân trang
   thì không). Đoạn đó có XML gốc rỗng: tệp chưa sửa ghi lại như cũ, tệp đã sửa mới có `w:p` (`story_end.rs`).
+- Bổ sung 2026-12-28: nội dung đã cắt, xoá hay thay (ảnh, biểu đồ kèm sổ dữ liệu, SmartArt, đối tượng nhúng, ink, đầu/chân trang)
+  không được nằm lại trong tệp đã lưu. Khi lưu, quan hệ mà markup *từng* gọi tên và nay không gọi nữa bị bỏ, rồi bỏ mọi part không
+  còn đường dẫn tới (`bo_opc::links`). Part không ai dùng hoặc không hiểu ngay từ lúc mở thì giữ nguyên. Hoàn tác không bị ảnh
+  hưởng: package nguồn và media vẫn ở trong bộ nhớ của phiên.
 
 ## Phương án đã loại
 - DOM XML đầy đủ (giữ cây XML làm mô hình): mỗi thao tác chỉnh sửa phải đồng bộ hai biểu diễn, phức tạp và chậm.

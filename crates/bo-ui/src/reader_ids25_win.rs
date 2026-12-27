@@ -15,6 +15,8 @@ use std::path::{Path, PathBuf};
 
 #[path = "reader_cert36_win.rs"]
 mod cert36;
+#[path = "reader_find37_win.rs"]
+mod find37;
 pub(crate) use cert36::{CertPlan, Recipient};
 #[path = "reader_newid26_win.rs"]
 mod newid26;
@@ -99,6 +101,7 @@ pub(super) enum Dlg {
     /// The document could not be saved (round 36).
     NotSaved36,
     Kept37,
+    Veiled37,
     /// Certificate Protection: the recipients, and the one whose permissions show (round 36).
     Cert36(Vec<cert36::Recipient>, usize),
     /// Certificates of the user's digital IDs to add there.
@@ -137,6 +140,8 @@ pub(crate) struct Ids25 {
     plan36: Option<CertPlan>,
     /// Signed files the user was told about: what is deleted stays in them.
     kept37: Vec<PathBuf>,
+    /// The question about words found on hidden layers.
+    veiled37: find37::Veiled37,
     pub(super) dlg: Vec<(Form, Dlg)>,
     caret: bool,
     /// First row shown and chosen row of the list dialogs.
@@ -958,6 +963,10 @@ impl ReaderWindow {
             if let Some(f) = form {
                 self.sigs_button31(id, &f);
             }
+            return;
+        }
+        if matches!(what, Dlg::Veiled37) && matches!(id, "ok" | "cancel") {
+            self.answer_veiled37(id == "ok");
             return;
         }
         if id == "cancel" {

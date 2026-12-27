@@ -1831,6 +1831,17 @@ impl ReaderView {
         }
     }
 
+    /// The document is drawn anew with another layer shown; what was found stays.
+    pub(crate) fn layer_shown37(&mut self) {
+        let kept = (
+            std::mem::take(&mut self.hits),
+            self.current_hit,
+            self.selection,
+        );
+        self.document_changed();
+        (self.hits, self.current_hit, self.selection) = kept;
+    }
+
     /// Clear search hits.
     pub fn clear_hits(&mut self) {
         self.hits.clear();
@@ -1845,7 +1856,10 @@ impl ReaderView {
         };
         let mut out = Vec::new();
         for (k, h) in self.hits.iter().enumerate() {
-            if h.page == i {
+            // Nothing is marked where a hidden layer has the words.
+            let chars = r.text.layer().chars().get(h.a..=h.b);
+            let veiled = || chars.is_some_and(|c| c.iter().any(|c| c.veil.is_some()));
+            if h.page == i && !veiled() {
                 for rect in r.text.layer().rects(h.a, h.b) {
                     out.push((rect, self.current_hit == Some(k)));
                 }

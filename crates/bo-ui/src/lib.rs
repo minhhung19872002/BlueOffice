@@ -112,6 +112,7 @@ mod editor_format16_tests;
 mod editor_format_tests;
 mod editor_frames11;
 mod editor_icons;
+mod editor_import37;
 mod editor_index28;
 mod editor_index29;
 mod editor_index30;

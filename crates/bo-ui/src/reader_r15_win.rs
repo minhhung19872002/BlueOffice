@@ -450,6 +450,7 @@ impl ReaderWindow {
                 t.view.next_hit(false);
             }
         }
+        self.ask_veiled37();
     }
 
     /// Input for the Search box; `Some(redraw)` when it took it.

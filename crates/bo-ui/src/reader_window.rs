@@ -2812,7 +2812,10 @@ impl ReaderWindow {
                 t.view.clear_hits();
                 self.tool = Tool::Hand;
             }
-            (Key::F(3), _) => t.view.next_hit(!mods.shift),
+            (Key::F(3), _) => {
+                t.view.next_hit(!mods.shift);
+                self.ask_veiled37();
+            }
             (Key::Letter('f'), true) => self.focus_search21(),
             (Key::Letter('c'), true) => {
                 if let Some(s) = t
@@ -2882,6 +2885,7 @@ impl ReaderWindow {
             t.view.find_start(&q, case, word);
         }
         self.search_status();
+        self.ask_veiled37();
     }
 
     /// Status of the search box's query: the pages read while nothing is found yet, or that
@@ -2908,8 +2912,13 @@ impl ReaderWindow {
         if !t.view.searching() {
             return false;
         }
+        let none = t.view.current_hit().is_none();
         t.view.search_step(std::time::Duration::from_millis(60));
+        let first = none && t.view.current_hit().is_some();
         self.search_status();
+        if first {
+            self.ask_veiled37();
+        }
         true
     }
 

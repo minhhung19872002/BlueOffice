@@ -139,7 +139,7 @@ fn alone(doc: &Document, o: &Object, id: ObjectId) -> bool {
 }
 
 impl PdfDocument {
-    fn layer_id(&self, group: usize) -> Result<ObjectId, String> {
+    pub(crate) fn layer_id(&self, group: usize) -> Result<ObjectId, String> {
         let id = self.layer_groups().get(group).copied();
         id.ok_or_else(|| "no such layer".into())
     }
@@ -242,7 +242,7 @@ impl PdfDocument {
     }
 
     /// The document's layer data after `f`, written into the catalog in one piece.
-    fn edit_layers(&mut self, f: impl FnOnce(&mut Dictionary)) -> Result<(), String> {
+    pub(crate) fn edit_layers(&mut self, f: impl FnOnce(&mut Dictionary)) -> Result<(), String> {
         let root = self.catalog_root()?;
         let mut props = (self.oc_properties()).map_or_else(Dictionary::new, |p| {
             match inlined(&self.doc, &Object::Dictionary(p.clone()), DEPTH) {

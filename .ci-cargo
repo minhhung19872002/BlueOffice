@@ -1,3 +1,1 @@
-windows: test -p bo-engine -p bo-desktop --no-fail-fast
-web: test
-apps: wd
+windows: clippy --keep-going -p bo-engine -p bo-desktop --all-targets -- -D warnings

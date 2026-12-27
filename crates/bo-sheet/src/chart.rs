@@ -5279,7 +5279,12 @@ fn ex_entries(
             (if vi { "Tổng" } else { "Total" }, 2),
         ]
         .iter()
-        .map(|(t, i)| ((*t).to_owned(), color(None, *i)))
+        .map(|(t, i)| {
+            // A colour of the series is that of all its bars.
+            let own = p.series.first().filter(|s| s.fill.is_some());
+            let all = own.and_then(|_| ss.first()).map(|s| s.color);
+            ((*t).to_owned(), all.unwrap_or_else(|| color(None, *i)))
+        })
         .collect(),
         ChartKind::Treemap | ChartKind::Sunburst => ss
             .first()

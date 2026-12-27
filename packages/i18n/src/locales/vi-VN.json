@@ -1989,6 +1989,7 @@
       "reference": "Tham chiếu",
       "invalid": "Tham chiếu không hợp lệ"
     },
+    "copiedPart": "Đã chép. Quá nhiều để dán trọn vẹn sang cửa sổ khác: hình lớn, hoặc mọi thứ ngoài văn bản, sẽ không đi theo.",
     "pasteObjectsLeft": "Đã dán các ô, nhưng không chép được một hình hoặc biểu đồ nằm trên chúng.",
     "pasteSpecial": {
       "title": "Dán đặc biệt",

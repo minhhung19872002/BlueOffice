@@ -4200,6 +4200,8 @@ export interface ClipboardContent {
   html?: string;
   /** PNG picture. */
   image?: Uint8Array;
+  /** Cells of another BlueSheet window (`clipData`). */
+  cells?: string;
 }
 
 export interface ClipboardAccess {
@@ -4207,8 +4209,13 @@ export interface ClipboardAccess {
   writeText(text: string): Promise<void>;
   /** Write rich content (HTML + plain-text fallback). */
   writeHtml(html: string, text: string): Promise<void>;
-  /** Write several formats at once (plain text, HTML, a PNG picture). */
-  writeItems?(items: { text: string; html?: string; png?: Uint8Array }): Promise<void>;
+  /** Write several formats at once (plain text, HTML, a PNG picture, cells for BlueSheet). */
+  writeItems?(items: {
+    text: string;
+    html?: string;
+    png?: Uint8Array;
+    cells?: string;
+  }): Promise<void>;
   /** Read text, HTML and a PNG picture (may ask the user for permission). */
   read?(): Promise<ClipboardContent>;
   /** HTML on the clipboard ('' when none or not readable; Paste Special). */

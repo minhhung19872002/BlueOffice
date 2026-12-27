@@ -1989,6 +1989,7 @@
       "reference": "Reference",
       "invalid": "Invalid reference"
     },
+    "copiedPart": "Copied. It is too much to paste whole into another window: large pictures, or everything but the text, stay behind.",
     "pasteObjectsLeft": "The cells were pasted, but a picture or chart over them could not be copied.",
     "pasteSpecial": {
       "title": "Paste special",

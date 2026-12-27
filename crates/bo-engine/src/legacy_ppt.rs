@@ -274,7 +274,7 @@ impl Conv<'_> {
             (of(own) != of(base)).then(|| spacing(of(own)))
         };
         ParaSpec {
-            runs: p.runs.iter().map(|r| self.run(r, &base.run)).collect(),
+            runs: p.runs.iter().map(|r| Self::run(r, &base.run)).collect(),
             level: p.level,
             align: p
                 .align
@@ -293,7 +293,7 @@ impl Conv<'_> {
         }
     }
 
-    fn run(&self, r: &PptRun, base: &PptRun) -> RunSpec {
+    fn run(r: &PptRun, base: &PptRun) -> RunSpec {
         RunSpec {
             text: r.text.clone(),
             bold: r.bold && !base.bold,

@@ -8,6 +8,7 @@ type Translate = (key: string) => string;
 
 /** Codes with a sentence of their own (`engineErrors.<code>`). */
 const CODES = [
+  'cutNotCopied',
   'noSelection',
   'noSlide',
   'noText',

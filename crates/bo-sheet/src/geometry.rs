@@ -878,14 +878,13 @@ mod tests {
     fn rows_have_whole_pixels_of_the_screen() {
         use bo_model::sheet::RowInfo;
         let mut fonts = FontManager::new();
-        let styles = |name: &str, size: f64| {
-            let mut s = Stylesheet::default();
-            s.fonts = vec![bo_model::sheet::Font {
+        let styles = |name: &str, size: f64| Stylesheet {
+            fonts: vec![bo_model::sheet::Font {
                 name: Some(name.into()),
                 size: Some(size),
                 ..Default::default()
-            }];
-            s
+            }],
+            ..Default::default()
         };
         let dpi = |d: f64| d / 72.0;
         let mut ws = Worksheet::default();

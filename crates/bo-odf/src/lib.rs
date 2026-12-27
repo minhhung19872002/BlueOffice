@@ -20,6 +20,7 @@ mod group;
 mod numfmt;
 mod odp;
 mod odp_anim;
+mod odp_geom;
 mod odp_shapes;
 mod odp_write;
 mod ods;
@@ -44,9 +45,10 @@ pub use formula::{from_openformula, to_openformula};
 pub use odp::{read_odp, write_odp, Presentation, Slide, TextFrame};
 pub use odp_anim::{OdpAnim, OdpAnimClass};
 pub use odp_shapes::{
-    read_odp_deck, OdpAutofit, OdpCell, OdpDash, OdpDeck, OdpGradient, OdpHatch, OdpMarker,
-    OdpMedia, OdpOriginalTransition, OdpParagraph, OdpPath, OdpRow, OdpRun, OdpSeg, OdpShadow,
-    OdpShape, OdpSlide, OdpTable, OdpTransition, Paint,
+    read_odp_deck, OdpAutofit, OdpBackground, OdpCell, OdpDash, OdpDeck, OdpField, OdpFillPicture,
+    OdpGradient, OdpHatch, OdpLevel, OdpMarker, OdpMaster, OdpMedia, OdpOriginalTransition,
+    OdpParagraph, OdpPath, OdpRow, OdpRun, OdpSeg, OdpShadow, OdpShape, OdpSlide, OdpSpacing,
+    OdpTable, OdpTransition, Paint,
 };
 pub use odp_write::write_odp_deck;
 pub use ods::{
@@ -54,7 +56,7 @@ pub use ods::{
     FilterCondition, MergedRange, NamedExpression, NumberStyle, Protection, RowRange, Sheet,
     SheetImage, SpreadsheetDoc, StyleMap, TextSpan, TextStyle,
 };
-pub use ods_chart::{OdsChartSeries, SheetChart};
+pub use ods_chart::{OdpChart, OdsChartSeries, SheetChart};
 pub use ods_cond::{CondBar, CondEntry, CondFormat, CondRule};
 pub use ods_extra::{CellFill, SparklineGroup, ThreadComment, SPARKLINE_COLORS, SPARKLINE_FLAGS};
 pub use ods_page::{HfPart, HfRegions, HfSet, Margins, PageSetup};

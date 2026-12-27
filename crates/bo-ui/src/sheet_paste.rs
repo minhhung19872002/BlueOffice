@@ -231,6 +231,8 @@ impl SheetWindow {
                         "transpose": transpose, "skipBlanks": f.on("skipBlanks"),
                         "noBorders": pick.0 == "pNoBorders",
                         "mergeRules": pick.0 == "pMergeCf", "range": range,
+                        // Pictures and charts come with a plain paste only.
+                        "cellsOnly": true,
                     }));
                 }
                 if matches!(pick.0, "pFormulasNum" | "pValuesNum") {

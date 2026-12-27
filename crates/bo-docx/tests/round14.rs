@@ -371,7 +371,7 @@ fn edited_body(body: &str, edit: impl FnOnce(&mut Document)) -> String {
 /// edited table had all of it inside w:trPr.
 #[test]
 fn row_exceptions_and_bookmarks_stay_outside_the_row_properties() {
-    let table = r#"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tblPrEx><w:jc w:val="center"/></w:tblPrEx><w:trPr><w:gridAfter w:val="1"/></w:trPr><w:bookmarkStart w:id="7" w:name="b"/><w:tc><w:p><w:r><w:t>a</w:t></w:r></w:p></w:tc><w:bookmarkEnd w:id="7"/></w:tr></w:tbl>"#;
+    let table = r#"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tblPrEx><w:jc w:val="center"/></w:tblPrEx><w:trPr><w:gridAfter w:val="1"/></w:trPr><w:bookmarkStart w:id="7" w:name="b"/><w:tc><w:p><w:r><w:t>a</w:t></w:r></w:p></w:tc><w:bookmarkEnd w:id="7"/></w:tr></w:tbl>"#;
     let xml = edited_body(table, |doc| {
         let Block::Table(t) = &mut doc.sections[0].blocks[0] else {
             panic!("not a table");

@@ -3956,13 +3956,15 @@ pub(crate) fn shape_run(
         }
         fonts.shape_features(face, text, kern, &all)
     };
-    if (st.scale_x - 1.0).abs() < 1e-6 {
+    let stand_in = if face == st.face { st.stand_in } else { 1.0 };
+    let scale = st.scale_x * stand_in;
+    if (scale - 1.0).abs() < 1e-6 {
         return g;
     }
     g.iter()
         .map(|g| ShapedGlyph {
-            x_advance: (g.x_advance as f32 * st.scale_x).round() as i32,
-            x_offset: (g.x_offset as f32 * st.scale_x).round() as i32,
+            x_advance: (g.x_advance as f32 * scale).round() as i32,
+            x_offset: (g.x_offset as f32 * scale).round() as i32,
             ..*g
         })
         .collect()

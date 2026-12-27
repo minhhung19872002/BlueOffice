@@ -2513,7 +2513,6 @@ mod tests {
             track: 0.0,
             kern: false,
             stacked: false,
-            whole: false,
         };
         (fm, st)
     }

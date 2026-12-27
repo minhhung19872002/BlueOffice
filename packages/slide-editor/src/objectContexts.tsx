@@ -53,6 +53,7 @@ export function slideObjectTabs(t: T, item: Item, contexts: readonly RibbonConte
             id: 'equationEdit',
             label: t('slideEditor.groupEdit'),
             items: [
+              item('equation.edit', t('equation.editTitle'), <Pencil size={18} />),
               item('edit.duplicate', t('slideEditor.duplicate'), <Copy size={16} />, sm),
               item('edit.delete', t('slideEditor.delete'), <Trash size={16} />, sm),
             ],

@@ -40,6 +40,13 @@ export type SlideStyleCommand =
       colors?: SlideSmartArtColors;
       style?: SlideSmartArtStyle;
     }
+  /** The selected pictures as a SmartArt in their place, an entry for each. */
+  | {
+      cmd: 'picturesToSmartArt';
+      layout: SlideSmartArtLayout;
+      colors?: SlideSmartArtColors;
+      style?: SlideSmartArtStyle;
+    }
   /** The typefaces of the deck → `fontsUsed` (nothing changes). */
   | { cmd: 'fontsUsed' }
   /** One typeface for another in the whole deck. */

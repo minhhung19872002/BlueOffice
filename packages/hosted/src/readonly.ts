@@ -146,6 +146,7 @@ export const SLIDE_READ_COMMANDS: ReadonlySet<string> = new Set([
   'chartGallery',
   'chartPreview',
   'chartSource',
+  'equation',
   // Diagram layout thumbnails and the node under a point (CORE-SMART-004).
   'smartArtPreviews',
   'smartArtNodeAt',

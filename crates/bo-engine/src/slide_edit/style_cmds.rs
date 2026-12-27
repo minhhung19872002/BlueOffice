@@ -8,7 +8,7 @@
 //! - `insertWordArt` / `wordArtStyle`: text with a ready-made fill, outline and shadow
 //!   (§21.1.2.3.9 rPr);
 //! - `styleGallery`: what the galleries show, in the colours of the slide's theme;
-//! - `resetSlide` ([`super::reset`]) and `textToSmartArt` ([`super::to_smartart`]).
+//! - `resetSlide` ([`super::reset`]) and `textToSmartArt` / `picturesToSmartArt` ([`super::to_smartart`]).
 //!
 //! Which styles are offered, and their values, are BlueOffice's own choices. Each command is
 //! one undoable step.
@@ -79,6 +79,17 @@ pub enum StyleCommand {
     /// The selected shape's text as a SmartArt in its place.
     TextToSmartArt {
         /// SmartArt layout name.
+        layout: String,
+        /// Colours of the diagram.
+        #[serde(default)]
+        colors: Option<String>,
+        /// Look of the diagram.
+        #[serde(default)]
+        style: Option<String>,
+    },
+    /// The selected pictures as a SmartArt in their place, an entry for each.
+    PicturesToSmartArt {
+        /// SmartArt layout name (one that shows pictures).
         layout: String,
         /// Colours of the diagram.
         #[serde(default)]
@@ -197,6 +208,7 @@ pub const COMMANDS: &[&str] = &[
     "wordArtStyle",
     "resetSlide",
     "textToSmartArt",
+    "picturesToSmartArt",
     "fontsUsed",
     "replaceFont",
     "shapeFormat",
@@ -1044,6 +1056,7 @@ impl Engine {
                 | StyleCommand::SetBackgroundPaint { .. }
                 | StyleCommand::ResetSlide { .. }
                 | StyleCommand::TextToSmartArt { .. }
+                | StyleCommand::PicturesToSmartArt { .. }
                     if ed.in_page_master_view() =>
                 {
                     out.error = Some("masterView".into());
@@ -1074,7 +1087,9 @@ impl Engine {
                 StyleCommand::WordArtStyle { style } => {
                     ed.mutate(pres, &mut out, |tx, sel| cmd_word_art(tx, sel, style));
                 }
-                StyleCommand::ResetSlide { .. } | StyleCommand::TextToSmartArt { .. }
+                StyleCommand::ResetSlide { .. }
+                | StyleCommand::TextToSmartArt { .. }
+                | StyleCommand::PicturesToSmartArt { .. }
                     if any_view =>
                 {
                     out.error = Some("masterView".into());
@@ -1092,6 +1107,20 @@ impl Engine {
                 } => {
                     ed.mutate(pres, &mut out, |tx, sel| {
                         super::to_smartart::cmd_text_to_smartart(
+                            tx,
+                            sel,
+                            &layout,
+                            (colors.as_deref(), style.as_deref()),
+                        )
+                    });
+                }
+                StyleCommand::PicturesToSmartArt {
+                    layout,
+                    colors,
+                    style,
+                } => {
+                    ed.mutate(pres, &mut out, |tx, sel| {
+                        super::to_smartart::cmd_pictures_to_smartart(
                             tx,
                             sel,
                             &layout,

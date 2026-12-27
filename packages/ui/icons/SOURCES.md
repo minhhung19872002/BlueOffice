@@ -709,10 +709,16 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `slide.italic` | Bluestar — tự vẽ (`custom.tsx` ColorSlideItalic) |
 | `slide.layout` | Bluestar — tự vẽ (`custom.tsx` ColorSlideLayout) |
 | `slide.macros` | Bluestar — tự vẽ (`custom.tsx` ColorSlideMacros) |
+| `slide.masterClose` | Bluestar — tự vẽ (`custom.tsx` ColorSlideMasterClose) |
+| `slide.masterDelete` | Bluestar — tự vẽ (`custom.tsx` ColorSlideMasterDelete) |
+| `slide.masterPreserve` | Bluestar — tự vẽ (`custom.tsx` ColorSlideMasterPreserve) |
+| `slide.masterRename` | Bluestar — tự vẽ (`custom.tsx` ColorSlideMasterRename) |
 | `slide.monitor` | Bluestar — tự vẽ (`custom.tsx` ColorSlideMonitor) |
 | `slide.moveDown` | Lucide (ISC) `ArrowDown` |
 | `slide.moveUp` | Lucide (ISC) `ArrowUp` |
 | `slide.new` | Bluestar — tự vẽ (`custom.tsx` ColorSlideNew) |
+| `slide.newLayout` | Bluestar — tự vẽ (`custom.tsx` ColorSlideNewLayout) |
+| `slide.newMaster` | Bluestar — tự vẽ (`custom.tsx` ColorSlideNewMaster) |
 | `slide.notes` | Bluestar — tự vẽ (`custom.tsx` ColorSlideNotes) |
 | `slide.number` | Bluestar — tự vẽ (`custom.tsx` ColorSlideNumber) |
 | `slide.object` | Bluestar — tự vẽ (`custom.tsx` ColorSlideObject) |
@@ -723,6 +729,14 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `slide.paste.text` | Bluestar — tự vẽ (`custom.tsx` ColorSlidePasteText) |
 | `slide.paste.theme` | Bluestar — tự vẽ (`custom.tsx` ColorSlidePasteTheme) |
 | `slide.path` | Bluestar — tự vẽ (`custom.tsx` ColorSlidePath) |
+| `slide.ph.chart` | Bluestar — tự vẽ (`custom.tsx` ColorSlidePlaceholderChart) |
+| `slide.ph.content` | Bluestar — tự vẽ (`custom.tsx` ColorSlidePlaceholderContent) |
+| `slide.ph.diagram` | Bluestar — tự vẽ (`custom.tsx` ColorSlidePlaceholderDiagram) |
+| `slide.ph.media` | Bluestar — tự vẽ (`custom.tsx` ColorSlidePlaceholderMedia) |
+| `slide.ph.onlineImage` | Bluestar — tự vẽ (`custom.tsx` ColorSlidePlaceholderOnlineImage) |
+| `slide.ph.picture` | Bluestar — tự vẽ (`custom.tsx` ColorSlidePlaceholderPicture) |
+| `slide.ph.table` | Bluestar — tự vẽ (`custom.tsx` ColorSlidePlaceholderTable) |
+| `slide.ph.text` | Bluestar — tự vẽ (`custom.tsx` ColorSlidePlaceholderText) |
 | `slide.quickStyles` | Bluestar — tự vẽ (`custom.tsx` ColorSlideQuickStyles) |
 | `slide.readAloud` | Bluestar — tự vẽ (`custom.tsx` ColorSlideReadAloud) |
 | `slide.reset` | Bluestar — tự vẽ (`custom.tsx` ColorSlideReset) |

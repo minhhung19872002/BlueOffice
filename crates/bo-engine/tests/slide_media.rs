@@ -381,6 +381,17 @@ fn captions_are_inserted_and_removed() {
     run(&mut e, r#"{"cmd":"undo"}"#);
     assert_eq!(playback(&mut e).captions.len(), 2);
     assert!(e.media("/ppt/media/track1.vtt").is_some());
+    // All of them at once, one step.
+    ok(&mut e, r#"{"cmd":"mediaCaptionRemove"}"#);
+    assert!(playback(&mut e).captions.is_empty());
+    assert_eq!(
+        run(&mut e, r#"{"cmd":"mediaCaptionRemove"}"#)
+            .error
+            .as_deref(),
+        Some("noCaptions")
+    );
+    run(&mut e, r#"{"cmd":"undo"}"#);
+    assert_eq!(playback(&mut e).captions.len(), 2);
 }
 
 fn child<'a>(el: &'a XmlElement, name: &str) -> &'a XmlElement {

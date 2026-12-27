@@ -343,7 +343,30 @@ export function Gallery({
 /** "Aa" in the theme's fonts over a strip of its colours. */
 function ThemeTile({ choice, name }: { choice: SlideDesignChoice; name: string }) {
   return (
-    <span className={styles.theme}>
+    <span
+      className={styles.theme}
+      style={
+        choice.background && {
+          background: `linear-gradient(#${choice.background[0]}, #${choice.background[1]})`,
+        }
+      }
+    >
+      <span className={styles.themeDecor} aria-hidden="true">
+        {choice.decor?.map(({ rect: [x, y, w, h], ...d }, i) => (
+          <span
+            key={i}
+            style={{
+              left: `${x}%`,
+              top: `${y}%`,
+              width: `${w}%`,
+              height: `${h}%`,
+              borderRadius: d.round ? '50%' : undefined,
+              background: d.to ? `linear-gradient(90deg, #${d.color}, #${d.to})` : `#${d.color}`,
+              opacity: d.opacity / 100,
+            }}
+          />
+        ))}
+      </span>
       <span
         className={styles.themeAa}
         style={choice.fonts ? { fontFamily: choice.fonts[0] } : undefined}
@@ -1063,7 +1086,7 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
             menuContent: (close) => (
               <ToDiagramPanel
                 t={t}
-                items={new Map(diagrams.map((i) => [i.id, i]))}
+                items={new Map(diagrams.map((i) => [i.id.split('.').at(-1) ?? '', i]))}
                 load={c.diagrams ?? (() => Promise.resolve([]))}
                 close={close}
               />
@@ -1245,6 +1268,8 @@ export function insertTab(
   zoomItems: RibbonItem[],
   /** What the platform can capture and record. */
   host: { capture?: boolean; record?: boolean; microphone?: boolean } = {},
+  /** Equation ▾. */
+  equation?: RibbonItem,
 ): RibbonTab {
   const { t, item } = c;
   const { split, drop } = kit(c);
@@ -1321,7 +1346,10 @@ export function insertTab(
       {
         id: 'symbols',
         label: t('ribbon.groups.symbols'),
-        items: [item('insert.symbol', t('commands.insert.symbol'), null)],
+        items: [
+          ...(equation ? [equation] : []),
+          item('insert.symbol', t('commands.insert.symbol'), null),
+        ],
       },
       {
         id: 'media',

@@ -20,6 +20,7 @@
 use super::build;
 use super::font_scale;
 use super::geom::{Rect, EMU_PT};
+use super::master_elements::MasterElements;
 use super::ops::{PresFields, SlideOp, Tx};
 use super::{next_shape_id, refuse, EditError, Outcome, SizeFit, SlideEditor, SlideSel, Txn, R};
 use crate::{Engine, EngineError};
@@ -560,6 +561,12 @@ pub enum MasterCommand {
         #[serde(default)]
         footers: Option<bool>,
     },
+    /// The placeholders of the current master ([`super::master_elements`]).
+    MasterElements {
+        /// Those it has after the command.
+        #[serde(flatten)]
+        want: MasterElements,
+    },
     /// Hide the master's graphics behind the current layout or slide (§19.3.1.39 /
     /// §19.3.1.38 `showMasterSp`).
     HideBackgroundGraphics {
@@ -782,6 +789,7 @@ pub const COMMANDS: &[&str] = &[
     "preserveMaster",
     "insertPlaceholder",
     "layoutElements",
+    "masterElements",
     "hideBackgroundGraphics",
     "setBackground",
     "setBackgroundFill",
@@ -802,10 +810,10 @@ pub(super) struct Ctx {
 }
 
 /// Masters, layouts and themes edited as a whole (view structure commands).
-struct Real {
-    layouts: Vec<bo_model::slide::SlideLayout>,
-    masters: Vec<SlideMaster>,
-    themes: Vec<Theme>,
+pub(super) struct Real {
+    pub(super) layouts: Vec<bo_model::slide::SlideLayout>,
+    pub(super) masters: Vec<SlideMaster>,
+    pub(super) themes: Vec<Theme>,
 }
 
 fn current_target(pres: &Presentation, sel: &SlideSel) -> Option<Target> {
@@ -814,7 +822,7 @@ fn current_target(pres: &Presentation, sel: &SlideSel) -> Option<Target> {
 
 /// Rebuild masters / layouts / themes through `f` and the view slides after
 /// them; `f` returns the target to select.
-fn restructure(
+pub(super) fn restructure(
     tx: &mut Tx<'_>,
     sel: &mut SlideSel,
     f: impl FnOnce(&mut Real, Option<Target>, &Presentation) -> R<Option<Target>>,
@@ -1069,6 +1077,10 @@ fn run(tx: &mut Tx<'_>, sel: &mut SlideSel, ctx: &Ctx, cmd: MasterCommand) -> R<
             need_view(ctx)?;
             layout_elements(tx, sel, title, footers)
         }
+        MasterCommand::MasterElements { want } => {
+            need_view(ctx)?;
+            super::master_elements::set(tx, sel, want)
+        }
         MasterCommand::HideBackgroundGraphics { hide } => hide_graphics(tx, sel, ctx, hide),
         MasterCommand::SetBackground { color, all } => {
             set_background(tx, sel, ctx, color.as_deref(), all)
@@ -1147,6 +1159,7 @@ fn run(tx: &mut Tx<'_>, sel: &mut SlideSel, ctx: &Ctx, cmd: MasterCommand) -> R<
             add_master(tx, sel, &name)
         }
         MasterCommand::ApplyTheme { builtin, file, all } => {
+            let look = builtin.clone();
             let theme = match (builtin, file) {
                 (Some(id), _) => builtin_theme(&id)
                     .ok_or(EditError::Refused("noTheme"))?
@@ -1157,7 +1170,9 @@ fn run(tx: &mut Tx<'_>, sel: &mut SlideSel, ctx: &Ctx, cmd: MasterCommand) -> R<
                 (None, None) => return refuse("noTheme"),
             };
             let m = current_master(tx.pres, sel, ctx.view).ok_or(EditError::Refused("noMaster"))?;
-            super::theme_media::apply(tx, theme, m, all, ctx.view)
+            let own = theme.has_background();
+            super::theme_media::apply(tx, theme, m, all, ctx.view)?;
+            super::theme_look::put(tx, look.as_deref(), m, all, ctx.view, own)
         }
         MasterCommand::ThemeVariant {
             colors,
@@ -1262,7 +1277,7 @@ fn default_ns() -> Vec<(String, String)> {
 }
 
 /// Placeholder kinds of a shape tree, normalised (`title` covers `ctrTitle`).
-fn has_ph(nodes: &[ShapeNode], kinds: &[&str]) -> bool {
+pub(super) fn has_ph(nodes: &[ShapeNode], kinds: &[&str]) -> bool {
     nodes.iter().any(|n| {
         n.nv()
             .and_then(|nv| nv.placeholder.as_ref())
@@ -1270,7 +1285,7 @@ fn has_ph(nodes: &[ShapeNode], kinds: &[&str]) -> bool {
     })
 }
 
-fn max_id(nodes: &[ShapeNode]) -> u32 {
+pub(super) fn max_id(nodes: &[ShapeNode]) -> u32 {
     let mut max = 1;
     bo_pptx::visit(nodes, &mut |n| {
         if let Some(nv) = n.nv() {
@@ -2339,6 +2354,8 @@ fn grounds(theme: Option<&Theme>) -> Vec<Choice> {
                 .map(|s| of(s))
                 .collect(),
             fonts: None,
+            background: None,
+            decor: Vec::new(),
         })
         .collect()
 }
@@ -2444,7 +2461,7 @@ pub const FONT_SETS: &[FontSet] = &[
     },
 ];
 
-/// A BlueOffice theme: a colour and a font scheme.
+/// A BlueOffice theme: a colour and a font scheme; `theme_look` has its background and shapes.
 pub struct ThemeDef {
     /// Stable id.
     pub id: &'static str,
@@ -2558,6 +2575,12 @@ pub struct Choice {
     pub colors: Vec<String>,
     /// Heading / body typefaces (font schemes and themes).
     pub fonts: Option<[&'static str; 2]>,
+    /// Background of a theme's slides, from top to bottom (`RRGGBB`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub background: Option<[String; 2]>,
+    /// Shapes on a theme's title slide.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub decor: Vec<super::theme_look::DecorOut>,
 }
 
 /// A layout in the Design / Layout menus.
@@ -2638,6 +2661,9 @@ pub struct ViewItem {
     pub title: bool,
     /// Has date / footer / slide number placeholders.
     pub footers: bool,
+    /// The placeholders of a master.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub elements: Option<MasterElements>,
 }
 
 /// The open master view.
@@ -2660,8 +2686,23 @@ fn choices() -> (Vec<Choice>, Vec<Choice>, Vec<Choice>) {
         .map(|t| {
             let c = COLOR_SETS.iter().find(|c| c.id == t.colors);
             let f = FONT_SETS.iter().find(|f| f.id == t.fonts);
+            // The colour map of our masters: bg1 = lt1, tx1 = dk1, bg2 = lt2, tx2 = dk2.
+            let rgb = |slot: &str| {
+                let slot = match slot {
+                    "bg1" => "lt1",
+                    "tx1" => "dk1",
+                    "bg2" => "lt2",
+                    "tx2" => "dk2",
+                    s => s,
+                };
+                let i = SLOTS.iter().position(|s| *s == slot).unwrap_or(0);
+                format!("{:06X}", c.map_or(0, |c| c.c[i]))
+            };
+            let (background, decor) = super::theme_look::preview(t.id, &rgb);
             Choice {
                 id: t.id,
+                background,
+                decor,
                 colors: c.map(preview).unwrap_or_default(),
                 fonts: f.map(|f| [f.major, f.minor]),
             }
@@ -2673,6 +2714,8 @@ fn choices() -> (Vec<Choice>, Vec<Choice>, Vec<Choice>) {
             id: c.id,
             colors: preview(c),
             fonts: None,
+            background: None,
+            decor: Vec::new(),
         })
         .collect();
     let fonts = FONT_SETS
@@ -2681,6 +2724,8 @@ fn choices() -> (Vec<Choice>, Vec<Choice>, Vec<Choice>) {
             id: f.id,
             colors: Vec::new(),
             fonts: Some([f.major, f.minor]),
+            background: None,
+            decor: Vec::new(),
         })
         .collect();
     (themes, colors, fonts)
@@ -2771,6 +2816,7 @@ pub(crate) fn view_out(pres: &Presentation, ed: &SlideEditor) -> Option<MasterVi
                     hide_graphics: false,
                     title: has_ph(&x.data.shapes, &["title", "ctrTitle"]),
                     footers: has_ph(&x.data.shapes, &["dt", "ftr", "sldNum"]),
+                    elements: Some(super::master_elements::of(&x.data.shapes)),
                 }
             }
             Target::Layout(l) => {
@@ -2784,6 +2830,7 @@ pub(crate) fn view_out(pres: &Presentation, ed: &SlideEditor) -> Option<MasterVi
                     hide_graphics: x.show_master_sp == Some(false),
                     title: has_ph(&x.data.shapes, &["title", "ctrTitle"]),
                     footers: has_ph(&x.data.shapes, &["dt", "ftr", "sldNum"]),
+                    elements: None,
                 }
             }
         })

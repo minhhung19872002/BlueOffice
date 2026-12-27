@@ -14,28 +14,12 @@ import {
   type SlideCommand,
   type SlideDesignInfo,
   type SlideEditResult,
+  type SlideMasterElements,
   type SlideMasterItem,
-  type SlidePlaceholderKind,
   type SlideSizeMode,
 } from '@blueoffice/platform';
-import { Dialog, type RibbonTab } from '@blueoffice/ui';
-import { ShapeColorMenu, type PaletteLoader } from './format/ShapeColorMenu';
-import {
-  Copy,
-  FilePlus,
-  Image,
-  LayoutTemplate,
-  PaintBucket,
-  Paintbrush,
-  PanelTop,
-  Pencil,
-  Pin,
-  SquareDashed,
-  Trash,
-  Type,
-  X,
-} from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { Dialog } from '@blueoffice/ui';
+import { useState } from 'react';
 import styles from './masterView.module.css';
 
 /** 1 cm = 360 000 EMU (§20.1.10.16 ST_Coordinate: 914 400 EMU per inch). */
@@ -55,6 +39,8 @@ export interface MasterState {
   /** The current layout has a title / footers. */
   layoutTitle?: boolean;
   layoutFooters?: boolean;
+  /** The placeholders of the current master. */
+  elements?: SlideMasterElements;
 }
 
 /** State fields of the current view slide. */
@@ -71,6 +57,7 @@ export function masterState(edit: SlideEditResult | null): Omit<MasterState, 'ha
       : false,
     layoutTitle: item?.title,
     layoutFooters: item?.footers,
+    elements: item?.elements,
   };
 }
 
@@ -97,6 +84,8 @@ export interface MasterDeps {
   run: (cmd: SlideCommand) => void;
   /** Opens the slide size dialog. */
   openSize: () => void;
+  /** Opens the box with the placeholders of the current master. */
+  openElements: () => void;
   /** Opens the rename dialog for the current master / layout. */
   openRename: () => void;
   /** Lets the user pick a `.thmx` / `.pptx` and returns its bytes. */
@@ -164,7 +153,12 @@ export function registerMasterCommands<S extends MasterState>(
     (s) => normal(s) || onLayout(s),
   );
   simple('design.resetBackground', { cmd: 'setBackground' }, deck);
-  reg.register({ id: 'design.slideSize', isEnabled: normal, run: deps.openSize });
+  reg.register({
+    id: 'master.elements',
+    isEnabled: (s) => inView(s) && s.masterItem === 'master',
+    run: deps.openElements,
+  });
+  reg.register({ id: 'design.slideSize', isEnabled: deck, run: deps.openSize });
   reg.register({
     id: 'design.themeFile',
     isEnabled: deck,
@@ -221,142 +215,6 @@ export function registerDesignChoices<S extends MasterState>(
     );
   }
   return () => off.forEach((f) => f());
-}
-
-type Item = (
-  id: string,
-  label: string,
-  icon: ReactNode,
-  size?: 'large' | 'small',
-  checked?: boolean,
-) => RibbonTab['groups'][number]['items'][number];
-
-const PH_ICONS: Record<SlidePlaceholderKind, ReactNode> = {
-  content: <SquareDashed size={16} />,
-  text: <Type size={16} />,
-  picture: <Image size={16} />,
-  chart: <SquareDashed size={16} />,
-  table: <SquareDashed size={16} />,
-  diagram: <SquareDashed size={16} />,
-  media: <SquareDashed size={16} />,
-  onlineImage: <Image size={16} />,
-};
-
-/** The contextual "Slide master" tab (master view only). */
-export function masterTab(
-  t: (key: string, o?: Record<string, unknown>) => string,
-  item: Item,
-  state: MasterState,
-  run: (cmd: SlideCommand) => void,
-  palette: PaletteLoader = () => Promise.resolve(null),
-): RibbonTab {
-  const sm = 'small' as const;
-  const toggle = (base: string, on: boolean | undefined, label: string, icon: ReactNode) =>
-    item(`${base}.${on ? 'off' : 'on'}`, label, icon, sm, !!on);
-  return {
-    id: 'slideMaster',
-    label: t('slideEditor.master.tab'),
-    groups: [
-      {
-        id: 'masterEdit',
-        label: t('slideEditor.master.groupEdit'),
-        items: [
-          item('master.insertMaster', t('slideEditor.master.insertMaster'), <FilePlus size={18} />),
-          item(
-            'master.insertLayout',
-            t('slideEditor.master.insertLayout'),
-            <LayoutTemplate size={18} />,
-          ),
-          item(
-            'master.duplicateLayout',
-            t('slideEditor.master.duplicateLayout'),
-            <Copy size={16} />,
-            sm,
-          ),
-          item('master.delete', t('slideEditor.master.delete'), <Trash size={16} />, sm),
-          item('master.rename', t('slideEditor.master.rename'), <Pencil size={16} />, sm),
-          toggle(
-            'master.preserve',
-            state.preserved,
-            t('slideEditor.master.preserve'),
-            <Pin size={16} />,
-          ),
-        ],
-      },
-      {
-        id: 'masterLayout',
-        label: t('slideEditor.master.groupLayout'),
-        items: [
-          ...SLIDE_PLACEHOLDER_KINDS.map((k) =>
-            item(`master.placeholder.${k}`, t(`slideEditor.master.ph.${k}`), PH_ICONS[k], sm),
-          ),
-          toggle(
-            'master.title',
-            state.layoutTitle,
-            t('slideEditor.master.title'),
-            <Type size={16} />,
-          ),
-          toggle(
-            'master.footers',
-            state.layoutFooters,
-            t('slideEditor.master.footers'),
-            <PanelTop size={16} />,
-          ),
-        ],
-      },
-      {
-        id: 'masterBackground',
-        label: t('slideEditor.design.groupBackground'),
-        items: [
-          {
-            id: 'master.backgroundColor',
-            label: t('slideEditor.design.background'),
-            onSelect: () => undefined,
-            icon: <Paintbrush size={18} />,
-            size: 'large',
-            menuOnly: true,
-            enabled: item('design.resetBackground', '', null).enabled,
-            menu: [
-              item('design.resetBackground', t('slideEditor.design.resetBackground'), null),
-              item('design.formatBackground', t('slideFormat.formatBackgroundMenu'), null),
-            ],
-            menuContent: (close) => (
-              <ShapeColorMenu
-                load={palette}
-                onPick={(color) => {
-                  close();
-                  if (color) run({ cmd: 'setBackgroundPaint', fill: { kind: 'solid', color } });
-                }}
-              />
-            ),
-          },
-          item(
-            'design.formatBackground',
-            t('slideFormat.formatBackground'),
-            <PaintBucket size={16} />,
-            sm,
-          ),
-          item(
-            'design.resetBackground',
-            t('slideEditor.design.resetBackground'),
-            <Paintbrush size={16} />,
-            sm,
-          ),
-          toggle(
-            'design.hideGraphics',
-            state.hideGraphics,
-            t('slideEditor.design.hideGraphics'),
-            <SquareDashed size={16} />,
-          ),
-        ],
-      },
-      {
-        id: 'masterClose',
-        label: t('slideEditor.master.groupClose'),
-        items: [item('master.close', t('slideEditor.master.close'), <X size={18} />)],
-      },
-    ],
-  };
 }
 
 export interface SlideSizeDialogProps {

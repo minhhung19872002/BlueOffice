@@ -28,6 +28,8 @@ export interface PictureFxValue {
 /** A gallery entry. */
 export interface PicturePreset {
   id: string;
+  /** Its name, where the labels have none for the id. */
+  name?: string;
   /** Adjustments it sets (merged into the current ones, see `mergeFx`). */
   fx: PictureFxValue;
 }
@@ -127,7 +129,7 @@ export const DUOTONES: Record<string, [number, number]> = {
   teal: [0x0f4c4c, 0xd6f0ef],
 };
 
-const RECOLOR_RESET: PictureFxValue = { grayscale: false, bilevel: null, duotone: null };
+export const RECOLOR_RESET: PictureFxValue = { grayscale: false, bilevel: null, duotone: null };
 
 /** Recolour gallery: none, greyscale, black and white, washed out, two-tone. */
 export const RECOLOR_PRESETS: PicturePreset[] = [
@@ -329,7 +331,7 @@ function Gallery({
           >
             {s.presets.map((p) => {
               const src = previews?.[k++];
-              const name = labels.preset(p.id);
+              const name = p.name ?? labels.preset(p.id);
               return (
                 <button
                   key={p.id}
@@ -374,7 +376,11 @@ interface GalleryButtonProps {
 /** The three galleries of Adjust. */
 export type PictureGalleryKind = 'corrections' | 'color' | 'transparency';
 
-function gallerySections(kind: PictureGalleryKind, l: PictureToolsLabels): GallerySection[] {
+function gallerySections(
+  kind: PictureGalleryKind,
+  l: PictureToolsLabels,
+  recolors: PicturePreset[] = RECOLOR_PRESETS,
+): GallerySection[] {
   switch (kind) {
     case 'corrections':
       return [
@@ -385,7 +391,7 @@ function gallerySections(kind: PictureGalleryKind, l: PictureToolsLabels): Galle
       return [
         { title: l.saturation, presets: SATURATION_PRESETS, columns: 7 },
         { title: l.tone, presets: TONE_PRESETS, columns: 7 },
-        { title: l.recolor, presets: RECOLOR_PRESETS, columns: 7 },
+        { title: l.recolor, presets: recolors, columns: 7 },
       ];
     case 'transparency':
       return [{ title: l.transparency, presets: TRANSPARENCY_PRESETS, columns: 6 }];
@@ -397,9 +403,12 @@ export function PictureGalleryPanel({
   kind,
   close,
   onOptions,
+  recolors,
   ...rest
 }: Omit<GalleryButtonProps, 'disabled' | 'icon'> & {
   kind: PictureGalleryKind;
+  /** The recolour rows, instead of those without a theme. */
+  recolors?: PicturePreset[];
   close: () => void;
 }) {
   const testId = `picture-${kind}`;
@@ -407,7 +416,7 @@ export function PictureGalleryPanel({
     <>
       <Gallery
         {...rest}
-        sections={gallerySections(kind, rest.labels)}
+        sections={gallerySections(kind, rest.labels, recolors)}
         testId={`${testId}-grid`}
         close={close}
       />

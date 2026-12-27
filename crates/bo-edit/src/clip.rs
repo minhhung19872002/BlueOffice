@@ -12,9 +12,9 @@
 
 use crate::fields::{mark_of, Mark};
 use crate::para::{self, Atom};
-use crate::row_controls::{drain_rows_keep_controls, renumber};
+use crate::row_controls::{drain_rows_keep_controls, renumber, ControlIds};
 use crate::table::{span, starts};
-use crate::{max_control_id, split_path, EditError, Op, Pos, Result, Selection, Session, Tx};
+use crate::{split_path, EditError, Op, Pos, Result, Selection, Session, Tx};
 use bo_model::index::{blocks_at, body_paragraphs, is_math_xml, para_path};
 use bo_model::{
     Block, ParaProps, Paragraph, RevMark, Row, RunContent, Table, TableWidth, Twips, VMerge,
@@ -538,7 +538,7 @@ impl Session {
     /// `blocks` ready to go into this document: in shape, the controls with ids of their own.
     pub(crate) fn ready_to_paste(&self, mut blocks: Vec<Block>) -> Vec<Block> {
         tidy(&mut blocks);
-        let mut next = max_control_id(&self.doc);
+        let mut next = ControlIds::new(&self.doc, self.id_seed);
         renumber(&mut blocks, &mut next, true);
         blocks
     }

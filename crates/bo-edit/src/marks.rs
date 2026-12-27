@@ -245,7 +245,9 @@ impl Session {
             let id = id.to_owned();
             if let Some(name) = name {
                 let free = taken.insert(name.to_lowercase());
-                last += i64::from(free);
+                if free {
+                    last = self.next_mark_id(last);
+                }
                 new.insert(id.clone(), free.then_some(last));
             }
             let to = new.get(&id).copied().flatten();
@@ -323,6 +325,11 @@ impl Session {
             Ok(sel)
         })?;
         Ok(())
+    }
+
+    /// A bookmark id after `last`, another one than somebody else takes at the same time.
+    fn next_mark_id(&self, last: i64) -> i64 {
+        i32::try_from(last + 1).map_or(1, |n| i64::from(seeded_id(n, self.id_seed)))
     }
 
     /// The bookmark names of the document, for the session of one of its stories.

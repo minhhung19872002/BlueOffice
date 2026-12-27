@@ -542,6 +542,22 @@ fn kept_content_in_a_deleted_run_has_deleted_text() {
     assert!(xml.contains("<w:delText>[S]</w:delText>"), "{xml}");
 }
 
+// The same for the text of a choice whose fallback is a picture.
+#[test]
+fn a_deleted_fallback_picture_has_deleted_text() {
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/corpus/doc/smartart-01-fallback-picture.docx");
+    let mut d = read_docx(&std::fs::read(file).unwrap()).unwrap();
+    for b in &mut d.sections[0].blocks {
+        let Block::Paragraph(p) = b else { continue };
+        for r in &mut p.runs {
+            r.props.del = Some(bo_model::RevMark::default());
+        }
+    }
+    let xml = part(&write_docx(&d).unwrap(), "/word/document.xml");
+    assert!(xml.contains("<w:delText>[SmartArt]</w:delText>"), "{xml}");
+}
+
 // ECMA-376 Part 1, §17.5.2: a plain text, date, list, check box or bound control with an object, a
 // link or a second paragraph is refused; it is written as a rich text control.
 #[test]

@@ -719,10 +719,10 @@ fn load_formulas(
             Loading::Constant(value) => value,
         };
         // In a trusted file the readers of the constant have saved results too.
-        if !matches!(saved, Saved::No) {
-            fw.load_value(si, r, c, value);
-        } else {
+        if matches!(saved, Saved::No) {
             fw.set_value(si, r, c, value);
+        } else {
+            fw.load_value(si, r, c, value);
         }
     }
 }

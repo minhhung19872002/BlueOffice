@@ -7,6 +7,7 @@
 //! PlcfSed, §2.9.252 Sepx).
 
 use crate::bytes::{i16_at, i32_at, slice, u16_at, u32_at, u8_at};
+use crate::doc_fields::is_mark;
 use crate::doc_lost::{self, DocLost};
 use crate::doc_section::sections;
 use crate::doc_table::RowLook;
@@ -15,7 +16,7 @@ use bo_model::{
     Alignment, Color, Document, HalfPoints, LineSpacing, ParaProps, Paragraph, Run, RunContent,
     RunProps, Section, Twips, Underline,
 };
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// Options for [`read_doc_with`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -117,7 +118,12 @@ pub(crate) mod fcl {
     pub const PLCF_BTE_CHPX: usize = 12;
     pub const PLCF_BTE_PAPX: usize = 13;
     pub const STTBF_FFN: usize = 15;
+    pub const PLCF_FLD_MOM: usize = 16;
+    pub const PLCF_FLD_HDR: usize = 17;
+    pub const PLCF_FLD_FTN: usize = 18;
     pub const STTBF_BKMK: usize = 21;
+    pub const PLCF_BKF: usize = 22;
+    pub const PLCF_BKL: usize = 23;
     pub const CLX: usize = 33;
     /// Document settings (§2.7.1 Dop).
     pub const DOP: usize = 31;
@@ -125,6 +131,7 @@ pub(crate) mod fcl {
     pub const PLC_SPA_HDR: usize = 41;
     pub const PLCFEND_REF: usize = 46;
     pub const PLCFEND_TXT: usize = 47;
+    pub const PLCF_FLD_EDN: usize = 48;
     pub const PLF_LST: usize = 73;
     pub const PLF_LFO: usize = 74;
 }
@@ -254,12 +261,14 @@ pub(crate) fn ico_color(ico: u8) -> Option<Color> {
     Some(Color { r, g, b })
 }
 
-/// Character properties being accumulated (plus flags the model lacks).
+/// Character properties being accumulated.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Chp {
     pub props: RunProps,
-    pub vanish: bool,
     pub istd: Option<u16>,
+    /// Where in the Data stream the picture or the data of the character is, and which it is.
+    pub place: Option<u32>,
+    pub data: bool,
 }
 
 /// §2.6.1 toggle operand: 0 off, 1 on, 0x80 = style value, 0x81 = negated style value.
@@ -283,7 +292,10 @@ fn apply_chp(grpprl: &[u8], chp: &mut Chp, style: &RunProps, fonts: &[String]) {
             0x0836 => chp.props.italic = toggle(b0, style.italic).or(chp.props.italic),
             0x0837 | 0x2A53 => chp.props.strike = toggle(b0, style.strike).or(chp.props.strike),
             // sprmCFVanish (hidden text)
-            0x083C => chp.vanish = b0 & 1 != 0 && b0 != 0x80,
+            0x083C => chp.props.hidden = toggle(b0, style.hidden).or(chp.props.hidden),
+            // sprmCPicLocation, sprmCFData
+            0x6A03 => chp.place = u32_at(op, 0).ok(),
+            0x0806 => chp.data = b0 != 0,
             // sprmCKul (§2.9.133 Kul)
             0x2A3E => {
                 chp.props.underline = Some(match b0 {
@@ -953,6 +965,8 @@ pub(crate) struct Reader {
     /// What stands for a character, and what comes before one, by its position.
     pub marks: HashMap<usize, RunContent>,
     pub before: HashMap<usize, Vec<RunContent>>,
+    /// Where locked fields end.
+    pub locked: HashSet<usize>,
 }
 
 impl Reader {
@@ -1000,6 +1014,7 @@ impl Reader {
             main: fib.ccp_text as usize,
             marks: HashMap::new(),
             before: HashMap::new(),
+            locked: HashSet::new(),
         })
     }
 
@@ -1177,10 +1192,17 @@ pub(crate) fn make_paragraph(props: ParaProps, items: &[(Chp, RunContent)]) -> P
     let mut runs: Vec<Run> = Vec::new();
     for (chp, item) in items {
         match runs.last_mut() {
-            Some(last) if last.props == chp.props => match (last.content.last_mut(), item) {
-                (Some(RunContent::Text(prev)), RunContent::Text(t)) => prev.push_str(t),
-                _ => last.content.push(item.clone()),
-            },
+            // The marks of a field have a run each, as fldChar is written.
+            Some(last)
+                if last.props == chp.props
+                    && !is_mark(item)
+                    && !last.content.last().is_some_and(is_mark) =>
+            {
+                match (last.content.last_mut(), item) {
+                    (Some(RunContent::Text(prev)), RunContent::Text(t)) => prev.push_str(t),
+                    _ => last.content.push(item.clone()),
+                }
+            }
             _ => runs.push(Run {
                 props: chp.props.clone(),
                 content: vec![item.clone()],

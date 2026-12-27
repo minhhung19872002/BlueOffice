@@ -11,12 +11,8 @@ pub enum DocLost {
     Pictures,
     /// Shapes, text boxes and pictures beside the text.
     Shapes,
-    /// Fields and hyperlinks (their last value stays, as text).
-    Fields,
     /// Numbering (the numbers stay, as text).
     Numbering,
-    /// Bookmarks.
-    Bookmarks,
     /// Comments.
     Comments,
     /// Tracked changes (both the old and the new text stay).
@@ -29,9 +25,7 @@ impl DocLost {
         match self {
             DocLost::Pictures => "pictures",
             DocLost::Shapes => "shapes",
-            DocLost::Fields => "fields",
             DocLost::Numbering => "numbering",
-            DocLost::Bookmarks => "bookmarks",
             DocLost::Comments => "comments",
             DocLost::TrackedChanges => "trackedChanges",
         }
@@ -54,12 +48,10 @@ pub(crate) fn find(
     };
     // §2.5.5 FibRgLw97: the lengths of the other stories.
     add(fib.ccp.comments > 0, DocLost::Comments);
-    // §2.8.37 PlcfSpa: anchors of shapes; §2.9.? SttbfBkmk: names of bookmarks.
+    // §2.8.37 PlcfSpa: anchors of shapes.
     let len = |i: usize| fib.fc_lcb.get(i).map_or(0, |e| e.1);
     let shapes = [fcl::PLC_SPA_MOM, fcl::PLC_SPA_HDR];
     add(shapes.iter().any(|i| len(*i) > 0), DocLost::Shapes);
-    add(len(fcl::STTBF_BKMK) > 0, DocLost::Bookmarks);
-    add(text.iter().any(|c| c.0 == 0x13), DocLost::Fields);
     let chpx_used = used(chpx, text);
     let papx_used = used(papx, text);
     let has = |runs: &[&PropRun], skip: usize, sprm: &[u16]| {

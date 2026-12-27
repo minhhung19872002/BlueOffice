@@ -2,31 +2,10 @@
 //! stories after it ([MS-DOC] §2.3.1 the parts of a document, §2.4 text).
 
 use crate::doc::{find_run, make_paragraph, Chp, Mark, Reader};
+use crate::doc_fields::Line;
 use crate::doc_table::{self, End, Par};
 use bo_model::{Block, Document, HalfPoints, RunContent, RunProps, Section};
 use std::ops::Range;
-
-/// The paragraph being read.
-#[derive(Default)]
-struct Line {
-    items: Vec<(Chp, RunContent)>,
-    /// The character run read last, by the file offsets it has.
-    run: Option<(Range<u32>, Chp)>,
-}
-
-impl Line {
-    fn push(&mut self, chp: &Chp, item: RunContent) {
-        if let (Some((last, RunContent::Text(have))), RunContent::Text(t)) =
-            (self.items.last_mut(), &item)
-        {
-            if last == chp {
-                have.push_str(t);
-                return;
-            }
-        }
-        self.items.push((chp.clone(), item));
-    }
-}
 
 impl Reader {
     pub(crate) fn document(mut self) -> Document {
@@ -48,6 +27,8 @@ impl Reader {
         if ends.is_empty() {
             ends.push((u32::MAX, Section::default()));
         }
+        self.field_locks();
+        self.bookmarks();
         self.notes(&chars, &mut doc);
         let mut from = 0;
         for (end, section) in ends {
@@ -82,8 +63,7 @@ impl Reader {
     pub(crate) fn story(&mut self, chars: &[(u16, u32)], at: Range<usize>) -> Vec<Block> {
         let mut out = Vec::new();
         let mut from = at.start;
-        // Field nesting: true while inside a field code (before the separator).
-        let mut fields: Vec<bool> = Vec::new();
+        let mut line = Line::default();
         while from < at.end {
             // The properties of a paragraph are those of its mark.
             let end = (chars[from..at.end].iter())
@@ -94,7 +74,7 @@ impl Reader {
                     _ => false,
                 })
                 .map_or(at.end, |k| from + k + 1);
-            out.push(self.paragraph(chars, from..end, end == at.end, &mut fields));
+            out.push(self.paragraph(chars, from..end, end == at.end, &mut line));
             from = end;
         }
         doc_table::blocks(out)
@@ -111,12 +91,12 @@ impl Reader {
         chars: &[(u16, u32)],
         at: Range<usize>,
         last: bool,
-        fields: &mut Vec<bool>,
+        line: &mut Line,
     ) -> Par {
         let (mark, mark_fc) = chars[at.end - 1];
         let marked = matches!(mark, 0x0D | 0x07 | 0x0C);
         let look = self.para_props(mark_fc);
-        let mut line = Line::default();
+        line.run = None;
         if let Some(l) = look.label {
             let chp = Chp {
                 props: l.props,
@@ -135,48 +115,46 @@ impl Reader {
         let mut i = at.start;
         while i < end {
             let (c, fc) = chars[i];
+            let chp = self.chp_at(fc, &look.chp, line);
+            for item in self.before.remove(&i).into_iter().flatten() {
+                line.flush();
+                line.push(&chp, item);
+            }
             let mark = self.marks.get(&i).cloned();
-            let before = self.before.remove(&i);
             i += 1;
+            // A character outside the first plane takes two places.
+            let next = chars.get(i).filter(|_| i < end).map_or(0, |n| n.0);
+            let pair = matches!(c, 0xD800..=0xDBFF) && matches!(next, 0xDC00..=0xDFFF);
+            i += usize::from(pair);
             match c {
                 // §2.8.25 field begin / separator / end
-                0x13 => fields.push(true),
-                0x14 => {
-                    if let Some(f) = fields.last_mut() {
-                        *f = false;
-                    }
-                }
-                0x15 => {
-                    fields.pop();
-                }
-                _ if fields.last().copied().unwrap_or(false) => {}
+                0x13 => line.begin(&chp),
+                0x14 => line.separate(&chp),
+                0x15 => line.end(&chp, self.locked.contains(&(i - 1))),
+                _ if line.in_code() => match content(c, pair.then_some(next)) {
+                    Some(RunContent::Text(t)) => line.code(&t),
+                    Some(RunContent::Tab) => line.code("\t"),
+                    _ if c == 0x01 => line.form(self.form_data(&chp)),
+                    _ => {}
+                },
                 _ => {
-                    let chp = self.chp_at(fc, &look.chp, &mut line);
-                    for item in before.into_iter().flatten() {
-                        line.push(&chp, item);
-                    }
-                    if let Some(item) = mark {
-                        line.push(&chp, item);
-                        continue;
-                    }
-                    // A character outside the first plane takes two places.
-                    let next = chars.get(i).filter(|_| i < end).map_or(0, |n| n.0);
-                    let pair = matches!(c, 0xD800..=0xDBFF) && matches!(next, 0xDC00..=0xDFFF);
-                    i += usize::from(pair);
-                    if chp.vanish {
-                        continue;
-                    }
-                    if let Some(item) = content(c, pair.then_some(next)) {
+                    if let Some(item) = mark.or_else(|| content(c, pair.then_some(next))) {
                         line.push(&chp, item);
                     }
                 }
             }
         }
-        // A page break that ends its paragraph.
-        if mark == 0x0C && !last {
-            let chp = self.chp_at(mark_fc, &look.chp, &mut line);
-            line.push(&chp, RunContent::PageBreak);
+        if marked {
+            // What stands before the mark; a page break that ends its paragraph.
+            let chp = self.chp_at(mark_fc, &look.chp, line);
+            for item in self.before.remove(&end).into_iter().flatten() {
+                line.push(&chp, item);
+            }
+            if mark == 0x0C && !last {
+                line.push(&chp, RunContent::PageBreak);
+            }
         }
+        let items = line.take(last);
         let end = match (look.end, look.row) {
             _ if look.depth == 0 => End::Paragraph,
             (Mark::Row, Some(row)) => End::Row(row),
@@ -186,7 +164,7 @@ impl Reader {
             _ => End::Paragraph,
         };
         Par {
-            para: make_paragraph(look.props, &line.items),
+            para: make_paragraph(look.props, &items),
             depth: look.depth,
             end,
         }

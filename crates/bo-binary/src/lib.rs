@@ -22,6 +22,7 @@ mod bytes;
 #[cfg(test)]
 mod corpus_gen;
 pub mod doc;
+mod doc_fields;
 mod doc_lost;
 mod doc_notes;
 mod doc_section;

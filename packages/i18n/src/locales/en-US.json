@@ -5895,9 +5895,7 @@
       "notes": "notes",
       "macroSheets": "macro sheets",
       "docNotice": "This document has parts BlueDoc cannot show yet: {{parts}}. The original file stays as it is; saving makes a new .docx file without them.",
-      "fields": "fields and links (shown as plain text)",
       "numbering": "automatic numbering (shown as plain text)",
-      "bookmarks": "bookmarks",
       "comments": "comments",
       "trackedChanges": "tracked changes"
     }

@@ -9518,7 +9518,6 @@
     "pageNumbers": "Format Page Numbers",
     "pagesFlattened": "Flattened: {count}",
     "tipOcr": "Text recognition (OCR) is not offered.",
-    "tipScanner": "Scanning is not offered.",
     "pagesField": "Pages",
     "beforePage": "Before page",
     "movePages": "Move Pages",
@@ -22870,6 +22869,15 @@
     "noPasswords": "Passwords are never kept in a policy: they are asked for when it is applied.",
     "needOpen": "Ask for a password to open the document",
     "needOwner": "Restrict the document, with a password to lift the restrictions"
+  },
+  "pdfScan36": {
+    "title": "From Scanner",
+    "count": "Pages scanned: {{n}}",
+    "more": "Scan More Pages",
+    "done": "Done",
+    "name": "Scan",
+    "none": "No scanner was found. Check that it is connected, switched on and set up in Windows.",
+    "unread": "A scanned picture could not be read and was left out."
   },
   "pdfSound36": {
     "title": "Damaged Last Save",

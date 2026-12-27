@@ -546,6 +546,7 @@ pub struct EditorWindow {
     pub(crate) act28: crate::editor_action28::Actions28,
     pub(crate) ask_put29: crate::editor_ask29::Ask29,
     pub(crate) policies36: crate::editor_policies36::Policies36,
+    pub(crate) scan36: crate::editor_scan36::Scan36,
     /// Password Protection permissions: print, copy, change, comment.
     pub(crate) perm8: (bool, bool, bool, bool),
     /// The Format pane shows a comment tool's properties (asked for with `cmt8.props`).
@@ -677,6 +678,7 @@ impl EditorWindow {
             act28: crate::editor_action28::Actions28::default(),
             ask_put29: crate::editor_ask29::Ask29::default(),
             policies36: crate::editor_policies36::Policies36::default(),
+            scan36: crate::editor_scan36::Scan36::default(),
             perm8: (true, true, true, true),
             comment_pane8: false,
             format_open8: false,
@@ -1403,6 +1405,7 @@ impl EditorWindow {
             || self.prot10_command(cmd)
             || self.share11_command(cmd)
             || self.edit10_command(cmd)
+            || self.scan36_command(cmd)
             || self.org9_command(cmd)
             || self.combine9_command(cmd)
             || self.folio29_command(cmd)
@@ -1912,7 +1915,8 @@ impl EditorWindow {
             self.picture_picked(purpose, bytes);
             return;
         }
-        if self.org9_file_picked(purpose, bytes)
+        if self.scan36_picked(purpose, bytes)
+            || self.org9_file_picked(purpose, bytes)
             || self.combine9_file_picked(purpose, &name, bytes)
             || self.pages9_file_picked(purpose, &name, bytes)
         {
@@ -2130,8 +2134,9 @@ impl EditorWindow {
         {
             self.r.on.insert("ed.selectMenu");
         }
-        for id in ["ed.scanner", "ed.ocr"] {
-            self.r.enabled_override.insert(id, false);
+        self.r.enabled_override.insert("ed.ocr", false);
+        for id in ["ed.scanner", "conv.scanner"] {
+            self.r.enabled_override.insert(id, true);
         }
         if self.comb9.is_some() {
             for (id, _) in crate::editor_combine9::ribbon_items() {

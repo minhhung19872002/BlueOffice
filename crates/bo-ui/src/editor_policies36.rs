@@ -21,6 +21,8 @@ pub(crate) enum Dlg36 {
     Name,
     /// What a password policy does.
     Password,
+    /// More pages from the scanner (`editor_scan36`).
+    Scan,
 }
 
 /// What a password policy does.
@@ -601,6 +603,7 @@ impl EditorWindow {
             }
             (Dlg36::Name, "ok") => self.name_ok36(),
             (Dlg36::Password, "ok") => self.plan_ok36(),
+            (Dlg36::Scan, _) => self.scan36_button(id),
             (_, "cancel") => {
                 self.form8.pop();
                 if what != Dlg36::Policies {

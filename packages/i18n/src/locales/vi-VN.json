@@ -9518,7 +9518,6 @@
     "pageNumbers": "Định dạng số trang",
     "pagesFlattened": "Đã làm phẳng: {count}",
     "tipOcr": "Chưa hỗ trợ nhận dạng chữ (OCR).",
-    "tipScanner": "Chưa hỗ trợ quét giấy.",
     "pagesField": "Trang",
     "beforePage": "Trước trang",
     "movePages": "Di chuyển trang",
@@ -22870,6 +22869,15 @@
     "noPasswords": "Mật khẩu không bao giờ được lưu trong chính sách: sẽ hỏi khi áp dụng.",
     "needOpen": "Hỏi mật khẩu khi mở tài liệu",
     "needOwner": "Hạn chế tài liệu, có mật khẩu để gỡ hạn chế"
+  },
+  "pdfScan36": {
+    "title": "Từ máy quét",
+    "count": "Số trang đã quét: {{n}}",
+    "more": "Quét thêm trang",
+    "done": "Xong",
+    "name": "Bản quét",
+    "none": "Không tìm thấy máy quét. Hãy kiểm tra máy đã nối, đã bật và đã cài trong Windows.",
+    "unread": "Có một ảnh quét không đọc được nên đã bỏ qua."
   },
   "pdfSound36": {
     "title": "Lần lưu cuối bị hỏng",

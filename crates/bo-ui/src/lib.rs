@@ -163,6 +163,7 @@ mod editor_round7_tests;
 #[cfg(test)]
 mod editor_round9_tests;
 mod editor_run29;
+mod editor_scan36;
 mod editor_selhi9;
 mod editor_setup20;
 mod editor_shapes11;

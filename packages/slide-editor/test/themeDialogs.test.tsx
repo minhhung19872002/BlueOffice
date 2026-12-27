@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { createI18n, I18nextProvider } from '@blueoffice/i18n';
 import type { SlideCommand, SlideDesignInfo } from '@blueoffice/platform';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -23,14 +24,16 @@ function open(edit: ThemeSetEdit) {
   const run = vi.fn<(cmd: SlideCommand) => void>();
   const onClose = vi.fn();
   render(
-    <ThemeSetDialogs
-      edit={edit}
-      design={design}
-      fonts={['Carlito', 'Tinos']}
-      palette={() => Promise.resolve(null)}
-      run={run}
-      onClose={onClose}
-    />,
+    <I18nextProvider i18n={createI18n('en-US')}>
+      <ThemeSetDialogs
+        edit={edit}
+        design={design}
+        fonts={['Carlito', 'Tinos']}
+        palette={() => Promise.resolve(null)}
+        run={run}
+        onClose={onClose}
+      />
+    </I18nextProvider>,
   );
   return { run, onClose };
 }
@@ -46,7 +49,7 @@ describe('theme colours and fonts of one’s own', () => {
 
   it('saves the colours under a name, on the device and on the theme', () => {
     const { run, onClose } = open({ kind: 'colors' });
-    expect(name().value).toMatch(/1$/);
+    expect(name().value).toBe('Custom 1');
     fireEvent.change(name(), { target: { value: ' House ' } });
     fireEvent.click(screen.getByTestId('theme-set-save'));
     expect(run).toHaveBeenCalledWith({ cmd: 'setThemeParts', colors: scheme, name: 'House' });

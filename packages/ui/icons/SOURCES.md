@@ -626,7 +626,9 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `sheet.pivot.calculatedField` | Bluestar — tự vẽ (`custom.tsx` ColorPivotCalcField) |
 | `sheet.pivot.calculatedItem` | Bluestar — tự vẽ (`custom.tsx` ColorPivotCalcItem) |
 | `sheet.pivot.changeSource` | Bluestar — tự vẽ (`custom.tsx` ColorPivotSource) |
+| `sheet.pivot.collapseField` | Bluestar — tự vẽ (`custom.tsx` ColorPivotCollapse) |
 | `sheet.pivot.delete` | Bluestar — tự vẽ (`custom.tsx` ColorPivotDelete) |
+| `sheet.pivot.expandField` | Bluestar — tự vẽ (`custom.tsx` ColorPivotExpand) |
 | `sheet.pivot.fieldList` | Bluestar — tự vẽ (`custom.tsx` ColorPivotFieldList) |
 | `sheet.pivot.fieldSettings` | Bluestar — tự vẽ (`custom.tsx` ColorPivotField) |
 | `sheet.pivot.grandTotals` | Bluestar — tự vẽ (`custom.tsx` ColorPivotGrandTotals) |
@@ -636,8 +638,6 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `sheet.pivot.refresh` | Bluestar — tự vẽ (`custom.tsx` ColorPivotRefresh) |
 | `sheet.pivot.refreshAll` | Bluestar — tự vẽ (`custom.tsx` ColorPivotRefreshAll) |
 | `sheet.pivot.reportLayout` | Bluestar — tự vẽ (`custom.tsx` ColorPivotLayout) |
-| `sheet.pivot.expandField` | Bluestar — tự vẽ (`custom.tsx` ColorPivotExpand) |
-| `sheet.pivot.collapseField` | Bluestar — tự vẽ (`custom.tsx` ColorPivotCollapse) |
 | `sheet.pivot.showDetails` | Bluestar — tự vẽ (`custom.tsx` ColorPivotDetails) |
 | `sheet.pivot.styles` | Bluestar — tự vẽ (`custom.tsx` ColorPivotStyles) |
 | `sheet.pivot.subtotals` | Bluestar — tự vẽ (`custom.tsx` ColorPivotSubtotals) |
@@ -800,6 +800,11 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `smartart.addAssistant` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSmartAddAssistant) |
 | `smartart.addBefore` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSmartAddBefore) |
 | `smartart.addBelow` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSmartAddBelow) |
+| `smartart.branch` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSmartBranch) |
+| `smartart.branch.both` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSmartBranchBoth) |
+| `smartart.branch.left` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSmartBranchLeft) |
+| `smartart.branch.right` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSmartBranchRight) |
+| `smartart.branch.standard` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSmartBranchStandard) |
 | `smartart.bullet` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSmartBullet) |
 | `smartart.colors` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSmartColors) |
 | `smartart.delete` | Lucide (ISC) `Trash` |

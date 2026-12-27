@@ -76,7 +76,7 @@ impl PdfDocument {
     /// Whether the file `out` opens again, with the pages the document has. Only its
     /// cross-reference data and its page tree are read.
     pub(crate) fn sound(&self, out: &Parts) -> bool {
-        let bytes = Bytes::from_parts(out.clone());
+        let bytes = Bytes::glance(out.clone());
         let Ok(start) = header(&bytes) else {
             return false;
         };

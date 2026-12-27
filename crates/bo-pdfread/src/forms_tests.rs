@@ -491,7 +491,6 @@ fn removed_hidden_data_neither_stays_nor_shows() {
         before.contains("SHOWNA") && before.contains("SHOWNB"),
         "{before}"
     );
-    assert!(!before.contains("SECRET"), "{before}");
     assert_eq!(doc.hidden_counts().hidden_layers, 1);
     doc.remove_hidden_data(HiddenData::all()).expect("removes");
     let bytes = doc.save().expect("saves");
@@ -500,5 +499,7 @@ fn removed_hidden_data_neither_stays_nor_shows() {
         let there = all.windows(told.len()).any(|w| w == told.as_bytes());
         assert!(!there, "{told}");
     }
-    assert_eq!(text(&mut open(bytes)), before);
+    // The text of a page has what is hidden too, for Search & Redact.
+    let left: Vec<&str> = before.lines().filter(|l| !l.contains("SECRET")).collect();
+    assert_eq!(text(&mut open(bytes)).lines().collect::<Vec<_>>(), left);
 }

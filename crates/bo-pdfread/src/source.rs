@@ -13,6 +13,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 pub const LARGE_FILE: u64 = 32 * 1024 * 1024;
 
 const BLOCK: usize = 256 * 1024;
+/// Blocks to look at a few objects of a file: its pages, not its pictures.
+const SMALL_BLOCK: usize = 4 * 1024;
 /// Blocks kept (8 MB).
 const BLOCKS: usize = 32;
 
@@ -37,6 +39,8 @@ pub(crate) enum Bytes {
 pub(crate) struct Pieces {
     source: Box<dyn Source>,
     len: usize,
+    /// Size of the blocks.
+    block: usize,
     /// Blocks read last, the newest at the end.
     blocks: Mutex<VecDeque<(usize, Arc<Vec<u8>>)>>,
     /// Everything, once something needed it.
@@ -224,6 +228,7 @@ impl Bytes {
         Some(Self::Pieces(Arc::new(Pieces {
             len: usize::try_from(source.size()).ok()?,
             source,
+            block: BLOCK,
             blocks: Mutex::default(),
             whole: OnceLock::new(),
             fault: OnceLock::new(),
@@ -233,6 +238,15 @@ impl Bytes {
 
     /// The bytes of a saved document: in memory when they are, otherwise read where they are.
     pub(crate) fn from_parts(parts: Parts) -> Self {
+        Self::of_parts(parts, BLOCK)
+    }
+
+    /// The same for a look at a few small objects, reading little around them.
+    pub(crate) fn glance(parts: Parts) -> Self {
+        Self::of_parts(parts, SMALL_BLOCK)
+    }
+
+    fn of_parts(parts: Parts, block: usize) -> Self {
         match parts.list.as_slice() {
             [] => return Self::from(Vec::new()),
             [(_, Part::Memory(v, r))] if r.len() == v.len() => return Self::Memory(v.clone()),
@@ -241,6 +255,7 @@ impl Bytes {
         Self::Pieces(Arc::new(Pieces {
             len: parts.len,
             source: Box::new(parts.clone()),
+            block,
             blocks: Mutex::default(),
             whole: OnceLock::new(),
             fault: OnceLock::new(),
@@ -350,18 +365,18 @@ impl Pieces {
 
     fn get(&self, r: Range<usize>) -> Result<Vec<u8>, String> {
         // Pictures and the like: no use to keep them here.
-        if r.len() > 2 * BLOCK {
+        if r.len() > 2 * self.block {
             return self.read(r);
         }
         let mut out = Vec::with_capacity(r.len());
         let mut at = r.start;
         while at < r.end {
-            let n = at / BLOCK;
+            let n = at / self.block;
             let b = self.block(n)?;
-            let from = at - n * BLOCK;
-            let to = (r.end - n * BLOCK).min(b.len());
+            let from = at - n * self.block;
+            let to = (r.end - n * self.block).min(b.len());
             out.extend_from_slice(b.get(from..to).unwrap_or_default());
-            at = n * BLOCK + to;
+            at = n * self.block + to;
         }
         Ok(out)
     }
@@ -382,8 +397,8 @@ impl Pieces {
                 }
             }
         }
-        let from = n * BLOCK;
-        let v = Arc::new(self.read(from..(from + BLOCK).min(self.len))?);
+        let from = n * self.block;
+        let v = Arc::new(self.read(from..(from + self.block).min(self.len))?);
         let mut kept = lock();
         if kept.len() >= BLOCKS {
             kept.pop_front();

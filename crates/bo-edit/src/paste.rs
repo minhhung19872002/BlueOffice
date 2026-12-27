@@ -51,6 +51,6 @@ impl Session {
             ParaProps::default(),
             para::rebuild(para::text_atoms(text.trim(), &props)),
         );
-        self.paste_blocks_inner(vec![Block::Paragraph(p)], true)
+        self.paste_blocks_inner(vec![Block::Paragraph(p)], true, false)
     }
 }

@@ -235,6 +235,9 @@ fn tidy_in(blocks: &mut Vec<Block>, depth: usize) {
     let mut kept = atoms.into_iter().zip(keep);
     for b in blocks {
         let Block::Paragraph(p) = b else { continue };
+        p.props.mark_ins = None;
+        p.props.mark_del = None;
+        p.props.change = None;
         if let Some((atoms, keep)) = kept.next() {
             let atoms = atoms.into_iter().zip(keep).filter(|x| x.1).map(|x| x.0);
             p.runs = para::rebuild(atoms.collect());
@@ -559,6 +562,7 @@ pub(crate) fn insert(
     at: Pos,
     mut blocks: Vec<Block>,
     keep_para_props: bool,
+    whole: bool,
 ) -> Result<Selection> {
     let (path, p, mut left) = tx.atoms(at.para)?;
     let i = para::split_at(&mut left, at.offset);
@@ -577,15 +581,13 @@ pub(crate) fn insert(
         num: q.num.or(p.props.num),
         ..p.props.clone()
     };
-    let fresh = left.is_empty() && !keep_para_props;
     if head.is_some() || !left.is_empty() {
         if let Some(h) = head.as_ref().and_then(Block::as_paragraph) {
             let new = tx.mark_new(&left, at.offset, para::flatten(h));
             left.extend(new);
         }
         let mut q = para::with_atoms(&p, left);
-        if let (true, Some(h)) = (fresh, head.as_ref().and_then(Block::as_paragraph)) {
-            // Nothing stands before it: a paragraph as it was copied.
+        if let (false, Some(h)) = (keep_para_props, head.as_ref().and_then(Block::as_paragraph)) {
             q.props = h.props.clone();
         }
         tx.new_mark(&mut q.props);
@@ -602,13 +604,16 @@ pub(crate) fn insert(
     if let Some(t) = tail.as_ref().and_then(Block::as_paragraph) {
         let mut last = tx.mark_new(&[], 0, para::flatten(t));
         caret = para::len(&last);
+        let props = if keep_para_props {
+            own(&t.props)
+        } else if whole && right.is_empty() {
+            t.props.clone()
+        } else {
+            p.props.clone()
+        };
         last.extend(right);
         out.push(Block::Paragraph(Paragraph {
-            props: if keep_para_props {
-                own(&t.props)
-            } else {
-                t.props.clone()
-            },
+            props,
             runs: para::rebuild(last),
             src: None,
         }));

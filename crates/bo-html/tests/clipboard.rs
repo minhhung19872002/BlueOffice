@@ -34,7 +34,9 @@ fn lists_written_as_paragraphs_are_lists() {
         "<p class=MsoNormal><o:p>&nbsp;</o:p></p><!--EndFragment--></body></html>".to_owned(),
     ]
     .concat();
-    let d = read_clipboard(&html, Twips(280));
+    let page = read_clipboard(&html, Twips(280));
+    assert!(page.ends_block);
+    let d = page.doc;
     let p = paras(&d);
     let texts: Vec<String> = p.iter().map(|p| p.plain_text()).collect();
     assert_eq!(texts, ["ba", "con", "bốn", "chấm", "la mã", ""]);
@@ -69,7 +71,8 @@ fn cells_of_a_spreadsheet_are_a_table() {
         <col width=128 style='width:96pt'><col width=64 style='width:48pt'>\
         <tr height=20 style='height:15.0pt'><td height=20 class=xl65 width=128>Tên</td>\
         <td align=right width=64>12</td></tr><!--EndFragment--></table></body></html>";
-    let d = read_clipboard(html, Twips(280));
+    assert!(!read_clipboard("a <b>b</b>", Twips(280)).ends_block);
+    let d = read_clipboard(html, Twips(280)).doc;
     let [Block::Table(t)] = d.sections[0].blocks.as_slice() else {
         panic!("one table and nothing after it")
     };

@@ -536,3 +536,60 @@ fn nothing_selected_is_no_copy() {
     let mut s = session(vec![para("a")]);
     assert_eq!(copy(&mut s, (0, 1), (0, 1)), crate::Clip::default());
 }
+
+/// Paragraph formatting is that of the paragraph's mark, as measured on the reference.
+#[test]
+fn a_paragraph_mark_brings_its_formatting() {
+    use bo_model::Alignment::{Center, Justify, Right};
+    let aligned = |t: &str, a| {
+        let mut b = para(t);
+        if let Block::Paragraph(p) = &mut b {
+            p.props.align = a;
+        }
+        b
+    };
+    let doc = || {
+        session(vec![
+            aligned("aaa", Some(Center)),
+            aligned("bbb", Some(Right)),
+            para("cc"),
+            aligned("XXYY", Some(Justify)),
+            para(""),
+        ])
+    };
+    let look = |s: &Session| -> Vec<(String, Option<bo_model::Alignment>)> {
+        (blocks(s)[3..].iter())
+            .filter_map(Block::as_paragraph)
+            .map(|p| (p.plain_text(), p.props.align))
+            .collect()
+    };
+    let t = |s: &str| s.to_owned();
+    // Part of the last paragraph.
+    let mut s = doc();
+    let clip = copy(&mut s, (0, 0), (1, 2));
+    paste(&mut s, &clip, (3, 2));
+    let want = [
+        (t("XXaaa"), Some(Center)),
+        (t("bbYY"), Some(Justify)),
+        (t(""), None),
+    ];
+    assert_eq!(look(&s), want);
+    // With its mark.
+    let mut s = doc();
+    let clip = copy(&mut s, (0, 0), (2, 0));
+    paste(&mut s, &clip, (3, 2));
+    let want = [
+        (t("XXaaa"), Some(Center)),
+        (t("bbb"), Some(Right)),
+        (t("YY"), Some(Justify)),
+        (t(""), None),
+    ];
+    assert_eq!(look(&s), want);
+    // A whole paragraph is itself in an empty one, and text in other text.
+    let mut s = doc();
+    let clip = copy(&mut s, (0, 0), (0, 3));
+    paste(&mut s, &clip, (4, 0));
+    paste(&mut s, &clip, (3, 2));
+    let want = [(t("XXaaaYY"), Some(Justify)), (t("aaa"), Some(Center))];
+    assert_eq!(look(&s), want);
+}

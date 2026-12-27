@@ -1112,9 +1112,14 @@ impl Session {
 
     /// Paste `blocks`; with `merge` their text takes the destination's formatting and keeps its
     /// emphasis (§17.3.2.1 b, i, u, strike, vertAlign). Tables stay tables.
-    pub(crate) fn paste_as(&mut self, mut blocks: Vec<Block>, merge: bool) -> Result<Selection> {
+    pub(crate) fn paste_as(
+        &mut self,
+        mut blocks: Vec<Block>,
+        merge: bool,
+        whole: bool,
+    ) -> Result<Selection> {
         if !merge {
-            return self.paste_blocks_inner(blocks, false);
+            return self.paste_blocks_inner(blocks, false, whole);
         }
         let dest = self.caret_direct_props();
         let doc = &self.doc;
@@ -1158,7 +1163,7 @@ impl Session {
             };
             *p = Paragraph::new(ParaProps { num, ..base }, para::rebuild(atoms));
         });
-        self.paste_blocks_inner(blocks, true)
+        self.paste_blocks_inner(blocks, true, whole)
     }
 }
 

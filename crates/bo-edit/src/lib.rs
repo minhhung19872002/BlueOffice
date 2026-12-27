@@ -885,6 +885,9 @@ pub struct ClipBlocks {
     /// Comments on all of a range in it, with their replies.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     comments: Vec<bo_model::Comment>,
+    /// The last paragraph was copied from its start to its end.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    whole: bool,
     /// What it needs in another document.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     parcel: Option<Box<parcel::Parcel>>,
@@ -901,6 +904,7 @@ impl ClipBlocks {
         self.footnotes.extend(next.footnotes);
         self.endnotes.extend(next.endnotes);
         self.comments.extend(next.comments);
+        self.whole = next.whole;
         next.blocks
     }
 }
@@ -5049,6 +5053,9 @@ impl Session {
             }
         }
         self.copy_marks(&mut out);
+        let (a, b) = self.selection.ordered();
+        let end = self.para_text(b.para).map_or(0, |t| t.len());
+        out.whole = b.offset == end && end > 0 && (a.para < b.para || a.offset == 0);
         out
     }
 
@@ -5146,7 +5153,7 @@ impl Session {
             && added.styles.is_none()
             && added.numbering.is_none()
         {
-            return self.paste_as(blocks, merge);
+            return self.paste_as(blocks, merge, clip.whole);
         }
         let [foot, end] = maps;
         let before = self.undo.len();
@@ -5168,7 +5175,7 @@ impl Session {
             }
             Ok(sel)
         })?;
-        let res = self.paste_as(blocks, merge);
+        let res = self.paste_as(blocks, merge, clip.whole);
         if res.is_err() {
             if self.undo.len() > before {
                 self.undo();
@@ -5221,13 +5228,18 @@ impl Session {
                 other => other,
             })
             .collect();
-        self.paste_blocks_inner(blocks, true)
+        self.paste_blocks_inner(blocks, true, false)
     }
 
+    /// Paste `blocks` at the selection. Paragraph formatting goes with the paragraph's mark: all
+    /// but the last pasted paragraph bring theirs, the last one joins the paragraph at the caret,
+    /// unless it was copied `whole` and nothing follows it here. With `keep_para_props` all of
+    /// them are formatted as the paragraph at the caret.
     pub(crate) fn paste_blocks_inner(
         &mut self,
         blocks: Vec<Block>,
         keep_para_props: bool,
+        whole: bool,
     ) -> Result<Selection> {
         let blocks = self.ready_to_paste(blocks);
         if !clip::flows(&blocks) {
@@ -5235,7 +5247,7 @@ impl Session {
             return self.edit(|tx, sel| {
                 let (a, b) = sel.ordered();
                 let at = tx.delete_range(a, b)?;
-                clip::insert(tx, at, blocks, keep_para_props)
+                clip::insert(tx, at, blocks, keep_para_props, whole)
             });
         }
         let paras: Vec<Paragraph> = blocks
@@ -5256,7 +5268,21 @@ impl Session {
             let (a, b) = sel.ordered();
             let at = tx.delete_range(a, b)?;
             if paras.len() == 1 {
-                let atoms = para::flatten(&paras[0]);
+                let q = &paras[0];
+                let own = whole && !keep_para_props && q.props != ParaProps::default();
+                if own && tx.track.is_none() {
+                    // In an empty paragraph it is what it was.
+                    let (path, p, atoms) = tx.atoms(at.para)?;
+                    if atoms.is_empty() {
+                        let props = ParaProps {
+                            num: q.props.num.or(p.props.num),
+                            style: q.props.style.clone().or(p.props.style.clone()),
+                            ..q.props.clone()
+                        };
+                        tx.replace_para(&path, Paragraph { props, ..p })?;
+                    }
+                }
+                let atoms = para::flatten(q);
                 return Ok(Selection::caret(tx.insert_atoms(at, atoms)?));
             }
             let (path, p, mut atoms) = tx.atoms(at.para)?;
@@ -5265,12 +5291,10 @@ impl Session {
             let n = paras.len();
             let mut out = Vec::with_capacity(n);
             let mut first = atoms;
-            // Nothing stands before it: a paragraph as it was copied.
-            let fresh = first.is_empty() && !keep_para_props;
             let pasted = tx.mark_new(&first, at.offset, para::flatten(&paras[0]));
             first.extend(pasted);
             let mut first = para::with_atoms(&p, first);
-            if fresh {
+            if !keep_para_props {
                 first.props = paras[0].props.clone();
             }
             tx.new_mark(&mut first.props);
@@ -5291,16 +5315,18 @@ impl Session {
             let last_src = &paras[n - 1];
             let mut last = tx.mark_new(&[], 0, para::flatten(last_src));
             let caret = para::len(&last);
-            last.extend(right);
             let last_props = if keep_para_props {
                 ParaProps {
                     unknown: Vec::new(),
                     num: last_src.props.num.or(p.props.num),
                     ..p.props.clone()
                 }
-            } else {
+            } else if whole && right.is_empty() {
                 last_src.props.clone()
+            } else {
+                p.props.clone()
             };
+            last.extend(right);
             out.push(Block::Paragraph(Paragraph {
                 props: last_props,
                 runs: para::rebuild(last),

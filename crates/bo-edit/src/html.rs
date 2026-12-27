@@ -59,11 +59,29 @@ fn css_of(r: &RunProps) -> String {
 }
 
 /// Serialize blocks as an HTML fragment (effective formatting inlined as CSS).
+/// A page can only end with a whole paragraph: where the content does not, it says so.
 pub fn to_html(doc: &Document, blocks: &[Block]) -> String {
-    let mut out = String::from("<meta charset=\"utf-8\"><div>");
-    write_blocks(doc, blocks, &mut out);
+    let mut out = String::from("<meta charset=\"utf-8\">");
+    if let [Block::Paragraph(p)] = blocks {
+        // Text that joins other text.
+        out.push_str("<span>");
+        write_runs(doc, p, &mut out);
+        out.push_str("</span>");
+        return out;
+    }
+    out.push_str(if is_open(blocks) { OPEN } else { "<div>" });
+    let end = blocks.len() - usize::from(!is_open(blocks) && blocks.len() > 1);
+    write_blocks(doc, &blocks[..end], &mut out);
     out.push_str("</div>");
     out
+}
+
+/// Start of a page of ours whose last paragraph joins the text after it.
+const OPEN: &str = "<div data-bo-open=\"\">";
+
+/// The last block is text that joins what follows.
+fn is_open(blocks: &[Block]) -> bool {
+    !matches!(blocks.last(), Some(Block::Paragraph(p)) if p.runs.is_empty())
 }
 
 fn write_blocks(doc: &Document, blocks: &[Block], out: &mut String) {
@@ -237,6 +255,11 @@ fn write_paragraph(doc: &Document, p: &Paragraph, out: &mut String) {
         _ => "left",
     };
     out.push_str(&format!("<p style=\"margin:0;text-align:{align}\">"));
+    write_runs(doc, p, out);
+    out.push_str("</p>");
+}
+
+fn write_runs(doc: &Document, p: &Paragraph, out: &mut String) {
     for r in &p.runs {
         let eff = effective_run(doc, p, &r.props);
         let (open, close) = match eff.vert_align {
@@ -273,7 +296,6 @@ fn write_paragraph(doc: &Document, p: &Paragraph, out: &mut String) {
             _ => out.push_str(&span),
         }
     }
-    out.push_str("</p>");
 }
 
 // ------------------------------------------------------------------ import
@@ -284,12 +306,22 @@ const GAP: Twips = Twips(280);
 /// HTML from the clipboard as content of another document. Nothing of it is run or fetched:
 /// pictures come only as data of the page itself.
 pub(crate) fn from_html(html: &str) -> Document {
-    bo_html::read_clipboard(html, GAP)
+    let mut page = bo_html::read_clipboard(html, GAP);
+    // The mark of the last paragraph comes along, unless the text goes on.
+    let closed = !html.contains("data-bo-open") && page.ends_block;
+    if let Some(s) = page.doc.sections.first_mut().filter(|_| closed) {
+        if let Some(Block::Paragraph(p)) = s.blocks.last() {
+            if !p.runs.is_empty() {
+                s.blocks.push(Block::Paragraph(Paragraph::default()));
+            }
+        }
+    }
+    page.doc
 }
 
 /// As [`from_html`] for HTML of our own, whose paragraphs have no space between them.
 pub(crate) fn from_own_html(html: &str) -> Document {
-    bo_html::read_clipboard(html, Twips(0))
+    bo_html::read_clipboard(html, Twips(0)).doc
 }
 
 #[cfg(test)]
@@ -363,13 +395,19 @@ mod tests {
                 },
             )],
         );
-        let h = to_html(&doc, &[Block::Paragraph(p)]);
+        // Text alone joins other text, in paragraphs it has their formatting.
+        let b = Block::Paragraph(p);
+        assert!(!to_html(&doc, std::slice::from_ref(&b)).contains("<p"));
+        let empty = Block::Paragraph(Paragraph::default());
+        let h = to_html(&doc, &[b, empty.clone()]);
         assert!(h.contains("text-align:right"));
         assert!(h.contains("font-weight:bold"));
         assert!(h.contains("a&lt;b"));
         // Our own HTML imports back.
         let back = from_html(&h);
-        assert_eq!(back.plain_text(), "a<b");
+        let blocks = &back.sections[0].blocks;
+        assert_eq!(blocks[0].as_paragraph().unwrap().plain_text(), "a<b");
+        assert_eq!(blocks[1..], [empty]);
     }
 
     #[test]

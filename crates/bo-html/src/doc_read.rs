@@ -56,19 +56,28 @@ pub fn read_html_with(bytes: &[u8], opts: &ReadOptions<'_>) -> Document {
         opts.resolver,
         opts.clipboard,
     )
+    .doc
 }
 
 /// Read HTML text.
 pub fn read_html_str(text: &str, resolver: Option<Resolver<'_>>) -> Document {
-    read(text, resolver, None)
+    read(text, resolver, None).doc
 }
 
 /// Read HTML from the clipboard, see [`ReadOptions::clipboard`].
-pub fn read_clipboard(text: &str, gap: Twips) -> Document {
+pub fn read_clipboard(text: &str, gap: Twips) -> Page {
     read(text, None, Some(gap))
 }
 
-fn read(text: &str, resolver: Option<Resolver<'_>>, clipboard: Option<Twips>) -> Document {
+/// Content of the clipboard.
+pub struct Page {
+    /// What it holds.
+    pub doc: Document,
+    /// The last paragraph is an element that ends, not text that may go on.
+    pub ends_block: bool,
+}
+
+fn read(text: &str, resolver: Option<Resolver<'_>>, clipboard: Option<Twips>) -> Page {
     let root = dom::parse(text);
     let mut css = StyleSheet::default();
     let mut notes: HashMap<String, &Element> = HashMap::new();
@@ -135,13 +144,14 @@ fn read(text: &str, resolver: Option<Resolver<'_>>, clipboard: Option<Twips>) ->
     let mut flow = Flow::default();
     let blk = BlockFmt::default();
     ctx.children(body.unwrap_or(&root), &mut flow, &inl, &blk);
+    let ends_block = flow.cur.is_none();
     let mut blocks = flow.finish();
     if clipboard.is_none() {
         end_with_paragraph(&mut blocks);
     }
     let mut doc = ctx.doc;
     doc.sections = vec![Section::new(blocks)];
-    doc
+    Page { doc, ends_block }
 }
 
 /// `Normal`, `Heading1`–`Heading6` and `Hyperlink`.

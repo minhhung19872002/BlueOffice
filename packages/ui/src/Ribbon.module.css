@@ -256,7 +256,12 @@
 }
 /* Names of two or more words: the arrow below, or on the desktop at the end of the second line. */
 .twoLineName {
+  min-width: 48px;
   text-align: center;
+}
+/* A long word (Recommended Charts) widens its button instead of reaching over the next one. */
+.button:has(> .twoLineName) {
+  min-width: min-content;
 }
 .twoLineName .nameArrow {
   display: block;

@@ -2922,7 +2922,8 @@
         "columns": "All columns on one page",
         "rows": "All rows on one page"
       }
-    }
+    },
+    "groupTitle": "{{name}}  –  Group"
   },
   "odfLost": {
     "prompt": "The OpenDocument copy cannot keep everything in this workbook. It will be without:",
@@ -8501,21 +8502,11 @@
     }
   },
   "print": {
-    "title": "Print",
     "print": "Print",
-    "cancel": "Cancel",
     "copies": "Copies",
-    "collate": "Collate copies",
+    "collate": "Order of the copies",
     "reverse": "Last page first",
-    "whatTitle": "What to print",
     "pages": "Pages",
-    "pageChoice": {
-      "all": "All",
-      "current": "Current page",
-      "selection": "Selection",
-      "range": "Custom range"
-    },
-    "range": "Page range",
     "rangeHint": "For example 1-3, 5, 8-",
     "rangeHintDoc": "For example 1-3, 5, 8- or p1s2",
     "rangeError": "The page range cannot be read. Use page numbers, dashes and commas, for example 1-3, 5.",
@@ -8525,9 +8516,8 @@
       "odd": "Odd pages only",
       "even": "Even pages only"
     },
-    "layoutTitle": "On the paper",
     "perSheet": "Pages per sheet",
-    "perSheetN": "{{n}} per sheet",
+    "perSheetN": "Pages per sheet: {{n}}",
     "order": "Order",
     "orders": {
       "across": "Across, then down",
@@ -8550,10 +8540,9 @@
       "blackWhite": "Black and white"
     },
     "frame": "Thin border around each page",
-    "prev": "Previous",
-    "next": "Next",
+    "prev": "Previous page",
+    "next": "Next page",
     "nothing": "Nothing to print",
-    "sheetOf": "Sheet {{sheet}} of {{sheets}} · Copies: {{copies}}",
     "previewLabel": "Print preview",
     "doc": {
       "markup": "Print changes and comments",
@@ -8578,6 +8567,18 @@
       "balloon": {
         "deleted": "Deleted",
         "moved": "Moved"
+      },
+      "pages": {
+        "all": "All pages",
+        "selection": "Selection",
+        "current": "Current page",
+        "range": "Chosen pages"
+      },
+      "pagesDetail": {
+        "all": "The whole document",
+        "selection": "Only what is selected",
+        "current": "Only the page with the cursor",
+        "range": "Type pages or sections below"
       }
     },
     "slide": {
@@ -8590,7 +8591,27 @@
       },
       "perPage": "Slides per page",
       "hidden": "Include hidden slides",
-      "frame": "Frame slides"
+      "frame": "Frame slides",
+      "range": "Slides:",
+      "pages": {
+        "all": "All slides",
+        "selection": "Selected slides",
+        "current": "Current slide",
+        "range": "Chosen slides"
+      },
+      "pagesDetail": {
+        "all": "The whole presentation",
+        "selection": "Only the slides that are selected",
+        "current": "Only the slide shown",
+        "range": "Type slide numbers below"
+      },
+      "layoutsDetail": {
+        "slides": "One slide on each page",
+        "notes": "Each slide with its notes",
+        "outline": "The text of the slides",
+        "handouts": "Several slides on a page"
+      },
+      "headerFooter": "Edit Header & Footer"
     },
     "sheet": {
       "scope": "Print",
@@ -8599,7 +8620,6 @@
         "workbook": "Entire workbook",
         "selection": "Selected cells"
       },
-      "noSelection": "No cells selected: the sheet's print area is printed.",
       "gridlines": "Gridlines",
       "headings": "Row and column headings",
       "tri": {
@@ -8609,9 +8629,60 @@
       },
       "titleRows": "Rows to repeat",
       "titleCols": "Columns to repeat",
-      "ignorePrintArea": "Ignore print area"
+      "ignorePrintArea": "Ignore print area",
+      "scopesDetail": {
+        "active": "Only the sheet that is shown",
+        "workbook": "Every sheet that is not hidden",
+        "selection": "Only the cells that are selected"
+      }
     },
-    "setup": "Page Setup"
+    "settings": "Settings",
+    "collated": "Collated",
+    "grouped": "Uncollated",
+    "more": "More settings",
+    "pagesFrom": "Pages:",
+    "pagesTo": "to",
+    "of": "of {{sheets}}",
+    "go": "Page shown",
+    "whole": "Fit the page in the window",
+    "printer": {
+      "title": "Printer",
+      "default": "Default printer",
+      "offline": "Offline",
+      "system": "Other printer…",
+      "systemDetail": "Choose it in the print window",
+      "asked": "The printer is chosen in the next step.",
+      "properties": "Printer Properties"
+    },
+    "sides": {
+      "title": "Sides of the paper",
+      "one": "One side",
+      "oneDetail": "Leave the back empty",
+      "longEdge": "Both sides",
+      "longEdgeDetail": "Turn the paper over its long edge",
+      "shortEdge": "Both sides, short edge",
+      "shortEdgeDetail": "Turn the paper over its short edge"
+    },
+    "layout": {
+      "orientation": {
+        "portrait": "Portrait orientation",
+        "landscape": "Landscape orientation"
+      },
+      "fitDetail": {
+        "none": "Every sheet at its real size",
+        "sheet": "Shrink the sheet onto one page",
+        "columns": "Shrink until every column fits one page across",
+        "rows": "Shrink until every row fits one page down"
+      },
+      "marginsDetail": "Top {{top}}, bottom {{bottom}}, left {{left}}, right {{right}}",
+      "otherMargins": "Custom margins",
+      "moreMargins": "Other margins…",
+      "morePapers": "Other paper sizes…",
+      "moreScaling": "Other scaling…",
+      "otherScale": "Scaled to {{scale}}%",
+      "otherFit": "Fitted to {{wide}} × {{tall}} pages"
+    },
+    "copiesLabel": "Copies:"
   },
   "objectTools": {
     "insertTitle": "Insert workbook object",
@@ -9937,22 +10008,81 @@
     },
     "info": {
       "properties": "Properties",
-      "manage": "Protect, check and versions"
+      "actions": "Protect, check and versions",
+      "add": "Click to add",
+      "notSaved": "Not saved yet",
+      "never": "Never",
+      "dates": "Related dates",
+      "people": "Related people",
+      "documents": "Related documents",
+      "showAll": "Show all properties",
+      "showFewer": "Show fewer properties",
+      "protect": {
+        "label": {
+          "doc": "Protect document",
+          "sheet": "Protect workbook",
+          "slide": "Protect presentation"
+        },
+        "heading": {
+          "doc": "Protect document",
+          "sheet": "Protect workbook",
+          "slide": "Protect presentation"
+        },
+        "text": "Decide who can open this file and what they can change in it."
+      },
+      "check": {
+        "label": "Check for issues",
+        "heading": {
+          "doc": "Look over the document",
+          "sheet": "Look over the workbook",
+          "slide": "Look over the presentation"
+        },
+        "contains": "Before you publish this file, note that it contains:",
+        "none": "Nothing was found that you might not want to share.",
+        "hardToRead": "Content that is hard to read for people with disabilities",
+        "inspector": "Inspect content",
+        "accessibility": "Check accessibility",
+        "compatibility": "Check compatibility",
+        "about": {
+          "accessibility": "Find what a screen reader cannot read out or people find hard to see.",
+          "compatibility": "Find what other file formats do not keep."
+        }
+      },
+      "manage": {
+        "label": {
+          "doc": "Manage document",
+          "sheet": "Manage workbook",
+          "slide": "Manage presentation"
+        },
+        "heading": {
+          "doc": "Versions of the document",
+          "sheet": "Versions of the workbook",
+          "slide": "Versions of the presentation"
+        },
+        "kept": "Copies that were not saved:",
+        "none": "No unsaved copies are kept.",
+        "open": "Open the copy of “{{name}}”"
+      }
     },
     "props": {
       "title": "Title",
       "subject": "Subject",
       "author": "Author",
-      "keywords": "Keywords",
+      "keywords": "Tags",
       "comments": "Comments",
       "category": "Category",
       "status": "Status",
       "company": "Company",
       "manager": "Manager",
-      "lastModifiedBy": "Last saved by",
+      "lastModifiedBy": "Last modified by",
       "created": "Created",
-      "modified": "Modified",
-      "revision": "Revision"
+      "modified": "Last modified",
+      "revision": "Revision",
+      "lastPrinted": "Last printed",
+      "size": "Size",
+      "pages": "Pages",
+      "words": "Words",
+      "slides": "Slides"
     },
     "saveAs": {
       "types": "Document types",
@@ -10036,12 +10166,22 @@
       "file_print": "Choose pages, copies, printer and preview.",
       "file_exportPdf": "Save a PDF copy with the default settings.",
       "file_savePassword": "Nobody opens the file without the password.",
-      "review_savePassword": "Nobody opens the file without the password."
+      "review_savePassword": "Nobody opens the file without the password.",
+      "review_protectSheet": "Choose what others can change on this sheet.",
+      "review_protectWorkbook": "Sheets cannot be added, moved, renamed or deleted."
     },
     "blank": {
       "doc": "Blank document",
       "sheet": "Blank workbook",
       "slide": "Blank presentation"
+    },
+    "place": {
+      "title": "File location",
+      "copy": "Copy path",
+      "open": "Open file location",
+      "copied": "Path copied",
+      "notCopied": "The path could not be copied.",
+      "notOpened": "The file is not there any more."
     }
   },
   "ai": {
@@ -20116,7 +20256,13 @@
       "arrange": "Arrange",
       "help": "Help",
       "insertShapes": "Insert Shapes",
-      "notes": "Notes"
+      "notes": "Notes",
+      "undo": "Undo",
+      "drawTools": "Drawing Tools",
+      "drawColors": "Ink Color",
+      "drawWidths": "Thickness",
+      "drawConvert": "Convert",
+      "ink": "Ink"
     },
     "cmd": {
       "insert": {
@@ -20151,7 +20297,9 @@
         },
         "pictureOverCells": "Picture over Cells",
         "now": "Current time",
-        "today": "Today's date"
+        "today": "Today's date",
+        "screenshot": "Screenshot",
+        "equation": "Equation"
       },
       "cell": {
         "pictureAltText": "Alt Text",
@@ -20357,7 +20505,9 @@
         "showAllNotes": "Show All Notes",
         "prevNote": "Previous Note",
         "nextNote": "Next Note",
-        "unshareWorkbook": "Unshare Workbook"
+        "unshareWorkbook": "Unshare Workbook",
+        "hideInk": "Hide Ink",
+        "deleteInk": "Delete All Ink on This Sheet"
       },
       "format": {
         "lockCell": "Lock Cell",
@@ -20563,7 +20713,9 @@
         "flip": {
           "vertical": "Flip Vertical",
           "horizontal": "Flip Horizontal"
-        }
+        },
+        "snapGrid": "Snap to Grid",
+        "snapShape": "Snap to Shape"
       },
       "help": {
         "search": "Help",
@@ -20588,6 +20740,24 @@
         "fontColor": "By the text color of the cell",
         "cellColor": "By the color of the cell",
         "cellValue": "By the value of the cell"
+      },
+      "equation": {
+        "edit": "Edit Equation…"
+      },
+      "sheet": {
+        "selectAll": "Select All Sheets",
+        "ungroup": "Ungroup Sheets",
+        "viewCode": "View Code"
+      },
+      "draw": {
+        "select": "Select",
+        "lasso": "Lasso Select",
+        "eraserStroke": "Eraser",
+        "eraserPoint": "Erase points",
+        "pen": "Pen",
+        "highlighter": "Highlighter",
+        "inkToShape": "Ink to Shape",
+        "autoShape": "Convert While Drawing"
       }
     },
     "view": "View",
@@ -25315,5 +25485,11 @@
     "new": "New",
     "current": "Current",
     "sample": "{{what}}: {{name}} ({{code}})"
+  },
+  "sheetDraw": {
+    "layer": "Ink drawing area over the cells",
+    "shape": "Shape",
+    "noInk": "This sheet has no ink.",
+    "nothingInLasso": "No ink is inside the loop."
   }
 }

@@ -22,27 +22,27 @@ pub const MAX_CELLS: usize = 20_000_000;
 
 // [MS-XLSB] §2.3 record types.
 pub(crate) const BRT_ROW_HDR: u32 = 0;
-const BRT_CELL_BLANK: u32 = 1;
+pub(crate) const BRT_CELL_BLANK: u32 = 1;
 const BRT_CELL_RK: u32 = 2;
-const BRT_CELL_ERROR: u32 = 3;
-const BRT_CELL_BOOL: u32 = 4;
-const BRT_CELL_REAL: u32 = 5;
-const BRT_CELL_ST: u32 = 6;
+pub(crate) const BRT_CELL_ERROR: u32 = 3;
+pub(crate) const BRT_CELL_BOOL: u32 = 4;
+pub(crate) const BRT_CELL_REAL: u32 = 5;
+pub(crate) const BRT_CELL_ST: u32 = 6;
 const BRT_CELL_ISST: u32 = 7;
-const BRT_FMLA_STRING: u32 = 8;
-const BRT_FMLA_NUM: u32 = 9;
-const BRT_FMLA_BOOL: u32 = 10;
-const BRT_FMLA_ERROR: u32 = 11;
+pub(crate) const BRT_FMLA_STRING: u32 = 8;
+pub(crate) const BRT_FMLA_NUM: u32 = 9;
+pub(crate) const BRT_FMLA_BOOL: u32 = 10;
+pub(crate) const BRT_FMLA_ERROR: u32 = 11;
 const BRT_SST_ITEM: u32 = 19;
 const BRT_NAME: u32 = 39;
 pub(crate) const BRT_FMT: u32 = 44;
 pub(crate) const BRT_XF: u32 = 47;
 const BRT_WB_PROP: u32 = 153;
-const BRT_BUNDLE_SH: u32 = 156;
+pub(crate) const BRT_BUNDLE_SH: u32 = 156;
 const BRT_EXTERN_SHEET: u32 = 362;
 const BRT_ARR_FMLA: u32 = 426;
 const BRT_SHR_FMLA: u32 = 427;
-const BRT_CELL_R_STRING: u32 = 62;
+pub(crate) const BRT_CELL_R_STRING: u32 = 62;
 const BRT_BOOK_VIEW: u32 = 158;
 const BRT_COMMENT_AUTHOR: u32 = 632;
 const BRT_BEGIN_COMMENT: u32 = 635;
@@ -81,6 +81,29 @@ pub(crate) fn records(b: &[u8]) -> impl Iterator<Item = Rec<'_>> + '_ {
         p += len;
         Some(Rec { typ, data })
     })
+}
+
+/// Encode one BIFF12 record (§2.1.4).
+pub(crate) fn record(typ: u32, data: &[u8]) -> Vec<u8> {
+    let mut v = Vec::with_capacity(data.len() + 6);
+    if typ < 0x80 {
+        v.push(typ as u8);
+    } else {
+        v.push((typ & 0x7F) as u8 | 0x80);
+        v.push((typ >> 7) as u8);
+    }
+    let mut len = data.len();
+    loop {
+        let b = (len & 0x7F) as u8;
+        len >>= 7;
+        if len == 0 {
+            v.push(b);
+            break;
+        }
+        v.push(b | 0x80);
+    }
+    v.extend_from_slice(data);
+    v
 }
 
 /// §2.5.166 XLWideString: cch (4 bytes) + UTF-16 characters. Returns (text, bytes used).
@@ -609,28 +632,7 @@ fn parse_sheet(
 pub(crate) mod tests {
     use super::*;
 
-    /// Encode one BIFF12 record.
-    pub fn brt(typ: u32, data: &[u8]) -> Vec<u8> {
-        let mut v = Vec::new();
-        if typ < 0x80 {
-            v.push(typ as u8);
-        } else {
-            v.push((typ & 0x7F) as u8 | 0x80);
-            v.push((typ >> 7) as u8);
-        }
-        let mut len = data.len();
-        loop {
-            let b = (len & 0x7F) as u8;
-            len >>= 7;
-            if len == 0 {
-                v.push(b);
-                break;
-            }
-            v.push(b | 0x80);
-        }
-        v.extend_from_slice(data);
-        v
-    }
+    pub(crate) use super::record as brt;
 
     pub fn ws(s: &str) -> Vec<u8> {
         let units: Vec<u16> = s.encode_utf16().collect();

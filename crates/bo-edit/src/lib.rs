@@ -1658,6 +1658,11 @@ pub struct Session {
     /// Block-level content controls of the main text at a version (the caret's control is
     /// reported after every key; listing them walks the whole document).
     block_spans_at: std::cell::RefCell<Option<(u64, Vec<controls::BlockSpan>)>>,
+    /// Version at which the text is known to hold no block-level control marks: kept up by
+    /// [`Session::bump`], so that a key press does not walk the document.
+    no_marks_at: std::cell::Cell<Option<u64>>,
+    /// The same for tracked changes ([`Session::revisions`] is empty).
+    no_revisions_at: std::cell::Cell<Option<u64>>,
     /// Track-changes mode (§17.13.5): new edits are recorded as revisions.
     track: bool,
     /// Author of new revisions and comments.
@@ -1743,6 +1748,8 @@ impl Session {
             math_group: None,
             version: 0,
             block_spans_at: std::cell::RefCell::new(None),
+            no_marks_at: std::cell::Cell::new(None),
+            no_revisions_at: std::cell::Cell::new(None),
             track,
             author: DEFAULT_AUTHOR.to_owned(),
             clock: None,
@@ -1883,7 +1890,34 @@ impl Session {
 
     /// Revisions of the main text (review pane).
     pub fn revisions(&self) -> Vec<RevisionItem> {
-        revisions::list(&self.doc)
+        if self.no_revisions_at.get() == Some(self.version) {
+            return Vec::new();
+        }
+        let out = revisions::list(&self.doc);
+        if out.is_empty() {
+            self.no_revisions_at.set(Some(self.version));
+        }
+        out
+    }
+
+    /// The next version, after `ops` were applied. A text without block-level control marks
+    /// or tracked changes still has none when the blocks put in have none.
+    fn bump(&mut self, ops: &[Op]) {
+        let old = self.version;
+        self.version += 1;
+        let checks: [(&std::cell::Cell<Option<u64>>, fn(&[Block]) -> bool); 2] = [
+            (&self.no_marks_at, controls::has_block_marks),
+            (&self.no_revisions_at, revisions::blocks_have_revisions),
+        ];
+        for (at, found) in checks {
+            let kept = at.get() == Some(old)
+                && ops
+                    .iter()
+                    .all(|o| matches!(o, Op::Blocks { insert, .. } if !found(insert)));
+            if kept {
+                at.set(Some(self.version));
+            }
+        }
     }
 
     /// Ids of the revisions touching the selection (or containing the caret).
@@ -3477,7 +3511,7 @@ impl Session {
             Ok(after) => {
                 let ops = tx.ops;
                 if !ops.is_empty() {
-                    self.version += 1;
+                    self.bump(&ops);
                     self.undo.push(Transaction { ops, before, after });
                     self.redo.clear();
                 }
@@ -3510,7 +3544,7 @@ impl Session {
         };
         t.apply(&mut self.doc)?;
         crate::ops::record_ops(&t.ops, &self.doc, &mut self.changes);
-        self.version += 1;
+        self.bump(&t.ops);
         self.undo.clear();
         self.held_undo.clear();
         self.redo.clear();
@@ -3534,7 +3568,7 @@ impl Session {
         }
         crate::ops::record_ops(&inv.ops, &self.doc, &mut self.changes);
         self.selection = t.before;
-        self.version += 1;
+        self.bump(&inv.ops);
         self.redo.push(t);
         self.typing = false;
         self.math_group = None;
@@ -3551,7 +3585,7 @@ impl Session {
         }
         crate::ops::record_ops(&t.ops, &self.doc, &mut self.changes);
         self.selection = t.after;
-        self.version += 1;
+        self.bump(&t.ops);
         self.undo.push(t);
         self.typing = false;
         self.math_group = None;
@@ -3595,7 +3629,7 @@ impl Session {
         }
         crate::ops::record_ops(&inv.ops, &self.doc, &mut self.changes);
         self.selection = t.before;
-        self.version += 1;
+        self.bump(&inv.ops);
         self.typing = false;
         true
     }

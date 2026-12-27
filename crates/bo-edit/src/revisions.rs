@@ -591,7 +591,7 @@ fn shape_text(c: &RunContent) -> Option<&Vec<Block>> {
 }
 
 /// Cheap pre-check for [`list`]: any revision mark on a paragraph or run of `blocks`.
-fn blocks_have_revisions(blocks: &[Block]) -> bool {
+pub(crate) fn blocks_have_revisions(blocks: &[Block]) -> bool {
     blocks.iter().any(|b| match b {
         Block::Paragraph(p) => {
             p.props.change.is_some()

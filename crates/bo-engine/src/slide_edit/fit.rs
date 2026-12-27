@@ -10,7 +10,7 @@
 use super::geom::{node_xfrm, place_slide};
 use super::ops::{node_at, PresFields};
 use super::{find, Outcome, SlideEditor, SlideOp, Tx};
-use bo_model::slide::{Autofit, Presentation, Shape, ShapeNode, Slide};
+use bo_model::slide::{Autofit, GraphicContent, Presentation, Shape, ShapeNode, Slide};
 use bo_pptx::inherit::{chain, effective_body, theme_of, Level};
 use bo_text::FontManager;
 use std::collections::BTreeSet;
@@ -266,6 +266,51 @@ impl SlideEditor {
             last.ops.extend(ops);
         }
         self.fit_seen = self.seen_now();
+    }
+}
+
+/// Rows of tables lower than their text get its height when a deck is opened, as in the reference
+/// presentation app (§21.1.3.18 tr `h` is the least height). Less than half a point is a
+/// difference between fonts and leaves the file as it is.
+pub(crate) fn grow_rows(pres: &mut Presentation, fonts: &mut FontManager) {
+    for slide in 0..pres.slides.len() {
+        let mut nodes = std::mem::take(&mut pres.slides[slide].data.shapes);
+        grow_rows_in(pres, slide, &mut nodes, fonts);
+        pres.slides[slide].data.shapes = nodes;
+    }
+}
+
+fn grow_rows_in(
+    pres: &Presentation,
+    slide: usize,
+    nodes: &mut [ShapeNode],
+    fonts: &mut FontManager,
+) {
+    for n in nodes {
+        match n {
+            ShapeNode::Group(g) => grow_rows_in(pres, slide, &mut g.children, fonts),
+            ShapeNode::Frame(f) => {
+                let GraphicContent::Table(t) = &mut f.content else {
+                    continue;
+                };
+                let needs = bo_pptx::table_row_needs(pres, slide, t, fonts);
+                let mut more = 0;
+                for (r, need) in t.rows.iter_mut().zip(needs) {
+                    let need = (need * 12_700.0).ceil() as i64;
+                    if need > r.h.saturating_add(6_350) {
+                        more += need - r.h;
+                        r.h = need;
+                    }
+                }
+                if more > 0 {
+                    let (_, h) = super::table::size(t);
+                    if let Some(ext) = f.xfrm.ext.as_mut() {
+                        ext.1 = h;
+                    }
+                }
+            }
+            _ => {}
+        }
     }
 }
 

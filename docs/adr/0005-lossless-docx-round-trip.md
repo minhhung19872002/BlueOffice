@@ -25,6 +25,8 @@ trong một phase, và việc *sinh lại* XML từ mô hình luôn có rủi ro
 - Bộ nhớ tăng (giữ thêm XML nguồn của mỗi block) — chấp nhận được; có thể chuyển sang lưu offset vào bytes nguồn sau.
 - Sửa một đoạn chứa markup lạ ở *bên trong run* (vd `mc:AlternateContent`) vẫn giữ markup đó dưới dạng `RunContent::Opaque`.
 - Footnote/endnote, header/footer của tài liệu có nguồn chưa sửa được trong Phase 2 nên part của chúng luôn được giữ nguyên.
+- Thân văn bản, ô, text box, chú thích, bình luận kết thúc bằng bảng được thêm một đoạn trống khi mở (đo black-box; đầu/chân trang
+  thì không). Đoạn đó có XML gốc rỗng: tệp chưa sửa ghi lại như cũ, tệp đã sửa mới có `w:p` (`story_end.rs`).
 
 ## Phương án đã loại
 - DOM XML đầy đủ (giữ cây XML làm mô hình): mỗi thao tác chỉnh sửa phải đồng bộ hai biểu diễn, phức tạp và chậm.

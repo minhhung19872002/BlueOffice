@@ -1260,7 +1260,15 @@ export type SheetCommand =
     }
   /** Row height in points or column width in characters → `{ size }`. */
   | { cmd: 'sizeOf'; sheet: number; rows: boolean; index: number }
-  | { cmd: 'autofit'; sheet: number; rows: boolean; first: number; last: number }
+  | {
+      cmd: 'autofit';
+      sheet: number;
+      rows: boolean;
+      first: number;
+      last: number;
+      /** Columns: only the cells of these rows (first, last) count. */
+      within?: [number, number];
+    }
   | { cmd: 'hide'; sheet: number; rows: boolean; first: number; last: number; hidden: boolean }
   | { cmd: 'freeze'; sheet: number; rows: number; cols: number }
   | { cmd: 'merge'; sheet: number; range: SheetRange; across?: boolean; center?: boolean }
@@ -1479,6 +1487,8 @@ export type SheetCommand =
       cells: [number, number, string][];
       validate?: boolean;
       pasted?: boolean;
+      /** The text of the cell was opened and changed (F2): its parts keep their fonts. */
+      edited?: boolean;
     }
   /** Review › Workbook Statistics → `SheetStats`. */
   | { cmd: 'workbookStats'; sheet: number }
@@ -2522,6 +2532,10 @@ export type SheetSmartArtCommand =
       /** Draw this outline instead of sample nodes (live preview of a layout). */
       items?: SlideSmartArtItem[];
       rtl?: boolean;
+      /** Only this layout. */
+      layout?: SlideSmartArtLayout;
+      /** This layout in every colouring or look: `layout` of an answer is its name then. */
+      of?: 'colors' | 'styles';
     };
 
 /** A SmartArt diagram of a sheet (result of `smartArtInfo`). */

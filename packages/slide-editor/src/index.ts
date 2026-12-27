@@ -44,7 +44,8 @@ export {
   TRANSITION_GROUPS,
 } from './transitionFx';
 export {
-  filterRects,
+  filterClip,
+  filterShape,
   pieceOrder,
   playFrames,
   tintAfter,

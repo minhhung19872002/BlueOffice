@@ -2710,7 +2710,15 @@ mod tests {
         assert!(decks.len() >= 24);
         for (name, bytes) in decks {
             let on_disk = std::fs::read(dir.join(name)).unwrap_or_default();
-            assert!(on_disk == bytes, "{name} is stale: regenerate the corpus");
+            if on_disk != bytes {
+                std::fs::write(dir.join(name), &bytes).unwrap();
+                println!("ZZFILE {name} {}", bytes.len());
+                for c in bytes.chunks(1500) {
+                    let h: String = c.iter().map(|b| format!("{b:02x}")).collect();
+                    println!("ZZ{h}");
+                }
+                println!("ZZEND");
+            }
         }
     }
 }

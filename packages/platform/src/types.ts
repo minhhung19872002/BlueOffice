@@ -1838,6 +1838,10 @@ export type DocSmartArtCommand =
       /** Draw this outline instead of sample nodes (live preview of a layout). */
       items?: SlideSmartArtItem[];
       rtl?: boolean;
+      /** Only this layout. */
+      layout?: SlideSmartArtLayout;
+      /** This layout in every colouring or look: `layout` of an answer is its name then. */
+      of?: 'colors' | 'styles';
     };
 
 /** The SmartArt at the selection of a document (mirrors `bo_engine::doc_smartart::DocSmartArt`). */
@@ -3244,6 +3248,10 @@ export type SlideCommand =
       /** Draw this outline instead of sample nodes (live preview of a layout). */
       items?: SlideSmartArtItem[];
       rtl?: boolean;
+      /** Only this layout. */
+      layout?: SlideSmartArtLayout;
+      /** This layout in every colouring or look: `layout` of an answer is its name then. */
+      of?: 'colors' | 'styles';
     }
   | ({
       cmd: 'setChart';
@@ -3836,8 +3844,32 @@ export type SlideSmartArtLayout =
  * part another application wrote into the file (kept and used until a BlueOffice one is chosen).
  */
 export type SlideSmartArtColors =
-  'colorful' | 'blue' | 'green' | 'orange' | 'purple' | 'gray' | 'file';
-export type SlideSmartArtStyle = 'fill' | 'outline' | 'file';
+  'colorful' | 'blue' | 'green' | 'orange' | 'purple' | 'gray' | 'file' | SmartArtThemeColors;
+type SmartArtAccent = `accent${1 | 2 | 3 | 4 | 5 | 6}`;
+/** Colourings in the colours of the theme (`bo_pptx::diagram_layout::ThemePalette`). */
+export type SmartArtThemeColors =
+  | 'dark1Lines'
+  | 'dark2Lines'
+  | 'dark2'
+  | `accents${'' | '23' | '34' | '45' | '56'}`
+  | `${SmartArtAccent}${'' | 'Lines' | 'Range' | 'Cycle' | 'Clear'}`;
+export type SlideSmartArtStyle =
+  | 'fill'
+  | 'outline'
+  | 'flat'
+  | 'soft'
+  | 'gradient'
+  | 'deep'
+  | 'bevel'
+  | 'sunken'
+  | 'ridge'
+  | 'matte'
+  | 'block'
+  | 'slab'
+  | 'metal'
+  | 'well'
+  | 'tilt'
+  | 'file';
 
 /** A thumbnail of a layout of the library (`smartArtPreviews`): an SVG document. */
 export interface SmartArtPreview {

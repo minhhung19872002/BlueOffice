@@ -29,6 +29,18 @@ pub fn render_png(xml: &[u8], w: i64, h: i64, fonts: &mut FontManager) -> Option
     )
 }
 
+/// The text of the drawing part of a diagram laid out here gets the size that fits
+/// ([`bo_pptx::diagram::fit_drawing`]).
+pub(crate) fn fit_drawing(
+    drawing: &mut Vec<u8>,
+    theme: Option<&bo_model::slide::Theme>,
+    fonts: &mut FontManager,
+) {
+    if let Some(fitted) = bo_pptx::diagram::fit_drawing(drawing, theme, fonts) {
+        *drawing = fitted;
+    }
+}
+
 /// [`render_png`] with the diagram's pictures, definitions and the document theme.
 pub fn render_png_with(
     xml: &[u8],
@@ -42,7 +54,8 @@ pub fn render_png_with(
     if shapes.is_empty() || w <= 0 || h <= 0 {
         return None;
     }
-    let pres = bo_pptx::diagram::shapes_presentation(shapes, assets, (w, h));
+    let mut pres = bo_pptx::diagram::shapes_presentation(shapes, assets, (w, h));
+    bo_pptx::diagram::fit_shapes(&mut pres, fonts);
     let mut images = BTreeMap::new();
     let page = bo_pptx::render_slide(&pres, 0, fonts, &mut images).ok()?;
     transparent_png(&page, fonts, &images)
@@ -100,7 +113,8 @@ fn render_group(
         theme,
         image: Some(&image),
     };
-    let pres = bo_pptx::diagram::shapes_presentation(shapes, &assets, size);
+    let mut pres = bo_pptx::diagram::shapes_presentation(shapes, &assets, size);
+    bo_pptx::diagram::fit_shapes(&mut pres, fonts);
     let mut images = BTreeMap::new();
     let page = bo_pptx::render_slide(&pres, 0, fonts, &mut images).ok()?;
     transparent_png(&page, fonts, &images)
@@ -689,18 +703,69 @@ fn sample_nodes(layout: Layout) -> Vec<DiagramNode> {
 /// Thumbnails of every layout of the library drawn with sample nodes in `look`, `w` × `h` points:
 /// `[{ "layout": name, "svg": document }]` (the dialog's layout previews).
 pub fn layout_previews(look: Look, w: f64, h: f64, fonts: &mut FontManager) -> serde_json::Value {
-    layout_previews_of(look, None, w, h, fonts)
+    let what = PreviewSpec {
+        size: (w, h),
+        ..PreviewSpec::default()
+    };
+    layout_previews_of(look, &what, fonts).unwrap_or_default()
 }
 
-/// [`layout_previews`] of a diagram's own text outline (`items`; `None`: sample nodes without
-/// text), `w` × `h` points up to 1 600 × 1 200: the live preview of a layout on the diagram.
+/// What [`layout_previews_of`] draws.
+#[derive(Default)]
+pub struct PreviewSpec<'a> {
+    /// The text outline; `None`: sample nodes without text.
+    pub items: Option<&'a [SmartItem]>,
+    /// Only this layout.
+    pub layout: Option<&'a str>,
+    /// `colors` / `styles`: every colouring or look (default: the one asked for).
+    pub of: Option<&'a str>,
+    /// Width and height in points; 0 = 96 × 64.
+    pub size: (f64, f64),
+    /// The theme of the document.
+    pub theme: Option<&'a bo_model::slide::Theme>,
+}
+
+/// The colourings (`colors`) or looks (`styles`) of the galleries, by name.
+fn variants(of: &str, look: Look) -> Option<Vec<(&'static str, Look)>> {
+    Some(match of {
+        "colors" => dl::ThemePalette::all()
+            .map(dl::Palette::Theme)
+            .chain([
+                dl::Palette::Colorful,
+                dl::Palette::Blue,
+                dl::Palette::Green,
+                dl::Palette::Orange,
+                dl::Palette::Purple,
+                dl::Palette::Gray,
+            ])
+            .map(|palette| (palette.name(), Look { palette, ..look }))
+            .collect(),
+        "styles" => [dl::Fill::Solid, dl::Fill::Outline]
+            .into_iter()
+            .chain(dl::LOOKS.iter().map(|l| l.0))
+            .map(|fill| (fill.name(), Look { fill, ..look }))
+            .collect(),
+        _ => return None,
+    })
+}
+
+/// [`layout_previews`] of a diagram's own text outline, up to 1 600 × 1 200 points: the live
+/// preview of a layout on the diagram; or one layout in every colouring or look.
+///
+/// # Errors
+/// `badSmartArt`: no layout or gallery of that name.
 pub fn layout_previews_of(
     look: Look,
-    items: Option<&[SmartItem]>,
-    w: f64,
-    h: f64,
+    what: &PreviewSpec<'_>,
     fonts: &mut FontManager,
-) -> serde_json::Value {
+) -> Result<serde_json::Value, &'static str> {
+    let items = what.items;
+    let or = |v: f64, d: f64| if v > 0.0 { v } else { d };
+    let (w, h) = (or(what.size.0, 96.0), or(what.size.1, 64.0));
+    let only = what
+        .layout
+        .map(|l| Layout::parse(l).ok_or("badSmartArt"))
+        .transpose()?;
     let own = items.map(|items| {
         let lines: Vec<(String, usize)> = items
             .iter()
@@ -732,24 +797,42 @@ pub fn layout_previews_of(
     let (we, he) = ((w * 12_700.0) as i64, (h * 12_700.0) as i64);
     // A margin of 4 % around the drawing.
     let (mx, my) = (we / 25, he / 25);
-    let list: Vec<serde_json::Value> = Layout::ALL
-        .iter()
-        .map(|layout| {
+    let drawn: Vec<(&'static str, Layout, Look)> = match what.of {
+        Some(of) => {
+            let layout = only.unwrap_or(Layout::ALL[0]);
+            let all = variants(of, look).ok_or("badSmartArt")?;
+            all.into_iter().map(|(n, l)| (n, layout, l)).collect()
+        }
+        None => Layout::ALL
+            .into_iter()
+            .filter(|l| only.is_none_or(|o| o == *l))
+            .map(|l| (l.name(), l, look))
+            .collect(),
+    };
+    let assets = bo_pptx::diagram::DiagramAssets {
+        theme: what.theme,
+        image: None,
+    };
+    let list: Vec<serde_json::Value> = drawn
+        .into_iter()
+        .map(|(name, layout, look)| {
             let sample;
             let nodes = match &own {
                 Some(n) if !n.is_empty() => n,
                 _ => {
-                    sample = sample_nodes(*layout);
+                    sample = sample_nodes(layout);
                     &sample
                 }
             };
-            let xml = dl::drawing_xml(nodes, *layout, look, we - 2 * mx, he - 2 * my);
-            let cmds = bo_pptx::diagram::render_drawing(
+            let xml = dl::drawing_xml(nodes, layout, look, we - 2 * mx, he - 2 * my);
+            let cmds = bo_pptx::diagram::render_drawing_with(
                 xml.as_bytes(),
                 "/preview.xml",
-                we - 2 * mx,
-                he - 2 * my,
+                &bo_pptx::diagram::DiagramContext::default(),
+                &assets,
+                (we - 2 * mx, he - 2 * my),
                 fonts,
+                &mut std::collections::BTreeMap::new(),
             )
             .unwrap_or_default();
             let mut all = vec![bo_render::Command::PushTransform {
@@ -765,12 +848,12 @@ pub fn layout_previews_of(
             all.extend(cmds);
             all.push(bo_render::Command::PopTransform);
             serde_json::json!({
-                "layout": layout.name(),
+                "layout": name,
                 "svg": bo_sheet::chart_style::commands_svg(&all, w, h),
             })
         })
         .collect();
-    serde_json::Value::Array(list)
+    Ok(serde_json::Value::Array(list))
 }
 
 /// The node at point (`x`, `y`) EMU of a diagram's frame among `boxes` (the topmost shape that
@@ -1070,6 +1153,32 @@ mod shared_tests {
             ..Look::default()
         };
         assert_ne!(layout_previews(gray, 96.0, 64.0, &mut fonts), v);
+        // One layout in the colours of the theme and in every look.
+        let mut of = |of, layout| {
+            let what = PreviewSpec {
+                of: Some(of),
+                layout: Some(layout),
+                ..PreviewSpec::default()
+            };
+            layout_previews_of(Look::default(), &what, &mut fonts)
+        };
+        let colors = of("colors", "process").unwrap();
+        assert_eq!(colors.as_array().unwrap().len(), 44);
+        let styles = of("styles", "process").unwrap();
+        let styles = styles.as_array().unwrap();
+        assert_eq!(styles.len(), 15);
+        for (i, s) in styles.iter().enumerate() {
+            let name = s["layout"].as_str().unwrap();
+            assert_eq!(dl::Fill::parse(name).unwrap().name(), name);
+            assert!(s["svg"].as_str().unwrap().contains("<path "), "{name}");
+            // A shadow is not in the small pictures: that look is the plain gradient there.
+            assert!(
+                name == "deep" || styles[..i].iter().all(|x| x["svg"] != s["svg"]),
+                "{name}"
+            );
+        }
+        assert_eq!(of("colors", "nothing").unwrap_err(), "badSmartArt");
+        assert_eq!(of("nothing", "process").unwrap_err(), "badSmartArt");
         // Hit-testing a process of three steps in a 6 000 000 × 3 000 000 frame.
         let lines: Vec<(String, usize)> = ["A", "B", "C"]
             .iter()

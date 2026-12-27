@@ -121,7 +121,12 @@ pub fn update_cols(ws: &mut Worksheet, first: u32, last: u32, mut f: impl FnMut(
 /// Sets the width of columns `first..=last` in points.
 pub fn set_col_width(ws: &mut Worksheet, m: &SheetMetrics, first: u32, last: u32, pt: f64) {
     let (first, last) = (first.min(MAX_COLS - 1), last.min(MAX_COLS - 1));
-    let w = pt_to_width(m, pt.clamp(0.0, 1_500.0));
+    let pt = pt.clamp(0.0, 1_500.0);
+    let w = match m.screen_digit {
+        // In digits of the screen the width was chosen on, so that it comes back to the pixel.
+        Some((digit, ppp)) => ((pt * ppp).round() / digit.max(1.0) * 256.0).trunc() / 256.0,
+        None => pt_to_width(m, pt),
+    };
     for i in col_span(ws, first, last) {
         let c = &mut ws.cols[i];
         if w <= 0.0 {

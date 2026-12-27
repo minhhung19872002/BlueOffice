@@ -88,6 +88,13 @@ pub enum DocSmartArtCommand {
         /// Right to left.
         #[serde(default)]
         rtl: Option<bool>,
+        /// Only this layout.
+        #[serde(default)]
+        layout: Option<String>,
+        /// `colors` / `styles`: this layout in every colouring or look; `layout` of an answer is
+        /// the name of the colouring or look then.
+        #[serde(default)]
+        of: Option<String>,
     },
     /// The shape of the SmartArt at the selection under point (`x`, `y`) of page `page`
     /// (points), or — with `node` — that node's text box: answers `{ smartArtNode }` (`null`:
@@ -408,20 +415,28 @@ impl crate::Engine {
             height,
             items,
             rtl,
+            layout,
+            of,
         } = &cmd
         {
             let mut lk = look(Look::default(), colors.as_deref(), style.as_deref())
                 .map_err(EngineError::BadCommand)?;
             lk.rtl = rtl.unwrap_or(false);
-            return Ok(serde_json::json!({
-                "previews": crate::smartart::layout_previews_of(
-                    lk,
-                    items.as_deref(),
-                    width.unwrap_or(96.0),
-                    height.unwrap_or(64.0),
-                    &mut self.fonts,
-                ),
-            }));
+            let theme = self
+                .session
+                .as_ref()
+                .and_then(|s| crate::doc_chart::doc_theme(s.doc()))
+                .unwrap_or_else(crate::doc_chart::default_theme);
+            let what = crate::smartart::PreviewSpec {
+                items: items.as_deref(),
+                layout: layout.as_deref(),
+                of: of.as_deref(),
+                size: (width.unwrap_or(96.0), height.unwrap_or(64.0)),
+                theme: Some(&theme),
+            };
+            let previews = crate::smartart::layout_previews_of(lk, &what, &mut self.fonts)
+                .map_err(|e| EngineError::BadCommand(e.into()))?;
+            return Ok(serde_json::json!({ "previews": previews }));
         }
         if let DocSmartArtCommand::SmartArtNodeAt { page, x, y, node } = cmd {
             let at = match (page, x, y) {
@@ -434,6 +449,7 @@ impl crate::Engine {
         }
         let read_only = self.sec.read_only;
         let s = self.session.as_mut().ok_or(EngineError::NoDocument)?;
+        let fonts = &mut self.fonts;
         let res: std::result::Result<(), String> = match cmd {
             DocSmartArtCommand::SmartArtInfo
             | DocSmartArtCommand::SmartArtPreviews { .. }
@@ -478,8 +494,10 @@ impl crate::Engine {
                     defs: None,
                     picture_size: Some(&size),
                 };
-                let built =
+                let mut built =
                     dl::build_parts_with(&nodes, cat, &styling, (cx, cy), DRAWING_REL_PLACEHOLDER);
+                let theme = crate::doc_chart::doc_theme(s.doc());
+                crate::smartart::fit_drawing(&mut built.drawing, theme.as_ref(), fonts);
                 let img = Image {
                     label: None,
                     media: names[4].clone(),
@@ -561,13 +579,15 @@ impl crate::Engine {
                 };
                 let taken = bo_docx::diagram::source_diagram_parts(s.doc());
                 let names = diagram::part_names(DIR, s.new_diagram_number(DIR, &taken));
-                let built = dl::build_parts_with(
+                let mut built = dl::build_parts_with(
                     &nodes,
                     cat,
                     &styling,
                     (img.width.0, img.height.0),
                     DRAWING_REL_PLACEHOLDER,
                 );
+                let theme = crate::doc_chart::doc_theme(s.doc());
+                crate::smartart::fit_drawing(&mut built.drawing, theme.as_ref(), fonts);
                 let mut parts: Vec<(String, Option<Arc<Vec<u8>>>)> =
                     parts_of(&names, built).map(|(n, b)| (n, Some(b))).collect();
                 parts.extend(

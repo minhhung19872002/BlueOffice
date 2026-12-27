@@ -42,6 +42,7 @@ mod duplicate;
 pub mod effects;
 pub(crate) mod equation;
 mod fill_placeholder;
+pub(crate) mod fit;
 mod font_scale;
 pub mod freeform;
 pub mod geom;
@@ -1032,6 +1033,13 @@ pub enum SlideCommand {
         /// Right to left.
         #[serde(default)]
         rtl: Option<bool>,
+        /// Only this layout.
+        #[serde(default)]
+        layout: Option<String>,
+        /// `colors` / `styles`: this layout in every colouring or look; `layout` of an answer is
+        /// the name of the colouring or look then.
+        #[serde(default)]
+        of: Option<String>,
     },
     /// Change type, title, legend or data of chart `id` (default: the selected one).
     SetChart {
@@ -1758,6 +1766,8 @@ pub struct SlideEditor {
     undo: Vec<Txn>,
     redo: Vec<Txn>,
     next_txn: u64,
+    /// Text of edits up to here has the scale it needs.
+    fit_seen: fit::Seen,
     saved: u64,
     /// The state being written to a file.
     saving: Option<SlidePoint>,
@@ -1871,6 +1881,8 @@ struct Outcome {
     /// A preserved part changed (a diagram's or chart's parts: what the current slide shows may
     /// have changed although no shape did).
     parts: bool,
+    /// The command only brought copies of shapes: their text keeps the scale it has.
+    copies: bool,
     preview: Option<Preview>,
     hits: Option<Vec<u32>>,
     shape_boxes: Option<ShapeBoxes>,
@@ -3201,7 +3213,7 @@ fn cmd_set_text(
         ..TextBody::default()
     });
     typed_lang::set_text(tb, value, keyboard);
-    // §21.1.2.1.2 spAutoFit / §21.1.2.1.3 normAutofit while typing.
+    // §21.1.2.1.2 spAutoFit while typing.
     let fitted = p
         .as_ref()
         .and_then(|p| rich::autofit(tx.pres, sel.slide, s, &p.b, fonts));
@@ -3239,7 +3251,7 @@ fn custom_prompt(pres: &Presentation, slide: usize, ph: &bo_model::slide::Placeh
 
 /// Fit the text of shapes `ids` again after their box or text format changed, as the
 /// reference app does on resize and on a new font size: `spAutoFit` (§21.1.2.1.2) snaps the
-/// height to the text, `normAutofit` (§21.1.2.1.3) stores the new font scale.
+/// height to the text ([`fit`] stores the new font scale of `normAutofit`, §21.1.2.1.3).
 fn refit_shapes(
     tx: &mut Tx<'_>,
     slide: usize,
@@ -3256,20 +3268,7 @@ fn refit_shapes(
         if s.text.is_none() {
             continue;
         }
-        let had = s.text.as_ref().and_then(|t| t.body_pr.autofit.clone());
-        let fitted = rich::autofit(tx.pres, slide, s, &p.b, fonts);
-        if let Some(tb) = s.text.as_mut().filter(|_| had.is_none()) {
-            // Inherited shrink that still fits at 100 %: keep inheriting (no new XML).
-            if tb.body_pr.autofit
-                == Some(bo_model::slide::Autofit::Normal {
-                    font_scale: None,
-                    ln_spc_reduction: None,
-                })
-            {
-                tb.body_pr.autofit = None;
-            }
-        }
-        if let Some(b) = fitted {
+        if let Some(b) = rich::autofit(tx.pres, slide, s, &p.b, fonts) {
             apply_box(tx.pres, slide, &mut n, p, &b);
         }
         if n != n0 {
@@ -4907,6 +4906,13 @@ impl Engine {
                 SlideCommand::Undo | SlideCommand::Redo | SlideCommand::MergeHistory { .. }
             );
             let mark = ed.history_mark();
+            out.copies = matches!(
+                cmd,
+                SlideCommand::Paste { .. }
+                    | SlideCommand::Duplicate
+                    | SlideCommand::DuplicateSlide { .. }
+                    | SlideCommand::ReuseSlides { .. }
+            );
             let cmd = if ed.in_any_master_view() && cmd.blocked_in_master_view(clipboard.as_ref()) {
                 out.error = Some("masterView".into());
                 SlideCommand::State
@@ -6012,6 +6018,8 @@ impl Engine {
                     height,
                     items,
                     rtl,
+                    layout,
+                    of,
                 } => {
                     match smartart::look(
                         bo_pptx::diagram_layout::Look::default(),
@@ -6020,13 +6028,20 @@ impl Engine {
                     ) {
                         Ok(mut look) => {
                             look.rtl = rtl.unwrap_or(false);
-                            out.smartart_previews = Some(crate::smartart::layout_previews_of(
-                                look,
-                                items.as_deref(),
-                                width.unwrap_or(96.0),
-                                height.unwrap_or(64.0),
-                                fonts,
-                            ));
+                            let theme = master::current_master(pres, &ed.sel, ed.in_master_view())
+                                .and_then(|m| pres.masters.get(m))
+                                .and_then(|m| pres.themes.get(m.theme));
+                            let what = crate::smartart::PreviewSpec {
+                                items: items.as_deref(),
+                                layout: layout.as_deref(),
+                                of: of.as_deref(),
+                                size: (width.unwrap_or(96.0), height.unwrap_or(64.0)),
+                                theme: theme,
+                            };
+                            match crate::smartart::layout_previews_of(look, &what, fonts) {
+                                Ok(v) => out.smartart_previews = Some(v),
+                                Err(code) => out.error = Some(code.into()),
+                            }
                         }
                         Err(code) => out.error = Some(code.into()),
                     }
@@ -6084,6 +6099,10 @@ impl Engine {
                     out.history = Some(ed.merge_history_since(since));
                 }
             }
+            if history {
+                ed.fit_seen_now();
+            }
+            ed.fit_sync(pres, &mut out, fonts);
             ed.master_sync(pres, &mut out, mark, history);
             ed.sections_sync(pres, mark, history);
             ed.zoom_sync(pres, &mut out, mark, history, fonts);
@@ -6633,7 +6652,10 @@ impl Engine {
         Ok(())
     }
 
-    fn finish_slide_command(&mut self, out: Outcome) -> crate::Result<SlideEditResult> {
+    fn finish_slide_command(&mut self, mut out: Outcome) -> crate::Result<SlideEditResult> {
+        if let Some(pres) = self.pres.as_mut() {
+            self.slides.fit_sync(pres, &mut out, &mut self.fonts);
+        }
         let count = self.slide_count();
         let dirty: Vec<usize> = if out.all {
             self.rerender_slides()?;

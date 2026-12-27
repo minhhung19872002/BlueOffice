@@ -4,7 +4,7 @@
 // Tests may unwrap: a panic is a test failure.
 #![allow(clippy::unwrap_used)]
 
-use bo_engine::slide_edit::master::{COLOR_SETS, FONT_SETS, THEMES};
+use bo_engine::slide_edit::master::{COLOR_SETS, FONT_SETS, STANDARD_VARIANTS, THEMES};
 use bo_engine::Engine;
 use bo_model::slide::Presentation;
 use bo_pptx::build::{build_pptx, DeckSpec, LayoutKind, SlideSpec};
@@ -84,6 +84,32 @@ fn a_variant_brings_its_colours_and_is_the_one_shown() {
         let r = run(&mut e, &json!({"cmd":"applyTheme","builtin":"harbor"}));
         assert_eq!(r["design"]["ground"], "light");
     }
+}
+
+#[test]
+fn the_standard_theme_changes_its_colours_and_comes_back() {
+    for (_, set) in STANDARD_VARIANTS {
+        assert!(COLOR_SETS.iter().any(|c| c.id == set), "{set}");
+    }
+    let mut e = open();
+    let first = run(&mut e, &json!({"cmd":"state"}));
+    let grounds = first["design"]["grounds"].as_array().unwrap().clone();
+    assert_eq!(first["design"]["ground"], "light");
+    // Two of the four have other accents.
+    assert_ne!(grounds[0]["colors"][2], grounds[1]["colors"][2]);
+    assert_eq!(grounds[0]["colors"][2], grounds[2]["colors"][2]);
+    assert_ne!(grounds[0]["colors"][2], grounds[3]["colors"][2]);
+    for i in [1, 2, 3, 0] {
+        let v = &grounds[i];
+        let r = run(
+            &mut e,
+            &json!({"cmd":"themeVariant","ground":v["id"],"colors":v["colorSet"]}),
+        );
+        assert_eq!(r["design"]["ground"], v["id"]);
+    }
+    let last = run(&mut e, &json!({"cmd":"state"}));
+    assert_eq!(last["design"]["scheme"], first["design"]["scheme"]);
+    assert_eq!(last["design"]["colors"], first["design"]["colors"]);
 }
 
 #[test]

@@ -742,11 +742,11 @@ impl PdfDocument {
     /// [`PdfDocument::save`] without reading what is copied from a large file.
     pub fn save_parts(&mut self) -> Result<Parts, String> {
         if self.edit.structural {
-            return self.save_full_parts(crate::SaveOptions::default());
+            return self.save_full_parts(self.file_style());
         }
         if self.leaves_out() {
             // Appended when it cannot be written anew: the change itself is not lost then.
-            if let Ok(out) = self.save_full_parts(crate::SaveOptions::default()) {
+            if let Ok(out) = self.save_full_parts(self.file_style()) {
                 return Ok(out);
             }
         }
@@ -763,7 +763,7 @@ impl PdfDocument {
             if self.signed_fields() {
                 return Err(crate::edit::UNSOUND.into());
             }
-            return self.save_full_parts(crate::SaveOptions::default());
+            return self.save_full_parts(self.file_style());
         }
         for id in &self.changed {
             self.edit.absent.remove(id);
@@ -781,10 +781,10 @@ impl PdfDocument {
     /// [`Self::snapshot`] in parts: what is unchanged stays in the file the document is from.
     pub fn snapshot_parts(&self) -> Result<Parts, String> {
         if self.edit.structural {
-            return self.snapshot_full_parts(crate::SaveOptions::default());
+            return self.snapshot_full_parts(self.file_style());
         }
         if self.leaves_out() {
-            if let Ok(out) = self.snapshot_full_parts(crate::SaveOptions::default()) {
+            if let Ok(out) = self.snapshot_full_parts(self.file_style()) {
                 return Ok(out);
             }
         }

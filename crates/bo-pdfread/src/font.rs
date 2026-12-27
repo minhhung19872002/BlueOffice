@@ -922,7 +922,7 @@ impl Font {
             Program::Cff(data) => {
                 let cff = ttf_parser::cff::Table::parse(data)?;
                 if let Some(n) = &name {
-                    if let Some(g) = cff.glyph_index_by_name(n) {
+                    if let Some(g) = cff_named(&cff, n) {
                         return Some(GlyphRef::Gid(g.0));
                     }
                 }
@@ -1193,7 +1193,7 @@ fn truetype_gid(
             return Some(g);
         }
     }
-    if let Some(g) = name.and_then(|n| face.glyph_index_by_name(n)) {
+    if let Some(g) = name.and_then(|n| face_named(face, n)) {
         return Some(g.0);
     }
     if kinds.0 {
@@ -1282,6 +1282,22 @@ impl FontCache {
             _ => None,
         }
     }
+}
+
+/// The glyph `name` of a bare CFF program. The parser looks for names in charsets written in the
+/// font only, not in the predefined ones (Adobe Technical Note #5176, §13), which a font that is
+/// embedded whole uses.
+fn cff_named(cff: &ttf_parser::cff::Table<'_>, name: &str) -> Option<ttf_parser::GlyphId> {
+    cff.glyph_index_by_name(name).or_else(|| {
+        let mut all = (0..cff.number_of_glyphs().min(400)).map(ttf_parser::GlyphId);
+        all.find(|g| cff.glyph_name(*g) == Some(name))
+    })
+}
+
+/// [`cff_named`] for an OpenType program.
+pub(crate) fn face_named(face: &ttf_parser::Face<'_>, name: &str) -> Option<ttf_parser::GlyphId> {
+    face.glyph_index_by_name(name)
+        .or_else(|| cff_named(face.tables().cff.as_ref()?, name))
 }
 
 #[cfg(test)]

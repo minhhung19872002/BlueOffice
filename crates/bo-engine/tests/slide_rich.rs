@@ -370,6 +370,97 @@ fn copy_paste_shapes_with_pictures_across_slides_and_decks() {
     assert_eq!(pictures(&e, 0).len(), 1);
 }
 
+/// Slide and target of every chart and diagram data relationship a frame uses.
+fn frame_parts(p: &bo_model::slide::Presentation) -> Vec<(usize, String)> {
+    let mut out = Vec::new();
+    for (i, s) in p.slides.iter().enumerate() {
+        bo_pptx::visit(&s.data.shapes, &mut |n| {
+            if !matches!(n, ShapeNode::Frame(_)) {
+                return;
+            }
+            for id in bo_pptx::own_parts::rel_ids(n) {
+                let r = s.info.rels.iter().find(|r| r.id == id).unwrap();
+                if r.rel_type.ends_with("/chart") || r.rel_type.ends_with("/diagramData") {
+                    let name = bo_opc::resolve_target(&s.info.part_name, &r.target);
+                    assert!(p.part_data(&name).is_some(), "{name}");
+                    out.push((i, name));
+                }
+            }
+        });
+    }
+    out
+}
+
+// ECMA-376 Part 1, §14.2.1 Chart Part, §14.2.4 Diagram Data Part: a part belongs to one frame.
+#[test]
+fn copies_of_charts_and_diagrams_have_their_own_parts() {
+    let mut e = open("slide-shapes-presets.pptx");
+    let slide = run(&mut e, r#"{"cmd":"addSlide"}"#).slide;
+    run(&mut e, &format!(r#"{{"cmd":"goTo","slide":{slide}}}"#));
+    let chart = run(
+        &mut e,
+        r#"{"cmd":"insertChart","kind":"column","title":"First","data":{"categories":["a","b"],"series":[{"name":"S","values":[1,2]}]}}"#,
+    );
+    let chart = chart.selection[0].id;
+    let art = run(
+        &mut e,
+        r#"{"cmd":"insertSmartArt","layout":"process","items":[{"text":"One"},{"text":"Two"}]}"#,
+    );
+    let art = art.selection[0].id;
+    let first = frame_parts(e.presentation().unwrap());
+    assert_eq!(first.len(), 2);
+    let part = |e: &Engine, name: &str| e.presentation().unwrap().part_data(name).unwrap().to_vec();
+    let was = part(&e, &first[0].1);
+    let select = format!(r#"{{"cmd":"select","ids":[{chart},{art}]}}"#);
+    run(&mut e, &select);
+    let before = e.presentation().unwrap().clone();
+    let r = run(&mut e, r#"{"cmd":"duplicate"}"#);
+    // An edit of the copy leaves the first chart as it is.
+    let copy = r.selection[0].id;
+    run(
+        &mut e,
+        &format!(r#"{{"cmd":"setChart","id":{copy},"title":"Second"}}"#),
+    );
+    assert_eq!(part(&e, &first[0].1), was);
+    let second = frame_parts(e.presentation().unwrap())[2].1.clone();
+    assert!(String::from_utf8_lossy(&part(&e, &second)).contains("Second"));
+    run(&mut e, r#"{"cmd":"undo"}"#);
+    run(&mut e, r#"{"cmd":"undo"}"#);
+    assert!(*e.presentation().unwrap() == before, "undo");
+    run(&mut e, r#"{"cmd":"redo"}"#);
+    // Copy and paste, the slide twice, the slide pasted.
+    run(&mut e, &select);
+    run(&mut e, r#"{"cmd":"copy"}"#);
+    run(&mut e, r#"{"cmd":"paste"}"#);
+    run(
+        &mut e,
+        &format!(r#"{{"cmd":"duplicateSlide","index":{slide}}}"#),
+    );
+    run(
+        &mut e,
+        &format!(r#"{{"cmd":"copySlides","indices":[{slide}]}}"#),
+    );
+    run(&mut e, r#"{"cmd":"paste"}"#);
+    let all = frame_parts(e.presentation().unwrap());
+    assert_eq!(all.len(), 18);
+    let names: std::collections::BTreeSet<&String> = all.iter().map(|(_, n)| n).collect();
+    assert_eq!(names.len(), all.len(), "{all:?}");
+    // Another deck gets the workbook of the chart too.
+    run(&mut e, &format!(r#"{{"cmd":"goTo","slide":{slide}}}"#));
+    run(&mut e, &select);
+    run(&mut e, r#"{"cmd":"copy"}"#);
+    e.open(&deck("slide-shapes-presets.pptx"), "b.pptx")
+        .unwrap();
+    run(&mut e, r#"{"cmd":"paste"}"#);
+    let bytes = e.save_pptx().unwrap();
+    let mut back = Engine::with_bundled_fonts();
+    back.open(&bytes, "c.pptx").unwrap();
+    let p = back.presentation().unwrap();
+    assert_eq!(frame_parts(p).len(), 2);
+    let has = |s: &str| p.parts.iter().any(|x| x.name.contains(s));
+    assert!(has("/ppt/embeddings/") && has("/ppt/diagrams/drawing"));
+}
+
 #[test]
 fn copy_cut_paste_slides() {
     let mut e = open("slide-notes-basic.pptx");

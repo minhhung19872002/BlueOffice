@@ -25,6 +25,7 @@ mod mesh3d;
 pub mod model3d;
 pub mod ole;
 pub use bo_drawingml::pattern;
+pub mod own_parts;
 mod pml;
 pub mod preset_shadow;
 mod read;

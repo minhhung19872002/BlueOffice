@@ -1960,7 +1960,7 @@ impl Writer<'_> {
             // stood between the cells (bookmarks, moved ranges) after it.
             let unknown = |kind: RowPart| {
                 (row.props.unknown.iter())
-                    .filter(move |r| row_part(raw_local_name(&r.xml)) == Some(kind))
+                    .filter(move |r| row_part(&raw_local_name(&r.xml)) == Some(kind))
                     .map(|r| r.xml.to_string())
             };
             s.extend(unknown(RowPart::Exceptions));

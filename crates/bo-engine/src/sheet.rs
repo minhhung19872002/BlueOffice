@@ -5496,6 +5496,18 @@ impl SheetEngine {
         };
         let shift = bo_sheet::shift::RefShift::new(dim, at, count, !delete);
         structure_undo::check(&wb.sheets[sheet], shift.into())?;
+        // A table keeps one data row.
+        if let Some((kept, rest)) =
+            bo_sheet::band::Shift::from(shift).keep_data_row(&wb.sheets[sheet])
+        {
+            let depth = self.undo.len();
+            self.empty_cells(sheet, kept)?;
+            if rest.is_some() {
+                self.structural(sheet, true, at + 1, count - 1, true)?;
+            }
+            self.merge_history_since(depth);
+            return Ok(());
+        }
         let before = structure_undo::Before::new(wb, sheet, shift.into());
         let adj: &dyn FormulaAdjuster = &self.adjuster;
         match (rows, delete) {

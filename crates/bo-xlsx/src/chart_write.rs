@@ -313,12 +313,7 @@ fn series(
     }
     // §21.2.2.49 dLbls of the series (its own settings, the labels of single points).
     if *kind != ChartKind::Stock {
-        out.push_str(&cf::labels_xml(
-            s.labels.as_ref(),
-            &s.point_labels,
-            kind,
-            p.grouping.as_deref(),
-        ));
+        out.push_str(&cf::labels_xml(s.labels.as_ref(), &s.point_labels, p));
     }
     // §21.2.2.211 trendline*, §21.2.2.58 errBars (after dPt / dLbls, before the data).
     if matches!(
@@ -606,7 +601,7 @@ fn plot(
     }
     let vary = u8::from(p.vary_colors);
     // §21.2.2.49 dLbls follows the series in every chart group that has it.
-    sers.push_str(&cf::data_labels(fmt, &p.kind, grouping));
+    sers.push_str(&cf::data_labels(fmt, p));
     let gap = fmt.gap_width.unwrap_or(150).min(500);
     if p.three_d {
         if let Some(axes) = plot_3d(out, p, &sers, (gap, vary)) {
@@ -1891,6 +1886,15 @@ mod tests {
             assert_eq!(out.contains("<c:stockChart>"), stock, "{n}: {out}");
             assert_eq!(out.ends_with("</c:lineChart>"), !stock, "{n}: {out}");
             assert!(out.contains("<c:hiLowLines/><c:upDownBars>"), "{n}: {out}");
+            // It is read again as the stock chart it is.
+            let chart = Chart {
+                plots: vec![p],
+                ..Chart::default()
+            };
+            let xml = chart_space_xml(&chart);
+            let read = parse_chart_part(xml.as_bytes(), "/xl/charts/chart1.xml").unwrap();
+            assert_eq!(read.plots[0].kind, ChartKind::Stock, "{n}: {xml}");
+            assert_eq!(read.plots[0].series.len(), n);
         }
     }
 

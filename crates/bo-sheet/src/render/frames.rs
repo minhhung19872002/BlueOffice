@@ -741,4 +741,129 @@ mod tests {
         assert_eq!(days, "Apr 5 - Apr 9 2024");
         assert_eq!(months_on(2024, 10, 3), (2025, 1));
     }
+
+    use crate::geometry::{SheetGeometry, SheetMetrics};
+    use crate::render::{render_viewport, RenderOptions};
+    use crate::viewport::Viewport;
+    use bo_model::sheet::{
+        Cell, CellRange, CellValue, SlicerSource, Table, TableColumn, Workbook, Worksheet,
+    };
+
+    /// Region and channel of four rows, both columns with a slicer: North only, Phone left out.
+    fn sliced(style: &str) -> Vec<Command> {
+        let mut ws = Worksheet::new("S");
+        for (r, row) in [
+            ["Region", "Channel"],
+            ["North", "Online"],
+            ["South", "Shop"],
+            ["West", "Phone"],
+            ["North", "Phone"],
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            for (c, text) in row.into_iter().enumerate() {
+                let cell = Cell::new(CellValue::Text(text.into()));
+                ws.set_cell(r as u32, c as u32, cell);
+            }
+        }
+        let column = |id, name: &str| TableColumn {
+            id,
+            name: name.into(),
+            ..TableColumn::default()
+        };
+        ws.tables.push(Table {
+            id: 1,
+            range: CellRange::parse("A1:B5").unwrap(),
+            columns: vec![column(1, "Region"), column(2, "Channel")],
+            ..Table::default()
+        });
+        for (column, keep, at) in [(1, vec!["North"], 3), (2, vec!["Online", "Shop"], 6)] {
+            ws.slicers.push(Slicer {
+                caption: format!("Caption {column}"),
+                source: SlicerSource::Table {
+                    table_id: 1,
+                    column,
+                    shown: Some(keep.into_iter().map(String::from).collect()),
+                },
+                style: Some(style.into()),
+                from: CellRef::new(0, at),
+                to: Some(CellRef::new(10, at + 2)),
+                ..Slicer::default()
+            });
+        }
+        let mut wb = Workbook::new();
+        wb.sheets = vec![ws];
+        let geom = SheetGeometry::with_metrics(&wb.sheets[0], SheetMetrics::default());
+        let opts = RenderOptions {
+            frames: true,
+            headers: Some(false),
+            gridlines: Some(false),
+            ..RenderOptions::default()
+        };
+        let mut fonts = bo_text::FontManager::new();
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts");
+        fonts.add_fonts_from_dir(&dir);
+        render_viewport(
+            &wb,
+            0,
+            &geom,
+            &Viewport::new(800.0, 300.0),
+            &opts,
+            &mut fonts,
+        )
+        .commands
+    }
+
+    // Exports of SlicerStyleLight1 and Dark1: fill and text of every state, a button 18.5 pt high
+    // each 20.75 pt, 24 pt under the top of the frame.
+    #[test]
+    fn slicers_have_the_measured_buttons() {
+        let look = |cmds: &[Command], text: &str| {
+            let at = cmds
+                .iter()
+                .rposition(|c| matches!(c, Command::Glyphs { text: t, .. } if t == text))
+                .unwrap();
+            let Command::Glyphs { color, .. } = &cmds[at] else {
+                unreachable!()
+            };
+            let (fill, y, h) = cmds[..at]
+                .iter()
+                .rev()
+                .find_map(|c| match c {
+                    Command::FillRect { color, y, h, .. } => Some((*color, *y, *h)),
+                    _ => None,
+                })
+                .unwrap();
+            ([fill.0, fill.1, fill.2], [color.0, color.1, color.2], y, h)
+        };
+        let light = sliced("SlicerStyleLight1");
+        let dark = sliced("SlicerStyleDark1");
+        for (cmds, text, fill, ink) in [
+            (&light, "Phone", [255; 3], [0; 3]),
+            (&light, "West", [255; 3], [0x82; 3]),
+            (&dark, "Phone", [0xC0; 3], [0; 3]),
+            (&dark, "West", [0xDF; 3], [0x95; 3]),
+        ] {
+            let got = look(cmds, text);
+            assert_eq!((got.0, got.1), (fill, ink), "{text}");
+        }
+        // Accent 1 of the theme, lighter by 0.6 and 0.8.
+        let accent = theme_rgb(4, None);
+        for (text, tint) in [("Online", 0.6), ("Shop", 0.8)] {
+            let (r, g, b) = apply_tint(accent, tint);
+            assert_eq!(look(&light, text).0, [r, g, b], "{text}");
+        }
+        let (r, g, b) = accent;
+        assert_eq!(look(&dark, "Online").0, [r, g, b]);
+        // Phone has rows with North, Shop has none and comes last.
+        let (first, second, third) = (
+            look(&light, "Online"),
+            look(&light, "Phone"),
+            look(&light, "Shop"),
+        );
+        assert!((first.2 - 24.0).abs() < 0.01 && (first.3 - 18.5).abs() < 0.01);
+        assert!((second.2 - first.2 - 20.75).abs() < 0.01);
+        assert!((third.2 - second.2 - 20.75).abs() < 0.01);
+    }
 }

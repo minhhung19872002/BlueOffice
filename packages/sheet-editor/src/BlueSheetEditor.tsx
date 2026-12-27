@@ -2397,10 +2397,9 @@ function SheetEditorInner({
     [host, refreshInfo, fail],
   );
 
-  /** Puts a picture at the active cell, in its own size. */
+  /** Puts a picture at a cell of the sheet shown, in its own size. */
   const putPicture = useCallback(
-    (bytes: Uint8Array) => {
-      const { row, col } = selection.active;
+    (bytes: Uint8Array, { row, col }: CellPos) => {
       void exec<{ index: number }>({
         cmd: 'putDrawing',
         sheet,
@@ -2412,7 +2411,7 @@ function SheetEditorInner({
         if (r) selectShapes([r.index]);
       });
     },
-    [exec, selectShapes, selection.active, sheet, t],
+    [exec, selectShapes, sheet, t],
   );
   /** Puts an equation at the active cell. */
   const putEquation = useCallback(
@@ -5301,9 +5300,9 @@ function SheetEditorInner({
     if (capture) {
       add(
         'insert.screenshot',
-        async () => {
+        async (s) => {
           const png = await capture();
-          if (png) putPicture(png);
+          if (png) putPicture(png, s.selection.active);
         },
         has,
       );
@@ -6370,6 +6369,9 @@ function SheetEditorInner({
       });
     return reg;
   }, [
+    grouped.length,
+    putPicture,
+    sheetGroup,
     openFileScreen,
     snap,
     i18n,
@@ -9006,6 +9008,7 @@ function SheetEditorInner({
       },
     ];
   }, [
+    putEquation,
     t,
     registry,
     state,
@@ -10602,7 +10605,7 @@ function SheetEditorInner({
             png={screenClip}
             onInsert={(png) => {
               setScreenClip(null);
-              putPicture(png);
+              putPicture(png, selection.active);
             }}
             onClose={() => setScreenClip(null)}
           />

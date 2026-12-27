@@ -23,6 +23,12 @@ fn doc() -> PdfDocument {
 
 /// The usable rows of the menu of `id`.
 fn usable(w: &mut EditorWindow, id: &str) -> Vec<String> {
+    // Its button has to be on the ribbon.
+    let on_tab = |w: &mut EditorWindow, i| {
+        w.r.set_ribbon_tab(i, &Fixed);
+        w.r.control_rect(id).is_some()
+    };
+    assert!((1..14).any(|i| on_tab(w, i)), "no button {id}");
     w.run(id, &Fixed);
     let menu = w.r.menu.take().unwrap_or_else(|| panic!("menu of {id}")).0;
     let on = menu.items().iter().filter(|i| !i.dim);
@@ -80,6 +86,7 @@ fn a_command_asks_for_its_document_and_goes_on() {
     assert!(w.form8.is_empty());
     let file = PathBuf::from("D:/x/one.pdf");
     w.file_picked(super::PURPOSE, &file, &[]);
+    w.run("nothing", &Fixed);
     let asked = w.take_requests();
     assert!(matches!(&asked[..], [ReaderRequest::OpenWithPassword { path, .. }] if *path == file));
     w.handle(Input::Tick, &Fixed);

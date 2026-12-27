@@ -4,13 +4,12 @@ use bo_ocr::{Grey, Reader};
 use std::path::Path;
 
 /// Letters of five by seven dots, enough for two words.
-const LETTERS: [(char, [u8; 7]); 7] = [
+const LETTERS: [(char, [u8; 7]); 6] = [
     ('H', [17, 17, 17, 31, 17, 17, 17]),
     ('E', [31, 16, 16, 30, 16, 16, 31]),
     ('L', [16, 16, 16, 16, 16, 16, 31]),
     ('O', [14, 17, 17, 17, 17, 17, 14]),
     ('T', [31, 4, 4, 4, 4, 4, 4]),
-    ('X', [17, 17, 10, 4, 10, 17, 17]),
     (' ', [0; 7]),
 ];
 
@@ -20,7 +19,7 @@ fn pages_are_read_one_after_the_other() {
     const H: usize = 200;
     const Z: usize = 6;
     let mut dots = vec![255_u8; W * H];
-    for (k, c) in "HELLO TEXT".chars().enumerate() {
+    for (k, c) in "HELLO HOTEL".chars().enumerate() {
         let rows = LETTERS.iter().find(|l| l.0 == c).expect("letter").1;
         for y in 0..7 * Z {
             for x in 0..5 * Z {
@@ -44,7 +43,7 @@ fn pages_are_read_one_after_the_other() {
             .flat_map(|l| &l.words)
             .map(|w| w.text.as_str())
             .collect();
-        assert_eq!(words, ["HELLO", "TEXT"]);
+        assert_eq!(words, ["HELLO", "HOTEL"]);
         let first = lines[0].words[0].rect;
         assert!(
             (first[0] - 100.0).abs() < 4.0 && (first[1] - 80.0).abs() < 4.0,

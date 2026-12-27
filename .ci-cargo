@@ -1,0 +1,1 @@
+linux: test --release -p bo-engine --test zzfit

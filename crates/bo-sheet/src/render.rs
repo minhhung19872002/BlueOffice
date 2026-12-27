@@ -30,6 +30,9 @@ use bo_model::sheet::{
 use bo_render::{Command, Glyph, GradientStop, PageList, Paint, PathSeg, Rgba};
 use bo_text::{FaceId, FontManager};
 
+/// The gridlines of a printed page: one dot of a printer of 600 dpi, in points.
+const PRINTER_DOT: f64 = 0.12;
+
 /// Rendering options.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderOptions {
@@ -1328,8 +1331,7 @@ impl Renderer<'_> {
     fn gridlines(&mut self, p: &PaneRegion, merges: &[CellRange]) {
         let s = p.screen;
         let (color, w) = if self.opts.paper {
-            // One dot of a printer of 600 dpi.
-            (Rgba(0, 0, 0, 255), 0.12)
+            (Rgba(0, 0, 0, 255), PRINTER_DOT)
         } else {
             (self.opts.gridline_color, PT_PER_PX)
         };
@@ -1454,7 +1456,12 @@ impl Renderer<'_> {
         (x0, x1): (f64, f64),
     ) {
         let r = self.geom.cell_rect(row, cols.start);
-        let (y, w) = (p.to_screen_y(r.y), PT_PER_PX);
+        let y = p.to_screen_y(r.y);
+        let (w, over) = if self.opts.paper {
+            (PRINTER_DOT, PRINTER_DOT)
+        } else {
+            (PT_PER_PX, 0.0)
+        };
         for c in cols {
             let x = p.to_screen_x(self.geom.col_x(c + 1));
             if x0 >= x || x1 <= x || self.geom.col_width(c) <= 0.0 {
@@ -1463,7 +1470,8 @@ impl Renderer<'_> {
             self.open.insert((row, c + 1));
             if self.grid && !self.filled.contains(&(row, c)) {
                 let x = x + if p.rtl { w / 2.0 } else { -w / 2.0 };
-                self.line(x, y, x, y + r.h - w, w, self.opts.background);
+                // On paper a little wider than the line, or a trace of its edges stays.
+                self.line(x, y, x, y + r.h - w, w + 2.0 * over, self.opts.background);
             }
         }
     }

@@ -304,7 +304,7 @@ impl PdfDocument {
     }
 
     /// An ExtGState with constant opacity `op` in page `i`'s resources; its name.
-    fn watermark_gs(&mut self, i: usize, op: f32) -> Result<Vec<u8>, String> {
+    pub(crate) fn watermark_gs(&mut self, i: usize, op: f32) -> Result<Vec<u8>, String> {
         let mut gs = Dictionary::new();
         gs.set("Type", Object::Name(b"ExtGState".to_vec()));
         gs.set("ca", Object::Real(op));

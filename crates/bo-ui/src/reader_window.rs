@@ -377,6 +377,13 @@ pub enum ReaderRequest {
         /// PDF bytes.
         bytes: Vec<u8>,
     },
+    /// The same for a file whose unchanged parts are still in the one it comes from.
+    SaveOpenParts {
+        /// Suggested file name.
+        name: String,
+        /// PDF bytes.
+        parts: bo_pdfread::Parts,
+    },
     /// Ask where to save `bytes`; once written, `file_picked(purpose, path, &[])`.
     SaveThen {
         /// Passed back with the path.
@@ -1081,6 +1088,15 @@ impl ReaderWindow {
 
     /// The document's pages or outline changed: read the outline again and lay out.
     pub(crate) fn document_changed(&mut self) {
+        self.changed37(false);
+    }
+
+    /// The same after an edit: pages that look as before keep their images.
+    pub(crate) fn document_edited37(&mut self) {
+        self.changed37(true);
+    }
+
+    fn changed37(&mut self, edit: bool) {
         if let Some(t) = self.tabs.get_mut(self.active) {
             let outline = t.view.doc().outline();
             // Bookmarks opened in the panel stay open unless their tree changed.
@@ -1088,7 +1104,11 @@ impl ReaderWindow {
                 t.expanded.clear();
             }
             t.outline = outline;
-            t.view.document_changed();
+            if edit {
+                t.view.edited37();
+            } else {
+                t.view.document_changed();
+            }
         }
         self.layout_doc();
     }
@@ -2812,7 +2832,10 @@ impl ReaderWindow {
                 t.view.clear_hits();
                 self.tool = Tool::Hand;
             }
-            (Key::F(3), _) => t.view.next_hit(!mods.shift),
+            (Key::F(3), _) => {
+                t.view.next_hit(!mods.shift);
+                self.ask_veiled37();
+            }
             (Key::Letter('f'), true) => self.focus_search21(),
             (Key::Letter('c'), true) => {
                 if let Some(s) = t
@@ -2882,6 +2905,7 @@ impl ReaderWindow {
             t.view.find_start(&q, case, word);
         }
         self.search_status();
+        self.ask_veiled37();
     }
 
     /// Status of the search box's query: the pages read while nothing is found yet, or that
@@ -2908,8 +2932,13 @@ impl ReaderWindow {
         if !t.view.searching() {
             return false;
         }
+        let none = t.view.current_hit().is_none();
         t.view.search_step(std::time::Duration::from_millis(60));
+        let first = none && t.view.current_hit().is_some();
         self.search_status();
+        if first {
+            self.ask_veiled37();
+        }
         true
     }
 

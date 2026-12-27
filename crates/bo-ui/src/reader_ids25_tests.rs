@@ -209,9 +209,10 @@ fn place_sign_and_validate_with_the_own_trusted_list() {
     enter(&mut w);
     assert!(!w.dialog_open25(), "{:?}", texts(&mut w));
     let req = w.take_requests();
-    let [ReaderRequest::SaveOpen { name, bytes }] = req.as_slice() else {
+    let [ReaderRequest::SaveOpenParts { name, parts }] = req.as_slice() else {
         panic!("{} requests", req.len());
     };
+    let bytes = parts.clone().into_vec().expect("reads");
     assert_eq!(name, "one-signed.pdf");
     assert!(!w.view().expect("view").doc().modified());
     // The signed copy: intact, but the signer is unknown: amber.
@@ -295,7 +296,7 @@ fn signs_empty_fields_and_files_with_cross_reference_streams() {
             ..bo_pdfread::SaveOptions::default()
         })
         .expect("save");
-    assert!(!bo_sign::pdf::can_sign(&bytes), "object streams");
+    assert!(!bo_sign::pdf::can_sign(&bytes.as_slice()), "object streams");
     let mut w = reader(bytes, &folder);
     assert!(!w.dim25("sign.doc"));
     // The panel is opened from View Setting and offers the empty field.
@@ -311,9 +312,10 @@ fn signs_empty_fields_and_files_with_cross_reference_streams() {
     let target = Target::Field("Approval".into(), 0, [100.0, 300.0, 300.0, 360.0]);
     w.sign25(&pki.signer, &target, &Wording::default(), None)
         .expect("signs");
-    let Some(ReaderRequest::SaveOpen { bytes, .. }) = w.take_requests().pop() else {
+    let Some(ReaderRequest::SaveOpenParts { parts, .. }) = w.take_requests().pop() else {
         panic!("signed copy");
     };
+    let bytes = parts.into_vec().expect("reads");
     let mut w = reader(bytes, &folder);
     assert_eq!(w.signature_rows25().len(), 1);
     assert!(w.dim25("sign.doc"), "the field is signed");
@@ -326,9 +328,10 @@ fn signs_empty_fields_and_files_with_cross_reference_streams() {
     };
     w.sign25(&pki.signer, &Target::Invisible, &words, None)
         .expect("certifies");
-    let Some(ReaderRequest::SaveOpen { bytes, .. }) = w.take_requests().pop() else {
+    let Some(ReaderRequest::SaveOpenParts { parts, .. }) = w.take_requests().pop() else {
         panic!("certified copy");
     };
+    let bytes = parts.into_vec().expect("reads");
     let mut w = reader(bytes, &folder);
     let rows = w.signature_rows25();
     assert!(rows[0].lines.iter().any(|l| l.contains("certification")));
@@ -372,6 +375,13 @@ fn an_earlier_state_is_offered_and_asks_for_a_name() {
     assert!(texts(&mut w).iter().any(|t| t.contains("the disk is full")));
     enter(&mut w);
     assert_eq!(w.take_requests(), [ReaderRequest::SaveAs]);
+    // What a signed file keeps is said once, and closing waits until it was read.
+    let title = w.strings.t("pdfKept37.title").to_owned();
+    w.kept_deleted(path);
+    assert!(w.unsaved_told36() && texts(&mut w).contains(&title));
+    enter(&mut w);
+    w.kept_deleted(path);
+    assert!(!w.unsaved_told36() && !texts(&mut w).contains(&title));
 }
 
 /// Self-made keys only: the list of digital IDs is a file of the test.

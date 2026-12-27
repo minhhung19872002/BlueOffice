@@ -15,6 +15,8 @@ use std::path::{Path, PathBuf};
 
 #[path = "reader_cert36_win.rs"]
 mod cert36;
+#[path = "reader_find37_win.rs"]
+mod find37;
 pub(crate) use cert36::{CertPlan, Recipient};
 #[path = "reader_newid26_win.rs"]
 mod newid26;
@@ -98,6 +100,8 @@ pub(super) enum Dlg {
     Earlier36(PathBuf, String),
     /// The document could not be saved (round 36).
     NotSaved36,
+    Kept37,
+    Veiled37,
     /// Certificate Protection: the recipients, and the one whose permissions show (round 36).
     Cert36(Vec<cert36::Recipient>, usize),
     /// Certificates of the user's digital IDs to add there.
@@ -134,6 +138,10 @@ pub(crate) struct Ids25 {
     /// The dialog makes a policy, and what it made (round 36).
     planning36: bool,
     plan36: Option<CertPlan>,
+    /// Signed files the user was told about: what is deleted stays in them.
+    kept37: Vec<PathBuf>,
+    /// The question about words found on hidden layers.
+    veiled37: find37::Veiled37,
     pub(super) dlg: Vec<(Form, Dlg)>,
     caret: bool,
     /// First row shown and chosen row of the list dialogs.
@@ -957,6 +965,10 @@ impl ReaderWindow {
             }
             return;
         }
+        if matches!(what, Dlg::Veiled37) && matches!(id, "ok" | "cancel") {
+            self.answer_veiled37(id == "ok");
+            return;
+        }
         if id == "cancel" {
             self.pop25();
             // "No" to one of several certificates goes on to the next.
@@ -1303,9 +1315,29 @@ impl ReaderWindow {
         self.push25(f, Dlg::NotSaved36);
     }
 
-    /// The window says that the document could not be saved: closing waits for the answer.
+    /// The signed document was saved at `path` with what was deleted still in its earlier part:
+    /// say so, once for a file.
+    pub fn kept_deleted(&mut self, path: &Path) {
+        if self.ids25.kept37.iter().any(|p| p == path) {
+            return;
+        }
+        self.ids25.kept37.push(path.to_owned());
+        let mut f = Self::lines_form25(
+            self.t("pdfKept37.title"),
+            &[self.t("pdfKept37.signed"), self.t("pdfKept37.how")],
+            Vec::new(),
+            &[("cancel", self.t("pdfReader.ok"))],
+        );
+        f.default = "cancel";
+        self.push25(f, Dlg::Kept37);
+    }
+
+    /// The window says something about the last save: closing waits for the answer.
     pub(crate) fn unsaved_told36(&self) -> bool {
-        matches!(self.ids25.dlg.last(), Some((_, Dlg::NotSaved36)))
+        matches!(
+            self.ids25.dlg.last(),
+            Some((_, Dlg::NotSaved36 | Dlg::Kept37))
+        )
     }
 
     /// Save asks for a name when the document is an earlier state of its file.
@@ -1416,15 +1448,8 @@ impl ReaderWindow {
     }
 
     /// The document's bytes to sign (see `signable32`).
-    pub(crate) fn signable25(&mut self) -> Result<Vec<u8>, String> {
-        let active = self.active;
-        // The document is out of its tab for as long as `self` is asked for texts.
-        let Some(mut t) = (active < self.tabs.len()).then(|| self.tabs.remove(active)) else {
-            return Err("no document".into());
-        };
-        let r = self.signable32(t.view.doc_mut());
-        self.tabs.insert(active, t);
-        r
+    pub(crate) fn signable25(&self) -> Result<bo_pdfread::Parts, String> {
+        self.signable32(self.view().ok_or("no document")?.doc())
     }
 
     /// Sign the active document; the signed copy opens in a new tab and is offered for saving.
@@ -1435,7 +1460,7 @@ impl ReaderWindow {
         words: &Wording,
         tsa: Option<&dyn bo_sign::timestamp::TimestampClient>,
     ) -> Result<(), String> {
-        let bytes = self.signable25()?;
+        let file = self.signable25()?;
         let job = sign32::Job {
             key,
             target,
@@ -1443,11 +1468,11 @@ impl ReaderWindow {
             tsa,
         };
         let doc = self.view().ok_or("no document")?.doc();
-        let signed = self.signed32(doc, &bytes, &job)?;
+        let signed = self.signed32(doc, file, &job)?;
         let name = format!("{}-signed.pdf", self.stem25());
-        self.requests.push(ReaderRequest::SaveOpen {
+        self.requests.push(ReaderRequest::SaveOpenParts {
             name,
-            bytes: signed,
+            parts: signed,
         });
         Ok(())
     }
@@ -1477,7 +1502,7 @@ impl ReaderWindow {
         let mut rows = self
             .view()
             .filter(|v| v.doc().has_signature())
-            .map_or_else(Vec::new, |v| self.check25(v.doc().bytes()));
+            .map_or_else(Vec::new, |v| self.check25(v.doc().file_parts()));
         if self.sealed32() {
             if let Some(last) = rows.last_mut() {
                 last.lines.push(self.t("pdfRound32.lockedState"));
@@ -1487,12 +1512,15 @@ impl ReaderWindow {
         rows
     }
 
-    pub(crate) fn check25(&self, bytes: &[u8]) -> Vec<SigRow> {
+    /// Read piece by piece: a large file is not in memory for it.
+    pub(crate) fn check25(&self, file: bo_pdfread::Parts) -> Vec<SigRow> {
         let t = |k: &str| self.t(k);
-        if !bytes.windows(10).any(|w| w == b"/ByteRange") {
-            return Vec::new();
-        }
-        let list = match bo_sign::pdf::verify_pdf(bytes) {
+        let checked = bo_sign::report::verify_pdf_parts(
+            &sign32::FileBytes(file),
+            &self.ids25.store.trust_store(),
+            std::time::SystemTime::now(),
+        );
+        let (list, report) = match checked {
             Ok(l) => l,
             Err(e) => {
                 return vec![SigRow {
@@ -1504,19 +1532,10 @@ impl ReaderWindow {
                 }]
             }
         };
-        let report = bo_sign::report::verify_document(
-            bytes,
-            &self.ids25.store.trust_store(),
-            std::time::SystemTime::now(),
-        )
-        .ok();
         list.iter()
             .enumerate()
             .map(|(i, s)| {
-                let chain = report
-                    .as_ref()
-                    .and_then(|r| r.signatures.get(i))
-                    .map(|r| &r.chain);
+                let chain = report.signatures.get(i).map(|r| &r.chain);
                 let trusted = chain.is_some_and(|c| c.trusted);
                 let intact = s.covers_whole_file || s.only_validation_data_after;
                 let (color, state) = match (intact, trusted) {

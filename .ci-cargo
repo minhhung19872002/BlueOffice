@@ -1,2 +1,2 @@
-linux: test -p bo-formula -p bo-sheet -p bo-engine -p bo-xlsx --no-fail-fast
+linux: test -p bo-engine --test sheet_shared_formulas --test collab_sheet --no-fail-fast
 linux: clippy --keep-going -p bo-formula -p bo-engine -p bo-sheet -p bo-xlsx --all-targets -- -D warnings

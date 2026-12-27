@@ -2,7 +2,7 @@
 //! (`tests/data/doc-*.doc`, no personal data), one per kind of content.
 
 use bo_binary::{read_doc_lost, DocLost};
-use bo_model::Document;
+use bo_model::{Alignment, Block, Color, Document, HeightRule, Table, TableWidth, Twips, VMerge};
 
 fn open(name: &str) -> (Document, Vec<DocLost>) {
     let path = format!("{}/tests/data/{name}.doc", env!("CARGO_MANIFEST_DIR"));
@@ -14,11 +14,11 @@ fn open(name: &str) -> (Document, Vec<DocLost>) {
 #[test]
 fn what_is_not_read_is_told() {
     use DocLost::{
-        Bookmarks, Comments, Fields, Footnotes, Headers, Numbering, Pictures, Shapes, Tables,
+        Bookmarks, Comments, Fields, Footnotes, Headers, Numbering, Pictures, Shapes,
         TrackedChanges,
     };
     let kinds: [(&str, &[DocLost]); 8] = [
-        ("doc-tables", &[Tables]),
+        ("doc-tables", &[]),
         ("doc-headers", &[Headers]),
         ("doc-notes", &[Footnotes]),
         ("doc-fields", &[Fields, Bookmarks]),
@@ -30,4 +30,58 @@ fn what_is_not_read_is_told() {
     for (name, lost) in kinds {
         assert_eq!(open(name).1, lost, "{name}");
     }
+}
+
+fn table(blocks: &[Block]) -> &Table {
+    let mut tables = blocks.iter().filter_map(|b| match b {
+        Block::Table(t) => Some(t),
+        _ => None,
+    });
+    tables.next().expect("a table")
+}
+
+fn text(blocks: &[Block]) -> String {
+    let lines: Vec<String> = (blocks.iter().filter_map(Block::as_paragraph))
+        .map(bo_model::Paragraph::plain_text)
+        .collect();
+    lines.join("|")
+}
+
+#[test]
+fn a_table_with_merged_cells_and_one_inside() {
+    let (doc, _) = open("doc-tables");
+    let blocks = &doc.sections[0].blocks;
+    assert!(matches!(
+        blocks[..3],
+        [Block::Paragraph(_), Block::Table(_), Block::Paragraph(_)]
+    ));
+    let t = table(blocks);
+    assert_eq!(t.props.align, Some(Alignment::Center));
+    assert_eq!(t.grid, [1200, 2400, 1800].map(Twips));
+    assert!(t.props.borders.as_ref().unwrap().inside_v.is_some());
+    let spans = |r: usize| Vec::from_iter(t.rows[r].cells.iter().map(|c| c.props.grid_span));
+    assert_eq!(
+        [spans(0), spans(1), spans(2)],
+        [vec![2, 1], vec![1; 3], vec![1; 3]]
+    );
+    let first = &t.rows[0].cells[0];
+    assert_eq!(text(&first.blocks), "Ô 1.1|Ô 1.2");
+    assert_eq!(first.props.width, Some(TableWidth::Dxa(Twips(3600))));
+    let orange = Color {
+        r: 0xFF,
+        g: 0xC0,
+        b: 0,
+    };
+    assert_eq!(first.props.shading, Some(orange));
+    assert!(t.rows[0].props.header && !t.rows[1].props.header);
+    assert_eq!(
+        t.rows[1].props.height,
+        Some((Twips(600), HeightRule::AtLeast))
+    );
+    assert_eq!(t.rows[1].cells[0].props.v_merge, Some(VMerge::Restart));
+    assert_eq!(t.rows[2].cells[0].props.v_merge, Some(VMerge::Continue));
+    assert_eq!(text(&t.rows[2].cells[2].blocks), "Ô 3.3");
+    let inner = table(&t.rows[2].cells[1].blocks);
+    let words = Vec::from_iter(inner.rows[0].cells.iter().map(|c| text(&c.blocks)));
+    assert_eq!(words, ["trong 1", "trong 2"]);
 }

@@ -23,6 +23,8 @@ mod bytes;
 mod corpus_gen;
 pub mod doc;
 mod doc_lost;
+mod doc_story;
+mod doc_table;
 mod filters;
 mod look;
 pub mod ppt;

@@ -7,8 +7,6 @@ use std::collections::BTreeSet;
 /// Contents of a document that are not read: saving it as `.docx` leaves them out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum DocLost {
-    /// Tables (their text stays, as paragraphs).
-    Tables,
     /// Headers and footers.
     Headers,
     /// Footnotes and endnotes.
@@ -33,7 +31,6 @@ impl DocLost {
     /// Its name for the user interface.
     pub fn key(self) -> &'static str {
         match self {
-            DocLost::Tables => "tables",
             DocLost::Headers => "headers",
             DocLost::Footnotes => "footnotes",
             DocLost::Pictures => "pictures",
@@ -83,8 +80,7 @@ pub(crate) fn find(
                 .any(|(s, op)| sprm.contains(s) && op.iter().any(|b| *b != 0))
         })
     };
-    // §2.6.2 sprmPFInTable, sprmPIlfo
-    add(has(&papx_used, 2, &[0x2416]), DocLost::Tables);
+    // §2.6.2 sprmPIlfo
     add(has(&papx_used, 2, &[0x460B]), DocLost::Numbering);
     // §2.6.1 sprmCFRMarkDel, sprmCFRMarkIns
     add(

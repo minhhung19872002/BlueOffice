@@ -8,10 +8,11 @@
 
 use crate::bytes::{i16_at, i32_at, slice, u16_at, u32_at, u8_at};
 use crate::doc_lost::{self, DocLost};
+use crate::doc_table::RowLook;
 use crate::{malformed, BinaryError, Cfb, Result};
 use bo_model::{
-    Alignment, Block, Color, Document, HalfPoints, LineSpacing, PageSetup, ParaProps, Paragraph,
-    Run, RunContent, RunProps, Section, Twips, Underline,
+    Alignment, Color, Document, HalfPoints, LineSpacing, PageSetup, ParaProps, Paragraph, Run,
+    RunContent, RunProps, Twips, Underline,
 };
 use std::collections::{BTreeSet, HashMap};
 
@@ -76,8 +77,15 @@ fn read(bytes: &[u8], opts: &DocOptions) -> Result<(Document, BTreeSet<DocLost>)
     // The last position is undefined.
     let stories = stories.split_last().map_or(stories, |s| s.1);
     fib.has_headers = stories.windows(2).any(|w| w[1] > w[0].saturating_add(2));
-    let reader = Reader::new(&word, &table, &fib)?;
-    let lost = doc_lost::find(&fib, &reader.chars, &reader.chpx, &reader.papx);
+    // §2.3.3 Data stream
+    let data = if cfb.has("/Data") {
+        cfb.read("/Data").unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let reader = Reader::new(&word, &table, data, &fib)?;
+    let text = reader.chars.get(..reader.main).unwrap_or(&reader.chars);
+    let lost = doc_lost::find(&fib, text, &reader.chpx, &reader.papx);
     let mut doc = reader.document();
     if opts.convert_legacy_vietnamese {
         bo_encoding::convert_document(&mut doc);
@@ -100,7 +108,9 @@ pub(crate) struct Stories {
 #[derive(Debug, Clone)]
 pub(crate) struct Fib {
     which_table: bool,
-    ccp_text: u32,
+    pub ccp_text: u32,
+    /// Characters of all stories.
+    pub ccp_all: u32,
     pub ccp: Stories,
     /// Whether a section has a header or footer with text.
     pub has_headers: bool,
@@ -155,6 +165,11 @@ impl Fib {
         Ok(Fib {
             which_table,
             ccp_text: ccp_text.min(MAX_CHARS),
+            // ccpText, ccpFtn, ccpHdd, (reserved), ccpAtn, ccpEdn, ccpTxbx, ccpHdrTxbx and one
+            // paragraph mark more when there is one of the others.
+            ccp_all: ([3, 4, 5, 7, 8, 9, 10].iter())
+                .fold(1u32, |n, i| n.saturating_add(ccp(*i)))
+                .min(MAX_CHARS),
             ccp: Stories {
                 footnotes: ccp(4),
                 comments: ccp(7),
@@ -220,7 +235,7 @@ pub(crate) fn sprms(grpprl: &[u8]) -> Vec<(u16, &[u8])> {
 }
 
 /// §2.9.119 Ico → RGB.
-fn ico_color(ico: u8) -> Option<Color> {
+pub(crate) fn ico_color(ico: u8) -> Option<Color> {
     let (r, g, b) = match ico {
         1 => (0, 0, 0),
         2 => (0, 0, 255),
@@ -245,10 +260,10 @@ fn ico_color(ico: u8) -> Option<Color> {
 
 /// Character properties being accumulated (plus flags the model lacks).
 #[derive(Debug, Clone, Default, PartialEq)]
-struct Chp {
-    props: RunProps,
-    vanish: bool,
-    istd: Option<u16>,
+pub(crate) struct Chp {
+    pub props: RunProps,
+    pub vanish: bool,
+    pub istd: Option<u16>,
 }
 
 /// §2.6.1 toggle operand: 0 off, 1 on, 0x80 = style value, 0x81 = negated style value.
@@ -320,6 +335,19 @@ struct Pap {
     /// 1-based LFO index (0 = not in a list).
     ilfo: u16,
     ilvl: u8,
+    /// Tables around the paragraph, and the mark it is there.
+    in_table: bool,
+    itap: u32,
+    end: Mark,
+}
+
+/// What the mark of a paragraph ends besides it (§2.4.3 Overview of Tables).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Mark {
+    #[default]
+    Paragraph,
+    Cell,
+    Row,
 }
 
 fn apply_pap(grpprl: &[u8], pap: &mut Pap) {
@@ -333,6 +361,16 @@ fn apply_pap(grpprl: &[u8], pap: &mut Pap) {
             // sprmPIlfo / sprmPIlvl (§2.6.2)
             0x460B => pap.ilfo = u16_at(op, 0).unwrap_or(0),
             0x260A => pap.ilvl = b0.min(8),
+            // sprmPFInTable, sprmPItap, sprmPDtap
+            0x2416 => pap.in_table = b0 != 0,
+            0x6649 => pap.itap = u32_at(op, 0).unwrap_or(0).min(1000),
+            0x664A => {
+                let by = i32_at(op, 0).unwrap_or(0).clamp(-1000, 1000);
+                pap.itap = pap.itap.saturating_add_signed(by);
+            }
+            // sprmPFTtp, sprmPFInnerTableCell, sprmPFInnerTtp
+            0x2417 | 0x244C if b0 != 0 => pap.end = Mark::Row,
+            0x244B if b0 != 0 => pap.end = Mark::Cell,
             // sprmPJc80, sprmPJc (§2.9.132 Jc)
             0x2403 | 0x2461 => {
                 pap.props.align = Some(match b0 {
@@ -382,10 +420,11 @@ struct StyleRaw {
     base: u16,
     papx: Vec<u8>,
     chpx: Vec<u8>,
+    tapx: Vec<u8>,
 }
 
 #[derive(Debug, Default)]
-struct Stylesheet {
+pub(crate) struct Stylesheet {
     styles: Vec<Option<StyleRaw>>,
     default_font: Option<u16>,
     resolved_chp: HashMap<u16, RunProps>,
@@ -461,9 +500,22 @@ impl Stylesheet {
                     raw.chpx.clone_from(c);
                 }
             }
+            // table style: UpxTapx, UpxPapx, UpxChpx
+            3 => raw.tapx = upx.into_iter().next().unwrap_or_default(),
             _ => {}
         }
         Ok(raw)
+    }
+
+    /// The table properties of style `istd` and those it is based on.
+    fn tapx(&self, istd: u16, look: &mut RowLook, depth: usize) {
+        let Some(Some(raw)) = self.styles.get(istd as usize) else {
+            return;
+        };
+        if raw.base != ISTD_NIL && raw.base != istd && depth < MAX_STYLE_DEPTH {
+            self.tapx(raw.base, look, depth + 1);
+        }
+        look.apply(&raw.tapx);
     }
 
     fn chp(&mut self, istd: u16, fonts: &[String], depth: usize) -> RunProps {
@@ -561,7 +613,7 @@ struct Lvl {
 }
 
 #[derive(Debug, Default)]
-struct Lists {
+pub(crate) struct Lists {
     /// lsid → levels.
     by_lsid: HashMap<i32, Vec<Lvl>>,
     /// LFO lsids (index = ilfo - 1).
@@ -914,29 +966,46 @@ fn sections(word: &[u8], plc: &[u8]) -> Vec<(u32, PageSetup)> {
 // Text assembly
 // ---------------------------------------------------------------------------
 
-/// A materialised list label (bo-model has no numbering model yet).
+/// What [`Reader::para_props`] finds.
 #[derive(Debug, Clone)]
-struct Label {
-    text: String,
-    props: RunProps,
-    follow: u8,
+pub(crate) struct ParaLook {
+    pub props: ParaProps,
+    pub chp: RunProps,
+    pub label: Option<Label>,
+    /// Tables around the paragraph.
+    pub depth: u32,
+    pub end: Mark,
+    /// The row this mark ends.
+    pub row: Option<Box<RowLook>>,
 }
 
-struct Reader {
-    /// (character, file offset) for CP 0..ccpText.
-    chars: Vec<(u16, u32)>,
-    chpx: Vec<PropRun>,
-    papx: Vec<PropRun>,
-    fonts: Vec<String>,
-    styles: Stylesheet,
-    sections: Vec<(u32, PageSetup)>,
-    lists: Lists,
+/// A materialised list label (bo-model has no numbering model yet).
+#[derive(Debug, Clone)]
+pub(crate) struct Label {
+    pub text: String,
+    pub props: RunProps,
+    pub follow: u8,
+}
+
+pub(crate) struct Reader {
+    /// (character, file offset) of the main document and the stories after it.
+    pub chars: Vec<(u16, u32)>,
+    pub chpx: Vec<PropRun>,
+    pub papx: Vec<PropRun>,
+    pub fonts: Vec<String>,
+    pub styles: Stylesheet,
+    pub sections: Vec<(u32, PageSetup)>,
+    pub lists: Lists,
+    /// The Data stream: properties too long for their page, pictures.
+    pub data: Vec<u8>,
+    /// Characters of the main document.
+    pub main: usize,
 }
 
 impl Reader {
-    fn new(word: &[u8], table: &[u8], fib: &Fib) -> Result<Self> {
+    fn new(word: &[u8], table: &[u8], data: Vec<u8>, fib: &Fib) -> Result<Self> {
         let clx = fib.table_slice(table, fcl::CLX)?;
-        let chars = Self::piece_text(word, clx, fib.ccp_text)?;
+        let chars = Self::piece_text(word, clx, fib.ccp_all)?;
         let fonts = parse_fonts(fib.table_slice(table, fcl::STTBF_FFN).unwrap_or_default());
         let lists = match fib.fc_lcb.get(fcl::PLF_LST) {
             Some(&(fc, lcb)) if lcb > 0 => Lists::parse(
@@ -965,6 +1034,8 @@ impl Reader {
             ),
             fonts,
             lists,
+            data,
+            main: fib.ccp_text as usize,
         })
     }
 
@@ -1026,14 +1097,39 @@ impl Reader {
         Ok(chars)
     }
 
-    /// Paragraph properties, the paragraph style's character properties and
-    /// the list label if the paragraph is numbered.
-    fn para_props(&mut self, fc: u32) -> (ParaProps, RunProps, Option<Label>) {
-        let grpprl = find_run(&self.papx, fc)
-            .map(|i| self.papx[i].grpprl.clone())
-            .unwrap_or_default();
-        let istd = u16_at(&grpprl, 0).unwrap_or(0);
-        let direct = grpprl.get(2..).unwrap_or_default();
+    /// The istd and the properties of the paragraph with its mark at `fc`.
+    fn papx_at(&self, fc: u32) -> (u16, Vec<u8>) {
+        let raw = find_run(&self.papx, fc).map_or(&[][..], |i| &self.papx[i].grpprl);
+        let istd = u16_at(raw, 0).unwrap_or(0);
+        let direct = raw.get(2..).unwrap_or_default();
+        // sprmPHugePapx: all of them are in the Data stream; sprmPTableProps: those of the
+        // row are (§2.9.209 PrcData).
+        let mut out = Vec::new();
+        for (sprm, op) in sprms(direct) {
+            if !matches!(sprm, 0x6646 | 0x646B) {
+                continue;
+            }
+            let at = u32_at(op, 0).map_or(usize::MAX, |v| v as usize);
+            let size = i16_at(&self.data, at).map_or(0, |n| usize::try_from(n).unwrap_or(0));
+            if let Ok(more) = slice(&self.data, at.saturating_add(2), size) {
+                if sprm == 0x6646 {
+                    return (istd, more.to_vec());
+                }
+                out = direct.to_vec();
+                out.extend_from_slice(more);
+            }
+        }
+        if out.is_empty() {
+            out = direct.to_vec();
+        }
+        (istd, out)
+    }
+
+    /// The paragraph whose mark is at `fc`: its properties, the character properties of its
+    /// style, the list label if it is numbered, its place in the tables.
+    pub(crate) fn para_props(&mut self, fc: u32) -> ParaLook {
+        let (istd, direct) = self.papx_at(fc);
+        let direct = direct.as_slice();
         let style_pap = self.styles.pap(istd, 0);
         let style_chp = self.styles.chp(istd, &self.fonts, 0);
         // List membership may come from the style or from direct formatting.
@@ -1070,10 +1166,29 @@ impl Reader {
             }
         }
         apply_pap(direct, &mut pap);
-        (pap.props, style_chp, label)
+        let mut row = None;
+        let depth = if pap.in_table { pap.itap.max(1) } else { 0 };
+        if depth > 0 && pap.end == Mark::Row {
+            let mut look = RowLook::default();
+            // sprmTIstd: the properties of the table style come first.
+            let style = sprms(direct).iter().rev().find(|(s, _)| *s == 0x563A);
+            if let Some(istd) = style.and_then(|(_, op)| u16_at(op, 0).ok()) {
+                self.styles.tapx(istd, &mut look, 0);
+            }
+            look.apply(direct);
+            row = Some(Box::new(look));
+        }
+        ParaLook {
+            props: pap.props,
+            chp: style_chp,
+            label,
+            depth,
+            end: pap.end,
+            row,
+        }
     }
 
-    fn run_props(&mut self, fc: u32, para_chp: &RunProps) -> Chp {
+    pub(crate) fn run_props(&mut self, fc: u32, para_chp: &RunProps) -> Chp {
         let grpprl = find_run(&self.chpx, fc)
             .map(|i| self.chpx[i].grpprl.clone())
             .unwrap_or_default();
@@ -1091,155 +1206,10 @@ impl Reader {
         apply_chp(&grpprl, &mut chp, &base, &self.fonts);
         chp
     }
-
-    fn document(mut self) -> Document {
-        let mut doc = Document {
-            default_run: RunProps {
-                font: self
-                    .styles
-                    .default_font
-                    .and_then(|f| self.fonts.get(f as usize).cloned()),
-                // §2.6.1 CHP default hps = 20 (10 pt)
-                size: Some(HalfPoints(20)),
-                ..RunProps::default()
-            },
-            ..Document::default()
-        };
-        let mut section_ends: Vec<(u32, PageSetup)> = std::mem::take(&mut self.sections);
-        if section_ends.is_empty() {
-            section_ends.push((u32::MAX, PageSetup::default()));
-        }
-        let mut sec_idx = 0;
-        let mut cur_section = Section {
-            page: section_ends[0].1,
-            ..Section::default()
-        };
-        let mut runs: Vec<(Chp, RunContent)> = Vec::new();
-        // Field nesting: true while inside a field code (before the separator).
-        let mut fields: Vec<bool> = Vec::new();
-        let chars = std::mem::take(&mut self.chars);
-        let mut para_chp_cache: Option<(u32, ParaProps, RunProps)> = None;
-
-        let mut i = 0;
-        while i < chars.len() {
-            let (c, fc) = chars[i];
-            let cp = i as u32;
-            // Paragraph properties are attached to the paragraph mark, so find
-            // the end of the current paragraph lazily.
-            if para_chp_cache.is_none() {
-                let end = chars[i..]
-                    .iter()
-                    .position(|&(c, _)| matches!(c, 0x0D | 0x07 | 0x0C))
-                    .map_or(chars.len() - 1, |p| i + p);
-                let (pp, pchp, label) = self.para_props(chars[end].1);
-                para_chp_cache = Some((end as u32, pp, pchp));
-                if let Some(l) = label {
-                    let chp = Chp {
-                        props: l.props,
-                        ..Chp::default()
-                    };
-                    if !l.text.is_empty() {
-                        runs.push((chp.clone(), RunContent::Text(l.text)));
-                    }
-                    match l.follow {
-                        0 => runs.push((chp, RunContent::Tab)),
-                        1 => runs.push((chp, RunContent::Text(" ".into()))),
-                        _ => {}
-                    }
-                }
-            }
-            let Some((_, para_props, para_chp)) = para_chp_cache.clone() else {
-                break;
-            };
-            let in_code = fields.last().copied().unwrap_or(false);
-            let is_section_end =
-                sec_idx < section_ends.len() && cp + 1 == section_ends[sec_idx].0 && c == 0x0C;
-            match c {
-                // §2.8.25 field begin / separator / end
-                0x13 => fields.push(true),
-                0x14 => {
-                    if let Some(f) = fields.last_mut() {
-                        *f = false;
-                    }
-                }
-                0x15 => {
-                    fields.pop();
-                }
-                _ if in_code => {}
-                0x0D | 0x07 => {
-                    cur_section
-                        .blocks
-                        .push(Block::Paragraph(make_paragraph(para_props, &runs)));
-                    runs.clear();
-                    para_chp_cache = None;
-                }
-                0x0C if is_section_end => {
-                    cur_section
-                        .blocks
-                        .push(Block::Paragraph(make_paragraph(para_props, &runs)));
-                    runs.clear();
-                    para_chp_cache = None;
-                    doc.sections.push(std::mem::take(&mut cur_section));
-                    sec_idx += 1;
-                    cur_section.page = section_ends
-                        .get(sec_idx)
-                        .map_or_else(PageSetup::default, |s| s.1);
-                }
-                _ => {
-                    let chp = self.run_props(fc, &para_chp);
-                    if !chp.vanish {
-                        let item = match c {
-                            0x09 => Some(RunContent::Tab),
-                            0x0B => Some(RunContent::LineBreak),
-                            0x0C => Some(RunContent::PageBreak),
-                            // non-breaking hyphen
-                            0x1E => Some(RunContent::Text("\u{2011}".into())),
-                            // optional hyphen (§17.3.3.29 softHyphen)
-                            0x1F => Some(RunContent::SoftHyphen),
-                            // objects, footnote refs, annotations
-                            0x00..=0x1F => None,
-                            0xD800..=0xDBFF => {
-                                // UTF-16 surrogate pair spanning two CPs.
-                                let lo = chars.get(i + 1).map_or(0, |n| n.0);
-                                if (0xDC00..=0xDFFF).contains(&lo) {
-                                    i += 1;
-                                    let cp = 0x10000
-                                        + ((u32::from(c) - 0xD800) << 10)
-                                        + (u32::from(lo) - 0xDC00);
-                                    char::from_u32(cp).map(|ch| RunContent::Text(ch.to_string()))
-                                } else {
-                                    Some(RunContent::Text("\u{FFFD}".into()))
-                                }
-                            }
-                            _ => Some(RunContent::Text(
-                                char::from_u32(u32::from(c))
-                                    .unwrap_or('\u{FFFD}')
-                                    .to_string(),
-                            )),
-                        };
-                        if let Some(item) = item {
-                            runs.push((chp, item));
-                        }
-                    }
-                }
-            }
-            i += 1;
-        }
-        if !runs.is_empty() {
-            let props = para_chp_cache.map(|p| p.1).unwrap_or_default();
-            cur_section
-                .blocks
-                .push(Block::Paragraph(make_paragraph(props, &runs)));
-        }
-        if !cur_section.blocks.is_empty() || doc.sections.is_empty() {
-            doc.sections.push(cur_section);
-        }
-        doc
-    }
 }
 
 /// Merge consecutive items with equal properties into runs.
-fn make_paragraph(props: ParaProps, items: &[(Chp, RunContent)]) -> Paragraph {
+pub(crate) fn make_paragraph(props: ParaProps, items: &[(Chp, RunContent)]) -> Paragraph {
     let mut runs: Vec<Run> = Vec::new();
     for (chp, item) in items {
         match runs.last_mut() {

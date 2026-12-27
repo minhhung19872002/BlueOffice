@@ -443,6 +443,9 @@ impl SheetEngine {
                     return Err(bad("no such link"));
                 }
                 let n = index + 1;
+                if let Some(wb) = self.wb.as_deref_mut() {
+                    self.live.prepare(wb);
+                }
                 // Names using the link keep the value last read, as a constant.
                 let constants: Vec<(usize, String)> = {
                     let wb = self.wb()?;

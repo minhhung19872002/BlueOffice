@@ -78,13 +78,13 @@ pub const MATH_UNSUPPORTED: &str = "mathUnsupported";
 /// What is around the tree of a zone: inline (`m:oMath`) or display (`m:oMathPara`), and the
 /// display properties (`m:oMathParaPr`, ECMA-376 Part 1, §22.1.2.79) to keep.
 #[derive(Debug, Clone)]
-struct Zone {
+pub(crate) struct Zone {
     display: bool,
     para_pr: Option<String>,
 }
 
 impl Zone {
-    fn of(xml: &str) -> Zone {
+    pub(crate) fn of(xml: &str) -> Zone {
         Zone {
             display: crate::equation::is_display(xml),
             para_pr: bo_math::read::para_props(xml),
@@ -92,7 +92,7 @@ impl Zone {
     }
 
     /// The zone holding `nodes`.
-    fn xml(&self, nodes: &[Node]) -> String {
+    pub(crate) fn xml(&self, nodes: &[Node]) -> String {
         crate::equation::wrap_with(
             &bo_math::to_omml(nodes),
             self.display,
@@ -790,7 +790,12 @@ fn only_reads(cmd: &Command) -> bool {
 
 /// The position under a point of an equation (coordinates from its origin): the smallest slot around
 /// the point (the innermost), its nearest caret stop.
-fn hit_slot(geo: &bo_layout::EquationGeometry, nodes: &[Node], x: f32, y: f32) -> MathPos {
+pub(crate) fn hit_slot(
+    geo: &bo_layout::EquationGeometry,
+    nodes: &[Node],
+    x: f32,
+    y: f32,
+) -> MathPos {
     let paths = me::all_slots(nodes);
     let mut best: Option<(usize, f32)> = None;
     for (i, s) in geo.slots.iter().enumerate() {

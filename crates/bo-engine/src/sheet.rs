@@ -40,6 +40,8 @@ pub(crate) mod collab;
 mod comments;
 mod compare_cmd;
 mod datatools_cmd;
+#[cfg(test)]
+mod deferred_tests;
 mod drawing_insert;
 mod flash_cmd;
 mod forecast_cmd;
@@ -73,6 +75,7 @@ pub mod query_cmd;
 mod quick_cmd;
 #[cfg(test)]
 mod rtl_tests;
+mod saved_results;
 mod scenario_cmd;
 mod security_cmd;
 mod shape_arrange;
@@ -4478,12 +4481,12 @@ impl SheetEngine {
     /// ([`bo_encoding::convert_workbook`]); one undo step. Returns the number
     /// of cells converted (also reported as `legacyConverted`).
     pub fn convert_legacy_text(&mut self) -> Result<usize> {
-        let wb = self.wb.as_deref_mut().ok_or(EngineError::NoDocument)?;
-        if !bo_encoding::workbook_has_legacy_fonts(wb) {
+        if !bo_encoding::workbook_has_legacy_fonts(self.wb()?) {
             // Nothing to convert: no undo snapshot (a full copy of the workbook).
             self.legacy_converted = 0;
             return Ok(0);
         }
+        let wb = self.wb.as_deref_mut().ok_or(EngineError::NoDocument)?;
         let before = Box::new(wb.clone());
         let n = bo_encoding::convert_workbook(wb);
         self.legacy_converted = n;
@@ -4499,18 +4502,48 @@ impl SheetEngine {
     /// results are kept unless the file asks for a full calculation on load
     /// (ECMA-376 Part 1, §18.2.2 `calcPr/@fullCalcOnLoad`).
     fn load_opened(&mut self, mut wb: Workbook, name: &str) {
-        if self.recalc_on_open || full_calc_on_load(&wb) {
+        let stand = saved_results::stand(&wb);
+        if (self.recalc_on_open && !stand) || full_calc_on_load(&wb) {
             self.live.rebuild(&mut wb);
-        } else {
-            self.live.rebuild_from_file(&mut wb);
+            self.install(wb, name);
+            return;
+        }
+        let calc = self.live.open_from_file(&mut wb);
+        if stand {
+            self.live.trust_saved_results();
         }
         self.install(wb, name);
+        if let Some(slot) = self.wb.as_mut() {
+            slot.defer(calc);
+        }
     }
 
-    /// Calculate every formula of files opened from now on, whatever their saved results
-    /// (a desktop spreadsheet recalculates a file saved by another application when it
-    /// opens it). Off by default: saved results are kept unless the file asks for a full
-    /// calculation (§18.2.2 `calcPr/@fullCalcOnLoad`).
+    /// Whether the formula engine of the open workbook waits for the first change or for
+    /// idle time.
+    #[must_use]
+    pub fn calculation_waits(&self) -> bool {
+        self.wb.as_ref().is_some_and(wb_slot::WbSlot::is_deferred)
+    }
+
+    /// Builds the formula engine a file was opened without on a thread, so that the first
+    /// change does not have to. For a window to call once the file is on the screen.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn prepare_calculation(&mut self) {
+        if let Some(wb) = self.wb.as_mut() {
+            wb.build_in_background();
+        }
+    }
+
+    /// [`SheetEngine::prepare_calculation`] without a thread: builds about `cells` cells;
+    /// whether there is more to do.
+    pub fn prepare_calculation_slice(&mut self, cells: usize) -> bool {
+        (self.wb.as_mut()).is_some_and(|wb| wb.build_slice(cells))
+    }
+
+    /// Calculate every formula of files opened from now on whose saved results do not stand
+    /// (`sheet/saved_results.rs`: files of other applications and of older engines), as every
+    /// BlueSheet application does. Off by default, for conversions: results are kept unless
+    /// the file asks for a full calculation (§18.2.2 `calcPr/@fullCalcOnLoad`).
     pub fn set_recalc_on_open(&mut self, on: bool) {
         self.recalc_on_open = on;
     }
@@ -5800,7 +5833,30 @@ impl SheetEngine {
 
     fn save_shown(&mut self, format: &str, sheet: usize) -> Result<Vec<u8>> {
         let locale = self.locale;
-        if matches!(format, "xlsx" | "xml") {
+        // Without anything to bring up to date the workbook is only read, so that saving a
+        // file just opened does not wait for its formula engine.
+        let stale = matches!(format, "xlsx" | "xml")
+            && self.wb.as_deref().is_some_and(|wb| {
+                self.live.needs_calculation()
+                    || theme_file::has_own_drawings(wb)
+                    || query_cmd::has_ecma_parts(wb)
+                    || wb.sheets.iter().any(|s| {
+                        !s.form_controls.is_empty()
+                            || s.charts.iter().any(|c| c.dirty || c.part.is_empty())
+                            // Linked pictures that are new or changed (`store_linked_pictures`).
+                            || s.shape_groups.iter().any(|g| !g.in_file)
+                    })
+            });
+        if stale {
+            // Manual calculation with calcPr/@calcOnSave (§18.2.2): calculate first, so that the
+            // stored pictures and chart values below are those of the saved cells.
+            if let Some(wb) = self.wb.as_deref_mut() {
+                let calc = bo_sheet::calcopts::CalcSettings::read(wb);
+                if calc.calc_on_save && self.live.needs_calculation() {
+                    self.live.calculate(wb, None);
+                    self.invalidate(None);
+                }
+            }
             self.store_linked_pictures();
             if let Some(wb) = self.wb.as_deref_mut() {
                 if wb
@@ -5818,19 +5874,14 @@ impl SheetEngine {
                 bo_sheet::formctl::sync_from_links(wb);
                 // Connections and query tables of the Get & Transform queries (§18.12–13).
                 query_cmd::sync_ecma_parts(wb);
-                // Manual calculation with calcPr/@calcOnSave (§18.2.2): calculate first.
-                let calc = bo_sheet::calcopts::CalcSettings::read(wb);
-                if calc.calc_on_save && self.live.needs_calculation() {
-                    self.live.calculate(wb, None);
-                    self.invalidate(None);
-                }
             }
         }
         let wb = self.wb()?;
         match format {
             "xlsx" | "xml" => {
-                let bytes =
-                    bo_xlsx::write_xlsx(wb).map_err(|e| EngineError::Sheet(e.to_string()))?;
+                let app = saved_results::app_to_save(wb, &self.live);
+                let bytes = bo_xlsx::write_xlsx_with_app(wb, app)
+                    .map_err(|e| EngineError::Sheet(e.to_string()))?;
                 let target = self.save_variant.or(self.file_variant);
                 let bytes = match (&self.legacy_vba, target) {
                     // A project from a legacy file: added to a macro-enabled target.

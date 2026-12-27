@@ -37,12 +37,13 @@ pub(super) fn kind_at(
     })
 }
 
-/// The block without what its formulas spilled: that would be in their way.
+/// The block without what its array formulas filled: they fill it again, and values set there
+/// would be in their way.
 pub(super) fn without_spilled(clip: &mut Clip) {
     let first = clip.range.first;
     let spills: Vec<CellRange> = (clip.cells.iter())
         .filter_map(|(r, c, cell)| {
-            let f = cell.formula.as_ref().filter(|f| f.dynamic)?;
+            let f = cell.formula.as_ref()?;
             let FormulaKind::Array { range } = &f.kind else {
                 return None;
             };

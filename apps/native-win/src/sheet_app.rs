@@ -848,9 +848,9 @@ impl Shell {
                     internal,
                 } => win32::set_cells(&text, &html, &internal),
                 Request::Paste => {
-                    let there = win32::read_cells();
+                    let (cells, there) = win32::read_cells();
                     redraw |= self.view.paste_forms(
-                        there.cells.as_deref(),
+                        cells.as_deref(),
                         there.xml.as_deref(),
                         there.html.as_deref(),
                         there.text,
@@ -1188,6 +1188,11 @@ impl Handler for Shell {
         self.dirty = false;
         if let Err(e) = self.render() {
             eprintln!("render: {e}");
+        }
+        // The file is on the screen: its formula engine is built before the first edit.
+        let engine = self.view.view_mut().engine_mut();
+        if engine.calculation_waits() {
+            engine.prepare_calculation();
         }
         if self.perf.is_some() && std::env::var_os("BLUEOFFICE_NATIVE_GPU").is_some() {
             self.gpu_ms = self.gpu.as_ref().map_or(0.0, |g| g.device.wait_gpu_ms());

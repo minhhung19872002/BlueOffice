@@ -1137,6 +1137,7 @@
       "linear": "Linear format",
       "professional": "Professional format",
       "editInPlace": "Edit equation in place",
+      "dialog": "Equation Editor…",
       "unicode": "Unicode",
       "latex": "LaTeX",
       "text": "Text",
@@ -2153,6 +2154,7 @@
       "labels": {
         "grandTotal": "Grand Total",
         "total": "Total",
+        "totalOf": "Total {value}",
         "values": "Values",
         "all": "(All)",
         "multiple": "(Multiple Items)",

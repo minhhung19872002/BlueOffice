@@ -506,6 +506,8 @@ impl SheetEngine {
         tables.truncate(MAX_NAMES);
         let mut called = Vec::new();
         let mut used: Vec<String> = Vec::new();
+        // The names are compared with those of the tables there.
+        std::mem::swap(&mut wb.sheets, &mut sheets);
         for (k, t) in (1..).zip(&mut tables) {
             *t = plain(t);
             let valid = bo_sheet::table::valid_table_name(&t.display_name)
@@ -519,6 +521,7 @@ impl SheetEngine {
             t.name.clone_from(&t.display_name);
             used.push(t.name.clone());
         }
+        std::mem::swap(&mut wb.sheets, &mut sheets);
         let mut import = StyleImport::default();
         let mut style =
             |wb: &mut Workbook, s: u32| import.format(&mut wb.styles, &from.book.styles, s);

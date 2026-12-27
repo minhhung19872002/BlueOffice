@@ -4,7 +4,7 @@
  * document shows them; picking one puts it at the caret of the equation.
  */
 import { useTranslation } from '@blueoffice/i18n';
-import type { EditCommand, EditResult, MathSection } from '@blueoffice/platform';
+import type { MathSection } from '@blueoffice/platform';
 import { Popover, symbolEntry, type RibbonItem, type RibbonTab } from '@blueoffice/ui';
 import { ChevronDown } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -13,7 +13,8 @@ import { SYMBOL_SETS } from './equationSymbols';
 import styles from './EquationTab.module.css';
 import { EquationMenuPanel, EquationPicture } from './InsertMenus';
 
-type Run = (cmd: EditCommand) => Promise<EditResult | null>;
+/** Asks the engine for a gallery. */
+type LoadGallery = (gallery: string) => Promise<MathSection[] | null>;
 
 /** Pixels per point of the structures in a gallery. */
 const SCALE = 1.6;
@@ -43,13 +44,13 @@ export function StructurePanel({
   gallery,
   columns,
   query,
-  run,
+  pick,
   close,
 }: {
   gallery: string;
   columns: number;
-  query: Run;
-  run: Run;
+  query: LoadGallery;
+  pick: (id: string) => void;
   close: () => void;
 }) {
   const { t } = useTranslation();
@@ -57,10 +58,10 @@ export function StructurePanel({
   useEffect(() => {
     if (loaded.has(gallery)) return;
     let live = true;
-    void query({ cmd: 'mathStructures', gallery }).then((r) => {
-      if (!r?.structures) return;
-      loaded.set(gallery, r.structures);
-      if (live) setSections(r.structures);
+    void query(gallery).then((r) => {
+      if (!r) return;
+      loaded.set(gallery, r);
+      if (live) setSections(r);
     });
     return () => {
       live = false;
@@ -100,7 +101,7 @@ export function StructurePanel({
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => {
                     close();
-                    void run({ cmd: 'mathStructure', id: i.id });
+                    pick(i.id);
                   }}
                 >
                   <EquationPicture picture={i.picture} linear={i.what} scale={SCALE} />
@@ -219,10 +220,62 @@ export function EquationSymbols({
   );
 }
 
+/** The Symbols and Structures groups of an Equation tab, for every editor. */
+export function equationInsertGroups({
+  t,
+  disabled,
+  insert,
+  query,
+  pick,
+}: {
+  t: (key: string) => string;
+  disabled: boolean;
+  insert: (text: string) => void;
+  query: LoadGallery;
+  pick: (id: string) => void;
+}): RibbonTab['groups'] {
+  return [
+    {
+      id: 'equationSymbols',
+      label: t('equation.symbols'),
+      items: [
+        {
+          id: 'equation.symbols',
+          label: t('equation.symbols'),
+          size: 'large',
+          onSelect: () => {},
+          render: <EquationSymbols onInsert={insert} disabled={disabled} />,
+          simplifiedRender: <EquationSymbols onInsert={insert} disabled={disabled} compact />,
+        },
+      ],
+    },
+    {
+      id: 'equationStructures',
+      label: t('equation.groups.structures'),
+      smallColumns: true,
+      items: GALLERIES.map(([id, large, columns]) => ({
+        id: `equation.${id}`,
+        label: t(`equation.galleries.${id}`),
+        iconName: `eq.${id}`,
+        menu: [],
+        menuOnly: true,
+        compactMenu: true,
+        size: large ? ('large' as const) : ('small' as const),
+        ...(large ? {} : { labelled: true }),
+        enabled: !disabled,
+        onSelect: () => {},
+        menuContent: (close: () => void) => (
+          <StructurePanel gallery={id} columns={columns} query={query} pick={pick} close={close} />
+        ),
+      })),
+    },
+  ];
+}
+
 /** The Equation tab. */
 export function equationTab(c: DocRibbonContext): RibbonTab {
   const { t, state, exec, query, runFocus } = c;
-  const { named, drop, entry, small } = kit(c);
+  const { named, drop, entry } = kit(c);
   const math = state.edit?.math;
   const latex = !!state.edit?.equation?.latex;
   const insert = (text: string) =>
@@ -281,39 +334,14 @@ export function equationTab(c: DocRibbonContext): RibbonTab {
           ]),
         ],
       },
-      {
-        id: 'equationSymbols',
-        label: t('equation.symbols'),
-        items: [
-          {
-            id: 'equation.symbols',
-            label: t('equation.symbols'),
-            size: 'large',
-            onSelect: () => {},
-            render: <EquationSymbols onInsert={insert} disabled={!state.doc} />,
-            simplifiedRender: <EquationSymbols onInsert={insert} disabled={!state.doc} compact />,
-          },
-        ],
-      },
-      {
-        id: 'equationStructures',
-        label: t('equation.groups.structures'),
-        smallColumns: true,
-        items: GALLERIES.map(([id, large, columns]) =>
-          drop(`equation.${id}`, `equation.galleries.${id}`, `eq.${id}`, [], {
-            ...(large ? {} : small),
-            menuContent: (close) => (
-              <StructurePanel
-                gallery={id}
-                columns={columns}
-                query={query}
-                run={runFocus}
-                close={close}
-              />
-            ),
-          }),
-        ),
-      },
+      ...equationInsertGroups({
+        t,
+        disabled: !state.doc,
+        insert,
+        query: async (gallery) =>
+          (await query({ cmd: 'mathStructures', gallery }))?.structures ?? null,
+        pick: (id) => void runFocus({ cmd: 'mathStructure', id }),
+      }),
     ],
   };
 }

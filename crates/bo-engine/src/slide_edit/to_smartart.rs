@@ -54,7 +54,7 @@ pub(super) fn cmd_text_to_smartart(
     cmd_insert_smartart(tx, sel, layout, &items, look, Some(rect))?;
     // Same place in the stacking order and, for a placeholder, the same placeholder
     // (§19.3.1.21 graphicFrame: nvPr/ph), so its empty prompt does not come back.
-    to_place(tx, sel, path.first().copied(), &s.nv.placeholder)
+    to_place(tx, sel, path.first().copied(), s.nv.placeholder)
 }
 
 /// The diagram just inserted on top to `at` in the stacking order.
@@ -62,7 +62,7 @@ fn to_place(
     tx: &mut Tx<'_>,
     sel: &SlideSel,
     at: Option<usize>,
-    placeholder: &Option<Placeholder>,
+    placeholder: Option<Placeholder>,
 ) -> R<()> {
     let last = tx
         .pres
@@ -72,7 +72,7 @@ fn to_place(
         .saturating_sub(1);
     let mut n = tx.remove_node(sel.slide, &[last])?;
     if let ShapeNode::Frame(f) = &mut n {
-        f.nv.placeholder.clone_from(placeholder);
+        f.nv.placeholder = placeholder;
     }
     tx.insert_nodes(sel.slide, &[], at.map_or(last, |i| i.min(last)), vec![n])?;
     Ok(())
@@ -129,5 +129,5 @@ pub(super) fn cmd_pictures_to_smartart(
     super::cmd_delete(tx, sel)?;
     cmd_insert_smartart(tx, sel, layout, &items, look, Some(rect))?;
     let at = paths.iter().filter_map(|p| p.first().copied()).min();
-    to_place(tx, sel, at, &None)
+    to_place(tx, sel, at, None)
 }

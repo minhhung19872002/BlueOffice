@@ -1,0 +1,1 @@
+web: e2e secondary-formats.spec.ts translate.spec.ts --no-deps --project=chromium

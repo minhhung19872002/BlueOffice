@@ -4,7 +4,7 @@
 //! list editing in [`recipients`], envelopes and label sheets in [`sheets`].
 
 use crate::fields::{field_args, field_kind};
-use bo_model::{Block, Document, Section, SectionBreak};
+use bo_model::{Block, Document, MergeKind, Section, SectionBreak};
 
 pub mod listing;
 pub mod recipients;
@@ -116,6 +116,15 @@ pub fn combine(template: &Document, docs: Vec<rules::MergedDoc>) -> Document {
     let mut out = template.clone();
     out.sections.clear();
     out.comments.clear();
+    // The result is a document like any other.
+    out.design.merge_kind = None;
+    if template.design.merge_kind == Some(MergeKind::Directory) {
+        directory(&mut out, docs);
+        if out.sections.is_empty() {
+            out.sections = template.sections.clone();
+        }
+        return out;
+    }
     for (n, m) in docs.into_iter().enumerate() {
         for (i, mut s) in m.doc.sections.into_iter().enumerate() {
             if n > 0 && i == 0 && s.break_type == SectionBreak::Continuous {
@@ -138,6 +147,46 @@ pub fn combine(template: &Document, docs: Vec<rules::MergedDoc>) -> Document {
         out.sections = template.sections.clone();
     }
     out
+}
+
+/// A directory (§17.18.55 `catalog`): the records follow each other without a page of their own.
+/// A table that repeats goes on as one table; the empty paragraph a document must have after it
+/// stands once, at the end.
+fn directory(out: &mut Document, docs: Vec<rules::MergedDoc>) {
+    let empty =
+        |b: &Block| matches!(b, Block::Paragraph(p) if p.runs.iter().all(|r| r.content.is_empty()));
+    for m in docs {
+        let mut sections = m.doc.sections.into_iter();
+        if out.sections.is_empty() {
+            out.sections = sections.by_ref().collect();
+            continue;
+        }
+        let Some(last) = out.sections.last_mut() else {
+            return;
+        };
+        let mut blocks: Vec<Block> = sections.flat_map(|s| s.blocks).collect();
+        // The last paragraph of a record may carry the section properties of the template.
+        for b in blocks.last_mut().into_iter().chain(last.blocks.last_mut()) {
+            if let Block::Paragraph(p) = b {
+                p.src = None;
+            }
+        }
+        if let [.., Block::Table(_), end] = last.blocks.as_slice() {
+            if empty(end) {
+                last.blocks.pop();
+            }
+        }
+        if let (Some(Block::Table(t)), Some(Block::Table(next))) =
+            (last.blocks.last_mut(), blocks.first_mut())
+        {
+            if t.grid == next.grid && t.props == next.props {
+                t.src = None;
+                t.rows.append(&mut next.rows);
+                blocks.remove(0);
+            }
+        }
+        last.blocks.append(&mut blocks);
+    }
 }
 
 /// One document with the template repeated for every record (each record starts
@@ -227,5 +276,35 @@ mod tests {
             "Kính gửi: Nguyễn Văn An, Giám đốc\nKính gửi: Trần Thị Bình"
         );
         assert_eq!(m.sections[1].break_type, SectionBreak::NextPage);
+    }
+
+    #[test]
+    fn a_directory_lists_the_records_after_each_other() {
+        let mut t = template();
+        t.design.merge_kind = Some(MergeKind::Directory);
+        let m = merge_all(&t, &data());
+        assert_eq!(m.sections.len(), 1);
+        assert_eq!(m.sections[0].blocks.len(), 2);
+        assert_eq!(m.design.merge_kind, None);
+        // A table row per record: one table, one paragraph after it.
+        let row = bo_model::Row {
+            cells: vec![bo_model::Cell {
+                blocks: t.sections[0].blocks.clone(),
+                ..bo_model::Cell::default()
+            }],
+            ..bo_model::Row::default()
+        };
+        t.sections[0].blocks = vec![
+            Block::Table(bo_model::Table {
+                rows: vec![row],
+                ..bo_model::Table::default()
+            }),
+            Block::Paragraph(Paragraph::default()),
+        ];
+        let m = merge_all(&t, &data());
+        let [Block::Table(rows), Block::Paragraph(_)] = m.sections[0].blocks.as_slice() else {
+            panic!("a table and a paragraph");
+        };
+        assert_eq!(rows.rows.len(), 2);
     }
 }

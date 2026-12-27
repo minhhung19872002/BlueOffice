@@ -63,7 +63,7 @@ describe('comment thread of a balloon', () => {
     const input = screen.getByTestId('comment-reply-input');
     input.focus();
     fireEvent.change(input, { target: { value: 'done' } });
-    fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true });
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toMatchObject({ cmd: 'replyComment', id: 1, text: 'done' });
     // The box closes; the keyboard stays in the thread (Escape still closes it).

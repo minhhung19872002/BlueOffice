@@ -34,8 +34,14 @@ pub struct DeckSpec {
     pub slides: Vec<SlideSpec>,
     /// `dc:title` of the core properties.
     pub title: Option<String>,
+    /// Who wrote the comments ([`SlideSpec::comments`]).
+    pub authors: Vec<crate::comments::CommentAuthor>,
     /// Masters of the deck; empty: one built-in master.
     pub masters: Vec<MasterSpec>,
+    /// Sounds (WAV files) of links and transitions: name and file.
+    pub sounds: Vec<(String, Vec<u8>)>,
+    /// Custom shows (§19.2.1.6 `custShow`): name and slides from 0.
+    pub shows: Vec<(String, Vec<usize>)>,
 }
 
 /// A slide master (§19.3.1.42 `sldMaster`) with its theme; it gets the three layouts of
@@ -153,6 +159,11 @@ pub struct SlideSpec {
     pub transition: Option<TransitionSpec>,
     /// Main-sequence effects (§19.3.1.48 `timing`), in order.
     pub animations: Vec<AnimSpec>,
+    /// The whole §19.3.1.48 `timing` instead of `animations`: each `spid` is the letter `s` and
+    /// an index into `shapes`, or `g` and the number of a group.
+    pub timing: Option<bo_model::slide::XmlElement>,
+    /// Comments ([MS-PPTX] 2.1 comment part); their authors are [`DeckSpec::authors`].
+    pub comments: Vec<crate::comments::ModernComment>,
 }
 
 /// A slide transition (§19.3.1.50 `transition`).
@@ -169,6 +180,12 @@ pub struct TransitionSpec {
     pub advance_after_ms: Option<u32>,
     /// Exact duration in ms ([MS-PPTX] `p14:dur`).
     pub dur_ms: Option<u32>,
+    /// A click does not go on (`advClick`). This and the sounds go with the effects of §19.5.
+    pub no_click: bool,
+    /// Sound: index into [`DeckSpec::sounds`] and whether it goes round (§19.3.1.51 `stSnd`).
+    pub sound: Option<(usize, bool)>,
+    /// It stops the sound that plays (§19.3.1.20 `endSnd`).
+    pub stop_sound: bool,
 }
 
 /// An effect of a slide's main sequence on one of its shapes.
@@ -193,6 +210,33 @@ pub struct MediaCall {
     pub command: String,
     /// The clip is a video (else audio).
     pub video: bool,
+}
+
+/// `timing` with the ids of the shapes; what targets none is left out, also the nodes above it that
+/// are empty then (§19.5.33 childTnLst has a node at least).
+fn own_timing(
+    el: &bo_model::slide::XmlElement,
+    id: &dyn Fn(&str) -> Option<u32>,
+) -> Option<bo_model::slide::XmlElement> {
+    use bo_model::slide::XmlNode;
+    let mut out = el.clone();
+    if let Some((_, v)) = out.attrs.iter_mut().find(|(k, _)| k == "spid") {
+        *v = id(v)?.to_string();
+    }
+    let list = |name: &str| matches!(name, "p:childTnLst" | "p:subTnLst" | "p:bldLst");
+    out.children = Vec::with_capacity(el.children.len());
+    for c in &el.children {
+        let XmlNode::Element(e) = c else {
+            out.children.push(c.clone());
+            continue;
+        };
+        match own_timing(e, id) {
+            Some(e) => out.children.push(XmlNode::Element(e)),
+            None if list(&el.name) || (list(&e.name) && e.name != "p:childTnLst") => {}
+            None => return None,
+        }
+    }
+    (!list(&el.name) || !out.children.is_empty()).then_some(out)
 }
 
 /// §19.3.1.48 timing of the effects whose target was written (`written` = shape index → id, id of
@@ -277,7 +321,8 @@ fn timing_xml(anims: &[AnimSpec], written: &[(usize, u32, Option<u32>)]) -> Stri
 
 /// `p:transition` of a transition spec (attributes `spd`, `advTm`; one effect child); an effect
 /// of [MS-PPTX] (`p14:`, `p15:`, `p159:`) or an exact duration in `mc:AlternateContent`.
-fn transition_xml(t: &TransitionSpec) -> String {
+/// `sound`: the attributes of its sound ([`sound_ref`]).
+fn transition_xml(t: &TransitionSpec, sound: Option<&str>) -> String {
     if t.dur_ms.is_some() || t.effect.contains(':') {
         let kind = (!t.effect.is_empty()).then(|| crate::anim::kind_named(&t.effect));
         let x = crate::anim::write_transition(&bo_model::slide::Transition {
@@ -300,6 +345,9 @@ fn transition_xml(t: &TransitionSpec) -> String {
     {
         let _ = write!(a, r#" spd="{sp}""#);
     }
+    if t.no_click {
+        a.push_str(r#" advClick="0""#);
+    }
     if let Some(ms) = t.advance_after_ms {
         let _ = write!(a, r#" advTm="{ms}""#);
     }
@@ -312,7 +360,32 @@ fn transition_xml(t: &TransitionSpec) -> String {
         }
         format!("<p:{}{attrs}/>", escape(&t.effect))
     };
-    format!("<p:transition{a}>{effect}</p:transition>")
+    // §19.3.1.39 sndAc.
+    let action = match (sound, t.stop_sound) {
+        (Some(s), _) => {
+            let turn = if t.sound.is_some_and(|s| s.1) {
+                r#" loop="1""#
+            } else {
+                ""
+            };
+            format!("<p:sndAc><p:stSnd{turn}><p:snd {s}/></p:stSnd></p:sndAc>")
+        }
+        (None, true) => "<p:sndAc><p:endSnd/></p:sndAc>".to_owned(),
+        _ => String::new(),
+    };
+    format!("<p:transition{a}>{effect}{action}</p:transition>")
+}
+
+/// The attributes of `a:snd` / `p:snd` for sound `i` of the deck, its relationship added.
+fn sound_ref(i: usize, deck: &DeckSpec, rels: &mut Rels) -> Option<String> {
+    let (name, _) = deck.sounds.get(i)?;
+    let rid = format!("rId{}", rels.len() + 1);
+    rels.push(rel(&rid, "audio", &format!("../media/{}", sound_file(i))));
+    Some(format!(r#"r:embed="{rid}" name="{}""#, escape(name)))
+}
+
+fn sound_file(i: usize) -> String {
+    format!("sound{}.wav", i + 1)
 }
 
 /// Placeholder role of a shape (§19.7.10 `ST_PlaceholderType`).
@@ -500,6 +573,14 @@ pub struct Picture {
 /// A shape, text box or picture.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ShapeSpec {
+    /// Title and description for people who do not see it (§20.1.2.2.8 cNvPr@title, @descr).
+    pub alt: [String; 2],
+    /// Columns of the text and the space between them in EMU (§21.1.2.1.1 bodyPr@numCol,
+    /// @spcCol).
+    pub columns: Option<(u32, i64)>,
+    /// Opacity of a gradient or picture fill in 1/1000 % (a colour has its own,
+    /// [`Paint::Clear`]).
+    pub fill_alpha: Option<i32>,
     /// Shape name (`p:cNvPr/@name`).
     pub name: String,
     /// Left offset in EMU (`a:xfrm/a:off/@x`).
@@ -543,6 +624,10 @@ pub struct ShapeSpec {
     pub autofit: Option<bo_model::slide::Autofit>,
     /// Picture content: the shape is written as `p:pic` instead of `p:sp`.
     pub picture: Option<Picture>,
+    /// What the picture stands for, a package of its own in a `.ppt` ([MS-ODRAW] §2.3.2.23
+    /// metroBlob): a shape, a diagram or ink. It is written in place of the picture unless the
+    /// shape is in a group.
+    pub stands_for: Option<Vec<u8>>,
     /// Crop of the picture left, top, right, bottom in 1/1000 % (§20.1.8.55 `srcRect`).
     pub crop: [i32; 4],
     /// Table content: the shape is written as a `p:graphicFrame` holding an `a:tbl`.
@@ -648,6 +733,10 @@ pub struct CellSpec {
     pub v_merge: bool,
     /// Fill; `None` = no fill.
     pub fill: Option<String>,
+    /// A gradient, pattern or transparent fill, over `fill`; pictures are left out.
+    pub paint: Option<Paint>,
+    /// Direction of the text (`vert`, §20.1.10.82); `None`: horizontal.
+    pub vertical: Option<String>,
     /// Borders left, right, top, bottom (`lnL`, `lnR`, `lnT`, `lnB`); `None` = none.
     pub borders: [Option<LineSpec>; 4],
     /// Margins left, right, top, bottom in EMU (`marL`, `marR`, `marT`, `marB`).
@@ -790,6 +879,17 @@ fn autofit_xml(fit: Option<&bo_model::slide::Autofit>) -> String {
 /// A text run (§21.1.2.3.8 `r`).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct RunSpec {
+    /// `sngStrike` or `dblStrike` (§21.1.2.3.9 rPr@strike).
+    pub strike: Option<String>,
+    /// Colour behind the text (§21.1.2.3.4 highlight), `RRGGBB`.
+    pub highlight: Option<String>,
+    /// `small` or `all` (rPr@cap).
+    pub caps: Option<String>,
+    /// Space between the characters in hundredths of a point (rPr@spc).
+    pub spacing: i32,
+    /// The run is an equation, `text` its linear form: content of an `a14:m` ([MS-ODRAWXML]
+    /// 2.6) as XML.
+    pub omml: Option<String>,
     /// Run text (`a:t`).
     pub text: String,
     /// Bold (`a:rPr/@b`).
@@ -855,6 +955,12 @@ type Links = std::collections::BTreeMap<String, String>;
 
 /// Start of the action of a jump of the show.
 pub(crate) const SHOW_JUMP: &str = "ppaction://hlinkshowjump?jump=";
+/// Splits the sound off a link ([`DeckSpec::sounds`]).
+pub const SOUND_MARK: char = '\u{1F}';
+/// Start of the action of a custom show.
+const CUSTOM_SHOW: &str = "ppaction://customshow?id=";
+/// The action that only plays a sound.
+const NO_ACTION: &str = "ppaction://noaction";
 /// Start of the action of a macro.
 const MACRO: &str = "ppaction://macro?name=";
 /// Start of a link to a program.
@@ -871,7 +977,27 @@ const JUMPS: [&str; 6] = [
 
 /// The `a:hlinkClick` of `link` on a slide of `slides`, its relationship added to `rels`; `None`
 /// for a place this deck does not have.
-fn link_xml(link: &str, slides: usize, rels: &mut Rels) -> Option<String> {
+///
+/// A link may end with [`SOUND_MARK`] and what it plays: an index into [`DeckSpec::sounds`] or
+/// `stop`.
+fn link_xml(link: &str, slides: usize, deck: &DeckSpec, rels: &mut Rels) -> Option<String> {
+    let Some((link, sound)) = link.split_once(SOUND_MARK) else {
+        return target_xml(link, slides, deck, rels);
+    };
+    let xml = target_xml(link, slides, deck, rels)
+        .unwrap_or_else(|| format!(r#"<a:hlinkClick r:id="" action="{NO_ACTION}"/>"#));
+    let start = xml.strip_suffix("/>")?;
+    // §20.1.2.2.32 snd.
+    match sound.parse().ok() {
+        Some(i) => match sound_ref(i, deck, rels) {
+            Some(s) => Some(format!("{start}><a:snd {s}/></a:hlinkClick>")),
+            None => Some(xml),
+        },
+        None => Some(format!(r#"{start} endSnd="1"/>"#)),
+    }
+}
+
+fn target_xml(link: &str, slides: usize, deck: &DeckSpec, rels: &mut Rels) -> Option<String> {
     let rid = format!("rId{}", rels.len() + 1);
     if let Some(n) = link.strip_prefix('#') {
         let n = n
@@ -892,6 +1018,16 @@ fn link_xml(link: &str, slides: usize, rels: &mut Rels) -> Option<String> {
         let action = PROGRAM.trim_end_matches('?');
         return Some(format!(r#"<a:hlinkClick r:id="{rid}" action="{action}"/>"#));
     }
+    if let Some(show) = link.strip_prefix(CUSTOM_SHOW) {
+        let id = show.split('&').next()?.parse::<usize>().ok()?;
+        let back = if show.ends_with("&return=true") {
+            "&amp;return=true"
+        } else {
+            ""
+        };
+        return (id < deck.shows.len())
+            .then(|| format!(r#"<a:hlinkClick r:id="" action="{CUSTOM_SHOW}{id}{back}"/>"#));
+    }
     if link.starts_with("ppaction:") {
         let jump = link.strip_prefix(SHOW_JUMP)?;
         return JUMPS
@@ -910,20 +1046,22 @@ fn link_elements(
     links: &Links,
 ) -> String {
     let of = |l: Option<&String>| l.and_then(|l| links.get(l)).map_or("", String::as_str);
-    format!(
-        "{}{}",
-        of(link),
-        of(hover).replacen("a:hlinkClick", over, 1)
-    )
+    format!("{}{}", of(link), of(hover).replace("a:hlinkClick", over))
 }
 
 /// `p:cNvPr` (§20.1.2.2.8) of a shape with its links.
 fn c_nv_pr(id: u32, name: &str, s: &ShapeSpec, links: &Links) -> String {
     let l = link_elements(s.link.as_ref(), s.hover.as_ref(), "a:hlinkHover", links);
-    if l.is_empty() {
-        return format!(r#"<p:cNvPr id="{id}" name="{name}"/>"#);
+    let mut a = String::new();
+    for (k, v) in ["title", "descr"].iter().zip(&s.alt) {
+        if !v.is_empty() {
+            let _ = write!(a, r#" {k}="{}""#, escape(v));
+        }
     }
-    format!(r#"<p:cNvPr id="{id}" name="{name}">{l}</p:cNvPr>"#)
+    if l.is_empty() {
+        return format!(r#"<p:cNvPr id="{id}" name="{name}"{a}/>"#);
+    }
+    format!(r#"<p:cNvPr id="{id}" name="{name}"{a}>{l}</p:cNvPr>"#)
 }
 
 /// Attributes and children of the properties of a run (§21.1.2.3.9 `rPr`), its link left out.
@@ -956,6 +1094,16 @@ pub(crate) fn run_props(r: &RunSpec) -> (String, String) {
             a.push_str(no);
         }
     }
+    if let Some(s) = r.strike.as_deref() {
+        let _ = write!(a, r#" strike="{}""#, escape(s));
+    }
+    if let Some(c) = r.caps.as_deref() {
+        let _ = write!(a, r#" cap="{}""#, escape(c));
+    }
+    if r.spacing != 0 {
+        // §20.1.10.74 ST_TextPoint.
+        let _ = write!(a, r#" spc="{}""#, r.spacing.clamp(-400_000, 400_000));
+    }
     if r.baseline != 0 {
         let _ = write!(a, r#" baseline="{}""#, r.baseline.clamp(-100_000, 100_000));
     }
@@ -967,13 +1115,22 @@ pub(crate) fn run_props(r: &RunSpec) -> (String, String) {
         // Before the fonts in CT_TextCharacterProperties.
         kids.push_str(&shadow_xml(s).unwrap_or_default());
     }
+    if let Some(c) = r.highlight.as_deref().and_then(hex) {
+        let _ = write!(kids, r#"<a:highlight><a:srgbClr val="{c}"/></a:highlight>"#);
+    }
     if let Some(f) = r.font.as_deref().filter(|f| !f.is_empty()) {
         let _ = write!(kids, r#"<a:latin typeface="{}"/>"#, escape(f));
     }
     (a, kids)
 }
 
+/// An equation of a paragraph ([MS-ODRAWXML] 2.6 `m`), its math the content.
+const EQUATION: &str = "<a14:m>";
+
 fn run_xml(r: &RunSpec, links: &Links) -> String {
+    if let Some(m) = &r.omml {
+        return format!("{EQUATION}{m}</a14:m>");
+    }
     let (own, mut kids) = run_props(r);
     let a = format!(r#" lang="vi-VN"{own} dirty="0""#);
     // §21.1.2.3.5 hlinkClick, §21.1.2.3.7 hlinkMouseOver, after the fonts in
@@ -1211,13 +1368,16 @@ fn cell_xml(c: &CellSpec, styled: bool, links: &Links) -> String {
     for (tag, ln) in ["lnL", "lnR", "lnT", "lnB"].iter().zip(&c.borders) {
         match ln
             .as_ref()
-            .and_then(|l| Some((l.color.as_deref().and_then(hex)?, l.width)))
+            .and_then(|l| Some((l.color.as_deref().and_then(hex)?, l)))
         {
-            Some((col, w)) => {
+            Some((col, LineSpec { width: w, dash, .. })) => {
+                let dash = dash.as_ref().map_or_else(String::new, |d| {
+                    format!(r#"<a:prstDash val="{}"/>"#, escape(d))
+                });
                 let _ = write!(
                     pr,
-                    r#"<a:{tag} w="{}"><a:solidFill><a:srgbClr val="{col}"/></a:solidFill></a:{tag}>"#,
-                    w.clamp(0, 20_116_800)
+                    r#"<a:{tag} w="{}"><a:solidFill><a:srgbClr val="{col}"/></a:solidFill>{dash}</a:{tag}>"#,
+                    (*w).clamp(0, 20_116_800)
                 );
             }
             None if styled => {}
@@ -1226,13 +1386,23 @@ fn cell_xml(c: &CellSpec, styled: bool, links: &Links) -> String {
             }
         }
     }
-    match c.fill.as_deref() {
-        Some(f) => pr.push_str(&solid(f)),
-        None if styled => {}
-        None => pr.push_str("<a:noFill/>"),
+    let paint = c
+        .paint
+        .as_ref()
+        .filter(|p| !matches!(p, Paint::Picture { .. }));
+    match (paint, c.fill.as_deref()) {
+        (Some(p), _) => pr.push_str(&paint_xml(p, None)),
+        (None, Some(f)) => pr.push_str(&solid(f)),
+        (None, None) if styled => {}
+        (None, None) => pr.push_str("<a:noFill/>"),
     }
+    let vert = c
+        .vertical
+        .as_ref()
+        .map(|v| format!(r#" vert="{}""#, escape(v)))
+        .unwrap_or_default();
     format!(
-        r#"<a:tc{a}><a:txBody><a:bodyPr/><a:lstStyle/>{paras}</a:txBody><a:tcPr marL="{l}" marR="{r}" marT="{t}" marB="{b}"{anchor}>{pr}</a:tcPr></a:tc>"#
+        r#"<a:tc{a}><a:txBody><a:bodyPr/><a:lstStyle/>{paras}</a:txBody><a:tcPr marL="{l}" marR="{r}" marT="{t}" marB="{b}"{vert}{anchor}>{pr}</a:tcPr></a:tc>"#
     )
 }
 
@@ -1360,7 +1530,23 @@ fn shape_xml(
     }
     let mut sp_pr = format!("{}{}", xfrm(s), geometry(s));
     if let Some(p) = &s.fill {
-        sp_pr.push_str(&paint_xml(p, fill_rid));
+        let mut paint = paint_xml(p, fill_rid);
+        if let Some(a) = s.fill_alpha.map(|a| a.clamp(0, 100_000)) {
+            // §20.1.8.4 alphaModFix of the picture, §20.1.2.3.1 alpha of every stop.
+            paint = match (p, fill_rid) {
+                (Paint::Picture { .. }, Some(rid)) => paint.replacen(
+                    &format!(r#"<a:blip r:embed="{rid}"/>"#),
+                    &format!(r#"<a:blip r:embed="{rid}"><a:alphaModFix amt="{a}"/></a:blip>"#),
+                    1,
+                ),
+                (Paint::Gradient(_), _) => paint.replace(
+                    r#""/></a:gs>"#,
+                    &format!(r#""><a:alpha val="{a}"/></a:srgbClr></a:gs>"#),
+                ),
+                _ => paint,
+            };
+        }
+        sp_pr.push_str(&paint);
     }
     if let Some(l) = &s.line {
         match l.color.as_deref().and_then(hex) {
@@ -1452,6 +1638,14 @@ fn shape_xml(
         }
         if let Some([l, t, r, b]) = s.insets.map(|i| i.map(|v| v.clamp(0, 51_206_400))) {
             let _ = write!(wrap, r#" lIns="{l}" tIns="{t}" rIns="{r}" bIns="{b}""#);
+        }
+        if let Some((n, gap)) = s.columns {
+            let _ = write!(
+                wrap,
+                r#" numCol="{}" spcCol="{}""#,
+                n.clamp(1, 16),
+                gap.clamp(0, 2_147_483_647)
+            );
         }
         if s.placeholder.is_none() {
             wrap.push_str(r#" rtlCol="0""#);
@@ -1880,11 +2074,14 @@ struct Media {
     pictures: usize,
     clips: usize,
     charts: usize,
+    /// Objects kept with their pictures ([`crate::kept`]) and the types of their parts.
+    kept: usize,
+    kept_types: Vec<(String, String)>,
     /// Extensions with a default content type.
     exts: Vec<String>,
 }
 
-type Rels = Vec<(String, String, String)>;
+pub(crate) type Rels = Vec<(String, String, String)>;
 
 impl Media {
     fn ext(&mut self, e: &str) {
@@ -1991,15 +2188,16 @@ fn tree_xml(
     list: &[ShapeSpec],
     deck: &DeckSpec,
     on_master: bool,
-) -> (String, Written) {
+) -> (String, Written, Vec<(u32, u32)>) {
     let mut shapes = String::new();
+    let mut groups = Vec::new();
     let mut written = Written::new();
     let mut links = Links::new();
     // The slides a jump could go to are not beside a master.
     let slides = if on_master { 0 } else { deck.slides.len() };
     for l in list.iter().flat_map(link_targets) {
         if !links.contains_key(l) {
-            if let Some(xml) = link_xml(l, slides, rels) {
+            if let Some(xml) = link_xml(l, slides, deck, rels) {
                 links.insert(l.clone(), xml);
             }
         }
@@ -2041,6 +2239,7 @@ fn tree_xml(
                 .take_while(|m| groups_of(m).starts_with(&path[..=d]));
             shapes.push_str(&group_head(next_id, bounds(members)));
             open.push((path[d], next_id));
+            groups.push((path[d], next_id));
             next_id += 1;
         }
         written.push((k, id, open.first().map(|o| o.1)));
@@ -2049,21 +2248,52 @@ fn tree_xml(
             .as_ref()
             .filter(|_| rid.is_some())
             .and_then(|m| media.clip(pkg, rels, m));
-        shapes.push_str(&shape_xml(
-            id,
-            sh,
-            Refs {
-                picture: rid.as_deref(),
-                chart: chart.as_deref(),
-                fill: fill.as_deref(),
-                clip: clip.as_ref().map(|(l, e)| (l.as_str(), e.as_str())),
-                master: on_master,
-            },
-            &links,
-        ));
+        let refs = Refs {
+            picture: rid.as_deref(),
+            chart: chart.as_deref(),
+            fill: fill.as_deref(),
+            clip: clip.as_ref().map(|(l, e)| (l.as_str(), e.as_str())),
+            master: on_master,
+        };
+        let mut xml = shape_xml(id, sh, refs, &links);
+        if let Some(blob) = sh.stands_for.as_ref().filter(|_| path.is_empty()) {
+            media.kept += 1;
+            let at = [sh.x, sh.y, sh.cx, sh.cy];
+            let (n, types) = (media.kept, &mut media.kept_types);
+            if let Some(own) = crate::kept::write(blob, (id, at), &xml, n, pkg, rels, types) {
+                xml = own;
+            }
+        }
+        if xml.contains(EQUATION) {
+            // ECMA-376 Part 3, §10.2.1: the linear form for readers without equations.
+            let plain = shape_xml(id, &without_equations(sh), refs, &links);
+            let _ = write!(
+                shapes,
+                r#"<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" xmlns:m="{}" Requires="a14">{xml}</mc:Choice><mc:Fallback>{plain}</mc:Fallback></mc:AlternateContent>"#,
+                bo_math::omml::NS
+            );
+        } else {
+            shapes.push_str(&xml);
+        }
     }
     shapes.push_str(&"</p:grpSp>".repeat(open.len()));
-    (shapes, written)
+    (shapes, written, groups)
+}
+
+/// The shape with the linear form of its equations.
+fn without_equations(s: &ShapeSpec) -> ShapeSpec {
+    let mut s = s.clone();
+    let cells = s
+        .table
+        .iter_mut()
+        .flat_map(|t| &mut t.rows)
+        .flat_map(|r| &mut r.cells);
+    for p in s.text.iter_mut().chain(cells.flat_map(|c| &mut c.text)) {
+        for r in &mut p.runs {
+            r.omml = None;
+        }
+    }
+    s
 }
 
 /// Writes `deck` as a `.pptx` package.
@@ -2156,17 +2386,49 @@ pub fn build_pptx(deck: &DeckSpec) -> Result<Vec<u8>, bo_opc::OpcError> {
             format!("slideMasters/slideMaster{}.xml", m + 1),
         ));
     }
+    if !deck.authors.is_empty() {
+        pkg.put_part(
+            "/ppt/authors.xml",
+            crate::comments::authors_xml(&deck.authors).into_bytes(),
+        );
+        ct.set_override("/ppt/authors.xml", crate::comments::CT_AUTHORS);
+        prels.push((
+            format!("rId{}", prels.len() + 1),
+            crate::comments::REL_AUTHORS.into(),
+            "authors.xml".into(),
+        ));
+    }
     let sld_lst = if sld_ids.is_empty() {
         String::new()
     } else {
         format!("<p:sldIdLst>{sld_ids}</p:sldIdLst>")
     };
+    // §19.2.1.7 custShowLst; a show of no slides has an empty list.
+    let mut shows = String::new();
+    for (i, (name, slides)) in deck.shows.iter().enumerate() {
+        let mut list = String::new();
+        for s in slides.iter().filter(|s| **s < deck.slides.len()) {
+            let _ = write!(list, r#"<p:sld r:id="rId{}"/>"#, s + 2);
+        }
+        let _ = write!(
+            shows,
+            r#"<p:custShow name="{}" id="{i}"><p:sldLst>{list}</p:sldLst></p:custShow>"#,
+            escape(name)
+        );
+    }
+    if !shows.is_empty() {
+        shows = format!("<p:custShowLst>{shows}</p:custShowLst>");
+    }
     pkg.put_part(
         "/ppt/presentation.xml",
-        format!(r#"{DECL}<p:presentation {NS}><p:sldMasterIdLst>{master_ids}</p:sldMasterIdLst>{notes_lst}{sld_lst}<p:sldSz cx="{w}" cy="{h}"/><p:notesSz cx="6858000" cy="9144000"/><p:defaultTextStyle><a:defPPr><a:defRPr lang="vi-VN"/></a:defPPr></p:defaultTextStyle></p:presentation>"#).into_bytes(),
+        format!(r#"{DECL}<p:presentation {NS}><p:sldMasterIdLst>{master_ids}</p:sldMasterIdLst>{notes_lst}{sld_lst}<p:sldSz cx="{w}" cy="{h}"/><p:notesSz cx="6858000" cy="9144000"/>{shows}<p:defaultTextStyle><a:defPPr><a:defRPr lang="vi-VN"/></a:defPPr></p:defaultTextStyle></p:presentation>"#).into_bytes(),
     );
     pkg.put_part("/ppt/_rels/presentation.xml.rels", rels_xml(&prels));
     let mut media = Media::default();
+    for (i, (_, data)) in deck.sounds.iter().enumerate() {
+        pkg.put_part(&format!("/ppt/media/{}", sound_file(i)), data.clone());
+        media.ext("wav");
+    }
     for (m, spec) in masters.iter().enumerate() {
         let n = m + 1;
         let first = 3 * m;
@@ -2189,7 +2451,7 @@ pub fn build_pptx(deck: &DeckSpec) -> Result<Vec<u8>, bo_opc::OpcError> {
             })
             .collect();
         rels.push(rel("rId4", "theme", &format!("../theme/theme{n}.xml")));
-        let (tree, _) = spec.map_or_else(Default::default, |s| {
+        let (tree, ..) = spec.map_or_else(Default::default, |s| {
             tree_xml(&mut pkg, &mut media, &mut rels, &s.shapes, deck, true)
         });
         let bg = spec
@@ -2252,7 +2514,8 @@ pub fn build_pptx(deck: &DeckSpec) -> Result<Vec<u8>, bo_opc::OpcError> {
             "slideLayout",
             &format!("../slideLayouts/slideLayout{layout}.xml"),
         )];
-        let (shapes, written) = tree_xml(&mut pkg, &mut media, &mut rels, &s.shapes, deck, false);
+        let (shapes, written, groups) =
+            tree_xml(&mut pkg, &mut media, &mut rels, &s.shapes, deck, false);
         let fill = s
             .background_fill
             .clone()
@@ -2267,9 +2530,29 @@ pub fn build_pptx(deck: &DeckSpec) -> Result<Vec<u8>, bo_opc::OpcError> {
         let transition = s
             .transition
             .as_ref()
-            .map(transition_xml)
+            .map(|t| {
+                let sound = t.sound.and_then(|(i, _)| sound_ref(i, deck, &mut rels));
+                transition_xml(t, sound.as_deref())
+            })
             .unwrap_or_default();
-        let timing = timing_xml(&s.animations, &written);
+        let timing = match &s.timing {
+            None => timing_xml(&s.animations, &written),
+            Some(t) => {
+                let id = |v: &str| {
+                    let n: u32 = v.get(1..)?.parse().ok()?;
+                    if v.starts_with('g') {
+                        return groups.iter().find(|(g, _)| *g == n).map(|(_, id)| *id);
+                    }
+                    let own = written.iter().find(|(k, ..)| *k == n as usize);
+                    own.filter(|_| v.starts_with('s')).map(|w| w.1)
+                };
+                let mut out = String::new();
+                if let Some(x) = own_timing(t, &id) {
+                    bo_drawingml::dom::write_element(&x, &mut out);
+                }
+                out
+            }
+        };
         let show = match (s.hidden, s.hide_master_shapes) {
             (false, false) => "",
             (true, false) => r#" show="0""#,
@@ -2284,6 +2567,21 @@ pub fn build_pptx(deck: &DeckSpec) -> Result<Vec<u8>, bo_opc::OpcError> {
             )
             .into_bytes(),
         );
+        if !s.comments.is_empty() {
+            let id = u32::try_from(256 + i).unwrap_or(u32::MAX);
+            let file = format!("comments/modernComment_{id:X}_0.xml");
+            let part = format!("/ppt/{file}");
+            pkg.put_part(
+                &part,
+                crate::comments::comments_xml(&s.comments, id, 0).into_bytes(),
+            );
+            ct.set_override(&part, crate::comments::CT_COMMENTS);
+            rels.push((
+                format!("rId{}", rels.len() + 1),
+                crate::comments::REL_COMMENTS.into(),
+                format!("../{file}"),
+            ));
+        }
         if !s.notes.is_empty() {
             notes_n += 1;
             let nname = format!("/ppt/notesSlides/notesSlide{notes_n}.xml");
@@ -2315,6 +2613,9 @@ pub fn build_pptx(deck: &DeckSpec) -> Result<Vec<u8>, bo_opc::OpcError> {
             &format!("{CT}drawingml.chart+xml"),
         );
     }
+    for (part, t) in &media.kept_types {
+        ct.set_override(part, t);
+    }
     for e in media.exts {
         if let Some(t) = media_type(&e).or_else(|| clip_type(&e)) {
             ct.defaults.push((e, t.to_owned()));
@@ -2340,6 +2641,7 @@ mod tests {
                     background_gradient: None,
                     transition: None,
                     animations: Vec::new(),
+                    timing: None,
                     layout: LayoutKind::Title,
                     shapes: vec![ShapeSpec {
                         placeholder: Some(Placeholder::CenterTitle),
@@ -2473,6 +2775,58 @@ mod tests {
                 .collect();
             assert_eq!(sizes, [6000, 4400, 2000], "notes: {notes}");
         }
+    }
+
+    #[test]
+    fn sounds_and_custom_shows_are_written() {
+        let link = |l: &str, hover: Option<&str>| ShapeSpec {
+            geometry: "rect".into(),
+            cx: 100,
+            cy: 100,
+            link: Some(l.into()),
+            hover: hover.map(str::to_owned),
+            ..ShapeSpec::default()
+        };
+        let deck = DeckSpec {
+            width: 12_192_000,
+            height: 6_858_000,
+            sounds: vec![("ding.wav".into(), b"RIFF".to_vec())],
+            shows: vec![("A & B".into(), vec![1, 0, 7])],
+            slides: vec![
+                SlideSpec {
+                    shapes: vec![
+                        link("ppaction://customshow?id=0&return=true", None),
+                        // No such show.
+                        link("ppaction://customshow?id=1", None),
+                        link("#2\u{1F}0", Some("ppaction://noaction\u{1F}stop")),
+                    ],
+                    transition: Some(TransitionSpec {
+                        effect: "fade".into(),
+                        no_click: true,
+                        sound: Some((0, true)),
+                        ..TransitionSpec::default()
+                    }),
+                    ..SlideSpec::default()
+                },
+                SlideSpec::default(),
+            ],
+            ..DeckSpec::default()
+        };
+        let bytes = build_pptx(&deck).unwrap();
+        let pkg = Package::read(&bytes, &bo_opc::Limits::default()).unwrap();
+        let text = |n: &str| String::from_utf8(pkg.part(n).unwrap().data.clone()).unwrap();
+        let p = text("/ppt/presentation.xml");
+        assert!(p.contains(r#"<p:custShowLst><p:custShow name="A &amp; B" id="0"><p:sldLst><p:sld r:id="rId3"/><p:sld r:id="rId2"/></p:sldLst></p:custShow></p:custShowLst>"#), "{p}");
+        let s = text("/ppt/slides/slide1.xml");
+        assert!(
+            s.contains(r#"action="ppaction://customshow?id=0&amp;return=true"/>"#),
+            "{s}"
+        );
+        assert!(!s.contains("customshow?id=1"));
+        assert!(s.contains(r#"<a:snd r:embed="rId3" name="ding.wav"/></a:hlinkClick><a:hlinkHover r:id="" action="ppaction://noaction" endSnd="1"/>"#), "{s}");
+        assert!(s.contains(r#"<p:transition advClick="0"><p:fade/><p:sndAc><p:stSnd loop="1"><p:snd r:embed="rId4" name="ding.wav"/></p:stSnd></p:sndAc></p:transition>"#), "{s}");
+        assert!(text("/ppt/slides/_rels/slide1.xml.rels").contains("../media/sound1.wav"));
+        assert!(crate::read_pptx(&bytes).is_ok());
     }
 
     #[test]

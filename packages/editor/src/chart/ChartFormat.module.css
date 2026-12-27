@@ -76,6 +76,13 @@
   margin: 0;
 }
 
+/* Buttons beside each other. */
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .color {
   display: flex;
   align-items: center;
@@ -92,6 +99,7 @@
 }
 
 .button,
+.buttons button,
 .color button,
 .list button {
   min-height: 24px;
@@ -105,6 +113,7 @@
 }
 
 .button:disabled,
+.buttons button:disabled,
 .color button:disabled {
   opacity: 0.5;
   cursor: default;

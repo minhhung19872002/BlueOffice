@@ -6,7 +6,7 @@
 //! part per worksheet (BrtRowHdr + BrtCell* / BrtFmla* records).
 
 use crate::bytes::{f64_at, slice, u16_at, u32_at, u8_at, utf16};
-use crate::look::{SharedText, MAX_BLANKS, MAX_RUNS};
+use crate::look::{SharedText, MAX_BLANKS, MAX_COLS, MAX_ROWS, MAX_RUNS};
 use crate::sheet::{
     error_text, rk_to_f64, Cell, CellValue, DefinedName, Lost, Workbook, Worksheet,
 };
@@ -530,6 +530,10 @@ fn parse_sheet(
         }
         // §2.5.9 Cell: column (4) + iStyleRef (24 bits) + flags (8 bits)
         let col = u32_at(d, 0)?;
+        // A damaged record outside the sheet (§2.2.1: 1 048 576 rows, 16 384 columns).
+        if row >= MAX_ROWS || col >= MAX_COLS {
+            continue;
+        }
         let style = u32_at(d, 4)? & 0x00FF_FFFF;
         let mut runs = Vec::new();
         let mut shared_text = |s: &SharedText| {
@@ -782,6 +786,35 @@ pub(crate) mod tests {
         assert_eq!(get(4, 3).value, CellValue::Number(1241.5));
         assert_eq!(get(4, 4).formula.as_deref(), Some("\"a\"&B1"));
         assert_eq!(get(4, 4).value, CellValue::Text("axin chào".into()));
+    }
+
+    #[test]
+    fn cells_outside_the_sheet_are_left_out() {
+        let row = |r: u32| brt(BRT_ROW_HDR, &r.to_le_bytes());
+        let number = |c: u32| {
+            let mut d = c.to_le_bytes().to_vec();
+            d.extend(0u32.to_le_bytes());
+            d.extend(1.0f64.to_le_bytes());
+            brt(BRT_CELL_REAL, &d)
+        };
+        let mut b = Vec::new();
+        for r in [0, MAX_ROWS - 1, MAX_ROWS, u32::MAX] {
+            b.extend(row(r));
+            for c in [0, MAX_COLS - 1, MAX_COLS, u32::MAX] {
+                b.extend(number(c));
+            }
+        }
+        let mut budget = Budget {
+            text: Some(1000),
+            cells: 1000,
+            blanks: 1000,
+            runs: 1000,
+        };
+        let look = read_styles(&[]);
+        let cells = parse_sheet(&b, &FormulaCtx::default(), &[], &look, &mut budget).unwrap();
+        let at: Vec<_> = cells.iter().map(|c| (c.row, c.col)).collect();
+        let (r, c) = (MAX_ROWS - 1, MAX_COLS - 1);
+        assert_eq!(at, [(0, 0), (0, c), (r, 0), (r, c)]);
     }
 
     proptest::proptest! {

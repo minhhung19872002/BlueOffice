@@ -146,10 +146,74 @@ fn swapped_rows_and_columns_keep_reading_their_neighbours() {
     assert_eq!(input(&e, 0, "F10"), "=E10*2");
     assert_eq!(input(&e, 0, "G10"), "=$E$10+F10");
     assert_eq!(input(&e, 0, "H10"), "=SUM($E$10:G10)");
-    assert_eq!(input(&e, 0, "E11"), "=E10+T!A1+$H$9");
+    assert_eq!(input(&e, 0, "E11"), "=E10+T!D10+$H$9");
     assert_eq!(number(&e, 0, "H10"), Some(18.0));
     e.undo().unwrap();
     assert_eq!(input(&e, 0, "F10"), "");
+}
+
+// The rest of the table measured on the reference is in bo-formula, `swapped_rows_and_columns`.
+#[test]
+fn swapped_references_with_a_sheet_name_read_what_the_reference_reads() {
+    let mut e = book(&[
+        ("B1", "11"),
+        ("B2", "=T!A1"),
+        ("B3", "=T!$A$1+T!$B2"),
+        ("B4", "=SUM(T!A1:$B$2)"),
+    ]);
+    let own = sheet_of(&e, 0).name.clone();
+    put(&mut e, 0, &[("B5", &format!("=$H20+'{own}'!$B$1"))]);
+    put(&mut e, 1, &[("A1", "7"), ("B2", "9"), ("D10", "100")]);
+    copy(&mut e, 0, "A1:B5", false);
+    for sheet in [0, 1] {
+        paste(&mut e, sheet, "D10", &json!({ "transpose": true }));
+        assert_eq!(input(&e, sheet, "E11"), "=T!D10");
+        assert_eq!(input(&e, sheet, "F11"), "=T!$A$1+T!$B2");
+        assert_eq!(input(&e, sheet, "G11"), "=SUM(T!D10:$E$11)");
+        let qualified = input(&e, sheet, "H11").replace('\'', "");
+        assert_eq!(qualified, format!("=$H20+{own}!$D$11"));
+        if sheet == 0 {
+            assert_eq!(number(&e, 0, "E11"), Some(100.0));
+            assert_eq!(number(&e, 0, "H11"), Some(11.0));
+        }
+        e.undo().unwrap();
+    }
+}
+
+#[test]
+fn rules_are_not_swapped_with_rows_and_columns() {
+    let mut e = book(&[("A2", "1"), ("B2", "2")]);
+    run(
+        &mut e,
+        &json!({ "cmd": "addCf", "sheet": 0, "range": rng("B2:B4"),
+            "rule": { "kind": "expression", "formula": "=$A2>H$20", "style": { "bold": true } } }),
+    );
+    copy(&mut e, 0, "A1:C5", false);
+    paste(&mut e, 1, "K20", &json!({ "transpose": true }));
+    let cf = &sheet_of(&e, 1).conditional_formats[0];
+    assert_eq!(cf.sqref[0].to_string(), "L21:N21");
+    assert_eq!(cf.rules[0].formulas, ["$A21>R$20"]);
+}
+
+#[test]
+fn no_objects_come_with_paste_special() {
+    let mut e = book(&[("A1", "1"), ("A2", "2"), ("A3", "3")]);
+    run(
+        &mut e,
+        &json!({ "cmd": "insertChart", "sheet": 0, "range": rng("A1:A3"), "kind": "column" }),
+    );
+    copy(&mut e, 0, "A1:Z60", false);
+    for (more, charts) in [
+        (json!({ "noBorders": true }), 0),
+        (json!({ "skipBlanks": true }), 0),
+        (json!({ "mergeRules": true }), 0),
+        (json!({ "cellsOnly": true }), 0),
+        (json!({}), 1),
+    ] {
+        paste(&mut e, 1, "B3", &more);
+        assert_eq!(sheet_of(&e, 1).charts.len(), charts, "{more}");
+        assert_eq!(number(&e, 1, "B5"), Some(3.0));
+    }
 }
 
 #[test]

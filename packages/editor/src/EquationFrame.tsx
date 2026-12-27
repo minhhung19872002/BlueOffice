@@ -5,7 +5,7 @@ import { useState, type PointerEvent as ReactPointerEvent } from 'react';
 import styles from './EquationFrame.module.css';
 import type { PageBox } from './Ruler';
 
-/** Pixels between the equation and its frame (`.bo-math-zone`). */
+/** Pixels beside the equation in its frame (`.bo-math-zone`). */
 const PAD = 2;
 const JUSTIFY: EquationJustify[] = ['left', 'right', 'center', 'centerGroup'];
 
@@ -28,6 +28,7 @@ export function EquationFrame({
   math,
   equation,
   run,
+  onSave,
   onDone,
 }: {
   /** The page of the caret on screen. */
@@ -35,6 +36,8 @@ export function EquationFrame({
   math: MathState;
   equation: EquationInfo | null | undefined;
   run: (c: EditCommand) => Promise<unknown>;
+  /** "Save as New Equation". */
+  onSave: () => void;
   /** The menu closed. */
   onDone: () => void;
 }) {
@@ -42,9 +45,9 @@ export function EquationFrame({
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const z = math.zone;
   const left = box.x + z.x * box.k - PAD;
-  const top = box.y + z.y * box.k - PAD;
+  const top = box.y + z.y * box.k;
   const width = z.w * box.k + 2 * PAD;
-  const height = z.h * box.k + 2 * PAD;
+  const height = z.h * box.k;
   const display = !!equation?.display;
   const entry = (id: string, key: string, c: EditCommand, extra = {}): MenuLine => ({
     id,
@@ -53,6 +56,8 @@ export function EquationFrame({
     ...extra,
   });
   const items: MenuLine[] = [
+    { id: 'equation.save', label: t('equation.frame.save'), onSelect: onSave },
+    { separator: true },
     entry(
       'equation.professional',
       'professional',
@@ -86,24 +91,13 @@ export function EquationFrame({
     },
   ];
   return (
-    <div className={styles.layer}>
+    <div className={styles.layer} style={{ clipPath: box.clip }}>
       <div
         className={styles.handle}
         data-testid="equation-handle"
         title={t('equation.frame.select')}
         style={{ left: left - 12, top: top - 1 }}
-        onPointerDown={press(
-          () =>
-            // A double click selects the equation.
-            void run({
-              cmd: 'click',
-              page: z.page,
-              x: z.x + z.w / 2,
-              y: z.y + z.h / 2,
-              extend: false,
-              count: 2,
-            }),
-        )}
+        onPointerDown={press(() => void run({ cmd: 'mathSelect' }))}
       >
         <svg width="4" height="14" viewBox="0 0 4 14" aria-hidden="true">
           <path d="M1 1h2v2H1zM1 6h2v2H1zM1 11h2v2H1z" fill="#555" />

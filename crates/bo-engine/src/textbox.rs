@@ -411,6 +411,7 @@ impl Engine {
             blocks.push(Block::Paragraph(Paragraph::default()));
         }
         let mut sub = Session::new(box_doc(s.doc(), blocks));
+        sub.set_story_of(s);
         crate::story::sync_tracking(&mut sub, s);
         if let Some(sel) = s.drawing_selection(para, at) {
             s.set_selection(sel);
@@ -449,6 +450,7 @@ impl Engine {
             s.set_text_box(story_para, story_at, blocks)
                 .map_err(|e| EngineError::BadCommand(e.to_string()))?;
         }
+        s.end_story(changed);
         self.relayout()?;
         Ok(true)
     }
@@ -783,6 +785,7 @@ impl Engine {
             let blocks = sub_blocks(&be.sub);
             if let Some(s) = self.session.as_mut() {
                 let (story_para, story_at) = be.content_address();
+                crate::story::take_story(s, &be.sub)?;
                 s.preview_text_box(story_para, story_at, Some(blocks));
             }
             dirty = self.relayout()?;
@@ -791,6 +794,11 @@ impl Engine {
         let mut r = self.box_result(dirty, error)?;
         r.corrected = corrected;
         r.clip = clip;
+        r.pasted_other = self
+            .textbox
+            .as_ref()
+            .is_some_and(|o| o.sub.take_pasted_other());
+        r.left_out = (self.textbox.as_ref()).and_then(|o| crate::edit::left_out(&o.sub));
         Ok(Some(r))
     }
 

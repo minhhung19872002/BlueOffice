@@ -6,7 +6,7 @@
 import { useTranslation } from '@blueoffice/i18n';
 import type { EditCommand, EditResult, OrganizerStyle, TablePartSpec } from '@blueoffice/platform';
 import { shade, type ThemeColors, type Translate } from '@blueoffice/ui';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useThemeColors } from './DocColorPalette';
 import editorStyles from './Editor.module.css';
 import { cellCss, TableStyleDialog } from './TableStyleDialog';
@@ -121,9 +121,23 @@ function StripPreview({ d, slot, o }: { d: Design; slot: SetSlot; o: LookOptions
   return theme ? <SetPreview d={d} slot={slot} theme={theme} o={o} /> : null;
 }
 
+/** Counts the changes of table styles: previews read before one are out of date. */
+let styleChanges = 0;
+const styleListeners = new Set<() => void>();
+const onStyleChange = (f: () => void) => {
+  styleListeners.add(f);
+  return () => void styleListeners.delete(f);
+};
+const tableStylesChanged = () => {
+  styleChanges += 1;
+  for (const f of styleListeners) f();
+};
+
 /** Preview of table style `id` of the document, from the formatting of its parts. */
 export function OwnStylePreview({ id, query }: { id: string; query: Query }) {
   const [parts, setParts] = useState<TablePartSpec[] | null>(null);
+  const changes = useSyncExternalStore(onStyleChange, () => styleChanges);
+  const theme = useThemeColors();
   useEffect(() => {
     let live = true;
     void query({ cmd: 'tableStyleParts', id }).then(
@@ -134,7 +148,7 @@ export function OwnStylePreview({ id, query }: { id: string; query: Query }) {
     };
     // `query` is new at every render; the style is what counts.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id]);
+  }, [id, changes, theme]);
   return (
     <span className={`${editorStyles.lookPreview} ${styles.preview}`} data-own-style={id}>
       {Array.from({ length: N * N }, (_, i) => {
@@ -149,15 +163,32 @@ export function OwnStylePreview({ id, query }: { id: string; query: Query }) {
 export const markedLook = (style: string | undefined, look: string | undefined) =>
   style ? look || `style:${style}` : '';
 
-/** The themed presets as choices of the strip. */
-export function themedChoices(t: Translate, o: LookOptions) {
-  return DESIGNS.flatMap((d) =>
-    SET_SLOTS.map((slot) => ({
-      id: `${d.id}-${slot}`,
-      label: setName(t, d, slot),
-      preview: <StripPreview d={d} slot={slot} o={o} />,
-    })),
-  );
+/** Designs in the order of the strip: the grid with a head and bands first. */
+const STRIP_DESIGNS = [...DESIGNS].sort(
+  (a, b) => Number(b.id === 'mesh') - Number(a.id === 'mesh'),
+);
+const isAccent = (slot: SetSlot) => slot !== 'text1';
+
+/**
+ * The choices of the strip on the ribbon, six a row: one design a row in the accents of the theme,
+ * then the plain looks and the designs in the text colour. A style of the file takes the first
+ * place of the first row.
+ */
+export function stripLooks<C extends { id: string }>(
+  t: Translate,
+  o: LookOptions,
+  own: C[],
+  looks: C[],
+) {
+  const themed = (accents: boolean) =>
+    STRIP_DESIGNS.flatMap((d) =>
+      SET_SLOTS.filter((slot) => isAccent(slot) === accents).map((slot) => ({
+        id: `${d.id}-${slot}`,
+        label: setName(t, d, slot),
+        preview: <StripPreview d={d} slot={slot} o={o} />,
+      })),
+    );
+  return [...own, ...themed(true), ...looks, ...themed(false)];
 }
 
 const setName = (t: Translate, d: Design, slot: SetSlot) =>
@@ -366,7 +397,11 @@ export function TableStyleHost({
           which === 'new'
             ? { cmd: 'tableStyleNew', name: newName, from, parts: changed }
             : { cmd: 'tableStyleModify', id: from!, parts: changed };
-        void run(cmd).then((r) => (r?.error ? setError(r.error) : onClose()));
+        void run(cmd).then((r) => {
+          if (r?.error) return setError(r.error);
+          tableStylesChanged();
+          onClose();
+        });
       }}
     />
   );

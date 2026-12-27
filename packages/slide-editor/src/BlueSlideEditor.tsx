@@ -5721,6 +5721,7 @@ function SlideEditorInner({
     loadStyles,
     draw.state,
     draw.handwriting,
+    draw.box,
     smartApi,
     openWindows,
   ]);

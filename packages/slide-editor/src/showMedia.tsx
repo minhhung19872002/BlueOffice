@@ -217,6 +217,7 @@ export function ShowMediaClip({
   const box = full
     ? { left: 0, top: 0, width: stage.width, height: stage.height, zIndex: 6 }
     : { left: x * scale, top: y * scale, width: w * scale, height: h * scale };
+  const shown = controls && pb.start === null;
   const common = {
     ref: el,
     src: url ?? undefined,
@@ -226,7 +227,7 @@ export function ShowMediaClip({
     'data-playing': playing,
     'data-full': full,
     title: clip.name,
-    controls: controls && pb.start === null,
+    controls: shown,
     preload: 'auto' as const,
     onLoadedMetadata: () => {
       const m = el.current;
@@ -267,7 +268,7 @@ export function ShowMediaClip({
         style={{
           left: Math.max(0, x * scale - 100),
           top: (y + h) * scale + 4,
-          visibility: hidden || !common.controls ? 'hidden' : 'visible',
+          visibility: hidden || !shown ? 'hidden' : 'visible',
         }}
         {...common}
       />

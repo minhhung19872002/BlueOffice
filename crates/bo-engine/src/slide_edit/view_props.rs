@@ -161,8 +161,8 @@ pub fn read(pres: &Presentation) -> Option<ViewProps> {
     })
 }
 
-fn el(name: String, attrs: &[(&str, String)]) -> XmlElement {
-    let mut e = XmlElement::new(&name);
+fn el(name: &str, attrs: &[(&str, String)]) -> XmlElement {
+    let mut e = XmlElement::new(name);
     e.attrs = attrs
         .iter()
         .map(|(k, v)| ((*k).to_owned(), v.clone()))
@@ -202,14 +202,14 @@ fn set_attr(e: &mut XmlElement, name: &str, v: Option<&str>) {
 
 /// §19.2.2.2 cViewPr has a scale and an origin.
 fn common_view(prefix: &str) -> XmlElement {
-    let mut c = el(format!("{prefix}cViewPr"), &[("varScale", "1".into())]);
+    let mut c = el(&format!("{prefix}cViewPr"), &[("varScale", "1".into())]);
     let mut scale = XmlElement::new(&format!("{prefix}scale"));
     for n in ["a:sx", "a:sy"] {
-        let r = el(n.into(), &[("n", "100".into()), ("d", "100".into())]);
+        let r = el(n, &[("n", "100".into()), ("d", "100".into())]);
         scale.children.push(XmlNode::Element(r));
     }
     let origin = el(
-        format!("{prefix}origin"),
+        &format!("{prefix}origin"),
         &[("x", "0".into()), ("y", "0".into())],
     );
     c.children = vec![XmlNode::Element(scale), XmlNode::Element(origin)];
@@ -226,7 +226,7 @@ fn positions(g: &Guides) -> Vec<(bool, i64)> {
 fn write_part(old: Option<XmlElement>, s: &SetViewProps) -> Option<XmlElement> {
     let mut root = old.unwrap_or_else(|| {
         el(
-            "p:viewPr".into(),
+            "p:viewPr",
             &[
                 ("xmlns:a", NS_A.into()),
                 ("xmlns:r", NS_R.into()),
@@ -288,34 +288,29 @@ fn write_part(old: Option<XmlElement>, s: &SetViewProps) -> Option<XmlElement> {
 fn write_ext(tx: &mut Tx<'_>, g: &Guides) -> R<()> {
     let before = super::ops::PresFields::of(tx.pres);
     let mut after = before.clone();
-    let mut list = el("p15:sldGuideLst".into(), &[("xmlns:p15", NS_P15.into())]);
+    let mut list = el("p15:sldGuideLst", &[("xmlns:p15", NS_P15.into())]);
     for (i, (horz, pos)) in positions(g).into_iter().enumerate() {
-        let mut e = el("p15:guide".into(), &[("id", (i + 1).to_string())]);
+        let mut e = el("p15:guide", &[("id", (i + 1).to_string())]);
         set_attr(&mut e, "orient", horz.then_some("horz"));
         set_attr(&mut e, "pos", Some(&pos.to_string()));
         set_attr(&mut e, "userDrawn", Some("1"));
         let mut clr = XmlElement::new("p15:clr");
         clr.children.push(XmlNode::Element(el(
-            "a:srgbClr".into(),
+            "a:srgbClr",
             &[("xmlns:a", NS_A.into()), ("val", "A4A3A4".into())],
         )));
         e.children.push(XmlNode::Element(clr));
         list.children.push(XmlNode::Element(e));
     }
-    let mut ext = el("p:ext".into(), &[("uri", GUIDES_URI.into())]);
+    let mut ext = el("p:ext", &[("uri", GUIDES_URI.into())]);
     ext.children.push(XmlNode::Element(list));
     let at = after.extra.iter().position(|x| x.xml.local() == "extLst");
-    let holder = match at {
-        Some(i) => &mut after.extra[i].xml,
-        None => {
-            let list = XmlElement::new("p:extLst");
-            after.extra.push(bo_pptx::presentation_extra(list));
-            match after.extra.last_mut() {
-                Some(x) => &mut x.xml,
-                None => return Ok(()),
-            }
-        }
-    };
+    let at = at.unwrap_or_else(|| {
+        let list = XmlElement::new("p:extLst");
+        after.extra.push(bo_pptx::presentation_extra(list));
+        after.extra.len() - 1
+    });
+    let holder = &mut after.extra[at].xml;
     holder
         .children
         .retain(|n| !matches!(n, XmlNode::Element(e) if is_guides_ext(e)));

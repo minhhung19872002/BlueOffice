@@ -141,7 +141,6 @@ export function RecordAudioDialog({
           {t(recording ? 'recordTab.stop' : 'slideMenus.record')}
         </button>
         {/* A sound just recorded has no captions. */}
-        {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
         {clip && <audio controls src={clip.url} aria-label={name} />}
         {error && <p role="alert">{t('slideMenus.noMicrophone')}</p>}
       </div>

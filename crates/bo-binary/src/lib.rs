@@ -30,6 +30,7 @@ mod doc_notes;
 mod doc_pictures;
 mod doc_review;
 mod doc_section;
+mod doc_shapes;
 mod doc_story;
 mod doc_styles;
 mod doc_table;

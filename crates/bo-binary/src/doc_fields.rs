@@ -36,6 +36,8 @@ struct Open {
     /// Its first item, when that is in this paragraph.
     start: Option<usize>,
     form: Option<FormField>,
+    /// The drawing in the code of a SHAPE field.
+    shape: Option<RunContent>,
 }
 
 /// The items of the paragraph being read and the fields around it.
@@ -90,6 +92,14 @@ impl Line {
     pub fn form(&mut self, form: Option<FormField>) {
         if let Some(f) = self.fields.last_mut() {
             f.form = form;
+        }
+    }
+
+    /// A drawing in the line has its anchor in the code of a field, whose value is a picture
+    /// of it.
+    pub fn shape(&mut self, shape: Option<RunContent>) {
+        if let Some(f) = self.fields.last_mut() {
+            f.shape = shape;
         }
     }
 
@@ -156,6 +166,11 @@ impl Line {
             return;
         };
         if f.link.is_some() || f.object {
+            return;
+        }
+        if let (Some(shape), Some(start)) = (f.shape, f.start) {
+            self.keep_markup(start);
+            self.push(&f.chp, shape);
             return;
         }
         let Some(start) = f.start else {

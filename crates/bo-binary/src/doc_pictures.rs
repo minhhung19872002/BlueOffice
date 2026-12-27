@@ -18,6 +18,8 @@ const PICF: usize = 68;
 pub(crate) struct Art {
     pub props: Props,
     pub picture: Option<PptPicture>,
+    /// The records of the shape.
+    pub shape: Vec<u8>,
 }
 
 /// The first shape and picture among the records `d`.
@@ -27,6 +29,7 @@ fn art(d: &[u8]) -> Art {
         match h.typ {
             // OfficeArtSpContainer §2.2.14: its OfficeArtFOPT and the further tables
             0xF004 => {
+                out.shape = body.to_vec();
                 for (h, body) in children(body) {
                     if matches!(h.typ, 0xF00B | 0xF121 | 0xF122) {
                         out.props.read(&h, body);
@@ -82,7 +85,7 @@ impl Reader {
             from += 1 + usize::from(*d.get(from)?);
         }
         let art = art(d.get(from..)?);
-        let picture = art.picture?;
+        let picture = art.picture;
         // PICMID: the size in twips and its scale in tenths of a percent.
         let side = |goal: usize, scale: usize| -> Option<Emu> {
             let goal = i64::from(i16_at(d, goal).ok()?).max(1);
@@ -90,6 +93,9 @@ impl Reader {
             Some(Emu((goal * scale * 635 / 1000).max(635)))
         };
         let (width, height) = (side(28, 32)?, side(30, 34)?);
+        let Some(picture) = picture else {
+            return self.inline_shape(&art.shape, (width.0, height.0));
+        };
         let p = art.props;
         Some(Image {
             media: self.media(picture),

@@ -2543,7 +2543,7 @@ fn data_model(
 }
 
 /// The layout definition part of a BlueOffice layout (§21.4.2.15 layoutDef): its id, its category
-/// and `body`, the layout as it is drawn ([`diagram_defs::layout_node`]).
+/// and `body`, the layout as it is drawn ([`diagram_defs::root_node`]).
 fn layout_def_xml(layout: Layout, body: &str) -> String {
     format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -2591,21 +2591,23 @@ pub fn build_parts_with(
     let look = styling.look;
     let tones = PALETTE.map(|c| srgb(look.palette.color(c)));
     let frames = look.fill == Fill::Outline || look.palette.lines();
-    let (more, more_labels) = if diagram_rules::has(layout) {
-        diagram_defs::ruled(&drawn, &labels, ruled, &tones, frames)
-    } else {
-        (Vec::new(), Vec::new())
-    };
+    let (mut more, mut more_labels) = diagram_defs::ruled(&drawn, &labels, ruled, &tones, frames);
+    let variants = other_counts(nodes, layout, styling, (w, h), standard, &drawn, |d, l| {
+        if !labels.contains(&l) && !more_labels.contains(&l) {
+            more.push(d);
+            more_labels.push(l);
+        }
+    });
     let kept = |keep: bool, xml: Option<&Vec<u8>>| keep.then(|| xml.cloned()).flatten();
     let d = styling.defs;
     DiagramParts {
         data: data_model(nodes, layout, styling, drawing_rel, &drawn).into_bytes(),
-        layout: layout_def_xml(
-            layout,
-            &diagram_defs::layout_node(nodes, &drawn, &labels, (w, h), |places, shapes| {
-                diagram_rules::or_rules(layout, nodes, ruled, look.rtl, (places, shapes))
-            }),
-        )
+        layout: layout_def_xml(layout, &{
+            let same = diagram_defs::placed(nodes, &drawn, &labels, (w, h));
+            let (places, shapes) =
+                diagram_rules::or_rules(layout, nodes, ruled, look.rtl, &variants, same);
+            diagram_defs::root_node(&places, &shapes)
+        })
         .into_bytes(),
         style: kept(keep_style, d.and_then(|d| d.style_xml.as_ref())).unwrap_or_else(|| {
             format!(
@@ -2629,6 +2631,60 @@ pub fn build_parts_with(
         }),
         drawing: drawing_xml_with(nodes, layout, styling, w, h).into_bytes(),
     }
+}
+
+/// The diagram as this module draws it with other numbers of items, for a layout without rules
+/// ([`diagram_rules`]). `add` takes the shapes with their style labels.
+fn other_counts(
+    nodes: &[DiagramNode],
+    layout: Layout,
+    styling: &Styling<'_>,
+    (w, h): (i64, i64),
+    standard: bool,
+    drawn: &[diagram_defs::Drawn],
+    mut add: impl FnMut(diagram_defs::Drawn, String),
+) -> Vec<diagram_rules::Variant> {
+    if diagram_rules::has(layout) {
+        return Vec::new();
+    }
+    let sets = diagram_rules::variants(nodes);
+    // All together: shapes that look the same share a label, those of the diagram first.
+    let mut all: Vec<diagram_defs::Drawn> = drawn.to_vec();
+    let mut ends = Vec::with_capacity(sets.len());
+    for (_, _, items) in &sets {
+        all.extend(diagram_defs::defined(
+            lay(items, layout, styling, w, h).drawn,
+        ));
+        ends.push(all.len());
+    }
+    let labels = diagram_defs::labels(&all, standard);
+    // The sets come in pairs: without items below and with them.
+    let parted = |k: usize| {
+        let start = if k == 0 { drawn.len() } else { ends[k - 1] };
+        start..ends[k]
+    };
+    let mut out = Vec::with_capacity(sets.len());
+    for (k, (count, below, items)) in sets.iter().enumerate() {
+        let twin = if *below { k - 1 } else { k + 1 };
+        // Other places with items below only when those have shapes of their own.
+        let own = parted(k).len() != parted(twin).len();
+        if *below && !own {
+            continue;
+        }
+        let range = parted(k);
+        let (places, shapes) =
+            diagram_defs::placed(items, &all[range.clone()], &labels[range], (w, h));
+        out.push(diagram_rules::Variant {
+            count: *count,
+            below: own.then_some(*below),
+            places,
+            shapes,
+        });
+    }
+    for (d, l) in all.into_iter().zip(labels).skip(drawn.len()) {
+        add(d, l);
+    }
+    out
 }
 
 /// Shapes of a diagram laid out from its data model part (`layout_xml`: the layout part, if any).

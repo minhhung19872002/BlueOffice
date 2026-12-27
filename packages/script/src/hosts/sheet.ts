@@ -154,6 +154,9 @@ export function sheetScriptHost({
     const group = decimal === ',' ? '.' : ',';
     const t = (grouped ? text.split(group).join('') : text).replace(decimal, '.').trim();
     if (/^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(t)) return Number(t);
+    // Cells with a percent format are edited as a percentage.
+    if (!grouped && /^-?\d+(\.\d+)?(e[-+]?\d+)?%$/i.test(t))
+      return Number((Number(t.slice(0, -1)) / 100).toPrecision(15));
     if (text === 'TRUE') return true;
     if (text === 'FALSE') return false;
     return text;

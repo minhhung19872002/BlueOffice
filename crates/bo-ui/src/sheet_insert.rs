@@ -436,7 +436,7 @@ impl SheetWindow {
                 self.view
                     .engine()
                     .cell(self.view.sheet(), n("r0") + 1, c)
-                    .is_ok_and(|d| d.input.trim().parse::<f64>().is_ok())
+                    .is_ok_and(|d| d.input.trim().trim_end_matches('%').parse::<f64>().is_ok())
             })
             .collect();
         let rows = numeric.iter().position(|v| !v).unwrap_or(0);
@@ -538,7 +538,7 @@ impl SheetWindow {
                 self.view
                     .engine()
                     .cell(self.view.sheet(), n("r0") + 1, c)
-                    .is_ok_and(|d| d.input.trim().parse::<f64>().is_ok())
+                    .is_ok_and(|d| d.input.trim().trim_end_matches('%').parse::<f64>().is_ok())
             })
             .collect();
         let row_pick = numeric.iter().position(|v| !v).unwrap_or(0);

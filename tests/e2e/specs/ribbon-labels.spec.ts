@@ -1322,7 +1322,7 @@ test('Border painter paints the cells it reaches', async ({ page }) => {
   const canvas = page.locator('canvas').first();
   const shot = () => canvas.screenshot();
   const painter = page.locator('[data-command="table.borderPainter"]').first();
-  await painter.click();
+  // The pen chosen is put to use at once.
   await expect(painter).toHaveAttribute('aria-pressed', 'true');
   const before = await shot();
   await page.keyboard.press('Tab');
@@ -1335,6 +1335,21 @@ test('Border painter paints the cells it reaches', async ({ page }) => {
   await page.keyboard.press('Tab');
   await page.waitForTimeout(500);
   expect((await shot()).equals(still)).toBe(true);
+
+  // A click on a line draws that line only, and the sampler takes the pen of a line clicked.
+  const caret = (await page.getByTestId('caret').boundingBox())!;
+  const at = { x: caret.x + 40, y: caret.y + caret.height + 1 };
+  await page.getByTestId('table-pen-size').click();
+  await page.getByTestId('table-pen-size-panel').locator('[data-choice="24"]').click();
+  await page.mouse.click(at.x, at.y);
+  await expect.poll(async () => (await shot()).equals(still)).toBe(false);
+  await page.getByTestId('table-pen-size').click();
+  await page.getByTestId('table-pen-size-panel').locator('[data-choice="4"]').click();
+  await page.locator('[data-menu="table.borderStyles"]').first().click();
+  await page.getByRole('menuitem', { name: 'Border Sampler' }).click();
+  await page.mouse.click(at.x, at.y);
+  await expect(page.getByTestId('table-pen-size')).toHaveAccessibleName(/3 pt/);
+  await expect(painter).toHaveAttribute('aria-pressed', 'true');
 });
 
 // Borders and Shading › Page Border: the section's page borders from the same dialog; the

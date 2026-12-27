@@ -7,7 +7,7 @@ use crate::ops::Op;
 use crate::para;
 use crate::{para_len, path_of, split_path, EditError, Pos, Result, Selection, Session};
 use bo_model::index::{body_paragraphs, para_at};
-use bo_model::{Alignment, Block, Document, ParaProps, Paragraph, Run, RunContent, RunProps};
+use bo_model::{Block, Document, ParaProps, Paragraph, Run, RunContent, RunProps};
 use serde::{Deserialize, Serialize};
 
 /// Number formats of captions: general formatting switches (§17.16.4.3.1).
@@ -140,17 +140,32 @@ impl Session {
         if !spec.text.trim().is_empty() {
             runs.push(Run::text(spec.text.trim_end(), RunProps::default()));
         }
+        // Aligned like the picture it belongs to; a table's caption starts at the margin.
+        let align = {
+            let path = crate::path_by_id(&self.doc, at.para)?;
+            (path.len() == 2)
+                .then(|| para_at(&self.doc, &path).and_then(|p| p.props.align))
+                .flatten()
+        };
         let mut cap = Paragraph::new(
             ParaProps {
                 style: Some("Caption".into()),
-                align: Some(Alignment::Center),
+                align,
                 // A caption stays with the item below it.
                 keep_next: spec.above.then_some(true),
                 ..ParaProps::default()
             },
             runs,
         );
-        let need = fields::ensure_styles(&self.doc.styles, &["Caption".to_owned()]);
+        let color = crate::design::accent_color(&self.doc, "text2");
+        let need =
+            fields::ensure_styles(&self.doc.styles, &["Caption".to_owned()]).map(|mut new| {
+                if let Some(s) = new.styles.last_mut() {
+                    s.rpr.color = Some(color.color);
+                    s.rpr.theme_color = color.theme;
+                }
+                new
+            });
         self.edit(|tx, _| {
             if let Some(new) = need {
                 tx.push(Op::Styles {
@@ -165,6 +180,12 @@ impl Session {
             cap.runs = para::rebuild(tx.mark_new(&[], 0, para::flatten(&cap)));
             let len = para_len(&cap);
             let index = index + usize::from(!spec.above);
+            // An item stays with the caption below it.
+            if !spec.above && path.len() == 2 {
+                let (path, mut item, _) = tx.atoms(at.para)?;
+                item.props.keep_next = Some(true);
+                tx.replace_para(&path, item)?;
+            }
             tx.insert_blocks(prefix.clone(), index, vec![Block::Paragraph(cap)])?;
             // The captions after it count on, all in the same format.
             tx.renumber(&seq, &format)?;
@@ -259,6 +280,32 @@ mod tests {
             .filter_map(|p| para_at(s.doc(), p))
             .map(Paragraph::plain_text)
             .collect()
+    }
+
+    /// Measured beside the reference word processor: aligned like its picture, 9 pt italic in
+    /// the theme's text colour, and the picture stays with the caption below it.
+    #[test]
+    fn a_caption_is_aligned_like_its_item() {
+        let mut item = Paragraph::new(
+            ParaProps::default(),
+            vec![Run::text("item", RunProps::default())],
+        );
+        item.props.align = Some(bo_model::Alignment::Center);
+        let mut s = session(vec![Block::Paragraph(item), para("b")]);
+        s.insert_caption_with(&spec("Figure", " Map")).unwrap();
+        let props = |s: &Session, i: usize| {
+            let p = &body_paragraphs(s.doc())[i];
+            para_at(s.doc(), p).unwrap().props.clone()
+        };
+        assert_eq!(props(&s, 0).keep_next, Some(true));
+        assert_eq!(props(&s, 1).align, Some(bo_model::Alignment::Center));
+        let style = s.doc().styles.styles.iter().find(|x| x.id == "Caption");
+        let run = &style.unwrap().rpr;
+        assert_eq!(run.size, Some(bo_model::HalfPoints(18)));
+        assert_eq!(run.theme_color.as_ref().unwrap().name, "text2");
+        s.set_selection(Selection::caret(Pos::new(2, 0)));
+        s.insert_caption_with(&spec("Figure", " b")).unwrap();
+        assert_eq!(props(&s, 3).align, None);
     }
 
     #[test]

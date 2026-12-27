@@ -22,6 +22,20 @@ describe('aligning several objects', () => {
 });
 
 describe('a dragged object', () => {
+  it('stops at other objects when that is on', () => {
+    const others = [box(200, 300, 50, 40)];
+    const at = (snapObjects: boolean) =>
+      snapBox(box(252, 400, 30, 30), 4, {
+        page,
+        margin,
+        settings: { ...GRID_DEFAULT, snapObjects },
+        gridShown: false,
+        others,
+      });
+    expect(at(true)).toMatchObject({ x: 250, guides: { x: [250] } });
+    expect(at(false).x).toBe(252);
+  });
+
   const snap = (b: ReturnType<typeof box>, more = {}, gridShown = false) =>
     snapBox(b, 4, { page, margin, settings: { ...GRID_DEFAULT, ...more }, gridShown });
 

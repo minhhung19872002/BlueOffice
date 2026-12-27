@@ -79,12 +79,15 @@ export function AutoCorrectDialog({
   run,
   onClose,
   onAutoFormat,
+  onMath,
   onSaved,
 }: {
   run: Run;
   onClose: () => void;
   /** AutoFormat Now over the document with the kept options (absent: no button). */
   onAutoFormat?: () => void;
+  /** Opens Math AutoCorrect, once these options are kept. */
+  onMath?: () => void;
   /** The options the user confirmed (`null` after restoring the defaults). */
   onSaved?: (options: AutoCorrectOptions | null) => void;
 }) {
@@ -176,6 +179,17 @@ export function AutoCorrectDialog({
               onClick={onAutoFormat}
             >
               {t('commands.format.autoFormat')}
+            </button>
+          )}
+          {onMath && (
+            <button
+              type="button"
+              className={styles.dialogButton}
+              data-testid="autocorrect-math"
+              disabled={!opts}
+              onClick={() => void ok().then(onMath)}
+            >
+              {t('mathAutoCorrect.open')}
             </button>
           )}
           <button type="button" className={styles.dialogButton} onClick={onClose}>

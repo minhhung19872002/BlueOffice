@@ -403,7 +403,11 @@ export function CommentsPanel({
         />
       </div>
       <div className={styles.panelMessage} data-testid="comment-count">
-        {top.length ? t('comments.count', { count: top.length }) : t('comments.none')}
+        {top.length === 0
+          ? t('comments.none')
+          : top.length === 1
+            ? t('comments.countOne')
+            : t('comments.count', { count: top.length })}
       </div>
       <ul className={styles.reviewList}>
         {top.map((c) => (

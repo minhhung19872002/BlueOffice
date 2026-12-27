@@ -11,14 +11,17 @@ import type {
   DropCapSpec,
   EditCommand,
   EditResult,
+  HyphenCandidate,
   HyphenationSettings,
   LineNumbering,
   PageLayoutState,
+  PageNumberFormat,
 } from '@blueoffice/platform';
-import { Dialog } from '@blueoffice/ui';
-import { useEffect, useState, type ReactNode } from 'react';
+import { Dialog, DialogButtons, DialogField, DialogGroup } from '@blueoffice/ui';
+import { Fragment, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Length } from './DocDialogs';
 import styles from './Editor.module.css';
+import { noteNumber } from './noteFormats';
 
 type Run = (cmd: EditCommand) => Promise<EditResult | null>;
 
@@ -496,6 +499,139 @@ export function LineNumbersDialog({
   );
 }
 
+/** Manual hyphenation: asks about every word that could be broken at the end of its line, from the
+ * start of the document, and puts an optional hyphen (§17.3.3.29) where the user says. */
+export function ManualHyphenDialog({
+  run,
+  query,
+  onClose,
+}: {
+  run: Run;
+  query: Run;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const [word, setWord] = useState<HyphenCandidate | null>(null);
+  const [point, setPoint] = useState(0);
+  const [done, setDone] = useState(false);
+  const next = useCallback(
+    (from: HyphenCandidate['start']) =>
+      query({ cmd: 'hyphenCandidate', from }).then(async (r) => {
+        const found = r?.hyphenCandidate ?? null;
+        // Shown in the document while the question stands.
+        if (found) {
+          const { p, o } = found.start;
+          const selection = { anchor: found.start, focus: { p, o: o + found.word.length } };
+          await run({ cmd: 'setSelection', selection });
+        }
+        return found;
+      }),
+    [query, run],
+  );
+  const show = (found: HyphenCandidate | null) => {
+    setWord(found);
+    if (found) setPoint(found.point);
+    else setDone(true);
+  };
+  useEffect(() => {
+    let live = true;
+    void next({ p: 0, o: 0 }).then((found) => {
+      if (live) show(found);
+    });
+    return () => {
+      live = false;
+    };
+  }, [next]);
+  const answer = async (yes: boolean) => {
+    if (!word) return;
+    const { p, o } = word.start;
+    let end = o + word.word.length;
+    if (yes) {
+      const at = { p, o: o + point };
+      await run({ cmd: 'setSelection', selection: { anchor: at, focus: at } });
+      await run({ cmd: 'insertText', text: '\u00AD' });
+      end += 2;
+    }
+    show(await next({ p, o: end }));
+  };
+  if (!word && !done) return null;
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={t('layout.hyphenation.manualTitle')}
+      width={420}
+      testId="manual-hyphen-dialog"
+      footer={
+        <>
+          {word && (
+            <>
+              <button
+                type="button"
+                className={styles.dialogPrimary}
+                data-testid="manual-hyphen-yes"
+                onClick={() => void answer(true)}
+              >
+                {t('layout.hyphenation.yes')}
+              </button>
+              <button
+                type="button"
+                className={styles.dialogButton}
+                data-testid="manual-hyphen-no"
+                onClick={() => void answer(false)}
+              >
+                {t('layout.hyphenation.no')}
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            className={word ? styles.dialogButton : styles.dialogPrimary}
+            data-testid="manual-hyphen-close"
+            onClick={onClose}
+          >
+            {t(word ? 'layout.cancel' : 'layout.ok')}
+          </button>
+        </>
+      }
+    >
+      {word ? (
+        <>
+          <div>{t('layout.hyphenation.at')}</div>
+          <div
+            className={styles.hyphenWord}
+            role="group"
+            aria-label={word.word}
+            data-testid="manual-hyphen-word"
+          >
+            {[0, ...word.points].map((from, i) => {
+              const part = word.word.slice(from, word.points[i] ?? word.word.length);
+              const to = word.points[i];
+              return (
+                <Fragment key={from}>
+                  <span>{part}</span>
+                  {to !== undefined && (
+                    <button
+                      type="button"
+                      aria-pressed={to === point}
+                      aria-label={t('layout.hyphenation.after', { part: word.word.slice(0, to) })}
+                      onClick={() => setPoint(to)}
+                    >
+                      -
+                    </button>
+                  )}
+                </Fragment>
+              );
+            })}
+          </div>
+        </>
+      ) : (
+        <div role="status">{t('layout.hyphenation.done')}</div>
+      )}
+    </Dialog>
+  );
+}
+
 /** Automatic hyphenation: on/off, capitals, zone, consecutive limit, this paragraph. */
 export function HyphenationDialog({
   run,
@@ -593,6 +729,105 @@ export function HyphenationDialog({
         </label>
         <div className={styles.hint}>{t('layout.hyphenation.note')}</div>
       </div>
+    </Dialog>
+  );
+}
+
+const PAGE_FORMATS: PageNumberFormat[] = [
+  'decimal',
+  'numberInDash',
+  'lowerLetter',
+  'upperLetter',
+  'lowerRoman',
+  'upperRoman',
+];
+
+const pageNumber = (n: number, f: PageNumberFormat) =>
+  f === 'numberInDash' ? `- ${n} -` : noteNumber(n, f);
+
+/** Page Number › Format Page Numbers: the numbers of the caret's section (§17.6.12). */
+export function PageNumberDialog({ run, onClose }: { run: Run; onClose: () => void }) {
+  const { t } = useTranslation();
+  const [format, setFormat] = useState<PageNumberFormat>('decimal');
+  const [start, setStart] = useState<number | null>(null);
+  const state = useLayout(run, (s) => {
+    setFormat(s.pageNumberFormat ?? 'decimal');
+    setStart(s.pageNumberStart ?? null);
+  });
+  if (!state) return null;
+  return (
+    <Dialog
+      open
+      dense
+      onOpenChange={(o) => !o && onClose()}
+      title={t('pageNumbers.title')}
+      width={320}
+      testId="page-number-dialog"
+      footer={
+        <DialogButtons
+          onOk={() => {
+            onClose();
+            void run({ cmd: 'setPageNumbers', format, start });
+          }}
+          onCancel={onClose}
+          testId="page-number-ok"
+        />
+      }
+    >
+      <DialogField text={t('pageNumbers.format')} width={110}>
+        <select
+          data-testid="page-number-format"
+          data-autofocus
+          value={format}
+          onChange={(e) => setFormat(e.target.value as PageNumberFormat)}
+        >
+          {PAGE_FORMATS.map((f) => (
+            <option key={f} value={f}>
+              {`${[1, 2, 3].map((n) => pageNumber(n, f)).join(', ')}, …`}
+            </option>
+          ))}
+        </select>
+      </DialogField>
+      <DialogGroup title={t('pageNumbers.numbering')}>
+        <label>
+          <input
+            type="radio"
+            name="page-number-start"
+            data-testid="page-number-continue"
+            checked={start === null}
+            onChange={() => setStart(null)}
+          />{' '}
+          {t('pageNumbers.continue')}
+        </label>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <label>
+            <input
+              type="radio"
+              name="page-number-start"
+              data-testid="page-number-start"
+              checked={start !== null}
+              onChange={() => setStart(1)}
+            />{' '}
+            {t('pageNumbers.startAt')}
+          </label>
+          <input
+            type="number"
+            min={0}
+            max={32767}
+            style={{ inlineSize: 72 }}
+            aria-label={t('pageNumbers.startAt')}
+            data-testid="page-number-first"
+            value={start ?? ''}
+            onChange={(e) =>
+              setStart(
+                e.target.value === ''
+                  ? null
+                  : Math.max(0, Math.min(32767, Math.round(Number(e.target.value)))),
+              )
+            }
+          />
+        </div>
+      </DialogGroup>
     </Dialog>
   );
 }

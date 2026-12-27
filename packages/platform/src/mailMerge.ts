@@ -82,8 +82,15 @@ export type LabelMode = 'perRecord' | 'same';
 
 export type MailAttach = 'none' | 'pdf' | 'docx';
 
+/** What the document is in a mail merge (mirrors `bo_model::MergeKind`). */
+export type MergeKind = 'letters' | 'email' | 'envelopes' | 'labels' | 'directory';
+
 /** Extended mail-merge commands of `EditCommand`. */
 export type MailMergeCommand =
+  /** `null`: a normal document again, without recipients. */
+  | { cmd: 'mergeSetKind'; kind: MergeKind | null }
+  /** The merged document as a file (`mergeOut.file`); the open document stays. */
+  | { cmd: 'mergeToFile'; range?: [number, number]; pdf?: boolean }
   | { cmd: 'mergeTable'; name: string; fields: string[]; rows: string[][] }
   | { cmd: 'mergeSetRecipients'; options: RecipientOptions }
   | { cmd: 'mergeRecords'; offset?: number; limit?: number }
@@ -165,6 +172,8 @@ export interface MergeOut {
   prompts?: MergePrompt[];
   rules?: MergeRuleItem[];
   files?: { name: string; pages: number }[];
+  /** `mergeToFile`: the file, base64. */
+  file?: string;
   /** Zip of the per-recipient PDFs, base64. */
   zip?: string;
   mails?: MailMessage[];

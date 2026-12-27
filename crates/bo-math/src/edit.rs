@@ -11,7 +11,7 @@
 //! pre-order (a slot, then the slots of the structures in it) is [`all_slots`], the order in which the
 //! written OMML lists them — layout reports slot geometry in that order.
 
-use crate::unicode_math::{expand_control_words, merge, parse};
+use crate::unicode_math::{expand_control_words, merge, parse, parse_with, MathWords};
 use crate::{Node, Pr, RunPr, Style, XmlElement};
 
 /// One step down the tree: structure `item` of the current slot, its slot `slot`.
@@ -622,6 +622,11 @@ pub fn autobuild(root: &mut Vec<Node>, pos: &MathPos) -> Option<MathPos> {
     build(root, pos, expand_control_words, parse)
 }
 
+/// [`autobuild`] with the lists of the user. An empty list of entries replaces nothing.
+pub fn autobuild_with(root: &mut Vec<Node>, pos: &MathPos, words: &MathWords) -> Option<MathPos> {
+    build(root, pos, |s| words.expand(s), |s| parse_with(s, words))
+}
+
 /// [`autobuild`] of text typed as LaTeX (`\frac{a}{b}`, `x^{2}`).
 pub fn autobuild_latex(root: &mut Vec<Node>, pos: &MathPos) -> Option<MathPos> {
     build(root, pos, str::to_owned, crate::latex::parse)
@@ -630,8 +635,8 @@ pub fn autobuild_latex(root: &mut Vec<Node>, pos: &MathPos) -> Option<MathPos> {
 fn build(
     root: &mut Vec<Node>,
     pos: &MathPos,
-    expand: fn(&str) -> String,
-    parse: fn(&str) -> Vec<Node>,
+    expand: impl Fn(&str) -> String,
+    parse: impl Fn(&str) -> Vec<Node>,
 ) -> Option<MathPos> {
     let s = slot_mut(root, &pos.path)?;
     let (i, c) = before(s, pos.offset)?;
@@ -775,6 +780,35 @@ mod tests {
         back.reverse();
         assert_eq!(back, out);
         out
+    }
+
+    #[test]
+    fn typing_follows_the_lists_of_the_user() {
+        let typed = |text: &str, words: &MathWords| {
+            let mut root = vec![r(text)];
+            autobuild_with(&mut root, &p(&[], text.chars().count()), words)?;
+            Some(crate::to_linear(&root))
+        };
+        let mut words = MathWords::default();
+        assert_eq!(typed("a+-b", &words).as_deref(), Some("a±b"));
+        assert_eq!(typed("\\alpha", &words).as_deref(), Some("α"));
+        // A word is replaced as a whole.
+        assert_eq!(typed("\\alphabet", &words), None);
+        words.entries.retain(|e| e.0 != "\\alpha");
+        words.entries.push(("\\ohm".into(), "Ω".into()));
+        assert_eq!(typed("\\alpha", &words), None);
+        assert_eq!(typed("\\ohm", &words).as_deref(), Some("Ω"));
+        // A name of the user's own is a function, one taken off the list is letters.
+        assert_eq!(typed("erf x", &words), None);
+        words.functions.push("erf".into());
+        words.functions.retain(|f| f != "sin");
+        let built = |text: &str| {
+            let mut root = vec![r(text)];
+            autobuild_with(&mut root, &p(&[], text.chars().count()), &words)
+                .map(|_| matches!(root[0], Node::Func { .. }))
+        };
+        assert_eq!(built("erf x"), Some(true));
+        assert_eq!(built("sin x"), None);
     }
 
     // source: reading order of the OMML structures, ECMA-376 Part 1 §22.1.2.

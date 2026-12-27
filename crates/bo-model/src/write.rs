@@ -227,6 +227,9 @@ pub struct SourcePackage {
     /// §22.1.2.62 mathPr as read (changed ⇒ settings patched).
     #[serde(default)]
     pub math: crate::MathSettings,
+    /// §17.14 mail merge document type as read (changed ⇒ settings patched).
+    #[serde(default)]
+    pub merge_kind: Option<MergeKind>,
     /// `documentProtection` as read (changed ⇒ the settings part is patched).
     #[serde(default)]
     pub protection: Option<crate::form::DocProtection>,
@@ -386,6 +389,10 @@ pub struct DocDesign {
     /// Equation settings (§22.1.2.62 mathPr).
     #[serde(default, skip_serializing_if = "crate::MathSettings::is_default")]
     pub math: crate::MathSettings,
+    /// What the document is in a mail merge (§17.14 `w:mailMerge/w:mainDocumentType`);
+    /// `None` = a normal document.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merge_kind: Option<MergeKind>,
     /// Theme part authored by BlueOffice (`word/theme/theme1.xml`, DrawingML
     /// §20.1.6.9 theme) replacing the one of the source package; `None` keeps it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -4512,5 +4519,46 @@ mod tests {
             let i = v as isize;
             assert_eq!(fingerprint(&i), fingerprint(&Bytes(&i.to_ne_bytes())));
         }
+    }
+}
+
+/// Kind of a mail-merge main document (ECMA-376 Part 1, §17.18.55 ST_MailMergeDocType).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MergeKind {
+    /// `formLetters`: a document per record.
+    Letters,
+    /// `email`.
+    Email,
+    /// `envelopes`.
+    Envelopes,
+    /// `mailingLabels`.
+    Labels,
+    /// `catalog`: the records follow each other.
+    Directory,
+}
+
+impl MergeKind {
+    const NAMES: [(Self, &'static str); 5] = [
+        (Self::Letters, "formLetters"),
+        (Self::Email, "email"),
+        (Self::Envelopes, "envelopes"),
+        (Self::Labels, "mailingLabels"),
+        (Self::Directory, "catalog"),
+    ];
+
+    /// The value in the file.
+    #[must_use]
+    pub fn xml(self) -> &'static str {
+        Self::NAMES
+            .iter()
+            .find(|(k, _)| *k == self)
+            .map_or("", |(_, n)| n)
+    }
+
+    /// The kind of a value of the file (`fax` has none here).
+    #[must_use]
+    pub fn from_xml(v: &str) -> Option<Self> {
+        Self::NAMES.iter().find(|(_, n)| *n == v).map(|(k, _)| *k)
     }
 }

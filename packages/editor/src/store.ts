@@ -1,3 +1,4 @@
+import type { DrawTool } from './controller';
 import { savedCountNotes } from './wordCountOption';
 import { savedGrid, type AlignTo, type DrawGrid } from './objectAlign';
 import type { Language } from '@blueoffice/i18n';
@@ -76,7 +77,6 @@ export interface EditorState {
     | 'symbols'
     | 'icons'
     | 'review'
-    | 'crossref'
     | 'merge'
     | 'savePassword'
     | 'notes'
@@ -92,7 +92,7 @@ export interface EditorState {
   /** Drawing objects picked with Ctrl+click in the Selection pane (Arrange › Group). */
   pickedObjects: DocObject[];
   /** Pencil, eraser or link pointer in use. */
-  drawTool: 'table' | 'eraser' | 'link' | 'select' | null;
+  drawTool: Extract<DrawTool, string> | null;
   /** Table Layout › View Gridlines (borderless cells). */
   tableGrid: boolean;
   /** Mailings › Highlight Merge Fields. */
@@ -121,6 +121,7 @@ export interface EditorState {
     | 'insertTable'
     | 'tableSort'
     | 'caption'
+    | 'crossReference'
     | 'footnotes'
     | 'tableFormula'
     | 'textToTable'
@@ -131,6 +132,7 @@ export interface EditorState {
     | 'templates'
     | 'equation'
     | 'equationOptions'
+    | 'mathAutoCorrect'
     | 'saveEquation'
     | 'drawGrid'
     | 'field'
@@ -142,6 +144,7 @@ export interface EditorState {
     | 'protectForms'
     | 'lockTracking'
     | 'defineList'
+    | 'newListStyle'
     | 'setNumbering'
     | 'paragraph'
     | 'tabs'
@@ -164,8 +167,10 @@ export interface EditorState {
     | 'columns'
     | 'lineNumbers'
     | 'hyphenation'
+    | 'manualHyphen'
     | 'pdfExport'
     | 'textDirection'
+    | 'pageNumbers'
     | 'dropCap'
     | 'fontEffects'
     | 'phoneticGuide'

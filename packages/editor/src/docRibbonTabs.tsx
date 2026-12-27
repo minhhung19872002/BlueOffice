@@ -480,7 +480,11 @@ function pageSetupGroup(c: DocRibbonContext): RibbonGroup {
         'layout.hyphenationMenu',
         'commands.layout.hyphenation',
         'doc.hyphenation',
-        [...hyphenation, apart(entry('layout.hyphenation', 'docRibbon.hyphenation.options'))],
+        [
+          ...hyphenation,
+          entry('layout.manualHyphen', 'docRibbon.hyphenation.manual'),
+          apart(entry('layout.hyphenation', 'docRibbon.hyphenation.options')),
+        ],
         { ...small, ...enabled, compactAs: 'narrowIcon' },
       ),
     ],

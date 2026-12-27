@@ -1,7 +1,8 @@
 //! Insert › Link: a hyperlink (ECMA-376 Part 1, §17.16.22) with its screen tip and target frame, to
 //! an address or to a place in the document.
 
-use crate::fields::{bookmark_caption, bookmark_marks};
+use crate::cross_ref::bookmark_caption;
+use crate::fields::bookmark_marks;
 use crate::{para, para_clone, path_of, Result, Selection, Session};
 use bo_model::{LinkExtra, ObjectLink};
 use serde::Deserialize;

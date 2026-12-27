@@ -588,6 +588,8 @@ export interface TableFrame {
   /** The first / the last row is on this page. */
   starts: boolean;
   ends: boolean;
+  /** Its place from its paragraph and the edge of the text; zero in the text or on the page. */
+  place?: [number, number];
   cells: TableFrameCell[];
 }
 
@@ -608,8 +610,8 @@ export type TableEdit =
   | { kind: 'shading'; hex: string | null; whole?: boolean; pattern?: ShadingPatternSpec | null }
   /** Exact borders of the table or (cells) of the selected cells (round 12). */
   | ({ kind: 'setBorders'; cells?: boolean } & BorderEdges)
-  /** One side of the selected cells without a line; the others stay. */
-  | { kind: 'clearEdge'; edge: 'top' | 'left' | 'bottom' | 'right' }
+  /** One side of the selected cells without a line, or drawn with `pen`; the others stay. */
+  | { kind: 'clearEdge'; edge: 'top' | 'left' | 'bottom' | 'right'; pen?: BorderPen }
   | { kind: 'cellDiagonal'; down?: boolean; pen?: BorderPen | null }
   /** §17.4.63 tblCaption / §17.4.58 tblDescription; empty removes. */
   | { kind: 'altText'; title: string; description: string }
@@ -1036,10 +1038,28 @@ export interface CitationMark {
 
 /** A cross-reference target (mirrors `bo_edit::RefTarget`). */
 export interface RefTarget {
-  /** Bookmark name or `caption:<paragraph id>`. */
+  /** Bookmark name, `caption:<paragraph id>`, `para:<paragraph id>`, `footnote:<id>`… */
   id: string;
   label: string;
+  kind: 'bookmark' | 'heading' | 'numbered' | 'caption' | 'footnote' | 'endnote';
+  /** The label of a caption ("Figure"). */
+  seq?: string;
+  /** Level of a heading or list item, from 0. */
+  level?: number;
 }
+
+/** What a cross-reference shows of its target (mirrors `bo_edit::RefPart`). */
+export type RefPart =
+  | 'text'
+  | 'labelNumber'
+  | 'captionText'
+  | 'page'
+  | 'number'
+  | 'numberNoContext'
+  | 'numberFull'
+  | 'position'
+  | 'note'
+  | 'noteFormatted';
 
 /** Mail-merge state (mirrors `bo_engine::merge::MergeState`). */
 export interface MergeState {
@@ -1523,7 +1543,14 @@ export type EditCommand =
   | { cmd: 'markCitation'; mark: CitationMark; all?: boolean }
   /** Convert footnotes ↔ endnotes (all, or those referenced in the selection). */
   | { cmd: 'convertNotes'; mode: 'toEndnotes' | 'toFootnotes' | 'swap'; selection?: boolean }
-  | { cmd: 'insertCrossReference'; target: string; page: boolean }
+  | {
+      cmd: 'insertCrossReference';
+      target: string;
+      part: RefPart;
+      link: boolean;
+      /** Add "above" or "below" to a number. */
+      position: boolean;
+    }
   | { cmd: 'mergeData'; name: string; base64: string }
   | { cmd: 'mergeInsertField'; name: string }
   | { cmd: 'mergePreview'; record: number | null }
@@ -1580,6 +1607,10 @@ export type EditCommand =
       numbering: LineNumbering | null;
       scope?: 'section' | 'document';
     }
+  /** Format and first number of the pages of the caret's section (§17.6.12); null: go on. */
+  | { cmd: 'setPageNumbers'; format: PageNumberFormat; start: number | null }
+  /** Take the page numbers out of the headers and footers of the caret's section. */
+  | { cmd: 'removePageNumbers' }
   /** Text direction of sections (§17.6.20); null = horizontal. */
   | {
       cmd: 'setSectionTextDirection';
@@ -1588,6 +1619,8 @@ export type EditCommand =
     }
   /** Hyphenation settings (§17.15.1.10 autoHyphenation, …). */
   | { cmd: 'setHyphenation'; hyphenation: HyphenationSettings }
+  /** Query: the next word that would be broken at the end of its line (`hyphenCandidate`). */
+  | { cmd: 'hyphenCandidate'; from: Pos }
   /** Default tab stop interval in twips (§17.15.1.25 defaultTabStop; Tabs dialog). */
   | { cmd: 'setDefaultTabStop'; twips: number }
   /** Drop cap of the caret's paragraph (§17.3.1.11 framePr); null removes it. */
@@ -1622,6 +1655,15 @@ export interface LineNumbering {
   restart: 'newPage' | 'newSection' | 'continuous';
 }
 
+/** A word at the end of a line and where it may be broken (byte offsets in it). */
+export interface HyphenCandidate {
+  start: Pos;
+  word: string;
+  points: number[];
+  /** Where automatic hyphenation would break it. */
+  point: number;
+}
+
 /** Hyphenation settings (mirrors `bo_model::Hyphenation`). */
 export interface HyphenationSettings {
   auto: boolean;
@@ -1641,6 +1683,10 @@ export interface DropCapSpec {
   distance: number;
 }
 
+/** Format of page numbers (§17.6.12 pgNumType). */
+export type PageNumberFormat =
+  'decimal' | 'numberInDash' | 'lowerLetter' | 'upperLetter' | 'lowerRoman' | 'upperRoman';
+
 /** Layout tab state (mirrors `bo_edit::page_layout::PageLayoutState`). */
 export interface PageLayoutState {
   columns: ColumnsSpec;
@@ -1650,6 +1696,9 @@ export interface PageLayoutState {
   textDirection?: 'tbRl' | 'btLr';
   hyphenation: HyphenationSettings;
   dropCap?: DropCapSpec;
+  pageNumberFormat?: PageNumberFormat;
+  /** Absent: the numbers go on from the section before. */
+  pageNumberStart?: number;
   suppressLineNumbers: boolean;
   suppressAutoHyphens: boolean;
   /** Page Setup values that `SectionState` does not hold (absent: an older engine). */
@@ -2043,6 +2092,8 @@ export interface EditResult {
   drawingPreview?: import('./picture').DrawingPreview | null;
   /** Answer of `shapeSettings`. */
   shapeSettings?: import('./picture').ShapeSettings | null;
+  /** Answer of `hyphenCandidate` (null: no more words). */
+  hyphenCandidate?: HyphenCandidate | null;
   /** Answer of `objectPicture`: base64 and the file extension. */
   objectPicture?: { data: string; ext: string } | null;
   /** Answer of `textWarpPreviews`: drawings of the Transform gallery (120 × 72 units). */
@@ -2062,6 +2113,8 @@ export interface EditResult {
   /** Every selected range in document order, when there are several. */
   textRanges?: Selection[];
   caret: CaretRect | null;
+  /** The line `tableLineAt` found, as a pen (absent: a gridline). */
+  borderPen?: BorderPen;
   /** Answer of `tableFrame`. */
   tableFrame?: TableFrame;
   rects: SelRect[];
@@ -2087,6 +2140,8 @@ export interface EditResult {
   targets?: RefTarget[];
   /** Mail-merge state (after merge commands and `state`). */
   merge?: MergeState;
+  /** What the document is in a mail merge; absent for a normal document. */
+  mergeKind?: import('./mailMerge').MergeKind;
   /** Extended mail-merge results (records, prompts, files, e-mails, presets). */
   mergeOut?: import('./mailMerge').MergeOut;
   /** While collaborating: the change to share and the selection as UTF-16 offsets. */
@@ -2262,6 +2317,14 @@ export interface AutoCorrectOptions {
   spellingSuggestions?: boolean;
   /** Show the AutoCorrect Options mark under a corrected word. */
   showButtons?: boolean;
+  /** Math AutoCorrect: replace `mathEntries` in equations. */
+  mathReplace?: boolean;
+  /** … and in ordinary text. */
+  mathOutside?: boolean;
+  /** What is replaced in equations (`\alpha` → α). */
+  mathEntries?: AutoCorrectEntry[];
+  /** Recognized Functions: names set upright in equations. */
+  mathFunctions?: string[];
 }
 
 /** AutoCorrect rules (mirrors `bo_edit::autocorrect::Rule`). */

@@ -107,7 +107,7 @@ pub(crate) fn delete_across(
         remove,
         insert: vec![new],
     })?;
-    let id = id_of(tx.doc, &vec![sa, at]).ok_or(EditError::BadPath)?;
+    let id = id_of(tx.doc, &[sa, at]).ok_or(EditError::BadPath)?;
     Ok(Some(Pos::new(id, if pa.len() == 2 { a.offset } else { 0 })))
 }
 

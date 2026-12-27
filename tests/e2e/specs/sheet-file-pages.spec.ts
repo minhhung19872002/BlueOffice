@@ -37,7 +37,7 @@ test('Ctrl+P shows settings and preview; Options sets where Enter leads', async 
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.keyboard.press('Escape');
 
-  await page.locator('[data-tab="file"]').click();
+  await page.getByRole('button', { name: 'File', exact: true }).click();
   await file.getByRole('button', { name: 'Options' }).click();
   await page.getByTestId('edit-option-enterWay').selectOption('right');
   await page.keyboard.press('Escape');

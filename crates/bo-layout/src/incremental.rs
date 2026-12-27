@@ -858,6 +858,7 @@ impl IncrementalLayout {
             .filter_map(|k| st.foot_cache.get(k).map(|s| (*k, s.clone())))
             .collect();
         flow.old_foot_order = std::mem::take(&mut st.foot_order);
+        flow.changed_notes = changes.footnotes().iter().map(|&n| (false, n)).collect();
         flow.old_moved = std::mem::take(&mut st.moved);
         flow.moved = flow
             .old_moved
@@ -985,6 +986,11 @@ impl IncrementalLayout {
                 }
             }
             st.foot_order = std::mem::take(&mut flow.old_foot_order);
+            for key in &flow.changed_notes {
+                if let Some(stack) = flow.foot_cache.remove(key) {
+                    st.foot_cache.insert(*key, stack);
+                }
+            }
             end_other_lists = st.end_other_lists.clone();
         } else {
             st.foot_cache = std::mem::take(&mut flow.foot_cache);

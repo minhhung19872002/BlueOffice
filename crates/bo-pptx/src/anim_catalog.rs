@@ -384,13 +384,14 @@ pub(crate) fn behaviours(
         "dissolve" => vec![filter(ids, "dissolve")],
         "fade" => vec![fade(ids)],
         "peek" => {
-            let f = match dir {
-                "t" => "slide(fromTop)",
-                "l" => "slide(fromLeft)",
-                "r" => "slide(fromRight)",
-                _ => "slide(fromBottom)",
+            // The shape comes from just beyond its own box, its near edge first.
+            let (attr, from, f) = match dir {
+                "t" => ("ppt_y", "#ppt_y-#ppt_h*1.125000", "wipe(down)"),
+                "l" => ("ppt_x", "#ppt_x-#ppt_w*1.125000", "wipe(right)"),
+                "r" => ("ppt_x", "#ppt_x+#ppt_w*1.125000", "wipe(left)"),
+                _ => ("ppt_y", "#ppt_y+#ppt_h*1.125000", "wipe(up)"),
             };
-            vec![filter(ids, f)]
+            vec![pos(ids, attr, from, &format!("#{attr}")), filter(ids, f)]
         }
         "randomBars" => vec![filter(ids, if dir == "vert" { "randombar(vertical)" } else { "randombar(horizontal)" })],
         "split" => {
@@ -415,10 +416,10 @@ pub(crate) fn behaviours(
         "wheel" => vec![filter(ids, &format!("wheel({dir})"))],
         "wipe" => {
             let f = match dir {
-                "t" => "wipe(down)",
-                "l" => "wipe(right)",
-                "r" => "wipe(left)",
-                _ => "wipe(up)",
+                "t" => "wipe(up)",
+                "l" => "wipe(left)",
+                "r" => "wipe(right)",
+                _ => "wipe(down)",
             };
             vec![filter(ids, f)]
         }
@@ -623,6 +624,30 @@ mod tests {
         w: 0.2,
         h: 0.2,
     };
+
+    // source: the files and exported videos of the reference application: the side an effect comes
+    // from, its presetSubtype and the §19.5.3 filter it plays (`wipe(down)` begins at the bottom).
+    #[test]
+    fn effects_come_from_the_side_they_name() {
+        for (dir, sub, wipe, peek) in [
+            ("t", 1, "wipe(up)", "wipe(down)"),
+            ("r", 2, "wipe(right)", "wipe(left)"),
+            ("b", 4, "wipe(down)", "wipe(up)"),
+            ("l", 8, "wipe(left)", "wipe(right)"),
+        ] {
+            for (id, want) in [("wipe", wipe), ("peek", peek)] {
+                let def = by_id(id).unwrap();
+                assert_eq!(subtype(def, Some(dir)), Some(sub), "{id} {dir}");
+                let par = wrap(behaviours(&mut Ids(0), def, Some(dir), 5, 400, false));
+                let play = effect_play(&par, &BASE);
+                let filter = play.tracks.iter().find_map(|t| match &t.kind {
+                    TrackKind::Filter { filter, .. } => Some(filter.as_str()),
+                    _ => None,
+                });
+                assert_eq!(filter, Some(want), "{id} {dir}");
+            }
+        }
+    }
 
     // source: ECMA-376 Part 1, §19.5 — every effect of the catalog, with each variant, writes
     // behaviours that the interpreter reads back into tracks lasting the effect's duration.

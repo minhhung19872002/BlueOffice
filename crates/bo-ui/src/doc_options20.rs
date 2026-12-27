@@ -54,7 +54,7 @@ const ADDIN_ROWS: [(&str, &str, &str, &str); 5] = [
     ),
     (
         "doc20.aiWeb",
-        "Organisation web add-ins",
+        "Organization web add-ins",
         "doc20.aiWebType",
         "Web add-in",
     ),
@@ -483,7 +483,7 @@ pub(super) fn addin_rows(s: &Strings) -> (Vec<[String; 3]>, Vec<[String; 3]>) {
         if k == "doc20.aiWeb" {
             inactive.push([
                 row[0].clone(),
-                tr(s, "doc20.aiServer", "Organisation catalog"),
+                tr(s, "doc20.aiServer", "Organization catalog"),
                 row[2].clone(),
             ]);
         } else {

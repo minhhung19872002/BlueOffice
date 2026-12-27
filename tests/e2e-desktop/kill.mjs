@@ -131,6 +131,16 @@ function appPid() {
   return Number(r.stdout.trim()) || null;
 }
 
+/** The most memory the app has used so far, in MB. */
+const peak = () =>
+  Number(
+    spawnSync(
+      'powershell',
+      ['-NoProfile', '-Command', `[int]((Get-Process -Id ${pid}).PeakWorkingSet64 / 1MB)`],
+      { encoding: 'utf8' },
+    ).stdout.trim(),
+  );
+
 async function start(file) {
   const [port, native] = await freePorts(2);
   base = `http://127.0.0.1:${port}`;
@@ -201,6 +211,14 @@ async function ownClipboard() {
   await exec(`const send = window.fetch;
     window.fetch = (url, init) => {
       const command = decodeURIComponent(String(url)).split('/').pop().split('?')[0];
+      if (command === 'clipboard_write') {
+        const { body } = init;
+        const text = typeof body === 'string' ? body : new TextDecoder().decode(body);
+        window.killWritten = JSON.parse(text).content;
+        return Promise.resolve(new Response('null', {
+          headers: { 'content-type': 'application/json', 'Tauri-Response': 'ok' },
+        }));
+      }
       return command === 'clipboard_read' || command === 'kill_probe'
         ? Promise.resolve(new Response(JSON.stringify(window.killClip ?? { own: [] }), {
             headers: { 'content-type': 'application/json', 'Tauri-Response': 'ok' },
@@ -468,7 +486,7 @@ async function trouble(name) {
   return r;
 }
 
-/** What one recovery copy of `--file` costs: the engine answers nothing else while it is read. */
+/** What one recovery copy of `--file` costs, and how long the window waits for the engine meanwhile. */
 async function cost() {
   dir = mkdtempSync(join(tmpdir(), 'bo-kill-'));
   for (const d of ['cache', 'out', 'local', 'roaming']) mkdirSync(join(dir, d));
@@ -478,33 +496,120 @@ async function cost() {
     await start(file);
     await put('K0001');
     await sleep(1000);
-    const [read, write, bytes] = await exec(
+    const before = peak();
+    const [read, write, waits, edit, bytes] = await exec(
       `const { invoke } = window.__TAURI_INTERNALS__;
-      return (async (sheet) => {
-        const read = [], write = [];
+      return (async (app) => {
+        const sheet = app === 'sheet';
+        const read = [], write = [], waits = [], edit = [];
+        const timed = async (f) => {
+          const at = performance.now();
+          await f();
+          return Math.round(performance.now() - at);
+        };
+        const ask = () => (sheet ? invoke('sheet_call', { method: 'info', args: [] }) : invoke('engine_init'));
+        const change = (i) => {
+          if (sheet) return invoke('sheet_call', { method: 'setInputs', args: [0, JSON.stringify([[2, 5, String(i)]])] });
+          if (app === 'doc') return invoke('engine_command', { json: JSON.stringify({ cmd: 'insertText', text: 'x' }) });
+          return invoke('engine_slide_command', { json: JSON.stringify({ cmd: 'duplicateSlide', index: 0 }) });
+        };
         let b;
         for (let i = 0; i < 5; i++) {
-          let at = performance.now();
-          b = await (sheet
-            ? invoke('sheet_binary', { method: 'save', args: ['xlsx', 0] })
-            : invoke('engine_save_pptx'));
-          read.push(Math.round(performance.now() - at));
-          at = performance.now();
-          await invoke('cache_put', new Uint8Array(b), { headers: { 'x-cache-key': 'kill.cost' } });
-          write.push(Math.round(performance.now() - at));
+          let going = true;
+          const bytes = timed(async () => {
+            b = await (sheet
+              ? invoke('sheet_binary', { method: 'save', args: ['xlsx', 0] })
+              : invoke(app === 'doc' ? 'engine_save_docx' : 'engine_save_pptx'));
+            going = false;
+          });
+          let most = 0;
+          // The first two copies without a change, the others with one.
+          if (i > 1) edit.push(await timed(() => change(i)));
+          while (going) {
+            most = Math.max(most, await timed(ask));
+            await new Promise((done) => setTimeout(done, 10));
+          }
+          waits.push(most);
+          read.push(await bytes);
+          write.push(await timed(() =>
+            invoke('cache_put', new Uint8Array(b), { headers: { 'x-cache-key': 'kill.cost' } })));
         }
-        return [read, write, b.byteLength];
+        return [read, write, waits, edit, b.byteLength];
       })(arguments[0]);`,
-      opt.app === 'sheet',
+      opt.app,
     );
-    console.log(JSON.stringify({ app: opt.app, file: basename(opt.file), bytes, read, write }));
+    const line = { app: opt.app, file: basename(opt.file), bytes, read, write, waits, edit };
+    // The engine is in the process of the app, not in those of the web view.
+    line.peakMb = [before, peak()];
+    console.log(JSON.stringify(line));
   } finally {
     await stop();
     rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
   }
 }
 
+/**
+ * Cells with a chart, one of them changed since the file was saved, go to another workbook: the
+ * chart shows and stores the new number. What the first window wrote to the clipboard is what
+ * the second one reads there; the clipboard of the computer is not used. Pictures in `--file`.
+ */
+async function chart() {
+  dir = mkdtempSync(join(tmpdir(), 'bo-kill-'));
+  for (const d of ['cache', 'out', 'local', 'roaming']) mkdirSync(join(dir, d));
+  const [from, to] = ['kill-from.xlsx', 'kill-to.xlsx'].map((n) => join(dir, n));
+  copyFileSync(join(root, 'tests/corpus/sheet/charts-1.xlsx'), from);
+  copyFileSync(join(root, 'tests/corpus/sheet/cf-1.xlsx'), to);
+  const goTo = async (ref) => {
+    const box = await exec(`return [...document.querySelectorAll('input')]
+      .find((i) => /^(Hộp tên|Name [Bb]ox)$/.test(i.getAttribute('aria-label') ?? ''));`);
+    const at = `/element/${box[ELEMENT]}`;
+    await wd('POST', s(`${at}/click`), {});
+    await wd('POST', s(`${at}/value`), { text: `\uE009a\uE000${ref}\uE007` });
+    await sleep(300);
+  };
+  const shot = async (name) => {
+    await sleep(1000);
+    const png = Buffer.from(await wd('GET', s('/screenshot')), 'base64');
+    if (opt.file) writeFileSync(join(opt.file, `chart-${name}.png`), png);
+  };
+  const r = { app: 'sheet', chart: 'to another workbook' };
+  try {
+    await start(from);
+    await ownClipboard();
+    await goTo('B3');
+    await keys('45\uE007');
+    await goTo('A1:M18');
+    await keys('\uE009c\uE000');
+    const clip = await waitFor(() => exec('return window.killWritten;'), 'the copy');
+    await shot('from');
+    await stop();
+    await start(to);
+    await ownClipboard();
+    await exec('window.killClip = arguments[0];', clip);
+    await goTo('A1');
+    await keys('\uE009v\uE000');
+    await sleep(1500);
+    await shot('to');
+    await keys('\uE009s\uE000');
+    const xml = await waitFor(() => {
+      const part = [...unzip(to)].find(([n]) => /^xl\/charts\/chart\d+\.xml$/.test(n));
+      return part?.[1].toString('utf8');
+    }, 'the chart in the saved file');
+    r.values = [...xml.matchAll(/<c:v>([^<]*)/g)].map((m) => m[1]).join(' ');
+    r.reads = /<c:f>[^<]*/.exec(xml)?.[0];
+    if (!xml.includes('<c:v>45</c:v>')) r.bad = 'the chart has the old number';
+  } catch (e) {
+    r.bad = String(e.message).slice(0, 400);
+  } finally {
+    await stop();
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
+  }
+  console.log(JSON.stringify(r));
+  return r;
+}
+
 const all = [];
+if (opt.phase === 'chart') all.push(await chart());
 if (opt.phase === 'cost') await cost();
 if (opt.phase === 'trouble')
   for (const name of ['locked', 'gone', 'windows']) all.push(await trouble(name));

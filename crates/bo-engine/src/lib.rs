@@ -1507,7 +1507,8 @@ impl Engine {
 
     /// The `.docx` package of the open document, not encrypted.
     pub(crate) fn docx_package(&self) -> Result<Vec<u8>> {
-        self.packing().document(&self.document_to_save()?)
+        let doc = self.document_to_save()?;
+        self.packing().document(&doc)
     }
 
     pub(crate) fn document_to_save(&self) -> Result<std::borrow::Cow<'_, Document>> {

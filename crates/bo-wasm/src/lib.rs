@@ -16,6 +16,14 @@ pub use sign::WasmPreparedSignature;
 use bo_engine::Engine;
 use wasm_bindgen::prelude::*;
 
+/// Region of numbers and dates (JSON of [`bo_engine::Region`]) for the engines of this module:
+/// called before one is created.
+#[wasm_bindgen(js_name = setRegion)]
+pub fn set_region(region: &str) -> Result<(), JsError> {
+    bo_engine::set_region(&serde_json::from_str(region).map_err(err)?);
+    Ok(())
+}
+
 /// Engine handle exported to JavaScript.
 #[wasm_bindgen]
 pub struct WasmEngine {
@@ -48,6 +56,12 @@ impl WasmEngine {
     #[wasm_bindgen(js_name = addFont)]
     pub fn add_font(&mut self, bytes: Vec<u8>) -> usize {
         self.inner.add_font(bytes)
+    }
+
+    /// Language of the interface: generated chart texts are drawn in it.
+    #[wasm_bindgen(js_name = setUiLanguage)]
+    pub fn set_ui_language(&self, tag: &str) {
+        bo_engine::set_interface_language(tag);
     }
 
     /// Number of loaded faces.

@@ -155,7 +155,9 @@ import {
   STATUS_ITEMS,
   useAccessibilityState,
   useStatusBarPrefs,
+  useSeparatorsPref,
   useThemePref,
+  type Separators,
   TitleBar,
   titleBarWindow,
   QuickAccessBar,
@@ -381,6 +383,7 @@ import {
   TimelineFrame,
   timelineShowOf,
 } from './slicers';
+import { SeparatorOptions } from './separatorOptions';
 import { SheetCheckDocumentDialog, type SheetGoTo } from './inspect';
 import { SheetShowChangesPane } from './showChanges';
 import { SheetEditSpelling, SheetSpellDialog, useSheetSpelling } from './spelling';
@@ -1027,7 +1030,15 @@ function SheetEditorInner({
   useEffect(() => recorder.subscribe(() => setRecorderTick((n) => n + 1)), [recorder]);
   // The theme picked in File › Options (remembered) wins over the editor's own setting.
   const theme = useResolvedTheme(useThemePref(themeSetting));
-  const decimal: ',' | '.' = i18n.language === 'en-US' ? '.' : ',';
+  // Decimal separator of the numbers: the engine names it (the region's); until it answers, the
+  // one of the interface's language.
+  const [engineDecimal, setEngineDecimal] = useState<',' | '.' | null>(null);
+  const decimal: ',' | '.' = engineDecimal ?? (i18n.language === 'en-US' ? '.' : ',');
+  /** The separators of the system, shown in File › Options. */
+  const [systemSeparators, setSystemSeparators] = useState<Separators | null>(null);
+  const ownSeparators = useSeparatorsPref();
+  /** Language tag that writes numbers of the interface with these separators. */
+  const numberLocale = decimal === ',' ? 'vi-VN' : 'en-US';
 
   const [info, setInfo] = useState<WorkbookInfo | null>(null);
   /** The template the open workbook was created from (CORE-FMT-001: "Edit template"). */
@@ -2321,17 +2332,30 @@ function SheetEditorInner({
   );
 
   // New tables and their unnamed columns are named in the language of the interface; typed and
-  // shown numbers use its separators, as the formula bar does (`decimal`).
+  // shown numbers use the separators of the region, or of the language where the host has no
+  // region. The formula bar follows the engine's answer (`decimal`).
   const language = i18n.language;
   const engineLanguage = useRef(language);
+  const engineSeparators = useRef(ownSeparators);
   useEffect(() => {
-    const switched = engineLanguage.current !== language;
+    const switched =
+      engineLanguage.current !== language || engineSeparators.current !== ownSeparators;
     engineLanguage.current = language;
+    engineSeparators.current = ownSeparators;
     void host
-      ?.exec({ cmd: 'setUiLanguage', language, numbers: true })
-      .then(() => (switched ? refreshInfo() : undefined))
+      ?.exec<{ decimal?: string; system?: Separators }>({
+        cmd: 'setUiLanguage',
+        language,
+        numbers: true,
+        ...(ownSeparators ? { separators: ownSeparators } : {}),
+      })
+      .then((r) => {
+        if (r?.decimal) setEngineDecimal(r.decimal === '.' ? '.' : ',');
+        if (r?.system) setSystemSeparators(r.system);
+        return switched ? refreshInfo() : undefined;
+      })
       .catch(() => undefined);
-  }, [host, language, refreshInfo]);
+  }, [host, language, ownSeparators, refreshInfo]);
 
   // One element change of the selected chart = one `chartDesign` command (one undo step).
   const sendChartElements = useCallback(
@@ -7229,7 +7253,7 @@ function SheetEditorInner({
     const rect = scrollerRef.current?.getBoundingClientRect();
     if (!rect) return;
     const { value, px: pixels } = resizeTip(rows, sizePt);
-    const num = new Intl.NumberFormat(i18n.language, {
+    const num = new Intl.NumberFormat(numberLocale, {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     }).format(value);
@@ -8530,7 +8554,7 @@ function SheetEditorInner({
     statCells > 1 && stats && stats.key === statsKeyOf(sheet, allRanges, revision) ? stats : null;
   const statsPending = statCells > STATS_ASYNC && !shownStats;
   const fmtNum = (n: number) =>
-    new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 10 }).format(n);
+    new Intl.NumberFormat(numberLocale, { maximumFractionDigits: 10 }).format(n);
   // Status bar texts (also the current values in its "customise" checklist).
   const cellMode = edit ? (edit.inPlace ? 'edit' : 'enter') : 'ready';
   // The cell editor shows on the edited cell's sheet (not while picking on another one).
@@ -8834,6 +8858,7 @@ function SheetEditorInner({
         }
         odf={organizationOdf(platform.policy, 'sheet')}
         onSaveAs={(ext) => void saveAsTypeChosen(ext)}
+        advancedOptions={systemSeparators && <SeparatorOptions system={systemSeparators} />}
       />
       {sheetViews.state?.own && (
         <div className={styles.macroBar} role="status" data-testid="own-view-bar">

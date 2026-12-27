@@ -102,8 +102,9 @@ pub(crate) fn is_owner(doc: &mut Document, enc_id: ObjectId, password: &str) -> 
         settle(d);
     }
     PasswordAlgorithm::try_from(&*doc)
-        .and_then(|a| a.sanitize_password(password))
-        .is_ok_and(|pw| doc.authenticate_raw_owner_password(&pw).is_ok())
+        .ok()
+        .and_then(|a| a.sanitize_password(password).ok())
+        .is_some_and(|pw| doc.authenticate_raw_owner_password(&pw).is_ok())
 }
 
 /// What `lopdf` refuses although readers take it.

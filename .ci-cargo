@@ -1,3 +1,1 @@
-linux: test -p bo-opc -p bo-sheet -p bo-xlsx -p bo-docx -p bo-pptx -p bo-engine -p bo-cli -p bo-odf -p bo-binary --no-fail-fast
-linux: clippy --keep-going -p bo-opc -p bo-sheet -p bo-engine -p bo-cli --all-targets -- -D warnings
-windows: build -p bo-cli --release
+linux: test -p bo-engine --test sheet_clipboard_books

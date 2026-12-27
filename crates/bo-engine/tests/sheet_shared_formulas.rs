@@ -29,7 +29,7 @@ fn fill(ws: &mut Worksheet, range: &str, text: &str, si: Option<u32>) {
                     },
                     ..Formula::default()
                 },
-                None => Formula::normal(format(&offset_relative(
+                None => Formula::normal(&format(&offset_relative(
                     &master,
                     i64::from(dr),
                     i64::from(dc),

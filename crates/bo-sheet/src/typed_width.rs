@@ -16,7 +16,7 @@ use bo_text::FontManager;
 
 /// Points of [`needed`] that are free space: a number is only drawn as `#` when the column is
 /// narrower than its width without them (6 px measured, 4 px kept free when drawn).
-pub const SLACK: f64 = 1.5;
+const SLACK: f64 = 1.5;
 
 /// Digits of the longest whole number General shows in full.
 const GENERAL_DIGITS: i32 = 11;
@@ -43,8 +43,10 @@ pub fn may_widen(wb: &Workbook, ws: &Worksheet, r: u32, c: u32) -> bool {
     !fixed && !fitted && !over && ws.merge_at(at).is_none()
 }
 
-/// Width in points that cell (`r`, `c`) needs for its number, `None` when it adapts to its
-/// column (decimals of a General number).
+/// Width in points that cell (`r`, `c`) needs for its number and the one from which on the number
+/// shows on a screen of `ppp` pixels a point; `None` when it adapts to its column (decimals of a
+/// General number).
+#[allow(clippy::too_many_arguments)]
 pub fn needed(
     wb: &Workbook,
     sheet: usize,
@@ -53,14 +55,18 @@ pub fn needed(
     fonts: &mut FontManager,
     locale: &Locale,
     metrics: SheetMetrics,
-) -> Option<f64> {
+    ppp: f64,
+) -> Option<(f64, f64)> {
     let cell = wb.sheets.get(sheet)?.cell(r, c)?;
     let CellValue::Number(n) = cell.value else {
         return None;
     };
     // A number never wraps: the width of the column plays no part.
     let mut width = |cell: &Cell| {
-        crate::render::measure_cell(wb, cell, fonts, locale, metrics, f64::INFINITY).0
+        crate::fit::number_width(wb, cell, fonts, locale, ppp).unwrap_or_else(|| {
+            let w = crate::render::measure_cell(wb, cell, fonts, locale, metrics, f64::INFINITY).0;
+            (w, w - SLACK)
+        })
     };
     let general = wb.styles.xf(cell.style).is_none_or(|x| x.num_fmt_id == 0);
     if !general {

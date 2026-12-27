@@ -327,6 +327,22 @@ export const SHEET_COLOR_ICONS: Record<string, IconSpec> = {
       <rect x="3" y="4" width="18" height="16" rx="1" />
     </>,
   ),
+  'insert.pivotRecommended': icon(
+    'ColorRecommendedPivots',
+    <>
+      <rect x="2.5" y="7" width="15" height="13" rx="1" fill={PAGE} />
+      <path d="M2.5 8a1 1 0 0 1 1-1h13a1 1 0 0 1 1 1v2.5h-15z" fill={SOFT} />
+      <path d="M2.5 10.5h4.5V20H3.5a1 1 0 0 1-1-1z" fill={BLUE} stroke={BLUE} />
+      <path d="M10 14h4.5M10 17h4.5" />
+      <rect x="2.5" y="7" width="15" height="13" rx="1" />
+      <path
+        d="M18.5 2l1.3 2.9 2.9 1.1-2.9 1.2-1.3 2.8-1.2-2.8L14.5 6l2.8-1.1z"
+        fill={ORANGE}
+        stroke={ORANGE}
+        strokeWidth={1}
+      />
+    </>,
+  ),
   'insert.pictureInCell': icon(
     'ColorPictureInCell',
     <>

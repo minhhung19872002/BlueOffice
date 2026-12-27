@@ -374,6 +374,9 @@ impl EditorWindow {
 
     /// The colour picked in More Colors.
     pub(crate) fn pick_colour16(&mut self, c: [u8; 3]) {
+        if self.colour38(c) {
+            return;
+        }
         if self.k18.fill {
             self.fill18(Some(c));
         } else {

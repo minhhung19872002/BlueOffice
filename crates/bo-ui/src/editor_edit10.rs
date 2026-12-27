@@ -73,12 +73,13 @@ impl EditorWindow {
                         "ed.drawImage",
                         "pdfEditor10.drawNewImage",
                         Some("pencil"),
-                        true,
+                        false,
                     ),
                 ],
                 Vec::new(),
                 "ed.addImageMenu",
             ),
+            "ed.drawImage" => self.open_draw38(),
             // Round 11: the reference's grid (Add Path / Add Shading), `editor_shapes11`.
             "ed.addShapes" => self.toggle_shapes11(),
             "ed.webLinks" => self.menu10(

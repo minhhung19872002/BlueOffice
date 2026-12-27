@@ -702,13 +702,25 @@ impl Form {
                     FormOut::Changed
                 }
             }
-            Input::Press { x, y, .. } => {
+            Input::Press { x, y, count, .. } => {
                 let was_list = self.list.take();
                 if was_list.is_none() && self.slide(*x, *y) {
                     return FormOut::Changed;
                 }
                 match self.hit(*x, *y) {
-                    Some(h) => self.press(h, was_list),
+                    Some(h) => {
+                        let out = self.press(h, was_list);
+                        // A double click marks the text of a box of one line.
+                        let one = match (h, self.focus.and_then(|i| self.ctls.get(i))) {
+                            (Hit::Ctl(i), Some(Ctl::Edit { multi, .. })) => {
+                                self.focus == Some(i) && !multi
+                            }
+                            (Hit::Ctl(i), Some(Ctl::Spin { .. })) => self.focus == Some(i),
+                            _ => false,
+                        };
+                        self.all |= *count > 1 && one;
+                        out
+                    }
                     None => FormOut::Changed,
                 }
             }

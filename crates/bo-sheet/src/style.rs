@@ -513,11 +513,16 @@ pub fn apply_patch(wb: &mut Workbook, sheet: usize, range: CellRange, patch: &St
         return false;
     };
     let mut memo = HashMap::new();
-    restyle_area(ws, range, |old, _, _| {
+    let done = restyle_area(ws, range, |old, _, _| {
         *memo
             .entry(old)
             .or_insert_with(|| patched_xf(styles, old, patch))
-    })
+    });
+    if done && touches_font(patch) {
+        // Parts of a text with fonts of their own change with the cell and keep the rest.
+        crate::rich::restyle(ws, range, &|font| patch_font(font, patch));
+    }
+    done
 }
 
 fn edge(style: &str, color: Option<&str>) -> BorderEdge {
@@ -1135,7 +1140,7 @@ pub fn apply_named_style(wb: &mut Workbook, sheet: usize, range: CellRange, name
             })
         });
     }
-    restyle_area(ws, range, |old, _, _| {
+    let done = restyle_area(ws, range, |old, _, _| {
         *memo.entry(old).or_insert_with(|| {
             let num = styles.xf(old).map_or(0, |x| x.num_fmt_id);
             styles.add_xf(CellXf {
@@ -1145,7 +1150,12 @@ pub fn apply_named_style(wb: &mut Workbook, sheet: usize, range: CellRange, name
                 ..style.clone()
             })
         })
-    })
+    });
+    if done {
+        // The style's font is that of the whole text (measured black-box).
+        crate::rich::flatten(ws, range);
+    }
+    done
 }
 
 /// Names of the workbook's own cell styles (no `builtinId`), for the gallery's Custom group.

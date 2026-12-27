@@ -332,6 +332,11 @@ impl PdfDocument {
         off: &dyn Fn(&Document, &Object) -> bool,
     ) -> Result<(), String> {
         let hidden = |doc: &Document, d: &Dictionary| d.get(b"OC").is_ok_and(|o| off(doc, o));
+        // What only the removed content drew goes too; the resources would keep it.
+        let mut loose = HashSet::new();
+        for i in 0..self.pages.len() {
+            self.listed(i, &mut loose);
+        }
         for i in 0..self.pages.len() {
             let pid = self.pages[i].id;
             let gone: Vec<ObjectId> = self
@@ -374,6 +379,7 @@ impl PdfDocument {
             self.touch(id);
             self.doc.objects.insert(id, Object::Null);
         }
+        self.empty_undrawn(loose);
         Ok(())
     }
 

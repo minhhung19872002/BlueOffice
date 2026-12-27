@@ -1081,19 +1081,24 @@ impl Update {
 /// RFC 3161 token (SubFilter `ETSI.RFC3161`) over every byte of the file
 /// before it — signatures and DSS included.
 pub fn add_document_timestamp(pdf: &[u8], client: &dyn TimestampClient) -> Result<Vec<u8>> {
+    let tail = document_timestamp_parts(&pdf, client)?;
+    let mut out = pdf.to_vec();
+    out.extend_from_slice(&tail);
+    Ok(out)
+}
+
+/// [`add_document_timestamp`] for a file read piece by piece: what is to be appended to it.
+pub fn document_timestamp_parts(
+    pdf: &dyn PdfBytes,
+    client: &dyn TimestampClient,
+) -> Result<Vec<u8>> {
     let reserve_hex = SignOptions::default().reserve_hex;
     let head = format!(
         "<< /Type /DocTimeStamp /Filter /Adobe.PPKLite /SubFilter /ETSI.RFC3161 /ByteRange {BYTE_RANGE_PLACEHOLDER}"
     );
-    let update = prepare_field(&pdf, head, reserve_hex, None, (None, false, false))?;
-    let mut out = pdf.to_vec();
-    out.extend_from_slice(&update.out);
-    let (contents_start, contents_end) = (
-        pdf.len() + update.contents_start,
-        pdf.len() + update.contents_end,
-    );
-    let signed = [&out[..contents_start], &out[contents_end..]].concat();
-    let token = timestamp::timestamp(client, &signed, timestamp::fresh_nonce(&signed))?;
+    let update = prepare_field(pdf, head, reserve_hex, None, (None, false, false))?;
+    let hash = update.hash(pdf)?;
+    let token = timestamp::timestamp_hash(client, &hash, timestamp::fresh_nonce(&hash))?;
     let hex: String = token.iter().fold(String::new(), |mut s, b| {
         let _ = write!(s, "{b:02X}");
         s
@@ -1104,7 +1109,9 @@ pub fn add_document_timestamp(pdf: &[u8], client: &dyn TimestampClient) -> Resul
             hex.len()
         )));
     }
-    out[contents_start + 1..contents_start + 1 + hex.len()].copy_from_slice(hex.as_bytes());
+    let at = update.contents_start + 1;
+    let mut out = update.out;
+    out[at..at + hex.len()].copy_from_slice(hex.as_bytes());
     Ok(out)
 }
 

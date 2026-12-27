@@ -531,6 +531,15 @@ impl Shell {
 
     /// Ask where to write `bytes` (suggested `name`) and write them.
     fn save_bytes(&mut self, name: &str, bytes: &[u8]) -> Option<std::path::PathBuf> {
+        self.save_from(name, &|path| bo_savefile::write(path, bytes))
+    }
+
+    /// The same with `write` putting the file out.
+    fn save_from(
+        &mut self,
+        name: &str,
+        write: &dyn Fn(&std::path::Path) -> std::io::Result<bo_savefile::Written>,
+    ) -> Option<std::path::PathBuf> {
         let name = &bo_ui::safe_file_name(name);
         let ext = std::path::Path::new(name)
             .extension()
@@ -538,7 +547,7 @@ impl Shell {
         let label = format!("{} (*.{ext})", ext.to_uppercase());
         let pattern = format!("*.{ext}");
         let path = win32::file_dialog(true, &[(label.as_str(), pattern.as_str())], name)?;
-        match bo_savefile::write(&path, bytes) {
+        match write(&path) {
             Ok(_) => {
                 self.window.set_status(&format!("{}", path.display()));
                 Some(path)
@@ -985,6 +994,15 @@ impl Shell {
                 }
                 ReaderRequest::SaveOpen { name, bytes } => {
                     if let Some(path) = self.save_bytes(&name, &bytes) {
+                        self.open_path(&path);
+                    }
+                }
+                ReaderRequest::SaveOpenParts { name, parts } => {
+                    let written = self.save_from(&name, &|path| {
+                        let len = parts.len() as u64;
+                        bo_savefile::write_from(path, len, &mut |f| parts.write_to(f))
+                    });
+                    if let Some(path) = written {
                         self.open_path(&path);
                     }
                 }

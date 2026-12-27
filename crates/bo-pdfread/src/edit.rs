@@ -134,6 +134,8 @@ pub(crate) struct EditState {
     pub fresh: HashSet<ObjectId>,
     /// Objects the file does not have since it was written anew: nothing referred to them.
     pub absent: HashSet<ObjectId>,
+    /// What changed since a window asked which pages it has to draw again (`redraw37`).
+    pub moved: redraw37::Moved,
     /// Page contents swapped out by `hide_text`.
     pub hidden_text: Option<crate::convert::HiddenText>,
     /// Whether a signature locks the document (`seal32`; `None`: not looked at yet).
@@ -144,6 +146,8 @@ pub(crate) struct EditState {
     pub held: Option<i32>,
 }
 
+#[path = "redraw37.rs"]
+mod redraw37;
 #[path = "rights35.rs"]
 mod rights35;
 #[path = "seal32.rs"]
@@ -324,6 +328,7 @@ impl PdfDocument {
             return;
         }
         self.note_lost(&step);
+        self.edit.moved.note(&step);
         if step.structural {
             self.edit.structural = true;
             self.refresh_pages();
@@ -401,6 +406,7 @@ impl PdfDocument {
             inverse.id = Some(self.swap_file_id(old));
         }
         self.note_lost(&inverse);
+        self.edit.moved.note(&inverse);
         // What the step refers to may not be in the file any more.
         if inverse.structural || !self.edit.absent.is_empty() {
             self.edit.structural = true;
@@ -1019,7 +1025,12 @@ impl PdfDocument {
 
     /// The bytes [`PdfDocument::save_full`] would write, for a copy: the document stays as it is.
     pub fn snapshot_full(&self, opts: SaveOptions) -> Result<Vec<u8>, String> {
-        write_document(self.sound_doc()?, opts, true)?.0.into_vec()
+        self.snapshot_full_parts(opts)?.into_vec()
+    }
+
+    /// [`Self::snapshot_full`] in parts.
+    pub fn snapshot_full_parts(&self, opts: SaveOptions) -> Result<Parts, String> {
+        Ok(write_document(self.sound_doc()?, opts, true)?.0)
     }
 
     /// The document to write, when all of its file could be read: what is missing would be

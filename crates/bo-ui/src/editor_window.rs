@@ -1323,7 +1323,7 @@ impl EditorWindow {
     }
 
     pub(crate) fn after_edit(&mut self) {
-        self.r.document_changed();
+        self.r.document_edited37();
         let n = self.r.view().map_or(0, ReaderView::page_count);
         self.org.clamp(n);
         self.portfolio_refresh28();

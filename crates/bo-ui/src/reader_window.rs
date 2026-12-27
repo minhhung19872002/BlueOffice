@@ -377,6 +377,13 @@ pub enum ReaderRequest {
         /// PDF bytes.
         bytes: Vec<u8>,
     },
+    /// The same for a file whose unchanged parts are still in the one it comes from.
+    SaveOpenParts {
+        /// Suggested file name.
+        name: String,
+        /// PDF bytes.
+        parts: bo_pdfread::Parts,
+    },
     /// Ask where to save `bytes`; once written, `file_picked(purpose, path, &[])`.
     SaveThen {
         /// Passed back with the path.
@@ -1081,6 +1088,15 @@ impl ReaderWindow {
 
     /// The document's pages or outline changed: read the outline again and lay out.
     pub(crate) fn document_changed(&mut self) {
+        self.changed37(false);
+    }
+
+    /// The same after an edit: pages that look as before keep their images.
+    pub(crate) fn document_edited37(&mut self) {
+        self.changed37(true);
+    }
+
+    fn changed37(&mut self, edit: bool) {
         if let Some(t) = self.tabs.get_mut(self.active) {
             let outline = t.view.doc().outline();
             // Bookmarks opened in the panel stay open unless their tree changed.
@@ -1088,7 +1104,11 @@ impl ReaderWindow {
                 t.expanded.clear();
             }
             t.outline = outline;
-            t.view.document_changed();
+            if edit {
+                t.view.edited37();
+            } else {
+                t.view.document_changed();
+            }
         }
         self.layout_doc();
     }

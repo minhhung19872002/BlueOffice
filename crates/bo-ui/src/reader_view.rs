@@ -3,7 +3,7 @@
 //! hits and links come from each page's text layer.
 use bo_pdfread::{Link, LinkTarget, PdfDocument, RenderOptions, TextLayer};
 use bo_render::{Command, PageList, Rgba};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 /// Page images kept by a backend.
@@ -177,6 +177,8 @@ pub struct ReaderView {
     content: (f32, f32),
     cache: HashMap<usize, Rendered>,
     lru: VecDeque<usize>,
+    /// The pages as they were laid out last.
+    infos: Vec<Option<bo_pdfread::PageInfo>>,
     /// Images in the store: key → (scale, generation).
     drawn: HashMap<usize, (f32, u64)>,
     /// Page content changed (annotation added): images older than this are stale.
@@ -275,6 +277,7 @@ impl ReaderView {
             lru: VecDeque::new(),
             drawn: HashMap::new(),
             generation: vec![0; n],
+            infos: Vec::new(),
             bands: HashMap::new(),
             last_typed: None,
             selection: None,
@@ -326,6 +329,8 @@ impl ReaderView {
     }
 
     fn update_sizes(&mut self) {
+        let infos = 0..self.doc.page_count();
+        self.infos = infos.map(|i| self.doc.page_info(i).cloned()).collect();
         self.sizes = (0..self.doc.page_count())
             .map(|i| {
                 let info = self.doc.page_info(i);
@@ -1952,13 +1957,37 @@ impl ReaderView {
     /// The document's pages changed (inserted, deleted, moved, rotated, content edited, undo):
     /// forget every rendered page and lay out again.
     pub fn document_changed(&mut self) {
+        self.doc.same_pages(&[]);
+        self.changed_but37(&HashSet::new());
+    }
+
+    /// An edit changed the document: pages that look the same keep their images.
+    pub(crate) fn edited37(&mut self) {
+        let mut shown: Vec<usize> = self.drawn.keys().map(|k| k % THUMB_KEY).collect();
+        shown.sort_unstable();
+        shown.dedup();
+        shown.retain(|&i| {
+            self.infos
+                .get(i)
+                .is_some_and(|p| p.as_ref() == self.doc.page_info(i))
+        });
+        let same = self.doc.same_pages(&shown);
+        self.changed_but37(&same);
+    }
+
+    fn changed_but37(&mut self, same: &HashSet<usize>) {
         let n = self.doc.page_count();
         self.cache.clear();
         self.last_typed = None;
         self.lru.clear();
-        self.drawn.clear();
+        self.drawn.retain(|k, _| same.contains(&(k % THUMB_KEY)));
         let g = self.generation.iter().copied().max().unwrap_or(0) + 1;
-        self.generation = vec![g; n];
+        self.generation.resize(n, g);
+        for (i, old) in self.generation.iter_mut().enumerate() {
+            if !same.contains(&i) {
+                *old = g;
+            }
+        }
         self.selection = None;
         self.hits.clear();
         self.current_hit = None;

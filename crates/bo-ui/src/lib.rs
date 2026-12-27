@@ -154,6 +154,8 @@ mod editor_prot10;
 mod editor_r14;
 mod editor_rail30;
 mod editor_rearrange17;
+#[cfg(test)]
+mod editor_redraw37_tests;
 mod editor_refs35;
 mod editor_replace33;
 mod editor_report20;

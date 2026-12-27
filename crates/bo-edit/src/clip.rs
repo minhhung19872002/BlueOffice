@@ -205,14 +205,10 @@ fn paired(paras: &[&[Atom]]) -> Vec<Vec<bool>> {
     keep
 }
 
-/// Marks that point outside the copied content: bookmarks and permissions (their names and ids
-/// are unique in a document) and comment marks. Equations are content.
+/// Marks that point outside the copied content: permissions (§17.13.7). Equations are content,
+/// comments and bookmarks are looked after in [`crate::marks`].
 fn points_outside(c: &RunContent) -> bool {
-    match c {
-        RunContent::Markup(r) => !is_math_xml(&r.xml),
-        RunContent::CommentStart(_) | RunContent::CommentEnd(_) | RunContent::CommentRef(_) => true,
-        _ => false,
-    }
+    matches!(c, RunContent::Markup(r) if !is_math_xml(&r.xml)) && !crate::marks::is_mark(c)
 }
 
 /// Content of its own: no tracked deletions, no marks that point outside, only whole pairs, no
@@ -320,10 +316,12 @@ pub(crate) fn own_notes(blocks: &mut [Block], make: &mut dyn FnMut(bool, i32) ->
     });
 }
 
-/// The content of a copied note in shape: [`tidy`], and notes hold no notes.
+/// The content of a copied note or comment in shape: [`tidy`], and they hold no notes, comments
+/// or bookmarks.
 pub(crate) fn tidy_note(blocks: &mut Vec<Block>) {
     tidy(blocks);
     own_notes(blocks, &mut |_, _| None);
+    crate::marks::strip(blocks);
     if blocks.is_empty() {
         blocks.push(Block::Paragraph(Paragraph::default()));
     }

@@ -332,6 +332,9 @@ fn each_list(c: &mut ClipBlocks, f: &mut dyn FnMut(&mut Vec<Block>)) {
     for b in c.footnotes.values_mut().chain(c.endnotes.values_mut()) {
         f(b);
     }
+    for x in &mut c.comments {
+        f(&mut x.blocks);
+    }
 }
 
 /// `direct` changed so that what was seen as `have` is seen as `want`; `unset` is the value that
@@ -505,6 +508,7 @@ impl Session {
     /// This session edits a story (a header, a note, a text box) of the document of `main`.
     pub fn set_story_of(&mut self, main: &Session) {
         self.clip_key.clone_from(&main.clip_key);
+        self.main_names = Some(main.bookmark_names());
         self.id_seed = main.id_seed;
         self.file = main.file.clone().or_else(|| main.doc.source.clone());
         self.doc

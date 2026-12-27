@@ -37,6 +37,7 @@ mod labels16;
 pub mod link;
 mod list_change;
 pub mod lists;
+mod marks;
 pub mod merge;
 mod moves;
 pub mod ole;
@@ -881,6 +882,9 @@ pub struct ClipBlocks {
     footnotes: std::collections::BTreeMap<i32, Vec<Block>>,
     #[serde(default)]
     endnotes: std::collections::BTreeMap<i32, Vec<Block>>,
+    /// Comments on all of a range in it, with their replies.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    comments: Vec<bo_model::Comment>,
     /// What it needs in another document.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     parcel: Option<Box<parcel::Parcel>>,
@@ -892,10 +896,11 @@ impl ClipBlocks {
         clip::plain(&self.blocks)
     }
 
-    /// Take over the notes of `next`, another copy of the same document, and return its blocks.
+    /// Take over the notes and comments of `next`, another copy of the same document, and return its blocks.
     pub fn join(&mut self, next: ClipBlocks) -> Vec<Block> {
         self.footnotes.extend(next.footnotes);
         self.endnotes.extend(next.endnotes);
+        self.comments.extend(next.comments);
         next.blocks
     }
 }
@@ -1687,6 +1692,8 @@ pub struct Session {
     last_cut: Option<text_moves::TrackedCut>,
     /// Names the document in its copies ([`Session::set_clip_key`]).
     clip_key: String,
+    /// The bookmark names of the document a story session belongs to.
+    main_names: Option<std::collections::BTreeSet<String>>,
     /// The file of the document a story session belongs to.
     file: Option<Arc<bo_model::SourcePackage>>,
     /// The last paste brought content of another document.
@@ -1772,6 +1779,7 @@ impl Session {
             },
             last_cut: None,
             clip_key: String::new(),
+            main_names: None,
             file: None,
             pasted_other: std::cell::Cell::new(false),
             story_from: None,
@@ -5022,7 +5030,7 @@ impl Session {
         self.clip_of(self.copied())
     }
 
-    /// The selected content with the notes it references.
+    /// The selected content with the notes it references and its comments.
     pub fn copied(&self) -> ClipBlocks {
         let mut out = ClipBlocks::default();
         if !self.selection.is_collapsed() {
@@ -5040,6 +5048,7 @@ impl Session {
                 to.insert(id, b.clone());
             }
         }
+        self.copy_marks(&mut out);
         out
     }
 
@@ -5060,7 +5069,8 @@ impl Session {
 
     /// Cut = copy + delete.
     pub fn cut(&mut self) -> Result<Clip> {
-        let c = self.copy();
+        let content = self.copied();
+        let c = self.clip_of(content.clone());
         if !self.selection.is_collapsed() {
             let before = if self.track {
                 revisions::max_id(&self.doc).max(self.id_floor)
@@ -5070,6 +5080,7 @@ impl Session {
             let depth = self.undo.len();
             if !self.track {
                 self.drop_cut_marks()?;
+                self.cut_marks(content)?;
             }
             self.delete_backward()?;
             self.merge_history_since(depth);
@@ -5102,8 +5113,9 @@ impl Session {
         // Copied notes become new notes with fresh ids, then the blocks are pasted; both are one
         // undo step. Every reference gets a note of its own: two that name one note make a file
         // desktop word processors call damaged.
+        clip::tidy(&mut clip.blocks);
+        let comments = self.own_marks(&mut clip);
         let mut blocks = clip.blocks;
-        clip::tidy(&mut blocks);
         let mut maps = [self.doc.footnotes.clone(), self.doc.endnotes.clone()];
         let seed = self.id_seed;
         clip::own_notes(&mut blocks, &mut |endnote, old_id| {
@@ -5121,6 +5133,7 @@ impl Session {
         });
         if maps[0] == self.doc.footnotes
             && maps[1] == self.doc.endnotes
+            && comments.is_none()
             && added.media.is_empty()
             && added.styles.is_none()
             && added.numbering.is_none()
@@ -5131,6 +5144,10 @@ impl Session {
         let before = self.undo.len();
         self.edit(|tx, sel| {
             added.push(tx)?;
+            if let Some(new) = comments {
+                let old = tx.doc.comments.clone();
+                tx.push(Op::Comments { old, new })?;
+            }
             for (endnote, new) in [(false, foot), (true, end)] {
                 let old = if endnote {
                     tx.doc.endnotes.clone()

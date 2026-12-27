@@ -53,7 +53,7 @@ test('colours of a variant, colours and fonts of one’s own', async ({ page }) 
   await picture(page, 'themes');
   await page.keyboard.press('Escape');
   await page.getByTestId('design.colorsMenu-menu').click();
-  await expect(page.locator('[data-command^="design.colors."]:visible')).toHaveCount(20);
+  await expect(page.locator('[data-command^="design.colors."]:visible')).toHaveCount(21);
   await picture(page, 'colours');
   await page.locator('[data-command="design.customizeColors"]:visible').first().click();
   const dialog = page.getByTestId('theme-colors-dialog');
@@ -79,6 +79,22 @@ test('colours of a variant, colours and fonts of one’s own', async ({ page }) 
   // The sets stay in the menus of this device.
   await page.getByTestId('design.colorsMenu-menu').click();
   await expect(page.locator('[data-command^="design.customColors."]:visible')).not.toHaveCount(0);
+});
+
+test('the variants of the standard theme have colours of their own', async ({ page }) => {
+  await newDeck(page);
+  await tab(page, 'Design');
+  const pick = async (id: string) => {
+    await page.getByTestId('design.variants-menu').click();
+    if (id === 'dark') await picture(page, 'variants');
+    await page.locator(`[data-command="design.ground.${id}"]:visible`).last().click();
+  };
+  await pick('dark');
+  expect(await part(page, 'ppt/theme/theme1.xml')).toContain(
+    '<a:clrScheme name="BlueOffice Orchid"',
+  );
+  await pick('light');
+  expect(await part(page, 'ppt/theme/theme1.xml')).toContain('<a:clrScheme name="BlueSlide"');
 });
 
 test('times on the ribbon have two digits after the point', async ({ page }) => {

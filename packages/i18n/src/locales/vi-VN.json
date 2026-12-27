@@ -4773,6 +4773,7 @@
       "slideSize": "Kích thước trang chiếu",
       "size": "Kích thước",
       "theme": {
+        "blueslide": "BlueSlide",
         "harbor": "Bến cảng",
         "lotus": "Hoa sen",
         "bamboo": "Tre xanh",

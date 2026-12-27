@@ -196,6 +196,26 @@ pub const COLOR_SETS: &[ColorSet] = &[
             0xBDBDBD, 0x303030, 0x424242, 0x757575,
         ],
     },
+    // The colours of a new presentation (`bo_pptx::build`), to come back to them.
+    ColorSet {
+        id: "blueslide",
+        name: STANDARD,
+        c: [
+            0x000000, 0xFFFFFF, 0x1F3864, 0xE7E6E6, 0x4472C4, 0xED7D31, 0xA5A5A5, 0xFFC000,
+            0x5B9BD5, 0x70AD47, 0x0563C1, 0x954F72,
+        ],
+    },
+];
+
+/// The theme of a new presentation (`bo_pptx::build`): not in [`THEMES`], its variants are.
+pub const STANDARD: &str = "BlueSlide";
+
+/// Variants of [`STANDARD`], as [`ThemeDef::variants`].
+pub const STANDARD_VARIANTS: [(&str, &str); 4] = [
+    ("light", "blueslide"),
+    ("tint", "lagoon"),
+    ("deep", "blueslide"),
+    ("dark", "orchid"),
 ];
 
 /// Font variants (bundled typefaces, ADR-0003).
@@ -418,7 +438,7 @@ fn theme_xml(name: &str, c: &ColorSet, f: &FontSet) -> String {
             r#"<a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst>"#,
             r#"<a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill>"#,
             r#"<a:solidFill><a:schemeClr val="phClr"><a:tint val="95000"/></a:schemeClr></a:solidFill>"#,
-            r#"<a:solidFill><a:schemeClr val="phClr"><a:shade val="90000"/></a:schemeClr></a:solidFill></a:bgFillStyleLst></a:fmtScheme>"#,
+            r#"<a:solidFill><a:schemeClr val="phClr"><a:tint val="93000"/></a:schemeClr></a:solidFill></a:bgFillStyleLst></a:fmtScheme>"#,
             r#"</a:themeElements><a:objectDefaults/><a:extraClrSchemeLst/></a:theme>"#
         ),
         name = build::esc(name),

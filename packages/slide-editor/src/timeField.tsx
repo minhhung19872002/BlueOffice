@@ -50,7 +50,7 @@ export function TimeField({
   onChange: (ms: number) => void;
 }) {
   const [typed, setTyped] = useState<string | null>(null);
-  const shown = ms === null ? '' : timeText(ms, minutes);
+  const shown = ms !== null || minutes ? timeText(ms ?? 0, minutes) : '';
   const apply = (text: string) => {
     const v = timeOf(text);
     setTyped(null);

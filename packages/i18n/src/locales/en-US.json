@@ -4773,6 +4773,7 @@
       "slideSize": "Slide Size",
       "size": "Size",
       "theme": {
+        "blueslide": "BlueSlide",
         "harbor": "Harbour",
         "lotus": "Lotus",
         "bamboo": "Bamboo",

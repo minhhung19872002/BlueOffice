@@ -108,7 +108,8 @@ fn outline(xml: &str) -> Outline {
         .next()
         .and_then(|x| x.split("<xdr:spPr").nth(1))
         .unwrap_or_default();
-    if props.contains("<a:noFill") && !xml.contains("<a:t>") {
+    let written = xml.contains("<a:t>") || bo_xlsx::equation::is_equation(xml);
+    if props.contains("<a:noFill") && !written {
         Outline::Edge
     } else {
         Outline::Box

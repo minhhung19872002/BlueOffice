@@ -69,7 +69,7 @@ test('what is typed and formatted goes to every selected sheet, as one step', as
   expect(errors).toEqual([]);
 });
 
-test('Select All Sheets, Ungroup Sheets and View Code of the tab menu', async ({ page }) => {
+test('Select All Sheets and Ungroup Sheets of the tab menu', async ({ page }) => {
   await open(page);
   await addSheet(page, 'Sheet2');
   await tab(page, 'Sheet2').click({ button: 'right' });
@@ -80,11 +80,14 @@ test('Select All Sheets, Ungroup Sheets and View Code of the tab menu', async ({
   await tab(page, 'Sheet2').click({ button: 'right' });
   await entry(page, 'Ungroup Sheets').click();
   await expect(tab(page, 'Sheet1')).toHaveAttribute('aria-selected', 'false');
+});
 
+test('View Code of the tab menu shows the macros of the file', async ({ page }) => {
+  await open(page);
   const chooser = page.waitForEvent('filechooser');
   await page.keyboard.press('Control+o');
   await (await chooser).setFiles(macros);
-  await expect(page.getByTestId('status-macro')).toBeVisible();
+  await expect(page.getByText('macro-vba.xlsm').first()).toBeVisible();
   await page.locator('[data-testid^="sheet-tab-"]').first().click({ button: 'right' });
   await entry(page, 'View Code').click();
   await expect(page.getByText('Sub ', { exact: false }).first()).toBeVisible();

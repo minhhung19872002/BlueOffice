@@ -6727,12 +6727,8 @@ impl Engine {
                     .map(|ph| ph.kind.clone().unwrap_or_else(|| "obj".into())),
                 lock_aspect: shape_box::aspect_locked(n),
                 editable_text: editable,
-<<<<<<< HEAD
-                equation: has_equation(n),
-                open_line: arrange::is_open_line(n),
-=======
                 equation: has_equation(n, math::target(ed, Some(p.id)).and_then(|t| t.cell)),
->>>>>>> merge/next4
+                open_line: arrange::is_open_line(n),
             });
         }
         let table_format = table_cmds::table_format(pres, &ed.sel, ed.table);

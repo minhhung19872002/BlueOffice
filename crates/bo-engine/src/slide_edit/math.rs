@@ -236,11 +236,6 @@ fn lay(
     let nth = (0..index)
         .filter(|i| equation::zone_xml(s, *i).is_some_and(|x| bo_math::from_omml(&x).is_some()))
         .count();
-<<<<<<< HEAD
-    // Turned text: the equation lies in the box turned with it.
-    let g = rich::geometry(pres, slide, s, &b, fonts)?;
-=======
->>>>>>> merge/next4
     let at = *g.maths.get(nth)?;
     // The slots are counted in the tree as it is written.
     let geo = bo_layout::layout_equation_slots(

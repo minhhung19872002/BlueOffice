@@ -12,13 +12,8 @@ use bo_drawingml::color::ColorContext;
 use bo_drawingml::geom::{rect_geometry, FillMode};
 use bo_drawingml::props::parse_line;
 use bo_model::slide::{
-<<<<<<< HEAD
     BodyProps, CellProps, Color, Effect, Extra, Fill, Line, Presentation, RunProps, Table,
     TextBody, TextRun, Theme, XmlElement, XmlNode,
-=======
-    BodyProps, CellProps, Color, Effect, Fill, Line, Presentation, RunProps, Table, TextBody,
-    TextRun, Theme, XmlElement, XmlNode,
->>>>>>> merge/next4
 };
 use bo_render::{Command, PathSeg};
 use bo_text::FontManager;

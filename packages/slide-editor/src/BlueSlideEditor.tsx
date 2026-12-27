@@ -2216,7 +2216,7 @@ function SlideEditorInner({
     [startEdit, startCellEdit],
   );
 
-  /** Insert › Equation: into the text of one shape, or a box of its own. */
+  /** Insert › Equation: into the text of one shape or table cell, or a box of its own. */
   const newEquation = useCallback(async () => {
     // The caret of the equation closes the text that was edited.
     await ctrl.run({ cmd: 'mathNew' });
@@ -4180,18 +4180,6 @@ function SlideEditorInner({
     reg.register({ id: 'insert.symbol', isEnabled: deck, run: async () => setSymbolsOpen(true) });
     reg.register({ id: 'insert.icon', isEnabled: deck, run: async () => setIconsOpen({}) });
     reg.register({
-<<<<<<< HEAD
-=======
-      id: 'insert.equation',
-      // Into the text of one shape or table cell, or a box of its own.
-      isEnabled: (s) => deck(s) && !s.multi,
-      run: async () => {
-        // The caret of the equation closes the text that was edited.
-        await ctrl.run({ cmd: 'mathNew' });
-      },
-    });
-    reg.register({
->>>>>>> merge/next4
       id: 'equation.dialog',
       isEnabled: deck,
       run: async () => {
@@ -4931,7 +4919,7 @@ function SlideEditorInner({
     () =>
       registry.register({
         id: 'insert.equation',
-        isEnabled: (s) => s.hasDeck && !s.multi && !s.hasTable,
+        isEnabled: (s) => s.hasDeck && !s.multi,
         run: newEquation,
       }),
     [registry, newEquation],

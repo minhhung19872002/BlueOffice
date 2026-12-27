@@ -227,8 +227,8 @@ describe('usePictureTools', () => {
     const sepia = await screen.findByTestId('picture-color-grid-recolor.sepia');
     await waitFor(() => expect(sepia.querySelector('img')).toBeTruthy());
     const previews = sent.find((c) => c.cmd === 'picturePreviews');
-    // 7 saturation + 13 recolour presets, each on top of the current adjustments.
-    expect(previews && 'presets' in previews && previews.presets).toHaveLength(20);
+    // 7 saturation presets and the recolour ones with the rows of the theme, each on top of the current adjustments.
+    expect(previews && 'presets' in previews && previews.presets).toHaveLength(27);
     fireEvent.click(sepia);
     await waitFor(() =>
       expect(sent).toContainEqual({

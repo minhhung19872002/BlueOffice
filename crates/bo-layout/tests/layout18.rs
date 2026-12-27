@@ -770,3 +770,54 @@ fn a_blank_page_has_no_header() {
     let lines: Vec<usize> = l.pages.iter().map(|p| p.lines.len()).collect();
     assert_eq!(lines, [2, 0, 2]);
 }
+
+/// §17.4.84 vMerge: where the page ends between two rows of a merged cell, the cell is
+/// closed by a line like the cells beside it.
+#[test]
+fn a_merged_cell_is_closed_at_the_page_end() {
+    let (n, _) = page_lines();
+    let mut blocks = merged_table(n - 7, 2, 5, 3);
+    let Some(Block::Table(t)) = blocks.last_mut() else {
+        unreachable!()
+    };
+    t.props.borders = Some(bo_model::Borders::all(&bo_model::Border::single(4)));
+    for r in &mut t.rows {
+        r.props.cant_split = true;
+    }
+    let l = lay(blocks, 15);
+    let under = |page: usize| -> Vec<(f32, f32)> {
+        let rules = l.pages[page].items.iter().filter_map(|it| match it {
+            PageItem::Rule { x1, y1, x2, y2, .. } if near(*y1, *y2) => Some((*x1, *y1)),
+            _ => None,
+        });
+        let all: Vec<_> = rules.collect();
+        let low = all.iter().fold(0.0f32, |m, r| m.max(r.1));
+        all.into_iter().filter(|r| near(r.1, low)).collect()
+    };
+    assert!(starts(&l, "R2").iter().all(|p| p.0 == 1));
+    let ends = under(0);
+    assert_eq!(ends.len(), 2, "{ends:?}");
+    assert!(ends[0].0 != ends[1].0);
+}
+
+/// §17.18.37 `exact`: text higher than its row is cut off at the row's end.
+#[test]
+fn text_of_a_row_of_exact_height_is_cut_off() {
+    let mut blocks = merged_table(1, 1, 1, 4);
+    let Some(Block::Table(t)) = blocks.last_mut() else {
+        unreachable!()
+    };
+    t.rows[0].props.height = Some((Twips(600), bo_model::HeightRule::Exact));
+    let l = lay(blocks, 15);
+    let row = starts(&l, "R0");
+    let end = row[0].1 + 30.0;
+    assert!(near(starts(&l, "E")[0].1, end));
+    for (k, (_, top, _)) in row.iter().enumerate() {
+        let mut lines = l.pages[0].lines.iter();
+        let line = lines.find(|l| near(l.top, *top) && l.clip.is_some());
+        assert_eq!(line.is_some(), k >= 2, "line {k}");
+        if let Some([_, y, _, h]) = line.and_then(|l| l.clip) {
+            assert!(near(y + h, end));
+        }
+    }
+}

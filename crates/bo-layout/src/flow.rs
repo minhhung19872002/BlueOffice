@@ -3169,6 +3169,16 @@ impl Flow {
         }
     }
 
+    /// Rows `start..idx` of `tb` end this column: the merged cells going on below get their
+    /// bottom line.
+    fn close_merged(&mut self, tb: &TableBox, start: usize, idx: usize) {
+        if let (true, Some(page)) = (idx > start, self.pages.last_mut()) {
+            let row = &tb.rows[idx - 1];
+            page.items
+                .extend(crate::blocks::merged_closing(row, tb.x, self.y));
+        }
+    }
+
     /// Row `idx` of `tb`, or the `row` left of it, goes on in the next column: it takes the
     /// rest of the vertically merged cells it continues, and the rows they end in are
     /// measured from here on.
@@ -3264,6 +3274,7 @@ impl Flow {
             if starts && self.room_ahead() && row_keeps(ctx.doc, &tb, idx) {
                 let need = rows_need(ctx.doc, &tb, idx, tail, self.full_height());
                 if !self.fits(self.y, need, 0.0, self.foot_slack) {
+                    self.close_merged(&tb, start, idx);
                     self.next_room();
                     start = idx;
                     Self::resume_merged(&mut tb, idx, &mut row, &mut carries);
@@ -3324,6 +3335,7 @@ impl Flow {
                     break;
                 }
                 short = short.saturating_sub(usize::from(pass));
+                self.close_merged(&tb, start, idx);
                 self.next_column();
                 start = idx;
                 Self::resume_merged(&mut tb, idx, &mut row, &mut carries);

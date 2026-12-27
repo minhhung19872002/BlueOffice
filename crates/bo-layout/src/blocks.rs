@@ -1464,6 +1464,8 @@ pub(crate) struct RowBox {
     pub cant_split: bool,
     /// The first paragraph of the row's first cell has §17.3.1.14 keepNext.
     pub keep_next: bool,
+    /// Height set exactly (§17.18.37 `exact`): text that needs more is cut off.
+    pub exact: bool,
     /// The table's last row: its bottom border lies inside its height.
     pub last: bool,
     /// Tracked row insertion/deletion in markup (§17.13.5.19, §17.13.5.12): (author
@@ -2607,6 +2609,7 @@ pub(crate) fn layout_table(
             header,
             cant_split: row.props.cant_split,
             keep_next: row_keep_next(ctx.doc, t, row),
+            exact: matches!(row.props.height, Some((_, HeightRule::Exact))),
             last: ri + 1 == nrows,
             revision,
             changed,
@@ -2775,7 +2778,13 @@ pub(crate) fn row_band(
                 band.absorb(b.translated(x0 + ml, dy + top));
                 for l in &mut band.lines[from..] {
                     // The lines of a table in the cell keep their own cell.
-                    l.cell.get_or_insert([x0, 0.0, c.w, h + c.span_below]);
+                    let cell = *l.cell.get_or_insert([x0, 0.0, c.w, h + c.span_below]);
+                    let low = cell[1] + cell[3];
+                    if row.exact && l.rotation.is_none() && l.top + l.height > low + 0.01 {
+                        // Only the height is cut: the text may hang out of the cell's sides.
+                        l.clip
+                            .get_or_insert([x0 - c.w, 0.0, 3.0 * c.w, h + c.span_below]);
+                    }
                 }
             }
         }
@@ -2872,6 +2881,20 @@ pub(crate) fn row_band(
     // After the cells' lines (the first line of a row stays its first cell's).
     band.lines.extend(row_end);
     band
+}
+
+/// The lines under the vertically merged cells of `row`, `y` its end, where the next page
+/// goes on with them (§17.4.84 vMerge; reference, layout round 18).
+pub(crate) fn merged_closing(row: &RowBox, table_x: f32, y: f32) -> Vec<PageItem> {
+    row.cells
+        .iter()
+        .filter(|c| c.merged_below && row.frame.is_none())
+        .filter_map(|c| {
+            let b = c.edges[2].as_ref()?;
+            let (x, y) = (table_x + c.x, y + border_extent(b) / 2.0);
+            Some(rule(b, x, y, x + c.w, y))
+        })
+        .collect()
 }
 
 /// Notes referenced anywhere in a row.

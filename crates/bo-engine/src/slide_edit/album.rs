@@ -21,6 +21,22 @@ pub fn new_deck(title: &str) -> crate::Result<Vec<u8>> {
 /// [`new_deck`] whose text is in `lang` (§19.2.1.8 defaultTextStyle, §21.1.2.3.9 rPr@lang) until
 /// something else is typed.
 pub fn new_deck_in(title: &str, lang: &str) -> crate::Result<Vec<u8>> {
+    let mut pres = base(title)?;
+    super::standard_layouts::complete(&mut pres);
+    let bytes = with_title_slide(pres)?;
+    if lang != build::LANG && super::typed_lang::valid(lang) {
+        return relabel(&bytes, lang);
+    }
+    Ok(bytes)
+}
+
+/// The deck copied slides and shapes travel in: without the layouts nobody asked for.
+pub(crate) fn clip_deck() -> crate::Result<Vec<u8>> {
+    with_title_slide(base("")?)
+}
+
+/// One title slide and the layouts of the template.
+fn base(title: &str) -> crate::Result<Presentation> {
     let spec = DeckSpec {
         width: WIDE.0,
         height: WIDE.1,
@@ -31,14 +47,14 @@ pub fn new_deck_in(title: &str, lang: &str) -> crate::Result<Vec<u8>> {
         title: Some(title.to_owned()).filter(|t| !t.is_empty()),
         ..DeckSpec::default()
     };
-    let mut bytes =
+    let bytes =
         bo_pptx::build::build_pptx(&spec).map_err(|e| crate::EngineError::Format(e.to_string()))?;
-    if lang != build::LANG && super::typed_lang::valid(lang) {
-        bytes = relabel(&bytes, lang)?;
-    }
     let mut pres = bo_pptx::read_pptx(&bytes)?;
     title_layout_style(&mut pres);
-    super::standard_layouts::complete(&mut pres);
+    Ok(pres)
+}
+
+fn with_title_slide(mut pres: Presentation) -> crate::Result<Vec<u8>> {
     // The title slide gets the placeholders of its layout.
     if let Some(first) = pres.slides.first().cloned() {
         let mut slide = build::slide_from_layout(&pres, first.layout);

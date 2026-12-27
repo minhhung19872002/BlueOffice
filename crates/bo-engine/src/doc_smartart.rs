@@ -970,7 +970,7 @@ mod tests {
         back.open(&bytes, "back.docx").unwrap();
         let doc = back.document().unwrap();
         let r = read(doc, &first_image(doc)).unwrap();
-        assert_eq!(r.layout, Layout::PictureStrip);
+        assert_eq!(Some(&r.layout), Layout::ALL.last());
         assert_eq!(r.layout.category(), dl::Category::Picture);
         assert_eq!(r.nodes.len(), 2);
     }

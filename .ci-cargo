@@ -1,0 +1,2 @@
+web: e2e slide-equation.spec.ts slide-typing.spec.ts slide-everyday.spec.ts office-behaviour-slide.spec.ts
+web: --filter @blueoffice/slide-editor test

@@ -5451,14 +5451,14 @@ function EditorInner({
     closeBackstage();
     void registry.execute('layout.pageSetup', store.getState());
   };
-  const place = useMemo(
-    () =>
-      filePlace(platform, () => {
-        const ref = stored.current?.ref;
-        return ref?.provider === 'local' && /[\\/]/.test(ref.id) ? ref.id : null;
-      }),
-    [platform],
-  );
+  const placeTools = useMemo(() => filePlace(platform, () => null), [platform]);
+  const place = {
+    ...placeTools,
+    path: () => {
+      const ref = stored.current?.ref;
+      return ref?.provider === 'local' && /[\\/]/.test(ref.id) ? ref.id : null;
+    },
+  };
   const printSetup = setupOf(state.edit?.format);
   const item = (
     id: string,

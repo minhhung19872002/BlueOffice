@@ -212,7 +212,12 @@ impl Shift {
             .filter_map(|c| c.formula.as_ref())
             .filter(|f| !f.dynamic)
             .filter_map(|f| match &f.kind {
-                FormulaKind::DataTable { range } => CellRange::parse(range),
+                // With the row above and the column on the left, which hold its values.
+                FormulaKind::DataTable { range } => CellRange::parse(range).map(|mut r| {
+                    r.first.row = r.first.row.saturating_sub(1);
+                    r.first.col = r.first.col.saturating_sub(1);
+                    r
+                }),
                 _ => array_range(f),
             })
             .filter(|r| r.first != r.last)

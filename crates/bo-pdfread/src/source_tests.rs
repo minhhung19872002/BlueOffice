@@ -274,3 +274,22 @@ fn a_file_that_went_away_is_an_error_not_an_empty_page() {
     assert!(a.doc.render(6, RenderOptions::default()).is_err());
     assert!(a.doc.save_full(crate::SaveOptions::default()).is_err() && a.doc.save().is_err());
 }
+
+/// The numbers of the object streams are taken.
+#[test]
+fn a_comment_after_packing_a_file_keeps_its_objects() {
+    let mut d = plain(&heavy(2), "");
+    let opts = crate::SaveOptions {
+        object_streams: true,
+        ..crate::SaveOptions::default()
+    };
+    d.save_full(opts).expect("saved");
+    for round in 1..3 {
+        d.add_caret(0, [50.0, 40.0, 58.0, 52.0], [0, 0, 255], "Me", "seen")
+            .expect("comment");
+        let out = d.save().expect("saved");
+        let mut b = plain(&out, "");
+        assert_eq!((b.page_count(), b.annotations().len()), (2, round));
+        assert_eq!(drawn(&mut b, 1), drawn(&mut plain(&heavy(2), ""), 1));
+    }
+}

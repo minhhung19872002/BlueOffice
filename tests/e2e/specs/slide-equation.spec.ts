@@ -74,8 +74,11 @@ test('an equation is typed on the slide', async ({ page }) => {
   await newDeck(page);
   // An empty slide shows the equation alone.
   await page.getByTestId('slide-overlay').click({ position: { x: 10, y: 10 } });
-  await page.keyboard.press('Control+a');
-  await expect(page.getByTestId('selection-box')).toHaveCount(2);
+  // The click asks the engine first: a key pressed at once can come before its answer.
+  await expect(async () => {
+    await page.keyboard.press('Control+a');
+    await expect(page.getByTestId('selection-box')).toHaveCount(2, { timeout: 1000 });
+  }).toPass({ timeout: 10_000 });
   await page.keyboard.press('Delete');
   await expect(page.getByTestId('selection-box')).toHaveCount(0);
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();

@@ -180,9 +180,6 @@ impl DataTable {
         let FormulaKind::DataTable { range } = &f.kind else {
             return None;
         };
-        if on(attr(f, "del1")) || on(attr(f, "del2")) {
-            return None;
-        }
         Some(DataTable {
             range: CellRange::parse(range)?,
             two_d: on(attr(f, "dt2D")),
@@ -222,8 +219,7 @@ impl DataTable {
 }
 
 /// The range and the input cells of the data tables of `ws` (§18.3.1.40 `f`: `ref`, `r1`, `r2`)
-/// follow cells moved by `m`. A table whose input cell is deleted keeps its last results (`del1`,
-/// `del2`).
+/// follow cells moved by `m`; a deleted input cell is marked (`del1`, `del2`).
 pub(crate) fn move_data_tables(ws: &mut Worksheet, m: crate::band::Shift) {
     for f in ws.cells.values_mut().filter_map(|c| c.formula.as_mut()) {
         let FormulaKind::DataTable { range } = &mut f.kind else {
@@ -236,28 +232,31 @@ pub(crate) fn move_data_tables(ws: &mut Worksheet, m: crate::band::Shift) {
             let Some(at) = attr(f, input).and_then(|r| CellRef::parse(&r.replace('$', ""))) else {
                 continue;
             };
-            match m.cell(at) {
-                Some(new) => {
-                    for (_, v) in f.attrs.iter_mut().filter(|(k, _)| k == input) {
-                        *v = new.to_string();
-                    }
+            if let Some(new) = m.cell(at) {
+                for (_, v) in f.attrs.iter_mut().filter(|(k, _)| k == input) {
+                    *v = new.to_string();
                 }
-                None => {
-                    f.attrs.retain(|(k, _)| k != input && k != gone);
-                    f.attrs.push((gone.into(), "1".into()));
-                }
+            } else {
+                f.attrs.retain(|(k, _)| k != gone);
+                f.attrs.push((gone.into(), "1".into()));
             }
         }
     }
 }
 
-/// Every data table of the workbook: (sheet, table).
-fn tables(wb: &Workbook) -> Vec<(usize, DataTable)> {
+/// An input cell of the data table `f` was deleted (§18.3.1.40 `del1`, `del2`).
+fn input_deleted(f: &Formula) -> bool {
+    on(attr(f, "del1")) || on(attr(f, "del2"))
+}
+
+/// Every data table of the workbook: (sheet, table, an input cell was deleted).
+fn tables(wb: &Workbook) -> Vec<(usize, DataTable, bool)> {
     let mut out = Vec::new();
     for (si, ws) in wb.sheets.iter().enumerate() {
         for cell in ws.cells.values() {
-            if let Some(t) = cell.formula.as_ref().and_then(DataTable::of) {
-                out.push((si, t));
+            let Some(f) = &cell.formula else { continue };
+            if let Some(t) = DataTable::of(f) {
+                out.push((si, t, input_deleted(f)));
             }
         }
     }
@@ -288,7 +287,7 @@ pub fn calculate_data_tables(fw: &mut bo_formula::Workbook, wb: &mut Workbook) {
     }
     let mut results: Vec<(usize, u32, u32, Value)> = Vec::new();
     let mut left_to_do = MAX_RESULTS;
-    for (si, t) in &list {
+    for (si, t, deleted) in &list {
         let si = *si;
         let (r0, c0) = (t.range.first.row, t.range.first.col);
         if r0 == 0 || c0 == 0 {
@@ -300,6 +299,13 @@ pub fn calculate_data_tables(fw: &mut bo_formula::Workbook, wb: &mut Workbook) {
             continue;
         };
         left_to_do = rest;
+        if *deleted {
+            let cells =
+                (r0..=t.range.last.row).flat_map(|r| (c0..=t.range.last.col).map(move |c| (r, c)));
+            results
+                .extend(cells.map(|(r, c)| (si, r, c, Value::Error(bo_formula::ErrorKind::Ref))));
+            continue;
+        }
         let inputs: Vec<CellRef> = std::iter::once(t.r1).chain(t.r2).collect();
         let saved: Vec<Value> = inputs.iter().map(|c| fw.value(si, c.row, c.col)).collect();
         for row in r0..=t.range.last.row {
@@ -398,17 +404,21 @@ mod tests {
         let found = tables(&wb);
         assert_eq!(found[0].1.range.to_string(), "C5:C6");
         assert_eq!(found[0].1.r1.to_string(), "B3");
-        // The input cell goes: the table keeps its results and is not calculated any more.
+        // The input cell goes: there is nothing to calculate with.
         crate::ops::delete_rows(&mut wb, 0, 2, 1, &adj).unwrap();
-        assert!(tables(&wb).is_empty());
+        crate::calc::FormulaEngine::recalculate(&mut crate::formula::BoFormula::new(), &mut wb);
         let cell = &wb.sheets[0].cells[&(3, 2)];
-        assert_eq!(cell.value, CellValue::Number(20.0));
+        assert_eq!(
+            cell.value,
+            CellValue::Error(bo_model::sheet::CellError::Ref)
+        );
         assert!(on(attr(cell.formula.as_ref().unwrap(), "del1")));
-        // No row goes into the table.
-        let inside = crate::shift::RefShift::new(crate::calc::Dimension::Rows, 4, 1, true);
-        assert!(crate::band::Shift::from(inside)
-            .blocked(&wb.sheets[0])
-            .is_some());
+        // No row goes into the table or between it and its values (row 3 of the sheet).
+        for (at, free) in [(2, true), (3, false), (4, false), (5, true)] {
+            let inside = crate::shift::RefShift::new(crate::calc::Dimension::Rows, at, 1, true);
+            let blocked = crate::band::Shift::from(inside).blocked(&wb.sheets[0]);
+            assert_eq!(blocked.is_none(), free, "{at}");
+        }
     }
 
     #[test]

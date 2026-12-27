@@ -181,3 +181,35 @@ fn iteration_of_a_huge_array_is_cut_short() {
     wb.recalculate();
     assert!(!wb.iteration_cut_short());
 }
+
+/// Many formulas about the whole sheet share the list of its cells; the values are those of
+/// the pass, also of cells calculated after the list was made.
+#[test]
+fn many_sums_of_the_whole_grid() {
+    let mut wb = Workbook::new();
+    let s = wb.add_sheet("S");
+    let q = wb.add_sheet("Q");
+    wb.set_value(s, 1_048_575, 16_383, Value::Number(3.0));
+    wb.set_formula(s, 0, 0, "SEQUENCE(20000)*A1048576").unwrap();
+    wb.set_value(s, 1_048_575, 0, Value::Number(1.0));
+    wb.set_formula(s, 0, 2, "A1048576*7").unwrap();
+    for r in 0..200 {
+        wb.set_formula(q, r, 0, "SUM(S!1:1048576)").unwrap();
+        // Known only when it is calculated: it reads cells that wait.
+        wb.set_formula(q, r, 1, "SUM(INDIRECT(\"S!1:1048576\"))")
+            .unwrap();
+    }
+    let sum = 20_000.0 * 20_001.0 / 2.0;
+    let started = std::time::Instant::now();
+    for x in [1.0, 2.0] {
+        wb.set_value(s, 1_048_575, 0, Value::Number(x));
+        wb.recalculate();
+        let want = Value::Number(sum * x + x + 7.0 * x + 3.0);
+        for r in [0, 1, 199] {
+            assert_eq!(wb.value(q, r, 0), want);
+            assert_eq!(wb.value(q, r, 1), want);
+        }
+    }
+    let took = started.elapsed().as_secs();
+    assert!(took < 30, "{took} s");
+}

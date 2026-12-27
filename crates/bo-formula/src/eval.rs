@@ -711,8 +711,10 @@ impl Ctx<'_> {
         let a = self.clip(a);
         if a.size() > MAX_ARRAY {
             if let Some(cells) = self.provider.stored_cells(&a) {
-                for (r, c) in cells {
-                    f(r, c, self.provider.cell_value(a.sheet, r, c));
+                for (r, c, v) in cells.iter() {
+                    let v = v.clone();
+                    let read = || self.provider.cell_value(a.sheet, *r, *c);
+                    f(*r, *c, v.unwrap_or_else(read));
                 }
                 return;
             }

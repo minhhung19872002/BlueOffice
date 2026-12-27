@@ -399,7 +399,7 @@ fn in_parts<'a, T: Send>(
 type CellAt<'a> = ((u32, u32), &'a Cell);
 
 /// `f` of every item, in order; on several threads for many items of a native build.
-fn map_in_parts<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+pub(crate) fn map_in_parts<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
     /// Below this many formulas threads gain nothing noticeable.
     const MIN: usize = 2_000;
     let threads = threads_for(items.len() / MIN);
@@ -542,6 +542,7 @@ fn load_sheet(
     trust_cache: bool,
 ) {
     let system = date_system(wb);
+    bo_formula::lap("start loading");
     fw.reserve_cells(si, ws.cells.len());
     // The formula cells and the empty (styled) cells, in order.
     let (formulas, empty) = special_cells(&ws.cells);
@@ -566,9 +567,11 @@ fn load_sheet(
                 .map(|(k, c)| (*k, to_value(&c.value, system))),
         )
     });
+    bo_formula::lap("constants prepared");
     for part in constants {
         fw.load_values(si, part);
     }
+    bo_formula::lap("constants loaded");
     // An empty cell counts as edited, except in a file whose saved results are trusted:
     // those of the formulas reading it are as good as the others.
     if !trust_cache {
@@ -682,6 +685,7 @@ fn load_formulas(
             }
         })
     };
+    bo_formula::lap("formulas parsed");
     for (&((r, c), cell), how) in block.iter().zip(loading) {
         let value = match how {
             Loading::Formula(p, cached) => {

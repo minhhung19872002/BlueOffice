@@ -130,6 +130,24 @@ fn declare_prefixes(root: &mut XmlElement, roots: &[&Attrs]) {
     root.attrs.extend(new);
 }
 
+/// §21.1.2.3.5 hlinkClick: a link to a custom show (§19.2.1.5) that was deleted, or stayed in the
+/// deck the shape was copied from, does nothing any more; with it the presentation is refused.
+fn retire_show_links(el: &mut XmlElement, shows: &HashSet<&str>) {
+    for (k, v) in &mut el.attrs {
+        let id = (v.strip_prefix("ppaction://customshow?id="))
+            .filter(|_| k == "action")
+            .map(|rest| rest.split('&').next().unwrap_or(rest));
+        if id.is_some_and(|id| !shows.contains(id)) {
+            *v = "ppaction://noaction".into();
+        }
+    }
+    for c in &mut el.children {
+        if let XmlNode::Element(e) = c {
+            retire_show_links(e, shows);
+        }
+    }
+}
+
 /// Allocates unique part names and relationship ids.
 struct Names {
     used: HashSet<String>,
@@ -373,6 +391,12 @@ pub fn write_pptx(pres: &Presentation) -> Result<Vec<u8>> {
         .chain(pres.masters.iter().map(|m| &m.info.root_attrs))
         .collect();
 
+    let shows: HashSet<&str> = (pres.extra.iter())
+        .filter(|x| x.xml.local() == "custShowLst")
+        .flat_map(|x| x.xml.elements())
+        .filter_map(|show| show.attr("id"))
+        .collect();
+
     // Masters.
     for (mi, (m, name)) in pres.masters.iter().zip(&master_names).enumerate() {
         let mut rels: Vec<Rel> = m.info.rels.clone();
@@ -434,6 +458,7 @@ pub fn write_pptx(pres: &Presentation) -> Result<Vec<u8>> {
         k.extras(&m.extra);
         let mut root = k.build(El::new("p:sldMaster").rest(&root_attrs(&m.info.root_attrs)));
         declare_prefixes(&mut root, &roots);
+        retire_show_links(&mut root, &shows);
         put(&mut pkg, name, &root, &rels);
         overrides.push((name.clone(), format!("{CT_PML}slideMaster+xml")));
     }
@@ -455,6 +480,7 @@ pub fn write_pptx(pres: &Presentation) -> Result<Vec<u8>> {
                 .optb("showMasterSp", l.show_master_sp),
         );
         declare_prefixes(&mut root, &roots);
+        retire_show_links(&mut root, &shows);
         put(&mut pkg, name, &root, &rels);
         overrides.push((name.clone(), format!("{CT_PML}slideLayout+xml")));
     }
@@ -496,6 +522,7 @@ pub fn write_pptx(pres: &Presentation) -> Result<Vec<u8>> {
                 .optb("show", s.show),
         );
         declare_prefixes(&mut root, &roots);
+        retire_show_links(&mut root, &shows);
         put(&mut pkg, name, &root, &rels);
         overrides.push((name.clone(), format!("{CT_PML}slide+xml")));
     }
@@ -646,7 +673,27 @@ fn put_rels(pkg: &mut Package, name: &str, rels: &[Rel]) {
 
 #[cfg(test)]
 mod tests {
-    use super::{declare_prefixes, relative};
+    use super::{declare_prefixes, relative, retire_show_links};
+
+    #[test]
+    fn links_to_shows_that_are_gone_do_nothing() {
+        let link = |action: &str| {
+            format!(r#"<p:sld><a:hlinkClick r:id="" action="ppaction://{action}"/></p:sld>"#)
+        };
+        let parse = |x: &str| bo_drawingml::dom::parse(x.as_bytes(), "/t").unwrap();
+        for (action, after) in [
+            ("customshow?id=0&amp;return=true", "noaction"),
+            ("customshow?id=1", "customshow?id=1"),
+            (
+                "hlinkshowjump?jump=nextslide",
+                "hlinkshowjump?jump=nextslide",
+            ),
+        ] {
+            let mut root = parse(&link(action));
+            retire_show_links(&mut root, &["1"].into());
+            assert_eq!(root, parse(&link(after)));
+        }
+    }
 
     #[test]
     fn prefixes_of_pasted_shapes_are_declared() {

@@ -14,6 +14,7 @@ use super::pivot_cmd::{
 use super::shape_arrange::Picks;
 use super::shapes_cmd::DrawingView;
 use super::{edit_text, input_to_cell, SheetEngine, UndoEntry, MAX_COLS, MAX_ROWS};
+use crate::slide_edit::ink::{EraseMode, InkStrokeIn};
 use crate::{EngineError, Result};
 use bo_model::sheet::{
     AutoFilter, Cell, CellRange, CellRef, CellValue, ColumnFilter, CustomFilter, FilterColumn,
@@ -1134,6 +1135,9 @@ pub enum SheetCommand {
         /// with it.
         #[serde(default)]
         pasted: bool,
+        /// The text of the cell was opened and changed: its parts keep their fonts.
+        #[serde(default)]
+        edited: bool,
     },
     /// One entry typed in `(row, col)` written into every cell of `ranges` (Ctrl+Enter):
     /// relative references of a formula follow each cell, as when filling. One undo step.
@@ -1384,6 +1388,102 @@ pub enum SheetCommand {
         /// Distance of the copies.
         #[serde(default)]
         by: Option<[f64; 2]>,
+    },
+    /// The equations of a shape in the linear format and the ready-made ones:
+    /// `{ items, templates }`.
+    Equation {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based index in the sheet's list of shapes; `None`: the ready-made ones only.
+        #[serde(default)]
+        index: Option<usize>,
+    },
+    /// A text box with an equation at the corner of a cell: `{ index }`.
+    InsertEquation {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// The cell, `[row, col]`.
+        cell: [u32; 2],
+        /// The equation in the linear format, or in LaTeX.
+        text: String,
+        /// `text` is LaTeX.
+        #[serde(default)]
+        latex: bool,
+        /// Name without its number.
+        name: String,
+    },
+    /// Changes an equation of a shape.
+    SetEquation {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based index in the sheet's list of shapes.
+        index: usize,
+        /// 0-based place among the equations of the shape.
+        #[serde(default)]
+        item: usize,
+        /// The equation in the linear format, or in LaTeX.
+        text: String,
+        /// `text` is LaTeX.
+        #[serde(default)]
+        latex: bool,
+    },
+    /// The hand drawing of a sheet: `{ objects, hidden }`, in points of the view or of the sheet.
+    Ink {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// The viewport the points are in.
+        #[serde(default)]
+        view: Option<DrawingView>,
+    },
+    /// Draws a stroke over the cells: `{ index }`, and `shape` for one that became a shape.
+    AddInk {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// The viewport the points are in; without it they are points of the sheet.
+        #[serde(default)]
+        view: Option<DrawingView>,
+        /// The stroke.
+        stroke: InkStrokeIn,
+        /// Name of the ink without its number.
+        name: String,
+        /// A stroke that looks like a shape becomes one with this name.
+        #[serde(default)]
+        auto_shape: Option<String>,
+    },
+    /// Erases ink along a path: `{ changed }`.
+    EraseInk {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// The viewport the points are in.
+        #[serde(default)]
+        view: Option<DrawingView>,
+        /// Path of the eraser.
+        points: Vec<[f64; 2]>,
+        /// Radius of the eraser (points).
+        radius: f64,
+        /// Whole strokes or only the points under the eraser.
+        #[serde(default)]
+        mode: EraseMode,
+    },
+    /// Deletes all ink of a sheet: `{ count }`.
+    DeleteInk {
+        /// 0-based sheet index.
+        sheet: usize,
+    },
+    /// Turns strokes that look like shapes into shapes: `{ shapes, kept }`.
+    InkToShapes {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based indexes in the sheet's list of shapes; none: all ink of the sheet.
+        #[serde(default)]
+        indexes: Vec<usize>,
+        /// Name of the shapes without their number.
+        name: String,
+    },
+    /// Hides ink or shows it again; a view setting, not saved.
+    HideInk {
+        /// Hidden.
+        hidden: bool,
     },
     /// The text of a shape and how it is set (`null`: the object takes no text).
     ShapeText {
@@ -3711,6 +3811,12 @@ impl SheetEngine {
             | C::PasteShapes { sheet, .. }
             | C::DuplicateShapes { sheet, .. }
             | C::SetShapeText { sheet, .. }
+            | C::InsertEquation { sheet, .. }
+            | C::SetEquation { sheet, .. }
+            | C::AddInk { sheet, .. }
+            | C::EraseInk { sheet, .. }
+            | C::DeleteInk { sheet }
+            | C::InkToShapes { sheet, .. }
             | C::AlignShapes { sheet, .. }
             | C::TurnShapes { sheet, .. }
             | C::GroupShapes { sheet, .. }
@@ -5832,9 +5938,15 @@ impl SheetEngine {
                 cells,
                 validate,
                 pasted,
+                edited,
             } => {
                 let cells = shown_inputs(self.sheet(sheet)?, cells)?;
-                let r = self.put_inputs(sheet, &cells, validate, pasted)?;
+                let entry = match (pasted, edited) {
+                    (true, _) => super::Entry::Pasted,
+                    (_, true) => super::Entry::Edited,
+                    _ => super::Entry::Typed,
+                };
+                let r = self.put_inputs(sheet, &cells, validate, entry)?;
                 let blocked = r
                     .as_ref()
                     .is_some_and(bo_sheet::validation::Rejection::blocks);
@@ -6201,6 +6313,43 @@ impl SheetEngine {
                 charts,
                 by,
             } => self.duplicate_shapes(sheet, picks(&indexes, &charts), by),
+            C::Equation { sheet, index } => self.equations(sheet, index),
+            C::InsertEquation {
+                sheet,
+                cell,
+                text,
+                latex,
+                name,
+            } => self.insert_equation(sheet, cell, &text, latex, &name),
+            C::SetEquation {
+                sheet,
+                index,
+                item,
+                text,
+                latex,
+            } => self.set_equation(sheet, index, item, &text, latex),
+            C::Ink { sheet, view } => self.ink_list(sheet, view),
+            C::AddInk {
+                sheet,
+                view,
+                stroke,
+                name,
+                auto_shape,
+            } => self.add_ink(sheet, view, &stroke, &name, auto_shape.as_deref()),
+            C::EraseInk {
+                sheet,
+                view,
+                points,
+                radius,
+                mode,
+            } => self.erase_ink(sheet, view, &points, radius, mode),
+            C::DeleteInk { sheet } => self.delete_ink(sheet),
+            C::InkToShapes {
+                sheet,
+                indexes,
+                name,
+            } => self.ink_to_shapes(sheet, &indexes, &name),
+            C::HideInk { hidden } => Ok(self.hide_ink(hidden)),
             C::ShapeText { sheet, index } => self.shape_text(sheet, index),
             C::SetShapeText { sheet, index, text } => self.set_shape_text(sheet, index, &text),
             C::TypeInShape { sheet, index } => self.type_in_shape(sheet, index),
@@ -6507,7 +6656,7 @@ impl SheetEngine {
                     .map_or((None, None), super::print::parse_titles);
                 Ok(json!({
                     "orientation": p.orientation.clone().unwrap_or_else(|| "portrait".into()),
-                    "paperSize": p.paper_size.or(self.default_paper).unwrap_or(9),
+                    "paperSize": p.paper_size.or(self.paper_unless_set()).unwrap_or(9),
                     "scale": p.scale.unwrap_or(100),
                     "fit": (ws.props.fit_to_page == Some(true))
                         .then(|| [p.fit_to_width.unwrap_or(1), p.fit_to_height.unwrap_or(1)]),
@@ -7032,6 +7181,9 @@ impl SheetEngine {
         // display scale is set: the number is kept.
         let own_default = ws.format.custom_height || self.display_ppp.is_none();
         let follow = self.screen_ppp.is_some() && !ws.format.custom_height;
+        let ppp = geom.screen.unwrap_or(bo_sheet::fit::PLAIN);
+        let screen = bo_sheet::fit::Screen::new(&wb.styles, &mut self.fonts, ppp);
+        let row_ppp = self.display_ppp.or(self.screen_ppp).unwrap_or(ppp);
         let mut sizes: Vec<(u32, f64)> = Vec::new();
         let in_merge = |r: u32, c: u32| ws.merge_at(CellRef::new(r, c)).is_some();
         if rows {
@@ -7048,8 +7200,8 @@ impl SheetEngine {
                         );
                         let fonts = &mut self.fonts;
                         h = h.max(
-                            bo_sheet::render::measure_cell(
-                                wb, cell, fonts, &locale, metrics, width,
+                            bo_sheet::fit::fit_cell(
+                                wb, cell, fonts, &locale, metrics, screen, row_ppp, width,
                             )
                             .1,
                         );
@@ -7091,9 +7243,10 @@ impl SheetEngine {
                 {
                     let width = geom.col_width(cc);
                     let fonts = &mut self.fonts;
-                    let w =
-                        bo_sheet::render::measure_cell(wb, cell, fonts, &locale, metrics, width).0
-                            + drill.get(&(rr, cc)).copied().unwrap_or(0.0);
+                    let w = bo_sheet::fit::fit_cell(
+                        wb, cell, fonts, &locale, metrics, screen, row_ppp, width,
+                    )
+                    .0 + drill.get(&(rr, cc)).copied().unwrap_or(0.0);
                     let e = widths.entry(cc).or_insert(0.0);
                     *e = e.max(w);
                 }

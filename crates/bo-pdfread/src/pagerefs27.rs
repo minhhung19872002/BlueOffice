@@ -1490,11 +1490,13 @@ impl PdfDocument {
         self.patch(|p| p.forget(gone));
     }
 
-    /// The document as it is saved: without the pages that were deleted.
+    /// The document as it is saved: without the pages, comments, fields and layers that were
+    /// deleted.
     pub(crate) fn clean_doc(&self) -> Document {
         let mut doc = self.doc.clone();
         let here: HashSet<ObjectId> = self.pages.iter().map(|p| p.id).collect();
-        let gone: HashSet<ObjectId> = self.edit.gone.difference(&here).copied().collect();
+        let mut gone: HashSet<ObjectId> = self.edit.gone.difference(&here).copied().collect();
+        gone.extend(self.gone_parts());
         drop_pages(&mut doc, &gone);
         doc
     }

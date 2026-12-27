@@ -24,6 +24,7 @@ mod bundled;
 pub mod chart_design;
 pub mod chart_elements;
 pub mod cite;
+mod clip_document;
 mod clip_picture;
 pub mod collab;
 pub mod collapse15;
@@ -124,7 +125,7 @@ pub mod views;
 pub mod web_formats;
 pub mod word_count;
 
-pub use bo_sheet::numfmt::{set_interface_language, set_region, Region};
+pub use bo_sheet::numfmt::{set_interface_language, set_region, set_region_paper, Region};
 /// Installed OS fonts (native hosts, see [`Engine::set_system_fonts`]).
 #[cfg(not(target_arch = "wasm32"))]
 pub use bo_text::SystemFontIndex;

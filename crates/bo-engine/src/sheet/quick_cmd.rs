@@ -5,13 +5,15 @@
 //! * `recommendCharts { sheet, range, width?, height?, limit? }` → `{ shape, charts }`: chart
 //!   types ranked by [`bo_sheet::chart_recommend`] with an SVG preview of each, drawn by the
 //!   shared chart renderer from the chart `insertChart` would insert.
+//! * `recommendPivots { sheet, range, limit? }` → `{ range, fields, records, pivots }`: fields to
+//!   put into rows and values, each with the first lines of the report ([`super::quick_pivot`]).
 //! * `quickAnalysis { sheet, range }` → the data shape, the numeric rows and columns, and
 //!   whether the row below / the column right of the range are free for totals.
 
 use super::cmd::{current_region, Rng};
 use super::SheetEngine;
 use crate::{EngineError, Result};
-use bo_model::sheet::CellValue;
+use bo_model::sheet::{CellRange, CellRef, CellValue};
 use bo_sheet::chart_recommend as cr;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -40,6 +42,16 @@ pub enum QuickCommand {
         #[serde(default)]
         limit: Option<usize>,
     },
+    /// Pivot tables worth making of the list around a range.
+    RecommendPivots {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// The selected cells.
+        range: Rng,
+        /// Most recommendations (default 8).
+        #[serde(default)]
+        limit: Option<usize>,
+    },
     /// What Quick Analysis offers for a range.
     QuickAnalysis {
         /// 0-based sheet index.
@@ -53,7 +65,10 @@ impl QuickCommand {
     /// Parses a JSON command when it is a Quick Analysis command.
     pub fn parse(v: &Value) -> Option<QuickCommand> {
         let name = v.get("cmd")?.as_str()?;
-        if !matches!(name, "recommendCharts" | "quickAnalysis") {
+        if !matches!(
+            name,
+            "recommendCharts" | "recommendPivots" | "quickAnalysis"
+        ) {
             return None;
         }
         serde_json::from_value(v.clone()).ok()
@@ -98,13 +113,32 @@ impl SheetEngine {
                     .collect();
                 Ok(json!({ "shape": shape, "range": Rng::of(r), "charts": charts }))
             }
+            QuickCommand::RecommendPivots {
+                sheet,
+                range,
+                limit,
+            } => {
+                let r = current_region(self.sheet(sheet)?, range.range());
+                super::quick_pivot::recommend(self.wb()?, sheet, r, limit.unwrap_or(8))
+            }
             QuickCommand::QuickAnalysis { sheet, range } => {
                 let wb = self.wb()?;
                 let ws = self.sheet(sheet)?;
                 let r = range.range();
-                if r.rows() * r.cols() < 2 {
+                if r.first == r.last {
                     return Err(bad("select at least two cells"));
                 }
+                // Of the whole sheet or many columns only what is in use counts.
+                let r = if u64::from(r.rows()) * u64::from(r.cols()) > 1 << 20 {
+                    let used = ws.used_range().map_or(r.first, |u| u.last);
+                    let last = CellRef::new(
+                        r.last.row.min(used.row).max(r.first.row),
+                        r.last.col.min(used.col).max(r.first.col),
+                    );
+                    CellRange::new(r.first, last)
+                } else {
+                    r
+                };
                 let number = |row: u32, col: u32| {
                     matches!(
                         ws.cell(row, col).map(|c| &c.value),

@@ -1079,11 +1079,12 @@ function SlideEditorInner({
     const ed = editingRef.current;
     if (!ed || !edit) return;
     if (edit.textEdit?.id === ed.id) ed.confirmed = true;
-    else if (ed.confirmed || edit.math) {
+    // This may be the result of a key in an equation while the next one has left it already.
+    else if (ed.confirmed || (edit.math && !ctrl.last?.textEdit)) {
       editingRef.current = null;
       setEditing(null);
     }
-  }, [edit]);
+  }, [edit, ctrl]);
 
   // Live collaboration: collaborators' edits and selected objects.
   useEffect(() => {

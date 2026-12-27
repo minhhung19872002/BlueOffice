@@ -144,6 +144,21 @@ test('an equation is typed in a table cell', async ({ page }) => {
   await expect(text).toHaveValue('Area ');
   await page.keyboard.press('Tab');
   await expect(text).toHaveValue('');
+
+  // Keys in quick succession: the one inside the equation may not close the text entered by the
+  // one that leaves it. Each round is a new chance for the race.
+  for (let i = 0; i < 8; i++) {
+    await page.mouse.click(zone.x + zone.width / 2, zone.y + zone.height / 2);
+    await expect(editor).toBeFocused();
+    await editor.evaluate((el) => {
+      for (const key of ['End', 'ArrowRight'])
+        el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    });
+    await expect(text).toBeFocused();
+    await expect(editor).toHaveCount(0);
+  }
+  await expect(text).toHaveValue('Area ');
+
   // A click on the equation goes back into it.
   await page.mouse.click(zone.x + zone.width / 2, zone.y + zone.height / 2);
   await expect(editor).toBeFocused();

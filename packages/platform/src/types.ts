@@ -123,7 +123,7 @@ export type DisplayCommand =
       tile: number[];
       fg: Rgba;
       bg: Rgba;
-      /** Drawn in print and exports too (pattern fills of slides). */
+      /** Pattern fills of slides: tile pixels of 0.75 pt, drawn in print and exports too. */
       paper?: boolean;
     };
 
@@ -3255,6 +3255,8 @@ export type SlideCommand =
       /** `none` = no legend. */
       legend?: SlideLegend;
       data?: SlideChartData;
+      /** Where the rows and columns of `data` were. */
+      from?: SlideChartFrom;
     } & import('./chartDesign').ChartDesignSpec);
 
 /** Slide transition effects (ECMA-376 Part 1, §19.3.1.50 transition children). */
@@ -3786,6 +3788,16 @@ export type SlideLegend = 'none' | 'r' | 'l' | 't' | 'b' | 'tr';
 export interface SlideChartData {
   categories: string[];
   series: { name: string; values: (number | null)[] }[];
+}
+
+/** Where the rows and columns of a chart grid were in the grid it was typed into (`GridFrom`). */
+export interface SlideChartFrom {
+  /** For each category its old row; `null` = it is new. */
+  rows: (number | null)[];
+  /** For each series its old column. */
+  cols: (number | null)[];
+  /** The grid as it was shown: only what differs from it was typed. */
+  was?: SlideChartData;
 }
 
 /** Layout categories of the BlueOffice SmartArt library (ECMA-376 Part 1, §21.4.2.3 cat). */

@@ -2,9 +2,9 @@
 
 use super::{chart_caches, notes_cmd};
 use bo_model::sheet::{
-    Cell, CellError, CellRange, CellRef, CellValue, Chart, Comment, DefinedName, Formula,
-    FormulaKind, OpaquePart, OpaqueRel, RawXml, SheetShapeGroup, TextRun, Workbook, Worksheet,
-    DRAW_ORDER_STEP,
+    Cell, CellError, CellRange, CellRef, CellValue, Chart, Comment, ControlAnchor, DefinedName,
+    FormControl, Formula, FormulaKind, OpaquePart, OpaqueRel, RawXml, SheetShapeGroup, TextRun,
+    Workbook, Worksheet, DRAW_ORDER_STEP,
 };
 use bo_sheet::geometry::SheetGeometry;
 
@@ -168,6 +168,16 @@ fn draw(
             bo_xlsx::normalise_chart(&mut chart);
             ws.charts.push(chart);
         }
+        bo_binary::Object::Control(c) => ws.form_controls.push(FormControl {
+            anchor: ControlAnchor {
+                from,
+                from_off,
+                to,
+                to_off,
+            },
+            placement: notes_cmd::xls_placement(d.keeps_place, d.keeps_size),
+            ..(**c).clone()
+        }),
         bo_binary::Object::Element(xml) => {
             #[allow(clippy::cast_possible_truncation)]
             let emu = |points: f64| (points * 12_700.0).round() as i64;

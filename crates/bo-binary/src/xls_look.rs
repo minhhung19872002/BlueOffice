@@ -14,7 +14,7 @@ use crate::protect::SheetProtection;
 use crate::rules::XlsRules;
 use crate::sheet::{builtin_format, Lost};
 use crate::xls::{
-    records, short_xl_unicode_string, xl_unicode_string, Rec, BOF, CONTINUE, EOF, FONT, OBJ, XF,
+    records, short_xl_unicode_string, xl_unicode_string, Rec, BOF, CONTINUE, EOF, FONT, XF,
 };
 use crate::xls_formula::FormulaCtx;
 use crate::xls_table::Tables;
@@ -651,9 +651,6 @@ pub(crate) fn read_frame(
         lost.insert(Lost::Protection);
     }
     ws.unknown.extend(guard.finish());
-    if frame.combo && !frame.filtered && !has_list(&ws) {
-        lost.insert(Lost::Controls);
-    }
     let filter = frame.filtered.then(|| std::mem::take(&mut frame.filter));
     frame.finish(&mut ws, view);
     (ws, filter, lost)
@@ -667,18 +664,10 @@ struct Frame {
     margins: [Option<f64>; 6],
     fit: Option<(u32, u32)>,
     rows: BTreeMap<u32, (RowInfo, u16)>,
-    /// There is an arrow button: of a filter, of a list of values, or a control.
-    combo: bool,
     /// The sheet has filter arrows.
     filtered: bool,
     filter: XlsFilter,
     tables: Tables,
-}
-
-/// The arrow button can be that of a list of values.
-fn has_list(ws: &Worksheet) -> bool {
-    let mut rules = ws.data_validations.iter();
-    rules.any(|v| v.kind.as_deref() == Some("list"))
 }
 
 impl Frame {
@@ -888,15 +877,6 @@ impl Frame {
                 }
             }
             AUTO_FILTER_INFO => self.filtered = true,
-            // §2.5.143 FtCmo: the kind of object after the first four bytes.
-            OBJ if u16_at(d, 0)? == 0x15 => match u16_at(d, 4)? {
-                0x14 => self.combo = true,
-                0x07 | 0x0B..=0x13 => {
-                    lost.insert(Lost::Controls);
-                }
-                // Charts, pictures and shapes: see `xls_draw`.
-                _ => {}
-            },
             _ => {}
         }
         Ok(())

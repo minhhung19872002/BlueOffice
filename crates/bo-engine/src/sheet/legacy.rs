@@ -68,7 +68,7 @@ pub(super) fn from_legacy(src: bo_binary::Workbook) -> Workbook {
                     last: CellRef::new(r2, c2),
                 };
                 FormulaKind::Array {
-                    range: range.to_string(),
+                    range: range.to_string().into(),
                 }
             });
             cell.formula = c.formula.map(|f| Formula {

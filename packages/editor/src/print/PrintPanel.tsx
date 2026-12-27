@@ -727,7 +727,7 @@ export function PrintPanel({
             <button
               type="button"
               className={own.zoom}
-              data-testid="print-margins"
+              data-testid="print-show-margins"
               aria-label={t('print.margins.show')}
               title={t('print.margins.show')}
               aria-pressed={lines}

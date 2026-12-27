@@ -58,9 +58,7 @@ pub fn storage_prefix(name: &str) -> Option<&'static str> {
     });
     if WORKSHEET_ONLY.contains(&name) {
         Some("_xlfn._xlws.")
-    } else if OPERATORS.iter().any(|o| o.1 == name) {
-        Some("_xlfn.")
-    } else if future.contains(name) {
+    } else if future.contains(name) || OPERATORS.iter().any(|o| o.1 == name) {
         Some("_xlfn.")
     } else {
         None

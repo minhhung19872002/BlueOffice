@@ -1340,7 +1340,7 @@
       "rowColumn": "Row, then column",
       "columnRow": "Column, then row",
       "none": "No formula refers to the cells of the chosen names.",
-      "done": "{{count}} formulas changed."
+      "done": "Formulas changed: {{count}}"
     }
   },
   "sheetEditor": {

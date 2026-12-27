@@ -108,6 +108,6 @@ giống nhau. Bản đo: `27bb5faa1`. OpenXmlValidator: 199/199 `.docx`, 184/184
 | Tên | 24 | 21 | 3 tên ẩn `_FilterDatabase` của tệp không có bộ lọc |
 
 Giới hạn của phép đo: đếm số lượng và so chữ / giá trị, không so hình dạng từng trang; phép đếm không xét AutoFilter.
-Sáu tệp `.xls` (`ext-1..3`, `writer-sheet-1..3`) có bộ lọc nhưng thiếu tên ẩn `_FilterDatabase` nên mất bộ lọc khi đọc (ứng dụng
-báo thiếu): `.xlsx` nguồn không có tên đó. Định dạng cũ của bảng và ô có theo dõi thay đổi không có
+Sáu tệp `.xls` (`ext-1..3`, `writer-sheet-1..3`) có bộ lọc nhưng không có tên ẩn `_FilterDatabase`; Excel vẫn hiện đúng vùng. Từ
+`0e1733aca` ta suy vùng từ các nút mũi tên (hàng tiêu đề) và các hàng có dữ liệu bên dưới; bản đo ở trên còn mất bộ lọc này. Định dạng cũ của bảng và ô có theo dõi thay đổi không có
 trong tệp Word ghi ra nên không đọc được.

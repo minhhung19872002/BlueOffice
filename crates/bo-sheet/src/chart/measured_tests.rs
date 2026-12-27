@@ -1124,25 +1124,26 @@ fn a_type_change_brings_the_labels_of_the_type() {
 /// without the fold inside a cell.
 #[test]
 fn a_wireframe_has_no_folds() {
-    // One cell, its front side at .5, its rear side at 1.5: one contour, at 1.
-    let mut c = chart(
-        "surfaceWireframe3D",
-        &["A", "B"],
-        &[&[0.5, 0.5], &[1.5, 1.5]],
-    );
-    c.legend = None;
-    c.axes.val.max = Some(2.0);
-    c.axes.val.min = Some(0.0);
-    c.axes.val.major_unit = Some(1.0);
-    let (cmds, _) = drawn(&c);
-    let count = |i: usize| {
-        cmds.iter()
-            .filter(|x| {
-                matches!(x, Command::Path { fill: None, stroke: Some(s), .. }
-                    if s.color == default_color(None, i))
-            })
-            .count()
+    // One cell from the front side at `front` to the rear side at 1.5: lines below and above 1.
+    let lines = |front: f64| {
+        let values: &[&[f64]] = &[&[front, front], &[1.5, 1.5]];
+        let mut c = chart("surfaceWireframe3D", &["A", "B"], values);
+        c.legend = None;
+        c.axes.val.max = Some(2.0);
+        c.axes.val.min = Some(0.0);
+        c.axes.val.major_unit = Some(1.0);
+        let (cmds, _) = drawn(&c);
+        [0, 1].map(|i| {
+            cmds.iter()
+                .filter(|x| {
+                    matches!(x, Command::Path { fill: None, stroke: Some(s), .. }
+                        if s.color == default_color(None, i))
+                })
+                .count()
+        })
     };
     // Below: the front, two halves of sides, the contour of each half of the cell; above: the rest.
-    assert_eq!((count(0), count(1)), (5, 3));
+    assert_eq!(lines(0.5), [5, 3]);
+    // A side level with the end of a band belongs to the band above.
+    assert_eq!(lines(1.0), [0, 4]);
 }

@@ -692,6 +692,13 @@ fn wires<'a, I: Iterator<Item = (usize, &'a [f64])>>(
 ) -> Vec<(Vec<P3>, usize)> {
     let mut out = Vec::new();
     for side in sides {
+        if side[0].1 == side[1].1 {
+            // A level side is in the band above it.
+            let v = side[0].1;
+            let band = bands().filter(|(_, w)| w[0] <= v && v <= w[1]).last();
+            out.extend(band.map(|(k, _)| (vec![side[0].0, side[1].0], k)));
+            continue;
+        }
         for (k, w) in bands() {
             let part = band_part(side, w[0], w[1]);
             let (Some(p), Some(q)) = (
@@ -700,10 +707,6 @@ fn wires<'a, I: Iterator<Item = (usize, &'a [f64])>>(
             ) else {
                 continue;
             };
-            if side[0].1 == side[1].1 {
-                out.push((vec![side[0].0, side[1].0], k));
-                break;
-            }
             if p.1 < q.1 {
                 out.push((vec![p.0, q.0], k));
             }
@@ -712,6 +715,9 @@ fn wires<'a, I: Iterator<Item = (usize, &'a [f64])>>(
     for half in halves {
         for (k, w) in bands() {
             let part = band_part(half, w[0], w[1]);
+            if part.iter().all(|p| p.1 == w[1]) {
+                continue;
+            }
             for i in 0..part.len() {
                 let (p, q) = (part[i], part[(i + 1) % part.len()]);
                 if p.1 == w[1] && q.1 == w[1] && p.0 != q.0 {

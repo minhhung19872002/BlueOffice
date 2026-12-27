@@ -267,7 +267,8 @@ impl Sp {
     fn upright(&self, [x, y, w, h]: [i64; 4]) -> [i64; 4] {
         let turned = rotation(&self.props) / 60_000;
         if (45..135).contains(&turned) || (225..315).contains(&turned) {
-            [x + (w - h) / 2, y + (h - w) / 2, h, w]
+            let half = (w - h) / 2;
+            [x.saturating_add(half), y.saturating_sub(half), h, w]
         } else {
             [x, y, w, h]
         }
@@ -460,11 +461,11 @@ impl Reader {
             }
             // hspNext: the text goes on in another shape.
             if p.get(0x008A).is_some_and(|next| next > 0) {
-                shape.text_link = link(text_id);
+                shape.text_link = Some(link(text_id));
             }
         } else if text_id & 0xFFFF != 0 {
             shape.text = Some(Vec::new());
-            shape.text_link = link(text_id);
+            shape.text_link = Some(link(text_id));
         }
         shape
     }
@@ -659,19 +660,22 @@ fn within(at: [i64; 4], from: [i64; 4], to: [i64; 4]) -> [i64; 4] {
     let axis = |a: i64, b: i64, lo: i64, hi: i64, start: i64, size: i64| {
         let scale = size as f64 / (hi - lo).max(1) as f64;
         let on = |v: i64| ((v - lo) as f64 * scale).round() as i64;
-        (start.saturating_add(on(a)), (on(b) - on(a)).max(0))
+        (
+            start.saturating_add(on(a)),
+            on(b).saturating_sub(on(a)).max(0),
+        )
     };
     let (x, w) = axis(at[0], at[2], from[0], from[2], to[0], to[2]);
     let (y, h) = axis(at[1], at[3], from[1], from[3], to[1], to[3]);
     [x, y, w, h]
 }
 
-fn link(id: u32) -> Option<Box<TextBoxLink>> {
+fn link(id: u32) -> Box<TextBoxLink> {
     let [seq_lo, seq_hi, id_lo, id_hi] = id.to_le_bytes();
-    Some(Box::new(TextBoxLink {
+    Box::new(TextBoxLink {
         id: u16::from_le_bytes([id_lo, id_hi]),
         seq: u16::from_le_bytes([seq_lo, seq_hi]),
-    }))
+    })
 }
 
 /// Group Shape Boolean Properties §2.3.4.44: fHidden, and the name.

@@ -153,14 +153,15 @@ function Properties(p: InfoPageProps & { values: DocProperties }) {
   const typed = (id: keyof DocProperties & string, more?: Partial<BackstageField>) => ({
     id,
     label: label(id),
-    value: String(v[id]),
+    // A host may leave empty properties out.
+    value: String(v[id] ?? ''),
     placeholder: t('backstage.info.add'),
     ...more,
   });
-  const read = (id: string, value: string, more?: Partial<BackstageField>) => ({
+  const read = (id: string, value: string | undefined, more?: Partial<BackstageField>) => ({
     id,
     label: label(id),
-    value,
+    value: value ?? '',
     readOnly: true,
     ...more,
   });

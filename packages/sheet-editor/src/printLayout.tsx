@@ -69,7 +69,7 @@ export function useSheetMargins(
       live = false;
     };
   }, [host, sheet, revision, open]);
-  if (!read) return undefined;
+  if (!read?.margins) return undefined;
   const [left, right, top, bottom] = read.margins;
   const [header, footer] = read.extra.hfMargins;
   const inches = { left, right, top, bottom, header, footer };

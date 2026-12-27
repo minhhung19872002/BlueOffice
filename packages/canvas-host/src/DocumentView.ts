@@ -1092,7 +1092,7 @@ export class DocumentView {
    * Lay pages `n` across (wrapping rows) and zoom so that `n` whole pages fit the
    * viewport (View › One Page with 1, Multiple Pages with 2).
    */
-  showPagesAcross(n: number): void {
+  showPagesAcross(n: number, down = 1): void {
     const page = this.info?.pages[0];
     if (!page) return;
     this.across = Math.max(1, Math.floor(n));
@@ -1106,7 +1106,8 @@ export class DocumentView {
     const w = page.width + (this.slots[0]?.markupWidth ?? 0);
     const byWidth =
       (this.scroller.clientWidth - (this.across + 1) * gap - 16) / (this.across * w * pxPerPt());
-    const byHeight = (this.scroller.clientHeight - 2 * gap) / (page.height * pxPerPt());
+    const byHeight =
+      (this.scroller.clientHeight - (down + 1) * gap) / (down * page.height * pxPerPt());
     this.setZoom(Math.min(byWidth, byHeight));
     this.slots[Math.max(0, this.currentPage)]?.el.scrollIntoView({ block: 'start' });
   }
@@ -1139,10 +1140,8 @@ export class DocumentView {
     });
   }
 
-  /** Fit page width (with its markup area) into the viewport. */
-  fitWidth(): void {
-    const page = this.info?.pages[0]?.width;
-    if (!page) return;
+  /** Back to one column of pages. */
+  private oneColumn(): void {
     if (this.across > 1 || this.sideways) {
       this.across = 1;
       this.sideways = false;
@@ -1152,6 +1151,27 @@ export class DocumentView {
       this.content.style.justifyContent = '';
       this.content.style.alignItems = 'center';
     }
+  }
+
+  /** Fit the text of the page, `left` points from its edge and `width` wide, into the viewport. */
+  fitText(left: number, width: number): void {
+    if (!this.info?.pages[0] || width <= 0) return;
+    this.oneColumn();
+    this.setZoom((this.scroller.clientWidth - 24) / (width * pxPerPt()));
+    const page = this.slots[Math.max(0, this.currentPage)]?.el;
+    if (page)
+      this.scroller.scrollLeft +=
+        page.getBoundingClientRect().left +
+        left * pxPerPt() * this.zoomValue -
+        this.scroller.getBoundingClientRect().left -
+        12;
+  }
+
+  /** Fit page width (with its markup area) into the viewport. */
+  fitWidth(): void {
+    const page = this.info?.pages[0]?.width;
+    if (!page) return;
+    this.oneColumn();
     const w = page + (this.slots[0]?.markupWidth ?? 0);
     this.setZoom((this.scroller.clientWidth - 2 * this.opts.pageGap - 16) / (w * pxPerPt()));
   }

@@ -1,0 +1,87 @@
+.sides {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.side > :first-child,
+.side select {
+  width: 100%;
+}
+
+.swap {
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--bo-gray-9);
+  background: var(--bo-surface);
+  color: inherit;
+  cursor: pointer;
+}
+
+.swap:hover {
+  background: var(--bo-hover);
+}
+
+.swap:focus-visible {
+  outline: 2px solid var(--bo-focus);
+  outline-offset: 1px;
+}
+
+.sources {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+  padding: 8px;
+}
+
+.sources section {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.sources h3 {
+  margin: 0 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.pages {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px;
+  background: var(--bo-surface-2);
+}
+
+.pages:focus-visible {
+  outline: 2px solid var(--bo-focus);
+  outline-offset: -2px;
+}
+
+/* Paper: its colour does not follow the theme of the window. */
+.page {
+  flex: none;
+  border: 1px solid var(--bo-border);
+  background: #fff;
+}
+
+.page img {
+  display: block;
+  width: 100%;
+}

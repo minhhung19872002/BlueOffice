@@ -375,6 +375,9 @@ pub enum Command {
         name: String,
         /// File bytes, base64-encoded.
         base64: String,
+        /// Author of the changes (absent: the person).
+        #[serde(default)]
+        author: Option<String>,
     },
     /// Combine with another reviewer's copy of the same original (prompt §7.1): both
     /// reviewers' changes as tracked changes (`.docx`, `.odt` or `.doc`).
@@ -1992,6 +1995,9 @@ impl crate::Engine {
         if let Some(r) = self.doc_patterns_query(&v) {
             return Ok(r);
         }
+        if let Some(r) = self.source_document_query(&v) {
+            return Ok(r);
+        }
         if let Some(r) = self.doc_points_command(&v)? {
             return Ok(r);
         }
@@ -3206,7 +3212,11 @@ impl crate::Engine {
                             extra.1 = Some(s.resolve_revisions(Some(&ids), accept)?);
                         }
                     }
-                    Command::CompareWith { name, base64 } => {
+                    Command::CompareWith {
+                        name,
+                        base64,
+                        author,
+                    } => {
                         // A file that cannot be read is refused like an unsupported edit.
                         let original = crate::merge::base64_decode(&base64)
                             .ok_or_else(|| "base64".to_owned())
@@ -3214,7 +3224,13 @@ impl crate::Engine {
                                 crate::word_document(&b, &name).map_err(|e| e.to_string())
                             })
                             .map_err(bo_edit::EditError::Unsupported)?;
-                        extra.1 = Some(s.compare_with_original(&original)?);
+                        let own = s.author().to_owned();
+                        if let Some(a) = author.filter(|a| !a.trim().is_empty()) {
+                            s.set_author(&a);
+                        }
+                        let made = s.compare_with_original(&original);
+                        s.set_author(&own);
+                        extra.1 = Some(made?);
                     }
                     Command::CombineWith { name, base64 } => {
                         let other = crate::merge::base64_decode(&base64)

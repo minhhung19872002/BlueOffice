@@ -506,6 +506,14 @@ import { CombineCharsDialog, PhoneticGuideDialog } from './FontEffectsDialog';
 import { PageNumberMenu } from './PageNumberMenu';
 import { PageSetupDialog } from './PageSetupDialog';
 import { InsertTableDialog, TablePropertiesDialog } from './TableDialogs';
+import {
+  baseOf,
+  CompareDialog,
+  SourceDocumentsPane,
+  type CompareFile,
+  type CompareRequest,
+  type CompareSide,
+} from './CompareDialog';
 import { FillEffectsDialog } from './FillEffectsDialog';
 import { isReferenceDialog, ReferenceDialog } from './ReferenceDialogs';
 import { CitationDialog, isCitationDialog, errorKey as citeErrorKey } from './CitationDialogs';
@@ -4525,40 +4533,26 @@ function EditorInner({
       isEnabled: hasRevisions,
       run: () => run({ cmd: 'rejectAllRevisions' }),
     });
+    // Two documents, or two reviewers' copies (`CompareDialog`).
     r.register({
       id: 'review.compare',
       isEnabled: hasDoc,
-      run: async () => {
-        try {
-          const file = await platform.files.openFile(['.docx', '.odt', '.doc']);
-          if (!file) return;
-          let bin = '';
-          for (let i = 0; i < file.bytes.length; i += 0x8000) {
-            bin += String.fromCharCode(...file.bytes.subarray(i, i + 0x8000));
-          }
-          await run({ cmd: 'compareWith', name: file.name, base64: btoa(bin) });
-        } catch (e) {
-          console.error(e);
-        }
-      },
+      run: () => store.setState({ dialog: 'compareDocuments' }),
     });
     r.register({
       id: 'review.combine',
       isEnabled: hasDoc,
-      run: async () => {
-        try {
-          const file = await platform.files.openFile(['.docx', '.odt', '.doc']);
-          if (!file) return;
-          let bin = '';
-          for (let i = 0; i < file.bytes.length; i += 0x8000) {
-            bin += String.fromCharCode(...file.bytes.subarray(i, i + 0x8000));
-          }
-          await run({ cmd: 'combineWith', name: file.name, base64: btoa(bin) });
-        } catch (e) {
-          console.error(e);
-        }
-      },
+      run: () => store.setState({ dialog: 'combineDocuments' }),
     });
+    for (const shown of ['none', 'original', 'revised', 'both'] as const) {
+      const value = shown === 'none' ? null : shown;
+      r.register({
+        id: `review.sources.${shown}`,
+        isEnabled: hasDoc,
+        isChecked: (s) => s.sourceDocs === value,
+        run: () => store.setState({ sourceDocs: value }),
+      });
+    }
     r.register({
       id: 'review.next',
       isEnabled: hasRevisions,
@@ -6118,6 +6112,36 @@ function EditorInner({
         fail('errors.open', e);
       }
     })();
+  /** Review › Compare: the result in the open document or in a new one. */
+  const compareDocuments = async (r: CompareRequest) => {
+    const file = async (s: CompareSide): Promise<CompareFile> =>
+      s === 'open'
+        ? {
+            name: `${(state.doc?.name ?? 'document').replace(/\.[^.]+$/, '')}.docx`,
+            bytes: await platform.engine.saveDocx(),
+          }
+        : s;
+    try {
+      const base = baseOf(r);
+      const other = await file(base === r.original ? r.revised : r.original);
+      if (!r.inPlace) {
+        const { bytes, name } = await file(base);
+        const dot = name.lastIndexOf('.');
+        const title = t('compareDocs.resultName', { name: name.slice(0, dot) });
+        // Kept open (Cancel): nothing is compared.
+        if (!(await openFile({ bytes, name: `${title}${name.slice(dot)}` }))) return;
+      }
+      const source = { name: other.name, base64: bytesToBase64(other.bytes) };
+      await runCommand(
+        r.mode === 'compare'
+          ? { cmd: 'compareWith', ...source, ...(r.author ? { author: r.author } : {}) }
+          : { cmd: 'combineWith', ...source },
+      );
+      if (!r.inPlace) store.setState({ sourceDocs: 'both' });
+    } catch (e) {
+      fail('errors.open', e);
+    }
+  };
   /** Quick Parts ▾ of the Insert and the Header & Footer tabs. */
   const quickParts = (iconOnly: boolean) => (
     <BlockGalleryMenu
@@ -6275,6 +6299,10 @@ function EditorInner({
       return { id, label: it.label, enabled: it.enabled !== false, onSelect: it.onSelect };
     });
   const docRibbon: DocRibbonContext = {
+    liveCheck: {
+      on: statusBar.shown('accessibility'),
+      toggle: () => statusBar.toggle('accessibility'),
+    },
     t,
     item,
     markupEntry,
@@ -7336,6 +7364,7 @@ function EditorInner({
   const closeTaskPane = (id: string) => {
     if (addins.close(id)) return;
     if (id === 'chartFormat') setChartFormatOpen(false);
+    else if (id === 'sources') store.setState({ sourceDocs: null });
     else if (id === 'navigation') store.setState({ navPane: null });
     // Closed without a choice: the copy is offered again next time.
     else if (id === 'recovery') store.setState({ recovery: [] });
@@ -7551,6 +7580,18 @@ function EditorInner({
         ),
       });
     }
+  }
+  if (state.sourceDocs && state.doc) {
+    paneDefs.push({
+      id: 'sources',
+      title: t('compareDocs.sources'),
+      icon: <FileText size={14} aria-hidden />,
+      defaultDock: 'left',
+      closeTestId: 'sources-close',
+      content: (
+        <SourceDocumentsPane shown={state.sourceDocs} query={queryCommand} version={state.edit} />
+      ),
+    });
   }
   if (chartFormatOpen && state.doc) {
     paneDefs.push({
@@ -8934,7 +8975,11 @@ function EditorInner({
                   const v = activeView();
                   if (!v) return;
                   if (c.kind === 'pageWidth') v.fitWidth();
-                  else if (c.kind === 'pages') v.showPagesAcross(c.across);
+                  else if (c.kind === 'textWidth') {
+                    const s = state.edit?.format.section;
+                    if (s)
+                      v.fitText(s.marginLeft / 20, (s.width - s.marginLeft - s.marginRight) / 20);
+                  } else if (c.kind === 'pages') v.showPagesAcross(c.across, c.down);
                   else v.setZoom(c.zoom);
                 }}
               />
@@ -9033,6 +9078,16 @@ function EditorInner({
                   ]);
                   return f ? { name: f.name, base64: bytesToBase64(f.bytes) } : null;
                 }}
+              />
+            )}
+            {(state.dialog === 'compareDocuments' || state.dialog === 'combineDocuments') && (
+              <CompareDialog
+                mode={state.dialog === 'compareDocuments' ? 'compare' : 'combine'}
+                openName={state.doc?.name ?? ''}
+                author={platform.auth.user?.name ?? ''}
+                pickFile={() => platform.files.openFile(['.docx', '.odt', '.doc'])}
+                onApply={(r) => void compareDocuments(r)}
+                onClose={closeDialog}
               />
             )}
             {state.dialog === 'caption' && (

@@ -106,6 +106,7 @@ pub mod slide_edit;
 pub mod slide_export;
 mod smart_cut;
 pub mod smartart;
+mod source_docs;
 pub mod speech;
 pub mod spell;
 mod spell_typing;
@@ -437,6 +438,8 @@ pub struct Engine {
     hf: Option<Box<story::HfEdit>>,
     /// The document while a command runs on the objects of the open header.
     story_host: Option<Box<story_objects::StoryHost>>,
+    /// The documents of Show Source Documents, laid out.
+    source_docs: Vec<source_docs::SourceDocument>,
     /// Open footnote/endnote editor (BlueDoc).
     note: Option<Box<notes::NoteEdit>>,
     /// Open text box editor (BlueDoc).

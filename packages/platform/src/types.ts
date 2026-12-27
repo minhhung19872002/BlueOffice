@@ -1368,7 +1368,9 @@ export type EditCommand =
   | { cmd: 'fixAdminFormat'; ids?: string[] }
   | { cmd: 'review' | 'acceptAllRevisions' | 'rejectAllRevisions' }
   /** Compare with an original (.docx / .odt / .doc): the differences become tracked changes. */
-  | { cmd: 'compareWith'; name: string; base64: string }
+  | { cmd: 'compareWith'; name: string; base64: string; author?: string }
+  /** A page of the text before (or, `revised`, after) all tracked changes. */
+  | { cmd: 'sourceDocument'; revised: boolean; page: number }
   /** Combine with another reviewer's copy: both reviewers' changes as tracked changes. */
   | { cmd: 'combineWith'; name: string; base64: string }
   | { cmd: 'setTrackChanges'; on: boolean }
@@ -2130,6 +2132,8 @@ export interface EditResult {
   objectPicture?: { data: string; ext: string } | null;
   /** Answer of `textWarpPreviews`: drawings of the Transform gallery (120 × 72 units). */
   textWarps?: { name: string; d: string }[];
+  /** Answer of `sourceDocument`: a page as a PNG (base64), its size in points. */
+  sourceDocument?: { pages: number; width: number; height: number; picture: string } | null;
   /** Answer of `patternFills`. */
   patternFills?: import('./picture').PatternFills;
   /** Answer of `smartArtNodeAt`: the shape and its box on its page (points). */

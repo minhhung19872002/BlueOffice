@@ -997,10 +997,10 @@
       "spelling": "Check spelling as you type",
       "grammar": "Check grammar and style as you type",
       "spellingDialog": "Check spelling and grammar…",
-      "language": "Proofing language…",
+      "language": "Set Proofing Language…",
       "autoCorrect": "AutoCorrect options…",
-      "compare": "Compare with original…",
-      "combine": "Combine revisions…",
+      "compare": "Compare…",
+      "combine": "Combine…",
       "markupMode": "How changes appear",
       "markupSimple": "Simple",
       "markupAll": "All changes",
@@ -1030,7 +1030,13 @@
       "translateDeck": "Translate presentation",
       "translateShapes": "Translate selected shapes",
       "wordCount": "Word Count",
-      "deleteSlideComments": "Delete all comments on this slide"
+      "deleteSlideComments": "Delete all comments on this slide",
+      "sources": {
+        "none": "Hide Source Documents",
+        "original": "Show Original",
+        "revised": "Show Revised",
+        "both": "Show Both"
+      }
     },
     "references": {
       "removeToc": "Remove table of contents",
@@ -19886,10 +19892,13 @@
   "zoomDialog": {
     "title": "Zoom",
     "zoomTo": "Zoom to",
-    "pageWidth": "Page width",
-    "onePage": "Whole page",
-    "twoPages": "Two pages",
-    "percent": "Percent:"
+    "pageWidth": "&Page width",
+    "onePage": "&Whole page",
+    "percent": "Percent:",
+    "textWidth": "&Text width",
+    "manyPages": "&Many pages:",
+    "preview": "Preview",
+    "pagesOf": "{{down}} × {{across}} pages"
   },
   "dateTimeDialog": {
     "title": "Date and Time",
@@ -21397,7 +21406,12 @@
       "finish": "Finish & Merge"
     },
     "selectObjects": "Select Objects",
-    "selectSimilar": "Select All Text With Similar Formatting"
+    "selectSimilar": "Select All Text With Similar Formatting",
+    "displayLanguage": {
+      "en-US": "Display Language: English",
+      "vi-VN": "Display Language: Vietnamese"
+    },
+    "liveAccessibility": "Keep the Checker Running While I Work"
   },
   "sheetConnections": {
     "title": "Existing Connections",
@@ -25967,5 +25981,27 @@
       "felt": "Felt",
       "dew": "Dew"
     }
+  },
+  "compareDocs": {
+    "compare": "Compare Documents",
+    "combine": "Combine Documents",
+    "original": "&Original document",
+    "revised": "&Revised document",
+    "choose": "(choose)",
+    "open": "{{name}} (open)",
+    "browseOriginal": "&Browse…",
+    "browseRevised": "Bro&wse…",
+    "swap": "Swap the documents",
+    "label": "&Label changes with:",
+    "showIn": "Show changes in",
+    "inOpen": "The open &document",
+    "inNew": "A &new document",
+    "sources": "Source Documents",
+    "originalTitle": "Original document",
+    "revisedTitle": "Revised document",
+    "loading": "Reading…",
+    "pages": "Pages",
+    "page": "Page {{n}}",
+    "resultName": "Compare Result of {{name}}"
   }
 }

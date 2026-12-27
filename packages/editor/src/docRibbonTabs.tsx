@@ -69,6 +69,8 @@ export interface DocRibbonContext {
   canGroup: boolean;
   onStyleSet: (id: string) => void;
   onNoteStep: (step: NoteStep) => void;
+  /** The accessibility checker that runs while one works (its state is in the status bar). */
+  liveCheck: { on: boolean; toggle: () => void };
   windows: {
     title: string;
     peers: { id: string; title: string }[];
@@ -1071,7 +1073,7 @@ export function referencesTab(c: DocRibbonContext): RibbonTab {
 /** The Review tab. */
 export function reviewTab(c: DocRibbonContext): RibbonTab {
   const { t, state } = c;
-  const { apart, big, named, entry, split, drop, control, small } = kit(c);
+  const { apart, big, named, entry, choice, split, drop, control, small } = kit(c);
   const pane = named('review.reviewingPane', 'docRibbon.reviewingPane', 'doc.reviewingPane');
   return {
     id: 'review',
@@ -1111,6 +1113,14 @@ export function reviewTab(c: DocRibbonContext): RibbonTab {
             entry('review.checkAdminFormat', 'commands.review.checkAdminFormat'),
             apart(entry('picture.altText', 'docRibbon.altText', 'doc.altText')),
             entry('view.navigationPane', 'docRibbon.navigationPane'),
+            apart(
+              choice(
+                'review.liveAccessibility',
+                t('docRibbon.liveAccessibility'),
+                c.liveCheck.toggle,
+                { checked: c.liveCheck.on },
+              ),
+            ),
           ]),
         ],
       },
@@ -1125,7 +1135,21 @@ export function reviewTab(c: DocRibbonContext): RibbonTab {
             entry('review.translate', 'docRibbon.translateSelection', 'slide.translate'),
             entry('review.translateDocument', 'docRibbon.translateDocument'),
           ]),
-          big('review.language', 'docRibbon.language', 'doc.language'),
+          drop('review.languageMenu', 'docRibbon.language', 'doc.language', [
+            entry('review.language', 'commands.review.language', 'doc.language'),
+            // Language of the window itself.
+            ...(['en-US', 'vi-VN'] as const).map((lang, i) => {
+              const line = choice(
+                `view.language.${lang}`,
+                t(`docRibbon.displayLanguage.${lang}`),
+                () => {
+                  if (state.language !== lang) c.exec('view.toggleLanguage');
+                },
+                { checked: state.language === lang },
+              );
+              return i === 0 ? apart(line) : line;
+            }),
+          ]),
         ],
       },
       {
@@ -1224,7 +1248,11 @@ export function reviewTab(c: DocRibbonContext): RibbonTab {
           drop('review.compareMenu', 'ribbon.groups.compare', 'doc.compare', [
             entry('review.compare', 'commands.review.compare', 'doc.compare'),
             entry('review.combine', 'commands.review.combine'),
-            entry('review.versions', 'commands.review.versions', 'doc.versions'),
+            ...(['none', 'original', 'revised', 'both'] as const).map((shown, i) => {
+              const line = entry(`review.sources.${shown}`, `commands.review.sources.${shown}`);
+              return i === 0 ? apart(line) : line;
+            }),
+            apart(entry('review.versions', 'commands.review.versions', 'doc.versions')),
           ]),
         ],
       },

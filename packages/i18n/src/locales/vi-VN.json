@@ -999,8 +999,8 @@
       "spellingDialog": "Soát chính tả và ngữ pháp…",
       "language": "Ngôn ngữ soát lỗi…",
       "autoCorrect": "Tuỳ chọn tự động sửa…",
-      "compare": "So sánh với bản gốc…",
-      "combine": "Kết hợp bản sửa…",
+      "compare": "So sánh…",
+      "combine": "Kết hợp…",
       "markupMode": "Cách hiện sửa đổi",
       "markupSimple": "Gọn",
       "markupAll": "Mọi sửa đổi",
@@ -1030,7 +1030,13 @@
       "translateDeck": "Dịch bản trình chiếu",
       "translateShapes": "Dịch các hình đã chọn",
       "wordCount": "Đếm từ",
-      "deleteSlideComments": "Xoá mọi bình luận trên trang này"
+      "deleteSlideComments": "Xoá mọi bình luận trên trang này",
+      "sources": {
+        "none": "Ẩn tài liệu nguồn",
+        "original": "Hiện tài liệu gốc",
+        "revised": "Hiện tài liệu đã sửa",
+        "both": "Hiện cả hai"
+      }
     },
     "references": {
       "removeToc": "Xoá mục lục",
@@ -19886,10 +19892,13 @@
   "zoomDialog": {
     "title": "Thu phóng",
     "zoomTo": "Thu phóng tới",
-    "pageWidth": "Vừa chiều rộng trang",
-    "onePage": "Cả trang",
-    "twoPages": "Hai trang",
-    "percent": "Phần trăm:"
+    "pageWidth": "&Vừa bề rộng trang",
+    "onePage": "Cả &trang",
+    "percent": "Phần trăm:",
+    "textWidth": "Vừa bề rộng &chữ",
+    "manyPages": "&Nhiều trang:",
+    "preview": "Xem trước",
+    "pagesOf": "{{down}} × {{across}} trang"
   },
   "dateTimeDialog": {
     "title": "Ngày và giờ",
@@ -21397,7 +21406,12 @@
       "finish": "Hoàn tất và trộn"
     },
     "selectObjects": "Chọn đối tượng",
-    "selectSimilar": "Chọn mọi văn bản cùng định dạng"
+    "selectSimilar": "Chọn mọi văn bản cùng định dạng",
+    "displayLanguage": {
+      "en-US": "Ngôn ngữ hiển thị: tiếng Anh",
+      "vi-VN": "Ngôn ngữ hiển thị: tiếng Việt"
+    },
+    "liveAccessibility": "Luôn kiểm tra khi soạn thảo"
   },
   "sheetConnections": {
     "title": "Kết nối hiện có",
@@ -25967,5 +25981,27 @@
       "felt": "Dạ",
       "dew": "Sương"
     }
+  },
+  "compareDocs": {
+    "compare": "So sánh tài liệu",
+    "combine": "Kết hợp tài liệu",
+    "original": "Tài liệu &gốc",
+    "revised": "Tài liệu đã &sửa",
+    "choose": "(chọn)",
+    "open": "{{name}} (đang mở)",
+    "browseOriginal": "&Chọn tệp…",
+    "browseRevised": "Chọn tệ&p…",
+    "swap": "Đổi chỗ hai tài liệu",
+    "label": "Tên n&gười sửa:",
+    "showIn": "Hiện thay đổi trong",
+    "inOpen": "Tài liệu đ&ang mở",
+    "inNew": "Tài liệu &mới",
+    "sources": "Tài liệu nguồn",
+    "originalTitle": "Tài liệu gốc",
+    "revisedTitle": "Tài liệu đã sửa",
+    "loading": "Đang đọc…",
+    "pages": "Các trang",
+    "page": "Trang {{n}}",
+    "resultName": "Kết quả so sánh {{name}}"
   }
 }

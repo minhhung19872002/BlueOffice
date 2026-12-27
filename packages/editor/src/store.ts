@@ -161,6 +161,8 @@ export interface EditorState {
     | 'adminFormat'
     | 'pageBorders'
     | 'fillEffects'
+    | 'compareDocuments'
+    | 'combineDocuments'
     | 'customColors'
     | 'customFonts'
     | 'customSpacing'
@@ -237,6 +239,8 @@ export interface EditorState {
   navPane: 'headings' | 'pages' | 'results' | null;
   /** Open task panes besides navigation (CORE-UI-006), in opening order. */
   taskPanes: DocTaskPane[];
+  /** Compare › Show Source Documents. */
+  sourceDocs: 'original' | 'revised' | 'both' | null;
   /** The Comments pane takes the keyboard for a new comment. */
   writeComment: boolean;
   /** Formatting marks (¶ · →) shown. */
@@ -308,6 +312,7 @@ export const initialState = (language: Language, theme: ThemeSetting): EditorSta
   focusedReader: null,
   navPane: null,
   taskPanes: [],
+  sourceDocs: null,
   writeComment: false,
   showMarks: false,
   gridlines: false,

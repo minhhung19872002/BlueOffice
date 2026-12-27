@@ -720,9 +720,9 @@ fn index_entries_are_marked_by_a_list() {
         fields.into_iter().map(|f| f.0).collect()
     };
     assert_eq!(instrs(&s, 0), [r#"XE "tax""#, r#"XE "Bills:unpaid""#]);
-    assert!(instrs(&s, 1).is_empty());
+    assert_eq!(instrs(&s, 1), Vec::<String>::new());
     assert_eq!(s.auto_mark_index(&list).unwrap(), 0);
     assert!(s.undo());
-    assert!(instrs(&s, 0).is_empty());
+    assert_eq!(instrs(&s, 0), Vec::<String>::new());
     assert!(s.auto_mark_index(&plain_doc(&["no table"])).is_err());
 }

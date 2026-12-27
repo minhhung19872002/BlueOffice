@@ -28,6 +28,8 @@ const MENU_OF: Record<string, [string, string]> = {
   'file.protect': ['review.protectMenu', 'protect'],
   'review.compare': ['review.compareMenu', 'compare'],
   'review.combine': ['review.compareMenu', 'compare'],
+  'review.sources.both': ['review.compareMenu', 'compare'],
+  'review.language': ['review.languageMenu', 'language'],
   'script.viewMacros': ['script.editor', 'macros'],
   'script.convertVba': ['script.editor', 'macros'],
 };

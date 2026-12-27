@@ -22716,7 +22716,9 @@
       "dark": "Dark {{n}}"
     },
     "withAccent": "{{name}}, accent {{n}}",
+    "filter": "Styles shown",
     "group": {
+      "all": "All",
       "custom": "In this presentation",
       "document": "Follows the theme",
       "light": "Light",

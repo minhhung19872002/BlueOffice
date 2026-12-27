@@ -22716,7 +22716,9 @@
       "dark": "Đậm {{n}}"
     },
     "withAccent": "{{name}}, màu nhấn {{n}}",
+    "filter": "Loại kiểu hiển thị",
     "group": {
+      "all": "Tất cả",
       "custom": "Trong bài này",
       "document": "Theo chủ đề",
       "light": "Nhạt",

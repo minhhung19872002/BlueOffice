@@ -57,6 +57,8 @@ export interface SlideTableFormat {
   /** Left, top, right, bottom. */
   margins?: [number, number, number, number];
   canMerge: boolean;
+  /** Rows and columns of the selected cells, merged ones counted once. */
+  picked: [number, number];
   effects: SlidePaintEffect[];
 }
 
@@ -81,7 +83,7 @@ export interface SlideTableStyle {
   accent: number;
   /** Name the deck gives it. */
   name: string;
-  /** Drawing, 60 × 40. */
+  /** Drawing, 71 × 51. */
   svg: string;
 }
 

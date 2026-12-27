@@ -116,8 +116,17 @@ pub(crate) fn collapse_spacing(y: &mut f32, added_after: f32, after: f32, before
     after + (before - added_after).max(0.0)
 }
 
-/// (header height, footer height) of a section's default, first and even variants.
-pub(crate) type HfHeights = [(f32, f32); 3];
+/// Header and footer of a section as its pages' text sees them, of the default, first and
+/// even variants.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub(crate) struct HfHeights {
+    /// (header height, footer height).
+    pub heights: [(f32, f32); 3],
+    /// Areas of their floating objects: the body text keeps clear of them as of its own
+    /// (§20.4.2.17–19 wrapSquare, wrapTight, wrapTopAndBottom; 48 cases measured in modes 11,
+    /// 14 and 15, layout round 18).
+    pub zones: [Vec<Excl>; 3],
+}
 
 /// Pagination state between two top-level blocks, without the pages themselves.
 #[derive(Debug, Clone, PartialEq)]
@@ -132,6 +141,8 @@ pub(crate) struct Snap {
     col_has_content: bool,
     page_has_content: bool,
     notes_on_page: Vec<NoteKey>,
+    note_cols: Vec<(f32, f32)>,
+    col_notes: bool,
     closed_low: f32,
     note_floor: f32,
     foot_h: f32,
@@ -363,6 +374,14 @@ pub(crate) struct Flow {
     col_has_content: bool,
     page_has_content: bool,
     notes_on_page: Vec<NoteKey>,
+    /// Compatibility mode 15 and later ([`bo_model::Document::modern_layout`]).
+    modern: bool,
+    /// Columns of the current page's footnote area: those of the section of its first note
+    /// (empty before it, see [`Flow::note_columns`]).
+    note_cols: Vec<(f32, f32)>,
+    /// A finished column of the current page has footnotes of its own
+    /// ([`Flow::notes_under_columns`]).
+    col_notes: bool,
     /// Lowest body bottom of the finished columns of the current page (multi-column
     /// footnote area, see [`plan_notes`]).
     closed_low: f32,
@@ -1014,6 +1033,9 @@ impl Flow {
             col_has_content: false,
             page_has_content: false,
             notes_on_page: Vec::new(),
+            modern: true,
+            note_cols: Vec::new(),
+            col_notes: false,
             closed_low: 0.0,
             note_floor: 0.0,
             floors: Vec::new(),
@@ -1090,6 +1112,8 @@ impl Flow {
                 col_has_content: self.col_has_content,
                 page_has_content: self.page_has_content,
                 notes_on_page: self.notes_on_page.clone(),
+                note_cols: self.note_cols.clone(),
+                col_notes: self.col_notes,
                 closed_low: self.closed_low,
                 note_floor: self.note_floor,
                 foot_h: self.foot_h,
@@ -1141,6 +1165,8 @@ impl Flow {
         self.col_has_content = s.col_has_content;
         self.page_has_content = s.page_has_content;
         self.notes_on_page.clone_from(&s.notes_on_page);
+        self.note_cols.clone_from(&s.note_cols);
+        self.col_notes = s.col_notes;
         self.closed_low = s.closed_low;
         self.note_floor = s.note_floor;
         self.foot_h = s.foot_h;
@@ -1253,15 +1279,30 @@ impl Flow {
         self.ties.clear();
         self.page_has_content = false;
         self.col_break = false;
-        self.notes_on_page.clear();
+        self.col_notes = false;
         self.closed_low = 0.0;
         let index = self.pages.len().saturating_sub(1);
         self.note_floor = self.floor_of(index);
+        self.open_note_area();
+        self.excl.clear();
+        self.sides.clear();
+        self.seed_back_floats();
+        self.float_tables.clear();
+        self.page_after = self.prev.as_ref().map_or(0.0, |p| p.after);
+        self.prev = None;
+    }
+
+    /// An empty footnote area, but for the notes continued from the previous page or column
+    /// (ECMA-376 Part 1, §17.11.1 continuationSeparator).
+    fn open_note_area(&mut self) {
+        self.notes_on_page.clear();
+        self.note_cols.clear();
         self.foot_h = 0.0;
         self.foot_slack = 0.0;
         self.text_bottom = None;
-        // Footnotes continued from the previous page (ECMA-376 Part 1, §17.11.1
-        // continuationSeparator) open the footnote area.
+        if !self.carry.is_empty() {
+            self.note_cols.clone_from(&self.cols);
+        }
         if self.per_column_notes() {
             self.foot_h = self.flowed_height(&self.carry.clone());
         } else if !self.carry.is_empty() {
@@ -1272,12 +1313,6 @@ impl Flow {
                 self.foot_slack = rem - first;
             }
         }
-        self.excl.clear();
-        self.sides.clear();
-        self.seed_back_floats();
-        self.float_tables.clear();
-        self.page_after = self.prev.as_ref().map_or(0.0, |p| p.after);
-        self.prev = None;
     }
 
     /// Height of note `key` from band `from` on, and of the lines that stay together there
@@ -1379,7 +1414,11 @@ impl Flow {
                 });
             }
         }
-        if n < 2 || self.vertical.is_some() || std::mem::take(&mut self.col_break) {
+        if n < 2
+            || self.vertical.is_some()
+            || std::mem::take(&mut self.col_break)
+            || self.keeps_column_notes()
+        {
             return;
         }
         let top = self.cols_top;
@@ -1566,10 +1605,8 @@ impl Flow {
         let (Some(sec), Some(next)) = (doc.sections.get(si), doc.sections.get(si + 1)) else {
             return Ok(());
         };
-        let continuous = matches!(
-            next.break_type,
-            SectionBreak::Continuous | SectionBreak::NextColumn
-        ) && next.page.width == sec.page.width
+        let continuous = next.break_type == SectionBreak::Continuous
+            && next.page.width == sec.page.width
             && next.page.height == sec.page.height
             && next.text_direction == sec.text_direction;
         let n = self.cols.len();
@@ -1582,6 +1619,7 @@ impl Flow {
             || self.drop.is_some()
             || self.pages.len() != start.page + 1
             || self.notes_on_page != start.snap.notes_on_page
+            || self.keeps_column_notes()
             || !sec.blocks.iter().all(|b| matches!(b, Block::Paragraph(_)))
         {
             return Ok(());
@@ -1779,6 +1817,10 @@ impl Flow {
     /// Separator lines between the current columns (ECMA-376 Part 1, §17.6.4
     /// `w:sep`), as tall as the longest column on this page.
     fn close_columns(&mut self) {
+        // The columns run down through the notes under them.
+        if self.keeps_column_notes() {
+            self.cols_low = self.cols_low.max(self.bottom);
+        }
         if self.separator && self.cols.len() > 1 && self.cols_low > self.cols_top + EPS {
             let (y1, y2) = (self.cols_top, self.cols_low);
             let xs: Vec<f32> = self
@@ -1831,11 +1873,11 @@ impl Flow {
             self.place_flowed_notes();
             return;
         }
-        let x = self.cols[0].0;
-        let full_w = (self.setup.width.to_pt()
-            - self.setup.margin_left.to_pt()
-            - self.setup.margin_right.to_pt())
-        .max(36.0);
+        let (x, full_w) = if self.notes_under_columns() {
+            (self.col_x(), self.col_w())
+        } else {
+            (self.cols[0].0, self.text_width())
+        };
         let mut y = self.bottom - self.foot_h;
         let Some(page) = self.pages.last_mut() else {
             return;
@@ -1865,7 +1907,8 @@ impl Flow {
             });
         };
         // §17.11.1 continuationSeparator spans the text width; §17.11.23 separator.
-        sep(page, y, if self.carry.is_empty() { 144.0 } else { full_w });
+        let short = full_w.min(144.0);
+        sep(page, y, if self.carry.is_empty() { short } else { full_w });
         y += self.sep_h;
         let entries: Vec<(NoteKey, usize)> = self
             .carry
@@ -1966,7 +2009,7 @@ impl Flow {
         let h = if lines.iter().all(Vec::is_empty) {
             0.0
         } else {
-            self.sep_h + balanced_notes_height(&lines, self.cols.len().max(1))
+            self.sep_h + balanced_notes_height(&lines, self.note_columns().len().max(1))
         };
         h.max(self.note_floor)
     }
@@ -1997,14 +2040,14 @@ impl Flow {
     fn place_flowed_notes(&mut self) {
         let seq = self.page_note_seq();
         let lines = self.note_lines(&seq);
-        let ncols = self.cols.len().max(1);
+        let cols = self.note_columns().to_vec();
+        let ncols = cols.len().max(1);
         let cap = (self.foot_h - self.sep_h).max(0.0);
         let Some((pieces, overflow, _)) = plan_notes(&lines, ncols, cap, false) else {
             return;
         };
         let continued = !self.carry.is_empty();
         let (rule, sep_h, bottom, foot_h) = (self.sep_rule, self.sep_h, self.bottom, self.foot_h);
-        let cols = self.cols.clone();
         let Some(page) = self.pages.last_mut() else {
             return;
         };
@@ -2060,7 +2103,16 @@ impl Flow {
             if self.per_column_notes() {
                 self.closed_low = self.closed_low.max(self.y);
             }
+            let own = self.notes_under_columns();
+            if own {
+                self.flush_drops();
+                self.col_notes = self.keeps_column_notes();
+                self.place_page_notes();
+            }
             self.col += 1;
+            if own {
+                self.open_note_area();
+            }
             // Columns of a section starting on this page begin below the previous one.
             self.y = self.cols_top;
             self.col_has_content = false;
@@ -2136,40 +2188,100 @@ impl Flow {
 
     /// Footnotes flow through the columns at their width (see [`plan_notes`]).
     fn per_column_notes(&self) -> bool {
-        self.cols.len() > 1 && !self.beneath && self.vertical.is_none()
+        self.modern
+            && (self.cols.len() > 1 || self.note_cols.len() > 1)
+            && !self.beneath
+            && self.vertical.is_none()
+    }
+
+    /// The columns the page's footnotes flow through: those of the section its first note
+    /// is in, also for the notes of the sections after it (measured, layout round 18: 27
+    /// pairs of sections of one to three columns).
+    fn note_columns(&self) -> &[(f32, f32)] {
+        if self.note_cols.is_empty() {
+            &self.cols
+        } else {
+            &self.note_cols
+        }
+    }
+
+    /// Before compatibility mode 15 every column has its notes under itself, with a
+    /// separator of its own; what does not fit continues under the next column (measured,
+    /// layout round 18).
+    fn notes_under_columns(&self) -> bool {
+        !self.modern && self.cols.len() > 1 && !self.beneath && self.vertical.is_none()
+    }
+
+    /// Whether the current page has notes placed under its columns.
+    fn keeps_column_notes(&self) -> bool {
+        self.notes_under_columns()
+            && (self.col_notes || !self.notes_on_page.is_empty() || !self.carry.is_empty())
+    }
+
+    /// Width between the margins.
+    fn text_width(&self) -> f32 {
+        (self.setup.width.to_pt()
+            - self.setup.margin_left.to_pt()
+            - self.setup.margin_right.to_pt())
+        .max(36.0)
+    }
+
+    /// Width the current page's notes are broken at.
+    fn note_width(&self) -> f32 {
+        if self.notes_under_columns() || (self.per_column_notes() && self.note_cols.is_empty()) {
+            self.col_w().max(36.0)
+        } else if self.per_column_notes() {
+            // Columns of different widths: the one the note is in, as before.
+            let c = self
+                .note_cols
+                .get(self.col)
+                .filter(|_| self.note_cols == self.cols);
+            c.or(self.note_cols.first()).map_or(36.0, |c| c.1).max(36.0)
+        } else {
+            self.text_width()
+        }
+    }
+
+    /// Whether a note broken at `width` can stand on the current page as it is.
+    fn fits_notes(&self, width: f32) -> bool {
+        let same = |w: f32| (w.max(36.0) - width).abs() < EPS;
+        if self.per_column_notes() {
+            self.note_columns().iter().any(|c| same(c.1))
+        } else {
+            same(self.note_width())
+        }
     }
 
     fn note_stack(&mut self, ctx: &mut Ctx<'_>, key: NoteKey) -> Result<f32, LayoutError> {
-        if let Some(s) = self.foot_cache.get(&key) {
-            return Ok(s.h);
+        let known = self.foot_cache.get(&key).map(|s| (s.h, s.width));
+        if let Some((h, w)) = known {
+            if self.on_page(key) || self.fits_notes(w) {
+                return Ok(h);
+            }
+        } else {
+            self.foot_order.push(key);
         }
+        let width = self.note_width();
         let blocks = if key.0 {
             ctx.doc.endnotes.get(&key.1)
         } else {
             ctx.doc.footnotes.get(&key.1)
         };
         let mark = ctx.notes.get(&key).cloned();
-        self.foot_order.push(key);
-        let st = match blocks {
-            Some(b) => {
-                let width = if self.per_column_notes() {
-                    self.col_w().max(36.0)
-                } else {
-                    (self.setup.width.to_pt()
-                        - self.setup.margin_left.to_pt()
-                        - self.setup.margin_right.to_pt())
-                    .max(36.0)
-                };
-                stack_note(ctx, key, b, width, mark.as_deref())?
-            }
+        let mut st = match blocks {
+            Some(b) => stack_note(ctx, key, b, width, mark.as_deref())?,
             None => Stack::default(),
         };
+        st.width = width;
         let h = st.h;
         self.foot_cache.insert(key, st);
         Ok(h)
     }
 
     fn register_notes(&mut self, ctx: &mut Ctx<'_>, notes: &[NoteKey]) -> Result<(), LayoutError> {
+        if self.note_cols.is_empty() && notes.iter().any(|k| !k.0) {
+            self.note_cols.clone_from(&self.cols);
+        }
         if self.per_column_notes() {
             let mut added = false;
             for key in notes {
@@ -2232,7 +2344,7 @@ impl Flow {
         let mut zones: Vec<_> = self
             .zones_here()
             .into_iter()
-            .filter(|z| z.top < h - EPS && z.bottom > EPS)
+            .filter(|z| z.top < h - EPS && z.bottom > EPS && !z.is_band())
             .collect();
         zones.sort_by(|a, b| a.left.total_cmp(&b.left));
         zones.iter().fold(0.0, |x, z| {
@@ -2434,7 +2546,8 @@ impl Flow {
     /// The wrapped pictures beside a paragraph that starts at the current position.
     fn zones_here(&self) -> Vec<WrapZone> {
         let (top, cx) = (self.y, self.col_x());
-        self.sides
+        let mut zones: Vec<WrapZone> = self
+            .sides
             .iter()
             .filter(|z| z.y1 > top)
             .map(|z| WrapZone {
@@ -2445,7 +2558,13 @@ impl Flow {
                 side: z.side,
                 outline: z.outline.as_ref().map(|o| o.offset(cx, top)),
             })
-            .collect()
+            .collect();
+        if !zones.is_empty() {
+            // The lines go around the objects where these leave them.
+            let bands = self.excl.iter().filter(|b| b.1 > top);
+            zones.extend(bands.map(|&(a, b)| WrapZone::band(a - top, b - top)));
+        }
+        zones
     }
 
     /// How many of `lines` fit from the current position.
@@ -3057,6 +3176,16 @@ impl Flow {
         }
     }
 
+    /// Rows `start..idx` of `tb` end this column: the merged cells going on below get their
+    /// bottom line.
+    fn close_merged(&mut self, tb: &TableBox, start: usize, idx: usize) {
+        if let (true, Some(page)) = (idx > start, self.pages.last_mut()) {
+            let row = &tb.rows[idx - 1];
+            page.items
+                .extend(crate::blocks::merged_closing(row, tb.x, self.y));
+        }
+    }
+
     /// Row `idx` of `tb`, or the `row` left of it, goes on in the next column: it takes the
     /// rest of the vertically merged cells it continues, and the rows they end in are
     /// measured from here on.
@@ -3152,6 +3281,7 @@ impl Flow {
             if starts && self.room_ahead() && row_keeps(ctx.doc, &tb, idx) {
                 let need = rows_need(ctx.doc, &tb, idx, tail, self.full_height());
                 if !self.fits(self.y, need, 0.0, self.foot_slack) {
+                    self.close_merged(&tb, start, idx);
                     self.next_room();
                     start = idx;
                     Self::resume_merged(&mut tb, idx, &mut row, &mut carries);
@@ -3212,6 +3342,7 @@ impl Flow {
                     break;
                 }
                 short = short.saturating_sub(usize::from(pass));
+                self.close_merged(&tb, start, idx);
                 self.next_column();
                 start = idx;
                 Self::resume_merged(&mut tb, idx, &mut row, &mut carries);
@@ -3836,22 +3967,29 @@ impl Flow {
             .text_direction
             .map_or(0, bo_model::TextDirection::rotation);
         let same_dir = self.vertical.map_or(0, |v| v.1.degrees as i32) == rot;
+        // §17.18.77: a section starts in the next column only when it has as many columns as
+        // the one before; else on the next page. Before compatibility mode 15 a section
+        // whose last page has footnotes ends that page (measured, layout round 18: 64
+        // pairs of sections in modes 11 to 15).
+        let next_column = sec.break_type == SectionBreak::NextColumn
+            && self.cols.len() > 1
+            && self.cols == columns(&page_frame(doc, sec).0, sec);
+        let has_notes = self.col_notes || !self.notes_on_page.is_empty() || !self.carry.is_empty();
         let continuous = !first
-            && matches!(
-                sec.break_type,
-                SectionBreak::Continuous | SectionBreak::NextColumn
-            )
+            && (next_column
+                || (sec.break_type == SectionBreak::Continuous && (self.modern || !has_notes)))
             && same_size
             && same_dir;
         if !first && !continuous {
             self.finish_page();
-        } else if continuous {
+        } else if continuous && !next_column {
             self.balance_columns(si);
             // The new columns start below the lowest text of the previous ones.
             self.close_columns();
             self.y = self.cols_top;
+            self.closed_low = 0.0;
         }
-        let hf = self.hf_heights.get(si).map_or((0.0, 0.0), |h| h[0]);
+        let hf = self.hf_heights.get(si).map_or((0.0, 0.0), |h| h.heights[0]);
         let (frame, dx) = page_frame(doc, sec);
         self.page_dx = dx;
         self.v_align = sec.layout.v_align;
@@ -3881,13 +4019,16 @@ impl Flow {
         }
         if continuous {
             self.section = si;
+            if next_column {
+                if self.col_has_content {
+                    self.next_column();
+                }
+                return;
+            }
             self.col = 0;
             self.cols_top = self.y;
             self.cols_low = self.y;
             self.col_fresh = true;
-            if sec.break_type == SectionBreak::NextColumn && self.col_has_content {
-                self.next_column();
-            }
             return;
         }
         self.section = si;
@@ -3932,7 +4073,14 @@ impl Flow {
         } else {
             0
         };
-        let (top, bottom) = body_area(&self.setup, hf[v]);
+        let (top, bottom) = body_area(&self.setup, hf.heights[v]);
+        for e in &hf.zones[v] {
+            match e {
+                Excl::Band(a, b) if *b > top && *a < bottom => self.excl.push((*a, *b)),
+                Excl::Side(z) if z.y1 > top && z.y0 < bottom => self.sides.push(z.clone()),
+                _ => {}
+            }
+        }
         self.top = top;
         self.bottom = bottom;
         self.y = top;
@@ -3949,6 +4097,7 @@ impl Flow {
         from: Option<(usize, usize)>,
     ) -> Result<(), LayoutError> {
         let doc = ctx.doc;
+        self.modern = doc.modern_layout();
         if let (Some(blocks), Some(sec)) = (&doc.continuation_notice, doc.sections.first()) {
             let f = page_frame(doc, sec).0;
             let w = (f.width.to_pt() - f.margin_left.to_pt() - f.margin_right.to_pt()).max(36.0);
@@ -4092,7 +4241,7 @@ impl Flow {
                         let continuous_next = doc
                             .sections
                             .get(si + 1)
-                            .is_some_and(|n| matches!(n.break_type, SectionBreak::Continuous));
+                            .is_some_and(|n| n.break_type == SectionBreak::Continuous);
                         let mark_only = k + 1 == sec.blocks.len()
                             && si + 1 < doc.sections.len()
                             && is_mark_only(pb, src);
@@ -4210,6 +4359,7 @@ impl Flow {
         // flow in columns below them, balanced too (measured, layout round 14 r14-24).
         let in_columns = self.cols.len() > 1
             && self.vertical.is_none()
+            && !self.keeps_column_notes()
             && rest.iter().any(|id| doc.endnotes.contains_key(id));
         if in_columns {
             self.balance_columns(usize::MAX);

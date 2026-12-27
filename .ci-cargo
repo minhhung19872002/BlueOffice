@@ -1,3 +1,3 @@
-linux: run -p bo-engine --example snap_ab
-linux: run -p bo-engine --example speed_ab
 windows: build -p bo-cli -p bo-layout --bins --examples
+linux: run -p bo-engine --example snap_ab
+windows: clippy -p bo-layout -p bo-text -p bo-edit -p bo-pptx -p bo-docx -p bo-model -p bo-engine --all-targets --keep-going -- -D warnings

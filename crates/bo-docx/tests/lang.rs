@@ -197,3 +197,58 @@ fn untouched_paragraphs_are_byte_stable_and_edits_are_written() {
     assert_eq!(p.props.mark_lang, Some(Lang::latin("en-GB")));
     assert_eq!(para(&back, 1).props.mark_no_proof, Some(true));
 }
+
+/// The default East Asian font counts by its name, its character set in the font table
+/// (§17.8.3.2 charset) or as a theme font.
+#[test]
+fn east_asian_default_font() {
+    let read = |fonts: &str, charset: Option<&str>| {
+        let mut p = Package::new();
+        let doc = format!("<w:document {NS}><w:body><w:p/></w:body></w:document>");
+        let styles = format!(
+            "<w:styles {NS}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts {fonts}/></w:rPr></w:rPrDefault></w:docDefaults></w:styles>"
+        );
+        p.add_part("/word/document.xml", CT_DOCUMENT, doc.into_bytes())
+            .unwrap();
+        p.add_part("/word/styles.xml", CT_STYLES, styles.into_bytes())
+            .unwrap();
+        let rel = |id: &str, rel_type: &str, target: &str| Relationship {
+            id: id.into(),
+            rel_type: rel_type.into(),
+            target: target.into(),
+            mode: TargetMode::Internal,
+        };
+        p.set_relationships(
+            "/",
+            &[rel("rId1", REL_OFFICE_DOCUMENT, "word/document.xml")],
+        );
+        let mut rels = vec![rel("rId1", REL_STYLES, "styles.xml")];
+        if let Some(c) = charset {
+            let table = format!(
+                r#"<w:fonts {NS}><w:font w:name="Other"><w:charset w:val="00"/></w:font><w:font w:name="Microsoft YaHei"><w:charset w:val="{c}"/></w:font></w:fonts>"#
+            );
+            p.add_part(
+                "/word/fontTable.xml",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml",
+                table.into_bytes(),
+            )
+            .unwrap();
+            rels.push(rel(
+                "rId2",
+                "http://schemas.openxmlformats.org/officeDocument/2006/relationships/fontTable",
+                "fontTable.xml",
+            ));
+        }
+        p.set_relationships("/word/document.xml", &rels);
+        !read_docx(&p.write().unwrap())
+            .unwrap()
+            .no_east_asian_default
+    };
+    assert!(read(r#"w:eastAsia="SimSun""#, None));
+    assert!(read(r#"w:eastAsiaTheme="minorEastAsia""#, None));
+    assert!(read(r#"w:eastAsia="Microsoft YaHei""#, Some("86")));
+    assert!(!read(r#"w:eastAsia="Microsoft YaHei""#, Some("00")));
+    assert!(!read(r#"w:eastAsia="Microsoft YaHei""#, None));
+    assert!(!read(r#"w:eastAsia="Arial""#, Some("86")));
+    assert!(!read(r#"w:ascii="Arial""#, None));
+}

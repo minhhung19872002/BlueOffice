@@ -43,6 +43,8 @@ const REL_NUMBERING: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering";
 const REL_SETTINGS: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings";
+const REL_FONT_TABLE: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/fontTable";
 const REL_FOOTNOTES: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes";
 const REL_ENDNOTES: &str =
@@ -126,6 +128,7 @@ pub fn read_docx(bytes: &[u8]) -> Result<Document> {
     {
         read_settings(&p.data, &p.name, &mut doc)?;
     }
+    doc.no_east_asian_default = !east_asian_default(&pkg, &main, &doc)?;
     // A file that names no compatibility mode is laid out as an older one.
     doc.compat_mode.get_or_insert(0);
     let mut media = BTreeMap::new();
@@ -450,6 +453,60 @@ fn align(v: Option<&str>) -> Option<Alignment> {
         }
         "left" | "start" => Some(Alignment::Left),
         _ => None,
+    }
+}
+
+/// Fonts taken for East Asian ones without an entry in the font table.
+const EAST_ASIAN_FONTS: [&str; 6] = [
+    "SimSun",
+    "宋体",
+    "MS Mincho",
+    "MS Gothic",
+    "PMingLiU",
+    "Batang",
+];
+
+/// Whether the default East Asian font (§17.7.5.1 docDefaults) is a theme font, one of
+/// [`EAST_ASIAN_FONTS`] or has an East Asian character set in the font table (§17.8.3.2
+/// charset). Measured with 47 files, layout round 18; neither the styles nor the runs count.
+fn east_asian_default(pkg: &Package, main: &str, doc: &Document) -> Result<bool> {
+    if doc.default_run.theme_east_asia.is_some() {
+        return Ok(true);
+    }
+    let Some(font) = doc.default_run.font_east_asia.as_deref() else {
+        return Ok(false);
+    };
+    if EAST_ASIAN_FONTS
+        .iter()
+        .any(|f| f.eq_ignore_ascii_case(font))
+    {
+        return Ok(true);
+    }
+    let Some(p) = pkg
+        .related_part(main, REL_FONT_TABLE)?
+        .and_then(|n| pkg.part(&n))
+    else {
+        return Ok(false);
+    };
+    let mut r = XmlReader::new(&p.data, &p.name);
+    let mut here = false;
+    loop {
+        match r.read()? {
+            Event::Start(e) | Event::Empty(e) => match name(&e) {
+                // §17.8.3.10 font
+                b"font" => {
+                    here = attr(&e, b"name").is_some_and(|n| n.eq_ignore_ascii_case(font));
+                }
+                // Shift JIS, Hangul, Johab, GB 2312, Big5.
+                b"charset" if here => {
+                    let set = attr(&e, b"val").unwrap_or_default();
+                    return Ok(["80", "81", "82", "86", "88"].contains(&set.as_str()));
+                }
+                _ => {}
+            },
+            Event::Eof => return Ok(false),
+            _ => {}
+        }
     }
 }
 

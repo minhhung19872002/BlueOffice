@@ -365,9 +365,9 @@ fn centring_on_page() {
             _ => None,
         })
         .unwrap();
-    // A4 595 × 842 pt; margins 50.4 / 50.4 / 54 / 54 pt.
-    let x = 50.4 + (595.0 - 100.8 - w) / 2.0;
-    let y = 54.0 + (842.0 - 108.0 - h) / 2.0;
+    // A4 595 × 842 pt; margins 50.4 / 50.4 / 54 / 54 pt; 0.36 pt before the middle (measured).
+    let x = 50.4 + (595.0 - 100.8 - w) / 2.0 - 0.36;
+    let y = 54.0 + (842.0 - 108.0 - h) / 2.0 - 0.36;
     assert!((f64::from(m[4]) - x).abs() < 1e-2, "{} vs {x}", m[4]);
     assert!((f64::from(m[5]) - y).abs() < 1e-2, "{} vs {y}", m[5]);
 }

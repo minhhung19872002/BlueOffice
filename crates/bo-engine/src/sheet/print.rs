@@ -782,12 +782,15 @@ impl SheetEngine {
         let rtl = right_to_left(self.sheet(sheet)?);
         let mut x0 = if rtl { pw - mr - whole } else { ml };
         let mut y0 = mt;
+        // Cells in the middle of a page stand 0.36 pt before it at any scale (measured black-box
+        // at 100 and 200 %, from the left and from the right): this much counts after them.
+        let after = 0.72 + INSET * scale;
         if st.center_h {
-            let free = ((aw0 - whole) / 2.0).max(0.0);
+            let free = ((aw0 - whole - after) / 2.0).max(0.0);
             x0 += if rtl { -free } else { free };
         }
         if st.center_v {
-            y0 += ((ah0 - (bh + th + hh) * scale) / 2.0).max(0.0);
+            y0 += ((ah0 - (bh + th + hh) * scale - after) / 2.0).max(0.0);
         }
         Ok(FrameBox {
             right: rtl.then_some(x0 + whole),

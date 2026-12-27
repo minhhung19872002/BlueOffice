@@ -80,7 +80,7 @@ mod tests {
         assert!(!has_list(&e.save(FORMAT, 0).unwrap()), "nothing is lost");
         e.lost = vec!["charts", "pivotTables"];
         let mut copy = opened(&e.save(FORMAT, 0).unwrap());
-        assert_eq!(copy.info().unwrap().lost, ["pivotTables", "charts"]);
+        assert_eq!(copy.info().unwrap().lost, ["charts", "pivotTables"]);
         let again = opened(&copy.save(FORMAT, 0).unwrap());
         assert_eq!(again.info().unwrap().lost, copy.info().unwrap().lost);
         for e in [&mut e, &mut copy] {

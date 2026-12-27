@@ -11,7 +11,7 @@ use windows::Win32::Graphics::Gdi::{ValidateRect, HBRUSH};
 use windows::Win32::Storage::FileSystem::GetDriveTypeW;
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard,
-    RegisterClipboardFormatW, SetClipboardData,
+    RegisterClipboardFormatW, SetClipboardData, COPYDATASTRUCT,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Memory::{
@@ -53,8 +53,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     HTCLIENT, HTCLOSE, HTLEFT, HTMAXBUTTON, HTMINBUTTON, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT,
     NCCALCSIZE_PARAMS, PM_REMOVE, SM_CXPADDEDBORDER, SM_CXSIZEFRAME, SM_CYSIZEFRAME,
     SWP_FRAMECHANGED, SWP_NOMOVE, SWP_NOSIZE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, WM_CLOSE,
-    WM_ENDSESSION, WM_NCCALCSIZE, WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE,
-    WM_NCMOUSEMOVE, WM_QUERYENDSESSION, WM_QUIT, WM_RBUTTONUP,
+    WM_COPYDATA, WM_ENDSESSION, WM_NCCALCSIZE, WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP,
+    WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_NULL, WM_QUERYENDSESSION, WM_QUIT, WM_RBUTTONUP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{SetWindowTextW, IDC_HAND, IDC_SIZEALL};
 
@@ -123,6 +123,10 @@ pub trait Handler {
     }
     /// The wait on [`Handler::frame_waitable`] succeeded: the next frame need not wait again.
     fn frame_waited(&mut self) {}
+    /// Another window of the application asks something ([`WM_COPYDATA`]): the answer.
+    fn message(&mut self, _kind: usize, _data: &str) -> bool {
+        false
+    }
     /// Window `hwnd` of this process was destroyed (BlueDoc round 18: one process shows
     /// several windows; [`current_window`] tells which one each call is for).
     fn destroyed(&mut self, _hwnd: isize) {}
@@ -161,6 +165,8 @@ thread_local! {
 /// WM_MOUSELEAVE (WinUser.h); not exported by this module of the bindings.
 const WM_MOUSELEAVE: u32 = 0x02A3;
 const BLINK_TIMER: usize = 1;
+/// Longest message of another window in bytes.
+const LONGEST_MESSAGE: u32 = 64 << 10;
 const TICK_TIMER: usize = 2;
 
 /// Show an error and exit.
@@ -1316,6 +1322,22 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
         WM_ENDSESSION => {
             close::end_session(hwnd);
             LRESULT(0)
+        }
+        WM_COPYDATA if lparam.0 != 0 => {
+            // SAFETY: the system copied the structure and its data for this call.
+            let (kind, data) = unsafe {
+                let d = &*(lparam.0 as *const COPYDATASTRUCT);
+                if d.lpData.is_null() || d.cbData > LONGEST_MESSAGE {
+                    return LRESULT(0);
+                }
+                let bytes = std::slice::from_raw_parts(d.lpData.cast::<u8>(), d.cbData as usize);
+                (d.dwData, String::from_utf8_lossy(bytes).into_owned())
+            };
+            let yes = with_handler(|h| h.message(kind, &data)) == Some(true);
+            // Wakes the message loop, which draws what changed.
+            // SAFETY: a message to this thread's window.
+            let _ = unsafe { PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0)) };
+            LRESULT(isize::from(yes))
         }
         WM_DESTROY => {
             with_handler(|h| h.destroyed(hwnd.0 as isize));

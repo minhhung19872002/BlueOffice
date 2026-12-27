@@ -68,6 +68,7 @@ export const SHEET_COMMAND_KINDS: Readonly<Record<SheetCommand['cmd'], SheetComm
   createTable: 'edit',
   createTableStyle: 'edit',
   customViews: 'read',
+  cutTaken: 'edit',
   dataEdge: 'read',
   dataTable: 'edit',
   defineName: 'edit',

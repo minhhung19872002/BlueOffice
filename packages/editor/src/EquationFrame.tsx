@@ -91,7 +91,7 @@ export function EquationFrame({
     },
   ];
   return (
-    <div className={styles.layer}>
+    <div className={styles.layer} style={{ clipPath: box.clip }}>
       <div
         className={styles.handle}
         data-testid="equation-handle"

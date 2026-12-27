@@ -151,3 +151,35 @@ test('handles of a table under the pointer follow it when text above grows', asy
   await expect(move).toBeVisible();
   expect((await mid(move)).y - before.y).toBeGreaterThan(10);
 });
+
+test('handles in the lower pane of a split window and in Web Layout', async ({ page }) => {
+  await tableInNewDocument(page);
+  const move = page.getByTestId('table-move-handle');
+  await page.getByRole('tab', { name: 'View', exact: true }).click();
+  await page.locator('[data-command="window.split"]').first().click();
+  const lower = page.getByTestId('document-view-split');
+  const top = (await lower.boundingBox())!.y;
+  // The caret's table: its handle in the pane that has the keyboard.
+  expect((await mid(move)).y).toBeLessThan(top);
+  const sheet = (await lower.locator('.bo-page').first().boundingBox())!;
+  const above = (await page
+    .getByTestId('document-view')
+    .locator('.bo-page')
+    .first()
+    .boundingBox())!;
+  const at = await mid(page.getByTestId('caret').first());
+  await page.mouse.move(at.x + 10, sheet.y + (at.y - above.y));
+  await expect.poll(async () => (await mid(move)).y).toBeGreaterThan(top);
+  await move.click();
+  await page.keyboard.press('Backspace');
+  await expect(move).toHaveCount(0);
+  await page.keyboard.press('Control+z');
+  await page.locator('[data-command="window.split"]').first().click();
+  await expect(lower).toHaveCount(0);
+  await page.locator('[data-command="view.web"]').first().click();
+  await expect(move).toBeVisible();
+  const line = page.getByTestId('table-size-handle');
+  const s0 = await mid(line);
+  await drag(page, s0, -80, 0);
+  await expect.poll(async () => (await mid(line)).x - s0.x).toBeCloseTo(-80, -0.7);
+});

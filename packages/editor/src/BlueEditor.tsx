@@ -460,7 +460,7 @@ import { PageSetupDialog } from './PageSetupDialog';
 import { InsertTableDialog, TablePropertiesDialog } from './TableDialogs';
 import { isReferenceDialog, ReferenceDialog } from './ReferenceDialogs';
 import { CitationDialog, isCitationDialog, errorKey as citeErrorKey } from './CitationDialogs';
-import { Rulers, type PageBox } from './Ruler';
+import { pageBoxIn, Rulers, type PageBox } from './Ruler';
 import { NavigationPane } from './NavigationPane';
 import { XmlMappingPane } from './XmlMappingPane';
 import { OutlineView } from './OutlineView';
@@ -1010,21 +1010,9 @@ function EditorInner({
     boxFrame.current = requestAnimationFrame(() => {
       const s = store.getState();
       const page = s.edit?.caret?.page ?? s.edit?.rects[0]?.page ?? s.page;
-      const r = view.current?.pageRect(page);
-      const w = workspace.current?.getBoundingClientRect();
-      if (!r || !w) return setPageBox(null);
-      setPageBox((old) => {
-        const k = view.current?.pxPerPoint ?? 1;
-        const n = { x: r.left - w.left, y: r.top - w.top, w: r.width, h: r.height, k };
-        return old &&
-          old.x === n.x &&
-          old.y === n.y &&
-          old.w === n.w &&
-          old.h === n.h &&
-          old.k === k
-          ? old
-          : n;
-      });
+      const v = (activePane.current === 1 && splitView.current) || view.current;
+      const n = v && workspace.current ? pageBoxIn(workspace.current, v, page) : null;
+      setPageBox((old) => (JSON.stringify(old) === JSON.stringify(n) ? old : n));
     });
   }, [store]);
 
@@ -1299,8 +1287,9 @@ function EditorInner({
       activePane.current = pane;
       const v = pane === 1 ? splitView.current : view.current;
       if (v) store.setState({ zoom: v.zoom });
+      measure();
     },
-    [store],
+    [store, measure],
   );
   const activeView = useCallback(
     () => (activePane.current === 1 && splitView.current) || view.current,
@@ -1701,7 +1690,6 @@ function EditorInner({
     const info = store.getState().doc;
     if (!splitOn || !host || !main || !info) return;
     const base = { ...paneOptions.current };
-    delete base.onViewport;
     const second = new DocumentView(host, platform.engine, {
       ...base,
       onPageChange: (page) => {
@@ -5511,11 +5499,10 @@ function EditorInner({
   // The loader only dereferences the controller ref when a menu opens, never during render.
   // eslint-disable-next-line react-hooks/refs
   const chartGallery = docGalleryLoader(runCommand);
-  // The table lines, handles and ruler markers of Print Layout (one view of the document).
+  // The table lines, handles and ruler markers of the views with a page (or strip) to edit.
   const framesOn =
     !!state.doc &&
-    state.viewMode === 'print' &&
-    !splitOn &&
+    (state.viewMode === 'print' || state.viewMode === 'web') &&
     !state.drawTool &&
     !state.security?.readOnly;
   const edited = state.edit;
@@ -7399,10 +7386,11 @@ function EditorInner({
             {framesOn && draw.state.tool === 'select' && (
               <TableFrames
                 workspace={workspace}
-                view={view}
+                views={drawViews}
                 pageBox={pageBox}
                 caret={caretTable}
                 revision={state.layoutVersion}
+                movable={state.viewMode === 'print'}
                 query={queryCommand}
                 run={runInTable}
               />

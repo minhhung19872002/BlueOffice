@@ -409,7 +409,7 @@ export interface RangeFormat {
   hasRows: boolean;
   hasCols: boolean;
   edges: Record<EdgeName, EdgeLine | null>;
-  normalFont: [string, number];
+  normalFont: [string, number, string?];
   customFormats: string[];
 }
 

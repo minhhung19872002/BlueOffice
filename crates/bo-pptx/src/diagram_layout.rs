@@ -2674,6 +2674,10 @@ fn other_counts(
         let range = parted(k);
         let (places, shapes) =
             diagram_defs::placed(items, &all[range.clone()], &labels[range], (w, h));
+        // §21.4.2.19 layoutNode@name is unique in the whole definition.
+        let set = if *below { 'b' } else { 'a' };
+        let named = |xml: &str| xml.replace("ame=\"s", &format!("ame=\"{set}{count}s"));
+        let (places, shapes) = (named(&places), named(&shapes));
         out.push(diagram_rules::Variant {
             count: *count,
             below: own.then_some(*below),

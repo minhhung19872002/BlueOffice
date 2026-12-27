@@ -60,4 +60,10 @@ test('BlueSheet: the buttons of pivot items collapse and expand them', async ({ 
   await goTo(page, 'A5');
   await page.locator('[data-command="pivot.expandField"]').click();
   await expect(await valueOf(page, 'A5')).not.toHaveValue('Nam');
+
+  // A double click on the name of an item does the same as its button.
+  await goTo(page, 'A4');
+  const b = (await page.getByTestId('fill-handle').locator('..').boundingBox())!;
+  await page.mouse.dblclick(b.x + 30, b.y + b.height / 2);
+  await expect(await valueOf(page, 'A5')).toHaveValue('Nam');
 });

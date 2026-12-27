@@ -7912,14 +7912,15 @@ function SheetEditorInner({
     const pivot = hit?.kind === 'cell' && pivots.sheet === sheet;
     const source = pivot ? pivotAt(pivots.list, hit.row, hit.col) : null;
     const a = source && !source.model ? source.dataArea : null;
-    const onButton =
+    const onValue =
       !!a &&
       hit?.kind === 'cell' &&
       hit.row >= a.r0 &&
       hit.row <= a.r1 &&
       hit.col >= a.c0 &&
       hit.col <= a.c1;
-    if (hit?.kind === 'cell' && !onButton) {
+    const onItem = pivot && drillButton(pivots.list, hit.row, hit.col) !== null;
+    if (hit?.kind === 'cell' && !onValue && !onItem) {
       // Edit in place with the caret where the cell was double-clicked.
       const pos = shownCell({ row: hit.row, col: hit.col }, merges);
       const text = await startEdit(true, undefined, pos, keys);
@@ -7945,7 +7946,7 @@ function SheetEditorInner({
       // Two quick clicks on a + / − button were two clicks; on the item's name they expand or
       // collapse it.
       if (onDrill(e, hit)) return;
-      if (pivots.sheet === sheet && drillButton(pivots.list, hit.row, hit.col) !== null) {
+      if (onItem) {
         await drill({ row: hit.row, col: hit.col }, 'toggle');
         return;
       }

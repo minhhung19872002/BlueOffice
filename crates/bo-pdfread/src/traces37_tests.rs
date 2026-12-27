@@ -145,6 +145,10 @@ fn nothing_deleted_is_in_the_saved_file() {
         for s in secrets.iter().filter(|s| **s != "THUMBSECRET") {
             assert!(has(&back, s), "{what}: {s} did not come back");
         }
+        // But for the pictures of the pages, which the saved file left out.
+        if secrets.contains(&"THUMBSECRET") {
+            assert!(!has(&back, "THUMBSECRET"), "{what}");
+        }
         let (a, b) = (open(back), open(file.clone()));
         assert_eq!(a.page_count(), b.page_count(), "{what}");
         assert_eq!(a.annotations().len(), b.annotations().len(), "{what}");

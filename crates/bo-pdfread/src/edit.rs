@@ -93,6 +93,8 @@ pub(crate) struct Step {
     seen: HashSet<ObjectId>,
     /// Page tree order changed (pages info must be rescanned).
     structural: bool,
+    /// It takes something out that a page showed (`traces37`).
+    shown: bool,
     /// It takes something out for good ([`PdfDocument::for_good`]).
     for_good: bool,
     label: String,
@@ -130,7 +132,7 @@ pub(crate) struct EditState {
     pub gone_parts: HashSet<ObjectId>,
     /// Something of the file was taken out or replaced since the last save.
     pub lost: bool,
-    /// Of it, something a page showed: pictures of the pages in the file may show it.
+    /// Something a page showed was taken out by an edit that is not listed for Undo any more.
     pub seen: bool,
     /// Objects made since the last save.
     pub fresh: HashSet<ObjectId>,
@@ -319,7 +321,7 @@ impl PdfDocument {
         if self.edit.group {
             return;
         }
-        let Some(step) = self.edit.open.take() else {
+        let Some(mut step) = self.edit.open.take() else {
             return;
         };
         if step.before.is_empty() && step.id.is_none() {
@@ -329,7 +331,7 @@ impl PdfDocument {
             self.refuse(step);
             return;
         }
-        self.note_lost(&step);
+        step.shown = self.note_lost(&step);
         self.edit.moved.note(&step);
         if step.structural {
             self.edit.structural = true;
@@ -339,7 +341,7 @@ impl PdfDocument {
         self.edit.redo.clear();
         self.edit.undo.push(step);
         if self.edit.undo.len() > UNDO_LIMIT {
-            self.edit.undo.remove(0);
+            self.edit.seen |= self.edit.undo.remove(0).shown;
         }
     }
 
@@ -359,6 +361,7 @@ impl PdfDocument {
             }
             first.structural |= s.structural;
             first.for_good |= s.for_good;
+            first.shown |= s.shown;
             first.id = first.id.take().or(s.id);
         }
         self.edit.undo.push(first);
@@ -390,6 +393,7 @@ impl PdfDocument {
             label: step.label.clone(),
             structural: step.structural,
             for_good: step.for_good,
+            shown: step.shown,
             ..Step::default()
         };
         for (id, value) in step.before.into_iter().rev() {
@@ -1039,7 +1043,7 @@ impl PdfDocument {
     /// missing from the new file too.
     fn sound_doc(&self) -> Result<Document, String> {
         let mut d = self.clean_doc();
-        if self.edit.seen {
+        if self.old_thumbs() {
             self.drop_thumbs(&mut d);
         }
         self.fault().map_or(Ok(d), |e| Err(e.to_owned()))
@@ -1067,7 +1071,7 @@ impl PdfDocument {
         self.changed.clear();
         self.edit.structural = false;
         self.edit.lost = false;
-        self.edit.seen = false;
+        self.forget_thumbs();
         self.edit.fresh.clear();
         self.edit.counted += std::mem::take(&mut self.edit.edits);
         // What a saved redaction took out cannot come back into the file.

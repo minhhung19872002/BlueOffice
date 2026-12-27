@@ -13,6 +13,23 @@ fn drawn(w: &mut EditorWindow) -> Vec<usize> {
 }
 
 #[test]
+fn a_chosen_page_has_a_band_behind_it() {
+    let mut w = window(4);
+    w.run("panel.pages", &Fixed);
+    let bands = |w: &mut EditorWindow| {
+        let mut r = crate::editor_tests::Rec::default();
+        w.paint(&mut r);
+        let c = bo_render::Rgba(112, 179, 230, 255);
+        r.rects.iter().filter(|(_, x)| *x == c).count()
+    };
+    assert_eq!(bands(&mut w), 0);
+    w.r.choose_thumbs31([1]);
+    assert_eq!(bands(&mut w), 1);
+    w.r.choose_thumbs31([0, 1]);
+    assert_eq!(bands(&mut w), 2);
+}
+
+#[test]
 fn only_the_turned_page_is_drawn_again() {
     let mut w = window(4);
     w.run("panel.pages", &Fixed);

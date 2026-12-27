@@ -1801,6 +1801,8 @@ Quy tắc đo được và đã làm (test: `crates/bo-layout/tests/layout18.rs`
 21. **Chữ dọc trong khung và ô** (84 khung về bước cột; 54 khung và 30 ô mỗi chế độ về chỗ đặt): chiều cao của phông tăng 1,63 % cỡ
     chữ ở mỗi phía, giãn dòng theo hệ số nhân cả phần này; dòng cao cố định, cao tối thiểu và khoảng cách đoạn không đổi. Khi
     cột không vừa: từ chế độ 15 luôn thấy từ cột đầu, trước đó giữ theo neo (giữa hoặc cuối).
+22. **Khung nhiều cột trên trang chiếu** (§21.1.2.1.1 numCol, 22 đoạn văn × 16 chiều cao): chữ vừa thì lấp đầy từng cột; chữ quá
+    dài cho mọi cột thì chia đều, tức lấy chiều cao cột nhỏ nhất để vừa số cột.
 
 Còn lại: vật trên-và-dưới trong đầu trang chưa đẩy chữ của chính đầu trang ở chế độ 15; ảnh trong hàng cao cố định chưa bị cắt;
 phông thay thế khi phông Đông Á thiếu chữ (dòng cao khác); bước thu chữ của bảng chọn cỡ khi mở tệp mà ứng

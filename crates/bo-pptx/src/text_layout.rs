@@ -1691,7 +1691,7 @@ fn arrange(
     // 7.5 % steps (92.5, 85, 77.5, … %).
     if shrink {
         let mut guard = 0;
-        while columns_needed(&layout, box_h) > ncol && guard < 16 {
+        while columns_needed(&layout, box_h + 0.5) > ncol && guard < 16 {
             if reduction < 0.2 - 1e-9 {
                 reduction = ((reduction * 10.0 + 1e-9).floor() + 1.0).min(2.0) / 10.0;
             } else if scale > 0.1 + 1e-9 {
@@ -1705,12 +1705,13 @@ fn arrange(
     }
 
     // Distribute lines into columns: (column, y, para, line).
+    let col_h = column_height(&layout, box_h, ncol);
     let mut cols: Vec<Vec<(f64, usize, usize)>> = vec![Vec::new()];
     let mut y = 0.0;
     for (pi, para) in layout.iter().enumerate() {
         for (li, line) in para.lines.iter().enumerate() {
             let before = if li == 0 { line.space_before } else { 0.0 };
-            if ncol > 1 && y + before + line.height > box_h && y > 0.0 && cols.len() < ncol {
+            if ncol > 1 && y + before + line.height > col_h && y > 0.0 && cols.len() < ncol {
                 cols.push(Vec::new());
                 y = 0.0;
             } else {
@@ -2083,13 +2084,46 @@ fn para_len(p: &bo_model::slide::Paragraph) -> usize {
         .sum()
 }
 
+/// Height the columns of a box are filled to (§21.1.2.1.1 bodyPr numCol): that of the box
+/// while the text fits, otherwise the least at which it takes no more than the `ncol` columns,
+/// so that text too long for the box stands evenly in them (measured on the reference app,
+/// layout round 18: 22 stories in 16 heights each).
+fn column_height(layout: &[ParaLayout], box_h: f64, ncol: usize) -> f64 {
+    // Lines that fill the box exactly fit.
+    const EPS: f64 = 0.01;
+    if ncol < 2 || columns_needed(layout, box_h + EPS) <= ncol {
+        return box_h + EPS;
+    }
+    let all: f64 = layout
+        .iter()
+        .map(|p| {
+            let lines = p.lines.iter().map(|l| l.space_before.max(0.0) + l.height);
+            lines.sum::<f64>() + p.space_after.max(0.0)
+        })
+        .sum();
+    let (mut low, mut high) = (box_h, all.max(box_h) + EPS);
+    for _ in 0..40 {
+        if high - low <= EPS {
+            break;
+        }
+        let mid = f64::midpoint(low, high);
+        if columns_needed(layout, mid) > ncol {
+            low = mid;
+        } else {
+            high = mid;
+        }
+    }
+    high
+}
+
+/// Columns of the height `box_h` the lines take.
 fn columns_needed(layout: &[ParaLayout], box_h: f64) -> usize {
     let mut cols = 1;
     let mut y = 0.0;
     for (pi, para) in layout.iter().enumerate() {
         for (li, line) in para.lines.iter().enumerate() {
             let before = if li == 0 { line.space_before } else { 0.0 };
-            if y + before + line.height > box_h + 0.5 && y > 0.0 {
+            if y + before + line.height > box_h && y > 0.0 {
                 cols += 1;
                 y = 0.0;
             } else {
@@ -2101,7 +2135,7 @@ fn columns_needed(layout: &[ParaLayout], box_h: f64) -> usize {
             y += para.space_after;
         }
     }
-    if y > box_h + 0.5 {
+    if y > box_h {
         cols += 1;
     }
     cols
@@ -2749,6 +2783,61 @@ mod tests {
         assert!(g.lines[1].top < first.top);
         assert_eq!(g.offset_at(0.0, first.top + 1.0), 0);
         assert_eq!(g.offset_at(0.0, g.lines[1].top + 1.0), 4);
+    }
+
+    /// §21.1.2.1.1 numCol: 24 pt lines in a box with room for four of them.
+    #[test]
+    fn text_too_long_for_its_columns_stands_evenly_in_them() {
+        let split = |n: usize, columns: usize| {
+            let (mut fm, _) = fonts_and_style();
+            let env = TextEnv {
+                theme: None,
+                colors: bo_drawingml::color::ColorContext::default(),
+                slide_number: 1,
+                part: "",
+                rels: &[],
+                followed: &[],
+                stacked: false,
+            };
+            let line = Paragraph {
+                props: None,
+                runs: vec![TextRun::Run {
+                    text: "x".into(),
+                    props: RunProps {
+                        sz: Some(2000),
+                        ..RunProps::default()
+                    },
+                }],
+                end_props: None,
+            };
+            let body = TextBody {
+                body_pr: BodyProps::default(),
+                list_style: None,
+                paragraphs: vec![line; n],
+            };
+            let layout = layout_all(
+                &body,
+                &TextStyleStack::default(),
+                100.0,
+                true,
+                1.0,
+                0.0,
+                &env,
+                &mut fm,
+            );
+            (column_height(&layout, 96.0, columns) / 24.0 * 100.0).round() / 100.0
+        };
+        // Four lines fill the box exactly; what fits is not spread.
+        for (n, columns, lines) in [
+            (4, 2, 4.0),
+            (7, 2, 4.0),
+            (8, 2, 4.0),
+            (9, 2, 5.0),
+            (16, 2, 8.0),
+            (13, 3, 5.0),
+        ] {
+            assert_eq!(split(n, columns), lines, "{n} in {columns}");
+        }
     }
 
     /// §20.1.10.83 wordArtVert: upright letters in cells of 7/6 of the letter height; the

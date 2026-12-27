@@ -98,7 +98,7 @@ test('rough ink becomes a rectangle and a circle', async ({ page }) => {
   await expect(page.locator('[data-command="draw.inkToText"]').first()).toBeDisabled();
   await expect(page.locator('[data-command="draw.inkToMath"]').first()).toBeDisabled();
 
-  await page.locator('[data-command="draw.pen"]').first().click();
+  await page.locator('[data-pen="1"]').click();
   await expect(page.getByTestId('draw-layer')).toBeVisible();
   await scribble(page, rect(0.1, 0.55, 0.3, 0.25));
   await scribble(page, circle(0.7, 0.68, 0.1));
@@ -129,8 +129,8 @@ test('rough ink becomes a rectangle and a circle', async ({ page }) => {
   const slide = parts.get('ppt/slides/slide1.xml')!.toString('utf8');
   expect(slide.match(/<a:prstGeom prst="rect">/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
   expect(slide).toContain('<a:prstGeom prst="ellipse">');
-  // The pen's colour (black preset) and width (3 pt) are kept, and no ink is left.
-  expect(slide).toContain('<a:ln w="38100" cap="rnd"><a:solidFill><a:srgbClr val="1B1B1B"/>');
+  // The pen's colour (the first of the box) and width (0.35 mm) are kept, and no ink is left.
+  expect(slide).toContain('<a:ln w="12573" cap="rnd"><a:solidFill><a:srgbClr val="1B1B1B"/>');
   expect([...parts.keys()].some((k) => k.startsWith('ppt/ink/'))).toBe(false);
   expect(errors).toEqual([]);
 });

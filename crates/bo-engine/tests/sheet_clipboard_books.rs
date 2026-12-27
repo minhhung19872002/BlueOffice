@@ -370,3 +370,64 @@ fn hostile_data_is_refused_or_harmless() {
     let c = json!({ "cmd": "takeClip", "data": d.to_string() });
     assert!(b.exec_json(&c.to_string()).is_err());
 }
+
+/// The file has the text of a filled-down formula in its first cell only (ECMA-376 Part 1,
+/// §18.3.1.40 `f` of type `shared`).
+#[test]
+fn cells_of_a_shared_formula_are_copied_like_others() {
+    use bo_model::sheet::{Cell, Formula, FormulaKind, Workbook};
+    let mut wb = Workbook::new();
+    for r in 0..3u32 {
+        let n = f64::from(r + 1);
+        let cells = &mut wb.sheets[0].cells;
+        cells.insert((r, 0), Cell::new(CellValue::Number(n)));
+        let mut cell = Cell::new(CellValue::Number(n * 10.0));
+        cell.formula = Some(Formula {
+            text: if r == 0 { "A1*10" } else { "" }.into(),
+            kind: FormulaKind::Shared {
+                index: 0,
+                range: (r == 0).then(|| "B1:B3".into()),
+            },
+            ..Formula::default()
+        });
+        cells.insert((r, 1), cell);
+    }
+    let mut a = SheetEngine::new();
+    a.open(&bo_xlsx::write_xlsx(&wb).unwrap(), "source.xlsx")
+        .unwrap();
+    a.add_sheet(Some("T")).unwrap();
+    let copied = data(&mut a, "A2:B3");
+    let formula = |e: &SheetEngine, sheet: usize, a1: &str| {
+        let ws = &e.workbook().unwrap().sheets[sheet];
+        let f = ws.cell_a1(a1).and_then(|c| c.formula.as_ref());
+        f.map(|f| f.text.clone()).unwrap_or_default()
+    };
+    // Another place, another sheet, another workbook.
+    for sheet in [0, 1] {
+        run(
+            &mut a,
+            &json!({ "cmd": "paste", "sheet": sheet, "row": 4, "col": 3 }),
+        );
+        assert_eq!(formula(&a, sheet, "E5"), "D5*10");
+        assert_eq!(formula(&a, sheet, "E6"), "D6*10");
+    }
+    let mut b = target();
+    take(&mut b, &copied);
+    paste(&mut b, "D5", &json!({}));
+    assert_eq!(formula(&b, 0, "E5"), "D5*10");
+    assert_eq!(formula(&b, 0, "E6"), "D6*10");
+    assert_eq!(value(&b, "E6"), CellValue::Number(30.0));
+    // They read the pasted cells from now on.
+    put(&mut b, 0, &[("D6", "7")]);
+    assert_eq!(value(&b, "E6"), CellValue::Number(70.0));
+    // One cell alone, and moved.
+    run(
+        &mut a,
+        &json!({ "cmd": "copy", "sheet": 0, "range": rng("B3"), "cut": true }),
+    );
+    run(
+        &mut a,
+        &json!({ "cmd": "paste", "sheet": 1, "row": 0, "col": 0 }),
+    );
+    assert_eq!(formula(&a, 1, "A1"), "Sheet1!A3*10");
+}

@@ -1,0 +1,3 @@
+linux: test -p bo-engine --test region --test slide_equation --test object_contexts --lib -p bo-pptx --no-fail-fast
+web: lint
+web: e2e slide-equation.spec.ts region.spec.ts slide-object-tabs.spec.ts ribbon-context.spec.ts ui-language.spec.ts

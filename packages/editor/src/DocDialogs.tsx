@@ -13,7 +13,7 @@ import type {
   SectionState,
 } from '@blueoffice/platform';
 import { Dialog } from '@blueoffice/ui';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import styles from './Editor.module.css';
 
 type Run = (cmd: EditCommand) => Promise<EditResult | null>;
@@ -381,12 +381,18 @@ export function EquationDialog({
   templates,
   onInsert,
   onClose,
+  box = false,
+  children,
 }: {
   initial: EquationInfo | null;
   /** BlueOffice's equation templates (UnicodeMath). */
   templates: { id: string; linear: string }[];
   onInsert: (text: string, latex: boolean, display: boolean, numbered: boolean) => void;
   onClose: () => void;
+  /** The equation stands in a box of its own (slides): no choice of its line or a number. */
+  box?: boolean;
+  /** Shown above the text. */
+  children?: ReactNode;
 }) {
   const { t } = useTranslation();
   const [text, setText] = useState(initial?.linear ?? '');
@@ -416,6 +422,7 @@ export function EquationDialog({
         </>
       }
     >
+      {children}
       {!initial && templates.length > 0 && (
         <label className={styles.field}>
           {t('equation.template')}
@@ -467,16 +474,18 @@ export function EquationDialog({
           LaTeX
         </label>
       </fieldset>
-      <label>
-        <input
-          type="checkbox"
-          data-testid="equation-display"
-          checked={display}
-          onChange={(e) => setDisplay(e.target.checked)}
-        />{' '}
-        {t('equation.display')}
-      </label>
-      {!initial && (
+      {!box && (
+        <label>
+          <input
+            type="checkbox"
+            data-testid="equation-display"
+            checked={display}
+            onChange={(e) => setDisplay(e.target.checked)}
+          />{' '}
+          {t('equation.display')}
+        </label>
+      )}
+      {!initial && !box && (
         <label>
           <input
             type="checkbox"

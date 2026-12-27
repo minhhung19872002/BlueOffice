@@ -6044,6 +6044,7 @@
     "toneStyle": "Vị trí dấu thanh khác kiểu với phần còn lại của tài liệu"
   },
   "equation": {
+    "which": "Phương trình trong hộp này:",
     "title": "Chèn phương trình",
     "editTitle": "Sửa phương trình",
     "inPlaceUnsupported": "Phương trình này có định dạng mà chế độ sửa tại chỗ không giữ được. Nhấp đúp hoặc nhấn Enter để sửa trong hộp phương trình.",

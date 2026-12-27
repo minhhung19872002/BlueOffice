@@ -1132,6 +1132,8 @@ export function insertTab(
   zoomItems: RibbonItem[],
   /** Windows and screens can be captured here. */
   capture = false,
+  /** Equation ▾. */
+  equation?: RibbonItem,
 ): RibbonTab {
   const { t, item } = c;
   const { named, tiny, split, drop } = kit(c);
@@ -1210,7 +1212,10 @@ export function insertTab(
       {
         id: 'symbols',
         label: t('ribbon.groups.symbols'),
-        items: [item('insert.symbol', t('commands.insert.symbol'), null)],
+        items: [
+          ...(equation ? [equation] : []),
+          item('insert.symbol', t('commands.insert.symbol'), null),
+        ],
       },
       {
         id: 'media',

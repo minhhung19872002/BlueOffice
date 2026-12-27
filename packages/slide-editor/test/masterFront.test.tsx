@@ -3,7 +3,7 @@ import { Ribbon } from '@blueoffice/ui';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { useMasterTabInFront } from '../src/masterFront';
+import { tabsOfMaster, useMasterTabInFront } from '../src/masterFront';
 
 afterEach(cleanup);
 
@@ -47,5 +47,63 @@ describe('the tab of a master view', () => {
     expect(inFront()).toBe('home');
     rerender(<Editor master="slideMaster" />);
     expect(inFront()).toBe('slideMaster');
+  });
+});
+
+describe('the tabs of a master view', () => {
+  const button = (id: string) => ({ id, label: id, onSelect: () => undefined });
+  const tab = (id: string, ...groups: { id: string; items: string[] }[]) => ({
+    id,
+    label: id,
+    groups: groups.map((g) => ({ id: g.id, label: g.id, items: g.items.map(button) })),
+  });
+  const ids = (tabs: { id: string }[]) => tabs.map((x) => x.id);
+  const rest = [
+    'home',
+    'insert',
+    'draw',
+    'design',
+    'transitions',
+    'animations',
+    'slideShow',
+    'record',
+    'review',
+    'view',
+  ].map((id) =>
+    id === 'design'
+      ? tab(id, { id: 'g', items: ['design.themes', 'design.colorsMenu', 'design.slideSize'] })
+      : tab(id),
+  );
+  const slideMaster = tab(
+    'slideMaster',
+    { id: 'masterLayout', items: [] },
+    { id: 'masterBackground', items: [] },
+  );
+
+  // Which tabs stay was read from the reference on 2026-12-27.
+  it('slide master: no Design, Slide Show and Record; its own tab has the theme', () => {
+    const tabs = tabsOfMaster([slideMaster, ...rest], 'slideMaster', 'Themes');
+    expect(ids(tabs)).toEqual([
+      'slideMaster',
+      'home',
+      'insert',
+      'draw',
+      'transitions',
+      'animations',
+      'review',
+      'view',
+    ]);
+    const groups = tabs[0]!.groups;
+    expect(ids(groups)).toEqual(['masterLayout', 'masterTheme', 'masterBackground']);
+    expect(ids(groups[1]!.items)).toEqual(['design.themes', 'design.colorsMenu']);
+  });
+
+  it('handout and notes master: no transitions and animations either', () => {
+    const tabs = tabsOfMaster([tab('pageMaster'), ...rest], 'pageMaster', 'Themes');
+    expect(ids(tabs)).toEqual(['pageMaster', 'home', 'insert', 'draw', 'review', 'view']);
+  });
+
+  it('other views keep every tab', () => {
+    expect(tabsOfMaster(rest, null, 'Themes')).toBe(rest);
   });
 });

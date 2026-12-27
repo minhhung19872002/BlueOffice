@@ -1846,6 +1846,9 @@ dòng (r14-11 65/67 dòng, r14-23 26/30 dòng, so theo chữ không tính dấu)
    15 cộng thêm khoảng cách dưới của hình. Hình không bao không làm hàng cao thêm. Chưa làm: hình đặt ngoài ô
    (`layoutInCell` tắt) trước chế độ 15 đẩy cả bảng xuống.
    Hình không bao đi theo chỗ cuối cùng của đoạn khi chữ bị hình khác đẩy xuống (r13-16: 26,9 pt).
+   **Hàng tiêu đề bảng** (§17.4.78) không bị cắt ở cuối trang mà sang trang sau nguyên hàng (54 bảng mỗi chế độ 14, 15); hàng cao hơn một trang
+   thì sang trang rồi mới cắt (chế độ 14 của đối chiếu bỏ phần thừa, ta vẫn hiện hết). Ô canh giữa / dưới canh theo phần hàng nằm trên trang
+   đầu; phần còn lại bắt đầu từ trên.
    **Trong đầu trang và chân trang** (168 trường hợp): gốc đo như trên; từ chế độ 15 chữ đầu trang chảy quanh hình của chính nó và hình trên-và-dưới làm đầu
    trang cao thêm; ở chế độ 14 thì không. Đầu trang cũng chảy quanh hình đặt theo trang
    hay lề trên. Chưa làm: chân trang quanh hình đặt theo trang.

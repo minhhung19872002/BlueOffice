@@ -679,6 +679,9 @@ fn build(
         // Only symbols changed (`\alpha` → α): keep the text as typed otherwise.
         if !command {
             built = vec![Node::Run(expanded, Style::Math, typed_pr.clone())];
+        } else if built == [Node::Run(typed.clone(), Style::Math, typed_pr.clone())] {
+            // An unknown command stays as typed.
+            return None;
         }
     }
     let first = if scripted { i - 1 } else { i };

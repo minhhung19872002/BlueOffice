@@ -174,7 +174,7 @@ function CommentBody({ c, done }: { c: CommentInfo; done: boolean }) {
   const { t } = useTranslation();
   return (
     <>
-      <span data-testid="comment-text">
+      <span data-testid="comment-text" style={{ whiteSpace: 'pre-wrap' }}>
         <MentionText text={c.text} mentions={c.mentions} />
       </span>
       {c.task && (
@@ -250,7 +250,6 @@ function CommentCard({
         <div className={styles.panelRow}>
           <MentionComposer
             autoFocus
-            multiline={false}
             testId="comment-reply-input"
             labels={labels(t('comments.replyPlaceholder'), t('comments.reply'))}
             search={people ? (q) => people.search(q) : undefined}
@@ -393,7 +392,6 @@ export function CommentsPanel({
       <div className={styles.panelRow}>
         <MentionComposer
           autoFocus
-          multiline={false}
           testId="comment-input"
           buttonTestId="comment-add"
           labels={labels(t('comments.placeholder'), t('comments.add'))}

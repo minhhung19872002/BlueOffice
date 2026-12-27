@@ -78,7 +78,7 @@ mod tests {
 
     #[test]
     fn words_at_line_ends_are_offered_and_broken_at_an_optional_hyphen() {
-        let mut e = Engine::new();
+        let mut e = Engine::with_bundled_fonts();
         e.new_document("a.docx").unwrap();
         let text = "international representation of extraordinary understanding ".repeat(12);
         e.command_json(&json!({ "cmd": "insertText", "text": text }).to_string())

@@ -3,4 +3,4 @@ linux: clippy -p bo-model -p bo-math -p bo-layout -p bo-docx -p bo-edit -p bo-en
 web: test
 web: typecheck
 web: lint
-web: e2e --no-deps --project=chromium doc-menus.spec.ts mail-merge.spec.ts equation-tab.spec.ts equation-inline.spec.ts ribbon-labels.spec.ts command-ui.spec.ts a11y.spec.ts perf-renders.spec.ts fields.spec.ts doc-table-frame.spec.ts doc-shape-format.spec.ts doc-references.spec.ts doc-building-blocks.spec.ts review.spec.ts fields-controls.spec.ts
+web: e2e --no-deps --project=chromium doc-menus.spec.ts mail-merge.spec.ts equation-tab.spec.ts equation-inline.spec.ts ribbon-labels.spec.ts command-ui.spec.ts a11y.spec.ts perf-renders.spec.ts fields.spec.ts doc-table-frame.spec.ts doc-shape-format.spec.ts doc-references.spec.ts doc-building-blocks.spec.ts review.spec.ts fields-controls.spec.ts doc-review-lists.spec.ts review-markup.spec.ts

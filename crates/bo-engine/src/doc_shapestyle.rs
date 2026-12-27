@@ -891,6 +891,7 @@ mod tests {
     fn a_default_look_and_a_link_are_saved_and_a_shape_becomes_a_picture() {
         let mut e = engine_with_shape();
         for json in [
+            r#"{"cmd":"move","motion":"right","extend":true}"#,
             r#"{"cmd":"shapeGradient","variation":"light","index":1}"#,
             r#"{"cmd":"setShapeDefault"}"#,
             r##"{"cmd":"setLinkWith","target":"https://example.com/a","tip":"go"}"##,

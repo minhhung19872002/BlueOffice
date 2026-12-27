@@ -172,6 +172,7 @@ pub fn write_docx(doc: &Document) -> Result<Vec<u8>> {
                 )
             || src.do_not_shade_form_data != doc.design.do_not_shade_form_data
             || src.math != doc.design.math
+            || src.merge_kind != doc.design.merge_kind
             || src.protection != doc.protection
             || src.hyphenation != doc.hyphenation
             || src.track_revisions != doc.track_revisions

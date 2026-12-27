@@ -20,6 +20,7 @@ pub mod anim_text;
 pub mod arrange;
 mod autocorrect;
 pub mod background;
+pub mod background_styles;
 pub mod build;
 pub mod bullets;
 pub mod chart;

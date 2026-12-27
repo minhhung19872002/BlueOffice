@@ -39,8 +39,10 @@ pub(crate) enum BoxTool {
 pub(crate) enum ToolAsk {
     /// Link over (page, box): web address or page number.
     Link(usize, [f32; 4]),
-    /// Cross reference over (page, box): page number.
-    CrossRef(usize, [f32; 4]),
+    /// Description of the attachment selected in the panel.
+    Describe,
+    /// Another label for the cross reference selected in the panel.
+    RefRename,
     /// Title of the article whose boxes were drawn.
     Article,
     /// Bookmark title: add at the top level, add under the selected one, rename it.
@@ -183,7 +185,12 @@ fn outline_parent<'a>(
 }
 
 impl EditorWindow {
-    fn tools_dialog(&mut self, what: ToolAsk, title: &str, fields: Vec<(String, String)>) {
+    pub(crate) fn tools_dialog(
+        &mut self,
+        what: ToolAsk,
+        title: &str,
+        fields: Vec<(String, String)>,
+    ) {
         let buttons = if what == ToolAsk::Spell {
             vec![
                 (self.t("pdfEditor.spellChange"), DialogButton::Ok),
@@ -234,6 +241,7 @@ impl EditorWindow {
         let hint = match t {
             BoxTool::Join => Some("pdfEditor.joinHint"),
             BoxTool::Article => Some("pdfEditor.articleHint"),
+            BoxTool::CrossRef => Some("pdfRefs35.hint"),
             _ => None,
         };
         if let (Some(h), Some(_)) = (hint, self.tools.tool) {
@@ -489,7 +497,7 @@ impl EditorWindow {
                 if r[2] - r[0] < 4.0 && r[3] - r[1] < 4.0 {
                     // A click: a box of the usual size.
                     let (w, h) = match tool {
-                        BoxTool::Link | BoxTool::CrossRef => (120.0, 16.0),
+                        BoxTool::Link => (120.0, 16.0),
                         BoxTool::Shape(ShapeKind::Line) => (100.0, 0.0),
                         _ => (160.0, 120.0),
                     };
@@ -527,10 +535,6 @@ impl EditorWindow {
                     (self.t("pdfEditor.linkPage"), current.to_string()),
                 ];
                 self.tools_dialog(ToolAsk::Link(page, r), "pdfEditor.link", fields);
-            }
-            BoxTool::CrossRef => {
-                let fields = vec![(self.t("pdfEditor.linkPage"), current.to_string())];
-                self.tools_dialog(ToolAsk::CrossRef(page, r), "pdfEditor.crossRef", fields);
             }
             BoxTool::Article => {
                 self.tools.beads.push((page, r));
@@ -588,7 +592,7 @@ impl EditorWindow {
                 });
                 self.page_done(page, res);
             }
-            BoxTool::Join | BoxTool::Crop | BoxTool::Clip => {}
+            BoxTool::Join | BoxTool::Crop | BoxTool::Clip | BoxTool::CrossRef => {}
         }
     }
 
@@ -855,10 +859,8 @@ impl EditorWindow {
                 };
                 self.link_to(page, r, target);
             }
-            ToolAsk::CrossRef(page, r) => {
-                let target = page_of(&get(0), n).map(|index| LinkTarget::Page { index, top: None });
-                self.link_to(page, r, target);
-            }
+            ToolAsk::Describe => self.described35(&get(0)),
+            ToolAsk::RefRename => self.rename35(&get(0)),
             ToolAsk::Article => {
                 let beads = std::mem::take(&mut self.tools.beads);
                 let title = get(0);

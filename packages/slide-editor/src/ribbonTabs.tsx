@@ -7,6 +7,7 @@ import type {
   SlideEditResult,
 } from '@blueoffice/platform';
 import { SLIDE_SIZES } from '@blueoffice/platform';
+import { BackgroundStyles, ColorSets } from './designMenus';
 import { PasteMenu, TextBoxMenu } from './homeMenus';
 import { LayoutGallery } from './layoutGallery';
 import { Icon, Popover, type RibbonGroup, type RibbonItem, type RibbonTab } from '@blueoffice/ui';
@@ -1401,7 +1402,7 @@ export function slideSizeMenu(c: RibbonContext): RibbonItem {
 }
 
 export function designTab(c: RibbonContext): RibbonTab {
-  const { t, item, state, edit, run } = c;
+  const { t, item, state, edit } = c;
   const { drop } = kit(c);
   const design = edit?.design;
   const themes = (design?.themes ?? []).map((x) => {
@@ -1414,8 +1415,10 @@ export function designTab(c: RibbonContext): RibbonTab {
   const colors = (design?.colorVariants ?? []).map((x) => ({
     ...item(
       `design.colors.${x.id}`,
-      t('slideEditor.design.colorsOf', { name: t(`slideEditor.design.theme.${x.id}`) }),
-      <ColorStrip colors={x.colors} />,
+      t(`slideEditor.design.theme.${x.id}`),
+      null,
+      'large',
+      !!design?.colors.toLowerCase().includes(x.id),
     ),
     iconName: '',
   }));
@@ -1496,7 +1499,12 @@ export function designTab(c: RibbonContext): RibbonTab {
               </div>
             ),
           }),
-          drop('design.colorsMenu', t('slideRibbon.colors'), 'slide.themeColors', colors),
+          drop('design.colorsMenu', t('slideRibbon.colors'), 'slide.themeColors', colors, {
+            enabled: colors.some((i) => i.enabled),
+            menuContent: (close) => (
+              <ColorSets sets={design?.colorVariants ?? []} items={colors} close={close} />
+            ),
+          }),
           drop('design.fontsMenu', t('slideRibbon.fonts'), 'slide.themeFonts', fonts),
           drop('design.effectsMenu', t('slideStyles.effects'), 'slide.themeEffects', effects, {
             enabled: state.hasDeck && !state.pageMaster,
@@ -1518,26 +1526,7 @@ export function designTab(c: RibbonContext): RibbonTab {
             ],
             {
               menuContent: (close) => (
-                <ShapeColorMenu
-                  load={c.palette ?? noPalette}
-                  none={reset.label}
-                  onPick={(color) => {
-                    close();
-                    if (color) run({ cmd: 'setBackgroundPaint', fill: { kind: 'solid', color } });
-                    else reset.onSelect();
-                  }}
-                >
-                  <button
-                    type="button"
-                    className={styles.wide}
-                    data-command={formatBackground.id}
-                    onClick={() => {
-                      close();
-                      c.exec(formatBackground.id);
-                    }}
-                  >
-                    {formatBackground.label}
-                  </button>
+                <BackgroundStyles c={c} close={close} commands={[formatBackground, reset]}>
                   <label className={styles.checkRow}>
                     <input
                       type="checkbox"
@@ -1550,7 +1539,7 @@ export function designTab(c: RibbonContext): RibbonTab {
                     />
                     {t('slideEditor.design.hideGraphics')}
                   </label>
-                </ShapeColorMenu>
+                </BackgroundStyles>
               ),
             },
           ),
@@ -1572,16 +1561,6 @@ export function designTab(c: RibbonContext): RibbonTab {
           ]),
     ],
   };
-}
-
-function ColorStrip({ colors }: { colors: string[] }) {
-  return (
-    <span className={styles.themeColors}>
-      {colors.map((c, i) => (
-        <span key={i} style={{ background: `#${c}` }} />
-      ))}
-    </span>
-  );
 }
 
 /** Transitions on the ribbon before the gallery's arrow, as the reference orders them. */

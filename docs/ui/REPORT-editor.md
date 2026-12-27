@@ -1189,5 +1189,22 @@ Xem trong ứng dụng (bản dev), cạnh bản đối chiếu; ảnh `pdf33-*.
 - Nút trên ribbon bấm được khi công cụ Redact, Polygon hoặc Cloud đang bật.
 
 Còn khác: menu đối tượng chưa có Arrange, Size, Shear, Edit Using và Set Current Properties as Default; Clip Path chỉ có hình chữ nhật (bản đối chiếu có thêm elip,
-đa giác, đường cong, vẽ tay); Cross References liệt kê liên kết trong tệp, bản đối chiếu dùng cột đó cho tham chiếu giữa các tệp; câu trả lời
+đa giác, đường cong, vẽ tay); Cross References liệt kê liên kết trong tệp (sai so với bản đối chiếu, làm lại ở vòng 35); câu trả lời
 không chọn riêng được trong thẻ; Margins của Multiple Pages có ô đánh dấu. Chưa có From Scanner, Recognize Text, Tracker và duyệt chung.
+
+## Vòng 35 (2026-12-27): cột Cross References, tệp có mật khẩu quyền hạn, tên tệp mới, tệp lớn
+
+Xem trong ứng dụng (bản dev), cạnh bản đối chiếu; ảnh `pdf35-*.png` (mọi thẻ ribbon và các cột bên, trừ cột chữ ký).
+
+- Cross References làm lại theo bản đối chiếu. Đính chính vòng 33: đó không phải tham chiếu giữa các tệp mà là các dấu cùng nhãn trong một tệp, bấm một dấu thì
+  tới dấu kế tiếp. Công cụ đặt nhiều dấu cho một nhãn, nhấp đúp hoặc Enter thì xong; cột bên có cây nhãn và dấu, đổi tên, xoá, thuộc tính, cỡ chữ, sắp xếp. Lưu
+  rồi mở bằng Foxit Reader: bấm dấu thứ nhất, cả hai ứng dụng cùng tới dấu thứ hai, lệch vài điểm ảnh.
+- Tệp cấm một số quyền (in, sửa, chép, chú thích, điền, ghép trang): lệnh mờ theo đúng quyền bị cấm, đo ở bản đối chiếu với từng quyền một; tên có "(SECURED)".
+  Password Protect và Remove Security hỏi mật khẩu quyền hạn, sai thì hỏi lại. Trước đây sửa được các tệp này như tệp thường.
+- Combine: lưu tệp ghép đề nghị tên "Combined.pdf" (trước đây "document.pdf"). Hộp hỏi ghi đè của Windows: No giữ nguyên tệp cũ, Yes thay bằng tệp ghép.
+- Help có User Manual, Help Center và Command Line Help là tài liệu của chính ứng dụng, có dấu trang. Cột Attachments có sửa mô tả và xoá.
+
+Còn khác, lớn trước: chưa có From Scanner, Recognize Text, Quick Recognition, duyệt chung, Tracker; không làm Evernote, OneNote, SharePoint, iManage, eDOCS, ký điện
+tử trực tuyến và AI; Certificate Protect, Security Policies mờ; Accessibility Report mờ tới khi đã chạy Full Check; cột Pages thiếu nút cuối và Rotate, Delete không mờ khi
+chưa chọn trang; cột Layers và Attachments thiếu nút tuỳ chọn; chữ cột Security nhỏ hơn một chút; vài nhóm của thẻ Comment lệch 2–9 điểm ảnh; hình biểu tượng là của riêng.
+Tốc độ với tệp lớn: xem `REPORT-reader.md`, vòng 35.

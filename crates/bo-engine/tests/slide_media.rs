@@ -383,7 +383,7 @@ fn captions_are_inserted_and_removed() {
     assert!(e.media("/ppt/media/track1.vtt").is_some());
     // All of them at once, one step.
     ok(&mut e, r#"{"cmd":"mediaCaptionRemove"}"#);
-    assert!(playback(&mut e).captions.is_empty());
+    assert_eq!(playback(&mut e).captions.len(), 0);
     assert_eq!(
         media(&mut e, r#"{"cmd":"mediaCaptionRemove"}"#)
             .error

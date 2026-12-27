@@ -306,6 +306,7 @@ import { exportShow, type ShowExportRequest } from './video/export';
 import { ExportDocsDialog, exportPlan, type ExportDocsState } from './exportDocs';
 import { MediaButtons } from './MediaLayer';
 import { MediaActionsHub, registerMediaCommands, useMediaTools } from './mediaPlayback';
+import { withMediaTabs } from './mediaFormat';
 import { DrawActionsHub, drawTab, registerDrawCommands, useDrawTools } from './draw/drawTab';
 import { slideObjectContexts, slideObjectTabs } from './objectContexts';
 import type { ShowPos } from './player';
@@ -406,15 +407,7 @@ import type { PromptInsert } from './prompts';
 import { usePromptFonts } from './promptFonts';
 import { registerShapeTools, shapeFormatTab } from './shapeFormat';
 import { AltTextDialog } from './altText';
-import {
-  accessibilityGroup,
-  arrangeGroup,
-  chartTabs,
-  pictureTab,
-  sizeGroup,
-  smartArtTabs,
-  transposed,
-} from './objectTabs';
+import { chartTabs, pictureTab, smartArtTabs, transposed } from './objectTabs';
 import { shapeFormatGroups } from './shapeTab';
 import { BulletsDialog } from './bullets';
 import { CommentMarkers, registerCommentTools, useCommentTools } from './commentTools';
@@ -5831,24 +5824,9 @@ function SlideEditorInner({
 
   // Context menus (CORE-UI-003): shape, picture, table, chart, text, thumbnail, empty slide.
   // With the add-ins' commands and the Add-in tab (CORE-ADDIN-001).
-  const mediaTabs = mediaTools.tabs.map((tab) =>
-    tab.id === 'mediaFormat' && selectedClip
-      ? {
-          ...tab,
-          groups: [
-            ...tab.groups,
-            accessibilityGroup(ribbonContext, 'mediaAccessibility'),
-            arrangeGroup(ribbonContext, 'mediaArrange', true),
-            sizeGroup(ribbonContext, 'mediaSize', {
-              language: uiLang,
-              size: { width: selectedClip.rect[2], height: selectedClip.rect[3] },
-              onResize: resizeObject,
-            }),
-          ],
-        }
-      : tab,
+  const allRibbonTabs = addins.applyTabs(
+    withMediaTabs(ribbonTabs, mediaTools.tabs, selectedClip?.kind === 'video'),
   );
-  const allRibbonTabs = addins.applyTabs([...ribbonTabs, ...mediaTabs]);
   // Commands on no tab (Delete…) keep their entry in the context menus.
   const menuLookup = ribbonMenuLookup(
     [...allRibbonTabs, searchOnlyTab(ribbonContext)],

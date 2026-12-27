@@ -1036,7 +1036,10 @@ export function tableLayoutTab(c: RibbonContext, o: TableTabOptions): RibbonTab 
             at('table.select.column', 'docRibbon.table.part.column'),
             at('table.select.row', 'docRibbon.table.part.row'),
           ]),
-          small('table.gridlines', 'docRibbon.table.viewGridlines', 'doc.tableGrid'),
+          {
+            ...small('table.gridlines', 'docRibbon.table.viewGridlines', 'doc.tableGrid'),
+            size: 'large',
+          },
         ],
       },
       {
@@ -1093,6 +1096,7 @@ export function tableLayoutTab(c: RibbonContext, o: TableTabOptions): RibbonTab 
       {
         id: 'tableAlignment',
         label: t('docRibbon.table.alignment'),
+        smallColumns: true,
         items: [
           {
             ...control('table.alignment', t('docRibbon.table.alignment'), <CellAlign c={c} />),

@@ -156,7 +156,11 @@ function Tile({ tile }: { tile: BackstageTile }) {
             setOpen(true);
           }}
         >
-          {tile.icon && <span aria-hidden="true">{tile.icon}</span>}
+          {tile.icon && (
+            <span className={styles.drawing} aria-hidden="true">
+              {tile.icon}
+            </span>
+          )}
           <span>
             {tile.label}
             {!single && <ChevronDown size={12} className={styles.more} aria-hidden="true" />}

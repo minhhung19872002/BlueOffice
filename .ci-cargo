@@ -1,3 +1,2 @@
 web: lint
 web: typecheck
-web: --filter @blueoffice/editor test

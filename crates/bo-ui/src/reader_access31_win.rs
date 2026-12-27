@@ -255,6 +255,9 @@ impl ReaderWindow {
         if matches!(panel, Panel::Layers | Panel::Attachments) {
             return self.data_items31(panel);
         }
+        if panel == Panel::Refs {
+            return self.ref_items35();
+        }
         let current = t.view.current_page();
         let rows = self.panel_rows.iter().filter_map(|(y, h, what)| {
             let b = clipped([r[0], *y, r[2], *h], r)?;

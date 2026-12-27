@@ -564,10 +564,13 @@ fn split_penalty(out: &str, i: usize, j: usize) -> u32 {
     p
 }
 
+/// The tokens of a source (column, kind); `None` when there is no such source.
+type Tokens = ((usize, TokenKind), Option<Vec<String>>);
+
 /// The sources of one row: read and split into tokens once, when an atom needs them.
 struct Row<'a> {
     source: &'a dyn Fn(usize) -> Option<String>,
-    tokens: Vec<((usize, TokenKind), Option<Vec<String>>)>,
+    tokens: Vec<Tokens>,
 }
 
 impl<'a> Row<'a> {

@@ -141,7 +141,7 @@ pub fn check(
     let Some(ws) = wb.sheets.get(sheet) else {
         return Vec::new();
     };
-    check_cells(wb, sheet, rules, engine, number, ws.cells.iter())
+    check_cells(wb, sheet, *rules, engine, number, ws.cells.iter())
 }
 
 /// [`check`] of the cells of `areas` in rows that are shown (the ones on the screen).
@@ -175,7 +175,7 @@ pub fn check_areas(
             };
         }
     }
-    check_cells(wb, sheet, rules, engine, number, cells.into_iter())
+    check_cells(wb, sheet, *rules, engine, number, cells.into_iter())
 }
 
 /// A part of [`check`]: the cells from `from` on, as many as take a moment, and the cell to go
@@ -202,14 +202,14 @@ pub fn check_step(
         let after = (Bound::Excluded((row, col)), Bound::Unbounded);
         ws.cells.range(after).next().map(|(&at, _)| at)
     });
-    let found = check_cells(wb, sheet, rules, engine, number, part.into_iter());
+    let found = check_cells(wb, sheet, *rules, engine, number, part.into_iter());
     (found, next)
 }
 
 fn check_cells<'a>(
     wb: &Workbook,
     sheet: usize,
-    rules: &ErrorRules,
+    rules: ErrorRules,
     engine: Option<&bo_formula::Workbook>,
     number: &dyn Fn(&str) -> Option<f64>,
     cells: impl Iterator<Item = (impl Borrow<(u32, u32)>, &'a Cell)>,

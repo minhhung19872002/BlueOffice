@@ -22,6 +22,29 @@ export interface PageBox {
   h: number;
   /** Screen pixels per point. */
   k: number;
+  /** `clip-path` keeping what is drawn over the page inside its pane (split view). */
+  clip?: string;
+}
+
+/** Page `page` of `view` in the coordinates of `host`. */
+export function pageBoxIn(
+  host: Element,
+  view: { pageRect(page: number): DOMRect | null; pxPerPoint: number; scroller: Element },
+  page: number,
+): PageBox | null {
+  const r = view.pageRect(page);
+  if (!r) return null;
+  const w = host.getBoundingClientRect();
+  const pane = view.scroller.getBoundingClientRect();
+  const clip = `inset(${Math.max(0, pane.top - w.top)}px 0 ${Math.max(0, w.bottom - pane.bottom)}px)`;
+  return {
+    x: r.left - w.left,
+    y: r.top - w.top,
+    w: r.width,
+    h: r.height,
+    k: view.pxPerPoint,
+    clip,
+  };
 }
 
 type Run = (cmd: EditCommand) => Promise<unknown>;
@@ -346,7 +369,11 @@ export function Rulers({
               className={tk.major ? styles.major : tk.half ? styles.half : styles.minor}
               style={{ left: px(tk.at) }}
             >
-              {tk.label !== undefined && <span className={styles.num}>{tk.label}</span>}
+              {/* No number half under a column marker. */}
+              {tk.label !== undefined &&
+                !columns.some(([, x]) => Math.abs(px(x * 20) - px(tk.at)) < 9) && (
+                  <span className={styles.num}>{tk.label}</span>
+                )}
             </span>
           ))}
           {columns.map(([line, x], i) => (

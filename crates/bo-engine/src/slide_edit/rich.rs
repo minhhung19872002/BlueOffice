@@ -231,7 +231,10 @@ pub fn autofit(
                 if grow.abs() < 0.5 {
                     return None;
                 }
-                let to_left = turn == 90.0 && body.vert.as_deref() != Some("mongolianVert");
+                // The columns of these two run from the left to the right (§20.1.10.83).
+                let from_left =
+                    matches!(body.vert.as_deref(), Some("mongolianVert" | "wordArtVert"));
+                let to_left = turn == 90.0 && !from_left;
                 let dx = match body.anchor.as_deref() {
                     Some("ctr") => 0.0,
                     Some("b") => -grow / 2.0,

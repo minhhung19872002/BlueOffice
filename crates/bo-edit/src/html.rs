@@ -1497,6 +1497,20 @@ mod tests {
     }
 
     #[test]
+    fn equations_of_a_page_are_pasted() {
+        let html = "<p class=MsoNormal>a <!--[if gte msEquation 12]><m:oMath><m:sSup><m:sSupPr>\
+            <span style='font-size:13pt'><m:ctrlPr></m:ctrlPr></span></m:sSupPr><m:e><i><span lang=VI>\
+            <m:r>x</m:r></span></i></m:e><m:sup><i><m:r>2</m:r></i></m:sup></m:sSup></m:oMath>\
+            <![endif]--><![if !msEquation]><img src=\"file:///c:/a.png\"><![endif]> b</p>";
+        let mut s = session();
+        s.paste_html(html).unwrap();
+        let p = s.doc().sections[0].blocks[0].as_paragraph().unwrap();
+        let math = |c: &RunContent| matches!(c, RunContent::Markup(m) if is_math_xml(&m.xml));
+        let all: Vec<_> = p.runs.iter().flat_map(|r| &r.content).collect();
+        assert_eq!(all.iter().filter(|c| math(c)).count(), 1, "{all:?}");
+    }
+
+    #[test]
     fn spaces_are_kept_for_all_readers() {
         assert_eq!(spaced("a b "), "a b ");
         assert_eq!(spaced(" a <"), "&#32;a &lt;");

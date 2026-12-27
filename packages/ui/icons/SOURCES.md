@@ -527,6 +527,7 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `mailings.previousRecord` | Lucide (ISC) `ChevronLeft` |
 | `mailings.selectRecipients` | Lucide (ISC) `FileSpreadsheet` |
 | `media.background` | Bluestar — tự vẽ (`custom.tsx` ColorSlideMediaBackground) |
+| `media.bookmarkRemove` | Bluestar — tự vẽ (`custom.tsx` ColorSlideMediaBookmarkRemove) |
 | `media.bookmarks` | Bluestar — tự vẽ (`custom.tsx` ColorSlideMediaBookmarks) |
 | `media.captions` | Bluestar — tự vẽ (`custom.tsx` ColorSlideMediaCaptions) |
 | `media.noStyle` | Bluestar — tự vẽ (`custom.tsx` ColorSlideMediaNoStyle) |

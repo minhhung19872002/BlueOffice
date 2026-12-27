@@ -674,7 +674,6 @@ export function PrintPanel({
       </div>
 
       <div className={own.preview}>
-        {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- scrolls by key */}
         <div className={own.paper} ref={paper} data-whole={whole} tabIndex={whole ? -1 : 0}>
           <canvas
             ref={canvas}

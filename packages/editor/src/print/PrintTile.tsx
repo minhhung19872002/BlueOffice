@@ -122,7 +122,6 @@ export function PrintTile({ id, label, value, choices, onChange, other, more }: 
         >
           {choices.map((c, i) => (
             // The list has the focus and its keys.
-            // eslint-disable-next-line jsx-a11y/click-events-have-key-events
             <li
               key={c.value}
               id={`${ids}-${i}`}
@@ -137,7 +136,6 @@ export function PrintTile({ id, label, value, choices, onChange, other, more }: 
             </li>
           ))}
           {more && (
-            // eslint-disable-next-line jsx-a11y/click-events-have-key-events
             <li
               id={`${ids}-${choices.length}`}
               role="option"

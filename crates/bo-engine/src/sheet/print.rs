@@ -909,7 +909,7 @@ impl SheetEngine {
     /// position of the first body cell; the printed pages, then with `spare` the empty ones
     /// around them.
     pub(super) fn page_layout(&mut self, sheet: usize, spare: bool) -> Result<Vec<PageBox>> {
-        let st = settings_on(self.sheet(sheet)?, self.default_paper);
+        let st = settings_on(self.sheet(sheet)?, self.paper_unless_set());
         let frames = self.frames_for(sheet, &st, true)?;
         let print = printed(&frames);
         let shown = if spare { frames.len() } else { print };
@@ -1289,7 +1289,7 @@ impl SheetEngine {
 
     /// The printed pages of one sheet (empty when there is nothing to print).
     pub(crate) fn print_pages(&mut self, sheet: usize) -> Result<Vec<PageList>> {
-        let st = settings_on(self.sheet(sheet)?, self.default_paper);
+        let st = settings_on(self.sheet(sheet)?, self.paper_unless_set());
         let frames = self.frames(sheet, &st)?;
         let opts = self.print_options(&st);
         let n = frames.len();
@@ -1334,7 +1334,7 @@ impl SheetEngine {
         page: usize,
         layout: bool,
     ) -> Result<serde_json::Value> {
-        let st = settings_on(self.sheet(sheet)?, self.default_paper);
+        let st = settings_on(self.sheet(sheet)?, self.paper_unless_set());
         let frames = self.frames_for(sheet, &st, layout)?;
         let n = printed(&frames);
         let mut opts = self.print_options(&st);
@@ -1409,7 +1409,7 @@ impl SheetEngine {
                     None => None,
                 };
                 let r = (|| -> Result<()> {
-                    let st = settings_on(e.sheet(sheet)?, e.default_paper);
+                    let st = settings_on(e.sheet(sheet)?, e.paper_unless_set());
                     let frames = e.frames(sheet, &st)?;
                     let n = frames.len();
                     if shown.is_none() && page >= total && page < total + n {
@@ -1446,7 +1446,7 @@ impl SheetEngine {
         sheet: usize,
         pages: &[usize],
     ) -> Result<Vec<(usize, PageList)>> {
-        let st = settings_on(self.sheet(sheet)?, self.default_paper);
+        let st = settings_on(self.sheet(sheet)?, self.paper_unless_set());
         let frames = self.frames_for(sheet, &st, true)?;
         let n = printed(&frames);
         let mut opts = self.print_options(&st);

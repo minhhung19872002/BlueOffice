@@ -29,6 +29,12 @@ mod camera_cmd;
 mod cell_media_cmd;
 pub(crate) mod chart_data_cmd;
 mod chart_design_cmd;
+mod clip_arrays;
+mod clip_data;
+mod clip_move;
+mod clip_objects;
+mod clip_parts;
+mod clip_places;
 mod cmd;
 pub(crate) mod collab;
 mod comments;
@@ -38,6 +44,7 @@ mod datatools_cmd;
 mod deferred_tests;
 mod drawing_insert;
 mod edit_text;
+mod equation_cmd;
 mod flash_cmd;
 mod forecast_cmd;
 mod format_cmd;
@@ -687,7 +694,9 @@ pub struct SheetEngine {
     ui_language: bool,
     /// Paper of sheets whose page setup names none (§18.3.1.63 `paperSize` absent): the
     /// system's default paper ([`SheetEngine::set_default_paper`]); A4 when unset.
-    pub(crate) default_paper: Option<u32>,
+    default_paper: Option<u32>,
+    /// Without it the paper of the region is taken, once the engine follows the region.
+    region_paper: bool,
     undo: Vec<UndoEntry>,
     redo: Vec<UndoEntry>,
     /// Persistent formula engine: edits recalculate only their dependents.
@@ -4214,6 +4223,7 @@ impl SheetEngine {
             locale: Locale::of_interface(),
             ui_language: false,
             default_paper: None,
+            region_paper: false,
             undo: Vec::new(),
             redo: Vec::new(),
             live: LiveCalc::new(),
@@ -4306,6 +4316,17 @@ impl SheetEngine {
         self.default_paper = size;
     }
 
+    /// The paper of sheets without a size of their own: the host's, else the default printer's
+    /// or the region's ([`crate::set_region_paper`]) for an engine that follows the region.
+    /// `None` is A4.
+    pub(crate) fn paper_unless_set(&self) -> Option<u32> {
+        self.default_paper.or_else(|| {
+            self.region_paper
+                .then(bo_sheet::numfmt::region_paper)
+                .flatten()
+        })
+    }
+
     /// Number locale (separators, month names) values are shown with.
     pub fn number_locale(&self) -> &Locale {
         &self.locale
@@ -4332,6 +4353,7 @@ impl SheetEngine {
             return false;
         };
         self.locale = region.with_names_of(&self.locale);
+        self.region_paper = true;
         true
     }
 

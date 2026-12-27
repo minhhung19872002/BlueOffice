@@ -10,6 +10,7 @@
 
 mod automation;
 mod chrome_cmds;
+mod clip_cmds;
 mod collab_cmds;
 mod files;
 mod gpu_cmds;
@@ -17,6 +18,7 @@ mod leave;
 mod oidc_cmds;
 mod perf;
 mod print;
+mod printer_cmds;
 mod query_cmds;
 mod sheet_cmds;
 mod shell;
@@ -934,6 +936,7 @@ fn main() {
             app.manage(leave::LeaveRequests::default());
             app.manage(KnownFiles::default());
             app.manage(PrintJobs::default());
+            app.manage(printer_cmds::PrinterSettings::default());
             app.manage(FontsReady::default());
             #[cfg(feature = "webdriver")]
             automation::create_main(app)?;
@@ -988,6 +991,8 @@ fn main() {
             chrome_cmds::chrome_set_max_button,
             chrome_cmds::chrome_system_menu,
             chrome_cmds::session_hold,
+            clip_cmds::clipboard_write,
+            clip_cmds::clipboard_read,
             automation_cache_isolated,
             automation_heap_stats,
             engine_init,
@@ -1032,6 +1037,11 @@ fn main() {
             save_file,
             replace_file,
             print_pdf,
+            printer_cmds::printers,
+            printer_cmds::printer_properties,
+            printer_cmds::engine_print_to,
+            printer_cmds::sheet_print_to,
+            printer_cmds::reveal_file,
             startup_file,
             startup_link,
             server_url,

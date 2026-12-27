@@ -1096,7 +1096,7 @@ impl FormatMatch {
                 p.bg = p.bg.filter(|_| !solid).map(|c| self.shown(c));
                 Fill::Pattern(p)
             }
-            gradient => gradient,
+            gradient @ Fill::Gradient(_) => gradient,
         });
         let protection = x.protection.clone().unwrap_or_default();
         let alignment = x.alignment.clone().unwrap_or_default();

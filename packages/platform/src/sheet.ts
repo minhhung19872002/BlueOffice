@@ -9,6 +9,8 @@ import type { PictureCommand } from './picture';
 import type { SparklineCommand } from './sparkline';
 import type { TableCommand } from './sheetTable';
 import type {
+  EquationInfo,
+  EquationTemplate,
   GlyphOutline,
   PageDisplayList,
   SheetPeer,
@@ -1086,6 +1088,8 @@ export interface SheetDrawing {
   turns?: boolean;
   /** A shape that may have text. */
   takesText?: boolean;
+  /** A shape with an equation: a double click edits it. */
+  equation?: boolean;
   /** Sizing from a corner keeps the proportions. */
   lockAspect?: boolean;
   /** Box on the drawn grid in points, when a view was given (`null`: not on it). */
@@ -1103,6 +1107,12 @@ export type SheetObjects = {
 export type SheetShapeAlign =
   'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom' | 'distributeH' | 'distributeV';
 
+/** Equations of a shape (`equation`): `null` is one the linear format cannot hold. */
+export interface SheetEquations {
+  items: (EquationInfo | null)[];
+  templates: EquationTemplate[];
+}
+
 /** Text of a shape and how it is drawn (`shapeText`); points. */
 export interface SheetShapeText {
   text: string;
@@ -1119,6 +1129,14 @@ export interface SheetShapeText {
   wrap: boolean;
   /** Degrees. */
   rotation: number;
+}
+
+/** Copied cells as they go to other windows (`data`) and programs (`html`). */
+export interface SheetClipData {
+  data?: string;
+  html?: string;
+  /** Too much of it for more than text, or without its pictures. */
+  left: boolean;
 }
 
 /** A sheet editing command (`bo_engine::sheet::SheetCommand`). */
@@ -1544,6 +1562,27 @@ export type SheetCommand =
   | { cmd: 'pasteShapes'; sheet: number; data: string; at?: [number, number] }
   /** Copies beside the objects, or `by` points away (answer: `SheetObjects`). */
   | ({ cmd: 'duplicateShapes'; sheet: number; by?: [number, number] } & SheetObjects)
+  /** Answer: `SheetEquations`; without `index` the ready-made ones only. */
+  | { cmd: 'equation'; sheet: number; index?: number }
+  /** A text box with an equation at the corner of a cell: `{ index }`. */
+  | {
+      cmd: 'insertEquation';
+      sheet: number;
+      cell: [number, number];
+      text: string;
+      latex?: boolean;
+      /** Name without its number. */
+      name: string;
+    }
+  | {
+      cmd: 'setEquation';
+      sheet: number;
+      index: number;
+      /** Place among the equations of the shape. */
+      item?: number;
+      text: string;
+      latex?: boolean;
+    }
   /** Answer: `SheetShapeText`, `null` for an object without text. */
   | { cmd: 'shapeText'; sheet: number; index: number }
   | { cmd: 'setShapeText'; sheet: number; index: number; text: string }
@@ -1650,7 +1689,12 @@ export type SheetCommand =
   | { cmd: 'resolve'; sheet: number; text: string }
   /** What a text of the name box or of Go To stands for (`SheetTarget`). */
   | { cmd: 'goTo'; sheet: number; text: string; row: number; col: number }
-  | { cmd: 'copy'; sheet: number; range: SheetRange; cut?: boolean }
+  /** `areas`: the other selected ranges, copied as one block with `range`. */
+  | { cmd: 'copy'; sheet: number; range: SheetRange; cut?: boolean; areas?: SheetRange[] }
+  /** The copied cells for other windows and programs, right after `copy`: {@link SheetClipData}. */
+  | { cmd: 'clipData'; name: string }
+  /** Cells another window (`data`) or program (`html`) copied, as the copied ones: `{ taken }`. */
+  | { cmd: 'takeClip'; data?: string; html?: string; xml?: string }
   | {
       cmd: 'paste';
       sheet: number;

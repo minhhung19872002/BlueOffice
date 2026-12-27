@@ -598,7 +598,7 @@ pub fn read_deck(bytes: &[u8]) -> crate::Result<Presentation> {
         && matches!(bo_binary::detect(bytes), Some(bo_binary::LegacyKind::Ppt))
     {
         let d = bo_binary::read_ppt(bytes).map_err(|e| EngineError::Format(e.to_string()))?;
-        crate::legacy_slides::ppt_deck(&d)
+        crate::legacy_ppt::ppt_deck(&d)
     } else {
         return Err(EngineError::Format("not a presentation".into()));
     };

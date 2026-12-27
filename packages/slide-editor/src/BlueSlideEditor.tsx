@@ -30,6 +30,7 @@ import {
   IconPanel,
   insertSlideIcons,
   PrintPanel,
+  filePlace,
   clipboardHistory,
   pictureTabLabels,
   planOpen,
@@ -255,7 +256,14 @@ import {
   type ChartDraft,
 } from './ChartDialog';
 import { chartSwitch } from './chartSource';
-import { equationMenu, selectedEquations, SlideEquationDialog } from './equations';
+import {
+  equationMenu,
+  registerEquationCommands,
+  selectedEquations,
+  SlideEquationDialog,
+  slideEquationTab,
+} from './equations';
+import { focusMath } from './mathEditor';
 import { ChartWindows, type ChartWindow } from './chartWindow';
 import { SaveChartTemplateDialog, layoutTexts, slideGalleryLoader } from './chartStyles';
 import { SlideCheckDocumentDialog } from './inspect';
@@ -392,7 +400,7 @@ import {
 } from './monitor';
 import { zipStore } from './zip';
 import styles from './SlideEditor.module.css';
-import { SlideOverlay, type TextEditing } from './SlideOverlay';
+import { onlyEquation, SlideOverlay, type TextEditing } from './SlideOverlay';
 import { EditPointsOverlay } from './editPoints';
 import { MotionPathOverlay } from './motionPath';
 import type { PromptInsert } from './prompts';
@@ -858,6 +866,9 @@ function SlideEditorInner({
   const [commentsOpen, setCommentsOpen] = useState(false);
   /** Symbol picker panel (inserts into the text being edited, else a new text box). */
   const [symbolsOpen, setSymbolsOpen] = useState(false);
+  /** The linear form of equations is LaTeX rather than UnicodeMath. */
+  const [mathLatex, setMathLatex] = useState(false);
+  const focusEquation = useCallback(() => focusMath(slideRef.current), []);
   /** The equation box is open on these equations (none: a new one). */
   const [equationBox, setEquationBox] = useState<Awaited<
     ReturnType<typeof selectedEquations>
@@ -975,8 +986,9 @@ function SlideEditorInner({
   } | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [exportDocsOpen, setExportDocsOpen] = useState(false);
-  /** Print panel (CORE-PRINT-001). */
+  /** The File screen opens on its Print page (Ctrl+P). */
   const [printOpen, setPrintOpen] = useState(false);
+  const [backstage, setBackstage] = useState(false);
   /** PDF/A, tagged PDF and bookmarks dialog (CORE-FMT-002). */
   const [pdfOptionsOpen, setPdfOptionsOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -2077,6 +2089,34 @@ function SlideEditorInner({
   /** Give the keyboard back to the slide (task panes: Escape, F6). */
   const focusSlide = useCallback(() => slideRef.current?.focus(), []);
 
+  /** Puts the caret into an equation: the one at the point, else at its end. */
+  const enterEquation = useCallback(
+    async (id: number, at?: { x: number; y: number }): Promise<boolean> => {
+      const r = await ctrl.run(
+        at ? { cmd: 'mathEnter', id, at: [at.x, at.y] } : { cmd: 'mathEnter', id, end: true },
+      );
+      if (r?.math) {
+        editingRef.current = null;
+        setEditing(null);
+        return true;
+      }
+      // Markup the caret cannot go into: the equation box edits it.
+      if (r?.error === 'mathUnsupported') setEquationBox(await selectedEquations(ctrl));
+      return false;
+    },
+    [ctrl],
+  );
+  /** A key took the caret out of an equation: on in the text around it, else on the slide. */
+  const leaveEquation = useCallback(
+    (r: SlideEditResult) => {
+      const te = r.textEdit;
+      const one = r.selection[0];
+      if (te && one) startEdit(one, undefined, { sel: [te.start, te.end] });
+      else slideRef.current?.focus();
+    },
+    [startEdit],
+  );
+
   const exitEdit = useCallback(() => {
     editingRef.current = null;
     setEditing(null);
@@ -3113,7 +3153,10 @@ function SlideEditorInner({
       // The print panel (slides / notes / outline / handouts, pages per sheet, preview).
       run: () =>
         engine.printPdf && engine.printPreview
-          ? ctrl.settled(() => setPrintOpen(true))
+          ? ctrl.settled(() => {
+              setPrintOpen(true);
+              setBackstage(true);
+            })
           : guard(printAll),
     });
     reg.register({
@@ -3961,12 +4004,24 @@ function SlideEditorInner({
     reg.register({ id: 'insert.icon', isEnabled: deck, run: async () => setIconsOpen({}) });
     reg.register({
       id: 'insert.equation',
-      isEnabled: deck,
+      // Into the text of one shape, or a box of its own.
+      isEnabled: (s) => deck(s) && !s.multi && !s.hasTable,
       run: async () => {
-        const q = (await ctrl.query({ cmd: 'equation' }))?.equation;
-        if (q) setEquationBox({ ...q, id: null, items: [] });
+        editingRef.current = null;
+        setEditing(null);
+        await ctrl.run({ cmd: 'mathNew' });
       },
     });
+    reg.register({
+      id: 'equation.dialog',
+      isEnabled: deck,
+      run: async () => {
+        const own = await selectedEquations(ctrl);
+        const q = own ?? (await ctrl.query({ cmd: 'equation' }))?.equation;
+        if (q) setEquationBox(own ?? { ...q, id: null, items: [] });
+      },
+    });
+    registerEquationCommands(reg, ctrl, { latex: setMathLatex, after: focusEquation });
     reg.register({
       id: 'equation.edit',
       isEnabled: (s) => deck(s) && !!s.isEquation,
@@ -4695,7 +4750,8 @@ function SlideEditorInner({
         run,
         editText: () => {
           const one = ctrl.last?.selection[0];
-          if (one) startEdit(one, undefined, { selectAll: true });
+          if (one && onlyEquation(one)) void enterEquation(one.id);
+          else if (one) startEdit(one, undefined, { selectAll: true });
         },
         savePicture: async () => {
           const r = await ctrl.query({ cmd: 'selectionPicture' });
@@ -4705,7 +4761,7 @@ function SlideEditorInner({
           await platform.files.saveFile(fromBase64(png), `${name}.png`, 'image/png');
         },
       }),
-    [registry, run, ctrl, startEdit, platform, t],
+    [registry, run, ctrl, startEdit, enterEquation, platform, t],
   );
   useEffect(() => registerTableTools(registry, run, tableTools), [registry, run, tableTools]);
   // The style galleries are drawn in the theme of the current slide: asked again with it.
@@ -4761,8 +4817,11 @@ function SlideEditorInner({
     exec('file.new');
   }, [startBlank, exec]);
   // The File screen (CORE-UI-002).
-  const [backstage, setBackstage] = useState(false);
   const closeBackstage = useCallback(() => setBackstage(false), []);
+  const place = useMemo(
+    () => filePlace(platform, () => saveTarget.file.place),
+    [platform, saveTarget],
+  );
   const backstageCommands = useMemo(
     () => ({
       has: (id: string) => registry.has(id),
@@ -5215,7 +5274,8 @@ function SlideEditorInner({
         if ((e.key === 'Enter' || e.key === 'F2') && !mod && !e.altKey && sel.length === 1) {
           // The text of the selected shape, all of it selected.
           e.preventDefault();
-          startEdit(sel[0]!, undefined, { selectAll: true });
+          if (onlyEquation(sel[0]!)) void enterEquation(sel[0]!.id);
+          else startEdit(sel[0]!, undefined, { selectAll: true });
           return;
         }
         // Typing on a selected shape goes into its text, after what is there.
@@ -5229,7 +5289,10 @@ function SlideEditorInner({
           isTypingKey(e)
         ) {
           e.preventDefault();
-          startEdit(sel[0]!, undefined, { insert: e.key });
+          if (onlyEquation(sel[0]!)) {
+            // At the end of the equation.
+            void ctrl.run({ cmd: 'mathInsert', text: e.key });
+          } else startEdit(sel[0]!, undefined, { insert: e.key });
           return;
         }
       }
@@ -5457,6 +5520,12 @@ function SlideEditorInner({
       record: !!platform.shell.recordScreen,
       updates: !!platform.updates,
     };
+    const equationItem = equationMenu(
+      item('insert.equation', t('commands.insert.equation'), null),
+      ctrl,
+      () => exec('insert.equation'),
+      { label: t('commands.equation.dialog'), run: () => exec('equation.dialog') },
+    );
     const tabs = [
       ...(state.masterView ? [masterTab(t, item, state, run, rc.palette)] : []),
       ...(state.pageMaster ? [pageMasterTab(t, item, state.pageMaster)] : []),
@@ -5471,14 +5540,7 @@ function SlideEditorInner({
         }),
       ),
       stacked(
-        insertTab(
-          rc,
-          zoomInsertItems(t, item),
-          !!platform.shell.captureScreen,
-          equationMenu(item('insert.equation', t('commands.insert.equation'), null), ctrl, () =>
-            exec('insert.equation'),
-          ),
-        ),
+        insertTab(rc, zoomInsertItems(t, item), !!platform.shell.captureScreen, equationItem),
       ),
       drawTab(t, item, draw.state, draw.handwriting),
       stacked(designTab(rc)),
@@ -5576,6 +5638,20 @@ function SlideEditorInner({
         item,
         slideObjectContexts(edit?.selection, draw.state.tool),
         draw.state,
+        slideEquationTab({
+          t,
+          ctrl,
+          menu: {
+            ...equationItem,
+            id: 'equation.menu',
+            iconName: 'insert.equation',
+            size: 'large',
+          },
+          item: (id, label) => item(id, label, null),
+          latex: mathLatex,
+          math: edit?.math,
+          after: focusEquation,
+        }),
       ),
       stacked(viewTab(rc, aids, colorMode, openWindows)),
       helpTab(rc, host),
@@ -5620,6 +5696,8 @@ function SlideEditorInner({
     smartApi,
     masterId,
     openWindows,
+    mathLatex,
+    focusEquation,
   ]);
 
   // Context menus (CORE-UI-003): shape, picture, table, chart, text, thumbnail, empty slide.
@@ -6290,7 +6368,10 @@ function SlideEditorInner({
           fileMenu={{
             label: t('ribbon.tabs.file'),
             open: backstage,
-            onOpen: () => setBackstage(true),
+            onOpen: () => {
+              setPrintOpen(false);
+              setBackstage(true);
+            },
           }}
           {...ribbonCustom.ribbonProps()}
           // Contextual tabs come and go with the selection; the ribbon falls back by itself.
@@ -6329,6 +6410,36 @@ function SlideEditorInner({
         }
         odf={organizationOdf(platform.policy, 'slide')}
         onSaveAs={(ext) => void saveAsTypeChosen(ext)}
+        place={place}
+        initialPage={printOpen ? 'print' : undefined}
+        printPage={
+          engine.printPdf &&
+          engine.printPreview && (
+            <PrintPanel
+              app="slide"
+              host={{
+                printPdf: engine.printPdf.bind(engine),
+                printPreview: engine.printPreview.bind(engine),
+                getGlyphOutlines: engine.getGlyphOutlines.bind(engine),
+                getMedia: engine.getMedia.bind(engine),
+              }}
+              initial={{ current, selected: selectedSlides() }}
+              allowSelection
+              revision={revs.reduce((a, b) => a + b, epoch * 1_000_000)}
+              setup={{
+                label: t('print.slide.headerFooter'),
+                onOpen: () => {
+                  closeBackstage();
+                  exec('insert.headerFooter');
+                },
+              }}
+              service={platform.print}
+              title={fileName.replace(/\.pptx$/i, '') || t('slideEditor.untitled')}
+              onClose={closeBackstage}
+              fail={fail}
+            />
+          )
+        }
       />
       <SaveAsTypeDialog
         open={saveAsType}
@@ -6535,7 +6646,8 @@ function SlideEditorInner({
                         });
                       }}
                       onActivateObject={() => void objectHub.activate()}
-                      onEditEquation={() => exec('equation.edit')}
+                      onEditEquation={enterEquation}
+                      onLeaveEquation={leaveEquation}
                       peers={peers
                         .filter((p) => p.slide === shown && !p.slideOnly)
                         .map((p) => {
@@ -7572,26 +7684,6 @@ function SlideEditorInner({
           onClose={() => setVideoOpen(false)}
           run={exportVideo}
           narrated={deckNarrated}
-        />
-      )}
-      {printOpen && engine.printPdf && engine.printPreview && (
-        <PrintPanel
-          app="slide"
-          host={{
-            printPdf: engine.printPdf.bind(engine),
-            printPreview: engine.printPreview.bind(engine),
-            getGlyphOutlines: engine.getGlyphOutlines.bind(engine),
-            getMedia: engine.getMedia.bind(engine),
-          }}
-          initial={{ current }}
-          onPrint={(pdf) =>
-            platform.print.printPdf(
-              pdf,
-              fileName.replace(/\.pptx$/i, '') || t('slideEditor.untitled'),
-            )
-          }
-          onClose={() => setPrintOpen(false)}
-          fail={fail}
         />
       )}
       {pdfOptionsOpen && (

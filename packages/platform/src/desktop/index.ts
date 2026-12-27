@@ -6,7 +6,8 @@
 import { invoke } from '@tauri-apps/api/core';
 import { emit, listen } from '@tauri-apps/api/event';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
-import { BrowserClipboard, FileAccessStorage, LocalPreferences, LocalRecentFiles } from '../shared';
+import { DesktopClipboard } from '../clipboard';
+import { FileAccessStorage, LocalPreferences, LocalRecentFiles } from '../shared';
 import type { ReplaceResult } from '../saveTarget';
 import { DesktopDisplays } from './displays';
 import type {
@@ -31,7 +32,9 @@ import type {
   SlideBox,
   TimedCommand,
   Platform,
+  PrinterInfo,
   PrintService,
+  PrintTarget,
   RecentFile,
   ShellIntegration,
   SignatureReport,
@@ -395,6 +398,22 @@ export class DesktopPrint implements PrintService {
       headers: { 'x-file-name': encodeURIComponent(title) },
     });
   }
+  printers(): Promise<PrinterInfo[]> {
+    return this.call<PrinterInfo[]>('printers');
+  }
+  printerProperties(printer: string): Promise<boolean> {
+    return this.call<boolean>('printer_properties', { printer });
+  }
+  async printTo(
+    app: 'doc' | 'slide' | 'sheet',
+    options: PrintOptions,
+    to: PrintTarget,
+  ): Promise<void> {
+    await this.call<null>(app === 'sheet' ? 'sheet_print_to' : 'engine_print_to', {
+      json: JSON.stringify(options),
+      to,
+    });
+  }
 }
 
 /** Auto-update through the Tauri updater (apps/desktop/src-tauri/src/update.rs). */
@@ -501,6 +520,9 @@ class DesktopShell implements ShellIntegration {
   }
   async addRecentFile(file: RecentFile): Promise<void> {
     this.recent.add(file);
+  }
+  async revealFile(path: string): Promise<void> {
+    await this.call<null>('reveal_file', { path });
   }
   onOpenLink(handler: (link: HostFileLink) => void): () => void {
     let disposed = false;
@@ -715,7 +737,7 @@ export function createDesktopPlatform(opts: DesktopPlatformOptions = {}): Deskto
     },
     files,
     storage: opts.storage ? opts.storage(files) : new FileAccessStorage(files),
-    clipboard: new BrowserClipboard(),
+    clipboard: new DesktopClipboard(call),
     fonts: new NativeFontSource(call),
     print: new DesktopPrint(call),
     engine,

@@ -1137,6 +1137,7 @@
       "linear": "Linear format",
       "professional": "Professional format",
       "editInPlace": "Edit equation in place",
+      "dialog": "Equation Editor…",
       "unicode": "Unicode",
       "latex": "LaTeX",
       "text": "Text",
@@ -1994,6 +1995,8 @@
       "reference": "Reference",
       "invalid": "Invalid reference"
     },
+    "copiedPart": "Copied. It is too much to paste whole into another window: large pictures, or everything but the text, stay behind.",
+    "pasteObjectsLeft": "The cells were pasted, but a picture or chart over them could not be copied.",
     "pasteSpecial": {
       "title": "Paste special",
       "empty": "Copy cells in BlueSheet first"
@@ -2909,7 +2912,8 @@
         "columns": "All columns on one page",
         "rows": "All rows on one page"
       }
-    }
+    },
+    "groupTitle": "{{name}}  –  Group"
   },
   "recovery": {
     "pane": "Document Recovery",
@@ -8446,21 +8450,11 @@
     }
   },
   "print": {
-    "title": "Print",
     "print": "Print",
-    "cancel": "Cancel",
     "copies": "Copies",
-    "collate": "Collate copies",
+    "collate": "Order of the copies",
     "reverse": "Last page first",
-    "whatTitle": "What to print",
     "pages": "Pages",
-    "pageChoice": {
-      "all": "All",
-      "current": "Current page",
-      "selection": "Selection",
-      "range": "Custom range"
-    },
-    "range": "Page range",
     "rangeHint": "For example 1-3, 5, 8-",
     "rangeHintDoc": "For example 1-3, 5, 8- or p1s2",
     "rangeError": "The page range cannot be read. Use page numbers, dashes and commas, for example 1-3, 5.",
@@ -8470,9 +8464,8 @@
       "odd": "Odd pages only",
       "even": "Even pages only"
     },
-    "layoutTitle": "On the paper",
     "perSheet": "Pages per sheet",
-    "perSheetN": "{{n}} per sheet",
+    "perSheetN": "Pages per sheet: {{n}}",
     "order": "Order",
     "orders": {
       "across": "Across, then down",
@@ -8495,10 +8488,9 @@
       "blackWhite": "Black and white"
     },
     "frame": "Thin border around each page",
-    "prev": "Previous",
-    "next": "Next",
+    "prev": "Previous page",
+    "next": "Next page",
     "nothing": "Nothing to print",
-    "sheetOf": "Sheet {{sheet}} of {{sheets}} · Copies: {{copies}}",
     "previewLabel": "Print preview",
     "doc": {
       "markup": "Print changes and comments",
@@ -8523,6 +8515,18 @@
       "balloon": {
         "deleted": "Deleted",
         "moved": "Moved"
+      },
+      "pages": {
+        "all": "All pages",
+        "selection": "Selection",
+        "current": "Current page",
+        "range": "Chosen pages"
+      },
+      "pagesDetail": {
+        "all": "The whole document",
+        "selection": "Only what is selected",
+        "current": "Only the page with the cursor",
+        "range": "Type pages or sections below"
       }
     },
     "slide": {
@@ -8535,7 +8539,27 @@
       },
       "perPage": "Slides per page",
       "hidden": "Include hidden slides",
-      "frame": "Frame slides"
+      "frame": "Frame slides",
+      "range": "Slides:",
+      "pages": {
+        "all": "All slides",
+        "selection": "Selected slides",
+        "current": "Current slide",
+        "range": "Chosen slides"
+      },
+      "pagesDetail": {
+        "all": "The whole presentation",
+        "selection": "Only the slides that are selected",
+        "current": "Only the slide shown",
+        "range": "Type slide numbers below"
+      },
+      "layoutsDetail": {
+        "slides": "One slide on each page",
+        "notes": "Each slide with its notes",
+        "outline": "The text of the slides",
+        "handouts": "Several slides on a page"
+      },
+      "headerFooter": "Edit Header & Footer"
     },
     "sheet": {
       "scope": "Print",
@@ -8544,7 +8568,6 @@
         "workbook": "Entire workbook",
         "selection": "Selected cells"
       },
-      "noSelection": "No cells selected: the sheet's print area is printed.",
       "gridlines": "Gridlines",
       "headings": "Row and column headings",
       "tri": {
@@ -8554,9 +8577,59 @@
       },
       "titleRows": "Rows to repeat",
       "titleCols": "Columns to repeat",
-      "ignorePrintArea": "Ignore print area"
+      "ignorePrintArea": "Ignore print area",
+      "scopesDetail": {
+        "active": "Only the sheet that is shown",
+        "workbook": "Every sheet that is not hidden",
+        "selection": "Only the cells that are selected"
+      }
     },
-    "setup": "Page Setup"
+    "settings": "Settings",
+    "collated": "Collated",
+    "grouped": "Uncollated",
+    "more": "More settings",
+    "pagesFrom": "Pages:",
+    "pagesTo": "to",
+    "of": "of {{sheets}}",
+    "go": "Page shown",
+    "whole": "Fit the page in the window",
+    "printer": {
+      "title": "Printer",
+      "default": "Default printer",
+      "offline": "Offline",
+      "system": "Other printer…",
+      "systemDetail": "Choose it in the print window",
+      "asked": "The printer is chosen in the next step.",
+      "properties": "Printer Properties"
+    },
+    "sides": {
+      "title": "Sides of the paper",
+      "one": "One side",
+      "oneDetail": "Leave the back empty",
+      "longEdge": "Both sides",
+      "longEdgeDetail": "Turn the paper over its long edge",
+      "shortEdge": "Both sides, short edge",
+      "shortEdgeDetail": "Turn the paper over its short edge"
+    },
+    "layout": {
+      "orientation": {
+        "portrait": "Portrait orientation",
+        "landscape": "Landscape orientation"
+      },
+      "fitDetail": {
+        "none": "Every sheet at its real size",
+        "sheet": "Shrink the sheet onto one page",
+        "columns": "Shrink until every column fits one page across",
+        "rows": "Shrink until every row fits one page down"
+      },
+      "marginsDetail": "Top {{top}}, bottom {{bottom}}, left {{left}}, right {{right}}",
+      "otherMargins": "Custom margins",
+      "moreMargins": "Other margins…",
+      "morePapers": "Other paper sizes…",
+      "moreScaling": "Other scaling…",
+      "otherScale": "Scaled to {{scale}}%",
+      "otherFit": "Fitted to {{wide}} × {{tall}} pages"
+    }
   },
   "objectTools": {
     "insertTitle": "Insert workbook object",
@@ -9988,6 +10061,14 @@
       "doc": "Blank document",
       "sheet": "Blank workbook",
       "slide": "Blank presentation"
+    },
+    "place": {
+      "title": "File location",
+      "copy": "Copy path",
+      "open": "Open file location",
+      "copied": "Path copied",
+      "notCopied": "The path could not be copied.",
+      "notOpened": "The file is not there any more."
     }
   },
   "ai": {
@@ -20031,7 +20112,9 @@
         },
         "pictureOverCells": "Picture over Cells",
         "now": "Current time",
-        "today": "Today's date"
+        "today": "Today's date",
+        "screenshot": "Screenshot",
+        "equation": "Equation"
       },
       "cell": {
         "pictureAltText": "Alt Text",
@@ -20441,7 +20524,9 @@
         "flip": {
           "vertical": "Flip Vertical",
           "horizontal": "Flip Horizontal"
-        }
+        },
+        "snapGrid": "Snap to Grid",
+        "snapShape": "Snap to Shape"
       },
       "help": {
         "search": "Help",
@@ -20466,6 +20551,14 @@
         "fontColor": "By the text color of the cell",
         "cellColor": "By the color of the cell",
         "cellValue": "By the value of the cell"
+      },
+      "equation": {
+        "edit": "Edit Equation…"
+      },
+      "sheet": {
+        "selectAll": "Select All Sheets",
+        "ungroup": "Ungroup Sheets",
+        "viewCode": "View Code"
       }
     },
     "view": "View",
@@ -22735,6 +22828,7 @@
     "reading": "Reading the pages..."
   },
   "engineErrors": {
+    "cutNotCopied": "The clipboard did not take the content, so the selection was left in place. Try again.",
     "noSelection": "Select something first.",
     "noSlide": "There is no such slide.",
     "noText": "There is no text here.",
@@ -22810,6 +22904,8 @@
     "selectionHoldsTable": "The selection must not contain a table.",
     "insideTable": "This is not available inside a table.",
     "notRectangle": "The selected cells do not form a rectangle.",
+    "severalAreas": "This does not work with these separate ranges. Select one range, or ranges with the same rows or the same columns.",
+    "pasteOutside": "The copied cells do not fit there. For whole columns or rows, select the first cell of a column or row.",
     "tooManyCells": "The range has too many cells.",
     "other": "This action is not available here."
   },
@@ -22861,6 +22957,15 @@
   },
   "pdfSource36": {
     "gone": "This file can no longer be read: its drive is gone or another program changed it. Open it again."
+  },
+  "pdfSound36": {
+    "title": "Damaged Last Save",
+    "damaged": "The last save in “{name}” is damaged, so the newest changes in it cannot be read.",
+    "earlier": "The file also holds an earlier state that can be opened. The file itself stays as it is; Save will ask for a name.",
+    "open": "Open Earlier State",
+    "notSaved": "Document Not Saved",
+    "elsewhere": "Your changes are still open here. You can save them under another name or in another folder.",
+    "saveAs": "Save As…"
   },
   "pdfRights35": {
     "secured": "(SECURED)",

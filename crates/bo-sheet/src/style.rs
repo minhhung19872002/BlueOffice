@@ -1203,54 +1203,12 @@ pub fn new_cell_style(wb: &mut Workbook, sheet: usize, row: u32, col: u32, name:
 /// "Merge Styles…": copies the custom cell styles of `from` whose names this workbook does not
 /// have (fonts, fills and borders re-added here). Returns how many were copied.
 pub fn merge_styles(wb: &mut Workbook, from: &Workbook) -> usize {
-    let src = &from.styles;
     let mut n = 0;
-    for s in src.cell_styles.iter().filter(|s| s.builtin_id.is_none()) {
-        let dst = &mut wb.styles;
-        if dst
-            .cell_styles
-            .iter()
-            .any(|d| d.name.eq_ignore_ascii_case(&s.name))
-        {
-            continue;
+    for s in (from.styles.cell_styles.iter()).filter(|s| s.builtin_id.is_none()) {
+        let known = (wb.styles.cell_styles.iter()).any(|d| d.name.eq_ignore_ascii_case(&s.name));
+        if !known && crate::style_import::cell_style(&mut wb.styles, &from.styles, s).is_some() {
+            n += 1;
         }
-        let Some(xf) = src.cell_style_xfs.get(s.xf_id as usize).cloned() else {
-            continue;
-        };
-        let font = src
-            .fonts
-            .get(xf.font_id as usize)
-            .cloned()
-            .unwrap_or_default();
-        let fill = src.fills.get(xf.fill_id as usize).cloned();
-        let border = src
-            .borders
-            .get(xf.border_id as usize)
-            .cloned()
-            .unwrap_or_default();
-        let num = match src.num_fmts.iter().find(|f| f.id == xf.num_fmt_id) {
-            Some(f) => dst.add_num_fmt(&f.code),
-            None => xf.num_fmt_id,
-        };
-        let copied = CellXf {
-            font_id: dst.add_font(font),
-            fill_id: fill.map_or(0, |f| dst.add_fill(f)),
-            border_id: dst.add_border(border),
-            num_fmt_id: num,
-            xf_id: None,
-            ..xf
-        };
-        dst.cell_style_xfs.push(copied);
-        let Ok(id) = u32::try_from(dst.cell_style_xfs.len() - 1) else {
-            continue;
-        };
-        dst.cell_styles.push(CellStyle {
-            name: s.name.clone(),
-            xf_id: id,
-            builtin_id: None,
-            ..CellStyle::default()
-        });
-        n += 1;
     }
     n
 }

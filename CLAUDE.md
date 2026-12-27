@@ -90,6 +90,7 @@ node tests/e2e/collab/stack.mjs                # stack cộng tác để thử t
 # Giao diện Rust tự vẽ (ADR-0018, docs/plan/native-ui.md) — đang thay React trên mọi nền tảng
 cargo run --release -p bo-native-win -- tests/corpus/doc/phase1-sample.docx   # bluedoc-native.exe (Windows): Win32 + Direct2D/DirectWrite, engine trong tiến trình
 # BLUEOFFICE_NATIVE_PERF=<file.jsonl> (thời gian mỗi input) · BLUEOFFICE_TEXT=system|light|gray (so cách vẽ chữ)
+cargo build --release -p bo-ocr --features helper   # blueocr.exe (Tesseract + mô hình vie/eng), đặt cạnh blueeditor-native.exe để nhận dạng chữ
 cargo test -p bo-ui                            # DocView: bố cục trang, phím/chuột, vẽ lại theo dải (headless)
 cargo test -p bo-gpu-win --test incremental    # ghép dải thay đổi = vẽ lại cả trang (pixel)
 

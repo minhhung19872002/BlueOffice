@@ -527,6 +527,8 @@ impl ReaderWindow {
         self.load_custom28();
         self.prefs6.prefs.touch = p.touch;
         self.prefs6.prefs.ask_rearrange = p.ask_rearrange;
+        self.prefs6.prefs.ask_veiled = p.ask_veiled;
+        self.prefs6.prefs.find_all = p.find_all;
         self.prefs6.prefs.forms_highlight = p.forms_highlight;
         self.prefs6.prefs.access = p.access;
         self.prefs6.prefs.skin_own = p.skin_own;

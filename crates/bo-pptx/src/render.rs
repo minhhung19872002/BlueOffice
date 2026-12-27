@@ -11,9 +11,9 @@ use bo_drawingml::geom::{evaluate_pt, rect_geometry, Evaluated, FillMode, Seg};
 use bo_drawingml::props::parse_effects;
 use bo_layout::{end_size, ArrowDeco, LineDeco, PathPaint, ARROW_MIN_LINE};
 use bo_model::slide::{
-    Background, BlipFill, Color, CommonSlideData, Effect, Fill, GradientFill, GraphicContent,
-    GraphicFrame, Line, OuterShadow, Presentation, Rel, ShapeNode, ShapeStyle, TextBody, Theme,
-    Xfrm,
+    Autofit, Background, BlipFill, BodyProps, Color, CommonSlideData, Effect, Fill, GradientFill,
+    GraphicContent, GraphicFrame, Line, OuterShadow, Presentation, Rel, ShapeNode, ShapeStyle,
+    TextBody, Theme, Xfrm,
 };
 use bo_render::{Command, GradientStop, PageList, Paint, PathSeg, Rgba, Stroke};
 use bo_text::FontManager;
@@ -174,6 +174,8 @@ struct Ctx<'a> {
     part: &'a str,
     slide_number: usize,
     opts: &'a RenderOptions,
+    /// Shapes of a diagram: its text takes the scale it needs where none is stored.
+    diagram: bool,
 }
 
 impl Ctx<'_> {
@@ -466,6 +468,7 @@ fn make_ctx<'a>(
             index + 1
         },
         opts,
+        diagram: false,
     }
 }
 
@@ -1997,7 +2000,21 @@ fn draw_shape_text(
         part: cx.part,
         rels: cx.rels,
         followed: &cx.opts.followed,
+        stacked: false,
     };
+    // §21.1.2.1.3 normAutofit: diagrams are laid out anew for every size, without scales.
+    let mut bp = bp;
+    let bare = Autofit::Normal {
+        font_scale: None,
+        ln_spc_reduction: None,
+    };
+    if cx.diagram && bp.autofit.as_ref() == Some(&bare) {
+        let (scale, reduction) = crate::text_layout::text_fit(tb, &bp, &stack, rect, &env, fonts);
+        bp.autofit = Some(Autofit::Normal {
+            font_scale: Some((scale * 100_000.0).round() as i32),
+            ln_spc_reduction: Some((reduction * 100_000.0).round() as i32),
+        });
+    }
     let mut cmds = Vec::new();
     // Text rotation follows the shape unless bodyPr@upright is set.
     let fx = draw_text_fx(tb, &bp, &stack, rect, &env, fonts, &mut cmds);
@@ -2066,6 +2083,45 @@ pub fn shape_text_geometry(
     h: f64,
     fonts: &mut FontManager,
 ) -> Option<crate::text_layout::TextGeometry> {
+    use crate::text_layout::text_geometry;
+    Some(with_shape_text(
+        pres,
+        slide,
+        shape,
+        (w, h),
+        |tb, bp, st, rect, env| text_geometry(tb, bp, st, rect, env, fonts),
+    ))
+}
+
+/// Font scale and line spacing reduction (of 1) the text of a slide shape needs in a `w × h`
+/// box when it shrinks on overflow (§21.1.2.1.3 normAutofit).
+pub fn shape_text_fit(
+    pres: &Presentation,
+    slide: usize,
+    shape: &bo_model::slide::Shape,
+    w: f64,
+    h: f64,
+    fonts: &mut FontManager,
+) -> Option<(f64, f64)> {
+    use crate::text_layout::text_fit;
+    shape.text.as_ref()?;
+    Some(with_shape_text(
+        pres,
+        slide,
+        shape,
+        (w, h),
+        |tb, bp, st, rect, env| text_fit(tb, bp, st, rect, env, fonts),
+    ))
+}
+
+/// The text of a slide shape with all it is laid out with, in a box of `w × h`.
+fn with_shape_text<T>(
+    pres: &Presentation,
+    slide: usize,
+    shape: &bo_model::slide::Shape,
+    (w, h): (f64, f64),
+    f: impl FnOnce(&TextBody, &BodyProps, &TextStyleStack, [f64; 4], &TextEnv<'_>) -> T,
+) -> T {
     let level = Level::Slide(slide);
     let empty = TextBody::default();
     let tb = shape.text.as_ref().unwrap_or(&empty);
@@ -2088,10 +2144,9 @@ pub fn shape_text_geometry(
         part: "",
         rels: &[],
         followed: &[],
+        stacked: false,
     };
-    Some(crate::text_layout::text_geometry(
-        tb, &bp, &stack, rect, &env, fonts,
-    ))
+    f(tb, &bp, &stack, rect, &env)
 }
 
 /// Text style layers of table cells: presentation defaults and the master's
@@ -2199,6 +2254,11 @@ fn draw_frame(
             let mask = match &cx.opts.element_mask {
                 Some((id, ElementMask::DiagramShapes(k))) if *id == f.nv.id => Some(k),
                 _ => None,
+            };
+            let cx = &Ctx {
+                clr_map: cx.clr_map.clone(),
+                diagram: true,
+                ..*cx
             };
             for (k, node) in shapes.unwrap_or_default().iter().enumerate() {
                 if mask.is_some_and(|m| !m.contains(&k)) {
@@ -2359,6 +2419,7 @@ fn draw_chart_frame(
         part: cx.part,
         rels: cx.rels,
         followed: &cx.opts.followed,
+        stacked: false,
     };
     let stack = TextStyleStack::default();
     let color = |c: Option<&ChartColor>, i: usize| -> Rgba {
@@ -2606,6 +2667,7 @@ pub fn notes_text(
         part: &notes.info.part_name,
         rels: &notes.info.rels,
         followed: &[],
+        stacked: false,
     };
     let rect = [0.0, 0.0, width.max(1.0), 1.0e7];
     let geom = crate::text_layout::text_geometry(tb, &bp, &stack, rect, &env, fonts);

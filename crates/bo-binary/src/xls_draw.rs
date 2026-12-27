@@ -76,6 +76,8 @@ pub enum Object {
     Element(String),
     /// A chart.
     Chart(Box<Chart>),
+    /// A form control, without its anchor.
+    Control(Box<bo_model::sheet::FormControl>),
 }
 
 /// Pictures of the workbook, by their number in the file, and what shapes have when they do
@@ -182,6 +184,8 @@ pub(crate) fn gallery(data: &[u8]) -> Gallery {
 struct Obj {
     /// FtCmo `ot`.
     kind: u16,
+    /// The whole record, for a control.
+    record: Vec<u8>,
     text: Vec<TextRun>,
     /// TxO: flags and rotation.
     text_flags: u16,
@@ -221,10 +225,17 @@ fn collect(stream: &[u8], pos: usize, look: &Look) -> (Vec<u8>, Vec<Obj>) {
             _ if depth != 1 => continue,
             MSO_DRAWING => drawing.extend_from_slice(rec.data),
             CONTINUE if goes_on => drawing.extend_from_slice(rec.data),
-            OBJ => objects.push(Obj {
-                kind: u16_at(rec.data, 4).unwrap_or(0xFFFF),
-                ..Obj::default()
-            }),
+            OBJ => {
+                let kind = u16_at(rec.data, 4).unwrap_or(0xFFFF);
+                objects.push(Obj {
+                    kind,
+                    record: match kind {
+                        0x07 | 0x0B..=0x14 => rec.data.to_vec(),
+                        _ => Vec::new(),
+                    },
+                    ..Obj::default()
+                });
+            }
             TXO => {
                 let len = |off| u16_at(rec.data, off).map_or(0, usize::from);
                 let (cch, cb_runs) = (len(10), len(12));
@@ -377,7 +388,7 @@ impl Sheet<'_> {
         let (element, first) = match h.typ {
             OA_SP => {
                 let mut s = self.shape(body);
-                // Notes are read with their cells, controls are not read.
+                // Notes are read with their cells.
                 match s.obj.as_ref().map(|o| o.kind) {
                     Some(5) => {
                         let at = s.obj.as_ref().and_then(|o| o.chart);
@@ -391,7 +402,8 @@ impl Sheet<'_> {
                         let object = Object::Chart(Box::new(chart?));
                         return place(&s, object);
                     }
-                    Some(0x07 | 0x0B..=0x14 | 0x19) => return None,
+                    Some(0x07 | 0x0B..=0x14) => return self.control(&s),
+                    Some(0x19) => return None,
                     _ => {}
                 }
                 (self.element(&mut s, None)?, s)
@@ -400,6 +412,23 @@ impl Sheet<'_> {
             _ => return None,
         };
         place(&first, Object::Element(element))
+    }
+
+    /// A form control; the arrows of filters and validation lists are none.
+    fn control(&mut self, s: &Shape) -> Option<Drawn> {
+        let o = s.obj.as_ref()?;
+        let read = crate::xls_control::read(&o.record, &o.text, o.text_flags, self.ctx);
+        let Some(mut c) = read else {
+            // Edit boxes and those of dialog sheets, and damaged ones.
+            if u16_at(&o.record, 8).is_ok_and(|flags| flags & 0x0100 == 0) {
+                self.lost.insert(Lost::Controls);
+            }
+            return None;
+        };
+        if let Some(name) = s.props.text(0x0380) {
+            c.name = name;
+        }
+        place(s, Object::Control(Box::new(c)))
     }
 
     /// A group: its element and the shape that stands for it.
@@ -413,6 +442,11 @@ impl Sheet<'_> {
                 OA_SP => {
                     let mut s = self.shape(body);
                     let at = s.child;
+                    // A group of the drawing part has no place for a control.
+                    if matches!(s.obj.as_ref().map(|o| o.kind), Some(0x07 | 0x0B..=0x14)) {
+                        self.lost.insert(Lost::Controls);
+                        continue;
+                    }
                     inside.extend(self.element(&mut s, at));
                 }
                 OA_SPGR if depth < MAX_DEPTH => {

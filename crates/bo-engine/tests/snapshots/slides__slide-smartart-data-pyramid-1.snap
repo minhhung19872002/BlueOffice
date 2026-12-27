@@ -17,8 +17,8 @@ transform [1.000 0.000 0.000 1.000 72.0 108.0]
   path n=4 [216.0 0.0 360.0 72.0] fill=#1f6fb2ff
   path n=4 [216.0 0.0 360.0 72.0] stroke=#ffffffff w1.00
   transform [1.000 0.000 0.000 1.000 216.0 0.0]
-    text 17.0pt 40.5,58.1 #ffffffff "Tầm "
-    text 17.0pt 73.0,58.1 #ffffffff "nhìn"
+    text 17.0pt 40.5,57.9 #ffffffff "Tầm "
+    text 17.0pt 73.0,57.9 #ffffffff "nhìn"
   pop transform
   path n=5 [144.0 72.0 432.0 144.0] fill=#2e8b57ff
   path n=5 [144.0 72.0 432.0 144.0] stroke=#ffffffff w1.00

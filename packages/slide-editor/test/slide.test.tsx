@@ -24,6 +24,8 @@ import {
   BlueSlideEditor,
   crc32,
   effectFrames,
+  filterClip,
+  filterShape,
   effectsAt,
   fit,
   fromGrid,
@@ -495,6 +497,19 @@ describe('BlueSlideEditor', () => {
 
     fireEvent.click(within(bar).getByTestId('macro-warning-dismiss'));
     await waitFor(() => expect(screen.queryByTestId('macro-warning')).toBeNull());
+  });
+
+  it('says that saving a changed signed deck removes its signatures', async () => {
+    const { p, open } = fakePlatform();
+    render(<BlueSlideEditor platform={p} language="vi-VN" />);
+    await openDeck(p);
+    expect(screen.queryByTestId('signed-notice')).toBeNull();
+    const bytes = new TextEncoder().encode('PK\x03\x04 _xmlsignatures/sig1.xml');
+    act(() => open({ name: 'Ký.pptx', bytes }));
+    const bar = await screen.findByTestId('signed-notice');
+    expect(bar.textContent).toContain('gỡ các chữ ký');
+    fireEvent.click(within(bar).getByRole('button'));
+    await waitFor(() => expect(screen.queryByTestId('signed-notice')).toBeNull());
   });
 
   it('starts with a new presentation when the Start screen asks for a blank one', async () => {
@@ -1400,6 +1415,84 @@ describe('slide show playback', () => {
         }
       }
     }
+    // source: an exported video of the reference application (frames in the middle of each):
+    // what the new slide covers of these points (left, top, right, bottom) a quarter of the way.
+    const sides: [number, number][] = [
+      [0.02, 0.5],
+      [0.5, 0.02],
+      [0.98, 0.5],
+      [0.5, 0.98],
+    ];
+    const corners: [number, number][] = [
+      [0.02, 0.02],
+      [0.98, 0.02],
+      [0.98, 0.98],
+      [0.02, 0.98],
+    ];
+    const covered = (kind: string, dir: string, at: [number, number][], q = 0.25) => {
+      const f = transitionPlan(info(kind, dir)).incoming ?? [];
+      const read = (v: unknown) => (String(v).match(/-?[\d.]+(?=%)/g) ?? []).map((n) => +n / 100);
+      const [a, b] = [read(f[0]?.clipPath), read(f.at(-1)?.clipPath)];
+      const v = a.map((n, i) => n + ((b[i] ?? 0) - n) * q);
+      if (String(f[0]?.clipPath).startsWith('inset')) {
+        const [t = 0, r = 0, bot = 0, l = 0] = v;
+        return at.map(([x, y]) => (x > l && x < 1 - r && y > t && y < 1 - bot ? 1 : 0)).join('');
+      }
+      const inside = ([x, y]: [number, number]) => {
+        let on = false;
+        for (let i = 0, j = v.length - 2; i < v.length; j = i, i += 2) {
+          const [xi = 0, yi = 0, xj = 0, yj = 0] = [v[i], v[i + 1], v[j], v[j + 1]];
+          if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) on = !on;
+        }
+        return on ? 1 : 0;
+      };
+      return at.map(inside).join('');
+    };
+    for (const [dir, want] of [
+      ['l', '0010'],
+      ['u', '0001'],
+      ['r', '1000'],
+      ['d', '0100'],
+    ] as const)
+      expect(covered('wipe', dir, sides), `wipe ${dir}`).toBe(want);
+    for (const [dir, want] of [
+      ['lu', '0010'],
+      ['ru', '0001'],
+      ['rd', '1000'],
+      ['ld', '0100'],
+    ] as const)
+      expect(covered('strips', dir, corners), `strips ${dir}`).toBe(want);
+    expect(covered('zoom', 'in', sides)).toBe('1111');
+    expect(covered('zoom', 'in', [[0.5, 0.5]], 0.9)).toBe('0');
+    expect(covered('zoom', 'out', [...sides, [0.5, 0.5]])).toBe('00001');
+    // The first and second row, then the first and second column, at both ends.
+    const rows: [number, number][] = [
+      [0.02, 0.07],
+      [0.98, 0.07],
+      [0.02, 0.21],
+      [0.98, 0.21],
+    ];
+    expect(covered('comb', 'horz', rows)).toBe('1001');
+    const cols: [number, number][] = [
+      [0.05, 0.02],
+      [0.05, 0.98],
+      [0.15, 0.02],
+      [0.15, 0.98],
+    ];
+    expect(covered('comb', 'vert', cols)).toBe('0110');
+    // Push and Cover come from the side opposite to where they go; Uncover leaves that way.
+    for (const [dir, from, to] of [
+      ['l', 'translate(100%, 0%)', 'translate(-100%, 0%)'],
+      ['u', 'translate(0%, 100%)', 'translate(0%, -100%)'],
+      ['r', 'translate(-100%, 0%)', 'translate(100%, 0%)'],
+      ['d', 'translate(0%, -100%)', 'translate(0%, 100%)'],
+      ['lu', 'translate(100%, 100%)', 'translate(-100%, -100%)'],
+    ] as const) {
+      expect(transitionPlan(info('push', dir)).incoming?.[0]?.transform).toBe(from);
+      expect(transitionPlan(info('push', dir)).outgoing?.at(-1)?.transform).toBe(to);
+      expect(transitionPlan(info('cover', dir)).incoming?.[0]?.transform).toBe(from);
+      expect(transitionPlan(info('pull', dir)).outgoing?.at(-1)?.transform).toBe(to);
+    }
     // Pieces: six blinds grow from nothing to the whole slide.
     const blinds = transitionPlan(info('blinds', 'horz')).incoming ?? [];
     const strips = (p: number) =>
@@ -1563,13 +1656,14 @@ describe('slide show playback', () => {
         -1,
       )?.transform,
     ).toBe('translate(0%, 0%) rotate(0deg) scale(1.5, 1.5)');
-    // Wipe up inside the shape box (x 0.4..0.5, y 0.4..0.5): nothing first, the whole box last.
+    // The wipe that starts from the top edge, `wipe(up)`, inside the shape box (x 0.4..0.5,
+    // y 0.4..0.5): nothing first, the whole box last.
     const wipe = playFrames(
       anim('entr', [show, { ...t, kind: 'filter', filter: 'wipe(up)', entering: true }]),
       W,
       H,
     )!;
-    expect(wipe[0]?.clipPath).toBe(rectsPolygon([[0.4, 0.5, 0.5, 0.5]]));
+    expect(wipe[0]?.clipPath).toBe(rectsPolygon([[0.4, 0.4, 0.5, 0.4]]));
     expect(wipe.at(-1)?.clipPath).toBe(rectsPolygon([[0.4, 0.4, 0.5, 0.5]]));
     // Every filter keeps one polygon shape from frame to frame.
     for (const f of [
@@ -1577,6 +1671,11 @@ describe('slide show playback', () => {
       'checkerboard(down)',
       'barn(inVertical)',
       'box(out)',
+      'circle(in)',
+      'diamond(out)',
+      'plus(in)',
+      'wedge',
+      'wheel(4)',
       'strips(upLeft)',
       'randombar(horizontal)',
       'dissolve',
@@ -1589,6 +1688,53 @@ describe('slide show playback', () => {
       )!;
       expect(new Set(fr.map((x) => String(x.clipPath).split(',').length)).size, f).toBe(1);
     }
+    // What a filter has brought in at a quarter of the way, by its area and whether the middle of
+    // the top edge, the left edge, the centre and the top left corner are in, as measured in the
+    // frames of an exported show.
+    const inside = (filter: string, x: number, y: number) =>
+      filterShape(filter, 0.25).filter((poly) =>
+        poly.reduce((odd, [x1, y1], i) => {
+          const [x0, y0] = poly.at(i - 1) ?? [0, 0];
+          return y1 > y !== y0 > y && x < ((x0 - x1) * (y - y1)) / (y0 - y1) + x1 ? !odd : odd;
+        }, false),
+      ).length %
+        2 ===
+      1;
+    const spots: [string, boolean, boolean, boolean, boolean][] = [
+      ['wipe(up)', true, false, false, true],
+      ['wipe(down)', false, false, false, false],
+      ['wipe(left)', false, true, false, true],
+      ['wipe(right)', false, false, false, false],
+      ['box(in)', true, true, false, true],
+      ['box(out)', false, false, true, false],
+      ['circle(in)', false, false, false, true],
+      ['circle(out)', false, false, true, false],
+      ['diamond(in)', false, false, false, true],
+      ['plus(in)', false, false, false, true],
+      ['plus(out)', true, true, true, false],
+      ['strips(downRight)', false, false, false, true],
+      ['strips(upLeft)', false, false, false, false],
+      ['barn(inVertical)', false, true, false, true],
+      ['barn(outVertical)', true, false, true, false],
+      ['wedge', true, false, false, false],
+    ];
+    for (const [f, top, left, centre, corner] of spots) {
+      expect(
+        [
+          inside(f, 0.49, 0.02),
+          inside(f, 0.02, 0.49),
+          inside(f, 0.49, 0.495),
+          inside(f, 0.02, 0.05),
+        ],
+        f,
+      ).toEqual([top, left, centre, corner]);
+    }
+    // An exit takes away the same part: the rest of the box stays.
+    const gone = filterClip('wipe(left)', 0.25, [0, 0, 1, 1], false);
+    expect(gone).toBe(
+      'polygon(evenodd, 0% 0%, 100% 0%, 100% 100%, 0% 100%, 0% 0%, ' +
+        '0% 0%, 25% 0%, 25% 100%, 0% 100%, 0% 0%, 0% 0%)',
+    );
     // No behaviours: the old frames.
     expect(playFrames({ ...anim('entr', []), play: undefined }, W, H)).toBeNull();
   });

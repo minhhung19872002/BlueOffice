@@ -88,7 +88,7 @@ fn para_has_block_marks(p: &bo_model::Paragraph) -> bool {
 }
 
 /// Some paragraph of `blocks` (table cells included) holds a block-level control mark.
-fn has_block_marks(blocks: &[Block]) -> bool {
+pub(crate) fn has_block_marks(blocks: &[Block]) -> bool {
     blocks.iter().any(|b| match b {
         Block::Paragraph(p) => para_has_block_marks(p),
         Block::Table(t) => t
@@ -117,7 +117,10 @@ impl Session {
         let mut out = Vec::new();
         // Most documents have none: a scan of the runs (no copies) answers that, so
         // typing does not flatten every paragraph after each key.
-        if !self.doc.sections.iter().any(|s| has_block_marks(&s.blocks)) {
+        if self.no_marks_at.get() == Some(self.version)
+            || !self.doc.sections.iter().any(|s| has_block_marks(&s.blocks))
+        {
+            self.no_marks_at.set(Some(self.version));
             return out;
         }
         let mut open: Vec<(ContentControl, usize, usize)> = Vec::new();

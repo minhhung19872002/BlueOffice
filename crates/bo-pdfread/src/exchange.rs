@@ -15,7 +15,7 @@ use std::fmt::Write as _;
 
 // Replies and review states of exchanged comments (round 31).
 #[path = "exchange31.rs"]
-mod replies31;
+pub(crate) mod replies31;
 
 /// Subtypes exchanged (popups, links and widgets stay in the document).
 const EXCHANGED: [&str; 15] = [

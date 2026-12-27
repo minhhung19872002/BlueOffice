@@ -472,7 +472,7 @@ impl crate::Engine {
     }
 
     /// Theme accents of the open document (chart colours).
-    fn doc_accents(&self) -> [u32; 6] {
+    pub(crate) fn doc_accents(&self) -> [u32; 6] {
         let theme = self.session.as_ref().and_then(|s| doc_theme(s.doc()));
         sc::accents_of(Some(&theme.unwrap_or_else(default_theme)))
     }

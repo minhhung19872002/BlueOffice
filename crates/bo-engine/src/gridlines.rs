@@ -44,15 +44,16 @@ impl Engine {
         out
     }
 
-    /// The border or gridline of page `index` nearest to a point, within `reach` points.
+    /// The border or gridline of page `index` nearest to a point, within `reach` points, and the
+    /// pen that draws it (`None`: a gridline).
     pub(crate) fn line_near(
         &self,
         index: usize,
         (x, y): (f32, f32),
         reach: f32,
-    ) -> Option<crate::nav::SelRect> {
+    ) -> Option<(crate::nav::SelRect, Option<bo_edit::BorderPen>)> {
         let page = self.layout()?.pages.get(index)?;
-        let mut best: Option<(f32, crate::nav::SelRect)> = None;
+        let mut best: Option<(f32, crate::nav::SelRect, &PageItem)> = None;
         for it in &page.items {
             let PageItem::Rule { x1, y1, x2, y2, .. } = it else {
                 continue;
@@ -63,7 +64,7 @@ impl Engine {
                 .max(x - r)
                 .max(0.0)
                 .hypot((t - y).max(y - b).max(0.0));
-            if away <= reach && best.as_ref().is_none_or(|(d, _)| away < *d) {
+            if away <= reach && best.as_ref().is_none_or(|b| away < b.0) {
                 best = Some((
                     away,
                     crate::nav::SelRect {
@@ -73,10 +74,28 @@ impl Engine {
                         w: r - l,
                         h: b - t,
                     },
+                    it,
                 ));
             }
         }
-        best.map(|b| b.1)
+        let (_, rect, it) = best?;
+        let pen = match it {
+            PageItem::Rule {
+                width,
+                color,
+                style,
+                ..
+            } if style != bo_layout::GRID_STYLE => Some(bo_edit::BorderPen {
+                style: style.clone(),
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                size: (width * 8.0).round() as u32,
+                color: Some(color.to_hex()).filter(|c| c != "000000"),
+                shadow: false,
+                frame: false,
+            }),
+            _ => None,
+        };
+        Some((rect, pen))
     }
 
     /// Gridline segments (x1, y1, x2, y2 in points) of page `index`, without those that lie

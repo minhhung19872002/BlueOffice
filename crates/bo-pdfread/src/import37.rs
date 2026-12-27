@@ -185,7 +185,7 @@ impl PdfDocument {
     }
 
     /// Lay a page of `src` over (or under) a page as a layer; one undo step. Comments and
-    /// fields of that page do not come with it.
+    /// fields of that page come with it as they look, not to be edited any more.
     ///
     /// # Errors
     /// There is no such page or layer, or `src` cannot be read.
@@ -198,6 +198,7 @@ impl PdfDocument {
         let copy = how.to == LayerTo::Copy;
         let listed = src.layer_groups();
         let hidden = src.hidden.clone();
+        src.flatten_pages(&[how.from])?;
         if !copy && !listed.is_empty() {
             // What its own layers hide does not come with it.
             src.flatten_layers()?;

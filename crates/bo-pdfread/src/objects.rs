@@ -78,6 +78,51 @@ pub struct PageObject {
     pub(crate) rec: Recorded,
 }
 
+/// The standard face nearest to `font`: its family (serif, sans, monospaced) with bold (+1)
+/// and italic (+2) from its name and descriptor.
+pub(crate) fn face_of_font(doc: &crate::store::Document, font: &Dictionary) -> usize {
+    let base = font
+        .get(b"BaseFont")
+        .ok()
+        .and_then(|b| b.as_name().ok())
+        .map(|b| String::from_utf8_lossy(b).into_owned())
+        .unwrap_or_default();
+    // The descriptor tells bold and italic when the name does not (§9.8.2): ForceBold or
+    // a weight ≥ 600 or a thick stem, and the Italic flag.
+    let desc = font
+        .get(b"DescendantFonts")
+        .ok()
+        .and_then(|d| resolve(doc, d).as_array().ok())
+        .and_then(|a| a.first())
+        .and_then(|d| resolve(doc, d).as_dict().ok())
+        .unwrap_or(font)
+        .get(b"FontDescriptor")
+        .ok()
+        .and_then(|d| resolve(doc, d).as_dict().ok());
+    let num = |k: &[u8]| {
+        desc.and_then(|d| d.get(k).ok())
+            .and_then(|o| resolve(doc, o).as_float().ok())
+            .unwrap_or(0.0)
+    };
+    let flags = num(b"Flags") as i64;
+    // The stem of a slanted face is measured across the slant: Times New Roman Italic has 122.
+    let lower = base.to_ascii_lowercase();
+    let named = [
+        "italic", "oblique", "regular", "roman-", "light", "book", "medium",
+    ]
+    .iter()
+    .any(|w| lower.contains(w));
+    let bold =
+        flags & (1 << 18) != 0 || num(b"FontWeight") >= 600.0 || !named && num(b"StemV") >= 120.0;
+    let italic = flags & (1 << 6) != 0 || num(b"ItalicAngle").abs() > 1.0;
+    let mut face = crate::fallback::face_for(&base);
+    if flags & 1 != 0 {
+        face = crate::fallback::MONO + face % 4;
+    }
+    let (base_face, b0, i0) = ((face / 4) * 4, face & 1, face & 2);
+    base_face + (b0 | usize::from(bold)) + (i0 | (2 * usize::from(italic)))
+}
+
 /// Text runs of one font, size and colour that follow each other on one baseline (a line or
 /// a part of one): what Edit Text edits as a unit.
 #[derive(Debug, Clone, PartialEq)]
@@ -1022,38 +1067,7 @@ impl PdfDocument {
         else {
             return crate::fallback::SANS;
         };
-        let base = font
-            .get(b"BaseFont")
-            .ok()
-            .and_then(|b| b.as_name().ok())
-            .map(|b| String::from_utf8_lossy(b).into_owned())
-            .unwrap_or_default();
-        // The descriptor tells bold and italic when the name does not (§9.8.2): ForceBold or
-        // a weight ≥ 600 or a thick stem, and the Italic flag.
-        let desc = font
-            .get(b"DescendantFonts")
-            .ok()
-            .and_then(|d| resolve(doc, d).as_array().ok())
-            .and_then(|a| a.first())
-            .and_then(|d| resolve(doc, d).as_dict().ok())
-            .unwrap_or(font)
-            .get(b"FontDescriptor")
-            .ok()
-            .and_then(|d| resolve(doc, d).as_dict().ok());
-        let num = |k: &[u8]| {
-            desc.and_then(|d| d.get(k).ok())
-                .and_then(|o| resolve(doc, o).as_float().ok())
-                .unwrap_or(0.0)
-        };
-        let flags = num(b"Flags") as i64;
-        let bold = flags & (1 << 18) != 0 || num(b"FontWeight") >= 600.0 || num(b"StemV") >= 120.0;
-        let italic = flags & (1 << 6) != 0 || num(b"ItalicAngle").abs() > 1.0;
-        let mut face = crate::fallback::face_for(&base);
-        if flags & 1 != 0 {
-            face = crate::fallback::MONO + face % 4;
-        }
-        let (base_face, b0, i0) = ((face / 4) * 4, face & 1, face & 2);
-        base_face + (b0 | usize::from(bold)) + (i0 | (2 * usize::from(italic)))
+        face_of_font(doc, font)
     }
 
     /// Add `id` to page `index`'s resources under `category` (`Font`, `XObject`) with a new

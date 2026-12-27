@@ -80,6 +80,8 @@ pub(crate) struct Font {
     pub ascent: f32,
     pub descent: f32,
     pub type3: Option<Type3>,
+    /// Its family, bold and italic, for text taken out of the page.
+    pub look: (Arc<str>, bool, bool),
     gid_cache: RefCell<HashMap<u32, Option<GlyphRef>>>,
     outlines: RefCell<HashMap<u16, Option<Arc<Vec<PathSeg>>>>>,
     named_outlines: RefCell<HashMap<String, Option<Arc<Vec<PathSeg>>>>>,
@@ -325,6 +327,11 @@ impl Font {
             ascent: 800.0,
             descent: -200.0,
             type3: None,
+            look: {
+                let face = crate::objects::face_of_font(doc, dict);
+                let family = crate::paragraph::family_of(Some(dict)).into();
+                (family, face & 1 != 0, face & 2 != 0)
+            },
             gid_cache: RefCell::new(HashMap::new()),
             outlines: RefCell::new(HashMap::new()),
             named_outlines: RefCell::new(HashMap::new()),

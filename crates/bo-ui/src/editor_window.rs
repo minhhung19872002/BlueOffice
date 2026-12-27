@@ -577,6 +577,8 @@ pub struct EditorWindow {
     pub(crate) org9_last: std::collections::BTreeMap<&'static str, crate::editor_dlg8b::Vals>,
     /// The open page design dialog came from Update: replace that kind on OK.
     pub(crate) org9_update: Option<&'static str>,
+    /// The clipboard has a picture, or text; both until the host says so.
+    pub(crate) clipboard40: (bool, bool),
     /// The clipboard picture asked for is for Insert › From Clipboard.
     pub(crate) clip_insert9: bool,
     /// Files of Combine Files (`editor_combine9`).
@@ -704,6 +706,7 @@ impl EditorWindow {
             org9_last: std::collections::BTreeMap::new(),
             org9_update: None,
             clip_insert9: false,
+            clipboard40: (true, true),
             combine9: Vec::new(),
             comb9: None,
             comb9_opts: crate::editor_combine9::CombineOpts::default(),
@@ -1321,6 +1324,21 @@ impl EditorWindow {
 
     /// Undo (`back`) or redo the last edit of the active document.
     pub fn undo(&mut self, back: bool) {
+        // The buttons too take the typing back letter by letter while a paragraph is open.
+        if self.edit.typing_steps(back) {
+            let mods = crate::Mods {
+                ctrl: true,
+                ..crate::Mods::default()
+            };
+            let key = Key::Letter(if back { 'z' } else { 'y' });
+            if self
+                .r
+                .view_mut()
+                .is_some_and(|v| self.edit.key(v, key, mods))
+            {
+                return;
+            }
+        }
         self.edit.reset(self.r.view_mut());
         let Some(v) = self.r.view_mut() else { return };
         let done = if back {
@@ -1878,10 +1896,6 @@ impl EditorWindow {
             return;
         }
         let stem = self.doc_name();
-        if purpose == "slides" {
-            self.slides_rendered(pngs);
-            return;
-        }
         if purpose == "jpeg" {
             self.jpeg_rendered(&pngs);
             return;
@@ -2140,8 +2154,14 @@ impl EditorWindow {
             .view()
             .map_or((false, false), |v| (v.doc().can_undo(), v.doc().can_redo()));
         let doc = self.r.showing_doc();
-        self.r.enabled_override.insert("edit.undo", doc && can_undo);
-        self.r.enabled_override.insert("edit.redo", doc && can_redo);
+        self.r.enabled_override.insert(
+            "edit.undo",
+            doc && (can_undo || self.edit.typing_steps(true)),
+        );
+        self.r.enabled_override.insert(
+            "edit.redo",
+            doc && (can_redo || self.edit.typing_steps(false)),
+        );
         self.r.on.clear();
         if let Some(t) = self.tool {
             self.r.on.insert(match t {
@@ -2177,7 +2197,7 @@ impl EditorWindow {
         for (id, on) in [
             // What makes or opens a document needs none (round 38, as in the reference).
             ("conv.create", true),
-            ("conv.clipboard", true),
+            ("conv.clipboard", self.clipboard40.0 || self.clipboard40.1),
             ("conv.portfolio", true),
             ("conv.combine", true),
             ("conv.blank", true),

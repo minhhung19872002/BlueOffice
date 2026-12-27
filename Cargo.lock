@@ -929,6 +929,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "bo-pdfconv"
+version = "0.1.0"
+dependencies = [
+ "bo-opc",
+ "bo-pdfread",
+ "bo-pptx",
+ "bo-raster",
+ "bo-render",
+ "bo-text",
+ "lopdf",
+ "tiny-skia",
+ "zip",
+]
+
+[[package]]
 name = "bo-pdfread"
 version = "0.1.0"
 dependencies = [
@@ -1138,6 +1153,7 @@ dependencies = [
  "bo-ocr",
  "bo-opc",
  "bo-pdf",
+ "bo-pdfconv",
  "bo-pdfread",
  "bo-pptx",
  "bo-raster",

@@ -232,6 +232,8 @@ fn content(c: u16, low: Option<u16>) -> Option<RunContent> {
         0x09 => RunContent::Tab,
         0x0B => RunContent::LineBreak,
         0x0C => RunContent::PageBreak,
+        // §17.3.3.1 br of the type column
+        0x0E => RunContent::ColumnBreak,
         // non-breaking hyphen
         0x1E => RunContent::Text("\u{2011}".into()),
         // optional hyphen (§17.3.3.29 softHyphen)
@@ -246,4 +248,17 @@ fn content(c: u16, low: Option<u16>) -> Option<RunContent> {
             RunContent::Text(String::from_utf16_lossy(&units[..n]))
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn breaks_are_told_apart() {
+        assert!(matches!(content(0x0B, None), Some(RunContent::LineBreak)));
+        assert!(matches!(content(0x0C, None), Some(RunContent::PageBreak)));
+        assert!(matches!(content(0x0E, None), Some(RunContent::ColumnBreak)));
+        assert!(content(0x01, None).is_none());
+    }
 }

@@ -7,12 +7,16 @@ use bo_pptx::build::ShapeSpec;
 
 /// ECMA-376 Part 1, §19.3.1.48 `timing` with the shapes as [`bo_pptx::build::SlideSpec::timing`]
 /// has them; `places`: each shape of the file with its index in the slide.
-pub(super) fn timing(t: &PptTiming, places: &[(&PptShape, usize)]) -> Option<XmlElement> {
+pub(super) fn timing(
+    t: &PptTiming,
+    places: &[(&PptShape, usize)],
+    shapes: &[ShapeSpec],
+) -> Option<XmlElement> {
     let mut out = XmlElement::new("p:timing");
     let mut nodes = XmlElement::new("p:tnLst");
     nodes
         .children
-        .push(XmlNode::Element(element(&t.root, places)?));
+        .push(XmlNode::Element(element(&t.root, places, shapes)?));
     out.children.push(XmlNode::Element(nodes));
     // §19.5.14 bldLst: each shape and group of effects once.
     let mut seen = Vec::new();
@@ -25,7 +29,7 @@ pub(super) fn timing(t: &PptTiming, places: &[(&PptShape, usize)]) -> Option<Xml
             seen.push(key);
             new
         })
-        .filter_map(|b| Some(XmlNode::Element(element(b, places)?)))
+        .filter_map(|b| Some(XmlNode::Element(element(b, places, shapes)?)))
         .collect();
     if !builds.is_empty() {
         let mut list = XmlElement::new("p:bldLst");
@@ -51,7 +55,12 @@ pub(super) fn newer(
 }
 
 fn own_ids(e: &mut XmlElement, places: &[(&PptShape, usize)], shapes: &[ShapeSpec], gone: bool) {
-    let gone = gone || matches!(e.name.as_str(), "p:audio" | "p:video" | "p:cmd");
+    let gone = gone
+        || (matches!(e.name.as_str(), "p:audio" | "p:video" | "p:cmd")
+            && !target(e).is_some_and(|id| {
+                let own = |(s, _): &&(&PptShape, usize)| s.id & 0x3FF == id;
+                places.iter().find(own).is_some_and(|p| plays(p.1, shapes))
+            }));
     let part = e.name == "p:bldGraphic"
         || (e.children.iter()).any(|c| matches!(c, XmlNode::Element(c) if c.name == "p:graphicEl"));
     if let Some((_, v)) = e.attrs.iter_mut().find(|(k, _)| k == "spid") {
@@ -79,10 +88,38 @@ fn own_ids(e: &mut XmlElement, places: &[(&PptShape, usize)], shapes: &[ShapeSpe
     }
 }
 
-fn element(e: &PptTimeElement, places: &[(&PptShape, usize)]) -> Option<XmlElement> {
-    // The clips of a `.ppt` are not read, so nothing can play them.
+/// The shape is a clip whose data were read.
+fn plays(place: usize, shapes: &[ShapeSpec]) -> bool {
+    shapes.get(place).is_some_and(|s| s.media.is_some())
+}
+
+/// The shape a node acts on.
+fn target(e: &XmlElement) -> Option<u32> {
+    e.attr("spid").and_then(|v| v.parse().ok()).or_else(|| {
+        e.children.iter().find_map(|c| match c {
+            XmlNode::Element(c) => target(c),
+            XmlNode::Text(_) => None,
+        })
+    })
+}
+
+fn clip(e: &PptTimeElement) -> Option<u32> {
+    let own = e.get("spid").and_then(|v| v.parse().ok());
+    own.or_else(|| e.children.iter().find_map(clip))
+}
+
+fn element(
+    e: &PptTimeElement,
+    places: &[(&PptShape, usize)],
+    shapes: &[ShapeSpec],
+) -> Option<XmlElement> {
+    // A clip that is a picture now cannot be played.
     if matches!(e.name, "audio" | "video" | "cmd") {
-        return None;
+        let id = clip(e)?;
+        let (_, k) = places.iter().find(|(s, _)| s.id == id)?;
+        if !plays(*k, shapes) {
+            return None;
+        }
     }
     let prefix = if matches!(e.name, "srgbClr" | "schemeClr") {
         "a"
@@ -114,7 +151,7 @@ fn element(e: &PptTimeElement, places: &[(&PptShape, usize)]) -> Option<XmlEleme
             continue;
         }
         // A list without the node, a node without its list.
-        match element(c, places) {
+        match element(c, places, shapes) {
             Some(x) => out.children.push(XmlNode::Element(x)),
             None if e.name.ends_with("Lst") => {}
             None if c.name == "subTnLst" => {}
@@ -162,4 +199,49 @@ fn range(r: &PptTimeElement, s: &PptShape) -> XmlElement {
     out.attrs.push(("st".into(), a.to_string()));
     out.attrs.push(("end".into(), b.to_string()));
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bo_pptx::build::MediaSpec;
+
+    /// What plays a clip stays when the clip was read and goes when it is only a picture.
+    #[test]
+    fn a_clip_that_was_read_is_played() {
+        let of = |id: u32| PptShape {
+            id,
+            ..PptShape::default()
+        };
+        let (sound, film) = (of(2079), of(2080));
+        let places = [(&sound, 0), (&film, 1)];
+        let shapes = [
+            ShapeSpec {
+                media: Some(MediaSpec::default()),
+                ..ShapeSpec::default()
+            },
+            ShapeSpec::default(),
+        ];
+        let node = |name, attrs, children| PptTimeElement {
+            name,
+            attrs,
+            children,
+        };
+        let call = |id: &str| {
+            let to = node("spTgt", vec![("spid", id.to_owned())], vec![]);
+            node("cmd", vec![("cmd", "playFrom(0.0)".to_owned())], vec![to])
+        };
+        let list = node("childTnLst", vec![], vec![call("2079"), call("2080")]);
+        let out = element(&list, &places, &shapes).expect("a list");
+        assert_eq!(out.children.len(), 1);
+        assert!(bo_drawingml::dom::canonical(&out).contains(r#"spid="s0""#));
+
+        let xml = r#"<p:timing><p:cmd><p:spTgt spid="31"/></p:cmd><p:cmd><p:spTgt spid="32"/></p:cmd></p:timing>"#;
+        let out = newer(xml, &places, &shapes).expect("a timing");
+        let xml = bo_drawingml::dom::canonical(&out);
+        assert!(
+            xml.contains(r#"spid="s0""#) && xml.contains(r#"spid="""#),
+            "{xml}"
+        );
+    }
 }

@@ -263,6 +263,15 @@ pub fn read_xlsx_with_limits(bytes: &[u8], limits: &Limits) -> Result<Workbook> 
     // Built-in names that belong to a sheet (§18.2.6 + Part 1 §18.2.5 reserved names).
     let names = std::mem::take(&mut wb.defined_names);
     for dn in names {
+        // The range of the sheet's filter: written again from the filter.
+        let filter = dn.local_sheet.and_then(|i| wb.sheets.get(i as usize));
+        if dn.name == crate::autofilter::FILTER_DATABASE
+            && dn.hidden
+            && dn.attrs.is_empty()
+            && filter.is_some_and(|s| s.auto_filter.is_some())
+        {
+            continue;
+        }
         let sheet = dn
             .local_sheet
             .and_then(|i| wb.sheets.get_mut(i as usize))

@@ -1989,6 +1989,8 @@ export interface DocChartInfo {
   legend: Exclude<SlideLegend, 'none'> | null;
   data: SlideChartData;
   embedded: boolean;
+  /** Its workbook cannot be changed (encrypted, another format): the data is read only. */
+  locked?: boolean;
   /** Frame size in points. */
   width: number;
   height: number;
@@ -4004,6 +4006,8 @@ export interface SlideChartInfo {
   legend: Exclude<SlideLegend, 'none'> | null;
   data: SlideChartData;
   embedded: boolean;
+  /** Its workbook cannot be changed (encrypted, another format): the data is read only. */
+  locked?: boolean;
   /** The chart's elements and their options (`null` for chartex charts; CORE-CHART-005). */
   elements?: import('./chartElements').ChartElementsInfo | null;
 }
@@ -4774,6 +4778,21 @@ export interface HostFileLink {
   token?: string;
 }
 
+/** What {@link ShellIntegration.listFolder} answers. */
+export interface FolderContents {
+  path: string;
+  /** The folder it lies in; null at the top. */
+  up: string | null;
+  folders: { name: string; path: string }[];
+  files: { name: string; path: string; modified: number | null }[];
+}
+
+/** What {@link ShellIntegration.fileTimes} answers. */
+export interface FileTimes {
+  modified: number | null;
+  created: number | null;
+}
+
 /** How a {@link ShellIntegration.shareFile} ended. */
 export type ShareOutcome = 'shared' | 'cancelled' | 'unsupported';
 
@@ -4791,6 +4810,10 @@ export interface ShellIntegration {
   addRecentFile(file: RecentFile): Promise<void>;
   /** Shows a file in the file manager (desktop). */
   revealFile?(path: string): Promise<void>;
+  /** When the file was made and last written (ms since 1970), as the file system says. */
+  fileTimes?(path: string): Promise<FileTimes>;
+  /** Folders and files in a folder (desktop); `''`: the user's documents. */
+  listFolder?(path: string, extensions: readonly string[]): Promise<FolderContents>;
   /** Register a handler for local files opened by the OS (file association, second instance). */
   onOpenRequest(handler: (file: OpenedFile) => void): () => void;
   /** Register a handler for host-file deep links (desktop only; web: never fires). */

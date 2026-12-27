@@ -105,11 +105,13 @@ export function decideActiveTab<T extends TabLike>(
   const occasions = { ...tracker.occasions };
   for (const t of tabs)
     if (t.context && t.occasion !== undefined) occasions[t.context] = t.occasion;
-  const appeared = present.find(
+  const news = present.filter(
     (c) =>
       (!tracker.present.includes(c) && autoActivate.includes(c)) ||
       (occasions[c] ?? 0) > (tracker.occasions?.[c] ?? 0),
   );
+  // An equation comes with the shape that holds it: its own tab is the one to work with.
+  const appeared = news.includes('equation') ? 'equation' : news[0];
   let value: string | undefined;
   let activated = false;
   const asked = requested === undefined ? undefined : tabs.find((t) => t.id === requested);

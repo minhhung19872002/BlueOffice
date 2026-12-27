@@ -60,6 +60,15 @@ export function volumeAt(t: number, p: PlaybackOptions, durationMs: number): num
   return (Math.max(0, Math.min(100, p.volume)) / 100) * fadeGain(t, p, durationMs);
 }
 
+/** `m:ss.t` of a time in ms. */
+export function formatClock(ms: number): string {
+  if (!Number.isFinite(ms) || ms < 0) return '0:00.0';
+  const tenths = Math.round(ms / 100);
+  const m = Math.floor(tenths / 600);
+  const s = (tenths % 600) / 10;
+  return `${m}:${s.toFixed(1).padStart(4, '0')}`;
+}
+
 /** Bookmarks passed when playback moved forward from `from` to `to` (ms): `from < time <= to`. */
 export function crossedBookmarks(
   from: number,

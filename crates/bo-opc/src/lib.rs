@@ -13,6 +13,7 @@
 pub mod chart_style;
 mod content_types;
 pub mod custom;
+mod embedded_book;
 pub mod flat;
 pub mod links;
 pub mod namespaces;
@@ -22,6 +23,7 @@ pub mod signatures;
 pub mod xml;
 
 pub use content_types::ContentTypes;
+pub use embedded_book::{embedded_book, EmbeddedBook};
 pub use package::{Limits, Package, Part};
 pub use rels::{
     parse as parse_relationships, rels_part_name, resolve_target, to_xml as relationships_to_xml,

@@ -18,7 +18,10 @@
 
 use crate::edit::EditResult;
 use crate::slide_edit::chart::{self as sc, ChartData};
-use crate::slide_edit::{chart_book::edited_plain, chart_source::kept};
+use crate::slide_edit::{
+    chart_book::{edited_book, keeps, locked, LOCKED},
+    chart_source::kept,
+};
 use crate::{EngineError, Result};
 pub(crate) use bo_drawingml::theme::plain_theme as default_theme;
 use bo_model::chart_part;
@@ -149,6 +152,9 @@ pub struct DocChart {
     pub data: ChartData,
     /// The chart part has an embedded workbook.
     pub embedded: bool,
+    /// Its workbook cannot be changed without losing what is in it (encrypted, another format):
+    /// the data is shown but not edited.
+    pub locked: bool,
     /// Frame width in points.
     pub width: f64,
     /// Frame height in points.
@@ -358,7 +364,7 @@ fn new_part(doc: &bo_model::Document, ex: bool, taken: &[String]) -> String {
     let mut n = 1;
     loop {
         let name = chart_part::chart_name(n, ex);
-        if !used(&name) && !used(&chart_part::workbook_of(&name)) {
+        if !used(&name) && !chart_part::workbook_parts(&name).iter().any(|n| used(n)) {
             return name;
         }
         n += 1;
@@ -394,8 +400,7 @@ fn file_workbook(doc: &bo_model::Document, part: &str) -> bool {
         })
 }
 
-/// The embedded workbook of chart part `part`, from an edit or from the source package. One with
-/// macros or a binary one is none: a chart written here has an `.xlsx` beside it.
+/// The embedded workbook of chart part `part`, from an edit or from the source package.
 fn workbook(doc: &bo_model::Document, part: &str) -> Option<Vec<u8>> {
     if let Some(b) = doc.media.get(&chart_part::workbook_of(part)) {
         return Some(b.to_vec());
@@ -407,10 +412,6 @@ fn workbook(doc: &bo_model::Document, part: &str) -> Option<Vec<u8>> {
         r.rel_type == bo_model::ole::REL_PACKAGE && r.mode == bo_opc::TargetMode::Internal
     })?;
     let name = bo_opc::resolve_target(part, &rel.target);
-    let types = pkg.content_types().ok()?;
-    if types.get(&name) != Some(sc::CT_XLSX) {
-        return None;
-    }
     pkg.part(&name).map(|p| p.data.clone())
 }
 
@@ -442,6 +443,7 @@ impl crate::Engine {
             legend: c.legend.clone(),
             data: sc::data_of(&c),
             embedded,
+            locked: embedded && workbook(doc, &img.media).is_some_and(|b| locked(&b)),
             width: img.width.0 as f64 / EMU_PT,
             height: img.height.0 as f64 / EMU_PT,
             wrap: wrap_of(&img).to_owned(),
@@ -569,13 +571,25 @@ impl crate::Engine {
                 let (c, d, order) =
                     sc::edit_chart(c, &spec, &accents).map_err(|e| e.to_string())?;
                 // Its workbook stays, with the cells that changed typed into it.
-                let book = workbook(s.doc(), &img.media).and_then(|b| {
-                    let same = spec.data.is_none().then(|| kept(&old, &c, &order));
-                    match same.flatten() {
-                        Some(k) => Some((b, k)),
-                        None => edited_plain(&b, (&old, &c), &d, &order, spec.from.as_ref()),
+                let book = match workbook(s.doc(), &img.media) {
+                    None => None,
+                    Some(b) => {
+                        let same = spec.data.is_none().then(|| kept(&old, &c, &order));
+                        match same.flatten() {
+                            Some(k) => Some((b, k)),
+                            None => {
+                                match edited_book(&b, (&old, &c), &d, &order, spec.from.as_ref()) {
+                                    // One that cannot be changed is never lost for a new one.
+                                    None if keeps(&b) && spec.data.is_some() => {
+                                        return Err(LOCKED.into())
+                                    }
+                                    None if keeps(&b) => Some((b, c.clone())),
+                                    done => done,
+                                }
+                            }
+                        }
                     }
-                });
+                };
                 // A file's chart part stays as read: the edit gets new parts beside it. A change
                 // between the classic (c:) and chartex (cx:) families needs a part of the other
                 // kind too (§21.2.2.29 chartSpace / [MS-ODRAWXML] 2.24 cx:chartSpace).

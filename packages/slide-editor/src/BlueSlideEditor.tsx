@@ -28,6 +28,7 @@ import {
   SymbolPanel,
   IconPanel,
   insertSlideIcons,
+  notePrinted,
   PrintPanel,
   filePlace,
   clipboardHistory,
@@ -2491,7 +2492,8 @@ function SlideEditorInner({
   );
   const loadSmartArtPreviews = useCallback<SmartArtPreviewLoader>(
     async (colors, style, one) =>
-      (await ctrl.run({ cmd: 'smartArtPreviews', colors, style, ...one }))?.smartartPreviews ?? [],
+      (await ctrl.query({ cmd: 'smartArtPreviews', colors, style, ...one }))?.smartartPreviews ??
+      [],
     [ctrl],
   );
   const pickSmartArtPicture = useMemo(() => smartArtPicturePicker(platform.files), [platform]);
@@ -2510,8 +2512,11 @@ function SlideEditorInner({
   // Callbacks read the latest result from the controller: new engine results do not make
   // new callbacks (and a new command registry) on each keystroke (RESULTS.md step 4).
   const openSmartArt = useCallback(() => {
-    const s = ctrl.last?.smartart;
-    if (s) setSmartArtDialog({ mode: 'edit', initial: s });
+    // With the answer to the last change: the dialog must not start from the one before it.
+    void ctrl.idle().then(() => {
+      const s = ctrl.last?.smartart;
+      if (s) setSmartArtDialog({ mode: 'edit', initial: s });
+    });
   }, [ctrl]);
   const newDiagram = useCallback(
     (): SmartArtDraft => ({
@@ -2559,7 +2564,7 @@ function SlideEditorInner({
         const layout = patch.layout ?? s.layout;
         latestPreview(
           ctrl
-            .run({
+            .query({
               cmd: 'smartArtPreviews',
               layout,
               items: s.items,
@@ -3264,6 +3269,10 @@ function SlideEditorInner({
     const printAll = async () => {
       await ctrl.idle();
       await platform.print.printPdf(await engine.exportPdf(), base());
+      notePrinted({
+        save: async (props) =>
+          (await ctrl.run({ cmd: 'setDocProperties', props }))?.docProperties ?? null,
+      });
     };
     reg.register({
       id: 'file.exportPdf',
@@ -4205,7 +4214,11 @@ function SlideEditorInner({
         if (q) setEquationBox(own ?? { ...q, id: null, items: [] });
       },
     });
-    registerEquationCommands(reg, ctrl, { latex: setMathLatex, after: focusMath });
+    registerEquationCommands(reg, (cmd) => ctrl.run(cmd), {
+      latex: setMathLatex,
+      inText: () => !!ctrl.last?.math?.text,
+      after: focusMath,
+    });
     reg.register({
       id: 'equation.edit',
       isEnabled: (s) => deck(s) && !!s.isEquation,
@@ -4752,6 +4765,8 @@ function SlideEditorInner({
     fail,
     fileName,
     saveDeck,
+    mayLeave,
+    closeDeck,
     templateFile,
     t,
     platform,
@@ -5084,6 +5099,17 @@ function SlideEditorInner({
     startedBlank.current = true;
     exec('file.new');
   }, [startBlank, exec]);
+  /** File › New: an empty presentation in one of the themes. */
+  const startFromTheme = async (theme: string, name: string) => {
+    if (!(await mayLeave())) return;
+    await ctrl.idle();
+    await engine.init();
+    const made = await engine.slideCommand({ cmd: 'newDeck', lang: uiLang, theme });
+    if (!made.file) throw new Error(made.error ?? 'newDeck');
+    await load(fromBase64(made.file), `${name}.pptx`);
+    Object.assign(saveTarget, { untitled: true });
+    setNewDeck(true);
+  };
   // The File screen (CORE-UI-002).
   const closeBackstage = useCallback(() => setBackstage(false), []);
   const place = useMemo(
@@ -5604,6 +5630,7 @@ function SlideEditorInner({
     edit,
     run,
     startEdit,
+    enterEquation,
     typeIntoEmpty,
     goTo,
     moveShow,
@@ -6705,6 +6732,7 @@ function SlideEditorInner({
         odf={organizationOdf(platform.policy, 'slide')}
         onSaveAs={(ext) => void saveAsTypeChosen(ext)}
         place={place}
+        onTemplate={(id, name) => void startFromTheme(id, name).catch(fail)}
         initialPage={printOpen ? 'print' : undefined}
         printPage={
           engine.printPdf &&
@@ -6728,6 +6756,7 @@ function SlideEditorInner({
                 },
               }}
               service={platform.print}
+              onPrinted={() => notePrinted(docProperties)}
               title={fileName.replace(/\.pptx$/i, '') || t('slideEditor.untitled')}
               onClose={closeBackstage}
               fail={fail}
@@ -7168,6 +7197,9 @@ function SlideEditorInner({
                         labels={mediaLabels}
                         playing={playingMedia}
                         onPlay={setPlayingMedia}
+                        link={mediaTools.link}
+                        selected={selectedClip?.id ?? null}
+                        slide={main}
                       />
                     )}
                   </div>

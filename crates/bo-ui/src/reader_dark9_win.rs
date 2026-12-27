@@ -490,11 +490,12 @@ mod tests {
     }
 
     /// Text greys of disabled commands (exempt from WCAG 1.4.3), in the light skin.
-    const DISABLED: [Rgba; 4] = [
+    const DISABLED: [Rgba; 5] = [
         Rgba(175, 175, 176, 255),
         Rgba(0xC1, 0xC1, 0xC1, 255),
         Rgba(0x9a, 0x9a, 0x9a, 255),
         Rgba(160, 160, 162, 255),
+        Rgba(160, 160, 160, 255),
     ];
 
     fn skin_window(skin: usize, open: bool) -> ReaderWindow {

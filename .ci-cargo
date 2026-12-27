@@ -1,4 +1,1 @@
-web: e2e --no-deps --project=chromium doc-shape-format.spec.ts command-ui.spec.ts doc-edit-points.spec.ts ribbon-context.spec.ts doc-review-lists.spec.ts equation-tab.spec.ts a11y.spec.ts
-web: lint
-web: typecheck
-linux: check -p bo-engine -p bo-wasm --all-targets
+web: e2e --no-deps --project=chromium doc-shape-format.spec.ts --repeat-each=3

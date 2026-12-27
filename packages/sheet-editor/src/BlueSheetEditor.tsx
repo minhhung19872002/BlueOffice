@@ -10,6 +10,7 @@ import {
   type ObjectId,
 } from './shapes';
 import { LastCopy } from './lastCopy';
+import { takeCells, writeCells } from './cellClipboard';
 import {
   registerShapeFormat,
   shapeLabel,
@@ -3508,10 +3509,11 @@ function SheetEditorInner({
       setLastCut(cut);
       setCopyMark({ sheet, range: r, cut });
       clipboardHistory.push({ app: 'sheet', kind: 'cells', text });
-      await platform.clipboard.writeText(text);
-      setStatus(cut ? t('sheetEditor.cutDone') : t('sheetEditor.copied'));
+      const whole = await writeCells(host, platform.clipboard, text, fileName);
+      if (!whole) setStatus(t('sheetEditor.copiedPart'));
+      else setStatus(cut ? t('sheetEditor.cutDone') : t('sheetEditor.copied'));
     },
-    [host, selection, sheet, platform, t, picks, exec, clearShape, copied, fail],
+    [host, selection, sheet, platform, t, picks, exec, clearShape, copied, fail, fileName],
   );
   const copy = useCallback((cut: boolean) => copied.track(copyNow(cut)), [copied, copyNow]);
 
@@ -3621,23 +3623,33 @@ function SheetEditorInner({
   });
 
   /** Paste our own copied cells, then offer the other paste modes. */
-  const ownPaste = useCallback(async (): Promise<boolean> => {
-    if (!host) return false;
-    const r = rangeOf(selection);
-    const base: SheetPasteBase = { sheet, row: r.r0, col: r.c0, range: toRange(r) };
-    const res = await host.exec<{ range: SheetRange } | null>(sheetPasteCommand('all', base));
-    if (!res) return false;
-    const sel = span(
-      { row: res.range.r0, col: res.range.c0 },
-      { row: res.range.r1, col: res.range.c1 },
-    );
-    setSelection(sel);
-    await refreshInfo();
-    setPasteUi(lastCut ? null : (old) => ({ n: (old?.n ?? 0) + 1, mode: 'all', base, sel }));
-    // Cut cells move once: their mark ends with the paste (copied ones stay marked).
-    if (lastCut) setCopyMark(null);
-    return true;
-  }, [host, selection, sheet, refreshInfo, lastCut]);
+  const ownPaste = useCallback(
+    async (cut = lastCut): Promise<boolean> => {
+      if (!host) return false;
+      const r = rangeOf(selection);
+      const base: SheetPasteBase = { sheet, row: r.r0, col: r.c0, range: toRange(r) };
+      let res: { range: SheetRange; objectsLeft?: boolean } | null;
+      try {
+        res = await host.exec(sheetPasteCommand('all', base));
+      } catch (e) {
+        fail(e);
+        return true;
+      }
+      if (!res) return false;
+      if (res.objectsLeft) setStatus(t('sheetEditor.pasteObjectsLeft'));
+      const sel = span(
+        { row: res.range.r0, col: res.range.c0 },
+        { row: res.range.r1, col: res.range.c1 },
+      );
+      setSelection(sel);
+      await refreshInfo();
+      setPasteUi(cut ? null : (old) => ({ n: (old?.n ?? 0) + 1, mode: 'all', base, sel }));
+      // Cut cells move once: their mark ends with the paste (copied ones stay marked).
+      if (cut) setCopyMark(null);
+      return true;
+    },
+    [host, selection, sheet, refreshInfo, lastCut, fail, t],
+  );
 
   /** Redo the last paste in another mode: undo it, paste again (one undo step overall). */
   const switchPaste = useCallback(
@@ -3712,6 +3724,14 @@ function SheetEditorInner({
     if (copied.isStale(text)) {
       setStatus(t('sheetEditor.pasteSpecial.empty'));
       return;
+    }
+    // Cells of another window, or a table of another program.
+    if (await takeCells(host, platform.clipboard)) {
+      copied.setCells(text);
+      setLastCopy(text);
+      setLastCut(false);
+      setCopyMark(null);
+      if (await ownPaste(false)) return;
     }
     await pasteTsv(text);
   }, [host, platform, selection, sheet, ownPaste, pasteTsv, picks, exec, selectShapes, copied, t]);

@@ -4,7 +4,7 @@
 //! formula cell; absolute `$` components are fixed).
 
 use crate::ast::{Expr, UnaryOp};
-use crate::reference::{same_name, CellAddr, RefKind, Reference, SheetRef, MAX_COLS, MAX_ROWS};
+use crate::reference::{same_name, CellAddr, RefKind, Reference, MAX_COLS, MAX_ROWS};
 use crate::value::ErrorKind;
 
 /// A structural change to one worksheet. `at` is 0-based.

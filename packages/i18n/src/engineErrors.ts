@@ -70,7 +70,8 @@ const CODES = [
 const PHRASES: readonly (readonly [RegExp, string])[] = [
   [/^(no document is open|engine\.notInitialized|noDocument)$/, 'noDocument'],
   [/^unsupported file type\b/, 'fileType'],
-  [/^spreadsheet error: selection too large to copy$/, 'tooManyCells'],
+  [/^spreadsheet error: (selection too large to copy|paste area too large)$/, 'tooManyCells'],
+  [/^spreadsheet error: paste area outside the sheet$/, 'pasteOutside'],
   [/^(cannot read (document|presentation)|spreadsheet error)\b/, 'unreadable'],
   [/^page \d+ out of range$/, 'noPage'],
   [/^wrong password$/, 'wrongPassword'],

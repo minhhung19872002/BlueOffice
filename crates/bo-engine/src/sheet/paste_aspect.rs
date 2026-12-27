@@ -5,7 +5,9 @@
 use super::cmd::{Clip, Recalc, Rng};
 use super::SheetEngine;
 use crate::{EngineError, Result};
-use bo_model::sheet::{Cell, CellRange, CellRef, CellValue, Formula, Workbook, MAX_COLS, MAX_ROWS};
+use bo_model::sheet::{
+    Cell, CellRange, CellRef, CellValue, ColInfo, Formula, Workbook, MAX_COLS, MAX_ROWS,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -37,6 +39,17 @@ fn target_of(
     } else {
         (clip.range.rows(), clip.range.cols())
     };
+    // A row or column of the selection alone stands for the block's height or width.
+    let selected = selected.map(|t| {
+        let last = |first: u32, n: u32, size: u32| first + if n == 1 { size } else { n } - 1;
+        CellRange::new(
+            t.first,
+            CellRef::new(
+                last(t.first.row, t.rows(), h),
+                last(t.first.col, t.cols(), w),
+            ),
+        )
+    });
     let fits = |t: &CellRange| {
         t.first == at && t.rows().is_multiple_of(h) && t.cols().is_multiple_of(w) && !clip.cut
     };
@@ -120,15 +133,28 @@ impl SheetEngine {
     /// Every column of the target takes the width of the copied one, the standard width too.
     fn paste_widths(&mut self, sheet: usize, clip: &Clip, target: CellRange) -> Result<Value> {
         let n = clip.range.cols();
-        let g = self.geometry(clip.sheet)?;
-        let widths: Vec<f64> = (0..n)
-            .map(|c| g.col_width(clip.range.first.col + c))
+        let from = self.sheet(clip.sheet)?;
+        // Columns without a width of their own have the standard one of their sheet.
+        let standard = |ws: &bo_model::sheet::Worksheet| {
+            (ws.format.default_col_width, ws.format.base_col_width)
+        };
+        let width = (standard(from) != standard(self.sheet(sheet)?))
+            .then_some(from.format.default_col_width)
+            .flatten();
+        let widths: Vec<ColInfo> = (clip.range.first.col..=clip.range.last.col)
+            .map(|c| {
+                let own = from.cols.iter().find(|x| x.min <= c && c <= x.max);
+                let own = own.cloned().unwrap_or_default();
+                ColInfo {
+                    width: own.width.or(width),
+                    ..own
+                }
+            })
             .collect();
-        let metrics = self.geometry(sheet)?.metrics;
         self.edit(sheet, Recalc::No, |wb, _| {
             for c in target.first.col..=target.last.col {
-                let pt = widths[((c - target.first.col) % n) as usize];
-                bo_sheet::rowcol::set_col_width(&mut wb.sheets[sheet], &metrics, c, c, pt);
+                let own = &widths[((c - target.first.col) % n) as usize];
+                bo_sheet::line_copy::set_width(&mut wb.sheets[sheet], c, own);
             }
             Ok(json!({ "range": Rng::of(target) }))
         })

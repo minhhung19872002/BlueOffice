@@ -1989,6 +1989,8 @@
       "reference": "Tham chiếu",
       "invalid": "Tham chiếu không hợp lệ"
     },
+    "copiedPart": "Đã chép. Quá nhiều để dán trọn vẹn sang cửa sổ khác: hình lớn, hoặc mọi thứ ngoài văn bản, sẽ không đi theo.",
+    "pasteObjectsLeft": "Đã dán các ô, nhưng không chép được một hình hoặc biểu đồ nằm trên chúng.",
     "pasteSpecial": {
       "title": "Dán đặc biệt",
       "empty": "Hãy sao chép ô trong BlueSheet trước"
@@ -22629,6 +22631,7 @@
     "selectionHoldsTable": "Vùng chọn không được chứa bảng.",
     "insideTable": "Không dùng được bên trong bảng.",
     "notRectangle": "Các ô đã chọn không tạo thành hình chữ nhật.",
+    "pasteOutside": "Các ô đã chép không vừa ở đó. Với cả cột hoặc cả hàng, hãy chọn ô đầu tiên của cột hoặc hàng.",
     "tooManyCells": "Vùng có quá nhiều ô.",
     "other": "Không thực hiện được thao tác này ở đây."
   },

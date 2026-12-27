@@ -74,6 +74,17 @@ export class LocalPreferences implements PreferenceStore {
   }
 }
 
+/**
+ * Cells of BlueSheet as a format of their own (W3C Clipboard API, "web custom formats"): other
+ * programs do not see it, unlike data hidden in the HTML.
+ */
+const CELLS_TYPE = 'web application/x-blueoffice-cells+json';
+
+const takesCells = (): boolean =>
+  typeof ClipboardItem !== 'undefined' &&
+  typeof ClipboardItem.supports === 'function' &&
+  ClipboardItem.supports(CELLS_TYPE);
+
 export class BrowserClipboard implements ClipboardAccess {
   readText(): Promise<string> {
     return navigator.clipboard.readText();
@@ -97,13 +108,20 @@ export class BrowserClipboard implements ClipboardAccess {
       }),
     ]);
   }
-  async writeItems(items: { text: string; html?: string; png?: Uint8Array }): Promise<void> {
+  async writeItems(items: {
+    text: string;
+    html?: string;
+    png?: Uint8Array;
+    cells?: string;
+  }): Promise<void> {
     if (typeof ClipboardItem === 'undefined') return this.writeText(items.text);
     const data: Record<string, Blob> = {
       'text/plain': new Blob([items.text], { type: 'text/plain' }),
     };
     if (items.html) data['text/html'] = new Blob([items.html], { type: 'text/html' });
     if (items.png) data['image/png'] = new Blob([items.png as BlobPart], { type: 'image/png' });
+    if (items.cells && takesCells())
+      data[CELLS_TYPE] = new Blob([items.cells], { type: CELLS_TYPE });
     try {
       await navigator.clipboard.write([new ClipboardItem(data)]);
     } catch {
@@ -118,7 +136,8 @@ export class BrowserClipboard implements ClipboardAccess {
         const blob = await item.getType(type);
         if (type === 'image/png' && !out.image) {
           out.image = new Uint8Array(await blob.arrayBuffer());
-        } else if (type === 'text/html' && out.html === undefined) out.html = await blob.text();
+        } else if (type === CELLS_TYPE && out.cells === undefined) out.cells = await blob.text();
+        else if (type === 'text/html' && out.html === undefined) out.html = await blob.text();
         else if (type === 'text/plain' && out.text === undefined) out.text = await blob.text();
       }
     }

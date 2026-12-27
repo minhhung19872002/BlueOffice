@@ -256,3 +256,222 @@ fn a_copy_that_fails_leaves_nothing_to_paste() {
     assert!(paste(&mut e, 0, "C1", &json!({})).is_null());
     assert_eq!(input(&e, 0, "C1"), "here");
 }
+
+fn sheet_of(e: &SheetEngine, i: usize) -> &bo_model::sheet::Worksheet {
+    &e.workbook().unwrap().sheets[i]
+}
+
+fn width(e: &SheetEngine, sheet: usize, col: u32) -> Option<f64> {
+    let cols = &sheet_of(e, sheet).cols;
+    cols.iter()
+        .find(|c| c.min <= col && col <= c.max)
+        .and_then(|c| c.width)
+}
+
+fn style_at(e: &SheetEngine, sheet: usize, a1: &str) -> u32 {
+    let c = CellRef::parse(a1).unwrap();
+    bo_sheet::style_area::style_at(sheet_of(e, sheet), c.row, c.col)
+}
+
+#[test]
+fn whole_columns_bring_cells_widths_and_formats() {
+    let mut e = book(&[("A1", "1"), ("A2", "=A1+1"), ("D9", "old"), ("E1", "stays")]);
+    for c in [
+        json!({ "cmd": "resize", "sheet": 0, "rows": false, "first": 0, "last": 0,
+            "size": 20.0, "chars": true }),
+        json!({ "cmd": "format", "sheet": 0, "range": rng("A:A"), "patch": { "bold": true } }),
+        json!({ "cmd": "format", "sheet": 0, "range": rng("5:5"), "patch": { "italic": true } }),
+    ] {
+        run(&mut e, &c);
+    }
+    let text = copy(&mut e, 0, "A:A", false);
+    assert_eq!(text["text"], "1\r\n2\r\n\r\n\r\n");
+    let out = paste(&mut e, 0, "D1", &json!({}));
+    assert_eq!(out["range"], rng("D:D"));
+    assert_eq!(input(&e, 0, "D2"), "=D1+1");
+    assert_eq!(number(&e, 0, "D2"), Some(2.0));
+    assert_eq!(input(&e, 0, "D9"), "");
+    assert_eq!(input(&e, 0, "E1"), "stays");
+    assert_eq!(width(&e, 0, 3), width(&e, 0, 0));
+    for a in ["1", "2", "5", "100", "1048576"] {
+        assert_eq!(
+            style_at(&e, 0, &format!("D{a}")),
+            style_at(&e, 0, &format!("A{a}")),
+            "{a}"
+        );
+    }
+    // Not a million records.
+    assert!(sheet_of(&e, 0).cells.len() < 100);
+    // A column as it is by default makes the target one too.
+    copy(&mut e, 0, "I:I", false);
+    paste(&mut e, 0, "D:D", &json!({}));
+    assert_eq!(width(&e, 0, 3), None);
+    assert_eq!(style_at(&e, 0, "D100"), 0);
+    assert_eq!(input(&e, 0, "D2"), "");
+    e.undo().unwrap();
+    e.undo().unwrap();
+    assert_eq!(input(&e, 0, "D9"), "old");
+    assert_eq!(width(&e, 0, 3), None);
+    // It does not fit below the first row.
+    copy(&mut e, 0, "A:A", false);
+    let low = json!({ "cmd": "paste", "sheet": 0, "row": 1, "col": 3 });
+    let refused = e.exec_json(&low.to_string()).unwrap_err().to_string();
+    assert!(
+        refused.contains("paste area outside the sheet"),
+        "{refused}"
+    );
+    // Over three columns.
+    paste(&mut e, 1, "B1:D1", &json!({}));
+    assert_eq!(input(&e, 1, "D2"), "=D1+1");
+    // Values alone leave widths and formats.
+    paste(&mut e, 1, "G1", &json!({ "mode": "values" }));
+    assert_eq!(input(&e, 1, "G2"), "2");
+    assert_eq!((width(&e, 1, 6), style_at(&e, 1, "G2")), (None, 0));
+}
+
+#[test]
+fn whole_rows_bring_heights_and_hidden() {
+    let mut e = book(&[("A2", "x"), ("XFD2", "last"), ("L1", "one")]);
+    run(
+        &mut e,
+        &json!({ "cmd": "resize", "sheet": 0, "rows": true, "first": 1, "last": 1, "size": 40.0 }),
+    );
+    run(
+        &mut e,
+        &json!({ "cmd": "hide", "sheet": 0, "rows": true, "first": 2, "last": 2, "hidden": true }),
+    );
+    copy(&mut e, 0, "1:3", false);
+    paste(&mut e, 0, "A10", &json!({}));
+    let ws = sheet_of(&e, 0);
+    assert_eq!(ws.rows[&10].height, Some(40.0));
+    assert!(ws.rows[&11].hidden);
+    assert_eq!(input(&e, 0, "XFD11"), "last");
+    assert_eq!(input(&e, 0, "L10"), "one");
+    // Cut: the source is as new, references follow.
+    put(&mut e, 0, &[("B20", "=A2")]);
+    copy(&mut e, 0, "2:2", true);
+    paste(&mut e, 0, "A30", &json!({}));
+    assert_eq!(input(&e, 0, "B20"), "=A30");
+    let ws = sheet_of(&e, 0);
+    assert_eq!(ws.rows[&29].height, Some(40.0));
+    assert!(ws.rows.get(&1).is_none_or(|r| r.height.is_none()));
+    e.undo().unwrap();
+    assert_eq!(sheet_of(&e, 0).rows[&1].height, Some(40.0));
+}
+
+#[test]
+fn a_large_block_copies_what_is_in_it() {
+    let mut e = book(&[
+        ("A1", "1"),
+        ("J500000", "=A1"),
+        ("L5", "keep"),
+        ("M7", "gone"),
+    ]);
+    copy(&mut e, 0, "A1:J500000", false);
+    paste(&mut e, 0, "M1", &json!({}));
+    assert_eq!(input(&e, 0, "V500000"), "=M1");
+    assert_eq!(input(&e, 0, "M7"), "");
+    assert_eq!(input(&e, 0, "L5"), "keep");
+}
+
+#[test]
+fn links_rules_and_sparklines_come_with_the_cells() {
+    let mut e = book(&[("A1", "x"), ("B1", "2")]);
+    for c in [
+        json!({ "cmd": "setHyperlink", "sheet": 0, "row": 0, "col": 0, "target": "https://example.org/" }),
+        json!({ "cmd": "addCf", "sheet": 0, "range": rng("B1"),
+            "rule": { "kind": "expression", "formula": "=B1>1", "style": { "bold": true } } }),
+        json!({ "cmd": "setValidation", "sheet": 0, "range": rng("B1"),
+            "spec": { "kind": "whole", "operator": "greaterThan", "formula1": "1" } }),
+    ] {
+        run(&mut e, &c);
+    }
+    let links = |e: &SheetEngine, i: usize| -> Vec<String> {
+        let list = &sheet_of(e, i).hyperlinks;
+        list.iter().map(|h| h.range.to_string()).collect()
+    };
+    copy(&mut e, 0, "A1:B1", false);
+    paste(&mut e, 0, "D3:E5", &json!({}));
+    assert_eq!(links(&e, 0), ["A1", "D3:D5"]);
+    let ws = sheet_of(&e, 0);
+    assert_eq!(ws.conditional_formats.len(), 1);
+    assert_eq!(ws.conditional_formats[0].sqref.len(), 2);
+    assert_eq!(ws.data_validations.len(), 2);
+    paste(&mut e, 1, "A1", &json!({}));
+    assert_eq!(links(&e, 1), ["A1"]);
+    assert_eq!(sheet_of(&e, 1).data_validations.len(), 1);
+    // A cell without a link takes it away; a cut one leaves its place.
+    copy(&mut e, 0, "H9", false);
+    paste(&mut e, 0, "D4", &json!({}));
+    assert_eq!(links(&e, 0), ["A1", "D3", "D5"]);
+    copy(&mut e, 0, "A1:B1", true);
+    paste(&mut e, 1, "C7", &json!({}));
+    assert_eq!(links(&e, 0), ["D3", "D5"]);
+    assert_eq!(links(&e, 1), ["A1", "C7"]);
+    assert!(sheet_of(&e, 1)
+        .data_validations
+        .iter()
+        .any(|d| d.sqref[0].to_string() == "D7"));
+}
+
+#[test]
+fn objects_over_the_cells_go_with_them() {
+    let mut e = book(&[("A1", "n"), ("A2", "1"), ("A3", "2")]);
+    run(
+        &mut e,
+        &json!({ "cmd": "insertChart", "sheet": 0, "range": rng("A1:A3"), "kind": "column" }),
+    );
+    let at = sheet_of(&e, 0).charts[0].from;
+    let cell = format!("{at}");
+    copy(&mut e, 0, &cell, false);
+    paste(&mut e, 1, "B2", &json!({}));
+    let there = &sheet_of(&e, 1).charts;
+    assert_eq!(there.len(), 1);
+    assert_eq!(there[0].from.to_string(), "B2");
+    let of =
+        |e: &SheetEngine, i: usize| sheet_of(e, i).charts[0].plots[0].series[0].val_ref.clone();
+    assert_eq!(of(&e, 1), of(&e, 0));
+    // Values bring no objects; one step back takes cells and chart.
+    paste(&mut e, 1, "B2", &json!({ "mode": "values" }));
+    assert_eq!(sheet_of(&e, 1).charts.len(), 1);
+    e.undo().unwrap();
+    e.undo().unwrap();
+    assert!(sheet_of(&e, 1).charts.is_empty());
+    // Cut on the sheet moves it, to another one takes it there.
+    copy(&mut e, 0, &cell, true);
+    let down = CellRef::new(at.row + 10, at.col).to_string();
+    paste(&mut e, 0, &down, &json!({}));
+    assert_eq!(sheet_of(&e, 0).charts.len(), 1);
+    assert_eq!(sheet_of(&e, 0).charts[0].from.to_string(), down);
+    copy(&mut e, 0, &down, true);
+    paste(&mut e, 1, "C4", &json!({}));
+    assert!(sheet_of(&e, 0).charts.is_empty());
+    assert_eq!(sheet_of(&e, 1).charts[0].from.to_string(), "C4");
+}
+
+#[test]
+fn a_filtered_list_is_pasted_as_values() {
+    let mut e = book(&[
+        ("A1", "h"),
+        ("A2", "=ROW()"),
+        ("A3", "=ROW()"),
+        ("A4", "=ROW()"),
+    ]);
+    run(
+        &mut e,
+        &json!({ "cmd": "toggleFilter", "sheet": 0, "range": rng("A1:A4") }),
+    );
+    run(
+        &mut e,
+        &json!({ "cmd": "setFilter", "sheet": 0, "col": 0,
+            "filter": { "values": ["2", "4"] } }),
+    );
+    let text = copy(&mut e, 0, "A1:A4", false);
+    assert_eq!(text["text"], "h\r\n2\r\n4");
+    paste(&mut e, 1, "D1", &json!({}));
+    assert_eq!(
+        (input(&e, 1, "D2"), input(&e, 1, "D3")),
+        ("2".into(), "4".into())
+    );
+    assert_eq!(input(&e, 1, "D4"), "");
+}

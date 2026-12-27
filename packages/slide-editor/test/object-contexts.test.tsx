@@ -26,7 +26,13 @@ describe('slideObjectTabs', () => {
   it('reuses the arrange / edit and object commands', () => {
     const [eq, obj] = slideObjectTabs(t, item, ['equation', 'object']);
     expect(eq?.context).toBe('equation');
-    expect(ids(eq)).toEqual(['arrange.front', 'arrange.back', 'edit.duplicate', 'edit.delete']);
+    expect(ids(eq)).toEqual([
+      'arrange.front',
+      'arrange.back',
+      'equation.edit',
+      'edit.duplicate',
+      'edit.delete',
+    ]);
     expect(obj?.context).toBe('object');
     for (const id of ids(obj) ?? []) expect(OBJECT_COMMANDS).toContain(id);
   });

@@ -59,7 +59,7 @@ const picture = (send: (c: PictureCommand) => void, artistic = async () => ['QUJ
     ...object,
     info: null,
     cropping: false,
-    panels: { gallery: () => null, crop: () => null },
+    panels: { gallery: () => null, crop: () => null, recolor: () => undefined },
     send,
     artistic,
   });

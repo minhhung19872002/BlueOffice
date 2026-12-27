@@ -255,6 +255,7 @@ import {
   type ChartDraft,
 } from './ChartDialog';
 import { chartSwitch } from './chartSource';
+import { equationMenu, selectedEquations, SlideEquationDialog } from './equations';
 import { ChartWindows, type ChartWindow } from './chartWindow';
 import { SaveChartTemplateDialog, layoutTexts, slideGalleryLoader } from './chartStyles';
 import { SlideCheckDocumentDialog } from './inspect';
@@ -449,14 +450,14 @@ import {
   RenameDialog,
   SlideSizeDialog,
   masterState,
-  masterTab,
   masterThumbLabel,
   registerDesignChoices,
   registerMasterCommands,
   type MasterState,
 } from './masterView';
+import { MasterLayoutDialog, masterTab } from './masterTab';
 import masterStyles from './masterView.module.css';
-import { useMasterTabInFront } from './masterFront';
+import { tabsOfMaster, useMasterTabInFront } from './masterFront';
 import { NotesPageView } from './notesPage';
 import { OutlineView } from './outlineView';
 import { PeerBadges, peersBySlide } from './peerBadges';
@@ -561,6 +562,8 @@ export interface SlideEditorState
   table?: SlideTableFormat;
   /** The selection is one chart. */
   isChart?: boolean;
+  /** The selection is one box with an equation. */
+  isEquation?: boolean;
   /** The data window of that chart is open. */
   chartData?: boolean;
   /** Elements of the selected chart and their options (CORE-CHART-005). */
@@ -876,6 +879,10 @@ function SlideEditorInner({
   const [commentsOpen, setCommentsOpen] = useState(false);
   /** Symbol picker panel (inserts into the text being edited, else a new text box). */
   const [symbolsOpen, setSymbolsOpen] = useState(false);
+  /** The equation box is open on these equations (none: a new one). */
+  const [equationBox, setEquationBox] = useState<Awaited<
+    ReturnType<typeof selectedEquations>
+  > | null>(null);
   // `placeholder`: the empty one the icon goes into.
   const [iconsOpen, setIconsOpen] = useState<{
     placeholder?: number;
@@ -944,6 +951,7 @@ function SlideEditorInner({
   /** Slide size dialog and master / layout rename dialog (SLIDE-MASTER-001). */
   const [sizeOpen, setSizeOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
+  const [elementsOpen, setElementsOpen] = useState(false);
   /** Sections (SLIDE-VIEW-001): the header picked last, rename dialog. */
   const [sectionPick, setSectionPick] = useState<number | null>(null);
   const [sectionRename, setSectionRename] = useState(false);
@@ -4061,6 +4069,19 @@ function SlideEditorInner({
     reg.register({ id: 'insert.symbol', isEnabled: deck, run: async () => setSymbolsOpen(true) });
     reg.register({ id: 'insert.icon', isEnabled: deck, run: async () => setIconsOpen({}) });
     reg.register({
+      id: 'insert.equation',
+      isEnabled: deck,
+      run: async () => {
+        const q = (await ctrl.query({ cmd: 'equation' }))?.equation;
+        if (q) setEquationBox({ ...q, id: null, items: [] });
+      },
+    });
+    reg.register({
+      id: 'equation.edit',
+      isEnabled: (s) => deck(s) && !!s.isEquation,
+      run: async () => setEquationBox(await selectedEquations(ctrl)),
+    });
+    reg.register({
       id: 'review.checkDocument',
       isEnabled: deck,
       run: async () => setCheckOpen(true),
@@ -4520,6 +4541,7 @@ function SlideEditorInner({
     registerMasterCommands(reg, {
       run,
       openSize: () => setSizeOpen(true),
+      openElements: () => setElementsOpen(true),
       openRename: () => setRenameOpen(true),
       pickThemeFile: async () => {
         const f = await platform.files.openFile(['.thmx', '.pptx']);
@@ -4705,6 +4727,7 @@ function SlideEditorInner({
       current,
       count,
       hasSelection: s.length > 0,
+      isEquation: s.length === 1 && !!s[0]?.equation,
       multi: s.length > 1,
       // Selected shapes with text, a table, or a table cell's text being edited.
       hasText: s.some((x) => x.editableText) || !!edit?.textEdit || !!edit?.tableFormat,
@@ -5606,11 +5629,8 @@ function SlideEditorInner({
     pasteSpecialAs,
     fail,
   ]);
-  useMasterTabInFront(
-    state.masterView ? 'slideMaster' : state.pageMaster ? 'pageMaster' : null,
-    ribbonTab,
-    setRibbonTab,
-  );
+  const masterId = state.masterView ? 'slideMaster' : state.pageMaster ? 'pageMaster' : null;
+  useMasterTabInFront(masterId, ribbonTab, setRibbonTab);
   const ribbonTabs: RibbonTab[] = useMemo(() => {
     const rc = ribbonContext;
     const { item } = rc;
@@ -5635,8 +5655,8 @@ function SlideEditorInner({
       microphone: !!platform.media?.available().microphone,
       updates: !!platform.updates,
     };
-    return [
-      ...(state.masterView ? [masterTab(t, item, state, run, rc.palette)] : []),
+    const tabs = [
+      ...(state.masterView ? [stacked(masterTab(rc, state))] : []),
       ...(state.pageMaster ? [pageMasterTab(t, item, state.pageMaster)] : []),
       stacked(
         homeTab(rc, {
@@ -5648,7 +5668,16 @@ function SlideEditorInner({
           onClipboardPane: () => setClipPanel((o) => !o),
         }),
       ),
-      stacked(insertTab(rc, zoomInsertItems(t, item), host)),
+      stacked(
+        insertTab(
+          rc,
+          zoomInsertItems(t, item),
+          host,
+          equationMenu(item('insert.equation', t('commands.insert.equation'), null), ctrl, () =>
+            exec('insert.equation'),
+          ),
+        ),
+      ),
       drawTab(
         t,
         item,
@@ -5725,6 +5754,7 @@ function SlideEditorInner({
       stacked(viewTab(rc, aids, colorMode, openWindows)),
       helpTab(rc, host),
     ];
+    return tabsOfMaster(tabs, masterId, t('slideEditor.master.groupTheme'));
   }, [
     t,
     registry,
@@ -5764,6 +5794,7 @@ function SlideEditorInner({
     draw.handwriting,
     draw.box,
     smartApi,
+    masterId,
     openWindows,
   ]);
 
@@ -6702,6 +6733,7 @@ function SlideEditorInner({
                         });
                       }}
                       onActivateObject={() => void objectHub.activate()}
+                      onEditEquation={() => exec('equation.edit')}
                       peers={peers
                         .filter((p) => p.slide === shown && !p.slideOnly)
                         .map((p) => {
@@ -6982,9 +7014,23 @@ function SlideEditorInner({
             onClose={() => setSizeOpen(false)}
             onApply={(cmd) => {
               setSizeOpen(false);
+              if (!state.masterView) {
+                run(cmd);
+                return;
+              }
+              // The slides are away while their masters are edited: the size is changed with them.
+              run({ cmd: 'masterView', on: false });
               run(cmd);
+              run({ cmd: 'masterView', on: true });
             }}
           />
+          {elementsOpen && state.elements && (
+            <MasterLayoutDialog
+              has={state.elements}
+              onClose={() => setElementsOpen(false)}
+              onApply={run}
+            />
+          )}
           <SectionRenameDialog
             open={sectionRename}
             initial={state.section != null ? (edit?.sections?.[state.section]?.name ?? '') : ''}
@@ -7011,6 +7057,14 @@ function SlideEditorInner({
             onPasteItem={(item) => void pasteItem(item).catch(fail)}
             onClosePanel={() => setClipPanel(false)}
           />
+          {equationBox && (
+            <SlideEquationDialog
+              t={t}
+              ctrl={ctrl}
+              equations={equationBox}
+              onClose={() => setEquationBox(null)}
+            />
+          )}
           {symbolsOpen && (
             <SymbolPanel
               fonts={[...new Set([edit?.format.font, ...FONTS].filter((x): x is string => !!x))]}

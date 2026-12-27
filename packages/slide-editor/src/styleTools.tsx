@@ -52,6 +52,8 @@ export interface StyleState {
   /** The selection holds a shape, a line or a group. */
   styleable?: boolean;
   isShape?: boolean;
+  /** Only pictures are selected. */
+  isPicture?: boolean;
   mergeable?: boolean;
   masterView?: unknown;
   pageMaster?: unknown;
@@ -109,6 +111,12 @@ export function registerStyleTools<S extends StyleState>(
     );
   for (const layout of DIAGRAMS.flatMap((g) => g.layouts))
     add(`format.toSmartArt.${layout}`, canConvert, () => ({ cmd: 'textToSmartArt', layout }));
+  for (const layout of PICTURE_DIAGRAMS)
+    add(
+      `picture.toSmartArt.${layout}`,
+      (s) => !!s.isPicture && !s.masterView && !s.pageMaster,
+      () => ({ cmd: 'picturesToSmartArt', layout }),
+    );
   add(
     'slide.reset',
     (s) => s.hasDeck && !s.masterView && !s.pageMaster,
@@ -116,6 +124,11 @@ export function registerStyleTools<S extends StyleState>(
   );
   return () => off.forEach((f) => f());
 }
+
+/** Diagrams that show the pictures of their entries. */
+export const PICTURE_DIAGRAMS = DIAGRAMS.flatMap((g) =>
+  g.category === 'picture' ? g.layouts : [],
+);
 
 /** One shape with text becomes a diagram, on a slide only. */
 export const canConvert = (s: StyleState) =>
@@ -354,7 +367,7 @@ export function ToDiagramPanel({
   close,
 }: {
   t: T;
-  /** By command id. */
+  /** By layout. */
   items: Map<string, RibbonItem>;
   load: SmartArtPreviewLoader;
   close: () => void;
@@ -372,7 +385,7 @@ export function ToDiagramPanel({
   }, [load]);
   return (
     <div className={styles.diagrams} data-testid="to-diagram">
-      {DIAGRAMS.map((g) => {
+      {DIAGRAMS.filter((g) => g.layouts.some((l) => items.has(l))).map((g) => {
         const name = t(`slideEditor.smartart.categories.${g.category}`);
         return (
           <div key={g.category} role="group" aria-label={name}>
@@ -381,7 +394,7 @@ export function ToDiagramPanel({
             </div>
             <div className={styles.diagramRow}>
               {g.layouts.map((l) => {
-                const i = items.get(`format.toSmartArt.${l}`);
+                const i = items.get(l);
                 const svg = thumbs.get(l);
                 return (
                   i && (
@@ -420,6 +433,10 @@ export function styleItems(t: T, item: (id: string, label: string, icon: ReactNo
       ),
     effects: () =>
       EFFECT_SETS.map((id) => item(`design.effects.${id}`, t(`design.effects.${id}`), null)),
+    pictureDiagrams: () =>
+      PICTURE_DIAGRAMS.map((l) =>
+        item(`picture.toSmartArt.${l}`, t(`slideEditor.smartart.layouts.${l}`), null),
+      ),
     diagrams: () =>
       DIAGRAMS.flatMap((g) =>
         g.layouts.map((l) =>

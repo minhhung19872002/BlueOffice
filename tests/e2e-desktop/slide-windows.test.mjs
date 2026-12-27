@@ -58,6 +58,21 @@ const click = (css) =>
     await wd('POST', s(`/element/${el[ELEMENT]}/click`), {});
     return true;
   }, css);
+/** A command of the Window group, which is one button in a narrow window. */
+const inWindowGroup = async (css) => {
+  await click('[role="tab"][data-tab="view"]');
+  const there = await waitFor(
+    () =>
+      exec(
+        `if (document.querySelector(arguments[0])) return 'yes';
+         return document.querySelector('[data-group="window"]') && 'no';`,
+        [css],
+      ),
+    'the Window group',
+  );
+  if (there === 'no') await click('[data-group="window"] button');
+  await click(css);
+};
 const to = (handle) => wd('POST', s('/window'), { handle });
 /** The boxes of the windows as Windows places them, logical pixels. */
 async function boxes(handles) {
@@ -70,7 +85,9 @@ async function boxes(handles) {
          return Promise.all(['outer_position', 'inner_size', 'scale_factor'].map((c) =>
            i.invoke('plugin:window|' + c, { label }))).then(([p, z, k]) =>
            ({ x: p.x / k, y: p.y / k, w: z.width / k, h: z.height / k,
-              area: [screen.availWidth, screen.availHeight] }));`,
+              // The page counts in pixels that grow with the text size of Windows.
+              area: [screen.availWidth, screen.availHeight].map((v) =>
+                (v * devicePixelRatio) / k) }));`,
       ),
     );
   }
@@ -150,7 +167,7 @@ describe('BlueSlide: windows of the desktop app', { skip }, () => {
 
   it('Cascade puts them one over the other, this one on top', async () => {
     await to(handles[0]);
-    await click('[data-command="window.cascade"]');
+    await inWindowGroup('[data-command="window.cascade"]');
     const [front, back] = await waitFor(async () => {
       const v = await boxes(handles);
       return near(v[0].w, v[1].w, 4) && near(v[0].x - v[1].x, 32, 3) ? v : null;
@@ -163,8 +180,21 @@ describe('BlueSlide: windows of the desktop app', { skip }, () => {
   });
 
   it('Switch Windows brings the other one to the front', async () => {
+    // A new window starts without a presentation, and is no choice until it has one.
+    await to(handles[1]);
+    await waitFor(
+      () =>
+        exec(
+          `const b = [...document.querySelectorAll('button')].find((e) =>
+             /Blank presentation|Bản trình chiếu trống/.test(e.textContent));
+           b?.click();
+           return !!b;`,
+        ),
+      'the blank presentation of the Start screen',
+    );
+    await waitFor(() => exec('return !!document.querySelector("[data-tab=view]");'), 'the editor');
     await to(handles[0]);
-    await click('[data-testid="window.switch-menu"]');
+    await inWindowGroup('[data-testid="window.switch-menu"]');
     const names = await waitFor(async () => {
       const n = await exec(
         'return [...document.querySelectorAll("[role=menuitemradio]")].map((e) => e.textContent);',

@@ -1,0 +1,2 @@
+windows: build --release -p bo-native-win --bin bluesheet-native
+windows: build --release -p bo-cli

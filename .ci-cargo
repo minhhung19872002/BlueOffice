@@ -1,3 +1,3 @@
-linux: clippy -p bo-engine --test fuzz_cycle -- -D warnings
-linux: test -p bo-engine --test fuzz_cycle --test sheet_clipboard_books --test sheet_shared_formulas --no-fail-fast
-linux: test -p bo-engine --test fuzz_cycle --no-fail-fast -- --ignored soak_clipboards --nocapture --test-threads 1
+linux: clippy -p bo-model -p bo-formula -p bo-xlsx -p bo-sheet -p bo-hostile -p bo-engine --all-targets --keep-going -- -D warnings
+linux: test -p bo-model -p bo-formula -p bo-xlsx -p bo-sheet -p bo-hostile -p bo-engine --no-fail-fast
+linux: test -p bo-engine --test fuzz_cycle --test hostile_files --no-fail-fast -- --ignored soak_clipboards each_count --nocapture --test-threads 1

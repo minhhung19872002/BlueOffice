@@ -306,7 +306,7 @@ fn move_formula_ranges(
             _ => continue,
         };
         if let Some(new) = CellRange::parse(text).and_then(f) {
-            *text = new.to_string();
+            *text = new.to_string().into();
         }
     }
 }

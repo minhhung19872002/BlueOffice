@@ -104,7 +104,7 @@ pub(crate) fn shift_arrays(ws: &mut Worksheet, m: Shift) {
         {
             if new != range {
                 f.kind = FormulaKind::Array {
-                    range: new.to_string(),
+                    range: new.to_string().into(),
                 };
             }
         }

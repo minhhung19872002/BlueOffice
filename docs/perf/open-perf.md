@@ -154,6 +154,22 @@ Kết quả chưa tính (tính thủ công, tệp chuyển đổi không tính l
 
 Đo lại: `cargo run --release -p bo-engine --example open_phases -- <tệp.xlsx>`.
 
+### Ô nhỏ hơn: chỉ phần hiếm của công thức nằm sau con trỏ
+
+Công thức vẫn nằm trong ô; thuộc tính lạ và vùng của công thức mảng / dùng chung / bảng dữ liệu
+(`RareAttrs`, `BoxedText` trong `bo-model`) chỉ chiếm một con trỏ, nên công thức thường không thêm lần cấp phát nào.
+`bo-cli bench` bản release, 24 lượt xen kẽ, có bản đối chứng (chính bản trước, chép ra tệp khác) để biết độ nhiễu
+của máy. Trung vị trước → sau; trong ngoặc là trung vị của tỉ lệ theo từng lượt, rồi tỉ lệ đó của bản đối chứng:
+
+| | formulas.xlsx | big-1m.xlsx |
+|---|---|---|
+| Đọc tệp | 400 → 356 ms (−10 %; −2 %) | 283 → 235 ms (−19 %; −1 %) |
+| Mở | 638 → 559 ms (−10 %; −1 %) | 416 → 369 ms (−12 %; −3 %) |
+| Dựng bộ tính từ kết quả lưu | 1,68 → 1,44 s (−10 %; −1 %) | 284 → 287 ms (+3 %; −2 %) |
+| Tính lại toàn bộ | 2,76 → 2,51 s (−3 %; +3 %) | 476 → 449 ms (−5 %; −5 %) |
+| Sửa một ô | 17,1 → 15,1 ms (−15 %; −1 %) | 21,9 → 20,4 ms (−5 %; +1 %) |
+| Đỉnh bộ nhớ | 1 227 → 1 136 MB (−7 %; 0 %) | 691 → 601 MB (−13 %; 0 %) |
+
 ### Đã thử, không nhận: công thức của ô nằm sau con trỏ (`Option<Box<Formula>>`)
 
 Ô nhỏ đi một nửa nhưng mỗi công thức thêm một lần cấp phát. `bo-cli bench` bản release, 11 lượt xen kẽ hai

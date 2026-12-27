@@ -8,6 +8,7 @@
 use crate::xml::XmlReader;
 use quick_xml::events::{BytesStart, Event};
 use std::borrow::Cow;
+use std::fmt::Write as _;
 
 const MC: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
 
@@ -429,9 +430,8 @@ fn suspicious(xml: &str, root: &str) -> bool {
 /// declared; `None` when it cannot be read. The second list has those of names only.
 fn missing(xml: &[u8]) -> Option<(Vec<String>, Vec<String>)> {
     fn open(e: &BytesStart<'_>, scope: &mut Vec<String>, out: &mut (Vec<String>, Vec<String>)) {
-        let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
         let attrs: Vec<(String, String)> = (e.attributes().with_checks(false).flatten())
-            .map(|a| (text(a.key.as_ref()), text(&a.value)))
+            .map(|a| (a.key.as_ref().to_owned(), a.value.into_owned()))
             .collect();
         let new = attrs.iter().filter_map(|a| a.0.strip_prefix("xmlns:"));
         scope.extend(new.map(str::to_owned));
@@ -446,7 +446,7 @@ fn missing(xml: &[u8]) -> Option<(Vec<String>, Vec<String>)> {
                 out.1.push(p.to_owned());
             }
         };
-        let element = text(e.name().as_ref());
+        let element = e.name().as_ref().to_owned();
         for n in std::iter::once(&element).chain(attrs.iter().map(|a| &a.0)) {
             if let Some((p, _)) = n.split_once(':') {
                 check(p, true);
@@ -506,11 +506,11 @@ pub fn bound<'a>(parts: impl Iterator<Item = &'a [u8]>, prefix: &str) -> Option<
         };
         let (mut ns, mut ignored) = (None, false);
         for a in e.attributes().with_checks(false).flatten() {
-            let (k, v) = (a.key.as_ref(), String::from_utf8_lossy(&a.value));
-            if k == key.as_bytes() {
-                ns = Some(v.into_owned());
-            } else if k.ends_with(b":Ignorable") {
-                ignored = v.split_whitespace().any(|p| p == prefix);
+            let k = a.key.as_ref();
+            if k == key {
+                ns = Some(a.value.into_owned());
+            } else if k.ends_with(":Ignorable") {
+                ignored = a.value.split_whitespace().any(|p| p == prefix);
             }
         }
         let Some(ns) = ns else { continue };
@@ -562,7 +562,7 @@ pub fn complete<'a>(
             (_, Some(ns)) => (ns.to_owned(), IGNORABLE.contains(&p.as_str())),
             _ => (format!("urn:undeclared:{p}"), true),
         };
-        tag.push_str(&format!(" xmlns:{p}=\"{ns}\""));
+        let _ = write!(tag, " xmlns:{p}=\"{ns}\"");
         if ignore && names.contains(p) {
             ignored.push(p);
         }
@@ -587,9 +587,9 @@ fn with_ignorable(mut tag: String, prefixes: &[&str]) -> String {
         return tag;
     }
     if !tag.contains("xmlns:mc=") {
-        tag.push_str(&format!(" xmlns:mc=\"{MC}\""));
+        let _ = write!(tag, " xmlns:mc=\"{MC}\"");
     }
-    tag.push_str(&format!(" mc:Ignorable=\"{}\"", prefixes.join(" ")));
+    let _ = write!(tag, " mc:Ignorable=\"{}\"", prefixes.join(" "));
     tag
 }
 

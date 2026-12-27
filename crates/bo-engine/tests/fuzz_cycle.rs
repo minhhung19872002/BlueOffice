@@ -40,6 +40,28 @@ const BUDGET: Duration = Duration::from_secs(20);
 /// Heap an input may hold on top of what was in use before it (corpus files are < 1 MB).
 const HEAP: i64 = 768 << 20;
 
+/// The steps of the input that runs, with the time each began: a hang names them.
+static STEPS: Mutex<Vec<(String, Instant)>> = Mutex::new(Vec::new());
+
+fn step(name: &str) {
+    if let Ok(mut s) = STEPS.lock() {
+        s.push((name.to_owned(), Instant::now()));
+    }
+}
+
+fn step_times() -> String {
+    use std::fmt::Write as _;
+    let Ok(steps) = STEPS.lock() else {
+        return String::new();
+    };
+    let ends = steps.iter().skip(1).map(|s| s.1);
+    let mut out = String::new();
+    for ((name, from), to) in steps.iter().zip(ends.chain([Instant::now()])) {
+        let _ = write!(out, " {name} {:.1}", (to - *from).as_secs_f32());
+    }
+    out
+}
+
 struct Rng(u64);
 
 impl Rng {
@@ -299,9 +321,11 @@ fn cycle_doc(bytes: &[u8], name: &str) -> Result<(), String> {
 
 fn cycle_sheet(bytes: &[u8], name: &str) -> Result<(), String> {
     let mut e = SheetEngine::with_bundled_fonts();
+    step("open");
     let Ok(info) = e.open(bytes, name) else {
         return Ok(());
     };
+    step("draw");
     for sheet in 0..info.sheets.len().min(8) {
         for scroll in [0.0, 4_000.0] {
             let _ = e.render_json(&ViewRequest {
@@ -313,11 +337,14 @@ fn cycle_sheet(bytes: &[u8], name: &str) -> Result<(), String> {
             });
         }
     }
+    step("calculate");
     let _ = e.exec_json(r#"{"cmd":"calculate"}"#);
+    step("save");
     let saved = e
         .save("xlsx", 0)
         .map_err(|err| format!("does not save: {err}"))?;
     let mut again = SheetEngine::with_bundled_fonts();
+    step("reopen");
     let info2 = again
         .open(&saved, "saved.xlsx")
         .map_err(|err| format!("saved copy does not open: {err}"))?;
@@ -335,6 +362,7 @@ fn cycle_sheet(bytes: &[u8], name: &str) -> Result<(), String> {
 /// taken back before the usual cycle.
 fn cycle_shared(bytes: &[u8]) -> Result<(), String> {
     let mut e = SheetEngine::with_bundled_fonts();
+    step("open");
     if e.open(bytes, "fuzz.xlsx").is_err() {
         return Ok(());
     }
@@ -349,11 +377,15 @@ fn cycle_shared(bytes: &[u8]) -> Result<(), String> {
         format!(r#"{{"cmd":"shiftCells","sheet":0,"range":{col},"down":false,"insert":false}}"#),
         format!(r#"{{"cmd":"fillDir","sheet":0,"range":{block},"dir":"down"}}"#),
     ] {
+        step(c.split('"').nth(3).unwrap_or(""));
         let _ = e.exec_json(&c);
     }
+    step("type");
     let _ = e.set_input(0, 0, 0, "=B2+1");
+    step("save");
     e.save("xlsx", 0)
         .map_err(|err| format!("does not save after edits: {err}"))?;
+    step("undo");
     while matches!(e.undo(), Ok(true)) {}
     cycle_sheet(bytes, "fuzz.xlsx")
 }
@@ -483,7 +515,7 @@ fn watchdog(slot: Slot) {
         let Some(r) = guard.as_ref() else { continue };
         let grown = in_use() - r.heap;
         let kind = if r.since.elapsed() > BUDGET {
-            format!("hang {}", r.what)
+            format!("hang {} (seconds:{})", r.what, step_times())
         } else if grown > HEAP {
             format!("heap {} MB {}", grown >> 20, r.what)
         } else {
@@ -528,6 +560,9 @@ impl Driver {
     fn run(&mut self, what: &str, ext: &str, bytes: Vec<u8>) {
         let bytes = Arc::new(bytes);
         self.runs += 1;
+        if let Ok(mut s) = STEPS.lock() {
+            s.clear();
+        }
         if let Ok(mut s) = self.slot.lock() {
             *s = Some(Running {
                 what: what.to_owned(),

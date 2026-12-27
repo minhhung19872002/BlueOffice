@@ -676,7 +676,7 @@ fn tables_have_a_column_for_each_column_of_their_range() {
     for (range, names, want, count) in [
         ("A1:XFD9", 2, "A1:B9", 2),
         ("B2:C9", 5, "B2:C9", 2),
-        ("B2:F9", 0, "B2:B9", 1),
+        ("B2:F9", 0, "", 0), // no table without columns
     ] {
         let mut wb = read_xlsx(&fixture()).unwrap();
         wb.sheets[0].tables = vec![Table {
@@ -694,10 +694,8 @@ fn tables_have_a_column_for_each_column_of_their_range() {
             ..Table::default()
         }];
         let back = read_xlsx(&write_xlsx(&wb).unwrap()).unwrap();
-        let t = &back.sheets[0].tables[0];
-        assert_eq!(
-            (t.range.to_string().as_str(), t.columns.len()),
-            (want, count)
-        );
+        let t = back.sheets[0].tables.first();
+        let got = t.map(|t| (t.range.to_string(), t.columns.len()));
+        assert_eq!(got.unwrap_or_default(), (want.to_owned(), count));
     }
 }

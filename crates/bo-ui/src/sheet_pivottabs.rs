@@ -623,6 +623,19 @@ impl SheetWindow {
             .collect()
     }
 
+    /// The active field when its items have others below them.
+    fn pivot_outer_field(&mut self) -> Option<u32> {
+        let (f, _, value) = self.pivot_active_field()?;
+        let info = self.pivot_ref()?.info;
+        let outer = |k: &str| {
+            info.get(k)
+                .and_then(Value::as_array)
+                .and_then(|a| a.split_last())
+                .is_some_and(|(_, o)| o.iter().any(|x| x.as_u64() == Some(u64::from(f))))
+        };
+        (!value && (outer("rows") || outer("cols"))).then_some(f)
+    }
+
     /// The field of the active cell: a row / column field whose item the cell shows, or the
     /// value field of a value cell (index into the source fields, caption).
     pub(super) fn pivot_active_field(&mut self) -> Option<(u32, String, bool)> {
@@ -804,16 +817,15 @@ impl SheetWindow {
         if want {
             let field = self.pivot_active_field();
             self.pivot_field_caption = field.as_ref().map(|f| f.1.clone()).unwrap_or_default();
-            // As the reference on a report over a range: drilling, expanding and filter
-            // connections need hierarchies / slicers; Field Settings here edits value fields.
+            // As the reference on a report over a range: drilling and filter connections need
+            // hierarchies / slicers; Field Settings here edits value fields. Expanding needs an
+            // item with others below it.
             // Insert Timeline stays enabled (the reference enables it in any report over a
             // range and lists the date fields, or says there are none).
-            dim = vec![
-                "sheet.pvtShowDetails",
-                "sheet.pvtExpand",
-                "sheet.pvtCollapse",
-                "sheet.pvtFilterConn",
-            ];
+            dim = vec!["sheet.pvtShowDetails", "sheet.pvtFilterConn"];
+            if self.pivot_outer_field().is_none() {
+                dim.extend(["sheet.pvtExpand", "sheet.pvtCollapse"]);
+            }
             if field.is_none() {
                 dim.push("sheet.pvtFieldSettings");
             }
@@ -1136,6 +1148,22 @@ impl SheetWindow {
                 self.pane_changed = true;
                 true
             }
+            "sheet.pvtExpand" | "sheet.pvtCollapse" => {
+                let Some(field) = self.pivot_outer_field() else {
+                    return Some(false);
+                };
+                let (row, col) = self.view.active();
+                let state = if id == "sheet.pvtExpand" {
+                    "expand"
+                } else {
+                    "collapse"
+                };
+                let labels = self.pivot_labels();
+                self.view.run(json!({
+                    "cmd": "pivotDrill", "row": row, "col": col, "field": field,
+                    "state": state, "labels": labels,
+                }))
+            }
             "sheet.pvtFieldSettings" => match self.pivot_active_field() {
                 Some((f, _, true)) => {
                     self.sync_pivot_pane();
@@ -1156,7 +1184,7 @@ impl SheetWindow {
         })
     }
 
-    fn pivot_labels(&self) -> Value {
+    pub(super) fn pivot_labels(&self) -> Value {
         json!({
             "grandTotal": self.t("sheetInsert.grandTotal", "Grand Total"),
             "rowLabels": self.t("sheetInsert.rowLabels", "Row Labels"),

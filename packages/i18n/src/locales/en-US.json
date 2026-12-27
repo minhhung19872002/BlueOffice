@@ -20056,6 +20056,8 @@
         "options": "Options",
         "fieldSettings": "Field Settings",
         "showDetails": "Show Details",
+        "expandField": "Expand Field",
+        "collapseField": "Collapse Field",
         "groupSelection": "Group Selection",
         "ungroupSelection": "Ungroup",
         "refresh": "Refresh",

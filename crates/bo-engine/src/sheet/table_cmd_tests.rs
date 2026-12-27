@@ -319,7 +319,7 @@ fn deleted_and_inserted_rows_and_columns_keep_the_table_whole() {
     }
     assert_eq!(range(&e), whole);
     e.structural(0, true, 0, 4, true).unwrap();
-    assert!(e.workbook().unwrap().sheets[0].tables.is_empty());
+    assert_eq!(e.workbook().unwrap().sheets[0].tables.len(), 0);
     e.undo().unwrap();
     // The filter grows with the table; a new column has its name in the header cell.
     e.structural(0, true, 2, 2, false).unwrap();

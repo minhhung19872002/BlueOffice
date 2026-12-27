@@ -1,0 +1,1 @@
+windows: build -p bo-cli

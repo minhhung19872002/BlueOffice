@@ -33,6 +33,7 @@ pub mod ocsp;
 pub mod ooxml;
 pub(crate) mod ooxml_verify;
 pub mod pdf;
+mod pdf_bytes;
 #[cfg(feature = "pkcs11")]
 pub mod pkcs11;
 pub mod policy;

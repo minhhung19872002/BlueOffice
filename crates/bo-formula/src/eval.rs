@@ -3,7 +3,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use crate::ast::{BinaryOp, Expr, StructRef, UnaryOp};
+use crate::ast::{BinaryOp, Expr, StructRef, UnaryOp, LOST};
 use crate::date::DateSystem;
 use crate::functions::{self, FnKind, Lift};
 use crate::provider::{CellProvider, TableInfo, WebProvider};
@@ -319,6 +319,9 @@ impl<'a> Ctx<'a> {
     }
 
     fn eval_name(&mut self, sheet: Option<&SheetRef>, name: &str) -> Value {
+        if name == LOST {
+            return Value::Error(ErrorKind::Ref);
+        }
         if sheet.is_none() {
             if let Some(v) = self.lookup_var(name) {
                 return v;

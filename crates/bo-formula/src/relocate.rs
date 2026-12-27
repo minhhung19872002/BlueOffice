@@ -4,7 +4,6 @@
 use crate::ast::Expr;
 use crate::reference::{same_name, CellAddr, RefKind, Reference, SheetRef, MAX_COLS, MAX_ROWS};
 use crate::shift::collapse_spill_error;
-use crate::value::ErrorKind;
 
 /// A block of cells moved by cut and paste: the rectangle
 /// (`first_row`, `first_col`)–(`last_row`, `last_col`) of sheet `from_sheet`,
@@ -195,7 +194,7 @@ impl MovedBlock {
                     }
                 };
                 let (sheet, kind) = match self.fate(&r.kind, from, to) {
-                    Fate::Lost => return Expr::Error(ErrorKind::Ref),
+                    Fate::Lost => return Expr::lost(r.sheet),
                     Fate::Keep => (home(&r), r.kind),
                     Fate::Here(kind) => (home(&r), kind),
                     Fate::Moved(kind) if one_sheet => (r.sheet, kind),
@@ -331,12 +330,13 @@ pub fn transpose_refs(expr: &Expr, t: &Transposed<'_>) -> Expr {
             RefKind::Cell(a) => cell(&a).map(RefKind::Cell),
             _ => range(&a, &b),
         };
-        kind.map_or(Expr::Error(ErrorKind::Ref), |kind| {
-            Expr::Ref(Reference {
+        match kind {
+            Some(kind) => Expr::Ref(Reference {
                 sheet: r.sheet,
                 kind,
-            })
-        })
+            }),
+            None => Expr::lost(r.sheet),
+        }
     })
 }
 
@@ -534,8 +534,8 @@ mod tests {
             ("SUM($C$5:$D$6)", "SUM($A$1:$B$2)"),
             ("SUM(C5:D$6)", "SUM(A1:$B2)"),
             ("E3", "#REF!"),
-            ("Data!A1", "#REF!"),
-            ("SUM(Data!A:A)", "SUM(#REF!)"),
+            ("Data!A1", "Data!#REF!"),
+            ("SUM(Data!A:A)", "SUM(Data!#REF!)"),
             ("SUM(6:6)", "SUM(#REF!)"),
             ("SUM($D:$D)", "SUM($D:$D)"),
             ("SUM($D:G)", "SUM($D:G)"),

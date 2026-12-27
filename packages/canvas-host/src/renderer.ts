@@ -65,6 +65,9 @@ export interface CanvasLike {
     dw: number,
     dh: number,
   ): void;
+  /** Text in the browser's own fonts, for characters no loaded font has. */
+  font?: string;
+  fillText?(text: string, x: number, y: number, maxWidth?: number): void;
 }
 
 /** A canvas pattern (`setTransform` anchors its tiles). */
@@ -418,6 +421,53 @@ export function renderPage(
   ctx.restore();
 }
 
+/** A stretch of a run without glyphs (glyph 0) in the fonts of the engine. */
+interface MissingText {
+  /** Glyphs `from` ≤ i < `to`. */
+  from: number;
+  to: number;
+  text: string;
+  x: number;
+  y: number;
+  /** Space up to the next glyph; `undefined` at the end of the run. */
+  room?: number;
+}
+
+/**
+ * The characters of a run that no loaded font has: the browser build has the bundled fonts
+ * only, without Arabic, Thai, Chinese, … The browser's own fonts draw them.
+ */
+export function missingText(cmd: Extract<DisplayCommand, { op: 'glyphs' }>): MissingText[] {
+  const out: MissingText[] = [];
+  const gs = cmd.glyphs;
+  if (!gs.some((g) => g[0] === 0)) return out;
+  const bytes = new TextEncoder().encode(cmd.text);
+  const slice = (a: number, b: number) => new TextDecoder().decode(bytes.subarray(a, b));
+  const starts = [...new Set(gs.map((g) => g[3]))].sort((a, b) => a - b);
+  const after = (cluster: number) => starts.find((c) => c > cluster) ?? bytes.length;
+  const blank = (i: number) => slice(gs[i]![3], after(gs[i]![3])).trim() === '';
+  for (let i = 0; i < gs.length; i++) {
+    if (gs[i]![0] !== 0) continue;
+    // Words apart by spaces only stay together: the browser orders them.
+    let to = i + 1;
+    for (let k = to; k < gs.length && (gs[k]![0] === 0 || blank(k)); k++)
+      if (gs[k]![0] === 0) to = k + 1;
+    const own = gs.slice(i, to).map((g) => g[3]);
+    const text = slice(Math.min(...own), after(Math.max(...own)));
+    const next = gs[to];
+    out.push({
+      from: i,
+      to,
+      text,
+      x: gs[i]![1],
+      y: gs[i]![2],
+      ...(next && next[1] > gs[i]![1] ? { room: next[1] - gs[i]![1] } : {}),
+    });
+    i = to - 1;
+  }
+  return out;
+}
+
 function drawCommand(
   ctx: CanvasLike,
   cmd: DisplayCommand,
@@ -491,7 +541,15 @@ function drawCommand(
     }
     case 'glyphs': {
       ctx.fillStyle = rgba(cmd.color);
-      for (const g of cmd.glyphs) {
+      const missing = ctx.fillText ? missingText(cmd) : [];
+      for (const m of missing) {
+        ctx.save();
+        ctx.font = `${cmd.size}px "Segoe UI", "Noto Sans", system-ui, sans-serif`;
+        ctx.fillText!(m.text, cmd.x + m.x, cmd.y + m.y, m.room);
+        ctx.restore();
+      }
+      for (const [i, g] of cmd.glyphs.entries()) {
+        if (missing.some((m) => i >= m.from && i < m.to)) continue;
         const cached = glyphs.get(cmd.face, g[0]);
         if (!cached?.path) continue;
         const s = cmd.size / cached.unitsPerEm;

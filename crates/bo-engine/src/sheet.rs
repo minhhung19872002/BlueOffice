@@ -828,6 +828,11 @@ pub(crate) fn read_workbook_bytes(bytes: &[u8], name: &str, locale: &Locale) -> 
     read_workbook_and_losses(bytes, name, locale).map(|r| r.0)
 }
 
+/// The `.xls` workbook in `bytes`, such as that of a chart in a `.ppt`.
+pub(crate) fn legacy_workbook(bytes: &[u8]) -> Option<Workbook> {
+    bo_binary::read_xls(bytes).ok().map(legacy::from_legacy)
+}
+
 /// The workbook, and what the file has that is not read ([`bo_binary::Lost`]).
 fn read_workbook_and_losses(
     bytes: &[u8],
@@ -4317,12 +4322,13 @@ impl SheetEngine {
         self.fonts.set_system_fonts(index);
     }
 
-    /// Sets the clock used by `NOW()`/`TODAY()` (Unix milliseconds, UTC).
-    /// Browser hosts call it with `Date.now()` since WASM has no clock.
+    /// Sets the clock used by `NOW()`/`TODAY()`, date filters and printed dates: milliseconds
+    /// from 1970-01-01 00:00 on the user's clock to their local time (Unix time plus the
+    /// offset of the time zone), as both functions give the local time.
     #[allow(clippy::cast_precision_loss)]
-    pub fn set_now_ms(&mut self, unix_ms: u64) {
+    pub fn set_now_ms(&mut self, local_ms: u64) {
         // 1970-01-01 is serial 25569 in the 1900 date system.
-        let mut serial = unix_ms as f64 / 86_400_000.0 + 25_569.0;
+        let mut serial = local_ms as f64 / 86_400_000.0 + 25_569.0;
         if self.wb.as_deref().is_some_and(|w| w.date1904) {
             serial -= 1_462.0;
         }

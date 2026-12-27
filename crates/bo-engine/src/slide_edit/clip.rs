@@ -226,7 +226,9 @@ pub fn strip_rel_refs(n: &ShapeNode, ids: &[String]) -> ShapeNode {
     if !rel_ids(n).iter().any(|id| ids.contains(id)) {
         return n.clone();
     }
-    let mut el = bo_pptx::write_node(n);
+    let mut kept = [n.clone()];
+    super::fit::keep_raised(&mut kept);
+    let mut el = bo_pptx::write_node(&kept[0]);
     strip(&mut el, ids);
     bo_pptx::parse_node(&el)
 }

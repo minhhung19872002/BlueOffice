@@ -38,6 +38,8 @@ type Run = (cmd: EditCommand) => Promise<EditResult | null>;
 /** Dialogs of this file (the editor's `dialog` state). */
 export type MailMergeDialogId =
   | 'mergeRecipients'
+  | 'mergeNewList'
+  | 'mergeEditList'
   | 'mergeRule'
   | 'mergeRules'
   | 'mergeEnvelope'
@@ -76,10 +78,10 @@ export const FILTER_OPS: FilterOp[] = [
 ];
 
 /** How the merge finishes. */
-export type FinishMode = 'document' | 'pdfs' | 'email';
+export type FinishMode = 'document' | 'print' | 'pdfs' | 'email';
 
 /** Footer with Cancel / OK. */
-function Buttons({
+export function Buttons({
   onCancel,
   onOk,
   okTestId,
@@ -231,10 +233,13 @@ export function recipientOptions(
 export function RecipientsDialog({
   merge,
   run,
+  onEdit,
   onClose,
 }: {
   merge: MergeState | null;
   run: Run;
+  /** Opens the entries themselves for editing. */
+  onEdit?: () => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -275,6 +280,24 @@ export function RecipientsDialog({
       else n.add(index);
       return n;
     });
+  /** A column header sorts by it, again the other way round. */
+  const sortBy = (field: string) => {
+    const first = sort[0];
+    const down = first?.field === field && !first.descending;
+    const next = [
+      { field, descending: down },
+      ...sort.slice(1).filter((k) => k.field !== field),
+      { field: '' },
+      { field: '' },
+    ].slice(0, 3);
+    setSort(next);
+    void refresh(recipientOptions(filter, next, excluded));
+  };
+  // In the order of the merge; what is left out comes after.
+  const rows = [...(records?.rows ?? [])].sort(
+    (a, b) => (a.position ?? a.index + 1e9) - (b.position ?? b.index + 1e9),
+  );
+  const allIn = rows.every((r) => !excluded.has(r.index));
   const dupeRows = new Set((dupes ?? []).flat());
   const findDupes = async () => {
     const r = await run({ cmd: 'mergeDuplicates' });
@@ -299,6 +322,72 @@ export function RecipientsDialog({
       footer={<Buttons onCancel={onClose} onOk={() => void ok()} okTestId="merge-recipients-ok" />}
     >
       <div className={styles.formGrid}>
+        <div style={{ maxHeight: 260, overflow: 'auto' }}>
+          <table data-testid="merge-records">
+            <thead>
+              <tr>
+                <th>
+                  <input
+                    type="checkbox"
+                    aria-label={t('mailMerge.recipients.includeAll')}
+                    title={t('mailMerge.recipients.includeAll')}
+                    data-testid="merge-include-all"
+                    checked={allIn}
+                    onChange={() => setExcluded(new Set(allIn ? rows.map((r) => r.index) : []))}
+                  />
+                </th>
+                {fields.map((f) => (
+                  <th
+                    key={f}
+                    aria-sort={
+                      sort[0]?.field !== f
+                        ? undefined
+                        : sort[0].descending
+                          ? 'descending'
+                          : 'ascending'
+                    }
+                  >
+                    <button
+                      type="button"
+                      className={styles.listHeader}
+                      data-testid={`merge-sort-by-${f}`}
+                      onClick={() => sortBy(f)}
+                    >
+                      {f}
+                    </button>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr
+                  key={r.index}
+                  data-testid={`merge-record-${r.index}`}
+                  data-active={r.position !== undefined}
+                  data-duplicate={dupeRows.has(r.index) || undefined}
+                  style={{
+                    opacity: r.position === undefined && !excluded.has(r.index) ? 0.5 : 1,
+                    fontWeight: dupeRows.has(r.index) ? 600 : undefined,
+                  }}
+                >
+                  <td>
+                    <input
+                      type="checkbox"
+                      aria-label={t('mailMerge.recipients.includeRecord', { n: r.index + 1 })}
+                      data-testid={`merge-include-${r.index}`}
+                      checked={!excluded.has(r.index)}
+                      onChange={() => toggle(r.index)}
+                    />
+                  </td>
+                  {r.values.map((v, i) => (
+                    <td key={i}>{v}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
         <fieldset className={styles.field}>
           <legend>{t('mailMerge.recipients.filter')}</legend>
           {filter.map((r, i) => (
@@ -405,6 +494,16 @@ export function RecipientsDialog({
           >
             {t('mailMerge.recipients.duplicates')}
           </button>
+          {onEdit && (
+            <button
+              type="button"
+              className={styles.dialogButton}
+              data-testid="merge-edit-list"
+              onClick={onEdit}
+            >
+              {t('mailMerge.recipients.edit')}
+            </button>
+          )}
           {dupes && (
             <span data-testid="merge-duplicates-count">
               {t('mailMerge.recipients.duplicateGroups', { count: dupes.length })}
@@ -418,45 +517,6 @@ export function RecipientsDialog({
               })}
             </span>
           )}
-        </div>
-        <div style={{ maxHeight: 260, overflow: 'auto' }}>
-          <table data-testid="merge-records">
-            <thead>
-              <tr>
-                <th>{t('mailMerge.recipients.include')}</th>
-                {fields.map((f) => (
-                  <th key={f}>{f}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {(records?.rows ?? []).map((r) => (
-                <tr
-                  key={r.index}
-                  data-testid={`merge-record-${r.index}`}
-                  data-active={r.position !== undefined}
-                  data-duplicate={dupeRows.has(r.index) || undefined}
-                  style={{
-                    opacity: r.position === undefined && !excluded.has(r.index) ? 0.5 : 1,
-                    fontWeight: dupeRows.has(r.index) ? 600 : undefined,
-                  }}
-                >
-                  <td>
-                    <input
-                      type="checkbox"
-                      aria-label={t('mailMerge.recipients.includeRecord', { n: r.index + 1 })}
-                      data-testid={`merge-include-${r.index}`}
-                      checked={!excluded.has(r.index)}
-                      onChange={() => toggle(r.index)}
-                    />
-                  </td>
-                  {r.values.map((v, i) => (
-                    <td key={i}>{v}</td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
         </div>
         <ErrorLine error={error} testId="merge-recipients-error" />
       </div>
@@ -701,8 +761,10 @@ export function fromBase64(b64: string): Uint8Array {
 
 /** Hooks the finish dialog calls for what it produced. */
 export interface FinishHost {
-  /** The open document was replaced by the merged one. */
-  onMerged: (res: EditResult) => Promise<void> | void;
+  /** The merged document (.docx) goes into a window of its own. */
+  onMerged: (bytes: Uint8Array) => Promise<void> | void;
+  /** The merged document as a PDF, to print. */
+  onPrint?: (pdf: Uint8Array) => Promise<void> | void;
   /** Save the zip of PDFs. */
   saveZip: (bytes: Uint8Array, name: string) => Promise<unknown>;
   /** Send e-mails (absent: the e-mail mode is unavailable). */
@@ -732,6 +794,18 @@ export function FinishDialog({
   const [once, setOnce] = useState<Record<string, string>>({});
   const [perRecord, setPerRecord] = useState<Record<string, string[]>>({});
   const [perRecordOn, setPerRecordOn] = useState<Record<string, boolean>>({});
+  const [which, setWhich] = useState<'all' | 'current' | 'range'>('all');
+  const [from, setFrom] = useState('1');
+  const [upTo, setUpTo] = useState('');
+  const count = merge?.active ?? merge?.count ?? 0;
+  const range = ((): [number, number] | undefined | null => {
+    if (which === 'all') return undefined;
+    if (which === 'current') return [(merge?.preview ?? 0) + 1, (merge?.preview ?? 0) + 1];
+    const [a, b] = [Number(from || 1), Number(upTo || count)];
+    return Number.isInteger(a) && Number.isInteger(b) && a >= 1 && b >= a && a <= count
+      ? [a, b]
+      : null;
+  })();
   const [pattern, setPattern] = useState(fields[0] ? `«${fields[0]}»` : '');
   const emailField = fields.find((f) => /e-?mail|thư/i.test(f)) ?? fields[0] ?? '';
   const [to, setTo] = useState(emailField);
@@ -757,10 +831,16 @@ export function FinishDialog({
           answers: answersOf(prompts, once, perRecord, perRecordOn),
         });
       }
-      if (mode === 'document') {
-        const r = await run({ cmd: 'mergeToDocument' });
-        if (!r || r.error) throw new Error(r?.error ?? t('mailMerge.failed'));
-        await host.onMerged(r);
+      if (mode === 'document' || mode === 'print') {
+        const r = await run({
+          cmd: 'mergeToFile',
+          ...(range ? { range } : {}),
+          ...(mode === 'print' ? { pdf: true } : {}),
+        });
+        const file = r?.mergeOut?.file;
+        if (!r || r.error || !file) throw new Error(r?.error ?? t('mailMerge.failed'));
+        if (mode === 'print') await host.onPrint?.(fromBase64(file));
+        else await host.onMerged(fromBase64(file));
         onClose();
       } else if (mode === 'pdfs') {
         const r = await run({ cmd: 'mergeToPdfs', pattern });
@@ -795,7 +875,10 @@ export function FinishDialog({
     }
   };
   const disabled =
-    busy || (mode === 'email' && (!to || !subject.trim() || !host.mail)) || done !== null;
+    busy ||
+    range === null ||
+    (mode === 'email' && (!to || !subject.trim() || !host.mail)) ||
+    done !== null;
   return (
     <Dialog
       open
@@ -857,6 +940,46 @@ export function FinishDialog({
             )}
           </fieldset>
         ))}
+        {(mode === 'document' || mode === 'print') && (
+          <fieldset className={styles.field} data-testid="merge-range">
+            <legend>{t(`mailMerge.finish.${mode}Records`)}</legend>
+            {(['all', 'current', 'range'] as const).map((w) => (
+              <label key={w}>
+                <input
+                  type="radio"
+                  name="merge-range"
+                  data-testid={`merge-range-${w}`}
+                  checked={which === w}
+                  onChange={() => setWhich(w)}
+                />
+                <span>{t(`mailMerge.finish.range.${w}`)}</span>
+              </label>
+            ))}
+            <div>
+              <input
+                type="number"
+                min={1}
+                max={count}
+                aria-label={t('mailMerge.finish.range.range')}
+                data-testid="merge-range-from"
+                value={from}
+                onFocus={() => setWhich('range')}
+                onChange={(e) => setFrom(e.target.value)}
+              />
+              {' – '}
+              <input
+                type="number"
+                min={1}
+                max={count}
+                aria-label={t('mailMerge.finish.range.to')}
+                data-testid="merge-range-to"
+                value={upTo}
+                onFocus={() => setWhich('range')}
+                onChange={(e) => setUpTo(e.target.value)}
+              />
+            </div>
+          </fieldset>
+        )}
         {mode === 'pdfs' && (
           <label className={styles.field}>
             <span>{t('mailMerge.finish.fileName')}</span>

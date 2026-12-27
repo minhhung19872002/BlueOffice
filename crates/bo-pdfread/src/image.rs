@@ -7,6 +7,9 @@ use crate::filters::{self, Codec};
 use crate::store::Document;
 use lopdf::{Dictionary, Object};
 
+#[path = "bigpic38.rs"]
+mod bigpic38;
+
 /// Largest decoded image (pixels); bigger images are sampled down.
 const MAX_PIXELS: u64 = 24 * 1024 * 1024;
 /// Largest picture read (pixels, before it is sampled down): black and white at 600 dots per
@@ -220,6 +223,9 @@ pub(crate) fn decode(p: &Params<'_>) -> Option<Image> {
     let (w, h) = (width as usize, height as usize);
     if (w as u64) * (h as u64) > MAX_SOURCE {
         return None;
+    }
+    if let Some(i) = bigpic38::decode(p, w, h) {
+        return Some(i);
     }
     let (bytes, codec) = filters::decode(doc, dict, p.data).ok()?;
     // Bi-level codecs become plain 1-bit samples.

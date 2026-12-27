@@ -32,6 +32,7 @@ fn all_of_these_is_read() {
         "doc-objects",
         "doc-form",
         "doc-equations",
+        "doc-rows",
     ] {
         assert_eq!(open(name).1, [], "{name}");
     }
@@ -481,4 +482,26 @@ fn equations_are_pictures_without_a_field() {
         .flat_map(|r| &r.content)
         .filter(|c| matches!(c, RunContent::Opaque(_)));
     assert_eq!(opaque.count(), 0);
+}
+
+#[test]
+fn inserted_and_deleted_rows_and_a_changed_page() {
+    let (doc, _) = open("doc-rows");
+    let section = &doc.sections[0];
+    let rows = &table(&section.blocks).rows;
+    let by = |m: &Option<bo_model::RevMark>| m.as_ref().map(|m| m.info.author.clone());
+    let marks = Vec::from_iter(rows.iter().map(|r| (by(&r.props.ins), by(&r.props.del))));
+    let (an, binh) = (Some("Nguyễn Văn An".into()), Some("Trần Thị Bình".into()));
+    assert_eq!(
+        marks,
+        [(None, None), (an, None), (None, binh), (None, None)]
+    );
+    // The page was turned.
+    let old = section.change.as_ref().unwrap();
+    assert_eq!(old.info.date.as_deref(), Some("2026-11-07T08:00:00Z"));
+    assert!(section.page.width > section.page.height);
+    assert_eq!(
+        (old.page.width, old.page.height),
+        (section.page.height, section.page.width)
+    );
 }

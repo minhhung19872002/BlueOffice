@@ -499,27 +499,32 @@ fn free_outlines_connectors_and_flips_export_to_odp() {
     e.open(&corpus("slide/slide-shapes-lines.pptx"), "l.pptx")
         .unwrap();
     let odp = e.export_odp().unwrap();
-    let deck = bo_odf::read_odp_deck(&odp).unwrap();
-    let paths = deck.slides[0]
-        .shapes
-        .iter()
-        .filter(|s| s.path.is_some())
-        .count();
-    assert!(paths >= 2, "{paths}");
-    // Opened again, they are custom geometries.
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&odp)).unwrap();
+    let xml = std::io::read_to_string(zip.by_name("content.xml").unwrap()).unwrap();
+    for name in ["Elbow Connector 39", "Freeform 42"] {
+        let shape = xml.split(&format!("draw:name=\"{name}\"")).nth(1).unwrap();
+        let shape = shape.split("</draw:custom-shape>").next().unwrap();
+        assert!(shape.contains("draw:enhanced-path=\"M "), "{name}: {shape}");
+    }
+    // Opened again, the freeform is a custom geometry, the connector the preset it was.
     let mut back = Engine::with_bundled_fonts();
     back.open(&odp, "l.odp").unwrap();
-    let pres = back.presentation().unwrap();
-    let custom = pres.slides[0]
-        .data
-        .shapes
-        .iter()
-        .filter(|n| {
-            matches!(n, bo_model::slide::ShapeNode::Shape(s)
-                if matches!(s.props.geometry, Some(bo_model::slide::Geometry::Custom(_))))
-        })
-        .count();
-    assert_eq!(custom, paths);
+    let geometry = |e: &Engine, name: &str| {
+        let shapes = &e.presentation().unwrap().slides[0].data.shapes;
+        let props = shapes.iter().find_map(|n| match n {
+            bo_model::slide::ShapeNode::Shape(s) if s.nv.name == name => Some(&s.props),
+            bo_model::slide::ShapeNode::Connector(c) if c.nv.name == name => Some(&c.props),
+            _ => None,
+        });
+        props.unwrap().geometry.clone().unwrap()
+    };
+    assert!(matches!(
+        geometry(&back, "Freeform 42"),
+        bo_model::slide::Geometry::Custom(_)
+    ));
+    let elbow = geometry(&e, "Elbow Connector 39");
+    assert!(matches!(elbow, bo_model::slide::Geometry::Preset { .. }));
+    assert_eq!(geometry(&back, "Elbow Connector 39"), elbow);
     // A flipped shape in a group stays flipped.
     let mut e = Engine::with_bundled_fonts();
     e.open(&corpus("slide/slide-shapes-groups.pptx"), "g.pptx")

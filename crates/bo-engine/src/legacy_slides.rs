@@ -1581,7 +1581,6 @@ fn odp_shape(f: &bo_pptx::FlatShape) -> bo_odf::OdpShape {
             let size = (f.cx as f64 / 12_700.0, f.cy as f64 / 12_700.0);
             crate::odf_chart::to_odf(&c.0, size, &c.1)
         }),
-        ..bo_odf::OdpShape::default()
     }
 }
 

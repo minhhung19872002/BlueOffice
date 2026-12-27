@@ -1,2 +1,3 @@
-linux: test -p bo-odf -p bo-pptx -p bo-engine -p bo-cli --no-fail-fast
-linux: clippy --keep-going -p bo-odf -p bo-pptx -p bo-engine -p bo-cli --all-targets -- -D warnings
+linux: test -p bo-odf -p bo-binary -p bo-pptx -p bo-engine -p bo-cli --no-fail-fast
+linux: clippy --keep-going -p bo-odf -p bo-binary -p bo-pptx -p bo-engine -p bo-cli --all-targets -- -D warnings
+windows: build -p bo-cli --release

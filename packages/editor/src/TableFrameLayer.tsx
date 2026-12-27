@@ -29,7 +29,7 @@ export function TableFrameLayer({
   box,
   frame,
   hover,
-  movable = true,
+  onPage = true,
   run,
 }: {
   /** The page on screen. */
@@ -38,8 +38,8 @@ export function TableFrameLayer({
   frame: TableFrame;
   /** Pointer on the page in points. */
   hover: { x: number; y: number } | null;
-  /** Its place on the page can change (not in Web Layout, which has no pages). */
-  movable?: boolean;
+  /** It is put on the page; in Web Layout, which has no pages, beside its paragraph. */
+  onPage?: boolean;
   /** Runs the commands as one step, the caret in the table first. */
   run: (frame: TableFrame, commands: EditCommand[]) => Promise<unknown>;
 }) {
@@ -91,11 +91,11 @@ export function TableFrameLayer({
             right_from_text: 180,
             top_from_text: 0,
             bottom_from_text: 0,
-            horz_anchor: 'page',
-            vert_anchor: 'page',
-            x: twips(Math.max(0, b.x + dx)),
+            horz_anchor: onPage ? 'page' : 'text',
+            vert_anchor: onPage ? 'page' : 'text',
+            x: twips(onPage ? Math.max(0, b.x + dx) : (frame.place?.[0] ?? 0) + dx),
             x_align: null,
-            y: twips(Math.max(0, b.y + dy)),
+            y: twips(onPage ? Math.max(0, b.y + dy) : (frame.place?.[1] ?? 0) + dy),
             y_align: null,
           },
         },
@@ -114,7 +114,6 @@ export function TableFrameLayer({
     const move = (ev: PointerEvent) => {
       const dx = ev.clientX - from.x;
       const dy = ev.clientY - from.y;
-      if (kind === 'move' && !movable) return;
       if (!now && Math.hypot(dx, dy) < SLOP) return;
       now = { kind, dx: kind === 'row' ? 0 : dx, dy: kind === 'column' ? 0 : dy };
       setDrag(now);
@@ -279,7 +278,7 @@ export function TableFrames({
   pageBox,
   caret,
   revision,
-  movable,
+  onPage,
   query,
   run,
 }: {
@@ -293,7 +292,7 @@ export function TableFrames({
   /** Changes with the document: a table found before may lie elsewhere then. */
   revision: number;
   /** As in {@link TableFrameLayer}. */
-  movable: boolean;
+  onPage: boolean;
   query: (c: EditCommand) => Promise<EditResult | null | undefined>;
   run: (frame: TableFrame, commands: EditCommand[]) => Promise<unknown>;
 }) {
@@ -364,5 +363,5 @@ export function TableFrames({
   const f = over?.frame ?? caret;
   const box = over?.frame ? over.box : pageBox;
   if (!f || !box) return null;
-  return <TableFrameLayer box={box} frame={f} hover={over} movable={movable} run={run} />;
+  return <TableFrameLayer box={box} frame={f} hover={over} onPage={onPage} run={run} />;
 }

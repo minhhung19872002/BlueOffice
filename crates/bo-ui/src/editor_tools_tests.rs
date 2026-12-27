@@ -619,3 +619,51 @@ fn file_page_kinds_and_arrow_keys() {
         .iter()
         .any(|r| matches!(r, crate::ReaderRequest::SaveAsIn(d) if *d == *std::path::Path::new(r"D:\somewhere"))));
 }
+
+#[test]
+fn the_find_box_has_its_buttons_and_marks_one_place() {
+    let mut w = window(3);
+    w.handle(
+        Input::Key(
+            Key::Letter('f'),
+            Mods {
+                ctrl: true,
+                ..Mods::default()
+            },
+        ),
+        &Fixed,
+    );
+    w.handle(Input::Text("Page".into()), &Fixed);
+    let b = w.r.box_buttons38().expect("buttons");
+    let press = |w: &mut crate::EditorWindow, i: usize| {
+        let r: [f32; 4] = b[i];
+        let (x, y) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+        let (count, shift) = (1, false);
+        w.handle(Input::Press { x, y, count, shift }, &Fixed);
+        w.handle(Input::Release { x, y }, &Fixed);
+    };
+    let at = |w: &crate::EditorWindow| w.view().and_then(crate::ReaderView::current_hit);
+    press(&mut w, 1);
+    for _ in 0..20 {
+        w.handle(Input::Tick, &Fixed);
+    }
+    assert_eq!(at(&w), Some(0));
+    press(&mut w, 1);
+    assert_eq!(at(&w), Some(1));
+    press(&mut w, 0);
+    assert_eq!(at(&w), Some(0));
+    // The place it is at is selected; the others are marked on request, which is kept.
+    assert!(w.view().is_some_and(|v| v.selection().is_some()));
+    assert_eq!(
+        (w.r.hit_colour15(true), w.r.hit_colour15(false)),
+        (None, None)
+    );
+    w.run("find19.all", &Fixed);
+    assert_eq!(w.r.hit_colour15(false), Some(crate::reader_view::HIT));
+    assert!(w
+        .take_requests()
+        .iter()
+        .any(|r| matches!(r, crate::ReaderRequest::SavePreferences(t) if t.contains("findAll=1"))));
+    press(&mut w, 2);
+    assert!(at(&w).is_none() && w.r.box_buttons38().is_none());
+}

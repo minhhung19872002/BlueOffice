@@ -72,6 +72,17 @@ fn a_gallery_table_is_a_control_that_is_replaced_and_removed_whole() {
         lines(&e)[..4],
         ["Contents", "One\t1", "Part\t1", "Two\t2"].map(String::from)
     );
+    // The frame around the caret knows the table, and its title takes no number.
+    caret(&mut e, 1);
+    let r = ok(&mut e, r#"{"cmd":"state"}"#);
+    assert_eq!(
+        r["control"]["gallery"], "Table of Contents",
+        "{}",
+        r["control"]
+    );
+    let doc = e.document().unwrap();
+    let title = doc.styles.styles.iter().find(|s| s.id == "TOCHeading");
+    assert_eq!(title.unwrap().ppr.num.map(|n| n.num_id), Some(0));
     // The title is not an entry of the table when it is updated.
     ok(&mut e, r#"{"cmd":"updateToc"}"#);
     assert_eq!(lines(&e)[1], "One\t1");

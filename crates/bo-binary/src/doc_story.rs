@@ -6,7 +6,7 @@ use crate::doc_fields::Line;
 use crate::doc_format::{Chp, Mark};
 use crate::doc_lost::DocLost;
 use crate::doc_objects::picture_of;
-use crate::doc_section::settings;
+use crate::doc_section::{settings, SectionLook};
 use crate::doc_table::{self, End, Par};
 use bo_model::{Block, Document, HalfPoints, RunContent, RunProps, Section};
 use std::ops::Range;
@@ -36,21 +36,29 @@ impl Reader {
         let main = self.main.min(chars.len());
         let mut ends = std::mem::take(&mut self.sections);
         if ends.is_empty() {
-            ends.push((u32::MAX, Section::default()));
+            ends.push(SectionLook {
+                end: u32::MAX,
+                section: Section::default(),
+                change: None,
+            });
         }
         self.field_locks();
         self.bookmarks();
         self.comments(&chars, &mut doc);
         self.notes(&chars, &mut doc);
         let mut from = 0;
-        for (end, section) in ends {
-            let to = (end as usize).min(main);
+        for look in ends {
+            let to = (look.end as usize).min(main);
             if to <= from {
                 continue;
             }
+            // §17.13.5.32 sectPrChange
+            let change =
+                (look.change).map(|(who, old)| Box::new(old.change_snapshot(self.revision(who))));
             doc.sections.push(Section {
                 blocks: self.story(&chars, from..to),
-                ..section
+                change,
+                ..look.section
             });
             from = to;
         }
@@ -186,7 +194,11 @@ impl Reader {
         }
         let end = match (look.end, look.row) {
             _ if look.depth == 0 => End::Paragraph,
-            (Mark::Row, Some(row)) => End::Row(row),
+            (Mark::Row, Some(mut row)) => {
+                // §17.13.5.17 ins, §17.13.5.12 del: the mark of the row has them.
+                row.changes = [look.props.mark_ins.take(), look.props.mark_del.take()];
+                End::Row(row)
+            }
             (Mark::Cell, _) => End::Cell,
             // A mark of a cell of an outer table is U+0007.
             _ if mark == 0x07 => End::Cell,

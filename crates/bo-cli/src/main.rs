@@ -1414,9 +1414,17 @@ fn run_convert(
             }
             docx
         }
-        (Loaded::Document { doc, .. }, "odt") => bo_odf::write_odt(&doc)?,
-        (Loaded::Document { doc, .. }, "html") => bo_html::write_html(&doc, title).into_bytes(),
-        (Loaded::Document { doc, .. }, "mht") => bo_html::write_mht(&doc, title),
+        // Charts, SmartArt and ink, which these formats do not know, as pictures.
+        (Loaded::Document { doc, .. }, "odt" | "html" | "mht") => {
+            let mut engine = doc_engine();
+            engine.load(doc, &name)?;
+            let doc = &*engine.document_with_pictures()?;
+            match to {
+                "odt" => engine.export_as("odt")?,
+                "html" => bo_html::write_html(doc, title).into_bytes(),
+                _ => bo_html::write_mht(doc, title),
+            }
+        }
         (Loaded::Document { doc, .. }, "txt") => doc.plain_text().into_bytes(),
         (Loaded::Workbook(wb), "csv") => {
             let s = wb

@@ -3,25 +3,41 @@ source: crates/bo-engine/tests/slides.rs
 expression: summary(&page.commands)
 ---
 path n=5 [0.0 0.0 960.0 540.0] fill=#ffffffff
-transform [1.000 0.000 0.000 1.000 36.0 24.0]
-  text 44.0pt 7.2,57.1 #000000ff "Danh "
-  text 44.0pt 111.7,57.1 #000000ff "sách "
-  text 44.0pt 201.8,57.1 #000000ff "đánh "
-  text 44.0pt 303.5,57.1 #000000ff "số"
-pop transform
-transform [1.000 0.000 0.000 1.000 36.0 126.0]
-  text 28.0pt 7.2,26.4 #000000ff "1."
-  text 28.0pt 43.2,26.4 #000000ff "Bước "
-  text 28.0pt 109.8,26.4 #000000ff "một"
-  text 28.0pt 7.2,66.7 #000000ff "2."
-  text 28.0pt 43.2,66.7 #000000ff "Bước "
-  text 28.0pt 109.8,66.7 #000000ff "hai"
-  text 24.0pt 43.2,103.7 #000000ff "a)"
-  text 24.0pt 79.2,103.7 #000000ff "Bước "
-  text 24.0pt 136.1,103.7 #000000ff "con"
-  text 28.0pt 7.2,142.8 #000000ff "3."
-  text 28.0pt 43.2,142.8 #000000ff "Bước "
-  text 28.0pt 112.9,142.8 #000000ff "ba"
-  text 28.0pt 148.2,142.8 #c00000ff "(quan "
-  text 28.0pt 220.6,142.8 #c00000ff "trọng)"
+transform [1.000 0.000 0.000 1.000 96.0 108.0]
+  path n=5 [0.0 -0.0 768.0 70.2] fill=#1f6fb2ff
+  path n=5 [0.0 -0.0 768.0 70.2] stroke=#ffffffff w1.00
+  transform [1.000 0.000 0.000 1.000 0.0 0.0]
+    text 8.0pt 370.1,30.1 #ffffffff "Khảo "
+    text 8.0pt 388.3,30.1 #ffffffff "sát"
+    text 6.4pt 368.0,38.2 #ffffffff "• "
+    text 6.4pt 372.8,38.2 #ffffffff "Phỏng "
+    text 6.4pt 390.6,38.2 #ffffffff "vấn"
+    text 6.4pt 372.9,45.9 #ffffffff "• "
+    text 6.4pt 377.7,45.9 #ffffffff "Số "
+    text 6.4pt 385.6,45.9 #ffffffff "liệu"
+  pop transform
+  path n=5 [76.8 70.2 691.2 140.4] fill=#2e8b57ff
+  path n=5 [76.8 70.2 691.2 140.4] stroke=#ffffffff w1.00
+  transform [1.000 0.000 0.000 1.000 76.8 70.2]
+    text 17.0pt 279.8,40.8 #ffffffff "Thiết "
+    text 17.0pt 318.9,40.8 #ffffffff "kế"
+  pop transform
+  path n=5 [153.6 140.4 614.4 210.6] fill=#c2571aff
+  path n=5 [153.6 140.4 614.4 210.6] stroke=#ffffffff w1.00
+  transform [1.000 0.000 0.000 1.000 153.6 140.4]
+    text 17.0pt 198.2,40.8 #ffffffff "Xây "
+    text 17.0pt 226.6,40.8 #ffffffff "dựng"
+  pop transform
+  path n=5 [230.4 210.6 537.6 280.8] fill=#7b4ba0ff
+  path n=5 [230.4 210.6 537.6 280.8] stroke=#ffffffff w1.00
+  transform [1.000 0.000 0.000 1.000 230.4 210.6]
+    text 17.0pt 121.8,40.8 #ffffffff "Kiểm "
+    text 17.0pt 160.5,40.8 #ffffffff "thử"
+  pop transform
+  path n=4 [307.2 280.8 460.8 351.0] fill=#b8860bff
+  path n=4 [307.2 280.8 460.8 351.0] stroke=#ffffffff w1.00
+  transform [1.000 0.000 0.000 1.000 307.2 280.8]
+    text 17.0pt 44.6,40.8 #ffffffff "Vận "
+    text 17.0pt 74.2,40.8 #ffffffff "hành"
+  pop transform
 pop transform

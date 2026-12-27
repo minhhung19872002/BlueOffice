@@ -8,6 +8,7 @@
  */
 import {
   DRAW_TOOLS,
+  ERASERS,
   DrawLayer,
   HIGHLIGHTER_COLORS,
   INITIAL_DRAW,
@@ -33,26 +34,20 @@ import {
   type SlideInkObject,
   type SlideInkStrokeIn,
 } from '@blueoffice/platform';
-import type { RibbonTab } from '@blueoffice/ui';
-import {
-  Eraser,
-  Highlighter,
-  MousePointer2,
-  PenLine,
-  Play,
-  Circle,
-  Minus,
-  RotateCcw,
-  RotateCw,
-  Ruler as RulerIcon,
-  Scissors,
-  Lasso,
-  Shapes,
-  WandSparkles,
-  Type,
-  Sigma,
-} from 'lucide-react';
+import type { RibbonItem, RibbonTab } from '@blueoffice/ui';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+
+import { stacked } from '../ribbonTabs';
+import {
+  AddPenMenu,
+  Pens,
+  holding,
+  loadPens,
+  newPen,
+  savePens,
+  type Pen,
+  type PenBox,
+} from './pens';
 
 type Item = (
   id: string,
@@ -60,7 +55,7 @@ type Item = (
   icon: ReactNode,
   size?: 'large' | 'small',
   checked?: boolean,
-) => RibbonTab['groups'][number]['items'][number];
+) => RibbonItem;
 
 type T = (key: string, o?: Record<string, unknown>) => string;
 
@@ -75,6 +70,7 @@ export const CONVERT_COMMANDS = [
 /** Every command id of the tab. */
 export const DRAW_COMMANDS: string[] = [
   ...DRAW_TOOLS.map((t) => `draw.${t}`),
+  ...Object.keys(ERASERS).map((e) => `draw.${e}`),
   ...Object.keys(PEN_COLORS).map((c) => `draw.color.${c}`),
   ...Object.keys(HIGHLIGHTER_COLORS).map((c) => `draw.highlight.${c}`),
   ...WIDTH_PRESETS.map((w) => `draw.width.${w}`),
@@ -141,11 +137,23 @@ export function drawTab(
   item: Item,
   s: DrawState,
   handwriting: HandwritingAvailability = { text: false, math: false },
+  box?: PenBox,
+  enabled = true,
 ): RibbonTab {
-  const sm = 'small' as const;
-  const hl = s.tool === 'highlighter';
-  const swatch = (hex: string) => <Circle size={16} fill={`#${hex}`} color={`#${hex}`} />;
-  return {
+  const icon = (
+    id: string,
+    key: string,
+    iconName: string,
+    size?: 'large' | 'small',
+  ): RibbonItem => ({
+    ...item(id, t(key), null, size, isDrawChecked(s, id)),
+    iconName,
+  });
+  const small = (id: string, key: string, iconName: string): RibbonItem => ({
+    ...icon(id, key, iconName, 'small'),
+    labelled: true,
+  });
+  return stacked({
     id: 'draw',
     label: t('drawTools.tab'),
     groups: [
@@ -153,69 +161,92 @@ export function drawTab(
         id: 'drawTools',
         label: t('drawTools.groupTools'),
         items: [
-          item('draw.select', t('drawTools.select'), <MousePointer2 size={18} />),
-          item('draw.pen', t('drawTools.pen'), <PenLine size={18} />),
-          item('draw.highlighter', t('drawTools.highlighter'), <Highlighter size={18} />),
-          item('draw.eraserStroke', t('drawTools.eraserStroke'), <Eraser size={16} />, sm),
-          item('draw.eraserPoint', t('drawTools.eraserPoint'), <Scissors size={16} />, sm),
-          item('draw.lasso', t('drawTools.lasso'), <Lasso size={16} />, sm),
+          icon('draw.select', 'drawTools.select', 'ink.select'),
+          {
+            ...icon('draw.eraserStroke', 'slidePens.eraser', 'ink.eraserStroke'),
+            checked: s.tool === 'eraserStroke' || s.tool === 'eraserPoint',
+            menu: [
+              icon('draw.eraserStroke', 'slidePens.eraserStroke', 'ink.eraserStroke'),
+              icon('draw.eraserSmall', 'slidePens.eraserSmall', 'ink.eraserPoint'),
+              icon('draw.eraserMedium', 'slidePens.eraserMedium', 'ink.eraserPoint'),
+              icon('draw.eraserSegment', 'slidePens.eraserSegment', 'ink.eraserSegment'),
+            ],
+          },
+          icon('draw.lasso', 'slidePens.lasso', 'ink.lasso'),
+        ],
+      },
+      {
+        id: 'drawUndo',
+        label: t('slideEditor.undo'),
+        items: [
+          item('edit.undo', t('slideEditor.undo'), null, 'small'),
+          item('edit.redo', t('slideEditor.redo'), null, 'small'),
+        ],
+      },
+      ...(box
+        ? [
+            {
+              id: 'drawPens',
+              label: t('slidePens.group'),
+              items: [
+                {
+                  id: 'draw.pens',
+                  label: t('slidePens.group'),
+                  size: 'large' as const,
+                  onSelect: () => undefined,
+                  render: <Pens t={t} box={box} enabled={enabled} />,
+                },
+                {
+                  id: 'draw.addPen',
+                  label: t('slidePens.add'),
+                  iconName: 'ink.addPen',
+                  size: 'large' as const,
+                  enabled,
+                  menuOnly: true,
+                  onSelect: () => undefined,
+                  menuContent: (close: () => void) => <AddPenMenu t={t} box={box} close={close} />,
+                },
+              ],
+            },
+          ]
+        : []),
+      {
+        id: 'drawRuler',
+        label: t('slidePens.stencils'),
+        items: [
+          {
+            ...icon('draw.ruler', 'drawTools.ruler', 'ink.ruler'),
+            menu: [
+              icon('draw.ruler', 'drawTools.ruler', 'ink.ruler'),
+              icon('draw.rulerLeft', 'drawTools.rulerLeft', 'ink.ruler'),
+              icon('draw.rulerRight', 'drawTools.rulerRight', 'ink.ruler'),
+            ],
+          },
         ],
       },
       {
         id: 'drawConvert',
         label: t('drawTools.groupConvert'),
         items: [
-          item('draw.inkToShape', t('drawTools.inkToShape'), <Shapes size={18} />),
-          item('draw.autoShape', t('drawTools.autoShape'), <WandSparkles size={16} />, sm),
+          icon('draw.inkToShape', 'slidePens.toShape', 'ink.toShape'),
           {
-            ...item('draw.inkToText', t('drawTools.inkToText'), <Type size={16} />, sm),
-            ...(handwriting.text ? {} : { tooltip: t('drawTools.handwriting.noText') }),
-          },
-          {
-            ...item('draw.inkToMath', t('drawTools.inkToMath'), <Sigma size={16} />, sm),
+            ...icon('draw.inkToMath', 'slidePens.toMath', 'ink.toMath'),
             ...(handwriting.math ? {} : { tooltip: t('drawTools.handwriting.noMath') }),
           },
-        ],
-      },
-      {
-        id: 'drawColors',
-        label: t('drawTools.groupColor'),
-        items: hl
-          ? Object.entries(HIGHLIGHTER_COLORS).map(([k, v]) =>
-              item(`draw.highlight.${k}`, t(`drawTools.colors.${k}`), swatch(v), sm),
-            )
-          : Object.entries(PEN_COLORS).map(([k, v]) =>
-              item(`draw.color.${k}`, t(`drawTools.colors.${k}`), swatch(v), sm),
-            ),
-      },
-      {
-        id: 'drawWidths',
-        label: t('drawTools.groupWidth'),
-        items: WIDTH_PRESETS.map((w, i) =>
-          item(
-            `draw.width.${w}`,
-            t(`drawTools.width.${w}`),
-            <Minus size={16} strokeWidth={1 + i * 1.5} />,
-            sm,
-          ),
-        ),
-      },
-      {
-        id: 'drawRuler',
-        label: t('drawTools.groupRuler'),
-        items: [
-          item('draw.ruler', t('drawTools.ruler'), <RulerIcon size={18} />),
-          item('draw.rulerLeft', t('drawTools.rulerLeft'), <RotateCcw size={16} />, sm),
-          item('draw.rulerRight', t('drawTools.rulerRight'), <RotateCw size={16} />, sm),
+          {
+            ...small('draw.inkToText', 'slidePens.toText', 'ink.toText'),
+            ...(handwriting.text ? {} : { tooltip: t('drawTools.handwriting.noText') }),
+          },
+          small('draw.autoShape', 'slidePens.autoShape', 'ink.autoShape'),
         ],
       },
       {
         id: 'drawReplay',
         label: t('drawTools.groupReplay'),
-        items: [item('draw.replay', t('drawTools.replay'), <Play size={18} />)],
+        items: [icon('draw.replay', 'drawTools.replay', 'ink.replay')],
       },
     ],
-  };
+  });
 }
 
 export interface DrawToolsHost {
@@ -249,6 +280,8 @@ export function useDrawTools(host: DrawToolsHost): {
   picked: number[];
   /** What handwriting recognition offers. */
   handwriting: HandwritingAvailability;
+  /** The pens of the tab. */
+  box: PenBox;
   layer: ReactNode;
   /** The replay overlay at a displayed width (CSS pixels), while playing. */
   replay: (width: number) => ReactNode;
@@ -256,6 +289,8 @@ export function useDrawTools(host: DrawToolsHost): {
   const { t, hub, enabled, slide, size, run, glyphs, images, revision } = host;
   const [state, setState] = useState<DrawState>(INITIAL_DRAW);
   const [ink, setInk] = useState<SlideInkObject[]>([]);
+  const [pens, setPens] = useState<Pen[]>(loadPens);
+  const [heldPen, setHeldPen] = useState<number | null>(null);
   const [pickedOn, setPickedOn] = useState<{ slide: number; ids: number[] }>({
     slide,
     ids: [],
@@ -508,11 +543,45 @@ export function useDrawTools(host: DrawToolsHost): {
       />
     ) : null;
 
+  const keep = (next: Pen[]) => {
+    setPens(next);
+    savePens(next);
+  };
+  const hold = (p: Pen) => {
+    lastLine.current = null;
+    setHeldPen(p.id);
+    setState((s) => holding(s, p));
+  };
+  const inHand = pens.find((p) => p.id === heldPen);
+  const box: PenBox = {
+    pens,
+    // Another tool, or a pen of the pointer menu, puts it down.
+    held:
+      inHand && state.brush && (state.tool === 'pen' || state.tool === 'highlighter')
+        ? inHand.id
+        : null,
+    onPick: hold,
+    onChange: (p) => {
+      keep(pens.map((q) => (q.id === p.id ? p : q)));
+      hold(p);
+    },
+    onAdd: (highlighter) => {
+      const p = newPen(pens, highlighter);
+      keep([...pens, p]);
+      hold(p);
+    },
+    onRemove: (id) => {
+      keep(pens.filter((p) => p.id !== id));
+      if (id === heldPen) setState((s) => ({ ...s, tool: 'select', brush: undefined }));
+    },
+  };
+
   return {
     state,
     ink,
     picked,
     handwriting: hw,
+    box,
     layer,
     replay: replayNode,
   };

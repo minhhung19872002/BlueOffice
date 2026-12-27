@@ -98,7 +98,13 @@ export function Popover({
       if (!r) return;
       const width = panel.current?.offsetWidth ?? 0;
       const left = Math.max(4, Math.min(r.left, window.innerWidth - width - 4));
-      const top = r.bottom + 2;
+      // Below the button; above it when only there is room, else as low as the window allows.
+      const height = panel.current?.offsetHeight ?? 0;
+      let top = r.bottom + 2;
+      if (top + height > window.innerHeight - 4) {
+        const above = r.top - 2 - height;
+        top = above >= 4 ? above : Math.max(4, window.innerHeight - height - 4);
+      }
       setPos((old) => (old && old.left === left && old.top === top ? old : { left, top }));
     };
     place();

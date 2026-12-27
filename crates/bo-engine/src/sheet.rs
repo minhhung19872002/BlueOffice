@@ -736,6 +736,8 @@ pub struct SheetEngine {
     pub(crate) props: crate::props::PropsState,
     /// Final mark, labels and read-only state (CORE-SEC-001).
     pub(crate) sec: crate::security::FileSecurity,
+    /// The open file when it is signed.
+    signed: Option<crate::signed_file::SignedFile>,
     /// Protected ranges unlocked with their password: (sheet name, range name).
     pub(crate) open_ranges: Vec<(String, String)>,
     /// Names of the current user (password-to-modify user name).
@@ -824,6 +826,11 @@ fn csv_options(locale: &Locale) -> bo_xlsx::CsvOptions {
 /// the bytes do not.
 pub(crate) fn read_workbook_bytes(bytes: &[u8], name: &str, locale: &Locale) -> Result<Workbook> {
     read_workbook_and_losses(bytes, name, locale).map(|r| r.0)
+}
+
+/// The `.xls` workbook in `bytes`, such as that of a chart in a `.ppt`.
+pub(crate) fn legacy_workbook(bytes: &[u8]) -> Option<Workbook> {
+    bo_binary::read_xls(bytes).ok().map(legacy::from_legacy)
 }
 
 /// The workbook, and what the file has that is not read ([`bo_binary::Lost`]).
@@ -2420,7 +2427,7 @@ fn frame_to_ods(
 }
 
 /// ODF `chart:class` of a plot (`None`: a kind ODF 1.3 has no class for).
-fn ods_chart_class(p: &bo_model::sheet::ChartPlot) -> Option<&'static str> {
+pub(crate) fn ods_chart_class(p: &bo_model::sheet::ChartPlot) -> Option<&'static str> {
     use bo_model::sheet::ChartKind as K;
     Some(match p.kind {
         K::Bar => "bar",
@@ -2436,6 +2443,18 @@ fn ods_chart_class(p: &bo_model::sheet::ChartPlot) -> Option<&'static str> {
         K::Surface => "surface",
         _ => return None,
     })
+}
+
+/// §21.2.2.94 legendPos → chart:legend-position.
+pub(crate) fn ods_legend(pos: &str) -> String {
+    match pos {
+        "l" => "start",
+        "t" => "top",
+        "b" => "bottom",
+        "tr" => "top-end",
+        _ => "end",
+    }
+    .to_owned()
 }
 
 /// Sheet charts (§21.2 DrawingML charts) → ODF chart objects (ODF 1.3 Part 3, §11) over the
@@ -2514,17 +2533,7 @@ fn charts_to_ods(wb: &Workbook, si: usize, sheet: &mut bo_odf::Sheet) {
             percentage: grouping == Some("percentStacked"),
             three_d: first.three_d,
             title: c.title.clone(),
-            // §21.2.2.94 legendPos → chart:legend-position.
-            legend: c.legend.as_deref().map(|l| {
-                match l {
-                    "l" => "start",
-                    "t" => "top",
-                    "b" => "bottom",
-                    "tr" => "top-end",
-                    _ => "end",
-                }
-                .to_owned()
-            }),
+            legend: c.legend.as_deref().map(ods_legend),
             x_title: c.x_title.clone(),
             y_title: c.y_title.clone(),
             categories: if xy {
@@ -4270,6 +4279,7 @@ impl SheetEngine {
             scrub: crate::inspect::package::Scrub::default(),
             props: crate::props::PropsState::default(),
             sec: crate::security::FileSecurity::default(),
+            signed: None,
             open_ranges: Vec::new(),
             identity: Vec::new(),
             table_auto: table_cmd::TableAuto::default(),
@@ -4447,6 +4457,14 @@ impl SheetEngine {
         }
         self.open_security(bytes);
         self.props = crate::props::PropsState::read(bytes);
+        self.save_password = None;
+        self.signed = crate::signed_file::SignedFile::new(bytes);
+        if self.signed.is_some() {
+            let out = self.save("xlsx", 0);
+            if let Some(s) = &mut self.signed {
+                s.unchanged(&out);
+            }
+        }
         self.save_password = if encrypted {
             password.map(str::to_owned)
         } else {
@@ -5976,6 +5994,7 @@ impl SheetEngine {
                 let bytes = self.props.apply(bytes)?;
                 let bytes = crate::inspect::package::scrub(&bytes, &self.scrub)?;
                 let bytes = self.sec.apply(bytes)?;
+                let bytes = crate::signed_file::settle(bytes, self.signed.as_ref())?;
                 if format == "xml" {
                     return bo_opc::flat::zip_to_flat(&bytes)
                         .map_err(|e| EngineError::Format(e.to_string()));

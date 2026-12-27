@@ -300,7 +300,7 @@ pub(crate) fn anchor_cell(n: &Node) -> CellRef {
 }
 
 /// `xdr:colOff`, `xdr:rowOff` of a marker, EMU.
-fn anchor_offset(n: &Node) -> (i64, i64) {
+pub(crate) fn anchor_offset(n: &Node) -> (i64, i64) {
     let num = |name: &str| {
         n.child(name)
             .and_then(|c| c.text.trim().parse::<i64>().ok())

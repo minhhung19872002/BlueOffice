@@ -1891,6 +1891,15 @@ mod tests {
             assert_eq!(out.contains("<c:stockChart>"), stock, "{n}: {out}");
             assert_eq!(out.ends_with("</c:lineChart>"), !stock, "{n}: {out}");
             assert!(out.contains("<c:hiLowLines/><c:upDownBars>"), "{n}: {out}");
+            // It is read again as the stock chart it is.
+            let chart = Chart {
+                plots: vec![p],
+                ..Chart::default()
+            };
+            let xml = chart_space_xml(&chart);
+            let read = parse_chart_part(xml.as_bytes(), "/xl/charts/chart1.xml").unwrap();
+            assert_eq!(read.plots[0].kind, ChartKind::Stock, "{n}: {xml}");
+            assert_eq!(read.plots[0].series.len(), n);
         }
     }
 

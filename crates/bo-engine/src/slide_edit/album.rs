@@ -189,7 +189,7 @@ mod tests {
             let deck = themed(&new_deck("").expect("deck"), theme.id).expect(theme.id);
             let p = bo_pptx::read_pptx(&deck).expect("read");
             let name = p.themes.first().map(|t| t.name.clone());
-            assert_eq!(name.as_deref(), Some(theme.name));
+            assert_eq!(name.flatten().as_deref(), Some(theme.name));
         }
         assert!(themed(&new_deck("").expect("deck"), "none").is_err());
     }

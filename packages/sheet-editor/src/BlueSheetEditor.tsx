@@ -72,6 +72,7 @@ import {
 } from '@blueoffice/i18n';
 import type {
   CellAt,
+  PageSetupInfo,
   TimelineInfo,
   SlicerInfo,
   BorderSpec,
@@ -509,7 +510,8 @@ import {
   SplitButton,
 } from './homeControls';
 import { VERTICAL_TEXT, shownRotation } from './orientation';
-import { PageSetupDialog, PrintPreviewDialog } from './pageSetup';
+import { areaText } from './hfCodes';
+import { PageSetupDialog, PrintPreviewDialog, parseAreas } from './pageSetup';
 import { rememberFunction } from './functionCategories';
 import {
   ACCOUNTING_CURRENCIES,
@@ -6387,7 +6389,7 @@ function SheetEditorInner({
       'page.addPrintArea',
       async (s) => {
         const p = await s.host.exec<PageSetupInfo>({ cmd: 'pageSetup', sheet: s.sheet });
-        const areas = withArea(p.extra.printAreas ?? [], rng(s));
+        const areas = withArea(parseAreas(areaText(p.printArea)) ?? [], rng(s));
         if (areas) await exec({ cmd: 'setPageSetup', sheet: s.sheet, printAreas: areas });
         else setStatus(t('sheetRibbon.areaTaken'));
       },
@@ -8526,7 +8528,7 @@ function SheetEditorInner({
         await enterEquation(
           hit.index,
           box && over
-            ? [(e.clientX - over.left - box.left) / scale, (e.clientY - over.top - box.top) / scale]
+            ? [(e.clientX - over.left - box.x) / scale, (e.clientY - over.top - box.y) / scale]
             : undefined,
         );
       } else setShapeOpen(`${shapeKey}:${hit.index}`);
@@ -9286,7 +9288,7 @@ function SheetEditorInner({
           t,
           ctrl: equationLink,
           menu: {
-            ...equationButton(item('insert.equation', t('commands.insert.equation'))),
+            ...equationButton(item('insert.equation', t('commands.insert.equation'), null)),
             id: 'equation.menu',
             iconName: 'insert.equation',
             size: 'large',
@@ -11956,7 +11958,9 @@ function SheetEditorInner({
         <OutlineSettingsDialog
           {...common}
           range={isOneCell(r, info?.sheets[sheet]?.merges ?? []) ? null : toRange(r)}
-          onCreate={() => (state ? registry.execute('data.autoOutline', state) : undefined)}
+          onCreate={async () => {
+            if (state) await registry.execute('data.autoOutline', state);
+          }}
         />
       )}
       {dialog?.kind === 'sortWarning' && (

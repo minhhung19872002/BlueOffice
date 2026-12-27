@@ -215,7 +215,7 @@ export function EquationOverlay({
   onShortcut: (e: KeyboardEvent) => boolean;
 }) {
   const { math, frame, index } = shown;
-  const [ox, oy] = [box.left - frame[0] * scale, box.top - frame[1] * scale];
+  const [ox, oy] = [box.x - frame[0] * scale, box.y - frame[1] * scale];
   const rect = (b: SlideBox, name: string | undefined, key: string) => (
     <rect
       key={key}

@@ -5,8 +5,7 @@
  */
 import type { FunctionCategoryId } from './InsertFunctionDialog';
 
-export type FunctionCategory =
-  'financial' | 'logical' | 'text' | 'date' | 'lookup' | 'math';
+export type FunctionCategory = 'financial' | 'logical' | 'text' | 'date' | 'lookup' | 'math';
 
 const names = (list: string): readonly string[] => list.trim().split(/\s+/);
 

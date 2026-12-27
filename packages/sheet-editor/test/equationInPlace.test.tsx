@@ -54,7 +54,7 @@ function setup(answers: Partial<Record<string, object>> = {}) {
       <EquationOverlay
         equation={e}
         shown={e.shown}
-        box={{ left: 200, top: 100, width: 80, height: 64 }}
+        box={{ x: 200, y: 100, w: 80, h: 64 }}
         scale={2}
         label="Equation"
         onLeave={onLeave}

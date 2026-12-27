@@ -5,7 +5,7 @@ import type {
   TableEdit,
   TableState,
 } from '@blueoffice/platform';
-import { ColorPalette } from './FontControls';
+import { ColorPalette, withTheme } from './DocColorPalette';
 import { StyleStrip, type RibbonGroup, type RibbonItem, type RibbonTab } from '@blueoffice/ui';
 import { useId, type ReactNode } from 'react';
 import { useTranslation } from '@blueoffice/i18n';
@@ -34,7 +34,13 @@ import {
 } from './shapeFormat/panels';
 import { EditShapeEntries } from './shapeFormat/EditShapeEntries';
 import { ShapesGallery } from './shapeFormat/ShapesGallery';
-import { PEN_PRESETS, PRESETS, TablePenControls, type TablePen } from './TableBorderPen';
+import {
+  PEN_PRESETS,
+  pointsText,
+  PRESETS,
+  TablePenControls,
+  type TablePen,
+} from './TableBorderPen';
 import {
   LookPreview,
   lookEdit,
@@ -43,6 +49,7 @@ import {
   type LookOptions,
   type TableLookChoice,
 } from './TableStyles';
+import { markedLook, OwnStylePreview, TableStyleGallery, themedChoices } from './TableSets';
 import editorStyles from './Editor.module.css';
 import styles from './ContextTabs.module.css';
 
@@ -121,8 +128,9 @@ export function tableDesignTab(c: DocRibbonContext, tools: DocTableTools): Ribbo
   };
   const setLook = (preset: string, options: LookOptions) => {
     // No preset: only the options of a table with another style.
+    const kept = preset === 'clear' || preset.startsWith('style:') ? '' : preset;
     tools.onLook(
-      { preset, options },
+      { preset: kept, options },
       c.runFocus({ cmd: 'tableEdit', edit: lookEdit(preset, options) }),
     );
   };
@@ -131,6 +139,17 @@ export function tableDesignTab(c: DocRibbonContext, tools: DocTableTools): Ribbo
     label: t(`tableStyles.looks.${l.id}`),
     preview: <LookPreview look={l} o={look.options} />,
   }));
+  // A style from the file that is none of ours comes first in the strip.
+  const marked = markedLook(table?.style, table?.look);
+  const own = marked.startsWith('style:')
+    ? [
+        {
+          id: marked,
+          label: table?.style ?? '',
+          preview: <OwnStylePreview id={marked.slice(6)} query={c.query} />,
+        },
+      ]
+    : [];
   return {
     id: 'tableDesign',
     context: 'table',
@@ -163,36 +182,28 @@ export function tableDesignTab(c: DocRibbonContext, tools: DocTableTools): Ribbo
                 label={t('tableStyles.label')}
                 testId="table-styles"
                 tall
-                choices={looks}
-                current={look.preset}
+                choices={[...own, ...looks, ...themedChoices(t, look.options)]}
+                current={marked}
                 count={6}
                 disabled={noDoc}
                 onPick={(id) => setLook(id, look.options)}
               >
                 {(close) => (
-                  <div
-                    className={editorStyles.lookGrid}
-                    role="menu"
-                    aria-label={t('tableStyles.label')}
-                  >
-                    {looks.map((l) => (
-                      <button
-                        key={l.id}
-                        type="button"
-                        role="menuitem"
-                        data-table-look={l.id}
-                        aria-label={l.label}
-                        title={l.label}
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => {
-                          close();
-                          setLook(l.id, look.options);
-                        }}
-                      >
-                        {l.preview}
-                      </button>
-                    ))}
-                  </div>
+                  <TableStyleGallery
+                    basic={looks}
+                    current={marked}
+                    style={table?.style}
+                    options={look.options}
+                    query={c.query}
+                    onPick={(id) => {
+                      close();
+                      setLook(id, look.options);
+                    }}
+                    onDialog={(which) => {
+                      close();
+                      c.exec(which === 'new' ? 'table.newStyle' : 'table.modifyStyle');
+                    }}
+                  />
                 )}
               </StyleStrip>,
             ),
@@ -202,7 +213,10 @@ export function tableDesignTab(c: DocRibbonContext, tools: DocTableTools): Ribbo
             menuContent: (close) => (
               <ColorPalette
                 kind="shading"
-                value={state.edit?.format.table?.shading ?? null}
+                value={withTheme(
+                  state.edit?.format.table?.shading,
+                  state.edit?.format.table?.shadingTheme,
+                )}
                 testId="cell-shading"
                 onPick={(hex) => {
                   close();
@@ -238,7 +252,7 @@ export function tableDesignTab(c: DocRibbonContext, tools: DocTableTools): Ribbo
                     }}
                   >
                     <Line weight={p.size / 8} color={p.color ? `#${p.color}` : undefined} />
-                    <span>{t('docRibbon.table.points', { n: p.size / 8 })}</span>
+                    <span>{t('docRibbon.table.points', { n: pointsText(p.size / 8) })}</span>
                   </Row>
                 ))}
               </Rows>

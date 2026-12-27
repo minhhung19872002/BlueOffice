@@ -41,6 +41,24 @@ impl CalcMode {
     }
 }
 
+/// `calcPr/@calcId` (§18.2.2) that current versions of the reference spreadsheet write.
+const CURRENT_CALC_ID: u32 = 191_029;
+
+/// Whether the saved results of a workbook come from a current calculation engine: the
+/// reference spreadsheet calculates a file again when `calcId` names an older one or none, as
+/// in files of most other applications.
+pub fn calculated_by_a_current_engine(wb: &Workbook) -> bool {
+    wb.unknown
+        .iter()
+        .find(|x| is_calc_pr(x))
+        .and_then(|x| element(&x.xml))
+        .is_some_and(|(_, attrs)| {
+            attrs.iter().any(|(k, v)| {
+                local(k) == "calcId" && v.trim().parse::<u32>().is_ok_and(|n| n >= CURRENT_CALC_ID)
+            })
+        })
+}
+
 /// Default `iterateCount` (§18.2.2).
 pub const DEFAULT_ITERATE_COUNT: u32 = 100;
 /// Default `iterateDelta` (§18.2.2).

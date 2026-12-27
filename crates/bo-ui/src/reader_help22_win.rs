@@ -8,8 +8,9 @@ use super::ReaderWindow;
 use bo_pdfread::PdfDocument;
 use std::fmt::Write as _;
 
-const TEXT: &str = include_str!("help/bluereader.txt");
-const NAME: &str = "BlueReader Help.pdf";
+/// The program and its guide.
+const READER: (&str, &str) = ("BlueReader", include_str!("help/bluereader.txt"));
+const EDITOR: (&str, &str) = ("BlueEditor", include_str!("help/blueeditor.txt"));
 
 /// A4 with its margins, in points.
 const PAGE: (f32, f32) = (595.0, 842.0);
@@ -172,7 +173,7 @@ impl Book {
     }
 
     /// Write the contents on the first page; gives its links: box and heading index.
-    fn contents(&mut self) -> Vec<([f32; 4], usize)> {
+    fn contents(&mut self, program: &str) -> Vec<([f32; 4], usize)> {
         let rows: Vec<(String, u8, String)> = self
             .heads
             .iter()
@@ -180,7 +181,7 @@ impl Book {
             .collect();
         let rest = self.pages.split_off(1);
         self.y = TOP - 26.0;
-        self.text("F2", 26.0, LEFT, self.y, 0.1, "BlueReader Help");
+        self.text("F2", 26.0, LEFT, self.y, 0.1, &format!("{program} Help"));
         self.y -= 20.0;
         let mut links = Vec::with_capacity(rows.len());
         for (i, (text, level, page)) in rows.into_iter().enumerate() {
@@ -201,16 +202,16 @@ impl Book {
 }
 
 /// The guide as a PDF and the page (0-based) of each chapter.
-fn guide() -> (Vec<u8>, Vec<usize>) {
+fn guide((program, text): (&str, &str)) -> (Vec<u8>, Vec<usize>) {
     let mut w = Book {
         pages: vec![String::new()],
         y: TOP,
         heads: Vec::new(),
     };
-    for line in TEXT.lines() {
+    for line in text.lines() {
         w.body(line.trim_end());
     }
-    let links = w.contents();
+    let links = w.contents(program);
     let n = w.pages.len();
     for (i, p) in w.pages.iter_mut().enumerate() {
         let label = format!("{} / {n}", i + 1);
@@ -246,7 +247,7 @@ fn guide() -> (Vec<u8>, Vec<usize>) {
          /ViewerPreferences << /DisplayDocTitle true >> >>"
             .to_owned(),
         format!("<< /Type /Pages /Kids [{}] /Count {n} >>", kids.join(" ")),
-        "<< /Title (BlueReader Help) /Producer (BlueReader) >>".to_owned(),
+        format!("<< /Title ({program} Help) /Producer ({program}) >>"),
     ];
     for font in ["Helvetica", "Helvetica-Bold"] {
         objs.push(format!(
@@ -352,16 +353,22 @@ impl ReaderWindow {
     /// Show the guide at `chapter` (0 manual, 1 questions, 2 command line), in the tab it is
     /// open in or in a new one.
     pub(crate) fn open_help22(&mut self, chapter: usize) {
-        let (bytes, pages) = guide();
+        let of = if self.profile.is_some() {
+            EDITOR
+        } else {
+            READER
+        };
+        let (bytes, pages) = guide(of);
+        let name = format!("{} Help.pdf", of.0);
         let open = self
             .tabs
             .iter()
-            .position(|t| t.path.is_none() && t.name == NAME);
+            .position(|t| t.path.is_none() && t.name == name);
         if let Some(i) = open {
             self.select_tab(i);
         } else {
             match PdfDocument::open(bytes, bo_pdfread::standard_fonts()) {
-                Ok(doc) => self.open(doc, NAME, None),
+                Ok(doc) => self.open(doc, &name, None),
                 Err(e) => {
                     self.set_status(&e);
                     return;
@@ -400,31 +407,35 @@ mod tests {
 
     #[test]
     fn the_guide_is_plain_text_without_web_links() {
-        assert!(TEXT.is_ascii());
-        for bad in ["http", "www.", ".com"] {
-            assert!(!TEXT.contains(bad), "{bad}");
-        }
-        for l in TEXT.lines().filter_map(|l| l.strip_prefix("$ ")) {
-            assert!(width(l, 9.5) < WIDTH - 12.0, "{l}");
+        for (_, text) in [READER, EDITOR] {
+            assert!(text.is_ascii());
+            for bad in ["http", "www.", ".com"] {
+                assert!(!text.contains(bad), "{bad}");
+            }
+            for l in text.lines().filter_map(|l| l.strip_prefix("$ ")) {
+                assert!(width(l, 9.5) < WIDTH - 12.0, "{l}");
+            }
         }
     }
 
     #[test]
     fn the_guide_has_bookmarks_for_every_heading() {
-        let (bytes, pages) = guide();
-        let doc = PdfDocument::open(bytes, bo_pdfread::standard_fonts()).expect("pdf");
-        assert_eq!(pages.len(), 3);
-        assert!(doc.page_count() > pages[2] && pages[0] == 1);
-        let titles: Vec<String> = doc.outline().iter().map(|b| b.title.clone()).collect();
-        for h in TEXT.lines().filter_map(|l| l.strip_prefix("# ")) {
-            assert!(titles.iter().any(|t| t == h), "{h}: {titles:?}");
+        for of in [READER, EDITOR] {
+            let (bytes, pages) = guide(of);
+            let doc = PdfDocument::open(bytes, bo_pdfread::standard_fonts()).expect("pdf");
+            assert_eq!(pages.len(), 3);
+            assert!(doc.page_count() > pages[2] && pages[0] == 1);
+            let titles: Vec<String> = doc.outline().iter().map(|b| b.title.clone()).collect();
+            for h in of.1.lines().filter_map(|l| l.strip_prefix("# ")) {
+                assert!(titles.iter().any(|t| t == h), "{h}: {titles:?}");
+            }
         }
     }
 
     #[test]
     fn the_three_help_commands_open_one_document_at_their_chapters() {
         let mut w = reader();
-        let (_, pages) = guide();
+        let (_, pages) = guide(READER);
         for (cmd, page) in [
             ("help.manual", 0),
             ("help.center", pages[1]),

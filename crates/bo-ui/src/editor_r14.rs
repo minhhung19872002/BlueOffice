@@ -1,6 +1,5 @@
 //! Round 14 of BlueEditor: Keep Tool Selected for the editor's own comment tools, the commands of
 //! the Security and Fields navigation panels, and the Help tab.
-use crate::dialog::{Dialog, DialogButton, DialogKind};
 use crate::editor_comment::{tool_command, CommentTool};
 use crate::popup::{Choice, MenuItem};
 use crate::reader_window::{Kind, Panel, Tool};
@@ -10,6 +9,11 @@ use crate::{EditorWindow, Input, TextMeasure};
 pub(crate) fn help_items14() -> Vec<(&'static str, Kind)> {
     use Kind::{Big, Sep};
     vec![
+        (
+            "help.manual",
+            Big("userManual", "pdfTabs9.userManual", false),
+        ),
+        ("help.center", Big("info", "pdfTabs9.helpCenter", false)),
         ("help.cli", Big("cmdLine", "pdfTabs9.commandLine", false)),
         ("sep1", Sep),
         (
@@ -43,12 +47,19 @@ impl EditorWindow {
             }
             return true;
         }
+        if self.r.spent34(&input) {
+            return false;
+        }
+        let click = self.click34(&input);
         let asking = self.tw.is_some() || self.dialog.is_some() || self.dialog2.is_some();
         let before = self
             .comment
             .tool
             .and_then(|_| self.r.before_keep19(&input, asking));
         let redraw = self.handle_input(input, m);
+        if let Some((click, search)) = click {
+            self.clicked34(&click, search);
+        }
         // The end of a comment's text was handled before the states were worked out again.
         if self.r.placed19(before) {
             // The click that ended the text started another one.
@@ -163,24 +174,6 @@ impl EditorWindow {
         }
         if cmd == "cm.calculator" {
             self.open_calc14();
-            return true;
-        }
-        if cmd == "help.cli" {
-            let text = vec![
-                self.t("pdfRound19.commandLineIntro"),
-                "blueeditor-native.exe [file.pdf ...]".to_owned(),
-                "--render in.pdf <page> out.png [zoom%]".to_owned(),
-                "--bench in.pdf".to_owned(),
-            ];
-            let mut d = Dialog::new(
-                DialogKind::WordCount,
-                self.t("pdfTabs9.commandLine"),
-                Vec::new(),
-                vec![(self.t("pdfReader.ok"), DialogButton::Ok)],
-                text,
-            );
-            d.layout(m, self.window_size(), self.ui_scale());
-            self.dialog2 = Some((d, crate::editor_actions::Ask2::Info));
             return true;
         }
         let Some(rest) = cmd.strip_prefix("fld19.") else {

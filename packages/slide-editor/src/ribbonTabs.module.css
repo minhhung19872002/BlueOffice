@@ -92,6 +92,7 @@
 
 /* A theme: "Aa", its name and its colours, on white paper in every colour scheme. */
 .theme {
+  position: relative;
   display: flex;
   flex-direction: column;
   width: 84px;
@@ -101,7 +102,18 @@
   color: #1f1f1f;
 }
 
+.themeDecor {
+  position: absolute;
+  inset: 0 0 9px;
+  overflow: hidden;
+}
+
+.themeDecor > span {
+  position: absolute;
+}
+
 .themeAa {
+  position: relative;
   flex: 1;
   padding: 1px 6px 0;
   font-size: 18px;
@@ -109,6 +121,7 @@
 }
 
 .themeName {
+  position: relative;
   overflow: hidden;
   padding: 0 6px 2px;
   font-size: 11px;
@@ -352,4 +365,22 @@
 
 .chartLooks > button:focus-visible {
   outline: 2px solid var(--bo-accent);
+}
+
+.variant {
+  box-sizing: border-box;
+  display: grid;
+  align-content: space-between;
+  justify-items: start;
+  width: 72px;
+  height: 44px;
+  padding: 3px 5px;
+  border: 1px solid var(--bo-border);
+  font-size: 14px;
+}
+
+.variants {
+  display: grid;
+  grid-template-columns: repeat(2, auto);
+  gap: 4px;
 }

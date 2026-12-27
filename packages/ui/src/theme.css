@@ -39,6 +39,12 @@
   background: var(--bo-bg);
 }
 
+/* Browsers give form controls a font of their own (Arial): the font box, the size box and the
+   names in the style gallery stood out in the ribbon. No weight: any class wins. */
+:where(button, input, select, textarea, optgroup) {
+  font-family: var(--bo-font, system-ui, sans-serif);
+}
+
 /* Fluent supplies the component tokens; the app root keeps BlueOffice's own web font and
    surfaces. */
 .bo-root.bo-fluent-root {

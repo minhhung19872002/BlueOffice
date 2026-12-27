@@ -6,10 +6,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   AUTO_SUM_COMMANDS,
   AUTO_SUM_FUNCTIONS,
-  InsertFunctionDialog,
   autoSumCommand,
   filterFunctions,
 } from '../src/autoSum';
+import { InsertFunctionDialog } from '../src/InsertFunctionDialog';
 
 afterEach(cleanup);
 
@@ -102,6 +102,9 @@ describe('More functions', () => {
       </I18nextProvider>,
     );
     const list = await screen.findByTestId('insert-function-list');
+    // It opens with the functions used last.
+    await waitFor(() => expect(list.querySelector('[data-function]')?.textContent).toBe('SUM'));
+    fireEvent.change(screen.getByTestId('insert-function-category'), { target: { value: 'all' } });
     await waitFor(() => expect(list.querySelectorAll('[data-function]').length).toBe(7));
     const search = screen.getByTestId('insert-function-search');
     fireEvent.change(search, { target: { value: 'sub' } });

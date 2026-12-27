@@ -106,6 +106,12 @@ fn to_rels(source: &str, opaque: &[OpaqueRel]) -> Vec<Relationship> {
         .collect()
 }
 
+/// Part 1, §15.2.12.3 extended properties part.
+const REL_EXTENDED_PROPERTIES: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties";
+const CT_EXTENDED_PROPERTIES: &str =
+    "application/vnd.openxmlformats-officedocument.extended-properties+xml";
+
 /// Generates part names that do not collide with preserved parts.
 pub(crate) struct Names {
     used: HashSet<String>,
@@ -130,6 +136,12 @@ impl Names {
 /// unchanged; workbook, sheets, styles, shared strings, tables and comments are
 /// regenerated from the model. The calculation chain is not written.
 pub fn write_xlsx(wb: &Workbook) -> Result<Vec<u8>> {
+    write_xlsx_with_app(wb, None)
+}
+
+/// [`write_xlsx`] with `app` as the content of the extended properties part (ECMA-376 Part 1,
+/// §15.2.12.3), added when the workbook has none; `None` keeps the part as it is.
+pub fn write_xlsx_with_app(wb: &Workbook, app: Option<Vec<u8>>) -> Result<Vec<u8>> {
     let mut names = Names {
         used: wb
             .opaque
@@ -165,6 +177,29 @@ pub fn write_xlsx(wb: &Workbook) -> Result<Vec<u8>> {
             mode: TargetMode::Internal,
         },
     );
+
+    if let Some(xml) = app {
+        let rel = (wb.opaque.package_rels.iter())
+            .find(|r| r.rel_type.ends_with("/extended-properties") && !r.external);
+        let part = rel.and_then(|r| {
+            (wb.opaque.parts.iter()).find(|p| p.name.eq_ignore_ascii_case(&r.target))
+        });
+        if let Some(p) = part {
+            overrides.insert(p.name.clone(), xml);
+        } else if rel.is_none() {
+            let name = names.fresh(|n| match n {
+                1 => "/docProps/app.xml".into(),
+                n => format!("/docProps/app{n}.xml"),
+            });
+            pkg_rels.push(Relationship {
+                id: pkg_ids.alloc(),
+                rel_type: REL_EXTENDED_PROPERTIES.into(),
+                target: name.trim_start_matches('/').into(),
+                mode: TargetMode::Internal,
+            });
+            out_parts.push((name, Some(CT_EXTENDED_PROPERTIES.into()), xml));
+        }
+    }
 
     // Workbook relationships.
     let mut wb_ids = RelIds::new(&wb.opaque.workbook_rels);
@@ -430,10 +465,14 @@ pub fn write_xlsx(wb: &Workbook) -> Result<Vec<u8>> {
                 );
                 // [MS-XLSX] x14:conditionalFormattings, first ext of the worksheet extLst.
                 let cf_ids = crate::cf_ext::rule_ids(ws);
-                let unknown = match crate::cf_ext::sheet_ext(ws, &cf_ids) {
-                    Some(ext) => crate::cf_ext::with_first_ext(&ws.unknown, &ext),
-                    None => ws.unknown.clone(),
-                };
+                let mut unknown = ws.unknown.clone();
+                let first = [
+                    crate::validation::sheet_ext(ws),
+                    crate::cf_ext::sheet_ext(ws, &cf_ids),
+                ];
+                for ext in first.into_iter().flatten() {
+                    unknown = crate::cf_ext::with_first_ext(&unknown, &ext);
+                }
                 // Sheet exts written from the model: new slicers and timelines, sparkline
                 // groups.
                 let sheet_ext = crate::sparkline::ext_xml(&ws.sparkline_groups);
@@ -1376,45 +1415,7 @@ fn sheet_xml(
                     out.push_str("</conditionalFormatting>");
                 }
             }
-            "dataValidations" if !ws.data_validations.is_empty() => {
-                out.push_str("<dataValidations");
-                a(out, "count", &ws.data_validations.len().to_string());
-                a_raw(out, &ws.data_validations_attrs);
-                out.push('>');
-                for dv in &ws.data_validations {
-                    out.push_str("<dataValidation");
-                    a_opt(out, "type", dv.kind.as_ref());
-                    a_opt(out, "errorStyle", dv.error_style.as_ref());
-                    a_opt(out, "operator", dv.operator.as_ref());
-                    a_true(out, "allowBlank", dv.allow_blank);
-                    a_true(out, "showDropDown", dv.show_drop_down);
-                    a_true(out, "showInputMessage", dv.show_input_message);
-                    a_true(out, "showErrorMessage", dv.show_error_message);
-                    a_opt(out, "errorTitle", dv.error_title.as_ref());
-                    a_opt(out, "error", dv.error.as_ref());
-                    a_opt(out, "promptTitle", dv.prompt_title.as_ref());
-                    a_opt(out, "prompt", dv.prompt.as_ref());
-                    a(out, "sqref", &sqref_to_string(&dv.sqref));
-                    a_raw(out, &dv.attrs);
-                    out.push('>');
-                    if let Some(f) = &dv.formula1 {
-                        let _ = write!(
-                            out,
-                            "<formula1>{}</formula1>",
-                            escape(&bo_formula::to_storage(f))
-                        );
-                    }
-                    if let Some(f) = &dv.formula2 {
-                        let _ = write!(
-                            out,
-                            "<formula2>{}</formula2>",
-                            escape(&bo_formula::to_storage(f))
-                        );
-                    }
-                    out.push_str("</dataValidation>");
-                }
-                out.push_str("</dataValidations>");
-            }
+            "dataValidations" => crate::validation::write(out, ws),
             "hyperlinks" if !ws.hyperlinks.is_empty() => {
                 out.push_str("<hyperlinks>");
                 for (h, id) in ws.hyperlinks.iter().zip(link_ids) {

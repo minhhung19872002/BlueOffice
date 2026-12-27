@@ -49,12 +49,14 @@ pub mod doc_smartart;
 pub mod doc_styles;
 pub mod edit;
 pub mod equation;
+mod equation_structures;
 pub mod fill;
 pub mod fonts;
 mod form_shading;
 pub mod forms;
 mod fxbake28;
 pub mod gallery;
+mod go_to;
 pub mod gridlines;
 mod guid;
 mod hf_marks;
@@ -110,6 +112,7 @@ pub mod textbox;
 pub mod theme_file;
 mod theme_parts15;
 pub mod translate;
+mod ui_language;
 pub mod undo_labels;
 pub mod variant;
 pub mod vba_view;
@@ -117,7 +120,7 @@ pub mod views;
 pub mod web_formats;
 pub mod word_count;
 
-pub use bo_sheet::numfmt::set_interface_language;
+pub use bo_sheet::numfmt::{set_interface_language, set_region, Region};
 /// Installed OS fonts (native hosts, see [`Engine::set_system_fonts`]).
 #[cfg(not(target_arch = "wasm32"))]
 pub use bo_text::SystemFontIndex;
@@ -435,6 +438,8 @@ pub struct Engine {
     blocks: Box<blocks::BlockState>,
     /// The caret inside an equation being edited in place (BlueDoc, CORE-MATH-010).
     math: Option<math_edit::MathCaret>,
+    /// Linear equations are LaTeX, not UnicodeMath.
+    math_latex: bool,
     /// An equation just refused for in-place editing and selected (start, document version):
     /// typing right after does not replace it (ADR-0015 addendum).
     math_refused: Option<(bo_edit::Pos, u64)>,

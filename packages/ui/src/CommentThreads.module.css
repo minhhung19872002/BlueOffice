@@ -110,3 +110,7 @@
   margin: 0;
   color: var(--bo-text-muted, #57606a);
 }
+
+.thread[aria-current] {
+  outline: 2px solid var(--bo-app-accent-strong, #1a73e8);
+}

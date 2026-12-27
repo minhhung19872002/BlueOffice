@@ -304,8 +304,8 @@ fn deleting_keeps_the_neighbours_properties() {
 // source: §22.1.2.72 naryPr (subHide), schema order chr, limLoc, grow, subHide, supHide, ctrlPr.
 #[test]
 fn a_changed_value_is_set_in_place_and_the_rest_kept() {
-    // Empty the lower limit with Backspace: it is hidden (subHide), inserted before ctrlPr; limLoc
-    // and grow stay as the file has them.
+    // Empty the lower limit with Backspace: it stays as a place to fill in (no subHide); limLoc and
+    // grow stay as the file has them.
     let mut nodes = from_omml(&zone(&nary())).unwrap();
     for k in (1..=3).rev() {
         assert!(matches!(
@@ -318,11 +318,24 @@ fn a_changed_value_is_set_in_place_and_the_rest_kept() {
     assert_eq!(
         out,
         zone(&format!(
-            r#"<m:nary><m:naryPr><m:chr m:val="∑"/><m:limLoc m:val="subSup"/><m:grow m:val="1"/><m:subHide m:val="1"/>{}</m:naryPr><m:sub></m:sub><m:sup>{}</m:sup><m:e>{}</m:e></m:nary>"#,
+            r#"<m:nary><m:naryPr><m:chr m:val="∑"/><m:limLoc m:val="subSup"/><m:grow m:val="1"/>{}</m:naryPr><m:sub></m:sub><m:sup>{}</m:sup><m:e>{}</m:e></m:nary>"#,
             ctrl(),
             r("n"),
             r("k")
         ))
+    );
+    // A limit that is gone is hidden: subHide comes before ctrlPr.
+    let Some(Node::Nary { sub, .. }) = nodes.first_mut() else {
+        panic!("no nary");
+    };
+    *sub = None;
+    let out = write(&nodes);
+    assert!(
+        out.contains(&format!(
+            r#"<m:grow m:val="1"/><m:subHide m:val="1"/>{}</m:naryPr>"#,
+            ctrl()
+        )),
+        "{out}"
     );
 }
 

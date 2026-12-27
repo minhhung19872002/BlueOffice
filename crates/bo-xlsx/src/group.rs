@@ -9,6 +9,7 @@
 //! stay there as read, only their anchor follows the model; a new group is written as a new
 //! anchor with image relationships of the drawing part.
 
+use crate::camera;
 use crate::chart::{anchor_cell, parse_dom, Node};
 use crate::draw_order;
 use bo_model::sheet::{ChartInGroup, ControlPlacement, SheetShapeGroup, Workbook, Worksheet};
@@ -158,7 +159,8 @@ pub fn link_charts(ws: &mut Worksheet, key: &str) {
 
 /// Serialize `n` (an element of an `xdr:grpSp`, itself in the `xdr` namespace when `xdr`);
 /// `false` when it holds something that is not drawn from here (a graphic frame of something
-/// other than a chart, alternate content). Extensions (`extLst`) are left out: the file keeps them.
+/// other than a chart, alternate content). Extensions (`extLst`) are left out, the file keeps them,
+/// but for the link of a picture to cells ([`camera`]).
 fn write(n: &Node, xdr: bool, blip: &dyn Fn(&str) -> Option<String>, out: &mut String) -> bool {
     if xdr {
         match n.name.as_str() {
@@ -211,6 +213,12 @@ fn write(n: &Node, xdr: bool, blip: &dyn Fn(&str) -> Option<String>, out: &mut S
     for c in n.children.iter().filter(|c| c.name != "extLst") {
         if !write(c, inner, blip, out) {
             return false;
+        }
+    }
+    if n.name == "cNvPicPr" {
+        // The link of a picture to cells is part of what it shows.
+        if let Some(r) = camera::range(n) {
+            out.push_str(&camera::extension(r));
         }
     }
     let _ = write!(out, "</{prefix}:{}>", n.name);
@@ -304,6 +312,7 @@ pub(crate) fn read_groups(
                 .filter(|p| pkg.part(p).is_some())
         };
         for (i, anchor) in dom.children.iter().enumerate() {
+            let anchor = camera::anchor(anchor);
             let Some(grp) = object(anchor) else {
                 continue;
             };
@@ -328,7 +337,8 @@ pub(crate) fn read_groups(
 }
 
 /// The drawing part `data` with the anchors of its groups, shapes and pictures where the model
-/// has them; `None` when they are there. Only the markers, place and size are rewritten.
+/// has them; `None` when they are there. Only the markers, place and size are rewritten, and the
+/// range of a linked picture.
 pub(crate) fn synced(data: &[u8], part: &str, ws: &Worksheet) -> Option<Vec<u8>> {
     if !ws.shape_groups.iter().any(|g| g.in_file) {
         return None;
@@ -343,15 +353,25 @@ pub(crate) fn synced(data: &[u8], part: &str, ws: &Worksheet) -> Option<Vec<u8>>
         let Some(g) = shape.and_then(|i| ws.shape_groups.get(i)) else {
             continue;
         };
+        let node = camera::anchor(node);
         let mut was = SheetShapeGroup::default();
         read_anchor(node, &mut was);
-        if (was.from, was.from_off, was.to, was.to_off, was.ext)
-            == (g.from, g.from_off, g.to, g.to_off, g.ext)
-        {
+        let moved = (was.from, was.from_off, was.to, was.to_off, was.ext)
+            != (g.from, g.from_off, g.to, g.to_off, g.ext);
+        // The cells a linked picture shows moved.
+        let range = camera::range_in(&g.grp_sp).filter(|r| camera::range(node) != Some(r.as_str()));
+        if !moved && range.is_none() {
             continue;
         }
+        let mut anchor = text[a.start..a.end].to_owned();
+        if moved {
+            anchor = with_anchor(&anchor, g);
+        }
+        if let Some(new) = range.and_then(|r| camera::with_range(&anchor, &r)) {
+            anchor = new;
+        }
         out.push_str(&text[done..a.start]);
-        out.push_str(&with_anchor(&text[a.start..a.end], g));
+        out.push_str(&anchor);
         done = a.end;
     }
     (done > 0).then(|| {
@@ -362,9 +382,11 @@ pub(crate) fn synced(data: &[u8], part: &str, ws: &Worksheet) -> Option<Vec<u8>>
 
 /// The anchor element `anchor` with the markers, place and size of `g`.
 fn with_anchor(anchor: &str, g: &SheetShapeGroup) -> String {
-    let name = anchor[1..]
-        .split(|c: char| c.is_whitespace() || c == '>')
-        .next()
+    // The anchor itself: alternate content may be around it.
+    let name = anchor
+        .split('<')
+        .map(|t| t.split(|c: char| c.is_whitespace() || c == '>').next())
+        .find_map(|n| n.filter(|n| n.ends_with("Anchor")))
         .unwrap_or_default();
     let p = name
         .rsplit_once(':')
@@ -541,8 +563,10 @@ fn object_range(data: &[u8], start: usize, end: usize) -> Option<(usize, usize)>
     let text = std::str::from_utf8(data).ok()?;
     let els = crate::xmlpatch::index(data, "drawing")?;
     let anchor = els.iter().position(|e| e.start == start)?;
+    // The parent is the anchor, or one in alternate content.
+    let of = |p: usize| p == anchor || (p > anchor && els[p].local.ends_with("Anchor"));
     let e = els.iter().find(|e| {
-        e.parent == Some(anchor) && matches!(e.local.as_str(), "grpSp" | "sp" | "pic" | "cxnSp")
+        e.parent.is_some_and(of) && matches!(e.local.as_str(), "grpSp" | "sp" | "pic" | "cxnSp")
     })?;
     let e_end = if e.empty {
         e.tag_end

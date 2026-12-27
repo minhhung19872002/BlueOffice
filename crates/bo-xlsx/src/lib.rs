@@ -19,6 +19,7 @@
 mod attach;
 mod autofilter;
 pub mod background;
+mod camera;
 mod cellctl;
 mod cf_ext;
 mod chart;
@@ -52,6 +53,7 @@ pub mod sparkline;
 mod styles;
 mod threaded;
 pub mod timeline;
+mod validation;
 mod write;
 mod xml;
 pub mod xml2003;
@@ -68,7 +70,7 @@ pub use styles::{
     add_frame_style, add_table_style, default_table_style, frame_styles, table_styles,
 };
 pub use threaded::read_persons;
-pub use write::write_xlsx;
+pub use write::{write_xlsx, write_xlsx_with_app};
 pub use xml::canonicalize_xml;
 pub use xml2003::{is_xml_spreadsheet, read_xml_spreadsheet};
 

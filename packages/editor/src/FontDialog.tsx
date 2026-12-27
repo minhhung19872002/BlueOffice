@@ -19,6 +19,7 @@ import {
 } from '@blueoffice/ui';
 import { useEffect, useMemo, useState } from 'react';
 import { previewTexts } from './docTranslate';
+import { cssColor, textColorOf } from './DocColorPalette';
 import { ColorDrop, sendSteps, type Run, type RunSteps } from './dialogControls';
 import own from './dialogControls.module.css';
 import { FONT_SIZES } from './FontControls';
@@ -65,7 +66,7 @@ export function fontForm(f: FormatState | null | undefined): FontForm {
     size: f?.sizeHalfPoints ?? null,
     bold: !!f?.bold,
     italic: !!f?.italic,
-    color: f?.color ?? null,
+    color: textColorOf(f),
     strike: !!f?.strike,
     superscript: !!f?.superscript,
     subscript: !!f?.subscript,
@@ -264,11 +265,11 @@ export function FontDialog({
             fontSize: `${Math.min(26, (v.size ?? 22) / 2)}pt`,
             fontWeight: v.bold ? 700 : 400,
             fontStyle: v.italic ? 'italic' : 'normal',
-            color: v.color ? `#${v.color}` : '#000',
+            color: cssColor(v.color, '#000'),
             fontVariant: a.smallCaps ? 'small-caps' : 'normal',
             textTransform: a.allCaps ? 'uppercase' : 'none',
             textDecorationLine: deco.trim() || 'none',
-            textDecorationColor: a.underlineColor ? `#${a.underlineColor}` : undefined,
+            textDecorationColor: a.underlineColor ? cssColor(a.underlineColor) : undefined,
             letterSpacing: `${a.spacing / 20}pt`,
             verticalAlign: v.superscript ? 'super' : v.subscript ? 'sub' : 'baseline',
             transform: a.scale === 100 ? undefined : `scaleX(${a.scale / 100})`,

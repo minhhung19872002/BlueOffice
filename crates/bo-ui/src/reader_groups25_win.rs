@@ -335,7 +335,7 @@ impl ReaderWindow {
     /// Input before everything on the page: the gaps, and the focus going to the group under
     /// the pointer. `Some(redraw)` when it ends here.
     pub(crate) fn route_groups25(&mut self, input: &Input, m: &dyn TextMeasure) -> Option<bool> {
-        if !self.grouped25() || self.menu.is_some() || self.behind24() {
+        if !self.grouped25() || self.over34() || self.behind24() {
             self.groups25.gap = None;
             return None;
         }
@@ -365,7 +365,7 @@ impl ReaderWindow {
     /// The document tab that comes to the front with `input`, when that is over a group
     /// without the focus.
     pub(crate) fn moves25(&self, input: &Input) -> Option<usize> {
-        if !self.grouped25() || self.menu.is_some() || self.behind24() {
+        if !self.grouped25() || self.over34() || self.behind24() {
             return None;
         }
         let (x, y) = match *input {

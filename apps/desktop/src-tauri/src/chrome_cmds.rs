@@ -22,6 +22,8 @@ pub struct ChromeInfo {
     custom: bool,
     /// The Mica backdrop is available (Windows 11).
     mica: bool,
+    /// Text size of the system in percent: the web view is enlarged by it, documents are not.
+    text_scale: u32,
 }
 
 fn info(os: &'static str, build: u32) -> ChromeInfo {
@@ -31,6 +33,7 @@ fn info(os: &'static str, build: u32) -> ChromeInfo {
         build,
         custom: windows,
         mica: windows && bo_winchrome::has_mica(build),
+        text_scale: text_scale(),
     }
 }
 
@@ -53,6 +56,25 @@ fn os_build() -> u32 {
     0
 }
 
+/// Text size of the system in percent (Settings › Accessibility › Text size); 100 elsewhere.
+/// `BLUEOFFICE_TEXT_SCALE` (e.g. `1.1`) overrides it, as in the native apps.
+fn text_scale() -> u32 {
+    if let Some(v) = std::env::var("BLUEOFFICE_TEXT_SCALE")
+        .ok()
+        .and_then(|v| v.parse::<f32>().ok())
+    {
+        return bo_winchrome::text_percent((v * 100.0).round() as u32);
+    }
+    #[cfg(windows)]
+    {
+        bo_winchrome::win32::text_scale()
+    }
+    #[cfg(not(windows))]
+    {
+        100
+    }
+}
+
 #[tauri::command]
 pub fn chrome_info() -> ChromeInfo {
     info(os_name(), os_build())
@@ -71,9 +93,31 @@ pub fn input_language() -> Option<String> {
     }
 }
 
+/// Numbers and dates drawn from number formats follow the Windows region settings of the person
+/// (read once, before an engine exists; a change of them counts from the next start).
+pub fn follow_region() {
+    #[cfg(windows)]
+    {
+        let r = bo_winchrome::win32::region_settings();
+        bo_engine::set_region(&bo_engine::Region {
+            language: r.name.unwrap_or_default(),
+            decimal: r.decimal,
+            thousands: r.thousands,
+            list: r.list,
+            short_date: r.short_date,
+            long_date: r.long_date,
+            long_time: r.long_time,
+        });
+    }
+}
+
 /// Event to the web title bar with the native maximise button's hover / press state.
 #[cfg(windows)]
 pub const MAX_BUTTON_EVENT: &str = "bo-chrome:max-button";
+
+/// The session of the user wants to end and this window held it back.
+#[cfg(windows)]
+const SESSION_ENDING_EVENT: &str = "session-ending";
 
 /// A rectangle in CSS pixels of the web view.
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -205,6 +249,34 @@ pub fn chrome_system_menu(window: WebviewWindow, x: f64, y: f64, scale: f64) -> 
     }
 }
 
+/// The page's news about unsaved changes: with a `reason` (shown by Windows) the window holds a
+/// sign-out or shutdown back and hears [`SESSION_ENDING_EVENT`]. No-op off Windows.
+#[tauri::command]
+#[cfg_attr(not(windows), allow(clippy::unnecessary_wraps))]
+pub fn session_hold(window: WebviewWindow, reason: Option<String>) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use bo_winchrome::session;
+        let h = window.hwnd().map_err(|e| e.to_string())?.0 as isize;
+        let target = window.clone();
+        window
+            .run_on_main_thread(move || {
+                if !session::watched(h) {
+                    session::watch(h, move || {
+                        let _ = target.emit_to(target.label(), SESSION_ENDING_EVENT, ());
+                    });
+                }
+                session::hold(h, reason.as_deref());
+            })
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (window, reason);
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -217,7 +289,8 @@ mod tests {
                 os: "windows",
                 build: 22631,
                 custom: true,
-                mica: true
+                mica: true,
+                text_scale: text_scale(),
             }
         );
         let w10 = info("windows", 19045);

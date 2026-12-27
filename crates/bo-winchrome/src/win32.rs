@@ -8,9 +8,13 @@
 use crate::PhysRect;
 use std::sync::{Arc, Mutex, Once};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
-use windows_sys::Win32::Globalization::LCIDToLocaleName;
+use windows_sys::Win32::Globalization::{
+    GetLocaleInfoEx, LCIDToLocaleName, LOCALE_SDECIMAL, LOCALE_SLIST, LOCALE_SLONGDATE,
+    LOCALE_SNAME, LOCALE_SSHORTDATE, LOCALE_STHOUSAND, LOCALE_STIMEFORMAT,
+};
 use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyboardLayout, TrackMouseEvent, TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT,
 };
@@ -26,6 +30,30 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_NCRBUTTONUP, WM_SETCURSOR, WM_SYSCOMMAND, WNDCLASSEXW,
     WS_CHILD, WS_CLIPSIBLINGS, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP,
 };
+
+/// Text size of the system in percent (Settings › Accessibility › Text size), 100 when not set.
+pub fn text_scale() -> u32 {
+    let mut value: u32 = 100;
+    let mut size = std::mem::size_of::<u32>() as u32;
+    // SAFETY: the key and value names are zero-terminated; the out pointers refer to a live DWORD
+    // and its size.
+    let result = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            windows_sys::w!("Software\\Microsoft\\Accessibility"),
+            windows_sys::w!("TextScaleFactor"),
+            RRF_RT_REG_DWORD,
+            std::ptr::null_mut(),
+            std::ptr::from_mut(&mut value).cast(),
+            &raw mut size,
+        )
+    };
+    if result == 0 {
+        crate::text_percent(value)
+    } else {
+        100
+    }
+}
 
 /// Hover / press state of the native maximise button, mirrored by the web button.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -100,6 +128,49 @@ pub fn input_language() -> Option<String> {
     String::from_utf16(name.get(..n)?)
         .ok()
         .filter(|s| !s.is_empty())
+}
+
+/// What the person has set in the Windows region settings; `None` = Windows names no value.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RegionSettings {
+    /// Name of the region (`vi-VN`).
+    pub name: Option<String>,
+    /// Decimal symbol.
+    pub decimal: Option<String>,
+    /// Digit grouping symbol.
+    pub thousands: Option<String>,
+    /// List separator.
+    pub list: Option<String>,
+    /// Short date (`dd/MM/yyyy`).
+    pub short_date: Option<String>,
+    /// Long date (`dddd, d MMMM yyyy`).
+    pub long_date: Option<String>,
+    /// Long time (`HH:mm:ss`).
+    pub long_time: Option<String>,
+}
+
+/// The region settings with the person's own changes, not those the region's name stands for.
+pub fn region_settings() -> RegionSettings {
+    let value = |kind: u32| {
+        // Longest value: 80 characters (sLongDate, sTimeFormat) and the NUL.
+        let mut buf = [0u16; 85];
+        // SAFETY: a null name is the user's default locale; the buffer and its length match.
+        let n =
+            unsafe { GetLocaleInfoEx(std::ptr::null(), kind, buf.as_mut_ptr(), buf.len() as i32) };
+        let n = usize::try_from(n).ok()?.checked_sub(1)?;
+        String::from_utf16(buf.get(..n)?)
+            .ok()
+            .filter(|s| !s.is_empty())
+    };
+    RegionSettings {
+        name: value(LOCALE_SNAME),
+        decimal: value(LOCALE_SDECIMAL),
+        thousands: value(LOCALE_STHOUSAND),
+        list: value(LOCALE_SLIST),
+        short_date: value(LOCALE_SSHORTDATE),
+        long_date: value(LOCALE_SLONGDATE),
+        long_time: value(LOCALE_STIMEFORMAT),
+    }
 }
 
 fn hwnd(h: isize) -> HWND {
@@ -384,6 +455,14 @@ fn show_system_menu_at_screen(parent: isize, x: i32, y: i32) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn windows_names_the_region() {
+        let r = super::region_settings();
+        assert!(r.name.is_some_and(|n| n.len() >= 2));
+        assert!(r.decimal.is_some());
+        assert!(r.short_date.is_some_and(|d| d.contains('y')));
+    }
+
     #[test]
     fn the_keyboard_has_a_language() {
         let l = super::input_language();

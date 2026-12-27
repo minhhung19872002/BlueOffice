@@ -3,14 +3,23 @@
  * Web Worker hosting the BlueSheet WASM engine (`WasmSheet`), separate from
  * the document engine worker so a large recalculation never blocks either.
  */
-import init, { WasmSheet } from '@blueoffice/engine-wasm';
+import init, { setRegion, WasmSheet } from '@blueoffice/engine-wasm';
 import wasmUrl from '@blueoffice/engine-wasm/wasm?url';
 import type { SheetMethod } from '../sheet';
+import type { Region } from './region';
 
 declare const self: DedicatedWorkerGlobalScope;
 
 export type SheetWorkerRequest =
-  | { id: number; method: 'init'; fonts: Uint8Array[]; locale: string }
+  | {
+      id: number;
+      method: 'init';
+      fonts: Uint8Array[];
+      /** Language of the interface. */
+      locale: string;
+      /** Region of the numbers; `null` = they follow `locale`. */
+      region: Region | null;
+    }
   /** Spelling dictionary (`.aff`, `.dic`) loaded after start-up (CORE-SPELL-006). */
   | { id: number; method: 'loadDictionary'; aff: Uint8Array; dic: Uint8Array }
   | { id: number; method: SheetMethod; args: unknown[] };
@@ -93,6 +102,21 @@ function dispatch(e: WasmSheet, method: SheetMethod, a: unknown[]): unknown {
   }
 }
 
+/** Cells of the formula engine built between two messages (some tens of milliseconds). */
+const IDLE_CELLS = 10_000;
+let idle: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * A file opens without its formula engine; it is built in slices while nothing else is asked,
+ * so that the first edit does not wait for all of it.
+ */
+function prepareWhenIdle(delay: number): void {
+  clearTimeout(idle);
+  idle = setTimeout(() => {
+    if (engine?.prepareCalculation(IDLE_CELLS)) prepareWhenIdle(0);
+  }, delay);
+}
+
 self.onmessage = async (ev: MessageEvent<SheetWorkerRequest>) => {
   const req = ev.data;
   try {
@@ -100,8 +124,13 @@ self.onmessage = async (ev: MessageEvent<SheetWorkerRequest>) => {
     if (req.method === 'init') {
       if (!engine) {
         await init({ module_or_path: wasmUrl });
+        if (req.region) setRegion(JSON.stringify(req.region));
         engine = new WasmSheet();
-        engine.setLocale(req.locale);
+        if (req.region) {
+          engine.exec(
+            JSON.stringify({ cmd: 'setUiLanguage', language: req.locale, numbers: true }),
+          );
+        } else engine.setLocale(req.locale);
         for (const f of req.fonts) engine.addFont(f);
       }
       result = null;
@@ -113,6 +142,8 @@ self.onmessage = async (ev: MessageEvent<SheetWorkerRequest>) => {
       if (!engine) throw new Error('engine.notInitialized');
       engine.setNow(Date.now());
       result = dispatch(engine, req.method, req.args);
+      // After the first view of the file is drawn.
+      if (req.method === 'open') prepareWhenIdle(500);
     }
     const transfer = result instanceof Uint8Array ? [result.buffer as ArrayBuffer] : [];
     self.postMessage({ id: req.id, ok: true, result }, transfer);

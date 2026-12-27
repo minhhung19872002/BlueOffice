@@ -47,6 +47,34 @@ fn reopen(doc: &mut PdfDocument) -> PdfDocument {
 }
 
 #[test]
+fn a_copied_page_has_one_copy_of_a_stream_named_twice() {
+    let body = "BT /F1 12 Tf 20 50 Td (P) Tj ET";
+    let stream = format!("<< /Length {} >>\nstream\n{body}\nendstream", body.len());
+    // The list names itself too: that is no content.
+    let page = |contents: &str| {
+        build_pdf(&[
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [4 0 R] /Count 1 /MediaBox [0 0 200 100] \
+             /Resources << /Font << /F1 3 0 R >> >> >>",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+            &format!("<< /Type /Page /Parent 2 0 R /Contents {contents} >>"),
+            &stream,
+            "[ 5 0 R 6 0 R 5 0 R ]",
+        ])
+    };
+    for contents in ["[ 5 0 R 5 0 R ]", "6 0 R"] {
+        let mut doc = open(page(contents));
+        let before = doc.doc.objects.len();
+        doc.duplicate_pages(&[0]).expect("duplicates");
+        assert_eq!(doc.doc.objects.len(), before + 2, "a page and one stream");
+        assert_eq!(texts(&mut doc)[0], texts(&mut doc)[1], "{contents}");
+        let mut again = reopen(&mut doc);
+        assert_eq!(again.page_count(), 2);
+        assert_eq!(texts(&mut again)[0], texts(&mut again)[1], "{contents}");
+    }
+}
+
+#[test]
 fn duplicate_swap_and_undo() {
     let mut doc = open(pages_pdf(3, "P"));
     let copies = doc.duplicate_pages(&[0, 2]).expect("duplicates");

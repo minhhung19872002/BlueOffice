@@ -79,6 +79,7 @@ impl EditorWindow {
             }
         } else {
             self.tw = None;
+            self.refs35.draft.clear();
             self.edit.reset(None);
         }
         let marks = std::mem::take(&mut self.x.marks);

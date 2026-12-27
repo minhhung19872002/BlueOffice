@@ -65,7 +65,7 @@ pub(crate) fn ppt_deck(deck: &bo_binary::PptDeck) -> DeckSpec {
                                     size: r.size.map(|v| u32::from(v) * 100),
                                     color: r.color.map(rgb),
                                     font: r.font.clone(),
-                                    link: None,
+                                    link: r.link.clone(),
                                 })
                                 .collect(),
                             level: p.level,
@@ -135,7 +135,8 @@ pub(crate) fn ppt_deck(deck: &bo_binary::PptDeck) -> DeckSpec {
                 autofit: None,
                 picture,
                 table: None,
-                group: Vec::new(),
+                group: s.group.clone(),
+                link: s.link.clone(),
             });
         }
         // A slide with text but no drawing (old files, fallback reads): text boxes.
@@ -186,6 +187,17 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
         slides: Vec::new(),
         title: None,
     };
+    let pages: Vec<String> = (1..)
+        .zip(&deck.slides)
+        .map(|(n, s)| {
+            if s.name.is_empty() {
+                page_name(n)
+            } else {
+                s.name.clone()
+            }
+        })
+        .collect();
+    let link_to = |href: &String| link_of_odp(href, &pages);
     for slide in &deck.slides {
         let mut shapes = Vec::new();
         for (i, s) in slide.shapes.iter().enumerate() {
@@ -252,7 +264,7 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
                 fill,
                 line,
                 placeholder,
-                text: para_specs(&s.paragraphs, placeholder),
+                text: para_specs(&s.paragraphs, placeholder, &link_to),
                 anchor: s.anchor.clone(),
                 autofit: s.autofit.map(|f| match f {
                     bo_odf::OdpAutofit::None => Autofit::None,
@@ -269,7 +281,7 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
                     data: data.clone(),
                     ext: ext.clone(),
                 }),
-                table: s.table.as_ref().map(table_spec),
+                table: s.table.as_ref().map(|t| table_spec(t, &link_to)),
                 path: s.path.as_deref().map(path_specs),
                 shadow: s.shadow.as_ref().map(shadow_spec),
                 media: s.media.as_ref().map(|m| bo_pptx::build::MediaSpec {
@@ -278,6 +290,14 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
                     video: m.video,
                 }),
                 group: s.group.clone(),
+                link: match (&s.link, &s.action) {
+                    (Some(l), _) => link_to(l),
+                    (None, Some(a)) => SHOW_ACTIONS
+                        .iter()
+                        .find(|(odf, _)| odf == a)
+                        .map(|(_, jump)| format!("{SHOW_JUMP}{jump}")),
+                    (None, None) => None,
+                },
             });
         }
         out.slides.push(SlideSpec {
@@ -294,9 +314,65 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
     out
 }
 
+/// Start of the action of a jump of the show (ECMA-376 Part 1, §21.1.2.3.5 hlinkClick@action).
+const SHOW_JUMP: &str = "ppaction://hlinkshowjump?jump=";
+/// ODF `presentation:action` (§10.9.2 `presentation:event-listener`) and the jump it is.
+const SHOW_ACTIONS: [(&str, &str); 6] = [
+    ("next-page", "nextslide"),
+    ("previous-page", "previousslide"),
+    ("first-page", "firstslide"),
+    ("last-page", "lastslide"),
+    ("last-visited-page", "lastslideviewed"),
+    ("stop", "endshow"),
+];
+
+/// Name of page `n` (from 1) of a written deck.
+fn page_name(n: usize) -> String {
+    format!("page{n}")
+}
+
+/// The link of a run or shape as the address ODF writes; a jump of the show has none.
+fn odp_href(link: &str) -> Option<String> {
+    if let Some(n) = link.strip_prefix('#') {
+        return n.parse().ok().map(|n| format!("#{}", page_name(n)));
+    }
+    (!link.starts_with("ppaction:")).then(|| link.to_owned())
+}
+
+/// An ODF address as [`ShapeSpec::link`]: a page of the deck by its number; `None` for a place
+/// the deck does not have and for the actions only this crate may write.
+fn link_of_odp(href: &str, pages: &[String]) -> Option<String> {
+    let Some(name) = href.strip_prefix('#') else {
+        return (!href.starts_with("ppaction:")).then(|| href.to_owned());
+    };
+    let name = percent_decoded(name);
+    let at = pages.iter().position(|p| *p == name)?;
+    Some(format!("#{}", at + 1))
+}
+
+/// `%XX` of an address (RFC 3986, §2.1) as text.
+fn percent_decoded(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = (b[i] == b'%')
+            .then(|| s.get(i + 1..i + 3))
+            .flatten()
+            .and_then(|h| u8::from_str_radix(h, 16).ok());
+        out.push(hex.unwrap_or(b[i]));
+        i += if hex.is_some() { 3 } else { 1 };
+    }
+    String::from_utf8(out).unwrap_or_else(|_| s.to_owned())
+}
+
 /// `.odp` paragraphs → paragraph specs. The body placeholder's bullets stay inherited, and a
 /// paragraph of it outside a list item says that it has none; elsewhere a bullet is explicit.
-fn para_specs(paras: &[bo_odf::OdpParagraph], placeholder: Option<Placeholder>) -> Vec<ParaSpec> {
+fn para_specs(
+    paras: &[bo_odf::OdpParagraph],
+    placeholder: Option<Placeholder>,
+    link_to: &dyn Fn(&String) -> Option<String>,
+) -> Vec<ParaSpec> {
     paras
         .iter()
         .map(|p| ParaSpec {
@@ -311,7 +387,7 @@ fn para_specs(paras: &[bo_odf::OdpParagraph], placeholder: Option<Placeholder>) 
                     size: r.size,
                     color: r.color.clone(),
                     font: r.font.clone(),
-                    link: r.link.clone(),
+                    link: r.link.as_ref().and_then(link_to),
                 })
                 .collect(),
             level: p.level,
@@ -341,7 +417,7 @@ fn plain_outline(p: &bo_odf::OdpParagraph, placeholder: Option<Placeholder>) -> 
 /// An `.odp` table → a table spec: a cell covered by a span becomes `hMerge` when the
 /// spanning cell is to its left in the same rows, `vMerge` when it is above (both for the
 /// inside of a block), as ECMA-376 Part 1, §21.1.3.16 tc lays a merged block out.
-fn table_spec(t: &bo_odf::OdpTable) -> TableSpec {
+fn table_spec(t: &bo_odf::OdpTable, link_to: &dyn Fn(&String) -> Option<String>) -> TableSpec {
     let cols = t.columns.len();
     // (h_merge, v_merge) of every grid position a span covers.
     let mut merged = vec![vec![(false, false); cols]; t.rows.len()];
@@ -407,7 +483,7 @@ fn table_spec(t: &bo_odf::OdpTable) -> TableSpec {
                                 c.padding[3].unwrap_or(45_720),
                             ],
                             anchor: c.anchor.clone(),
-                            text: para_specs(&c.paragraphs, None),
+                            text: para_specs(&c.paragraphs, None, link_to),
                         }
                     })
                     .collect(),
@@ -442,7 +518,8 @@ fn flat_paragraphs(paras: &[bo_pptx::FlatParagraph]) -> Vec<bo_odf::OdpParagraph
                     size: Some(r.size),
                     color: r.color.map(hex3),
                     font: r.font.clone(),
-                    link: r.link.clone(),
+                    // A jump of the show has no address a text:a could name.
+                    link: r.link.as_deref().and_then(odp_href),
                 })
                 .collect(),
             align: p.align.clone(),
@@ -1405,7 +1482,7 @@ pub(crate) fn odp_from_flat(deck: &bo_pptx::FlatDeck) -> bo_odf::OdpDeck {
             .iter()
             .enumerate()
             .map(|(i, s)| bo_odf::OdpSlide {
-                name: format!("page{}", i + 1),
+                name: page_name(i + 1),
                 background: s.background.map(hex3),
                 background_gradient: s.background_gradient.as_ref().map(odp_gradient),
                 transition: s.transition.as_ref().and_then(odp_transition),
@@ -1417,6 +1494,14 @@ pub(crate) fn odp_from_flat(deck: &bo_pptx::FlatDeck) -> bo_odf::OdpDeck {
                     .iter()
                     .map(|f| bo_odf::OdpShape {
                         group: f.group.clone(),
+                        link: f.link.as_deref().and_then(odp_href),
+                        action: f.link.as_deref().and_then(|l| {
+                            let jump = l.strip_prefix(SHOW_JUMP)?;
+                            SHOW_ACTIONS
+                                .iter()
+                                .find(|(_, j)| *j == jump)
+                                .map(|(odf, _)| (*odf).to_owned())
+                        }),
                         geometry: f.geometry.clone(),
                         class: f.placeholder.as_deref().and_then(|p| match p {
                             "title" | "ctrTitle" => Some("title".to_owned()),

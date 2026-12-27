@@ -131,6 +131,16 @@ function appPid() {
   return Number(r.stdout.trim()) || null;
 }
 
+/** The most memory the app has used so far, in MB. */
+const peak = () =>
+  Number(
+    spawnSync(
+      'powershell',
+      ['-NoProfile', '-Command', `[int]((Get-Process -Id ${pid}).PeakWorkingSet64 / 1MB)`],
+      { encoding: 'utf8' },
+    ).stdout.trim(),
+  );
+
 async function start(file) {
   const [port, native] = await freePorts(2);
   base = `http://127.0.0.1:${port}`;
@@ -486,6 +496,7 @@ async function cost() {
     await start(file);
     await put('K0001');
     await sleep(1000);
+    const before = peak();
     const [read, write, waits, edit, bytes] = await exec(
       `const { invoke } = window.__TAURI_INTERNALS__;
       return (async (app) => {
@@ -528,6 +539,8 @@ async function cost() {
       opt.app,
     );
     const line = { app: opt.app, file: basename(opt.file), bytes, read, write, waits, edit };
+    // The engine is in the process of the app, not in those of the web view.
+    line.peakMb = [before, peak()];
     console.log(JSON.stringify(line));
   } finally {
     await stop();

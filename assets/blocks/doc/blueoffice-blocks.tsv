@@ -31,3 +31,7 @@ Nơi nhận và chữ ký	autoTxt	Văn bản hành chính	p	Nơi nhận bên tr�
 Quốc hiệu	autoTxt	Văn bản hành chính	p	Tên cơ quan, số ký hiệu bên trái; Quốc hiệu, Tiêu ngữ, địa danh và ngày bên phải
 Kính gửi	autoTxt	Văn bản hành chính	content	Dòng "Kính gửi:" cỡ 14
 Căn cứ	autoTxt	Văn bản hành chính	p	Đoạn căn cứ ban hành văn bản, chữ nghiêng
+Số trang – Dưới trái	pgNumB	BlueOffice	p	Số trang bên trái chân trang
+Số trang – Trên trái	pgNumT	BlueOffice	p	Số trang bên trái đầu trang
+Số trang – Lề trái	pgNumMargins	BlueOffice	p	Số trang giữa chiều cao trang, ở lề trái
+Số trang – Lề phải	pgNumMargins	BlueOffice	p	Số trang giữa chiều cao trang, ở lề phải

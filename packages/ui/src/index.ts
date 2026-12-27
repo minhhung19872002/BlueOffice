@@ -241,6 +241,7 @@ export {
 } from './ContextMenu';
 export {
   CONTEXT_MENUS,
+  DOC_FIELD_LINES,
   DOC_MENUS,
   DOC_SUBMENUS,
   SHEET_MENUS,

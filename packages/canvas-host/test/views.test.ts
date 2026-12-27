@@ -101,6 +101,25 @@ describe('DocumentView page modes', () => {
     expect(host.querySelector('.bo-page')).toBeNull();
   });
 
+  it('stays at a selected object that is in view though its anchor is above', () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const v = new DocumentView(host, {} as EngineHost);
+    v.setDocument(info);
+    const scroller = host.querySelector<HTMLElement>('.bo-doc-scroller')!;
+    Object.defineProperty(scroller, 'clientHeight', { value: 400 });
+    const caret = { page: 0, x: 80, y: 60, h: 15 };
+    scroller.scrollTop = 500;
+    v.setObjectHandles({ page: 0, x: 80, y: 450, w: 100, h: 60 });
+    v.setSelection(caret, []);
+    expect(scroller.scrollTop).toBe(500);
+    // Without one the caret is shown.
+    v.setObjectHandles(null);
+    v.setSelection(caret, []);
+    expect(scroller.scrollTop).toBe(0);
+    v.dispose();
+  });
+
   it('stacks pages without gaps in web and draft views, dashed page boundaries in draft', () => {
     const host = document.createElement('div');
     document.body.appendChild(host);

@@ -70,8 +70,11 @@ export interface RibbonItem {
   compactRow?: 1 | 2 | 3;
   /** Compact level: place in its row, after the items with a lower number (default 0). */
   compactOrder?: number;
-  /** In a compact group with `compactNamed`: large as before, or without its name. */
-  compactAs?: 'large' | 'icon';
+  /**
+   * In a compact group with `compactNamed`: large as before, without its name, or without it
+   * in a narrow ribbon only.
+   */
+  compactAs?: 'large' | 'icon' | 'narrowIcon';
   /**
    * A small button that shows its name beside the icon while the group has room (e.g.
    * Insert Endnote, Line Numbers); hidden with the other labels when the group compacts.
@@ -111,6 +114,8 @@ export interface RibbonGroup {
   id: string;
   label: string;
   items: RibbonItem[];
+  /** Icon of the folded group (default: that of its first item with one). */
+  iconName?: string;
   /** Small button next to the group name opening the group's pane or dialog. */
   launcher?: RibbonLauncher;
   /** Controls stacked one per row (e.g. Header / Footer / Page Number), as narrow as the widest. */
@@ -129,6 +134,8 @@ export interface RibbonGroup {
   compactFirst?: boolean;
   /** Folds into one button before the other groups hide their labels. */
   collapseFirst?: boolean;
+  /** Folded while the ribbon is narrower than this (CSS px), whatever room there is. */
+  collapseBelow?: number;
   /**
    * Takes the room the other groups leave, in steps of `step` px: a control of the group asks
    * {@link useRibbonGrowth} how many, and tells the px it used in `data-ribbon-grown`.
@@ -639,12 +646,25 @@ function GroupMenu({ group, close }: { group: RibbonGroup; close: () => void }) 
   );
 }
 
-function RibbonGroupView({ group, level }: { group: RibbonGroup; level: CollapseLevel }) {
+/** Ribbons at least this wide keep the names of `narrowIcon` items (CSS px). */
+const NAMES_FROM = 900;
+
+function RibbonGroupView({
+  group,
+  level,
+  wide = false,
+}: {
+  group: RibbonGroup;
+  level: CollapseLevel;
+  /** The ribbon has room for the names of `narrowIcon` items. */
+  wide?: boolean;
+}) {
   const growth = useContext(GrowthContext);
   if (level === 'collapsed') {
-    const icon = group.items
+    const own = group.iconName ? [{ id: group.id, label: '', iconName: group.iconName }] : [];
+    const icon = [...own, ...group.items]
       // One size for every folded group.
-      .map((i) => itemIcon({ ...i, size: 'large' }))
+      .map((i) => itemIcon({ ...i, size: 'large' } as RibbonItem))
       .find(Boolean);
     return (
       <div
@@ -680,7 +700,10 @@ function RibbonGroupView({ group, level }: { group: RibbonGroup; level: Collapse
   // The names of the small buttons wait for room.
   const short = level === 'full' && !!group.namesGrow && growth < 1;
   const levelOf = (i: RibbonItem): CollapseLevel => {
-    if (named) return i.compactAs === 'icon' ? 'compact' : 'full';
+    if (named) {
+      const bare = i.compactAs === 'icon' || (i.compactAs === 'narrowIcon' && !wide);
+      return bare ? 'compact' : 'full';
+    }
     if (short) return i.size === 'small' ? 'compact' : 'full';
     return kept && i.size !== 'small' ? 'full' : level;
   };
@@ -855,9 +878,10 @@ function SimplifiedGroupView({
 }
 
 /** Cache key of a group's measured widths: changes when its content or the layout changes. */
-function groupKey(g: RibbonGroup, simplified: boolean): string {
+function groupKey(g: RibbonGroup, simplified: boolean, wide: boolean): string {
+  const names = wide && g.items.some((i) => i.compactAs === 'narrowIcon') ? 'w' : '';
   const items = g.items.map((i) => `${i.id}:${i.label}:${i.size ?? ''}`).join(',');
-  return `${simplified ? 's' : 'f'}|${g.id}|${g.label}|${items}`;
+  return `${simplified ? 's' : 'f'}${names}|${g.id}|${g.label}|${items}`;
 }
 
 type WidthCache = Map<string, Partial<GroupWidths>>;
@@ -882,7 +906,8 @@ function RibbonPanel({
   }));
   const [width, setWidth] = useState<number | null>(null);
   const passes = useRef(0);
-  const keys = tab.groups.map((g) => groupKey(g, simplified));
+  const wide = (width ?? 0) >= NAMES_FROM;
+  const keys = tab.groups.map((g) => groupKey(g, simplified, wide));
   const signature = keys.join('\n');
 
   // Track the available width.
@@ -962,6 +987,7 @@ function RibbonPanel({
       ...estimateWidths(cache.get(k) ?? {}),
       ...(tab.groups[i]?.compactFirst ? { compactFirst: true } : {}),
       ...(tab.groups[i]?.collapseFirst ? { collapseFirst: true } : {}),
+      collapseBelow: tab.groups[i]?.collapseBelow,
     }));
     // The one-row ribbon moves trailing groups into "…" before folding one into a dropdown.
     // Once "…" is there its real width counts: the reserve can be too wide by a whole group.
@@ -1013,7 +1039,7 @@ function RibbonPanel({
           />
         ) : (
           <GrowthContext.Provider key={g.id} value={g.grow ? plan.growth : 0}>
-            <RibbonGroupView group={g} level={levels[i] ?? 'full'} />
+            <RibbonGroupView group={g} level={levels[i] ?? 'full'} wide={wide} />
           </GrowthContext.Provider>
         ),
       )}

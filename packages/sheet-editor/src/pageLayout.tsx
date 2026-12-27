@@ -3,7 +3,7 @@
  * the page breaks put them, the column and row headings and the rulers at the edges of the window,
  * headers and footers typed on the page (ECMA-376 Part 1, §18.3.1.46 headerFooter).
  */
-import { GlyphStore, ImageStore, PX_PER_PT, renderPage } from '@blueoffice/canvas-host';
+import { GlyphStore, ImageStore, pxPerPt, renderPage } from '@blueoffice/canvas-host';
 import { useTranslation } from '@blueoffice/i18n';
 import type {
   HeaderFooterSpec,
@@ -576,7 +576,7 @@ export function PageLayoutView({
       size?.disconnect();
     };
   }, []);
-  const scale = PX_PER_PT * zoom;
+  const scale = pxPerPt() * zoom;
   const placed = useMemo(() => placePages(pages, scale), [pages, scale]);
   const near = placed.filter(
     (p) =>

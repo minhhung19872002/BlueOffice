@@ -129,3 +129,21 @@ describe('DocController.atomic', () => {
     expect(sent).toEqual(['undo']);
   });
 });
+
+describe('DocController.run', () => {
+  it('a question of a palette or dialog leaves the caret where it is', async () => {
+    const shown: string[] = [];
+    const c = new DocController(
+      { command: async (q: EditCommand) => ({ cmd: q.cmd, dirty: [] }) } as never,
+      { refresh: () => {}, setSelection: () => {} },
+      { readText: async () => '', writeText: async () => {}, writeHtml: async () => {} },
+      (r) => shown.push((r as unknown as { cmd: string }).cmd),
+      () => {},
+    );
+    for (const cmd of ['design', 'tocState', 'captionState', 'noteSetup'] as const)
+      expect(await c.run({ cmd } as EditCommand)).toMatchObject({ cmd });
+    expect(shown).toEqual([]);
+    await c.run({ cmd: 'insertText', text: 'a' });
+    expect(shown).toEqual(['insertText']);
+  });
+});

@@ -7,7 +7,6 @@ import { useTranslation } from '@blueoffice/i18n';
 import { Dialog, Icon } from '@blueoffice/ui';
 import { useState, type ReactNode } from 'react';
 import { SHEET_FONT_SIZES, SHEET_FONTS, numberCategory } from './homeFormat';
-import type { NumberPreset } from './FormatCellsDialog';
 import styles from './SheetEditor.module.css';
 
 /** An editable box: typing then Enter applies, picking from its list applies at once. */
@@ -80,6 +79,12 @@ function ComboBox({
 }
 
 /** Font name of the active cell; any name can be typed (§18.8.22 font name). */
+/** A number format of the ribbon's list. */
+export interface NumberPreset {
+  id: string;
+  code: string;
+}
+
 export function FontNameBox(props: {
   value: string;
   disabled?: boolean;
@@ -248,11 +253,13 @@ export function NumberFormatBox({
 /** Column width (characters) or row height (points) dialog. */
 export function SizeDialog({
   rows,
+  title,
   initial,
   onApply,
   onClose,
 }: {
   rows: boolean;
+  title?: string;
   initial: number;
   onApply: (size: number) => void;
   onClose: () => void;
@@ -269,7 +276,7 @@ export function SizeDialog({
     <Dialog
       open
       onOpenChange={(o) => !o && onClose()}
-      title={t(rows ? 'sheetEditor.rowHeightTitle' : 'sheetEditor.colWidthTitle')}
+      title={title ?? t(rows ? 'sheetEditor.rowHeightTitle' : 'sheetEditor.colWidthTitle')}
       width={300}
       testId="size-dialog"
       footer={

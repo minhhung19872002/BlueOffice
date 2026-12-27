@@ -1342,3 +1342,38 @@ fn a_data_table_stands_where_measured() {
     });
     near(&turned.unwrap(), &[19.5, 59.9], 1.5);
 }
+
+/// Bubbles are as large as their cells say when the file remembers none of the sizes: the radii go
+/// with the root of 4 to 20.
+#[test]
+fn bubbles_take_their_sizes_from_the_cells() {
+    let mut wb = Workbook::new();
+    for (r, v) in (0u32..).zip([4.0, 20.0]) {
+        wb.sheets[0].set_cell(r, 2, bo_model::sheet::Cell::new(CellValue::Number(v)));
+    }
+    let mut c = chart("bubble", &["10", "50"], &[&[3.0, 75.0]]);
+    let s = &mut c.plots[0].series[0];
+    s.size_ref = Some("Sheet1!$C$1:$C$2".into());
+    let mut out = Vec::new();
+    let mut label = |_: &str, _: [f64; 4], _: Align, _: f64, _: Rgba, _: &mut Vec<Command>| {};
+    let en = &Locale::EN_US;
+    draw_chart_with(
+        &wb,
+        0,
+        &c,
+        W,
+        H,
+        en,
+        &default_color,
+        false,
+        &mut label,
+        &mut out,
+    );
+    let mut wide: Vec<f64> = shapes(&out, default_color(None, 0))
+        .iter()
+        .map(|b| b[2] - b[0])
+        .collect();
+    wide.sort_by(f64::total_cmp);
+    let (small, large) = (wide[wide.len() - 2], wide[wide.len() - 1]);
+    near(&[small / large], &[0.447], 0.01);
+}

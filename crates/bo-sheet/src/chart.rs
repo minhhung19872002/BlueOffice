@@ -2166,7 +2166,9 @@ fn draw_body(
                     .iter()
                     .map(|(i, c)| (*i, color(Some(c), *i)))
                     .collect(),
-                sizes: s.sizes.clone(),
+                // Of the cells, whatever the file remembers of them.
+                sizes: range_numbers(wb, sheet, s.size_ref.as_deref())
+                    .unwrap_or_else(|| s.sizes.clone()),
                 explosion: s.explosion,
                 levels,
                 subtotals: s.subtotals.clone(),

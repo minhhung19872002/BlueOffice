@@ -516,6 +516,8 @@ pub(crate) fn parse_chart_space(data: &[u8], part: &str) -> Option<Chart> {
         );
         let mut ser = g.children.iter().filter(|c| c.name == "ser");
         match p.kind {
+            // The slice that stands for the second plot is one more.
+            ChartKind::OfPie => (p.series.iter()).any(|s| s.point_fills.len() < s.values.len() + 1),
             _ if pie => (p.series.iter()).any(|s| s.point_fills.len() < s.values.len()),
             ChartKind::Scatter => (p.series.iter()).any(|s| s.fill.is_none() && s.line.is_none()),
             _ => ser.any(|s| s.child("spPr").is_none()),

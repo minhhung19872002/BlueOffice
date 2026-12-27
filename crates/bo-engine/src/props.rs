@@ -523,4 +523,20 @@ mod tests {
         );
         assert!(x.contains("<Company>B</Company></Properties>"));
     }
+
+    /// Printing notes the time; the saved file has it.
+    #[test]
+    fn the_time_of_printing_is_kept_in_the_file() {
+        let mut e = crate::sheet::SheetEngine::new();
+        e.new_workbook("a.xlsx").unwrap();
+        let printed = "2026-12-27T09:30:00Z";
+        let set =
+            serde_json::json!({ "cmd": "setDocProperties", "props": { "lastPrinted": printed } });
+        e.exec_json(&set.to_string()).unwrap();
+        let bytes = e.save("xlsx", 0).unwrap();
+        let mut back = crate::sheet::SheetEngine::new();
+        back.open(&bytes, "b.xlsx").unwrap();
+        let all = back.exec_json(r#"{"cmd":"docProperties"}"#).unwrap();
+        assert!(all.contains(printed), "{all}");
+    }
 }

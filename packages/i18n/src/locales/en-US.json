@@ -1328,7 +1328,20 @@
     "delete": "Delete",
     "nameLabel": "Name:",
     "refersToLabel": "Refers to:",
-    "invalid": "The name is not valid."
+    "invalid": "The name is not valid.",
+    "apply": {
+      "title": "Apply Names",
+      "names": "Names:",
+      "ignoreAbsolute": "Whether a reference has $ does not matter",
+      "useRowColumn": "Combine the names of a row and a column",
+      "omitColumn": "In the same column the row's name is enough",
+      "omitRow": "In the same row the column's name is enough",
+      "order": "Order of the two names",
+      "rowColumn": "Row, then column",
+      "columnRow": "Column, then row",
+      "none": "No formula refers to the cells of the chosen names.",
+      "done": "{{count}} formulas changed."
+    }
   },
   "sheetEditor": {
     "separators": {
@@ -6969,21 +6982,13 @@
     }
   },
   "sheetOutline": {
-    "row": {
-      "bar": "Row outline",
-      "level": "Show row level {{n}}",
-      "show": "Show detail of row {{n}}",
-      "hide": "Hide detail of row {{n}}"
-    },
-    "col": {
-      "bar": "Column outline",
-      "level": "Show column level {{n}}",
-      "show": "Show detail of column {{n}}",
-      "hide": "Hide detail of column {{n}}"
-    },
-    "showDetail": "Show detail",
-    "hideDetail": "Hide detail",
-    "symbols": "Outline symbols"
+    "title": "Outline Settings",
+    "direction": "Where the summaries are",
+    "below": "Summary rows below the detail",
+    "right": "Summary columns to the right of the detail",
+    "styles": "Style new summaries automatically",
+    "create": "Create",
+    "apply": "Apply Styles"
   },
   "sheetAudit": {
     "tab": "Formulas",
@@ -20386,9 +20391,15 @@
         "sizeA5": "A5 (14.8 × 21 cm)",
         "sizeLetter": "Letter (8.5 × 11 in)",
         "sizeLegal": "Legal (8.5 × 14 in)",
+        "sizeB5": "B5 (18.2 × 25.7 cm)",
+        "sizeB4": "B4 (25.7 × 36.4 cm)",
+        "sizeExecutive": "Executive (7.25 × 10.5 in)",
+        "sizeStatement": "Statement (5.5 × 8.5 in)",
+        "morePaper": "More Paper Sizes…",
         "printArea": "Print Area",
         "setPrintArea": "Set Print Area",
         "clearPrintArea": "Clear Print Area",
+        "addPrintArea": "Add to Print Area",
         "preview": "Print Preview",
         "breaks": "Breaks",
         "insertBreak": "Insert Page Break",
@@ -20425,6 +20436,7 @@
         "nameManager": "Name Manager",
         "defineName": "Define Name",
         "createFromSelection": "Create from Selection",
+        "applyNames": "Apply Names…",
         "tracePrecedents": "Trace Precedents",
         "traceDependents": "Trace Dependents",
         "removeArrows": "Remove Arrows",
@@ -20454,6 +20466,7 @@
         "fromFolder": "From Folder",
         "fromWeb": "From Web",
         "refreshAll": "Refresh All",
+        "refresh": "Refresh This Query",
         "queries": "Queries & Connections",
         "editLinks": "Workbook Links",
         "sortAsc": "Sort A to Z",
@@ -20482,6 +20495,7 @@
         "groupRows": "Group Rows",
         "groupCols": "Group Columns",
         "autoOutline": "Auto Outline",
+        "outlineSettings": "Outline Settings",
         "expandOutline": "Expand All Groups",
         "ungroup": "Ungroup",
         "ungroupRows": "Ungroup Rows",
@@ -20572,7 +20586,8 @@
         "clearConditional": "Clear Rules",
         "cellStyles": "Cell Styles",
         "quickAnalysis": "Quick Analysis",
-        "asTable": "Format as Table"
+        "asTable": "Format as Table",
+        "unmerge": "Unmerge Cells"
       },
       "ai": {
         "pane": "BlueAI"
@@ -20795,7 +20810,8 @@
     "pivotDesign": "PivotTable Design",
     "tableName": "Table Name:",
     "summarizePivot": "Summarize with PivotTable",
-    "activeField": "Active Field:"
+    "activeField": "Active Field:",
+    "areaTaken": "These cells are already in the print area."
   },
   "slideRibbon": {
     "layout": "Layout",

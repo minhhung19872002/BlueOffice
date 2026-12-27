@@ -151,6 +151,8 @@ export interface WorkbookInfo {
   vbaSignatureDropped?: boolean;
   /** Number of links to other workbooks (absent: none). */
   links?: number;
+  /** Number of defined names people see (absent: none). */
+  names?: number;
   /** Number of cells with a comment thread in the workbook (absent: none). */
   threads?: number;
   /** There is an edit to undo / an undone one to redo (absent: not known). */
@@ -1354,6 +1356,18 @@ export type SheetCommand =
       left?: boolean;
       bottom?: boolean;
       right?: boolean;
+    }
+  /** References of `range` (one cell: the sheet) become names → `{ changed }`. */
+  | {
+      cmd: 'applyNames';
+      sheet: number;
+      range?: SheetRange | null;
+      names: { name: string; scope: number | null }[];
+      ignoreAbsolute?: boolean;
+      useRowColumn?: boolean;
+      omitColumn?: boolean;
+      omitRow?: boolean;
+      columnFirst?: boolean;
     }
   | { cmd: 'toggleFilter'; sheet: number; range: SheetRange }
   /** `row`: a header or data row of a table with filter buttons filters that table (§18.5.1.2 table/autoFilter). */

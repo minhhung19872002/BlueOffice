@@ -969,6 +969,54 @@ fn concurrent_slide_moves_keep_both_moves() {
     });
 }
 
+/// Two slides of one id would be one slide: neither copy may go, with comments (which name
+/// their slide by its id) or without.
+#[test]
+fn slides_duplicated_or_pasted_at_once_by_two_peers_are_both_kept() {
+    let once = |commented: bool, cmds: &[&str]| {
+        let (mut a, mut b) = deck_pair("slide-edit-slides.pptx", "slide-edit-slides.pptx");
+        if commented {
+            a.slide(
+                r#"{"cmd":"addComment","text":"Note","author":"An","date":"2026-12-27T08:00:00Z"}"#,
+            );
+            settle(&mut a, &mut b);
+        }
+        let n = slide_ids(&a).len();
+        for round in 1..=2 {
+            for c in cmds {
+                a.slide(c);
+                b.slide(c);
+            }
+            settle(&mut a, &mut b);
+            let ids = slide_ids(&a);
+            assert_eq!(ids, slide_ids(&b));
+            assert_eq!(ids.len(), n + 2 * round, "{commented} {cmds:?} {ids:?}");
+            let set: std::collections::BTreeSet<_> = ids.iter().collect();
+            assert_eq!(set.len(), ids.len(), "{ids:?}");
+            let with = |p: &Peer| {
+                let pres = p.engine.presentation().unwrap();
+                (0..pres.slides.len())
+                    .filter(|i| !bo_engine::slide_edit::comments::comments_out(pres, *i).is_empty())
+                    .count()
+            };
+            let want = if commented { 1 + 2 * round } else { 0 };
+            assert_eq!((with(&a), with(&b)), (want, want), "{cmds:?}");
+        }
+    };
+    big_stack(|| {
+        for commented in [false, true] {
+            once(commented, &[r#"{"cmd":"duplicateSlide"}"#]);
+            once(
+                commented,
+                &[
+                    r#"{"cmd":"copySlides","indices":[0]}"#,
+                    r#"{"cmd":"paste"}"#,
+                ],
+            );
+        }
+    });
+}
+
 #[test]
 fn notes_text_merges_and_parts_follow_the_room() {
     big_stack(|| {

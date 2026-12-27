@@ -3172,6 +3172,19 @@ pub enum SheetCommand {
         #[serde(default)]
         range: Option<Rng>,
     },
+    /// The sides of the summaries and the automatic styles of the outline.
+    OutlineOptions {
+        /// 0-based sheet index.
+        sheet: usize,
+    },
+    /// Change them, or style the summaries there are. One undo step.
+    SetOutlineOptions {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// What changes.
+        #[serde(flatten)]
+        options: super::outline_cmd::OutlineOptions,
+    },
     /// Show outline level `level` of rows / columns (deeper levels hidden). One undo step.
     OutlineShowLevel {
         /// 0-based sheet index.
@@ -3876,7 +3889,9 @@ impl SheetEngine {
             C::OutlineGroup { sheet, rows, .. } | C::OutlineShowLevel { sheet, rows, .. } => {
                 check(ws(*sheet)?, rows_or_cols(*rows))
             }
-            C::AutoOutline { sheet, .. } | C::ClearOutline { sheet, .. } => {
+            C::AutoOutline { sheet, .. }
+            | C::ClearOutline { sheet, .. }
+            | C::SetOutlineOptions { sheet, .. } => {
                 let w = ws(*sheet)?;
                 check(w, A::FormatRows)?;
                 check(w, A::FormatColumns)
@@ -4836,6 +4851,9 @@ impl SheetEngine {
             } => self.edit(sheet, Recalc::No, |wb, _| {
                 let changed =
                     bo_sheet::outline::group(&mut wb.sheets[sheet], rows, first, last, ungroup);
+                if !ungroup {
+                    super::outline_cmd::style_new(wb, sheet);
+                }
                 Ok(json!({ "changed": changed }))
             }),
             C::AutoOutline { sheet, range } => self.auto_outline(sheet, range),
@@ -4843,6 +4861,8 @@ impl SheetEngine {
                 bo_sheet::outline::clear_outline(&mut wb.sheets[sheet], range.map(Rng::range));
                 Ok(json!({ "ok": true }))
             }),
+            C::OutlineOptions { sheet } => self.outline_options(sheet),
+            C::SetOutlineOptions { sheet, options } => self.set_outline_options(sheet, &options),
             C::OutlineShowLevel { sheet, rows, level } => self.edit(sheet, Recalc::All, |wb, _| {
                 let ws = &mut wb.sheets[sheet];
                 let after = summary_after(ws, rows);

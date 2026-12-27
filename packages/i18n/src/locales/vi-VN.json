@@ -1328,7 +1328,20 @@
     "delete": "Xóa",
     "nameLabel": "Tên:",
     "refersToLabel": "Tham chiếu tới:",
-    "invalid": "Tên không hợp lệ."
+    "invalid": "Tên không hợp lệ.",
+    "apply": {
+      "title": "Áp dụng tên",
+      "names": "Tên:",
+      "ignoreAbsolute": "Không phân biệt tham chiếu có $ hay không",
+      "useRowColumn": "Ghép tên của hàng với tên của cột",
+      "omitColumn": "Cùng cột thì chỉ cần tên của hàng",
+      "omitRow": "Cùng hàng thì chỉ cần tên của cột",
+      "order": "Thứ tự hai tên",
+      "rowColumn": "Hàng trước, cột sau",
+      "columnRow": "Cột trước, hàng sau",
+      "none": "Không công thức nào tham chiếu tới ô của các tên đã chọn.",
+      "done": "Đã đổi {{count}} công thức."
+    }
   },
   "sheetEditor": {
     "separators": {
@@ -6969,21 +6982,13 @@
     }
   },
   "sheetOutline": {
-    "row": {
-      "bar": "Dàn ý hàng",
-      "level": "Hiện mức hàng {{n}}",
-      "show": "Hiện chi tiết của hàng {{n}}",
-      "hide": "Ẩn chi tiết của hàng {{n}}"
-    },
-    "col": {
-      "bar": "Dàn ý cột",
-      "level": "Hiện mức cột {{n}}",
-      "show": "Hiện chi tiết của cột {{n}}",
-      "hide": "Ẩn chi tiết của cột {{n}}"
-    },
-    "showDetail": "Hiện chi tiết",
-    "hideDetail": "Ẩn chi tiết",
-    "symbols": "Ký hiệu dàn ý"
+    "title": "Thiết lập dàn ý",
+    "direction": "Vị trí dòng tổng hợp",
+    "below": "Hàng tổng hợp nằm dưới phần chi tiết",
+    "right": "Cột tổng hợp nằm bên phải phần chi tiết",
+    "styles": "Tự định dạng phần tổng hợp mới",
+    "create": "Tạo",
+    "apply": "Áp dụng kiểu"
   },
   "sheetAudit": {
     "tab": "Công thức",
@@ -20386,9 +20391,15 @@
         "sizeA5": "A5 (14,8 × 21 cm)",
         "sizeLetter": "Letter (8,5 × 11 inch)",
         "sizeLegal": "Legal (8,5 × 14 inch)",
+        "sizeB5": "B5 (18,2 × 25,7 cm)",
+        "sizeB4": "B4 (25,7 × 36,4 cm)",
+        "sizeExecutive": "Executive (18,4 × 26,7 cm)",
+        "sizeStatement": "Statement (14 × 21,6 cm)",
+        "morePaper": "Khổ giấy khác…",
         "printArea": "Vùng in",
         "setPrintArea": "Đặt vùng in",
         "clearPrintArea": "Xoá vùng in",
+        "addPrintArea": "Thêm vào vùng in",
         "preview": "Xem trước khi in",
         "breaks": "Ngắt trang",
         "insertBreak": "Chèn ngắt trang",
@@ -20425,6 +20436,7 @@
         "nameManager": "Quản lý tên",
         "defineName": "Đặt tên",
         "createFromSelection": "Tạo từ vùng chọn",
+        "applyNames": "Áp dụng tên…",
         "tracePrecedents": "Truy ô nguồn",
         "traceDependents": "Truy ô phụ thuộc",
         "removeArrows": "Xoá mũi tên",
@@ -20454,6 +20466,7 @@
         "fromFolder": "Từ thư mục",
         "fromWeb": "Từ web",
         "refreshAll": "Làm mới tất cả",
+        "refresh": "Làm mới truy vấn này",
         "queries": "Truy vấn & kết nối",
         "editLinks": "Sửa liên kết",
         "sortAsc": "Sắp xếp A → Z",
@@ -20482,6 +20495,7 @@
         "groupRows": "Nhóm hàng",
         "groupCols": "Nhóm cột",
         "autoOutline": "Dàn ý từ công thức",
+        "outlineSettings": "Thiết lập dàn ý",
         "expandOutline": "Mở rộng tất cả nhóm",
         "ungroup": "Bỏ nhóm",
         "ungroupRows": "Bỏ nhóm hàng",
@@ -20572,7 +20586,8 @@
         "clearConditional": "Xoá quy tắc điều kiện",
         "cellStyles": "Kiểu ô",
         "quickAnalysis": "Phân tích nhanh",
-        "asTable": "Định dạng thành bảng"
+        "asTable": "Định dạng thành bảng",
+        "unmerge": "Bỏ gộp ô"
       },
       "ai": {
         "pane": "BlueAI"
@@ -20795,7 +20810,8 @@
     "pivotDesign": "Thiết kế bảng tổng hợp",
     "tableName": "Tên bảng:",
     "summarizePivot": "Tóm tắt bằng bảng tổng hợp",
-    "activeField": "Trường hiện hoạt:"
+    "activeField": "Trường hiện hoạt:",
+    "areaTaken": "Các ô này đã nằm trong vùng in."
   },
   "slideRibbon": {
     "layout": "Bố cục",

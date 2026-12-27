@@ -28,7 +28,7 @@ import {
   registerEquationCommands,
   slideEquationTab,
 } from '@blueoffice/slide-editor/shapes';
-import { EquationOverlay, useEquationInPlace } from './equationInPlace';
+import { EquationLink, EquationOverlay, useEquationInPlace } from './equationInPlace';
 import { ShapeTextEditor, type ShapeTextHandle } from './shapeText';
 import {
   cellNear,
@@ -515,6 +515,7 @@ import {
   ACCOUNTING_CURRENCIES,
   accountingCode,
   CHART_FAMILIES,
+  HEADER_MARGINS,
   MARGIN_PRESETS,
   PAPER_PRESETS,
   ribbonButtons,
@@ -527,6 +528,9 @@ import { useObjectPick } from './objectPick';
 import { FontNameBox, FontSizeBox, useSheetFonts } from './fontBoxes';
 import { askTarget, GoToDialog, noTargetKey, PlacesBefore, rangesFormula } from './goTo';
 import { PageLayoutView } from './pageLayout';
+import { ApplyNamesDialog } from './namesApply';
+import { OutlineSettingsDialog } from './outlineSettings';
+import { withArea } from './printAreas';
 import { CreateNamesDialog, NameEditDialog, NameManagerDialog, absoluteRef } from './names';
 import { SeriesDialog } from './fillSeries';
 import {
@@ -986,6 +990,8 @@ type DialogState =
   | { kind: 'series'; firstIsDate: boolean }
   | { kind: 'defineName' }
   | { kind: 'createNames'; guess: { top: boolean; left: boolean } }
+  | { kind: 'applyNames' }
+  | { kind: 'outlineSettings' }
   | { kind: 'advancedFilter' }
   /** Dialogs of the Home tab with commands of their own (homeExtras.tsx). */
   | { kind: 'home'; open: HomeDialog }
@@ -1598,7 +1604,7 @@ function SheetEditorInner({
       setStatus('');
       platform.window.setTitle(`${name} — ${t('app.sheet')}`);
     },
-    [platform, t, cellImages, copied, openedPlaces, saveState],
+    [platform, t, cellImages, copied, openedPlaces, saveState, sheetGroup],
   );
 
   /**
@@ -2549,7 +2555,20 @@ function SheetEditorInner({
     fail,
     onGone: clearShape,
   });
-  const { enter: enterMath, run: runMath, inText: mathInText, setLatex: setMathLatex } = equation;
+  const { enter: enterMath, run: runMath, query: queryMath, inText: mathInText } = equation;
+  const { latex: mathLatex, setLatex: setMathLatex } = equation;
+  const mathShown = equation.shown?.math;
+  const [equationLink] = useState(() => new EquationLink());
+  useEffect(
+    () =>
+      equationLink.follow({
+        run: runMath,
+        query: queryMath,
+        inText: mathInText,
+        after: focusInput,
+      }),
+    [equationLink, runMath, queryMath, mathInText, focusInput],
+  );
   /** Puts the caret into the equation of an object; the box takes what the caret cannot. */
   const enterEquation = useCallback(
     async (index: number, at?: [number, number]) => {
@@ -3057,6 +3076,7 @@ function SheetEditorInner({
 
   const hasThreads = (info?.threads ?? 0) > 0;
   const hasLinks = (info?.links ?? 0) > 0;
+  const hasNames = (info?.names ?? 0) > 0;
   const [threadsRev, setThreadsRev] = useState(0);
   const hasBook = !!info;
   useEffect(() => {
@@ -5462,10 +5482,10 @@ function SheetEditorInner({
       has,
     );
     add('equation.dialog', openEquationBox, has);
-    registerEquationCommands(reg, runMath, {
+    registerEquationCommands(reg, equationLink.run, {
       latex: setMathLatex,
-      inText: mathInText,
-      after: focusInput,
+      inText: equationLink.inText,
+      after: equationLink.after,
     });
     add(
       'equation.edit',
@@ -6204,6 +6224,14 @@ function SheetEditorInner({
       },
       { isEnabled: (s) => !!s.table?.query },
     );
+    add(
+      'data.refresh',
+      async (s) => {
+        if (s.table?.query) await queryRefresh([s.table.query]);
+      },
+      { isEnabled: (s) => !!s.table?.query },
+    );
+    add('data.outlineSettings', open({ kind: 'outlineSettings' }), has);
     add('data.refreshAll', () => queryRefresh(), { shortcut: 'Ctrl+Alt+F5' });
     add('data.editLinks', open({ kind: 'editLinks' }), { isEnabled: () => hasLinks });
     add('data.modelTables', () => openModel('tables'));
@@ -6332,7 +6360,17 @@ function SheetEditorInner({
     add('page.printTitles', open({ kind: 'pageSetup', tab: 'sheet' }), has);
     // The choices of the Margins, Orientation and Size menus.
     for (const [id, margins] of Object.entries(MARGIN_PRESETS))
-      add(`page.${id}`, (s) => exec({ cmd: 'setPageSetup', sheet: s.sheet, margins }), has);
+      add(
+        `page.${id}`,
+        (s) =>
+          exec({
+            cmd: 'setPageSetup',
+            sheet: s.sheet,
+            margins,
+            hfMargins: HEADER_MARGINS[id],
+          }),
+        has,
+      );
     for (const orientation of ['portrait', 'landscape'] as const)
       add(
         `page.${orientation}`,
@@ -6344,6 +6382,18 @@ function SheetEditorInner({
     add('page.setPrintArea', (s) =>
       exec({ cmd: 'setPageSetup', sheet: s.sheet, printArea: rng(s) }),
     );
+    // Offered as soon as there is an area the selection does not touch.
+    add(
+      'page.addPrintArea',
+      async (s) => {
+        const p = await s.host.exec<PageSetupInfo>({ cmd: 'pageSetup', sheet: s.sheet });
+        const areas = withArea(p.extra.printAreas ?? [], rng(s));
+        if (areas) await exec({ cmd: 'setPageSetup', sheet: s.sheet, printAreas: areas });
+        else setStatus(t('sheetRibbon.areaTaken'));
+      },
+      has,
+    );
+    add('page.morePaper', open({ kind: 'pageSetup' }), has);
     add('page.clearPrintArea', (s) =>
       exec({ cmd: 'setPageSetup', sheet: s.sheet, printArea: null }),
     );
@@ -6520,6 +6570,9 @@ function SheetEditorInner({
     // Defined names.
     add('formulas.nameManager', open({ kind: 'nameManager' }), { shortcut: 'Ctrl+F3', ...has });
     add('formulas.defineName', open({ kind: 'defineName' }), has);
+    add('formulas.applyNames', open({ kind: 'applyNames' }), {
+      isEnabled: (s) => s.hasWorkbook && hasNames,
+    });
     add(
       'formulas.createFromSelection',
       async (s) => {
@@ -6621,6 +6674,11 @@ function SheetEditorInner({
     setAuditDialog,
     setWatchOpen,
     hasLinks,
+    hasNames,
+    enterEquation,
+    equationLink,
+    openEquationBox,
+    setMathLatex,
     hasThreads,
     auditTraces,
     watchOpen,
@@ -9133,6 +9191,7 @@ function SheetEditorInner({
         sheetProtected: !!state?.sheetProtected,
         hasNote: !!activeNote,
         structureLocked: !!state?.structureLocked,
+        hasNames,
         frozen: frozenPanes,
         windows: {
           title: fileName,
@@ -9225,7 +9284,7 @@ function SheetEditorInner({
       tabs.push(
         slideEquationTab({
           t,
-          ctrl: equation,
+          ctrl: equationLink,
           menu: {
             ...equationButton(item('insert.equation', t('commands.insert.equation'))),
             id: 'equation.menu',
@@ -9233,9 +9292,9 @@ function SheetEditorInner({
             size: 'large',
           },
           item: (id, label) => item(id, label, null),
-          latex: equation.latex,
-          math: equation.shown?.math,
-          after: focusInput,
+          latex: mathLatex,
+          math: mathShown,
+          after: equationLink.after,
         }),
       );
     }
@@ -9356,6 +9415,12 @@ function SheetEditorInner({
     spellShow,
     smartApi,
     askTable,
+    hasNames,
+    shapeEquation,
+    equationLink,
+    openEquationBox,
+    mathLatex,
+    mathShown,
   ]);
 
   // Context menus (CORE-UI-003): cell, row / column header, sheet tab, chart, picture.
@@ -11878,6 +11943,20 @@ function SheetEditorInner({
           range={toRange(r)}
           guess={dialog.guess}
           onCreated={(names) => setStatus(t('sheetNames.created', { count: names.length }))}
+        />
+      )}
+      {dialog?.kind === 'applyNames' && (
+        <ApplyNamesDialog
+          {...common}
+          range={toRange(r)}
+          onApplied={(count) => setStatus(t('sheetNames.apply.done', { count }))}
+        />
+      )}
+      {dialog?.kind === 'outlineSettings' && (
+        <OutlineSettingsDialog
+          {...common}
+          range={isOneCell(r, info?.sheets[sheet]?.merges ?? []) ? null : toRange(r)}
+          onCreate={() => (state ? registry.execute('data.autoOutline', state) : undefined)}
         />
       )}
       {dialog?.kind === 'sortWarning' && (

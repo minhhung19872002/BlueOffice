@@ -50,6 +50,25 @@ export interface EquationInPlace {
   enter: (index: number, at?: [number, number]) => Promise<Answer | null>;
 }
 
+type Now = Pick<EquationInPlace, 'run' | 'query' | 'inText'> & {
+  /** Gives the keyboard back after a button. */
+  after: () => void;
+};
+
+/** What the commands and the Equation tab do with the caret of now. */
+export class EquationLink implements Now {
+  private now: Now | null = null;
+
+  follow(now: Now): void {
+    this.now = now;
+  }
+
+  readonly run: Now['run'] = async (cmd) => this.now?.run(cmd) ?? null;
+  readonly query: Now['query'] = async (cmd) => this.now?.query(cmd) ?? null;
+  readonly inText = (): boolean => !!this.now?.inText();
+  readonly after = (): void => this.now?.after();
+}
+
 export function useEquationInPlace({
   host,
   sheet,

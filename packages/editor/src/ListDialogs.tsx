@@ -758,12 +758,16 @@ function Tile({
       onMouseDown={(e) => e.preventDefault()}
       onClick={onClick}
     >
-      {rows.map((line, i) => (
-        <span key={i} className={styles.libraryLine} style={{ marginLeft: steps ? i * 6 : 0 }}>
-          <span>{line}</span>
-          <span className={styles.libraryRule} />
-        </span>
-      ))}
+      {rows.length === 1 ? (
+        <span className={styles.libraryMark}>{rows[0]}</span>
+      ) : (
+        rows.map((line, i) => (
+          <span key={i} className={styles.libraryLine} style={{ marginLeft: steps ? i * 6 : 0 }}>
+            <span>{line}</span>
+            <span className={styles.libraryRule} />
+          </span>
+        ))
+      )}
     </button>
   );
 }

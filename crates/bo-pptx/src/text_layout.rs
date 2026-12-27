@@ -133,6 +133,8 @@ struct Style {
     synth_bold: bool,
     /// Space after each character, points (§21.1.2.3.9 rPr@spc, distributed lines).
     track: f64,
+    /// Pair kerning: from the size of §21.1.2.3.9 rPr@kern up.
+    kern: bool,
 }
 
 /// Advance factor of simulated bold. Black-box measurement of the reference presentation
@@ -295,6 +297,8 @@ struct Line {
     align: String,
     avail: f64,
     space_before: f64,
+    /// Largest text size: what a percentage of paragraph spacing is of (measured).
+    size: f64,
     /// Ended by a line break (§21.1.2.2.1 br).
     forced: bool,
 }
@@ -329,20 +333,34 @@ fn style_for(
     let face = fonts.resolve(family, bold, italic)?;
     let synth_bold = bold && !fonts.info(face).bold;
     let base = f64::from(rp.sz.unwrap_or(1800)) / 100.0;
+    // Autofit text (§21.1.2.1.3 fontScale) takes whole points, halves up: 18 pt at 92.5,
+    // 90 and 85 % is 17, 16 and 15 pt (measured, 33 sizes).
+    let base = if scale < 1.0 {
+        (base * scale + 0.5 + 1e-6).floor()
+    } else {
+        base * scale
+    };
     let baseline = f64::from(rp.baseline.unwrap_or(0)) / 100_000.0;
     // §21.1.2.3.9: super/subscript text is drawn smaller.
     let size = if baseline == 0.0 {
         base
     } else {
         base * 2.0 / 3.0
-    } * scale;
+    };
+    // Kerned from this size up; without the attribute, and at 0, not at all (measured).
+    let kern = rp
+        .attrs
+        .iter()
+        .find(|(k, _)| k == "kern")
+        .and_then(|(_, v)| v.parse::<f64>().ok())
+        .is_some_and(|k| k > 0.0 && size * 100.0 >= k);
     Some(Style {
         face,
         size: size.max(1.0),
         color: run_color(rp, env),
         underline: rp.u.as_deref().is_some_and(|u| u != "none"),
         strike: rp.strike.as_deref().is_some_and(|s| s != "noStrike"),
-        baseline: baseline * base * scale,
+        baseline: baseline * base,
         fx: run_fx(rp),
         highlight: rp
             .highlight
@@ -351,6 +369,7 @@ fn style_for(
         shadow: run_shadow(rp, scale, env),
         synth_bold,
         track: f64::from(rp.spc.unwrap_or(0)) / 100.0 * scale,
+        kern,
     })
 }
 
@@ -361,12 +380,10 @@ fn apply_caps(rp: &RunProps, s: &str) -> String {
     }
 }
 
-/// Ascent and descent of a line of `st` text (points). A desktop presentation app lays
-/// lines out with the Windows metrics (`OS/2.usWinAscent` / `usWinDescent`, as GDI does):
-/// measured with Calibri 24 / 54 pt at 100 / 90 / 80 % line spacing, the first baseline
-/// sits `spacing × (winAscent + winDescent) − winDescent` below the inset — the `hhea`
-/// values of the same font (0.75 / 0.25 em) put it 0.2 em too high. Fonts that set
-/// USE_TYPO_METRICS keep their typographic values.
+/// Ascent and descent of the font of `st` (points): the Windows metrics
+/// (`OS/2.usWinAscent` / `usWinDescent`, as GDI does), measured with Calibri 24 / 54 pt; the
+/// `hhea` values of the same font (0.75 / 0.25 em) put the baseline 0.2 em too high. Fonts
+/// that set USE_TYPO_METRICS keep their typographic values.
 fn metrics(fonts: &FontManager, st: &Style) -> (f64, f64) {
     let info = fonts.info(st.face);
     let upem = f64::from(info.units_per_em.max(1));
@@ -378,12 +395,26 @@ fn metrics(fonts: &FontManager, st: &Style) -> (f64, f64) {
     (asc / upem * st.size, (desc / upem * st.size).max(0.0))
 }
 
+/// Height above and below the baseline of a line of `st` text in single spacing, together
+/// 1.2 × the size in every font, shared in the proportion of its [`metrics`].
+///
+/// Measured on the reference app's own pages (layout round 18): 181 boxes in 26 fonts, 50 to
+/// 300 % and exact spacing, mixed sizes and fonts, reduced spacing; all but four (Gabriola,
+/// Cambria Math) within 0.13 pt.
+fn single_line(fonts: &FontManager, st: &Style) -> (f64, f64) {
+    let (asc, desc) = metrics(fonts, st);
+    let k = st.size * 1.2 / (asc + desc).max(1e-6);
+    (asc * k, desc * k)
+}
+
 fn measure(fonts: &mut FontManager, st: &Style, text: &str) -> f64 {
     let mut w = 0.0;
     for (range, face) in fonts.itemize(st.face, text) {
-        w += f64::from(fonts.measure(face, &text[range], st.size as f32));
+        w += shaped(fonts, st, face, &text[range])
+            .iter()
+            .map(|(_, a)| a)
+            .sum::<f64>();
     }
-    w *= st.adv();
     if st.track != 0.0 {
         w += st.track * clusters(fonts, st, text) as f64;
     }
@@ -392,12 +423,35 @@ fn measure(fonts: &mut FontManager, st: &Style, text: &str) -> f64 {
 
 /// `text` in glyphs. Slides have no ligatures: the reference app draws the "ti" of a title as two
 /// letters where the font would join them (measured), and there is no setting for it.
+///
+/// Each glyph comes with its advance in points. The reference app rounds the width of every
+/// character to 1/576 inch (1/8 pt) and adds kerning to that; all 762 line ends of 168 boxes
+/// in six fonts from 10.5 to 24 pt follow from it (measured, layout round 18), 13 of them do
+/// not from the exact widths.
 fn shaped(
     fonts: &mut FontManager,
+    st: &Style,
     face: bo_text::FaceId,
     text: &str,
-) -> std::sync::Arc<[bo_text::ShapedGlyph]> {
-    fonts.shape_features(face, text, true, &[(*b"liga", 0), (*b"clig", 0)])
+) -> Vec<(bo_text::ShapedGlyph, f64)> {
+    const NO_LIGATURES: [([u8; 4], u32); 2] = [(*b"liga", 0), (*b"clig", 0)];
+    let k = st.size / f64::from(fonts.info(face).units_per_em.max(1)) * st.adv();
+    let step = |units: i32| (f64::from(units) * k * 8.0 + 0.5).floor() / 8.0;
+    let plain = fonts.shape_features(face, text, false, &NO_LIGATURES);
+    if st.kern {
+        let kerned = fonts.shape_features(face, text, true, &NO_LIGATURES);
+        if kerned.len() == plain.len() {
+            return kerned
+                .iter()
+                .zip(plain.iter())
+                .map(|(g, p)| {
+                    let kern = f64::from(g.x_advance - p.x_advance) * k;
+                    (*g, step(p.x_advance) + kern)
+                })
+                .collect();
+        }
+    }
+    plain.iter().map(|g| (*g, step(g.x_advance))).collect()
 }
 
 /// Characters of `text` as shaped (a letter and its marks count once): what
@@ -406,7 +460,7 @@ fn clusters(fonts: &mut FontManager, st: &Style, text: &str) -> usize {
     let mut n = 0;
     for (range, face) in fonts.itemize(st.face, text) {
         let mut last = None;
-        for g in shaped(fonts, face, &text[range]).iter() {
+        for (g, _) in shaped(fonts, st, face, &text[range]) {
             if last != Some(g.cluster) {
                 n += 1;
                 last = Some(g.cluster);
@@ -922,6 +976,10 @@ fn layout_paragraph(
             continue;
         }
         let start = span_starts[si];
+        // A line may also end where the run does.
+        if !cur.is_empty() && breaks.binary_search(&start).is_ok() {
+            words.push((std::mem::take(&mut cur), false));
+        }
         let mut pos = 0;
         let map = SrcMap::new(t, *range);
         for &b in breaks.iter().filter(|&&b| b > start && b < start + t.len()) {
@@ -958,17 +1016,6 @@ fn layout_paragraph(
         Some(Spacing::Points(_)) => None,
         None => Some((1.0 - ln_reduction).max(0.1)),
     };
-    let first_size = spans
-        .first()
-        .map(|s| s.1.size)
-        .or(end_style.as_ref().map(|s| s.size))
-        .unwrap_or(18.0);
-    let space_before = if first {
-        0.0
-    } else {
-        spacing(ppr.spc_bef, first_size)
-    };
-    let space_after = spacing(ppr.spc_aft, first_size);
 
     let mut lines: Vec<Line> = Vec::new();
     let stops = TabStops::of(ppr);
@@ -991,26 +1038,48 @@ fn layout_paragraph(
             let (start, avail) = new_line_avail(n);
             let mut asc: f64 = 0.0;
             let mut desc: f64 = 0.0;
+            // Single spacing of the text; an equation takes the height it needs.
+            let mut natural: f64 = 0.0;
+            let mut size: f64 = 0.0;
             for p in &pieces {
                 let (a, d) = match &p.math {
                     Some(g) => (f64::from(g.asc), f64::from(g.desc)),
-                    None => metrics(fonts, &p.style),
+                    None => single_line(fonts, &p.style),
                 };
                 asc = asc.max(a);
                 desc = desc.max(d);
+                natural = natural.max(a + d);
+                size = size.max(p.style.size);
             }
             if pieces.is_empty() || pieces.iter().all(|p| p.text.is_empty()) {
                 if let Some(es) = &end_style {
-                    let (a, d) = metrics(fonts, es);
+                    let (a, d) = single_line(fonts, es);
                     asc = asc.max(a);
                     desc = desc.max(d);
+                    natural = natural.max(a + d);
+                    size = size.max(es.size);
                 }
             }
-            let natural = asc + desc;
+            let equation = pieces.iter().any(|p| p.math.is_some());
+            if equation {
+                natural = asc + desc;
+            }
             let height = match (pct, ppr.ln_spc) {
                 (Some(p), _) => natural * p,
                 (None, Some(Spacing::Points(v))) => f64::from(v) / 100.0,
                 _ => natural,
+            };
+            // Fonts of one size share the line; closer lines lose their top, down to a
+            // baseline at three quarters of the height, where wider lines have it, too.
+            let single = natural * asc / (asc + desc).max(1e-6);
+            let baseline = if equation {
+                height - desc
+            } else if (height - natural).abs() < 1e-6 {
+                single
+            } else if height < natural {
+                (single - (natural - height)).max(0.75 * height)
+            } else {
+                0.75 * height
             };
             // A tab at the end of the line hangs over its edge.
             if let Some((p, before)) = pieces.split_last_mut().filter(|(p, _)| p.text == "\t") {
@@ -1022,7 +1091,7 @@ fn layout_paragraph(
             lines.push(Line {
                 pieces,
                 width,
-                descent: desc,
+                descent: height - baseline,
                 height,
                 indent: start,
                 bullet: None,
@@ -1030,6 +1099,7 @@ fn layout_paragraph(
                 align: String::new(),
                 avail,
                 space_before: 0.0,
+                size,
                 forced,
             });
         };
@@ -1081,8 +1151,11 @@ fn layout_paragraph(
     }
     if let Some(l) = lines.first_mut() {
         l.bullet = bullet;
-        l.space_before = space_before;
+        if !first {
+            l.space_before = spacing(ppr.spc_bef, l.size);
+        }
     }
+    let space_after = spacing(ppr.spc_aft, lines.last().map_or(18.0, |l| l.size));
     // §21.1.10.59: justified text leaves the last line and lines ended by a break as they
     // are; distributed text stretches every line.
     let count = lines.len();
@@ -1185,13 +1258,11 @@ fn prefix_advances(fonts: &mut FontManager, st: &Style, text: &str) -> Vec<f64> 
     let mut per_char = vec![0.0f64; starts.len()];
     let mut last = None;
     for (range, face) in fonts.itemize(st.face, text) {
-        let upem = f64::from(fonts.info(face).units_per_em.max(1));
-        let k = st.size / upem * st.adv();
-        for g in shaped(fonts, face, &text[range.clone()]).iter() {
+        for (g, advance) in shaped(fonts, st, face, &text[range.clone()]) {
             let byte = range.start + g.cluster as usize;
             let ci = starts.partition_point(|&b| b <= byte).saturating_sub(1);
             if let Some(w) = per_char.get_mut(ci) {
-                *w += f64::from(g.x_advance) * k;
+                *w += advance;
                 if last != Some(byte) {
                     *w += st.track;
                     last = Some(byte);
@@ -1561,7 +1632,10 @@ pub(crate) fn draw_text_fx(
     for pl in &a.lines {
         let line = &a.layout[pl.para].lines[pl.line];
         if let Some(bu) = &line.bullet {
-            emit(fonts, bu, pl.x0 + line.bullet_x, pl.baseline, out, &mut fx);
+            // The bullet keeps its distance to centred and right-aligned text (measured).
+            let shift = pl.x_start - pl.x0 - line.indent;
+            let x = pl.x0 + line.bullet_x + shift;
+            emit(fonts, bu, x, pl.baseline, out, &mut fx);
         }
         // Highlights lie under all glyphs of the line: a letter may reach over its neighbour's.
         let mut x = pl.x_start;
@@ -1825,7 +1899,8 @@ fn layout_all(
             }
             _ => {
                 if !p.text().trim().is_empty() {
-                    counters[lvl] = None;
+                    // Deeper lists start again as well (measured, layout round 18).
+                    counters[lvl..].fill(None);
                 }
                 None
             }
@@ -1912,24 +1987,24 @@ fn emit(
         let sub = &text[range.clone()];
         let upem = f64::from(fonts.info(face).units_per_em.max(1));
         let k = st.size / upem * st.adv();
-        let shaped = shaped(fonts, face, sub);
+        let shaped = shaped(fonts, st, face, sub);
         let mut glyphs = Vec::with_capacity(shaped.len());
         let mut adv = 0.0_f64;
         // Letter spacing so far.
         let mut gap = 0.0_f64;
         let mut last = None;
-        for g in shaped.iter() {
+        for (g, advance) in shaped {
             if last.is_some_and(|c| c != g.cluster) {
                 gap += st.track;
             }
             last = Some(g.cluster);
             glyphs.push(Glyph(
                 g.glyph_id,
-                ((adv + f64::from(g.x_offset)) * k + gap) as f32,
+                (adv + f64::from(g.x_offset) * k + gap) as f32,
                 (-f64::from(g.y_offset) * k) as f32,
                 g.cluster,
             ));
-            adv += f64::from(g.x_advance);
+            adv += advance;
         }
         let filled = st.color.3 > 0 || st.fx.as_ref().is_some_and(|f| f.fill.is_some());
         if let (Some(sh), true, false) = (st.shadow, filled, sub.trim().is_empty()) {
@@ -1988,7 +2063,7 @@ fn emit(
                 glyphs,
             });
         }
-        gx += adv * k + gap + if last.is_some() { st.track } else { 0.0 };
+        gx += adv + gap + if last.is_some() { st.track } else { 0.0 };
     }
     let info = fonts.info(st.face);
     let upem = f64::from(info.units_per_em.max(1));
@@ -2021,12 +2096,14 @@ fn line_cmd(x1: f64, y: f64, x2: f64, width: f64, color: Rgba) -> Command {
 #[cfg(test)]
 mod tests {
     use super::{
-        auto_number, measure, push_piece, symbol_bullet, text_geometry, CaretLine, Piece, Style,
-        TextEnv, TextGeometry, WordCursor, GEOMETRY_MEASURES, LONG_WORD_CHARS,
+        auto_number, layout_all, measure, prefix_advances, push_piece, symbol_bullet,
+        text_geometry, CaretLine, Piece, Style, TextEnv, TextGeometry, WordCursor,
+        GEOMETRY_MEASURES, LONG_WORD_CHARS,
     };
     use crate::inherit::TextStyleStack;
     use bo_model::slide::{
-        Attrs, BodyProps, ParaProps, Paragraph, RunProps, TabStop, TextBody, TextFont, TextRun,
+        Attrs, BodyProps, Bullet, ParaProps, Paragraph, RunProps, TabStop, TextBody, TextFont,
+        TextRun,
     };
     use bo_render::Rgba;
     use bo_text::FontManager;
@@ -2048,6 +2125,7 @@ mod tests {
             synth_bold: false,
             highlight: None,
             track: 0.0,
+            kern: false,
         };
         (fm, st)
     }
@@ -2115,6 +2193,171 @@ mod tests {
             lines.iter().map(|l| l.text.as_str()).collect::<String>(),
             text
         );
+    }
+
+    /// §21.1.2.3.9 rPr@kern and the 1/576 inch the widths of characters are rounded to.
+    #[test]
+    fn widths_are_whole_eighths_and_kerning_comes_on_top() {
+        let (mut fm, mut st) = fonts_and_style();
+        for size in [10.5, 12.0, 17.0, 20.0] {
+            st.size = size;
+            st.kern = false;
+            for text in ["n", "To", "Quy trình", "AVA y,"] {
+                let w = measure(&mut fm, &st, text) * 8.0;
+                assert!((w - w.round()).abs() < 1e-6, "{text} {size}: {w}");
+            }
+        }
+        let loose = measure(&mut fm, &st, "AVAVAV");
+        st.kern = true;
+        let tight = measure(&mut fm, &st, "AVAVAV");
+        assert!(tight < loose - 1.0, "{tight} {loose}");
+        let cum = prefix_advances(&mut fm, &st, "AVAVAV");
+        assert!((cum[6] - tight).abs() < 1e-6);
+    }
+
+    /// Baselines of `n` lines of 20 pt text at `spacing`, from the top of the text.
+    fn baselines(spacing: Option<bo_model::slide::Spacing>, sizes: &[i32]) -> Vec<(f64, f64)> {
+        let (mut fm, _) = fonts_and_style();
+        let run = |sz: &i32| TextRun::Run {
+            text: "Hx".into(),
+            props: RunProps {
+                sz: Some(*sz),
+                latin: Some(TextFont {
+                    typeface: "Calibri".into(),
+                    attrs: Attrs::default(),
+                }),
+                ..RunProps::default()
+            },
+        };
+        let line = Paragraph {
+            props: Some(ParaProps {
+                ln_spc: spacing,
+                ..ParaProps::default()
+            }),
+            runs: sizes.iter().map(run).collect(),
+            end_props: None,
+        };
+        let body = TextBody {
+            body_pr: BodyProps {
+                t_ins: Some(0),
+                ..BodyProps::default()
+            },
+            list_style: None,
+            paragraphs: vec![line.clone(), line],
+        };
+        let env = TextEnv {
+            theme: None,
+            colors: bo_drawingml::color::ColorContext::default(),
+            slide_number: 1,
+            part: "",
+            rels: &[],
+            followed: &[],
+        };
+        let rect = [0.0, 0.0, 300.0, 200.0];
+        let stack = TextStyleStack::default();
+        text_geometry(&body, &body.body_pr, &stack, rect, &env, &mut fm)
+            .lines
+            .iter()
+            .map(|l| (l.baseline, l.height))
+            .collect()
+    }
+
+    /// §21.1.2.2.5 lnSpc: single spacing is 1.2 × the size whatever the font; the baseline
+    /// of closer and wider lines is measured (layout round 18).
+    #[test]
+    fn a_line_is_one_fifth_higher_than_its_text() {
+        use bo_model::slide::Spacing::{Percent, Points};
+        for (spacing, height) in [
+            (None, 24.0),
+            (Some(Percent(90_000)), 21.6),
+            (Some(Percent(150_000)), 36.0),
+            (Some(Points(3000)), 30.0),
+        ] {
+            let l = baselines(spacing, &[2000]);
+            assert!((l[0].1 - height).abs() < 1e-6, "{l:?}");
+            assert!((l[1].0 - l[0].0 - height).abs() < 1e-6, "{l:?}");
+        }
+        let at = |s| baselines(s, &[2000])[0].0;
+        let single = at(None);
+        assert!((at(Some(Percent(90_000))) - (single - 2.4)).abs() < 1e-6);
+        assert!((at(Some(Percent(50_000))) - 9.0).abs() < 1e-6);
+        assert!((at(Some(Percent(150_000))) - 27.0).abs() < 1e-6);
+        // The largest text of a line gives its height.
+        assert!((baselines(None, &[1200, 3000])[0].1 - 36.0).abs() < 1e-6);
+    }
+
+    /// Lines of `paragraphs` in a box `width` points wide: their text with the bullet.
+    fn line_texts(paragraphs: Vec<Paragraph>, width: f64) -> Vec<String> {
+        let (mut fm, _) = fonts_and_style();
+        let env = TextEnv {
+            theme: None,
+            colors: bo_drawingml::color::ColorContext::default(),
+            slide_number: 1,
+            part: "",
+            rels: &[],
+            followed: &[],
+        };
+        let body = TextBody {
+            body_pr: BodyProps::default(),
+            list_style: None,
+            paragraphs,
+        };
+        let stack = TextStyleStack::default();
+        layout_all(&body, &stack, width, true, 1.0, 0.0, &env, &mut fm)
+            .iter()
+            .flat_map(|p| &p.lines)
+            .map(|l| {
+                let text = l.bullet.iter().chain(&l.pieces);
+                text.map(|p| p.text.as_str()).collect()
+            })
+            .collect()
+    }
+
+    fn sized(text: &str, sz: i32) -> TextRun {
+        TextRun::Run {
+            text: text.into(),
+            props: RunProps {
+                sz: Some(sz),
+                ..RunProps::default()
+            },
+        }
+    }
+
+    /// A line may end between two runs as it may inside one.
+    #[test]
+    fn a_line_may_end_where_a_run_does() {
+        let p = Paragraph {
+            props: None,
+            runs: vec![sized("aaaa bbbb ", 1000), sized("cccccccccccccccc", 2000)],
+            end_props: None,
+        };
+        let lines = line_texts(vec![p], 160.0);
+        assert_eq!(lines, ["aaaa bbbb ", "cccccccccccccccc"]);
+    }
+
+    /// §21.1.2.4.1 buAutoNum: a paragraph of a higher level starts the lists below it again,
+    /// numbered or not (measured, layout round 18).
+    #[test]
+    fn a_higher_paragraph_starts_deeper_lists_again() {
+        let item = |lvl: u8, numbered: bool| Paragraph {
+            props: Some(ParaProps {
+                lvl: Some(lvl),
+                bullet: Some(if numbered {
+                    Bullet::AutoNum {
+                        scheme: "arabicPeriod".into(),
+                        start_at: None,
+                    }
+                } else {
+                    Bullet::Char("-".into())
+                }),
+                ..ParaProps::default()
+            }),
+            runs: vec![sized("a", 1000)],
+            end_props: None,
+        };
+        let list = [(1, true), (1, true), (0, false), (2, false), (1, true)];
+        let lines = line_texts(list.map(|(l, n)| item(l, n)).to_vec(), 400.0);
+        assert_eq!(lines, ["1.a", "2.a", "-a", "-a", "1.a"]);
     }
 
     /// One text box holding a run of megabytes without a break opportunity (hostile

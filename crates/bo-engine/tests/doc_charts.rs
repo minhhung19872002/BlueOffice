@@ -576,10 +576,15 @@ fn edit_data_keeps_the_rest_of_the_workbook() {
     select_chart(&mut e);
     let saved = |e: &mut Engine| {
         let pkg = Package::read(&e.save_docx().unwrap(), &Limits::default()).unwrap();
+        let document = part(&pkg, "/word/document.xml");
         let rels = pkg.relationships("/word/document.xml").unwrap();
         let rel = rels
             .iter()
-            .find(|r| r.rel_type == bo_model::chart_part::REL_CHART)
+            .find(|r| {
+                // The part of the file stays beside the one the edit wrote.
+                r.rel_type == bo_model::chart_part::REL_CHART
+                    && document.contains(&format!("r:id=\"{}\"", r.id))
+            })
             .unwrap();
         let chart = bo_opc::resolve_target("/word/document.xml", &rel.target);
         let book = bo_model::chart_part::workbook_of(&chart);

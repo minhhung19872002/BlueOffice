@@ -19,7 +19,7 @@ use std::sync::mpsc::{Receiver, SyncSender, TryRecvError};
 use std::sync::{Arc, Mutex, PoisonError};
 
 /// Words the recognition is less sure of (of 100) are marked as doubtful.
-pub(crate) const SURE: f32 = 65.0;
+pub(crate) const SURE: f32 = 80.0;
 /// A page read with less than this is tried sideways and upside down too.
 const POOR: f32 = 60.0;
 /// Most recognition programs at once.

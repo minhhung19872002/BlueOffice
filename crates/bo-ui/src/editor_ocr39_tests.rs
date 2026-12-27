@@ -9,11 +9,11 @@ use std::time::{Duration, Instant};
 fn bmp(w: u32, h: u32) -> Vec<u8> {
     let row = (w as usize * 3).div_ceil(4) * 4;
     let mut b = b"BM".to_vec();
-    for v in [54 + (row as u32) * h, 0, 54, 40, w, h] {
+    for v in [54 + (row as u32) * h, 0u32, 54, 40, w, h] {
         b.extend(v.to_le_bytes());
     }
-    b.extend([1, 0, 24, 0]);
-    for v in [0, 0, 5906, 5906, 0, 0] {
+    b.extend([1, 0, 24, 0u8]);
+    for v in [0u32, 0, 5906, 5906, 0, 0] {
         b.extend(v.to_le_bytes());
     }
     b.resize(54 + row * h as usize, 255);

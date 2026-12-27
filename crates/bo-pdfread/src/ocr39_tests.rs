@@ -1,7 +1,6 @@
 use super::*;
 use crate::tests::build_pdf;
 use crate::{standard_fonts, TextLayer};
-use std::fmt::Write as _;
 
 /// A page of 360 x 180 points under one grey picture of 720 x 360 dots with two black bars,
 /// shown turned by `rotate` degrees, with one typed word at the bottom.
@@ -212,7 +211,7 @@ fn editable_text_is_drawn_over_covered_letters() {
     );
     let page = d.render(0, RenderOptions::default()).expect("renders");
     let paper = page.list.commands.iter().any(
-        |c| matches!(c, Command::Path { fill: Some(f), .. } if (f.0, f.1, f.2) == (224, 224, 224)),
+        |c| matches!(c, Command::Path { fill: Some(bo_render::Paint::Solid { color: f }), .. } if (f.0, f.1, f.2) == (224, 224, 224)),
     );
     assert!(paper);
 }

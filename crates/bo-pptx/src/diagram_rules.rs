@@ -2,10 +2,11 @@
 //! §21.4.2): blocks in rows (`snake`), boxes and arrows in a line (`lin`), circles on a ring
 //! (`cycle`) and a tree (`hierRoot`, `hierChild`). The diagram as it is stays one layout node per
 //! shape ([`crate::diagram_defs`]); a `choose` on the number of items takes the rules once there is
-//! another number of them.
+//! another number of them. The other layouts have our own places for every usual number of items
+//! ([`Variant`]) and blocks in rows beyond.
 
 use crate::diagram_defs::NO_SHAPE;
-use crate::diagram_layout::{count_nodes, DiagramNode, Layout};
+use crate::diagram_layout::{count_nodes, Category, DiagramNode, Layout};
 use std::fmt::Write as _;
 
 /// Style labels of the shapes the rules place.
@@ -33,12 +34,54 @@ pub(crate) const STANDARD: Labels = Labels {
     link: "parChTrans1D2",
 };
 
-/// Whether the layout has rules.
+/// Whether the layout has rules for any number of items; the others have [`variants`].
 pub(crate) fn has(layout: Layout) -> bool {
     matches!(
         layout,
         Layout::List | Layout::Process | Layout::Cycle | Layout::Hierarchy
-    )
+    ) || is_tree(layout)
+}
+
+/// Whether the boxes stand for the items of every level.
+fn is_tree(layout: Layout) -> bool {
+    layout.category() == Category::Hierarchy
+}
+
+/// The constraints and shapes of a diagram with another number of items.
+pub(crate) struct Variant {
+    /// Items of the first level.
+    pub count: usize,
+    /// Whether there are items below them; `None`: the places are the same either way.
+    pub below: Option<bool>,
+    pub places: String,
+    pub shapes: String,
+}
+
+/// Other sets of items a diagram of `nodes` has its own places for: one to nine items and a few
+/// more or less than there are. Items it does not have yet are stand-ins; with `below` every item
+/// has one below it.
+pub(crate) fn variants(nodes: &[DiagramNode]) -> Vec<(usize, bool, Vec<DiagramNode>)> {
+    let stand_in = || DiagramNode {
+        text: vec!["Text".to_owned()],
+        ..DiagramNode::default()
+    };
+    let n = nodes.len();
+    let mut out = Vec::new();
+    for count in (1..=9).chain(n.saturating_sub(3).max(10)..=n + 3) {
+        for below in [false, true] {
+            let mut list: Vec<_> = nodes.iter().take(count).cloned().collect();
+            list.resize_with(count, stand_in);
+            for node in &mut list {
+                if !below {
+                    node.children.clear();
+                } else if node.children.is_empty() {
+                    node.children.push(stand_in());
+                }
+            }
+            out.push((count, below, list));
+        }
+    }
+    out
 }
 
 /// §21.4.2.8 constr of the children `name` relative to the width of `of`.
@@ -124,7 +167,7 @@ fn rules(layout: Layout, l: &Labels, rtl: bool, x: &str) -> (String, String, Str
                 in_turn(&item(node, l.item, "ellipse", "desOrSelf", 1.0), &between),
             )
         }
-        Layout::Hierarchy => {
+        Layout::Hierarchy | Layout::HierarchyHorizontal | Layout::HierarchyTable => {
             places.push_str(&whole("w", "des"));
             let lower = &format!("lower{x}");
             places.push_str(&sized("w", "des", lower, node, 1.0));
@@ -138,17 +181,32 @@ fn rules(layout: Layout, l: &Labels, rtl: bool, x: &str) -> (String, String, Str
             for name in ["branch", "branchLower"] {
                 places.push_str(&sized("sp", "des", &format!("{name}{x}"), node, 0.6));
             }
-            let from = if rtl { "fromR" } else { "fromL" };
+            // A tree that grows sideways has its children below each other.
+            let sideways = layout == Layout::HierarchyHorizontal;
+            let (from, align, start, end) = match (sideways, rtl) {
+                (false, false) => ("fromL", "", "bCtr", "tCtr"),
+                (false, true) => ("fromR", "", "bCtr", "tCtr"),
+                (true, false) => ("fromT", "lCtrCh", "midR", "midL"),
+                (true, true) => ("fromT", "rCtrCh", "midL", "midR"),
+            };
+            // §21.4.7.33 ST_HierarchyAlignment: the parent beside the middle of its children.
+            let root = if align.is_empty() {
+                r#"<dgm:alg type="hierRoot"/>"#.to_owned()
+            } else {
+                format!(
+                    r#"<dgm:alg type="hierRoot"><dgm:param type="hierAlign" val="{align}"/></dgm:alg>"#
+                )
+            };
             let across = format!(
                 r#"<dgm:alg type="hierChild"><dgm:param type="linDir" val="{from}"/></dgm:alg>"#
             );
             let line = format!(
-                r#"<dgm:layoutNode name="link{x}" styleLbl="{}"><dgm:alg type="conn"><dgm:param type="dim" val="1D"/><dgm:param type="connRout" val="bend"/><dgm:param type="begPts" val="bCtr"/><dgm:param type="endPts" val="tCtr"/><dgm:param type="endSty" val="noArr"/><dgm:param type="bendPt" val="end"/></dgm:alg><dgm:shape type="conn" r:blip=""><dgm:adjLst/></dgm:shape><dgm:presOf axis="self"/><dgm:constrLst><dgm:constr type="begPad"/><dgm:constr type="endPad"/></dgm:constrLst><dgm:ruleLst/></dgm:layoutNode>"#,
+                r#"<dgm:layoutNode name="link{x}" styleLbl="{}"><dgm:alg type="conn"><dgm:param type="dim" val="1D"/><dgm:param type="connRout" val="bend"/><dgm:param type="begPts" val="{start}"/><dgm:param type="endPts" val="{end}"/><dgm:param type="endSty" val="noArr"/><dgm:param type="bendPt" val="end"/></dgm:alg><dgm:shape type="conn" r:blip=""><dgm:adjLst/></dgm:shape><dgm:presOf axis="self"/><dgm:constrLst><dgm:constr type="begPad"/><dgm:constr type="endPad"/></dgm:constrLst><dgm:ruleLst/></dgm:layoutNode>"#,
                 l.link
             );
             let branch = |part: &str, name: &str, label: &str, below: &str| {
                 format!(
-                    r#"<dgm:layoutNode name="branch{part}{x}"><dgm:alg type="hierRoot"/>{NO_SHAPE}<dgm:presOf/><dgm:constrLst/><dgm:ruleLst/>{}<dgm:layoutNode name="below{part}{x}">{across}{NO_SHAPE}<dgm:presOf/><dgm:constrLst/><dgm:ruleLst/>{below}</dgm:layoutNode></dgm:layoutNode>"#,
+                    r#"<dgm:layoutNode name="branch{part}{x}">{root}{NO_SHAPE}<dgm:presOf/><dgm:constrLst/><dgm:ruleLst/>{}<dgm:layoutNode name="below{part}{x}">{across}{NO_SHAPE}<dgm:presOf/><dgm:constrLst/><dgm:ruleLst/>{below}</dgm:layoutNode></dgm:layoutNode>"#,
                     item(name, label, "roundRect", "self", 0.9)
                 )
             };
@@ -186,56 +244,132 @@ fn rules(layout: Layout, l: &Labels, rtl: bool, x: &str) -> (String, String, Str
     }
 }
 
-/// The constraints and shapes of a layout, taken while the diagram has the items `nodes`, and the
-/// rules for any others.
+/// §21.4.2.7 choose, §21.4.2.15 if: `then` while `count` (a list of axes and the number of items on
+/// them) is met.
+fn when(name: &str, (axes, op, n): (&str, &str, usize), then: &str) -> String {
+    let kinds = axes.replace("des", "node").replace("ch", "node");
+    format!(
+        r#"<dgm:if name="{name}" axis="{axes}" ptType="{kinds}" func="cnt" op="{op}" val="{n}">{then}</dgm:if>"#
+    )
+}
+
+fn choose(name: &str, cases: &str, other: &str) -> String {
+    format!(
+        r#"<dgm:choose name="{name}">{cases}<dgm:else name="{name}Other">{other}</dgm:else></dgm:choose>"#
+    )
+}
+
+/// The rules in one node that fills the diagram: a program takes no other algorithm for the
+/// diagram itself. Its place and the node.
+fn ruled_node(layout: Layout, labels: &Labels, rtl: bool, x: &str) -> (String, String) {
+    let (alg, constr, body) = rules(layout, labels, rtl, x);
+    let mut full = String::new();
+    for (kind, of) in [
+        ("l", ""),
+        ("t", ""),
+        ("w", r#" refType="w""#),
+        ("h", r#" refType="h""#),
+    ] {
+        let _ = write!(
+            full,
+            r#"<dgm:constr type="{kind}" for="ch" forName="rules{x}"{of}/>"#
+        );
+    }
+    (
+        list_of(&full),
+        format!(
+            r#"<dgm:layoutNode name="rules{x}"><dgm:varLst/>{alg}{NO_SHAPE}<dgm:presOf/><dgm:constrLst>{constr}</dgm:constrLst><dgm:ruleLst/>{body}</dgm:layoutNode>"#
+        ),
+    )
+}
+
+fn list_of(constraints: &str) -> String {
+    format!("<dgm:constrLst>{constraints}</dgm:constrLst>")
+}
+
+/// The constraints and shapes of a layout, taken while the diagram has the items `nodes`, and
+/// those for any others.
 pub(crate) fn or_rules(
     layout: Layout,
     nodes: &[DiagramNode],
     labels: &Labels,
     rtl: bool,
+    variants: &[Variant],
     (places, shapes): (String, String),
 ) -> (String, String) {
-    let places = format!("<dgm:constrLst>{places}</dgm:constrLst>");
-    if !has(layout) {
-        return (places, shapes);
-    }
-    let mut same = vec![("ch", nodes.len())];
-    // The boxes of a tree stand for the items of every level.
-    if layout == Layout::Hierarchy {
-        same.push(("des", count_nodes(nodes)));
-    }
-    let (mut p, mut s) = (places, shapes);
-    for (i, (axis, n)) in same.iter().enumerate().rev() {
-        let x = if i == 0 { "" } else { "Too" };
-        let (alg, constr, body) = rules(layout, labels, rtl, x);
-        // All in one node: a program takes no other algorithm for the diagram itself.
-        let mut full = String::new();
-        for (kind, of) in [
-            ("l", ""),
-            ("t", ""),
-            ("w", r#" refType="w""#),
-            ("h", r#" refType="h""#),
-        ] {
-            let _ = write!(
-                full,
-                r#"<dgm:constr type="{kind}" for="ch" forName="rules{x}"{of}/>"#
-            );
-        }
-        let node = format!(
-            r#"<dgm:layoutNode name="rules{x}"><dgm:varLst/>{alg}{NO_SHAPE}<dgm:presOf/><dgm:constrLst>{constr}</dgm:constrLst><dgm:ruleLst/>{body}</dgm:layoutNode>"#
-        );
-        // §21.4.2.7 choose, §21.4.2.15 if.
-        let pick = |what: &str, then: &str, other: &str| {
-            format!(
-                r#"<dgm:choose name="{what}{x}"><dgm:if name="{what}Same{x}" axis="{axis}" ptType="node" func="cnt" op="equ" val="{n}">{then}</dgm:if><dgm:else name="{what}Other{x}">{other}</dgm:else></dgm:choose>"#
-            )
+    let same = (list_of(&places), shapes);
+    let (n, all) = (nodes.len(), count_nodes(nodes));
+    if has(layout) {
+        let pick = |what: &str, x: &str, count, then: &str, other: &str| {
+            let name = format!("{what}{x}");
+            choose(&name, &when(&format!("{what}Same{x}"), count, then), other)
         };
-        p = pick(
-            "places",
-            &p,
-            &format!("<dgm:constrLst>{full}</dgm:constrLst>"),
-        );
-        s = pick("shapes", &s, &node);
+        let (mut p, mut s) = same;
+        // The boxes of a tree stand for the items of every level.
+        for (x, axis, count) in [("Too", "des", all), ("", "ch", n)] {
+            if x == "Too" && !is_tree(layout) {
+                continue;
+            }
+            let (full, node) = ruled_node(layout, labels, rtl, x);
+            p = pick("places", x, (axis, "equ", count), &p, &full);
+            s = pick("shapes", x, (axis, "equ", count), &s, &node);
+        }
+        return (p, s);
     }
-    (p, s)
+    let rest = ruled_node(layout, labels, rtl, "");
+    let own: Vec<(&Variant, String)> = variants.iter().map(|v| (v, list_of(&v.places))).collect();
+    let part = |what: &str| {
+        let places = what == "places";
+        let (same, rest) = if places {
+            (&same.0, &rest.0)
+        } else {
+            (&same.1, &rest.1)
+        };
+        // What is drawn with `count` items, with and without items below them.
+        let of = |count: usize| {
+            let pick = |below: bool| {
+                let v = own
+                    .iter()
+                    .find(|(v, _)| v.count == count && v.below.is_none_or(|b| b == below));
+                v.map_or("", |(v, p)| {
+                    if places {
+                        p.as_str()
+                    } else {
+                        v.shapes.as_str()
+                    }
+                })
+            };
+            if !own
+                .iter()
+                .any(|(v, _)| v.count == count && v.below.is_some())
+            {
+                return pick(false).to_owned();
+            }
+            let name = format!("{what}Below{count}");
+            let any = when(&format!("{name}Any"), ("ch ch", "gte", 1), pick(true));
+            choose(&name, &any, pick(false))
+        };
+        let mut cases = String::new();
+        let mut counts: Vec<usize> = own.iter().map(|(v, _)| v.count).collect();
+        counts.dedup();
+        for count in counts {
+            let then = if count != n {
+                of(count)
+            } else if own.iter().any(|(v, _)| v.below.is_some()) {
+                // Items below have shapes of their own: their number counts, too.
+                let as_drawn = when(&format!("{what}SameAll"), ("des", "equ", all), same);
+                choose(&format!("{what}All"), &as_drawn, &of(count))
+            } else {
+                same.clone()
+            };
+            let name = if count == n {
+                format!("{what}Same")
+            } else {
+                format!("{what}{count}")
+            };
+            cases += &when(&name, ("ch", "equ", count), &then);
+        }
+        choose(what, &cases, rest)
+    };
+    (part("places"), part("shapes"))
 }

@@ -12,7 +12,7 @@ use std::fmt::Write as _;
 pub(crate) const NO_SHAPE: &str = r#"<dgm:shape r:blip=""><dgm:adjLst/></dgm:shape>"#;
 
 /// A shape as it is drawn.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Drawn {
     /// (x, y, w, h) EMU in the frame.
     pub rect: (i64, i64, i64, i64),
@@ -195,15 +195,14 @@ fn around((x, y, w, h): (i64, i64, i64, i64), rot: i64) -> (i64, i64, i64, i64) 
     (x + (w - cx) / 2, y + (h - cy) / 2, cx, cy)
 }
 
-/// The root of the layout definition (§21.4.2.19 layoutNode) of the shapes `drawn` in a
+/// The constraints and the layout nodes (§21.4.2.19 layoutNode) of the shapes `drawn` in a
 /// `w` × `h` frame.
-pub(crate) fn layout_node(
+pub(crate) fn placed(
     nodes: &[DiagramNode],
     drawn: &[Drawn],
     labels: &[String],
     (w, h): (i64, i64),
-    or_rules: impl FnOnce(String, String) -> (String, String),
-) -> String {
+) -> (String, String) {
     let share = |v: i64, of: i64| v as f64 / of.max(1) as f64;
     let (mut places, mut shapes) = (String::new(), String::new());
     for (i, (d, label)) in drawn.iter().zip(labels).enumerate() {
@@ -266,7 +265,11 @@ pub(crate) fn layout_node(
             d.prst
         );
     }
-    let (places, shapes) = or_rules(places, shapes);
+    (places, shapes)
+}
+
+/// The root of the layout definition with these constraints and layout nodes.
+pub(crate) fn root_node(places: &str, shapes: &str) -> String {
     format!(
         r#"<dgm:layoutNode name="diagram"><dgm:varLst/><dgm:alg type="composite"/>{NO_SHAPE}<dgm:presOf/>{places}<dgm:ruleLst/>{shapes}</dgm:layoutNode>"#
     )
@@ -532,30 +535,127 @@ mod tests {
         at
     }
 
-    /// Every name is there once, and what the rules name is there: nodes and style labels.
+    /// The content that counts while the diagram has `ch` items, `des` with all below them
+    /// (§21.4.2.7 choose): `choose` elements replaced by the branch a program takes.
+    fn taken(e: &XmlElement, ch: usize, des: usize) -> XmlElement {
+        let mut out = e.clone();
+        out.children.clear();
+        for c in &e.children {
+            match c {
+                XmlNode::Element(c) if c.name == "dgm:choose" => {
+                    let branch = c.children.iter().find_map(|b| match b {
+                        XmlNode::Element(b) if b.name == "dgm:else" => Some(b),
+                        XmlNode::Element(b) => {
+                            let n = match b.attr("axis").unwrap() {
+                                "ch" => ch,
+                                "des" => des,
+                                "ch ch" => des - ch,
+                                a => panic!("{a}"),
+                            };
+                            let v: usize = b.attr("val").unwrap().parse().unwrap();
+                            let met = match b.attr("op").unwrap() {
+                                "equ" => n == v,
+                                "gte" => n >= v,
+                                o => panic!("{o}"),
+                            };
+                            met.then_some(b)
+                        }
+                        XmlNode::Text(_) => None,
+                    });
+                    out.children
+                        .extend(taken(branch.unwrap(), ch, des).children);
+                }
+                XmlNode::Element(c) => out.children.push(XmlNode::Element(taken(c, ch, des))),
+                XmlNode::Text(_) => out.children.push(c.clone()),
+            }
+        }
+        out
+    }
+
+    /// With any number of items every name is there once, and what the constraints name is there:
+    /// nodes and style labels.
     fn rules_are_sound(def: &XmlElement, colors: &XmlElement, style: &XmlElement, layout: Layout) {
         let names = |tag: &str, a: &str, of: &XmlElement| -> Vec<String> {
             let all = find(of, tag).into_iter();
             all.filter_map(|e| e.attr(a).map(str::to_owned)).collect()
         };
-        let nodes = names("dgm:layoutNode", "name", def);
-        let once: std::collections::BTreeSet<_> = nodes.iter().collect();
-        assert_eq!(once.len(), nodes.len(), "{layout:?}");
-        for a in ["forName", "refForName"] {
-            for n in names("dgm:constr", a, def) {
-                assert!(nodes.contains(&n), "{layout:?} {n}");
+        for (ch, des) in (1..=12).flat_map(|n| [(n, n), (n, 2 * n), (n, 8)]) {
+            if des < ch {
+                continue;
+            }
+            let def = taken(def, ch, des);
+            let nodes = names("dgm:layoutNode", "name", &def);
+            let once: std::collections::BTreeSet<_> = nodes.iter().collect();
+            assert_eq!(once.len(), nodes.len(), "{layout:?}");
+            for a in ["forName", "refForName"] {
+                for n in names("dgm:constr", a, &def) {
+                    assert!(nodes.contains(&n), "{layout:?} {ch} {n}");
+                }
+            }
+            for l in names("dgm:layoutNode", "styleLbl", &def) {
+                for of in [colors, style] {
+                    assert!(names("dgm:styleLbl", "name", of).contains(&l), "{l}");
+                }
             }
         }
-        for l in names("dgm:layoutNode", "styleLbl", def) {
-            for of in [colors, style] {
-                assert!(names("dgm:styleLbl", "name", of).contains(&l), "{l}");
+    }
+
+    // §21.4.2.7 choose: an item more or less in another program has its own place, the one this
+    // module gives it; far more items than usual stand in rows.
+    #[test]
+    fn every_number_of_items_has_its_places() {
+        let size = (6_000_000, 3_000_000);
+        for layout in dl::Layout::ALL {
+            let def = |n: usize| {
+                let nodes: Vec<_> = (0..n)
+                    .map(|i| node(["One", "Two", "Three"].get(i).unwrap_or(&"Text"), vec![]))
+                    .collect();
+                let p = build_parts(&nodes, layout, Look::default(), size, "rId5");
+                bo_drawingml::dom::parse(&p.layout, "/p.xml").unwrap()
+            };
+            let three = def(3);
+            let ruled = |e: &XmlElement| {
+                let nodes = find(e, "dgm:layoutNode");
+                nodes.iter().any(|n| n.attr("name") == Some("rules"))
+            };
+            for n in [1, 2, 4, 5, 9] {
+                let more = taken(&three, n, n);
+                assert_eq!(
+                    ruled(&more),
+                    crate::diagram_rules::has(layout),
+                    "{layout:?}"
+                );
+                if !ruled(&more) {
+                    let texts = |e: &XmlElement| -> Vec<(String, String)> {
+                        let all = find(e, "dgm:layoutNode");
+                        let of = |b: &&XmlElement| {
+                            let p = find(b, "dgm:presOf")[0];
+                            let a = |k: &str| p.attr(k).unwrap_or_default().to_owned();
+                            (a("axis"), a("st"))
+                        };
+                        all[1..].iter().map(of).collect()
+                    };
+                    assert_eq!(texts(&more), texts(&taken(&def(n), n, n)), "{layout:?} {n}");
+                    assert_eq!(
+                        find(&more, "dgm:constr"),
+                        find(&taken(&def(n), n, n), "dgm:constr"),
+                        "{layout:?} {n}"
+                    );
+                }
+            }
+            assert!(ruled(&taken(&three, 10, 10)), "{layout:?}");
+            // An item below one of them shows, too.
+            let below = taken(&three, 3, 4);
+            if !ruled(&below) {
+                let shown = find(&below, "dgm:presOf");
+                let last =
+                    |p: &&XmlElement| p.attr("axis")?.split(' ').next_back().map(str::to_owned);
+                assert!(
+                    shown.iter().filter_map(last).any(|a| a.starts_with("des")),
+                    "{layout:?}"
+                );
             }
         }
-        let has = crate::diagram_rules::has(layout);
-        assert_eq!(!find(def, "dgm:choose").is_empty(), has);
-        let ifs = find(def, "dgm:if");
-        let counts: Vec<_> = ifs.iter().map(|i| i.attr("val").unwrap()).collect();
-        assert!(counts.iter().all(|c| matches!(*c, "3" | "8")), "{counts:?}");
     }
 
     // ECMA-376 Part 1, §21.4.2 layoutDef, §21.4.4 colorsDef, §21.4.5 styleDef: the definitions
@@ -576,13 +676,14 @@ mod tests {
                 let (def, drawing) = (part(&p.layout), part(&p.drawing));
                 let (colors, style) = (part(&p.colors), part(&p.style));
                 let shapes = find(&drawing, "dsp:sp");
-                // The shapes as they are, without the rules for another number of items.
+                rules_are_sound(&def, &colors, &style, layout);
+                // The shapes as they are, without those for another number of items.
+                let def = taken(&def, 3, 8);
                 let mut boxes = find(&def, "dgm:layoutNode");
                 boxes.retain(|b| {
                     let n = b.attr("name").and_then(|n| n.strip_prefix('s'));
                     n.is_some_and(|n| n.parse::<u32>().is_ok())
                 });
-                rules_are_sound(&def, &colors, &style, layout);
                 assert_eq!(shapes.len(), boxes.len(), "{layout:?}");
                 let constr = find(&def, "dgm:constr");
                 for (s, b) in shapes.iter().zip(&boxes) {

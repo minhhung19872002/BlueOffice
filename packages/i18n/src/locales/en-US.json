@@ -1519,7 +1519,7 @@
     },
     "tablePart": {
       "title": "Cells of a table",
-      "refused": "This would move only some of the cells of a table or a PivotTable. Select all of its columns (or rows), or insert and delete whole rows and columns instead."
+      "refused": "This would move only some of the cells of a table or a PivotTable. Select all of its columns (or rows), or insert and delete whole rows and columns instead. The header row of a table is deleted only together with the whole table."
     },
     "mergedCells": {
       "title": "Merged cells",

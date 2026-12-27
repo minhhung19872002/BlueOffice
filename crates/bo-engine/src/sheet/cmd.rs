@@ -3604,6 +3604,9 @@ impl SheetEngine {
                 self.live.update(wb, si, &cells);
             }
         }
+        if super::table_cmd::settle_headers(&before, wb, &self.locale) {
+            self.live.rebuild(wb);
+        }
         self.invalidate(Some(sheet));
         self.push_undo(UndoEntry::Workbook(before));
         Ok(out)

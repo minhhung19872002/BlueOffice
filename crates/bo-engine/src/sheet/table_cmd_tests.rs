@@ -217,6 +217,94 @@ fn header_edit_renames_the_column_and_its_references() {
     assert_eq!(input(&e, 0, 4), "=SUM(Bảng1[Giá])");
 }
 
+/// Names of the columns and the texts of the header row, which must be the same.
+fn headers(e: &mut SheetEngine) -> Vec<String> {
+    let t = table(e);
+    let names: Vec<String> = (t["tables"][0]["columns"].as_array().unwrap().iter())
+        .map(|c| c["name"].as_str().unwrap().to_owned())
+        .collect();
+    let cells: Vec<String> = (0..names.len())
+        .map(|c| shown(e, 0, u32::try_from(c).unwrap()))
+        .collect();
+    assert_eq!(names, cells);
+    names
+}
+
+// ECMA-376 Part 1, §18.5.1.3 tableColumn: the names are the texts of the header cells.
+#[test]
+fn filled_pasted_and_cleared_headers_name_their_columns() {
+    let mut e = engine();
+    e.set_input(0, 0, 4, "=SUM(Bảng1[Giá])").unwrap();
+    let a1 = json!({ "r0": 0, "c0": 0, "r1": 0, "c1": 0 });
+    run(
+        &mut e,
+        json!({ "cmd": "autofill", "sheet": 0, "source": a1, "target": { "r0": 0, "c0": 0, "r1": 0, "c1": 1 } }),
+    );
+    assert_eq!(headers(&mut e), ["Mặt hàng", "Mặt hàng2"]);
+    assert_eq!(input(&e, 0, 4), "=SUM(Bảng1[Mặt hàng2])");
+    e.undo().unwrap();
+    assert_eq!(headers(&mut e), ["Mặt hàng", "Giá"]);
+    // A pasted number becomes a text.
+    run(
+        &mut e,
+        json!({ "cmd": "copy", "sheet": 0, "range": { "r0": 1, "c0": 1, "r1": 1, "c1": 1 }, "cut": false }),
+    );
+    run(
+        &mut e,
+        json!({ "cmd": "paste", "sheet": 0, "row": 0, "col": 1, "mode": "all", "transpose": false, "skipBlanks": false }),
+    );
+    assert_eq!(headers(&mut e), ["Mặt hàng", "10"]);
+}
+
+// ECMA-376 Part 1, §18.5.1.2 table: ref, totalsRowCount, autoFilter; the rules of the desktop
+// spreadsheet for deleted rows, measured.
+#[test]
+fn deleted_and_inserted_rows_and_columns_keep_the_table_whole() {
+    let range = |e: &SheetEngine| {
+        let t = &e.workbook().unwrap().sheets[0].tables[0];
+        let filter = t.auto_filter.as_ref().map(|f| f.range.to_string());
+        (t.range.to_string(), filter, t.totals_row_count.unwrap_or(0))
+    };
+    let mut e = engine();
+    let whole = range(&e);
+    // The header row alone stays; the whole table can go.
+    for n in [1, 2] {
+        let err = e.structural(0, true, 0, n, true).unwrap_err();
+        assert!(err.to_string().contains("part of a table"), "{err}");
+    }
+    assert_eq!(range(&e), whole);
+    e.structural(0, true, 0, 4, true).unwrap();
+    assert!(e.workbook().unwrap().sheets[0].tables.is_empty());
+    e.undo().unwrap();
+    // The filter grows with the table; a new column has its name in the header cell.
+    e.structural(0, true, 2, 2, false).unwrap();
+    assert_eq!(range(&e), ("A1:B6".into(), Some("A1:B6".into()), 0));
+    e.structural(0, false, 1, 1, false).unwrap();
+    assert_eq!(headers(&mut e).len(), 3);
+    assert_eq!(range(&e).1.as_deref(), Some("A1:C6"));
+    e.undo().unwrap();
+    e.undo().unwrap();
+    assert_eq!(range(&e), whole);
+    // Without its data rows the table keeps an empty one, in one undo step.
+    e.set_input(0, 5, 0, "below").unwrap();
+    e.structural(0, true, 1, 3, true).unwrap();
+    assert_eq!(range(&e).0, "A1:B2");
+    assert_eq!(
+        (shown(&e, 1, 0), shown(&e, 3, 0)),
+        (String::new(), "below".into())
+    );
+    e.undo().unwrap();
+    assert_eq!((range(&e), shown(&e, 3, 1)), (whole, "30".into()));
+    // A deleted totals row is no longer the table's.
+    run(
+        &mut e,
+        json!({ "cmd": "tableUpdate", "sheet": 0, "table": 0, "totalsRow": true }),
+    );
+    assert_eq!(range(&e).2, 1);
+    e.structural(0, true, 4, 1, true).unwrap();
+    assert_eq!((range(&e).0.as_str(), range(&e).2), ("A1:B4", 0));
+}
+
 #[test]
 fn totals_row_functions_and_round_trip() {
     let mut e = engine();

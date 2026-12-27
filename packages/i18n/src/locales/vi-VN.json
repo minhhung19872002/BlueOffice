@@ -1519,7 +1519,7 @@
     },
     "tablePart": {
       "title": "Ô của bảng",
-      "refused": "Thao tác này chỉ dời một phần các ô của bảng hoặc PivotTable. Hãy chọn đủ các cột (hoặc hàng) của bảng, hoặc chèn và xóa cả hàng, cả cột."
+      "refused": "Thao tác này chỉ dời một phần các ô của bảng hoặc PivotTable. Hãy chọn đủ các cột (hoặc hàng) của bảng, hoặc chèn và xóa cả hàng, cả cột. Hàng tiêu đề của bảng chỉ xóa được cùng với cả bảng."
     },
     "mergedCells": {
       "title": "Ô đã gộp",

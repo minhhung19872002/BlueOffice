@@ -114,6 +114,25 @@ pub(super) fn set<'a>(
     }
 }
 
+/// `v` with at most six digits, as cells of the table show it (93.530768 → 93.5308).
+fn general(v: f64, locale: &Locale) -> String {
+    if v == 0.0 || !v.is_finite() || v.abs() < 1e-4 || v.abs() >= 1e5 {
+        return fmt_num(v, locale);
+    }
+    let digits = (5.0 - v.abs().log10().floor()).clamp(0.0, 9.0) as usize;
+    let s = format!("{v:.digits$}");
+    let s = if s.contains('.') {
+        s.trim_end_matches('0').trim_end_matches('.')
+    } else {
+        &s
+    };
+    if locale.decimal == ',' {
+        s.replace('.', ",")
+    } else {
+        s.to_owned()
+    }
+}
+
 /// `text` in lines at most `room` wide, broken between words, long words anywhere.
 fn broken(text: &str, room: f64, font: f64, label: &mut LabelFn<'_>) -> Vec<String> {
     let mut lines: Vec<String> = Vec::new();
@@ -196,7 +215,7 @@ impl Table<'_> {
                 };
                 let v = match s.opts.labels.as_ref().and_then(|l| l.num_fmt.as_deref()) {
                     Some(f) => elements::fmt_code(v, Some(f), locale),
-                    None => fmt_num(v, locale),
+                    None => general(v, locale),
                 };
                 let x = pl + i as f64 * slot;
                 text(&v, x, slot, mid, Align::Center, out);

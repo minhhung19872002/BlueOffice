@@ -920,6 +920,13 @@ pub(crate) fn read(
     }
     out.plots = groups.into_iter().map(|g| g.plot).collect();
     out.plots.retain(|p| !p.series.is_empty());
+    // Where the chart's text has a look its titles take it anyway.
+    if out.format.has_text_look() {
+        out.format.title_plain = None;
+        for a in [&mut out.axes.cat, &mut out.axes.val, &mut out.axes.val2] {
+            a.title_plain = None;
+        }
+    }
     (!out.plots.is_empty()).then_some(out)
 }
 

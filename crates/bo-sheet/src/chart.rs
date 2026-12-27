@@ -675,8 +675,14 @@ pub fn size_axis_titles(c: &mut Chart, had: (bool, bool)) {
 }
 
 /// A 3-D chart gets the view of a new 3-D chart (§21.2.2.228 view3D) unless it has one; a flat chart
-/// drops it.
+/// drops it. Surfaces run from the first category to the last (§21.2.2.32 crossBetween `midCat`), bars
+/// stand between the marks.
 pub fn view_for_type(chart: &mut Chart) {
+    match chart.plots.first().map(|p| &p.kind) {
+        Some(ChartKind::Surface) => chart.axes.val.cross_mid = true,
+        Some(ChartKind::Bar) => chart.axes.val.cross_mid = false,
+        _ => {}
+    }
     let pie = chart.plots.iter().all(|p| p.kind == ChartKind::Pie);
     if chart.plots.iter().any(|p| p.three_d) {
         if chart.axes.view3d.is_none() {

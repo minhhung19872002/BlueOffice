@@ -588,6 +588,22 @@ fn plot_3d(out: &mut String, p: &ChartPlot, sers: &str, (gap, vary): (u32, u8)) 
     Some(true)
 }
 
+/// §21.2.2.203 surfaceChart: a surface seen from straight above.
+pub(crate) fn seen_from_above(p: &ChartPlot) -> bool {
+    p.kind == ChartKind::Surface && !p.three_d
+}
+
+/// §21.2.2.13 bandFmts: the colours of a surface by the divisions of its value axis. Without them the
+/// reference spreadsheet paints the whole surface in the colour of the first series.
+fn band_fmts(out: &mut String, p: &ChartPlot, fmt: &ChartFormat) {
+    out.push_str("<c:bandFmts>");
+    for i in 0..15 {
+        let pr = cf::series_sp_pr_w(&auto_color(fmt, i), fmt, p.flag, Some(9_525), false);
+        let _ = write!(out, "<c:bandFmt><c:idx val=\"{i}\"/>{pr}</c:bandFmt>");
+    }
+    out.push_str("</c:bandFmts>");
+}
+
 /// §21.2.2.74 gapDepth, when it is not the default.
 fn gap_depth(out: &mut String, p: &ChartPlot) {
     if let Some(v) = p.gap_depth {
@@ -613,6 +629,9 @@ fn plot(
     let vary = u8::from(p.vary_colors);
     // §21.2.2.49 dLbls follows the series in every chart group that has it.
     sers.push_str(&cf::data_labels(fmt, &p.kind, grouping));
+    if p.kind == ChartKind::Surface {
+        band_fmts(&mut sers, p, fmt);
+    }
     let gap = fmt.gap_width.unwrap_or(150).min(500);
     if p.three_d {
         if let Some(axes) = plot_3d(out, p, &sers, (gap, vary)) {
@@ -1132,6 +1151,11 @@ pub fn chart_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
                 fmt,
             },
         );
+        // A surface seen from above has no room for the values: the reference apps write none.
+        let mut val = ax.val.clone();
+        if chart.plots.first().is_some_and(seen_from_above) {
+            val.label_pos.get_or_insert_with(|| "none".into());
+        }
         axis(
             &mut out,
             &AxisSpec {
@@ -1142,7 +1166,7 @@ pub fn chart_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
                 title: val_title,
                 grid: if fmt.hide_val_grid { "" } else { &grid },
                 scale: (ax.log_base, ax.min, ax.max),
-                opts: &ax.val,
+                opts: &val,
                 sp_pr: &val_sp,
                 crosses: "autoZero",
                 fmt,

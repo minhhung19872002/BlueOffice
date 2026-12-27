@@ -6,7 +6,7 @@
 use crate::chart::Node;
 use crate::chart_format as cf;
 use bo_model::chart_style::{ChartFormat, DataLabels};
-use bo_model::sheet::{Chart, ChartKind, ChartPlot, ChartSeries};
+use bo_model::sheet::{Chart, ChartColor, ChartKind, ChartPlot, ChartSeries};
 use bo_opc::xml::escape;
 use std::fmt::Write;
 

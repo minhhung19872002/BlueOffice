@@ -252,7 +252,7 @@ fn name_drawing(data: &mut Vec<u8>, old: &str, new: &str) {
 fn free_name(used: &mut HashSet<String>, old: &str) -> String {
     let (stem, ext) = old.rsplit_once('.').unwrap_or((old, "bin"));
     let stem = stem.trim_end_matches(|c: char| c.is_ascii_digit());
-    let name = (1u32..)
+    let name = (1..=u32::MAX)
         .map(|n| format!("{stem}{n}.{ext}"))
         .find(|n| !used.contains(&n.to_ascii_lowercase()))
         .unwrap_or_default();

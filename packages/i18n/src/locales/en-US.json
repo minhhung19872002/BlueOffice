@@ -702,6 +702,7 @@
       "recoverUnsaved": "Recover unsaved documents",
       "open": "Open file",
       "openSample": "Sample document",
+      "close": "Close",
       "exportPdf": "Export PDF",
       "print": "Print",
       "new": "New",
@@ -5964,7 +5965,8 @@
     "failed": "Could not check for updates: {{message}}",
     "notConfigured": "This installation has no update server configured.",
     "disabled": "This build has no automatic updates.",
-    "installFailed": "Could not install the update: {{message}}"
+    "installFailed": "Could not install the update: {{message}}",
+    "postponed": "The update was not installed: a window with unsaved changes stayed open."
   },
   "spell": {
     "title": "Spelling",
@@ -22853,6 +22855,7 @@
     "format": "&Format:"
   },
   "unsaved": {
+    "endSession": "The document has unsaved changes.",
     "title": "Unsaved Changes",
     "prompt": "Do you want to save the changes you made to “{{name}}”?",
     "detail": "Your changes will be lost if you don’t save them.",

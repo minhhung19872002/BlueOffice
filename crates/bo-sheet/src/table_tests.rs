@@ -551,7 +551,7 @@ fn references_to_deleted_table_columns_are_errors() {
     assert_eq!(formula(&wb, "D4"), "ROWS(T)");
     let mut wb = table_with_formulas();
     crate::ops::delete_cols(&mut wb, 0, 0, 3, &adj).unwrap();
-    assert!(wb.sheets[0].tables.is_empty());
+    assert_eq!(wb.sheets[0].tables.len(), 0);
     assert_eq!(formula(&wb, "B4"), "ROWS(#REF!)");
 }
 

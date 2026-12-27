@@ -268,6 +268,18 @@ export function SlideOverlay({
   useEffect(() => {
     editingNow.current = !!editing;
   }, [editing]);
+  // The slide goes away with a press unanswered: the keys do not wait for it.
+  const pressEnds = useRef(onPress);
+  useEffect(() => {
+    pressEnds.current = onPress;
+  }, [onPress]);
+  useEffect(
+    () => () => {
+      if (pressing.current) pressEnds.current?.(false);
+      pressing.current = null;
+    },
+    [],
+  );
   // Live drags of adjust handles / connector ends: one command in flight, latest wins.
   const live = useRef<{ busy: boolean; pending: SlideCommand | null; active: boolean }>({
     busy: false,
@@ -574,8 +586,11 @@ export function SlideOverlay({
       own.double?.();
       onPress?.(false);
     };
+    const before = pressing.current;
     pressing.current = waits ? own : null;
     if (waits) onPress?.(true);
+    // This press only adds to the selection: nobody else answers for the keys any more.
+    else if (before) void controller.idle().then(() => !pressing.current && onPress?.(false));
     const press = (known: SlideShapeBoxes) => {
       // The hit test runs here: the selection is drawn on this mouse-down, the engine's
       // answer confirms it a moment later.

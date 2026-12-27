@@ -172,7 +172,12 @@ fn a_moved_page_is_not_followed() {
 #[test]
 fn full_check_reading_order_and_alternate_text() {
     let mut w = open(HTML);
+    // The report of a document not checked yet checks it.
     assert!(!w.c18_reported());
+    w.run("acc.report", &Fixed);
+    assert_eq!(dialog(&w), Some(Dlg18::Access));
+    assert!(w.c18_reported());
+    w.form8.clear();
     w.run("acc.check", &Fixed);
     assert_eq!(dialog(&w), Some(Dlg18::Access));
     assert!(w.c18_reported());

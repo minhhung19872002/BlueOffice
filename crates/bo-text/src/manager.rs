@@ -20,6 +20,8 @@ pub struct FaceInfo {
     pub italic: bool,
     /// Font units per em.
     pub units_per_em: u16,
+    /// `OS/2.xAvgCharWidth`: mean width of the characters (0 without an `OS/2` table).
+    pub avg_width: u16,
     /// Ascender (positive, above the baseline).
     pub ascender: i16,
     /// Descender (negative, below the baseline).
@@ -323,6 +325,7 @@ impl FontManager {
                 bold: face.is_bold() || face.weight().to_number() >= 600,
                 italic: face.is_italic() || face.is_oblique(),
                 units_per_em: face.units_per_em(),
+                avg_width: os2_u16(&face, 2),
                 ascender: face.ascender(),
                 descender: face.descender(),
                 line_gap: face.line_gap(),

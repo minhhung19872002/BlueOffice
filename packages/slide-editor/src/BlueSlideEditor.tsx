@@ -4670,6 +4670,7 @@ function SlideEditorInner({
     return reg;
   }, [
     autoPlay,
+    newEquation,
     sizeSlides,
     playOnStage,
     runResult,

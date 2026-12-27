@@ -846,9 +846,9 @@ impl Shell {
                     text,
                     html,
                     internal,
-                } => win32::set_cells(&text, &html, &internal),
+                } => crate::sheet_clip::set_cells(&text, &html, &internal),
                 Request::Paste => {
-                    let (cells, there) = win32::read_cells();
+                    let (cells, there) = crate::sheet_clip::read_cells();
                     redraw |= self.view.paste_forms(
                         cells.as_deref(),
                         there.xml.as_deref(),

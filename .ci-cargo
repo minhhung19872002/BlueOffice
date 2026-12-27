@@ -1,3 +1,2 @@
-windows: clippy --keep-going -p bo-formula -p bo-html -p bo-xlsx -p bo-sheet -p bo-engine -p bo-ui -p bo-native-win --all-targets -- -D warnings
-linux: test -p bo-formula -p bo-html -p bo-xlsx -p bo-sheet -p bo-engine -p bo-ui -p bo-clipboard --no-fail-fast -- --skip cells_of_a_shared_formula
-web: e2e --no-deps sheet-books-paste.spec.ts office-behaviour-sheet-nav-paste.spec.ts sheet-gallery-paste.spec.ts
+windows: clippy --keep-going -p bo-engine -p bo-ui -p bo-native-win --all-targets -- -D warnings
+linux: test -p bo-engine --test sheet_clipboard --test sheet_clipboard_books -- --skip cells_of_a_shared_formula

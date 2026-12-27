@@ -229,7 +229,7 @@ fn rules_charts_and_tables_follow_cut_cells() {
     copy(&mut e, 0, "D11:E13", true);
     paste(&mut e, 1, "A1", &json!({}));
     let wb = e.workbook().unwrap();
-    assert!(wb.sheets[0].tables.is_empty());
+    assert_eq!(wb.sheets[0].tables.len(), 0);
     assert_eq!(wb.sheets[1].tables[0].range.to_string(), "A1:B3");
     // It was over the cells: there too.
     let series = &wb.sheets[1].charts[0].plots[0].series[0];
@@ -446,7 +446,7 @@ fn objects_over_the_cells_go_with_them() {
     assert_eq!(sheet_of(&e, 1).charts.len(), 1);
     e.undo().unwrap();
     e.undo().unwrap();
-    assert!(sheet_of(&e, 1).charts.is_empty());
+    assert_eq!(sheet_of(&e, 1).charts.len(), 0);
     // Cut on the sheet moves it, to another one takes it there.
     copy(&mut e, 0, &cell, true);
     let down = CellRef::new(at.row + 10, at.col).to_string();
@@ -455,7 +455,7 @@ fn objects_over_the_cells_go_with_them() {
     assert_eq!(sheet_of(&e, 0).charts[0].from.to_string(), down);
     copy(&mut e, 0, &down, true);
     paste(&mut e, 1, "C4", &json!({}));
-    assert!(sheet_of(&e, 0).charts.is_empty());
+    assert_eq!(sheet_of(&e, 0).charts.len(), 0);
     assert_eq!(sheet_of(&e, 1).charts[0].from.to_string(), "C4");
 }
 

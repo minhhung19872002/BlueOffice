@@ -218,6 +218,7 @@ impl Writer<'_> {
             drawing_id: self.drawing_id,
             in_endnote: false,
             sdt_depth: 0,
+            sdt_rich: std::collections::VecDeque::new(),
             form_depth: 0,
             diagram_parts: std::collections::BTreeMap::new(),
             picture_media: std::collections::BTreeSet::new(),

@@ -179,7 +179,7 @@ fn chart_labels_are_not_kerned() {
     let range = bo_model::sheet::CellRange::parse("J1:K3").unwrap();
     let mut chart = bo_sheet::chart::new_chart(&wb, 0, range, "column").unwrap();
     chart.from = bo_model::sheet::CellRef::new(0, 0);
-    chart.to = bo_model::sheet::CellRef::new(14, 7);
+    chart.to = Some(bo_model::sheet::CellRef::new(14, 7));
     wb.sheets[0].charts.push(chart);
     let cmds = render(&mut wb, &RenderOptions::default());
     let last = cmds.iter().find_map(|c| match c {

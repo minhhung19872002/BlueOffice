@@ -44,12 +44,9 @@ mod datatools_cmd;
 mod deferred_tests;
 mod drawing_insert;
 mod edit_text;
-<<<<<<< HEAD
+mod equation_cmd;
 #[cfg(test)]
 mod fit_tests;
-=======
-mod equation_cmd;
->>>>>>> merge/next4
 mod flash_cmd;
 mod forecast_cmd;
 mod format_cmd;

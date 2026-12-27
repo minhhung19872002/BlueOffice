@@ -8338,7 +8338,6 @@ function SheetEditorInner({
             api: smartApi,
             labels: smartArtDesignLabels(t).design,
             mk: (id, label, icon, size) => item(id, label, icon, size),
-            enabled: (id) => !!state && registry.isEnabled(id, state),
           }),
           {
             id: 'smartartEdit',

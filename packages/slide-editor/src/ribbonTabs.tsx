@@ -1572,7 +1572,7 @@ export function transitionsTab(c: RibbonContext, o: TransitionOptions): RibbonTa
     id: 'transitions',
     label: t('slideEditor.transitionTab'),
     groups: [
-      previewGroup(c),
+      previewGroup(c, 'transition'),
       {
         id: 'transitionEffects',
         label,
@@ -1705,11 +1705,19 @@ export function transitionsTab(c: RibbonContext, o: TransitionOptions): RibbonTa
   };
 }
 
-function previewGroup({ t, item }: RibbonContext): RibbonGroup {
+function previewGroup({ t, item }: RibbonContext, id: 'anim' | 'transition'): RibbonGroup {
+  const play = {
+    ...item(`${id}.preview`, t('slideEditor.preview'), null),
+    iconName: 'anim.preview',
+  };
   return {
     id: 'animPreview',
     label: t('slideEditor.groupPreview'),
-    items: [item('anim.preview', t('slideEditor.preview'), null)],
+    items: [
+      id === 'anim'
+        ? { ...play, menu: [play, item('anim.autoPreview', t('slideMenus.autoPreview'), null)] }
+        : play,
+    ],
   };
 }
 
@@ -1764,7 +1772,7 @@ export function animationsTab(c: RibbonContext): RibbonTab {
     id: 'animations',
     label: t('slideEditor.animationsTab'),
     groups: [
-      previewGroup(c),
+      previewGroup(c, 'anim'),
       {
         id: 'animation',
         label,
@@ -1949,7 +1957,12 @@ export function reviewTab(c: RibbonContext): RibbonTab {
       {
         id: 'check',
         label: t('slideRibbon.accessibility'),
-        items: [item('review.checkDocument', t('slideRibbon.checkDocument'), null)],
+        items: [
+          kit(c).split('review.checkDocument', t('slideRibbon.checkDocument'), [
+            item('review.checkDocument', t('slideRibbon.checkDocument'), null),
+            { ...item('format.altText', t('docRibbon.altText'), null), iconName: 'doc.altText' },
+          ]),
+        ],
       },
       {
         id: 'language',

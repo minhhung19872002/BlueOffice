@@ -568,7 +568,7 @@ fn svg_fill(
         );
     }
     let _ = write!(out, "</{tag}>");
-    Some(format!(r##"fill="url(#g{id})""##))
+    Some(format!(r#"fill="url(#g{id})""#))
 }
 
 fn style_svg(st: &table_style::TableStyle, f: Flags, cx: &ColorContext<'_>) -> String {

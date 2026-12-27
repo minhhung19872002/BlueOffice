@@ -191,6 +191,7 @@ describe('Format Shape pane', () => {
     lockAspect: false,
     descr: '',
     decorative: false,
+    flip: [false, false],
   };
   const palette: SlidePaintPalette = {
     theme: [{ colors: [{ rgb: '4472C4', scheme: 'accent1', transparency: 0 }] }],

@@ -94,7 +94,7 @@ const cmd = (id: string) => {
 };
 
 describe('media playback tab', () => {
-  it('shows the Playback and Video format tabs for a video, only Playback for audio', () => {
+  it('shows the Playback and Video format tabs for a video, those of a sound for audio', () => {
     setup(clipOf('video'));
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual([
       'Phát lại',
@@ -102,7 +102,10 @@ describe('media playback tab', () => {
     ]);
     cleanup();
     setup(clipOf('audio'));
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Phát lại']);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual([
+      'Phát lại',
+      'Định dạng âm thanh',
+    ]);
     // No full-screen option for a sound.
     expect(document.querySelector('[data-command="media.fullScreen"]')).toBeNull();
     cleanup();
@@ -112,7 +115,7 @@ describe('media playback tab', () => {
   });
 
   it('toggles options, sets start, volume and fades through mediaPlayback', async () => {
-    const { sent } = setup(clipOf('video', { loop: true, slides: 1 }));
+    const { sent, hub } = setup(clipOf('video', { loop: true, slides: 1 }));
     expect(cmd('media.loop').getAttribute('aria-pressed')).toBe('true');
     expect(cmd('media.rewind').getAttribute('aria-pressed')).toBe('false');
     fireEvent.click(cmd('media.loop'));
@@ -120,7 +123,7 @@ describe('media playback tab', () => {
     fireEvent.click(cmd('media.hide'));
     fireEvent.click(cmd('media.fullScreen'));
     fireEvent.change(screen.getByTestId('media-start'), { target: { value: 'auto' } });
-    fireEvent.change(screen.getByTestId('media-volume'), { target: { value: '25' } });
+    act(() => hub.get()?.['media.volume.25']());
     const fade = screen.getByTestId('media-fade-in');
     fireEvent.change(fade, { target: { value: '1.5' } });
     fireEvent.blur(fade);

@@ -29,6 +29,7 @@ pub fn new_deck_in(title: &str, lang: &str) -> crate::Result<Vec<u8>> {
             ..SlideSpec::default()
         }],
         title: Some(title.to_owned()).filter(|t| !t.is_empty()),
+        ..DeckSpec::default()
     };
     let mut bytes =
         bo_pptx::build::build_pptx(&spec).map_err(|e| crate::EngineError::Format(e.to_string()))?;

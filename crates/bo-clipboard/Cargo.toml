@@ -1,0 +1,36 @@
+[package]
+name = "bo-clipboard"
+description = "The system clipboard of the desktop apps: text, web page, rich text, picture and the apps' own formats, all at once."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+# MIT OR Apache-2.0 (microsoft/windows-rs); the version bo-winchrome uses.
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_System_DataExchange",
+  "Win32_System_Memory",
+] }
+
+# The workspace forbids `unsafe_code`; the clipboard functions of Win32 need it, confined to
+# `src/win32.rs` (as in bo-winchrome, ADR-0016). Everything else matches [workspace.lints].
+[lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+cast_possible_truncation = "allow"
+cast_sign_loss = "allow"
+cast_possible_wrap = "allow"
+doc_markdown = "allow"

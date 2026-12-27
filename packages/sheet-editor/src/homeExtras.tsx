@@ -70,14 +70,18 @@ export function nowText(what: 'date' | 'time', language: string, now = new Date(
 const PASTES: readonly [string, PasteChoice][] = [
   ['edit.pasteFormulas', { kind: 'formulas' }],
   ['edit.pasteFormulasNumbers', { kind: 'formulasNumbers' }],
+  ['edit.pasteSource', { kind: 'sourceTheme' }],
   ['edit.pasteNoBorders', { kind: 'noBorders' }],
   ['edit.pasteWidths', { kind: 'widths' }],
   ['edit.pasteTranspose', { kind: 'all', transpose: true }],
+  ['edit.pasteMergeRules', { kind: 'mergeRules' }],
   ['edit.pasteValues', { kind: 'values' }],
   ['edit.pasteValuesNumbers', { kind: 'valuesNumbers' }],
   ['edit.pasteValuesFormats', { kind: 'valuesFormats' }],
   ['edit.pasteFormats', { kind: 'formats' }],
   ['edit.pasteLink', { kind: 'link' }],
+  ['edit.pastePicture', { kind: 'picture' }],
+  ['edit.pasteLinkedPicture', { kind: 'linkedPicture' }],
 ];
 /** Find & Select menu: command and the cells it selects. */
 const SPECIALS: readonly [string, SpecialKind][] = [

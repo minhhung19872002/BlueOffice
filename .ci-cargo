@@ -1,1 +1,3 @@
+linux: test -p bo-binary -p bo-pdfread --no-fail-fast
+linux: clippy -p bo-binary -p bo-pdfread --all-targets --keep-going -- -D warnings
 linux: test -p bo-engine -p bo-pdfread --test fuzz_cycle --test hostile --no-fail-fast -- --ignored soak_ mutated_files_for_long --nocapture --test-threads 1

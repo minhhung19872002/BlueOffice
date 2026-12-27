@@ -25,6 +25,7 @@ use std::sync::Arc;
 mod analysis_cmd;
 mod audit_cmd;
 mod autosum_cmd;
+mod camera_cmd;
 mod cell_media_cmd;
 pub(crate) mod chart_data_cmd;
 mod chart_design_cmd;
@@ -59,6 +60,7 @@ mod paste_opts;
 mod pivot_cmd;
 mod places;
 mod png;
+mod preview_cmd;
 mod print;
 mod print_cmd;
 mod print_job;
@@ -739,6 +741,8 @@ pub struct SheetEngine {
     pub(crate) pdf_export: bo_pdf::ExportChoices,
     /// Bytes of Get & Transform sources provided by the host (SHEET-PQ-001).
     query_sources: query_cmd::QuerySources,
+    /// The cells as the grid shows them while a gallery is pointed at.
+    preview: Option<preview_cmd::Preview>,
 }
 
 impl Default for SheetEngine {
@@ -4274,6 +4278,7 @@ impl SheetEngine {
             print_cache: crate::print::PreviewCache::default(),
             pdf_export: bo_pdf::ExportChoices::default(),
             query_sources: query_cmd::QuerySources::default(),
+            preview: None,
         }
     }
 
@@ -4761,6 +4766,7 @@ impl SheetEngine {
     }
 
     fn invalidate(&mut self, sheet: Option<usize>) {
+        self.preview = None;
         // The print layout follows every change of the display one.
         self.print_geometry.clear();
         if let Some(i) = sheet {
@@ -4793,7 +4799,15 @@ impl SheetEngine {
 
     /// Display list of the visible part of a sheet.
     pub fn render(&mut self, req: &ViewRequest) -> Result<PageList> {
+        self.swap_preview();
+        let page = self.render_shown(req);
+        self.swap_preview();
+        page
+    }
+
+    fn render_shown(&mut self, req: &ViewRequest) -> Result<PageList> {
         self.refresh_drawings();
+        let drawings = self.live_drawings();
         self.geometry(req.sheet)?;
         let wb = self.wb.as_deref().ok_or(EngineError::NoDocument)?;
         let geom = self
@@ -4804,7 +4818,7 @@ impl SheetEngine {
         let opts = RenderOptions {
             locale: self.locale,
             now: self.live.now(),
-            drawings: self.drawings.clone(),
+            drawings,
             images: self.web_images.states(),
             backdrop: look_cmd::backdrop(wb, req.sheet),
             ..RenderOptions::default()
@@ -4829,6 +4843,7 @@ impl SheetEngine {
         style: impl FnOnce(&mut RenderOptions),
     ) -> Result<PageList> {
         self.refresh_drawings();
+        let drawings = self.live_drawings();
         self.geometry(sheet)?;
         let wb = self.wb.as_deref().ok_or(EngineError::NoDocument)?;
         let geom = self
@@ -4839,7 +4854,7 @@ impl SheetEngine {
         let mut opts = RenderOptions {
             locale: self.locale,
             now: self.live.now(),
-            drawings: self.drawings.clone(),
+            drawings,
             images: self.web_images.states(),
             ..RenderOptions::default()
         };
@@ -5484,6 +5499,7 @@ impl SheetEngine {
     }
 
     fn push_undo(&mut self, e: UndoEntry) {
+        self.preview = None;
         self.undo.push(e);
         self.redo.clear();
     }
@@ -5622,6 +5638,7 @@ impl SheetEngine {
         let Some(e) = self.undo.pop() else {
             return Ok(false);
         };
+        self.preview = None;
         let watches = self.watches_by_sheet();
         let inv = self.apply(e)?;
         self.restore_watches(watches);
@@ -5635,6 +5652,7 @@ impl SheetEngine {
         let Some(e) = self.redo.pop() else {
             return Ok(false);
         };
+        self.preview = None;
         let watches = self.watches_by_sheet();
         let inv = self.apply(e)?;
         self.restore_watches(watches);
@@ -5819,9 +5837,21 @@ impl SheetEngine {
                     || wb.sheets.iter().any(|s| {
                         !s.form_controls.is_empty()
                             || s.charts.iter().any(|c| c.dirty || c.part.is_empty())
+                            // Linked pictures that are new or changed (`store_linked_pictures`).
+                            || s.shape_groups.iter().any(|g| !g.in_file)
                     })
             });
         if stale {
+            // Manual calculation with calcPr/@calcOnSave (§18.2.2): calculate first, so that the
+            // stored pictures and chart values below are those of the saved cells.
+            if let Some(wb) = self.wb.as_deref_mut() {
+                let calc = bo_sheet::calcopts::CalcSettings::read(wb);
+                if calc.calc_on_save && self.live.needs_calculation() {
+                    self.live.calculate(wb, None);
+                    self.invalidate(None);
+                }
+            }
+            self.store_linked_pictures();
             if let Some(wb) = self.wb.as_deref_mut() {
                 if wb
                     .sheets
@@ -5838,12 +5868,6 @@ impl SheetEngine {
                 bo_sheet::formctl::sync_from_links(wb);
                 // Connections and query tables of the Get & Transform queries (§18.12–13).
                 query_cmd::sync_ecma_parts(wb);
-                // Manual calculation with calcPr/@calcOnSave (§18.2.2): calculate first.
-                let calc = bo_sheet::calcopts::CalcSettings::read(wb);
-                if calc.calc_on_save && self.live.needs_calculation() {
-                    self.live.calculate(wb, None);
-                    self.invalidate(None);
-                }
             }
         }
         let wb = self.wb()?;

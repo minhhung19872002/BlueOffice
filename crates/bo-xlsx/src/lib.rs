@@ -19,6 +19,7 @@
 mod attach;
 mod autofilter;
 pub mod background;
+mod camera;
 mod cellctl;
 mod cf_ext;
 mod chart;

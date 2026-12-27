@@ -297,6 +297,8 @@ struct Line {
     align: String,
     avail: f64,
     space_before: f64,
+    /// Largest text size: what a percentage of paragraph spacing is of (measured).
+    size: f64,
     /// Ended by a line break (§21.1.2.2.1 br).
     forced: bool,
 }
@@ -378,12 +380,10 @@ fn apply_caps(rp: &RunProps, s: &str) -> String {
     }
 }
 
-/// Ascent and descent of a line of `st` text (points). A desktop presentation app lays
-/// lines out with the Windows metrics (`OS/2.usWinAscent` / `usWinDescent`, as GDI does):
-/// measured with Calibri 24 / 54 pt at 100 / 90 / 80 % line spacing, the first baseline
-/// sits `spacing × (winAscent + winDescent) − winDescent` below the inset — the `hhea`
-/// values of the same font (0.75 / 0.25 em) put it 0.2 em too high. Fonts that set
-/// USE_TYPO_METRICS keep their typographic values.
+/// Ascent and descent of the font of `st` (points): the Windows metrics
+/// (`OS/2.usWinAscent` / `usWinDescent`, as GDI does), measured with Calibri 24 / 54 pt; the
+/// `hhea` values of the same font (0.75 / 0.25 em) put the baseline 0.2 em too high. Fonts
+/// that set USE_TYPO_METRICS keep their typographic values.
 fn metrics(fonts: &FontManager, st: &Style) -> (f64, f64) {
     let info = fonts.info(st.face);
     let upem = f64::from(info.units_per_em.max(1));
@@ -393,6 +393,18 @@ fn metrics(fonts: &FontManager, st: &Style) -> (f64, f64) {
         (f64::from(info.win_ascent), f64::from(info.win_descent))
     };
     (asc / upem * st.size, (desc / upem * st.size).max(0.0))
+}
+
+/// Height above and below the baseline of a line of `st` text in single spacing, together
+/// 1.2 × the size in every font, shared in the proportion of its [`metrics`].
+///
+/// Measured on the reference app's own pages (layout round 18): 181 boxes in 26 fonts, 50 to
+/// 300 % and exact spacing, mixed sizes and fonts, reduced spacing; all but four (Gabriola,
+/// Cambria Math) within 0.13 pt.
+fn single_line(fonts: &FontManager, st: &Style) -> (f64, f64) {
+    let (asc, desc) = metrics(fonts, st);
+    let k = st.size * 1.2 / (asc + desc).max(1e-6);
+    (asc * k, desc * k)
 }
 
 fn measure(fonts: &mut FontManager, st: &Style, text: &str) -> f64 {
@@ -1000,17 +1012,6 @@ fn layout_paragraph(
         Some(Spacing::Points(_)) => None,
         None => Some((1.0 - ln_reduction).max(0.1)),
     };
-    let first_size = spans
-        .first()
-        .map(|s| s.1.size)
-        .or(end_style.as_ref().map(|s| s.size))
-        .unwrap_or(18.0);
-    let space_before = if first {
-        0.0
-    } else {
-        spacing(ppr.spc_bef, first_size)
-    };
-    let space_after = spacing(ppr.spc_aft, first_size);
 
     let mut lines: Vec<Line> = Vec::new();
     let stops = TabStops::of(ppr);
@@ -1033,26 +1034,48 @@ fn layout_paragraph(
             let (start, avail) = new_line_avail(n);
             let mut asc: f64 = 0.0;
             let mut desc: f64 = 0.0;
+            // Single spacing of the text; an equation takes the height it needs.
+            let mut natural: f64 = 0.0;
+            let mut size: f64 = 0.0;
             for p in &pieces {
                 let (a, d) = match &p.math {
                     Some(g) => (f64::from(g.asc), f64::from(g.desc)),
-                    None => metrics(fonts, &p.style),
+                    None => single_line(fonts, &p.style),
                 };
                 asc = asc.max(a);
                 desc = desc.max(d);
+                natural = natural.max(a + d);
+                size = size.max(p.style.size);
             }
             if pieces.is_empty() || pieces.iter().all(|p| p.text.is_empty()) {
                 if let Some(es) = &end_style {
-                    let (a, d) = metrics(fonts, es);
+                    let (a, d) = single_line(fonts, es);
                     asc = asc.max(a);
                     desc = desc.max(d);
+                    natural = natural.max(a + d);
+                    size = size.max(es.size);
                 }
             }
-            let natural = asc + desc;
+            let equation = pieces.iter().any(|p| p.math.is_some());
+            if equation {
+                natural = asc + desc;
+            }
             let height = match (pct, ppr.ln_spc) {
                 (Some(p), _) => natural * p,
                 (None, Some(Spacing::Points(v))) => f64::from(v) / 100.0,
                 _ => natural,
+            };
+            // Fonts of one size share the line; closer lines lose their top, down to a
+            // baseline at three quarters of the height, where wider lines have it, too.
+            let single = natural * asc / (asc + desc).max(1e-6);
+            let baseline = if equation {
+                height - desc
+            } else if (height - natural).abs() < 1e-6 {
+                single
+            } else if height < natural {
+                (single - (natural - height)).max(0.75 * height)
+            } else {
+                0.75 * height
             };
             // A tab at the end of the line hangs over its edge.
             if let Some((p, before)) = pieces.split_last_mut().filter(|(p, _)| p.text == "\t") {
@@ -1064,7 +1087,7 @@ fn layout_paragraph(
             lines.push(Line {
                 pieces,
                 width,
-                descent: desc,
+                descent: height - baseline,
                 height,
                 indent: start,
                 bullet: None,
@@ -1072,6 +1095,7 @@ fn layout_paragraph(
                 align: String::new(),
                 avail,
                 space_before: 0.0,
+                size,
                 forced,
             });
         };
@@ -1123,8 +1147,11 @@ fn layout_paragraph(
     }
     if let Some(l) = lines.first_mut() {
         l.bullet = bullet;
-        l.space_before = space_before;
+        if !first {
+            l.space_before = spacing(ppr.spc_bef, l.size);
+        }
     }
+    let space_after = spacing(ppr.spc_aft, lines.last().map_or(18.0, |l| l.size));
     // §21.1.10.59: justified text leaves the last line and lines ended by a break as they
     // are; distributed text stretches every line.
     let count = lines.len();
@@ -1601,7 +1628,10 @@ pub(crate) fn draw_text_fx(
     for pl in &a.lines {
         let line = &a.layout[pl.para].lines[pl.line];
         if let Some(bu) = &line.bullet {
-            emit(fonts, bu, pl.x0 + line.bullet_x, pl.baseline, out, &mut fx);
+            // The bullet keeps its distance to centred and right-aligned text (measured).
+            let shift = pl.x_start - pl.x0 - line.indent;
+            let x = pl.x0 + line.bullet_x + shift;
+            emit(fonts, bu, x, pl.baseline, out, &mut fx);
         }
         // Highlights lie under all glyphs of the line: a letter may reach over its neighbour's.
         let mut x = pl.x_start;
@@ -2061,8 +2091,8 @@ fn line_cmd(x1: f64, y: f64, x2: f64, width: f64, color: Rgba) -> Command {
 #[cfg(test)]
 mod tests {
     use super::{
-        auto_number, measure, push_piece, symbol_bullet, text_geometry, CaretLine, Piece, Style,
-        TextEnv, TextGeometry, WordCursor, GEOMETRY_MEASURES, LONG_WORD_CHARS,
+        auto_number, measure, prefix_advances, push_piece, symbol_bullet, text_geometry, CaretLine,
+        Piece, Style, TextEnv, TextGeometry, WordCursor, GEOMETRY_MEASURES, LONG_WORD_CHARS,
     };
     use crate::inherit::TextStyleStack;
     use bo_model::slide::{
@@ -2176,6 +2206,77 @@ mod tests {
         assert!(tight < loose - 1.0, "{tight} {loose}");
         let cum = prefix_advances(&mut fm, &st, "AVAVAV");
         assert!((cum[6] - tight).abs() < 1e-6);
+    }
+
+    /// Baselines of `n` lines of 20 pt text at `spacing`, from the top of the text.
+    fn baselines(spacing: Option<bo_model::slide::Spacing>, sizes: &[i32]) -> Vec<(f64, f64)> {
+        let (mut fm, _) = fonts_and_style();
+        let run = |sz: &i32| TextRun::Run {
+            text: "Hx".into(),
+            props: RunProps {
+                sz: Some(*sz),
+                latin: Some(TextFont {
+                    typeface: "Calibri".into(),
+                    attrs: Attrs::default(),
+                }),
+                ..RunProps::default()
+            },
+        };
+        let line = Paragraph {
+            props: Some(ParaProps {
+                ln_spc: spacing,
+                ..ParaProps::default()
+            }),
+            runs: sizes.iter().map(run).collect(),
+            end_props: None,
+        };
+        let body = TextBody {
+            body_pr: BodyProps {
+                t_ins: Some(0),
+                ..BodyProps::default()
+            },
+            list_style: None,
+            paragraphs: vec![line.clone(), line],
+        };
+        let env = TextEnv {
+            theme: None,
+            colors: bo_drawingml::color::ColorContext::default(),
+            slide_number: 1,
+            part: "",
+            rels: &[],
+            followed: &[],
+        };
+        let rect = [0.0, 0.0, 300.0, 200.0];
+        let stack = TextStyleStack::default();
+        text_geometry(&body, &body.body_pr, &stack, rect, &env, &mut fm)
+            .lines
+            .iter()
+            .map(|l| (l.baseline, l.height))
+            .collect()
+    }
+
+    /// §21.1.2.2.5 lnSpc: single spacing is 1.2 × the size whatever the font; the baseline
+    /// of closer and wider lines is measured (layout round 18).
+    #[test]
+    fn a_line_is_one_fifth_higher_than_its_text() {
+        use bo_model::slide::Spacing::{Percent, Points};
+        for (spacing, height) in [
+            (None, 24.0),
+            (Some(Percent(90_000)), 21.6),
+            (Some(Percent(150_000)), 36.0),
+            (Some(Points(3000)), 30.0),
+        ] {
+            let l = baselines(spacing, &[2000]);
+            assert!((l[0].1 - height).abs() < 1e-6, "{l:?}");
+            assert!((l[1].0 - l[0].0 - height).abs() < 1e-6, "{l:?}");
+        }
+        let at = |s| baselines(s, &[2000])[0].0;
+        let single = at(None);
+        assert!((at(Some(Percent(90_000))) - (single - 2.4)).abs() < 1e-6);
+        assert!((at(Some(Percent(50_000))) - 9.0).abs() < 1e-6);
+        assert!((at(Some(Percent(150_000))) - 27.0).abs() < 1e-6);
+        // The largest text of a line gives its height.
+        assert!((baselines(None, &[1200, 3000])[0].1 - 36.0).abs() < 1e-6);
     }
 
     /// One text box holding a run of megabytes without a break opportunity (hostile

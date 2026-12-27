@@ -973,8 +973,8 @@ fn label_pieces(
     styles: &[RunStyle],
     fonts: &mut FontManager,
 ) -> Vec<Piece> {
-    let own = [0..if rtl { label.len() } else { 0 }];
-    let Some(levels) = bidi_levels(label, rtl, &own) else {
+    let own = 0..if rtl { label.len() } else { 0 };
+    let Some(levels) = bidi_levels(label, rtl, std::slice::from_ref(&own)) else {
         return text_pieces(label, &[], style, styles, fonts, true);
     };
     let mut out = Vec::new();

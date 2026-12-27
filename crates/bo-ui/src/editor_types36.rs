@@ -221,8 +221,9 @@ impl EditorWindow {
 mod tests {
     use super::{parse_types, types_text};
     use crate::editor_form8::Val;
-    use crate::editor_tests::{window, Fixed};
+    use crate::editor_tests::{window, Fixed, Rec};
     use crate::reader_window::panels8::Opening36;
+    use crate::Input;
 
     #[test]
     fn a_program_is_never_one_to_open() {
@@ -235,7 +236,11 @@ mod tests {
     #[test]
     fn types_are_added_changed_and_removed() {
         let mut w = window(1);
-        w.run("att36.types", &Fixed);
+        w.run("panel.attachments", &Fixed);
+        w.paint(&mut Rec::default());
+        let (x, y) = w.r.panel_tool_point36("att36.types").expect("tool");
+        let (count, shift) = (1, false);
+        w.handle(Input::Press { x, y, count, shift }, &Fixed);
         for e in ["txt", "*.EXE"] {
             let f = &mut w.form8.last_mut().expect("dialog").0;
             f.set("ext", Val::Text(e.into()));

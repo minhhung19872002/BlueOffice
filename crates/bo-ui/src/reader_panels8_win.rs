@@ -1920,7 +1920,7 @@ impl ReaderWindow {
                 self.requests.push(ReaderRequest::Command("cm.file".into()));
             }
             "att.add" => self.command("comment.file", m),
-            "att.describe" | "att.delete" => {
+            "att.describe" | "att.delete" | "att36.types" => {
                 self.requests.push(ReaderRequest::Command(id.to_owned()));
             }
             // Open the selected comment's text (the sixth tool of the reference's row).

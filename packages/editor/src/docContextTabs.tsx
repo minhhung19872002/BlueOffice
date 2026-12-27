@@ -380,6 +380,7 @@ export function tableLayoutTab(c: DocRibbonContext): RibbonTab {
       },
       {
         id: 'tableDraw',
+        collapseBelow: 900,
         collapseFirst: true,
         label: t('docRibbon.table.draw'),
         smallColumns: true,
@@ -415,6 +416,7 @@ export function tableLayoutTab(c: DocRibbonContext): RibbonTab {
       },
       {
         id: 'merge',
+        collapseBelow: 900,
         collapseFirst: true,
         label: t('ribbon.groups.merge'),
         smallColumns: true,
@@ -427,6 +429,7 @@ export function tableLayoutTab(c: DocRibbonContext): RibbonTab {
       },
       {
         id: 'cellSize',
+        collapseBelow: 900,
         collapseFirst: true,
         label: t('docRibbon.table.cellSize'),
         launcher: {
@@ -1011,6 +1014,7 @@ export function mailingsTab(c: DocRibbonContext, tools: DocMailTools): RibbonTab
   const groups: RibbonGroup[] = [
     {
       id: 'mergeCreate',
+      collapseBelow: 900,
       compactNamed: true,
       label: t('ribbon.groups.mergeCreate'),
       items: [
@@ -1077,6 +1081,7 @@ export function mailingsTab(c: DocRibbonContext, tools: DocMailTools): RibbonTab
     },
     {
       id: 'mergePreview',
+      collapseBelow: 900,
       keepLarge: true,
       label: t(mail('preview')),
       smallColumns: true,

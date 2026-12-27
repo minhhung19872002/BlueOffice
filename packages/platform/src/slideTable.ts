@@ -116,7 +116,15 @@ export type SlideTableCommand =
   | { cmd: 'tableCellSize' | 'tableSize'; height?: number; width?: number }
   | { cmd: 'tableDistribute'; rows: boolean }
   /** The line after column (row) `index`. */
-  | { cmd: 'tableMoveLine'; id: number; column: boolean; index: number; by: number }
+  /** `outer`: the left or upper border (`index` 0); the opposite one stays. */
+  | {
+      cmd: 'tableMoveLine';
+      id: number;
+      column: boolean;
+      index: number;
+      by: number;
+      outer?: boolean;
+    }
   | { cmd: 'tableFitColumn'; id: number; index: number }
   | { cmd: 'tableSplitCells'; rows: number; cols: number }
   | { cmd: 'tableEraseLine'; id: number; column: boolean; index: number; at: number }

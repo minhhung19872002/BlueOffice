@@ -4101,6 +4101,8 @@ fn ctrl_takes_cells_out_of_the_selection() {
     let mut w = window();
     mark(&mut w, (1, 0), (4, 2), false);
     mark(&mut w, (2, 1), (2, 1), true);
+    // As measured on the reference: the part above comes last and has the active cell.
+    assert_eq!(w.view().active(), (1, 0));
     let mut left = w.view().all_ranges();
     left.sort_unstable();
     assert_eq!(
@@ -4119,6 +4121,11 @@ fn ctrl_takes_cells_out_of_the_selection() {
     let (r, c) = w.view().active();
     let holds = |b: &(u32, u32, u32, u32)| (b.0..=b.2).contains(&r) && (b.1..=b.3).contains(&c);
     assert!(left.iter().any(holds));
+    // Without the first cell: the part right of it.
+    mark(&mut w, (6, 0), (8, 2), false);
+    mark(&mut w, (6, 0), (6, 0), true);
+    assert_eq!(w.view().all_ranges(), [(6, 1, 6, 2), (7, 0, 8, 2)]);
+    assert_eq!(w.view().active(), (6, 1));
     // The last cell stays.
     mark(&mut w, (6, 1), (6, 1), false);
     mark(&mut w, (6, 1), (6, 1), true);
@@ -4178,4 +4185,9 @@ fn columns_of_all_ranges_get_the_same_width() {
     let fit = widths(&w);
     assert!(fit[0] < now[0] && fit[2] < now[2], "{fit:?}");
     assert!(same(fit[1], last[1]), "{fit:?}");
+    // Only the selected cells count, not a long text below them.
+    put(&mut w, &[(1, 0, "a very long text in the second row")]);
+    mark(&mut w, (0, 0), (0, 0), false);
+    assert!(w.action("cells.autofitCol", &Fixed));
+    assert!(same(widths(&w)[0], fit[0]), "{:?}", widths(&w));
 }

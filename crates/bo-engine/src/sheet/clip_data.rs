@@ -364,6 +364,9 @@ impl SheetEngine {
             .filter(|t| t.contains('!'))
             .collect();
         texts.extend(book.defined_names.iter().map(|n| n.formula.clone()));
+        // Charts read a linked workbook by its kept cells (§18.14.10): the reference does not
+        // find the workbook of a chart when its sheet has none.
+        texts.extend(objects.iter().flat_map(Copied::refs).cloned());
         let mut links = Books(wb).linked(&texts, &ws.name);
         links[0].target = target_of(name);
         // Cut cells go on reading the cells that stay.

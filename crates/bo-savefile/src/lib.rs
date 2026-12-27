@@ -5,11 +5,10 @@
 //! the old file as it was. The file keeps its permissions and attributes. Where the folder or
 //! the file system does not allow that (no right to create files, some network shares), the
 //! file is written in place and [`Written::InPlace`] says so.
-use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
 
 #[cfg(windows)]
 mod win32;
@@ -103,7 +102,9 @@ fn write_with(
         return Ok(Written::Whole);
     }
     // Another program holds the file open, or the file system cannot replace files. The
-    // complete temporary file stays until the document is written.
+    // complete temporary file stays until the document is written, under a name that tells
+    // what it is: should the program end half way, it is next to the damaged document.
+    let temp = show(&temp, &target);
     match write_in_place(&target, put, len) {
         Ok(()) => {
             let _ = fs::remove_file(&temp);
@@ -173,14 +174,22 @@ fn is_unsupported(e: &io::Error) -> bool {
     e.kind() == io::ErrorKind::Unsupported || e.raw_os_error().is_some_and(|c| codes.contains(&c))
 }
 
+/// A temporary file nobody has written to for so long was left by a program that ended.
+const LEFT: Duration = Duration::from_secs(600);
+
 fn create_beside(path: &Path) -> io::Result<(PathBuf, File)> {
-    static NEXT: AtomicU32 = AtomicU32::new(0);
-    // The name does not depend on the document's, which may already be as long as allowed.
+    // Short, as the document's name may already be as long as allowed, but the same for every
+    // save of a document: what a crash left there is found and used again.
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let hash = (name.to_lowercase().bytes()).fold(0x811c_9dc5_u32, |h, b| {
+        (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
+    });
     let mut last = io::Error::from(io::ErrorKind::AlreadyExists);
-    for _ in 0..16 {
-        let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let name = OsString::from(format!("~bo{:x}-{n:x}.tmp", std::process::id()));
-        let temp = path.with_file_name(name);
+    for n in 0..16 {
+        let temp = path.with_file_name(format!("~bo{hash:08x}-{n:x}.tmp"));
+        if is_left(&temp) {
+            let _ = fs::remove_file(&temp);
+        }
         match OpenOptions::new().write(true).create_new(true).open(&temp) {
             Ok(f) => return Ok((temp, f)),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => last = e,
@@ -188,6 +197,41 @@ fn create_beside(path: &Path) -> io::Result<(PathBuf, File)> {
         }
     }
     Err(last)
+}
+
+/// Removes from `dir` the temporary files of programs that ended while saving there.
+pub fn clean(dir: &Path) {
+    for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = e.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with("~bo") && name.ends_with(".tmp") && is_left(&e.path()) {
+            let _ = fs::remove_file(e.path());
+        }
+    }
+}
+
+fn is_left(temp: &Path) -> bool {
+    let age = fs::symlink_metadata(temp)
+        .ok()
+        .filter(fs::Metadata::is_file)
+        .and_then(|m| m.modified().ok()?.elapsed().ok());
+    age.is_some_and(|a| a > LEFT)
+}
+
+/// Gives `temp` a name next to that of `path` that people find and can open; `temp` where that
+/// is not possible.
+fn show(temp: &Path, path: &Path) -> PathBuf {
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    let ext = path
+        .extension()
+        .map_or_else(String::new, |e| format!(".{}", e.to_string_lossy()));
+    for n in 1..100 {
+        let shown = path.with_file_name(format!("{stem} (saved copy {n}){ext}"));
+        if !shown.exists() && fs::rename(temp, &shown).is_ok() {
+            return shown;
+        }
+    }
+    temp.to_owned()
 }
 
 /// `new` takes the place of `old` (which may not exist yet).
@@ -271,6 +315,78 @@ mod tests {
         assert!(write_from(&p, 9, &mut |f| f.write_all(b"new")).is_err());
         assert_eq!(fs::read(&p).expect("read"), b"old");
         assert_eq!(files(&d), ["a.docx"]);
+    }
+
+    #[test]
+    fn what_a_crash_left_is_used_again() {
+        let d = dir("left");
+        let p = d.join("a.docx");
+        let (temp, f) = create_beside(&p).expect("first");
+        // Of a save that is still running: another name.
+        let (other, _) = create_beside(&p).expect("second");
+        assert_ne!(temp, other);
+        let old = std::time::SystemTime::now() - LEFT - Duration::from_secs(1);
+        f.set_modified(old).expect("old");
+        drop(f);
+        let (again, f) = create_beside(&p).expect("again");
+        assert_eq!(again, temp);
+        f.set_modified(old).expect("old");
+        drop(f);
+        fs::write(&p, b"old").expect("document");
+        clean(&d);
+        assert!(p.exists() && other.exists() && !temp.exists());
+    }
+
+    #[test]
+    fn a_save_that_breaks_off_in_place_leaves_the_whole_content_beside_it() {
+        let d = dir("beside");
+        let p = d.join("a.docx");
+        fs::write(&p, b"a longer old document").expect("old");
+        let mut turn = 0;
+        // The disk goes away the second time: while the document itself is written.
+        let mut put = |f: &mut dyn io::Write| {
+            turn += 1;
+            f.write_all(b"n")?;
+            if turn == 2 {
+                return Err(io::ErrorKind::Other.into());
+            }
+            f.write_all(b"ew")
+        };
+        let e = write_with(&p, &mut put, 3, refused).expect_err("broken off");
+        assert!(e.to_string().contains("a (saved copy 1).docx"), "{e}");
+        assert_eq!(files(&d), ["a (saved copy 1).docx", "a.docx"]);
+        let copy = fs::read(d.join("a (saved copy 1).docx")).expect("copy");
+        assert_eq!(copy, b"new");
+    }
+
+    /// A full disk, as the file system reports it: nothing of the document is touched.
+    #[test]
+    fn a_full_disk_or_a_folder_that_went_away_leaves_the_document() {
+        for kind in [
+            io::ErrorKind::StorageFull,
+            io::ErrorKind::QuotaExceeded,
+            io::ErrorKind::NetworkUnreachable,
+            io::ErrorKind::NotConnected,
+        ] {
+            let d = dir("full");
+            let p = d.join("a.docx");
+            fs::write(&p, b"old").expect("old");
+            let mut room = 5;
+            let mut put = |f: &mut dyn io::Write| {
+                for b in b"new content" {
+                    if room == 0 {
+                        return Err(kind.into());
+                    }
+                    room -= 1;
+                    f.write_all(&[*b])?;
+                }
+                Ok(())
+            };
+            let e = write_from(&p, 11, &mut put).expect_err("no room");
+            assert_eq!(e.kind(), kind);
+            assert_eq!(fs::read(&p).expect("read"), b"old");
+            assert_eq!(files(&d), ["a.docx"]);
+        }
     }
 
     #[test]

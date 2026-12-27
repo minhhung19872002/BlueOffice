@@ -283,6 +283,29 @@ fn entry_fields_are_repaired_in_every_story() {
     }
 }
 
+/// Saving a signed file (ECMA-376 Part 2, §12) without an edit keeps every byte of its parts, so
+/// the signature stays valid; an edited one is repaired.
+#[test]
+fn a_signed_file_is_repaired_only_when_edited() {
+    let story = r#"<w:p><w:r><w:t>before</w:t></w:r><w:fldSimple w:instr=" XE &quot;x&quot; "/><w:r><w:t>after</w:t></w:r></w:p>"#;
+    let mut p = Package::read(&package_of_stories(story), &Limits::default()).unwrap();
+    p.add_part(
+        "/_xmlsignatures/sig1.xml",
+        "application/vnd.openxmlformats-package.digital-signature-xmlsignature+xml",
+        b"<Signature/>".to_vec(),
+    )
+    .unwrap();
+    let signed = p.write().unwrap();
+    let mut doc = read_docx(&signed).unwrap();
+    let kept = write_docx(&doc).unwrap();
+    let main = "/word/document.xml";
+    assert_eq!(part(&kept, main), part(&signed, main));
+    let new = vec![Run::text("new", RunProps::default())];
+    let new = Block::Paragraph(Paragraph::new(ParaProps::default(), new));
+    doc.sections[0].blocks.push(new);
+    assert!(!part(&write_docx(&doc).unwrap(), main).contains("fldSimple"));
+}
+
 /// §17.15.1.78 CT_Settings is a sequence: a setting added to a file goes before `w:compat`.
 #[test]
 fn form_shading_is_added_before_compat() {

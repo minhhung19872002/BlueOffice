@@ -1792,8 +1792,16 @@ impl EditorWindow {
 
     /// Changing the protection takes the permissions password: ask for it first.
     fn ask_owner35(&mut self, cmd: &str) -> bool {
-        let needs = matches!(cmd, "prot.password" | "prot.removeSecurity")
-            && self.view().is_some_and(|v| v.doc().owner_needed());
+        let needs = matches!(
+            cmd,
+            "prot.password" | "prot.removeSecurity" | "prot.certProtect"
+        ) && self.view().is_some_and(|v| v.doc().owner_needed());
+        if needs && self.view().is_some_and(|v| v.doc().for_certificates()) {
+            // No password opens what the certificate does not.
+            let s = self.t("pdfCert36.fixed");
+            self.set_status(&s);
+            return true;
+        }
         if needs {
             let title = self.t("pdfRights35.title");
             let label = self.t("pdfRights35.owner");
@@ -1804,6 +1812,9 @@ impl EditorWindow {
 
     /// A file needs a password to open: ask for it.
     pub fn password_needed(&mut self, path: &std::path::Path) {
+        if self.r.certified36(path) {
+            return;
+        }
         let name = path
             .file_name()
             .map_or_else(String::new, |n| n.to_string_lossy().into_owned());

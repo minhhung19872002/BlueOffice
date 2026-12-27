@@ -64,7 +64,7 @@ impl Default for Permissions {
 }
 
 impl Permissions {
-    fn flags(self) -> lopdf::Permissions {
+    pub(crate) fn flags(self) -> lopdf::Permissions {
         use lopdf::Permissions as P;
         let mut p = P::COPYABLE_FOR_ACCESSIBILITY;
         if self.print {
@@ -1133,7 +1133,7 @@ pub(crate) fn write_document(
     let mut out = Vec::new();
     let mut dict = None;
     if let Some(state) = encrypt {
-        doc.encrypt(&state).map_err(|e| format!("encrypt: {e}"))?;
+        crate::pubkey36::encrypt(&mut doc, &state)?;
         dict = doc
             .trailer
             .get(b"Encrypt")

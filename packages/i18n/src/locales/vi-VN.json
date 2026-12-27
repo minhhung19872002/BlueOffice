@@ -22820,9 +22820,30 @@
   "pdfSource36": {
     "gone": "Không đọc được tệp này nữa: ổ đĩa đã ngắt hoặc chương trình khác đã đổi tệp. Hãy mở lại tệp."
   },
+  "pdfCert36": {
+    "title": "Bảo vệ bằng chứng thư",
+    "recipients": "Người nhận",
+    "mine": "Từ ID của tôi...",
+    "file": "Từ tệp...",
+    "permissions": "Quyền của người nhận đang chọn",
+    "full": "Mọi quyền, kể cả đổi cách bảo vệ",
+    "nobody": "Chưa ai mở được tệp: hãy thêm một chứng thư.",
+    "left": "Đã bỏ qua chứng thư hết hạn, không dùng để mã hoá hoặc đã có trong danh sách.",
+    "noMore": "Không còn ID số nào khác dùng được để mã hoá.",
+    "notMine": "Chứng thư của bạn không có trong danh sách người nhận. Sau khi lưu và đóng, chính bạn cũng không mở được tệp này.",
+    "goOn": "Tiếp tục",
+    "certificates": "Chứng thư",
+    "openTitle": "Mở tệp được bảo vệ",
+    "locked": "“{{name}}” được bảo vệ cho người giữ chứng thư.",
+    "with": "ID số",
+    "noId": "Không ID số nào của bạn mở được tệp này. Nếu tệp được gửi cho bạn, hãy thêm ID của mình ở Bảo vệ › ID số.",
+    "broken": "Phần bảo vệ của tệp này bị hỏng.",
+    "fixed": "Chứng thư dùng để mở tệp này không cho phép đổi cách bảo vệ.",
+    "method": "Bảo mật bằng chứng thư"
+  },
   "pdfSound36": {
     "title": "Lần lưu cuối bị hỏng",
-    "damaged": "Lần lưu cuối trong “{name}” bị hỏng nên không đọc được những thay đổi mới nhất.",
+    "damaged": "Lần lưu cuối trong “{{name}}” bị hỏng nên không đọc được những thay đổi mới nhất.",
     "earlier": "Trong tệp vẫn còn một trạng thái trước đó mở được. Tệp gốc được giữ nguyên; khi lưu sẽ hỏi tên tệp.",
     "open": "Mở trạng thái trước",
     "notSaved": "Chưa lưu được tài liệu",

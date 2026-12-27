@@ -97,6 +97,7 @@ mod prefetch28_tests;
 mod preflight20;
 #[cfg(test)]
 mod preflight20_tests;
+mod pubkey36;
 mod repair;
 mod sanitize;
 mod security10;
@@ -183,6 +184,7 @@ pub use pagetags20::{PageTags, TagItem, BLOCK_TAGS};
 pub use paragraph::{text_blocks, Align, BlockEdit, BlockState, RunStyle, StyleChange, TextBlock};
 pub use paragraph_push::PushMode;
 pub use place33::PagePlace;
+pub use pubkey36::{certificate_password, certificate_secret, Secret};
 pub use sanitize::{ButtonAction, HiddenCounts, HiddenData};
 pub use security10::SecurityInfo;
 pub use shapes11::ShapeStyle;

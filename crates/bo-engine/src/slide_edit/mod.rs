@@ -6664,9 +6664,7 @@ impl Engine {
                         .as_ref()
                         .map(|g| rich::selection_shapes(g, &b, t.start, t.end))
                         .unwrap_or_default();
-                    let lines = g
-                        .map(|g| rich::text_lines(&g, &body))
-                        .unwrap_or_default();
+                    let lines = g.map(|g| rich::text_lines(&g, &body)).unwrap_or_default();
                     let (start, end) = rich::to_utf16(&body, t);
                     text_edit = Some(rich::TextEditOut {
                         id: t.id,

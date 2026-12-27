@@ -4,7 +4,7 @@ use crate::inherit::{
     chain, clr_map_of, effective_body, effective_props, show_master_shapes, theme_of, Level,
     TextStyleStack,
 };
-use crate::text_layout::{draw_text, draw_text_fx, turned_body, TextEnv, Turn};
+use crate::text_layout::{draw_text, draw_text_fx, text_turn, turn_matrix, turned_body, TextEnv};
 use crate::{PptxError, Result};
 use bo_drawingml::color::{resolve, ColorContext};
 use bo_drawingml::geom::{evaluate_pt, rect_geometry, Evaluated, FillMode, Seg};
@@ -98,10 +98,11 @@ impl Aff {
         ])
     }
     /// For what is drawn in the reading frame of turned text.
-    fn then_turn(self, turn: Turn, size: (f64, f64)) -> Aff {
-        match turn {
-            Turn::None => self,
-            _ => self.then(Aff(turn.matrix(size))),
+    fn then_turn(self, turn: f64, size: (f64, f64)) -> Aff {
+        if turn == 0.0 {
+            self
+        } else {
+            self.then(Aff(turn_matrix(turn, size)))
         }
     }
     fn apply(self, x: f64, y: f64) -> (f64, f64) {
@@ -1990,7 +1991,7 @@ fn draw_shape_text(
 ) {
     let bp = effective_body(ch);
     // §21.1.2.1.1 bodyPr@vert: laid out in the box turned with the text.
-    let turn = Turn::of(bp.vert.as_deref());
+    let turn = text_turn(&bp);
     let (rect, bp) = turned_body(&bp, geom.text_rect, (w, h));
     let aff = aff.then_turn(turn, (w, h));
     let stack = TextStyleStack::new(cx.pres, cx.level, ch);
@@ -2010,7 +2011,7 @@ fn draw_shape_text(
         part: cx.part,
         rels: cx.rels,
         followed: &cx.opts.followed,
-        upright: false,
+        stacked: false,
         whole: warp.is_some() || solid.is_some(),
     };
     let mut cmds = Vec::new();
@@ -2065,7 +2066,7 @@ fn draw_shape_text(
             (f64::midpoint(x0, x1), f64::midpoint(y0, y1))
         });
         let side = d.extrusion_color.as_ref().map(|c| cx.color(c, None));
-        cmds = text3d::draw(d, turn.matrix((w, h)), middle, side, fonts, cmds);
+        cmds = text3d::draw(d, turn_matrix(turn, (w, h)), middle, side, fonts, cmds);
     }
     if whole {
         if let Some(r) = text3d::reflection(tb) {
@@ -2109,7 +2110,7 @@ pub fn shape_text_geometry(
         part: "",
         rels: &[],
         followed: &[],
-        upright: false,
+        stacked: false,
         whole: false,
     };
     Some(crate::text_layout::text_geometry(
@@ -2373,7 +2374,7 @@ fn draw_chart_frame(
         part: cx.part,
         rels: cx.rels,
         followed: &cx.opts.followed,
-        upright: false,
+        stacked: false,
         whole: false,
     };
     let stack = TextStyleStack::default();
@@ -2614,7 +2615,7 @@ pub fn notes_text(
         part: &notes.info.part_name,
         rels: &notes.info.rels,
         followed: &[],
-        upright: false,
+        stacked: false,
         whole: false,
     };
     let rect = [0.0, 0.0, width.max(1.0), 1.0e7];

@@ -67,3 +67,23 @@ diễn giải. Mã: `crates/bo-odf`.
 - `.odp`: chỉ khung chữ và ghi chú; BlueSlide không mở `.odp` (2.11, Khoảng trống #11).
 - Không có mã hoá ODF (manifest encryption), chữ ký ODF; reader không kiểm `..` trong tên entry như `bo-opc`
   (grep `crates/bo-odf/src`).
+
+## `.odp` và PowerPoint (đo hộp đen, 2026-12-28)
+
+PowerPoint đọc `.odp` của chính nó theo vài quy ước không có trong ODF; `odp_write.rs`, `odp_connector.rs` và
+`bo-engine/src/odp_pages.rs` ghi theo các quy ước này:
+
+- **Bố cục:** ODF không có layout. Trang master tên `Master1-<chủ đề>` rồi `Master1-Layout1-title-Title-Slide`, … (dấu cách →
+  `-`) được đọc thành một master với các layout; tên khác thì mỗi trang thành một master có đủ 11 layout.
+- **Hình của master** lặp lại trên trang layout ở lớp `draw:layer="Master1-bg"`; thiếu lớp này thì hình bị nhân đôi.
+- **Nền riêng của slide** chỉ được giữ khi `presentation:background-visible="false"` (§20.232).
+- **Chuyển cảnh:** `random`, `dissolve`, sọc ngẫu nhiên và bàn cờ chỉ được đọc qua `presentation:transition-style` (§20.243).
+- **Đường nối:** `draw:connector` giữ hình qua điểm dính 0–3 (trên, phải, dưới, trái; §19.192).
+
+Giới hạn của PowerPoint, không phải của tệp ta ghi:
+
+- Chuyển cảnh *blinds*, *strips*, *newsflash*: không cách ghi nào đã thử (15 giá trị `transition-style`, các kiểu SMIL) được đọc;
+  chính PowerPoint ghi chúng thành mờ dần. Ta ghi kiểu SMIL đúng, kèm `bo:transition`, nên BlueSlide mở lại đủ; PowerPoint
+  hiện không có chuyển cảnh.
+- Chỗ gập của đường nối gấp khúc đã dời (`adj1` ≠ 50 %) về lại giữa khi PowerPoint mở, kể cả với `draw:line-skew` hoặc `svg:d`;
+  tệp `.odp` của chính PowerPoint cũng mất. BlueSlide giữ qua `bo:adjust`.

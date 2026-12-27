@@ -10,7 +10,10 @@
 //! shapes and pictures (OfficeArt, [MS-ODRAW]; see `ppt_draw`).
 
 use crate::bytes::{i32_at, latin1, u16_at, u32_at, utf16};
-use crate::ppt_draw::{self, DrawCtx, ListText, PptPicture, PptShape};
+use crate::ppt_draw::{
+    self, DrawCtx, ListText, PptPicture, PptShape, TextLinks, RT_INTERACTIVE_INFO,
+    RT_TEXT_INTERACTIVE_INFO_ATOM,
+};
 use crate::{malformed, BinaryError, Cfb, Result};
 use std::collections::{HashMap, HashSet};
 
@@ -26,6 +29,7 @@ const RT_DOCUMENT: u16 = 0x03E8;
 const RT_DOCUMENT_ATOM: u16 = 0x03E9;
 const RT_ENVIRONMENT: u16 = 0x03F2;
 const RT_MAIN_MASTER: u16 = 0x03F8;
+const RT_EXTERNAL_OBJECT_LIST: u16 = 0x0409;
 const RT_PP_DRAWING_GROUP: u16 = 0x040B;
 const RT_STYLE_TEXT_PROP_ATOM: u16 = 0x0FA1;
 const RT_SLIDE: u16 = 0x03EE;
@@ -378,6 +382,13 @@ pub(crate) fn parse_ppt_with(
         }
     }
 
+    let ids: Vec<u32> = slide_lists[0].iter().map(|s| s.1).collect();
+    for (h, data) in children(doc_body) {
+        if h.typ == RT_EXTERNAL_OBJECT_LIST {
+            ctx.links.extend(ppt_draw::hyperlinks(data, &ids));
+        }
+    }
+
     // Notes by the slide id they belong to.
     let mut notes_by_slide: HashMap<u32, Vec<String>> = HashMap::new();
     for (persist_ref, _, _) in &slide_lists[2] {
@@ -472,6 +483,7 @@ fn slide_list(body: &[u8]) -> Vec<(u32, u32, Vec<PptText>)> {
 fn slide_list_texts(body: &[u8]) -> Vec<Vec<ListText<'_>>> {
     let mut out: Vec<Vec<ListText<'_>>> = Vec::new();
     let mut kind = TextKind::Other;
+    let mut links = TextLinks::default();
     for (h, data) in children(body) {
         match h.typ {
             RT_SLIDE_PERSIST_ATOM => out.push(Vec::new()),
@@ -483,12 +495,18 @@ fn slide_list_texts(body: &[u8]) -> Vec<Vec<ListText<'_>>> {
                         hdr: h,
                         chars: data,
                         style: None,
+                        links: Vec::new(),
                     });
                 }
             }
             RT_STYLE_TEXT_PROP_ATOM => {
                 if let Some(t) = out.last_mut().and_then(|l| l.last_mut()) {
                     t.style = Some(data);
+                }
+            }
+            RT_INTERACTIVE_INFO | RT_TEXT_INTERACTIVE_INFO_ATOM => {
+                if let Some(t) = out.last_mut().and_then(|l| l.last_mut()) {
+                    links.record(&h, data, &mut t.links);
                 }
             }
             _ => {}

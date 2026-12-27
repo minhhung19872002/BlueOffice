@@ -3036,6 +3036,17 @@ export type SlideCommand =
     }
   /** Chart Design gallery of the selected chart (answer in `chartGallery`). */
   | { cmd: 'chartGallery'; id?: number; width?: number; height?: number }
+  /** The equations of a box in the linear format and the templates of new ones (`equation`). */
+  | { cmd: 'equation'; id?: number }
+  /** A box with an equation typed as UnicodeMath or LaTeX. */
+  | {
+      cmd: 'insertEquation';
+      text: string;
+      latex?: boolean;
+      rect?: { x: number; y: number; w: number; h: number };
+    }
+  /** New content of equation `index` of a box; its size and colour stay. */
+  | { cmd: 'setEquation'; id?: number; index?: number; text: string; latex?: boolean }
   /** Cells of the embedded workbook the chart plots, or would plot over `range` (`chartSource`). */
   | { cmd: 'chartSource'; id?: number; range?: string; byRow?: boolean }
   /** Plot other cells; nothing given = read the present ones again (Refresh Data). */
@@ -3851,6 +3862,8 @@ export interface SlideEditResult {
   chartGallery?: import('./chartDesign').ChartGallery;
   /** SVG picture (`chartPreview`). */
   chartPreview?: string;
+  /** Answer of `equation`: `null` items are equations the linear format cannot hold. */
+  equation?: { id: number | null; items: (EquationInfo | null)[]; templates: EquationTemplate[] };
   /** Answer of `chartSource`. */
   chartSource?: {
     range: string | null;

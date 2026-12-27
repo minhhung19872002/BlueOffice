@@ -116,6 +116,6 @@ mod tests {
         assert_eq!(ix.find(&Value::Text("1".into()), false), None);
         assert_eq!(ix.find_all(&Value::Text("aBc".into())), [1, 5]);
         assert_eq!(ix.find_all(&Value::Number(1.0)), [0]);
-        assert!(ix.find_all(&Value::Number(7.0)).is_empty());
+        assert_eq!(ix.find_all(&Value::Number(7.0)), [] as [u32; 0]);
     }
 }

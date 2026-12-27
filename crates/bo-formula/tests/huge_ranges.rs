@@ -213,3 +213,30 @@ fn many_sums_of_the_whole_grid() {
     let took = started.elapsed().as_secs();
     assert!(took < 30, "{took} s");
 }
+
+/// Sums of the whole sheet in a circle count the cells of the circle as they are now, those of
+/// an array formula too, and cost little per round.
+#[test]
+fn sums_of_the_whole_grid_in_a_circle() {
+    let mut wb = Workbook::new();
+    let s = wb.add_sheet("S");
+    wb.set_iterative(Some(bo_formula::IterativeConfig {
+        max_iterations: 30,
+        max_change: 0.001,
+    }));
+    // The array does not depend on the circle; it only makes the sheet large.
+    wb.set_array_formula(s, 0, 9, "ROW(A1:A50000)*0", 50_000, 1)
+        .unwrap();
+    wb.set_value(s, 0, 0, Value::Number(8.0));
+    wb.set_formula(s, 0, 1, "SUM(1:1048576)/4").unwrap();
+    wb.set_array_formula(s, 0, 2, "B1/16", 3, 1).unwrap();
+    let started = std::time::Instant::now();
+    wb.recalculate();
+    let Value::Number(x) = wb.value(s, 0, 1) else {
+        panic!("a number");
+    };
+    // x = (8 + x + 3x/16) / 4
+    assert!((x - 8.0 / (4.0 - 1.0 - 3.0 / 16.0)).abs() < 0.01, "{x}");
+    let took = started.elapsed().as_secs();
+    assert!(took < 20, "{took} s");
+}

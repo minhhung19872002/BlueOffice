@@ -313,6 +313,11 @@ fn picture_bullets_follow_the_number_size() {
         assert!(near(y + h, line.baseline), "{y} {}", line.baseline);
         assert!(x + w < line.fragments[0].x + 0.1);
         assert_eq!(line.fragments.len(), 1);
+        // A picture higher than the text starts at the page's top, without a gap above it.
+        if drawn.1 > 12.0 {
+            let top = doc.sections[0].page.margin_top.to_pt();
+            assert!(near(y, top), "{y} {top}");
+        }
         // The font of the text it stands for does not count.
         if let Block::Paragraph(p) = &mut doc.sections[0].blocks[0] {
             p.props.line_spacing = None;

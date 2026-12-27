@@ -298,6 +298,13 @@ impl Extents {
         }
     }
 
+    /// A picture bullet `height` pt high: a line it makes higher has no external leading above
+    /// it (measured, layout round 18).
+    fn add_bullet_picture(&mut self, height: f32) {
+        self.ascent = self.ascent.max(height);
+        self.top = self.top.max(height);
+    }
+
     /// External leading above the highest ascent.
     fn gap(&self) -> f32 {
         (self.top - self.ascent).max(0.0)
@@ -341,6 +348,9 @@ fn row_height(
         if p.kind == Kind::Object && p.image.is_some() {
             obj = obj.max(p.obj_h);
             obj_depth = obj_depth.max(p.obj_d);
+            if styles[p.style].label {
+                ext.add_bullet_picture(p.obj_h);
+            }
         } else {
             ext.add_face(&styles[p.style], Some(p.face));
         }
@@ -2402,6 +2412,9 @@ fn layout_uncached(
                 if p.kind == Kind::Object && p.image.is_some() {
                     obj_ascent = obj_ascent.max(p.obj_h);
                     obj_descent = obj_descent.max(p.obj_d);
+                    if st.label {
+                        ext.add_bullet_picture(p.obj_h);
+                    }
                 } else {
                     ext.add_face(st, Some(p.face));
                 }

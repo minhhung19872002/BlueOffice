@@ -212,16 +212,9 @@ impl crate::Engine {
                 }
                 self.math_result(Vec::new())?
             }
-            // Commands that keep the caret in the equation.
-            Command::State
-            | Command::Equation
-            | Command::EquationTemplates
-            | Command::StyleList
-            | Command::FontList
-            | Command::HistoryLen
-            | Command::Spelling { .. }
-            | Command::Undo
-            | Command::Redo => return Ok(None),
+            Command::Undo | Command::Redo => return Ok(None),
+            // The host asks in the background, between two keys of the user.
+            c if only_reads(c) => return Ok(None),
             Command::Click {
                 page,
                 x,
@@ -667,6 +660,39 @@ impl crate::Engine {
             placeholders,
         });
     }
+}
+
+/// Commands that change neither the document nor the caret (`DOC_QUERY_COMMANDS` of
+/// `packages/platform`, as far as they are [`Command`]s): they keep the caret in the equation.
+fn only_reads(cmd: &Command) -> bool {
+    matches!(
+        cmd,
+        Command::State
+            | Command::Equation
+            | Command::EquationTemplates
+            | Command::StyleList
+            | Command::FontList
+            | Command::HistoryLen
+            | Command::Spelling { .. }
+            | Command::SpellAt { .. }
+            | Command::Outline
+            | Command::Inspect
+            | Command::TableRowHeight
+            | Command::TableLineAt { .. }
+            | Command::TableFrame { .. }
+            | Command::CheckAdminFormat
+            | Command::DocProperties
+            | Command::CrossReferenceTargets
+            | Command::Notes
+            | Command::Review
+            | Command::FieldPrompts { .. }
+            | Command::PageLayout
+            | Command::EncloseInfo
+            | Command::Design
+            | Command::FindResults { .. }
+            | Command::SignatureLines
+            | Command::Copy
+    )
 }
 
 /// The position under a point of an equation (coordinates from its origin): the smallest slot around

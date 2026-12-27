@@ -10,8 +10,8 @@ use crate::section::{hf_slot, HfVariant};
 use crate::Pos;
 use bo_model::index::body_paragraphs;
 use bo_model::{
-    Block, Cell, CellProps, Document, ParaProps, Paragraph, RevMark, RevisionInfo, RunProps,
-    Section, Table, TableWidth,
+    Block, Cell, CellProps, Document, ParaProps, Paragraph, RevMark, RevisionInfo, RunContent,
+    RunProps, Section, Table, TableWidth,
 };
 use serde::Serialize;
 
@@ -293,6 +293,21 @@ fn list_main(doc: &Document) -> Vec<RevisionItem> {
                     &run_detail(&c.old, props),
                 );
             }
+            // Those in the text of a shape stand where the shape does.
+            if let Some(b) = shape_text(item).filter(|b| blocks_have_revisions(b)) {
+                let d = Document {
+                    sections: vec![Section::new(b.clone())],
+                    ..Document::default()
+                };
+                for it in list_main(&d) {
+                    let info = RevisionInfo {
+                        id: it.id,
+                        author: it.author,
+                        date: it.date,
+                    };
+                    add(it.kind, &info, s, e, &it.text, &it.detail);
+                }
+            }
             off += l;
         }
         for (m, k, moved) in [
@@ -417,7 +432,7 @@ pub(crate) fn equation_pairs(doc: &Document) -> Vec<(i32, i32)> {
                         uses.push(m.info.id);
                     }
                     let math = |a: &Atom| {
-                        matches!(&a.1, bo_model::RunContent::Markup(r)
+                        matches!(&a.1, RunContent::Markup(r)
                             if bo_model::index::is_math_xml(&r.xml))
                     };
                     for w in atoms.windows(2) {
@@ -567,6 +582,14 @@ fn walk_structure(
     }
 }
 
+/// The text of the shape `c` is (§20.4.2.38 txbxContent).
+fn shape_text(c: &RunContent) -> Option<&Vec<Block>> {
+    match c {
+        RunContent::Image(i) => i.shape.as_ref()?.text.as_ref(),
+        _ => None,
+    }
+}
+
 /// Cheap pre-check for [`list`]: any revision mark on a paragraph or run of `blocks`.
 fn blocks_have_revisions(blocks: &[Block]) -> bool {
     blocks.iter().any(|b| match b {
@@ -575,7 +598,13 @@ fn blocks_have_revisions(blocks: &[Block]) -> bool {
                 || p.props.mark_ins.is_some()
                 || p.props.mark_del.is_some()
                 || p.runs.iter().any(|r| {
-                    r.props.ins.is_some() || r.props.del.is_some() || r.props.change.is_some()
+                    r.props.ins.is_some()
+                        || r.props.del.is_some()
+                        || r.props.change.is_some()
+                        || r.content
+                            .iter()
+                            .filter_map(shape_text)
+                            .any(|b| blocks_have_revisions(b))
                 })
         }
         Block::Table(t) => {
@@ -611,6 +640,9 @@ fn blocks_max_id(v: &[Block], m: &mut i32) {
                     }
                     if let Some(c) = &r.props.change {
                         *m = (*m).max(c.info.id);
+                    }
+                    for b in r.content.iter().filter_map(shape_text) {
+                        blocks_max_id(b, m);
                     }
                 }
             }
@@ -984,7 +1016,7 @@ fn resolve_paragraph(p: &Paragraph, f: Filter<'_>, accept: bool) -> (Paragraph, 
                 }
             };
         }
-        atoms.push((props, item));
+        atoms.push((props, resolve_shape(item, f, accept)));
     }
     q.runs = para::rebuild(atoms);
     if let Some(c) = q.props.change.clone().filter(|c| f(c.info.id)) {
@@ -1013,6 +1045,19 @@ fn resolve_paragraph(p: &Paragraph, f: Filter<'_>, accept: bool) -> (Paragraph, 
         q.props.mark_ins = None;
     }
     (q, remove)
+}
+
+/// `item` with the revisions in the text of the shape it is resolved.
+fn resolve_shape(mut item: RunContent, f: Filter<'_>, accept: bool) -> RunContent {
+    let new = shape_text(&item)
+        .filter(|b| blocks_have_revisions(b))
+        .map(|b| resolve_blocks(b, f, accept));
+    if let (Some(new), RunContent::Image(i)) = (new, &mut item) {
+        if let Some(s) = i.shape.as_mut() {
+            s.text = Some(new);
+        }
+    }
+    item
 }
 
 /// Author and clock used to record new revisions.

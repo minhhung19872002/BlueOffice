@@ -223,8 +223,7 @@ fn remap(slides: &[Slide], entry_names: &[String], layouts: &[SlideLayout]) -> V
 
 impl SlideEditor {
     /// A save while the master view is open.
-    pub(super) fn master_saved(&mut self) {
-        let state = self.state_id();
+    pub(super) fn master_saved(&mut self, state: u64) {
         if let Some(mv) = &mut self.master {
             mv.modified = false;
             mv.saved = state;
@@ -307,6 +306,7 @@ fn enter(ed: &mut SlideEditor, pres: &mut Presentation, out: &mut Outcome) {
         .unwrap_or(0);
     let modified = ed.state_id() != ed.saved;
     let sel = std::mem::replace(&mut ed.sel, SlideSel { slide, ids: vec![] });
+    ed.views += 1;
     ed.master = Some(MasterView {
         slides,
         sel,
@@ -323,6 +323,7 @@ fn enter(ed: &mut SlideEditor, pres: &mut Presentation, out: &mut Outcome) {
 
 fn exit(ed: &mut SlideEditor, pres: &mut Presentation, out: &mut Outcome) {
     let Some(mv) = ed.master.take() else { return };
+    ed.views += 1;
     // Saved while the view was open, in its final state: the deck stays saved.
     let saved_now = !mv.modified(ed.state_id());
     let n = real_count(pres);
@@ -695,6 +696,9 @@ pub enum MasterCommand {
         /// Built-in font scheme id.
         #[serde(default)]
         fonts: Option<String>,
+        /// Which theme colours are background and text ([`GROUNDS`]).
+        #[serde(default)]
+        ground: Option<String>,
         /// Every master.
         #[serde(default)]
         all: bool,
@@ -1158,7 +1162,21 @@ fn run(tx: &mut Tx<'_>, sel: &mut SlideSel, ctx: &Ctx, cmd: MasterCommand) -> R<
             super::theme_media::apply(tx, theme, m, all, ctx.view)?;
             super::theme_look::put(tx, look.as_deref(), m, all, ctx.view, own)
         }
-        MasterCommand::ThemeVariant { colors, fonts, all } => {
+        MasterCommand::ThemeVariant {
+            colors,
+            fonts,
+            ground,
+            all,
+        } => {
+            let ground = match ground.as_deref() {
+                Some(id) => Some(
+                    GROUNDS
+                        .iter()
+                        .find(|g| g.0 == id)
+                        .ok_or(EditError::Refused("noTheme"))?,
+                ),
+                None => None,
+            };
             let cs = match colors.as_deref() {
                 Some(id) => Some(
                     COLOR_SETS
@@ -1179,6 +1197,23 @@ fn run(tx: &mut Tx<'_>, sel: &mut SlideSel, ctx: &Ctx, cmd: MasterCommand) -> R<
             };
             let m = current_master(tx.pres, sel, ctx.view).ok_or(EditError::Refused("noMaster"))?;
             pres_edit(tx, |p| {
+                if let Some((_, map)) = ground {
+                    // §19.3.1.6 clrMap: the four slots of background and text.
+                    for (i, x) in p.masters.iter_mut().enumerate() {
+                        if i != m && !all {
+                            continue;
+                        }
+                        for (slot, to) in GROUND_SLOTS.iter().zip(map) {
+                            match x.clr_map.iter_mut().find(|(k, _)| k == slot) {
+                                Some((_, v)) => *v = (*to).to_owned(),
+                                None => x.clr_map.push(((*slot).to_owned(), (*to).to_owned())),
+                            }
+                        }
+                    }
+                    if cs.is_none() && fs.is_none() {
+                        return Ok(());
+                    }
+                }
                 for t in themes_to_edit(p, m, all) {
                     let th = &mut p.themes[t];
                     if let Some(c) = cs {
@@ -2274,6 +2309,62 @@ pub struct FontSet {
     pub minor: &'static str,
 }
 
+/// Attributes of §19.3.1.6 clrMap a variant sets.
+const GROUND_SLOTS: [&str; 4] = ["bg1", "tx1", "bg2", "tx2"];
+
+/// Variants of a theme: its own colours in other roles, per slot of [`GROUND_SLOTS`].
+const GROUNDS: [(&str, [&str; 4]); 4] = [
+    ("light", ["lt1", "dk1", "lt2", "dk2"]),
+    ("tint", ["lt2", "dk2", "lt1", "dk1"]),
+    ("deep", ["dk2", "lt1", "dk1", "lt2"]),
+    ("dark", ["dk1", "lt1", "dk2", "lt2"]),
+];
+
+/// The variants of a theme for the gallery: background, text and four accents.
+fn grounds(theme: Option<&Theme>) -> Vec<Choice> {
+    let Some(theme) = theme else {
+        return Vec::new();
+    };
+    let rgb = bo_drawingml::theme::scheme_rgb(theme);
+    let of = |slot: &str| {
+        rgb.iter()
+            .find(|(k, _)| k == slot)
+            .map_or_else(String::new, |(_, c)| {
+                format!("{:02X}{:02X}{:02X}", c.r, c.g, c.b)
+            })
+    };
+    GROUNDS
+        .iter()
+        .map(|(id, map)| Choice {
+            id,
+            colors: [map[0], map[1], "accent1", "accent2", "accent3", "accent4"]
+                .iter()
+                .map(|s| of(s))
+                .collect(),
+            fonts: None,
+        })
+        .collect()
+}
+
+/// The variant a master shows.
+fn ground_of(m: &SlideMaster) -> Option<&'static str> {
+    let at = |slot: &str| {
+        m.clr_map
+            .iter()
+            .find(|(k, _)| k == slot)
+            .map(|(_, v)| v.as_str())
+    };
+    GROUNDS
+        .iter()
+        .find(|(_, map)| {
+            GROUND_SLOTS
+                .iter()
+                .zip(map)
+                .all(|(slot, to)| at(slot) == Some(*to))
+        })
+        .map(|g| g.0)
+}
+
 /// Colour variants offered by BlueSlide.
 // `0xRRGGBB` reads best without digit separators.
 #[allow(clippy::unreadable_literal)]
@@ -2526,6 +2617,11 @@ pub struct DesignOut {
     pub color_variants: Vec<Choice>,
     /// Built-in font variants.
     pub font_variants: Vec<Choice>,
+    /// Variants of the current theme: background, text and accents.
+    pub grounds: Vec<Choice>,
+    /// The variant shown.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ground: Option<&'static str>,
     /// The theme as a `.thmx` file, base64 (`saveThemeFile` only, CORE-FMT-001).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub theme_file: Option<String>,
@@ -2666,6 +2762,8 @@ pub(crate) fn design_out(pres: &Presentation, ed: &SlideEditor) -> DesignOut {
         themes,
         color_variants,
         font_variants,
+        grounds: grounds(theme),
+        ground: m.and_then(|m| pres.masters.get(m)).and_then(ground_of),
         theme_file: None,
     }
 }

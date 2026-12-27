@@ -420,11 +420,16 @@ pub(crate) struct FileSecurity {
     pub write_unlocked: bool,
     /// Editable regions are highlighted.
     pub show_regions: bool,
-    /// A model-level protection setting changed (presentation password to modify).
-    pub model_changed: bool,
+    /// Changes of a model-level protection setting (presentation password to modify).
+    pub model_changes: u32,
+    /// [`Self::model_changes`] at the last save.
+    saved_changes: u32,
     /// Fingerprint of the protected content at a session version.
     pub skeleton: Option<(u64, u64)>,
 }
+
+/// A state of [`FileSecurity`] that is being written.
+pub(crate) struct SecurityPoint(SavedState, u32);
 
 type SavedState = (Vec<CustomProperty>, Option<Attrs>, Option<Attrs>);
 
@@ -765,7 +770,7 @@ impl FileSecurity {
 
     /// Changed since the last save.
     pub fn dirty(&self) -> bool {
-        self.model_changed
+        self.model_changes != self.saved_changes
             || self.saved.0 != self.custom
             || self.saved.1 != self.write
             || self.saved.2 != self.protect
@@ -773,12 +778,26 @@ impl FileSecurity {
 
     /// The current state was saved.
     pub fn mark_saved(&mut self) {
-        self.saved = (
-            self.custom.clone(),
-            self.write.clone(),
-            self.protect.clone(),
-        );
-        self.model_changed = false;
+        let now = self.save_point();
+        self.saved_at(now);
+    }
+
+    /// The current state, for [`Self::saved_at`] once it is in the file.
+    pub(crate) fn save_point(&self) -> SecurityPoint {
+        SecurityPoint(
+            (
+                self.custom.clone(),
+                self.write.clone(),
+                self.protect.clone(),
+            ),
+            self.model_changes,
+        )
+    }
+
+    /// The file has the state `at`.
+    pub(crate) fn saved_at(&mut self, at: SecurityPoint) {
+        self.saved = at.0;
+        self.saved_changes = at.1;
     }
 
     /// docx: `w:writeProtection/@w:recommended`.

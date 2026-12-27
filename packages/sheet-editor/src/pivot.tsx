@@ -33,6 +33,7 @@ export function usePivotLabels(): PivotLabels {
   const { t } = useTranslation();
   return {
     grandTotal: t('sheetEditor.pivot.labels.grandTotal'),
+    total: t('sheetEditor.pivot.labels.total'),
     values: t('sheetEditor.pivot.labels.values'),
     all: t('sheetEditor.pivot.labels.all'),
     multiple: t('sheetEditor.pivot.labels.multiple'),

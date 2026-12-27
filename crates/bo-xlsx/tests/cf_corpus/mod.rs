@@ -348,6 +348,9 @@ pub fn writer_cf_custom(i: usize) -> m::Workbook {
                     min_color: "F8D7DA".into(),
                     mid_color: Some("FFF3CD".into()),
                     max_color: "D4EDDA".into(),
+                    min: None,
+                    mid: None,
+                    max: None,
                 }
             ));
             assert!(add_rule(
@@ -413,6 +416,9 @@ pub fn writer_cf_pivot(i: usize) -> m::Workbook {
                 min_color: "FFFFFF".into(),
                 mid_color: None,
                 max_color: "5AA454".into(),
+                min: None,
+                mid: None,
+                max: None,
             },
             CfRuleSpec::Top10 {
                 rank: 1,

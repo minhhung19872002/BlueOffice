@@ -68,6 +68,7 @@ import {
   WEB_FORMAT_COMMANDS,
   clampSplit,
   dragSplit,
+  inTextBox,
   WRONG_PASSWORD,
   openExtensions,
   openProtection,
@@ -680,7 +681,7 @@ function docMenuContext(s: EditorState): DocMenuContext {
     f?.smartArt ||
     f?.chart ||
     f?.ole ||
-    ((f?.shapeTools || f?.groupTools) && story !== 'textBox')
+    ((f?.shapeTools || f?.groupTools) && !inTextBox(s.edit?.story))
   )
     return 'shape';
   // `picture` is the place of any floating object, so the shapes come first.
@@ -1450,7 +1451,7 @@ function EditorInner({
           void controller.current?.query({ cmd: 'state' }).then(() => {
             const edit = store.getState().edit;
             // A selected shape has no text to format.
-            if (edit?.drawing && edit.story?.kind !== 'textBox') return;
+            if (edit?.drawing && !inTextBox(edit.story)) return;
             const sel = edit?.selection;
             if (sel && (sel.anchor.p !== sel.focus.p || sel.anchor.o !== sel.focus.o)) setMini(at);
           });
@@ -2896,7 +2897,7 @@ function EditorInner({
         else if (s.painter !== 'off') {
           store.setState({ painter: 'off' });
           await run({ cmd: 'cancelFormat' });
-        } else if (s.edit?.story?.kind === 'textBox') await run({ cmd: 'closeTextBox' });
+        } else if (inTextBox(s.edit?.story)) await run({ cmd: 'closeTextBox' });
         else if (s.edit?.story) await run({ cmd: 'closeHeaderFooter' });
         else store.setState({ focusMode: false });
       },

@@ -1907,6 +1907,10 @@ impl crate::Engine {
             .as_object_mut()
             .and_then(|o| o.remove("now"))
             .and_then(|n| n.as_f64());
+        // Pictures and shapes of the header or footer that is open.
+        if let Some(r) = self.story_object_json(&v, now)? {
+            return Ok(r);
+        }
         // Macro source, read-only (CORE-VBA-002).
         if crate::vba_view::is_command(&v) {
             self.session
@@ -2210,11 +2214,12 @@ impl crate::Engine {
             c.png = picture;
         }
         // A click on a shape reports it so the host can show its frame and handles.
-        if let Some((page, x, y)) = click.filter(|_| r.drawing.is_none()) {
+        let main = self.hf.is_none();
+        if let Some((page, x, y)) = click.filter(|_| main && r.drawing.is_none()) {
             r.drawing = self.drawing_hit(page, x, y);
         }
         // So does whatever leaves a shape selected (Esc in its text, undo, a new format).
-        if r.drawing.is_none() {
+        if main && r.drawing.is_none() {
             r.drawing = self.selected_drawing();
         }
         Ok(r)
@@ -3571,6 +3576,9 @@ impl crate::Engine {
                 r.error = Some(self.sec.refusal().into());
                 return Ok(r);
             }
+        }
+        if self.hf.is_some() {
+            return self.insert_story_image(bytes, name);
         }
         // Beside a selected object, never in its place.
         if let Some(s) = self.session.as_mut() {

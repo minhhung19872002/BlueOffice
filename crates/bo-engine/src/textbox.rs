@@ -41,7 +41,7 @@ pub(crate) struct BoxEdit {
 }
 
 impl BoxEdit {
-    fn story(&self) -> Story {
+    pub(crate) fn story(&self) -> Story {
         Story::TextBox {
             para: self.para as u32,
             at: self.at as u32,
@@ -117,7 +117,7 @@ fn shows_picture(media: &str, img: &bo_model::Image) -> bool {
 }
 
 /// Commands that put new content at the selection.
-fn puts_content(cmd: &Command) -> bool {
+pub(crate) fn puts_content(cmd: &Command) -> bool {
     matches!(
         cmd,
         Command::InsertText { .. }
@@ -161,12 +161,19 @@ fn sub_blocks(s: &Session) -> Vec<Block> {
         .unwrap_or_default()
 }
 
-impl Engine {
+/// The drawing objects of a text as they are laid out: the main text, or an open header.
+#[derive(Clone, Copy)]
+pub(crate) struct Objects<'a> {
+    pub session: &'a Session,
+    pub layout: &'a bo_layout::LayoutDocument,
+}
+
+impl Objects<'_> {
     /// The topmost body drawing object whose frame contains (`x`, `y`) on page `pi`.
-    pub(crate) fn drawing_hit(&self, pi: usize, x: f32, y: f32) -> Option<DrawingInfo> {
-        let page = self.layout()?.pages.get(pi)?;
+    pub fn hit(&self, pi: usize, x: f32, y: f32) -> Option<DrawingInfo> {
+        let page = self.layout.pages.get(pi)?;
         page.items.iter().rev().find_map(|it| {
-            self.drawing_info(pi, it).filter(|d| {
+            self.info(pi, it).filter(|d| {
                 let (x, y) = unturned(d, x, y);
                 x >= d.x - 2.0 && x <= d.x + d.w + 2.0 && y >= d.y - 2.0 && y <= d.y + d.h + 2.0
             })
@@ -174,7 +181,7 @@ impl Engine {
     }
 
     /// The body drawing object `it` on page `pi` shows.
-    fn drawing_info(&self, pi: usize, it: &PageItem) -> Option<DrawingInfo> {
+    fn info(&self, pi: usize, it: &PageItem) -> Option<DrawingInfo> {
         let PageItem::Shape {
             x,
             y,
@@ -189,7 +196,7 @@ impl Engine {
         if *para == LineSource::NO_PARA {
             return None;
         }
-        let s = self.session.as_ref()?;
+        let s = self.session;
         let (para, at) = (*para as usize, *at as usize);
         let img = s.drawing(para, at)?;
         Some(DrawingInfo {
@@ -216,43 +223,20 @@ impl Engine {
         })
     }
 
-    fn text_link_result(
-        &mut self,
-        done: bo_edit::Result<()>,
-        at: (usize, usize),
-    ) -> Result<EditResult> {
-        let error = done.err().map(|e| match e {
-            bo_edit::EditError::Unsupported(key) => key,
-            e => e.to_string(),
-        });
-        let dirty = self.relayout()?;
-        let mut r = self.edit_result(dirty, (None, None, None), error)?;
-        r.drawing = self.drawing_frame(at.0, at.1);
-        r.collab = self.collab_after_edit();
-        Ok(r)
-    }
-
-    /// Frame of the drawing object that is the whole selection.
-    pub(crate) fn selected_drawing(&self) -> Option<DrawingInfo> {
-        let (a, _) = self.session.as_ref()?.selected_object()?.ordered();
-        self.drawing_frame(a.para, a.offset)
-    }
-
     /// Frame of the drawing object (`para`, `at`) on its page: a shape, a picture or a group.
-    pub(crate) fn drawing_frame(&self, para: usize, at: usize) -> Option<DrawingInfo> {
-        let layout = self.layout()?;
+    pub fn frame(&self, para: usize, at: usize) -> Option<DrawingInfo> {
+        let layout = self.layout;
         let shape = layout.pages.iter().enumerate().find_map(|(pi, page)| {
-            page.items.iter().find_map(|it| {
-                self.drawing_info(pi, it)
-                    .filter(|d| d.para == para && d.at == at)
-            })
+            page.items
+                .iter()
+                .find_map(|it| self.info(pi, it).filter(|d| d.para == para && d.at == at))
         });
         shape.or_else(|| {
-            let img = self.session.as_ref()?.drawing(para, at)?;
+            let img = self.session.drawing(para, at)?;
             if img.shape.is_some() {
                 return None;
             }
-            let (page, [x, y, w, h]) = self.object_frame(para, at)?;
+            let (page, [x, y, w, h]) = self.place(para, at)?;
             Some(DrawingInfo {
                 para,
                 at,
@@ -270,33 +254,12 @@ impl Engine {
         })
     }
 
-    /// The selected drawing object for the host to frame with sizing handles (round 22):
-    /// (page, `[x, y, w, h]` points, `true` while its text is edited). A shape or picture is
-    /// selected when the selection covers exactly its anchor; an open text box counts too.
-    pub fn selected_frame(&self) -> Option<(usize, [f32; 4], bool)> {
-        if let Some(be) = self.textbox.as_ref() {
-            let d = self.drawing_frame(be.para, be.at)?;
-            return Some((d.page, [d.x, d.y, d.w, d.h], true));
-        }
-        let s = self.session.as_ref()?;
-        let (a, b) = s.selection().ordered();
-        if a == b {
-            return None;
-        }
-        let sel = s.drawing_selection(a.para, a.offset)?;
-        if sel.ordered() != (a, b) {
-            return None;
-        }
-        let (page, frame) = self.object_frame(a.para, a.offset)?;
-        Some((page, frame, false))
-    }
-
     /// Where the drawing object at (`para`, `at`) is shown: page and `[x, y, w, h]` in points.
-    pub(crate) fn object_frame(&self, para: usize, at: usize) -> Option<(usize, [f32; 4])> {
-        let img = self.session.as_ref()?.drawing(para, at)?;
+    fn place(&self, para: usize, at: usize) -> Option<(usize, [f32; 4])> {
+        let img = self.session.drawing(para, at)?;
         if img.shape.is_some() {
             // From the layout, not by a hit in the middle: another object may cover it.
-            let pages = &self.layout()?.pages;
+            let pages = &self.layout.pages;
             return pages.iter().enumerate().find_map(|(pi, page)| {
                 page.items.iter().find_map(|it| match it {
                     PageItem::Shape {
@@ -313,7 +276,7 @@ impl Engine {
         }
         // A picture: its image on the page that holds its paragraph.
         let id = img.display_id();
-        let layout = self.layout()?;
+        let layout = self.layout;
         layout.pages.iter().enumerate().find_map(|(pi, page)| {
             let here = page
                 .lines
@@ -350,9 +313,7 @@ impl Engine {
         at: usize,
         id: &str,
     ) -> usize {
-        let Some(s) = self.session.as_ref() else {
-            return 0;
-        };
+        let s = self.session;
         let paras: std::collections::BTreeSet<usize> = page
             .lines
             .iter()
@@ -374,6 +335,73 @@ impl Engine {
             .take_while(|p| *p != (para, at))
             .filter(|&(p, o)| s.drawing(p, o).is_some_and(|i| i.display_id() == id))
             .count()
+    }
+}
+
+impl Engine {
+    fn objects(&self) -> Option<Objects<'_>> {
+        Some(Objects {
+            session: self.session.as_ref()?,
+            layout: self.layout()?,
+        })
+    }
+
+    /// The topmost body drawing object whose frame contains (`x`, `y`) on page `pi`.
+    pub(crate) fn drawing_hit(&self, pi: usize, x: f32, y: f32) -> Option<DrawingInfo> {
+        self.objects()?.hit(pi, x, y)
+    }
+
+    fn text_link_result(
+        &mut self,
+        done: bo_edit::Result<()>,
+        at: (usize, usize),
+    ) -> Result<EditResult> {
+        let error = done.err().map(|e| match e {
+            bo_edit::EditError::Unsupported(key) => key,
+            e => e.to_string(),
+        });
+        let dirty = self.relayout()?;
+        let mut r = self.edit_result(dirty, (None, None, None), error)?;
+        r.drawing = self.drawing_frame(at.0, at.1);
+        r.collab = self.collab_after_edit();
+        Ok(r)
+    }
+
+    /// Frame of the drawing object that is the whole selection.
+    pub(crate) fn selected_drawing(&self) -> Option<DrawingInfo> {
+        let (a, _) = self.session.as_ref()?.selected_object()?.ordered();
+        self.drawing_frame(a.para, a.offset)
+    }
+
+    /// Frame of the drawing object (`para`, `at`) on its page: a shape, a picture or a group.
+    pub(crate) fn drawing_frame(&self, para: usize, at: usize) -> Option<DrawingInfo> {
+        self.objects()?.frame(para, at)
+    }
+
+    /// The selected drawing object for the host to frame with sizing handles (round 22):
+    /// (page, `[x, y, w, h]` points, `true` while its text is edited). A shape or picture is
+    /// selected when the selection covers exactly its anchor; an open text box counts too.
+    pub fn selected_frame(&self) -> Option<(usize, [f32; 4], bool)> {
+        if let Some(be) = self.textbox.as_ref() {
+            let d = self.drawing_frame(be.para, be.at)?;
+            return Some((d.page, [d.x, d.y, d.w, d.h], true));
+        }
+        let s = self.session.as_ref()?;
+        let (a, b) = s.selection().ordered();
+        if a == b {
+            return None;
+        }
+        let sel = s.drawing_selection(a.para, a.offset)?;
+        if sel.ordered() != (a, b) {
+            return None;
+        }
+        let (page, frame) = self.object_frame(a.para, a.offset)?;
+        Some((page, frame, false))
+    }
+
+    /// Where the drawing object at (`para`, `at`) is shown: page and `[x, y, w, h]` in points.
+    pub(crate) fn object_frame(&self, para: usize, at: usize) -> Option<(usize, [f32; 4])> {
+        self.objects()?.place(para, at)
     }
 
     /// Open the text box at (`para`, `at`) for editing on page `page`.
@@ -432,6 +460,9 @@ impl Engine {
 
     /// Close the text box editor, recording its change (one undo step).
     pub fn close_text_box(&mut self) -> Result<bool> {
+        if self.hf.is_some() && self.textbox.is_some() {
+            return self.close_story_box();
+        }
         let Some(be) = self.textbox.take() else {
             return Ok(false);
         };
@@ -716,7 +747,7 @@ impl Engine {
         ) {
             return Ok(None);
         }
-        let mut r = if self.textbox.is_some() {
+        let mut r = if self.textbox.is_some() && self.hf.is_none() {
             self.box_result(Vec::new(), None)?
         } else {
             self.query_result()?
@@ -834,6 +865,7 @@ impl Engine {
                 can_link: false,
                 note: None,
                 objects: Vec::new(),
+                text_box: false,
             });
             if r.drawing.is_none() {
                 r.drawing = self.drawing_frame(be.para, be.at);

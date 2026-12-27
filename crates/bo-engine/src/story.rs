@@ -10,11 +10,11 @@
 //! session.
 
 use crate::edit::{Command, EditResult};
-use crate::nav::{self, CaretRect, Motion, SelRect};
+use crate::nav::{self, Motion, SelRect};
 use crate::{Engine, EngineError, Result};
 use bo_edit::section::{effective_hf, HfVariant};
 use bo_edit::{Pos, Selection, Session};
-use bo_layout::{layout_document_with, LayoutDocument, LayoutOptions, LineSource, PageItem};
+use bo_layout::{LayoutDocument, LineSource, PageItem};
 use bo_model::{Block, Document, PageSetup, Paragraph, Section, Twips};
 use serde::Serialize;
 
@@ -30,9 +30,8 @@ pub(crate) struct HfEdit {
     /// Page the header/footer is edited on.
     pub page: usize,
     pub sub: Session,
-    layout: LayoutDocument,
-    /// Main page y = story y + `dy`.
-    dy: f32,
+    /// The page with nothing but this header or footer on it.
+    pub layout: LayoutDocument,
     /// The variant's own content before editing (`None` = not defined).
     original: Option<Vec<Block>>,
     version: u64,
@@ -65,6 +64,9 @@ pub struct StoryState {
     /// pages near this one: views that fade the text leave them as they are.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub objects: Vec<SelRect>,
+    /// The text of one of its shapes or text boxes is being edited.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub text_box: bool,
 }
 
 /// Pages on each side of the edited one whose [`StoryState::objects`] are reported.
@@ -257,7 +259,6 @@ impl Engine {
             page: pi,
             sub,
             layout: LayoutDocument::default(),
-            dy: 0.0,
             original,
             version: u64::MAX,
         };
@@ -268,15 +269,30 @@ impl Engine {
 
     /// Lay the story out and place it on the page.
     fn hf_layout(&mut self, hf: &mut HfEdit) -> Result<()> {
-        let opts = LayoutOptions {
-            view: self.view,
-            field_codes: self.field_codes,
-            marks: self.mark_filter(),
-        };
-        hf.layout = layout_document_with(hf.sub.doc(), &mut self.fonts, &mut self.cache, opts)?;
-        hf.dy = self.story_shift(&hf.layout, hf.section, hf.header, hf.page);
+        let main = self.session.take().ok_or(EngineError::NoDocument)?;
+        let pages = std::mem::take(&mut self.layout);
+        let at = (hf.page, hf.header);
+        let laid = self.story_layout(main.doc(), hf.sub.doc(), pages.document(), at);
+        self.layout = pages;
+        self.session = Some(main);
+        hf.layout = laid?;
         hf.version = hf.sub.version();
         Ok(())
+    }
+
+    /// Show what changed in the header or footer `hf` in the document; the pages to draw again.
+    pub(crate) fn mirror_header(&mut self, hf: &mut HfEdit) -> Result<Vec<usize>> {
+        if hf.sub.version() == hf.version {
+            return Ok(Vec::new());
+        }
+        let blocks = story_blocks(&hf.sub);
+        if let Some(s) = self.session.as_mut() {
+            take_story(s, &hf.sub)?;
+            s.preview_header_footer(hf.target, hf.header, hf.variant, Some(blocks));
+        }
+        let dirty = self.relayout()?;
+        self.hf_layout(hf)?;
+        Ok(dirty)
     }
 
     /// How far down page `page` moves a header / footer laid out on its own: main page y =
@@ -333,6 +349,7 @@ impl Engine {
 
     /// Close the header/footer editor, recording its change (one undo step).
     pub fn close_header_footer(&mut self) -> Result<bool> {
+        self.close_story_box()?;
         let Some(mut hf) = self.hf.take() else {
             return Ok(false);
         };
@@ -456,6 +473,7 @@ impl Engine {
             can_link: hf.section > 0,
             note: None,
             objects: self.header_objects(hf.page),
+            text_box: false,
         })
     }
 
@@ -539,14 +557,37 @@ impl Engine {
             page, x, y, count, ..
         } = cmd
         {
-            // A click in the body closes the header/footer; one on an object of it does not.
+            // Another page that shows the same header or footer: it is edited there now.
+            let place = self.variant_of(*page);
+            let moved = (self.hf.as_ref())
+                .is_some_and(|h| h.page != *page && place == Some((h.section, h.variant)));
+            if moved {
+                self.close_story_box()?;
+                if let Some(mut hf) = self.hf.take() {
+                    hf.page = *page;
+                    self.hf_layout(&mut hf)?;
+                    self.hf = Some(hf);
+                }
+            }
+            if let Some(r) = self.story_object_command(cmd)? {
+                return Ok(Some(r));
+            }
+            // A click in the body closes the header/footer; one on an object of it, or of the
+            // other one of this page, does not.
             if self.hf_zone(*page, *y).is_none() {
                 let on = |r: &SelRect| {
                     r.page == *page
                         && (r.x..=r.x + r.w).contains(x)
                         && (r.y..=r.y + r.h).contains(y)
                 };
-                if self.header_objects(*page).iter().any(on) {
+                if *count == 1 && self.header_objects(*page).iter().any(on) {
+                    if let Some(header) = self.hf.as_ref().map(|h| h.header) {
+                        self.open_header_footer(*page, !header)?;
+                        if let Some(r) = self.story_object_command(cmd)? {
+                            return Ok(Some(r));
+                        }
+                        self.open_header_footer(*page, header)?;
+                    }
                     return self.story_result(Vec::new(), None).map(Some);
                 }
                 self.close_header_footer()?;
@@ -623,6 +664,11 @@ impl Engine {
             self.open_header_footer(page.min(self.page_count().saturating_sub(1)), header)?;
             return self.story_result(dirty, error).map(Some);
         }
+        if !matches!(cmd, Command::Click { .. }) {
+            if let Some(r) = self.story_object_command(cmd)? {
+                return Ok(Some(r));
+            }
+        }
         if let Some(r) = self.step_past_header(cmd)? {
             return Ok(Some(r));
         }
@@ -653,7 +699,7 @@ impl Engine {
             &mut corrected,
             &mut hf.sub,
             &hf.layout,
-            (hf.dy, Some(0)),
+            (0.0, Some(hf.page)),
             cmd,
             &mut clip,
             &mut cur_page,
@@ -671,16 +717,7 @@ impl Engine {
             self.close_header_footer()?;
             return Ok(None);
         }
-        let mut dirty = Vec::new();
-        if hf.sub.version() != hf.version {
-            let blocks = story_blocks(&hf.sub);
-            if let Some(s) = self.session.as_mut() {
-                take_story(s, &hf.sub)?;
-                s.preview_header_footer(hf.target, hf.header, hf.variant, Some(blocks));
-            }
-            dirty = self.relayout()?;
-            self.hf_layout(&mut hf)?;
-        }
+        let dirty = self.mirror_header(&mut hf)?;
         self.hf = Some(hf);
         let mut r = self.story_result(dirty, error)?;
         r.corrected = corrected;
@@ -700,19 +737,8 @@ impl Engine {
         if let Some(hf) = self.hf.as_ref() {
             let sel = hf.sub.selection();
             r.selection = sel;
-            r.caret = nav::caret_rect(&hf.layout, sel.focus).map(|c| CaretRect {
-                page: hf.page,
-                y: c.y + hf.dy,
-                ..c
-            });
-            r.rects = nav::selection_rects(&hf.layout, sel)
-                .into_iter()
-                .map(|q| SelRect {
-                    page: hf.page,
-                    y: q.y + hf.dy,
-                    ..q
-                })
-                .collect();
+            r.caret = nav::caret_rect(&hf.layout, sel.focus);
+            r.rects = nav::selection_rects(&hf.layout, sel);
             let section = self
                 .session
                 .as_ref()
@@ -729,9 +755,13 @@ impl Engine {
         }
         r.story = self.story_state();
         // The object is still selected: its frame may have changed.
-        if self.hf.is_none() && r.drawing.is_none() {
-            r.drawing = self.selected_drawing();
+        if r.drawing.is_none() {
+            r.drawing = match self.hf {
+                Some(_) => self.story_selected_object(),
+                None => self.selected_drawing(),
+            };
         }
+        self.add_story_box(&mut r);
         Ok(r)
     }
 

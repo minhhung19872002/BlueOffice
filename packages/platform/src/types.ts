@@ -724,7 +724,13 @@ export interface StoryState {
   canLink: boolean;
   /** Objects of headers and footers beside the document text (points): never faded with it. */
   objects?: SelRect[];
+  /** The text of a shape or text box in the open header or footer is being edited. */
+  textBox?: boolean;
 }
+
+/** The text of a shape or text box is being edited, in the document or in a header. */
+export const inTextBox = (story: StoryState | null | undefined): boolean =>
+  story?.kind === 'textBox' || !!story?.textBox;
 
 /** A footnote or endnote (mirrors `bo_edit::section::NoteInfo`). */
 export interface NoteInfo {

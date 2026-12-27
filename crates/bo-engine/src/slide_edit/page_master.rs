@@ -765,6 +765,7 @@ fn enter(ed: &mut SlideEditor, pres: &mut Presentation, kind: PageKind, out: &mu
     let modified = ed.state_id() != ed.saved;
     let slides = std::mem::replace(&mut pres.slides, vec![view.clone()]);
     let sel = std::mem::take(&mut ed.sel);
+    ed.views += 1;
     ed.page = Some(PageView {
         kind,
         slides,
@@ -1040,6 +1041,7 @@ fn restore(pres: &mut Presentation, slides: Vec<Slide>, parts: Vec<RawPart>, fie
 
 fn exit(ed: &mut SlideEditor, pres: &mut Presentation, out: &mut Outcome) {
     let Some(pv) = ed.page.take() else { return };
+    ed.views += 1;
     let saved_now = !pv.modified(ed.state_id());
     let (parts, fields) = assembled(pres, &pv);
     let slides = scaled_slides(pres, &pv);
@@ -1119,8 +1121,7 @@ impl SlideEditor {
     }
 
     /// A save while a notes / handout master view is open.
-    pub(super) fn page_saved(&mut self) {
-        let state = self.state_id();
+    pub(super) fn page_saved(&mut self, state: u64) {
         if let Some(pv) = &mut self.page {
             pv.modified = false;
             pv.saved = state;

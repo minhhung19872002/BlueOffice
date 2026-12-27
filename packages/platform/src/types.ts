@@ -27,6 +27,8 @@ export interface DocInfo {
   pageCount: number;
   pages: PageSize[];
   wordCount: number;
+  /** Words in text boxes, footnotes and endnotes, which `wordCount` leaves out (absent: none). */
+  wordsBeside?: number;
   /** `slide` for presentations (pages are slides), `doc` otherwise. */
   kind?: 'doc' | 'slide';
   /** The file has macros: they are kept when saving but never run. */

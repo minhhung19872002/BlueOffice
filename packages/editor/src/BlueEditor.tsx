@@ -8,6 +8,7 @@ import {
 } from '@blueoffice/canvas-host';
 import { overtypeInsert } from './overtype';
 import { WordCountDialog } from './WordCountDialog';
+import { keepCountNotes } from './wordCountOption';
 import { useLeave } from './useLeave';
 import { useWindowTools, type WindowTools } from './windowTools';
 import { loadIgnoredWords, loadUserWords, saveUserWord, spellMenuLines } from './SpellMenu';
@@ -349,7 +350,7 @@ import { insertDocIcons } from './insertIcons';
 import { DocClipboardUi } from './clipboard/DocClipboardUi';
 import { CaptionDialog } from './CaptionDialog';
 import { LinkDialog } from './LinkDialog';
-import { TableStyleHost } from './TableSets';
+import { TableStyleHost, tableStylesChanged } from './TableSets';
 import { PasteSpecialDialog, type PasteClip } from './PasteSpecialDialog';
 import { FootnoteDialog } from './FootnoteDialog';
 import { CrossRefPanel, MergeFieldPanel } from './ReferencePanels';
@@ -2556,13 +2557,20 @@ function EditorInner({
       shortcut: 'Ctrl+Z',
       // Pressed while an insertion of several steps runs, it undoes that insertion.
       isEnabled: (s) => !!f(s)?.canUndo || !!controller.current?.inAtomic,
-      run: () => run({ cmd: 'undo' }),
+      // Table styles go back too: their previews are read again.
+      run: async () => {
+        await run({ cmd: 'undo' });
+        tableStylesChanged();
+      },
     });
     r.register({
       id: 'edit.redo',
       shortcut: 'Ctrl+Y',
       isEnabled: (s) => !!f(s)?.canRedo,
-      run: () => run({ cmd: 'redo' }),
+      run: async () => {
+        await run({ cmd: 'redo' });
+        tableStylesChanged();
+      },
     });
     r.register({
       id: 'edit.selectAll',
@@ -5634,11 +5642,12 @@ function EditorInner({
     enabled: !!state.doc && statusBar.shown('accessibility'),
   });
   const wordsShown = statusBar.shown('words');
+  const { countNotes } = state;
   useEffect(() => {
     if (!hasSelection || !wordsShown) return;
     let live = true;
     const timer = setTimeout(() => {
-      void controller.current?.query({ cmd: 'wordCount' }).then((r) => {
+      void controller.current?.query({ cmd: 'wordCount', notes: countNotes }).then((r) => {
         if (live) setSelectionWords(r?.wordCount?.selection?.words ?? null);
       });
     }, 200);
@@ -5646,7 +5655,7 @@ function EditorInner({
       live = false;
       clearTimeout(timer);
     };
-  }, [hasSelection, wordsShown, selection, state.layoutVersion]);
+  }, [hasSelection, wordsShown, selection, state.layoutVersion, countNotes]);
   const [capsLock, setCapsLock] = useState(false);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => setCapsLock(e.getModifierState?.('CapsLock') ?? false);
@@ -5659,7 +5668,7 @@ function EditorInner({
   }, []);
   const navOpen = !!state.navPane && !!state.doc && !state.focusMode;
   // Status bar texts (also the current values in its "customise" checklist).
-  const wordTotal = state.doc?.wordCount ?? 0;
+  const wordTotal = (state.doc?.wordCount ?? 0) + (countNotes ? (state.doc?.wordsBeside ?? 0) : 0);
   const statusValues: Record<string, string | undefined> = state.doc
     ? {
         page: t('status.page', { current: state.page + 1, total: state.doc.pageCount }),
@@ -6581,6 +6590,7 @@ function EditorInner({
           // Insert › Pages, Tables, Illustrations… laid out as word processors do (one ribbon
           // high: a large button, then columns of three small ones).
           id: 'pages',
+          collapseBelow: 1010,
           stacked: true,
           // Folds first, with Links: the other groups keep their names longer.
           collapseFirst: true,
@@ -6650,6 +6660,7 @@ function EditorInner({
         {
           id: 'illustrations',
           keepLarge: true,
+          collapseBelow: 900,
           label: t('ribbon.groups.illustrations'),
           items: [
             {
@@ -6729,6 +6740,7 @@ function EditorInner({
         },
         {
           id: 'headerFooter',
+          collapseBelow: 900,
           stacked: true,
           label: t('ribbon.groups.headerFooter'),
           items: headerGalleries,
@@ -6737,6 +6749,7 @@ function EditorInner({
           // Text box, then building blocks, WordArt, drop cap; signature line, date, object;
           // fields and controls — small buttons in columns as word processors group them.
           id: 'text',
+          collapseBelow: 900,
           keepLarge: true,
           label: t('ribbon.groups.text'),
           items: [
@@ -6801,7 +6814,7 @@ function EditorInner({
           // Equation ▾ and Symbol ▾ stacked as word processors show them; the equation tools
           // live on the Equation tab that shows while the caret is in an equation.
           id: 'symbols',
-          collapseFirst: true,
+          collapseBelow: 1010,
           stacked: true,
           label: t('ribbon.groups.symbols'),
           items: [
@@ -8206,7 +8219,15 @@ function EditorInner({
               />
             )}
             {state.dialog === 'wordCount' && (
-              <WordCountDialog query={queryDoc} onClose={closeDialog} />
+              <WordCountDialog
+                query={queryDoc}
+                notes={state.countNotes}
+                onNotes={(on) => {
+                  keepCountNotes(on);
+                  store.setState({ countNotes: on });
+                }}
+                onClose={closeDialog}
+              />
             )}
             {state.dialog === 'language' && (
               <LanguageDialog

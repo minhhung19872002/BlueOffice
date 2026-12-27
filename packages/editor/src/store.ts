@@ -1,3 +1,4 @@
+import { savedCountNotes } from './wordCountOption';
 import { savedGrid, type AlignTo, type DrawGrid } from './objectAlign';
 import type { Language } from '@blueoffice/i18n';
 import type {
@@ -228,6 +229,8 @@ export interface EditorState {
   gridlines: boolean;
   /** Grid and Guides: the drawing grid and what dragged objects stop at. */
   drawGrid: DrawGrid;
+  /** Word counts take in text boxes, footnotes and endnotes. */
+  countNotes: boolean;
   /** What Arrange › Align aligns to. */
   alignTo: AlignTo;
   /** View › Page Movement › Side to Side. */
@@ -291,6 +294,7 @@ export const initialState = (language: Language, theme: ThemeSetting): EditorSta
   showMarks: false,
   gridlines: false,
   drawGrid: savedGrid(),
+  countNotes: savedCountNotes(),
   alignTo: null,
   sideToSide: false,
   outline: null,

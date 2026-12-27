@@ -94,6 +94,31 @@ fn text_boxes<'a>(p: &'a Paragraph, out: &mut Vec<&'a [Block]>) {
     }
 }
 
+/// Words of the text boxes anchored in `blocks`.
+pub(crate) fn box_words(blocks: &[Block]) -> usize {
+    let mut n = 0;
+    for b in blocks {
+        match b {
+            Block::Paragraph(p) => {
+                let mut inner = Vec::new();
+                text_boxes(p, &mut inner);
+                n += inner.iter().map(|b| all_words(b)).sum::<usize>();
+            }
+            Block::Table(t) => {
+                let cells = t.rows.iter().flat_map(|r| &r.cells);
+                n += cells.map(|c| box_words(&c.blocks)).sum::<usize>();
+            }
+            Block::Opaque(_) => {}
+        }
+    }
+    n
+}
+
+/// Words of `blocks` with their text boxes.
+pub(crate) fn all_words(blocks: &[Block]) -> usize {
+    bo_model::write::blocks_word_count(blocks) + box_words(blocks)
+}
+
 /// Counts `blocks`; with `boxes`, the text boxes anchored in them as well.
 fn count_blocks(blocks: &[Block], boxes: bool, c: &mut Counts) {
     for b in blocks {
@@ -213,5 +238,33 @@ mod tests {
         assert_eq!(body["wordCount"]["document"]["words"], 3);
         let all = cmd(&mut e, r#"{"cmd":"wordCount","notes":true}"#);
         assert_eq!(all["wordCount"]["document"]["words"], 6);
+        // The status bar gets both.
+        assert_eq!(all["info"]["wordCount"], 3);
+        assert_eq!(all["info"]["wordsBeside"], 3);
+    }
+
+    #[test]
+    fn text_in_shapes_is_counted_beside_the_body() {
+        let mut e = engine("Một hai ba\n");
+        let r = cmd(
+            &mut e,
+            r#"{"cmd":"insertShape","textBox":true,"width":144,"height":72}"#,
+        );
+        assert!(r.get("error").is_none_or(Value::is_null), "{r}");
+        let d = &r["drawing"];
+        let open = format!(
+            r#"{{"cmd":"editTextBox","para":{},"at":{}}}"#,
+            d["para"], d["at"]
+        );
+        cmd(&mut e, &open);
+        cmd(&mut e, r#"{"cmd":"insertText","text":"chữ trong khung"}"#);
+        cmd(&mut e, r#"{"cmd":"closeTextBox"}"#);
+        let all = cmd(&mut e, r#"{"cmd":"wordCount","notes":true}"#);
+        assert_eq!(all["wordCount"]["document"]["words"], 6);
+        assert_eq!(all["info"]["wordCount"], 3);
+        assert_eq!(all["info"]["wordsBeside"], 3);
+        cmd(&mut e, r#"{"cmd":"undo"}"#);
+        let undone = cmd(&mut e, r#"{"cmd":"wordCount","notes":true}"#);
+        assert!(undone["info"]["wordsBeside"].as_u64().unwrap_or(0) < 3);
     }
 }

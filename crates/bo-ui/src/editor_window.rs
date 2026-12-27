@@ -550,7 +550,6 @@ pub struct EditorWindow {
     pub(crate) scan36: crate::editor_scan36::Scan36,
     pub(crate) scans38: crate::editor_scan38::Scans38,
     pub(crate) draw38: crate::editor_draw38::Draw38,
-    pub(crate) reviews38: crate::editor_review38::Reviews38,
     pub(crate) split38: crate::editor_split38::Split38,
     pub(crate) ocr39: crate::editor_ocr39::Ocr39,
     /// The types of attachments were read (`editor_types36`).
@@ -690,7 +689,6 @@ impl EditorWindow {
             scan36: crate::editor_scan36::Scan36::default(),
             scans38: crate::editor_scan38::Scans38::default(),
             draw38: crate::editor_draw38::Draw38::default(),
-            reviews38: crate::editor_review38::Reviews38::default(),
             split38: crate::editor_split38::Split38::default(),
             ocr39: crate::editor_ocr39::Ocr39::default(),
             types_read36: false,
@@ -1021,6 +1019,10 @@ impl EditorWindow {
 
     pub(crate) fn handle_input(&mut self, input: Input, m: &dyn TextMeasure) -> bool {
         self.dialog_front33(&input);
+        if matches!(input, Input::Tick) {
+            let busy = self.busy32() || self.ocr39.busy() || !self.typing38().is_empty();
+            self.r.reviews38.hold = busy;
+        }
         self.edit.object_lines = self.tool == Some(EditTool::Object);
         if let Input::Move { x, y } | Input::Drag { x, y } = input {
             self.pointer = (x, y);
@@ -1909,7 +1911,6 @@ impl EditorWindow {
             || self.picked28(purpose, path)
             || self.index28_picked(purpose, path)
             || self.run29_picked(purpose, path)
-            || self.review38_picked(purpose, path)
             || self.split38_picked(purpose, path)
             || self.act29_picked(purpose, path)
             || self.r.file_picked9(purpose, path)
@@ -2111,6 +2112,10 @@ impl EditorWindow {
 
     /// Keep the reader window's pressed / enabled states and the page grid in step.
     pub(crate) fn sync(&mut self) {
+        if std::mem::take(&mut self.r.reviews38.took) {
+            // What was chosen on the page goes by numbers that are no longer so.
+            self.after_doc_edit();
+        }
         self.follow33();
         self.sync_refs35();
         let organize = self.organize_on();
@@ -2184,6 +2189,7 @@ impl EditorWindow {
             ("conv.suspect", doc),
             ("share.tracker", true),
             ("share.sharedReview", doc),
+            ("share.manageShared", doc),
             ("conv.web", true),
             ("conv.form", true),
             ("conv.preflight", doc),

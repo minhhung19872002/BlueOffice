@@ -29,9 +29,6 @@ pub(crate) enum Dlg36 {
     /// The size of a new picture, and the sheet to draw it on (`editor_draw38`).
     DrawSize,
     Draw,
-    /// A shared review: where it goes, and the Tracker (`editor_review38`).
-    Review,
-    Tracker,
     /// The files to split (`editor_split38`).
     SplitFiles,
     /// Merge this layer into another, and what it is (`editor_layers36`).
@@ -628,13 +625,11 @@ impl EditorWindow {
             (Dlg36::Scans, _) => self.manage38_button(id, row),
             (Dlg36::ScanPreset, _) => self.preset38_button(id),
             (Dlg36::DrawSize | Dlg36::Draw, _) => self.draw38_button(what, id),
-            (Dlg36::Review, _) => self.review38_button(id),
             (Dlg36::Ocr(files), _) => self.ocr39_button(id, files),
             (Dlg36::OcrRun, "cancel") => self.stop39(),
             (Dlg36::Suspect, _) => self.suspect39_button(id, false),
             (Dlg36::Suspects, _) => self.suspect39_button(id, true),
             (Dlg36::SplitFiles, _) => self.files38_button(id),
-            (Dlg36::Tracker, _) => self.tracker38_button(id, row),
             (Dlg36::MergeLayer(_) | Dlg36::Layer(_), "ok") => self.layers36_ok(what),
             (Dlg36::Import, "browse" | "ok" | "cancel") => self.import37_button(id),
             (Dlg36::Types, "ask" | "always" | "never" | "add" | "remove") => {

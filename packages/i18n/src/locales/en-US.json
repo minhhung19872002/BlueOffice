@@ -23386,6 +23386,11 @@
     "change": "Change",
     "end": "End Review",
     "again": "Start Again",
+    "noReview": "This document does not belong to a review.",
+    "unreachable": "The review's folder cannot be reached: {{folder}}. Check the network connection, then try again. Nothing was changed.",
+    "looking": "Looking for new comments…",
+    "auto": "Check for new comments every",
+    "minutes": "min.",
     "drop": "Remove from Tracker"
   },
   "pdfVeil37": {

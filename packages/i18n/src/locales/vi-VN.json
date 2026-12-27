@@ -23386,6 +23386,11 @@
     "change": "Đổi",
     "end": "Kết thúc duyệt",
     "again": "Duyệt lại",
+    "noReview": "Tài liệu này không thuộc lượt duyệt nào.",
+    "unreachable": "Không truy cập được thư mục của lượt duyệt: {{folder}}. Hãy kiểm tra kết nối mạng rồi thử lại. Chưa có gì bị thay đổi.",
+    "looking": "Đang tìm ghi chú mới…",
+    "auto": "Tự kiểm tra ghi chú mới mỗi",
+    "minutes": "phút",
     "drop": "Bỏ khỏi danh sách"
   },
   "pdfVeil37": {

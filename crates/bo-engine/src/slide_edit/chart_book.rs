@@ -319,7 +319,8 @@ fn own_sheet(e: &mut SheetEngine, d: &ChartData) -> crate::Result<Plan> {
     let taken: Vec<String> = (e.workbook().iter().flat_map(|w| &w.sheets))
         .map(|s| s.name.to_lowercase())
         .collect();
-    let name = (1..)
+    // One more than there are sheets: one of them is free.
+    let name = (1..=taken.len() + 1)
         .map(|n| format!("Data{n}"))
         .find(|n| !taken.contains(&n.to_lowercase()))
         .unwrap_or_default();

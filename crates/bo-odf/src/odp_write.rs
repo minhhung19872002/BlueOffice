@@ -505,11 +505,13 @@ impl Styles {
             .iter()
             .skip(self.lists_out)
             .position(|k| *k == kind)
-            .map(|i| i + self.lists_out)
-            .unwrap_or_else(|| {
-                self.lists.push(kind);
-                self.lists.len() - 1
-            });
+            .map_or_else(
+                || {
+                    self.lists.push(kind);
+                    self.lists.len() - 1
+                },
+                |i| i + self.lists_out,
+            );
         format!("L{}", i + 1)
     }
 

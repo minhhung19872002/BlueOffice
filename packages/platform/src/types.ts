@@ -2514,7 +2514,7 @@ export interface SlideTextEdit {
   text: string;
   /** Table cell `[row, col]` being edited (`rect` is the cell's box). */
   cell?: [number, number];
-  /** The lines as drawn (none for vertical or very long text). */
+  /** The lines as drawn (none for very long text). */
   lines?: SlideTextLine[];
   /** Number of AutoCorrect corrections made so far. */
   rev?: number;
@@ -2862,6 +2862,8 @@ export type SlideCommand =
     }
   | { cmd: 'tableFill'; color: string | null }
   | import('./slideTable').SlideTableCommand
+  /** Grid and guides of the file (`viewProps` of the answer). */
+  | ({ cmd: 'setViewProps' } & import('./slideView').SetSlideViewProps)
   | { cmd: 'setFill'; color: string | null }
   | { cmd: 'setLine'; color: string | null; width?: number }
   | { cmd: 'addSlide'; after?: number; layout?: number }
@@ -3687,6 +3689,8 @@ export interface SlideEditResult {
   };
   /** The selected table (its frame or cells of it). */
   tableFormat?: import('./slideTable').SlideTableFormat;
+  /** Grid and guides of the file; left out while it has none. */
+  viewProps?: import('./slideView').SlideViewProps;
   /** Answer of `tableStyles`. */
   tableStyles?: import('./slideTable').SlideTableStyle[];
   /** Lines of the tables of the slide. */
@@ -3839,8 +3843,13 @@ export interface EngineHost {
   getMedia(name: string): Promise<Uint8Array>;
   /** Serialize the open document as .docx. */
   saveDocx(): Promise<Uint8Array>;
-  /** Mark the current state as saved. */
-  markSaved(): Promise<void>;
+  /**
+   * The current state goes into a file now. Call it before taking the bytes and pass the number
+   * to {@link markSaved} once they are stored: edits made in between stay unsaved.
+   */
+  beginSave(): Promise<number>;
+  /** Mark the state of that `beginSave` as saved; without it, the current state. */
+  markSaved(save?: number): Promise<void>;
   /** Speaker notes of a slide (presentations; empty for documents). */
   getSlideNotes(index: number): Promise<string>;
   /** Saves the open presentation as `.pptx`. */

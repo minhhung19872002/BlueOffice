@@ -2623,17 +2623,18 @@ function SlideEditorInner({
       }
       const notify = (reason: 'changed' | 'failed') => setStatus(t(replaceMessage(reason)));
       // Written: the name chosen in the file dialog, and where it is.
-      const written = async (saved: SavedFile) => {
+      const written = async (saved: SavedFile, state: number) => {
         setFileName(saved.name);
         setNewDeck(false);
         platform.window.setTitle(`${saved.name} — ${t('app.slide')}`);
-        await engine.markSaved();
+        await engine.markSaved(state);
         platform.window.leave?.saved();
         await ctrl.run({ cmd: 'state' });
         setStatus(t(savedMessage(saved, 'slideEditor.saved'), { name: saved.path }));
       };
       typed.send();
       await ctrl.idle();
+      const state = await engine.beginSave();
       // OpenDocument presentation: a copy written by the ODF writer; Save keeps that type.
       if (variant === 'odp' || (variant === undefined && saveTarget.odp)) {
         const r = await ctrl.run({ cmd: 'exportFile', format: 'odp' });
@@ -2648,7 +2649,7 @@ function SlideEditorInner({
         );
         if (saved) {
           Object.assign(saveTarget, { untitled: false, odp: true });
-          await written(saved);
+          await written(saved, state);
         }
         return;
       }
@@ -2666,7 +2667,7 @@ function SlideEditorInner({
       );
       if (saved) {
         Object.assign(saveTarget, { untitled: false, odp: false });
-        await written(saved);
+        await written(saved, state);
       }
     },
     [ctrl, fileName, deckVariant, t, platform, engine, saveTarget, typed],
@@ -2756,20 +2757,27 @@ function SlideEditorInner({
   } | null>(null);
   const [hfDialog, setHfDialog] = useState<SlideHfSpec | null>(null);
   // View › Ruler / Gridlines / Guides (off by default, as in the reference); kept per browser.
-  const [aids, setAids] = useState<{ ruler: boolean; grid: boolean; guides: boolean }>(() => {
+  // The guides are in the file (viewTools).
+  const [ownAids, setAids] = useState<{ ruler: boolean; grid: boolean }>(() => {
     try {
       const v = JSON.parse(localStorage.getItem('bo.slide.viewAids') ?? '{}') as Record<
         string,
         unknown
       >;
-      return { ruler: v.ruler === true, grid: v.grid === true, guides: v.guides === true };
+      return { ruler: v.ruler === true, grid: v.grid === true };
     } catch {
-      return { ruler: false, grid: false, guides: false };
+      return { ruler: false, grid: false };
     }
   });
   // View › Color / Grayscale / Black and White: how slides are drawn, for this session.
   const [colorMode, setColorMode] = useState<ColorMode>('color');
-  const toggleAid = useCallback((k: 'ruler' | 'grid' | 'guides') => {
+  const runView = useCallback((cmd: SlideCommand) => ctrl.run(cmd), [ctrl]);
+  const viewTools = useViewTools(edit?.viewProps, runView);
+  const aids = useMemo(
+    () => ({ ...ownAids, guides: viewTools.showGuides }),
+    [ownAids, viewTools.showGuides],
+  );
+  const toggleAid = useCallback((k: 'ruler' | 'grid') => {
     setAids((a) => {
       const n = { ...a, [k]: !a[k] };
       try {
@@ -2780,8 +2788,6 @@ function SlideEditorInner({
       return n;
     });
   }, []);
-  // Guides: one vertical and one horizontal through the centre of the slide until moved.
-  const [guidePos, setGuidePos] = useState<{ x: number[]; y: number[] } | null>(null);
   // Several slides selected in the slide panel (Shift / Ctrl+click); empty: the current one.
   // The selection is dropped when the number of slides changes.
   const [slideSelOf, setSlideSelOf] = useState<{ count: number; sel: number[] }>({
@@ -3548,7 +3554,8 @@ function SlideEditorInner({
         shortcut: key,
         isEnabled: deck,
         isChecked: () => aids[k],
-        run: async () => toggleAid(k),
+        run: async () =>
+          k === 'guides' ? viewTools.setShowGuides(!viewTools.showGuides) : toggleAid(k),
       });
     }
     reg.register({
@@ -4460,6 +4467,7 @@ function SlideEditorInner({
     aids,
     colorMode,
     toggleAid,
+    viewTools,
     togglePainter,
     selectedSlides,
     deleteSlides,
@@ -4588,7 +4596,6 @@ function SlideEditorInner({
       ),
     [registry, t, drawing, lineTool],
   );
-  const viewTools = useViewTools();
   useEffect(
     () =>
       registerViewTools(registry, viewTools, {
@@ -6414,7 +6421,7 @@ function SlideEditorInner({
                       }}
                       guides={
                         aids.guides
-                          ? (guidePos ?? {
+                          ? (viewTools.guides ?? {
                               x: [(info?.pages[shown] ?? slideSize).width / 2],
                               y: [(info?.pages[shown] ?? slideSize).height / 2],
                             })
@@ -6422,13 +6429,12 @@ function SlideEditorInner({
                       }
                       onGuideMove={(axis, index, to) => {
                         const sz = info?.pages[shown] ?? slideSize;
-                        setGuidePos((g) => {
-                          const cur = g ?? { x: [sz.width / 2], y: [sz.height / 2] };
-                          const list = [...cur[axis]];
-                          if (to === null) list.splice(index, 1);
-                          else list[index] = to;
-                          return { ...cur, [axis]: list };
-                        });
+                        // One vertical and one horizontal through the middle until moved.
+                        const cur = viewTools.guides ?? { x: [sz.width / 2], y: [sz.height / 2] };
+                        const list = [...cur[axis]];
+                        if (to === null) list.splice(index, 1);
+                        else list[index] = to;
+                        viewTools.setGuides({ ...cur, [axis]: list });
                       }}
                       guideLabel={(pt) => {
                         const u = rulerUnit(i18n.language);

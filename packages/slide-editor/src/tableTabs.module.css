@@ -1,15 +1,40 @@
 /* Table Design and Table Layout (tableTabs.tsx), the lines over a table (tableLines.tsx). */
 
+/* The drawing is 71 x 51: a dot of it is a pixel. */
 .preview {
   display: block;
-  width: 60px;
-  height: 40px;
+  width: 71px;
+  height: 51px;
 }
 
 .gallery {
-  width: min(530px, 92vw);
-  max-height: min(520px, 70vh);
+  width: min(634px, 92vw);
+}
+
+.filter {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 2px 4px;
+}
+
+.filter select {
+  height: 26px;
+  border: 1px solid var(--bo-border);
+  border-radius: var(--bo-radius);
+  background: var(--bo-surface);
+  color: var(--bo-text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.scroll {
+  max-height: min(546px, 62vh);
   overflow: auto;
+}
+
+.scroll .heading {
+  padding: 5px 8px;
+  background: var(--bo-hover);
 }
 
 .heading {
@@ -22,16 +47,16 @@
 .styles {
   position: relative;
   display: grid;
-  grid-template-columns: repeat(7, 68px);
-  gap: 4px;
-  padding: 2px 4px;
+  grid-template-columns: repeat(7, 85px);
+  gap: 1px;
+  padding: 2px;
 }
 
 .styles button {
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 48px;
+  height: 65px;
   padding: 0;
   border: 1px solid transparent;
   border-radius: var(--bo-radius);

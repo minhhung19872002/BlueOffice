@@ -37,6 +37,10 @@ describe('View', () => {
     const tools: ViewTools = {
       grid: GRID_DEFAULT,
       setGrid: vi.fn(),
+      showGuides: false,
+      setShowGuides: vi.fn(),
+      guides: null,
+      setGuides: vi.fn(),
       dialog,
       setDialog: vi.fn(),
     };
@@ -68,7 +72,7 @@ describe('View', () => {
     fireEvent.change(screen.getByTestId('grid-spacing'), { target: { value: '4' } });
     fireEvent.click(screen.getByTestId('grid-show'));
     fireEvent.click(screen.getByTestId('view-dialog-ok'));
-    expect(tools.setGrid).toHaveBeenCalledWith({ snap: false, spacing: 18, smart: true });
+    expect(tools.setGrid).toHaveBeenCalledWith({ snap: false, spacing: 18, smart: true }, false);
     expect(toggle.mock.calls).toEqual([['grid']]);
   });
 

@@ -193,8 +193,12 @@ export class WebEngineHost implements EngineHost, SignatureBackend {
     return this.call<SlideEditResult>({ method: 'slideInsertPicture', bytes, name });
   }
 
-  async markSaved(): Promise<void> {
-    await this.call<null>({ method: 'markSaved' });
+  beginSave(): Promise<number> {
+    return this.call<number>({ method: 'beginSave' });
+  }
+
+  async markSaved(save?: number): Promise<void> {
+    await this.call<null>({ method: 'markSaved', save });
   }
 
   collabStart(seed: boolean, clientId?: number): Promise<CollabChange> {

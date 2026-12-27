@@ -237,8 +237,9 @@ export function TableLines({
               />
             ),
         )}
-      {own && own.cols.slice(1).map((_, i) => grip(own, true, i))}
-      {own && own.rows.slice(1).map((_, i) => grip(own, false, i))}
+      {/* The last ones are the right and the lower border: they size the last column and row. */}
+      {own && own.cols.map((_, i) => grip(own, true, i))}
+      {own && own.rows.map((_, i) => grip(own, false, i))}
       {line && moved !== null && (
         <path
           className={styles.moving}

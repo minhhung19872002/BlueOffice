@@ -41,11 +41,17 @@ fn dims(data: &Node) -> Vec<Dim> {
                 .iter()
                 .filter(|l| l.name == "lvl")
                 .map(|l| {
-                    let n = l
-                        .attr("ptCount")
-                        .and_then(|v| v.trim().parse::<usize>().ok())
-                        .unwrap_or(0)
-                        .min(100_000);
+                    let declared = l.attr("ptCount").and_then(|v| v.trim().parse().ok());
+                    let declared = declared.unwrap_or(0usize).min(100_000);
+                    let last = l
+                        .children
+                        .iter()
+                        .filter(|p| p.name == "pt")
+                        .filter_map(|p| p.attr("idx")?.trim().parse::<usize>().ok())
+                        .filter(|i| *i < declared)
+                        .max()
+                        .map_or(0, |i| i + 1);
+                    let n = crate::chart::point_count(declared, last);
                     let mut v = vec![None; n];
                     for p in l.children.iter().filter(|p| p.name == "pt") {
                         if let Some(i) = p.attr("idx").and_then(|i| i.trim().parse::<usize>().ok())

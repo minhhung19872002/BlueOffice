@@ -4,7 +4,7 @@ use crate::inherit::{
     chain, clr_map_of, effective_body, effective_props, show_master_shapes, theme_of, Level,
     TextStyleStack,
 };
-use crate::text_layout::{draw_text, draw_text_fx, TextEnv};
+use crate::text_layout::{draw_text, draw_text_fx, TextEnv, Turn};
 use crate::{PptxError, Result};
 use bo_drawingml::color::{resolve, ColorContext};
 use bo_drawingml::geom::{evaluate_pt, rect_geometry, Evaluated, FillMode, Seg};
@@ -95,6 +95,13 @@ impl Aff {
             a * e2 + c * f2 + e,
             b * e2 + d * f2 + f,
         ])
+    }
+    /// For what is drawn in the reading frame of turned text.
+    fn then_turn(self, turn: Turn) -> Aff {
+        match turn {
+            Turn::None => self,
+            _ => self.then(Aff(turn.matrix())),
+        }
     }
     fn apply(self, x: f64, y: f64) -> (f64, f64) {
         let [a, b, c, d, e, f] = self.0;
@@ -1934,6 +1941,10 @@ fn draw_shape_text(
     out: &mut Vec<Command>,
 ) {
     let bp = effective_body(ch);
+    // §21.1.2.1.1 bodyPr@vert: the text is laid out in the box turned with it.
+    let turn = Turn::of(bp.vert.as_deref());
+    let (bp, rect) = (turn.body(&bp), turn.rect(geom.text_rect));
+    let aff = aff.then_turn(turn);
     let stack = TextStyleStack::new(cx.pres, cx.level, ch);
     let env = TextEnv {
         theme: cx.theme,
@@ -1942,10 +1953,11 @@ fn draw_shape_text(
         part: cx.part,
         rels: cx.rels,
         followed: &cx.opts.followed,
+        upright: false,
     };
     let mut cmds = Vec::new();
     // Text rotation follows the shape unless bodyPr@upright is set.
-    let fx = draw_text_fx(tb, &bp, &stack, geom.text_rect, &env, fonts, &mut cmds);
+    let fx = draw_text_fx(tb, &bp, &stack, rect, &env, fonts, &mut cmds);
     bullet_pictures(cx, &mut cmds, images);
     // §20.1.9.19 prstTxWarp: WordArt transform over the text box.
     // (bodyPr children are not merged by `effective_body`: the nearest one wins.)
@@ -1955,7 +1967,7 @@ fn draw_shape_text(
             .and_then(|t| crate::wordart::warp_of(&t.body_pr))
     });
     if let Some(w) = warp {
-        let bx = crate::wordart::inner_box(geom.text_rect, &bp);
+        let bx = crate::wordart::inner_box(rect, &bp);
         crate::wordart::apply_warp(&mut cmds, fonts, bx, &w);
     }
     // §21.1.2.3.9 rPr ln / gradFill / pattFill / blipFill of WordArt runs.
@@ -2000,7 +2012,8 @@ fn draw_shape_text(
 }
 
 /// Caret geometry of a slide shape's text laid out in a `w × h` box (local
-/// points, origin at the box's top-left corner, before rotation) — exactly as
+/// points, origin at the box's top-left corner, before rotation; turned text in the
+/// `h × w` box turned by [`TextGeometry::turn`](crate::TextGeometry) about the centre) — exactly as
 /// [`render_slide`] draws it (§21.1.2 text body, inherited styles and body properties).
 pub fn shape_text_geometry(
     pres: &Presentation,
@@ -2018,6 +2031,7 @@ pub fn shape_text_geometry(
     let mut warnings = Vec::new();
     let geom = evaluate_pt(props.geometry.as_ref(), w, h, &mut warnings);
     let bp = effective_body(&ch);
+    let turn = Turn::of(bp.vert.as_deref());
     let stack = TextStyleStack::new(pres, level, &ch);
     let clr_map = clr_map_of(pres, level);
     let env = TextEnv {
@@ -2032,15 +2046,13 @@ pub fn shape_text_geometry(
         part: "",
         rels: &[],
         followed: &[],
+        upright: false,
     };
-    Some(crate::text_layout::text_geometry(
-        tb,
-        &bp,
-        &stack,
-        geom.text_rect,
-        &env,
-        fonts,
-    ))
+    let (bp, rect) = (turn.body(&bp), turn.rect(geom.text_rect));
+    let mut g = crate::text_layout::text_geometry(tb, &bp, &stack, rect, &env, fonts);
+    turn.shift(&mut g, w, h);
+    g.turn = turn.degrees();
+    Some(g)
 }
 
 /// Text style layers of table cells: presentation defaults and the master's
@@ -2299,6 +2311,7 @@ fn draw_chart_frame(
         part: cx.part,
         rels: cx.rels,
         followed: &cx.opts.followed,
+        upright: false,
     };
     let stack = TextStyleStack::default();
     let color = |c: Option<&ChartColor>, i: usize| -> Rgba {
@@ -2527,6 +2540,7 @@ pub fn notes_text(
         part: &notes.info.part_name,
         rels: &notes.info.rels,
         followed: &[],
+        upright: false,
     };
     let rect = [0.0, 0.0, width.max(1.0), 1.0e7];
     let geom = crate::text_layout::text_geometry(tb, &bp, &stack, rect, &env, fonts);

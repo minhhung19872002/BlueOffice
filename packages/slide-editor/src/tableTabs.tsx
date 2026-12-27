@@ -166,8 +166,10 @@ export function registerTableTools<S extends TableState>(
     );
   add('table.clearStyle', () => run({ cmd: 'setTableStyleId' }));
   for (const which of BORDERS.flat())
-    add(`table.border.${which}`, () =>
-      run({ cmd: 'tableBorders', which, ...(which === 'none' ? {} : { pen: tools.pen }) }),
+    add(
+      `table.border.${which}`,
+      () => run({ cmd: 'tableBorders', which, ...(which === 'none' ? {} : { pen: tools.pen }) }),
+      (s) => on(s) && hasLine(which, s.table?.picked),
     );
   const tool = (t: TableTool) => () => tools.setTool(tools.tool === t ? null : t);
   add(
@@ -233,9 +235,21 @@ export function registerTableTools<S extends TableState>(
 
 const solid = (color: SlidePaintColor): SlidePaintFill => ({ kind: 'solid', color });
 
+/** Whether the selected cells have such a line: one cell has none inside. */
+export function hasLine(
+  which: SlideTableBorder,
+  [rows, cols]: readonly [number, number] = [2, 2],
+): boolean {
+  if (which === 'inside') return rows > 1 || cols > 1;
+  if (which === 'insideH') return rows > 1;
+  if (which === 'insideV') return cols > 1;
+  return true;
+}
+
 // ---------------------------------------------------------------------------- Style gallery
 
 const GROUPS = ['custom', 'document', 'light', 'medium', 'dark'] as const;
+type StyleGroup = (typeof GROUPS)[number];
 
 /** Name of a style: what the deck calls it, else its look and colour. */
 export function styleName(t: T, s: SlideTableStyle): string {
@@ -273,6 +287,7 @@ function StyleGallery({
 }) {
   const [list, setList] = useState<SlideTableStyle[]>([]);
   const [menu, setMenu] = useState<string | null>(null);
+  const [filter, setFilter] = useState<StyleGroup | 'all'>('all');
   useEffect(() => {
     let live = true;
     load().then(
@@ -303,58 +318,75 @@ function StyleGallery({
     >
       {(close) => (
         <div className={styles.gallery}>
-          {GROUPS.map((g) => {
-            const of = choices.filter((_, i) => list[i]?.group === g);
-            if (of.length === 0) return null;
-            return (
-              <div key={g} role="group" aria-label={t(`slideTable.group.${g}`)}>
-                <div className={styles.heading}>{t(`slideTable.group.${g}`)}</div>
-                <div className={styles.styles}>
-                  {of.map((c) => (
-                    <button
-                      key={c.id}
-                      type="button"
-                      data-table-style={c.id}
-                      aria-label={c.label}
-                      aria-pressed={c.id === current}
-                      title={c.label}
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => {
-                        close();
-                        onPick(c.id, false);
-                      }}
-                      onContextMenu={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        setMenu(menu === c.id ? null : c.id);
-                      }}
-                    >
-                      {c.preview}
-                    </button>
-                  ))}
-                  {of.some((c) => c.id === menu) && menu && (
-                    <div className={styles.styleMenu} role="group">
-                      {(['apply', 'applyKeep'] as const).map((k) => (
-                        <button
-                          key={k}
-                          type="button"
-                          data-testid={`table-style-${k}`}
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => {
-                            close();
-                            setMenu(null);
-                            onPick(menu, k === 'applyKeep');
-                          }}
-                        >
-                          {t(`slideTable.${k}`)}
-                        </button>
-                      ))}
-                    </div>
-                  )}
+          <div className={styles.filter}>
+            <select
+              aria-label={t('slideTable.filter')}
+              data-testid="table-style-filter"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value as StyleGroup | 'all')}
+            >
+              <option value="all">{t('slideTable.group.all')}</option>
+              {GROUPS.filter((g) => list.some((s) => s.group === g)).map((g) => (
+                <option key={g} value={g}>
+                  {t(`slideTable.group.${g}`)}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className={styles.scroll}>
+            {GROUPS.map((g) => {
+              const of = choices.filter((_, i) => list[i]?.group === g);
+              if (of.length === 0 || (filter !== 'all' && filter !== g)) return null;
+              return (
+                <div key={g} role="group" aria-label={t(`slideTable.group.${g}`)}>
+                  <div className={styles.heading}>{t(`slideTable.group.${g}`)}</div>
+                  <div className={styles.styles}>
+                    {of.map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        data-table-style={c.id}
+                        aria-label={c.label}
+                        aria-pressed={c.id === current}
+                        title={c.label}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          close();
+                          onPick(c.id, false);
+                        }}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setMenu(menu === c.id ? null : c.id);
+                        }}
+                      >
+                        {c.preview}
+                      </button>
+                    ))}
+                    {of.some((c) => c.id === menu) && menu && (
+                      <div className={styles.styleMenu} role="group">
+                        {(['apply', 'applyKeep'] as const).map((k) => (
+                          <button
+                            key={k}
+                            type="button"
+                            data-testid={`table-style-${k}`}
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => {
+                              close();
+                              setMenu(null);
+                              onPick(menu, k === 'applyKeep');
+                            }}
+                          >
+                            {t(`slideTable.${k}`)}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
           <button
             type="button"
             className={styles.wide}

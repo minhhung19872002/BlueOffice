@@ -468,7 +468,7 @@ async function trouble(name) {
   return r;
 }
 
-/** What one recovery copy of `--file` costs: the engine answers nothing else while it is read. */
+/** What one recovery copy of `--file` costs, and how long the window waits for the engine meanwhile. */
 async function cost() {
   dir = mkdtempSync(join(tmpdir(), 'bo-kill-'));
   for (const d of ['cache', 'out', 'local', 'roaming']) mkdirSync(join(dir, d));
@@ -478,26 +478,49 @@ async function cost() {
     await start(file);
     await put('K0001');
     await sleep(1000);
-    const [read, write, bytes] = await exec(
+    const [read, write, waits, edit, bytes] = await exec(
       `const { invoke } = window.__TAURI_INTERNALS__;
-      return (async (sheet) => {
-        const read = [], write = [];
+      return (async (app) => {
+        const sheet = app === 'sheet';
+        const read = [], write = [], waits = [], edit = [];
+        const timed = async (f) => {
+          const at = performance.now();
+          await f();
+          return Math.round(performance.now() - at);
+        };
+        const ask = () => (sheet ? invoke('sheet_call', { method: 'info', args: [] }) : invoke('engine_init'));
+        const change = (i) => {
+          if (sheet) return invoke('sheet_call', { method: 'setInputs', args: [0, JSON.stringify([[2, 5, String(i)]])] });
+          if (app === 'doc') return invoke('engine_command', { json: JSON.stringify({ cmd: 'insertText', text: 'x' }) });
+          return invoke('engine_slide_command', { json: JSON.stringify({ cmd: 'duplicateSlide', index: 0 }) });
+        };
         let b;
         for (let i = 0; i < 5; i++) {
-          let at = performance.now();
-          b = await (sheet
-            ? invoke('sheet_binary', { method: 'save', args: ['xlsx', 0] })
-            : invoke('engine_save_pptx'));
-          read.push(Math.round(performance.now() - at));
-          at = performance.now();
-          await invoke('cache_put', new Uint8Array(b), { headers: { 'x-cache-key': 'kill.cost' } });
-          write.push(Math.round(performance.now() - at));
+          let going = true;
+          const bytes = timed(async () => {
+            b = await (sheet
+              ? invoke('sheet_binary', { method: 'save', args: ['xlsx', 0] })
+              : invoke(app === 'doc' ? 'engine_save_docx' : 'engine_save_pptx'));
+            going = false;
+          });
+          let most = 0;
+          // The first two copies without a change, the others with one.
+          if (i > 1) edit.push(await timed(() => change(i)));
+          while (going) {
+            most = Math.max(most, await timed(ask));
+            await new Promise((done) => setTimeout(done, 10));
+          }
+          waits.push(most);
+          read.push(await bytes);
+          write.push(await timed(() =>
+            invoke('cache_put', new Uint8Array(b), { headers: { 'x-cache-key': 'kill.cost' } })));
         }
-        return [read, write, b.byteLength];
+        return [read, write, waits, edit, b.byteLength];
       })(arguments[0]);`,
-      opt.app === 'sheet',
+      opt.app,
     );
-    console.log(JSON.stringify({ app: opt.app, file: basename(opt.file), bytes, read, write }));
+    const line = { app: opt.app, file: basename(opt.file), bytes, read, write, waits, edit };
+    console.log(JSON.stringify(line));
   } finally {
     await stop();
     rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });

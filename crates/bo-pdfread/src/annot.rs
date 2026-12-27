@@ -2,6 +2,7 @@
 //! stand-ins for markup without an appearance stream, and adding highlight / underline /
 //! strikeout / note / text box / rectangle comments with their own appearance streams.
 use crate::interp::{apply, invert, M};
+use crate::source::{Bytes, Parts};
 use crate::store::Document;
 use crate::{resolve, text_string, PdfDocument};
 use lopdf::{Dictionary, Object, Stream, StringFormat};
@@ -734,17 +735,24 @@ impl PdfDocument {
     /// Page tree edits rewrite the whole file instead ([`PdfDocument::save_full`]); comments,
     /// form values and content edits keep earlier revisions (and signatures over them) intact.
     pub fn save(&mut self) -> Result<Vec<u8>, String> {
+        self.save_parts()?.into_vec()
+    }
+
+    /// [`PdfDocument::save`] without reading what is copied from a large file.
+    pub fn save_parts(&mut self) -> Result<Parts, String> {
         if self.edit.structural {
-            return self.save_full(crate::SaveOptions::default());
+            return self.save_full_parts(crate::SaveOptions::default());
         }
         if self.changed.is_empty() {
             // Nothing new, or the bytes of a save that could not be written.
             self.edit.counted += std::mem::take(&mut self.edit.edits);
-            return Ok(self.bytes.whole()?.to_vec());
+            let mut all = Parts::default();
+            all.add_range(&self.bytes, 0..self.bytes.len());
+            return Ok(all);
         }
         self.compress_changed();
-        let out = crate::write::incremental(self.bytes.whole()?, &self.doc, &self.changed)?;
-        self.saved(out.clone());
+        let out = crate::write::incremental(&self.bytes, &self.doc, &self.changed)?;
+        self.saved(Bytes::from_parts(out.clone()));
         Ok(out)
     }
 
@@ -757,6 +765,6 @@ impl PdfDocument {
         if self.changed.is_empty() {
             return Ok(self.bytes.whole()?.to_vec());
         }
-        crate::write::incremental(self.bytes.whole()?, &self.doc, &self.changed)
+        crate::write::incremental(&self.bytes, &self.doc, &self.changed)?.into_vec()
     }
 }

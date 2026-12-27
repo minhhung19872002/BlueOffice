@@ -274,3 +274,126 @@ fn a_file_that_went_away_is_an_error_not_an_empty_page() {
     assert!(a.doc.render(6, RenderOptions::default()).is_err());
     assert!(a.doc.save_full(crate::SaveOptions::default()).is_err() && a.doc.save().is_err());
 }
+
+/// A caret comment on page `page`.
+fn note(d: &mut PdfDocument, page: usize) {
+    d.add_caret(page, [50.0, 40.0, 58.0, 52.0], [0, 0, 255], "Me", "seen")
+        .expect("comment");
+}
+
+fn has(b: &[u8], what: &[u8]) -> bool {
+    b.windows(what.len()).any(|w| w == what)
+}
+
+#[test]
+fn a_comment_on_a_large_file_copies_the_rest() {
+    let file = heavy(8);
+    let mut a = open(&file, "");
+    drawn(&mut a.doc, 0);
+    for round in 1..4 {
+        note(&mut a.doc, round);
+        let before = a.read.load(Ordering::Relaxed);
+        let p = a.doc.save_parts().expect("saved");
+        let read = a.read.load(Ordering::Relaxed) - before;
+        assert!(read < 300_000, "round {round}: {read} of {}", file.len());
+        let start = a.read.load(Ordering::Relaxed);
+        let mut out = Vec::new();
+        p.write_to(&mut out).expect("written");
+        assert_eq!(out.len(), p.len());
+        assert_eq!(a.read.load(Ordering::Relaxed) - start, file.len());
+        assert!(out.starts_with(&file), "what was there stays");
+        // Another program finds the same document, and so does the one that saved it.
+        let mut b = plain(&out, "");
+        assert_eq!(b.annotations().len(), round);
+        for i in 0..8 {
+            assert_eq!(
+                drawn(&mut a.doc, i),
+                drawn(&mut b, i),
+                "round {round}, page {i}"
+            );
+        }
+    }
+    // Nothing new: the same file again.
+    let p = a.doc.save_parts().expect("saved");
+    assert_eq!(p.clone().into_vec().expect("read").len(), p.len());
+}
+
+#[test]
+fn a_large_file_written_anew_copies_its_pictures() {
+    let file = heavy(6);
+    for (compress, object_streams) in [(true, false), (true, true), (false, false)] {
+        let opts = crate::SaveOptions {
+            compress,
+            object_streams,
+            ..crate::SaveOptions::default()
+        };
+        let mut a = open(&file, "");
+        a.doc.delete_pages(&[2]).expect("deleted");
+        let before = a.read.load(Ordering::Relaxed);
+        let p = a.doc.save_full_parts(opts).expect("saved");
+        assert!(a.read.load(Ordering::Relaxed) - before < 1_000_000);
+        let out = p.into_vec().expect("read");
+        assert!(out.len() < file.len() * 9 / 10, "a page less");
+        assert_eq!(has(&out, b"/ObjStm"), object_streams);
+        let mut b = plain(&out, "");
+        let mut old = plain(&file, "");
+        assert_eq!(b.page_count(), 5);
+        for (new, was) in [0, 1, 3, 4, 5].into_iter().enumerate() {
+            let want = drawn(&mut old, was);
+            assert_eq!(drawn(&mut b, new), want, "{object_streams} {new}");
+            assert_eq!(drawn(&mut a.doc, new), want);
+        }
+        // Read by the other reader too, and saved on.
+        let whole = lopdf::Document::load_mem(&out).expect("lopdf");
+        assert_eq!(whole.get_pages().len(), 5);
+        note(&mut a.doc, 0);
+        let again = a.doc.save().expect("saved");
+        assert!(again.starts_with(&out));
+        assert_eq!(plain(&again, "").annotations().len(), 1);
+    }
+}
+
+#[test]
+fn a_protected_large_file_keeps_or_changes_its_protection() {
+    let file = heavy(3);
+    let all = crate::Permissions {
+        print: true,
+        modify: true,
+        copy: true,
+        annotate: true,
+        assemble: true,
+    };
+    for aes256 in [false, true] {
+        let mut d = plain(&file, "");
+        d.set_protection("user", "owner", all, aes256)
+            .expect("protect");
+        let locked = d.save_full(crate::SaveOptions::default()).expect("saved");
+        // The same key: copied. Another one, or none: read, and written with the new one.
+        for new in [None, Some("other"), Some("")] {
+            let mut a = open(&locked, "owner");
+            a.doc.delete_pages(&[1]).expect("deleted");
+            if let Some(w) = new {
+                a.doc.set_protection(w, w, all, aes256).expect("protect");
+            }
+            let out = a.doc.save_full(crate::SaveOptions::default());
+            let out = out.expect("saved");
+            // The last picture.
+            let part = &locked[locked.len() - 100_000..][..64];
+            assert_eq!(has(&out, part), new.is_none(), "{new:?}");
+            let mut b = plain(&out, new.unwrap_or("user"));
+            let mut old = plain(&file, "");
+            for (new, was) in [(0, 0), (1, 2)] {
+                assert_eq!(drawn(&mut b, new), drawn(&mut old, was));
+                assert_eq!(drawn(&mut a.doc, new), drawn(&mut old, was));
+            }
+        }
+        // A comment.
+        let mut a = open(&locked, "owner");
+        note(&mut a.doc, 1);
+        let out = a.doc.save().expect("saved");
+        assert!(out.starts_with(&locked));
+        let mut b = plain(&out, "user");
+        assert_eq!(b.annotations().len(), 1);
+        assert_eq!(drawn(&mut b, 2), drawn(&mut plain(&file, ""), 2));
+    }
+}

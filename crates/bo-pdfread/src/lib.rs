@@ -188,7 +188,7 @@ pub use shapes11::ShapeStyle;
 pub use sigappear::{picture_rgb, signature_appearance, SignatureLook};
 #[cfg(not(target_arch = "wasm32"))]
 pub use source::FileSource;
-pub use source::{Source, LARGE_FILE};
+pub use source::{Parts, Source, LARGE_FILE};
 pub use stamps12::StampLook;
 pub use tape14::TapeLine;
 pub use templates::EmbeddedFile;

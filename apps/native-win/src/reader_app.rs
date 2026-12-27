@@ -615,8 +615,12 @@ impl Shell {
         let Some(view) = self.window.view_mut() else {
             return false;
         };
-        let bytes = view.doc_mut().save();
-        match bytes.and_then(|b| bo_savefile::write(path, &b).map_err(|e| e.to_string())) {
+        // Unchanged parts of a large file go from the old file to the new one.
+        let written = view.doc_mut().save_parts().and_then(|p| {
+            bo_savefile::write_from(path, p.len() as u64, &mut |f| p.write_to(f))
+                .map_err(|e| e.to_string())
+        });
+        match written {
             Ok(how) => {
                 if how == bo_savefile::Written::InPlace {
                     self.window

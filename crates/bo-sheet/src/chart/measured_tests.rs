@@ -1382,8 +1382,12 @@ fn bubbles_take_their_sizes_from_the_cells() {
 /// series that stand closer than their lines are left out.
 #[test]
 fn names_of_a_surface_are_listed_as_measured() {
-    let cats = ["a", "b", "c"];
-    let vals: [&[f64]; 3] = [&[4.0, 12.0, 38.0], &[8.0, 22.0, 30.0], &[15.0, 25.0, 35.0]];
+    let cats = ["a", "b", "c", "d", "e", "f"];
+    let vals: [&[f64]; 3] = [
+        &[10.0, 17.0, 24.0, 31.0, 38.0, 8.0],
+        &[15.0, 22.0, 29.0, 36.0, 6.0, 13.0],
+        &[20.0, 27.0, 34.0, 4.0, 11.0, 18.0],
+    ];
     let mut c = chart("surface3D", &cats, &vals);
     c.format.font_size = Some(1000);
     for (side, order) in [("r", true), ("b", false)] {
@@ -1396,14 +1400,14 @@ fn names_of_a_surface_are_listed_as_measured() {
             low.0 < high.0
         });
     }
-    c.legend = None;
+    c.legend = Some("r".into());
     let mut small = Vec::new();
     draw_chart_with(
         &Workbook::default(),
         0,
         &c,
         401.3,
-        170.0,
+        217.8,
         &Locale::EN_US,
         &default_color,
         false,
@@ -1434,7 +1438,7 @@ fn accents_without_a_theme_are_the_default_ones() {
         &mut |_, _, _, _, _, _| {},
         &mut out,
     );
-    assert!(!shapes(&out, Rgba(255, 192, 0, 255)).is_empty());
+    assert_eq!(shapes(&out, Rgba(255, 192, 0, 255)).len(), 1);
 }
 
 /// Chart text is kerned from 12 pt up, never in extended charts (measured in the three apps).

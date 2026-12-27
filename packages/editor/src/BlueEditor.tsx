@@ -280,7 +280,7 @@ import {
 import contextStyles from './ContextTabs.module.css';
 import { EquationOptionsDialog } from './EquationOptionsDialog';
 import { EquationFrame } from './EquationFrame';
-import { equationTab } from './EquationTab';
+import { canSaveEquation, equationTab } from './EquationTab';
 import { EquationMenuPanel, SymbolMenuPanel } from './InsertMenus';
 import {
   MoreColors,
@@ -3443,6 +3443,15 @@ function EditorInner({
         if (r && !r.error && !r.math && !leaving) store.setState({ dialog: 'equation' });
       },
     });
+    // The equation as a building block of the Equations gallery (§17.18.15 `eq`).
+    r.register({
+      id: 'equation.save',
+      isEnabled: (s) => hasDoc(s) && canSaveEquation(s.edit),
+      run: async () => {
+        if (store.getState().edit?.math) await controller.current?.run({ cmd: 'mathSelect' });
+        store.setState({ dialog: 'saveEquation' });
+      },
+    });
     r.register({
       id: 'equation.options',
       isEnabled: hasDoc,
@@ -6581,12 +6590,20 @@ function EditorInner({
                     })
                   }
                   onNew={() => void registry.execute('insert.equation', store.getState())}
+                  query={queryCommand}
+                  onBlock={(key) => void runFocus({ cmd: 'insertBuildingBlock', key })}
                   extra={[
                     {
                       id: 'equation.dialog',
                       label: t('commands.equation.dialog'),
                       enabled: true,
                       run: () => void registry.execute('equation.dialog', store.getState()),
+                    },
+                    {
+                      id: 'equation.save',
+                      label: t('commands.equation.save'),
+                      enabled: canSaveEquation(state.edit),
+                      run: () => void registry.execute('equation.save', store.getState()),
                     },
                   ]}
                   close={close}
@@ -7396,6 +7413,7 @@ function EditorInner({
                 math={state.edit.math}
                 equation={state.edit.equation}
                 run={runCommand}
+                onSave={() => void registry.execute('equation.save', store.getState())}
                 onDone={focusDoc}
               />
             )}
@@ -8359,8 +8377,13 @@ function EditorInner({
                 onContinue={(choice) => signLineRef.current?.(choice)}
               />
             )}
-            {state.dialog === 'saveBlock' && (
-              <SaveBlockDialog run={runCommand} query={queryCommand} onClose={closeDialog} />
+            {(state.dialog === 'saveBlock' || state.dialog === 'saveEquation') && (
+              <SaveBlockDialog
+                run={runCommand}
+                query={queryCommand}
+                gallery={state.dialog === 'saveEquation' ? 'eq' : undefined}
+                onClose={closeDialog}
+              />
             )}
             {state.dialog === 'blocksOrganizer' && (
               <BlocksOrganizer

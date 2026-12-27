@@ -112,7 +112,7 @@ export function EquationOptionsDialog({
       onOpenChange={(open) => !open && onClose()}
       title={key('title')}
       width={480}
-      testId="equation-options"
+      testId="equation-options-dialog"
       footer={
         <>
           <button

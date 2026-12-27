@@ -129,6 +129,7 @@ export interface EditorState {
     | 'templates'
     | 'equation'
     | 'equationOptions'
+    | 'saveEquation'
     | 'field'
     | 'fieldCode'
     | 'control'

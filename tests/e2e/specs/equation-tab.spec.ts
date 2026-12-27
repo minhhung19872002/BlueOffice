@@ -167,3 +167,32 @@ test('a new equation is an empty place in the text', async ({ page }) => {
   await expect(page.getByTestId('bo-math-zone')).toHaveCount(0);
   await expect(page.getByTestId('equation-dialog')).toHaveCount(0);
 });
+
+test('equation options and the gallery of saved equations', async ({ page }) => {
+  await newEquation(page, 'a/b');
+  const zone = page.getByTestId('bo-math-zone');
+  await menuOf(page, 'equation.menu').click();
+  await cmd(page, 'equation.editInPlace').click();
+  await expect(zone).toBeVisible();
+  // On its own line and at the left: the document's justification.
+  await page.getByTestId('equation-options').click();
+  await page.getByRole('menuitem', { name: 'Change to Display' }).click();
+  const centred = (await zone.boundingBox())!.x;
+  await cmd(page, 'equation.options').click();
+  const options = page.getByTestId('equation-options-dialog');
+  await options.getByTestId('eq-options-justify').selectOption('left');
+  await options.getByTestId('equation-options-ok').click();
+  await expect(options).toHaveCount(0);
+  await expect.poll(async () => (await zone.boundingBox())?.x).toBeLessThan(centred - 50);
+  // Saved from the menu of the frame, offered in Equation ▾.
+  await page.getByTestId('equation-options').click();
+  await page.getByRole('menuitem', { name: 'Save as New Equation' }).click();
+  const save = page.getByTestId('save-block');
+  await expect(save.getByTestId('block-gallery')).toHaveValue('eq');
+  await save.getByTestId('block-name').fill('My ratio');
+  await save.getByTestId('save-block-ok').click();
+  await expect(save).toHaveCount(0);
+  await tab(page, 'Insert');
+  await page.getByTestId('insert.equation-menu').click();
+  await expect(page.locator('[data-block="My ratio"]')).toBeVisible();
+});

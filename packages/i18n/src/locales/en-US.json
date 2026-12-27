@@ -1138,6 +1138,7 @@
       "professional": "Professional format",
       "editInPlace": "Edit equation in place",
       "dialog": "Equation from Text…",
+      "save": "Save Selection to Equation Gallery…",
       "unicode": "Unicode",
       "latex": "LaTeX",
       "text": "Text",
@@ -6057,6 +6058,7 @@
     "which": "Equation of this box:",
     "frame": {
       "select": "Select the equation",
+      "save": "Save as New Equation…",
       "options": "Equation options",
       "professional": "Professional",
       "linear": "Linear",

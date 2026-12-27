@@ -185,6 +185,12 @@ impl crate::Engine {
                 self.math_leave(true);
                 self.query_result()?
             }
+            Command::MathSelect => {
+                if let Some(at) = self.math.as_ref().map(|m| m.at) {
+                    self.select_equation(at);
+                }
+                self.edit_result(Vec::new(), (None, None, None), None)?
+            }
             Command::MathMove { motion } => self.math_move(*motion)?,
             Command::MathInsert { text } => self.math_type(text)?,
             Command::InsertText { text } if !text.contains(['\n', '\r', '\t']) => {
@@ -329,6 +335,7 @@ impl crate::Engine {
             Command::MathStructure { id } => self.math_structure_outside(id),
             Command::MathNew { prompt } => self.math_new(prompt).map(Some),
             Command::MathMove { .. }
+            | Command::MathSelect
             | Command::MathInsert { .. }
             | Command::MathDelete { .. }
             | Command::MathText { .. }
@@ -521,7 +528,11 @@ impl crate::Engine {
                 continue;
             };
             let (lx, ly) = (x - ox, y - base);
-            if gpage != page || lx < 0.0 || lx > geo.w || ly < -geo.asc || ly > geo.desc {
+            // Anywhere in its line, as in its frame.
+            let (top, bottom) = nav::line_band(self.layout.document(), at)
+                .map_or((-geo.asc, geo.desc), |(t, h)| (t - base, t - base + h));
+            let (top, bottom) = (top.min(-geo.asc), bottom.max(geo.desc));
+            if gpage != page || lx < 0.0 || lx > geo.w || ly < top || ly > bottom {
                 continue;
             }
             return Some((at, hit_slot(&geo, &nodes, lx, ly)));

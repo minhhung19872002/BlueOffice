@@ -340,16 +340,19 @@ const validName = (name: string) => name.trim() !== '' && !name.includes(',');
 export function SaveBlockDialog({
   run,
   query,
+  gallery = 'autoTxt',
   onClose,
 }: {
   run: Run;
   query: Run;
+  /** The gallery offered first. */
+  gallery?: string;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
   const [spec, setSpec] = useState<BlockSpec>({
     name: '',
-    gallery: 'autoTxt',
+    gallery,
     category: '',
     description: '',
     behavior: 'content',

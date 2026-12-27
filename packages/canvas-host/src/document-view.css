@@ -185,8 +185,10 @@
 }
 .bo-math-zone {
   position: absolute;
+  /* As high as the line; a little room beside the equation. */
+  margin-inline: -2px;
+  padding-inline: 2px;
   outline: 1px solid #8a8a8a;
-  outline-offset: 2px;
   pointer-events: none;
 }
 .bo-math-slot {

@@ -1276,6 +1276,8 @@ export type EditCommand =
   | { cmd: 'setMathOptions'; settings: MathSettings; autoBuild: boolean }
   /** A new equation that shows `prompt` until something is typed; in an equation: leave it. */
   | { cmd: 'mathNew'; prompt: string }
+  /** Select the whole equation the caret is in. */
+  | { cmd: 'mathSelect' }
   /** What is typed next in the equation is ordinary text. */
   | { cmd: 'mathText'; on: boolean }
   /** The linear form is LaTeX rather than UnicodeMath. */

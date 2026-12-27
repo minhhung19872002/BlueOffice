@@ -67,6 +67,7 @@ mod forms;
 mod forms11;
 mod function;
 mod image;
+mod import37;
 mod interp;
 mod layers36;
 mod layout20;
@@ -167,6 +168,7 @@ pub use forms11::{
     SignatureInk,
 };
 pub use image::Image;
+pub use import37::{Anchor, LayerImport, LayerTo};
 pub use layers36::{LayerInfo, LayerStates};
 pub use links_edit::{find_web_addresses, FoundLink};
 pub use markup::{Markup, MarkupKind};
@@ -210,7 +212,8 @@ use crate::store::Document;
 use bo_render::{PageList, Rgba};
 use bo_text::FontManager;
 use interp::{mul, Interp, Shared, M};
-use lopdf::{Dictionary, Object, ObjectId};
+pub use lopdf::ObjectId;
+use lopdf::{Dictionary, Object};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -312,6 +315,8 @@ pub struct TextChar {
     pub dir: [f32; 2],
     /// Font size on the page.
     pub size: f32,
+    /// The layer that hides it: its optional content group (§8.11), while it is off.
+    pub veil: Option<ObjectId>,
 }
 
 /// Where a link goes.
@@ -738,8 +743,8 @@ impl PdfDocument {
         Self::open_bytes(bytes.into(), fonts, password)
     }
 
-    /// Open a PDF whose bytes are read by position: only what is shown is read. An edit, a save
-    /// and the check of a signature read all of it.
+    /// Open a PDF whose bytes are read by position: only what is shown is read. A save, signing
+    /// and the check of a signature read all of it, a piece at a time.
     pub fn open_source(
         source: Box<dyn Source>,
         fonts: FontManager,

@@ -994,6 +994,7 @@ export function mailingsTab(c: DocRibbonContext, tools: DocMailTools): RibbonTab
   const groups: RibbonGroup[] = [
     {
       id: 'mergeCreate',
+      compactNamed: true,
       label: t('ribbon.groups.mergeCreate'),
       items: [
         big('mailings.envelopes', 'commands.mailings.envelopes', 'doc.envelope'),
@@ -1002,6 +1003,7 @@ export function mailingsTab(c: DocRibbonContext, tools: DocMailTools): RibbonTab
     },
     {
       id: 'mergeData',
+      compactNamed: true,
       label: t(mail('start')),
       items: [
         drop('mailings.start', mail('start'), 'doc.startMerge', [
@@ -1018,10 +1020,14 @@ export function mailingsTab(c: DocRibbonContext, tools: DocMailTools): RibbonTab
     },
     {
       id: 'mergeWrite',
+      compactNamed: true,
       label: t(mail('write')),
       smallColumns: true,
       items: [
-        big('mailings.highlightFields', mail('highlightFields'), 'doc.highlightFields'),
+        {
+          ...big('mailings.highlightFields', mail('highlightFields'), 'doc.highlightFields'),
+          compactAs: 'large',
+        },
         big('mailings.addressBlock', mail('addressBlock'), 'doc.addressBlock'),
         big('mailings.greetingLine', mail('greetingLine'), 'doc.greetingLine'),
         split(big('mailings.insertField', mail('insertField'), 'doc.mergeField'), [
@@ -1040,14 +1046,21 @@ export function mailingsTab(c: DocRibbonContext, tools: DocMailTools): RibbonTab
             ...tools.rules.map((k) => entry(`mailings.rule.${k}`, `mailMerge.rule.${k}`)),
             entry('mailings.showRules', 'mailMerge.rulesList.menu'),
           ],
-          { ...small, ...data },
+          { ...small, ...data, compactAs: 'icon' },
         ),
-        named('mailings.matchFields', mail('matchFields'), 'doc.matchFields'),
-        named('mailings.updateLabels', mail('updateLabels'), 'doc.updateLabels'),
+        {
+          ...named('mailings.matchFields', mail('matchFields'), 'doc.matchFields'),
+          compactAs: 'icon',
+        },
+        {
+          ...named('mailings.updateLabels', mail('updateLabels'), 'doc.updateLabels'),
+          compactAs: 'icon',
+        },
       ],
     },
     {
       id: 'mergePreview',
+      keepLarge: true,
       label: t(mail('preview')),
       smallColumns: true,
       items: [
@@ -1059,6 +1072,7 @@ export function mailingsTab(c: DocRibbonContext, tools: DocMailTools): RibbonTab
     },
     {
       id: 'mergeFinish',
+      keepLarge: true,
       label: t(mail('finishGroup')),
       items: [
         drop(

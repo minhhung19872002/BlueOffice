@@ -950,6 +950,11 @@
   min-width: 44px;
 }
 
+/* In a narrow window the icons say it alone; the boxes keep their names for screen readers. */
+[data-level='compact'] .layoutField > span:not(.layoutBox) {
+  display: none;
+}
+
 /* One box: the number, its unit, and the arrows at the right edge. */
 .layoutBox {
   display: flex;

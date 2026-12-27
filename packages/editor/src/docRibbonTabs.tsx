@@ -250,6 +250,7 @@ export function designTab(c: DocRibbonContext): RibbonTab {
     groups: [
       {
         id: 'documentFormatting',
+        keepLarge: true,
         label: t('docRibbon.groups.documentFormatting'),
         items: [
           drop('design.themes', 'commands.design.themes', 'doc.themes', themeFiles, {
@@ -302,6 +303,7 @@ export function designTab(c: DocRibbonContext): RibbonTab {
       },
       {
         id: 'pageBackground',
+        keepLarge: true,
         label: t('docRibbon.groups.pageBackground'),
         items: [
           drop('design.watermark', 'commands.design.watermark', 'doc.watermark', [], {
@@ -421,6 +423,7 @@ function pageSetupGroup(c: DocRibbonContext): RibbonGroup {
   );
   return {
     id: 'pageSetup',
+    compactNamed: true,
     label: t('docRibbon.groups.pageSetup'),
     launcher: {
       id: 'layout.pageSetup',
@@ -433,7 +436,7 @@ function pageSetupGroup(c: DocRibbonContext): RibbonGroup {
         'commands.layout.margins',
         'doc.margins',
         [...margins, apart(entry('layout.margins', 'docRibbon.customMargins'))],
-        enabled,
+        { ...enabled, compactAs: 'large' },
       ),
       drop(
         'layout.orientationMenu',
@@ -458,6 +461,7 @@ function pageSetupGroup(c: DocRibbonContext): RibbonGroup {
       ),
       drop('layout.breaks', 'commands.layout.breaks', 'doc.breaks', [], {
         ...small,
+        compactAs: 'icon',
         menuContent: (close) => <BreaksPanel close={close} run={(cmd) => void runFocus(cmd)} />,
       }),
       drop(
@@ -469,14 +473,14 @@ function pageSetupGroup(c: DocRibbonContext): RibbonGroup {
           suppress,
           apart(entry('layout.lineNumbers', 'docRibbon.lineNumbers.options')),
         ],
-        { ...small, ...enabled },
+        { ...small, ...enabled, compactAs: 'icon' },
       ),
       drop(
         'layout.hyphenationMenu',
         'commands.layout.hyphenation',
         'doc.hyphenation',
         [...hyphenation, apart(entry('layout.hyphenation', 'docRibbon.hyphenation.options'))],
-        { ...small, ...enabled },
+        { ...small, ...enabled, compactAs: 'icon' },
       ),
     ],
   };
@@ -546,6 +550,7 @@ export function arrangeGroup(c: DocRibbonContext, id: string, large: boolean): R
     id,
     label: t('ribbon.groups.arrange'),
     smallColumns: !large,
+    compactNamed: true,
     items: [
       // An object in line with the text can take a place too: it becomes a floating one.
       drop(
@@ -555,6 +560,7 @@ export function arrangeGroup(c: DocRibbonContext, id: string, large: boolean): R
         [entry('picture.position', 'docRibbon.morePositions')],
         {
           ...enabled,
+          compactAs: 'large',
           menuContent: (close) => (
             <PositionPanel
               send={(cmd) => void c.runFocus(cmd)}
@@ -578,7 +584,7 @@ export function arrangeGroup(c: DocRibbonContext, id: string, large: boolean): R
           apart(entry('picture.wrapPoints', 'drawingPoints.wrap')),
           entry('picture.wrapOptions', 'drawingLayout.more'),
         ],
-        enabled,
+        { ...enabled, compactAs: 'large' },
       ),
       split(layer('picture.order.forward', 'commands.arrange.forward', 'doc.forward'), [
         entry('picture.order.forward', 'commands.arrange.forward', 'doc.forward'),
@@ -623,7 +629,7 @@ export function arrangeGroup(c: DocRibbonContext, id: string, large: boolean): R
           entry('view.gridSettings', 'drawGrid.settings'),
         ],
         // Open without an object too: the alignments are grey then, the grid is not.
-        small,
+        { ...small, compactAs: 'icon' },
       ),
       drop(
         'arrange.groupMenu',
@@ -633,7 +639,7 @@ export function arrangeGroup(c: DocRibbonContext, id: string, large: boolean): R
           entry('arrange.group', 'commands.arrange.group', 'arrange.group'),
           entry('arrange.ungroup', 'commands.arrange.ungroup', 'arrange.ungroup'),
         ],
-        { ...small, enabled: canGroup },
+        { ...small, compactAs: 'icon', enabled: canGroup },
       ),
       drop(
         'picture.rotateMenu',
@@ -650,7 +656,7 @@ export function arrangeGroup(c: DocRibbonContext, id: string, large: boolean): R
             ),
           ),
         ],
-        { ...small, enabled: !!drawing && !state.edit?.format.groupTools },
+        { ...small, compactAs: 'icon', enabled: !!drawing && !state.edit?.format.groupTools },
       ),
     ],
   };
@@ -814,6 +820,7 @@ export function referencesTab(c: DocRibbonContext): RibbonTab {
     groups: [
       {
         id: 'toc',
+        keepLarge: true,
         label: t('docRibbon.groups.toc'),
         items: [
           drop('references.insertToc', 'docRibbon.toc', 'doc.toc', [], {
@@ -827,6 +834,7 @@ export function referencesTab(c: DocRibbonContext): RibbonTab {
       },
       {
         id: 'footnotes',
+        keepLarge: true,
         label: t('docRibbon.groups.footnotes'),
         launcher: {
           id: 'references.noteDialog',
@@ -851,6 +859,7 @@ export function referencesTab(c: DocRibbonContext): RibbonTab {
       },
       {
         id: 'citations',
+        keepLarge: true,
         label: t('docRibbon.groups.citations'),
         items: [
           drop(
@@ -906,6 +915,7 @@ export function referencesTab(c: DocRibbonContext): RibbonTab {
       },
       {
         id: 'captions',
+        keepLarge: true,
         label: t('ribbon.groups.captions'),
         items: [
           big('references.insertCaption', 'docRibbon.insertCaption', 'doc.caption'),
@@ -920,6 +930,7 @@ export function referencesTab(c: DocRibbonContext): RibbonTab {
       },
       {
         id: 'refIndex',
+        keepLarge: true,
         label: t('ribbon.groups.refIndex'),
         items: [
           big('references.markEntry', 'docRibbon.markEntry', 'doc.indexMark'),
@@ -929,6 +940,7 @@ export function referencesTab(c: DocRibbonContext): RibbonTab {
       },
       {
         id: 'authorities',
+        keepLarge: true,
         label: t('docRibbon.groups.authorities'),
         items: [
           big('references.markCitation', 'docRibbon.markCitation', 'doc.authorityMark'),
@@ -939,6 +951,7 @@ export function referencesTab(c: DocRibbonContext): RibbonTab {
       {
         // BlueDoc's own: the reference keeps fields to the keyboard and context menus.
         id: 'fields',
+        keepLarge: true,
         label: t('ribbon.groups.fields'),
         items: [
           drop('references.fieldsMenu', 'ribbon.groups.fields', 'doc.fieldUpdate', [
@@ -965,6 +978,7 @@ export function reviewTab(c: DocRibbonContext): RibbonTab {
     groups: [
       {
         id: 'proofing',
+        keepLarge: true,
         label: t('ribbon.groups.proofing'),
         items: [
           split(big('review.spellingDialog', 'docRibbon.spelling', 'doc.spelling'), [
@@ -979,6 +993,7 @@ export function reviewTab(c: DocRibbonContext): RibbonTab {
       },
       {
         id: 'speech',
+        keepLarge: true,
         label: t('ribbon.groups.speech'),
         items: [
           big('review.readAloud', 'docRibbon.readAloud', 'slide.readAloud'),
@@ -987,6 +1002,7 @@ export function reviewTab(c: DocRibbonContext): RibbonTab {
       },
       {
         id: 'accessibility',
+        keepLarge: true,
         label: t('docRibbon.groups.accessibility'),
         items: [
           split(big('review.checkDocument', 'docRibbon.checkDocument', 'slide.check'), [
@@ -1031,6 +1047,7 @@ export function reviewTab(c: DocRibbonContext): RibbonTab {
       },
       {
         id: 'markup',
+        keepLarge: true,
         label: t('docRibbon.groups.markup'),
         items: [
           control(
@@ -1098,6 +1115,7 @@ export function reviewTab(c: DocRibbonContext): RibbonTab {
       },
       {
         id: 'compare',
+        keepLarge: true,
         label: t('ribbon.groups.compare'),
         items: [
           drop('review.compareMenu', 'ribbon.groups.compare', 'doc.compare', [
@@ -1109,6 +1127,8 @@ export function reviewTab(c: DocRibbonContext): RibbonTab {
       },
       {
         id: 'protect',
+        keepLarge: true,
+        collapseFirst: true,
         label: t('ribbon.groups.protect'),
         items: [
           drop('review.protectMenu', 'ribbon.groups.protect', 'doc.protect', [
@@ -1120,6 +1140,7 @@ export function reviewTab(c: DocRibbonContext): RibbonTab {
       },
       {
         id: 'ai',
+        keepLarge: true,
         label: t('ribbon.groups.ai'),
         items: [big('ai.pane', 'commands.ai.pane', 'slide.ai')],
       },
@@ -1151,6 +1172,7 @@ export function viewTab(c: DocRibbonContext): RibbonTab {
     groups: [
       {
         id: 'views',
+        keepLarge: true,
         label: t('ribbon.groups.views'),
         items: [
           big('view.readMode', 'docRibbon.readMode', 'doc.readMode'),
@@ -1162,11 +1184,13 @@ export function viewTab(c: DocRibbonContext): RibbonTab {
       },
       {
         id: 'immersive',
+        keepLarge: true,
         label: t('docRibbon.groups.immersive'),
         items: [big('view.focusedReader', 'docRibbon.focusedReader', 'doc.immersive')],
       },
       {
         id: 'pageMovement',
+        keepLarge: true,
         label: t('docRibbon.groups.pageMovement'),
         items: [
           big(
@@ -1188,6 +1212,7 @@ export function viewTab(c: DocRibbonContext): RibbonTab {
       },
       {
         id: 'zoom',
+        keepLarge: true,
         label: t('ribbon.groups.zoom'),
         items: [
           big('view.zoomDialog', 'ribbon.groups.zoom', 'doc.zoom'),
@@ -1199,6 +1224,7 @@ export function viewTab(c: DocRibbonContext): RibbonTab {
       },
       {
         id: 'window',
+        keepLarge: true,
         label: t('ribbon.groups.window'),
         items: [
           named('window.new', 'commands.window.new', 'slide.windowNew'),
@@ -1217,6 +1243,7 @@ export function viewTab(c: DocRibbonContext): RibbonTab {
       },
       {
         id: 'macros',
+        keepLarge: true,
         label: t('docRibbon.groups.macros'),
         items: [
           split(big('script.editor', 'docRibbon.macros', 'slide.macros'), [

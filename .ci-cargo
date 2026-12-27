@@ -1,5 +1,5 @@
 linux: test -p bo-edit -p bo-engine -p bo-layout --no-fail-fast
 linux: clippy -p bo-docx -p bo-layout -p bo-edit -p bo-engine --all-targets -- -D warnings -A clippy::unused_self
-web: e2e --no-deps --project=chromium doc-shape-format.spec.ts command-ui.spec.ts ribbon-labels.spec.ts equation.spec.ts equation-tab.spec.ts online-look.spec.ts doc-review-lists.spec.ts equation-inline.spec.ts perf-renders.spec.ts a11y.spec.ts
+web: e2e --no-deps --project=chromium doc-shape-format.spec.ts command-ui.spec.ts ribbon-responsive.spec.ts ribbon-labels.spec.ts equation.spec.ts equation-tab.spec.ts online-look.spec.ts doc-review-lists.spec.ts equation-inline.spec.ts perf-renders.spec.ts a11y.spec.ts
 web: test
 web: lint

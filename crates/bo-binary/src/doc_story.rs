@@ -26,8 +26,8 @@ impl Reader {
                 size: Some(HalfPoints(20)),
                 ..RunProps::default()
             },
-            // ECMA-376 Part 1, §17.15.1.21 compat: laid out as older files are.
-            compat_mode: Some(0),
+            // [MS-DOCX] §2.3.1 compatibilityMode: what Word gives a `.doc` it saves as `.docx`.
+            compat_mode: Some(11),
             numbering: self.lists.numbering(&self.fonts, &self.styles),
             styles: self.styles.sheet(&self.fonts, &self.lists),
             ..Document::default()

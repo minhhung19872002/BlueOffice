@@ -70,6 +70,8 @@ fn a_table_with_merged_cells_and_one_inside() {
         [spans(0), spans(1), spans(2)],
         [vec![2, 1], vec![1; 3], vec![1; 3]]
     );
+    // Rows with merged cells carry sprmTFCantSplit90, which says nothing about the row.
+    assert!(t.rows.iter().all(|r| !r.props.cant_split));
     let first = &t.rows[0].cells[0];
     assert_eq!(text(&first.blocks), "Ô 1.1|Ô 1.2");
     assert_eq!(first.props.width, Some(TableWidth::Dxa(Twips(3600))));

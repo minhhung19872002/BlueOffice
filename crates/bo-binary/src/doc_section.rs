@@ -6,9 +6,9 @@ use crate::doc::{fcl, sprms, Reader};
 use crate::doc_review::{before_wall, prop_mark, Who};
 use bo_model::form::{DocProtection, PROTECT_FORMS, PROTECT_TRACKED};
 use bo_model::{
-    Block, ColumnDef, Document, HeaderFooter, Hyphenation, LineNumberRestart, LineNumbering,
-    NotePos, NoteProps, NoteRestart, NumFormat, PageNumberFormat, PageSetup, PageVAlign, Section,
-    SectionBreak, Twips,
+    Block, ColumnDef, DocGrid, DocGridType, Document, HeaderFooter, Hyphenation, LineNumberRestart,
+    LineNumbering, NotePos, NoteProps, NoteRestart, NumFormat, PageNumberFormat, PageSetup,
+    PageVAlign, Section, SectionBreak, TextDirection, Twips,
 };
 
 /// Stories of note separators before those of the sections.
@@ -100,6 +100,7 @@ fn section(grpprl: &[u8]) -> Section {
     let mut own: Vec<ColumnDef> = Vec::new();
     let mut start = None;
     let mut restarts = false;
+    let (mut grid, mut line_pitch, mut char_space) = (None, Twips(0), 0);
     let mut lines = LineNumbering {
         count_by: 0,
         start: 0,
@@ -193,6 +194,19 @@ fn section(grpprl: &[u8]) -> Section {
                     _ => LineNumberRestart::NewPage,
                 }
             }
+            // sprmSTextFlow
+            0x5033 => s.text_direction = text_flow(word),
+            // sprmSClm (§2.9.246 SClmOperand), sprmSDyaLinePitch, sprmSDxtCharSpace
+            0x5032 => {
+                grid = match word {
+                    1 => Some(DocGridType::LinesAndChars),
+                    2 => Some(DocGridType::Lines),
+                    3 => Some(DocGridType::SnapToChars),
+                    _ => None,
+                }
+            }
+            0x9031 => line_pitch = size,
+            0x7030 => char_space = u32_at(op, 0).unwrap_or(0).cast_signed(),
             _ => note_props(&mut s, sprm, byte, word),
         }
     }
@@ -200,6 +214,11 @@ fn section(grpprl: &[u8]) -> Section {
         s.columns.cols = own;
     }
     s.page_number_start = start.filter(|_| restarts);
+    s.layout.doc_grid = grid.map(|kind| DocGrid {
+        kind,
+        line_pitch,
+        char_space,
+    });
     s.line_numbers = (lines.count_by > 0).then_some(lines);
     s
 }
@@ -229,6 +248,17 @@ fn note_props(s: &mut Section, sprm: u16, byte: u8, word: u16) {
     }
 }
 
+/// §2.9.323 TextFlow; `None`: horizontal.
+pub(crate) fn text_flow(value: u16) -> Option<TextDirection> {
+    match value {
+        1 => Some(TextDirection::TbRl),
+        3 => Some(TextDirection::BtLr),
+        4 => Some(TextDirection::LrTbV),
+        5 => Some(TextDirection::TbRlV),
+        _ => None,
+    }
+}
+
 /// The character positions of a PLC without data (§2.2.2).
 pub(crate) fn positions(plc: &[u8]) -> Vec<usize> {
     (plc.chunks_exact(4))
@@ -236,10 +266,97 @@ pub(crate) fn positions(plc: &[u8]) -> Vec<usize> {
         .collect()
 }
 
+/// The options of §17.15.1.21 compat in their order there, each with its bit of Copts (§2.7.13,
+/// which begins with Copts80 §2.7.12 and Copts60 §2.7.11) and what the bit is when it holds.
+const COMPAT_OPTIONS: [(&str, usize, bool); 64] = [
+    ("useSingleBorderforContiguousCells", 8, true),
+    ("wpJustification", 30, true),
+    ("noTabHangInd", 0, true),
+    ("noLeading", 19, true),
+    ("spaceForUL", 20, false),
+    ("noColumnBalance", 5, true),
+    ("balanceSingleByteDoubleByteWidth", 15, false),
+    ("noExtraLineSpacing", 27, true),
+    ("doNotLeaveBackslashAlone", 12, false),
+    ("ulTrailSpace", 14, false),
+    ("doNotExpandShiftReturn", 13, false),
+    ("spacingInWholePoints", 17, true),
+    ("lineWrapLikeWord6", 25, true),
+    ("printBodyTextBeforeHeader", 18, true),
+    ("printColBlack", 4, true),
+    ("wpSpaceWidth", 29, true),
+    ("showBreaksInFrames", 10, true),
+    ("subFontBySize", 24, true),
+    ("suppressBottomSpacing", 28, true),
+    ("suppressTopSpacing", 7, true),
+    ("suppressSpacingAtTopOfPage", 16, true),
+    ("suppressTopSpacingWP", 22, true),
+    ("suppressSpBfAfterPgBrk", 2, true),
+    ("swapBordersFacingPages", 11, true),
+    ("convMailMergeEsc", 6, true),
+    ("truncateFontHeightsLikeWP6", 23, true),
+    ("mwSmallCaps", 21, true),
+    ("usePrinterMetrics", 31, true),
+    ("doNotSuppressParagraphBorders", 26, true),
+    ("wrapTrailSpaces", 3, true),
+    ("footnoteLayoutLikeWW8", 33, true),
+    ("shapeLayoutLikeWW8", 32, true),
+    ("alignTablesRowByRow", 38, true),
+    ("forgetLastTabAlignment", 36, true),
+    ("adjustLineHeightInTable", 35, false),
+    ("autoSpaceLikeWord95", 37, true),
+    ("noSpaceRaiseLower", 1, true),
+    ("doNotUseHTMLParagraphAutoSpacing", 34, true),
+    ("layoutRawTableWidth", 39, true),
+    ("layoutTableRowsApart", 40, true),
+    ("useWord97LineBreakRules", 41, true),
+    ("doNotBreakWrappedTables", 42, true),
+    ("doNotSnapToGridInCell", 43, true),
+    ("selectFldWithFirstOrLastChar", 44, true),
+    ("applyBreakingRules", 45, true),
+    ("doNotWrapTextWithPunct", 46, true),
+    ("doNotUseEastAsianBreakRules", 47, true),
+    ("useWord2002TableStyleRules", 48, true),
+    ("growAutofit", 49, true),
+    ("useNormalStyleForList", 50, true),
+    ("doNotUseIndentAsNumberingTabStop", 51, true),
+    ("useAltKinsokuLineBreakRules", 52, true),
+    ("allowSpaceOfSameStyleInTable", 53, true),
+    ("doNotSuppressIndentation", 54, true),
+    ("doNotAutofitConstrainedTables", 55, true),
+    ("autofitToFirstFixedWidthCell", 56, true),
+    ("underlineTabInNumList", 57, true),
+    ("displayHangulFixedWidth", 58, true),
+    ("splitPgBreakAndParaMark", 59, true),
+    ("doNotVertAlignCellWithSp", 60, true),
+    ("doNotBreakConstrainedForcedTable", 61, true),
+    ("doNotVertAlignInTxbx", 62, true),
+    ("useAnsiKerningPairs", 63, true),
+    ("cachedColBalance", 64, true),
+];
+
+/// The compatibility options that hold, from Dop2000, Dop95 or DopBase, whichever is there.
+fn compat_options(dop: &[u8]) -> Vec<String> {
+    let copts = match dop.len() {
+        540.. => &dop[508..540],
+        88.. => &dop[84..88],
+        10.. => &dop[8..10],
+        _ => &[],
+    };
+    let holds = |&&(_, bit, when): &&(&str, usize, bool)| {
+        (copts.get(bit / 8)).is_some_and(|b| (b >> (bit % 8) & 1 != 0) == when)
+    };
+    let options = COMPAT_OPTIONS.iter().filter(holds);
+    options.map(|(name, ..)| (*name).to_owned()).collect()
+}
+
 /// What holds for the whole document (§2.7.2 DopBase, §2.7.8 Dop2003).
 pub(crate) fn settings(dop: &[u8], doc: &mut Document) {
     let bit = |byte: usize, bit: u8| dop.get(byte).is_some_and(|b| b >> bit & 1 != 0);
     let size = |at: usize| u16_at(dop, at).ok().filter(|v| *v > 0);
+    doc.compat_options = compat_options(dop);
+    doc.do_not_expand_shift_return =
+        (doc.compat_options.iter()).any(|o| o == "doNotExpandShiftReturn");
     // fFacingPages, fRevMarking, fMirrorMargins, dxaTab
     doc.even_and_odd_headers = bit(0, 0);
     doc.track_revisions = bit(5, 7);
@@ -333,6 +450,49 @@ impl Reader {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grid_and_direction_of_a_section() {
+        // sprmSClm, sprmSDyaLinePitch, sprmSDxtCharSpace, sprmSTextFlow
+        let s = section(&[
+            0x32, 0x50, 1, 0, 0x31, 0x90, 0x83, 1, 0x30, 0x70, 0x85, 4, 0, 0, 0x33, 0x50, 3, 0,
+        ]);
+        let grid = DocGrid {
+            kind: DocGridType::LinesAndChars,
+            line_pitch: Twips(387),
+            char_space: 1157,
+        };
+        assert_eq!(s.layout.doc_grid, Some(grid));
+        assert_eq!(s.text_direction, Some(TextDirection::BtLr));
+        // A line pitch alone is no grid.
+        let s = section(&[0x31, 0x90, 0x68, 1]);
+        assert_eq!((s.layout.doc_grid, s.text_direction), (None, None));
+    }
+
+    #[test]
+    fn compatibility_options() {
+        // What Word writes for a document of its own, and the list it gives that `.doc` when it
+        // saves it as `.docx`.
+        let mut dop = vec![0u8; 694];
+        let copts = [0, 0xF0, 0x10, 0, 8, 0, 0xFC, 0xFD, 1];
+        dop[508..517].copy_from_slice(&copts);
+        let word = "useNormalStyleForList doNotUseIndentAsNumberingTabStop \
+            useAltKinsokuLineBreakRules allowSpaceOfSameStyleInTable doNotSuppressIndentation \
+            doNotAutofitConstrainedTables autofitToFirstFixedWidthCell displayHangulFixedWidth \
+            splitPgBreakAndParaMark doNotVertAlignCellWithSp doNotBreakConstrainedForcedTable \
+            doNotVertAlignInTxbx useAnsiKerningPairs cachedColBalance";
+        assert_eq!(compat_options(&dop).join(" "), word);
+        // fExpShRtn off: a line that ends in a break is not stretched.
+        dop[509] = 0xD0;
+        let mut doc = Document::default();
+        settings(&dop, &mut doc);
+        assert!(doc.do_not_expand_shift_return);
+        assert_eq!(doc.compat_options[0], "doNotExpandShiftReturn");
+        // Only DopBase: fNoColumnBalance.
+        let options = compat_options(&[0, 0, 0, 0, 0, 0, 0, 0, 0x20, 0xF0]);
+        assert_eq!(options, ["noColumnBalance"]);
+        assert_eq!(compat_options(&dop[..9]), [""; 0]);
+    }
 
     #[test]
     fn settings_of_the_whole_document() {

@@ -408,7 +408,7 @@ import {
   registerCellMediaCommands,
   sheetMediaSource,
 } from './cellMedia';
-import { EditOpening, playKeys, putText } from './cellTyping';
+import { EditOpening, playKeys, putText, type HeldKey } from './cellTyping';
 import { SHEET_LESSONS } from './lessons';
 import type {
   CellMediaState,
@@ -3064,10 +3064,16 @@ function SheetEditorInner({
 
   /**
    * Opens the cell editor with `initial`, or with the content of the cell (`at`, else the
-   * active one). Keys pressed until the content is there go into the edit in their order.
+   * active one). Keys pressed until the content is there go into the edit in their order;
+   * `held`: the wait began already (a double click whose target the engine tells).
    */
   const startEdit = useCallback(
-    async (inPlace: boolean, initial?: string, at?: CellPos): Promise<string | null> => {
+    async (
+      inPlace: boolean,
+      initial?: string,
+      at?: CellPos,
+      held?: readonly HeldKey[] | null,
+    ): Promise<string | null> => {
       if (!host) return null;
       const pos = at ?? selection.active;
       const inBar = !!barRef.current && document.activeElement === barRef.current;
@@ -3082,7 +3088,7 @@ function SheetEditorInner({
         open(initial);
         return initial;
       }
-      const keys = opening.begin();
+      const keys = held ?? opening.begin();
       if (!keys) return null;
       let text: string;
       try {
@@ -7176,12 +7182,14 @@ function SheetEditorInner({
 
   const onMouseDown = async (e: ReactMouseEvent) => {
     if (e.button !== 0) return;
+    // The canvas takes no focus: left to the browser, the click would take it from the cell
+    // input until the next frame, and letters typed right after it would be lost.
+    e.preventDefault();
     if (edit) {
       // A click while the caret of a formula can take a reference picks the clicked cell.
       const el = lastInput.current === 'bar' ? barRef.current : inputRef.current;
       const at = el?.selectionStart ?? edit.text.length;
       if (picking.current || canPoint(edit.text, at)) {
-        e.preventDefault();
         const now = hitNow(e);
         const hit = now?.kind === 'cell' ? now : await hitAt(e);
         if (hit?.kind === 'cell') {
@@ -7211,7 +7219,6 @@ function SheetEditorInner({
       const at = gridPoint(e);
       const start = at && cellNear(grid!.g, at.x, at.y);
       if (start) {
-        e.preventDefault();
         if (edit) await commit();
         drag.current = { kind: 'move', source: rangeOf(selection), start, to: null };
         focusInput();
@@ -7766,11 +7773,30 @@ function SheetEditorInner({
   }, []);
 
   const onDoubleClick = async (e: ReactMouseEvent) => {
+    const clickX = e.clientX;
     const local = hitNow(e);
-    const hit =
-      local && local.kind !== 'none' && (local.kind !== 'cell' || !overCells)
-        ? local
-        : await hitAt(e);
+    const quick = local && local.kind !== 'none' && (local.kind !== 'cell' || !overCells);
+    const keys = opening.begin();
+    const hit = quick ? local : await hitAt(e).catch(() => null);
+    const pivot = hit?.kind === 'cell' && pivots.sheet === sheet;
+    const source = pivot ? pivotAt(pivots.list, hit.row, hit.col) : null;
+    const a = source && !source.model ? source.dataArea : null;
+    const drill =
+      !!a &&
+      hit?.kind === 'cell' &&
+      hit.row >= a.r0 &&
+      hit.row <= a.r1 &&
+      hit.col >= a.c0 &&
+      hit.col <= a.c1;
+    if (hit?.kind === 'cell' && !drill) {
+      // Edit in place with the caret where the cell was double-clicked.
+      const pos = shownCell({ row: hit.row, col: hit.col }, merges);
+      const text = await startEdit(true, undefined, pos, keys);
+      if (text !== null) placeCaret(clickX, text);
+      return;
+    }
+    // No edit after all: the keys pressed meanwhile are for the sheet.
+    if (keys && opening.done(keys)) playKeys(editInput, keys);
     if (!hit) return;
     if (hit.kind === 'columnEdge' || hit.kind === 'rowEdge') {
       const rows = hit.kind === 'rowEdge';
@@ -7786,16 +7812,7 @@ function SheetEditorInner({
       void openSmartArt(sheet, hit.index);
     } else if (hit.kind === 'cell') {
       // A value cell of a pivot table shows its source records instead of being edited.
-      const p = pivots.sheet === sheet ? pivotAt(pivots.list, hit.row, hit.col) : null;
-      const a = p && !p.model ? p.dataArea : null;
-      if (a && hit.row >= a.r0 && hit.row <= a.r1 && hit.col >= a.c0 && hit.col <= a.c1)
-        void drillDown(hit.row, hit.col);
-      else {
-        // Edit in place with the caret where the cell was double-clicked.
-        const clickX = e.clientX;
-        const text = await startEdit(true);
-        if (text !== null) placeCaret(clickX, text);
-      }
+      void drillDown(hit.row, hit.col);
     }
   };
 

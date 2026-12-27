@@ -11,8 +11,6 @@ pub enum DocLost {
     Pictures,
     /// Shapes, text boxes and pictures beside the text.
     Shapes,
-    /// Numbering (the numbers stay, as text).
-    Numbering,
     /// Comments.
     Comments,
     /// Tracked changes (both the old and the new text stay).
@@ -25,7 +23,6 @@ impl DocLost {
         match self {
             DocLost::Pictures => "pictures",
             DocLost::Shapes => "shapes",
-            DocLost::Numbering => "numbering",
             DocLost::Comments => "comments",
             DocLost::TrackedChanges => "trackedChanges",
         }
@@ -33,13 +30,8 @@ impl DocLost {
 }
 
 /// The parts of the document `fib` tells of; `text`: the characters of all stories,
-/// `chpx` and `papx`: the direct formats of the file.
-pub(crate) fn find(
-    fib: &Fib,
-    text: &[(u16, u32)],
-    chpx: &[PropRun],
-    papx: &[PropRun],
-) -> BTreeSet<DocLost> {
+/// `chpx`: the direct character formats of the file.
+pub(crate) fn find(fib: &Fib, text: &[(u16, u32)], chpx: &[PropRun]) -> BTreeSet<DocLost> {
     let mut out = BTreeSet::new();
     let mut add = |yes: bool, kind| {
         if yes {
@@ -53,20 +45,13 @@ pub(crate) fn find(
     let shapes = [fcl::PLC_SPA_MOM, fcl::PLC_SPA_HDR];
     add(shapes.iter().any(|i| len(*i) > 0), DocLost::Shapes);
     let chpx_used = used(chpx, text);
-    let papx_used = used(papx, text);
-    let has = |runs: &[&PropRun], skip: usize, sprm: &[u16]| {
+    let has = |runs: &[&PropRun], sprm: &[u16]| {
         runs.iter().any(|r| {
-            (sprms(r.grpprl.get(skip..).unwrap_or_default()).iter())
-                .any(|(s, op)| sprm.contains(s) && op.iter().any(|b| *b != 0))
+            (sprms(&r.grpprl).iter()).any(|(s, op)| sprm.contains(s) && op.iter().any(|b| *b != 0))
         })
     };
-    // §2.6.2 sprmPIlfo
-    add(has(&papx_used, 2, &[0x460B]), DocLost::Numbering);
     // §2.6.1 sprmCFRMarkDel, sprmCFRMarkIns
-    add(
-        has(&chpx_used, 0, &[0x0800, 0x0801]),
-        DocLost::TrackedChanges,
-    );
+    add(has(&chpx_used, &[0x0800, 0x0801]), DocLost::TrackedChanges);
     // §2.4.? a picture is U+0001 with sprmCPicLocation.
     let picture = text.iter().filter(|c| c.0 == 0x01).any(|&(_, fc)| {
         crate::doc::find_run(chpx, fc)

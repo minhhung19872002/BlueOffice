@@ -3,7 +3,8 @@
 
 use bo_binary::{read_doc_lost, DocLost};
 use bo_model::{
-    Alignment, Block, Color, Document, HeightRule, RunContent, Table, TableWidth, Twips, VMerge,
+    Alignment, Block, Color, Document, HeightRule, NumFormat, RunContent, Table, TableWidth, Twips,
+    VMerge,
 };
 
 fn open(name: &str) -> (Document, Vec<DocLost>) {
@@ -15,13 +16,13 @@ fn open(name: &str) -> (Document, Vec<DocLost>) {
 /// What the reader leaves out is told, and only that.
 #[test]
 fn what_is_not_read_is_told() {
-    use DocLost::{Comments, Numbering, Pictures, Shapes, TrackedChanges};
+    use DocLost::{Comments, Pictures, Shapes, TrackedChanges};
     let kinds: [(&str, &[DocLost]); 8] = [
         ("doc-tables", &[]),
         ("doc-headers", &[]),
         ("doc-notes", &[]),
         ("doc-fields", &[]),
-        ("doc-lists", &[Numbering]),
+        ("doc-lists", &[]),
         ("doc-pictures", &[Pictures]),
         ("doc-changes", &[Comments, TrackedChanges]),
         ("doc-shapes", &[Shapes]),
@@ -169,4 +170,30 @@ fn fields_links_and_bookmarks() {
     );
     assert!(field(p(3), r"REF dich \h"), "{:?}", items(p(3)));
     assert_eq!(p(3).runs[0].props.link.as_deref(), Some("#dich"));
+}
+
+#[test]
+fn lists_are_numbering() {
+    let (doc, _) = open("doc-lists");
+    let p = |n: usize| doc.sections[0].blocks[n].as_paragraph().unwrap();
+    let nums: Vec<_> = (0..7).map(|n| p(n).props.num).collect();
+    let ilvl = |n: usize| nums[n].map(|r| r.ilvl);
+    assert_eq!([0, 1, 2, 3].map(ilvl), [0, 1, 1, 0].map(Some));
+    let one = nums[0].unwrap().num_id;
+    assert!(nums[..4].iter().all(|r| r.unwrap().num_id == one));
+    assert_eq!(nums[5], None);
+    assert_ne!(nums[6].unwrap().num_id, one);
+    let level = |n: usize| {
+        let r = nums[n].unwrap();
+        let num = doc.numbering.nums.iter().find(|x| x.id == r.num_id);
+        let id = num.unwrap().abstract_id;
+        let list = doc.numbering.abstracts.iter().find(|a| a.id == id);
+        &list.unwrap().levels[usize::from(r.ilvl)]
+    };
+    assert_eq!(level(0).format, NumFormat::Decimal);
+    assert_eq!(level(1).format, NumFormat::LowerLetter);
+    assert!(level(0).text.starts_with("%1") && level(1).text.starts_with("%2"));
+    assert_eq!(level(4).format, NumFormat::Bullet);
+    // The words have no number of their own.
+    assert_eq!(p(0).plain_text(), "Điều thứ nhất");
 }

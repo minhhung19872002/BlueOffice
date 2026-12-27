@@ -19,6 +19,7 @@ impl Reader {
             },
             // ECMA-376 Part 1, §17.15.1.21 compat: laid out as older files are.
             compat_mode: Some(0),
+            numbering: self.lists.numbering(&self.fonts),
             ..Document::default()
         };
         let chars = std::mem::take(&mut self.chars);
@@ -97,20 +98,6 @@ impl Reader {
         let marked = matches!(mark, 0x0D | 0x07 | 0x0C);
         let look = self.para_props(mark_fc);
         line.run = None;
-        if let Some(l) = look.label {
-            let chp = Chp {
-                props: l.props,
-                ..Chp::default()
-            };
-            if !l.text.is_empty() {
-                line.push(&chp, RunContent::Text(l.text));
-            }
-            match l.follow {
-                0 => line.push(&chp, RunContent::Tab),
-                1 => line.push(&chp, RunContent::Text(" ".into())),
-                _ => {}
-            }
-        }
         let end = if marked { at.end - 1 } else { at.end };
         let mut i = at.start;
         while i < end {

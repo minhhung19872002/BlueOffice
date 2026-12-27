@@ -7,10 +7,11 @@
 //! (`DerefMut`), so the index can never be stale.
 //!
 //! A file whose saved results stand is opened without a formula engine; the slot builds it
-//! right before the first mutable access, from the workbook as it was read.
+//! right before the first mutable access, from the workbook as it was read — unless it was
+//! built in idle time before that ([`WbSlot::build_in_background`], [`WbSlot::build_slice`]).
 
 use std::ops::{Deref, DerefMut};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use bo_model::sheet::{CellRange, FormulaKind, Workbook, Worksheet};
 use bo_sheet::live::DeferredCalc;
@@ -20,19 +21,25 @@ pub(crate) type SheetArrays = Vec<((u32, u32), CellRange)>;
 
 /// The open workbook plus a lazily built legacy-array index.
 pub(crate) struct WbSlot {
-    wb: Workbook,
+    /// Shared only with a thread building the formula engine.
+    wb: Arc<Workbook>,
     /// Per-sheet array anchors; `None` until read after the last mutable access.
     arrays: Mutex<Option<Vec<SheetArrays>>>,
     /// The formula engine still to be built.
     calc: Option<DeferredCalc>,
+    /// The thread building it.
+    #[cfg(not(target_arch = "wasm32"))]
+    building: Option<std::thread::JoinHandle<()>>,
 }
 
 impl WbSlot {
     pub(crate) fn new(wb: Workbook) -> Self {
         Self {
-            wb,
+            wb: Arc::new(wb),
             arrays: Mutex::new(None),
             calc: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            building: None,
         }
     }
 
@@ -42,9 +49,40 @@ impl WbSlot {
     }
 
     /// Whether the formula engine is still to be built.
-    #[cfg(test)]
     pub(crate) fn is_deferred(&self) -> bool {
         self.calc.is_some()
+    }
+
+    /// Whether the formula engine is still to be built or being built.
+    pub(crate) fn engine_is_coming(&self) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.building.is_some() {
+            return true;
+        }
+        self.calc.is_some()
+    }
+
+    /// Builds the formula engine on a thread; a change made meanwhile waits for it.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn build_in_background(&mut self) {
+        let Some(calc) = self.calc.take() else {
+            return;
+        };
+        let wb = Arc::clone(&self.wb);
+        // Without a thread the engine is missing at the first change and is built there.
+        self.building = std::thread::Builder::new()
+            .name("bo-sheet-calc".into())
+            .spawn(move || calc.build(&wb))
+            .ok();
+    }
+
+    /// Builds about `cells` cells of the formula engine; whether there is more to build.
+    pub(crate) fn build_slice(&mut self, cells: usize) -> bool {
+        let more = (self.calc.as_mut()).is_some_and(|c| c.step(&self.wb, cells));
+        if !more {
+            self.calc = None;
+        }
+        more
     }
 
     /// The legacy array formula (anchor, range) of sheet `sheet` covering `(row, col)`.
@@ -169,13 +207,18 @@ impl DerefMut for WbSlot {
         if let Some(calc) = self.calc.take() {
             calc.build(&self.wb);
         }
-        &mut self.wb
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(thread) = self.building.take() {
+            // If it failed, the engine is built again by the change itself.
+            let _ = thread.join();
+        }
+        Arc::make_mut(&mut self.wb)
     }
 }
 
 impl Clone for WbSlot {
     fn clone(&self) -> Self {
-        Self::new(self.wb.clone())
+        Self::new(Workbook::clone(&self.wb))
     }
 }
 

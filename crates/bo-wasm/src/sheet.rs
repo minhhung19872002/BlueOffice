@@ -73,6 +73,13 @@ impl WasmSheet {
         ))
     }
 
+    /// Builds about `cells` cells of the formula engine a file was opened without, for idle
+    /// time after the first view; returns whether there is more to build.
+    #[wasm_bindgen(js_name = prepareCalculation)]
+    pub fn prepare_calculation(&mut self, cells: usize) -> bool {
+        self.inner.prepare_calculation_slice(cells)
+    }
+
     /// Opens a new empty workbook (one sheet) under the document name `name`; returns its info as JSON.
     #[wasm_bindgen(js_name = newWorkbook)]
     pub fn new_workbook(&mut self, name: &str) -> Result<String, JsError> {

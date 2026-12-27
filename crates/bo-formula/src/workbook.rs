@@ -103,10 +103,15 @@ impl Formula {
         }
     }
 
-    /// The formula of text `source`, which was parsed to `expr`; the tree is not kept.
-    fn without_tree(expr: &Expr, source: &str) -> Formula {
+    /// The formula of text `source`, which was parsed to `expr`. The tree is kept when asked
+    /// for, unless the formula runs as a [`Program`].
+    fn loaded(expr: Expr, source: &str, keep_tree: bool) -> Formula {
+        let simple = Program::compile(&expr);
+        if keep_tree && simple.is_none() {
+            return Formula::new(expr, None);
+        }
         Formula {
-            simple: Program::compile(expr),
+            simple,
             expr: std::sync::OnceLock::new(),
             source: Some(source.into()),
             text: std::sync::OnceLock::new(),
@@ -765,11 +770,7 @@ impl Workbook {
         areas.shrink_to_fit();
         Ok(ParsedFormula {
             // Text formatted on first use, like `set_formula`.
-            formula: if keep_tree {
-                Formula::new(expr, None)
-            } else {
-                Formula::without_tree(&expr, formula)
-            },
+            formula: Formula::loaded(expr, formula, keep_tree),
             areas,
             volatile,
             web: volatile && formula.to_ascii_uppercase().contains("WEBSERVICE"),

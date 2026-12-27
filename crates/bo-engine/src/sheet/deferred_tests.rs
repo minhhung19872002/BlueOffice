@@ -51,6 +51,14 @@ fn look(e: &mut SheetEngine) {
     e.info().unwrap();
 }
 
+/// The engine as it was before files opened without one: built from the saved results.
+fn eager(bytes: &[u8]) -> SheetEngine {
+    let mut e = SheetEngine::new();
+    e.open(bytes, "a.xlsx").unwrap();
+    e.live.rebuild_from_file(e.wb.as_deref_mut().unwrap());
+    e
+}
+
 /// Runs a command; `type` stands for typing into cells.
 fn run(e: &mut SheetEngine, v: &Value) -> crate::Result<String> {
     if v["cmd"] != "type" {
@@ -158,15 +166,25 @@ fn the_first_change_gives_what_it_gives_with_an_engine() {
         ),
     ];
     let then = json!({"cmd": "type", "cells": [[1, 0, "3"], [2, 0, "4"]]});
-    for (what, cmd) in first {
+    let idle = ["no idle time", "one slice", "every slice", "a thread"];
+    for ((what, cmd), idle) in first.iter().flat_map(|f| idle.map(|i| (f, i))) {
+        let what = &format!("{what}, {idle}");
         let mut a = SheetEngine::new();
         a.open(&bytes, "a.xlsx").unwrap();
         assert!(deferred(&a));
         look(&mut a);
-        let mut b = SheetEngine::new();
-        b.open(&bytes, "a.xlsx").unwrap();
-        b.live.rebuild_from_file(b.wb.as_deref_mut().unwrap());
-        for step in [&cmd, &then] {
+        match idle {
+            "one slice" => assert!(a.prepare_calculation_slice(7)),
+            "every slice" => {
+                while a.prepare_calculation_slice(7) {}
+                assert!(!deferred(&a));
+                look(&mut a);
+            }
+            "a thread" => a.prepare_calculation(),
+            _ => {}
+        }
+        let mut b = eager(&bytes);
+        for step in [cmd, &then] {
             let x = run(&mut a, step);
             let y = run(&mut b, step);
             assert_eq!(x.as_ref().ok(), y.as_ref().ok(), "{what}: {x:?} / {y:?}");
@@ -179,6 +197,173 @@ fn the_first_change_gives_what_it_gives_with_an_engine() {
             assert_eq!(a.undo().unwrap(), b.undo().unwrap(), "{what}");
             let d = differences(a.workbook().unwrap(), b.workbook().unwrap());
             assert!(d.is_empty(), "{what}, undone: {d:#?}");
+        }
+    }
+}
+
+#[test]
+fn what_only_reads_gives_the_same_without_an_engine() {
+    let bytes = file(&[]);
+    let mut a = SheetEngine::new();
+    a.open(&bytes, "a.xlsx").unwrap();
+    let mut b = eager(&bytes);
+    for cmd in [
+        json!({"cmd": "find", "query": "1234"}),
+        json!({"cmd": "find", "query": "Rate", "inFormulas": true}),
+        json!({"cmd": "columnEntries", "sheet": 0, "row": 30, "col": 0}),
+        json!({"cmd": "dataEdge", "sheet": 0, "row": 0, "col": 1, "dir": "down"}),
+        json!({"cmd": "calcOptions"}),
+        json!({"cmd": "watchValues", "cells": [{"sheet": 0, "row": 0, "col": 4}]}),
+        json!({"cmd": "checkFormula", "formula": "=A1+1"}),
+        json!({"cmd": "copy", "sheet": 0, "range": {"r0": 0, "c0": 0, "r1": 9, "c1": 4}}),
+    ] {
+        let (x, y) = (run(&mut a, &cmd), run(&mut b, &cmd));
+        assert!(x.is_ok(), "{cmd}: {x:?}");
+        assert_eq!(x.ok(), y.ok(), "{cmd}");
+        assert!(deferred(&a), "{cmd} reads what is in the workbook");
+    }
+    for format in ["xlsx", "csv", "ods"] {
+        assert!(
+            a.save(format, 0).unwrap() == b.save(format, 0).unwrap(),
+            "{format}"
+        );
+    }
+    assert!(!a.export_pdf().unwrap().is_empty());
+    let d = differences(a.workbook().unwrap(), b.workbook().unwrap());
+    assert!(d.is_empty(), "{d:#?}");
+}
+
+/// A change made by somebody else is a first change too.
+#[test]
+fn a_remote_change_is_calculated() {
+    let bytes = file(&[]);
+    let mut lazy = SheetEngine::new();
+    lazy.open(&bytes, "a.xlsx").unwrap();
+    assert!(deferred(&lazy));
+    let mut results = Vec::new();
+    for mut host in [lazy, eager(&bytes)] {
+        let seed = host.collab_start(true, 1).unwrap();
+        let mut guest = SheetEngine::new();
+        guest.new_workbook("Book1.xlsx").unwrap();
+        guest.collab_start(false, 2).unwrap();
+        guest.collab_apply(&seed).unwrap();
+        guest.collab_local().unwrap();
+        guest.set_inputs(0, &[(2, 0, "50".to_owned())]).unwrap();
+        let change = guest.collab_local().unwrap();
+        host.collab_apply(&change).unwrap();
+        results.push(host.workbook().unwrap().clone());
+    }
+    let d = differences(&results[0], &results[1]);
+    assert!(d.is_empty(), "{d:#?}");
+    let b1 = &results[0].sheets[0].cell(0, 1).unwrap().value;
+    assert_eq!(*b1, CellValue::Number(50.0), "=A1*2+$A$3");
+}
+
+/// The saved workbook with some results replaced and a `calcPr`.
+fn with_results(more: &[(u32, u32, &str)], saved: &[(u32, u32, CellValue)], calc: &str) -> Vec<u8> {
+    let mut wb = bo_xlsx::read_xlsx(&file(more)).unwrap();
+    for (r, c, v) in saved {
+        wb.sheets[0].cells.get_mut(&(*r, *c)).unwrap().value = v.clone();
+    }
+    if !calc.is_empty() {
+        wb.unknown.retain(|x| !x.xml.contains("calcPr"));
+        wb.unknown.push(bo_model::sheet::RawXml {
+            after: "definedNames".into(),
+            xml: calc.into(),
+        });
+    }
+    bo_xlsx::write_xlsx(&wb).unwrap()
+}
+
+fn number(e: &SheetEngine, r: u32, c: u32) -> CellValue {
+    e.workbook().unwrap().sheets[0]
+        .cell(r, c)
+        .unwrap()
+        .value
+        .clone()
+}
+
+const STALE: CellValue = CellValue::Number(-1234.0);
+
+/// Volatile functions and formulas without a result are calculated when a file opens, with
+/// what depends on them and nothing else.
+#[test]
+fn only_what_is_volatile_or_missing_is_calculated_when_opening() {
+    let more = [
+        (0, 8, "=OFFSET(A1,1,0)*10"),
+        (1, 8, "=I1+1"),
+        (2, 8, "=A2+1"),
+        (3, 8, "=I3+1"),
+    ];
+    let wrong = CellValue::Number(-5.0);
+    let mut saved: Vec<_> = (0..4).map(|r| (r, 8, wrong.clone())).collect();
+    saved[2].2 = CellValue::Empty;
+    let mut e = SheetEngine::new();
+    e.open(&with_results(&more, &saved, ""), "a.xlsx").unwrap();
+    assert!(!deferred(&e));
+    // A2 is 7.
+    let got: Vec<_> = (0..4).map(|r| number(&e, r, 8)).collect();
+    assert_eq!(got, [70.0, 71.0, 8.0, 9.0].map(CellValue::Number));
+    assert_eq!(
+        number(&e, 9, 1),
+        STALE,
+        "a saved result nothing asks to replace"
+    );
+}
+
+#[test]
+fn a_doubtful_or_flagged_file_is_calculated_completely() {
+    let current = r#"<calcPr calcId="191029"/>"#;
+    let older = r#"<calcPr calcId="145621"/>"#;
+    let flagged = r#"<calcPr calcId="191029" fullCalcOnLoad="1"/>"#;
+    // (calcPr, the window asks for calculation when opening, calculated)
+    for (calc, ask, all) in [
+        ("", false, false),
+        ("", true, true),
+        (older, true, true),
+        (current, true, false),
+        (current, false, false),
+        (flagged, false, true),
+        (flagged, true, true),
+    ] {
+        let mut e = SheetEngine::new();
+        e.set_recalc_on_open(ask);
+        e.open(&with_results(&[], &[], calc), "a.xlsx").unwrap();
+        assert_eq!(number(&e, 9, 1) != STALE, all, "{calc} {ask}");
+        assert_eq!(deferred(&e), !all, "{calc} {ask}");
+    }
+}
+
+/// Circular references and iterative calculation say what they said with an engine.
+#[test]
+fn circular_references_are_told_as_before() {
+    let ring = [(0, 8, "=J1+1"), (0, 9, "=I1*0.5")];
+    for calc in [
+        "",
+        r#"<calcPr calcId="191029" iterate="1" iterateCount="50" iterateDelta="0.0001"/>"#,
+    ] {
+        let saved = [
+            (0, 8, CellValue::Number(2.0)),
+            (0, 9, CellValue::Number(1.0)),
+        ];
+        let bytes = with_results(&ring, &saved, calc);
+        let mut a = SheetEngine::new();
+        a.open(&bytes, "a.xlsx").unwrap();
+        assert!(deferred(&a), "{calc}");
+        let mut b = eager(&bytes);
+        let state = json!({"cmd": "calcOptions"});
+        assert_eq!(run(&mut a, &state).unwrap(), run(&mut b, &state).unwrap());
+        for step in [
+            json!({"cmd": "type", "cells": [[0, 8, "=J1+2"]]}),
+            json!({"cmd": "calculate", "full": true}),
+        ] {
+            assert_eq!(run(&mut a, &step).ok(), run(&mut b, &step).ok(), "{calc}");
+            let (x, y) = (run(&mut a, &state).unwrap(), run(&mut b, &state).unwrap());
+            assert_eq!(x, y, "{calc} {step}");
+            let told = !x.contains("\"circular\":[]");
+            assert_eq!(told, calc.is_empty(), "{x}");
+            let d = differences(a.workbook().unwrap(), b.workbook().unwrap());
+            assert!(d.is_empty(), "{calc} {step}: {d:#?}");
         }
     }
 }

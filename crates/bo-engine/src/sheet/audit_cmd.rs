@@ -248,7 +248,16 @@ impl SheetEngine {
         if cmd.edits() {
             self.writable()?;
         }
-        if self.live.engine().is_none() {
+        // What only reads the workbook does not wait for the engine of a file just opened.
+        let reads = matches!(
+            cmd,
+            AuditCommand::CalcOptions
+                | AuditCommand::WatchValues { .. }
+                | AuditCommand::CellWatches
+                | AuditCommand::CheckFormula { .. }
+        );
+        let coming = (self.wb.as_ref()).is_some_and(super::wb_slot::WbSlot::engine_is_coming);
+        if self.live.engine().is_none() && !(reads && coming) {
             if let Some(wb) = self.wb.as_deref_mut() {
                 self.live.prepare(wb);
             }

@@ -93,6 +93,21 @@ function dispatch(e: WasmSheet, method: SheetMethod, a: unknown[]): unknown {
   }
 }
 
+/** Cells of the formula engine built between two messages (some tens of milliseconds). */
+const IDLE_CELLS = 10_000;
+let idle: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * A file opens without its formula engine; it is built in slices while nothing else is asked,
+ * so that the first edit does not wait for all of it.
+ */
+function prepareWhenIdle(delay: number): void {
+  clearTimeout(idle);
+  idle = setTimeout(() => {
+    if (engine?.prepareCalculation(IDLE_CELLS)) prepareWhenIdle(0);
+  }, delay);
+}
+
 self.onmessage = async (ev: MessageEvent<SheetWorkerRequest>) => {
   const req = ev.data;
   try {
@@ -113,6 +128,8 @@ self.onmessage = async (ev: MessageEvent<SheetWorkerRequest>) => {
       if (!engine) throw new Error('engine.notInitialized');
       engine.setNow(Date.now());
       result = dispatch(engine, req.method, req.args);
+      // After the first view of the file is drawn.
+      if (req.method === 'open') prepareWhenIdle(500);
     }
     const transfer = result instanceof Uint8Array ? [result.buffer as ArrayBuffer] : [];
     self.postMessage({ id: req.id, ok: true, result }, transfer);

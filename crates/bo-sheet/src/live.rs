@@ -18,7 +18,7 @@
 use crate::calcopts::{CalcMode, CalcSettings};
 use crate::formula::{
     keeps_saved_result, load, load_with, nothing_to_calculate, set_engine_formula, to_cell_value,
-    to_value, write_back,
+    to_value, write_back, Slices,
 };
 use bo_formula::{CellId, DateSystem, WebProvider};
 use bo_model::sheet::{FormulaKind, Workbook};
@@ -36,14 +36,36 @@ type EngineSlot = Arc<Mutex<Option<bo_formula::Workbook>>>;
 pub struct DeferredCalc {
     slot: EngineSlot,
     now: Option<f64>,
+    /// The part built by [`DeferredCalc::step`].
+    begun: Option<Slices>,
 }
 
 impl DeferredCalc {
+    /// Builds a slice of the engine, about `cells` cells; whether there is more to build. The
+    /// workbook must not change between the slices.
+    pub fn step(&mut self, wb: &Workbook, cells: usize) -> bool {
+        let slices = (self.begun).get_or_insert_with(|| Slices::new(wb, self.now));
+        if slices.step(wb, cells) {
+            return true;
+        }
+        if let Some(s) = self.begun.take() {
+            self.hand_over(s.finish());
+        }
+        false
+    }
+
+    fn hand_over(&self, fw: bo_formula::Workbook) {
+        *self.slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(fw);
+    }
+
     /// Builds the engine from `wb`, which must not have changed since it was opened; the
     /// [`LiveCalc`] picks it up at its next call.
-    pub fn build(self, wb: &Workbook) {
-        let fw = load_with(wb, self.now, true);
-        *self.slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(fw);
+    pub fn build(mut self, wb: &Workbook) {
+        if self.begun.is_some() {
+            while self.step(wb, 1 << 16) {}
+        } else {
+            self.hand_over(load_with(wb, self.now, true));
+        }
     }
 }
 
@@ -218,6 +240,7 @@ impl LiveCalc {
         Some(DeferredCalc {
             slot,
             now: self.now,
+            begun: None,
         })
     }
 

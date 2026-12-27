@@ -109,6 +109,7 @@ fn structural(
         .name
         .clone();
     let m = RefShift::new(dim, at, count, insert);
+    crate::table::lose_columns(wb, sheet, m.into());
     if let Some(ws) = wb.sheets.get_mut(sheet) {
         move_sheet_content(ws, m.into(), adj);
     }
@@ -323,6 +324,7 @@ fn move_sheet_content(ws: &mut Worksheet, m: Shift, adj: &dyn FormulaAdjuster) {
             Some(((n.row, n.col), cell))
         })
         .collect();
+    crate::whatif::move_data_tables(ws, m);
     // Array formulas moved before the cells did.
     move_formula_ranges(ws, false, &|r| m.range(r));
     // Row / column properties.
@@ -367,7 +369,8 @@ fn move_sheet_content(ws: &mut Worksheet, m: Shift, adj: &dyn FormulaAdjuster) {
     for mut t in tables {
         let old = t.range;
         let Some(new) = m.range(old) else { continue };
-        if dim == Dimension::Cols {
+        // Cells moved right or left beside the table leave it alone.
+        if dim == Dimension::Cols && m.whole(old) {
             let s = m.shift;
             let mut cols = Vec::with_capacity(t.columns.len());
             let mut next_id = t.columns.iter().map(|c| c.id).max().unwrap_or(0) + 1;
@@ -667,6 +670,9 @@ pub fn shift_cells(
         if let Some(b) = m.blocked(ws) {
             return Err(EditError::Blocked(b));
         }
+    }
+    crate::table::lose_columns(wb, sheet, m);
+    if let Some(ws) = wb.sheets.get_mut(sheet) {
         move_sheet_content(ws, m, adj);
     }
     let band = m.band.unwrap_or((0, u32::MAX));

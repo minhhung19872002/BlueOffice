@@ -4,29 +4,29 @@ expression: summary(&page.commands)
 ---
 path n=5 [0.0 0.0 960.0 540.0] fill=#ffffffff
 transform [1.000 0.000 0.000 1.000 36.0 18.0]
-  text 28.0pt 7.2,30.3 #000000ff "Biểu "
-  text 28.0pt 65.2,30.3 #000000ff "đồ "
-  text 28.0pt 102.5,30.3 #000000ff "tròn"
+  text 28.0pt 7.2,29.8 #000000ff "Biểu "
+  text 28.0pt 65.3,29.8 #000000ff "đồ "
+  text 28.0pt 102.6,29.8 #000000ff "tròn"
 pop transform
 transform [1.000 0.000 0.000 1.000 72.0 100.8]
-  text 18.0pt 329.4,24.1 #000000ff "Doanh "
-  text 18.0pt 387.5,24.1 #000000ff "thu "
-  text 18.0pt 417.5,24.1 #000000ff "theo "
-  text 18.0pt 457.5,24.1 #000000ff "quý"
-  rect 764.0,178.8 6.6x6.6 #2e75b6ff
-  text 12.0pt 773.6,185.5 #000000ff "Quý "
-  text 12.0pt 796.2,185.5 #000000ff "I"
-  rect 764.0,199.3 6.6x6.6 #ed7d31ff
-  text 12.0pt 773.6,206.0 #000000ff "Quý "
-  text 12.0pt 796.2,206.0 #000000ff "II"
-  rect 764.0,219.8 6.6x6.6 #a5a5a5ff
-  text 12.0pt 773.6,226.6 #000000ff "Quý "
-  text 12.0pt 796.2,226.6 #000000ff "III"
-  rect 764.0,240.3 6.6x6.6 #ffc000ff
-  text 12.0pt 773.6,247.1 #000000ff "Quý "
-  text 12.0pt 796.2,247.1 #000000ff "IV"
-  path n=5 [379.3 40.7 562.5 376.6] fill=#2e75b6ff
-  path n=4 [215.5 212.8 432.5 406.0] fill=#ed7d31ff
-  path n=4 [192.5 73.6 379.3 266.0] fill=#a5a5a5ff
-  path n=4 [278.1 40.7 379.3 212.8] fill=#ffc000ff
+  text 18.0pt 334.6,24.5 #000000ff "Doanh "
+  text 18.0pt 387.0,24.5 #000000ff "thu "
+  text 18.0pt 416.1,24.5 #000000ff "theo "
+  text 18.0pt 454.2,24.5 #000000ff "quý"
+  rect 764.2,179.4 6.6x6.6 #2e75b6ff
+  text 12.0pt 773.8,186.1 #000000ff "Quý "
+  text 12.0pt 796.2,186.1 #000000ff "I"
+  rect 764.2,199.9 6.6x6.6 #ed7d31ff
+  text 12.0pt 773.8,206.6 #000000ff "Quý "
+  text 12.0pt 796.2,206.6 #000000ff "II"
+  rect 764.2,220.5 6.6x6.6 #a5a5a5ff
+  text 12.0pt 773.8,227.1 #000000ff "Quý "
+  text 12.0pt 796.2,227.1 #000000ff "III"
+  rect 764.2,241.0 6.6x6.6 #ffc000ff
+  text 12.0pt 773.8,247.6 #000000ff "Quý "
+  text 12.0pt 796.2,247.6 #000000ff "IV"
+  path n=5 [379.3 42.0 561.9 376.6] fill=#2e75b6ff
+  path n=4 [216.2 213.5 432.3 405.9] fill=#ed7d31ff
+  path n=4 [193.2 74.7 379.3 266.5] fill=#a5a5a5ff
+  path n=4 [278.5 42.0 379.3 213.5] fill=#ffc000ff
 pop transform

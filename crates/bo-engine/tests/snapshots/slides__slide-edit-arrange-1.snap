@@ -11,8 +11,8 @@ path n=13 [528.0 186.0 636.0 258.0] stroke=#1f5485ff w1.00
 path n=13 [540.0 198.0 648.0 270.0] fill=#7030a0ff
 path n=13 [540.0 198.0 648.0 270.0] stroke=#ffc000ff w3.00
 transform [1.000 0.000 0.000 1.000 36.0 18.0]
-  text 28.0pt 7.2,30.3 #000000ff "Hình "
-  text 28.0pt 68.1,30.3 #000000ff "preset"
+  text 28.0pt 7.2,29.8 #000000ff "Hình "
+  text 28.0pt 68.1,29.8 #000000ff "preset"
 pop transform
 path n=5 [48.0 102.0 156.0 174.0] fill=#2e75b6ff
 path n=5 [48.0 102.0 156.0 174.0] stroke=#1f5485ff w1.00

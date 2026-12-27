@@ -196,7 +196,7 @@ fn lay(
     let placed = place_slide(pres, slide);
     let p = find(&placed, id)?;
     let s = shape_at(pres, slide, p)?;
-    let b = rich::text_box(p, ops::node_at(pres, slide, &p.path)?);
+    let b = rich::text_box(pres, slide, p, ops::node_at(pres, slide, &p.path)?);
     let xml = equation::zone_xml(s, index)?;
     let nodes = bo_math::from_omml(&xml)?;
     // Zones that cannot be read are not laid out either.
@@ -334,7 +334,7 @@ pub(super) fn fit(
     if !shrinks || !only {
         return Ok(());
     }
-    let b = rich::text_box(p, &n);
+    let b = rich::text_box(tx.pres, slide, p, &n);
     let Some(g) = rich::geometry(tx.pres, slide, s, &b, fonts) else {
         return Ok(());
     };

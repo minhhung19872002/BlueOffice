@@ -1740,7 +1740,8 @@ Cách đo: hai bên xuất PDF với cùng phông hệ thống, so từng hàng 
 | Bộ tài liệu tự sinh | tệp | dòng | trước | sau |
 |---|---:|---:|---:|---:|
 | Văn bản, bộ dùng để tìm quy tắc | 39 | 10 697 | 91,32 % | 99,30 % |
-| Văn bản, bộ chưa xem (chạy một lần) | 39 | 9 666 | 92,49 % | 98,70 % |
+| Văn bản, bộ chưa xem (chạy một lần) | 39 | 9 666 | 92,49 % | 98,70 % (nay 99,15 %) |
+| Văn bản, bộ thứ ba (chạy một lần, sau đó dùng để tìm quy tắc) | 61 | 21 066 | 93,66 % | 98,39 % |
 | Trang chiếu, bộ dùng để tìm quy tắc | 15 | 5 911 | 90,44 % | 99,05 % |
 | Trang chiếu, bộ chưa xem (chạy một lần) | 15 | 6 109 | 90,70 % | 98,92 % |
 
@@ -1757,7 +1758,7 @@ Quy tắc đo được và đã làm (test: `crates/bo-layout/tests/layout18.rs`
    dòng. Vật không ra ngoài hai mép trang. Khung vừa chữ (§21.1.2.1.4 spAutoFit) lấy chiều cao của chữ, không theo số lưu
    trong tệp. Đoạn phía trên chảy quanh vật rồi đẩy đoạn neo sang trang: vật đi theo, đoạn trên trở lại như cũ.
 2. **Dấu đầu dòng bằng ảnh** (§17.9.10 lvlPicBulletId, §17.9.21 numPicBullet): đọc, giữ khi lưu, vẽ. Chiều cao = số ghi trong
-   tệp × (cỡ chữ − 2 pt) / cỡ gốc.
+   tệp × (cỡ chữ − 2 pt) / cỡ gốc. Dòng có ảnh cao hơn chữ không có external leading ở trên.
 3. **Danh sách nhiều cấp**: cấp bị nhảy qua được tính là đã dùng (15 danh sách).
 4. **Ô gộp dọc qua trang** (§17.4.84 vMerge, 640 ca): chữ tiếp tục ở trang sau, phần của mỗi trang căn theo vAlign trong phần
    đó; hàng cuối chỉ cao thêm theo chữ còn lại. Hàng cuối bị tách thì phần đầu cũng cao thêm theo chữ gộp.
@@ -1787,7 +1788,8 @@ Quy tắc đo được và đã làm (test: `crates/bo-layout/tests/layout18.rs`
     của chỉ số trên / dưới; chữ tự thu thì so với cỡ sau khi thu (395 từ, sai 28 → 4).
 14. **Nét mảnh và nét thường**: phông mảnh cùng họ (Calibri Light trong họ Calibri) được hỏi trước không còn thay cho nét thường.
 15. **Chú thích trong mục nhiều cột** (§17.11, 260 cặp mục ở các chế độ 11, 12, 14, 15): từ chế độ 15 mọi chú thích của trang dùng số
-    cột của mục có chú thích đầu tiên; trước đó mỗi cột có vùng chú thích riêng dưới chân, và mục liền trang có chú thích thì
+    cột của mục có chú thích đầu tiên; trước đó mỗi cột có vùng chú thích riêng sát chân cột (kể cả khi
+    vài dòng cuối của chú thích sang cột sau), và mục liền trang có chú thích thì
     kết thúc trang. Mục kiểu nextColumn chỉ ở lại trang khi số cột bằng nhau.
 16. **Đầu và chân trang**: chữ thân trang tránh cả vật của đầu / chân trang (48 ca × 3 chế độ). Trang trống chèn trước mục trang
     lẻ / chẵn không có đầu và chân trang. Đoạn trống chỉ mang dấu ngắt mục không mở trang mới.
@@ -1814,4 +1816,5 @@ Quy tắc đo được và đã làm (test: `crates/bo-layout/tests/layout18.rs`
     0,227 dưới đường gốc); phân số và phần cao hơn được chừa thêm khoảng 0,15 cỡ chữ ở trên. Căn thức còn lệch tới 0,07 cỡ chữ.
 
 Còn lại: vật trên-và-dưới trong đầu trang chưa đẩy chữ của chính đầu trang ở chế độ 15;
-phông thay thế khi phông Đông Á thiếu chữ (dòng cao khác); một mục hai cột ở chế độ 15 không được chia đều; vài dòng đơn lẻ; tiếng Thái cần từ điển.
+phông thay thế khi phông Đông Á thiếu chữ (dòng cao khác); một mục hai cột ở chế độ 15 không được chia đều; vài dòng đơn lẻ; tiếng Thái còn vài chỗ cuối
+dòng (r14-11 65/67 dòng, r14-23 26/30 dòng, so theo chữ không tính dấu).

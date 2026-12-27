@@ -746,6 +746,42 @@ fn notes_stand_under_their_column_before_mode_15() {
     assert!(a[89].1 > a[0].1);
 }
 
+/// Before mode 15 the notes under a column stand on its bottom, also when the last lines of a
+/// note went on to the next column.
+#[test]
+fn parted_notes_stand_on_the_bottom_of_their_column() {
+    let mut bottoms = Vec::new();
+    let mut parted = 0;
+    for at in 20..60 {
+        let mut blocks = vec![plain("a"); 90];
+        let mut p = para("a", Vec::new());
+        p.runs[0].content.push(RunContent::FootnoteRef(1));
+        blocks[at] = Block::Paragraph(p);
+        let mut sec = Section::new(blocks);
+        sec.columns = Columns::equal(2, Twips(400));
+        let mut doc = Document {
+            sections: vec![sec],
+            compat_mode: Some(14),
+            ..Document::default()
+        };
+        doc.footnotes.insert(1, vec![plain(&"note ".repeat(200))]);
+        let l = layout_document(&doc, &mut fonts(), &mut LayoutCache::new()).unwrap();
+        let middle = doc.sections[0].page.width.to_pt() / 2.0;
+        let notes = l.pages[0]
+            .lines
+            .iter()
+            .filter(|n| matches!(n.source, LineSource::Note { .. }));
+        let (left, right): (Vec<_>, Vec<_>) =
+            notes.partition(|n| n.fragments.first().is_some_and(|f| f.x < middle));
+        if let Some(last) = left.last() {
+            bottoms.push(last.baseline);
+            parted += usize::from(!right.is_empty());
+        }
+    }
+    assert!(parted > 1 && parted < bottoms.len(), "{parted}");
+    assert!(bottoms.iter().all(|b| near(*b, bottoms[0])), "{bottoms:?}");
+}
+
 /// The body text keeps clear of the wrapped objects of its page's header, tables and pages
 /// without that header not at all (§17.10.5; 48 cases measured in modes 11, 14 and 15).
 #[test]

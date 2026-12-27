@@ -1908,7 +1908,9 @@ impl Flow {
         };
         // §17.11.1 continuationSeparator spans the text width; §17.11.23 separator.
         let short = full_w.min(144.0);
-        sep(page, y, if self.carry.is_empty() { short } else { full_w });
+        let sep_w = if self.carry.is_empty() { short } else { full_w };
+        let sep_y = y;
+        let mut placed: Vec<Band> = Vec::new();
         y += self.sep_h;
         let entries: Vec<(NoteKey, usize)> = self
             .carry
@@ -1952,8 +1954,7 @@ impl Flow {
                 let by = y + top - top0;
                 let mut b = band.translated(x, by);
                 b.set_other();
-                page.lines.extend(b.lines);
-                page.items.extend(b.items);
+                placed.push(b);
                 placed_any = true;
             }
             if carry.is_empty() {
@@ -1961,6 +1962,24 @@ impl Flow {
             } else if let Some(&(_, i)) = carry.first() {
                 y += st.bands.get(i).map_or(0.0, |b| b.0) - top0;
             }
+        }
+        // Notes under their column stand on its bottom when lines went on to the next column
+        // (measured, layout round 18); those of a page keep their place under the text.
+        let drop = if split && !carry.is_empty() && self.notes_under_columns() {
+            (limit - y).max(0.0)
+        } else {
+            0.0
+        };
+        y += drop;
+        sep(page, sep_y + drop, sep_w);
+        for b in placed {
+            let b = if drop > 0.0 {
+                b.translated(0.0, drop)
+            } else {
+                b
+            };
+            page.lines.extend(b.lines);
+            page.items.extend(b.items);
         }
         if !carry.is_empty() {
             if let Some(n) = &self.notice {

@@ -542,13 +542,31 @@ export function arrangeGroup(c: DocRibbonContext, id: string, large: boolean): R
         'picture.alignMenu',
         'commands.picture.align',
         'doc.align',
-        PICTURE_ALIGNS.map((a) =>
-          entry(
-            `picture.align.${a}`,
-            `docR3.align${a.charAt(0).toUpperCase()}${a.slice(1)}`,
-            `arrange.align.${a}`,
+        [
+          ...PICTURE_ALIGNS.map((a) =>
+            entry(
+              `picture.align.${a}`,
+              `docR3.align${a.charAt(0).toUpperCase()}${a.slice(1)}`,
+              `arrange.align.${a}`,
+            ),
           ),
-        ).concat(entry('view.gridlines', 'docRibbon.table.viewGridlines', 'doc.tableGrid')),
+          entry(
+            'picture.distribute.horizontal',
+            'commands.arrange.distributeH',
+            'arrange.distributeH',
+          ),
+          entry(
+            'picture.distribute.vertical',
+            'commands.arrange.distributeV',
+            'arrange.distributeV',
+          ),
+          entry('picture.alignTo.page', 'drawGrid.toPage'),
+          entry('picture.alignTo.margin', 'drawGrid.toMargin'),
+          entry('picture.alignTo.objects', 'drawGrid.toObjects'),
+          entry('view.alignmentGuides', 'drawGrid.useGuides'),
+          entry('view.gridlines', 'docRibbon.table.viewGridlines', 'doc.tableGrid'),
+          entry('view.gridSettings', 'drawGrid.settings'),
+        ],
         // Open without an object too: the alignments are grey then, the grid is not.
         small,
       ),

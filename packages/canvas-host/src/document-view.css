@@ -80,6 +80,14 @@
 .bo-story-tag[data-edge='bottom'] {
   bottom: 0;
 }
+/* What a dragged object is aligned with. */
+.bo-guide {
+  position: absolute;
+  border: 0 solid #2e8b57;
+  border-left-width: 1px;
+  border-top-width: 1px;
+  pointer-events: none;
+}
 .bo-object-handles {
   position: absolute;
   box-sizing: border-box;

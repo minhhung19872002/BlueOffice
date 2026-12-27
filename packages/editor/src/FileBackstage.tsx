@@ -275,7 +275,9 @@ export function FileBackstage(p: FileBackstageProps) {
   useEffect(() => {
     if (!open) return undefined;
     let live = true;
-    setPath(place && hasDocument ? place.path() : null);
+    void Promise.resolve(place && hasDocument ? place.path() : null).then(
+      (v) => live && setPath(v),
+    );
     void shell.recentFiles().then(
       (r) => live && setRecent(r),
       () => {},

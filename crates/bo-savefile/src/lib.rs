@@ -27,12 +27,32 @@ pub enum Written {
 /// Writes `bytes` to `path`, a new file or over the old one. On an error the old file is as it
 /// was, or, if writing in place failed half way, the error names the file with the new content.
 pub fn write(path: &Path, bytes: &[u8]) -> io::Result<Written> {
-    write_with(path, bytes, replace)
+    write_with(
+        path,
+        &mut |f| f.write_all(bytes),
+        bytes.len() as u64,
+        replace,
+    )
+}
+
+/// [`write`] for content of `len` bytes that `fill` puts out piece by piece (again, should the
+/// file have to be written in place).
+pub fn write_from(
+    path: &Path,
+    len: u64,
+    fill: &mut dyn FnMut(&mut dyn io::Write) -> io::Result<()>,
+) -> io::Result<Written> {
+    write_with(path, fill, len, replace)
 }
 
 type Replace = fn(&Path, &Path, bool) -> io::Result<()>;
 
-fn write_with(path: &Path, bytes: &[u8], replace: Replace) -> io::Result<Written> {
+fn write_with(
+    path: &Path,
+    fill: &mut dyn FnMut(&mut dyn io::Write) -> io::Result<()>,
+    len: u64,
+    replace: Replace,
+) -> io::Result<Written> {
     let old = match fs::metadata(path) {
         Ok(m) if m.is_dir() => return Err(io::ErrorKind::IsADirectory.into()),
         Ok(m) if m.permissions().readonly() => {
@@ -53,11 +73,11 @@ fn write_with(path: &Path, bytes: &[u8], replace: Replace) -> io::Result<Written
         // No place for a second file here: nothing is written yet.
         Err(e) if e.kind() == io::ErrorKind::StorageFull => return Err(e),
         Err(_) => {
-            write_in_place(&target, bytes)?;
+            write_in_place(&target, fill, len)?;
             return Ok(Written::InPlace);
         }
     };
-    let filled = file.write_all(bytes).and_then(|()| flush(&file));
+    let filled = fill(&mut file).and_then(|()| flush(&file));
     drop(file);
     if let Err(e) = filled {
         // The disk is full or gone: the document is untouched, only our own file goes.
@@ -77,7 +97,7 @@ fn write_with(path: &Path, bytes: &[u8], replace: Replace) -> io::Result<Written
     }
     // Another program holds the file open, or the file system cannot replace files. The
     // complete temporary file stays until the document is written.
-    match write_in_place(&target, bytes) {
+    match write_in_place(&target, fill, len) {
         Ok(()) => {
             let _ = fs::remove_file(&temp);
             Ok(Written::InPlace)
@@ -107,7 +127,11 @@ impl From<InPlaceError> for io::Error {
     }
 }
 
-fn write_in_place(path: &Path, bytes: &[u8]) -> Result<(), InPlaceError> {
+fn write_in_place(
+    path: &Path,
+    fill: &mut dyn FnMut(&mut dyn io::Write) -> io::Result<()>,
+    need: u64,
+) -> Result<(), InPlaceError> {
     let mut f = OpenOptions::new()
         .write(true)
         .create(true)
@@ -116,14 +140,13 @@ fn write_in_place(path: &Path, bytes: &[u8]) -> Result<(), InPlaceError> {
         .map_err(InPlaceError::Untouched)?;
     // The room is asked for first: a full disk is noticed before the old content is gone.
     let len = f.metadata().map_err(InPlaceError::Untouched)?.len();
-    let need = bytes.len() as u64;
     if need > len {
         f.set_len(need).map_err(|e| {
             let _ = f.set_len(len);
             InPlaceError::Untouched(e)
         })?;
     }
-    f.write_all(bytes)
+    fill(&mut f)
         .and_then(|()| f.set_len(need))
         .and_then(|()| flush(&f))
         .map_err(InPlaceError::Damaged)
@@ -239,12 +262,13 @@ mod tests {
         let p = d.join("a.docx");
         fs::write(&p, b"a longer old document").expect("old");
         assert_eq!(
-            write_with(&p, b"new", refused).expect("written"),
+            write_with(&p, &mut |f| f.write_all(b"new"), 3, refused).expect("written"),
             Written::InPlace
         );
         assert_eq!(fs::read(&p).expect("read"), b"new");
         assert_eq!(
-            write_with(&p, b"longer than before", refused).expect("written"),
+            write_with(&p, &mut |f| f.write_all(b"longer than before"), 18, refused)
+                .expect("written"),
             Written::InPlace
         );
         assert_eq!(fs::read(&p).expect("read"), b"longer than before");

@@ -288,27 +288,36 @@ impl Document {
         self.lazy.as_deref().or(self.origin.as_deref())
     }
 
-    /// Give the streams of the whole document the data that was left in the file.
-    pub(crate) fn settle(&mut self) -> Result<(), String> {
-        if self.origin.is_none() {
-            return Ok(());
-        }
-        let Some(mut d) = self.full.take() else {
-            return Ok(());
+    /// The bytes a stream left in the file has there, to be copied into a new file as object
+    /// `id`: an encrypted one only when it is written with the same key (`state`) and number.
+    pub(crate) fn as_it_stands(
+        &self,
+        s: &Stream,
+        id: ObjectId,
+        state: Option<&EncryptionState>,
+    ) -> Option<(&Bytes, Range<usize>)> {
+        let l = self.reader().filter(|_| is_left(s))?;
+        let left = l.left_of(s)?;
+        let same = match (&l.lock, state) {
+            (None, None) => true,
+            (Some((own, _)), Some(new)) => {
+                left.id == id
+                    && own.file_encryption_key() == new.file_encryption_key()
+                    && own.encode().ok()? == new.encode().ok()?
+            }
+            _ => false,
         };
-        let mut done = Ok(());
-        for o in d.objects.values_mut() {
-            let Object::Stream(s) = o else { continue };
-            if !is_left(s) {
-                continue;
+        same.then_some((&l.bytes, left.range))
+    }
+
+    /// `o` with its data, when that was left in the file.
+    pub(crate) fn whole_object<'a>(&self, o: &'a Object) -> Result<Cow<'a, Object>, String> {
+        match o {
+            Object::Stream(s) if is_left(s) => {
+                Ok(Cow::Owned(Object::Stream(self.whole_stream(s)?)))
             }
-            match self.whole_stream(s) {
-                Ok(v) => *s = v,
-                Err(e) => done = Err(e),
-            }
+            o => Ok(Cow::Borrowed(o)),
         }
-        let _ = self.full.set(d);
-        done
     }
 
     /// Size of what [`Self::data`] gives, without reading it (a little more for encrypted data).
@@ -818,7 +827,8 @@ impl Lazy {
         Some((id, Object::Stream(s)))
     }
 
-    /// Every object the cross-reference information lists, read on several threads.
+    /// Every object the cross-reference information lists, read on several threads. The large
+    /// streams of a large file stay where they are.
     fn everything(&self) -> lopdf::Document {
         let mut d = lopdf::Document::new();
         d.version.clone_from(&self.version);
@@ -829,9 +839,8 @@ impl Lazy {
         let numbers: Vec<u32> = self.xref.entries.keys().copied().collect();
         let read = &|part: &[u32]| -> Vec<(ObjectId, Object)> {
             let one = |&n: &u32| match self.slots.get(n as usize)?.get() {
-                Some(Some((_, Object::Stream(s)))) if is_left(s) => self.load(n, 0, false),
                 Some(o) => o.clone(),
-                None => self.load(n, 0, false),
+                None => self.load(n, 0, true),
             };
             part.iter().filter_map(one).collect()
         };

@@ -4,7 +4,38 @@
 //! form is a math zone holding the linear text in one run (ECMA-376 Part 1, §22.1.2.98 r).
 
 use bo_math::{Node, Style};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+
+/// Where a display equation stands on its line (ECMA-376 Part 1, §22.1.3.6 ST_Jc).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Justify {
+    /// At the left margin.
+    Left,
+    /// At the right margin.
+    Right,
+    /// Every line centred.
+    Center,
+    /// The lines of the equation centred together (the default).
+    CenterGroup,
+}
+
+impl Justify {
+    const ALL: [(Justify, &'static str); 4] = [
+        (Justify::Left, "left"),
+        (Justify::Right, "right"),
+        (Justify::Center, "center"),
+        (Justify::CenterGroup, "centerGroup"),
+    ];
+
+    fn of(xml: &str) -> Option<Justify> {
+        let pr = bo_math::read::para_props(xml)?;
+        Justify::ALL
+            .iter()
+            .find(|(_, v)| pr.contains(&format!("\"{v}\"")))
+            .map(|(j, _)| *j)
+    }
+}
 
 /// The equation the selection covers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -16,6 +47,11 @@ pub struct EquationInfo {
     pub display: bool,
     /// Currently shown in the linear form.
     pub is_linear: bool,
+    /// The linear form of the document (typed and written) is LaTeX.
+    pub latex: bool,
+    /// Where a display equation stands, when it says so.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub justify: Option<Justify>,
 }
 
 /// `<m:oMath>` (or `<m:oMathPara>` around it when `display`) with the math namespace declared on the
@@ -91,7 +127,7 @@ pub fn is_display(xml: &str) -> bool {
 /// The linear text when the zone is shown in the linear form (one ordinary math run), else `None`.
 fn linear_text(nodes: &[Node]) -> Option<&str> {
     match nodes {
-        [Node::Run(t, Style::Math, _)] if t.chars().any(|c| "/^_√▒■█(".contains(c)) => {
+        [Node::Run(t, Style::Math, _)] if t.chars().any(|c| "/^_√▒■█(\\".contains(c)) => {
             Some(t)
         }
         _ => None,
@@ -100,7 +136,7 @@ fn linear_text(nodes: &[Node]) -> Option<&str> {
 
 /// What the equation editor shows for an equation.
 #[must_use]
-pub fn info(xml: &str) -> Option<EquationInfo> {
+pub fn info(xml: &str, latex: bool) -> Option<EquationInfo> {
     let nodes = bo_math::from_omml(xml)?;
     let is_linear = linear_text(&nodes).is_some();
     let linear = match linear_text(&nodes) {
@@ -111,23 +147,31 @@ pub fn info(xml: &str) -> Option<EquationInfo> {
         linear,
         display: is_display(xml),
         is_linear,
+        latex,
+        justify: Justify::of(xml),
     })
 }
 
-/// The zone switched to the linear form (`linear`) or built up again; `None` when it already is.
+/// The zone switched to the linear form (`linear`: UnicodeMath, or LaTeX with `latex`) or built up
+/// again; `None` when it already is.
 #[must_use]
-pub fn reformat(xml: &str, linear: bool) -> Option<String> {
+pub fn reformat(xml: &str, linear: bool, latex: bool) -> Option<String> {
     let nodes = bo_math::from_omml(xml)?;
     let display = is_display(xml);
     match (linear, linear_text(&nodes)) {
         (true, None) => {
-            let text = bo_math::to_linear(&nodes);
+            let text = if latex {
+                bo_math::latex::to_latex(&nodes)
+            } else {
+                bo_math::to_linear(&nodes)
+            };
             Some(wrap(
                 &bo_math::to_omml(&[Node::run(text, Style::Math)]),
                 display,
             ))
         }
-        (false, Some(t)) => Some(build(t, false, display)),
+        // LaTeX tells itself by its commands and groups, whatever is typed now.
+        (false, Some(t)) => Some(build(t, t.contains(['\\', '{']) || latex, display)),
         _ => None,
     }
 }
@@ -139,18 +183,20 @@ pub(crate) fn templates(fonts: &mut bo_text::FontManager) -> Vec<crate::edit::Eq
         .map(|(id, linear)| crate::edit::EquationTemplate {
             id: (*id).to_owned(),
             linear: (*linear).to_owned(),
-            picture: picture(linear, fonts),
+            picture: zone_picture(&build(linear, false, true), fonts),
         })
         .collect()
 }
 
-/// `linear` (UnicodeMath) built up as a display equation.
-fn picture(linear: &str, fonts: &mut bo_text::FontManager) -> Option<crate::edit::EquationPicture> {
+/// The zone `xml` drawn for a menu.
+fn zone_picture(
+    xml: &str,
+    fonts: &mut bo_text::FontManager,
+) -> Option<crate::edit::EquationPicture> {
     let face = fonts
         .resolve("cambria", false, false)
         .unwrap_or(bo_text::FaceId(0));
-    let xml = build(linear, false, true);
-    let g = bo_layout::layout_equation(&xml, 11.0, fonts, face)?;
+    let g = bo_layout::layout_equation(xml, 11.0, fonts, face)?;
     let mut glyphs = Vec::new();
     for (x, y, face, size, _, run) in &g.runs {
         let k = size / f32::from(fonts.info(*face).units_per_em);
@@ -167,7 +213,53 @@ fn picture(linear: &str, fonts: &mut bo_text::FontManager) -> Option<crate::edit
         desc: g.desc,
         glyphs,
         rules: g.rules,
+        empty: g.empty,
     })
+}
+
+/// The zone made a display equation or an inline one; `None` when it already is, or holds what the
+/// tree cannot keep.
+#[must_use]
+pub fn redisplay(xml: &str, display: bool, justify: Option<Justify>) -> Option<String> {
+    if (is_display(xml) == display && justify.is_none()) || !crate::math_edit::lossless(xml) {
+        return None;
+    }
+    let para_pr = Justify::ALL
+        .iter()
+        .find(|(j, _)| Some(*j) == justify)
+        .map(|(_, v)| format!(r#"<m:oMathParaPr><m:jc m:val="{v}"/></m:oMathParaPr>"#));
+    Some(wrap_with(
+        &bo_math::to_omml(&bo_math::from_omml(xml)?),
+        display,
+        para_pr.as_deref(),
+    ))
+}
+
+impl crate::Engine {
+    /// A gallery of the Equation tab with its pictures.
+    pub(crate) fn math_structures(&mut self, gallery: &str) -> Vec<crate::edit::MathSection> {
+        crate::equation_structures::gallery(gallery)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|s| crate::edit::MathSection {
+                id: s.id.to_owned(),
+                items: s
+                    .items
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, item)| crate::edit::MathStructureItem {
+                        id: format!("{gallery}/{}/{i}", s.id),
+                        name: item.name.to_owned(),
+                        what: item.what,
+                        picture: zone_picture(
+                            &wrap(&bo_math::to_omml(&item.nodes), true),
+                            &mut self.fonts,
+                        ),
+                    })
+                    .collect(),
+            })
+            .collect()
+    }
 }
 
 #[cfg(test)]
@@ -205,10 +297,18 @@ mod tests {
         assert_eq!(info.linear, "x^2+1");
         assert!(!info.display && !info.is_linear);
         // Linear form: one run holding the text; built up again: the superscript is back.
-        let r = e.command(Command::EquationFormat { linear: true }).unwrap();
+        let r = e
+            .command(Command::EquationFormat {
+                linear: true,
+                all: false,
+            })
+            .unwrap();
         assert!(r.equation.as_ref().unwrap().is_linear);
         let r = e
-            .command(Command::EquationFormat { linear: false })
+            .command(Command::EquationFormat {
+                linear: false,
+                all: false,
+            })
             .unwrap();
         assert_eq!(r.equation.as_ref().unwrap().linear, "x^2+1");
         // Replace it with a LaTeX display equation.
@@ -261,7 +361,12 @@ mod tests {
             assert_eq!(r.selection, bo_edit::Selection::caret(after));
             assert!(r.equation.is_some());
             if switch {
-                let r = e.command(Command::EquationFormat { linear: true }).unwrap();
+                let r = e
+                    .command(Command::EquationFormat {
+                        linear: true,
+                        all: false,
+                    })
+                    .unwrap();
                 assert_eq!(r.selection, bo_edit::Selection::caret(after));
                 assert!(r.equation.unwrap().is_linear);
             }

@@ -2665,7 +2665,17 @@ function SheetEditorInner({
       node: () => smartNode,
       setNode: setSmartNode,
       apply: async (patch) => {
-        if (smartArt !== null) await exec({ cmd: 'setSmartArt', sheet, index: smartArt, ...patch });
+        if (smartArt === null || !host) return;
+        // The outline shows the change at once: the text pane opened now, or the next action,
+        // must not start from the one before it.
+        setSmartInfo((s) => s && { ...s, ...patch });
+        const done = await exec({ cmd: 'setSmartArt', sheet, index: smartArt, ...patch });
+        if (done !== null) return;
+        // Refused: back to what the engine has.
+        const now = await host
+          .exec<SheetSmartArtInfo>({ cmd: 'smartArtInfo', sheet, index: smartArt })
+          .catch(() => null);
+        if (now) setSmartInfo((s) => (s?.index === now.index ? now : s));
       },
       toShapes: async () => {
         if (smartArt === null) return;
@@ -3672,7 +3682,21 @@ function SheetEditorInner({
       if (!whole) setStatus(t('sheetEditor.copiedPart'));
       else setStatus(cut ? t('sheetEditor.cutDone') : t('sheetEditor.copied'));
     },
-    [host, selection, extra, sheet, platform, t, picks, exec, clearShape, copied, fail, fileName, cuts],
+    [
+      host,
+      selection,
+      extra,
+      sheet,
+      platform,
+      t,
+      picks,
+      exec,
+      clearShape,
+      copied,
+      fail,
+      fileName,
+      cuts,
+    ],
   );
   const copy = useCallback((cut: boolean) => copied.track(copyNow(cut)), [copied, copyNow]);
 

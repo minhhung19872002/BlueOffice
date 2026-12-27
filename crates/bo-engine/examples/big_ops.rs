@@ -3,10 +3,13 @@
 //! ```bash
 //! cargo run --release -p bo-engine --example big_ops -- book.xlsx | text.docx | deck.pptx
 //! cargo run --release -p bo-engine --example big_ops -- repeat 20 book.xlsx
+//! cargo run --release -p bo-engine --example big_ops -- edits 200 book.xlsx
 //! ```
 //!
 //! The workbook has a header row, its data in A:J and nothing from K on. `repeat` opens and
-//! closes the file, saving it now and then: the memory is watched from outside.
+//! closes the file, saving it now and then: the memory is watched from outside. `edits` makes
+//! random edits in columns B, E and F and rows, compares every cell with a calculation of the
+//! whole workbook after each tenth, and saves `book.xlsx.edited.xlsx` for a check from outside.
 
 #![allow(clippy::needless_pass_by_value)]
 
@@ -192,12 +195,72 @@ fn repeat(times: usize, name: &str, bytes: &[u8]) {
     }
 }
 
+fn random_edits(times: u32, name: &str, bytes: &[u8]) {
+    let mut e = open_sheet(bytes);
+    let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+    let mut below = |n: u32| {
+        state ^= state >> 12;
+        state ^= state << 25;
+        state ^= state >> 27;
+        let x = state.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 33;
+        u32::try_from(x % u64::from(n)).expect("small")
+    };
+    let last = e.workbook().and_then(|w| w.sheets[0].used_range());
+    let rows = last.expect("cells").last.row - 10;
+    let mut longest = std::time::Duration::ZERO;
+    let mut wrong = 0;
+    for i in 1..=times {
+        let r = 1 + below(rows);
+        let (kind, n) = (below(20), below(4000));
+        let number = f64::from(n) / 8.0 - 100.0;
+        let from = Instant::now();
+        match kind {
+            0..=12 => {
+                let text = match n % 10 {
+                    0 => String::new(),
+                    1 => "word".into(),
+                    _ => number.to_string(),
+                };
+                e.set_input(0, r, 4 + n % 2, &text).expect("cell");
+            }
+            13..=15 => {
+                let text = format!("Item {}", n % 60);
+                e.set_input(0, r, 1, &text).expect("cell");
+            }
+            16 | 17 => (e.structural(0, true, r, 1 + n % 3, kind == 17)).expect("rows"),
+            _ => drop(e.undo().expect("undo")),
+        }
+        longest = longest.max(from.elapsed());
+        if i % 10 == 0 {
+            let now = e.workbook().expect("open");
+            let mut whole = now.clone();
+            bo_sheet::live::LiveCalc::new().rebuild(&mut whole);
+            for (a, b) in now.sheets.iter().zip(&whole.sheets) {
+                assert_eq!(a.cells.len(), b.cells.len());
+                for ((at, x), (_, y)) in a.cells.iter().zip(&b.cells) {
+                    if x.value != y.value {
+                        wrong += 1;
+                        if wrong < 20 {
+                            println!("edit {i}: {} {at:?}: {:?}, {:?}", a.name, x.value, y.value);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    println!("{times} edits, longest {longest:?}, {wrong} cells differ");
+    let out = format!("{name}.edited.xlsx");
+    std::fs::write(out, e.save("xlsx", 0).expect("saves")).expect("writes");
+}
+
 #[allow(clippy::case_sensitive_file_extension_comparisons)] // Files of our own.
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let file = args.last().expect("a file");
     let bytes = std::fs::read(file).expect("reads");
-    if args[0] == "repeat" {
+    if args[0] == "edits" {
+        random_edits(args[1].parse().expect("edits"), file, &bytes);
+    } else if args[0] == "repeat" {
         repeat(args[1].parse().expect("rounds"), file, &bytes);
     } else if file.ends_with(".xlsx") {
         sheet(&bytes);

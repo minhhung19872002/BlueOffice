@@ -3,9 +3,11 @@
 
 use crate::bytes::{i16_at, slice, u16_at, u32_at, u8_at};
 use crate::doc::{fcl, sprms, Reader};
+use bo_model::form::{DocProtection, PROTECT_FORMS, PROTECT_TRACKED};
 use bo_model::{
-    Block, ColumnDef, Document, HeaderFooter, LineNumberRestart, LineNumbering, NotePos, NoteProps,
-    NoteRestart, NumFormat, PageNumberFormat, PageSetup, PageVAlign, Section, SectionBreak, Twips,
+    Block, ColumnDef, Document, HeaderFooter, Hyphenation, LineNumberRestart, LineNumbering,
+    NotePos, NoteProps, NoteRestart, NumFormat, PageNumberFormat, PageSetup, PageVAlign, Section,
+    SectionBreak, Twips,
 };
 
 /// Stories of note separators before those of the sections.
@@ -115,6 +117,8 @@ fn section(grpprl: &[u8]) -> Section {
                 }
             }
             0x300A => s.title_page = byte != 0,
+            // sprmSFProtected: 1 is not protected
+            0x3006 => s.form_unprotected = byte != 0,
             // sprmSCcolumns, sprmSDxaColumns, sprmSLBetween, sprmSFEvenlySpaced
             0x500B => s.columns.count = word.min(43) + 1,
             0x900C => s.columns.space = size,
@@ -213,12 +217,47 @@ pub(crate) fn positions(plc: &[u8]) -> Vec<usize> {
         .collect()
 }
 
+/// What holds for the whole document (§2.7.2 DopBase, §2.7.8 Dop2003).
+pub(crate) fn settings(dop: &[u8], doc: &mut Document) {
+    let bit = |byte: usize, bit: u8| dop.get(byte).is_some_and(|b| b >> bit & 1 != 0);
+    let size = |at: usize| u16_at(dop, at).ok().filter(|v| *v > 0);
+    // fFacingPages, fRevMarking, fMirrorMargins, dxaTab
+    doc.even_and_odd_headers = bit(0, 0);
+    doc.track_revisions = bit(5, 7);
+    doc.pages.mirror_margins = bit(6, 5);
+    doc.default_tab_stop = size(10).map(|v| Twips(v.into()));
+    // fAutoHyphen, fHyphCapitals, dxaHotZ, cConsecHypLim
+    if bit(5, 4) {
+        doc.hyphenation = Hyphenation {
+            auto: true,
+            no_caps: !bit(5, 3),
+            zone: size(14).map(|v| Twips(v.into())),
+            consecutive_limit: size(16),
+        };
+    }
+    // fProtEnabled, fLockRev, fLockAtn, which fTreatLockAtnAsReadOnly makes read-only. The
+    // hash of the password (lKeyProtDoc) is not one of the new format: it is not kept.
+    let edit = if bit(7, 1) {
+        PROTECT_FORMS
+    } else if bit(7, 6) {
+        PROTECT_TRACKED
+    } else if bit(6, 4) && bit(594, 0) {
+        "readOnly"
+    } else if bit(6, 4) {
+        "comments"
+    } else {
+        return;
+    };
+    doc.protection = Some(DocProtection {
+        edit: edit.to_owned(),
+        enforced: true,
+        ..DocProtection::default()
+    });
+}
+
 impl Reader {
     /// The headers and footers of the sections of `doc`.
     pub(crate) fn headers(&mut self, chars: &[(u16, u32)], doc: &mut Document) {
-        // §2.7.2 DopBase.fFacingPages
-        let dop = self.part(fcl::DOP);
-        doc.even_and_odd_headers = dop.first().is_some_and(|b| b & 1 != 0);
         let at = positions(self.part(fcl::PLCF_HDD));
         let from = self.main + self.ccp.footnotes as usize;
         for (n, section) in doc.sections.iter_mut().enumerate() {
@@ -246,5 +285,42 @@ impl Reader {
                 even: even_footer,
             };
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_of_the_whole_document() {
+        let mut dop = vec![0u8; 600];
+        dop[0] = 1;
+        dop[5] = 0x90;
+        dop[6] = 0x20;
+        dop[10..12].copy_from_slice(&567u16.to_le_bytes());
+        dop[14..16].copy_from_slice(&360u16.to_le_bytes());
+        let mut doc = Document::default();
+        settings(&dop, &mut doc);
+        assert!(doc.even_and_odd_headers && doc.track_revisions && doc.pages.mirror_margins);
+        assert_eq!(doc.default_tab_stop, Some(Twips(567)));
+        assert!(doc.hyphenation.auto && doc.hyphenation.no_caps);
+        assert_eq!(doc.hyphenation.zone, Some(Twips(360)));
+        assert_eq!(doc.hyphenation.consecutive_limit, None);
+        assert_eq!(doc.protection, None);
+
+        for (at, bits, edit) in [
+            (7, 0x02, "forms"),
+            (7, 0x40, "trackedChanges"),
+            (6, 0x10, "comments"),
+        ] {
+            let mut dop = vec![0u8; 600];
+            dop[at] = bits;
+            let mut doc = Document::default();
+            settings(&dop, &mut doc);
+            let p = doc.protection.unwrap();
+            assert_eq!((&*p.edit, p.enforced), (edit, true));
+        }
+        settings(&[], &mut doc);
     }
 }

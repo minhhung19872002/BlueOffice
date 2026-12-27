@@ -1,11 +1,12 @@
 //! The text of a `.doc` as paragraphs and tables: the main document section by section and the
 //! stories after it ([MS-DOC] §2.3.1 the parts of a document, §2.4 text).
 
-use crate::doc::{find_run, make_paragraph, Reader};
+use crate::doc::{fcl, find_run, make_paragraph, Reader};
 use crate::doc_fields::Line;
 use crate::doc_format::{Chp, Mark};
 use crate::doc_lost::DocLost;
 use crate::doc_objects::picture_of;
+use crate::doc_section::settings;
 use crate::doc_table::{self, End, Par};
 use bo_model::{Block, Document, HalfPoints, RunContent, RunProps, Section};
 use std::ops::Range;
@@ -66,6 +67,7 @@ impl Reader {
         if doc.sections.is_empty() {
             doc.sections.push(Section::default());
         }
+        settings(self.part(fcl::DOP), &mut doc);
         self.headers(&chars, &mut doc);
         doc.media = std::mem::take(&mut self.pictures);
         doc

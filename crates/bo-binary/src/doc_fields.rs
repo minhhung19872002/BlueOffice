@@ -32,6 +32,8 @@ struct Open {
     /// Whether another field is within.
     nested: bool,
     link: Option<Link>,
+    /// Only its value stays.
+    bare: bool,
     /// Of an object: the number of its storage.
     object: Option<ObjectId>,
     /// Its first item, when that is in this paragraph.
@@ -156,6 +158,13 @@ impl Line {
             }
             return;
         }
+        // An equation in a document of this format: a picture in the code, where the text of
+        // the field is due (§17.16.5.47 QUOTE), and again as the value.
+        if let (Some(start), "QUOTE") = (f.start, f.code.trim()) {
+            f.bare = true;
+            self.keep_markup(start);
+            return;
+        }
         if let (Some(start), false, Some(link)) = (f.start, f.nested, link_of(&f.code)) {
             f.link = Some(link);
             self.keep_markup(start);
@@ -174,7 +183,7 @@ impl Line {
             self.objects.push((f.start, f.code, id));
             return;
         }
-        if f.link.is_some() {
+        if f.link.is_some() || f.bare {
             return;
         }
         if let (Some(shape), Some(start)) = (f.shape, f.start) {

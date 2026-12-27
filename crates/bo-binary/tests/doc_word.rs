@@ -29,6 +29,8 @@ fn all_of_these_is_read() {
         "doc-drawings",
         "doc-group",
         "doc-objects",
+        "doc-form",
+        "doc-equations",
     ] {
         assert_eq!(open(name).1, [], "{name}");
     }
@@ -453,4 +455,27 @@ fn objects_of_other_programs() {
         .flat_map(|r| &r.content)
         .filter(|c| matches!(c, RunContent::Opaque(x) if x.xml.contains("EMBED")));
     assert_eq!(codes.count(), 0);
+}
+
+/// A form: its first section is protected, the last one is not.
+#[test]
+fn a_protected_form() {
+    let (doc, _) = open("doc-form");
+    let p = doc.protection.as_ref().unwrap();
+    assert!(p.forms_enforced());
+    let open: Vec<bool> = doc.sections.iter().map(|s| s.form_unprotected).collect();
+    assert_eq!(open, [false, true]);
+    assert!(!doc.track_revisions && !doc.pages.mirror_margins && !doc.hyphenation.auto);
+    assert_eq!(doc.default_tab_stop, Some(bo_model::Twips(720)));
+}
+
+/// Equations are pictures in the value of a QUOTE field whose code is that picture too.
+#[test]
+fn equations_are_pictures_without_a_field() {
+    let (doc, _) = open("doc-equations");
+    assert_eq!(images(&doc.sections[0].blocks).len(), 3);
+    let opaque = (doc.paragraphs().flat_map(|p| &p.runs))
+        .flat_map(|r| &r.content)
+        .filter(|c| matches!(c, RunContent::Opaque(_)));
+    assert_eq!(opaque.count(), 0);
 }

@@ -121,6 +121,10 @@ test('colourings and looks of a diagram', async ({ page }) => {
   await dialog.getByTestId('smartart-ok').click();
   await expect(dialog).toHaveCount(0);
   await tab(page, 'Smart Diagram');
+  // The styles stand beside the button, in the height of the other tabs.
+  const top = async (id: string) => (await page.getByTestId(id).boundingBox())?.y ?? 0;
+  const apart = (await top('smartart-styles-menu')) - (await top('smartart.colors-menu'));
+  expect(Math.abs(apart)).toBeLessThan(30);
   await page.getByTestId('smartart.colors-menu').click();
   const colours = page.getByTestId('smartart-colors-list');
   await expect(colours.locator('img')).toHaveCount(44);

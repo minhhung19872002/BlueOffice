@@ -1147,6 +1147,8 @@ export function smartArtDesignGroups({
     {
       id: 'smartartStyles',
       label: labels.stylesGroup,
+      // The strip beside the button, not below it.
+      threeRows: true,
       items: [
         {
           id: SMARTART_COMMANDS.colors,

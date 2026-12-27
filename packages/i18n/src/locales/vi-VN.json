@@ -1158,6 +1158,7 @@
       "next": "Trường tiếp theo (F11)",
       "previous": "Trường trước (Shift+F11)",
       "insertBraces": "Chèn cặp ngoặc trường (Ctrl+F9)",
+      "edit": "Sửa trường…",
       "toggleOne": "Hiện / ẩn mã của trường này (Shift+F9)"
     },
     "outline": {
@@ -1208,6 +1209,7 @@
       "createLink": "Tạo hoặc ngắt liên kết hộp văn bản",
       "editText": "Sửa chữ",
       "styleMore": "Thêm kiểu hình",
+      "formatPane": "Định dạng hình…",
       "savePicture": "Lưu thành ảnh…",
       "setDefault": "Đặt làm mặc định",
       "editPoints": "Sửa điểm"
@@ -5208,6 +5210,7 @@
     "wholeDocument": "Toàn bộ văn bản"
   },
   "docLink": {
+    "ofObject": "Đối tượng đang chọn",
     "title": "Chèn liên kết",
     "edit": "Sửa liên kết…",
     "displayPlaceholder": "(phần đang chọn)",
@@ -6391,6 +6394,8 @@
     "basedOn": "Bắt đầu từ: {{name}}"
   },
   "fieldDialog": {
+    "edit": "Sửa trường",
+    "apply": "OK",
     "title": "Chèn trường",
     "insert": "Chèn",
     "kind": "Loại trường",
@@ -10219,6 +10224,11 @@
     }
   },
   "contextMenu": {
+    "review_newComment": "Chú thích mới",
+    "fields_edit": "Sửa trường…",
+    "shape_formatPane": "Định dạng hình…",
+    "shape_setDefault": "Đặt làm hình mặc định",
+    "pasteOptions": "Tùy chọn dán",
     "label": "Menu ngữ cảnh",
     "tabColor": "Màu tab…",
     "spelling": "Gợi ý chính tả",

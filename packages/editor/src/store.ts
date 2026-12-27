@@ -134,6 +134,7 @@ export interface EditorState {
     | 'saveEquation'
     | 'drawGrid'
     | 'field'
+    | 'editField'
     | 'fieldCode'
     | 'control'
     | 'controlProps'

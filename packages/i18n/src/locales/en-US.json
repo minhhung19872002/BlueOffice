@@ -1158,6 +1158,7 @@
       "next": "Next field (F11)",
       "previous": "Previous field (Shift+F11)",
       "insertBraces": "Insert field braces (Ctrl+F9)",
+      "edit": "Edit Field…",
       "toggleOne": "Toggle this field's code (Shift+F9)"
     },
     "outline": {
@@ -1208,6 +1209,7 @@
       "createLink": "Create or Break Text Box Link",
       "editText": "Edit Text",
       "styleMore": "More Shape Styles",
+      "formatPane": "Format Shape…",
       "savePicture": "Save as Picture…",
       "setDefault": "Set as Default",
       "editPoints": "Edit Points"
@@ -5208,6 +5210,7 @@
     "wholeDocument": "Whole document"
   },
   "docLink": {
+    "ofObject": "The selected object",
     "title": "Insert link",
     "edit": "Edit link…",
     "displayPlaceholder": "(the selection)",
@@ -6391,6 +6394,8 @@
     "basedOn": "Starts from: {{name}}"
   },
   "fieldDialog": {
+    "edit": "Edit Field",
+    "apply": "OK",
     "title": "Insert field",
     "insert": "Insert",
     "kind": "Field",
@@ -10219,6 +10224,11 @@
     }
   },
   "contextMenu": {
+    "review_newComment": "New Comment",
+    "fields_edit": "Edit Field…",
+    "shape_formatPane": "Format Shape…",
+    "shape_setDefault": "Set as Default Shape",
+    "pasteOptions": "Paste Options",
     "label": "Context menu",
     "tabColor": "Tab color…",
     "spelling": "Spelling suggestions",

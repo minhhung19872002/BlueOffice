@@ -119,11 +119,13 @@ import {
   type TaskPaneDef,
   type RibbonTab,
   type ThemeSetting,
+  DOC_FIELD_LINES,
   DOC_MENUS,
   DOC_SUBMENUS,
   MiniToolbar,
   Popover,
   Icon,
+  hasIcon,
   isContextMenuKey,
   menuPointOf,
   registryMenuLookup,
@@ -348,6 +350,7 @@ import { SymbolPanel } from './SymbolPanel';
 import { IconPanel } from './IconPanel';
 import { insertDocIcons } from './insertIcons';
 import { DocClipboardUi } from './clipboard/DocClipboardUi';
+import { pasteChoices, type DocPasteRecord } from './clipboard/docPaste';
 import { CaptionDialog } from './CaptionDialog';
 import { LinkDialog } from './LinkDialog';
 import { TableStyleHost, tableStylesChanged } from './TableSets';
@@ -534,6 +537,7 @@ import { ChartDialog, type ChartDialogMode, type ChartDraft } from './chart/Char
 import { chartPreviewCommand, sameDraft } from './chart/chartDraft';
 import { SaveChartTemplateDialog } from './chart/chartDesign';
 import { ChartFormatPane } from './chart/ChartFormatPane';
+import { FormatShapePane } from './shapeFormat/FormatShapePane';
 import {
   chartCommand,
   chartDraftOf,
@@ -623,6 +627,13 @@ interface DocContextEvent {
 /** What the selection is in, for its context menu. */
 /** Menus with the synonyms of the word at the caret. */
 const TEXT_MENUS = new Set<DocMenuContext>(['text', 'list', 'field', 'note', 'table']);
+
+/** A text menu with the lines of the field at the caret, after the clipboard. */
+function withField(menu: readonly string[], onField: boolean): readonly string[] {
+  if (!onField) return menu;
+  const at = menu.indexOf('-') + 1;
+  return [...menu.slice(0, at), ...DOC_FIELD_LINES, ...menu.slice(at)];
+}
 
 function docMenuContext(s: EditorState): DocMenuContext {
   const f = s.edit?.format;
@@ -1020,6 +1031,9 @@ function EditorInner({
   const [chartTemplateOpen, setChartTemplateOpen] = useState(false);
   /** The Format chart pane (CORE-CHART-005). */
   const [chartFormatOpen, setChartFormatOpen] = useState(false);
+  const [shapeFormatOpen, setShapeFormatOpen] = useState(false);
+  /** What the open context menu can paste. */
+  const [pasteOffer, setPasteOffer] = useState<DocPasteRecord | null>(null);
   // A chart just selected: read its type and wrapping for the Chart Design tab's checked state.
   const chartSelected =
     !!state.edit?.format.chart &&
@@ -4009,6 +4023,11 @@ function EditorInner({
       run: () => run({ cmd: 'toggleFieldCodes' }),
     });
     r.register({
+      id: 'fields.edit',
+      isEnabled: (s) => hasDoc(s) && !!s.edit?.field,
+      run: () => store.setState({ dialog: 'editField' }),
+    });
+    r.register({
       id: 'fields.toggleCodes',
       shortcut: 'Alt+F9',
       isEnabled: hasDoc,
@@ -4991,6 +5010,29 @@ function EditorInner({
         await run({ cmd: 'editTextBox', para: d.para, at: d.at });
       },
     });
+    // The menu of a shape or picture: a file of it, the look of new shapes, the pane.
+    r.register({
+      id: 'shape.savePicture',
+      isEnabled: (s) => hasDoc(s) && !!f(s)?.drawing,
+      run: async () => {
+        const res = await controller.current?.query({ cmd: 'objectPicture' });
+        const p = res?.objectPicture;
+        if (!p) return;
+        const mime = p.ext === 'jpg' ? 'image/jpeg' : `image/${p.ext}`;
+        const name = `${i18nInstance.t('slideFormat.picture')}.${p.ext}`;
+        await platform.files.saveFile(fromBase64(p.data), name, mime);
+      },
+    });
+    r.register({
+      id: 'shape.setDefault',
+      isEnabled: (s) => hasDoc(s) && !!f(s)?.shapeTools,
+      run: () => run({ cmd: 'setShapeDefault' }),
+    });
+    r.register({
+      id: 'shape.formatPane',
+      isEnabled: (s) => hasDoc(s) && !!f(s)?.shapeTools,
+      run: () => setShapeFormatOpen(true),
+    });
     r.register({
       id: 'shape.editPoints',
       isEnabled: (s) => hasDoc(s) && !!f(s)?.drawing,
@@ -5855,6 +5897,15 @@ function EditorInner({
       paneOpen: chartFormatOpen,
     },
   });
+  const fillShapeWithPicture = () =>
+    void (async () => {
+      try {
+        const file = await platform.files.openFile(['.png', '.jpg', '.jpeg', '.gif']);
+        if (file) await runFocus({ cmd: 'shapePictureFill', data: toBase64(file.bytes) });
+      } catch (e) {
+        fail('errors.open', e);
+      }
+    })();
   /** Quick Parts ▾ of the Insert and the Header & Footer tabs. */
   const quickParts = (iconOnly: boolean) => (
     <BlockGalleryMenu
@@ -6082,15 +6133,7 @@ function EditorInner({
           shapeTab(docRibbon, {
             onShape: insertShape,
             preview: drawingPreview.show,
-            onPictureFill: () =>
-              void (async () => {
-                try {
-                  const file = await platform.files.openFile(['.png', '.jpg', '.jpeg', '.gif']);
-                  if (file) await runFocus({ cmd: 'shapePictureFill', data: toBase64(file.bytes) });
-                } catch (e) {
-                  fail('errors.open', e);
-                }
-              })(),
+            onPictureFill: fillShapeWithPicture,
             loadWarps: async () =>
               (await queryCommand({ cmd: 'textWarpPreviews' }))?.textWarps ?? [],
             loadPatterns: async () =>
@@ -7230,6 +7273,22 @@ function EditorInner({
       ),
     });
   }
+  if (shapeFormatOpen && state.doc) {
+    paneDefs.push({
+      id: 'shapeFormat',
+      title: t('slideFormat.shape'),
+      icon: <SlidersHorizontal size={14} aria-hidden />,
+      closeTestId: 'format-shape-close',
+      content: (
+        <FormatShapePane
+          edit={state.edit}
+          query={queryCommand}
+          run={(cmd) => void runCommand(cmd)}
+          onPicture={fillShapeWithPicture}
+        />
+      ),
+    });
+  }
   if (ai.active && state.doc) {
     paneDefs.push({
       id: 'ai',
@@ -7320,15 +7379,23 @@ function EditorInner({
     const format = store.getState().edit?.format;
     const left = (id: string) =>
       (!format?.ole && id.startsWith('object.')) ||
-      (!format?.shapeTools && id === 'shape.editText');
+      (!format?.shapeTools &&
+        ['shape.editText', 'shape.setDefault', 'shape.formatPane'].includes(id));
     /** A command under its name in a menu, where that says more than the one on the ribbon. */
     const named = (id: string) => {
       const e = menuLookup(id);
       const key = `contextMenu.${id === 'insert.link' && onLink ? 'editLink' : id.replace(/\./g, '_')}`;
-      return e && i18nInstance.exists(key) ? { ...e, label: t(key) } : e;
+      if (!e) return e;
+      const picture = e.iconName ?? id;
+      return {
+        ...e,
+        ...(hasIcon(picture) ? { icon: <Icon name={picture} size={16} /> } : {}),
+        ...(i18nInstance.exists(key) ? { label: t(key) } : {}),
+      };
     };
-    const resolved = resolveMenu(
-      DOC_MENUS[m.context].filter(
+    const onField = !!store.getState().edit?.field && TEXT_MENUS.has(m.context);
+    const all = resolveMenu(
+      withField(DOC_MENUS[m.context], onField && m.context !== 'field').filter(
         (id) => !left(id) && (onLink || (id !== 'insert.openLink' && id !== 'insert.removeLink')),
       ),
       (id) => {
@@ -7347,6 +7414,38 @@ function EditorInner({
         }
         return named(id);
       },
+    );
+    // Paste as pictures under a heading, each shown on the page while the pointer is on it.
+    const offer = pasteOffer;
+    const ways = offer ? pasteChoices(offer) : [];
+    const resolved = all.flatMap((l): MenuLine[] =>
+      offer && ways.length && 'id' in l && l.id === 'edit.paste' && l.enabled !== false
+        ? [
+            { heading: t('contextMenu.pasteOptions') },
+            ...ways.map((mode) => ({
+              id: `paste.${mode}`,
+              label: t(`pasteOptions.${mode}`),
+              icon: <Icon name={`paste.${mode}`} size={24} />,
+              tile: true,
+              onHover: (over: boolean) =>
+                drawingPreview.show(
+                  over && mode !== 'picture'
+                    ? [
+                        {
+                          cmd: 'paste',
+                          internal: offer.internal,
+                          html: offer.html,
+                          text: offer.text,
+                          mode,
+                        },
+                      ]
+                    : null,
+                ),
+              onSelect: () =>
+                void controller.current?.pasteChoice(offer, mode).then(() => focusDoc()),
+            })),
+          ]
+        : [l],
     );
     // Synonyms of the word at the caret (CORE-THES-001), for text and table text.
     const synonyms = TEXT_MENUS.has(m.context)
@@ -7373,7 +7472,14 @@ function EditorInner({
   useEffect(() => {
     ribbonTabsRef.current = addins.applyTabs(allRibbonTabs);
   });
-  const openDocMenu = docMenu.open;
+  const openMenuNow = docMenu.open;
+  /** What the menu offers to paste is read first; a slow clipboard does not hold it up. */
+  const openDocMenu = async (m: DocMenu) => {
+    const late = new Promise<null>((resolve) => setTimeout(() => resolve(null), 150));
+    const record = m.context === 'comment' ? null : controller.current?.clipboardRecord();
+    setPasteOffer((await Promise.race([record, late]).catch(() => null)) ?? null);
+    openMenuNow(m);
+  };
   const prepareSynonyms = thesMenu.prepare;
   // The right click (DocumentView callback) and Shift+F10 reach the menu through refs.
   useEffect(() => {
@@ -7389,12 +7495,12 @@ function EditorInner({
       if (balloon) {
         const id = Number(balloon.dataset.id);
         if (Number.isFinite(id)) await c.run({ cmd: 'selectComment', id });
-        openDocMenu({ ...at, context: 'comment' });
+        await openDocMenu({ ...at, context: 'comment' });
         return;
       }
       const r = await c.query({ cmd: 'spellAt', page: e.page, x: e.x, y: e.y });
       if (r?.spell) {
-        openDocMenu({ ...at, context: 'spelling', spell: r.spell, testId: 'spell-menu' });
+        await openDocMenu({ ...at, context: 'spelling', spell: r.spell, testId: 'spell-menu' });
         return;
       }
       // A right click outside the selection moves the caret there first.
@@ -7407,7 +7513,7 @@ function EditorInner({
       const context = docMenuContext(store.getState());
       // Only text has synonyms; asking for the word would drop the address of the object.
       if (TEXT_MENUS.has(context)) prepareSynonyms((await docWordAtCaret((x) => c.run(x)))?.word);
-      openDocMenu({ ...at, context });
+      await openDocMenu({ ...at, context });
     };
     menuAtCaret.current = () => {
       if (!store.getState().doc) return;
@@ -7421,7 +7527,7 @@ function EditorInner({
       const c = controller.current;
       void (c ? docWordAtCaret((x) => c.run(x)) : Promise.resolve(null)).then((w) => {
         prepareSynonyms(w?.word);
-        openDocMenu({ ...at, context: docMenuContext(store.getState()) });
+        void openDocMenu({ ...at, context: docMenuContext(store.getState()) });
       });
     };
   });
@@ -8316,6 +8422,17 @@ function EditorInner({
                 }}
               />
             )}
+            {state.dialog === 'editField' && state.edit?.field && (
+              <FieldDialog
+                code={state.edit.field.code}
+                onClose={closeDialog}
+                onInsert={(instr) => {
+                  closeDialog();
+                  void commitFieldCode(instr, true).then(focusDoc);
+                }}
+                onInclude={closeDialog}
+              />
+            )}
             {state.dialog === 'field' && (
               <FieldDialog
                 onClose={closeDialog}
@@ -8372,6 +8489,7 @@ function EditorInner({
               <LinkDialog
                 current={state.edit?.format.link}
                 extra={state.edit?.format.linkExtra}
+                ofObject={!!state.edit?.format.drawing}
                 query={queryCommand}
                 run={(cmd) => void runFocus(cmd)}
                 onClose={closeDialog}

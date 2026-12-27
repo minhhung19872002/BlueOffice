@@ -1222,15 +1222,19 @@ export class DocController {
   }
 
   private async pasteContent(all: ClipboardContent): Promise<EditResult | null> {
+    return this.pasteRecord(await this.contentRecord(all));
+  }
+
+  private async contentRecord(all: ClipboardContent): Promise<DocPasteRecord> {
     const { text = '', html = '', image, rtf } = all;
-    if (this.ownClip(text, html)) return this.paste(text, html);
+    if (this.ownClip(text, html)) return this.recordOf(text, html);
     const internal = ownForm(all, CLIP_MIME.doc);
     // The page of a word processor only names its pictures; the RTF of the same copy has them.
     if (rtf && !internal && (!html || /<img\b[^>]*\bfile:/i.test(html))) {
       const r = await this.query({ cmd: 'clipForms', rtf: toBase64(rtf), html });
-      return this.paste(text, r?.clip?.html || html, r?.clip?.internal, image);
+      return this.recordOf(text, r?.clip?.html || html, r?.clip?.internal, image);
     }
-    return this.paste(text, html, internal, image);
+    return this.recordOf(text, html, internal, image);
   }
 
   /** The last copy made here, when it is what the clipboard holds: by the mark in its HTML, or
@@ -1245,22 +1249,30 @@ export class DocController {
   }
 
   private pasteOwn(own: ClipPayload): Promise<EditResult | null> {
-    return this.pasteRecord({
+    return this.pasteRecord(this.ownRecord(own));
+  }
+
+  private ownRecord(own: ClipPayload): DocPasteRecord {
+    return {
       text: own.text,
       html: own.html,
       internal: own.internal,
       png: own.png,
       source: own.internal ? 'same' : own.html ? 'other' : 'plain',
       mode: 'keep',
-    });
+    };
   }
 
   /** Paste, preferring the lossless internal format of our own copies; the mode comes
    * from the user's defaults for where the content comes from. */
   paste(text: string, html: string, internal = '', image?: Uint8Array): Promise<EditResult | null> {
+    return this.pasteRecord(this.recordOf(text, html, internal, image));
+  }
+
+  private recordOf(text: string, html: string, internal = '', image?: Uint8Array): DocPasteRecord {
     const own = internal ? null : this.ownClip(text, html);
-    if (own) return this.pasteOwn(own);
-    return this.pasteRecord({
+    if (own) return this.ownRecord(own);
+    return {
       text,
       html,
       internal,
@@ -1268,7 +1280,7 @@ export class DocController {
       pictureOnly: !!image && !text && !html && !internal,
       source: internal ? 'same' : html ? 'other' : 'plain',
       mode: 'keep',
-    });
+    };
   }
 
   /** Paste an item of the clipboard history. */
@@ -1290,10 +1302,30 @@ export class DocController {
     });
   }
 
-  private async pasteRecord(rec: DocPasteRecord): Promise<EditResult | null> {
+  /** What a paste would put in, without pasting (paste options of the context menu); only where
+   * the clipboard is read without asking the person, else the copy made here. */
+  async clipboardRecord(): Promise<DocPasteRecord | null> {
+    const copied = await this.copies.settle();
+    if (copied.result) return this.ownRecord(copied.result);
+    if (!this.clipboard.direct) return this.lastClip && this.ownRecord(this.lastClip);
+    const all = await Promise.resolve()
+      .then(() => this.clipboard.read?.())
+      .catch(() => undefined);
+    return all ? this.contentRecord(all) : null;
+  }
+
+  /** Paste a record in the way the person picked. */
+  pasteChoice(rec: DocPasteRecord, mode: DocPasteChoice): Promise<EditResult | null> {
+    return this.pasteRecord({ ...rec }, mode);
+  }
+
+  private async pasteRecord(
+    rec: DocPasteRecord,
+    picked?: DocPasteChoice,
+  ): Promise<EditResult | null> {
     if (!rec.text && !rec.html && !rec.internal && !rec.png) return null;
     this.setPaste(null);
-    rec.mode = defaultChoice(rec, this.pasteDefaults);
+    rec.mode = picked ?? defaultChoice(rec, this.pasteDefaults);
     // Content of another document keeps its look but for the styles this one has too.
     if (rec.internal && rec.mode === 'keep') rec.mode = 'styles';
     const ends = this.pasteEnds;

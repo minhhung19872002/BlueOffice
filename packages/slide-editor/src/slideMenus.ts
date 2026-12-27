@@ -67,9 +67,9 @@ export function withSubmenus(base: MenuLookup, x: SlideMenuExtras): MenuLookup {
       return any ? sub(id, x.name(id), lines) : undefined;
     }
     const e = base(id);
-    // The ribbon says "Comment"; in a menu it is a new one.
-    if (e && id === 'review.newComment') return { ...e, label: x.name(id) };
-    return e?.enabled === false && SLIDE_MENU_OPTIONAL.has(id) ? undefined : e;
+    if (!e || (e.enabled === false && SLIDE_MENU_OPTIONAL.has(id))) return undefined;
+    const named = MENU_NAMES[id];
+    return named ? { ...e, label: x.name(named) } : e;
   };
 }
 
@@ -80,6 +80,23 @@ const sub = (id: string, label: string, submenu: MenuLine[]): MenuEntry => ({
   submenuTestId: `${id}-menu`,
   onSelect: () => undefined,
 });
+
+/** Commands whose ribbon button says less than a menu does ("Comment", "Merge"). */
+const MENU_NAMES: Record<string, string> = {
+  'format.altText': 'picture.altText',
+  'format.fontDialog': 'format.fontDialog',
+  'format.objectPane': 'shape.formatPane',
+  'format.paragraphDialog': 'format.paragraphDialog',
+  'format.sizePane': 'picture.sizeDialog',
+  'insert.link': 'insert.link',
+  'picture.adjust': 'picture.adjust',
+  'review.newComment': 'review.newComment',
+  'shape.setDefault': 'shape.setDefault',
+  'table.distributeCols': 'table.distributeColumns',
+  'table.distributeRows': 'table.distributeRows',
+  'table.merge': 'table.mergeCells',
+  'table.split': 'table.splitCell',
+};
 
 /** Commands of the menus that are on no tab. */
 export function registerMenuCommands<

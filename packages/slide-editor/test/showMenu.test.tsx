@@ -93,7 +93,9 @@ describe('menu of the show', () => {
     ...o,
   });
   const ids = (lines: MenuLine[]) =>
-    lines.flatMap((l) => ('separator' in l ? [] : [l.id.replace('show.menu.', '')]));
+    lines.flatMap((l) =>
+      'separator' in l || !('id' in l) ? [] : [l.id.replace('show.menu.', '')],
+    );
   const entry = (lines: MenuLine[], id: string) =>
     lines.find((l) => 'id' in l && l.id === `show.menu.${id}`) as MenuEntry;
 

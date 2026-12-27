@@ -426,7 +426,15 @@ fn what_was_unused_when_opened_stays() {
 #[test]
 fn layouts_and_masters() {
     let name = "slide/slide-album-reuse.pptx";
-    let mut p = package(&corpus(name));
+    // One slide, so that it uses only one of the two masters.
+    let mut e = Engine::with_bundled_fonts();
+    e.open(&corpus(name), "a.pptx").unwrap();
+    while e.presentation().unwrap().slides.len() > 1 {
+        ok(&e
+            .slide_command_json(r#"{"cmd":"deleteSlide","index":0}"#)
+            .unwrap());
+    }
+    let mut p = package(&e.save_pptx().unwrap());
     let is =
         |n: &str| n.contains("/slideLayouts/slideLayout") || n.contains("/slideMasters/slideM");
     let parts: Vec<(String, String)> = (p.parts().iter())

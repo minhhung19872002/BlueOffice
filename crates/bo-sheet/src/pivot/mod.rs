@@ -149,6 +149,8 @@ pub struct PivotSpec {
     pub style: Option<PivotStyleInfo>,
     /// Several value fields are listed down the rows (`dataOnRows`, §18.10.1.73).
     pub data_on_rows: bool,
+    /// Place of the values among the row fields; `None` = innermost (`dataPosition`).
+    pub data_position: Option<u32>,
     /// Classic layout (`gridDropZones`): a line for the column area even when it is empty. Read
     /// from the report options, [`PivotSpec::apply`] leaves those alone.
     pub classic: bool,
@@ -172,6 +174,7 @@ impl Default for PivotSpec {
             field_filters: Vec::new(),
             style: None,
             data_on_rows: false,
+            data_position: None,
             classic: false,
             slicer_fields: Vec::new(),
         }
@@ -193,6 +196,7 @@ impl PivotSpec {
             field_filters: pt.field_filters.clone(),
             style: pt.style.clone(),
             data_on_rows: pt.data_on_rows,
+            data_position: pt.data_position,
             classic: pt.options.grid_drop_zones,
             slicer_fields: Vec::new(),
         }
@@ -218,6 +222,7 @@ impl PivotSpec {
         pt.field_filters.clone_from(&self.field_filters);
         pt.style.clone_from(&self.style);
         pt.data_on_rows = self.data_on_rows;
+        pt.data_position = self.data_position;
     }
 
     /// Settings of cache field `f`.
@@ -814,6 +819,11 @@ fn render(
     pt.first_data_row = lay.first_data_row;
     pt.first_data_col = lay.first_data_col;
     pt.data_on_rows = pt.data_on_rows && pt.values.len() > 1;
+    // Innermost is the default place; the row lines written below follow it.
+    let rows = pt.rows.len();
+    pt.data_position = pt
+        .data_position
+        .filter(|p| pt.data_on_rows && (*p as usize) < rows);
     pt.data_caption.clone_from(&labels.values);
     pt.row_items.clone_from(&lay.row_items);
     pt.col_items.clone_from(&lay.col_items);

@@ -3792,6 +3792,9 @@ pub struct PivotTable {
     pub cols: Vec<u32>,
     /// The values pseudo-field (`x = -2`) is on the row axis (`dataOnRows`).
     pub data_on_rows: bool,
+    /// Place of the values among the row fields when they are not the innermost
+    /// (§18.10.1.73 `dataPosition`; 0 = outermost).
+    pub data_position: Option<u32>,
     /// `dataFields/dataField`.
     pub values: Vec<PivotDataField>,
     /// Report filters (`pageFields/pageField`).
@@ -3920,6 +3923,7 @@ impl Default for PivotTable {
             rows: Vec::new(),
             cols: Vec::new(),
             data_on_rows: false,
+            data_position: None,
             values: Vec::new(),
             filters: Vec::new(),
             data_caption: String::new(),

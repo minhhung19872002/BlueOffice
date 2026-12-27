@@ -618,6 +618,13 @@ pub fn pivot_table_xml(pt: &PivotTable, cache: &PivotCache) -> String {
     if pt.data_on_rows {
         a(&mut out, "dataOnRows", "1");
     }
+    // Only a place other than the innermost is written, as the reference does.
+    let data_place = pt
+        .data_position
+        .filter(|p| pt.data_on_rows && pt.values.len() > 1 && (*p as usize) < pt.rows.len());
+    if let Some(p) = data_place {
+        a(&mut out, "dataPosition", &p.to_string());
+    }
     // The attributes name the line that is shown, not what it totals: the reference writes
     // rowGrandTotals="0" for no total row, colGrandTotals="0" for no total column.
     if !pt.col_grand_totals {
@@ -838,17 +845,18 @@ pub fn pivot_table_xml(pt: &PivotTable, cache: &PivotCache) -> String {
     }
     out.push_str("</pivotFields>");
     let data_axis = pt.values.len() > 1;
-    let axis_fields = |out: &mut String, tag: &str, fields: &[u32], with_data: bool| {
-        let n = fields.len() + usize::from(with_data);
-        if n == 0 {
+    // `data`: the place of the values pseudo-field on the axis.
+    let axis_fields = |out: &mut String, tag: &str, fields: &[u32], data: Option<usize>| {
+        let mut levels: Vec<i64> = fields.iter().map(|f| i64::from(*f)).collect();
+        if let Some(p) = data {
+            levels.insert(p.min(levels.len()), -2);
+        }
+        if levels.is_empty() {
             return;
         }
-        let _ = write!(out, "<{tag} count=\"{n}\">");
-        for f in fields {
+        let _ = write!(out, "<{tag} count=\"{}\">", levels.len());
+        for f in levels {
             let _ = write!(out, "<field x=\"{f}\"/>");
-        }
-        if with_data {
-            out.push_str("<field x=\"-2\"/>");
         }
         let _ = write!(out, "</{tag}>");
     };
@@ -856,14 +864,14 @@ pub fn pivot_table_xml(pt: &PivotTable, cache: &PivotCache) -> String {
         &mut out,
         "rowFields",
         &pt.rows,
-        data_axis && pt.data_on_rows,
+        (data_axis && pt.data_on_rows).then(|| data_place.map_or(pt.rows.len(), |p| p as usize)),
     );
     axis_items_xml(&mut out, "rowItems", &pt.row_items);
     axis_fields(
         &mut out,
         "colFields",
         &pt.cols,
-        data_axis && !pt.data_on_rows,
+        (data_axis && !pt.data_on_rows).then_some(pt.cols.len()),
     );
     axis_items_xml(&mut out, "colItems", &pt.col_items);
     if !pages.is_empty() {

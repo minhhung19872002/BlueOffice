@@ -5,6 +5,7 @@
 use super::{fmt_num, Align, ColorFn, LabelFn, AXIS, GRID};
 use crate::numfmt::Locale;
 use bo_model::chart_style::{ChartFormat, DataLabels, SeriesFill};
+use bo_model::sheet::ChartColor;
 use bo_render::{Command, GradientStop, Paint, PathSeg, Rgba, Stroke};
 
 /// EMU per point.
@@ -159,15 +160,28 @@ impl Look {
 
     /// The parts an extended chart ([MS-ODRAWXML] chartex: waterfall, funnel, treemap…)
     /// says nothing about: a white area in a light frame in documents and on sheets; 9 pt text and a
-    /// 14 pt title everywhere (measured on slides with charts 288 and 378 pt high).
-    pub(crate) fn extended(&mut self, f: &ChartFormat, framed: bool) {
+    /// 14 pt title everywhere (measured on slides with charts 288 and 378 pt high). The text is a
+    /// 65 % tint of the theme's text colour (#595959), lines and frame are one of 15 % (#D9D9D9) and
+    /// .75 pt wide, on sheets and on slides alike.
+    pub(crate) fn extended(&mut self, f: &ChartFormat, framed: bool, color: &ColorFn<'_>) {
+        let grey = |part: i32| {
+            let mods = vec![
+                ("lumMod".to_owned(), part * 1_000),
+                ("lumOff".to_owned(), (100 - part) * 1_000),
+            ];
+            color(Some(&ChartColor::SchemeMod("tx1".into(), mods)), 0)
+        };
+        let light = grey(15);
+        self.text.get_or_insert_with(|| grey(65));
+        self.grid.get_or_insert(light);
+        self.axis.get_or_insert(light);
         if framed {
             if !f.chart_no_fill {
                 self.chart_fill.get_or_insert(Rgba(255, 255, 255, 255));
             }
             if !f.chart_no_line && self.chart_line.is_none() {
-                self.chart_line = Some(Rgba(0xC8, 0xCD, 0xD3, 255));
-                self.frame_w = 0.5;
+                self.chart_line = Some(light);
+                self.frame_w = 0.75;
             }
         }
         let font = *self.font.get_or_insert(9.0);

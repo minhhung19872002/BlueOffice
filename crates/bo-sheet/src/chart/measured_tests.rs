@@ -1023,3 +1023,106 @@ fn legend_keys_have_the_measured_shapes() {
     let wide = "Series 1".len() as f64 * 4.5;
     near(&[at("Series 2") - at("Series 1")], &[wide + 14.76], 0.1);
 }
+
+/// Extended charts without colours of their own: text #595959, lines and frame #D9D9D9, .75 pt.
+#[test]
+fn extended_charts_are_light_grey() {
+    let (text, line) = (Rgba(0x59, 0x59, 0x59, 255), Rgba(0xD9, 0xD9, 0xD9, 255));
+    // The theme's text colour is black.
+    let ink = |c: Option<&ChartColor>, i: usize| match c {
+        Some(ChartColor::SchemeMod(name, mods)) if name == "tx1" => {
+            let v = (f64::from(mods[1].1) / 100_000.0 * 255.0).round() as u8;
+            Rgba(v, v, v, 255)
+        }
+        _ => default_color(c, i),
+    };
+    for kind in ["waterfall", "histogram", "boxWhisker", "pareto", "funnel"] {
+        let c = chart(kind, &["A", "B", "C"], &[&[5.0, 3.0, 9.0]]);
+        let (mut out, mut inks) = (Vec::new(), Vec::new());
+        draw_chart_with(
+            &Workbook::default(),
+            0,
+            &c,
+            W,
+            H,
+            &Locale::EN_US,
+            &ink,
+            false,
+            &mut |_, r, _, _, c, _| {
+                if r[0] < 1e6 && r[2] - r[0] < MEASURE {
+                    inks.push(c);
+                }
+            },
+            &mut out,
+        );
+        assert!(
+            !inks.is_empty() && inks.iter().all(|c| *c == text),
+            "{kind}: {inks:?}"
+        );
+        let lines: Vec<(Rgba, f32)> = out
+            .iter()
+            .filter_map(|x| match x {
+                Command::Line { color, width, .. } => Some((*color, *width)),
+                _ => None,
+            })
+            .filter(|(c, _)| c.0 == c.1 && c.1 == c.2 || *c == super::AXIS || *c == super::GRID)
+            .collect();
+        assert!(!lines.is_empty(), "{kind}");
+        assert!(
+            lines.iter().all(|l| *l == (line, 0.75)),
+            "{kind}: {lines:?}"
+        );
+    }
+}
+
+/// A new type brings the labels a new chart of it has; labels of the file stay.
+#[test]
+fn a_type_change_brings_the_labels_of_the_type() {
+    let shown = |c: &Chart| c.format.data_labels.as_ref().map(|d| (d.value, d.category));
+    for (kind, want) in [
+        ("treemap", (false, true)),
+        ("sunburst", (false, true)),
+        ("funnel", (true, false)),
+        ("waterfall", (true, false)),
+    ] {
+        let mut c = chart("column", &["A", "B"], &[&[5.0, 3.0]]);
+        set_chart_type(&mut c, kind);
+        assert_eq!(shown(&c), Some(want), "{kind}");
+    }
+    let mut c = chart("treemap", &["A", "B"], &[&[5.0, 3.0]]);
+    set_chart_type(&mut c, "treemap");
+    assert_eq!(shown(&c), None, "the type it has already");
+    c.format.data_labels = Some(bo_model::chart_style::DataLabels {
+        percent: true,
+        ..bo_model::chart_style::DataLabels::default()
+    });
+    set_chart_type(&mut c, "funnel");
+    assert_eq!(shown(&c), Some((false, false)), "its own labels");
+}
+
+/// A surface of lines: the sides of the cells and the contours in the colour of the band below them,
+/// without the fold inside a cell.
+#[test]
+fn a_wireframe_has_no_folds() {
+    // One cell, its front side at .5, its rear side at 1.5: one contour, at 1.
+    let mut c = chart(
+        "surfaceWireframe3D",
+        &["A", "B"],
+        &[&[0.5, 0.5], &[1.5, 1.5]],
+    );
+    c.legend = None;
+    c.axes.val.max = Some(2.0);
+    c.axes.val.min = Some(0.0);
+    c.axes.val.major_unit = Some(1.0);
+    let (cmds, _) = drawn(&c);
+    let count = |i: usize| {
+        cmds.iter()
+            .filter(|x| {
+                matches!(x, Command::Path { fill: None, stroke: Some(s), .. }
+                    if s.color == default_color(None, i))
+            })
+            .count()
+    };
+    // Below: the front, two halves of sides, the contour of each half of the cell; above: the rest.
+    assert_eq!((count(0), count(1)), (5, 3));
+}

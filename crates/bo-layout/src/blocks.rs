@@ -946,13 +946,15 @@ pub(crate) fn stack_blocks(
     stack_blocks_impl(ctx, blocks, width, body, note_mark, false)
 }
 
-/// Stack a header or footer, whose floating frames do not advance its text flow.
+/// Stack a header or footer, whose floating frames do not advance its text flow; with `body`
+/// its paragraphs are numbered like the body's.
 pub(crate) fn stack_header_footer(
     ctx: &mut Ctx<'_>,
     blocks: &[Block],
     width: f32,
+    body: bool,
 ) -> Result<Stack, LayoutError> {
-    stack_blocks_impl(ctx, blocks, width, false, None, true)
+    stack_blocks_impl(ctx, blocks, width, body, None, true)
 }
 
 fn header_frame(

@@ -1,5 +1,5 @@
-linux: test -p bo-model -p bo-edit -p bo-engine -p bo-ui -p bo-docx --no-fail-fast
-linux: clippy -p bo-model -p bo-edit -p bo-engine -p bo-ui --all-targets -- -D warnings -A clippy::unused_self
+linux: test -p bo-model -p bo-edit -p bo-layout -p bo-engine -p bo-ui -p bo-docx --no-fail-fast
+linux: clippy -p bo-model -p bo-edit -p bo-layout -p bo-engine -p bo-ui --all-targets -- -D warnings -A clippy::unused_self
 web: test
 web: typecheck
 web: lint

@@ -644,6 +644,7 @@ fn insert_index_in_two_columns_and_update() {
         r#"INDEX \c "2" \z "1066""#,
         Some(TabLeader::Dot),
         2,
+        Some("ruled"),
         &mut pages_of,
     )
     .unwrap();
@@ -659,6 +660,11 @@ fn insert_index_in_two_columns_and_update() {
         .map(Paragraph::plain_text)
         .collect();
     assert_eq!(lines, vec!["An, 1", "Bình, 1"]);
+    // The look: a rule under the letters, the entries keep their hanging indent.
+    let look = |id: &str| s.doc().style(id).unwrap().clone();
+    assert!(look("IndexHeading").ppr.borders.is_some());
+    assert_eq!(look("Index2").rpr.bold, None);
+    assert_eq!(look("Index2").ppr.indent_first_line, Some(Twips(-240)));
     // Updating again changes nothing.
     let before = s.doc().clone();
     s.update_fields(&mut pages_of).unwrap();
@@ -666,8 +672,9 @@ fn insert_index_in_two_columns_and_update() {
     // One undo step removes the index and its sections.
     assert!(s.undo());
     assert_eq!(s.doc().sections.len(), 1);
+    assert!(s.doc().style("IndexHeading").is_none());
     assert!(s
-        .insert_reference_table("PAGE", None, 1, &mut pages_of)
+        .insert_reference_table("PAGE", None, 1, None, &mut pages_of)
         .is_err());
 }
 
@@ -687,4 +694,35 @@ fn toc_lists_styles_by_name() {
         fields::toc_style_map(r#"TOC \t "Heading 1,2,My Style,1""#),
         vec![("heading1".to_owned(), 2), ("mystyle".to_owned(), 1)]
     );
+}
+
+/// AutoMark: a list of texts and entries marks the first place of each in every paragraph.
+#[test]
+fn index_entries_are_marked_by_a_list() {
+    let cell = |t: &str| bo_model::Cell {
+        blocks: plain_doc(&[t]).sections[0].blocks.clone(),
+        ..Default::default()
+    };
+    let row = |a: &str, b: &str| bo_model::Row {
+        cells: vec![cell(a), cell(b)],
+        ..Default::default()
+    };
+    let list = doc_of(vec![Block::Table(bo_model::Table {
+        rows: vec![row("bill", "Bills:unpaid"), row("tax", ""), row("", "none")],
+        ..Default::default()
+    })]);
+    let mut s = Session::new(plain_doc(&["The tax on a bill, a bill", "Taxes", "bill"]));
+    assert_eq!(s.auto_mark_index(&list).unwrap(), 3);
+    let instrs = |s: &Session, i: usize| -> Vec<String> {
+        let blocks = &s.doc().sections[0].blocks;
+        let p = blocks[i].as_paragraph().unwrap();
+        let fields = fields::para_fields(&crate::para::flatten(p));
+        fields.into_iter().map(|f| f.0).collect()
+    };
+    assert_eq!(instrs(&s, 0), [r#"XE "tax""#, r#"XE "Bills:unpaid""#]);
+    assert!(instrs(&s, 1).is_empty());
+    assert_eq!(s.auto_mark_index(&list).unwrap(), 0);
+    assert!(s.undo());
+    assert!(instrs(&s, 0).is_empty());
+    assert!(s.auto_mark_index(&plain_doc(&["no table"])).is_err());
 }

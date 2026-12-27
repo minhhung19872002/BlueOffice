@@ -648,6 +648,16 @@ pub enum Command {
         /// Text columns of the table (> 1: its own continuous section).
         #[serde(default)]
         columns: u16,
+        /// Look put on its styles (`bo_edit::toc::FORMATS`); absent: they stay.
+        #[serde(default)]
+        format: Option<String>,
+    },
+    /// Mark index entries by a list: a document with a table of texts and their entries.
+    AutoMarkIndex {
+        /// File name (its ending tells the format).
+        name: String,
+        /// The file.
+        base64: String,
     },
     /// Mark the selection as an index entry (§17.16.5.72 XE); `all`: the first
     /// occurrence of the selected text in every paragraph too.
@@ -1907,6 +1917,10 @@ impl crate::Engine {
             .as_object_mut()
             .and_then(|o| o.remove("now"))
             .and_then(|n| n.as_f64());
+        // Pictures and shapes of the header or footer that is open.
+        if let Some(r) = self.story_object_json(&v, now)? {
+            return Ok(r);
+        }
         // Macro source, read-only (CORE-VBA-002).
         if crate::vba_view::is_command(&v) {
             self.session
@@ -2210,11 +2224,12 @@ impl crate::Engine {
             c.png = picture;
         }
         // A click on a shape reports it so the host can show its frame and handles.
-        if let Some((page, x, y)) = click.filter(|_| r.drawing.is_none()) {
+        let main = self.hf.is_none();
+        if let Some((page, x, y)) = click.filter(|_| main && r.drawing.is_none()) {
             r.drawing = self.drawing_hit(page, x, y);
         }
         // So does whatever leaves a shape selected (Esc in its text, undo, a new format).
-        if r.drawing.is_none() {
+        if main && r.drawing.is_none() {
             r.drawing = self.selected_drawing();
         }
         Ok(r)
@@ -3339,6 +3354,7 @@ impl crate::Engine {
                         instr,
                         leader,
                         columns,
+                        format,
                     } => {
                         let leader = leader.as_deref().map(|l| match l {
                             "none" => bo_model::TabLeader::None,
@@ -3350,8 +3366,17 @@ impl crate::Engine {
                             &instr,
                             leader,
                             columns,
+                            format.as_deref(),
                             &mut pages_of,
                         )?);
+                    }
+                    Command::AutoMarkIndex { name, base64 } => {
+                        let list = crate::merge::base64_decode(&base64)
+                            .and_then(|b| crate::word_document(&b, &name).ok())
+                            .ok_or_else(|| {
+                                bo_edit::EditError::Unsupported("noMarkList".into())
+                            })?;
+                        extra.1 = Some(s.auto_mark_index(&list)?);
                     }
                     Command::MarkIndexEntry { mark, all } => {
                         extra.1 = Some(s.mark_index_entry(&mark, all)?);
@@ -3571,6 +3596,9 @@ impl crate::Engine {
                 r.error = Some(self.sec.refusal().into());
                 return Ok(r);
             }
+        }
+        if self.hf.is_some() {
+            return self.insert_story_image(bytes, name);
         }
         // Beside a selected object, never in its place.
         if let Some(s) = self.session.as_mut() {

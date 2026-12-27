@@ -7777,17 +7777,9 @@
   "refDialogs": {
     "ok": "OK",
     "cancel": "Cancel",
-    "figuresTitle": "Table of figures",
+    "figuresTitle": "Table of Figures",
     "captionLabel": "Caption label",
     "includeLabel": "Include label and number",
-    "pageNumbers": "Show page numbers",
-    "rightAlign": "Page numbers at the right margin",
-    "leader": "Leader",
-    "leaderDot": "Dots",
-    "leaderHyphen": "Dashes",
-    "leaderUnderscore": "Line",
-    "leaderNone": "None",
-    "hyperlinks": "Link entries to their captions",
     "markEntryTitle": "Mark index entry",
     "main": "Main entry",
     "sub": "Subentry",
@@ -7813,7 +7805,7 @@
     "long": "Full citation",
     "short": "Short citation",
     "category": "Category",
-    "toaTitle": "Table of authorities",
+    "toaTitle": "Table of Authorities",
     "allCategories": "All categories",
     "passim": "Write “passim” for five or more pages",
     "categoryHeadings": "Category headings",
@@ -7831,7 +7823,26 @@
     "cat5": "Commentaries and treatises",
     "cat6": "Regulations",
     "cat7": "Constitutional provisions",
-    "catN": "Category {{n}}"
+    "catN": "Category {{n}}",
+    "sampleCaption": "Text",
+    "figuresStyles": "Table of Figures Styles",
+    "indexStyles": "Index Styles",
+    "toaStyles": "Table of Authorities Styles",
+    "indexLevel": "Index, level {{n}}",
+    "indexHeading": "Index heading",
+    "toaHeading": "Heading of a category",
+    "sampleCase": "Decision No. {{n}}",
+    "markEntryButton": "Mar&k Entry…",
+    "markCitationButton": "Mar&k Citation…",
+    "autoMark": "A&utoMark…",
+    "sampleIndex": {
+      "letter": "C",
+      "first": "Cables",
+      "second": "Contracts",
+      "sub1": "signing",
+      "sub2": "renewal",
+      "third": "Costs"
+    }
   },
   "tableDesign": {
     "tab": "Table Design",
@@ -23339,7 +23350,8 @@
     "severalAreas": "This does not work with these separate ranges. Select one range, or ranges with the same rows or the same columns.",
     "pasteOutside": "The copied cells do not fit there. For whole columns or rows, select the first cell of a column or row.",
     "tooManyCells": "The range has too many cells.",
-    "other": "This action is not available here."
+    "other": "This action is not available here.",
+    "noMarkList": "This document has no table with the texts to mark: put them in the first column and their index entries in the second."
   },
   "pdfComments31": {
     "editReply": "Edit Last Reply…",

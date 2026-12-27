@@ -68,6 +68,7 @@ import {
   WEB_FORMAT_COMMANDS,
   clampSplit,
   dragSplit,
+  inTextBox,
   WRONG_PASSWORD,
   openExtensions,
   openProtection,
@@ -671,6 +672,16 @@ function withField(menu: readonly string[], onField: boolean): readonly string[]
   return [...menu.slice(0, at), ...DOC_FIELD_LINES, ...menu.slice(at)];
 }
 
+/** What a line of Insert › Drop Cap puts in: a letter three lines high, or none. */
+const dropCapOf = (
+  position: 'drop' | 'margin',
+): Extract<EditCommand, { cmd: 'setDropCap' }>['dropCap'] => ({
+  position,
+  font: null,
+  lines: 3,
+  distance: 0,
+});
+
 function docMenuContext(s: EditorState): DocMenuContext {
   const f = s.edit?.format;
   const story = s.edit?.story?.kind;
@@ -680,7 +691,7 @@ function docMenuContext(s: EditorState): DocMenuContext {
     f?.smartArt ||
     f?.chart ||
     f?.ole ||
-    ((f?.shapeTools || f?.groupTools) && story !== 'textBox')
+    ((f?.shapeTools || f?.groupTools) && !inTextBox(s.edit?.story))
   )
     return 'shape';
   // `picture` is the place of any floating object, so the shapes come first.
@@ -1450,7 +1461,7 @@ function EditorInner({
           void controller.current?.query({ cmd: 'state' }).then(() => {
             const edit = store.getState().edit;
             // A selected shape has no text to format.
-            if (edit?.drawing && edit.story?.kind !== 'textBox') return;
+            if (edit?.drawing && !inTextBox(edit.story)) return;
             const sel = edit?.selection;
             if (sel && (sel.anchor.p !== sel.focus.p || sel.anchor.o !== sel.focus.o)) setMini(at);
           });
@@ -2896,7 +2907,7 @@ function EditorInner({
         else if (s.painter !== 'off') {
           store.setState({ painter: 'off' });
           await run({ cmd: 'cancelFormat' });
-        } else if (s.edit?.story?.kind === 'textBox') await run({ cmd: 'closeTextBox' });
+        } else if (inTextBox(s.edit?.story)) await run({ cmd: 'closeTextBox' });
         else if (s.edit?.story) await run({ cmd: 'closeHeaderFooter' });
         else store.setState({ focusMode: false });
       },
@@ -7077,20 +7088,28 @@ function EditorInner({
               id: 'insert.dropCapMenu',
               menuOnly: true,
               menu: [
-                ...(['none', 'drop', 'margin'] as const).map((position) => ({
-                  id: `insert.dropCap.${position}`,
-                  label: t(`layout.dropCap.${position}`),
+                {
+                  id: 'insert.dropCap.none',
+                  label: t('layout.dropCap.none'),
+                  iconName: '',
+                  enabled: registry.isEnabled('insert.dropCap', state),
+                  onSelect: () => void runFocus({ cmd: 'setDropCap', dropCap: null }),
+                },
+                {
+                  id: 'insert.dropCap.drop',
+                  label: t('layout.dropCap.drop'),
+                  iconName: '',
+                  enabled: registry.isEnabled('insert.dropCap', state),
+                  onSelect: () => void runFocus({ cmd: 'setDropCap', dropCap: dropCapOf('drop') }),
+                },
+                {
+                  id: 'insert.dropCap.margin',
+                  label: t('layout.dropCap.margin'),
                   iconName: '',
                   enabled: registry.isEnabled('insert.dropCap', state),
                   onSelect: () =>
-                    void runFocus({
-                      cmd: 'setDropCap',
-                      dropCap:
-                        position === 'none'
-                          ? null
-                          : { position, font: null, lines: 3, distance: 0 },
-                    }),
-                })),
+                    void runFocus({ cmd: 'setDropCap', dropCap: dropCapOf('margin') }),
+                },
                 {
                   ...item('insert.dropCap', 'layout.dropCap.options', null),
                   tooltip: undefined,
@@ -8997,6 +9016,17 @@ function EditorInner({
                 run={runCommand}
                 language={state.language}
                 onClose={closeDialog}
+                onOpen={(dialog) => store.setState({ dialog })}
+                pickFile={async () => {
+                  const f = await platform.files.openFile([
+                    '.docx',
+                    '.docm',
+                    '.dotx',
+                    '.doc',
+                    '.odt',
+                  ]);
+                  return f ? { name: f.name, base64: bytesToBase64(f.bytes) } : null;
+                }}
               />
             )}
             {state.dialog === 'caption' && (

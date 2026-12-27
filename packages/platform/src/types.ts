@@ -724,7 +724,13 @@ export interface StoryState {
   canLink: boolean;
   /** Objects of headers and footers beside the document text (points): never faded with it. */
   objects?: SelRect[];
+  /** The text of a shape or text box in the open header or footer is being edited. */
+  textBox?: boolean;
 }
+
+/** The text of a shape or text box is being edited, in the document or in a header. */
+export const inTextBox = (story: StoryState | null | undefined): boolean =>
+  story?.kind === 'textBox' || !!story?.textBox;
 
 /** A footnote or endnote (mirrors `bo_edit::section::NoteInfo`). */
 export interface NoteInfo {
@@ -1542,7 +1548,11 @@ export type EditCommand =
       leader?: 'dot' | 'hyphen' | 'underscore' | 'none';
       /** More than one: the table gets a continuous section with that many columns. */
       columns?: number;
+      /** Look put on its styles (`bo_edit::toc::FORMATS`); absent: they stay as they are. */
+      format?: string;
     }
+  /** Mark index entries by a list: a document with a table of texts and their entries. */
+  | { cmd: 'autoMarkIndex'; name: string; base64: string }
   /** Mark the selection as an index entry (XE); `all`: every paragraph's first occurrence too. */
   | { cmd: 'markIndexEntry'; mark: IndexMark; all?: boolean }
   /** Mark the selection as a citation (TA); `all`: later mentions too. */

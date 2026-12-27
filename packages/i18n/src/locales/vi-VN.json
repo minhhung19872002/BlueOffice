@@ -7780,14 +7780,6 @@
     "figuresTitle": "Mục lục hình/bảng",
     "captionLabel": "Nhãn tiêu đề",
     "includeLabel": "Kèm nhãn và số thứ tự",
-    "pageNumbers": "Hiện số trang",
-    "rightAlign": "Số trang sát lề phải",
-    "leader": "Dấu dẫn",
-    "leaderDot": "Dấu chấm",
-    "leaderHyphen": "Gạch ngang",
-    "leaderUnderscore": "Gạch dưới",
-    "leaderNone": "Không có",
-    "hyperlinks": "Liên kết mục tới tiêu đề hình/bảng",
     "markEntryTitle": "Đánh dấu mục chỉ mục",
     "main": "Mục chính",
     "sub": "Mục phụ",
@@ -7831,7 +7823,26 @@
     "cat5": "Sách và bình luận pháp lý",
     "cat6": "Nghị định và thông tư",
     "cat7": "Hiến pháp",
-    "catN": "Nhóm {{n}}"
+    "catN": "Nhóm {{n}}",
+    "sampleCaption": "Nội dung",
+    "figuresStyles": "Kiểu của danh mục hình",
+    "indexStyles": "Kiểu của bảng chỉ mục",
+    "toaStyles": "Kiểu của danh mục căn cứ pháp lý",
+    "indexLevel": "Chỉ mục, cấp {{n}}",
+    "indexHeading": "Đề mục chỉ mục",
+    "toaHeading": "Đề mục của một loại",
+    "sampleCase": "Bản án số {{n}}",
+    "markEntryButton": "Đánh &dấu mục…",
+    "markCitationButton": "Đánh &dấu trích dẫn…",
+    "autoMark": "Đánh dấu tự độn&g…",
+    "sampleIndex": {
+      "letter": "C",
+      "first": "Cáp",
+      "second": "Công nợ",
+      "sub1": "đối chiếu",
+      "sub2": "thu hồi",
+      "third": "Cước phí"
+    }
   },
   "tableDesign": {
     "tab": "Thiết kế bảng",
@@ -23339,7 +23350,8 @@
     "severalAreas": "Không làm được với các vùng rời này. Hãy chọn một vùng, hoặc các vùng cùng hàng hay cùng cột.",
     "pasteOutside": "Các ô đã chép không vừa ở đó. Với cả cột hoặc cả hàng, hãy chọn ô đầu tiên của cột hoặc hàng.",
     "tooManyCells": "Vùng có quá nhiều ô.",
-    "other": "Không thực hiện được thao tác này ở đây."
+    "other": "Không thực hiện được thao tác này ở đây.",
+    "noMarkList": "Tài liệu này không có bảng liệt kê cụm từ cần đánh dấu: cột đầu ghi cụm từ, cột thứ hai ghi mục trong bảng chỉ mục."
   },
   "pdfComments31": {
     "editReply": "Sửa trả lời cuối…",

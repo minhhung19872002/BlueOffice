@@ -592,8 +592,8 @@ impl crate::Engine {
                 // The selection may stand in the open header, footer or text box.
                 let story = match (&self.hf, &self.textbox) {
                     _ if self.note.is_some() => return Err("bodyOnly".into()),
-                    (Some(hf), _) => Some(&hf.sub),
                     (_, Some(b)) => Some(&b.sub),
+                    (Some(hf), _) => Some(&hf.sub),
                     _ => None,
                 };
                 let from = story.or(self.session.as_ref()).ok_or("noDocument")?;

@@ -11,6 +11,7 @@ const CODES = [
   'cutNotCopied',
   'pasteIncomplete',
   'noSelection',
+  'noMarkList',
   'noSlide',
   'noText',
   'noTable',

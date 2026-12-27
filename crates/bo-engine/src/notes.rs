@@ -282,6 +282,7 @@ impl Engine {
                 can_link: false,
                 note: Some(ne.id),
                 objects: Vec::new(),
+                text_box: false,
             });
         }
         Ok(r)

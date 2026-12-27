@@ -2148,6 +2148,7 @@ pub fn nodes_from_outline(lines: &[(String, usize)]) -> Vec<DiagramNode> {
                 children,
                 picture: None,
                 assistant: false,
+                ..DiagramNode::default()
             });
         }
         out

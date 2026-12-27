@@ -449,3 +449,22 @@ fn table_names_follow_the_defined_name_rules() {
     assert!(!valid_table_name("a b"));
     assert!(!valid_table_name(""));
 }
+
+#[test]
+fn the_table_of_a_copied_sheet_is_not_named_like_a_cell() {
+    let table = |name: &str| Table {
+        name: name.into(),
+        display_name: name.into(),
+        range: r("A1:B3"),
+        ..Table::default()
+    };
+    let mut wb = Workbook::default();
+    wb.sheets.push(Worksheet {
+        name: "S".into(),
+        tables: vec![table("Phu"), table("Sales")],
+        ..Worksheet::default()
+    });
+    let i = crate::sheets::copy_sheet(&mut wb, 0).unwrap();
+    let names: Vec<_> = wb.sheets[i].tables.iter().map(|t| &t.name).collect();
+    assert_eq!(names, ["Phu_2", "Sales2"]);
+}

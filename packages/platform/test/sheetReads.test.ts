@@ -118,6 +118,7 @@ const CALLS: Partial<Record<SheetCommand['cmd'], SheetCommand[]>> = {
   rangeFormat: [{ cmd: 'rangeFormat', sheet: 0, ranges: [range] }],
   rangeStats: [{ cmd: 'rangeStats', sheet: 0, ranges: [range] }],
   recommendCharts: [{ cmd: 'recommendCharts', ...box }],
+  recommendPivots: [{ cmd: 'recommendPivots', ...box }],
   region: [{ cmd: 'region', ...box }],
   registerMapDataset: [
     {

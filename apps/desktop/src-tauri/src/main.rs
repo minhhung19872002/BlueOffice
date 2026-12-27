@@ -659,12 +659,15 @@ async fn cache_put(app: tauri::AppHandle, request: Request<'_>) -> Result<(), St
         .and_then(|v| v.to_str().ok())
         .map(percent_decode)
         .ok_or("missing x-cache-key")?;
-    let path = cache_path(&app, &key)?;
+    store(&cache_path(&app, &key)?, &raw_body(&request)?)
+}
+
+/// Flushed, then put in place: neither a crash nor a power cut leaves a half-written save.
+fn store(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
-    // Flushed, then put in place: neither a crash nor a power cut leaves a half-written save.
-    bo_savefile::write(&path, &raw_body(&request)?)
+    bo_savefile::write(path, bytes)
         .map(|_| ())
         .map_err(|e| e.to_string())
 }
@@ -1041,6 +1044,8 @@ fn main() {
             open_url,
             cache_get,
             cache_put,
+            side_save::copy_store,
+            side_save::copy_forget,
             cache_delete,
             open_window,
             list_displays,

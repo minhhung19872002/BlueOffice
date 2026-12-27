@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { LeaveGuard, type Platform } from '@blueoffice/platform';
+import { LeaveGuard, type OfflineCache, type Platform } from '@blueoffice/platform';
 import { afterEach, expect, it, vi } from 'vitest';
 import { useRecovery, type RecoverySource, type RecoveryTools } from '../src/useRecovery';
 
@@ -11,7 +11,7 @@ afterEach(() => {
 
 const enc = new TextEncoder();
 
-function setup(source: Partial<RecoverySource> = {}) {
+function setup(source: Partial<RecoverySource> = {}, offline: Partial<OfflineCache> = {}) {
   const kept = new Map<string, Uint8Array>([
     ['x.autosave.list', enc.encode('["x.autosave.1"]')],
     ['x.autosave.1.name', enc.encode('cũ.xlsx')],
@@ -30,6 +30,7 @@ function setup(source: Partial<RecoverySource> = {}) {
       get: async (k: string) => kept.get(k) ?? null,
       put: async (k: string, v: Uint8Array) => void kept.set(k, v),
       delete: async (k: string) => void kept.delete(k),
+      ...offline,
     },
     window: { leave },
   } as unknown as Platform;
@@ -86,6 +87,31 @@ it('the bytes of a document given up meanwhile are no copy', async () => {
   give(new Uint8Array([3]));
   await keeping;
   expect(h.files()).toEqual([1]);
+});
+
+it('the shell stores what was taken; what was given up meanwhile is forgotten', async () => {
+  const log: string[] = [];
+  const bytes = vi.fn(async () => new Uint8Array([2]));
+  let wait: Promise<void> | null = null;
+  const take = async (kind: string) => {
+    log.push(`take ${kind}`);
+    await wait;
+    return {
+      store: async (key: string) => void log.push(`store ${key.replace(/[^.]+(?=\.xlsx)/, 'ID')}`),
+      forget: async () => void log.push('forget'),
+    };
+  };
+  const h = setup({ bytes }, { take });
+  await act(() => h.tools().keep());
+  expect(log).toEqual(['take xlsx', 'store x.autosave.ID.xlsx']);
+  let go!: () => void;
+  wait = new Promise((done) => (go = done));
+  const keeping = h.tools().keep();
+  await act(() => h.tools().drop());
+  go();
+  await keeping;
+  expect(log.slice(2)).toEqual(['take xlsx', 'forget']);
+  expect(bytes).not.toHaveBeenCalled();
 });
 
 it('a restored copy is unsaved until it has a file; Cancel keeps the open document', async () => {

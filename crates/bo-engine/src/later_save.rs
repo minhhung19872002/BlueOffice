@@ -17,6 +17,7 @@ pub(crate) struct Packing {
     pub(crate) props: crate::props::PropsState,
     pub(crate) scrub: inspect::package::Scrub,
     pub(crate) sec: crate::security::FileSecurity,
+    pub(crate) signed: Option<crate::signed_file::SignedFile>,
     pub(crate) password: Option<String>,
 }
 
@@ -40,7 +41,7 @@ impl Packing {
         };
         let bytes = self.props.apply(bytes)?;
         let bytes = inspect::package::scrub(&bytes, &self.scrub)?;
-        self.sec.apply(bytes)
+        crate::signed_file::settle(self.sec.apply(bytes)?, self.signed.as_ref())
     }
 
     /// [MS-OFFCRYPTO] §2.3.4.10 Agile Encryption (AES-256 / SHA-512) with the save password.
@@ -118,6 +119,7 @@ impl crate::Engine {
             props: self.props.clone(),
             scrub: self.scrub.clone(),
             sec: self.sec.clone(),
+            signed: self.signed.clone(),
             password: self.save_password.clone(),
         }
     }

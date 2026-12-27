@@ -34,6 +34,10 @@ describe('when recovery copies are made', () => {
     expect(copies(60_000, 2000, () => true)).toEqual([60, 661, 1262, 1863]);
   });
 
+  it('typing without a pause: every minute where a copy costs 0.3 s (3 s beside the window)', () => {
+    expect(copies(300, 300, () => true)).toEqual([60, 121, 182, 243]);
+  });
+
   it('a large document in the pauses, at most one part in a hundred of the time', () => {
     // 20 s of typing, 20 s of thought.
     const at = copies(2500, 1200, (s) => s % 40 < 20);

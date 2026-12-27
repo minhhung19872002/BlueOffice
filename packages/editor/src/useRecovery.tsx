@@ -44,6 +44,12 @@ export interface RecoveryTools {
 
 /** The longest wait for a copy of a large document unless the user chose otherwise. */
 const EVERY_MS = 10 * 60_000;
+/**
+ * A copy the shell stores beside the window costs the user this much less than one that stops it:
+ * only taking the contents does, about a tenth of the time. One that takes 3 s is there within a
+ * minute of work without a pause.
+ */
+const ASIDE = 10;
 /** How often it is looked whether a copy is due. */
 const LOOK_MS = 5000;
 
@@ -68,17 +74,20 @@ export function useRecovery(
   const written = useRef(false);
   const atRisk = useCallback(() => (leave ? leave.atRisk : latest.current.changed()), [leave]);
 
-  /** Answers how long the document took to give its bytes (ms). */
+  /** Answers how long the copy took (ms), less where it does not stop the window. */
   const keep = useCallback(async () => {
     const at = turn.current;
     const { name, bytes } = latest.current;
     const began = Date.now();
-    const file = await bytes();
+    const file = await slots.take(bytes);
     const cost = Date.now() - began;
-    if (turn.current !== at) return cost;
+    if (turn.current !== at) {
+      await slots.forget(file);
+      return cost;
+    }
     written.current = true;
     await slots.write(name, file);
-    return cost;
+    return file instanceof Uint8Array ? cost : (Date.now() - began) / ASIDE;
   }, [slots]);
   const drop = useCallback(async () => {
     turn.current++;

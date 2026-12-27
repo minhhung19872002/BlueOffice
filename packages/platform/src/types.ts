@@ -44,6 +44,8 @@ export interface DocInfo {
   variant?: string;
   /** The VBA project of the opened legacy file was signed: the signature is left out on save. */
   vbaSignatureDropped?: boolean;
+  /** What the opened `.doc` has and is not read yet: keys of `legacy.lost`. */
+  lost?: string[];
 }
 
 /** Error messages of `EngineHost.open` for protected files. */
@@ -4672,6 +4674,17 @@ export interface OfflineCache {
   get(key: string): Promise<Uint8Array | null>;
   put(key: string, value: Uint8Array): Promise<void>;
   delete(key: string): Promise<void>;
+  /**
+   * Takes the file open in this window as it is now, to be stored without its bytes going
+   * through the page (desktop: the shell writes it). Absent where the page has the engine.
+   */
+  take?(kind: 'docx' | 'xlsx' | 'pptx'): Promise<TakenCopy>;
+}
+
+/** The open file as it was when it was taken; stored or forgotten once. */
+export interface TakenCopy {
+  store(key: string): Promise<void>;
+  forget(): Promise<void>;
 }
 
 export interface RecentFile {

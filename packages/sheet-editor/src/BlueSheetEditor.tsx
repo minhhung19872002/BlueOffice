@@ -138,6 +138,7 @@ import {
   WRONG_PASSWORD,
   WRONG_PROTECTION_PASSWORD,
   mentionFields,
+  looksSigned,
   mimeFor,
   notifyMentions,
   openExtensions,
@@ -1177,6 +1178,8 @@ function SheetEditorInner({
   const [legacyNotice, setLegacyNotice] = useState(0);
   /** What the opened binary workbook has and is not shown; saving asks once. */
   const [lostNotice, setLostNotice] = useState<string[]>([]);
+  /** The opened file is signed: a change takes its signatures away. */
+  const [signedNotice, setSignedNotice] = useState(false);
   const [lostAsk, setLostAsk] = useState(false);
   const [stats, setStats] = useState<(RangeStats & { key: string }) | null>(null);
   /** Split panes of the grid (View › Window › Split); a view of this window only. */
@@ -1596,6 +1599,7 @@ function SheetEditorInner({
       setInfo(wb);
       setLegacyNotice(wb.legacyConverted ?? 0);
       setLostNotice(wb.lost ?? []);
+      setSignedNotice(false);
       setLostAsk(!!wb.lost?.length);
       setFileName(name);
       // Its size is that of the workbook before.
@@ -1671,6 +1675,7 @@ function SheetEditorInner({
           if (isShown) {
             saveState.reset(false);
             saveState.file.opened(fromTemplate ? null : f.path);
+            setSignedNotice(!fromTemplate && looksSigned(f.bytes));
           }
           if (fromTemplate) {
             setFileName(shown);
@@ -9788,6 +9793,20 @@ function SheetEditorInner({
             }}
           >
             {t('sheetViews.ownLeave')}
+          </button>
+        </div>
+      )}
+      {signedNotice && (
+        <div className={styles.macroBar} role="status" data-testid="signed-notice">
+          <span>{t('sign.signedFile')}</span>
+          <button
+            type="button"
+            onClick={() => {
+              setSignedNotice(false);
+              focusInput();
+            }}
+          >
+            {t('security.dismiss')}
           </button>
         </div>
       )}

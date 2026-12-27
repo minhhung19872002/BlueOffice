@@ -55,15 +55,21 @@ pub(crate) fn map_segs(segs: &[PathCmd], f: &dyn Fn(f32, f32) -> (f32, f32)) -> 
 /// The paint of gradient `g` over a `w` × `h` box.
 #[allow(clippy::cast_possible_truncation)]
 pub(crate) fn gradient_paint(g: &ShapeGradient, w: f32, h: f32) -> PathPaint {
-    let stops: Vec<PaintStop> = g
+    let stops = g
         .stops
         .iter()
         .map(|s| {
-            (
-                (s.pos.clamp(0, 100_000) as f32) / 100_000.0,
-                rgb(s.color),
-                opacity(s.alpha),
-            )
+            let Color { r, g, b } = rgb(s.color);
+            let alpha = (opacity(s.alpha) * 255.0).round() as u8;
+            let at = (s.pos.clamp(0, 100_000) as f32) / 100_000.0;
+            (at, [r, g, b, alpha])
+        })
+        .collect();
+    let stops: Vec<PaintStop> = bo_drawingml::gradient::shaded(stops)
+        .into_iter()
+        .map(|(at, [r, g, b, a])| {
+            let c = u32::from(r) << 16 | u32::from(g) << 8 | u32::from(b);
+            (at, rgb(c), f32::from(a) / 255.0)
         })
         .collect();
     if g.kind == "linear" || g.kind.is_empty() {

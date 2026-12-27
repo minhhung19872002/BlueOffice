@@ -229,6 +229,11 @@ fn pivot_slicer_commands() {
     let list = run(&mut e, json!({ "cmd": "slicers", "sheet": 1 }));
     assert_eq!(list[0]["from"], json!([2, 3]));
 
+    // One column: three leave no room for whole names.
+    run(
+        &mut e,
+        json!({ "cmd": "slicerOptions", "sheet": 1, "index": 0, "columns": 1 }),
+    );
     // Printing draws the slicer: "Trung" appears nowhere else on the sheet.
     let page = run(
         &mut e,
@@ -238,6 +243,7 @@ fn pivot_slicer_commands() {
         page.to_string().contains("Trung"),
         "slicer items are printed"
     );
+    e.undo().unwrap();
     assert!(e.export_pdf().unwrap().starts_with(b"%PDF"));
 
     // Saved and opened again: the slicer comes back from its parts with the same choice,

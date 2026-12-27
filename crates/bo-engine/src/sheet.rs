@@ -76,6 +76,7 @@ mod print_job;
 pub mod protect;
 pub mod query_cmd;
 mod quick_cmd;
+mod quick_pivot;
 #[cfg(test)]
 mod rtl_tests;
 mod saved_results;

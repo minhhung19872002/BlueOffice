@@ -2193,12 +2193,12 @@ impl Renderer<'_> {
         };
         if let (CellValue::Number(n), false) = (&cell.value, as_formula) {
             let general = self.xf(cell).map_or(0, |x| x.num_fmt_id) == 0;
+            let decimal = self.opts.locale.decimal;
             let mut shows = |t: &str| match &fit {
                 Some((fit, ppp)) => needs(fit, fit.extent(self.fonts, t), *ppp) <= avail,
                 None => self.measure(face, t, size) <= avail,
             };
             if general && !fmt.invalid && !shows(&fmt.text) {
-                let decimal = self.opts.locale.decimal;
                 let fitted = general_fit(*n, decimal, &mut shows);
                 if let Some(t) = fitted {
                     fmt.text = t;

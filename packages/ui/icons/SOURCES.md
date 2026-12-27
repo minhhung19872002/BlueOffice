@@ -446,6 +446,7 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `ink.next` | Bluestar — tự vẽ (`custom.tsx` ColorInkNext) |
 | `ink.pen` | Bluestar — tự vẽ (`custom.tsx` ColorInkPen) |
 | `ink.replay` | Bluestar — tự vẽ (`custom.tsx` ColorInkReplay) |
+| `ink.ruler` | Bluestar — tự vẽ (`custom.tsx` ColorInkRuler) |
 | `ink.select` | Bluestar — tự vẽ (`custom.tsx` ColorInkSelect) |
 | `ink.selectAll` | Bluestar — tự vẽ (`custom.tsx` ColorInkSelectAll) |
 | `ink.toShape` | Bluestar — tự vẽ (`custom.tsx` ColorInkToShape) |
@@ -489,6 +490,7 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `insert.picture` | Lucide (ISC) `ImagePlus` |
 | `insert.pictureInCell` | Bluestar — tự vẽ (`custom.tsx` ColorPictureInCell) |
 | `insert.pivot` | Bluestar — tự vẽ (`custom.tsx` ColorPivot) |
+| `insert.pivotRecommended` | Bluestar — tự vẽ (`custom.tsx` ColorRecommendedPivots) |
 | `insert.rect` | Lucide (ISC) `Square` |
 | `insert.sectionBreak` | Lucide (ISC) `SeparatorHorizontal` |
 | `insert.shapes` | Bluestar — tự vẽ (`custom.tsx` ColorShapes) |

@@ -983,6 +983,10 @@ pub struct Placement {
     pub pen: (f64, f64),
 }
 
+/// The smallest side of a frame, points: a level line and a dot have one of 360 EMU, so that no
+/// reader takes the frame for an empty one.
+const MIN_SIDE: f64 = 360.0 / 12_700.0;
+
 impl Placement {
     /// The box of the samples alone, without the width of the pen, and its size.
     pub fn natural(traces: &[Trace]) -> Option<(Placement, (f64, f64))> {
@@ -992,18 +996,17 @@ impl Placement {
             scale: (1.0, 1.0),
             pen: (1.0, 1.0),
         };
-        Some((place, (b[2] - b[0], b[3] - b[1])))
+        let side = |v: f64| v.max(MIN_SIDE);
+        Some((place, (side(b[2] - b[0]), side(b[3] - b[1]))))
     }
 
     /// Fit the samples alone into a `w × h` frame, as the reference applications place the ink
-    /// of a content part ([MS-ODRAWXML] `xdr14:xfrm`, `p14:xfrm`, `wp:extent`; measured on files with one trace in frames
-    /// of several sizes): the pen is drawn around them and keeps its width in a resized frame.
+    /// of a content part ([MS-ODRAWXML] `xdr14:xfrm`, `p14:xfrm`, `wp:extent`; measured on files
+    /// with one trace in frames of several sizes): the pen is drawn around them and keeps its
+    /// width in a resized frame.
     pub fn fit(traces: &[Trace], w: f64, h: f64) -> Option<Placement> {
         let (mut p, (nw, nh)) = Placement::natural(traces)?;
-        p.scale = (
-            if nw > 1e-9 { w / nw } else { 1.0 },
-            if nh > 1e-9 { h / nh } else { 1.0 },
-        );
+        p.scale = (w / nw, h / nh);
         Some(p)
     }
 
@@ -1014,6 +1017,13 @@ impl Placement {
             (y - self.min.1) * self.scale.1,
         )
     }
+}
+
+/// Points the pen reaches beyond the samples at most.
+pub fn reach(traces: &[Trace]) -> f64 {
+    traces.iter().fold(0.0, |m: f64, t| {
+        m.max(pressure_width(t.brush.width.max(t.brush.height), Some(1.0)) / 2.0)
+    })
 }
 
 /// One stroke ready to fill (nonzero rule).

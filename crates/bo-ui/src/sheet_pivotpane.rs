@@ -398,7 +398,7 @@ impl SheetWindow {
         if c1 < c0 || c1 - c0 > 256 {
             return;
         }
-        self.view.run(json!({
+        self.view.run_as_is(json!({
             "cmd": "autofit", "sheet": sheet, "rows": false, "first": c0, "last": c1,
         }));
         // The "Row Labels" header's field button needs room beside its text (12 pt).

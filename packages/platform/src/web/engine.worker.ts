@@ -35,6 +35,8 @@ async function handle(req: EngineRequest): Promise<{ result: unknown; transfer?:
       engine = new WasmEngine();
       for (const f of req.fonts) engine.addFont(f);
       engine.setUiLanguage(req.language);
+      // DATE and TIME fields show the local time.
+      engine.setHostClock(Date.now(), -new Date().getTimezoneOffset());
     }
     return { result: engine.faceCount() };
   }

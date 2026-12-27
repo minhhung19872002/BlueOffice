@@ -149,12 +149,17 @@ fn positive_int(n: u64) -> Result<Uint> {
 impl TimestampRequest {
     /// Request for the SHA-256 imprint of `message` with the given `nonce`.
     pub fn new(message: &[u8], nonce: u64) -> Result<Self> {
+        Self::of_hash(&sha256(message), nonce)
+    }
+
+    /// Request for a message whose SHA-256 is `hash`.
+    pub fn of_hash(hash: &[u8; 32], nonce: u64) -> Result<Self> {
         Ok(Self {
             req: TimeStampReq {
                 version: 1,
                 message_imprint: MessageImprint {
                     hash_algorithm: sha256_alg(),
-                    hashed_message: OctetString::new(sha256(message).to_vec())?,
+                    hashed_message: OctetString::new(hash.to_vec())?,
                 },
                 req_policy: None,
                 nonce: Some(positive_int(nonce)?),
@@ -209,7 +214,16 @@ impl TimestampRequest {
 
 /// Requests a token over `message` (SHA-256 imprint) and validates it.
 pub fn timestamp(client: &dyn TimestampClient, message: &[u8], nonce: u64) -> Result<Vec<u8>> {
-    let req = TimestampRequest::new(message, nonce)?;
+    timestamp_hash(client, &sha256(message), nonce)
+}
+
+/// [`timestamp`] for a message whose SHA-256 is `hash`.
+pub fn timestamp_hash(
+    client: &dyn TimestampClient,
+    hash: &[u8; 32],
+    nonce: u64,
+) -> Result<Vec<u8>> {
+    let req = TimestampRequest::of_hash(hash, nonce)?;
     let resp = client.exchange(&req.to_der()?)?;
     req.accept_response(&resp)
 }

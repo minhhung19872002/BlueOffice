@@ -273,7 +273,13 @@ function date(v: string | number | null | undefined, lang: string): string {
   const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const ago = Math.round((day(new Date()) - day(d)) / 86_400_000);
   if (ago !== 0 && ago !== 1)
-    return d.toLocaleString(lang, { dateStyle: 'short', timeStyle: 'short' });
+    return d.toLocaleString(lang, {
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    });
   const name = new Intl.RelativeTimeFormat(lang, { numeric: 'auto' }).format(-ago, 'day');
   const time = d.toLocaleTimeString(lang, { timeStyle: 'short' });
   return `${name.charAt(0).toLocaleUpperCase(lang)}${name.slice(1)}, ${time}`;

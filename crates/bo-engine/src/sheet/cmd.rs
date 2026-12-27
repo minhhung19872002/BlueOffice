@@ -569,6 +569,10 @@ pub enum SheetCommand {
         first: u32,
         /// Last row / column (0-based, inclusive).
         last: u32,
+        /// Columns: only the cells of these rows (first, last) count, as the reference does
+        /// when cells are selected and not whole columns.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        within: Option<(u32, u32)>,
     },
     /// Hides or unhides rows / columns.
     Hide {
@@ -1135,6 +1139,9 @@ pub enum SheetCommand {
         /// with it.
         #[serde(default)]
         pasted: bool,
+        /// The text of the cell was opened and changed: its parts keep their fonts.
+        #[serde(default)]
+        edited: bool,
     },
     /// One entry typed in `(row, col)` written into every cell of `ranges` (Ctrl+Enter):
     /// relative references of a formula follow each cell, as when filling. One undo step.
@@ -3001,6 +3008,9 @@ pub enum SheetCommand {
         sheet: usize,
         /// The ranges of the selection.
         ranges: Vec<Rng>,
+        /// Row and column of the active cell: the figures come as texts in its number format too.
+        #[serde(default)]
+        active: Option<[u32; 2]>,
     },
     /// Flash Fill: learn a text pattern from the filled cells of column `col` in the
     /// block of data around `row`, `col` (the other columns of the block are the
@@ -4762,9 +4772,16 @@ impl SheetEngine {
                 offset,
             } => self.form_control_resize(sheet, index, row, col, offset.unwrap_or_default()),
             C::DeleteFormControl { sheet, index } => self.form_control_delete(sheet, index),
-            C::RangeStats { sheet, ranges } => {
-                let ws = self.sheet(sheet)?;
-                Ok(range_stats(ws, &ranges))
+            C::RangeStats {
+                sheet,
+                ranges,
+                active,
+            } => {
+                let mut stats = range_stats(self.sheet(sheet)?, &ranges);
+                if let Some([row, col]) = active {
+                    self.stats_texts(sheet, (row, col), &mut stats);
+                }
+                Ok(stats)
             }
             C::TextToColumns {
                 sheet,
@@ -5074,7 +5091,8 @@ impl SheetEngine {
                 rows,
                 first,
                 last,
-            } => self.autofit(sheet, rows, first.min(last), first.max(last)),
+                within,
+            } => self.autofit(sheet, rows, first.min(last), first.max(last), within),
             C::Hide {
                 sheet,
                 rows,
@@ -5982,9 +6000,15 @@ impl SheetEngine {
                 cells,
                 validate,
                 pasted,
+                edited,
             } => {
                 let cells = shown_inputs(self.sheet(sheet)?, cells)?;
-                let r = self.put_inputs(sheet, &cells, validate, pasted)?;
+                let entry = match (pasted, edited) {
+                    (true, _) => super::Entry::Pasted,
+                    (_, true) => super::Entry::Edited,
+                    _ => super::Entry::Typed,
+                };
+                let r = self.put_inputs(sheet, &cells, validate, entry)?;
                 let blocked = r
                     .as_ref()
                     .is_some_and(bo_sheet::validation::Rejection::blocks);
@@ -7208,7 +7232,15 @@ impl SheetEngine {
         }
     }
 
-    fn autofit(&mut self, sheet: usize, rows: bool, first: u32, last: u32) -> Result<Value> {
+    fn autofit(
+        &mut self,
+        sheet: usize,
+        rows: bool,
+        first: u32,
+        last: u32,
+        within: Option<(u32, u32)>,
+    ) -> Result<Value> {
+        let (top, bottom) = within.unwrap_or((0, MAX_ROWS));
         let locale = self.locale;
         let geom = self.geometry(sheet)?.clone();
         let metrics = geom.metrics;
@@ -7221,6 +7253,9 @@ impl SheetEngine {
         // display scale is set: the number is kept.
         let own_default = ws.format.custom_height || self.display_ppp.is_none();
         let follow = self.screen_ppp.is_some() && !ws.format.custom_height;
+        let ppp = geom.screen.unwrap_or(bo_sheet::fit::PLAIN);
+        let screen = bo_sheet::fit::Screen::new(&wb.styles, &mut self.fonts, ppp);
+        let row_ppp = self.display_ppp.or(self.screen_ppp).unwrap_or(ppp);
         let mut sizes: Vec<(u32, f64)> = Vec::new();
         let in_merge = |r: u32, c: u32| ws.merge_at(CellRef::new(r, c)).is_some();
         if rows {
@@ -7237,8 +7272,8 @@ impl SheetEngine {
                         );
                         let fonts = &mut self.fonts;
                         h = h.max(
-                            bo_sheet::render::measure_cell(
-                                wb, cell, fonts, &locale, metrics, width,
+                            bo_sheet::fit::fit_cell(
+                                wb, cell, fonts, &locale, metrics, screen, row_ppp, width,
                             )
                             .1,
                         );
@@ -7274,15 +7309,17 @@ impl SheetEngine {
                 let over = |at| bo_sheet::across::is_centred_over(ws, &wb.styles, &ws.merges, at);
                 if cc >= first
                     && cc <= last
+                    && (top..=bottom).contains(&rr)
                     && non_empty(cell)
                     && !in_merge(rr, cc)
                     && !over(CellRef::new(rr, cc))
                 {
                     let width = geom.col_width(cc);
                     let fonts = &mut self.fonts;
-                    let w =
-                        bo_sheet::render::measure_cell(wb, cell, fonts, &locale, metrics, width).0
-                            + drill.get(&(rr, cc)).copied().unwrap_or(0.0);
+                    let w = bo_sheet::fit::fit_cell(
+                        wb, cell, fonts, &locale, metrics, screen, row_ppp, width,
+                    )
+                    .0 + drill.get(&(rr, cc)).copied().unwrap_or(0.0);
                     let e = widths.entry(cc).or_insert(0.0);
                     *e = e.max(w);
                 }
@@ -8565,6 +8602,20 @@ mod tests {
             false
         );
         assert!(back.exec_json("{\"cmd\":\"nope\"}").is_err());
+    }
+
+    #[test]
+    fn autofit_of_selected_cells_leaves_the_others_out() {
+        let mut e = engine();
+        e.set_input(0, 0, 0, "Một chuỗi văn bản khá dài để tự giãn cột")
+            .unwrap();
+        // Selected cells alone: what is above or below them does not count.
+        e.set_input(0, 1, 0, "7").unwrap();
+        let cells = json!({ "cmd": "autofit", "sheet": 0, "rows": false, "first": 0, "last": 0,
+            "within": [1, 1] });
+        run(&mut e, cells);
+        let w = e.geometry(0).unwrap().col_width(0);
+        assert!(w < 30.0, "autofit width of one cell {w}");
     }
 
     #[test]

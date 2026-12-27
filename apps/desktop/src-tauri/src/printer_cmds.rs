@@ -172,6 +172,7 @@ pub(crate) fn sheet_print_to(
     to: Target,
 ) -> Result<(), String> {
     let mut e = state.0.lock().map_err(|e| e.to_string())?;
+    crate::clock::tell(&mut e);
     let sheets = e.print_job(&json).map_err(|e| e.to_string())?;
     let sizes: Vec<_> = sheets.iter().map(|s| (s.width, s.height)).collect();
     send(&settings, &to, &sizes, &mut |i, scale| {

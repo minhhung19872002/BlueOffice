@@ -194,6 +194,8 @@ export interface RangeStats {
   /** Smallest / largest number (`null` without numbers; absent from older engines). */
   min?: number | null;
   max?: number | null;
+  /** The figures in the number format of the active cell (when it was named). */
+  texts?: { sum?: string; average?: string; min?: string; max?: string };
 }
 
 /** Result of the `flashFill` command. */
@@ -1291,7 +1293,15 @@ export type SheetCommand =
     }
   /** Row height in points or column width in characters → `{ size }`. */
   | { cmd: 'sizeOf'; sheet: number; rows: boolean; index: number }
-  | { cmd: 'autofit'; sheet: number; rows: boolean; first: number; last: number }
+  | {
+      cmd: 'autofit';
+      sheet: number;
+      rows: boolean;
+      first: number;
+      last: number;
+      /** Columns: only the cells of these rows (first, last) count. */
+      within?: [number, number];
+    }
   | { cmd: 'hide'; sheet: number; rows: boolean; first: number; last: number; hidden: boolean }
   | { cmd: 'freeze'; sheet: number; rows: number; cols: number }
   | { cmd: 'merge'; sheet: number; range: SheetRange; across?: boolean; center?: boolean }
@@ -1522,6 +1532,8 @@ export type SheetCommand =
       cells: [number, number, string][];
       validate?: boolean;
       pasted?: boolean;
+      /** The text of the cell was opened and changed (F2): its parts keep their fonts. */
+      edited?: boolean;
     }
   /** Review › Workbook Statistics → `SheetStats`. */
   | { cmd: 'workbookStats'; sheet: number }
@@ -1920,7 +1932,13 @@ export type SheetCommand =
   | { cmd: 'template'; id: string; lang: string; today: number }
   | { cmd: 'historyLen' }
   | { cmd: 'mergeHistory'; since: number }
-  | { cmd: 'rangeStats'; sheet: number; ranges: SheetRange[] }
+  | {
+      cmd: 'rangeStats';
+      sheet: number;
+      ranges: SheetRange[];
+      /** Row and column of the active cell: asks for `texts` in its number format. */
+      active?: [number, number];
+    }
   /**
    * Flash Fill: learn a pattern from the filled cells of column `col` (the other columns of
    * the block around the cell are the sources) and fill its empty cells below the examples; or

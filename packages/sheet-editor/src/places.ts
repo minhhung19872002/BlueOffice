@@ -163,14 +163,20 @@ export interface PlacesOptions {
   scroller: RefObject<HTMLElement | null>;
   /** The sheet whose size the scroller has: it is known some time after the sheet is shown. */
   laidOut: number | null;
+  /** Room for a sheet to be scrolled that far (points): its place may be past the used cells. */
+  makeRoom: (sheet: number, to: Scroll) => void;
 }
 
 export function usePlaces(o: PlacesOptions) {
-  const { host, info, sheet, selection, scroll, scale, scroller, laidOut } = o;
+  const { host, info, sheet, selection, scroll, scale, scroller, laidOut, makeRoom } = o;
   const kept = useRef(new Map<string, Kept>());
   const names = useRef<string[]>([]);
   const [goal, setGoal] = useState<(Scroll & { sheet: number }) | null>(null);
   const latest = useRef(info);
+  const room = useRef(makeRoom);
+  useEffect(() => {
+    room.current = makeRoom;
+  }, [makeRoom]);
 
   useEffect(() => {
     latest.current = info;
@@ -206,13 +212,17 @@ export function usePlaces(o: PlacesOptions) {
 
   const bring = useCallback(
     (to: number, at: Kept | undefined, summary: SheetSummary | undefined) => {
+      const go = (s: Scroll) => {
+        if (s.x > 0 || s.y > 0) room.current(to, s);
+        setGoal({ sheet: to, ...s });
+      };
       if (!at) {
-        setGoal({ sheet: to, x: 0, y: 0 });
+        go({ x: 0, y: 0 });
       } else if (at.scroll) {
-        setGoal({ sheet: to, ...at.scroll });
+        go(at.scroll);
       } else if (host) {
         void scrollTo(host, to, summary, at.topLeft)
-          .then((s) => setGoal({ sheet: to, ...s }))
+          .then(go)
           .catch(() => {});
       }
     },

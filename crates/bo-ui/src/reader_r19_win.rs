@@ -43,10 +43,9 @@ pub(crate) struct R19 {
     keep: HashMap<&'static str, bool>,
     /// One-comment tool of a window built on this one.
     pub(crate) host_tool: Option<&'static str>,
-    /// Find also in bookmarks / comments; mark only the current match.
+    /// Find also in bookmarks / comments.
     pub(crate) find_bookmarks: bool,
     pub(crate) find_comments: bool,
-    pub(crate) current_only: bool,
     pub(crate) order: FieldOrder,
     /// Pages open in the Fields panel.
     open_pages: HashSet<usize>,
@@ -211,7 +210,7 @@ impl ReaderWindow {
 
     /// The two buttons beside BlueEditor's Find box.
     pub(crate) fn lay_find19(&mut self) {
-        if self.look.search_in_tabs.is_none() || self.show_start || self.tabs.is_empty() {
+        if self.look.search_in_tabs.is_none() {
             return;
         }
         let s = self.search;
@@ -327,7 +326,7 @@ impl ReaderWindow {
                 item(
                     "pdfRound19.highlightAll",
                     "find19.all",
-                    !self.r19.current_only,
+                    self.prefs6.prefs.find_all,
                 ),
             ],
             "fields19.sort" => {
@@ -382,7 +381,11 @@ impl ReaderWindow {
                 .push(ReaderRequest::Command("prot.searchRedact".into())),
             "find19.bookmarks" => self.r19.find_bookmarks = !self.r19.find_bookmarks,
             "find19.comments" => self.r19.find_comments = !self.r19.find_comments,
-            "find19.all" => self.r19.current_only = !self.r19.current_only,
+            "find19.all" => {
+                self.prefs6.prefs.find_all = !self.prefs6.prefs.find_all;
+                let save = ReaderRequest::SavePreferences(self.preferences());
+                self.requests.push(save);
+            }
             "fields19.alpha" => self.r19.order = FieldOrder::Alphabetic,
             "fields19.tab" => self.r19.order = FieldOrder::Tab,
             "nav.security" => self.toggle_panel(Panel::Security),

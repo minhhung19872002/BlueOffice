@@ -14,6 +14,7 @@
 //! with a transform (§18.8.1 `textRotation`).
 
 mod frames;
+pub(crate) use frames::{slicer_look, Button as SlicerButton};
 
 use crate::across::{self, Across};
 use crate::cell_layout::{

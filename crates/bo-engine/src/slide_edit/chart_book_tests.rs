@@ -380,3 +380,50 @@ fn a_workbook_with_macros_keeps_them() {
     );
     assert_eq!(formula(&bo_xlsx::read_xlsx(&bytes).unwrap(), "C4"), "B4*2");
 }
+
+/// A workbook that cannot be changed stays in the presentation: new data is refused, another look
+/// or type of the chart is not.
+#[test]
+fn an_encrypted_workbook_is_read_only() {
+    let mut e = crate::Engine::with_bundled_fonts();
+    let deck = include_bytes!("../../../../tests/corpus/slide/slide-text-bullets.pptx");
+    e.open(deck, "a.pptx").unwrap();
+    let run = |e: &mut crate::Engine, v: serde_json::Value| -> serde_json::Value {
+        serde_json::from_str(&e.slide_command_json(&v.to_string()).unwrap()).unwrap()
+    };
+    let data =
+        serde_json::json!({"categories": ["a", "b"], "series": [{"name": "S", "values": [1, 2]}]});
+    let id = run(
+        &mut e,
+        serde_json::json!({"cmd": "insertChart", "kind": "column", "data": data}),
+    )["selection"][0]["id"]
+        .clone();
+    let limits = bo_opc::Limits::default();
+    let mut pkg = bo_opc::Package::read(&e.save_pptx().unwrap(), &limits).unwrap();
+    let book = (pkg.parts().iter().map(|p| p.name.clone()))
+        .find(|n| n.contains("/embeddings/"))
+        .unwrap();
+    let mut secret = vec![0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
+    secret.resize(2048, 7);
+    pkg.put_part(&book, secret.clone());
+    let file = pkg.write().unwrap();
+
+    let mut e = crate::Engine::with_bundled_fonts();
+    e.open(&file, "a.pptx").unwrap();
+    let new = serde_json::json!({"cmd": "setChart", "id": id, "data":
+        {"categories": ["a", "b"], "series": [{"name": "S", "values": [1, 9]}]}});
+    let refused = e.slide_command_json(&new.to_string());
+    let refused = refused.map_or_else(|e| e.to_string(), |r| r);
+    assert!(refused.contains(LOCKED), "{refused}");
+    for look in [
+        serde_json::json!({"cmd": "setChart", "id": id, "title": "T"}),
+        serde_json::json!({"cmd": "setChart", "id": id, "kind": "bar"}),
+        serde_json::json!({"cmd": "setChart", "id": id, "kind": "funnel"}),
+    ] {
+        let r = run(&mut e, look);
+        assert!(r["error"].is_null(), "{r}");
+        let pkg = bo_opc::Package::read(&e.save_pptx().unwrap(), &limits).unwrap();
+        let kept = pkg.parts().iter().filter(|p| p.data == secret).count();
+        assert_eq!(kept, 1);
+    }
+}

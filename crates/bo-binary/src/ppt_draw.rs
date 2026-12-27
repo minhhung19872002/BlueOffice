@@ -260,6 +260,20 @@ pub struct PptShadow {
     pub blur: i64,
 }
 
+/// A group of shapes ([MS-ODRAW] §2.2.16 OfficeArtSpgrContainer).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PptGroup {
+    /// Its number in the drawing.
+    pub id: u32,
+    /// Its name (wzName, §2.3.4.1); empty: none.
+    pub name: String,
+    /// What it shows in words (wzDescription, §2.3.4.2).
+    pub alt: String,
+    /// Its box in EMU: left, top, width, height; `None`: turned or mirrored, the box around its
+    /// shapes counts.
+    pub frame: Option<[i64; 4]>,
+}
+
 /// A shape of a slide, in slide coordinates (EMU).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct PptShape {
@@ -338,6 +352,8 @@ pub struct PptShape {
     /// The groups around the shape, outermost first, by their numbers in the drawing. The shapes
     /// of a group follow each other.
     pub group: Vec<u32>,
+    /// What the groups that start with this shape are themselves, inner ones first.
+    pub group_looks: Vec<PptGroup>,
     /// The table whose cell or border the shape is, by its number in the drawing: its cells
     /// are rectangles, its borders lines ([MS-ODRAW] §2.3.4.37 `fIsTable`).
     pub table: Option<u32>,
@@ -1418,6 +1434,7 @@ fn group(body: &[u8], map: Map, top: bool, depth: usize, env: &Env<'_>, out: &mu
     let mut number = 0;
     let mut table = false;
     let mut own: Option<(Props, [i64; 4])> = None;
+    let mut look = PptGroup::default();
     for (i, (h, data)) in children(body).into_iter().enumerate() {
         if out.len() >= MAX_SHAPES {
             break;
@@ -1465,9 +1482,12 @@ fn group(body: &[u8], map: Map, top: bool, depth: usize, env: &Env<'_>, out: &mu
                         flags & 0x40 != 0,
                         flags & 0x80 != 0,
                     ));
+                    look.name = props.words(0x0380).unwrap_or_default();
+                    look.alt = props.words(0x0381).unwrap_or_default();
                     if rot == 0.0 && !table && flags & 0xC0 == 0 {
                         #[allow(clippy::cast_possible_truncation)]
                         let emu = a.map(|v| (v * 914_400.0 / 576.0).round() as i64);
+                        look.frame = Some(emu).filter(|b| b[2] > 0 && b[3] > 0);
                         own = Some((props, emu));
                     }
                     let sx = if c[2].abs() > f64::EPSILON {
@@ -1507,8 +1527,8 @@ fn group(body: &[u8], map: Map, top: bool, depth: usize, env: &Env<'_>, out: &mu
     let one = own.and_then(|(props, at)| {
         let mut s = crate::ppt_own::whole(&props, at, out.get(first..)?)?;
         s.id = id;
-        s.name = props.words(0x0380).unwrap_or_default();
-        s.alt = props.words(0x0381).unwrap_or_default();
+        s.name.clone_from(&look.name);
+        s.alt.clone_from(&look.alt);
         s.link = link[0].clone().or(s.link);
         s.hover = link[1].clone().or(s.hover);
         Some(s)
@@ -1521,6 +1541,9 @@ fn group(body: &[u8], map: Map, top: bool, depth: usize, env: &Env<'_>, out: &mu
     for s in &mut out[first..] {
         if let Some((middle, rot, flip_h, flip_v)) = turn {
             turned(s, middle, rot, flip_h, flip_v);
+            if rot != 0.0 || flip_h || flip_v {
+                s.group_looks.iter_mut().for_each(|g| g.frame = None);
+            }
         }
         if table {
             s.table = Some(id);
@@ -1530,6 +1553,10 @@ fn group(body: &[u8], map: Map, top: bool, depth: usize, env: &Env<'_>, out: &mu
         // A click on the group is one on each of its shapes without a link of its own.
         s.link = s.link.take().or_else(|| link[0].clone());
         s.hover = s.hover.take().or_else(|| link[1].clone());
+    }
+    if let Some(s) = out.get_mut(first).filter(|_| !table) {
+        look.id = id;
+        s.group_looks.push(look);
     }
 }
 
@@ -2150,6 +2177,21 @@ pub(crate) mod tests {
             a.extend(v.to_le_bytes());
         }
         gsp.extend(atom(OA_CLIENT_ANCHOR, 0, &a));
+        // wzName and wzDescription.
+        let words = |s: &str| -> Vec<u8> {
+            s.encode_utf16()
+                .chain([0])
+                .flat_map(u16::to_le_bytes)
+                .collect()
+        };
+        let (name, alt) = (words("Nhóm"), words("Hai khối"));
+        let mut fopt = Vec::new();
+        for (id, v) in [(0x0380_u16, &name), (0x0381, &alt)] {
+            fopt.extend((id | 0x8000).to_le_bytes());
+            fopt.extend(u32::try_from(v.len()).unwrap().to_le_bytes());
+        }
+        fopt.extend([name, alt].concat());
+        gsp.extend(rec(3, 2, OA_FOPT, &fopt));
         let mut child_fsp = 2001u32.to_le_bytes().to_vec();
         child_fsp.extend(0x0A02u32.to_le_bytes());
         let mut child = rec(2, 1, OA_FSP, &child_fsp);
@@ -2169,6 +2211,18 @@ pub(crate) mod tests {
         assert_eq!(out[0].x, emu(-50));
         // Child at 500..1000 of 0..1000 → 864..1152 master units.
         assert_eq!((out[1].x, out[1].cx), (emu(864), emu(288)));
+        // The group is as large as it says, not as its shapes are.
+        let look = PptGroup {
+            id: 2000,
+            name: "Nhóm".into(),
+            alt: "Hai khối".into(),
+            frame: Some([emu(576), emu(576), emu(576), emu(576)]),
+        };
+        assert_eq!(
+            (&out[1].group, &out[1].group_looks),
+            (&vec![2000], &vec![look])
+        );
+        assert!(out[0].group_looks.is_empty());
     }
 
     #[test]

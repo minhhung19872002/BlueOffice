@@ -455,6 +455,14 @@ impl Conv<'_> {
             stands_for: s.stands_for.clone(),
             crop: s.crop,
             group: s.group.clone(),
+            group_looks: (s.group_looks.iter())
+                .map(|g| bo_pptx::build::GroupSpec {
+                    number: g.id,
+                    name: g.name.clone(),
+                    alt: g.alt.clone(),
+                    frame: g.frame,
+                })
+                .collect(),
             link: s.link.clone(),
             hover: s.hover.clone(),
             ..ShapeSpec::default()

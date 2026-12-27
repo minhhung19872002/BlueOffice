@@ -1,0 +1,3 @@
+apps: doc sheet slide wd
+windows: build --release -p bo-native-win --bin bluereader-native --bin blueeditor-native
+windows: test -p bo-native-win -p bo-savefile -p bo-pdfread --no-fail-fast

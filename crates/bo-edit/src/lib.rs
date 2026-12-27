@@ -2833,6 +2833,64 @@ impl Session {
         })
     }
 
+    /// Insert the empty equation `xml` (its prompt) at the caret, in a content control that goes away
+    /// with the first edit (§17.5.2.31 sdt, §17.5.2.43 temporary, §17.5.2.39 showingPlcHdr).
+    pub fn insert_equation_prompt(&mut self, xml: &str) -> Result<Selection> {
+        let math = RunContent::Markup(bo_model::Raw::new(xml, 0));
+        let id = 1 + max_control_id(&self.doc);
+        let cc = ContentControl {
+            id: Some(id),
+            alias: None,
+            tag: None,
+            kind: ControlKind::Other,
+            lock: None,
+            placeholder: true,
+            block: false,
+            props_xml: Some(format!(
+                "<w:sdtPr><w:id w:val=\"{id}\"/><w:temporary/><w:showingPlcHdr/><w:equation/></w:sdtPr>"
+            )),
+            data_binding: None,
+            appearance: None,
+            color: None,
+            temporary: true,
+        };
+        self.leave_floating_object();
+        self.edit(|tx, sel| {
+            let (a, b) = sel.ordered();
+            let at = tx.delete_range(a, b)?;
+            let (_, _, atoms) = tx.atoms(at.para)?;
+            let props = para::props_at(&atoms, at.offset);
+            let len = para::atom_len(&math);
+            tx.insert_atoms(
+                at,
+                vec![
+                    (RunProps::default(), RunContent::ControlStart(Box::new(cc))),
+                    (props, math.clone()),
+                    (RunProps::default(), RunContent::ControlEnd(false)),
+                ],
+            )?;
+            Ok(Selection {
+                anchor: at,
+                focus: Pos::new(at.para, at.offset + len),
+            })
+        })
+    }
+
+    /// Delete the equation that starts at `at` with the control of its prompt; the caret goes there.
+    pub fn delete_equation(&mut self, at: Pos) -> Result<()> {
+        self.edit(|tx, _| {
+            let (path, p, mut atoms) = tx.atoms(at.para)?;
+            if let Some(i) = para::equation_atom(&atoms, at.offset) {
+                if para::drop_prompt_control(&mut atoms, i).is_some() {
+                    tx.replace_para(&path, para::with_atoms(&p, atoms))?;
+                }
+            }
+            tx.delete_range(at, Pos::new(at.para, at.offset + '\u{FFFC}'.len_utf8()))?;
+            Ok(Selection::caret(at))
+        })?;
+        Ok(())
+    }
+
     /// Replace the Office Math zone that starts at `at` with `xml` (an equation edited in place,
     /// CORE-MATH-010; ECMA-376 Part 1, §22.1.2.77 oMath): its run formatting is kept and the caret
     /// is left just after it. With `group`, the change joins the previous one when that was a grouped
@@ -2850,21 +2908,14 @@ impl Session {
         let mut new_at = at;
         self.edit(|tx, _| {
             let (path, p, mut atoms) = tx.atoms(at.para)?;
-            let mut off = 0;
-            let mut found = None;
-            for (i, a) in atoms.iter().enumerate() {
-                if off == at.offset
-                    && matches!(&a.1, RunContent::Markup(r) if bo_model::index::is_math_xml(&r.xml))
-                {
-                    found = Some(i);
-                    break;
-                }
-                off += para::atom_len(&a.1);
-            }
-            let i = found.ok_or(EditError::BadPosition)?;
+            let mut i = para::equation_atom(&atoms, at.offset).ok_or(EditError::BadPosition)?;
             // A deleted equation is not edited.
             if atoms[i].0.del.is_some() {
                 return Err(EditError::BadPosition);
+            }
+            // The control of a prompt goes with the first edit (§17.5.2.43 temporary).
+            if let Some(k) = para::drop_prompt_control(&mut atoms, i) {
+                i = k;
             }
             let len = para::atom_len(&math);
             match tx.track.as_mut() {

@@ -918,6 +918,12 @@ pub enum Command {
         /// `<gallery>/<section>/<index>`.
         id: String,
     },
+    /// A new equation at the caret, showing `prompt` until something is typed; selected text becomes
+    /// its content. In an equation: leave it.
+    MathNew {
+        /// The text of the empty equation.
+        prompt: String,
+    },
     /// What is typed next in the equation: ordinary text (`on`) or math.
     MathText {
         /// Ordinary text.
@@ -2397,6 +2403,7 @@ impl crate::Engine {
                     | Command::EquationTemplates
                     | Command::MathStructures { .. }
                     | Command::MathStructure { .. }
+                    | Command::MathNew { .. }
                     | Command::MathText { .. }
                     | Command::MathLatex { .. }
                     // Outside an equation (handled by `math_command` inside one).
@@ -3567,6 +3574,8 @@ impl crate::Engine {
             control: s
                 .control_at_caret()
                 .or_else(|| s.block_control_at_caret())
+                // An empty equation has its own frame.
+                .filter(|c| !(c.temporary && c.kind == bo_model::ControlKind::Other))
                 .map(|c| {
                     let mut i = ControlInfo::of(&c);
                     i.bound = s.control_binding_status();

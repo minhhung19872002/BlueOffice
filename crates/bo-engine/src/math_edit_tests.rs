@@ -903,3 +903,88 @@ fn linear_of_para0(e: &mut Engine) -> String {
         .unwrap()
         .linear
 }
+
+fn new_equation(e: &mut Engine) -> EditResult {
+    run(
+        e,
+        Command::MathNew {
+            prompt: "Type equation here.".into(),
+        },
+    )
+}
+
+fn document_xml(e: &Engine) -> String {
+    let bytes = bo_docx::write_docx(e.session.as_ref().unwrap().doc()).unwrap();
+    let pkg = bo_opc::Package::read(&bytes, &bo_opc::Limits::default()).unwrap();
+    String::from_utf8(pkg.part("/word/document.xml").unwrap().data.clone()).unwrap()
+}
+
+// source: §17.5.2.39 showingPlcHdr, §17.5.2.43 temporary: the prompt stands in a control that goes
+// away with the first edit.
+#[test]
+fn a_new_equation_shows_its_prompt_until_something_is_typed() {
+    let mut e = Engine::with_bundled_fonts();
+    e.load(crate::plain_text_document(""), "t.docx").unwrap();
+    let r = new_equation(&mut e);
+    let m = r.math.as_ref().unwrap();
+    assert!(m.selected && !m.text && m.placeholders.is_empty());
+    assert_eq!(r.rects, vec![m.zone], "the whole prompt is selected");
+    assert!(r.equation.unwrap().display, "alone in its paragraph");
+    assert!(r.control.is_none());
+    let xml = document_xml(&e);
+    assert!(
+        xml.contains(
+            "<w:temporary/><w:showingPlcHdr/><w:equation/></w:sdtPr><w:sdtContent><m:oMathPara"
+        ),
+        "{xml}"
+    );
+    assert!(super::lossless(&equations(&e)[0].1));
+    // What is typed takes its place, the control goes.
+    let r = typed(&mut e, "x");
+    assert!(!r.math.unwrap().selected);
+    assert_eq!(linear(&mut e), "x");
+    assert!(!document_xml(&e).contains("<w:sdt>"));
+    // Undo: the prompt is back, and selected.
+    let r = run(&mut e, Command::Undo);
+    assert!(r.math.unwrap().selected);
+    // Backspace removes the empty equation with its control.
+    let r = run(&mut e, Command::DeleteBackward);
+    assert!(r.math.is_none());
+    assert!(equations(&e).is_empty());
+    assert!(!document_xml(&e).contains("<w:sdt>"));
+}
+
+#[test]
+fn a_structure_or_the_selection_fills_a_new_equation() {
+    let mut e = Engine::with_bundled_fonts();
+    e.load(crate::plain_text_document("so E=mc"), "t.docx")
+        .unwrap();
+    run(
+        &mut e,
+        Command::SetSelection {
+            selection: bo_edit::Selection {
+                anchor: bo_edit::Pos::new(0, 3),
+                focus: bo_edit::Pos::new(0, 7),
+            },
+        },
+    );
+    let r = new_equation(&mut e);
+    assert!(!r.equation.unwrap().display, "text before it: in the line");
+    typed(&mut e, "^2 ");
+    assert_eq!(linear(&mut e), "E=mc^2");
+    // Again: out of the equation, the caret after it.
+    assert!(new_equation(&mut e).math.is_none());
+    typed(&mut e, " and ");
+    new_equation(&mut e);
+    let r = run(
+        &mut e,
+        Command::MathStructure {
+            id: "fraction/fractions/3".into(),
+        },
+    );
+    let m = r.math.unwrap();
+    assert_eq!(m.placeholders.len(), 2);
+    let xml = &equations(&e)[1].1;
+    assert!(xml.contains(r#"<m:argSz m:val="-1"/>"#), "{xml}");
+    assert!(super::lossless(xml));
+}

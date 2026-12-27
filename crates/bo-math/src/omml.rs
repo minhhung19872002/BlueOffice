@@ -415,7 +415,15 @@ fn write(s: &mut String, n: &Node) {
         }
         // ECMA-376 Part 1, §22.1.2 groupChr, box, borderBox, phant: properties and the base.
         Node::GroupChr { base, pr } => one_base(s, "groupChr", pr, base),
-        Node::Boxed { base, pr } => one_base(s, "box", pr, base),
+        // §22.1.2.4 argPr, §22.1.2.6 argSz: the size of the base.
+        Node::Boxed { base, size, pr } if *size != 0 => {
+            s.push_str("<m:box>");
+            write_pr(s, "boxPr", pr, &[]);
+            let _ = write!(s, r#"<m:e><m:argPr><m:argSz m:val="{size}"/></m:argPr>"#);
+            write_all(s, base);
+            s.push_str("</m:e></m:box>");
+        }
+        Node::Boxed { base, pr, .. } => one_base(s, "box", pr, base),
         Node::BorderBox { base, pr } => one_base(s, "borderBox", pr, base),
         Node::Phantom { base, pr } => one_base(s, "phant", pr, base),
         // §22.1.2 sPre: properties, subscript, superscript, base.

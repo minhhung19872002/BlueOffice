@@ -1137,6 +1137,7 @@
       "linear": "Dạng tuyến tính",
       "professional": "Dạng chuyên nghiệp",
       "editInPlace": "Sửa phương trình tại chỗ",
+      "dialog": "Phương trình từ văn bản…",
       "unicode": "Unicode",
       "latex": "LaTeX",
       "text": "Văn bản",
@@ -6149,6 +6150,7 @@
       "stacked": "Phân số xếp chồng",
       "skewed": "Phân số nghiêng",
       "linearFraction": "Phân số một dòng",
+      "smallFraction": "Phân số nhỏ",
       "noBar": "Xếp chồng không gạch",
       "superscript": "Chỉ số trên",
       "subscript": "Chỉ số dưới",
@@ -6185,6 +6187,7 @@
       "bracketMatrix": "Ma trận 2×2 trong {{what}}",
       "sparse": "Ma trận thưa trong {{what}}"
     },
+    "prompt": "Nhập phương trình tại đây.",
     "title": "Chèn phương trình",
     "editTitle": "Sửa phương trình",
     "inPlaceUnsupported": "Phương trình này có định dạng mà chế độ sửa tại chỗ không giữ được. Nhấp đúp hoặc nhấn Enter để sửa trong hộp phương trình.",

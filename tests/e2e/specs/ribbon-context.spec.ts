@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '../test';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { docCommand, insertDocTable } from './docRibbon';
+import { docCommand, insertDocTable, runDocCommand } from './docRibbon';
 
 // CORE-UI-001: contextual ribbon tabs, simplified ribbon, collapse / expand (Ctrl+F1).
 // CORE-UI-008: equation / ink / embedded object tabs, auto-hidden ribbon.
@@ -111,7 +111,7 @@ test('doc: the Equation tab shows while the caret is at an equation', async ({ p
   await newDocument(page);
   await page.keyboard.insertText('Ta có ');
   await page.getByRole('tab', { name: 'Chèn' }).click();
-  await cmd(page, 'insert.equation').click();
+  await runDocCommand(page, 'equation.dialog');
   const dialog = page.getByTestId('equation-dialog');
   await dialog.getByTestId('equation-input').fill('x^2+1');
   await dialog.getByTestId('equation-ok').click();

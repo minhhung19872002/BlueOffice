@@ -1080,7 +1080,7 @@ fn math_object(
             x: r.x,
             y: top + r.y,
             width: r.width,
-            color: st.color,
+            color: r.color.unwrap_or(st.color),
             underline: bo_model::Underline::None,
             strike: false,
             double_strike: false,

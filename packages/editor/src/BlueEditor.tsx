@@ -799,7 +799,7 @@ function EditorInner({
   const thesMenu = useThesaurusMenu(platform.thesaurus);
   const controller = useRef<DocController | null>(null);
   const spellSchedule = useRef<SpellSchedule | null>(null);
-  // Runs the `insert.equation` command (set once the registry exists): a double click or Enter
+  // Runs the `equation.dialog` command (set once the registry exists): a double click or Enter
   // on a selected equation edits it in the equation dialog.
   const equationDialog = useRef<() => void>(() => {});
   // Stop recording waits for keys typed just before it (queued in the controller).
@@ -3428,6 +3428,23 @@ function EditorInner({
       id: 'insert.equation',
       shortcut: 'Alt+=',
       isEnabled: hasDoc,
+      // An empty place in the text to type in; where equations are not edited in place (headers,
+      // notes, text boxes) the equation dialog.
+      run: async () => {
+        const leaving = !!store.getState().edit?.math;
+        const r = await focusBack(
+          controller.current?.run({
+            cmd: 'mathNew',
+            prompt: i18nInstance.t('equation.prompt'),
+          }) ?? Promise.resolve(null),
+          () => view.current?.focus(),
+        );
+        if (r && !r.error && !r.math && !leaving) store.setState({ dialog: 'equation' });
+      },
+    });
+    r.register({
+      id: 'equation.dialog',
+      isEnabled: hasDoc,
       run: () => store.setState({ dialog: 'equation' }),
     });
     r.register({
@@ -4945,7 +4962,7 @@ function EditorInner({
   }, [registry]);
   /* eslint-enable react-hooks/refs */
   useEffect(() => {
-    equationDialog.current = () => void registry.execute('insert.equation', store.getState());
+    equationDialog.current = () => void registry.execute('equation.dialog', store.getState());
   }, [registry, store]);
 
   // Keyboard shortcuts (registry); plain typing and caret keys go through the IME textarea.
@@ -6558,6 +6575,14 @@ function EditorInner({
                     })
                   }
                   onNew={() => void registry.execute('insert.equation', store.getState())}
+                  extra={[
+                    {
+                      id: 'equation.dialog',
+                      label: t('commands.equation.dialog'),
+                      enabled: true,
+                      run: () => void registry.execute('equation.dialog', store.getState()),
+                    },
+                  ]}
                   close={close}
                 />
               ),

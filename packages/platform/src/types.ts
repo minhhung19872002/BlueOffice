@@ -1271,6 +1271,8 @@ export type EditCommand =
   | { cmd: 'mathStructures'; gallery: string }
   /** Insert a structure (`MathStructureItem.id`) into the equation, or as a new one. */
   | { cmd: 'mathStructure'; id: string }
+  /** A new equation that shows `prompt` until something is typed; in an equation: leave it. */
+  | { cmd: 'mathNew'; prompt: string }
   /** What is typed next in the equation is ordinary text. */
   | { cmd: 'mathText'; on: boolean }
   /** The linear form is LaTeX rather than UnicodeMath. */

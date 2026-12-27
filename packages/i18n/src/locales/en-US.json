@@ -1137,6 +1137,7 @@
       "linear": "Linear format",
       "professional": "Professional format",
       "editInPlace": "Edit equation in place",
+      "dialog": "Equation from Text…",
       "unicode": "Unicode",
       "latex": "LaTeX",
       "text": "Text",
@@ -6149,6 +6150,7 @@
       "stacked": "Stacked fraction",
       "skewed": "Skewed fraction",
       "linearFraction": "Linear fraction",
+      "smallFraction": "Small fraction",
       "noBar": "Stack without a bar",
       "superscript": "Superscript",
       "subscript": "Subscript",
@@ -6185,6 +6187,7 @@
       "bracketMatrix": "2×2 matrix in {{what}}",
       "sparse": "Sparse matrix in {{what}}"
     },
+    "prompt": "Type equation here.",
     "title": "Insert equation",
     "editTitle": "Edit equation",
     "inPlaceUnsupported": "This equation has formatting that in-place editing cannot keep. Double-click it or press Enter to edit it in the equation box.",

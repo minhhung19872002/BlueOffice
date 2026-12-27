@@ -29,6 +29,8 @@ pub(crate) struct MathRun {
     /// (glyph id, x offset from `x`, y offset from `y`, cluster).
     pub glyphs: Vec<(u16, f32, f32, u32)>,
     pub width: f32,
+    /// §17.3.2.6 color of the run (`None`: the equation's).
+    pub color: Option<bo_model::Color>,
 }
 
 /// A laid-out math expression: `asc` above and `desc` below its baseline.
@@ -239,6 +241,7 @@ impl MathCtx<'_> {
                 text: piece.to_owned(),
                 glyphs,
                 width: gx,
+                color: None,
             });
             x += gx;
         }
@@ -290,6 +293,7 @@ impl MathCtx<'_> {
             text: c.to_owned(),
             glyphs,
             width,
+            color: None,
         });
         out.w = width;
         (out, ic)
@@ -339,6 +343,7 @@ impl MathCtx<'_> {
                     text: piece.to_owned(),
                     glyphs,
                     width: gx,
+                    color: None,
                 });
                 // Glyph boxes of math text: the font's typical heights, not the line gap.
                 out.asc = out.asc.max(asc * 0.8);
@@ -466,7 +471,15 @@ impl MathCtx<'_> {
             .and_then(|p| p.kid("sty"))
             .and_then(|s| s.val());
         let nor = el.kid("rPr").and_then(|p| p.kid("nor")).is_some();
-        let upright = nor || matches!(sty, Some("p" | "b"));
+        let wpr = el
+            .elements()
+            .find(|e| e.local() == "rPr" && e.name.starts_with("w:"));
+        // The prompt of an empty equation is set upright.
+        let upright = nor
+            || matches!(sty, Some("p" | "b"))
+            || wpr
+                .and_then(|p| p.kid("rStyle"))
+                .is_some_and(|s| s.val() == Some("PlaceholderText"));
         // Operators get a little room (thick spaces around relations, §22.1.2 spacing) —
         // not in scripts, limits and text-style fractions (smaller than the base: the
         // reference sets "ax²+b" over "c" and "aₜ−aₜ₋₁" tight).
@@ -493,7 +506,15 @@ impl MathCtx<'_> {
                 spaced.push(c);
             }
         }
-        self.text(&spaced, size, upright)
+        let mut b = self.text(&spaced, size, upright);
+        // §17.3.2.6 color of the run.
+        let color = wpr
+            .and_then(|p| p.kid("color"))
+            .and_then(|c| bo_model::Color::from_hex(c.val()?));
+        for r in &mut b.runs {
+            r.color = color;
+        }
+        b
     }
 
     fn arg(&mut self, el: &XmlElement, name: &str, size: f32) -> MathBox {
@@ -859,6 +880,24 @@ impl MathCtx<'_> {
                 out.asc = a;
                 out.desc = d;
                 out
+            }
+            // §22.1.2.13 box, its base larger or smaller (§22.1.2.6 argSz).
+            "box" => {
+                let step = el
+                    .kid("e")
+                    .and_then(|e| Self::prop(e, "argPr", "argSz"))
+                    .and_then(|v| v.trim().parse::<i8>().ok())
+                    .unwrap_or(0)
+                    .clamp(-2, 2);
+                let mut part = size;
+                for _ in 0..step.unsigned_abs() {
+                    part = if step < 0 {
+                        self.script_size(part)
+                    } else {
+                        part / SCRIPT
+                    };
+                }
+                self.arg(el, "e", part)
             }
             // §22.1.2.81 phant: invisible base (keeps its size unless zeroed).
             "phant" => {

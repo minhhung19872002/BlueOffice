@@ -1,1 +1,2 @@
-windows: build --release -p bo-cli
+linux: test --workspace --exclude bo-desktop --no-fail-fast
+windows: clippy --workspace --all-targets --keep-going -- -D warnings

@@ -377,7 +377,10 @@ fn parse_with(stream: &[u8], cache: &mut dyn FnMut(u16) -> Option<Vec<u8>>) -> R
             ws.notes = read_notes(stream, pos, &g.look);
             let (frame, filter, lost) = read_frame(stream, pos, &g.look, &g.ctx, &mut dxfs);
             ws.frame = frame;
-            filters.extend(filter.map(|f| (wb.sheets.len(), f)));
+            filters.extend(filter.map(|f| {
+                let header = crate::filters::header(stream, pos);
+                (wb.sheets.len(), f, header)
+            }));
             crate::rules::at_home(&mut ws.frame.conditional_formats, &ws.name);
             for block in &mut ws.frame.conditional_formats {
                 let mine = |p: &i32| u32::try_from(*p).is_ok_and(|p| pivots.formats.contains(&p));
@@ -425,13 +428,15 @@ fn parse_with(stream: &[u8], cache: &mut dyn FnMut(u16) -> Option<Vec<u8>>) -> R
             hidden: n.flags & 0x0001 != 0,
         });
     }
-    // The hidden name of each sheet with filter arrows gives their range.
-    for (i, filter) in filters {
+    // The hidden name of each sheet with filter arrows gives their range, or else the arrows.
+    for (i, filter, header) in filters {
         let range = wb.names.iter().find_map(|n| {
             let mine = n.sheet == u32::try_from(i).ok() && n.name.ends_with("_FilterDatabase");
             let formula = n.formula.as_deref().filter(|_| mine)?;
             CellRange::parse(formula.rsplit('!').next()?)
         });
+        let cells = &wb.sheets[i].cells;
+        let range = range.or_else(|| header.map(|h| crate::filters::below(h, cells)));
         let incomplete = range.is_none_or(|range| {
             let (filter, incomplete) = filter.finish(range);
             wb.sheets[i].frame.auto_filter = Some(filter);

@@ -964,6 +964,8 @@ fn object_in_the_spacing_catches_the_line_above() {
         assert!(near(x("above"), at), "{mode} {after} {before} {y}");
         let above = starts(&l, "above")[0].1;
         let top = shape(&l).2;
+        // Its own area does not push it aside.
+        assert!(near(shape(&l).1, left), "{mode} {after} {before} {y}");
         assert!(
             near(top, above + 12.0 + after + y),
             "{mode} {after} {before} {y}"
@@ -1209,5 +1211,45 @@ fn header_text_flows_around_its_objects() {
         assert!(near(shape(&l).2, 36.0), "{wrap:?} {mode}");
         assert!(near(head.fragments[0].x, left + x), "{wrap:?} {mode}");
         assert!(near(head.top, 36.0 + y), "{wrap:?} {mode} {}", head.top);
+    }
+}
+
+/// At the top of a page: an object placed further down catches the lines of the paragraph the
+/// page starts with, and a line pushed below an object gets the space before the page top
+/// dropped (layout round 19).
+#[test]
+fn objects_at_the_top_of_a_page() {
+    let left = bo_model::PageSetup::default().margin_left.to_pt();
+    let top = bo_model::PageSetup::default().margin_top.to_pt();
+    for mode in [14, 15] {
+        let mut first = para("first", Vec::new());
+        first.props.page_break_before = Some(true);
+        let object = text_box((0.0, -12.0), (100.0, 30.0), Wrap::Square, false);
+        let l = lay(
+            vec![
+                plain("before"),
+                Block::Paragraph(first),
+                Block::Paragraph(para("body", vec![object])),
+            ],
+            mode,
+        );
+        let s = shape(&l);
+        assert!(
+            s.0 == 1 && near(s.1, left) && near(s.2, top),
+            "{mode} {s:?}"
+        );
+        for w in ["first", "body"] {
+            let at = starts(&l, w)[0];
+            assert!(at.0 == 1 && near(at.2, left + 100.0), "{mode} {w} {at:?}");
+        }
+        assert!(near(starts(&l, "before")[0].2, left));
+
+        let (n, _) = page_lines();
+        let mut blocks: Vec<Block> = (0..n).map(|_| plain("pppp")).collect();
+        let object = text_box((0.0, 5.0), (100.0, 40.0), Wrap::TopAndBottom, false);
+        blocks.push(spaced(para("body", vec![object]), 20.0, 0.0));
+        let l = lay(blocks, mode);
+        let at = starts(&l, "body")[0];
+        assert!(at.0 == 1 && near(at.1, top + 65.0), "{mode} {at:?}");
     }
 }

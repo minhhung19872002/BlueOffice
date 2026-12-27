@@ -447,6 +447,8 @@ pub(crate) struct Flow {
     back_floats: Vec<(usize, (u32, usize), Excl)>,
     /// A picture above its paragraph overlaps text already on the page: lay the page out again.
     back_restart: bool,
+    /// The first line of its page such a picture catches.
+    caught_line: Option<usize>,
     /// Pictures of `back_floats` whose paragraph left the page once the text above flowed
     /// around them: they go to the next page with it and the text above stays as it was
     /// (page index, anchor key; layout round 18).
@@ -733,14 +735,13 @@ pub(crate) fn float_item(
     } else {
         x.min(page_w - w).max(0.0)
     };
-    let y = match &a.v_align {
-        Some(al) => aligned(al, vref, h),
-        None => {
-            let y = vref.0 + room.lifted(a, para_top, h);
-            match room.top {
-                Some(t) if a.wrap != Wrap::None && a.v_relative == "paragraph" => y.max(t),
-                _ => y,
-            }
+    let y = if let Some(al) = &a.v_align {
+        aligned(al, vref, h)
+    } else {
+        let y = vref.0 + room.lifted(a, para_top, h);
+        match room.top {
+            Some(t) if a.wrap != Wrap::None && a.v_relative == "paragraph" => y.max(t),
+            _ => y,
         }
     };
     let (mut items, lines) = draw(x, y, if a.behind { Layer::Back } else { Layer::Front });
@@ -1094,6 +1095,7 @@ impl Flow {
             sides: Vec::new(),
             back_floats: Vec::new(),
             back_restart: false,
+            caught_line: None,
             sent_on: Vec::new(),
             left_page: None,
             placed_floats: Vec::new(),
@@ -1733,14 +1735,15 @@ impl Flow {
             return;
         }
         let page = self.pages.len().saturating_sub(1);
-        let overlaps = self.pages.last().is_some_and(|p| {
-            p.lines.iter().any(|l| {
+        let overlaps = self.pages.last().and_then(|p| {
+            p.lines.iter().position(|l| {
                 matches!(l.source, LineSource::Body(_))
                     && l.top < y1.min(self.y)
                     && l.top + l.height > y0
             })
         });
-        let e = if overlaps {
+        self.caught_line = overlaps;
+        let e = if overlaps.is_some() {
             e.clone()
         } else if let Some(caught) = spaced.and_then(|end| self.catches_line_above(e, end)) {
             caught
@@ -2438,18 +2441,28 @@ impl Flow {
         y
     }
 
-    /// Where a line `h` high at the current position starts beside the wrapped objects
-    /// already on the page, from the column's left edge; `lead` as for [`Flow::zones_here`].
+    /// Where a line `h` high at the current position starts beside the wrapped objects of
+    /// earlier paragraphs on the page, from the column's left edge; `lead` as for
+    /// [`Flow::zones_here`].
     fn pushed_start(&self, h: f32, lead: f32) -> f32 {
-        let mut zones: Vec<_> = self
-            .zones_here(lead)
-            .into_iter()
-            .filter(|z| z.top < h - EPS && z.bottom > EPS && !z.is_band())
+        let page = self.pages.len().saturating_sub(1);
+        // Objects of this paragraph already have their area when they catch lines above.
+        let own = |z: &SideZone| {
+            self.back_floats.iter().any(|(p, k, e)| {
+                *p == page && k.0 == self.id_base && matches!(e, Excl::Side(s) if s == z)
+            })
+        };
+        let cx = self.col_x();
+        let mut zones: Vec<(f32, f32)> = self
+            .sides
+            .iter()
+            .filter(|z| z.y0 < self.y + h - EPS && z.y1 > self.y - lead + EPS && !own(z))
+            .map(|z| (z.x0 - cx, z.x1 - cx))
             .collect();
-        zones.sort_by(|a, b| a.left.total_cmp(&b.left));
-        zones.iter().fold(0.0, |x, z| {
-            if z.left - x < MIN_SEGMENT && z.right > x {
-                z.right
+        zones.sort_by(|a, b| a.0.total_cmp(&b.0));
+        zones.iter().fold(0.0, |x, &(left, right)| {
+            if left - x < MIN_SEGMENT && right > x {
+                right
             } else {
                 x
             }
@@ -3003,11 +3016,14 @@ impl Flow {
             page.items.extend(float_items);
             page.lines.extend(float_lines);
         }
-        // The first line goes below a top-and-bottom object with its extra space before.
-        if let Some(first) = pb.lines.first().filter(|_| lead > 0.0) {
+        // The first line goes below a top-and-bottom object with its extra space before, also
+        // where the top of a page dropped that space.
+        let at_top = !self.col_has_content && lead <= 0.0;
+        let space = if at_top { pb.space_before } else { lead };
+        if let Some(first) = pb.lines.first().filter(|_| space > 0.0) {
             let y = self.skip_excl(origin, lead + first.text_h);
             if y > origin + EPS {
-                self.y = y + lead;
+                self.y = y + space;
             }
         }
         // Lines beside square/tight-wrapped pictures are laid out again around them.
@@ -4451,22 +4467,34 @@ impl Flow {
                     if left.is_some() && page_before.as_ref().map(|p| p.1.page) == left {
                         page_start = page_before.take();
                     }
+                    // Lines of a paragraph the page starts with are laid out again from the
+                    // page before (measured, layout round 19).
+                    let mut last = page_start.as_ref().map_or(0, |p| p.1.page);
+                    let caught = self.caught_line.take().filter(|_| left.is_none());
+                    let above = page_start
+                        .as_ref()
+                        .is_some_and(|(_, cp)| caught.is_some_and(|line| line < cp.lines));
+                    if above && page_before.as_ref().is_some_and(|p| p.1.page + 1 == last) {
+                        page_start = page_before.take();
+                    } else if let Some((_, cp)) = &page_start {
+                        last = cp.page;
+                    }
                     if let Some((k0, cp)) = page_start.clone().filter(|p| may_restart(p.1.page)) {
                         let page = cp.page;
-                        self.placed_floats.retain(|(p, ..)| *p <= page);
+                        self.placed_floats.retain(|(p, ..)| *p <= last);
                         let first: Vec<_> = self
                             .placed_floats
                             .iter()
-                            .filter(|(p, ..)| *p == page)
+                            .filter(|(p, ..)| (page..=last).contains(p))
                             .copied()
                             .collect();
                         self.pinned_floats.extend(first);
                         self.rewind(ctx, &cp);
-                        self.moved.push(Moved {
+                        self.moved.extend((page..=last).map(|page| Moved {
                             page,
                             from: 0,
                             before: usize::MAX,
-                        });
+                        }));
                         self.seed_back_floats();
                         next.clear();
                         k = k0;

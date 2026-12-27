@@ -502,9 +502,11 @@ fn slide_comment_parts_rewritten_in_place_converge() {
 fn slide_size_change_reaches_the_other_peer() {
     big_stack(|| {
         let (mut a, mut b) = deck_pair("slide-notes-basic.pptx");
-        a.cmd(&json!({"cmd":"setSlideSize","cx":9_144_000,"cy":6_858_000,"kind":"screen4x3","mode":"scale"}));
+        a.cmd(&json!({"cmd":"setSlideSize","cx":9_144_000,"cy":6_858_000,"kind":"screen4x3","mode":"scale","firstNumber":5,"notesLandscape":true}));
         settle(&mut a, &mut b);
         let p = b.engine.presentation().unwrap();
+        assert_eq!(p.first_slide_number(), 5);
+        assert!(p.notes_size.cx > p.notes_size.cy);
         assert_eq!((p.slide_size.cx, p.slide_size.cy), (9_144_000, 6_858_000));
         assert_eq!(
             a.engine.presentation().unwrap(),

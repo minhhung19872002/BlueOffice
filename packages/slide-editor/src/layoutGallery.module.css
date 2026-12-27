@@ -1,0 +1,102 @@
+.gallery {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 160px);
+}
+
+.scroll {
+  flex: 1;
+  overflow: auto;
+}
+
+.heading {
+  padding: 6px 10px;
+  background: var(--bo-surface-alt, #e6e6e6);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(3, 159px);
+}
+
+.tile {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-height: 134px;
+  padding: 4px;
+  border: 1px solid transparent;
+  font-size: 12px;
+  text-align: center;
+  cursor: pointer;
+}
+
+.tile:hover,
+.tile[aria-pressed='true'] {
+  background: var(--bo-hover);
+}
+
+.tile[aria-pressed='true'] {
+  border-color: var(--bo-accent);
+}
+
+.tile:focus-visible {
+  outline: 2px solid var(--bo-accent);
+  outline-offset: -2px;
+}
+
+.tile:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.page {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  outline: 1px solid #7f7f7f;
+  background: #fff;
+}
+
+.box {
+  position: absolute;
+  display: grid;
+  box-sizing: border-box;
+  place-items: center;
+  border: 1.5px dashed #8c8c8c;
+}
+
+.marks {
+  display: grid;
+  grid-template-columns: repeat(3, 6px);
+  gap: 9px;
+}
+
+.marks[data-one] {
+  grid-template-columns: 6px;
+}
+
+.marks span {
+  width: 6px;
+  height: 6px;
+  border: 1px solid #1f5fbf;
+  border-radius: 1px;
+  background: #dbe8f8;
+}
+
+.name {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+/* A narrow window has fewer beside each other. */
+@media (max-width: 520px) {
+  .tiles {
+    grid-template-columns: repeat(2, 159px);
+  }
+}

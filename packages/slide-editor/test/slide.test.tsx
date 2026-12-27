@@ -2154,7 +2154,7 @@ describe('Draw tab (CORE-INK-001)', () => {
     render(<BlueSlideEditor platform={p} language="vi-VN" />);
     await openDeck(p);
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Vẽ' }));
-    fireEvent.click(await waitFor(() => document.querySelector('[data-command="draw.pen"]')!));
+    fireEvent.click(await waitFor(() => document.querySelector('[data-pen="1"]')!));
     const layer = await screen.findByTestId('draw-layer');
     fireEvent.pointerDown(layer, { button: 0, clientX: 10, clientY: 10, pointerId: 1 });
     fireEvent.pointerMove(layer, { clientX: 40, clientY: 10, pointerId: 1 });
@@ -2164,7 +2164,7 @@ describe('Draw tab (CORE-INK-001)', () => {
         expect.objectContaining({
           cmd: 'addInk',
           name: 'Nét mực',
-          stroke: expect.objectContaining({ color: '1B1B1B', width: 3 }),
+          stroke: expect.objectContaining({ color: '1B1B1B', width: expect.closeTo(0.99, 2) }),
         }),
       ),
     );

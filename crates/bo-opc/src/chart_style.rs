@@ -64,8 +64,9 @@ const ENTRIES: [&[&str]; 2] = [
 
 /// The look of one entry for charts of the type `layout` (cx:series@layoutId): references into the
 /// theme, then shape and text properties. What Excel draws from it is what BlueOffice draws: pale
-/// connectors, white between the cells of a tree and white names on them, boxes in a darker line.
-fn entry(name: &str, layout: &str) -> String {
+/// connectors, white between the cells of a tree and white names on them, boxes in a darker line, and
+/// in a workbook (`framed`) a white area in a pale frame.
+fn entry(name: &str, layout: &str, framed: bool) -> String {
     /// The colour of the series, from the colour part.
     const AUTO: &str = "<cs:styleClr val=\"auto\"/>";
     /// Text and lines: tints of the text colour, as BlueOffice draws a new chart.
@@ -85,6 +86,7 @@ fn entry(name: &str, layout: &str) -> String {
         format!("<cs:spPr><a:solidFill>{phclr}</a:solidFill><a:ln w=\"{w}\"><a:solidFill>{c}</a:solidFill></a:ln></cs:spPr>")
     };
     let (ln, fill, sp) = match name {
+        "chartArea" if framed => ("", "", bordered(9_525, PALE).replacen(phclr, LIGHT, 1)),
         "dataPoint" if tree => ("", AUTO, bordered(19_050, LIGHT)),
         "dataPoint" if layout == "boxWhisker" => (AUTO, AUTO, bordered(9_525, DARKER)),
         "seriesLine" if layout == "waterfall" => ("", "", line(9_525, PALE)),
@@ -112,16 +114,17 @@ fn entry(name: &str, layout: &str) -> String {
     )
 }
 
-/// A style part for charts of the type `layout`: series in the colours of the theme, grey text, pale grid and axis lines.
+/// A style part for charts of the type `layout`: series in the colours of the theme, grey text,
+/// pale grid and axis lines; in a workbook (`framed`) on white in a pale frame.
 #[must_use]
-pub fn style_xml(layout: &str) -> String {
+pub fn style_xml(layout: &str, framed: bool) -> String {
     let mut out = format!("{HEAD}<cs:chartStyle {NS} id=\"201\">");
     for (i, names) in ENTRIES.iter().enumerate() {
         if i == 1 {
             out.push_str("<cs:dataPointMarkerLayout symbol=\"circle\" size=\"5\"/>");
         }
         for n in *names {
-            out.push_str(&entry(n, layout));
+            out.push_str(&entry(n, layout, framed));
         }
     }
     out.push_str("</cs:chartStyle>");
@@ -217,7 +220,12 @@ pub fn complete(pkg: &mut Package) -> Result<usize> {
         let before = rels.len();
         let dir = chart.rsplit_once('/').map_or("", |(d, _)| d).to_owned();
         for (rel_type, content_type, stem, xml) in [
-            (REL_STYLE, CT_STYLE, "style", style_xml(&layout)),
+            (
+                REL_STYLE,
+                CT_STYLE,
+                "style",
+                style_xml(&layout, chart.starts_with("/xl/")),
+            ),
             (REL_COLORS, CT_COLORS, "colors", colors_xml()),
         ] {
             let name = match rels.iter().find(|r| r.rel_type == rel_type) {
@@ -370,7 +378,7 @@ mod tests {
 
     #[test]
     fn series_without_a_colour_of_their_own_are_filled() {
-        let e = entry("dataPoint", "funnel");
+        let e = entry("dataPoint", "funnel", true);
         assert!(
             e.contains("<cs:fillRef idx=\"1\"><cs:styleClr val=\"auto\"/>"),
             "{e}"
@@ -380,9 +388,9 @@ mod tests {
     #[test]
     fn both_parts_are_well_formed() {
         for xml in [
-            style_xml("waterfall"),
-            style_xml("treemap"),
-            style_xml("boxWhisker"),
+            style_xml("waterfall", true),
+            style_xml("treemap", false),
+            style_xml("boxWhisker", true),
             colors_xml(),
         ] {
             let mut r = crate::xml::XmlReader::new(xml.as_bytes(), "part");

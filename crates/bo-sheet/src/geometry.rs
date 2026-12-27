@@ -323,6 +323,37 @@ pub struct Rect {
     pub h: f64,
 }
 
+/// Pixels a point of the screen the widths of `ws` were set on, for a digit of `digit_pt` points.
+///
+/// Known (§18.3.1.13): a set width is whole pixels over the digit of the screen in whole pixels,
+/// cut to 1/256, so 88 px at 120 dpi (digit 9 px) are stored as 9.77734375 and 68 px at 96 dpi
+/// (7 px) as 9.7109375; the first of the usual scales that explains all widths is taken.
+/// Known too (black-box at 120 dpi): the reference counts offsets on the screen it runs on, so a
+/// file with widths of 96 dpi has them grow by 1.045 there as well, and its page hangs on the PC.
+/// Assumed: whoever saved a file prints it on the same screen, hence the scale of its widths
+/// (1.074 for 96 dpi, not measured), and 96 dpi where no scale explains them (other writers) or
+/// nothing is set. A default column has 48 pt at both, a wide one is up to 4 % off otherwise.
+fn saved_scale(ws: &Worksheet, digit_pt: f64) -> f64 {
+    const PLAIN: f64 = 96.0 / 72.0;
+    let explains = |ppp: f64| {
+        let mdw = (digit_pt * ppp).round().max(1.0);
+        ws.cols
+            .iter()
+            .filter(|c| !c.hidden)
+            .filter_map(|c| c.width)
+            .chain(ws.format.default_col_width)
+            .all(|w| {
+                let cut = ((w * mdw).round() / mdw * 256.0 + 1e-6).floor() / 256.0;
+                (cut - w).abs() < 1e-6
+            })
+    };
+    [96.0, 120.0, 144.0, 168.0, 192.0]
+        .into_iter()
+        .map(|dpi| dpi / 72.0)
+        .find(|ppp| explains(*ppp))
+        .unwrap_or(PLAIN)
+}
+
 /// Geometry of one worksheet.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SheetGeometry {
@@ -336,6 +367,9 @@ pub struct SheetGeometry {
     /// ([`crate::fit`]), `None` for paper.
     pub screen: Option<f64>,
     merges: Vec<CellRange>,
+    /// Columns and rows of the screen where `cols` and `rows` are those of a page
+    /// ([`SheetGeometry::for_print`]).
+    unprinted: Option<(Axis, Axis)>,
 }
 
 impl SheetGeometry {
@@ -396,6 +430,7 @@ impl SheetGeometry {
             metrics,
             screen: Some(crate::fit::PLAIN),
             merges: ws.merges.clone(),
+            unprinted: None,
         }
     }
 
@@ -563,26 +598,43 @@ impl SheetGeometry {
             1.0
         };
         let width = |chars: f64| (chars * mdw).max(0.0) / DOTS * widen;
-        let default = width(ws.format.default_col_width.unwrap_or_else(|| {
+        let default = ws.format.default_col_width.unwrap_or_else(|| {
             // §18.3.1.81 baseColWidth: the digits and the padding, up to a multiple of 8 px.
             let base = f64::from(ws.format.base_col_width.unwrap_or(8));
             let padding = 2.0 * (screen_mdw / 4.0).ceil() + 1.0;
             ((base * screen_mdw + padding) / 8.0).ceil() * 8.0 / screen_mdw
-        }));
-        let cols = ws
-            .cols
-            .iter()
-            .filter(|c| c.hidden || c.width.is_some())
-            .map(|c| {
-                let size = if c.hidden {
-                    0.0
-                } else {
-                    c.width.map_or(default, width)
-                };
-                (c.min, c.max, size)
-            })
-            .collect();
-        self.cols = Axis::new(default, MAX_COLS, cols);
+        });
+        // The same columns on the screen the file was saved on, whose points the offsets of
+        // drawings count in.
+        let saved = saved_scale(ws, digit_pt);
+        let saved_mdw = (digit_pt * saved).round().max(1.0);
+        let on_screen = |chars: f64| {
+            let px = (chars + (128.0 / saved_mdw).trunc() / 256.0) * saved_mdw;
+            px.trunc().max(0.0) / saved * widen
+        };
+        let saved_default = ws.format.default_col_width.unwrap_or_else(|| {
+            let base = f64::from(ws.format.base_col_width.unwrap_or(8));
+            let padding = 2.0 * (saved_mdw / 4.0).ceil() + 1.0;
+            ((base * saved_mdw + padding) / 8.0).ceil() * 8.0 / saved_mdw
+        });
+        let axis = |default: f64, points: &dyn Fn(f64) -> f64| {
+            let cols = ws
+                .cols
+                .iter()
+                .filter(|c| c.hidden || c.width.is_some())
+                .map(|c| {
+                    let size = if c.hidden {
+                        0.0
+                    } else {
+                        points(c.width.unwrap_or(default))
+                    };
+                    (c.min, c.max, size)
+                })
+                .collect();
+            Axis::new(points(default), MAX_COLS, cols)
+        };
+        self.cols = axis(default, &width);
+        self.unprinted = Some((axis(saved_default, &on_screen), self.rows.clone()));
         self
     }
 
@@ -749,6 +801,22 @@ impl SheetGeometry {
         self.cols.size(col)
     }
 
+    /// How much wider column `col` is than on the screen, which the offsets of drawings in it count
+    /// in: on paper a drawing grows with its columns (measured in the export: a default column
+    /// has 50.18 pt there instead of 48, and 50 pt of a drawing in a wide one 52.28).
+    #[must_use]
+    pub fn stretch(&self, col: u32) -> f64 {
+        let screen = self
+            .unprinted
+            .as_ref()
+            .map_or(0.0, |(cols, _)| cols.size(col));
+        if screen > 0.0 {
+            self.col_width(col) / screen
+        } else {
+            1.0
+        }
+    }
+
     /// Row height in points (0 if hidden).
     pub fn row_height(&self, row: u32) -> f64 {
         self.rows.size(row)
@@ -896,6 +964,63 @@ mod tests {
     fn column_letters_reexported() {
         assert_eq!(col_to_letters(27), "AB");
         assert_eq!(letters_to_col("AB"), Some(27));
+    }
+
+    // Slicers from 50 to 68 pt wide, 12 pt into column B: the export has 52.3 to 71.2 pt.
+    #[test]
+    fn drawings_grow_with_the_columns_of_the_page() {
+        let mut fonts = FontManager::new();
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts");
+        fonts.add_fonts_from_dir(&dir);
+        let (ws, styles) = (Worksheet::default(), Stylesheet::default());
+        let screen = SheetGeometry::new(&ws, &styles, &mut fonts);
+        let at = |g: &SheetGeometry, col, pt: i64| {
+            crate::shapes::marker(g, CellRef::new(0, col), (pt * 12_700, 0)).0
+        };
+        let wide = |g: &SheetGeometry, end: i64| at(g, 2, end) - at(g, 1, 12);
+        assert!((wide(&screen, 14) - 50.0).abs() < 0.01);
+        let page = screen.for_print(&ws, &styles, &mut fonts);
+        for (end, want) in [(14, 52.32), (22, 60.72), (32, 71.16)] {
+            let got = wide(&page, end);
+            assert!((got - want).abs() < 0.4, "{got} for {want}");
+        }
+        // The offset counts on the screen the width was set on: 88 px at 120 dpi are 52.8 pt (55.2 pt
+        // on the page, measured), 68 px at 96 dpi 51 pt. A width no screen explains counts at 96 dpi.
+        let mut set = |width: f64| {
+            let mut ws = Worksheet::default();
+            ws.cols.push(bo_model::sheet::ColInfo {
+                min: 1,
+                max: 1,
+                width: Some(width),
+                ..Default::default()
+            });
+            let g = SheetGeometry::new(&ws, &styles, &mut fonts);
+            let g = g.for_print(&ws, &styles, &mut fonts);
+            assert!((g.stretch(0) - 1.0454).abs() < 0.003, "{}", g.stretch(0));
+            g.col_width(1) / g.stretch(1)
+        };
+        for (width, points) in [
+            (9.777_343_75, 52.8),
+            (9.710_937_5, 51.0),
+            (50.777_343_75, 274.2),
+            (50.710_937_5, 266.25),
+            (12.3, 64.5),
+        ] {
+            let got = set(width);
+            assert!((got - points).abs() < 0.01, "{width}: {got} for {points}");
+        }
+        // The marker of a point is found again.
+        let (cell, off) = crate::shapes::markers_of(
+            &page,
+            Rect {
+                x: at(&page, 1, 12),
+                y: 0.0,
+                w: 10.0,
+                h: 10.0,
+            },
+        )
+        .0;
+        assert_eq!((cell.col, off.0 / 12_700), (1, 12));
     }
 
     /// Widths in points measured in the reference's page layout view at 125 % screen scale:

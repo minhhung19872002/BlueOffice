@@ -271,6 +271,21 @@ fn doubtful_words_are_found_and_settled() {
 }
 
 #[test]
+fn the_box_of_a_doubtful_word_ends_with_the_word() {
+    let mut d = scan(0);
+    let mut all = lines();
+    all[0].words[0].confidence = 40.0;
+    let g = d.grey_page(0).expect("page").expect("picture");
+    d.put_recognized(0, &all, OcrOutput::Searchable, 60.0, &g)
+        .expect("written");
+    let s = d.suspects(0).expect("words");
+    assert_eq!((s.len(), s[0].text.as_str()), (2, "Hợp"));
+    // The next word begins at 110.
+    let end = s[0].rect[2];
+    assert!((90.0..104.0).contains(&end), "{end}");
+}
+
+#[test]
 fn doubtful_words_of_another_program_are_found() {
     let mut d = scan(0);
     let (id, mut c) = d.page_stream(0).expect("content");

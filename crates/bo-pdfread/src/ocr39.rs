@@ -578,7 +578,7 @@ impl PdfDocument {
             (real && !o.text.trim().is_empty()).then(|| Suspect {
                 page: i,
                 object: k,
-                rect: o.bbox,
+                rect: letters(&o),
                 text: o.text.trim().to_owned(),
             })
         };
@@ -664,6 +664,22 @@ impl PdfDocument {
         out.extend(format!(" {} Tf", num(ts.size)).bytes());
         Ok(out)
     }
+}
+
+/// The box of a text run without the blank at its end, which reaches to the next word.
+fn letters(o: &crate::PageObject) -> [f32; 4] {
+    let seen = o.text.trim_end().chars().count();
+    if seen == 0 || o.char_boxes.len() != o.text.chars().count() {
+        return o.bbox;
+    }
+    o.char_boxes[1..seen].iter().fold(o.char_boxes[0], |a, b| {
+        [
+            a[0].min(b[0]),
+            a[1].min(b[1]),
+            a[2].max(b[2]),
+            a[3].max(b[3]),
+        ]
+    })
 }
 
 /// Where `rect` begins and ends along a line through `at` in the direction `dir`.

@@ -790,6 +790,8 @@ pub fn pivot_table_xml(pt: &PivotTable, cache: &PivotCache) -> String {
             } else {
                 opts.hidden.iter().map(PivotItemKey::of).collect()
             };
+            let collapsed: Vec<PivotItemKey> =
+                opts.collapsed.iter().map(PivotItemKey::of).collect();
             // Page fields have the default item too: without it the report is "repaired".
             let subtotal = opts.subtotal;
             let n = values.len() + usize::from(subtotal);
@@ -802,10 +804,16 @@ pub fn pivot_table_xml(pt: &PivotTable, cache: &PivotCache) -> String {
                     c.field == i && PivotItemKey::of(&CellValue::Text(c.name.clone())) == key
                 });
                 let f_attr = if calc { " f=\"1\"" } else { "" };
-                if (!shown.is_empty() && !shown.contains(&key)) || hidden.contains(&key) {
-                    let _ = write!(out, "<item h=\"1\"{f_attr} x=\"{x}\"/>");
+                // §18.10.1.45 item/@sd: a collapsed item.
+                let sd = if collapsed.contains(&key) {
+                    " sd=\"0\""
                 } else {
-                    let _ = write!(out, "<item{f_attr} x=\"{x}\"/>");
+                    ""
+                };
+                if (!shown.is_empty() && !shown.contains(&key)) || hidden.contains(&key) {
+                    let _ = write!(out, "<item h=\"1\"{sd}{f_attr} x=\"{x}\"/>");
+                } else {
+                    let _ = write!(out, "<item{sd}{f_attr} x=\"{x}\"/>");
                 }
             }
             if subtotal {

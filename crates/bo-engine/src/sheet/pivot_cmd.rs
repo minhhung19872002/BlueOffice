@@ -11,7 +11,8 @@ use bo_model::sheet::{
     Stylesheet, Workbook,
 };
 use bo_sheet::numfmt::Locale;
-use bo_sheet::pivot::{GroupRequest, PivotLabels, PivotSpec};
+use bo_sheet::pivot::drill::DrillTarget;
+use bo_sheet::pivot::{DrillState, GroupRequest, PivotLabels, PivotSpec};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -77,6 +78,9 @@ pub struct PivotFieldSpec {
     /// Hidden items by index into the field's items.
     #[serde(default)]
     pub hidden: Vec<usize>,
+    /// Collapsed items by index into the field's items; left out, they stay as they are.
+    #[serde(default)]
+    pub collapsed: Option<Vec<usize>>,
     /// Custom caption of the field (`None` = the source name).
     #[serde(default)]
     pub name: Option<String>,
@@ -125,6 +129,9 @@ pub struct PivotSettings {
     /// Report options (PivotTable Options).
     pub options: Option<Box<bo_model::sheet::PivotOptions>>,
 }
+
+/// Most + / − buttons of a report told to the editor.
+const MAX_DRILL: usize = 20_000;
 
 /// Items of a field as the report shows them (group captions when grouped).
 fn axis_values(cache: &PivotCache, field: u32) -> &[CellValue] {
@@ -209,6 +216,10 @@ pub(super) fn updated_spec(
                 spec.fields.resize(i + 1, PivotFieldOptions::default());
             }
             let items = axis_values(&cache, o.field);
+            let collapsed = match &o.collapsed {
+                Some(list) => list.iter().filter_map(|x| items.get(*x).cloned()).collect(),
+                None => std::mem::take(&mut spec.fields[i].collapsed),
+            };
             spec.fields[i] = PivotFieldOptions {
                 subtotal: o.subtotal,
                 subtotal_top: o.subtotal_top,
@@ -221,6 +232,7 @@ pub(super) fn updated_spec(
                     .iter()
                     .filter_map(|x| items.get(*x).cloned())
                     .collect(),
+                collapsed,
                 name: o.name.filter(|n| !n.is_empty()),
                 include_new_items: o.include_new_items,
                 show_all: o.show_all,
@@ -398,6 +410,7 @@ pub(super) fn pivot_json(wb: &Workbook, index: usize, p: &PivotTable, locale: &L
                 "sort": o.sort,
                 "sortBy": o.sort_by,
                 "hidden": o.hidden.iter().filter_map(|v| item_index(f, v)).collect::<Vec<_>>(),
+                "collapsed": o.collapsed.iter().filter_map(|v| item_index(f, v)).collect::<Vec<_>>(),
                 "name": o.name,
                 "includeNewItems": o.include_new_items,
                 "showAll": o.show_all,
@@ -429,9 +442,18 @@ pub(super) fn pivot_json(wb: &Workbook, index: usize, p: &PivotTable, locale: &L
     let data_area = data_area
         .filter(|a| a.first.row <= a.last.row && a.first.col <= a.last.col)
         .map(Rng::of);
+    // Cells whose label has a + / − button: `[row, column, left edge of the button]` in points
+    // from the edge of the cell.
+    let drill: Vec<Value> = cache
+        .map(|c| bo_sheet::pivot::drill::buttons(p, c, MAX_DRILL))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(row, col, x)| json!([row, col, x]))
+        .collect();
     json!({
         "index": index,
         "name": p.name,
+        "drill": drill,
         "sharedWith": shared,
         "dataArea": data_area,
         "location": Rng::of(p.location),
@@ -522,6 +544,34 @@ impl SheetEngine {
         f: impl FnOnce(&mut Workbook) -> std::result::Result<R, String>,
     ) -> Result<R> {
         self.pivot_light(sheet, None, f)
+    }
+
+    /// `pivotDrill`: expands or collapses the item with its label at a cell, or every item of
+    /// the outer field `field`.
+    pub(super) fn pivot_drill(
+        &mut self,
+        at: At,
+        field: Option<u32>,
+        state: DrillState,
+        labels: Option<PivotLabels>,
+    ) -> Result<Value> {
+        let labels = self.pivot_labels(labels);
+        let target = field.map_or(
+            DrillTarget::Item {
+                row: at.row,
+                col: at.col,
+            },
+            DrillTarget::Field,
+        );
+        self.pivot_edit(at.sheet, |wb| {
+            let index = wb
+                .sheets
+                .get(at.sheet)
+                .and_then(|ws| bo_sheet::pivot::pivot_at(ws, at.row, at.col))
+                .ok_or("select a cell of a pivot table")?;
+            let f = bo_sheet::pivot::drill_pivot(wb, at.sheet, index, target, state, &labels)?;
+            Ok(json!({ "field": f }))
+        })
     }
 
     /// `pivotMove`: returns the new sheet and index.

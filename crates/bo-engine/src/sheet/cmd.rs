@@ -568,6 +568,10 @@ pub enum SheetCommand {
         first: u32,
         /// Last row / column (0-based, inclusive).
         last: u32,
+        /// Columns: only the cells of these rows (first, last) count, as the reference does
+        /// when cells are selected and not whole columns.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        within: Option<(u32, u32)>,
     },
     /// Hides or unhides rows / columns.
     Hide {
@@ -4924,7 +4928,8 @@ impl SheetEngine {
                 rows,
                 first,
                 last,
-            } => self.autofit(sheet, rows, first.min(last), first.max(last)),
+                within,
+            } => self.autofit(sheet, rows, first.min(last), first.max(last), within),
             C::Hide {
                 sheet,
                 rows,
@@ -7019,7 +7024,15 @@ impl SheetEngine {
         }
     }
 
-    fn autofit(&mut self, sheet: usize, rows: bool, first: u32, last: u32) -> Result<Value> {
+    fn autofit(
+        &mut self,
+        sheet: usize,
+        rows: bool,
+        first: u32,
+        last: u32,
+        within: Option<(u32, u32)>,
+    ) -> Result<Value> {
+        let (top, bottom) = within.unwrap_or((0, MAX_ROWS));
         let locale = self.locale;
         let geom = self.geometry(sheet)?.clone();
         let metrics = geom.metrics;
@@ -7085,6 +7098,7 @@ impl SheetEngine {
                 let over = |at| bo_sheet::across::is_centred_over(ws, &wb.styles, &ws.merges, at);
                 if cc >= first
                     && cc <= last
+                    && (top..=bottom).contains(&rr)
                     && non_empty(cell)
                     && !in_merge(rr, cc)
                     && !over(CellRef::new(rr, cc))
@@ -8389,6 +8403,13 @@ mod tests {
         );
         let w = e.geometry(0).unwrap().col_width(0);
         assert!(w > 150.0, "autofit width {w}");
+        // Selected cells alone: what is above or below them does not count.
+        e.set_input(0, 1, 0, "7").unwrap();
+        let cells = json!({ "cmd": "autofit", "sheet": 0, "rows": false, "first": 0, "last": 0,
+            "within": [1, 1] });
+        run(&mut e, cells);
+        let w = e.geometry(0).unwrap().col_width(0);
+        assert!(w < 30.0, "autofit width of one cell {w}");
         run(
             &mut e,
             json!({ "cmd": "resize", "sheet": 0, "rows": true, "first": 2, "last": 3, "size": 30 }),

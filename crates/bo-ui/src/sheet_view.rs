@@ -1008,7 +1008,7 @@ impl SheetView {
     }
 
     /// [`Self::run`] for what the command names, whatever is selected.
-    fn run_as_is(&mut self, cmd: Value) -> bool {
+    pub(crate) fn run_as_is(&mut self, cmd: Value) -> bool {
         let parsed: Result<SheetCommand, _> = serde_json::from_value(cmd);
         match parsed {
             Ok(c) => self.exec(c),

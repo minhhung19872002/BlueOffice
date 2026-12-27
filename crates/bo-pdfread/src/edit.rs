@@ -94,6 +94,8 @@ pub(crate) struct Step {
     structural: bool,
     /// It takes something out that a page showed (`traces37`).
     shown: bool,
+    /// Pages, page contents and forms it takes something out of (`spare38`).
+    cut: HashSet<ObjectId>,
     /// It takes something out for good ([`PdfDocument::for_good`]).
     for_good: bool,
     label: String,
@@ -137,7 +139,7 @@ pub(crate) struct EditState {
     pub fresh: HashSet<ObjectId>,
     /// Objects the file does not have since it was written anew: nothing referred to them.
     pub absent: HashSet<ObjectId>,
-    /// Pages, page contents and forms an edit took something out of (`spare38`).
+    /// What edits cut (`Step::cut`) that are not listed for Undo any more.
     pub cut: HashSet<ObjectId>,
     /// What changed since a window asked which pages it has to draw again (`redraw37`).
     pub moved: redraw37::Moved,
@@ -334,7 +336,8 @@ impl PdfDocument {
             self.refuse(step);
             return;
         }
-        step.shown = self.note_lost(&step);
+        step.cut = self.note_lost(&step);
+        step.shown = !step.cut.is_empty();
         self.edit.moved.note(&step);
         if step.structural {
             self.edit.structural = true;
@@ -344,7 +347,9 @@ impl PdfDocument {
         self.edit.redo.clear();
         self.edit.undo.push(step);
         if self.edit.undo.len() > UNDO_LIMIT {
-            self.edit.seen |= self.edit.undo.remove(0).shown;
+            let old = self.edit.undo.remove(0);
+            self.edit.seen |= old.shown;
+            self.edit.cut.extend(old.cut);
         }
     }
 
@@ -365,6 +370,7 @@ impl PdfDocument {
             first.structural |= s.structural;
             first.for_good |= s.for_good;
             first.shown |= s.shown;
+            first.cut.extend(s.cut);
             first.id = first.id.take().or(s.id);
         }
         self.edit.undo.push(first);
@@ -397,6 +403,7 @@ impl PdfDocument {
             structural: step.structural,
             for_good: step.for_good,
             shown: step.shown,
+            cut: step.cut.clone(),
             ..Step::default()
         };
         for (id, value) in step.before.into_iter().rev() {
@@ -1102,7 +1109,9 @@ impl PdfDocument {
         self.edit.counted += std::mem::take(&mut self.edit.edits);
         // What a saved redaction took out cannot come back into the file.
         if let Some(k) = self.edit.undo.iter().rposition(|s| s.for_good) {
-            self.edit.undo.drain(..=k);
+            for s in self.edit.undo.drain(..=k) {
+                self.edit.cut.extend(s.cut);
+            }
         }
     }
 }

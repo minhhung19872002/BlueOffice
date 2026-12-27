@@ -1,0 +1,3 @@
+linux: test -p bo-raster -p bo-ui -p bo-engine -p bo-cli --no-fail-fast
+windows: clippy -p bo-raster -p bo-gpu-win -p bo-ui -p bo-engine -p bo-native-win --all-targets
+web: e2e slide-show-tools.spec.ts slide-ui.spec.ts slide-editing.spec.ts

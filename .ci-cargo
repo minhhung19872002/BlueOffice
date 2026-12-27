@@ -1,3 +1,3 @@
-linux: test -p bo-odf -p bo-pptx -p bo-layout -p bo-engine --lib --bins --tests --no-fail-fast
+linux: test -p bo-binary -p bo-odf -p bo-pptx -p bo-layout -p bo-engine --lib --bins --tests --no-fail-fast
 windows: clippy -p bo-binary -p bo-odf -p bo-pptx -p bo-layout -p bo-engine -p bo-cli --all-targets --keep-going -- -D warnings
 web: e2e slide-equation.spec.ts ribbon-context.spec.ts a11y.spec.ts

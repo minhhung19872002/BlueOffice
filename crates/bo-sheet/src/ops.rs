@@ -412,7 +412,11 @@ fn move_sheet_content(ws: &mut Worksheet, m: Shift, adj: &dyn FormulaAdjuster) {
         }
         t.range = new;
         // §18.5.1.2: the filter covers the header and the data rows.
-        move_filter(&mut t.auto_filter, m);
+        let mut filter = (t.auto_filter.as_deref()).and_then(bo_xlsx::parse_auto_filter_xml);
+        if filter.is_some() {
+            move_filter(&mut filter, m);
+            t.auto_filter = filter.as_ref().map(bo_xlsx::auto_filter_xml);
+        }
         ws.tables.push(t);
     }
     for af in filters(ws) {

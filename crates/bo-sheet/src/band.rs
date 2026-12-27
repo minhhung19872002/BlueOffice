@@ -175,7 +175,7 @@ impl Shift {
             shift: RefShift::new(s.dim, s.at + 1, s.count - 1, false),
             band: self.band,
         });
-        let (a, b) = self.band.unwrap_or((0, crate::MAX_COLS - 1));
+        let (a, b) = self.band.unwrap_or((0, bo_model::sheet::MAX_COLS - 1));
         Some((
             CellRange::new(CellRef::new(s.at, a), CellRef::new(s.at, b)),
             rest,

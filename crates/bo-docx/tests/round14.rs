@@ -470,3 +470,33 @@ fn edited_notes_keep_the_namespaces_and_get_their_own_links() {
         .unwrap();
     assert!(xml.contains(&format!(r#"r:id="{}""#, link.id)), "{xml}");
 }
+
+/// §17.3.3.7 delText: also the texts of a phonetic guide (§17.3.3.25 ruby) in a deleted run; a
+/// `w:t` there makes the document unreadable. A rejected deletion has `w:t` again.
+#[test]
+fn a_deleted_phonetic_guide_has_deleted_text() {
+    let ruby = |tag: &str| {
+        format!(
+            r#"<w:ruby><w:rubyPr/><w:rt><w:r><{tag} xml:space="preserve">a</{tag}></w:r></w:rt><w:rubyBase><w:r><{tag}>b</{tag}></w:r></w:rubyBase></w:ruby>"#
+        )
+    };
+    let run = |doc: &mut Document, del: bool| {
+        let Block::Paragraph(p) = &mut doc.sections[0].blocks[0] else {
+            panic!("a paragraph")
+        };
+        for r in &mut p.runs {
+            r.props.del = del.then(bo_model::RevMark::default);
+        }
+    };
+    let xml = edited_body(&format!("<w:p><w:r>{}</w:r></w:p>", ruby("w:t")), |d| {
+        run(d, true);
+    });
+    assert!(xml.contains("<w:del "), "{xml}");
+    assert!(xml.contains(&ruby("w:delText")), "{xml}");
+    let del = format!(
+        r#"<w:p><w:del w:id="1" w:author="A"><w:r>{}</w:r></w:del></w:p>"#,
+        ruby("w:delText")
+    );
+    let xml = edited_body(&del, |d| run(d, false));
+    assert!(xml.contains(&ruby("w:t")), "{xml}");
+}

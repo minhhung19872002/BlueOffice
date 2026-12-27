@@ -708,7 +708,7 @@ fn read_table_column(
     let mut at = attrs(e);
     let mut c = TableColumn {
         id: take_u32(&mut at, "id").unwrap_or(0),
-        name: take(&mut at, "name").unwrap_or_default(),
+        name: take(&mut at, "name").map_or_else(String::new, |n| xstring_decode(&n)),
         totals_row_function: take(&mut at, "totalsRowFunction"),
         totals_row_label: take(&mut at, "totalsRowLabel"),
         attrs: at,

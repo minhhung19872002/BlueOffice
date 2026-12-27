@@ -1162,6 +1162,58 @@ pub fn sync_headers(
     changed
 }
 
+/// Puts tables right whose header cells are not the names of their columns, as workbooks
+/// saved by earlier versions can have (§18.5.1.3 `tableColumn@name`; the desktop spreadsheet
+/// refuses such a file): an empty cell gets the name, a text gives the name. When no cell of
+/// the row fits its column, the header row was deleted, and the table goes on without one.
+/// Returns whether anything changed.
+pub fn repair_headers(wb: &mut Workbook, locale: &Locale) -> bool {
+    let flat = |s: &str| {
+        s.split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase()
+    };
+    let mut changed = false;
+    for s in 0..wb.sheets.len() {
+        for ti in 0..wb.sheets[s].tables.len() {
+            let ws = &wb.sheets[s];
+            let t = &ws.tables[ti];
+            if !has_header(t) {
+                continue;
+            }
+            let row = t.range.first.row;
+            let mut blank = Vec::new();
+            let mut wrong = Vec::new();
+            let mut fits = false;
+            for (c, col) in (t.range.first.col..=t.range.last.col).zip(&t.columns) {
+                let Some(cell) = ws.cells.get(&(row, c)).filter(|_| !is_empty(ws, row, c)) else {
+                    blank.push((c, col.name.clone()));
+                    continue;
+                };
+                let same = flat(&cell_text(wb, ws, row, c, locale)) == flat(&col.name);
+                fits |= same;
+                if !same || cell.value.as_text().is_none() {
+                    wrong.push((row, c));
+                }
+            }
+            if !fits && !wrong.is_empty() && t.range.last.row > row {
+                let t = &mut wb.sheets[s].tables[ti];
+                t.header_row_count = Some(0);
+                t.auto_filter = None;
+                changed = true;
+                continue;
+            }
+            changed |= !blank.is_empty();
+            for (c, name) in blank {
+                put(&mut wb.sheets[s], row, c, CellValue::Text(name), None);
+            }
+            changed |= !wrong.is_empty() && sync_headers(wb, s, &wrong, locale);
+        }
+    }
+    changed
+}
+
 // ---------------------------------------------------------------------------
 // Convert to range
 // ---------------------------------------------------------------------------

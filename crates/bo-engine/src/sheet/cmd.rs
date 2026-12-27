@@ -2952,6 +2952,11 @@ fn picks<'a>(shapes: &'a [usize], charts: &'a [usize]) -> Picks<'a> {
     Picks { shapes, charts }
 }
 
+/// Where a name leads, for the `names` list.
+fn name_at((sheet, range): (usize, CellRange)) -> Value {
+    json!({ "sheet": sheet, "range": Rng::of(range) })
+}
+
 fn bad(msg: impl Into<String>) -> EngineError {
     EngineError::Sheet(msg.into())
 }
@@ -6154,11 +6159,24 @@ impl SheetEngine {
                     wb.defined_names
                         .iter()
                         .filter(|d| !d.hidden && !d.name.starts_with("_xlnm."))
-                        .map(|d| json!({ "name": d.name, "ref": d.formula }))
-                        .chain(wb.sheets.iter().flat_map(|ws| {
-                            ws.tables.iter().map(|t| {
+                        .map(|d| {
+                            // The cells the Name Box shows it for: a fixed range, and a name
+                            // of one sheet only there.
+                            let at = d
+                                .formula
+                                .contains('$')
+                                .then(|| bo_sheet::cells::resolve_ref(wb, 0, &d.formula))
+                                .flatten()
+                                .filter(|(si, _)| {
+                                    d.local_sheet.is_none_or(|l| usize::try_from(l) == Ok(*si))
+                                });
+                            json!({ "name": d.name, "ref": d.formula, "at": at.map(name_at) })
+                        })
+                        .chain(wb.sheets.iter().enumerate().flat_map(|(si, ws)| {
+                            ws.tables.iter().map(move |t| {
                                 json!({
                                     "name": t.display_name,
+                                    "at": name_at((si, bo_sheet::cells::table_body(t))),
                                     "ref": bo_sheet::cells::abs_ref(
                                         &ws.name,
                                         bo_sheet::cells::table_body(t),

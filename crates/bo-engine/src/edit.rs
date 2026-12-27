@@ -648,6 +648,16 @@ pub enum Command {
         /// Text columns of the table (> 1: its own continuous section).
         #[serde(default)]
         columns: u16,
+        /// Look put on its styles (`bo_edit::toc::FORMATS`); absent: they stay.
+        #[serde(default)]
+        format: Option<String>,
+    },
+    /// Mark index entries by a list: a document with a table of texts and their entries.
+    AutoMarkIndex {
+        /// File name (its ending tells the format).
+        name: String,
+        /// The file.
+        base64: String,
     },
     /// Mark the selection as an index entry (§17.16.5.72 XE); `all`: the first
     /// occurrence of the selected text in every paragraph too.
@@ -3344,6 +3354,7 @@ impl crate::Engine {
                         instr,
                         leader,
                         columns,
+                        format,
                     } => {
                         let leader = leader.as_deref().map(|l| match l {
                             "none" => bo_model::TabLeader::None,
@@ -3355,8 +3366,17 @@ impl crate::Engine {
                             &instr,
                             leader,
                             columns,
+                            format.as_deref(),
                             &mut pages_of,
                         )?);
+                    }
+                    Command::AutoMarkIndex { name, base64 } => {
+                        let list = crate::merge::base64_decode(&base64)
+                            .and_then(|b| crate::word_document(&b, &name).ok())
+                            .ok_or_else(|| {
+                                bo_edit::EditError::Unsupported("noMarkList".into())
+                            })?;
+                        extra.1 = Some(s.auto_mark_index(&list)?);
                     }
                     Command::MarkIndexEntry { mark, all } => {
                         extra.1 = Some(s.mark_index_entry(&mark, all)?);

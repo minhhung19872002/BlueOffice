@@ -672,6 +672,16 @@ function withField(menu: readonly string[], onField: boolean): readonly string[]
   return [...menu.slice(0, at), ...DOC_FIELD_LINES, ...menu.slice(at)];
 }
 
+/** What a line of Insert › Drop Cap puts in: a letter three lines high, or none. */
+const dropCapOf = (
+  position: 'drop' | 'margin',
+): Extract<EditCommand, { cmd: 'setDropCap' }>['dropCap'] => ({
+  position,
+  font: null,
+  lines: 3,
+  distance: 0,
+});
+
 function docMenuContext(s: EditorState): DocMenuContext {
   const f = s.edit?.format;
   const story = s.edit?.story?.kind;
@@ -7078,20 +7088,28 @@ function EditorInner({
               id: 'insert.dropCapMenu',
               menuOnly: true,
               menu: [
-                ...(['none', 'drop', 'margin'] as const).map((position) => ({
-                  id: `insert.dropCap.${position}`,
-                  label: t(`layout.dropCap.${position}`),
+                {
+                  id: 'insert.dropCap.none',
+                  label: t('layout.dropCap.none'),
+                  iconName: '',
+                  enabled: registry.isEnabled('insert.dropCap', state),
+                  onSelect: () => void runFocus({ cmd: 'setDropCap', dropCap: null }),
+                },
+                {
+                  id: 'insert.dropCap.drop',
+                  label: t('layout.dropCap.drop'),
+                  iconName: '',
+                  enabled: registry.isEnabled('insert.dropCap', state),
+                  onSelect: () => void runFocus({ cmd: 'setDropCap', dropCap: dropCapOf('drop') }),
+                },
+                {
+                  id: 'insert.dropCap.margin',
+                  label: t('layout.dropCap.margin'),
                   iconName: '',
                   enabled: registry.isEnabled('insert.dropCap', state),
                   onSelect: () =>
-                    void runFocus({
-                      cmd: 'setDropCap',
-                      dropCap:
-                        position === 'none'
-                          ? null
-                          : { position, font: null, lines: 3, distance: 0 },
-                    }),
-                })),
+                    void runFocus({ cmd: 'setDropCap', dropCap: dropCapOf('margin') }),
+                },
                 {
                   ...item('insert.dropCap', 'layout.dropCap.options', null),
                   tooltip: undefined,
@@ -8998,6 +9016,17 @@ function EditorInner({
                 run={runCommand}
                 language={state.language}
                 onClose={closeDialog}
+                onOpen={(dialog) => store.setState({ dialog })}
+                pickFile={async () => {
+                  const f = await platform.files.openFile([
+                    '.docx',
+                    '.docm',
+                    '.dotx',
+                    '.doc',
+                    '.odt',
+                  ]);
+                  return f ? { name: f.name, base64: bytesToBase64(f.bytes) } : null;
+                }}
               />
             )}
             {state.dialog === 'caption' && (

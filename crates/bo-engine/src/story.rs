@@ -364,10 +364,11 @@ impl Engine {
             Block::Paragraph(p) => p.runs.is_empty(),
             _ => false,
         });
-        let changed = !done.is_empty()
-            && hf.original.as_ref() != Some(&blocks)
-            && !unchanged_default
-            && !(hf.original.is_none() && empty);
+        let same = done.is_empty()
+            || hf.original.as_ref() == Some(&blocks)
+            || unchanged_default
+            || (hf.original.is_none() && empty);
+        let changed = !same;
         let bad = |e: bo_edit::EditError| EngineError::BadCommand(e.to_string());
         // The steps made in the header stay steps of the document.
         let mut steps = done.into_iter();

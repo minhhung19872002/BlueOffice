@@ -227,81 +227,116 @@ pub fn adjust_moved_formula(expr: &Expr, block: &MovedBlock) -> Expr {
 
 /// A formula copied with rows and columns swapped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Transposed {
-    /// Rows and columns copied: first and last, inclusive.
+pub struct Transposed<'a> {
+    /// Name of the sheet the cells are copied from.
+    pub sheet: &'a str,
+    /// First and last copied row, inclusive.
     pub rows: (u32, u32),
     /// First and last copied column.
     pub cols: (u32, u32),
     /// Top-left cell of the copy.
     pub to: (u32, u32),
-    /// The formula's cell in the source.
-    pub cell: (u32, u32),
 }
 
-/// References to copied cells point to their copies, absolute ones too; the relative parts of
-/// others are as far away as before, down and to the right swapped.
-pub fn transpose_refs(expr: &Expr, t: &Transposed) -> Expr {
-    let n = i64::from;
+/// References with rows and columns swapped, as measured on the reference: those that begin or
+/// end in the copied cells, those with a corner without `$` on any sheet, and whole columns and
+/// rows without `$` are laid out from the copy's top-left cell as the copied cells are, with the
+/// `$` of a row on the column and the other way round. All others stay.
+pub fn transpose_refs(expr: &Expr, t: &Transposed<'_>) -> Expr {
+    let last_row = MAX_ROWS - 1;
+    let last_col = MAX_COLS - 1;
     let inside = |a: &CellAddr| {
         (t.rows.0..=t.rows.1).contains(&a.row) && (t.cols.0..=t.cols.1).contains(&a.col)
     };
-    // Where the formula's cell is copied to.
-    let home = (
-        n(t.to.0) + n(t.cell.1) - n(t.cols.0),
-        n(t.to.1) + n(t.cell.0) - n(t.rows.0),
-    );
-    let cell = |a: CellAddr, copied: bool| {
-        let (row, col, row_abs, col_abs) = if copied {
-            (
-                n(t.to.0) + n(a.col) - n(t.cols.0),
-                n(t.to.1) + n(a.row) - n(t.rows.0),
-                a.col_abs,
-                a.row_abs,
-            )
-        } else if a.row_abs || a.col_abs {
-            let row = if a.row_abs {
-                n(a.row)
-            } else {
-                n(a.row) + home.0 - n(t.cell.0)
-            };
-            let col = if a.col_abs {
-                n(a.col)
-            } else {
-                n(a.col) + home.1 - n(t.cell.1)
-            };
-            (row, col, a.row_abs, a.col_abs)
-        } else {
-            (
-                home.0 + n(a.col) - n(t.cell.1),
-                home.1 + n(a.row) - n(t.cell.0),
-                false,
-                false,
-            )
-        };
-        ((0..n(MAX_ROWS)).contains(&row) && (0..n(MAX_COLS)).contains(&col)).then_some(CellAddr {
-            row: u32::try_from(row).ok()?,
-            col: u32::try_from(col).ok()?,
-            row_abs,
-            col_abs,
+    let free = |a: &CellAddr| !a.row_abs && !a.col_abs;
+    let cell = |a: &CellAddr| {
+        let n = i64::from;
+        let row = n(t.to.0) + n(a.col) - n(t.cols.0);
+        let col = n(t.to.1) + n(a.row) - n(t.rows.0);
+        let (row, col) = (u32::try_from(row).ok()?, u32::try_from(col).ok()?);
+        (row <= last_row && col <= last_col).then_some(CellAddr {
+            row,
+            col,
+            row_abs: a.col_abs,
+            col_abs: a.row_abs,
         })
     };
-    expr.map(&mut |e| match e {
-        Expr::Ref(r) if r.sheet.is_none() => {
-            let kind = match r.kind {
-                RefKind::Cell(a) => cell(a, inside(&a)).map(RefKind::Cell),
-                RefKind::Range(a, b) => {
-                    let copied = inside(&a) && inside(&b);
-                    cell(a, copied)
-                        .zip(cell(b, copied))
-                        .map(|(a, b)| RefKind::Range(a, b))
-                }
-                whole => Some(whole),
-            };
-            kind.map_or(Expr::Error(ErrorKind::Ref), |kind| {
-                Expr::Ref(Reference { sheet: None, kind })
-            })
+    // What goes to the last row or column of the sheet does so in the copy.
+    let range = |a: &CellAddr, b: &CellAddr| {
+        let mut end = *b;
+        let (tall, wide) = (
+            a.row == 0 && b.row == last_row,
+            a.col == 0 && b.col == last_col,
+        );
+        if tall {
+            end.row = a.row;
         }
-        other => collapse_spill_error(other),
+        if wide {
+            end.col = a.col;
+        }
+        let (first, mut end) = (cell(a)?, cell(&end)?);
+        if tall {
+            end.col = last_col;
+        }
+        if wide {
+            end.row = last_row;
+        }
+        Some(RefKind::Range(first, end))
+    };
+    expr.map(&mut |e| {
+        let Expr::Ref(r) = e else {
+            return collapse_spill_error(e);
+        };
+        let here =
+            (r.sheet.as_ref()).is_none_or(|s| s.last.is_none() && same_name(&s.first, t.sheet));
+        // The corners, and whether it is swapped wherever it is.
+        let (a, b, anywhere) = match r.kind {
+            RefKind::Cell(a) => (a, a, free(&a)),
+            RefKind::Range(a, b) => (a, b, free(&a) || free(&b)),
+            RefKind::Cols {
+                first,
+                last,
+                first_abs,
+                last_abs,
+            } => {
+                let at = |row, col, col_abs| CellAddr {
+                    row,
+                    col,
+                    row_abs: true,
+                    col_abs,
+                };
+                let (a, b) = (at(0, first, first_abs), at(last_row, last, last_abs));
+                (a, b, !first_abs && !last_abs)
+            }
+            RefKind::Rows {
+                first,
+                last,
+                first_abs,
+                last_abs,
+            } => {
+                let at = |row, col, row_abs| CellAddr {
+                    row,
+                    col,
+                    row_abs,
+                    col_abs: true,
+                };
+                let (a, b) = (at(first, 0, first_abs), at(last, last_col, last_abs));
+                (a, b, !first_abs && !last_abs)
+            }
+        };
+        if !anywhere && !(here && (inside(&a) || inside(&b))) {
+            return Expr::Ref(r);
+        }
+        let kind = match r.kind {
+            RefKind::Cell(a) => cell(&a).map(RefKind::Cell),
+            _ => range(&a, &b),
+        };
+        kind.map_or(Expr::Error(ErrorKind::Ref), |kind| {
+            Expr::Ref(Reference {
+                sheet: r.sheet,
+                kind,
+            })
+        })
     })
 }
 
@@ -411,17 +446,101 @@ mod tests {
 
     #[test]
     fn swapped_rows_and_columns() {
-        // A1:F8 copied to B3; the formula of B2.
+        // Measured on the reference: A1:C5 of sheet S copied to K20.
         let t = Transposed {
-            rows: (0, 7),
-            cols: (0, 5),
-            to: (2, 1),
-            cell: (1, 1),
+            sheet: "S",
+            rows: (0, 4),
+            cols: (0, 2),
+            to: (19, 10),
         };
-        let of = |f: &str| format(&transpose_refs(&parse(f).unwrap(), &t));
-        assert_eq!(of("A2*2"), "C3*2");
-        assert_eq!(of("$A$2+A3"), "$C$3+D3");
-        assert_eq!(of("SUM($A$2:A4)"), "SUM($C$3:E3)");
-        assert_eq!(of("T!A2+$H$20"), "T!A2+$H$20");
+        let swap = |f: &str, t: &Transposed<'_>| format(&transpose_refs(&parse(f).unwrap(), t));
+        for (f, there) in [
+            // The copied cells, with and without the name of their sheet.
+            ("A1", "K20"),
+            ("$A$1", "$K$20"),
+            ("$A1", "K$20"),
+            ("A$1", "$K20"),
+            ("S!A1", "S!K20"),
+            ("S!$A$1", "S!$K$20"),
+            ("S!$A1", "S!K$20"),
+            ("s!A$1", "s!$K20"),
+            ("SUM(S!A1:A2)", "SUM(S!K20:L20)"),
+            ("SUM($A1:A2)", "SUM(K$20:L20)"),
+            ("SUM(A$1:$A2)", "SUM($K20:L$20)"),
+            // Only one end is copied.
+            ("SUM(A1:H20)", "SUM(K20:AD27)"),
+            ("SUM($A$1:$H$20)", "SUM($K$20:$AD$27)"),
+            ("SUM(S!$A1:$H$20)", "SUM(S!K$20:$AD$27)"),
+            // Other cells.
+            ("H20", "AD27"),
+            ("S!H20", "S!AD27"),
+            ("$H$20", "$H$20"),
+            ("$H20", "$H20"),
+            ("H$20", "H$20"),
+            ("S!$H20", "S!$H20"),
+            ("SUM(H20:I25)", "SUM(AD27:AI28)"),
+            ("SUM($H20:I$25)", "SUM($H20:I$25)"),
+            ("SUM(H$20:I$25)", "SUM(H$20:I$25)"),
+            ("SUM($H20:$I25)", "SUM($H20:$I25)"),
+            // Other sheets and workbooks.
+            ("Data!A1", "Data!K20"),
+            ("Data!$A$1", "Data!$A$1"),
+            ("Data!$A1", "Data!$A1"),
+            ("Data!A$1", "Data!A$1"),
+            ("Data!B20", "Data!AD21"),
+            ("Data!B$20", "Data!B$20"),
+            ("SUM(Data!A1:B3)", "SUM(Data!K20:M21)"),
+            ("SUM(Data!$A$1:B3)", "SUM(Data!$K$20:M21)"),
+            ("SUM(Data!$A1:B3)", "SUM(Data!K$20:M21)"),
+            ("SUM(Data!A1:$B$3)", "SUM(Data!K20:$M$21)"),
+            ("SUM(Data!A1:$B3)", "SUM(Data!K20:M$21)"),
+            ("SUM(Data!$A$1:$B3)", "SUM(Data!$A$1:$B3)"),
+            ("SUM(Data!A$1:$B3)", "SUM(Data!A$1:$B3)"),
+            ("[1]Rem!A1", "[1]Rem!K20"),
+            ("[1]Rem!$A$1", "[1]Rem!$A$1"),
+            ("SUM([1]Rem!$A1:B3)", "SUM([1]Rem!K$20:M21)"),
+            ("SUM(S:T!A1)", "SUM(S:T!K20)"),
+            ("SUM(S:T!$A1)", "SUM(S:T!$A1)"),
+            // Whole columns and rows.
+            ("SUM(Data!A:A)", "SUM(Data!$K20:$XFD20)"),
+            ("SUM(Data!2:2)", "SUM(Data!L$20:L$1048576)"),
+            ("SUM(Data!A2:XFD2)", "SUM(Data!L20:L1048576)"),
+            ("SUM(D:D)", "SUM($K23:$XFD23)"),
+            ("SUM($A:$A)", "SUM($K$20:$XFD$20)"),
+            ("SUM(Data!$A:$B)", "SUM(Data!$A:$B)"),
+            ("SUM(Data!$A:B)", "SUM(Data!$A:B)"),
+            ("SUM(Data!A:$B)", "SUM(Data!A:$B)"),
+            ("SUM(Data!$2:3)", "SUM(Data!$2:3)"),
+            // Beyond the last column.
+            ("A20000", "#REF!"),
+            ("SUM(A1:A20000)", "SUM(#REF!)"),
+            ("SUM($A$1:$A$20000)", "SUM(#REF!)"),
+            ("SUM(Data!A$1:A$20000)", "SUM(Data!A$1:A$20000)"),
+            // Names stay; every reference of a formula by itself.
+            ("Nm+Data!A1+A1", "Nm+Data!K20+K20"),
+            ("OFFSET(Data!A1,1,0)", "OFFSET(Data!K20,1,0)"),
+        ] {
+            assert_eq!(swap(f, &t), format(&parse(there).unwrap()), "{f}");
+        }
+        // D6:F10 copied to B2: what would be before the first row or column is gone.
+        let t = Transposed {
+            sheet: "S",
+            rows: (5, 9),
+            cols: (3, 5),
+            to: (1, 1),
+        };
+        for (f, there) in [
+            ("SUM(D6:F6)", "SUM(B2:B4)"),
+            ("SUM($C$5:$D$6)", "SUM($A$1:$B$2)"),
+            ("SUM(C5:D$6)", "SUM(A1:$B2)"),
+            ("E3", "#REF!"),
+            ("Data!A1", "#REF!"),
+            ("SUM(Data!A:A)", "SUM(#REF!)"),
+            ("SUM(6:6)", "SUM(#REF!)"),
+            ("SUM($D:$D)", "SUM($D:$D)"),
+            ("SUM($D:G)", "SUM($D:G)"),
+        ] {
+            assert_eq!(swap(f, &t), format(&parse(there).unwrap()), "{f}");
+        }
     }
 }

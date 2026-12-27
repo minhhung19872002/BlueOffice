@@ -463,7 +463,7 @@ mod tests {
         assert!(page.ends_with("<![if !msEquation]>a/b<![endif]>"));
         assert_eq!(page.matches("-->").count(), 1);
         let back = from_page(comment(&page)).unwrap();
-        assert!(bo_math::same_omml(&back, XML), "{back}");
+        assert!(bo_math::read::same_omml(&back, XML), "{back}");
         // Any prefix, text of other elements left out.
         let other = "<x:oMath xmlns:x=\"u\" xmlns:w=\"v\"><x:r><w:rPr><w:b/></w:rPr><x:t>k</x:t></x:r></x:oMath>";
         assert!(to_page(other, "").contains("<m:oMath><i><m:r>k</m:r></i></m:oMath>"));

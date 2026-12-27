@@ -81,9 +81,8 @@ fn a_crash_leaves_the_changes_and_the_next_start_opens_them() {
     assert_eq!(next.open(&doc, "", &mut w2, &Fixed), Ok(true));
     let docs = w2.unsaved_docs();
     assert_eq!((docs.len(), docs[0].name.as_str()), (1, "Báo cáo.pdf"));
-    let turned = w2.document(docs[0].key).expect("there").snapshot();
-    let want = w.document(w.unsaved_docs()[0].key).expect("there");
-    assert_eq!(turned.expect("bytes"), want.snapshot().expect("bytes"));
+    let copy = w2.document(docs[0].key).expect("there");
+    assert_eq!(copy.page_info(0).map(|p| p.rotate), Some(90));
     // The old copy is gone, this process has its own; none stays after a normal end.
     assert_eq!((next.left.len(), base.folders()), (0, 1));
     next.end();

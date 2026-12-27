@@ -238,10 +238,29 @@ fn show(temp: &Path, path: &Path) -> PathBuf {
 fn replace(old: &Path, new: &Path, exists: bool) -> io::Result<()> {
     #[cfg(windows)]
     if exists {
-        return win32::replace(old, new);
+        // In one step, so that there is a file under that name at any moment.
+        return in_one_step(old, new).or_else(|_| win32::replace(old, new));
     }
     #[cfg(not(windows))]
     let _ = exists;
+    fs::rename(new, old)
+}
+
+/// `new` first gets what belongs to the file `old`, then its name: never a moment without a file.
+#[cfg(windows)]
+fn in_one_step(old: &Path, new: &Path) -> io::Result<()> {
+    use std::os::windows::fs::{FileTimesExt as _, MetadataExt as _};
+    /// `FILE_ATTRIBUTE_COMPRESSED | FILE_ATTRIBUTE_ENCRYPTED`: only `ReplaceFileW` keeps them.
+    const PACKED: u32 = 0x800 | 0x4000;
+    let was = fs::metadata(old)?;
+    let is = fs::metadata(new)?;
+    if (was.file_attributes() ^ is.file_attributes()) & PACKED != 0 {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
+    win32::take_over(old, new)?;
+    let f = OpenOptions::new().write(true).open(new)?;
+    f.set_times(fs::FileTimes::new().set_created(was.created()?))?;
+    drop(f);
     fs::rename(new, old)
 }
 
@@ -387,6 +406,21 @@ mod tests {
             assert_eq!(fs::read(&p).expect("read"), b"old");
             assert_eq!(files(&d), ["a.docx"]);
         }
+    }
+
+    #[test]
+    fn a_folder_that_is_gone_is_an_error_and_not_made_again() {
+        let d = dir("gone");
+        let p = d.join("share").join("a.docx");
+        fs::create_dir(d.join("share")).expect("share");
+        write(&p, b"old").expect("saved");
+        fs::rename(d.join("share"), d.join("away")).expect("goes away");
+        assert!(write(&p, b"new").is_err());
+        assert_eq!(files(&d), ["away"]);
+        fs::rename(d.join("away"), d.join("share")).expect("comes back");
+        assert_eq!(fs::read(&p).expect("read"), b"old");
+        write(&p, b"new").expect("saved");
+        assert_eq!(files(&d.join("share")), ["a.docx"]);
     }
 
     #[test]

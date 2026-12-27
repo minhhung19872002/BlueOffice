@@ -18,6 +18,7 @@ mod leave;
 mod oidc_cmds;
 mod perf;
 mod print;
+mod printer_cmds;
 mod query_cmds;
 mod sheet_cmds;
 mod shell;
@@ -673,7 +674,7 @@ async fn cache_put(app: tauri::AppHandle, request: Request<'_>) -> Result<(), St
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
     // Flushed, then put in place: neither a crash nor a power cut leaves a half-written save.
-    bo_savefile::write(&path, raw_body(&request)?)
+    bo_savefile::write(&path, &raw_body(&request)?)
         .map(|_| ())
         .map_err(|e| e.to_string())
 }
@@ -935,6 +936,7 @@ fn main() {
             app.manage(leave::LeaveRequests::default());
             app.manage(KnownFiles::default());
             app.manage(PrintJobs::default());
+            app.manage(printer_cmds::PrinterSettings::default());
             app.manage(FontsReady::default());
             // Temporary files of saves a crash broke off.
             if let Ok(any) = cache_path(app.handle(), "any") {
@@ -1039,6 +1041,11 @@ fn main() {
             save_file,
             replace_file,
             print_pdf,
+            printer_cmds::printers,
+            printer_cmds::printer_properties,
+            printer_cmds::engine_print_to,
+            printer_cmds::sheet_print_to,
+            printer_cmds::reveal_file,
             startup_file,
             startup_link,
             server_url,

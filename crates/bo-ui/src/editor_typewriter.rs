@@ -133,6 +133,11 @@ impl EditorWindow {
                 self.tw_commit();
                 return true;
             }
+            // Save takes the text along.
+            Input::Key(Key::Letter('s'), k) if k.ctrl => {
+                self.tw_commit();
+                return false;
+            }
             // The keyboard belongs to the text: no page or document shortcuts.
             Input::Key(..) => return true,
             Input::Blink => {

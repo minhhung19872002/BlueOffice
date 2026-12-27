@@ -100,6 +100,7 @@ fn open_pdf(path: &std::path::Path) -> Result<PdfDocument, String> {
 /// A large file on a drive of this computer is not read into memory.
 fn open_with(path: &std::path::Path, password: &str) -> Result<PdfDocument, String> {
     let here = win32::fixed_drive(path);
+    stamp38::seen(path);
     PdfDocument::open_file(path, bo_pdfread::standard_fonts(), password, here)
 }
 
@@ -639,6 +640,7 @@ impl Shell {
         });
         match written {
             Ok(how) => {
+                stamp38::seen(path);
                 if how == bo_savefile::Written::InPlace {
                     self.window
                         .set_status(&format!("{}: written in place", path.display()));
@@ -758,7 +760,12 @@ impl Shell {
                 }
                 ReaderRequest::Save if self.window.path().is_some() => {
                     if let Some(path) = self.window.path().map(std::path::Path::to_path_buf) {
-                        self.save_to(&path);
+                        if stamp38::changed(&path) {
+                            let text = self.window.text("pdfRecover38.changed", &[]);
+                            self.window.not_saved(&text);
+                        } else {
+                            self.save_to(&path);
+                        }
                     }
                 }
                 // A new document has no file yet: Save asks for one.
@@ -1428,6 +1435,8 @@ mod papers31;
 mod print;
 #[path = "reader_recover38.rs"]
 mod recover38;
+#[path = "reader_stamp38.rs"]
+mod stamp38;
 #[path = "reader_temp36.rs"]
 mod temp36;
 use paper32::{page_image, paper_image, printed_page};

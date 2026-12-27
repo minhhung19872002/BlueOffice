@@ -245,3 +245,84 @@ fn arrays_move_with_their_cells_and_are_not_split() {
     e.structural(0, true, 3, 3, true).unwrap();
     assert_eq!(value(&e, "E4"), CellValue::Empty);
 }
+
+/// An array formula "over the whole sheet" of a damaged file is one of its own cell: it neither
+/// locks every cell nor makes each edit look at 17 billion, and the file keeps its range.
+#[test]
+fn an_array_over_the_whole_sheet_locks_nothing() {
+    let mut e = engine();
+    let mut wb = e.workbook().unwrap().clone();
+    let array = |text: &str, range: &str| bo_model::sheet::Formula {
+        kind: FormulaKind::Array {
+            range: range.into(),
+        },
+        ..bo_model::sheet::Formula::normal(text)
+    };
+    for (col, f) in [
+        (3, array("A1:A3*2", "A1:XFD1048576")),
+        (4, array("A1:A3*2", "E1:E70000")),
+    ] {
+        let cell = bo_model::sheet::Cell {
+            formula: Some(f),
+            ..bo_model::sheet::Cell::default()
+        };
+        wb.sheets[0].set_cell(0, col, cell);
+    }
+    let bytes = bo_xlsx::write_xlsx(&wb).unwrap();
+    e.open(&bytes, "a.xlsx").unwrap();
+    e.set_input(0, 0, 0, "5").unwrap();
+    assert_eq!(value(&e, "D1"), CellValue::Number(10.0));
+    assert_eq!(value(&e, "E1"), CellValue::Number(10.0));
+    assert_eq!(value(&e, "D2"), CellValue::Empty, "it does not spill");
+    let saved = e.save("xlsx", 0).unwrap();
+    for bytes in [&bytes, &saved] {
+        let again = bo_xlsx::read_xlsx(bytes).unwrap();
+        let f = again.sheets[0].cell_a1("D1").unwrap().formula.clone();
+        assert_eq!(f, Some(array("A1:A3*2", "A1:XFD1048576")));
+    }
+    // The long one is an array still.
+    assert!(e.set_input(0, 500, 4, "5").is_err());
+    let all = rng(0, 0, 1_048_575, 16_383);
+    let quick = json!({ "cmd": "quickAnalysis", "sheet": 0, "range": all });
+    assert!(exec(&mut e, &quick).unwrap()["numericCols"].is_array());
+}
+
+/// Array formulas over a full column, one of them reading its own cells: valid, but a million
+/// cells each. Time is printed; see `docs/perf/open-perf.md`.
+#[test]
+#[ignore = "fills full columns: minutes in a debug build"]
+fn full_column_arrays_open_edit_and_save() {
+    for (name, text, first, reader) in [
+        ("numbers", "ROW(A1:A1048576)*A1", 5.0, 5.0 * 1_048_576.0),
+        ("circle", "SUM(1:1048576)", 0.0, 0.0),
+    ] {
+        let start = std::time::Instant::now();
+        let mut e = engine();
+        let mut wb = e.workbook().unwrap().clone();
+        let cell = |f| bo_model::sheet::Cell {
+            formula: Some(f),
+            ..bo_model::sheet::Cell::default()
+        };
+        let mut f = bo_model::sheet::Formula::normal(text);
+        f.kind = FormulaKind::Array {
+            range: "D1:D1048576".into(),
+        };
+        wb.sheets[0].set_cell(0, 3, cell(f.clone()));
+        let last = bo_model::sheet::Formula::normal("D1048576");
+        wb.sheets[0].set_cell(0, 5, cell(last));
+        let bytes = bo_xlsx::write_xlsx(&wb).unwrap();
+        e.open(&bytes, "a.xlsx").unwrap();
+        println!("{name}: open {:?}", start.elapsed());
+        e.set_input(0, 0, 0, "5").unwrap();
+        println!("{name}: edit {:?}", start.elapsed());
+        assert_eq!(value(&e, "D1"), CellValue::Number(first), "{name}");
+        assert_eq!(value(&e, "F1"), CellValue::Number(reader), "{name}");
+        assert!(e.set_input(0, 500, 3, "5").is_err());
+        let saved = e.save("xlsx", 0).unwrap();
+        println!("{name}: save {:?}", start.elapsed());
+        drop(e);
+        let again = bo_xlsx::read_xlsx(&saved).unwrap();
+        let kept = again.sheets[0].cell_a1("D1").unwrap().formula.clone();
+        assert_eq!(kept, Some(f));
+    }
+}

@@ -397,7 +397,7 @@ fn on_off_value(v: &str) -> bool {
 fn math_setting(m: &mut bo_model::MathSettings, name: &[u8], e: &BytesStart<'_>) {
     let word = |to: &mut String| {
         if let Some(v) = attr(e, b"val") {
-            *to = v.to_string();
+            *to = v;
         }
     };
     let length = |to: &mut Twips| {

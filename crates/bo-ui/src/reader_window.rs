@@ -1217,13 +1217,12 @@ impl ReaderWindow {
             Some((stem, end)) if end.eq_ignore_ascii_case(".pdf") => stem,
             _ => name,
         };
-        // What Windows does not take in a file name.
-        let bad = |c: char| c.is_control() || "\\/:*?\"<>|".contains(c);
-        let stem: String = stem.chars().map(|c| if bad(c) { '_' } else { c }).collect();
         if stem.is_empty() {
             return "document.pdf".into();
         }
-        format!("{stem}.pdf")
+        // Names of web pages hold signs that part folders.
+        let stem = stem.replace(['/', '\\'], "_");
+        crate::safe_file_name(&format!("{stem}.pdf"))
     }
 
     /// The active document view.

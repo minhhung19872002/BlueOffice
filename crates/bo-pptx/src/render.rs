@@ -1933,6 +1933,7 @@ fn draw_ink(
             min: frame.ch,
             margin: (0.0, 0.0),
             scale: frame.scale,
+            pen: frame.scale,
         },
     ));
     for p in paint(&traces, &place) {

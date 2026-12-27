@@ -1196,6 +1196,24 @@ fn transition_attrs(t: &crate::odp_shapes::OdpTransition) -> String {
             let _ = write!(a, r#" smil:subtype="{}""#, escape(&t.subtype));
         }
         if t.reverse {
+    // §20.243 presentation:transition-style, of ODF before it had the SMIL types: the reference
+    // application knows these effects by no other name.
+    // source: its own .odp of a deck with every transition, and ours read by it.
+    let style = match (t.smil_type.as_str(), t.subtype.as_str()) {
+        ("random", _) => Some("random"),
+        ("dissolve", _) => Some("dissolve"),
+        ("randomBarWipe", "vertical") => Some("vertical-lines"),
+        ("randomBarWipe", _) => Some("horizontal-lines"),
+        ("checkerBoardWipe", "down") => Some("vertical-checkerboard"),
+        ("checkerBoardWipe", _) => Some("horizontal-checkerboard"),
+        _ => None,
+    };
+    if let Some(style) = style {
+        if t.advance_after_ms.is_none() {
+            a.push_str(r#" presentation:transition-type="manual""#);
+        }
+        let _ = write!(a, r#" presentation:transition-style="{style}""#);
+    }
             a.push_str(r#" smil:direction="reverse""#);
         }
         if let Some(c) = &t.fade_color {

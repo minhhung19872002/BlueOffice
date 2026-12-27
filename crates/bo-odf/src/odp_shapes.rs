@@ -1330,6 +1330,22 @@ impl Styles {
                         });
                     }
                 }
+                    // §20.243 presentation:transition-style of effects without a SMIL type.
+                    let styled = match e.attr(PRESENTATION, "transition-style") {
+                        _ if smil("type").is_some() => None,
+                        Some("random") => Some(("random", "random")),
+                        Some("dissolve") => Some(("dissolve", "default")),
+                        Some("vertical-lines") => Some(("randomBarWipe", "vertical")),
+                        Some("horizontal-lines") => Some(("randomBarWipe", "horizontal")),
+                        Some("vertical-checkerboard") => Some(("checkerBoardWipe", "down")),
+                        Some("horizontal-checkerboard") => Some(("checkerBoardWipe", "across")),
+                        _ => None,
+                    };
+                    let smil = |a: &str| match (a, styled) {
+                        ("type", Some((t, _))) => Some(t),
+                        ("subtype", Some((_, s))) => Some(s),
+                        _ => smil(a),
+                    };
                 p.marker_start = marker("marker-start", "marker-start-width");
                 p.marker_end = marker("marker-end", "marker-end-width");
                 let own = |a: &str| {

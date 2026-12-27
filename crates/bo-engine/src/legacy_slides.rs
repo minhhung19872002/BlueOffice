@@ -577,7 +577,8 @@ fn odp_smil(
     match &t.kind {
         None | Some(K::Cut) => ("", "", false, None),
         Some(K::Fade) if matches!(attr("thruBlk"), Some("1" | "true")) => {
-            ("fade", "fadeOverColor", false, Some("000000"))
+            // Not `fadeOverColor`, which the reference application reads as a plain fade.
+            ("fade", "fadeFromColor", false, Some("000000"))
         }
         Some(K::Push) => ("pushWipe", from_side(dir.unwrap_or("l")), false, None),
         Some(K::Cover) => ("slideWipe", from_side(dir.unwrap_or("l")), false, None),
@@ -642,7 +643,7 @@ fn odp_smil(
                     .unwrap_or(&WHEELS[3]);
                 (w.1, w.2, false, None)
             }
-            "plus" => ("fourBoxWipe", "cornersOut", false, None),
+            "plus" => ("starWipe", "fourPoint", false, None),
             "comb" => (
                 "pushWipe",
                 if dir == Some("vert") {
@@ -742,7 +743,13 @@ fn kept_transition(t: &bo_odf::OdpTransition) -> Option<bo_pptx::build::Transiti
         ..bo_model::slide::Transition::default()
     };
     let smil = odp_smil(&model);
-    if (smil.0, smil.1, smil.2) != (t.smil_type.as_str(), t.subtype.as_str(), t.reverse) {
+    // Two are written by other names since 2026-12.
+    let named = match (t.smil_type.as_str(), t.subtype.as_str()) {
+        ("fade", "fadeOverColor") => ("fade", "fadeFromColor"),
+        ("fourBoxWipe", "cornersOut") => ("starWipe", "fourPoint"),
+        n => n,
+    };
+    if (smil.0, smil.1, smil.2) != (named.0, named.1, t.reverse) {
         return None;
     }
     Some(bo_pptx::build::TransitionSpec {
@@ -821,7 +828,7 @@ fn transition_spec(t: &bo_odf::OdpTransition) -> bo_pptx::build::TransitionSpec 
                 WHEELS.iter().find(|w| w.2 == s).map_or("1", |w| w.0),
             ),
         ),
-        ("fourBoxWipe", _) => ("plus".into(), Vec::new()),
+        ("fourBoxWipe", _) | ("starWipe", "fourPoint") => ("plus".into(), Vec::new()),
         ("pushWipe", "combVertical") => ("comb".into(), one("dir", "vert")),
         ("pushWipe", "combHorizontal") => ("comb".into(), one("dir", "horz")),
         ("irisWipe", "rectangle") => (

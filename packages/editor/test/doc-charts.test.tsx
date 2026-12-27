@@ -285,3 +285,29 @@ describe('shared ChartDialog', () => {
     expect(chartCommand('type', d, t)).toEqual({ cmd: 'setChart', kind: 'line' });
   });
 });
+
+describe('a chart whose workbook cannot be changed', () => {
+  it('shows its data read only and sends no data', () => {
+    const initial = chartDraftOf({ ...info, locked: true });
+    const onApply = vi.fn();
+    render(
+      <I18nextProvider i18n={i18n}>
+        <ChartDialog open mode="edit" initial={initial} onClose={vi.fn()} onApply={onApply} />
+      </I18nextProvider>,
+    );
+    expect(screen.getByTestId('chart-data-locked').textContent).toContain('password');
+    const cell = screen.getByTestId<HTMLInputElement>('chart-cell-0-0');
+    expect(cell.readOnly).toBe(true);
+    fireEvent.change(cell, { target: { value: '9' } });
+    fireEvent.change(screen.getByTestId('chart-title'), { target: { value: 'New' } });
+    fireEvent.click(screen.getByTestId('chart-data-ok'));
+    const draft = onApply.mock.calls[0]![0] as ChartDraft;
+    expect(draft.data).toEqual(info.data);
+    expect(chartCommand('edit', draft, t)).toEqual({
+      cmd: 'setChart',
+      kind: 'column',
+      title: 'New',
+      legend: 'b',
+    });
+  });
+});

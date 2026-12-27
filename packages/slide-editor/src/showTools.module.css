@@ -316,3 +316,30 @@
   min-height: 24px;
   padding: 2px 10px;
 }
+
+/* Above the slide and the panels of the show. */
+.showMenu {
+  position: fixed;
+  z-index: 1200;
+}
+
+.keys {
+  columns: 2 340px;
+  column-gap: 48px;
+  margin: 0;
+}
+
+.keys > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 5px 0;
+  border-bottom: 1px solid #333;
+  break-inside: avoid;
+}
+
+.keys dd {
+  margin: 0;
+  color: #bcd;
+  text-align: right;
+}

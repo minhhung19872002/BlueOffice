@@ -4,7 +4,15 @@
  */
 import type { CommandRegistry } from '@blueoffice/editor';
 import type { SlideCommand } from '@blueoffice/platform';
-import type { MenuEntry, MenuLine, MenuLookup, RibbonItem } from '@blueoffice/ui';
+import {
+  resolveMenu,
+  SLIDE_MENU_OPTIONAL,
+  SLIDE_SUBMENUS,
+  type MenuEntry,
+  type MenuLine,
+  type MenuLookup,
+  type RibbonItem,
+} from '@blueoffice/ui';
 import type { SlidePasteChoice } from './pasteOptions';
 
 /** The lines of a ribbon menu as a submenu. */
@@ -22,6 +30,8 @@ export function submenuOf(items: readonly RibbonItem[]): MenuLine[] {
 }
 
 export interface SlideMenuExtras {
+  /** The name of a submenu (`menu.front`). */
+  name: (id: string) => string;
   layout: { label: string; items: readonly RibbonItem[] } | null;
   paste: {
     label: string;
@@ -31,7 +41,7 @@ export interface SlideMenuExtras {
   };
 }
 
-/** `base` with the submenus; an entry without lines is left out. */
+/** `base` with the submenus; an entry without lines, or whose lines cannot run, is left out. */
 export function withSubmenus(base: MenuLookup, x: SlideMenuExtras): MenuLookup {
   return (id) => {
     if (id === 'slide.layout') {
@@ -50,7 +60,16 @@ export function withSubmenus(base: MenuLookup, x: SlideMenuExtras): MenuLookup {
         })),
       );
     }
-    return base(id);
+    const spec = SLIDE_SUBMENUS[id];
+    if (spec) {
+      const lines = resolveMenu(spec, base);
+      const any = lines.some((l) => 'onSelect' in l && l.enabled !== false);
+      return any ? sub(id, x.name(id), lines) : undefined;
+    }
+    const e = base(id);
+    if (!e || (e.enabled === false && SLIDE_MENU_OPTIONAL.has(id))) return undefined;
+    const named = MENU_NAMES[id];
+    return named ? { ...e, label: x.name(named) } : e;
   };
 }
 
@@ -61,6 +80,23 @@ const sub = (id: string, label: string, submenu: MenuLine[]): MenuEntry => ({
   submenuTestId: `${id}-menu`,
   onSelect: () => undefined,
 });
+
+/** Commands whose ribbon button says less than a menu does ("Comment", "Merge"). */
+const MENU_NAMES: Record<string, string> = {
+  'format.altText': 'picture.altText',
+  'format.fontDialog': 'format.fontDialog',
+  'format.objectPane': 'shape.formatPane',
+  'format.paragraphDialog': 'format.paragraphDialog',
+  'format.sizePane': 'picture.sizeDialog',
+  'insert.link': 'insert.link',
+  'picture.adjust': 'picture.adjust',
+  'review.newComment': 'review.newComment',
+  'shape.setDefault': 'shape.setDefault',
+  'table.distributeCols': 'table.distributeColumns',
+  'table.distributeRows': 'table.distributeRows',
+  'table.merge': 'table.mergeCells',
+  'table.split': 'table.splitCell',
+};
 
 /** Commands of the menus that are on no tab. */
 export function registerMenuCommands<

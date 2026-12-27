@@ -35,7 +35,7 @@ import {
 } from './shapeFormat/panels';
 import { EditShapeEntries } from './shapeFormat/EditShapeEntries';
 import { ShapesGallery } from './shapeFormat/ShapesGallery';
-import { PEN_PRESETS, pointsText, TablePenControls, type TablePen } from './TableBorderPen';
+import { PenPresets, TablePenControls, type TablePen } from './TableBorderPen';
 import {
   LookPreview,
   lookEdit,
@@ -53,49 +53,6 @@ import styles from './ContextTabs.module.css';
  * Format, Header & Footer. Groups, order and sizes follow black-box measurements of the desktop
  * word processor (1600 px wide at 125 %), as docRibbonTabs.tsx.
  */
-
-/** Two columns of names in a menu are made of this row. */
-function Rows({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className={editorStyles.menu} role="menu" aria-label={label}>
-      {children}
-    </div>
-  );
-}
-
-function Row({
-  data,
-  onPick,
-  children,
-}: {
-  data: string;
-  onPick: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      role="menuitem"
-      data-choice={data}
-      onMouseDown={(e) => e.preventDefault()}
-      onClick={onPick}
-    >
-      {children}
-    </button>
-  );
-}
-
-/** A line `weight` points thick with a §20.1.10.49 dash pattern. */
-const Line = ({ weight, dash, color }: { weight: number; dash?: string; color?: string }) => (
-  <svg width="70" height="10" aria-hidden="true">
-    <path
-      d="M0 5h70"
-      stroke={color ?? 'currentColor'}
-      strokeWidth={Math.max(0.6, weight)}
-      strokeDasharray={dash}
-    />
-  </svg>
-);
 
 // ---------------------------------------------------------------------------- Table Design
 
@@ -238,21 +195,12 @@ export function tableDesignTab(c: DocRibbonContext, tools: DocTableTools): Ribbo
         items: [
           drop('table.borderStyles', 'docRibbon.table.borderStyles', 'doc.borderStyles', [], {
             menuContent: (close) => (
-              <Rows label={t('docRibbon.table.borderStyles')}>
-                {PEN_PRESETS.map((p) => (
-                  <Row
-                    key={`${p.size}${p.color ?? ''}${p.style}`}
-                    data={`${p.style}:${p.size}:${p.color ?? 'auto'}`}
-                    onPick={() => {
-                      close();
-                      tools.onPen(p);
-                    }}
-                  >
-                    <Line weight={p.size / 8} color={p.color ? `#${p.color}` : undefined} />
-                    <span>{t('docRibbon.table.points', { n: pointsText(p.size / 8) })}</span>
-                  </Row>
-                ))}
-              </Rows>
+              <PenPresets
+                onPick={(p) => {
+                  close();
+                  tools.onPen(p);
+                }}
+              />
             ),
           }),
           {

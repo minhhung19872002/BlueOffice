@@ -11266,6 +11266,7 @@
       }
     },
     "groups": {
+      "equation": "Equations",
       "quickParts": "Building blocks and auto text",
       "header": "Headers",
       "footer": "Footers",

@@ -745,6 +745,20 @@
   min-height: 24px;
 }
 
+.penPresets {
+  display: grid;
+  gap: 2px;
+  padding: 4px;
+}
+
+.penPresets button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0;
+}
+
 .penCaption {
   min-width: 42px;
   text-align: right;

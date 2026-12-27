@@ -625,7 +625,7 @@ function docMenuContext(s: EditorState): DocMenuContext {
   const f = s.edit?.format;
   const story = s.edit?.story?.kind;
   if (s.edit?.math || s.edit?.equation) return 'equation';
-  if (f?.pictureTools || f?.picture) return 'picture';
+  if (f?.pictureTools) return 'picture';
   if (
     f?.smartArt ||
     f?.chart ||
@@ -633,6 +633,8 @@ function docMenuContext(s: EditorState): DocMenuContext {
     ((f?.shapeTools || f?.groupTools) && story !== 'textBox')
   )
     return 'shape';
+  // `picture` is the place of any floating object, so the shapes come first.
+  if (f?.picture) return 'picture';
   if (f?.table) return f.table.multiCell ? 'cells' : 'table';
   if (story === 'header' || story === 'footer') return 'header';
   if (story === 'footnote' || story === 'endnote') return 'note';

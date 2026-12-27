@@ -534,10 +534,19 @@ fn links_to_other_workbooks() {
     sound("name left", &saved);
     assert_eq!(links(&saved).len(), 1);
     assert!(text(&saved, "/xl/workbook.xml").contains("[1]Bảng giá"));
+    // Of the other file it keeps the value the name reads (B2), not the one only the sheet read.
+    let kept = |b: &[u8]| {
+        let e = open(b);
+        let link = &e.workbook().unwrap().external_links[0];
+        link.cells[0].iter().map(|c| (c.0, c.1)).collect::<Vec<_>>()
+    };
+    assert_eq!(kept(&bytes), [(1, 1), (2, 1)]);
+    assert_eq!(kept(&saved), [(1, 1)]);
     while e.undo().unwrap() {}
     let undone = e.save("xlsx", 0).unwrap();
     sound("undone", &undone);
     assert_eq!(links(&undone).len(), 2);
+    assert_eq!(kept(&undone), kept(&bytes));
 
     // Without the name nothing uses a link: no path and no value of the other files is left.
     let mut p = package(&bytes);

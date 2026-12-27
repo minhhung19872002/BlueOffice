@@ -1,13 +1,19 @@
 /** The Name Box shows the name of the selected cells instead of their address. */
 import type { SheetHost, SheetRange } from '@blueoffice/platform';
 import { useEffect, useState } from 'react';
+import { keepUserFunctions, type UserFunction } from './functionInfo';
 import type { Range } from './grid';
 
 /** A name of the `names` command; `at`: the cells it stands for, when it is a fixed range. */
 export interface NamedRange {
   name: string;
   at?: { sheet: number; range: SheetRange } | null;
+  /** Of a name that stands for a `LAMBDA`: its parameters, and its comment. */
+  args?: string[];
+  text?: string;
 }
+
+const isFunction = (n: NamedRange): n is NamedRange & UserFunction => !!n.args;
 
 /** The name of exactly these cells; of several the first in alphabetical order. */
 export function nameOf(names: readonly NamedRange[], sheet: number, r: Range): string | null {
@@ -33,7 +39,9 @@ export function useRangeNames(host: SheetHost | undefined, revision: number) {
     host.exec<NamedRange[]>({ cmd: 'names' }).then(
       (l) => {
         if (!live) return;
-        const next = Array.isArray(l) ? l.filter((n) => n.at) : NONE;
+        const all = Array.isArray(l) ? l : NONE;
+        keepUserFunctions(all.filter(isFunction));
+        const next = all.filter((n) => n.at);
         // Most changes touch no name: nothing is drawn again for them.
         setNames((old) => (JSON.stringify(old) === JSON.stringify(next) ? old : next));
       },

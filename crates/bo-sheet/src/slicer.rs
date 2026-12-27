@@ -23,6 +23,9 @@ pub struct SlicerItem {
     pub label: String,
     /// The item passes the filter.
     pub selected: bool,
+    /// The other slicers of the table leave no row with the item.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub no_data: bool,
 }
 
 /// Where a table slicer's table lives: (sheet, table index).
@@ -92,6 +95,7 @@ pub fn items(wb: &Workbook, sheet: usize, index: usize, locale: &Locale) -> Vec<
                     f.items.get(*x as usize).map(|v| SlicerItem {
                         label: value_text(v),
                         selected: *sel,
+                        no_data: false,
                     })
                 })
                 .collect();
@@ -103,6 +107,7 @@ pub fn items(wb: &Workbook, sheet: usize, index: usize, locale: &Locale) -> Vec<
                     .map(|v| SlicerItem {
                         label: value_text(v),
                         selected: true,
+                        no_data: false,
                     })
                     .collect();
             }
@@ -126,13 +131,25 @@ pub fn items(wb: &Workbook, sheet: usize, index: usize, locale: &Locale) -> Vec<
                 .iter()
                 .map(|&r| shown_text(wb, si, r, col, locale))
                 .collect();
-            labels
+            // The labels in the rows the other slicers of the table leave.
+            let mut others = table_filters(wb, *table_id);
+            others.retain(|(c, _)| *c != col);
+            let left: BTreeSet<String> = rows
+                .iter()
+                .filter(|&&r| passes(wb, si, r, &others, locale))
+                .map(|&r| shown_text(wb, si, r, col, locale))
+                .collect();
+            let mut out: Vec<SlicerItem> = labels
                 .into_iter()
                 .map(|label| SlicerItem {
                     selected: shown.as_ref().is_none_or(|s| s.contains(&label)),
+                    no_data: !left.contains(&label),
                     label,
                 })
-                .collect()
+                .collect();
+            // Those without data come last.
+            out.sort_by_key(|i| i.no_data);
+            out
         }
     }
 }
@@ -263,11 +280,8 @@ pub fn select(
 
 /// Write the table's `autoFilter` from every slicer on it (one `filterColumn` per filtered
 /// column) and hide the data rows any of them leaves out.
-fn apply_table_filters(wb: &mut Workbook, table_id: u32, locale: &Locale) {
-    let Some((si, ti)) = find_table(wb, table_id) else {
-        return;
-    };
-    // (sheet column, shown texts) of every filtering slicer of the table.
+/// (sheet column, shown texts) of every filtering slicer of table `table_id`.
+fn table_filters(wb: &Workbook, table_id: u32) -> Vec<(u32, Vec<String>)> {
     let mut filters: Vec<(u32, Vec<String>)> = Vec::new();
     for ws in &wb.sheets {
         for sl in &ws.slicers {
@@ -287,6 +301,27 @@ fn apply_table_filters(wb: &mut Workbook, table_id: u32, locale: &Locale) {
         }
     }
     filters.sort_by_key(|(c, _)| *c);
+    filters
+}
+
+/// Whether row `r` of sheet `si` passes `filters`.
+fn passes(
+    wb: &Workbook,
+    si: usize,
+    r: u32,
+    filters: &[(u32, Vec<String>)],
+    locale: &Locale,
+) -> bool {
+    filters
+        .iter()
+        .all(|(col, vals)| vals.contains(&shown_text(wb, si, r, *col, locale)))
+}
+
+fn apply_table_filters(wb: &mut Workbook, table_id: u32, locale: &Locale) {
+    let Some((si, ti)) = find_table(wb, table_id) else {
+        return;
+    };
+    let filters = table_filters(wb, table_id);
     let t = &wb.sheets[si].tables[ti];
     let first_col = t.range.first.col;
     let range = t.range.to_string();
@@ -315,12 +350,7 @@ fn apply_table_filters(wb: &mut Workbook, table_id: u32, locale: &Locale) {
     };
     let hidden: Vec<(u32, bool)> = rows
         .iter()
-        .map(|&r| {
-            let out = filters
-                .iter()
-                .any(|(col, vals)| !vals.contains(&shown_text(wb, si, r, *col, locale)));
-            (r, out)
-        })
+        .map(|&r| (r, !passes(wb, si, r, &filters, locale)))
         .collect();
     wb.sheets[si].tables[ti].auto_filter = Some(xml);
     let ws = &mut wb.sheets[si];

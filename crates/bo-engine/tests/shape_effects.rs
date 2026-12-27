@@ -425,7 +425,7 @@ fn text_outline_and_gradient_fill() {
     assert!(
         p.iter()
             .any(|(_, f, _)| matches!(f, Some(Paint::Linear { stops, .. })
-            if stops.len() == 2 && stops[0].color == bo_render::Rgba(0xFF, 0xC0, 0, 255))),
+            if stops.len() > 2 && stops[0].color == bo_render::Rgba(0xFF, 0xC0, 0, 255))),
         "no gradient text"
     );
     assert!(p.iter().any(|(_, _, s)| matches!(s, Some(st)

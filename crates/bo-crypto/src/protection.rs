@@ -180,7 +180,11 @@ pub fn word_legacy_key(password: &str) -> u32 {
 /// The key's bytes in reverse order as an upper-case hex string (ECMA's example
 /// `0x64CEED7E` → `"7EEDCE64"`), the value hashed in the second stage.
 pub fn word_legacy_key_hex(password: &str) -> String {
-    let [a, b, c, d] = word_legacy_key(password).to_le_bytes();
+    key_hex(word_legacy_key(password))
+}
+
+fn key_hex(key: u32) -> String {
+    let [a, b, c, d] = key.to_le_bytes();
     format!("{a:02X}{b:02X}{c:02X}{d:02X}")
 }
 
@@ -232,6 +236,23 @@ pub fn word_legacy_hash_with_salt(
     WordLegacyHash {
         algorithm: alg,
         hash: e.encode(word_legacy_hash_bytes(alg, password, salt, spin_count)),
+        salt: e.encode(salt),
+        spin_count,
+    }
+}
+
+/// The verifier of a password of which only the 32-bit key is known ([`word_legacy_key`]):
+/// binary documents keep no more ([MS-DOC] §2.7.2 lKeyProtDoc).
+pub fn word_legacy_hash_of_key(
+    alg: HashAlgorithm,
+    key: u32,
+    salt: &[u8],
+    spin_count: u32,
+) -> WordLegacyHash {
+    let e = base64::engine::general_purpose::STANDARD;
+    WordLegacyHash {
+        algorithm: alg,
+        hash: e.encode(password_hash(alg, &key_hex(key), salt, spin_count)),
         salt: e.encode(salt),
         spin_count,
     }
@@ -324,6 +345,10 @@ mod tests {
             h
         );
         let v = word_legacy_hash_with_salt(HashAlgorithm::Sha1, "Example", &salt, 3);
+        assert_eq!(
+            word_legacy_hash_of_key(HashAlgorithm::Sha1, 0x64CE_ED7E, &salt, 3),
+            v
+        );
         assert!(verify_word_legacy("Example", &v));
         assert!(!verify_word_legacy("example", &v));
         assert!(!verify_word_legacy("", &v));

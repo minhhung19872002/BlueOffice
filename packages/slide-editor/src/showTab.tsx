@@ -1,3 +1,4 @@
+import type { SlideShowSetup } from '@blueoffice/platform';
 import type { RibbonTab } from '@blueoffice/ui';
 import type { ReactNode } from 'react';
 import { recordMenu } from './recordHelpTabs';
@@ -18,8 +19,7 @@ type Item = (
 export function slideShowTab(
   t: (key: string, o?: Record<string, unknown>) => string,
   item: Item,
-  useTimings: boolean,
-  narration = false,
+  setup: Pick<SlideShowSetup, 'useTimings' | 'narration' | 'mediaControls'>,
   captions = false,
   monitors?: { field: ReactNode; presenter: boolean },
 ): RibbonTab {
@@ -55,8 +55,9 @@ export function slideShowTab(
           item('slide.hide', t('slideEditor.hideSlide'), null),
           item('show.rehearse', t('showTools.rehearse'), null),
           recordMenu(t, item),
-          check('show.playNarration', t('showRecord.playNarration'), narration),
-          check('show.useTimings', t('showTools.useTimings'), useTimings),
+          check('show.playNarration', t('showRecord.playNarration'), setup.narration),
+          check('show.useTimings', t('showTools.useTimings'), setup.useTimings),
+          check('show.mediaControls', t('slideMenus.mediaControls'), setup.mediaControls !== false),
         ],
       },
       {

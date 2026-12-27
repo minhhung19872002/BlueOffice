@@ -233,7 +233,7 @@ pub struct DocInfo {
     /// carried into the new file type and is left out when saving.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub vba_signature_dropped: bool,
-    /// What the opened `.doc` has and the document has not (keys of `legacy.lost`).
+    /// What the opened `.doc` or `.ppt` has and the document has not (keys of `legacy.lost`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub lost: Vec<&'static str>,
 }

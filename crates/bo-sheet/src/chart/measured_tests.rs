@@ -1395,6 +1395,44 @@ fn bubbles_take_their_sizes_from_the_cells() {
     near(&[small / large], &[0.447], 0.01);
 }
 
+/// The unit of a surface in a chart 240 pt wide of 9 pt with a title and a legend below, values to
+/// 53: 20 up to 200 pt of height, 10 from 204; from above 20 also at 620 (sweep by 4 pt).
+#[test]
+fn units_of_a_surface_are_those_measured() {
+    let cats = ["a", "b", "c", "d", "e", "f"];
+    let vals: [&[f64]; 2] = [
+        &[45.0, 48.6, 38.2, 21.5, 11.3, 15.2],
+        &[11.7, 7.2, 20.0, 40.4, 52.9, 48.1],
+    ];
+    let bands = |above: bool, h: f64| {
+        let mut c = chart("surface3D", &cats, &vals);
+        c.legend = Some("b".into());
+        c.format.font_size = Some(900);
+        c.format.title_size = Some(1400);
+        c.plots[0].three_d = !above;
+        let mut names = 0;
+        draw_chart_with(
+            &Workbook::default(),
+            0,
+            &c,
+            240.0,
+            h,
+            &Locale::EN_US,
+            &default_color,
+            false,
+            &mut |t, r, _, _, _, _| {
+                if r[0] < 1e6 && r[2] - r[0] < MEASURE && t.contains('-') {
+                    names += 1;
+                }
+            },
+            &mut Vec::new(),
+        );
+        names
+    };
+    assert_eq!((bands(false, 192.0), bands(false, 212.0)), (3, 6));
+    assert_eq!((bands(true, 200.0), bands(true, 620.0)), (3, 3));
+}
+
 /// Beside a surface its divisions are listed from the top down, under it from the left; names of
 /// series that stand closer than their lines are left out.
 #[test]
@@ -1415,7 +1453,7 @@ fn names_of_a_surface_are_listed_as_measured() {
     for (side, order) in [("r", true), ("b", false)] {
         c.legend = Some(side.into());
         let (_, texts) = drawn(&c);
-        let (low, high) = (middle(&texts, "0-10"), middle(&texts, "30-40"));
+        let (low, high) = (middle(&texts, "0-5"), middle(&texts, "35-40"));
         assert!(if order {
             high.1 < low.1
         } else {

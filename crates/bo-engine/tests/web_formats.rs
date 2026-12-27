@@ -448,7 +448,7 @@ fn charts_of_a_deck_stay_charts_in_odp() {
     e.open(&corpus("slide/slide-charts-column.pptx"), "c.pptx")
         .unwrap();
     let want = charts(&e);
-    assert!(!want.is_empty());
+    assert_ne!(want.len(), 0);
     let odp = e.export_odp().unwrap();
     let mut back = Engine::with_bundled_fonts();
     back.open(&odp, "c.odp").unwrap();

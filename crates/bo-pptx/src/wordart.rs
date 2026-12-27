@@ -109,8 +109,32 @@ pub(crate) fn bounds(segs: &[PathSeg], acc: &mut Option<[f64; 4]>) {
     }
 }
 
+/// Every point of `segs` through `f`.
+pub(crate) fn map_points(segs: &mut [PathSeg], f: impl Fn(f64, f64) -> (f64, f64)) {
+    #[allow(clippy::cast_possible_truncation)]
+    let to = |x: &mut f32, y: &mut f32| {
+        let (u, v) = f(f64::from(*x), f64::from(*y));
+        (*x, *y) = (u as f32, v as f32);
+    };
+    for s in segs {
+        match s {
+            PathSeg::M(x, y) | PathSeg::L(x, y) => to(x, y),
+            PathSeg::Q(a, b, x, y) => {
+                to(a, b);
+                to(x, y);
+            }
+            PathSeg::C(a, b, c, d, x, y) => {
+                to(a, b);
+                to(c, d);
+                to(x, y);
+            }
+            PathSeg::Z => {}
+        }
+    }
+}
+
 /// Turn glyph runs and text lines into paths (same index), so a warp can bend them.
-fn outline_text(cmds: &mut [Command], fonts: &FontManager) {
+pub(crate) fn outline_text(cmds: &mut [Command], fonts: &FontManager) {
     for c in cmds.iter_mut() {
         let path = match c {
             Command::Glyphs {
@@ -184,7 +208,10 @@ pub(crate) fn apply_warp(
     }
     let Some(src) = ink else { return false };
     for c in cmds.iter_mut() {
-        if let Command::Path { segs, .. } | Command::BlurPath { segs, .. } = c {
+        if let Command::Path { segs, .. }
+        | Command::BlurPath { segs, .. }
+        | Command::PushClipPath { segs } = c
+        {
             let local: Vec<Seg> = segs.iter().map(to_seg).collect();
             *segs = w
                 .warp_segs(&local, src)
@@ -214,7 +241,7 @@ pub(crate) fn finish(
         return cmds;
     }
     let mut ink = None;
-    for f in fx {
+    for f in fx.iter().filter(|f| !f.copy) {
         if let Some(Command::Path { segs, .. }) = cmds.get(f.index) {
             bounds(segs, &mut ink);
         }

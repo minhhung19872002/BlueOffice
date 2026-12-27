@@ -5,13 +5,6 @@ const MENU_OF: Record<string, string> = {
   'slide.duplicate': 'slide.new',
   'slide.fromOutline': 'slide.new',
   'slide.reuse': 'slide.new',
-  'slide.delete': 'slide.new',
-  'slide.hide': 'slide.new',
-  'slide.moveUp': 'slide.new',
-  'slide.moveDown': 'slide.new',
-  'slide.copy': 'slide.new',
-  'slide.cut': 'slide.new',
-  'slide.paste': 'slide.new',
   'section.add': 'slide.section',
   'section.moveDown': 'slide.section',
   'insert.rect': 'insert.shapes',
@@ -35,6 +28,12 @@ const MENU_OF: Record<string, string> = {
   'script.editor': 'script.menu',
 };
 
+/** Those a step further, beside an entry of that menu. */
+const BESIDE: Record<string, string> = {
+  'show.clearRecordingAll': 'clear',
+  'show.clearTimingAll': 'clear',
+};
+
 /** Commands of the title bar, and those of File › Export. */
 const TITLE_BAR = new Set(['file.save', 'edit.undo', 'edit.redo']);
 const FILE_EXPORT = new Set(['file.exportPng', 'file.exportVideo', 'design.saveThemeFile']);
@@ -48,10 +47,18 @@ export async function slideCommand(page: Page, id: string): Promise<Locator> {
     await screen.getByRole('button', { name: /^(Xuất|Export)$/ }).click();
     return screen.locator(`[data-command="${id}"]`);
   }
+  // Hide Slide is on the Slide Show tab.
+  if (id === 'slide.hide')
+    await page.locator('[data-testid="ribbon"] [role="tab"][data-tab="slideShow"]').click();
   const menu = MENU_OF[id];
   if (!menu) return page.locator(`[data-command="${id}"]`).first();
   const panel = page.getByTestId(`${menu}-menu-panel`);
   if ((await panel.count()) === 0) await page.getByTestId(`${menu}-menu`).first().click();
+  const beside = BESIDE[id];
+  if (beside) {
+    await panel.locator(`[data-flyout="${beside}"]`).click();
+    return page.locator(`[data-flyout="${id}"]`).last();
+  }
   return panel.locator(`[data-command="${id}"]`).first();
 }
 

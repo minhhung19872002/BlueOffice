@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use bo_model::sheet::{CellRef, Slicer, SlicerSource, Table};
 use bo_opc::{resolve_target, Package, Relationship, TargetMode};
 
-use crate::chart::{anchor_cell, parse_dom, Node};
+use crate::chart::{anchor_cell, anchor_offset, parse_dom, Node};
 
 /// `http://schemas.microsoft.com/office/2007/relationships/slicer` (worksheet → slicers).
 pub const REL_SLICER: &str = "http://schemas.microsoft.com/office/2007/relationships/slicer";
@@ -139,11 +139,10 @@ pub fn table_shown(t: &Table, column: u32) -> Option<Vec<String>> {
 }
 
 /// Drawing anchors of slicer frames by slicer name.
-fn anchors(
-    pkg: &Package,
-    sheet_part: &str,
-    rels: &[Relationship],
-) -> HashMap<String, (CellRef, Option<CellRef>)> {
+/// Anchor cells of a frame and the offsets into them.
+type Place = (CellRef, Option<CellRef>, Option<[i64; 4]>);
+
+fn anchors(pkg: &Package, sheet_part: &str, rels: &[Relationship]) -> HashMap<String, Place> {
     let mut out = HashMap::new();
     for rel in rels {
         if rel.mode != TargetMode::Internal || !rel.rel_type.ends_with("/drawing") {
@@ -163,7 +162,10 @@ fn anchors(
                 if let Some(name) = s.attr("name") {
                     let from = anchor.child("from").map(anchor_cell).unwrap_or_default();
                     let to = anchor.child("to").map(anchor_cell);
-                    out.insert(name.to_owned(), (from, to));
+                    let off = |m: &str| anchor.child(m).map(anchor_offset).unwrap_or_default();
+                    let ((a, b), (c, d)) = (off("from"), off("to"));
+                    let offsets = Some([a, b, c, d]).filter(|o| *o != [0; 4]);
+                    out.insert(name.to_owned(), (from, to, offsets));
                 }
             }
         }
@@ -200,7 +202,7 @@ pub(crate) fn read_slicers(
             let Some(cache) = caches.get(&cache_name) else {
                 continue;
             };
-            let (from, to) = places.get(&name).copied().unwrap_or_default();
+            let (from, to, offsets) = places.get(&name).copied().unwrap_or_default();
             out.push(Slicer {
                 z: None,
                 caption: s.attr("caption").unwrap_or(&name).to_owned(),
@@ -213,8 +215,10 @@ pub(crate) fn read_slicers(
                     .unwrap_or(1),
                 style: s.attr("style").map(str::to_owned),
                 row_height: s.attr("rowHeight").and_then(|v| v.parse().ok()),
+                hide_caption: matches!(s.attr("showCaption"), Some("0" | "false")),
                 from,
                 to,
+                offsets,
                 cache_part: cache.part.clone(),
                 part: part.clone(),
                 dirty: false,

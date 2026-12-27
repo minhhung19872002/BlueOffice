@@ -532,6 +532,7 @@ name = "bo-binary"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "bo-crypto",
  "bo-encoding",
  "bo-model",
  "bo-opc",
@@ -1038,6 +1039,7 @@ version = "0.1.0"
 name = "bo-sheet"
 version = "0.1.0"
 dependencies = [
+ "bo-drawingml",
  "bo-formula",
  "bo-model",
  "bo-opc",

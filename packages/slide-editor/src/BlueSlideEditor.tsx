@@ -1,4 +1,4 @@
-import { GlyphStore, ImageStore, PX_PER_PT } from '@blueoffice/canvas-host';
+import { GlyphStore, ImageStore, pxPerPt } from '@blueoffice/canvas-host';
 import {
   CommandRegistry,
   FileProtectionUi,
@@ -115,6 +115,8 @@ import type {
   SlideTransitionKind,
 } from '@blueoffice/platform';
 import {
+  onTextScaleChange,
+  textScale,
   DEFAULT_SHOW_SETUP,
   PASSWORD_REQUIRED,
   SaveFile,
@@ -218,6 +220,7 @@ import {
   useState,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
+  useSyncExternalStore,
 } from 'react';
 import { NO_LINKS, withFollowed, withHit } from './showLinks';
 import { linkOf, openLink, slideMenuSpec } from './linkMenu';
@@ -1021,6 +1024,13 @@ function SlideEditorInner({
   }, []);
 
   const ctrl = useMemo(() => new SlideController(engine, apply, fail), [engine, apply, fail]);
+  // Chart texts the engine generates follow the language of the interface, now and when it changes.
+  useEffect(() => {
+    void engine
+      .init()
+      .then(() => ctrl.setUiLanguage(uiLang))
+      .catch(() => undefined);
+  }, [engine, ctrl, uiLang]);
   // Stop recording waits for queued commands (CORE-SCRIPT-002).
   useEffect(() => recorder.setSettle(() => ctrl.idle()), [recorder, ctrl]);
   // Dictation (CORE-LANG-002): into the text being edited, one setText per phrase.
@@ -5948,15 +5958,17 @@ function SlideEditorInner({
     </nav>
   );
 
+  // Documents keep their size on screen when the system's text size changes.
+  useSyncExternalStore(onTextScaleChange, textScale);
   // The slide fits the stage unless the user zoomed (status bar slider).
   const fitted = fit(slideSize, { width: stage.width - 32, height: stage.height - 32 });
-  const fitZoom = slideSize.width > 0 ? fitted.width / (slideSize.width * PX_PER_PT) : 1;
+  const fitZoom = slideSize.width > 0 ? fitted.width / (slideSize.width * pxPerPt()) : 1;
   const main =
     stageZoom === null
       ? fitted
       : {
-          width: Math.round(slideSize.width * PX_PER_PT * stageZoom),
-          height: Math.round(slideSize.height * PX_PER_PT * stageZoom),
+          width: Math.round(slideSize.width * pxPerPt() * stageZoom),
+          height: Math.round(slideSize.height * pxPerPt() * stageZoom),
         };
   const shownZoom = stageZoom ?? (fitZoom > 0 ? fitZoom : 1);
   const stageHost = useCallback(

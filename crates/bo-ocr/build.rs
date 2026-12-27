@@ -110,7 +110,7 @@ mod helper {
             let file = out.join(name);
             if hash(&file).as_deref() != Some(want) {
                 run(Command::new(system.join("curl.exe"))
-                    .args(["-sSfL", "--retry", "3", "-o"])
+                    .args(["-sSfL", "--retry", "6", "-o"])
                     .arg(&file)
                     .arg(from));
                 assert_eq!(

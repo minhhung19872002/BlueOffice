@@ -100,6 +100,7 @@ fn open_pdf(path: &std::path::Path) -> Result<PdfDocument, String> {
 /// A large file on a drive of this computer is not read into memory.
 fn open_with(path: &std::path::Path, password: &str) -> Result<PdfDocument, String> {
     let here = win32::fixed_drive(path);
+    stamp38::seen(path);
     PdfDocument::open_file(path, bo_pdfread::standard_fonts(), password, here)
 }
 
@@ -225,6 +226,7 @@ pub fn run(editor: bool) -> Result<(), String> {
             Err(e) => window.set_status(&e),
         }
     }
+    recover38::start(window.as_mut());
     boot_step("opened");
     save_recent(app, window.recent());
     let title = window.title();
@@ -258,6 +260,7 @@ pub fn run(editor: bool) -> Result<(), String> {
         }),
     );
     temp36::close();
+    recover38::close();
     ended
 }
 
@@ -547,35 +550,7 @@ impl Shell {
         let label = format!("{} (*.{ext})", ext.to_uppercase());
         let pattern = format!("*.{ext}");
         let path = win32::file_dialog(true, &[(label.as_str(), pattern.as_str())], name)?;
-        match write(&path) {
-            Ok(_) => {
-                self.window.set_status(&format!("{}", path.display()));
-                Some(path)
-            }
-            Err(e) => {
-                self.window.set_status(&format!("{}: {e}", path.display()));
-                None
-            }
-        }
-    }
-
-    /// Write `files`, `before` others having been written, and say how many there are.
-    fn write_many(&mut self, files: &[(std::path::PathBuf, Vec<u8>)], before: usize) {
-        let mut done = before;
-        for (path, bytes) in files {
-            match bo_savefile::write(path, bytes) {
-                Ok(_) => done += 1,
-                Err(e) => {
-                    self.window.set_status(&format!("{}: {e}", path.display()));
-                    self.window.files_written(false);
-                    return;
-                }
-            }
-        }
-        self.window.files_written(true);
-        if let Some(d) = files.first().and_then(|f| f.0.parent()) {
-            self.window.set_status(&format!("{done} × {}", d.display()));
-        }
+        write39::result(self.window.as_mut(), &path, write).then_some(path)
     }
 
     /// Render every page of the active document as PNG at `scale` pixels per point.
@@ -625,39 +600,6 @@ impl Shell {
             out.push(png_bytes);
         }
         Ok(out)
-    }
-
-    fn save_to(&mut self, path: &std::path::Path) -> bool {
-        let Some(view) = self.window.view_mut() else {
-            return false;
-        };
-        let kept = view.doc().keeps_deleted();
-        // Unchanged parts of a large file go from the old file to the new one.
-        let written = view.doc_mut().save_parts().and_then(|p| {
-            bo_savefile::write_from(path, p.len() as u64, &mut |f| p.write_to(f))
-                .map_err(|e| e.to_string())
-        });
-        match written {
-            Ok(how) => {
-                temp36::saved();
-                if how == bo_savefile::Written::InPlace {
-                    self.window
-                        .set_status(&format!("{}: written in place", path.display()));
-                }
-                if kept {
-                    self.window.kept_deleted(path);
-                }
-                true
-            }
-            Err(e) => {
-                // Closing asks again instead of dropping what was not written.
-                if let Some(view) = self.window.view_mut() {
-                    view.doc_mut().save_failed();
-                }
-                self.window.not_saved(&format!("{}: {e}", path.display()));
-                false
-            }
-        }
     }
 
     /// From Scanner: the pictures of one go of the system's scan window, in the order of their
@@ -758,9 +700,7 @@ impl Shell {
                     }
                 }
                 ReaderRequest::Save if self.window.path().is_some() => {
-                    if let Some(path) = self.window.path().map(std::path::Path::to_path_buf) {
-                        self.save_to(&path);
-                    }
+                    write39::save(self.window.as_mut());
                 }
                 // A new document has no file yet: Save asks for one.
                 r @ (ReaderRequest::Save | ReaderRequest::SaveAs | ReaderRequest::SaveAsIn(_)) => {
@@ -774,9 +714,7 @@ impl Shell {
                     );
                     let kinds = [("PDF (*.pdf)", "*.pdf")];
                     if let Some(path) = win32::file_dialog_in(folder, true, &kinds, &name) {
-                        if self.save_to(&path) {
-                            self.window.set_path(path);
-                        }
+                        write39::save_as(self.window.as_mut(), path);
                     }
                 }
                 ReaderRequest::Print => {
@@ -1001,12 +939,12 @@ impl Shell {
                     }
                 }
                 ReaderRequest::SaveOpenParts { name, parts } => {
-                    let written = self.save_from(&name, &|path| {
-                        let len = parts.len() as u64;
-                        bo_savefile::write_from(path, len, &mut |f| parts.write_to(f))
-                    });
-                    if let Some(path) = written {
-                        self.open_path(&path);
+                    let name = bo_ui::safe_file_name(&name);
+                    let kinds = [("PDF (*.pdf)", "*.pdf")];
+                    if let Some(path) = win32::file_dialog(true, &kinds, &name) {
+                        if write39::signed(self.window.as_mut(), &path, &parts) {
+                            save_recent(self.window.app(), self.window.recent());
+                        }
                     }
                 }
                 ReaderRequest::SaveThen {
@@ -1036,19 +974,32 @@ impl Shell {
                         let (there, new): (Vec<_>, Vec<_>) = files
                             .map(|(name, bytes)| (dir.join(name), bytes))
                             .partition(|f| f.0.exists());
-                        self.write_many(&new, 1);
+                        write39::many(self.window.as_mut(), &new, 1);
                         if !there.is_empty() {
                             self.window.ask_replace(there);
                             redraw = true;
                         }
                     }
                 }
-                ReaderRequest::WriteMany(files) => self.write_many(&files, 0),
+                ReaderRequest::WriteMany(files) => write39::many(self.window.as_mut(), &files, 0),
                 ReaderRequest::RenderPages { purpose, scale } => match self.render_pngs(scale) {
                     Ok(pngs) => self.window.pages_rendered(&purpose, pngs),
                     Err(e) => self.window.set_status(&e),
                 },
+                ReaderRequest::Recover(open) => {
+                    let m = Measure(self.gpu.as_ref().map(|g| &g.device));
+                    recover38::answer(open, self.window.as_mut(), &m);
+                }
                 ReaderRequest::OpenWithPassword { path, password } => {
+                    let m = Measure(self.gpu.as_ref().map(|g| &g.device));
+                    let copy = recover38::unlock(&path, &password, self.window.as_mut(), &m);
+                    if let Some(done) = copy {
+                        if let Err(e) = done {
+                            self.window.set_status(&e);
+                        }
+                        bo_ui::pdf_ids25::wipe(password);
+                        continue;
+                    }
                     match open_with(&path, &password) {
                         Ok(doc) => {
                             let name = path
@@ -1213,6 +1164,11 @@ impl Handler for Shell {
                 self.more = true;
             }
         }
+        match input {
+            Input::Tick => recover38::tick(self.window.as_mut()),
+            Input::Blink | Input::Move { .. } => {}
+            _ => recover38::used(),
+        }
         // A second after the last frame, with nothing left to draw, the driver gives back the
         // memory it kept while drawing (`BO_READER_IDLE_TRIM=0` turns it off for measuring).
         if matches!(input, Input::Tick) && !self.more {
@@ -1344,6 +1300,11 @@ impl Handler for Shell {
         ok
     }
 
+    fn unsaved(&mut self) -> bool {
+        recover38::flush(self.window.as_mut());
+        !self.close_requested()
+    }
+
     fn frame(&mut self) {
         self.dirty = false;
         if let Err(e) = self.render() {
@@ -1404,8 +1365,14 @@ mod papers31;
 #[path = "reader_print.rs"]
 #[allow(unsafe_code)]
 mod print;
+#[path = "reader_recover38.rs"]
+mod recover38;
+#[path = "reader_stamp38.rs"]
+mod stamp38;
 #[path = "reader_temp36.rs"]
 mod temp36;
+#[path = "reader_write39.rs"]
+mod write39;
 use paper32::{page_image, paper_image, printed_page};
 
 /// Print `s` from `doc` (the GUI's Print dialog and `--print`); `output` writes the job to a

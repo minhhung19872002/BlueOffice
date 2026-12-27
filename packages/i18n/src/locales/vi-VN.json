@@ -23401,6 +23401,19 @@
     "signed": "Tài liệu này đã ký, chữ ký chỉ cho phép ghi thêm vào tệp. Phần bạn đã xoá hoặc thay không còn hiển thị nhưng vẫn tìm lại được trong phần cũ của tệp.",
     "how": "Muốn bỏ hẳn, hãy gỡ chữ ký rồi lưu lại."
   },
+  "pdfRecover38": {
+    "changed": "Tệp đã bị cửa sổ hoặc chương trình khác thay đổi sau khi mở. Lưu đè sẽ làm mất các thay đổi đó.",
+    "otherTab": "Tệp này đang mở ở thẻ khác. Hãy đóng thẻ đó trước hoặc chọn tên khác.",
+    "holds": "Bản sao có thể còn nội dung mà sau đó đã bị xoá khỏi tài liệu. Chọn Xoá để xoá hẳn các bản sao.",
+    "title": "Tài liệu khôi phục được",
+    "kept": "Lần trước chương trình đã kết thúc khi các tài liệu này chưa lưu. Bản sao có các thay đổi vẫn còn:",
+    "more": "… và {{n}} tài liệu nữa",
+    "how": "Chúng được mở như tài liệu đã thay đổi, khi lưu sẽ hỏi tên tệp. Tệp gốc được giữ nguyên.",
+    "open": "Mở",
+    "delete": "Xoá",
+    "later": "Để sau",
+    "failed": "Không ghi được bản sao khôi phục: {{error}}"
+  },
   "pdfSound36": {
     "title": "Lần lưu cuối bị hỏng",
     "damaged": "Lần lưu cuối trong “{{name}}” bị hỏng nên không đọc được những thay đổi mới nhất.",

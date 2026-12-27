@@ -49,8 +49,12 @@ fn cut_para(p: &Paragraph, a: usize, b: usize) -> Paragraph {
     }
 }
 
-/// Atom range of the text `a..b`, the marks without width at both ends included.
+/// Atom range of the text `a..b`, the marks without width at both ends included: all of a
+/// paragraph that is there from its start to its end, also when nothing in it has a width.
 fn bounds(atoms: &mut Vec<Atom>, a: usize, b: usize) -> (usize, usize) {
+    if a == 0 && b >= para::len(atoms) {
+        return (0, atoms.len());
+    }
     let i = para::split_at(atoms, a);
     let mut j = para::split_at(atoms, b).max(i);
     while b > a && atoms.get(j).is_some_and(|x| para::atom_len(&x.1) == 0) {
@@ -489,11 +493,7 @@ impl Session {
                 } else {
                     para::len(&atoms)
                 };
-                let (i, j) = if s == e {
-                    (0, 0)
-                } else {
-                    bounds(&mut atoms, s, e)
-                };
+                let (i, j) = bounds(&mut atoms, s, e);
                 found.push((path, p, atoms, i, j));
             }
             let parts: Vec<&[Atom]> = found.iter().map(|f| &f.2[f.3..f.4]).collect();

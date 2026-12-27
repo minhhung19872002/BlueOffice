@@ -278,6 +278,8 @@ import {
   tableLayoutTab,
 } from './docContextTabs';
 import contextStyles from './ContextTabs.module.css';
+import { EquationFrame } from './EquationFrame';
+import { equationTab } from './EquationTab';
 import { EquationMenuPanel, SymbolMenuPanel } from './InsertMenus';
 import {
   MoreColors,
@@ -3438,6 +3440,31 @@ function EditorInner({
       isEnabled: (s) => hasDoc(s) && !!s.edit?.equation?.isLinear,
       run: () => run({ cmd: 'equationFormat', linear: false }),
     });
+    // The same for every equation of the document (CORE-MATH-011).
+    for (const [id, linear] of [
+      ['equation.linearAll', true],
+      ['equation.professionalAll', false],
+    ] as const)
+      r.register({
+        id,
+        isEnabled: (s) => hasDoc(s) && !!s.edit?.equation,
+        run: () => run({ cmd: 'equationFormat', linear, all: true }),
+      });
+    // The linear form that is typed and written; ordinary text in the equation.
+    for (const [id, on] of [
+      ['equation.unicode', false],
+      ['equation.latex', true],
+    ] as const)
+      r.register({
+        id,
+        isEnabled: (s) => hasDoc(s) && !!s.edit?.equation,
+        run: () => run({ cmd: 'mathLatex', on }),
+      });
+    r.register({
+      id: 'equation.text',
+      isEnabled: (s) => hasDoc(s) && !!s.edit?.math,
+      run: (s) => run({ cmd: 'mathText', on: !s.edit?.math?.text }),
+    });
     // Put the caret into the equation to edit it in place (CORE-MATH-010).
     r.register({
       id: 'equation.editInPlace',
@@ -5611,9 +5638,6 @@ function EditorInner({
       paneOpen: chartFormatOpen,
     },
   });
-  // Equation and embedded object tabs (CORE-UI-008); the object tab comes before the picture
-  // tab its preview also shows, so selecting an object activates it.
-  const objectTabs = docObjectTabs(t, item, docObjectContexts(state.edit));
   /** Quick Parts ▾ of the Insert and the Header & Footer tabs. */
   const quickParts = (iconOnly: boolean) => (
     <BlockGalleryMenu
@@ -5783,6 +5807,11 @@ function EditorInner({
   // The callbacks of the context read refs when a command runs, never while rendering.
   /* eslint-disable react-hooks/refs */
   const review = reviewTab(docRibbon);
+  // Equation and embedded object tabs (CORE-UI-008); the object tab comes before the picture
+  // tab its preview also shows, so selecting an object activates it.
+  const objectTabs = docObjectTabs(t, item, docObjectContexts(state.edit), () =>
+    equationTab(docRibbon),
+  );
   const docTabs = {
     design: designTab(docRibbon),
     layout: layoutTab(docRibbon, arrangeGroup(docRibbon, 'arrange', true)),
@@ -7328,6 +7357,15 @@ function EditorInner({
                 revision={state.layoutVersion}
                 query={queryCommand}
                 run={runInTable}
+              />
+            )}
+            {framesOn && state.edit?.math && pageBox && draw.state.tool === 'select' && (
+              <EquationFrame
+                box={pageBox}
+                math={state.edit.math}
+                equation={state.edit.equation}
+                run={runCommand}
+                onDone={focusDoc}
               />
             )}
             {draw.layer}

@@ -49,7 +49,7 @@ pub(super) fn describe(
         .flat_map(zones)
         .map(|m| {
             omml(m)
-                .and_then(|x| eq::info(&x))
+                .and_then(|x| eq::info(&x, false))
                 .map_or(Value::Null, |i| json!(i))
         })
         .collect();
@@ -121,7 +121,7 @@ fn plain(e: &mut XmlElement) {
             plain(c);
             continue;
         }
-        let linear = omml(c).and_then(|x| eq::info(&x)).map(|i| i.linear);
+        let linear = omml(c).and_then(|x| eq::info(&x, false)).map(|i| i.linear);
         let rpr = props_of(c).map_or_else(String::new, |p| {
             let mut s = String::new();
             bo_drawingml::dom::write_element(&p, &mut s);

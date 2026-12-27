@@ -261,7 +261,8 @@ impl EditorWindow {
             "acc.autotagField" => self.autotag_fields20(),
             _ => {
                 return self.report20_command(cmd)
-                    || self.xrefs31_command(cmd)
+                    || self.refs35_command(cmd)
+                    || self.files35_command(cmd)
                     || self.area20_command(cmd)
             }
         }

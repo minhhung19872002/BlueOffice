@@ -200,8 +200,9 @@ test('shapes are aligned to each other, the page and the margins; guides stop a 
   await page.keyboard.up('Control');
   const frames = page.getByTestId('object-frame');
   await expect(frames).toHaveCount(2);
+  // Read in one go: the frames are drawn anew after each change.
   const lefts = async () =>
-    (await Promise.all([0, 1].map(async (i) => (await frames.nth(i).boundingBox())!.x)))
+    (await frames.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().x)))
       .map((x) => Math.round(x - c.x))
       .sort((a, b) => a - b);
   const align = async (command: string) => {

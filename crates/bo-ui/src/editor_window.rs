@@ -489,7 +489,7 @@ pub(crate) enum Ask {
 pub struct EditorWindow {
     pub(crate) r: ReaderWindow,
     pub(crate) org: Organize,
-    tool: Option<EditTool>,
+    pub(crate) tool: Option<EditTool>,
     pub(crate) dialog: Option<(Dialog, Ask)>,
     pub(crate) requests: Vec<ReaderRequest>,
     /// Panel shown before the page grid hid it.

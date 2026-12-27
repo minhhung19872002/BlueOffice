@@ -214,3 +214,68 @@ fn reviewers_exchange_new_changed_and_deleted_comments() {
     assert_eq!(said(&an).len(), 1);
     assert!(an.receive_comments(b"%PDF-1.4").is_err());
 }
+
+/// A CFF font of the first 35 glyphs of the predefined charset; only `A` (the last) has a shape.
+fn whole_cff() -> Vec<u8> {
+    let mut f = vec![1, 0, 4, 1];
+    f.extend([0, 1, 1, 1, 2, b'T']); // names
+    let at = (f.len() + 5 + 9 + 2 + 2) as u8;
+    f.extend([0, 1, 1, 1, 10]);
+    // CharStrings, and a private dictionary of no bytes.
+    f.extend([28, 0, at, 17, 139, 28, 0, at, 18]);
+    f.extend([0, 0, 0, 0]); // no strings, no subroutines
+    let shape = [139, 139, 21, 239, 6, 239, 7, 39, 6, 14];
+    f.extend([0, 35, 1]);
+    f.extend(1..=35);
+    f.push(35 + shape.len() as u8);
+    f.extend([14; 34]);
+    f.extend(shape);
+    f
+}
+
+#[test]
+fn a_font_with_the_predefined_charset_shows_its_text() {
+    let mut hex = String::new();
+    for b in whole_cff() {
+        hex.push(char::from_digit(u32::from(b >> 4), 16).expect("digit"));
+        hex.push(char::from_digit(u32::from(b & 15), 16).expect("digit"));
+    }
+    let mut d = doc(&[
+        "<< /Type /Catalog /Pages 2 0 R /ViewerPreferences << /DisplayDocTitle true >> >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R \
+         /Resources << /Font << /F 5 0 R >> >> >>",
+        &stream("", "BT /F 100 Tf 20 100 Td (A) Tj ET"),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /T /FirstChar 65 /LastChar 65 /Widths [600] \
+         /Encoding /WinAnsiEncoding /FontDescriptor 6 0 R >>",
+        "<< /Type /FontDescriptor /FontName /T /Flags 32 /FontBBox [0 0 100 100] /FontFile3 7 0 R >>",
+        &stream("/Subtype /Type1C /Filter /ASCIIHexDecode", &hex),
+    ]);
+    let opts = RenderOptions {
+        text_as_paths: true,
+        ..RenderOptions::default()
+    };
+    let page = d.render(0, opts).expect("renders");
+    assert_eq!(page.chars.len(), 1);
+    assert!(!page.cut);
+    assert!(!page.list.commands.is_empty(), "the letter has no shape");
+    // No title in the document: its file name is shown.
+    assert_eq!(d.shown_title(), None);
+}
+
+#[test]
+fn a_map_of_millions_of_lines_is_drawn_to_its_end() {
+    let mut s = String::from("0 0 m\n");
+    for _ in 0..4_100_000 {
+        s.push_str("1 1 l\n");
+    }
+    s.push_str("S 1 0 0 rg 5 5 50 50 re f");
+    let mut d = doc(&[
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R >>",
+        &stream("", &s),
+    ]);
+    let page = d.render(0, RenderOptions::default()).expect("renders");
+    assert_eq!(page.list.commands.len(), 2);
+}

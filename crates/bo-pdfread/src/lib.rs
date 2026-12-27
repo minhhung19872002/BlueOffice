@@ -352,6 +352,8 @@ pub struct Page {
     /// Device pixels per point up to which `images` are good, when some were made smaller
     /// ([`RenderExtra::picture_scale`]): drawn larger, the page has to be rendered again.
     pub sharp_to: Option<f32>,
+    /// The page took too long to draw: something of it is missing.
+    pub cut: bool,
     /// Shown characters in content order.
     pub chars: Vec<TextChar>,
     /// Link areas.
@@ -1250,6 +1252,7 @@ impl PdfDocument {
             },
             images: out.images,
             sharp_to: out.sharp_to,
+            cut: out.cut,
             chars: out.chars,
             links,
             tags: out.tags,

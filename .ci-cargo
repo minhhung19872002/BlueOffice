@@ -1,5 +1,5 @@
 windows: test -p bo-pdfread -p bo-savefile --no-fail-fast
-windows: test -p bo-ui -p bo-sign --lib --no-fail-fast
+windows: test -p bo-ui -p bo-sign --lib --test ltv --no-fail-fast
 windows: test -p bo-native-win --no-fail-fast
 windows: clippy -p bo-pdfread -p bo-ui -p bo-native-win -p bo-savefile -p bo-sign --all-targets --keep-going -- -D warnings
 windows: build --release --config profile.release.lto=false --config profile.release.codegen-units=16 -p bo-native-win --bin bluereader-native --bin blueeditor-native

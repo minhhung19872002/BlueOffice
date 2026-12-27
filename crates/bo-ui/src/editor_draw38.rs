@@ -3,13 +3,12 @@
 //! and eyedropper; Save puts the picture at the top left of the page in view.
 use crate::editor_colors17::Colors17;
 use crate::editor_dlg8::FormWhat;
-use crate::editor_edit::EditTool;
 use crate::editor_form8::{
     button, check, circle, combo, label, radio, rlabel, spin, Ctl, Form, On, Val,
 };
 use crate::editor_more::blank_pdf_sized;
 use crate::editor_policies36::Dlg36;
-use crate::editor_window::EditorWindow;
+use crate::editor_window::{EditTool, EditorWindow};
 use crate::reader_view::{Fit, Layout, PdfStore};
 use crate::reader_window::{paint_view29, prepare_view29};
 use crate::{Input, Key, Painter, ReaderView};

@@ -23161,6 +23161,7 @@
     "undo": "Hoàn tác"
   },
   "pdfReview38": {
+    "cutPage": "Trang {{page}} quá phức tạp nên không hiện được trọn vẹn: có phần bị thiếu.",
     "sendTitle": "Gửi duyệt chung",
     "folder": "Thư mục chung:",
     "folderNote": "Mọi người duyệt cần quyền đọc và ghi trong thư mục này.",

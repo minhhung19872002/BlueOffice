@@ -208,6 +208,8 @@ pub struct ReaderView {
     required_tint: Option<bo_render::Rgba>,
     /// BlueEditor's selected text drawn into a page image (`editor_selhi9`).
     pub(crate) text_mark9: Option<(usize, Vec<[f32; 4]>)>,
+    /// A page just rendered that is not whole ([`bo_pdfread::Page::cut`]).
+    pub(crate) cut38: Option<usize>,
     /// Scroll position of the last `prepare` and the direction scrolled (up: true), for the
     /// page drawn ahead.
     prepared_y: f32,
@@ -296,6 +298,7 @@ impl ReaderView {
             hide_comments: false,
             thin_lines: false,
             text_mark9: None,
+            cut38: None,
             prepared_y: 0.0,
             scrolled_up: false,
             reverse: false,
@@ -1031,6 +1034,7 @@ impl ReaderView {
                 return false;
             }
         };
+        self.cut38 = page.cut.then_some(i).or(self.cut38);
         let list = self.with_text_mark9(i, page.list);
         let list = rotate_list(list, self.rotation);
         let list = self.recolour(list);

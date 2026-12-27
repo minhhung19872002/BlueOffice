@@ -1174,6 +1174,11 @@ impl ReaderWindow {
         // The reference shows bookmarks when the document asks (/PageMode /UseOutlines).
         let panel = (!outline.is_empty() && doc.page_mode().as_deref() == Some("UseOutlines"))
             .then_some(Panel::Bookmarks);
+        let panel = panel.or_else(|| match doc.page_mode().as_deref() {
+            Some("UseThumbs") => Some(Panel::Pages),
+            Some("UseOC") if doc.layer_count() > 0 => Some(Panel::Layers),
+            _ => None,
+        });
         // ... and attachments when the document has embedded files (round 8, measured).
         let panel = panel.or_else(|| self.first_panel8(&doc));
         let mut expanded = HashSet::new();
@@ -3357,6 +3362,10 @@ impl ReaderWindow {
         let mut more = animating;
         if !self.show_start {
             more |= t.view.prepare(&mut keyed, 24);
+            if let Some(i) = t.view.cut38.take() {
+                let page = (i + 1).to_string();
+                self.status = self.strings.fmt("pdfReview38.cutPage", &[("page", &page)]);
+            }
         }
         for i in self.idle_tabs25() {
             let t = &mut self.tabs[i];
@@ -4464,6 +4473,8 @@ impl ReaderWindow {
                 let i = v.current_page();
                 page_label(v.doc(), i, n)
             });
+        // A long label ends before the arrow.
+        p.push_clip(b[0], b[1], b[2] - self.px(16.0), b[3]);
         p.text(
             &label,
             b[0] + self.px(4.0),
@@ -4471,6 +4482,7 @@ impl ReaderWindow {
             st,
             self.look.label_ink,
         );
+        p.pop_clip();
         tri(
             p,
             b[0] + b[2] - self.px(10.4),

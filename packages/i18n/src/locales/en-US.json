@@ -23161,6 +23161,7 @@
     "undo": "Undo"
   },
   "pdfReview38": {
+    "cutPage": "Page {{page}} is too complex to be shown whole: something of it is missing.",
     "sendTitle": "Send for Shared Review",
     "folder": "Shared folder:",
     "folderNote": "Every reviewer needs to read and write in this folder.",

@@ -8,6 +8,8 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 const PREFIX: &str = "BluePdf-";
+/// The document on its way to the printer.
+pub const PRINTED: &str = "print.pdf";
 /// Held open while the folder is in use.
 const LOCK: &str = "~in-use";
 /// A folder without that file is being made just now, unless it is this old.
@@ -51,6 +53,18 @@ impl Folder {
         p.set_readonly(true);
         fs::set_permissions(&path, p)?;
         Ok(path)
+    }
+
+    /// Remove the copies called something else than `keep` that no program has open.
+    fn drop_copies(&self, keep: &str) {
+        let Ok(list) = fs::read_dir(&self.dir) else {
+            return;
+        };
+        for e in list.flatten() {
+            if e.file_type().is_ok_and(|t| t.is_dir()) && !e.path().join(keep).exists() {
+                clean_folder(&e.path());
+            }
+        }
     }
 
     fn close(self) {
@@ -138,6 +152,17 @@ pub fn clean() {
     std::thread::spawn(|| clean_left(&std::env::temp_dir()));
 }
 
+/// A document was saved: the copies of its attachments go, as one that was deleted from it must
+/// not stay behind here. A file another program has open goes when the window closes; so does
+/// the one for the printer, which may not have been read yet.
+pub fn saved() {
+    if let Ok(own) = OWN.lock() {
+        if let Some(f) = own.as_ref() {
+            f.drop_copies(PRINTED);
+        }
+    }
+}
+
 /// The window has closed.
 pub fn close() {
     if let Some(f) = OWN.lock().ok().and_then(|mut o| o.take()) {
@@ -163,6 +188,11 @@ mod tests {
         fs::write(base.join("BluePdf-notes"), b"x").expect("other");
         clean_left(&base);
         assert!(a.exists());
+        // After Save the copies go, but not the one being printed.
+        let c = f.put(PRINTED, b"page").expect("written");
+        f.drop_copies(PRINTED);
+        assert!(!a.exists() && !b.exists() && c.exists() && f.dir.join(LOCK).exists());
+        let a = f.put("a.txt", b"one").expect("written");
         // After a crash the lock is free.
         drop(f.lock);
         clean_left(&base);

@@ -73,6 +73,24 @@ impl<'a> ModelCells<'a> {
         Some((a.sheet, CellRange::new(at(a.r1, a.c1), at(a.r2, a.c2))))
     }
 
+    /// The cells `expr` written in (`row`, `col`) stands for, in the order they are named.
+    pub fn areas_of(
+        &self,
+        sheet: usize,
+        expr: &Expr,
+        row: u32,
+        col: u32,
+    ) -> Option<Vec<(usize, CellRange)>> {
+        let at = bo_model::sheet::CellRef::new;
+        let areas = bo_formula::evaluate_areas(expr, self, sheet, row, col, &self.config)?;
+        Some(
+            areas
+                .iter()
+                .map(|a| (a.sheet, CellRange::new(at(a.r1, a.c1), at(a.r2, a.c2))))
+                .collect(),
+        )
+    }
+
     /// [`ModelCells::eval_at`] for a parsed expression.
     pub fn eval_expr(
         &self,
@@ -147,6 +165,22 @@ impl CellProvider for ModelCells<'_> {
                 .find(|d| d.local_sheet.is_none() && bo_formula::same_name(&d.name, name))
         };
         parse(&scoped.or_else(global)?.formula).ok()
+    }
+
+    fn table(&self, name: &str) -> Option<bo_formula::TableInfo> {
+        self.wb.sheets.iter().enumerate().find_map(|(i, ws)| {
+            let t = ws
+                .tables
+                .iter()
+                .find(|t| bo_formula::same_name(&t.display_name, name))?;
+            Some(crate::table::table_info(t, i))
+        })
+    }
+
+    fn table_at(&self, sheet: usize, row: u32, col: u32) -> Option<bo_formula::TableInfo> {
+        let ws = self.wb.sheets.get(sheet)?;
+        let i = crate::table::table_at(ws, row, col)?;
+        Some(crate::table::table_info(&ws.tables[i], sheet))
     }
 
     fn used_extent(&self, sheet: usize) -> (u32, u32) {

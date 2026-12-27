@@ -34,6 +34,8 @@ pub(crate) mod collab;
 mod comments;
 mod compare_cmd;
 mod datatools_cmd;
+#[cfg(test)]
+mod deferred_tests;
 mod drawing_insert;
 mod flash_cmd;
 mod forecast_cmd;
@@ -67,6 +69,7 @@ pub mod query_cmd;
 mod quick_cmd;
 #[cfg(test)]
 mod rtl_tests;
+mod saved_results;
 mod scenario_cmd;
 mod security_cmd;
 mod shape_arrange;
@@ -791,6 +794,20 @@ fn parse_number(s: &str, locale: &Locale) -> Option<f64> {
 /// CSV.
 const MAX_CSV_CELLS: u64 = 64_000_000;
 
+/// CSV text as the region writes it: its list separator between the fields, its decimal sign.
+fn csv_options(locale: &Locale) -> bo_xlsx::CsvOptions {
+    let base = if locale.decimal == ',' {
+        bo_xlsx::CsvOptions::vi_vn()
+    } else {
+        bo_xlsx::CsvOptions::default()
+    };
+    bo_xlsx::CsvOptions {
+        delimiter: locale.list,
+        decimal: locale.decimal,
+        ..base
+    }
+}
+
 /// A workbook read from file bytes of any spreadsheet format BlueSheet opens (.csv, .xls,
 /// .xlsb, .ods, .xlsx/.xlsm, .slk, .dif, .prn, .dbf); `name` gives the extension where
 /// the bytes do not.
@@ -811,11 +828,7 @@ fn read_workbook_and_losses(
         legacy::from_legacy(wb)
     };
     let wb = if lower.ends_with(".csv") {
-        let opts = if locale.decimal == ',' {
-            bo_xlsx::CsvOptions::vi_vn()
-        } else {
-            bo_xlsx::CsvOptions::default()
-        };
+        let opts = csv_options(locale);
         let ws = bo_xlsx::read_csv(bytes, &opts).map_err(|e| EngineError::Sheet(e.to_string()))?;
         let mut wb = Workbook::new();
         wb.sheets = vec![ws];
@@ -2518,7 +2531,7 @@ fn chart_caches(wb: &mut Workbook, all: bool) {
                         continue;
                     }
                     let (name, cats, vals) =
-                        bo_sheet::chart::series_data(wb, si, s, &Locale::default());
+                        bo_sheet::chart::series_data(wb, si, s, &Locale::of_interface());
                     let s = &mut wb.sheets[si].charts[ci].plots[pi].series[k];
                     s.name = name;
                     s.categories = cats;
@@ -4348,6 +4361,16 @@ impl SheetEngine {
         }
     }
 
+    /// Numbers and dates of the region ([`crate::set_region`]) in this engine too; whether the
+    /// host has set one.
+    pub fn follow_region(&mut self) -> bool {
+        let Some(region) = bo_sheet::numfmt::region_locale() else {
+            return false;
+        };
+        self.locale = region.with_names_of(&self.locale);
+        true
+    }
+
     /// Language of the interface: the names of new tables and of their columns without a
     /// header follow it, the numbers keep [`Self::set_locale`].
     pub fn set_ui_language(&mut self, tag: &str) {
@@ -4366,33 +4389,7 @@ impl SheetEngine {
     /// dates follow them, as a desktop spreadsheet shows dates by the system's region
     /// settings. Native hosts pass the system's values; the web keeps the locale's own.
     pub fn set_region_dates(&mut self, short_date: Option<&str>, long_time: Option<&str>) {
-        // The locale keeps static patterns: each distinct region pattern is interned once
-        // for the life of the process.
-        fn intern(code: String) -> &'static str {
-            use std::sync::{Mutex, OnceLock};
-            static SEEN: OnceLock<Mutex<Vec<&'static str>>> = OnceLock::new();
-            let seen = SEEN.get_or_init(|| Mutex::new(Vec::new()));
-            let Ok(mut list) = seen.lock() else {
-                return "m/d/yyyy";
-            };
-            if let Some(s) = list.iter().find(|s| **s == code) {
-                return s;
-            }
-            let s: &'static str = Box::leak(code.into_boxed_str());
-            list.push(s);
-            s
-        }
-        let code = |p: Option<&str>| {
-            p.map(bo_sheet::numfmt::format_code_from_windows)
-                .filter(|c| !c.is_empty())
-                .map(intern)
-        };
-        if let Some(d) = code(short_date) {
-            self.locale.short_date = d;
-        }
-        if let Some(t) = code(long_time) {
-            self.locale.long_time = t;
-        }
+        self.locale = self.locale.with_dates(short_date, None, long_time);
     }
 
     /// Opens `.xlsx` / `.xlsm` / `.xlsb` / `.xls` / `.ods` / `.csv` bytes
@@ -4418,7 +4415,7 @@ impl SheetEngine {
         // Flat OPC (CORE-FMT-003) opens as the package it describes.
         let flat = crate::web_formats::flat_package(bytes)?;
         let bytes = flat.as_deref().unwrap_or(bytes);
-        let info = self.open_plain(bytes, name)?;
+        self.open_plain(bytes, name)?;
         self.macros = bo_binary::has_macros(bytes);
         self.vba = crate::vba_view::of_open_file(self.macros, bytes);
         self.file_variant = crate::variant::detect(bytes).or(self.file_variant);
@@ -4442,7 +4439,7 @@ impl SheetEngine {
         } else {
             None
         };
-        self.info().or(Ok(info))
+        self.info()
     }
 
     /// Package variant of the next `.xlsx` saves by file extension (`xlsx`, `xlsm`,
@@ -4465,12 +4462,12 @@ impl SheetEngine {
         self.save_password = password.filter(|p| !p.is_empty()).map(str::to_owned);
     }
 
-    fn open_plain(&mut self, bytes: &[u8], name: &str) -> Result<WorkbookInfo> {
+    fn open_plain(&mut self, bytes: &[u8], name: &str) -> Result<()> {
         let (wb, lost) = read_workbook_and_losses(bytes, name, &self.locale)?;
-        self.load_opened(wb, name)?;
+        self.load_opened(wb, name);
         self.lost = lost;
         self.convert_legacy_text()?;
-        self.info()
+        Ok(())
     }
 
     /// Converts cells shown in legacy Vietnamese fonts (TCVN3 `.Vn*`, `VNI-*`)
@@ -4478,12 +4475,12 @@ impl SheetEngine {
     /// ([`bo_encoding::convert_workbook`]); one undo step. Returns the number
     /// of cells converted (also reported as `legacyConverted`).
     pub fn convert_legacy_text(&mut self) -> Result<usize> {
-        let wb = self.wb.as_deref_mut().ok_or(EngineError::NoDocument)?;
-        if !bo_encoding::workbook_has_legacy_fonts(wb) {
+        if !bo_encoding::workbook_has_legacy_fonts(self.wb()?) {
             // Nothing to convert: no undo snapshot (a full copy of the workbook).
             self.legacy_converted = 0;
             return Ok(0);
         }
+        let wb = self.wb.as_deref_mut().ok_or(EngineError::NoDocument)?;
         let before = Box::new(wb.clone());
         let n = bo_encoding::convert_workbook(wb);
         self.legacy_converted = n;
@@ -4498,18 +4495,49 @@ impl SheetEngine {
     /// [`SheetEngine::load`] for a workbook read from a file: saved formula
     /// results are kept unless the file asks for a full calculation on load
     /// (ECMA-376 Part 1, §18.2.2 `calcPr/@fullCalcOnLoad`).
-    fn load_opened(&mut self, mut wb: Workbook, name: &str) -> Result<WorkbookInfo> {
-        if self.recalc_on_open || full_calc_on_load(&wb) {
-            return self.load(wb, name);
+    fn load_opened(&mut self, mut wb: Workbook, name: &str) {
+        let stand = saved_results::stand(&wb);
+        if (self.recalc_on_open && !stand) || full_calc_on_load(&wb) {
+            self.live.rebuild(&mut wb);
+            self.install(wb, name);
+            return;
         }
-        self.live.rebuild_from_file(&mut wb);
-        self.install(wb, name)
+        let calc = self.live.open_from_file(&mut wb);
+        if stand {
+            self.live.trust_saved_results();
+        }
+        self.install(wb, name);
+        if let Some(slot) = self.wb.as_mut() {
+            slot.defer(calc);
+        }
     }
 
-    /// Calculate every formula of files opened from now on, whatever their saved results
-    /// (a desktop spreadsheet recalculates a file saved by another application when it
-    /// opens it). Off by default: saved results are kept unless the file asks for a full
-    /// calculation (§18.2.2 `calcPr/@fullCalcOnLoad`).
+    /// Whether the formula engine of the open workbook waits for the first change or for
+    /// idle time.
+    #[must_use]
+    pub fn calculation_waits(&self) -> bool {
+        self.wb.as_ref().is_some_and(wb_slot::WbSlot::is_deferred)
+    }
+
+    /// Builds the formula engine a file was opened without on a thread, so that the first
+    /// change does not have to. For a window to call once the file is on the screen.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn prepare_calculation(&mut self) {
+        if let Some(wb) = self.wb.as_mut() {
+            wb.build_in_background();
+        }
+    }
+
+    /// [`SheetEngine::prepare_calculation`] without a thread: builds about `cells` cells;
+    /// whether there is more to do.
+    pub fn prepare_calculation_slice(&mut self, cells: usize) -> bool {
+        (self.wb.as_mut()).is_some_and(|wb| wb.build_slice(cells))
+    }
+
+    /// Calculate every formula of files opened from now on whose saved results do not stand
+    /// (`sheet/saved_results.rs`: files of other applications and of older engines), as every
+    /// BlueSheet application does. Off by default, for conversions: results are kept unless
+    /// the file asks for a full calculation (§18.2.2 `calcPr/@fullCalcOnLoad`).
     pub fn set_recalc_on_open(&mut self, on: bool) {
         self.recalc_on_open = on;
     }
@@ -4536,11 +4564,12 @@ impl SheetEngine {
     /// Opens a workbook model as the current document (clears undo, clipboard and collaboration).
     pub fn load(&mut self, mut wb: Workbook, name: &str) -> Result<WorkbookInfo> {
         self.live.rebuild(&mut wb);
-        self.install(wb, name)
+        self.install(wb, name);
+        self.info()
     }
 
     /// Makes `wb` (already calculated) the open workbook.
-    fn install(&mut self, mut wb: Workbook, name: &str) -> Result<WorkbookInfo> {
+    fn install(&mut self, mut wb: Workbook, name: &str) {
         self.save_password = None;
         self.scrub = crate::inspect::package::Scrub::default();
         self.props = crate::props::PropsState::default();
@@ -4576,7 +4605,6 @@ impl SheetEngine {
         self.legacy_converted = 0;
         self.sec = crate::security::FileSecurity::default();
         self.open_ranges.clear();
-        self.info()
     }
 
     /// The open workbook, if any.
@@ -5799,7 +5827,30 @@ impl SheetEngine {
 
     fn save_shown(&mut self, format: &str, sheet: usize) -> Result<Vec<u8>> {
         let locale = self.locale;
-        if matches!(format, "xlsx" | "xml") {
+        // Without anything to bring up to date the workbook is only read, so that saving a
+        // file just opened does not wait for its formula engine.
+        let stale = matches!(format, "xlsx" | "xml")
+            && self.wb.as_deref().is_some_and(|wb| {
+                self.live.needs_calculation()
+                    || theme_file::has_own_drawings(wb)
+                    || query_cmd::has_ecma_parts(wb)
+                    || wb.sheets.iter().any(|s| {
+                        !s.form_controls.is_empty()
+                            || s.charts.iter().any(|c| c.dirty || c.part.is_empty())
+                            // Linked pictures that are new or changed (`store_linked_pictures`).
+                            || s.shape_groups.iter().any(|g| !g.in_file)
+                    })
+            });
+        if stale {
+            // Manual calculation with calcPr/@calcOnSave (§18.2.2): calculate first, so that the
+            // stored pictures and chart values below are those of the saved cells.
+            if let Some(wb) = self.wb.as_deref_mut() {
+                let calc = bo_sheet::calcopts::CalcSettings::read(wb);
+                if calc.calc_on_save && self.live.needs_calculation() {
+                    self.live.calculate(wb, None);
+                    self.invalidate(None);
+                }
+            }
             self.store_linked_pictures();
             if let Some(wb) = self.wb.as_deref_mut() {
                 if wb
@@ -5817,19 +5868,14 @@ impl SheetEngine {
                 bo_sheet::formctl::sync_from_links(wb);
                 // Connections and query tables of the Get & Transform queries (§18.12–13).
                 query_cmd::sync_ecma_parts(wb);
-                // Manual calculation with calcPr/@calcOnSave (§18.2.2): calculate first.
-                let calc = bo_sheet::calcopts::CalcSettings::read(wb);
-                if calc.calc_on_save && self.live.needs_calculation() {
-                    self.live.calculate(wb, None);
-                    self.invalidate(None);
-                }
             }
         }
         let wb = self.wb()?;
         match format {
             "xlsx" | "xml" => {
-                let bytes =
-                    bo_xlsx::write_xlsx(wb).map_err(|e| EngineError::Sheet(e.to_string()))?;
+                let app = saved_results::app_to_save(wb, &self.live);
+                let bytes = bo_xlsx::write_xlsx_with_app(wb, app)
+                    .map_err(|e| EngineError::Sheet(e.to_string()))?;
                 let target = self.save_variant.or(self.file_variant);
                 let bytes = match (&self.legacy_vba, target) {
                     // A project from a legacy file: added to a macro-enabled target.
@@ -5863,11 +5909,7 @@ impl SheetEngine {
                 }
             }
             "csv" => {
-                let opts = if self.locale.decimal == ',' {
-                    bo_xlsx::CsvOptions::vi_vn()
-                } else {
-                    bo_xlsx::CsvOptions::default()
-                };
+                let opts = csv_options(&self.locale);
                 let ws = self.sheet(sheet)?;
                 // Every row is written out to the last used column: a few cells far
                 // apart would make a file of gigabytes.

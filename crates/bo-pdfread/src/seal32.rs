@@ -32,7 +32,9 @@ impl PdfDocument {
         self.swap_step(step);
         self.edit.structural = structural;
         // A locked document has no changes of its own.
-        self.changed.clear();
+        if self.edit.edits == 0 {
+            self.changed.clear();
+        }
         self.edit.refused = true;
     }
 

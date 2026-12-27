@@ -254,6 +254,15 @@ pub struct SolverConstraint {
     pub rhs: Option<String>,
 }
 
+/// The person's own number separators, one character each.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct OwnSeparators {
+    /// Decimal separator.
+    pub decimal: String,
+    /// Thousands separator.
+    pub thousands: String,
+}
+
 /// A sheet editing command.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "cmd", rename_all = "camelCase", rename_all_fields = "camelCase")]
@@ -295,10 +304,15 @@ pub enum SheetCommand {
     SetUiLanguage {
         /// Language tag.
         language: String,
-        /// The separators and date patterns follow the language too (hosts that do not
-        /// pass the regional settings of the system).
+        /// The separators and date patterns are those of the region ([`crate::set_region`]), or
+        /// follow the language where a host sets no region. The answer names the decimal
+        /// separator.
         #[serde(default)]
         numbers: bool,
+        /// The person's own separators instead of the region's (File › Options › Advanced); only
+        /// with `numbers`.
+        #[serde(default)]
+        separators: Option<OwnSeparators>,
     },
     /// Choices of the next PDF exports (CORE-FMT-002): PDF/A part (`"1b"`,
     /// `"2b"`, `"3b"`), tagged PDF and bookmarks. Returns the choices.
@@ -887,6 +901,10 @@ pub enum SheetCommand {
         /// direct links (precedents, dependents).
         #[serde(default)]
         same: bool,
+        /// Precedents and dependents: of the sheet the first link leads to, instead of this one
+        /// when it has any.
+        #[serde(default)]
+        first: bool,
     },
     /// Every cell a search finds, with what it shows and holds (read only).
     FindCells {
@@ -1585,6 +1603,15 @@ pub enum SheetCommand {
         /// Only this cell (Replace), else every match (Replace All).
         #[serde(default)]
         at: Option<At>,
+    },
+    /// What a text of the name box or of Go To stands for, typed with the active cell (`row`,
+    /// `col`): `{ sheet, ranges }`, else `{ not }`: `known` (a name to give), `valid`,
+    /// `hidden` (its sheet) or `cells` (a name of something else).
+    GoTo {
+        sheet: usize,
+        text: String,
+        row: u32,
+        col: u32,
     },
     /// Defined names (Go To list).
     Names,
@@ -2990,6 +3017,11 @@ fn picks<'a>(shapes: &'a [usize], charts: &'a [usize]) -> Picks<'a> {
     Picks { shapes, charts }
 }
 
+/// Where a name leads, for the `names` list.
+fn name_at((sheet, range): (usize, CellRange)) -> Value {
+    json!({ "sheet": sheet, "range": Rng::of(range) })
+}
+
 fn bad(msg: impl Into<String>) -> EngineError {
     EngineError::Sheet(msg.into())
 }
@@ -3785,12 +3817,25 @@ impl SheetEngine {
         self.guard(&cmd)?;
         match cmd {
             C::Preview { edit } => self.preview_edit(edit.map(|c| *c)),
-            C::SetUiLanguage { language, numbers } => {
-                if numbers {
+            C::SetUiLanguage {
+                language,
+                numbers,
+                separators,
+            } => {
+                if numbers && !self.follow_region() {
                     self.set_locale(&language);
                 }
                 self.set_ui_language(&language);
-                Ok(json!({ "ok": true }))
+                let system = self.locale;
+                if let Some(own) = separators.filter(|_| numbers) {
+                    self.locale =
+                        system.with_separators(Some(&own.decimal), Some(&own.thousands), None);
+                }
+                Ok(json!({
+                    "ok": true,
+                    "decimal": self.locale.decimal,
+                    "system": { "decimal": system.decimal, "thousands": system.thousands },
+                }))
             }
             C::SetPdfExport {
                 pdfa,
@@ -5522,7 +5567,11 @@ impl SheetEngine {
                 kind,
                 values,
                 same,
-            } => self.special_cells(sheet, &ranges, CellRef::new(row, col), kind, values, same),
+                first,
+            } => {
+                let at = CellRef::new(row, col);
+                self.special_cells(sheet, &ranges, at, kind, values, (same, first))
+            }
             C::FindCells { spec } => self.find_cells(&spec),
             C::ReplaceCells {
                 spec,
@@ -6198,11 +6247,24 @@ impl SheetEngine {
                     wb.defined_names
                         .iter()
                         .filter(|d| !d.hidden && !d.name.starts_with("_xlnm."))
-                        .map(|d| json!({ "name": d.name, "ref": d.formula }))
-                        .chain(wb.sheets.iter().flat_map(|ws| {
-                            ws.tables.iter().map(|t| {
+                        .map(|d| {
+                            // The cells the Name Box shows it for: a fixed range, and a name
+                            // of one sheet only there.
+                            let at = d
+                                .formula
+                                .contains('$')
+                                .then(|| bo_sheet::cells::resolve_ref(wb, 0, &d.formula))
+                                .flatten()
+                                .filter(|(si, _)| {
+                                    d.local_sheet.is_none_or(|l| usize::try_from(l) == Ok(*si))
+                                });
+                            json!({ "name": d.name, "ref": d.formula, "at": at.map(name_at) })
+                        })
+                        .chain(wb.sheets.iter().enumerate().flat_map(|(si, ws)| {
+                            ws.tables.iter().map(move |t| {
                                 json!({
                                     "name": t.display_name,
+                                    "at": name_at((si, bo_sheet::cells::table_body(t))),
                                     "ref": bo_sheet::cells::abs_ref(
                                         &ws.name,
                                         bo_sheet::cells::table_body(t),
@@ -6212,6 +6274,28 @@ impl SheetEngine {
                         }))
                         .collect(),
                 ))
+            }
+            C::GoTo {
+                sheet,
+                text,
+                row,
+                col,
+            } => {
+                use bo_sheet::go::{target, Target};
+                let wb = self.wb()?;
+                let at = CellRef::new(row, col);
+                Ok(match target(wb, sheet, &text, at, self.live.now()) {
+                    Target::Cells(s, ranges) => json!({
+                        "sheet": s,
+                        "ranges": ranges.into_iter().map(Rng::of).collect::<Vec<_>>(),
+                    }),
+                    Target::Hidden => json!({ "not": "hidden" }),
+                    Target::NotCells => json!({ "not": "cells" }),
+                    Target::Unknown if super::names_cmd::valid_name(text.trim()) => {
+                        json!({ "not": "known" })
+                    }
+                    Target::Unknown => json!({ "not": "valid" }),
+                })
             }
             C::Resolve { sheet, text } => {
                 let wb = self.wb()?;

@@ -8,7 +8,7 @@
 //! Special characters follow the publicly documented find syntax of word processors:
 //! `^p` paragraph mark, `^t` tab, `^l` manual line break, `^m` page break, `^n` column
 //! break, `^s` non-breaking space, `^~` non-breaking hyphen, `^-` optional hyphen,
-//! `^+` em dash, `^=` en dash, `^g` inline object, `^w` white space, `^#` any digit,
+//! `^+` em dash, `^=` en dash, `^g` inline object, `^f` footnote mark, `^e` endnote mark, `^d` field, `^w` white space, `^#` any digit,
 //! `^$` any letter, `^?` any character, `^^` a caret, `^nnn` character code (decimal).
 
 use crate::{EditError, Result};
@@ -17,6 +17,12 @@ use crate::{EditError, Result};
 const PARA: char = '\n';
 /// Any character but a paragraph mark.
 const ANY: &str = "[^\\n]";
+
+/// Stand-ins for the object character U+FFFC (as long in UTF-8) while a query names the kind of
+/// object: private-use characters, never part of a document's text.
+pub(super) const FOOTNOTE: char = '\u{F8F1}';
+pub(super) const ENDNOTE: char = '\u{F8F2}';
+pub(super) const FIELD: char = '\u{F8F3}';
 
 fn err(msg: impl Into<String>) -> EditError {
     EditError::Regex(msg.into())
@@ -81,7 +87,11 @@ fn special_regex(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) -> Result
     }
     Ok(match c {
         'n' => "\\x0B".into(),
-        'g' => "\u{FFFC}".into(),
+        // In a query with one of these, the objects of the text stand under their own characters.
+        'f' => FOOTNOTE.into(),
+        'e' => ENDNOTE.into(),
+        'd' => FIELD.into(),
+        'g' => format!("[\u{FFFC}{FOOTNOTE}{ENDNOTE}{FIELD}]"),
         'w' => "[ \\t\u{00A0}]+".into(),
         '#' => "[0-9]".into(),
         '$' => "\\p{L}".into(),

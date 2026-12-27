@@ -126,6 +126,9 @@ pub(crate) fn incremental(
     ids.retain(|id| doc.objects.contains_key(id));
     for id in &ids {
         let o = doc.get_object(*id).map_err(|e| e.to_string())?;
+        if crate::store::unread_data(o) {
+            return Err("a stream of the document was not read".into());
+        }
         offsets.push((*id, out.len() - head));
         out.extend_from_slice(format!("{} {} obj\n", id.0, id.1).as_bytes());
         if let Some(state) = state {

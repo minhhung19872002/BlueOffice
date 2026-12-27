@@ -292,7 +292,7 @@ impl ReaderWindow {
         if self.dialog_open25() {
             return true;
         }
-        if !self.placing25() || self.menu.is_some() || !self.showing_doc() || self.behind24() {
+        if !self.placing25() || self.over34() || !self.showing_doc() || self.behind24() {
             return false;
         }
         match *input {
@@ -305,8 +305,7 @@ impl ReaderWindow {
 
     /// The active document has a signature (it can no longer be certified).
     fn signed25(&self) -> bool {
-        self.view()
-            .is_some_and(|v| v.doc().bytes().windows(10).any(|w| w == b"/ByteRange"))
+        self.view().is_some_and(|v| v.doc().has_signature())
     }
 
     /// Rows of the Sign & Certify menu that cannot be used now.
@@ -324,11 +323,11 @@ impl ReaderWindow {
     fn row_key25(&self) -> Option<RowKey> {
         let t = self.tabs.get(self.active)?;
         let doc = t.view.doc();
-        let b = doc.bytes();
+        let (file, len) = doc.bytes_key();
         Some((
             t.key_base,
-            b.as_ptr() as usize,
-            b.len(),
+            file,
+            len,
             self.ids25
                 .generation
                 .wrapping_mul(65_537)
@@ -1381,6 +1380,7 @@ impl ReaderWindow {
         }
         let mut rows = self
             .view()
+            .filter(|v| v.doc().has_signature())
             .map_or_else(Vec::new, |v| self.check25(v.doc().bytes()));
         if self.sealed32() {
             if let Some(last) = rows.last_mut() {

@@ -4,7 +4,15 @@
 //
 //   MSEDGEDRIVER=<msedgedriver.exe> BLUEDOC_EXE=<webdriver build> node --test tests/e2e-desktop/closing.test.mjs
 import { spawn, spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+} from 'node:fs';
 import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -94,6 +102,20 @@ const alive = (pid) => {
 const closeFromOutside = (pid) =>
   assert.equal(powershell(`(Get-Process -Id ${pid}).CloseMainWindow()`), 'True');
 
+const WM_QUERYENDSESSION = 0x11;
+const WM_ENDSESSION = 0x16;
+/** What Windows sends at a sign-out, to the window of this test only: the session goes on. */
+const sessionMessage = (pid, message) =>
+  Number(
+    powershell(`$t = Add-Type -PassThru -Name W -Namespace T -MemberDefinition '
+        [DllImport("user32.dll")] public static extern System.IntPtr SendMessageTimeout(
+          System.IntPtr h, uint m, System.IntPtr w, System.IntPtr l, uint f, uint ms, out System.IntPtr r);'
+      $h = (Get-Process -Id ${pid}).MainWindowHandle
+      $r = [System.IntPtr]::new(-1)
+      if ($h -ne 0) { [void]$t::SendMessageTimeout($h, ${message}, 0, 0, 0, 10000, [ref]$r) }
+      $r.ToInt64()`),
+  );
+
 /** Ports nobody listens on; all are held until the last is known, so they differ. */
 async function freePorts(count) {
   const servers = [];
@@ -124,7 +146,12 @@ async function startDriver() {
   if (process.env.MSEDGEDRIVER) args.push('--native-driver', process.env.MSEDGEDRIVER);
   const child = spawn('tauri-driver', args, {
     stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, BLUEOFFICE_E2E_CACHE_DIR: join(dir, 'cache') },
+    env: {
+      ...process.env,
+      BLUEOFFICE_E2E_CACHE_DIR: join(dir, 'cache'),
+      // The list of the installed fonts is kept in the user's folder.
+      BLUEOFFICE_SYSTEM_FONTS: '0',
+    },
   });
   driver = child;
   let log = '';
@@ -323,5 +350,116 @@ describe('closing a desktop window', { skip }, () => {
     await waitFor(() => !alive(pid), 'the window to close', 20_000);
     const text = part(file, 'xl/sharedStrings.xml') + part(file, 'xl/worksheets/sheet1.xml');
     assert.ok(text.includes('chưa bấm Enter'));
+  });
+
+  it('asks the other windows before the app restarts into an update', async () => {
+    const { pid, file } = await open(DOC);
+    const before = readFileSync(file);
+    const first = await wd('GET', s('/window'));
+    const query = `app=doc&path=${encodeURIComponent(file)}`;
+    await exec(
+      `window.__TAURI_INTERNALS__.invoke("open_window", { query: ${JSON.stringify(query)} })`,
+    );
+    const other = await waitFor(
+      async () => (await wd('GET', s('/window/handles'))).find((w) => w !== first),
+      'the second window',
+    );
+    const show = (handle) => wd('POST', s('/window'), { handle });
+    const restart = async () => {
+      await show(first);
+      await exec(`window.mayRestart = undefined;
+        void window.__TAURI_INTERNALS__.invoke("automation_all_may_leave")
+          .then((r) => { window.mayRestart = r; });`);
+      await show(other);
+      await waitFor(asks, 'the question in the other window');
+    };
+    const answer = async () => {
+      await show(first);
+      await waitFor(
+        async () => (await exec('return window.mayRestart ?? null;')) !== null,
+        'the answer',
+      );
+      return exec('return [window.mayRestart, document.body.inert];');
+    };
+    await show(other);
+    await waitFor(async () => (await wd('GET', s('/title'))).includes(basename(file)), 'the title');
+    await typeInDocument('Chưa lưu ');
+
+    await restart();
+    await click('[data-testid="unsaved-cancel"]');
+    assert.deepEqual(await answer(), [false, false]);
+    assert.ok(alive(pid));
+    await restart();
+    await click('[data-testid="unsaved-discard"]');
+    assert.deepEqual(await answer(), [true, true]);
+    assert.ok(readFileSync(file).equals(before));
+  });
+
+  it('holds a sign-out back for unsaved changes only, keeps a copy and asks', async () => {
+    const { pid, file } = await open(DOC);
+    const cache = join(dir, 'cache');
+    assert.equal(sessionMessage(pid, WM_QUERYENDSESSION), 1);
+    // Cache files are named after their key in hex.
+    const copies = () =>
+      readdirSync(cache).filter((f) =>
+        Buffer.from(basename(f, '.bin'), 'hex').toString().endsWith('.docx'),
+      );
+    assert.deepEqual(copies(), []);
+    await typeInDocument('Chưa lưu ');
+    assert.equal(sessionMessage(pid, WM_QUERYENDSESSION), 0);
+    await waitFor(asks, 'the question');
+    const [copy] = copies();
+    assert.ok(part(join(cache, copy), 'word/document.xml').includes('Chưa lưu'));
+    // The user goes back to the window.
+    sessionMessage(pid, WM_ENDSESSION);
+    await click('[data-testid="unsaved-cancel"]');
+    await waitFor(async () => (await asks()) === '', 'the question to go');
+    assert.ok(alive(pid));
+    assert.equal(sessionMessage(pid, WM_QUERYENDSESSION), 0);
+    await waitFor(asks, 'the question again');
+    await click('[data-testid="unsaved-save"]').catch(() => {});
+    await waitFor(() => !alive(pid), 'the window to close', 20_000);
+    assert.ok(part(file, 'word/document.xml').includes('Chưa lưu'));
+  });
+
+  it('File › Close ends the window beside others, and leaves the last one on the Start screen', async () => {
+    const { pid, file } = await open(DOC);
+    const before = readFileSync(file);
+    const first = await wd('GET', s('/window'));
+    const query = `app=doc&path=${encodeURIComponent(file)}`;
+    await exec(
+      `window.__TAURI_INTERNALS__.invoke("open_window", { query: ${JSON.stringify(query)} })`,
+    );
+    const handles = () => wd('GET', s('/window/handles'));
+    const other = await waitFor(
+      async () => (await handles()).find((w) => w !== first),
+      'the second window',
+    );
+    const close = async () => {
+      await waitFor(
+        async () => (await wd('GET', s('/title'))).includes(basename(file)),
+        'the title',
+      );
+      await typeInDocument('Chưa lưu ');
+      await click('[data-testid="file-tab"]');
+      await click('[data-testid="backstage"] [data-command="file.close"]');
+      await waitFor(asks, 'the question');
+    };
+    await wd('POST', s('/window'), { handle: other });
+    await close();
+    await click('[data-testid="unsaved-discard"]');
+    await waitFor(async () => (await handles()).length === 1, 'the second window to go');
+    await wd('POST', s('/window'), { handle: first });
+    await close();
+    await click('[data-testid="unsaved-discard"]');
+    await waitFor(
+      () => exec('return !!document.querySelector(\'[data-testid="start-screen"]\');'),
+      'the Start screen',
+    );
+    assert.ok(alive(pid));
+    assert.ok(readFileSync(file).equals(before));
+    // Nothing is left to ask about.
+    closeFromOutside(pid);
+    await waitFor(() => !alive(pid), 'the window to close', 20_000);
   });
 });

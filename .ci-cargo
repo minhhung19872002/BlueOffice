@@ -1,2 +1,3 @@
-web: typecheck
-web: e2e sheet-gallery-paste.spec.ts sheet-typing-order.spec.ts sheet-find.spec.ts sheet-dialogs.spec.ts
+linux: test -p bo-formula -p bo-sheet -p bo-engine
+linux: clippy -p bo-formula -p bo-sheet -p bo-engine --all-targets -- -D warnings
+web: e2e specs/sheet-name-box.spec.ts specs/sheet-find.spec.ts specs/sheet-dialogs.spec.ts specs/sheet-shapes.spec.ts specs/office-behaviour-sheet-nav.spec.ts --no-deps --project=chromium

@@ -13,7 +13,7 @@ export { drawFormattingMarks, markSymbol, MARK_COLOR, type MarkCanvas } from './
 export {
   GlyphStore,
   ImageStore,
-  PX_PER_PT,
+  pxPerPt,
   renderPage,
   rgba,
   segsToSvg,

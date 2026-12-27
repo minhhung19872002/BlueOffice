@@ -6,14 +6,14 @@ import { AccountChip, UpdatesSection, type AccountSession } from '../src';
 
 afterEach(cleanup);
 
-function service(answers: UpdateStatus[], install = vi.fn(async () => {})): UpdateService {
+function service(answers: UpdateStatus[], install = vi.fn(async () => true)): UpdateService {
   const disabled: UpdateStatus = { state: 'disabled' };
   return { check: vi.fn(async (): Promise<UpdateStatus> => answers.shift() ?? disabled), install };
 }
 
 describe('Start screen → Updates', () => {
   it('checks, shows the new version and installs it', async () => {
-    const install = vi.fn(async () => {});
+    const install = vi.fn(async () => true);
     const s = service(
       [
         { state: 'upToDate', current: '0.1.0' },
@@ -36,6 +36,21 @@ describe('Start screen → Updates', () => {
     expect(screen.getByTestId('settings-update-status').textContent).toContain('0.2.0');
     fireEvent.click(screen.getByTestId('settings-update-install'));
     await waitFor(() => expect(install).toHaveBeenCalledOnce());
+  });
+
+  it('says that nothing was installed when a window with unsaved changes stays', async () => {
+    const s = service(
+      [{ state: 'available', current: '0.1.0', version: '0.3.0' }],
+      vi.fn(async () => false),
+    );
+    render(<UpdatesSection language="en-US" updates={s} />);
+    fireEvent.click(screen.getByTestId('settings-update-check'));
+    fireEvent.click(await screen.findByTestId('settings-update-install'));
+    await waitFor(() =>
+      expect(screen.getByTestId('settings-update-status').textContent).toBe(
+        'The update was not installed: a window with unsaved changes stayed open.',
+      ),
+    );
   });
 
   it('reports a failed install and an unconfigured build (English)', async () => {

@@ -439,6 +439,9 @@ export interface CellFormatState {
   underline: string;
   strike: boolean;
   fontColor: string;
+  /** The colours as a patch takes them: `RRGGBB@index,tint` for one of the theme. */
+  fontColorText?: string;
+  fillColorText?: string;
   fillColor: string;
   hAlign: string;
   vAlign: string;
@@ -572,6 +575,8 @@ export interface SpecialCells {
   ranges: SheetRange[];
   /** More separate ranges than a selection holds. */
   tooMany: boolean;
+  /** Precedents and dependents of another sheet. */
+  sheet?: number;
 }
 
 /** A search with everything the Find dialog offers. `query`: `*`, `?` and `~`. */
@@ -918,6 +923,8 @@ export interface PivotLabels {
   grandTotal?: string;
   /** Header of the one value column in the classic layout. */
   total?: string;
+  /** Grand total of one of several value fields; `{value}` is replaced by its name. */
+  totalOf?: string;
   values?: string;
   all?: string;
   multiple?: string;
@@ -1010,6 +1017,15 @@ export interface PivotInfo {
   /** Calculated items (`calculatedItems`). */
   calcItems: { field: number; name: string; formula: string }[];
 }
+
+/**
+ * Cells named by a text (`goTo`), or why it names none: `known` = a name nothing has yet,
+ * `valid` = neither cells nor a name, `hidden` = on a hidden sheet, `cells` = a name of
+ * something else.
+ */
+export type SheetTarget =
+  | { sheet: number; ranges: SheetRange[]; not?: undefined }
+  | { not: 'known' | 'valid' | 'hidden' | 'cells' };
 
 export interface CellAt {
   sheet: number;
@@ -1149,11 +1165,19 @@ export type SheetCommand =
     }
   /**
    * Language of the interface: names of new tables and of their unnamed columns, labels of
-   * reports; `numbers`: the separators and date patterns follow it too.
+   * reports; `numbers`: the separators and date patterns are those of the region, or follow the
+   * language where the host has none; `separators`: the person's own ones instead. Answer:
+   * `{ ok, decimal, system: { decimal, thousands } }`, the decimal separator in use and the
+   * region's separators.
    */
+  | {
+      cmd: 'setUiLanguage';
+      language: string;
+      numbers?: boolean;
+      separators?: { decimal: string; thousands: string };
+    }
   /** Draws the cells as after `edit` (their look), nothing is changed: `{ shown }`. */
   | { cmd: 'preview'; edit: SheetCommand | null }
-  | { cmd: 'setUiLanguage'; language: string; numbers?: boolean }
   /** TCVN3 / VNI text → Unicode (legacy Vietnamese fonts); one undo step. */
   | { cmd: 'convertLegacyText' }
   /** Threaded comments of a sheet ([MS-XLSX] threaded comments) → `SheetThreadInfo[]`. */
@@ -1323,6 +1347,8 @@ export type SheetCommand =
       values?: Partial<Record<ValueKind, boolean>>;
       /** Only the cells sharing the rule of the active cell; only direct links. */
       same?: boolean;
+      /** Precedents and dependents: on the sheet the first link leads to. */
+      first?: boolean;
     }
   /** Every cell a search finds → {@link FoundCells}. */
   | { cmd: 'findCells'; spec: FindSpec }
@@ -1620,6 +1646,8 @@ export type SheetCommand =
     }
   | { cmd: 'names' }
   | { cmd: 'resolve'; sheet: number; text: string }
+  /** What a text of the name box or of Go To stands for (`SheetTarget`). */
+  | { cmd: 'goTo'; sheet: number; text: string; row: number; col: number }
   | { cmd: 'copy'; sheet: number; range: SheetRange; cut?: boolean }
   | {
       cmd: 'paste';

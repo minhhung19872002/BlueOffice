@@ -22,6 +22,7 @@ use bo_layout::{Layer, LayoutDocument, Line, LineSource, Page, PageItem, PathCmd
 use bo_model::Underline;
 use bo_text::FontManager;
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 
 /// RGBA colour, 8 bits per channel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -178,9 +179,10 @@ pub enum Command {
         /// Separable or non-separable blend mode; `None` = Normal.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         blend: Option<BlendMode>,
-        /// Soft mask, in the coordinate space of this command.
+        /// Soft mask, in the coordinate space of this command; groups drawn through the same
+        /// one share it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        mask: Option<Box<SoftMask>>,
+        mask: Option<Arc<SoftMask>>,
         /// Knockout group (§11.4.6.2, `/K true`): each object inside replaces what earlier
         /// objects of the group painted instead of compositing over them.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]

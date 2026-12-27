@@ -51,7 +51,7 @@ pub(crate) fn drain_rows_keep_controls(t: &mut Table, r0: usize, r1: usize) {
 /// row-level ones of nested tables) a new id after `next`, drop data bindings (unless the section
 /// is `bound`: they tell which node the copy comes from, see `bo_model::custom_xml::sections`) and
 /// the source XML (copies are written from the model).
-fn renumber(blocks: &mut [Block], next: &mut i64, bound: bool) {
+pub(crate) fn renumber(blocks: &mut [Block], next: &mut i64, bound: bool) {
     for b in blocks {
         match b {
             Block::Paragraph(p) => {
@@ -88,6 +88,13 @@ fn renumber_row(row: &mut Row, next: &mut i64, bound: bool) {
         }
     }
     for c in &mut row.cells {
+        for cc in &mut c.props.controls {
+            *next += 1;
+            cc.id = Some(*next);
+            if !bound {
+                cc.data_binding = None;
+            }
+        }
         renumber(&mut c.blocks, next, bound);
     }
 }
@@ -102,6 +109,9 @@ pub(crate) fn max_row_control_id(blocks: &[Block]) -> i64 {
                     m = m.max(cc.id.unwrap_or(0));
                 }
                 for c in &row.cells {
+                    for cc in &c.props.controls {
+                        m = m.max(cc.id.unwrap_or(0));
+                    }
                     m = m.max(max_row_control_id(&c.blocks));
                 }
             }

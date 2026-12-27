@@ -448,6 +448,20 @@ impl ReaderWindow {
         self.px(v125 / 1.25)
     }
 
+    /// The file selected in the Attachments panel, by its place in the document's list.
+    pub(crate) fn attachment_picked35(&self) -> Option<usize> {
+        self.panels8.attach_selected
+    }
+
+    pub(crate) fn drop_attachment35(&mut self) {
+        self.panels8.attach_selected = None;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn attachment_row35(&self, i: usize) -> Option<[f32; 4]> {
+        self.panels8.rows.get(i).map(|r| r.0)
+    }
+
     /// Whether the round 8 panels draw `panel`.
     pub(crate) fn panel8(panel: Panel) -> bool {
         matches!(
@@ -457,6 +471,7 @@ impl ReaderWindow {
                 | Panel::Attachments
                 | Panel::Security
                 | Panel::Fields
+                | Panel::Refs
                 | Panel::Articles
         )
     }
@@ -558,7 +573,14 @@ impl ReaderWindow {
         }
     }
 
-    fn tool8(&mut self, p: &mut dyn Painter, id: &'static str, icon: &str, b: [f32; 4], on: bool) {
+    pub(super) fn tool8(
+        &mut self,
+        p: &mut dyn Painter,
+        id: &'static str,
+        icon: &str,
+        b: [f32; 4],
+        on: bool,
+    ) {
         if on && self.panels8.hover == Some(id) {
             p.path(&rounded(b[0], b[1], b[2], b[3], 2.0), Some(BAND), None);
         }
@@ -598,7 +620,7 @@ impl ReaderWindow {
     }
 
     /// The selected navigation icon as the reference draws it (125 %): a tab 56 px high from
-    /// x 15 in the panel's colour, framed left / top / bottom in 199, 204, 217 and open
+    /// x 6 in the panel's colour, framed left / top / bottom in 199, 204, 217 and open
     /// towards the panel.
     pub(crate) fn paint_nav_tab8(&self, p: &mut dyn Painter, r: [f32; 4]) {
         let t = self.nav_tab8(r);
@@ -617,8 +639,8 @@ impl ReaderWindow {
 
     fn nav_tab8(&self, r: [f32; 4]) -> [f32; 4] {
         let cy = r[1] + r[3] / 2.0;
-        let x = self.q(15.0);
-        let top = (cy - self.q(25.0)).round();
+        let x = self.nav_rect[0] + self.q(6.0);
+        let top = (cy - self.q(28.0)).round();
         let right = self.nav_rect[0] + self.nav_rect[2];
         [x, top, right - x, self.q(56.0)]
     }
@@ -642,9 +664,6 @@ impl ReaderWindow {
 
     /// The panel's left edge (1 px, 199, 204, 217) except where the selected tab joins it.
     pub(crate) fn paint_panel_edge8(&self, p: &mut dyn Painter) {
-        if self.profile.is_some() {
-            return;
-        }
         let r = self.panel_rect;
         let open = self.panel_open();
         let t = self
@@ -758,6 +777,7 @@ impl ReaderWindow {
             Panel::Attachments => self.paint_attachments8(p, r),
             Panel::Security => self.paint_security19(p, r),
             Panel::Articles => self.paint_articles25(p, r),
+            Panel::Refs => self.paint_refs35(p, r),
             Panel::Fields => {
                 let is = self.q(22.0);
                 let cy = (r[1] + self.q(52.5) - is / 2.0).round();
@@ -842,15 +862,21 @@ impl ReaderWindow {
         let list = t.view.doc().attachments();
         let scroll = t.panel_scroll;
         let sel = self.panels8.attach_selected.filter(|i| *i < list.len());
-        // Tools: open, save (enabled with a selection), add.
+        let sel_embedded = sel.is_some_and(|i| list[i].page.is_none());
+        let changes = !self.locked33("ed.link");
+        // Tools: open, save (enabled with a selection), add, describe, delete.
         let is = self.q(22.0);
         let cy = r[1] + self.q(52.5);
         for (k, (id, icon, on)) in [
             ("att.open", "open", sel.is_some()),
             ("att.save", "save", sel.is_some()),
             ("att.add", "attachAdd", true),
+            ("att.describe", "attachEdit35", changes && sel_embedded),
+            ("att.delete", "trash35", changes && sel.is_some()),
         ]
         .into_iter()
+        // Changing them is the editor's.
+        .take(if self.profile.is_some() { 5 } else { 3 })
         .enumerate()
         {
             let cx = r[0] + self.q(20.5 + 32.0 * k as f32);
@@ -866,13 +892,18 @@ impl ReaderWindow {
         );
         // Column header band.
         let hy = r[1] + self.q(90.0);
-        let hh = self.q(24.0);
-        p.fill_rect(r[0], hy, r[2], hh, HEADER);
+        let hh = self.q(27.0);
+        // The editor's band is grey with grey names, the reader's as light as the panel.
+        let (band, names) = match self.profile {
+            Some(_) => (Rgba(240, 240, 240, 255), Rgba(110, 110, 110, 255)),
+            None => (HEADER, TEXT),
+        };
+        p.fill_rect(r[0], hy, r[2], hh, band);
         let col = self.q(125.0);
         for k in 1..=2 {
             p.fill_rect(r[0] + col * k as f32, hy, 1.0, hh, FRAME);
         }
-        let hs = self.style(14.0, false);
+        let hs = self.style(15.5, false);
         let hc = hy + hh / 2.0;
         for (k, key) in ["pdfPanels.name", "pdfPanels.description", "pdfPanels.size"]
             .into_iter()
@@ -880,7 +911,7 @@ impl ReaderWindow {
         {
             let label = self.t(key);
             let x = r[0] + col * k as f32 + self.q(if k == 0 { 8.0 } else { 7.0 });
-            self.line8(p, &label, x, hc, hs, TEXT);
+            self.line8(p, &label, x, hc, hs, names);
         }
         let list_top = hy + hh;
         p.push_clip(r[0], list_top, r[2], r[3] - (list_top - r[1]));
@@ -1461,7 +1492,7 @@ impl ReaderWindow {
             }
             return Some(true);
         }
-        if self.covered24() {
+        if self.dialog_over34() {
             return None;
         }
         let panel = self.panel_open().filter(|p| Self::panel8(*p));
@@ -1495,13 +1526,17 @@ impl ReaderWindow {
                 if let Some(t) = self.panels8.tools.iter().find(|t| inside(t.1, x, y)) {
                     let (id, on) = (t.0, t.2);
                     let b = t.1;
-                    if on && !self.panel_tool19(id, b) {
+                    if on && !self.panel_tool19(id, b) && !self.ref_tool35(id, b) {
                         self.panel_command8(id, m);
                     }
                     return Some(true);
                 }
                 if matches!(panel, Panel::Security | Panel::Fields) {
                     self.panel_press19(x, y, false);
+                    return Some(true);
+                }
+                if panel == Panel::Refs {
+                    self.ref_press35(x, y, false);
                     return Some(true);
                 }
                 if panel == Panel::Comments {
@@ -1564,6 +1599,10 @@ impl ReaderWindow {
             Input::Context { x, y } if inside(self.panel_rect, *x, *y) => {
                 if matches!(panel, Panel::Security | Panel::Fields) {
                     self.panel_press19(*x, *y, true);
+                    return Some(true);
+                }
+                if panel == Panel::Refs {
+                    self.ref_press35(*x, *y, true);
                     return Some(true);
                 }
                 let hit = self
@@ -1828,6 +1867,9 @@ impl ReaderWindow {
                 self.requests.push(ReaderRequest::Command("cm.file".into()));
             }
             "att.add" => self.command("comment.file", m),
+            "att.describe" | "att.delete" => {
+                self.requests.push(ReaderRequest::Command(id.to_owned()));
+            }
             // Open the selected comment's text (the sixth tool of the reference's row).
             "cm.notes" => self.command("comment.edit", m),
             _ => {}

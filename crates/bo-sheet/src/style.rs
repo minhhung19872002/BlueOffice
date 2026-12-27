@@ -186,6 +186,9 @@ pub struct FormatState {
     pub font_color: String,
     /// Fill colour `RRGGBB` (empty = no fill).
     pub fill_color: String,
+    /// The two colours in the form [`color_of`] reads, those of the theme by name.
+    pub font_color_text: String,
+    pub fill_color_text: String,
     /// Horizontal alignment (empty = `general`).
     pub h_align: String,
     /// Vertical alignment (empty = bottom).
@@ -1263,8 +1266,12 @@ pub fn format_state(
         .cloned()
         .unwrap_or_default();
     let fill = match styles.fills.get(xf.fill_id as usize) {
-        Some(Fill::Pattern(p)) if p.pattern.as_deref() == Some("solid") => hex_of(p.fg.as_ref()),
-        _ => String::new(),
+        Some(Fill::Pattern(p)) if p.pattern.as_deref() == Some("solid") => p.fg.as_ref(),
+        _ => None,
+    };
+    let text = |c: Option<&SheetColor>| {
+        c.and_then(|c| color_text(c, wb.theme.as_ref()))
+            .unwrap_or_default()
     };
     let b = styles
         .borders
@@ -1283,7 +1290,9 @@ pub fn format_state(
         underline: font.underline.unwrap_or_default(),
         strike: font.strike,
         font_color: hex_of(font.color.as_ref()),
-        fill_color: fill,
+        fill_color: hex_of(fill),
+        font_color_text: text(font.color.as_ref()),
+        fill_color_text: text(fill),
         h_align: al.horizontal.unwrap_or_default(),
         v_align: al.vertical.unwrap_or_default(),
         wrap: al.wrap_text,

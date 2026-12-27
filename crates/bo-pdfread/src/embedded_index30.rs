@@ -154,11 +154,11 @@ impl Mark {
                 // Pictures and font programs have no text of their own.
                 let picture = s.dict.get(b"Subtype").and_then(Object::as_name).ok();
                 if picture == Some(b"Image") {
-                    self.eat(&s.content.len().to_le_bytes());
+                    self.eat(&doc.data_len(s).to_le_bytes());
                 } else if let Ok(b) = crate::filters::stream_bytes(doc, s) {
                     self.eat(&b);
-                } else {
-                    self.eat(&s.content);
+                } else if let Ok(b) = doc.data(s) {
+                    self.eat(&b);
                 }
             }
             Object::Name(b) | Object::String(b, _) => {

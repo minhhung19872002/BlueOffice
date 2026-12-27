@@ -8,6 +8,7 @@ use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::Graphics::Gdi::{ValidateRect, HBRUSH};
+use windows::Win32::Storage::FileSystem::GetDriveTypeW;
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard,
     RegisterClipboardFormatW, SetClipboardData,
@@ -276,6 +277,24 @@ pub fn text_scale_factor() -> f32 {
     }
 }
 
+/// Whether `path` (absolute) is on a drive that stays: not a network share, a USB stick or a
+/// disc.
+#[allow(dead_code)] // the PDF windows only (each window is its own binary)
+pub fn fixed_drive(path: &std::path::Path) -> bool {
+    use std::path::{Component, Prefix};
+    let Some(Component::Prefix(p)) = path.components().next() else {
+        return false;
+    };
+    let (Prefix::Disk(letter) | Prefix::VerbatimDisk(letter)) = p.kind() else {
+        return false;
+    };
+    let root = [u16::from(letter), u16::from(b':'), u16::from(b'\\'), 0];
+    // SAFETY: `root` is a string that ends with a zero.
+    let kind = unsafe { GetDriveTypeW(windows::core::PCWSTR(root.as_ptr())) };
+    // DRIVE_FIXED, DRIVE_RAMDISK (fileapi.h).
+    matches!(kind, 3 | 6)
+}
+
 /// Whether apps are shown dark (Settings › Personalization › Colors).
 #[allow(dead_code)] // the PDF windows only (each window is its own binary)
 pub fn dark_apps() -> bool {
@@ -312,9 +331,23 @@ pub fn keyboard_cues() -> bool {
     on.as_bool()
 }
 
+/// Numbers and dates drawn from number formats follow the Windows region settings of the user.
+#[allow(dead_code)] // not in the PDF apps (each window is its own binary)
+pub fn follow_region() {
+    bo_engine::set_region(&bo_engine::Region {
+        language: region_value("LocaleName").unwrap_or_default(),
+        decimal: region_value("sDecimal"),
+        thousands: region_value("sThousand"),
+        list: region_value("sList"),
+        short_date: region_value("sShortDate"),
+        long_date: region_value("sLongDate"),
+        long_time: region_value("sTimeFormat"),
+    });
+}
+
 /// A value of the user's region settings (`HKCU\Control Panel\International`), such as
 /// `sShortDate` (`M/d/yyyy`) or `sDecimal`.
-#[allow(dead_code)] // BlueSheet only (each window is its own binary)
+#[allow(dead_code)] // not in the PDF apps (each window is its own binary)
 pub fn region_value(name: &str) -> Option<String> {
     let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
     let mut buf = [0_u16; 128];

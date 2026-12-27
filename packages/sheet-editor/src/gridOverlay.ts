@@ -56,8 +56,8 @@ const WHITE: Rgba = [255, 255, 255, 255];
 export const SHADE: Rgba = [0, 0, 0, 30];
 /** Darkened accent for header labels and borders. */
 export const accentDark = (a: Rgba): Rgba => mix(a, [0, 0, 0, 255], 0.18);
-/** Band of a header whose row / column is part of the selection. */
-export const headerSelected = (a: Rgba): Rgba => mix([0xdc, 0xdc, 0xdc, 255], a, 0.12);
+/** Band of a header whose row / column is part of the selection: grey, the line is coloured. */
+export const HEADER_SELECTED: Rgba = [0xd2, 0xd2, 0xd2, 255];
 /** Band of a header whose whole row / column is selected. */
 export const headerWhole = (a: Rgba): Rgba => mix(WHITE, a, 0.32);
 
@@ -122,7 +122,7 @@ function overlayAlong(
   const pt = (d: number) => d / s;
   /** Device-pixel width of the grid's hairlines and of the selection border. */
   const wd = Math.max(1, Math.round(PT_PER_PX * s));
-  const t = Math.max(2, Math.round(2 * dpr));
+  const t = Math.max(2, Math.round(1.6 * dpr));
   const accent = st.accent;
   const dark = accentDark(accent);
   const areas = [...st.extra, st.range].map((r) => expandMerges(r, st.merges ?? []));
@@ -156,7 +156,7 @@ function overlayAlong(
         out.push({
           op: 'fillRect',
           ...cell,
-          color: whole ? headerWhole(accent) : headerSelected(accent),
+          color: whole ? headerWhole(accent) : HEADER_SELECTED,
         });
         out.push({ ...sg.label, color: dark });
         // The accent line on the header edge towards the cells.

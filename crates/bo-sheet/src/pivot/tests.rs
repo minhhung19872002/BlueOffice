@@ -439,7 +439,7 @@ fn subtotals_and_grand_totals_table() {
                 ..PivotSpec::default()
             },
             expect: &[
-                "Sum|Region",
+                "|Region|Product",
                 "|Bắc||Bắc Total|Nam||Nam Total|Trung|Trung Total|Grand Total",
                 "|Chè|Gạo||Chè|Gạo||Chè",
                 "Sum|60|170|230|30|100|130|40|40|400",
@@ -742,7 +742,7 @@ fn quarter_grouping_and_numeric_ranges() {
         (text(ws, "A3"), text(ws, "B3")),
         ("Qtr4".into(), "30".into())
     );
-    // Amounts in ranges of 50: 0-49 → 10, 20, 30, 40; 50-99 → 50, 70, 80; 100-149 → 100.
+    // Amounts in ranges of 50: 0-49 → 10, 20, 30, 40; 50-100 → 50, 70, 80, 100.
     let mut wb = created(&PivotSpec {
         rows: vec![AMOUNT],
         values: vec![PivotDataField {
@@ -767,15 +767,14 @@ fn quarter_grouping_and_numeric_ranges() {
     )
     .unwrap();
     let ws = &wb.sheets[1];
-    let rows: Vec<(String, String)> = (2..=5)
+    let rows: Vec<(String, String)> = (2..=4)
         .map(|r| (text(ws, &format!("A{r}")), text(ws, &format!("B{r}"))))
         .collect();
     assert_eq!(
         rows,
         [
             ("0-49".into(), "4".into()),
-            ("50-99".into(), "3".into()),
-            ("100-149".into(), "1".into()),
+            ("50-100".into(), "4".into()),
             ("Grand Total".into(), "8".into())
         ]
     );
@@ -1352,6 +1351,105 @@ fn pivot_style_formats_headers_and_totals() {
     assert_ne!(fill(&wb, "B2"), fill(&wb, "B3"));
 }
 
+/// Report cells as the reference writes them: without the formatting of the style.
+fn bare(wb: &mut Workbook) {
+    for cell in wb.sheets[1].cells.values_mut() {
+        cell.style = 0;
+    }
+}
+
+// source: ECMA-376 Part 1, §18.10.1 pivotTableStyleInfo; looks measured black-box
+#[test]
+fn a_report_read_from_a_file_looks_like_one_made_here() {
+    for layout in [
+        PivotLayout::Compact,
+        PivotLayout::Outline,
+        PivotLayout::Tabular,
+    ] {
+        for name in ["PivotStyleLight16", "PivotStyleMedium15", "PivotStyleDark2"] {
+            let mut wb = sales();
+            let spec = PivotSpec {
+                rows: vec![0, 1],
+                values: vec![
+                    sum_of(2, PivotFunction::Sum),
+                    sum_of(2, PivotFunction::Count),
+                ],
+                layout,
+                style: Some(PivotStyleInfo {
+                    name: name.into(),
+                    show_row_stripes: true,
+                    ..default_style()
+                }),
+                ..PivotSpec::default()
+            };
+            let i = pivot_on(&mut wb, &spec);
+            let area = wb.sheets[1].pivots[i].location;
+            let look = |wb: &Workbook, r: u32, c: u32| {
+                let cell = wb.sheets[1].cell(r, c).cloned().unwrap_or_default();
+                let xf = wb.styles.xf(cell.style).unwrap().clone();
+                (
+                    crate::color::cell_fill_rgb(wb, &cell).map(crate::color::hex),
+                    wb.styles.fonts[xf.font_id as usize].bold,
+                )
+            };
+            let places: Vec<CellRef> = (area.first.row..=area.last.row)
+                .flat_map(|r| (area.first.col..=area.last.col).map(move |c| CellRef::new(r, c)))
+                .collect();
+            let made: Vec<_> = places.iter().map(|at| look(&wb, at.row, at.col)).collect();
+            bare(&mut wb);
+            // Whole, and from the middle on: the bands stay where they are.
+            for from in [0, area.first.row + 3, area.first.row + 4] {
+                let seen = style::looks(&wb, 1, &(from..100), &(0..50));
+                for (at, want) in places.iter().zip(&made) {
+                    let l = seen.iter().find(|l| (l.0, l.1) == (at.row, at.col));
+                    let got = l.map(|l| (l.2.fill.clone(), l.2.bold)).unwrap_or_default();
+                    if at.row >= from {
+                        assert_eq!(&got, want, "{layout:?} {name} {at:?} from {from}");
+                    } else {
+                        assert!(l.is_none());
+                    }
+                }
+            }
+            // No style, no look; lines that do not fit the report neither.
+            wb.sheets[1].pivots[i].row_items.pop();
+            assert_eq!(style::looks(&wb, 1, &(0..100), &(0..50)).len(), 0);
+        }
+    }
+}
+
+// source: black-box measurement of the 84 built-in styles
+#[test]
+fn total_columns_follow_the_style() {
+    let look = |name: &str| {
+        let mut wb = sales();
+        let spec = PivotSpec {
+            rows: vec![0],
+            cols: vec![1],
+            values: vec![sum_of(2, PivotFunction::Sum)],
+            style: Some(PivotStyleInfo {
+                name: name.into(),
+                ..default_style()
+            }),
+            ..PivotSpec::default()
+        };
+        let i = pivot_on(&mut wb, &spec);
+        // The column of B stands for a subtotal.
+        wb.sheets[1].pivots[i].col_items[1].kind = "default".into();
+        let l = style::looks(&wb, 1, &(0..100), &(0..50));
+        let at = |c: u32| {
+            let row = wb.sheets[1].pivots[i].location.first.row + 2;
+            let x = l.iter().find(|l| (l.0, l.1) == (row, c)).map(|l| &l.2);
+            x.map(|x| (x.fill.clone(), x.bold)).unwrap_or_default()
+        };
+        (at(2), at(3))
+    };
+    let fill = |s: &str| (Some(s.to_owned()), false);
+    let none = (None, false);
+    assert_eq!(look("PivotStyleLight16"), (fill("D9D9D9"), none.clone()));
+    assert_eq!(look("PivotStyleMedium9"), ((None, true), none.clone()));
+    assert_eq!(look("PivotStyleLight2"), (none.clone(), none));
+}
+
 // ------------------------------------------- calculated items, manual groups
 
 fn pivot_on(wb: &mut Workbook, spec: &PivotSpec) -> usize {
@@ -1636,12 +1734,22 @@ fn values_on_rows() {
         (text(ws, "A5"), text(ws, "B5"), text(ws, "C5")),
         (String::new(), "Count of Doanh thu".into(), "3".into())
     );
+    // The total lines name the value field in the caption.
     assert_eq!(
-        (text(ws, "A10"), text(ws, "C10"), text(ws, "C11")),
-        ("Grand Total".into(), "28".into(), "6".into())
+        ["A10", "B10", "C10", "A11", "B11", "C11"].map(|a| text(ws, a)),
+        [
+            "Total Sum of Doanh thu",
+            "",
+            "28",
+            "Total Count of Doanh thu",
+            "",
+            "6"
+        ]
     );
     assert_eq!(pt.row_items[1].items, vec![0, 1]);
     assert_eq!(pt.row_items[1].data_index, 1);
+    let last = pt.row_items.last().unwrap();
+    assert_eq!((last.items.as_slice(), last.data_index), (&[0][..], 1));
     assert_eq!(pt.col_items.len(), 1);
     // Compact: the item line, then the value names below it.
     let mut spec2 = PivotSpec::of(pt);
@@ -2399,4 +2507,93 @@ fn header_lines_are_the_ones_of_the_reference() {
             assert_eq!(texts, want, "{ctx}");
         }
     }
+}
+
+/// Two row fields with two value fields down the rows, and two column fields with two value
+/// fields side by side: lines and captions as the reference lays them out (black-box
+/// measurement of 2026-12-27).
+#[test]
+fn several_values_have_the_lines_and_captions_of_the_reference() {
+    let report = |spec: &PivotSpec| {
+        let mut wb = sales();
+        let i = pivot_on(&mut wb, spec);
+        let ws = &wb.sheets[1];
+        let pt = ws.pivots[i].clone();
+        let at = pt.location;
+        let lines: Vec<Vec<String>> = (at.first.row..=at.last.row)
+            .map(|r| {
+                let cell = |c| ws.cell(r, c).map(|x| value_text(&x.value));
+                (at.first.col..=at.last.col)
+                    .map(|c| cell(c).unwrap_or_default())
+                    .collect()
+            })
+            .collect();
+        (pt, lines)
+    };
+    let values = vec![
+        sum_of(2, PivotFunction::Sum),
+        sum_of(2, PivotFunction::Count),
+    ];
+    let down = |layout| PivotSpec {
+        rows: vec![0, 1],
+        values: values.clone(),
+        data_on_rows: true,
+        layout,
+        ..PivotSpec::default()
+    };
+    let first = |lines: &[Vec<String>], n: usize, w: usize| -> Vec<String> {
+        let line = |l: &Vec<String>| l[..w].join("|");
+        lines[..n].iter().map(line).collect()
+    };
+    // Tabular: the first value on the line of its item.
+    let (pt, lines) = report(&down(PivotLayout::Tabular));
+    assert_eq!(
+        first(&lines, 3, 3),
+        [
+            "Vùng|Loại|Values",
+            "Bắc|A|Sum of Doanh thu",
+            "||Count of Doanh thu"
+        ]
+    );
+    let total = lines.iter().position(|l| l[0] == "Bắc Sum of Doanh thu");
+    let total = total.expect("a subtotal line per value field");
+    assert_eq!(lines[total + 1][0], "Bắc Count of Doanh thu");
+    assert_eq!(lines[total][1..3], [String::new(), String::new()]);
+    let item = &pt.row_items[total];
+    assert_eq!(
+        (item.kind.as_str(), item.items.len(), item.data_index),
+        ("default", 1, 1)
+    );
+    // Outline: the item has a line of its own, and no subtotal above the group.
+    let (_, lines) = report(&down(PivotLayout::Outline));
+    assert_eq!(
+        first(&lines, 5, 3),
+        [
+            "Vùng|Loại|Values",
+            "Bắc||",
+            "|A|",
+            "||Sum of Doanh thu",
+            "||Count of Doanh thu"
+        ]
+    );
+    assert_eq!(lines[1][3], "");
+    // Side by side below two column fields.
+    let side = PivotSpec {
+        cols: vec![0, 1],
+        values: values.clone(),
+        layout: PivotLayout::Tabular,
+        ..PivotSpec::default()
+    };
+    let (pt, lines) = report(&side);
+    assert_eq!((pt.first_data_row, pt.first_data_col), (4, 0));
+    assert_eq!(lines[0][..4], ["Vùng", "Loại", "Values", ""]);
+    let n = lines[1].len();
+    assert_eq!(
+        lines[1][n - 2..],
+        ["Total Sum of Doanh thu", "Total Count of Doanh thu"]
+    );
+    assert!(lines[1].contains(&"Bắc Count of Doanh thu".to_owned()));
+    // The value names are below the items only.
+    assert_eq!(lines[3][n - 2..], [String::new(), String::new()]);
+    assert_eq!(lines[3][..2], ["Sum of Doanh thu", "Count of Doanh thu"]);
 }

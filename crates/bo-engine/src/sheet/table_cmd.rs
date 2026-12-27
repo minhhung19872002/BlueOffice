@@ -91,7 +91,7 @@ fn sync_headers(
     wb: &mut Workbook,
     sheet: usize,
     cells: &[(u32, u32)],
-    locale: &bo_sheet::Locale,
+    locale: &bo_sheet::numfmt::Locale,
 ) -> bool {
     let names = |wb: &Workbook| -> Vec<(String, Vec<String>)> {
         (wb.sheets[sheet].tables.iter())
@@ -119,7 +119,7 @@ fn sync_headers(
 pub(super) fn settle_headers(
     before: &Workbook,
     wb: &mut Workbook,
-    locale: &bo_sheet::Locale,
+    locale: &bo_sheet::numfmt::Locale,
 ) -> bool {
     let mut changed = false;
     for s in 0..wb.sheets.len() {

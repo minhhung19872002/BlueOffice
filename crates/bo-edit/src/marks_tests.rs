@@ -162,6 +162,41 @@ fn a_cut_takes_the_comment_along() {
     assert_eq!(s.comments()[0].quote, "alpha beta");
 }
 
+/// Measured in Word with Delete, Backspace and typing over the text.
+#[test]
+fn deleted_text_takes_its_comment_and_bookmark_along() {
+    type Edit = fn(&mut Session) -> crate::Result<crate::Selection>;
+    let edits: [(&str, Edit); 3] = [
+        ("delete", |s| s.delete_forward()),
+        ("backspace", |s| s.delete_backward()),
+        ("type", |s| s.insert_text("n")),
+    ];
+    for (name, edit) in edits {
+        for comments in [true, false] {
+            let left = |s: &Session| s.doc().comments.len() + names(s).len();
+            let mut s = session(document(comments), "a");
+            let all = left(&s);
+            assert!(all > 0);
+            // The first half of it leaves the comment on the rest.
+            select(&mut s, 2, 7);
+            edit(&mut s).unwrap();
+            assert_eq!(left(&s), all, "{name}");
+            s.undo();
+            select(&mut s, 2, 12);
+            edit(&mut s).unwrap();
+            assert_eq!(left(&s), 0, "{name}");
+            // One step back brings the text and the comment.
+            s.undo();
+            assert_eq!(left(&s), all, "{name}");
+            // A tracked deletion can still be rejected.
+            s.set_track_changes(true);
+            select(&mut s, 2, 12);
+            edit(&mut s).unwrap();
+            assert_eq!(left(&s), all, "{name}");
+        }
+    }
+}
+
 #[test]
 fn a_bookmark_goes_where_its_name_is_free() {
     let was = ("Mark".to_owned(), 0, 2, 12);

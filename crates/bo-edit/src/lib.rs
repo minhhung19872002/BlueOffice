@@ -3911,6 +3911,15 @@ impl Session {
             return Ok(self.selection);
         }
         let pending = self.pending.take();
+        let depth = self.undo.len();
+        if self.drop_deleted_marks()? {
+            self.pending = pending;
+            let sel = self.insert_text(text)?;
+            let typing = self.typing;
+            self.merge_history_since(depth);
+            self.typing = typing;
+            return Ok(sel);
+        }
         let mergeable = self.typing
             && self.selection.is_collapsed()
             && !text.contains('\n')
@@ -3963,6 +3972,12 @@ impl Session {
     pub fn delete_backward(&mut self) -> Result<Selection> {
         if let Some(part) = self.selected_table_part() {
             return self.edit_table(&part);
+        }
+        let depth = self.undo.len();
+        if self.drop_deleted_marks()? {
+            let sel = self.delete_backward()?;
+            self.merge_history_since(depth);
+            return Ok(sel);
         }
         self.edit(|tx, sel| {
             let (a, b) = sel.ordered();
@@ -4026,6 +4041,12 @@ impl Session {
 
     /// Delete (forward).
     pub fn delete_forward(&mut self) -> Result<Selection> {
+        let depth = self.undo.len();
+        if self.drop_deleted_marks()? {
+            let sel = self.delete_forward()?;
+            self.merge_history_since(depth);
+            return Ok(sel);
+        }
         self.edit(|tx, sel| {
             let (a, b) = sel.ordered();
             if a != b {

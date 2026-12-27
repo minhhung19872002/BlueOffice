@@ -266,6 +266,7 @@ export function DrawLayer({
       ref={ref}
       className={[
         styles.layer,
+        brush.highlighter ? styles.multiply : '',
         erasing ? styles.layerEraser : '',
         overPicked && state.tool === 'lasso' ? styles.layerMove : '',
         touch ? '' : styles.layerScroll,
@@ -324,7 +325,7 @@ export function DrawLayer({
             points={live.map((p) => `${p[0]},${p[1]}`).join(' ')}
             fill="none"
             stroke={`#${brush.color}`}
-            strokeOpacity={brush.highlighter ? 0.5 : 1}
+            strokeOpacity={1}
             strokeWidth={brush.width}
             strokeLinecap={brush.highlighter ? 'square' : 'round'}
             strokeLinejoin="round"

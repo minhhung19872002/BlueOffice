@@ -167,6 +167,7 @@ fn border(v: &str) -> Option<Border> {
         style: style.into(),
         size: size.unwrap_or(4),
         color,
+        theme: None,
         space: 0,
         shadow: false,
         frame: false,

@@ -176,6 +176,47 @@ pub fn reformat(xml: &str, linear: bool, latex: bool) -> Option<String> {
     }
 }
 
+/// [`TEMPLATES`] with their pictures, for the Equation menu.
+pub(crate) fn templates(fonts: &mut bo_text::FontManager) -> Vec<crate::edit::EquationTemplate> {
+    TEMPLATES
+        .iter()
+        .map(|(id, linear)| crate::edit::EquationTemplate {
+            id: (*id).to_owned(),
+            linear: (*linear).to_owned(),
+            picture: zone_picture(&build(linear, false, true), fonts),
+        })
+        .collect()
+}
+
+/// The zone `xml` drawn for a menu.
+fn zone_picture(
+    xml: &str,
+    fonts: &mut bo_text::FontManager,
+) -> Option<crate::edit::EquationPicture> {
+    let face = fonts
+        .resolve("cambria", false, false)
+        .unwrap_or(bo_text::FaceId(0));
+    let g = bo_layout::layout_equation(xml, 11.0, fonts, face)?;
+    let mut glyphs = Vec::new();
+    for (x, y, face, size, _, run) in &g.runs {
+        let k = size / f32::from(fonts.info(*face).units_per_em);
+        for (id, dx, dy, _) in run {
+            let path = bo_text::outline_svg_path(&fonts.outline(*face, *id));
+            if !path.is_empty() {
+                glyphs.push((x + dx, y + dy, k, path));
+            }
+        }
+    }
+    Some(crate::edit::EquationPicture {
+        w: g.w,
+        asc: g.asc,
+        desc: g.desc,
+        glyphs,
+        rules: g.rules,
+        empty: g.empty,
+    })
+}
+
 /// The zone made a display equation or an inline one; `None` when it already is, or holds what the
 /// tree cannot keep.
 #[must_use]
@@ -195,14 +236,6 @@ pub fn redisplay(xml: &str, display: bool, justify: Option<Justify>) -> Option<S
 }
 
 impl crate::Engine {
-    /// `linear` (UnicodeMath) built up as a display equation, for the Equation menu.
-    pub(crate) fn equation_picture(
-        &mut self,
-        linear: &str,
-    ) -> Option<crate::edit::EquationPicture> {
-        self.zone_picture(&build(linear, false, true))
-    }
-
     /// A gallery of the Equation tab with its pictures.
     pub(crate) fn math_structures(&mut self, gallery: &str) -> Vec<crate::edit::MathSection> {
         crate::equation_structures::gallery(gallery)
@@ -218,38 +251,14 @@ impl crate::Engine {
                         id: format!("{gallery}/{}/{i}", s.id),
                         name: item.name.to_owned(),
                         what: item.what,
-                        picture: self.zone_picture(&wrap(&bo_math::to_omml(&item.nodes), true)),
+                        picture: zone_picture(
+                            &wrap(&bo_math::to_omml(&item.nodes), true),
+                            &mut self.fonts,
+                        ),
                     })
                     .collect(),
             })
             .collect()
-    }
-
-    /// The zone `xml` drawn for a menu.
-    fn zone_picture(&mut self, xml: &str) -> Option<crate::edit::EquationPicture> {
-        let face = self
-            .fonts
-            .resolve("cambria", false, false)
-            .unwrap_or(bo_text::FaceId(0));
-        let g = bo_layout::layout_equation(xml, 11.0, &mut self.fonts, face)?;
-        let mut glyphs = Vec::new();
-        for (x, y, face, size, _, run) in &g.runs {
-            let k = size / f32::from(self.fonts.info(*face).units_per_em);
-            for (id, dx, dy, _) in run {
-                let path = bo_text::outline_svg_path(&self.fonts.outline(*face, *id));
-                if !path.is_empty() {
-                    glyphs.push((x + dx, y + dy, k, path));
-                }
-            }
-        }
-        Some(crate::edit::EquationPicture {
-            w: g.w,
-            asc: g.asc,
-            desc: g.desc,
-            glyphs,
-            rules: g.rules,
-            empty: g.empty,
-        })
     }
 }
 
@@ -387,9 +396,12 @@ mod tests {
 
     #[test]
     fn every_template_is_drawn_built_up() {
+        let picture = |linear: &str, fonts: &mut bo_text::FontManager| {
+            zone_picture(&build(linear, false, true), fonts)
+        };
         let mut e = crate::Engine::with_bundled_fonts();
         for (id, linear) in TEMPLATES {
-            let p = e.equation_picture(linear).expect(id);
+            let p = picture(linear, &mut e.fonts).expect(id);
             assert!(p.w > 5.0 && p.asc > 3.0, "{id}: {} x {}", p.w, p.asc);
             assert!(!p.glyphs.is_empty(), "{id}");
         }
@@ -400,10 +412,13 @@ mod tests {
             .unwrap()
             .1;
         assert_eq!(build(binomial, false, true).matches("<m:d>").count(), 2);
-        let open = e.equation_picture("(a+b)^n").unwrap().glyphs.len();
-        assert_eq!(open, e.equation_picture("a+b^n").unwrap().glyphs.len() + 2);
+        let open = picture("(a+b)^n", &mut e.fonts).unwrap().glyphs.len();
+        assert_eq!(
+            open,
+            picture("a+b^n", &mut e.fonts).unwrap().glyphs.len() + 2
+        );
         // A fraction has its bar and is taller than one line.
-        let p = e.equation_picture("a/b").expect("fraction");
+        let p = picture("a/b", &mut e.fonts).expect("fraction");
         assert_eq!(p.rules.len(), 1);
         assert!(p.asc + p.desc > 18.0, "{} + {}", p.asc, p.desc);
     }

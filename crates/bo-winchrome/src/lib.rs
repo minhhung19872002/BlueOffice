@@ -13,6 +13,8 @@
 //! platform. The Win32 part ([`win32`]) only exists on Windows.
 
 #[cfg(windows)]
+pub mod session;
+#[cfg(windows)]
 pub mod win32;
 
 /// A rectangle in CSS pixels of the web view (as `getBoundingClientRect` returns it).

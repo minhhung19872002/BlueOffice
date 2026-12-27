@@ -24,6 +24,7 @@ import { DocCheckDocumentDialog, statusIssues } from './DocCheckDocument';
 import { VersionsPane } from './versions/VersionsPane';
 import { createI18n, engineErrorText, I18nextProvider, type Language } from '@blueoffice/i18n';
 import type {
+  DocObject,
   CharFormat,
   DocSmartArtInfo,
   EditCommand,
@@ -31,7 +32,6 @@ import type {
   MergePrompt,
   OpenedFile,
   ParaFormat,
-  DocPasteMode,
   EquationTemplate,
   PdfExport,
   Platform,
@@ -279,14 +279,34 @@ import {
   tableLayoutTab,
 } from './docContextTabs';
 import contextStyles from './ContextTabs.module.css';
+import { EquationOptionsDialog } from './EquationOptionsDialog';
 import { EquationFrame } from './EquationFrame';
-import { equationTab } from './EquationTab';
+import { canSaveEquation, equationTab } from './EquationTab';
 import { EquationMenuPanel, SymbolMenuPanel } from './InsertMenus';
+import {
+  MoreColors,
+  ThemeColorsScope,
+  textColorOf,
+  useThemeSource,
+  withTheme,
+} from './DocColorPalette';
 import { DEFAULT_LOOK_OPTIONS, useTableLook } from './TableStyles';
 import { goToPlace } from './goTo';
 import { focusBack } from './focusBack';
 import { DEFAULT_TABLE_PEN, type TablePen } from './TableBorderPen';
 import { TabsDialog } from './TabsDialog';
+import { DrawGridDialog } from './DrawGridDialog';
+import {
+  alignMove,
+  alignsTo,
+  areaOf,
+  around,
+  canDistribute,
+  distributeMoves,
+  keepGrid,
+  SNAP_PX,
+  snapBox,
+} from './objectAlign';
 import { ScreenClipDialog } from './ScreenClipDialog';
 import { SortTextDialog } from './SortTextDialog';
 import { FindRecipientDialog } from './FindRecipientDialog';
@@ -323,7 +343,12 @@ import { SymbolPanel } from './SymbolPanel';
 import { IconPanel } from './IconPanel';
 import { insertDocIcons } from './insertIcons';
 import { DocClipboardUi } from './clipboard/DocClipboardUi';
-import { CaptionPanel, CrossRefPanel, MergeFieldPanel } from './ReferencePanels';
+import { CaptionDialog } from './CaptionDialog';
+import { LinkDialog } from './LinkDialog';
+import { TableStyleHost } from './TableSets';
+import { PasteSpecialDialog, type PasteClip } from './PasteSpecialDialog';
+import { FootnoteDialog } from './FootnoteDialog';
+import { CrossRefPanel, MergeFieldPanel } from './ReferencePanels';
 import { CommentsPanel, ReviewPanel } from './ReviewPanel';
 import { ReviewingPane } from './ReviewingPane';
 import {
@@ -385,8 +410,6 @@ import { RevealFormattingPane, StyleInspectorPane } from './StyleInspector';
 import { taskPaneLabels } from './taskPaneLabels';
 import {
   NotesPanel,
-  LinkDialog,
-  PasteSpecialDialog,
   EquationDialog,
   FieldDialog,
   ControlDialog,
@@ -450,7 +473,7 @@ import { PageSetupDialog } from './PageSetupDialog';
 import { InsertTableDialog, TablePropertiesDialog } from './TableDialogs';
 import { isReferenceDialog, ReferenceDialog } from './ReferenceDialogs';
 import { CitationDialog, isCitationDialog, errorKey as citeErrorKey } from './CitationDialogs';
-import { Rulers, type PageBox } from './Ruler';
+import { pageBoxIn, Rulers, type PageBox } from './Ruler';
 import { NavigationPane } from './NavigationPane';
 import { XmlMappingPane } from './XmlMappingPane';
 import { OutlineView } from './OutlineView';
@@ -645,7 +668,9 @@ export function BlueEditor(props: BlueEditorProps) {
   return (
     <I18nextProvider i18n={i18n}>
       <DialogButtonLabels value={labels}>
-        <EditorInner {...props} i18nInstance={i18n} />
+        <ThemeColorsScope>
+          <EditorInner {...props} i18nInstance={i18n} />
+        </ThemeColorsScope>
       </DialogButtonLabels>
     </I18nextProvider>
   );
@@ -788,7 +813,7 @@ function EditorInner({
   const thesMenu = useThesaurusMenu(platform.thesaurus);
   const controller = useRef<DocController | null>(null);
   const spellSchedule = useRef<SpellSchedule | null>(null);
-  // Runs the `insert.equation` command (set once the registry exists): a double click or Enter
+  // Runs the `equation.dialog` command (set once the registry exists): a double click or Enter
   // on a selected equation edits it in the equation dialog.
   const equationDialog = useRef<() => void>(() => {});
   // Stop recording waits for keys typed just before it (queued in the controller).
@@ -957,8 +982,7 @@ function EditorInner({
   /** The caret's table on its page (rulers, handles). */
   const [tableAtCaret, setTableAtCaret] = useState<TableFrame | null>(null);
   /** Clipboard contents read for Paste Special. */
-  const pasteClip = useRef<{ text: string; html: string; internal: string } | null>(null);
-  const [pasteAvail, setPasteAvail] = useState({ html: false, text: false });
+  const [pasteClip, setPasteClip] = useState<PasteClip | null>(null);
   /** Clipboard history panel (Home › Clipboard launcher). */
   const [clipPanel, setClipPanel] = useState(false);
   const [equationTemplates, setEquationTemplates] = useState<EquationTemplate[]>([]);
@@ -999,21 +1023,9 @@ function EditorInner({
     boxFrame.current = requestAnimationFrame(() => {
       const s = store.getState();
       const page = s.edit?.caret?.page ?? s.edit?.rects[0]?.page ?? s.page;
-      const r = view.current?.pageRect(page);
-      const w = workspace.current?.getBoundingClientRect();
-      if (!r || !w) return setPageBox(null);
-      setPageBox((old) => {
-        const k = view.current?.pxPerPoint ?? 1;
-        const n = { x: r.left - w.left, y: r.top - w.top, w: r.width, h: r.height, k };
-        return old &&
-          old.x === n.x &&
-          old.y === n.y &&
-          old.w === n.w &&
-          old.h === n.h &&
-          old.k === k
-          ? old
-          : n;
-      });
+      const v = (activePane.current === 1 && splitView.current) || view.current;
+      const n = v && workspace.current ? pageBoxIn(workspace.current, v, page) : null;
+      setPageBox((old) => (JSON.stringify(old) === JSON.stringify(n) ? old : n));
     });
   }, [store]);
 
@@ -1118,9 +1130,14 @@ function EditorInner({
     [platform, store, t, onDocumentOpened, slots, offerCopies],
   );
 
-  /** Show `file` in this window; the changes of the open document are already settled. */
+  /** Show `file` in this window; the changes of the open document are already settled. True when it is open. */
   const openHere = useCallback(
-    async (file: OpenedFile, doc?: StoredDocument, password?: string, editTemplate = false) => {
+    async (
+      file: OpenedFile,
+      doc?: StoredDocument,
+      password?: string,
+      editTemplate = false,
+    ): Promise<boolean> => {
       store.setState({ status: { kind: 'busy', key: 'status.loading' } });
       try {
         const { info, plan } = await slots.during(async () => {
@@ -1166,6 +1183,7 @@ function EditorInner({
             path: file.path,
             openedAt: Date.now(),
           });
+        return true;
       } catch (e) {
         // Encrypted file ([MS-OFFCRYPTO]): ask for the password and retry.
         const msg = e instanceof Error ? e.message : String(e);
@@ -1174,39 +1192,36 @@ function EditorInner({
             status: { kind: 'idle' },
             passwordPrompt: { file, doc: doc ?? null, wrong: msg.includes(WRONG_PASSWORD) },
           });
-          return;
+          return false;
         }
         fail('errors.open', e);
+        return false;
       }
     },
     [platform, store, fail, loaded, slots],
   );
 
-  /** Text typed since the last autosave is kept too when another document takes the place. */
+  /** A recovery copy with the text typed since the last autosave. */
   const keepChanges = useCallback(async () => {
     const s = store.getState();
-    if (!s.doc || !s.edit?.modified) return;
+    if (!s.doc) return;
     await controller.current?.idle();
+    if (!store.getState().edit?.modified) return;
     await slots.write(s.doc.name, await platform.engine.saveDocx());
   }, [platform, store, slots]);
 
+  // Asks about unsaved changes before another document takes the place of this one.
+  const mayLeave = useRef<() => Promise<boolean>>(() => Promise.resolve(true));
   const openFile = useCallback(
-    async (...args: Parameters<typeof openHere>) => {
-      try {
-        await keepChanges();
-      } catch (e) {
-        fail('errors.open', e);
-        return;
-      }
-      await openHere(...args);
-    },
-    [keepChanges, openHere, fail],
+    async (...args: Parameters<typeof openHere>) =>
+      (await mayLeave.current()) && (await openHere(...args)),
+    [openHere],
   );
 
   const newDocument = useCallback(async () => {
     try {
       await platform.engine.init();
-      await keepChanges();
+      if (!(await mayLeave.current())) return;
       stored.current = null;
       openedBytes.current = null;
       templateFile.current = null;
@@ -1249,7 +1264,7 @@ function EditorInner({
     } catch (e) {
       fail('errors.open', e);
     }
-  }, [platform, store, t, fail, loaded, slots, keepChanges]);
+  }, [platform, store, t, fail, loaded, slots]);
 
   // Keep the latest openFile without re-creating the view.
   const openFileRef = useRef(openFile);
@@ -1291,8 +1306,9 @@ function EditorInner({
       activePane.current = pane;
       const v = pane === 1 ? splitView.current : view.current;
       if (v) store.setState({ zoom: v.zoom });
+      measure();
     },
-    [store],
+    [store, measure],
   );
   const activeView = useCallback(
     () => (activePane.current === 1 && splitView.current) || view.current,
@@ -1442,9 +1458,9 @@ function EditorInner({
       scrollToStart: () => activeView()?.scrollToStart(),
       screenStep: (down) => activeView()?.screenStep(down) ?? null,
       scrollToY: (top) => activeView()?.scrollToY(top),
-      setObjectHandles: (frame, sizes, turn) => {
-        v.setObjectHandles(frame, sizes, turn);
-        splitView.current?.setObjectHandles(frame, sizes, turn);
+      setObjectHandles: (frame, sizes, turn, guides) => {
+        v.setObjectHandles(frame, sizes, turn, guides);
+        splitView.current?.setObjectHandles(frame, sizes, turn, guides);
       },
       setAccessibleSelection: (focus, edited) => v.setAccessibleCaret(focus, edited),
     };
@@ -1516,6 +1532,17 @@ function EditorInner({
     );
     controller.current.onEquationDialog = () => equationDialog.current();
     controller.current.picked = () => store.getState().pickedObjects;
+    controller.current.snap = (page, box) => {
+      const s = store.getState();
+      const size = s.doc?.pages[page] ?? { width: Infinity, height: Infinity };
+      const section = s.edit?.format.section;
+      return snapBox(box, SNAP_PX / (view.current?.pxPerPoint ?? 1), {
+        page: areaOf('page', size, section),
+        margin: areaOf('margin', size, section),
+        settings: s.drawGrid,
+        gridShown: s.gridlines,
+      });
+    };
     // Select Objects: what the frame holds, or the object that was clicked.
     controller.current.onSelectArea = (area, add) =>
       void (async () => {
@@ -1552,7 +1579,10 @@ function EditorInner({
     platform.engine.init().then(
       () => {
         store.setState({ engineReady: true });
-        void controller.current?.setUiLanguage(store.getState().language);
+        // Nothing is open yet, so there is nothing to draw again.
+        void platform.engine
+          .command({ cmd: 'setUiLanguage', language: store.getState().language })
+          .catch(() => undefined);
         // User dictionary kept by this browser / app (a convenience: words re-added each start).
         for (const word of loadUserWords())
           void controller.current?.run({ cmd: 'spellAddWord', word });
@@ -1690,7 +1720,6 @@ function EditorInner({
     const info = store.getState().doc;
     if (!splitOn || !host || !main || !info) return;
     const base = { ...paneOptions.current };
-    delete base.onViewport;
     const second = new DocumentView(host, platform.engine, {
       ...base,
       onPageChange: (page) => {
@@ -1723,6 +1752,34 @@ function EditorInner({
       store.setState({ zoom: main.zoom });
     };
   }, [splitOn, platform, store, activatePane]);
+  // View › Gridlines: from the margins of the caret's section, or from a point of the page.
+  const gridSection = state.edit?.format.section;
+  const [gridTop, gridRight, gridBottom, gridLeft] = gridSection
+    ? [
+        gridSection.marginTop,
+        gridSection.marginRight,
+        gridSection.marginBottom,
+        gridSection.marginLeft,
+      ].map((v) => v / 20)
+    : [72, 72, 72, 72];
+  useEffect(() => {
+    const g = state.drawGrid;
+    for (const v of drawViews())
+      v.setGridlines(state.gridlines, {
+        dx: g.dx * Math.max(1, g.everyX),
+        dy: g.dy * Math.max(1, g.everyY),
+        inset: g.fromMargins ? [gridTop!, gridRight!, gridBottom!, gridLeft!] : [g.y, 0, 0, g.x],
+      });
+  }, [
+    drawViews,
+    splitOn,
+    state.gridlines,
+    state.drawGrid,
+    gridTop,
+    gridRight,
+    gridBottom,
+    gridLeft,
+  ]);
   // The panes changed size without a window resize: lay the pages out again.
   useEffect(() => {
     window.dispatchEvent(new Event('resize'));
@@ -1986,6 +2043,11 @@ function EditorInner({
     idle: async () => controller.current?.idle(),
     save: async () => registryRef.current?.execute('file.save', store.getState()),
     discard: () => slots.drop(),
+    keep: keepChanges,
+  });
+  const closeDocument = leave.close;
+  useEffect(() => {
+    mayLeave.current = leave.mayLeave;
   });
 
   const discardRecovery = useCallback(
@@ -2167,6 +2229,14 @@ function EditorInner({
         }
       },
     });
+    if (platform.window.closeDocument) {
+      r.register({
+        id: 'file.close',
+        ...(platform.kind === 'desktop' ? { shortcut: 'Ctrl+W' } : {}),
+        isEnabled: hasDoc,
+        run: () => closeDocument(),
+      });
+    }
     r.register({
       id: 'file.openSample',
       isEnabled: () => !!sampleUrl,
@@ -2565,6 +2635,25 @@ function EditorInner({
       run: () => store.setState({ panel: 'replace' }),
     });
     // Find › Go To: a page, section, heading or comment.
+    // Back to the places of the last edits, round and round.
+    for (const [id, shortcut] of [
+      ['edit.lastEdit', 'Shift+F5'],
+      ['edit.lastEditBack', 'Ctrl+Alt+Z'],
+    ] as const) {
+      r.register({ id, shortcut, isEnabled: hasDoc, run: () => run({ cmd: 'goToLastEdit' }) });
+    }
+    for (const [id, shortcut, text] of [
+      ['insert.copyrightSign', 'Ctrl+Alt+C', '©'],
+      ['insert.registeredSign', 'Ctrl+Alt+R', '®'],
+      ['insert.trademarkSign', 'Ctrl+Alt+T', '™'],
+    ] as const) {
+      r.register({
+        id,
+        shortcut,
+        isEnabled: hasDoc,
+        run: () => run({ cmd: 'insertText', text }),
+      });
+    }
     r.register({
       id: 'edit.goTo',
       shortcut: 'Ctrl+G',
@@ -2689,18 +2778,16 @@ function EditorInner({
       isEnabled: hasDoc,
       run: async () => {
         const clip = platform.clipboard;
-        const text = await clip.readText().catch(() => '');
-        const html = (await clip.readHtml?.().catch(() => '')) ?? '';
+        const all = await Promise.resolve(clip.read?.()).catch(() => undefined);
+        const text = all?.text ?? (await clip.readText().catch(() => ''));
+        const html = all?.html ?? (await clip.readHtml?.().catch(() => '')) ?? '';
         const last = controller.current?.lastClip;
         const own = last && (!text || last.text === text) ? last : null;
-        pasteClip.current = {
+        setPasteClip({
           text: text || own?.text || '',
           html: html || own?.html || '',
           internal: own?.internal ?? '',
-        };
-        setPasteAvail({
-          html: !!pasteClip.current.html || !!pasteClip.current.internal,
-          text: !!pasteClip.current.text,
+          png: own?.png ?? (all?.image ? toBase64(all.image) : undefined),
         });
         store.setState({ dialog: 'pasteSpecial' });
       },
@@ -2927,7 +3014,12 @@ function EditorInner({
       isEnabled: (s) => !!f(s)?.link,
       run: (s) => {
         const link = f(s)?.link;
-        if (link && !link.startsWith('#')) void platform.shell.openExternal?.(link).catch(() => {});
+        // A place in the document: its bookmark, or the start (`#_top` has no bookmark).
+        if (link === '#_top' || link === '#') {
+          const start = { p: 0, o: 0 };
+          void run({ cmd: 'setSelection', selection: { anchor: start, focus: start } });
+        } else if (link?.startsWith('#')) void run({ cmd: 'bookmarkGoTo', name: link.slice(1) });
+        else if (link) void platform.shell.openExternal?.(link).catch(() => {});
       },
     });
     r.register({
@@ -2953,6 +3045,17 @@ function EditorInner({
       id: 'insert.table',
       isEnabled: hasDoc,
       run: () => run({ cmd: 'insertTable', rows: 3, cols: 3 }),
+    });
+    // Table Design › Table Styles: the dialogs of the gallery.
+    r.register({
+      id: 'table.modifyStyle',
+      isEnabled: (s) => !!f(s)?.table?.style,
+      run: () => store.setState({ dialog: 'tableStyleModify' }),
+    });
+    r.register({
+      id: 'table.newStyle',
+      isEnabled: hasDoc,
+      run: () => store.setState({ dialog: 'tableStyleNew' }),
     });
     // Insert › Table › Insert Table…: rows, columns and AutoFit.
     r.register({
@@ -3372,6 +3475,37 @@ function EditorInner({
       id: 'insert.equation',
       shortcut: 'Alt+=',
       isEnabled: hasDoc,
+      // An empty place in the text to type in; where equations are not edited in place (headers,
+      // notes, text boxes) the equation dialog.
+      run: async () => {
+        const leaving = !!store.getState().edit?.math;
+        const r = await focusBack(
+          controller.current?.run({
+            cmd: 'mathNew',
+            prompt: i18nInstance.t('equation.prompt'),
+          }) ?? Promise.resolve(null),
+          () => view.current?.focus(),
+        );
+        if (r && !r.error && !r.math && !leaving) store.setState({ dialog: 'equation' });
+      },
+    });
+    // The equation as a building block of the Equations gallery (§17.18.15 `eq`).
+    r.register({
+      id: 'equation.save',
+      isEnabled: (s) => hasDoc(s) && canSaveEquation(s.edit),
+      run: async () => {
+        if (store.getState().edit?.math) await controller.current?.run({ cmd: 'mathSelect' });
+        store.setState({ dialog: 'saveEquation' });
+      },
+    });
+    r.register({
+      id: 'equation.options',
+      isEnabled: hasDoc,
+      run: () => store.setState({ dialog: 'equationOptions' }),
+    });
+    r.register({
+      id: 'equation.dialog',
+      isEnabled: hasDoc,
       run: () => store.setState({ dialog: 'equation' }),
     });
     r.register({
@@ -3462,11 +3596,28 @@ function EditorInner({
       isEnabled: hasDoc,
       isChecked: (s) => s.gridlines,
       run: (s) => {
-        const on = !s.gridlines;
-        view.current?.setGridlines(on);
-        splitView.current?.setGridlines(on);
-        store.setState({ gridlines: on });
+        // The grid or the guides, as the menu of the desktop has it.
+        const gridlines = !s.gridlines;
+        store.setState({
+          gridlines,
+          drawGrid: gridlines ? { ...s.drawGrid, guides: false } : s.drawGrid,
+        });
       },
+    });
+    r.register({
+      id: 'view.alignmentGuides',
+      isEnabled: hasDoc,
+      isChecked: (s) => s.drawGrid.guides,
+      run: (s) => {
+        const drawGrid = { ...s.drawGrid, guides: !s.drawGrid.guides };
+        keepGrid(drawGrid);
+        store.setState({ drawGrid, gridlines: s.gridlines && !drawGrid.guides });
+      },
+    });
+    r.register({
+      id: 'view.gridSettings',
+      isEnabled: hasDoc,
+      run: () => store.setState({ dialog: 'drawGrid' }),
     });
     r.register({
       id: 'view.zoomDialog',
@@ -3770,7 +3921,16 @@ function EditorInner({
       isEnabled: hasDoc,
       run: () => run({ cmd: 'insertToc' }),
     });
-    r.register({ id: 'references.updateToc', isEnabled: hasDoc, run: () => updateFields() });
+    // Update Table: asks what to update; the document's fields when it has no table of contents.
+    r.register({
+      id: 'references.updateToc',
+      isEnabled: hasDoc,
+      run: async () => {
+        const r = await controller.current?.run({ cmd: 'tocState' });
+        if (r?.toc?.exists) store.setState({ dialog: 'updateToc' });
+        else store.setState({ status: { kind: 'info', key: 'status.noToc' } });
+      },
+    });
     // Captions › Update Table, Index › Update Index, Table of Authorities › Update: the
     // document's fields again, while the caret is in such a table (as in word processors).
     for (const [id, kind] of [
@@ -3898,7 +4058,7 @@ function EditorInner({
     r.register({
       id: 'references.insertCaption',
       isEnabled: hasDoc,
-      run: () => store.setState({ panel: 'caption' }),
+      run: () => store.setState({ dialog: 'caption' }),
     });
     r.register({
       id: 'references.crossReference',
@@ -3906,13 +4066,16 @@ function EditorInner({
       run: () => store.setState({ panel: 'crossref' }),
     });
     // Tables of figures, indexes, tables of authorities, note conversion (ReferenceDialogs).
-    for (const [id, dialog] of [
+    for (const [id, dialog, shortcut] of [
+      ['references.noteDialog', 'footnotes'],
       ['references.tableOfFigures', 'tableOfFigures'],
-      ['references.markEntry', 'markEntry'],
+      ['references.markEntry', 'markEntry', 'Alt+Shift+X'],
       ['references.insertIndex', 'insertIndex'],
-      ['references.markCitation', 'markCitation'],
+      ['references.markCitation', 'markCitation', 'Alt+Shift+I'],
       ['references.insertToa', 'insertToa'],
       ['references.convertNotes', 'convertNotes'],
+      ['references.customToc', 'toc'],
+      ['references.markTocEntry', 'tocEntry', 'Alt+Shift+O'],
       // Citations and bibliography (CitationDialogs, CORE-CITE-001).
       ['references.insertCitation', 'insertCitation'],
       ['references.newSource', 'newSource'],
@@ -3921,6 +4084,7 @@ function EditorInner({
     ] as const) {
       r.register({
         id,
+        shortcut,
         isEnabled: (s) => hasDoc(s) && !s.edit?.story,
         run: () => store.setState({ dialog }),
       });
@@ -4048,7 +4212,8 @@ function EditorInner({
         // The copy: the current state saved, opened as a new untitled document, then rewritten.
         const bytes = await platform.engine.saveDocx();
         const name = translatedName(store.getState().doc?.name ?? 'document.docx', to);
-        await openFile({ bytes, name });
+        // Kept open (Cancel, or the copy failed): the original is not rewritten.
+        if (!(await openFile({ bytes, name }))) return;
         await controller.current?.run({ cmd: 'translationApply', segments });
         return i18nInstance.t('translate.done.document', { name, count: segments.length });
       },
@@ -4379,9 +4544,15 @@ function EditorInner({
       outline: 'view.outline',
       read: 'view.readMode',
     } as const;
+    const viewKeys: Partial<Record<keyof typeof viewIds, string>> = {
+      print: 'Ctrl+Alt+P',
+      draft: 'Ctrl+Alt+N',
+      outline: 'Ctrl+Alt+O',
+    };
     for (const mode of ['print', 'web', 'draft', 'outline', 'read'] as const) {
       r.register({
         id: viewIds[mode],
+        shortcut: viewKeys[mode],
         isEnabled: hasDoc,
         isChecked: (s) => s.viewMode === mode,
         run: (s) => {
@@ -4784,11 +4955,59 @@ function EditorInner({
         run: () => run({ cmd: 'pictureOrder', order }),
       });
     }
+    /** The page or its margins; `null`: the objects themselves. */
+    const areaFor = (s: EditorState, to: 'page' | 'margin' | 'objects', page: number) => {
+      const size = s.doc?.pages[page];
+      return size && to !== 'objects' ? areaOf(to, size, f(s)?.section) : null;
+    };
+    const arrange = async (
+      objects: readonly DocObject[],
+      by: (frame: NonNullable<DocObject['frame']>) => { dx: number; dy: number },
+    ) => {
+      await controller.current?.moveObjects(
+        objects.flatMap((object) => (object.frame ? [{ object, ...by(object.frame) }] : [])),
+      );
+      view.current?.focus();
+    };
     for (const align of PICTURE_ALIGNS) {
       r.register({
         id: `picture.align.${align}`,
         isEnabled: onFloating,
-        run: () => run({ cmd: 'pictureAlign', align }),
+        run: (s) => {
+          const picked = s.pickedObjects;
+          const to = alignsTo(s.alignTo, picked.length);
+          if (picked.length < 2) return run({ cmd: 'pictureAlign', align, page: to === 'page' });
+          const all = around(picked.flatMap((o) => o.frame ?? []));
+          return arrange(picked, (o) => alignMove(o, align, areaFor(s, to, o.page) ?? all));
+        },
+      });
+    }
+    for (const axis of ['horizontal', 'vertical'] as const) {
+      r.register({
+        id: `picture.distribute.${axis}`,
+        isEnabled: (s) =>
+          onFloating(s) && canDistribute(s.alignTo, Math.max(1, s.pickedObjects.length)),
+        run: async (s) => {
+          let objects = s.pickedObjects;
+          if (objects.length === 0) {
+            const all = (await controller.current?.query({ cmd: 'docObjects' }))?.objects ?? [];
+            objects = all.filter((o) => o.selected && o.floating);
+          }
+          const frames = objects.flatMap((o) => o.frame ?? []);
+          const first = frames[0];
+          if (!first) return;
+          const area = areaFor(s, alignsTo(s.alignTo, objects.length), first.page);
+          const moves = distributeMoves(frames, axis, area ?? undefined);
+          await arrange(objects, (f) => moves[frames.indexOf(f)]!);
+        },
+      });
+    }
+    for (const to of ['page', 'margin', 'objects'] as const) {
+      r.register({
+        id: `picture.alignTo.${to}`,
+        isEnabled: (s) => onFloating(s) && (to !== 'objects' || s.pickedObjects.length > 1),
+        isChecked: (s) => alignsTo(s.alignTo, s.pickedObjects.length) === to,
+        run: () => store.setState({ alignTo: to }),
       });
     }
     // Group: the objects picked in the Selection pane; Ungroup: the group at the selection.
@@ -4850,6 +5069,7 @@ function EditorInner({
     sampleUrl,
     openFile,
     newDocument,
+    closeDocument,
     fail,
     i18nInstance,
     loaded,
@@ -4869,7 +5089,7 @@ function EditorInner({
   }, [registry]);
   /* eslint-enable react-hooks/refs */
   useEffect(() => {
-    equationDialog.current = () => void registry.execute('insert.equation', store.getState());
+    equationDialog.current = () => void registry.execute('equation.dialog', store.getState());
   }, [registry, store]);
 
   // Keyboard shortcuts (registry); plain typing and caret keys go through the IME textarea.
@@ -5403,11 +5623,10 @@ function EditorInner({
   // The loader only dereferences the controller ref when a menu opens, never during render.
   // eslint-disable-next-line react-hooks/refs
   const chartGallery = docGalleryLoader(runCommand);
-  // The table lines, handles and ruler markers of Print Layout (one view of the document).
+  // The table lines, handles and ruler markers of the views with a page (or strip) to edit.
   const framesOn =
     !!state.doc &&
-    state.viewMode === 'print' &&
-    !splitOn &&
+    (state.viewMode === 'print' || state.viewMode === 'web') &&
     !state.drawTool &&
     !state.security?.readOnly;
   const edited = state.edit;
@@ -5433,6 +5652,13 @@ function EditorInner({
       own ? cmds : [{ cmd: 'setSelection', selection: { anchor: at, focus: at } }, ...cmds],
     ).then(focusDoc);
   };
+  useThemeSource(
+    useCallback(
+      () =>
+        controller.current?.run({ cmd: 'design' }).then((r) => r?.design) ?? Promise.resolve(null),
+      [],
+    ),
+  );
   const runFocus = (c: EditCommand) =>
     focusBack(controller.current?.run(c) ?? Promise.resolve(null), focusDoc);
   // The blocks a gallery control offers (§17.5.2 docPartGallery / docPartCategory), loaded
@@ -6013,6 +6239,7 @@ function EditorInner({
               <UnderlineMenu
                 disabled={noDoc}
                 underlined={!!state.edit?.format?.underline}
+                color={fs?.advanced?.underlineColor}
                 onPick={(format) => void runFocus({ cmd: 'formatText', format })}
               />,
             ),
@@ -6045,7 +6272,7 @@ function EditorInner({
                 kind="color"
                 label={t('commands.format.color')}
                 testId="text-color"
-                value={fs?.color}
+                value={fs ? textColorOf(fs) : undefined}
                 disabled={noDoc}
                 onPick={(hex) =>
                   void runFocus({ cmd: 'formatText', format: { kind: 'color', hex } })
@@ -6118,7 +6345,7 @@ function EditorInner({
                 kind="shading"
                 label={t('commands.format.shading')}
                 testId="paragraph-shading"
-                value={undefined}
+                value={fs ? withTheme(fs.shading, fs.shadingTheme) : undefined}
                 disabled={noDoc}
                 onPick={(hex) =>
                   void runFocus({ cmd: 'formatParagraph', format: { kind: 'shading', hex } })
@@ -6474,6 +6701,22 @@ function EditorInner({
                     })
                   }
                   onNew={() => void registry.execute('insert.equation', store.getState())}
+                  query={queryCommand}
+                  onBlock={(key) => void runFocus({ cmd: 'insertBuildingBlock', key })}
+                  extra={[
+                    {
+                      id: 'equation.dialog',
+                      label: t('commands.equation.dialog'),
+                      enabled: true,
+                      run: () => void registry.execute('equation.dialog', store.getState()),
+                    },
+                    {
+                      id: 'equation.save',
+                      label: t('commands.equation.save'),
+                      enabled: canSaveEquation(state.edit),
+                      run: () => void registry.execute('equation.save', store.getState()),
+                    },
+                  ]}
                   close={close}
                 />
               ),
@@ -7070,7 +7313,7 @@ function EditorInner({
             kind="color"
             label={t('commands.format.color')}
             testId="mini-text-color"
-            value={fs?.color}
+            value={fs ? textColorOf(fs) : undefined}
             disabled={noDoc}
             onPick={(hex) => void runFocus({ cmd: 'formatText', format: { kind: 'color', hex } })}
           />,
@@ -7146,12 +7389,16 @@ function EditorInner({
         appName={host?.brandName ? `${host.brandName} · ${appName}` : appName}
         docName={state.untitled ? plainName(state.doc?.name ?? '') : (state.doc?.name ?? '')}
         saveState={
-          state.doc ? (state.recovered || state.edit?.modified ? 'unsaved' : 'saved') : null
+          state.doc
+            ? state.recovered || state.edit?.modified || leave.asking
+              ? 'unsaved'
+              : 'saved'
+            : null
         }
         saveLabel={t(
           state.recovered
             ? 'titleBar.recovered'
-            : state.edit?.modified
+            : state.edit?.modified || leave.asking
               ? 'titleBar.unsaved'
               : 'titleBar.saved',
         )}
@@ -7260,26 +7507,6 @@ function EditorInner({
               data-testid="document-view"
               data-marks={state.showMarks ? 'true' : undefined}
             />
-            {framesOn && draw.state.tool === 'select' && (
-              <TableFrames
-                workspace={workspace}
-                view={view}
-                pageBox={pageBox}
-                caret={caretTable}
-                revision={state.layoutVersion}
-                query={queryCommand}
-                run={runInTable}
-              />
-            )}
-            {framesOn && state.edit?.math && pageBox && draw.state.tool === 'select' && (
-              <EquationFrame
-                box={pageBox}
-                math={state.edit.math}
-                equation={state.edit.equation}
-                run={runCommand}
-                onDone={focusDoc}
-              />
-            )}
             {draw.layer}
             {splitOn && (
               <>
@@ -7326,6 +7553,29 @@ function EditorInner({
                   data-testid="document-view-split"
                 />
               </>
+            )}
+            {/* Over both panes. */}
+            {framesOn && draw.state.tool === 'select' && (
+              <TableFrames
+                workspace={workspace}
+                views={drawViews}
+                pageBox={pageBox}
+                caret={caretTable}
+                revision={state.layoutVersion}
+                movable={state.viewMode === 'print'}
+                query={queryCommand}
+                run={runInTable}
+              />
+            )}
+            {framesOn && state.edit?.math && pageBox && draw.state.tool === 'select' && (
+              <EquationFrame
+                box={pageBox}
+                math={state.edit.math}
+                equation={state.edit.equation}
+                run={runCommand}
+                onSave={() => void registry.execute('equation.save', store.getState())}
+                onDone={focusDoc}
+              />
             )}
             <TaskPaneHost
               layout={paneLayout}
@@ -7654,6 +7904,26 @@ function EditorInner({
                 }}
               />
             )}
+            {state.dialog === 'drawGrid' && (
+              <DrawGridDialog
+                settings={state.drawGrid}
+                shown={state.gridlines}
+                language={state.language}
+                onApply={(drawGrid, gridlines) => {
+                  keepGrid(drawGrid);
+                  store.setState({ drawGrid, gridlines });
+                }}
+                onClose={closeDialog}
+              />
+            )}
+            {state.dialog === 'equationOptions' && (
+              <EquationOptionsDialog
+                run={runCommand}
+                query={queryCommand}
+                language={state.language}
+                onClose={closeDialog}
+              />
+            )}
             {state.dialog === 'autoCorrect' && (
               <AutoCorrectDialog
                 run={runCommand}
@@ -7924,28 +8194,31 @@ function EditorInner({
                 }}
               />
             )}
+            {(state.dialog === 'tableStyleModify' || state.dialog === 'tableStyleNew') && (
+              <TableStyleHost
+                which={state.dialog === 'tableStyleNew' ? 'new' : 'modify'}
+                from={state.edit?.format.table?.style}
+                query={queryCommand}
+                run={runCommand}
+                onClose={closeDialog}
+              />
+            )}
             {state.dialog === 'link' && (
               <LinkDialog
                 current={state.edit?.format.link}
+                extra={state.edit?.format.linkExtra}
+                query={queryCommand}
+                run={(cmd) => void runFocus(cmd)}
                 onClose={closeDialog}
-                onApply={(target, display) => {
-                  closeDialog();
-                  void runFocus({ cmd: 'setLink', target, display });
-                }}
-                onRemove={() => {
-                  closeDialog();
-                  void runFocus({ cmd: 'setLink', target: '' });
-                }}
               />
             )}
-            {state.dialog === 'pasteSpecial' && (
+            {state.dialog === 'pasteSpecial' && pasteClip && (
               <PasteSpecialDialog
-                available={pasteAvail}
+                clip={pasteClip}
                 onClose={closeDialog}
-                onPaste={(mode: DocPasteMode) => {
-                  const c = pasteClip.current;
-                  closeDialog();
-                  if (c) void runFocus({ cmd: 'paste', ...c, mode });
+                onPaste={(form) => {
+                  void controller.current?.pasteSpecial(pasteClip, form);
+                  focusDoc();
                 }}
               />
             )}
@@ -8174,6 +8447,21 @@ function EditorInner({
                 onClose={closeDialog}
               />
             )}
+            {state.dialog === 'caption' && (
+              <CaptionDialog
+                run={runCommand}
+                onTable={!!state.edit?.format.table}
+                onClose={closeDialog}
+              />
+            )}
+            {state.dialog === 'footnotes' && (
+              <FootnoteDialog
+                run={runCommand}
+                sections={state.edit?.format.section?.count ?? 1}
+                canInsert={!state.edit?.story}
+                onClose={closeDialog}
+              />
+            )}
             {isCitationDialog(state.dialog) && (
               <CitationDialog
                 which={state.dialog}
@@ -8214,8 +8502,13 @@ function EditorInner({
                 onContinue={(choice) => signLineRef.current?.(choice)}
               />
             )}
-            {state.dialog === 'saveBlock' && (
-              <SaveBlockDialog run={runCommand} query={queryCommand} onClose={closeDialog} />
+            {(state.dialog === 'saveBlock' || state.dialog === 'saveEquation') && (
+              <SaveBlockDialog
+                run={runCommand}
+                query={queryCommand}
+                gallery={state.dialog === 'saveEquation' ? 'eq' : undefined}
+                onClose={closeDialog}
+              />
             )}
             {state.dialog === 'blocksOrganizer' && (
               <BlocksOrganizer
@@ -8329,9 +8622,9 @@ function EditorInner({
                 fonts={state.fonts.map((f) => f.name)}
                 loadStyles={loadStyles}
                 goTo={{
-                  go: async (target) =>
+                  go: async (kind, target) =>
                     (await controller.current?.atomic((s) =>
-                      goToPlace(s, target, () => store.getState()),
+                      goToPlace(s, target, () => store.getState(), kind),
                     )) ?? false,
                 }}
               />
@@ -8344,7 +8637,6 @@ function EditorInner({
                 onClose={closePanel}
               />
             )}
-            {state.panel === 'caption' && <CaptionPanel run={runCommand} onClose={closePanel} />}
             {state.panel === 'savePassword' && (
               <SavePasswordPanel
                 onSet={(password) => void runCommand({ cmd: 'setSavePassword', password })}
@@ -8397,7 +8689,8 @@ function EditorInner({
                 onSubmit={(pw) => {
                   const p = store.getState().passwordPrompt;
                   store.setState({ passwordPrompt: null });
-                  if (p) void openFile(p.file, p.doc ?? undefined, pw);
+                  // Asked before the password was.
+                  if (p) void openHere(p.file, p.doc ?? undefined, pw);
                 }}
                 onCancel={() => store.setState({ passwordPrompt: null })}
               />
@@ -8835,6 +9128,7 @@ function EditorInner({
         onShare={host?.showShare ? host.onShare : undefined}
         onCloseDocument={host?.showClose ? host.onClose : undefined}
       />
+      <MoreColors />
     </BlueFluentProvider>
   );
 }

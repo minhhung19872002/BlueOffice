@@ -14,6 +14,7 @@ import type { DocShapeTool } from './shapeFormat/catalog';
 import { keySize, objectKey, type ObjectKeyAction } from './shapeFormat/objectKeys';
 import { DOC_REPEATABLE, RepeatTracker } from './repeat';
 import { clipboardHistory, type ClipboardHistory, type ClipItem } from './clipboard/history';
+import type { Box, Snap } from './objectAlign';
 import { GRIP, dragged, handleAt, inFrame, knobSide, onKnob, turnTo } from './objectHandles';
 import { CopyInFlight } from './clipboard/copyInFlight';
 import {
@@ -25,6 +26,7 @@ import {
   type DocPasteRecord,
   type PasteDefaults,
 } from './clipboard/docPaste';
+import type { PasteClip, PasteForm } from './PasteSpecialDialog';
 
 /** What the controller needs from the view (DocumentView implements it). */
 export interface EditView {
@@ -46,6 +48,7 @@ export interface EditView {
     frame: SelRect | null,
     sizes?: boolean,
     turn?: import('@blueoffice/canvas-host').ObjectTurn,
+    guides?: { x: number[]; y: number[] },
   ): void;
   /** The caret for the screen-reader mirror (`edited`: the result changed the document). */
   setAccessibleSelection?(focus: EditResult['selection']['focus'], edited: boolean): void;
@@ -87,6 +90,17 @@ export interface DocSteps {
   query(cmd: EditCommand): Promise<EditResult | null>;
   insertImage(bytes: Uint8Array, name: string): Promise<EditResult | null>;
 }
+
+/**
+ * What palettes and dialogs ask when they open. The answer tells about the main text: put on the
+ * screen, it would take the caret out of the text box or header being edited.
+ */
+const QUESTIONS: ReadonlySet<EditCommand['cmd']> = new Set([
+  'design',
+  'tocState',
+  'captionState',
+  'noteSetup',
+]);
 
 /** How far from a table line the eraser still takes it (points). */
 const ERASER_REACH = 5;
@@ -213,6 +227,7 @@ export class DocController {
   /** Run a command after the previous ones (stamped with the host clock for revisions).
    * Any other edit or click ends the chance to change the last paste's mode. */
   run(cmd: EditCommand): Promise<EditResult | null> {
+    if (QUESTIONS.has(cmd.cmd)) return this.query(cmd);
     this.setPaste(null);
     this.repeats.record(cmd);
     return this.exec(cmd);
@@ -487,11 +502,18 @@ export class DocController {
 
   /** Moves the picked objects by (`dx`, `dy`) points, one undo step. */
   private movePicked(dx: number, dy: number): Promise<void> {
-    const objects = [...this.picked()];
+    return this.moveObjects(this.picked().map((object) => ({ object, dx, dy })));
+  }
+
+  /** Where the object dragged to `box` stops: alignment guides, the drawing grid. */
+  snap: ((page: number, box: Box) => Snap) | null = null;
+
+  /** Moves objects, each by its own (`dx`, `dy`) points, one undo step. */
+  moveObjects(moves: readonly { object: DocObject; dx: number; dy: number }[]): Promise<void> {
     return this.atomic(async (steps) => {
       const depth = (await steps.run({ cmd: 'historyLen' }))?.count ?? null;
       try {
-        for (const o of objects) {
+        for (const { object: o, dx, dy } of moves) {
           const { p, o: at } = o.selection.anchor;
           await steps.run({ cmd: 'setDrawingFrame', para: p, at, dx, dy });
         }
@@ -923,14 +945,22 @@ export class DocController {
         }
       }
       // Shift, and a picture's corner always, keep the proportions.
+      const free = { x: o.d.x + dx, y: o.d.y + dy, w: o.d.w, h: o.d.h };
+      // Alt: anywhere, whatever is near.
+      const stop = o.handle || e.alt || (dx === 0 && dy === 0) ? null : this.snap?.(o.d.page, free);
       const to = o.handle
         ? dragged(o.d, o.handle, dx, dy, e.shift || !!o.d.picture)
-        : { x: o.d.x + dx, y: o.d.y + dy, w: o.d.w, h: o.d.h };
+        : { ...free, ...(stop && { x: stop.x, y: stop.y }) };
       if (e.type === 'drag') {
         o.moved = true;
         // The frame shows where the object goes.
         if (e.page === o.d.page)
-          this.view.setObjectHandles?.({ page: o.d.page, ...to }, true, this.turnOf(o.d));
+          this.view.setObjectHandles?.(
+            { page: o.d.page, ...to },
+            true,
+            this.turnOf(o.d),
+            stop?.guides,
+          );
         return;
       }
       this.objectDrag = null;
@@ -1234,6 +1264,22 @@ export class DocController {
       text: rec.text,
       mode,
     });
+  }
+
+  /** Paste Special: `clip` in the form chosen in the dialog. */
+  pasteSpecial(clip: PasteClip, form: PasteForm): Promise<EditResult | null> {
+    this.setPaste(null);
+    const mode = form === 'document' || form === 'html' ? 'keep' : form;
+    return this.pasteAs(
+      {
+        ...clip,
+        // The HTML of a copy made here instead of the content itself.
+        internal: form === 'html' ? '' : clip.internal,
+        source: clip.internal ? 'same' : clip.html ? 'other' : 'plain',
+        mode,
+      },
+      mode,
+    );
   }
 
   /**

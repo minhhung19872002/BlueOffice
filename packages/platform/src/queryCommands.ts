@@ -55,6 +55,7 @@ export const DOC_QUERY_COMMANDS: readonly string[] = [
   'equationTemplates',
   'mathStructures',
   'mathLatex',
+  'mathOptions',
   'pageLayout',
   'pictureArtisticPreviews',
   'revealFormatting',
@@ -72,6 +73,11 @@ export const DOC_QUERY_COMMANDS: readonly string[] = [
   'findResults',
   'tableLineAt',
   'design',
+  // What dialogs ask when they open.
+  'tocState',
+  'captionState',
+  'noteSetup',
+  'goToPlaces',
   'equation',
   'signatureLines',
   // Draws generated chart texts in the language of the interface.

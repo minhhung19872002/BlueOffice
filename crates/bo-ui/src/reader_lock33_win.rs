@@ -105,7 +105,7 @@ const CHANGES: &[&str] = &[
 ];
 
 /// Whether `id` changes the document.
-fn changes(id: &str) -> bool {
+pub(super) fn changes(id: &str) -> bool {
     CHANGES.contains(&id)
         || id.starts_with("fd.")
         || (id.starts_with("acc.")
@@ -160,7 +160,7 @@ impl ReaderWindow {
 
     /// `id` is grey because a signature allows no change of the active document.
     pub(super) fn locked33(&self, id: &str) -> bool {
-        changes(id) && self.sealed32()
+        (changes(id) && self.sealed32()) || self.denied35(id)
     }
 
     /// Place of the Fill & Sign tab on the ribbon, when it is there.

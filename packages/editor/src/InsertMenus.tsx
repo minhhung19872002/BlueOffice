@@ -1,8 +1,19 @@
 import { useTranslation } from '@blueoffice/i18n';
-import type { EquationPicture as Picture, EquationTemplate } from '@blueoffice/platform';
+import {
+  blocksOfGroup,
+  type EditCommand,
+  type EditResult,
+  type EquationPicture as Picture,
+  type EquationTemplate,
+} from '@blueoffice/platform';
 import { loadRecentSymbols, pushRecentSymbol } from '@blueoffice/ui';
 import { useEffect, useState } from 'react';
+import { BlockPreview, useBlocks } from './BuildingBlocks';
+import { blockLabel } from './builtinBlocks';
 import styles from './InsertMenus.module.css';
+
+/** No building blocks. */
+const NO_BLOCKS = () => Promise.resolve(null);
 
 /**
  * Menus of Insert › Symbols: the symbols used last, and the ready-made equations of the engine.
@@ -77,13 +88,15 @@ export function EquationPicture({
   scale?: number;
 }) {
   if (!p) return <span className={styles.linear}>{linear}</span>;
-  const h = p.asc + p.desc;
+  // The boxes of empty places may stand out of the line of the glyphs.
+  const top = Math.min(-p.asc, ...(p.empty ?? []).map(([, y]) => y));
+  const h = Math.max(p.desc, ...(p.empty ?? []).map(([, y, , height]) => y + height)) - top;
   return (
     <svg
       className={styles.built}
       width={(p.w + 2) * scale}
       height={(h + 2) * scale}
-      viewBox={`-1 ${-p.asc - 1} ${p.w + 2} ${h + 2}`}
+      viewBox={`-1 ${top - 1} ${p.w + 2} ${h + 2}`}
       aria-hidden="true"
       focusable="false"
     >
@@ -106,17 +119,24 @@ export function EquationMenuPanel({
   onPick,
   onNew,
   extra = [],
+  query = NO_BLOCKS,
+  onBlock,
   close,
 }: {
   load: () => Promise<EquationTemplate[]>;
   onPick: (e: EquationTemplate) => void;
   onNew: () => void;
+  /** Saved equations (the `eq` gallery of building blocks) and what picking one does. */
+  query?: (c: EditCommand) => Promise<EditResult | null>;
+  onBlock?: (key: string) => void;
   /** More commands after "new" (edit in place, …). */
   extra?: { id: string; label: string; enabled: boolean; run: () => void }[];
   close: () => void;
 }) {
   const { t } = useTranslation();
   const [templates, setTemplates] = useState<EquationTemplate[]>([]);
+  const [blocks] = useBlocks(query);
+  const saved = blocksOfGroup(blocks ?? [], 'equation');
   useEffect(() => {
     let live = true;
     void load().then((r) => {
@@ -146,6 +166,23 @@ export function EquationMenuPanel({
           >
             <span>{t(`equation.templates.${e.id}`)}</span>
             <EquationPicture picture={e.picture} linear={e.linear} />
+          </button>
+        ))}
+        {saved.map((b) => (
+          <button
+            key={b.key}
+            type="button"
+            role="menuitem"
+            className={styles.equation}
+            data-block={b.name}
+            onMouseDown={(ev) => ev.preventDefault()}
+            onClick={() => {
+              close();
+              onBlock?.(b.key);
+            }}
+          >
+            <span>{blockLabel(b, t)}</span>
+            <BlockPreview block={b} query={query} />
           </button>
         ))}
       </div>

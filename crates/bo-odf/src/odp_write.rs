@@ -25,7 +25,7 @@ use crate::{Result, MIME_ODP};
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
-const NS_PRESENTATION: &str = r#"xmlns:presentation="urn:oasis:names:tc:opendocument:xmlns:presentation:1.0" xmlns:smil="urn:oasis:names:tc:opendocument:xmlns:smil-compatible:1.0" xmlns:anim="urn:oasis:names:tc:opendocument:xmlns:animation:1.0""#;
+const NS_PRESENTATION: &str = r#"xmlns:script="urn:oasis:names:tc:opendocument:xmlns:script:1.0" xmlns:presentation="urn:oasis:names:tc:opendocument:xmlns:presentation:1.0" xmlns:smil="urn:oasis:names:tc:opendocument:xmlns:smil-compatible:1.0" xmlns:anim="urn:oasis:names:tc:opendocument:xmlns:animation:1.0""#;
 
 /// An ODF length in points of `emu` (1 pt = 12 700 EMU).
 fn pt(emu: i64) -> String {
@@ -770,7 +770,38 @@ fn write_table(out: &mut String, styles: &mut Styles, t: &OdpTable) {
     out.push_str("</table:table>");
 }
 
+/// The shape with its click listener (§10.3.19 `office:event-listeners`): the last child but the
+/// text of a drawn shape, after the content of a frame.
 fn write_shape(out: &mut String, styles: &mut Styles, pics: &mut Pictures, s: &OdpShape, z: usize) {
+    let listener = match (&s.link, &s.action) {
+        (Some(href), _) => format!(
+            r#"show" xlink:href="{}" xlink:type="simple" xlink:show="embed" xlink:actuate="onRequest"#,
+            escape(href)
+        ),
+        (None, Some(action)) => escape(action),
+        (None, None) => return write_drawing(out, styles, pics, s, z),
+    };
+    let mut el = String::new();
+    write_drawing(&mut el, styles, pics, s, z);
+    let listener = format!(
+        r#"<office:event-listeners><presentation:event-listener script:event-name="dom:click" presentation:action="{listener}"/></office:event-listeners>"#
+    );
+    let at = el
+        .strip_suffix("</draw:frame>")
+        .map(str::len)
+        .or_else(|| el.find('>').map(|i| i + 1))
+        .unwrap_or(el.len());
+    el.insert_str(at, &listener);
+    out.push_str(&el);
+}
+
+fn write_drawing(
+    out: &mut String,
+    styles: &mut Styles,
+    pics: &mut Pictures,
+    s: &OdpShape,
+    z: usize,
+) {
     if let Some(t) = &s.table {
         let _ = write!(
             out,

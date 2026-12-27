@@ -204,6 +204,8 @@ pub fn read_docx(bytes: &[u8]) -> Result<Document> {
     if !line_sigs.is_empty() {
         crate::sigline::apply_signatures(&mut doc, &line_sigs);
     }
+    // A stored colour that is not the theme's (the theme was changed by another program).
+    doc.refresh_theme_colors_read();
     doc.source = Some(Arc::new(SourcePackage {
         bytes: Arc::new(bytes.to_vec()),
         main_part: main,
@@ -217,6 +219,7 @@ pub fn read_docx(bytes: &[u8]) -> Result<Document> {
         notes_fingerprint: crate::writer::notes_fingerprint(&doc),
         even_and_odd_headers: doc.even_and_odd_headers,
         background: doc.design.background,
+        background_theme: doc.design.background_theme.clone(),
         background_fill: doc.design.background_fill.clone(),
         display_background_shape: doc.design.display_background_shape,
         borders_do_not_surround: (
@@ -224,6 +227,7 @@ pub fn read_docx(bytes: &[u8]) -> Result<Document> {
             doc.design.borders_do_not_surround_footer,
         ),
         do_not_shade_form_data: doc.design.do_not_shade_form_data,
+        math: doc.design.math.clone(),
         protection: doc.protection.clone(),
         hyphenation: doc.hyphenation,
         track_revisions: doc.track_revisions,
@@ -389,6 +393,35 @@ fn on_off_value(v: &str) -> bool {
     !matches!(v, "0" | "false" | "off")
 }
 
+/// One child of §22.1.2.62 mathPr.
+fn math_setting(m: &mut bo_model::MathSettings, name: &[u8], e: &BytesStart<'_>) {
+    let word = |to: &mut String| {
+        if let Some(v) = attr(e, b"val") {
+            *to = v;
+        }
+    };
+    let length = |to: &mut Twips| {
+        if let Some(v) = twips(e, b"val") {
+            *to = v;
+        }
+    };
+    match name {
+        b"mathFont" => word(&mut m.font),
+        b"brkBin" => word(&mut m.break_bin),
+        b"brkBinSub" => word(&mut m.break_bin_sub),
+        b"smallFrac" => m.small_frac = on_off(e),
+        b"dispDef" => m.display_defaults = on_off(e),
+        b"lMargin" => length(&mut m.left_margin),
+        b"rMargin" => length(&mut m.right_margin),
+        b"defJc" => word(&mut m.justify),
+        b"wrapIndent" => length(&mut m.wrap_indent),
+        b"wrapRight" => m.wrap_right = on_off(e),
+        b"intLim" => word(&mut m.int_limits),
+        b"naryLim" => word(&mut m.nary_limits),
+        _ => {}
+    }
+}
+
 fn twips(e: &BytesStart<'_>, a: &[u8]) -> Option<Twips> {
     attr(e, a)
         .and_then(|v| v.parse::<f64>().ok())
@@ -420,6 +453,20 @@ fn int(e: &BytesStart<'_>, a: &[u8]) -> Option<i64> {
 fn color_attr(e: &BytesStart<'_>, a: &[u8]) -> Option<Color> {
     attr(e, a).as_deref().and_then(Color::from_hex)
 }
+
+/// A theme colour from attributes such as `themeColor`, `themeTint`, `themeShade` or
+/// `themeFill`, … (§17.18.97 ST_ThemeColor, §17.18.38 ST_UcharHexNumber).
+fn theme_attr(e: &BytesStart<'_>, names: [&[u8]; 3]) -> Option<bo_model::ThemeColorRef> {
+    let byte = |a: &[u8]| attr(e, a).and_then(|v| u8::from_str_radix(&v, 16).ok());
+    attr(e, names[0]).map(|name| bo_model::ThemeColorRef {
+        name,
+        tint: byte(names[1]),
+        shade: byte(names[2]),
+    })
+}
+
+const THEME_COLOR: [&[u8]; 3] = [b"themeColor", b"themeTint", b"themeShade"];
+const THEME_FILL: [&[u8]; 3] = [b"themeFill", b"themeFillTint", b"themeFillShade"];
 
 fn align(v: Option<&str>) -> Option<Alignment> {
     match v? {
@@ -804,6 +851,10 @@ fn read_settings(data: &[u8], part: &str, doc: &mut Document) -> Result<()> {
                 }
                 // §17.15.1 doNotShadeFormData (CT_OnOff)
                 b"doNotShadeFormData" => doc.design.do_not_shade_form_data = on_off(&e),
+                // §22.1.2.62 mathPr, its children.
+                n if e.name().prefix().is_some_and(|p| p.as_ref() == "m") => {
+                    math_setting(&mut doc.design.math, n, &e);
+                }
                 // §17.15.1.29 documentProtection
                 b"documentProtection" => {
                     doc.protection = Some(crate::forms::read_protection(&e));
@@ -880,11 +931,13 @@ fn read_body(
             // §17.2.1 background (before the body): the page colour.
             Event::Empty(e) if name(&e) == b"background" => {
                 doc.design.background = color_attr(&e, b"color");
+                doc.design.background_theme = theme_attr(&e, THEME_COLOR);
             }
             // A fill effect (gradient, texture, pattern, picture) is a VML `v:background`
             // inside (ECMA-376 Part 4, §19.1.2.2 background, §19.1.2.5 fill).
             Event::Start(e) if name(&e) == b"background" => {
                 doc.design.background = color_attr(&e, b"color");
+                doc.design.background_theme = theme_attr(&e, THEME_COLOR);
                 let raw = capture(&mut r, true, at)?;
                 let dom = bo_drawingml::dom::parse(raw.xml.as_bytes(), &ctx.part).ok();
                 if let Some((fill, color)) = dom.as_ref().and_then(|d| {
@@ -1246,6 +1299,7 @@ fn read_paragraph(
 #[derive(Clone, Default)]
 struct RunCtx {
     link: Option<String>,
+    link_extra: Option<Box<bo_model::LinkExtra>>,
     ins: Option<RevMark>,
     del: Option<RevMark>,
 }
@@ -1254,6 +1308,7 @@ impl RunCtx {
     fn apply(&self, props: &mut RunProps) {
         if let Some(l) = &self.link {
             props.link = Some(l.clone());
+            props.link_extra.clone_from(&self.link_extra);
         }
         if self.ins.is_some() {
             props.ins.clone_from(&self.ins);
@@ -1296,7 +1351,9 @@ fn read_para_children(
                 let target = attr(e, b"id")
                     .and_then(|id| ctx.external(&id).or_else(|| ctx.target(&id)))
                     .or_else(|| attr(e, b"anchor").map(|a| format!("#{a}")));
+                let extra = bo_model::LinkExtra::new(attr(e, b"tooltip"), attr(e, b"tgtFrame"));
                 let inner = RunCtx {
+                    link_extra: extra.or_else(|| rc.link_extra.clone()),
                     link: target.or_else(|| rc.link.clone()),
                     ..rc.clone()
                 };
@@ -1352,6 +1409,7 @@ fn read_para_children(
                 p.runs.push(Run {
                     props: RunProps {
                         link: rc.link.clone(),
+                        link_extra: rc.link_extra.clone(),
                         ..RunProps::default()
                     },
                     content: vec![if n == b"commentRangeStart" {
@@ -2702,6 +2760,7 @@ fn read_ppr(r: &mut XmlReader<'_>, mut sect: Option<SectCtx<'_, '_>>) -> Result<
             // §17.3.1.31 shd: fill, pattern (§17.18.78) and pattern colour.
             b"shd" => {
                 p.shading = color_attr(e, b"fill");
+                p.shading_theme = theme_attr(e, THEME_FILL);
                 p.shading_pattern = shd_pattern(e);
             }
             // §17.3.1.24 pBdr
@@ -2834,7 +2893,11 @@ fn read_ppr(r: &mut XmlReader<'_>, mut sect: Option<SectCtx<'_, '_>>) -> Result<
 fn shd_pattern(e: &BytesStart<'_>) -> Option<bo_model::run_fx::ShadingPattern> {
     let val = attr(e, b"val").unwrap_or_else(|| "clear".into());
     let color = color_attr(e, b"color");
-    (val != "clear" || color.is_some()).then_some(bo_model::run_fx::ShadingPattern { val, color })
+    (val != "clear" || color.is_some()).then(|| bo_model::run_fx::ShadingPattern {
+        val,
+        color,
+        theme: theme_attr(e, THEME_COLOR),
+    })
 }
 
 fn read_border(e: &BytesStart<'_>) -> Border {
@@ -2842,6 +2905,7 @@ fn read_border(e: &BytesStart<'_>) -> Border {
         style: attr(e, b"val").unwrap_or_else(|| "single".into()),
         size: int(e, b"sz").unwrap_or(4).max(0) as u32,
         color: color_attr(e, b"color"),
+        theme: theme_attr(e, THEME_COLOR),
         space: int(e, b"space").unwrap_or(0).max(0) as u32,
         // §17.18.2 CT_Border w:shadow / w:frame (ST_OnOff).
         shadow: attr(e, b"shadow").is_some_and(|v| on_off_value(&v)),
@@ -2947,6 +3011,7 @@ fn read_rpr(r: &mut XmlReader<'_>) -> Result<RunProps> {
                     Some(attr(e, b"val").map_or(Underline::Single, |v| Underline::parse(&v)));
                 // §17.3.2.40 u @w:color (ST_HexColor; `auto` = the text colour).
                 p.underline_color = color_attr(e, b"color");
+                p.underline_theme = theme_attr(e, THEME_COLOR);
             }
             b"rtl" => p.rtl = Some(on_off(e)),    // §17.3.2.30
             b"cs" => p.complex = Some(on_off(e)), // §17.3.2.7
@@ -2964,16 +3029,7 @@ fn read_rpr(r: &mut XmlReader<'_>) -> Result<RunProps> {
                 } else if attr(e, b"val").as_deref() == Some("auto") {
                     p.color = Some(Color::BLACK);
                 }
-                // §17.3.2.6 themeColor (§17.18.97 ST_ThemeColor), themeTint / themeShade
-                // (§17.18.38 ST_UcharHexNumber).
-                p.theme_color = attr(e, b"themeColor").map(|name| {
-                    let byte = |a: &[u8]| attr(e, a).and_then(|v| u8::from_str_radix(&v, 16).ok());
-                    bo_model::ThemeColorRef {
-                        name,
-                        tint: byte(b"themeTint"),
-                        shade: byte(b"themeShade"),
-                    }
-                });
+                p.theme_color = theme_attr(e, THEME_COLOR);
             }
             b"highlight" => {
                 p.highlight = attr(e, b"val").as_deref().and_then(Color::from_highlight);
@@ -2981,10 +3037,9 @@ fn read_rpr(r: &mut XmlReader<'_>) -> Result<RunProps> {
             // §17.3.2.32 shd: fill, plus the pattern (§17.18.78 ST_Shd) and its colour.
             b"shd" => {
                 p.shading = color_attr(e, b"fill");
-                let val = attr(e, b"val").unwrap_or_else(|| "clear".into());
-                let color = color_attr(e, b"color");
-                if val != "clear" || color.is_some() {
-                    p.shading_pattern = Some(bo_model::run_fx::ShadingPattern { val, color });
+                p.shading_theme = theme_attr(e, THEME_FILL);
+                if let Some(pat) = shd_pattern(e) {
+                    p.shading_pattern = Some(pat);
                 }
             }
             b"outline" => p.outline = Some(on_off(e)), // §17.3.2.23
@@ -3209,7 +3264,20 @@ fn read_table(
             .unwrap_or(1);
         t.grid = vec![Twips(9000 / cols.max(1) as i32); cols];
     }
+    // The cells of a row are there whatever it says to leave empty.
+    for row in &mut t.rows {
+        let spans = row.cells.iter().map(|c| c.props.grid_span.max(1)).sum();
+        let room = (t.grid.len() as u32).saturating_sub(spans);
+        let props = &mut row.props;
+        props.before.cols = props.before.cols.min(room);
+        props.after.cols = props.after.cols.min(room - props.before.cols);
+    }
     Ok(t)
+}
+
+/// Columns of a gridBefore / gridAfter.
+fn grid_skip(e: &BytesStart<'_>) -> u32 {
+    int(e, b"val").unwrap_or(0).clamp(0, 64) as u32
 }
 
 /// §17.4.79 tr.
@@ -3242,6 +3310,11 @@ fn read_row(
                         }
                         b"cantSplit" => row.props.cant_split = on_off(e),
                         b"trHeight" => row.props.height = tr_height(e),
+                        // §17.4.15 gridBefore, §17.4.14 gridAfter (cut to the grid by `read_table`)
+                        b"gridBefore" => row.props.before.cols = grid_skip(e),
+                        b"gridAfter" => row.props.after.cols = grid_skip(e),
+                        b"wBefore" => row.props.before.width = table_width(e),
+                        b"wAfter" => row.props.after.width = table_width(e),
                         // §17.13.5.37 trPrChange (previous CT_TrPrBase)
                         b"trPrChange" if s => {
                             let mut ch = RowPropsChange {
@@ -3488,6 +3561,7 @@ fn read_tcpr(r: &mut XmlReader<'_>) -> Result<CellProps> {
             // §17.4.32 shd: fill, pattern (§17.18.78) and pattern colour.
             b"shd" => {
                 c.shading = color_attr(e, b"fill");
+                c.shading_theme = theme_attr(e, THEME_FILL);
                 c.shading_pattern = shd_pattern(e);
             }
             b"tcBorders" if s => {

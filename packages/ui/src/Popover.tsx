@@ -93,12 +93,20 @@ export function Popover({
 
   useLayoutEffect(() => {
     if (!open || !button.current) return;
-    const r = button.current.getBoundingClientRect();
-    const width = panel.current?.offsetWidth ?? 0;
-    setPos({
-      left: Math.max(4, Math.min(r.left, window.innerWidth - width - 4)),
-      top: r.bottom + 2,
-    });
+    const place = () => {
+      const r = button.current?.getBoundingClientRect();
+      if (!r) return;
+      const width = panel.current?.offsetWidth ?? 0;
+      const left = Math.max(4, Math.min(r.left, window.innerWidth - width - 4));
+      const top = r.bottom + 2;
+      setPos((old) => (old && old.left === left && old.top === top ? old : { left, top }));
+    };
+    place();
+    // A gallery whose content comes from the engine grows after it has opened.
+    if (!panel.current || typeof ResizeObserver === 'undefined') return;
+    const grown = new ResizeObserver(place);
+    grown.observe(panel.current);
+    return () => grown.disconnect();
   }, [open]);
 
   // A ribbon menu opened from the keyboard takes the focus.

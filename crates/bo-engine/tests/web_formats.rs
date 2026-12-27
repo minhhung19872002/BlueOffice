@@ -656,11 +656,22 @@ fn linked_and_grouped_deck() -> Vec<u8> {
     let slide = SlideSpec {
         shapes: vec![
             ShapeSpec {
-                text: text(&[("See ", None), ("the page", link), (".", None)]),
+                text: text(&[
+                    ("See ", None),
+                    ("the page", link),
+                    (".", None),
+                    ("two", Some("#2")),
+                ]),
                 ..shape(300_000, 0, &[])
             },
-            shape(2_000_000, 0, &[7]),
-            shape(4_000_000, 2_700_000, &[7, 9]),
+            ShapeSpec {
+                link: Some("#2".into()),
+                ..shape(2_000_000, 0, &[7])
+            },
+            ShapeSpec {
+                link: Some("ppaction://hlinkshowjump?jump=lastslide".into()),
+                ..shape(4_000_000, 2_700_000, &[7, 9])
+            },
             shape(6_000_000, 0, &[7, 9]),
             ShapeSpec {
                 table: Some(TableSpec {
@@ -712,6 +723,7 @@ fn linked_and_grouped_deck() -> Vec<u8> {
             },
         ],
         title: None,
+        ..DeckSpec::default()
     })
     .unwrap()
 }
@@ -785,8 +797,19 @@ fn assert_links_groups_and_hidden(e: &Engine, from: &str) {
         links,
         [
             ("the page", "https://example.com/?a=1&b=2"),
+            ("two", "#2"),
             ("cell", "mailto:a@example.com"),
         ],
+        "{from}"
+    );
+    let clicks: Vec<_> = flat
+        .shapes
+        .iter()
+        .filter_map(|s| Some((s.group.len(), s.link.as_deref()?)))
+        .collect();
+    assert_eq!(
+        clicks,
+        [(1, "#2"), (2, "ppaction://hlinkshowjump?jump=lastslide")],
         "{from}"
     );
 }

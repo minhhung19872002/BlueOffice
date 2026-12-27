@@ -35,6 +35,7 @@ pub mod designer;
 pub mod draw;
 mod duplicate;
 pub mod effects;
+mod equation;
 mod fill_placeholder;
 mod font_scale;
 pub mod freeform;
@@ -82,6 +83,7 @@ pub mod table_cmds;
 pub mod tabs;
 pub mod text;
 pub mod textures;
+mod theme_look;
 mod theme_media;
 mod to_smartart;
 mod turn;
@@ -859,6 +861,39 @@ pub enum SlideCommand {
     },
     /// Picture of the chart `insertChart` would insert (in the result's `chartPreview`; read-only).
     ChartPreview(chart::PreviewSpec),
+    /// The equations of a box in the linear format and the templates of new ones (in the result's
+    /// `equation`; read-only).
+    Equation {
+        /// Shape id (default: the selected one).
+        #[serde(default)]
+        id: Option<u32>,
+    },
+    /// Insert a box with an equation typed as UnicodeMath or LaTeX.
+    InsertEquation {
+        /// The equation text.
+        text: String,
+        /// LaTeX rather than UnicodeMath.
+        #[serde(default)]
+        latex: bool,
+        /// Box in points. Default: in the text being edited or of the selected shape, else a box
+        /// of its own near the middle of the slide.
+        #[serde(default)]
+        rect: Option<Rect>,
+    },
+    /// New content of an equation; its size and colour stay.
+    SetEquation {
+        /// Shape id (default: the selected one).
+        #[serde(default)]
+        id: Option<u32>,
+        /// Which equation of the box, from 0.
+        #[serde(default)]
+        index: usize,
+        /// The equation text.
+        text: String,
+        /// LaTeX rather than UnicodeMath.
+        #[serde(default)]
+        latex: bool,
+    },
     /// The cells of the embedded workbook chart `id` (default: the selected one) plots, or would
     /// plot over `range` (in the result's `chartSource`; read-only).
     ChartSource {
@@ -1102,6 +1137,8 @@ impl SlideCommand {
                 | SlideCommand::CommentList
                 | SlideCommand::SelectionPicture
                 | SlideCommand::ShapeBoxes
+                | SlideCommand::Equation { .. }
+                | SlideCommand::InsertEquation { .. }
                 | SlideCommand::TextSelect { .. }
                 | SlideCommand::TextHit { .. }
                 | SlideCommand::CellTextHit { .. }
@@ -1495,6 +1532,9 @@ pub struct SlideEditResult {
     /// Result of `chartSource`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chart_source: Option<serde_json::Value>,
+    /// Result of `equation`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub equation: Option<serde_json::Value>,
     /// Text warp gallery thumbnails (`shapeEffects` / `warpPreviews`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub warp_previews: Option<Vec<effects::WarpPreview>>,
@@ -1770,6 +1810,8 @@ struct Outcome {
     show: Option<usize>,
     /// Data asked for by `chartSource`.
     chart_source: Option<serde_json::Value>,
+    /// Equations asked for by `equation`.
+    equation: Option<serde_json::Value>,
     /// Picture asked for by `chartPreview`.
     chart_preview: Option<String>,
     /// Gallery asked for by `chartGallery`.
@@ -5775,6 +5817,50 @@ impl Engine {
                         Err(code) => out.error = Some(code.into()),
                     }
                 }
+                SlideCommand::Equation { id } => {
+                    let id = id.or(single(&ed.sel.ids));
+                    let placed = place_slide(pres, ed.sel.slide);
+                    let node = id
+                        .and_then(|id| find(&placed, id))
+                        .and_then(|p| ops::node_at(pres, ed.sel.slide, &p.path));
+                    let shape = match node {
+                        Some(ShapeNode::Shape(s)) => Some(s),
+                        _ => None,
+                    };
+                    out.equation = Some(equation::describe(id, shape.map(|s| &**s), fonts));
+                }
+                SlideCommand::InsertEquation { text, latex, rect } => {
+                    let (w, h) = equation::size(&text, latex, fonts);
+                    let caret = ed.text.filter(|t| rect.is_none() && t.cell.is_none());
+                    let target = caret.map(|t| t.id).or(single(&ed.sel.ids));
+                    let range = caret.map(|t| (t.start.min(t.end), t.start.max(t.end)));
+                    if let (Some(t), Some((at, _))) = (&mut ed.text, range) {
+                        (t.start, t.end) = (at, at);
+                    }
+                    ed.mutate(pres, &mut out, |tx, sel| {
+                        if let Some(id) = target.filter(|_| rect.is_none()) {
+                            if equation::cmd_insert(tx, sel, id, range, &text, latex)? {
+                                return refit_shapes(tx, sel.slide, &[id], fonts);
+                            }
+                        }
+                        let r = equation::place(slide_size(tx.pres), rect, w, h);
+                        let id = next_shape_id(tx.pres, sel.slide);
+                        let n = equation::node(id, &text, latex, [r.x, r.y, r.w, r.h])?;
+                        insert_top(tx, sel, Some(n))
+                    });
+                }
+                SlideCommand::SetEquation {
+                    id,
+                    index,
+                    text,
+                    latex,
+                } => {
+                    let target = id.or(single(&ed.sel.ids));
+                    ed.mutate(pres, &mut out, |tx, sel| {
+                        equation::cmd_set(tx, sel, target, index, &text, latex)?;
+                        refit_shapes(tx, sel.slide, target.as_slice(), fonts)
+                    });
+                }
                 SlideCommand::ChartSource { id, range, by_row } => {
                     let id = id.or(match ed.sel.ids.as_slice() {
                         [one] => Some(*one),
@@ -6631,6 +6717,7 @@ impl Engine {
             chart_gallery: out.chart_gallery,
             chart_preview: out.chart_preview,
             chart_source: out.chart_source,
+            equation: out.equation,
             warp_previews: out.warp_previews,
             smartart: match items.as_slice() {
                 [one] => smartart::smartart_out(pres, slide, one.id),

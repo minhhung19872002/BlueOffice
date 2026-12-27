@@ -31,7 +31,10 @@ impl Color {
     };
 
     /// Parse `RRGGBB` (ECMA-376 Part 1, §17.18.38 `ST_HexColorRGB`). Returns `None` for `auto` or junk.
+    /// A themed colour of a command (`RRGGBB@accent1+33`, see [`crate::theme_color::ColorSpec`])
+    /// gives its plain colour.
     pub fn from_hex(s: &str) -> Option<Color> {
+        let s = s.split_once('@').map_or(s, |(hex, _)| hex);
         if s.len() != 6 || !s.is_ascii() {
             return None;
         }
@@ -205,6 +208,9 @@ pub struct SourcePackage {
     /// Page colour as read (changed ⇒ `document.xml`'s §17.2.1 background is patched).
     #[serde(default)]
     pub background: Option<Color>,
+    /// Theme colour of the page as read.
+    #[serde(default)]
+    pub background_theme: Option<crate::theme_color::ThemeColorRef>,
     /// Page background fill effect as read (changed ⇒ the §17.2.1 background is rewritten).
     #[serde(default)]
     pub background_fill: Option<PageFill>,
@@ -218,6 +224,9 @@ pub struct SourcePackage {
     /// §17.15.1 doNotShadeFormData as read (changed ⇒ settings patched).
     #[serde(default)]
     pub do_not_shade_form_data: bool,
+    /// §22.1.2.62 mathPr as read (changed ⇒ settings patched).
+    #[serde(default)]
+    pub math: crate::MathSettings,
     /// `documentProtection` as read (changed ⇒ the settings part is patched).
     #[serde(default)]
     pub protection: Option<crate::form::DocProtection>,
@@ -335,6 +344,9 @@ impl Document {
 pub struct DocDesign {
     /// Page colour (ECMA-376 Part 1, §17.2.1 background `w:color`); `None` = none.
     pub background: Option<Color>,
+    /// Theme colour of the page (§17.2.1 `w:themeColor`, `w:themeTint`, `w:themeShade`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background_theme: Option<crate::theme_color::ThemeColorRef>,
     /// §17.15.1.32 displayBackgroundShape: show the background in print layout.
     #[serde(default)]
     pub display_background_shape: bool,
@@ -348,6 +360,9 @@ pub struct DocDesign {
     /// §17.15.1 doNotShadeFormData: form field results are not drawn on grey.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub do_not_shade_form_data: bool,
+    /// Equation settings (§22.1.2.62 mathPr).
+    #[serde(default, skip_serializing_if = "crate::MathSettings::is_default")]
+    pub math: crate::MathSettings,
     /// Theme part authored by BlueOffice (`word/theme/theme1.xml`, DrawingML
     /// §20.1.6.9 theme) replacing the one of the source package; `None` keeps it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1619,6 +1634,10 @@ pub struct Border {
     pub size: u32,
     /// Line colour (`w:color`); `None` = auto.
     pub color: Option<Color>,
+    /// Theme colour of the line (§17.3.4 `w:themeColor`, `w:themeTint`, `w:themeShade`);
+    /// `color` holds what it gives in the document's theme.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme: Option<crate::theme_color::ThemeColorRef>,
     /// Spacing between the border and the content (`w:space`), in points.
     pub space: u32,
     /// Shadow effect (`w:shadow`, ECMA-376 Part 1, §17.18.2 `CT_Border`): the reference
@@ -1637,6 +1656,7 @@ impl Border {
             style: "single".into(),
             size,
             color: None,
+            theme: None,
             space: 0,
             shadow: false,
             frame: false,
@@ -1856,6 +1876,10 @@ pub struct ParaProps {
     pub tabs: Option<Vec<TabStop>>,
     /// Background fill colour (`w:shd/@w:fill`).
     pub shading: Option<Color>,
+    /// Theme colour of the fill (§17.3.1.31 shd `w:themeFill`, `w:themeFillTint`,
+    /// `w:themeFillShade`); inherited together with `shading`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shading_theme: Option<crate::theme_color::ThemeColorRef>,
     /// Shading pattern and pattern colour (§17.3.1.31 shd `w:val`, `w:color`); the
     /// fill is [`ParaProps::shading`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1934,6 +1958,11 @@ impl ParaProps {
             num: self.num.or(base.num),
             tabs: merge_tabs(base.tabs.as_ref(), self.tabs.as_ref()),
             shading: self.shading.or(base.shading),
+            shading_theme: if self.shading.is_some() {
+                self.shading_theme.clone()
+            } else {
+                base.shading_theme.clone()
+            },
             shading_pattern: self
                 .shading_pattern
                 .clone()
@@ -2126,6 +2155,28 @@ fn inherit_lang(own: Option<&Lang>, base: Option<&Lang>) -> Option<Lang> {
     }
 }
 
+/// What a hyperlink has besides its target (ECMA-376 Part 1, §17.16.22 hyperlink).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LinkExtra {
+    /// `w:tooltip`: the text shown over the link.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tip: Option<String>,
+    /// `w:tgtFrame`: the frame or window the target opens in (`_blank`, …).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub frame: Option<String>,
+}
+
+impl LinkExtra {
+    /// `None` when there is nothing to say.
+    #[must_use]
+    pub fn new(tip: Option<String>, frame: Option<String>) -> Option<Box<LinkExtra>> {
+        let some = |t: Option<String>| t.filter(|t| !t.trim().is_empty());
+        let (tip, frame) = (some(tip), some(frame));
+        (tip.is_some() || frame.is_some()).then(|| Box::new(LinkExtra { tip, frame }))
+    }
+}
+
 /// Run properties. `None` means "inherit".
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub struct RunProps {
@@ -2178,6 +2229,10 @@ pub struct RunProps {
     /// (the text colour). Inherited independently of the style.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub underline_color: Option<Color>,
+    /// Theme colour of the underline (§17.3.2.40 `w:themeColor`, …); inherited together
+    /// with `underline_color`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub underline_theme: Option<crate::theme_color::ThemeColorRef>,
     /// Single strikethrough (`w:strike`).
     pub strike: Option<bool>,
     /// Double strikethrough (`w:dstrike`).
@@ -2193,6 +2248,10 @@ pub struct RunProps {
     pub highlight: Option<Color>,
     /// Background shading fill (`w:shd/@w:fill`).
     pub shading: Option<Color>,
+    /// Theme colour of the fill (§17.3.2.32 shd `w:themeFill`, …); inherited together with
+    /// `shading`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shading_theme: Option<crate::theme_color::ThemeColorRef>,
     /// Superscript / subscript (`w:vertAlign`).
     pub vert_align: Option<VertAlign>,
     /// All capitals (`w:caps`).
@@ -2244,6 +2303,9 @@ pub struct RunProps {
     pub no_proof: Option<bool>,
     /// Hyperlink target (URL or `#bookmark`) when the run is inside `w:hyperlink`.
     pub link: Option<String>,
+    /// More about that hyperlink; nothing without `link`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link_extra: Option<Box<LinkExtra>>,
     /// The run is inside `w:ins` / `w:moveTo` (§17.13.5.18, §17.13.5.25). Never inherited.
     pub ins: Option<RevMark>,
     /// The run is inside `w:del` / `w:moveFrom` (§17.13.5.14, §17.13.5.22). Never inherited.
@@ -2328,6 +2390,11 @@ impl RunProps {
             italic: self.italic.or(base.italic),
             underline: self.underline.or(base.underline),
             underline_color: self.underline_color.or(base.underline_color),
+            underline_theme: if self.underline_color.is_some() {
+                self.underline_theme.clone()
+            } else {
+                base.underline_theme.clone()
+            },
             strike: self.strike.or(base.strike),
             double_strike: self.double_strike.or(base.double_strike),
             // §17.3.2.6: the colour and its theme colour are one property.
@@ -2339,6 +2406,11 @@ impl RunProps {
             },
             highlight: self.highlight.or(base.highlight),
             shading: self.shading.or(base.shading),
+            shading_theme: if self.shading.is_some() {
+                self.shading_theme.clone()
+            } else {
+                base.shading_theme.clone()
+            },
             vert_align: self.vert_align.or(base.vert_align),
             caps: self.caps.or(base.caps),
             small_caps: self.small_caps.or(base.small_caps),
@@ -2365,6 +2437,11 @@ impl RunProps {
             lang: inherit_lang(self.lang.as_ref(), base.lang.as_ref()),
             no_proof: self.no_proof.or(base.no_proof),
             link: self.link.clone().or_else(|| base.link.clone()),
+            link_extra: if self.link.is_some() {
+                self.link_extra.clone()
+            } else {
+                base.link_extra.clone()
+            },
             ins: self.ins.clone(),
             del: self.del.clone(),
             change: self.change.clone(),
@@ -3206,6 +3283,9 @@ pub struct CellProps {
     pub v_merge: Option<VMerge>,
     /// Background fill colour (`w:shd/@w:fill`).
     pub shading: Option<Color>,
+    /// Theme colour of the fill (§17.4.32 shd `w:themeFill`, …).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shading_theme: Option<crate::theme_color::ThemeColorRef>,
     /// Shading pattern and pattern colour (§17.4.32 shd `w:val`, `w:color`); the fill
     /// is [`CellProps::shading`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3253,6 +3333,7 @@ impl Default for CellProps {
             v_merge: None,
             controls: Vec::new(),
             shading: None,
+            shading_theme: None,
             shading_pattern: None,
             borders: None,
             diagonals: [None, None],
@@ -3309,6 +3390,23 @@ pub enum HeightRule {
     Exact,
 }
 
+/// Grid columns a row leaves empty at one of its ends: §17.4.15 gridBefore with §17.4.86
+/// wBefore, §17.4.14 gridAfter with §17.4.85 wAfter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub struct GridSkip {
+    /// Number of grid columns.
+    pub cols: u32,
+    /// Their preferred width.
+    pub width: Option<TableWidth>,
+}
+
+impl GridSkip {
+    /// The row reaches the edge of the grid.
+    pub fn is_none(&self) -> bool {
+        *self == GridSkip::default()
+    }
+}
+
 /// Row properties (§17.4.82 trPr) — subset.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub struct RowProps {
@@ -3318,6 +3416,12 @@ pub struct RowProps {
     pub cant_split: bool,
     /// Row height (`w:trHeight`), in twips, with its rule.
     pub height: Option<(Twips, HeightRule)>,
+    /// Grid columns before the first cell.
+    #[serde(default, skip_serializing_if = "GridSkip::is_none")]
+    pub before: GridSkip,
+    /// Grid columns after the last cell.
+    #[serde(default, skip_serializing_if = "GridSkip::is_none")]
+    pub after: GridSkip,
     /// Unknown `w:trPr` children kept verbatim.
     pub unknown: Vec<Raw>,
     /// Tracked row insertion (§17.13.5.19 ins in trPr).
@@ -3478,7 +3582,7 @@ impl Table {
                     .map(|c| c.props.grid_span.max(1) as usize)
                     .sum();
                 let over = cols > 0 && total > cols;
-                let mut g = 0;
+                let mut g = r.props.before.cols as usize;
                 r.cells
                     .iter()
                     .map(|c| {
@@ -3582,7 +3686,9 @@ impl Table {
                     .iter()
                     .zip(&spans)
                     .map(|(r, sp)| {
-                        let mut g = 0;
+                        let mut g = (0..r.props.before.cols as usize)
+                            .filter(|x| !removed.get(*x).copied().unwrap_or(false))
+                            .count();
                         r.cells
                             .iter()
                             .zip(sp)
@@ -3623,7 +3729,7 @@ impl Table {
                     .rows
                     .iter()
                     .map(|r| {
-                        let mut g = 0;
+                        let mut g = r.props.before.cols as usize;
                         r.cells
                             .iter()
                             .map(|c| {
@@ -4100,6 +4206,12 @@ impl Numbering {
 /// Format a list number (ECMA-376 Part 1, §17.18.59).
 pub fn format_number(n: i32, f: &NumFormat) -> String {
     match f {
+        // §17.18.59 ST_NumberFormat `chicago`: * † ‡ §, doubled after the fourth, and so on.
+        NumFormat::Other(o) if o == "chicago" && n > 0 => {
+            let (i, times) = ((n - 1) % 4, (n - 1) / 4 + 1);
+            let sign = ['*', '†', '‡', '§'][i as usize];
+            std::iter::repeat_n(sign, times as usize).collect()
+        }
         NumFormat::Decimal | NumFormat::Other(_) => n.to_string(),
         NumFormat::DecimalZero => format!("{n:02}"),
         NumFormat::LowerLetter => letters(n).to_lowercase(),

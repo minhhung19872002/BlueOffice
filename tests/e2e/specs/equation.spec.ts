@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '../test';
+import { runDocCommand } from './docRibbon';
 import { copyFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,7 +24,7 @@ test('inserts an equation, switches its format, keeps it after save and reopen',
   await page.getByRole('tab', { name: 'Chèn' }).click();
   // No equation yet: no Equation tab.
   await expect(page.getByRole('tab', { name: 'Phương trình', exact: true })).toHaveCount(0);
-  await cmd(page, 'insert.equation').click();
+  await runDocCommand(page, 'equation.dialog');
   const dialog = page.getByTestId('equation-dialog');
   await dialog.getByTestId('equation-input').fill('x^2+1');
   await dialog.getByTestId('equation-ok').click();
@@ -33,14 +34,16 @@ test('inserts an equation, switches its format, keeps it after save and reopen',
 
   // Linear form, then built up again (Equation tab, shown while the caret is at it).
   await page.getByRole('tab', { name: 'Phương trình', exact: true }).click();
+  await page.locator('[data-menu="equation.convert"]').click();
   await expect(cmd(page, 'equation.linear')).toBeEnabled();
   await cmd(page, 'equation.linear').click();
+  await page.locator('[data-menu="equation.convert"]').click();
   await expect(cmd(page, 'equation.professional')).toBeEnabled();
   await cmd(page, 'equation.professional').click();
-  await expect(cmd(page, 'equation.linear')).toBeEnabled();
 
   // Edit it: the dialog shows the linear form; replace with a LaTeX fraction.
-  await cmd(page, 'insert.equation').click();
+  await page.getByRole('tab', { name: 'Chèn' }).click();
+  await runDocCommand(page, 'equation.dialog');
   await expect(dialog.getByTestId('equation-input')).toHaveValue('x^2+1');
   await dialog.getByTestId('equation-input').fill('\\frac{a}{b}');
   await dialog.getByTestId('equation-latex').check();
@@ -61,7 +64,7 @@ test('inserts an equation, switches its format, keeps it after save and reopen',
   await expect(page1(page)).toHaveAttribute('data-rendered', 'true');
   await page.keyboard.press('Control+End');
   await page.getByRole('tab', { name: 'Chèn' }).click();
-  await cmd(page, 'insert.equation').click();
+  await runDocCommand(page, 'equation.dialog');
   await expect(page.getByTestId('equation-input')).toHaveValue('a/b');
   expect(errors).toEqual([]);
 });
@@ -74,7 +77,7 @@ test('inserts a template equation as a numbered paragraph', async ({ page }) => 
   await expect(page.getByTestId('caret')).toBeVisible();
   await page.keyboard.insertText('Ta có');
   await page.getByRole('tab', { name: 'Chèn' }).click();
-  await cmd(page, 'insert.equation').click();
+  await runDocCommand(page, 'equation.dialog');
   const dialog = page.getByTestId('equation-dialog');
   await dialog.getByTestId('equation-template').selectOption('quadratic');
   await expect(dialog.getByTestId('equation-input')).toHaveValue('x=(-b±√(b^2-4ac))/2a');
@@ -85,7 +88,7 @@ test('inserts a template equation as a numbered paragraph', async ({ page }) => 
   await expect(
     page.getByTestId('status-paragraphs').or(page.getByTestId('status-words')),
   ).toBeVisible();
-  await cmd(page, 'insert.equation').click();
+  await runDocCommand(page, 'equation.dialog');
   await dialog.getByTestId('equation-template').selectOption('euler');
   await dialog.getByTestId('equation-numbered').check();
   await dialog.getByTestId('equation-ok').click();

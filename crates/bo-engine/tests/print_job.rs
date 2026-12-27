@@ -333,6 +333,7 @@ fn deck(n: usize) -> Engine {
         height: 6_858_000,
         slides,
         title: None,
+        ..DeckSpec::default()
     })
     .unwrap();
     let mut e = Engine::with_bundled_fonts();

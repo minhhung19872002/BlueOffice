@@ -17,6 +17,7 @@ use crate::{OdfError, Result, MIME_ODP};
 use std::collections::HashMap;
 
 const XLINK: &str = "http://www.w3.org/1999/xlink";
+const SCRIPT: &str = "urn:oasis:names:tc:opendocument:xmlns:script:1.0";
 /// Shapes kept per slide.
 const MAX_SHAPES: usize = 4096;
 /// Style inheritance followed at most this deep.
@@ -267,6 +268,12 @@ pub struct OdpShape {
     /// The groups around the shape (§10.3.15 `draw:g`), outermost first, by a number of their
     /// own on the slide. The shapes of a group follow each other.
     pub group: Vec<u32>,
+    /// Address a click leads to (`xlink:href` of a §10.9.2 `presentation:event-listener` or a
+    /// §10.4.12 `draw:a`); `#` and the name of a page in this file.
+    pub link: Option<String>,
+    /// What else a click does in the show: `presentation:action` of the listener (`next-page`,
+    /// `previous-page`, `first-page`, `last-page`, `last-visited-page`, `stop`).
+    pub action: Option<String>,
 }
 
 /// One sub-path set of an enhanced path, ended by `N` (§19.145 `draw:enhanced-path`).
@@ -1495,6 +1502,15 @@ impl Ctx<'_> {
                     for s in &mut out[first..] {
                         s.group.insert(0, id);
                     }
+                    // A click on the group is one on each of its shapes without one of its own.
+                    let (link, action) = click(e);
+                    clicked(&mut out[first..], link.as_ref(), action.as_ref());
+                }
+                // §10.4.12 draw:a around shapes.
+                "a" => {
+                    self.shapes_with_ids(e, out, ids, depth + 1);
+                    let href = e.attr(XLINK, "href").filter(|h| !h.trim().is_empty());
+                    clicked(&mut out[first..], href.map(str::to_owned).as_ref(), None);
                 }
                 "frame" | "rect" | "ellipse" | "circle" | "custom-shape" | "line" | "polygon" => {
                     if let Some(s) = self.shape(e, depth) {
@@ -1647,6 +1663,7 @@ impl Ctx<'_> {
             shadow: style.shadow.clone().flatten(),
             ..OdpShape::default()
         };
+        (s.link, s.action) = click(e);
         if s.class.as_deref() == Some("page") {
             return None;
         }
@@ -1767,6 +1784,52 @@ impl Ctx<'_> {
             return None;
         }
         Some(s)
+    }
+}
+
+/// Address and action of the click listener of a shape or group (§10.3.19
+/// `office:event-listeners`, §10.9.2 `presentation:event-listener`).
+fn click(e: &Element) -> (Option<String>, Option<String>) {
+    let listener = e.child(OFFICE, "event-listeners").and_then(|l| {
+        l.children_named(PRESENTATION, "event-listener")
+            // `dom:click`; older files write `click`.
+            .find(|l| {
+                l.attr(SCRIPT, "event-name")
+                    .is_some_and(|n| n.rsplit(':').next() == Some("click"))
+            })
+    });
+    let Some(l) = listener else {
+        return (None, None);
+    };
+    match l.attr(PRESENTATION, "action") {
+        Some("show") => (
+            l.attr(XLINK, "href")
+                .filter(|h| !h.trim().is_empty())
+                .map(str::to_owned),
+            None,
+        ),
+        Some(a) => (None, SHOW_ACTIONS.contains(&a).then(|| a.to_owned())),
+        None => (None, None),
+    }
+}
+
+/// Values of `presentation:action` that move through the show.
+const SHOW_ACTIONS: [&str; 6] = [
+    "next-page",
+    "previous-page",
+    "first-page",
+    "last-page",
+    "last-visited-page",
+    "stop",
+];
+
+/// Gives the shapes without a click of their own this one.
+fn clicked(shapes: &mut [OdpShape], link: Option<&String>, action: Option<&String>) {
+    for s in shapes {
+        if s.link.is_none() && s.action.is_none() {
+            s.link = link.cloned();
+            s.action = action.cloned();
+        }
     }
 }
 

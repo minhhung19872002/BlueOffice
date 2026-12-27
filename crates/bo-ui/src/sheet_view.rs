@@ -1779,7 +1779,12 @@ impl SheetView {
         if self.r1c1 {
             e.text = convert_refs(&e.text, (r, c), false);
         }
-        match self.engine.set_input(self.sheet, r, c, &e.text) {
+        let entered = if e.typed {
+            self.engine.set_input(self.sheet, r, c, &e.text)
+        } else {
+            self.engine.edit_input(self.sheet, r, c, &e.text)
+        };
+        match entered {
             Ok(()) => {
                 self.changed();
                 true

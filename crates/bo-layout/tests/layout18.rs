@@ -452,7 +452,7 @@ fn east_asian_text_keeps_apart_from_letters_and_digits() {
 /// character still fits; from compatibility mode 15 on only in justified text.
 #[test]
 fn east_asian_punctuation_hangs() {
-    let first_line = |mode: u16, align: bo_model::Alignment| {
+    let first_line = |mode: u16, align: bo_model::Alignment, none: bool| {
         // Ten characters of 6 pt fit, the eleventh is the sign.
         let mut p = para(
             &format!("{}。{}", "重".repeat(10), "重".repeat(5)),
@@ -466,12 +466,20 @@ fn east_asian_punctuation_hangs() {
         let page = Section::new(Vec::new()).page;
         let text = page.width.0 - page.margin_left.0 - page.margin_right.0;
         p.props.indent_right = Some(Twips(text - 61 * 20));
-        let l = lay(vec![Block::Paragraph(p)], mode);
+        let doc = Document {
+            sections: vec![Section::new(vec![Block::Paragraph(p)])],
+            compat_mode: Some(mode),
+            no_east_asian_default: none,
+            ..Document::default()
+        };
+        let l = layout_document(&doc, &mut fonts(), &mut LayoutCache::new()).unwrap();
         l.pages[0].lines[0].fragments[0].text.chars().count()
     };
-    assert_eq!(first_line(15, bo_model::Alignment::Justify), 11);
-    assert_eq!(first_line(15, bo_model::Alignment::Left), 9);
-    assert_eq!(first_line(14, bo_model::Alignment::Left), 11);
+    assert_eq!(first_line(15, bo_model::Alignment::Justify, false), 11);
+    assert_eq!(first_line(15, bo_model::Alignment::Left, false), 9);
+    assert_eq!(first_line(14, bo_model::Alignment::Left, false), 11);
+    // Not when the file's default East Asian font is none for East Asian text.
+    assert_eq!(first_line(14, bo_model::Alignment::Left, true), 9);
 }
 
 /// The last row of a merge is divided at the page end: its first part grows with the merged

@@ -702,6 +702,7 @@ fn hash_inputs(inp: &ParaInput<'_>) -> u64 {
     inp.doc.theme_fonts.hash(&mut h);
     inp.doc.hyphenation.hash(&mut h);
     inp.doc.compat_mode.hash(&mut h);
+    inp.doc.no_east_asian_default.hash(&mut h);
     inp.doc.design.do_not_shade_form_data.hash(&mut h);
     // Run properties coming from the style definitions (ECMA-376 Part 1,
     // §17.7.2 style hierarchy): the paragraph style chain and the character
@@ -1648,7 +1649,9 @@ fn layout_uncached(
     // §17.3.1.21 overflowPunct: punctuation past the end of the line, from compatibility
     // mode 15 on of justified text only (measured, layout round 18).
     let overhang = |pieces: &[Piece]| {
-        if align == Alignment::Justify || !doc.modern_layout() {
+        if doc.no_east_asian_default {
+            0.0
+        } else if align == Alignment::Justify || !doc.modern_layout() {
             overhang(pieces, east_asian)
         } else {
             0.0
@@ -1711,7 +1714,7 @@ fn layout_uncached(
 
     // U+3000 and above start with these bytes.
     if snap.is_none() && index_text.bytes().any(|b| b >= 0xE3) {
-        let on = |v: Option<bool>| v.unwrap_or(true);
+        let on = |v: Option<bool>| v.unwrap_or(true) && !doc.no_east_asian_default;
         let kinds = (on(props.auto_space_de), on(props.auto_space_dn));
         // A `linesAndChars` grid widens the space with the characters (measured, 3 sizes).
         let grid = match inp.char_grid {

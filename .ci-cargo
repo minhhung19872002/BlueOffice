@@ -1,2 +1,3 @@
-windows: test -p bo-native-win --bin bluesheet-native
-windows: test -p bo-clipboard
+windows: clippy -p bo-sheet -p bo-engine --all-targets -- -D warnings
+linux: test -p bo-sheet --no-fail-fast
+linux: test -p bo-engine --test sheet_clipboard --test sheet_clipboard_books --test collab_sheet --no-fail-fast

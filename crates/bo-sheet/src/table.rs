@@ -392,6 +392,76 @@ fn refers_to(s: &StructRef, site: Site, info: &TableInfo) -> bool {
     }
 }
 
+/// Before `m` deletes cells of `sheet`: structured references (§18.17.6.2) to a column or a table
+/// that goes become `#REF!`, as other references to deleted cells do. A workbook whose formulas
+/// name a column its table does not have is refused.
+pub(crate) fn lose_columns(wb: &mut Workbook, sheet: usize, m: crate::band::Shift) {
+    let s = m.shift;
+    let Some(ws) = wb.sheets.get(sheet).filter(|_| !s.insert) else {
+        return;
+    };
+    let lost: Vec<(TableInfo, Vec<bool>)> = (ws.tables.iter())
+        .filter_map(|t| {
+            let all = m.range(t.range).is_none();
+            let cols = s.dim == crate::calc::Dimension::Cols && m.whole(t.range);
+            let gone: Vec<bool> = (0..t.columns.len() as u32)
+                .map(|i| all || (cols && (s.at..s.at + s.count).contains(&(t.range.first.col + i))))
+                .collect();
+            gone.contains(&true).then(|| (table_info(t, sheet), gone))
+        })
+        .collect();
+    if lost.is_empty() {
+        return;
+    }
+    rewrite_formulas(wb, &mut |e, site| {
+        // The name of a table alone.
+        if let Expr::Name { sheet: None, name } = &e {
+            let whole = |(i, gone): &(TableInfo, Vec<bool>)| {
+                bo_formula::same_name(&i.name, name) && !gone.contains(&false)
+            };
+            if lost.iter().any(whole) {
+                return Expr::Error(bo_formula::ErrorKind::Ref);
+            }
+        }
+        let Expr::Structured(r) = &e else { return e };
+        let Some((info, gone)) = lost.iter().find(|(i, _)| refers_to(r, site, i)) else {
+            return e;
+        };
+        let at = |name: &str| (info.columns.iter()).position(|c| bo_formula::same_name(c, name));
+        let mut items = r.items.clone();
+        let mut dead = !gone.contains(&false);
+        for i in &mut items {
+            match i {
+                StructItem::Column(c) => dead |= at(c).is_some_and(|k| gone[k]),
+                // A range of columns keeps those that are left.
+                StructItem::ColumnRange(a, b) => {
+                    let (Some(x), Some(y)) = (at(a), at(b)) else {
+                        continue;
+                    };
+                    let mut left = (x.min(y)..=x.max(y)).filter(|&k| !gone[k]);
+                    match left.next() {
+                        Some(first) => {
+                            let last = left.next_back().unwrap_or(first);
+                            a.clone_from(&info.columns[first]);
+                            b.clone_from(&info.columns[last]);
+                        }
+                        None => dead = true,
+                    }
+                }
+                _ => {}
+            }
+        }
+        if dead {
+            Expr::Error(bo_formula::ErrorKind::Ref)
+        } else {
+            Expr::Structured(StructRef {
+                table: r.table.clone(),
+                items,
+            })
+        }
+    });
+}
+
 /// Rename the table at (`sheet`, `ti`); formulas follow.
 ///
 /// # Errors

@@ -71,7 +71,7 @@ impl ReaderWindow {
         if self.profile.is_some() {
             return true;
         }
-        if self.close20.shown.is_some() || self.typing_dialog20() {
+        if self.close20.shown.is_some() || self.typing_dialog20() || self.unsaved_told36() {
             return false;
         }
         self.commit_typed20();

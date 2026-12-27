@@ -78,11 +78,10 @@ fn bits_of(secret: &Secret) -> i32 {
     }
 }
 
-/// What the recipient whose envelope gave `password` may do (`/P` bits, Table 24): `None`:
-/// everything. The outer `None`: not such a password.
-pub(crate) fn held(password: &str) -> Option<Option<i32>> {
-    let bits = bits_of(&secret_of(password)?);
-    Some((bits & 2 == 0).then_some(bits))
+/// What the recipient whose envelope gave `password` may do (Table 24): the `/P` bits, bit 2
+/// for everything. `None`: not such a password.
+pub(crate) fn allowed(password: &str) -> Option<i32> {
+    Some(bits_of(&secret_of(password)?))
 }
 
 /// Whether `d` is an encryption dictionary of this handler.
@@ -434,7 +433,7 @@ mod tests {
             assemble: false,
         };
         let shown = text(&mut plain());
-        assert!(!shown.is_empty());
+        assert_ne!(shown, "");
         for (cipher, metadata) in [
             (Cipher::Aes256, true),
             (Cipher::Aes256, false),
@@ -503,8 +502,8 @@ mod tests {
         turned[20..].reverse();
         assert_eq!(bits_of(&s), bits_of(&turned));
         assert_eq!(bits_of(&s) & 0b1111_1111, 0b1100_0001);
-        assert_eq!(held(&password(None)), Some(None));
-        assert_eq!(held("secret"), None);
+        assert!(allowed(&password(None)).is_some_and(|b| b & 2 != 0));
+        assert_eq!(allowed("secret"), None);
         assert_eq!(certificate_password(b"short"), None);
         // A key does not show in what is printed for debugging.
         let key = Keyed {
@@ -524,7 +523,7 @@ mod tests {
         std::fs::write(&p, d.save().expect("saves")).expect("written");
         assert_eq!(PdfDocument::envelopes(&p), to);
         std::fs::write(&p, plain().save().expect("saves")).expect("written");
-        assert!(PdfDocument::envelopes(&p).is_empty());
+        assert_eq!(PdfDocument::envelopes(&p), Vec::<Vec<u8>>::new());
         std::fs::remove_file(&p).expect("removed");
     }
 }

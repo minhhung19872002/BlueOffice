@@ -88,8 +88,8 @@ impl PdfDocument {
 
     /// Right after opening with `password`: what the file allows.
     pub(crate) fn hold_rights(&mut self, password: &str) {
-        if let Some(held) = crate::pubkey36::held(password) {
-            self.edit.held = held;
+        if let Some(bits) = crate::pubkey36::allowed(password) {
+            self.edit.held = (bits & 2 == 0).then_some(bits);
             return;
         }
         let allowed = self.security_info().map(|s| s.permissions);

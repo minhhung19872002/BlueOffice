@@ -16,7 +16,9 @@ const DEPTH: usize = 32;
 pub enum LayerStates {
     /// As the document opens.
     Initial,
+    /// As it prints.
     Print,
+    /// As it is exported.
     Export,
     /// Every layer shown.
     All,
@@ -25,6 +27,7 @@ pub enum LayerStates {
 /// What a layer is, for its properties.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LayerInfo {
+    /// As the panel lists it.
     pub name: String,
     /// Shown when the document opens.
     pub on: bool,
@@ -182,7 +185,7 @@ impl PdfDocument {
             .and_then(|d| d.get(b"OCGs"));
         match of.map(|o| (o, resolve(&self.doc, o))) {
             Ok((_, Object::Array(a))) => {
-                found.extend(a.iter().filter_map(|o| o.as_reference().ok()))
+                found.extend(a.iter().filter_map(|o| o.as_reference().ok()));
             }
             Ok((o, _)) => found.extend(o.as_reference().ok()),
             Err(_) => {}

@@ -194,10 +194,13 @@ pub(crate) fn sheet_open(
         .and_then(|v| v.to_str().ok())
         .map(crate::shell::percent_decode);
     let mut e = state.0.lock().map_err(|e| e.to_string())?;
-    to_json(
+    let info = to_json(
         &e.open_with_password(bytes, &name, password.as_deref())
             .map_err(|e| e.to_string())?,
-    )
+    );
+    // The formula engine is built while the window shows the file.
+    e.prepare_calculation();
+    info
 }
 
 #[cfg(test)]

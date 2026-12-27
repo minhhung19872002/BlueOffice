@@ -95,5 +95,32 @@ fn main() {
         step("SheetEngine::open", || {
             e.open(&bytes, &file).expect("opens")
         });
+        println!("the engine is still to be built: {}", e.calculation_waits());
+        let edit = |e: &mut SheetEngine| {
+            e.set_inputs(0, &[(0, 0, "5".to_owned())]).expect("edits");
+        };
+        step("first edit, nothing prepared", || edit(&mut e));
+        for part in [2_000, 10_000, 50_000] {
+            e.open(&bytes, &file).expect("opens");
+            let (mut longest, mut slices) = (0.0_f64, 0);
+            step(&format!("engine in slices of {part}"), || loop {
+                let t = Instant::now();
+                let more = e.prepare_calculation_slice(part);
+                longest = longest.max(t.elapsed().as_secs_f64());
+                slices += 1;
+                if !more {
+                    break;
+                }
+            });
+            println!("{slices} slices, the longest {:.1} ms", longest * 1e3);
+            step("first edit after that", || edit(&mut e));
+        }
+        e.open(&bytes, &file).expect("opens");
+        step("start the thread", || e.prepare_calculation());
+        step("first edit at once", || edit(&mut e));
+        e.open(&bytes, &file).expect("opens");
+        e.prepare_calculation();
+        std::thread::sleep(std::time::Duration::from_secs(5));
+        step("first edit 5 s later", || edit(&mut e));
     }
 }

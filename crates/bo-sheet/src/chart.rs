@@ -21,6 +21,7 @@ mod auto_layout;
 #[cfg(test)]
 mod automatic_tests;
 mod cat_axis;
+mod data_table;
 mod date_axis;
 mod dense;
 mod elements;
@@ -674,8 +675,14 @@ pub fn size_axis_titles(c: &mut Chart, had: (bool, bool)) {
 }
 
 /// A 3-D chart gets the view of a new 3-D chart (§21.2.2.228 view3D) unless it has one; a flat chart
-/// drops it.
+/// drops it. Surfaces run from the first category to the last (§21.2.2.32 crossBetween `midCat`), bars
+/// stand between the marks.
 pub fn view_for_type(chart: &mut Chart) {
+    match chart.plots.first().map(|p| &p.kind) {
+        Some(ChartKind::Surface) => chart.axes.val.cross_mid = true,
+        Some(ChartKind::Bar) => chart.axes.val.cross_mid = false,
+        _ => {}
+    }
     let pie = chart.plots.iter().all(|p| p.kind == ChartKind::Pie);
     if chart.plots.iter().any(|p| p.three_d) {
         if chart.axes.view3d.is_none() {
@@ -1518,6 +1525,8 @@ struct Ser {
     /// In a chart whose only series varies its colours (§21.2.2.227), not a pie: the automatic
     /// colour of each point. A line of its own colour keeps these for its markers.
     marks: Vec<Rgba>,
+    /// The colours the file gives single points.
+    own: HashMap<usize, Rgba>,
     /// Bubble sizes.
     sizes: Vec<Option<f64>>,
     /// Pie explosion (percent of the radius).
@@ -1544,6 +1553,14 @@ impl Ser {
     fn point(&self, i: usize) -> Rgba {
         let varied = self.pts.get(i).filter(|_| !self.marks.is_empty());
         varied.copied().unwrap_or(self.color)
+    }
+
+    /// The colour the file gives all of the points `ix`.
+    fn own(&self, ix: &[usize]) -> Option<Rgba> {
+        let first = self.own.get(ix.first()?)?;
+        ix.iter()
+            .all(|i| self.own.get(i) == Some(first))
+            .then_some(*first)
     }
 
     /// The colour of the marker of point `i`.
@@ -1794,12 +1811,23 @@ pub fn draw_chart(
     let plain = wb.theme.is_none()
         && (chart.format.auto_series || chart.plots.first().is_some_and(|p| p.kind.is_ex()));
     let book = book_color(wb);
-    let color = |c: Option<&ChartColor>, i: usize| match c {
-        None if plain => {
-            let v = DEFAULT_ACCENTS[i % DEFAULT_ACCENTS.len()];
-            Rgba((v >> 16) as u8, (v >> 8) as u8, v as u8, 255)
-        }
-        _ => book(c, i),
+    let rgb = |v: u32| Rgba((v >> 16) as u8, (v >> 8) as u8, v as u8, 255);
+    // An accent named by the file is one of that default theme too.
+    let accent = |name: &str| {
+        let n = name.strip_prefix("accent")?.parse::<usize>().ok()?;
+        let v = DEFAULT_ACCENTS.get(n.checked_sub(1)?).copied();
+        v.filter(|_| wb.theme.is_none())
+    };
+    let color = |c: Option<&ChartColor>, i: usize| {
+        let own = match c {
+            None => plain.then(|| DEFAULT_ACCENTS[i % DEFAULT_ACCENTS.len()]),
+            Some(ChartColor::Scheme(name)) => accent(name),
+            Some(ChartColor::SchemeMod(name, mods)) => {
+                accent(name).map(|v| bo_model::sheet::apply_color_mods(v, mods))
+            }
+            Some(ChartColor::Rgb(_)) => None,
+        };
+        own.map_or_else(|| book(c, i), rgb)
     };
     draw_chart_with(wb, sheet, chart, w, h, locale, &color, true, label, out);
 }
@@ -1904,6 +1932,9 @@ pub fn draw_chart_masked(
     look.classic = framed && !extended && fmt.unformatted() && upright(chart);
     look.page = !extended && !look.classic;
     look.slide = place == Place::Slide;
+    if let Some(usual) = chart.plots.first().and_then(|p| p.kind.ex_gap()) {
+        look.gap = f64::from(fmt.gap_width.unwrap_or(usual).min(500)) / 100.0;
+    }
     look.dates = date_places(wb, sheet, chart, locale);
     let ink = look.text;
     let mut text = |t: &str, r: [f64; 4], a: Align, size: f64, c: Rgba, out: &mut Vec<Command>| {
@@ -2142,7 +2173,13 @@ fn draw_body(
                     Vec::new()
                 },
                 pts,
-                sizes: s.sizes.clone(),
+                own: fills
+                    .iter()
+                    .map(|(i, c)| (*i, color(Some(c), *i)))
+                    .collect(),
+                // Of the cells, whatever the file remembers of them.
+                sizes: range_numbers(wb, sheet, s.size_ref.as_deref())
+                    .unwrap_or_else(|| s.sizes.clone()),
                 explosion: s.explosion,
                 levels,
                 subtotals: s.subtotals.clone(),
@@ -2237,14 +2274,19 @@ fn draw_body(
             .unwrap_or_default()
     } else if surface {
         let ticks = bands.map(|b| b.ticks()).unwrap_or_default();
-        ticks
+        let mut all: Vec<legend::Entry<'_>> = ticks
             .windows(2)
             .enumerate()
             .map(|(i, w)| {
                 let text = |v: f64| elements::fmt_tick(v, &chart.axes.val, locale);
                 plain((format!("{}-{}", text(w[0]), text(w[1])), color(None, i)))
             })
-            .collect()
+            .collect();
+        // Beside the plot the highest stands at the top.
+        if matches!(chart.legend.as_deref(), Some("l" | "r" | "tr")) {
+            all.reverse();
+        }
+        all
     } else {
         // Series, then their trend lines.
         let on: Vec<(&ChartPlot, &Vec<Ser>)> = plots.iter().map(|(p, s)| (*p, s)).collect();
@@ -2286,6 +2328,16 @@ fn draw_body(
         .flatten();
     if let Some(under) = row {
         top = under;
+    } else if let (Some(pos), true) = (
+        chart.legend.as_deref().filter(|p| matches!(*p, "l" | "r")),
+        ex.is_some(),
+    ) {
+        let room = [left0, top, right, bottom];
+        let rest =
+            extended::legend_column(&ex_names, inset, pos == "l", (w, font), room, label, out);
+        if !overlay {
+            [left0, top, right, bottom] = rest;
+        }
     } else if look.classic {
         // The reference: labels from 6.5 pt, the plot 11 pt from the right edge, category
         // labels from the bottom edge (`draw_xy_plain`).
@@ -2473,30 +2525,38 @@ fn draw_body(
         return;
     }
     // §21.2.2.54 dTable: a table of the values under the plot.
-    let table_rows = if chart.axes.data_table {
-        plots.iter().map(|(_, s)| s.len()).sum::<usize>() + 1
-    } else {
-        0
-    };
-    let table_h = table_rows as f64 * font * 1.6;
-    let plot_bottom = bottom - table_h;
+    let horizontal = plots
+        .iter()
+        .all(|(p, _)| p.kind == ChartKind::Bar && p.bar_dir.as_deref() == Some("bar"));
+    let table = chart.axes.data_table.then(|| {
+        let room = [left, right, bottom, h];
+        data_table::set(&plots, room, chart, font, look, locale, label)
+    });
+    let mut under = chart.axes.clone();
+    let mut tabled = look.clone();
+    let mut plot_bottom = bottom;
+    if let Some(t) = &table {
+        plot_bottom = t.plot_bottom;
+        tabled.plot_left = t.plot_left;
+        // The names stand in the head of the table, but for bars that lie.
+        if !horizontal {
+            under.cat.label_pos = Some("none".into());
+        }
+    }
     let geo = draw_xy(
         &plots,
         [left, top, right, plot_bottom],
         font,
         locale,
-        &chart.axes,
-        look,
+        &under,
+        &tabled,
         label,
         out,
     );
     let plot = geo.map_or([left, top, right, plot_bottom], |(plot, _)| plot);
     axis_titles(&titles, plot, label, out);
-    if let Some(([pl, _, pr, _], n)) = geo.filter(|_| table_rows > 0) {
+    if let (Some(([pl, _, pr, _], n)), Some(t)) = (geo, &table) {
         // A reversed category axis reverses the table's columns with it.
-        let horizontal = plots
-            .iter()
-            .all(|(p, _)| p.kind == ChartKind::Bar && p.bar_dir.as_deref() == Some("bar"));
         let m = elements::Mirror {
             x: (chart.axes.cat.reverse && !horizontal).then_some(left + right),
             y: None,
@@ -2507,15 +2567,7 @@ fn draw_body(
             (pl, pr)
         };
         mirrored(m, label, out, &mut |label, out| {
-            data_table(
-                &plots,
-                [left, plot_bottom, right, bottom],
-                (pl, pr, n),
-                (font, !chart.axes.table_no_keys),
-                locale,
-                label,
-                out,
-            );
+            t.draw((pl, pr, n), (look, font, locale), label, out);
         });
     }
 }
@@ -2596,67 +2648,6 @@ fn mirrored(
     }
     if let Some(cmds) = out.get_mut(start..) {
         m.apply(cmds, &spans);
-    }
-}
-
-/// §21.2.2.54 dTable: one row per series under the categories, with grid lines.
-#[allow(clippy::too_many_arguments)]
-fn data_table(
-    plots: &[(&ChartPlot, Vec<Ser>)],
-    [l, t, _r, b]: [f64; 4],
-    (pl, pr, n): (f64, f64, usize),
-    (font, keys): (f64, bool),
-    locale: &Locale,
-    label: &mut LabelFn<'_>,
-    out: &mut Vec<Command>,
-) {
-    let row = font * 1.6;
-    let slot = (pr - pl) / n.max(1) as f64;
-    let series: Vec<&Ser> = plots.iter().flat_map(|(_, s)| s.iter()).collect();
-    let mut y = t + row;
-    out.push(hline(l, pr, y, GRID, 0.5));
-    for s in series {
-        // showKeys: the legend key beside the series name.
-        if keys {
-            out.push(rect(
-                l + 2.0,
-                y + row * 0.3,
-                font * 0.8,
-                font * 0.8,
-                s.color,
-            ));
-        }
-        label(
-            &s.name,
-            [
-                l + if keys { font * 1.1 } else { 2.0 },
-                y,
-                pl - 2.0,
-                y + row,
-            ],
-            Align::Left,
-            font,
-            TEXT,
-            out,
-        );
-        for i in 0..n {
-            if let Some(v) = s.vals.get(i).copied().flatten() {
-                let x = pl + i as f64 * slot;
-                label(
-                    &fmt_num(v, locale),
-                    [x, y, x + slot, y + row],
-                    Align::Center,
-                    font,
-                    TEXT,
-                    out,
-                );
-            }
-        }
-        y += row;
-        out.push(hline(l, pr, y.min(b), GRID, 0.5));
-    }
-    for i in 0..=n {
-        out.push(vline(pl + i as f64 * slot, t, y.min(b), GRID, 0.5));
     }
 }
 
@@ -3092,8 +3083,12 @@ fn draw_xy_plain(
         && scale1.log.is_none()
     {
         let fitted = match (shares, horizontal) {
-            // Labels side by side need the width, not the height: the finest unit.
-            (true, true) => percent_scale(vmin, vmax, f64::INFINITY, font),
+            // Labels side by side need the width as those of other bars do, not the height (measured:
+            // fifths in a chart of 401 pt with 10 pt labels).
+            (true, true) => {
+                let room = whole * VALUE_LINE_EM / scales::BAR_LABEL_EM;
+                percent_scale(vmin, vmax, room, font)
+            }
             (true, false) => percent_scale(vmin, vmax, ph, font),
             (false, true) => {
                 let names = if axes.cat.deleted || axes.cat.label_pos.as_deref() == Some("none") {
@@ -3338,6 +3333,14 @@ fn draw_xy_plain(
                 .map(|t| elements::fmt_tick(s.untf(t), o, locale));
             widest(label, &mut texts)
         };
+    // dispUnitsLbl: turned beside the value labels, 3 pt from the margin and 7 from them.
+    let unit = elements::unit_label(&axes.val, locale.vietnamese_names()).filter(|_| val_labels);
+    let unit_beside = unit.is_some() && page && !horizontal && !val_high;
+    let unit_room = if unit_beside {
+        auto_layout::line(font) + 10.1
+    } else {
+        0.0
+    };
     let page_plot = page.then(|| {
         let gap = auto_layout::label_gap(font);
         let vals = if val_labels {
@@ -3358,7 +3361,7 @@ fn draw_xy_plain(
             let right = r - vals / 2.0;
             let below = if val_labels { level } else { 0.0 };
             return (
-                right - beside_labels(right - l, names, names_at),
+                (right - beside_labels(right - l, names, names_at)).max(look.plot_left),
                 t,
                 right,
                 b - below,
@@ -3366,7 +3369,7 @@ fn draw_xy_plain(
         }
         let (left, mut right) = match (val_labels, val_high) {
             (true, true) => (0.0, vals + gap),
-            (true, false) => (vals + gap, 0.0),
+            (true, false) => (vals + gap + unit_room, 0.0),
             (false, _) => (0.0, 0.0),
         };
         let val2 = &axes.val2;
@@ -3382,7 +3385,7 @@ fn draw_xy_plain(
         }
         let below = if cat_labels { room } else { 0.0 };
         let (top, right) = (t + half_label, r - right);
-        let mut from = right - beside_labels(right - l, left, vals_at);
+        let mut from = (right - beside_labels(right - l, left, vals_at)).max(look.plot_left);
         if let Some(n) = names.as_ref().filter(|n| n.left > 0.0) {
             // A turned name starts within the chart.
             let part = 0.5 / places as f64;
@@ -3550,10 +3553,21 @@ fn draw_xy_plain(
         }
     }
     own_axis(&axes.val, look.own_axes[0], look, out, val_from);
-    // dispUnitsLbl: the unit of the value labels, in the corner of the plot.
-    if let Some(unit) = elements::unit_label(&axes.val).filter(|_| val_labels) {
+    if let Some(unit) = unit.as_ref().filter(|_| unit_beside) {
+        // It ends under the top of the plot (measured: 1.4 em from the labels to its middle).
+        let x = pl - auto_layout::label_gap(font) - ticks(label, &scale1, &axes.val) - 1.4 * font;
+        let half = text_width(label, unit, font) / 2.0;
+        let y = pt + 4.3 + half;
+        out.push(Command::PushTransform {
+            m: [0.0, -1.0, 1.0, 0.0, x as f32, y as f32],
+        });
+        let place = [-half - font, -label_h / 2.0, half + font, label_h / 2.0];
+        label(unit, place, Align::Center, font, TEXT, out);
+        out.push(Command::PopTransform);
+    } else if let Some(unit) = &unit {
+        // Elsewhere in the corner of the plot.
         label(
-            &unit,
+            unit,
             [pl + 2.0, pt, pl + label_w * 1.5, pt + label_h],
             Align::Left,
             font,
@@ -5236,7 +5250,10 @@ fn quartiles(sorted: &[f64], inclusive: bool) -> (f64, f64, f64) {
     (q(0.25), q(0.5), q(0.75))
 }
 
-/// Squarified treemap layout (Bruls, Huizing, van Wijk) of `values` in `rect`.
+/// Treemap layout of `values` in `rect`, after Bruls, Huizing and van Wijk: a row takes one more value
+/// while the cells do not get longer. The reference spreadsheet goes by the mean of the cells' ratios,
+/// not by the worst, and finds a cell square that is 1.15 times as high as wide (29 of 30 treemaps of
+/// three to seven values in rooms of 197 × 230 to 407 × 190 pt; the worst ratio gives 22).
 fn squarify(values: &[f64], [x, y, w, h]: [f64; 4]) -> Vec<[f64; 4]> {
     let total: f64 = values.iter().sum();
     if total <= 0.0 || values.is_empty() {
@@ -5248,23 +5265,24 @@ fn squarify(values: &[f64], [x, y, w, h]: [f64; 4]) -> Vec<[f64; 4]> {
     let (mut rx, mut ry, mut rw, mut rh) = (x, y, w, h);
     let mut i = 0;
     while i < areas.len() {
-        // A room about as wide as high is parted from left to right (measured: 107.9 × 110.3 is,
-        // 103.4 × 118.9 is not).
-        let across = rw >= 0.95 * rh;
+        let across = rw >= rh;
         let side = if across { rh } else { rw }.max(1e-9);
-        let worst = |row: &[f64]| {
-            let s: f64 = row.iter().sum();
-            let (mx, mn) = row
-                .iter()
-                .fold((0.0_f64, f64::MAX), |(a, b), v| (a.max(*v), b.min(*v)));
-            if s <= 0.0 || mn <= 0.0 {
-                f64::MAX
+        let mean = |row: &[f64]| {
+            let thick = row.iter().sum::<f64>() / side;
+            let ratios = row.iter().map(|a| {
+                let long = a / thick;
+                let k = 1.15 * if across { thick / long } else { long / thick };
+                k.max(1.0 / k)
+            });
+            let m = ratios.sum::<f64>() / row.len() as f64;
+            if m.is_finite() {
+                m
             } else {
-                (side * side * mx / (s * s)).max(s * s / (side * side * mn))
+                f64::MAX
             }
         };
         let mut j = i + 1;
-        while j < areas.len() && worst(&areas[i..=j]) <= worst(&areas[i..j]) {
+        while j < areas.len() && mean(&areas[i..=j]) <= mean(&areas[i..j]) {
             j += 1;
         }
         let row = &areas[i..j];
@@ -6226,7 +6244,7 @@ mod tests {
         assert!(labels.iter().any(|(t, r)| t == "3000" && r[0] < 100.0));
         let right: Vec<&str> = labels
             .iter()
-            .filter(|(_, r)| r[0] > 250.0 && r[2] < 370.0)
+            .filter(|(_, r)| r[0] > 250.0 && r[0] < 360.0)
             .map(|(t, _)| t.as_str())
             .collect();
         assert!(

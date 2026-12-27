@@ -30,6 +30,8 @@ fn chart(kind: &str, cats: &[&str], values: &[&[f64]]) -> Chart {
     view_for_type(&mut c);
     c.format.font_size = Some(900);
     c.format.title_size = Some(1400);
+    // As the reference app writes it.
+    c.format.title_plain = Some(false);
     c
 }
 
@@ -472,7 +474,7 @@ fn solids_stand_where_measured() {
             r_ang_ax: matches!(kind, "column" | "bar"),
             ..bo_model::sheet::View3D::new_chart(false)
         });
-        c.axes.val.cross_mid = kind == "surface";
+        c.axes.val.cross_mid = kind.starts_with("surface");
         let got = places(&c);
         for (text, x, y) in want {
             // The value axis is drawn before the names of the series.
@@ -668,6 +670,7 @@ fn the_group_of_a_pie_faces_the_second_plot() {
             color: grey,
             pts: (0..6).map(|i| default_color(None, i)).collect(),
             marks: vec![],
+            own: HashMap::new(),
             sizes: vec![],
             explosion: 0,
             levels: vec![],
@@ -1223,4 +1226,213 @@ fn a_chart_without_sizes_stands_where_measured() {
     let bars: Vec<[f64; 4]> = shapes(&out, PALETTE[0]);
     let bottom = bars.iter().fold(0.0_f64, |m, b| m.max(b[3]));
     near(&[bottom], &[206.8], 0.3);
+}
+
+/// Treemaps for which the mean of the ratios decides, not the worst: left and top of each cell.
+#[test]
+fn cells_of_a_tree_stand_where_measured() {
+    let check = |values: &[f64], room: [f64; 4], want: &[[f64; 2]]| {
+        let got = squarify(values, room);
+        for (g, w) in got.iter().zip(want) {
+            near(&g[..2], w, 1.0);
+        }
+    };
+    check(
+        &[41.0, 37.0, 16.0],
+        [181.6, 69.9, 197.4, 230.4],
+        &[[181.6, 69.9], [285.4, 69.9], [181.6, 261.1]],
+    );
+    check(
+        &[50.0, 30.0, 20.0, 10.0, 8.0, 5.0, 3.0],
+        [181.6, 69.9, 239.3, 190.0],
+        &[
+            [181.6, 69.9],
+            [276.5, 69.9],
+            [363.1, 69.9],
+            [276.5, 194.9],
+            [332.0, 194.9],
+            [376.4, 194.9],
+            [376.4, 235.6],
+        ],
+    );
+}
+
+/// The legend of an extended chart at the right: keys of 7.1 pt, rows 18 pt apart.
+#[test]
+fn legends_of_extended_charts_stand_as_measured() {
+    let mut c = as_inserted(chart("waterfall", &["a", "b", "c"], &[&[10.0, 20.0, -5.0]]));
+    c.legend = Some("r".into());
+    let (cmds, texts) = drawn(&c);
+    let key = |i: usize| shapes(&cmds, default_color(None, i))[0];
+    let (up, down) = (key(0), key(1));
+    near(&[up[2] - up[0], down[1] - up[1]], &[7.1, 18.0], 0.1);
+    let name = texts.iter().find(|t| t.0 == "Increase").unwrap().1;
+    near(&[name[0] - up[2]], &[3.96], 0.1);
+    // A gap of the file's own.
+    let width = |c: &Chart| {
+        let b = shapes(&drawn(c).0, default_color(None, 1));
+        let last = b.last().unwrap();
+        last[2] - last[0]
+    };
+    let usual = width(&c);
+    c.format.gap_width = Some(200);
+    near(&[width(&c)], &[usual / 2.0], 0.1);
+}
+
+/// A data table under columns, with keys: 72 pt for the names, rows of 14.35 pt under a head of 13.9
+/// that ends the plot at 180.1; the unit of the axis stands turned beside its labels.
+#[test]
+fn a_data_table_stands_where_measured() {
+    let mut c = chart(
+        "column",
+        &["Quarter 1", "Quarter 2", "Quarter 3", "Quarter 4"],
+        &[
+            &[15.5, 5.5, 12.5, 19.5],
+            &[3.5, 10.5, 17.5, 7.5],
+            &[8.5, 15.5, 5.5, 12.5],
+        ],
+    );
+    let names = ["North", "Southern region", "West"];
+    for (s, n) in c.plots[0].series.iter_mut().zip(names) {
+        s.name = Some(n.into());
+    }
+    c.axes.data_table = true;
+    let draw = |c: &Chart| {
+        let (mut out, mut texts) = (Vec::new(), Vec::new());
+        draw_chart_with(
+            &Workbook::default(),
+            0,
+            c,
+            418.0,
+            242.0,
+            &Locale::EN_US,
+            &default_color,
+            false,
+            &mut |t, r, _, _, _, _| {
+                if r[0] < 1e6 && r[2] - r[0] < MEASURE {
+                    texts.push((t.to_owned(), r));
+                }
+            },
+            &mut out,
+        );
+        (out, texts)
+    };
+    let (_, texts) = draw(&c);
+    let (x, y) = middle(&texts, "Quarter 1");
+    // The width of the names is guessed here: half an em a letter.
+    near(&[x], &[128.7], 8.0);
+    near(&[y], &[187.4], 0.8);
+    let row = |t: &str| texts.iter().find(|x| x.0 == t).unwrap().1;
+    near(&[row("North")[0], row("West")[0]], &[27.3, 27.3], 0.2);
+    let mid = |t: &str| middle(&texts, t).1;
+    near(
+        &[mid("North"), mid("Southern region"), mid("West")],
+        &[201.3, 215.6, 229.9],
+        0.8,
+    );
+    near(&[middle(&texts, "19.5").0], &[367.2], 1.5);
+
+    c.axes.data_table = false;
+    c.axes.val.disp_unit = Some("hundreds".into());
+    c.axes.val.disp_unit_label = true;
+    let (out, _) = draw(&c);
+    let turned = out.iter().find_map(|c| match c {
+        Command::PushTransform { m } => Some([f64::from(m[4]), f64::from(m[5])]),
+        _ => None,
+    });
+    near(&turned.unwrap(), &[19.5, 59.9], 1.5);
+}
+
+/// Bubbles are as large as their cells say when the file remembers none of the sizes: the radii go
+/// with the root of 4 to 20.
+#[test]
+fn bubbles_take_their_sizes_from_the_cells() {
+    let mut wb = Workbook::new();
+    for (r, v) in (0u32..).zip([4.0, 20.0]) {
+        wb.sheets[0].set_cell(r, 2, bo_model::sheet::Cell::new(CellValue::Number(v)));
+    }
+    let mut c = chart("bubble", &["10", "50"], &[&[3.0, 75.0]]);
+    let s = &mut c.plots[0].series[0];
+    s.size_ref = Some("Sheet1!$C$1:$C$2".into());
+    let mut out = Vec::new();
+    let mut label = |_: &str, _: [f64; 4], _: Align, _: f64, _: Rgba, _: &mut Vec<Command>| {};
+    let en = &Locale::EN_US;
+    draw_chart_with(
+        &wb,
+        0,
+        &c,
+        W,
+        H,
+        en,
+        &default_color,
+        false,
+        &mut label,
+        &mut out,
+    );
+    let mut wide: Vec<f64> = shapes(&out, default_color(None, 0))
+        .iter()
+        .map(|b| b[2] - b[0])
+        .collect();
+    wide.sort_by(f64::total_cmp);
+    let (small, large) = (wide[wide.len() - 2], wide[wide.len() - 1]);
+    near(&[small / large], &[0.447], 0.01);
+}
+
+/// Beside a surface its divisions are listed from the top down, under it from the left; names of
+/// series that stand closer than their lines are left out.
+#[test]
+fn names_of_a_surface_are_listed_as_measured() {
+    let cats = ["a", "b", "c"];
+    let vals: [&[f64]; 3] = [&[4.0, 12.0, 38.0], &[8.0, 22.0, 30.0], &[15.0, 25.0, 35.0]];
+    let mut c = chart("surface3D", &cats, &vals);
+    c.format.font_size = Some(1000);
+    for (side, order) in [("r", true), ("b", false)] {
+        c.legend = Some(side.into());
+        let (_, texts) = drawn(&c);
+        let (low, high) = (middle(&texts, "0-10"), middle(&texts, "30-40"));
+        assert!(if order {
+            high.1 < low.1
+        } else {
+            low.0 < high.0
+        });
+    }
+    c.legend = None;
+    let mut small = Vec::new();
+    draw_chart_with(
+        &Workbook::default(),
+        0,
+        &c,
+        401.3,
+        217.8,
+        &Locale::EN_US,
+        &default_color,
+        false,
+        &mut |t, r, _, _, _, _| {
+            if r[0] < 1e6 && r[2] - r[0] < MEASURE && t.starts_with("Series") {
+                small.push(t.to_owned());
+            }
+        },
+        &mut Vec::new(),
+    );
+    assert_eq!(small, ["Series 1", "Series 3"]);
+}
+
+/// An accent named in a workbook without a theme is that of the default theme: a point of `accent4`
+/// is drawn in FFC000.
+#[test]
+fn accents_without_a_theme_are_the_default_ones() {
+    let mut c = chart("column", &["a"], &[&[5.0]]);
+    c.plots[0].series[0].fill = Some(ChartColor::Scheme("accent4".into()));
+    let mut out = Vec::new();
+    draw_chart(
+        &Workbook::default(),
+        0,
+        &c,
+        W,
+        H,
+        &Locale::EN_US,
+        &mut |_, _, _, _, _, _| {},
+        &mut out,
+    );
+    assert!(!shapes(&out, Rgba(255, 192, 0, 255)).is_empty());
 }

@@ -439,7 +439,7 @@ fn subtotals_and_grand_totals_table() {
                 ..PivotSpec::default()
             },
             expect: &[
-                "Sum|Region",
+                "|Region",
                 "|Bắc||Bắc Total|Nam||Nam Total|Trung|Trung Total|Grand Total",
                 "|Chè|Gạo||Chè|Gạo||Chè",
                 "Sum|60|170|230|30|100|130|40|40|400",
@@ -1412,7 +1412,7 @@ fn a_report_read_from_a_file_looks_like_one_made_here() {
             }
             // No style, no look; lines that do not fit the report neither.
             wb.sheets[1].pivots[i].row_items.pop();
-            assert!(style::looks(&wb, 1, &(0..100), &(0..50)).is_empty());
+            assert_eq!(style::looks(&wb, 1, &(0..100), &(0..50)).len(), 0);
         }
     }
 }

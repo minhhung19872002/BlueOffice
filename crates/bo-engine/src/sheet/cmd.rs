@@ -210,6 +210,24 @@ pub struct Clip {
 }
 
 impl Clip {
+    /// `formula` of the copied cell `at` (offsets) where the copy at `to` has rows and
+    /// columns swapped.
+    pub(super) fn transposed(
+        &self,
+        formula: &str,
+        at: (u32, u32),
+        to: (u32, u32),
+    ) -> Option<String> {
+        let r = &self.range;
+        let t = bo_formula::Transposed {
+            rows: (r.first.row, r.last.row),
+            cols: (r.first.col, r.last.col),
+            to,
+            cell: (r.first.row + at.0, r.first.col + at.1),
+        };
+        bo_sheet::formula::transposed(formula, &t)
+    }
+
     /// The rules of the copied cells, going to `to` of `sheet`.
     pub(super) fn rules_to(
         &self,
@@ -3106,6 +3124,8 @@ fn follow_merged_values(
             last_col: from.col,
             d_rows: i64::from(to.row) - i64::from(from.row),
             d_cols: i64::from(to.col) - i64::from(from.col),
+            // The value goes to the cell that shows it: ranges over the merged cells stay.
+            only_cells: true,
         };
         for ws in &mut wb.sheets {
             let host = ws.name.clone();
@@ -6265,7 +6285,14 @@ impl SheetEngine {
                     None => Value::Null,
                 })
             }
-            C::Copy { sheet, range, cut } => self.copy(sheet, range.range(), cut),
+            C::Copy { sheet, range, cut } => {
+                let copied = self.copy(sheet, range.range(), cut);
+                if copied.is_err() {
+                    // The next paste must not bring what was copied before.
+                    self.clip = None;
+                }
+                copied
+            }
             C::Paste {
                 sheet,
                 row,
@@ -7193,6 +7220,16 @@ impl SheetEngine {
         } else {
             Recalc::Range(sheet, target)
         };
+        // The cells that move: references follow them, and their own formulas read what they
+        // read before.
+        let moved = (cut && !transpose).then(|| bo_sheet::block_move::BlockMove {
+            from_sheet: clip.sheet,
+            from: clip.range,
+            to_sheet: sheet,
+            to: CellRef::new(row, col),
+        });
+        let mv = moved.map(|m| self.wb().map(|wb| m.cell_move(wb)));
+        let mv = mv.transpose()?;
         let out = self.edit(sheet, recalc, |wb, adj| {
             // Cut: clear the source first (cells under the target are written again).
             if cut {
@@ -7206,6 +7243,9 @@ impl SheetEngine {
                             .retain(|m| !bo_sheet::merged::within(m, &clip.range));
                     }
                 }
+            }
+            if let Some(block) = &moved {
+                super::clip_move::follow(wb, adj, block, &clip, remerge, mode == PasteMode::All);
             }
             if remerge {
                 wb.sheets[sheet]
@@ -7242,9 +7282,22 @@ impl SheetEngine {
                             let moved_formula = |c: &Cell| {
                                 c.formula.as_ref().map(|f| {
                                     let mut f = f.clone();
-                                    // A cut keeps its formulas; references are
-                                    // re-pointed below. A copy shifts relative ones.
-                                    if !cut {
+                                    // A copy shifts relative references.
+                                    if let Some(mv) = &mv {
+                                        let t = if mv.from_sheet == mv.to_sheet {
+                                            adj.moved(&f.text, &mv.from_sheet, mv)
+                                        } else {
+                                            adj.moved_formula(&f.text, mv)
+                                        };
+                                        if let Some(t) = t {
+                                            f.text = t;
+                                        }
+                                    } else if transpose {
+                                        let at = (dr, dc);
+                                        if let Some(t) = clip.transposed(&f.text, at, (row, col)) {
+                                            f.text = t;
+                                        }
+                                    } else {
                                         let d_r =
                                             i64::from(tr) - i64::from(clip.range.first.row + dr);
                                         let d_c =
@@ -7312,37 +7365,6 @@ impl SheetEngine {
                     }
                 }
             }
-            if cut && !transpose {
-                let mv = bo_sheet::calc::CellMove {
-                    from_sheet: wb
-                        .sheets
-                        .get(clip.sheet)
-                        .map(|s| s.name.clone())
-                        .unwrap_or_default(),
-                    to_sheet: wb.sheets[sheet].name.clone(),
-                    first_row: clip.range.first.row,
-                    first_col: clip.range.first.col,
-                    last_row: clip.range.last.row,
-                    last_col: clip.range.last.col,
-                    d_rows: i64::from(row) - i64::from(clip.range.first.row),
-                    d_cols: i64::from(col) - i64::from(clip.range.first.col),
-                };
-                for ws in &mut wb.sheets {
-                    let name = ws.name.clone();
-                    for cell in ws.cells.values_mut() {
-                        if let Some(f) = cell.formula.as_mut().filter(|f| !f.text.is_empty()) {
-                            if let Some(t) = adj.moved(&f.text, &name, &mv) {
-                                f.text = t;
-                            }
-                        }
-                    }
-                }
-                for d in &mut wb.defined_names {
-                    if let Some(t) = adj.moved(&d.formula, "", &mv) {
-                        d.formula = t;
-                    }
-                }
-            }
             if remerge {
                 let ws = &mut wb.sheets[sheet];
                 for ti in 0..tiles_r {
@@ -7378,7 +7400,7 @@ impl SheetEngine {
                 );
             }
             // Formats include the conditional ones, everything also the validation rules.
-            if remerge {
+            if remerge && moved.is_none() {
                 let rules = clip.rules_to(sheet, target, transpose, cut);
                 rules.conditional_formats(wb, extras.merge_rules);
                 if mode == PasteMode::All {

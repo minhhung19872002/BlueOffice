@@ -29,6 +29,7 @@ mod camera_cmd;
 mod cell_media_cmd;
 pub(crate) mod chart_data_cmd;
 mod chart_design_cmd;
+mod clip_move;
 mod cmd;
 pub(crate) mod collab;
 mod comments;

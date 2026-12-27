@@ -12,6 +12,7 @@ pub mod across;
 pub mod advfilter;
 pub mod analysis;
 pub mod band;
+pub mod block_move;
 pub mod calc;
 pub mod calcopts;
 pub mod camera;

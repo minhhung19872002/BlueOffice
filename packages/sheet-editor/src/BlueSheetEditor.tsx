@@ -3478,7 +3478,10 @@ function SheetEditorInner({
           { cmd: 'copyShapes', sheet, ...objectsOf(picks), cut },
           cut,
         );
-        if (!res) return;
+        if (!res) {
+          copied.fail();
+          return;
+        }
         copied.setShapes(res);
         setLastCopy(null);
         setCopyMark(null);
@@ -3488,14 +3491,18 @@ function SheetEditorInner({
         return;
       }
       const r = rangeOf(selection);
-      if (cellsOf(r) > 1_000_000) return;
-      const res = await host.exec<{ text: string }>({
-        cmd: 'copy',
-        sheet,
-        range: toRange(r),
-        cut,
-      });
-      const text = res?.text ?? '';
+      const res = await host
+        .exec<{ text: string }>({ cmd: 'copy', sheet, range: toRange(r), cut })
+        .catch((e: unknown) => {
+          // Said, and the next paste brings nothing instead of the copy before.
+          copied.fail();
+          setLastCopy(null);
+          setCopyMark(null);
+          fail(e);
+          return null;
+        });
+      if (!res) return;
+      const text = res.text;
       copied.setCells(text);
       setLastCopy(text);
       setLastCut(cut);
@@ -3504,7 +3511,7 @@ function SheetEditorInner({
       await platform.clipboard.writeText(text);
       setStatus(cut ? t('sheetEditor.cutDone') : t('sheetEditor.copied'));
     },
-    [host, selection, sheet, platform, t, picks, exec, clearShape, copied],
+    [host, selection, sheet, platform, t, picks, exec, clearShape, copied, fail],
   );
   const copy = useCallback((cut: boolean) => copied.track(copyNow(cut)), [copied, copyNow]);
 
@@ -3702,8 +3709,12 @@ function SheetEditorInner({
     if (lastCells !== null && norm(text) === norm(lastCells)) {
       if (await ownPaste()) return;
     }
+    if (copied.isStale(text)) {
+      setStatus(t('sheetEditor.pasteSpecial.empty'));
+      return;
+    }
     await pasteTsv(text);
-  }, [host, platform, selection, sheet, ownPaste, pasteTsv, picks, exec, selectShapes, copied]);
+  }, [host, platform, selection, sheet, ownPaste, pasteTsv, picks, exec, selectShapes, copied, t]);
 
   /** Enter with copied cells marked: paste them once and end the mark. */
   const enterPaste = useCallback(async () => {

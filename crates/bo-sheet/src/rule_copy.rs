@@ -90,6 +90,13 @@ impl RuleCopy {
         let at = self.moved(CellRange::new(first, first)).first;
         Some(Plan {
             was,
+            keep: self.cut && self.from_sheet == self.to_sheet,
+            swap: self.transpose.then(|| bo_formula::Transposed {
+                rows: (self.from.first.row, self.from.last.row),
+                cols: (self.from.first.col, self.from.last.col),
+                to: (self.to.first.row, self.to.first.col),
+                cell: (first.row, first.col),
+            }),
             first: (first.row, first.col),
             at: (at.row, at.col),
             top: new.first().map_or((0, 0), |r| (r.first.row, r.first.col)),
@@ -97,10 +104,11 @@ impl RuleCopy {
         })
     }
 
-    /// Validation rules: the target has those of the copied cells, and only those.
-    pub fn validation(&self, wb: &mut Workbook) {
+    /// Validation rules: the target has those of the copied cells, and only those. How many
+    /// rules it got (the last ones of the sheet).
+    pub fn validation(&self, wb: &mut Workbook) -> usize {
         let Some(source) = wb.sheets.get(self.from_sheet) else {
-            return;
+            return 0;
         };
         let mut new = Vec::new();
         for dv in &source.data_validations {
@@ -119,17 +127,19 @@ impl RuleCopy {
                 cut_rules(ws, &[self.from]);
             }
         }
+        let n = new.len();
         if let Some(ws) = wb.sheets.get_mut(self.to_sheet) {
             cut_rules(ws, &[self.to]);
             ws.data_validations.extend(new);
         }
+        n
     }
 
     /// Conditional formats: the target has those of the copied cells; with `merge` its own
-    /// stay. Formats of pivot tables stay where they are.
-    pub fn conditional_formats(&self, wb: &mut Workbook, merge: bool) {
+    /// stay. Formats of pivot tables stay where they are. How many the sheet got (its last ones).
+    pub fn conditional_formats(&self, wb: &mut Workbook, merge: bool) -> usize {
         let Some(source) = wb.sheets.get(self.from_sheet) else {
-            return;
+            return 0;
         };
         let same = self.from_sheet == self.to_sheet;
         let mut plans: Vec<(usize, ConditionalFormat, Plan)> = Vec::new();
@@ -149,16 +159,18 @@ impl RuleCopy {
             changed |= take_out(wb, self.to_sheet, self.to);
         }
         if !changed {
-            return;
+            return 0;
         }
         let Some(ws) = wb.sheets.get_mut(self.to_sheet) else {
-            return;
+            return 0;
         };
         let mut added: Vec<ConditionalFormat> = Vec::new();
         for (i, mut cf, plan) in plans {
             // A rule that looks at one cell at a time takes the new cells in: the same rule
             // is not there twice. Scales and ranks compare the cells of their own range.
-            if same && cf.rules.iter().all(by_cell) {
+            // A part that moved tests what it tested, not what the rest does.
+            let apart = self.cut && !ws.conditional_formats[i].sqref.is_empty();
+            if same && !apart && cf.rules.iter().all(by_cell) {
                 let old = &mut ws.conditional_formats[i];
                 if old.sqref.is_empty() {
                     old.rules.clone_from(&cf.rules);
@@ -196,16 +208,18 @@ impl RuleCopy {
                 raise(&mut c.priority);
             }
         }
+        let n = added.len();
         ws.conditional_formats.extend(added);
         for i in [self.from_sheet, self.to_sheet] {
             if let Some(ws) = wb.sheets.get_mut(i) {
-                let n = ws.conditional_formats.len();
+                let was = ws.conditional_formats.len();
                 ws.conditional_formats.retain(|c| !c.sqref.is_empty());
-                if i == self.to_sheet || ws.conditional_formats.len() != n {
+                if i == self.to_sheet || ws.conditional_formats.len() != was {
                     normalize(ws);
                 }
             }
         }
+        n
     }
 }
 
@@ -215,6 +229,11 @@ struct Plan {
     /// The first copied cell of the rule, and where it goes.
     first: (u32, u32),
     at: (u32, u32),
+    /// The cells moved on their sheet: the rule tests what it tested, references to the cells
+    /// follow with all others.
+    keep: bool,
+    /// Rows and columns are swapped.
+    swap: Option<bo_formula::Transposed>,
     /// The first cell of the new ranges.
     top: (u32, u32),
     new: Vec<CellRange>,
@@ -223,8 +242,14 @@ struct Plan {
 impl Plan {
     fn formula(&self, f: &str) -> String {
         let here = rebase(f, self.was, self.first);
+        if self.keep {
+            return here;
+        }
         // Its place in the rule, then the cell the new ranges start with.
-        let there = rebase(&here, self.first, self.at);
+        let there = match &self.swap {
+            Some(t) => crate::formula::transposed(&here, t).unwrap_or(here),
+            None => rebase(&here, self.first, self.at),
+        };
         rebase(&there, self.at, self.top)
     }
 }
@@ -369,10 +394,9 @@ mod tests {
             ..copy("A1:A2", "G4:G5")
         };
         cut.conditional_formats(&mut wb, false);
-        assert_eq!(
-            list(&wb)[0],
-            pairs(&[("A3:A5 G4:G5", "expression A3>$C3")])[0]
-        );
+        assert_eq!(list(&wb)[0], pairs(&[("A3:A5", "expression A3>$C3")])[0]);
+        // The formula reads the cells it read; those that moved follow with all references.
+        assert!(list(&wb).contains(&pairs(&[("G4:G5", "expression A1>$C1")])[0]));
         // All of it moved.
         let mut wb = workbook();
         let cut = RuleCopy {
@@ -380,7 +404,7 @@ mod tests {
             ..copy("A1:A5", "B2:B6")
         };
         cut.conditional_formats(&mut wb, false);
-        assert_eq!(list(&wb)[0], pairs(&[("B2:B6", "expression B2>$C2")])[0]);
+        assert_eq!(list(&wb)[0], pairs(&[("B2:B6", "expression A1>$C1")])[0]);
     }
 
     #[test]

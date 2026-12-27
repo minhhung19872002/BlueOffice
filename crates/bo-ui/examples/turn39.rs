@@ -1,4 +1,5 @@
 //! Where the time of turning a page goes: turn39 <file.pdf>
+#![allow(clippy::all, clippy::pedantic, missing_docs)]
 use bo_pdfread::PdfDocument;
 use bo_ui::{EditorWindow, Input};
 use std::time::Instant;
@@ -22,6 +23,13 @@ fn main() {
         let t = Instant::now(); std::hint::black_box(d.form_fields().len()); ms("fields", t);
         let t = Instant::now(); std::hint::black_box(d.doc_info()); ms("info", t);
         let t = Instant::now(); std::hint::black_box(d.layers().len()); ms("layers", t);
+        let t = Instant::now(); std::hint::black_box(d.annotations().len()); ms("annotations", t);
+        let t = Instant::now(); std::hint::black_box(d.popup_notes().len()); ms("popups", t);
+        let t = Instant::now(); std::hint::black_box(d.articles().len()); ms("articles", t);
+        let t = Instant::now(); std::hint::black_box(d.has_signature()); ms("signature", t);
+        let t = Instant::now(); std::hint::black_box(d.sealed()); ms("sealed", t);
+        let t = Instant::now(); std::hint::black_box(d.ref_groups().len()); ms("refs", t);
+        for i in 0..2 { let t = Instant::now(); std::hint::black_box(d.render(i, bo_pdfread::RenderOptions::default()).is_ok()); ms("render", t); }
     }
     let t = Instant::now(); d.undo(); ms("undo", t);
     let mut w = EditorWindow::new("en-US");

@@ -322,7 +322,7 @@ describe('FinishDialog', () => {
     fireEvent.change(screen.getByTestId('merge-answer-FILLIN:Q-1'), { target: { value: 'hai' } });
     expect(screen.queryByTestId('merge-answer-FILLIN:Q-2')).toBeNull();
     fireEvent.click(screen.getByTestId('merge-finish-ok'));
-    await waitFor(() => expect(sent.some((c) => c.cmd === 'mergeToDocument')).toBe(true));
+    await waitFor(() => expect(sent.some((c) => c.cmd === 'mergeToFile')).toBe(true));
     expect(sent.find((c) => c.cmd === 'mergeSetAnswers')).toEqual({
       cmd: 'mergeSetAnswers',
       answers: { 'FILLIN:Q': ['d', 'hai'] },

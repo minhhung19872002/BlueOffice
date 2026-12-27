@@ -260,18 +260,11 @@ fn plain_cmap() -> Vec<u8> {
     s.into_bytes()
 }
 
-/// The text state of one word: where, how large and how wide.
-struct Set {
-    size: f32,
-    /// Its own width at that size.
-    natural: f32,
-}
-
 /// `Tm`, `Tz` and `Tj` of a word `codes` that starts at `at`, runs along `dir` (length 1, y
 /// down) and is `width` points long.
 fn word_ops(
     out: &mut Vec<u8>,
-    s: &Set,
+    natural: f32,
     at: [f32; 2],
     dir: [f32; 2],
     width: f32,
@@ -279,7 +272,7 @@ fn word_ops(
     codes: &[u8],
 ) {
     let up = [dir[0], dir[1], dir[1], -dir[0], at[0], at[1]];
-    let stretch = (width / s.natural.max(0.01) * 100.0).clamp(1.0, 1000.0);
+    let stretch = (width / natural.max(0.01) * 100.0).clamp(1.0, 1000.0);
     out.extend(
         format!(
             "{} Tm {} Tz {} Tj\n",
@@ -451,7 +444,7 @@ impl PdfDocument {
             .map(|c| c.rect)
             .collect();
         let free = |w: &OcrWord| {
-            let (x, y) = ((w.rect[0] + w.rect[2]) / 2.0, (w.rect[1] + w.rect[3]) / 2.0);
+            let (x, y) = (w.rect[0].midpoint(w.rect[2]), w.rect[1].midpoint(w.rect[3]));
             // A letter at the middle, or the gap between two of them.
             !there
                 .iter()
@@ -545,7 +538,7 @@ impl PdfDocument {
                 }
                 crate::write::object(&mut out, &Object::Name(font));
                 out.extend(format!(" {} Tf ", num(size)).bytes());
-                word_ops(&mut out, &Set { size, natural }, at, dir, width, to, &bytes);
+                word_ops(&mut out, natural, at, dir, width, to, &bytes);
                 if doubt {
                     out.extend_from_slice(b"EMC\n");
                 }
@@ -674,7 +667,7 @@ fn along(rect: [f32; 4], at: [f32; 2], dir: [f32; 2]) -> (f32, f32) {
     let far = |x: f32, y: f32| (x - at[0]) * dir[0] + (y - at[1]) * dir[1];
     // The box stands upright: of its height only the share along the line counts, and a
     // leaning word fills its box from corner to corner.
-    let (cx, cy) = ((rect[0] + rect[2]) / 2.0, (rect[1] + rect[3]) / 2.0);
+    let (cx, cy) = (rect[0].midpoint(rect[2]), rect[1].midpoint(rect[3]));
     let (w, h) = (rect[2] - rect[0], rect[3] - rect[1]);
     let (a, b) = (dir[0].abs(), dir[1].abs());
     let len = if a >= b {
@@ -725,7 +718,7 @@ fn cover(l: &OcrLine, dir: [f32; 2], to: M, grey: &GreyPage) -> Vec<u8> {
     for w in &l.words {
         let (a, b) = along(w.rect, at, dir);
         (from, end) = (from.min(a), end.max(b));
-        let c = [(w.rect[0] + w.rect[2]) / 2.0, (w.rect[1] + w.rect[3]) / 2.0];
+        let c = [w.rect[0].midpoint(w.rect[2]), w.rect[1].midpoint(w.rect[3])];
         let mid = (c[0] - at[0]) * down[0] + (c[1] - at[1]) * down[1];
         let half = if dir[0].abs() >= dir[1].abs() {
             w.rect[3] - w.rect[1]

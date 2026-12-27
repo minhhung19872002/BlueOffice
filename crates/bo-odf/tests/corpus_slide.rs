@@ -480,13 +480,7 @@ fn set(p: &Presentation) -> BTreeMap<&'static str, usize> {
 /// Losses still known (property, percent of its places in the corpus that lose it). They only
 /// go down. `+…`: formatting the deck given to the writer does not have.
 const KNOWN: &[(&str, usize)] = &[
-    ("+alternative text", 100),
-    ("+capitals", 100),
-    ("+equation", 100),
     ("+glow and other effects", 100),
-    ("+highlight", 100),
-    ("+strikethrough", 100),
-    ("+text columns", 100),
     ("added background", 100),
     ("animations", 3),
     ("background gradient", 50),

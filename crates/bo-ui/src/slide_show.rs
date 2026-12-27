@@ -657,35 +657,16 @@ pub fn paint_transition(
                 to.draw(p, r, b, 1.0);
             }
         }
-        "zoom" => {
-            let e = ease(t) as f32;
-            old(p, r, WHOLE, 1.0);
-            let k = if dir == "out" {
-                1.6 - 0.6 * e
-            } else {
-                0.3 + 0.7 * e
-            };
-            let (zw, zh) = (w * k, h * k);
-            p.push_clip(x, y, w, h);
-            to.draw(
-                p,
-                [x + (w - zw) / 2.0, y + (h - zh) / 2.0, zw, zh],
-                WHOLE,
-                e,
-            );
-            p.pop_clip();
-        }
         "newsflash" => {
             // The new slide spins in twice as it grows from the centre.
-            p.fill_rect(x, y, w, h, black);
-            old(p, r, WHOLE, 1.0 - tf);
+            old(p, r, WHOLE, 1.0);
             let e = ease(t) as f32;
             let (zw, zh) = (w * e, h * e);
             p.push_clip(x, y, w, h);
             to.draw_turned(
                 p,
                 [x + (w - zw) / 2.0, y + (h - zh) / 2.0, zw, zh],
-                1.0,
+                (tf / 0.6).min(1.0),
                 720.0 * (1.0 - e),
             );
             p.pop_clip();

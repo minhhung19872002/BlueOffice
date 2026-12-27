@@ -182,4 +182,9 @@ test('handles in the lower pane of a split window and in Web Layout', async ({ p
   const s0 = await mid(line);
   await drag(page, s0, -80, 0);
   await expect.poll(async () => (await mid(line)).x - s0.x).toBeCloseTo(-80, -0.7);
+  // Dragged, it is put beside its paragraph.
+  const m0 = await mid(move);
+  await drag(page, m0, 60, 40);
+  await expect.poll(async () => (await mid(move)).x - m0.x).toBeCloseTo(60, -0.7);
+  expect((await mid(move)).y - m0.y).toBeCloseTo(40, -1);
 });

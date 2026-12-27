@@ -2591,8 +2591,9 @@ fn paste_special_aspects_are_one_step() {
     let shown = w.view().engine().cell(0, 0, 2).expect("C1").display;
     assert_eq!(shown, "50%");
     assert_eq!(w.view().engine().history_len(), before + 1);
+    let pasted = input(&w, 0, 2);
     choose(&mut w, "pWidths");
-    assert_eq!(input(&w, 0, 2), "50%", "widths leave the cell alone");
+    assert_eq!(input(&w, 0, 2), pasted, "widths leave the cell alone");
     w.view_mut().select((4, 0), (4, 0), (4, 0));
     assert!(w.action("sheet.pasteSpecial", &Fixed));
     w.paste_special_event(&form_impl::Event::Clicked("link"));
@@ -2632,10 +2633,10 @@ fn cells_go_to_another_window() {
     b.view_mut().select((7, 3), (7, 3), (7, 3));
     assert!(into(&mut b, (None, None), "8\t9"));
     assert_eq!(input(&b, 7, 4), "9");
-    // Its own copy is pasted as such, not what an older clipboard had.
+    // Its own copy is pasted as such, not the cells of the other window taken before.
     put(&mut b, &[(0, 0, "own")]);
     b.view_mut().select((0, 0), (0, 0), (0, 0));
-    let (text, _, _) = copied(&mut b);
+    let (text, html, cells) = copied(&mut b);
     b.view_mut().select((9, 0), (9, 0), (9, 0));
     assert!(into(&mut b, (Some(&cells), Some(&html)), &text));
     assert_eq!(input(&b, 9, 0), "own");

@@ -634,7 +634,7 @@ fn cells_of_another_workbook_reach_everybody() {
     src.new_workbook("source.xlsx").unwrap();
     src.add_sheet(Some("Rates")).unwrap();
     src.set_input(1, 0, 0, "7").unwrap();
-    src.set_input(0, 0, 0, "=Rates!A1*2").unwrap();
+    src.set_input(0, 0, 0, "=Rates!$A$1*2").unwrap();
     src.set_input(0, 0, 1, "=A1+1").unwrap();
     let copy = r#"{"cmd":"copy","sheet":0,"range":{"r0":0,"c0":0,"r1":0,"c1":1}}"#;
     src.exec_json(copy).unwrap();

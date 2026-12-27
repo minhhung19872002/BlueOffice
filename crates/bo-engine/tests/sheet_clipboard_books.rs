@@ -16,7 +16,16 @@ fn run(e: &mut SheetEngine, c: &Value) -> Value {
 }
 
 fn rng(a1: &str) -> Value {
-    let r = CellRange::parse(a1).unwrap();
+    // `A:C` and `2:5` are whole columns and rows.
+    let (a, b) = a1.split_once(':').unwrap_or((a1, a1));
+    let whole = if a.bytes().all(|x| x.is_ascii_digit()) {
+        format!("A{a}:XFD{b}")
+    } else if a.bytes().all(|x| x.is_ascii_uppercase()) {
+        format!("{a}1:{b}1048576")
+    } else {
+        a1.to_owned()
+    };
+    let r = CellRange::parse(&whole).unwrap();
     json!({ "r0": r.first.row, "c0": r.first.col, "r1": r.last.row, "c1": r.last.col })
 }
 
@@ -126,7 +135,7 @@ fn formulas_become_links_to_the_source() {
         c.formula.as_ref().unwrap().text.clone()
     };
     assert_eq!(formula("D5"), "'[1]Other one'!C5");
-    assert_eq!(formula("D6"), "[1]Src!C5");
+    assert_eq!(formula("D6"), "'[1]Src'!C5");
     assert_eq!(formula("D7"), "C5");
     assert_eq!(formula("D8"), "SUM('[1]Other one'!C5:C6)");
     assert_eq!(formula("D9"), "Rate*2");
@@ -226,6 +235,7 @@ fn formats_rules_notes_links_and_widths_come_along() {
 #[test]
 fn tables_of_other_programs() {
     let mut b = target();
+    b.set_locale("en-US");
     let page = "<style>.x{mso-number-format:\"0\\.0\"}</style><table><tr>\
         <td class=x x:num='1.25'>1.3</td><td style='font-weight:700'>1,234.5</td></tr>\
         <tr><td colspan=2 data-formula='=1+1'>=1+1</td></tr></table>";

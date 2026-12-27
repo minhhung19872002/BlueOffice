@@ -446,6 +446,7 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `ink.next` | Bluestar — tự vẽ (`custom.tsx` ColorInkNext) |
 | `ink.pen` | Bluestar — tự vẽ (`custom.tsx` ColorInkPen) |
 | `ink.replay` | Bluestar — tự vẽ (`custom.tsx` ColorInkReplay) |
+| `ink.ruler` | Bluestar — tự vẽ (`custom.tsx` ColorInkRuler) |
 | `ink.select` | Bluestar — tự vẽ (`custom.tsx` ColorInkSelect) |
 | `ink.selectAll` | Bluestar — tự vẽ (`custom.tsx` ColorInkSelectAll) |
 | `ink.toShape` | Bluestar — tự vẽ (`custom.tsx` ColorInkToShape) |

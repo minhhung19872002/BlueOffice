@@ -10,10 +10,11 @@ import styles from './draw.module.css';
 import { replayTimeline, visibleAt, type ReplayStroke } from './inkTools';
 
 export interface InkReplayProps {
-  backdrop: PageDisplayList;
+  /** Without its glyphs and pictures only its size counts: the ink runs over what is below. */
+  backdrop: Pick<PageDisplayList, 'width' | 'height'> & Partial<PageDisplayList>;
   objects: SlideInkObject[];
-  glyphs: GlyphStore;
-  images: ImageStore;
+  glyphs?: GlyphStore;
+  images?: ImageStore;
   /** Displayed width in CSS pixels. */
   width: number;
   onDone: () => void;
@@ -32,7 +33,9 @@ export function drawReplay(
     const s = r.stroke;
     const pts = s.points.slice(0, n);
     ctx.save();
-    ctx.globalAlpha = Math.max(0, Math.min(1, s.opacity));
+    // The opacity of a highlighter is halved for plain paint; multiplied it has all of it.
+    ctx.globalAlpha = Math.max(0, Math.min(1, s.highlighter ? 2 * s.opacity : s.opacity));
+    if (s.highlighter) ctx.globalCompositeOperation = 'multiply';
     ctx.strokeStyle = `#${s.color}`;
     ctx.fillStyle = `#${s.color}`;
     ctx.lineCap = s.rectTip ? 'square' : 'round';
@@ -42,7 +45,7 @@ export function drawReplay(
       ctx.beginPath();
       ctx.arc(p[0], p[1], p[2] / 2, 0, Math.PI * 2);
       ctx.fill();
-    } else if (s.opacity < 1) {
+    } else if (s.opacity < 1 || s.highlighter) {
       // Translucent ink: one path, so overlapping segments do not darken.
       ctx.lineWidth = pts.reduce((a, p) => a + p[2], 0) / pts.length;
       ctx.beginPath();
@@ -77,6 +80,7 @@ export function InkReplay({
   const base = useRef<HTMLCanvasElement>(null);
   const top = useRef<HTMLCanvasElement>(null);
   const timeline = useMemo(() => replayTimeline(objects), [objects]);
+  const marks = objects.some((o) => o.strokes.some((s) => s.highlighter));
   const [run, setRun] = useState(0);
   const [progress, setProgress] = useState(0);
   const height = backdrop.width > 0 ? Math.round((width * backdrop.height) / backdrop.width) : 0;
@@ -85,15 +89,17 @@ export function InkReplay({
 
   // The slide without ink, drawn once.
   useEffect(() => {
+    if (!glyphs || !images || !backdrop.commands) return undefined;
+    const list = backdrop as PageDisplayList;
     let cancelled = false;
     void (async () => {
-      await Promise.all([glyphs.ensure(backdrop), images.ensure(backdrop)]);
+      await Promise.all([glyphs.ensure(list), images.ensure(list)]);
       const c = base.current;
       const ctx = c?.getContext('2d');
       if (cancelled || !c || !ctx) return;
       c.width = Math.round(width * dpr);
       c.height = Math.round(height * dpr);
-      renderPage(ctx, backdrop, glyphs, scale, images);
+      renderPage(ctx, list, glyphs, scale, images);
     })().catch(() => {});
     return () => {
       cancelled = true;
@@ -133,13 +139,17 @@ export function InkReplay({
 
   return (
     <div
-      className={styles.replay}
+      className={`${styles.replay} ${glyphs ? '' : styles.replayOver}`}
       role="region"
       aria-label={labels.region}
       data-testid="ink-replay"
     >
       <canvas ref={base} className={styles.replayCanvas} style={{ width, height }} />
-      <canvas ref={top} className={styles.replayCanvas} style={{ width, height }} />
+      <canvas
+        ref={top}
+        className={`${styles.replayCanvas} ${marks && glyphs ? styles.multiply : ''}`}
+        style={{ width, height }}
+      />
       <div className={styles.replayBar}>
         <progress
           className={styles.replayProgress}

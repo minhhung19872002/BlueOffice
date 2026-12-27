@@ -2320,7 +2320,7 @@ fn drawing_ink(
             _ => {}
         }
     };
-    if img.width.0 <= 0 || img.height.0 <= 0 {
+    if img.width.0 < 0 || img.height.0 < 0 {
         return None;
     }
     let key = ink_key(&name_in_file, data, ctx, media, &[]);

@@ -608,7 +608,35 @@ async function chart() {
   return r;
 }
 
+/** When the copy of a change is there, with the times of the product. */
+async function soon() {
+  dir = mkdtempSync(join(tmpdir(), 'bo-kill-'));
+  for (const d of ['cache', 'out', 'local', 'roaming']) mkdirSync(join(dir, d));
+  const file = join(dir, `kill${app.ext}`);
+  copyFileSync(opt.file ?? join(root, 'tests/corpus', app.corpus), file);
+  const r = { app: opt.app, soon: basename(opt.file ?? app.corpus), after: [] };
+  try {
+    await start(file);
+    // Later than the first look at an unchanged document.
+    await sleep(8000);
+    for (let i = 1; i <= 3; i++) {
+      await put(`K000${i}`);
+      const at = Date.now();
+      await waitFor(() => copies().some((f) => last(f) === i), `copy ${i}`, 700_000);
+      r.after.push(Math.round((Date.now() - at) / 1000));
+    }
+  } catch (e) {
+    r.bad = String(e.message).slice(0, 400);
+  } finally {
+    await stop();
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
+  }
+  console.log(JSON.stringify(r));
+  return r;
+}
+
 const all = [];
+if (opt.phase === 'soon') all.push(await soon());
 if (opt.phase === 'chart') all.push(await chart());
 if (opt.phase === 'cost') await cost();
 if (opt.phase === 'trouble')

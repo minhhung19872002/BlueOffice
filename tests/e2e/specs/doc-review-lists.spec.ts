@@ -42,7 +42,7 @@ test('a comment is answered in its balloon', async ({ page }) => {
   await expect(thread).toContainText('Làm rõ');
   await accessible(page, '[data-testid="balloon-thread"]');
   await thread.getByTestId('comment-reply-input').fill('Đã rõ');
-  await thread.getByTestId('comment-reply-input').press('Enter');
+  await thread.getByTestId('comment-reply-input').press('Control+Enter');
   await expect(thread.getByTestId('comment-reply')).toHaveCount(1);
   await expect(thread.getByTestId('comment-reply')).toContainText('Đã rõ');
   await page.keyboard.press('Escape');

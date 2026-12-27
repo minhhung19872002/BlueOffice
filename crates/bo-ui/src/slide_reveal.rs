@@ -84,12 +84,12 @@ impl Reveal {
         };
         let vert = sub.contains("vertical") || sub == "down";
         Some(match name {
-            // wipe(down) reveals from the top edge down.
+            // wipe(down) starts at the bottom edge, wipe(left) at the left one (measured).
             "wipe" => Reveal::Wipe(match sub {
-                "up" => 'u',
-                "left" => 'l',
-                "right" => 'r',
-                _ => 'd',
+                "up" => 'd',
+                "left" => 'r',
+                "right" => 'l',
+                _ => 'u',
             }),
             "blinds" => Reveal::Blinds { vert },
             "checkerboard" => Reveal::Checker {
@@ -135,6 +135,8 @@ impl Reveal {
             "circle" => Reveal::Circle { out: true },
             "diamond" => Reveal::Diamond { out: true },
             "plus" => Reveal::Plus { out: true },
+            // `in` closes from the edges to the middle.
+            "zoom" => Reveal::Box { out: dir != "in" },
             "wedge" => Reveal::Wedge,
             "wheel" | "wheelReverse" => Reveal::Wheel(dir.parse().unwrap_or(4)),
             "strips" => Reveal::Strips {
@@ -179,12 +181,13 @@ impl Reveal {
                     .collect()
             }
             Reveal::Comb { vert } => {
-                let n = 12;
+                // Seven rows, the first from the left; ten columns, the first from the bottom.
+                let n = if vert { 10 } else { 7 };
                 let k = 1.0 / n as f32;
                 (0..n)
                     .map(|i| {
                         let a = i as f32 * k;
-                        let from_start = i % 2 == 0;
+                        let from_start = (i % 2 == 0) != vert;
                         let o = if from_start { 0.0 } else { 1.0 - qf };
                         if vert {
                             [a, o, k, qf]
@@ -388,13 +391,39 @@ mod tests {
             Some(Reveal::Circle { out: false })
         );
         assert_eq!(Reveal::from_filter("wheel(4)"), Some(Reveal::Wheel(4)));
-        assert_eq!(Reveal::from_filter("wipe(down)"), Some(Reveal::Wipe('d')));
+        assert_eq!(Reveal::from_filter("wipe(down)"), Some(Reveal::Wipe('u')));
         assert_eq!(Reveal::from_filter("fade"), None);
         assert_eq!(
             Reveal::from_transition("checker", Some("vert")),
             Some(Reveal::Checker { down: true })
         );
         assert_eq!(Reveal::from_transition("push", None), None);
+    }
+
+    // source: an exported video of the reference application: the corner or edge the new slide
+    // comes from.
+    #[test]
+    fn transitions_start_where_the_reference_ones_do() {
+        let on = |kind: &str, dir: &str, x: f32, y: f32| {
+            let parts = Reveal::from_transition(kind, Some(dir)).map(|r| r.parts(0.25));
+            parts.is_some_and(|p| {
+                p.iter()
+                    .any(|p| x > p[0] && x < p[0] + p[2] && y > p[1] && y < p[1] + p[3])
+            })
+        };
+        for (dir, x, y) in [
+            ("lu", 0.98, 0.98),
+            ("ru", 0.02, 0.98),
+            ("ld", 0.98, 0.02),
+            ("rd", 0.02, 0.02),
+        ] {
+            assert!(on("strips", dir, x, y), "{dir}");
+            assert!(!on("strips", dir, 1.0 - x, 1.0 - y), "{dir}");
+        }
+        assert!(on("zoom", "in", 0.02, 0.5) && !on("zoom", "in", 0.5, 0.5));
+        assert!(on("zoom", "out", 0.5, 0.5) && !on("zoom", "out", 0.02, 0.5));
+        assert!(on("comb", "horz", 0.02, 0.07) && on("comb", "horz", 0.98, 0.21));
+        assert!(on("comb", "vert", 0.05, 0.98) && on("comb", "vert", 0.15, 0.02));
     }
 
     #[test]

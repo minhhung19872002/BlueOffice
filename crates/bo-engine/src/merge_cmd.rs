@@ -114,6 +114,9 @@ pub struct MergeOut {
     /// `mergeToPdfs`: the zip, base64.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub zip: Option<String>,
+    /// `mergeToFile`: the file, base64.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
     /// `mergeToEmails`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mails: Option<Vec<MergeMail>>,
@@ -493,6 +496,30 @@ impl Engine {
         let mut relayout = false;
         let mut reload = false;
         match cmd {
+            Command::MergeSetKind { kind } => {
+                if self.sec.read_only {
+                    error = Some(crate::security::READ_ONLY.to_owned());
+                } else {
+                    let s = self
+                        .session
+                        .as_mut()
+                        .ok_or(crate::EngineError::NoDocument)?;
+                    error = s.set_merge_kind(*kind).err().map(|e| e.to_string());
+                    if kind.is_none() && error.is_none() {
+                        self.merge = None;
+                        self.merge_preview = None;
+                        self.merge_opts = RecipientOptions::default();
+                        self.refresh_merge_order();
+                    }
+                    relayout = true;
+                }
+            }
+            Command::MergeToFile { range, pdf } => match self.merged_file(*range, *pdf) {
+                Ok(bytes) => {
+                    out.file = Some(base64::engine::general_purpose::STANDARD.encode(bytes));
+                }
+                Err(e) => error = Some(e.to_string()),
+            },
             Command::MergeTable { name, fields, rows } => {
                 self.set_merge_source(crate::merge_sources::from_table(name, fields, rows));
                 relayout = self.merge_preview.is_some();

@@ -21,6 +21,7 @@ mod diagram_rules;
 pub mod equation_shape;
 pub mod inherit;
 pub mod ink;
+mod kept;
 mod mesh3d;
 pub mod model3d;
 pub mod ole;

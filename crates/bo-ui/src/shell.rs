@@ -1494,7 +1494,7 @@ impl DocWindow {
                         ),
                         (self.t("docStyles.dialog.size", "Size (pt)"), size),
                         (
-                            self.t("docStyles.dialog.color", "Colour"),
+                            self.t("docStyles.dialog.color", "Color"),
                             f.color.clone().unwrap_or_default(),
                         ),
                     ],

@@ -659,7 +659,7 @@ impl BlockEdit {
 }
 
 /// Family of a font resource: its base font name without a subset tag (§9.6.4).
-fn family_of(font: Option<&lopdf::Dictionary>) -> String {
+pub(crate) fn family_of(font: Option<&lopdf::Dictionary>) -> String {
     let name = font
         .and_then(|f| f.get(b"BaseFont").ok())
         .and_then(|b| b.as_name().ok())

@@ -4308,6 +4308,7 @@ function SheetEditorInner({
     {
       name: saveName(fileName.replace(/\.[^.]+$/, ''), info?.variant, 'xlsx'),
       changed: () => saveState.changes.changed,
+      version: () => saveState.changes.now,
       bytes: async () => {
         if (!host) throw new Error('no workbook');
         return host.save('xlsx', sheet);

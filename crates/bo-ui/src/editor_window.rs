@@ -577,6 +577,8 @@ pub struct EditorWindow {
     pub(crate) org9_last: std::collections::BTreeMap<&'static str, crate::editor_dlg8b::Vals>,
     /// The open page design dialog came from Update: replace that kind on OK.
     pub(crate) org9_update: Option<&'static str>,
+    /// The clipboard has a picture, or text; both until the host says so.
+    pub(crate) clipboard40: (bool, bool),
     /// The clipboard picture asked for is for Insert › From Clipboard.
     pub(crate) clip_insert9: bool,
     /// Files of Combine Files (`editor_combine9`).
@@ -704,6 +706,7 @@ impl EditorWindow {
             org9_last: std::collections::BTreeMap::new(),
             org9_update: None,
             clip_insert9: false,
+            clipboard40: (true, true),
             combine9: Vec::new(),
             comb9: None,
             comb9_opts: crate::editor_combine9::CombineOpts::default(),
@@ -1878,10 +1881,6 @@ impl EditorWindow {
             return;
         }
         let stem = self.doc_name();
-        if purpose == "slides" {
-            self.slides_rendered(pngs);
-            return;
-        }
         if purpose == "jpeg" {
             self.jpeg_rendered(&pngs);
             return;
@@ -2177,7 +2176,7 @@ impl EditorWindow {
         for (id, on) in [
             // What makes or opens a document needs none (round 38, as in the reference).
             ("conv.create", true),
-            ("conv.clipboard", true),
+            ("conv.clipboard", self.clipboard40.0 || self.clipboard40.1),
             ("conv.portfolio", true),
             ("conv.combine", true),
             ("conv.blank", true),

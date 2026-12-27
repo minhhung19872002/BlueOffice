@@ -37,7 +37,6 @@ mod cmyk;
 mod codecs;
 mod color;
 mod comments24;
-mod convert;
 mod crossrefs35;
 mod crypt;
 mod design;
@@ -101,6 +100,7 @@ mod prefetch28_tests;
 mod preflight20;
 #[cfg(test)]
 mod preflight20_tests;
+mod print40;
 mod pubkey36;
 mod repair;
 mod sanitize;
@@ -130,6 +130,7 @@ pub use widget_look15::{Typed, TypedLine};
 #[cfg(test)]
 mod widget_look15_tests;
 mod widget_tint16;
+mod worn40;
 mod write;
 mod xfa;
 mod xreflist31;
@@ -150,7 +151,6 @@ pub use note16::{note_icon_content, NOTE_ICONS, NOTE_ICONS_DRAWN};
 pub use pdfa24::Archive24;
 pub use tags18::{tag_page, TagNode, TagSpan};
 
-pub use convert::{StyledBlock, StyledRun};
 pub use crossrefs35::{RefGroup, REF_MARK};
 pub use design::{NewField, NewFieldKind, PageMarks};
 pub use docprops12::{InitialView, PrintPresets, PAGE_LAYOUTS, PAGE_MODES, ZOOMS};
@@ -192,6 +192,7 @@ pub use pagetags20::{PageTags, TagItem, BLOCK_TAGS};
 pub use paragraph::{text_blocks, Align, BlockEdit, BlockState, RunStyle, StyleChange, TextBlock};
 pub use paragraph_push::PushMode;
 pub use place33::PagePlace;
+pub use print40::{Imposition, SheetItem};
 pub use pubkey36::{certificate_password, certificate_secret, Secret};
 pub use sanitize::{ButtonAction, HiddenCounts, HiddenData};
 pub use security10::SecurityInfo;
@@ -272,6 +273,8 @@ pub struct RenderExtra {
     /// are shown ([`Page::sharp_to`]). 0 gives them at full size, a negative number leaves
     /// them out (for the text of the page).
     pub picture_scale: f32,
+    /// Leave the text out of the drawing; [`Page::chars`] still has it.
+    pub no_text: bool,
 }
 
 /// Parts of a page printed (the reference reader's Print What choices).
@@ -321,6 +324,23 @@ pub struct TextChar {
     pub size: f32,
     /// The layer that hides it: its optional content group (§8.11), while it is off.
     pub veil: Option<ObjectId>,
+    /// Its font and colour.
+    pub look: Option<Arc<CharLook>>,
+}
+
+/// Font and colour of shown characters.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CharLook {
+    /// Font family as the file names it (subset tag and style removed).
+    pub family: Arc<str>,
+    /// Bold face.
+    pub bold: bool,
+    /// Italic face.
+    pub italic: bool,
+    /// Fill colour.
+    pub color: [u8; 3],
+    /// Not painted (§9.3.6, text rendering modes 3 and 7): the text behind a scanned page.
+    pub hidden: bool,
 }
 
 /// Where a link goes.
@@ -1113,6 +1133,7 @@ impl PdfDocument {
             },
         );
         it.text_color = extra.text_color;
+        it.no_text = extra.no_text;
         it.overprint = extra.overprint;
         if extra.print_what.content() {
             match (kept, split) {

@@ -1,0 +1,209 @@
+//! Tables drawn with lines: the grid behind the ruling lines, with merged cells where a line
+//! is missing.
+use crate::page::{join, Rect, Ruling};
+
+/// A grid of ruling lines.
+#[derive(Debug, Clone)]
+pub(crate) struct Grid {
+    pub rect: Rect,
+    pub xs: Vec<f32>,
+    pub ys: Vec<f32>,
+    pub h: Vec<Ruling>,
+    pub v: Vec<Ruling>,
+}
+
+/// A cell: first column and row, columns and rows it spans.
+pub(crate) type Span = (usize, usize, usize, usize);
+
+/// Lines closer than this meet.
+const TOUCH: f32 = 2.2;
+
+fn root(up: &mut [usize], mut k: usize) -> usize {
+    while up[k] != k {
+        up[k] = up[up[k]];
+        k = up[k];
+    }
+    k
+}
+
+/// Values closer than [`TOUCH`] as one (their first).
+fn steps(mut l: Vec<f32>) -> Vec<f32> {
+    l.sort_by(f32::total_cmp);
+    let mut out: Vec<f32> = Vec::new();
+    for x in l {
+        if out.last().is_none_or(|p| x - p > TOUCH) {
+            out.push(x);
+        }
+    }
+    out
+}
+
+/// Take the grids out of the page's ruling lines.
+pub(crate) fn grids(h: &mut Vec<Ruling>, v: &mut Vec<Ruling>) -> Vec<Grid> {
+    let n = h.len();
+    let mut up: Vec<usize> = (0..n + v.len()).collect();
+    for (i, a) in h.iter().enumerate() {
+        for (j, b) in v.iter().enumerate() {
+            let meet = a.at > b.from - TOUCH
+                && a.at < b.to + TOUCH
+                && b.at > a.from - TOUCH
+                && b.at < a.to + TOUCH;
+            if meet {
+                let (p, q) = (root(&mut up, i), root(&mut up, n + j));
+                up[p] = q;
+            }
+        }
+    }
+    let mut sets: std::collections::BTreeMap<usize, (Vec<usize>, Vec<usize>)> =
+        std::collections::BTreeMap::new();
+    for k in 0..up.len() {
+        let r = root(&mut up, k);
+        let e = sets.entry(r).or_default();
+        if k < n {
+            e.0.push(k);
+        } else {
+            e.1.push(k - n);
+        }
+    }
+    let (mut used_h, mut used_v) = (vec![false; n], vec![false; v.len()]);
+    let mut out = Vec::new();
+    for (hs, vs) in sets.into_values() {
+        if hs.len() < 2 || vs.is_empty() {
+            continue;
+        }
+        let gh: Vec<Ruling> = hs.iter().map(|&k| h[k]).collect();
+        let gv: Vec<Ruling> = vs.iter().map(|&k| v[k]).collect();
+        let mut xs = steps(gv.iter().map(|r| r.at).collect());
+        let mut ys = steps(gh.iter().map(|r| r.at).collect());
+        // Open at the sides: the horizontal lines reach further than the vertical ones.
+        let from = gh.iter().map(|r| r.from).fold(f32::MAX, f32::min);
+        let to = gh.iter().map(|r| r.to).fold(f32::MIN, f32::max);
+        if xs.first().is_some_and(|x| x - from > 6.0) {
+            xs.insert(0, from);
+        }
+        if xs.last().is_some_and(|x| to - x > 6.0) {
+            xs.push(to);
+        }
+        // Open above or below.
+        let top = gv.iter().map(|r| r.from).fold(f32::MAX, f32::min);
+        let bottom = gv.iter().map(|r| r.to).fold(f32::MIN, f32::max);
+        if ys.first().is_some_and(|y| y - top > 6.0) {
+            ys.insert(0, top);
+        }
+        if ys.last().is_some_and(|y| bottom - y > 6.0) {
+            ys.push(bottom);
+        }
+        if xs.len() < 2 || ys.len() < 2 || xs.len() * ys.len() > 60_000 {
+            continue;
+        }
+        let rect = join(
+            [xs[0], ys[0], xs[0], ys[0]],
+            [
+                xs[xs.len() - 1],
+                ys[ys.len() - 1],
+                xs[xs.len() - 1],
+                ys[ys.len() - 1],
+            ],
+        );
+        if rect[2] - rect[0] < 12.0 || rect[3] - rect[1] < 7.0 {
+            continue;
+        }
+        hs.iter().for_each(|&k| used_h[k] = true);
+        vs.iter().for_each(|&k| used_v[k] = true);
+        out.push(Grid {
+            rect,
+            xs,
+            ys,
+            h: gh,
+            v: gv,
+        });
+    }
+    let mut k = 0;
+    h.retain(|_| {
+        k += 1;
+        !used_h[k - 1]
+    });
+    k = 0;
+    v.retain(|_| {
+        k += 1;
+        !used_v[k - 1]
+    });
+    out
+}
+
+/// The line at `at` that covers most of `from..to`.
+fn covering(l: &[Ruling], at: f32, from: f32, to: f32) -> Option<Ruling> {
+    l.iter()
+        .find(|r| (r.at - at).abs() <= TOUCH && r.to.min(to) - r.from.max(from) > 0.6 * (to - from))
+        .copied()
+}
+
+impl Grid {
+    /// The line left of column `c` (or right of the last one) beside row `r`.
+    pub(crate) fn side(&self, c: usize, r: usize) -> Option<Ruling> {
+        covering(&self.v, self.xs[c], self.ys[r], self.ys[r + 1])
+    }
+
+    /// The line above row `r` (or below the last one) over column `c`.
+    pub(crate) fn edge(&self, c: usize, r: usize) -> Option<Ruling> {
+        covering(&self.h, self.ys[r], self.xs[c], self.xs[c + 1])
+    }
+
+    /// The cells: squares of the grid with no line between them are one cell when together
+    /// they are a rectangle.
+    pub(crate) fn cells(&self) -> Vec<Span> {
+        let (w, h) = (self.xs.len() - 1, self.ys.len() - 1);
+        let mut up: Vec<usize> = (0..w * h).collect();
+        for r in 0..h {
+            for c in 0..w {
+                if c + 1 < w && self.side(c + 1, r).is_none() {
+                    let (p, q) = (root(&mut up, r * w + c), root(&mut up, r * w + c + 1));
+                    up[q] = p;
+                }
+                if r + 1 < h && self.edge(c, r + 1).is_none() {
+                    let (p, q) = (root(&mut up, r * w + c), root(&mut up, (r + 1) * w + c));
+                    up[q] = p;
+                }
+            }
+        }
+        let mut sets: std::collections::BTreeMap<usize, Vec<usize>> =
+            std::collections::BTreeMap::new();
+        for k in 0..up.len() {
+            let r = root(&mut up, k);
+            sets.entry(r).or_default().push(k);
+        }
+        let mut out = Vec::new();
+        for set in sets.into_values() {
+            let c0 = set.iter().map(|k| k % w).min().unwrap_or(0);
+            let c1 = set.iter().map(|k| k % w).max().unwrap_or(0);
+            let r0 = set.iter().map(|k| k / w).min().unwrap_or(0);
+            let r1 = set.iter().map(|k| k / w).max().unwrap_or(0);
+            if (c1 - c0 + 1) * (r1 - r0 + 1) == set.len() {
+                out.push((c0, r0, c1 - c0 + 1, r1 - r0 + 1));
+                continue;
+            }
+            // Not a rectangle: whole stretches of each row.
+            let mut k = 0;
+            while k < set.len() {
+                let mut n = 1;
+                while k + n < set.len() && set[k + n] == set[k] + n && (set[k] + n) % w != 0 {
+                    n += 1;
+                }
+                out.push((set[k] % w, set[k] / w, n, 1));
+                k += n;
+            }
+        }
+        out.sort_unstable_by_key(|s| (s.1, s.0));
+        out
+    }
+
+    /// Box of a cell.
+    pub(crate) fn cell_rect(&self, s: Span) -> Rect {
+        [
+            self.xs[s.0],
+            self.ys[s.1],
+            self.xs[s.0 + s.2],
+            self.ys[s.1 + s.3],
+        ]
+    }
+}

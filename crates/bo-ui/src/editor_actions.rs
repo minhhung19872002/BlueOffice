@@ -177,18 +177,7 @@ impl EditorWindow {
                     bytes: blank_pdf(),
                 });
             }
-            "conv.word" => {
-                let name = format!("{}.docx", self.doc_stem());
-                let r = self.with_doc(|d| {
-                    crate::editor_convert::pages_to_docx(&crate::editor_convert::page_texts(d)?)
-                });
-                self.save_result(name, r);
-            }
-            "conv.excel" => {
-                let name = format!("{}.xlsx", self.doc_stem());
-                let r = self.with_doc(crate::editor_convert::to_xlsx);
-                self.save_result(name, r);
-            }
+            "conv.word" | "conv.excel" | "conv.slides" => self.to_office40(cmd),
             "conv.text" => {
                 let name = format!("{}.txt", self.doc_stem());
                 let r = self.with_doc(|d| Ok(document_text(d).into_bytes()));
@@ -198,16 +187,6 @@ impl EditorWindow {
                 purpose: "images".into(),
                 scale: 150.0 / 72.0,
             }),
-            "conv.slides" => {
-                // The pages are drawn without text behind editable text boxes.
-                match self.with_doc(PdfDocument::hide_text) {
-                    Ok(()) => self.push(ReaderRequest::RenderPages {
-                        purpose: "slides".into(),
-                        scale: 2.0,
-                    }),
-                    Err(e) => self.set_status(&e),
-                }
-            }
             "comment.edit" => {
                 if let Some(a) = self.x.selected_comment.clone() {
                     self.ask_comment(a, m);
@@ -222,7 +201,7 @@ impl EditorWindow {
         self.t(key).replace("{count}", &n.to_string())
     }
 
-    fn save_result(&mut self, name: String, r: Result<Vec<u8>, String>) {
+    pub(crate) fn save_result(&mut self, name: String, r: Result<Vec<u8>, String>) {
         match r {
             Ok(bytes) => self.push(ReaderRequest::SaveBytes { name, bytes }),
             Err(e) => self.set_status(&e),
@@ -371,20 +350,6 @@ impl EditorWindow {
             }
             Err(e) => self.set_status(&format!("{name}: {e}")),
         }
-    }
-
-    /// Slides from rendered page images.
-    pub(crate) fn slides_rendered(&mut self, pngs: Vec<Vec<u8>>) {
-        let name = format!("{}.pptx", self.doc_stem());
-        let r = self.with_doc(|d| {
-            d.show_text();
-            let mut pages = crate::editor_convert::page_texts(d)?;
-            for (p, png) in pages.iter_mut().zip(pngs) {
-                p.picture = Some(png);
-            }
-            crate::editor_convert::pages_to_pptx(pages)
-        });
-        self.save_result(name, r);
     }
 
     // ---- Redaction ---------------------------------------------------------------------

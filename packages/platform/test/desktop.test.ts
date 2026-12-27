@@ -101,6 +101,23 @@ describe('DesktopPlatform', () => {
     expect(await p.files.openFile(['.docx'])).toBeNull();
   });
 
+  it('the shell stores the open file itself: its bytes never come here', async () => {
+    const calls: unknown[] = [];
+    const fake = (async (cmd: string, args?: unknown) => {
+      calls.push([cmd, args]);
+      return cmd === 'copy_take' ? 7 : null;
+    }) as unknown as Invoke;
+    const p = createDesktopPlatform({ invoke: fake });
+    const taken = await p.offline.take!('pptx');
+    await taken.store('blueslide.autosave.1.pptx');
+    await taken.forget();
+    expect(calls).toEqual([
+      ['copy_take', { kind: 'pptx' }],
+      ['copy_store', { id: 7, key: 'blueslide.autosave.1.pptx' }],
+      ['copy_forget', { id: 7 }],
+    ]);
+  });
+
   it('keeps the offline cache in the local cache folder through Tauri commands', async () => {
     const disk = new Map<string, Uint8Array>();
     const fake = vi.fn(async (cmd: string, args?: unknown, options?: unknown) => {

@@ -143,8 +143,6 @@ pub(crate) struct EditState {
     pub cut: HashSet<ObjectId>,
     /// What changed since a window asked which pages it has to draw again (`redraw37`).
     pub moved: redraw37::Moved,
-    /// Page contents swapped out by `hide_text`.
-    pub hidden_text: Option<crate::convert::HiddenText>,
     /// Whether a signature locks the document (`seal32`; `None`: not looked at yet).
     seal: Option<bool>,
     /// An edit of a locked document was taken back.
@@ -1073,7 +1071,7 @@ impl PdfDocument {
 
     /// The document to write, when all of its file could be read: what is missing would be
     /// missing from the new file too.
-    fn sound_doc(&self) -> Result<Document, String> {
+    pub(crate) fn sound_doc(&self) -> Result<Document, String> {
         let mut d = self.clean_doc();
         if self.old_thumbs() {
             self.drop_thumbs(&mut d);

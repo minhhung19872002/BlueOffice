@@ -9124,6 +9124,8 @@
     "bookmarksSheets": "Tạo dấu trang từ tên trang tính"
   },
   "pdfPrint": {
+    "toFile": "Lưu thành tệp PDF",
+    "printed": "bản in",
     "title": "In",
     "name": "Máy in:",
     "printer": "Máy in",

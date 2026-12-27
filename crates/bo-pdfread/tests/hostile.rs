@@ -98,7 +98,7 @@ fn exercise(bytes: Vec<u8>) -> bool {
     step("page objects");
     let _ = d.page_objects(0);
     step("text blocks");
-    let _ = d.styled_blocks(0);
+    let _ = d.page_objects(0).map(|o| bo_pdfread::text_blocks(&o));
     step("comment");
     let _ = d.add_annotation(&NewAnnot {
         kind: AnnotKind::Highlight,

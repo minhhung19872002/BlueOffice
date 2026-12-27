@@ -1826,6 +1826,10 @@ impl Renderer<'_> {
                     HAlign::Left
                 }
             }
+            // Text straight up or down keeps its side of the column's start in a right-to-left
+            // sheet, unlike slanted text (measured black-box).
+            Some(90 | 180) if p.rtl && halign == HAlign::Left => HAlign::Right,
+            Some(90 | 180) if p.rtl && halign == HAlign::Right => HAlign::Left,
             _ => halign,
         };
         // §18.8.1 alignment/@shrinkToFit: scale the font down until the (unwrapped,
@@ -2809,11 +2813,12 @@ mod tests {
     }
 
     /// Bounding box of the only turned line of a sheet with `text` in C3, drawn at 0,0.
-    fn turned(value: CellValue, rotation: u32, rtl: bool) -> (Rect, f64) {
+    fn turned(value: CellValue, rotation: u32, rtl: bool, horizontal: Option<&str>) -> (Rect, f64) {
         let mut wb = workbook();
         let xf = wb.styles.add_xf(CellXf {
             alignment: Some(CellAlignment {
                 text_rotation: Some(rotation),
+                horizontal: horizontal.map(str::to_owned),
                 ..CellAlignment::default()
             }),
             ..CellXf::default()
@@ -2870,12 +2875,30 @@ mod tests {
             (180, true, false, false),
         ] {
             for value in [text(), CellValue::Number(12.0)] {
-                let (at, sin) = turned(value, rotation, rtl);
+                let (at, sin) = turned(value, rotation, rtl, None);
                 assert_eq!(sin > 0.0, rises, "{rotation} {rtl}");
                 assert_eq!(at.x < 0.5, left, "{rotation} {rtl}");
             }
-            let (at, _) = turned(CellValue::Bool(true), rotation, rtl);
+            let (at, _) = turned(CellValue::Bool(true), rotation, rtl, None);
             assert!((at.x - 0.5).abs() < 1e-3, "{rotation} {rtl}");
+        }
+        // Left and right as set: only upright text changes sides in a right-to-left sheet.
+        for (rotation, rtl, same) in [
+            (45, false, true),
+            (90, false, true),
+            (45, true, true),
+            (135, true, true),
+            (90, true, false),
+            (180, true, false),
+        ] {
+            for side in ["left", "right"] {
+                let (at, _) = turned(text(), rotation, rtl, Some(side));
+                assert_eq!(
+                    at.x < 0.5,
+                    (side == "left") == same,
+                    "{rotation} {rtl} {side}"
+                );
+            }
         }
     }
 

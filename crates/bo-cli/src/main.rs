@@ -1479,6 +1479,12 @@ fn run_convert(
             return Err(format!("cannot convert {} to {other}", facts.format).into());
         }
     };
+    // A plain target too: the writers keep the input's variant (macros, template), which the
+    // applications refuse under the plain extension.
+    let variant = variant.or_else(|| {
+        bo_engine::variant::Variant::from_ext(&out_ext)
+            .filter(|v| bo_engine::variant::detect(&data).is_some_and(|had| had != *v))
+    });
     let data = match variant {
         Some(v) => {
             let c = bo_engine::variant::convert(&data, v)?;

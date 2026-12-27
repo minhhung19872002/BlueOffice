@@ -31,7 +31,7 @@ pub use cell_media::{
 pub use custom_view::{CustomSheetView, CustomWorkbookView, SheetViewType};
 pub use draw_order::{DrawingKind, DrawingMove, DrawingRef, OtherDrawing, DRAW_ORDER_STEP};
 pub use form_control::{
-    CheckState, ControlAnchor, ControlPlacement, FormControl, FormControlKind, SelType,
+    CheckState, ControlAnchor, ControlPlacement, FormControl, FormControlKind, SelType, TextPlace,
 };
 pub use note::NoteBox;
 

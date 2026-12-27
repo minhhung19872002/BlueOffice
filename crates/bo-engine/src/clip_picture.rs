@@ -218,6 +218,47 @@ mod tests {
         }
     }
 
+    /// Measured in the reference: a document that is one table, pasted at its own end, is one
+    /// table with its rows twice.
+    #[test]
+    fn a_table_pasted_at_its_own_end_has_its_rows_twice() {
+        let path = format!(
+            "{}/../../tests/corpus/doc/office-25-cv.docx",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let mut e = Engine::with_bundled_fonts();
+        e.open(&std::fs::read(path).unwrap(), "a.docx").unwrap();
+        let count = |e: &Engine| {
+            let mut rows = 0;
+            let mut pictures = 0;
+            let blocks = &e.document().unwrap().sections[0].blocks;
+            for t in blocks.iter().filter_map(|b| match b {
+                bo_model::Block::Table(t) => Some(t),
+                _ => None,
+            }) {
+                rows += t.rows.len();
+                pictures += serde_json::to_string(t)
+                    .unwrap()
+                    .matches("\"Image\":")
+                    .count();
+            }
+            (rows, pictures)
+        };
+        assert_eq!(count(&e), (1, 1));
+        e.session.as_mut().unwrap().select_all();
+        let clip = e.command(Command::Copy).unwrap().clip.unwrap();
+        let end = r#"{"cmd":"move","motion":"docEnd"}"#;
+        e.command_json(end).unwrap();
+        e.command(Command::Paste {
+            internal: Some(clip.internal),
+            html: None,
+            text: None,
+            mode: None,
+        })
+        .unwrap();
+        assert_eq!(count(&e), (2, 2));
+    }
+
     fn pictures(rtf: &[u8]) -> usize {
         String::from_utf8_lossy(rtf).matches("{\\pict").count()
     }

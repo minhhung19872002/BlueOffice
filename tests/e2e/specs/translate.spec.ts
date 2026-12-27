@@ -47,7 +47,16 @@ test('translates the selection and the whole document into a copy', async ({ pag
   await expect(page.getByTestId('status-words')).toHaveText('10 từ');
 
   // The whole document: a translated copy opens; only Vietnamese text is sent.
+  // Cancel at the question about unsaved changes: the original stays as it is.
   await pane.getByTestId('translate-action-document').click();
+  await page.getByTestId('unsaved-cancel').click();
+  await expect(page.getByTestId('unsaved-cancel')).toBeHidden();
+  await expect(pane.getByTestId('translate-action-document')).toBeEnabled();
+  await expect(pane.getByTestId('translate-notice')).toBeHidden();
+  await expect(page.getByTestId('status-words')).toHaveText('10 từ');
+  await expect(page.getByTestId('doc-name')).not.toContainText('(EN)');
+  await pane.getByTestId('translate-action-document').click();
+  await page.getByTestId('unsaved-discard').click();
   await expect(pane.getByTestId('translate-notice')).toContainText('(EN).docx');
   expect(sent.at(-1)).toEqual({ texts: ['Hôm nay trời đẹp quá'], from: 'vi', to: 'en' });
   // "Hello to all of you" (5) + "The weather is lovely today" (5): two paragraphs kept.

@@ -468,7 +468,7 @@ impl PdfDocument {
                 ((h as f32 * k).round() as usize).max(1),
             );
             let was_jpeg = filter_is(d, b"DCTDecode");
-            let old_len = s.content.len();
+            let old_len = self.doc.data_len(s);
             let mut nd = Dictionary::new();
             nd.set("Type", Object::Name(b"XObject".to_vec()));
             nd.set("Subtype", Object::Name(b"Image".to_vec()));
@@ -497,7 +497,7 @@ impl PdfDocument {
                 let Some(img) = crate::image::decode(&crate::image::Params {
                     doc: &self.doc,
                     dict: d,
-                    data: &s.content,
+                    data: &self.doc.data(s).unwrap_or_default(),
                     space: space.clone(),
                     fill: [0.0; 3],
                 }) else {
@@ -592,7 +592,7 @@ impl PdfDocument {
                 let Some(img) = crate::image::decode(&crate::image::Params {
                     doc: &self.doc,
                     dict: d,
-                    data: &s.content,
+                    data: &self.doc.data(s).unwrap_or_default(),
                     space: space.clone(),
                     fill: [0.0; 3],
                 }) else {
@@ -702,7 +702,7 @@ impl PdfDocument {
         let mut out: Vec<EmbeddedFont> = Vec::new();
         for (_, name, _, _, fid) in self.font_programs() {
             let bytes = match self.doc.get_object(fid) {
-                Ok(Object::Stream(s)) => s.content.len(),
+                Ok(Object::Stream(s)) => self.doc.data_len(s),
                 _ => 0,
             };
             let (subset, bare) = match name.split_once('+') {
@@ -1301,7 +1301,7 @@ impl PdfDocument {
             nd.remove(b"DecodeParms");
             nd.set("Filter", Object::Name(b"FlateDecode".to_vec()));
             let z = miniz_oxide::deflate::compress_to_vec_zlib(&raw, 9);
-            if !lzw && z.len() >= s.content.len() {
+            if !lzw && z.len() >= self.doc.data_len(s) {
                 continue;
             }
             self.touch(id);
@@ -1363,7 +1363,7 @@ impl PdfDocument {
         jpeg: crate::JpegEncoder<'_>,
     ) -> Result<(Vec<u8>, Report10), String> {
         let mut rep = Report10 {
-            before: self.bytes().len(),
+            before: self.bytes.len(),
             ..Report10::default()
         };
         self.begin_group("optimize");

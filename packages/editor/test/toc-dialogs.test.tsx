@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import { createI18n, I18nextProvider } from '@blueoffice/i18n';
-import type { EditCommand, EditResult, TocState } from '@blueoffice/platform';
+import type { DesignState, EditCommand, EditResult, TocState } from '@blueoffice/platform';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ThemeColorsScope, useThemeSource } from '../src/DocColorPalette';
 import { levelsOf, TocDialog, TocGallery, UpdateTocDialog, withLevels } from '../src/TocDialogs';
 
 afterEach(cleanup);
@@ -62,6 +63,30 @@ describe('levels of the styles', () => {
 });
 
 describe('Table of Contents', () => {
+  it('the pictures of the gallery use the accent colour of the document', async () => {
+    const { run } = host(toc);
+    const names = ['lt1', 'dk1', 'lt2', 'dk2', 'a1', 'a2', 'a3', 'a4', 'a5', 'a6'];
+    const load = () =>
+      Promise.resolve({
+        pageColor: null,
+        themeColors: names.map((n) => [n, n === 'a1' ? '800000' : '123456']),
+      } as unknown as DesignState);
+    const Editor = () => {
+      useThemeSource(load);
+      return <TocGallery run={run} close={vi.fn()} onCommand={vi.fn()} />;
+    };
+    show(
+      <ThemeColorsScope>
+        <Editor />
+      </ThemeColorsScope>,
+    );
+    const first = () =>
+      document.querySelector<HTMLElement>('[data-toc-design="accent"] [style*="color"]');
+    await waitFor(() =>
+      expect(first()?.style.color).toMatch(/^(#5f0000|#600000|rgb\(9[56], 0, 0\))$/i),
+    );
+  });
+
   it('the gallery inserts a design in the place of the old table', () => {
     const { run, sent } = host(toc);
     const close = vi.fn();

@@ -17,7 +17,7 @@
 
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 
 use crate::ast::Expr;
 use crate::cellstore::{Blocks, CellStore};
@@ -243,17 +243,6 @@ impl Readers {
 const SMALL_AREA: u64 = 64;
 /// Maximum number of extra passes to settle spill ranges.
 const SPILL_PASSES: usize = 8;
-pub static TRACE: [std::sync::atomic::AtomicU64; 10] = [const { std::sync::atomic::AtomicU64::new(0) }; 10];
-fn took(i: usize, t: std::time::Instant) {
-    TRACE[i].fetch_add(t.elapsed().as_micros() as u64, Ordering::Relaxed);
-}
-pub fn trace() -> String {
-    let names = ["recalcs", "propagate", "steps", "cycle", "eval", "store", "passes", "nodes", "edges", "evals"];
-    names.iter().zip(&TRACE).map(|(n, v)| {
-        let v = v.swap(0, Ordering::Relaxed);
-        if ["recalcs", "passes", "nodes", "edges", "evals"].contains(n) { format!(" {n}={v}") } else { format!(" {n}={:.2}s", v as f64 / 1e6) }
-    }).collect()
-}
 
 /// Tells whether the person asked to stop a long calculation.
 static STOP_CHECK: std::sync::OnceLock<fn() -> bool> = std::sync::OnceLock::new();
@@ -296,9 +285,11 @@ pub struct Workbook {
     /// Cells (re)calculated by the last [`Workbook::recalculate`].
     recalculated: Vec<CellId>,
     /// Materialized large areas, valid during one recalculation pass.
-    area_cache: RwLock<FxHashMap<Area, Arc<Array>>>,
+    area_cache: AreaCache<Array>,
     /// Exact-match indexes of lookup vectors, valid during one recalculation pass.
-    index_cache: RwLock<FxHashMap<Area, Arc<ExactIndex>>>,
+    index_cache: AreaCache<ExactIndex>,
+    /// Areas searched by a criterion in this pass.
+    searched: Mutex<FxHashSet<Area>>,
     /// Decimal places numbers of a cell are rounded to when read ("precision
     /// as displayed", §18.2.2 calcPr `fullPrecision`).
     round_to: FxHashMap<CellId, i32>,
@@ -310,6 +301,8 @@ pub struct Workbook {
     /// Dirty set and evaluation order of the last recalculation, reused while the graph is
     /// unchanged and the same cells are edited again (typing new inputs into one cell).
     plan: Option<PlanCache>,
+    /// The order of the last [`Workbook::value_for`].
+    goal: Option<GoalPlan>,
 }
 
 impl Default for Workbook {
@@ -345,10 +338,12 @@ impl Workbook {
             recalculated: Vec::new(),
             area_cache: RwLock::new(FxHashMap::default()),
             index_cache: RwLock::new(FxHashMap::default()),
+            searched: Mutex::default(),
             round_to: FxHashMap::default(),
             web_cached: FxHashSet::default(),
             graph_version: 0,
             plan: None,
+            goal: None,
         }
     }
 
@@ -1736,7 +1731,6 @@ impl Workbook {
             seeds
         };
         // Visited cell → node index (`u32::MAX` for non-formula cells).
-        let t0 = std::time::Instant::now();
         let mut seen: FxHashMap<CellId, u32> = FxHashMap::default();
         let mut nodes = Vec::new();
         let mut edges: Vec<(u32, CellId)> = Vec::new();
@@ -1767,9 +1761,6 @@ impl Workbook {
                 None => self.for_each_reader(c, &mut reader),
             }
         }
-        TRACE[7].fetch_add(nodes.len() as u64, Ordering::Relaxed);
-        TRACE[8].fetch_add(edges.len() as u64, Ordering::Relaxed);
-        took(1, t0);
         let mut succ = vec![Vec::new(); nodes.len()];
         for (ci, d) in edges {
             if let Some(&di) = seen.get(&d) {
@@ -1807,6 +1798,49 @@ impl Workbook {
             self.recalculated.dedup();
         }
         self.spill_changed.clear();
+    }
+
+    /// The value of a cell with the edits made since the last recalculation, calculating only
+    /// what the cell reads. Everything else keeps its old value, and all of it still waits for
+    /// [`Workbook::recalculate`]. Asking for the same cell after other values went into the
+    /// same cells is cheap (data tables, ECMA-376 Part 1, §18.3.1.40 `f` t="dataTable").
+    pub fn value_for(&mut self, sheet: usize, row: u32, col: u32) -> Value {
+        self.evaluations.store(0, Ordering::Relaxed);
+        let cell = CellId::new(sheet, row, col);
+        let goal = self.spill_owner.get(&cell).copied().unwrap_or(cell);
+        self.changed.sort_unstable();
+        self.changed.dedup();
+        let mut seeds = self.changed.clone();
+        seeds.extend(self.volatile.iter().copied());
+        let known = self.goal.take().filter(|g| {
+            g.goal == goal && g.made_for.graph == self.graph_version && g.made_for.seeds == seeds
+        });
+        let plan = known.unwrap_or_else(|| {
+            let dirty = self.propagate(seeds.clone());
+            let (needed, others) = dirty.leading_to(goal);
+            GoalPlan {
+                goal,
+                made_for: PlanCache {
+                    graph: self.graph_version,
+                    seeds,
+                    plan: Arc::new(Plan {
+                        steps: needed.steps(PAR_MIN_LEVEL),
+                        sorted: Vec::new(),
+                    }),
+                },
+                others,
+            }
+        });
+        // A reference made while calculating (INDIRECT) can ask for the others too: they are
+        // then calculated on the way.
+        self.set_pending(&plan.others, true);
+        self.calc_steps(&plan.made_for.plan.steps);
+        self.set_pending(&plan.others, false);
+        self.goal = Some(plan);
+        if !self.spill_changed.is_empty() {
+            self.recalculate();
+        }
+        self.read(cell)
     }
 
     /// Recalculate only the dirty formula cells of `sheet` ("calculate sheet",
@@ -1852,6 +1886,9 @@ impl Workbook {
             c.clear();
         }
         if let Ok(mut c) = self.index_cache.write() {
+            c.clear();
+        }
+        if let Ok(mut c) = self.searched.lock() {
             c.clear();
         }
     }
@@ -1901,7 +1938,6 @@ impl Workbook {
     }
 
     fn calc_set(&mut self, dirty: &DirtyGraph) {
-        TRACE[6].fetch_add(1, Ordering::Relaxed);
         let steps = dirty.steps(PAR_MIN_LEVEL);
         self.calc_steps(&steps);
     }
@@ -1912,8 +1948,6 @@ impl Workbook {
             let (Step::Seq(ids) | Step::Level(ids) | Step::Cycle(ids)) = step;
             self.set_pending(ids, true);
         }
-        let t0 = std::time::Instant::now();
-        TRACE[0].fetch_add(1, Ordering::Relaxed);
         let mut in_progress = FxHashSet::default();
         for step in steps {
             match step {
@@ -1924,14 +1958,11 @@ impl Workbook {
                 }
                 Step::Level(ids) => self.calc_level(ids, &mut in_progress),
                 Step::Cycle(ids) => {
-                    let t1 = std::time::Instant::now();
                     self.calc_cycle(ids);
                     self.set_pending(ids, false);
-                    took(3, t1);
                 }
             }
         }
-        took(2, t0);
     }
 
     /// Evaluate one topological level: the cells do not read each other
@@ -2044,6 +2075,16 @@ impl Workbook {
 
     /// [`Workbook::eval_cell`] counted in [`Workbook::last_recalc_evaluations`].
     fn eval_counted(&self, id: CellId, view: &dyn CellProvider) -> Value {
+        let t = std::time::Instant::now();
+        let v = self.eval_counted_inner(id, view);
+        let ms = t.elapsed().as_millis();
+        if ms >= 4 {
+            eprintln!("  slow\t{ms}\t{}!R{}C{}\t{:?}", id.sheet, id.row + 1, id.col + 1, self.cell_formula(id.sheet, id.row, id.col));
+        }
+        v
+    }
+
+    fn eval_counted_inner(&self, id: CellId, view: &dyn CellProvider) -> Value {
         self.evaluations.fetch_add(1, Ordering::Relaxed);
         self.eval_cell(id, view)
     }
@@ -2090,10 +2131,7 @@ impl Workbook {
                     misses: RefCell::new(Vec::new()),
                     cache: true,
                 };
-                let t1 = std::time::Instant::now();
                 let v = self.eval_counted(top, &view);
-                took(4, t1);
-                TRACE[9].fetch_add(1, Ordering::Relaxed);
                 (v, view.misses.into_inner())
             };
             let fresh: Vec<CellId> = misses
@@ -2101,9 +2139,7 @@ impl Workbook {
                 .filter(|m| self.is_pending(*m) && !in_progress.contains(m))
                 .collect();
             if fresh.is_empty() || stack.len() > 100_000 {
-                let t1 = std::time::Instant::now();
                 self.store(top, v);
-                took(5, t1);
                 if !self.circular.is_empty() {
                     self.circular.remove(&top);
                 }
@@ -2472,13 +2508,53 @@ struct PlanCache {
     plan: Arc<Plan>,
 }
 
+/// What [`Workbook::value_for`] calculates for a cell.
+struct GoalPlan {
+    goal: CellId,
+    made_for: PlanCache,
+    /// The other dirty cells.
+    others: Vec<CellId>,
+}
+
 impl DirtyGraph {
     /// The nodes of one sheet and the edges between them.
     fn restricted_to(self, sheet: usize) -> Self {
+        self.keep(|_, id| id.sheet == sheet)
+    }
+
+    /// `goal` with the nodes it depends on and the edges between them; the other nodes.
+    fn leading_to(self, goal: CellId) -> (Self, Vec<CellId>) {
+        let mut reads: Vec<Vec<u32>> = vec![Vec::new(); self.nodes.len()];
+        for (i, list) in self.succ.iter().enumerate() {
+            for &d in list {
+                reads[d as usize].push(i as u32);
+            }
+        }
+        let mut needed = vec![false; self.nodes.len()];
+        let mut stack: Vec<usize> = self
+            .nodes
+            .iter()
+            .position(|id| *id == goal)
+            .into_iter()
+            .collect();
+        while let Some(i) = stack.pop() {
+            if !std::mem::replace(&mut needed[i], true) {
+                stack.extend(reads[i].iter().map(|p| *p as usize));
+            }
+        }
+        let others = (self.nodes.iter().zip(&needed))
+            .filter(|(_, needed)| !**needed)
+            .map(|(id, _)| *id)
+            .collect();
+        (self.keep(|i, _| needed[i]), others)
+    }
+
+    /// The nodes `wanted` and the edges between them.
+    fn keep(self, wanted: impl Fn(usize, &CellId) -> bool) -> Self {
         let mut map = vec![u32::MAX; self.nodes.len()];
         let mut nodes = Vec::new();
         for (i, id) in self.nodes.iter().enumerate() {
-            if id.sheet == sheet {
+            if wanted(i, id) {
                 map[i] = nodes.len() as u32;
                 nodes.push(*id);
             }
@@ -2803,25 +2879,10 @@ impl CellProvider for RecalcView<'_> {
         if !self.cache {
             return None;
         }
-        if let Some(a) = self.wb.area_cache.read().ok()?.get(area) {
-            return Some(a.clone());
-        }
-        // Only areas whose cells are all final in this pass can be cached.
-        let mut data = Vec::with_capacity(area.size() as usize);
-        for r in area.r1..=area.r2 {
-            for c in area.c1..=area.c2 {
-                let id = CellId::new(area.sheet, r, c);
-                if self.check_pending && self.wb.is_pending(id) {
-                    return None;
-                }
-                data.push(self.wb.read(id));
-            }
-        }
-        let arr = Arc::new(Array::new(area.rows() as usize, area.cols() as usize, data));
-        if let Ok(mut c) = self.wb.area_cache.write() {
-            c.insert(*area, arr.clone());
-        }
-        Some(arr)
+        cached(&self.wb.area_cache, area, || {
+            let data = self.final_values(area)?;
+            Some(Array::new(area.rows() as usize, area.cols() as usize, data))
+        })
     }
 
     fn stored_cells(&self, area: &Area) -> Option<Vec<(u32, u32)>> {
@@ -2847,10 +2908,22 @@ impl CellProvider for RecalcView<'_> {
         if !self.cache {
             return None;
         }
-        if let Some(ix) = self.wb.index_cache.read().ok()?.get(area) {
-            return Some(ix.clone());
+        cached(&self.wb.index_cache, area, || {
+            Some(ExactIndex::build(&self.final_values(area)?))
+        })
+    }
+
+    fn criteria_index(&self, area: &Area) -> Option<Arc<ExactIndex>> {
+        if !self.cache || self.wb.searched.lock().ok()?.insert(*area) {
+            return None;
         }
-        // Like `area_array`: only vectors whose cells are all final.
+        self.exact_index(area)
+    }
+}
+
+impl RecalcView<'_> {
+    /// The values of an area, row by row; `None` when one is not final in this pass yet.
+    fn final_values(&self, area: &Area) -> Option<Vec<Value>> {
         let mut data = Vec::with_capacity(area.size() as usize);
         for r in area.r1..=area.r2 {
             for c in area.c1..=area.c2 {
@@ -2861,12 +2934,32 @@ impl CellProvider for RecalcView<'_> {
                 data.push(self.wb.read(id));
             }
         }
-        let ix = Arc::new(ExactIndex::build(data.iter()));
-        if let Ok(mut c) = self.wb.index_cache.write() {
-            c.insert(*area, ix.clone());
-        }
-        Some(ix)
+        Some(data)
     }
+}
+
+/// What is made of an area once per pass; `None` until it is there.
+type Slot<T> = Arc<Mutex<Option<Arc<T>>>>;
+
+type AreaCache<T> = RwLock<FxHashMap<Area, Slot<T>>>;
+
+/// The entry of `area`, made by `build` the first time. Threads that ask for the same area
+/// wait for the one that makes it; `build` reads cells only.
+fn cached<T>(
+    cache: &AreaCache<T>,
+    area: &Area,
+    build: impl FnOnce() -> Option<T>,
+) -> Option<Arc<T>> {
+    let known = cache.read().ok()?.get(area).cloned();
+    let slot = match known {
+        Some(s) => s,
+        None => cache.write().ok()?.entry(*area).or_default().clone(),
+    };
+    let mut slot = slot.lock().ok()?;
+    if slot.is_none() {
+        *slot = build().map(Arc::new);
+    }
+    slot.clone()
 }
 
 /// Most cells one formula spills over (as many as `SEQUENCE` and `MAKEARRAY` return).

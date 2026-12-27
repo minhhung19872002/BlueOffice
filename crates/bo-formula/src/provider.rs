@@ -245,6 +245,12 @@ pub trait CellProvider {
         None
     }
 
+    /// The same for the criteria of `COUNTIF`, `SUMIFS` …: `None` too while a scan of the area
+    /// costs less, that is until somebody asks for the same area again.
+    fn criteria_index(&self, _area: &Area) -> Option<Arc<ExactIndex>> {
+        None
+    }
+
     /// Whether a row is hidden (for `SUBTOTAL` 101-111 and `AGGREGATE`).
     fn is_row_hidden(&self, _sheet: usize, _row: u32) -> bool {
         false

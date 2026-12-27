@@ -91,7 +91,7 @@ mod tests {
         let list = |w: &crate::EditorWindow| w.view().expect("view").doc().attachments();
         assert_eq!(list(&w)[0].description, "Terms");
         w.run("att.delete", &Fixed);
-        assert!(list(&w).is_empty());
+        assert_eq!(list(&w).len(), 0);
         w.undo(true);
         assert_eq!(list(&w).len(), 1);
     }

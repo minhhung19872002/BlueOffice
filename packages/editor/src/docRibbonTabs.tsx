@@ -690,6 +690,7 @@ export function pictureTabGroups(c: DocRibbonContext, tools: DocPictureTools): R
   return [
     {
       id: 'pictureAdjust',
+      keepLarge: true,
       label: t('pictureTools.groupAdjust'),
       smallColumns: true,
       items: [
@@ -725,6 +726,7 @@ export function pictureTabGroups(c: DocRibbonContext, tools: DocPictureTools): R
     },
     {
       id: 'pictureStyles',
+      keepLarge: true,
       label: t('docRibbon.groups.pictureStyles'),
       launcher: {
         id: 'picture.adjust',
@@ -752,6 +754,7 @@ export function pictureTabGroups(c: DocRibbonContext, tools: DocPictureTools): R
     },
     {
       id: 'pictureAccessibility',
+      keepLarge: true,
       label: t('docRibbon.groups.accessibility'),
       items: [big('picture.altText', 'docRibbon.altText', 'doc.altText')],
     },

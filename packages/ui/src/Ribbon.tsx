@@ -743,7 +743,7 @@ function RibbonGroupView({ group, level }: { group: RibbonGroup; level: Collapse
                     groupItem(part, levelOf(part))
                   ),
                 )
-              : group.items.map((i) => groupItem(i, level))}
+              : group.items.map((i) => groupItem(i, levelOf(i)))}
       </div>
       <div className={styles.groupLabel}>
         {group.label}

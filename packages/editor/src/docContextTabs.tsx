@@ -126,6 +126,8 @@ export function tableDesignTab(c: DocRibbonContext, tools: DocTableTools): Ribbo
       },
       {
         id: 'tableStyles',
+        compactFirst: true,
+        keepLarge: true,
         label: t('ribbon.groups.tableStyles'),
         items: [
           {
@@ -190,8 +192,7 @@ export function tableDesignTab(c: DocRibbonContext, tools: DocTableTools): Ribbo
           onSelect: () => c.exec('table.bordersDialog'),
           enabled: !!state.edit?.format.table,
         },
-        // Icons beside the three rows of the pen: in two rows the group would be higher.
-        compactColumns: true,
+        keepLarge: true,
         items: [
           drop('table.borderStyles', 'docRibbon.table.borderStyles', 'doc.borderStyles', [], {
             menuContent: (close) => (
@@ -354,6 +355,7 @@ export function tableLayoutTab(c: DocRibbonContext): RibbonTab {
     groups: [
       {
         id: 'tableTable',
+        keepLarge: true,
         label: t('ribbon.tabs.table'),
         smallColumns: true,
         threeRows: true,
@@ -378,6 +380,7 @@ export function tableLayoutTab(c: DocRibbonContext): RibbonTab {
       },
       {
         id: 'tableDraw',
+        collapseFirst: true,
         label: t('docRibbon.table.draw'),
         smallColumns: true,
         threeRows: true,
@@ -388,6 +391,7 @@ export function tableLayoutTab(c: DocRibbonContext): RibbonTab {
       },
       {
         id: 'rowsCols',
+        keepLarge: true,
         label: t('docRibbon.table.rowsColumns'),
         smallColumns: true,
         launcher: {
@@ -411,6 +415,7 @@ export function tableLayoutTab(c: DocRibbonContext): RibbonTab {
       },
       {
         id: 'merge',
+        collapseFirst: true,
         label: t('ribbon.groups.merge'),
         smallColumns: true,
         threeRows: true,
@@ -422,6 +427,7 @@ export function tableLayoutTab(c: DocRibbonContext): RibbonTab {
       },
       {
         id: 'cellSize',
+        collapseFirst: true,
         label: t('docRibbon.table.cellSize'),
         launcher: {
           id: 'table.properties',
@@ -463,6 +469,7 @@ export function tableLayoutTab(c: DocRibbonContext): RibbonTab {
       },
       {
         id: 'cellAlignment',
+        collapseFirst: true,
         label: t('docRibbon.table.alignment'),
         items: [
           control(
@@ -637,6 +644,7 @@ export function shapeTab(c: DocRibbonContext, tools: DocShapeTools): RibbonTab {
     groups: [
       {
         id: 'insertShapes',
+        keepLarge: true,
         label: t('docRibbon.shape.insert'),
         smallColumns: true,
         items: [
@@ -674,6 +682,7 @@ export function shapeTab(c: DocRibbonContext, tools: DocShapeTools): RibbonTab {
       },
       {
         id: 'shapeStyles',
+        keepLarge: true,
         label: t('shapeFormat.styles'),
         smallColumns: true,
         items: [
@@ -740,6 +749,7 @@ export function shapeTab(c: DocRibbonContext, tools: DocShapeTools): RibbonTab {
       },
       {
         id: 'wordArtStyles',
+        keepLarge: true,
         label: t('docRibbon.shape.wordArt'),
         smallColumns: true,
         items: [
@@ -768,6 +778,7 @@ export function shapeTab(c: DocRibbonContext, tools: DocShapeTools): RibbonTab {
       },
       {
         id: 'shapeText',
+        keepLarge: true,
         label: t('ribbon.groups.text'),
         smallColumns: true,
         items: [
@@ -790,6 +801,7 @@ export function shapeTab(c: DocRibbonContext, tools: DocShapeTools): RibbonTab {
       },
       {
         id: 'shapeAccessibility',
+        keepLarge: true,
         label: t('docRibbon.groups.accessibility'),
         items: [big('picture.altText', 'docRibbon.altText', 'doc.altText')],
       },
@@ -884,12 +896,14 @@ export function headerFooterTab(c: DocRibbonContext, tools: DocHeaderTools): Rib
     groups: [
       {
         id: 'hfInsert',
+        keepLarge: true,
         label: t('ribbon.groups.headerFooter'),
         stacked: true,
         items: tools.galleries,
       },
       {
         id: 'hfContent',
+        keepLarge: true,
         label: t('ribbon.tabs.insert'),
         smallColumns: true,
         items: [
@@ -912,6 +926,7 @@ export function headerFooterTab(c: DocRibbonContext, tools: DocHeaderTools): Rib
       },
       {
         id: 'hfNavigation',
+        keepLarge: true,
         label: t('hf.navigation'),
         smallColumns: true,
         items: [
@@ -936,6 +951,7 @@ export function headerFooterTab(c: DocRibbonContext, tools: DocHeaderTools): Rib
       },
       {
         id: 'hfOptions',
+        keepLarge: true,
         label: t('hf.options'),
         smallColumns: true,
         threeRows: true,
@@ -963,6 +979,7 @@ export function headerFooterTab(c: DocRibbonContext, tools: DocHeaderTools): Rib
       },
       {
         id: 'hfClose',
+        keepLarge: true,
         label: t('docRibbon.hf.closeGroup'),
         items: [big('hf.close', 'docRibbon.hf.close', 'doc.hfClose')],
       },

@@ -241,6 +241,8 @@ test('shapes are aligned to each other, the page and the margins; guides stop a 
     .toBeLessThan(1.5);
   await expect(page.getByTestId('align-guide-x')).toHaveCount(0);
 
+  // The click beside the shapes went back to the tab before.
+  await tab(page, 'Shape Format').click();
   await align('view.gridSettings');
   const dialog = page.getByTestId('draw-grid-dialog');
   await dialog.getByTestId('draw-grid-show').check();
@@ -262,6 +264,16 @@ test('the right-click menu of a shape orders it and opens its dialogs', async ({
   await expect(cmd('picture.order.front')).not.toHaveAttribute('aria-disabled', 'true');
   await cmd('menu.wrap').hover();
   await expect(cmd('picture.wrap.square')).toBeVisible();
+  // A plain shape is no embedded object.
+  await expect(cmd('object.edit')).toHaveCount(0);
   await cmd('picture.altText').click();
   await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  // Edit Text: the shape without text takes what is typed.
+  await page.mouse.click(c.x + 280, c.y + 201, { button: 'right' });
+  await cmd('shape.editText').click();
+  await expect(menu).toHaveCount(0);
+  await page.keyboard.insertText('Inside');
+  await expect(page.locator('[data-command="shape.createLink"]').first()).toBeEnabled();
+  await expect(page.locator('.bo-caret')).toBeVisible();
 });

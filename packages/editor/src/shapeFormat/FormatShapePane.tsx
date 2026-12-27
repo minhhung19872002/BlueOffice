@@ -12,9 +12,10 @@ import type {
   ShapeSettings,
 } from '@blueoffice/platform';
 import { DialogTabs } from '@blueoffice/ui';
-import { useEffect, useState, type ReactNode } from 'react';
-import { Check, Choice, Color, Num } from '../chart/ChartFormatPane';
+import { useEffect, useState } from 'react';
+import { Check, Choice, Color } from '../chart/ChartFormatPane';
 import styles from '../chart/ChartFormat.module.css';
+import { Amount, Fold, Radios } from './paneControls';
 
 type Query = (cmd: EditCommand) => Promise<EditResult | null>;
 type Run = (cmd: EditCommand) => void;
@@ -50,7 +51,6 @@ const bare = (c: string) => c.replace('#', '');
 const round = (n: number, digits = 1) => Number(n.toFixed(digits));
 /** Percent of transparency of an opacity in 1/1000 %. */
 const clear = (alpha: number | undefined) => round(100 - (alpha ?? 100_000) / 1000, 0);
-const limit = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 
 export function fillKind(s: ShapeSettings): FillKind {
   if (s.style.gradient) return 'gradient';
@@ -64,30 +64,6 @@ export const effectSettings = (v: Record<string, string | number>) =>
   `custom:${Object.entries(v)
     .map(([k, x]) => `${k}=${x}`)
     .join(';')}`;
-
-const Section = ({ title, children }: { title: string; children: ReactNode }) => (
-  <fieldset className={styles.section}>
-    <legend>{title}</legend>
-    {children}
-  </fieldset>
-);
-
-/** A number kept between two bounds. */
-function Amount({
-  min,
-  max,
-  onSet,
-  ...rest
-}: {
-  label: string;
-  value: number;
-  testId: string;
-  min: number;
-  max: number;
-  onSet: (v: number) => void;
-}) {
-  return <Num {...rest} onCommit={(v) => v !== null && onSet(limit(v, min, max))} />;
-}
 
 function GradientFields({ g, run }: { g: ShapeGradient; run: Run }) {
   const { t } = useTranslation();
@@ -126,6 +102,7 @@ function GradientFields({ g, run }: { g: ShapeGradient; run: Run }) {
       {g.kind === 'linear' && (
         <Amount
           label={t('slideFormat.angle')}
+          unit="°"
           value={round(g.angle / 60_000)}
           testId="shape-gradient-angle"
           min={0}
@@ -178,6 +155,7 @@ function GradientFields({ g, run }: { g: ShapeGradient; run: Run }) {
           />
           <Amount
             label={t('slideFormat.stopPosition')}
+            unit="%"
             value={round(stop.pos)}
             testId="shape-gradient-pos"
             min={0}
@@ -185,7 +163,8 @@ function GradientFields({ g, run }: { g: ShapeGradient; run: Run }) {
             onSet={(pos) => edit({ pos })}
           />
           <Amount
-            label={`${t('slideFormat.transparency')} (%)`}
+            label={t('slideFormat.transparency')}
+            unit="%"
             value={round(100 - stop.alpha, 0)}
             testId="shape-gradient-clear"
             min={0}
@@ -307,8 +286,8 @@ function PaintPage({
   return (
     <>
       {!s.open && (
-        <Section title={t('slideFormat.fill')}>
-          <Choice
+        <Fold title={t('slideFormat.fill')} testId="shape-section-fill">
+          <Radios
             label={t('slideFormat.fillKind')}
             value={kind}
             testId="shape-fill-kind"
@@ -327,7 +306,8 @@ function PaintPage({
                 onChange={(c) => c && run({ cmd: 'pictureShapeFill', color: bare(c) })}
               />
               <Amount
-                label={`${t('slideFormat.transparency')} (%)`}
+                label={t('slideFormat.transparency')}
+                unit="%"
                 value={clear(s.style.fillAlpha)}
                 testId="shape-fill-clear"
                 min={0}
@@ -353,10 +333,10 @@ function PaintPage({
               onChange={(on) => run({ cmd: 'shapeRotateWithShape', on })}
             />
           )}
-        </Section>
+        </Fold>
       )}
-      <Section title={t('slideFormat.line')}>
-        <Choice
+      <Fold title={t('slideFormat.line')} testId="shape-section-line">
+        <Radios
           label={t('slideFormat.lineKind')}
           value={s.line ? 'solid' : 'none'}
           testId="shape-line-kind"
@@ -377,7 +357,8 @@ function PaintPage({
               onChange={(c) => c && run({ cmd: 'pictureShapeOutline', color: bare(c) })}
             />
             <Amount
-              label={`${t('slideFormat.transparency')} (%)`}
+              label={t('slideFormat.transparency')}
+              unit="%"
               value={clear(s.style.lineAlpha)}
               testId="shape-line-clear"
               min={0}
@@ -385,7 +366,9 @@ function PaintPage({
               onSet={(line) => run({ cmd: 'shapeTransparency', line })}
             />
             <Amount
-              label={`${t('slideFormat.width')} (pt)`}
+              label={t('slideFormat.width')}
+              unit="pt"
+              step={0.25}
               value={round(s.line.weight, 2)}
               testId="shape-line-width"
               min={0.25}
@@ -430,7 +413,7 @@ function PaintPage({
             )}
           </>
         )}
-      </Section>
+      </Fold>
     </>
   );
 }
@@ -468,12 +451,13 @@ function EffectsPage({ s, run }: { s: ShapeSettings; run: Run }) {
   const amounts = <V extends Record<string, string | number>>(
     kind: Kind,
     now: V,
-    fields: readonly (readonly [keyof V & string, string, number, number])[],
+    fields: readonly (readonly [keyof V & string, '%' | 'pt' | '°', number, number])[],
   ) =>
-    fields.map(([key, label, min, max]) => (
+    fields.map(([key, unit, min, max]) => (
       <Amount
         key={key}
-        label={label}
+        label={t(`slideFormat.${key === 'size' ? 'effectSize' : key}`)}
+        unit={unit}
         value={now[key] as number}
         testId={`shape-${kind}-${key}`}
         min={min}
@@ -481,11 +465,9 @@ function EffectsPage({ s, run }: { s: ShapeSettings; run: Run }) {
         onSet={(v) => set(kind, { ...now, [key]: v })}
       />
     ));
-  const pct = (key: string) => `${t(`slideFormat.${key}`)} (%)`;
-  const pt = (key: string) => `${t(`slideFormat.${key}`)} (pt)`;
   return (
     <>
-      <Section title={t('slideFormat.shadow')}>
+      <Fold title={t('slideFormat.shadow')} testId="shape-section-shadow">
         <Choice
           label={t('slideFormat.type')}
           value={e.shadow ? (e.shadow.inner ? 'inner' : 'outer') : 'none'}
@@ -508,16 +490,16 @@ function EffectsPage({ s, run }: { s: ShapeSettings; run: Run }) {
               onChange={(c) => c && set('shadow', { ...shadow, color: bare(c) })}
             />
             {amounts('shadow', shadow, [
-              ['transparency', pct('transparency'), 0, 100],
-              ...(e.shadow.inner ? [] : [['size', pct('effectSize'), 1, 200] as const]),
-              ['blur', pt('blur'), 0, 100],
-              ['angle', t('slideFormat.angle'), 0, 359.9],
-              ['distance', pt('distance'), 0, 200],
+              ['transparency', '%', 0, 100],
+              ...(e.shadow.inner ? [] : [['size', '%', 1, 200] as const]),
+              ['blur', 'pt', 0, 100],
+              ['angle', '°', 0, 359.9],
+              ['distance', 'pt', 0, 200],
             ])}
           </>
         )}
-      </Section>
-      <Section title={t('slideFormat.reflection')}>
+      </Fold>
+      <Fold title={t('slideFormat.reflection')} testId="shape-section-reflection">
         <Check
           label={t('slideFormat.reflection')}
           checked={!!e.reflection}
@@ -526,13 +508,13 @@ function EffectsPage({ s, run }: { s: ShapeSettings; run: Run }) {
         />
         {e.reflection &&
           amounts('reflection', reflection, [
-            ['transparency', pct('transparency'), 0, 100],
-            ['size', pct('effectSize'), 0, 100],
-            ['blur', pt('blur'), 0, 100],
-            ['distance', pt('distance'), 0, 100],
+            ['transparency', '%', 0, 100],
+            ['size', '%', 0, 100],
+            ['blur', 'pt', 0, 100],
+            ['distance', 'pt', 0, 100],
           ])}
-      </Section>
-      <Section title={t('slideFormat.glow')}>
+      </Fold>
+      <Fold title={t('slideFormat.glow')} testId="shape-section-glow">
         <Check
           label={t('slideFormat.glow')}
           checked={!!e.glow}
@@ -548,22 +530,23 @@ function EffectsPage({ s, run }: { s: ShapeSettings; run: Run }) {
               onChange={(c) => c && set('glow', { ...glow, color: bare(c) })}
             />
             {amounts('glow', glow, [
-              ['size', pt('effectSize'), 0, 150],
-              ['transparency', pct('transparency'), 0, 100],
+              ['size', 'pt', 0, 150],
+              ['transparency', '%', 0, 100],
             ])}
           </>
         )}
-      </Section>
-      <Section title={t('slideFormat.softEdges')}>
+      </Fold>
+      <Fold title={t('slideFormat.softEdges')} testId="shape-section-soft-edges">
         <Amount
-          label={pt('effectSize')}
+          label={t('slideFormat.effectSize')}
+          unit="pt"
           value={round((e.softEdge ?? 0) / EMU)}
           testId="shape-soft-edge"
           min={0}
           max={100}
           onSet={(v) => set('softEdge', v ? String(v) : 'none')}
         />
-      </Section>
+      </Fold>
     </>
   );
 }
@@ -571,7 +554,7 @@ function EffectsPage({ s, run }: { s: ShapeSettings; run: Run }) {
 function TextPage({ s, run }: { s: ShapeSettings; run: Run }) {
   const { t } = useTranslation();
   return (
-    <Section title={t('slideFormat.textBox')}>
+    <Fold title={t('slideFormat.textBox')} testId="shape-section-text">
       <Choice
         label={t('slideFormat.anchor')}
         value={s.anchor}
@@ -600,7 +583,8 @@ function TextPage({ s, run }: { s: ShapeSettings; run: Run }) {
       {INSETS.map((key, i) => (
         <Amount
           key={key}
-          label={`${t(`slideFormat.${key}`)} (pt)`}
+          label={t(`slideFormat.${key}`)}
+          unit="pt"
           value={round(s.insets[i] ?? 0, 2)}
           testId={`shape-${key}`}
           min={0}
@@ -619,7 +603,7 @@ function TextPage({ s, run }: { s: ShapeSettings; run: Run }) {
         testId="shape-wrap"
         onChange={(wrap) => run({ cmd: 'shapeTextLayout', wrap })}
       />
-    </Section>
+    </Fold>
   );
 }
 

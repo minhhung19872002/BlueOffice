@@ -818,7 +818,7 @@
         "sentence": "Sentence case",
         "lower": "lowercase",
         "upper": "UPPERCASE",
-        "title": "Capitalise Each Word",
+        "title": "Capitalize Each Word",
         "toggle": "sWAP cASE"
       },
       "painter": "Format Painter",
@@ -4694,7 +4694,7 @@
         "bamboo": "Bamboo",
         "ember": "Ember",
         "slate": "Slate",
-        "mono": "Greyscale"
+        "mono": "Grayscale"
       }
     },
     "zoom": {
@@ -5357,7 +5357,7 @@
       "colorfulAlt": "Colorful, alternate (theme)",
       "monoAccent1": "Monochrome, accent 1",
       "monoAccent2": "Monochrome, accent 2",
-      "grey": "Greys",
+      "grey": "Grays",
       "bluestar": "Bluestar",
       "lotus": "Lotus",
       "terrace": "Terraces"
@@ -8605,7 +8605,7 @@
     "color": "Color",
     "colors": {
       "color": "Color",
-      "grayscale": "Greyscale",
+      "grayscale": "Grayscale",
       "blackWhite": "Black and white"
     },
     "frame": "Thin border around each page",
@@ -11403,7 +11403,7 @@
         "description": "Large left-aligned title above a heavy rule"
       },
       "coverFrame": {
-        "name": "Cover – Centred frame",
+        "name": "Cover – Centered frame",
         "description": "Title in a frame in the middle of the page"
       },
       "coverPlain": {
@@ -11412,7 +11412,7 @@
       },
       "headerThree": {
         "name": "Header – Three columns",
-        "description": "Three placeholders: left, centre, right"
+        "description": "Three placeholders: left, center, right"
       },
       "headerTitle": {
         "name": "Header – Document title",
@@ -11428,7 +11428,7 @@
       },
       "footerThree": {
         "name": "Footer – Three columns",
-        "description": "Three placeholders: left, centre, right"
+        "description": "Three placeholders: left, center, right"
       },
       "footerTitlePage": {
         "name": "Footer – Title and page number",
@@ -11436,15 +11436,15 @@
       },
       "footerInternal": {
         "name": "Footer – Internal use only",
-        "description": "An internal-use notice and the page number in the centre"
+        "description": "An internal-use notice and the page number in the center"
       },
       "footerContact": {
         "name": "Footer – Contact details",
-        "description": "Name, address and phone of the organization in the centre, rule above"
+        "description": "Name, address and phone of the organization in the center, rule above"
       },
       "pageBottomCenter": {
-        "name": "Page number – Bottom centre",
-        "description": "Page number in the centre of the footer"
+        "name": "Page number – Bottom center",
+        "description": "Page number in the center of the footer"
       },
       "pageBottomRight": {
         "name": "Page number – Bottom right",
@@ -11452,15 +11452,31 @@
       },
       "pageOfPages": {
         "name": "Page number – Page X / Y",
-        "description": "Page X / Y in the centre of the footer"
+        "description": "Page X / Y in the center of the footer"
       },
       "pageDashes": {
         "name": "Page number – Between dashes",
-        "description": "– X – in the centre of the footer"
+        "description": "– X – in the center of the footer"
       },
       "pageTopCenter": {
-        "name": "Page number – Top centre",
-        "description": "Page number in the centre of the top margin (Vietnamese administrative layout)"
+        "name": "Page number – Top center",
+        "description": "Page number in the center of the top margin (Vietnamese administrative layout)"
+      },
+      "pageBottomLeft": {
+        "name": "Page number – Bottom left",
+        "description": "Page number on the left of the footer"
+      },
+      "pageTopLeft": {
+        "name": "Page number – Top left",
+        "description": "Page number on the left of the header"
+      },
+      "pageMarginLeft": {
+        "name": "Page number – Left margin",
+        "description": "Page number half way down the page, in the left margin"
+      },
+      "pageMarginRight": {
+        "name": "Page number – Right margin",
+        "description": "Page number half way down the page, in the right margin"
       },
       "pageTopRight": {
         "name": "Page number – Top right",
@@ -11476,7 +11492,7 @@
       },
       "quoteBand": {
         "name": "Quote – Wide band",
-        "description": "Wide centred quote box, rules above and below"
+        "description": "Wide centered quote box, rules above and below"
       },
       "tableCalendar": {
         "name": "Month calendar",
@@ -11576,6 +11592,16 @@
       "description": "Description",
       "behavior": "Options",
       "store": "Save in"
+    },
+    "pageNumber": {
+      "top": "Top of Page",
+      "bottom": "Bottom of Page",
+      "margins": "Page Margins",
+      "current": "Current Position",
+      "plain": "Plain Number",
+      "pageX": "Page X",
+      "pageXofY": "Page X / Y",
+      "word": "Page"
     },
     "menu": {
       "empty": "No building blocks in this gallery.",
@@ -13292,7 +13318,7 @@
     "fndTRIM": "Removes extra spaces from a text.",
     "fndUPPER": "Puts a text in capital letters.",
     "fndLOWER": "Puts a text in small letters.",
-    "fndPROPER": "Capitalises the first letter of each word.",
+    "fndPROPER": "Capitalizes the first letter of each word.",
     "fndCONCAT": "Joins texts and ranges into one text.",
     "fndCONCATENATE": "Joins texts into one text.",
     "fndTEXT": "Formats a number as text with a number format.",
@@ -13928,7 +13954,7 @@
     "stateNone": "None",
     "stateAccepted": "Accepted",
     "stateRejected": "Rejected",
-    "stateCancelled": "Cancelled",
+    "stateCancelled": "Canceled",
     "stateCompleted": "Completed",
     "checked": "Checked",
     "unchecked": "Unchecked",
@@ -22736,7 +22762,7 @@
     "teal": "Teal",
     "blue": "Blue",
     "purple": "Purple",
-    "grey": "Grey",
+    "grey": "Gray",
     "otherColour": "Other (#RRGGBB)",
     "asItIs": "as it is",
     "keep": "Keep:",
@@ -22747,10 +22773,10 @@
     "bold": "Bold",
     "italic": "Italic",
     "boldItalic": "Bold & Italic",
-    "colour": "Colour:",
+    "colour": "Color:",
     "value": "Page / address:",
     "bookmarkProperties": "Bookmark Properties",
-    "badValue": "Check the colour, the page number or the address.",
+    "badValue": "Check the color, the page number or the address.",
     "levels": "{{n}} level(s)",
     "allLevels": "All levels",
     "contentsTitle": "Title:",
@@ -23414,8 +23440,8 @@
     "clipMiss": "The frame does not touch the selected objects.",
     "a11yUp": "increase",
     "a11yDown": "decrease",
-    "a11yColour": "colour",
-    "a11yNoColour": "no colour",
+    "a11yColour": "color",
+    "a11yNoColour": "no color",
     "a11yStyle": "Text style",
     "a11yInsert": "Insert automatic text",
     "a11ySave": "Save settings",
@@ -24416,7 +24442,7 @@
       "column_sort": "Column to sort the column groups by; a negative number sorts downwards.",
       "column_totals": "Whether and where totals of the columns are shown.",
       "columns": "A number of columns.",
-      "completion": "1 or left out fills missing dates in from their neighbours; 0 takes them as zero.",
+      "completion": "1 or left out fills missing dates in from their neighbors; 0 takes them as zero.",
       "complex": "A complex number written like 3+4i.",
       "confidence": "How sure the interval should be, between 0 and 1; 0.95 when left out.",
       "constant": "FALSE forces the constant of the line to be 0 (of the curve: 1).",
@@ -25493,7 +25519,7 @@
       "aligns": {
         "general": "General",
         "left": "Left",
-        "center": "Centre",
+        "center": "Center",
         "right": "Right",
         "fill": "Fill",
         "justify": "Justify",

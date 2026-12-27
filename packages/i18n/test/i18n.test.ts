@@ -29,6 +29,20 @@ describe('i18n', () => {
     }
   });
 
+  it('en-US keeps to the American spelling', () => {
+    const british =
+      /\b\w*(centre|colour|grey|(?:organ|real|recogn|custom|optim|minim|maxim|summar|normal|initial|visual|synchron|categor|emphas|author|capital|final|general|standard|priorit|character|memor)is(?:e|ed|es|ing|ation)|analyse|behaviour|favour|neighbour|honour|labelled|labelling|cancelled|cancelling|modelling|travell|licence|catalogue|metre|artefact)\w*/i;
+    const texts = (o: object, at = ''): string[] =>
+      Object.entries(o).flatMap(([k, v]) =>
+        v && typeof v === 'object'
+          ? texts(v as object, `${at}${k}.`)
+          : british.test(String(v))
+            ? [`${at}${k}: ${String(v)}`]
+            : [],
+      );
+    expect(texts(resources['en-US'].translation)).toEqual([]);
+  });
+
   it('defaults to English and interpolates', () => {
     const t = createI18n();
     expect(t.language).toBe('en-US');

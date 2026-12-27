@@ -43,18 +43,31 @@ describe('FormatShapePane', () => {
   it('shows the fill and the line and changes them', async () => {
     const run = await open(shape);
     const value = (id: string) => (screen.getByTestId(id) as HTMLInputElement).value;
-    expect(value('shape-fill-kind')).toBe('solid');
-    expect(value('shape-fill-clear')).toBe('25');
+    const chosen = (id: string) => (screen.getByTestId(id) as HTMLInputElement).checked;
+    expect(chosen('shape-fill-kind-solid')).toBe(true);
+    expect(value('shape-fill-clear')).toBe('25%');
     type('shape-fill-clear', '40');
-    type('shape-line-width', '2,5');
-    fireEvent.change(screen.getByTestId('shape-fill-kind'), { target: { value: 'none' } });
+    type('shape-line-width', '2,5 pt');
+    // The arrows go by a quarter of a point; the slider is one change when it is let go.
+    fireEvent.click(screen.getByTestId('shape-line-width-up'));
+    const slider = screen.getByTestId('shape-fill-clear-slider');
+    fireEvent.change(slider, { target: { value: '50' } });
+    fireEvent.change(slider, { target: { value: '60' } });
+    expect(value('shape-fill-clear')).toBe('60%');
+    fireEvent.pointerUp(slider);
+    fireEvent.click(screen.getByTestId('shape-fill-kind-none'));
     expect(run.mock.calls.map(([c]) => c)).toEqual([
       { cmd: 'shapeTransparency', fill: 40 },
       { cmd: 'pictureShapeOutline', weight: 2.5 },
+      { cmd: 'pictureShapeOutline', weight: 1.25 },
+      { cmd: 'shapeTransparency', fill: 60 },
       { cmd: 'pictureShapeFill', color: 'none' },
     ]);
     // Arrow heads are for lines.
     expect(screen.queryByTestId('shape-head')).toBeNull();
+    // A section folds.
+    fireEvent.click(screen.getByTestId('shape-section-fill'));
+    expect(screen.queryByTestId('shape-fill-kind')).toBeNull();
   });
 
   it('changes one amount of an effect and keeps the others', async () => {

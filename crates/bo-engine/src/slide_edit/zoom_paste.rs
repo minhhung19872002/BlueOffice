@@ -19,6 +19,16 @@ pub(super) fn follow_copies(from: &[Slide], copies: &mut [Slide]) {
     }
 }
 
+/// Which of `slides` the slide zooms on them lead to.
+pub(super) fn targets(slides: &[Slide]) -> Vec<usize> {
+    let mut ids = Vec::new();
+    for s in slides {
+        bo_pptx::visit(&s.data.shapes, &mut |n| ids.extend(slide_zoom(n)));
+    }
+    let at = |id: &u32| slides.iter().position(|s| s.slide_id == *id && *id != 0);
+    ids.iter().filter_map(at).collect()
+}
+
 /// The id of the slide a slide zoom leads to.
 fn slide_zoom(n: &ShapeNode) -> Option<u32> {
     let f = zoom::node_zoom(n).filter(|f| zoom::zoom_kind(f) == Some(ZoomKind::Slide))?;

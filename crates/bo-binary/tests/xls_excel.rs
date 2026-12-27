@@ -1,5 +1,6 @@
 //! `.xls` files the reference spreadsheet program saved from workbooks of our own
 //! (`tests/data/xls-*.xls`, no personal data): tables and pivot tables.
+#![allow(clippy::unwrap_used)]
 
 use bo_binary::{read_xls, Lost, Workbook};
 

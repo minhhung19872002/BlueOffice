@@ -1,5 +1,6 @@
 //! `.doc` files written by the reference word processor from texts of our own
 //! (`tests/data/doc-*.doc`, no personal data), one per kind of content.
+#![allow(clippy::unwrap_used)]
 
 use bo_binary::{read_doc_lost, DocLost};
 use bo_model::{
@@ -132,7 +133,9 @@ fn notes_at_the_foot_and_at_the_end() {
     );
     let words = Vec::from_iter(doc.footnotes.values().map(|b| text(b).trim().to_owned()));
     assert_eq!(words, ["Chú thích một", "Chú thích hai", "* Dấu riêng"]);
-    assert_eq!(text(&doc.endnotes[&1]).trim(), "Chú thích cuối tài liệu");
+    // Its mark is typed too.
+    let end = text(&doc.endnotes[&1]);
+    assert_eq!(end.trim(), "* Chú thích cuối tài liệu");
     let first = doc.footnotes[&1][0].as_paragraph().unwrap();
     assert_eq!(first.runs[0].content, [RunContent::NoteMark]);
 }
@@ -447,7 +450,7 @@ fn objects_of_other_programs() {
         assert_eq!((&*o.prog_id, o.icon), ("Excel.Chart.8", false));
         assert!(o.package.ends_with(".bin"));
         let file = bo_binary::read_xls(&doc.media[&o.package]).unwrap();
-        assert!(!file.sheets.is_empty());
+        assert_ne!(file.sheets.len(), 0);
     }
     // The picture stands without the field around it.
     let runs = doc.paragraphs().flat_map(|p| &p.runs);

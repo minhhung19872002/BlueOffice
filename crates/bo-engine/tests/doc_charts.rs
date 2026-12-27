@@ -601,6 +601,6 @@ fn a_chart_stays_a_chart_through_odt() {
         out
     };
     let (was, is) = (charts(&e), charts(&back));
-    assert!(!was.is_empty());
+    assert_ne!(was.len(), 0);
     assert_eq!(is, was);
 }

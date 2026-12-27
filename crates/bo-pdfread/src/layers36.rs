@@ -309,7 +309,7 @@ impl PdfDocument {
             .remove_marked(&|doc, o| alone(doc, o, id))
             .and_then(|()| self.edit_layers(|p| p.iter_mut().for_each(|(_, v)| strip(v, id))));
         self.commit();
-        self.hidden.remove(&id);
+        // It stays among the hidden ones: Undo brings it back as it was.
         self.refresh_pages();
         r
     }
@@ -337,7 +337,6 @@ impl PdfDocument {
             }
         }
         self.commit();
-        self.hidden.remove(&a);
         self.refresh_pages();
         r
     }
@@ -444,6 +443,9 @@ mod tests {
         let mut d = layered();
         let ground = bars(&mut d, 0) - 2;
         // The hidden B goes to C, which shows.
+        d.merge_layers(1, 2).expect("merged");
+        assert!(d.undo());
+        assert_eq!((rows(&d)[1].2, bars(&mut d, 0) - ground), (false, 2));
         d.merge_layers(1, 2).expect("merged");
         let mut e = again(&mut d);
         assert_eq!(rows(&e).len(), 2);

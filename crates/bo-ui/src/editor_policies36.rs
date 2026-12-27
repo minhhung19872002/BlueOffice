@@ -497,15 +497,12 @@ impl EditorWindow {
         p.method = method;
         p.changed = now_secs();
         let l = &mut self.policies36.list;
-        self.policies36.sel = match at.filter(|i| *i < l.len()) {
-            Some(i) => {
-                l[i] = p;
-                i
-            }
-            None => {
-                l.push(p);
-                l.len() - 1
-            }
+        self.policies36.sel = if let Some(i) = at.filter(|i| *i < l.len()) {
+            l[i] = p;
+            i
+        } else {
+            l.push(p);
+            l.len() - 1
         };
         self.store36();
     }
@@ -610,9 +607,8 @@ impl EditorWindow {
             (Dlg36::Password, "ok") => self.plan_ok36(),
             (Dlg36::Scan, _) => self.scan36_button(id),
             (Dlg36::MergeLayer(_) | Dlg36::Layer(_), "ok") => self.layers36_ok(what),
-            (Dlg36::Types, "row") => {}
             (Dlg36::Types, "ask" | "always" | "never" | "add" | "remove") => {
-                self.types36_button(id)
+                self.types36_button(id);
             }
             (_, "cancel") => {
                 self.form8.pop();

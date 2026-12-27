@@ -5,6 +5,7 @@ import {
   CONTEXT_MENUS,
   ContextMenu,
   DOC_MENUS,
+  DOC_SUBMENUS,
   SHEET_MENUS,
   SLIDE_MENUS,
   isContextMenuKey,
@@ -42,8 +43,14 @@ describe('context menu specs (CORE-UI-003)', () => {
       'edit.copy',
       'edit.paste',
     ]);
-    expect(ids(resolveMenu(DOC_MENUS.table, all))).toContain('table.insertRowAbove');
-    expect(ids(resolveMenu(DOC_MENUS.table, all))).toContain('table.mergeCells');
+    expect(ids(resolveMenu(DOC_MENUS.table, all))).toContain('menu.tableInsert');
+    expect(ids(resolveMenu(DOC_MENUS.cells, all))).toContain('table.mergeCells');
+    expect(ids(resolveMenu(DOC_SUBMENUS['menu.tableInsert']!, all))).toContain(
+      'table.insertRowAbove',
+    );
+    // Every submenu a menu names exists.
+    for (const id of Object.values(DOC_MENUS).flat())
+      if (id.startsWith('menu.')) expect(DOC_SUBMENUS[id]?.length).toBeGreaterThan(1);
     expect(ids(resolveMenu(DOC_MENUS.picture, all))).toContain('picture.change');
     expect(ids(resolveMenu(DOC_MENUS.header, all))).toContain('hf.close');
     expect(ids(resolveMenu(DOC_MENUS.comment, all))).toEqual(

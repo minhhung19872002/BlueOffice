@@ -187,3 +187,67 @@ fn shown_row_height_leaves_the_borders_out() {
     assert!((drawn(&mut e) - before - 4.0).abs() < 0.1);
     assert_eq!(e.caret_row_height().unwrap(), thin);
 }
+
+/// §17.4.15 gridBefore / §17.4.14 gridAfter: a row that starts and ends inside the grid.
+#[test]
+fn a_row_may_leave_grid_columns_empty() {
+    let e = engine();
+    let xml_of = |e: &Engine| {
+        let p = bo_opc::Package::read(&e.save_docx().unwrap(), &bo_opc::Limits::default()).unwrap();
+        String::from_utf8(p.part("/word/document.xml").unwrap().data.clone()).unwrap()
+    };
+    let xml = xml_of(&e);
+    // The second row keeps its middle cell only.
+    let row = xml.match_indices("<w:tr>").nth(1).unwrap().0;
+    let cells: Vec<usize> = xml[row..]
+        .match_indices("<w:tc>")
+        .take(3)
+        .map(|(i, _)| row + i)
+        .collect();
+    let end = row + xml[row..].find("</w:tr>").unwrap();
+    let skips = "<w:trPr><w:gridBefore w:val=\"1\"/><w:gridAfter w:val=\"1\"/></w:trPr>";
+    let cut = format!(
+        "{}<w:tr>{skips}{}{}",
+        &xml[..row],
+        &xml[cells[1]..cells[2]],
+        &xml[end..]
+    );
+    let bytes = e.save_docx().unwrap();
+    let mut p = bo_opc::Package::read(&bytes, &bo_opc::Limits::default()).unwrap();
+    p.put_part("/word/document.xml", cut.into_bytes());
+    let mut e = Engine::with_bundled_fonts();
+    e.open(&p.write().unwrap(), "a.docx").unwrap();
+    let caret = |e: &mut Engine, para: usize| {
+        let at = json!({"anchor":{"p":para,"o":0},"focus":{"p":para,"o":0}});
+        cmd(e, &json!({"cmd":"setSelection","selection":at}));
+    };
+    caret(&mut e, 4);
+    let f = frame(&mut e);
+    assert_eq!(f["cells"].as_array().unwrap().len(), 7);
+    assert_eq!(
+        (&f["cells"][3]["from"], &f["cells"][3]["to"]),
+        (&json!(1), &json!(2))
+    );
+    assert!((cell(&f, 3)[0] - cell(&f, 1)[0]).abs() < 0.01);
+    assert!((cell(&f, 3)[2] - cell(&f, 1)[2]).abs() < 0.01);
+    // A column at the left of the table: the row leaves one more empty.
+    caret(&mut e, 1);
+    cmd(
+        &mut e,
+        &json!({"cmd":"tableEdit","edit":{"kind":"insertColumn","right":false}}),
+    );
+    assert!(xml_of(&e).contains("<w:gridBefore w:val=\"2\"/>"));
+    // Without it and the old first one it starts at the edge.
+    for _ in 0..2 {
+        caret(&mut e, 1);
+        cmd(
+            &mut e,
+            &json!({"cmd":"tableEdit","edit":{"kind":"deleteColumn"}}),
+        );
+    }
+    let xml = xml_of(&e);
+    assert!(!xml.contains("gridBefore") && xml.contains("<w:gridAfter w:val=\"1\"/>"));
+    let f = frame(&mut e);
+    assert_eq!(f["cells"].as_array().unwrap().len(), 5);
+    assert!((cell(&f, 2)[0] - cell(&f, 0)[0]).abs() < 0.01);
+}

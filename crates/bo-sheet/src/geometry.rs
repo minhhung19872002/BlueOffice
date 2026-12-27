@@ -8,7 +8,7 @@
 //! 96 dpi (1 px = 0.75 pt).
 
 use crate::cell_layout::{wrap_lines, wrap_ranges};
-use crate::fit::FitFont;
+use crate::fit::{FitFont, WordWidths};
 use bo_model::sheet::{CellRange, CellRef, CellValue, Stylesheet, Worksheet, MAX_COLS, MAX_ROWS};
 use bo_text::{FaceId, FontManager};
 use std::collections::hash_map::DefaultHasher;
@@ -186,27 +186,25 @@ pub fn follow_content(row: &mut bo_model::sheet::RowInfo) {
 /// How many lines wrapped texts have in the room of their column, kept while a workbook is open:
 /// a change of one cell must not break the lines of all the others again.
 #[derive(Debug, Default)]
-pub struct RowFits(HashMap<u64, usize>);
+pub struct RowFits {
+    lines: HashMap<u64, usize>,
+    words: WordWidths,
+}
 
 impl RowFits {
     /// Texts remembered; then it starts anew.
     const MAX: usize = 1 << 20;
 
-    fn lines(
-        &mut self,
-        fit: &FitFont,
-        room: f64,
-        text: &str,
-        count: impl FnOnce() -> usize,
-    ) -> usize {
+    fn lines(&mut self, fit: &FitFont, fonts: &mut FontManager, room: f64, text: &str) -> usize {
         let mut key = DefaultHasher::new();
         fit.hash_to(&mut key);
         room.to_bits().hash(&mut key);
         text.hash(&mut key);
-        if self.0.len() >= Self::MAX {
-            self.0.clear();
+        if self.lines.len() >= Self::MAX {
+            self.lines.clear();
         }
-        *self.0.entry(key.finish()).or_insert_with(count)
+        let words = &mut self.words;
+        *(self.lines.entry(key.finish())).or_insert_with(|| fit.lines(fonts, words, room, text))
     }
 }
 
@@ -1002,12 +1000,7 @@ impl SheetGeometry {
                         crate::across::wrap_width(ws, styles, &g.merges, at, &|c| g.col_width(c));
                     if let Some((fit, row)) = fit {
                         let room = fit.line_room(width - indent);
-                        let screen = g.screen.unwrap_or(ppp);
-                        let lines = fits.lines(fit, room, &text, || {
-                            let mut extent =
-                                |r: std::ops::Range<usize>| fit.extent(fonts, &text[r]) / screen;
-                            wrap_ranges(&text, room, &mut extent).len()
-                        });
+                        let lines = fits.lines(fit, fonts, room, &text);
                         *row / ppp * lines as f64
                     } else {
                         let avail = (width - 2.0 * pad - indent).max(1.0);

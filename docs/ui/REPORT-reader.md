@@ -1389,6 +1389,7 @@ Còn khác: Form › Export của tệp có chữ ký mà không có trường x
 Xem trong ứng dụng (bản dev), cạnh bản đối chiếu; ảnh `pdf35-reader-*.png`.
 
 - Tệp cấm một số quyền: lệnh mờ theo quyền bị cấm, tên có "(SECURED)" ở tiêu đề và thẻ, như bản đối chiếu.
+- Mở tệp RC4 hoặc AES-128 bằng mật khẩu quyền hạn: trước đây các trang trắng (khoá tính sai từ mật khẩu đó), nay đọc được.
 - Tên tệp ở thanh tiêu đề màu đen khi cửa sổ đang dùng, xám khi không; nút thu gọn ribbon màu xám.
 - Bấm dấu Cross Reference trong tệp thì tới dấu kế tiếp như bản đối chiếu.
 

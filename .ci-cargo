@@ -1,0 +1,3 @@
+linux: build --release -p bo-wasm --target wasm32-unknown-unknown
+apps: wdslide
+linux: test -p bo-cli

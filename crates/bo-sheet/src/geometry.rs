@@ -336,8 +336,9 @@ pub struct SheetGeometry {
     /// ([`crate::fit`]), `None` for paper.
     pub screen: Option<f64>,
     merges: Vec<CellRange>,
-    /// The columns of the screen where `cols` are those of a page ([`SheetGeometry::for_print`]).
-    screen: Option<Axis>,
+    /// Columns and rows of the screen where `cols` and `rows` are those of a page
+    /// ([`SheetGeometry::for_print`]).
+    unprinted: Option<(Axis, Axis)>,
 }
 
 impl SheetGeometry {
@@ -398,7 +399,7 @@ impl SheetGeometry {
             metrics,
             screen: Some(crate::fit::PLAIN),
             merges: ws.merges.clone(),
-            screen: None,
+            unprinted: None,
         }
     }
 
@@ -586,7 +587,8 @@ impl SheetGeometry {
             })
             .collect();
         let screen = std::mem::replace(&mut self.cols, Axis::new(default, MAX_COLS, cols));
-        self.screen.get_or_insert(screen);
+        let rows = &self.rows;
+        self.unprinted.get_or_insert_with(|| (screen, rows.clone()));
         self
     }
 
@@ -758,7 +760,10 @@ impl SheetGeometry {
     /// columns, which are 50.4 pt there instead of 48).
     #[must_use]
     pub fn stretch(&self, col: u32) -> f64 {
-        let screen = self.screen.as_ref().map_or(0.0, |s| s.size(col));
+        let screen = self
+            .unprinted
+            .as_ref()
+            .map_or(0.0, |(cols, _)| cols.size(col));
         if screen > 0.0 {
             self.col_width(col) / screen
         } else {

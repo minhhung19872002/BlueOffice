@@ -1262,7 +1262,7 @@ function EditorInner({
     if (!s.doc) return;
     await controller.current?.idle();
     if (!store.getState().edit?.modified) return;
-    await slots.write(s.doc.name, await platform.engine.saveDocx());
+    await slots.write(s.doc.name, await slots.take(() => platform.engine.saveDocx()));
   }, [platform, store, slots]);
 
   // Asks about unsaved changes before another document takes the place of this one.
@@ -2002,12 +2002,13 @@ function EditorInner({
       if (!slots.steady) return;
       const slot = slots.current;
       const { name } = s.doc;
-      void platform.engine
-        .saveDocx()
-        .then(async (bytes) => {
+      void slots
+        .take(() => platform.engine.saveDocx())
+        .then(async (copy) => {
           // Another document was opened, or this one saved, in the meantime.
-          if (!slots.steady || slots.current !== slot || !store.getState().edit?.modified) return;
-          await slots.write(name, bytes);
+          if (!slots.steady || slots.current !== slot || !store.getState().edit?.modified)
+            return slots.forget(copy);
+          await slots.write(name, copy);
           store.setState({
             status: {
               kind: 'info',

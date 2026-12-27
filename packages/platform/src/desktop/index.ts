@@ -24,6 +24,7 @@ import type {
   MessageBus,
   NativePageRaster,
   OfflineCache,
+  TakenCopy,
   OpenedFile,
   PageDisplayList,
   PeerRects,
@@ -369,6 +370,13 @@ export class DesktopDiskCache implements OfflineCache {
   }
   async delete(key: string): Promise<void> {
     await this.call('cache_delete', { key });
+  }
+  async take(kind: 'docx' | 'xlsx' | 'pptx'): Promise<TakenCopy> {
+    const id = await this.call<number>('copy_take', { kind });
+    return {
+      store: (key) => this.call<void>('copy_store', { id, key }),
+      forget: () => this.call<void>('copy_forget', { id }),
+    };
   }
 }
 

@@ -495,13 +495,14 @@ async function cost() {
   try {
     await start(file);
     await put('K0001');
-    await sleep(1000);
+    // The first change waits for the formula engine of a big workbook: not a part of the copy.
+    await sleep(8000);
     const before = peak();
-    const [read, write, waits, edit, bytes] = await exec(
+    const [copy, waits, edit] = await exec(
       `const { invoke } = window.__TAURI_INTERNALS__;
       return (async (app) => {
         const sheet = app === 'sheet';
-        const read = [], write = [], waits = [], edit = [];
+        const read = [], waits = [], edit = [];
         const timed = async (f) => {
           const at = performance.now();
           await f();
@@ -513,32 +514,36 @@ async function cost() {
           if (app === 'doc') return invoke('engine_command', { json: JSON.stringify({ cmd: 'insertText', text: 'x' }) });
           return invoke('engine_slide_command', { json: JSON.stringify({ cmd: 'duplicateSlide', index: 0 }) });
         };
-        let b;
         for (let i = 0; i < 5; i++) {
           let going = true;
           const bytes = timed(async () => {
-            b = await (sheet
-              ? invoke('sheet_binary', { method: 'save', args: ['xlsx', 0] })
-              : invoke(app === 'doc' ? 'engine_save_docx' : 'engine_save_pptx'));
+            // As the app does it: taken, then stored by the shell.
+            const id = await invoke('copy_take', {
+              kind: { sheet: 'xlsx', doc: 'docx', slide: 'pptx' }[app],
+            });
+            await invoke('copy_store', { id, key: 'kill.cost' });
             going = false;
           });
           let most = 0;
+          // When the longest wait began, from the start of the copy.
+          let when = 0;
+          const begun = performance.now();
           // The first two copies without a change, the others with one.
           if (i > 1) edit.push(await timed(() => change(i)));
           while (going) {
-            most = Math.max(most, await timed(ask));
+            const at = Math.round(performance.now() - begun);
+            const wait = await timed(ask);
+            if (wait > most) [most, when] = [wait, at];
             await new Promise((done) => setTimeout(done, 10));
           }
-          waits.push(most);
+          waits.push(most + ' at ' + when);
           read.push(await bytes);
-          write.push(await timed(() =>
-            invoke('cache_put', new Uint8Array(b), { headers: { 'x-cache-key': 'kill.cost' } })));
         }
-        return [read, write, waits, edit, b.byteLength];
+        return [read, waits, edit];
       })(arguments[0]);`,
       opt.app,
     );
-    const line = { app: opt.app, file: basename(opt.file), bytes, read, write, waits, edit };
+    const line = { app: opt.app, file: basename(opt.file), copy, waits, edit };
     // The engine is in the process of the app, not in those of the web view.
     line.peakMb = [before, peak()];
     console.log(JSON.stringify(line));

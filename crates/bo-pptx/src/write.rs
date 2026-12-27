@@ -310,6 +310,12 @@ pub fn write_pptx(pres: &Presentation) -> Result<Vec<u8>> {
 
     // Part names.
     let pres_name = names.claim(&pres.info.part_name, "/ppt/presentation.xml");
+    // A deck has one notes master (§19.2.1.27 notesMasterIdLst); a notes slide of another one,
+    // as two people adding the first notes at once leave it, has the deck refused.
+    let notes_master = (pres.info.rels.iter())
+        .find(|r| !r.external && rel_is(&r.rel_type, "notesMaster"))
+        .map(|r| bo_opc::resolve_target(&pres_name, &r.target))
+        .filter(|m| pres.part_data(m).is_some());
     let theme_names: Vec<String> = pres
         .themes
         .iter()
@@ -496,6 +502,15 @@ pub fn write_pptx(pres: &Presentation) -> Result<Vec<u8>> {
                 set_rel(&mut rels, "notesSlide", relative(name, nn));
                 let mut nrels = n.info.rels.clone();
                 set_rel(&mut nrels, "slide", relative(nn, name));
+                if let Some(m) = &notes_master {
+                    let same = |r: &Rel| {
+                        rel_is(&r.rel_type, "notesMaster")
+                            && bo_opc::resolve_target(nn, &r.target).eq_ignore_ascii_case(m)
+                    };
+                    if !nrels.iter().any(same) {
+                        set_rel(&mut nrels, "notesMaster", relative(nn, m));
+                    }
+                }
                 let mut k = Kids::new(NOTES);
                 k.push(write_csld(&n.data));
                 k.push_opt(n.clr_map_ovr.as_ref().map(write_clr_map_ovr));

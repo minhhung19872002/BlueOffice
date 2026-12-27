@@ -258,3 +258,37 @@ fn shapes_with_the_id_of_another_get_their_own() {
     let unique: std::collections::HashSet<u32> = ids.iter().map(|x| x.0).collect();
     assert_eq!(unique.len(), ids.len());
 }
+
+/// Every notes slide uses the one notes master of the deck (§19.2.1.27 notesMasterIdLst).
+#[test]
+fn notes_slides_use_the_notes_master_of_the_deck() {
+    let (_, bytes) = corpus()
+        .into_iter()
+        .find(|(n, _)| n == "slide-notes-basic.pptx")
+        .unwrap();
+    let mut deck = read_pptx(&bytes).unwrap();
+    let mut other = deck
+        .parts
+        .iter()
+        .find(|p| p.name == "/ppt/notesMasters/notesMaster1.xml")
+        .unwrap()
+        .clone();
+    other.name = "/ppt/notesMasters/notesMaster2.xml".into();
+    deck.parts.push(other);
+    let masters = |d: &bo_model::slide::Presentation| -> Vec<String> {
+        (d.slides.iter().filter_map(|s| s.notes.as_ref()))
+            .flat_map(|n| &n.info.rels)
+            .filter(|r| r.rel_type.ends_with("/notesMaster"))
+            .map(|r| r.target.clone())
+            .collect()
+    };
+    let before = masters(&deck);
+    assert!(before.len() > 1);
+    let notes = deck.slides.iter_mut().find_map(|s| s.notes.as_mut());
+    for r in &mut notes.unwrap().info.rels {
+        r.target = r.target.replace("notesMaster1", "notesMaster2");
+    }
+    assert_ne!(masters(&deck), before);
+    let saved = read_pptx(&write_pptx(&deck).unwrap()).unwrap();
+    assert_eq!(masters(&saved), before);
+}

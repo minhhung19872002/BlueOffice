@@ -229,6 +229,8 @@ export interface EditorState {
   navPane: 'headings' | 'pages' | 'results' | null;
   /** Open task panes besides navigation (CORE-UI-006), in opening order. */
   taskPanes: DocTaskPane[];
+  /** The Comments pane takes the keyboard for a new comment. */
+  writeComment: boolean;
   /** Formatting marks (¶ · →) shown. */
   showMarks: boolean;
   /** View › Gridlines (display only). */
@@ -297,6 +299,7 @@ export const initialState = (language: Language, theme: ThemeSetting): EditorSta
   focusedReader: null,
   navPane: null,
   taskPanes: [],
+  writeComment: false,
   showMarks: false,
   gridlines: false,
   drawGrid: savedGrid(),

@@ -253,7 +253,7 @@ function Places({
           )}
         </div>
       ))}
-      <div onMouseEnter={() => setOpen(null)}>
+      <div className={own.stacked} onMouseEnter={() => setOpen(null)}>
         <MenuActions actions={actions} close={close} />
       </div>
     </div>

@@ -424,7 +424,7 @@ export class DocumentView {
         const x = this.content.offsetLeft + slot.el.offsetLeft + caret.x * k;
         const y = this.content.offsetTop + slot.el.offsetTop + caret.y * k;
         this.ime.moveTo(x, y, caret.h * k);
-        if (scrollIntoView) {
+        if (scrollIntoView && !this.objectInView()) {
           const h = caret.h * k;
           const st = this.scroller.scrollTop;
           const vh = this.scroller.clientHeight;
@@ -665,6 +665,17 @@ export class DocumentView {
       }
       slot.overlay.appendChild(d);
     });
+  }
+
+  /** A selected object stands in view: the caret of its anchor may be far from it, and the view
+   * does not leave the object for that. */
+  private objectInView(): boolean {
+    const f = this.handles?.sizes ? this.handles.frame : null;
+    const slot = f && this.slots[f.page];
+    if (!f || !slot) return false;
+    const k = this.pxPerPoint;
+    const y = this.content.offsetTop + slot.el.offsetTop + f.y * k - this.scroller.scrollTop;
+    return y + f.h * k > 0 && y < this.scroller.clientHeight;
   }
 
   private handles: {

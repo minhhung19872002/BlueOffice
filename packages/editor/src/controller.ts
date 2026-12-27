@@ -1345,7 +1345,7 @@ export class DocController {
     if (all.document && !internal) {
       const document = toBase64(all.document);
       const r = await this.query({ cmd: 'clipForms', document, html }).catch(() => null);
-      if (r?.clip?.internal) return this.paste(text, html, r.clip.internal);
+      if (r?.clip?.internal) return this.recordOf(text, html, r.clip.internal);
     }
     // The page of a word processor only names its pictures; the RTF of the same copy has them.
     if (rtf && !internal && (!html || /<img\b[^>]*\bfile:/i.test(html))) {

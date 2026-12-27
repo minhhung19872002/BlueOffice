@@ -58,16 +58,35 @@ describe('cells on the system clipboard', () => {
       own: [{ mime: CLIP_MIME.sheet, data: 'x' }],
       html: '<TABLE><tr><td>1</table>',
     });
-    expect(await takeCells(host, both)).toBe(true);
+    expect(await takeCells(host, both)).toEqual({ cut: null, stay: false });
     expect(seen).toEqual([
       { cmd: 'takeClip', data: 'x' },
       { cmd: 'takeClip', html: '<TABLE><tr><td>1</table>' },
     ]);
-    expect(await takeCells(host, clipboardOf({ html: '<p>table</p>' }))).toBe(false);
-    expect(await takeCells(host, clipboardOf())).toBe(false);
+    expect(await takeCells(host, clipboardOf({ html: '<p>table</p>' }))).toBeNull();
+    expect(await takeCells(host, clipboardOf())).toBeNull();
     expect(seen).toHaveLength(2);
     const book = clipboardOf({ xml: new TextEncoder().encode('<Workbook/>'), html: '<table>' });
-    expect(await takeCells(host, book)).toBe(true);
+    expect(await takeCells(host, book)).toEqual({ cut: null, stay: false });
     expect(seen[2]).toEqual({ cmd: 'takeClip', xml: '<Workbook/>' });
+  });
+
+  it('takes cut cells as moved only when their window lets them go', async () => {
+    const seen: object[] = [];
+    const host = hostOf((c) => {
+      seen.push(c);
+      return { taken: true, cut: 'copy' in c ? null : 'n1' };
+    });
+    const cells = clipboardOf({ own: [{ mime: CLIP_MIME.sheet, data: 'x' }] });
+    expect(await takeCells(host, cells, async (n) => n === 'n1')).toEqual({
+      cut: 'n1',
+      stay: false,
+    });
+    expect(await takeCells(host, cells, async () => false)).toEqual({ cut: null, stay: true });
+    expect(seen).toEqual([
+      { cmd: 'takeClip', data: 'x' },
+      { cmd: 'takeClip', data: 'x' },
+      { cmd: 'takeClip', data: 'x', copy: true },
+    ]);
   });
 });

@@ -882,6 +882,10 @@ fn resolve_table(t: &Table, f: Filter<'_>, accept: bool) -> Option<Table> {
         }
     }
     for (row, sp) in t2.rows.iter_mut().zip(&spans) {
+        let lost = (0..row.props.before.cols as usize)
+            .filter(|g| removed.get(*g).copied().unwrap_or(false))
+            .count();
+        row.props.before.cols -= lost as u32;
         let mut cells = Vec::with_capacity(row.cells.len());
         for (mut c, &(s, _)) in std::mem::take(&mut row.cells).into_iter().zip(sp) {
             if gone(&c) {

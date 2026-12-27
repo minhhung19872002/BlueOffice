@@ -103,6 +103,7 @@ mod view_cmd;
 mod wb_slot;
 
 pub use bo_formula::set_stop_check;
+pub use bo_formula::trace;
 pub use cmd::{Clip, PasteMode, SheetCommand};
 
 /// Hard limits of the grid (ECMA-376 Part 1, §18.3.1.73 `row/@r` ≤ 1 048 576; 16 384 columns).

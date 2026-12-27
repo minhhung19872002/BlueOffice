@@ -59,6 +59,7 @@ test('a named LAMBDA is a function of the workbook', async ({ page }) => {
   await page.getByTestId('name-edit-name').fill('Area');
   await page.getByTestId('name-edit-ref').fill('=LAMBDA(width,height,width*height)');
   await page.getByTestId('name-edit-ok').click();
+  await expect(page.getByTestId('name-edit-name')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.keyboard.press('Shift+F3');

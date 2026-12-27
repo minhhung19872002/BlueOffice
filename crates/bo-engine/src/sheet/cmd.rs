@@ -1608,9 +1608,13 @@ pub enum SheetCommand {
     /// `col`): `{ sheet, ranges }`, else `{ not }`: `known` (a name to give), `valid`,
     /// `hidden` (its sheet) or `cells` (a name of something else).
     GoTo {
+        /// The active sheet.
         sheet: usize,
+        /// What was typed.
         text: String,
+        /// Row of the active cell.
         row: u32,
+        /// Column of the active cell.
         col: u32,
     },
     /// The fonts the lists offer (read only).
@@ -7669,7 +7673,8 @@ mod tests {
         e.set_input(0, 5, 0, "45351,5").unwrap();
         assert_eq!(e.cell(0, 5, 0).unwrap().input, "29/02/2024  12:00:00");
         e.set_input(0, 5, 0, "0,25").unwrap();
-        assert_eq!(e.cell(0, 5, 0).unwrap().input, "06:00:00");
+        // A date format names the day of a part of a day too.
+        assert_eq!(e.cell(0, 5, 0).unwrap().input, "00/01/1900  06:00:00");
     }
 
     #[test]

@@ -65,6 +65,16 @@ export function useObjectPick(o: {
   });
   const stop = useRef<(() => void) | null>(null);
   useEffect(() => () => stop.current?.(), []);
+  // What is under the pointer is asked first: a quick click is over before the box starts.
+  const lastUp = useRef<MouseEvent | null>(null);
+  useEffect(() => {
+    if (!on) return undefined;
+    const seen = (m: MouseEvent) => {
+      lastUp.current = m;
+    };
+    window.addEventListener('mouseup', seen, true);
+    return () => window.removeEventListener('mouseup', seen, true);
+  }, [on]);
   const start = useCallback(
     (e: ReactMouseEvent, canvas: HTMLElement, more: readonly ObjectId[]) => {
       stop.current?.();
@@ -99,6 +109,11 @@ export function useObjectPick(o: {
           })
           .catch(() => {});
       };
+      const over = lastUp.current;
+      if (over && over.timeStamp >= e.timeStamp) {
+        up(over);
+        return;
+      }
       stop.current = end;
       window.addEventListener('mousemove', move);
       window.addEventListener('mouseup', up);

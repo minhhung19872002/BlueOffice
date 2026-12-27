@@ -231,6 +231,7 @@ impl Engine {
             .note
             .as_ref()
             .is_some_and(|o| o.sub.take_pasted_other());
+        r.left_out = (self.note.as_ref()).and_then(|o| crate::edit::left_out(&o.sub));
         Ok(Some(r))
     }
 

@@ -192,6 +192,12 @@ fn a_copied_chart_and_diagram_have_parts_of_their_own() {
         let saved = e.save_docx().unwrap();
         assert_eq!(count(&saved), 2 * before, "{name}");
         assert_eq!(faults(&saved), Vec::<String>::new(), "{name}");
+        cmd(&mut e, &json!({"cmd":"undo"}));
+        assert_eq!(count(&e.save_docx().unwrap()), before, "{name}: undo");
+        cmd(&mut e, &json!({"cmd":"redo"}));
+        let again = e.save_docx().unwrap();
+        assert_eq!(count(&again), 2 * before, "{name}: redo");
+        assert_eq!(faults(&again), Vec::<String>::new(), "{name}: redo");
         // And again in what was saved: names only the file has are not taken twice.
         let mut e = opened(&saved);
         cmd(
@@ -250,7 +256,11 @@ fn a_payload_of_nonsense_makes_no_broken_file() {
                 p["parcel"]["parts"][&n] = bad;
             }
             let mut to = blank();
-            paste(&mut to, &json!({"internal": p.to_string()}), None);
+            let c = json!({"cmd":"paste","internal":p.to_string()});
+            let r = cmd(&mut to, &c);
+            if n.contains("/charts/chart") && n.ends_with(".xml") {
+                assert!(r["leftOut"].as_u64() > Some(0), "{n}: nobody is told");
+            }
             let saved = to.save_docx().unwrap();
             assert_eq!(faults(&saved), Vec::<String>::new(), "{n}");
         }

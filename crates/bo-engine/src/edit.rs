@@ -1587,6 +1587,11 @@ pub struct ClipOut {
     pub rtf: Option<String>,
 }
 
+/// See [`EditResult::left_out`].
+pub(crate) fn left_out(s: &bo_edit::Session) -> Option<usize> {
+    Some(s.take_left_out()).filter(|n| *n > 0)
+}
+
 impl From<bo_edit::Clip> for ClipOut {
     fn from(c: bo_edit::Clip) -> Self {
         Self {
@@ -1638,6 +1643,9 @@ pub struct EditResult {
     /// `paste` brought content copied in another document.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub pasted_other: bool,
+    /// Objects `paste` left out, because what they show did not come along.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub left_out: Option<usize>,
     /// Error message of a command that could not be applied (state is unchanged).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
@@ -3608,6 +3616,7 @@ impl crate::Engine {
             highlights: None,
             clip: extra.2,
             pasted_other: (self.session.as_ref()).is_some_and(bo_edit::Session::take_pasted_other),
+            left_out: self.session.as_ref().and_then(left_out),
             error,
             review: None,
             targets: None,

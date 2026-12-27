@@ -2027,6 +2027,8 @@ export interface EditResult {
   clip?: ClipPayload;
   /** `paste` brought content copied in another document. */
   pastedOther?: boolean;
+  /** Objects `paste` left out, because what they show did not come along. */
+  leftOut?: number;
   error?: string;
   /** `exportFile`: the file, base64. */
   file?: string;

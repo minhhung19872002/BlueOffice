@@ -1171,7 +1171,7 @@ impl Reader {
             "fs" => {
                 c.size = Some(HalfPoints(
                     n.map_or(24, |n| n.clamp(2, 3276).unsigned_abs()),
-                ))
+                ));
             }
             "cf" => c.color = color,
             "highlight" => c.highlight = color,

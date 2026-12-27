@@ -438,6 +438,7 @@ impl Engine {
         r.corrected = corrected;
         r.clip = clip;
         r.pasted_other = self.hf.as_ref().is_some_and(|o| o.sub.take_pasted_other());
+        r.left_out = (self.hf.as_ref()).and_then(|o| crate::edit::left_out(&o.sub));
         Ok(Some(r))
     }
 

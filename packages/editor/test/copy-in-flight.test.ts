@@ -127,12 +127,13 @@ describe('a copy of another window', () => {
   const HTML = '<div data-bo-clip="abc123"><p>a</p></div>';
 
   /** A controller whose clipboard holds `own` content of another window beside the HTML. */
-  function other(over: Partial<ClipboardAccess>) {
+  function other(over: Partial<ClipboardAccess>, answer: Partial<EditResult> = {}) {
     const commands: EditCommand[] = [];
+    const errors: unknown[] = [];
     const engine = {
       command: async (cmd: EditCommand) => {
         commands.push(cmd);
-        return result({ pastedOther: cmd.cmd === 'paste' });
+        return result({ pastedOther: cmd.cmd === 'paste', ...answer });
       },
     } as unknown as EngineHost;
     const c = new DocController(
@@ -140,10 +141,10 @@ describe('a copy of another window', () => {
       { refresh: () => {}, setSelection: () => {} },
       { readText: async () => '', writeText: async () => {}, writeHtml: async () => {}, ...over },
       () => {},
-      () => {},
+      (e) => errors.push(e),
     );
     c.history = new ClipboardHistory(memoryStorage());
-    return { c, commands };
+    return { c, commands, errors };
   }
   const own = [{ mime: CLIP_MIME.doc, data: '{"blocks":[]}' }];
 
@@ -154,6 +155,15 @@ describe('a copy of another window', () => {
     expect(c.lastPaste).toMatchObject({ source: 'other', mode: 'styles' });
     await c.switchPaste('keep');
     expect(commands.at(-1)).toMatchObject({ internal: '{"blocks":[]}', mode: 'keep' });
+  });
+
+  it('tells when an object could not come along', async () => {
+    const { c, errors } = other(
+      { read: async () => ({ text: 'a', html: HTML, own }) },
+      { leftOut: 1 },
+    );
+    await c.pasteEvent('a', HTML);
+    expect(errors).toEqual([new Error('pasteIncomplete')]);
   });
 
   it('is pasted from its HTML when the clipboard may not be read', async () => {

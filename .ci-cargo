@@ -1,0 +1,2 @@
+linux: test -p bo-sheet -p bo-engine -p bo-xlsx --no-fail-fast
+linux: clippy --keep-going -p bo-engine -p bo-sheet -p bo-xlsx --all-targets -- -D warnings

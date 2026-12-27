@@ -2995,19 +2995,7 @@ impl Writer<'_> {
                     bo_model::chart_part::CT_CHART
                 },
             );
-            let book = bo_model::chart_part::workbook_of(name);
-            if self.doc.media.contains_key(&book) {
-                let file = book.rsplit('/').next().unwrap_or_default();
-                self.pkg.set_relationships(
-                    name,
-                    &[Relationship {
-                        id: bo_model::chart_part::WORKBOOK_REL_ID.into(),
-                        rel_type: bo_model::ole::REL_PACKAGE.into(),
-                        target: format!("../embeddings/{file}"),
-                        mode: TargetMode::Internal,
-                    }],
-                );
-            }
+            chart_rels(&self.doc.media, &mut self.pkg, &mut ct, name, 0);
         }
         // Ink parts of the ink frames written anew ([MS-ODRAWXML] §2.1.4); others are left out,
         // and so are the content types of the parts just dropped.
@@ -3051,6 +3039,7 @@ impl Writer<'_> {
             // Relationships parts kept as media belong to diagram parts and are written with them.
             // A shape group's tree is written as a `wpg:wgp`, not as a part.
             if name.contains("/_rels/")
+                || (is_chart_child(name) && self.pkg.part(name).is_none())
                 || bo_model::diagram::is_group_name(name)
                 || self.diagram_parts.contains_key(name)
                 || self.chart_media.contains(name)
@@ -3088,6 +3077,7 @@ impl Writer<'_> {
                 // Embedded objects (§15.2.11 package, §15.2.15 oleObject).
                 "xlsx" => bo_model::ole::CT_XLSX,
                 "bin" => bo_model::ole::CT_OLE_BIN,
+                e if embedded_type(e).is_some() => embedded_type(e).unwrap_or_default(),
                 _ => "application/octet-stream",
             };
             if ct.get(name).is_none() && !ext.is_empty() {
@@ -3238,6 +3228,87 @@ fn style_child_slot(xml: &str) -> u8 {
         "aliases" => 0,
         "trPr" | "tcPr" | "tblStylePr" => 2,
         _ => 1,
+    }
+}
+
+/// Content types of embedded files (Part 1, §15.2.11: any package) other than workbooks.
+fn embedded_type(ext: &str) -> Option<&'static str> {
+    Some(match ext {
+        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "sldx" => "application/vnd.openxmlformats-officedocument.presentationml.slide",
+        "xlsm" => "application/vnd.ms-excel.sheet.macroEnabled.12",
+        "xlsb" => "application/vnd.ms-excel.sheet.binary.macroEnabled.12",
+        "docm" => "application/vnd.ms-word.document.macroEnabled.12",
+        "pptm" => "application/vnd.ms-powerpoint.presentation.macroEnabled.12",
+        "sldm" => "application/vnd.ms-powerpoint.slide.macroEnabled.12",
+        "doc" => "application/msword",
+        "xls" => "application/vnd.ms-excel",
+        "ppt" => "application/vnd.ms-powerpoint",
+        "webp" => "image/webp",
+        _ => return None,
+    })
+}
+
+/// A part only a chart uses: its drawing or the theme it overrides (a copied chart brings them).
+fn is_chart_child(name: &str) -> bool {
+    name.ends_with(".xml")
+        && (name.starts_with("/word/drawings/") || name.starts_with("/word/theme/"))
+}
+
+/// The relationships of part `name` of a chart BlueOffice writes, with the parts they lead to:
+/// those kept with it (a copied chart brings its style, colours and drawing), else the workbook
+/// (§21.2.2.63 externalData, §15.2.11 package).
+fn chart_rels(
+    media: &std::collections::BTreeMap<String, std::sync::Arc<Vec<u8>>>,
+    pkg: &mut Package,
+    ct: &mut bo_opc::ContentTypes,
+    name: &str,
+    depth: usize,
+) {
+    use bo_model::chart_part::{is_chart_name, workbook_of, WORKBOOK_REL_ID};
+    let kept = bo_opc::rels_part_name(name);
+    let mut rels = (media.get(&kept))
+        .and_then(|b| bo_opc::parse_relationships(b, &kept).ok())
+        .unwrap_or_default();
+    let book = workbook_of(name);
+    if depth == 0 && is_chart_name(name) && media.contains_key(&book) {
+        rels.retain(|r| r.id != WORKBOOK_REL_ID);
+        let file = book.rsplit('/').next().unwrap_or_default();
+        rels.insert(
+            0,
+            Relationship {
+                id: WORKBOOK_REL_ID.into(),
+                rel_type: bo_model::ole::REL_PACKAGE.into(),
+                target: format!("../embeddings/{file}"),
+                mode: TargetMode::Internal,
+            },
+        );
+    }
+    if rels.is_empty() {
+        return;
+    }
+    pkg.set_relationships(name, &rels);
+    for r in &rels {
+        let kind = r.rel_type.rsplit('/').next().unwrap_or_default();
+        let content = match kind {
+            "chartStyle" => "application/vnd.ms-office.chartstyle+xml",
+            "chartColorStyle" => "application/vnd.ms-office.chartcolorstyle+xml",
+            "chartUserShapes" => {
+                "application/vnd.openxmlformats-officedocument.drawingml.chartshapes+xml"
+            }
+            "themeOverride" => "application/vnd.openxmlformats-officedocument.themeOverride+xml",
+            _ => continue,
+        };
+        let child = bo_opc::resolve_target(name, &r.target);
+        let Some(data) = media.get(&child).filter(|_| depth < 4) else {
+            continue;
+        };
+        if pkg.part(&child).is_none() {
+            pkg.put_part(&child, data.as_ref().clone());
+            ct.set_override(&child, content);
+            chart_rels(media, pkg, ct, &child, depth + 1);
+        }
     }
 }
 

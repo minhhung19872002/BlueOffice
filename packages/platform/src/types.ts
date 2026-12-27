@@ -764,8 +764,8 @@ export interface DocStyleEntry {
   };
 }
 
-/** Paste modes of BlueDoc: `link` pastes a URL / e-mail address as a hyperlink. */
-export type DocPasteMode = 'keep' | 'merge' | 'text' | 'link';
+/** Paste modes of BlueDoc: `styles` takes this document's definition of styles both have, `link` pastes a URL / e-mail address as a hyperlink. */
+export type DocPasteMode = 'keep' | 'styles' | 'merge' | 'text' | 'link';
 
 export interface FindOptions {
   matchCase?: boolean;
@@ -2020,6 +2020,8 @@ export interface EditResult {
   highlights?: SelRect[];
   count?: number;
   clip?: ClipPayload;
+  /** `paste` brought content copied in another document. */
+  pastedOther?: boolean;
   error?: string;
   /** `exportFile`: the file, base64. */
   file?: string;

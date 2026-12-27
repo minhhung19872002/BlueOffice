@@ -7,7 +7,11 @@ license.workspace = true
 publish = false
 
 [dependencies]
+base64 = "0.22"
+bo-math.workspace = true
 bo-model.workspace = true
+bo-opc.workspace = true
+bo-drawingml = { path = "../bo-drawingml" }
 bo-encoding = { path = "../bo-encoding" }
 serde.workspace = true
 serde_json.workspace = true
@@ -18,7 +22,6 @@ unicode-normalization.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
-bo-drawingml = { path = "../bo-drawingml" }
 
 [lints]
 workspace = true

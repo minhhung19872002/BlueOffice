@@ -17,14 +17,23 @@ pub fn clipboard_link(text: &str) -> Option<String> {
     link_target(t)
 }
 
-/// Blocks of an internal clip (a block list, or blocks with the notes they reference).
-pub(crate) fn clip_blocks(json: &str) -> Result<Vec<Block>> {
-    match serde_json::from_str::<Vec<Block>>(json) {
-        Ok(b) => Ok(b),
-        Err(_) => serde_json::from_str::<crate::ClipBlocks>(json)
-            .map(|c| c.blocks)
-            .map_err(|e| EditError::Clipboard(e.to_string())),
+/// An internal clip: blocks with what they need, or only a list of blocks.
+pub(crate) fn parse_clip(json: &str) -> Result<crate::ClipBlocks> {
+    if json.trim_start().starts_with('[') {
+        let blocks = serde_json::from_str(json);
+        return blocks
+            .map(|blocks| crate::ClipBlocks {
+                blocks,
+                ..crate::ClipBlocks::default()
+            })
+            .map_err(|e| EditError::Clipboard(e.to_string()));
     }
+    serde_json::from_str(json).map_err(|e| EditError::Clipboard(e.to_string()))
+}
+
+/// Blocks of an internal clip.
+pub(crate) fn clip_blocks(json: &str) -> Result<Vec<Block>> {
+    parse_clip(json).map(|c| c.blocks)
 }
 
 impl Session {

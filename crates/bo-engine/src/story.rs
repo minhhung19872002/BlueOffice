@@ -111,6 +111,12 @@ fn story_top(main: &Document, si: usize, header: bool) -> Twips {
     }
 }
 
+/// The document takes over the parts, styles and lists a paste added in story session `sub`.
+pub(crate) fn take_story(s: &mut Session, sub: &Session) -> Result<()> {
+    s.take_story(sub.doc())
+        .map_err(|e| EngineError::BadCommand(e.to_string()))
+}
+
 /// Blocks of the story document.
 fn story_blocks(s: &Session) -> Vec<Block> {
     s.doc()
@@ -174,6 +180,7 @@ impl Engine {
         let top = story_top(doc, si, header);
         let mut sub = Session::new(story_doc(doc, si, blocks, top));
         sub.set_author(s.author());
+        sub.set_story_of(s);
         sync_tracking(&mut sub, s);
         let mut hf = HfEdit {
             section: si,
@@ -272,13 +279,14 @@ impl Engine {
             Block::Paragraph(p) => p.runs.is_empty(),
             _ => false,
         });
-        if hf.original.as_ref() != Some(&blocks)
+        let changed = hf.original.as_ref() != Some(&blocks)
             && !unchanged_default
-            && !(hf.original.is_none() && empty)
-        {
+            && !(hf.original.is_none() && empty);
+        if changed {
             s.set_header_footer(hf.target, hf.header, hf.variant, blocks)
                 .map_err(|e| EngineError::BadCommand(e.to_string()))?;
         }
+        s.end_story(changed);
         self.relayout()?;
         Ok(true)
     }
@@ -419,6 +427,7 @@ impl Engine {
         if hf.sub.version() != hf.version {
             let blocks = story_blocks(&hf.sub);
             if let Some(s) = self.session.as_mut() {
+                take_story(s, &hf.sub)?;
                 s.preview_header_footer(hf.target, hf.header, hf.variant, Some(blocks));
             }
             dirty = self.relayout()?;
@@ -428,6 +437,7 @@ impl Engine {
         let mut r = self.story_result(dirty, error)?;
         r.corrected = corrected;
         r.clip = clip;
+        r.pasted_other = self.hf.as_ref().is_some_and(|o| o.sub.take_pasted_other());
         Ok(Some(r))
     }
 
@@ -719,12 +729,7 @@ fn sub_command(
             } else {
                 s.copy()
             };
-            *clip = Some(crate::edit::ClipOut {
-                text: c.text,
-                html: c.html,
-                internal: c.internal,
-                png: None,
-            });
+            *clip = Some(c.into());
         }
         Command::Paste {
             internal,

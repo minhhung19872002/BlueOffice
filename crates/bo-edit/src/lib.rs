@@ -44,6 +44,8 @@ mod ops;
 pub mod outline;
 pub mod page_layout;
 pub mod para;
+mod parcel;
+mod parts;
 mod paste;
 pub mod picture;
 pub mod picture_tools;
@@ -802,7 +804,7 @@ pub struct FormatState {
 }
 
 /// Content copied to the clipboard.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Clip {
     /// Plain-text rendering.
     pub text: String,
@@ -872,12 +874,30 @@ fn blocks_use_media(blocks: &[Block], name: &str) -> bool {
 
 /// Internal clipboard content with the footnotes/endnotes its blocks reference.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-struct ClipBlocks {
-    blocks: Vec<Block>,
+pub struct ClipBlocks {
+    /// The content.
+    pub blocks: Vec<Block>,
     #[serde(default)]
     footnotes: std::collections::BTreeMap<i32, Vec<Block>>,
     #[serde(default)]
     endnotes: std::collections::BTreeMap<i32, Vec<Block>>,
+    /// What it needs in another document.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    parcel: Option<Box<parcel::Parcel>>,
+}
+
+impl ClipBlocks {
+    /// Its plain text: a line per paragraph and table row.
+    pub fn text(&self) -> String {
+        clip::plain(&self.blocks)
+    }
+
+    /// Take over the notes of `next`, another copy of the same document, and return its blocks.
+    pub fn join(&mut self, next: ClipBlocks) -> Vec<Block> {
+        self.footnotes.extend(next.footnotes);
+        self.endnotes.extend(next.endnotes);
+        next.blocks
+    }
 }
 
 /// Mime type used for the internal clipboard format.
@@ -1665,6 +1685,16 @@ pub struct Session {
     field_env: fields::FieldEnv,
     /// The last cut made in track-changes mode: pasting it makes a tracked move.
     last_cut: Option<text_moves::TrackedCut>,
+    /// Names the document in its copies ([`Session::set_clip_key`]).
+    clip_key: String,
+    /// The file of the document a story session belongs to.
+    file: Option<Arc<bo_model::SourcePackage>>,
+    /// The last paste brought content of another document.
+    pasted_other: std::cell::Cell<bool>,
+    /// Length of the history before an open story added parts ([`Session::take_story`]).
+    story_from: Option<usize>,
+    /// Copies stay in the document: they leave the parts of their drawings where they are.
+    pub copies_stay: bool,
 }
 
 /// Smallest id ≥ `candidate` that is ≡ `seed` (mod 65 536); `candidate` itself
@@ -1741,6 +1771,11 @@ impl Session {
                 ..fields::FieldEnv::default()
             },
             last_cut: None,
+            clip_key: String::new(),
+            file: None,
+            pasted_other: std::cell::Cell::new(false),
+            story_from: None,
+            copies_stay: false,
         }
     }
 
@@ -4982,38 +5017,44 @@ impl Session {
         out
     }
 
-    /// Copy the selection.
+    /// Copy the selection; without one the clip is empty.
     pub fn copy(&self) -> Clip {
-        let blocks = self.clip_content(self.selection);
-        let text = clip::plain(&blocks);
+        self.clip_of(self.copied())
+    }
+
+    /// The selected content with the notes it references.
+    pub fn copied(&self) -> ClipBlocks {
+        let mut out = ClipBlocks::default();
+        if !self.selection.is_collapsed() {
+            out.blocks = self.clip_content(self.selection);
+        }
         let mut refs = Vec::new();
-        section::note_refs(&blocks, &mut refs);
-        let internal = if refs.is_empty() {
-            serde_json::to_string(&blocks).unwrap_or_default()
-        } else {
-            // Blocks with the notes they reference (pasted as new notes).
-            let pick = |endnote: bool| -> std::collections::BTreeMap<i32, Vec<Block>> {
-                let map = if endnote {
-                    &self.doc.endnotes
-                } else {
-                    &self.doc.footnotes
-                };
-                refs.iter()
-                    .filter(|k| k.0 == endnote)
-                    .filter_map(|k| map.get(&k.1).map(|b| (k.1, b.clone())))
-                    .collect()
+        section::note_refs(&out.blocks, &mut refs);
+        for (endnote, id) in refs {
+            let (from, to) = if endnote {
+                (&self.doc.endnotes, &mut out.endnotes)
+            } else {
+                (&self.doc.footnotes, &mut out.footnotes)
             };
-            serde_json::to_string(&ClipBlocks {
-                blocks: blocks.clone(),
-                footnotes: pick(false),
-                endnotes: pick(true),
-            })
-            .unwrap_or_default()
-        };
+            if let Some(b) = from.get(&id) {
+                to.insert(id, b.clone());
+            }
+        }
+        out
+    }
+
+    /// `c`, content of this document, in all its clipboard forms.
+    pub fn clip_of(&self, mut c: ClipBlocks) -> Clip {
+        if c.blocks.is_empty() {
+            return Clip::default();
+        }
+        let text = c.text();
+        let html = html::to_html(&self.doc, &c.blocks);
+        self.pack(&mut c);
         Clip {
-            html: html::to_html(&self.doc, &blocks),
-            internal,
             text,
+            html,
+            internal: serde_json::to_string(&c).unwrap_or_default(),
         }
     }
 
@@ -5041,23 +5082,23 @@ impl Session {
     /// track-changes mode is a tracked move.
     pub fn paste_internal(&mut self, json: &str) -> Result<Selection> {
         let depth = self.undo.len();
-        let sel = self.paste_clip(json, false)?;
+        let sel = self.paste_clip(json, None)?;
         self.link_paste_to_cut(json, depth)?;
         Ok(sel)
     }
 
-    /// Paste internal content with the notes it references; `merge`: its text takes the
-    /// formatting at the caret, with the emphasis it has.
-    pub(crate) fn paste_clip(&mut self, json: &str, merge: bool) -> Result<Selection> {
-        let clip: ClipBlocks = match serde_json::from_str::<Vec<Block>>(json) {
-            Ok(blocks) => ClipBlocks {
-                blocks,
-                ..ClipBlocks::default()
-            },
-            Err(_) => {
-                serde_json::from_str(json).map_err(|e| EditError::Clipboard(e.to_string()))?
-            }
-        };
+    /// Paste internal content with the notes, styles, lists and parts it needs. Text from another
+    /// document takes the styles of this one where both have them (`mode` `None`), or looks as
+    /// it did; with [`PasteMode::Merge`] it takes the formatting at the caret and keeps the
+    /// emphasis it has.
+    pub(crate) fn paste_clip(
+        &mut self,
+        json: &str,
+        mode: Option<section::PasteMode>,
+    ) -> Result<Selection> {
+        let mut clip = paste::parse_clip(json)?;
+        let added = self.unpack(&mut clip, mode == Some(section::PasteMode::Keep));
+        let merge = mode == Some(section::PasteMode::Merge);
         // Copied notes become new notes with fresh ids, then the blocks are pasted; both are one
         // undo step. Every reference gets a note of its own: two that name one note make a file
         // desktop word processors call damaged.
@@ -5078,12 +5119,18 @@ impl Session {
             map.insert(id, content);
             Some(id)
         });
-        if maps[0] == self.doc.footnotes && maps[1] == self.doc.endnotes {
+        if maps[0] == self.doc.footnotes
+            && maps[1] == self.doc.endnotes
+            && added.media.is_empty()
+            && added.styles.is_none()
+            && added.numbering.is_none()
+        {
             return self.paste_as(blocks, merge);
         }
         let [foot, end] = maps;
         let before = self.undo.len();
         self.edit(|tx, sel| {
+            added.push(tx)?;
             for (endnote, new) in [(false, foot), (true, end)] {
                 let old = if endnote {
                     tx.doc.endnotes.clone()

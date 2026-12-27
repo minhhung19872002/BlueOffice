@@ -1570,6 +1570,17 @@ pub struct ClipOut {
     pub png: Option<String>,
 }
 
+impl From<bo_edit::Clip> for ClipOut {
+    fn from(c: bo_edit::Clip) -> Self {
+        Self {
+            text: c.text,
+            html: c.html,
+            internal: c.internal,
+            png: None,
+        }
+    }
+}
+
 /// Result of a command.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1606,6 +1617,9 @@ pub struct EditResult {
     /// Clipboard payload of `copy` / `cut`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub clip: Option<ClipOut>,
+    /// `paste` brought content copied in another document.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub pasted_other: bool,
     /// Error message of a command that could not be applied (state is unchanged).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
@@ -2957,22 +2971,10 @@ impl crate::Engine {
                         });
                     }
                     Command::Copy => {
-                        let c = s.copy();
-                        extra.2 = Some(ClipOut {
-                            text: c.text,
-                            html: c.html,
-                            internal: c.internal,
-                            png: None,
-                        });
+                        extra.2 = Some(s.copy().into());
                     }
                     Command::Cut => {
-                        let c = s.cut()?;
-                        extra.2 = Some(ClipOut {
-                            text: c.text,
-                            html: c.html,
-                            internal: c.internal,
-                            png: None,
-                        });
+                        extra.2 = Some(s.cut()?.into());
                     }
                     Command::Paste {
                         internal,
@@ -3550,6 +3552,7 @@ impl crate::Engine {
             count: extra.1,
             highlights: None,
             clip: extra.2,
+            pasted_other: (self.session.as_ref()).is_some_and(bo_edit::Session::take_pasted_other),
             error,
             review: None,
             targets: None,

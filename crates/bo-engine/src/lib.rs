@@ -703,6 +703,7 @@ impl Engine {
         self.saving = None;
         let mut session = bo_edit::Session::new(doc);
         session.take_changes();
+        session.set_clip_key(&clip_key());
         if let Some(a) = &self.author {
             session.set_author(a);
         }
@@ -1570,6 +1571,18 @@ impl Engine {
             _ => Ok(bytes),
         }
     }
+}
+
+/// A random key for the copies made in a document that is opened (`Session::set_clip_key`).
+fn clip_key() -> String {
+    static OPENED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let mut b = [0u8; 16];
+    if bo_crypto::os_random(&mut b).is_err() {
+        // Different at least among the documents of this process.
+        let n = OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        return format!("n{n}");
+    }
+    b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
 /// `name` with its extension replaced by `ext`.

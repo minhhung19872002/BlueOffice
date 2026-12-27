@@ -84,6 +84,11 @@ impl PdfDocument {
             .collect()
     }
 
+    /// Whether something changed since [`Self::same_pages`] was last asked.
+    pub fn change_waits(&self) -> bool {
+        !self.edit.moved.ids.is_empty()
+    }
+
     /// Nothing changed that all pages depend on.
     fn same_frame(&self, moved: &Moved) -> bool {
         moved.before.iter().all(|(id, was)| {

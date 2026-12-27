@@ -7,7 +7,7 @@ use crate::editor_form8::{button, combo, edit, group, label, Ctl, Form, On, Val}
 use crate::editor_window::EditorWindow;
 use crate::reader_window::marks27::{Action27, PICK27};
 use crate::{Input, TextMeasure};
-use bo_pdfread::{FieldActionKind, SaveOptions};
+use bo_pdfread::FieldActionKind;
 
 /// Colours of the Properties dialog: key of the name, colour.
 const COLORS: [(&str, [u8; 3]); 8] = [
@@ -69,7 +69,7 @@ impl EditorWindow {
         if pages.is_empty() {
             return;
         }
-        let bytes = match v.doc().extract_pages(&pages, SaveOptions::default()) {
+        let bytes = match v.doc().extract_pages(&pages, v.doc().file_style()) {
             Ok(b) => b,
             Err(e) => return self.set_status(&e),
         };

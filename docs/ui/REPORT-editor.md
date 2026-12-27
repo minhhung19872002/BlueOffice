@@ -1271,3 +1271,46 @@ Lệnh theo từng thẻ so với Foxit PDF Editor (lệnh không nêu là giố
 Còn khác, lớn trước: nhận dạng chữ; duyệt chung và Tracker; xuất .doc; Draw New Image; Manage presets; ghi chú và trường của trang nguồn không đi theo Import as Layer; chữ trong đối tượng lồng bị lớp
 ẩn che chưa tìm thấy; Find tô mọi kết quả màu vàng (bản đối chiếu chỉ tô kết quả đang đứng); ô xem trước của Import as Layer giữ đúng tỉ lệ trang; xoay một trang ở tệp 756 trang mất 165 ms vì ghi lại cây trang.
 Chưa quét thử bằng máy quét thật.
+
+## Vòng 38 (2026-12-27): dấu vết sau khi xoá, Draw New Image, duyệt chung qua thư mục, mười tệp thật
+
+Ảnh `pdf38-*.png`. So với Foxit PDF Editor trên mười một tệp thật (biểu mẫu thuế, luật có chữ ký, bản đồ lớn, báo cáo quét, bài báo, RFC).
+
+Nơi có thể còn nội dung đã xoá:
+
+| Nơi | Còn không |
+| --- | --- |
+| Tệp sau Save | không; tệp đã ký thì còn trong phần trước, ứng dụng báo rõ |
+| Ảnh, hình chỉ còn tên trong tài nguyên của trang sau khi xoá ảnh hoặc bỏ lớp ẩn | trước vòng này còn, nay không |
+| Undo | chỉ trong bộ nhớ, mất khi đóng ứng dụng |
+| Tệp tự lưu, tệp khôi phục | hai ứng dụng PDF không tạo |
+| Tệp tạm khi ghi (`~bo…tmp`, cạnh tài liệu) | thay tên hoặc xoá ngay khi ghi xong |
+| `%TEMP%\BluePdf-<số>` (tệp đính kèm đang mở bằng chương trình khác, bản in, trang quét) | dọn sau mỗi Save, khi đóng và lúc khởi động; tệp chương trình khác đang giữ thì đến lần dọn sau |
+
+- Draw New Image: kích thước, độ phân giải, màu nền; cọ, tẩy, đổ màu, lấy màu; ảnh vào góc trên trái của trang. Bản đối chiếu mở thẻ riêng, ở đây là hộp thoại.
+- Import as Layer mang theo ghi chú và trường như hình của chúng; chữ trong đối tượng lồng của lớp ẩn tìm được.
+- Find chỉ tô kết quả đang đứng; "Highlight All Text" là tuỳ chọn; ô Find rộng ra khi có chữ và có nút tới, lui, xoá.
+- Cột Pages: hai nút đầu là kính lúp có dấu cộng, trừ; nút cuối bật dải đánh dấu ở trang có bookmark.
+- From Scanner có mẫu thiết đặt (lưu, sửa, xoá). Không mở hộp quét, chưa thử với máy quét thật.
+- Send for Shared Review, Manage, Tracker: làm qua một thư mục chung, không cần máy chủ. Người duyệt mở tệp từ thư mục đó; không tự kiểm tra ghi chú mới; BlueReader chưa có.
+  Bản đối chiếu chỉ nhận đường dẫn mạng `\\máy\thư mục`. Chưa thử trên ổ mạng.
+- Split Document: ghi các phần cạnh tệp gốc hoặc vào thư mục đã chọn rồi báo số tệp; đã có tệp trùng tên thì báo và không ghi gì.
+- Combine Files, tạo tệp mới, Batch Encrypt, Tracker, ô lệnh và ô Find dùng được khi chưa mở tài liệu.
+- Ký nhiều tệp và Time Stamp Document đọc, ghi theo từng phần (kiểm thử; chưa đo bộ nhớ trong cửa sổ).
+
+Lỗi tìm thấy khi dùng tệp thật, đã sửa:
+
+- Tệp luật 243 trang không hiện chữ nào (phông CFF với bảng ký tự định sẵn).
+- Bản đồ có ảnh 16803 × 13200: chỉ vẽ 30 % trên cùng; nay đủ, mở 13,4 s còn 5,6 s, bộ nhớ 649 còn 491 MB.
+- Bản đồ 5,2 triệu lệnh vẽ bị dừng giữa chừng; trang quá nặng nay có báo.
+- Biểu mẫu đã điền, tệp đặt mật khẩu to gấp ba sau khi lưu. Nay Form W-9 điền hai ô chỉ thêm 1,4 KB.
+- Xoá ảnh rồi Undo: ảnh có lại trong tệp nhưng màn hình vẫn trống tới khi đổi mức phóng (lỗi có từ trước).
+- Nhấp đúp vào ô nhập của hộp thoại không chọn nội dung cũ, gõ thêm thành số khác.
+
+Thử trong cửa sổ: xoá một trong hai ảnh thì tệp từ 544 còn 274 KB; Split sáu trang thành ba tệp hai trang; duyệt chung qua một thư mục trên máy (đăng, nhận ghi chú, Tracker).
+
+762 trang của mười tệp được so từng trang với MuPDF: không thiếu nội dung; nét mảnh ở mức thu nhỏ đậm hơn.
+
+Còn khác: nhận dạng chữ (chờ quyết định về bộ máy); .doc (kho mã chỉ có bộ đọc, không có bộ ghi); xoay trang ở tệp 756 trang có 823 bookmark và thẻ cấu trúc vẫn mất
+khoảng 135–165 ms dù không còn ghi lại cây trang (tệp 194 trang: 10 ms), chưa rõ nguyên nhân; trường chia ô: chữ số đặt giữa từng ô theo tiêu chuẩn, bản đối chiếu dồn sang phải;
+View > Compare, Watermark, Bates và một số lệnh Protect vẫn mờ khi chưa mở tài liệu (bản đối chiếu cho bấm).

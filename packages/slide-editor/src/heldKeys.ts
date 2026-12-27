@@ -13,15 +13,18 @@ const NAMED = new Set([
   'ArrowRight',
   'ArrowUp',
   'ArrowDown',
+  'Tab',
 ]);
 
 /**
  * Keys typed right after a click in a text, while the engine still finds where the click put the
  * caret (or which word a double-click chose): they wait and go there, not to the caret before.
+ * The same after Tab in a table, until the next cell is open.
  */
 export class HeldKeys {
   private waiting = 0;
   private keys: HeldKey[] = [];
+  private leaving = false;
 
   /** A click asks the engine for its place. */
   wait(): void {
@@ -58,14 +61,28 @@ export class HeldKeys {
     this.waiting += 1;
   }
 
+  /** Tab in a table: the keys from here on (first `rest`) are for the next cell. */
+  leaveCell(rest: HeldKey[] = []): void {
+    this.giveBack(rest);
+    this.leaving = true;
+  }
+
+  /** The next cell is open, or there is none: its keys may be taken. */
+  inCell(): void {
+    if (!this.leaving) return;
+    this.leaving = false;
+    this.answered();
+  }
+
   /** The text was left. */
   clear(): void {
+    this.leaving = false;
     this.waiting = 0;
     this.keys = [];
   }
 }
 
-/** Does in `ta` what the browser does for `key` (not Up and Down); `true`: the text changed. */
+/** Does in `ta` what the browser does for `key` (not Up, Down and Tab); `true`: the text changed. */
 export function pressKey(ta: HTMLTextAreaElement, { key, shift }: HeldKey): boolean {
   const [start, end, text] = [ta.selectionStart, ta.selectionEnd, ta.value];
   // Whole characters: one outside the basic plane has two places.

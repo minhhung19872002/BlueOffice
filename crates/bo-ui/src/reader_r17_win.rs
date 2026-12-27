@@ -40,7 +40,7 @@ pub(crate) const STATES17: [&str; 7] = [
 #[derive(Default)]
 pub(crate) struct R17 {
     /// The open cascade and the parent row it belongs to.
-    sub: Option<(Menu, usize)>,
+    pub(super) sub: Option<(Menu, usize)>,
     /// A character drag: its page and the caret boundary where it started.
     pub(crate) anchor: Option<(usize, usize)>,
     /// The pointer while a selection drag is past the top or bottom of the view.

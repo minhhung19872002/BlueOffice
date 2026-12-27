@@ -50,6 +50,15 @@ export interface EvalStep {
   cell: (AuditCell & { label: string }) | null;
 }
 
+/** Result of `evaluateText`: the value as a constant (`53.5`, `"text"`, `{1;2;3}`, `#DIV/0!`). */
+export interface TextValue {
+  /** `false`: the text cannot be read. */
+  ok: boolean;
+  value: string | null;
+  /** The value is an error; with `ok` false what is wrong with the text. */
+  error: boolean | string | null;
+}
+
 /** Result of `evaluateFormula` (`null` for a cell without a formula). */
 export interface EvalTrace {
   /** `Sheet1!C1`. */
@@ -149,6 +158,8 @@ export type AuditCommand =
     }
   /** Step-by-step evaluation → {@link EvalTrace} or `null`. */
   | { cmd: 'evaluateFormula'; sheet: number; row: number; col: number }
+  /** Value of a formula text as if it stood in the cell; nothing is written → {@link TextValue}. */
+  | { cmd: 'evaluateText'; sheet: number; row: number; col: number; formula: string }
   /** Syntax check of a formula text; nothing is written or calculated → {@link FormulaCheck}. */
   | { cmd: 'checkFormula'; formula: string }
   /** Findings of a sheet → {@link ErrorFinding}[]. */

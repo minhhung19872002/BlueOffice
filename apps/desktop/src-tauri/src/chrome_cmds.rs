@@ -71,6 +71,24 @@ pub fn input_language() -> Option<String> {
     }
 }
 
+/// Numbers and dates drawn from number formats follow the Windows region settings of the person
+/// (read once, before an engine exists; a change of them counts from the next start).
+pub fn follow_region() {
+    #[cfg(windows)]
+    {
+        let r = bo_winchrome::win32::region_settings();
+        bo_engine::set_region(&bo_engine::Region {
+            language: r.name.unwrap_or_default(),
+            decimal: r.decimal,
+            thousands: r.thousands,
+            list: r.list,
+            short_date: r.short_date,
+            long_date: r.long_date,
+            long_time: r.long_time,
+        });
+    }
+}
+
 /// Event to the web title bar with the native maximise button's hover / press state.
 #[cfg(windows)]
 pub const MAX_BUTTON_EVENT: &str = "bo-chrome:max-button";

@@ -201,6 +201,7 @@ pub fn run() -> Result<(), String> {
         .or_else(|| host6::prefs_locale(&prefs))
         .unwrap_or_else(|| "en-US".into());
     bo_engine::set_interface_language(&locale);
+    win32::follow_region();
     let new_document = file.is_none();
     let mut view = DocWindow::new(DocView::new(engine)?, &locale, &name);
     view.set_utc_offset_minutes(win32::utc_offset_minutes());

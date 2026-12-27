@@ -240,7 +240,7 @@ fn paras_with(
                 }
                 _ => {
                     if has_text {
-                        counters[lvl] = None;
+                        counters[lvl..].fill(None);
                     }
                     None
                 }

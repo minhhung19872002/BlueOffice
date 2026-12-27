@@ -12,6 +12,7 @@
 use crate::camera;
 use crate::chart::{anchor_cell, parse_dom, Node};
 use crate::draw_order;
+use crate::equation;
 use bo_model::sheet::{ChartInGroup, ControlPlacement, SheetShapeGroup, Workbook, Worksheet};
 use bo_opc::xml::escape;
 use bo_opc::{resolve_target, Package, Relationship, TargetMode};

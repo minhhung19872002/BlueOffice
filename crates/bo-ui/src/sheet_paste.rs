@@ -1,14 +1,14 @@
 //! Paste Special of BlueSheet (round 27): Ctrl+Alt+V and the grid's context menu open the
 //! reference's dialog (Paste: All, Formulas, Values, Formats, All except borders; Operation;
 //! Skip blanks, Transpose) over the internal clipboard (engine `paste` with `mode`,
-//! `skipBlanks`, `transpose`, `noBorders`). Operation adds / subtracts / multiplies / divides into the destination (round 36);
-//! choices the engine cannot paste yet are dimmed.
+//! `skipBlanks`, `transpose`, `noBorders`; `pasteAspect` for one aspect of the cells). Operation
+//! adds / subtracts / multiplies / divides into the destination (round 36).
 
 use super::form_impl::{Event, Form, FormKind, Kind};
 use super::SheetWindow;
 use serde_json::json;
 
-/// The Paste choices: (control id, label key, fallback, engine mode, available).
+/// The Paste choices: (control id, label key, fallback, engine mode or `@` aspect, available).
 const PASTE: [(&str, &str, &str, &str, bool); 12] = [
     ("pAll", "sheetPaste.all", "All", "all", true),
     (
@@ -24,15 +24,15 @@ const PASTE: [(&str, &str, &str, &str, bool); 12] = [
         "pComments",
         "sheetPaste.comments",
         "Comments and Notes",
-        "",
-        false,
+        "@comments",
+        true,
     ),
     (
         "pValidation",
         "sheetPaste.validation",
         "Validation",
-        "",
-        false,
+        "@validation",
+        true,
     ),
     (
         "pTheme",
@@ -48,27 +48,33 @@ const PASTE: [(&str, &str, &str, &str, bool); 12] = [
         "all",
         true,
     ),
-    ("pWidths", "sheetPaste.widths", "Column widths", "", false),
+    (
+        "pWidths",
+        "sheetPaste.widths",
+        "Column widths",
+        "@widths",
+        true,
+    ),
     (
         "pFormulasNum",
         "sheetPaste.formulasNum",
         "Formulas and number formats",
-        "",
-        false,
+        "formulas",
+        true,
     ),
     (
         "pValuesNum",
         "sheetPaste.valuesNum",
         "Values and number formats",
-        "",
-        false,
+        "values",
+        true,
     ),
     (
         "pMergeCf",
         "sheetPaste.mergeCf",
         "All merging conditional formats",
-        "",
-        false,
+        "all",
+        true,
     ),
 ];
 
@@ -164,7 +170,6 @@ impl SheetWindow {
                 default: false,
             },
         );
-        f.enable("link", false);
         let (ok, cancel) = (t("common.ok", "OK"), t("common.cancel", "Cancel"));
         f.add(
             "ok",
@@ -211,20 +216,49 @@ impl SheetWindow {
                 let pick = PASTE.iter().find(|p| f.on(p.0)).map_or(PASTE[0], |p| *p);
                 let op = OPERATION.iter().find(|o| f.on(o.0)).map_or("none", |o| o.3);
                 let (r, c) = self.view.active();
-                let cmd = json!({
-                    "cmd": "paste", "row": r, "col": c, "mode": pick.3, "operation": op,
-                    "transpose": f.on("transpose"), "skipBlanks": f.on("skipBlanks"),
-                    "noBorders": pick.0 == "pNoBorders", "range": self.view.rng(),
-                });
-                if self.view.run(cmd) {
-                    self.form = None;
+                let range = self.view.rng();
+                let transpose = f.on("transpose");
+                let aspect = |a: &str| {
+                    json!({ "cmd": "pasteAspect", "row": r, "col": c, "aspect": a,
+                        "transpose": transpose, "range": range })
+                };
+                let mut cmds = Vec::new();
+                if let Some(a) = pick.3.strip_prefix('@') {
+                    cmds.push(aspect(a));
                 } else {
-                    self.status = self.view.take_error().unwrap_or_default();
-                    self.form = None;
+                    cmds.push(json!({
+                        "cmd": "paste", "row": r, "col": c, "mode": pick.3, "operation": op,
+                        "transpose": transpose, "skipBlanks": f.on("skipBlanks"),
+                        "noBorders": pick.0 == "pNoBorders",
+                        "mergeRules": pick.0 == "pMergeCf", "range": range,
+                    }));
                 }
+                if matches!(pick.0, "pFormulasNum" | "pValuesNum") {
+                    cmds.push(aspect("numberFormats"));
+                }
+                self.paste_commands(cmds);
+            }
+            Event::Clicked("link") => {
+                let (r, c) = self.view.active();
+                let cmd = json!({ "cmd": "pasteAspect", "row": r, "col": c, "aspect": "link",
+                    "range": self.view.rng() });
+                self.paste_commands(vec![cmd]);
             }
             Event::Cancel => self.form = None,
             _ => {}
         }
+    }
+
+    /// Runs the pastes of one choice as one undo step and closes the form.
+    fn paste_commands(&mut self, cmds: Vec<serde_json::Value>) {
+        let since = self.view.engine().history_len();
+        for cmd in cmds {
+            if !self.view.run(cmd) {
+                self.status = self.view.take_error().unwrap_or_default();
+                break;
+            }
+        }
+        self.view.engine_mut().merge_history_since(since);
+        self.form = None;
     }
 }

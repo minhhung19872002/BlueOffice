@@ -23,14 +23,14 @@ transform [1.000 0.000 0.000 1.000 80.0 150.0]
   path n=2 [400.0 87.6 600.0 87.6] stroke=#ffffffff w1.00
   path n=2 [0.0 116.8 600.0 116.8] stroke=#ffffffff w1.00
   transform [1.000 0.000 0.000 1.000 0.0 0.0]
-    text 18.0pt 7.2,20.7 #ffffffff "Tỉnh"
+    text 18.0pt 7.2,20.4 #ffffffff "Tỉnh"
   pop transform
   transform [1.000 0.000 0.000 1.000 400.0 0.0]
-    text 18.0pt 7.2,20.7 #ffffffff "Dân "
-    text 18.0pt 41.2,20.7 #ffffffff "số"
+    text 18.0pt 7.2,20.4 #ffffffff "Dân "
+    text 18.0pt 41.2,20.4 #ffffffff "số"
   pop transform
   transform [1.000 0.000 0.000 1.000 0.0 29.2]
-    text 18.0pt 7.2,20.7 #000000ff "Đà "
-    text 18.0pt 31.1,20.7 #000000ff "Nẵng"
+    text 18.0pt 7.2,20.4 #000000ff "Đà "
+    text 18.0pt 31.2,20.4 #000000ff "Nẵng"
   pop transform
 pop transform

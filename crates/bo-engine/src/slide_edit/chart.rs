@@ -996,6 +996,7 @@ pub(crate) fn edit_chart(
     accents: &[u32; 6],
 ) -> R<(Chart, ChartData, Vec<usize>)> {
     let mut d = clean(spec.data.clone().unwrap_or_else(|| data_of(&c)))?;
+    let before = c.plots.first().map(|p| p.kind.clone());
     // Formatting only (CORE-CHART-007): the chart keeps its plots and their own colours.
     if spec.kind.is_none()
         && spec.title.is_none()
@@ -1099,6 +1100,7 @@ pub(crate) fn edit_chart(
         }
     }
     bo_sheet::chart::view_for_type(&mut c);
+    bo_sheet::chart::labels_for_type(&mut c, before.as_ref());
     if let Some(t) = &spec.title {
         c.title = Some(t.clone()).filter(|t| !t.is_empty());
     }
@@ -1191,6 +1193,24 @@ mod tests {
             if kind == "column" {
                 assert_eq!(c.format, was);
             }
+        }
+    }
+
+    #[test]
+    fn a_type_change_brings_the_labels_of_the_type() {
+        let c = Chart {
+            plots: plots_of("column", None, &default_data()).unwrap(),
+            ..Chart::default()
+        };
+        let accents = [0; 6];
+        for (kind, value) in [("treemap", false), ("sunburst", false), ("funnel", true)] {
+            let spec = ChartSpec {
+                kind: Some(kind.into()),
+                ..ChartSpec::default()
+            };
+            let (new, ..) = edit_chart(c.clone(), &spec, &accents).unwrap();
+            let labels = new.format.data_labels.unwrap();
+            assert_eq!((labels.value, labels.category), (value, !value), "{kind}");
         }
     }
 

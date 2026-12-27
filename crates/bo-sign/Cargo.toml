@@ -27,6 +27,10 @@ rsa = { version = "0.9", features = ["sha2", "sha1"] }
 # ECDSA signing and verification (FIPS 186-4, RFC 5480 / RFC 5758): P-256 and P-384 certificates and signatures.
 p256 = { version = "0.13", default-features = false, features = ["ecdsa", "std", "pkcs8", "pem"] }
 p384 = { version = "0.13", default-features = false, features = ["ecdsa", "std", "pkcs8", "pem"] }
+# Content of CMS envelopes (`envelope`); the same versions as in p12-keystore.
+aes = "0.9"
+cbc = { version = "0.2", features = ["block-padding", "alloc"] }
+des = "0.9"
 x509-cert = { version = "0.2", features = ["builder"] }
 cms = "0.2"
 der = { version = "0.7", features = ["alloc", "derive", "oid", "std"] }

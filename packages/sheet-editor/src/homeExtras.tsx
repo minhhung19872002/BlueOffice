@@ -98,6 +98,7 @@ export const FIND_MENU = [
   'edit.goto',
   'edit.goToSpecial',
   ...SPECIALS.map(([id]) => id),
+  'edit.selectObjects',
   'arrange.selectionPane',
 ];
 export const FILL_MENU = [
@@ -153,6 +154,12 @@ export const MINI_BAR: readonly string[] = [
   'format.painter',
 ];
 
+/** The cells a formula reads and the formulas that read a cell, on any sheet. */
+const LINKED = [
+  ['edit.goPrecedents', 'precedents', '['],
+  ['edit.goDependents', 'dependents', ']'],
+] as const;
+
 type Add = (
   id: string,
   run: (s: SheetEditorState) => Promise<unknown>,
@@ -174,6 +181,10 @@ export const rangesOf = (s: SheetEditorState): SheetRange[] =>
 /** What the Home commands need of the grid, as it is now: the commands are built once. */
 export interface GridTools {
   selectRanges: (ranges: SheetRange[]) => void;
+  /** Shows and selects cells of a sheet. */
+  show: (sheet: number, ranges: SheetRange[]) => void;
+  /** The same; Go To leads back. */
+  goTo: (sheet: number, ranges: SheetRange[]) => void;
   paste: (choice: PasteChoice) => Promise<void>;
   /** Starts typing in the active cell. */
   type: (s: SheetEditorState, text: string) => void;
@@ -190,6 +201,8 @@ export class GridLink {
   }
 
   readonly selectRanges = (ranges: SheetRange[]): void => this.tools?.selectRanges(ranges);
+  readonly show = (sheet: number, ranges: SheetRange[]): void => this.tools?.show(sheet, ranges);
+  readonly goTo = (sheet: number, ranges: SheetRange[]): void => this.tools?.goTo(sheet, ranges);
   readonly paste = async (choice: PasteChoice): Promise<void> => this.tools?.paste(choice);
   readonly type = (s: SheetEditorState, text: string): void => this.tools?.type(s, text);
   readonly pickList = async (): Promise<void> => this.tools?.pickList();
@@ -216,7 +229,8 @@ export class FunctionLink {
 export async function selectSpecial(
   s: SheetEditorState,
   { kind, values, same }: SpecialChoice,
-  selectRanges: (ranges: SheetRange[]) => void,
+  { selectRanges, goTo }: Pick<GridTools, 'selectRanges' | 'goTo'>,
+  first = false,
 ): Promise<'ok' | 'none' | 'tooMany' | 'objects'> {
   if (kind === 'objects') return 'objects';
   if (kind === 'currentRegion') {
@@ -238,10 +252,12 @@ export async function selectSpecial(
     kind,
     ...(values ? { values } : {}),
     ...(same ? { same } : {}),
+    ...(first ? { first } : {}),
   });
   if (got?.tooMany) return 'tooMany';
   if (!got?.ranges.length) return 'none';
-  selectRanges(got.ranges);
+  if (got.sheet === undefined && !first) selectRanges(got.ranges);
+  else goTo(got.sheet ?? s.sheet, got.ranges);
   return 'ok';
 }
 
@@ -253,6 +269,7 @@ export function registerHomeCommands(
     exec: (cmd: SheetCommand) => Promise<unknown>;
     open: (d: HomeDialog) => void;
     selectRanges: (ranges: SheetRange[]) => void;
+    goTo: (sheet: number, ranges: SheetRange[]) => void;
     paste: (choice: PasteChoice) => Promise<void>;
     /** Starts typing in the active cell. */
     type: (s: SheetEditorState, text: string) => void;
@@ -277,20 +294,20 @@ export function registerHomeCommands(
     );
 
   add('edit.goToSpecial', async () => c.open({ kind: 'goSpecial' }), has);
-  for (const [id, kind] of SPECIALS)
-    add(
-      id,
-      async (s) => {
-        const got = await selectSpecial(s, { kind }, c.selectRanges);
-        if (got !== 'ok')
-          c.open({
-            kind: 'notice',
-            title: c.t('sheetDlg.special.title'),
-            text: c.t(`sheetDlg.special.${got}`),
-          });
-      },
-      has,
-    );
+  const special = (choice: SpecialChoice, first?: boolean) => async (s: SheetEditorState) => {
+    const got = await selectSpecial(s, choice, c, first);
+    if (got !== 'ok')
+      c.open({
+        kind: 'notice',
+        title: c.t('sheetDlg.special.title'),
+        text: c.t(`sheetDlg.special.${got}`),
+      });
+  };
+  for (const [id, kind] of SPECIALS) add(id, special({ kind }), has);
+  for (const [id, kind, key] of LINKED) {
+    add(id, special({ kind, same: true }, true), { shortcut: `Ctrl+${key}`, ...has });
+    add(`${id}All`, special({ kind }, true), { shortcut: `Ctrl+Shift+${key}`, ...has });
+  }
 
   const back = (up: boolean) => (s: SheetEditorState) =>
     c.exec({ cmd: 'fillBack', sheet: s.sheet, range: rangeOf(s), up });
@@ -499,6 +516,7 @@ export function HomeDialogs({
   fail,
   paste,
   selectRanges,
+  goTo,
   selectObjects,
 }: {
   dialog: HomeDialog | null;
@@ -512,6 +530,7 @@ export function HomeDialogs({
   fail: (e: unknown) => void;
   paste: (choice: PasteChoice) => Promise<void>;
   selectRanges: (ranges: SheetRange[]) => void;
+  goTo: GridTools['goTo'];
   /** Selects every object of the sheet; false when it has none. */
   selectObjects: () => boolean;
 }) {
@@ -574,7 +593,7 @@ export function HomeDialogs({
         <GoToSpecialDialog
           onClose={onClose}
           onOk={(choice) => {
-            void selectSpecial(state, choice, selectRanges)
+            void selectSpecial(state, choice, { selectRanges, goTo })
               .then((got) => {
                 const none = got === 'objects' ? !selectObjects() : got !== 'ok';
                 if (none) setNotice(t(`sheetDlg.special.${got === 'objects' ? 'noObjects' : got}`));

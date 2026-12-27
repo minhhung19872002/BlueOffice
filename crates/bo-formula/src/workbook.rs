@@ -19,6 +19,17 @@ use std::cell::RefCell;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
+/// Counters.
+pub static COUNTS: [AtomicU64; 10] = [const { AtomicU64::new(0) }; 10];
+pub(crate) fn count(i: usize, n: u64) {
+    COUNTS[i].fetch_add(n, Ordering::Relaxed);
+}
+/// Prints the counters.
+pub fn print_counts() {
+    let v: Vec<u64> = COUNTS.iter().map(|c| c.swap(0, Ordering::Relaxed)).collect();
+    print!("{v:?}");
+}
+
 use crate::ast::Expr;
 use crate::cellstore::{Blocks, CellStore};
 use crate::date::DateSystem;
@@ -1850,6 +1861,7 @@ impl Workbook {
     /// Formula cells depending (transitively) on the seeds, plus seed formula
     /// cells, with the reader edges between them.
     fn propagate(&self, seeds: Vec<CellId>) -> DirtyGraph {
+        count(8, 1);
         // Bulk edits (loading a sheet): every formula is dirty; start from the
         // formulas instead of the (many more) edited constants.
         let seeds = if seeds.len() >= self.precedents.len().max(1) * 4 {
@@ -2312,7 +2324,10 @@ impl Workbook {
         let empty = FxHashSet::default();
         let mut filled = 0u64;
         let rounds = it.max_iterations.max(1);
+        count(3, 1);
+        count(4, ids.len() as u64);
         for round in 1..=rounds {
+            count(5, 1);
             let mut max_delta: f64 = 0.0;
             for id in ids {
                 let old = self.read(*id);
@@ -2455,7 +2470,15 @@ impl Workbook {
             cell.value = v;
         }
         if spilled_changed {
-            self.clear_pass_caches();
+            if old_area == new_area {
+                // The same cells hold something; lists made while the formula was waiting read
+                // its results as they are.
+                count(0, 1);
+                self.clear_value_caches();
+            } else {
+                count(1, 1);
+                self.clear_pass_caches();
+            }
             // The readers of a fixed range follow in the same pass ([`Self::propagate`]).
             let moved = [old_area, new_area].into_iter().flatten();
             for a in moved.filter(|_| fixed.is_none()) {
@@ -3056,6 +3079,7 @@ impl CellProvider for RecalcView<'_> {
     }
 
     fn stored_cells(&self, area: &Area) -> Option<Arc<StoredCells>> {
+        count(6, 1);
         cached(&self.wb.stored_cache, area, || self.collect_cells(area))
     }
 
@@ -3080,6 +3104,7 @@ impl RecalcView<'_> {
     /// The cells of an area that hold something. Those that do not wait to be calculated keep
     /// their value for the rest of the pass.
     fn collect_cells(&self, area: &Area) -> Option<StoredCells> {
+        count(2, 1);
         let sheet = self.wb.sheets.get(area.sheet)?;
         let spilled = self.wb.spill_owner.keys();
         let mut cells: Vec<(u32, u32)> = sheet
@@ -3101,6 +3126,7 @@ impl RecalcView<'_> {
             let waits = self.wb.is_pending(id) || owner.is_some_and(|o| self.wb.is_pending(*o));
             (r, c, (!waits).then(|| self.wb.read(id)))
         };
+        count(7, cells.len() as u64);
         Some(cells.into_iter().map(value).collect())
     }
 

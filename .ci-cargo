@@ -1,0 +1,3 @@
+apps: wd
+web: lint
+web: --filter @blueoffice/editor --filter @blueoffice/slide-editor --filter @blueoffice/sheet-editor --filter @blueoffice/platform --filter @blueoffice/hosted --filter @blueoffice/i18n test

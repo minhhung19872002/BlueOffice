@@ -4362,7 +4362,7 @@ impl Session {
                         pr.num = list_num.flatten();
                     }
                     ParaFormat::ListLevel { level } => {
-                        let Some(n) = lists::effective_num(tx.doc, p) else {
+                        let Some(n) = lists::effective_num(tx.doc, &p) else {
                             continue;
                         };
                         pr.num = match level {

@@ -110,6 +110,14 @@ impl FormulaAdjuster for BoFormula {
         (moved != expr).then(|| format(&moved))
     }
 
+    fn copies<'a>(&'a self, formula: &'a str) -> Box<dyn Fn(i64, i64) -> Option<String> + 'a> {
+        let filled = parse(formula).ok().map(bo_formula::FilledFormula::new);
+        Box::new(move |rows, cols| {
+            let filled = filled.as_ref().filter(|f| f.moves(rows, cols))?;
+            Some(filled.text(rows, cols))
+        })
+    }
+
     fn moved(&self, formula: &str, host_sheet: &str, mv: &crate::calc::CellMove) -> Option<String> {
         let expr = parse(formula).ok()?;
         let out = bo_formula::adjust_for_move(&expr, host_sheet, &moved_block(mv));
@@ -285,7 +293,7 @@ pub fn legacy_array_range(f: &bo_model::sheet::Formula) -> Option<CellRange> {
 /// `(rows, columns)` a formula entered as an array fills, `None` for every other formula and
 /// one that spills. One without a usable range (none, or more cells than are filled) is for
 /// its own cell only: the file keeps what it says.
-fn legacy_array_size(f: &bo_model::sheet::Formula) -> Option<(u32, u32)> {
+pub(crate) fn legacy_array_size(f: &bo_model::sheet::Formula) -> Option<(u32, u32)> {
     if f.dynamic || !matches!(f.kind, FormulaKind::Array { .. }) {
         return None;
     }
@@ -309,11 +317,11 @@ pub(crate) fn set_engine_formula(
 }
 
 pub(crate) fn load(wb: &Workbook, now: Option<f64>) -> bo_formula::Workbook {
-    load_with(wb, now, false)
+    load_with(wb, now, Saved::No)
 }
 
 /// Formulas parsed at a time while loading.
-const FORMULA_BLOCK: usize = 1 << 16;
+pub(crate) const FORMULA_BLOCK: usize = 1 << 16;
 
 /// Whether the cached value of a formula cell can stand for its result when a
 /// file is opened. Array formulas and data tables (whose results live in other
@@ -453,17 +461,22 @@ fn special_cells(cells: &Cells) -> (Vec<CellAt<'_>>, Vec<(u32, u32)>) {
     (formulas, empty)
 }
 
-/// Loads `wb` into a formula engine. With `trust_cache` formula cells keep
-/// their saved values (see [`cached_result`]) and only the others are marked
-/// for calculation; otherwise every formula is marked.
-pub(crate) fn load_with(
-    wb: &Workbook,
-    now: Option<f64>,
-    trust_cache: bool,
-) -> bo_formula::Workbook {
+/// Which results of the formula cells stand while loading; the others are marked for calculation.
+#[derive(Clone, Copy)]
+pub(crate) enum Saved<'a> {
+    /// None: every formula is calculated.
+    No,
+    /// All a file can be trusted for ([`cached_result`]).
+    All,
+    /// Of those, the ones rows or columns inserted or deleted do not change.
+    After(&'a bo_formula::LinesMoved),
+}
+
+/// Loads `wb` into a formula engine.
+pub(crate) fn load_with(wb: &Workbook, now: Option<f64>, saved: Saved<'_>) -> bo_formula::Workbook {
     let mut fw = start_loading(wb, now);
     for (si, ws) in wb.sheets.iter().enumerate() {
-        load_sheet(&mut fw, wb, si, ws, trust_cache);
+        load_sheet(&mut fw, wb, si, ws, saved);
         finish_sheet(&mut fw, si, ws);
     }
     if !crate::calcopts::CalcSettings::read(wb).full_precision {
@@ -539,7 +552,7 @@ fn load_sheet(
     wb: &Workbook,
     si: usize,
     ws: &Worksheet,
-    trust_cache: bool,
+    saved: Saved<'_>,
 ) {
     let system = date_system(wb);
     fw.reserve_cells(si, ws.cells.len());
@@ -571,14 +584,14 @@ fn load_sheet(
     }
     // An empty cell counts as edited, except in a file whose saved results are trusted:
     // those of the formulas reading it are as good as the others.
-    if !trust_cache {
+    if matches!(saved, Saved::No) {
         for &(r, c) in empty.iter().filter(|k| !is_covered(**k)) {
             fw.load_value(si, r, c, Value::Empty);
         }
     }
     // Parsed in blocks, so that only a part of the formulas is held twice.
     for block in formulas.chunks(FORMULA_BLOCK) {
-        load_formulas(fw, wb, si, &masters, block, trust_cache);
+        load_formulas(fw, wb, si, &masters, block, saved);
     }
 }
 
@@ -652,7 +665,7 @@ fn load_formulas(
     si: usize,
     masters: &Masters,
     block: &[CellAt],
-    trust_cache: bool,
+    saved: Saved<'_>,
 ) {
     let system = date_system(wb);
     let cube = fw.recalculates_cube();
@@ -671,10 +684,19 @@ fn load_formulas(
             if legacy_array_size(f).is_some() {
                 return Loading::Array(f, text);
             }
-            let cached = if trust_cache {
-                cached_result(cell, system)
-            } else {
-                None
+            let cached = match saved {
+                Saved::No => None,
+                Saved::All => cached_result(cell, system),
+                Saved::After(moved) => {
+                    let known = cached_result(cell, system)
+                        .filter(|_| !matches!(cell.value, CellValue::Error(_)));
+                    return match (known, fw.parse_moved(si, r, c, &text, moved)) {
+                        (known, Ok((p, keeps))) => {
+                            Loading::Formula(Box::new(p), known.filter(|_| keeps))
+                        }
+                        _ => constant(),
+                    };
+                }
             };
             match fw.parse_formula(si, r, c, &text, cached.is_none()) {
                 Ok(p) => Loading::Formula(Box::new(p), cached),
@@ -697,7 +719,7 @@ fn load_formulas(
             Loading::Constant(value) => value,
         };
         // In a trusted file the readers of the constant have saved results too.
-        if trust_cache {
+        if !matches!(saved, Saved::No) {
             fw.load_value(si, r, c, value);
         } else {
             fw.set_value(si, r, c, value);
@@ -765,7 +787,7 @@ impl Slices {
                     }
                 }
             }
-            load_formulas(&mut self.fw, wb, si, &self.masters, &block, true);
+            load_formulas(&mut self.fw, wb, si, &self.masters, &block, Saved::All);
             if let Some((r, c)) = last {
                 self.next = (r, c + 1);
                 return true;

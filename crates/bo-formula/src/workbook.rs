@@ -27,6 +27,7 @@ use crate::format::format;
 use crate::functions::is_volatile_function;
 use crate::fxhash::{FxHashMap, FxHashSet};
 use crate::lookupindex::ExactIndex;
+use crate::moved::LinesMoved;
 use crate::parser::{parse, parse_with, ParseError, ParseOptions};
 use crate::provider::{
     CellProvider, CubeCells, CubeSource, PivotInfo, StoredCells, TableInfo, WebProvider,
@@ -734,8 +735,95 @@ impl Workbook {
             return;
         }
         let id = CellId::new(sheet, row, col);
-        self.remove_formula(id);
         let (areas, volatile) = self.collect_deps(&expr, id);
+        let formula = Formula::new(expr, text).with_fixed(fixed);
+        let fixed = fixed.is_some_and(|(r, c)| r > 0 && c > 0);
+        self.put_formula(id, formula, areas, volatile, fixed);
+    }
+
+    /// Parses a formula for [`Workbook::set_parsed`]. Nothing changes, so several threads can
+    /// each take a part of many formulas.
+    ///
+    /// # Errors
+    /// The formula does not parse.
+    pub fn parse_new(
+        &self,
+        sheet: usize,
+        row: u32,
+        col: u32,
+        formula: &str,
+    ) -> Result<ParsedFormula, ParseError> {
+        let opts = ParseOptions {
+            origin_row: row,
+            origin_col: col,
+            ..ParseOptions::default()
+        };
+        let expr = parse_with(formula, &opts)?;
+        let (areas, volatile) = self.collect_deps(&expr, CellId::new(sheet, row, col));
+        Ok(ParsedFormula {
+            formula: Formula::new(expr, None),
+            areas,
+            volatile,
+            web: false,
+        })
+    }
+
+    /// [`Workbook::set_formula`] of a formula parsed for this cell by [`Workbook::parse_new`].
+    pub fn set_parsed(&mut self, sheet: usize, row: u32, col: u32, parsed: ParsedFormula) {
+        if sheet < self.sheets.len() {
+            let id = CellId::new(sheet, row, col);
+            self.put_formula(id, parsed.formula, parsed.areas, parsed.volatile, false);
+        }
+    }
+
+    /// Forgets what the formulas in `cells` read, before all of them are set again or cleared.
+    /// One by one, each would be looked for among all readers of what it reads: 100 000 times
+    /// 100 000 for formulas that read one cell together.
+    pub fn unlink(&mut self, sheet: usize, cells: &[(u32, u32)]) {
+        let mut gone = FxHashSet::default();
+        let mut read = FxHashSet::default();
+        for &(r, c) in cells {
+            let id = CellId::new(sheet, r, c);
+            let Some(areas) = self.precedents.remove(&id) else {
+                continue;
+            };
+            gone.insert(id);
+            for a in areas.iter().filter(|a| a.size() <= SMALL_AREA) {
+                for r in a.r1..=a.r2 {
+                    read.extend((a.c1..=a.c2).map(|c| CellId::new(a.sheet, r, c)));
+                }
+            }
+        }
+        if gone.is_empty() {
+            return;
+        }
+        self.graph_version += 1;
+        for key in read {
+            let none_left = match self.dependents.get_mut(&key) {
+                Some(Readers::One(a)) => gone.contains(a),
+                Some(Readers::Many(v)) => {
+                    v.retain(|d| !gone.contains(d));
+                    v.is_empty()
+                }
+                None => false,
+            };
+            if none_left {
+                self.dependents.remove(&key);
+            }
+        }
+        self.range_deps.remove_owners(gone.into_iter());
+    }
+
+    fn put_formula(
+        &mut self,
+        id: CellId,
+        formula: Formula,
+        areas: Vec<Area>,
+        volatile: bool,
+        fixed: bool,
+    ) {
+        let (sheet, row, col) = (id.sheet, id.row, id.col);
+        self.remove_formula(id);
         self.register(id, areas);
         if volatile {
             self.volatile.insert(id);
@@ -748,8 +836,8 @@ impl Workbook {
         self.sheets[sheet].cells.insert(
             (row, col),
             CellData {
-                fixed: fixed.is_some_and(|(r, c)| r > 0 && c > 0),
-                formula: Some(Arc::new(Formula::new(expr, text).with_fixed(fixed))),
+                fixed,
+                formula: Some(Arc::new(formula)),
                 value: old,
                 pending: false,
             },
@@ -803,6 +891,40 @@ impl Workbook {
             volatile,
             web: volatile && formula.to_ascii_uppercase().contains("WEBSERVICE"),
         })
+    }
+
+    /// [`Workbook::parse_formula`] of a formula with a result, after rows or columns `moved`:
+    /// also whether that result stands ([`LinesMoved`]).
+    ///
+    /// # Errors
+    /// The formula does not parse.
+    pub fn parse_moved(
+        &self,
+        sheet: usize,
+        row: u32,
+        col: u32,
+        formula: &str,
+        moved: &LinesMoved,
+    ) -> Result<(ParsedFormula, bool), ParseError> {
+        let id = CellId::new(sheet, row, col);
+        let expr = parse(formula)?;
+        let (mut areas, volatile) = self.collect_deps(&expr, id);
+        areas.shrink_to_fit();
+        let area = |e: &Expr| match e {
+            Expr::Ref(r) => match static_areas(r, self, sheet)[..] {
+                [a] => Some(a),
+                _ => None,
+            },
+            _ => None,
+        };
+        let keeps = !volatile && moved.keeps(id, &expr, &areas, &area);
+        let parsed = ParsedFormula {
+            formula: Formula::loaded(expr, formula, !keeps),
+            areas,
+            volatile,
+            web: false,
+        };
+        Ok((parsed, keeps))
     }
 
     /// [`Workbook::load_formula`] of a formula parsed for this cell.
@@ -1735,46 +1857,67 @@ impl Workbook {
         } else {
             seeds
         };
+        /// Lists of at least so many readers are looked for among those there are.
+        const SHARED: usize = 4;
         // Visited cell → node index (`u32::MAX` for non-formula cells).
         let mut seen: FxHashMap<CellId, u32> = FxHashMap::default();
         let mut nodes = Vec::new();
-        let mut edges: Vec<(u32, CellId)> = Vec::new();
+        let mut list_of = Vec::new();
+        let mut lists: Vec<Vec<CellId>> = vec![Vec::new()];
+        let mut known: FxHashMap<Vec<CellId>, u32> = FxHashMap::default();
+        let mut readers: Vec<CellId> = Vec::new();
         let mut stack = seeds;
         while let Some(c) = stack.pop() {
             if seen.contains_key(&c) {
                 continue;
             }
-            let ci = if self.is_formula(c) {
+            let is_node = self.is_formula(c);
+            let ci = if is_node {
                 nodes.push(c);
                 (nodes.len() - 1) as u32
             } else {
                 u32::MAX
             };
             seen.insert(c, ci);
-            let mut reader = |d: CellId| {
-                if ci != u32::MAX {
-                    edges.push((ci, d));
-                }
-                if !seen.contains_key(&d) {
-                    stack.push(d);
-                }
-            };
+            readers.clear();
             // An array formula entered over a range is one formula: who reads any cell of the
             // range reads it (and is in a circle when it reads that cell, too).
-            match self.fixed_area(c).filter(|_| ci != u32::MAX) {
-                Some(area) => self.for_each_reader_of(&area, &mut reader),
-                None => self.for_each_reader(c, &mut reader),
+            match self.fixed_area(c).filter(|_| is_node) {
+                Some(area) => self.for_each_reader_of(&area, &mut |d| readers.push(d)),
+                None => self.for_each_reader(c, &mut |d| readers.push(d)),
             }
-        }
-        let mut succ = vec![Vec::new(); nodes.len()];
-        for (ci, d) in edges {
-            if let Some(&di) = seen.get(&d) {
-                if di != u32::MAX {
-                    succ[ci as usize].push(di);
+            let shared = readers.len() >= SHARED;
+            let there = if shared {
+                known.get(readers.as_slice()).copied()
+            } else {
+                None
+            };
+            let list = there.unwrap_or_else(|| {
+                stack.extend(readers.iter().filter(|d| !seen.contains_key(*d)));
+                if readers.is_empty() || !(shared || is_node) {
+                    return 0;
                 }
+                let list = lists.len() as u32;
+                lists.push(readers.clone());
+                if shared {
+                    known.insert(readers.clone(), list);
+                }
+                list
+            });
+            if is_node {
+                list_of.push(list);
             }
         }
-        DirtyGraph { nodes, succ }
+        let node = |d: &CellId| seen.get(d).copied().filter(|di| *di != u32::MAX);
+        let lists = lists
+            .iter()
+            .map(|l| l.iter().filter_map(node).collect())
+            .collect();
+        DirtyGraph {
+            nodes,
+            list_of,
+            lists,
+        }
     }
     // ------------------------------------------------------------ recalc
 
@@ -2485,8 +2628,11 @@ const MAX_THREADS: usize = 8;
 /// Dirty formula cells of one recalculation pass and the edges between them.
 struct DirtyGraph {
     nodes: Vec<CellId>,
-    /// `succ[i]`: dirty formula cells reading node `i` (one entry per reference).
-    succ: Vec<Vec<u32>>,
+    /// The list with the readers of each node. Cells of a range that many formulas read have
+    /// one list together: 100 000 cells read by 50 formulas would be 5 million edges.
+    list_of: Vec<u32>,
+    /// Dirty formula cells reading a node (one entry per reference).
+    lists: Vec<Vec<u32>>,
 }
 
 /// One evaluation step of a recalculation pass (node indices while ordering, cells in
@@ -2530,22 +2676,26 @@ impl DirtyGraph {
 
     /// `goal` with the nodes it depends on and the edges between them; the other nodes.
     fn leading_to(self, goal: CellId) -> (Self, Vec<CellId>) {
-        let mut reads: Vec<Vec<u32>> = vec![Vec::new(); self.nodes.len()];
-        for (i, list) in self.succ.iter().enumerate() {
+        let mut lists_with: Vec<Vec<u32>> = vec![Vec::new(); self.nodes.len()];
+        for (l, list) in self.lists.iter().enumerate() {
             for &d in list {
-                reads[d as usize].push(i as u32);
+                lists_with[d as usize].push(l as u32);
             }
         }
+        let mut members: Vec<Vec<usize>> = vec![Vec::new(); self.lists.len()];
+        for (i, l) in self.list_of.iter().enumerate() {
+            members[*l as usize].push(i);
+        }
         let mut needed = vec![false; self.nodes.len()];
-        let mut stack: Vec<usize> = self
-            .nodes
-            .iter()
-            .position(|id| *id == goal)
+        let mut stack: Vec<usize> = (self.nodes.iter().position(|id| *id == goal))
             .into_iter()
             .collect();
         while let Some(i) = stack.pop() {
             if !std::mem::replace(&mut needed[i], true) {
-                stack.extend(reads[i].iter().map(|p| *p as usize));
+                for l in &lists_with[i] {
+                    // Once is enough for the cells of a list.
+                    stack.append(&mut members[*l as usize]);
+                }
             }
         }
         let others = (self.nodes.iter().zip(&needed))
@@ -2558,25 +2708,28 @@ impl DirtyGraph {
     /// The nodes `wanted` and the edges between them.
     fn keep(self, wanted: impl Fn(usize, &CellId) -> bool) -> Self {
         let mut map = vec![u32::MAX; self.nodes.len()];
-        let mut nodes = Vec::new();
-        for (i, id) in self.nodes.iter().enumerate() {
+        let (mut nodes, mut list_of) = (Vec::new(), Vec::new());
+        for (i, (id, list)) in self.nodes.iter().zip(&self.list_of).enumerate() {
             if wanted(i, id) {
                 map[i] = nodes.len() as u32;
                 nodes.push(*id);
+                list_of.push(*list);
             }
         }
-        let mut succ = vec![Vec::new(); nodes.len()];
-        for (i, list) in self.succ.into_iter().enumerate() {
-            let from = map[i];
-            if from == u32::MAX {
-                continue;
-            }
-            succ[from as usize] = list
-                .into_iter()
-                .filter_map(|d| Some(map[d as usize]).filter(|&m| m != u32::MAX))
-                .collect();
+        let kept = |d: u32| Some(map[d as usize]).filter(|m| *m != u32::MAX);
+        let lists = (self.lists.into_iter())
+            .map(|l| l.into_iter().filter_map(kept).collect())
+            .collect();
+        DirtyGraph {
+            nodes,
+            list_of,
+            lists,
         }
-        DirtyGraph { nodes, succ }
+    }
+
+    /// The readers of node `i`.
+    fn succ(&self, i: u32) -> &[u32] {
+        &self.lists[self.list_of[i as usize] as usize]
     }
 
     /// Evaluation order: Kahn's topological sort by levels for the acyclic
@@ -2598,9 +2751,15 @@ impl DirtyGraph {
 
     fn order(&self, par_min: usize) -> Vec<Step<u32>> {
         let n = self.nodes.len();
+        // Nodes to come of each list, and lists to come that name each node: a node is ready
+        // when all nodes of all lists with it are done.
+        let mut left = vec![0u32; self.lists.len()];
+        for l in &self.list_of {
+            left[*l as usize] += 1;
+        }
         let mut indeg = vec![0u32; n];
-        for s in &self.succ {
-            for &d in s {
+        for (list, _) in self.lists.iter().zip(&left).filter(|(_, left)| **left > 0) {
+            for &d in list {
                 indeg[d as usize] += 1;
             }
         }
@@ -2612,7 +2771,12 @@ impl DirtyGraph {
             done += level.len();
             let mut next = Vec::new();
             for &i in &level {
-                for &d in &self.succ[i as usize] {
+                let left = &mut left[self.list_of[i as usize] as usize];
+                *left -= 1;
+                if *left > 0 {
+                    continue;
+                }
+                for &d in self.succ(i) {
                     let e = &mut indeg[d as usize];
                     *e -= 1;
                     if *e == 0 {
@@ -2639,7 +2803,7 @@ impl DirtyGraph {
             }
             let mut preds = vec![Vec::new(); rest.len()];
             for (k, &i) in rest.iter().enumerate() {
-                for &d in &self.succ[i as usize] {
+                for &d in self.succ(i) {
                     let ld = local[d as usize];
                     if ld != u32::MAX {
                         preds[ld as usize].push(k);

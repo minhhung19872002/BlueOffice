@@ -210,3 +210,40 @@ fn value_for_one_cell() {
     assert_eq!(wb.value(0, 199, 1), num(207.0));
     assert_eq!(wb.value(0, 6, 3), num(7.0));
 }
+
+/// Cells of a range that several formulas read have one list of readers; one of the cells is in
+/// a circle with one of the readers.
+#[test]
+fn many_readers_of_one_range() {
+    let mut wb = Workbook::with_sheets(&["S"]);
+    let set = |wb: &mut Workbook, r: u32, c: u32, f: &str| {
+        wb.set_formula(0, r, c, f).expect("formula");
+    };
+    wb.set_value(0, 0, 9, 1.0);
+    for r in 0..300 {
+        set(&mut wb, r, 0, &format!("$J$1*{}", r + 1));
+    }
+    for r in 0..6 {
+        set(&mut wb, r, 2, "SUM($A$1:$A$300)");
+        // Ready only after its sum, though it reads the range, too.
+        set(&mut wb, r, 1, &format!("SUM($A$1:$A$300)+C{}", r + 1));
+    }
+    set(&mut wb, 6, 0, "C1*0+5");
+    let all = 300.0 * 301.0 / 2.0 - 7.0;
+    for x in [1.0, 2.0] {
+        wb.set_value(0, 0, 9, x);
+        wb.recalculate();
+        assert_eq!(wb.circular_references().len(), 2, "A7 and C1");
+        assert_eq!(wb.value(0, 0, 2), num(0.0));
+        assert_eq!(wb.value(0, 0, 1), num(all * x));
+        for r in 1..6 {
+            assert_eq!(wb.value(0, r, 2), num(all * x), "C{}", r + 1);
+            assert_eq!(wb.value(0, r, 1), num(all * x * 2.0), "B{}", r + 1);
+        }
+    }
+    // Without the circle.
+    wb.set_value(0, 6, 0, 0.0);
+    wb.recalculate();
+    assert!(wb.circular_references().is_empty());
+    assert_eq!(wb.value(0, 0, 1), num(all * 4.0));
+}

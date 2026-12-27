@@ -5554,7 +5554,7 @@ impl SheetEngine {
         }
         .map_err(|e| EngineError::Sheet(e.to_string()))?;
         let step = before.finish(wb);
-        self.live.reload(wb);
+        self.live.reload_moved(wb, sheet, &shift);
         self.invalidate(Some(sheet));
         self.push_undo(UndoEntry::Structure(Box::new(step)));
         if let Some(c) = self.collab.as_mut() {
@@ -5599,8 +5599,12 @@ impl SheetEngine {
             }
             UndoEntry::Structure(step) => {
                 let wb = self.wb.as_deref_mut().ok_or(EngineError::NoDocument)?;
+                let (sheet, shift) = step.change();
                 let inv = step.apply(wb);
-                self.live.reload(wb);
+                match shift.band {
+                    None => self.live.reload_moved(wb, sheet, &shift.shift),
+                    Some(_) => self.live.reload(wb),
+                }
                 self.invalidate(None);
                 return Ok(UndoEntry::Structure(Box::new(inv)));
             }

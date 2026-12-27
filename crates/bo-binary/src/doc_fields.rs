@@ -33,7 +33,7 @@ struct Open {
     nested: bool,
     link: Option<Link>,
     /// Of an object: the number of its storage.
-    object: Option<Option<u32>>,
+    object: Option<ObjectId>,
     /// Its first item, when that is in this paragraph.
     start: Option<usize>,
     form: Option<FormField>,
@@ -148,7 +148,7 @@ impl Line {
         f.in_value = true;
         // The picture of an object stays without the field around it.
         if let (Some(start), true) = (f.start, is_object(&f.code)) {
-            f.object = Some(chp.place);
+            f.object = Some(ObjectId(chp.place));
             self.keep_markup(start);
             let from = self.items.len();
             if let Some(f) = self.fields.last_mut() {
@@ -170,7 +170,7 @@ impl Line {
         let Some(f) = self.fields.pop() else {
             return;
         };
-        if let Some(id) = f.object {
+        if let Some(ObjectId(id)) = f.object {
             self.objects.push((f.start, f.code, id));
             return;
         }
@@ -250,6 +250,10 @@ impl Line {
         std::mem::take(&mut self.items)
     }
 }
+
+/// The number of the storage of an object, if its field tells it.
+#[derive(Debug, Clone, Copy)]
+struct ObjectId(Option<u32>);
 
 /// Whether `item` is a mark or the code of a field.
 pub(crate) fn is_mark(item: &RunContent) -> bool {

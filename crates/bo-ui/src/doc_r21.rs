@@ -219,8 +219,8 @@ impl DocWindow {
 
     /// The text of that bar.
     fn r21_lost_text(&self) -> String {
-        let parts: Vec<&str> = (self.view.engine().lost().iter())
-            .map(|k| self.strings.get(&format!("legacy.lost.{k}")))
+        let parts: Vec<String> = (self.view.engine().lost().iter())
+            .map(|k| self.strings.get(&format!("legacy.lost.{k}")).to_owned())
             .collect();
         (self.strings).fmt("legacy.lost.docNotice", &[("parts", &parts.join(", "))])
     }

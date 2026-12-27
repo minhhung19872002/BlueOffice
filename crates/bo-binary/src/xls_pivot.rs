@@ -323,12 +323,15 @@ impl Field {
     }
 }
 
+/// A field, and the item of a field.
+type FormulaName = (Option<u16>, Option<(u16, u16)>);
+
 /// §2.4.286 SxFmla with its names, and for a calculated item what it is.
 #[derive(Default)]
 struct Formula {
     rgce: Vec<u8>,
     /// Fields (§2.4.294 SxName) and items (§2.4.297 SXPair).
-    names: Vec<(Option<u16>, Option<(u16, u16)>)>,
+    names: Vec<FormulaName>,
     /// The item it is: the field and the numbers of items (§2.4.285 SxFilt, §2.4.291 SxItm).
     item: Vec<(u16, Vec<u16>)>,
     of_item: bool,
@@ -336,7 +339,7 @@ struct Formula {
 
 impl Formula {
     fn text(&self, fields: &[Field]) -> Result<String> {
-        let name = |(field, item): &(Option<u16>, Option<(u16, u16)>)| {
+        let name = |(field, item): &FormulaName| {
             let field_of = |k: u16| fields.get(usize::from(k));
             if let Some((field, item)) = item {
                 let of = field_of(*field)?;
@@ -447,9 +450,8 @@ struct Cache {
 
 #[allow(clippy::too_many_lines)]
 fn cache(stream: &[u8], head: &CacheHead) -> Result<Cache> {
-    let source = match &head.source {
-        Ok(s) => s,
-        Err(_) => return Err(malformed("source of a pivot cache")),
+    let Ok(source) = &head.source else {
+        return Err(malformed("source of a pivot cache"));
     };
     let mut db = None;
     let mut date = 0.0;

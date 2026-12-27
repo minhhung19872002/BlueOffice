@@ -36,5 +36,8 @@ pub mod textwarp;
 pub mod theme;
 
 pub use color::{resolve as resolve_color, ColorContext, Rgba};
-pub use geom::{evaluate as evaluate_geometry, Evaluated, FillMode, Seg, ShapePath};
+pub use geom::{
+    evaluate as evaluate_geometry, evaluate_pt as evaluate_geometry_pt, Evaluated, FillMode, Seg,
+    ShapePath,
+};
 pub use presets::{preset, preset_names};

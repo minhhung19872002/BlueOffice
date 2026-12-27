@@ -59,7 +59,7 @@
 }
 
 .selected {
-  background: var(--bo-selection, #e3f1ef);
+  background: var(--bo-active);
 }
 
 .tag {
@@ -72,15 +72,46 @@
 
 .actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   margin-top: 8px;
 }
 
-.editPanel {
-  margin-top: 10px;
-  padding-top: 8px;
-  border-top: 1px solid var(--bo-border, #d0d7de);
+.list {
+  max-height: 46vh;
+  margin-top: 8px;
+  overflow-y: auto;
+  border: 1px solid var(--bo-border);
+}
+
+.ruleName {
+  padding: 2px 4px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.ruleName:focus-visible {
+  outline: 2px solid var(--bo-focus);
+}
+
+.reference {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
+  gap: 4px;
+  min-width: 170px;
+}
+
+.scale {
+  display: block;
+  width: 120px;
+  height: 20px;
+  border: 1px solid var(--bo-border);
+}
+
+.icons {
+  display: flex;
+  gap: 2px;
 }

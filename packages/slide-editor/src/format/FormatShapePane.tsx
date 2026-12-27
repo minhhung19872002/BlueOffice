@@ -1101,6 +1101,35 @@ const GLOW_SIZES = [5, 8, 11, 18];
 
 const box = (style: Record<string, string>) => <span className={styles.shape} style={style} />;
 
+/** The outer shadows as tiles. */
+export const shadowTiles = (t: (key: string, o?: Record<string, unknown>) => string) =>
+  SHADOWS.map((a) => {
+    const rad = ((a ?? 0) * Math.PI) / 180;
+    const d = a === null ? 0 : 4;
+    return {
+      id: a === null ? 'center' : String(a),
+      label: a === null ? t('slideFormat.shadowCenter') : t('slideFormat.shadowTo', { n: a }),
+      value: a === null ? { ...SHADOW, size: 102, blur: 5, distance: 0 } : { ...SHADOW, angle: a },
+      face: box({
+        boxShadow: `${(d * Math.cos(rad)).toFixed(1)}px ${(d * Math.sin(rad)).toFixed(1)}px 4px 1px rgb(0 0 0 / 45%)`,
+      }),
+    };
+  });
+
+/** The reflections as tiles. */
+export const reflectionTiles = (t: (key: string, o?: Record<string, unknown>) => string) =>
+  REFLECTION_PRESETS.filter((p) => p.size !== null).map((p) => ({
+    id: p.id,
+    label: t(`shapeEffects.reflectionPreset.${p.id}`),
+    value: { ...REFLECTION, size: (p.size ?? 0) * 100, distance: p.distance },
+    face: (
+      <span className={styles.mirror}>
+        {box({})}
+        <span style={{ height: (p.size ?? 0) * 14, marginTop: p.distance ? 3 : 0 }} />
+      </span>
+    ),
+  }));
+
 function EffectFields({
   t,
   f,
@@ -1197,22 +1226,7 @@ function EffectFields({
         {presets(
           'shadow',
           3,
-          SHADOWS.map((a) => {
-            const rad = ((a ?? 0) * Math.PI) / 180;
-            const d = a === null ? 0 : 4;
-            return {
-              id: a === null ? 'center' : String(a),
-              label:
-                a === null ? t('slideFormat.shadowCenter') : t('slideFormat.shadowTo', { n: a }),
-              value:
-                a === null
-                  ? { ...SHADOW, size: 102, blur: 5, distance: 0 }
-                  : { ...SHADOW, angle: a },
-              face: box({
-                boxShadow: `${(d * Math.cos(rad)).toFixed(1)}px ${(d * Math.sin(rad)).toFixed(1)}px 4px 1px rgb(0 0 0 / 45%)`,
-              }),
-            };
-          }),
+          shadowTiles(t),
           {
             label: t('slideFormat.innerShadows'),
             items: SHADOWS.map((a) => {
@@ -1258,26 +1272,7 @@ function EffectFields({
         {num(shadow, SHADOW, 'distance', t('slideFormat.distance'), 'pt', 200)}
       </Section>
       <Section id="reflection" title={t('slideFormat.reflection')}>
-        {presets(
-          'reflection',
-          3,
-          REFLECTION_PRESETS.filter((p) => p.size !== null).map((p) => ({
-            id: p.id,
-            label: t(`shapeEffects.reflectionPreset.${p.id}`),
-            value: { ...REFLECTION, size: (p.size ?? 0) * 100, distance: p.distance },
-            face: (
-              <span className={styles.mirror}>
-                {box({})}
-                <span
-                  style={{
-                    height: (p.size ?? 0) * 14,
-                    marginTop: p.distance ? 3 : 0,
-                  }}
-                />
-              </span>
-            ),
-          })),
-        )}
+        {presets('reflection', 3, reflectionTiles(t))}
         {num(reflection, REFLECTION, 'transparency', t('slideFormat.transparency'), '%', 100)}
         {num(reflection, REFLECTION, 'size', t('slideFormat.effectSize'), '%', 100)}
         {num(reflection, REFLECTION, 'blur', t('slideFormat.blur'), 'pt', 100)}
@@ -1575,6 +1570,8 @@ function TextBoxFields({
 
 type Page = 'paint' | 'effects' | 'size' | 'picture' | 'textPaint' | 'textBox';
 
+const PAGE_OF = { shape: 'paint', text: 'textPaint', size: 'size' } as const;
+
 export function FormatShapePane({
   edit,
   query,
@@ -1582,6 +1579,7 @@ export function FormatShapePane({
   pickPicture,
   clipboardPicture,
   slideSize = [960, 540],
+  open,
 }: {
   /** Asked again whenever the engine answers an edit. */
   edit: { selection: { length: number }; slide?: number; slidesChanged?: boolean } | null;
@@ -1593,12 +1591,19 @@ export function FormatShapePane({
   clipboardPicture?: () => Promise<string | null>;
   /** Points. */
   slideSize?: readonly [number, number];
+  /** The part a command asked for; `n` changes with every call. */
+  open?: { part: 'shape' | 'text' | 'size'; n: number };
 }) {
   const { t, i18n } = useTranslation();
   const unit = lengthUnit(i18n.language);
   const [f, setF] = useState<SlideShapeFormat | null>(null);
   const [palette, setPalette] = useState<SlidePaintPalette | null>(null);
-  const [chosen, setPage] = useState<Page>('paint');
+  const [chosen, setPage] = useState<Page>(open ? PAGE_OF[open.part] : 'paint');
+  const [asked, setAsked] = useState(open?.n);
+  if (open && open.n !== asked) {
+    setAsked(open.n);
+    setPage(PAGE_OF[open.part]);
+  }
   const some = !!edit?.selection.length;
   useEffect(() => {
     let live = true;

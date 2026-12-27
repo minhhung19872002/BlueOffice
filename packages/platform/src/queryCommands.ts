@@ -66,6 +66,12 @@ export const DOC_QUERY_COMMANDS: readonly string[] = [
   // The enclosed character at the caret (dialog), the ink of the pages.
   'encloseInfo',
   'inkInfo',
+  // Results of Find, the table line under the pointer, more dialogs.
+  'findResults',
+  'tableLineAt',
+  'design',
+  'equation',
+  'signatureLines',
   // Draws generated chart texts in the language of the interface.
   'setUiLanguage',
 ];

@@ -26,7 +26,7 @@
 
 use crate::text::{chars_to_width, lines, number_text, width_to_chars};
 use crate::{Result, TabularError};
-use bo_formula::{format_with, parse_with, ParseOptions, RefStyle};
+use bo_formula::{format_with, parse_with, same_name, Expr, ParseOptions, RefStyle, SheetRef};
 use bo_model::sheet::{
     Cell, CellAlignment, CellError, CellValue, CellXf, ColInfo, DefinedName, Formula, FormulaKind,
     Workbook, Worksheet, MAX_COLS, MAX_ROWS,
@@ -91,6 +91,27 @@ fn to_a1(expr: &str, row: u32, col: u32) -> Option<String> {
     };
     let parsed = parse_with(text, &opts).ok()?;
     Some(format_with(&parsed, &ParseOptions::default()))
+}
+
+/// The references of the A1 formula `formula` that name sheet `from` (`None`: no sheet), naming
+/// `to` instead.
+fn with_sheet(formula: &str, from: Option<&str>, to: Option<&str>) -> Option<String> {
+    let parsed = parse_with(formula, &ParseOptions::default()).ok()?;
+    let moved = parsed.map(&mut |e| match e {
+        Expr::Ref(mut r) => {
+            let own = match (&r.sheet, from) {
+                (None, None) => true,
+                (Some(s), Some(f)) => s.last.is_none() && same_name(&s.first, f),
+                _ => false,
+            };
+            if own {
+                r.sheet = to.map(SheetRef::single);
+            }
+            Expr::Ref(r)
+        }
+        other => other,
+    });
+    Some(format_with(&moved, &ParseOptions::default()))
 }
 
 /// A1 formula text of the cell (`row`, `col`) → R1C1 expression.
@@ -481,7 +502,10 @@ impl Reader {
         {
             return;
         }
-        if let Some(formula) = to_a1(expr, 0, 0) {
+        // A name of the workbook has no sheet of its own: ECMA-376 Part 1, §18.2.5 definedName
+        // needs the sheet in every reference.
+        let sheet = self.ws.name.as_str();
+        if let Some(formula) = to_a1(expr, 0, 0).and_then(|f| with_sheet(&f, None, Some(sheet))) {
             self.wb_names.push(DefinedName {
                 name,
                 formula,
@@ -823,7 +847,9 @@ pub fn write_sylk(wb: &Workbook, ws: &Worksheet) -> Vec<u8> {
         if n.local_sheet.is_some() || n.name.starts_with("_xlnm.") {
             continue;
         }
-        if let Some(e) = to_r1c1(&n.formula, 0, 0) {
+        // The file has one sheet and does not name it.
+        let own = with_sheet(&n.formula, Some(&ws.name), None);
+        if let Some(e) = own.and_then(|f| to_r1c1(&f, 0, 0)) {
             let _ = write!(out, "NN;N{};E{}\r\n", escape(&n.name), escape(&e));
         }
     }

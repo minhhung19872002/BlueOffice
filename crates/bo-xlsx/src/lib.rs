@@ -52,6 +52,7 @@ pub mod sparkline;
 mod styles;
 mod threaded;
 pub mod timeline;
+mod validation;
 mod write;
 mod xml;
 pub mod xml2003;
@@ -90,6 +91,9 @@ pub enum XlsxError {
     /// CSV input exceeds a size limit.
     #[error("CSV input exceeds limits: {0}")]
     CsvLimit(String),
+    /// The cells hold more text than can be kept.
+    #[error("the cells of the workbook hold too much text")]
+    TooMuchText,
 }
 
 /// Result alias for this crate.

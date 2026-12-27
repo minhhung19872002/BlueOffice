@@ -179,10 +179,15 @@ impl EditorWindow {
 
     /// Something to know, with OK.
     pub(crate) fn show_notice30(&mut self, text: String) {
+        self.notice36(self.t("pdfRound30.embedded"), text);
+    }
+
+    /// The same under another title.
+    pub(crate) fn notice36(&mut self, title: String, text: String) {
         let width = (crate::editor_form8::text_w(&text, 14.4) + 110.0).max(420.0);
         let ok = [width - 152.0, 137.0, 123.0, 33.0];
         let mut f = Form::new(
-            self.t("pdfRound30.embedded"),
+            title,
             (width, 190.0),
             vec![
                 Ctl::Info { x: 45.0, y: 83.0 },

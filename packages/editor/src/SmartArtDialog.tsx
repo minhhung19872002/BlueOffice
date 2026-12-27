@@ -75,7 +75,13 @@ const previewCache = new Map<string, Promise<SmartArtPreview[]>>();
 export type SmartArtPreviewLoader = (
   colors: SlideSmartArtColors,
   style: SlideSmartArtStyle,
-  one?: { layout: SlideSmartArtLayout; of: 'colors' | 'styles' },
+  one?: {
+    layout: SlideSmartArtLayout;
+    of: 'colors' | 'styles';
+    items: SlideSmartArtItem[];
+    width: number;
+    height: number;
+  },
 ) => Promise<SmartArtPreview[]>;
 
 /** The cached thumbnails for `colors` / `style` (a failed load is not kept). */

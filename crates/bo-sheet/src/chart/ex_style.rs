@@ -167,11 +167,12 @@ impl ExFill {
         };
         let stops = stops
             .iter()
-            .map(|(at, c)| GradientStop {
-                offset: *at as f32,
-                color: c.on(own),
+            .map(|(at, c)| {
+                let Rgba(r, g, b, a) = c.on(own);
+                (*at as f32, [r, g, b, a])
             })
             .collect();
+        let stops = shaded(stops);
         let (cx, cy) = (f64::midpoint(l, r), f64::midpoint(t, b));
         Some(match angle {
             // To the corners, from the middle wherever §20.1.8.31 fillToRect is (measured).
@@ -398,6 +399,17 @@ impl ExStyle {
             f => f.flat(own) == Some(line),
         }
     }
+}
+
+/// The stops drawn for those of a file.
+pub(crate) fn shaded(stops: Vec<bo_drawingml::gradient::Stop>) -> Vec<GradientStop> {
+    bo_drawingml::gradient::shaded(stops)
+        .into_iter()
+        .map(|(offset, [r, g, b, a])| GradientStop {
+            offset,
+            color: Rgba(r, g, b, a),
+        })
+        .collect()
 }
 
 /// Relative luminance (WCAG 2.2), 0 to 1.

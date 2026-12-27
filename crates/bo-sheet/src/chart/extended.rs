@@ -1141,8 +1141,7 @@ fn sunburst(
             if lines.is_empty() || half > free {
                 continue;
             }
-            let own = s.own.get(&part[0]).is_some();
-            let ink = match look.ex.as_ref().filter(|_| !own) {
+            let ink = match look.ex.as_ref().filter(|_| own.is_none()) {
                 Some(ex) => ex.inside(color(None, 0)),
                 None => ink,
             };

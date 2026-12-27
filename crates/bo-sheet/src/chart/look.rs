@@ -415,16 +415,10 @@ impl Look {
                 y1: bbox[1] as f32,
                 x2: bbox[0] as f32,
                 y2: bbox[3] as f32,
-                stops: vec![
-                    GradientStop {
-                        offset: 0.0,
-                        color: tint(c, 0.4),
-                    },
-                    GradientStop {
-                        offset: 1.0,
-                        color: c,
-                    },
-                ],
+                stops: {
+                    let Rgba(r0, g0, b0, a0) = tint(c, 0.4);
+                    super::ex_style::shaded(vec![(0.0, [r0, g0, b0, a0]), (1.0, [r, g, b, c.3])])
+                },
             }),
             SeriesFill::Outline => None,
         };

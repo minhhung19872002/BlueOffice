@@ -2,7 +2,7 @@
 //! reference spreadsheet offers for these types.
 
 use super::*;
-use bo_model::chart_style::{PartStyle, StyleEntry, StyleFill};
+use bo_model::chart_style::{DataLabels, PartStyle, StyleEntry, StyleFill};
 
 const ACCENT: Rgba = Rgba(0x44, 0x72, 0xC4, 255);
 
@@ -26,13 +26,13 @@ fn solid(name: &str) -> StyleFill {
 }
 
 fn chart(kind: ChartKind, vals: &[f64], style: PartStyle) -> Chart {
-    let cats = (0..vals.len()).map(|i| format!("N{i}")).collect();
+    let categories = (0..vals.len()).map(|i| format!("N{i}")).collect();
     let mut c = Chart {
         plots: vec![ChartPlot {
             kind,
             series: vec![ChartSeries {
-                cats,
-                vals: vals.iter().map(|v| Some(*v)).collect(),
+                categories,
+                values: vals.iter().map(|v| Some(*v)).collect(),
                 ..ChartSeries::default()
             }],
             ..ChartPlot::default()
@@ -101,8 +101,9 @@ fn a_gradient_of_the_style_has_the_measured_stops() {
         })
         .collect();
     assert_eq!(bars.len(), 2);
-    // Each bar from its own top to its own bottom.
-    assert!(bars[0].1 <= bars[1].0 && bars[0].0 < bars[0].1);
+    // One run over both bars.
+    assert!((bars[0].0 - bars[1].0).abs() < 1e-3 && (bars[0].1 - bars[1].1).abs() < 1e-3);
+    assert!(bars[0].1 - bars[0].0 > 100.0);
     let want = [[168, 183, 223], [154, 171, 217], [135, 158, 215]];
     for (s, w) in bars[0].2.iter().zip(want) {
         let Rgba(r, g, b, _) = s.color;
@@ -232,4 +233,54 @@ fn texts_and_background_are_those_of_the_style() {
     };
     // The area and its four edges.
     assert_eq!(drawn(&c).0.len(), 5);
+}
+
+// Styles 366, 369, 385, 398 and 424: labels on the parts of a chart keep their colour only where it
+// is 4.5 times as light or as dark as the fill.
+#[test]
+fn labels_on_a_part_are_readable() {
+    let gradient = StyleFill::Gradient(vec![(0, own(&[])), (100_000, own(&[]))], None);
+    for (fill, text, want) in [
+        (solid("phClr"), Some(ChartColor::Rgb(0x59_5959)), [254; 3]),
+        (
+            solid("phClr"),
+            Some(ChartColor::Scheme("lt1".into())),
+            [255; 3],
+        ),
+        (gradient, Some(ChartColor::Rgb(0xF2_F2F2)), [0x42; 3]),
+        (StyleFill::None, None, [0xB2; 3]),
+    ] {
+        let style = PartStyle {
+            point: StyleEntry {
+                fill,
+                ..StyleEntry::default()
+            },
+            label: StyleEntry {
+                color: text,
+                ..StyleEntry::default()
+            },
+            ..PartStyle::default()
+        };
+        let (_, texts) = drawn(&chart(ChartKind::Funnel, &[30.0], style));
+        let Rgba(r, g, b, _) = texts.iter().find(|t| t.0 == "30").unwrap().1;
+        for (got, want) in [r, g, b].into_iter().zip(want) {
+            assert!(got.abs_diff(want) <= 2, "{r} {g} {b} for {want}");
+        }
+    }
+}
+
+// The line of the names is at the bottom of the plot, not at zero.
+#[test]
+fn the_axis_line_is_below_negative_values() {
+    let mut c = chart(ChartKind::Waterfall, &[10.0, -30.0], PartStyle::default());
+    c.format.part_style = None;
+    c.format.data_labels = None;
+    let (cmds, _) = drawn(&c);
+    let lowest = |c: &Command| match c {
+        Command::Line { y1, y2, .. } => Some(y1.max(*y2)),
+        _ => None,
+    };
+    let bottom = cmds.iter().filter_map(lowest).fold(0.0_f32, f32::max);
+    let on_it = |c: &&Command| matches!(c, Command::Line { y1, color, .. } if (*y1 - bottom).abs() < 0.01 && *color == AXIS);
+    assert_eq!(cmds.iter().filter(on_it).count(), 1);
 }

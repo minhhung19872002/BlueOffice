@@ -590,16 +590,23 @@ fn gradient_paint(
     (w, h): (f64, f64),
     mode: FillMode,
 ) -> Paint {
-    let stops: Vec<GradientStop> = g
+    let mut stops: Vec<bo_drawingml::gradient::Stop> = g
         .stops
         .iter()
-        .map(|s| GradientStop {
-            offset: (f64::from(s.pos) / 100_000.0).clamp(0.0, 1.0) as f32,
-            color: shade(cx.color(&s.color, ph), mode),
+        .map(|s| {
+            let Rgba(r, g, b, a) = shade(cx.color(&s.color, ph), mode);
+            let at = (f64::from(s.pos) / 100_000.0).clamp(0.0, 1.0) as f32;
+            (at, [r, g, b, a])
         })
         .collect();
-    let mut stops = stops;
-    stops.sort_by(|a, b| a.offset.total_cmp(&b.offset));
+    stops.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let stops: Vec<GradientStop> = bo_drawingml::gradient::shaded(stops)
+        .into_iter()
+        .map(|(offset, [r, g, b, a])| GradientStop {
+            offset,
+            color: Rgba(r, g, b, a),
+        })
+        .collect();
     match &g.shade {
         // §20.1.8.46 path gradient: approximated by a radial gradient.
         Some(bo_model::slide::GradientShade::Path { fill_to, .. }) => {
@@ -607,7 +614,11 @@ fn gradient_paint(
             let fx = (f64::from(l) + (100_000.0 - f64::from(r))) / 200_000.0;
             let fy = (f64::from(t) + (100_000.0 - f64::from(b))) / 200_000.0;
             let (cxp, cyp) = aff.apply(w * fx, h * fy);
-            let rad = (w.max(h) / 2.0) * std::f64::consts::SQRT_2;
+            // To the farthest corner (measured: half the diagonal from the middle).
+            let rad = [(0.0, 0.0), (w, 0.0), (0.0, h), (w, h)]
+                .iter()
+                .map(|(x, y)| (x - w * fx).hypot(y - h * fy))
+                .fold(0.0_f64, f64::max);
             Paint::Radial {
                 cx: cxp as f32,
                 cy: cyp as f32,
@@ -624,6 +635,22 @@ fn gradient_paint(
             let a = f64::from(ang) / 60_000.0 * std::f64::consts::PI / 180.0;
             let (s, c) = a.sin_cos();
             let half = f64::midpoint(w * c.abs(), h * s.abs());
+            // A scaled angle is one in the square stretched to the box: the lines of one colour are
+            // stretched with it, the direction is square to them (measured on 3 : 1 and 1 : 1.8).
+            let scaled = matches!(
+                other,
+                Some(bo_model::slide::GradientShade::Linear {
+                    scaled: Some(true),
+                    ..
+                })
+            );
+            let (c, s, half) = if scaled && w > 0.0 && h > 0.0 {
+                let (gx, gy) = (c / w, s / h);
+                let long = gx.hypot(gy);
+                (gx / long, gy / long, f64::midpoint(c.abs(), s.abs()) / long)
+            } else {
+                (c, s, half)
+            };
             let (x1, y1) = aff.apply(w / 2.0 - c * half, h / 2.0 - s * half);
             let (x2, y2) = aff.apply(w / 2.0 + c * half, h / 2.0 + s * half);
             Paint::Linear {

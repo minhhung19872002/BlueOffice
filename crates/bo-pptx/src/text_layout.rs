@@ -15,9 +15,14 @@ use bo_render::{Command, Glyph, PathSeg, Rgba};
 use bo_text::{FaceId, FontManager};
 use std::sync::Arc;
 
+mod effects;
+mod turned;
+pub(crate) use turned::Turn;
+
 const EMU_PT: f64 = 12_700.0;
 
 /// Inputs shared by every text body of a slide.
+#[derive(Clone, Copy)]
 pub(crate) struct TextEnv<'a> {
     pub theme: Option<&'a Theme>,
     pub colors: ColorContext<'a>,
@@ -30,6 +35,10 @@ pub(crate) struct TextEnv<'a> {
     pub rels: &'a [bo_model::slide::Rel],
     /// Keys ([`link_key`]) of the hyperlinks followed in the running show.
     pub followed: &'a [String],
+    /// Letters stand upright below each other (§20.1.10.83 wordArtVert); set by the layout.
+    pub upright: bool,
+    /// The text is bent or turned as a whole, and so is its reflection: none for each line.
+    pub whole: bool,
 }
 
 /// What a hyperlink element points at, as one string: the relationship target (a
@@ -126,13 +135,15 @@ struct Style {
     highlight: Option<Rgba>,
     /// Gradient / pattern / picture fill or outline of the glyphs (WordArt, CORE-SHAPE-002).
     fx: Option<Arc<RunFx>>,
-    /// Text shadow (§20.1.8.49 outerShdw in the run's effectLst).
-    shadow: Option<RunShadow>,
+    /// Shadow, glow and reflection (§20.1.8.26 effectLst of the run).
+    effects: Option<Arc<effects::RunEffects>>,
     /// Bold asked of a family without a bold face (`rPr@b` on Calibri Light, Gabriola…):
     /// drawn emboldened on narrower advances, see [`SYNTH_BOLD_ADVANCE`].
     synth_bold: bool,
     /// Space after each character, points (§21.1.2.3.9 rPr@spc, distributed lines).
     track: f64,
+    /// Every letter stands upright in a square cell (§20.1.10.83 wordArtVert).
+    upright: bool,
 }
 
 /// Advance factor of simulated bold. Black-box measurement of the reference presentation
@@ -155,37 +166,6 @@ impl Style {
     }
 }
 
-/// Shadow of the letters of a run, in points.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct RunShadow {
-    dx: f64,
-    dy: f64,
-    blur: f64,
-    color: Rgba,
-}
-
-/// The outer shadow of a run (§21.1.2.3.9 rPr / §20.1.8.26 effectLst / §20.1.8.49 outerShdw).
-fn run_shadow(rp: &RunProps, scale: f64, env: &TextEnv<'_>) -> Option<RunShadow> {
-    let list = rp.extra.iter().find(|e| e.xml.local() == "effectLst")?;
-    let sh = bo_drawingml::props::parse_effects(&list.xml)
-        .into_iter()
-        .find_map(|e| match e {
-            bo_model::slide::Effect::OuterShadow(s) => Some(s),
-            _ => None,
-        })?;
-    #[allow(clippy::cast_precision_loss)]
-    let points = |v: Option<i64>| v.unwrap_or(0) as f64 / EMU_PT * scale;
-    let dist = points(sh.dist);
-    let dir = (f64::from(sh.dir.unwrap_or(0)) / 60_000.0).to_radians();
-    let color = (sh.color.as_ref()).map_or(Rgba(0, 0, 0, 96), |c| to_rgba(resolve(c, &env.colors)));
-    Some(RunShadow {
-        dx: dist * libm::cos(dir),
-        dy: dist * libm::sin(dir),
-        blur: points(sh.blur_rad),
-        color,
-    })
-}
-
 /// Text fill and outline beyond a plain colour (§21.1.2.3.9 rPr: `a:ln`, `a:gradFill`,
 /// `a:pattFill`, `a:blipFill`).
 #[derive(Debug, Clone, PartialEq)]
@@ -204,6 +184,8 @@ pub(crate) struct TextFx {
     pub index: usize,
     /// What to paint.
     pub fx: Arc<RunFx>,
+    /// A copy that does not count for the box a gradient runs across.
+    pub copy: bool,
 }
 
 /// The [`RunFx`] of run properties, if the run needs more than a glyph colour.
@@ -348,9 +330,10 @@ fn style_for(
             .highlight
             .as_ref()
             .map(|c| to_rgba(resolve(c, &env.colors))),
-        shadow: run_shadow(rp, scale, env),
+        effects: effects::of(rp, scale, env).map(Arc::new),
         synth_bold,
         track: f64::from(rp.spc.unwrap_or(0)) / 100.0 * scale,
+        upright: env.upright,
     })
 }
 
@@ -375,10 +358,18 @@ fn metrics(fonts: &FontManager, st: &Style) -> (f64, f64) {
     } else {
         (f64::from(info.win_ascent), f64::from(info.win_descent))
     };
-    (asc / upem * st.size, (desc / upem * st.size).max(0.0))
+    let (asc, desc) = (asc / upem * st.size, (desc / upem * st.size).max(0.0));
+    if st.upright {
+        return ((asc + desc) * turned::CELL - desc, desc);
+    }
+    (asc, desc)
 }
 
 fn measure(fonts: &mut FontManager, st: &Style, text: &str) -> f64 {
+    if st.upright {
+        let (asc, desc) = metrics(fonts, st);
+        return (asc + desc + st.track) * clusters(fonts, st, text) as f64;
+    }
     let mut w = 0.0;
     for (range, face) in fonts.itemize(st.face, text) {
         w += f64::from(fonts.measure(face, &text[range], st.size as f32));
@@ -1187,13 +1178,16 @@ fn prefix_advances(fonts: &mut FontManager, st: &Style, text: &str) -> Vec<f64> 
     for (range, face) in fonts.itemize(st.face, text) {
         let upem = f64::from(fonts.info(face).units_per_em.max(1));
         let k = st.size / upem * st.adv();
+        let cell = st.upright.then(|| metrics(fonts, st));
         for g in shaped(fonts, face, &text[range.clone()]).iter() {
             let byte = range.start + g.cluster as usize;
             let ci = starts.partition_point(|&b| b <= byte).saturating_sub(1);
             if let Some(w) = per_char.get_mut(ci) {
-                *w += f64::from(g.x_advance) * k;
+                if cell.is_none() {
+                    *w += f64::from(g.x_advance) * k;
+                }
                 if last != Some(byte) {
-                    *w += st.track;
+                    *w += st.track + cell.map_or(0.0, |(a, d)| a + d);
                     last = Some(byte);
                 }
             }
@@ -1401,6 +1395,11 @@ fn arrange(
     fonts: &mut FontManager,
     from_full_scale: bool,
 ) -> Arranged {
+    let turn = Turn::of(bp.vert.as_deref());
+    let env = &TextEnv {
+        upright: turn.upright(),
+        ..*env
+    };
     // §21.1.2.1.1 bodyPr insets (defaults 0.1" left/right, 0.05" top/bottom).
     let t_ins = bp.t_ins.unwrap_or(45_720) as f64 / EMU_PT;
     let b_ins = bp.b_ins.unwrap_or(45_720) as f64 / EMU_PT;
@@ -1483,7 +1482,11 @@ fn arrange(
         let x0 = l + ci as f64 * (col_w + spc_col);
         for &(ly, pi, li) in col {
             let line = &layout[pi].lines[li];
-            let top = t + dy + ly;
+            let top = if turn.reversed() {
+                b - dy - ly - line.height
+            } else {
+                t + dy + ly
+            };
             let baseline = top + line.height - line.descent;
             // Unwrapped text (wrap="none") aligns within the box, not the unbounded line.
             let avail = if wrap {
@@ -1518,7 +1521,8 @@ fn arrange(
     }
 }
 
-/// Lay out and draw a text body inside `rect` = [l, t, r, b] (points, local).
+/// Lay out and draw a text body inside `rect` = [l, t, r, b] (points, local). Turned text is
+/// drawn in its reading frame ([`Turn`]): the caller gives the body and rectangle in it.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_text(
     body: &TextBody,
@@ -1560,8 +1564,16 @@ pub(crate) fn draw_text_fx(
     let a = arrange(body, bp, stack, rect, env, fonts, false);
     for pl in &a.lines {
         let line = &a.layout[pl.para].lines[pl.line];
+        let mid = pl.top + line.height / 2.0;
+        let mut put = |p: &Piece, x: f64, fonts: &mut FontManager, out: &mut Vec<Command>| {
+            if p.style.upright && p.math.is_none() {
+                turned::emit_upright(fonts, p, x, mid, out, &mut fx);
+            } else {
+                emit(fonts, p, x, pl.baseline, out, &mut fx);
+            }
+        };
         if let Some(bu) = &line.bullet {
-            emit(fonts, bu, pl.x0 + line.bullet_x, pl.baseline, out, &mut fx);
+            put(bu, pl.x0 + line.bullet_x, fonts, out);
         }
         // Highlights lie under all glyphs of the line: a letter may reach over its neighbour's.
         let mut x = pl.x_start;
@@ -1580,7 +1592,7 @@ pub(crate) fn draw_text_fx(
         }
         let mut x = pl.x_start;
         for p in &line.pieces {
-            emit(fonts, p, x, pl.baseline, out, &mut fx);
+            put(p, x, fonts, out);
             x += p.width;
         }
     }
@@ -1620,6 +1632,11 @@ pub struct TextGeometry {
     pub font_scale: f64,
     /// Line spacing reduction as a fraction (0.2 = 20 %).
     pub ln_spc_reduction: f64,
+    /// Clockwise turn of the text in its box, degrees (§21.1.2.1.1 bodyPr@vert): the lines lie
+    /// in the box turned by it about its centre.
+    pub turn: f64,
+    /// The lines follow each other upwards (`mongolianVert`, `wordArtVert`).
+    pub reversed: bool,
 }
 
 impl TextGeometry {
@@ -1645,12 +1662,12 @@ impl TextGeometry {
 
     /// Offset nearest to a local point.
     pub fn offset_at(&self, x: f64, y: f64) -> usize {
-        let Some(line) = self
-            .lines
-            .iter()
-            .find(|l| y < l.top + l.height)
-            .or(self.lines.last())
-        else {
+        let line = if self.reversed {
+            self.lines.iter().find(|l| y >= l.top)
+        } else {
+            self.lines.iter().find(|l| y < l.top + l.height)
+        };
+        let Some(line) = line.or(self.lines.last()) else {
             return 0;
         };
         let mut best = (line.start, f64::MAX);
@@ -1755,6 +1772,8 @@ pub fn text_geometry(
         content_height: a.content_h,
         font_scale: a.scale,
         ln_spc_reduction: a.reduction,
+        turn: 0.0,
+        reversed: Turn::of(bp.vert.as_deref()).reversed(),
     }
 }
 
@@ -1932,33 +1951,32 @@ fn emit(
             adv += f64::from(g.x_advance);
         }
         let filled = st.color.3 > 0 || st.fx.as_ref().is_some_and(|f| f.fill.is_some());
-        if let (Some(sh), true, false) = (st.shadow, filled, sub.trim().is_empty()) {
-            // Outlines, not glyphs: a shadow is no text to read, select or animate.
-            let at = (x + gx + sh.dx, y + sh.dy);
-            let segs = glyph_path(fonts, face, st.size, at, &glyphs);
-            // The outline throws a shadow, too (measured on the reference app).
-            let line = st.fx.as_ref().and_then(|f| f.line.as_ref());
-            let line = line.map_or(0.0, |l| l.w.unwrap_or(9_525) as f64 / EMU_PT);
-            out.push(if sh.blur > 0.0 {
-                Command::BlurPath {
-                    segs,
-                    color: sh.color,
-                    radius: sh.blur as f32,
-                    spread: (line / 2.0) as f32,
-                }
-            } else {
-                Command::Path {
-                    segs,
-                    fill: Some(bo_render::Paint::Solid { color: sh.color }),
-                    stroke: None,
-                }
-            });
+        // The outline has the effects of the letters, too (measured on the reference app).
+        let line = st.fx.as_ref().and_then(|f| f.line.as_ref());
+        let around = (st.effects.as_ref())
+            .filter(|_| filled && !sub.trim().is_empty())
+            .map(|e| (e.clone(), glyphs.clone()));
+        let letters = |glyphs| effects::Letters {
+            face,
+            glyphs,
+            x: x + gx,
+            y,
+            width: adv * k + gap,
+            size: st.size,
+            color: st.color,
+            outline: line.map_or(0.0, |l| l.w.unwrap_or(9_525) as f64 / EMU_PT),
+            fx: st.fx.as_ref(),
+            ascent: effects::ascent(fonts, st),
+        };
+        if let Some((e, glyphs)) = &around {
+            e.behind(fonts, &letters(glyphs), out, fx);
         }
         if let (Some(f), false) = (&st.fx, sub.trim().is_empty()) {
             // WordArt fill / outline: the glyph outlines as a path, painted by the caller.
             fx.push(TextFx {
                 index: out.len(),
                 fx: f.clone(),
+                copy: false,
             });
             out.push(Command::Path {
                 segs: glyph_path(fonts, face, st.size, (x + gx, y), &glyphs),
@@ -1987,6 +2005,9 @@ fn emit(
                 text: sub.to_owned(),
                 glyphs,
             });
+        }
+        if let Some((e, glyphs)) = &around {
+            e.over(fonts, &letters(glyphs), out);
         }
         gx += adv * k + gap + if last.is_some() { st.track } else { 0.0 };
     }
@@ -2044,10 +2065,11 @@ mod tests {
             strike: false,
             baseline: 0.0,
             fx: None,
-            shadow: None,
+            effects: None,
             synth_bold: false,
             highlight: None,
             track: 0.0,
+            upright: false,
         };
         (fm, st)
     }
@@ -2168,6 +2190,8 @@ mod tests {
             part: "",
             rels: &[],
             followed: &[],
+            upright: false,
+            whole: false,
         };
         let t = std::time::Instant::now();
         let g = text_geometry(
@@ -2214,6 +2238,8 @@ mod tests {
             part: "",
             rels: &[],
             followed: &[],
+            upright: false,
+            whole: false,
         };
         let rect = [0.0, 0.0, 300.0, 400.0];
         let stack = TextStyleStack::default();

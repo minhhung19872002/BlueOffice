@@ -1,4 +1,4 @@
-import { GlyphStore, ImageStore, PX_PER_PT } from '@blueoffice/canvas-host';
+import { GlyphStore, ImageStore, pxPerPt } from '@blueoffice/canvas-host';
 import {
   CommandRegistry,
   FileProtectionUi,
@@ -22,7 +22,6 @@ import {
   SmartArtSelection,
   SmartArtTextPane,
   registerSmartArtTools,
-  smartArtDesignGroups,
   smartArtDesignLabels,
   type SmartArtToolsApi,
   latestOnly,
@@ -46,6 +45,7 @@ import {
   useBlueAi,
   translatedName,
   useLeave,
+  useRecovery,
   useTranslate,
   thesaurusMenuEntry,
   useThesaurus,
@@ -115,6 +115,8 @@ import type {
   SlideTransitionKind,
 } from '@blueoffice/platform';
 import {
+  onTextScaleChange,
+  textScale,
   DEFAULT_SHOW_SETUP,
   PASSWORD_REQUIRED,
   SaveFile,
@@ -178,6 +180,7 @@ import {
   type TaskPaneDef,
   type ThemeSetting,
   MiniToolbar,
+  MoreColorsHost,
   isContextMenuKey,
   menuPointOf,
   registryMenuLookup,
@@ -185,6 +188,7 @@ import {
   ribbonMenuLookup,
   type RibbonItem,
   type SlideMenuContext,
+  toBase64,
 } from '@blueoffice/ui';
 import {
   BookOpen,
@@ -194,7 +198,6 @@ import {
   LayoutGrid,
   StickyNote,
   PanelRight,
-  Pencil,
   Presentation,
   Rows3,
   Shapes,
@@ -218,6 +221,7 @@ import {
   useState,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
+  useSyncExternalStore,
 } from 'react';
 import { NO_LINKS, withFollowed, withHit } from './showLinks';
 import { linkOf, openLink, slideMenuSpec } from './linkMenu';
@@ -367,9 +371,11 @@ import {
 import { SlideCanvas } from './SlideCanvas';
 import { SlideStageMirror, ThumbDescription, thumbLabel, useSlideOutline } from './SlideA11y';
 import { SlideScroller, useSlideWheel } from './SlideScroller';
-import { DesignIdeasPane } from './designIdeas';
+import { DesignIdeasPane, PageThumb } from './designIdeas';
+import { SlideLanguageDialog } from './languageDialog';
+import { RecordAudioDialog } from './recordAudio';
 import { fillTarget, type InsertKind } from './fillTarget';
-import { FormatShapePane } from './format/FormatShapePane';
+import { FormatShapePane, type FormatPart } from './format/FormatShapePane';
 import type { PaletteLoader } from './format/ShapeColorMenu';
 import { BackgroundPane } from './format/BackgroundPane';
 import { ParagraphDialog, ReplaceFontsDialog } from './formatDialogs';
@@ -388,13 +394,25 @@ import {
 import { zipStore } from './zip';
 import styles from './SlideEditor.module.css';
 import { SlideOverlay, type TextEditing } from './SlideOverlay';
+import { CropOverlay } from './cropOverlay';
+import { TransparentColorPicker } from './transparentColor';
+import { autoPreview, setAutoPreview, StagePreview, type PreviewRequest } from './stagePreview';
 import { EditPointsOverlay } from './editPoints';
+import { registerPictureMenus } from './pictureMenus';
 import { MotionPathOverlay } from './motionPath';
 import type { PromptInsert } from './prompts';
 import { usePromptFonts } from './promptFonts';
 import { registerShapeTools, shapeFormatTab } from './shapeFormat';
 import { AltTextDialog } from './altText';
-import { chartTabs, pictureTab, transposed } from './objectTabs';
+import {
+  accessibilityGroup,
+  arrangeGroup,
+  chartTabs,
+  pictureTab,
+  sizeGroup,
+  smartArtTabs,
+  transposed,
+} from './objectTabs';
 import { shapeFormatGroups } from './shapeTab';
 import { BulletsDialog } from './bullets';
 import { CommentMarkers, registerCommentTools, useCommentTools } from './commentTools';
@@ -426,7 +444,7 @@ import {
   registerModel3dCommands,
   type Model3dState,
 } from './model3d/model3dTab';
-import { registerShapeEffects, shapeEffectsGroup, warpPreviewLoader } from './shapeEffects';
+import { effectItems, registerShapeEffects, warpPreviewLoader } from './shapeEffects';
 import {
   RenameDialog,
   SlideSizeDialog,
@@ -438,6 +456,7 @@ import {
   type MasterState,
 } from './masterView';
 import masterStyles from './masterView.module.css';
+import { useMasterTabInFront } from './masterFront';
 import { NotesPageView } from './notesPage';
 import { OutlineView } from './outlineView';
 import { PeerBadges, peersBySlide } from './peerBadges';
@@ -554,6 +573,13 @@ export interface SlideEditorState
   transition?: string;
   /** One plain shape is selected (edit points). */
   isShape?: boolean;
+  /** Every selected object is a line with two ends. */
+  openLine?: boolean;
+  /** A connector glued to a shape is selected. */
+  isGlued?: boolean;
+  canRegroup?: boolean;
+  /** Align and Distribute go by the slide for several objects too. */
+  alignToSlide?: boolean;
   /** Two or more top-level shapes are selected (merge shapes). */
   mergeable?: boolean;
   /** The point editor is open on the selected shape. */
@@ -851,7 +877,11 @@ function SlideEditorInner({
   /** Symbol picker panel (inserts into the text being edited, else a new text box). */
   const [symbolsOpen, setSymbolsOpen] = useState(false);
   // `placeholder`: the empty one the icon goes into.
-  const [iconsOpen, setIconsOpen] = useState<{ placeholder?: number } | null>(null);
+  const [iconsOpen, setIconsOpen] = useState<{
+    placeholder?: number;
+    /** The icon takes the place of the selected picture. */
+    change?: boolean;
+  } | null>(null);
   const [checkOpen, setCheckOpen] = useState(false);
   const [autoCorrectOpen, setAutoCorrectOpen] = useState(false);
   /** Version history / compare versions pane (CORE-VERSION-001). */
@@ -878,14 +908,18 @@ function SlideEditorInner({
   const [selectionOpen, setSelectionOpen] = useState(false);
   // Design suggestions pane (CORE-DESIGN-001).
   const [designOpen, setDesignOpen] = useState(false);
+  /** Arrange › Align: several objects go by the slide. */
+  const [alignToSlide, setAlignToSlide] = useState(false);
   const [formatOpen, setFormatOpen] = useState(false);
   // Where the pane opens; `n` counts the calls.
-  const [formatPart, setFormatPart] = useState<{ part: 'shape' | 'text' | 'size'; n: number }>({
+  const [formatPart, setFormatPart] = useState<{ part: FormatPart; n: number }>({
     part: 'shape',
     n: 0,
   });
   const [replaceFonts, setReplaceFonts] = useState(false);
   /** The captured screen a part of is being picked (Screenshot › Screen clipping). */
+  const [languageOpen, setLanguageOpen] = useState(false);
+  const [recordSound, setRecordSound] = useState(false);
   const [screenClip, setScreenClip] = useState<Uint8Array | null>(null);
   /** The screen being recorded (Record › Screen Recording). */
   const [screenRec, setScreenRec] = useState<ScreenRecorder | null>(null);
@@ -927,7 +961,14 @@ function SlideEditorInner({
     /** Being pasted in another mode: the button stays, its menu may be open. */
     switching?: boolean;
   } | null>(null);
-  const [previewToken, setPreviewToken] = useState(0);
+  /** A transition or effects playing on the slide (Preview, AutoPreview). */
+  const [stagePreview, setStagePreview] = useState<PreviewRequest | null>(null);
+  const [autoPlay, setAutoPlay] = useState(autoPreview);
+  const playOnStage = useCallback(
+    (slide: number, what: PreviewRequest['what']) =>
+      setStagePreview((p) => ({ slide, what, run: (p?.run ?? Date.now()) + 1 })),
+    [],
+  );
   // Bumped by the ribbon's animation painter; forgotten with the pane.
   const [painterToken, setPainterToken] = useState(0);
   if (!paneOpen && painterToken) setPainterToken(0);
@@ -1020,6 +1061,20 @@ function SlideEditorInner({
   }, []);
 
   const ctrl = useMemo(() => new SlideController(engine, apply, fail), [engine, apply, fail]);
+  // Chart texts the engine generates follow the language of the interface, now and when it changes.
+  const engineLanguage = useRef<string | null>(null);
+  useEffect(() => {
+    const before = engineLanguage.current;
+    if (before === uiLang) return;
+    engineLanguage.current = uiLang;
+    // At the start no slide is drawn yet: the answer is no result of the deck.
+    if (before !== null) void ctrl.setUiLanguage(uiLang);
+    else
+      void engine
+        .init()
+        .then(() => engine.slideCommand({ cmd: 'setUiLanguage', language: uiLang }))
+        .catch(() => undefined);
+  }, [engine, ctrl, uiLang]);
   // Stop recording waits for queued commands (CORE-SCRIPT-002).
   useEffect(() => recorder.setSettle(() => ctrl.idle()), [recorder, ctrl]);
   // Dictation (CORE-LANG-002): into the text being edited, one setText per phrase.
@@ -1114,6 +1169,11 @@ function SlideEditorInner({
   useEffect(() => {
     selectedIdRef.current = selectedId;
   }, [selectedId]);
+  /** The picture being cropped on the slide. */
+  const [cropFor, setCropFor] = useState<number | null>(null);
+  /** The picture whose transparent colour is being picked. */
+  const [transparentFor, setTransparentFor] = useState<number | null>(null);
+  const cropLeave = useRef<(() => void) | null>(null);
   const setEditingPoints = useCallback(
     (on: boolean) => setPointsFor(on ? selectedIdRef.current : null),
     [],
@@ -2610,6 +2670,25 @@ function SlideEditorInner({
   // The deck keeps its type: presentation, template, slide show, with or without
   // macros (CORE-FMT-001).
   const deckVariant = info?.variant;
+  // Recovery copies: this one goes once the deck is saved.
+  const recovery = useRecovery(
+    platform,
+    t,
+    { prefix: 'blueslide.autosave', ext: 'pptx' },
+    {
+      name: saveName(deckBase(fileName) || t('slideEditor.untitled'), deckVariant, 'pptx'),
+      changed: () => count > 0 && (ctrl.last?.modified ?? false),
+      bytes: () => engine.savePptx(),
+      mayLeave: () => leaving.current(),
+      // As the deck it was, a template included.
+      open: async (file) => {
+        await load(file.bytes, file.name, undefined, true);
+        return true;
+      },
+      fail,
+    },
+  );
+  const { recovered, saved: dropCopy } = recovery;
   const saveDeck = useCallback(
     async (variant?: string | null) => {
       // The first save of a new deck where the organization saves in ODF: the type first,
@@ -2622,17 +2701,19 @@ function SlideEditorInner({
       }
       const notify = (reason: 'changed' | 'failed') => setStatus(t(replaceMessage(reason)));
       // Written: the name chosen in the file dialog, and where it is.
-      const written = async (saved: SavedFile) => {
+      const written = async (saved: SavedFile, state: number) => {
         setFileName(saved.name);
         setNewDeck(false);
         platform.window.setTitle(`${saved.name} — ${t('app.slide')}`);
-        await engine.markSaved();
+        await engine.markSaved(state);
         platform.window.leave?.saved();
         await ctrl.run({ cmd: 'state' });
+        await dropCopy();
         setStatus(t(savedMessage(saved, 'slideEditor.saved'), { name: saved.path }));
       };
       typed.send();
       await ctrl.idle();
+      const state = await engine.beginSave();
       // OpenDocument presentation: a copy written by the ODF writer; Save keeps that type.
       if (variant === 'odp' || (variant === undefined && saveTarget.odp)) {
         const r = await ctrl.run({ cmd: 'exportFile', format: 'odp' });
@@ -2647,7 +2728,7 @@ function SlideEditorInner({
         );
         if (saved) {
           Object.assign(saveTarget, { untitled: false, odp: true });
-          await written(saved);
+          await written(saved, state);
         }
         return;
       }
@@ -2665,12 +2746,17 @@ function SlideEditorInner({
       );
       if (saved) {
         Object.assign(saveTarget, { untitled: false, odp: false });
-        await written(saved);
+        await written(saved, state);
       }
     },
-    [ctrl, fileName, deckVariant, t, platform, engine, saveTarget, typed],
+    [ctrl, fileName, deckVariant, t, platform, engine, saveTarget, typed, dropCopy],
   );
-  const { mayLeave, dialog: leaveDialog } = useLeave(platform, t, {
+  const {
+    mayLeave,
+    close: closeDeck,
+    asking,
+    dialog: leaveDialog,
+  } = useLeave(platform, t, {
     name: newDeck ? deckBase(fileName) : fileName,
     changed: () => count > 0 && (ctrl.last?.modified ?? false),
     typing: () => typed.pending,
@@ -2679,7 +2765,14 @@ function SlideEditorInner({
       return ctrl.idle();
     },
     save: () => saveDeck().catch(fail),
+    discard: recovery.drop,
+    keep: async () => {
+      typed.send();
+      await ctrl.idle();
+      await recovery.keep();
+    },
   });
+  const unsaved = modified || asking || recovered;
   useEffect(() => {
     leaving.current = mayLeave;
   });
@@ -2755,20 +2848,27 @@ function SlideEditorInner({
   } | null>(null);
   const [hfDialog, setHfDialog] = useState<SlideHfSpec | null>(null);
   // View › Ruler / Gridlines / Guides (off by default, as in the reference); kept per browser.
-  const [aids, setAids] = useState<{ ruler: boolean; grid: boolean; guides: boolean }>(() => {
+  // The guides are in the file (viewTools).
+  const [ownAids, setAids] = useState<{ ruler: boolean; grid: boolean }>(() => {
     try {
       const v = JSON.parse(localStorage.getItem('bo.slide.viewAids') ?? '{}') as Record<
         string,
         unknown
       >;
-      return { ruler: v.ruler === true, grid: v.grid === true, guides: v.guides === true };
+      return { ruler: v.ruler === true, grid: v.grid === true };
     } catch {
-      return { ruler: false, grid: false, guides: false };
+      return { ruler: false, grid: false };
     }
   });
   // View › Color / Grayscale / Black and White: how slides are drawn, for this session.
   const [colorMode, setColorMode] = useState<ColorMode>('color');
-  const toggleAid = useCallback((k: 'ruler' | 'grid' | 'guides') => {
+  const runView = useCallback((cmd: SlideCommand) => ctrl.run(cmd), [ctrl]);
+  const viewTools = useViewTools(edit?.viewProps, runView);
+  const aids = useMemo(
+    () => ({ ...ownAids, guides: viewTools.showGuides }),
+    [ownAids, viewTools.showGuides],
+  );
+  const toggleAid = useCallback((k: 'ruler' | 'grid') => {
     setAids((a) => {
       const n = { ...a, [k]: !a[k] };
       try {
@@ -2779,8 +2879,6 @@ function SlideEditorInner({
       return n;
     });
   }, []);
-  // Guides: one vertical and one horizontal through the centre of the slide until moved.
-  const [guidePos, setGuidePos] = useState<{ x: number[]; y: number[] } | null>(null);
   // Several slides selected in the slide panel (Shift / Ctrl+click); empty: the current one.
   // The selection is dropped when the number of slides changes.
   const [slideSelOf, setSlideSelOf] = useState<{ count: number; sel: number[] }>({
@@ -2946,6 +3044,14 @@ function SlideEditorInner({
           if (f && (await mayLeave())) await load(f.bytes, f.name, undefined, false, f.path);
         }),
     });
+    if (platform.window.closeDocument) {
+      reg.register({
+        id: 'file.close',
+        ...(platform.kind === 'desktop' ? { shortcut: 'Ctrl+W' } : {}),
+        isEnabled: deck,
+        run: () => guard(closeDeck),
+      });
+    }
     reg.register({
       id: 'file.save',
       shortcut: 'Ctrl+S',
@@ -3115,7 +3221,10 @@ function SlideEditorInner({
         id: `transition.${k}`,
         isEnabled: deck,
         isChecked: (s) => (s.transition ?? 'none') === k,
-        run: () => run({ cmd: 'setTransition', transition: { kind: k } }),
+        run: async () => {
+          const r = await runResult({ cmd: 'setTransition', transition: { kind: k } });
+          if (r && !r.error && k !== 'none' && autoPlay) playOnStage(r.slide, 'transition');
+        },
       });
     }
     reg.register({
@@ -3151,6 +3260,13 @@ function SlideEditorInner({
     });
     // The gallery gives the selection this effect (in place of the one it has); Add animation
     // adds one more.
+    /** AutoPreview: the click with the newest effect of the selection. */
+    const playPicked = () => {
+      const r = cur();
+      const ids = new Set((r?.selection ?? []).map((x) => x.id));
+      const a = (r?.animations ?? []).filter((x) => ids.has(x.shapeId)).pop();
+      if (r && a && autoPlay) playOnStage(r.slide, a.click || 'effects');
+    };
     for (const { cls, effects } of ANIMATION_CLASSES) {
       const kind = cls === 'entr' ? 'in' : cls === 'exit' ? 'out' : 'emph';
       for (const effect of effects) {
@@ -3159,7 +3275,14 @@ function SlideEditorInner({
           effect,
           ...(cls === 'exit' ? { class: 'exit' } : {}),
         };
-        simple(`anim.add.${kind}.${effect}`, add, sel);
+        reg.register({
+          id: `anim.add.${kind}.${effect}`,
+          isEnabled: sel,
+          run: async () => {
+            await runResult(add);
+            playPicked();
+          },
+        });
         reg.register({
           id: `anim.${kind}.${effect}`,
           isEnabled: sel,
@@ -3169,9 +3292,11 @@ function SlideEditorInner({
           },
           run: async () => {
             const a = currentAnimation(cur());
-            if (!a) run(add);
-            else if (a.class === cls) run({ cmd: 'setAnimation', index: a.index, effect });
+            if (!a) await runResult(add);
+            else if (a.class === cls)
+              await runResult({ cmd: 'setAnimation', index: a.index, effect });
             else await runAsOne([{ cmd: 'removeAnimation', index: a.index }, add]);
+            playPicked();
           },
         });
       }
@@ -3231,10 +3356,22 @@ function SlideEditorInner({
     });
     reg.register({
       id: 'anim.preview',
+      isEnabled: () => (cur()?.animations?.length ?? 0) > 0,
+      run: () => playOnStage(cur()?.slide ?? 0, 'effects'),
+    });
+    reg.register({
+      id: 'transition.preview',
+      isEnabled: (s) =>
+        s.hasDeck && ((s.transition ?? 'none') !== 'none' || (cur()?.animations?.length ?? 0) > 0),
+      run: () => playOnStage(cur()?.slide ?? 0, 'slide'),
+    });
+    reg.register({
+      id: 'anim.autoPreview',
       isEnabled: deck,
+      isChecked: () => autoPlay,
       run: () => {
-        setPaneOpen(true);
-        setPreviewToken((n) => n + 1);
+        setAutoPreview(!autoPlay);
+        setAutoPlay(!autoPlay);
       },
     });
     // The slides go to the chosen monitor (or another one than this) with the presenter view
@@ -3358,6 +3495,33 @@ function SlideEditorInner({
           cmd: 'setShowSetup',
           setup: { ...showSetup(), useTimings: !showSetup().useTimings },
         }),
+    });
+    reg.register({
+      id: 'show.mediaControls',
+      isEnabled: deck,
+      isChecked: () => showSetup().mediaControls !== false,
+      run: () => {
+        const setup = showSetup();
+        run({
+          cmd: 'setShowSetup',
+          setup: { ...setup, mediaControls: setup.mediaControls === false },
+        });
+      },
+    });
+    // Review › Ink: left out of the slides and the show, or removed.
+    const inked = () => !!cur()?.hasInk;
+    reg.register({
+      id: 'review.hideInk',
+      isEnabled: inked,
+      isChecked: () => !!cur()?.hideInk,
+      run: () => run({ cmd: 'hideInk', hidden: !cur()?.hideInk }),
+    });
+    simple('review.deleteInk', { cmd: 'deleteInk' }, inked);
+    simple('review.deleteAllInk', { cmd: 'deleteInk', all: true }, inked);
+    reg.register({
+      id: 'review.language',
+      isEnabled: (s) => s.hasSelection || s.hasText,
+      run: () => setLanguageOpen(true),
     });
     // Recording the show (SLIDE-REC-001).
     reg.register({
@@ -3547,7 +3711,8 @@ function SlideEditorInner({
         shortcut: key,
         isEnabled: deck,
         isChecked: () => aids[k],
-        run: async () => toggleAid(k),
+        run: async () =>
+          k === 'guides' ? viewTools.setShowGuides(!viewTools.showGuides) : toggleAid(k),
       });
     }
     reg.register({
@@ -3742,7 +3907,10 @@ function SlideEditorInner({
     for (const [id, part] of [
       ['format.objectPane', 'shape'],
       ['format.textPane', 'text'],
+      ['format.shapeEffects', 'effects'],
+      ['format.textEffects', 'textEffects'],
       ['format.sizePane', 'size'],
+      ['format.textBoxPane', 'textBox'],
     ] as const)
       reg.register({
         id,
@@ -4242,6 +4410,12 @@ function SlideEditorInner({
             if (f) await insertInto('media', undefined, () => ctrl.insertPicture(f.bytes, f.name));
           }),
       });
+    if (platform.media?.available().microphone)
+      reg.register({
+        id: 'insert.recordAudio',
+        isEnabled: deck,
+        run: () => setRecordSound(true),
+      });
     reg.register({
       id: 'insert.media',
       isEnabled: deck,
@@ -4314,10 +4488,35 @@ function SlideEditorInner({
     simple('arrange.group', { cmd: 'group' }, (s) => s.multi, 'Ctrl+G');
     simple('arrange.ungroup', { cmd: 'ungroup' }, (s) => s.isGroup, 'Ctrl+Shift+G');
     for (const to of ['left', 'center', 'right', 'top', 'middle', 'bottom'] as const) {
-      simple(`arrange.align.${to}`, { cmd: 'align', to }, sel);
+      reg.register({
+        id: `arrange.align.${to}`,
+        isEnabled: sel,
+        run: (s) => run({ cmd: s.alignToSlide ? 'alignOnSlide' : 'align', to }),
+      });
     }
-    simple('arrange.distributeH', { cmd: 'distribute', axis: 'horizontal' }, sel);
-    simple('arrange.distributeV', { cmd: 'distribute', axis: 'vertical' }, sel);
+    for (const [id, axis] of [
+      ['arrange.distributeH', 'horizontal'],
+      ['arrange.distributeV', 'vertical'],
+    ] as const)
+      reg.register({
+        id,
+        isEnabled: sel,
+        run: (s) => run({ cmd: s.alignToSlide ? 'distributeOnSlide' : 'distribute', axis }),
+      });
+    reg.register({
+      id: 'arrange.toSlide',
+      isEnabled: sel,
+      isChecked: (s) => !!s.alignToSlide || !s.multi,
+      run: () => setAlignToSlide(true),
+    });
+    reg.register({
+      id: 'arrange.toObjects',
+      isEnabled: (s) => s.multi,
+      isChecked: (s) => !s.alignToSlide && s.multi,
+      run: () => setAlignToSlide(false),
+    });
+    simple('arrange.regroup', { cmd: 'regroup' }, (s) => !!s.canRegroup);
+    simple('shape.reroute', { cmd: 'rerouteConnectors' }, (s) => !!s.isGlued);
     registerMasterCommands(reg, {
       run,
       openSize: () => setSizeOpen(true),
@@ -4374,6 +4573,9 @@ function SlideEditorInner({
     });
     return reg;
   }, [
+    autoPlay,
+    playOnStage,
+    runResult,
     i18n,
     onLanguageChange,
     insertInto,
@@ -4459,6 +4661,7 @@ function SlideEditorInner({
     aids,
     colorMode,
     toggleAid,
+    viewTools,
     togglePainter,
     selectedSlides,
     deleteSlides,
@@ -4524,6 +4727,10 @@ function SlideEditorInner({
         s.length === 1 && s[0]?.kind === 'model3d' && panZoomFor === (edit?.model3d?.id ?? null),
       transition: edit?.transition?.kind ?? 'none',
       isShape: s.length === 1 && s[0]?.kind === 'shape',
+      openLine: s.length > 0 && s.every((x) => x.openLine),
+      isGlued: !!edit?.connector?.attached.some(Boolean),
+      canRegroup: !!edit?.canRegroup,
+      alignToSlide,
       styleable: s.some((x) => ['shape', 'connector', 'group'].includes(x.kind)),
       mergeable: s.length > 1 && s.every((x) => x.kind === 'shape'),
       editingPoints: pointsFor !== null && pointsFor === selectedId,
@@ -4534,7 +4741,17 @@ function SlideEditorInner({
       ...sectionState(edit?.sections, current, sectionPick),
       ...pageMasterState(edit),
     };
-  }, [count, current, edit, sectionPick, pointsFor, selectedId, panZoomFor, chartDataOf]);
+  }, [
+    count,
+    current,
+    edit,
+    sectionPick,
+    pointsFor,
+    selectedId,
+    panZoomFor,
+    chartDataOf,
+    alignToSlide,
+  ]);
   // Built-in themes and variants (one command each).
   // Every engine result carries the design list afresh: registered again only when it changed
   // (re-registering on each keystroke re-rendered the whole ribbon twice; RESULTS.md step 4).
@@ -4550,6 +4767,20 @@ function SlideEditorInner({
     [registry, run, setEditingPoints],
   );
   useEffect(() => registerShapeEffects(registry, run), [registry, run]);
+  useEffect(
+    () =>
+      registerPictureMenus(registry, () => ({
+        crop: () => {
+          if (cropLeave.current) cropLeave.current();
+          else setCropFor(selectedIdRef.current);
+        },
+        icon: () => setIconsOpen({ change: true }),
+        transparent: () => setTransparentFor(selectedIdRef.current),
+        clipboard: clipboardPicture,
+        send: run,
+      })),
+    [registry, run, clipboardPicture],
+  );
 
   useEffect(
     () =>
@@ -4587,7 +4818,6 @@ function SlideEditorInner({
       ),
     [registry, t, drawing, lineTool],
   );
-  const viewTools = useViewTools();
   useEffect(
     () =>
       registerViewTools(registry, viewTools, {
@@ -4724,6 +4954,7 @@ function SlideEditorInner({
     const s = edit?.selection ?? [];
     return s.length === 1 ? ((edit?.media ?? []).find((m) => m.id === s[0]?.id) ?? null) : null;
   }, [edit]);
+  const [playingMedia, setPlayingMedia] = useState<number | null>(null);
   const mediaTools = useMediaTools({
     engine,
     clip: selectedClip,
@@ -4731,6 +4962,10 @@ function SlideEditorInner({
     run: (c) => ctrl.run(c),
     pickFile: (accept) => platform.files.openFile(accept),
     hub: mediaHub,
+    playing: !!selectedClip && playingMedia === selectedClip.id,
+    onPlay: () =>
+      setPlayingMedia((p) => (selectedClip && p !== selectedClip.id ? selectedClip.id : null)),
+    saveFile: (bytes, name, mime) => platform.files.saveFile(bytes, name, mime),
   });
   // Draw tab (CORE-INK-001): pen, highlighter, erasers, ruler, ink replay.
   const drawShown = Math.min(current, Math.max(0, count - 1));
@@ -4749,7 +4984,6 @@ function SlideEditorInner({
     lang: uiLang,
     notify: setStatus,
   });
-  const extraTabs = mediaTools.tabs;
   // Only while a picture is selected: its panels are new on every render.
   const pictureTools = state.isPicture ? picture : null;
 
@@ -5337,6 +5571,19 @@ function SlideEditorInner({
       gallery: loadStyles,
       palette: loadPalette,
       diagrams: loadSmartArtPreviews,
+      query: queryResult,
+      drawPage: (page, width) => (
+        <PageThumb page={page} width={width} glyphs={glyphs} images={images} />
+      ),
+      paste: {
+        choices: () => {
+          const copied = ctrl.shapesCopy;
+          return copied && ctrl.last?.clip === 'shapes' ? slidePasteChoices(copied) : [];
+        },
+        onPick: (c) => void pasteSpecialAs(c, null).catch(fail),
+      },
+      pickPicture: pickPictureData,
+      pickColor: platform.shell.pickScreenColor,
     };
   }, [
     t,
@@ -5350,7 +5597,20 @@ function SlideEditorInner({
     loadStyles,
     loadPalette,
     loadSmartArtPreviews,
+    queryResult,
+    pickPictureData,
+    platform,
+    glyphs,
+    images,
+    ctrl,
+    pasteSpecialAs,
+    fail,
   ]);
+  useMasterTabInFront(
+    state.masterView ? 'slideMaster' : state.pageMaster ? 'pageMaster' : null,
+    ribbonTab,
+    setRibbonTab,
+  );
   const ribbonTabs: RibbonTab[] = useMemo(() => {
     const rc = ribbonContext;
     const { item } = rc;
@@ -5372,6 +5632,7 @@ function SlideEditorInner({
     const host = {
       capture: !!platform.shell.captureScreen,
       record: !!platform.shell.recordScreen,
+      microphone: !!platform.media?.available().microphone,
       updates: !!platform.updates,
     };
     return [
@@ -5387,13 +5648,20 @@ function SlideEditorInner({
           onClipboardPane: () => setClipPanel((o) => !o),
         }),
       ),
-      stacked(insertTab(rc, zoomInsertItems(t, item), !!platform.shell.captureScreen)),
-      drawTab(t, item, draw.state, draw.handwriting),
+      stacked(insertTab(rc, zoomInsertItems(t, item), host)),
+      drawTab(
+        t,
+        item,
+        draw.state,
+        draw.handwriting,
+        draw.box,
+        registry.isEnabled('draw.pen', state),
+      ),
       stacked(designTab(rc)),
       stacked(transitionsTab(rc, { pickSound: () => platform.files.openFile(['.wav']) })),
       stacked(animationsTab(rc)),
       stacked(
-        slideShowTab(t, item, setup.useTimings, setup.narration, captionSettings.enabled, {
+        slideShowTab(t, item, setup, captionSettings.enabled, {
           presenter: monitor.presenter,
           field: (
             <MonitorField
@@ -5419,41 +5687,14 @@ function SlideEditorInner({
                 rc,
                 objectTab,
                 shapeStyleGroups(t, item, loadStyles, state.hasText),
-                shapeEffectsGroup({ t, state, exec, loadPreviews: loadWarpPreviews }).items,
+                effectItems(rc, loadWarpPreviews),
               ),
             }),
           ]
         : []),
       ...(state.isModel3d ? [model3dTab(t, item)] : []),
       ...(state.isZoom ? [zoomTab(t, item, edit?.zoom, run)] : []),
-      ...(state.isSmartArt
-        ? [
-            {
-              id: 'smartart',
-              context: 'smartArt' as const,
-              label: t('slideEditor.smartart.tab'),
-              groups: [
-                ...smartArtDesignGroups({
-                  api: smartApi,
-                  labels: smartArtDesignLabels(t).design,
-                  mk: (id, label, icon, size) => item(id, label, icon, size),
-                  enabled: (id) => registry.isEnabled(id, state),
-                }),
-                {
-                  id: 'smartartEdit',
-                  label: t('slideEditor.smartart.group'),
-                  items: [
-                    item(
-                      'smartart.edit',
-                      t('slideEditor.smartart.design.edit'),
-                      <Pencil size={18} />,
-                    ),
-                  ],
-                },
-              ],
-            },
-          ]
-        : []),
+      ...(state.isSmartArt ? smartArtTabs(rc, smartApi, objectTab) : []),
       ...(state.isChart
         ? chartTabs(rc, {
             ...objectTab,
@@ -5470,6 +5711,7 @@ function SlideEditorInner({
               ...objectTab,
               info: pictureTools.info,
               panels: pictureTools.panels,
+              cropping: cropFor !== null && cropFor === selectedId,
               send: (cmd) => void ctrl.run(cmd),
               artistic: async () =>
                 (await ctrl.run({ cmd: 'pictureArtisticPreviews', size: 96 }))?.picture?.previews ??
@@ -5478,13 +5720,8 @@ function SlideEditorInner({
           ]
         : []),
       ...(state.hasTable ? [tableDesignTab(rc, tableTab), tableLayoutTab(rc, tableTab)] : []),
-      // Equation, embedded object and ink tabs (CORE-UI-008).
-      ...slideObjectTabs(
-        t,
-        item,
-        slideObjectContexts(edit?.selection, draw.state.tool),
-        draw.state,
-      ),
+      // Equation and embedded object tabs (CORE-UI-008).
+      ...slideObjectTabs(t, item, slideObjectContexts(edit?.selection)),
       stacked(viewTab(rc, aids, colorMode, openWindows)),
       helpTab(rc, host),
     ];
@@ -5508,6 +5745,8 @@ function SlideEditorInner({
     chartFormatOpen,
     chartElement,
     pictureTools,
+    cropFor,
+    selectedId,
     ctrl,
     uiLang,
     resizeObject,
@@ -5515,8 +5754,7 @@ function SlideEditorInner({
     edit,
     run,
     loadGallery,
-    setup.useTimings,
-    setup.narration,
+    setup,
     captionSettings.enabled,
     monitor,
     setMonitor,
@@ -5524,13 +5762,31 @@ function SlideEditorInner({
     loadStyles,
     draw.state,
     draw.handwriting,
+    draw.box,
     smartApi,
     openWindows,
   ]);
 
   // Context menus (CORE-UI-003): shape, picture, table, chart, text, thumbnail, empty slide.
   // With the add-ins' commands and the Add-in tab (CORE-ADDIN-001).
-  const allRibbonTabs = addins.applyTabs([...ribbonTabs, ...extraTabs]);
+  const mediaTabs = mediaTools.tabs.map((tab) =>
+    tab.id === 'mediaFormat' && selectedClip
+      ? {
+          ...tab,
+          groups: [
+            ...tab.groups,
+            accessibilityGroup(ribbonContext, 'mediaAccessibility'),
+            arrangeGroup(ribbonContext, 'mediaArrange', true),
+            sizeGroup(ribbonContext, 'mediaSize', {
+              language: uiLang,
+              size: { width: selectedClip.rect[2], height: selectedClip.rect[3] },
+              onResize: resizeObject,
+            }),
+          ],
+        }
+      : tab,
+  );
+  const allRibbonTabs = addins.applyTabs([...ribbonTabs, ...mediaTabs]);
   // Commands on no tab (Delete…) keep their entry in the context menus.
   const menuLookup = ribbonMenuLookup(
     [...allRibbonTabs, searchOnlyTab(ribbonContext)],
@@ -5684,6 +5940,7 @@ function SlideEditorInner({
       glyphs={glyphs}
       images={images}
       cache={showCache}
+      mediaControls={setup.mediaControls !== false}
       pos={pos}
       from={pos.from}
       slide={info?.pages[pos.slide] ?? slideSize}
@@ -5933,15 +6190,17 @@ function SlideEditorInner({
     </nav>
   );
 
+  // Documents keep their size on screen when the system's text size changes.
+  useSyncExternalStore(onTextScaleChange, textScale);
   // The slide fits the stage unless the user zoomed (status bar slider).
   const fitted = fit(slideSize, { width: stage.width - 32, height: stage.height - 32 });
-  const fitZoom = slideSize.width > 0 ? fitted.width / (slideSize.width * PX_PER_PT) : 1;
+  const fitZoom = slideSize.width > 0 ? fitted.width / (slideSize.width * pxPerPt()) : 1;
   const main =
     stageZoom === null
       ? fitted
       : {
-          width: Math.round(slideSize.width * PX_PER_PT * stageZoom),
-          height: Math.round(slideSize.height * PX_PER_PT * stageZoom),
+          width: Math.round(slideSize.width * pxPerPt() * stageZoom),
+          height: Math.round(slideSize.height * pxPerPt() * stageZoom),
         };
   const shownZoom = stageZoom ?? (fitZoom > 0 ? fitZoom : 1);
   const stageHost = useCallback(
@@ -5995,13 +6254,15 @@ function SlideEditorInner({
           // Nothing to say of a new deck before its first change: it is not on disk.
           docName={newDeck ? deckBase(fileName) : fileName}
           saveState={
-            state.hasDeck && fileName && (modified || !newDeck)
-              ? modified
+            state.hasDeck && fileName && (unsaved || !newDeck)
+              ? unsaved
                 ? 'unsaved'
                 : 'saved'
               : null
           }
-          saveLabel={t(modified ? 'titleBar.unsaved' : 'titleBar.saved')}
+          saveLabel={t(
+            recovered ? 'titleBar.recovered' : unsaved ? 'titleBar.unsaved' : 'titleBar.saved',
+          )}
           quickAccessLabel={t('titleBar.quickAccess')}
           // Desktop: the title bar is the window caption (ADR-0016).
           window={titleBarWindow(platform.window.chrome, t)}
@@ -6055,6 +6316,10 @@ function SlideEditorInner({
           onDraw={() => {
             setTablePick(null);
             tableTools.setTool('draw');
+          }}
+          onSheet={() => {
+            setTablePick(null);
+            exec('object.insert');
           }}
           onPick={(rows, cols) => {
             const { placeholder } = tablePick;
@@ -6128,6 +6393,7 @@ function SlideEditorInner({
         aids={aids}
         toggle={toggleAid}
       />
+      <MoreColorsHost t={t} />
       <TableDialogs tools={tableTools} table={edit?.tableFormat} run={run} />
       {replaceFonts && (
         <ReplaceFontsDialog
@@ -6222,7 +6488,9 @@ function SlideEditorInner({
           platform.files.openPath
             ? (path) =>
                 void platform.files.openPath?.(path).then(
-                  (f) => load(f.bytes, f.name),
+                  async (f) => {
+                    if (await mayLeave()) await load(f.bytes, f.name, undefined, false, f.path);
+                  },
                   (e: unknown) => fail(e),
                 )
             : undefined
@@ -6247,6 +6515,7 @@ function SlideEditorInner({
           void saveAsTypeChosen(ext);
         }}
       />
+      {view === 'normal' && recovery.bar}
       {macroBanner && view === 'normal' && (
         <MacroBanner
           inline
@@ -6408,7 +6677,7 @@ function SlideEditorInner({
                       }}
                       guides={
                         aids.guides
-                          ? (guidePos ?? {
+                          ? (viewTools.guides ?? {
                               x: [(info?.pages[shown] ?? slideSize).width / 2],
                               y: [(info?.pages[shown] ?? slideSize).height / 2],
                             })
@@ -6416,13 +6685,12 @@ function SlideEditorInner({
                       }
                       onGuideMove={(axis, index, to) => {
                         const sz = info?.pages[shown] ?? slideSize;
-                        setGuidePos((g) => {
-                          const cur = g ?? { x: [sz.width / 2], y: [sz.height / 2] };
-                          const list = [...cur[axis]];
-                          if (to === null) list.splice(index, 1);
-                          else list[index] = to;
-                          return { ...cur, [axis]: list };
-                        });
+                        // One vertical and one horizontal through the middle until moved.
+                        const cur = viewTools.guides ?? { x: [sz.width / 2], y: [sz.height / 2] };
+                        const list = [...cur[axis]];
+                        if (to === null) list.splice(index, 1);
+                        else list[index] = to;
+                        viewTools.setGuides({ ...cur, [axis]: list });
                       }}
                       guideLabel={(pt) => {
                         const u = rulerUnit(i18n.language);
@@ -6533,6 +6801,42 @@ function SlideEditorInner({
                           }}
                         />
                       )}
+                    {transparentFor !== null &&
+                      transparentFor === selectedId &&
+                      edit?.slide === shown && (
+                        <TransparentColorPicker
+                          scale={main.width / (info?.pages[shown] ?? slideSize).width}
+                          run={(cmd) => ctrl.run(cmd)}
+                          onExit={() => setTransparentFor(null)}
+                          label={t('slideMenus.transparentColor')}
+                        />
+                      )}
+                    {stagePreview?.slide === shown && (
+                      <StagePreview
+                        key={stagePreview.run}
+                        engine={engine}
+                        glyphs={glyphs}
+                        images={images}
+                        request={stagePreview}
+                        slide={info?.pages[shown] ?? slideSize}
+                        width={main.width}
+                        label={t('slideEditor.preview')}
+                        onEnd={() => setStagePreview(null)}
+                      />
+                    )}
+                    {cropFor !== null && cropFor === selectedId && edit?.slide === shown && (
+                      <CropOverlay
+                        key={cropFor}
+                        scale={main.width / (info?.pages[shown] ?? slideSize).width}
+                        run={(cmd) => ctrl.run(cmd)}
+                        onExit={() => setCropFor(null)}
+                        leaveRef={cropLeave}
+                        labels={{
+                          overlay: t('slideMenus.cropping'),
+                          handle: (h) => t(`slideMenus.cropHandle.${h}`),
+                        }}
+                      />
+                    )}
                     {state.editingPoints && edit?.freeform && edit.slide === shown && (
                       <EditPointsOverlay
                         key={edit.freeform.id}
@@ -6599,6 +6903,8 @@ function SlideEditorInner({
                         media={edit.media ?? []}
                         scale={main.width / (slideSize.width || 1)}
                         labels={mediaLabels}
+                        playing={playingMedia}
+                        onPlay={setPlayingMedia}
                       />
                     )}
                   </div>
@@ -6716,12 +7022,18 @@ function SlideEditorInner({
           {iconsOpen && (
             <IconPanel
               onInsert={(icons) =>
-                void (icons.length === 1
-                  ? insertInto('picture', iconsOpen.placeholder, async () => {
-                      await insertSlideIcons(ctrl, icons);
-                      return ctrl.last;
+                void (iconsOpen.change && icons[0]
+                  ? ctrl.run({
+                      cmd: 'pictureChange',
+                      data: toBase64(new TextEncoder().encode(icons[0].svg)),
+                      name: icons[0].name,
                     })
-                  : insertSlideIcons(ctrl, icons).catch(fail))
+                  : icons.length === 1
+                    ? insertInto('picture', iconsOpen.placeholder, async () => {
+                        await insertSlideIcons(ctrl, icons);
+                        return ctrl.last;
+                      })
+                    : insertSlideIcons(ctrl, icons).catch(fail))
               }
               onClose={() => setIconsOpen(null)}
             />
@@ -6776,7 +7088,7 @@ function SlideEditorInner({
                             open={formatPart}
                             edit={edit}
                             query={queryResult}
-                            run={run}
+                            run={(cmd) => run(onTable(cmd, edit))}
                             pickPicture={pickPictureData}
                             clipboardPicture={clipboardPicture}
                             slideSize={[slideSize.width, slideSize.height]}
@@ -6835,7 +7147,6 @@ function SlideEditorInner({
                           revision={revision(shown)}
                           run={run}
                           onClose={() => setPaneOpen(false)}
-                          previewToken={previewToken}
                           painterToken={painterToken}
                           pickSound={() => platform.files.openFile(['.wav'])}
                           onDrawPath={() => exec('anim.drawPath')}
@@ -7369,6 +7680,23 @@ function SlideEditorInner({
         />
       )}
       {screenRec && <ScreenRecordingBar recorder={screenRec} />}
+      {languageOpen && (
+        <SlideLanguageDialog
+          initial={i18n.language}
+          run={run}
+          onClose={() => setLanguageOpen(false)}
+        />
+      )}
+      {recordSound && platform.media && (
+        <RecordAudioDialog
+          media={platform.media}
+          onInsert={(bytes, name) => {
+            setRecordSound(false);
+            void insertInto('media', undefined, () => ctrl.insertPicture(bytes, name)).catch(fail);
+          }}
+          onClose={() => setRecordSound(false)}
+        />
+      )}
       {screenClip && (
         <ScreenClipDialog
           png={screenClip}

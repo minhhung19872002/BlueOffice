@@ -337,3 +337,160 @@ fn changes_of_rows_and_cells_come_back() {
         (old_cell.shading, old_cell.width, 2, &None)
     );
 }
+
+/// §5.5.4 text:deletion holds the deleted content itself, so that rejecting the change brings all
+/// of it back: formatting, pictures, notes, tabs and line breaks.
+#[test]
+fn deleted_content_comes_back_whole() {
+    let del = |props: RunProps| RunProps {
+        del: Some(mark("An", false)),
+        ..props
+    };
+    let bold = RunProps {
+        bold: Some(true),
+        ..RunProps::default()
+    };
+    let item = |c: RunContent, props: RunProps| Run {
+        props,
+        content: vec![c],
+    };
+    let picture = bo_model::Image {
+        label: None,
+        media: "/word/media/image1.png".into(),
+        width: bo_model::Emu(127_000),
+        height: bo_model::Emu(254_000),
+        anchor: None,
+        crop: None,
+        rotation: 0,
+        description: "Logo".into(),
+        shape: None,
+        format: None,
+        ole: None,
+        src: None,
+    };
+    let mut doc = document(vec![Block::Paragraph(Paragraph::new(
+        ParaProps::default(),
+        vec![
+            run("before ", RunProps::default()),
+            run("plain ", del(RunProps::default())),
+            run("bold", del(bold.clone())),
+            item(RunContent::Tab, del(bold)),
+            item(
+                RunContent::Image(Box::new(picture)),
+                del(RunProps::default()),
+            ),
+            item(RunContent::LineBreak, del(RunProps::default())),
+            item(RunContent::FootnoteRef(1), del(RunProps::default())),
+            item(RunContent::CommentStart(4), del(RunProps::default())),
+            run("noted", del(RunProps::default())),
+            run(" after", RunProps::default()),
+            item(RunContent::CommentEnd(4), RunProps::default()),
+            item(RunContent::CommentRef(4), RunProps::default()),
+            item(RunContent::FootnoteRef(2), RunProps::default()),
+        ],
+    ))]);
+    let note = |t: &str| {
+        vec![Block::Paragraph(Paragraph::new(
+            ParaProps::default(),
+            vec![run(t, RunProps::default())],
+        ))]
+    };
+    doc.footnotes = [(1, note("deleted note")), (2, note("kept note"))].into();
+    doc.comments = vec![bo_model::Comment {
+        id: 4,
+        author: "An".into(),
+        ..bo_model::Comment::default()
+    }];
+    doc.media.insert(
+        "/word/media/image1.png".into(),
+        std::sync::Arc::new(b"\x89PNG\r\n\x1a\n".to_vec()),
+    );
+    let back = read_odt(&write_odt(&doc).unwrap()).unwrap();
+    let p = para(&blocks(&back)[0]);
+    // What is there with the change accepted, and what comes back with it rejected.
+    let items = |deleted: bool| -> Vec<String> {
+        p.runs
+            .iter()
+            .filter(|r| r.props.del.is_some() == deleted)
+            .flat_map(|r| r.content.iter().map(move |c| (r, c)))
+            .map(|(r, c)| {
+                let b = if r.props.bold == Some(true) { "b:" } else { "" };
+                match c {
+                    RunContent::Text(t) => format!("{b}{t}"),
+                    RunContent::Tab => format!("{b}tab"),
+                    RunContent::LineBreak => "break".into(),
+                    RunContent::Image(i) => {
+                        assert_eq!(back.media[&i.media], doc.media["/word/media/image1.png"]);
+                        format!("picture {}x{}", i.width.0, i.height.0)
+                    }
+                    RunContent::FootnoteRef(id) => {
+                        let Block::Paragraph(n) = &back.footnotes[id][0] else {
+                            panic!("note")
+                        };
+                        format!("note{}", n.plain_text())
+                    }
+                    RunContent::CommentStart(_) => "comment(".into(),
+                    RunContent::CommentEnd(_) => ")".into(),
+                    RunContent::CommentRef(_) => "comment".into(),
+                    c => format!("{c:?}"),
+                }
+            })
+            .collect()
+    };
+    assert_eq!(
+        items(true),
+        [
+            "plain ",
+            "b:bold",
+            "b:tab",
+            "picture 127000x254000",
+            "break",
+            "note deleted note",
+            "comment(",
+            "noted"
+        ]
+    );
+    assert_eq!(
+        items(false),
+        ["before ", " after", ")", "comment", "note kept note"]
+    );
+    let deleted = p.runs.iter().filter(|r| r.props.del.is_some());
+    for r in deleted {
+        assert_eq!(who(r.props.del.as_ref()), Some(("An", DAY, false)));
+    }
+}
+
+/// A region that names itself, or one named again and again, is read once.
+#[test]
+fn deletions_inside_deletions_end() {
+    let regions = (0..60)
+        .map(|i| {
+            let next = (i + 1) % 60;
+            let m = format!(r#"<text:change text:change-id="c{next}"/>"#);
+            format!(
+                r#"<text:changed-region text:id="c{i}"><text:deletion><office:change-info/><text:p>x{m}{m}</text:p></text:deletion></text:changed-region>"#
+            )
+        })
+        .collect::<Vec<_>>()
+        .concat();
+    let odt = write_odt(&document(vec![Block::Paragraph(Paragraph::new(
+        ParaProps::default(),
+        vec![run("KEEP", RunProps::default())],
+    ))]))
+    .unwrap();
+    let bytes = with_content(&odt, |c| {
+        let m = r#"<text:change text:change-id="c0"/>"#;
+        c.replace("KEEP", &format!("a{m}{m}b")).replace(
+            "<office:text>",
+            &format!("<office:text><text:tracked-changes>{regions}</text:tracked-changes>"),
+        )
+    });
+    let back = read_odt(&bytes).unwrap();
+    let p = para(&blocks(&back)[0]);
+    assert_eq!(p.plain_text(), "ab");
+    let deleted: String = p.runs[1..p.runs.len() - 1]
+        .iter()
+        .map(Run::plain_text)
+        .collect();
+    assert!(deleted.starts_with('x') && deleted.len() <= 60, "{deleted}");
+}

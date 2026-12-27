@@ -22,10 +22,19 @@ export const DRAW_TOOLS: readonly DrawTool[] = [
 ];
 export const WIDTH_PRESETS: readonly WidthPreset[] = ['fine', 'medium', 'bold'];
 
+/** Sizes of the point eraser and the one that stops at crossings (`draw.<name>`). */
+export const ERASERS = {
+  eraserSmall: { radius: 3, mode: 'point' },
+  eraserMedium: { radius: 8, mode: 'point' },
+  eraserSegment: { radius: 4, mode: 'segment' },
+} as const;
+
 /** Pressed state of a command. */
 export function isDrawChecked(s: DrawState, id: string): boolean {
   const [, kind, arg] = id.split('.');
   if (DRAW_TOOLS.includes(kind as DrawTool)) return s.tool === kind;
+  const eraser = ERASERS[kind as keyof typeof ERASERS];
+  if (eraser) return s.tool === 'eraserPoint' && s.eraser === eraser;
   if (kind === 'color') return s.penColor === arg && s.tool !== 'highlighter';
   if (kind === 'highlight') return s.highlighterColor === arg && s.tool === 'highlighter';
   if (kind === 'width') {
@@ -44,16 +53,27 @@ export function applyDrawCommand(
 ): DrawState {
   const [, kind, arg] = id.split('.');
   if (DRAW_TOOLS.includes(kind as DrawTool)) {
-    return { ...s, tool: kind as DrawState['tool'] };
+    return { ...s, tool: kind as DrawState['tool'], eraser: undefined };
   }
   switch (kind) {
+    case 'eraserSmall':
+    case 'eraserMedium':
+    case 'eraserSegment':
+      return { ...s, tool: 'eraserPoint', eraser: ERASERS[kind] };
     case 'color':
-      return { ...s, penColor: arg as PenColor, tool: 'pen' };
+      return { ...s, brush: undefined, penColor: arg as PenColor, tool: 'pen' };
     case 'highlight':
-      return { ...s, highlighterColor: arg as HighlighterColor, tool: 'highlighter' };
+      return {
+        ...s,
+        brush: undefined,
+        highlighterColor: arg as HighlighterColor,
+        tool: 'highlighter',
+      };
     case 'width': {
       const w = arg as WidthPreset;
-      return s.tool === 'highlighter' ? { ...s, highlighterWidth: w } : { ...s, penWidth: w };
+      return s.tool === 'highlighter'
+        ? { ...s, brush: undefined, highlighterWidth: w }
+        : { ...s, brush: undefined, penWidth: w };
     }
     case 'ruler':
       return {

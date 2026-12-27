@@ -1,5 +1,7 @@
 //! Locale data used by the number-format engine.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 /// Separators and names used when formatting values.
 ///
 /// Separators always come from the locale passed by the caller (the user's
@@ -14,6 +16,8 @@ pub struct Locale {
     pub decimal: char,
     /// Thousands (grouping) separator.
     pub thousands: char,
+    /// Separator of lists: fields of CSV text, arguments of a typed formula.
+    pub list: char,
     /// Full month names (`mmmm`).
     pub months: [&'static str; 12],
     /// Abbreviated month names (`mmm`).
@@ -52,6 +56,7 @@ impl Locale {
         lcid: 0x42A,
         decimal: ',',
         thousands: '.',
+        list: ';',
         months: [
             "Tháng Một",
             "Tháng Hai",
@@ -98,6 +103,7 @@ impl Locale {
         lcid: 0x409,
         decimal: '.',
         thousands: ',',
+        list: ',',
         months: [
             "January",
             "February",
@@ -171,6 +177,29 @@ impl Default for Locale {
     /// BlueOffice defaults to Vietnamese (product brief: vi-VN first).
     fn default() -> Self {
         Locale::VI_VN
+    }
+}
+
+/// The interface of this process speaks English ([`set_interface_language`]).
+static ENGLISH: AtomicBool = AtomicBool::new(false);
+
+/// The language of the interface: texts that charts of documents and slides generate (`Increase`,
+/// `Linear (Series 1)`, `Other`) follow it. Vietnamese until it is set.
+pub fn set_interface_language(tag: &str) {
+    let english = tag.get(..2).is_some_and(|t| t.eq_ignore_ascii_case("en"));
+    ENGLISH.store(english, Ordering::Relaxed);
+}
+
+impl Locale {
+    /// The separators of the region ([`Locale::of_region`]) with the generated names of the interface's language
+    /// ([`set_interface_language`]).
+    #[must_use]
+    pub fn of_interface() -> Self {
+        if ENGLISH.load(Ordering::Relaxed) {
+            Locale::of_region().with_names_of(&Locale::EN_US)
+        } else {
+            Locale::of_region().with_names_of(&Locale::VI_VN)
+        }
     }
 }
 

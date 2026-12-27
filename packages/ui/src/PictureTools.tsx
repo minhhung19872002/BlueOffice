@@ -17,6 +17,7 @@ export interface PictureFxValue {
   contrast?: number;
   sharpen?: number;
   saturation?: number | null;
+  temperature?: number | null;
   grayscale?: boolean;
   bilevel?: number | null;
   duotone?: [number, number] | null;
@@ -46,6 +47,7 @@ export interface PictureToolsLabels {
   brightnessContrast: string;
   color: string;
   saturation: string;
+  tone: string;
   recolor: string;
   transparency: string;
   crop: string;
@@ -108,6 +110,11 @@ export const SATURATION_PRESETS: PicturePreset[] = [0, 33, 66, 100, 150, 200, 30
   id: `sat.${s}`,
   fx: { saturation: pct(s) },
 }));
+
+/** Colour tone gallery: the light the picture was taken in, in kelvins. */
+export const TONE_PRESETS: PicturePreset[] = [4700, 5300, 5900, 6500, 7200, 8800, 11200].map(
+  (k) => ({ id: `tone.${k}`, fx: { temperature: k === 6500 ? null : k } }),
+);
 
 /** Two-tone colours of the recolour gallery (BlueOffice's own palette): dark, light. */
 export const DUOTONES: Record<string, [number, number]> = {
@@ -245,6 +252,26 @@ export function formatBytes(n: number): string {
   return `${(n / 1024 / 1024).toFixed(2)} MB`;
 }
 
+/** Values that change nothing, as absent ones do. */
+const NEUTRAL: Partial<Record<keyof PictureFxValue, number>> = {
+  saturation: 100_000,
+  temperature: 6500,
+  alpha: 100_000,
+};
+
+/** Does the picture have what the preset sets? */
+export function hasPreset(current: PictureFxValue, preset: PictureFxValue): boolean {
+  const plain = (fx: PictureFxValue, k: keyof PictureFxValue) => {
+    const v = fx[k];
+    return JSON.stringify(
+      !v && k !== 'saturation' && k !== 'alpha' ? null : v === NEUTRAL[k] ? null : (v ?? null),
+    );
+  };
+  return (Object.keys(preset) as (keyof PictureFxValue)[]).every(
+    (k) => plain(current, k) === plain(preset, k),
+  );
+}
+
 const pngUrl = (b64: string) => `data:image/png;base64,${b64}`;
 
 interface GallerySection {
@@ -298,7 +325,7 @@ function Gallery({
             className={styles.grid}
             role="listbox"
             aria-label={s.title}
-            style={{ gridTemplateColumns: `repeat(${s.columns ?? 5}, 64px)` }}
+            style={{ gridTemplateColumns: `repeat(${s.columns ?? 5}, 88px)` }}
           >
             {s.presets.map((p) => {
               const src = previews?.[k++];
@@ -308,7 +335,7 @@ function Gallery({
                   key={p.id}
                   type="button"
                   role="option"
-                  aria-selected={false}
+                  aria-selected={hasPreset(current, p.fx)}
                   className={styles.thumb}
                   title={name}
                   aria-label={name}
@@ -357,6 +384,7 @@ function gallerySections(kind: PictureGalleryKind, l: PictureToolsLabels): Galle
     case 'color':
       return [
         { title: l.saturation, presets: SATURATION_PRESETS, columns: 7 },
+        { title: l.tone, presets: TONE_PRESETS, columns: 7 },
         { title: l.recolor, presets: RECOLOR_PRESETS, columns: 7 },
       ];
     case 'transparency':

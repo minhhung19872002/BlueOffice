@@ -43,6 +43,26 @@ export const DOC_READ_COMMANDS: ReadonlySet<string> = new Set([
   'review',
   'setRevisionView',
   'setMarkup',
+  // How the pages are shown: view settings of this session, nothing of the document.
+  'setViewLayout',
+  'showFormattingMarks',
+  'showTableGridlines',
+  'showFieldCodes',
+  'highlightMergeFields',
+  // Selecting and going somewhere.
+  'blockSelect',
+  'blockClear',
+  'addRange',
+  'selectRanges',
+  'selectSimilar',
+  'selectSentence',
+  'styleSelectAll',
+  'bookmarkGoTo',
+  'nextField',
+  // Files made from the document (as in SLIDE_READ_COMMANDS).
+  'exportFile',
+  'saveFormat',
+  'saveThemeFile',
   'nextRevision',
   'nextComment',
   'selectComment',
@@ -98,6 +118,7 @@ export const DOC_COMMENT_COMMANDS: ReadonlySet<string> = new Set([
 /** BlueSlide commands that do not change the presentation. */
 export const SLIDE_READ_COMMANDS: ReadonlySet<string> = new Set([
   'state',
+  'setUiLanguage',
   'goTo',
   'select',
   'selectRect',
@@ -154,6 +175,7 @@ export const SLIDE_READ_COMMANDS: ReadonlySet<string> = new Set([
   'fontsUsed',
   'shapeFormat',
   'paintPalette',
+  'layoutPreviews',
   // Queries of the editor's panes, exports and the screen-reader outline.
   'docProperties',
   'notesPages',

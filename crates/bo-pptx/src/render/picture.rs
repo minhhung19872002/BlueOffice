@@ -13,7 +13,7 @@ use super::{
 };
 use crate::mesh3d::{polygons, View};
 use crate::three_d::Lit;
-use bo_drawingml::geom::{evaluate, Evaluated, Seg, ShapePath};
+use bo_drawingml::geom::{evaluate_pt, Evaluated, Seg, ShapePath};
 use bo_model::picture_style::frac;
 use bo_model::slide::{Geometry, Picture};
 use bo_render::Command;
@@ -162,7 +162,7 @@ pub(super) fn draw_picture(
     let aff = frame.shape_aff(x, r);
     let size = (r.2, r.3);
     let (w, h) = size;
-    let flat = evaluate(p.props.geometry.as_ref(), w, h, &mut warnings);
+    let flat = evaluate_pt(p.props.geometry.as_ref(), w, h, &mut warnings);
     let preset = match &p.props.geometry {
         None => Some("rect"),
         Some(Geometry::Preset { name, .. }) => Some(name.as_str()),

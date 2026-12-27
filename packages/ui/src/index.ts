@@ -132,6 +132,13 @@ export {
   type StatusBarPrefs,
   type StatusItemDef,
 } from './statusBarPrefs';
+export {
+  getSeparatorsPref,
+  setSeparatorsPref,
+  useSeparatorsPref,
+  validSeparators,
+  type Separators,
+} from './separatorsPref';
 export { THEME_SETTINGS, getThemePref, setThemePref, useThemePref } from './themePref';
 export {
   nextTheme,
@@ -141,7 +148,7 @@ export {
   type SystemThemeSignals,
   type ThemeSetting,
 } from './theme';
-export { Popover, type PopoverProps } from './Popover';
+export { MenuCloseContext, Popover, type PopoverProps } from './Popover';
 export {
   CommentThreads,
   type CommentThread,
@@ -285,6 +292,8 @@ export {
   CROP_RATIOS,
   CROP_SHAPES,
   DUOTONES,
+  hasPreset,
+  TONE_PRESETS,
   LUM_PRESETS,
   RECOLOR_PRESETS,
   SATURATION_PRESETS,
@@ -355,6 +364,7 @@ export {
   WARP_PRESETS,
   allEffectIds,
   effectIds,
+  rotationThumb,
   effectOpOf,
   type EffectLabel,
   type EffectOp,
@@ -430,4 +440,5 @@ export const Ribbon = stableMemo(RibbonView);
 export const StatusBar = stableMemo(StatusBarView);
 export const TitleBar = stableMemo(TitleBarView);
 export const QuickAccessBar = stableMemo(QuickAccessBarView);
+export * from './color';
 export { PRESET_SHAPES, SHAPE_GROUPS, shapeIconPath } from './shapeCatalog';

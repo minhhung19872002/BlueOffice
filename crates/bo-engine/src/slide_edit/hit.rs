@@ -53,7 +53,7 @@ fn lines_box(
     b: &BoxR,
     fonts: &mut FontManager,
 ) -> Option<BoxR> {
-    let g = rich::geometry(pres, slide, s, b, fonts)?;
+    let (g, b) = rich::geometry(pres, slide, s, b, fonts)?;
     let (mut x0, mut x1) = (f64::MAX, f64::MIN);
     for l in &g.lines {
         for x in l.xs.iter().chain([&l.right]) {
@@ -61,8 +61,9 @@ fn lines_box(
             x1 = x1.max(*x);
         }
     }
-    let top = g.lines.first()?.top;
-    let end = g.lines.last().map(|l| l.top + l.height)?;
+    // Columns may follow each other upwards in the turned box.
+    let (a, z) = (g.lines.first()?, g.lines.last()?);
+    let (top, end) = (a.top.min(z.top), (a.top + a.height).max(z.top + z.height));
     if x1 < x0 {
         return None;
     }

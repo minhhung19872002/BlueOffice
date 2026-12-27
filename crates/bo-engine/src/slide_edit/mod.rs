@@ -17,6 +17,7 @@ pub mod action;
 pub mod album;
 pub mod anim_build;
 pub mod anim_text;
+pub mod arrange;
 mod autocorrect;
 pub mod background;
 pub mod build;
@@ -47,6 +48,7 @@ mod ink_convert;
 pub mod ink_recognize;
 mod inspect_cmd;
 pub mod keep_source;
+mod layout_look;
 pub mod master;
 pub mod media;
 pub mod media_playback;
@@ -81,12 +83,14 @@ pub mod table;
 pub mod table_cmds;
 pub mod tabs;
 pub mod text;
+pub mod text_fx;
 pub mod textures;
 mod theme_media;
 mod to_smartart;
 mod turn;
 mod typed_lang;
 pub mod video;
+pub mod view_props;
 pub mod views;
 pub mod zoom;
 mod zoom_summary;
@@ -1148,9 +1152,14 @@ impl SlideCommand {
     }
 }
 
-/// Add or replace a package part; a new table styles part is also related
-/// from the presentation part (ECMA-376 Part 1, §13.3.11).
+/// Add or replace the table styles part (ECMA-376 Part 1, §13.3.11).
 fn ensure_part(tx: &mut Tx<'_>, part: bo_model::slide::RawPart) -> R<()> {
+    ensure_part_as(tx, part, "tableStyles")
+}
+
+/// Add or replace a package part; a new one is also related from the presentation part by a
+/// relationship of the type `rel`.
+fn ensure_part_as(tx: &mut Tx<'_>, part: bo_model::slide::RawPart, rel: &str) -> R<()> {
     if let Some(i) = tx
         .pres
         .parts
@@ -1188,7 +1197,7 @@ fn ensure_part(tx: &mut Tx<'_>, part: bo_model::slide::RawPart) -> R<()> {
         };
         after.rels.push(Rel {
             id,
-            rel_type: format!("{}tableStyles", bo_pptx::RELATIONSHIP_NS),
+            rel_type: format!("{}{rel}", bo_pptx::RELATIONSHIP_NS),
             target,
             external: false,
         });
@@ -1332,6 +1341,9 @@ pub struct ShapeInfo {
     /// It holds an equation (`a14:m`, [MS-ODRAWXML]) — CORE-UI-008.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub equation: bool,
+    /// A line with two ends (§20.1.8.38 headEnd, §20.1.8.57 tailEnd are drawn on it).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub open_line: bool,
 }
 
 /// The shape's text holds an equation: an `a14:m` Office Math zone in a paragraph
@@ -1386,6 +1398,12 @@ pub struct SlideEditResult {
     /// Empty placeholders of the current slide (drawn as dashed outlines); on a handout /
     /// notes master page every placeholder, the filled ones of kind `filled`.
     pub placeholders: Vec<BoxR>,
+    /// The presentation has ink.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_ink: bool,
+    /// Ink is left out of the slides (`hideInk`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hide_ink: bool,
     /// Type of each of [`SlideEditResult::placeholders`] (§19.7.10 ST_PlaceholderType:
     /// `title`, `ctrTitle`, `subTitle`, `body`, `obj`, …), for their prompt text.
     pub placeholder_kinds: Vec<String>,
@@ -1452,6 +1470,12 @@ pub struct SlideEditResult {
     /// Table Design and Table Layout of the selected table (its frame or cells of it).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub table_format: Option<table_cmds::TableFormat>,
+    /// Grid and guides of the file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub view_props: Option<view_props::ViewProps>,
+    /// `regroup` has something to do.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub can_regroup: bool,
     /// Table style gallery (`tableStyles`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub table_styles: Option<Vec<table_cmds::TableStyleOut>>,
@@ -1581,6 +1605,9 @@ pub struct SlideEditResult {
     /// Answer of `paintPalette`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub paint_palette: Option<Box<shape_paint::PaintPalette>>,
+    /// Answer of `layoutPreviews`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub layout_previews: Option<Vec<layout_look::LayoutPreview>>,
     /// Answer of `backgroundFormat`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub background_format: Option<Box<background::BackgroundFormat>>,
@@ -1632,6 +1659,12 @@ struct Txn {
     typing: Option<(usize, u32, u8)>,
 }
 
+/// A history state that is being written to a file.
+struct SlidePoint {
+    state: u64,
+    view: u32,
+}
+
 /// Selection and history of the open presentation.
 #[derive(Default)]
 pub struct SlideEditor {
@@ -1640,6 +1673,10 @@ pub struct SlideEditor {
     redo: Vec<Txn>,
     next_txn: u64,
     saved: u64,
+    /// The state being written to a file.
+    saving: Option<SlidePoint>,
+    /// Master views opened and closed so far: history states of one view mean nothing in another.
+    views: u32,
     /// Text selection while a shape's text is edited.
     text: Option<rich::TextSel>,
     /// Selected cells while a table is edited.
@@ -1658,6 +1695,8 @@ pub struct SlideEditor {
     painter: Option<Painter>,
     /// The copies `duplicate` made last, while they stay selected.
     duplicated: Option<duplicate::Copies>,
+    /// The shapes of the groups taken apart, the latest last (`regroup`).
+    ungrouped: Vec<Vec<u32>>,
     /// Corrections made while typing.
     corrections: autocorrect::Corrections,
     /// Review > Hide Ink: ink content parts are left out of the slides, thumbnails and the
@@ -1803,9 +1842,28 @@ impl SlideEditor {
 
     /// Mark the current state as saved.
     pub fn mark_saved(&mut self) {
-        self.saved = self.state_id();
-        self.master_saved();
-        self.page_saved();
+        self.begin_save();
+        self.finish_save();
+    }
+
+    /// The current state goes into a file now; typing that follows is a step of its own.
+    pub(crate) fn begin_save(&mut self) {
+        self.saving = Some(SlidePoint {
+            state: self.state_id(),
+            view: self.views,
+        });
+    }
+
+    /// The state of [`Self::begin_save`] is in the file. When a master view was opened or
+    /// closed meanwhile the states cannot be compared: the deck stays modified.
+    pub(crate) fn finish_save(&mut self) {
+        let Some(at) = self.saving.take() else { return };
+        if at.view != self.views {
+            return;
+        }
+        self.saved = at.state;
+        self.master_saved(at.state);
+        self.page_saved(at.state);
     }
 
     /// Keep the selection valid for the deck.
@@ -1866,6 +1924,7 @@ impl SlideEditor {
                     let join = typing.is_some()
                         && self.redo.is_empty()
                         && self.state_id() != self.saved
+                        && (self.saving.as_ref()).is_none_or(|s| s.state != self.state_id())
                         && self.undo.last().is_some_and(|t| t.typing == typing);
                     if let (true, Some(last)) = (join, self.undo.last_mut()) {
                         last.ops.extend(ops);
@@ -2755,7 +2814,8 @@ fn cmd_group(tx: &mut Tx<'_>, sel: &mut SlideSel) -> R<()> {
     Ok(())
 }
 
-fn cmd_ungroup(tx: &mut Tx<'_>, sel: &mut SlideSel) -> R<()> {
+/// `parts`: the shapes each group had, for `regroup`.
+fn cmd_ungroup(tx: &mut Tx<'_>, sel: &mut SlideSel, parts: &mut Vec<Vec<u32>>) -> R<()> {
     let placed = place_slide(tx.pres, sel.slide);
     let groups: Vec<Placed> = selected(&placed, &sel.ids)
         .into_iter()
@@ -2779,6 +2839,7 @@ fn cmd_ungroup(tx: &mut Tx<'_>, sel: &mut SlideSel) -> R<()> {
         // The group's flips move onto its children (§20.1.7.6 xfrm flipH/flipV).
         let gx = node.props.xfrm.clone().unwrap_or_default();
         let (fh, fv) = (gx.flip_h.unwrap_or(false), gx.flip_v.unwrap_or(false));
+        let first = new_sel.len();
         let mut kids = Vec::new();
         for (i, mut c) in node.children.into_iter().enumerate() {
             if fh || fv {
@@ -2797,6 +2858,7 @@ fn cmd_ungroup(tx: &mut Tx<'_>, sel: &mut SlideSel) -> R<()> {
             }
             kids.push(c);
         }
+        parts.push(new_sel[first..].to_vec());
         let (last, parent) = g.path.split_last().ok_or(OpError::NoContainer)?;
         tx.remove_node(sel.slide, &g.path)?;
         tx.insert_nodes(sel.slide, parent, *last, kids)?;
@@ -2837,14 +2899,15 @@ fn move_items(tx: &mut Tx<'_>, slide: usize, moves: &[(Placed, f64, f64)]) -> R<
     Ok(())
 }
 
-fn cmd_align(tx: &mut Tx<'_>, sel: &SlideSel, to: AlignTo) -> R<()> {
+/// `on_slide`: several shapes too go by the slide, not by the box around them.
+fn cmd_align(tx: &mut Tx<'_>, sel: &SlideSel, to: AlignTo, on_slide: bool) -> R<()> {
     let placed = place_slide(tx.pres, sel.slide);
     let items: Vec<Placed> = selected(&placed, &sel.ids).into_iter().cloned().collect();
     if items.is_empty() {
         return refuse("noSelection");
     }
     let (sw, sh) = slide_size(tx.pres);
-    let target = if items.len() == 1 {
+    let target = if on_slide || items.len() == 1 {
         Rect {
             x: 0.0,
             y: 0.0,
@@ -2872,7 +2935,7 @@ fn cmd_align(tx: &mut Tx<'_>, sel: &SlideSel, to: AlignTo) -> R<()> {
     move_items(tx, sel.slide, &moves)
 }
 
-fn cmd_distribute(tx: &mut Tx<'_>, sel: &SlideSel, axis: Axis) -> R<()> {
+fn cmd_distribute(tx: &mut Tx<'_>, sel: &SlideSel, axis: Axis, on_slide: bool) -> R<()> {
     let placed = place_slide(tx.pres, sel.slide);
     let mut items: Vec<(Placed, Rect)> = selected(&placed, &sel.ids)
         .into_iter()
@@ -2887,7 +2950,7 @@ fn cmd_distribute(tx: &mut Tx<'_>, sel: &SlideSel, axis: Axis) -> R<()> {
     let size = |r: &Rect| if horizontal { r.w } else { r.h };
     items.sort_by(|a, b| key(&a.1).total_cmp(&key(&b.1)));
     // Three or more shapes spread between the outer ones; fewer across the slide.
-    let (start, end) = if items.len() >= 3 {
+    let (start, end) = if items.len() >= 3 && !on_slide {
         let u = Rect::union_all(items.iter().map(|i| i.1)).unwrap_or_default();
         if horizontal {
             (u.x, u.right())
@@ -4421,6 +4484,19 @@ impl Engine {
             let r = self.slide_security(sc)?;
             return Ok(serde_json::to_string(&r).unwrap_or_default());
         }
+        // The language of generated chart texts: only the slides are drawn again.
+        if let Some(tag) = serde_json::from_str::<serde_json::Value>(json)
+            .ok()
+            .as_ref()
+            .and_then(crate::ui_language::asked)
+        {
+            let all = crate::ui_language::switch(tag);
+            let r = self.finish_slide_command(Outcome {
+                all,
+                ..Outcome::default()
+            })?;
+            return Ok(serde_json::to_string(&r).unwrap_or_default());
+        }
         let is_master = serde_json::from_str::<serde_json::Value>(json)
             .ok()
             .and_then(|v| v.get("cmd").and_then(|c| c.as_str()).map(str::to_owned))
@@ -4456,6 +4532,20 @@ impl Engine {
         // Table Design and Table Layout.
         if let Some(tc) = table_cmds::TableCommand::parse(json) {
             let r = self.slide_table_command(&tc?)?;
+            return Ok(serde_json::to_string(&r).unwrap_or_default());
+        }
+        // Text effects and ready-made looks of shapes.
+        if let Some(tc) = text_fx::TextFxCommand::parse(json) {
+            let r = self.slide_text_fx_command(&tc?)?;
+            return Ok(serde_json::to_string(&r).unwrap_or_default());
+        }
+        // Grid and guides.
+        if let Some(ac) = arrange::ArrangeCommand::parse(json) {
+            let r = self.slide_arrange_command(ac?)?;
+            return Ok(serde_json::to_string(&r).unwrap_or_default());
+        }
+        if let Some(vc) = view_props::SetViewProps::parse(json) {
+            let r = self.slide_view_props_command(&vc?)?;
             return Ok(serde_json::to_string(&r).unwrap_or_default());
         }
         // Quick styles, WordArt, theme effects, reset, text to SmartArt.
@@ -4808,12 +4898,18 @@ impl Engine {
                     ed.mutate(pres, &mut out, |tx, sel| cmd_zorder(tx, sel, to));
                 }
                 SlideCommand::Group => ed.mutate(pres, &mut out, cmd_group),
-                SlideCommand::Ungroup => ed.mutate(pres, &mut out, cmd_ungroup),
+                SlideCommand::Ungroup => {
+                    let mut parts = Vec::new();
+                    ed.mutate(pres, &mut out, |tx, sel| cmd_ungroup(tx, sel, &mut parts));
+                    ed.ungrouped.extend(parts);
+                }
                 SlideCommand::Align { to } => {
-                    ed.mutate(pres, &mut out, |tx, sel| cmd_align(tx, sel, to));
+                    ed.mutate(pres, &mut out, |tx, sel| cmd_align(tx, sel, to, false));
                 }
                 SlideCommand::Distribute { axis } => {
-                    ed.mutate(pres, &mut out, |tx, sel| cmd_distribute(tx, sel, axis));
+                    ed.mutate(pres, &mut out, |tx, sel| {
+                        cmd_distribute(tx, sel, axis, false)
+                    });
                 }
                 SlideCommand::InsertShape { preset, rect } => {
                     ed.mutate(pres, &mut out, |tx, sel| {
@@ -5102,7 +5198,7 @@ impl Engine {
                         };
                         let n = ShapeNode::Shape(s.clone());
                         let b = rich::text_box(p, &n);
-                        let g = rich::geometry(pres, ed.sel.slide, s, &b, fonts)?;
+                        let (g, b) = rich::geometry(pres, ed.sel.slide, s, &b, fonts)?;
                         Some((t, rich::offset_at(&g, &b, x, y)))
                     });
                     match hit {
@@ -6369,11 +6465,10 @@ impl Engine {
                     let g = rich::geometry(pres, slide, s, &b, &mut self.fonts);
                     let (caret, rects) = g
                         .as_ref()
-                        .map(|g| rich::selection_shapes(g, &b, t.start, t.end))
+                        .map(|(g, b)| rich::selection_shapes(g, b, t.start, t.end))
                         .unwrap_or_default();
                     let lines = g
-                        .filter(|_| !rich::is_vertical(pres, slide, s))
-                        .map(|g| rich::text_lines(&g, &body))
+                        .map(|(g, _)| rich::text_lines(&g, &body))
                         .unwrap_or_default();
                     let (start, end) = rich::to_utf16(&body, t);
                     text_edit = Some(rich::TextEditOut {
@@ -6418,6 +6513,7 @@ impl Engine {
                 lock_aspect: shape_box::aspect_locked(n),
                 editable_text: editable,
                 equation: has_equation(n),
+                open_line: arrange::is_open_line(n),
             });
         }
         let table_format = table_cmds::table_format(pres, &ed.sel, ed.table);
@@ -6532,6 +6628,8 @@ impl Engine {
             bounds,
             selection,
             placeholders,
+            has_ink: self.slide_has_ink(),
+            hide_ink: ed.hide_ink,
             placeholder_kinds,
             placeholder_prompts,
             placeholder_looks,
@@ -6565,6 +6663,8 @@ impl Engine {
             text_edit,
             table: table_state,
             table_format,
+            view_props: view_props::read(pres),
+            can_regroup: arrange::regroupable(pres, &ed.sel, &ed.ungrouped).is_some(),
             table_styles: None,
             table_grids,
             adjust,
@@ -6630,6 +6730,7 @@ impl Engine {
             fonts_used: None,
             shape_format: None,
             paint_palette: None,
+            layout_previews: None,
             background_format: None,
             textures: Vec::new(),
             autocorrect: None,

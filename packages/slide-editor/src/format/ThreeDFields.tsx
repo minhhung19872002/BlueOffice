@@ -16,7 +16,7 @@ import styles from './format.module.css';
 
 type T = ReturnType<typeof useTranslation>['t'];
 
-const BEVELS = [
+export const BEVELS = [
   'none',
   'circle',
   'relaxedInset',
@@ -78,7 +78,7 @@ const EDGE: Record<string, readonly [width: number, soft: number]> = {
   artDeco: [4, 0],
 };
 
-function BevelFace({ preset }: { preset: string }) {
+export function BevelFace({ preset }: { preset: string }) {
   const [w, soft] = EDGE[preset] ?? [0, 0];
   return (
     <span

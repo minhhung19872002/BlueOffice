@@ -313,7 +313,6 @@ describe('SmartArt Design tab', () => {
       api: a,
       labels: smartArtDesignLabels(t).design,
       mk: (id, label) => ({ id, label, onSelect: () => undefined }),
-      enabled: () => true,
     });
     expect(groups.map((g) => g.id)).toEqual([
       'smartartCreate',
@@ -323,15 +322,18 @@ describe('SmartArt Design tab', () => {
     ]);
     expect(groups[0]?.items.map((i) => i.id)).toEqual([
       'smartart.addShape',
+      'smartart.bullet',
+      'smartart.textPane',
       'smartart.promote',
       'smartart.demote',
       'smartart.rtl',
       'smartart.up',
       'smartart.down',
-      'smartart.textPane',
     ]);
     expect(groups[3]?.items.map((i) => i.id)).toEqual(['smartart.reset', 'smartart.toShapes']);
     wrap(<div>{groups[1]?.items[0]?.render}</div>);
+    fireEvent.click(screen.getByTestId('smartart-layouts-strip-listVertical'));
+    expect(a.apply).toHaveBeenCalledWith({ layout: 'listVertical' });
     fireEvent.click(screen.getByTestId('smartart-layouts'));
     const cycle = screen.getByTestId('smartart-gallery-cycle');
     fireEvent.pointerEnter(cycle);

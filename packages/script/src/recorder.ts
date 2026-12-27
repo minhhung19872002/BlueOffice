@@ -58,6 +58,7 @@ export const DOC_READ: ReadonlySet<string> = new Set([
   'review',
   'setRevisionView',
   'setMarkup',
+  'setViewLayout',
   'nextRevision',
   'nextComment',
   'selectComment',
@@ -94,6 +95,7 @@ export const DOC_READ: ReadonlySet<string> = new Set([
 /** BlueSlide commands that only read or move the selection. */
 export const SLIDE_READ: ReadonlySet<string> = new Set([
   'state',
+  'setUiLanguage',
   'goTo',
   'select',
   'selectRect',
@@ -127,6 +129,7 @@ export const SLIDE_READ: ReadonlySet<string> = new Set([
   'fontsUsed',
   'shapeFormat',
   'paintPalette',
+  'layoutPreviews',
   'security',
   'setIdentity',
   'setReadOnly',

@@ -106,6 +106,8 @@ pub enum StyleCommand {
     },
     /// Read-only: colours and patterns of the pickers → `paintPalette`.
     PaintPalette,
+    /// Read-only: how the layouts look → `layoutPreviews`.
+    LayoutPreviews,
     /// Fill of the selected shapes.
     SetShapeFill {
         /// The fill.
@@ -200,6 +202,7 @@ pub const COMMANDS: &[&str] = &[
     "shapeFormat",
     "setShapeBox",
     "paintPalette",
+    "layoutPreviews",
     "setShapeFill",
     "setShapeLine",
     "setShapeEffect",
@@ -922,6 +925,7 @@ impl Engine {
         let wants_fonts = matches!(cmd, StyleCommand::FontsUsed);
         let wants_format = matches!(cmd, StyleCommand::ShapeFormat);
         let wants_palette = matches!(cmd, StyleCommand::PaintPalette);
+        let wants_layouts = matches!(cmd, StyleCommand::LayoutPreviews);
         let wants_background = matches!(cmd, StyleCommand::BackgroundFormat);
         let wants_textures = matches!(cmd, StyleCommand::Textures);
         let wants_gallery = matches!(
@@ -947,6 +951,7 @@ impl Engine {
                     | StyleCommand::FontsUsed
                     | StyleCommand::ShapeFormat
                     | StyleCommand::PaintPalette
+                    | StyleCommand::LayoutPreviews
                     | StyleCommand::BackgroundFormat
                     | StyleCommand::Textures
             );
@@ -959,6 +964,7 @@ impl Engine {
                 | StyleCommand::FontsUsed
                 | StyleCommand::ShapeFormat
                 | StyleCommand::PaintPalette
+                | StyleCommand::LayoutPreviews
                 | StyleCommand::BackgroundFormat
                 | StyleCommand::Textures => {}
                 StyleCommand::SetThreeD { to } => {
@@ -1106,6 +1112,9 @@ impl Engine {
             let pres = self.pres.as_ref().ok_or(EngineError::NoDocument)?;
             r.background_format = super::background::background_format(pres, r.slide).map(Box::new);
         }
+        if wants_layouts {
+            r.layout_previews = Some(self.layout_previews()?);
+        }
         if wants_textures {
             r.textures = super::textures::textures();
         }
@@ -1117,7 +1126,8 @@ impl Engine {
                 r.fonts_used = Some(super::replace_fonts::fonts_used(pres));
             } else {
                 r.shape_format =
-                    super::shape_box::shape_format(pres, &self.slides.sel).map(Box::new);
+                    super::shape_box::shape_format(pres, &self.slides.sel, self.slides.table)
+                        .map(Box::new);
             }
         }
         r.collab = self.slide_collab_after_edit();

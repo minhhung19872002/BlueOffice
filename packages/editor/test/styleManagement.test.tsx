@@ -105,7 +105,8 @@ describe('StylesPane management', () => {
     expect(query).toHaveBeenCalledWith({ cmd: 'styleDetails', id: 'Heading1' });
     expect((screen.getByTestId('style-dlg-name') as HTMLInputElement).value).toBe('heading 1');
     expect((screen.getByTestId('style-dlg-size') as HTMLInputElement).value).toBe('16');
-    fireEvent.change(screen.getByTestId('style-dlg-color'), { target: { value: '#c00000' } });
+    fireEvent.click(screen.getByTestId('style-dlg-color'));
+    fireEvent.click(document.querySelector('[data-color="C00000"]')!);
     fireEvent.change(screen.getByTestId('style-dlg-space-before'), { target: { value: '24' } });
     expect(screen.getByTestId('style-dlg-preview').style.color).toMatch(/c00000|192, 0, 0/i);
     fireEvent.click(screen.getByTestId('style-dlg-ok'));

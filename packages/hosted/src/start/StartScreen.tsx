@@ -591,7 +591,7 @@ export function UpdatesSection({
     setBusy('install');
     setError(null);
     try {
-      await updates.install();
+      if (!(await updates.install())) setError(t('postponed'));
     } catch (e) {
       setError(
         updatesText(language, 'installFailed', {

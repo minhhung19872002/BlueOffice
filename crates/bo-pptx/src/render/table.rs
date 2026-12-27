@@ -2,18 +2,18 @@
 //! text, with the table style (§20.1.4.2.26 tblStyle).
 
 use super::{
-    bullet_pictures, draw_shadow, line_deco, make_stroke, paint_fill, rect_segs, table_text_stack,
-    wrap_transform, Aff, Ctx, EMU_PT,
+    bullet_pictures, draw_shadow, draw_solid, line_deco, make_stroke, paint_fill, rect_segs,
+    table_text_stack, wrap_transform, Aff, Ctx, EMU_PT,
 };
 use crate::inherit::{clr_map_of, theme_of, Level};
 use crate::table_style::{cell_style, resolve, table_look, table_props, CellLook};
-use crate::text_layout::{draw_text, TextEnv, TextGeometry};
+use crate::text_layout::{draw_text, TextEnv, TextGeometry, Turn};
 use bo_drawingml::color::ColorContext;
 use bo_drawingml::geom::{rect_geometry, FillMode};
 use bo_drawingml::props::parse_line;
 use bo_model::slide::{
-    BodyProps, CellProps, Color, Effect, Fill, Line, Presentation, RunProps, Table, TextBody,
-    TextRun, Theme,
+    BodyProps, CellProps, Color, Effect, Extra, Fill, Line, Presentation, RunProps, Table,
+    TextBody, TextRun, Theme, XmlElement, XmlNode,
 };
 use bo_render::{Command, PathSeg};
 use bo_text::FontManager;
@@ -47,76 +47,24 @@ fn edges(t: &Table) -> (Vec<f64>, Vec<f64>) {
     )
 }
 
-/// How a cell's text lies in its box.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Turn {
-    None,
-    /// Read downwards (`vert`, `eaVert`).
-    Right,
-    /// Read upwards (`vert270`).
-    Left,
-    /// Upright letters below each other (`wordArtVert`).
-    Stacked,
-}
-
 fn turn_of(p: &CellProps) -> Turn {
-    match cell_vert(p) {
-        Some("vert270") => Turn::Left,
-        Some("wordArtVert" | "wordArtVertRtl") => Turn::Stacked,
-        Some(_) => Turn::Right,
-        None => Turn::None,
-    }
+    Turn::of(cell_vert(p))
 }
 
 /// Body properties of a cell's text: its margins and anchor (§21.1.3.17 tcPr, by default
 /// 0.1" at the sides and 0.05" above and below), turned with the text.
 fn body_props(tb: &TextBody, p: &CellProps) -> BodyProps {
-    let m = [
-        p.mar_l.unwrap_or(91_440),
-        p.mar_t.unwrap_or(45_720),
-        p.mar_r.unwrap_or(91_440),
-        p.mar_b.unwrap_or(45_720),
-    ];
-    // The side of the cell at the text's left, top, right and bottom.
-    let [l, t, r, b] = match turn_of(p) {
-        Turn::Right => [m[1], m[2], m[3], m[0]],
-        Turn::Left => [m[3], m[0], m[1], m[2]],
-        _ => m,
-    };
     let mut bp = tb.body_pr.clone();
-    (bp.l_ins, bp.t_ins, bp.r_ins, bp.b_ins) = (Some(l), Some(t), Some(r), Some(b));
+    bp.l_ins = Some(p.mar_l.unwrap_or(91_440));
+    bp.t_ins = Some(p.mar_t.unwrap_or(45_720));
+    bp.r_ins = Some(p.mar_r.unwrap_or(91_440));
+    bp.b_ins = Some(p.mar_b.unwrap_or(45_720));
+    bp.vert = cell_vert(p).map(str::to_owned);
     bp.anchor.clone_from(&p.anchor);
     if matches!(attr(p, "anchorCtr"), Some("1" | "true")) {
         bp.anchor_ctr = Some(true);
     }
-    bp
-}
-
-/// Every letter on a line of its own.
-fn stacked(tb: &TextBody) -> TextBody {
-    let mut out = tb.clone();
-    for p in &mut out.paragraphs {
-        let mut runs: Vec<TextRun> = Vec::new();
-        for r in std::mem::take(&mut p.runs) {
-            if let TextRun::Run { props, text } | TextRun::Field { props, text, .. } = r {
-                for c in text.chars() {
-                    if !runs.is_empty() {
-                        runs.push(TextRun::Break {
-                            props: props.clone(),
-                        });
-                    }
-                    runs.push(TextRun::Run {
-                        props: props.clone(),
-                        text: c.to_string(),
-                    });
-                }
-            } else {
-                runs.push(r);
-            }
-        }
-        p.runs = runs;
-    }
-    out
+    turn_of(p).body(&bp)
 }
 
 /// The look a table's style gives each grid position; empty without a style.
@@ -223,14 +171,15 @@ pub fn table_cell_text_geometry(
         part: "",
         rels: &[],
         followed: &[],
+        upright: false,
+        whole: false,
     };
-    let (lw, lh, turn) = match turn_of(&props) {
-        Turn::Right => (h, w, 90.0),
-        Turn::Left => (h, w, 270.0),
-        _ => (w, h, 0.0),
-    };
-    let g = crate::text_layout::text_geometry(&tb, &bp, &stack, [0.0, 0.0, lw, lh], &env, fonts);
-    Some((g, [x0, y0, w, h], turn))
+    let turn = turn_of(&props);
+    let rect = turn.rect([0.0, 0.0, w, h]);
+    let mut g = crate::text_layout::text_geometry(&tb, &bp, &stack, rect, &env, fonts);
+    turn.shift(&mut g, w, h);
+    g.turn = turn.degrees();
+    Some((g, [x0, y0, w, h], turn.degrees()))
 }
 
 /// The least height of each row, points: what its text needs (§21.1.3.18 tr `h`). Text of
@@ -434,6 +383,27 @@ fn draw_borders(cx: &Ctx<'_>, t: &Table, looks: &Looks, out: &mut Vec<Command>) 
     }
 }
 
+/// The solid of a bevelled cell (§21.1.3.1 cell3D: a bevel, a light rig and a material, which is
+/// `plastic` unless the file says otherwise), as the shape with the same look has it.
+fn bevelled(p: &CellProps) -> Option<crate::three_d::Solid> {
+    let cell = &p.extra.iter().find(|e| e.xml.local() == "cell3D")?.xml;
+    let mut bevel = cell.elements().find(|e| e.local() == "bevel")?.clone();
+    if bevel.attr("prst") == Some("none") {
+        return None;
+    }
+    "a:bevelT".clone_into(&mut bevel.name);
+    let mut sp3d = XmlElement::new("a:sp3d");
+    let material = cell.attr("prstMaterial").unwrap_or("plastic");
+    sp3d.attrs.push(("prstMaterial".into(), material.into()));
+    sp3d.children.push(XmlNode::Element(bevel));
+    let mut scene = XmlElement::new("a:scene3d");
+    if let Some(rig) = cell.elements().find(|e| e.local() == "lightRig") {
+        scene.children.push(XmlNode::Element(rig.clone()));
+    }
+    let extra = [scene, sp3d].map(|xml| Extra { key: 0, xml });
+    crate::three_d::solid_of(&extra)
+}
+
 /// §21.1.3.13 tbl, its top-left corner at the origin.
 pub(super) fn draw_table(
     cx: &Ctx<'_>,
@@ -489,10 +459,22 @@ pub(super) fn draw_table(
     if let Some(f) = &table.fill {
         paint(f, Aff::ID, size, &mut out);
     }
-    for (r, c, w, h, _, fill) in &cells {
-        if let Some(f) = fill {
-            paint(f, Aff::translate(xs[*c], ys[*r]), (*w, *h), &mut out);
+    for (r, c, w, h, props, fill) in &cells {
+        let Some(f) = fill else { continue };
+        let aff = Aff::translate(xs[*c], ys[*r]);
+        let solid = bevelled(props).filter(|_| is_paint(f));
+        let Some(solid) = solid else {
+            paint(f, aff, (*w, *h), &mut out);
+            continue;
+        };
+        let geom = rect_geometry(*w, *h);
+        let (behind, over, _) = draw_solid(cx, &solid, &geom, aff, (*w, *h), Some((f, None)), None);
+        out.extend(behind);
+        // A plain colour is part of the solid.
+        if !matches!(f, Fill::Solid(_)) {
+            paint(f, aff, (*w, *h), &mut out);
         }
+        out.extend(over);
     }
     draw_borders(cx, t, &looks, &mut out);
     for (r, c, w, h, props, _) in &cells {
@@ -518,26 +500,22 @@ pub(super) fn draw_table(
         part: cx.part,
         rels: cx.rels,
         followed: &cx.opts.followed,
+        upright: false,
+        whole: false,
     };
     let stack = table_text_stack(cx.pres, cx.level);
     for (r, c, w, h, props, _) in &cells {
         let Some(tb) = &t.rows[*r].cells[*c].text else {
             continue;
         };
-        let mut tb = looks.text(tb, *r, *c);
+        let tb = looks.text(tb, *r, *c);
         let bp = body_props(&tb, props);
         let at = Aff::translate(xs[*c], ys[*r]);
-        let (aff, w, h) = match turn_of(props) {
-            Turn::Right => (at.then(Aff([0.0, 1.0, -1.0, 0.0, *w, 0.0])), *h, *w),
-            Turn::Left => (at.then(Aff([0.0, -1.0, 1.0, 0.0, 0.0, *h])), *h, *w),
-            Turn::Stacked => {
-                tb = stacked(&tb);
-                (at, *w, *h)
-            }
-            Turn::None => (at, *w, *h),
-        };
+        let turn = turn_of(props);
+        let aff = at.then_turn(turn);
+        let rect = turn.rect([0.0, 0.0, *w, *h]);
         let mut cmds = Vec::new();
-        draw_text(&tb, &bp, &stack, [0.0, 0.0, w, h], &env, fonts, &mut cmds);
+        draw_text(&tb, &bp, &stack, rect, &env, fonts, &mut cmds);
         bullet_pictures(cx, &mut cmds, images);
         wrap_transform(aff, cmds, &mut out);
     }

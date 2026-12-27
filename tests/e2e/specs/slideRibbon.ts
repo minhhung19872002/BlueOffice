@@ -35,6 +35,12 @@ const MENU_OF: Record<string, string> = {
   'script.editor': 'script.menu',
 };
 
+/** Those a step further, beside an entry of that menu. */
+const BESIDE: Record<string, string> = {
+  'show.clearRecordingAll': 'clear',
+  'show.clearTimingAll': 'clear',
+};
+
 /** Commands of the title bar, and those of File › Export. */
 const TITLE_BAR = new Set(['file.save', 'edit.undo', 'edit.redo']);
 const FILE_EXPORT = new Set(['file.exportPng', 'file.exportVideo', 'design.saveThemeFile']);
@@ -52,6 +58,11 @@ export async function slideCommand(page: Page, id: string): Promise<Locator> {
   if (!menu) return page.locator(`[data-command="${id}"]`).first();
   const panel = page.getByTestId(`${menu}-menu-panel`);
   if ((await panel.count()) === 0) await page.getByTestId(`${menu}-menu`).first().click();
+  const beside = BESIDE[id];
+  if (beside) {
+    await panel.locator(`[data-flyout="${beside}"]`).click();
+    return page.locator(`[data-flyout="${id}"]`).last();
+  }
   return panel.locator(`[data-command="${id}"]`).first();
 }
 

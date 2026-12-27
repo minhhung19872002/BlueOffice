@@ -1,1 +1,1 @@
-web: e2e slide-ui.spec.ts
+web: e2e smartart-design.spec.ts shape-select.spec.ts ink-to-shape.spec.ts ribbon-context.spec.ts slide-ui.spec.ts

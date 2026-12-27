@@ -8,6 +8,7 @@ export {
   type WindowTools,
   type WindowToolsOptions,
 } from './windowTools';
+export { useRecovery, type RecoverySource, type RecoveryTools } from './useRecovery';
 export { useLeave, type LeaveDocument, type LeaveTools } from './useLeave';
 export { overtypeInsert } from './overtype';
 export { WordCountDialog } from './WordCountDialog';
@@ -360,7 +361,13 @@ export { QuickStylesPanel, QuickStylesStrip } from './PictureStyles';
 // Hand drawing shared with BlueSlide (CORE-INK-001).
 export { DrawLayer, type DrawLayerProps } from './draw/DrawLayer';
 export { drawReplay, InkReplay, type InkReplayProps } from './draw/InkReplay';
-export { DRAW_TOOLS, WIDTH_PRESETS, applyDrawCommand, isDrawChecked } from './draw/drawState';
+export {
+  DRAW_TOOLS,
+  ERASERS,
+  WIDTH_PRESETS,
+  applyDrawCommand,
+  isDrawChecked,
+} from './draw/drawState';
 export {
   HIGHLIGHTER_COLORS,
   INITIAL_DRAW,

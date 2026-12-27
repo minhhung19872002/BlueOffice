@@ -461,7 +461,7 @@ pub fn links_out(pres: &Presentation, slide: usize, fonts: &mut FontManager) -> 
                     continue;
                 };
                 let b = rich::text_box(p, node);
-                if let Some(g) = rich::geometry(pres, slide, s, &b, fonts) {
+                if let Some((g, b)) = rich::geometry(pres, slide, s, &b, fonts) {
                     text_links(pres, slide, p.id, tb, &g, &b, &mut out);
                 }
             }

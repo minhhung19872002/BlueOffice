@@ -1,19 +1,14 @@
 import type {
   SlideAnimEffect,
+  PageDisplayList,
   SlideAnimInfo,
   SlideCommand,
   SlideDesignChoice,
   SlideEditResult,
-  SlidePaintColor,
 } from '@blueoffice/platform';
-import {
-  Icon,
-  Popover,
-  ShapeEffectsMenu,
-  type RibbonGroup,
-  type RibbonItem,
-  type RibbonTab,
-} from '@blueoffice/ui';
+import { PasteMenu, TextBoxMenu } from './homeMenus';
+import { LayoutGallery } from './layoutGallery';
+import { Icon, Popover, type RibbonGroup, type RibbonItem, type RibbonTab } from '@blueoffice/ui';
 import { ChevronDown } from 'lucide-react';
 import type { ReactNode } from 'react';
 import {
@@ -28,7 +23,11 @@ import {
 import type { SmartArtPreviewLoader } from '@blueoffice/editor';
 import { COLOR_MODES, type ColorMode } from './colorMode';
 import { CASE_MODES } from './editing';
+import type { PasteSpecialChoice } from './officeFeel';
 import { ShapeColorMenu, type PaletteLoader } from './format/ShapeColorMenu';
+import { EffectsMenu } from './fxMenus';
+import { ArrangeMenu, arrangeCommands } from './arrangeMenus';
+import { PaintMenu } from './paintMenus';
 import { BulletMenu } from './bullets';
 import styles from './ribbonTabs.module.css';
 import { type MasterState } from './masterView';
@@ -42,7 +41,7 @@ import {
   type GalleryLoader,
 } from './styleTools';
 import { TRANSITION_GROUPS } from './transitionFx';
-import { ShapeLibrary } from './shapeLibrary';
+import { ShapeLibrary, shapeOf } from './shapeLibrary';
 import { WindowList } from './viewTools';
 
 /**
@@ -70,6 +69,11 @@ export interface RibbonContext {
     hasText: boolean;
     hasSelection: boolean;
     isShape?: boolean;
+    isPicture?: boolean;
+    /** Every selected object is a line with two ends. */
+    openLine?: boolean;
+    /** Align and Distribute go by the slide for several objects too. */
+    alignToSlide?: boolean;
     mergeable?: boolean;
     multi?: boolean;
     isGroup?: boolean;
@@ -88,6 +92,19 @@ export interface RibbonContext {
   palette?: PaletteLoader;
   /** Thumbnails of the smart diagram layouts. */
   diagrams?: SmartArtPreviewLoader;
+  /** An answer of the engine that changes nothing. */
+  query?: (cmd: SlideCommand) => Promise<SlideEditResult | null>;
+  /** A page the engine described, `width` CSS pixels wide. */
+  drawPage?: (page: PageDisplayList, width: number) => ReactNode;
+  /** Forms the copied shapes can be pasted in. */
+  paste?: {
+    choices: () => readonly PasteSpecialChoice[];
+    onPick: (c: PasteSpecialChoice) => void;
+  };
+  /** A picture file as base64; `null` when none is chosen. */
+  pickPicture?: () => Promise<string | null>;
+  /** A colour from the screen (`RRGGBB`), where the platform can pick one. */
+  pickColor?: () => Promise<string | null>;
 }
 
 /** Drawings of commands whose icon in the set belongs to another app or has one colour. */
@@ -100,6 +117,10 @@ export const SLIDE_ICONS: Record<string, string> = {
   'insert.screenRecording': 'slide.screenRecording',
   'insert.video': 'slide.video',
   'insert.audio': 'slide.audio',
+  'insert.recordAudio': 'slide.audio',
+  'review.hideInk': 'ink.hide',
+  'review.deleteInk': 'ink.hide',
+  'review.deleteAllInk': 'ink.hide',
   'file.saveAsShow': 'slide.saveShow',
   'file.exportVideo': 'slide.exportVideo',
   'file.checkUpdates': 'slide.whatsNew',
@@ -507,9 +528,9 @@ export function stacked(tab: RibbonTab): RibbonTab {
 
 /**
  * Home: the small buttons of these groups show only their icon (the name is in the
- * tooltip), as the desktop presentation app does, so Shapes and Arrange keep their large buttons.
+ * tooltip), as the desktop presentation app does.
  */
-const ICON_ONLY_GROUPS = ['clipboard', 'slides', 'font', 'paragraph', 'drawing'];
+const ICON_ONLY_GROUPS = ['clipboard', 'font', 'paragraph'];
 
 function iconOnly(group: RibbonGroup): RibbonGroup {
   if (!ICON_ONLY_GROUPS.includes(group.id)) return group;
@@ -553,18 +574,44 @@ function layoutMenu(c: RibbonContext, size: 'large' | 'small'): RibbonItem {
   return kit(c).drop('slide.layout', label, 'slide.layout', menu, {
     size,
     enabled: c.state.hasDeck && menu.length > 0,
+    menuContent: (close) => <LayoutGallery c={c} items={menu} close={close} pressed />,
   });
 }
 
 /** New slide with its menu of layouts and the commands on slides. */
 function newSlide(c: RibbonContext): RibbonItem {
   const { t, item } = c;
+  const layouts = layoutItems(c, 'slide.newLayout', t('slideRibbon.newWithLayout'), (layout) =>
+    c.run({ cmd: 'addSlide', layout }),
+  );
   return {
     ...item('slide.new', t('slideEditor.newSlide'), null),
+    menuContent: (close) => (
+      <LayoutGallery
+        c={c}
+        items={layouts}
+        close={close}
+        more={(
+          [
+            ['slide.duplicate', 'slideMenus.duplicateSlides'],
+            ['slide.fromOutline', 'slideMenus.fromOutline'],
+            ['slide.reuse', 'slideMenus.reuse'],
+          ] as const
+        ).map(([id, key]) => ({
+          id,
+          label: t(key),
+          icon: <Icon name={id} size={20} />,
+          enabled: item(id, '', null).enabled !== false,
+          onSelect: () => {
+            close();
+            c.exec(id);
+          },
+        }))}
+      />
+    ),
+    // What `Find a command` offers.
     menu: [
-      ...layoutItems(c, 'slide.newLayout', t('slideRibbon.newWithLayout'), (layout) =>
-        c.run({ cmd: 'addSlide', layout }),
-      ),
+      ...layouts,
       {
         ...item('slide.duplicate', t('slideEditor.duplicateSlide'), null),
         menuHeading: t('slideEditor.groupSlides'),
@@ -612,33 +659,68 @@ export function ChangeShapeTiles({
   );
 }
 
-/** Insert Shapes on a format tab: the first shapes in three rows, all of them under the arrow. */
-export function shapesGallery(c: RibbonContext): RibbonItem {
+/** The shapes in reach on the Home tab, in rows of six. */
+const HOME_SHAPES = [
+  'insert.textBox',
+  'insert.line.line',
+  'insert.line.lineArrow',
+  'insert.rect',
+  'insert.ellipse',
+  'insert.shape.roundRect',
+  'insert.triangle',
+  'insert.line.elbow',
+  'insert.line.elbowArrow',
+  'insert.arrow',
+  'insert.shape.downArrow',
+  'insert.shape.pentagon',
+  'insert.path.scribble',
+  'insert.path.curve',
+  'insert.line.curve',
+  'insert.shape.leftBrace',
+  'insert.shape.rightBrace',
+  'insert.shape.star5',
+];
+
+/** Insert Shapes on Home and the format tabs: shapes in three rows, all under the arrow. */
+export function shapesGallery(c: RibbonContext, home = false): RibbonItem {
   const { t, item } = c;
   const label = t('commands.insert.shapes');
-  const items = SHAPE_TILES.map((s) => ({
-    ...item(s.id, t(s.name), <ShapeDrawing path={s.path} />),
-    iconName: '',
-  }));
-  return kit(c).control(
-    'insert.shapesGallery',
-    label,
-    <div className={styles.shapeStrip} role="group" aria-label={label}>
-      <div className={styles.shapeRows}>
-        <Tiles items={items.slice(0, 9)} tile={(i) => i.icon} />
-      </div>
-      <Popover
-        label={label}
-        testId="shapes-gallery"
-        className={styles.galleryMore}
-        trigger={<ChevronDown size={14} aria-hidden />}
-      >
-        {(close) => (
-          <ShapeLibrary t={t} label={label} enabled={c.state.hasDeck} exec={c.exec} close={close} />
-        )}
-      </Popover>
-    </div>,
-  );
+  const ids = home ? HOME_SHAPES : SHAPE_TILES.slice(0, 9).map((s) => s.id);
+  const items = ids.map((id) => {
+    const s = shapeOf(id);
+    return {
+      ...item(id, t(s?.name ?? ''), <ShapeDrawing path={s?.path ?? ''} />),
+      iconName: '',
+    };
+  });
+  return {
+    ...kit(c).control(
+      home ? 'insert.shapes' : 'insert.shapesGallery',
+      label,
+      <div className={styles.shapeStrip} role="group" aria-label={label}>
+        <div className={home ? `${styles.shapeRows} ${styles.six}` : styles.shapeRows}>
+          <Tiles items={items} tile={(i) => i.icon} />
+        </div>
+        <Popover
+          label={label}
+          testId={home ? 'insert.shapes-menu' : 'shapes-gallery'}
+          className={styles.galleryMore}
+          trigger={<ChevronDown size={14} aria-hidden />}
+        >
+          {(close) => (
+            <ShapeLibrary
+              t={t}
+              label={label}
+              enabled={c.state.hasDeck}
+              exec={c.exec}
+              close={close}
+            />
+          )}
+        </Popover>
+      </div>,
+    ),
+    ...(home ? { menu: items } : {}),
+  };
 }
 
 function ShapeDrawing({ path }: { path: string }) {
@@ -651,28 +733,15 @@ function ShapeDrawing({ path }: { path: string }) {
 
 /** Arrange ▾: order, group, align and the selection pane. */
 function arrangeMenu(c: RibbonContext): RibbonItem {
-  const { t, item } = c;
-  const at = (id: string, key: string, heading?: string): RibbonItem => ({
-    ...item(id, t(`slideEditor.${key}`), null),
-    menuHeading: heading,
-  });
-  return kit(c).drop('slide.arrange', t('slideEditor.arrangeTab'), 'slide.arrange', [
-    at('arrange.front', 'bringToFront', t('slideEditor.groupOrder')),
-    at('arrange.back', 'sendToBack'),
-    at('arrange.forward', 'bringForward'),
-    at('arrange.backward', 'sendBackward'),
-    at('arrange.group', 'group', t('slideEditor.groupGroup')),
-    at('arrange.ungroup', 'ungroup'),
-    at('arrange.align.left', 'objLeft', t('slideEditor.groupAlign')),
-    at('arrange.align.center', 'objCenter'),
-    at('arrange.align.right', 'objRight'),
-    at('arrange.align.top', 'objTop'),
-    at('arrange.align.middle', 'objMiddle'),
-    at('arrange.align.bottom', 'objBottom'),
-    at('arrange.distributeH', 'distributeH'),
-    at('arrange.distributeV', 'distributeV'),
-    at('view.selectionPane', 'selectionPane', t('slideRibbon.panes')),
-  ]);
+  return kit(c).drop(
+    'slide.arrange',
+    c.t('slideEditor.arrangeTab'),
+    'slide.arrange',
+    arrangeCommands(c),
+    {
+      menuContent: (close) => <ArrangeMenu c={c} close={close} />,
+    },
+  );
 }
 
 const noGallery: GalleryLoader = () => Promise.resolve(null);
@@ -722,6 +791,9 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
   const f = edit?.format;
   const text = state.hasText;
   const diagrams = styleItems(t, item).diagrams();
+  const textBox = (part: 'columns' | 'direction' | 'anchor') => (close: () => void) => (
+    <TextBoxMenu c={c} part={part} close={close} />
+  );
   const colorDrop = (
     id: string,
     label: string,
@@ -767,23 +839,13 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
     label: string,
     icon: ReactNode,
     none: { id: string; label: string },
-    onPick: (color: SlidePaintColor) => void,
+    part: 'fill' | 'line',
   ): RibbonItem => ({
     ...drop(`${id}Menu`, label, '', [item(id, label, icon), item(none.id, none.label, null)], {
       icon,
       size: 'small',
       enabled: state.hasSelection,
-      menuContent: (close) => (
-        <ShapeColorMenu
-          load={c.palette ?? noPalette}
-          none={none.label}
-          onPick={(color) => {
-            close();
-            if (color) onPick(color);
-            else exec(none.id);
-          }}
-        />
-      ),
+      menuContent: (close) => <PaintMenu c={c} of="shape" part={part} close={close} />,
     }),
     labelled: true,
   });
@@ -826,10 +888,13 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
           onSelect: o.onClipboardPane,
         },
         items: [
-          split('edit.paste', t('slideEditor.paste'), [
-            item('edit.paste', t('slideEditor.paste'), null),
-            item('edit.pasteSpecial', t('commands.edit.pasteSpecial'), null),
-          ]),
+          {
+            ...split('edit.paste', t('slideEditor.paste'), [
+              item('edit.paste', t('slideEditor.paste'), null),
+              item('edit.pasteSpecial', t('commands.edit.pasteSpecial'), null),
+            ]),
+            menuContent: (close) => <PasteMenu c={c} close={close} />,
+          },
           tiny('edit.cut', t('slideEditor.cut'), { enabled: o.canCopy }),
           tiny('edit.copy', t('slideEditor.copy'), {
             enabled: o.canCopy,
@@ -940,10 +1005,13 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
             'format.lineSpacingMenu',
             t('slideEditor.lineSpacing'),
             'format.spacing',
-            o.lineSpacings.map((v) => ({
-              ...item(`format.lineSpacing.${v}`, v.toLocaleString(), null),
-              checked: text && (f?.lineSpacing ?? 1) === v,
-            })),
+            [
+              ...o.lineSpacings.map((v) => ({
+                ...item(`format.lineSpacing.${v}`, v.toLocaleString(), null),
+                checked: text && (f?.lineSpacing ?? 1) === v,
+              })),
+              item('format.paragraphDialog', t('slideMenus.lineSpacingOptions'), null),
+            ],
             { size: 'small', row: 1, enabled: text },
           ),
           align('format.alignLeft', t('slideEditor.alignLeft'), !!f?.hasText && f.align === 'left'),
@@ -957,7 +1025,7 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
             TEXT_COLUMNS.map((n) =>
               item(`format.columns.${n}`, t(`slideRibbon.columnCount.${n}`), null),
             ),
-            { size: 'small', row: 2, enabled: text },
+            { size: 'small', row: 2, enabled: text, menuContent: textBox('columns') },
           ),
           drop(
             'format.directionMenu',
@@ -966,14 +1034,26 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
             TEXT_DIRECTIONS.map((d) =>
               item(`format.direction.${d}`, t(`slideRibbon.direction.${d}`), null),
             ),
-            { size: 'small', labelled: true, aside: true, enabled: text },
+            {
+              size: 'small',
+              labelled: true,
+              aside: true,
+              enabled: text,
+              menuContent: textBox('direction'),
+            },
           ),
           drop(
             'format.anchorMenu',
             t('slideRibbon.alignText'),
             'slide.anchor',
             TEXT_ANCHORS.map((a) => item(`format.anchor.${a}`, t(`slideRibbon.anchor.${a}`), null)),
-            { size: 'small', labelled: true, aside: true, enabled: text },
+            {
+              size: 'small',
+              labelled: true,
+              aside: true,
+              enabled: text,
+              menuContent: textBox('anchor'),
+            },
           ),
           drop('format.toDiagramMenu', t('slideStyles.toDiagram'), 'slide.toDiagram', diagrams, {
             size: 'small',
@@ -1001,7 +1081,7 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
           enabled: item('format.shapePane', '', null).enabled,
         },
         items: [
-          shapesMenu(c),
+          shapesGallery(c, true),
           arrangeMenu(c),
           quickStylesMenu(c),
           shapeColor(
@@ -1009,25 +1089,21 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
             t('slideRibbon.shapeFill'),
             <Icon name="slide.fill" size={16} />,
             { id: 'format.noFill', label: t('slideEditor.noFill') },
-            (color) => run({ cmd: 'setShapeFill', fill: { kind: 'solid', color } }),
+            'fill',
           ),
           shapeColor(
             'format.line',
             t('slideRibbon.shapeOutline'),
             <Icon name="slide.outline" size={16} />,
             { id: 'format.noLine', label: t('slideRibbon.noOutline') },
-            (color) => run({ cmd: 'setShapeLine', line: { fill: { kind: 'solid', color } } }),
+            'line',
           ),
           drop('slide.effectsMenu', t('slideRibbon.shapeEffects'), 'slide.effects', [], {
             size: 'small',
             labelled: true,
             enabled: !!state.isShape || !!state.mergeable,
             menuContent: (close) => (
-              <ShapeEffectsMenu
-                label={(key, vars) => t(`shapeEffects.${key}`, vars)}
-                exec={exec}
-                close={close}
-              />
+              <EffectsMenu c={c} of={state.isPicture ? 'picture' : 'shape'} close={close} />
             ),
           }),
         ],
@@ -1052,16 +1128,12 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
             'slide.select',
             [
               item('edit.selectAll', t('commands.edit.selectAll'), null),
+              item('draw.select', t('slideMenus.selectObjects'), null),
               item('view.selectionPane', t('slideEditor.selectionPane'), null),
             ],
             { size: 'small', labelled: true },
           ),
         ],
-      },
-      {
-        id: 'voice',
-        label: t('ribbon.groups.speech'),
-        items: [item('edit.dictate', t('commands.edit.dictate'), null)],
       },
     ],
   };
@@ -1107,6 +1179,10 @@ export function searchOnlyTab(c: RibbonContext): RibbonTab {
           item('edit.delete', t('slideEditor.delete'), null),
           item('format.superscript', t('commands.format.superscript'), null),
           item('format.subscript', t('commands.format.subscript'), null),
+          item('window.sideBySide', t('commands.window.sideBySide'), null),
+          item('window.syncScroll', t('commands.window.syncScroll'), null),
+          item('draw.pen', t('drawTools.pen'), null),
+          item('draw.highlighter', t('drawTools.highlighter'), null),
         ],
       },
     ],
@@ -1144,15 +1220,34 @@ export function screenshotMenu({ t, item }: RibbonContext, size: 'large' | 'smal
   };
 }
 
+/** Video, Audio ▾ and Screen Recording. */
+export function mediaItems(
+  c: RibbonContext,
+  host: { record?: boolean; microphone?: boolean },
+): RibbonItem[] {
+  const { t, item } = c;
+  const audio = t('recordTab.audio');
+  return [
+    item('insert.video', t('recordTab.video'), null),
+    host.microphone
+      ? kit(c).drop('insert.audioMenu', audio, 'slide.audio', [
+          item('insert.audio', t('slideMenus.audioFile'), null),
+          item('insert.recordAudio', t('slideMenus.recordAudio'), null),
+        ])
+      : item('insert.audio', audio, null),
+    ...(host.record ? [item('insert.screenRecording', t('recordTab.screen'), null)] : []),
+  ];
+}
+
 /** The Insert tab. */
 export function insertTab(
   c: RibbonContext,
   zoomItems: RibbonItem[],
-  /** Windows and screens can be captured here. */
-  capture = false,
+  /** What the platform can capture and record. */
+  host: { capture?: boolean; record?: boolean; microphone?: boolean } = {},
 ): RibbonTab {
   const { t, item } = c;
-  const { named, tiny, split, drop } = kit(c);
+  const { split, drop } = kit(c);
   const wordArt = styleItems(t, item).wordArt('insert');
   return {
     id: 'insert',
@@ -1169,8 +1264,8 @@ export function insertTab(
         label: t('slideRibbon.images'),
         items: [
           item('insert.picture', t('slideEditor.picture'), null),
-          ...(capture ? [screenshotMenu(c, 'small')] : []),
-          named('insert.photoAlbum', t('slideEditor.album.command')),
+          ...(host.capture ? [screenshotMenu(c, 'large')] : []),
+          item('insert.photoAlbum', t('slideEditor.album.command'), null),
         ],
       },
       {
@@ -1179,9 +1274,9 @@ export function insertTab(
         items: [
           shapesMenu(c),
           item('insert.icon', t('commands.insert.icon'), null),
-          named('insert.model3d', t('slideEditor.model3d.insert')),
-          named('insert.smartart', t('slideEditor.smartart.button')),
-          named('insert.chart', t('slideEditor.chart')),
+          item('insert.model3d', t('slideEditor.model3d.insert'), null),
+          item('insert.smartart', t('slideEditor.smartart.button'), null),
+          item('insert.chart', t('slideEditor.chart'), null),
         ],
       },
       {
@@ -1215,14 +1310,12 @@ export function insertTab(
               <WordArtPanel items={wordArt} load={c.gallery ?? noGallery} close={close} />
             ),
           }),
-          tiny('insert.dateTime', t('slideRibbon.dateTime')),
-          tiny('insert.slideNumber', t('slideRibbon.slideNumber')),
-          tiny('object.insert', t('commands.object.insert'), {
-            menu: [
-              item('object.insert', t('commands.object.insert'), null),
-              item('object.updateLinks', t('commands.object.updateLinks'), null),
-            ],
-          }),
+          item('insert.dateTime', t('slideRibbon.dateTime'), null),
+          item('insert.slideNumber', t('slideRibbon.slideNumber'), null),
+          split('object.insert', t('commands.object.insert'), [
+            item('object.insert', t('commands.object.insert'), null),
+            item('object.updateLinks', t('commands.object.updateLinks'), null),
+          ]),
         ],
       },
       {
@@ -1233,7 +1326,7 @@ export function insertTab(
       {
         id: 'media',
         label: t('ribbon.groups.media'),
-        items: [item('insert.media', t('slideEditor.media'), null)],
+        items: mediaItems(c, host),
       },
     ],
   };
@@ -1431,7 +1524,17 @@ function ColorStrip({ colors }: { colors: string[] }) {
 }
 
 /** Transitions on the ribbon before the gallery's arrow, as the reference orders them. */
-const TRANSITIONS_SHOWN = ['none', 'morph', 'fade', 'push', 'wipe', 'split', 'reveal'];
+const TRANSITIONS_SHOWN = [
+  'none',
+  'morph',
+  'fade',
+  'push',
+  'wipe',
+  'split',
+  'reveal',
+  'cut',
+  'randomBar',
+];
 
 export interface TransitionOptions {
   /** Ask for a WAV file; `null` when cancelled. */
@@ -1469,7 +1572,7 @@ export function transitionsTab(c: RibbonContext, o: TransitionOptions): RibbonTa
     id: 'transitions',
     label: t('slideEditor.transitionTab'),
     groups: [
-      previewGroup(c),
+      previewGroup(c, 'transition'),
       {
         id: 'transitionEffects',
         label,
@@ -1602,11 +1705,19 @@ export function transitionsTab(c: RibbonContext, o: TransitionOptions): RibbonTa
   };
 }
 
-function previewGroup({ t, item }: RibbonContext): RibbonGroup {
+function previewGroup({ t, item }: RibbonContext, id: 'anim' | 'transition'): RibbonGroup {
+  const play = {
+    ...item(`${id}.preview`, t('slideEditor.preview'), null),
+    iconName: 'anim.preview',
+  };
   return {
     id: 'animPreview',
     label: t('slideEditor.groupPreview'),
-    items: [item('anim.preview', t('slideEditor.preview'), null)],
+    items: [
+      id === 'anim'
+        ? { ...play, menu: [play, item('anim.autoPreview', t('slideMenus.autoPreview'), null)] }
+        : play,
+    ],
   };
 }
 
@@ -1626,7 +1737,7 @@ export const ANIMATION_CLASSES: {
   { cls: 'emph', icon: 'slide.emphasis', effects: EMPHASIS_EFFECTS },
   { cls: 'exit', icon: 'slide.exit', effects: ENTRANCE_EFFECTS },
 ];
-const ANIMATIONS_SHOWN = ['appear', 'fade', 'flyIn', 'wipe'];
+const ANIMATIONS_SHOWN = ['appear', 'fade', 'flyIn', 'float', 'split', 'wipe'];
 
 /** The Animations tab. */
 export function animationsTab(c: RibbonContext): RibbonTab {
@@ -1642,7 +1753,7 @@ export function animationsTab(c: RibbonContext): RibbonTab {
           : `${t(`slideEditor.effect.${e}`)} (${t(`slideEditor.animClass.${cls.cls}`)})`,
         null,
       );
-      const drawn = cls.cls === 'entr' && ['fade', 'flyIn', 'wipe'].includes(e);
+      const drawn = cls.cls === 'entr' && ANIMATIONS_SHOWN.includes(e);
       return { ...i, iconName: drawn ? `anim.in.${e}` : cls.icon };
     });
   const groups = ANIMATION_CLASSES.map((x) => ({
@@ -1661,7 +1772,7 @@ export function animationsTab(c: RibbonContext): RibbonTab {
     id: 'animations',
     label: t('slideEditor.animationsTab'),
     groups: [
-      previewGroup(c),
+      previewGroup(c, 'anim'),
       {
         id: 'animation',
         label,
@@ -1846,7 +1957,12 @@ export function reviewTab(c: RibbonContext): RibbonTab {
       {
         id: 'check',
         label: t('slideRibbon.accessibility'),
-        items: [item('review.checkDocument', t('slideRibbon.checkDocument'), null)],
+        items: [
+          kit(c).split('review.checkDocument', t('slideRibbon.checkDocument'), [
+            item('review.checkDocument', t('slideRibbon.checkDocument'), null),
+            { ...item('format.altText', t('docRibbon.altText'), null), iconName: 'doc.altText' },
+          ]),
+        ],
       },
       {
         id: 'language',
@@ -1856,6 +1972,7 @@ export function reviewTab(c: RibbonContext): RibbonTab {
             item('review.translate', t('commands.review.translate'), null),
             item('review.translateDeck', t('commands.review.translateDeck'), null),
           ]),
+          item('review.language', t('slideMenus.language'), null),
         ],
       },
       {
@@ -1866,6 +1983,7 @@ export function reviewTab(c: RibbonContext): RibbonTab {
             item('review.readAloud', t('slideRibbon.readAloud'), null),
             item('review.readAloudNotes', t('readAloud.withNotes'), null),
           ]),
+          item('edit.dictate', t('commands.edit.dictate'), null),
         ],
       },
       {
@@ -1883,6 +2001,17 @@ export function reviewTab(c: RibbonContext): RibbonTab {
           split('review.comments', t('slideRibbon.showComments'), [
             item('review.comments', t('slideView.commentsPane'), null),
             item('review.showMarkup', t('slideView.showMarkup'), null),
+          ]),
+        ],
+      },
+      {
+        id: 'ink',
+        label: t('slideMenus.ink'),
+        items: [
+          split('review.hideInk', t('docDraw.hideInk'), [
+            item('review.hideInk', t('docDraw.hideInk'), null),
+            item('review.deleteInk', t('slideMenus.deleteInk'), null),
+            item('review.deleteAllInk', t('slideMenus.deleteAllInk'), null),
           ]),
         ],
       },
@@ -1991,8 +2120,6 @@ export function viewTab(
               <WindowList label={t('slideView.switchWindows')} windows={windows} close={close} />
             ),
           }),
-          named('window.sideBySide', t('commands.window.sideBySide')),
-          named('window.syncScroll', t('commands.window.syncScroll')),
         ],
       },
       {

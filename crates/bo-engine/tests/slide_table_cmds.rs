@@ -401,6 +401,29 @@ fn a_table_has_a_shadow_a_reflection_and_a_background() {
 }
 
 #[test]
+fn cells_have_a_bevel_of_their_own() {
+    let mut e = engine();
+    run(&mut e, &json!({"cmd": "insertTable", "rows": 2, "cols": 2}));
+    let plain = e.page_json(0).unwrap();
+    let r = run(
+        &mut e,
+        &json!({"cmd": "tableCellBevel", "preset": "circle"}),
+    );
+    assert_eq!(r["tableFormat"]["bevel"], "circle");
+    let raised = e.page_json(0).unwrap();
+    assert!(raised.len() > plain.len());
+    let b = reopened(&mut e);
+    let cell = table(&b).rows[0].cells[0].props.clone().unwrap();
+    assert!(cell.extra.iter().any(|x| x.xml.local() == "cell3D"));
+    assert_eq!(b.page_json(0).unwrap(), raised);
+    let bad = json!({"cmd": "tableCellBevel", "preset": "none"}).to_string();
+    let r: Value = serde_json::from_str(&e.slide_command_json(&bad).unwrap()).unwrap();
+    assert_eq!(r["error"], "badPreset");
+    run(&mut e, &json!({"cmd": "tableCellBevel"}));
+    assert_eq!(e.page_json(0).unwrap(), plain);
+}
+
+#[test]
 fn bullets_have_a_character_a_colour_a_size_and_a_first_number() {
     let mut e = engine();
     let r = run(

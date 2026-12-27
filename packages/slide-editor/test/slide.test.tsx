@@ -308,6 +308,7 @@ function fakePlatform() {
     getMedia: async () => new Uint8Array(),
     getSlideNotes: vi.fn(async (i: number) => st.notes[i] ?? ''),
     savePptx: vi.fn(async () => new Uint8Array([80, 75])),
+    beginSave: vi.fn(async () => 1),
     markSaved: vi.fn(async () => {
       st.modified = false;
     }),
@@ -360,6 +361,7 @@ function fakePlatform() {
         // Settings and queries leave the deck as it is.
         case 'state':
         case 'setIdentity':
+        case 'setUiLanguage':
         case 'autoCorrect':
         case 'shapeBoxes':
         case 'slideOutline':
@@ -625,7 +627,11 @@ describe('BlueSlideEditor', () => {
     expect(screen.getByText('Slide 2 / 3')).toBeTruthy();
     fireEvent.keyDown(window, { key: 's', ctrlKey: true });
     await waitFor(() => expect(saved).toEqual(['Báo cáo.pptx']));
-    expect(engine.markSaved).toHaveBeenCalled();
+    // The state whose bytes were written, not the one of now.
+    await waitFor(() => expect(engine.markSaved).toHaveBeenCalledWith(1));
+    expect(engine.beginSave.mock.invocationCallOrder[0]).toBeLessThan(
+      engine.savePptx.mock.invocationCallOrder[0]!,
+    );
   });
 
   it('runs the presenter view with next slide, notes and timer, Esc exits', async () => {
@@ -1980,7 +1986,7 @@ describe('Draw tab (CORE-INK-001)', () => {
     render(<BlueSlideEditor platform={p} language="vi-VN" />);
     await openDeck(p);
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Vẽ' }));
-    fireEvent.click(await waitFor(() => document.querySelector('[data-command="draw.pen"]')!));
+    fireEvent.click(await waitFor(() => document.querySelector('[data-pen="1"]')!));
     const layer = await screen.findByTestId('draw-layer');
     fireEvent.pointerDown(layer, { button: 0, clientX: 10, clientY: 10, pointerId: 1 });
     fireEvent.pointerMove(layer, { clientX: 40, clientY: 10, pointerId: 1 });
@@ -1990,7 +1996,7 @@ describe('Draw tab (CORE-INK-001)', () => {
         expect.objectContaining({
           cmd: 'addInk',
           name: 'Nét mực',
-          stroke: expect.objectContaining({ color: '1B1B1B', width: 3 }),
+          stroke: expect.objectContaining({ color: '1B1B1B', width: expect.closeTo(0.99, 2) }),
         }),
       ),
     );

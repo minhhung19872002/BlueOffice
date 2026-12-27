@@ -1187,6 +1187,47 @@ pub enum EraseMode {
     Stroke,
     /// The samples under it (strokes are split).
     Point,
+    /// The part of a stroke it touches, up to where the stroke crosses another or itself.
+    Segment,
+}
+
+type Line = Vec<(f64, f64)>;
+
+/// Do the segments `a`–`b` and `c`–`d` cross?
+fn segs_cross(a: (f64, f64), b: (f64, f64), c: (f64, f64), d: (f64, f64)) -> bool {
+    let side = |p: (f64, f64), q: (f64, f64), r: (f64, f64)| {
+        (q.0 - p.0) * (r.1 - p.1) - (q.1 - p.1) * (r.0 - p.0)
+    };
+    side(a, b, c) * side(a, b, d) <= 0.0
+        && side(c, d, a) * side(c, d, b) <= 0.0
+        // On one line: no crossing.
+        && (side(a, b, c) != 0.0 || side(a, b, d) != 0.0)
+}
+
+/// Clears `keep` from every sample already cleared to the next crossing of `line` with one of
+/// `lines` (`own`: which of them is the line itself) on both sides, or to its end.
+fn spread_to_crossings(keep: &mut [bool], line: &[(f64, f64)], lines: &[Line], own: usize) {
+    let cuts: Vec<bool> = line
+        .windows(2)
+        .enumerate()
+        .map(|(k, w)| {
+            lines.iter().enumerate().any(|(n, other)| {
+                other.windows(2).enumerate().any(|(m, v)| {
+                    (n != own || m.abs_diff(k) > 1) && segs_cross(w[0], w[1], v[0], v[1])
+                })
+            })
+        })
+        .collect();
+    for i in 1..keep.len() {
+        if !keep[i - 1] && !cuts[i - 1] {
+            keep[i] = false;
+        }
+    }
+    for i in (1..keep.len()).rev() {
+        if !keep[i] && !cuts[i - 1] {
+            keep[i - 1] = false;
+        }
+    }
 }
 
 /// Distance from `p` to the segment `a`–`b`.
@@ -1223,6 +1264,19 @@ impl InkDoc {
         radius: f64,
         mode: EraseMode,
     ) -> Option<InkDoc> {
+        self.erased_among(tips, path, radius, mode, &[])
+    }
+
+    /// [`InkDoc::erased`] with the strokes of the other ink around (`others`), which end what
+    /// [`EraseMode::Segment`] takes.
+    pub fn erased_among(
+        &self,
+        tips: &[Vec<TipAt>],
+        path: &[(f64, f64)],
+        radius: f64,
+        mode: EraseMode,
+        others: &[Vec<(f64, f64)>],
+    ) -> Option<InkDoc> {
         let mut doc = self.clone();
         let mut changed = false;
         match mode {
@@ -1244,15 +1298,24 @@ impl InkDoc {
                     changed = true;
                 }
             }
-            EraseMode::Point => {
+            EraseMode::Point | EraseMode::Segment => {
+                let lines: Vec<Line> = if mode == EraseMode::Segment {
+                    let own = tips.iter().map(|t| t.iter().map(|p| (p.x, p.y)).collect());
+                    own.chain(others.iter().cloned()).collect()
+                } else {
+                    Vec::new()
+                };
                 // Later traces first: splitting one shifts the indices after it.
                 for (i, tips) in tips.iter().enumerate().rev() {
-                    let keep: Vec<bool> = tips
+                    let mut keep: Vec<bool> = tips
                         .iter()
                         .map(|p| path_dist((p.x, p.y), path) > radius + p.rx.max(p.ry))
                         .collect();
                     if keep.iter().all(|k| *k) {
                         continue;
+                    }
+                    if let Some(line) = lines.get(i) {
+                        spread_to_crossings(&mut keep, line, &lines, i);
                     }
                     let mut runs = Vec::new();
                     let mut start = None;

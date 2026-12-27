@@ -3,7 +3,7 @@ use super::Device;
 use crate::{Bitmap, PageImage, TextRendering};
 use bo_render::{BlendMode, Command, PageList, Paint, PathSeg, Rgba, SoftMask, Stroke};
 use bo_text::{FaceId, FontManager};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::mem::ManuallyDrop;
 use windows::core::Interface;
 use windows::Win32::Graphics::Direct2D::Common::{
@@ -199,6 +199,56 @@ impl Axis {
     }
 }
 
+/// Where the edges of a list's own horizontal lines lie on screen: exact edge → drawn edge.
+///
+/// A vertical border starts at the exact edge of the one across it and a shading ends there: with
+/// the line's width rounded down, both must follow the edge it is drawn with, or they stand out
+/// by a pixel.
+struct RuleEdges(HashMap<i32, f32>);
+
+impl RuleEdges {
+    /// A height in twentieths of a point.
+    fn key(y: f32) -> i32 {
+        (y * 20.0).round() as i32
+    }
+
+    fn new(commands: &[Command], ppp: f32) -> Self {
+        let axis = Axis::y(&IDENTITY, ppp);
+        let mut edges = HashMap::new();
+        let mut depth = 0;
+        for c in commands {
+            match c {
+                Command::PushTransform { .. } => depth += 1,
+                Command::PopTransform => depth -= 1,
+                Command::Line { y1, y2, width, .. } if depth == 0 && y1 == y2 => {
+                    let (y, w) = axis.snap_line(*y1, *width);
+                    for side in [-0.5, 0.5] {
+                        edges.insert(Self::key(y1 + side * width), y + side * w);
+                    }
+                }
+                _ => {}
+            }
+        }
+        Self(edges)
+    }
+
+    /// The heights `a`..`b` on whole pixels, under the transform `m`.
+    fn snap_span(&self, m: &Matrix3x2, ppp: f32, a: f32, b: f32) -> (f32, f32) {
+        let axis = Axis::y(m, ppp);
+        let (sa, sb) = axis.snap_span(a, b);
+        if (axis.scale, axis.offset) != (ppp, 0.0) {
+            return (sa, sb);
+        }
+        let at = |y: f32, snapped: f32| self.0.get(&Self::key(y)).copied().unwrap_or(snapped);
+        let (ea, eb) = (at(a, sa), at(b, sb));
+        // Still at least one pixel apart, in the same order.
+        if (eb - ea) * (b - a).signum() * ppp < 0.5 {
+            return (sa, sb);
+        }
+        (ea, eb)
+    }
+}
+
 fn axis_aligned(m: &Matrix3x2) -> bool {
     m.M12 == 0.0 && m.M21 == 0.0
 }
@@ -256,6 +306,16 @@ enum Saved {
 /// Identity of a command within the page being drawn (the page is borrowed throughout).
 fn key(c: &Command) -> usize {
     std::ptr::from_ref(c) as usize
+}
+
+/// A soft mask of the page being drawn and the transform it is drawn with.
+type MaskKey = (usize, [u32; 6]);
+
+fn mask_key(m: &SoftMask, t: &Matrix3x2) -> MaskKey {
+    (
+        std::ptr::from_ref(m) as usize,
+        [t.M11, t.M12, t.M21, t.M22, t.M31, t.M32].map(f32::to_bits),
+    )
 }
 
 /// A clip pushed while drawing a list, kept so it can be closed and opened again around a
@@ -317,6 +377,8 @@ struct Prep<'p> {
     image_bytes: usize,
     /// Groups to record (blend mode or soft mask), in list order.
     jobs: Vec<GroupJob<'p>>,
+    /// Soft masks prepared ([`mask_key`]): the groups of a page can share one by the thousand.
+    masks: HashSet<MaskKey>,
     /// Recorded groups by their `PushGroup`.
     groups: HashMap<usize, GroupImages>,
     /// Isolated groups with blend modes inside (ISO 32000-1 §11.4.5), in list order: each is
@@ -1002,6 +1064,7 @@ impl Device {
             bitmaps: HashMap::new(),
             image_bytes: 0,
             jobs: Vec::new(),
+            masks: HashSet::new(),
             groups: HashMap::new(),
             isolated_jobs: Vec::new(),
             isolated: HashMap::new(),
@@ -1065,9 +1128,16 @@ impl Device {
             // Groups with a blend mode or soft mask, innermost first (they start later).
             let jobs = std::mem::take(&mut prep.jobs);
             let recorded = (|| -> Result<(), String> {
+                let mut masks: HashMap<MaskKey, ID2D1Image> = HashMap::new();
                 for job in jobs.iter().rev() {
-                    let mask = match job.mask {
-                        Some(m) => Some(self.record_mask(m, job.transform, fonts, &prep)?),
+                    let mask = match job.mask.map(|m| (m, mask_key(m, &job.transform))) {
+                        Some((m, k)) => Some(if let Some(image) = masks.get(&k) {
+                            image.clone()
+                        } else {
+                            let image = self.record_mask(m, job.transform, fonts, &prep)?;
+                            masks.insert(k, image.clone());
+                            image
+                        }),
                         None => None,
                     };
                     let content = match job.blend {
@@ -1288,7 +1358,10 @@ impl Device {
             if let Command::PushGroup { blend, mask, .. } = command {
                 if blend.is_some() || mask.is_some() {
                     let end = group_end(commands, index).ok_or("unbalanced group")?;
-                    if let Some(m) = mask {
+                    let new = mask
+                        .as_ref()
+                        .filter(|m| prep.masks.insert(mask_key(m, &state.transform)));
+                    if let Some(m) = new {
                         let mut inner = State::new();
                         inner.transform = state.transform;
                         self.prepare(&m.commands, inner, fonts, faces, images, prep)?;
@@ -1786,6 +1859,7 @@ impl Device {
         sans_on: &mut Option<bool>,
     ) -> Result<(), String> {
         let pixels_per_point = prep.ppp;
+        let edges = RuleEdges::new(commands, pixels_per_point);
         // SAFETY: every layer and clip pushed here is popped here (also on error); glyph runs,
         // bitmaps and recorded images in `prep` outlive the draw.
         unsafe {
@@ -1981,8 +2055,12 @@ impl Device {
                                 // Borders, rules and shading land on whole device pixels.
                                 (left, right) = Axis::x(&state.transform, pixels_per_point)
                                     .snap_span(left, right);
-                                (top, bottom) = Axis::y(&state.transform, pixels_per_point)
-                                    .snap_span(top, bottom);
+                                (top, bottom) = edges.snap_span(
+                                    &state.transform,
+                                    pixels_per_point,
+                                    top,
+                                    bottom,
+                                );
                             }
                             self.context.FillRectangle(
                                 &D2D_RECT_F {
@@ -2067,7 +2145,12 @@ impl Device {
                                 } else if x1 == x2 {
                                     let (x, w) = ax.snap_line(*x1, *width);
                                     (a.X, b.X, stroke) = (x, x, w);
-                                    (a.Y, b.Y) = ay.snap_span(*y1, *y2);
+                                    (a.Y, b.Y) = edges.snap_span(
+                                        &state.transform,
+                                        pixels_per_point,
+                                        *y1,
+                                        *y2,
+                                    );
                                 }
                             }
                             self.context.DrawLine(a, b, &brush, stroke, &style);

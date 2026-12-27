@@ -388,13 +388,13 @@ describe('SlicerFrame', () => {
     expect(box.style.getPropertyValue('--frame-head-text')).toBe('#000000');
     expect(box.style.getPropertyValue('--frame-border')).toBe('#4472C4');
     const buttons = within(box).getAllByTestId('slicer-item');
-    expect(buttons.map((b) => b.style.color)).toEqual([
-      'rgb(0, 0, 0)',
-      'rgb(0, 0, 0)',
-      'rgb(130, 130, 130)',
-      'rgb(130, 130, 130)',
-    ]);
-    expect(buttons[2]!.style.background).toBe('rgb(217, 225, 242)');
+    // The DOM of the tests keeps a colour as written or turns it into rgb().
+    const black = /^(#000000|rgb\(0, 0, 0\))$/;
+    const grey = /^(#828282|rgb\(130, 130, 130\))$/;
+    [black, black, grey, grey].forEach((want, i) => {
+      expect(buttons[i]!.style.color).toMatch(want);
+    });
+    expect(buttons[2]!.style.background).toMatch(/^(#d9e1f2|rgb\(217, 225, 242\))$/i);
     expect(buttons[2]!.hasAttribute('data-no-data')).toBe(true);
   });
 

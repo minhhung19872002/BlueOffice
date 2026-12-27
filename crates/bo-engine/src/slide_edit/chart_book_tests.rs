@@ -413,7 +413,7 @@ fn an_encrypted_workbook_is_read_only() {
     let new = serde_json::json!({"cmd": "setChart", "id": id, "data":
         {"categories": ["a", "b"], "series": [{"name": "S", "values": [1, 9]}]}});
     let refused = e.slide_command_json(&new.to_string());
-    let refused = refused.map_or_else(|e| e.to_string(), |r| r);
+    let refused = refused.unwrap_or_else(|e| e.to_string());
     assert!(refused.contains(LOCKED), "{refused}");
     for look in [
         serde_json::json!({"cmd": "setChart", "id": id, "title": "T"}),

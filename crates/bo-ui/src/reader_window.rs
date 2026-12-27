@@ -93,6 +93,9 @@ mod r14;
 mod bars30;
 #[path = "reader_box30_win.rs"]
 mod box30;
+// The buttons in BlueEditor's Find box (round 38).
+#[path = "reader_box38_win.rs"]
+mod box38;
 #[path = "reader_r15_win.rs"]
 mod r15;
 // Shift+Space, Ctrl+Shift+N and the note Format pane, triple click, auto-scroll, UIA text
@@ -733,7 +736,7 @@ pub struct ReaderWindow {
     cursor: u8,
     recent: Vec<std::path::PathBuf>,
     recent_rects: Vec<[f32; 4]>,
-    author: String,
+    pub(crate) author: String,
     status: String,
     /// The window is the active one: BlueReader writes its title in black then.
     pub(crate) active35: bool,
@@ -1171,6 +1174,11 @@ impl ReaderWindow {
         // The reference shows bookmarks when the document asks (/PageMode /UseOutlines).
         let panel = (!outline.is_empty() && doc.page_mode().as_deref() == Some("UseOutlines"))
             .then_some(Panel::Bookmarks);
+        let panel = panel.or_else(|| match doc.page_mode().as_deref() {
+            Some("UseThumbs") => Some(Panel::Pages),
+            Some("UseOC") if doc.layer_count() > 0 => Some(Panel::Layers),
+            _ => None,
+        });
         // ... and attachments when the document has embedded files (round 8, measured).
         let panel = panel.or_else(|| self.first_panel8(&doc));
         let mut expanded = HashSet::new();
@@ -1537,7 +1545,8 @@ impl ReaderWindow {
         };
         let stale = shown(Panel::Extra) != self.extra_panel.is_some()
             || shown(Panel::Report) != self.report_panel.is_some()
-            || self.stale25();
+            || self.stale25()
+            || self.box_stale38();
         if stale {
             self.relayout(m);
         }
@@ -1575,12 +1584,10 @@ impl ReaderWindow {
         // Search box 458 × 40 px from x 580.
         let sw = self.search_width21();
         self.search = match self.look.search_in_tabs {
-            Some([right, y, sw, sh]) => [
-                w - self.ox18(right) - self.px(sw),
-                self.ox18(y),
-                self.px(sw),
-                self.px(sh),
-            ],
+            Some([right, y, sw, sh]) => {
+                let sw = self.px(sw) + self.box_more38();
+                [w - self.ox18(right) - sw, self.ox18(y), sw, self.px(sh)]
+            }
             None => [
                 self.ox18(464.0),
                 (tc - self.px(16.0)).round(),
@@ -2126,6 +2133,9 @@ impl ReaderWindow {
         }
         if let Some(redraw) = self.route16(&input, m) {
             return redraw;
+        }
+        if self.route_box38(&input) {
+            return true;
         }
         if let Some(redraw) = self.route_box30(&input, m) {
             return redraw;
@@ -3351,6 +3361,10 @@ impl ReaderWindow {
         let mut more = animating;
         if !self.show_start {
             more |= t.view.prepare(&mut keyed, 24);
+            if let Some(i) = t.view.cut38.take() {
+                let page = (i + 1).to_string();
+                self.status = self.strings.fmt("pdfReview38.cutPage", &[("page", &page)]);
+            }
         }
         for i in self.idle_tabs25() {
             let t = &mut self.tabs[i];
@@ -4229,6 +4243,7 @@ impl ReaderWindow {
                 let tw = self.px(self.thumb_w9());
                 let label_st = self.style(16.0, false);
                 let mut rows = Vec::new();
+                let ribbons = self.ribbons38();
                 for i in 0..n {
                     let (pw, ph) = t.view.page_size(i);
                     let s = tw / pw.max(1.0);
@@ -4255,6 +4270,9 @@ impl ReaderWindow {
                             p.page(key_base + THUMB_KEY + i, x as i32, y as i32);
                         }
                         p.raw_colours(false);
+                        if ribbons.contains(&i) {
+                            self.paint_ribbon38(p, x, y);
+                        }
                         let label = page_label_short(t.view.doc(), i);
                         let lw = self.width_of(&label, label_st);
                         p.text(
@@ -4454,6 +4472,8 @@ impl ReaderWindow {
                 let i = v.current_page();
                 page_label(v.doc(), i, n)
             });
+        // A long label ends before the arrow.
+        p.push_clip(b[0], b[1], b[2] - self.px(16.0), b[3]);
         p.text(
             &label,
             b[0] + self.px(4.0),
@@ -4461,6 +4481,7 @@ impl ReaderWindow {
             st,
             self.look.label_ink,
         );
+        p.pop_clip();
         tri(
             p,
             b[0] + b[2] - self.px(10.4),

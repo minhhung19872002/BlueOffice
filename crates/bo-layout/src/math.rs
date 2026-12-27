@@ -138,6 +138,10 @@ pub(crate) struct MathCtx<'a> {
     pub math: Option<(FaceId, MathConstants)>,
     /// Display style (`m:oMathPara`): full-size fractions, large operators.
     pub display: bool,
+    /// In a part of a display fraction: fractions there keep their size.
+    pub nested: bool,
+    /// §22.1.2.107 smallFrac.
+    pub small_frac: bool,
     /// Slot elements (by address) and their pre-order id ([`slot_ids`]).
     pub slot_ids: HashMap<usize, usize>,
     /// Size of the equation's base text: smaller runs are scripts, limits or text-style
@@ -202,9 +206,10 @@ impl MathCtx<'_> {
 
     /// Runs `f` in text style (inside fractions, scripts and limits).
     fn text_style<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
-        let saved = std::mem::replace(&mut self.display, false);
+        let saved = (self.display, self.nested);
+        (self.display, self.nested) = (false, false);
         let r = f(self);
-        self.display = saved;
+        (self.display, self.nested) = saved;
         r
     }
 
@@ -931,9 +936,14 @@ impl MathCtx<'_> {
             // §22.1.2.36 f (bar fractions; linear and skewed ones take the generic path).
             "f" if !matches!(Self::prop(el, "fPr", "type"), Some("lin" | "skw")) => {
                 let no_bar = Self::prop(el, "fPr", "type") == Some("noBar");
-                let part = if display { size } else { small };
-                let (num, den) =
-                    self.text_style(|s| (s.arg(el, "num", part), s.arg(el, "den", part)));
+                // A fraction in a part of a display fraction keeps its size (black-box: the "a/b"
+                // of "(a/b)/c" is as large as the "c") unless §22.1.2.107 smallFrac says otherwise.
+                let full = display || (self.nested && !self.small_frac);
+                let part = if full { size } else { small };
+                let (num, den) = self.text_style(|s| {
+                    s.nested = full;
+                    (s.arg(el, "num", part), s.arg(el, "den", part))
+                });
                 let t = if no_bar {
                     0.0
                 } else {
@@ -1497,7 +1507,12 @@ fn text_of(el: &XmlElement) -> String {
 /// Alignment of a display equation: `Some` for an `m:oMathPara` (ECMA-376 Part 1, §22.1.2.78 oMathPara,
 /// §22.1.2.79 oMathParaPr, §22.1.2.51 jc: left / right / center / centerGroup — the default, centred as a
 /// group), `None` for an inline `m:oMath`.
-pub(crate) fn display_alignment(xml: &str) -> Option<bo_model::Alignment> {
+///
+/// Without `m:jc` the document's setting (§22.1.2.25 defJc) applies.
+pub(crate) fn display_alignment(
+    xml: &str,
+    set: &bo_model::MathSettings,
+) -> Option<bo_model::Alignment> {
     let el = bo_drawingml::dom::parse(xml.as_bytes(), "/word/document.xml").ok()?;
     if el.local() != "oMathPara" {
         return None;
@@ -1505,7 +1520,8 @@ pub(crate) fn display_alignment(xml: &str) -> Option<bo_model::Alignment> {
     let jc = el
         .kid("oMathParaPr")
         .and_then(|p| p.kid("jc"))
-        .and_then(|j| j.val());
+        .and_then(|j| j.val())
+        .or_else(|| set.display_defaults.then_some(set.justify.as_str()));
     Some(match jc {
         Some("left") => bo_model::Alignment::Left,
         Some("right") => bo_model::Alignment::Right,
@@ -1531,6 +1547,7 @@ pub(crate) fn layout_math(
     upright: FaceId,
     italic: FaceId,
     math: Option<FaceId>,
+    set: &bo_model::MathSettings,
 ) -> Option<MathBox> {
     let el = bo_drawingml::dom::parse(xml.as_bytes(), "/word/document.xml").ok()?;
     let math = math.and_then(|f| fonts.math_constants(f).map(|c| (f, c)));
@@ -1542,6 +1559,8 @@ pub(crate) fn layout_math(
         italic,
         math,
         display,
+        nested: false,
+        small_frac: set.small_frac,
         slot_ids: ids,
         base: size,
         lead: true,
@@ -1575,7 +1594,8 @@ mod tests {
     }
 
     fn lay(fm: &mut FontManager, text: FaceId, math: FaceId, xml: &str) -> MathBox {
-        layout_math(xml, 20.0, fm, text, text, Some(math)).unwrap()
+        let set = bo_model::MathSettings::default();
+        layout_math(xml, 20.0, fm, text, text, Some(math), &set).unwrap()
     }
 
     /// The MATH table read straight from the bundled font file (the values the layout must honour).
@@ -1616,6 +1636,30 @@ mod tests {
     }
 
     // source: OpenType MATH constants of STIX Two Math (read from the font file) — CORE-MATH-003.
+    // Black-box: "(a/b)/c" on its own line is set in one size; §22.1.2.107 smallFrac makes "a/b" small.
+    #[test]
+    fn nested_display_fractions_keep_their_size() {
+        let (mut fm, text, math) = fonts();
+        let r = |t: &str| format!("<m:r><m:t>{t}</m:t></m:r>");
+        let xml = format!(
+            "<m:oMathPara {M}><m:oMath><m:f><m:num><m:f><m:num>{}</m:num><m:den>{}</m:den></m:f></m:num><m:den>{}</m:den></m:f></m:oMath></m:oMathPara>",
+            r("a"),
+            r("b"),
+            r("c")
+        );
+        let mut sizes = |small_frac| -> Vec<f32> {
+            let set = bo_model::MathSettings {
+                small_frac,
+                ..Default::default()
+            };
+            let b = layout_math(&xml, 20.0, &mut fm, text, text, Some(math), &set).unwrap();
+            b.runs.iter().map(|r| r.size).collect()
+        };
+        assert_eq!(sizes(false), [20.0, 20.0, 20.0]);
+        let s = sizes(true);
+        assert!(s[0] < 20.0 && s[1] < 20.0 && s[2] == 20.0, "{s:?}");
+    }
+
     #[test]
     fn display_fraction_uses_the_math_constants() {
         let (mut fm, text, math) = fonts();
@@ -1893,7 +1937,8 @@ pub fn layout_equation(
     let math = fonts
         .resolve("cambria math", false, false)
         .filter(|f| fonts.math_constants(*f).is_some());
-    let b = layout_math(xml, size, fonts, upright, italic, math)?;
+    let set = bo_model::MathSettings::default();
+    let b = layout_math(xml, size, fonts, upright, italic, math, &set)?;
     let empty = b
         .slots
         .iter()

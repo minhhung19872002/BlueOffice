@@ -230,6 +230,30 @@ pub(crate) fn sigs(m: &[Managed]) -> Vec<String> {
     m.iter().map(|x| x.sig.clone()).collect()
 }
 
+/// Put the limits (§22.1.2.53 limLoc) of the n-ary operators made since the equation was read where
+/// the document wants them: `integrals` and `others` are `subSup` or `undOvr`.
+pub fn place_limits(nodes: &mut [Node], integrals: &str, others: &str) {
+    for n in nodes {
+        let managed = node_managed(n);
+        if let Node::Nary { chr, pr, .. } = n {
+            if pr.read.is_none() {
+                let want = if is_integral(*chr) { integrals } else { others };
+                let mut kids = patched(pr, "naryPr", &managed);
+                for k in kids.iter_mut().filter(|k| k.local() == "limLoc") {
+                    k.attrs = vec![("m:val".into(), want.to_owned())];
+                }
+                *pr = Pr {
+                    kids,
+                    read: Some(sigs(&managed)),
+                };
+            }
+        }
+        for slot in crate::edit::slots_mut(n) {
+            place_limits(slot, integrals, others);
+        }
+    }
+}
+
 /// The children of a property element: verbatim, but for the modelled properties whose value
 /// changed since they were read (all of them for properties made here).
 fn patched(pr: &Pr, tag: &str, managed: &[Managed]) -> Vec<XmlElement> {

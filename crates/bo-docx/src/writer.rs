@@ -168,6 +168,7 @@ pub fn write_docx(doc: &Document) -> Result<Vec<u8>> {
                     doc.design.borders_do_not_surround_footer,
                 )
             || src.do_not_shade_form_data != doc.design.do_not_shade_form_data
+            || src.math != doc.design.math
             || src.protection != doc.protection
             || src.hyphenation != doc.hyphenation
             || src.track_revisions != doc.track_revisions
@@ -581,6 +582,29 @@ fn file_uri(path: &str) -> String {
     } else {
         p
     }
+}
+
+/// §22.1.2.62 mathPr, its children in schema order (CT_MathPr).
+fn math_settings_xml(m: &bo_model::MathSettings) -> String {
+    let on = |v: bool| if v { "" } else { " m:val=\"0\"" };
+    let wrap = if m.wrap_right {
+        "<m:wrapRight/>".to_owned()
+    } else {
+        format!("<m:wrapIndent m:val=\"{}\"/>", m.wrap_indent.0)
+    };
+    format!(
+        "<m:mathPr xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\"><m:mathFont m:val=\"{}\"/><m:brkBin m:val=\"{}\"/><m:brkBinSub m:val=\"{}\"/><m:smallFrac{}/><m:dispDef{}/><m:lMargin m:val=\"{}\"/><m:rMargin m:val=\"{}\"/><m:defJc m:val=\"{}\"/>{wrap}<m:intLim m:val=\"{}\"/><m:naryLim m:val=\"{}\"/></m:mathPr>",
+        escape(&m.font),
+        escape(&m.break_bin),
+        escape(&m.break_bin_sub),
+        on(m.small_frac),
+        on(m.display_defaults),
+        m.left_margin.0,
+        m.right_margin.0,
+        escape(&m.justify),
+        escape(&m.int_limits),
+        escape(&m.nary_limits),
+    )
 }
 
 fn remove_empty_element(xml: &str, tag: &str) -> String {
@@ -2658,6 +2682,12 @@ impl Writer<'_> {
                 s = insert_setting(&s, "<w:doNotShadeFormData/>", after);
             }
         }
+        // §22.1.2.62 mathPr at its CT_Settings place.
+        if src.is_none_or(|p| p.math != self.doc.design.math) {
+            s = remove_empty_element(&s, "m:mathPr");
+            let after = settings_after_even_odd("mathPr");
+            s = insert_setting(&s, &math_settings_xml(&self.doc.design.math), after);
+        }
         // Page Setup › Multiple pages (§17.15.1.57 mirrorMargins, §17.15.1.49 gutterAtTop,
         // §17.15.1.13 bookFoldPrinting, §17.15.1.65 printTwoOnOne), each at its CT_Settings
         // place (§17.15.1.78).
@@ -2959,14 +2989,18 @@ impl Writer<'_> {
             ""
         };
         match self.doc.compat_mode {
-            Some(0) if shift.is_empty() => s.push_str("</w:settings>"),
+            Some(0) if shift.is_empty() => {}
             Some(0) => {
-                let _ = write!(s, "<w:compat>{shift}</w:compat></w:settings>");
+                let _ = write!(s, "<w:compat>{shift}</w:compat>");
             }
             mode => {
-                let _ = write!(s, "<w:compat>{shift}<w:compatSetting w:name=\"compatibilityMode\" w:uri=\"http://schemas.microsoft.com/office/word\" w:val=\"{}\"/></w:compat></w:settings>", mode.unwrap_or(15));
+                let _ = write!(s, "<w:compat>{shift}<w:compatSetting w:name=\"compatibilityMode\" w:uri=\"http://schemas.microsoft.com/office/word\" w:val=\"{}\"/></w:compat>", mode.unwrap_or(15));
             }
         }
+        if !self.doc.design.math.is_default() {
+            s.push_str(&math_settings_xml(&self.doc.design.math));
+        }
+        s.push_str("</w:settings>");
         self.pkg
             .add_part("/word/settings.xml", CT_SETTINGS, s.into_bytes())?;
         self.rels.id_for(REL_SETTINGS, "/word/settings.xml", false);

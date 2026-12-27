@@ -224,6 +224,9 @@ pub struct SourcePackage {
     /// §17.15.1 doNotShadeFormData as read (changed ⇒ settings patched).
     #[serde(default)]
     pub do_not_shade_form_data: bool,
+    /// §22.1.2.62 mathPr as read (changed ⇒ settings patched).
+    #[serde(default)]
+    pub math: crate::MathSettings,
     /// `documentProtection` as read (changed ⇒ the settings part is patched).
     #[serde(default)]
     pub protection: Option<crate::form::DocProtection>,
@@ -357,6 +360,9 @@ pub struct DocDesign {
     /// §17.15.1 doNotShadeFormData: form field results are not drawn on grey.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub do_not_shade_form_data: bool,
+    /// Equation settings (§22.1.2.62 mathPr).
+    #[serde(default, skip_serializing_if = "crate::MathSettings::is_default")]
+    pub math: crate::MathSettings,
     /// Theme part authored by BlueOffice (`word/theme/theme1.xml`, DrawingML
     /// §20.1.6.9 theme) replacing the one of the source package; `None` keeps it.
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -988,3 +988,52 @@ fn a_structure_or_the_selection_fills_a_new_equation() {
     assert!(xml.contains(r#"<m:argSz m:val="-1"/>"#), "{xml}");
     assert!(super::lossless(xml));
 }
+
+// source: ECMA-376 Part 1, §22.1.2.62 mathPr (settings part), §22.1.2.71 naryLim, §22.1.2.25 defJc.
+#[test]
+fn equation_options_belong_to_the_document() {
+    let mut e = Engine::with_bundled_fonts();
+    e.load(crate::plain_text_document(""), "t.docx").unwrap();
+    let r = run(&mut e, Command::MathOptions);
+    let o = r.math_options.unwrap();
+    assert!(o.auto_build && o.settings.is_default());
+    assert_eq!(o.fonts[0], "Cambria Math");
+    new_equation(&mut e);
+    let centred = typed(&mut e, "x").math.unwrap().zone.x;
+    let settings = bo_model::MathSettings {
+        justify: "left".into(),
+        left_margin: bo_model::Twips(720),
+        nary_limits: "subSup".into(),
+        small_frac: true,
+        ..Default::default()
+    };
+    let r = run(
+        &mut e,
+        Command::SetMathOptions {
+            settings: Box::new(settings.clone()),
+            auto_build: true,
+        },
+    );
+    let zone = r.math.expect("the caret stays in the equation").zone;
+    assert!(zone.x < centred, "at the left margin, half an inch in");
+    typed(&mut e, "+∑_(k=1)^n ");
+    let xml = equations(&e)[0].1.clone();
+    assert!(xml.contains(r#"<m:limLoc m:val="subSup"/>"#), "{xml}");
+    // By hand: a space is only a space.
+    run(
+        &mut e,
+        Command::SetMathOptions {
+            settings: Box::new(settings.clone()),
+            auto_build: false,
+        },
+    );
+    typed(&mut e, "a/b ");
+    assert!(!equations(&e)[0].1.contains("<m:f>"));
+    // Saved, in a new file and in one that is read and changed.
+    let bytes = bo_docx::write_docx(e.session.as_ref().unwrap().doc()).unwrap();
+    let mut doc = bo_docx::read_docx(&bytes).unwrap();
+    assert_eq!(doc.design.math, settings);
+    doc.design.math.wrap_right = true;
+    let again = bo_docx::read_docx(&bo_docx::write_docx(&doc).unwrap()).unwrap();
+    assert_eq!(again.design.math, doc.design.math);
+}

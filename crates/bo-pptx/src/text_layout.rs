@@ -743,38 +743,57 @@ fn spacing(s: Option<Spacing>, size: f64) -> f64 {
     }
 }
 
-/// A bullet written with a letter of a symbol font (§21.1.2.4.6 buFont), as the Unicode
-/// character it looks like: such fonts are not bundled, and the letter itself means nothing.
-fn symbol_bullet(font: &str, text: &str) -> Option<&'static str> {
+/// The one letter of a symbol font (§21.1.2.4.6 buFont) in `text`, in the private-use range
+/// U+F020-U+F0FF where such a font has its glyphs; `None` for any other font.
+fn symbol_letter(font: &str, text: &str) -> Option<char> {
     let mut chars = text.chars();
     let (c, None) = (chars.next()?, chars.next()) else {
         return None;
     };
-    // The same glyphs are also written in the private-use range U+F020-U+F0FF.
-    let code = match u32::from(c) {
-        u @ 0xF020..=0xF0FF => u - 0xF000,
-        u => u,
-    };
     let font = font.to_ascii_lowercase();
-    if font == "wingdings" {
-        Some(match code {
-            0x6C => "\u{25CF}",        // disc
-            0x6E => "\u{25A0}",        // square
-            0x6F..=0x72 => "\u{25A1}", // hollow squares
-            0x75 | 0x76 => "\u{25C6}", // diamonds
-            0xA7 => "\u{25AA}",        // small square
-            0xA8 => "\u{25CB}",        // ring
-            0xAB => "\u{2605}",        // star
-            0xD8 => "\u{25BA}",        // arrowhead
-            0xE0 | 0xE8 => "\u{2192}", // arrow
-            0xFC => "\u{2713}",        // check mark
-            _ => return None,
-        })
-    } else if font == "symbol" && code == 0xB7 {
-        Some("\u{2022}")
-    } else {
-        None
+    if font != "symbol" && !font.starts_with("wingdings") {
+        return None;
     }
+    match u32::from(c) {
+        0xF020..=0xF0FF => Some(c),
+        u @ 0x20..=0xFF => char::from_u32(u + 0xF000),
+        _ => None,
+    }
+}
+
+/// A bullet written with a letter of a symbol font, as the Unicode character it looks like:
+/// for when the font is not there, as the letter itself means nothing.
+// A table in the order of the fonts.
+#[allow(clippy::match_same_arms)]
+fn symbol_bullet(font: &str, text: &str) -> Option<&'static str> {
+    let code = u32::from(symbol_letter(font, text)?) - 0xF000;
+    Some(match (font.to_ascii_lowercase().as_str(), code) {
+        ("wingdings", 0x6C) => "\u{25CF}",        // disc
+        ("wingdings", 0x6E) => "\u{25A0}",        // square
+        ("wingdings", 0x6F..=0x72) => "\u{25A1}", // hollow squares
+        ("wingdings", 0x75 | 0x76) => "\u{25C6}", // diamonds
+        ("wingdings", 0xA7) => "\u{25AA}",        // small square
+        ("wingdings", 0xA8) => "\u{25CB}",        // ring
+        ("wingdings", 0xAB) => "\u{2605}",        // star
+        ("wingdings", 0xD8) => "\u{25BA}",        // arrowhead
+        ("wingdings", 0xE0 | 0xE8) => "\u{2192}", // arrow
+        ("wingdings", 0xFC) => "\u{2713}",        // check mark
+        ("wingdings 2", 0x50) => "\u{2713}",
+        ("wingdings 2", 0x51..=0x54 | 0xA3..=0xAA) => "\u{25A1}", // boxes
+        ("wingdings 2", 0x95 | 0x96) => "\u{2022}",
+        ("wingdings 2", 0x97 | 0x98) => "\u{25CF}",
+        ("wingdings 2", 0x99..=0x9E) => "\u{25CB}",
+        ("wingdings 2", 0x9F | 0xA0) => "\u{25AA}",
+        ("wingdings 2", 0xA1 | 0xA2) => "\u{25A0}",
+        ("wingdings 2", 0xAB..=0xAE | 0xB4..=0xB7) => "\u{25C6}",
+        // Filled and hollow triangles; the small ones look the same at the size of a bullet.
+        ("wingdings 3", 0x70 | 0x7E | 0x81) => "\u{25B2}",
+        ("wingdings 3", 0x71 | 0x80 | 0x82) => "\u{25BC}",
+        ("wingdings 3", 0x74 | 0x7C | 0x83) => "\u{25C4}",
+        ("wingdings 3", 0x75 | 0x7D | 0x84) => "\u{25BA}",
+        ("wingdings 2" | "wingdings 3", _) | ("symbol", 0xB7) => "\u{2022}",
+        _ => return None,
+    })
 }
 
 /// §21.1.2.4.1 buAutoNum schemes (common subset).
@@ -963,9 +982,16 @@ fn layout_paragraph(
             brp.spc = None;
             let mut bt = bt;
             if let Some(Some(f)) = &ppr.bu_font {
-                match symbol_bullet(&f.typeface, &bt) {
-                    Some(c) => bt = c.into(),
-                    None => brp.latin = Some(f.clone()),
+                let installed = fonts
+                    .display_family(&f.typeface)
+                    .is_some_and(|n| n.eq_ignore_ascii_case(&f.typeface));
+                if let Some(c) = symbol_bullet(&f.typeface, &bt).filter(|_| !installed) {
+                    bt = c.into();
+                } else {
+                    if let Some(c) = symbol_letter(&f.typeface, &bt).filter(|_| installed) {
+                        bt = c.to_string();
+                    }
+                    brp.latin = Some(f.clone());
                 }
             }
             if let Some(Some(c)) = &ppr.bu_clr {
@@ -2287,8 +2313,8 @@ fn line_cmd(x1: f64, y: f64, x2: f64, width: f64, color: Rgba) -> Command {
 mod tests {
     use super::{
         auto_number, layout_all, measure, prefix_advances, push_piece, symbol_bullet,
-        text_geometry, turned_body, CaretLine, Piece, Style, TextEnv, TextGeometry, WordCursor,
-        GEOMETRY_MEASURES, LONG_WORD_CHARS,
+        symbol_letter, text_geometry, turned_body, CaretLine, Piece, Style, TextEnv, TextGeometry,
+        WordCursor, GEOMETRY_MEASURES, LONG_WORD_CHARS,
     };
     use crate::inherit::TextStyleStack;
     use bo_model::slide::{
@@ -2356,6 +2382,9 @@ mod tests {
         assert_eq!(symbol_bullet("Symbol", "\u{B7}"), Some("\u{2022}"));
         assert_eq!(symbol_bullet("Arial", "\u{A7}"), None);
         assert_eq!(symbol_bullet("Wingdings", "ab"), None);
+        assert_eq!(symbol_bullet("Wingdings 3", "\u{F075}"), Some("\u{25BA}"));
+        assert_eq!(symbol_letter("Wingdings", "\u{A7}"), Some('\u{F0A7}'));
+        assert_eq!(symbol_letter("Arial", "\u{A7}"), None);
     }
 
     #[test]

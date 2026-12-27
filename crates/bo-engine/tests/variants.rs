@@ -171,6 +171,7 @@ fn deck_bytes() -> Vec<u8> {
             }],
             ..SlideSpec::default()
         }],
+        ..DeckSpec::default()
     })
     .unwrap()
 }

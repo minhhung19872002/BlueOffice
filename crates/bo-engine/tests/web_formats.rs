@@ -723,6 +723,7 @@ fn linked_and_grouped_deck() -> Vec<u8> {
             },
         ],
         title: None,
+        ..DeckSpec::default()
     })
     .unwrap()
 }

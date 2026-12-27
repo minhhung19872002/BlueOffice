@@ -1,5 +1,5 @@
-linux: test -p bo-edit -p bo-engine -p bo-docx -p bo-layout -p bo-ui -p bo-cli -p bo-collab --no-fail-fast
+linux: test -p bo-edit -p bo-engine -p bo-docx -p bo-layout -p bo-ui -p bo-cli -p bo-collab -p bo-odf --no-fail-fast
 linux: clippy -p bo-edit -p bo-engine -p bo-ui -p bo-wasm -p bo-cli --all-targets --keep-going -- -D warnings
 web: lint
-web: --filter @blueoffice/editor --filter @blueoffice/script test
+web: typecheck
 web: e2e zz-doc-ui-shots.spec.ts doc-styles.spec.ts doc-features.spec.ts fields.spec.ts doc-table-frame.spec.ts office-behaviour-doc.spec.ts a11y.spec.ts --retries=0

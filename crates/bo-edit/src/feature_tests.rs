@@ -524,20 +524,19 @@ fn text_after_a_note_mark_is_plain() {
         s.insert_text("sau").unwrap();
         s.split_paragraph().unwrap();
         s.insert_text("tiếp").unwrap();
-        for (p, t) in [(0, "sau"), (1, "tiếp")] {
+        let props = |p: usize, find: &dyn Fn(&RunContent) -> bool| {
             let b = s.doc().sections[0].blocks[p].as_paragraph().unwrap();
-            let r = b.runs.iter().find(|r| r.plain_text() == t).expect(t);
-            assert_eq!(r.props.vert_align, want, "{t}");
-            assert_eq!(r.props.style, None, "{t}");
+            let r = b.runs.iter().find(|r| r.content.iter().any(find));
+            r.expect("run").props.clone()
+        };
+        for (p, t) in [(0, "sau"), (1, "tiếp")] {
+            let r = props(p, &|c| *c == RunContent::Text(t.into()));
+            assert_eq!(r.vert_align, want, "{t}");
+            assert_eq!(r.style, None, "{t}");
         }
         // The mark itself stays raised.
-        let b = s.doc().sections[0].blocks[0].as_paragraph().unwrap();
-        let mark = b
-            .runs
-            .iter()
-            .find(|r| matches!(r.content[..], [RunContent::FootnoteRef(_)]))
-            .unwrap();
-        assert!(mark.props.vert_align.is_some() || mark.props.style.is_some());
+        let mark = props(0, &|c| matches!(c, RunContent::FootnoteRef(_)));
+        assert!(mark.vert_align.is_some() || mark.style.is_some());
     }
 }
 

@@ -395,8 +395,8 @@ impl Session {
                 };
                 out.extend(between(
                     &s.blocks,
-                    Some(&from).filter(|_| i == sa),
-                    Some(&to).filter(|_| i == sb),
+                    (i == sa).then_some(&from),
+                    (i == sb).then_some(&to),
                 ));
             }
             return out;
@@ -553,12 +553,6 @@ pub(crate) fn insert(
     };
     let head = joins(blocks.first()).then(|| blocks.remove(0));
     let tail = joins(blocks.last()).then(|| blocks.pop()).flatten();
-    // At the end of a paragraph with another one after it, that one goes on after the content.
-    let next = blocks_at(tx.doc, &container).and_then(|b| b.get(index + 1));
-    let goes_on = tail.is_none()
-        && right.is_empty()
-        && at.offset > 0
-        && matches!(next, Some(Block::Paragraph(_)));
     let mark = tx.track.as_mut().map(crate::Tracker::mark);
     let mut out = Vec::with_capacity(blocks.len() + 2);
     let own = |q: &ParaProps| ParaProps {
@@ -572,9 +566,7 @@ pub(crate) fn insert(
             left.extend(new);
         }
         let mut q = para::with_atoms(&p, left);
-        if !goes_on {
-            tx.new_mark(&mut q.props);
-        }
+        tx.new_mark(&mut q.props);
         out.push(Block::Paragraph(q));
     }
     for mut b in blocks {
@@ -598,11 +590,12 @@ pub(crate) fn insert(
             runs: para::rebuild(last),
             src: None,
         }));
-    } else if !goes_on {
+    } else {
+        // Also an empty rest: a paragraph follows (as measured on the reference).
         out.push(Block::Paragraph(para::with_atoms(&p, right)));
     }
     let mut to = container.clone();
-    to.push(index + out.len() - usize::from(!goes_on));
+    to.push(index + out.len() - 1);
     tx.push(Op::Blocks {
         path: container,
         index,

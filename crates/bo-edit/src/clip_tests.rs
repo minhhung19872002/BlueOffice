@@ -149,12 +149,12 @@ fn a_table_at_the_ends_of_a_paragraph() {
     paste(&mut s, &cells, (3, "một".len()));
     assert_eq!(
         shape(blocks(&s)),
-        ["[a1]", "[a1|b1]", "một", "[a1|b1]", "hai"]
+        ["[a1]", "[a1|b1]", "một", "[a1|b1]", "", "hai"]
     );
     // At the end of the document a paragraph follows.
     let last = s.paragraph_count() - 1;
     paste(&mut s, &cells, (last, 3));
-    assert_eq!(shape(blocks(&s))[4..], ["hai", "[a1|b1]", ""]);
+    assert_eq!(shape(blocks(&s))[5..], ["hai", "[a1|b1]", ""]);
 }
 
 #[test]
@@ -477,7 +477,7 @@ fn odd_tables_are_brought_into_shape() {
         Some(Block::Paragraph(_))
     ));
     assert_eq!(blocks(&s).len(), 3);
-    assert!(control_ids(blocks(&s)).is_empty());
+    assert_eq!(control_ids(blocks(&s)), []);
     for bad in ["{", "[1]", "{\"blocks\":7}", "[{\"Table\":{}}]"] {
         assert!(s.paste_internal(bad).is_err(), "{bad}");
     }

@@ -97,7 +97,13 @@ test('pictures of the BlueDoc dialogs and a document made with them', async ({ p
     await page.locator('[data-table-look="banner-accent1"]').click({ timeout: 8000 });
     await page.waitForTimeout(500);
   });
-  await dialog(page, 'caption', 'References', () => cmd(page, 'references.insertCaption'), 'caption-dialog');
+  await dialog(
+    page,
+    'caption',
+    'References',
+    () => cmd(page, 'references.insertCaption'),
+    'caption-dialog',
+  );
   await step('caption-insert', async () => {
     await tab(page, 'References').click();
     await cmd(page, 'references.insertCaption');
@@ -126,7 +132,13 @@ test('pictures of the BlueDoc dialogs and a document made with them', async ({ p
     await page.locator('[data-toc-design]').first().click({ timeout: 8000 });
     await page.waitForTimeout(800);
   });
-  await dialog(page, 'toc-update', 'References', () => cmd(page, 'references.updateToc'), 'toc-update');
+  await dialog(
+    page,
+    'toc-update',
+    'References',
+    () => cmd(page, 'references.updateToc'),
+    'toc-update',
+  );
   await dialog(page, 'link', 'Insert', () => cmd(page, 'insert.link'), 'doc-link-dialog');
   await page.keyboard.press('Control+End');
   await dialog(page, 'sort', 'Home', () => cmd(page, 'format.sort'), 'sort-text-dialog');
@@ -137,7 +149,10 @@ test('pictures of the BlueDoc dialogs and a document made with them', async ({ p
   await page.waitForTimeout(500);
   await page.setViewportSize({ width: 1100, height: 1400 });
   await page.waitForTimeout(1500);
-  await page.locator('canvas').first().screenshot({ path: `${out}/page.png` });
+  await page
+    .locator('canvas')
+    .first()
+    .screenshot({ path: `${out}/page.png` });
   await shot(page, 'app');
   expect(log.filter((l) => l.startsWith('FAILED'))).toEqual([]);
 });

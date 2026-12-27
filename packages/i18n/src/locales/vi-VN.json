@@ -702,6 +702,7 @@
       "recoverUnsaved": "Khôi phục tài liệu chưa lưu",
       "open": "Mở tệp",
       "openSample": "Tài liệu mẫu",
+      "close": "Đóng",
       "exportPdf": "Xuất PDF",
       "print": "In",
       "new": "Mới",
@@ -5958,7 +5959,8 @@
     "failed": "Không kiểm tra được cập nhật: {{message}}",
     "notConfigured": "Bản cài đặt này chưa được cấu hình máy chủ cập nhật.",
     "disabled": "Bản này không có cập nhật tự động.",
-    "installFailed": "Không cài được bản cập nhật: {{message}}"
+    "installFailed": "Không cài được bản cập nhật: {{message}}",
+    "postponed": "Chưa cài bản cập nhật: một cửa sổ còn thay đổi chưa lưu vẫn mở."
   },
   "spell": {
     "title": "Chính tả",
@@ -6046,6 +6048,7 @@
     "toneStyle": "Vị trí dấu thanh khác kiểu với phần còn lại của tài liệu"
   },
   "equation": {
+    "which": "Phương trình trong hộp này:",
     "title": "Chèn phương trình",
     "editTitle": "Sửa phương trình",
     "inPlaceUnsupported": "Phương trình này có định dạng mà chế độ sửa tại chỗ không giữ được. Nhấp đúp hoặc nhấn Enter để sửa trong hộp phương trình.",
@@ -22651,6 +22654,14 @@
     "changed": "đã sửa"
   },
   "pdfRound31": {
+    "printerAsking": "Đang hỏi máy in về khổ giấy…",
+    "printerSilent": "Máy in không trả lời. Đang hiển thị giấy Letter.",
+    "initials": "chữ ký tắt",
+    "moveUp": "Chuyển lên",
+    "moveDown": "Chuyển xuống",
+    "delete": "Xóa",
+    "close": "Đóng",
+    "noSignatures": "Chưa có chữ ký. Hãy tạo một chữ ký để đặt lên trang.",
     "mouseNote": "Khoảng cách thường giữa các lệnh",
     "touchNote": "Các lệnh cách xa hơn, dễ chạm bằng ngón tay"
   },
@@ -22843,6 +22854,7 @@
     "format": "&Kiểu số:"
   },
   "unsaved": {
+    "endSession": "Tài liệu có thay đổi chưa lưu.",
     "title": "Thay đổi chưa lưu",
     "prompt": "Bạn có muốn lưu các thay đổi trong “{{name}}” không?",
     "detail": "Các thay đổi sẽ mất nếu bạn không lưu.",

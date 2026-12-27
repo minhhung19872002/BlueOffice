@@ -2588,7 +2588,7 @@ fn paste_special_leaves_charts_behind() {
     w.paste_special_event(&form_impl::Event::Ok);
     assert_eq!(input(&w, 101, 0), "3");
     assert_eq!(charts(&w), 1, "everything of the cells, nothing over them");
-    assert!(w.view_mut().paste(None));
+    assert!(w.view_mut().paste(None, ""));
     assert_eq!(charts(&w), 2, "a plain paste brings the chart");
 }
 

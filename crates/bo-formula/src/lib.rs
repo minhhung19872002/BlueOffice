@@ -84,5 +84,5 @@ pub use storage::{from_storage, storage_prefix, to_storage};
 pub use trace::{trace_formula, FormulaTrace, TraceStep};
 pub use value::{Area, Array, ErrorKind, ImageValue, Lambda, Value};
 pub use workbook::{
-    round_decimals, set_stop_check, CellId, IterativeConfig, LoadedValues, ParsedFormula, Workbook,
+    print_counts, round_decimals, set_stop_check, CellId, IterativeConfig, LoadedValues, ParsedFormula, Workbook,
 };

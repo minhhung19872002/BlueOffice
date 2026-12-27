@@ -86,15 +86,16 @@ fn fitted(wb: &Workbook, width: f64) -> (f64, f64) {
 
 #[test]
 fn columns_and_rows_fit_text_in_several_fonts() {
+    let mut facts: Vec<((f64, f64), (f64, f64))> = Vec::new();
     let one = |base: f64, runs: &[(&str, &str)]| fitted(&book(base, false, runs), 100.0);
-    assert_eq!(
+    facts.push((
         one(11.0, &[("Red bold", "red"), (" and plain", "")]),
-        (147.0, 24.0)
-    );
-    assert_eq!(
+        (147.0, 24.0),
+    ));
+    facts.push((
         one(11.0, &[("Big ", ""), ("word", "20"), (" here", "")]),
-        (143.0, 43.0)
-    );
+        (143.0, 43.0),
+    ));
     let h2o = [
         ("x", ""),
         ("2", "sup"),
@@ -102,16 +103,16 @@ fn columns_and_rows_fit_text_in_several_fonts() {
         ("2", "sub"),
         ("O end", ""),
     ];
-    assert_eq!(one(11.0, &h2o), (119.0, 28.0));
-    assert_eq!(one(20.0, &[("all eleven here", "11")]), (115.0, 24.0));
-    assert_eq!(
+    facts.push((one(11.0, &h2o), (119.0, 28.0)));
+    facts.push((one(20.0, &[("all eleven here", "11")]), (115.0, 24.0)));
+    facts.push((
         one(20.0, &[("part", "11"), (" eleven here", "")]),
-        (205.0, 43.0)
-    );
-    assert_eq!(
-        one(11.0, &[("line", "i"), ("  u and strike", "")]),
-        (130.0, 24.0)
-    );
+        (205.0, 43.0),
+    ));
+    facts.push((
+        one(11.0, &[("line", "i"), (" u and strike", "")]),
+        (130.0, 24.0),
+    ));
     let h2o = [
         ("x", ""),
         ("2", "sup"),
@@ -119,35 +120,37 @@ fn columns_and_rows_fit_text_in_several_fonts() {
         ("2", "sub"),
         ("O twenty", ""),
     ];
-    assert_eq!(one(20.0, &h2o), (261.0, 52.0));
-    assert_eq!(
+    facts.push((one(20.0, &h2o), (261.0, 52.0)));
+    facts.push((
         one(11.0, &[("Arial", "arial"), (" word inside", "")]),
-        (133.0, 24.0)
-    );
+        (133.0, 24.0),
+    ));
 
     // A column of twenty characters: 20 · 9 + 5 pixels.
-    let lines = |runs: &[(&str, &str)]| fitted(&book(11.0, true, runs), 187.0 / PPP).1;
-    assert_eq!(
+    let lines = |runs: &[(&str, &str)]| (0.0, fitted(&book(11.0, true, runs), 187.0 / PPP).1);
+    facts.push((
         lines(&[("Big", "20"), (" first line\nsecond line\nthird line", "")]),
-        91.0
-    );
-    assert_eq!(
+        (0.0, 91.0),
+    ));
+    facts.push((
         lines(&[
             ("small line\nsecond ", ""),
             ("big", "20"),
-            (" line\nthird", "")
+            (" line\nthird", ""),
         ]),
-        91.0
-    );
-    assert_eq!(
+        (0.0, 91.0),
+    ));
+    facts.push((
         lines(&[
             ("bold word that wraps", "b"),
-            (" over several lines here", "")
+            (" over several lines here", ""),
         ]),
-        48.0
-    );
-    assert_eq!(lines(&[("a\nb\n", ""), ("c", "20")]), 91.0);
-    assert_eq!(lines(&[("a", "8"), ("\nb\nc", "")]), 72.0);
+        (0.0, 48.0),
+    ));
+    facts.push((lines(&[("a\nb\n", ""), ("c", "20")]), (0.0, 91.0)));
+    facts.push((lines(&[("a", "8"), ("\nb\nc", "")]), (0.0, 72.0)));
+    let wrong: Vec<_> = facts.iter().filter(|(got, want)| got != want).collect();
+    assert!(wrong.is_empty(), "(got, measured): {wrong:?}");
 }
 
 fn drawn(wb: &Workbook, paper: bool) -> Vec<(String, f32, f32, Rgba, u32)> {
@@ -202,5 +205,21 @@ fn parts_are_drawn_in_their_own_fonts_on_screen_and_on_paper() {
         assert_eq!(got.len(), 3, "{got:?}");
         assert!(got[1].2 - got[0].2 > 20.0, "{got:?}");
         assert_eq!(got[1].2, got[2].2);
+    }
+}
+
+/// Italic numbers and texts (Calibri 11, 14 and 20): so much wider is the column fitted to them.
+#[test]
+fn italic_text_gets_room_for_its_lean() {
+    for (size, more) in [(11.0, 6.0), (14.0, 8.0), (20.0, 12.0)] {
+        let width = |look: &str| {
+            let mut wb = book(size, false, &[("nnnnnnnn", "")]);
+            wb.sheets[0].cells.get_mut(&(0, 0)).unwrap().value = CellValue::Text("nnnnnnnn".into());
+            for f in &mut wb.styles.fonts {
+                f.italic = look == "i" && f.size == Some(size);
+            }
+            fitted(&wb, 100.0).0
+        };
+        assert_eq!(width("i") - width(""), more, "{size} pt");
     }
 }

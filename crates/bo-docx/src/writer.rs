@@ -6,7 +6,7 @@
 //! fingerprint matches its source is emitted verbatim; changed blocks are
 //! regenerated, keeping unknown property children in schema order.
 
-use crate::{plain_controls, Result, CT_DOCUMENT, CT_STYLES};
+use crate::{plain_controls, story_end, Result, CT_DOCUMENT, CT_STYLES};
 use bo_model::{
     fingerprint, Alignment, Block, Border, Borders, Cell, CellVAlign, ContentControl, ControlKind,
     Document, HeightRule, Image, Lang, LineSpacing, ParaProps, Paragraph, Raw, RevisionInfo, Run,
@@ -123,6 +123,8 @@ struct Writer<'d> {
     chart_media: std::collections::BTreeSet<String>,
     /// Ink parts ([MS-ODRAWXML] §2.1.4) of the ink frames written anew: name → InkML.
     ink_parts: std::collections::BTreeMap<String, std::sync::Arc<Vec<u8>>>,
+    /// The body is as it was read: closing paragraphs the reader added ([`story_end`]) stay out.
+    as_read: bool,
 }
 
 /// Serialize a document to `.docx` bytes.
@@ -154,6 +156,7 @@ pub fn write_docx(doc: &Document) -> Result<Vec<u8>> {
         picture_media: std::collections::BTreeSet::new(),
         chart_media: std::collections::BTreeSet::new(),
         ink_parts: std::collections::BTreeMap::new(),
+        as_read: false,
     };
     w.write_main(&main)?;
     w.write_styles(&main)?;
@@ -723,6 +726,7 @@ impl Writer<'_> {
                 "</w:body></w:document>".to_owned(),
             ),
         };
+        self.as_read = self.body_as_read(main, &prefix, &suffix);
         let mut body = String::new();
         let mut cc_depth = 0;
         let n = self.doc.sections.len();
@@ -743,7 +747,8 @@ impl Writer<'_> {
                         let para_unchanged = p
                             .src
                             .as_ref()
-                            .is_some_and(|r| r.fingerprint == p.content_fingerprint());
+                            .is_some_and(|r| r.fingerprint == p.content_fingerprint())
+                            && !story_end::is_added(p);
                         if para_unchanged && sect_unchanged {
                             body.push_str(
                                 &p.src
@@ -773,6 +778,7 @@ impl Writer<'_> {
                 body.push_str(&sp);
             }
         }
+        self.as_read = false;
         let bg = self.doc.design.background;
         let fill = self.doc.design.background_fill.as_ref();
         let prefix = match &self.doc.source {
@@ -811,8 +817,66 @@ impl Writer<'_> {
         Ok(())
     }
 
+    /// The body has closing paragraphs of the reader and is otherwise what the file has.
+    fn body_as_read(&self, main: &str, prefix: &str, suffix: &str) -> bool {
+        let sections = &self.doc.sections;
+        if !sections.iter().any(|s| story_end::any_added(&s.blocks)) {
+            return false;
+        }
+        let mut xml = prefix.to_owned();
+        let mut depth = 0;
+        for (i, sec) in sections.iter().enumerate() {
+            for (k, b) in sec.blocks.iter().enumerate() {
+                open_block_controls(&mut xml, &sec.blocks[k..], &mut depth);
+                match b {
+                    Block::Paragraph(p) => match &p.src {
+                        Some(r) if r.fingerprint == p.content_fingerprint() => xml.push_str(&r.xml),
+                        _ => return false,
+                    },
+                    Block::Table(t) => match &t.src {
+                        Some(r) if r.fingerprint == t.content_fingerprint() => xml.push_str(&r.xml),
+                        _ => return false,
+                    },
+                    Block::Opaque(r) => xml.push_str(&r.xml),
+                }
+                close_block_controls(&mut xml, b, &mut depth);
+            }
+            close_all_block_controls(&mut xml, &mut depth);
+            match &sec.src {
+                Some(r) if r.fingerprint == sec.props_fingerprint() => {
+                    // Those of the other sections are in their last paragraph.
+                    if i + 1 == sections.len() {
+                        xml.push_str(&r.xml);
+                    }
+                }
+                Some(_) => return false,
+                // A body without section properties.
+                None => {}
+            }
+        }
+        xml.push_str(suffix);
+        (self.pkg.part(main))
+            .and_then(|p| std::str::from_utf8(&p.data).ok())
+            .is_some_and(|read| story_end::same_markup(&xml, read))
+    }
+
     fn block(&mut self, b: &Block) -> String {
         match b {
+            Block::Paragraph(p) if story_end::is_added(p) => {
+                if self.as_read {
+                    String::new()
+                } else {
+                    self.paragraph(p, None)
+                }
+            }
+            // A cell of it ends with a table: word processors refuse the file as it was.
+            Block::Table(t)
+                if !self.as_read
+                    && (t.rows.iter().flat_map(|r| &r.cells))
+                        .any(|c| story_end::any_added(&c.blocks)) =>
+            {
+                self.table(t)
+            }
             Block::Paragraph(p) => match &p.src {
                 Some(r) if r.fingerprint == p.content_fingerprint() => r.xml.to_string(),
                 _ => self.paragraph(p, None),

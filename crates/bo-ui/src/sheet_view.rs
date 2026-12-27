@@ -1008,7 +1008,7 @@ impl SheetView {
     }
 
     /// [`Self::run`] for what the command names, whatever is selected.
-    fn run_as_is(&mut self, cmd: Value) -> bool {
+    pub(crate) fn run_as_is(&mut self, cmd: Value) -> bool {
         let parsed: Result<SheetCommand, _> = serde_json::from_value(cmd);
         match parsed {
             Ok(c) => self.exec(c),
@@ -1830,7 +1830,12 @@ impl SheetView {
         if self.r1c1 {
             e.text = convert_refs(&e.text, (r, c), false);
         }
-        match self.engine.set_input(self.sheet, r, c, &e.text) {
+        let entered = if e.typed {
+            self.engine.set_input(self.sheet, r, c, &e.text)
+        } else {
+            self.engine.edit_input(self.sheet, r, c, &e.text)
+        };
+        match entered {
             Ok(()) => {
                 self.changed();
                 true

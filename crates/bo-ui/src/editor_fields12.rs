@@ -651,6 +651,7 @@ impl EditorWindow {
     fn open_output12(&mut self) {
         let t = |k: &str| self.t(k);
         let o = self.f12.out.clone();
+        let chapters = self.form8.last().is_some_and(|f| f.0.pick("by") == 3);
         let c = vec![
             group(t("pdfEditor12.outputFolder"), [17.0, 55.0, 520.0, 106.0]),
             radio("folder", 0, 28.0, 94.0, t("pdfEditor12.sameAsSource")),
@@ -660,10 +661,14 @@ impl EditorWindow {
                 "browse",
                 [432.0, 118.0, 93.0, 28.0],
                 t("pdfEditor12.browse"),
-                On::Never,
+                On::If("folder", 1),
             ),
-            group(String::new(), [17.0, 178.0, 520.0, 226.0]),
-            Ctl12::radio_off("naming", 0, 28.0, 215.0, t("pdfEditor12.bookmarkNames")),
+            group(t("pdfSplit38.fileName"), [17.0, 178.0, 520.0, 226.0]),
+            if chapters {
+                radio("naming", 0, 28.0, 215.0, t("pdfEditor12.bookmarkNames"))
+            } else {
+                Ctl12::radio_off("naming", 0, 28.0, 215.0, t("pdfEditor12.bookmarkNames"))
+            },
             radio("naming", 1, 28.0, 246.0, t("pdfEditor12.labelBefore")),
             radio("naming", 2, 28.0, 279.0, t("pdfEditor12.labelAfter")),
             check("uselabel", 28.0, 312.0, t("pdfEditor12.useLabel")),
@@ -687,7 +692,7 @@ impl EditorWindow {
         let f = Form::new(t("pdfEditor12.outputTitle"), (553.0, 458.0), c)
             .with("folder", Val::Pick(usize::from(!o.dir.trim().is_empty())))
             .with("dir", Val::Text(o.dir))
-            .with("naming", Val::Pick(o.naming.max(1)))
+            .with("naming", Val::Pick(o.naming.max(usize::from(!chapters))))
             .with("uselabel", Val::Pick(usize::from(o.use_label)))
             .with("label", Val::Text(o.label))
             .with("usesep", Val::Pick(usize::from(o.use_sep)))
@@ -704,6 +709,9 @@ impl EditorWindow {
         }
         if id == "output" && matches!(self.form8.last(), Some((_, FormWhat::Split))) {
             self.open_output12();
+            return true;
+        }
+        if self.split38_button(id) {
             return true;
         }
         let step = 1.0;

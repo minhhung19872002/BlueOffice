@@ -42,15 +42,17 @@ impl ReaderWindow {
         self.showing_doc() && !allowed(self.rights35(), id)
     }
 
-    /// The name of document tab `i` as shown: a protected one is marked.
+    /// The name of document tab `i` as shown: the title when the document asks for it
+    /// (`/DisplayDocTitle`, ISO 32000-1 Table 150); a protected one is marked.
     pub(super) fn shown_name35(&self, i: usize) -> String {
         let Some(t) = self.tabs.get(i) else {
             return String::new();
         };
+        let name = t.view.doc().shown_title().unwrap_or_else(|| t.name.clone());
         if t.view.doc().is_encrypted() {
-            format!("{} {}", t.name, self.t("pdfRights35.secured"))
+            format!("{name} {}", self.t("pdfRights35.secured"))
         } else {
-            t.name.clone()
+            name
         }
     }
 }

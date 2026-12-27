@@ -250,6 +250,9 @@ struct Extents {
     flat: (f32, f32),
     /// Added above and below the text, against its size ([`VERTICAL_ROOM`]).
     extra: f32,
+    /// Highest ascent + external leading of the text and of the list label.
+    text_top: f32,
+    label_top: f32,
 }
 
 /// Room vertical text has more above and below its line than horizontal text, against the
@@ -291,8 +294,11 @@ impl Extents {
         let ascent = a * size - shift;
         self.ascent = self.ascent.max(ascent);
         self.top = self.top.max(ascent + g * size);
-        self.flat.0 = self.flat.0.max((a + g) * size);
-        if !st.label {
+        if st.label {
+            self.label_top = self.label_top.max(ascent + g * size);
+        } else {
+            self.text_top = self.text_top.max(ascent + g * size);
+            self.flat.0 = self.flat.0.max((a + g) * size);
             self.descent = self.descent.max(d * size + shift);
             self.flat.1 = self.flat.1.max(d * size);
         }
@@ -310,10 +316,16 @@ impl Extents {
         (self.top - self.ascent).max(0.0)
     }
 
+    /// How far the list label lifts the line above its text and objects `obj` pt high.
+    fn label_lift(&self, obj: f32) -> f32 {
+        (self.label_top - self.text_top.max(obj)).max(0.0)
+    }
+
     /// Single line height of the line's text, or of the paragraph mark's font on a line
     /// holding only objects: what a multiple of single spacing scales (§17.3.1.33). Raising
     /// or lowering text does not count (measured, layout round 17: 6 pt raised beside plain
-    /// text adds 6 pt at 1.25 lines too).
+    /// text adds 6 pt at 1.25 lines too), nor does a list label (layout round 19: a label adds
+    /// the same height from 0.8 to 3 lines, Symbol 12 pt and a number of 20 pt).
     fn text_line(&self, mark: &RunStyle) -> f32 {
         let (top, descent) = self.flat;
         if top > 0.0 || descent > 0.0 {
@@ -2603,7 +2615,8 @@ fn layout_uncached(
                 // 0.8 / 0.9 lines, baselines within 0.2 pt; the space below each line keeps
                 // the steps unchanged).
                 let base = if m < 1.0 {
-                    (gap + ascent) * m.max(0.0)
+                    let lift = ext.label_lift(obj_ascent);
+                    (gap + ascent - lift) * m.max(0.0) + lift
                 } else {
                     gap + ascent
                 };

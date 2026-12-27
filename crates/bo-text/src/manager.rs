@@ -277,6 +277,8 @@ pub struct FontManager {
     shape_cache_bytes: usize,
     /// Shaping results are not cached (see [`FontManager::set_shape_caching`]).
     no_shape_cache: bool,
+    /// [`FontManager::shape`] and [`FontManager::measure`] leave pair kerning out.
+    no_kerning: bool,
     resolve_cache: HashMap<(String, bool, bool), Option<FaceId>>,
     /// Installed OS fonts, loaded per family on first use (native hosts that opt in).
     #[cfg(not(target_arch = "wasm32"))]
@@ -292,6 +294,8 @@ pub struct FontManager {
     /// Searches of every installed font done ([`MAX_FULL_SEARCHES`]).
     #[cfg(not(target_arch = "wasm32"))]
     full_searches: u32,
+    /// Advances in whole pixels by face and pixels per em.
+    pub(crate) pixels: HashMap<(FaceId, u16), crate::pixel::PixelFace>,
 }
 
 impl FontManager {
@@ -395,6 +399,17 @@ impl FontManager {
     /// so that its glyphs (20 bytes per character) are not kept.
     pub fn set_shape_caching(&mut self, on: bool) {
         self.no_shape_cache = !on;
+    }
+
+    /// Whether [`FontManager::shape`] and [`FontManager::measure`] apply pair kerning (default).
+    /// Off for spreadsheets, whose text is set on plain advances.
+    pub fn set_kerning(&mut self, on: bool) {
+        self.no_kerning = !on;
+    }
+
+    /// See [`FontManager::set_kerning`].
+    pub fn kerning(&self) -> bool {
+        !self.no_kerning
     }
 
     /// Number of cached shaping results (memory diagnostics).
@@ -648,6 +663,12 @@ impl FontManager {
         self.face(id).is_some_and(|f| f.glyph_index(c).is_some())
     }
 
+    /// The font file of a face, shared, and its index in it.
+    pub(crate) fn face_data(&self, id: FaceId) -> (Arc<Vec<u8>>, u32) {
+        let f = &self.faces[id.0 as usize];
+        (f.data.clone(), f.index)
+    }
+
     /// Split `text` into runs of faces: `primary` where it has glyphs, otherwise a
     /// face of the same style that does: a loaded one, else (native hosts with
     /// [`FontManager::set_system_fonts`]) an installed one. Returns byte ranges.
@@ -859,7 +880,7 @@ impl FontManager {
 
     /// Shape `text` with `face`. Glyph metrics are in font units. Cached.
     pub fn shape(&mut self, id: FaceId, text: &str) -> Arc<[ShapedGlyph]> {
-        self.shape_kern(id, text, true)
+        self.shape_kern(id, text, !self.no_kerning)
     }
 
     /// Shape `text` with pair kerning on or off (OpenType `kern` feature; word

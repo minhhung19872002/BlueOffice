@@ -281,6 +281,7 @@ fn read_comments(
                         .rev()
                         .find_map(Block::as_paragraph)
                         .and_then(para_id_of);
+                    crate::story_end::close(&mut c.blocks);
                     out.push(c);
                 }
                 b"comments" => root = r.slice(0, r.pos()),
@@ -1057,7 +1058,8 @@ fn read_notes(
                     // §17.18.33 ST_FtnEdn: separator, continuationSeparator,
                     // continuationNotice or normal.
                     let kind = attr(&e, b"type");
-                    let blocks = read_blocks(&mut r, ctx, media, &mut None)?;
+                    let mut blocks = read_blocks(&mut r, ctx, media, &mut None)?;
+                    crate::story_end::close(&mut blocks);
                     match kind.as_deref() {
                         None | Some("normal") => {
                             out.insert(id, blocks);
@@ -1128,6 +1130,7 @@ fn read_body(
                             let n = name(&e);
                             if n == b"sectPr" {
                                 let mut sec = read_sect_pr(&mut r, ctx, media, before)?;
+                                crate::story_end::close(&mut blocks);
                                 sec.blocks = std::mem::take(&mut blocks);
                                 sections.push(sec);
                             } else {
@@ -1147,6 +1150,7 @@ fn read_body(
                                     r.slice(before, r.pos()),
                                     sec.props_fingerprint(),
                                 ));
+                                crate::story_end::close(&mut blocks);
                                 sec.blocks = std::mem::take(&mut blocks);
                                 sections.push(sec);
                             } else if name(&e) == b"p" {
@@ -1172,6 +1176,7 @@ fn read_body(
                 }
                 if !blocks.is_empty() || sections.is_empty() {
                     // Body without a final sectPr: defaults (§17.6.17).
+                    crate::story_end::close(&mut blocks);
                     sections.push(Section::new(blocks));
                 }
                 doc.sections = sections;
@@ -2186,7 +2191,9 @@ fn txbx_blocks(
     loop {
         match r.read().ok()? {
             Event::Start(e) if name(&e) == b"txbxContent" => {
-                return read_blocks(&mut r, ctx, media, &mut None).ok();
+                let mut blocks = read_blocks(&mut r, ctx, media, &mut None).ok()?;
+                crate::story_end::close(&mut blocks);
+                return Some(blocks);
             }
             Event::Empty(e) if name(&e) == b"txbxContent" => return Some(Vec::new()),
             Event::Eof => return None,
@@ -3556,6 +3563,7 @@ fn read_tc(
             _ => {}
         }
     }
+    crate::story_end::close(&mut cell.blocks);
     Ok(cell)
 }
 

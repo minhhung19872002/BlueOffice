@@ -1,1 +1,3 @@
-linux: run -p bo-engine --example speed3
+linux: test -p bo-layout -p bo-engine -p bo-docx --no-fail-fast
+windows: build -p bo-cli
+windows: clippy -p bo-layout --all-targets --keep-going -- -D warnings

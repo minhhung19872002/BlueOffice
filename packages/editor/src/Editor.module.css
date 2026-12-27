@@ -1552,6 +1552,11 @@
   outline: 2px solid var(--bo-focus, #1f6feb);
 }
 
+.listForm {
+  display: grid;
+  gap: 8px;
+}
+
 .listEntries {
   max-height: 320px;
   overflow: auto;

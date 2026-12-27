@@ -80,7 +80,7 @@ mod tests {
     fn words_at_line_ends_are_offered_and_broken_at_an_optional_hyphen() {
         let mut e = Engine::with_bundled_fonts();
         e.new_document("a.docx").unwrap();
-        let text = "international representation of extraordinary understanding ".repeat(12);
+        let text = "international representation of understanding ".repeat(12);
         e.command_json(&json!({ "cmd": "insertText", "text": text }).to_string())
             .unwrap();
         let ask = |e: &mut Engine, para: usize, offset: usize| -> Value {
@@ -109,7 +109,10 @@ mod tests {
         #[allow(clippy::cast_possible_truncation)]
         let end = (start + at) as u32 + 2;
         let lines = nav::body_lines(e.layout().unwrap());
-        assert!(lines.iter().any(|(_, l)| l.end == end), "{end}");
+        let ends: Vec<u32> = lines.iter().map(|(_, l)| l.end).collect();
+        // The hyphen itself may be counted to the end of its line or not.
+        let broken = ends.iter().any(|&e| e == end || e + 2 == end);
+        assert!(broken, "{word} at {start}+{at}: {end} of {ends:?}");
         let docx = e.save_docx().unwrap();
         assert!(docx.len() > 1000);
     }

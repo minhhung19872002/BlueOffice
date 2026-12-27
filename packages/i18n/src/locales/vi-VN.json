@@ -693,6 +693,7 @@
       "watermark": "Hình mờ",
       "customWatermark": "Hình mờ tuỳ chỉnh…",
       "removeWatermark": "Gỡ hình mờ",
+      "saveWatermark": "Lưu vùng chọn vào thư viện hình mờ…",
       "themes": "Chủ đề",
       "styleSets": "Giãn cách đoạn",
       "documentStyleSets": "Bộ kiểu",
@@ -884,6 +885,12 @@
       "removePageNumbers": "Xoá số trang",
       "removeCoverPage": "Xoá trang bìa hiện tại",
       "saveBlock": "Lưu vùng chọn thành khối dựng sẵn…",
+      "removeHeader": "Bỏ đầu trang",
+      "removeFooter": "Bỏ chân trang",
+      "saveHeader": "Lưu vùng chọn vào thư viện đầu trang…",
+      "saveFooter": "Lưu vùng chọn vào thư viện chân trang…",
+      "saveCoverPage": "Lưu vùng chọn vào thư viện trang bìa…",
+      "saveTextBox": "Lưu vùng chọn vào thư viện hộp chữ…",
       "blocksOrganizer": "Quản lý khối dựng sẵn…",
       "autoText": "Chèn khối có tên vừa gõ trước con trỏ",
       "pivotRecommended": "PivotTable đề xuất",
@@ -1025,6 +1032,9 @@
     },
     "references": {
       "removeToc": "Xoá mục lục",
+      "saveToc": "Lưu vùng chọn vào thư viện mục lục…",
+      "saveBibliography": "Lưu vùng chọn vào thư viện tài liệu tham khảo…",
+      "newPlaceholder": "Thêm chỗ giữ trích dẫn…",
       "updateFigures": "Cập nhật bảng",
       "updateIndex": "Cập nhật chỉ mục",
       "insertToc": "Mục lục",
@@ -1112,6 +1122,10 @@
       "properties": "Thuộc tính bảng…",
       "insertCell": "Chèn ô (đẩy sang phải)",
       "deleteCell": "Xoá ô (đẩy sang trái)",
+      "deleteCells": "Xoá ô…",
+      "insertCells": "Chèn ô…",
+      "deleteCellUp": "Xoá ô (đẩy lên)",
+      "insertCellDown": "Chèn ô (đẩy xuống)",
       "distributeRows": "Đều chiều cao hàng",
       "distributeColumns": "Đều độ rộng cột",
       "autoFitContents": "Co cột theo chữ",
@@ -5211,6 +5225,8 @@
       "narrow": "Hẹp (1,27 cm)",
       "moderate": "Vừa (trên dưới 2,54 cm, hai bên 1,91 cm)",
       "wide": "Rộng",
+      "mirrored": "Đối xứng (trong 3,18 cm, ngoài 2,54 cm)",
+      "last": "Lần tuỳ chỉnh gần nhất (trên {{top}}, dưới {{bottom}}, trái {{left}}, phải {{right}})",
       "custom": "Tuỳ chỉnh"
     },
     "nd30Hint": "Nghị định 30/2020/NĐ-CP: lề trên 20–25 mm, dưới 20–25 mm, trái 30–35 mm, phải 15–20 mm.",
@@ -7393,6 +7409,7 @@
       "none": "Không có",
       "drop": "Trong đoạn văn",
       "margin": "Ở lề trái",
+      "options": "Tuỳ chọn chữ hoa đầu đoạn…",
       "font": "Phông chữ",
       "sameFont": "Như đoạn văn",
       "lines": "Cao bằng số dòng",
@@ -7653,6 +7670,8 @@
     "newSource": "Nguồn mới…",
     "editSource": "Sửa nguồn",
     "newPlaceholder": "Chỗ giữ mới",
+    "placeholderTitle": "Tên chỗ giữ",
+    "placeholderName": "Tên nguồn sẽ bổ sung sau:",
     "placeholderLine": "{{tag}} (chỗ giữ)",
     "fromMaster": "danh sách chung",
     "cited": "đã trích dẫn",
@@ -8498,7 +8517,12 @@
       "print": "In tài liệu",
       "documentRecords": "Bản ghi cần trộn",
       "printRecords": "Bản ghi cần in",
-      "range": { "all": "Tất cả", "current": "Bản ghi hiện tại", "range": "Từ", "to": "Đến" },
+      "range": {
+        "all": "Tất cả",
+        "current": "Bản ghi hiện tại",
+        "range": "Từ",
+        "to": "Đến"
+      },
       "document": "Trộn thành một tài liệu",
       "pdfs": "Mỗi người nhận một tệp PDF",
       "email": "Gửi qua thư điện tử",
@@ -11411,6 +11435,14 @@
         "name": "Bìa – Tối giản",
         "description": "Tiêu đề canh phải với đường kẻ mảnh"
       },
+      "headerBlank": {
+        "name": "Đầu trang – Trống",
+        "description": "Một ô giữ chỗ bên trái"
+      },
+      "footerBlank": {
+        "name": "Chân trang – Trống",
+        "description": "Một ô giữ chỗ bên trái"
+      },
       "headerThree": {
         "name": "Đầu trang – Ba cột",
         "description": "Ba ô giữ chỗ: trái, giữa, phải"
@@ -11551,6 +11583,9 @@
       "footer": "Chân trang",
       "pageNumber": "Số trang",
       "coverPage": "Trang bìa",
+      "toc": "Mục lục",
+      "bibliography": "Tài liệu tham khảo",
+      "watermark": "Hình mờ",
       "textBox": "Hộp văn bản",
       "table": "Bảng"
     },
@@ -11569,6 +11604,7 @@
       "eq": "Phương trình",
       "watermarks": "Hình mờ",
       "bib": "Tài liệu tham khảo",
+      "tblOfContents": "Mục lục",
       "custom1": "Tuỳ chỉnh 1",
       "custom2": "Tuỳ chỉnh 2",
       "custom3": "Tuỳ chỉnh 3",
@@ -21087,6 +21123,7 @@
     "width": "Rộng:",
     "updateToa": "Cập nhật danh mục căn cứ",
     "newSource": "Thêm nguồn mới…",
+    "newPlaceholder": "Thêm chỗ giữ trích dẫn…",
     "moreCitations": "Trích dẫn khác…",
     "bibliographyPlain": "Chèn không có đề mục",
     "bibliographyMore": "Đề mục khác…",
@@ -25763,5 +25800,21 @@
     "shape": "Hình",
     "noInk": "Trang tính này chưa có nét vẽ nào.",
     "nothingInLasso": "Không có nét vẽ nào trong vòng chọn."
+  },
+  "shiftCells": {
+    "insert": {
+      "title": "Chèn ô",
+      "side": "Đẩy ô sang phải",
+      "column": "Đẩy ô xuống",
+      "row": "Chèn cả hàng",
+      "wholeColumn": "Chèn cả cột"
+    },
+    "delete": {
+      "title": "Xoá ô",
+      "side": "Đẩy ô sang trái",
+      "column": "Đẩy ô lên",
+      "row": "Xoá cả hàng",
+      "wholeColumn": "Xoá cả cột"
+    }
   }
 }

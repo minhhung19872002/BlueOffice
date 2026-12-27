@@ -400,14 +400,14 @@ export function tableLayoutTab(c: DocRibbonContext): RibbonTab {
         label: t('docRibbon.table.rowsColumns'),
         smallColumns: true,
         launcher: {
-          id: 'table.insertCell',
-          label: t('commands.table.insertCell'),
-          onSelect: () => exec('table.insertCell'),
+          id: 'table.insertCells',
+          label: t('commands.table.insertCells'),
+          onSelect: () => exec('table.insertCells'),
           enabled: !!table,
         },
         items: [
           drop('table.delete', 'docRibbon.table.delete', 'doc.tableDelete', [
-            entry('table.deleteCell', 'commands.table.deleteCell'),
+            entry('table.deleteCells', 'commands.table.deleteCells'),
             entry('table.deleteColumn', 'commands.table.deleteColumn'),
             entry('table.deleteRow', 'commands.table.deleteRow'),
             entry('table.deleteTable', 'commands.table.deleteTable'),

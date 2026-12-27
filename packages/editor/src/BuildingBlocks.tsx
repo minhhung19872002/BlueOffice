@@ -24,6 +24,7 @@ import { autoTextTipsOn, setAutoTextTips } from './AutoTextTip';
 import { blockDescription, blockLabel, categoryLabel } from './builtinBlocks';
 import own from './BuildingBlocks.module.css';
 import styles from './Editor.module.css';
+import type { EditorState } from './store';
 
 type Run = (cmd: EditCommand) => Promise<EditResult | null>;
 
@@ -173,12 +174,65 @@ export function BlockGallery({
   );
 }
 
+/** Commands "Save Selection to … Gallery" and their gallery (§17.18.15 `ST_DocPartGallery`). */
+export const SAVE_COMMANDS: Readonly<Record<string, string>> = {
+  'insert.saveHeader': 'hdrs',
+  'insert.saveFooter': 'ftrs',
+  'insert.saveCoverPage': 'coverPg',
+  'insert.saveTextBox': 'txtBox',
+  'references.saveToc': 'tblOfContents',
+  'references.saveBibliography': 'bib',
+  'design.saveWatermark': 'watermarks',
+};
+
+/** Something is selected that can be kept as a block: text or an object, not in a note. */
+export function canSaveBlock(s: Pick<EditorState, 'doc' | 'edit'>): boolean {
+  const sel = s.edit?.selection;
+  const kind = s.edit?.story?.kind;
+  return (
+    !!s.doc &&
+    kind !== 'footnote' &&
+    kind !== 'endnote' &&
+    !!sel &&
+    (sel.anchor.p !== sel.focus.p || sel.anchor.o !== sel.focus.o)
+  );
+}
+
+/** How a new block of `gallery` goes in unless told otherwise. */
+const behaviorOf = (gallery: string): BlockBehavior =>
+  gallery === 'coverPg' ? 'pg' : gallery === 'tblOfContents' || gallery === 'bib' ? 'p' : 'content';
+
+/** The person's own blocks of a gallery, under a menu of designs; nothing when there are none. */
+export function SavedBlocks({
+  group,
+  query,
+  run,
+  close,
+}: {
+  group: BlockGalleryGroup;
+  query: Run;
+  run: Run;
+  close: () => void;
+}) {
+  return (
+    <BlockGallery
+      group={group}
+      quiet
+      query={query}
+      onPick={(b) => {
+        close();
+        insertBlock(b, undefined, run);
+      }}
+    />
+  );
+}
+
 /** Inserts block `b`; as in word processors the caret then goes to the header or footer it is in. */
-export function insertBlock(b: BlockInfo, page: number, run: Run): void {
+export function insertBlock(b: BlockInfo, page: number | undefined, run: Run): void {
   const top = ['hdrs', 'custHdrs', 'pgNumT', 'custPgNumT', 'pgNumMargins'].includes(b.gallery);
   const bottom = ['ftrs', 'custFtrs', 'pgNumB', 'custPgNumB'].includes(b.gallery);
   void run({ cmd: 'insertBuildingBlock', key: b.key, page }).then((r) => {
-    if (r && !r.error && (top || bottom))
+    if (r && !r.error && page !== undefined && (top || bottom))
       return run({ cmd: 'editHeaderFooter', page, header: top });
   });
 }
@@ -379,7 +433,7 @@ export function SaveBlockDialog({
     gallery,
     category: '',
     description: '',
-    behavior: 'content',
+    behavior: behaviorOf(gallery),
   });
   const [store, setStore] = useState<'document' | 'user'>('user');
   const [error, setError] = useState<string | null>(null);

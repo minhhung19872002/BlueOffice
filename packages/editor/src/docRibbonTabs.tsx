@@ -1,4 +1,4 @@
-import type { EditCommand, EditResult } from '@blueoffice/platform';
+import type { BlockGalleryGroup, EditCommand, EditResult } from '@blueoffice/platform';
 import {
   Icon,
   type PicturePanels,
@@ -10,6 +10,7 @@ import {
 import { Check } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { BreaksPanel } from './BreaksMenu';
+import { canSaveBlock, MenuActions, SavedBlocks } from './BuildingBlocks';
 import { CitationStylePicker } from './CitationDialogs';
 import { BibliographyPanel, CitationPanel } from './CitationMenus';
 import { MARGINS, marginsOf, PAPER, paperOf } from './DocDialogs';
@@ -29,6 +30,8 @@ import { TocGallery } from './TocDialogs';
 import { ArtisticPanel, PictureSize, PositionPanel } from './PictureFormat';
 import { PictureBorderPanel, PictureEffectsPanel, QuickStylesPanel } from './PictureStyles';
 import { GalleryPreview, type ShowPreview } from './shapeFormat/livePreview';
+import { loadLastMargins } from './pageDefaults';
+import { lengthText } from './print/PrintTile';
 import { setupOf } from './Ruler';
 import type { BorderMenuCommand } from './ParagraphBorders';
 import styles from './Editor.module.css';
@@ -224,6 +227,11 @@ export function kit({ item, state, t }: DocRibbonContext) {
   };
 }
 
+/** One's own blocks of a gallery in a menu of these tabs. */
+const savedIn = (c: DocRibbonContext) => (group: BlockGalleryGroup, close: () => void) => (
+  <SavedBlocks group={group} query={c.query} run={c.runFocus} close={close} />
+);
+
 /** The Design tab: themes, style sets, colours, fonts; page background. */
 export function designTab(c: DocRibbonContext): RibbonTab {
   const { t, state, exec } = c;
@@ -312,6 +320,20 @@ export function designTab(c: DocRibbonContext): RibbonTab {
                 run={c.run}
                 close={close}
                 onCustom={() => exec('design.customWatermark')}
+                saved={savedIn(c)('watermark', close)}
+                actions={
+                  <MenuActions
+                    close={close}
+                    actions={[
+                      {
+                        id: 'design.saveWatermark',
+                        label: t('commands.design.saveWatermark'),
+                        disabled: !canSaveBlock(state),
+                        onSelect: () => exec('design.saveWatermark'),
+                      },
+                    ]}
+                  />
+                }
               />
             ),
           }),
@@ -352,10 +374,33 @@ function pageSetupGroup(c: DocRibbonContext): RibbonGroup {
     choice(
       `layout.margins.${k}`,
       t(`pageSetup.presets.${k}`),
-      () => apply({ marginTop: top, marginBottom: bottom, marginLeft: left, marginRight: right }),
+      () =>
+        apply({
+          marginTop: top,
+          marginBottom: bottom,
+          marginLeft: left,
+          marginRight: right,
+          mirrorMargins: k === 'mirrored',
+        }),
       { checked: !!setup && marginsOf(setup) === k },
     ),
   );
+  // The margins last typed in Page Setup come first.
+  const last = loadLastMargins();
+  const lastMargins = last
+    ? [
+        choice(
+          'layout.margins.last',
+          t('pageSetup.presets.last', {
+            top: lengthText(last.marginTop / 20, state.language),
+            bottom: lengthText(last.marginBottom / 20, state.language),
+            left: lengthText(last.marginLeft / 20, state.language),
+            right: lengthText(last.marginRight / 20, state.language),
+          }),
+          () => apply(last),
+        ),
+      ]
+    : [];
   const papers = Object.entries(PAPER).map(([k, [w, h]]) =>
     choice(
       `layout.size.${k}`,
@@ -436,7 +481,7 @@ function pageSetupGroup(c: DocRibbonContext): RibbonGroup {
         'layout.marginsMenu',
         'commands.layout.margins',
         'doc.margins',
-        [...margins, apart(entry('layout.margins', 'docRibbon.customMargins'))],
+        [...lastMargins, ...margins, apart(entry('layout.margins', 'docRibbon.customMargins'))],
         { ...enabled, compactAs: 'large' },
       ),
       drop(
@@ -833,7 +878,13 @@ export function referencesTab(c: DocRibbonContext): RibbonTab {
         items: [
           drop('references.insertToc', 'docRibbon.toc', 'doc.toc', [], {
             menuContent: (close) => (
-              <TocGallery run={c.runFocus} close={close} onCommand={(id) => exec(id)} />
+              <TocGallery
+                run={c.runFocus}
+                close={close}
+                onCommand={(id) => exec(id)}
+                saved={savedIn(c)('toc', close)}
+                canSave={canSaveBlock(state)}
+              />
             ),
           }),
           drop('references.addText', 'docRibbon.addText', 'doc.tocAdd', addText, small),
@@ -876,6 +927,7 @@ export function referencesTab(c: DocRibbonContext): RibbonTab {
             'doc.citation',
             [
               entry('references.newSource', 'docRibbon.newSource'),
+              entry('references.newPlaceholder', 'docRibbon.newPlaceholder'),
               entry('references.insertCitation', 'docRibbon.moreCitations'),
             ],
             {
@@ -915,6 +967,8 @@ export function referencesTab(c: DocRibbonContext): RibbonTab {
                   language={state.language}
                   exec={exec}
                   close={close}
+                  saved={savedIn(c)('bibliography', close)}
+                  canSave={canSaveBlock(state)}
                 />
               ),
             },

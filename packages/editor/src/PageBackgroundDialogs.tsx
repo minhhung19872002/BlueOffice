@@ -343,10 +343,15 @@ export function WatermarkPanel({
   run,
   close,
   onCustom,
+  saved,
+  actions,
 }: {
   run: Run;
   close: () => void;
   onCustom: () => void;
+  /** One's own watermarks. */
+  saved?: ReactNode;
+  actions?: ReactNode;
 }) {
   const { t } = useTranslation();
   return (
@@ -367,6 +372,7 @@ export function WatermarkPanel({
           <span className={own.presetSample}>{t(`design.presets.${p}`)}</span>
         </button>
       ))}
+      {saved}
       <button
         type="button"
         role="menuitem"
@@ -391,6 +397,7 @@ export function WatermarkPanel({
       >
         {t('commands.design.removeWatermark')}
       </button>
+      {actions}
     </div>
   );
 }

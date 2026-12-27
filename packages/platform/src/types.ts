@@ -605,6 +605,7 @@ export type TableEdit =
     }
   | { kind: 'insertRow'; below: boolean }
   | { kind: 'insertCell'; right: boolean }
+  | { kind: 'insertCellDown' | 'deleteCellUp' }
   | { kind: 'insertColumn'; right: boolean }
   /** `whole`: every cell of the table (round 12). */
   | { kind: 'shading'; hex: string | null; whole?: boolean; pattern?: ShadingPatternSpec | null }
@@ -721,6 +722,8 @@ export interface StoryState {
   linked: boolean;
   /** The section has a previous section to link to. */
   canLink: boolean;
+  /** Objects of headers and footers beside the document text (points): never faded with it. */
+  objects?: SelRect[];
 }
 
 /** A footnote or endnote (mirrors `bo_edit::section::NoteInfo`). */
@@ -1254,6 +1257,8 @@ export type EditCommand =
   | { cmd: 'setPageSetup'; setup: PageSetupSpec; scope?: 'section' | 'document' | 'forward' }
   /** Manage Styles › Set Defaults: §17.7.5.1 docDefaults from FindFormat fields (round 13). */
   | { cmd: 'setDocDefaults'; format: Record<string, string | number | boolean> }
+  /** Remove Header / Remove Footer: what `page` shows there, on every page that has the same. */
+  | { cmd: 'removeHeaderFooter'; page: number; header: boolean }
   | { cmd: 'setHeaderOptions'; titlePage?: boolean; evenAndOdd?: boolean }
   | { cmd: 'setHeaderLink'; linked: boolean }
   | { cmd: 'editNote'; endnote?: boolean; id: number }

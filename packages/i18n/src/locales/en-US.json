@@ -693,6 +693,7 @@
       "watermark": "Watermark",
       "customWatermark": "Custom watermark…",
       "removeWatermark": "Remove watermark",
+      "saveWatermark": "Save Selection to Watermark Gallery…",
       "themes": "Themes",
       "styleSets": "Paragraph spacing",
       "documentStyleSets": "Style set",
@@ -864,7 +865,7 @@
       "formDropDown": "Drop-down form field",
       "formProperties": "Form field options…",
       "formShading": "Shade form fields",
-      "dropCap": "Large Initial",
+      "dropCap": "Drop Cap",
       "signatureLine": "Signature Line…",
       "smartart": "Smart Diagram",
       "chart": "Chart",
@@ -884,6 +885,12 @@
       "removePageNumbers": "Remove Page Numbers",
       "removeCoverPage": "Remove Current Cover Page",
       "saveBlock": "Save Selection as Building Block…",
+      "removeHeader": "Remove Header",
+      "removeFooter": "Remove Footer",
+      "saveHeader": "Save Selection to Header Gallery…",
+      "saveFooter": "Save Selection to Footer Gallery…",
+      "saveCoverPage": "Save Selection to Cover Page Gallery…",
+      "saveTextBox": "Save Selection to Text Box Gallery…",
       "blocksOrganizer": "Building Blocks Organizer…",
       "autoText": "Insert the block named before the caret",
       "pivotRecommended": "Recommended PivotTables",
@@ -1025,6 +1032,9 @@
     },
     "references": {
       "removeToc": "Remove table of contents",
+      "saveToc": "Save Selection to Table of Contents Gallery…",
+      "saveBibliography": "Save Selection to Bibliography Gallery…",
+      "newPlaceholder": "Add New Placeholder…",
       "updateFigures": "Update table",
       "updateIndex": "Update index",
       "insertToc": "Table of contents",
@@ -1098,9 +1108,9 @@
       "insertRowBelow": "Insert row below",
       "insertColumnLeft": "Insert column left",
       "insertColumnRight": "Insert column right",
-      "deleteRow": "Delete row",
-      "deleteColumn": "Delete column",
-      "deleteTable": "Delete table",
+      "deleteRow": "Delete Rows",
+      "deleteColumn": "Delete Columns",
+      "deleteTable": "Delete Table",
       "mergeCells": "Merge cells",
       "splitCell": "Split cell",
       "bordersAll": "All borders",
@@ -1112,11 +1122,15 @@
       "properties": "Table properties…",
       "insertCell": "Insert cell (shift right)",
       "deleteCell": "Delete cell (shift left)",
-      "distributeRows": "Even row heights",
-      "distributeColumns": "Even column widths",
-      "autoFitContents": "Fit columns to text",
-      "autoFitWindow": "Stretch to page width",
-      "autoFitFixed": "Lock column widths",
+      "deleteCells": "Delete Cells…",
+      "insertCells": "Insert Cells…",
+      "deleteCellUp": "Delete Cells (Shift Up)",
+      "insertCellDown": "Insert Cells (Shift Down)",
+      "distributeRows": "Distribute Rows",
+      "distributeColumns": "Distribute Columns",
+      "autoFitContents": "AutoFit Contents",
+      "autoFitWindow": "AutoFit Window",
+      "autoFitFixed": "Fixed Column Width",
       "sort": "Sort rows…",
       "formula": "Formula…",
       "toText": "Table to text…",
@@ -4690,7 +4704,7 @@
       "mode_fit": "Fit: keep all content on the slide",
       "apply": "Apply",
       "theme": {
-        "harbor": "Harbour",
+        "harbor": "Harbor",
         "lotus": "Lotus",
         "bamboo": "Bamboo",
         "ember": "Ember",
@@ -5211,6 +5225,8 @@
       "narrow": "Narrow (0.5 in)",
       "moderate": "Moderate (1 in top and bottom, 0.75 in sides)",
       "wide": "Wide",
+      "mirrored": "Mirrored (1.25 in inside, 1 in outside)",
+      "last": "Last Custom Setting (top {{top}}, bottom {{bottom}}, left {{left}}, right {{right}})",
       "custom": "Custom"
     },
     "nd30Hint": "Decree 30/2020/NĐ-CP: top 20–25 mm, bottom 20–25 mm, left 30–35 mm, right 15–20 mm.",
@@ -6734,7 +6750,7 @@
       "capital": "Capitals",
       "lotus": "Lotus",
       "river": "River",
-      "harbor": "Harbour",
+      "harbor": "Harbor",
       "quiet": "Quiet",
       "bold": "Bold"
     },
@@ -7388,15 +7404,16 @@
       "btLr": "Upwards, lines from the left"
     },
     "dropCap": {
-      "title": "Large initial letter",
-      "position": "Placement",
+      "title": "Drop Cap",
+      "position": "Position",
       "none": "None",
-      "drop": "In the paragraph",
-      "margin": "In the margin",
-      "font": "Typeface",
+      "drop": "Dropped",
+      "margin": "In margin",
+      "options": "Drop Cap Options…",
+      "font": "Font",
       "sameFont": "As the paragraph",
-      "lines": "Height in lines",
-      "distance": "Gap from the text"
+      "lines": "Lines to drop",
+      "distance": "Distance from text"
     }
   },
   "adminFormat": {
@@ -7653,6 +7670,8 @@
     "newSource": "New source…",
     "editSource": "Edit source",
     "newPlaceholder": "New placeholder",
+    "placeholderTitle": "Placeholder Name",
+    "placeholderName": "Name of the source to add later:",
     "placeholderLine": "{{tag}} (placeholder)",
     "fromMaster": "master list",
     "cited": "cited",
@@ -8498,7 +8517,12 @@
       "print": "Print documents",
       "documentRecords": "Records to merge",
       "printRecords": "Records to print",
-      "range": { "all": "All", "current": "Current record", "range": "From", "to": "To" },
+      "range": {
+        "all": "All",
+        "current": "Current record",
+        "range": "From",
+        "to": "To"
+      },
       "document": "Merge into one document",
       "pdfs": "One PDF per recipient",
       "email": "Send by e-mail",
@@ -11411,6 +11435,14 @@
         "name": "Cover – Minimal",
         "description": "Right-aligned title with a thin rule"
       },
+      "headerBlank": {
+        "name": "Header – Blank",
+        "description": "One placeholder on the left"
+      },
+      "footerBlank": {
+        "name": "Footer – Blank",
+        "description": "One placeholder on the left"
+      },
       "headerThree": {
         "name": "Header – Three columns",
         "description": "Three placeholders: left, center, right"
@@ -11551,6 +11583,9 @@
       "footer": "Footers",
       "pageNumber": "Page numbers",
       "coverPage": "Cover pages",
+      "toc": "Tables of contents",
+      "bibliography": "Bibliographies",
+      "watermark": "Watermarks",
       "textBox": "Text boxes",
       "table": "Tables"
     },
@@ -11569,6 +11604,7 @@
       "eq": "Equations",
       "watermarks": "Watermarks",
       "bib": "Bibliographies",
+      "tblOfContents": "Tables of contents",
       "custom1": "Custom 1",
       "custom2": "Custom 2",
       "custom3": "Custom 3",
@@ -19857,7 +19893,7 @@
   },
   "addText": {
     "label": "Add text",
-    "none": "Do not show in table of contents",
+    "none": "Do Not Show in Table of Contents",
     "level": "Level {{level}}"
   },
   "mergeBlock": {
@@ -20265,11 +20301,11 @@
   },
   "textBoxes": {
     "placeholder": "Type your text here",
-    "simple": "Simple text box",
+    "simple": "Simple Text Box",
     "quote": "Quote",
     "sidebar": "Sidebar",
     "banner": "Banner",
-    "draw": "Draw text box"
+    "draw": "Draw Text Box"
   },
   "editRanges": {
     "title": "Allow Users to Edit Ranges",
@@ -21087,6 +21123,7 @@
     "width": "Width:",
     "updateToa": "Update Table of Authorities",
     "newSource": "Add New Source…",
+    "newPlaceholder": "Add New Placeholder…",
     "moreCitations": "More Citation Options…",
     "bibliographyPlain": "Insert without a Heading",
     "bibliographyMore": "Other Heading…",
@@ -25763,5 +25800,21 @@
     "shape": "Shape",
     "noInk": "This sheet has no ink.",
     "nothingInLasso": "No ink is inside the loop."
+  },
+  "shiftCells": {
+    "insert": {
+      "title": "Insert Cells",
+      "side": "Shift cells right",
+      "column": "Shift cells down",
+      "row": "Insert entire row",
+      "wholeColumn": "Insert entire column"
+    },
+    "delete": {
+      "title": "Delete Cells",
+      "side": "Shift cells left",
+      "column": "Shift cells up",
+      "row": "Delete entire row",
+      "wholeColumn": "Delete entire column"
+    }
   }
 }

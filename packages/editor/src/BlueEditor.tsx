@@ -374,12 +374,18 @@ import { SaveAsTypeDialog, copyName, planOpen, saveName } from './FileVariants';
 import { AutoTextTip, useAutoTextTip } from './AutoTextTip';
 import { blockLabel } from './builtinBlocks';
 import {
+  BlockGallery,
   BlockGalleryMenu,
   BlocksOrganizer,
   blockErrorKey,
+  canSaveBlock,
   clearBlockPreviews,
+  insertBlock,
+  MenuActions,
+  SAVE_COMMANDS,
   SaveBlockDialog,
 } from './BuildingBlocks';
+import { ShiftCellsDialog } from './ShiftCellsDialog';
 import { fromBase64, toBase64 } from './clipboard/docPaste';
 import {
   identityNames,
@@ -1764,6 +1770,7 @@ function EditorInner({
         bottom: s.marginBottom / 20,
         label: s.count > 1 ? `${name} ${t('hf.tag.section', { n: story.section + 1 })}` : name,
         showText: state.storyText,
+        objects: story.objects,
       };
     }
     view.current?.setStoryFrame(frame);
@@ -3641,7 +3648,7 @@ function EditorInner({
       isEnabled: (s) => hasDoc(s) && canSaveEquation(s.edit),
       run: async () => {
         if (store.getState().edit?.math) await controller.current?.run({ cmd: 'mathSelect' });
-        store.setState({ dialog: 'saveEquation' });
+        store.setState({ dialog: 'saveBlock', saveGallery: 'eq' });
       },
     });
     r.register({
@@ -4255,6 +4262,7 @@ function EditorInner({
       // Citations and bibliography (CitationDialogs, CORE-CITE-001).
       ['references.insertCitation', 'insertCitation'],
       ['references.newSource', 'newSource'],
+      ['references.newPlaceholder', 'newPlaceholder'],
       ['references.manageSources', 'manageSources'],
       ['references.insertBibliography', 'insertBibliography'],
     ] as const) {
@@ -4982,17 +4990,27 @@ function EditorInner({
     r.register({
       id: 'insert.saveBlock',
       shortcut: 'Alt+F3',
-      isEnabled: (s) => {
-        const sel = s.edit?.selection;
-        return (
-          hasDoc(s) &&
-          !s.edit?.story &&
-          !!sel &&
-          (sel.anchor.p !== sel.focus.p || sel.anchor.o !== sel.focus.o)
-        );
-      },
-      run: () => store.setState({ dialog: 'saveBlock' }),
+      isEnabled: canSaveBlock,
+      run: () => store.setState({ dialog: 'saveBlock', saveGallery: null }),
     });
+    // Save Selection to … Gallery: the same dialog with the gallery of the menu picked.
+    for (const [id, saveGallery] of Object.entries(SAVE_COMMANDS)) {
+      r.register({
+        id,
+        isEnabled: canSaveBlock,
+        run: () => store.setState({ dialog: 'saveBlock', saveGallery }),
+      });
+    }
+    for (const [id, header] of [
+      ['insert.removeHeader', true],
+      ['insert.removeFooter', false],
+    ] as const) {
+      r.register({
+        id,
+        isEnabled: hasDoc,
+        run: (s) => run({ cmd: 'removeHeaderFooter', page: caretPage(s), header }),
+      });
+    }
     r.register({
       id: 'insert.blocksOrganizer',
       isEnabled: hasDoc,
@@ -5041,6 +5059,8 @@ function EditorInner({
       // Cells shifted right / left (tracked as §17.13.5.4 cellIns / §17.13.5.3 cellDel).
       ['table.insertCell', { kind: 'insertCell', right: false }],
       ['table.deleteCell', { kind: 'deleteCell' }],
+      ['table.deleteCellUp', { kind: 'deleteCellUp' }],
+      ['table.insertCellDown', { kind: 'insertCellDown' }],
       ['table.deleteTable', { kind: 'deleteTable' }],
       ['table.mergeCells', { kind: 'mergeCells' }, (s) => inTable(s) && !!f(s)?.table?.multiCell],
       ['table.splitCell', { kind: 'splitCell' }],
@@ -5082,6 +5102,8 @@ function EditorInner({
       r.register({ id, isEnabled: inTable, run: () => tbl(edit) });
     }
     const dialogCmds: [string, EditorState['dialog'], (s: EditorState) => boolean][] = [
+      ['table.insertCells', 'insertCells', inTable],
+      ['table.deleteCells', 'deleteCells', inTable],
       ['table.sort', 'tableSort', inTable],
       ['table.formula', 'tableFormula', inTable],
       ['table.toText', 'tableToText', inTable],
@@ -6134,7 +6156,11 @@ function EditorInner({
           run={runFocus}
           query={queryCommand}
           page={blockPage}
-          actions={[blockAction('insert.header', 'blocks.menu.editHeader')]}
+          actions={[
+            blockAction('insert.header', 'blocks.menu.editHeader'),
+            blockAction('insert.removeHeader', 'commands.insert.removeHeader'),
+            blockAction('insert.saveHeader', 'commands.insert.saveHeader'),
+          ]}
         />,
       ),
       iconName: 'insert.header',
@@ -6150,7 +6176,11 @@ function EditorInner({
         run={runFocus}
         query={queryCommand}
         page={blockPage}
-        actions={[blockAction('insert.footer', 'blocks.menu.editFooter')]}
+        actions={[
+          blockAction('insert.footer', 'blocks.menu.editFooter'),
+          blockAction('insert.removeFooter', 'commands.insert.removeFooter'),
+          blockAction('insert.saveFooter', 'commands.insert.saveFooter'),
+        ]}
       />,
     ),
     custom(
@@ -6824,6 +6854,7 @@ function EditorInner({
                   page={blockPage}
                   actions={[
                     blockAction('insert.removeCoverPage', 'commands.insert.removeCoverPage'),
+                    blockAction('insert.saveCoverPage', 'commands.insert.saveCoverPage'),
                     blockAction('insert.blocksOrganizer', 'commands.insert.blocksOrganizer'),
                   ]}
                 />,
@@ -6972,6 +7003,23 @@ function EditorInner({
               menuContent: (close) => (
                 <TextBoxMenu
                   close={close}
+                  blocks={
+                    <BlockGallery
+                      group="textBox"
+                      quiet
+                      query={queryCommand}
+                      onPick={(b) => {
+                        close();
+                        insertBlock(b, blockPage, runFocus);
+                      }}
+                    />
+                  }
+                  actions={
+                    <MenuActions
+                      close={close}
+                      actions={[blockAction('insert.saveTextBox', 'commands.insert.saveTextBox')]}
+                    />
+                  }
                   onDraw={() => {
                     void registry.execute('insert.textBox', store.getState());
                     focusDoc();
@@ -7008,7 +7056,33 @@ function EditorInner({
               ),
               size: 'small' as const,
             },
-            tinyIcon('insert.dropCap', 'commands.insert.dropCap', 'doc.dropCap'),
+            {
+              ...tinyIcon('insert.dropCap', 'commands.insert.dropCap', 'doc.dropCap'),
+              id: 'insert.dropCapMenu',
+              menuOnly: true,
+              menu: [
+                ...(['none', 'drop', 'margin'] as const).map((position) => ({
+                  id: `insert.dropCap.${position}`,
+                  label: t(`layout.dropCap.${position}`),
+                  iconName: '',
+                  enabled: registry.isEnabled('insert.dropCap', state),
+                  onSelect: () =>
+                    void runFocus({
+                      cmd: 'setDropCap',
+                      dropCap:
+                        position === 'none'
+                          ? null
+                          : { position, font: null, lines: 3, distance: 0 },
+                    }),
+                })),
+                {
+                  ...item('insert.dropCap', 'layout.dropCap.options', null),
+                  tooltip: undefined,
+                  iconName: '',
+                  menuSeparator: true,
+                },
+              ],
+            },
             tinyIcon('insert.signatureLine', 'commands.insert.signatureLine', 'doc.signature'),
             tinyIcon('insert.dateTime', 'commands.insert.dateTime', 'doc.dateTime'),
             {
@@ -8967,11 +9041,18 @@ function EditorInner({
                 onContinue={(choice) => signLineRef.current?.(choice)}
               />
             )}
-            {(state.dialog === 'saveBlock' || state.dialog === 'saveEquation') && (
+            {state.dialog === 'saveBlock' && (
               <SaveBlockDialog
                 run={runCommand}
                 query={queryCommand}
-                gallery={state.dialog === 'saveEquation' ? 'eq' : undefined}
+                gallery={state.saveGallery ?? undefined}
+                onClose={closeDialog}
+              />
+            )}
+            {(state.dialog === 'insertCells' || state.dialog === 'deleteCells') && (
+              <ShiftCellsDialog
+                insert={state.dialog === 'insertCells'}
+                run={runFocus}
                 onClose={closeDialog}
               />
             )}

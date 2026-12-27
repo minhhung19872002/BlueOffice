@@ -109,6 +109,8 @@ export interface EditorState {
   fieldCodes: boolean;
   /** Edit Points (`outline`) or Edit Wrap Points of the selected object. */
   pointEdit: 'outline' | 'wrap' | null;
+  /** Gallery the dialog "Save Selection" offers first. */
+  saveGallery: string | null;
   /** Modal dialog. */
   dialog:
     | 'pageSetup'
@@ -120,6 +122,8 @@ export interface EditorState {
     | 'tableProperties'
     | 'insertTable'
     | 'tableSort'
+    | 'insertCells'
+    | 'deleteCells'
     | 'caption'
     | 'crossReference'
     | 'footnotes'
@@ -133,7 +137,6 @@ export interface EditorState {
     | 'equation'
     | 'equationOptions'
     | 'mathAutoCorrect'
-    | 'saveEquation'
     | 'drawGrid'
     | 'field'
     | 'editField'
@@ -263,6 +266,7 @@ export const initialState = (language: Language, theme: ThemeSetting): EditorSta
   merge: null,
   panel: null,
   dialog: null,
+  saveGallery: null,
   pointEdit: null,
   painter: 'off',
   fonts: [],

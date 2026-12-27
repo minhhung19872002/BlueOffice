@@ -5,7 +5,7 @@ const MENU_OF: Record<string, [string, string]> = {
   'design.themeFile': ['design.themes', 'documentFormatting'],
   'design.saveThemeFile': ['design.themes', 'documentFormatting'],
   'table.draw': ['insert.table', 'tables'],
-  'table.deleteCell': ['table.delete', 'rowsCols'],
+  'table.deleteCells': ['table.delete', 'rowsCols'],
   'object.insert': ['insert.objectMenu', 'text'],
   'equation.dialog': ['insert.equation', 'symbols'],
   'insert.screenshot': ['insert.screenshotMenu', 'illustrations'],

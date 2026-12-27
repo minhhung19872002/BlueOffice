@@ -24,7 +24,7 @@ import {
   shade,
   type SpinUnit,
 } from '@blueoffice/ui';
-import { useEffect, useId, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useState, type CSSProperties, type ReactNode } from 'react';
 import { useThemeColors } from './DocColorPalette';
 import { StyleDialog } from './StyleDialog';
 import own from './TocDialogs.module.css';
@@ -131,15 +131,28 @@ function TocPicture({
   );
 }
 
+const TOC_COMMANDS = [
+  'references.customToc',
+  'references.removeToc',
+  'references.saveToc',
+] as const;
+type TocCommand = (typeof TOC_COMMANDS)[number];
+
 /** The menu of References › Table of Contents. */
 export function TocGallery({
   run,
   close,
   onCommand,
+  saved,
+  canSave = false,
 }: {
   run: Run;
   close: () => void;
-  onCommand: (id: 'references.customToc' | 'references.removeToc') => void;
+  onCommand: (id: TocCommand) => void;
+  /** One's own tables of contents. */
+  saved?: ReactNode;
+  /** Something is selected that can be saved. */
+  canSave?: boolean;
 }) {
   const { t } = useTranslation();
   const title = t('toc.contents');
@@ -188,9 +201,11 @@ export function TocGallery({
       >
         <span className={own.name}>{t('toc.designs.manual')}</span>
       </button>
-      {(['references.customToc', 'references.removeToc'] as const).map((id) => (
+      {saved}
+      {TOC_COMMANDS.map((id) => (
         <button
           key={id}
+          disabled={id === 'references.saveToc' && !canSave}
           type="button"
           role="menuitem"
           className={own.entry}

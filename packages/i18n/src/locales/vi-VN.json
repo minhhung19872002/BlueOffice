@@ -24637,6 +24637,9 @@
     "reroute": "Đi lại đường nối"
   },
   "slideMenus": {
+    "insertTable": "Chèn bảng…",
+    "spreadsheet": "Bảng tính…",
+    "autoPreview": "Tự xem trước",
     "cropToShape": "Cắt theo hình",
     "aspectRatio": "Tỷ lệ khung",
     "square": "Vuông",

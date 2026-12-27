@@ -24637,6 +24637,9 @@
     "reroute": "Reroute Connectors"
   },
   "slideMenus": {
+    "insertTable": "Insert Table…",
+    "spreadsheet": "Spreadsheet…",
+    "autoPreview": "AutoPreview",
     "cropToShape": "Crop to Shape",
     "aspectRatio": "Aspect Ratio",
     "square": "Square",

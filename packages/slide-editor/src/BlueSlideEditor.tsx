@@ -393,6 +393,7 @@ import { zipStore } from './zip';
 import styles from './SlideEditor.module.css';
 import { SlideOverlay, type TextEditing } from './SlideOverlay';
 import { CropOverlay } from './cropOverlay';
+import { autoPreview, setAutoPreview, StagePreview, type PreviewRequest } from './stagePreview';
 import { EditPointsOverlay } from './editPoints';
 import { registerPictureMenus } from './pictureMenus';
 import { MotionPathOverlay } from './motionPath';
@@ -957,7 +958,14 @@ function SlideEditorInner({
     /** Being pasted in another mode: the button stays, its menu may be open. */
     switching?: boolean;
   } | null>(null);
-  const [previewToken, setPreviewToken] = useState(0);
+  /** A transition or effects playing on the slide (Preview, AutoPreview). */
+  const [stagePreview, setStagePreview] = useState<PreviewRequest | null>(null);
+  const [autoPlay, setAutoPlay] = useState(autoPreview);
+  const playOnStage = useCallback(
+    (slide: number, what: PreviewRequest['what']) =>
+      setStagePreview((p) => ({ slide, what, run: (p?.run ?? Date.now()) + 1 })),
+    [],
+  );
   // Bumped by the ribbon's animation painter; forgotten with the pane.
   const [painterToken, setPainterToken] = useState(0);
   if (!paneOpen && painterToken) setPainterToken(0);
@@ -3161,7 +3169,10 @@ function SlideEditorInner({
         id: `transition.${k}`,
         isEnabled: deck,
         isChecked: (s) => (s.transition ?? 'none') === k,
-        run: () => run({ cmd: 'setTransition', transition: { kind: k } }),
+        run: async () => {
+          const r = await runResult({ cmd: 'setTransition', transition: { kind: k } });
+          if (r && !r.error && k !== 'none' && autoPlay) playOnStage(r.slide, 'transition');
+        },
       });
     }
     reg.register({
@@ -3197,6 +3208,13 @@ function SlideEditorInner({
     });
     // The gallery gives the selection this effect (in place of the one it has); Add animation
     // adds one more.
+    /** AutoPreview: the click with the newest effect of the selection. */
+    const playPicked = () => {
+      const r = cur();
+      const ids = new Set((r?.selection ?? []).map((x) => x.id));
+      const a = (r?.animations ?? []).filter((x) => ids.has(x.shapeId)).pop();
+      if (r && a && autoPlay) playOnStage(r.slide, a.click || 'effects');
+    };
     for (const { cls, effects } of ANIMATION_CLASSES) {
       const kind = cls === 'entr' ? 'in' : cls === 'exit' ? 'out' : 'emph';
       for (const effect of effects) {
@@ -3205,7 +3223,14 @@ function SlideEditorInner({
           effect,
           ...(cls === 'exit' ? { class: 'exit' } : {}),
         };
-        simple(`anim.add.${kind}.${effect}`, add, sel);
+        reg.register({
+          id: `anim.add.${kind}.${effect}`,
+          isEnabled: sel,
+          run: async () => {
+            await runResult(add);
+            playPicked();
+          },
+        });
         reg.register({
           id: `anim.${kind}.${effect}`,
           isEnabled: sel,
@@ -3215,9 +3240,11 @@ function SlideEditorInner({
           },
           run: async () => {
             const a = currentAnimation(cur());
-            if (!a) run(add);
-            else if (a.class === cls) run({ cmd: 'setAnimation', index: a.index, effect });
+            if (!a) await runResult(add);
+            else if (a.class === cls)
+              await runResult({ cmd: 'setAnimation', index: a.index, effect });
             else await runAsOne([{ cmd: 'removeAnimation', index: a.index }, add]);
+            playPicked();
           },
         });
       }
@@ -3277,10 +3304,22 @@ function SlideEditorInner({
     });
     reg.register({
       id: 'anim.preview',
+      isEnabled: () => (cur()?.animations?.length ?? 0) > 0,
+      run: () => playOnStage(cur()?.slide ?? 0, 'effects'),
+    });
+    reg.register({
+      id: 'transition.preview',
+      isEnabled: (s) =>
+        s.hasDeck && ((s.transition ?? 'none') !== 'none' || (cur()?.animations?.length ?? 0) > 0),
+      run: () => playOnStage(cur()?.slide ?? 0, 'slide'),
+    });
+    reg.register({
+      id: 'anim.autoPreview',
       isEnabled: deck,
+      isChecked: () => autoPlay,
       run: () => {
-        setPaneOpen(true);
-        setPreviewToken((n) => n + 1);
+        setAutoPreview(!autoPlay);
+        setAutoPlay(!autoPlay);
       },
     });
     // The slides go to the chosen monitor (or another one than this) with the presenter view
@@ -4482,6 +4521,9 @@ function SlideEditorInner({
     });
     return reg;
   }, [
+    autoPlay,
+    playOnStage,
+    runResult,
     i18n,
     onLanguageChange,
     insertInto,
@@ -6220,6 +6262,10 @@ function SlideEditorInner({
             setTablePick(null);
             tableTools.setTool('draw');
           }}
+          onSheet={() => {
+            setTablePick(null);
+            exec('object.insert');
+          }}
           onPick={(rows, cols) => {
             const { placeholder } = tablePick;
             setTablePick(null);
@@ -6697,6 +6743,19 @@ function SlideEditorInner({
                           }}
                         />
                       )}
+                    {stagePreview?.slide === shown && (
+                      <StagePreview
+                        key={stagePreview.run}
+                        engine={engine}
+                        glyphs={glyphs}
+                        images={images}
+                        request={stagePreview}
+                        slide={info?.pages[shown] ?? slideSize}
+                        width={main.width}
+                        label={t('slideEditor.preview')}
+                        onEnd={() => setStagePreview(null)}
+                      />
+                    )}
                     {cropFor !== null && cropFor === selectedId && edit?.slide === shown && (
                       <CropOverlay
                         key={cropFor}
@@ -7020,7 +7079,6 @@ function SlideEditorInner({
                           revision={revision(shown)}
                           run={run}
                           onClose={() => setPaneOpen(false)}
-                          previewToken={previewToken}
                           painterToken={painterToken}
                           pickSound={() => platform.files.openFile(['.wav'])}
                           onDrawPath={() => exec('anim.drawPath')}

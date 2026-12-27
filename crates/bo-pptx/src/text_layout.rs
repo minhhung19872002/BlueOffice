@@ -330,6 +330,8 @@ struct Line {
     pieces: Vec<Piece>,
     width: f64,
     descent: f64,
+    /// What the text takes below the baseline when this is its last line.
+    foot: f64,
     height: f64,
     indent: f64,
     bullet: Option<Piece>,
@@ -1260,6 +1262,13 @@ fn layout_paragraph(
                 pieces,
                 width,
                 descent: height - baseline,
+                // The text ends at the descent its last line has in single spacing (measured,
+                // layout round 18: 14 boxes, 7 tables; not for equations and stacked letters).
+                foot: if equation || env.stacked {
+                    height - baseline
+                } else {
+                    natural - single
+                },
                 height,
                 indent: start,
                 bullet: None,
@@ -1800,8 +1809,10 @@ fn arrange(
         }
     }
     let content_h = |c: &Vec<(f64, usize, usize)>| {
-        c.last()
-            .map_or(0.0, |(y, pi, li)| y + layout[*pi].lines[*li].height)
+        c.last().map_or(0.0, |(y, pi, li)| {
+            let line = &layout[*pi].lines[*li];
+            y + line.height - line.descent + line.foot
+        })
     };
     let tallest = cols.iter().map(content_h).fold(0.0, f64::max);
     // §21.1.2.1.1 anchor
@@ -2650,8 +2661,8 @@ mod tests {
     };
     use crate::inherit::TextStyleStack;
     use bo_model::slide::{
-        Attrs, BodyProps, Bullet, ParaProps, Paragraph, RunProps, TabStop, TextBody, TextFont,
-        TextRun,
+        Attrs, BodyProps, Bullet, ParaProps, Paragraph, RunProps, Spacing, TabStop, TextBody,
+        TextFont, TextRun,
     };
     use bo_render::{Command, Rgba};
     use bo_text::FontManager;
@@ -3217,6 +3228,10 @@ mod tests {
 
     /// The lines of `runs` in a paragraph with `props`, in a box of 300 pt without insets.
     fn lines_of(props: ParaProps, run: &RunProps, text: &str) -> Vec<CaretLine> {
+        geometry_of(props, run, text).lines
+    }
+
+    fn geometry_of(props: ParaProps, run: &RunProps, text: &str) -> TextGeometry {
         let (mut fm, _) = fonts_and_style();
         let body = TextBody {
             body_pr: BodyProps {
@@ -3252,7 +3267,27 @@ mod tests {
         };
         let rect = [0.0, 0.0, 300.0, 400.0];
         let stack = TextStyleStack::default();
-        text_geometry(&body, &body.body_pr, &stack, rect, &env, &mut fm).lines
+        text_geometry(&body, &body.body_pr, &stack, rect, &env, &mut fm)
+    }
+
+    /// Below the last line stands its descent in single spacing, however far the lines are
+    /// apart.
+    #[test]
+    fn the_text_ends_at_the_descent_of_its_last_line() {
+        let height = |pct: i32| {
+            let props = ParaProps {
+                ln_spc: Some(Spacing::Percent(pct)),
+                ..ParaProps::default()
+            };
+            let g = geometry_of(props, &RunProps::default(), &"word ".repeat(12));
+            assert_eq!(g.lines.len(), 2);
+            (g.content_height, g.lines[1].baseline)
+        };
+        let (h, base) = height(100_000);
+        for pct in [90_000, 120_000, 150_000, 200_000] {
+            let (h2, base2) = height(pct);
+            near(h2 - base2, h - base);
+        }
     }
 
     fn near(a: f64, b: f64) {

@@ -56,7 +56,10 @@
       "blueGoldGlow": "Blue with a gold glow",
       "greyReflection": "Gray, shadow, reflection",
       "sunsetGradient": "Orange to gold",
-      "seaGradient": "Blue to green, shadow"
+      "seaGradient": "Blue to green, shadow",
+      "greenReflection": "Green with a reflection",
+      "greyWhiteLine": "Gray, white outline, shadow",
+      "navyBlueGlow": "Navy with a blue glow"
     },
     "textShadow": {
       "offsetBottomRight": "Bottom right",
@@ -795,6 +798,8 @@
       "lineSpacing1": "Single line spacing",
       "lineSpacing15": "1.5 line spacing",
       "lineSpacing2": "Double line spacing",
+      "horizontalLine": "Horizontal line",
+      "bordersDialog": "Borders and shading…",
       "spaceBefore12": "Add / remove 12 pt before the paragraph",
       "indentKey": "Move the left indent one step in",
       "outdentKey": "Move the left indent one step out",
@@ -1137,7 +1142,8 @@
       "linear": "Linear format",
       "professional": "Professional format",
       "editInPlace": "Edit equation in place",
-      "dialog": "Equation Editor…",
+      "dialog": "Equation from Text…",
+      "save": "Save Selection to Equation Gallery…",
       "unicode": "Unicode",
       "latex": "LaTeX",
       "text": "Text",
@@ -6088,6 +6094,7 @@
     "which": "Equation of this box:",
     "frame": {
       "select": "Select the equation",
+      "save": "Save as New Equation…",
       "options": "Equation options",
       "professional": "Professional",
       "linear": "Linear",
@@ -6181,6 +6188,7 @@
       "stacked": "Stacked fraction",
       "skewed": "Skewed fraction",
       "linearFraction": "Linear fraction",
+      "smallFraction": "Small fraction",
       "noBar": "Stack without a bar",
       "superscript": "Superscript",
       "subscript": "Subscript",
@@ -6216,6 +6224,34 @@
       "identityBlank": "{{what}} identity matrix, zeros left blank",
       "bracketMatrix": "2×2 matrix in {{what}}",
       "sparse": "Sparse matrix in {{what}}"
+    },
+    "prompt": "Type equation here.",
+    "optionsDialog": {
+      "title": "Equation Options",
+      "general": "General",
+      "font": "Default font for math regions:",
+      "autoBuild": "Automatically convert expressions to professional format",
+      "smallFrac": "Reduce size of nested fractions in display equations",
+      "subtraction": "Duplicate operators for subtraction as:",
+      "before": "Before",
+      "after": "After",
+      "duplicate": "Duplicate",
+      "display": "Display Math",
+      "integrals": "When building up integrals,",
+      "integralsSide": "Place integral limits to the side",
+      "integralsAbove": "Place integral limits centered above and below",
+      "nary": "When building up other n-ary operators,",
+      "narySide": "Place n-ary limits to the side",
+      "naryAbove": "Place n-ary limits directly above and below",
+      "ownLine": "Use the following settings for math on its own line.",
+      "left": "Left Margin:",
+      "right": "Right Margin:",
+      "justify": "Justification:",
+      "wrap": "For math that wraps to a new line:",
+      "wrapIndent": "Indent wrapped lines",
+      "wrapRight": "Right align wrapped lines",
+      "indentBy": "Indent by:",
+      "break": "Break lines with binary and relational operators:"
     },
     "title": "Insert equation",
     "editTitle": "Edit equation",
@@ -7163,6 +7199,7 @@
     "button": "Paste options",
     "menu": "Paste as",
     "keep": "Keep the original look",
+    "styles": "Use the styles of this document",
     "merge": "Match the surrounding text (keeps bold, italic, lists)",
     "text": "Plain text only",
     "picture": "As a picture",
@@ -10184,7 +10221,35 @@
   "contextMenu": {
     "label": "Context menu",
     "tabColor": "Tab color…",
-    "spelling": "Spelling suggestions"
+    "spelling": "Spelling suggestions",
+    "menu_tableInsert": "Insert",
+    "menu_tableDelete": "Delete",
+    "menu_autoFit": "AutoFit",
+    "menu_front": "Bring to Front",
+    "menu_back": "Send to Back",
+    "menu_group": "Group",
+    "menu_wrap": "Wrap Text",
+    "editLink": "Edit Link…",
+    "insert_link": "Link…",
+    "format_fontDialog": "Font…",
+    "format_paragraphDialog": "Paragraph…",
+    "table_insertColumnLeft": "Insert Columns to the Left",
+    "table_insertColumnRight": "Insert Columns to the Right",
+    "table_insertRowAbove": "Insert Rows Above",
+    "table_insertRowBelow": "Insert Rows Below",
+    "table_distributeRows": "Distribute Rows Evenly",
+    "table_distributeColumns": "Distribute Columns Evenly",
+    "table_splitCell": "Split Cells…",
+    "table_mergeCells": "Merge Cells",
+    "table_bordersDialog": "Borders and Shading…",
+    "table_properties": "Table Properties…",
+    "references_insertCaption": "Insert Caption…",
+    "picture_altText": "Edit Alt Text…",
+    "picture_sizeDialog": "Size and Position…",
+    "picture_adjust": "Format Picture…",
+    "references_updateFields": "Update Field",
+    "fields_toggleOne": "Toggle Field Codes",
+    "references_noteDialog": "Note Options…"
   },
   "miniToolbar": {
     "label": "Floating formatting bar",
@@ -11244,6 +11309,7 @@
       }
     },
     "groups": {
+      "equation": "Equations",
       "quickParts": "Building blocks and auto text",
       "header": "Headers",
       "footer": "Footers",
@@ -13927,6 +13993,30 @@
     "minimize": "Minimize",
     "maximize": "Maximize",
     "close": "Close"
+  },
+  "drawGrid": {
+    "title": "Grid and Guides",
+    "guidesTitle": "Alignment Guides",
+    "guides": "Display alignment guides",
+    "pageGuides": "Page guides",
+    "marginGuides": "Margin guides",
+    "gridTitle": "Grid Settings",
+    "dx": "Horizontal spacing",
+    "dy": "Vertical spacing",
+    "originTitle": "Grid Origin",
+    "fromMargins": "Use margins",
+    "x": "Horizontal origin",
+    "y": "Vertical origin",
+    "showTitle": "Show Grid",
+    "show": "Display gridlines on screen",
+    "everyX": "Vertical every",
+    "everyY": "Horizontal every",
+    "snapHidden": "Snap objects to grid when the gridlines are not displayed",
+    "toPage": "Align to Page",
+    "toMargin": "Align to Margin",
+    "toObjects": "Align Selected Objects",
+    "useGuides": "Use Alignment Guides",
+    "settings": "Grid Settings..."
   },
   "docR3": {
     "aboveBelow": "Include above/below",
@@ -19335,8 +19425,14 @@
     "colStartNew": "Start new column"
   },
   "listLibrary": {
-    "bullets": "Bullet library",
-    "numbering": "Numbering library",
+    "bullets": "Bullet Library",
+    "numbering": "Numbering Library",
+    "multilevel": "List Library",
+    "none": "None",
+    "changeLevel": "Change List Level",
+    "level": "Level {{n}}",
+    "heading": "Heading {{n}}",
+    "chapter": "Chapter",
     "item": "List: {{sample}}"
   },
   "paragraphBorders": {
@@ -19349,7 +19445,7 @@
     "all": "All borders",
     "outside": "Outside borders",
     "inside": "Inside horizontal border",
-    "dialog": "Borders and shading…"
+    "dialog": "Borders and Shading…"
   },
   "paragraphDialog": {
     "inside": "Inside",
@@ -19461,6 +19557,7 @@
     "fill": "Fill"
   },
   "underlineMenu": {
+    "more": "More Underlines…",
     "color": "Underline color",
     "automatic": "Automatic",
     "label": "Underline style",
@@ -19479,10 +19576,6 @@
   "textEffects": {
     "label": "Text effects and typography",
     "none": "None",
-    "outer": "Outer",
-    "tight": "Tight",
-    "half": "Half",
-    "full": "Full",
     "outline": "Outline",
     "shadow": "Shadow",
     "reflection": "Reflection",
@@ -19490,18 +19583,13 @@
     "numberStyles": "Number styles",
     "ligatures": "Ligatures",
     "stylisticSets": "Stylistic sets",
-    "presets": {
-      "outlineBlue": "Blue outline, white fill",
-      "gradientSea": "Blue to teal gradient",
-      "shadowSoft": "Soft shadow",
-      "glowGold": "Gold glow",
-      "reflection": "Half reflection",
-      "clear": "Clear text effects"
-    },
+    "clear": "Clear Text Effects",
     "numForms": {
       "default": "Default",
       "lining": "Lining",
-      "oldStyle": "Old-style"
+      "oldStyle": "Old-style",
+      "proportional": "Proportional",
+      "tabular": "Tabular"
     },
     "ligatureKinds": {
       "none": "None",
@@ -19695,16 +19783,18 @@
     "penColor": "Pen Color",
     "borders": "Borders",
     "presets": {
-      "bottom": "Bottom border",
-      "top": "Top border",
-      "left": "Left border",
-      "right": "Right border",
-      "none": "No border",
-      "all": "All borders",
-      "outside": "Outside borders",
-      "inside": "Inside borders",
-      "insideH": "Inside horizontal border",
-      "insideV": "Inside vertical border"
+      "bottom": "Bottom Border",
+      "top": "Top Border",
+      "left": "Left Border",
+      "right": "Right Border",
+      "none": "No Border",
+      "all": "All Borders",
+      "outside": "Outside Borders",
+      "inside": "Inside Borders",
+      "insideH": "Inside Horizontal Border",
+      "insideV": "Inside Vertical Border",
+      "diagonalDown": "Diagonal Down Border",
+      "diagonalUp": "Diagonal Up Border"
     }
   },
   "screenClip": {
@@ -20565,6 +20655,7 @@
     "designIdeas": "Design Suggestions"
   },
   "docRibbon": {
+    "moreRotation": "More Rotation Options…",
     "advancedFind": "Advanced Find…",
     "goTo": "Go To…",
     "select": "Select",
@@ -20610,6 +20701,7 @@
       "continuous": "Continuous",
       "newPage": "Restart Each Page",
       "newSection": "Restart Each Section",
+      "suppress": "Suppress for Current Paragraph",
       "options": "Line Numbering Options…"
     },
     "hyphenation": {
@@ -22751,6 +22843,7 @@
   },
   "engineErrors": {
     "cutNotCopied": "The clipboard did not take the content, so the selection was left in place. Try again.",
+    "pasteIncomplete": "Some objects could not be pasted because their data was not in the clipboard. Copy them again from the original document.",
     "noSelection": "Select something first.",
     "noSlide": "There is no such slide.",
     "noText": "There is no text here.",

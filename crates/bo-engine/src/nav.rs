@@ -187,6 +187,13 @@ pub fn object_origin(layout: &LayoutDocument, pos: Pos) -> Option<(usize, f32, f
     Some((page, caret_x(l, pos.offset), l.baseline))
 }
 
+/// Top and height of the line holding `pos` (`None` for rotated lines).
+pub fn line_band(layout: &LayoutDocument, pos: Pos) -> Option<(f32, f32)> {
+    let lines = body_lines(layout);
+    let (_, _, l) = line_of(&lines, pos)?;
+    l.rotation.is_none().then_some((l.top, l.height))
+}
+
 /// Vertical extent of the paragraph holding `pos` on the page of its caret:
 /// `x` is the left edge of its lines, `y`/`h` span from the top of its first
 /// line to the bottom of its last line on that page (presence bars).
@@ -224,7 +231,7 @@ fn rotated_rect(
 }
 
 /// Most space after a paragraph that its last line's highlight covers (points).
-const MAX_SPACE_AFTER: f32 = 36.0;
+pub(crate) const MAX_SPACE_AFTER: f32 = 36.0;
 
 /// Highlight rectangles of a selection.
 pub fn selection_rects(layout: &LayoutDocument, sel: Selection) -> Vec<SelRect> {

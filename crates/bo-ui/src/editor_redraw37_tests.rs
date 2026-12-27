@@ -37,3 +37,18 @@ fn only_the_turned_page_is_drawn_again() {
     assert!(back.contains(&THUMB_KEY), "{back:?}");
     assert!(!back.iter().any(|k| *k > THUMB_KEY), "{back:?}");
 }
+
+#[test]
+fn what_needs_two_pages_is_grey_with_one() {
+    let ids = [
+        "org.delete",
+        "org.reverse",
+        "org.move",
+        "org.swap",
+        "view.facing",
+    ];
+    let one = window(1);
+    assert!(ids.iter().all(|id| !one.r.enabled(id)));
+    let two = window(2);
+    assert!(ids.iter().all(|id| two.r.enabled(id)));
+}

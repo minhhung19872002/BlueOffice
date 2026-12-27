@@ -343,9 +343,24 @@ fn numbers(v: Option<&str>) -> Vec<f64> {
         .collect()
 }
 
-/// The outline of the geometry for a shape of `w` × `h` EMU; `None` when it has none or one
-/// that cannot be read.
-pub(crate) fn outline(geo: &Element, w: i64, h: i64) -> Option<Vec<OdpPath>> {
+/// The next coordinate of a list, with its sign.
+fn coordinate(t: &[Token], at: &mut usize, values: &mut Values<'_>) -> Option<f64> {
+    let minus = t.get(*at) == Some(&Token::Sign('-'));
+    *at += usize::from(matches!(t.get(*at), Some(Token::Sign('-' | '+' | ','))));
+    let v = match t.get(*at)? {
+        Token::Number(v) => *v,
+        Token::Modifier(i) => values.modifiers.get(*i).copied().unwrap_or(0.0),
+        Token::Equation(n) => values.equation(n, 0)?,
+        _ => return None,
+    };
+    *at += 1;
+    Some(if minus { -v } else { v })
+}
+
+/// The outline of the geometry for a shape of `w` × `h` EMU, and the left, top, right and bottom
+/// of its text (§19.227 `draw:text-areas`, the first one); `None` when it has none or one that
+/// cannot be read.
+pub(crate) fn outline(geo: &Element, w: i64, h: i64) -> Option<(Vec<OdpPath>, Option<[i64; 4]>)> {
     let d = geo.attr(DRAW, "enhanced-path")?;
     let view = <[f64; 4]>::try_from(numbers(geo.attr(SVG, "viewBox")))
         .ok()
@@ -433,17 +448,7 @@ pub(crate) fn outline(geo: &Element, w: i64, h: i64) -> Option<Vec<OdpPath>> {
         {
             let mut v = [0.0; 8];
             for slot in v.iter_mut().take(count) {
-                // A sign belongs to the number after it.
-                let minus = t.get(at) == Some(&Token::Sign('-'));
-                at += usize::from(matches!(t.get(at), Some(Token::Sign('-' | '+' | ','))));
-                let x = match t.get(at)? {
-                    Token::Number(v) => *v,
-                    Token::Modifier(i) => values.modifiers.get(*i).copied().unwrap_or(0.0),
-                    Token::Equation(n) => values.equation(n, 0)?,
-                    _ => return None,
-                };
-                at += 1;
-                *slot = if minus { -x } else { x };
+                *slot = coordinate(&t, &mut at, &mut values)?;
             }
             command(&mut pen, cmd, &v, round);
             round += 1;
@@ -453,8 +458,22 @@ pub(crate) fn outline(geo: &Element, w: i64, h: i64) -> Option<Vec<OdpPath>> {
         }
     }
     pen.end();
+    let text = geo
+        .attr(DRAW, "text-areas")
+        .and_then(tokens)
+        .and_then(|t| {
+            let mut at = 0;
+            let mut v = [0.0; 4];
+            for slot in &mut v {
+                *slot = coordinate(&t, &mut at, &mut values)?;
+            }
+            let (left, top) = (pen.place)(v[0], v[1]);
+            let (right, bottom) = (pen.place)(v[2], v[3]);
+            (left < right && top < bottom).then_some([left, top, right, bottom])
+        })
+        .filter(|v| *v != [0, 0, w, h]);
     let out = pen.out;
-    (!out.is_empty()).then_some(out)
+    (!out.is_empty()).then_some((out, text))
 }
 
 fn command<F: Fn(f64, f64) -> (i64, i64)>(pen: &mut Pen<F>, cmd: char, v: &[f64; 8], round: usize) {
@@ -692,7 +711,24 @@ mod tests {
         let xml = format!(
             r#"<draw:enhanced-geometry xmlns:draw="{DRAW}" xmlns:svg="{SVG}" {attrs}>{eq}</draw:enhanced-geometry>"#
         );
-        outline(&crate::dom::parse(xml.as_bytes(), "t").unwrap(), w, h)
+        outline(&crate::dom::parse(xml.as_bytes(), "t").unwrap(), w, h).map(|o| o.0)
+    }
+
+    #[test]
+    fn the_text_has_its_own_place_in_the_outline() {
+        // As the reference writes a triangle.
+        let of = |areas: &str| {
+            let xml = format!(
+                r#"<draw:enhanced-geometry xmlns:draw="{DRAW}" xmlns:svg="{SVG}" svg:viewBox="0 0 21600 21600" draw:enhanced-path="M 0 21600 L 10800 0 21600 21600 Z N" draw:text-areas="{areas}"><draw:equation draw:name="f0" draw:formula="bottom / 2"/></draw:enhanced-geometry>"#
+            );
+            let geo = crate::dom::parse(xml.as_bytes(), "t").unwrap();
+            outline(&geo, 2000, 1000).unwrap().1
+        };
+        assert_eq!(of("5400 ?f0 16200 21600"), Some([500, 500, 1500, 1000]));
+        // The whole box, nothing, and what cannot be read.
+        assert_eq!(of("0 0 21600 21600"), None);
+        assert_eq!(of("16200 0 5400 21600"), None);
+        assert_eq!(of("1 2"), None);
     }
 
     #[test]

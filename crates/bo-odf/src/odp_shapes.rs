@@ -312,6 +312,9 @@ pub struct OdpShape {
     /// Free outline (§19.145 `draw:enhanced-path` of a `draw:custom-shape`), in EMU from the
     /// shape's top-left corner; over `geometry`.
     pub path: Option<Vec<OdpPath>>,
+    /// Where the text stands in `path` (§19.227 `draw:text-areas`): left, top, right, bottom in
+    /// EMU; `None`: the whole box.
+    pub text_area: Option<[i64; 4]>,
     /// The groups around the shape (§10.3.15 `draw:g`), outermost first, by a number of their
     /// own on the slide. The shapes of a group follow each other.
     pub group: Vec<u32>,
@@ -2019,9 +2022,12 @@ impl Ctx<'_> {
                 s.geometry = preset_of(kind.unwrap_or("rectangle")).into();
                 // A free outline: no shape type of its own, or one this reader has no preset for.
                 if kind.is_none_or(|k| k == "non-primitive" || s.geometry == "rect") {
-                    s.path = geo
-                        .and_then(|g| crate::odp_geom::outline(g, cx, cy))
-                        .filter(|p| !crate::odp_geom::is_box(p, cx, cy));
+                    let own = geo.and_then(|g| crate::odp_geom::outline(g, cx, cy));
+                    if let Some((path, text)) = own {
+                        if !crate::odp_geom::is_box(&path, cx, cy) {
+                            (s.path, s.text_area) = (Some(path), text);
+                        }
+                    }
                 }
             }
             "polygon" | "polyline" | "path" => {

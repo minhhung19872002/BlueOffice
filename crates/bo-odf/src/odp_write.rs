@@ -910,9 +910,13 @@ fn write_drawing(
     if let Some(paths) = s.path.as_ref().filter(|p| !p.is_empty() && !named) {
         // §19.145 draw:enhanced-path in a view box of the shape's own size in EMU
         // (§19.570 svg:viewBox), no shape type (`non-primitive`).
+        // §19.227 draw:text-areas: where the text stands in it.
+        let text = s.text_area.map_or_else(String::new, |[l, t, r, b]| {
+            format!(r#" draw:text-areas="{l} {t} {r} {b}""#)
+        });
         let _ = write!(
             out,
-            r#"<draw:enhanced-geometry svg:viewBox="0 0 {} {}"{mirror} draw:enhanced-path="{}"/></draw:custom-shape>"#,
+            r#"<draw:enhanced-geometry svg:viewBox="0 0 {} {}"{mirror}{text} draw:enhanced-path="{}"/></draw:custom-shape>"#,
             s.cx.max(1),
             s.cy.max(1),
             enhanced_path(paths)
@@ -1656,6 +1660,19 @@ mod tests {
         // §19.145 `U`: a whole ellipse in four curves from its right end.
         let p = read("U 50 50 50 50 0 360 N").unwrap();
         assert_eq!(p[0].segs.len(), 5, "{p:?}");
+    }
+
+    #[test]
+    fn the_place_of_the_text_round_trips() {
+        let body = r#"<draw:page draw:name="p"><draw:custom-shape svg:x="0cm" svg:y="0cm" svg:width="2cm" svg:height="2cm"><draw:enhanced-geometry svg:viewBox="0 0 100 100" draw:text-areas="25 50 75 100" draw:enhanced-path="M 0 100 L 50 0 100 100 Z N"/></draw:custom-shape></draw:page>"#;
+        let deck = read_odp_deck(&crate::odp_shapes::tests::odp_package(body, &[])).unwrap();
+        let back = read_odp_deck(&write_odp_deck(&deck).unwrap()).unwrap();
+        for d in [&deck, &back] {
+            let area = d.slides[0].shapes[0].text_area.unwrap();
+            for (v, want) in area.iter().zip([180_000, 360_000, 540_000, 720_000]) {
+                assert!((v - want).abs() < 200, "{area:?}");
+            }
+        }
     }
 
     #[test]

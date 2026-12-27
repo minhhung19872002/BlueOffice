@@ -546,6 +546,9 @@ pub struct ShapeSpec {
     pub table: Option<TableSpec>,
     /// Custom outline (§20.1.9.8 `custGeom`) in EMU inside the shape's box, over `geometry`.
     pub path: Option<Vec<PathSpec>>,
+    /// Where the text stands in `path`: left, top, right, bottom in EMU (§20.1.9.22 `rect`);
+    /// `None`: the whole box.
+    pub text_area: Option<[i64; 4]>,
     /// Outer shadow (§20.1.8.49 `outerShdw` in `effectLst`).
     pub shadow: Option<ShadowSpec>,
     /// A clip the picture plays (its poster frame is `picture`).
@@ -1054,8 +1057,13 @@ fn xfrm(s: &ShapeSpec) -> String {
 fn geometry(s: &ShapeSpec) -> String {
     if let Some(paths) = s.path.as_ref().filter(|p| !p.is_empty()) {
         // §20.1.9.8 custGeom: avLst, gdLst, ahLst, cxnLst, rect, pathLst in schema order.
-        let mut out = String::from(
-            r#"<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l="l" t="t" r="r" b="b"/><a:pathLst>"#,
+        // The path is as large as the box: a coordinate of the rect is one of the shape.
+        let [l, t, r, b] = s.text_area.map_or_else(
+            || ["l", "t", "r", "b"].map(str::to_owned),
+            |v| v.map(|v| v.to_string()),
+        );
+        let mut out = format!(
+            r#"<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l="{l}" t="{t}" r="{r}" b="{b}"/><a:pathLst>"#,
         );
         for p in paths {
             let _ = write!(

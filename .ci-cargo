@@ -1,3 +1,3 @@
-linux: test -p bo-binary -p bo-odf -p bo-pptx -p bo-engine --lib --test slide_equation --test slides --test shape_effects --test legacy_decks --test odp_lists --no-fail-fast
-windows: clippy -p bo-binary -p bo-odf -p bo-pptx -p bo-layout -p bo-engine -p bo-cli --all-targets --keep-going -- -D warnings
-windows: build -p bo-cli
+linux: test -p bo-binary -p bo-odf -p bo-pptx -p bo-engine --lib --test web_formats --test legacy_decks --test odp_lists --no-fail-fast
+windows: clippy -p bo-binary -p bo-odf -p bo-pptx -p bo-engine -p bo-cli --all-targets --keep-going -- -D warnings
+web: e2e slide-equation.spec.ts

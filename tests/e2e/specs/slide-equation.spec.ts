@@ -72,6 +72,12 @@ test('an equation is inserted, changed in its box and kept in the file', async (
 
 test('an equation is typed on the slide', async ({ page }) => {
   await newDeck(page);
+  // An empty slide shows the equation alone.
+  await page.getByTestId('slide-overlay').click({ position: { x: 10, y: 10 } });
+  await page.keyboard.press('Control+a');
+  await expect(page.getByTestId('selection-box')).toHaveCount(2);
+  await page.keyboard.press('Delete');
+  await expect(page.getByTestId('selection-box')).toHaveCount(0);
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
   await page.getByTestId('insert.equation-menu').first().click();
   await page.getByTestId('equation-new').click();

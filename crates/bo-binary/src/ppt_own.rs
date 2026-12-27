@@ -4,12 +4,11 @@
 //! reference application takes them from there.
 
 use crate::ppt_draw::PptRichText;
-use bo_opc::xml::escape;
 use bo_opc::{Limits, Package};
 
 /// Gives the paragraphs of `text` the indents of the element in the `metroBlob`. Nothing is
-/// taken when its text is not that of the records: a program that does not know it changed the
-/// shape.
+/// taken when its paragraphs are not as long as those of the records: a program that does not
+/// know it changed the text. (The letters cannot be compared: they are written as `_`.)
 pub(crate) fn indents(blob: &[u8], text: &mut PptRichText) {
     let Some(xml) = element(blob) else {
         return;
@@ -17,8 +16,8 @@ pub(crate) fn indents(blob: &[u8], text: &mut PptRichText) {
     let own: Vec<&str> = paragraphs(&xml);
     let same = own.len() == text.paragraphs.len()
         && own.iter().zip(&text.paragraphs).all(|(x, p)| {
-            let told: String = p.runs.iter().map(|r| r.text.as_str()).collect();
-            plain(&shown(x)) == plain(&escape(&told))
+            let told: usize = p.runs.iter().map(|r| r.text.encode_utf16().count()).sum();
+            length(x) == told
         });
     if !same {
         return;
@@ -66,22 +65,31 @@ fn paragraphs(xml: &str) -> Vec<&str> {
         .collect()
 }
 
-/// The text of a paragraph, still escaped.
-fn shown(xml: &str) -> String {
-    let mut out = String::new();
+/// Characters (UTF-16) of a paragraph.
+fn length(xml: &str) -> usize {
+    // §21.1.2.2.1 br: one character.
+    let mut n = xml.matches("<a:br").count();
     for piece in xml.split("<a:t").skip(1) {
         // `<a:t>` or `<a:t xml:space=…>`, not `<a:tab…>`.
         if let Some((tag, rest)) = piece.split_once('>') {
             if tag.is_empty() || tag.starts_with(' ') {
-                out.push_str(rest.split('<').next().unwrap_or_default());
+                let mut entity = false;
+                for c in rest.split('<').next().unwrap_or_default().chars() {
+                    // `&amp;` stands for one.
+                    match (entity, c) {
+                        (false, '&') => entity = true,
+                        (true, ';') => {
+                            entity = false;
+                            n += 1;
+                        }
+                        (true, _) => {}
+                        (false, c) => n += c.len_utf16(),
+                    }
+                }
             }
         }
     }
-    out
-}
-
-fn plain(t: &str) -> String {
-    t.chars().filter(|c| !c.is_whitespace()).collect()
+    n
 }
 
 #[cfg(test)]
@@ -122,7 +130,7 @@ mod tests {
         }
     }
 
-    const XML: &str = r#"<a:p xmlns:a="a"><a:pPr marL="342900" lvl="0" indent="-342900"><a:buAutoNum type="arabicPeriod"/></a:pPr><a:r><a:t>one &amp; </a:t></a:r><a:r><a:t>two</a:t></a:r></a:p><a:p><a:r><a:t>three</a:t></a:r></a:p>"#;
+    const XML: &str = r#"<a:p xmlns:a="a"><a:pPr marL="342900" lvl="0" indent="-342900"><a:buAutoNum type="arabicPeriod"/></a:pPr><a:r><a:t>___ &amp; </a:t></a:r><a:r><a:t>___</a:t></a:r></a:p><a:p><a:r><a:t>__ __</a:t></a:r></a:p>"#;
 
     #[test]
     fn the_indents_of_the_shape_itself_are_taken() {

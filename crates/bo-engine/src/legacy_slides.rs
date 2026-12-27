@@ -131,6 +131,7 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
                 }),
                 table: s.table.as_ref().map(|t| table_spec(t, &link_to)),
                 path: s.path.as_deref().map(path_specs),
+                text_area: s.text_area,
                 shadow: s.shadow.as_ref().map(shadow_spec),
                 media: s.media.as_ref().map(|m| bo_pptx::build::MediaSpec {
                     data: m.data.clone(),

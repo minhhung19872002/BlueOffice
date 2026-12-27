@@ -466,6 +466,7 @@ impl Engine {
                 | Command::ApplyThemeEffects { .. }
                 | Command::ApplyThemeParts { .. }
                 | Command::ApplyStyleSet { .. }
+                | Command::SetDefaultSpacing { .. }
                 | Command::ApplyDocumentStyleSet { .. }
         );
         if !edit && !matches!(cmd, Command::Design | Command::SaveThemeFile) {
@@ -589,6 +590,11 @@ impl Engine {
                     }
                 }
                 Command::ApplyStyleSet { id } => s.apply_style_set(id),
+                Command::SetDefaultSpacing {
+                    before,
+                    after,
+                    line,
+                } => s.set_default_spacing(*before, *after, *line),
                 Command::ApplyDocumentStyleSet { id } => s.apply_document_style_set(id),
                 _ => Ok(()),
             };

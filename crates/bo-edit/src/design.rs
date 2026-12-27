@@ -209,6 +209,176 @@ pub const THEMES: &[ThemeDef] = &[
         major: "Calibri",
         minor: "Calibri",
     },
+    ThemeDef {
+        id: "harbor",
+        name: "BlueOffice Harbor",
+        colors: [
+            "000000", "FFFFFF", "1D3557", "EDF2F7", "2F5D8C", "E07A3F", "4BA3A6", "C44E52",
+            "8A9A5B", "6F6A9E", "2F5D8C", "6F6A9E",
+        ],
+        major: "Georgia",
+        minor: "Verdana",
+    },
+    ThemeDef {
+        id: "lotus",
+        name: "BlueOffice Lotus",
+        colors: [
+            "000000", "FFFFFF", "5A2A4A", "FBEFF5", "C2568C", "6A8F4E", "E3A857", "7C5AA6",
+            "3F8E9B", "B5493E", "A03C72", "7C5AA6",
+        ],
+        major: "Constantia",
+        minor: "Corbel",
+    },
+    ThemeDef {
+        id: "rice",
+        name: "BlueOffice Rice Field",
+        colors: [
+            "000000", "FFFFFF", "4A4420", "F8F5E1", "7C7A1E", "B5A83A", "D98B2B", "8C6239",
+            "4F8A7B", "B4533C", "4F7A6D", "8C6239",
+        ],
+        major: "Palatino Linotype",
+        minor: "Segoe UI",
+    },
+    ThemeDef {
+        id: "ember",
+        name: "BlueOffice Ember",
+        colors: [
+            "000000", "FFFFFF", "3B2320", "F9EDE8", "B8402A", "E58A3C", "7A4B3A", "D9B44A",
+            "5E7C8B", "8C3F63", "9A3422", "8C3F63",
+        ],
+        major: "Trebuchet MS",
+        minor: "Trebuchet MS",
+    },
+    ThemeDef {
+        id: "lagoon",
+        name: "BlueOffice Lagoon",
+        colors: [
+            "000000", "FFFFFF", "0F3D3E", "E3F4F3", "117A7A", "3CB0A0", "F1B24A", "E2725B",
+            "4F6FB0", "8FA63A", "117A7A", "4F6FB0",
+        ],
+        major: "Segoe UI",
+        minor: "Segoe UI",
+    },
+    ThemeDef {
+        id: "plum",
+        name: "BlueOffice Plum",
+        colors: [
+            "000000", "FFFFFF", "35203F", "F3ECF6", "6B3F83", "B0568F", "D98C5F", "5B7DB1",
+            "7F9A52", "C9A63C", "6B3F83", "B0568F",
+        ],
+        major: "Candara",
+        minor: "Candara",
+    },
+    ThemeDef {
+        id: "granite",
+        name: "BlueOffice Granite",
+        colors: [
+            "000000", "FFFFFF", "2B2B2B", "F0F0EE", "5C6166", "8E9499", "B08D57", "4F7A8A",
+            "7D8F69", "9C5B54", "4F7A8A", "9C5B54",
+        ],
+        major: "Franklin Gothic Medium",
+        minor: "Arial",
+    },
+    ThemeDef {
+        id: "coral",
+        name: "BlueOffice Coral",
+        colors: [
+            "000000", "FFFFFF", "3E3A4F", "FFF1ED", "C94F3B", "F7A072", "3E9C9C", "8D6CAB",
+            "F2C14E", "5C83B5", "C94F3B", "8D6CAB",
+        ],
+        major: "Verdana",
+        minor: "Verdana",
+    },
+    ThemeDef {
+        id: "indigo",
+        name: "BlueOffice Indigo",
+        colors: [
+            "000000", "FFFFFF", "1F2453", "ECEDF8", "3A459E", "6F7BD0", "2C9AB7", "D2527F",
+            "E59F3B", "6A9A56", "3A459E", "D2527F",
+        ],
+        major: "Tahoma",
+        minor: "Tahoma",
+    },
+    ThemeDef {
+        id: "terra",
+        name: "BlueOffice Terracotta",
+        colors: [
+            "000000", "FFFFFF", "4C2E1F", "F7EDE4", "B65F3A", "D9A066", "6F7F4A", "8B4A4A",
+            "4E7F86", "A98A3A", "A04F2D", "8B4A4A",
+        ],
+        major: "Georgia",
+        minor: "Georgia",
+    },
+    ThemeDef {
+        id: "mint",
+        name: "BlueOffice Mint",
+        colors: [
+            "000000", "FFFFFF", "1E4037", "EAF7F1", "23805F", "7CC6A4", "4B87B9", "F0A860",
+            "B565A7", "A3B13C", "23805F", "B565A7",
+        ],
+        major: "Corbel",
+        minor: "Corbel",
+    },
+    ThemeDef {
+        id: "dawn",
+        name: "BlueOffice Dawn",
+        colors: [
+            "000000", "FFFFFF", "40304F", "FDF3EA", "B9553F", "F3B562", "9A6FB0", "5AA0B8",
+            "88A85B", "C65B7C", "B9553F", "9A6FB0",
+        ],
+        major: "Constantia",
+        minor: "Calibri",
+    },
+    ThemeDef {
+        id: "steel",
+        name: "BlueOffice Steel",
+        colors: [
+            "000000", "FFFFFF", "22313F", "E8EDF1", "34688A", "6C93AD", "D08A3A", "7F8C5A",
+            "A34A4A", "59598C", "34688A", "59598C",
+        ],
+        major: "Bahnschrift",
+        minor: "Segoe UI",
+    },
+    ThemeDef {
+        id: "forest",
+        name: "BlueOffice Forest",
+        colors: [
+            "000000", "FFFFFF", "1F3324", "EDF2EA", "2F6B3F", "6C9A4A", "B58A3A", "3C7F8C",
+            "9A5A3C", "7A6A9A", "2F6B3F", "7A6A9A",
+        ],
+        major: "Cambria",
+        minor: "Cambria",
+    },
+    ThemeDef {
+        id: "berry",
+        name: "BlueOffice Berry",
+        colors: [
+            "000000", "FFFFFF", "45172B", "FAECF1", "A3254F", "D65A7A", "6C4C93", "E0994A",
+            "4C8F83", "8A8F3E", "A3254F", "6C4C93",
+        ],
+        major: "Palatino Linotype",
+        minor: "Palatino Linotype",
+    },
+    ThemeDef {
+        id: "sand",
+        name: "BlueOffice Sand",
+        colors: [
+            "000000", "FFFFFF", "4B3F2F", "FAF5EA", "8A6A30", "C9AE74", "D9774E", "5F8A8B",
+            "A2646C", "7F9150", "8A6A30", "A2646C",
+        ],
+        major: "Candara",
+        minor: "Constantia",
+    },
+    ThemeDef {
+        id: "night",
+        name: "BlueOffice Night Sky",
+        colors: [
+            "000000", "FFFFFF", "10182B", "E6EAF3", "26437D", "4C7FC4", "8F6BC1", "E3B04B",
+            "3EA69B", "D45D5D", "26437D", "8F6BC1",
+        ],
+        major: "Segoe UI",
+        minor: "Calibri",
+    },
 ];
 
 /// A paragraph-spacing style set: Normal's space after and line spacing, and the
@@ -234,10 +404,22 @@ pub const STYLE_SETS: &[StyleSetDef] = &[
         heading_before: 240,
     },
     StyleSetDef {
+        id: "snug",
+        after: 60,
+        line: 252,
+        heading_before: 300,
+    },
+    StyleSetDef {
         id: "balanced",
         after: 120,
         line: 276,
         heading_before: 360,
+    },
+    StyleSetDef {
+        id: "roomy",
+        after: 180,
+        line: 312,
+        heading_before: 420,
     },
     StyleSetDef {
         id: "airy",
@@ -406,6 +588,21 @@ fn themed_styles(sheet: &StyleSheet, t: &ThemeDef) -> StyleSheet {
 
 /// `sheet` with the spacing of style set `set` (Normal created when missing).
 fn spaced_styles(sheet: &StyleSheet, set: &StyleSetDef) -> StyleSheet {
+    let mut out = with_spacing(sheet, None, Some(set.after), Some(set.line));
+    if let Some(h) = out.styles.iter_mut().find(|s| s.id == "Heading1") {
+        h.ppr.space_before = Some(Twips(set.heading_before));
+    }
+    out
+}
+
+/// The default paragraph style with this spacing (§17.3.1.33; `None`: what the document
+/// defaults say); one is made when there is none.
+fn with_spacing(
+    sheet: &StyleSheet,
+    before: Option<i32>,
+    after: Option<i32>,
+    line: Option<u32>,
+) -> StyleSheet {
     let mut out = sheet.clone();
     let found = out
         .styles
@@ -418,11 +615,9 @@ fn spaced_styles(sheet: &StyleSheet, set: &StyleSetDef) -> StyleSheet {
         0
     });
     let p = &mut out.styles[normal].ppr;
-    p.space_after = Some(Twips(set.after));
-    p.line_spacing = Some(LineSpacing::Auto(set.line));
-    if let Some(h) = out.styles.iter_mut().find(|s| s.id == "Heading1") {
-        h.ppr.space_before = Some(Twips(set.heading_before));
-    }
+    p.space_before = before.map(Twips);
+    p.space_after = after.map(Twips);
+    p.line_spacing = line.map(LineSpacing::Auto);
     out
 }
 
@@ -777,9 +972,30 @@ impl Session {
             .find(|s| s.id == id)
             .ok_or(EditError::BadPath)?;
         let styles = spaced_styles(&self.doc.styles, set);
+        self.restyle(styles, Some(set.id))
+    }
+
+    /// Paragraph Spacing › Custom: the spacing of the default paragraph style, before and after
+    /// in twips and the line in 240ths (§17.3.1.33); `None` everywhere takes it off again, so
+    /// that the document defaults hold.
+    pub fn set_default_spacing(
+        &mut self,
+        before: Option<i32>,
+        after: Option<i32>,
+        line: Option<u32>,
+    ) -> Result<()> {
+        // The widest spacing and the lines word processors take: 1584 pt and 132 lines.
+        let points = |v: Option<i32>| v.map(|v| v.clamp(0, 31_680));
+        let line = line.map(|v| v.clamp(1, 31_680));
+        let styles = with_spacing(&self.doc.styles, points(before), points(after), line);
+        self.restyle(styles, None)
+    }
+
+    /// Put `styles` and the name of their spacing set in, one undo step.
+    fn restyle(&mut self, styles: StyleSheet, set: Option<&str>) -> Result<()> {
         let old = (self.doc.design.clone(), self.doc.theme_fonts.clone());
         let mut new = old.clone();
-        new.0.style_set = Some(set.id.to_owned());
+        new.0.style_set = set.map(str::to_owned);
         self.edit(|tx, sel| {
             if styles != tx.doc.styles {
                 tx.push(Op::Styles {
@@ -1274,6 +1490,27 @@ mod tests {
             Some(Twips(480))
         );
         assert!(s.apply_theme("nope").is_err());
+        // Custom spacing, and none of its own again.
+        s.set_default_spacing(Some(60), Some(140), Some(300))
+            .unwrap();
+        let p = &s.doc().style("Normal").unwrap().ppr;
+        assert_eq!(
+            (p.space_before, p.space_after, p.line_spacing.clone()),
+            (
+                Some(Twips(60)),
+                Some(Twips(140)),
+                Some(LineSpacing::Auto(300))
+            )
+        );
+        assert_eq!(s.doc().design.style_set, None);
+        s.set_default_spacing(None, None, None).unwrap();
+        let p = &s.doc().style("Normal").unwrap().ppr;
+        assert_eq!((p.space_after, p.line_spacing.clone()), (None, None));
+        assert!(s.undo());
+        assert_eq!(
+            s.doc().style("Normal").unwrap().ppr.space_after,
+            Some(Twips(140))
+        );
     }
 
     #[test]
@@ -1299,6 +1536,12 @@ mod tests {
 
     #[test]
     fn every_theme_part_parses() {
+        // Each theme has its own name and its own palette.
+        for (i, a) in THEMES.iter().enumerate() {
+            for b in &THEMES[..i] {
+                assert!(a.id != b.id && a.name != b.name && a.colors != b.colors);
+            }
+        }
         for t in THEMES {
             let xml = theme_xml(t);
             let th =

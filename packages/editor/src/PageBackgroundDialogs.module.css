@@ -257,3 +257,64 @@
     display: none;
   }
 }
+
+/* A line of text under or over the tiles of a gallery menu. */
+.menuLine {
+  grid-column: 1 / -1;
+  display: block;
+  width: 100%;
+  min-height: 28px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+
+.menuLine:hover,
+.menuLine:focus-visible {
+  background: var(--bo-hover);
+}
+
+.galleryHeading {
+  padding: 6px 8px 4px;
+  color: var(--bo-text-muted);
+  font-weight: 600;
+}
+
+.fontPair {
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+}
+
+.fontPair > :first-child {
+  font-size: 15px;
+}
+
+/* An own set with the button that deletes it. */
+.ownSet {
+  position: relative;
+  display: grid;
+}
+
+.ownDelete {
+  position: absolute;
+  inset-block-start: 2px;
+  inset-inline-end: 2px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+}
+
+.ownDelete:hover,
+.ownDelete:focus-visible {
+  background: var(--bo-hover);
+}

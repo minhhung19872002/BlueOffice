@@ -385,6 +385,7 @@ import {
   SAVE_COMMANDS,
   SaveBlockDialog,
 } from './BuildingBlocks';
+import { CustomColorsDialog, CustomFontsDialog, CustomSpacingDialog } from './CustomDesignDialogs';
 import { ShiftCellsDialog } from './ShiftCellsDialog';
 import { fromBase64, toBase64 } from './clipboard/docPaste';
 import {
@@ -3414,6 +3415,13 @@ function EditorInner({
       isEnabled: hasDoc,
       run: () => store.setState({ dialog: 'pageBorders' }),
     });
+    for (const [id, dialog] of [
+      ['design.customColors', 'customColors'],
+      ['design.customFonts', 'customFonts'],
+      ['design.customSpacing', 'customSpacing'],
+    ] as const) {
+      r.register({ id, isEnabled: hasDoc, run: () => store.setState({ dialog }) });
+    }
     r.register({
       id: 'design.customWatermark',
       isEnabled: hasDoc,
@@ -9020,6 +9028,19 @@ function EditorInner({
                 shading={state.edit?.format?.shading ?? null}
                 onClose={closeDialog}
               />
+            )}
+            {state.dialog === 'customColors' && (
+              <CustomColorsDialog run={runDesign} onClose={closeDialog} />
+            )}
+            {state.dialog === 'customFonts' && (
+              <CustomFontsDialog
+                run={runDesign}
+                fonts={state.fonts.map((f) => f.name)}
+                onClose={closeDialog}
+              />
+            )}
+            {state.dialog === 'customSpacing' && (
+              <CustomSpacingDialog run={runCommand} onClose={closeDialog} />
             )}
             {state.dialog === 'signatureLine' && (
               <InsertSignatureLineDialog

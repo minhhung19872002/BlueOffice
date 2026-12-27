@@ -244,7 +244,12 @@ export function designTab(c: DocRibbonContext): RibbonTab {
   const part = (kind: 'colors' | 'fonts' | 'effects', icon: string, extra = {}) =>
     drop(`design.${kind}`, `commands.design.${kind}`, icon, [], {
       menuContent: (close) => (
-        <ThemePartPanel part={kind} run={kind === 'effects' ? c.run : c.runDesign} close={close} />
+        <ThemePartPanel
+          part={kind}
+          run={kind === 'effects' ? c.run : c.runDesign}
+          close={close}
+          onCustom={() => exec(kind === 'colors' ? 'design.customColors' : 'design.customFonts')}
+        />
       ),
       ...extra,
     });
@@ -303,7 +308,13 @@ export function designTab(c: DocRibbonContext): RibbonTab {
           part('fonts', 'slide.themeFonts'),
           drop('design.styleSets', 'docRibbon.paragraphSpacing', 'format.spacing', [], {
             ...small,
-            menuContent: (close) => <StyleSetPanel run={c.run} close={close} />,
+            menuContent: (close) => (
+              <StyleSetPanel
+                run={c.run}
+                close={close}
+                onCustom={() => exec('design.customSpacing')}
+              />
+            ),
           }),
           part('effects', 'doc.effects', small),
           named('design.setDefault', 'docRibbon.setDefault', 'doc.setDefault'),

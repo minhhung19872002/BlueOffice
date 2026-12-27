@@ -1353,8 +1353,21 @@ pub enum Command {
     },
     /// Apply a paragraph-spacing style set.
     ApplyStyleSet {
-        /// Style set id (`compact`, `balanced`, `airy`, `double`).
+        /// Id of one of `bo_edit::design::STYLE_SETS`.
         id: String,
+    },
+    /// Paragraph Spacing › Custom: the spacing of the default paragraph style (§17.3.1.33);
+    /// nothing given: what the document defaults say.
+    SetDefaultSpacing {
+        /// Before a paragraph, twips.
+        #[serde(default)]
+        before: Option<i32>,
+        /// After a paragraph, twips.
+        #[serde(default)]
+        after: Option<i32>,
+        /// Lines in 240ths.
+        #[serde(default)]
+        line: Option<u32>,
     },
     /// View layout: print pages, web (text reflows to `width` points) or draft.
     SetViewLayout {
@@ -2602,6 +2615,7 @@ impl crate::Engine {
                     | Command::ApplyThemeParts { .. }
                     | Command::SaveThemeFile
                     | Command::ApplyStyleSet { .. }
+                    | Command::SetDefaultSpacing { .. }
                     | Command::ApplyDocumentStyleSet { .. }
                     | Command::InsertSignatureLine { .. }
                     | Command::SignatureLines

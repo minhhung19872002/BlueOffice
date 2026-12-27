@@ -14,9 +14,10 @@ import type {
   WatermarkSpec,
 } from '@blueoffice/platform';
 import { Dialog, Popover } from '@blueoffice/ui';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, X } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { cssColor } from './DocColorPalette';
+import { deleteThemeSet, loadThemeSets } from './themeSets';
 import styles from './Editor.module.css';
 import own from './PageBackgroundDialogs.module.css';
 
@@ -48,7 +49,9 @@ export const WATERMARK_PRESETS = ['draft', 'confidential', 'copy', 'sample', 'ur
 /** Spacing of the style sets (mirrors `bo_edit::design::STYLE_SETS`): pt after, line. */
 export const STYLE_SET_SPACING: Record<string, [number, number]> = {
   compact: [0, 1],
+  snug: [3, 1.05],
   balanced: [6, 1.15],
+  roomy: [9, 1.3],
   airy: [10, 1.5],
   double: [12, 2],
 };
@@ -579,11 +582,43 @@ export function DocumentStyleSetGallery({
   );
 }
 
+/** A line of text across a gallery menu. */
+function MenuLine({ id, label, onPick }: { id: string; label: string; onPick: () => void }) {
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      data-menu-line={id}
+      className={own.menuLine}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={onPick}
+    >
+      {label}
+    </button>
+  );
+}
+
 /** Content of Design › Paragraph Spacing ▾ (paragraph spacing presets). */
-export function StyleSetPanel({ run, close }: { run: Run; close: () => void }) {
+export function StyleSetPanel({
+  run,
+  close,
+  onCustom,
+}: {
+  run: Run;
+  close: () => void;
+  onCustom: () => void;
+}) {
   const { t } = useTranslation();
   return (
     <div className={own.styleSetGallery} role="menu">
+      <MenuLine
+        id="default"
+        label={t('design.styleSets.default')}
+        onPick={() => {
+          close();
+          void run({ cmd: 'setDefaultSpacing' });
+        }}
+      />
       {Object.entries(STYLE_SET_SPACING).map(([id, [after, line]]) => (
         <button
           key={id}
@@ -611,6 +646,14 @@ export function StyleSetPanel({ run, close }: { run: Run; close: () => void }) {
           <span className={own.styleSetName}>{t(`design.styleSets.${id}`)}</span>
         </button>
       ))}
+      <MenuLine
+        id="custom"
+        label={t('design.custom.spacing')}
+        onPick={() => {
+          close();
+          onCustom();
+        }}
+      />
     </div>
   );
 }
@@ -937,10 +980,13 @@ export function ThemePartPanel({
   part,
   run,
   close,
+  onCustom,
 }: {
   part: 'colors' | 'fonts' | 'effects';
   run: Run;
   close: () => void;
+  /** Customize Colors… / Customize Fonts…. */
+  onCustom: () => void;
 }) {
   const { t } = useTranslation();
   const label = t(`commands.design.${part}`);
@@ -964,7 +1010,7 @@ export function ThemePartPanel({
       ))}
     </div>
   ) : (
-    <ThemePartList part={part} run={run} close={close} label={label} />
+    <ThemePartList part={part} run={run} close={close} label={label} onCustom={onCustom} />
   );
 }
 
@@ -973,14 +1019,17 @@ function ThemePartList({
   run,
   close,
   label,
+  onCustom,
 }: {
   part: 'colors' | 'fonts';
   run: Run;
   close: () => void;
   label: string;
+  onCustom: () => void;
 }) {
   const { t } = useTranslation();
   const design = useDesign(run);
+  const [mine, setMine] = useState(loadThemeSets);
   if (!design) return <div className={styles.hint}>…</div>;
   // One entry per distinct palette / font pair, named after the first theme that has it.
   const seen = new Set<string>();
@@ -990,39 +1039,89 @@ function ThemePartList({
     seen.add(key);
     return true;
   });
+  const entry = (id: string, name: string, cmd: EditCommand, look: ReactNode) => (
+    <button
+      key={id}
+      type="button"
+      role="menuitem"
+      data-theme-part={id}
+      className={own.galleryItem}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={() => {
+        close();
+        void run(cmd);
+      }}
+    >
+      <span className={own.galleryName}>{name}</span>
+      {look}
+    </button>
+  );
+  const colors = (id: string, name: string, set: string[], scheme: string) =>
+    entry(
+      id,
+      name,
+      { cmd: 'applyThemeParts', colors: set, name: scheme },
+      <span className={own.swatches}>
+        {set.slice(4, 10).map((c, i) => (
+          <span key={i} className={own.swatch} style={{ background: `#${c}` }} />
+        ))}
+      </span>,
+    );
+  const fonts = (id: string, name: string, major: string, minor: string, scheme: string) =>
+    entry(
+      id,
+      name,
+      { cmd: 'applyThemeParts', major, minor, name: scheme },
+      <span className={own.fontPair}>
+        <span style={{ fontFamily: `"${major}"` }}>{major}</span>
+        <span style={{ fontFamily: `"${minor}"` }}>{minor}</span>
+      </span>,
+    );
+  const ownSets = part === 'colors' ? mine.colors : mine.fonts;
   return (
-    <div className={own.gallery} role="menu" aria-label={label}>
-      {themes.map((th) => (
-        <button
-          key={th.id}
-          type="button"
-          role="menuitem"
-          data-theme-part={th.id}
-          className={own.galleryItem}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => {
-            close();
-            void run(
-              part === 'colors'
-                ? { cmd: 'applyThemeParts', colors: th.colors, name: th.id }
-                : { cmd: 'applyThemeParts', major: th.major, minor: th.minor, name: th.id },
-            );
-          }}
-        >
-          <span className={own.galleryName}>{t(`design.themes.${th.id}`)}</span>
-          {part === 'colors' ? (
-            <span className={own.swatches}>
-              {th.colors.slice(4, 10).map((c) => (
-                <span key={c} className={own.swatch} style={{ background: `#${c}` }} />
-              ))}
-            </span>
-          ) : (
-            <span className={styles.hint}>
-              {t('design.themeFonts', { major: th.major, minor: th.minor })}
-            </span>
-          )}
-        </button>
-      ))}
+    <div role="menu" aria-label={label}>
+      {ownSets.length > 0 && (
+        <>
+          <div className={own.galleryHeading}>{t('design.custom.own')}</div>
+          <div className={own.gallery} role="presentation">
+            {ownSets.map((s) => (
+              <span key={s.name} className={own.ownSet} role="presentation">
+                {'colors' in s
+                  ? colors(`own:${s.name}`, s.name, s.colors, s.name)
+                  : fonts(`own:${s.name}`, s.name, s.major, s.minor, s.name)}
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={own.ownDelete}
+                  title={t('design.custom.delete', { name: s.name })}
+                  aria-label={t('design.custom.delete', { name: s.name })}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => setMine(deleteThemeSet(part, s.name))}
+                >
+                  <X size={14} />
+                </button>
+              </span>
+            ))}
+          </div>
+          <div className={own.galleryHeading}>{t('design.custom.builtIn')}</div>
+        </>
+      )}
+      <div className={own.gallery} role="presentation">
+        {themes.map((th) => {
+          const name = t(`design.themes.${th.id}`);
+          return part === 'colors'
+            ? colors(th.id, name, th.colors, th.id)
+            : fonts(th.id, name, th.major, th.minor, th.id);
+        })}
+      </div>
+      <MenuLine
+        id="custom"
+        label={t(`design.custom.${part}`)}
+        onPick={() => {
+          close();
+          onCustom();
+        }}
+      />
     </div>
   );
 }

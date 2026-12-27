@@ -1591,6 +1591,8 @@ export type EditCommand =
   /** Design › Effects: BlueOffice's theme effect sets (`flat`, `soft`, `lifted`, `glow`, `inset`, `gloss`, `outline`, `deep`). */
   | { cmd: 'applyThemeEffects'; id: string }
   /** Design › Customize Colors / Fonts: twelve clrScheme colours (RRGGBB) and / or major / minor Latin fonts, named. */
+  /** Spacing of the default paragraph style (twips, lines in 240ths); none: the defaults. */
+  | { cmd: 'setDefaultSpacing'; before?: number; after?: number; line?: number }
   | { cmd: 'applyThemeParts'; colors?: string[]; major?: string; minor?: string; name?: string }
   /** File › Info document properties (CORE-UI-002) → `docProperties`. */
   | import('./docProperties').DocPropertiesCommand

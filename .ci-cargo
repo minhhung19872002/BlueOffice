@@ -1,0 +1,2 @@
+web: --filter=!@blueoffice/e2e -r --no-bail test
+web: lint

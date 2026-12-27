@@ -61,7 +61,10 @@ pub use markup::{
     text_edges, Balloon, ChangeBar, Mark, MarkFilter, MarkKind, MarkupStyle, PageMarkup,
     BALLOON_GAP, MAX_HIDDEN_REVIEWERS,
 };
-pub use math::{layout_equation, EquationGeometry, EquationGlyphs, EquationRun, MathSlotBox};
+pub use math::{
+    layout_equation, layout_equation_slots, EquationGeometry, EquationGlyphs, EquationRun,
+    MathSlotBox,
+};
 pub use page::{
     border_items, border_items_around, border_lines, border_lines_around, border_width, ArtMotif,
     Surround,

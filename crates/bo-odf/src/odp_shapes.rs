@@ -2317,10 +2317,10 @@ pub fn read_odp_deck(bytes: &[u8]) -> Result<OdpDeck> {
             ..OdpSlide::default()
         };
         let bg = styles.resolve(page.attr(DRAW, "style-name"));
+        slide.background_picture = ctx.fill_picture(&bg);
         if let Paint::Solid(c) = bg.fill {
             slide.background = Some(c);
         }
-        slide.background_picture = ctx.fill_picture(&bg);
         slide.background_gradient = bg.gradient;
         slide.transition = bg.transition;
         slide.hidden = bg.page_hidden == Some(true);

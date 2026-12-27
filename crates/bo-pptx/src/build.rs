@@ -1192,14 +1192,13 @@ fn table_xml(nv: &str, s: &ShapeSpec, t: &TableSpec, links: &Links) -> String {
     let style = t.style.as_ref().map_or_else(
         || "<a:tblPr/>".to_owned(),
         |id| {
-            let parts: String = [
+            let names = [
                 "firstRow", "lastRow", "firstCol", "lastCol", "bandRow", "bandCol",
-            ]
-            .iter()
-            .zip(t.parts)
-            .filter(|(_, on)| *on)
-            .map(|(a, _)| format!(r#" {a}="1""#))
-            .collect();
+            ];
+            let mut parts = String::new();
+            for (name, _) in names.iter().zip(t.parts).filter(|(_, on)| *on) {
+                let _ = write!(parts, r#" {name}="1""#);
+            }
             format!(
                 "<a:tblPr{parts}><a:tableStyleId>{}</a:tableStyleId></a:tblPr>",
                 escape(id)

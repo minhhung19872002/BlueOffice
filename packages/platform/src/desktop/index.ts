@@ -203,8 +203,11 @@ export class NativeEngineHost implements EngineHost {
       }),
     ) as SlideEditResult;
   }
-  async markSaved(): Promise<void> {
-    await this.call<null>('engine_mark_saved');
+  beginSave(): Promise<number> {
+    return this.call<number>('engine_begin_save');
+  }
+  async markSaved(save?: number): Promise<void> {
+    await this.call<null>('engine_mark_saved', { save: save ?? null });
   }
   async collabStart(seed: boolean, clientId?: number): Promise<CollabChange> {
     return JSON.parse(

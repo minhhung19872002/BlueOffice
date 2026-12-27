@@ -175,7 +175,15 @@ export async function replaceAll(
   return n;
 }
 
+/** The last search: Shift+F4 goes on from it. */
+export interface LastFind {
+  query: string;
+  opts: FindOptions;
+  hit: FindHit | null;
+}
+
 export interface FindReplaceProps {
+  onSearch?: (f: LastFind) => void;
   /** `find`: only the search; `replace`: with the replacement row. */
   mode: 'find' | 'replace' | null;
   onClose: () => void;
@@ -196,6 +204,7 @@ function FindForm({
   count,
   current,
   onError,
+  onSearch,
 }: FindReplaceProps & { mode: 'find' | 'replace' }) {
   const { t } = useTranslation();
   const [query, setQuery] = useState('');
@@ -222,6 +231,7 @@ function FindForm({
   const next = async () => {
     const h = await findNext(run, count, current, hit.current, query, opts);
     hit.current = h;
+    onSearch?.({ query, opts, hit: h });
     setMessage(
       h ? t('slideEditor.find.found', { slide: h.slide + 1 }) : t('slideEditor.find.notFound'),
     );

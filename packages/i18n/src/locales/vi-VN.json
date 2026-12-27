@@ -365,6 +365,10 @@
     "comingLater": "Sẽ có ở phiên bản sau"
   },
   "commands": {
+    "anim": {
+      "copy": "Sao chép hiệu ứng",
+      "paste": "Dán hiệu ứng"
+    },
     "hf": {
       "showText": "Hiện văn bản tài liệu"
     },
@@ -721,6 +725,7 @@
       "exportPdfOptions": "Xuất PDF/A, PDF có thẻ…"
     },
     "edit": {
+      "findNext": "Tìm tiếp",
       "blockSelect": "Chọn khối",
       "paste": "Dán",
       "copy": "Sao chép",
@@ -3139,6 +3144,57 @@
       "fine": "Mảnh",
       "medium": "Vừa",
       "bold": "Đậm"
+    }
+  },
+  "showMenu": {
+    "label": "Menu trình chiếu",
+    "next": "Tiếp",
+    "previous": "Trước",
+    "lastViewed": "Trang vừa xem",
+    "allSlides": "Xem tất cả trang chiếu",
+    "zoomIn": "Phóng to",
+    "zoomOut": "Thu nhỏ",
+    "customShow": "Trình chiếu tuỳ chỉnh",
+    "presenter": "Mở dạng xem người thuyết trình",
+    "screen": "Màn hình",
+    "black": "Màn hình đen",
+    "white": "Màn hình trắng",
+    "ink": "Hiện nét mực",
+    "pointerOptions": "Tuỳ chọn con trỏ",
+    "clearInk": "Xoá mọi nét mực trên trang",
+    "keys": "Phím dùng khi trình chiếu",
+    "pause": "Tạm dừng",
+    "resume": "Tiếp tục",
+    "end": "Kết thúc trình chiếu",
+    "key": {
+      "next": "Hiệu ứng hoặc trang tiếp theo",
+      "previous": "Hiệu ứng hoặc trang trước",
+      "goTo": "Tới trang có số này",
+      "firstLast": "Trang đầu, trang cuối",
+      "nextHidden": "Trang tiếp theo, nếu đang ẩn",
+      "allSlides": "Xem tất cả trang chiếu",
+      "black": "Bật hoặc tắt màn hình đen",
+      "white": "Bật hoặc tắt màn hình trắng",
+      "pause": "Dừng hoặc chạy lại trình chiếu tự động",
+      "pen": "Bút",
+      "highlighter": "Bút dạ quang",
+      "laser": "Điểm sáng laser",
+      "eraser": "Tẩy nét mực",
+      "pointer": "Con trỏ chuột",
+      "clearInk": "Xoá nét mực trên trang này",
+      "ink": "Hiện hoặc ẩn nét mực",
+      "pointerShown": "Hiện hoặc ẩn con trỏ",
+      "zoomIn": "Phóng to hoặc thu nhỏ",
+      "captions": "Bật hoặc tắt phụ đề",
+      "media": "Phát hoặc tạm dừng đoạn phim, âm thanh",
+      "mediaStop": "Dừng đoạn phim, âm thanh",
+      "mediaMark": "Dấu trang trước, sau của đoạn phim",
+      "mediaVolume": "Tăng, giảm âm lượng",
+      "mediaMute": "Bật hoặc tắt tiếng",
+      "mediaSkip": "Lùi, tiến 3 giây",
+      "mediaStep": "Lùi, tiến một phần tư giây rồi tạm dừng",
+      "menu": "Mở menu",
+      "end": "Kết thúc trình chiếu"
     }
   },
   "showTools": {
@@ -10138,6 +10194,12 @@
       "modifyNamed": "Sửa {{name}}"
     },
     "selection": {
+      "showAll": "Hiện tất cả",
+      "hideAll": "Ẩn tất cả",
+      "show": "Hiện",
+      "hide": "Ẩn",
+      "rename": "Tên đối tượng",
+      "isHidden": "{{name}} (đang ẩn)",
       "title": "Chọn đối tượng",
       "empty": "Trang chiếu này chưa có đối tượng.",
       "hint": "Đối tượng trên cùng ở đầu danh sách; Ctrl+nhấp để chọn thêm.",
@@ -10671,6 +10733,7 @@
     "spelling": "Gợi ý chính tả",
     "menu_tableInsert": "Chèn",
     "menu_tableDelete": "Xoá",
+    "menu_tableSelect": "Chọn",
     "menu_autoFit": "Tự động khít",
     "menu_front": "Đưa lên trước",
     "menu_back": "Đưa ra sau",

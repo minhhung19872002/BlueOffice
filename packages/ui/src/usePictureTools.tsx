@@ -174,11 +174,7 @@ type Dialogs = 'adjust' | 'crop' | 'compress' | 'background' | null;
 /** Contents of the menus, for a host that builds the Adjust and Size groups itself. */
 export interface PicturePanels {
   /** `recolors`: the recolour rows, for a document with a theme. */
-  gallery: (
-    kind: PictureGalleryKind,
-    close: () => void,
-    recolors?: PicturePreset[],
-  ) => ReactNode;
+  gallery: (kind: PictureGalleryKind, close: () => void, recolors?: PicturePreset[]) => ReactNode;
   /** The picture between these two colours. */
   recolor: (duotone: [number, number]) => void;
   crop: (close: () => void) => ReactNode;

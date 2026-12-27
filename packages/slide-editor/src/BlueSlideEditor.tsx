@@ -2656,7 +2656,12 @@ function SlideEditorInner({
     },
     [ctrl, fileName, deckVariant, t, platform, engine, saveTarget, typed],
   );
-  const { mayLeave, dialog: leaveDialog } = useLeave(platform, t, {
+  const {
+    mayLeave,
+    close: closeDeck,
+    asking,
+    dialog: leaveDialog,
+  } = useLeave(platform, t, {
     name: newDeck ? deckBase(fileName) : fileName,
     changed: () => count > 0 && (ctrl.last?.modified ?? false),
     typing: () => typed.pending,
@@ -2928,6 +2933,14 @@ function SlideEditorInner({
           if (f && (await mayLeave())) await load(f.bytes, f.name, undefined, false, f.path);
         }),
     });
+    if (platform.window.closeDocument) {
+      reg.register({
+        id: 'file.close',
+        ...(platform.kind === 'desktop' ? { shortcut: 'Ctrl+W' } : {}),
+        isEnabled: deck,
+        run: () => guard(closeDeck),
+      });
+    }
     reg.register({
       id: 'file.save',
       shortcut: 'Ctrl+S',
@@ -5926,13 +5939,13 @@ function SlideEditorInner({
           // Nothing to say of a new deck before its first change: it is not on disk.
           docName={newDeck ? deckBase(fileName) : fileName}
           saveState={
-            state.hasDeck && fileName && (modified || !newDeck)
-              ? modified
+            state.hasDeck && fileName && (modified || asking || !newDeck)
+              ? modified || asking
                 ? 'unsaved'
                 : 'saved'
               : null
           }
-          saveLabel={t(modified ? 'titleBar.unsaved' : 'titleBar.saved')}
+          saveLabel={t(modified || asking ? 'titleBar.unsaved' : 'titleBar.saved')}
           quickAccessLabel={t('titleBar.quickAccess')}
           // Desktop: the title bar is the window caption (ADR-0016).
           window={titleBarWindow(platform.window.chrome, t)}
@@ -6127,7 +6140,9 @@ function SlideEditorInner({
           platform.files.openPath
             ? (path) =>
                 void platform.files.openPath?.(path).then(
-                  (f) => load(f.bytes, f.name),
+                  async (f) => {
+                    if (await mayLeave()) await load(f.bytes, f.name, undefined, false, f.path);
+                  },
                   (e: unknown) => fail(e),
                 )
             : undefined

@@ -442,6 +442,7 @@ async function listenHere<T>(event: string, handler: (payload: T) => void): Prom
 class DesktopWindow implements WindowManager {
   /** Set by {@link DesktopPlatform.initChrome} where the app title bar is the caption. */
   chrome?: WindowChrome;
+  closeDocument?: () => Promise<void>;
   readonly leave = new LeaveGuard();
   constructor(private readonly call: Invoke) {}
   setTitle(title: string): void {
@@ -648,6 +649,8 @@ export interface DesktopPlatformOptions {
   closing?: () => Promise<unknown> | undefined;
   /** What Windows shows when unsaved changes hold back a sign-out or shutdown. */
   unsavedReason?: () => string;
+  /** Ends the document of the only window: the Start screen takes its place. */
+  startScreen?: () => void;
 }
 
 /** The desktop platform; `auth` is configured with the BlueOffice server once known. */
@@ -669,6 +672,15 @@ export function createDesktopPlatform(opts: DesktopPlatformOptions = {}): Deskto
   const engine = new NativeEngineHost(call);
   let sheetReady: Promise<void> | undefined;
   const windows = new DesktopWindow(call);
+  const { startScreen } = opts;
+  if (startScreen)
+    windows.closeDocument = async () => {
+      if ((await call<number>('document_windows').catch(() => 1)) < 2) return startScreen();
+      // Answered already: the close request does not ask again.
+      windows.leave.handOver();
+      const { getCurrentWindow } = await import('@tauri-apps/api/window');
+      await getCurrentWindow().close();
+    };
   return {
     kind: 'desktop',
     initChrome: () => {

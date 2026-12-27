@@ -620,6 +620,20 @@ export function FileBackstage(p: FileBackstageProps) {
       enabled: hasDocument,
       content: <BackstageCommands commands={list(BACKSTAGE_COMMANDS.export)} />,
     },
+    ...(commands.has('file.close')
+      ? [
+          {
+            id: 'close',
+            label: t('backstage.nav.close'),
+            command: 'file.close',
+            enabled: hasDocument,
+            onSelect: () => {
+              onClose();
+              void commands.run('file.close');
+            },
+          },
+        ]
+      : []),
     ...(p.onCloseDocument
       ? [
           {

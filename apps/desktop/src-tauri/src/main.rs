@@ -810,6 +810,12 @@ fn dispatch_requests(app: &tauri::AppHandle, requests: Vec<LaunchRequest>) {
     }
 }
 
+/// How many document windows are open (File › Close: the last one stays).
+#[tauri::command]
+fn document_windows(windows: State<'_, DocWindows>) -> usize {
+    windows.all().len()
+}
+
 /// View › Arrange All: tiles the visible document windows over the monitor of the calling
 /// window (a strip is left for the task bar). Returns how many windows were placed.
 #[tauri::command]
@@ -1016,6 +1022,7 @@ fn main() {
             list_displays,
             open_window_on,
             arrange_windows,
+            document_windows,
             set_window_visible,
             update_check,
             update_install,

@@ -1169,7 +1169,7 @@ function EditorInner({
     [platform, store, fail, loaded, slots],
   );
 
-  /** Text typed since the last autosave is kept too when another document takes the place. */
+  /** A recovery copy with the text typed since the last autosave. */
   const keepChanges = useCallback(async () => {
     const s = store.getState();
     if (!s.doc) return;
@@ -1178,23 +1178,19 @@ function EditorInner({
     await slots.write(s.doc.name, await platform.engine.saveDocx());
   }, [platform, store, slots]);
 
+  // Asks about unsaved changes before another document takes the place of this one.
+  const mayLeave = useRef<() => Promise<boolean>>(() => Promise.resolve(true));
   const openFile = useCallback(
     async (...args: Parameters<typeof openHere>) => {
-      try {
-        await keepChanges();
-      } catch (e) {
-        fail('errors.open', e);
-        return;
-      }
-      await openHere(...args);
+      if (await mayLeave.current()) await openHere(...args);
     },
-    [keepChanges, openHere, fail],
+    [openHere],
   );
 
   const newDocument = useCallback(async () => {
     try {
       await platform.engine.init();
-      await keepChanges();
+      if (!(await mayLeave.current())) return;
       stored.current = null;
       openedBytes.current = null;
       templateFile.current = null;
@@ -1237,7 +1233,7 @@ function EditorInner({
     } catch (e) {
       fail('errors.open', e);
     }
-  }, [platform, store, t, fail, loaded, slots, keepChanges]);
+  }, [platform, store, t, fail, loaded, slots]);
 
   // Keep the latest openFile without re-creating the view.
   const openFileRef = useRef(openFile);
@@ -1974,6 +1970,10 @@ function EditorInner({
     discard: () => slots.drop(),
     keep: keepChanges,
   });
+  const closeDocument = leave.close;
+  useEffect(() => {
+    mayLeave.current = leave.mayLeave;
+  });
 
   const discardRecovery = useCallback(
     async (copy: RecoveryCopy) => {
@@ -2154,6 +2154,14 @@ function EditorInner({
         }
       },
     });
+    if (platform.window.closeDocument) {
+      r.register({
+        id: 'file.close',
+        ...(platform.kind === 'desktop' ? { shortcut: 'Ctrl+W' } : {}),
+        isEnabled: hasDoc,
+        run: () => closeDocument(),
+      });
+    }
     r.register({
       id: 'file.openSample',
       isEnabled: () => !!sampleUrl,
@@ -4811,6 +4819,7 @@ function EditorInner({
     sampleUrl,
     openFile,
     newDocument,
+    closeDocument,
     fail,
     i18nInstance,
     loaded,
@@ -7105,12 +7114,16 @@ function EditorInner({
         appName={host?.brandName ? `${host.brandName} · ${appName}` : appName}
         docName={state.untitled ? plainName(state.doc?.name ?? '') : (state.doc?.name ?? '')}
         saveState={
-          state.doc ? (state.recovered || state.edit?.modified ? 'unsaved' : 'saved') : null
+          state.doc
+            ? state.recovered || state.edit?.modified || leave.asking
+              ? 'unsaved'
+              : 'saved'
+            : null
         }
         saveLabel={t(
           state.recovered
             ? 'titleBar.recovered'
-            : state.edit?.modified
+            : state.edit?.modified || leave.asking
               ? 'titleBar.unsaved'
               : 'titleBar.saved',
         )}
@@ -8347,7 +8360,8 @@ function EditorInner({
                 onSubmit={(pw) => {
                   const p = store.getState().passwordPrompt;
                   store.setState({ passwordPrompt: null });
-                  if (p) void openFile(p.file, p.doc ?? undefined, pw);
+                  // Asked before the password was.
+                  if (p) void openHere(p.file, p.doc ?? undefined, pw);
                 }}
                 onCancel={() => store.setState({ passwordPrompt: null })}
               />

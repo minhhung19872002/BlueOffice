@@ -4149,6 +4149,11 @@ export interface WindowManager {
   focus?(): Promise<void>;
   /** Hides or shows this window (View › Hide); absent where a page cannot (browser tabs). */
   setVisible?(visible: boolean): Promise<void>;
+  /**
+   * File › Close, after the question about unsaved changes: the window goes when others are
+   * open, else it stays without a document. Set by the shell; absent where a host decides.
+   */
+  closeDocument?(): Promise<void>;
   /** Asks before unsaved work is lost; one per window (absent: the editor keeps its own). */
   readonly leave?: import('./unsaved').LeaveGuard;
   /**

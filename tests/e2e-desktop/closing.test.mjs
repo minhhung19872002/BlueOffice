@@ -394,7 +394,11 @@ describe('closing a desktop window', { skip }, () => {
     const { pid, file } = await open(DOC);
     const cache = join(dir, 'cache');
     assert.equal(sessionMessage(pid, WM_QUERYENDSESSION), 1);
-    const copies = () => readdirSync(cache).filter((f) => f.endsWith('.docx'));
+    // Cache files are named after their key in hex.
+    const copies = () =>
+      readdirSync(cache).filter((f) =>
+        Buffer.from(basename(f, '.bin'), 'hex').toString().endsWith('.docx'),
+      );
     assert.deepEqual(copies(), []);
     await typeInDocument('Chưa lưu ');
     assert.equal(sessionMessage(pid, WM_QUERYENDSESSION), 0);

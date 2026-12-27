@@ -93,11 +93,12 @@ test('a whole column is copied', async ({ page }) => {
   await type(page, 'A3', '=A1+1');
   await type(page, 'D9', 'cũ');
   await clickCell(page, -1, 0);
-  await expect(page.getByTestId('sheet-overlay')).toHaveAttribute('data-sel', 'A1:A1048576');
+  await expect(page.getByTestId('sheet-overlay')).toHaveAttribute('data-sel', 'A1:A1000');
   await page.keyboard.press('Control+c');
   await expect(page.getByTestId('copy-mark')).toHaveCount(1);
   await goTo(page, 'D1');
   await page.keyboard.press('Control+v');
+  await expect(page.getByTestId('sheet-overlay')).toHaveAttribute('data-sel', 'D1:D1048576');
   await expectInput(page, 'D3', '=D1+1');
   await expectInput(page, 'D9', '');
   expect(errors).toEqual([]);

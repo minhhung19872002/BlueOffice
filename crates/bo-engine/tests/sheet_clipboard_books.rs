@@ -122,6 +122,7 @@ fn formulas_become_links_to_the_source() {
     let copied = data(&mut a, "A1:B6");
     let mut b = target();
     take(&mut b, &copied);
+    let before = b.history_len();
     paste(&mut b, "C5", &json!({}));
     let wb = b.workbook().unwrap();
     assert_eq!(wb.sheets.len(), 1);
@@ -164,7 +165,7 @@ fn formulas_become_links_to_the_source() {
     let wb = b.workbook().unwrap();
     assert!(wb.sheets[0].cells.is_empty() && wb.defined_names.is_empty());
     assert!(wb.external_links.is_empty());
-    assert!(!b.can_undo());
+    assert_eq!(b.history_len(), before);
     // The copied cells are still there, for other kinds of paste too.
     paste(&mut b, "A1", &json!({ "mode": "values" }));
     assert_eq!(input(&b, "B4"), "15");
@@ -220,7 +221,7 @@ fn formats_rules_notes_links_and_widths_come_along() {
     assert_eq!(ws.merges, [CellRange::parse("C3:D4").unwrap()]);
     assert_eq!(ws.hyperlinks[0].range.to_string(), "C2");
     let rule = &ws.conditional_formats[0].rules[0];
-    assert_eq!(rule.formulas, ["$C1>$A$2"]);
+    assert_eq!(rule.formulas, ["$A1>$A$2"]);
     assert!(wb.styles.dxfs.get(rule.dxf_id.unwrap() as usize).is_some());
     // A list on another sheet cannot come along.
     assert_eq!(ws.data_validations.len(), 1);

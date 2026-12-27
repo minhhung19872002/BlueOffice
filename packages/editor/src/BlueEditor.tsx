@@ -542,7 +542,7 @@ import {
   docGalleryLoader,
   registerDocChartCommands,
 } from './chart/docCharts';
-import { FileBackstage, type BackstagePropertiesAccess } from './FileBackstage';
+import { FileBackstage, notePrinted, type BackstagePropertiesAccess } from './FileBackstage';
 import { useCustomShortcuts } from './ShortcutsDialog';
 import { useRibbonCustomization } from './RibbonCustomizeDialog';
 import { commandLabel, shortcutCommands, useContextMenu, type OpenContextMenu } from './commandUi';
@@ -2505,6 +2505,11 @@ function EditorInner({
     const printNow = async (s: EditorState) => {
       try {
         await platform.print.printPdf(await printLayoutPdf(), s.doc?.name ?? '');
+        notePrinted({
+          save: async (props) =>
+            (await controller.current?.run({ cmd: 'setDocProperties', props }))?.docProperties ??
+            null,
+        });
       } catch (e) {
         fail('errors.export', e);
       }
@@ -5455,6 +5460,19 @@ function EditorInner({
   const openPageSetup = () => {
     closeBackstage();
     void registry.execute('layout.pageSetup', store.getState());
+  };
+  const startFromTemplate = async (id: string, name: string) => {
+    try {
+      await platform.engine.init();
+      if (!store.getState().doc) await platform.engine.newDocument(name);
+      const r = await controller.current?.run({ cmd: 'newFromTemplate', id, name });
+      if (r && !r.error) {
+        stored.current = null;
+        await loaded(r.info);
+      }
+    } catch (e) {
+      fail('errors.open', e);
+    }
   };
   const placeTools = useMemo(() => filePlace(platform, () => null), [platform]);
   const place = {
@@ -8686,19 +8704,7 @@ function EditorInner({
                 onClose={closeDialog}
                 onCreate={(id, name) => {
                   closeDialog();
-                  void (async () => {
-                    try {
-                      await platform.engine.init();
-                      if (!store.getState().doc) await platform.engine.newDocument(name);
-                      const r = await controller.current?.run({ cmd: 'newFromTemplate', id, name });
-                      if (r && !r.error) {
-                        stored.current = null;
-                        await loaded(r.info);
-                      }
-                    } catch (e) {
-                      fail('errors.open', e);
-                    }
-                  })();
+                  void startFromTemplate(id, name);
                 }}
               />
             )}
@@ -9293,6 +9299,7 @@ function EditorInner({
         onShare={host?.showShare ? host.onShare : undefined}
         onCloseDocument={host?.showClose ? host.onClose : undefined}
         place={place}
+        onTemplate={(id) => void startFromTemplate(id, t(`templates.${id}.file`))}
         initialPage={printOpen ? 'print' : undefined}
         printPage={
           platform.engine.printPdf &&
@@ -9320,6 +9327,7 @@ function EditorInner({
               }
               setup={{ label: t('commands.layout.pageSetup'), onOpen: openPageSetup }}
               service={platform.print}
+              onPrinted={() => notePrinted(docProperties)}
               title={state.doc?.name ?? ''}
               onClose={closeBackstage}
               fail={(e) => fail('errors.export', e)}

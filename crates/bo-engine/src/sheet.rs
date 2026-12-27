@@ -977,6 +977,13 @@ fn from_ods(src: &bo_odf::SpreadsheetDoc) -> Workbook {
                     text,
                     ..Formula::default()
                 });
+            // ODF has no error type: a formula with an error is a string that shows it.
+            if let (Some(_), O::String(t)) = (&cell.formula, &c.value) {
+                let e = bo_model::sheet::CellError::parse(t);
+                if !matches!(e, bo_model::sheet::CellError::Other(_)) {
+                    cell.value = CellValue::Error(e);
+                }
+            }
             if let Some(&xf) = c.style.as_deref().and_then(|n| xfs.get(n)) {
                 cell.style = xf;
             }
@@ -6746,6 +6753,25 @@ mod tests {
             let mut back = SheetEngine::with_bundled_fonts();
             back.open(&ods, "a.ods").unwrap();
             assert_eq!(look(&back, cols), want, "{name}");
+        }
+    }
+
+    /// A formula whose result is an error stays one (Excel took the string for text).
+    #[test]
+    fn ods_keeps_errors_of_formulas() {
+        let mut e = SheetEngine::with_bundled_fonts();
+        e.new_workbook("a.xlsx").unwrap();
+        e.set_input(0, 0, 0, "=1/0").unwrap();
+        e.set_input(0, 1, 0, "=NA()").unwrap();
+        let ods = e.save("ods", 0).unwrap();
+        let mut back = SheetEngine::with_bundled_fonts();
+        back.open(&ods, "a.ods").unwrap();
+        for engine in [&e, &back] {
+            let cells = &engine.workbook().unwrap().sheets[0].cells;
+            let kinds: Vec<bool> = (cells.values())
+                .map(|c| matches!(c.value, CellValue::Error(_)))
+                .collect();
+            assert_eq!(kinds, [true, true]);
         }
     }
 

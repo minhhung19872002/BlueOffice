@@ -7,8 +7,8 @@
 //! `Truncate(((256 * width + Truncate(128 / MDW)) / 256) * MDW)`. Pixels are at
 //! 96 dpi (1 px = 0.75 pt).
 
-use crate::cell_layout::wrap_lines;
-use bo_model::sheet::{CellRange, CellRef, Stylesheet, Worksheet, MAX_COLS, MAX_ROWS};
+use crate::cell_layout::{wrap_lines, wrap_ranges};
+use bo_model::sheet::{CellRange, CellRef, CellValue, Stylesheet, Worksheet, MAX_COLS, MAX_ROWS};
 use bo_text::FontManager;
 
 pub use bo_model::sheet::{col_to_letters, letters_to_col};
@@ -611,13 +611,15 @@ impl SheetGeometry {
                         .is_some_and(|s| s > default_size)
             })
             .collect();
-        if !tall.iter().any(|t| *t) {
+        // Text in several fonts can too.
+        let rich = |c: &bo_model::sheet::Cell| matches!(c.value, CellValue::RichText(_));
+        if !tall.iter().any(|t| *t) && !ws.cells.values().any(rich) {
             return Vec::new();
         }
         let mut out: Vec<(u32, u32, f64)> = Vec::new();
         let pad = 2.0 * PT_PER_PX;
         for (&(r, c), cell) in &ws.cells {
-            if !tall.get(cell.style as usize).copied().unwrap_or(false)
+            if !(tall.get(cell.style as usize).copied().unwrap_or(false) || rich(cell))
                 || ws
                     .rows
                     .get(&r)
@@ -650,7 +652,35 @@ impl SheetGeometry {
             ) * size
                 / upem;
             let align = xf.alignment.clone().unwrap_or_default();
+            let runs = match align.text_rotation {
+                None | Some(0) => crate::rich::runs(cell, &text, &font),
+                _ => None,
+            };
             let need = match align.text_rotation.filter(|r| *r != 0) {
+                None if runs.is_some() => {
+                    let runs = runs.unwrap_or_default();
+                    let indent = f64::from(align.indent.unwrap_or(0)) * g.metrics.indent_pt;
+                    let at = CellRef::new(r, c);
+                    let width =
+                        crate::across::wrap_width(ws, styles, &g.merges, at, &|c| g.col_width(c));
+                    let screen = g.screen.unwrap_or(ppp);
+                    let fits = crate::fit::FitFont::new(&font, fonts, screen)
+                        .zip(crate::rich::RichFit::new(&runs, fonts, screen));
+                    let room = match &fits {
+                        Some((fit, _)) if align.wrap_text => fit.line_room(width - indent),
+                        _ => f64::INFINITY,
+                    };
+                    let mut extent = |r| {
+                        fits.as_ref()
+                            .map_or(0.0, |(_, f)| f.extent(fonts, &text, &r) / screen)
+                    };
+                    let one = text.replace('\n', " ");
+                    let shown = if align.wrap_text { &text } else { &one };
+                    let lines = wrap_ranges(shown, room, &mut extent);
+                    (lines.iter())
+                        .map(|l| crate::rich::line_px(&runs, shown, l, fonts, ppp) / ppp)
+                        .sum()
+                }
                 Some(255) => {
                     let n = text.chars().filter(|c| !c.is_whitespace()).count() as f64;
                     n * line_h + 2.0 * pad

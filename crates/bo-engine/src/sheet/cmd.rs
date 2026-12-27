@@ -1134,6 +1134,9 @@ pub enum SheetCommand {
         /// with it.
         #[serde(default)]
         pasted: bool,
+        /// The text of the cell was opened and changed: its parts keep their fonts.
+        #[serde(default)]
+        edited: bool,
     },
     /// One entry typed in `(row, col)` written into every cell of `ranges` (Ctrl+Enter):
     /// relative references of a formula follow each cell, as when filling. One undo step.
@@ -5832,9 +5835,15 @@ impl SheetEngine {
                 cells,
                 validate,
                 pasted,
+                edited,
             } => {
                 let cells = shown_inputs(self.sheet(sheet)?, cells)?;
-                let r = self.put_inputs(sheet, &cells, validate, pasted)?;
+                let entry = match (pasted, edited) {
+                    (true, _) => super::Entry::Pasted,
+                    (_, true) => super::Entry::Edited,
+                    _ => super::Entry::Typed,
+                };
+                let r = self.put_inputs(sheet, &cells, validate, entry)?;
                 let blocked = r
                     .as_ref()
                     .is_some_and(bo_sheet::validation::Rejection::blocks);

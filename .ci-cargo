@@ -1,3 +1,2 @@
-web: typecheck
-web: lint
-windows: clippy -p bo-text -p bo-sheet -p bo-engine -p bo-xlsx --all-targets --keep-going -- -D warnings
+windows: build --release -p bo-native-win --bin bluesheet-native
+windows: build --release -p bo-cli

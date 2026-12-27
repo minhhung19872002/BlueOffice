@@ -159,6 +159,11 @@ pub struct ChartFormat {
     pub cat_grid: bool,
     /// Data labels of every series; `None` = no labels.
     pub data_labels: Option<DataLabels>,
+    /// The line around the parts of an extended chart as its series or its style part
+    /// ([MS-ODRAWXML] 2.24 cs:dataPoint) says: the colour (`phClr` = that of the part itself; `None` =
+    /// no line) and the width in EMU. `None`: neither is known. Read from files only.
+    #[serde(skip)]
+    pub part_line: Option<(Option<ChartColor>, u32)>,
 }
 
 impl ChartFormat {

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '../test';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { savedDocx } from './docxFile';
 import { clickOpen } from './sheetFile';
 
 // Data features of BlueSheet through the real UI: filters by measure on a pivot of three
@@ -258,5 +259,34 @@ test('analysis tools draw their charts and make patterned numbers', async ({ pag
   await expectInput(page, 'A7', '1');
   await expectInput(page, 'A12', '3');
   await expectInput(page, 'A13', '');
+  expect(errors).toEqual([]);
+});
+
+test('F2 and Bold leave the parts of a text their fonts, also in the saved file', async ({
+  page,
+}) => {
+  const errors = await openSheet(page);
+  // A1: "Đỏ đậm" bold and red, " và thường" in the font of the cell.
+  await openFile(page, join(corpus, 'sst-1.xlsx'));
+  await goTo(page, 'A1');
+  await page.keyboard.press('F2');
+  await page.keyboard.type(' 1');
+  await page.keyboard.press('Enter');
+  await expectInput(page, 'A1', 'Đỏ đậm và thường 1');
+  // In the formula bar: typed inside the red part.
+  const bar = page.getByLabel('Thanh công thức');
+  await bar.click();
+  await bar.press('Home');
+  await bar.press('ArrowRight');
+  await page.keyboard.type('ỏ');
+  await page.keyboard.press('Enter');
+  await expectInput(page, 'A1', 'Đỏỏ đậm và thường 1');
+  await page.keyboard.press('Control+i');
+  const strings = (await savedDocx(page)).get('xl/sharedStrings.xml')!().toString('utf8');
+  const red = /<r><rPr>((?:(?!<\/rPr>).)*)<\/rPr><t[^>]*>Đỏỏ đậm<\/t><\/r>/.exec(strings)?.[1];
+  expect(red).toContain('FFFF0000');
+  expect(red).toContain('<b/>');
+  expect(red).toContain('<i/>');
+  expect(strings).toMatch(/<t xml:space="preserve"> và thường 1<\/t>/);
   expect(errors).toEqual([]);
 });

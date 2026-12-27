@@ -152,6 +152,7 @@ fn border(line: &mut Option<Line>, cmd: &PicStyleCommand) -> R<()> {
             }
             if let Some(d) = dash {
                 l.dash = (d != "solid").then(|| d.clone());
+                l.extra.retain(|e| e.xml.name != "a:custDash");
             }
         }
         PicStyleCommand::LineFormat(compound, cap, join) => {

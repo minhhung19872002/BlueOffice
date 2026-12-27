@@ -79,7 +79,13 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
                     Some(LineSpec {
                         color: Some(c.clone()),
                         width,
-                        dash: s.dash.as_ref().map(prst_dash),
+                        dash: s.dash.as_ref().filter(|d| !d.foreign).map(prst_dash),
+                        own_dash: s
+                            .dash
+                            .as_ref()
+                            .filter(|d| d.foreign)
+                            .map(own_dash)
+                            .unwrap_or_default(),
                         head: s.marker_start.as_ref().map(|m| arrow_spec(m, width)),
                         tail: s.marker_end.as_ref().map(|m| arrow_spec(m, width)),
                     })
@@ -386,7 +392,12 @@ fn flat_paragraphs(paras: &[bo_pptx::FlatParagraph]) -> Vec<bo_odf::OdpParagraph
                     font: r.font.clone(),
                     // A jump of the show has no address a text:a could name.
                     link: r.link.as_deref().and_then(odp_href),
-                    ..bo_odf::OdpRun::default()
+                    #[allow(clippy::cast_possible_truncation)] // clamped
+                    position: (f64::from(r.baseline) / 1000.0)
+                        .round()
+                        .clamp(-100.0, 100.0) as i32,
+                    field: r.slide_number.then_some(bo_odf::OdpField::PageNumber),
+                    shadow: None,
                 })
                 .collect(),
             align: p.align.clone(),
@@ -397,9 +408,41 @@ fn flat_paragraphs(paras: &[bo_pptx::FlatParagraph]) -> Vec<bo_odf::OdpParagraph
             number_start: p.number_start,
             margin_left: p.margin_left,
             indent: p.indent,
-            ..bo_odf::OdpParagraph::default()
+            line_spacing: p.line_spacing.map(odp_spacing),
+            space_before: p.space_before.map(|g| around(p, g)),
+            space_after: p.space_after.map(|g| around(p, g)),
+            bullet_char: look(p).map(|b| b.char.clone()),
+            bullet_font: look(p).and_then(|b| b.font.clone()),
+            bullet_color: look(p).and_then(|b| b.color.map(hex3)),
+            bullet_size: look(p).and_then(|b| Some((b.size? + 500) / 1000)),
         })
         .collect()
+}
+
+/// What the bullet of a list paragraph looks like.
+fn look(p: &bo_pptx::FlatParagraph) -> Option<&bo_pptx::FlatBullet> {
+    p.bullet_look.as_ref().filter(|_| p.bullet)
+}
+
+fn odp_spacing(g: bo_model::slide::Spacing) -> bo_odf::OdpSpacing {
+    match g {
+        bo_model::slide::Spacing::Percent(v) => bo_odf::OdpSpacing::Percent(v),
+        bo_model::slide::Spacing::Points(v) => bo_odf::OdpSpacing::Points(v),
+    }
+}
+
+/// The space before or after a paragraph as a length: a part of the line (§21.1.2.2.11 spcPct)
+/// is one of the parent style's margin in ODF (§20.209 fo:margin-top). A line is 1.2 times its text.
+fn around(p: &bo_pptx::FlatParagraph, g: bo_model::slide::Spacing) -> bo_odf::OdpSpacing {
+    match g {
+        bo_model::slide::Spacing::Percent(v) => {
+            let size = p.runs.iter().map(|r| r.size).max().unwrap_or(1800);
+            #[allow(clippy::cast_possible_truncation)] // sizes up to 4000 pt
+            let v = (f64::from(size) * 1.2 * f64::from(v) / 100_000.0).round() as i32;
+            bo_odf::OdpSpacing::Points(v)
+        }
+        points @ bo_model::slide::Spacing::Points(_) => odp_spacing(points),
+    }
 }
 
 /// The SMIL `from…` subtype for a PresentationML direction (§19.7.53 ST_TransitionSideDirectionType:
@@ -762,7 +805,7 @@ fn transition_spec(t: &bo_odf::OdpTransition) -> bo_pptx::build::TransitionSpec 
 
 /// An ODF shadow (§20.136) as a DrawingML outer shadow (§20.1.8.49 outerShdw): the
 /// offset as distance and direction, no blur.
-fn shadow_spec(s: &bo_odf::OdpShadow) -> bo_pptx::build::ShadowSpec {
+pub(crate) fn shadow_spec(s: &bo_odf::OdpShadow) -> bo_pptx::build::ShadowSpec {
     #[allow(clippy::cast_precision_loss)]
     let (dx, dy) = (s.dx as f64, s.dy as f64);
     #[allow(clippy::cast_possible_truncation)]
@@ -802,7 +845,21 @@ fn odp_dash(preset: &str) -> Option<bo_odf::OdpDash> {
         dots2: *d2,
         dots2_length: *l2,
         distance: *gap,
+        foreign: false,
     })
+}
+
+/// The dashes of another program as the reference application shows them (measured with 46 of
+/// them): every gap is as long as the first kind of dash, whatever `draw:distance` says.
+fn own_dash(d: &bo_odf::OdpDash) -> Vec<(u32, u32)> {
+    let part = |v: u32| v.min(100_000) * 1000;
+    let gap = part(d.dots1_length);
+    let of = |count: u32, len: u32| (0..count.min(16)).map(move |_| (part(len), gap));
+    let mut out: Vec<(u32, u32)> = of(d.dots1, d.dots1_length)
+        .chain(of(d.dots2, d.dots2_length))
+        .collect();
+    out.retain(|(_, gap)| *gap > 0);
+    out
 }
 
 /// The preset dash closest to an ODF dash: same dash kinds, then nearest lengths.
@@ -839,7 +896,8 @@ fn odp_marker(e: &bo_model::slide::LineEnd, line_width: i64) -> bo_odf::OdpMarke
     }
 }
 
-/// An ODF marker as the nearest DrawingML line end for the line width.
+/// An ODF marker as the nearest DrawingML line end for the line width. The marker of another
+/// program is an open arrow of medium size whatever its shape and width (measured with 11).
 fn arrow_spec(m: &bo_odf::OdpMarker, line_width: i64) -> bo_pptx::build::ArrowSpec {
     let lw = line_width.max(9525);
     let nearest = |v: i64| {
@@ -849,6 +907,13 @@ fn arrow_spec(m: &bo_odf::OdpMarker, line_width: i64) -> bo_pptx::build::ArrowSp
             .map_or("med", |s| s.0)
             .to_owned()
     };
+    if m.kind == "foreign" {
+        return bo_pptx::build::ArrowSpec {
+            kind: "arrow".into(),
+            w: "med".into(),
+            len: "med".into(),
+        };
+    }
     bo_pptx::build::ArrowSpec {
         kind: match m.kind.as_str() {
             k @ ("triangle" | "stealth" | "diamond" | "oval" | "arrow") => k.to_owned(),
@@ -1133,9 +1198,6 @@ fn flat_table(t: &bo_pptx::FlatTable) -> bo_odf::OdpTable {
     }
 }
 
-/// A deck flattened to what its slides show → an `.odp` deck (the inverse direction of
-/// [`odp_deck`]): placeholders keep their `presentation:class` (§19.392), everything else is
-/// a plain shape with explicit paint so no ODF default style shows through.
 /// The slide's main-sequence effects on the shapes they target (a group's effect plays on all
 /// its parts): entrances, exits, emphasis effects of the catalog and motion paths. Effects
 /// started by a click on a shape have no ODF counterpart here and are left out.
@@ -1180,8 +1242,8 @@ fn odp_anims(s: &bo_pptx::FlatSlide) -> Vec<bo_odf::OdpAnim> {
                 ),
                 _ => None,
             };
-            let shapes: Vec<usize> = s
-                .shapes
+            // The master page has the shapes behind the slide.
+            let shapes: Vec<usize> = s.shapes[s.behind..]
                 .iter()
                 .enumerate()
                 .filter(|(_, f)| f.source_id == Some(a.shape_id))
@@ -1203,7 +1265,7 @@ fn odp_anims(s: &bo_pptx::FlatSlide) -> Vec<bo_odf::OdpAnim> {
                 Some(bo_model::slide::AnimTarget::Paragraphs { start, end })
                     if shapes.len() == 1
                         && start <= end
-                        && (end as usize) < s.shapes[shapes[0]].paragraphs.len() =>
+                        && (end as usize) < s.shapes[s.behind + shapes[0]].paragraphs.len() =>
                 {
                     Some((start, end))
                 }
@@ -1342,104 +1404,144 @@ fn anim_specs(
     out
 }
 
+/// A flat shape as `.odp` has it.
+fn odp_shape(f: &bo_pptx::FlatShape) -> bo_odf::OdpShape {
+    bo_odf::OdpShape {
+        group: f.group.clone(),
+        link: f.link.as_deref().and_then(odp_href),
+        action: f.link.as_deref().and_then(|l| {
+            let jump = l.strip_prefix(SHOW_JUMP)?;
+            SHOW_ACTIONS
+                .iter()
+                .find(|(_, j)| *j == jump)
+                .map(|(odf, _)| (*odf).to_owned())
+        }),
+        geometry: f.geometry.clone(),
+        class: f.placeholder.as_deref().and_then(|p| match p {
+            "title" | "ctrTitle" => Some("title".to_owned()),
+            "subTitle" => Some("subtitle".to_owned()),
+            "body" | "obj" => Some("outline".to_owned()),
+            _ => None,
+        }),
+        x: f.x,
+        y: f.y,
+        cx: f.cx,
+        cy: f.cy,
+        rotation: f.rotation,
+        flip_h: f.flip_h,
+        flip_v: f.flip_v,
+        fill: match f.pattern.as_ref().map(odp_pattern) {
+            Some(OdpPattern::Solid(c)) => bo_odf::Paint::Solid(hex3(c)),
+            _ => flat_paint(&f.fill),
+        },
+        stroke: flat_paint(&f.line),
+        stroke_width: matches!(f.line, bo_pptx::FlatPaint::Solid(_)).then_some(f.line_width),
+        image: f.picture.clone().map(|(data, ext)| {
+            let ext = if ext == "jpg" { "jpeg".to_owned() } else { ext };
+            (data, ext)
+        }),
+        paragraphs: flat_paragraphs(&f.paragraphs),
+        anchor: f.anchor.clone(),
+        autofit: f.autofit.as_ref().map(|a| match *a {
+            Autofit::None => bo_odf::OdpAutofit::None,
+            Autofit::Shape => bo_odf::OdpAutofit::Grow,
+            Autofit::Normal {
+                font_scale,
+                ln_spc_reduction,
+            } => bo_odf::OdpAutofit::Shrink {
+                font_scale,
+                line_reduction: ln_spc_reduction,
+            },
+        }),
+        table: f.table.as_ref().map(flat_table),
+        gradient: f.gradient.as_ref().map(odp_gradient),
+        path: f.path.as_deref().map(odp_paths),
+        media: f.media.as_ref().map(|m| bo_odf::OdpMedia {
+            data: m.data.clone(),
+            ext: m.ext.clone(),
+            video: m.video,
+        }),
+        dash: f.dash.as_deref().and_then(odp_dash),
+        marker_start: f.head.as_ref().map(|e| odp_marker(e, f.line_width)),
+        // ODF 1.3 has no shadow blur (§20.136–§20.139): offset, colour and
+        // opacity are kept.
+        shadow: f.shadow.as_ref().map(|sh| bo_odf::OdpShadow {
+            dx: sh.dx,
+            dy: sh.dy,
+            color: hex3(sh.color),
+            #[allow(clippy::cast_possible_truncation)]
+            opacity: ((u32::from(sh.alpha) * 100 + 127) / 255) as u8,
+        }),
+        marker_end: f.tail.as_ref().map(|e| odp_marker(e, f.line_width)),
+        hatch: match f.pattern.as_ref().map(odp_pattern) {
+            Some(OdpPattern::Hatch(h)) => Some(h),
+            _ => None,
+        },
+        insets: f.insets,
+        no_wrap: f.no_wrap,
+        crop: f.crop,
+        ..bo_odf::OdpShape::default()
+    }
+}
+
+/// The master page of a slide: the shapes behind it, its background unless it has its own, and
+/// the placeholders of its layout. The format has no layouts: every layout in use is a master
+/// page, and slides of one that show different things (a date of their own colours, no shapes
+/// of the master) have one each.
+fn odp_master(deck: &bo_pptx::FlatDeck, s: &bo_pptx::FlatSlide) -> bo_odf::OdpMaster {
+    let places = deck.layouts.get(s.layout).map_or(&[][..], Vec::as_slice);
+    let mut background = bo_odf::OdpBackground::default();
+    if !s.own_background {
+        background.color = s.background.map(hex3);
+        background.gradient = s.background_gradient.as_ref().map(odp_gradient);
+    }
+    bo_odf::OdpMaster {
+        shapes: (s.shapes[..s.behind].iter().chain(places))
+            .map(odp_shape)
+            .collect(),
+        background,
+        ..bo_odf::OdpMaster::default()
+    }
+}
+
+/// A deck flattened to what its slides show → an `.odp` deck (the inverse direction of
+/// [`odp_deck`]): placeholders keep their `presentation:class` (§19.392), everything else is
+/// a plain shape with explicit paint so no ODF default style shows through; what the master and
+/// the layout put behind a slide goes to its master page.
 pub(crate) fn odp_from_flat(deck: &bo_pptx::FlatDeck) -> bo_odf::OdpDeck {
-    bo_odf::OdpDeck {
-        width: deck.width,
-        height: deck.height,
-        slides: deck
-            .slides
-            .iter()
-            .enumerate()
-            .map(|(i, s)| bo_odf::OdpSlide {
-                name: page_name(i + 1),
-                background: s.background.map(hex3),
-                background_gradient: s.background_gradient.as_ref().map(odp_gradient),
+    let mut masters: Vec<bo_odf::OdpMaster> = Vec::new();
+    let slides = (1..)
+        .zip(&deck.slides)
+        .map(|(n, s)| {
+            let master = odp_master(deck, s);
+            let at = masters.iter().position(|m| *m == master);
+            let at = at.unwrap_or_else(|| {
+                masters.push(master);
+                masters.len() - 1
+            });
+            bo_odf::OdpSlide {
+                name: page_name(n),
+                background: s.background.filter(|_| s.own_background).map(hex3),
+                background_gradient: s
+                    .background_gradient
+                    .as_ref()
+                    .filter(|_| s.own_background)
+                    .map(odp_gradient),
                 transition: s.transition.as_ref().and_then(odp_transition),
                 animations: odp_anims(s),
                 hidden: s.hidden,
                 notes: s.notes.clone(),
-                shapes: s
-                    .shapes
-                    .iter()
-                    .map(|f| bo_odf::OdpShape {
-                        group: f.group.clone(),
-                        link: f.link.as_deref().and_then(odp_href),
-                        action: f.link.as_deref().and_then(|l| {
-                            let jump = l.strip_prefix(SHOW_JUMP)?;
-                            SHOW_ACTIONS
-                                .iter()
-                                .find(|(_, j)| *j == jump)
-                                .map(|(odf, _)| (*odf).to_owned())
-                        }),
-                        geometry: f.geometry.clone(),
-                        class: f.placeholder.as_deref().and_then(|p| match p {
-                            "title" | "ctrTitle" => Some("title".to_owned()),
-                            "subTitle" => Some("subtitle".to_owned()),
-                            "body" | "obj" => Some("outline".to_owned()),
-                            _ => None,
-                        }),
-                        x: f.x,
-                        y: f.y,
-                        cx: f.cx,
-                        cy: f.cy,
-                        rotation: f.rotation,
-                        flip_h: f.flip_h,
-                        flip_v: f.flip_v,
-                        fill: match f.pattern.as_ref().map(odp_pattern) {
-                            Some(OdpPattern::Solid(c)) => bo_odf::Paint::Solid(hex3(c)),
-                            _ => flat_paint(&f.fill),
-                        },
-                        stroke: flat_paint(&f.line),
-                        stroke_width: matches!(f.line, bo_pptx::FlatPaint::Solid(_))
-                            .then_some(f.line_width),
-                        image: f.picture.clone().map(|(data, ext)| {
-                            let ext = if ext == "jpg" { "jpeg".to_owned() } else { ext };
-                            (data, ext)
-                        }),
-                        paragraphs: flat_paragraphs(&f.paragraphs),
-                        anchor: f.anchor.clone(),
-                        autofit: f.autofit.as_ref().map(|a| match *a {
-                            Autofit::None => bo_odf::OdpAutofit::None,
-                            Autofit::Shape => bo_odf::OdpAutofit::Grow,
-                            Autofit::Normal {
-                                font_scale,
-                                ln_spc_reduction,
-                            } => bo_odf::OdpAutofit::Shrink {
-                                font_scale,
-                                line_reduction: ln_spc_reduction,
-                            },
-                        }),
-                        table: f.table.as_ref().map(flat_table),
-                        gradient: f.gradient.as_ref().map(odp_gradient),
-                        path: f.path.as_deref().map(odp_paths),
-                        media: f.media.as_ref().map(|m| bo_odf::OdpMedia {
-                            data: m.data.clone(),
-                            ext: m.ext.clone(),
-                            video: m.video,
-                        }),
-                        dash: f.dash.as_deref().and_then(odp_dash),
-                        marker_start: f.head.as_ref().map(|e| odp_marker(e, f.line_width)),
-                        // ODF 1.3 has no shadow blur (§20.136–§20.139): offset, colour and
-                        // opacity are kept.
-                        shadow: f.shadow.as_ref().map(|sh| bo_odf::OdpShadow {
-                            dx: sh.dx,
-                            dy: sh.dy,
-                            color: hex3(sh.color),
-                            #[allow(clippy::cast_possible_truncation)]
-                            opacity: ((u32::from(sh.alpha) * 100 + 127) / 255) as u8,
-                        }),
-                        marker_end: f.tail.as_ref().map(|e| odp_marker(e, f.line_width)),
-                        hatch: match f.pattern.as_ref().map(odp_pattern) {
-                            Some(OdpPattern::Hatch(h)) => Some(h),
-                            _ => None,
-                        },
-                        ..bo_odf::OdpShape::default()
-                    })
-                    .collect(),
+                shapes: s.shapes[s.behind..].iter().map(odp_shape).collect(),
+                master: Some(at),
                 ..bo_odf::OdpSlide::default()
-            })
-            .collect(),
-        ..bo_odf::OdpDeck::default()
+            }
+        })
+        .collect();
+    bo_odf::OdpDeck {
+        width: deck.width,
+        height: deck.height,
+        slides,
+        masters,
     }
 }
 

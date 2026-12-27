@@ -2141,7 +2141,7 @@ pub fn build_pptx(deck: &DeckSpec) -> Result<Vec<u8>, bo_opc::OpcError> {
         String::new()
     };
     prels.push((
-        format!("rId{}", n + 1),
+        format!("rId{}", prels.len() + 1),
         "theme".into(),
         "theme/theme1.xml".into(),
     ));
@@ -2423,6 +2423,56 @@ mod tests {
         assert!(s1.contains(r#"<p:ph type="ctrTitle"/>"#));
         // Saved again by the regular writer.
         assert!(crate::write_pptx(&p).is_ok());
+    }
+
+    /// A deck of several masters, with notes and without: every relationship of the presentation
+    /// has an id of its own and each slide stands on its master.
+    #[test]
+    fn slides_stand_on_their_own_master() {
+        let title = |size: i32| MasterSpec {
+            title: vec![LevelSpec {
+                run: RunSpec {
+                    size: Some(size),
+                    ..RunSpec::default()
+                },
+                ..LevelSpec::default()
+            }],
+            ..MasterSpec::default()
+        };
+        for notes in [true, false] {
+            let mut d = deck();
+            d.masters = vec![title(6000), title(4400), title(2000)];
+            let slide = SlideSpec {
+                layout: LayoutKind::TitleContent,
+                shapes: vec![ShapeSpec {
+                    placeholder: Some(Placeholder::Title),
+                    text: vec![ParaSpec::plain("Title")],
+                    ..ShapeSpec::default()
+                }],
+                notes: if notes { vec!["Note".into()] } else { vec![] },
+                ..SlideSpec::default()
+            };
+            d.slides = (0..3)
+                .map(|master| SlideSpec {
+                    master,
+                    ..slide.clone()
+                })
+                .collect();
+            let bytes = build_pptx(&d).unwrap();
+            let pkg = Package::read(&bytes, &bo_opc::Limits::default()).unwrap();
+            let p = crate::read_pptx(&bytes).unwrap();
+            let rels = pkg.relationships("/ppt/presentation.xml").unwrap();
+            let mut ids: Vec<_> = rels.iter().map(|r| r.id.as_str()).collect();
+            let all = ids.len();
+            ids.sort_unstable();
+            ids.dedup();
+            assert_eq!(ids.len(), all, "notes: {notes}");
+            let flat = crate::flatten(&p);
+            let sizes: Vec<_> = (flat.slides.iter())
+                .map(|s| s.shapes[0].paragraphs[0].runs[0].size)
+                .collect();
+            assert_eq!(sizes, [6000, 4400, 2000], "notes: {notes}");
+        }
     }
 
     #[test]

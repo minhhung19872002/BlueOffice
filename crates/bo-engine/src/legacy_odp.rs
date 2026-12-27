@@ -224,10 +224,10 @@ pub(crate) fn paragraphs(
             ParaSpec {
                 runs: p.runs.iter().map(|r| run(r, &base.run, link_to)).collect(),
                 level: p.level,
-                align: p
-                    .align
-                    .clone()
-                    .filter(|a| a != b.align.as_deref().unwrap_or("l")),
+                // Not said is at the start, which the master may not be.
+                align: Some(p.align.as_deref().unwrap_or("l"))
+                    .filter(|a| *a != b.align.as_deref().unwrap_or("l"))
+                    .map(str::to_owned),
                 bullet: (!same_bullet).then_some(p.bullet),
                 numbered: p.numbered,
                 number_scheme: p.number_scheme.clone(),

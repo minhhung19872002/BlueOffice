@@ -272,23 +272,19 @@ function insertTab(c: TabContext): RibbonTab {
         b.big('insert.pivot', { menu: b.menu('insert.pivot', 'data.modelPivot') }),
         b.big('insert.table'),
       ]),
-      b.group(
-        'illustrations',
-        [
-          b.big('insert.pictureInCell', {
-            menu: b.menu(
-              'insert.pictureInCell',
-              'insert.pictureOverCells',
-              'cell.pictureAltText',
-              'cell.pictureRemoveBackground',
-            ),
-          }),
-          c.shapes,
-          b.big('insert.icon'),
-          b.big('insert.smartart'),
-        ],
-        { collapseFirst: true },
-      ),
+      b.group('illustrations', [
+        b.big('insert.pictureInCell', {
+          menu: b.menu(
+            'insert.pictureInCell',
+            'insert.pictureOverCells',
+            'cell.pictureAltText',
+            'cell.pictureRemoveBackground',
+          ),
+        }),
+        c.shapes,
+        b.named('insert.icon'),
+        b.named('insert.smartart'),
+      ]),
       b.group('cellControls', [b.big('insert.checkbox')]),
       b.group(
         'charts',
@@ -312,14 +308,18 @@ function insertTab(c: TabContext): RibbonTab {
       ]),
       b.group('links', [b.big('insert.link')]),
       b.group('comments', [b.big('review.newComment')]),
-      b.group('text', [
-        b.big('insert.shape.textBox', {
-          icon: <Icon name="insert.textBox" size={32} />,
-          iconName: 'insert.textBox',
-        }),
-        b.big('insert.headerFooter'),
-        c.wordArt,
-      ]),
+      b.group(
+        'text',
+        [
+          b.big('insert.shape.textBox', {
+            icon: <Icon name="insert.textBox" size={32} />,
+            iconName: 'insert.textBox',
+          }),
+          b.big('insert.headerFooter'),
+          c.wordArt,
+        ],
+        { collapseFirst: true },
+      ),
       b.group('symbols', [b.big('insert.symbol')]),
     ],
   };

@@ -16,7 +16,7 @@ const Y: f64 = 50.0;
 const W: f64 = 175.0;
 const H: f64 = 165.0;
 /// Height of a line and side of the cell of an upright letter.
-const LINE: f64 = 21.97;
+const LINE: f64 = 21.6;
 const CELL: f64 = 25.64;
 
 fn run(e: &mut Engine, cmd: &Value) -> Value {

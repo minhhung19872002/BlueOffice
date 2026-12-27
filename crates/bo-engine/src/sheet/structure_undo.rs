@@ -180,6 +180,21 @@ pub(super) fn check(ws: &Worksheet, shift: Shift) -> Result<()> {
 }
 
 impl SheetEngine {
+    /// Takes the content of the cells of `range`; the formats stay.
+    pub(super) fn empty_cells(&mut self, sheet: usize, range: CellRange) -> Result<()> {
+        self.edit(sheet, Recalc::All, |wb, _| {
+            let row = range.first.row;
+            let cells = (row, range.first.col)..=(row, range.last.col);
+            for (_, cell) in wb.sheets[sheet].cells.range_mut(cells) {
+                *cell = Cell {
+                    style: cell.style,
+                    ..Cell::default()
+                };
+            }
+            Ok(())
+        })
+    }
+
     /// Inserts empty cells over `range` or deletes its cells; the other cells of its columns
     /// (`down`) or rows move.
     pub(super) fn shift_cells(
@@ -193,6 +208,17 @@ impl SheetEngine {
         let ws = (wb.sheets.get(sheet)).ok_or(EngineError::PageOutOfRange(sheet))?;
         let shift = Shift::cells(range, down, insert);
         check(ws, shift)?;
+        if let Some((kept, rest)) = shift.keep_data_row(ws) {
+            let depth = self.undo.len();
+            self.empty_cells(sheet, kept)?;
+            if rest.is_some() {
+                let (a, b) = (range.first, range.last);
+                let below = CellRange::new(CellRef::new(a.row + 1, a.col), b);
+                self.shift_cells(sheet, below, down, insert)?;
+            }
+            self.merge_history_since(depth);
+            return Ok(());
+        }
         if wb
             .sheets
             .iter()

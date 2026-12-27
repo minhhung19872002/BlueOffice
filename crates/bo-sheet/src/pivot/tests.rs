@@ -2597,3 +2597,141 @@ fn several_values_have_the_lines_and_captions_of_the_reference() {
     assert_eq!(lines[3][n - 2..], [String::new(), String::new()]);
     assert_eq!(lines[3][..2], ["Sum of Doanh thu", "Count of Doanh thu"]);
 }
+
+// ------------------------------------------------------------- expand / collapse
+
+/// `rows2` with the item "Bắc" collapsed.
+fn closed(layout: PivotLayout) -> PivotSpec {
+    PivotSpec {
+        layout,
+        fields: region_opts(opts(|o| o.collapsed = vec![CellValue::Text("Bắc".into())])),
+        ..rows2()
+    }
+}
+
+// source: ECMA-376 Part 1, §18.10.1.45 item/@sd; lines measured black-box in the three forms
+#[test]
+fn a_collapsed_item_shows_one_line_with_its_values() {
+    assert_eq!(
+        report(&closed(PivotLayout::Tabular)),
+        [
+            "Region|Product|Sum",
+            "Bắc||230",
+            "Nam|Chè|30",
+            "|Gạo|100",
+            "Nam Total||130",
+            "Trung|Chè|40",
+            "Trung Total||40",
+            "Grand Total||400",
+        ]
+    );
+    let compact = [
+        "Row Labels|Sum",
+        "Bắc|230",
+        "Nam|130",
+        "Chè|30",
+        "Gạo|100",
+        "Trung|40",
+        "Chè|40",
+        "Grand Total|400",
+    ];
+    assert_eq!(report(&closed(PivotLayout::Compact)), compact);
+    // Its values show where the subtotals are at the bottom or off, too.
+    let mut off = closed(PivotLayout::Compact);
+    off.fields[0].subtotal = false;
+    assert_eq!(report(&off)[1..4], ["Bắc|230", "Nam", "Chè|30"]);
+    // On the columns it has one column and no labels below its own.
+    let across = PivotSpec {
+        rows: Vec::new(),
+        cols: vec![REGION, PRODUCT],
+        ..closed(PivotLayout::Tabular)
+    };
+    assert_eq!(
+        report(&across),
+        [
+            "|Region|Product",
+            "|Bắc|Nam||Nam Total|Trung|Trung Total|Grand Total",
+            "||Chè|Gạo||Chè",
+            "Sum|230|30|100|130|40|40|400",
+        ]
+    );
+}
+
+// source: rowItems of a report of the reference with values on the rows (`x v="1048832"`)
+#[test]
+fn a_collapsed_item_keeps_its_value_lines() {
+    let twice = PivotDataField {
+        name: Some("Twice".into()),
+        ..amount()
+    };
+    let spec = PivotSpec {
+        values: vec![amount(), twice],
+        data_on_rows: true,
+        ..closed(PivotLayout::Compact)
+    };
+    let wb = created(&spec);
+    let ws = &wb.sheets[1];
+    let col = |r: std::ops::Range<u32>| -> Vec<String> {
+        r.map(|r| text(ws, &CellRef::new(r, 0).to_string()))
+            .collect()
+    };
+    assert_eq!(col(1..6), ["Bắc", "Sum", "Twice", "Nam", "Chè"]);
+    assert_eq!(ws.pivots[0].row_items[1].items, [0, drill::NO_ITEM, 0]);
+    // The value names are one level below the innermost field in every item.
+    let indent = |r: u32| {
+        let style = ws.cell(r, 0).unwrap().style;
+        let align = wb.styles.xf(style).and_then(|x| x.alignment.clone());
+        align.and_then(|a| a.indent).unwrap_or(0)
+    };
+    assert_eq!([indent(1), indent(2), indent(5), indent(6)], [0, 2, 1, 2]);
+}
+
+#[test]
+fn items_are_expanded_and_collapsed_by_their_label() {
+    let mut wb = created(&PivotSpec {
+        layout: PivotLayout::Compact,
+        ..rows2()
+    });
+    let places = |wb: &Workbook| {
+        drill::buttons(&wb.sheets[1].pivots[0], &wb.pivot_caches[0], 10)
+            .into_iter()
+            .map(|b| (b.0, b.1))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(places(&wb), [(1, 0), (4, 0), (7, 0)]);
+    // Labels make room for the buttons, the innermost ones a level deeper.
+    let marks = drill::sheet_labels(&wb, 1, &(0..3), &(0..5), true);
+    let shifts: Vec<_> = marks.iter().map(|l| (l.row, l.shift, l.button)).collect();
+    assert_eq!(shifts.len(), 2);
+    assert_eq!((shifts[0].0, shifts[0].1), (1, 10.8));
+    assert_eq!((shifts[1].0, shifts[1].2), (2, None));
+    assert!((shifts[1].1 - 14.4).abs() < 1e-9);
+    // Not printed unless the report asks for it.
+    assert_eq!(
+        drill::sheet_labels(&wb, 1, &(0..3), &(0..5), false).len(),
+        0
+    );
+
+    let labels = PivotLabels::default();
+    let go = |wb: &mut Workbook, target, state| drill_pivot(wb, 1, 0, target, state, &labels);
+    let item = drill::DrillTarget::Item { row: 1, col: 0 };
+    assert_eq!(go(&mut wb, item, DrillState::Toggle), Ok(REGION));
+    assert_eq!(text(&wb.sheets[1], "A3"), "Nam");
+    assert_eq!(text(&wb.sheets[1], "B2"), "230");
+    assert_eq!(places(&wb), [(1, 0), (2, 0), (5, 0)]);
+    // A refresh keeps it.
+    refresh_pivot(&mut wb, 1, 0, &labels).unwrap();
+    assert_eq!(text(&wb.sheets[1], "A3"), "Nam");
+    assert_eq!(go(&mut wb, item, DrillState::Toggle), Ok(REGION));
+    assert_eq!(text(&wb.sheets[1], "A3"), "Chè");
+    // The whole field; the innermost field and a value cell have nothing to expand.
+    let all = drill::DrillTarget::Field(REGION);
+    go(&mut wb, all, DrillState::Collapse).unwrap();
+    assert_eq!(wb.sheets[1].pivots[0].location.rows(), 5);
+    go(&mut wb, all, DrillState::Expand).unwrap();
+    assert_eq!(wb.sheets[1].pivots[0].location.rows(), 10);
+    let inner = drill::DrillTarget::Field(PRODUCT);
+    assert!(go(&mut wb, inner, DrillState::Collapse).is_err());
+    let value = drill::DrillTarget::Item { row: 1, col: 1 };
+    assert!(go(&mut wb, value, DrillState::Toggle).is_err());
+}

@@ -235,7 +235,7 @@ describe('DocController', () => {
     expect(sent.at(-1)).toEqual({
       cmd: 'paste',
       internal: '[1]',
-      html: '',
+      html: '<b>x</b>',
       text: 'x',
       mode: 'keep',
     });

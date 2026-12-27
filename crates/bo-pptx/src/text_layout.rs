@@ -16,13 +16,11 @@ use bo_text::{FaceId, FontManager};
 use std::sync::Arc;
 
 mod effects;
-mod turned;
-pub(crate) use turned::Turn;
 
 const EMU_PT: f64 = 12_700.0;
 
 /// Inputs shared by every text body of a slide.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) struct TextEnv<'a> {
     pub theme: Option<&'a Theme>,
     pub colors: ColorContext<'a>,
@@ -35,8 +33,8 @@ pub(crate) struct TextEnv<'a> {
     pub rels: &'a [bo_model::slide::Rel],
     /// Keys ([`link_key`]) of the hyperlinks followed in the running show.
     pub followed: &'a [String],
-    /// Letters stand upright below each other (§20.1.10.83 wordArtVert); set by the layout.
-    pub upright: bool,
+    /// The letters stand upright below each other ([`stacks`]); set by [`arrange`].
+    pub stacked: bool,
     /// The text is bent or turned as a whole, and so is its reflection: none for each line.
     pub whole: bool,
 }
@@ -142,8 +140,10 @@ struct Style {
     synth_bold: bool,
     /// Space after each character, points (§21.1.2.3.9 rPr@spc, distributed lines).
     track: f64,
-    /// Every letter stands upright in a square cell (§20.1.10.83 wordArtVert).
-    upright: bool,
+    /// Pair kerning: from the size of §21.1.2.3.9 rPr@kern up.
+    kern: bool,
+    /// Upright letters below each other ([`Cell`]).
+    stacked: bool,
 }
 
 /// Advance factor of simulated bold. Black-box measurement of the reference presentation
@@ -277,6 +277,8 @@ struct Line {
     align: String,
     avail: f64,
     space_before: f64,
+    /// Largest text size: what a percentage of paragraph spacing is of (measured).
+    size: f64,
     /// Ended by a line break (§21.1.2.2.1 br).
     forced: bool,
 }
@@ -327,20 +329,34 @@ fn style_for(
     let face = fonts.resolve(family, bold, italic)?;
     let synth_bold = bold && !fonts.info(face).bold;
     let base = f64::from(rp.sz.unwrap_or(1800)) / 100.0;
+    // Autofit text (§21.1.2.1.3 fontScale) takes whole points, halves up: 18 pt at 92.5,
+    // 90 and 85 % is 17, 16 and 15 pt (measured, 33 sizes).
+    let base = if scale < 1.0 {
+        (base * scale + 0.5 + 1e-6).floor()
+    } else {
+        base * scale
+    };
     let baseline = f64::from(rp.baseline.unwrap_or(0)) / 100_000.0;
     // §21.1.2.3.9: super/subscript text is drawn smaller.
     let size = if baseline == 0.0 {
         base
     } else {
         base * 2.0 / 3.0
-    } * scale;
+    };
+    // Kerned from this size up; without the attribute, and at 0, not at all (measured).
+    let kern = rp
+        .attrs
+        .iter()
+        .find(|(k, _)| k == "kern")
+        .and_then(|(_, v)| v.parse::<f64>().ok())
+        .is_some_and(|k| k > 0.0 && size * 100.0 >= k);
     Some(Style {
         face,
         size: size.max(1.0),
         color: run_color(rp, env),
         underline: rp.u.as_deref().is_some_and(|u| u != "none"),
         strike: rp.strike.as_deref().is_some_and(|s| s != "noStrike"),
-        baseline: baseline * base * scale,
+        baseline: baseline * base,
         fx: run_fx(rp),
         highlight: rp
             .highlight
@@ -349,7 +365,8 @@ fn style_for(
         effects: effects::of(rp, scale, env).map(Arc::new),
         synth_bold,
         track: f64::from(rp.spc.unwrap_or(0)) / 100.0 * scale,
-        upright: env.upright,
+        kern,
+        stacked: env.stacked,
     })
 }
 
@@ -360,37 +377,50 @@ fn apply_caps(rp: &RunProps, s: &str) -> String {
     }
 }
 
-/// Ascent and descent of a line of `st` text (points). A desktop presentation app lays
-/// lines out with the Windows metrics (`OS/2.usWinAscent` / `usWinDescent`, as GDI does):
-/// measured with Calibri 24 / 54 pt at 100 / 90 / 80 % line spacing, the first baseline
-/// sits `spacing × (winAscent + winDescent) − winDescent` below the inset — the `hhea`
-/// values of the same font (0.75 / 0.25 em) put it 0.2 em too high. Fonts that set
-/// USE_TYPO_METRICS keep their typographic values.
+/// Ascent and descent of the font of `st` (points): the Windows metrics
+/// (`OS/2.usWinAscent` / `usWinDescent`, as GDI does), measured with Calibri 24 / 54 pt; the
+/// `hhea` values of the same font (0.75 / 0.25 em) put the baseline 0.2 em too high. Fonts
+/// that set USE_TYPO_METRICS keep their typographic values.
 fn metrics(fonts: &FontManager, st: &Style) -> (f64, f64) {
-    let info = fonts.info(st.face);
+    face_metrics(fonts, st.face, st.size)
+}
+
+fn face_metrics(fonts: &FontManager, face: FaceId, size: f64) -> (f64, f64) {
+    let info = fonts.info(face);
     let upem = f64::from(info.units_per_em.max(1));
     let (asc, desc) = if info.use_typo_metrics || info.win_ascent == 0 {
         (f64::from(info.ascender), -f64::from(info.descender))
     } else {
         (f64::from(info.win_ascent), f64::from(info.win_descent))
     };
-    let (asc, desc) = (asc / upem * st.size, (desc / upem * st.size).max(0.0));
-    if st.upright {
-        return ((asc + desc) * turned::CELL - desc, desc);
+    (asc / upem * size, (desc / upem * size).max(0.0))
+}
+
+/// Height above and below the baseline of a line of `st` text in single spacing, together
+/// 1.2 × the size in every font, shared in the proportion of its [`metrics`].
+///
+/// Measured on the reference app's own pages (layout round 18): 181 boxes in 26 fonts, 50 to
+/// 300 % and exact spacing, mixed sizes and fonts, reduced spacing; all but four (Gabriola,
+/// Cambria Math) within 0.13 pt.
+fn single_line(fonts: &FontManager, st: &Style) -> (f64, f64) {
+    let (asc, desc) = metrics(fonts, st);
+    if st.stacked {
+        // A column as wide as a letter is high ([`STACK_PITCH`]), the letters in its middle.
+        let extra = (asc + desc) * (STACK_PITCH - 1.0) / 2.0;
+        return (asc + extra, desc + extra);
     }
-    (asc, desc)
+    let k = st.size * 1.2 / (asc + desc).max(1e-6);
+    (asc * k, desc * k)
 }
 
 fn measure(fonts: &mut FontManager, st: &Style, text: &str) -> f64 {
-    if st.upright {
-        let (asc, desc) = metrics(fonts, st);
-        return (asc + desc + st.track) * clusters(fonts, st, text) as f64;
-    }
     let mut w = 0.0;
     for (range, face) in fonts.itemize(st.face, text) {
-        w += f64::from(fonts.measure(face, &text[range], st.size as f32));
+        w += shaped(fonts, st, face, &text[range])
+            .iter()
+            .map(|(_, a)| a)
+            .sum::<f64>();
     }
-    w *= st.adv();
     if st.track != 0.0 {
         w += st.track * clusters(fonts, st, text) as f64;
     }
@@ -399,12 +429,122 @@ fn measure(fonts: &mut FontManager, st: &Style, text: &str) -> f64 {
 
 /// `text` in glyphs. Slides have no ligatures: the reference app draws the "ti" of a title as two
 /// letters where the font would join them (measured), and there is no setting for it.
+///
+/// Each glyph comes with its advance in points and the kerning after it. The reference app
+/// rounds the width of every character to 1/576 inch (1/8 pt) and adds kerning to that; all
+/// 762 line ends of 168 boxes in six fonts from 10.5 to 24 pt follow from it (measured, layout
+/// round 18), 13 of them do not from the exact widths.
+fn glyph_advances(
+    fonts: &mut FontManager,
+    st: &Style,
+    face: FaceId,
+    text: &str,
+) -> Vec<(bo_text::ShapedGlyph, f64, f64)> {
+    const NO_LIGATURES: [([u8; 4], u32); 2] = [(*b"liga", 0), (*b"clig", 0)];
+    let k = st.size / f64::from(fonts.info(face).units_per_em.max(1)) * st.adv();
+    let step = |units: i32| (f64::from(units) * k * 8.0 + 0.5).floor() / 8.0;
+    let plain = fonts.shape_features(face, text, false, &NO_LIGATURES);
+    if st.kern {
+        let kerned = fonts.shape_features(face, text, true, &NO_LIGATURES);
+        if kerned.len() == plain.len() {
+            return kerned
+                .iter()
+                .zip(plain.iter())
+                .map(|(g, p)| {
+                    let kern = f64::from(g.x_advance - p.x_advance) * k;
+                    (*g, step(p.x_advance), kern)
+                })
+                .collect();
+        }
+    }
+    plain.iter().map(|g| (*g, step(g.x_advance), 0.0)).collect()
+}
+
+/// The glyphs of `text` with their advances along the line ([`glyph_advances`], [`Cell`]).
 fn shaped(
     fonts: &mut FontManager,
-    face: bo_text::FaceId,
+    st: &Style,
+    face: FaceId,
     text: &str,
-) -> std::sync::Arc<[bo_text::ShapedGlyph]> {
-    fonts.shape_features(face, text, true, &[(*b"liga", 0), (*b"clig", 0)])
+) -> Vec<(bo_text::ShapedGlyph, f64)> {
+    if !st.stacked {
+        return glyph_advances(fonts, st, face, text)
+            .into_iter()
+            .map(|(g, advance, kern)| (g, advance + kern))
+            .collect();
+    }
+    let mut out = Vec::new();
+    for cell in cells(fonts, st, face, text) {
+        let mut length = cell.length;
+        for (g, _) in cell.glyphs {
+            out.push((g, std::mem::take(&mut length)));
+        }
+    }
+    out
+}
+
+/// Height of the cell of a stacked letter, and width of its column, against the ascent and
+/// descent of the font together. §20.1.10.83 ST_TextVerticalType wordArtVert, measured on the
+/// reference app's own pages (layout round 18, 1,096 letters in 65 boxes, six fonts, 10 to
+/// 28 pt): the letter stands on its descent at the foot of the cell.
+const STACK_PITCH: f64 = 7.0 / 6.0;
+
+/// A letter (with its marks) of stacked text (`wordArtVert`).
+struct Cell {
+    /// Glyphs with their places from the left edge of the letter.
+    glyphs: Vec<(bo_text::ShapedGlyph, f64)>,
+    /// Its own width.
+    width: f64,
+    /// Space it takes along the line.
+    length: f64,
+    /// Byte offset of its first character.
+    at: usize,
+    /// Drawn upright; otherwise it lies on its side as in turned text.
+    upright: bool,
+}
+
+/// Characters lying on their side in stacked text (measured): brackets, the ellipsis, arrows,
+/// the long vowel mark; Arabic letters join along the line.
+fn lies(c: char) -> bool {
+    matches!(
+        c,
+        '(' | ')' | '[' | ']' | '{' | '}' | '<' | '>' | '…' | 'ー'
+            | '\u{0600}'..='\u{06FF}'
+            | '\u{2190}'..='\u{21FF}'
+            | '\u{3008}'..='\u{3011}'
+            | '\u{3014}'..='\u{301B}'
+            | '（' | '）' | '［' | '］' | '｛' | '｝'
+    )
+}
+
+fn cells(fonts: &mut FontManager, st: &Style, face: FaceId, text: &str) -> Vec<Cell> {
+    let (asc, desc) = face_metrics(fonts, face, st.size);
+    let pitch = (asc + desc) * STACK_PITCH;
+    let mut out: Vec<Cell> = Vec::new();
+    let mut last = None;
+    for (g, advance, kern) in glyph_advances(fonts, st, face, text) {
+        let at = g.cluster as usize;
+        if last != Some(at) {
+            last = Some(at);
+            let c = text.get(at..).and_then(|t| t.chars().next());
+            let upright = !c.is_some_and(lies);
+            out.push(Cell {
+                glyphs: Vec::new(),
+                width: 0.0,
+                length: if upright { pitch } else { 0.0 },
+                at,
+                upright,
+            });
+        }
+        if let Some(cell) = out.last_mut() {
+            cell.glyphs.push((g, cell.width));
+            cell.width += advance;
+            cell.length += kern + if cell.upright { 0.0 } else { advance };
+        }
+    }
+    // Right-to-left letters run down in reading order, too (measured).
+    out.sort_by_key(|c| c.at);
+    out
 }
 
 /// Characters of `text` as shaped (a letter and its marks count once): what
@@ -413,7 +553,7 @@ fn clusters(fonts: &mut FontManager, st: &Style, text: &str) -> usize {
     let mut n = 0;
     for (range, face) in fonts.itemize(st.face, text) {
         let mut last = None;
-        for g in shaped(fonts, face, &text[range]).iter() {
+        for (g, _) in shaped(fonts, st, face, &text[range]) {
             if last != Some(g.cluster) {
                 n += 1;
                 last = Some(g.cluster);
@@ -934,6 +1074,10 @@ fn layout_paragraph(
             continue;
         }
         let start = span_starts[si];
+        // A line may also end where the run does.
+        if !cur.is_empty() && breaks.binary_search(&start).is_ok() {
+            words.push((std::mem::take(&mut cur), false));
+        }
         let mut pos = 0;
         let map = SrcMap::new(t, *range);
         for &b in breaks.iter().filter(|&&b| b > start && b < start + t.len()) {
@@ -970,17 +1114,6 @@ fn layout_paragraph(
         Some(Spacing::Points(_)) => None,
         None => Some((1.0 - ln_reduction).max(0.1)),
     };
-    let first_size = spans
-        .first()
-        .map(|s| s.1.size)
-        .or(end_style.as_ref().map(|s| s.size))
-        .unwrap_or(18.0);
-    let space_before = if first {
-        0.0
-    } else {
-        spacing(ppr.spc_bef, first_size)
-    };
-    let space_after = spacing(ppr.spc_aft, first_size);
 
     let mut lines: Vec<Line> = Vec::new();
     let stops = TabStops::of(ppr);
@@ -1003,26 +1136,51 @@ fn layout_paragraph(
             let (start, avail) = new_line_avail(n);
             let mut asc: f64 = 0.0;
             let mut desc: f64 = 0.0;
+            // Single spacing of the text; an equation takes the height it needs.
+            let mut natural: f64 = 0.0;
+            let mut size: f64 = 0.0;
             for p in &pieces {
                 let (a, d) = match &p.math {
                     Some(g) => (f64::from(g.asc), f64::from(g.desc)),
-                    None => metrics(fonts, &p.style),
+                    None => single_line(fonts, &p.style),
                 };
                 asc = asc.max(a);
                 desc = desc.max(d);
+                natural = natural.max(a + d);
+                size = size.max(p.style.size);
             }
             if pieces.is_empty() || pieces.iter().all(|p| p.text.is_empty()) {
                 if let Some(es) = &end_style {
-                    let (a, d) = metrics(fonts, es);
+                    let (a, d) = single_line(fonts, es);
                     asc = asc.max(a);
                     desc = desc.max(d);
+                    natural = natural.max(a + d);
+                    size = size.max(es.size);
                 }
             }
-            let natural = asc + desc;
+            let equation = pieces.iter().any(|p| p.math.is_some());
+            if equation {
+                natural = asc + desc;
+            }
             let height = match (pct, ppr.ln_spc) {
                 (Some(p), _) => natural * p,
                 (None, Some(Spacing::Points(v))) => f64::from(v) / 100.0,
                 _ => natural,
+            };
+            // Fonts of one size share the line; closer lines lose their top, down to a
+            // baseline at three quarters of the height, where wider lines have it, too.
+            let single = natural * asc / (asc + desc).max(1e-6);
+            let baseline = if equation {
+                height - desc
+            } else if (height - natural).abs() < 1e-6 {
+                single
+            } else if height < natural {
+                (single - (natural - height)).max(0.75 * height)
+            } else if env.stacked {
+                // Wider columns have the room on their right (measured).
+                height - (natural - single)
+            } else {
+                0.75 * height
             };
             // A tab at the end of the line hangs over its edge.
             if let Some((p, before)) = pieces.split_last_mut().filter(|(p, _)| p.text == "\t") {
@@ -1034,7 +1192,7 @@ fn layout_paragraph(
             lines.push(Line {
                 pieces,
                 width,
-                descent: desc,
+                descent: height - baseline,
                 height,
                 indent: start,
                 bullet: None,
@@ -1042,6 +1200,7 @@ fn layout_paragraph(
                 align: String::new(),
                 avail,
                 space_before: 0.0,
+                size,
                 forced,
             });
         };
@@ -1093,8 +1252,11 @@ fn layout_paragraph(
     }
     if let Some(l) = lines.first_mut() {
         l.bullet = bullet;
-        l.space_before = space_before;
+        if !first {
+            l.space_before = spacing(ppr.spc_bef, l.size);
+        }
     }
+    let space_after = spacing(ppr.spc_aft, lines.last().map_or(18.0, |l| l.size));
     // §21.1.10.59: justified text leaves the last line and lines ended by a break as they
     // are; distributed text stretches every line.
     let count = lines.len();
@@ -1197,18 +1359,13 @@ fn prefix_advances(fonts: &mut FontManager, st: &Style, text: &str) -> Vec<f64> 
     let mut per_char = vec![0.0f64; starts.len()];
     let mut last = None;
     for (range, face) in fonts.itemize(st.face, text) {
-        let upem = f64::from(fonts.info(face).units_per_em.max(1));
-        let k = st.size / upem * st.adv();
-        let cell = st.upright.then(|| metrics(fonts, st));
-        for g in shaped(fonts, face, &text[range.clone()]).iter() {
+        for (g, advance) in shaped(fonts, st, face, &text[range.clone()]) {
             let byte = range.start + g.cluster as usize;
             let ci = starts.partition_point(|&b| b <= byte).saturating_sub(1);
             if let Some(w) = per_char.get_mut(ci) {
-                if cell.is_none() {
-                    *w += f64::from(g.x_advance) * k;
-                }
+                *w += advance;
                 if last != Some(byte) {
-                    *w += st.track + cell.map_or(0.0, |(a, d)| a + d);
+                    *w += st.track;
                     last = Some(byte);
                 }
             }
@@ -1396,6 +1553,70 @@ struct PlacedLine {
     x_start: f64,
 }
 
+/// Degrees the lines of a body are turned by (§21.1.2.1.1 bodyPr@vert, §20.1.10.83
+/// ST_TextVerticalType). Letters stacked upright (`wordArtVert`) stand in lines running down.
+pub fn text_turn(bp: &BodyProps) -> f64 {
+    match bp.vert.as_deref() {
+        Some("vert" | "eaVert" | "mongolianVert" | "wordArtVert" | "wordArtVertRtl") => 90.0,
+        Some("vert270") => 270.0,
+        _ => 0.0,
+    }
+}
+
+/// Matrix from the box turned by [`text_turn`] with the text to the `w` × `h` box itself.
+pub(crate) fn turn_matrix(turn: f64, (w, h): (f64, f64)) -> [f64; 6] {
+    match turn {
+        90.0 => [0.0, 1.0, -1.0, 0.0, w, 0.0],
+        270.0 => [0.0, -1.0, 1.0, 0.0, 0.0, h],
+        _ => [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+    }
+}
+
+/// Whether the letters stand upright below each other (§20.1.10.83 wordArtVert).
+fn stacks(bp: &BodyProps) -> bool {
+    matches!(bp.vert.as_deref(), Some("wordArtVert" | "wordArtVertRtl"))
+}
+
+/// Whether the lines running down follow each other from the left to the right (§20.1.10.83
+/// mongolianVert, wordArtVert).
+pub(crate) fn from_left(vert: Option<&str>) -> bool {
+    matches!(vert, Some("mongolianVert" | "wordArtVert"))
+}
+
+/// The text rectangle `rect` of a `w` × `h` shape and the body properties as the turned text
+/// sees them. The insets stay at their sides of the shape (measured, layout round 18).
+pub(crate) fn turned_body(
+    bp: &BodyProps,
+    rect: [f64; 4],
+    (w, h): (f64, f64),
+) -> ([f64; 4], BodyProps) {
+    let turn = text_turn(bp);
+    let mut out = bp.clone();
+    if turn == 0.0 {
+        return (rect, out);
+    }
+    let [l, t, r, b] = rect;
+    let side = Some(bp.l_ins.unwrap_or(91_440));
+    let top = Some(bp.t_ins.unwrap_or(45_720));
+    let right = Some(bp.r_ins.unwrap_or(91_440));
+    let bottom = Some(bp.b_ins.unwrap_or(45_720));
+    let sides;
+    let rect = if turn == 270.0 {
+        sides = [bottom, side, top, right];
+        [h - b, l, h - t, r]
+    } else {
+        // Lines from the left count their first side from there.
+        sides = if from_left(bp.vert.as_deref()) {
+            [top, side, bottom, right]
+        } else {
+            [top, right, bottom, side]
+        };
+        [t, w - r, b, w - l]
+    };
+    [out.l_ins, out.t_ins, out.r_ins, out.b_ins] = sides;
+    (rect, out)
+}
+
 /// A laid-out text body (shared by drawing and caret geometry).
 struct Arranged {
     layout: Vec<ParaLayout>,
@@ -1416,10 +1637,9 @@ fn arrange(
     fonts: &mut FontManager,
     from_full_scale: bool,
 ) -> Arranged {
-    let turn = Turn::of(bp.vert.as_deref());
     let env = &TextEnv {
-        upright: turn.upright(),
-        ..*env
+        stacked: stacks(bp),
+        ..env.clone()
     };
     // §21.1.2.1.1 bodyPr insets (defaults 0.1" left/right, 0.05" top/bottom).
     let t_ins = bp.t_ins.unwrap_or(45_720) as f64 / EMU_PT;
@@ -1503,11 +1723,7 @@ fn arrange(
         let x0 = l + ci as f64 * (col_w + spc_col);
         for &(ly, pi, li) in col {
             let line = &layout[pi].lines[li];
-            let top = if turn.reversed() {
-                b - dy - ly - line.height
-            } else {
-                t + dy + ly
-            };
+            let top = t + dy + ly;
             let baseline = top + line.height - line.descent;
             // Unwrapped text (wrap="none") aligns within the box, not the unbounded line.
             let avail = if wrap {
@@ -1515,7 +1731,13 @@ fn arrange(
             } else {
                 (col_w - line.indent).max(0.0)
             };
-            let extra = (avail - line.width).max(0.0);
+            // Unwrapped text wider than its box sticks out on both sides when it is centred,
+            // on the left when it is right-aligned (measured, layout round 18).
+            let extra = if wrap {
+                (avail - line.width).max(0.0)
+            } else {
+                avail - line.width
+            };
             let x_start = x0
                 + line.indent
                 + match line.align.as_str() {
@@ -1533,6 +1755,14 @@ fn arrange(
             });
         }
     }
+    // §20.1.10.83 mongolianVert, wordArtVert: the columns run from the left to the right.
+    if from_left(bp.vert.as_deref()) {
+        for l in &mut lines {
+            let line = &layout[l.para].lines[l.line];
+            l.top = rect[1] + rect[3] - l.top - line.height;
+            l.baseline = l.top + line.height - line.descent;
+        }
+    }
     Arranged {
         layout,
         lines,
@@ -1543,7 +1773,7 @@ fn arrange(
 }
 
 /// Lay out and draw a text body inside `rect` = [l, t, r, b] (points, local). Turned text is
-/// drawn in its reading frame ([`Turn`]): the caller gives the body and rectangle in it.
+/// drawn in its reading frame: the caller gives the body and rectangle of [`turned_body`].
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_text(
     body: &TextBody,
@@ -1585,22 +1815,28 @@ pub(crate) fn draw_text_fx(
     let a = arrange(body, bp, stack, rect, env, fonts, false);
     for pl in &a.lines {
         let line = &a.layout[pl.para].lines[pl.line];
-        let mid = pl.top + line.height / 2.0;
-        let mut put = |p: &Piece, x: f64, fonts: &mut FontManager, out: &mut Vec<Command>| {
-            if p.style.upright && p.math.is_none() {
-                turned::emit_upright(fonts, p, x, mid, out, &mut fx);
-            } else {
-                emit(fonts, p, x, pl.baseline, out, &mut fx);
-            }
-        };
+        // Middle of a column of stacked letters, of all sizes on it.
+        let (above, below) = line
+            .pieces
+            .iter()
+            .map(|p| single_line(fonts, &p.style))
+            .fold((0.0_f64, 0.0), |m, l| if l.0 > m.0 { l } else { m });
+        let place = (pl.baseline, pl.baseline - (above - below) / 2.0);
         if let Some(bu) = &line.bullet {
-            put(bu, pl.x0 + line.bullet_x, fonts, out);
+            // The bullet keeps its distance to centred and right-aligned text (measured).
+            let shift = pl.x_start - pl.x0 - line.indent;
+            let x = pl.x0 + line.bullet_x + shift;
+            emit(fonts, bu, x, place, out, &mut fx);
         }
         // Highlights lie under all glyphs of the line: a letter may reach over its neighbour's.
         let mut x = pl.x_start;
         for p in &line.pieces {
             if let (Some(color), true) = (p.style.highlight, p.width > 0.0) {
-                let (asc, desc) = metrics(fonts, &p.style);
+                let (asc, desc) = if p.style.stacked {
+                    single_line(fonts, &p.style)
+                } else {
+                    metrics(fonts, &p.style)
+                };
                 out.push(Command::FillRect {
                     x: x as f32,
                     y: (pl.baseline - p.style.baseline - asc) as f32,
@@ -1613,7 +1849,7 @@ pub(crate) fn draw_text_fx(
         }
         let mut x = pl.x_start;
         for p in &line.pieces {
-            put(p, x, fonts, out);
+            emit(fonts, p, x, place, out, &mut fx);
             x += p.width;
         }
     }
@@ -1666,11 +1902,6 @@ pub struct TextGeometry {
     pub font_scale: f64,
     /// Line spacing reduction as a fraction (0.2 = 20 %).
     pub ln_spc_reduction: f64,
-    /// Clockwise turn of the text in its box, degrees (§21.1.2.1.1 bodyPr@vert): the lines lie
-    /// in the box turned by it about its centre.
-    pub turn: f64,
-    /// The lines follow each other upwards (`mongolianVert`, `wordArtVert`).
-    pub reversed: bool,
     /// The equations in reading order, without those that cannot be laid out.
     pub maths: Vec<MathPlace>,
 }
@@ -1698,12 +1929,14 @@ impl TextGeometry {
 
     /// Offset nearest to a local point.
     pub fn offset_at(&self, x: f64, y: f64) -> usize {
-        let line = if self.reversed {
-            self.lines.iter().find(|l| y >= l.top)
-        } else {
-            self.lines.iter().find(|l| y < l.top + l.height)
-        };
-        let Some(line) = line.or(self.lines.last()) else {
+        // Lines of `mongolianVert` and `wordArtVert` text go up.
+        let up = matches!(&self.lines[..], [a, .., b] if b.top < a.top);
+        let Some(line) = self
+            .lines
+            .iter()
+            .find(|l| if up { y >= l.top } else { y < l.top + l.height })
+            .or(self.lines.last())
+        else {
             return 0;
         };
         let mut best = (line.start, f64::MAX);
@@ -1817,8 +2050,6 @@ pub fn text_geometry(
         content_height: a.content_h,
         font_scale: a.scale,
         ln_spc_reduction: a.reduction,
-        turn: 0.0,
-        reversed: Turn::of(bp.vert.as_deref()).reversed(),
         maths,
     }
 }
@@ -1890,7 +2121,8 @@ fn layout_all(
             }
             _ => {
                 if !p.text().trim().is_empty() {
-                    counters[lvl] = None;
+                    // Deeper lists start again as well (measured, layout round 18).
+                    counters[lvl..].fill(None);
                 }
                 None
             }
@@ -1919,7 +2151,7 @@ fn emit(
     fonts: &mut FontManager,
     p: &Piece,
     x: f64,
-    baseline: f64,
+    (baseline, mid): (f64, f64),
     out: &mut Vec<Command>,
     fx: &mut Vec<TextFx>,
 ) {
@@ -1971,91 +2203,38 @@ fn emit(
         return;
     }
     let st = &p.style;
+    if st.stacked {
+        emit_stacked(fonts, p, text, (x, mid - st.baseline), out, fx);
+        return;
+    }
     let y = baseline - st.baseline;
     let mut gx = 0.0_f64;
     for (range, face) in fonts.itemize(st.face, text) {
         let sub = &text[range.clone()];
         let upem = f64::from(fonts.info(face).units_per_em.max(1));
         let k = st.size / upem * st.adv();
-        let shaped = shaped(fonts, face, sub);
+        let shaped = shaped(fonts, st, face, sub);
         let mut glyphs = Vec::with_capacity(shaped.len());
         let mut adv = 0.0_f64;
         // Letter spacing so far.
         let mut gap = 0.0_f64;
         let mut last = None;
-        for g in shaped.iter() {
+        for (g, advance) in shaped {
             if last.is_some_and(|c| c != g.cluster) {
                 gap += st.track;
             }
             last = Some(g.cluster);
             glyphs.push(Glyph(
                 g.glyph_id,
-                ((adv + f64::from(g.x_offset)) * k + gap) as f32,
+                (adv + f64::from(g.x_offset) * k + gap) as f32,
                 (-f64::from(g.y_offset) * k) as f32,
                 g.cluster,
             ));
-            adv += f64::from(g.x_advance);
+            adv += advance;
         }
-        let filled = st.color.3 > 0 || st.fx.as_ref().is_some_and(|f| f.fill.is_some());
-        // The outline has the effects of the letters, too (measured on the reference app).
-        let line = st.fx.as_ref().and_then(|f| f.line.as_ref());
-        let around = (st.effects.as_ref())
-            .filter(|_| filled && !sub.trim().is_empty())
-            .map(|e| (e.clone(), glyphs.clone()));
-        let letters = |glyphs| effects::Letters {
-            face,
-            glyphs,
-            x: x + gx,
-            y,
-            width: adv * k + gap,
-            size: st.size,
-            color: st.color,
-            outline: line.map_or(0.0, |l| l.w.unwrap_or(9_525) as f64 / EMU_PT),
-            fx: st.fx.as_ref(),
-            ascent: effects::ascent(fonts, st),
-        };
-        if let Some((e, glyphs)) = &around {
-            e.behind(fonts, &letters(glyphs), out, fx);
-        }
-        if let (Some(f), false) = (&st.fx, sub.trim().is_empty()) {
-            // WordArt fill / outline: the glyph outlines as a path, painted by the caller.
-            fx.push(TextFx {
-                index: out.len(),
-                fx: f.clone(),
-                copy: false,
-            });
-            out.push(Command::Path {
-                segs: glyph_path(fonts, face, st.size, (x + gx, y), &glyphs),
-                fill: (st.color.3 > 0).then_some(bo_render::Paint::Solid { color: st.color }),
-                stroke: None,
-            });
-        } else if !sub.trim().is_empty() && st.color.3 > 0 {
-            if st.synth_bold {
-                // Simulated bold: the run again, smeared to the right.
-                out.push(Command::Glyphs {
-                    face: face.0,
-                    size: st.size as f32,
-                    x: (x + gx + st.size * SYNTH_BOLD_SMEAR) as f32,
-                    y: y as f32,
-                    color: st.color,
-                    text: sub.to_owned(),
-                    glyphs: glyphs.clone(),
-                });
-            }
-            out.push(Command::Glyphs {
-                face: face.0,
-                size: st.size as f32,
-                x: (x + gx) as f32,
-                y: y as f32,
-                color: st.color,
-                text: sub.to_owned(),
-                glyphs,
-            });
-        }
-        if let Some((e, glyphs)) = &around {
-            e.over(fonts, &letters(glyphs), out);
-        }
-        gx += adv * k + gap + if last.is_some() { st.track } else { 0.0 };
+        let place = (x + gx, y, adv + gap);
+        draw_glyphs(fonts, st, (face, sub), place, glyphs, false, out, fx);
+        gx += adv + gap + if last.is_some() { st.track } else { 0.0 };
     }
     let info = fonts.info(st.face);
     let upem = f64::from(info.units_per_em.max(1));
@@ -2070,6 +2249,221 @@ fn emit(
     if st.strike {
         let sy = y - f64::from(info.strikeout_position) * k;
         out.push(line_cmd(x, sy, x + w, thick, st.color));
+    }
+}
+
+/// Draws the glyphs of `text`, `width` wide, from (`x`, `y`) with the effects around them,
+/// filled or as outlines. `upright` ones lie
+/// in the page's own directions: the text there is turned back by 90°, (`x`, `y`) → (`y`, −`x`).
+#[allow(clippy::too_many_arguments)]
+fn draw_glyphs(
+    fonts: &FontManager,
+    st: &Style,
+    (face, sub): (FaceId, &str),
+    (x, y, width): (f64, f64, f64),
+    glyphs: Vec<Glyph>,
+    upright: bool,
+    out: &mut Vec<Command>,
+    fx: &mut Vec<TextFx>,
+) {
+    let path = |at: (f64, f64)| {
+        let segs = glyph_path(fonts, face, st.size, at, &glyphs);
+        if upright {
+            segs.into_iter().map(turned_back).collect::<Vec<_>>()
+        } else {
+            segs
+        }
+    };
+    let back = [0.0, -1.0, 1.0, 0.0, 0.0, 0.0];
+    let filled = st.color.3 > 0 || st.fx.as_ref().is_some_and(|f| f.fill.is_some());
+    // The outline has the effects of the letters, too (measured on the reference app).
+    let line = st.fx.as_ref().and_then(|f| f.line.as_ref());
+    let own = glyphs.clone();
+    let around = (st.effects.as_ref())
+        .filter(|_| filled && !sub.trim().is_empty())
+        .map(|e| {
+            let letters = effects::Letters {
+                face,
+                glyphs: &own,
+                x,
+                y,
+                width,
+                size: st.size,
+                color: st.color,
+                outline: line.map_or(0.0, |l| l.w.unwrap_or(9_525) as f64 / EMU_PT),
+                fx: st.fx.as_ref(),
+                ascent: effects::ascent(fonts, st),
+            };
+            (e, letters)
+        });
+    if let Some((e, letters)) = &around {
+        if upright {
+            out.push(Command::PushTransform { m: back });
+        }
+        e.behind(fonts, letters, out, fx);
+        if upright {
+            out.push(Command::PopTransform);
+        }
+    }
+    if let (Some(f), false) = (&st.fx, sub.trim().is_empty()) {
+        // WordArt fill / outline: the glyph outlines as a path, painted by the caller.
+        fx.push(TextFx {
+            index: out.len(),
+            fx: f.clone(),
+            copy: false,
+        });
+        out.push(Command::Path {
+            segs: path((x, y)),
+            fill: (st.color.3 > 0).then_some(bo_render::Paint::Solid { color: st.color }),
+            stroke: None,
+        });
+    } else if !sub.trim().is_empty() && st.color.3 > 0 {
+        if upright {
+            out.push(Command::PushTransform { m: back });
+        }
+        if st.synth_bold {
+            // Simulated bold: the run again, smeared to the right.
+            out.push(Command::Glyphs {
+                face: face.0,
+                size: st.size as f32,
+                x: (x + st.size * SYNTH_BOLD_SMEAR) as f32,
+                y: y as f32,
+                color: st.color,
+                text: sub.to_owned(),
+                glyphs: glyphs.clone(),
+            });
+        }
+        out.push(Command::Glyphs {
+            face: face.0,
+            size: st.size as f32,
+            x: x as f32,
+            y: y as f32,
+            color: st.color,
+            text: sub.to_owned(),
+            glyphs,
+        });
+        if upright {
+            out.push(Command::PopTransform);
+        }
+    }
+    if let Some((e, letters)) = &around {
+        if upright {
+            out.push(Command::PushTransform { m: back });
+        }
+        e.over(fonts, letters, out);
+        if upright {
+            out.push(Command::PopTransform);
+        }
+    }
+}
+
+/// A segment of an upright letter in the directions of the turned text around it.
+fn turned_back(s: PathSeg) -> PathSeg {
+    match s {
+        PathSeg::M(x, y) => PathSeg::M(y, -x),
+        PathSeg::L(x, y) => PathSeg::L(y, -x),
+        PathSeg::Q(a, b, x, y) => PathSeg::Q(b, -a, y, -x),
+        PathSeg::C(a, b, c, d, x, y) => PathSeg::C(b, -a, d, -c, y, -x),
+        PathSeg::Z => PathSeg::Z,
+    }
+}
+
+/// Draws a piece of stacked text ([`Cell`]) from `x` along the line, `mid` its middle across.
+fn emit_stacked(
+    fonts: &mut FontManager,
+    p: &Piece,
+    text: &str,
+    (x, mid): (f64, f64),
+    out: &mut Vec<Command>,
+    fx: &mut Vec<TextFx>,
+) {
+    let st = &p.style;
+    let info = fonts.info(st.face);
+    let k = st.size / f64::from(info.units_per_em.max(1));
+    let thick = (f64::from(info.underline_thickness) * k).max(0.5);
+    let under = f64::from(info.underline_position) * k;
+    let strike = f64::from(info.strikeout_position) * k;
+    let mut gx = x;
+    for (range, face) in fonts.itemize(st.face, text) {
+        let sub = &text[range];
+        let (asc, desc) = face_metrics(fonts, face, st.size);
+        let k = st.size / f64::from(fonts.info(face).units_per_em.max(1)) * st.adv();
+        let cells = cells(fonts, st, face, sub);
+        let mut i = 0;
+        while i < cells.len() {
+            // Letters of one direction together, but each upright one has its effects.
+            let upright = cells[i].upright;
+            let alone = upright && st.effects.is_some();
+            let n = cells[i..]
+                .iter()
+                .take_while(|c| c.upright == upright)
+                .take(if alone { 1 } else { usize::MAX })
+                .count();
+            let from = cells[i].at;
+            let to = cells.get(i + n).map_or(sub.len(), |c| c.at);
+            // Where the first letter stands: across and along the line.
+            let start = gx;
+            let mut glyphs = Vec::new();
+            for c in &cells[i..i + n] {
+                for (g, at) in &c.glyphs {
+                    let (dx, dy) = if upright {
+                        (at - c.width / 2.0, gx - start)
+                    } else {
+                        (gx - start + at, 0.0)
+                    };
+                    glyphs.push(Glyph(
+                        g.glyph_id,
+                        (dx + f64::from(g.x_offset) * k) as f32,
+                        (dy - f64::from(g.y_offset) * k) as f32,
+                        g.cluster - from as u32,
+                    ));
+                }
+                if st.strike {
+                    // Each letter is struck through on its own (measured).
+                    let along = gx + c.length - desc - strike;
+                    out.push(Command::Line {
+                        x1: along as f32,
+                        y1: (mid - c.width / 2.0) as f32,
+                        x2: along as f32,
+                        y2: (mid + c.width / 2.0) as f32,
+                        width: thick as f32,
+                        color: st.color,
+                        dash: None,
+                    });
+                }
+                gx += c.length + st.track;
+            }
+            let run = (face, &sub[from..to]);
+            if upright {
+                let foot = start + (asc + desc) * STACK_PITCH - desc;
+                // Glyphs count from the middle of the column.
+                let left = cells[i].width / 2.0;
+                for g in &mut glyphs {
+                    g.1 += left as f32;
+                }
+                let place = (-mid - left, foot, cells[i].width);
+                draw_glyphs(fonts, st, run, place, glyphs, true, out, fx);
+            } else {
+                let y = mid + (asc - desc) / 2.0;
+                draw_glyphs(
+                    fonts,
+                    st,
+                    run,
+                    (start, y, gx - start),
+                    glyphs,
+                    false,
+                    out,
+                    fx,
+                );
+            }
+            i += n;
+        }
+    }
+    // §21.1.2.3.9 rPr@u: at the left of the column.
+    if st.underline {
+        let (asc, desc) = metrics(fonts, st);
+        let y = mid + (asc - desc) / 2.0 - under;
+        out.push(line_cmd(x, y, x + p.width - p.trailing, thick, st.color));
     }
 }
 
@@ -2088,12 +2482,14 @@ fn line_cmd(x1: f64, y: f64, x2: f64, width: f64, color: Rgba) -> Command {
 #[cfg(test)]
 mod tests {
     use super::{
-        auto_number, measure, push_piece, symbol_bullet, text_geometry, CaretLine, Piece, Style,
-        TextEnv, TextGeometry, WordCursor, GEOMETRY_MEASURES, LONG_WORD_CHARS,
+        auto_number, cells, layout_all, measure, prefix_advances, push_piece, symbol_bullet,
+        text_geometry, turned_body, CaretLine, Piece, Style, TextEnv, TextGeometry, WordCursor,
+        GEOMETRY_MEASURES, LONG_WORD_CHARS,
     };
     use crate::inherit::TextStyleStack;
     use bo_model::slide::{
-        Attrs, BodyProps, ParaProps, Paragraph, RunProps, TabStop, TextBody, TextFont, TextRun,
+        Attrs, BodyProps, Bullet, ParaProps, Paragraph, RunProps, TabStop, TextBody, TextFont,
+        TextRun,
     };
     use bo_render::Rgba;
     use bo_text::FontManager;
@@ -2115,7 +2511,8 @@ mod tests {
             synth_bold: false,
             highlight: None,
             track: 0.0,
-            upright: false,
+            kern: false,
+            stacked: false,
         };
         (fm, st)
     }
@@ -2185,6 +2582,296 @@ mod tests {
         );
     }
 
+    /// §21.1.2.3.9 rPr@kern and the 1/576 inch the widths of characters are rounded to.
+    #[test]
+    fn widths_are_whole_eighths_and_kerning_comes_on_top() {
+        let (mut fm, mut st) = fonts_and_style();
+        for size in [10.5, 12.0, 17.0, 20.0] {
+            st.size = size;
+            st.kern = false;
+            for text in ["n", "To", "Quy trình", "AVA y,"] {
+                let w = measure(&mut fm, &st, text) * 8.0;
+                assert!((w - w.round()).abs() < 1e-6, "{text} {size}: {w}");
+            }
+        }
+        let loose = measure(&mut fm, &st, "AVAVAV");
+        st.kern = true;
+        let tight = measure(&mut fm, &st, "AVAVAV");
+        assert!(tight < loose - 1.0, "{tight} {loose}");
+        let cum = prefix_advances(&mut fm, &st, "AVAVAV");
+        assert!((cum[6] - tight).abs() < 1e-6);
+    }
+
+    /// Baselines of `n` lines of 20 pt text at `spacing`, from the top of the text.
+    fn baselines(spacing: Option<bo_model::slide::Spacing>, sizes: &[i32]) -> Vec<(f64, f64)> {
+        let (mut fm, _) = fonts_and_style();
+        let run = |sz: &i32| TextRun::Run {
+            text: "Hx".into(),
+            props: RunProps {
+                sz: Some(*sz),
+                latin: Some(TextFont {
+                    typeface: "Calibri".into(),
+                    attrs: Attrs::default(),
+                }),
+                ..RunProps::default()
+            },
+        };
+        let line = Paragraph {
+            props: Some(ParaProps {
+                ln_spc: spacing,
+                ..ParaProps::default()
+            }),
+            runs: sizes.iter().map(run).collect(),
+            end_props: None,
+        };
+        let body = TextBody {
+            body_pr: BodyProps {
+                t_ins: Some(0),
+                ..BodyProps::default()
+            },
+            list_style: None,
+            paragraphs: vec![line.clone(), line],
+        };
+        let env = TextEnv {
+            theme: None,
+            colors: bo_drawingml::color::ColorContext::default(),
+            slide_number: 1,
+            part: "",
+            rels: &[],
+            followed: &[],
+            stacked: false,
+            whole: false,
+        };
+        let rect = [0.0, 0.0, 300.0, 200.0];
+        let stack = TextStyleStack::default();
+        text_geometry(&body, &body.body_pr, &stack, rect, &env, &mut fm)
+            .lines
+            .iter()
+            .map(|l| (l.baseline, l.height))
+            .collect()
+    }
+
+    /// §21.1.2.2.5 lnSpc: single spacing is 1.2 × the size whatever the font; the baseline
+    /// of closer and wider lines is measured (layout round 18).
+    #[test]
+    fn a_line_is_one_fifth_higher_than_its_text() {
+        use bo_model::slide::Spacing::{Percent, Points};
+        for (spacing, height) in [
+            (None, 24.0),
+            (Some(Percent(90_000)), 21.6),
+            (Some(Percent(150_000)), 36.0),
+            (Some(Points(3000)), 30.0),
+        ] {
+            let l = baselines(spacing, &[2000]);
+            assert!((l[0].1 - height).abs() < 1e-6, "{l:?}");
+            assert!((l[1].0 - l[0].0 - height).abs() < 1e-6, "{l:?}");
+        }
+        let at = |s| baselines(s, &[2000])[0].0;
+        let single = at(None);
+        assert!((at(Some(Percent(90_000))) - (single - 2.4)).abs() < 1e-6);
+        assert!((at(Some(Percent(50_000))) - 9.0).abs() < 1e-6);
+        assert!((at(Some(Percent(150_000))) - 27.0).abs() < 1e-6);
+        // The largest text of a line gives its height.
+        assert!((baselines(None, &[1200, 3000])[0].1 - 36.0).abs() < 1e-6);
+    }
+
+    /// Geometry of paragraphs of 14 pt text in a 70 × 240 pt shape.
+    fn shape_lines(bp: &BodyProps, algn: Option<&str>, texts: &[&str]) -> TextGeometry {
+        let (mut fm, _) = fonts_and_style();
+        let env = TextEnv {
+            theme: None,
+            colors: bo_drawingml::color::ColorContext::default(),
+            slide_number: 1,
+            part: "",
+            rels: &[],
+            followed: &[],
+            stacked: false,
+            whole: false,
+        };
+        let paragraph = |t: &&str| Paragraph {
+            props: algn.map(|a| ParaProps {
+                algn: Some(a.into()),
+                ..ParaProps::default()
+            }),
+            runs: vec![TextRun::Run {
+                props: RunProps {
+                    sz: Some(1400),
+                    ..RunProps::default()
+                },
+                text: (*t).to_owned(),
+            }],
+            end_props: None,
+        };
+        let body = TextBody {
+            body_pr: bp.clone(),
+            list_style: None,
+            paragraphs: texts.iter().map(paragraph).collect(),
+        };
+        let (rect, bp) = turned_body(bp, [0.0, 0.0, 70.0, 240.0], (70.0, 240.0));
+        let stack = TextStyleStack::default();
+        text_geometry(&body, &bp, &stack, rect, &env, &mut fm)
+    }
+
+    /// §21.1.2.1.1 vert: the lines of turned text start at the sides measured on the
+    /// reference presentation app (layout round 18).
+    #[test]
+    fn turned_text_starts_at_its_side() {
+        let at = |vert: &str| {
+            let bp = BodyProps {
+                vert: Some(vert.into()),
+                ..BodyProps::default()
+            };
+            shape_lines(&bp, None, &["one", "two"])
+        };
+        // Down the page: the first column stands at the right inset, below the top one.
+        let g = at("vert");
+        assert_eq!(g.lines.len(), 2);
+        assert!((g.lines[0].top - 7.2).abs() < 1e-6 && (g.lines[0].xs[0] - 3.6).abs() < 1e-6);
+        assert!(g.lines[1].top > g.lines[0].top);
+        // Up the page: the first column at the left inset, above the bottom one.
+        let g = at("vert270");
+        assert!((g.lines[0].top - 7.2).abs() < 1e-6 && (g.lines[0].xs[0] - 3.6).abs() < 1e-6);
+        // Columns from the left, seen from the right side of the shape.
+        let g = at("mongolianVert");
+        let first = &g.lines[0];
+        assert!((first.top + first.height - (70.0 - 7.2)).abs() < 1e-6);
+        assert!(g.lines[1].top < first.top);
+        assert_eq!(g.offset_at(0.0, first.top + 1.0), 0);
+        assert_eq!(g.offset_at(0.0, g.lines[1].top + 1.0), 4);
+    }
+
+    /// §20.1.10.83 wordArtVert: upright letters in cells of 7/6 of the letter height; the
+    /// columns run from the left, those of wordArtVertRtl from the right (measured).
+    #[test]
+    fn stacked_letters_run_down_in_columns() {
+        let at = |vert: &str, text: &[&str]| {
+            let bp = BodyProps {
+                vert: Some(vert.into()),
+                ..BodyProps::default()
+            };
+            shape_lines(&bp, None, text)
+        };
+        let g = at("wordArtVertRtl", &["iWm", "(i"]);
+        let (first, second) = (&g.lines[0], &g.lines[1]);
+        let pitch = first.xs[1] - first.xs[0];
+        assert!((first.xs[0] - 3.6).abs() < 1e-6);
+        assert!((first.xs[3] - first.xs[0] - 3.0 * pitch).abs() < 1e-6);
+        // A column is as wide as a letter is high; the first one stands at the right inset.
+        assert!(
+            (first.height - pitch).abs() < 1e-6,
+            "{} {pitch}",
+            first.height
+        );
+        assert!((first.top - 7.2).abs() < 1e-6 && second.top > first.top);
+        // A bracket lies on its side and takes its own width.
+        assert!(second.xs[1] - second.xs[0] < pitch / 2.0);
+        let g = at("wordArtVert", &["iWm", "(i"]);
+        assert!((g.lines[0].top + pitch - (70.0 - 7.2)).abs() < 1e-6);
+        assert!(g.lines[1].top < g.lines[0].top);
+        // Right to left letters stand in reading order.
+        let (mut fm, st) = fonts_and_style();
+        let at: Vec<usize> = cells(&mut fm, &st, st.face, "שלום")
+            .iter()
+            .map(|c| c.at)
+            .collect();
+        assert_eq!(at, [0, 2, 4, 6]);
+    }
+
+    /// §21.1.2.1.1 wrap `none`: text wider than its box is centred over it (measured).
+    #[test]
+    fn unwrapped_text_sticks_out_on_both_sides() {
+        let bp = BodyProps {
+            wrap: Some("none".into()),
+            ..BodyProps::default()
+        };
+        let ends = |algn| {
+            let g = shape_lines(&bp, Some(algn), &["much wider than its own box"]);
+            let xs = &g.lines[0].xs;
+            (xs[0], *xs.last().unwrap())
+        };
+        assert!((ends("l").0 - 7.2).abs() < 1e-6);
+        let (a, b) = ends("ctr");
+        assert!(a < 0.0 && (a + b - 70.0).abs() < 0.05, "{a} {b}");
+        let (a, b) = ends("r");
+        assert!(a < 0.0 && (b - 62.8).abs() < 0.05, "{a} {b}");
+    }
+
+    /// Lines of `paragraphs` in a box `width` points wide: their text with the bullet.
+    fn line_texts(paragraphs: Vec<Paragraph>, width: f64) -> Vec<String> {
+        let (mut fm, _) = fonts_and_style();
+        let env = TextEnv {
+            theme: None,
+            colors: bo_drawingml::color::ColorContext::default(),
+            slide_number: 1,
+            part: "",
+            rels: &[],
+            followed: &[],
+            stacked: false,
+            whole: false,
+        };
+        let body = TextBody {
+            body_pr: BodyProps::default(),
+            list_style: None,
+            paragraphs,
+        };
+        let stack = TextStyleStack::default();
+        layout_all(&body, &stack, width, true, 1.0, 0.0, &env, &mut fm)
+            .iter()
+            .flat_map(|p| &p.lines)
+            .map(|l| {
+                let text = l.bullet.iter().chain(&l.pieces);
+                text.map(|p| p.text.as_str()).collect()
+            })
+            .collect()
+    }
+
+    fn sized(text: &str, sz: i32) -> TextRun {
+        TextRun::Run {
+            text: text.into(),
+            props: RunProps {
+                sz: Some(sz),
+                ..RunProps::default()
+            },
+        }
+    }
+
+    /// A line may end between two runs as it may inside one.
+    #[test]
+    fn a_line_may_end_where_a_run_does() {
+        let p = Paragraph {
+            props: None,
+            runs: vec![sized("aaaa bbbb ", 1000), sized("cccccccccccccccc", 2000)],
+            end_props: None,
+        };
+        let lines = line_texts(vec![p], 160.0);
+        assert_eq!(lines, ["aaaa bbbb ", "cccccccccccccccc"]);
+    }
+
+    /// §21.1.2.4.1 buAutoNum: a paragraph of a higher level starts the lists below it again,
+    /// numbered or not (measured, layout round 18).
+    #[test]
+    fn a_higher_paragraph_starts_deeper_lists_again() {
+        let item = |lvl: u8, numbered: bool| Paragraph {
+            props: Some(ParaProps {
+                lvl: Some(lvl),
+                bullet: Some(if numbered {
+                    Bullet::AutoNum {
+                        scheme: "arabicPeriod".into(),
+                        start_at: None,
+                    }
+                } else {
+                    Bullet::Char("-".into())
+                }),
+                ..ParaProps::default()
+            }),
+            runs: vec![sized("a", 1000)],
+            end_props: None,
+        };
+        let list = [(1, true), (1, true), (0, false), (2, false), (1, true)];
+        let lines = line_texts(list.map(|(l, n)| item(l, n)).to_vec(), 400.0);
+        assert_eq!(lines, ["1.a", "2.a", "-a", "-a", "1.a"]);
+    }
+
     /// One text box holding a run of megabytes without a break opportunity (hostile
     /// files): cutting it into lines is linear, not quadratic, in its length.
     #[test]
@@ -2236,7 +2923,7 @@ mod tests {
             part: "",
             rels: &[],
             followed: &[],
-            upright: false,
+            stacked: false,
             whole: false,
         };
         let t = std::time::Instant::now();
@@ -2284,7 +2971,7 @@ mod tests {
             part: "",
             rels: &[],
             followed: &[],
-            upright: false,
+            stacked: false,
             whole: false,
         };
         let rect = [0.0, 0.0, 300.0, 400.0];

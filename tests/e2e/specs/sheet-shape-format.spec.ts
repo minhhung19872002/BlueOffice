@@ -194,6 +194,9 @@ test('a picture takes a style, a border and a size on Picture Format', async ({ 
 
 test('WordArt is put in the middle of the view', async ({ page }) => {
   await tab(page, 'insert').click();
+  // The Text group folds first on a narrow window.
+  const folded = page.getByTestId('ribbon-group-text');
+  if (await folded.isVisible()) await folded.click();
   await menu(page, 'insert.wordArtMenu').click();
   await expect(
     page.locator('[data-testid="word-art"] [data-command^="insert.wordArt."]'),

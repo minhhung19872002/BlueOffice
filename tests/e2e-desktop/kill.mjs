@@ -3,7 +3,7 @@
 // that was saved, and the next start must offer the copy with what came after.
 //
 //   MSEDGEDRIVER=<msedgedriver.exe> BLUEDOC_EXE=<webdriver build> \
-//     node tests/e2e-desktop/kill.mjs --app doc|sheet|slide [--rounds 20] [--phase typing] [--seed 1]
+//     node tests/e2e-desktop/kill.mjs --app doc|sheet|slide [--rounds 20] [--phase typing|…|trouble] [--seed 1]
 //
 // Only the process this script started is ended, by its id. Profile, recovery copies and
 // documents are in a folder of its own. One JSON line a round, a table at the end; exit code 1
@@ -16,6 +16,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -363,13 +364,96 @@ async function round(phase, n) {
   return r;
 }
 
+/** Tokens of a document that is still there. */
+const tokens = (file) => (existsSync(file) ? last(file) : null);
+
+/**
+ * The file cannot be written: held by another program, its folder gone, or saved from another
+ * window. The file stays as it is and the changes go where the user says (the test build
+ * answers the file dialog with the folder `out`), or stay in the window.
+ */
+async function trouble(name) {
+  dir = mkdtempSync(join(tmpdir(), 'bo-kill-'));
+  for (const d of ['cache', 'out', 'local', 'roaming', 'docs']) mkdirSync(join(dir, d));
+  const file = join(dir, 'docs', `kill${app.ext}`);
+  copyFileSync(join(root, 'tests/corpus', app.corpus), file);
+  const r = { app: opt.app, trouble: name };
+  const save = () => keys('\uE009s\uE000');
+  let holder;
+  try {
+    await start(file);
+    if (name === 'locked') {
+      holder = spawn('powershell', [
+        '-NoProfile',
+        '-Command',
+        `$f = [IO.File]::Open('${file}', 'Open', 'Read', 'None'); 'held'; Start-Sleep 60`,
+      ]);
+      await new Promise((done) => holder.stdout.once('data', done));
+    }
+    if (name === 'gone') renameSync(join(dir, 'docs'), join(dir, 'away'));
+    if (name === 'windows') {
+      const first = await wd('GET', s('/window'));
+      await exec(
+        'window.__TAURI_INTERNALS__.invoke("open_window", { query: arguments[0] });',
+        `app=${opt.app}&path=${encodeURIComponent(file)}`,
+      );
+      const other = await waitFor(
+        async () => (await wd('GET', s('/window/handles'))).find((w) => w !== first),
+        'the second window',
+      );
+      await wd('POST', s('/window'), { handle: other });
+      await waitFor(async () => (await wd('GET', s('/title'))).includes('kill'), 'its title');
+      await waitFor(input, 'its editor');
+      await put('K0002');
+      await sleep(300);
+      await save();
+      await waitFor(() => tokens(file) === 2, 'the save of the second window');
+      await wd('POST', s('/window'), { handle: first });
+    }
+    await put('K0001');
+    await sleep(300);
+    await save();
+    await sleep(4000);
+    r.says = await exec(`return [...document.querySelectorAll(
+      '[role=alert],[role=alertdialog],[role=dialog],[role=status]')]
+      .map((e) => e.textContent.trim()).filter(Boolean).join(' | ').slice(0, 300);`);
+    r.changed = await exec(`const e = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(e); return e.defaultPrevented;`);
+    const [out] = readdirSync(join(dir, 'out'));
+    r.elsewhere = out ? last(join(dir, 'out', out)) : null;
+    if (holder) {
+      holder.kill();
+      await waitFor(() => holder.exitCode !== null || holder.signalCode, 'the holder to end');
+    }
+    if (name === 'gone') {
+      if (existsSync(join(dir, 'docs'))) r.bad = 'the folder was made again';
+      else renameSync(join(dir, 'away'), join(dir, 'docs'));
+    }
+    r.disk = last(file);
+    const left = readdirSync(join(dir, 'docs')).filter((f) => f !== basename(file));
+    if (left.length) r.left = left;
+    if (r.disk !== (name === 'windows' ? 2 : 0)) r.bad = `the file has ${r.disk}`;
+    if (r.elsewhere !== 1 && !r.changed) r.bad = 'the change is nowhere and the window says saved';
+  } catch (e) {
+    r.bad = String(e.message).slice(0, 400);
+  } finally {
+    holder?.kill();
+    await stop();
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
+  }
+  console.log(JSON.stringify(r));
+  return r;
+}
+
 const all = [];
+if (opt.phase === 'trouble')
+  for (const name of ['locked', 'gone', 'windows']) all.push(await trouble(name));
 for (const phase of Object.keys(PHASES).filter((p) => !opt.phase || p === opt.phase))
   for (let n = 1; n <= Number(opt.rounds); n++) all.push(await round(phase, n));
 
 console.log('\n| App | While | Ended | Damaged or lost | Copy offered | Most not kept |');
 console.log('|---|---|---|---|---|---|');
-for (const phase of new Set(all.map((r) => r.phase))) {
+for (const phase of new Set(all.flatMap((r) => r.phase ?? []))) {
   const of = all.filter((r) => r.phase === phase);
   const most = Math.max(...of.map((r) => r.lost ?? 0));
   console.log(

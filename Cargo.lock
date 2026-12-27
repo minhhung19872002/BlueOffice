@@ -793,6 +793,7 @@ dependencies = [
  "bo-docx",
  "bo-encoding",
  "bo-formula",
+ "bo-math",
  "bo-model",
  "bo-sheet",
  "png",

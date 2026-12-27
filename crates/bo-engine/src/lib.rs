@@ -24,6 +24,7 @@ mod bundled;
 pub mod chart_design;
 pub mod chart_elements;
 pub mod cite;
+mod clip_document;
 mod clip_picture;
 pub mod collab;
 pub mod collapse15;

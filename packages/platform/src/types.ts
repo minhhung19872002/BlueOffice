@@ -1591,9 +1591,11 @@ export type EditCommand =
   /** Design › Effects: BlueOffice's theme effect sets (`flat`, `soft`, `lifted`, `glow`, `inset`, `gloss`, `outline`, `deep`). */
   | { cmd: 'applyThemeEffects'; id: string }
   /** Design › Customize Colors / Fonts: twelve clrScheme colours (RRGGBB) and / or major / minor Latin fonts, named. */
+  | { cmd: 'applyThemeParts'; colors?: string[]; major?: string; minor?: string; name?: string }
+  /** An own document style set: the looks of Title, Heading 1 and Heading 2. */
+  | { cmd: 'applyHeadLooks'; heads: HeadLook[] }
   /** Spacing of the default paragraph style (twips, lines in 240ths); none: the defaults. */
   | { cmd: 'setDefaultSpacing'; before?: number; after?: number; line?: number }
-  | { cmd: 'applyThemeParts'; colors?: string[]; major?: string; minor?: string; name?: string }
   /** File › Info document properties (CORE-UI-002) → `docProperties`. */
   | import('./docProperties').DocPropertiesCommand
   /** Check document (CORE-INSPECT-001): `inspect`, `inspectRemove`, `inspectKeep` → `inspection`. */
@@ -1803,7 +1805,17 @@ export interface TocState {
 }
 
 /** Design tab state (mirrors `bo_engine::design::DesignState`). */
+/** Look of a title or heading style: half-points and twips. */
+export interface HeadLook {
+  size: number;
+  bold: boolean;
+  caps: boolean;
+  spacing: number;
+}
+
 export interface DesignState {
+  /** Title, Heading 1 and Heading 2 as they look now. */
+  headLooks?: HeadLook[];
   pageColor: string | null;
   /** Theme colour of `pageColor`, as `FormatState.colorTheme`. */
   pageColorTheme?: string;

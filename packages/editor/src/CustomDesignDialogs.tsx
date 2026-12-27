@@ -1,10 +1,10 @@
 import { useTranslation } from '@blueoffice/i18n';
-import type { DesignState, EditCommand, EditResult } from '@blueoffice/platform';
+import type { DesignState, EditCommand, EditResult, HeadLook } from '@blueoffice/platform';
 import { Dialog } from '@blueoffice/ui';
 import { useEffect, useState, type ReactNode } from 'react';
 import styles from './Editor.module.css';
 import own from './CustomDesignDialogs.module.css';
-import { freeName, loadThemeSets, saveColorSet, saveFontSet } from './themeSets';
+import { freeName, loadThemeSets, saveColorSet, saveFontSet, saveStyleSet } from './themeSets';
 
 type Run = (cmd: EditCommand) => Promise<EditResult | null>;
 
@@ -297,6 +297,35 @@ export function CustomSpacingDialog({ run, onClose }: { run: Run; onClose: () =>
       {field('before')}
       {field('after')}
       {field('line')}
+    </Frame>
+  );
+}
+
+/** Design › Style Set › Save as a New Style Set: Title and headings as they look now. */
+export function SaveStyleSetDialog({ run, onClose }: { run: Run; onClose: () => void }) {
+  const { t } = useTranslation();
+  const [heads, setHeads] = useState<HeadLook[] | null>(null);
+  const [name, setName] = useState(() =>
+    freeName(
+      loadThemeSets().styles.map((s) => s.name),
+      (n) => t('design.custom.nextName', { n }),
+    ),
+  );
+  useDesignOnce(run, (d) => setHeads(d.headLooks ?? null));
+  return (
+    <Frame
+      title={t('design.custom.styleSetTitle')}
+      testId="save-style-set"
+      ok={t('design.custom.save')}
+      disabled={!heads || !name.trim()}
+      onClose={onClose}
+      onOk={() => {
+        if (heads) saveStyleSet({ name: name.trim(), heads });
+        onClose();
+      }}
+    >
+      <NameField name={name} onChange={setName} testId="save-style-set-name" />
+      <p className={styles.hint}>{t('design.custom.styleSetHint')}</p>
     </Frame>
   );
 }

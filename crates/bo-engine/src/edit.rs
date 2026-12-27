@@ -1326,6 +1326,11 @@ pub enum Command {
         /// Style set id (`standard`, `capital`, `lotus`, `river`, `harbor`, `quiet`, `bold`).
         id: String,
     },
+    /// Apply an own document style set: the looks of Title, Heading 1 and Heading 2.
+    ApplyHeadLooks {
+        /// In that order.
+        heads: [bo_edit::design::HeadLook; 3],
+    },
     /// Apply theme effects (Design › Effects): BlueOffice's own effect sets written as the
     /// theme's §20.1.4.1.14 fmtScheme effect styles (§20.1.4.1.12 effectStyleLst), keeping
     /// its colours and fonts.
@@ -2589,6 +2594,7 @@ impl crate::Engine {
                     | Command::ProofCheck
                     | Command::ProofOptions { .. }
                     | Command::EditHeaderFooter { .. }
+                    | Command::RemoveHeaderFooter { .. }
                     | Command::CloseHeaderFooter
                     | Command::SetHeaderLink { .. }
                     | Command::EditNote { .. }
@@ -2617,6 +2623,7 @@ impl crate::Engine {
                     | Command::ApplyStyleSet { .. }
                     | Command::SetDefaultSpacing { .. }
                     | Command::ApplyDocumentStyleSet { .. }
+                    | Command::ApplyHeadLooks { .. }
                     | Command::InsertSignatureLine { .. }
                     | Command::SignatureLines
                     | Command::SignatureLineImages { .. }

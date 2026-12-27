@@ -163,6 +163,7 @@ export interface EditorState {
     | 'customColors'
     | 'customFonts'
     | 'customSpacing'
+    | 'saveStyleSet'
     | 'watermark'
     | 'saveBlock'
     | 'blocksOrganizer'

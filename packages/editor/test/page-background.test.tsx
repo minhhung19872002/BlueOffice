@@ -274,7 +274,11 @@ describe('watermark dialog and menu', () => {
     const close = vi.fn();
     wrap(<WatermarkPanel run={run} close={close} onCustom={custom} />);
     fireEvent.click(document.querySelector('[data-preset="confidential"]') as HTMLElement);
-    expect(sent[0]).toEqual({ cmd: 'setWatermark', watermark: { text: 'CONFIDENTIAL' } });
+    fireEvent.click(document.querySelector('[data-preset="draft-horizontal"]') as HTMLElement);
+    expect(sent).toEqual([
+      { cmd: 'setWatermark', watermark: { text: 'CONFIDENTIAL', diagonal: true } },
+      { cmd: 'setWatermark', watermark: { text: 'DRAFT', diagonal: false } },
+    ]);
     fireEvent.click(
       document.querySelector('[data-command="design.customWatermark"]') as HTMLElement,
     );
@@ -282,8 +286,8 @@ describe('watermark dialog and menu', () => {
     fireEvent.click(
       document.querySelector('[data-command="design.removeWatermark"]') as HTMLElement,
     );
-    expect(sent[1]).toEqual({ cmd: 'setWatermark' });
-    expect(close).toHaveBeenCalledTimes(3);
+    expect(sent[2]).toEqual({ cmd: 'setWatermark' });
+    expect(close).toHaveBeenCalledTimes(4);
   });
 });
 
@@ -308,7 +312,7 @@ describe('theme and style set galleries', () => {
 
   it('applies a document style set from its page tile', () => {
     const { run, sent } = engine();
-    wrap(<DocumentStyleSetGallery run={run} disabled={false} />);
+    wrap(<DocumentStyleSetGallery onSave={() => {}} run={run} disabled={false} />);
     // The tiles on the ribbon itself.
     const strip = screen.getByTestId('style-set-strip');
     expect(strip.querySelectorAll('[data-document-style-set]').length).toBe(7);

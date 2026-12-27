@@ -209,6 +209,24 @@ fn theme_and_style_set_from_the_gallery() {
     assert!(r["design"]["theme"].is_null());
 }
 
+/// Save as a New Style Set: the looks one document reports restyle another one.
+#[test]
+fn an_own_style_set_goes_from_one_document_to_another() {
+    let mut a = engine();
+    let r = cmd(&mut a, r#"{"cmd":"applyDocumentStyleSet","id":"harbor"}"#);
+    let heads = r["design"]["headLooks"].clone();
+    assert_eq!(heads[0]["size"], 60);
+    let mut b = engine();
+    let r = cmd(
+        &mut b,
+        &serde_json::json!({"cmd":"applyHeadLooks","heads":heads.clone()}).to_string(),
+    );
+    assert_eq!(r["design"]["headLooks"], heads);
+    cmd(&mut b, r#"{"cmd":"undo"}"#);
+    let r = cmd(&mut b, r#"{"cmd":"design"}"#);
+    assert_ne!(r["design"]["headLooks"], heads);
+}
+
 #[test]
 fn document_style_set_survives_save_and_undo() {
     let mut e = engine();

@@ -683,6 +683,7 @@ fn linked_and_grouped_deck() -> Vec<u8> {
                             ..CellSpec::default()
                         }],
                     }],
+                    ..TableSpec::default()
                 }),
                 ..shape(300_000, 0, &[])
             },

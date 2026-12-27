@@ -1873,7 +1873,8 @@ impl Flow {
             self.place_flowed_notes();
             return;
         }
-        let (x, full_w) = if self.notes_under_columns() {
+        let under_columns = self.notes_under_columns();
+        let (x, full_w) = if under_columns {
             (self.col_x(), self.col_w())
         } else {
             (self.cols[0].0, self.text_width())
@@ -1965,7 +1966,7 @@ impl Flow {
         }
         // Notes under their column stand on its bottom when lines went on to the next column
         // (measured, layout round 18); those of a page keep their place under the text.
-        let drop = if split && !carry.is_empty() && self.notes_under_columns() {
+        let drop = if split && !carry.is_empty() && under_columns {
             (limit - y).max(0.0)
         } else {
             0.0

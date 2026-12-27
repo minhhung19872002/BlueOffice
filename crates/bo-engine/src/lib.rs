@@ -98,6 +98,7 @@ pub mod security;
 mod security_cmd;
 pub mod sheet;
 pub mod sigline;
+mod signed_file;
 pub mod slide_compare;
 pub mod slide_edit;
 pub mod slide_export;
@@ -424,6 +425,8 @@ pub struct Engine {
     pub(crate) props: props::PropsState,
     /// Final mark, write protection, restricted editing, labels (CORE-SEC-001).
     pub(crate) sec: security::FileSecurity,
+    /// The open file when it is signed.
+    signed: Option<signed_file::SignedFile>,
     /// Names of the current user for editable regions (kept across documents).
     pub(crate) identity: Vec<String>,
     /// Print / web / draft layout of the view (BlueDoc).
@@ -591,6 +594,7 @@ impl Engine {
             } else {
                 self.keep_legacy_vba(macros, bytes, variant::Variant::Pptm);
             }
+            self.keep_signed(bytes);
             // An encrypted deck is saved with the same password unless changed.
             self.save_password = if encrypted {
                 password.map(str::to_owned)
@@ -662,6 +666,7 @@ impl Engine {
         } else if bytes.starts_with(CFB_SIGNATURE) {
             self.keep_legacy_vba(macros, bytes, variant::Variant::Docm);
         }
+        self.keep_signed(bytes);
         // An encrypted document is saved with the same password unless changed.
         self.save_password = if encrypted {
             password.map(str::to_owned)
@@ -669,6 +674,21 @@ impl Engine {
             None
         };
         self.info()
+    }
+
+    /// Keeps the package just opened when it is signed.
+    fn keep_signed(&mut self, bytes: &[u8]) {
+        self.signed = signed_file::SignedFile::new(bytes);
+        if self.signed.is_some() {
+            let out = if self.pres.is_some() {
+                self.pptx_package()
+            } else {
+                self.docx_package()
+            };
+            if let Some(s) = &mut self.signed {
+                s.unchanged(&out);
+            }
+        }
     }
 
     /// The next save encrypts the file with a password ([MS-OFFCRYPTO] agile encryption).
@@ -1144,7 +1164,7 @@ impl Engine {
         let bytes = self.apply_variant(bytes)?;
         let bytes = self.props.apply(bytes)?;
         let bytes = inspect::package::scrub(&bytes, &self.scrub)?;
-        self.sec.apply(bytes)
+        signed_file::settle(self.sec.apply(bytes)?, self.signed.as_ref())
     }
 
     /// Image sources for backends: the document's media parts, then slide images.
@@ -1511,7 +1531,7 @@ impl Engine {
         let mut scrub = self.scrub.clone();
         scrub.comments &= doc.comments.is_empty();
         let bytes = inspect::package::scrub(&bytes, &scrub)?;
-        self.sec.apply(bytes)
+        signed_file::settle(self.sec.apply(bytes)?, self.signed.as_ref())
     }
 }
 

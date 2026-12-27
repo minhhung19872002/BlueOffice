@@ -199,13 +199,18 @@ fn signing_both_lines_in_turn_then_editing() {
     );
     assert_eq!(r["modified"], false);
     assert_eq!(r["signatureLines"][1]["line"]["signed"]["valid"], false);
+    assert!(g.save_docx().unwrap() == twice, "no change, the same file");
 
-    // Editing the signed document breaks every signature.
+    // Editing the signed document takes the signatures away.
     cmd(&mut g, r#"{"cmd":"insertText","text":"sửa sau khi ký "}"#);
     let edited = g.save_docx().unwrap();
     assert!(verify_ooxml(&edited).is_err());
-    let report = verify_document(&edited, &TrustStore::new(), now).unwrap();
-    assert!(report.error.is_some());
-    assert_eq!(report.signature_lines.len(), 2);
-    assert!(report.signature_lines.iter().all(|l| !l.valid));
+    assert!(!bo_opc::signatures::signed(&edited));
+    let mut h = Engine::with_bundled_fonts();
+    h.open(&edited, "hop-dong.docx").unwrap();
+    assert_eq!(
+        signed_texts(&mut h),
+        [None, None],
+        "the lines are open again"
+    );
 }

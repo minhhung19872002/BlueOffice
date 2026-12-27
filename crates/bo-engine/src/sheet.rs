@@ -738,6 +738,8 @@ pub struct SheetEngine {
     pub(crate) props: crate::props::PropsState,
     /// Final mark, labels and read-only state (CORE-SEC-001).
     pub(crate) sec: crate::security::FileSecurity,
+    /// The open file when it is signed.
+    signed: Option<crate::signed_file::SignedFile>,
     /// Protected ranges unlocked with their password: (sheet name, range name).
     pub(crate) open_ranges: Vec<(String, String)>,
     /// Names of the current user (password-to-modify user name).
@@ -4255,6 +4257,7 @@ impl SheetEngine {
             scrub: crate::inspect::package::Scrub::default(),
             props: crate::props::PropsState::default(),
             sec: crate::security::FileSecurity::default(),
+            signed: None,
             open_ranges: Vec::new(),
             identity: Vec::new(),
             table_auto: table_cmd::TableAuto::default(),
@@ -4419,6 +4422,14 @@ impl SheetEngine {
         }
         self.open_security(bytes);
         self.props = crate::props::PropsState::read(bytes);
+        self.save_password = None;
+        self.signed = crate::signed_file::SignedFile::new(bytes);
+        if self.signed.is_some() {
+            let out = self.save("xlsx", 0);
+            if let Some(s) = &mut self.signed {
+                s.unchanged(&out);
+            }
+        }
         self.save_password = if encrypted {
             password.map(str::to_owned)
         } else {
@@ -5923,6 +5934,7 @@ impl SheetEngine {
                 let bytes = self.props.apply(bytes)?;
                 let bytes = crate::inspect::package::scrub(&bytes, &self.scrub)?;
                 let bytes = self.sec.apply(bytes)?;
+                let bytes = crate::signed_file::settle(bytes, self.signed.as_ref())?;
                 if format == "xml" {
                     return bo_opc::flat::zip_to_flat(&bytes)
                         .map_err(|e| EngineError::Format(e.to_string()));

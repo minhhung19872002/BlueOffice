@@ -4483,7 +4483,6 @@ impl ReaderWindow {
     fn paint_status(&self, p: &mut dyn Painter) {
         let (w, h) = self.size;
         let sh = self.status_h();
-        let _ = w;
         let st = self.style(self.look.status_font, false);
         // Page box.
         let b = self.page_box;
@@ -4554,6 +4553,9 @@ impl ReaderWindow {
         // Status message (search results, errors) after the view buttons.
         if !self.status.is_empty() {
             let x = self.px(304.0);
+            // A long one ends before the buttons on the right.
+            let end = w - self.ox18(385.0);
+            p.push_clip(x, h - sh, (end - x).max(0.0), sh);
             p.text(
                 &self.status,
                 x,
@@ -4561,6 +4563,7 @@ impl ReaderWindow {
                 st,
                 TEXT,
             );
+            p.pop_clip();
         }
     }
 }

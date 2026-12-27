@@ -92,7 +92,7 @@ pub struct ThemePalette(u8);
 
 fn color(name: &str, mods: &[(&str, i32)]) -> XmlElement {
     let el = |name: &str, val: &str| {
-        let mut e = XmlElement::new(format!("a:{name}"));
+        let mut e = XmlElement::new(&format!("a:{name}"));
         e.attrs.push(("val".to_owned(), val.to_owned()));
         e
     };

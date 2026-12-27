@@ -17,6 +17,7 @@ import { MediaController, parseVtt } from './mediaControl';
 import { DEFAULT_PLAYBACK } from './showMedia';
 import styles from './SlideEditor.module.css';
 import own from './mediaPlayback.module.css';
+import { TimeField } from './timeField';
 
 /**
  * The "Playback" and "Video format" contextual tabs of a selected clip (SLIDE-MEDIA-001):
@@ -682,44 +683,6 @@ function CaptionAddDialog({
   );
 }
 
-/** A seconds field committed on blur / Enter (fade durations). */
-function SecondsField({
-  testId,
-  label,
-  ms,
-  onCommit,
-}: {
-  testId: string;
-  label: string;
-  ms: number;
-  onCommit: (ms: number) => void;
-}) {
-  // Keyed on `ms` by the caller: a new value starts a fresh field.
-  const [text, setText] = useState((ms / 1000).toFixed(2));
-  const commit = () => {
-    const v = secondsToMs(text);
-    if (v === null) setText((ms / 1000).toFixed(2));
-    else if (v !== ms) onCommit(v);
-  };
-  return (
-    <label className={own.field}>
-      <span>{label}</span>
-      <input
-        type="number"
-        data-testid={testId}
-        min={0}
-        step={0.25}
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') commit();
-        }}
-      />
-    </label>
-  );
-}
-
 /** The media tabs, their dialogs and the actions behind the `media.*` commands. */
 export function useMediaTools(host: MediaToolsHost): { tabs: RibbonTab[]; dialogs: ReactNode } {
   const { t } = useTranslation();
@@ -869,23 +832,25 @@ export function useMediaTools(host: MediaToolsHost): { tabs: RibbonTab[]; dialog
           field(
             'media.fadeIn',
             t('slideMedia.fadeIn'),
-            <SecondsField
-              key={pb.fadeInMs}
-              testId="media-fade-in"
+            <TimeField
+              id="media-fade-in"
               label={t('slideMedia.fadeIn')}
               ms={pb.fadeInMs}
-              onCommit={(ms) => set({ fadeInMs: ms })}
+              min={0}
+              disabled={false}
+              onChange={(ms) => set({ fadeInMs: ms })}
             />,
           ),
           field(
             'media.fadeOut',
             t('slideMedia.fadeOut'),
-            <SecondsField
-              key={pb.fadeOutMs}
-              testId="media-fade-out"
+            <TimeField
+              id="media-fade-out"
               label={t('slideMedia.fadeOut')}
               ms={pb.fadeOutMs}
-              onCommit={(ms) => set({ fadeOutMs: ms })}
+              min={0}
+              disabled={false}
+              onChange={(ms) => set({ fadeOutMs: ms })}
             />,
           ),
         ],

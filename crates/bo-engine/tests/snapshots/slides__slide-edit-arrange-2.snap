@@ -4,9 +4,9 @@ expression: summary(&page.commands)
 ---
 path n=5 [0.0 0.0 960.0 540.0] fill=#ffffffff
 transform [1.000 0.000 0.000 1.000 35.2 18.0]
-  text 28.0pt 7.2,30.3 #000000ff "Hình "
-  text 28.0pt 68.1,30.3 #000000ff "preset "
-  text 28.0pt 148.0,30.3 #000000ff "(2)"
+  text 28.0pt 7.2,29.8 #000000ff "Hình "
+  text 28.0pt 68.1,29.8 #000000ff "preset "
+  text 28.0pt 148.1,29.8 #000000ff "(2)"
 pop transform
 path n=5 [24.0 90.0 124.6 162.0] fill=#5b9bd5ff
 path n=5 [24.0 90.0 124.6 162.0] stroke=#1f5485ff w1.00
@@ -36,8 +36,8 @@ path n=5 [258.7 249.0 359.3 258.0] fill=#255e92ff
 path n=5 [258.7 186.0 267.7 258.0] fill=#82acd3ff
 path n=5 [350.3 186.0 359.3 258.0] fill=#1c466dff
 path n=18 [258.7 186.0 359.3 258.0] stroke=#1f5485ff w1.00
-path n=10 [402.0 186.0 510.0 258.0] fill=#5b9bd5ff
-path n=10 [402.0 186.0 510.0 258.0] stroke=#1f5485ff w1.00
+path n=10 [376.1 186.0 476.7 258.0] fill=#5b9bd5ff
+path n=10 [376.1 186.0 476.7 258.0] stroke=#1f5485ff w1.00
 path n=7 [493.5 186.0 594.1 258.0] fill=#2e75b6ff
 path n=7 [493.5 186.0 594.1 258.0] stroke=#1f5485ff w1.00
 path n=6 [610.8 186.0 711.5 258.0] fill=#5b9bd5ff

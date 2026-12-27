@@ -147,8 +147,8 @@ pub struct RangeFormat {
     pub has_cols: bool,
     /// The lines.
     pub edges: EdgesState,
-    /// Font of the workbook's Normal style: name and size.
-    pub normal_font: (String, f64),
+    /// Font of the workbook's Normal style: name, size and colour (`RRGGBB`, empty: none).
+    pub normal_font: (String, f64, String),
     /// The workbook's own number formats.
     pub custom_formats: Vec<String>,
 }
@@ -469,6 +469,7 @@ pub fn range_format(
         normal_font: (
             normal.name.unwrap_or_else(|| "Calibri".into()),
             normal.size.unwrap_or(11.0),
+            hex_of(normal.color.as_ref(), theme),
         ),
         custom_formats: styles.num_fmts.iter().map(|f| f.code.clone()).collect(),
     }

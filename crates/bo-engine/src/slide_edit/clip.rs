@@ -6,6 +6,8 @@
 
 use super::geom::{BoxR, Rect, EMU_PT};
 use bo_model::slide::{Presentation, RawPart, Rel, ShapeNode, Slide, Timing, XmlElement, XmlNode};
+use bo_pptx::own_parts;
+pub use bo_pptx::own_parts::{free_rel_id, rel_ids, relative_target, remap_rels};
 
 /// A relationship referenced by copied shapes, with the part it targets.
 #[derive(Debug, Clone, PartialEq)]
@@ -29,6 +31,8 @@ pub enum ClipKind {
         rels: Vec<ClipRel>,
         /// What the shapes do in the show.
         timing: Box<Timing>,
+        /// The parts of copied charts and diagrams, with those they use in turn.
+        frame_parts: Vec<RawPart>,
         /// Box around the copied shapes (slide points).
         bounds: Rect,
     },
@@ -199,66 +203,6 @@ pub fn slide_source(pres: &Presentation, slides: &[usize]) -> SlideSource {
     }
 }
 
-/// Relative target of part `to` from part `from` (ECMA-376 Part 2, §9.3.4.4).
-pub fn relative_target(from: &str, to: &str) -> String {
-    let dir: Vec<&str> = from
-        .trim_start_matches('/')
-        .split('/')
-        .collect::<Vec<_>>()
-        .split_last()
-        .map(|(_, d)| d.to_vec())
-        .unwrap_or_default();
-    let target: Vec<&str> = to.trim_start_matches('/').split('/').collect();
-    let common = dir
-        .iter()
-        .zip(&target)
-        .take_while(|(a, b)| a.eq_ignore_ascii_case(b))
-        .count();
-    let mut out: Vec<&str> = vec![".."; dir.len() - common];
-    out.extend(&target[common..]);
-    out.join("/")
-}
-
-/// Visit every attribute of an element tree.
-fn walk_attrs(el: &mut XmlElement, f: &mut impl FnMut(&str, &mut String)) {
-    for (k, v) in &mut el.attrs {
-        f(k, v);
-    }
-    for c in &mut el.children {
-        if let XmlNode::Element(e) = c {
-            walk_attrs(e, f);
-        }
-    }
-}
-
-/// Relationship ids a node refers to (`r:embed`, `r:id`, `r:link`, …).
-pub fn rel_ids(n: &ShapeNode) -> Vec<String> {
-    let mut el = bo_pptx::write_node(n);
-    let mut out = Vec::new();
-    walk_attrs(&mut el, &mut |k, v| {
-        if k.starts_with("r:") && !out.contains(v) {
-            out.push(v.clone());
-        }
-    });
-    out
-}
-
-/// Rewrite relationship ids of a node (`map`: old → new).
-pub fn remap_rels(n: &ShapeNode, map: &[(String, String)]) -> ShapeNode {
-    if map.iter().all(|(a, b)| a == b) {
-        return n.clone();
-    }
-    let mut el = bo_pptx::write_node(n);
-    walk_attrs(&mut el, &mut |k, v| {
-        if k.starts_with("r:") {
-            if let Some((_, new)) = map.iter().find(|(old, _)| old == v) {
-                v.clone_from(new);
-            }
-        }
-    });
-    bo_pptx::parse_node(&el)
-}
-
 /// Remove the elements of a node that refer to one of the relationships `ids`
 /// (`a:hlinkClick` / `a:hlinkHover` of a removed slide link, §21.1.2.3.5).
 pub fn strip_rel_refs(n: &ShapeNode, ids: &[String]) -> ShapeNode {
@@ -295,14 +239,6 @@ pub fn rel_part(slide_part: &str, rel: &Rel) -> Option<String> {
         slide_part
     };
     Some(bo_opc::resolve_target(base, &rel.target))
-}
-
-/// First relationship id `rIdN` not used by a slide.
-pub fn free_rel_id(rels: &[Rel]) -> String {
-    (1..=rels.len() + 1)
-        .map(|n| format!("rId{n}"))
-        .find(|id| rels.iter().all(|r| &r.id != id))
-        .unwrap_or_default()
 }
 
 /// Move a node by (dx, dy) points (its own transform, top-level space).
@@ -357,11 +293,17 @@ pub fn plain_text(nodes: &[ShapeNode]) -> String {
     out.join("\n")
 }
 
-/// Relationships (and parts) of a slide that copied nodes refer to.
-pub fn collect_rels(pres: &Presentation, slide: usize, nodes: &[ShapeNode]) -> Vec<ClipRel> {
+/// Relationships (and parts) of a slide that copied nodes refer to. The parts of charts and
+/// diagrams come with those they use (a chart's workbook, a diagram's drawing).
+pub fn collect_rels(
+    pres: &Presentation,
+    slide: usize,
+    nodes: &[ShapeNode],
+) -> (Vec<ClipRel>, Vec<RawPart>) {
     let Some(s) = pres.slides.get(slide) else {
-        return Vec::new();
+        return (Vec::new(), Vec::new());
     };
+    let owner = &s.info.part_name;
     let mut ids: Vec<String> = super::copy_timing::rel_ids(pres, slide, nodes);
     for n in nodes {
         for id in rel_ids(n) {
@@ -370,20 +312,39 @@ pub fn collect_rels(pres: &Presentation, slide: usize, nodes: &[ShapeNode]) -> V
             }
         }
     }
-    s.info
-        .rels
-        .iter()
-        .filter(|r| ids.contains(&r.id))
+    for r in &s.info.rels {
+        if ids.contains(&r.id) {
+            if let Some(d) = own_parts::drawing_rel(r, owner, &s.info.rels, &pres.parts) {
+                ids.push(d.id.clone());
+            }
+        }
+    }
+    let used = s.info.rels.iter().filter(|r| ids.contains(&r.id));
+    let frame: Vec<Rel> = (used.clone().filter(|r| own_parts::is_frame_part(r)))
+        .cloned()
+        .collect();
+    let rels = used
         .map(|r| ClipRel {
             rel: r.clone(),
-            part: rel_part(&s.info.part_name, r).and_then(|name| {
+            part: rel_part(owner, r).and_then(|name| {
                 pres.parts
                     .iter()
                     .find(|p| p.name.eq_ignore_ascii_case(&name))
                     .cloned()
             }),
         })
-        .collect()
+        .collect();
+    (rels, own_parts::reachable(owner, &frame, &pres.parts))
+}
+
+/// A new part name like `old`, not among those of the deck or `taken`, to which it is added.
+pub fn part_like(pres: &Presentation, taken: &mut Vec<String>, old: &str) -> String {
+    let (dir, file) = old.rsplit_once('/').unwrap_or(("/ppt/media", old));
+    let (stem, ext) = file.rsplit_once('.').unwrap_or((file, "bin"));
+    let stem = stem.trim_end_matches(|c: char| c.is_ascii_digit());
+    let n = super::build::unique_part_except(pres, &format!("{dir}/{stem}"), ext, taken);
+    taken.push(n.clone());
+    n
 }
 
 /// Union of boxes.

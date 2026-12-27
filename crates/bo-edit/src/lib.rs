@@ -5082,7 +5082,7 @@ impl Session {
             return Clip::default();
         }
         let text = c.text();
-        let html = html::to_html(&self.doc, &c.blocks);
+        let html = html::clip_html(&self.doc, &c.blocks, &c.comments);
         self.pack(&mut c);
         Clip {
             text,

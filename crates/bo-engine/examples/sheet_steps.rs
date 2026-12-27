@@ -13,7 +13,6 @@ fn main() {
         let mut t = Instant::now();
         let mut lap = |name: &str, note: String| {
             print!(" {name} {:.2}{note}", t.elapsed().as_secs_f32());
-            bo_formula::print_counts();
             t = Instant::now();
         };
         let ok = e.open(&bytes, "fuzz.xlsx").is_ok();

@@ -240,3 +240,39 @@ fn sums_of_the_whole_grid_in_a_circle() {
     let took = started.elapsed().as_secs();
     assert!(took < 20, "{took} s");
 }
+
+/// Large areas with few cells, among them results of arrays and cells that wait, are not read
+/// cell by cell; blank cells count where a function counts them.
+#[test]
+fn many_sums_of_a_large_area_with_few_cells() {
+    let mut wb = Workbook::new();
+    let s = wb.add_sheet("S");
+    let q = wb.add_sheet("Q");
+    // Rows 1 to 1000 of all columns: 16 million cells.
+    wb.set_value(s, 999, 16_383, Value::Number(3.0));
+    wb.set_formula(s, 0, 0, "SEQUENCE(50)*XFD1000").unwrap();
+    wb.set_formula(s, 0, 2, "XFD1000&\"\"").unwrap();
+    for (c, f) in ["SUM", "COUNT", "COUNTA", "COUNTBLANK", "MAX"]
+        .iter()
+        .enumerate()
+    {
+        for r in 0..40 {
+            wb.set_formula(q, r, c as u32, &format!("{f}(S!A1:XFD1000)"))
+                .unwrap();
+        }
+    }
+    wb.set_formula(q, 50, 0, "AND(S!1:1000)").unwrap();
+    let started = std::time::Instant::now();
+    for x in [3.0, 5.0] {
+        wb.set_value(s, 999, 16_383, Value::Number(x));
+        wb.recalculate();
+        let all = 16_384.0 * 1000.0;
+        let want = [1275.0 * x + x, 51.0, 52.0, all - 52.0, 50.0 * x];
+        for (c, want) in want.into_iter().enumerate() {
+            assert_eq!(wb.value(q, 39, c as u32), Value::Number(want), "{c}");
+        }
+        assert_eq!(wb.value(q, 50, 0), Value::Bool(true));
+    }
+    let took = started.elapsed().as_secs();
+    assert!(took < 30, "{took} s");
+}

@@ -1357,6 +1357,12 @@ impl SheetWindow {
             "edit.copy" | "edit.cut" => {
                 let text = self.view.copy(id == "edit.cut");
                 if text.is_empty() {
+                    // Not copied: what was on the clipboard is not to be taken for it.
+                    self.requests.push(Request::SetClipboard {
+                        text,
+                        html: String::new(),
+                        internal: String::new(),
+                    });
                     return true;
                 }
                 let name = self.name.clone();

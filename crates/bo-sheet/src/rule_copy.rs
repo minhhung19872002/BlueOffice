@@ -100,7 +100,7 @@ impl RuleCopy {
         Some(Plan {
             was,
             keep: self.cut && self.from_sheet == self.to_sheet,
-            swap: self.transpose.then(|| bo_formula::Transposed {
+            swap: self.transpose.then_some(bo_formula::Transposed {
                 rows: (self.from.first.row, self.from.last.row),
                 cols: (self.from.first.col, self.from.last.col),
                 to: (self.to.first.row, self.to.first.col),

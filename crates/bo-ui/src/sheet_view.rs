@@ -454,6 +454,8 @@ pub struct SheetView {
     copied: Option<(usize, CellRange)>,
     /// The engine's copied cells are those of another window or program.
     foreign: bool,
+    /// What the own copy put on the clipboard for other windows.
+    own_cells: Option<u64>,
     /// The last copy failed: the clipboard still has the text of the one before.
     copy_failed: bool,
     /// Text clipboard form of the last copy (recognises our own data when pasting).
@@ -500,6 +502,13 @@ fn prev_char(s: &str, i: usize) -> usize {
 
 fn next_char(s: &str, i: usize) -> usize {
     s[i..].chars().next().map_or(i, |c| i + c.len_utf8())
+}
+
+fn fingerprint(text: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut h);
+    h.finish()
 }
 
 impl SheetView {
@@ -550,6 +559,7 @@ impl SheetView {
             modified: false,
             copied: None,
             foreign: false,
+            own_cells: None,
             copy_failed: false,
             clip_text: String::new(),
             error: None,
@@ -1838,6 +1848,8 @@ impl SheetView {
                 self.error = Some(e.to_string());
                 self.copied = None;
                 self.copy_failed = true;
+                self.foreign = false;
+                self.clip_text.clear();
                 return String::new();
             }
         };
@@ -1861,11 +1873,14 @@ impl SheetView {
             .and_then(|t| serde_json::from_str::<Value>(&t).ok())
             .unwrap_or_default();
         let of = |k: &str| out[k].as_str().unwrap_or_default().to_owned();
-        (of("data"), of("html"), out["left"] != true)
+        let data = of("data");
+        self.own_cells = Some(fingerprint(&data));
+        (data, of("html"), out["left"] != true)
     }
 
     /// Takes the cells of another window or program as the copied ones, the best form that can
-    /// be read; not when the clipboard still has the text of the own copy.
+    /// be read; not when the clipboard still has the own copy (its text is pasted when the
+    /// moving border is gone).
     pub fn take_forms(
         &mut self,
         cells: Option<&str>,
@@ -1874,8 +1889,11 @@ impl SheetView {
         text: Option<&str>,
     ) {
         let same = |a: &str, b: &str| a.replace("\r\n", "\n") == b.replace("\r\n", "\n");
-        let ours = text.is_none_or(|t| same(t, &self.clip_text));
-        if ours && (self.copied.is_some() || self.copy_failed) {
+        let ours = match cells {
+            Some(c) => self.own_cells == Some(fingerprint(c)),
+            None => !self.foreign && text.is_none_or(|t| same(t, &self.clip_text)),
+        };
+        if ours {
             return;
         }
         let xml = xml.map(String::from_utf8_lossy);

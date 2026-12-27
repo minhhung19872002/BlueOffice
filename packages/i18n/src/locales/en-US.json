@@ -5899,6 +5899,8 @@
     }
   },
   "sign": {
+    "signedFile": "This file is digitally signed. Saving it after a change removes the signatures.",
+    "changeRemoves": "Saving after a change removes the signatures.",
     "title": "Digitally sign the document",
     "titlePdf": "Export a digitally signed PDF",
     "signer": "Signer",

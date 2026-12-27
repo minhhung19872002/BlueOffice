@@ -32,6 +32,7 @@ import {
   PrintPanel,
   clipboardHistory,
   pictureTabLabels,
+  looksSigned,
   planOpen,
   registerPictureCommands,
   ReadAloudLink,
@@ -795,6 +796,8 @@ function SlideEditorInner({
   } | null>(null);
   const [savePassword, setSavePassword] = useState(false);
   const [macroBanner, setMacroBanner] = useState(false);
+  /** The opened file is signed: a change takes its signatures away. */
+  const [signedNotice, setSignedNotice] = useState(false);
   /**
    * Show position with the playing order it moves in (SLIDE-SHOW-001), changed
    * together; `base` = the order the show started with (a kiosk restarts on it).
@@ -1212,6 +1215,7 @@ function SlideEditorInner({
         doc = (await engine.slideCommand({ cmd: 'saveFormat', ext: plan.saveAs })).info;
       setTemplateFile(plan.variant?.template ? { bytes, name, path } : null);
       setMacroBanner(!!doc.macros);
+      setSignedNotice(!plan.fromTemplate && looksSigned(bytes));
       images.clear();
       setEditing(null);
       setNotesDraft(null);
@@ -6466,6 +6470,14 @@ function SlideEditorInner({
           signatureDropped={!!info?.vbaSignatureDropped}
           onDismiss={() => setMacroBanner(false)}
         />
+      )}
+      {signedNotice && view === 'normal' && (
+        <div className={styles.macroBar} role="status" data-testid="signed-notice">
+          <span>{t('sign.signedFile')}</span>
+          <button type="button" onClick={() => setSignedNotice(false)}>
+            {t('security.dismiss')}
+          </button>
+        </div>
       )}
       {view === 'normal' && <FileProtectionUi app="slide" p={protection} name={fileName} />}
       {passwordPrompt && (

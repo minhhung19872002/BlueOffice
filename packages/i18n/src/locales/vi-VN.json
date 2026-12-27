@@ -5899,6 +5899,8 @@
     }
   },
   "sign": {
+    "signedFile": "Tệp này đã được ký số. Lưu lại sau khi sửa sẽ gỡ các chữ ký.",
+    "changeRemoves": "Lưu lại sau khi sửa sẽ gỡ các chữ ký.",
     "title": "Ký số tài liệu",
     "titlePdf": "Xuất PDF có ký số",
     "signer": "Phương thức ký",

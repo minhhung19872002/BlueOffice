@@ -146,6 +146,34 @@ fn num_text(n: f64) -> String {
     format!("{n}")
 }
 
+/// The cells `range` of a sheet as an HTML table for a clipboard: each cell carries its own
+/// look, and its value and number format beside the text (`x:num`, `mso-number-format`).
+pub fn write_range_html(wb: &Workbook, sheet: usize, range: CellRange, locale: &Locale) -> String {
+    let mut out = String::from(
+        "<html xmlns:x=\"urn:schemas-microsoft-com:office:excel\"><head><meta charset=\"utf-8\"></head><body>\n",
+    );
+    if let Some(ws) = wb.sheets.get(sheet) {
+        out.push_str("<table style=\"border-collapse:collapse\">\n");
+        let mut used = ws.used_range().map_or(range.first, |u| u.last);
+        for m in bo_sheet::merged::touching(ws, &range) {
+            used.row = used.row.max(m.last.row);
+            used.col = used.col.max(m.last.col);
+        }
+        let last = |to: u32, used: u32, first: u32| to.min(used).max(first);
+        let area = CellRange::new(
+            range.first,
+            CellRef {
+                row: last(range.last.row, used.row, range.first.row),
+                col: last(range.last.col, used.col, range.first.col),
+            },
+        );
+        write_cells(wb, ws, area, locale, true, &mut out);
+        out.push_str("</table>\n");
+    }
+    out.push_str("</body></html>");
+    out
+}
+
 fn write_sheet(wb: &Workbook, ws: &Worksheet, locale: &Locale, out: &mut String) {
     let _ = writeln!(
         out,
@@ -164,12 +192,119 @@ fn write_sheet(wb: &Workbook, ws: &Worksheet, locale: &Locale, out: &mut String)
         last_row = last_row.max(m.last.row.min(MAX_ROWS - 1));
         last_col = last_col.max(m.last.col.min(MAX_COLS - 1));
     }
-    let n_cols = (last_col as usize + 1).min(MAX_COLS as usize);
-    let n_rows = (last_row as usize + 1).min((MAX_WRITE_CELLS / n_cols).max(1));
+    let area = CellRange::new(
+        CellRef { row: 0, col: 0 },
+        CellRef {
+            row: last_row,
+            col: last_col,
+        },
+    );
+    write_cells(wb, ws, area, locale, false, out);
+    out.push_str("</table>\n");
+}
+
+/// What a cell looks like without the style sheet and the default font of its page.
+fn clipboard_css(wb: &Workbook, xf: &CellXf, css: &mut String) {
+    if let Some(f) = wb.styles.fonts.get(xf.font_id as usize) {
+        if let Some(name) = f.name.as_deref().filter(|_| !css.contains("font-family:")) {
+            let name = name.replace(['\'', '"', '<', '>', ';', '\\'], "");
+            let _ = write!(css, "font-family:'{name}';");
+        }
+        if let Some(size) = f.size.filter(|_| !css.contains("font-size:")) {
+            let _ = write!(css, "font-size:{size}pt;");
+        }
+    }
+    if !css.contains("vertical-align:") {
+        css.push_str("vertical-align:bottom;");
+    }
+    if !css.contains("white-space:") {
+        css.push_str("white-space:nowrap;");
+    }
+    let code = match wb.styles.custom_num_fmt(xf.num_fmt_id) {
+        Some(c) => Some(c.to_owned()),
+        None => bo_sheet::numfmt::builtin_format(xf.num_fmt_id, &Locale::EN_US),
+    };
+    if let Some(code) = code.filter(|c| c != "General") {
+        let _ = write!(css, "mso-number-format:\"{}\";", mso_escape(&code));
+    }
+}
+
+/// A number format as a CSS string: everything but letters and digits escaped.
+fn mso_escape(code: &str) -> String {
+    let mut out = String::new();
+    for c in code.chars() {
+        if !c.is_ascii_alphanumeric() && !c.is_whitespace() && c.is_ascii() {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// The number format of a cell another spreadsheet put on the clipboard.
+fn mso_format(value: &str) -> Option<String> {
+    let v = value.trim();
+    let v = (v.strip_prefix('"').and_then(|v| v.strip_suffix('"'))).unwrap_or(v);
+    let mut out = String::new();
+    let mut chars = v.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        // A CSS escape: up to six hexadecimal digits and a blank, or the character itself.
+        let mut hex = String::new();
+        while hex.len() < 6 {
+            match chars.peek() {
+                Some(d) if d.is_ascii_hexdigit() => hex.push(*d),
+                _ => break,
+            }
+            chars.next();
+        }
+        if hex.is_empty() {
+            out.extend(chars.next());
+        } else {
+            out.extend(u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32));
+            chars.next_if_eq(&' ');
+        }
+    }
+    let known = match out.as_str() {
+        "" | "General" => return None,
+        "Standard" => "#,##0.00",
+        "Fixed" => "0.00",
+        "Percent" => "0.00%",
+        "Scientific" => "0.00E+00",
+        "Short Date" => "m/d/yyyy",
+        "Short Time" => "h:mm",
+        "Medium Time" => "h:mm AM/PM",
+        "Long Time" => "h:mm:ss AM/PM",
+        _ => return (out.len() <= 255).then_some(out),
+    };
+    Some(known.to_owned())
+}
+
+/// The columns and rows `area` of a table; `clipboard`: for other programs.
+fn write_cells(
+    wb: &Workbook,
+    ws: &Worksheet,
+    area: CellRange,
+    locale: &Locale,
+    clipboard: bool,
+    out: &mut String,
+) {
+    let (top, left) = (area.first.row, area.first.col);
+    let right = area.last.col.min(MAX_COLS - 1);
+    let n_cols = (right - left + 1) as usize;
+    let most = u32::try_from((MAX_WRITE_CELLS / n_cols).max(1)).unwrap_or(MAX_ROWS);
+    let bottom = area
+        .last
+        .row
+        .min(MAX_ROWS - 1)
+        .min(top.saturating_add(most - 1));
     out.push_str("<colgroup>");
-    for c in 0..n_cols {
+    for c in left..=right {
         let width = ws
-            .col_info(c as u32)
+            .col_info(c)
             .and_then(|i| i.width)
             .or(ws.format.default_col_width)
             .unwrap_or(8.43);
@@ -183,9 +318,14 @@ fn write_sheet(wb: &Workbook, ws: &Worksheet, locale: &Locale, out: &mut String)
     let mut covered: HashSet<(u32, u32)> = HashSet::new();
     for m in &ws.merges {
         let (r0, c0) = (m.first.row, m.first.col);
-        let r1 = m.last.row.min(n_rows as u32 - 1);
-        let c1 = m.last.col.min(n_cols as u32 - 1);
-        if r0 > r1 || c0 > c1 || (r1 - r0 + 1) as usize * (c1 - c0 + 1) as usize > MAX_WRITE_CELLS {
+        let r1 = m.last.row.min(bottom);
+        let c1 = m.last.col.min(right);
+        if r0 < top
+            || c0 < left
+            || r0 > r1
+            || c0 > c1
+            || (r1 - r0 + 1) as usize * (c1 - c0 + 1) as usize > MAX_WRITE_CELLS
+        {
             continue;
         }
         span_at.insert((r0, c0), (r1 - r0 + 1, c1 - c0 + 1));
@@ -198,7 +338,7 @@ fn write_sheet(wb: &Workbook, ws: &Worksheet, locale: &Locale, out: &mut String)
         }
     }
     let empty = Cell::default();
-    for r in 0..n_rows as u32 {
+    for r in top..=bottom {
         match ws
             .rows
             .get(&r)
@@ -209,7 +349,7 @@ fn write_sheet(wb: &Workbook, ws: &Worksheet, locale: &Locale, out: &mut String)
             }
             None => out.push_str("<tr>"),
         }
-        for c in 0..n_cols as u32 {
+        for c in left..=right {
             if covered.contains(&(r, c)) {
                 continue;
             }
@@ -225,15 +365,16 @@ fn write_sheet(wb: &Workbook, ws: &Worksheet, locale: &Locale, out: &mut String)
             }
             match &cell.value {
                 CellValue::Number(n) if n.is_finite() => {
-                    let _ = write!(out, " data-num=\"{}\"", num_text(*n));
+                    let name = if clipboard { "x:num" } else { "data-num" };
+                    let _ = write!(out, " {name}=\"{}\"", num_text(*n));
                 }
-                CellValue::Bool(b) => {
+                CellValue::Bool(b) if !clipboard => {
                     let _ = write!(out, " data-bool=\"{}\"", u8::from(*b));
                 }
                 _ => {}
             }
             if let Some(f) = &cell.formula {
-                if !f.text.is_empty() {
+                if !f.text.is_empty() && !clipboard {
                     let _ = write!(out, " data-formula=\"={}\"", escape_attr(&f.text));
                 }
             }
@@ -243,7 +384,10 @@ fn write_sheet(wb: &Workbook, ws: &Worksheet, locale: &Locale, out: &mut String)
                 } else if xf.num_fmt_id != 0 {
                     let _ = write!(out, " data-fmt-id=\"{}\"", xf.num_fmt_id);
                 }
-                let css = xf_css(wb, xf, &cell.value);
+                let mut css = xf_css(wb, xf, &cell.value);
+                if clipboard {
+                    clipboard_css(wb, xf, &mut css);
+                }
                 if !css.is_empty() {
                     let _ = write!(out, " style=\"{}\"", escape_attr(&css));
                 }
@@ -255,7 +399,6 @@ fn write_sheet(wb: &Workbook, ws: &Worksheet, locale: &Locale, out: &mut String)
         }
         out.push_str("</tr>\n");
     }
-    out.push_str("</table>\n");
 }
 
 /// Save a workbook (`sheet`: only that sheet) as an HTML page of tables.
@@ -410,6 +553,9 @@ fn edge_from_css(d: &Decls, side: &str) -> BorderEdge {
 }
 
 struct Reader {
+    /// Cells without a value beside their text keep the text: whoever asks knows how numbers
+    /// are written.
+    texts: bool,
     css: StyleSheet,
     wb: Workbook,
     cells: usize,
@@ -542,7 +688,8 @@ impl Reader {
                 self.wb.styles.add_num_fmt(code)
             }
             (_, Some(id)) => id.parse::<u32>().ok().filter(|i| *i < 164).unwrap_or(0),
-            _ => 0,
+            _ => (d.get("mso-number-format").and_then(mso_format))
+                .map_or(0, |code| self.wb.styles.add_num_fmt(&code)),
         };
         let st = &mut self.wb.styles;
         // The style tables stay bounded whatever the page declares.
@@ -699,7 +846,7 @@ impl Reader {
                     CellValue::Bool(b.trim() == "1")
                 } else if text.is_empty() {
                     CellValue::Empty
-                } else if let Some(n) = parse_number(&text) {
+                } else if let Some(n) = parse_number(&text).filter(|_| !self.texts) {
                     CellValue::Number(n)
                 } else {
                     CellValue::Text(text.chars().take(32_767).collect())
@@ -757,9 +904,22 @@ pub fn read_workbook_html(bytes: &[u8]) -> Workbook {
     read_workbook_html_str(&bo_encoding::web::decode_html(bytes, None))
 }
 
+/// The first table of a page as a sheet, for a clipboard; numbers without their value beside
+/// them stay text. `None`: no table.
+pub fn read_table_html(text: &str) -> Option<Workbook> {
+    let root = dom::parse(text);
+    root.find("table")?;
+    let mut wb = read(&root, true);
+    wb.sheets.truncate(1);
+    Some(wb)
+}
+
 /// [`read_workbook_html`] for decoded text.
 pub fn read_workbook_html_str(text: &str) -> Workbook {
-    let root = dom::parse(text);
+    read(&dom::parse(text), false)
+}
+
+fn read(root: &Element, texts: bool) -> Workbook {
     let mut css = StyleSheet::default();
     for e in root.descendants() {
         if e.name == "style" {
@@ -767,6 +927,7 @@ pub fn read_workbook_html_str(text: &str) -> Workbook {
         }
     }
     let mut reader = Reader {
+        texts,
         css,
         wb: Workbook::new(),
         cells: 0,
@@ -775,7 +936,7 @@ pub fn read_workbook_html_str(text: &str) -> Workbook {
     reader.wb.sheets.clear();
     // Top-level tables: depth-first, not descending into a table.
     let mut tables: Vec<&Element> = Vec::new();
-    let mut stack: Vec<&Element> = vec![&root];
+    let mut stack: Vec<&Element> = vec![root];
     while let Some(e) = stack.pop() {
         if e.name == "table" {
             tables.push(e);
@@ -800,7 +961,7 @@ pub fn read_workbook_html_str(text: &str) -> Workbook {
     if reader.wb.sheets.is_empty() {
         let mut ws = Worksheet::new("Sheet1");
         ws.sheet_id = 1;
-        let body = root.find("body").unwrap_or(&root);
+        let body = root.find("body").unwrap_or(root);
         for (r, line) in cell_text(body)
             .lines()
             .filter(|l| !l.trim().is_empty())
@@ -933,7 +1094,7 @@ mod tests {
             0,
             Cell {
                 value: CellValue::Number(1234.6928),
-                formula: Some(Formula::normal("SUM(A2:B1)+\"x<y\"").into()),
+                formula: Some(Formula::normal("SUM(A2:B1)+\"x<y\"")),
                 ..Cell::default()
             },
         );
@@ -976,6 +1137,56 @@ mod tests {
         let one = read_workbook_html_str(&write_workbook_html(&wb, Some(1), &Locale::EN_US, "t"));
         assert_eq!(one.sheets.len(), 1);
         assert_eq!(one.sheets[0].name, "Hai");
+    }
+
+    #[test]
+    fn a_range_for_other_programs() {
+        let mut wb = Workbook::new();
+        let fmt = wb.styles.add_num_fmt("#,##0.0 \"kg\"");
+        let style = wb.styles.add_xf(CellXf {
+            num_fmt_id: fmt,
+            xf_id: Some(0),
+            ..CellXf::default()
+        });
+        let ws = &mut wb.sheets[0];
+        ws.set_a1("A1", CellValue::Text("left out".into()));
+        ws.set_a1("B2", CellValue::Number(1234.5678));
+        ws.cells.get_mut(&(1, 1)).unwrap().style = style;
+        ws.set_a1("C3", CellValue::Text("007".into()));
+        ws.merges.push(CellRange::parse("B3:B4").unwrap());
+        let range = CellRange::parse("B2:C4").unwrap();
+        let html = write_range_html(&wb, 0, range, &Locale::EN_US);
+        assert!(!html.contains("left out"));
+        let back = read_table_html(&html).unwrap();
+        let s = &back.sheets[0];
+        let n = s.cell_a1("A1").unwrap();
+        assert_eq!(n.value, CellValue::Number(1234.5678));
+        let xf = back.styles.xf(n.style).unwrap();
+        assert_eq!(
+            back.styles.custom_num_fmt(xf.num_fmt_id),
+            Some("#,##0.0 \"kg\"")
+        );
+        assert_eq!(
+            s.cell_a1("B2").unwrap().value,
+            CellValue::Text("007".into())
+        );
+        assert_eq!(s.merges, [CellRange::parse("A2:A3").unwrap()]);
+        // Numbers are read by the one who knows how they are written.
+        let t = read_table_html("<p>x</p><table><tr><td>1.234</table>").unwrap();
+        assert_eq!(
+            t.sheets[0].cell_a1("A1").unwrap().value,
+            CellValue::Text("1.234".into())
+        );
+        assert!(read_table_html("<p>no table</p>").is_none());
+        for (css, code) in [
+            ("\"\\#\\,\\#\\#0\\.00\"", Some("#,##0.00")),
+            ("Percent", Some("0.00%")),
+            ("\"\\0022\\0022\"", Some("\"\"")),
+            ("General", None),
+            ("\\", None),
+        ] {
+            assert_eq!(mso_format(css).as_deref(), code, "{css}");
+        }
     }
 
     #[test]

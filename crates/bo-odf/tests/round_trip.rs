@@ -1089,6 +1089,7 @@ fn two_lists(items: &[(&str, i32, u8)]) -> Document {
         suffix: "tab".into(),
         pstyle: None,
         is_lgl: false,
+        picture: None,
     };
     let mut doc = blocks_of(
         items

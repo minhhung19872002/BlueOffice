@@ -374,12 +374,11 @@ impl SheetEngine {
         self.edit(ds, Recalc::All, |wb, _| {
             let ws = &mut wb.sheets[ds];
             clear_values(ws, out);
-            let put =
-                |ws: &mut Worksheet, r: u32, c: u32, v: CellValue, f: Option<Box<Formula>>| {
-                    let cell = ws.cells.entry((r, c)).or_default();
-                    cell.value = v;
-                    cell.formula = f;
-                };
+            let put = |ws: &mut Worksheet, r: u32, c: u32, v: CellValue, f: Option<Formula>| {
+                let cell = ws.cells.entry((r, c)).or_default();
+                cell.value = v;
+                cell.formula = f;
+            };
             if let Some(labels) = &table.col_labels {
                 for (j, v) in labels.iter().enumerate() {
                     put(ws, dr, dc + left + j as u32, v.clone(), None);
@@ -404,13 +403,7 @@ impl SheetEngine {
                             let at = CellRef::new(sr, sc);
                             let link = bo_sheet::cells::abs_ref(&names[s], CellRange::new(at, at));
                             let v = wb_values.get(&(s, sr, sc)).cloned().unwrap_or_default();
-                            put(
-                                ws,
-                                r,
-                                dc + left + j as u32,
-                                v,
-                                Some(Formula::normal(&link).into()),
-                            );
+                            put(ws, r, dc + left + j as u32, v, Some(Formula::normal(&link)));
                         }
                     }
                     r += 1;
@@ -424,10 +417,11 @@ impl SheetEngine {
                     let f = if o.links && r > first {
                         // The summary of its detail rows (§18.3.1.73 outline).
                         let span = CellRange::new(CellRef::new(first, c), CellRef::new(r - 1, c));
-                        Some(
-                            Formula::normal(&format!("{}({})", o.function.function_name(), span))
-                                .into(),
-                        )
+                        Some(Formula::normal(&format!(
+                            "{}({})",
+                            o.function.function_name(),
+                            span
+                        )))
                     } else {
                         None
                     };

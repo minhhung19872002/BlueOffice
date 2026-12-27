@@ -138,16 +138,13 @@ fn array(range: &str, dynamic: bool) -> Workbook {
     }
     let first = area.first;
     let mut cell = Cell::new(CellValue::Number(1.0));
-    cell.formula = Some(
-        Formula {
-            kind: FormulaKind::Array {
-                range: range.into(),
-            },
-            dynamic,
-            ..Formula::normal("A1:A3*2")
-        }
-        .into(),
-    );
+    cell.formula = Some(Formula {
+        kind: FormulaKind::Array {
+            range: range.into(),
+        },
+        dynamic,
+        ..Formula::normal("A1:A3*2")
+    });
     wb.sheets[0].set_cell(first.row, first.col, cell);
     wb
 }

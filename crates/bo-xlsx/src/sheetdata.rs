@@ -480,13 +480,13 @@ fn read_cell(
                     let kind = match ft.as_deref() {
                         Some("shared") => FormulaKind::Shared {
                             index: si.unwrap_or(0),
-                            range,
+                            range: range.map(Into::into),
                         },
                         Some("array") => FormulaKind::Array {
-                            range: range.unwrap_or_default(),
+                            range: range.unwrap_or_default().into(),
                         },
                         Some("dataTable") => FormulaKind::DataTable {
-                            range: range.unwrap_or_default(),
+                            range: range.unwrap_or_default().into(),
                         },
                         _ => {
                             if let Some(rg) = range {
@@ -506,16 +506,13 @@ fn read_cell(
                     // A cell of a volatile array's range has an empty `<f ca="1"/>` (observed in
                     // files of the reference): it is a result, not a formula of its own.
                     if !(text.is_empty() && kind == FormulaKind::Normal) {
-                        cell.formula = Some(
-                            Formula {
-                                text,
-                                kind,
-                                calc_always: ca,
-                                attrs: fa,
-                                dynamic: false,
-                            }
-                            .into(),
-                        );
+                        cell.formula = Some(Formula {
+                            text,
+                            kind,
+                            calc_always: ca,
+                            attrs: fa.into(),
+                            dynamic: false,
+                        });
                     }
                 }
                 // §18.3.1.53 is (inline rich string)

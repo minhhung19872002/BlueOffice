@@ -375,10 +375,10 @@ test.describe('Formulas: typing a formula', () => {
     // Still in the cell (Tab took the name); the hint shows the arguments, the first current.
     await expect(mode(page)).toHaveAttribute('data-mode', 'enter');
     const hint = page.getByTestId('argument-hint');
-    await expect(hint).toContainText('VLOOKUP(lookup_value, table, column_index, [approximate])');
-    await expect(page.getByTestId('argument-current')).toHaveText('lookup_value');
+    await expect(hint).toContainText('VLOOKUP(giá_trị_tra_cứu, bảng, cột_thứ, [gần_đúng])');
+    await expect(page.getByTestId('argument-current')).toHaveText('giá_trị_tra_cứu');
     await page.keyboard.type('1,');
-    await expect(page.getByTestId('argument-current')).toHaveText('table');
+    await expect(page.getByTestId('argument-current')).toHaveText('bảng');
     await page.keyboard.press('Escape');
     await expect(hint).toHaveCount(0);
     // Several matches: arrows choose, Tab takes the chosen one.

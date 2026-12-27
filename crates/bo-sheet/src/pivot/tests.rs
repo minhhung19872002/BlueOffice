@@ -2425,7 +2425,7 @@ fn getpivotdata_reads_the_report() {
             i as u32,
             6,
             Cell {
-                formula: Some(Formula::normal(f).into()),
+                formula: Some(Formula::normal(f)),
                 ..Cell::default()
             },
         );

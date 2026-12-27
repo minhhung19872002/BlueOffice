@@ -4,13 +4,13 @@ expression: summary(&page.commands)
 ---
 path n=5 [0.0 0.0 960.0 540.0] fill=#ffffffff
 transform [1.000 0.000 0.000 1.000 36.0 18.0]
-  text 28.0pt 7.2,30.3 #000000ff "Đường, "
-  text 28.0pt 103.2,30.3 #000000ff "mũi "
-  text 28.0pt 154.2,30.3 #000000ff "tên, "
-  text 28.0pt 206.2,30.3 #000000ff "connector, "
-  text 28.0pt 334.7,30.3 #000000ff "hình "
-  text 28.0pt 393.0,30.3 #000000ff "tự "
-  text 28.0pt 427.1,30.3 #000000ff "do"
+  text 28.0pt 7.2,29.8 #000000ff "Đường, "
+  text 28.0pt 103.2,29.8 #000000ff "mũi "
+  text 28.0pt 154.2,29.8 #000000ff "tên, "
+  text 28.0pt 206.4,29.8 #000000ff "connector, "
+  text 28.0pt 334.9,29.8 #000000ff "hình "
+  text 28.0pt 393.2,29.8 #000000ff "tự "
+  text 28.0pt 427.4,29.8 #000000ff "do"
 pop transform
 path n=2 [36.0 108.0 388.5 125.6] stroke=#1f3864ff w1.50
 path n=4 [385.8 120.5 396.0 130.5] fill=#1f3864ff
@@ -26,12 +26,12 @@ path n=2 [36.0 252.0 396.0 270.0] stroke=#1f3864ff w3.50 dashed
 path n=5 [468.0 108.0 576.0 180.0] fill=#2e75b6ff
 path n=5 [468.0 108.0 576.0 180.0] stroke=#1f5485ff w1.00
 transform [1.000 0.000 0.000 1.000 468.0 108.0]
-  text 18.0pt 7.2,42.2 #ffffffff "Nguồn"
+  text 18.0pt 7.2,42.0 #ffffffff "Nguồn"
 pop transform
 path n=5 [684.0 180.0 828.0 252.0] fill=#2e75b6ff
 path n=5 [684.0 180.0 828.0 252.0] stroke=#1f5485ff w1.00
 transform [1.000 0.000 0.000 1.000 684.0 180.0]
-  text 18.0pt 7.2,42.2 #ffffffff "Đích"
+  text 18.0pt 7.2,42.0 #ffffffff "Đích"
 pop transform
 path n=4 [648.0 144.0 748.5 216.0] stroke=#1f3864ff w1.00
 path n=4 [746.0 139.0 756.0 149.0] fill=#1f3864ff

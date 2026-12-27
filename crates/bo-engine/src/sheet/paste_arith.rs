@@ -96,7 +96,7 @@ fn literal(n: f64) -> String {
 /// The destination cell after pasting `src` onto `old` with `op`. `src_formula` is the
 /// source's formula already moved to the destination (`None` when values are pasted or
 /// the source has none); `style` the style the paste gives the cell. `None` leaves the
-/// cell blank, `Some(old)` unchanged.
+/// cell blank.
 pub(crate) fn combine(
     op: PasteOp,
     old: Option<&Cell>,
@@ -130,7 +130,11 @@ pub(crate) fn combine(
     let mut cell = old.cloned().unwrap_or_default();
     let sym = op.symbol();
     match (left, right) {
-        (Operand::Other, _) | (_, Operand::Other) => return old.cloned(),
+        // The value stays, the format is that of the paste.
+        (Operand::Other, _) | (_, Operand::Other) => {
+            cell.style = style;
+            return (old.is_some() || style != 0).then_some(cell);
+        }
         (Operand::Number(a), Operand::Number(b)) => {
             cell.formula = None;
             cell.value = op.apply(a, b);
@@ -142,13 +146,10 @@ pub(crate) fn combine(
                 Operand::Other => String::new(),
             };
             let f = format!("{}{sym}{}", text(l), text(r));
-            cell.formula = Some(
-                Formula {
-                    text: f,
-                    ..Formula::default()
-                }
-                .into(),
-            );
+            cell.formula = Some(Formula {
+                text: f,
+                ..Formula::default()
+            });
             // Calculated by the paste's recalculation.
             cell.value = CellValue::Empty;
         }
@@ -171,13 +172,10 @@ mod tests {
 
     fn formula(t: &str) -> Cell {
         Cell {
-            formula: Some(
-                Formula {
-                    text: t.into(),
-                    ..Formula::default()
-                }
-                .into(),
-            ),
+            formula: Some(Formula {
+                text: t.into(),
+                ..Formula::default()
+            }),
             ..Cell::default()
         }
     }

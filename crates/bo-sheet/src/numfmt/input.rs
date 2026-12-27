@@ -305,6 +305,14 @@ pub fn parse_typed_number(input: &str, locale: &Locale) -> Option<TypedNumber> {
             format: Some(TypedFormat::Builtin(id)),
         });
     }
+    // `1/2%`: half a percent, as a percent cell completes a typed `1/2`.
+    if let (true, Some((n, d))) = (percent, s.split_once('/')) {
+        let (n, d) = (number(n, 9)?, number(d, 9)?);
+        return (d != 0).then(|| TypedNumber {
+            value: sign * f64::from(n) / f64::from(d) / 100.0,
+            format: Some(TypedFormat::Builtin(9)),
+        });
+    }
     // Mantissa and exponent.
     let (mantissa, exponent) = match s.find(['e', 'E']) {
         Some(i) => (&s[..i], Some(&s[i + 1..])),
@@ -369,10 +377,10 @@ pub fn parse_typed_number(input: &str, locale: &Locale) -> Option<TypedNumber> {
         } else {
             format!("{tag}{body}")
         }))
-    } else if percent {
-        Some(TypedFormat::Builtin(if decimals { 10 } else { 9 }))
     } else if exponent.is_some() {
         Some(TypedFormat::Builtin(11))
+    } else if percent {
+        Some(TypedFormat::Builtin(if decimals { 10 } else { 9 }))
     } else if grouped {
         Some(TypedFormat::Builtin(if decimals { 4 } else { 3 }))
     } else {

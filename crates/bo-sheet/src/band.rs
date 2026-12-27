@@ -6,7 +6,7 @@
 use crate::calc::Dimension;
 use crate::formula::array_range;
 use crate::shift::RefShift;
-use bo_model::sheet::{CellRange, CellRef, Worksheet};
+use bo_model::sheet::{CellRange, CellRef, FormulaKind, Worksheet};
 
 /// A change of rows, columns, or of the cells of a band.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -196,7 +196,7 @@ impl Shift {
         ))
     }
 
-    /// Why the change cannot be made on `ws`, if so. An array formula entered over several
+    /// Why the change cannot be made on `ws`, if so. An array formula or data table over several
     /// cells is changed whole or not at all: no cells can be inserted into it or deleted
     /// from it. Tables and pivot reports are not torn by a band.
     #[must_use]
@@ -209,9 +209,17 @@ impl Shift {
         }
         let size = |r: CellRange| (r.last.row - r.first.row, r.last.col - r.first.col);
         (ws.cells.values())
-            .filter_map(|c| c.formula.as_deref())
+            .filter_map(|c| c.formula.as_ref())
             .filter(|f| !f.dynamic)
-            .filter_map(array_range)
+            .filter_map(|f| match &f.kind {
+                // With the row above and the column on the left, which hold its values.
+                FormulaKind::DataTable { range } => CellRange::parse(range).map(|mut r| {
+                    r.first.row = r.first.row.saturating_sub(1);
+                    r.first.col = r.first.col.saturating_sub(1);
+                    r
+                }),
+                _ => array_range(f),
+            })
             .filter(|r| r.first != r.last)
             .any(|r| self.cuts(r) || self.range(r).is_some_and(|n| size(n) != size(r)))
             .then_some(Blocked::Array)

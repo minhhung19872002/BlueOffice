@@ -20,6 +20,13 @@ describe('engine errors in the language of the interface', () => {
     );
   });
 
+  it('says that a selection is too large to copy', () => {
+    expect(both('spreadsheet error: selection too large to copy')).toEqual([
+      'The range has too many cells.',
+      'Vùng có quá nhiều ô.',
+    ]);
+  });
+
   it('never shows an unknown code', () => {
     expect(both('badGradient')).toEqual([
       'A value is not valid here.',

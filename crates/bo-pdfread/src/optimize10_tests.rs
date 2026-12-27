@@ -264,6 +264,28 @@ fn audit_adds_up_to_the_file_size() {
     assert!(a[XREF] > 20, "{a:?}");
 }
 
+/// A damaged cross-reference table names a place behind the end of the file.
+#[test]
+fn spans_leave_out_an_object_behind_the_end_of_the_file() {
+    let (_, bytes) = doc();
+    let mut d = lopdf::Document::load_mem(&bytes).expect("opens");
+    let id = (d.reference_table.entries.iter())
+        .find(|(_, e)| matches!(e, lopdf::xref::XrefEntry::Normal { .. }))
+        .map(|(n, _)| *n)
+        .expect("an object");
+    assert!(spans(&d, &bytes).0.contains_key(&(id, 0)));
+    for offset in [bytes.len() as u32, bytes.len() as u32 + 50, u32::MAX] {
+        let entry = lopdf::xref::XrefEntry::Normal {
+            offset,
+            generation: 0,
+        };
+        d.reference_table.entries.insert(id, entry);
+        let (sizes, _) = spans(&d, &bytes);
+        assert!(!sizes.contains_key(&(id, 0)), "{offset}");
+        assert!(sizes.values().sum::<usize>() <= bytes.len());
+    }
+}
+
 #[test]
 fn run_length_round_trips() {
     let data: Vec<u8> = (0..1000_u32)

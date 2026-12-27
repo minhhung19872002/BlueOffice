@@ -90,17 +90,14 @@ fn shared_formulas_are_expanded() {
         ws.set_cell(r, 0, Cell::new(num(f64::from(r + 1))));
     }
     let master = Cell {
-        formula: Some(
-            Formula {
-                text: "A1*10".into(),
-                kind: FormulaKind::Shared {
-                    index: 0,
-                    range: Some("B1:B3".into()),
-                },
-                ..Formula::default()
-            }
-            .into(),
-        ),
+        formula: Some(Formula {
+            text: "A1*10".into(),
+            kind: FormulaKind::Shared {
+                index: 0,
+                range: Some("B1:B3".into()),
+            },
+            ..Formula::default()
+        }),
         ..Cell::default()
     };
     ws.set_cell(0, 1, master);
@@ -109,17 +106,14 @@ fn shared_formulas_are_expanded() {
             r,
             1,
             Cell {
-                formula: Some(
-                    Formula {
-                        text: String::new(),
-                        kind: FormulaKind::Shared {
-                            index: 0,
-                            range: None,
-                        },
-                        ..Formula::default()
-                    }
-                    .into(),
-                ),
+                formula: Some(Formula {
+                    text: String::new(),
+                    kind: FormulaKind::Shared {
+                        index: 0,
+                        range: None,
+                    },
+                    ..Formula::default()
+                }),
                 ..Cell::default()
             },
         );
@@ -139,17 +133,14 @@ fn dynamic_arrays_spill_into_cells() {
         0,
         0,
         Cell {
-            formula: Some(
-                Formula {
-                    text: "SEQUENCE(3)".into(),
-                    kind: FormulaKind::Array {
-                        range: "A1:A5".into(),
-                    },
-                    dynamic: true,
-                    ..Formula::default()
-                }
-                .into(),
-            ),
+            formula: Some(Formula {
+                text: "SEQUENCE(3)".into(),
+                kind: FormulaKind::Array {
+                    range: "A1:A5".into(),
+                },
+                dynamic: true,
+                ..Formula::default()
+            }),
             ..Cell::default()
         },
     );
@@ -180,16 +171,13 @@ fn legacy_array_formulas_keep_their_range() {
         0,
         0,
         Cell {
-            formula: Some(
-                Formula {
-                    text: "SEQUENCE(3)".into(),
-                    kind: FormulaKind::Array {
-                        range: "A1:A5".into(),
-                    },
-                    ..Formula::default()
-                }
-                .into(),
-            ),
+            formula: Some(Formula {
+                text: "SEQUENCE(3)".into(),
+                kind: FormulaKind::Array {
+                    range: "A1:A5".into(),
+                },
+                ..Formula::default()
+            }),
             ..Cell::default()
         },
     );

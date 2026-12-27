@@ -123,6 +123,9 @@ pub struct RenderOptions {
     pub frames: bool,
     /// Lay the sheet out without its frozen panes (printing).
     pub ignore_frozen: bool,
+    /// Whether pivot tables have their + / − buttons as on the screen, not only those that ask
+    /// for them on paper; `None`: where frozen panes count.
+    pub pivot_buttons: Option<bool>,
     /// Drawn for a page of paper: grid lines are black hairlines and headers have no filter
     /// buttons, as the reference prints them (measured black-box).
     pub paper: bool,
@@ -175,6 +178,7 @@ impl Default for RenderOptions {
             charts: true,
             frames: false,
             ignore_frozen: false,
+            pivot_buttons: None,
             paper: false,
             drawings: std::sync::Arc::default(),
             error_text: None,
@@ -604,7 +608,7 @@ impl Renderer<'_> {
             self.sheet,
             &p.rows,
             &p.cols,
-            !self.opts.ignore_frozen,
+            self.opts.pivot_buttons.unwrap_or(!self.opts.ignore_frozen),
         )
         .into_iter()
         .map(|l| ((l.row, l.col), l))

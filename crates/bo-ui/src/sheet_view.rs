@@ -1160,6 +1160,9 @@ impl SheetView {
     pub(crate) fn cell_under(&self, x: f32, y: f32) -> Option<(u32, u32)> {
         let (gx, gy) = self.grid_origin();
         let [fx, fy, fw, fh] = self.frame;
+        if self.page_layout() {
+            return self.layout_cell_under(x, y);
+        }
         (x >= gx && y >= gy && x < fx + fw && y < fy + fh).then(|| self.cell_at(x, y))
     }
 
@@ -3577,9 +3580,22 @@ impl SheetView {
 
     /// Window box of a visible cell: left and top gridline, right and bottom gridline.
     pub(crate) fn cell_box(&self, r: u32, c: u32) -> Option<[f32; 4]> {
+        if self.page_layout() {
+            return self.layout_cell_box(r, c).map(|b| b.0);
+        }
         let row = self.rows.iter().find(|s| s.index == r)?;
         let col = self.cols.iter().find(|s| s.index == c)?;
         Some([col.start - 1.0, row.start - 1.0, col.line, row.line])
+    }
+
+    /// Pixels of the window a point of the sheet takes in a cell.
+    pub(crate) fn cell_point(&self, r: u32, c: u32) -> f32 {
+        let page = if self.page_layout() {
+            self.layout_cell_box(r, c).map_or(1.0, |b| b.1)
+        } else {
+            1.0
+        };
+        self.scale * self.zoom() * 96.0 / 72.0 * page
     }
 
     /// Placed rows: index, first pixel, closing gridline (tests).

@@ -579,16 +579,35 @@ impl SheetView {
         }
     }
 
-    /// Press in the page layout view: select the cell under the pointer.
-    pub(crate) fn layout_press(&mut self, x: f32, y: f32, shift: bool) -> bool {
+    /// The cell of a page under the window point (`x`, `y`).
+    pub(crate) fn layout_cell_under(&self, x: f32, y: f32) -> Option<(u32, u32)> {
         let k = f64::from(self.k());
         let (area, origin) = self.layout_origin();
-        if x < area[0] || y < area[1] {
-            return false;
+        if x < area[0] || y < area[1] || x >= area[0] + area[2] || y >= area[1] + area[3] {
+            return None;
         }
         let lx = f64::from(x - origin.0) / k;
         let ly = f64::from(y - origin.1) / k;
-        let Some((_, Some(cell))) = self.layout.as_ref().and_then(|pl| pl.hit(lx, ly)) else {
+        self.layout.as_ref()?.hit(lx, ly)?.1
+    }
+
+    /// The box of a cell in the window (left, top, right, bottom) on the first page that has it,
+    /// and the scale of that page's cells.
+    pub(crate) fn layout_cell_box(&self, row: u32, col: u32) -> Option<([f32; 4], f32)> {
+        let pl = self.layout.as_ref()?;
+        let cell = CellRange::single(CellRef::new(row, col));
+        let (i, b) = (0..pl.pages.len()).find_map(|i| Some((i, pl.cells_rect(i, cell)?)))?;
+        let (px, py) = pl.page_pos(i);
+        let (k, origin) = (self.k(), self.layout_origin().1);
+        let x = |v: f64| origin.0 + (px + v) as f32 * k;
+        let y = |v: f64| origin.1 + (py + v) as f32 * k;
+        let scale = pl.pages[i].cells.as_ref().map_or(1.0, |c| c.scale);
+        Some(([x(b[0]), y(b[1]), x(b[2]), y(b[3])], scale as f32))
+    }
+
+    /// Press in the page layout view: select the cell under the pointer.
+    pub(crate) fn layout_press(&mut self, x: f32, y: f32, shift: bool) -> bool {
+        let Some(cell) = self.layout_cell_under(x, y) else {
             return false;
         };
         if self.edit.is_some() && !self.commit() {

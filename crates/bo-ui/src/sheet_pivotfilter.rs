@@ -176,8 +176,7 @@ impl SheetWindow {
             .2 as f32;
         let from = self.view.cell_box(r, c)?[0];
         // The button is 6.6 pt wide; a little beside it counts too.
-        let point = self.scale * self.view.zoom() * 96.0 / 72.0;
-        let at = (x - from) / point;
+        let at = (x - from) / self.view.cell_point(r, c);
         (at >= left - 1.8 && at <= left + 8.4).then_some((r, c))
     }
 

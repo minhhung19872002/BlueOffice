@@ -7782,6 +7782,10 @@ function SheetEditorInner({
     return !!box && onDrillButton(left, rtl ? box.x + box.w - p.x : p.x - box.x);
   };
 
+  /** The same `x` points into a cell of the page layout view. */
+  const onPageDrill = (row: number, col: number, x: number) =>
+    pivots.sheet === sheet && onDrillButton(drillButton(pivots.list, row, col), x);
+
   /** Points of a client position on the drawn grid. */
   const gridPoint = (e: { clientX: number; clientY: number }) => {
     const rect = canvasRef.current?.getBoundingClientRect();
@@ -10040,7 +10044,11 @@ function SheetEditorInner({
                   revision={revision}
                   zoom={zoom}
                   exec={exec}
-                  onCell={(row, col, extend) => {
+                  onCell={(row, col, extend, x) => {
+                    if (!extend && onPageDrill(row, col, x)) {
+                      void drill({ row, col }, 'toggle');
+                      return;
+                    }
                     // A click on another cell ends the edit on the page (Enter mode).
                     if (edit) void commit(single({ row, col }));
                     else if (extend) setSelection((s) => ({ ...s, focus: { row, col } }));
@@ -10053,7 +10061,8 @@ function SheetEditorInner({
                     if (edit) void commit(whole);
                     else setSelection(whole);
                   }}
-                  onCellDouble={(row, col) => {
+                  onCellDouble={(row, col, x) => {
+                    if (onPageDrill(row, col, x)) return;
                     // Double-click edits the cell in place, on the page.
                     const pos = shownCell({ row, col }, merges);
                     setSelection(single(pos));

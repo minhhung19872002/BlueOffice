@@ -878,3 +878,24 @@ fn enter_after_bold_text_keeps_typing_bold() {
     s.split_paragraph().unwrap();
     assert_eq!(texts(&s)[1], "ậm");
 }
+
+/// Bullets ▾ › Change List Level, and None (§17.9.3 ilvl, §17.9.18 numId 0).
+#[test]
+fn list_level_is_set_and_the_list_left() {
+    let mut s = Session::new(doc(&["one", "two"]));
+    let level = |s: &mut Session, level| {
+        s.format_paragraphs(&ParaFormat::ListLevel { level })
+            .unwrap();
+        s.format_state().list_level
+    };
+    // Not in a list: nothing to change.
+    assert_eq!(level(&mut s, Some(3)), None);
+    s.format_paragraphs(&ParaFormat::Bullets).unwrap();
+    assert_eq!(s.format_state().list_level, Some(0));
+    assert_eq!(level(&mut s, Some(3)), Some(3));
+    assert_eq!(level(&mut s, Some(20)), Some(8));
+    assert_eq!(level(&mut s, None), None);
+    assert!(!s.format_state().bullets);
+    assert!(s.undo());
+    assert_eq!(s.format_state().list_level, Some(8));
+}

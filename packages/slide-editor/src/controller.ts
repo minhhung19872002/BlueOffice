@@ -80,6 +80,21 @@ export class SlideController {
   }
 
   /**
+   * Runs a command that depends on the objects as they are by then: it is made when it is its
+   * turn. Two quick presses of a key that turns an object turn it twice.
+   */
+  runLate(
+    make: (last: SlideEditResult | null) => SlideCommand | null,
+  ): Promise<SlideEditResult | null> {
+    this.sendTyped();
+    return this.enqueue(() => {
+      const cmd = make(this.last) ?? { cmd: 'state' as const };
+      this.repeats.record(cmd);
+      return this.engine.slideCommand(cmd);
+    });
+  }
+
+  /**
    * A query after the queued commands whose answer is not reported as the editor's latest
    * result (it changes nothing; the shape boxes of a hit test in the editor, a dialog's state).
    */

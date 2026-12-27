@@ -17,11 +17,14 @@
 //! effects and 3-D (gradients and patterns come with their stops and preset).
 
 use super::{
-    chain, clr_map_of, effective_body, effective_line, effective_props, level_data, make_ctx,
-    show_master_shapes, style_fill, theme_of, Ctx, Frame, Level, RenderOptions, TextStyleStack,
-    EMU_PT,
+    chain, clr_map_of, dash_name, effective_body, effective_line, effective_props, level_data,
+    make_ctx, show_master_shapes, style_fill, theme_of, Ctx, Frame, Level, RenderOptions,
+    TextStyleStack, EMU_PT,
 };
-use bo_model::slide::{Bullet, Fill, Presentation, ShapeNode, TextBody, TextRun};
+use bo_model::slide::{
+    Bullet, Fill, ParaProps, Paragraph, Presentation, RunProps, ShapeNode, Spacing, TextBody,
+    TextRun,
+};
 
 /// A paint of a flat shape.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -52,6 +55,23 @@ pub struct FlatRun {
     pub font: Option<String>,
     /// Where a click on the text leads ([`crate::build::ShapeSpec::link`]).
     pub link: Option<String>,
+    /// Raised (positive) or lowered in 1/1000 % (§21.1.2.3.9 rPr@baseline).
+    pub baseline: i32,
+    /// The text is the number of the slide (§21.1.2.2.4 fld@type `slidenum`).
+    pub slide_number: bool,
+}
+
+/// The bullet of a paragraph.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct FlatBullet {
+    /// Character (§21.1.2.4.3 buChar).
+    pub char: String,
+    /// Typeface (§21.1.2.4.6 buFont).
+    pub font: Option<String>,
+    /// Colour when it is not that of the text (§21.1.2.4.4 buClr).
+    pub color: Option<[u8; 3]>,
+    /// Size in 1/1000 % of the text (§21.1.2.4.9 buSzPct).
+    pub size: Option<i32>,
 }
 
 /// A paragraph.
@@ -75,6 +95,14 @@ pub struct FlatParagraph {
     pub margin_left: Option<i64>,
     /// First-line indent in EMU from the margin (`indent`), negative for hanging.
     pub indent: Option<i64>,
+    /// How a bullet that is a character looks.
+    pub bullet_look: Option<FlatBullet>,
+    /// Height of the lines (§21.1.2.2.5 lnSpc).
+    pub line_spacing: Option<Spacing>,
+    /// Space before it (§21.1.2.2.10 spcBef).
+    pub space_before: Option<Spacing>,
+    /// Space after it (§21.1.2.2.9 spcAft).
+    pub space_after: Option<Spacing>,
 }
 
 /// A shape as the slide shows it, in EMU of the slide.
@@ -129,6 +157,13 @@ pub struct FlatShape {
     pub paragraphs: Vec<FlatParagraph>,
     /// Text anchor (`t`, `ctr`, `b`).
     pub anchor: Option<String>,
+    /// Space around the text left, top, right, bottom in EMU (§21.1.2.1.1 bodyPr@lIns …);
+    /// `None` without text.
+    pub insets: Option<[i64; 4]>,
+    /// The lines are not broken (bodyPr@wrap `none`).
+    pub no_wrap: bool,
+    /// Parts of the picture cut off left, top, right, bottom in 1/1000 % (§20.1.8.55 srcRect).
+    pub crop: [i32; 4],
     /// How text and shape fit each other (§21.1.2.1.1–§21.1.2.1.3); `None`: not said.
     pub autofit: Option<bo_model::slide::Autofit>,
     /// Table content (geometry `table`).
@@ -387,6 +422,12 @@ pub struct FlatSlide {
     pub hidden: bool,
     /// Shapes back to front.
     pub shapes: Vec<FlatShape>,
+    /// How many of them, from the back, are the master's and the layout's.
+    pub behind: usize,
+    /// Its layout ([`FlatDeck::layouts`]).
+    pub layout: usize,
+    /// The background is the slide's own, not that of its layout or master.
+    pub own_background: bool,
     /// Solid background colour (the first stop of a gradient).
     pub background: Option<[u8; 3]>,
     /// Gradient background.
@@ -408,6 +449,9 @@ pub struct FlatDeck {
     pub height: i64,
     /// Slides in order.
     pub slides: Vec<FlatSlide>,
+    /// The title, subtitle and text placeholders of each layout in use, with a line of every
+    /// level: where they are and how they write. None for a layout no slide has.
+    pub layouts: Vec<Vec<FlatShape>>,
 }
 
 fn rgb(cx: &Ctx<'_>, f: Option<&Fill>, ph: Option<bo_drawingml::Rgba>) -> FlatPaint {
@@ -485,6 +529,11 @@ fn paragraphs(cx: &Ctx<'_>, tb: &TextBody, stack: &TextStyleStack) -> Vec<FlatPa
                     bo_drawingml::theme::resolve_typeface(cx.theme, &f.typeface).to_owned()
                 }),
                 link: link_of(cx, &props.extra),
+                baseline: rp.baseline.unwrap_or(0),
+                slide_number: matches!(
+                    r,
+                    TextRun::Field { kind: Some(k), .. } if k == "slidenum"
+                ),
             };
             match runs.last_mut() {
                 Some(last)
@@ -520,6 +569,26 @@ fn paragraphs(cx: &Ctx<'_>, tb: &TextBody, stack: &TextStyleStack) -> Vec<FlatPa
             },
             margin_left: ppr.mar_l,
             indent: ppr.indent,
+            bullet_look: match &ppr.bullet {
+                Some(Bullet::Char(c)) => Some(FlatBullet {
+                    char: c.clone(),
+                    font: ppr.bu_font.as_ref().and_then(Option::as_ref).map(|f| {
+                        bo_drawingml::theme::resolve_typeface(cx.theme, &f.typeface).to_owned()
+                    }),
+                    color: ppr.bu_clr.as_ref().and_then(Option::as_ref).map(|c| {
+                        let c = cx.color(c, None);
+                        [c.0, c.1, c.2]
+                    }),
+                    size: match ppr.bu_sz {
+                        Some(Some(Spacing::Percent(p))) => Some(p),
+                        _ => None,
+                    },
+                }),
+                _ => None,
+            },
+            line_spacing: ppr.ln_spc,
+            space_before: ppr.spc_bef,
+            space_after: ppr.spc_aft,
         });
     }
     out
@@ -646,6 +715,7 @@ fn node(
                 _ => "rect".to_owned(),
             };
             let (px, py, pw, ph) = place(&frame, r);
+            let body = effective_body(&ch);
             let path = match &props.geometry {
                 Some(bo_model::slide::Geometry::Custom(def)) => custom_path(def, &[], pw, ph),
                 Some(bo_model::slide::Geometry::Preset { name, av }) if name != "rect" => {
@@ -673,10 +743,7 @@ fn node(
                 fill,
                 line: stroke,
                 line_width: line.as_ref().and_then(|l| l.w).unwrap_or(9525),
-                dash: line
-                    .as_ref()
-                    .and_then(|l| l.dash.clone())
-                    .filter(|d| d != "solid"),
+                dash: line.as_ref().and_then(dash_name),
                 head: line
                     .as_ref()
                     .and_then(|l| l.head.clone())
@@ -687,8 +754,19 @@ fn node(
                     .filter(|e| e.kind.as_deref().is_some_and(|k| k != "none")),
                 picture: None,
                 paragraphs: if empty { Vec::new() } else { paras },
-                autofit: effective_body(&ch).autofit,
-                anchor: effective_body(&ch).anchor,
+                insets: (!empty).then(|| {
+                    let of = |v: Option<i64>, d: i64| v.unwrap_or(d);
+                    [
+                        of(body.l_ins, 91_440),
+                        of(body.t_ins, 45_720),
+                        of(body.r_ins, 91_440),
+                        of(body.b_ins, 45_720),
+                    ]
+                }),
+                no_wrap: !empty && body.wrap.as_deref() == Some("none"),
+                crop: [0; 4],
+                autofit: body.autofit,
+                anchor: body.anchor,
                 table: None,
                 gradient: grad,
                 pattern: patt,
@@ -733,10 +811,7 @@ fn node(
                 flip_v: orient(&frame, &x).2,
                 line: stroke,
                 line_width: line.as_ref().and_then(|l| l.w).unwrap_or(9525),
-                dash: line
-                    .as_ref()
-                    .and_then(|l| l.dash.clone())
-                    .filter(|d| d != "solid"),
+                dash: line.as_ref().and_then(dash_name),
                 head: line
                     .as_ref()
                     .and_then(|l| l.head.clone())
@@ -782,10 +857,7 @@ fn node(
                     .as_ref()
                     .map_or(FlatPaint::None, |l| rgb(cx, l.fill.as_ref(), lph)),
                 line_width: line.as_ref().and_then(|l| l.w).unwrap_or(9525),
-                dash: line
-                    .as_ref()
-                    .and_then(|l| l.dash.clone())
-                    .filter(|d| d != "solid"),
+                dash: line.as_ref().and_then(dash_name),
                 head: line
                     .as_ref()
                     .and_then(|l| l.head.clone())
@@ -795,6 +867,7 @@ fn node(
                     .and_then(|l| l.tail.clone())
                     .filter(|e| e.kind.as_deref().is_some_and(|k| k != "none")),
                 picture: Some((data.to_vec(), ext)),
+                crop: p.blip.src_rect.unwrap_or_default(),
                 media: clip(cx, p),
                 ..FlatShape::default()
             });
@@ -901,10 +974,7 @@ fn node(
                     };
                     let Some(chart) = bo_drawingml::chart::chart_rel_id(gd)
                         .and_then(|rid| cx.image_part(rid))
-                        .and_then(|part| {
-                            let data = cx.pres.part_data(&part)?;
-                            bo_xlsx::chart_write::parse_chart_part(data, &part)
-                        })
+                        .and_then(|part| super::chart_of(cx.pres, &part))
                     else {
                         return;
                     };
@@ -1061,6 +1131,7 @@ pub fn flatten_slide_with(
     }
     levels.push(Level::Slide(index));
     let mut out = FlatSlide {
+        layout: slide.layout,
         hidden: slide.show == Some(false),
         transition: slide.transition.clone(),
         animations: slide
@@ -1106,6 +1177,7 @@ pub fn flatten_slide_with(
             out.background = Some(c);
         }
         out.background_gradient = gradient(&cx, fill.as_ref(), ph);
+        out.own_background = matches!(lv, Level::Slide(_));
         break;
     }
     for lv in levels {
@@ -1116,6 +1188,9 @@ pub fn flatten_slide_with(
         // Master and layout shapes take the slide's colour mapping.
         cx.clr_map = clr_map_of(pres, Level::Slide(index));
         let is_slide = matches!(lv, Level::Slide(_));
+        if is_slide {
+            out.behind = out.shapes.len();
+        }
         for n in &data.shapes {
             if !is_slide && super::is_placeholder(n) {
                 continue;
@@ -1145,6 +1220,62 @@ pub fn flatten_slide_with(
     Some(out)
 }
 
+/// The placeholders of every layout in use ([`FlatDeck::layouts`]).
+fn layouts(pres: &Presentation) -> Vec<Vec<FlatShape>> {
+    let opts = RenderOptions::default();
+    let mut out = vec![Vec::new(); pres.layouts.len()];
+    for (i, list) in out.iter_mut().enumerate() {
+        let Some(user) = pres.slides.iter().position(|s| s.layout == i) else {
+            continue;
+        };
+        let Some((data, rels, part)) = level_data(pres, Level::Layout(i)) else {
+            continue;
+        };
+        let mut cx = make_ctx(pres, Level::Layout(i), rels, part, user, &opts);
+        cx.clr_map = clr_map_of(pres, Level::Slide(user));
+        for n in &data.shapes {
+            let ShapeNode::Shape(s) = n else { continue };
+            let Some(ph) = &s.nv.placeholder else {
+                continue;
+            };
+            let levels: u8 = match ph.kind.as_deref().unwrap_or("obj") {
+                "title" | "ctrTitle" => 1,
+                "subTitle" | "body" | "obj" => 5,
+                _ => continue,
+            };
+            let mut s = s.clone();
+            let old = s.text.take();
+            let sample = |lvl: u8| {
+                (old.iter().flat_map(|t| &t.paragraphs))
+                    .find(|p| p.props.as_ref().and_then(|p| p.lvl).unwrap_or(0) == lvl)
+                    .map(Paragraph::text)
+                    .filter(|t| !t.trim().is_empty())
+                    .unwrap_or_else(|| (lvl + 1).to_string())
+            };
+            let paragraphs = (0..levels)
+                .map(|lvl| Paragraph {
+                    props: Some(ParaProps {
+                        lvl: Some(lvl),
+                        ..ParaProps::default()
+                    }),
+                    runs: vec![TextRun::Run {
+                        props: RunProps::default(),
+                        text: sample(lvl),
+                    }],
+                    end_props: None,
+                })
+                .collect();
+            s.text = Some(TextBody {
+                body_pr: old.as_ref().map(|t| t.body_pr.clone()).unwrap_or_default(),
+                list_style: old.as_ref().and_then(|t| t.list_style.clone()),
+                paragraphs,
+            });
+            node(&cx, &ShapeNode::Shape(s), Frame::root(), 0, &mut None, list);
+        }
+    }
+    out
+}
+
 /// Every slide flattened.
 #[must_use]
 pub fn flatten(pres: &Presentation) -> FlatDeck {
@@ -1154,6 +1285,7 @@ pub fn flatten(pres: &Presentation) -> FlatDeck {
         slides: (0..pres.slides.len())
             .filter_map(|i| flatten_slide(pres, i))
             .collect(),
+        layouts: layouts(pres),
     }
 }
 
@@ -1166,5 +1298,6 @@ pub fn flatten_with(pres: &Presentation, fonts: &mut bo_text::FontManager) -> Fl
         slides: (0..pres.slides.len())
             .filter_map(|i| flatten_slide_with(pres, i, Some(&mut *fonts)))
             .collect(),
+        layouts: layouts(pres),
     }
 }

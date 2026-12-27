@@ -5,7 +5,7 @@
 //! §9.3 relationships; Part 1, §19.3.1.43 sp, §19.3.1.37 pic).
 
 use super::geom::{BoxR, Rect, EMU_PT};
-use bo_model::slide::{Presentation, RawPart, Rel, ShapeNode, Slide, XmlElement, XmlNode};
+use bo_model::slide::{Presentation, RawPart, Rel, ShapeNode, Slide, Timing, XmlElement, XmlNode};
 use bo_pptx::own_parts;
 pub use bo_pptx::own_parts::{free_rel_id, rel_ids, relative_target, remap_rels};
 
@@ -29,6 +29,8 @@ pub enum ClipKind {
         nodes: Vec<ShapeNode>,
         /// Relationships the copied shapes reference (pictures, media, charts).
         rels: Vec<ClipRel>,
+        /// What the shapes do in the show.
+        timing: Box<Timing>,
         /// The parts of copied charts and diagrams, with those they use in turn.
         frame_parts: Vec<RawPart>,
         /// Box around the copied shapes (slide points).
@@ -302,7 +304,7 @@ pub fn collect_rels(
         return (Vec::new(), Vec::new());
     };
     let owner = &s.info.part_name;
-    let mut ids: Vec<String> = Vec::new();
+    let mut ids: Vec<String> = super::copy_timing::rel_ids(pres, slide, nodes);
     for n in nodes {
         for id in rel_ids(n) {
             if !ids.contains(&id) {

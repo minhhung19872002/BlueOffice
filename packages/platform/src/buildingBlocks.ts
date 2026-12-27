@@ -86,6 +86,7 @@ export const BLOCK_STORE_KEY = 'blueoffice.building-blocks.dotx';
 
 /** Galleries a block list shows for a ribbon gallery. */
 export const BLOCK_GALLERY_GROUPS = {
+  equation: ['eq'],
   quickParts: [
     'docParts',
     'autoTxt',

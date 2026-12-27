@@ -640,6 +640,7 @@ fn a_list_label_raises_the_line_but_does_not_deepen_it() {
                 suffix: "tab".into(),
                 pstyle: None,
                 is_lgl: false,
+                picture: None,
             }],
         }],
         nums: vec![Num {

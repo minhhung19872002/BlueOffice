@@ -409,7 +409,7 @@ export interface RangeFormat {
   hasRows: boolean;
   hasCols: boolean;
   edges: Record<EdgeName, EdgeLine | null>;
-  normalFont: [string, number];
+  normalFont: [string, number, string?];
   customFormats: string[];
 }
 
@@ -439,6 +439,9 @@ export interface CellFormatState {
   underline: string;
   strike: boolean;
   fontColor: string;
+  /** The colours as a patch takes them: `RRGGBB@index,tint` for one of the theme. */
+  fontColorText?: string;
+  fillColorText?: string;
   fillColor: string;
   hAlign: string;
   vAlign: string;
@@ -572,6 +575,8 @@ export interface SpecialCells {
   ranges: SheetRange[];
   /** More separate ranges than a selection holds. */
   tooMany: boolean;
+  /** Precedents and dependents of another sheet. */
+  sheet?: number;
 }
 
 /** A search with everything the Find dialog offers. `query`: `*`, `?` and `~`. */
@@ -1020,6 +1025,15 @@ export interface PivotInfo {
   calcItems: { field: number; name: string; formula: string }[];
 }
 
+/**
+ * Cells named by a text (`goTo`), or why it names none: `known` = a name nothing has yet,
+ * `valid` = neither cells nor a name, `hidden` = on a hidden sheet, `cells` = a name of
+ * something else.
+ */
+export type SheetTarget =
+  | { sheet: number; ranges: SheetRange[]; not?: undefined }
+  | { not: 'known' | 'valid' | 'hidden' | 'cells' };
+
 export interface CellAt {
   sheet: number;
   row: number;
@@ -1112,6 +1126,14 @@ export interface SheetShapeText {
   wrap: boolean;
   /** Degrees. */
   rotation: number;
+}
+
+/** Copied cells as they go to other windows (`data`) and programs (`html`). */
+export interface SheetClipData {
+  data?: string;
+  html?: string;
+  /** Too much of it for more than text, or without its pictures. */
+  left: boolean;
 }
 
 /** A sheet editing command (`bo_engine::sheet::SheetCommand`). */
@@ -1340,6 +1362,8 @@ export type SheetCommand =
       values?: Partial<Record<ValueKind, boolean>>;
       /** Only the cells sharing the rule of the active cell; only direct links. */
       same?: boolean;
+      /** Precedents and dependents: on the sheet the first link leads to. */
+      first?: boolean;
     }
   /** Every cell a search finds → {@link FoundCells}. */
   | { cmd: 'findCells'; spec: FindSpec }
@@ -1636,8 +1660,17 @@ export type SheetCommand =
       at?: CellAt | null;
     }
   | { cmd: 'names' }
+  /** The fonts the lists offer → {@link FontChoice}s. */
+  | { cmd: 'fontList' }
   | { cmd: 'resolve'; sheet: number; text: string }
-  | { cmd: 'copy'; sheet: number; range: SheetRange; cut?: boolean }
+  /** What a text of the name box or of Go To stands for (`SheetTarget`). */
+  | { cmd: 'goTo'; sheet: number; text: string; row: number; col: number }
+  /** `areas`: the other selected ranges, copied as one block with `range`. */
+  | { cmd: 'copy'; sheet: number; range: SheetRange; cut?: boolean; areas?: SheetRange[] }
+  /** The copied cells for other windows and programs, right after `copy`: {@link SheetClipData}. */
+  | { cmd: 'clipData'; name: string }
+  /** Cells another window (`data`) or program (`html`) copied, as the copied ones: `{ taken }`. */
+  | { cmd: 'takeClip'; data?: string; html?: string; xml?: string }
   | {
       cmd: 'paste';
       sheet: number;

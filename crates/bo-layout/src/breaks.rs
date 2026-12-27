@@ -21,8 +21,132 @@ fn is_plain(c: char) -> bool {
         && !matches!(c, '\u{AD}' | '\u{200C}'..='\u{200F}' | '\u{2028}'..='\u{202E}')
 }
 
+/// Hangul: in Chinese and Japanese text it divides like Latin text, at spaces.
+fn is_hangul(c: char) -> bool {
+    matches!(c, '\u{1100}'..='\u{11FF}' | '\u{3130}'..='\u{318F}' | '\u{AC00}'..='\u{D7A3}')
+}
+
+/// Han, kana, bopomofo, their punctuation, full- and half-width forms.
+pub(crate) fn is_wide(c: char) -> bool {
+    matches!(c, '\u{2E80}'..='\u{312F}' | '\u{3190}'..='\u{4DBF}' | '\u{4E00}'..='\u{9FFF}'
+        | '\u{F900}'..='\u{FAFF}' | '\u{FE30}'..='\u{FE4F}' | '\u{FF00}'..='\u{FFEF}'
+        | '\u{20000}'..='\u{3FFFF}')
+}
+
+/// Rules of East Asian line ends (§17.3.1.16 kinsoku, §17.3.1.21 overflowPunct), by the
+/// language of the text (§17.3.2.20 lang@eastAsia). The signs were measured one by one
+/// between Han or kana characters (layout round 18: 110 signs, compatibility modes 14 and
+/// 15, left-aligned and justified).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum EastAsian {
+    /// No language given: UAX #14.
+    Unknown,
+    Japanese,
+    Simplified,
+    Traditional,
+    /// Lines end at spaces and hyphens only, whatever the script.
+    Korean,
+}
+
+/// Signs a line may begin with although UAX #14 keeps them on the line before.
+const MAY_START: &str =
+    "ー—…‥〃仝〆〇ヽヾゝゞ゛゜々・･ﾞﾟぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ\
+    ｰ~～–-‐/／|｜＋−×÷＝≠<>＞＜∞";
+
+impl EastAsian {
+    /// The rules of a language tag.
+    pub(crate) fn of(tag: Option<&str>) -> Self {
+        let Some(tag) = tag.map(str::to_ascii_lowercase) else {
+            return EastAsian::Unknown;
+        };
+        match tag.split('-').next() {
+            Some("ja") => EastAsian::Japanese,
+            Some("ko") => EastAsian::Korean,
+            Some("zh") if ["tw", "hk", "mo", "hant"].iter().any(|r| tag.contains(r)) => {
+                EastAsian::Traditional
+            }
+            Some("zh") => EastAsian::Simplified,
+            _ => EastAsian::Unknown,
+        }
+    }
+
+    /// Signs no line begins with, signs no line ends with, and those of the first that may
+    /// stand past the end of a line.
+    fn signs(self) -> (&'static str, &'static str, &'static str) {
+        match self {
+            EastAsian::Japanese => (
+                "、。，．・：；？！゛゜ヽヾゝゞ々’”）〕］｝〉》」』】°′″℃￠％‰｡｣､･ﾞﾟ!%),.:;?]}¢",
+                "（〔［｛〈《「『【‘“$￥￡＄([{£¥｢\\",
+                "、。，．’”）］｝」』】｡､,.",
+            ),
+            EastAsian::Simplified => (
+                "、。，．：；？！〃…’”）〕］｝〉》」』】°′″℃￠％‰!%),.:;?]}¢～｜>",
+                "（〔［｛〈《「『【‘“$￥￡＄([{£¥",
+                "、。，：；？！〃’”）〕］｝〉》」』】°′″℃￠％‰!%),.:;?]}¢>",
+            ),
+            EastAsian::Traditional => (
+                "、。，．：；？！…‥’”）〕］｝〉》」』】′､!),.:;?]}¢｜",
+                "（〔｛〈《「『【‘“([{£¥",
+                "、。，．：；？！’”）〕］｝〉》」』】′!),.:;?]}",
+            ),
+            EastAsian::Unknown | EastAsian::Korean => ("", "", ""),
+        }
+    }
+
+    /// Whether the language has signs of its own rules.
+    pub(crate) fn has_signs(self) -> bool {
+        !matches!(self, EastAsian::Unknown | EastAsian::Korean)
+    }
+
+    /// Whether `sign` after the East Asian character `before` may stand past the line end.
+    pub(crate) fn hangs(self, before: char, sign: char) -> bool {
+        is_wide(before) && self.signs().2.contains(sign)
+    }
+}
+
 /// Byte offsets where a line of `text` may end, ascending; the last is its length.
-pub(crate) fn opportunities(text: &str) -> Vec<usize> {
+pub(crate) fn opportunities(text: &str, rules: EastAsian) -> Vec<usize> {
+    let mut out = divisions(text, rules);
+    if !rules.has_signs() {
+        return out;
+    }
+    let (no_start, no_end, _) = rules.signs();
+    let mut added = Vec::new();
+    let mut before = None;
+    for (i, c) in text.char_indices() {
+        if let Some(b) = before {
+            let beside = is_wide(b) || is_wide(c);
+            // Quotation marks open and close by themselves: UAX #14 keeps both sides.
+            let may_start = MAY_START.contains(c)
+                || (is_wide(b) && matches!(c, '“' | '‘'))
+                || (is_wide(c) && matches!(b, '”' | '’'));
+            if beside && b != c && may_start && !matches!(b, ' ' | '\t' | '\u{A0}') {
+                added.push(i);
+            }
+        }
+        before = Some(c);
+    }
+    if !added.is_empty() {
+        out.extend(added);
+        out.sort_unstable();
+        out.dedup();
+    }
+    out.retain(|&i| {
+        let (Some(a), Some(b)) = (text[..i].chars().next_back(), text[i..].chars().next()) else {
+            return true;
+        };
+        !(is_wide(a) || is_wide(b)) || !(no_start.contains(b) || no_end.contains(a))
+    });
+    out
+}
+
+/// [`opportunities`] without the signs of a language.
+fn divisions(text: &str, rules: EastAsian) -> Vec<usize> {
+    let is_plain = |c: char| {
+        is_plain(c)
+            || (is_hangul(c) && rules != EastAsian::Unknown)
+            || (is_wide(c) && rules == EastAsian::Korean)
+    };
     let around = |i: usize| (text[..i].chars().next_back(), text[i..].chars().next());
     let mut out: Vec<usize> = unicode_linebreak::linebreaks(text)
         .map(|(i, _)| i)
@@ -63,11 +187,15 @@ pub(crate) fn opportunities(text: &str) -> Vec<usize> {
 
 #[cfg(test)]
 mod tests {
-    use super::opportunities;
+    use super::{opportunities, EastAsian};
 
     fn show(text: &str) -> String {
+        show_as(text, EastAsian::Unknown)
+    }
+
+    fn show_as(text: &str, rules: EastAsian) -> String {
         let mut out = String::new();
-        let at = opportunities(text);
+        let at = opportunities(text, rules);
         for (i, c) in text.char_indices() {
             if i > 0 && at.contains(&i) {
                 out.push('¦');
@@ -136,6 +264,30 @@ mod tests {
         assert_eq!(show("中文字"), "中¦文¦字");
         assert_eq!(show("ab\u{AD}cd"), "ab\u{AD}¦cd");
         assert_eq!(show("a\u{2028}b"), "a\u{2028}¦b");
-        assert_eq!(opportunities("abc"), [3]);
+        assert_eq!(opportunities("abc", EastAsian::Unknown), [3]);
+    }
+
+    /// §17.3.1.16 kinsoku, measured in four languages.
+    #[test]
+    fn east_asian_signs_follow_the_language() {
+        let ja = |t| show_as(t, EastAsian::of(Some("ja-JP")));
+        assert_eq!(ja("データのバックアップ"), "デ¦ー¦タ¦の¦バ¦ッ¦ク¦ア¦ッ¦プ");
+        assert_eq!(ja("鍵は、「花」。"), "鍵¦は、¦「花」。");
+        assert_eq!(
+            ja("12.5kg で、3,800 円（税別）"),
+            "12.5kg ¦で、¦3,800 ¦円¦（税¦別）"
+        );
+        assert_eq!(ja("重・重"), "重・¦重");
+        let zh = |t| show_as(t, EastAsian::of(Some("zh-CN")));
+        assert_eq!(zh("重・重…重"), "重¦・¦重…¦重");
+        assert_eq!(zh("가나 다라重"), "가나 ¦다라¦重");
+        assert_eq!(zh("重。“重”，重"), "重。¦“重”，¦重");
+        assert_eq!(zh("重”重"), "重”¦重");
+        let ko = |t| show_as(t, EastAsian::of(Some("ko-KR")));
+        assert_eq!(ko("학교, 시장을(重) 두-세"), "학교, ¦시장을(重) ¦두-¦세");
+        assert_eq!(EastAsian::of(Some("zh-Hant-HK")), EastAsian::Traditional);
+        assert!(EastAsian::Japanese.hangs('重', '、'));
+        assert!(!EastAsian::Japanese.hangs('a', '.'));
+        assert!(!EastAsian::Japanese.hangs('重', '・'));
     }
 }

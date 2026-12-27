@@ -15,6 +15,11 @@ import {
   single,
   span,
   toTsv,
+  wholeSpan,
+  copiedRange,
+  extendTo,
+  MAX_ROW,
+  MAX_COL,
 } from '../src/grid';
 
 describe('grid', () => {
@@ -117,5 +122,19 @@ describe('hidden rows and AutoFill', () => {
     expect(fillTarget(src, { row: 5, col: 1 })).toEqual({ r0: 0, c0: 0, r1: 5, c1: 0 });
     expect(fillTarget(src, { row: 1, col: 4 })).toEqual({ r0: 0, c0: 0, r1: 1, c1: 4 });
     expect(fillTarget(src, { row: 1, col: 0 })).toBeNull();
+  });
+});
+
+describe('whole columns and rows', () => {
+  it('are shown up to the data and copied to their end', () => {
+    const cols = wholeSpan('columns', 2, 3, { lastRow: 5, lastCol: 9 });
+    expect(rangeA1(rangeOf(cols))).toBe('C1:D1000');
+    expect(copiedRange(cols)).toEqual({ r0: 0, c0: 2, r1: MAX_ROW, c1: 3 });
+    expect(copiedRange(wholeSpan('rows', 4, 1))).toEqual({ r0: 1, c0: 0, r1: 4, c1: MAX_COL });
+  });
+
+  it('are none any more when the selection is extended', () => {
+    const s = extendTo(wholeSpan('columns', 0, 0), { row: 4, col: 2 });
+    expect(rangeA1(copiedRange(s))).toBe('A1:C5');
   });
 });

@@ -20,7 +20,7 @@ import type {
   SheetPrintScope,
   SlidePrintLayout,
 } from '@blueoffice/platform';
-import { Dialog } from '@blueoffice/ui';
+import { Dialog, Icon } from '@blueoffice/ui';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import styles from '../Editor.module.css';
 import own from './PrintPanel.module.css';
@@ -62,7 +62,18 @@ export interface PrintPanelProps {
   onPrint: (pdf: Uint8Array) => Promise<void>;
   onClose: () => void;
   fail: (e: unknown) => void;
+  /** Shown as the Print page of the File screen instead of a dialog. */
+  page?: boolean;
+  /** Changes with every edit of the document: the preview is made anew. */
+  revision?: number;
+  /** The app's page settings among the settings; gets the class of a row. */
+  layout?: (row: string) => ReactNode;
+  /** Opens the page setup of the document (the Print page). */
+  onSetup?: () => void;
 }
+
+/** Room of the preview in the dialog, CSS pixels. */
+const DIALOG_ROOM = { w: 420, h: 520 };
 
 /** Print settings and preview. */
 export function PrintPanel({
@@ -73,6 +84,10 @@ export function PrintPanel({
   onPrint,
   onClose,
   fail,
+  page: asPage,
+  revision,
+  layout,
+  onSetup,
 }: PrintPanelProps) {
   const { t } = useTranslation();
   const [o, setO] = useState<PrintOptions>(() => ({
@@ -85,12 +100,28 @@ export function PrintPanel({
     ...initial,
   }));
   const set = (patch: Partial<PrintOptions>) => setO((v) => ({ ...v, ...patch }));
-  const job = useMemo(() => ++jobCounter, []);
+  // The engine keeps the pages of a job: an edited document needs a new one.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const job = useMemo(() => ++jobCounter, [revision]);
   const [index, setIndex] = useState(0);
   const [info, setInfo] = useState<PrintPreview | null>(null);
   const [error, setError] = useState(false);
   const [busy, setBusy] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null);
+  // On the page the preview takes what the window leaves.
+  const paper = useRef<HTMLDivElement>(null);
+  const [room, setRoom] = useState(DIALOG_ROOM);
+  useEffect(() => {
+    const el = paper.current;
+    if (!asPage || !el || typeof ResizeObserver === 'undefined') return undefined;
+    const seen = new ResizeObserver(() => {
+      const w = Math.max(200, el.clientWidth - 24);
+      const h = Math.max(260, el.clientHeight - 24);
+      setRoom((r) => (r.w === w && r.h === h ? r : { w, h }));
+    });
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, [asPage]);
   // The host object may be rebuilt on every render of the editor: read it through a ref.
   const hostRef = useRef(host);
   useEffect(() => {
@@ -146,8 +177,7 @@ export function PrintPanel({
       await glyphs.ensure(page);
       await images?.ensure(page);
       if (!live) return;
-      // Fit the sheet into 420 × 520 CSS pixels.
-      const scale = Math.min(420 / page.width, 520 / page.height);
+      const scale = Math.min(room.w / page.width, room.h / page.height);
       const dpr = window.devicePixelRatio || 1;
       el.width = Math.round(page.width * scale * dpr);
       el.height = Math.round(page.height * scale * dpr);
@@ -161,7 +191,7 @@ export function PrintPanel({
     };
     // `key` stands for `opts`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, index, glyphs, images]);
+  }, [key, index, glyphs, images, room]);
 
   const sheets = info?.sheets ?? 0;
   const last = Math.max(0, sheets - 1);
@@ -230,6 +260,289 @@ export function PrintPanel({
   const sheet = o.sheet ?? {};
   const triValues: readonly Tri[] = ['setup', 'on', 'off'];
 
+  const go = (
+    <button
+      type="button"
+      className={asPage ? own.go : styles.dialogPrimary}
+      data-testid="print-go"
+      disabled={busy || error || sheets === 0}
+      onClick={() => void print()}
+    >
+      {asPage && <Icon name="file.print" size={32} />}
+      {t('print.print')}
+    </button>
+  );
+  const body = (
+    <div className={own.layout}>
+      <div className={own.settings}>
+        {asPage && go}
+        <label className={styles.field}>
+          <span>{t('print.copies')}</span>
+          <input
+            type="number"
+            min={1}
+            max={999}
+            data-testid="print-copies"
+            value={o.copies ?? 1}
+            onChange={(e) => set({ copies: Number(e.target.value) })}
+          />
+        </label>
+        <div className={own.row}>
+          {check('collate', t('print.collate'), o.collate !== false, (v) => set({ collate: v }))}
+          {check('reverse', t('print.reverse'), !!o.reverse, (v) => set({ reverse: v }))}
+        </div>
+
+        <h3 className={own.heading}>{t('print.whatTitle')}</h3>
+        {app === 'sheet' &&
+          select(
+            'sheet-scope',
+            t('print.sheet.scope'),
+            sheet.scope ?? 'active',
+            sheetScopes,
+            (v) => t(`print.sheet.scopes.${v}`),
+            (v) => set({ sheet: { ...sheet, scope: v } }),
+          )}
+        {select(
+          'pages',
+          t('print.pages'),
+          o.pages ?? 'all',
+          app === 'sheet' ? (['all', 'current', 'range'] as PrintPageChoice[]) : choices,
+          (v) => t(`print.pageChoice.${v}`),
+          (v) => set({ pages: v }),
+        )}
+        {o.pages === 'range' && (
+          <label className={styles.field}>
+            <span>{t('print.range')}</span>
+            <input
+              data-testid="print-range"
+              value={o.range ?? ''}
+              placeholder={t(app === 'doc' ? 'print.rangeHintDoc' : 'print.rangeHint')}
+              aria-invalid={error}
+              onChange={(e) => set({ range: e.target.value })}
+            />
+          </label>
+        )}
+        {error && (
+          <div className={own.error} role="alert" data-testid="print-range-error">
+            {t('print.rangeError')}
+          </div>
+        )}
+        {select(
+          'subset',
+          t('print.subset'),
+          o.subset ?? 'all',
+          ['all', 'odd', 'even'] as PrintSubset[],
+          (v) => t(`print.subsets.${v}`),
+          (v) => set({ subset: v }),
+        )}
+
+        {app === 'doc' && (
+          <div className={own.row}>
+            {check('markup', t('print.doc.markup'), doc.markup !== false, (v) =>
+              set({ doc: { ...doc, markup: v } }),
+            )}
+            {check('properties', t('print.doc.properties'), !!doc.properties, (v) =>
+              set({ doc: { ...doc, properties: v, labels: propertyLabels(t) } }),
+            )}
+            {check('background', t('print.doc.background'), !!doc.background, (v) =>
+              set({ doc: { ...doc, background: v } }),
+            )}
+          </div>
+        )}
+        {app === 'slide' && (
+          <>
+            {select(
+              'slide-layout',
+              t('print.slide.layout'),
+              slide.layout ?? 'slides',
+              ['slides', 'notes', 'outline', 'handouts'] as SlidePrintLayout[],
+              (v) => t(`print.slide.layouts.${v}`),
+              (v) => set({ slide: { ...slide, layout: v } }),
+            )}
+            {slide.layout === 'handouts' && (
+              <>
+                {select(
+                  'handout-per-page',
+                  t('print.slide.perPage'),
+                  slide.handoutPerPage ?? 6,
+                  HANDOUT_PER_PAGE,
+                  (v) => String(v),
+                  (v) => set({ slide: { ...slide, handoutPerPage: v } }),
+                )}
+                {select(
+                  'handout-order',
+                  t('print.order'),
+                  slide.handoutOrder ?? 'horizontal',
+                  ['horizontal', 'vertical'] as const,
+                  (v) => t(`print.orders.${v === 'horizontal' ? 'across' : 'down'}`),
+                  (v) => set({ slide: { ...slide, handoutOrder: v } }),
+                )}
+              </>
+            )}
+            <div className={own.row}>
+              {check('hidden', t('print.slide.hidden'), !!slide.hidden, (v) =>
+                set({ slide: { ...slide, hidden: v } }),
+              )}
+            </div>
+          </>
+        )}
+        {app === 'sheet' && (
+          <>
+            {sheet.scope === 'selection' && !sheet.selection && (
+              <div className={styles.hint}>{t('print.sheet.noSelection')}</div>
+            )}
+            {layout?.(styles.field ?? '')}
+            {select(
+              'gridlines',
+              t('print.sheet.gridlines'),
+              tri(sheet.gridlines),
+              triValues,
+              (v) => t(`print.sheet.tri.${v}`),
+              (v) => set({ sheet: { ...sheet, gridlines: fromTri(v) } }),
+            )}
+            {select(
+              'headings',
+              t('print.sheet.headings'),
+              tri(sheet.headings),
+              triValues,
+              (v) => t(`print.sheet.tri.${v}`),
+              (v) => set({ sheet: { ...sheet, headings: fromTri(v) } }),
+            )}
+            <label className={styles.field}>
+              <span>{t('print.sheet.titleRows')}</span>
+              <input
+                data-testid="print-title-rows"
+                value={sheet.titleRows ?? ''}
+                placeholder="1:1"
+                onChange={(e) =>
+                  set({
+                    sheet: {
+                      ...sheet,
+                      titleRows: e.target.value.trim() ? e.target.value : undefined,
+                    },
+                  })
+                }
+              />
+            </label>
+            <label className={styles.field}>
+              <span>{t('print.sheet.titleCols')}</span>
+              <input
+                data-testid="print-title-cols"
+                value={sheet.titleCols ?? ''}
+                placeholder="A:A"
+                onChange={(e) =>
+                  set({
+                    sheet: {
+                      ...sheet,
+                      titleCols: e.target.value.trim() ? e.target.value : undefined,
+                    },
+                  })
+                }
+              />
+            </label>
+            <div className={own.row}>
+              {check(
+                'ignore-area',
+                t('print.sheet.ignorePrintArea'),
+                !!sheet.ignorePrintArea,
+                (v) => set({ sheet: { ...sheet, ignorePrintArea: v } }),
+              )}
+            </div>
+          </>
+        )}
+
+        <h3 className={own.heading}>{t('print.layoutTitle')}</h3>
+        {select(
+          'per-sheet',
+          t('print.perSheet'),
+          o.perSheet ?? 1,
+          PER_SHEET,
+          (v) => t('print.perSheetN', { n: v }),
+          (v) => set({ perSheet: v }),
+        )}
+        {(o.perSheet ?? 1) > 1 &&
+          select(
+            'order',
+            t('print.order'),
+            o.order ?? 'across',
+            ['across', 'down'] as const,
+            (v) => t(`print.orders.${v}`),
+            (v) => set({ order: v }),
+          )}
+        {select(
+          'paper',
+          t('print.paper'),
+          o.paper ?? 'none',
+          ['none', ...PAPERS] as const,
+          (v) => t(`print.papers.${v}`),
+          (v) => set({ paper: v === 'none' ? undefined : v }),
+        )}
+        {select(
+          'color',
+          t('print.color'),
+          o.color ?? 'color',
+          ['color', 'grayscale', 'blackWhite'] as PrintColor[],
+          (v) => t(`print.colors.${v}`),
+          (v) => set({ color: v }),
+        )}
+        <div className={own.row}>
+          {check(
+            'frame',
+            t(app === 'slide' ? 'print.slide.frame' : 'print.frame'),
+            !!o.frame,
+            (v) => set({ frame: v }),
+          )}
+        </div>
+        {asPage && onSetup && (
+          <button type="button" className={own.setup} data-testid="print-setup" onClick={onSetup}>
+            {t('print.setup')}
+          </button>
+        )}
+      </div>
+
+      <div className={own.preview}>
+        <div className={own.nav}>
+          <button
+            type="button"
+            className={styles.dialogButton}
+            data-testid="print-prev"
+            disabled={shown <= 0}
+            onClick={() => setIndex(Math.max(0, shown - 1))}
+          >
+            {t('print.prev')}
+          </button>
+          <span data-testid="print-preview-count">
+            {sheets === 0
+              ? t('print.nothing')
+              : t('print.sheetOf', { sheet: shown + 1, sheets, copies: info?.copies ?? 1 })}
+          </span>
+          <button
+            type="button"
+            className={styles.dialogButton}
+            data-testid="print-next"
+            disabled={shown >= last}
+            onClick={() => setIndex(Math.min(last, shown + 1))}
+          >
+            {t('print.next')}
+          </button>
+        </div>
+        <div className={own.paper} ref={paper}>
+          <canvas
+            ref={canvas}
+            data-testid="print-preview-canvas"
+            data-sheet={sheets ? shown : undefined}
+            aria-label={t('print.previewLabel')}
+          />
+        </div>
+      </div>
+    </div>
+  );
+  if (asPage)
+    return (
+      <div className={own.page} data-testid="print-panel">
+        {body}
+      </div>
+    );
   return (
     <Dialog
       open
@@ -242,274 +555,11 @@ export function PrintPanel({
           <button type="button" className={styles.dialogButton} onClick={onClose}>
             {t('print.cancel')}
           </button>
-          <button
-            type="button"
-            className={styles.dialogPrimary}
-            data-testid="print-go"
-            disabled={busy || error || sheets === 0}
-            onClick={() => void print()}
-          >
-            {t('print.print')}
-          </button>
+          {go}
         </>
       }
     >
-      <div className={own.layout}>
-        <div className={own.settings}>
-          <label className={styles.field}>
-            <span>{t('print.copies')}</span>
-            <input
-              type="number"
-              min={1}
-              max={999}
-              data-testid="print-copies"
-              value={o.copies ?? 1}
-              onChange={(e) => set({ copies: Number(e.target.value) })}
-            />
-          </label>
-          <div className={own.row}>
-            {check('collate', t('print.collate'), o.collate !== false, (v) => set({ collate: v }))}
-            {check('reverse', t('print.reverse'), !!o.reverse, (v) => set({ reverse: v }))}
-          </div>
-
-          <h3 className={own.heading}>{t('print.whatTitle')}</h3>
-          {app === 'sheet' &&
-            select(
-              'sheet-scope',
-              t('print.sheet.scope'),
-              sheet.scope ?? 'active',
-              sheetScopes,
-              (v) => t(`print.sheet.scopes.${v}`),
-              (v) => set({ sheet: { ...sheet, scope: v } }),
-            )}
-          {select(
-            'pages',
-            t('print.pages'),
-            o.pages ?? 'all',
-            app === 'sheet' ? (['all', 'current', 'range'] as PrintPageChoice[]) : choices,
-            (v) => t(`print.pageChoice.${v}`),
-            (v) => set({ pages: v }),
-          )}
-          {o.pages === 'range' && (
-            <label className={styles.field}>
-              <span>{t('print.range')}</span>
-              <input
-                data-testid="print-range"
-                value={o.range ?? ''}
-                placeholder={t(app === 'doc' ? 'print.rangeHintDoc' : 'print.rangeHint')}
-                aria-invalid={error}
-                onChange={(e) => set({ range: e.target.value })}
-              />
-            </label>
-          )}
-          {error && (
-            <div className={own.error} role="alert" data-testid="print-range-error">
-              {t('print.rangeError')}
-            </div>
-          )}
-          {select(
-            'subset',
-            t('print.subset'),
-            o.subset ?? 'all',
-            ['all', 'odd', 'even'] as PrintSubset[],
-            (v) => t(`print.subsets.${v}`),
-            (v) => set({ subset: v }),
-          )}
-
-          {app === 'doc' && (
-            <div className={own.row}>
-              {check('markup', t('print.doc.markup'), doc.markup !== false, (v) =>
-                set({ doc: { ...doc, markup: v } }),
-              )}
-              {check('properties', t('print.doc.properties'), !!doc.properties, (v) =>
-                set({ doc: { ...doc, properties: v, labels: propertyLabels(t) } }),
-              )}
-              {check('background', t('print.doc.background'), !!doc.background, (v) =>
-                set({ doc: { ...doc, background: v } }),
-              )}
-            </div>
-          )}
-          {app === 'slide' && (
-            <>
-              {select(
-                'slide-layout',
-                t('print.slide.layout'),
-                slide.layout ?? 'slides',
-                ['slides', 'notes', 'outline', 'handouts'] as SlidePrintLayout[],
-                (v) => t(`print.slide.layouts.${v}`),
-                (v) => set({ slide: { ...slide, layout: v } }),
-              )}
-              {slide.layout === 'handouts' && (
-                <>
-                  {select(
-                    'handout-per-page',
-                    t('print.slide.perPage'),
-                    slide.handoutPerPage ?? 6,
-                    HANDOUT_PER_PAGE,
-                    (v) => String(v),
-                    (v) => set({ slide: { ...slide, handoutPerPage: v } }),
-                  )}
-                  {select(
-                    'handout-order',
-                    t('print.order'),
-                    slide.handoutOrder ?? 'horizontal',
-                    ['horizontal', 'vertical'] as const,
-                    (v) => t(`print.orders.${v === 'horizontal' ? 'across' : 'down'}`),
-                    (v) => set({ slide: { ...slide, handoutOrder: v } }),
-                  )}
-                </>
-              )}
-              <div className={own.row}>
-                {check('hidden', t('print.slide.hidden'), !!slide.hidden, (v) =>
-                  set({ slide: { ...slide, hidden: v } }),
-                )}
-              </div>
-            </>
-          )}
-          {app === 'sheet' && (
-            <>
-              {sheet.scope === 'selection' && !sheet.selection && (
-                <div className={styles.hint}>{t('print.sheet.noSelection')}</div>
-              )}
-              {select(
-                'gridlines',
-                t('print.sheet.gridlines'),
-                tri(sheet.gridlines),
-                triValues,
-                (v) => t(`print.sheet.tri.${v}`),
-                (v) => set({ sheet: { ...sheet, gridlines: fromTri(v) } }),
-              )}
-              {select(
-                'headings',
-                t('print.sheet.headings'),
-                tri(sheet.headings),
-                triValues,
-                (v) => t(`print.sheet.tri.${v}`),
-                (v) => set({ sheet: { ...sheet, headings: fromTri(v) } }),
-              )}
-              <label className={styles.field}>
-                <span>{t('print.sheet.titleRows')}</span>
-                <input
-                  data-testid="print-title-rows"
-                  value={sheet.titleRows ?? ''}
-                  placeholder="1:1"
-                  onChange={(e) =>
-                    set({
-                      sheet: {
-                        ...sheet,
-                        titleRows: e.target.value.trim() ? e.target.value : undefined,
-                      },
-                    })
-                  }
-                />
-              </label>
-              <label className={styles.field}>
-                <span>{t('print.sheet.titleCols')}</span>
-                <input
-                  data-testid="print-title-cols"
-                  value={sheet.titleCols ?? ''}
-                  placeholder="A:A"
-                  onChange={(e) =>
-                    set({
-                      sheet: {
-                        ...sheet,
-                        titleCols: e.target.value.trim() ? e.target.value : undefined,
-                      },
-                    })
-                  }
-                />
-              </label>
-              <div className={own.row}>
-                {check(
-                  'ignore-area',
-                  t('print.sheet.ignorePrintArea'),
-                  !!sheet.ignorePrintArea,
-                  (v) => set({ sheet: { ...sheet, ignorePrintArea: v } }),
-                )}
-              </div>
-            </>
-          )}
-
-          <h3 className={own.heading}>{t('print.layoutTitle')}</h3>
-          {select(
-            'per-sheet',
-            t('print.perSheet'),
-            o.perSheet ?? 1,
-            PER_SHEET,
-            (v) => t('print.perSheetN', { n: v }),
-            (v) => set({ perSheet: v }),
-          )}
-          {(o.perSheet ?? 1) > 1 &&
-            select(
-              'order',
-              t('print.order'),
-              o.order ?? 'across',
-              ['across', 'down'] as const,
-              (v) => t(`print.orders.${v}`),
-              (v) => set({ order: v }),
-            )}
-          {select(
-            'paper',
-            t('print.paper'),
-            o.paper ?? 'none',
-            ['none', ...PAPERS] as const,
-            (v) => t(`print.papers.${v}`),
-            (v) => set({ paper: v === 'none' ? undefined : v }),
-          )}
-          {select(
-            'color',
-            t('print.color'),
-            o.color ?? 'color',
-            ['color', 'grayscale', 'blackWhite'] as PrintColor[],
-            (v) => t(`print.colors.${v}`),
-            (v) => set({ color: v }),
-          )}
-          <div className={own.row}>
-            {check(
-              'frame',
-              t(app === 'slide' ? 'print.slide.frame' : 'print.frame'),
-              !!o.frame,
-              (v) => set({ frame: v }),
-            )}
-          </div>
-        </div>
-
-        <div className={own.preview}>
-          <div className={own.nav}>
-            <button
-              type="button"
-              className={styles.dialogButton}
-              data-testid="print-prev"
-              disabled={shown <= 0}
-              onClick={() => setIndex(Math.max(0, shown - 1))}
-            >
-              {t('print.prev')}
-            </button>
-            <span data-testid="print-preview-count">
-              {sheets === 0
-                ? t('print.nothing')
-                : t('print.sheetOf', { sheet: shown + 1, sheets, copies: info?.copies ?? 1 })}
-            </span>
-            <button
-              type="button"
-              className={styles.dialogButton}
-              data-testid="print-next"
-              disabled={shown >= last}
-              onClick={() => setIndex(Math.min(last, shown + 1))}
-            >
-              {t('print.next')}
-            </button>
-          </div>
-          <div className={own.paper}>
-            <canvas
-              ref={canvas}
-              data-testid="print-preview-canvas"
-              data-sheet={sheets ? shown : undefined}
-              aria-label={t('print.previewLabel')}
-            />
-          </div>
-        </div>
-      </div>
+      {body}
     </Dialog>
   );
 }

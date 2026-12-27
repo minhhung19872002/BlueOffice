@@ -290,7 +290,7 @@ test.describe('Home › Borders and alignment', () => {
     const warn = page.getByTestId('merge-warning');
     await expect(warn).toBeVisible();
     // Cancel: nothing changes.
-    await warn.getByRole('button', { name: 'Huỷ' }).click();
+    await warn.getByRole('button', { name: 'Hủy' }).click();
     await said(page, 'C2', 'C2: phải');
     await goTo(page, 'B2:C2');
     await cmd(page, 'format.mergeCenter').click();

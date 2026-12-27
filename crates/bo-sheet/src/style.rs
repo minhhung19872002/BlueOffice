@@ -186,6 +186,10 @@ pub struct FormatState {
     pub font_color: String,
     /// Fill colour `RRGGBB` (empty = no fill).
     pub fill_color: String,
+    /// The font colour in the form [`color_of`] reads: one of the theme by its index.
+    pub font_color_text: String,
+    /// The fill colour in the same form.
+    pub fill_color_text: String,
     /// Horizontal alignment (empty = `general`).
     pub h_align: String,
     /// Vertical alignment (empty = bottom).
@@ -445,7 +449,14 @@ pub fn patched_xf(styles: &mut Stylesheet, xf: u32, patch: &StylePatch) -> u32 {
     } else if let Some(c) = &patch.fill_color {
         // §18.8.20: fills 0 (none) and 1 (gray125) are reserved.
         x.fill_id = match color_of(c) {
-            Some(_) => styles.add_fill(Fill::solid(c.trim().trim_start_matches('#'))),
+            Some(c) => styles.add_fill(Fill::Pattern(bo_model::sheet::PatternFill {
+                pattern: Some("solid".to_owned()),
+                fg: Some(c),
+                bg: Some(SheetColor {
+                    indexed: Some(64),
+                    ..SheetColor::default()
+                }),
+            })),
             None => 0,
         };
         x.apply_fill = Some(true);
@@ -1192,54 +1203,12 @@ pub fn new_cell_style(wb: &mut Workbook, sheet: usize, row: u32, col: u32, name:
 /// "Merge Styles…": copies the custom cell styles of `from` whose names this workbook does not
 /// have (fonts, fills and borders re-added here). Returns how many were copied.
 pub fn merge_styles(wb: &mut Workbook, from: &Workbook) -> usize {
-    let src = &from.styles;
     let mut n = 0;
-    for s in src.cell_styles.iter().filter(|s| s.builtin_id.is_none()) {
-        let dst = &mut wb.styles;
-        if dst
-            .cell_styles
-            .iter()
-            .any(|d| d.name.eq_ignore_ascii_case(&s.name))
-        {
-            continue;
+    for s in (from.styles.cell_styles.iter()).filter(|s| s.builtin_id.is_none()) {
+        let known = (wb.styles.cell_styles.iter()).any(|d| d.name.eq_ignore_ascii_case(&s.name));
+        if !known && crate::style_import::cell_style(&mut wb.styles, &from.styles, s).is_some() {
+            n += 1;
         }
-        let Some(xf) = src.cell_style_xfs.get(s.xf_id as usize).cloned() else {
-            continue;
-        };
-        let font = src
-            .fonts
-            .get(xf.font_id as usize)
-            .cloned()
-            .unwrap_or_default();
-        let fill = src.fills.get(xf.fill_id as usize).cloned();
-        let border = src
-            .borders
-            .get(xf.border_id as usize)
-            .cloned()
-            .unwrap_or_default();
-        let num = match src.num_fmts.iter().find(|f| f.id == xf.num_fmt_id) {
-            Some(f) => dst.add_num_fmt(&f.code),
-            None => xf.num_fmt_id,
-        };
-        let copied = CellXf {
-            font_id: dst.add_font(font),
-            fill_id: fill.map_or(0, |f| dst.add_fill(f)),
-            border_id: dst.add_border(border),
-            num_fmt_id: num,
-            xf_id: None,
-            ..xf
-        };
-        dst.cell_style_xfs.push(copied);
-        let Ok(id) = u32::try_from(dst.cell_style_xfs.len() - 1) else {
-            continue;
-        };
-        dst.cell_styles.push(CellStyle {
-            name: s.name.clone(),
-            xf_id: id,
-            builtin_id: None,
-            ..CellStyle::default()
-        });
-        n += 1;
     }
     n
 }
@@ -1263,8 +1232,12 @@ pub fn format_state(
         .cloned()
         .unwrap_or_default();
     let fill = match styles.fills.get(xf.fill_id as usize) {
-        Some(Fill::Pattern(p)) if p.pattern.as_deref() == Some("solid") => hex_of(p.fg.as_ref()),
-        _ => String::new(),
+        Some(Fill::Pattern(p)) if p.pattern.as_deref() == Some("solid") => p.fg.as_ref(),
+        _ => None,
+    };
+    let text = |c: Option<&SheetColor>| {
+        c.and_then(|c| color_text(c, wb.theme.as_ref()))
+            .unwrap_or_default()
     };
     let b = styles
         .borders
@@ -1283,7 +1256,9 @@ pub fn format_state(
         underline: font.underline.unwrap_or_default(),
         strike: font.strike,
         font_color: hex_of(font.color.as_ref()),
-        fill_color: fill,
+        fill_color: hex_of(fill),
+        font_color_text: text(font.color.as_ref()),
+        fill_color_text: text(fill),
         h_align: al.horizontal.unwrap_or_default(),
         v_align: al.vertical.unwrap_or_default(),
         wrap: al.wrap_text,

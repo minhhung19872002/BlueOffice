@@ -1622,37 +1622,3 @@ impl SheetEngine {
 #[cfg(test)]
 #[path = "print_tests.rs"]
 mod tests;
-
-#[cfg(test)]
-mod zz_reach {
-    use super::*;
-    #[test]
-    fn zz_reach_list() {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/sheet");
-        let mut files: Vec<_> = std::fs::read_dir(dir).unwrap().map(|f| f.unwrap().path()).collect();
-        files.sort();
-        let mut n = 0;
-        for f in files {
-            let name = f.file_name().unwrap().to_string_lossy().into_owned();
-            let mut e = SheetEngine::with_bundled_fonts();
-            if !name.ends_with(".xlsx") || e.open(&std::fs::read(&f).unwrap(), &name).is_err() {
-                println!("ZZ skip {name}");
-                continue;
-            }
-            n += 1;
-            for i in 0..e.wb().unwrap().sheets.len() {
-                let st = settings_on(e.sheet(i).unwrap(), e.default_paper);
-                let Ok(geom) = e.print_geometry(i) else { continue };
-                let old = print_areas(e.wb().unwrap(), i, e.sheet(i).unwrap(), &geom);
-                let new = e.paginations(i, &st).unwrap();
-                let was = e.paginate_areas(i, &st, old.clone()).unwrap();
-                let count = |v: &[(CellRange, Pagination)]| v.iter().map(|(_, p)| p.cols.len() * p.rows.len()).sum::<usize>();
-                let cols: Vec<_> = old.iter().zip(&new).filter(|(a, b)| a.last.col != b.0.last.col).map(|(a, b)| (a.to_string(), b.0.to_string())).collect();
-                if !cols.is_empty() {
-                    println!("ZZ {name} sheet {} {cols:?} pages {} -> {}", e.sheet(i).unwrap().name, count(&was), count(&new));
-                }
-            }
-        }
-        println!("ZZ END {n} files");
-    }
-}

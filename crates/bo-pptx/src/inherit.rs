@@ -221,8 +221,8 @@ pub fn effective_body(chain: &[&Shape]) -> BodyProps {
 pub fn merge_rpr(base: &mut RunProps, over: &RunProps) {
     merge_opts!(base, over; lang, sz, b, i, u, strike, baseline, spc, cap, line, fill,
         highlight, latin, ea, cs, sym);
-    // §21.1.2.3.9 kern (kept as written).
-    if let Some(k) = over.attrs.iter().find(|(k, _)| k == "kern") {
+    // The size kerning starts at (`kern`, not modelled).
+    if let Some(k) = over.attrs.iter().find(|(n, _)| n == "kern") {
         base.attrs.retain(|(n, _)| n != "kern");
         base.attrs.push(k.clone());
     }

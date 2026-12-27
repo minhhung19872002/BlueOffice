@@ -178,7 +178,7 @@ impl RuleCopy {
             // A rule that looks at one cell at a time takes the new cells in: the same rule
             // is not there twice. Scales and ranks compare the cells of their own range.
             // A part that moved tests what it tested, not what the rest does.
-            let apart = self.cut && !ws.conditional_formats[i].sqref.is_empty();
+            let apart = same && self.cut && !ws.conditional_formats[i].sqref.is_empty();
             if same && !apart && cf.rules.iter().all(by_cell) {
                 let old = &mut ws.conditional_formats[i];
                 if old.sqref.is_empty() {

@@ -13,6 +13,7 @@ import type {
   SlideShowInfo,
   SlideTransitionInfo,
 } from '@blueoffice/platform';
+import { filterMask } from '../src/softEdge';
 import {
   ALL_TRANSITIONS,
   advance,
@@ -1656,26 +1657,17 @@ describe('slide show playback', () => {
       )?.transform,
     ).toBe('translate(0%, 0%) rotate(0deg) scale(1.5, 1.5)');
     // The wipe that starts from the top edge, `wipe(up)`, inside the shape box (x 0.4..0.5,
-    // y 0.4..0.5): nothing first, the whole box last.
+    // y 0.4..0.5): nothing first, the whole box last, with a soft edge.
     const wipe = playFrames(
       anim('entr', [show, { ...t, kind: 'filter', filter: 'wipe(up)', entering: true }]),
       W,
       H,
     )!;
-    expect(wipe[0]?.clipPath).toBe(rectsPolygon([[0.4, 0.4, 0.5, 0.4]]));
-    expect(wipe.at(-1)?.clipPath).toBe(rectsPolygon([[0.4, 0.4, 0.5, 0.5]]));
-    // Every filter keeps one polygon shape from frame to frame.
+    expect(wipe[0]?.mask).toBe(filterMask('wipe(up)', 0, [0.4, 0.4, 0.1, 0.1], true));
+    expect(wipe.at(-1)?.mask).toBe(filterMask('wipe(up)', 1, [0.4, 0.4, 0.1, 0.1], true));
+    // Every filter with hard edges keeps one polygon shape from frame to frame.
     for (const f of [
-      'blinds(vertical)',
       'checkerboard(down)',
-      'barn(inVertical)',
-      'box(out)',
-      'circle(in)',
-      'diamond(out)',
-      'plus(in)',
-      'wedge',
-      'wheel(4)',
-      'strips(upLeft)',
       'randombar(horizontal)',
       'dissolve',
       'slide(fromLeft)',

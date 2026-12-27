@@ -242,7 +242,7 @@ mod tests {
                 p.chars.iter().map(|c| c.text.as_str()).collect::<String>()
             };
             assert_eq!(page(&mut d), page(&mut plain()));
-            assert!(!page(&mut d).is_empty());
+            assert_ne!(page(&mut d).len(), 0);
         }
         assert_eq!(plain().rights(), Rights::ALL);
     }

@@ -1048,14 +1048,6 @@ fn legend_keys_have_the_measured_shapes() {
 #[test]
 fn extended_charts_are_light_grey() {
     let (text, line) = (Rgba(0x59, 0x59, 0x59, 255), Rgba(0xD9, 0xD9, 0xD9, 255));
-    // The theme's text colour is black.
-    let ink = |c: Option<&ChartColor>, i: usize| match c {
-        Some(ChartColor::SchemeMod(name, mods)) if name == "tx1" => {
-            let v = (f64::from(mods[1].1) / 100_000.0 * 255.0).round() as u8;
-            Rgba(v, v, v, 255)
-        }
-        _ => default_color(c, i),
-    };
     for kind in ["waterfall", "histogram", "boxWhisker", "pareto", "funnel"] {
         let c = chart(kind, &["A", "B", "C"], &[&[5.0, 3.0, 9.0]]);
         let (mut out, mut inks) = (Vec::new(), Vec::new());
@@ -1066,7 +1058,7 @@ fn extended_charts_are_light_grey() {
             W,
             H,
             &Locale::EN_US,
-            &ink,
+            &default_color,
             false,
             &mut |_, r, _, _, c, _| {
                 if r[0] < 1e6 && r[2] - r[0] < MEASURE {

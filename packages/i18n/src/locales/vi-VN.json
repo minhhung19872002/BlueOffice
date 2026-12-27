@@ -1211,7 +1211,8 @@
       "insert": "Đối tượng sổ làm việc",
       "edit": "Sửa đối tượng nhúng",
       "updateLinks": "Cập nhật liên kết",
-      "saveCopy": "Lưu bản sao sổ làm việc nhúng"
+      "saveCopy": "Lưu bản sao sổ làm việc nhúng",
+      "newSheet": "Bảng tính"
     },
     "options": {
       "shortcuts": "Tùy biến phím tắt…",

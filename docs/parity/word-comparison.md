@@ -126,14 +126,14 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Word | BlueDoc | Trạng thái | Ghi chú |
 |---|---|---|---|
 | Themes | Themes | Có | chủ đề riêng của BlueOffice |
-| Style Set gallery | Style set (7 bộ, ô trang thu nhỏ) | Có | bộ kiểu riêng: cỡ, đậm, chữ hoa, giãn chữ của Title / Heading 1 / Heading 2 |
+| Style Set gallery | Style set, Reset, Save as New | Có | bộ kiểu riêng: cỡ, đậm, chữ hoa, giãn chữ của Title / Heading 1 / Heading 2 |
 | Colors | Colors | Có | |
 | Fonts | Fonts | Có | |
 | Paragraph Spacing | Paragraph spacing | Có | 4 mức giãn cách |
 | Effects | Effects | Có | |
 | Set as Default | Set as default | Có | chủ đề, màu / phông chủ đề chọn riêng, giãn cách đoạn và bộ kiểu tài liệu đã chọn áp cho tài liệu trống mới (lưu trên thiết bị) |
-| Watermark | Watermark | Có | |
-| Page Color | Page colour | Có | |
+| Watermark | Watermark (12 mẫu riêng), lưu vào thư viện | Có | |
+| Page Color | Page colour, Fill Effects (chuyển màu, chất liệu, mẫu tô, ảnh) | Có | 8 bộ màu và 15 chất liệu riêng |
 | Page Borders | Page borders | Có | |
 
 ## Layout
@@ -166,9 +166,9 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Footnotes › hộp thoại (Convert…) | Convert notes | Có | |
 | Research › Search / Researcher | — | Ngoài phạm vi | dịch vụ tìm kiếm của Microsoft |
 | Citations › Insert Citation, Manage Sources, Style, Bibliography | Có đủ | Có | |
-| Captions › Insert Caption, Table of Figures, Cross-reference | Có đủ | Có | |
+| Captions › Insert Caption, Table of Figures, Cross-reference | Có đủ | Có | Table of Figures có xem trước, Formats, Modify |
 | Captions › Update Table (of figures) | Update table | Có | cập nhật các trường của tài liệu (bảng hình là trường TOC) |
-| Index › Mark Entry, Insert Index | Mark entry, Insert index | Có | |
+| Index › Mark Entry, Insert Index | Mark entry, Insert index, AutoMark | Có | xem trước, Formats, Modify |
 | Index › Update Index | Update index | Có | cập nhật các trường (chỉ mục là trường INDEX) |
 | Table of Authorities › Mark Citation, Insert | Mark citation, Insert table of authorities | Có | |
 | Fields (Update, codes, lock, unlink) | Fields group | Cố ý khác | Word chỉ có qua phím tắt / menu chuột phải; BlueDoc thêm nhóm |
@@ -201,7 +201,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Speech › Read Aloud | Read aloud | Có | |
 | Accessibility › Check Accessibility | Check document | Có | |
 | Language › Translate | Translate, Translate document | Có | qua provider |
-| Language › Language (proofing) | Proofing language… | Có | |
+| Language › Language | Set proofing language…, ngôn ngữ hiển thị | Có | |
 | Comments › New, Delete, Previous, Next, Show Comments | Có đủ, kể cả Delete all comments | Có | |
 | Comments › Resolve, @mention | Resolve comment, @mention | Có | |
 | Tracking › Track Changes (+ Lock Tracking) | Track changes, Lock tracking… | Có | |
@@ -209,7 +209,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Tracking › Show Markup | Marks to show | Có | |
 | Tracking › Reviewing Pane | Change list pane / bottom | Có | |
 | Changes › Accept / Reject / Previous / Next | Có đủ | Có | |
-| Compare › Compare, Combine | Compare with original…, Combine revisions… | Có | |
+| Compare › Compare, Combine, Show Source Documents | Compare…, Combine… (hai tài liệu tuỳ chọn), Hide / Show Original / Revised / Both | Có | chưa có bảng chọn loại khác biệt (định dạng, hoa thường, khoảng trắng…) |
 | Protect › Block Authors | — | Ngoài phạm vi | cần SharePoint |
 | Protect › Restrict Editing | Save with password, Restrict to form filling… | Một phần | chưa có ngoại lệ theo người dùng |
 | Ink › Hide Ink | — | Chưa | |
@@ -225,7 +225,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Immersive › Focus, Immersive Reader | Focus, Focused reader | Có | |
 | Page Movement › Vertical / Side to Side | Page movement: Vertical, Side to side | Có | |
 | Show › Ruler, Gridlines, Navigation Pane | Ruler, Gridlines, Navigation pane | Có | lưới 9 pt chỉ để hiển thị |
-| Zoom › Zoom, 100 %, One Page, Multiple Pages, Page Width | Zoom in / out, 100 %, One Page, Multiple Pages, Page Width | Có | hộp thoại Zoom (mở từ ribbon và số % ở thanh trạng thái); Multiple Pages tối đa 2 trang |
+| Zoom › Zoom, 100 %, One Page, Multiple Pages, Page Width | Zoom, 100 %, One Page, Multiple Pages, Page Width | Có | hộp thoại Zoom: phần trăm, rộng trang, rộng chữ, cả trang, nhiều trang (tới 2 × 4) |
 | Window › New Window, Arrange All, Split | Có đủ | Có | |
 | Window › View Side by Side, Synchronous Scrolling, Reset Window Position | Có đủ | Có | hai nút sau bật khi đang so sánh |
 | Window › Switch Windows | Switch windows | Có | tài liệu đang mở cùng ứng dụng; desktop đưa cửa sổ lên trước, trình duyệt tuỳ tab có cho không |
@@ -289,6 +289,11 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | **Tổng** | **148** | **25** | **9** | **5** | **8** | **195** |
 
 Đạt (Có + Cố ý khác + ½ Một phần, không tính Ngoài phạm vi): 165.5/187 = 89 %
+
+## Không hiện trong giao diện (chủ dự án chưa cần, 2026-12-28)
+
+Không để nút xám: Online Pictures, Stock 3D Models, Ink Equation, mẫu lấy từ trang web của Microsoft, add-in trích dẫn.
+Khi cần làm thì thêm nút cùng chức năng.
 
 ## Thứ tự làm tiếp (việc người dùng Word gặp hằng ngày trước)
 

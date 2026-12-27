@@ -6944,6 +6944,11 @@ function EditorInner({
                     s('insert.tableDialog', 'commands.insert.tableDialog', <Table size={SMALL} />),
                     s('table.draw', 'commands.table.draw', <PencilLine size={SMALL} />),
                     s('table.fromText', 'commands.table.fromText', <Table2 size={SMALL} />),
+                    s(
+                      'object.newSheet',
+                      'commands.object.newSheet',
+                      <FileSpreadsheet size={SMALL} />,
+                    ),
                   ]}
                   onInsert={(cols, rows) => void runFocus({ cmd: 'insertTable', rows, cols })}
                   onQuick={(kind) =>

@@ -1211,7 +1211,8 @@
       "insert": "Workbook Object",
       "edit": "Edit embedded object",
       "updateLinks": "Update links",
-      "saveCopy": "Save a copy of the embedded workbook"
+      "saveCopy": "Save a copy of the embedded workbook",
+      "newSheet": "Spreadsheet"
     },
     "options": {
       "shortcuts": "Customize shortcuts…",

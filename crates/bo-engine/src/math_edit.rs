@@ -678,7 +678,12 @@ impl crate::Engine {
                 return self.math_write(nodes, &display, &p, false);
             }
         }
-        let Some(p) = me::insert_styled(&mut nodes, &pos, text, m.text) else {
+        let insert = if self.math_latex || self.math_by_hand {
+            me::insert_styled
+        } else {
+            me::insert_typed
+        };
+        let Some(p) = insert(&mut nodes, &pos, text, m.text) else {
             return self.query_result();
         };
         let group = single && text != " " && !m.selected;

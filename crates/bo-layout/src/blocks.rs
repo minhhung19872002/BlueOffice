@@ -908,6 +908,8 @@ pub(crate) struct Stack {
     /// (top, band) pairs, top relative to the stack top.
     pub bands: Vec<(f32, Band)>,
     pub h: f32,
+    /// Width a note was broken at.
+    pub width: f32,
     /// Header / footer frames anchored to the page or the margins.
     pub placed: Vec<PlacedFrame>,
     /// Anchored pictures with the top of their anchor paragraph.

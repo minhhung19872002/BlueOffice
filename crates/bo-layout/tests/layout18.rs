@@ -6,8 +6,9 @@
 use bo_layout::{layout_document, LayoutCache, LayoutDocument, Line, LineSource, PageItem};
 use bo_model::shape_style::ShapeStyle;
 use bo_model::{
-    Anchor, Block, Color, Document, Emu, HalfPoints, Image, LineSpacing, ParaProps, Paragraph, Run,
-    RunContent, RunProps, Section, Shape, TextAnchor, Twips, Wrap, WrapText,
+    Anchor, Block, Color, Columns, Document, Emu, HalfPoints, Image, LineSpacing, ParaProps,
+    Paragraph, Run, RunContent, RunProps, Section, SectionBreak, Shape, TextAnchor, Twips, Wrap,
+    WrapText,
 };
 use bo_text::FontManager;
 
@@ -591,4 +592,133 @@ fn a_section_mark_never_starts_a_page() {
         assert_eq!(pages(full, "mark", mode), 3);
         assert_eq!(pages(full, "", mode), 2, "mode {mode}");
     }
+}
+
+/// Two sections of `a` and `b` columns, five and three lines long; the second line of a
+/// section in `notes` has a footnote of `long` lines.
+fn sections_with_notes(
+    (a, b): (u16, u16),
+    kind: SectionBreak,
+    notes: [bool; 2],
+    long: usize,
+    mode: u16,
+) -> LayoutDocument {
+    let mut doc = Document {
+        compat_mode: Some(mode),
+        ..Document::default()
+    };
+    for (s, (cols, count)) in [(a, 5), (b, 3)].into_iter().enumerate() {
+        let mut blocks = vec![plain(["a", "b"][s]); count];
+        if notes[s] {
+            let id = i32::try_from(s).unwrap() + 1;
+            let mut p = para(["a", "b"][s], Vec::new());
+            p.runs[0].content.push(RunContent::FootnoteRef(id));
+            blocks[1] = Block::Paragraph(p);
+            doc.footnotes.insert(id, vec![plain("n"); long]);
+        }
+        let mut sec = Section::new(blocks);
+        sec.columns = Columns::equal(cols, Twips(400));
+        sec.break_type = kind;
+        doc.sections.push(sec);
+    }
+    layout_document(&doc, &mut fonts(), &mut LayoutCache::new()).unwrap()
+}
+
+/// (page, left edge) of the lines with `text`, of the body or of the notes.
+fn places(l: &LayoutDocument, text: &str, note: bool) -> Vec<(usize, f32)> {
+    let mut out = Vec::new();
+    for (i, p) in l.pages.iter().enumerate() {
+        for line in &p.lines {
+            let same = matches!(line.source, LineSource::Note { .. }) == note;
+            if same
+                && line
+                    .fragments
+                    .first()
+                    .is_some_and(|f| f.text.starts_with(text))
+            {
+                out.push((i, line.fragments[0].x.round()));
+            }
+        }
+    }
+    out
+}
+
+/// §17.18.77 continuous: before compatibility mode 15 a section whose page has footnotes
+/// ends that page, its columns filled one after the other; from mode 15 the next section
+/// follows on the page (measured, 4 × 16 pairs of sections in modes 11, 12, 14 and 15).
+#[test]
+fn footnotes_end_the_page_of_a_section_before_mode_15() {
+    for cols in [(1, 1), (1, 2), (2, 1), (2, 3)] {
+        let page = |notes, mode| {
+            let l = sections_with_notes(cols, SectionBreak::Continuous, notes, 1, mode);
+            places(&l, "b", false)[0].0
+        };
+        for mode in [11, 14, 15] {
+            assert_eq!(page([false, false], mode), 0, "{cols:?} {mode}");
+            assert_eq!(page([false, true], mode), 0, "{cols:?} {mode}");
+            let next = usize::from(mode < 15);
+            assert_eq!(page([true, false], mode), next, "{cols:?} {mode}");
+        }
+    }
+}
+
+/// §17.18.77 nextColumn: only into a section of as many columns; else the next page.
+#[test]
+fn a_next_column_section_needs_the_same_columns() {
+    for mode in [14, 15] {
+        for (cols, page) in [
+            ((2, 2), 0),
+            ((3, 3), 0),
+            ((2, 3), 1),
+            ((3, 2), 1),
+            ((1, 2), 1),
+        ] {
+            let l = sections_with_notes(cols, SectionBreak::NextColumn, [true, false], 1, mode);
+            let (a, b) = (places(&l, "a", false), places(&l, "b", false));
+            // The first section is not balanced.
+            assert!(a.iter().all(|p| *p == a[0]), "{cols:?} {mode}");
+            assert_eq!(b[0].0, page, "{cols:?} {mode}");
+            assert_eq!(b[0].1 > a[0].1 + 10.0, page == 0, "{cols:?} {mode}");
+        }
+    }
+}
+
+/// From mode 15 all notes of a page flow through the columns of the section with the first
+/// one (27 pairs of sections measured).
+#[test]
+fn notes_take_the_columns_of_the_first_note() {
+    let columns = |cols, notes| {
+        let l = sections_with_notes(cols, SectionBreak::Continuous, notes, 4, 15);
+        let mut x: Vec<f32> = places(&l, "n", true).iter().map(|p| p.1).collect();
+        x.dedup();
+        x.len()
+    };
+    assert_eq!(columns((2, 1), [true, true]), 2);
+    assert_eq!(columns((1, 2), [true, true]), 1);
+    assert_eq!(columns((1, 2), [false, true]), 2);
+}
+
+/// Before mode 15 the notes of a column stand under it.
+#[test]
+fn notes_stand_under_their_column_before_mode_15() {
+    let mut doc = Document {
+        compat_mode: Some(14),
+        ..Document::default()
+    };
+    let mut blocks = vec![plain("a"); 90];
+    for (id, at) in [(1, 0), (2, 70)] {
+        let mut p = para("a", Vec::new());
+        p.runs[0].content.push(RunContent::FootnoteRef(id));
+        blocks[at] = Block::Paragraph(p);
+        doc.footnotes.insert(id, vec![plain("n"); 3]);
+    }
+    let mut sec = Section::new(blocks);
+    sec.columns = Columns::equal(2, Twips(400));
+    doc.sections = vec![sec];
+    let l = layout_document(&doc, &mut fonts(), &mut LayoutCache::new()).unwrap();
+    let (a, n) = (places(&l, "a", false), places(&l, "n", true));
+    assert_eq!(n.len(), 6);
+    assert_eq!((n[0], n[2]), (a[0], a[0]));
+    assert_eq!((n[3], n[5]), (a[89], a[89]));
+    assert!(a[89].1 > a[0].1);
 }

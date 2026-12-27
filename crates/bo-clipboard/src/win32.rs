@@ -2,7 +2,7 @@
 #![allow(unsafe_code)]
 
 use crate::{
-    bmp_file, html_format, html_page, in_web_map, web_map, Error, Forms, MAX_OWN_READ,
+    bmp_file, html_format, html_page, in_web_map, is_document, web_map, Error, Forms, MAX_OWN_READ,
     MAX_OWN_WRITTEN, MAX_PAGE_READ, MAX_PICTURE_READ, WEB_FORMAT, WEB_MAP,
 };
 use std::time::Duration;
@@ -23,6 +23,9 @@ const HTML: &str = "HTML Format";
 const RTF: &str = "Rich Text Format";
 const PNG: &str = "PNG";
 const XML: &str = "XML Spreadsheet";
+/// What an embedded object made of the copy would hold; both have it.
+const OBJECT: [&str; 2] = ["Embed Source", "Native"];
+const OBJECT_KIND: &str = "Object Descriptor";
 
 /// The clipboard while this thread has it open.
 struct Open;
@@ -197,6 +200,15 @@ pub(crate) fn read(own: &[&str]) -> Result<Forms, Error> {
             .collect();
         String::from_utf16_lossy(&units)
     });
+    let own: Vec<(String, String)> = own;
+    // Programs make it when it is asked for: not for the apps' own copies.
+    let document = get(&open, named(OBJECT_KIND), MAX_PAGE_READ)
+        .filter(|d| own.is_empty() && is_document(d))
+        .and_then(|_| {
+            OBJECT
+                .iter()
+                .find_map(|n| get(&open, named(n), MAX_OWN_READ))
+        });
     let picture = get(&open, named(PNG), MAX_PICTURE_READ)
         .or_else(|| get(&open, CF_DIB, MAX_PICTURE_READ).and_then(|d| bmp_file(&d)));
     Ok(Forms {
@@ -206,6 +218,7 @@ pub(crate) fn read(own: &[&str]) -> Result<Forms, Error> {
         picture,
         dib: None,
         xml: get(&open, named(XML), MAX_PAGE_READ),
+        document,
         own,
     })
 }

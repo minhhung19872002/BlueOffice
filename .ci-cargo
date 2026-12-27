@@ -1,0 +1,2 @@
+windows: test -p bo-gpu-win -p bo-native-win --no-fail-fast
+windows: clippy --workspace --all-targets --keep-going -- -D warnings

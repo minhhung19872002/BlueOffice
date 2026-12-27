@@ -6408,7 +6408,7 @@ function EditorInner({
                     if (format) void runFocus({ cmd: 'formatParagraph', format });
                   }
                 }}
-                commands={borderCommands(docRibbon)}
+                commands={borderCommands(item)}
               />,
             ),
           ]),

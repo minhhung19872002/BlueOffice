@@ -115,7 +115,7 @@ function WindowList({
 }
 
 /** The commands under the lines of Borders ▾, on Home and on Table Design. */
-export function borderCommands({ item }: DocRibbonContext): BorderMenuCommand[][] {
+export function borderCommands(item: DocRibbonContext['item']): BorderMenuCommand[][] {
   const command = (id: string, key: string, icon?: string, border = id): BorderMenuCommand => {
     const i = item(id, key, null);
     return {

@@ -277,7 +277,7 @@ export function tableDesignTab(c: DocRibbonContext, tools: DocTableTools): Ribbo
                   close={close}
                   cells
                   onPick={border}
-                  commands={borderCommands(c)}
+                  commands={borderCommands(c.item)}
                 />
               ),
             },

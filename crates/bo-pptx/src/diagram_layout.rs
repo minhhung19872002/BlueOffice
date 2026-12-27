@@ -1327,11 +1327,7 @@ impl Out<'_> {
         if dressed {
             match self.look.fill {
                 Fill::Flat if !self.look.palette.lines() => line_color = None,
-                Fill::Soft => {
-                    if !self.look.palette.lines() {
-                        line_color.clone_from(&fill_color);
-                    }
-                }
+                Fill::Soft if !self.look.palette.lines() => line_color.clone_from(&fill_color),
                 _ => {}
             }
         }

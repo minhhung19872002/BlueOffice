@@ -3062,6 +3062,8 @@ mod tests {
             rels: &[],
             followed: &[],
             stacked: false,
+            east: false,
+            whole: false,
         };
         let mut kerned = |kern: &str, sz: i32, baseline: Option<i32>, scale: f64| {
             let rp = RunProps {

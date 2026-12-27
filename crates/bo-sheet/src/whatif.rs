@@ -236,16 +236,13 @@ pub(crate) fn move_data_tables(ws: &mut Worksheet, m: crate::band::Shift) {
             let Some(at) = attr(f, input).and_then(|r| CellRef::parse(&r.replace('$', ""))) else {
                 continue;
             };
-            match m.cell(at) {
-                Some(new) => {
-                    for (_, v) in f.attrs.iter_mut().filter(|(k, _)| k == input) {
-                        *v = new.to_string();
-                    }
+            if let Some(new) = m.cell(at) {
+                for (_, v) in f.attrs.iter_mut().filter(|(k, _)| k == input) {
+                    *v = new.to_string();
                 }
-                None => {
-                    f.attrs.retain(|(k, _)| k != input && k != gone);
-                    f.attrs.push((gone.into(), "1".into()));
-                }
+            } else {
+                f.attrs.retain(|(k, _)| k != input && k != gone);
+                f.attrs.push((gone.into(), "1".into()));
             }
         }
     }
@@ -400,7 +397,7 @@ mod tests {
         assert_eq!(found[0].1.r1.to_string(), "B3");
         // The input cell goes: the table keeps its results and is not calculated any more.
         crate::ops::delete_rows(&mut wb, 0, 2, 1, &adj).unwrap();
-        assert!(tables(&wb).is_empty());
+        assert_eq!(tables(&wb).len(), 0);
         let cell = &wb.sheets[0].cells[&(3, 2)];
         assert_eq!(cell.value, CellValue::Number(20.0));
         assert!(on(attr(cell.formula.as_ref().unwrap(), "del1")));

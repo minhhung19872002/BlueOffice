@@ -236,13 +236,104 @@ const KNOWN: &[(&str, &str)] = &[
         "p159",
         "http://schemas.microsoft.com/office/powerpoint/2015/09/main",
     ),
+    // Parts of several programs.
+    (
+        "w16sdtfl",
+        "http://schemas.microsoft.com/office/word/2024/wordml/sdtformatlock",
+    ),
+    (
+        "mo",
+        "http://schemas.microsoft.com/office/mac/office/2008/main",
+    ),
+    ("mv", "urn:schemas-microsoft-com:mac:vml"),
+    (
+        "cx1",
+        "http://schemas.microsoft.com/office/drawing/2015/9/8/chartex",
+    ),
+    (
+        "cx2",
+        "http://schemas.microsoft.com/office/drawing/2015/10/21/chartex",
+    ),
+    (
+        "cx3",
+        "http://schemas.microsoft.com/office/drawing/2016/5/9/chartex",
+    ),
+    (
+        "cx4",
+        "http://schemas.microsoft.com/office/drawing/2016/5/10/chartex",
+    ),
+    (
+        "cx5",
+        "http://schemas.microsoft.com/office/drawing/2016/5/11/chartex",
+    ),
+    (
+        "cx6",
+        "http://schemas.microsoft.com/office/drawing/2016/5/12/chartex",
+    ),
+    (
+        "cx7",
+        "http://schemas.microsoft.com/office/drawing/2016/5/13/chartex",
+    ),
+    (
+        "cx8",
+        "http://schemas.microsoft.com/office/drawing/2016/5/14/chartex",
+    ),
+    (
+        "c16r3",
+        "http://schemas.microsoft.com/office/drawing/2017/03/chart",
+    ),
+    (
+        "sle",
+        "http://schemas.microsoft.com/office/drawing/2010/slicer",
+    ),
+    (
+        "tsle",
+        "http://schemas.microsoft.com/office/drawing/2012/timeslicer",
+    ),
+    ("oel", "http://schemas.microsoft.com/office/2019/extlst"),
+    (
+        "xlrd",
+        "http://schemas.microsoft.com/office/spreadsheetml/2017/richdata",
+    ),
+    (
+        "xda",
+        "http://schemas.microsoft.com/office/spreadsheetml/2017/dynamicarray",
+    ),
+    (
+        "xfpb",
+        "http://schemas.microsoft.com/office/spreadsheetml/2022/featurepropertybag",
+    ),
+    (
+        "p166",
+        "http://schemas.microsoft.com/office/powerpoint/2016/6/main",
+    ),
+    (
+        "psez",
+        "http://schemas.microsoft.com/office/powerpoint/2016/sectionzoom",
+    ),
+    (
+        "pslz",
+        "http://schemas.microsoft.com/office/powerpoint/2016/slidezoom",
+    ),
+    (
+        "psuz",
+        "http://schemas.microsoft.com/office/powerpoint/2016/summaryzoom",
+    ),
+    (
+        "sl",
+        "http://schemas.openxmlformats.org/schemaLibrary/2006/main",
+    ),
+    (
+        "thm15",
+        "http://schemas.microsoft.com/office/thememl/2012/main",
+    ),
 ];
 
 /// Extensions written among the elements of the standard: their prefix is listed in
 /// `mc:Ignorable` (ECMA-376 Part 3, §10.1.1), or an older reader refuses the part.
 const IGNORABLE: &[&str] = &[
     "x14ac", "x15ac", "xr", "xr2", "xr3", "xr6", "xr10", "x16r2", "wne", "w14", "w15", "w16",
-    "w16cid", "w16se", "w16cex", "w16sdtdh", "w16du", "wp14", "a14",
+    "w16cid", "w16se", "w16cex", "w16sdtdh", "w16du", "w16sdtfl", "wp14", "a14",
 ];
 
 /// More prefixes than any program writes: such a part stays as it is.
@@ -398,11 +489,50 @@ pub fn undeclared(xml: &[u8]) -> Vec<String> {
     missing(xml).map(|m| m.0).unwrap_or_default()
 }
 
-/// Declares on the root of a part every prefix that is used where it is not declared, and lists
-/// those of extensions in `mc:Ignorable`. A prefix nobody knows gets a namespace of its own, which
-/// readers ignore. Other data than XML in UTF-8, and parts without a fault, stay as they are.
+/// What the roots of the parts of a file say about a prefix: its namespace, and whether it is
+/// listed in `mc:Ignorable`. `None` when none declares it or they do not agree.
 #[must_use]
-pub fn complete(data: &[u8]) -> Cow<'_, [u8]> {
+pub fn bound<'a>(parts: impl Iterator<Item = &'a [u8]>, prefix: &str) -> Option<(String, bool)> {
+    let key = format!("xmlns:{prefix}");
+    let mut found: Option<(String, bool)> = None;
+    for data in parts {
+        let Some((from, to)) = std::str::from_utf8(data).ok().and_then(root_tag) else {
+            continue;
+        };
+        let tag = &data[from - 1..to];
+        let closed = [tag, b"/>"].concat();
+        let Ok(Event::Empty(e)) = XmlReader::new(&closed, "").read() else {
+            continue;
+        };
+        let (mut ns, mut ignored) = (None, false);
+        for a in e.attributes().with_checks(false).flatten() {
+            let (k, v) = (a.key.as_ref(), String::from_utf8_lossy(&a.value));
+            if k == key.as_bytes() {
+                ns = Some(v.into_owned());
+            } else if k.ends_with(b":Ignorable") {
+                ignored = v.split_whitespace().any(|p| p == prefix);
+            }
+        }
+        let Some(ns) = ns else { continue };
+        match &mut found {
+            Some((other, _)) if *other != ns => return None,
+            Some((_, i)) => *i |= ignored,
+            None => found = Some((ns, ignored)),
+        }
+    }
+    found
+}
+
+/// Declares on the root of a part every prefix that is used where it is not declared: with the
+/// namespace other parts of the file give it (`bound`), or else the usual one. Those of extensions
+/// are listed in `mc:Ignorable`, but not when the file means another namespace than the usual one
+/// and does not ignore it itself. A prefix nobody knows gets a namespace of its own, which readers
+/// ignore. Other data than XML in UTF-8, and parts without a fault, stay as they are.
+#[must_use]
+pub fn complete<'a>(
+    data: &'a [u8],
+    bound: &dyn Fn(&str) -> Option<(String, bool)>,
+) -> Cow<'a, [u8]> {
     let start = data.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(data);
     if start.iter().find(|b| !is_space(**b)) != Some(&b'<') {
         return Cow::Borrowed(data);
@@ -423,15 +553,20 @@ pub fn complete(data: &[u8]) -> Cow<'_, [u8]> {
     if all.is_empty() {
         return Cow::Borrowed(data);
     }
-    let known = |p: &str| KNOWN.iter().find(|k| k.0 == p).map(|k| k.1);
     let mut tag = root.to_owned();
+    let mut ignored: Vec<&str> = Vec::new();
     for p in &all {
-        let own = format!("urn:undeclared:{p}");
-        tag.push_str(&format!(" xmlns:{p}=\"{}\"", known(p).unwrap_or(&own)));
+        let usual = KNOWN.iter().find(|k| k.0 == p).map(|k| k.1);
+        let (ns, ignore) = match (bound(p), usual) {
+            (Some((ns, listed)), _) if usual != Some(ns.as_str()) => (ns, listed),
+            (_, Some(ns)) => (ns.to_owned(), IGNORABLE.contains(&p.as_str())),
+            _ => (format!("urn:undeclared:{p}"), true),
+        };
+        tag.push_str(&format!(" xmlns:{p}=\"{ns}\""));
+        if ignore && names.contains(p) {
+            ignored.push(p);
+        }
     }
-    let ignored: Vec<&str> = (names.iter().map(String::as_str))
-        .filter(|p| IGNORABLE.contains(p) || known(p).is_none())
-        .collect();
     if !ignored.is_empty() {
         tag = with_ignorable(tag, &ignored);
     }
@@ -464,7 +599,7 @@ mod tests {
     use super::*;
 
     fn done(xml: &str) -> String {
-        let out = String::from_utf8(complete(xml.as_bytes()).into_owned()).unwrap();
+        let out = String::from_utf8(complete(xml.as_bytes(), &|_| None).into_owned()).unwrap();
         assert!(undeclared(out.as_bytes()).is_empty(), "{out}");
         out
     }
@@ -479,7 +614,7 @@ mod tests {
             "<broken a:b='1'><c></broken>",
         ] {
             assert!(
-                matches!(complete(xml.as_bytes()), Cow::Borrowed(_)),
+                matches!(complete(xml.as_bytes(), &|_| None), Cow::Borrowed(_)),
                 "{xml}"
             );
         }
@@ -514,5 +649,25 @@ mod tests {
         );
         let out = done(r#"<a><own:b/></a>"#);
         assert!(out.contains(r#"mc:Ignorable="own""#), "{out}");
+    }
+
+    // A prefix that the file binds to a namespace of its own keeps that one.
+    #[test]
+    fn the_file_says_what_a_prefix_means() {
+        let parts: [&[u8]; 3] = [
+            br#"<?xml version="1.0"?><a xmlns:xr="urn:mine" xmlns:mc="m"><b/></a>"#,
+            br#"<a xmlns:mc="m" xmlns:z="urn:z" mc:Ignorable="z"/>"#,
+            b"\x89PNG",
+        ];
+        let of = |p: &str| bound(parts.into_iter(), p);
+        assert_eq!(of("xr"), Some(("urn:mine".into(), false)));
+        assert_eq!(of("z"), Some(("urn:z".into(), true)));
+        assert_eq!(of("w14"), None);
+        let out = complete(br#"<a xr:uid="1" z:b="2"/>"#, &of).into_owned();
+        let out = String::from_utf8(out).unwrap();
+        assert!(out.contains(r#"xmlns:xr="urn:mine""#), "{out}");
+        assert!(out.contains(r#"mc:Ignorable="z""#), "{out}");
+        let two: [&[u8]; 2] = [b"<a xmlns:q=\"1\"/>", b"<a xmlns:q=\"2\"/>"];
+        assert_eq!(bound(two.into_iter(), "q"), None);
     }
 }

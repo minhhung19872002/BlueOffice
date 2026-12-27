@@ -245,3 +245,37 @@ fn arrays_move_with_their_cells_and_are_not_split() {
     e.structural(0, true, 3, 3, true).unwrap();
     assert_eq!(value(&e, "E4"), CellValue::Empty);
 }
+
+/// An array formula "over the whole sheet" of a damaged file is an ordinary one: it neither
+/// locks every cell nor makes each edit look at 17 billion.
+#[test]
+fn an_array_over_the_whole_sheet_locks_nothing() {
+    let mut e = engine();
+    let mut wb = e.workbook().unwrap().clone();
+    let array = |text: &str, range: &str| bo_model::sheet::Formula {
+        kind: FormulaKind::Array {
+            range: range.into(),
+        },
+        ..bo_model::sheet::Formula::normal(text)
+    };
+    for (col, f) in [
+        (3, array("A1*2", "A1:XFD1048576")),
+        (4, array("A1:A3*2", "E1:E70000")),
+    ] {
+        let cell = bo_model::sheet::Cell {
+            formula: Some(f),
+            ..bo_model::sheet::Cell::default()
+        };
+        wb.sheets[0].set_cell(0, col, cell);
+    }
+    let bytes = bo_xlsx::write_xlsx(&wb).unwrap();
+    e.open(&bytes, "a.xlsx").unwrap();
+    e.set_input(0, 0, 0, "5").unwrap();
+    assert_eq!(value(&e, "D1"), CellValue::Number(10.0));
+    assert_eq!(value(&e, "E1"), CellValue::Number(10.0));
+    // The long one is an array still.
+    assert!(e.set_input(0, 500, 4, "5").is_err());
+    let all = rng(0, 0, 1_048_575, 16_383);
+    let quick = json!({ "cmd": "quickAnalysis", "sheet": 0, "range": all });
+    assert!(exec(&mut e, &quick).unwrap()["numericCols"].is_array());
+}

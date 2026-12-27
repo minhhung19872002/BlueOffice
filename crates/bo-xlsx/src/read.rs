@@ -656,6 +656,7 @@ fn read_table(data: &[u8], part: &str) -> Result<Table> {
         ..Table::default()
     };
     if empty {
+        fit_table_columns(&mut t);
         return Ok(t);
     }
     let mut prev = String::new();
@@ -690,7 +691,25 @@ fn read_table(data: &[u8], part: &str) -> Result<Table> {
         prev = name;
         Ok(())
     })?;
+    fit_table_columns(&mut t);
     Ok(t)
+}
+
+/// One column for each column of the range (§18.5.1.2 `ref`), as all that works on tables
+/// expects. In a damaged file the shorter of both counts, so that a wide range alone does not
+/// fill the memory.
+fn fit_table_columns(t: &mut Table) {
+    if t.columns.is_empty() {
+        t.columns.push(TableColumn {
+            id: 1,
+            name: "Column1".into(),
+            ..TableColumn::default()
+        });
+    }
+    t.columns.truncate(t.range.cols() as usize);
+    // At most as wide as the range, which is made of 32-bit numbers.
+    let wide = u32::try_from(t.columns.len()).unwrap_or(1);
+    t.range.last.col = t.range.first.col + wide - 1;
 }
 
 /// §18.5.1.3 tableColumn.

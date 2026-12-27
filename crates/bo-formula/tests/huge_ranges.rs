@@ -119,3 +119,26 @@ fn large_array_formulas_do_not_overlap() {
     assert_eq!(errors, 2);
     assert_eq!(column(5), [2.0; 3].map(Value::Number));
 }
+
+/// A large array formula that reads its own cells: it settles instead of filling them again
+/// and again, and iterative calculation does fewer rounds.
+#[test]
+fn a_large_array_formula_in_a_circle_settles() {
+    let book = |iterative| {
+        let mut wb = Workbook::new();
+        let s = wb.add_sheet("S");
+        wb.set_iterative(iterative);
+        wb.set_formula(s, 0, 5, "SUM(A:A)").unwrap();
+        wb.set_array_formula(s, 0, 0, "F1*0+1", 70_000, 1).unwrap();
+        wb.recalculate();
+        (wb.value(s, 69_999, 0), wb.value(s, 0, 5))
+    };
+    let circle = Value::Error(ErrorKind::Calc);
+    assert_eq!(book(None), (circle.clone(), circle));
+    let some = bo_formula::IterativeConfig {
+        max_iterations: 5,
+        max_change: 0.001,
+    };
+    let want = (Value::Number(1.0), Value::Number(70_000.0));
+    assert_eq!(book(Some(some)), want);
+}

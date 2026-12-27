@@ -2030,7 +2030,16 @@ impl Workbook {
             return;
         };
         let empty = FxHashSet::default();
-        for _ in 0..it.max_iterations.max(1) {
+        // Every round fills the arrays of the circle again: large ones get fewer rounds.
+        let filled: u64 = (ids.iter())
+            .filter_map(|id| self.sheets[id.sheet].cells.get(&(id.row, id.col)))
+            .filter_map(|c| c.formula.as_ref()?.fixed)
+            .map(|(rows, cols)| u64::from(rows) * u64::from(cols))
+            .filter(|n| *n >= LARGE_ARRAY && *n <= MAX_FIXED_ARRAY as u64)
+            .sum();
+        let most = (MAX_CIRCLE_CELLS / filled.max(1)).max(1);
+        let rounds = u64::from(it.max_iterations.max(1)).min(most);
+        for _ in 0..rounds {
             let mut max_delta: f64 = 0.0;
             for id in ids {
                 let old = self.read(*id);
@@ -2088,6 +2097,18 @@ impl Workbook {
             })
             .and_then(|f| f.fixed);
         let old_area = self.spills.get(&id).copied();
+        // An array formula that fills its cells with what they have: its readers need no
+        // other pass (in a circle each one would fill them all again).
+        let mut v = v;
+        if let (Some((rows, cols)), Some(old)) = (fixed, old_area) {
+            if old.size() == u64::from(rows) * u64::from(cols) {
+                v = fit_array(v, rows, cols);
+                let now = self.sheets[id.sheet].cells.get(&(id.row, id.col));
+                if now.is_some_and(|c| c.value == v) {
+                    return;
+                }
+            }
+        }
         self.clear_spill_silent(id);
         self.spill_blocked.remove(&id);
         let v = match fixed {
@@ -2754,6 +2775,10 @@ const LARGE_ARRAY: u64 = 1 << 16;
 
 /// Most cells of all arrays of a workbook together, 32 full columns.
 const MAX_SPILLED_CELLS: u64 = 1 << 25;
+
+/// Most cells the large array formulas of a circle fill in all its rounds together: 100
+/// rounds of 80 000 cells, eight of a full column.
+const MAX_CIRCLE_CELLS: u64 = 1 << 23;
 
 /// Largest range of a legacy array formula whose cells are filled (four full columns).
 const MAX_FIXED_ARRAY: usize = 1 << 22;

@@ -273,8 +273,9 @@ pub(crate) fn array_range(f: &bo_model::sheet::Formula) -> Option<CellRange> {
 }
 
 /// The range of a legacy array formula (entered over a fixed range, not spilling;
-/// ECMA-376 Part 1, §18.17.2.4), `None` for every other formula.
-pub(crate) fn legacy_array_range(f: &bo_model::sheet::Formula) -> Option<CellRange> {
+/// ECMA-376 Part 1, §18.17.2.4), `None` for every other formula and one over more cells than
+/// are filled.
+pub fn legacy_array_range(f: &bo_model::sheet::Formula) -> Option<CellRange> {
     if f.dynamic {
         return None;
     }

@@ -623,6 +623,68 @@ pub(crate) fn sync_filter(t: &mut Table) {
     }
 }
 
+/// The table's `autoFilter` (§18.3.1.2, kept as XML) after its sheet's cells moved by `m`;
+/// `old` is the range the table had, its new one is set. A criterion goes with its deleted
+/// column, a sort state (§18.3.1.92) with cells it sorted.
+pub(crate) fn move_filter(t: &mut Table, old: CellRange, m: crate::band::Shift) {
+    sync_filter(t);
+    let first = t.range.first.col;
+    let Some(af) = t.auto_filter.as_mut() else {
+        return;
+    };
+    let column = |tag: &str| {
+        let id: u32 = attr(tag, "colId")?.1.parse().ok()?;
+        let at = CellRef::new(old.first.row, old.first.col.checked_add(id)?);
+        m.cell(at)?.col.checked_sub(first)
+    };
+    let mut from = 0;
+    while let Some((start, end)) = element(af, "filterColumn", from) {
+        let new = column(&af[start..end]);
+        let id = attr(&af[start..end], "colId").map(|(at, v)| (start + at, v.len()));
+        from = if let (Some(new), Some((at, len))) = (new, id) {
+            let new = new.to_string();
+            af.replace_range(at..at + len, &new);
+            end + new.len() - len
+        } else {
+            af.replace_range(start..end, "");
+            start
+        };
+    }
+    if let Some((start, end)) = element(af, "sortState", 0) {
+        let mut sort = af[start..end].to_owned();
+        let mut from = 0;
+        let mut whole = true;
+        while let Some((at, v)) = attr(&sort[from..], "ref").map(|(at, v)| (from + at, v)) {
+            let Some(r) = CellRange::parse(v).and_then(|r| m.range(r)) else {
+                whole = false;
+                break;
+            };
+            let (len, r) = (v.len(), r.to_string());
+            sort.replace_range(at..at + len, &r);
+            from = at + r.len();
+        }
+        af.replace_range(start..end, if whole { sort.as_str() } else { "" });
+    }
+}
+
+/// Where the first element `tag` of `xml` at or after `from` starts and ends.
+fn element(xml: &str, tag: &str, from: usize) -> Option<(usize, usize)> {
+    let start = from + xml.get(from..)?.find(&format!("<{tag} "))?;
+    let open = start + xml[start..].find('>')? + 1;
+    if xml[..open].ends_with("/>") {
+        return Some((start, open));
+    }
+    let close = format!("</{tag}>");
+    Some((start, open + xml[open..].find(&close)? + close.len()))
+}
+
+/// Place and text of the first attribute `name` in `xml`.
+fn attr<'a>(xml: &'a str, name: &str) -> Option<(usize, &'a str)> {
+    let key = format!(" {name}=\"");
+    let at = xml.find(&key)? + key.len();
+    Some((at, &xml[at..at + xml[at..].find('"')?]))
+}
+
 /// Show or hide the totals row of the table at (`sheet`, `ti`). Shown for the first time, the
 /// first column gets `label` and the last column a sum (a count when it holds no numbers).
 ///
@@ -1227,6 +1289,58 @@ pub fn sync_headers(
         if wb.sheets[sheet].tables[ti].columns[k].name != name {
             rename_column(wb, sheet, ti, k, &name);
             changed = true;
+        }
+    }
+    changed
+}
+
+/// Puts tables right whose header cells are not the names of their columns, as workbooks
+/// saved by earlier versions can have (§18.5.1.3 `tableColumn@name`; the desktop spreadsheet
+/// refuses such a file): an empty cell gets the name, a text gives the name. When no cell of
+/// the row fits its column, the header row was deleted, and the table goes on without one.
+/// Returns whether anything changed.
+pub fn repair_headers(wb: &mut Workbook, locale: &Locale) -> bool {
+    let flat = |s: &str| {
+        s.split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase()
+    };
+    let mut changed = false;
+    for s in 0..wb.sheets.len() {
+        for ti in 0..wb.sheets[s].tables.len() {
+            let ws = &wb.sheets[s];
+            let t = &ws.tables[ti];
+            if !has_header(t) {
+                continue;
+            }
+            let row = t.range.first.row;
+            let mut blank = Vec::new();
+            let mut wrong = Vec::new();
+            let mut fits = false;
+            for (c, col) in (t.range.first.col..=t.range.last.col).zip(&t.columns) {
+                let Some(cell) = ws.cells.get(&(row, c)).filter(|_| !is_empty(ws, row, c)) else {
+                    blank.push((c, col.name.clone()));
+                    continue;
+                };
+                let same = flat(&cell_text(wb, ws, row, c, locale)) == flat(&col.name);
+                fits |= same;
+                if !same || cell.value.as_text().is_none() {
+                    wrong.push((row, c));
+                }
+            }
+            if !fits && !wrong.is_empty() && t.range.last.row > row {
+                let t = &mut wb.sheets[s].tables[ti];
+                t.header_row_count = Some(0);
+                t.auto_filter = None;
+                changed = true;
+                continue;
+            }
+            changed |= !blank.is_empty();
+            for (c, name) in blank {
+                put(&mut wb.sheets[s], row, c, CellValue::Text(name), None);
+            }
+            changed |= !wrong.is_empty() && sync_headers(wb, s, &wrong, locale);
         }
     }
     changed

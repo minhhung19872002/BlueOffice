@@ -507,6 +507,40 @@ pub(crate) fn choices(wb: &Workbook, cache_id: u32) -> Vec<(usize, usize, Vec<Ce
     out
 }
 
+/// The slicers (`false`) and timelines (`true`) whose field their pivot cache does not have: sheet
+/// and name.
+#[must_use]
+pub fn orphans(wb: &Workbook) -> Vec<(usize, bool, String)> {
+    let orphan = |field: &str, pivots: &[String], own: u32| {
+        let id = pivot_cache_of(wb, pivots, own);
+        !pivots.is_empty()
+            && (wb.pivot_caches.iter().find(|c| c.cache_id == id))
+                .is_some_and(|c| !(c.fields.iter()).any(|f| bo_formula::same_name(&f.name, field)))
+    };
+    let mut out = Vec::new();
+    for (si, ws) in wb.sheets.iter().enumerate() {
+        for s in &ws.slicers {
+            if let SlicerSource::Pivot {
+                field,
+                pivots,
+                cache_id,
+                ..
+            } = &s.source
+            {
+                if orphan(field, pivots, *cache_id) {
+                    out.push((si, false, s.name.clone()));
+                }
+            }
+        }
+        for t in &ws.timelines {
+            if orphan(&t.field, &t.pivots, u32::MAX) {
+                out.push((si, true, t.name.clone()));
+            }
+        }
+    }
+    out
+}
+
 /// Index the items of the slicers of [`choices`] over the refreshed cache `cache_id`: the
 /// values that were unselected stay so, new values are selected.
 pub(crate) fn restore_choices(

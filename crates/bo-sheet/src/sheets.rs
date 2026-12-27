@@ -218,7 +218,15 @@ pub fn copy_sheet(wb: &mut Workbook, sheet: usize) -> Option<usize> {
         let base = t.name.trim_end_matches(|c: char| c.is_ascii_digit());
         let base = if base.is_empty() { &t.name } else { base };
         let new = (2..=u32::MAX)
-            .map(|n| format!("{base}{n}"))
+            .map(|n| {
+                // `Phu2` is a cell: such a name is refused (§18.5.1.2), so `Phu_2`.
+                let name = format!("{base}{n}");
+                if crate::table::valid_table_name(&name) {
+                    name
+                } else {
+                    format!("{base}_{n}")
+                }
+            })
             .find(|n| {
                 !crate::table::name_taken(wb, n, None)
                     && renamed.iter().all(|(_, r)| !same_name(r, n))

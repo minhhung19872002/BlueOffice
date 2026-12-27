@@ -286,8 +286,18 @@ export function useSheetDraw(o: SheetDrawHost): SheetDraw {
 
   if (replay && area) {
     const cells = { width: area.width / scale, height: area.height / scale };
+    // The sheet is below this layer: its colours are multiplied where there is a highlighter.
+    const marks = replay.some((x) => x.strokes.some((s) => s.highlighter));
     const layer = (
-      <div style={{ position: 'absolute', overflow: 'hidden', zIndex: 7, ...area }}>
+      <div
+        style={{
+          position: 'absolute',
+          overflow: 'hidden',
+          zIndex: 7,
+          mixBlendMode: marks ? 'multiply' : undefined,
+          ...area,
+        }}
+      >
         <InkReplay
           backdrop={cells}
           objects={replay}

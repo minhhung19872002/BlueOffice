@@ -33,7 +33,9 @@ export function drawReplay(
     const s = r.stroke;
     const pts = s.points.slice(0, n);
     ctx.save();
-    ctx.globalAlpha = Math.max(0, Math.min(1, s.opacity));
+    // The opacity of a highlighter is halved for plain paint; multiplied it has all of it.
+    ctx.globalAlpha = Math.max(0, Math.min(1, s.highlighter ? 2 * s.opacity : s.opacity));
+    if (s.highlighter) ctx.globalCompositeOperation = 'multiply';
     ctx.strokeStyle = `#${s.color}`;
     ctx.fillStyle = `#${s.color}`;
     ctx.lineCap = s.rectTip ? 'square' : 'round';
@@ -43,7 +45,7 @@ export function drawReplay(
       ctx.beginPath();
       ctx.arc(p[0], p[1], p[2] / 2, 0, Math.PI * 2);
       ctx.fill();
-    } else if (s.opacity < 1) {
+    } else if (s.opacity < 1 || s.highlighter) {
       // Translucent ink: one path, so overlapping segments do not darken.
       ctx.lineWidth = pts.reduce((a, p) => a + p[2], 0) / pts.length;
       ctx.beginPath();
@@ -78,6 +80,7 @@ export function InkReplay({
   const base = useRef<HTMLCanvasElement>(null);
   const top = useRef<HTMLCanvasElement>(null);
   const timeline = useMemo(() => replayTimeline(objects), [objects]);
+  const marks = objects.some((o) => o.strokes.some((s) => s.highlighter));
   const [run, setRun] = useState(0);
   const [progress, setProgress] = useState(0);
   const height = backdrop.width > 0 ? Math.round((width * backdrop.height) / backdrop.width) : 0;
@@ -142,7 +145,11 @@ export function InkReplay({
       data-testid="ink-replay"
     >
       <canvas ref={base} className={styles.replayCanvas} style={{ width, height }} />
-      <canvas ref={top} className={styles.replayCanvas} style={{ width, height }} />
+      <canvas
+        ref={top}
+        className={`${styles.replayCanvas} ${marks && glyphs ? styles.multiply : ''}`}
+        style={{ width, height }}
+      />
       <div className={styles.replayBar}>
         <progress
           className={styles.replayProgress}

@@ -113,7 +113,12 @@
 
 .replayBar button {
   font: inherit;
+  min-height: 24px;
   padding: 2px 10px;
+  color: var(--bo-text);
+  background: var(--bo-surface);
+  border: 1px solid var(--bo-border);
+  border-radius: 4px;
 }
 
 .replayProgress {

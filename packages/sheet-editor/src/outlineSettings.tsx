@@ -62,7 +62,6 @@ export function OutlineSettingsDialog({
         type="checkbox"
         data-testid={`outline-${key}`}
         checked={options?.[key] ?? false}
-        disabled={!options}
         onChange={(e) => options && setOptions({ ...options, [key]: e.target.checked })}
       />
       {t(`sheetOutline.${key}`)}
@@ -73,12 +72,13 @@ export function OutlineSettingsDialog({
       type="button"
       className={styles.btn}
       data-testid={`outline-${id}`}
-      disabled={!options}
       onClick={() => void save(id)}
     >
       {t(`sheetOutline.${id}`)}
     </button>
   );
+  // Opened with its values, so that the keyboard starts on the first of them.
+  if (!options) return null;
   return (
     <Dialog
       open
@@ -93,7 +93,6 @@ export function OutlineSettingsDialog({
             type="button"
             className={styles.btnPrimary}
             data-testid="outline-ok"
-            disabled={!options}
             onClick={() => void save('close')}
           >
             {t('sheetEditor.dlg.ok')}

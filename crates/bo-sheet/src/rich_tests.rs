@@ -208,18 +208,16 @@ fn parts_are_drawn_in_their_own_fonts_on_screen_and_on_paper() {
     }
 }
 
-/// Italic numbers and texts (Calibri 11, 14 and 20): so much wider is the column fitted to them.
+/// Columns fitted to eight italic letters (Calibri 11, 14 and 20): 6, 8 and 12 pixels more than
+/// for upright ones.
 #[test]
 fn italic_text_gets_room_for_its_lean() {
-    for (size, more) in [(11.0, 6.0), (14.0, 8.0), (20.0, 12.0)] {
-        let width = |look: &str| {
-            let mut wb = book(size, false, &[("nnnnnnnn", "")]);
-            wb.sheets[0].cells.get_mut(&(0, 0)).unwrap().value = CellValue::Text("nnnnnnnn".into());
-            for f in &mut wb.styles.fonts {
-                f.italic = look == "i" && f.size == Some(size);
-            }
-            fitted(&wb, 100.0).0
-        };
-        assert_eq!(width("i") - width(""), more, "{size} pt");
+    for (size, px) in [(11.0, 87.0), (14.0, 113.0), (20.0, 162.0)] {
+        let mut wb = book(size, false, &[("nnnnnnnn", "")]);
+        wb.sheets[0].cells.get_mut(&(0, 0)).unwrap().value = CellValue::Text("nnnnnnnn".into());
+        let style = wb.sheets[0].cell(0, 0).unwrap().style;
+        let font = wb.styles.xf(style).unwrap().font_id as usize;
+        wb.styles.fonts[font].italic = true;
+        assert_eq!(fitted(&wb, 100.0).0, px, "{size} pt");
     }
 }

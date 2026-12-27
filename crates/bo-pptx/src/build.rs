@@ -562,8 +562,12 @@ pub struct ShapeSpec {
     /// on the slide. The shapes of a group follow each other.
     pub group: Vec<u32>,
     /// Where a click leads (§21.1.2.3.5 hlinkClick): an address out of the file, `#` and a slide
-    /// number from 1, or a jump of the show (`ppaction://hlinkshowjump?jump=nextslide`, …).
+    /// number from 1, a jump of the show (`ppaction://hlinkshowjump?jump=nextslide`, …), a macro
+    /// (`ppaction://macro?name=…`) or a program (`ppaction://program?` and its command line). The
+    /// last two are kept for the file and never run.
     pub link: Option<String>,
+    /// The same for the pointer over it (§21.1.2.3.6 hlinkHover).
+    pub hover: Option<String>,
 }
 
 /// An outer shadow (§20.1.8.49 `outerShdw`).
@@ -808,6 +812,8 @@ pub struct RunSpec {
     pub font: Option<String>,
     /// Where a click on the run leads ([`ShapeSpec::link`]).
     pub link: Option<String>,
+    /// The same for the pointer over it (§21.1.2.3.7 hlinkMouseOver).
+    pub hover: Option<String>,
     /// Shadow of the letters (§20.1.8.49 `outerShdw`).
     pub shadow: Option<ShadowSpec>,
 }
@@ -849,6 +855,10 @@ type Links = std::collections::BTreeMap<String, String>;
 
 /// Start of the action of a jump of the show.
 pub(crate) const SHOW_JUMP: &str = "ppaction://hlinkshowjump?jump=";
+/// Start of the action of a macro.
+const MACRO: &str = "ppaction://macro?name=";
+/// Start of a link to a program.
+const PROGRAM: &str = "ppaction://program?";
 /// Jumps a link of another format may ask for.
 const JUMPS: [&str; 6] = [
     "nextslide",
@@ -872,6 +882,16 @@ fn link_xml(link: &str, slides: usize, rels: &mut Rels) -> Option<String> {
         let action = crate::zoom::ACTION_SLIDE_JUMP;
         return Some(format!(r#"<a:hlinkClick r:id="{rid}" action="{action}"/>"#));
     }
+    if let Some(name) = link.strip_prefix(MACRO).filter(|n| !n.is_empty()) {
+        let name = escape(name);
+        return Some(format!(r#"<a:hlinkClick r:id="" action="{MACRO}{name}"/>"#));
+    }
+    if let Some(path) = link.strip_prefix(PROGRAM).filter(|p| !p.trim().is_empty()) {
+        // The target is a URI: a command line has blanks.
+        rels.push(rel(&rid, "hyperlink", &path.trim().replace(' ', "%20")));
+        let action = PROGRAM.trim_end_matches('?');
+        return Some(format!(r#"<a:hlinkClick r:id="{rid}" action="{action}"/>"#));
+    }
     if link.starts_with("ppaction:") {
         let jump = link.strip_prefix(SHOW_JUMP)?;
         return JUMPS
@@ -882,12 +902,28 @@ fn link_xml(link: &str, slides: usize, rels: &mut Rels) -> Option<String> {
     Some(format!(r#"<a:hlinkClick r:id="{rid}"/>"#))
 }
 
-/// `p:cNvPr` (§20.1.2.2.8) of a shape with its link.
-fn c_nv_pr(id: u32, name: &str, link: Option<&String>, links: &Links) -> String {
-    match link.and_then(|l| links.get(l)) {
-        Some(l) => format!(r#"<p:cNvPr id="{id}" name="{name}">{l}</p:cNvPr>"#),
-        None => format!(r#"<p:cNvPr id="{id}" name="{name}"/>"#),
+/// The elements of a click (`a:hlinkClick`) and of the pointer over it, called `over`.
+fn link_elements(
+    link: Option<&String>,
+    hover: Option<&String>,
+    over: &str,
+    links: &Links,
+) -> String {
+    let of = |l: Option<&String>| l.and_then(|l| links.get(l)).map_or("", String::as_str);
+    format!(
+        "{}{}",
+        of(link),
+        of(hover).replacen("a:hlinkClick", over, 1)
+    )
+}
+
+/// `p:cNvPr` (§20.1.2.2.8) of a shape with its links.
+fn c_nv_pr(id: u32, name: &str, s: &ShapeSpec, links: &Links) -> String {
+    let l = link_elements(s.link.as_ref(), s.hover.as_ref(), "a:hlinkHover", links);
+    if l.is_empty() {
+        return format!(r#"<p:cNvPr id="{id}" name="{name}"/>"#);
     }
+    format!(r#"<p:cNvPr id="{id}" name="{name}">{l}</p:cNvPr>"#)
 }
 
 /// Attributes and children of the properties of a run (§21.1.2.3.9 `rPr`), its link left out.
@@ -940,10 +976,10 @@ pub(crate) fn run_props(r: &RunSpec) -> (String, String) {
 fn run_xml(r: &RunSpec, links: &Links) -> String {
     let (own, mut kids) = run_props(r);
     let a = format!(r#" lang="vi-VN"{own} dirty="0""#);
-    if let Some(l) = r.link.as_ref().and_then(|l| links.get(l)) {
-        // §21.1.2.3.5 hlinkClick, after the fonts in CT_TextCharacterProperties.
-        kids.push_str(l);
-    }
+    // §21.1.2.3.5 hlinkClick, §21.1.2.3.7 hlinkMouseOver, after the fonts in
+    // CT_TextCharacterProperties.
+    let (click, over) = (r.link.as_ref(), r.hover.as_ref());
+    kids.push_str(&link_elements(click, over, "a:hlinkMouseOver", links));
     if let Some(f) = &r.field {
         return format!(
             r#"<a:fld id="{{B6F15528-21DE-4FAA-801E-634DDDAF4B2B}}" type="{}"><a:rPr{a}>{kids}</a:rPr><a:t>{}</a:t></a:fld>"#,
@@ -1308,7 +1344,7 @@ fn shape_xml(
     } else {
         s.name.clone()
     };
-    let nv = c_nv_pr(id, &escape(&name), s.link.as_ref(), links);
+    let nv = c_nv_pr(id, &escape(&name), s, links);
     if let Some(t) = &s.table {
         return table_xml(&nv, s, t, links);
     }
@@ -1477,8 +1513,9 @@ fn link_targets(s: &ShapeSpec) -> impl Iterator<Item = &String> {
         .iter()
         .chain(cells)
         .flat_map(|p| &p.runs)
-        .filter_map(|r| r.link.as_ref())
+        .flat_map(|r| r.link.iter().chain(&r.hover))
         .chain(&s.link)
+        .chain(&s.hover)
         .filter(|l| !l.trim().is_empty())
 }
 
@@ -2386,6 +2423,37 @@ mod tests {
         assert!(s1.contains(r#"<p:ph type="ctrTitle"/>"#));
         // Saved again by the regular writer.
         assert!(crate::write_pptx(&p).is_ok());
+    }
+
+    #[test]
+    fn macros_programs_and_hover_links_are_written_for_the_file() {
+        let mut d = deck();
+        let run = RunSpec {
+            hover: Some("#2".into()),
+            ..RunSpec::text("over")
+        };
+        d.slides[0].shapes = vec![ShapeSpec {
+            link: Some("ppaction://program?notepad.exe a&b.txt".into()),
+            hover: Some("ppaction://macro?name=Do%20It".into()),
+            text: vec![ParaSpec {
+                runs: vec![run],
+                ..ParaSpec::default()
+            }],
+            ..ShapeSpec::default()
+        }];
+        let pkg = Package::read(&build_pptx(&d).unwrap(), &bo_opc::Limits::default()).unwrap();
+        let text = |n: &str| String::from_utf8(pkg.part(n).unwrap().data.clone()).unwrap();
+        let s = text("/ppt/slides/slide1.xml");
+        assert!(s.contains(r#" action="ppaction://program"/><a:hlinkHover r:id="" action="ppaction://macro?name=Do%20It"/></p:cNvPr>"#), "{s}");
+        assert!(s.contains("<a:hlinkMouseOver r:id=\""), "{s}");
+        assert!(
+            s.contains(&format!("action=\"{}\"", crate::zoom::ACTION_SLIDE_JUMP)),
+            "{s}"
+        );
+        let p = crate::read_pptx(&build_pptx(&d).unwrap()).unwrap();
+        let rels = &p.slides[0].info.rels;
+        let program = rels.iter().find(|r| r.external).unwrap();
+        assert_eq!(program.target, "notepad.exe%20a&b.txt");
     }
 
     #[test]

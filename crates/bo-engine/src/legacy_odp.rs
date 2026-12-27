@@ -166,6 +166,7 @@ pub(crate) fn run(
         color: r.color.clone().filter(|c| Some(c) != base.color.as_ref()),
         font: r.font.clone().filter(|f| Some(f) != base.font.as_ref()),
         link: r.link.as_ref().and_then(link_to),
+        hover: None,
         baseline: r.position * 1000,
         shadow: r.shadow.as_ref().map(|(dx, dy, blur, color)| ShadowSpec {
             blur: *blur,

@@ -125,6 +125,8 @@ pub struct PptRun {
     pub font: Option<String>,
     /// Where a click on the text leads ([`PptShape::link`]).
     pub link: Option<String>,
+    /// Where the pointer over it leads.
+    pub hover: Option<String>,
     /// Raised (positive) or lowered, percent; 0: neither.
     pub position: i16,
     /// The run stands for this; `text` is what it shows.
@@ -314,9 +316,13 @@ pub struct PptShape {
     pub vertical: Option<&'static str>,
     /// Warp of a text that is the outline of its shape (ECMA-376 Part 1, §20.1.9.19).
     pub warp: Option<&'static str>,
-    /// Where a click leads: an address, `#` and a slide number from 1, or a jump of the show as
-    /// `ppaction://hlinkshowjump?jump=…` names it (ECMA-376 Part 1, §21.1.2.3.5).
+    /// Where a click leads: an address, `#` and a slide number from 1, or as `ppaction` names it
+    /// (ECMA-376 Part 1, §21.1.2.3.5) a jump of the show (`ppaction://hlinkshowjump?jump=…`), a
+    /// macro (`ppaction://macro?name=…`) or a program (`ppaction://program?` and its command
+    /// line). Macros and programs are kept, never run.
     pub link: Option<String>,
+    /// Where the pointer over it leads.
+    pub hover: Option<String>,
     /// The groups around the shape, outermost first, by a number of their own on the slide. The
     /// shapes of a group follow each other.
     pub group: Vec<u32>,
@@ -372,8 +378,9 @@ impl<'a> ListText<'a> {
 }
 
 /// A MouseClickTextInfo ([MS-PPT] §2.9): an InteractiveInfo container (§2.8) and the range of
-/// the TextInteractiveInfoAtom that follows it.
-pub(crate) type TextLink<'a> = (&'a [u8], usize, usize);
+/// the TextInteractiveInfoAtom that follows it; whether it is for the pointer over the text
+/// (a MouseOverTextInfo).
+pub(crate) type TextLink<'a> = (&'a [u8], usize, usize, bool);
 
 /// Takes the records of text links as they come: the container waits for its range.
 #[derive(Default)]
@@ -383,17 +390,14 @@ pub(crate) struct TextLinks<'a> {
 
 impl<'a> TextLinks<'a> {
     pub fn record(&mut self, h: &Hdr, data: &'a [u8], out: &mut Vec<TextLink<'a>>) {
-        // Instance 0: a click; 1: the pointer over the text.
-        if h.instance != 0 {
-            return;
-        }
         if h.typ == RT_INTERACTIVE_INFO {
             self.pending = Some(data);
         } else if h.typ == RT_TEXT_INTERACTIVE_INFO_ATOM && out.len() < MAX_SHAPES {
             if let (Some(info), Ok(a), Ok(b)) =
                 (self.pending.take(), u32_at(data, 0), u32_at(data, 4))
             {
-                out.push((info, a as usize, b as usize));
+                // Instance 0: a click; 1: the pointer over the text.
+                out.push((info, a as usize, b as usize, h.instance == 1));
             }
         }
     }
@@ -497,7 +501,17 @@ fn click(info: &[u8], ctx: &DrawCtx) -> Option<String> {
             .get(&link)
             .cloned()
             .or_else(|| (kind < 4).then(|| show_jump(usize::from(kind)))?),
-        // Macros, programs, embedded objects and custom shows are left out.
+        // II_MacroAction, II_RunProgramAction: the name in the MacroNameAtom.
+        1 | 2 => {
+            let (_, name) = children(info)
+                .into_iter()
+                .find(|(h, _)| h.typ == RT_CSTRING)?;
+            let name = utf16(name);
+            let name = name.trim_matches(['\0', ' ']);
+            let start = ["ppaction://macro?name=", "ppaction://program?"][usize::from(action) - 1];
+            (!name.is_empty()).then(|| format!("{start}{name}"))
+        }
+        // Embedded objects, clips and custom shows are left out.
         _ => None,
     }
 }
@@ -969,6 +983,7 @@ fn run(c: &Char, env: &Env<'_>) -> PptRun {
         color: c.color.and_then(|v| color(v, env.scheme)),
         font: c.font.and_then(|f| env.ctx.font(f)),
         link: None,
+        hover: None,
         position: c.position.unwrap_or(0),
         field: None,
     }
@@ -998,16 +1013,16 @@ fn rich_text(t: &ListText<'_>, env: &Env<'_>) -> PptRichText {
         crate::bytes::latin1(t.chars).chars().collect()
     };
     let (pruns, cruns) = t.style.map(|b| runs(b, text.len() + 1)).unwrap_or_default();
-    let links: Vec<(usize, usize, String)> = t
+    let links: Vec<(usize, usize, bool, String)> = t
         .links
         .iter()
-        .filter_map(|(info, a, b)| Some((*a, *b, click(info, env.ctx)?)))
+        .filter_map(|(info, a, b, over)| Some((*a, *b, *over, click(info, env.ctx)?)))
         .collect();
     let link_at = |i: usize| {
-        links
-            .iter()
-            .find(|(a, b, _)| (*a..*b).contains(&i))
-            .map(|(_, _, l)| l)
+        [false, true].map(|over| {
+            let mut all = links.iter().filter(|l| l.2 == over);
+            all.find(|(a, b, ..)| (*a..*b).contains(&i)).map(|l| &l.3)
+        })
     };
     let field_at = |i: usize| t.fields.iter().find(|(p, _)| *p == i).map(|(_, f)| *f);
     let mut paragraphs = Vec::new();
@@ -1059,7 +1074,8 @@ fn rich_text(t: &ListText<'_>, env: &Env<'_>) -> PptRichText {
                 .collect();
             para.runs.push(PptRun {
                 text: s,
-                link: link.cloned(),
+                link: link[0].cloned(),
+                hover: link[1].cloned(),
                 field,
                 ..run(&cs.over(&base_char), env)
             });
@@ -1349,7 +1365,7 @@ fn group(body: &[u8], map: Map, top: bool, depth: usize, env: &Env<'_>, out: &mu
     }
     let mut inner = map;
     let first = out.len();
-    let mut link = None;
+    let mut link = [None, None];
     let mut turn = None;
     for (i, (h, data)) in children(body).into_iter().enumerate() {
         if out.len() >= MAX_SHAPES {
@@ -1378,7 +1394,7 @@ fn group(body: &[u8], map: Map, top: bool, depth: usize, env: &Env<'_>, out: &mu
                             );
                         }
                         OA_CLIENT_ANCHOR | OA_CHILD_ANCHOR => anchor = anchor_rect(&ch, cd),
-                        OA_CLIENT_DATA => link = shape_click(cd, env.ctx),
+                        OA_CLIENT_DATA => link = shape_links(cd, env.ctx),
                         OA_FSP => flags = u32_at(cd, 4).unwrap_or(0),
                         OA_FOPT => props.read(&ch, cd),
                         _ => {}
@@ -1430,7 +1446,8 @@ fn group(body: &[u8], map: Map, top: bool, depth: usize, env: &Env<'_>, out: &mu
         }
         s.group.insert(0, id);
         // A click on the group is one on each of its shapes without a link of its own.
-        s.link = s.link.take().or_else(|| link.clone());
+        s.link = s.link.take().or_else(|| link[0].clone());
+        s.hover = s.hover.take().or_else(|| link[1].clone());
     }
 }
 
@@ -1472,13 +1489,15 @@ fn turned(s: &mut PptShape, middle: (f64, f64), rot: f64, flip_h: bool, flip_v: 
     s.rotation = ((own + rot).rem_euclid(360.0) * 60_000.0).round() as i32;
 }
 
-/// Where a click on the shape with the OfficeArtClientData `data` leads (instance 0 of its
-/// InteractiveInfo; instance 1 is the pointer over it).
-fn shape_click(data: &[u8], ctx: &DrawCtx) -> Option<String> {
-    children(data)
-        .into_iter()
-        .find(|(h, _)| h.typ == RT_INTERACTIVE_INFO && h.instance == 0)
-        .and_then(|(_, info)| click(info, ctx))
+/// Where a click on the shape with the OfficeArtClientData `data` leads and where the pointer
+/// over it does (instances 0 and 1 of its InteractiveInfo).
+fn shape_links(data: &[u8], ctx: &DrawCtx) -> [Option<String>; 2] {
+    let records = children(data);
+    [0, 1].map(|n| {
+        let mut all = records.iter();
+        let (_, info) = all.find(|(h, _)| h.typ == RT_INTERACTIVE_INFO && h.instance == n)?;
+        click(info, ctx)
+    })
 }
 
 /// One OfficeArtSpContainer.
@@ -1489,7 +1508,7 @@ fn shape(body: &[u8], map: &Map, env: &Env<'_>) -> Option<PptShape> {
     let mut rect: Option<[f64; 4]> = None;
     let mut placeholder = None;
     let mut text = None;
-    let mut link = None;
+    let mut link = [None, None];
     let mut numbers = Vec::new();
     let records = children(body);
     let props = own_props(&records, env.ctx);
@@ -1501,7 +1520,7 @@ fn shape(body: &[u8], map: &Map, env: &Env<'_>) -> Option<PptShape> {
             }
             OA_CLIENT_ANCHOR | OA_CHILD_ANCHOR => rect = anchor_rect(h, data),
             OA_CLIENT_DATA => {
-                link = shape_click(data, env.ctx);
+                link = shape_links(data, env.ctx);
                 numbers = tag_numbers(data);
                 for (ch, cd) in children(data) {
                     if ch.typ == RT_PLACEHOLDER_ATOM {
@@ -1551,6 +1570,7 @@ fn shape(body: &[u8], map: &Map, env: &Env<'_>) -> Option<PptShape> {
         .flatten();
     let edge = (lined && (!textbox_shape || props.get(0x01C0).is_some()))
         .then(|| line(&props, env.scheme));
+    let [link, hover] = link;
     let mut out = PptShape {
         shape_type: spt,
         geometry: preset_for(spt),
@@ -1578,6 +1598,7 @@ fn shape(body: &[u8], map: &Map, env: &Env<'_>) -> Option<PptShape> {
         placeholder,
         text,
         link,
+        hover,
         group: Vec::new(),
         anchor: props.get(0x0087).map(|a| match a {
             1 | 4 | 6 | 8 => "ctr",
@@ -1860,12 +1881,25 @@ pub(crate) mod tests {
         };
         assert_eq!(ctx.links.len(), 2);
 
+        // An action of a macro or a program and its name, laid out as the reference app does.
+        let named = |instance: u16, action: u8, name: &str| {
+            let mut b = [0u8; 8].to_vec();
+            b.extend([action, 0, 0, 0, 0xFF, 0, 0, 0]);
+            let mut kids = atom(RT_INTERACTIVE_INFO_ATOM, 0, &b);
+            kids.extend(atom(RT_CSTRING, 2, &utf(name)));
+            rec(0x0F, instance, RT_INTERACTIVE_INFO, &kids)
+        };
+
         // "go two": the word "two" jumps to the second slide.
         let mut text = atom(RT_TEXT_HEADER_ATOM, 0, &4u32.to_le_bytes());
         text.extend(atom(RT_TEXT_CHARS_ATOM, 0, &utf("go two")));
         text.extend(info(0, 2, 4, 0, 7));
         let range = [3u32.to_le_bytes(), 6u32.to_le_bytes()].concat();
         text.extend(atom(RT_TEXT_INTERACTIVE_INFO_ATOM, 0, &range));
+        // The pointer over "go" ends the show.
+        text.extend(info(1, 0, 3, 6, 0xFF));
+        let range = [0u32.to_le_bytes(), 2u32.to_le_bytes()].concat();
+        text.extend(atom(RT_TEXT_INTERACTIVE_INFO_ATOM, 1, &range));
         let data = |i: Vec<u8>| cont(OA_CLIENT_DATA, &i);
         let child = |id: u32, extra: &[u8]| sp(1, id, [0, 0, 288, 288], &[], extra);
         // A group with a link of its own around a shape without one and one that ends the show.
@@ -1877,17 +1911,27 @@ pub(crate) mod tests {
         let shapes = [
             child(2, &cont(OA_CLIENT_TEXTBOX, &text)),
             cont(OA_SPGR, &group),
-            // Only the pointer over it, and a program: neither is a link.
+            // The pointer over it; a program and a macro; one without a name.
             child(5, &data(info(1, 1, 4, 0, 8))),
-            child(6, &data(info(0, 0, 2, 0, 0xFF))),
+            child(
+                6,
+                &data([named(0, 2, "notepad.exe a.txt"), named(1, 1, "Do%20It")].concat()),
+            ),
+            child(7, &data(info(0, 0, 2, 0, 0xFF))),
         ];
         let out = shapes_of(&drawing(&shapes), &ctx);
         let runs: Vec<_> = out[0].text.as_ref().unwrap().paragraphs[0]
             .runs
             .iter()
-            .map(|r| (r.text.as_str(), r.link.as_deref()))
+            .map(|r| (r.text.as_str(), r.link.as_deref(), r.hover.as_deref()))
             .collect();
-        assert_eq!(runs, [("go ", None), ("two", Some("#2"))]);
+        let end = Some("ppaction://hlinkshowjump?jump=endshow");
+        let expected = [
+            ("go", None, end),
+            (" ", None, None),
+            ("two", Some("#2"), None),
+        ];
+        assert_eq!(runs, expected);
         let clicks: Vec<_> = out
             .iter()
             .map(|s| (s.group.clone(), s.link.as_deref()))
@@ -1899,8 +1943,14 @@ pub(crate) mod tests {
                 (vec![1], Some("https://example.com/#top")),
                 (vec![1], Some("ppaction://hlinkshowjump?jump=endshow")),
                 (vec![], None),
+                (vec![], Some("ppaction://program?notepad.exe a.txt")),
                 (vec![], None),
             ]
+        );
+        let hovers: Vec<_> = out.iter().filter_map(|s| s.hover.as_deref()).collect();
+        assert_eq!(
+            hovers,
+            ["https://example.com/#top", "ppaction://macro?name=Do%20It"]
         );
     }
 

@@ -59,20 +59,20 @@ enum LinkPaint {
     Color(Rgba),
 }
 
-/// Colour of a run that is a click hyperlink (ECMA-376 Part 1, §21.1.2.3.5
-/// hlinkClick in rPr): the theme's `hlink` colour, `folHlink` once the link was
+/// Colour of a run that is a hyperlink (ECMA-376 Part 1, §21.1.2.3.5 hlinkClick in rPr, or
+/// §21.1.2.3.7 hlinkMouseOver alone, which looks the same: measured): the theme's `hlink` colour, `folHlink` once the link was
 /// followed in the show (§20.1.6.2 clrScheme). `None`: the run is not a link.
 fn link_color(props: &RunProps, env: &TextEnv<'_>) -> Option<LinkPaint> {
-    let h = &props
-        .extra
-        .iter()
-        .find(|e| e.xml.name == "a:hlinkClick")?
-        .xml;
-    let rid = h.attr("r:id").unwrap_or_default();
-    let action = h.attr("action").unwrap_or_default();
-    if rid.is_empty() && (action.is_empty() || action.eq_ignore_ascii_case("ppaction://noaction")) {
-        return None;
-    }
+    let leads = |h: &bo_model::slide::XmlElement| {
+        let action = h.attr("action").unwrap_or_default();
+        let none = action.is_empty() || action.eq_ignore_ascii_case("ppaction://noaction");
+        !none || h.attr("r:id").is_some_and(|r| !r.is_empty())
+    };
+    let link = |name: &str| {
+        let x = props.extra.iter().find(|e| e.xml.name == name)?;
+        leads(&x.xml).then_some(&x.xml)
+    };
+    let h = link("a:hlinkClick").or_else(|| link("a:hlinkMouseOver"))?;
     let keep_text = h
         .elements()
         .filter(|e| e.local() == "extLst")
@@ -128,6 +128,8 @@ struct Style {
     fx: Option<Arc<RunFx>>,
     /// Text shadow (§20.1.8.49 outerShdw in the run's effectLst).
     shadow: Option<RunShadow>,
+    /// Glow behind the letters (§20.1.8.32 glow in the run's effectLst).
+    glow: Option<RunGlow>,
     /// Bold asked of a family without a bold face (`rPr@b` on Calibri Light, Gabriola…):
     /// drawn emboldened on narrower advances, see [`SYNTH_BOLD_ADVANCE`].
     synth_bold: bool,
@@ -162,6 +164,39 @@ struct RunShadow {
     dy: f64,
     blur: f64,
     color: Rgba,
+}
+
+/// Glow of the letters of a run, in points.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct RunGlow {
+    /// How far the letters grow.
+    spread: f64,
+    /// Blur of their edge ([`Command::BlurPath`]).
+    blur: f64,
+    color: Rgba,
+}
+
+/// The glow of a run whose letters are `size` high (§21.1.2.3.9 rPr / §20.1.8.32 glow). It reaches
+/// less far around small letters. Black-box measurement of the reference presentation app
+/// (2026-12-27, the letter I of 28, 60 and 120 pt with glows of 3 to 30 pt): the edge is half
+/// covered 0.231, 0.407 and 0.648 of the radius away, and a third of that wide (sigma).
+fn run_glow(rp: &RunProps, size: f64, scale: f64, env: &TextEnv<'_>) -> Option<RunGlow> {
+    let list = rp.extra.iter().find(|e| e.xml.local() == "effectLst")?;
+    let glow = bo_drawingml::props::parse_effects(&list.xml)
+        .into_iter()
+        .find_map(|e| match e {
+            bo_model::slide::Effect::Glow(g) => Some(g),
+            _ => None,
+        })?;
+    #[allow(clippy::cast_precision_loss)]
+    let radius = glow.rad.unwrap_or(0) as f64 / EMU_PT * scale;
+    let color = to_rgba(resolve(glow.color.as_ref()?, &env.colors));
+    let spread = radius * size / (0.65 * size + 104.0);
+    (spread > 0.0).then_some(RunGlow {
+        spread,
+        blur: spread * 0.72,
+        color,
+    })
 }
 
 /// The outer shadow of a run (§21.1.2.3.9 rPr / §20.1.8.26 effectLst / §20.1.8.49 outerShdw).
@@ -365,6 +400,7 @@ fn style_for(
             .as_ref()
             .map(|c| to_rgba(resolve(c, &env.colors))),
         shadow: run_shadow(rp, scale, env),
+        glow: run_glow(rp, size, scale, env),
         synth_bold,
         track: f64::from(rp.spc.unwrap_or(0)) / 100.0 * scale,
     })
@@ -1579,6 +1615,18 @@ pub(crate) fn draw_text_fx(
         return fx;
     }
     let a = arrange(body, bp, stack, rect, env, fonts, false);
+    // Glows lie under all letters: one reaches over the neighbours and the next line.
+    for pl in &a.lines {
+        let line = &a.layout[pl.para].lines[pl.line];
+        if let Some(bu) = &line.bullet {
+            emit_glow(fonts, bu, pl.x0 + line.bullet_x, pl.baseline, out);
+        }
+        let mut x = pl.x_start;
+        for p in &line.pieces {
+            emit_glow(fonts, p, x, pl.baseline, out);
+            x += p.width;
+        }
+    }
     for pl in &a.lines {
         let line = &a.layout[pl.para].lines[pl.line];
         if let Some(bu) = &line.bullet {
@@ -1896,6 +1944,42 @@ fn layout_all(
 /// Side of a picture bullet against the font size.
 const BLIP_SIZE: f64 = 0.8;
 
+/// The glow of a piece, as outlines: it is no text to read, select or animate.
+fn emit_glow(fonts: &mut FontManager, p: &Piece, x: f64, baseline: f64, out: &mut Vec<Command>) {
+    let Some(glow) = p
+        .style
+        .glow
+        .filter(|_| p.math.is_none() && p.blip.is_none())
+    else {
+        return;
+    };
+    let mut plain = p.clone();
+    plain.style.fx = None;
+    plain.style.shadow = None;
+    plain.style.color = glow.color;
+    let mut letters = Vec::new();
+    emit(fonts, &plain, x, baseline, &mut letters, &mut Vec::new());
+    for c in &letters {
+        if let Command::Glyphs {
+            face,
+            size,
+            x,
+            y,
+            glyphs,
+            ..
+        } = c
+        {
+            let at = (f64::from(*x), f64::from(*y));
+            out.push(Command::BlurPath {
+                segs: glyph_path(fonts, FaceId(*face), f64::from(*size), at, glyphs),
+                color: glow.color,
+                radius: glow.blur as f32,
+                spread: glow.spread as f32,
+            });
+        }
+    }
+}
+
 fn emit(
     fonts: &mut FontManager,
     p: &Piece,
@@ -2074,7 +2158,7 @@ mod tests {
     use bo_model::slide::{
         Attrs, BodyProps, ParaProps, Paragraph, RunProps, TabStop, TextBody, TextFont, TextRun,
     };
-    use bo_render::Rgba;
+    use bo_render::{Command, Rgba};
     use bo_text::FontManager;
 
     fn fonts_and_style() -> (FontManager, Style) {
@@ -2091,6 +2175,7 @@ mod tests {
             baseline: 0.0,
             fx: None,
             shadow: None,
+            glow: None,
             synth_bold: false,
             highlight: None,
             track: 0.0,
@@ -2268,6 +2353,79 @@ mod tests {
 
     fn near(a: f64, b: f64) {
         assert!((a - b).abs() < 0.05, "{a} is not {b}");
+    }
+
+    #[test]
+    fn a_glow_lies_under_all_letters_and_grows_with_their_size() {
+        let (mut fm, _) = fonts_and_style();
+        let run = |text: &str, sz: i32, glow: bool| {
+            let mut props = RunProps {
+                sz: Some(sz),
+                ..RunProps::default()
+            };
+            if glow {
+                let xml = |name: &str, attrs: &[(&str, &str)], kids: Vec<_>| {
+                    let mut e = bo_model::slide::XmlElement::new(name);
+                    e.attrs = (attrs.iter())
+                        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                        .collect();
+                    e.children = (kids.into_iter())
+                        .map(bo_model::slide::XmlNode::Element)
+                        .collect();
+                    e
+                };
+                let color = xml("a:srgbClr", &[("val", "FFC000")], Vec::new());
+                let glow = xml("a:glow", &[("rad", "127000")], vec![color]);
+                props.extra.push(bo_model::slide::Extra {
+                    key: 0,
+                    xml: xml("a:effectLst", &[], vec![glow]),
+                });
+            }
+            TextRun::Run {
+                props,
+                text: text.to_owned(),
+            }
+        };
+        let mut spread = |sz: i32| {
+            let body = TextBody {
+                body_pr: BodyProps::default(),
+                list_style: None,
+                paragraphs: vec![Paragraph {
+                    props: None,
+                    runs: vec![run("before", sz, false), run("lit", sz, true)],
+                    end_props: None,
+                }],
+            };
+            let env = TextEnv {
+                theme: None,
+                colors: bo_drawingml::color::ColorContext::default(),
+                slide_number: 1,
+                part: "",
+                rels: &[],
+                followed: &[],
+            };
+            let mut out = Vec::new();
+            let stack = TextStyleStack::default();
+            let rect = [0.0, 0.0, 900.0, 400.0];
+            super::draw_text(&body, &body.body_pr, &stack, rect, &env, &mut fm, &mut out);
+            assert!(matches!(out[0], Command::BlurPath { .. }));
+            let glows: Vec<f32> = (out.iter())
+                .filter_map(|c| match c {
+                    Command::BlurPath { spread, color, .. } => {
+                        assert_eq!(*color, Rgba(255, 192, 0, 255));
+                        Some(*spread)
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(glows.len(), 1, "only the lit run");
+            f64::from(glows[0])
+        };
+        // As measured, 10 pt of glow: 2.31, 4.07 and 6.48 pt.
+        for (sz, far) in [(2800, 2.31), (6000, 4.07), (12_000, 6.48)] {
+            let got = spread(sz);
+            assert!((got - far).abs() < 0.2, "{sz}: {got}");
+        }
     }
 
     #[test]

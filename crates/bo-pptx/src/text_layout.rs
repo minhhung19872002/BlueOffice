@@ -1650,12 +1650,13 @@ fn equation_line(g: &bo_layout::EquationGlyphs, size: f64) -> (f64, f64) {
     let (asc, desc) = (f64::from(g.asc), f64::from(g.desc));
     let line = (EQUATION_LINE.0 * size, EQUATION_LINE.1 * size);
     (
-        if asc > line.0 {
+        // A fraction in a line of text is a little lower than that line and counts as higher.
+        if asc > line.0 - 0.06 * size {
             asc + 0.146 * size
         } else {
             line.0
         },
-        if desc > line.1 + 0.1 * size {
+        if desc > line.1 + 0.12 * size {
             desc
         } else {
             line.1
@@ -2727,10 +2728,11 @@ mod tests {
             };
             super::equation_line(&g, 20.0)
         };
-        for low in [(14.0, 4.0), (17.2, 4.0), (17.8, 6.0)] {
+        for low in [(14.0, 4.0), (17.2, 4.0), (17.8, 6.8)] {
             assert_eq!(line(low.0, low.1), (0.973 * 20.0, 0.227 * 20.0));
         }
-        // A fraction.
+        // Fractions, in a line of text and alone.
+        assert!((line(19.0, 10.3).0 - 21.92).abs() < 0.01);
         let (asc, desc) = line(24.7, 13.6);
         assert!((asc - 27.62).abs() < 0.01 && (desc - 13.6).abs() < 0.01);
     }

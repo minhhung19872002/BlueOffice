@@ -997,6 +997,22 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_slide_that_is_not_in_the_list_is_not_read() {
+        // §2.4.14.3: what the file still has of a deleted slide is no slide of the deck.
+        let (mut doc, cu) = sample_streams(false);
+        let entry = slide_persist(3, 257);
+        let at = doc.windows(entry.len()).position(|w| w == entry).unwrap();
+        doc[at + 2..at + 4].copy_from_slice(&[0, 0]);
+        let deck = read_ppt(&crate::test_util::cfb_file(
+            &[("/PowerPoint Document", doc), ("/Current User", cu)],
+            &[],
+        ))
+        .unwrap();
+        assert_eq!(deck.slides.len(), 1);
+        assert!(!format!("{deck:?}").contains("Kết thúc"));
+    }
+
+    #[test]
     fn fallback_without_current_user() {
         let (doc, _) = sample_streams(false);
         let deck = parse_ppt(&doc, None).unwrap();

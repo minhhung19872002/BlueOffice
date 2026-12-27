@@ -2971,7 +2971,11 @@
     "saveTitle": "Lưu thay đổi",
     "savePrompt": "Bạn có muốn lưu thay đổi của “{{name}}” trước khi mở “{{copy}}” không?",
     "save": "Lưu",
-    "dontSave": "Không lưu"
+    "dontSave": "Không lưu",
+    "full": "Ổ đĩa không còn chỗ cho bản khôi phục của các thay đổi. Hãy giải phóng dung lượng hoặc lưu tệp ở nơi khác.",
+    "failed": "Không ghi được bản khôi phục của các thay đổi. Hãy lưu tệp để an toàn.",
+    "last": "Bản lúc {{time}} vẫn còn.",
+    "noLast": "Chưa có bản nào của các thay đổi này."
   },
   "find": {
     "title": "Tìm",

@@ -320,6 +320,7 @@ import {
 import { ScreenClipDialog } from './ScreenClipDialog';
 import { SortTextDialog } from './SortTextDialog';
 import { FindRecipientDialog } from './FindRecipientDialog';
+import { CopyNotice, useCopyTrouble } from './CopyNotice';
 import { AutosaveSlots, oneAtATime, type RecoveryCopy } from './autosaveSlots';
 import { autosaveInterval, loadAutosavePref, onAutosavePref } from './autosavePref';
 import { quickTableCommands, quickTableSpec } from './QuickTables';
@@ -1998,6 +1999,12 @@ function EditorInner({
   const [autosavePref, setAutosavePref] = useState(loadAutosavePref);
   useEffect(() => onAutosavePref(() => setAutosavePref(loadAutosavePref())), []);
   const autosaveEvery = autosaveInterval(autosavePref, autosaveMs);
+  const { trouble: copyTrouble, kept, failed, none } = useCopyTrouble();
+  // Saved, or another document: what was said about its copies does not count any more.
+  const unsaved = state.edit?.modified ?? false;
+  useEffect(() => {
+    if (!unsaved) none();
+  }, [unsaved, none]);
   // Autosave of modified documents into the offline cache.
   useEffect(() => {
     if (!autosaveEvery) return;
@@ -2014,6 +2021,7 @@ function EditorInner({
           if (!slots.steady || slots.current !== slot || !store.getState().edit?.modified)
             return slots.forget(copy);
           await slots.write(name, copy);
+          kept();
           store.setState({
             status: {
               kind: 'info',
@@ -2021,11 +2029,14 @@ function EditorInner({
               params: { time: new Date().toLocaleTimeString(s.language) },
             },
           });
+        })
+        .catch((e: unknown) => {
+          if (slots.current === slot && store.getState().edit?.modified) failed(e);
         });
     });
     const timer = setInterval(keep, autosaveEvery);
     return () => clearInterval(timer);
-  }, [autosaveEvery, platform, store, slots]);
+  }, [autosaveEvery, platform, store, slots, kept, failed]);
 
   // Border Painter draws the lines clicked or dragged along; with the keyboard, each cell moved
   // into gets the pen's outside borders.
@@ -9155,6 +9166,7 @@ function EditorInner({
             {state.panel === 'signatures' && (
               <SignaturesPanel report={state.signatures} onClose={closePanel} />
             )}
+            <CopyNotice trouble={copyTrouble} language={state.language} t={t} />
             {state.signatures && state.panel !== 'signatures' && (
               <div
                 className={styles.macroBar}

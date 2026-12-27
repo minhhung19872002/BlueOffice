@@ -50,6 +50,11 @@ export const sameType = (a: string, b: string): boolean => extension(a) === exte
 export class SaveFile {
   private path: string | null = null;
 
+  /** Where the file is; null when it has no place of its own yet. */
+  get place(): string | null {
+    return this.path;
+  }
+
   /** Another document is open: its file, or none (new, from a template). */
   opened(path?: string | null): void {
     this.path = path && isPath(path) ? path : null;

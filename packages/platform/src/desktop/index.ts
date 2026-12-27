@@ -31,7 +31,9 @@ import type {
   SlideBox,
   TimedCommand,
   Platform,
+  PrinterInfo,
   PrintService,
+  PrintTarget,
   RecentFile,
   ShellIntegration,
   SignatureReport,
@@ -395,6 +397,22 @@ export class DesktopPrint implements PrintService {
       headers: { 'x-file-name': encodeURIComponent(title) },
     });
   }
+  printers(): Promise<PrinterInfo[]> {
+    return this.call<PrinterInfo[]>('printers');
+  }
+  printerProperties(printer: string): Promise<boolean> {
+    return this.call<boolean>('printer_properties', { printer });
+  }
+  async printTo(
+    app: 'doc' | 'slide' | 'sheet',
+    options: PrintOptions,
+    to: PrintTarget,
+  ): Promise<void> {
+    await this.call<null>(app === 'sheet' ? 'sheet_print_to' : 'engine_print_to', {
+      json: JSON.stringify(options),
+      to,
+    });
+  }
 }
 
 /** Auto-update through the Tauri updater (apps/desktop/src-tauri/src/update.rs). */
@@ -501,6 +519,9 @@ class DesktopShell implements ShellIntegration {
   }
   async addRecentFile(file: RecentFile): Promise<void> {
     this.recent.add(file);
+  }
+  async revealFile(path: string): Promise<void> {
+    await this.call<null>('reveal_file', { path });
   }
   onOpenLink(handler: (link: HostFileLink) => void): () => void {
     let disposed = false;

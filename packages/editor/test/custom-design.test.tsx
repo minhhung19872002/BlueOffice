@@ -8,8 +8,13 @@ import {
   CustomColorsDialog,
   CustomFontsDialog,
   CustomSpacingDialog,
+  SaveStyleSetDialog,
 } from '../src/CustomDesignDialogs';
-import { StyleSetPanel, ThemePartPanel } from '../src/PageBackgroundDialogs';
+import {
+  DocumentStyleSetGallery,
+  StyleSetPanel,
+  ThemePartPanel,
+} from '../src/PageBackgroundDialogs';
 import { loadThemeSets, saveColorSet, saveFontSet } from '../src/themeSets';
 
 beforeEach(() => localStorage.clear());
@@ -26,6 +31,7 @@ const design = {
   themeColors: [['accent1', 'ABCDEF']],
   headingFont: 'Georgia',
   bodyFont: 'Verdana',
+  headLooks: [60, 32, 28].map((size) => ({ size, bold: true, caps: false, spacing: 0 })),
 } as unknown as DesignState;
 
 function engine() {
@@ -110,5 +116,30 @@ describe('Paragraph Spacing', () => {
     fireEvent.change(screen.getByTestId('custom-spacing-after'), { target: { value: '7,5' } });
     fireEvent.click(screen.getByTestId('custom-spacing-ok'));
     expect(sent).toEqual([{ cmd: 'setDefaultSpacing', before: 0, after: 150, line: 276 }]);
+  });
+});
+
+describe('own style sets', () => {
+  it('are saved from the document, applied and deleted; the menu also resets', async () => {
+    const { run, sent } = engine();
+    wrap(<SaveStyleSetDialog run={run} onClose={vi.fn()} />);
+    const ok = screen.getByTestId<HTMLButtonElement>('save-style-set-ok');
+    await waitFor(() => expect(ok.disabled).toBe(false));
+    fireEvent.click(ok);
+    cleanup();
+    const onSave = vi.fn();
+    wrap(<DocumentStyleSetGallery run={run} disabled={false} compact onSave={onSave} />);
+    const open = () => fireEvent.click(screen.getByTestId('document-style-sets'));
+    open();
+    fireEvent.click(await screen.findByLabelText('Custom 1'));
+    expect(sent).toEqual([{ cmd: 'applyHeadLooks', heads: design.headLooks }]);
+    open();
+    fireEvent.click(await screen.findByText('Reset to the Standard Style Set'));
+    expect(sent[1]).toEqual({ cmd: 'applyDocumentStyleSet', id: 'standard' });
+    open();
+    fireEvent.click(await screen.findByLabelText('Delete Custom 1'));
+    expect(loadThemeSets().styles).toEqual([]);
+    fireEvent.click(screen.getByText('Save as a New Style Set…'));
+    expect(onSave).toHaveBeenCalled();
   });
 });

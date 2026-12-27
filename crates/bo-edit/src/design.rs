@@ -209,12 +209,13 @@ pub const THEMES: &[ThemeDef] = &[
         major: "Calibri",
         minor: "Calibri",
     },
+    // The names and palettes below are those of BlueSlide (`slide_edit::theme_library`).
     ThemeDef {
         id: "harbor",
         name: "BlueOffice Harbor",
         colors: [
-            "000000", "FFFFFF", "1D3557", "EDF2F7", "2F5D8C", "E07A3F", "4BA3A6", "C44E52",
-            "8A9A5B", "6F6A9E", "2F5D8C", "6F6A9E",
+            "000000", "FFFFFF", "14324F", "E8EEF4", "1B6CA8", "2BA3C4", "F2A541", "5C946E",
+            "8E6C8A", "D9534F", "1B6CA8", "6F5A8C",
         ],
         major: "Georgia",
         minor: "Verdana",
@@ -223,68 +224,88 @@ pub const THEMES: &[ThemeDef] = &[
         id: "lotus",
         name: "BlueOffice Lotus",
         colors: [
-            "000000", "FFFFFF", "5A2A4A", "FBEFF5", "C2568C", "6A8F4E", "E3A857", "7C5AA6",
-            "3F8E9B", "B5493E", "A03C72", "7C5AA6",
+            "000000", "FFFFFF", "4A2040", "F7EEF3", "C2185B", "F48FB1", "7CB342", "FFB300",
+            "5C6BC0", "8D6E63", "AD1457", "6A1B9A",
         ],
         major: "Constantia",
         minor: "Corbel",
     },
     ThemeDef {
-        id: "rice",
-        name: "BlueOffice Rice Field",
-        colors: [
-            "000000", "FFFFFF", "4A4420", "F8F5E1", "7C7A1E", "B5A83A", "D98B2B", "8C6239",
-            "4F8A7B", "B4533C", "4F7A6D", "8C6239",
-        ],
-        major: "Palatino Linotype",
-        minor: "Segoe UI",
-    },
-    ThemeDef {
         id: "ember",
         name: "BlueOffice Ember",
         colors: [
-            "000000", "FFFFFF", "3B2320", "F9EDE8", "B8402A", "E58A3C", "7A4B3A", "D9B44A",
-            "5E7C8B", "8C3F63", "9A3422", "8C3F63",
+            "000000", "FFFFFF", "3E2723", "FBEFE6", "D84315", "FF8F00", "6D4C41", "C62828",
+            "8D6E63", "FFCA28", "BF360C", "795548",
         ],
         major: "Trebuchet MS",
         minor: "Trebuchet MS",
     },
     ThemeDef {
-        id: "lagoon",
-        name: "BlueOffice Lagoon",
+        id: "tide",
+        name: "BlueOffice Tide",
         colors: [
-            "000000", "FFFFFF", "0F3D3E", "E3F4F3", "117A7A", "3CB0A0", "F1B24A", "E2725B",
-            "4F6FB0", "8FA63A", "117A7A", "4F6FB0",
+            "000000", "FFFFFF", "0B3C49", "E6F3F5", "0E7C86", "32A7B5", "7BC8A4", "F4B942",
+            "3D5A80", "E76F51", "0E7C86", "6B5B95",
         ],
         major: "Segoe UI",
         minor: "Segoe UI",
     },
     ThemeDef {
-        id: "plum",
-        name: "BlueOffice Plum",
+        id: "lantern",
+        name: "BlueOffice Lantern",
         colors: [
-            "000000", "FFFFFF", "35203F", "F3ECF6", "6B3F83", "B0568F", "D98C5F", "5B7DB1",
-            "7F9A52", "C9A63C", "6B3F83", "B0568F",
+            "000000", "FFFFFF", "4A1C1C", "FDF3E3", "B3261E", "E08E1B", "F2C14E", "7A8450",
+            "9C4A2F", "5B3A5E", "B3261E", "7B4B94",
         ],
-        major: "Candara",
-        minor: "Candara",
+        major: "Palatino Linotype",
+        minor: "Segoe UI",
     },
     ThemeDef {
         id: "granite",
         name: "BlueOffice Granite",
         colors: [
-            "000000", "FFFFFF", "2B2B2B", "F0F0EE", "5C6166", "8E9499", "B08D57", "4F7A8A",
-            "7D8F69", "9C5B54", "4F7A8A", "9C5B54",
+            "000000", "FFFFFF", "2B2F36", "EDEFF2", "3F5E8C", "8A9BB0", "B0894F", "5E7F73",
+            "7B5E7B", "A34A4A", "2F5FA8", "6E5494",
         ],
-        major: "Franklin Gothic Medium",
-        minor: "Arial",
+        major: "Bahnschrift",
+        minor: "Segoe UI",
+    },
+    ThemeDef {
+        id: "meadow",
+        name: "BlueOffice Meadow",
+        colors: [
+            "000000", "FFFFFF", "234E2C", "F3F7E9", "5B8C2A", "A3B84C", "2F8F83", "E3B23C",
+            "C8693D", "6A7FB2", "2B7A4B", "6D5A8D",
+        ],
+        major: "Cambria",
+        minor: "Cambria",
+    },
+    ThemeDef {
+        id: "saffron",
+        name: "BlueOffice Saffron",
+        colors: [
+            "000000", "FFFFFF", "4B3207", "FFF6DD", "D68A00", "F2B632", "A6611A", "6B8E4E",
+            "3E7CB1", "B5483A", "A65E00", "7A5C99",
+        ],
+        major: "Candara",
+        minor: "Constantia",
+    },
+    ThemeDef {
+        id: "orchid",
+        name: "BlueOffice Orchid",
+        colors: [
+            "000000", "FFFFFF", "3A2352", "F4EEF9", "7B3FA0", "B07CC6", "D65A9A", "4C8BB5",
+            "5FA37A", "E0A03B", "6A2C91", "A0457A",
+        ],
+        major: "Candara",
+        minor: "Candara",
     },
     ThemeDef {
         id: "coral",
         name: "BlueOffice Coral",
         colors: [
-            "000000", "FFFFFF", "3E3A4F", "FFF1ED", "C94F3B", "F7A072", "3E9C9C", "8D6CAB",
-            "F2C14E", "5C83B5", "C94F3B", "8D6CAB",
+            "000000", "FFFFFF", "5A2331", "FFF0EC", "E4572E", "F28F79", "2E8C9A", "F3C65F",
+            "7D5BA6", "5F9E6E", "C43D18", "7D4E8C",
         ],
         major: "Verdana",
         minor: "Verdana",
@@ -293,91 +314,71 @@ pub const THEMES: &[ThemeDef] = &[
         id: "indigo",
         name: "BlueOffice Indigo",
         colors: [
-            "000000", "FFFFFF", "1F2453", "ECEDF8", "3A459E", "6F7BD0", "2C9AB7", "D2527F",
-            "E59F3B", "6A9A56", "3A459E", "D2527F",
+            "000000", "FFFFFF", "1F2457", "ECEEFA", "3843A8", "6F7BDB", "2A9DB5", "E39A3B",
+            "B1497B", "5A9C5E", "3843A8", "7A3E9D",
         ],
         major: "Tahoma",
         minor: "Tahoma",
     },
     ThemeDef {
-        id: "terra",
+        id: "terracotta",
         name: "BlueOffice Terracotta",
         colors: [
-            "000000", "FFFFFF", "4C2E1F", "F7EDE4", "B65F3A", "D9A066", "6F7F4A", "8B4A4A",
-            "4E7F86", "A98A3A", "A04F2D", "8B4A4A",
+            "000000", "FFFFFF", "47281C", "F8EEE7", "B1532D", "D98E62", "7F8F55", "3F7F86",
+            "C9A13B", "7B4A57", "9A431F", "6C557F",
         ],
         major: "Georgia",
         minor: "Georgia",
     },
     ThemeDef {
-        id: "mint",
-        name: "BlueOffice Mint",
+        id: "frost",
+        name: "BlueOffice Frost",
         colors: [
-            "000000", "FFFFFF", "1E4037", "EAF7F1", "23805F", "7CC6A4", "4B87B9", "F0A860",
-            "B565A7", "A3B13C", "23805F", "B565A7",
+            "000000", "FFFFFF", "24435C", "EFF6FA", "4A90B8", "8FC1DA", "5FB3A8", "A7B8C4",
+            "7484C4", "D98C5F", "2C78A6", "6C6FB0",
         ],
         major: "Corbel",
         minor: "Corbel",
     },
     ThemeDef {
-        id: "dawn",
-        name: "BlueOffice Dawn",
+        id: "cacao",
+        name: "BlueOffice Cacao",
         colors: [
-            "000000", "FFFFFF", "40304F", "FDF3EA", "B9553F", "F3B562", "9A6FB0", "5AA0B8",
-            "88A85B", "C65B7C", "B9553F", "9A6FB0",
-        ],
-        major: "Constantia",
-        minor: "Calibri",
-    },
-    ThemeDef {
-        id: "steel",
-        name: "BlueOffice Steel",
-        colors: [
-            "000000", "FFFFFF", "22313F", "E8EDF1", "34688A", "6C93AD", "D08A3A", "7F8C5A",
-            "A34A4A", "59598C", "34688A", "59598C",
-        ],
-        major: "Bahnschrift",
-        minor: "Segoe UI",
-    },
-    ThemeDef {
-        id: "forest",
-        name: "BlueOffice Forest",
-        colors: [
-            "000000", "FFFFFF", "1F3324", "EDF2EA", "2F6B3F", "6C9A4A", "B58A3A", "3C7F8C",
-            "9A5A3C", "7A6A9A", "2F6B3F", "7A6A9A",
-        ],
-        major: "Cambria",
-        minor: "Cambria",
-    },
-    ThemeDef {
-        id: "berry",
-        name: "BlueOffice Berry",
-        colors: [
-            "000000", "FFFFFF", "45172B", "FAECF1", "A3254F", "D65A7A", "6C4C93", "E0994A",
-            "4C8F83", "8A8F3E", "A3254F", "6C4C93",
+            "000000", "FFFFFF", "33211A", "F5EFE8", "6F4530", "A47551", "C9A66B", "7C8B5A",
+            "4F7480", "A24A3C", "7F4A2B", "6A4C74",
         ],
         major: "Palatino Linotype",
         minor: "Palatino Linotype",
     },
     ThemeDef {
-        id: "sand",
-        name: "BlueOffice Sand",
+        id: "lagoon",
+        name: "BlueOffice Lagoon",
         colors: [
-            "000000", "FFFFFF", "4B3F2F", "FAF5EA", "8A6A30", "C9AE74", "D9774E", "5F8A8B",
-            "A2646C", "7F9150", "8A6A30", "A2646C",
-        ],
-        major: "Candara",
-        minor: "Constantia",
-    },
-    ThemeDef {
-        id: "night",
-        name: "BlueOffice Night Sky",
-        colors: [
-            "000000", "FFFFFF", "10182B", "E6EAF3", "26437D", "4C7FC4", "8F6BC1", "E3B04B",
-            "3EA69B", "D45D5D", "26437D", "8F6BC1",
+            "000000", "FFFFFF", "073B4C", "E4F7F6", "118A8F", "3CC2B5", "F2C94C", "EF7F5B",
+            "2F6DB5", "8A63B8", "0B7A80", "7552A3",
         ],
         major: "Segoe UI",
         minor: "Calibri",
+    },
+    ThemeDef {
+        id: "dusk",
+        name: "BlueOffice Dusk",
+        colors: [
+            "000000", "FFFFFF", "2C2447", "F1EEF6", "5D4E9C", "9A86C9", "D9779A", "E6A15C",
+            "4B8FA6", "6D9E72", "5546A0", "9B4F86",
+        ],
+        major: "Constantia",
+        minor: "Calibri",
+    },
+    ThemeDef {
+        id: "citrus",
+        name: "BlueOffice Citrus",
+        colors: [
+            "000000", "FFFFFF", "3B4A0F", "F9FBE7", "8AA612", "D3C321", "F29F2E", "E2622B",
+            "3E9C78", "3D7EA6", "647A00", "8B5A8F",
+        ],
+        major: "Trebuchet MS",
+        minor: "Arial",
     },
 ];
 
@@ -623,7 +624,8 @@ fn with_spacing(
 
 /// Look of a heading-like style in a document style set: size (half-points), bold, all
 /// capitals (§17.3.2.5 caps), character spacing (twips, §17.3.2.35).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct HeadLook {
     /// Font size in half-points.
     pub size: u32,
@@ -705,20 +707,39 @@ pub const DOC_STYLE_SETS: &[DocStyleSetDef] = &[
     },
 ];
 
+/// Id and name (§17.7.4.17) of the styles a document style set restyles, in the order of its looks.
+const HEADS: [(&str, &str); 3] = [
+    ("Title", "Title"),
+    ("Heading1", "heading 1"),
+    ("Heading2", "heading 2"),
+];
+
+/// How Title, Heading 1 and Heading 2 look in `sheet` now, inherited formatting included: what
+/// "Save as a New Style Set" keeps.
+#[must_use]
+pub fn head_looks(sheet: &StyleSheet) -> [HeadLook; 3] {
+    HEADS.map(|(id, _)| {
+        let (_, r) = sheet.resolve_paragraph(id);
+        HeadLook {
+            // §17.3.2.38: 10 points when nothing gives a size.
+            size: r.size.map_or(20, |s| s.0),
+            bold: r.bold == Some(true),
+            caps: r.caps == Some(true),
+            spacing: r.spacing.map_or(0, |s| s.0),
+        }
+    })
+}
+
 /// `sheet` with the Title / Heading 1 / Heading 2 looks of document style set `set`
 /// (missing styles are added, based on Normal, followed by Normal; §17.7.4.17).
-fn styled_heads(sheet: &StyleSheet, set: &DocStyleSetDef) -> StyleSheet {
+fn styled_heads(sheet: &StyleSheet, heads: [HeadLook; 3]) -> StyleSheet {
     let mut out = sheet.clone();
     let normal = out
         .styles
         .iter()
         .find(|s| s.kind == StyleKind::Paragraph && s.is_default)
         .map(|s| s.id.clone());
-    for (id, name, l) in [
-        ("Title", "Title", set.title),
-        ("Heading1", "heading 1", set.heading1),
-        ("Heading2", "heading 2", set.heading2),
-    ] {
+    for ((id, name), l) in HEADS.into_iter().zip(heads) {
         let i = if let Some(i) = out.styles.iter().position(|s| s.id == id) {
             i
         } else {
@@ -1020,7 +1041,17 @@ impl Session {
             .iter()
             .find(|s| s.id == id)
             .ok_or(EditError::BadPath)?;
-        let styles = styled_heads(&self.doc.styles, set);
+        self.apply_head_looks([set.title, set.heading1, set.heading2])
+    }
+
+    /// Give Title, Heading 1 and Heading 2 these looks (an own style set; one undo step).
+    pub fn apply_head_looks(&mut self, mut heads: [HeadLook; 3]) -> Result<()> {
+        for l in &mut heads {
+            // Sizes of 1 to 1638 points and character spacing of up to 1584.
+            l.size = l.size.clamp(2, 3276);
+            l.spacing = l.spacing.clamp(-31_680, 31_680);
+        }
+        let styles = styled_heads(&self.doc.styles, heads);
         if styles == self.doc.styles {
             return Ok(());
         }
@@ -1523,6 +1554,12 @@ mod tests {
         assert_eq!(h1.rpr.bold, Some(true));
         assert_eq!(h1.rpr.caps, Some(true));
         assert_eq!(h1.rpr.spacing, Some(Twips(10)));
+        // The looks are read back as they were put in, and put in again they change nothing.
+        let looks = head_looks(&s.doc().styles);
+        assert_eq!(looks[1], look(28, true, true, 10));
+        let same = s.doc().styles.clone();
+        s.apply_head_looks(looks).unwrap();
+        assert_eq!(s.doc().styles, same);
         assert_eq!(
             s.doc().style("Title").unwrap().rpr.size,
             Some(HalfPoints(52))

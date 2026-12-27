@@ -44,7 +44,11 @@ export const ART_STYLES = [
 ];
 
 /** Watermark text presets (labels in `design.presets`). */
-export const WATERMARK_PRESETS = ['draft', 'confidential', 'copy', 'sample', 'urgent'] as const;
+export const WATERMARK_PRESETS = {
+  confidential: ['confidential', 'internal'],
+  drafts: ['draft', 'sample'],
+  notices: ['copy', 'urgent'],
+} as const;
 
 /** Spacing of the style sets (mirrors `bo_edit::design::STYLE_SETS`): pt after, line. */
 export const STYLE_SET_SPACING: Record<string, [number, number]> = {
@@ -359,21 +363,38 @@ export function WatermarkPanel({
   const { t } = useTranslation();
   return (
     <div className={styles.menu} role="menu">
-      {WATERMARK_PRESETS.map((p) => (
-        <button
-          key={p}
-          type="button"
-          role="menuitem"
-          data-preset={p}
-          className={own.preset}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => {
-            close();
-            void run({ cmd: 'setWatermark', watermark: { text: t(`design.presets.${p}`) } });
-          }}
-        >
-          <span className={own.presetSample}>{t(`design.presets.${p}`)}</span>
-        </button>
+      {Object.entries(WATERMARK_PRESETS).map(([group, presets]) => (
+        <div key={group} role="group" aria-label={t(`design.presetGroups.${group}`)}>
+          <div className={own.galleryHeading}>{t(`design.presetGroups.${group}`)}</div>
+          <div className={own.watermarks}>
+            {presets.flatMap((p) =>
+              [true, false].map((diagonal) => {
+                const text = t(`design.presets.${p}`);
+                const name = t(`design.watermark.${diagonal ? 'diagonal' : 'horizontal'}`);
+                return (
+                  <button
+                    key={`${p}${diagonal}`}
+                    type="button"
+                    role="menuitem"
+                    data-preset={diagonal ? p : `${p}-horizontal`}
+                    className={own.watermarkTile}
+                    title={`${text} (${name})`}
+                    aria-label={`${text} (${name})`}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      close();
+                      void run({ cmd: 'setWatermark', watermark: { text, diagonal } });
+                    }}
+                  >
+                    <span aria-hidden="true" className={diagonal ? own.presetSample : undefined}>
+                      {text}
+                    </span>
+                  </button>
+                );
+              }),
+            )}
+          </div>
+        </div>
       ))}
       {saved}
       <button
@@ -473,48 +494,52 @@ export const DOCUMENT_STYLE_SETS: {
   { id: 'bold', title: [72, true, false], heading1: [36, true, false] },
 ];
 
-/** Miniature pages of the document style sets, one button each. */
-function StyleSetTiles({
-  run,
-  close,
-  disabled,
+type LookOf = [size: number, bold: boolean, caps: boolean];
+
+/** A miniature page in the looks of a style set. */
+function StyleSetTile({
+  id,
+  name,
+  title,
+  heading1,
   scale,
   role,
+  disabled,
+  onPick,
 }: {
-  run: Run;
-  close?: () => void;
-  disabled?: boolean;
+  id: string;
+  name: string;
+  title: LookOf;
+  heading1: LookOf;
   scale: number;
   /** `menuitem` in the drop-down; plain buttons on the ribbon. */
   role?: 'menuitem';
+  disabled?: boolean;
+  onPick: () => void;
 }) {
   const { t } = useTranslation();
-  const look = ([size, bold, caps]: [number, boolean, boolean]) => ({
+  const look = ([size, bold, caps]: LookOf) => ({
     fontSize: `${Math.max(5, (size / 2) * scale)}px`,
     fontWeight: bold ? 700 : 400,
     textTransform: caps ? ('uppercase' as const) : undefined,
   });
-  return DOCUMENT_STYLE_SETS.map((set) => (
+  return (
     <button
-      key={set.id}
       type="button"
       role={role}
-      data-document-style-set={set.id}
+      data-document-style-set={id}
       className={own.styleSetTile}
-      title={t(`design.documentStyleSets.${set.id}`)}
-      aria-label={t(`design.documentStyleSets.${set.id}`)}
+      title={name}
+      aria-label={name}
       disabled={disabled}
       onMouseDown={(e) => e.preventDefault()}
-      onClick={() => {
-        close?.();
-        void run({ cmd: 'applyDocumentStyleSet', id: set.id });
-      }}
+      onClick={onPick}
     >
       <span className={own.miniPage} aria-hidden="true">
-        <span className={own.miniTitle} style={look(set.title)}>
+        <span className={own.miniTitle} style={look(title)}>
           {t('design.sampleTitle')}
         </span>
-        <span className={own.miniHeading} style={look(set.heading1)}>
+        <span className={own.miniHeading} style={look(heading1)}>
           {t('design.sampleHeading')}
         </span>
         {role ? (
@@ -527,9 +552,126 @@ function StyleSetTiles({
           <span className={own.miniText}>{t('design.sampleBody')}</span>
         )}
       </span>
-      {role && <span className={own.styleSetName}>{t(`design.documentStyleSets.${set.id}`)}</span>}
+      {role && <span className={own.styleSetName}>{name}</span>}
     </button>
+  );
+}
+
+/** Miniature pages of the document style sets, one button each. */
+function StyleSetTiles({
+  run,
+  close,
+  ...tile
+}: {
+  run: Run;
+  close?: () => void;
+  disabled?: boolean;
+  scale: number;
+  role?: 'menuitem';
+}) {
+  const { t } = useTranslation();
+  return DOCUMENT_STYLE_SETS.map((set) => (
+    <StyleSetTile
+      key={set.id}
+      {...set}
+      {...tile}
+      name={t(`design.documentStyleSets.${set.id}`)}
+      onPick={() => {
+        close?.();
+        void run({ cmd: 'applyDocumentStyleSet', id: set.id });
+      }}
+    />
   ));
+}
+
+/** The arrow of the style sets: one's own, the ready-made ones, reset and save. */
+function StyleSetMenu({
+  run,
+  close,
+  label,
+  onSave,
+}: {
+  run: Run;
+  close: () => void;
+  label: string;
+  onSave: () => void;
+}) {
+  const { t } = useTranslation();
+  const [mine, setMine] = useState(() => loadThemeSets().styles);
+  return (
+    <div role="menu" aria-label={label}>
+      {mine.length > 0 && (
+        <>
+          <div className={own.galleryHeading}>{t('design.custom.own')}</div>
+          <div className={own.styleSetGallery} role="presentation">
+            {mine.map((s) => {
+              const [title, heading1] = s.heads.map((h): LookOf => [h.size, h.bold, h.caps]);
+              if (!title || !heading1) return null;
+              return (
+                <span key={s.name} className={own.ownSet} role="presentation">
+                  <StyleSetTile
+                    id={`own:${s.name}`}
+                    name={s.name}
+                    title={title}
+                    heading1={heading1}
+                    scale={0.33}
+                    role="menuitem"
+                    onPick={() => {
+                      close();
+                      void run({ cmd: 'applyHeadLooks', heads: s.heads });
+                    }}
+                  />
+                  <DeleteSet
+                    name={s.name}
+                    onDelete={() => setMine(deleteThemeSet('styles', s.name).styles)}
+                  />
+                </span>
+              );
+            })}
+          </div>
+          <div className={own.galleryHeading}>{t('design.custom.builtIn')}</div>
+        </>
+      )}
+      <div className={own.styleSetGallery} role="presentation">
+        <StyleSetTiles run={run} close={close} scale={0.33} role="menuitem" />
+      </div>
+      <MenuLine
+        id="reset"
+        label={t('design.custom.resetStyleSet')}
+        onPick={() => {
+          close();
+          void run({ cmd: 'applyDocumentStyleSet', id: 'standard' });
+        }}
+      />
+      <MenuLine
+        id="save"
+        label={t('design.custom.saveStyleSet')}
+        onPick={() => {
+          close();
+          onSave();
+        }}
+      />
+    </div>
+  );
+}
+
+/** The small button that deletes an own set. */
+function DeleteSet({ name, onDelete }: { name: string; onDelete: () => void }) {
+  const { t } = useTranslation();
+  const label = t('design.custom.delete', { name });
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      className={own.ownDelete}
+      title={label}
+      aria-label={label}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={onDelete}
+    >
+      <X size={14} />
+    </button>
+  );
 }
 
 /**
@@ -540,9 +682,12 @@ export function DocumentStyleSetGallery({
   run,
   disabled,
   compact,
+  onSave,
 }: {
   run: Run;
   disabled: boolean;
+  /** Save as a New Style Set…. */
+  onSave: () => void;
   /** Only the drop-down (the one-row ribbon). */
   compact?: boolean;
 }) {
@@ -566,11 +711,7 @@ export function DocumentStyleSetGallery({
         )
       }
     >
-      {(close) => (
-        <div className={own.styleSetGallery} role="menu" aria-label={label}>
-          <StyleSetTiles run={run} close={close} scale={0.33} role="menuitem" />
-        </div>
-      )}
+      {(close) => <StyleSetMenu run={run} close={close} label={label} onSave={onSave} />}
     </Popover>
   );
   if (compact) return more;
@@ -822,9 +963,11 @@ export function WatermarkDialog({
               onChange={(e) => patch({ text: e.target.value })}
             />
             <datalist id="bo-watermark-presets">
-              {WATERMARK_PRESETS.map((p) => (
-                <option key={p} value={t(`design.presets.${p}`)} />
-              ))}
+              {Object.values(WATERMARK_PRESETS)
+                .flat()
+                .map((p) => (
+                  <option key={p} value={t(`design.presets.${p}`)} />
+                ))}
             </datalist>
           </label>
           <label className={styles.field}>
@@ -1089,17 +1232,7 @@ function ThemePartList({
                 {'colors' in s
                   ? colors(`own:${s.name}`, s.name, s.colors, s.name)
                   : fonts(`own:${s.name}`, s.name, s.major, s.minor, s.name)}
-                <button
-                  type="button"
-                  role="menuitem"
-                  className={own.ownDelete}
-                  title={t('design.custom.delete', { name: s.name })}
-                  aria-label={t('design.custom.delete', { name: s.name })}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => setMine(deleteThemeSet(part, s.name))}
-                >
-                  <X size={14} />
-                </button>
+                <DeleteSet name={s.name} onDelete={() => setMine(deleteThemeSet(part, s.name))} />
               </span>
             ))}
           </div>

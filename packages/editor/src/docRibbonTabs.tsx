@@ -299,9 +299,20 @@ export function designTab(c: DocRibbonContext): RibbonTab {
             label: t('commands.design.documentStyleSets'),
             size: 'large',
             onSelect: none,
-            render: <DocumentStyleSetGallery run={runStyleSet} disabled={noDoc} />,
+            render: (
+              <DocumentStyleSetGallery
+                run={runStyleSet}
+                disabled={noDoc}
+                onSave={() => exec('design.saveStyleSet')}
+              />
+            ),
             simplifiedRender: (
-              <DocumentStyleSetGallery run={runStyleSet} disabled={noDoc} compact />
+              <DocumentStyleSetGallery
+                run={runStyleSet}
+                disabled={noDoc}
+                compact
+                onSave={() => exec('design.saveStyleSet')}
+              />
             ),
           },
           part('colors', 'slide.themeColors'),

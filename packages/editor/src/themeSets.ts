@@ -1,4 +1,6 @@
-/** Own theme colours and theme fonts (Design › Colors / Fonts › Custom), kept on this device. */
+import type { HeadLook } from '@blueoffice/platform';
+
+/** Own theme colours, theme fonts and style sets of the Design tab, kept on this device. */
 export interface ColorSet {
   name: string;
   /** dk1 lt1 dk2 lt2 accent1–6 hlink folHlink, `RRGGBB` (§20.1.6.2 clrScheme). */
@@ -9,14 +11,26 @@ export interface FontSet {
   major: string;
   minor: string;
 }
+/** Looks of Title, Heading 1 and Heading 2. */
+export interface StyleSet {
+  name: string;
+  heads: HeadLook[];
+}
 export interface ThemeSets {
   colors: ColorSet[];
   fonts: FontSet[];
+  styles: StyleSet[];
 }
 
 const KEY = 'bluedoc.design.sets';
 const HEX = /^[0-9A-F]{6}$/i;
 const text = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length < 64;
+
+const look = (h: HeadLook) =>
+  Number.isInteger(h?.size) &&
+  Number.isInteger(h.spacing) &&
+  typeof h.bold === 'boolean' &&
+  typeof h.caps === 'boolean';
 
 export function loadThemeSets(): ThemeSets {
   try {
@@ -28,9 +42,12 @@ export function loadThemeSets(): ThemeSets {
       fonts: (Array.isArray(v?.fonts) ? v.fonts : []).filter(
         (s) => text(s.name) && text(s.major) && text(s.minor),
       ),
+      styles: (Array.isArray(v?.styles) ? v.styles : []).filter(
+        (s) => text(s.name) && s.heads?.length === 3 && s.heads.every(look),
+      ),
     };
   } catch {
-    return { colors: [], fonts: [] };
+    return { colors: [], fonts: [], styles: [] };
   }
 }
 
@@ -59,13 +76,15 @@ export function saveFontSet(s: FontSet): ThemeSets {
   return save({ ...all, fonts: put(all.fonts, s) });
 }
 
-export function deleteThemeSet(part: 'colors' | 'fonts', name: string): ThemeSets {
+export function saveStyleSet(s: StyleSet): ThemeSets {
   const all = loadThemeSets();
-  return save(
-    part === 'colors'
-      ? { ...all, colors: all.colors.filter((s) => s.name !== name) }
-      : { ...all, fonts: all.fonts.filter((s) => s.name !== name) },
-  );
+  return save({ ...all, styles: put(all.styles, s) });
+}
+
+export function deleteThemeSet(part: keyof ThemeSets, name: string): ThemeSets {
+  const all = loadThemeSets();
+  const without = <T extends { name: string }>(list: T[]) => list.filter((s) => s.name !== name);
+  return save({ ...all, [part]: without<{ name: string }>(all[part]) });
 }
 
 /** The first of "Custom 1", "Custom 2"… that is free. */

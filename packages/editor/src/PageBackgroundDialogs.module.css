@@ -131,16 +131,35 @@
   font-size: 11px;
 }
 
-.preset {
-  padding: 6px 10px;
+.watermarks {
+  display: grid;
+  grid-template-columns: repeat(4, 84px);
+  gap: 6px;
+  padding: 0 8px 6px;
+}
+
+/* A small white page with the text across it. */
+.watermarkTile {
+  display: grid;
+  place-items: center;
+  height: 108px;
+  padding: 2px;
+  overflow: hidden;
+  border: 1px solid var(--bo-border);
+  background: #fff;
+  color: #6b6b6b;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.watermarkTile:hover,
+.watermarkTile:focus-visible {
+  outline: 2px solid var(--bo-doc-accent, var(--bo-border));
 }
 
 .presetSample {
   display: inline-block;
-  color: #9a9a9a;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  transform: rotate(-12deg);
+  transform: rotate(-45deg);
 }
 
 .columns {

@@ -6740,21 +6740,21 @@
       "slate": "Đá phiến",
       "harbor": "Bến cảng",
       "lotus": "Hoa sen",
-      "rice": "Đồng lúa",
       "ember": "Than hồng",
-      "lagoon": "Đầm phá",
-      "plum": "Mận chín",
+      "tide": "Thuỷ triều",
+      "lantern": "Đèn lồng",
       "granite": "Đá hoa cương",
+      "meadow": "Đồng cỏ",
+      "saffron": "Nghệ tây",
+      "orchid": "Phong lan",
       "coral": "San hô",
       "indigo": "Chàm",
-      "terra": "Đất nung",
-      "mint": "Bạc hà",
-      "dawn": "Bình minh",
-      "steel": "Thép",
-      "forest": "Rừng xanh",
-      "berry": "Dâu rừng",
-      "sand": "Cát vàng",
-      "night": "Trời đêm"
+      "terracotta": "Đất nung",
+      "frost": "Sương giá",
+      "cacao": "Ca cao",
+      "lagoon": "Đầm phá",
+      "dusk": "Hoàng hôn",
+      "citrus": "Cam chanh"
     },
     "themeFonts": "Tiêu đề: {{major}} · Nội dung: {{minor}}",
     "styleSets": {
@@ -6784,7 +6784,8 @@
       "confidential": "MẬT",
       "copy": "BẢN SAO",
       "sample": "MẪU",
-      "urgent": "KHẨN"
+      "urgent": "KHẨN",
+      "internal": "NỘI BỘ"
     },
     "watermark": {
       "title": "Hình mờ",
@@ -6906,7 +6907,16 @@
         "accent6": "Màu nhấn 6",
         "hlink": "Liên kết",
         "folHlink": "Liên kết đã mở"
-      }
+      },
+      "resetStyleSet": "Đặt lại về bộ kiểu Chuẩn",
+      "saveStyleSet": "Lưu thành bộ kiểu mới…",
+      "styleSetTitle": "Bộ kiểu mới",
+      "styleSetHint": "Giữ cỡ chữ, chữ đậm, chữ hoa và giãn chữ của Tiêu đề, Đề mục 1 và Đề mục 2."
+    },
+    "presetGroups": {
+      "confidential": "Bảo mật",
+      "drafts": "Bản nháp",
+      "notices": "Thông báo"
     }
   },
   "inspect": {
@@ -20354,7 +20364,16 @@
     "gradientSea": "Chuyển sắc biển",
     "shadowGray": "Xám có bóng",
     "glowGold": "Phát sáng vàng",
-    "reflectionTeal": "Xanh mòng két có phản chiếu"
+    "reflectionTeal": "Xanh mòng két có phản chiếu",
+    "fillPlum": "Tím mận có bóng",
+    "outlineEmber": "Viền than hồng",
+    "gradientDawn": "Chuyển sắc bình minh",
+    "gradientForest": "Chuyển sắc rừng",
+    "glowMint": "Phát sáng bạc hà",
+    "outlineInk": "Viền mực có bóng",
+    "reflectionSteel": "Thép có phản chiếu",
+    "fillGold": "Tô vàng",
+    "gradientNight": "Chuyển sắc đêm"
   },
   "textBoxes": {
     "placeholder": "Nhập văn bản tại đây",

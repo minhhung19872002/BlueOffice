@@ -385,7 +385,12 @@ import {
   SAVE_COMMANDS,
   SaveBlockDialog,
 } from './BuildingBlocks';
-import { CustomColorsDialog, CustomFontsDialog, CustomSpacingDialog } from './CustomDesignDialogs';
+import {
+  CustomColorsDialog,
+  CustomFontsDialog,
+  CustomSpacingDialog,
+  SaveStyleSetDialog,
+} from './CustomDesignDialogs';
 import { ShiftCellsDialog } from './ShiftCellsDialog';
 import { fromBase64, toBase64 } from './clipboard/docPaste';
 import {
@@ -3419,6 +3424,7 @@ function EditorInner({
       ['design.customColors', 'customColors'],
       ['design.customFonts', 'customFonts'],
       ['design.customSpacing', 'customSpacing'],
+      ['design.saveStyleSet', 'saveStyleSet'],
     ] as const) {
       r.register({ id, isEnabled: hasDoc, run: () => store.setState({ dialog }) });
     }
@@ -9040,6 +9046,9 @@ function EditorInner({
                 fonts={state.fonts.map((f) => f.name)}
                 onClose={closeDialog}
               />
+            )}
+            {state.dialog === 'saveStyleSet' && (
+              <SaveStyleSetDialog run={runCommand} onClose={closeDialog} />
             )}
             {state.dialog === 'customSpacing' && (
               <CustomSpacingDialog run={runCommand} onClose={closeDialog} />

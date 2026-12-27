@@ -6740,21 +6740,21 @@
       "slate": "Slate",
       "harbor": "Harbor",
       "lotus": "Lotus",
-      "rice": "Rice Field",
       "ember": "Ember",
-      "lagoon": "Lagoon",
-      "plum": "Plum",
+      "tide": "Tide",
+      "lantern": "Lantern",
       "granite": "Granite",
+      "meadow": "Meadow",
+      "saffron": "Saffron",
+      "orchid": "Orchid",
       "coral": "Coral",
       "indigo": "Indigo",
-      "terra": "Terracotta",
-      "mint": "Mint",
-      "dawn": "Dawn",
-      "steel": "Steel",
-      "forest": "Forest",
-      "berry": "Berry",
-      "sand": "Sand",
-      "night": "Night Sky"
+      "terracotta": "Terracotta",
+      "frost": "Frost",
+      "cacao": "Cacao",
+      "lagoon": "Lagoon",
+      "dusk": "Dusk",
+      "citrus": "Citrus"
     },
     "themeFonts": "Headings: {{major}} · Body: {{minor}}",
     "styleSets": {
@@ -6784,7 +6784,8 @@
       "confidential": "CONFIDENTIAL",
       "copy": "COPY",
       "sample": "SAMPLE",
-      "urgent": "URGENT"
+      "urgent": "URGENT",
+      "internal": "INTERNAL"
     },
     "watermark": {
       "title": "Watermark",
@@ -6906,7 +6907,16 @@
         "accent6": "Accent 6",
         "hlink": "Hyperlink",
         "folHlink": "Followed Hyperlink"
-      }
+      },
+      "resetStyleSet": "Reset to the Standard Style Set",
+      "saveStyleSet": "Save as a New Style Set…",
+      "styleSetTitle": "New Style Set",
+      "styleSetHint": "Keeps the size, bold, capitals and spacing of Title, Heading 1 and Heading 2."
+    },
+    "presetGroups": {
+      "confidential": "Confidential",
+      "drafts": "Drafts",
+      "notices": "Notices"
     }
   },
   "inspect": {
@@ -20354,7 +20364,16 @@
     "gradientSea": "Sea gradient",
     "shadowGray": "Gray with shadow",
     "glowGold": "Gold glow",
-    "reflectionTeal": "Teal with reflection"
+    "reflectionTeal": "Teal with reflection",
+    "fillPlum": "Plum with shadow",
+    "outlineEmber": "Ember outline",
+    "gradientDawn": "Dawn gradient",
+    "gradientForest": "Forest gradient",
+    "glowMint": "Mint glow",
+    "outlineInk": "Ink outline with shadow",
+    "reflectionSteel": "Steel with reflection",
+    "fillGold": "Gold fill",
+    "gradientNight": "Night gradient"
   },
   "textBoxes": {
     "placeholder": "Type your text here",

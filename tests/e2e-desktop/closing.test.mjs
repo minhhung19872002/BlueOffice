@@ -146,7 +146,12 @@ async function startDriver() {
   if (process.env.MSEDGEDRIVER) args.push('--native-driver', process.env.MSEDGEDRIVER);
   const child = spawn('tauri-driver', args, {
     stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, BLUEOFFICE_E2E_CACHE_DIR: join(dir, 'cache') },
+    env: {
+      ...process.env,
+      BLUEOFFICE_E2E_CACHE_DIR: join(dir, 'cache'),
+      // The list of the installed fonts is kept in the user's folder.
+      BLUEOFFICE_SYSTEM_FONTS: '0',
+    },
   });
   driver = child;
   let log = '';
@@ -415,5 +420,46 @@ describe('closing a desktop window', { skip }, () => {
     await click('[data-testid="unsaved-save"]').catch(() => {});
     await waitFor(() => !alive(pid), 'the window to close', 20_000);
     assert.ok(part(file, 'word/document.xml').includes('Chưa lưu'));
+  });
+
+  it('File › Close ends the window beside others, and leaves the last one on the Start screen', async () => {
+    const { pid, file } = await open(DOC);
+    const before = readFileSync(file);
+    const first = await wd('GET', s('/window'));
+    const query = `app=doc&path=${encodeURIComponent(file)}`;
+    await exec(
+      `window.__TAURI_INTERNALS__.invoke("open_window", { query: ${JSON.stringify(query)} })`,
+    );
+    const handles = () => wd('GET', s('/window/handles'));
+    const other = await waitFor(
+      async () => (await handles()).find((w) => w !== first),
+      'the second window',
+    );
+    const close = async () => {
+      await waitFor(
+        async () => (await wd('GET', s('/title'))).includes(basename(file)),
+        'the title',
+      );
+      await typeInDocument('Chưa lưu ');
+      await click('[data-testid="file-tab"]');
+      await click('[data-testid="backstage"] [data-command="file.close"]');
+      await waitFor(asks, 'the question');
+    };
+    await wd('POST', s('/window'), { handle: other });
+    await close();
+    await click('[data-testid="unsaved-discard"]');
+    await waitFor(async () => (await handles()).length === 1, 'the second window to go');
+    await wd('POST', s('/window'), { handle: first });
+    await close();
+    await click('[data-testid="unsaved-discard"]');
+    await waitFor(
+      () => exec('return !!document.querySelector(\'[data-testid="start-screen"]\');'),
+      'the Start screen',
+    );
+    assert.ok(alive(pid));
+    assert.ok(readFileSync(file).equals(before));
+    // Nothing is left to ask about.
+    closeFromOutside(pid);
+    await waitFor(() => !alive(pid), 'the window to close', 20_000);
   });
 });

@@ -88,7 +88,7 @@ jobs:
             tests/e2e/playwright-report
             tests/e2e/test-results
           retention-days: 3
-      # "apps" lines name release programs: doc, sheet, slide, wd (doc with WebDriver) -> built-<n>
+      # "apps" lines name release programs: doc, sheet, slide, wd and wdslide (doc and slide with WebDriver) -> built-<n>
       - name: desktop
         if: matrix.job.os == 'apps'
         shell: bash
@@ -108,6 +108,8 @@ jobs:
               doc) conf=() ;;
               sheet|slide) ;;
               wd) name=bluedoc-wd; conf=(--features updater,webdriver --config src-tauri/tauri.webdriver.conf.json) ;;
+              wdslide) name=blueslide-wd
+                conf=(--features updater,webdriver --config src-tauri/tauri.blueslide.conf.json --config '{"app":{"windows":[{"label":"main","title":"BlueSlide","url":"index.html?app=slide","width":1280,"height":860,"minWidth":720,"minHeight":480,"decorations":false,"transparent":true,"create":false}]}}') ;;
               *) echo "unknown app $app"; exit 2 ;;
             esac
             pnpm --filter @blueoffice/desktop tauri build --no-bundle "${conf[@]}"

@@ -1,5 +1,1 @@
-windows: test -p bo-winchrome -p bo-desktop --no-fail-fast
-windows: clippy -p bo-engine -p bo-winchrome -p bo-desktop --all-targets --keep-going -- -D warnings
-web: e2e unsaved.spec.ts save-while-typing.spec.ts recovery-sheet-slide.spec.ts doc-recovery.spec.ts sheet-formula-bar.spec.ts file-backstage.spec.ts sheet-shapes.spec.ts bluescript-recorder.spec.ts office-behaviour-sheet-data.spec.ts doc-word-feel.spec.ts perf-renders.spec.ts a11y.spec.ts
-web: lint
-web: typecheck
+web: e2e bluescript-recorder.spec.ts sheet-formula-bar.spec.ts

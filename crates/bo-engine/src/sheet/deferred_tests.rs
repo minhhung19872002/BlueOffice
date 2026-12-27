@@ -157,12 +157,24 @@ fn the_first_change_gives_what_it_gives_with_an_engine() {
         ),
         (
             "name",
-            json!({"cmd": "defineName", "name": "Rate", "refersTo": "Data!$A$4"}),
+            json!({"cmd": "defineName", "name": "Rate", "old": {"name": "Rate"}, "refersTo": "Data!$A$4"}),
         ),
         (
             "audit",
             json!({"cmd": "traceArrows", "sheet": 0, "row": 0, "col": 0,
             "dependents": true, "levels": 2}),
+        ),
+        (
+            "evaluate",
+            json!({"cmd": "evaluateFormula", "sheet": 0, "row": 1, "col": 4}),
+        ),
+        ("errors", json!({"cmd": "errorCheck", "sheet": 0})),
+        ("calculate", json!({"cmd": "calculate"})),
+        ("calculate all", json!({"cmd": "calculate", "full": true})),
+        (
+            "goal seek",
+            json!({"cmd": "goalSeek", "sheet": 0, "target": "E1", "goal": 900.0,
+            "changing": "A3", "apply": true}),
         ),
     ];
     let then = json!({"cmd": "type", "cells": [[1, 0, "3"], [2, 0, "4"]]});
@@ -224,7 +236,7 @@ fn what_only_reads_gives_the_same_without_an_engine() {
     }
     for format in ["xlsx", "csv", "ods"] {
         assert!(
-            a.save(format, 0).unwrap() == b.save(format, 0).unwrap(),
+            same(&a.save(format, 0).unwrap(), &b.save(format, 0).unwrap()),
             "{format}"
         );
     }
@@ -360,8 +372,7 @@ fn circular_references_are_told_as_before() {
             assert_eq!(run(&mut a, &step).ok(), run(&mut b, &step).ok(), "{calc}");
             let (x, y) = (run(&mut a, &state).unwrap(), run(&mut b, &state).unwrap());
             assert_eq!(x, y, "{calc} {step}");
-            let told = !x.contains("\"circular\":[]");
-            assert_eq!(told, calc.is_empty(), "{x}");
+            assert!(!x.contains("\"circular\":[]"), "{x}");
             let d = differences(a.workbook().unwrap(), b.workbook().unwrap());
             assert!(d.is_empty(), "{calc} {step}: {d:#?}");
         }
@@ -462,6 +473,11 @@ fn doubtful_results_are_not_vouched_for() {
     assert!(deferred(&open_in_an_app(&saved)));
 }
 
+/// Compares files without printing them.
+fn same(a: &[u8], b: &[u8]) -> bool {
+    a == b
+}
+
 /// Everything a hurried person does while the engine is being built on its thread.
 #[test]
 fn nothing_goes_wrong_while_the_engine_is_built() {
@@ -485,13 +501,19 @@ fn nothing_goes_wrong_while_the_engine_is_built() {
 
     // Save at once, then type, save, undo, save.
     let mut a = start();
-    assert!(a.save("xlsx", 0).unwrap() == untouched);
+    assert!(same(&a.save("xlsx", 0).unwrap(), &untouched));
     run(&mut a, &type_five).unwrap();
     run(&mut b, &type_five).unwrap();
     assert_eq!(number(&a, 40_099, 5), CellValue::Number(40_104.0));
-    assert!(a.save("xlsx", 0).unwrap() == b.save("xlsx", 0).unwrap());
+    assert!(same(
+        &a.save("xlsx", 0).unwrap(),
+        &b.save("xlsx", 0).unwrap()
+    ));
     assert!(a.undo().unwrap() && b.undo().unwrap());
-    assert!(a.save("xlsx", 0).unwrap() == b.save("xlsx", 0).unwrap());
+    assert!(same(
+        &a.save("xlsx", 0).unwrap(),
+        &b.save("xlsx", 0).unwrap()
+    ));
     let d = differences(a.workbook().unwrap(), seed.workbook().unwrap());
     assert!(d.is_empty(), "undone: {d:#?}");
     assert!(a.redo().unwrap() && b.redo().unwrap());

@@ -406,6 +406,56 @@ pub fn cmd_delete(tx: &mut Tx<'_>, slide: usize, id: &str) -> R<()> {
     store(tx, slide, &list)
 }
 
+/// Where a thread is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ThreadAt {
+    /// 0-based slide.
+    pub slide: usize,
+    /// Thread id.
+    pub id: String,
+}
+
+/// Every thread, slide by slide.
+pub fn list(pres: &Presentation) -> Vec<ThreadAt> {
+    (0..pres.slides.len())
+        .flat_map(|slide| {
+            comments_out(pres, slide)
+                .into_iter()
+                .map(move |t| ThreadAt { slide, id: t.id })
+        })
+        .collect()
+}
+
+/// Delete all threads of `slide`, of every slide without one.
+pub fn cmd_delete_all(tx: &mut Tx<'_>, slide: Option<usize>) -> R<()> {
+    let slides = slide.map_or(0..tx.pres.slides.len(), |s| s..s + 1);
+    let mut any = false;
+    for i in slides {
+        if !threads(tx.pres, i).is_empty() {
+            store(tx, i, &[])?;
+            any = true;
+        }
+        // Comments of older files are a part of their own.
+        let old: Vec<String> = tx.pres.slides.get(i).map_or_else(Vec::new, |s| {
+            s.info
+                .rels
+                .iter()
+                .filter(|r| r.rel_type == REL_LEGACY_COMMENTS)
+                .map(|r| r.id.clone())
+                .collect()
+        });
+        for rid in old {
+            super::master::drop_rel_if_unused(tx, i, &rid)?;
+            any = true;
+        }
+    }
+    if any {
+        Ok(())
+    } else {
+        refuse("noComment")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -11,29 +11,14 @@ transform [1.000 0.000 0.000 1.000 36.0 18.0]
   text 28.0pt 248.1,30.3 #000000ff "(treemap)"
 pop transform
 transform [1.000 0.000 0.000 1.000 72.0 108.0]
-  text 14.0pt 200.4,19.3 #3c4043ff "Doanh "
-  text 14.0pt 241.0,19.3 #3c4043ff "số "
-  text 14.0pt 257.0,19.3 #3c4043ff "theo "
-  text 14.0pt 286.6,19.3 #3c4043ff "quận "
-  text 14.0pt 318.5,19.3 #3c4043ff "(treemap)"
-  rect 6.0,25.1 215.9x140.9 #2e75b6ff
-  path n=5 [6.0 25.1 221.9 166.0] stroke=#ffffffff w1.00
-  text 9.0pt 8.0,35.9 #ffffffff "Ba "
-  text 9.0pt 19.2,35.9 #ffffffff "Đình"
-  rect 6.0,166.0 215.9x116.0 #2e75b6ff
-  path n=5 [6.0 166.0 221.9 282.0] stroke=#ffffffff w1.00
-  text 9.0pt 8.0,176.8 #ffffffff "Cầu "
-  text 9.0pt 23.9,176.8 #ffffffff "Giấy"
-  rect 221.9,25.1 76.6x256.9 #ed7d31ff
-  path n=5 [221.9 25.1 298.4 282.0] stroke=#ffffffff w1.00
-  text 9.0pt 223.9,35.9 #ffffffff "Hải "
-  text 9.0pt 237.9,35.9 #ffffffff "Châu"
-  rect 298.4,25.1 142.7x256.9 #a5a5a5ff
-  path n=5 [298.4 25.1 441.2 282.0] stroke=#ffffffff w1.00
-  text 9.0pt 300.4,35.9 #ffffffff "Quận "
-  text 9.0pt 322.3,35.9 #ffffffff "1"
-  rect 441.2,25.1 128.8x256.9 #a5a5a5ff
-  path n=5 [441.2 25.1 570.0 282.0] stroke=#ffffffff w1.00
-  text 9.0pt 443.2,35.9 #ffffffff "Thủ "
-  text 9.0pt 459.1,35.9 #ffffffff "Đức"
+  text 14.0pt 200.4,18.8 #3c4043ff "Doanh "
+  text 14.0pt 241.0,18.8 #3c4043ff "số "
+  text 14.0pt 257.0,18.8 #3c4043ff "theo "
+  text 14.0pt 286.6,18.8 #3c4043ff "quận "
+  text 14.0pt 318.5,18.8 #3c4043ff "(treemap)"
+  path n=5 [6.0 27.4 148.7 282.0] fill=#a5a5a5ff stroke=#ffffffff w1.50
+  path n=5 [148.7 27.4 277.6 282.0] fill=#a5a5a5ff stroke=#ffffffff w1.50
+  path n=5 [277.6 27.4 493.4 167.0] fill=#2e75b6ff stroke=#ffffffff w1.50
+  path n=5 [277.6 167.0 493.4 282.0] fill=#2e75b6ff stroke=#ffffffff w1.50
+  path n=5 [493.4 27.4 570.0 282.0] fill=#ed7d31ff stroke=#ffffffff w1.50
 pop transform

@@ -194,9 +194,20 @@ fn engine_save_pptx(state: EngineState) -> Result<Response, String> {
     e.save_pptx().map(Response::new).map_err(|e| e.to_string())
 }
 
+/// The current state goes into a file now; the number is for `engine_mark_saved`.
 #[tauri::command]
-fn engine_mark_saved(state: EngineState) -> Result<(), String> {
-    state.0.lock().map_err(|e| e.to_string())?.mark_saved();
+fn engine_begin_save(state: EngineState) -> Result<u32, String> {
+    Ok(state.0.lock().map_err(|e| e.to_string())?.begin_save())
+}
+
+/// With `save`: the state of that `engine_begin_save` is stored, later edits stay unsaved.
+#[tauri::command]
+fn engine_mark_saved(state: EngineState, save: Option<u32>) -> Result<(), String> {
+    let mut e = state.0.lock().map_err(|e| e.to_string())?;
+    match save {
+        Some(id) => e.finish_save(id),
+        None => e.mark_saved(),
+    }
     Ok(())
 }
 
@@ -780,9 +791,14 @@ fn dispatch_requests(app: &tauri::AppHandle, requests: Vec<LaunchRequest>) {
 }
 
 /// View › Arrange All: tiles the visible document windows over the monitor of the calling
-/// window (a strip is left for the task bar). Returns how many windows were placed.
+/// window (a strip is left for the task bar); `cascade`: one over the other, a step apart
+/// (View › Cascade). Returns how many windows were placed.
 #[tauri::command]
-fn arrange_windows(app: tauri::AppHandle, window: tauri::WebviewWindow) -> Result<usize, String> {
+fn arrange_windows(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    cascade: Option<bool>,
+) -> Result<usize, String> {
     /// Height kept free for the task bar / dock (logical pixels).
     const BAR: f64 = 48.0;
     let monitor = window
@@ -796,7 +812,15 @@ fn arrange_windows(app: tauri::AppHandle, window: tauri::WebviewWindow) -> Resul
         .filter(|(label, w)| shell::is_document_window(label) && w.is_visible().unwrap_or(false))
         .collect();
     wins.sort_by(|a, b| a.0.cmp(&b.0));
-    let rects = shell::tile_windows(wins.len(), (x, y, w, (h - BAR).max(240.0)));
+    let area = (x, y, w, (h - BAR).max(240.0));
+    let cascade = cascade.unwrap_or(false);
+    let rects = if cascade {
+        // The calling window last: on top.
+        wins.sort_by_key(|(label, _)| label == window.label());
+        shell::cascade_windows(wins.len(), area)
+    } else {
+        shell::tile_windows(wins.len(), area)
+    };
     for ((_, win), (left, top, width, height)) in wins.iter().zip(rects) {
         let _ = win.unminimize();
         let _ = win.unmaximize();
@@ -804,6 +828,9 @@ fn arrange_windows(app: tauri::AppHandle, window: tauri::WebviewWindow) -> Resul
             .map_err(|e| e.to_string())?;
         win.set_size(tauri::LogicalSize::new(width, height))
             .map_err(|e| e.to_string())?;
+        if cascade {
+            let _ = win.set_focus();
+        }
     }
     Ok(wins.len())
 }
@@ -942,6 +969,7 @@ fn main() {
             engine_save_docx,
             engine_slide_notes,
             engine_save_pptx,
+            engine_begin_save,
             engine_mark_saved,
             slide_cmds::engine_slide_command,
             slide_cmds::engine_slide_insert_picture,

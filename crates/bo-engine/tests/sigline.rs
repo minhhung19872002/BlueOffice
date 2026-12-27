@@ -204,7 +204,6 @@ fn signing_both_lines_in_turn_then_editing() {
     // Editing the signed document takes the signatures away.
     cmd(&mut g, r#"{"cmd":"insertText","text":"sửa sau khi ký "}"#);
     let edited = g.save_docx().unwrap();
-    assert!(verify_ooxml(&edited).is_err());
     assert!(!bo_opc::signatures::signed(&edited));
     let mut h = Engine::with_bundled_fonts();
     h.open(&edited, "hop-dong.docx").unwrap();

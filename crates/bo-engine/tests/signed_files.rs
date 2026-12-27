@@ -39,7 +39,7 @@ fn clean(out: &[u8], file: &[u8]) {
 
 #[test]
 fn documents() {
-    let file = sign(&corpus("doc/text-01-basic.docx"));
+    let file = sign(&corpus("doc/text-01-run-props.docx"));
     let mut e = Engine::with_bundled_fonts();
     e.open(&file, "a.docx").unwrap();
     let same = e.save_docx().unwrap() == file;
@@ -59,7 +59,7 @@ fn documents() {
 
 #[test]
 fn workbooks() {
-    for name in ["values-2.xlsx", "formulas.xlsx"] {
+    for name in ["values-2.xlsx", "comments-1.xlsx"] {
         let file = sign(&corpus(&format!("sheet/{name}")));
         let mut e = SheetEngine::new();
         e.open(&file, name).unwrap();

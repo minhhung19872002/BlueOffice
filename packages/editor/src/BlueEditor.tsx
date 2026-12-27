@@ -1114,6 +1114,7 @@ function EditorInner({
         edit: null,
         panel: null,
         signatures: null,
+        signedNotice: false,
         recovered: false,
         macroWarning: !!info.macros,
         legacyNotice: info.legacyConverted ?? 0,
@@ -1184,8 +1185,11 @@ function EditorInner({
             status: { kind: 'info', key: 'fileVariants.fromTemplate', params: { name: file.name } },
           });
         }
-        // A signed file: show the verification status (ADR-0007).
-        if (platform.signing && looksSigned(file.bytes)) {
+        // A signed file: show the verification status (ADR-0007), or only that it is signed
+        // where signatures cannot be verified.
+        const signed = looksSigned(file.bytes) && !plan.fromTemplate;
+        store.setState({ signedNotice: signed });
+        if (platform.signing && signed) {
           void platform.signing
             .verify(file.bytes)
             .then((report) => {
@@ -8821,9 +8825,21 @@ function EditorInner({
                 data-testid="signature-bar"
                 data-state={documentState(state.signatures)}
               >
-                <span>{t(`sign.bar.${documentState(state.signatures)}`)}</span>
+                <span>
+                  {t(`sign.bar.${documentState(state.signatures)}`)}
+                  {/trusted$/.test(documentState(state.signatures)) &&
+                    ` ${t('sign.changeRemoves')}`}
+                </span>
                 <button type="button" onClick={() => store.setState({ panel: 'signatures' })}>
                   {t('sign.details')}
+                </button>
+              </div>
+            )}
+            {state.signedNotice && !state.signatures && (
+              <div className={styles.macroBar} role="status" data-testid="signed-notice">
+                <span>{t('sign.signedFile')}</span>
+                <button type="button" onClick={() => store.setState({ signedNotice: false })}>
+                  {t('security.dismiss')}
                 </button>
               </div>
             )}

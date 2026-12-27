@@ -7,6 +7,7 @@ const MENU_OF: Record<string, [string, string]> = {
   'table.draw': ['insert.table', 'tables'],
   'table.deleteCell': ['table.delete', 'rowsCols'],
   'object.insert': ['insert.objectMenu', 'text'],
+  'equation.dialog': ['insert.equation', 'symbols'],
   'insert.screenshot': ['insert.screenshotMenu', 'illustrations'],
   'insert.screenClipping': ['insert.screenshotMenu', 'illustrations'],
   'insert.textFromFile': ['insert.objectMenu', 'text'],

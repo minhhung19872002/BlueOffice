@@ -644,6 +644,34 @@ impl Shell {
         }
     }
 
+    /// From Scanner: the pictures of one go of the system's scan window, in the order of their
+    /// names, then the end of them. They are on the disk only until they are read.
+    fn scan36(&mut self) {
+        let done = std::path::Path::new("scan");
+        let said = match temp36::folder() {
+            Ok(dir) => {
+                let r = win32::scan(self.hwnd, &dir);
+                let list = std::fs::read_dir(&dir).into_iter().flatten().flatten();
+                let mut files: Vec<_> = list.map(|e| e.path()).collect();
+                // "Scan (2)" before "Scan (10)".
+                files.sort_by_key(|p| (p.as_os_str().len(), p.clone()));
+                for f in files {
+                    if let Ok(bytes) = std::fs::read(&f) {
+                        self.window.file_picked("scan36", &f, &bytes);
+                    }
+                }
+                temp36::remove(&dir);
+                match r {
+                    Ok(true) => String::new(),
+                    Ok(false) => "none".to_owned(),
+                    Err(e) => e,
+                }
+            }
+            Err(e) => e,
+        };
+        self.window.file_picked("scan36done", done, said.as_bytes());
+    }
+
     /// Ask the driver of the printer chosen in the Print dialog for its paper.
     fn ask_paper(&mut self) {
         if let Some(name) = self.window.print_printer() {
@@ -813,6 +841,8 @@ impl Shell {
                         &dib,
                     );
                 }
+                // BlueEditor's From Scanner: the system's own scan window.
+                ReaderRequest::Command(c) if c == "host.scan" => self.scan36(),
                 // BlueEditor's Ctrl+V while typing: plain text from the clipboard.
                 ReaderRequest::Command(c) if c == "host.pasteText" => {
                     let (_, _, text) = win32::read_clipboard();

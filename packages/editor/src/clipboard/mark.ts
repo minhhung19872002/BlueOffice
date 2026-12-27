@@ -7,10 +7,10 @@ const MARK = 'data-bo-clip';
 /** `html` with a new mark on its outermost element. */
 export function withClipMark(html: string): string {
   const id = Array.from({ length: 4 }, () => Math.random().toString(36).slice(2, 8)).join('');
-  return html.replace(/<div\b/, `<div ${MARK}="${id}"`);
+  return html.replace(/<(div|span)\b/, `<$1 ${MARK}="${id}"`);
 }
 
 /** The mark in `html`, '' without one. */
 export function clipMark(html: string): string {
-  return new RegExp(`<div [^>]*${MARK}="([a-z0-9]+)"`).exec(html)?.[1] ?? '';
+  return new RegExp(`<(?:div|span) [^>]*${MARK}="([a-z0-9]+)"`).exec(html)?.[1] ?? '';
 }

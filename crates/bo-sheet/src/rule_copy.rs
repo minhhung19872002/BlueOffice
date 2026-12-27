@@ -123,6 +123,10 @@ impl RuleCopy {
                 *f = plan.formula(f);
             }
             dv.sqref = plan.new;
+            if !self.cut {
+                // `xr:uid` names one rule.
+                dv.attrs.retain(|a| !a.0.ends_with(":uid"));
+            }
             new.push(dv);
         }
         if self.cut {
@@ -193,6 +197,9 @@ impl RuleCopy {
             for r in &mut cf.rules {
                 // The id names the extended part of one rule ([MS-XLSX] CT_CfRule/@id).
                 r.ext_id = None;
+                if !self.cut {
+                    r.attrs.retain(|a| !a.0.ends_with(":uid"));
+                }
                 for f in &mut r.formulas {
                     *f = plan.formula(f);
                 }

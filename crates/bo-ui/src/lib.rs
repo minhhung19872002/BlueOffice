@@ -117,6 +117,7 @@ mod editor_index29;
 mod editor_index30;
 mod editor_join8;
 mod editor_layer34;
+mod editor_layers36;
 mod editor_look18;
 mod editor_marks27;
 mod editor_measure12;
@@ -143,6 +144,7 @@ mod editor_pagenum9;
 mod editor_pages5;
 mod editor_pages9;
 mod editor_panes31;
+mod editor_policies36;
 mod editor_portfolio;
 mod editor_preflight20;
 #[cfg(test)]
@@ -162,6 +164,7 @@ mod editor_round7_tests;
 #[cfg(test)]
 mod editor_round9_tests;
 mod editor_run29;
+mod editor_scan36;
 mod editor_selhi9;
 mod editor_setup20;
 mod editor_shapes11;
@@ -181,6 +184,7 @@ mod editor_tools;
 mod editor_tools_tests;
 mod editor_trans7;
 mod editor_tree20;
+mod editor_types36;
 mod editor_typewriter;
 #[cfg(test)]
 mod editor_typing31_tests;

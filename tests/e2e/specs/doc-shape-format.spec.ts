@@ -186,3 +186,98 @@ test('shapes are grouped, turned back into shapes, and laid out by the dialog', 
   expect(back).not.toContain('<wp:wrapTight');
   expect(back).not.toContain('rot="1800000"');
 });
+
+test('shapes are aligned to each other, the page and the margins; guides stop a dragged one', async ({
+  page,
+}) => {
+  await newDocument(page);
+  await draw(page, 'rect', [150, 200, 100, 60]);
+  await draw(page, 'rect', [320, 300, 80, 80]);
+  const c = (await page.locator('canvas').first().boundingBox())!;
+  const k = c.width / 595.3;
+  await page.keyboard.down('Control');
+  await page.mouse.click(c.x + 200, c.y + 230);
+  await page.keyboard.up('Control');
+  const frames = page.getByTestId('object-frame');
+  await expect(frames).toHaveCount(2);
+  // Read in one go: the frames are drawn anew after each change.
+  const lefts = async () =>
+    (await frames.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().x)))
+      .map((x) => Math.round(x - c.x))
+      .sort((a, b) => a - b);
+  const align = async (command: string) => {
+    await page.getByTestId('picture.alignMenu-menu').click();
+    await page.locator(`[data-command="${command}"]`).last().click();
+  };
+  await page.getByTestId('picture.alignMenu-menu').click();
+  // Two objects: each other; equal gaps need a third or the page.
+  await expect(
+    page.locator('[data-command="picture.distribute.horizontal"]').last(),
+  ).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await align('picture.align.left');
+  await expect.poll(lefts).toEqual([150, 150]);
+  await align('picture.alignTo.page');
+  await align('picture.align.left');
+  await expect.poll(lefts).toEqual([0, 0]);
+  await undo(page);
+  await expect.poll(lefts).toEqual([150, 150]);
+
+  // One shape dragged near the left margin stops there.
+  await page.keyboard.press('Escape');
+  await page.mouse.click(c.x + 500, c.y + 700);
+  const handles = page.getByTestId('object-handles');
+  // Those of the selection before are gone first: the press needs the ones of this shape.
+  await expect(handles).toHaveCount(0);
+  await page.mouse.click(c.x + 200, c.y + 230);
+  await expect(handles).toBeVisible();
+  // The left margin of a new document: 1701 twips.
+  const margin = (1701 / 20) * k;
+  // Away from the click before: a press on the same spot could count as a double click.
+  await page.mouse.move(c.x + 220, c.y + 245);
+  await page.mouse.down();
+  await page.mouse.move(c.x + 220 + margin - 150 + 3, c.y + 265, { steps: 4 });
+  await expect(page.getByTestId('align-guide-x')).toHaveCount(1);
+  await page.mouse.up();
+  await expect
+    // No box while the handles are drawn anew: asked again.
+    .poll(async () => Math.abs(((await handles.boundingBox())?.x ?? NaN) - c.x - margin))
+    .toBeLessThan(1.5);
+  await expect(page.getByTestId('align-guide-x')).toHaveCount(0);
+
+  // The click beside the shapes went back to the tab before.
+  await tab(page, 'Shape Format').click();
+  await align('view.gridSettings');
+  const dialog = page.getByTestId('draw-grid-dialog');
+  await dialog.getByTestId('draw-grid-show').check();
+  await dialog.getByTestId('draw-grid-ok').click();
+  await expect(page.locator('.bo-page').first().locator('[style*="linear-gradient"]')).toHaveCount(
+    1,
+  );
+});
+
+test('the right-click menu of a shape orders it and opens its dialogs', async ({ page }) => {
+  await newDocument(page);
+  await draw(page, 'rect', [200, 200, 160, 80]);
+  const c = (await page.locator('canvas').first().boundingBox())!;
+  await page.mouse.click(c.x + 280, c.y + 201, { button: 'right' });
+  const menu = page.getByTestId('context-menu-shape');
+  await expect(menu).toBeVisible();
+  const cmd = (id: string) => page.locator(`[data-menu-command="${id}"]`);
+  await cmd('menu.front').hover();
+  await expect(cmd('picture.order.front')).not.toHaveAttribute('aria-disabled', 'true');
+  await cmd('menu.wrap').hover();
+  await expect(cmd('picture.wrap.square')).toBeVisible();
+  // A plain shape is no embedded object.
+  await expect(cmd('object.edit')).toHaveCount(0);
+  await cmd('picture.altText').click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  // Edit Text: the shape without text takes what is typed.
+  await page.mouse.click(c.x + 280, c.y + 201, { button: 'right' });
+  await cmd('shape.editText').click();
+  await expect(menu).toHaveCount(0);
+  await page.keyboard.insertText('Inside');
+  await expect(page.locator('[data-command="shape.createLink"]').first()).toBeEnabled();
+  await expect(page.locator('.bo-caret')).toBeVisible();
+});

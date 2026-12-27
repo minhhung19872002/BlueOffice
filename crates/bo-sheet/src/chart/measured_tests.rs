@@ -1423,25 +1423,32 @@ fn names_of_a_surface_are_listed_as_measured() {
         });
     }
     c.legend = Some("r".into());
-    let mut small = Vec::new();
-    draw_chart_with(
-        &Workbook::default(),
-        0,
-        &c,
-        401.3,
-        140.0,
-        &Locale::EN_US,
-        &default_color,
-        false,
-        &mut |t, r, _, _, _, _| {
-            if r[0] < 1e6 && r[2] - r[0] < MEASURE && t.starts_with("Series") {
-                small.push((t.to_owned(), r[1]));
-            }
-        },
-        &mut Vec::new(),
-    );
-    let names: Vec<&str> = small.iter().map(|s| s.0.as_str()).collect();
-    assert_eq!(names, ["Series 1", "Series 3"], "{small:?}");
+    // The names in depth of a chart 401.3 × 217.8 pt stand 14.9 pt apart.
+    for (size, shown) in [
+        (1000, vec!["Series 1", "Series 3"]),
+        (800, vec!["Series 1", "Series 2", "Series 3"]),
+    ] {
+        c.format.font_size = Some(size);
+        let mut names = Vec::new();
+        draw_chart_with(
+            &Workbook::default(),
+            0,
+            &c,
+            401.3,
+            217.8,
+            &Locale::EN_US,
+            &default_color,
+            false,
+            &mut |t, r, _, _, _, _| {
+                if r[0] < 1e6 && r[2] - r[0] < MEASURE && t.starts_with("Series") {
+                    names.push((t.to_owned(), r[1]));
+                }
+            },
+            &mut Vec::new(),
+        );
+        let texts: Vec<&str> = names.iter().map(|n| n.0.as_str()).collect();
+        assert_eq!(texts, shown, "{names:?}");
+    }
 }
 
 /// An accent named in a workbook without a theme is that of the default theme: a point of `accent4`

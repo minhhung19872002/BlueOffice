@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { cleanup, createEvent, fireEvent, render, screen } from '@testing-library/react';
+import { useLayoutEffect } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SlideScroller, slideAt, useSlideWheel, wheelSteps } from '../src/SlideScroller';
 
@@ -56,6 +57,23 @@ describe('the scroll bar beside the slide', () => {
     unmount();
     height.mockRestore();
     vi.useRealTimers();
+  });
+
+  it('stands at the new slide as soon as it is shown', () => {
+    const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(500);
+    const labels = { previous: 'Before', next: 'After' };
+    let seen = -1;
+    /** Reads the bar when the slide is on screen, before the effects that wait for the paint. */
+    function Host({ current }: { current: number }) {
+      useLayoutEffect(() => {
+        seen = screen.getByTestId('slide-scrollbar').scrollTop;
+      });
+      return <SlideScroller current={current} count={3} onSlide={vi.fn()} labels={labels} />;
+    }
+    const { rerender } = render(<Host current={0} />);
+    rerender(<Host current={2} />);
+    expect(seen).toBe(1000);
+    height.mockRestore();
   });
 
   it('leaves the wheel to a 3-D model that is being zoomed', () => {

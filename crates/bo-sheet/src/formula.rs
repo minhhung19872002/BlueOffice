@@ -301,6 +301,22 @@ fn cached_result(cell: &Cell, system: DateSystem) -> Option<Value> {
     Some(to_value(&cell.value, system))
 }
 
+/// Whether the results saved in a workbook just read all stand, so that no formula has to be
+/// calculated to show it: each formula has a result to trust ([`cached_result`]) and none is
+/// volatile, by itself or through a defined name.
+pub(crate) fn nothing_to_calculate(wb: &Workbook) -> bool {
+    let system = DateSystem::Date1900; // only whether there is a result matters
+    crate::calcopts::CalcSettings::read(wb).full_precision
+        && !(wb.defined_names.iter()).any(|n| bo_formula::calls_volatile(&n.formula))
+        && wb.sheets.iter().all(|ws| {
+            ws.cells.values().all(|c| {
+                c.formula.as_ref().is_none_or(|f| {
+                    cached_result(c, system).is_some() && !bo_formula::calls_volatile(&f.text)
+                })
+            })
+        })
+}
+
 type Cells = std::collections::BTreeMap<(u32, u32), Cell>;
 
 /// Calls `f` with consecutive parts of `cells` — on several threads for a big sheet of a
@@ -469,10 +485,12 @@ pub(crate) fn load_with(
         for part in constants {
             fw.load_values(si, part);
         }
-        // An empty cell counts as edited: saved results of formulas reading it are not
-        // trusted.
-        for &(r, c) in empty.iter().filter(|k| !is_covered(**k)) {
-            fw.load_value(si, r, c, Value::Empty);
+        // An empty cell counts as edited, except in a file whose saved results are trusted:
+        // those of the formulas reading it are as good as the others.
+        if !trust_cache {
+            for &(r, c) in empty.iter().filter(|k| !is_covered(**k)) {
+                fw.load_value(si, r, c, Value::Empty);
+            }
         }
         for ((r, c), cell) in formulas {
             let Some(f) = &cell.formula else {
@@ -494,8 +512,13 @@ pub(crate) fn load_with(
             });
             if !ok {
                 // Unparsable or external-data formula: keep its cached value
-                // as a constant.
-                fw.set_value(si, r, c, to_value(&cell.value, system));
+                // as a constant. In a trusted file its readers have saved results too.
+                let value = to_value(&cell.value, system);
+                if trust_cache {
+                    fw.load_value(si, r, c, value);
+                } else {
+                    fw.set_value(si, r, c, value);
+                }
             }
         }
         // Bulk: `set_row_hidden` would mark every formula once per hidden row (a

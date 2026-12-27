@@ -17,16 +17,42 @@
 
 use crate::calcopts::{CalcMode, CalcSettings};
 use crate::formula::{
-    keeps_saved_result, load, load_with, set_engine_formula, to_cell_value, to_value, write_back,
+    keeps_saved_result, load, load_with, nothing_to_calculate, set_engine_formula, to_cell_value,
+    to_value, write_back,
 };
 use bo_formula::{CellId, DateSystem, WebProvider};
 use bo_model::sheet::{FormulaKind, Workbook};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
+
+/// Where a [`DeferredCalc`] leaves the engine it built.
+type EngineSlot = Arc<Mutex<Option<bo_formula::Workbook>>>;
+
+/// The formula engine of a workbook opened by [`LiveCalc::open_from_file`], not built yet.
+///
+/// Showing a file whose saved results stand needs no engine, and building one (every formula
+/// parsed, the dependency graph) takes most of the time and memory of opening a workbook full
+/// of formulas. The holder of the workbook calls [`DeferredCalc::build`] before the first
+/// change to it, so the engine starts from the file as it was opened.
+pub struct DeferredCalc {
+    slot: EngineSlot,
+    now: Option<f64>,
+}
+
+impl DeferredCalc {
+    /// Builds the engine from `wb`, which must not have changed since it was opened; the
+    /// [`LiveCalc`] picks it up at its next call.
+    pub fn build(self, wb: &Workbook) {
+        let fw = load_with(wb, self.now, true);
+        *self.slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(fw);
+    }
+}
 
 /// Live calculation state for one workbook.
 #[derive(Default)]
 pub struct LiveCalc {
     engine: Option<bo_formula::Workbook>,
+    /// The engine to come of a workbook opened without one ([`DeferredCalc`]).
+    later: Option<EngineSlot>,
     now: Option<f64>,
     /// Fetcher for `WEBSERVICE`; `None` (default) keeps web access disabled.
     web: Option<Arc<dyn WebProvider>>,
@@ -73,9 +99,32 @@ impl LiveCalc {
         self.now
     }
 
+    /// Takes over the engine built since a workbook was opened without one.
+    fn collect(&mut self) {
+        let built = self
+            .later
+            .as_ref()
+            .and_then(|s| s.lock().unwrap_or_else(PoisonError::into_inner).take());
+        if let Some(mut fw) = built {
+            fw.set_web_provider(self.web.clone());
+            fw.set_now(self.now);
+            self.engine = Some(fw);
+            self.later = None;
+        }
+    }
+
+    /// Makes sure there is an engine to ask, after a change or before an audit.
+    pub fn prepare(&mut self, wb: &mut Workbook) {
+        self.collect();
+        if self.engine.is_none() {
+            self.rebuild(wb);
+        }
+    }
+
     /// Loads the whole workbook, recalculates everything and writes every
     /// formula result back.
     pub fn rebuild(&mut self, wb: &mut Workbook) {
+        self.later = None;
         self.has_tables = None;
         let mut fw = load(wb, self.now);
         fw.set_web_provider(self.web.clone());
@@ -108,6 +157,7 @@ impl LiveCalc {
             self.rebuild(wb);
             return;
         }
+        self.later = None;
         let mut fw = load_with(wb, self.now, true);
         fw.set_web_provider(self.web.clone());
         crate::drop_in_background(self.engine.replace(fw));
@@ -125,6 +175,7 @@ impl LiveCalc {
     /// recalculation this way (the dependency graph is still built so edits
     /// recalculate their dependents).
     pub fn rebuild_from_file(&mut self, wb: &mut Workbook) {
+        self.later = None;
         self.has_tables = None;
         let mut fw = load_with(wb, self.now, true);
         fw.set_web_provider(self.web.clone());
@@ -144,13 +195,37 @@ impl LiveCalc {
         crate::drop_in_background(self.engine.replace(fw));
         self.pending = false;
         self.tables_pending = false;
+        self.stale = false;
         self.unwritten.clear();
+    }
+
+    /// [`LiveCalc::rebuild_from_file`] for a workbook that is shown first and edited later:
+    /// when no formula has to be calculated, the engine is left for the returned
+    /// [`DeferredCalc`] to build.
+    pub fn open_from_file(&mut self, wb: &mut Workbook) -> Option<DeferredCalc> {
+        if !nothing_to_calculate(wb) {
+            self.rebuild_from_file(wb);
+            return None;
+        }
+        let slot = EngineSlot::default();
+        crate::drop_in_background(self.engine.take());
+        self.later = Some(Arc::clone(&slot));
+        self.has_tables = None;
+        self.pending = false;
+        self.tables_pending = false;
+        self.stale = false;
+        self.unwritten.clear();
+        Some(DeferredCalc {
+            slot,
+            now: self.now,
+        })
     }
 
     /// Pushes the current content of `cells` of sheet `sheet` into the live
     /// engine, recalculates dependents and writes their values back.
     /// Falls back to [`LiveCalc::rebuild`] when the engine is not in step.
     pub fn update(&mut self, wb: &mut Workbook, sheet: usize, cells: &[(u32, u32)]) {
+        self.collect();
         let Some(fw) = self.engine.as_mut() else {
             self.rebuild(wb);
             return;
@@ -259,6 +334,7 @@ impl LiveCalc {
         if perm.is_empty() || c1 < c0 {
             return;
         }
+        self.collect();
         let calc = CalcSettings::read(wb);
         let Some(ws) = wb.sheets.get(sheet) else {
             return;
@@ -347,6 +423,7 @@ impl LiveCalc {
     /// Falls back to [`LiveCalc::reload`] when [`Self::follows_sheets`] does not
     /// hold or a new sheet has tables or shared / array formulas.
     pub fn sheets_appended(&mut self, wb: &mut Workbook, from: usize) {
+        self.collect();
         let plain = wb.sheets.iter().skip(from).all(|ws| {
             ws.tables.is_empty()
                 && ws.cells.values().all(|c| {
@@ -404,6 +481,7 @@ impl LiveCalc {
     /// recalculates the formulas that named them. Falls back to
     /// [`LiveCalc::reload`] like [`LiveCalc::sheets_appended`].
     pub fn sheets_removed(&mut self, wb: &mut Workbook, removed: usize) {
+        self.collect();
         let n = wb.sheets.len();
         let in_step = self
             .engine
@@ -426,6 +504,7 @@ impl LiveCalc {
     /// `_FilterDatabase`, `Criteria`, `Extract`; §18.2.5): gives the engine the new
     /// names and recalculates only the formulas using a changed one.
     pub fn sync_names(&mut self, wb: &mut Workbook) {
+        self.collect();
         if self.engine.is_none() || self.stale {
             self.reload(wb);
             return;
@@ -456,6 +535,7 @@ impl LiveCalc {
     /// rows), without reloading the cells. Falls back to [`LiveCalc::rebuild`]
     /// when no engine is loaded.
     pub fn sync_hidden_rows(&mut self, wb: &mut Workbook, sheet: usize) {
+        self.collect();
         let Some(fw) = self.engine.as_mut() else {
             self.rebuild(wb);
             return;
@@ -488,6 +568,7 @@ impl LiveCalc {
     /// functions and data tables. With `sheet`, only that sheet's results are
     /// shown; the others wait for the next calculation of the workbook.
     pub fn calculate(&mut self, wb: &mut Workbook, sheet: Option<usize>) {
+        self.collect();
         let Some(fw) = self.engine.as_mut().filter(|_| !self.stale) else {
             self.rebuild(wb);
             return;
@@ -543,6 +624,7 @@ impl LiveCalc {
     /// Drops the engine (the next update rebuilds).
     pub fn invalidate(&mut self) {
         self.engine = None;
+        self.later = None;
     }
 }
 
@@ -602,6 +684,40 @@ mod tests {
         live.update(&mut wb, 0, &[(0, 0)]);
         assert_eq!(v(&wb, 1), CellValue::Number(10.0));
         assert_eq!(v(&wb, 3), CellValue::Number(16.0));
+    }
+
+    #[test]
+    fn a_file_to_show_leaves_its_engine_for_later() {
+        let book = |b1: CellValue| {
+            let mut wb = Workbook::new();
+            let ws = &mut wb.sheets[0];
+            ws.set_cell(0, 0, Cell::new(CellValue::Number(1.0)));
+            let mut f = Cell::default().with_formula("A1*2");
+            f.value = b1;
+            ws.set_cell(0, 1, f);
+            wb
+        };
+        // A result is missing: calculated at once.
+        let mut wb = book(CellValue::Empty);
+        assert!(LiveCalc::new().open_from_file(&mut wb).is_none());
+        assert_eq!(
+            wb.sheets[0].cell(0, 1).unwrap().value,
+            CellValue::Number(2.0)
+        );
+        // Every result is there: the engine comes with the first change.
+        let mut wb = book(CellValue::Number(99.0));
+        let mut live = LiveCalc::new();
+        let later = live.open_from_file(&mut wb).unwrap();
+        live.set_now(Some(45_000.0));
+        assert!(live.engine().is_none());
+        later.build(&wb);
+        wb.sheets[0].cells.get_mut(&(0, 0)).unwrap().value = CellValue::Number(5.0);
+        live.update(&mut wb, 0, &[(0, 0)]);
+        assert_eq!(live.last_evaluations(), 1, "one reader, not the workbook");
+        assert_eq!(
+            wb.sheets[0].cell(0, 1).unwrap().value,
+            CellValue::Number(10.0)
+        );
     }
 
     #[test]

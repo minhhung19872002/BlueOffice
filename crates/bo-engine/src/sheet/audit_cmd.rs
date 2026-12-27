@@ -250,7 +250,7 @@ impl SheetEngine {
         }
         if self.live.engine().is_none() {
             if let Some(wb) = self.wb.as_deref_mut() {
-                self.live.rebuild(wb);
+                self.live.prepare(wb);
             }
         }
         match cmd {

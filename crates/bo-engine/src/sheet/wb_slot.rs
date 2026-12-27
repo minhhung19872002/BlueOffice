@@ -5,11 +5,15 @@
 //! 1.3–1.8 ms per arrow key on a large sheet. [`WbSlot`] keeps the anchors of those arrays
 //! per sheet, built on first use and dropped by any mutable access to the workbook
 //! (`DerefMut`), so the index can never be stale.
+//!
+//! A file whose saved results stand is opened without a formula engine; the slot builds it
+//! right before the first mutable access, from the workbook as it was read.
 
 use std::ops::{Deref, DerefMut};
 use std::sync::Mutex;
 
 use bo_model::sheet::{CellRange, FormulaKind, Workbook, Worksheet};
+use bo_sheet::live::DeferredCalc;
 
 /// Legacy array formulas of one sheet: (anchor, range).
 pub(crate) type SheetArrays = Vec<((u32, u32), CellRange)>;
@@ -19,6 +23,8 @@ pub(crate) struct WbSlot {
     wb: Workbook,
     /// Per-sheet array anchors; `None` until read after the last mutable access.
     arrays: Mutex<Option<Vec<SheetArrays>>>,
+    /// The formula engine still to be built.
+    calc: Option<DeferredCalc>,
 }
 
 impl WbSlot {
@@ -26,7 +32,19 @@ impl WbSlot {
         Self {
             wb,
             arrays: Mutex::new(None),
+            calc: None,
         }
+    }
+
+    /// Builds the formula engine with `calc` before the first change.
+    pub(crate) fn defer(&mut self, calc: Option<DeferredCalc>) {
+        self.calc = calc;
+    }
+
+    /// Whether the formula engine is still to be built.
+    #[cfg(test)]
+    pub(crate) fn is_deferred(&self) -> bool {
+        self.calc.is_some()
     }
 
     /// The legacy array formula (anchor, range) of sheet `sheet` covering `(row, col)`.
@@ -148,6 +166,9 @@ impl DerefMut for WbSlot {
             .arrays
             .get_mut()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        if let Some(calc) = self.calc.take() {
+            calc.build(&self.wb);
+        }
         &mut self.wb
     }
 }

@@ -33,6 +33,8 @@ pub(crate) mod collab;
 mod comments;
 mod compare_cmd;
 mod datatools_cmd;
+#[cfg(test)]
+mod deferred_tests;
 mod drawing_insert;
 mod flash_cmd;
 mod forecast_cmd;
@@ -4469,12 +4471,12 @@ impl SheetEngine {
     /// ([`bo_encoding::convert_workbook`]); one undo step. Returns the number
     /// of cells converted (also reported as `legacyConverted`).
     pub fn convert_legacy_text(&mut self) -> Result<usize> {
-        let wb = self.wb.as_deref_mut().ok_or(EngineError::NoDocument)?;
-        if !bo_encoding::workbook_has_legacy_fonts(wb) {
+        if !bo_encoding::workbook_has_legacy_fonts(self.wb()?) {
             // Nothing to convert: no undo snapshot (a full copy of the workbook).
             self.legacy_converted = 0;
             return Ok(0);
         }
+        let wb = self.wb.as_deref_mut().ok_or(EngineError::NoDocument)?;
         let before = Box::new(wb.clone());
         let n = bo_encoding::convert_workbook(wb);
         self.legacy_converted = n;
@@ -4492,10 +4494,14 @@ impl SheetEngine {
     fn load_opened(&mut self, mut wb: Workbook, name: &str) {
         if self.recalc_on_open || full_calc_on_load(&wb) {
             self.live.rebuild(&mut wb);
-        } else {
-            self.live.rebuild_from_file(&mut wb);
+            self.install(wb, name);
+            return;
         }
+        let calc = self.live.open_from_file(&mut wb);
         self.install(wb, name);
+        if let Some(slot) = self.wb.as_mut() {
+            slot.defer(calc);
+        }
     }
 
     /// Calculate every formula of files opened from now on, whatever their saved results

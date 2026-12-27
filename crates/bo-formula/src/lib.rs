@@ -70,7 +70,7 @@ pub use parser::{
 };
 pub use provider::{
     CellProvider, CubeCells, CubeMember, CubeSource, PivotAxisField, PivotInfo, PivotValueCell,
-    TableInfo, WebError, WebProvider,
+    StoredCells, TableInfo, WebError, WebProvider,
 };
 pub use reference::{same_name, CellAddr, RefKind, Reference, SheetRef};
 pub use relocate::{adjust_for_move, adjust_moved_formula, transpose_refs, MovedBlock, Transposed};

@@ -399,7 +399,7 @@ fn in_parts<'a, T: Send>(
 type CellAt<'a> = ((u32, u32), &'a Cell);
 
 /// `f` of every item, in order; on several threads for many items of a native build.
-fn map_in_parts<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+pub(crate) fn map_in_parts<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
     /// Below this many formulas threads gain nothing noticeable.
     const MIN: usize = 2_000;
     let threads = threads_for(items.len() / MIN);

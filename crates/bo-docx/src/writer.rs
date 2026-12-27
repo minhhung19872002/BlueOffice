@@ -2192,23 +2192,8 @@ impl Writer<'_> {
             };
             // Root start tag: the source part's (its namespace declarations serve the
             // verbatim content), completed with the ones generated content uses.
-<<<<<<< HEAD
             let root = self.part_root(src_part, tag);
-=======
-            let mut root = src_part
-                .and_then(|src| self.pkg.part(src))
-                .and_then(|p| {
-                    let x = String::from_utf8_lossy(&p.data).into_owned();
-                    let at = find_element(&x, &format!("w:{tag}"))?;
-                    let end = at + x[at..].find('>')?;
-                    Some(x[at..end].trim_end_matches('/').to_owned() + ">")
-                })
-                .unwrap_or_else(|| format!("<w:{tag} xmlns:w=\"{W_NS}\">"));
-            for (prefix, ns) in [("r", R_NS), ("wp", WP_NS), ("a", A_NS), ("pic", PIC_NS)] {
-                root = with_namespace(&root, prefix, ns);
-            }
             let root = ignorable_ext(&root, &format!("w:{tag}"), &body);
->>>>>>> wip/win-namespaces
             let xml = format!(
                 "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n{root}{body}</w:{tag}>"
             );
@@ -2579,14 +2564,11 @@ impl Writer<'_> {
                 let _ = write!(s, "<w:{item} w:id=\"{id}\">{body}</w:{item}>");
             }
             let _ = write!(s, "</w:{root}>");
-<<<<<<< HEAD
             let note_rels = std::mem::replace(&mut self.rels, main_rels);
             if note_rels.changed {
                 self.pkg.set_relationships(part, &note_rels.list);
             }
-=======
             let s = ignorable_ext(&s, &format!("w:{root}"), &s);
->>>>>>> wip/win-namespaces
             self.pkg.add_part(part, ct, s.into_bytes())?;
             self.rels.id_for(rel, part, false);
         }

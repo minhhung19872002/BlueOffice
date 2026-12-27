@@ -817,6 +817,67 @@ fn per_page_footnote_numbers_stay_incremental() {
     }
 }
 
+#[test]
+fn typing_in_a_footnote_is_incremental() {
+    // §17.11.10 footnote: the pages before the note and those after it stay; the result is
+    // that of a full layout, also when the note grows over its page.
+    use bo_layout::UpdateKind;
+    let mut fm = fonts();
+    let specs: Vec<Spec> = (0..160)
+        .map(|i| Spec {
+            kind: 0,
+            seed: i,
+            words: 30,
+        })
+        .collect();
+    let mut doc = document(&specs, 160, 0);
+    let note = |text: &str| {
+        vec![Block::Paragraph(Paragraph::new(
+            ParaProps::default(),
+            vec![Run {
+                props: RunProps::default(),
+                content: vec![RunContent::NoteMark, RunContent::Text(text.into())],
+            }],
+        ))]
+    };
+    for (k, bi) in [(1, 20usize), (2, 60), (3, 61), (4, 120)] {
+        let Block::Paragraph(p) = &mut doc.sections[0].blocks[bi] else {
+            unreachable!()
+        };
+        p.runs.push(Run {
+            props: RunProps::default(),
+            content: vec![RunContent::FootnoteRef(k)],
+        });
+        doc.footnotes.insert(k, note(" Note"));
+    }
+    let mut inc = IncrementalLayout::new();
+    let mut cache = LayoutCache::new();
+    let opts = LayoutOptions::default();
+    inc.update(&doc, &mut fm, &mut cache, opts, &BlockChanges::everything())
+        .unwrap();
+    let pages = inc.document().pages.len();
+    for text in [
+        " Note x".to_owned(),
+        " a longer note".repeat(12),
+        " over the page".repeat(700),
+        " Note".to_owned(),
+    ] {
+        doc.footnotes.insert(2, note(&text));
+        let mut changes = BlockChanges::default();
+        changes.splice(0, 60, 1, 1);
+        changes.mark_footnote(2);
+        let dirty = update_and_compare(&mut inc, &doc, &mut fm, &mut cache, &changes);
+        assert!(
+            matches!(inc.last_update(), UpdateKind::Incremental { .. }),
+            "{:?}",
+            inc.last_update()
+        );
+        if text.len() < 10 {
+            assert!(dirty.len() < pages, "{dirty:?} of {pages}");
+        }
+    }
+}
+
 /// Lay `doc` out after `changes` and check the result against a full layout.
 fn update_and_compare(
     inc: &mut IncrementalLayout,

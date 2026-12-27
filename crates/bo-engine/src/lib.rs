@@ -65,6 +65,7 @@ pub mod inspect;
 mod legacy_odp;
 mod legacy_ppt;
 mod legacy_slides;
+mod manual_hyphen;
 pub mod markup;
 pub mod math_edit;
 mod math_options;

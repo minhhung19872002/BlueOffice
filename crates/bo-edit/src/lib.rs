@@ -26,6 +26,7 @@ pub mod comments;
 pub mod compare;
 pub mod controls;
 pub mod cover;
+mod cross_ref;
 pub mod custom_xml;
 pub mod design;
 pub mod enclose;
@@ -39,6 +40,7 @@ mod inspect;
 mod labels16;
 pub mod link;
 mod list_change;
+mod list_text;
 pub mod lists;
 mod marks;
 pub mod merge;
@@ -68,8 +70,8 @@ pub mod sort_text;
 pub mod styles;
 pub mod stylesep27;
 pub mod table;
-pub mod table_look;
 mod table_delete;
+pub mod table_look;
 mod table_sets;
 pub mod table_style_edit;
 pub mod table_tools;
@@ -79,7 +81,7 @@ pub mod translate;
 
 pub use autocorrect::{AutoCorrectOptions, Replacement};
 pub use comments::CommentInfo;
-pub use fields::RefTarget;
+pub use cross_ref::{CrossRef, RefPart, RefTarget};
 pub use find::{find, FindOptions, Match};
 pub use lists::{ListLevelSpec, ListNumbering};
 pub use ops::{Op, Pos, Selection, Transaction};
@@ -3158,60 +3160,6 @@ impl Session {
         None
     }
 
-    /// Bookmarks and captions that can be cross-referenced.
-    pub fn ref_targets(&self) -> Vec<RefTarget> {
-        fields::ref_targets(&self.doc)
-    }
-
-    /// Insert a cross-reference to `target` (a bookmark name or `caption:<id>` from
-    /// [`Session::ref_targets`]): its text (`REF`) or page number (`PAGEREF`).
-    pub fn insert_cross_reference(
-        &mut self,
-        target: &str,
-        page: bool,
-        pages_of: &mut dyn FnMut(&Document) -> Vec<u32>,
-    ) -> Result<Selection> {
-        let target = target.to_owned();
-        let env = self.fields_now();
-        self.leave_floating_object();
-        self.edit(|tx, sel| {
-            let name = if let Some(pid) = target.strip_prefix("caption:") {
-                let pid: usize = pid.parse().map_err(|_| EditError::BadPosition)?;
-                let paths = tx.paths();
-                let path = path_of(tx.doc, &paths, pid)?;
-                let p = para_clone(tx.doc, &path)?;
-                let (atoms, name) = fields::bookmark_caption(tx.doc, &p, pid);
-                tx.replace_para(&path, para::with_atoms(&p, atoms))?;
-                name
-            } else {
-                target.clone()
-            };
-            let (a, b) = sel.ordered();
-            let at = tx.delete_range(a, b)?;
-            let (_, _, atoms) = tx.atoms(at.para)?;
-            let props = para::props_at(&atoms, at.offset);
-            let instr = if page {
-                format!("PAGEREF {name} \\h")
-            } else {
-                format!("REF {name} \\h")
-            };
-            let caret = tx.insert_atoms(
-                at,
-                vec![(
-                    props,
-                    RunContent::Field {
-                        instr,
-                        cached: String::new(),
-                        locked: false,
-                        codes: false,
-                    },
-                )],
-            )?;
-            tx.update_fields(pages_of, &env)?;
-            Ok(Selection::caret(caret))
-        })
-    }
-
     fn fix_selection(&mut self) {
         let s = Selection {
             anchor: self.clamp(self.selection.anchor),
@@ -3826,10 +3774,10 @@ impl Session {
                 None
             };
             let ins = replaced.as_ref().and_then(|r| r.ins.clone());
-            // Typing over a selection with tracked changes puts the new text before the
-            // text marked deleted (§17.13.5.18 ins, then §17.13.5.14 del), as desktop word
-            // processors show a replacement.
-            let at = tx.delete_span(a, b)?.0;
+            // Typing over a selection with tracked changes puts the new text after the text
+            // marked deleted (§17.13.5.14 del, then §17.13.5.18 ins), as measured in desktop
+            // word processors.
+            let at = tx.delete_range(a, b)?;
             let (_, _, atoms) = tx.atoms(at.para)?;
             let props = pending
                 .or(replaced)

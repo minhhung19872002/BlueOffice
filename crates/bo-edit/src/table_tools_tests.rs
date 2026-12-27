@@ -618,7 +618,7 @@ fn tracked_deletion_past_a_table_marks_its_rows() {
         let mut no = Session::new(s.doc().clone());
         no.resolve_revisions(None, false).unwrap();
         assert!(!marked(&no).contains(&true));
-        assert!(no.revisions().is_empty());
+        assert_eq!(no.revisions().len(), 0);
         let mut yes = Session::new(s.doc().clone());
         yes.resolve_revisions(None, true).unwrap();
         let kept = yes.doc().sections[0].blocks.iter().find_map(|b| match b {

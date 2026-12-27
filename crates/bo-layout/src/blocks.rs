@@ -422,7 +422,9 @@ pub(crate) fn build_para(
         } else {
             &mut ctx.other_lists
         };
-        props.num.and_then(|n| lists.next(ctx.doc, n))
+        props
+            .num
+            .and_then(|n| crate::style::next_label(lists, ctx.doc, n))
     };
     let pure = props.num.is_none()
         && !p.runs.iter().any(|r| {

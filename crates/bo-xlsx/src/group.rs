@@ -13,9 +13,11 @@ use crate::camera;
 use crate::chart::{anchor_cell, parse_dom, Node};
 use crate::draw_order;
 use crate::equation;
+use crate::ink;
 use bo_model::sheet::{ChartInGroup, ControlPlacement, SheetShapeGroup, Workbook, Worksheet};
 use bo_opc::xml::escape;
 use bo_opc::{resolve_target, Package, Relationship, TargetMode};
+use std::borrow::Cow;
 use std::fmt::Write as _;
 
 const R_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -318,15 +320,25 @@ pub(crate) fn read_groups(
         };
         for (i, anchor) in dom.children.iter().enumerate() {
             let anchor = camera::anchor(anchor);
-            let Some(grp) = object(anchor) else {
-                continue;
+            let (xml, hidden) = if let Some(cp) = ink::content_part(anchor) {
+                let part = ink::rid(cp).and_then(blip);
+                let drawn = part.and_then(|p| ink::read(cp, &p, &pkg.part(&p)?.data));
+                let Some(xml) = drawn else {
+                    continue;
+                };
+                (xml, ink::is_hidden(cp))
+            } else {
+                let Some(grp) = object(anchor) else {
+                    continue;
+                };
+                let mut xml = String::new();
+                if !write(grp, true, &blip, &mut xml) {
+                    continue;
+                }
+                (xml, is_hidden(grp))
             };
-            let mut xml = String::new();
-            if !write(grp, true, &blip, &mut xml) {
-                continue;
-            }
             let mut g = SheetShapeGroup {
-                hidden: is_hidden(grp),
+                hidden,
                 // Unique in the workbook: the drawing part and the anchor's place in it.
                 key: format!("{drawing}#group{i}"),
                 grp_sp: xml,
@@ -480,9 +492,12 @@ fn take_anchor(wb: &mut Workbook, sheet: usize, index: usize) -> bool {
     let Some(ws) = wb.sheets.get_mut(sheet) else {
         return false;
     };
-    let Some(in_file) = ws.shape_groups.get(index).map(|g| g.in_file) else {
+    let Some((in_file, drawn)) =
+        (ws.shape_groups.get(index)).map(|g| (g.in_file, ink::part_of(&g.grp_sp).is_some()))
+    else {
         return false;
     };
+    let mut gone = None;
     let mut parts = ws
         .rels
         .iter()
@@ -499,11 +514,15 @@ fn take_anchor(wb: &mut Workbook, sheet: usize, index: usize) -> bool {
             let Some(a) = at.and_then(|i| list.get(i)) else {
                 return false;
             };
-            part.data.drain(a.start..a.end);
+            let cut: Vec<u8> = part.data.drain(a.start..a.end).collect();
+            gone = drawn.then(|| (part.name.clone(), cut));
             true
         });
     if removed {
         ws.shape_groups.remove(index);
+    }
+    if let Some((drawing, anchor)) = gone {
+        ink::forget(wb, &drawing, &anchor);
     }
     removed
 }
@@ -526,6 +545,25 @@ pub fn edit_object(
     let Some(drawn) = change(&g.grp_sp) else {
         return false;
     };
+    if g.in_file && ink::part_of(&g.grp_sp).is_some() {
+        // The file has a content part, not the shape that is drawn: it is written anew.
+        let mut new = g.clone();
+        new.hidden = parse_dom(drawn.as_bytes(), "drawing").is_some_and(|n| is_hidden(&n));
+        new.grp_sp = drawn;
+        new.in_file = false;
+        new.shape_id = None;
+        if let Some(name) = ink::part_of(&new.grp_sp) {
+            // Taking the anchor out drops the part.
+            let part = wb.opaque.parts.iter().find(|p| p.name == name);
+            new.images
+                .extend(part.map(|p| (name.to_owned(), p.data.clone())));
+        }
+        let taken = take_anchor(wb, sheet, index);
+        if taken {
+            wb.sheets[sheet].shape_groups.insert(index, new);
+        }
+        return taken;
+    }
     let edited = !g.in_file
         || ws
             .rels
@@ -596,6 +634,9 @@ pub(crate) fn new_groups(ws: &Worksheet) -> Vec<&SheetShapeGroup> {
 
 /// Content type of an image part by its extension.
 pub(crate) fn image_type(name: &str) -> &'static str {
+    if ink::is_ink_name(name) {
+        return ink::CONTENT_TYPE;
+    }
     match name
         .rsplit_once('.')
         .map(|(_, e)| e.to_ascii_lowercase())
@@ -682,20 +723,31 @@ pub(crate) fn append_new(
             };
             let _ = write!(
                 add,
-                "<Relationship Id=\"{id}\" Type=\"{REL_IMAGE}\" Target=\"{}\"/>",
+                "<Relationship Id=\"{id}\" Type=\"{}\" Target=\"{}\"/>",
+                if ink::is_ink_name(part) {
+                    ink::REL_TYPE
+                } else {
+                    REL_IMAGE
+                },
                 escape(&crate::write::relative_target(dpath, part))
             );
             ids.push((part.to_owned(), id.clone()));
             id
         };
-        let mut grp = finish(&g.grp_sp, &mut next, &mut rel);
+        // A group holds the shapes of its ink, not the ink.
+        let own = if ink::part_of(&g.grp_sp).is_some() {
+            Cow::Borrowed(&g.grp_sp)
+        } else {
+            Cow::Owned(ink::as_shapes(&g.grp_sp))
+        };
+        let mut grp = finish(&own, &mut next, &mut rel);
         for (id, _) in charts_in(&g.grp_sp) {
             let attr = |v: &str| format!(" r:id=\"{}\"", escape(v));
             if let Some(rel) = chart_rel(&g.key, &id) {
                 grp = grp.replacen(&attr(&id), &attr(&rel), 1);
             }
         }
-        let grp = equation::in_anchor(grp);
+        let grp = ink::in_anchor(equation::in_anchor(grp));
         let to = g.to.unwrap_or(bo_model::sheet::CellRef::new(
             g.from.row.saturating_add(10),
             g.from.col.saturating_add(6),
@@ -712,6 +764,10 @@ pub(crate) fn append_new(
             g.from.col, g.from_off.0, g.from.row, g.from_off.1, to.col, g.to_off.0, to.row, g.to_off.1
         );
         for (name, bytes) in &g.images {
+            // Strokes that became shapes are gone.
+            if ink::is_ink_name(name) && ink::part_of(&own) != Some(name.as_str()) {
+                continue;
+            }
             if !exists(name) && out_parts.iter().all(|(p, _, _)| p != name) {
                 out_parts.push((
                     name.clone(),

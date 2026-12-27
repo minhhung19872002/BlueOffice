@@ -259,9 +259,16 @@
   min-width: 48px;
   text-align: center;
 }
-/* A long word (Recommended Charts) widens its button instead of reaching over the next one. */
+/* A long word (Recommended Charts) or half a name (Page Break / Preview) widens its button
+   instead of reaching over the next one or taking a third line. */
 .button:has(> .twoLineName) {
   min-width: min-content;
+}
+[data-level='full'] .button:has(> .twoLineName) {
+  max-width: none;
+}
+[data-level='full'] .twoLineName {
+  white-space: pre;
 }
 .twoLineName .nameArrow {
   display: block;
@@ -308,6 +315,13 @@
   opacity: 0.4;
   cursor: default;
 }
+/* Between the groups of a menu; the lines start after the icons, as in desktop menus. */
+.menuSeparator {
+  height: 1px;
+  margin: 3px 0 3px 8px;
+  background: var(--bo-border);
+}
+
 .menuHeading {
   padding: 4px 8px 2px;
   font-size: 11px;

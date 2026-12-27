@@ -14,6 +14,7 @@ use super::pivot_cmd::{
 use super::shape_arrange::Picks;
 use super::shapes_cmd::DrawingView;
 use super::{edit_text, input_to_cell, SheetEngine, UndoEntry, MAX_COLS, MAX_ROWS};
+use crate::slide_edit::ink::{EraseMode, InkStrokeIn};
 use crate::{EngineError, Result};
 use bo_model::sheet::{
     AutoFilter, Cell, CellRange, CellRef, CellValue, ColumnFilter, CustomFilter, FilterColumn,
@@ -226,20 +227,15 @@ const MAX_DENSE_CELLS: u64 = 1_000_000;
 pub(super) const MAX_CLIP_CELLS: usize = 4_000_000;
 
 impl Clip {
-    /// `formula` of the copied cell `at` (offsets) where the copy at `to` has rows and
-    /// columns swapped.
-    pub(super) fn transposed(
-        &self,
-        formula: &str,
-        at: (u32, u32),
-        to: (u32, u32),
-    ) -> Option<String> {
+    /// `formula` of a copied cell of sheet `from` where the copy at `to` has rows and columns
+    /// swapped.
+    pub(super) fn transposed(&self, formula: &str, from: &str, to: (u32, u32)) -> Option<String> {
         let r = &self.range;
         let t = bo_formula::Transposed {
+            sheet: from,
             rows: (r.first.row, r.last.row),
             cols: (r.first.col, r.last.col),
             to,
-            cell: (r.first.row + at.0, r.first.col + at.1),
         };
         bo_sheet::formula::transposed(formula, &t)
     }
@@ -1410,9 +1406,14 @@ pub enum SheetCommand {
         /// `text` is LaTeX.
         #[serde(default)]
         latex: bool,
+        /// An empty equation that is then typed in place (`shapeMath`).
+        #[serde(default)]
+        blank: bool,
         /// Name without its number.
         name: String,
     },
+    /// A command of the caret in an equation of a shape ([`super::math_cmd`]).
+    ShapeMath(super::math_cmd::ShapeMath),
     /// Changes an equation of a shape.
     SetEquation {
         /// 0-based sheet index.
@@ -1427,6 +1428,64 @@ pub enum SheetCommand {
         /// `text` is LaTeX.
         #[serde(default)]
         latex: bool,
+    },
+    /// The hand drawing of a sheet: `{ objects, hidden }`, in points of the view or of the sheet.
+    Ink {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// The viewport the points are in.
+        #[serde(default)]
+        view: Option<DrawingView>,
+    },
+    /// Draws a stroke over the cells: `{ index }`, and `shape` for one that became a shape.
+    AddInk {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// The viewport the points are in; without it they are points of the sheet.
+        #[serde(default)]
+        view: Option<DrawingView>,
+        /// The stroke.
+        stroke: InkStrokeIn,
+        /// Name of the ink without its number.
+        name: String,
+        /// A stroke that looks like a shape becomes one with this name.
+        #[serde(default)]
+        auto_shape: Option<String>,
+    },
+    /// Erases ink along a path: `{ changed }`.
+    EraseInk {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// The viewport the points are in.
+        #[serde(default)]
+        view: Option<DrawingView>,
+        /// Path of the eraser.
+        points: Vec<[f64; 2]>,
+        /// Radius of the eraser (points).
+        radius: f64,
+        /// Whole strokes or only the points under the eraser.
+        #[serde(default)]
+        mode: EraseMode,
+    },
+    /// Deletes all ink of a sheet: `{ count }`.
+    DeleteInk {
+        /// 0-based sheet index.
+        sheet: usize,
+    },
+    /// Turns strokes that look like shapes into shapes: `{ shapes, kept }`.
+    InkToShapes {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based indexes in the sheet's list of shapes; none: all ink of the sheet.
+        #[serde(default)]
+        indexes: Vec<usize>,
+        /// Name of the shapes without their number.
+        name: String,
+    },
+    /// Hides ink or shows it again; a view setting, not saved.
+    HideInk {
+        /// Hidden.
+        hidden: bool,
     },
     /// The text of a shape and how it is set (`null`: the object takes no text).
     ShapeText {
@@ -1719,9 +1778,25 @@ pub enum SheetCommand {
         /// Name or path of the file they are of.
         #[serde(default)]
         name: String,
+        /// Cut cells: what the window that pastes them names them by, in
+        /// [`SheetCommand::TakeClip`]. Without it they are copied there.
+        #[serde(default)]
+        cut: Option<String>,
+    },
+    /// The cells cut here were pasted in another workbook: they leave this one and what reads
+    /// them reads them there, `{ removed }`. Not when they changed since.
+    CutTaken {
+        /// Name or path of that file.
+        book: String,
+        /// Its sheet.
+        to: String,
+        /// Where they are there: top-left row (0-based).
+        row: u32,
+        /// Top-left column (0-based).
+        col: u32,
     },
     /// Takes the cells another window (`data`) or program (`html`) copied as the copied ones:
-    /// `{ taken }`.
+    /// `{ taken, cut? }`, `cut` as in [`SheetCommand::ClipData`].
     TakeClip {
         /// The `data` of [`SheetCommand::ClipData`].
         #[serde(default)]
@@ -1732,6 +1807,9 @@ pub enum SheetCommand {
         /// A workbook as XML (SpreadsheetML 2003), its first sheet.
         #[serde(default)]
         xml: Option<String>,
+        /// Cut cells are copied: the other window keeps them.
+        #[serde(default)]
+        copy: bool,
     },
     /// Pastes the internal clipboard at a cell.
     Paste {
@@ -1764,6 +1842,9 @@ pub enum SheetCommand {
         /// The conditional formats of the target stay and those of the copied cells join them.
         #[serde(default)]
         merge_rules: bool,
+        /// Leave the pictures, charts and shapes over the copied cells (Paste Special).
+        #[serde(default)]
+        cells_only: bool,
         /// Arithmetic with the destination (Paste Special › Operation).
         #[serde(default)]
         operation: super::paste_arith::PasteOp,
@@ -1842,6 +1923,13 @@ pub enum SheetCommand {
         /// Localized labels (Grand Total, …) for the generated cells.
         #[serde(default)]
         labels: Option<PivotLabels>,
+    },
+    /// Rows in whole pixels of the editor's screen ([`SheetEngine::set_screen_scale`]); the
+    /// result says whether they changed: `{ changed }`.
+    DisplayScale {
+        /// Device pixels a point at 100 % zoom; none: the heights of the file.
+        #[serde(default)]
+        ppp: Option<f64>,
     },
     /// Pivot tables of a sheet with their field lists.
     Pivots {
@@ -2184,6 +2272,17 @@ pub enum SheetCommand {
         /// 0-based index the copy ends up at.
         #[serde(default)]
         to: Option<usize>,
+    },
+    /// Moves sheets selected together before sheet `before` (their count: to the end), or copies
+    /// of them: `{ sheets }`, their new places. One undo step.
+    ArrangeSheets {
+        /// 0-based sheet indexes.
+        sheets: Vec<usize>,
+        /// The sheet they are put before.
+        before: usize,
+        /// Copies go there.
+        #[serde(default)]
+        copy: bool,
     },
     /// Hides or shows a sheet (§18.2.19 sheet/@state `hidden`); the last visible sheet
     /// cannot be hidden. One undo step.
@@ -2751,6 +2850,25 @@ pub enum SheetCommand {
         #[serde(default)]
         name: Option<String>,
         /// Labels for a re-rendered pivot table.
+        #[serde(default)]
+        labels: Option<PivotLabels>,
+    },
+    /// Expand or collapse a pivot item (§18.10.1.45 `item/@sd`): the outer item with its label
+    /// in the cell, or every item of an outer field.
+    PivotDrill {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based row of a cell of the report.
+        row: u32,
+        /// 0-based column of that cell.
+        col: u32,
+        /// Every item of this cache field instead of the one at the cell.
+        #[serde(default)]
+        field: Option<u32>,
+        /// `expand`, `collapse` or (default) `toggle`.
+        #[serde(default)]
+        state: bo_sheet::pivot::DrillState,
+        /// Labels for the re-rendered pivot table.
         #[serde(default)]
         labels: Option<PivotLabels>,
     },
@@ -3502,6 +3620,10 @@ impl SheetEngine {
     /// Runs a command given as JSON; returns the JSON result.
     pub fn exec_json(&mut self, json: &str) -> Result<String> {
         let v: Value = serde_json::from_str(json).map_err(|e| bad(format!("bad command: {e}")))?;
+        // A template of File › New: a file of its own, the open workbook stays.
+        if let Some(r) = crate::templates::sheets::command(&v) {
+            return Ok(r?.to_string());
+        }
         // Macro source, read-only (CORE-VBA-002).
         if crate::vba_view::is_command(&v) {
             self.wb()?;
@@ -3708,6 +3830,11 @@ impl SheetEngine {
             | C::SetShapeText { sheet, .. }
             | C::InsertEquation { sheet, .. }
             | C::SetEquation { sheet, .. }
+            | C::ShapeMath(super::math_cmd::ShapeMath { sheet, .. })
+            | C::AddInk { sheet, .. }
+            | C::EraseInk { sheet, .. }
+            | C::DeleteInk { sheet }
+            | C::InkToShapes { sheet, .. }
             | C::AlignShapes { sheet, .. }
             | C::TurnShapes { sheet, .. }
             | C::GroupShapes { sheet, .. }
@@ -3728,6 +3855,7 @@ impl SheetEngine {
                 super::protect::check_structure(wb)
             }
             C::PivotFieldItems { sheet, .. }
+            | C::PivotDrill { sheet, .. }
             | C::PivotCreate { sheet, .. }
             | C::PivotUpdate { sheet, .. }
             | C::PivotGroup { sheet, .. }
@@ -3736,9 +3864,10 @@ impl SheetEngine {
             | C::PivotMove { sheet, .. }
             | C::PivotChangeSource { sheet, .. }
             | C::PivotRefresh { sheet, .. } => check(ws(*sheet)?, A::PivotTables),
-            C::MoveSheet { .. } | C::CopySheet { .. } | C::SetSheetHidden { .. } => {
-                super::protect::check_structure(wb)
-            }
+            C::MoveSheet { .. }
+            | C::CopySheet { .. }
+            | C::ArrangeSheets { .. }
+            | C::SetSheetHidden { .. } => super::protect::check_structure(wb),
             C::Subtotal { sheet, .. } | C::RemoveSubtotals { sheet, .. } => {
                 let w = ws(*sheet)?;
                 check(w, A::InsertRows)?;
@@ -3931,10 +4060,14 @@ impl SheetEngine {
             return self.paste_foreign(cmd);
         }
         match cmd {
-            C::ClipData { name } => self.clip_data(&name),
-            C::TakeClip { data, html, xml } => {
-                self.take_clip(data.as_deref(), html.as_deref(), xml.as_deref())
-            }
+            C::ClipData { name, cut } => self.clip_data(&name, cut),
+            C::CutTaken { book, to, row, col } => self.cut_taken(&book, &to, (row, col)),
+            C::TakeClip {
+                data,
+                html,
+                xml,
+                copy,
+            } => self.take_clip(data.as_deref(), html.as_deref(), xml.as_deref(), copy),
             C::Preview { edit } => self.preview_edit(edit.map(|c| *c)),
             C::SetUiLanguage {
                 language,
@@ -4099,6 +4232,11 @@ impl SheetEngine {
                 Ok(out)
             }
             C::CopySheet { sheet, to } => self.copy_sheet(sheet, to),
+            C::ArrangeSheets {
+                sheets,
+                before,
+                copy,
+            } => self.arrange_sheets(&sheets, before, copy),
             C::SetSheetHidden { sheet, hidden } => {
                 use bo_model::sheet::SheetState;
                 let wb = self.wb()?;
@@ -4496,6 +4634,14 @@ impl SheetEngine {
                 name,
                 labels,
             } => self.pivot_drill_down(sheet, row, col, name, labels),
+            C::PivotDrill {
+                sheet,
+                row,
+                col,
+                field,
+                state,
+                labels,
+            } => self.pivot_drill(At { sheet, row, col }, field, state, labels),
             C::PivotFieldItems {
                 sheet,
                 index,
@@ -6191,8 +6337,10 @@ impl SheetEngine {
                 cell,
                 text,
                 latex,
+                blank,
                 name,
-            } => self.insert_equation(sheet, cell, &text, latex, &name),
+            } => self.insert_equation(sheet, cell, &text, latex, blank, &name),
+            C::ShapeMath(c) => self.shape_math(&c),
             C::SetEquation {
                 sheet,
                 index,
@@ -6200,6 +6348,28 @@ impl SheetEngine {
                 text,
                 latex,
             } => self.set_equation(sheet, index, item, &text, latex),
+            C::Ink { sheet, view } => self.ink_list(sheet, view),
+            C::AddInk {
+                sheet,
+                view,
+                stroke,
+                name,
+                auto_shape,
+            } => self.add_ink(sheet, view, &stroke, &name, auto_shape.as_deref()),
+            C::EraseInk {
+                sheet,
+                view,
+                points,
+                radius,
+                mode,
+            } => self.erase_ink(sheet, view, &points, radius, mode),
+            C::DeleteInk { sheet } => self.delete_ink(sheet),
+            C::InkToShapes {
+                sheet,
+                indexes,
+                name,
+            } => self.ink_to_shapes(sheet, &indexes, &name),
+            C::HideInk { hidden } => Ok(self.hide_ink(hidden)),
             C::ShapeText { sheet, index } => self.shape_text(sheet, index),
             C::SetShapeText { sheet, index, text } => self.set_shape_text(sheet, index, &text),
             C::TypeInShape { sheet, index } => self.type_in_shape(sheet, index),
@@ -6478,11 +6648,13 @@ impl SheetEngine {
                 col_widths,
                 no_borders,
                 merge_rules,
+                cells_only,
                 operation,
             } => {
                 let mut extras =
                     self.paste_extras(col, transpose, col_widths, no_borders)?;
                 extras.merge_rules = merge_rules;
+                extras.cells_only = cells_only;
                 self.paste(
                     sheet,
                     row,
@@ -6671,6 +6843,7 @@ impl SheetEngine {
                 self.invalidate(None);
                 Ok(out)
             }
+            C::DisplayScale { ppp } => Ok(json!({ "changed": self.set_screen_scale(ppp) })),
             C::Pivots { sheet } => {
                 let wb = self.wb()?;
                 let ws = self.sheet(sheet)?;
@@ -7027,6 +7200,7 @@ impl SheetEngine {
         // Rows without a height are all as high as each other in such a sheet, and where no
         // display scale is set: the number is kept.
         let own_default = ws.format.custom_height || self.display_ppp.is_none();
+        let follow = self.screen_ppp.is_some() && !ws.format.custom_height;
         let mut sizes: Vec<(u32, f64)> = Vec::new();
         let in_merge = |r: u32, c: u32| ws.merge_at(CellRef::new(r, c)).is_some();
         if rows {
@@ -7064,6 +7238,18 @@ impl SheetEngine {
             }
         } else {
             let mut widths = std::collections::HashMap::<u32, f64>::new();
+            // Pivot items with room for a + / − button take it too.
+            let drill: std::collections::HashMap<(u32, u32), f64> =
+                bo_sheet::pivot::drill::sheet_labels(
+                    wb,
+                    sheet,
+                    &(0..MAX_ROWS),
+                    &(first..last.saturating_add(1)),
+                    true,
+                )
+                .into_iter()
+                .map(|l| ((l.row, l.col), l.shift))
+                .collect();
             for (&(rr, cc), cell) in &ws.cells {
                 let over = |at| bo_sheet::across::is_centred_over(ws, &wb.styles, &ws.merges, at);
                 if cc >= first
@@ -7075,7 +7261,8 @@ impl SheetEngine {
                     let width = geom.col_width(cc);
                     let fonts = &mut self.fonts;
                     let w =
-                        bo_sheet::render::measure_cell(wb, cell, fonts, &locale, metrics, width).0;
+                        bo_sheet::render::measure_cell(wb, cell, fonts, &locale, metrics, width).0
+                            + drill.get(&(rr, cc)).copied().unwrap_or(0.0);
                     let e = widths.entry(cc).or_insert(0.0);
                     *e = e.max(w);
                 }
@@ -7098,7 +7285,10 @@ impl SheetEngine {
         self.edit(sheet, Recalc::No, |wb, _| {
             bo_sheet::shapes::keeping_sizes(&mut wb.sheets[sheet], metrics, |ws| {
                 for (i, s) in &sizes {
-                    if rows && own_default {
+                    if rows && follow && *s <= metrics.default_row_height_pt + 1e-6 {
+                        // No more than any row has: it stays as high as those on every screen.
+                        bo_sheet::rowcol::free_row_height(ws, *i, *i);
+                    } else if rows && own_default {
                         bo_sheet::rowcol::set_row_height(ws, *i, *i, *s);
                     } else if !rows {
                         bo_sheet::rowcol::set_col_width(ws, &metrics, *i, *i, *s);
@@ -7488,12 +7678,18 @@ impl SheetEngine {
             && remerge
             && !transpose
             && !clip.in_parts()
+            // The reference brings none with these.
+            && !skip_blanks
+            && !extras.no_borders
+            && !extras.merge_rules
+            && !extras.cells_only
         {
             self.objects_over(clip.sheet, clip.range)?
         } else {
             super::clip_objects::Objects::default()
         };
         let history = self.undo.len();
+        let from_name = self.sheet(clip.sheet)?.name.clone();
         let mut out = self.edit(sheet, recalc, |wb, adj| {
             // Cut: clear the source first (cells under the target are written again).
             if cut {
@@ -7592,8 +7788,7 @@ impl SheetEngine {
                                 f.text = t;
                             }
                         } else if transpose {
-                            let at = (dr, dc);
-                            if let Some(t) = clip.transposed(&f.text, at, (row, col)) {
+                            if let Some(t) = clip.transposed(&f.text, &from_name, (row, col)) {
                                 f.text = t;
                             }
                         } else {

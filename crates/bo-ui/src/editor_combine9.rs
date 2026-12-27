@@ -106,7 +106,7 @@ pub(crate) fn ribbon_items() -> Vec<(&'static str, Kind)> {
 }
 
 /// Commands of the contextual tab that are shown but not offered.
-pub(crate) const DIMMED: [&str; 2] = ["comb9.addWeb", "comb9.addScanner"];
+pub(crate) const DIMMED: [&str; 1] = ["comb9.addWeb"];
 
 /// Label keys of the Settings menu's options (the reference's three toggles).
 pub(crate) const OPTIONS: [&str; 3] = [
@@ -568,7 +568,7 @@ impl EditorWindow {
                 );
                 let name = self.r.doc_tab_name(active).unwrap_or_default().to_owned();
                 let modified = self.r.view().is_some_and(crate::ReaderView::modified);
-                let label = if modified { format!("{name}*") } else { name };
+                let label = if modified { format!("{name} *") } else { name };
                 p.text(
                     &label,
                     r[0] + (8.0 * scale).round(),

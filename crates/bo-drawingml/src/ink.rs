@@ -93,9 +93,13 @@ impl Brush {
     pub fn is_highlighter(&self) -> bool {
         self.raster_op == "maskPen"
     }
-    /// Opacity of the ink (transparency, halved for a highlighter).
+    /// Opacity of the ink by its transparency alone.
+    pub fn density(&self) -> f64 {
+        1.0 - f64::from(self.transparency) / 255.0
+    }
+    /// Opacity of the ink as plain paint (transparency, halved for a highlighter).
     pub fn opacity(&self) -> f64 {
-        let a = 1.0 - f64::from(self.transparency) / 255.0;
+        let a = self.density();
         if self.is_highlighter() {
             a * HIGHLIGHTER_OPACITY
         } else {
@@ -968,41 +972,32 @@ pub fn bounds(traces: &[Trace]) -> Option<[f64; 4]> {
     }))
 }
 
-/// Half the largest brush width / height (the margin around the samples).
-pub fn margin(traces: &[Trace]) -> (f64, f64) {
-    traces.iter().fold((0.0f64, 0.0f64), |m, t| {
-        (m.0.max(t.brush.width / 2.0), m.1.max(t.brush.height / 2.0))
-    })
-}
-
-/// Maps ink space (points) into a frame: `(p − min + margin) · scale`.
+/// Maps ink space (points) into a frame: `(p − min) · scale`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Placement {
     /// Top-left sample position.
     pub min: (f64, f64),
-    /// Margin added before scaling.
-    pub margin: (f64, f64),
     /// Scale factors.
     pub scale: (f64, f64),
+    /// Scale factors of the pen.
+    pub pen: (f64, f64),
 }
 
 impl Placement {
-    /// Unscaled placement and the frame size it needs (samples + margins).
+    /// The box of the samples alone, without the width of the pen, and its size.
     pub fn natural(traces: &[Trace]) -> Option<(Placement, (f64, f64))> {
         let b = bounds(traces)?;
-        let m = margin(traces);
-        Some((
-            Placement {
-                min: (b[0], b[1]),
-                margin: m,
-                scale: (1.0, 1.0),
-            },
-            (b[2] - b[0] + 2.0 * m.0, b[3] - b[1] + 2.0 * m.1),
-        ))
+        let place = Placement {
+            min: (b[0], b[1]),
+            scale: (1.0, 1.0),
+            pen: (1.0, 1.0),
+        };
+        Some((place, (b[2] - b[0], b[3] - b[1])))
     }
 
-    /// Fit the ink (samples + margins) into a `w × h` frame — the frame of the
-    /// content part (`p14:xfrm`) is the ink's box; a resized frame scales the ink.
+    /// Fit the samples alone into a `w × h` frame, as the reference applications place the ink
+    /// of a content part ([MS-ODRAWXML] `xdr14:xfrm`, `p14:xfrm`, `wp:extent`; measured on files with one trace in frames
+    /// of several sizes): the pen is drawn around them and keeps its width in a resized frame.
     pub fn fit(traces: &[Trace], w: f64, h: f64) -> Option<Placement> {
         let (mut p, (nw, nh)) = Placement::natural(traces)?;
         p.scale = (
@@ -1015,8 +1010,8 @@ impl Placement {
     /// Frame coordinates of an ink-space point.
     pub fn map(&self, x: f64, y: f64) -> (f64, f64) {
         (
-            (x - self.min.0 + self.margin.0) * self.scale.0,
-            (y - self.min.1 + self.margin.1) * self.scale.1,
+            (x - self.min.0) * self.scale.0,
+            (y - self.min.1) * self.scale.1,
         )
     }
 }
@@ -1028,8 +1023,11 @@ pub struct InkPaint {
     pub segs: Vec<Seg>,
     /// Ink colour.
     pub color: [u8; 3],
-    /// Opacity 0..=1.
+    /// Opacity 0..=1, as plain paint.
     pub opacity: f64,
+    /// Opacity of a highlighter whose colour multiplies with what is below, as `rasterOp`
+    /// `maskPen` combines them; `None` for a pen.
+    pub multiply: Option<f64>,
 }
 
 /// A stroke sample in frame coordinates with the tip's half extents.
@@ -1055,8 +1053,8 @@ pub fn tips(t: &Trace, place: &Placement) -> Vec<TipAt> {
             TipAt {
                 x,
                 y,
-                rx: (pressure_width(t.brush.width, f) / 2.0 * place.scale.0).max(0.01),
-                ry: (pressure_width(t.brush.height, f) / 2.0 * place.scale.1).max(0.01),
+                rx: (pressure_width(t.brush.width, f) / 2.0 * place.pen.0).max(0.01),
+                ry: (pressure_width(t.brush.height, f) / 2.0 * place.pen.1).max(0.01),
             }
         })
         .collect()
@@ -1070,6 +1068,7 @@ pub fn paint(traces: &[Trace], place: &Placement) -> Vec<InkPaint> {
             segs: stroke_outline(&tips(t, place), t.brush.tip),
             color: t.brush.color,
             opacity: t.brush.opacity(),
+            multiply: (t.brush.is_highlighter()).then(|| t.brush.density()),
         })
         .collect()
 }
@@ -1504,8 +1503,7 @@ mod tests {
 
     #[test]
     fn placement_fits_frame() {
-        // Samples (10,20)–(30,40), pen 4 pt wide → margin 2 → natural 24 × 24;
-        // a 48 × 12 frame scales by (2, 0.5).
+        // Samples (10,20)–(30,40): 20 × 20 whatever the pen; a 40 × 10 frame scales by (2, 0.5).
         let t = Trace {
             brush: Brush {
                 width: 4.0,
@@ -1528,13 +1526,13 @@ mod tests {
             ],
         };
         let (_, size) = Placement::natural(std::slice::from_ref(&t)).unwrap();
-        assert_eq!(size, (24.0, 24.0));
-        let p = Placement::fit(std::slice::from_ref(&t), 48.0, 12.0).unwrap();
-        assert_eq!(p.map(10.0, 20.0), (4.0, 1.0));
-        assert_eq!(p.map(30.0, 40.0), (44.0, 11.0));
+        assert_eq!(size, (20.0, 20.0));
+        let p = Placement::fit(std::slice::from_ref(&t), 40.0, 10.0).unwrap();
+        assert_eq!(p.map(10.0, 20.0), (0.0, 0.0));
+        assert_eq!(p.map(30.0, 40.0), (40.0, 10.0));
         let tips = tips(&t, &p);
-        // Half width 2 · 2 at f = 0.5; half height 2 · 0.5.
-        assert_eq!((tips[0].rx, tips[0].ry), (4.0, 1.0));
+        // The pen keeps its width.
+        assert_eq!((tips[0].rx, tips[0].ry), (2.0, 2.0));
     }
 
     #[test]

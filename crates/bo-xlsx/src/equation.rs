@@ -1,7 +1,7 @@
 //! Text boxes with equations over the cells: a shape (ECMA-376 Part 1, §20.5.2.29 sp) with an Office
 //! Math zone (§22.1.2.77 oMath) in an `a14:m` of its text ([MS-ODRAWXML] 2.6). The anchor holds
 //! it in an `mc:AlternateContent` (ECMA-376 Part 3, §10.2.1) whose choice requires `a14`; the
-//! fallback is the same box with the characters of the equation as text.
+//! fallback is the same box with the equation in the linear format as text.
 
 use std::fmt::Write as _;
 
@@ -108,7 +108,34 @@ pub(crate) fn write_zone(
     done
 }
 
-/// `xml` with every equation as a run of its characters.
+/// An equation as one line of text, escaped: in the linear format, so that fractions and powers
+/// still read as such, else the characters of its runs.
+fn text_of(zone: &str) -> String {
+    let math = zone.find("<m:oMath").map(|at| &zone[at..]);
+    if let Some(nodes) = math.and_then(bo_math::from_omml).filter(|n| !n.is_empty()) {
+        return escape(&bo_math::to_linear(&nodes));
+    }
+    let mut out = String::new();
+    let mut zone = zone;
+    while let Some(t) = zone.find("<m:t") {
+        zone = &zone[t + "<m:t".len()..];
+        // `m:t` itself, with text.
+        let Some(open) = zone.find('>').filter(|_| zone.starts_with(['>', ' '])) else {
+            continue;
+        };
+        if zone[..open].ends_with('/') {
+            continue;
+        }
+        let Some(end) = zone.find("</m:t>") else {
+            break;
+        };
+        out.push_str(&zone[open + 1..end]);
+        zone = &zone[end..];
+    }
+    out
+}
+
+/// `xml` with every equation as a run of text.
 fn plain(xml: &str) -> String {
     let mut out = String::with_capacity(xml.len());
     let mut rest = xml;
@@ -118,22 +145,7 @@ fn plain(xml: &str) -> String {
         };
         out.push_str(&rest[..s]);
         out.push_str("<a:r><a:rPr lang=\"en-US\"/><a:t>");
-        let mut zone = &rest[s..e];
-        while let Some(t) = zone.find("<m:t") {
-            zone = &zone[t + "<m:t".len()..];
-            // `m:t` itself, with text.
-            let Some(open) = zone.find('>').filter(|_| zone.starts_with(['>', ' '])) else {
-                continue;
-            };
-            if zone[..open].ends_with('/') {
-                continue;
-            }
-            let Some(end) = zone.find("</m:t>") else {
-                break;
-            };
-            out.push_str(&zone[open + 1..end]);
-            zone = &zone[end..];
-        }
+        out.push_str(&text_of(&rest[s..e]));
         out.push_str("</a:t></a:r>");
         rest = &rest[e + "</a14:m>".len()..];
     }
@@ -209,16 +221,17 @@ mod tests {
     }
 
     #[test]
-    fn the_fallback_has_the_characters_and_follows() {
+    fn the_fallback_is_the_linear_format_and_follows() {
         let xml = in_anchor(BOX.to_owned());
-        assert!(xml.contains("<a:t>a&lt;b 2</a:t>"), "{xml}");
+        // Upright text reads whole, so it needs no parentheses.
+        assert!(xml.contains("<a:t>a&lt;b/( 2)</a:t>"), "{xml}");
         let start = xml.find("<xdr:sp>").unwrap();
         let end = start + BOX.len();
         let mut data = xml.replacen(" 2</m:t>", " 3</m:t>", 1).into_bytes();
         let limit = data.len();
         follow(&mut data, (start, end), limit);
         let now = String::from_utf8(data).unwrap();
-        assert!(now.contains("<a:t>a&lt;b 3</a:t>"), "{now}");
+        assert!(now.contains("<a:t>a&lt;b/( 3)</a:t>"), "{now}");
         assert_eq!(now.matches("Fallback").count(), 2);
         let plain_box = "<xdr:sp/>".to_owned();
         assert_eq!(in_anchor(plain_box.clone()), plain_box);

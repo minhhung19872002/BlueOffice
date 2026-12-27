@@ -1348,7 +1348,12 @@ fn sheet_xml(
                     .unwrap_or_else(|| CellRange::single(CellRef::new(0, 0)));
                 let _ = write!(out, "<dimension ref=\"{dim}\"/>");
             }
-            "sheetViews" if !ws.views.is_empty() => write_views(out, ws),
+            // A sheet without a view opens in the reference with its set row heights shrunk by
+            // the scale of the screen (15 pt become 12 at 125 %, measured), so one is always there.
+            "sheetViews" if ws.views.is_empty() => {
+                out.push_str("<sheetViews><sheetView workbookViewId=\"0\"/></sheetViews>");
+            }
+            "sheetViews" => write_views(out, ws),
             "sheetFormatPr" => write_format(out, ws),
             // §18.3.1.26 customSheetViews
             "customSheetViews" => {
@@ -2018,7 +2023,16 @@ fn table_xml(t: &Table) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::relative_target;
+    use super::{relative_target, sheet_xml, SharedStrings};
+
+    /// §18.3.1.88: a sheet always has a view, see `sheet_xml`.
+    #[test]
+    fn a_sheet_without_views_is_written_with_one() {
+        let ws = bo_model::sheet::Worksheet::default();
+        let xml = sheet_xml(&ws, &mut SharedStrings::default(), &[], &[], None);
+        let view = "<sheetViews><sheetView workbookViewId=\"0\"/></sheetViews>";
+        assert!(xml.contains(view), "{xml}");
+    }
 
     #[test]
     fn relative_targets() {

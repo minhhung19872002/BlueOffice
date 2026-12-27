@@ -209,9 +209,10 @@ fn place_sign_and_validate_with_the_own_trusted_list() {
     enter(&mut w);
     assert!(!w.dialog_open25(), "{:?}", texts(&mut w));
     let req = w.take_requests();
-    let [ReaderRequest::SaveOpen { name, bytes }] = req.as_slice() else {
+    let [ReaderRequest::SaveOpenParts { name, parts }] = req.as_slice() else {
         panic!("{} requests", req.len());
     };
+    let bytes = parts.clone().into_vec().expect("reads");
     assert_eq!(name, "one-signed.pdf");
     assert!(!w.view().expect("view").doc().modified());
     // The signed copy: intact, but the signer is unknown: amber.
@@ -295,7 +296,7 @@ fn signs_empty_fields_and_files_with_cross_reference_streams() {
             ..bo_pdfread::SaveOptions::default()
         })
         .expect("save");
-    assert!(!bo_sign::pdf::can_sign(&bytes), "object streams");
+    assert!(!bo_sign::pdf::can_sign(&bytes.as_slice()), "object streams");
     let mut w = reader(bytes, &folder);
     assert!(!w.dim25("sign.doc"));
     // The panel is opened from View Setting and offers the empty field.
@@ -311,9 +312,10 @@ fn signs_empty_fields_and_files_with_cross_reference_streams() {
     let target = Target::Field("Approval".into(), 0, [100.0, 300.0, 300.0, 360.0]);
     w.sign25(&pki.signer, &target, &Wording::default(), None)
         .expect("signs");
-    let Some(ReaderRequest::SaveOpen { bytes, .. }) = w.take_requests().pop() else {
+    let Some(ReaderRequest::SaveOpenParts { parts, .. }) = w.take_requests().pop() else {
         panic!("signed copy");
     };
+    let bytes = parts.into_vec().expect("reads");
     let mut w = reader(bytes, &folder);
     assert_eq!(w.signature_rows25().len(), 1);
     assert!(w.dim25("sign.doc"), "the field is signed");
@@ -326,9 +328,10 @@ fn signs_empty_fields_and_files_with_cross_reference_streams() {
     };
     w.sign25(&pki.signer, &Target::Invisible, &words, None)
         .expect("certifies");
-    let Some(ReaderRequest::SaveOpen { bytes, .. }) = w.take_requests().pop() else {
+    let Some(ReaderRequest::SaveOpenParts { parts, .. }) = w.take_requests().pop() else {
         panic!("certified copy");
     };
+    let bytes = parts.into_vec().expect("reads");
     let mut w = reader(bytes, &folder);
     let rows = w.signature_rows25();
     assert!(rows[0].lines.iter().any(|l| l.contains("certification")));
@@ -372,4 +375,91 @@ fn an_earlier_state_is_offered_and_asks_for_a_name() {
     assert!(texts(&mut w).iter().any(|t| t.contains("the disk is full")));
     enter(&mut w);
     assert_eq!(w.take_requests(), [ReaderRequest::SaveAs]);
+    // What a signed file keeps is said once, and closing waits until it was read.
+    let title = w.strings.get("pdfKept37.title").to_owned();
+    w.kept_deleted(path);
+    assert!(w.unsaved_told36() && texts(&mut w).contains(&title));
+    enter(&mut w);
+    w.kept_deleted(path);
+    assert!(!w.unsaved_told36() && !texts(&mut w).contains(&title));
+}
+
+/// Self-made keys only: the list of digital IDs is a file of the test.
+#[test]
+fn a_file_is_protected_for_certificates_and_opened_with_an_id() {
+    use bo_sign::create::{self_signed, NewId};
+    let id = |name: &str| {
+        let new = NewId {
+            name: name.into(),
+            years: 1,
+            ..NewId::default()
+        };
+        self_signed(&new).expect("made")
+    };
+    let folder = Folder::new("cert36");
+    let mut w = reader(pdf(2), &folder);
+    let me = id("Me Myself");
+    w.run_command("sign.ids", &Fixed);
+    add_file_id(&mut w, &folder, &to_pkcs12(&me, PASSWORD));
+    w.handle(Input::Key(Key::Escape, Mods::default()), &Fixed);
+    w.open_certify36();
+    assert_eq!(title(&mut w), "Certificate Protection");
+    assert!(texts(&mut w).iter().any(|t| t == "Me Myself"));
+    // Somebody else, who may only read and print.
+    let other = id("Some Other");
+    assert!(w.file_picked25(
+        "cert36.file",
+        &folder.0.join("o.cer"),
+        other.certificate_der()
+    ));
+    assert!(texts(&mut w).iter().any(|t| t == "Some Other"));
+    for tick in ["copy", "modify", "annot"] {
+        button(&mut w, tick);
+    }
+    button(&mut w, "ok");
+    assert!(w.form25().is_none());
+    assert_eq!(
+        w.take_requests().pop(),
+        Some(ReaderRequest::Command("prot.certApply".into()))
+    );
+    let r = w.take_ready36().expect("ready");
+    assert_eq!(r.envelopes.len(), 2, "one for each set of permissions");
+    let d = w.view_mut().expect("view").doc_mut();
+    d.set_certificate_protection(&r.seed, &r.envelopes, r.cipher, r.metadata)
+        .expect("protects");
+    let file = folder.0.join("locked.pdf");
+    std::fs::write(&file, d.save().expect("saves")).expect("written");
+    // Opened again: the ID is found, its password asked for.
+    let open = |w: &mut ReaderWindow| {
+        w.password_needed25(&file);
+        assert_eq!(title(w), "Open Protected File");
+        w.handle(Input::Text("wrong".into()), &Fixed);
+        enter(w);
+        assert!(texts(w)
+            .iter()
+            .any(|t| t.starts_with("The password is wrong")));
+        w.handle(Input::Text(PASSWORD.into()), &Fixed);
+        enter(w);
+        let Some(ReaderRequest::OpenWithPassword { password, .. }) = w.take_requests().pop() else {
+            panic!("opens");
+        };
+        let bytes = std::fs::read(&file).expect("read");
+        PdfDocument::open_with_password(bytes, bo_pdfread::standard_fonts(), &password)
+            .expect("opens")
+    };
+    let d = open(&mut w);
+    assert!(d.page_count() == 2 && !d.owner_needed());
+    let theirs = Folder::new("cert36-other");
+    let mut w = reader(pdf(1), &theirs);
+    // Without an ID it says so.
+    w.password_needed25(&file);
+    assert!(texts(&mut w)
+        .iter()
+        .any(|t| t.starts_with("None of your digital IDs")));
+    enter(&mut w);
+    w.run_command("sign.ids", &Fixed);
+    add_file_id(&mut w, &theirs, &to_pkcs12(&other, PASSWORD));
+    w.handle(Input::Key(Key::Escape, Mods::default()), &Fixed);
+    let r = open(&mut w).rights();
+    assert!(r.print && !(r.copy || r.modify || r.fill || r.assemble));
 }

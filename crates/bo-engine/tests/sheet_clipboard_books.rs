@@ -231,6 +231,43 @@ fn formats_rules_notes_links_and_widths_come_along() {
     assert_eq!(ws.charts.len(), 1);
     let data_of = ws.charts[0].plots[0].series[0].val_ref.clone().unwrap();
     assert!(data_of.contains("[1]Src"), "{data_of}");
+    let link = &wb.external_links[0];
+    let at = link.sheets.iter().position(|s| s == "Src").unwrap();
+    assert!(!link.cells[at].is_empty(), "what the chart reads is kept");
+    // The parts of the chart are there once: none of the sheet the block came in on.
+    let parts = |b: &SheetEngine| -> Vec<String> {
+        (b.workbook().unwrap().opaque.parts.iter())
+            .filter(|p| p.name.starts_with("/xl/charts/chart"))
+            .map(|p| p.name.clone())
+            .collect()
+    };
+    let own = ws.charts[0].part.clone();
+    assert!(parts(&b).iter().all(|p| *p == own), "{:?}", parts(&b));
+}
+
+/// A chart read from a file brings its parts along, once.
+#[test]
+fn a_chart_of_a_file_leaves_no_second_part() {
+    let mut a = source();
+    put(&mut a, 0, &[("A1", "1"), ("A2", "2"), ("A3", "3")]);
+    run(
+        &mut a,
+        &json!({ "cmd": "insertChart", "sheet": 0, "range": rng("A1:A3"), "kind": "column" }),
+    );
+    let file = bo_xlsx::write_xlsx(a.workbook().unwrap()).unwrap();
+    let mut a = SheetEngine::new();
+    a.open(&file, "source.xlsx").unwrap();
+    let copied = data(&mut a, "A:H");
+    let mut b = target();
+    take(&mut b, &copied);
+    paste(&mut b, "C1", &json!({}));
+    let saved = bo_xlsx::write_xlsx(b.workbook().unwrap()).unwrap();
+    let again = bo_xlsx::read_xlsx(&saved).unwrap();
+    assert_eq!(again.sheets[0].charts.len(), 1);
+    let charts = (again.opaque.parts.iter())
+        .filter(|p| p.name.starts_with("/xl/charts/chart"))
+        .count();
+    assert_eq!(charts, 1);
 }
 
 #[test]
@@ -431,4 +468,320 @@ fn cells_of_a_shared_formula_are_copied_like_others() {
         &json!({ "cmd": "paste", "sheet": 1, "row": 0, "col": 0 }),
     );
     assert_eq!(formula(&a, 1, "A1"), "Sheet1!A3*10");
+}
+
+/// Every prefix of every XML part is declared; the parts are given back.
+fn declared(bytes: &[u8]) -> Vec<(String, String)> {
+    let pkg = bo_opc::Package::read(bytes, &bo_opc::Limits::default()).unwrap();
+    let xml = |p: &&bo_opc::Part| p.data.starts_with(b"<");
+    (pkg.parts().iter().filter(xml))
+        .map(|p| {
+            let missing = bo_opc::namespaces::undeclared(&p.data);
+            assert!(missing.is_empty(), "{}: {missing:?}", p.name);
+            let text = String::from_utf8(p.data.clone()).unwrap();
+            (p.name.clone(), text)
+        })
+        .collect()
+}
+
+// Namespaces in XML 1.0, §5: markup with prefixes that only the root of its old part declared.
+#[test]
+fn kept_markup_finds_its_prefixes_where_it_lands() {
+    const REV: &str = "http://schemas.microsoft.com/office/spreadsheetml/2014/revision";
+    const A14: &str = "http://schemas.microsoft.com/office/drawing/2010/main";
+    let mut a = source();
+    put(&mut a, 0, &[("A1", "1"), ("A2", "2")]);
+    for c in [
+        json!({ "cmd": "setValidation", "sheet": 0, "range": rng("A1"),
+            "spec": { "kind": "list", "formula1": "=$A$1:$A$2" } }),
+        json!({ "cmd": "addCf", "sheet": 0, "range": rng("A1:A2"),
+            "rule": { "kind": "expression", "formula": "=A1>1", "style": { "bold": true } } }),
+        json!({ "cmd": "insertDrawing", "sheet": 0, "from": [3, 0], "to": [6, 2],
+            "shape": "rect", "text": "t" }),
+    ] {
+        run(&mut a, &c);
+    }
+    // As another program writes them: the prefixes stand on the roots alone.
+    let saved = a.save("xlsx", 0).unwrap();
+    let mut pkg = bo_opc::Package::read(&saved, &bo_opc::Limits::default()).unwrap();
+    let mut change = |part: &str, edits: &[(&str, String)]| {
+        let mut text = String::from_utf8(pkg.part(part).unwrap().data.clone()).unwrap();
+        for (old, new) in edits {
+            assert!(text.contains(old), "{part}: {old} in {text}");
+            text = text.replacen(old, new, 1);
+        }
+        pkg.put_part(part, text.into_bytes());
+    };
+    change(
+        "/xl/worksheets/sheet1.xml",
+        &[
+            ("<worksheet ", format!("<worksheet xmlns:xr=\"{REV}\" ")),
+            ("<dataValidation ", "<dataValidation xr:uid=\"{1}\" ".into()),
+            ("<cfRule ", "<cfRule xr:uid=\"{2}\" ".into()),
+        ],
+    );
+    let hidden = "<a:extLst><a:ext uri=\"{909E8E84-426E-40DD-AFC4-6F175D3DCCD1}\"><a14:hiddenFill><a:noFill/></a14:hiddenFill></a:ext></a:extLst></xdr:spPr>";
+    change(
+        "/xl/drawings/drawing1.xml",
+        &[
+            ("<xdr:wsDr ", format!("<xdr:wsDr xmlns:a14=\"{A14}\" ")),
+            ("</xdr:spPr>", hidden.into()),
+        ],
+    );
+    let bytes = pkg.write().unwrap();
+    let open = || {
+        let mut e = SheetEngine::new();
+        e.open(&bytes, "source.xlsx").unwrap();
+        e
+    };
+
+    let mut same = open();
+    let copied = data(&mut same, "A1:D9");
+    run(
+        &mut same,
+        &json!({ "cmd": "paste", "sheet": 1, "row": 0, "col": 0, "range": rng("A1") }),
+    );
+    let mut other = target();
+    take(&mut other, &copied);
+    paste(&mut other, "A1", &json!({}));
+    for (e, sheet) in [(&mut same, 1), (&mut other, 0)] {
+        let ws = &e.workbook().unwrap().sheets[sheet];
+        assert_eq!(ws.data_validations.len(), 1);
+        // The id names the rule that was copied.
+        let ids = ws.data_validations.iter().flat_map(|d| &d.attrs);
+        assert!(ids.into_iter().all(|k| k.0 != "xr:uid"));
+        let parts = declared(&e.save("xlsx", 0).unwrap());
+        let drawings = parts.iter().filter(|p| p.0.contains("/drawings/drawing"));
+        assert_eq!(drawings.count(), sheet + 1);
+    }
+    // A copied sheet too.
+    let mut e = open();
+    run(&mut e, &json!({ "cmd": "copySheet", "sheet": 0 }));
+    let parts = declared(&e.save("xlsx", 0).unwrap());
+    let ids: usize = parts.iter().map(|p| p.1.matches("\"{1}\"").count()).sum();
+    assert_eq!(ids, 1);
+}
+
+// ECMA-376 Part 1, §18.3.1.73 row, §18.3.1.81 sheetFormatPr: files have `x14ac:dyDescent` there.
+#[test]
+fn copied_cells_have_no_attributes_with_unknown_prefixes() {
+    use bo_model::sheet::{Cell, RowInfo, Workbook};
+    let mut wb = Workbook::new();
+    let descent = vec![("x14ac:dyDescent".to_owned(), "0.25".to_owned())];
+    let row = RowInfo {
+        height: Some(30.0),
+        custom_height: true,
+        attrs: descent.clone(),
+        ..RowInfo::default()
+    };
+    wb.sheets[0].format.attrs = descent;
+    wb.sheets[0].rows.insert(0, row);
+    let cell = Cell::new(CellValue::Number(1.0));
+    wb.sheets[0].cells.insert((0, 0), cell);
+    let mut a = SheetEngine::new();
+    a.open(&bo_xlsx::write_xlsx(&wb).unwrap(), "source.xlsx")
+        .unwrap();
+    assert_eq!(a.workbook().unwrap().sheets[0].rows[&0].attrs.len(), 1);
+    let clip = data(&mut a, "1:1");
+    let clip: Value = serde_json::from_str(clip["data"].as_str().unwrap()).unwrap();
+    let book = base64::engine::general_purpose::STANDARD
+        .decode(clip["book"].as_str().unwrap())
+        .unwrap();
+    let ws = &bo_xlsx::read_xlsx(&book).unwrap().sheets[0];
+    assert_eq!((ws.format.attrs.len(), ws.rows[&0].attrs.len()), (0, 0));
+    assert_eq!(ws.rows[&0].height, Some(30.0));
+}
+
+#[test]
+fn swapped_formulas_of_another_workbook_read_the_right_cells() {
+    let mut a = source();
+    put(&mut a, 1, &[("A1", "7"), ("D10", "100")]);
+    put(
+        &mut a,
+        0,
+        &[
+            ("B1", "2"),
+            ("B2", "='Other one'!A1"),
+            ("B3", "='Other one'!$A$1*B1"),
+            ("B4", "=Src!$B$1+$H20"),
+        ],
+    );
+    let clip = data(&mut a, "A1:B5");
+    let mut b = target();
+    run(&mut b, &json!({ "cmd": "takeClip", "data": clip["data"] }));
+    paste(&mut b, "D10", &json!({ "transpose": true }));
+    let text = |at: &str| {
+        let ws = &b.workbook().unwrap().sheets[0];
+        let f = ws.cell_a1(at).and_then(|c| c.formula.as_ref());
+        f.map(|f| f.text.replace('\'', "")).unwrap_or_default()
+    };
+    assert_eq!(text("E11"), "[1]Other one!D10");
+    assert_eq!(text("F11"), "[1]Other one!$A$1*D11");
+    assert_eq!(text("G11"), "[1]Src!$D$11+$H20");
+    assert_eq!(value(&b, "F11"), CellValue::Number(14.0));
+}
+
+/// The source of the measured cut, and what is cut.
+fn cut_source() -> (SheetEngine, Value) {
+    let mut a = source();
+    put(&mut a, 1, &[("A1", "70"), ("C1", "=Src!A2")]);
+    run(
+        &mut a,
+        &json!({ "cmd": "defineName", "name": "Nm", "refersTo": "=Src!$A$2" }),
+    );
+    put(
+        &mut a,
+        0,
+        &[
+            ("A1", "1"),
+            ("A2", "2"),
+            ("A3", "3"),
+            ("A4", "4"),
+            ("A5", "5"),
+            ("A6", "6"),
+            ("B1", "=A1"),
+            ("B2", "=A5"),
+            ("B3", "=SUM(A1:A3)"),
+            ("B4", "='Other one'!A1"),
+            ("H1", "=A1"),
+            ("H2", "=SUM(A1:A3)"),
+            ("H3", "=B3"),
+            ("H4", "=Nm"),
+        ],
+    );
+    run(
+        &mut a,
+        &json!({ "cmd": "insertChart", "sheet": 0, "range": rng("A1:A3"), "kind": "column" }),
+    );
+    run(
+        &mut a,
+        &json!({ "cmd": "copy", "sheet": 0, "range": rng("A1:B4"), "cut": true }),
+    );
+    let data = run(
+        &mut a,
+        &json!({ "cmd": "clipData", "name": "source.xlsx", "cut": "t-1" }),
+    );
+    (a, data)
+}
+
+fn text_of(e: &SheetEngine, sheet: usize, a1: &str) -> String {
+    let ws = &e.workbook().unwrap().sheets[sheet];
+    let f = ws.cell_a1(a1).and_then(|c| c.formula.as_ref());
+    f.map(|f| f.text.replace('\'', "")).unwrap_or_default()
+}
+
+#[test]
+fn cut_cells_move_to_the_other_workbook() {
+    let (mut a, copied) = cut_source();
+    let mut b = target();
+    let took = run(
+        &mut b,
+        &json!({ "cmd": "takeClip", "data": copied["data"] }),
+    );
+    assert_eq!(
+        (&took["taken"], &took["cut"]),
+        (&json!(true), &json!("t-1"))
+    );
+    paste(&mut b, "C5", &json!({}));
+    for (at, f, v) in [
+        ("D5", "C5", 1.0),
+        ("D6", "[1]Src!A5", 5.0),
+        ("D7", "SUM(C5:C7)", 6.0),
+        ("D8", "[1]Other one!A1", 70.0),
+    ] {
+        assert_eq!(text_of(&b, 0, at), f, "{at}");
+        assert_eq!(value(&b, at), CellValue::Number(v), "{at}");
+    }
+    // Pasted once.
+    let again = json!({ "cmd": "paste", "sheet": 0, "row": 20, "col": 0 });
+    assert_eq!(run(&mut b, &again), Value::Null);
+
+    // The source is as it was until it is told.
+    assert_eq!(value(&a, "A1"), CellValue::Number(1.0));
+    let before = a.workbook().unwrap().clone();
+    let taken = json!({ "cmd": "cutTaken", "book": "b.xlsx", "to": "Dst", "row": 4, "col": 2 });
+    assert_eq!(run(&mut a, &taken)["removed"], true);
+    let wb = a.workbook().unwrap();
+    assert_eq!(wb.sheets.len(), 2);
+    assert_eq!(wb.external_links.len(), 1);
+    assert_eq!(wb.external_links[0].target, "b.xlsx");
+    for at in ["A1", "A4", "B1", "B4"] {
+        assert_eq!(value(&a, at), CellValue::Empty, "{at}");
+    }
+    for (at, f, v) in [
+        ("H1", "[1]Dst!C5", 1.0),
+        ("H2", "SUM([1]Dst!C5:C7)", 6.0),
+        ("H3", "[1]Dst!D7", 6.0),
+        ("H4", "Nm", 2.0),
+    ] {
+        assert_eq!(text_of(&a, 0, at), f, "{at}");
+        assert_eq!(value(&a, at), CellValue::Number(v), "{at}");
+    }
+    assert_eq!(text_of(&a, 1, "C1"), "[1]Dst!C6");
+    let name = &a.workbook().unwrap().defined_names[0].formula;
+    assert_eq!(name.replace('\'', ""), "[1]Dst!$C$6");
+    let file = a.save("xlsx", 0).unwrap();
+    let mut saved = SheetEngine::new();
+    saved.open(&file, "source.xlsx").unwrap();
+    assert_eq!(value(&saved, "H2"), CellValue::Number(6.0));
+    // Told once; one step back brings all of it.
+    assert_eq!(run(&mut a, &taken)["removed"], false);
+    a.undo().unwrap();
+    assert_eq!(
+        a.workbook().unwrap().sheets[0].cells,
+        before.sheets[0].cells
+    );
+    assert_eq!(a.workbook().unwrap().external_links.len(), 0);
+}
+
+#[test]
+fn cut_cells_stay_when_they_cannot_leave() {
+    let taken = |book: &str, to: &str, row: u32| json!({ "cmd": "cutTaken", "book": book, "to": to, "row": row, "col": 0 });
+    let removed = |e: &mut SheetEngine, c: &Value| {
+        let out = e.exec_json(&c.to_string());
+        out.is_ok_and(|t| t.contains("true"))
+    };
+    let (mut a, copied) = cut_source();
+    let before = a.workbook().unwrap().sheets.clone();
+    for c in [
+        taken("", "Dst", 0),
+        taken("b.xlsx", "", 0),
+        taken("b.xlsx", "[2]x", 0),
+        taken("b.xlsx", "Dst", 1_048_575),
+    ] {
+        assert!(!removed(&mut a, &c), "{c}");
+        assert_eq!(a.workbook().unwrap().sheets, before);
+        assert_eq!(a.workbook().unwrap().external_links.len(), 0);
+    }
+    // Copied there instead: the other window did not answer.
+    let mut b = target();
+    let took = run(
+        &mut b,
+        &json!({ "cmd": "takeClip", "data": copied["data"], "copy": true }),
+    );
+    assert_eq!(took["cut"], Value::Null);
+    paste(&mut b, "C5", &json!({}));
+    assert_eq!(text_of(&b, 0, "D6"), "C9");
+    // Changed since they were cut.
+    put(&mut a, 0, &[("A2", "20")]);
+    assert!(!removed(&mut a, &taken("b.xlsx", "Dst", 0)));
+    assert_eq!(value(&a, "A1"), CellValue::Number(1.0));
+    // Copied cells are never taken away.
+    data(&mut a, "A1:A3");
+    assert!(!removed(&mut a, &taken("b.xlsx", "Dst", 0)));
+    // A table other cells read.
+    let mut c = source();
+    put(&mut c, 0, &[("A1", "h"), ("A2", "3")]);
+    run(
+        &mut c,
+        &json!({ "cmd": "createTable", "sheet": 0, "range": rng("A1:A2") }),
+    );
+    let name = c.workbook().unwrap().sheets[0].tables[0].name.clone();
+    put(&mut c, 1, &[("A1", &format!("=SUM({name}[h])"))]);
+    run(
+        &mut c,
+        &json!({ "cmd": "copy", "sheet": 0, "range": rng("A1:A2"), "cut": true }),
+    );
+    assert!(!removed(&mut c, &taken("b.xlsx", "Dst", 0)));
+    assert_eq!(value(&c, "A2"), CellValue::Number(3.0));
 }

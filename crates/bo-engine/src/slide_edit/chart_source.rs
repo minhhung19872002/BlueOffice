@@ -45,7 +45,7 @@ struct Opened {
 }
 
 /// The embedded workbook of a chart part: its relationship and its part.
-fn book_of(pres: &Presentation, part: &str) -> Option<(String, String)> {
+pub(super) fn book_of(pres: &Presentation, part: &str) -> Option<(String, String)> {
     read_rels(pres, part)
         .into_iter()
         .find(|r| r.rel_type == REL_PACKAGE && r.mode == TargetMode::Internal)
@@ -58,7 +58,7 @@ fn open(pres: &Presentation, slide: usize, id: u32) -> Option<Opened> {
     let part = chart_part_of(pres, slide, n)?;
     let mut chart = bo_xlsx::chart_write::parse_chart_part(pres.part_data(&part)?, &part)?;
     let book = book_of(pres, &part)
-        .and_then(|(rid, name)| Some((rid, bo_xlsx::read_xlsx(pres.part_data(&name)?).ok()?)));
+        .and_then(|(rid, name)| Some((rid, crate::slide_edit::chart_book::read(pres, &name)?)));
     if let Some((rid, wb)) = book {
         return Some(Opened {
             part,

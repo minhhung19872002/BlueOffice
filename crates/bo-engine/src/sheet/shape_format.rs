@@ -10,6 +10,7 @@ use super::shapes_copy::{image_name, new_key};
 use super::smartart_cmd::image_bytes;
 use super::{shape_theme, SheetEngine};
 use crate::doc_picstyle::{self, PicStyleCommand};
+use crate::slide_edit::math::CaretState;
 use crate::{Engine, EngineError, Result};
 use bo_model::sheet::Workbook;
 use bo_model::slide::{Presentation, RawPart, Rel, XmlElement, XmlNode};
@@ -378,9 +379,21 @@ impl SheetEngine {
         indexes: &[usize],
         command: &Value,
     ) -> Result<Value> {
+        self.run_on_slide(sheet, indexes, command, &mut None)
+    }
+
+    /// [`SheetEngine::format_shapes`]; with `math`, a command of the math caret, which stands
+    /// where `math` says and afterwards what it says. `gone`: the command took the object away.
+    pub(super) fn run_on_slide(
+        &mut self,
+        sheet: usize,
+        indexes: &[usize],
+        command: &Value,
+        math: &mut Option<(Option<CaretState>, bool)>,
+    ) -> Result<Value> {
         let name = name_of(command);
         let own = Direct::parse(command);
-        if own.is_none() && !QUERIES.contains(&name) && !EDITS.contains(&name) {
+        if math.is_none() && own.is_none() && !QUERIES.contains(&name) && !EDITS.contains(&name) {
             return Err(EngineError::BadCommand(format!("not for a sheet: {name}")));
         }
         let geom = self.geometry(sheet)?.clone();
@@ -454,14 +467,15 @@ impl SheetEngine {
             }
             (pres, json!({}), nodes)
         } else {
-            let (pres, answer) = self.on_slide(pres, placed.len(), command)?;
+            let (pres, answer) = self.on_slide(pres, placed.len(), command, math)?;
             let shapes = pres.slides.first().map_or(&[][..], |s| &s.data.shapes);
             let nodes = shapes.iter().map(bo_pptx::write_node).collect();
             (pres, answer, nodes)
         };
         let refused = answer.get("error").is_some_and(|e| !e.is_null());
         if !edits(command) || refused || nodes.len() != placed.len() {
-            return Ok(json!({ "result": answer, "changed": false }));
+            let gone = math.is_some() && !refused && nodes.is_empty();
+            return Ok(json!({ "result": answer, "changed": false, "gone": gone }));
         }
         let mut changed = Vec::new();
         for (p, now) in placed.into_iter().zip(nodes) {
@@ -520,6 +534,7 @@ impl SheetEngine {
         pres: Presentation,
         count: usize,
         command: &Value,
+        math: &mut Option<(Option<CaretState>, bool)>,
     ) -> Result<(Presentation, Value)> {
         let mut e = Engine::new();
         // Text effects and boxes that fit their text are measured with the sheet's fonts.
@@ -528,7 +543,15 @@ impl SheetEngine {
         let done = e
             .load_presentation(pres, "shapes.pptx")
             .and_then(|_| e.slide_command_json(&json!({ "cmd": "select", "ids": ids }).to_string()))
-            .and_then(|_| e.slide_command_json(&command.to_string()));
+            .and_then(|_| {
+                if let Some((caret, latex)) = math {
+                    e.place_math(FIRST_ID, caret.as_ref(), *latex);
+                }
+                e.slide_command_json(&command.to_string())
+            });
+        if let Some((caret, _)) = math {
+            *caret = e.math_state();
+        }
         std::mem::swap(&mut e.fonts, &mut self.fonts);
         let answer = serde_json::from_str(&done?).unwrap_or_default();
         Ok((e.pres.take().ok_or(EngineError::NoDocument)?, answer))
@@ -572,6 +595,24 @@ fn new_images(
     failed.map_or(Ok(images), Err)
 }
 
+/// The properties of a shape and of those in it, without places and turns.
+fn look(obj: &XmlElement) -> Vec<String> {
+    let mut out = Vec::new();
+    for e in shape_xml::elements(obj) {
+        match local(&e.name) {
+            "sp" | "grpSp" => out.extend(look(e)),
+            "spPr" => out.extend(
+                shape_xml::elements(e)
+                    .filter(|p| local(&p.name) != "xfrm")
+                    .map(shape_xml::to_text),
+            ),
+            "style" | "txBody" => out.push(shape_xml::to_text(e)),
+            _ => {}
+        }
+    }
+    out
+}
+
 /// Writes object `index`, in the drawing part too when it is there.
 fn put_back(
     wb: &mut Workbook,
@@ -587,7 +628,11 @@ fn put_back(
         .get(index)
         .ok_or_else(missing)?
         .clone();
-    let xml = shape_xml::to_text(now);
+    let mut xml = shape_xml::to_text(now);
+    if bo_xlsx::ink::part_of(&xml).is_some() && look(was) != look(now) {
+        // Strokes have no fill, outline or effect of a shape: with one the ink becomes a shape.
+        xml = bo_xlsx::ink::as_shapes(&xml);
+    }
     if g.in_file && images.is_empty() {
         let kept = bo_xlsx::group::edit_object(wb, sheet, index, &|x| {
             if x == g.grp_sp {

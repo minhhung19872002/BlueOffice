@@ -1,6 +1,6 @@
 //! Formula tokenizer (ECMA-376 Part 1, §18.17.2 formula lexical grammar).
 
-use crate::ast::{BinaryOp, StructItem, StructRef};
+use crate::ast::{BinaryOp, StructItem, StructRef, LOST};
 use crate::parser::{ParseError, ParseOptions, RefStyle};
 use crate::reference::{
     parse_row_number, scan_a1_cell, scan_col_only, scan_row_only, CellAddr, RefKind, Reference,
@@ -274,7 +274,10 @@ impl<'a> Lexer<'a> {
     /// Token following a sheet qualifier: a reference, a name or `#REF!`.
     fn after_sheet(&mut self, sheet: SheetRef) -> Result<Tok, ParseError> {
         if self.peek_char() == Some('#') {
-            return self.error_literal();
+            return Ok(match self.error_literal()? {
+                Tok::Error(ErrorKind::Ref) => Tok::Name(Some(sheet), LOST.to_owned()),
+                other => other,
+            });
         }
         if let Some((kind, len)) = self.scan_ref(self.rest()) {
             self.pos += len;

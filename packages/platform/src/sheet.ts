@@ -788,6 +788,8 @@ export interface PivotFieldOptions {
   sortBy: number | null;
   /** Hidden item indices. */
   hidden: number[];
+  /** Collapsed item indices; left out in an update, they stay as they are. */
+  collapsed?: number[];
 }
 
 /** ECMA-376 `ST_PivotFilterType` values used by label, value and top-N filters. */
@@ -971,6 +973,11 @@ export interface PivotInfo {
   name: string;
   /** Other pivot tables on the same cache (shared groupings and calculated fields). */
   sharedWith?: { sheet: number; sheetName: string; name: string }[];
+  /**
+   * The + / − buttons in front of the outer items: row, column and the left edge of the button
+   * in points from the edge of the cell where the text starts.
+   */
+  drill?: [number, number, number][];
   /** The value cells of the report (`null` without value fields). */
   dataArea?: SheetRange | null;
   location: SheetRange;
@@ -1090,6 +1097,8 @@ export interface SheetDrawing {
   takesText?: boolean;
   /** A shape with an equation: a double click edits it. */
   equation?: boolean;
+  /** Hand drawing. */
+  ink?: boolean;
   /** Sizing from a corner keeps the proportions. */
   lockAspect?: boolean;
   /** Box on the drawn grid in points, when a view was given (`null`: not on it). */
@@ -1108,6 +1117,33 @@ export type SheetShapeAlign =
   'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom' | 'distributeH' | 'distributeV';
 
 /** Equations of a shape (`equation`): `null` is one the linear format cannot hold. */
+/** The caret in an equation as the engine takes it back. */
+export interface MathCaret {
+  /** Which equation of the object. */
+  index: number;
+  path: [number, number][];
+  offset: number;
+  selected?: boolean;
+  text?: boolean | null;
+}
+
+/** Answer of `shapeMath`. */
+export interface SheetMathResult {
+  /** Points of the sheet; `null` when the caret is in no equation. */
+  math: SlideMathState | null;
+  /** The object `[x, y, width, height]`, points of the sheet. */
+  frame: [number, number, number, number];
+  caret: MathCaret | null;
+  changed: boolean;
+  /** It typed or took back one character. */
+  typed: boolean;
+  /** The equation was empty and its object went. */
+  gone: boolean;
+  /** `mathUnsupported`: markup the caret cannot go into. */
+  error?: string | null;
+  structures?: MathSection[] | null;
+}
+
 export interface SheetEquations {
   items: (EquationInfo | null)[];
   templates: EquationTemplate[];
@@ -1158,6 +1194,8 @@ export type SheetCommand =
   /** Workbook views (SHEET-VIEW-001). */
   | import('./sheetViews').SheetViewCommand
   | import('./sheetLooks').SheetLookCommand
+  /** Hand drawing over the cells (CORE-INK-001). */
+  | import('./sheetInk').SheetInkCommand
   | { cmd: 'presets' }
   /** File › Info document properties (CORE-UI-002) → `DocProperties`. */
   | import('./docProperties').DocPropertiesCommand
@@ -1571,8 +1609,22 @@ export type SheetCommand =
       cell: [number, number];
       text: string;
       latex?: boolean;
+      /** An empty one, then typed in place. */
+      blank?: boolean;
       /** Name without its number. */
       name: string;
+    }
+  /** A command of the caret in an equation of an object; answer: `SheetMathResult`. */
+  | {
+      cmd: 'shapeMath';
+      sheet: number;
+      index: number;
+      /** `mathEnter` counts `at` from the corner of the object. */
+      command: SlideCommand;
+      caret?: MathCaret;
+      latex?: boolean;
+      /** One undo step with the command before it. */
+      join?: boolean;
     }
   | {
       cmd: 'setEquation';
@@ -1692,9 +1744,11 @@ export type SheetCommand =
   /** `areas`: the other selected ranges, copied as one block with `range`. */
   | { cmd: 'copy'; sheet: number; range: SheetRange; cut?: boolean; areas?: SheetRange[] }
   /** The copied cells for other windows and programs, right after `copy`: {@link SheetClipData}. */
-  | { cmd: 'clipData'; name: string }
-  /** Cells another window (`data`) or program (`html`) copied, as the copied ones: `{ taken }`. */
-  | { cmd: 'takeClip'; data?: string; html?: string; xml?: string }
+  | { cmd: 'clipData'; name: string; cut?: string }
+  /** Cells another window (`data`) or program (`html`) copied, as the copied ones: `{ taken, cut? }`. */
+  | { cmd: 'takeClip'; data?: string; html?: string; xml?: string; copy?: boolean }
+  /** The cells cut here are in another workbook now: they leave this one, `{ removed }`. */
+  | { cmd: 'cutTaken'; book: string; to: string; row: number; col: number }
   | {
       cmd: 'paste';
       sheet: number;
@@ -1711,6 +1765,8 @@ export type SheetCommand =
       noBorders?: boolean;
       /** The conditional formats of the target stay beside those of the copied cells. */
       mergeRules?: boolean;
+      /** Pictures, charts and shapes over the copied cells stay behind. */
+      cellsOnly?: boolean;
       /** Paste Special › Operation with the destination cells. */
       operation?: 'none' | 'add' | 'subtract' | 'multiply' | 'divide';
     }
@@ -1734,6 +1790,8 @@ export type SheetCommand =
       dest?: CellAt | null;
       labels?: PivotLabels;
     } & Partial<PivotAreas>)
+  /** Rows in whole pixels of a screen of `ppp` device pixels a point at 100 % zoom → `{ changed }`. */
+  | { cmd: 'displayScale'; ppp?: number }
   | { cmd: 'pivots'; sheet: number }
   /** Styles of the PivotTable gallery with preview colours → `TableStyleEntry[]`. */
   | { cmd: 'pivotStyles' }
@@ -1836,10 +1894,14 @@ export type SheetCommand =
   | { cmd: 'moveSheet'; from: number; to: number }
   /** Copy of a sheet at `to` (the end when left out) → `{ sheet }`. */
   | { cmd: 'copySheet'; sheet: number; to?: number }
+  /** Several sheets, or copies of them, before `before`; answer: `{ sheets }`, their places. */
+  | { cmd: 'arrangeSheets'; sheets: number[]; before: number; copy?: boolean }
   | { cmd: 'setTabColor'; sheet: number; color?: string | null }
   | { cmd: 'setSheetHidden'; sheet: number; hidden: boolean }
   | { cmd: 'batch'; cmds: SheetCommand[] }
   /** Undo history length → `{ history }`; join the steps after `since` into one (BlueScript, CORE-SCRIPT-001). */
+  /** A workbook of File › New in the language `lang`, made on day `today` (serial) → `{ file }` (base64). */
+  | { cmd: 'template'; id: string; lang: string; today: number }
   | { cmd: 'historyLen' }
   | { cmd: 'mergeHistory'; since: number }
   | { cmd: 'rangeStats'; sheet: number; ranges: SheetRange[] }
@@ -1981,6 +2043,16 @@ export type SheetCommand =
       col: number;
       /** Base name of the new sheet. */
       name?: string;
+      labels?: PivotLabels;
+    }
+  /** Expand or collapse the outer pivot item with its label in a cell, or a whole `field`. */
+  | {
+      cmd: 'pivotDrill';
+      sheet: number;
+      row: number;
+      col: number;
+      field?: number;
+      state?: 'expand' | 'collapse' | 'toggle';
       labels?: PivotLabels;
     }
   /** Hide items of a pivot field (a report filter: show the others), by item index. */

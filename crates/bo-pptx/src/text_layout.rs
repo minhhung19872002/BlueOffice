@@ -59,20 +59,20 @@ enum LinkPaint {
     Color(Rgba),
 }
 
-/// Colour of a run that is a click hyperlink (ECMA-376 Part 1, §21.1.2.3.5
-/// hlinkClick in rPr): the theme's `hlink` colour, `folHlink` once the link was
+/// Colour of a run that is a hyperlink (ECMA-376 Part 1, §21.1.2.3.5 hlinkClick in rPr, or
+/// §21.1.2.3.7 hlinkMouseOver alone, which looks the same: measured): the theme's `hlink` colour, `folHlink` once the link was
 /// followed in the show (§20.1.6.2 clrScheme). `None`: the run is not a link.
 fn link_color(props: &RunProps, env: &TextEnv<'_>) -> Option<LinkPaint> {
-    let h = &props
-        .extra
-        .iter()
-        .find(|e| e.xml.name == "a:hlinkClick")?
-        .xml;
-    let rid = h.attr("r:id").unwrap_or_default();
-    let action = h.attr("action").unwrap_or_default();
-    if rid.is_empty() && (action.is_empty() || action.eq_ignore_ascii_case("ppaction://noaction")) {
-        return None;
-    }
+    let leads = |h: &bo_model::slide::XmlElement| {
+        let action = h.attr("action").unwrap_or_default();
+        let none = action.is_empty() || action.eq_ignore_ascii_case("ppaction://noaction");
+        !none || h.attr("r:id").is_some_and(|r| !r.is_empty())
+    };
+    let link = |name: &str| {
+        let x = props.extra.iter().find(|e| e.xml.name == name)?;
+        leads(&x.xml).then_some(&x.xml)
+    };
+    let h = link("a:hlinkClick").or_else(|| link("a:hlinkMouseOver"))?;
     let keep_text = h
         .elements()
         .filter(|e| e.local() == "extLst")
@@ -128,6 +128,8 @@ struct Style {
     fx: Option<Arc<RunFx>>,
     /// Text shadow (§20.1.8.49 outerShdw in the run's effectLst).
     shadow: Option<RunShadow>,
+    /// Glow behind the letters (§20.1.8.32 glow in the run's effectLst).
+    glow: Option<RunGlow>,
     /// Bold asked of a family without a bold face (`rPr@b` on Calibri Light, Gabriola…):
     /// drawn emboldened on narrower advances, see [`SYNTH_BOLD_ADVANCE`].
     synth_bold: bool,
@@ -164,6 +166,39 @@ struct RunShadow {
     dy: f64,
     blur: f64,
     color: Rgba,
+}
+
+/// Glow of the letters of a run, in points.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct RunGlow {
+    /// How far the letters grow.
+    spread: f64,
+    /// Blur of their edge ([`Command::BlurPath`]).
+    blur: f64,
+    color: Rgba,
+}
+
+/// The glow of a run whose letters are `size` high (§21.1.2.3.9 rPr / §20.1.8.32 glow). It reaches
+/// less far around small letters. Black-box measurement of the reference presentation app
+/// (2026-12-27, the letter I of 28, 60 and 120 pt with glows of 3 to 30 pt): the edge is half
+/// covered 0.231, 0.407 and 0.648 of the radius away, and a third of that wide (sigma).
+fn run_glow(rp: &RunProps, size: f64, scale: f64, env: &TextEnv<'_>) -> Option<RunGlow> {
+    let list = rp.extra.iter().find(|e| e.xml.local() == "effectLst")?;
+    let glow = bo_drawingml::props::parse_effects(&list.xml)
+        .into_iter()
+        .find_map(|e| match e {
+            bo_model::slide::Effect::Glow(g) => Some(g),
+            _ => None,
+        })?;
+    #[allow(clippy::cast_precision_loss)]
+    let radius = glow.rad.unwrap_or(0) as f64 / EMU_PT * scale;
+    let color = to_rgba(resolve(glow.color.as_ref()?, &env.colors));
+    let spread = radius * size / (0.65 * size + 104.0);
+    (spread > 0.0).then_some(RunGlow {
+        spread,
+        blur: spread * 0.72,
+        color,
+    })
 }
 
 /// The outer shadow of a run (§21.1.2.3.9 rPr / §20.1.8.26 effectLst / §20.1.8.49 outerShdw).
@@ -383,6 +418,7 @@ fn style_for(
             .as_ref()
             .map(|c| to_rgba(resolve(c, &env.colors))),
         shadow: run_shadow(rp, scale, env),
+        glow: run_glow(rp, size, scale, env),
         synth_bold,
         track: f64::from(rp.spc.unwrap_or(0)) / 100.0 * scale,
         kern,
@@ -707,38 +743,55 @@ fn spacing(s: Option<Spacing>, size: f64) -> f64 {
     }
 }
 
-/// A bullet written with a letter of a symbol font (§21.1.2.4.6 buFont), as the Unicode
-/// character it looks like: such fonts are not bundled, and the letter itself means nothing.
-fn symbol_bullet(font: &str, text: &str) -> Option<&'static str> {
+/// The one letter of a symbol font (§21.1.2.4.6 buFont) in `text`, in the private-use range
+/// U+F020-U+F0FF where such a font has its glyphs; `None` for any other font.
+fn symbol_letter(font: &str, text: &str) -> Option<char> {
     let mut chars = text.chars();
     let (c, None) = (chars.next()?, chars.next()) else {
         return None;
     };
-    // The same glyphs are also written in the private-use range U+F020-U+F0FF.
-    let code = match u32::from(c) {
-        u @ 0xF020..=0xF0FF => u - 0xF000,
-        u => u,
-    };
     let font = font.to_ascii_lowercase();
-    if font == "wingdings" {
-        Some(match code {
-            0x6C => "\u{25CF}",        // disc
-            0x6E => "\u{25A0}",        // square
-            0x6F..=0x72 => "\u{25A1}", // hollow squares
-            0x75 | 0x76 => "\u{25C6}", // diamonds
-            0xA7 => "\u{25AA}",        // small square
-            0xA8 => "\u{25CB}",        // ring
-            0xAB => "\u{2605}",        // star
-            0xD8 => "\u{25BA}",        // arrowhead
-            0xE0 | 0xE8 => "\u{2192}", // arrow
-            0xFC => "\u{2713}",        // check mark
-            _ => return None,
-        })
-    } else if font == "symbol" && code == 0xB7 {
-        Some("\u{2022}")
-    } else {
-        None
+    if font != "symbol" && !font.starts_with("wingdings") {
+        return None;
     }
+    match u32::from(c) {
+        0xF020..=0xF0FF => Some(c),
+        u @ 0x20..=0xFF => char::from_u32(u + 0xF000),
+        _ => None,
+    }
+}
+
+/// A bullet written with a letter of a symbol font, as the Unicode character it looks like:
+/// for when the font is not there, as the letter itself means nothing.
+fn symbol_bullet(font: &str, text: &str) -> Option<&'static str> {
+    let code = u32::from(symbol_letter(font, text)?) - 0xF000;
+    Some(match (font.to_ascii_lowercase().as_str(), code) {
+        ("wingdings", 0x6C) => "\u{25CF}",        // disc
+        ("wingdings", 0x6E) => "\u{25A0}",        // square
+        ("wingdings", 0x6F..=0x72) => "\u{25A1}", // hollow squares
+        ("wingdings", 0x75 | 0x76) => "\u{25C6}", // diamonds
+        ("wingdings", 0xA7) => "\u{25AA}",        // small square
+        ("wingdings", 0xA8) => "\u{25CB}",        // ring
+        ("wingdings", 0xAB) => "\u{2605}",        // star
+        ("wingdings", 0xD8) => "\u{25BA}",        // arrowhead
+        ("wingdings", 0xE0 | 0xE8) => "\u{2192}", // arrow
+        ("wingdings", 0xFC) => "\u{2713}",        // check mark
+        ("wingdings 2", 0x50) => "\u{2713}",
+        ("wingdings 2", 0x51..=0x54 | 0xA3..=0xAA) => "\u{25A1}", // boxes
+        ("wingdings 2", 0x95 | 0x96) => "\u{2022}",
+        ("wingdings 2", 0x97 | 0x98) => "\u{25CF}",
+        ("wingdings 2", 0x99..=0x9E) => "\u{25CB}",
+        ("wingdings 2", 0x9F | 0xA0) => "\u{25AA}",
+        ("wingdings 2", 0xA1 | 0xA2) => "\u{25A0}",
+        ("wingdings 2", 0xAB..=0xAE | 0xB4..=0xB7) => "\u{25C6}",
+        // Filled and hollow triangles; the small ones look the same at the size of a bullet.
+        ("wingdings 3", 0x70 | 0x7E | 0x81) => "\u{25B2}",
+        ("wingdings 3", 0x71 | 0x80 | 0x82) => "\u{25BC}",
+        ("wingdings 3", 0x74 | 0x7C | 0x83) => "\u{25C4}",
+        ("wingdings 3", 0x75 | 0x7D | 0x84) => "\u{25BA}",
+        ("wingdings 2" | "wingdings 3", _) | ("symbol", 0xB7) => "\u{2022}",
+        _ => return None,
+    })
 }
 
 /// §21.1.2.4.1 buAutoNum schemes (common subset).
@@ -927,9 +980,17 @@ fn layout_paragraph(
             brp.spc = None;
             let mut bt = bt;
             if let Some(Some(f)) = &ppr.bu_font {
-                match symbol_bullet(&f.typeface, &bt) {
+                let installed = fonts
+                    .display_family(&f.typeface)
+                    .is_some_and(|n| n.eq_ignore_ascii_case(&f.typeface));
+                match symbol_bullet(&f.typeface, &bt).filter(|_| !installed) {
                     Some(c) => bt = c.into(),
-                    None => brp.latin = Some(f.clone()),
+                    None => {
+                        if let Some(c) = symbol_letter(&f.typeface, &bt).filter(|_| installed) {
+                            bt = c.to_string();
+                        }
+                        brp.latin = Some(f.clone());
+                    }
                 }
             }
             if let Some(Some(c)) = &ppr.bu_clr {
@@ -1708,6 +1769,18 @@ pub(crate) fn draw_text_fx(
         return fx;
     }
     let a = arrange(body, bp, stack, rect, env, fonts, false);
+    // Glows lie under all letters: one reaches over the neighbours and the next line.
+    for pl in &a.lines {
+        let line = &a.layout[pl.para].lines[pl.line];
+        if let Some(bu) = &line.bullet {
+            emit_glow(fonts, bu, pl.x0 + line.bullet_x, pl.baseline, out);
+        }
+        let mut x = pl.x_start;
+        for p in &line.pieces {
+            emit_glow(fonts, p, x, pl.baseline, out);
+            x += p.width;
+        }
+    }
     for pl in &a.lines {
         let line = &a.layout[pl.para].lines[pl.line];
         if let Some(bu) = &line.bullet {
@@ -2031,6 +2104,42 @@ fn layout_all(
 /// Side of a picture bullet against the font size.
 const BLIP_SIZE: f64 = 0.8;
 
+/// The glow of a piece, as outlines: it is no text to read, select or animate.
+fn emit_glow(fonts: &mut FontManager, p: &Piece, x: f64, baseline: f64, out: &mut Vec<Command>) {
+    let Some(glow) = p
+        .style
+        .glow
+        .filter(|_| p.math.is_none() && p.blip.is_none())
+    else {
+        return;
+    };
+    let mut plain = p.clone();
+    plain.style.fx = None;
+    plain.style.shadow = None;
+    plain.style.color = glow.color;
+    let mut letters = Vec::new();
+    emit(fonts, &plain, x, baseline, &mut letters, &mut Vec::new());
+    for c in &letters {
+        if let Command::Glyphs {
+            face,
+            size,
+            x,
+            y,
+            glyphs,
+            ..
+        } = c
+        {
+            let at = (f64::from(*x), f64::from(*y));
+            out.push(Command::BlurPath {
+                segs: glyph_path(fonts, FaceId(*face), f64::from(*size), at, glyphs),
+                color: glow.color,
+                radius: glow.blur as f32,
+                spread: glow.spread as f32,
+            });
+        }
+    }
+}
+
 fn emit(
     fonts: &mut FontManager,
     p: &Piece,
@@ -2203,15 +2312,15 @@ fn line_cmd(x1: f64, y: f64, x2: f64, width: f64, color: Rgba) -> Command {
 mod tests {
     use super::{
         auto_number, layout_all, measure, prefix_advances, push_piece, symbol_bullet,
-        text_geometry, turned_body, CaretLine, Piece, Style, TextEnv, TextGeometry, WordCursor,
-        GEOMETRY_MEASURES, LONG_WORD_CHARS,
+        symbol_letter, text_geometry, turned_body, CaretLine, Piece, Style, TextEnv, TextGeometry,
+        WordCursor, GEOMETRY_MEASURES, LONG_WORD_CHARS,
     };
     use crate::inherit::TextStyleStack;
     use bo_model::slide::{
         Attrs, BodyProps, Bullet, ParaProps, Paragraph, RunProps, TabStop, TextBody, TextFont,
         TextRun,
     };
-    use bo_render::Rgba;
+    use bo_render::{Command, Rgba};
     use bo_text::FontManager;
 
     fn fonts_and_style() -> (FontManager, Style) {
@@ -2228,6 +2337,7 @@ mod tests {
             baseline: 0.0,
             fx: None,
             shadow: None,
+            glow: None,
             synth_bold: false,
             highlight: None,
             track: 0.0,
@@ -2271,6 +2381,9 @@ mod tests {
         assert_eq!(symbol_bullet("Symbol", "\u{B7}"), Some("\u{2022}"));
         assert_eq!(symbol_bullet("Arial", "\u{A7}"), None);
         assert_eq!(symbol_bullet("Wingdings", "ab"), None);
+        assert_eq!(symbol_bullet("Wingdings 3", "\u{F075}"), Some("\u{25BA}"));
+        assert_eq!(symbol_letter("Wingdings", "\u{A7}"), Some('\u{F0A7}'));
+        assert_eq!(symbol_letter("Arial", "\u{A7}"), None);
     }
 
     #[test]
@@ -2653,6 +2766,79 @@ mod tests {
 
     fn near(a: f64, b: f64) {
         assert!((a - b).abs() < 0.05, "{a} is not {b}");
+    }
+
+    #[test]
+    fn a_glow_lies_under_all_letters_and_grows_with_their_size() {
+        let (mut fm, _) = fonts_and_style();
+        let run = |text: &str, sz: i32, glow: bool| {
+            let mut props = RunProps {
+                sz: Some(sz),
+                ..RunProps::default()
+            };
+            if glow {
+                let xml = |name: &str, attrs: &[(&str, &str)], kids: Vec<_>| {
+                    let mut e = bo_model::slide::XmlElement::new(name);
+                    e.attrs = (attrs.iter())
+                        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                        .collect();
+                    e.children = (kids.into_iter())
+                        .map(bo_model::slide::XmlNode::Element)
+                        .collect();
+                    e
+                };
+                let color = xml("a:srgbClr", &[("val", "FFC000")], Vec::new());
+                let glow = xml("a:glow", &[("rad", "127000")], vec![color]);
+                props.extra.push(bo_model::slide::Extra {
+                    key: 0,
+                    xml: xml("a:effectLst", &[], vec![glow]),
+                });
+            }
+            TextRun::Run {
+                props,
+                text: text.to_owned(),
+            }
+        };
+        let mut spread = |sz: i32| {
+            let body = TextBody {
+                body_pr: BodyProps::default(),
+                list_style: None,
+                paragraphs: vec![Paragraph {
+                    props: None,
+                    runs: vec![run("before", sz, false), run("lit", sz, true)],
+                    end_props: None,
+                }],
+            };
+            let env = TextEnv {
+                theme: None,
+                colors: bo_drawingml::color::ColorContext::default(),
+                slide_number: 1,
+                part: "",
+                rels: &[],
+                followed: &[],
+            };
+            let mut out = Vec::new();
+            let stack = TextStyleStack::default();
+            let rect = [0.0, 0.0, 900.0, 400.0];
+            super::draw_text(&body, &body.body_pr, &stack, rect, &env, &mut fm, &mut out);
+            assert!(matches!(out[0], Command::BlurPath { .. }));
+            let glows: Vec<f32> = (out.iter())
+                .filter_map(|c| match c {
+                    Command::BlurPath { spread, color, .. } => {
+                        assert_eq!(*color, Rgba(255, 192, 0, 255));
+                        Some(*spread)
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(glows.len(), 1, "only the lit run");
+            f64::from(glows[0])
+        };
+        // As measured, 10 pt of glow: 2.31, 4.07 and 6.48 pt.
+        for (sz, far) in [(2800, 2.31), (6000, 4.07), (12_000, 6.48)] {
+            let got = spread(sz);
+            assert!((got - far).abs() < 0.2, "{sz}: {got}");
+        }
     }
 
     #[test]

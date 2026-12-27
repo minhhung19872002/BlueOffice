@@ -29,6 +29,7 @@ import {
   SymbolPanel,
   IconPanel,
   insertSlideIcons,
+  notePrinted,
   PrintPanel,
   filePlace,
   clipboardHistory,
@@ -62,6 +63,7 @@ import {
   useReadAloud,
   useScriptBindings,
   type BackstagePropertiesAccess,
+  type CheckTab,
   type ClipItem,
   type SmartArtDraft,
   commandLabel,
@@ -266,7 +268,7 @@ import {
 import { focusMath } from './mathEditor';
 import { ChartWindows, type ChartWindow } from './chartWindow';
 import { SaveChartTemplateDialog, layoutTexts, slideGalleryLoader } from './chartStyles';
-import { SlideCheckDocumentDialog } from './inspect';
+import { slideCheckBridge, SlideCheckDocumentDialog } from './inspect';
 import { SlideController } from './controller';
 import { NotesPane } from './NotesPane';
 import { useInputLanguage } from './inputLanguage';
@@ -875,7 +877,7 @@ function SlideEditorInner({
   > | null>(null);
   // `placeholder`: the empty one the icon goes into.
   const [iconsOpen, setIconsOpen] = useState<{ placeholder?: number } | null>(null);
-  const [checkOpen, setCheckOpen] = useState(false);
+  const [checkOpen, setCheckOpen] = useState<CheckTab | null>(null);
   const [autoCorrectOpen, setAutoCorrectOpen] = useState(false);
   /** Version history / compare versions pane (CORE-VERSION-001). */
   const [versionsOpen, setVersionsOpen] = useState(false);
@@ -1081,11 +1083,12 @@ function SlideEditorInner({
     const ed = editingRef.current;
     if (!ed || !edit) return;
     if (edit.textEdit?.id === ed.id) ed.confirmed = true;
-    else if (ed.confirmed || edit.math) {
+    // This may be the result of a key in an equation while the next one has left it already.
+    else if (ed.confirmed || (edit.math && !ctrl.last?.textEdit)) {
       editingRef.current = null;
       setEditing(null);
     }
-  }, [edit]);
+  }, [edit, ctrl]);
 
   // Live collaboration: collaborators' edits and selected objects.
   useEffect(() => {
@@ -2037,6 +2040,7 @@ function SlideEditorInner({
   const chartWindows = useMemo(() => new ChartWindows(ctrl, setChartDialog), [ctrl]);
   useEffect(() => chartWindows.shown(chartDialog), [chartWindows, chartDialog]);
   useEffect(() => ctrl.watchTyped(chartWindows.typed), [ctrl, chartWindows]);
+  useEffect(() => chartWindows.settle(chartInfo), [chartWindows, chartInfo]);
   const openChart = useCallback(
     (mode?: ChartDialogMode) => void chartWindows.open(mode).catch(fail),
     [chartWindows, fail],
@@ -2150,10 +2154,11 @@ function SlideEditorInner({
     (r: SlideEditResult) => {
       const te = r.textEdit;
       const one = r.selection[0];
-      if (te && one) startEdit(one, undefined, { sel: [te.start, te.end] });
+      if (te?.cell) startCellEdit(te);
+      else if (te && one) startEdit(one, undefined, { sel: [te.start, te.end] });
       else slideRef.current?.focus();
     },
-    [startEdit],
+    [startEdit, startCellEdit],
   );
 
   const exitEdit = useCallback(() => {
@@ -3171,6 +3176,10 @@ function SlideEditorInner({
     const printAll = async () => {
       await ctrl.idle();
       await platform.print.printPdf(await engine.exportPdf(), base());
+      notePrinted({
+        save: async (props) =>
+          (await ctrl.run({ cmd: 'setDocProperties', props }))?.docProperties ?? null,
+      });
     };
     reg.register({
       id: 'file.exportPdf',
@@ -4043,8 +4052,8 @@ function SlideEditorInner({
     reg.register({ id: 'insert.icon', isEnabled: deck, run: async () => setIconsOpen({}) });
     reg.register({
       id: 'insert.equation',
-      // Into the text of one shape, or a box of its own.
-      isEnabled: (s) => deck(s) && !s.multi && !s.hasTable,
+      // Into the text of one shape or table cell, or a box of its own.
+      isEnabled: (s) => deck(s) && !s.multi,
       run: async () => {
         // The caret of the equation closes the text that was edited.
         await ctrl.run({ cmd: 'mathNew' });
@@ -4059,7 +4068,11 @@ function SlideEditorInner({
         if (q) setEquationBox(own ?? { ...q, id: null, items: [] });
       },
     });
-    registerEquationCommands(reg, ctrl, { latex: setMathLatex, after: focusMath });
+    registerEquationCommands(reg, (cmd) => ctrl.run(cmd), {
+      latex: setMathLatex,
+      inText: () => !!ctrl.last?.math?.text,
+      after: focusMath,
+    });
     reg.register({
       id: 'equation.edit',
       isEnabled: (s) => deck(s) && !!s.isEquation,
@@ -4068,7 +4081,7 @@ function SlideEditorInner({
     reg.register({
       id: 'review.checkDocument',
       isEnabled: deck,
-      run: async () => setCheckOpen(true),
+      run: async () => setCheckOpen('inspector'),
     });
     reg.register({
       id: 'review.autoCorrect',
@@ -4854,10 +4867,26 @@ function SlideEditorInner({
     startedBlank.current = true;
     exec('file.new');
   }, [startBlank, exec]);
+  /** File › New: an empty presentation in one of the themes. */
+  const startFromTheme = async (theme: string, name: string) => {
+    if (!(await mayLeave())) return;
+    await ctrl.idle();
+    await engine.init();
+    const made = await engine.slideCommand({ cmd: 'newDeck', lang: uiLang, theme });
+    if (!made.file) throw new Error(made.error ?? 'newDeck');
+    await load(fromBase64(made.file), `${name}.pptx`);
+    saveTarget.untitled = true;
+    setNewDeck(true);
+  };
   // The File screen (CORE-UI-002).
   const closeBackstage = useCallback(() => setBackstage(false), []);
   const place = useMemo(
-    () => filePlace(platform, () => saveTarget.file.place),
+    () =>
+      filePlace(
+        platform,
+        () => saveTarget.file.place,
+        () => saveTarget.file.size,
+      ),
     [platform, saveTarget],
   );
   const backstageCommands = useMemo(
@@ -5264,11 +5293,15 @@ function SlideEditorInner({
       const onSlide = view === 'normal' && !thumbFocus && sel.length > 0;
       if (onSlide) {
         // Arrows on the selected objects: move, Shift resize, Alt rotate (Ctrl: fine steps).
-        const one = sel.length === 1 ? sel[0]!.rect : null;
-        const n = nudgeCommand(e.key, { shift: e.shiftKey, ctrl: mod, alt: e.altKey }, one);
+        const mods = { shift: e.shiftKey, ctrl: mod, alt: e.altKey };
+        const nudge = (objects: typeof sel) =>
+          nudgeCommand(e.key, mods, objects.length === 1 ? objects[0]!.rect : null);
+        const n = nudge(sel);
         if (n) {
           e.preventDefault();
-          run(n);
+          // A turn is told by the new angle: from the one the keys before it leave.
+          if (e.altKey) void ctrl.runLate((last) => nudge(last?.selection ?? sel));
+          else run(n);
           return;
         }
       }
@@ -6431,6 +6464,9 @@ function SlideEditorInner({
         variant={info?.variant}
         macros={info?.macros}
         properties={docProperties}
+        facts={[{ id: 'slides', value: count }]}
+        check={{ inspect: slideCheckBridge(runResult).inspect, open: setCheckOpen }}
+        copies={recovery.copies}
         shell={platform.shell}
         openPath={
           platform.files.openPath
@@ -6446,6 +6482,7 @@ function SlideEditorInner({
         odf={organizationOdf(platform.policy, 'slide')}
         onSaveAs={(ext) => void saveAsTypeChosen(ext)}
         place={place}
+        onTemplate={(id, name) => void startFromTheme(id, name).catch(fail)}
         initialPage={printOpen ? 'print' : undefined}
         printPage={
           engine.printPdf &&
@@ -6469,6 +6506,7 @@ function SlideEditorInner({
                 },
               }}
               service={platform.print}
+              onPrinted={() => notePrinted(docProperties)}
               title={fileName.replace(/\.pptx$/i, '') || t('slideEditor.untitled')}
               onClose={closeBackstage}
               fail={fail}
@@ -6891,7 +6929,11 @@ function SlideEditorInner({
             )}
           </div>
           {checkOpen && (
-            <SlideCheckDocumentDialog run={runResult} onClose={() => setCheckOpen(false)} />
+            <SlideCheckDocumentDialog
+              run={runResult}
+              initialTab={checkOpen}
+              onClose={() => setCheckOpen(null)}
+            />
           )}
           {autoCorrectOpen && (
             <SlideAutoCorrectDialog

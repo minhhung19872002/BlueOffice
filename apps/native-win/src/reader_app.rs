@@ -531,6 +531,15 @@ impl Shell {
 
     /// Ask where to write `bytes` (suggested `name`) and write them.
     fn save_bytes(&mut self, name: &str, bytes: &[u8]) -> Option<std::path::PathBuf> {
+        self.save_from(name, &|path| bo_savefile::write(path, bytes))
+    }
+
+    /// The same with `write` putting the file out.
+    fn save_from(
+        &mut self,
+        name: &str,
+        write: &dyn Fn(&std::path::Path) -> std::io::Result<bo_savefile::Written>,
+    ) -> Option<std::path::PathBuf> {
         let name = &bo_ui::safe_file_name(name);
         let ext = std::path::Path::new(name)
             .extension()
@@ -538,7 +547,7 @@ impl Shell {
         let label = format!("{} (*.{ext})", ext.to_uppercase());
         let pattern = format!("*.{ext}");
         let path = win32::file_dialog(true, &[(label.as_str(), pattern.as_str())], name)?;
-        match bo_savefile::write(&path, bytes) {
+        match write(&path) {
             Ok(_) => {
                 self.window.set_status(&format!("{}", path.display()));
                 Some(path)
@@ -620,6 +629,7 @@ impl Shell {
         let Some(view) = self.window.view_mut() else {
             return false;
         };
+        let kept = view.doc().keeps_deleted();
         // Unchanged parts of a large file go from the old file to the new one.
         let written = view.doc_mut().save_parts().and_then(|p| {
             bo_savefile::write_from(path, p.len() as u64, &mut |f| p.write_to(f))
@@ -630,6 +640,9 @@ impl Shell {
                 if how == bo_savefile::Written::InPlace {
                     self.window
                         .set_status(&format!("{}: written in place", path.display()));
+                }
+                if kept {
+                    self.window.kept_deleted(path);
                 }
                 true
             }
@@ -642,6 +655,34 @@ impl Shell {
                 false
             }
         }
+    }
+
+    /// From Scanner: the pictures of one go of the system's scan window, in the order of their
+    /// names, then the end of them. They are on the disk only until they are read.
+    fn scan36(&mut self) {
+        let done = std::path::Path::new("scan");
+        let said = match temp36::folder() {
+            Ok(dir) => {
+                let r = win32::scan(self.hwnd, &dir);
+                let list = std::fs::read_dir(&dir).into_iter().flatten().flatten();
+                let mut files: Vec<_> = list.map(|e| e.path()).collect();
+                // "Scan (2)" before "Scan (10)".
+                files.sort_by_key(|p| (p.as_os_str().len(), p.clone()));
+                for f in files {
+                    if let Ok(bytes) = std::fs::read(&f) {
+                        self.window.file_picked("scan36", &f, &bytes);
+                    }
+                }
+                temp36::remove(&dir);
+                match r {
+                    Ok(true) => String::new(),
+                    Ok(false) => "none".to_owned(),
+                    Err(e) => e,
+                }
+            }
+            Err(e) => e,
+        };
+        self.window.file_picked("scan36done", done, said.as_bytes());
     }
 
     /// Ask the driver of the printer chosen in the Print dialog for its paper.
@@ -813,6 +854,8 @@ impl Shell {
                         &dib,
                     );
                 }
+                // BlueEditor's From Scanner: the system's own scan window.
+                ReaderRequest::Command(c) if c == "host.scan" => self.scan36(),
                 // BlueEditor's Ctrl+V while typing: plain text from the clipboard.
                 ReaderRequest::Command(c) if c == "host.pasteText" => {
                     let (_, _, text) = win32::read_clipboard();
@@ -951,6 +994,15 @@ impl Shell {
                 }
                 ReaderRequest::SaveOpen { name, bytes } => {
                     if let Some(path) = self.save_bytes(&name, &bytes) {
+                        self.open_path(&path);
+                    }
+                }
+                ReaderRequest::SaveOpenParts { name, parts } => {
+                    let written = self.save_from(&name, &|path| {
+                        let len = parts.len() as u64;
+                        bo_savefile::write_from(path, len, &mut |f| parts.write_to(f))
+                    });
+                    if let Some(path) = written {
                         self.open_path(&path);
                     }
                 }

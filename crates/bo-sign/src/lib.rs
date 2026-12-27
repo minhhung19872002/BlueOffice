@@ -27,11 +27,13 @@ pub mod cms_sig;
 #[cfg(feature = "pkcs12")]
 pub mod create;
 pub mod crl;
+pub mod envelope;
 pub mod http;
 pub mod ocsp;
 pub mod ooxml;
 pub(crate) mod ooxml_verify;
 pub mod pdf;
+mod pdf_bytes;
 #[cfg(feature = "pkcs11")]
 pub mod pkcs11;
 pub mod policy;
@@ -85,6 +87,13 @@ pub trait Signer {
     /// Signature of a 32-byte SHA-256 digest with the certificate's key: PKCS#1 v1.5 for an RSA
     /// certificate, DER `Ecdsa-Sig-Value` (RFC 5480 §2.2 / RFC 3279 §2.2.3) for a P-256 / P-384 one.
     fn sign_sha256(&self, digest: &[u8; 32]) -> Result<Vec<u8>>;
+    /// The key somebody wrapped for this certificate (RSAES-PKCS1-v1_5, RFC 8017 §7.2;
+    /// [`envelope`]).
+    fn unwrap_key(&self, _wrapped: &[u8]) -> Result<Vec<u8>> {
+        Err(SignError::Unsupported(
+            "this key cannot open encrypted content".into(),
+        ))
+    }
 }
 
 /// Key type of a certificate (RFC 3279 rsaEncryption, RFC 5480 id-ecPublicKey named curves).
@@ -409,6 +418,18 @@ impl Signer for SoftwareSigner {
                 Ok(s.to_der().as_bytes().to_vec())
             }
         }
+    }
+
+    fn unwrap_key(&self, wrapped: &[u8]) -> Result<Vec<u8>> {
+        let SoftKey::Rsa(k) = &self.key else {
+            return Err(SignError::Unsupported("encryption needs an RSA key".into()));
+        };
+        k.decrypt_blinded(
+            &mut rsa::rand_core::OsRng,
+            rsa::pkcs1v15::Pkcs1v15Encrypt,
+            wrapped,
+        )
+        .map_err(|e| SignError::Signer(e.to_string()))
     }
 }
 

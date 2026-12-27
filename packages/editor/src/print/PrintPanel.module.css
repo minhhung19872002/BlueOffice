@@ -77,6 +77,11 @@
   width: 76px;
 }
 
+/* The arrows are always there, not only under the pointer. */
+.page input[type='number']::-webkit-inner-spin-button {
+  opacity: 1;
+}
+
 .pages {
   display: flex;
   gap: 12px;
@@ -261,9 +266,14 @@
   overflow: hidden;
 }
 
-.paper canvas {
+.sheet {
+  position: relative;
   flex: none;
   margin: auto;
+}
+
+.paper canvas {
+  display: block;
   background: #fff;
   box-shadow: 0 0 0 1px var(--bo-border-strong, #8f99a8);
 }

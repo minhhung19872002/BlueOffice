@@ -1,6 +1,6 @@
 //! Round 32: the Sign Document dialog, with self-made keys and files of a test folder only.
 use super::super::tests::{add_file_id, button, enter, reader, texts, title, Folder, PASSWORD};
-use super::super::{Target, Wording};
+use super::super::{Target, Wording, SIG_CHANGED, SIG_INVALID};
 use super::{Range, BUILT_IN, REASONS};
 use crate::editor_form8::{Ctl, Val};
 use crate::reader_tests::{pdf, Fixed, Rec};
@@ -17,7 +17,7 @@ fn open(bytes: &[u8]) -> PdfDocument {
 
 fn signed_copy(w: &mut ReaderWindow) -> Vec<u8> {
     match w.take_requests().pop() {
-        Some(ReaderRequest::SaveOpen { bytes, .. }) => bytes,
+        Some(ReaderRequest::SaveOpenParts { parts, .. }) => parts.into_vec().expect("reads"),
         r => panic!("{r:?}"),
     }
 }
@@ -368,4 +368,60 @@ fn the_preview_stays_under_a_second_dialog() {
         s.preview.is_some() && s.under33.is_some(),
         "one in each dialog"
     );
+}
+
+/// A file on a disk that counts what is read of it.
+struct Counted(Vec<u8>, std::sync::Arc<std::sync::atomic::AtomicUsize>);
+
+impl bo_pdfread::Source for Counted {
+    fn size(&self) -> u64 {
+        self.0.len() as u64
+    }
+
+    fn read_at(&self, at: u64, buf: &mut [u8]) -> std::io::Result<()> {
+        let at = usize::try_from(at).expect("fits");
+        buf.copy_from_slice(&self.0[at..at + buf.len()]);
+        self.1
+            .fetch_max(buf.len(), std::sync::atomic::Ordering::Relaxed);
+        Ok(())
+    }
+}
+
+#[test]
+fn a_large_file_is_signed_and_checked_in_pieces() {
+    use std::sync::atomic::Ordering;
+    let folder = Folder::new("pieces");
+    // Eleven megabytes of something the page does not use.
+    let big = "7".repeat(11 << 20);
+    let file = crate::editor_round7_tests::build(&[
+        "<< /Type /Catalog /Pages 2 0 R /Kept 4 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] >>".to_owned(),
+        format!("<< /Length {} >>\nstream\n{big}\nendstream", big.len()),
+    ]);
+    let open = |bytes: Vec<u8>| {
+        let most = std::sync::Arc::default();
+        let source = Counted(bytes, std::sync::Arc::clone(&most));
+        let doc = PdfDocument::open_source(Box::new(source), bo_pdfread::standard_fonts(), "");
+        let mut w = reader(pdf(1), &folder);
+        w.open(doc.expect("opens"), "big.pdf", None);
+        (w, most)
+    };
+    let (mut w, most) = open(file.clone());
+    let pki = TestPki::new(&mut rand::thread_rng());
+    w.sign25(&pki.signer, &Target::Invisible, &Wording::default(), None)
+        .expect("signs");
+    let signed = signed_copy(&mut w);
+    assert!(signed.starts_with(&file));
+    assert!(most.load(Ordering::Relaxed) <= 2 << 20, "{most:?}");
+    let (mut w, most) = open(signed.clone());
+    let rows = w.signature_rows25();
+    assert_eq!((rows.len(), rows[0].color), (1, SIG_CHANGED));
+    assert!(most.load(Ordering::Relaxed) <= 2 << 20, "{most:?}");
+    // One digit of the large stream changed: noticed.
+    let mut wrong = signed;
+    let at = wrong.len() / 2;
+    wrong[at] = b'8';
+    let (mut w, _) = open(wrong);
+    assert_eq!(w.signature_rows25()[0].color, SIG_INVALID);
 }

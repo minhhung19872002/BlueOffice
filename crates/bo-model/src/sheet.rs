@@ -840,6 +840,79 @@ pub struct TextRun {
     pub font: Option<Font>,
 }
 
+/// Attributes that few elements have, in the space of one pointer: a big sheet holds
+/// millions of formulas.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(from = "Vec<RawAttr>", into = "Vec<RawAttr>")]
+// One pointer instead of three words is the point.
+#[allow(clippy::box_collection)]
+pub struct RareAttrs(Option<Box<Vec<RawAttr>>>);
+
+static NO_ATTRS: Vec<RawAttr> = Vec::new();
+
+impl std::ops::Deref for RareAttrs {
+    type Target = Vec<RawAttr>;
+    fn deref(&self) -> &Vec<RawAttr> {
+        self.0.as_deref().unwrap_or(&NO_ATTRS)
+    }
+}
+
+impl std::ops::DerefMut for RareAttrs {
+    fn deref_mut(&mut self) -> &mut Vec<RawAttr> {
+        self.0.get_or_insert_default()
+    }
+}
+
+impl PartialEq for RareAttrs {
+    fn eq(&self, other: &Self) -> bool {
+        **self == **other
+    }
+}
+
+impl From<Vec<RawAttr>> for RareAttrs {
+    fn from(v: Vec<RawAttr>) -> Self {
+        RareAttrs((!v.is_empty()).then(|| Box::new(v)))
+    }
+}
+
+impl From<RareAttrs> for Vec<RawAttr> {
+    fn from(a: RareAttrs) -> Self {
+        a.0.map(|v| *v).unwrap_or_default()
+    }
+}
+
+/// Text that few of many values have, in the space of one pointer.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(transparent)]
+// One pointer instead of three words is the point.
+#[allow(clippy::box_collection)]
+pub struct BoxedText(Box<String>);
+
+impl std::ops::Deref for BoxedText {
+    type Target = str;
+    fn deref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl From<String> for BoxedText {
+    fn from(s: String) -> Self {
+        BoxedText(Box::new(s))
+    }
+}
+
+impl From<&str> for BoxedText {
+    fn from(s: &str) -> Self {
+        s.to_owned().into()
+    }
+}
+
+impl std::fmt::Display for BoxedText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
 /// A cell formula (§18.3.1.40 `f`).
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Formula {
@@ -850,7 +923,7 @@ pub struct Formula {
     /// `ca` — calculate cell always.
     pub calc_always: bool,
     /// Other attributes (aca, dt2D, dtr, del1, del2, r1, r2, bx).
-    pub attrs: Vec<RawAttr>,
+    pub attrs: RareAttrs,
     /// A [`FormulaKind::Array`] that is a dynamic array formula: its result spills over
     /// as many cells as it needs ([MS-XLSX] dynamic array properties `XLDAPR` in the
     /// cell metadata, `c/@cm`). Otherwise an array formula keeps the range it was entered
@@ -880,17 +953,17 @@ pub enum FormulaKind {
         /// `si`: shared formula group index.
         index: u32,
         /// `ref`: range of the group (master cell only).
-        range: Option<String>,
+        range: Option<BoxedText>,
     },
     /// Array formula over `range`.
     Array {
         /// `ref`: the cells the array formula fills.
-        range: String,
+        range: BoxedText,
     },
     /// Data table formula over `range`.
     DataTable {
         /// `ref`: the cells of the data table.
-        range: String,
+        range: BoxedText,
     },
 }
 
@@ -1821,6 +1894,9 @@ pub struct AxisOptions {
     /// Bold axis title (`a:rPr@b` / `a:defRPr@b`).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub title_bold: bool,
+    /// Plain text, as [`ChartFormat::title_plain`](crate::chart_style::ChartFormat::title_plain).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title_plain: Option<bool>,
     /// Colour of the axis' line where it is not `ChartFormat::axis_line` (`c:spPr/a:ln`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub color: Option<ChartColor>,
@@ -2408,6 +2484,17 @@ impl ChartKind {
                 | ChartKind::Funnel
                 | ChartKind::RegionMap
         )
+    }
+
+    /// The gap between the bars of a new waterfall or box chart in percent of a bar ([MS-ODRAWXML]
+    /// cx:catScaling@gapWidth, there a share); `None` for the other types, whose gap is fixed.
+    #[must_use]
+    pub fn ex_gap(&self) -> Option<u32> {
+        match self {
+            ChartKind::Waterfall => Some(50),
+            ChartKind::BoxWhisker => Some(100),
+            _ => None,
+        }
     }
 }
 
@@ -3245,6 +3332,9 @@ pub struct PivotFieldOptions {
     pub sort_by: Option<u32>,
     /// Hidden items (`item/@h`), by value.
     pub hidden: Vec<CellValue>,
+    /// Collapsed items (`item/@sd="0"`), by value: they show only their own line, with the
+    /// values of everything below them.
+    pub collapsed: Vec<CellValue>,
     /// `name`: the field's caption in the report (Field Settings › Custom Name); `None` =
     /// the source column's name.
     pub name: Option<String>,
@@ -3266,6 +3356,7 @@ impl Default for PivotFieldOptions {
             sort: PivotSort::Manual,
             sort_by: None,
             hidden: Vec::new(),
+            collapsed: Vec::new(),
             name: None,
             include_new_items: false,
             show_all: false,
@@ -4426,6 +4517,18 @@ pub struct TableStyleElementParts {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A big sheet holds millions of cells: what few of them have is boxed.
+    #[test]
+    fn a_cell_is_small() {
+        let size = std::mem::size_of::<Cell>();
+        assert!(size <= 120, "{size} bytes");
+        let mut f = Formula::normal("A1");
+        assert!(f.attrs.is_empty());
+        f.attrs.push(("bx".into(), "1".into()));
+        f.attrs.clear();
+        assert_eq!(f, Formula::normal("A1"));
+    }
 
     #[test]
     fn column_letters() {

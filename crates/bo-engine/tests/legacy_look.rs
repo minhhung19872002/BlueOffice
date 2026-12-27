@@ -161,7 +161,14 @@ fn listing(wb: &Workbook) -> Vec<String> {
                 f.outline_level_col
             ),
         );
-        for v in &ws.views {
+        // A view that says nothing is not kept from an .xlsx.
+        let plain = [bo_model::sheet::SheetView::default()];
+        let views = if ws.views.is_empty() {
+            &plain[..]
+        } else {
+            &ws.views[..]
+        };
+        for v in views {
             add(
                 "view flags",
                 format!("{} {}", v.tab_selected, v.right_to_left),

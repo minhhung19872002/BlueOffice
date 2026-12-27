@@ -109,6 +109,15 @@ impl RangeIndex {
         }
     }
 
+    /// Visit the formula cells with a registered area that meets `area` (all are looked at).
+    pub(crate) fn for_each_reader_of(&self, area: &Area, f: &mut dyn FnMut(CellId)) {
+        for (a, owner) in self.entries.iter().flatten() {
+            if a.intersect(area).is_some() {
+                f(*owner);
+            }
+        }
+    }
+
     /// Drop everything.
     pub(crate) fn clear(&mut self) {
         *self = RangeIndex::default();

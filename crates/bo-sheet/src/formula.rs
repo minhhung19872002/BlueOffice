@@ -139,7 +139,7 @@ fn moved_block(mv: &crate::calc::CellMove) -> bo_formula::MovedBlock {
 
 /// `formula` as the copy of its cell with rows and columns swapped has it.
 #[must_use]
-pub fn transposed(formula: &str, t: &bo_formula::Transposed) -> Option<String> {
+pub fn transposed(formula: &str, t: &bo_formula::Transposed<'_>) -> Option<String> {
     let expr = parse(formula).ok()?;
     let out = bo_formula::transpose_refs(&expr, t);
     (out != expr).then(|| format(&out))
@@ -273,12 +273,23 @@ pub(crate) fn array_range(f: &bo_model::sheet::Formula) -> Option<CellRange> {
 }
 
 /// The range of a legacy array formula (entered over a fixed range, not spilling;
-/// ECMA-376 Part 1, §18.17.2.4), `None` for every other formula.
-pub(crate) fn legacy_array_range(f: &bo_model::sheet::Formula) -> Option<CellRange> {
+/// ECMA-376 Part 1, §18.17.2.4), `None` for every other formula and one over more cells than
+/// are filled.
+pub fn legacy_array_range(f: &bo_model::sheet::Formula) -> Option<CellRange> {
     if f.dynamic {
         return None;
     }
     array_range(f)
+}
+
+/// `(rows, columns)` a formula entered as an array fills, `None` for every other formula and
+/// one that spills. One without a usable range (none, or more cells than are filled) is for
+/// its own cell only: the file keeps what it says.
+fn legacy_array_size(f: &bo_model::sheet::Formula) -> Option<(u32, u32)> {
+    if f.dynamic || !matches!(f.kind, FormulaKind::Array { .. }) {
+        return None;
+    }
+    Some(array_range(f).map_or((1, 1), |r| (r.rows(), r.cols())))
 }
 
 /// Sets formula `f` (text `text`) of a cell into the engine: a legacy array formula over
@@ -291,8 +302,8 @@ pub(crate) fn set_engine_formula(
     f: &bo_model::sheet::Formula,
     text: &str,
 ) -> Result<(), bo_formula::ParseError> {
-    match legacy_array_range(f) {
-        Some(r) => fw.set_array_formula(sheet, row, col, text, r.rows(), r.cols()),
+    match legacy_array_size(f) {
+        Some((rows, cols)) => fw.set_array_formula(sheet, row, col, text, rows, cols),
         None => fw.set_formula(sheet, row, col, text),
     }
 }
@@ -657,7 +668,7 @@ fn load_formulas(
             if keeps_saved_result(cell, &text, cube) {
                 return constant();
             }
-            if legacy_array_range(f).is_some() {
+            if legacy_array_size(f).is_some() {
                 return Loading::Array(f, text);
             }
             let cached = if trust_cache {
@@ -927,7 +938,7 @@ pub(crate) fn write_back(
             cell.image = crate::cell_image::formula_image(&value);
             if let (Some(a), Some(f)) = (spill, cell.formula.as_mut()) {
                 // A legacy array formula keeps the range it was entered in.
-                if !f.text.is_empty() && legacy_array_range(f).is_none() {
+                if !f.text.is_empty() && legacy_array_size(f).is_none() {
                     f.dynamic = true;
                     let range = CellRange::new(
                         bo_model::sheet::CellRef {
@@ -940,7 +951,7 @@ pub(crate) fn write_back(
                         },
                     );
                     f.kind = FormulaKind::Array {
-                        range: range.to_string(),
+                        range: range.to_string().into(),
                     };
                 }
             }

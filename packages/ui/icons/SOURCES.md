@@ -606,7 +606,9 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `sheet.pivot.calculatedField` | Bluestar — tự vẽ (`custom.tsx` ColorPivotCalcField) |
 | `sheet.pivot.calculatedItem` | Bluestar — tự vẽ (`custom.tsx` ColorPivotCalcItem) |
 | `sheet.pivot.changeSource` | Bluestar — tự vẽ (`custom.tsx` ColorPivotSource) |
+| `sheet.pivot.collapseField` | Bluestar — tự vẽ (`custom.tsx` ColorPivotCollapse) |
 | `sheet.pivot.delete` | Bluestar — tự vẽ (`custom.tsx` ColorPivotDelete) |
+| `sheet.pivot.expandField` | Bluestar — tự vẽ (`custom.tsx` ColorPivotExpand) |
 | `sheet.pivot.fieldList` | Bluestar — tự vẽ (`custom.tsx` ColorPivotFieldList) |
 | `sheet.pivot.fieldSettings` | Bluestar — tự vẽ (`custom.tsx` ColorPivotField) |
 | `sheet.pivot.grandTotals` | Bluestar — tự vẽ (`custom.tsx` ColorPivotGrandTotals) |
@@ -763,6 +765,7 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `style.heading3` | Lucide (ISC) `Heading3` |
 | `style.normal` | Lucide (ISC) `Pilcrow` |
 | `style.title` | Lucide (ISC) `Type` |
+| `styles.gallery` | Bluestar — tự vẽ (`custom.tsx` ColorStyles) |
 | `table.bandedRows` | Lucide (ISC) `Rows3` |
 | `table.bordersAll` | Lucide (ISC) `Grid3x3` |
 | `table.bordersInside` | Lucide (ISC) `Grid2x2` |

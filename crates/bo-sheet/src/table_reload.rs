@@ -16,7 +16,7 @@ mod follow;
 
 use crate::calc::FormulaAdjuster;
 use crate::table::{data_rows, has_header, has_totals, rewrite_formulas, unique_name};
-use bo_formula::{format, offset_relative, parse, CellAddr, ErrorKind, Expr, RefKind, Reference};
+use bo_formula::{format, offset_relative, parse, CellAddr, Expr, RefKind, Reference};
 use bo_model::sheet::{
     Cell, CellRange, CellRef, CellValue, Formula, FormulaKind, Table, TableColumn, Workbook,
     Worksheet, MAX_COLS, MAX_ROWS,
@@ -268,9 +268,10 @@ fn move_columns(wb: &mut Workbook, sheet: usize, area: CellRange, to: &[Option<u
             }
             other => Some(other),
         };
-        kind.map_or(Expr::Error(ErrorKind::Ref), |kind| {
-            Expr::Ref(Reference { sheet: s, kind })
-        })
+        match kind {
+            Some(kind) => Expr::Ref(Reference { sheet: s, kind }),
+            None => Expr::lost(s),
+        }
     });
 }
 

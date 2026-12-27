@@ -51,11 +51,13 @@ mod format_cmd;
 mod formctl_cmd;
 mod formctl_print;
 mod home_cmd;
+mod ink_cmd;
 mod inspect_cmd;
 mod legacy;
 mod light_undo;
 mod links_cmd;
 mod look_cmd;
+mod math_cmd;
 pub mod model_cmd;
 mod names_cmd;
 mod notes_cmd;
@@ -103,6 +105,7 @@ mod validation_cmd;
 mod view_cmd;
 mod wb_slot;
 
+pub use bo_formula::set_stop_check;
 pub use cmd::{Clip, PasteMode, SheetCommand};
 
 /// Hard limits of the grid (ECMA-376 Part 1, §18.3.1.73 `row/@r` ≤ 1 048 576; 16 384 columns).
@@ -127,10 +130,11 @@ pub(crate) fn drawing_cells(ws: &Worksheet, r: DrawingRef) -> Option<(CellRef, C
 
 /// SmartArt fallbacks ([MS-ODRAWXML] `dsp:drawing`) of every sheet, drawn as
 /// vector commands for the size of their anchor when the workbook is opened. The shape with key
-/// `typing` is drawn without its text.
+/// `typing` is drawn without its text, hand drawing only with `ink`.
 fn diagram_overlays(
     wb: &Workbook,
     typing: Option<&str>,
+    ink: bool,
     fonts: &mut FontManager,
 ) -> BTreeMap<String, DrawingOverlay> {
     const EMU_PER_PT: f64 = 12_700.0;
@@ -151,7 +155,7 @@ fn diagram_overlays(
         let g = SheetGeometry::new(ws, &wb.styles, fonts);
         // Groups of shapes (a diagram converted to shapes, or read from the file).
         for sg in &ws.shape_groups {
-            if sg.hidden {
+            if sg.hidden || (!ink && bo_xlsx::ink::part_of(&sg.grp_sp).is_some()) {
                 continue;
             }
             // A line may be flat: the drawing of it still needs a box.
@@ -167,6 +171,7 @@ fn diagram_overlays(
                     bo_pptx::diagram::render_shapes(s, &assets, size, fonts, &mut BTreeMap::new())
                 })
             {
+                let commands = ink_cmd::blended(wb, &sg.grp_sp, commands);
                 out.insert(sg.key.clone(), DrawingOverlay { w, h, commands });
             }
         }
@@ -555,17 +560,8 @@ pub const MERGED_SIZE: &str = "merged cells of different sizes";
 pub fn legacy_array_at(ws: &Worksheet, row: u32, col: u32) -> Option<((u32, u32), CellRange)> {
     let here = CellRef { row, col };
     ws.cells.iter().find_map(|(&k, c)| {
-        let f = c.formula.as_ref()?;
-        if f.dynamic {
-            return None;
-        }
-        match &f.kind {
-            bo_model::sheet::FormulaKind::Array { range } => {
-                let r = CellRange::parse(range)?;
-                r.contains(here).then_some((k, r))
-            }
-            _ => None,
-        }
+        let r = bo_sheet::formula::legacy_array_range(c.formula.as_ref()?)?;
+        r.contains(here).then_some((k, r))
     })
 }
 
@@ -580,25 +576,19 @@ pub(crate) fn check_array_parts(
     let arrays: Vec<CellRange> = arrays
         .iter()
         .map(|(_, r)| *r)
-        .filter(|r| r.rows() * r.cols() > 1)
+        .filter(|r| r.first != r.last)
         .collect();
     if arrays.is_empty() {
         return Ok(());
     }
     let edited: std::collections::HashSet<(u32, u32)> = cells.into_iter().collect();
     for a in arrays {
-        let mut touched = false;
-        let mut whole = true;
-        for r in a.first.row..=a.last.row {
-            for c in a.first.col..=a.last.col {
-                if edited.contains(&(r, c)) {
-                    touched = true;
-                } else {
-                    whole = false;
-                }
-            }
-        }
-        if touched && !whole {
+        // Counted from the edited cells: an array may fill whole columns.
+        let inside = edited
+            .iter()
+            .filter(|&&(row, col)| a.contains(CellRef { row, col }))
+            .count() as u64;
+        if inside > 0 && inside < u64::from(a.rows()) * u64::from(a.cols()) {
             return Err(EngineError::Sheet(ARRAY_PART.into()));
         }
     }
@@ -682,10 +672,15 @@ pub struct SheetEngine {
     pub(crate) name: String,
     /// Screen scale of the geometry ([`SheetEngine::set_display_scale`]).
     display_ppp: Option<f64>,
+    /// Device pixels a point at 100 % zoom of the screen of the web editor
+    /// ([`SheetEngine::set_screen_scale`]).
+    screen_ppp: Option<f64>,
     /// Screen scale without the view's zoom, for printing ([`SheetEngine::set_print_scale`]),
     /// and the geometry laid out at it.
     print_ppp: Option<f64>,
     print_geometry: Vec<Option<SheetGeometry>>,
+    /// `geometry` is that of pages at the moment ([`SheetEngine::printing`]).
+    paper: bool,
     /// Calculate every formula when a file is opened ([`SheetEngine::set_recalc_on_open`]).
     recalc_on_open: bool,
     wb: Option<wb_slot::WbSlot>,
@@ -730,6 +725,8 @@ pub struct SheetEngine {
     drawings_key: u64,
     /// Key of the shape whose text is being typed over it: drawn without its text.
     typing: Option<String>,
+    /// Review › Hide Ink: ink is not drawn. Not saved.
+    ink_hidden: bool,
     /// Package parts the document inspector drops on the next save.
     scrub: crate::inspect::package::Scrub,
     /// Core / extended document properties as read and edited (CORE-UI-002).
@@ -4223,8 +4220,10 @@ impl SheetEngine {
             fonts: FontManager::new(),
             name: String::new(),
             display_ppp: None,
+            screen_ppp: None,
             print_ppp: None,
             print_geometry: Vec::new(),
+            paper: false,
             recalc_on_open: false,
             wb: None,
             geometry: Vec::new(),
@@ -4249,6 +4248,7 @@ impl SheetEngine {
             drawings: Arc::default(),
             drawings_key: 0,
             typing: None,
+            ink_hidden: false,
             scrub: crate::inspect::package::Scrub::default(),
             props: crate::props::PropsState::default(),
             sec: crate::security::FileSecurity::default(),
@@ -4588,8 +4588,9 @@ impl SheetEngine {
                 }
             }
         }
-        self.drawings = Arc::new(diagram_overlays(&wb, None, &mut self.fonts));
+        self.drawings = Arc::new(diagram_overlays(&wb, None, true, &mut self.fonts));
         self.typing = None;
+        self.ink_hidden = false;
         self.drawings_key = diagrams_key(&wb);
         self.clip = None;
         self.collab = None;
@@ -4710,9 +4711,21 @@ impl SheetEngine {
                 Some(ppp) => {
                     let locale = self.locale;
                     let text_of = |c: &Cell| format_cell(wb, c, &locale).text;
-                    SheetGeometry::for_display(ws, &wb.styles, &mut self.fonts, ppp, &text_of)
+                    SheetGeometry::for_display(
+                        ws,
+                        &wb.styles,
+                        &mut self.fonts,
+                        ppp,
+                        self.paper,
+                        &text_of,
+                    )
                 }
-                None => SheetGeometry::new(ws, &wb.styles, &mut self.fonts),
+                None => match self.screen_ppp {
+                    Some(ppp) => {
+                        SheetGeometry::for_screen_rows(ws, &wb.styles, &mut self.fonts, ppp)
+                    }
+                    None => SheetGeometry::new(ws, &wb.styles, &mut self.fonts),
+                },
             });
         }
         slot.as_ref().ok_or(EngineError::NoDocument)
@@ -4732,14 +4745,17 @@ impl SheetEngine {
     /// Runs `f` with the geometry laid out at the print scale (pagination, page views,
     /// printing); the display geometry is kept for after.
     pub(crate) fn printing<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
-        if self.print_ppp.is_none() || self.print_ppp == self.display_ppp {
+        if self.paper || self.display_ppp.is_none() {
             return f(self);
         }
+        let ppp = self.print_ppp.or(self.display_ppp);
         let n = self.wb.as_deref().map_or(0, |w| w.sheets.len());
         std::mem::swap(&mut self.geometry, &mut self.print_geometry);
         self.geometry.resize_with(n, || None);
-        let display = std::mem::replace(&mut self.display_ppp, self.print_ppp);
+        let display = std::mem::replace(&mut self.display_ppp, ppp);
+        self.paper = true;
         let r = f(self);
+        self.paper = false;
         self.display_ppp = display;
         std::mem::swap(&mut self.geometry, &mut self.print_geometry);
         // A change inside `f` cleared the print cache only: the display cache is stale
@@ -4761,6 +4777,19 @@ impl SheetEngine {
         }
     }
 
+    /// Rows in whole pixels of a screen of `ppp` device pixels a point at 100 % zoom
+    /// ([`SheetGeometry::for_screen_rows`]), for the web editor: the zoom moves no row, and
+    /// pages keep the heights of the file. Returns whether that is news.
+    pub fn set_screen_scale(&mut self, ppp: Option<f64>) -> bool {
+        let ppp = ppp.filter(|p| p.is_finite() && *p > 0.0);
+        let news = self.screen_ppp != ppp;
+        if news {
+            self.screen_ppp = ppp;
+            self.invalidate(None);
+        }
+        news
+    }
+
     fn invalidate(&mut self, sheet: Option<usize>) {
         self.preview = None;
         // The print layout follows every change of the display one.
@@ -4779,14 +4808,18 @@ impl SheetEngine {
     /// an edit was undone).
     pub(crate) fn refresh_drawings(&mut self) {
         let Some(wb) = self.wb.as_deref() else { return };
-        let key = match &self.typing {
+        let mut key = match &self.typing {
             Some(t) => typing_key(diagrams_key(wb), t),
             None => diagrams_key(wb),
         };
+        if self.ink_hidden {
+            key = typing_key(key, "/ink");
+        }
         if key != self.drawings_key {
             self.drawings = Arc::new(diagram_overlays(
                 wb,
                 self.typing.as_deref(),
+                !self.ink_hidden,
                 &mut self.fonts,
             ));
             self.drawings_key = key;
@@ -5200,7 +5233,7 @@ impl SheetEngine {
         let text = links_cmd::input_links(self.wb()?, &text);
         bo_formula::parse(&text).map_err(|e| EngineError::BadCommand(e.to_string()))?;
         let ws = self.sheet(sheet)?;
-        let range = if range.rows() * range.cols() == 1 {
+        let range = if range.first == range.last {
             legacy_array_at(ws, range.first.row, range.first.col).map_or(range, |(_, r)| r)
         } else {
             range
@@ -5254,7 +5287,7 @@ impl SheetEngine {
                         formula: Some(Formula {
                             text: text.clone(),
                             kind: bo_model::sheet::FormulaKind::Array {
-                                range: range.to_string(),
+                                range: range.to_string().into(),
                             },
                             ..Formula::default()
                         }),

@@ -715,108 +715,36 @@ fn seg_bounds(segs: &[PathSeg]) -> Option<[f32; 4]> {
     (b[0] <= b[2]).then_some(b)
 }
 
+/// The average colour of a preset pattern, and over it its pixels (which replace it: a transparent
+/// pattern has the pixels only).
 fn pattern_fill(preset: &str, fg: Rgba, bg: Rgba, segs: &[PathSeg], out: &mut Vec<Command>) {
-    // (horizontal, vertical, down-diagonal, up-diagonal, spacing pt, width pt)
-    let hatch = match preset {
-        "horz" => Some((true, false, false, false, 4.0, 0.75)),
-        "ltHorz" | "narHorz" => Some((true, false, false, false, 3.0, 0.5)),
-        "dkHorz" => Some((true, false, false, false, 4.0, 1.5)),
-        "wdHorz" | "dashHorz" => Some((true, false, false, false, 6.0, 0.75)),
-        "vert" => Some((false, true, false, false, 4.0, 0.75)),
-        "ltVert" | "narVert" => Some((false, true, false, false, 3.0, 0.5)),
-        "dkVert" => Some((false, true, false, false, 4.0, 1.5)),
-        "wdVert" | "dashVert" => Some((false, true, false, false, 6.0, 0.75)),
-        "dnDiag" | "ltDnDiag" | "dashDnDiag" => Some((false, false, true, false, 4.0, 0.6)),
-        "dkDnDiag" | "wdDnDiag" => Some((false, false, true, false, 4.0, 1.5)),
-        "upDiag" | "ltUpDiag" | "dashUpDiag" => Some((false, false, false, true, 4.0, 0.6)),
-        "dkUpDiag" | "wdUpDiag" => Some((false, false, false, true, 4.0, 1.5)),
-        "cross" | "smGrid" | "lgGrid" => Some((true, true, false, false, 4.0, 0.6)),
-        "diagCross" | "openDmnd" => Some((false, false, true, true, 4.0, 0.6)),
-        _ => None,
-    };
-    let Some((h, v, dn, up, gap, width)) = hatch else {
-        // The other presets: their average colour, and over it the pixels (which replace it: a
-        // transparent pattern has the pixels only).
-        let tile = crate::pattern::tile(preset);
-        let k = tile.map_or(0.5, crate::pattern::coverage);
-        if tile.is_none() || (fg.3 == 255 && bg.3 == 255) {
-            out.push(Command::Path {
-                segs: segs.to_vec(),
-                fill: Some(Paint::Solid {
-                    color: blend(fg, bg, k),
-                }),
-                stroke: None,
-            });
-        }
-        if let (Some(tile), Some([x0, y0, x1, y1])) = (tile, seg_bounds(segs)) {
-            out.push(Command::PushClipPath {
-                segs: segs.to_vec(),
-            });
-            out.push(Command::FillPattern {
-                x: x0,
-                y: y0,
-                w: x1 - x0,
-                h: y1 - y0,
-                tile,
-                fg,
-                bg,
-                paper: true,
-            });
-            out.push(Command::PopClip);
-        }
-        return;
-    };
-    out.push(Command::Path {
-        segs: segs.to_vec(),
-        fill: Some(Paint::Solid { color: bg }),
-        stroke: None,
-    });
-    let Some(b) = seg_bounds(segs) else {
-        return;
-    };
-    let (x0, y0, x1, y1) = (
-        f64::from(b[0]),
-        f64::from(b[1]),
-        f64::from(b[2]),
-        f64::from(b[3]),
-    );
-    let mut lines: Vec<PathSeg> = Vec::new();
-    let mut seg = |ax: f64, ay: f64, bx: f64, by: f64| {
-        lines.push(PathSeg::M(ax as f32, ay as f32));
-        lines.push(PathSeg::L(bx as f32, by as f32));
-    };
-    let span = (x1 - x0) + (y1 - y0);
-    let n = ((span / gap).ceil() as usize).min(2000);
-    for i in 0..=n {
-        let d = i as f64 * gap;
-        if h && y0 + d <= y1 {
-            seg(x0, y0 + d, x1, y0 + d);
-        }
-        if v && x0 + d <= x1 {
-            seg(x0 + d, y0, x0 + d, y1);
-        }
-        if dn {
-            seg(x0 + d - (y1 - y0), y0, x0 + d, y1);
-        }
-        if up {
-            seg(x0 + d - (y1 - y0), y1, x0 + d, y0);
-        }
+    let tile = crate::pattern::tile(preset);
+    let k = tile.map_or(0.5, crate::pattern::coverage);
+    if tile.is_none() || (fg.3 == 255 && bg.3 == 255) {
+        out.push(Command::Path {
+            segs: segs.to_vec(),
+            fill: Some(Paint::Solid {
+                color: blend(fg, bg, k),
+            }),
+            stroke: None,
+        });
     }
-    out.push(Command::PushClipPath {
-        segs: segs.to_vec(),
-    });
-    out.push(Command::Path {
-        segs: lines,
-        fill: None,
-        stroke: Some(Stroke {
-            width: width as f32,
-            color: fg,
-            dash: vec![],
-            cap: "butt".into(),
-            join: "miter".into(),
-        }),
-    });
-    out.push(Command::PopClip);
+    if let (Some(tile), Some([x0, y0, x1, y1])) = (tile, seg_bounds(segs)) {
+        out.push(Command::PushClipPath {
+            segs: segs.to_vec(),
+        });
+        out.push(Command::FillPattern {
+            x: x0,
+            y: y0,
+            w: x1 - x0,
+            h: y1 - y0,
+            tile,
+            fg,
+            bg,
+            paper: true,
+        });
+        out.push(Command::PopClip);
+    }
 }
 
 fn draw_image(
@@ -1042,8 +970,12 @@ fn effective_line(
             if o.cmpd.is_some() {
                 b.cmpd.clone_from(&o.cmpd);
             }
-            if o.dash.is_some() {
+            // A line has a preset dash or one of its own.
+            let own_dash = o.extra.iter().find(|e| e.xml.name == "a:custDash");
+            if o.dash.is_some() || own_dash.is_some() {
                 b.dash.clone_from(&o.dash);
+                b.extra.retain(|e| e.xml.name != "a:custDash");
+                b.extra.extend(own_dash.cloned());
             }
             if o.cap.is_some() {
                 b.cap.clone_from(&o.cap);
@@ -1062,6 +994,53 @@ fn effective_line(
     }
 }
 
+/// §20.1.10.48 ST_PresetLineDashVal, lengths in multiples of the line width.
+const PRESET_DASHES: [(&str, &[f64]); 10] = [
+    ("dot", &[1.0, 3.0]),
+    ("dash", &[4.0, 3.0]),
+    ("lgDash", &[8.0, 3.0]),
+    ("dashDot", &[4.0, 3.0, 1.0, 3.0]),
+    ("lgDashDot", &[8.0, 3.0, 1.0, 3.0]),
+    ("lgDashDotDot", &[8.0, 3.0, 1.0, 3.0, 1.0, 3.0]),
+    ("sysDash", &[3.0, 1.0]),
+    ("sysDot", &[1.0, 1.0]),
+    ("sysDashDot", &[3.0, 1.0, 1.0, 1.0]),
+    ("sysDashDotDot", &[3.0, 1.0, 1.0, 1.0, 1.0, 1.0]),
+];
+
+/// The preset dash of a line, or the one nearest to its own dashes.
+fn dash_name(l: &Line) -> Option<String> {
+    if l.dash.is_some() {
+        return l.dash.clone().filter(|d| d != "solid");
+    }
+    let own = custom_dash(l)?;
+    let far = |p: &[f64]| -> f64 {
+        let pairs = p.iter().zip(&own).map(|(a, b)| (a - b).abs()).sum::<f64>();
+        pairs + 100.0 * p.len().abs_diff(own.len()) as f64
+    };
+    PRESET_DASHES
+        .iter()
+        .min_by(|a, b| far(a.1).total_cmp(&far(b.1)))
+        .map(|p| p.0.to_owned())
+}
+
+/// §20.1.8.21 custDash: lengths of the dashes and gaps (§20.1.8.22 ds@d, ds@sp) in line widths.
+fn custom_dash(l: &Line) -> Option<Vec<f64>> {
+    let own = &l.extra.iter().find(|e| e.xml.name == "a:custDash")?.xml;
+    let part = |v: &str| -> Option<f64> {
+        let v = match v.strip_suffix('%') {
+            Some(p) => p.trim().parse::<f64>().ok()? / 100.0,
+            None => v.trim().parse::<f64>().ok()? / 100_000.0,
+        };
+        v.is_finite().then(|| v.clamp(0.0, 1000.0))
+    };
+    let mut out = Vec::new();
+    for ds in own.elements().filter(|e| e.name == "a:ds").take(64) {
+        out.extend([part(ds.attr("d")?)?, part(ds.attr("sp")?)?]);
+    }
+    (out.iter().sum::<f64>() > 0.05).then_some(out)
+}
+
 fn make_stroke(
     cx: &Ctx<'_>,
     l: &Line,
@@ -1075,20 +1054,13 @@ fn make_stroke(
         _ => return None,
     };
     let width = (l.w.unwrap_or(9_525) as f64 / EMU_PT * scale).max(0.25);
-    // §20.1.10.48 ST_PresetLineDashVal, lengths in multiples of the line width.
-    let pattern: &[f64] = match l.dash.as_deref() {
-        Some("dot") => &[1.0, 3.0],
-        Some("dash") => &[4.0, 3.0],
-        Some("lgDash") => &[8.0, 3.0],
-        Some("dashDot") => &[4.0, 3.0, 1.0, 3.0],
-        Some("lgDashDot") => &[8.0, 3.0, 1.0, 3.0],
-        Some("lgDashDotDot") => &[8.0, 3.0, 1.0, 3.0, 1.0, 3.0],
-        Some("sysDash") => &[3.0, 1.0],
-        Some("sysDot") => &[1.0, 1.0],
-        Some("sysDashDot") => &[3.0, 1.0, 1.0, 1.0],
-        Some("sysDashDotDot") => &[3.0, 1.0, 1.0, 1.0, 1.0, 1.0],
-        _ => &[],
-    };
+    let preset = l.dash.as_deref();
+    let pattern = PRESET_DASHES
+        .iter()
+        .find(|p| Some(p.0) == preset)
+        .map_or(&[][..], |p| p.1);
+    let own = custom_dash(l).filter(|_| l.dash.is_none());
+    let pattern = own.as_deref().unwrap_or(pattern);
     // §20.1.10.31 ST_LineCap: a dash keeps its length, whatever the cap of the line (measured):
     // the round ends stand inside it (a dot is a circle) and square ones add nothing.
     let round = l.cap.as_deref() == Some("rnd") && !pattern.is_empty();
@@ -1220,8 +1192,9 @@ fn soft_edged(
     }
 }
 
-/// §20.1.8.32 glow: a soft band of the glow colour `rad` wide around the shape's
-/// outline, behind the shape (the outline grown by half the radius, blurred by it).
+/// §20.1.8.32 glow: a soft band of the glow colour around the shape's outline, behind the shape.
+/// Black-box measurement of the reference presentation app (2026-12-27, a square of 60 pt with
+/// glows of 3 to 30 pt): the edge is half covered 0.47 of the radius away, and blurred by 0.34.
 fn draw_glow(
     cx: &Ctx<'_>,
     glow: Option<&bo_model::slide::Glow>,
@@ -1246,8 +1219,8 @@ fn draw_glow(
         out.push(Command::BlurPath {
             segs: to_segs(&p.segs, aff),
             color,
-            radius: rad as f32,
-            spread: (rad / 2.0) as f32,
+            radius: (rad * 0.34) as f32,
+            spread: (rad * 0.47) as f32,
         });
     }
 }
@@ -1952,19 +1925,12 @@ fn draw_ink(
         frame.aff.then(Aff::translate(frame.off.0, frame.off.1)),
         Placement {
             min: frame.ch,
-            margin: (0.0, 0.0),
             scale: frame.scale,
+            pen: frame.scale,
         },
     ));
     for p in paint(&traces, &place) {
-        let a = (p.opacity.clamp(0.0, 1.0) * 255.0).round() as u8;
-        out.push(Command::Path {
-            segs: to_segs(&p.segs, aff),
-            fill: Some(Paint::Solid {
-                color: Rgba(p.color[0], p.color[1], p.color[2], a),
-            }),
-            stroke: None,
-        });
+        bo_render::push_ink(out, to_segs(&p.segs, aff), p.color, p.opacity, p.multiply);
     }
     true
 }
@@ -2148,6 +2114,18 @@ fn wrap_transform(aff: Aff, cmds: Vec<Command>, out: &mut Vec<Command>) {
     out.push(Command::PopTransform);
 }
 
+/// The chart of a chart part, with the lines its style part gives it.
+fn chart_of(pres: &Presentation, part: &str) -> Option<bo_model::sheet::Chart> {
+    let rels = || {
+        let name = bo_opc::rels_part_name(part);
+        let data = pres.part_data(&name);
+        data.and_then(|d| bo_opc::parse_relationships(d, &name).ok())
+            .unwrap_or_default()
+    };
+    let get = |n: &str| pres.part_data(n);
+    bo_xlsx::chart_write::parse_styled_chart(pres.part_data(part)?, part, rels, get)
+}
+
 fn draw_frame(
     cx: &Ctx<'_>,
     f: &GraphicFrame,
@@ -2169,10 +2147,7 @@ fn draw_frame(
         {
             let chart = bo_drawingml::chart::chart_rel_id(gd)
                 .and_then(|rid| cx.image_part(rid))
-                .and_then(|part| {
-                    let data = cx.pres.part_data(&part)?;
-                    bo_xlsx::chart_write::parse_chart_part(data, &part)
-                });
+                .and_then(|part| chart_of(cx.pres, &part));
             if let Some(chart) = chart {
                 let mask = match &cx.opts.element_mask {
                     Some((id, ElementMask::ChartPoints(pts))) if *id == f.nv.id => Some(pts),
@@ -2427,12 +2402,23 @@ fn draw_chart_frame(
                     props: RunProps {
                         sz: Some((size * 100.0) as i32),
                         b: bo_sheet::chart::is_bold_title(chart, text, align, size).then_some(true),
-                        latin: latin.clone(),
+                        latin: if bo_sheet::chart::is_plain_title(chart, text, align, size) {
+                            Some(bo_model::slide::TextFont {
+                                typeface: bo_sheet::chart::PLAIN_FACE.into(),
+                                ..Default::default()
+                            })
+                        } else {
+                            latin.clone()
+                        },
                         fill: Some(Fill::Solid(Color::srgb(
                             (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b),
                         ))),
                         line: line.clone(),
                         extra: shadow.iter().cloned().collect(),
+                        attrs: {
+                            let kern = bo_sheet::chart::is_kerned(chart, size);
+                            vec![("kern".into(), if kern { "1200" } else { "0" }.into())]
+                        },
                         ..RunProps::default()
                     },
                     text: text.to_owned(),

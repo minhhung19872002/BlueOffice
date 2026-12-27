@@ -1,9 +1,19 @@
 .place {
-  margin-bottom: 20px;
+  margin-bottom: 32px;
+}
+
+.place h2 {
+  margin: 0 0 4px;
+  overflow-wrap: anywhere;
+  font-family: var(--bo-font-display, inherit);
+  font-size: 22px;
+  font-weight: 400;
+  line-height: 30px;
+  color: var(--bo-app-accent-text, inherit);
 }
 
 .place p {
-  margin: 0 0 8px;
+  margin: 0 0 14px;
   overflow-wrap: anywhere;
   color: var(--bo-text-muted);
 }

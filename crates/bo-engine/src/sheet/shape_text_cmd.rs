@@ -24,6 +24,7 @@ pub(super) fn takes_text(element: &str) -> bool {
     let kind = element.trim_start_matches("<xdr:");
     (kind.starts_with("sp") || kind.starts_with("grpSp"))
         && !bo_xlsx::equation::is_equation(element)
+        && bo_xlsx::ink::part_of(element).is_none()
         && shape_xml::parse(element).is_some_and(|e| shape_xml::takes_text(&e))
 }
 

@@ -267,7 +267,7 @@ export function usePlaces(o: PlacesOptions) {
   );
 
   /** Tells the workbook where its sheets are, for the file that is written next. */
-  const store = useCallback(async () => {
+  const store = useCallback(async (group: readonly number[]) => {
     if (!host || !info) return;
     const sheets = await Promise.all(
       info.sheets.map(async (s, i) => {
@@ -284,7 +284,7 @@ export function usePlaces(o: PlacesOptions) {
       }),
     );
     const known = sheets.filter((p) => p !== null);
-    await host.exec({ cmd: 'setPlaces', active: sheet, sheets: known });
+    await host.exec({ cmd: 'setPlaces', active: sheet, group: [...group], sheets: known });
   }, [host, info, sheet]);
 
   return { enter, opened, store, placeFor, scrollSheet };

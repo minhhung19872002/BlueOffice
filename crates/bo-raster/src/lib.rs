@@ -87,6 +87,7 @@ enum Saved {
     Clip(Option<Mask>),
     Transform(Transform),
     Opacity(f32),
+    Blend(tiny_skia::BlendMode),
 }
 
 /// Colour with its alpha multiplied by `k` (group opacity).
@@ -140,6 +141,7 @@ fn render_onto(
     let mut mask: Option<Mask> = None;
     let mut stack: Vec<Saved> = Vec::new();
     let mut alpha = 1.0_f32;
+    let mut blend = tiny_skia::BlendMode::SourceOver;
 
     for cmd in &page.commands {
         match cmd {
@@ -156,20 +158,30 @@ fn render_onto(
                 tile,
                 fg,
                 bg,
-                ..
+                paper,
             } => {
                 if let (Some(r), Some(tile)) = (
                     Rect::from_xywh(*x, *y, *w, *h),
                     pattern_tile(*tile, *fg, *bg),
                 ) {
                     // §17.18.78 on screen: device pixels, anchored at the page origin.
-                    let shader = Pattern::new(
-                        tile.as_ref(),
-                        SpreadMode::Repeat,
-                        FilterQuality::Nearest,
-                        alpha,
-                        t.invert().unwrap_or_default(),
-                    );
+                    // §20.1.8.47: pixels of the slide, smoothed where they are no whole ones.
+                    let (place, quality) = if *paper {
+                        let px = bo_render::PAPER_PIXEL;
+                        let whole = (px * scale - (px * scale).round()).abs() < 1e-3;
+                        (
+                            Transform::from_scale(px, px),
+                            if whole {
+                                FilterQuality::Nearest
+                            } else {
+                                FilterQuality::Bilinear
+                            },
+                        )
+                    } else {
+                        (t.invert().unwrap_or_default(), FilterQuality::Nearest)
+                    };
+                    let shader =
+                        Pattern::new(tile.as_ref(), SpreadMode::Repeat, quality, alpha, place);
                     let p = Paint {
                         shader,
                         anti_alias: false,
@@ -267,11 +279,14 @@ fn render_onto(
                             p = paint(fade(*color, alpha));
                         }
                     }
+                    p.blend_mode = blend;
                     pm.fill_path(&path, &p, FillRule::Winding, t, mask.as_ref());
                 }
                 if let Some(s) = stroke {
                     let st = make_stroke(s);
-                    pm.stroke_path(&path, &paint(fade(s.color, alpha)), &st, t, mask.as_ref());
+                    let mut p = paint(fade(s.color, alpha));
+                    p.blend_mode = blend;
+                    pm.stroke_path(&path, &p, &st, t, mask.as_ref());
                 }
             }
             Command::PushOpacity { alpha: a } => {
@@ -283,8 +298,19 @@ fn render_onto(
                     alpha = a;
                 }
             }
-            // No blending here: a group draws as plain content.
-            Command::PushGroup { .. } | Command::PopGroup => {}
+            // Multiply (a highlighter) is blended path by path; any other group draws as plain
+            // content.
+            Command::PushGroup { blend: b, .. } => {
+                stack.push(Saved::Blend(blend));
+                if *b == Some(bo_render::BlendMode::Multiply) {
+                    blend = tiny_skia::BlendMode::Multiply;
+                }
+            }
+            Command::PopGroup => {
+                if let Some(Saved::Blend(b)) = stack.pop() {
+                    blend = b;
+                }
+            }
             Command::BlurPath {
                 segs,
                 color,
@@ -814,6 +840,33 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_pattern_of_a_slide_grows_with_it() {
+        // §20.1.8.47: a tile pixel is 0.75 pt, whatever the size of the picture.
+        let page = PageList {
+            width: 40.0,
+            height: 40.0,
+            commands: vec![Command::FillPattern {
+                x: 0.0,
+                y: 0.0,
+                w: 40.0,
+                h: 40.0,
+                tile: [0x80; 8],
+                fg: Rgba(255, 0, 0, 255),
+                bg: Rgba(255, 255, 0, 255),
+                paper: true,
+            }],
+        };
+        // Pixels per tile pixel: one and three.
+        for (scale, k) in [(4.0_f32 / 3.0, 1), (4.0, 3)] {
+            let pm = render_page(&page, &FontManager::new(), scale).unwrap();
+            for x in 0..48 * k {
+                let want = if x / k % 8 == 0 { 0 } else { 255 };
+                assert_eq!(pm.pixel(x, 5).unwrap().green(), want, "{x} at {scale}");
+            }
+        }
+    }
+
     /// Layout round 12: a miter of ratio 4.29 (a stretched star5 border's side points)
     /// stays sharp, as in the PDF and Direct2D backends (miter limit 10).
     #[test]
@@ -886,6 +939,43 @@ mod tests {
         // Half-transparent red over white.
         let p = px(5, 75);
         assert!(p.red() > 250 && p.green() > 100 && p.green() < 150, "{p:?}");
+    }
+
+    #[test]
+    fn a_highlighter_leaves_what_is_below_readable() {
+        let mut commands = vec![Command::FillRect {
+            x: 0.0,
+            y: 0.0,
+            w: 5.0,
+            h: 10.0,
+            color: Rgba(0, 0, 0, 255),
+        }];
+        let square = [
+            PathSeg::M(0.0, 0.0),
+            PathSeg::L(10.0, 0.0),
+            PathSeg::L(10.0, 10.0),
+            PathSeg::L(0.0, 10.0),
+            PathSeg::Z,
+        ];
+        bo_render::push_ink(
+            &mut commands,
+            square.to_vec(),
+            [255, 230, 0],
+            0.5,
+            Some(1.0),
+        );
+        let page = PageList {
+            width: 10.0,
+            height: 10.0,
+            commands,
+        };
+        let pm = render_page(&page, &FontManager::new(), 1.0).unwrap();
+        let px = |x| {
+            let p = pm.pixel(x, 5).unwrap();
+            [p.red(), p.green(), p.blue()]
+        };
+        assert_eq!(px(2), [0, 0, 0]);
+        assert_eq!(px(7), [255, 230, 0]);
     }
 
     #[test]

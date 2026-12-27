@@ -29,6 +29,12 @@ describe('Paste Special', () => {
     expect(pasteCommands({ kind: 'mergeRules' }, base)).toMatchObject([
       { cmd: 'paste', mode: 'all', mergeRules: true },
     ]);
+    // The dialog leaves pictures and charts, the menu brings them.
+    expect(pasteCommands({ kind: 'all', cellsOnly: true }, base)[0]).toHaveProperty(
+      'cellsOnly',
+      true,
+    );
+    expect(pasteCommands({ kind: 'sourceTheme' }, base)[0]).not.toHaveProperty('cellsOnly');
     // Formats are not calculated with.
     expect(pasteCommands({ kind: 'formats', operation: 'add' }, base)[0]).not.toHaveProperty(
       'operation',
@@ -47,6 +53,7 @@ describe('Paste Special', () => {
       operation: 'multiply',
       skipBlanks: false,
       transpose: true,
+      cellsOnly: true,
     });
   });
 });

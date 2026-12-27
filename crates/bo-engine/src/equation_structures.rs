@@ -258,6 +258,11 @@ pub(crate) fn gallery(id: &str) -> Option<Vec<Section>> {
                     linear("stacked", "", "⬚/⬚"),
                     fraction("skewed", "skw"),
                     fraction("linearFraction", "lin"),
+                    omml(
+                        "smallFraction",
+                        "",
+                        r#"<m:box><m:e><m:argPr><m:argSz m:val="-1"/></m:argPr><m:f><m:num/><m:den/></m:f></m:e></m:box>"#,
+                    ),
                     fraction("noBar", "noBar"),
                 ],
             ),

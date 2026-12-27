@@ -98,3 +98,22 @@ test('a picture alone is copied, cut and pasted', async ({ page }) => {
   await expect(page.getByTestId('paste-options')).toBeVisible();
   expect(times(await body(page), '<w:drawing>')).toBe(2);
 });
+
+test('content of another window arrives whole', async ({ page, context }) => {
+  await newDocument(page);
+  await insertPicture(page);
+  await insertEquation(page, 'a/b');
+  await page.keyboard.press('Control+a');
+  await clearClipboard(page);
+  await page.keyboard.press('Control+c');
+  expect(await formats(page)).toContain('web application/x-blueoffice-blocks+json');
+  const other = await context.newPage();
+  await newDocument(other);
+  await other.keyboard.press('Control+v');
+  await expect(other.getByTestId('paste-options')).toBeVisible();
+  const file = await savedDocx(other);
+  const xml = file.get('word/document.xml')!().toString('utf8');
+  expect(times(xml, '<w:drawing>')).toBe(1);
+  expect(times(xml, '</m:oMath>')).toBe(1);
+  expect([...file.keys()].filter((n) => n.startsWith('word/media/'))).toHaveLength(1);
+});

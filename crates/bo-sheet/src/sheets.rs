@@ -185,6 +185,9 @@ pub fn copy_sheet(wb: &mut Workbook, sheet: usize) -> Option<usize> {
     ws.root_attrs.retain(|a| plain(&a.0));
     ws.props.attrs.retain(|a| a.0 != "codeName");
     ws.page_setup.attrs.retain(|a| a.0 != "r:id");
+    for dv in &mut ws.data_validations {
+        dv.attrs.retain(|a| plain(&a.0));
+    }
     own_children(&mut ws);
     ws.charts.clear();
     ws.shape_groups.clear();
@@ -361,6 +364,10 @@ mod tests {
         );
         rename_references(&mut wb, "It's", "Its");
         assert_eq!(text(&wb, 1, 0), "Its!A1+A2");
+        // Also where the cells are gone.
+        put(&mut wb, 1, 1, "Its!#REF!*2");
+        rename_references(&mut wb, "Its", "New one");
+        assert_eq!(text(&wb, 1, 1), "'New one'!#REF!*2");
     }
 
     #[test]

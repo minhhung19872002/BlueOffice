@@ -272,6 +272,9 @@ impl ReaderWindow {
 
     /// A file needs a password to open: ask for it.
     pub(crate) fn password_needed25(&mut self, path: &std::path::Path) {
+        if self.certified36(path) {
+            return;
+        }
         let name = path
             .file_name()
             .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
@@ -654,7 +657,7 @@ impl ReaderWindow {
     }
 
     fn time_stamp(&mut self, url: &str) -> Result<(), String> {
-        let bytes = self.signable25()?;
+        let bytes = self.signable25()?.into_vec()?;
         let client = tsa_client(url);
         let out =
             bo_sign::pdf::add_document_timestamp(&bytes, &client).map_err(|e| e.to_string())?;

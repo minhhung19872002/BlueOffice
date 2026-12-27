@@ -19,7 +19,7 @@ use bo_edit::ink::DrawingChange;
 use bo_layout::LineSource;
 use bo_model::shape_style::{LineArrow, LineFormat, ShapeStyle};
 use bo_model::{Anchor, Block, Color, Document, Emu, Image, RunContent, Shape, ShapeLine};
-use bo_render::{Command, PageList, Paint, PathSeg, Rgba};
+use bo_render::{PageList, PathSeg};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
@@ -193,21 +193,11 @@ pub(crate) fn page_of(bytes: &[u8], (w, h): (i64, i64)) -> Option<PageList> {
     let traces = InkDoc::parse(bytes)?.traces();
     let (w, h) = ((w as f64 / EMU_PT).max(0.01), (h as f64 / EMU_PT).max(0.01));
     let place = Placement::fit(&traces, w, h)?;
-    let commands = paint(&traces, &place)
-        .into_iter()
-        .map(|p| Command::Path {
-            segs: p.segs.iter().map(path_seg).collect(),
-            fill: Some(Paint::Solid {
-                color: Rgba(
-                    p.color[0],
-                    p.color[1],
-                    p.color[2],
-                    (p.opacity.clamp(0.0, 1.0) * 255.0).round() as u8,
-                ),
-            }),
-            stroke: None,
-        })
-        .collect();
+    let mut commands = Vec::new();
+    for p in paint(&traces, &place) {
+        let segs = p.segs.iter().map(path_seg).collect();
+        bo_render::push_ink(&mut commands, segs, p.color, p.opacity, p.multiply);
+    }
     Some(PageList {
         width: w as f32,
         height: h as f32,
@@ -356,8 +346,8 @@ impl Obj {
         let [x, y, ..] = self.rect;
         // The new frame inside the old one, unturned.
         let (left, top) = (
-            x + (np.min.0 - np.margin.0 - self.place.min.0 + self.place.margin.0) * s.0,
-            y + (np.min.1 - np.margin.1 - self.place.min.1 + self.place.margin.1) * s.1,
+            x + (np.min.0 - self.place.min.0) * s.0,
+            y + (np.min.1 - self.place.min.1) * s.1,
         );
         let (w, h) = (size.0 * s.0, size.1 * s.1);
         // It turns about its own centre.
@@ -749,12 +739,7 @@ impl crate::Engine {
         };
         let doc = InkDoc::from_strokes(&[stroke]);
         let (place, size) = Placement::natural(&doc.traces()).ok_or("badInk")?;
-        let rect = [
-            place.min.0 - place.margin.0,
-            place.min.1 - place.margin.1,
-            size.0,
-            size.1,
-        ];
+        let rect = [place.min.0, place.min.1, size.0, size.1];
         let name = self.ink_names(1).pop().ok_or("badInk")?;
         let part = (name.clone(), Arc::new(doc.to_bytes()));
         if let Some(c) = self.canvas_under(page, rect) {

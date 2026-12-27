@@ -122,7 +122,6 @@ export function PrintTile({ id, label, value, choices, onChange, other, more }: 
         >
           {choices.map((c, i) => (
             // The list has the focus and its keys.
-            // eslint-disable-next-line jsx-a11y/click-events-have-key-events
             <li
               key={c.value}
               id={`${ids}-${i}`}
@@ -137,7 +136,6 @@ export function PrintTile({ id, label, value, choices, onChange, other, more }: 
             </li>
           ))}
           {more && (
-            // eslint-disable-next-line jsx-a11y/click-events-have-key-events
             <li
               id={`${ids}-${choices.length}`}
               role="option"
@@ -157,50 +155,156 @@ export function PrintTile({ id, label, value, choices, onChange, other, more }: 
   );
 }
 
-/** Lines of the small pictures, on a field of 32 units. */
-const PICTURES = {
-  sheet: 'M4 6h24v20H4zM4 12h24M4 18h24M12 6v20M20 6v20',
-  sheets: 'M8 4h20v16H8zM8 9h20M8 14h20M15 4v16M22 4v16M4 9v15h20',
-  cells: 'M4 6h24v20H4zM4 12h24M4 18h24M12 6v20M20 6v20M12 12h8v6h-8z',
-  page: 'M8 3h11l5 5v21H8zM19 3v5h5M11 13h10M11 17h10M11 21h10M11 25h6',
-  pages: 'M5 7h13v18H5zM22 9v18H9M26 11v18H13M8 12h7M8 16h7M8 20h7',
-  marked: 'M8 3h16v26H8zM11 9h10M11 23h10M11 13h10v6H11z',
-  range: 'M8 3h16v26H8zM12 20h2M17 20h3M12 10h8M12 14h8',
-  collated: 'M3 9h8v12H3zM13 9h8v12h-8zM23 9h6v12h-6M5 12h4M15 12h4',
-  grouped: 'M3 7h9v13H3zM6 23h9V10M17 7h9v13h-9zM20 23h9V10',
-  portrait: 'M9 4h14v24H9zM12 9h8M12 13h8M12 17h8',
-  landscape: 'M4 9h24v14H4zM8 13h16M8 17h16',
-  paper: 'M9 4h14v24H9z',
-  margins: 'M7 4h18v24H7zM11 4v24M21 4v24M7 8h18M7 24h18',
-  actual: 'M8 4h16v24H8zM12 9h8M12 13h8M12 17h5',
-  fitSheet: 'M4 4h24v24H4zM11 10h10v12H11zM4 4l5 5M28 4l-5 5M4 28l5-5M28 28l-5-5',
-  fitWidth: 'M4 4h24v24H4zM11 8h10v16H11zM5 16h5M22 16h5M7 14l-2 2 2 2M25 14l2 2-2 2',
-  fitHeight: 'M4 4h24v24H4zM8 11h16v10H8zM16 5v5M16 22v5M14 7l2-2 2 2M14 25l2 2 2-2',
-  slide: 'M4 8h24v16H4zM8 13h16M8 17h10',
-  notes: 'M8 3h16v26H8zM11 6h10v7H11zM11 17h10M11 20h10M11 23h7',
-  outline: 'M8 3h16v26H8zM11 8h3M13 12h8M13 15h8M11 20h3M13 24h8',
-  handouts:
-    'M8 3h16v26H8zM11 6h4v4h-4zM17 6h4v4h-4zM11 14h4v4h-4zM17 14h4v4h-4zM11 22h4v4h-4zM17 22h4v4h-4z',
-  oneSide: 'M9 4h14v24H9zM12 9h8M12 13h8',
-  twoSides: 'M5 4h12v20H5zM17 8h10v20H15v-4M8 9h6M8 13h6',
-  ink: 'M16 4c5 7 8 11 8 15a8 8 0 0 1-16 0c0-4 3-8 8-15z',
-  half: 'M16 5a11 11 0 1 1 0 22zM16 5v22',
-  printer: 'M9 12V4h14v8M6 12h20v11h-3M9 23H6V12M9 19h14v9H9z',
-  window: 'M4 6h24v20H4zM4 11h24M9 16h14M9 20h9',
+/** One layer of a picture: its outline, what fills it and the colour of the line. */
+type Layer = readonly [d: string, fill?: keyof typeof INKS, line?: keyof typeof INKS];
+
+/** The colours of the ribbon's drawings (theme.css). */
+const INKS = {
+  page: 'var(--bo-ic-page)',
+  ink: 'var(--bo-ic-ink)',
+  blue: 'var(--bo-ic-blue)',
+  green: 'var(--bo-ic-green)',
+  orange: 'var(--bo-ic-orange)',
+  soft: 'var(--bo-ic-soft)',
+  none: 'none',
 } as const;
 
+const PORTRAIT: Layer = ['M8 3h16v26H8z', 'page'];
+const LINES: Layer = ['M12 9h8M12 13h8M12 17h8M12 21h5', 'none', 'soft'];
+const GRID: readonly Layer[] = [
+  ['M4 6h24v20H4z', 'page'],
+  ['M4 6h24v5H4z', 'soft'],
+  ['M4 16h24M4 21h24M12 6v20M20 6v20', 'none', 'soft'],
+];
+
+/** The small pictures (own drawings), on a field of 32 units. */
+const PICTURES = {
+  sheet: GRID,
+  sheets: [
+    ['M9 4h20v16H9z', 'soft'],
+    ['M4 9h20v17H4z', 'page'],
+    ['M4 9h20v4H4z', 'blue'],
+    ['M4 17h20M4 21h20M11 13v13M17 13v13', 'none', 'soft'],
+  ],
+  cells: [...GRID, ['M12 11h8v10h-8z', 'none', 'green']],
+  page: [
+    ['M8 3h11l5 5v21H8z', 'page'],
+    ['M19 3v5h5'],
+    ['M12 13h8M12 17h8M12 21h8', 'none', 'soft'],
+  ],
+  pages: [
+    ['M13 4h14v18H13z', 'soft'],
+    ['M9 7h14v18H9z', 'page'],
+    ['M5 10h14v18H5z', 'page'],
+    ['M8 15h8M8 19h8M8 23h5', 'none', 'soft'],
+  ],
+  marked: [PORTRAIT, ['M11 11h10v9H11z', 'blue', 'blue'], ['M12 7h8M12 24h8', 'none', 'soft']],
+  range: [
+    PORTRAIT,
+    ['M12 8h8M12 12h8', 'none', 'soft'],
+    ['M12 21h1.5M19 21h1.5M15 21h2', 'none', 'blue'],
+  ],
+  collated: [
+    ['M13 5h9v13h-9z', 'soft'],
+    ['M10 8h9v13h-9z', 'page'],
+    ['M7 11h9v13H7z', 'page'],
+    ['M10 15h3M10 18h3', 'none', 'blue'],
+    ['M24 9v14M21.5 20.5L24 23l2.5-2.5', 'none', 'blue'],
+  ],
+  grouped: [
+    ['M5 6h9v9H5zM18 6h9v9h-9z', 'page'],
+    ['M5 18h9v9H5zM18 18h9v9h-9z', 'soft'],
+    ['M8 10h3M21 10h3', 'none', 'blue'],
+  ],
+  portrait: [['M9 4h14v24H9z', 'page'], LINES],
+  landscape: [
+    ['M4 9h24v14H4z', 'page'],
+    ['M8 13h16M8 16h16M8 19h9', 'none', 'soft'],
+  ],
+  paper: [['M9 4h14v24H9z', 'page']],
+  margins: [
+    ['M7 4h18v24H7z', 'page'],
+    ['M11 4v24M21 4v24M7 8h18M7 24h18', 'none', 'blue'],
+  ],
+  actual: [PORTRAIT, ['M12 9h8M12 13h8M12 17h5', 'none', 'soft'], ['M12 24h8', 'none', 'blue']],
+  fitSheet: [
+    ['M4 4h24v24H4z', 'page'],
+    ['M11 10h10v12H11z', 'soft'],
+    ['M5 5l5 4M27 5l-5 4M5 27l5-4M27 27l-5-4', 'none', 'blue'],
+  ],
+  fitWidth: [
+    ['M4 4h24v24H4z', 'page'],
+    ['M11 8h10v16H11z', 'soft'],
+    ['M6 16h4M22 16h4M8 14l-2 2 2 2M24 14l2 2-2 2', 'none', 'blue'],
+  ],
+  fitHeight: [
+    ['M4 4h24v24H4z', 'page'],
+    ['M8 11h16v10H8z', 'soft'],
+    ['M16 6v4M16 22v4M14 8l2-2 2 2M14 24l2 2 2-2', 'none', 'blue'],
+  ],
+  slide: [
+    ['M4 8h24v16H4z', 'page'],
+    ['M8 13h16', 'none', 'orange'],
+    ['M8 17h10M8 20h10', 'none', 'soft'],
+  ],
+  notes: [PORTRAIT, ['M11 6h10v7H11z', 'orange'], ['M11 17h10M11 20h10M11 23h7', 'none', 'soft']],
+  outline: [
+    PORTRAIT,
+    ['M11 8h3M11 19h3', 'none', 'orange'],
+    ['M13 12h8M13 15h8M13 23h8', 'none', 'soft'],
+  ],
+  handouts: [
+    PORTRAIT,
+    [
+      'M11 6h4v4h-4zM17 6h4v4h-4zM11 14h4v4h-4zM17 14h4v4h-4zM11 22h4v4h-4zM17 22h4v4h-4z',
+      'orange',
+    ],
+  ],
+  oneSide: [['M9 4h14v24H9z', 'page'], LINES],
+  twoSides: [
+    ['M14 9h13v19H14z', 'soft'],
+    ['M5 4h13v19H5z', 'page'],
+    ['M8 9h7M8 13h7M8 17h4', 'none', 'soft'],
+    ['M22 4.5c3 0 4 1 4 3M24.3 6l1.7 1.8L27.7 6', 'none', 'blue'],
+  ],
+  ink: [
+    ['M12 4c4 5.5 6 8.5 6 11.5a6 6 0 0 1-12 0C6 12.5 8 9.5 12 4z', 'blue'],
+    ['M21 12c3.5 4.7 5 7 5 9.5a5 5 0 0 1-10 0c0-2.5 1.5-4.8 5-9.5z', 'orange'],
+  ],
+  half: [
+    ['M16 5a11 11 0 1 1 0 22 11 11 0 0 1 0-22z', 'page'],
+    ['M16 5a11 11 0 1 1 0 22z', 'ink'],
+  ],
+  printer: [
+    ['M9 12V4h14v8z', 'page'],
+    ['M5 12h22v11H5z', 'soft'],
+    ['M9 18h14v10H9z', 'page'],
+    ['M12 22h8M12 25h8', 'none', 'soft'],
+    ['M23.5 15h.01', 'none', 'green'],
+  ],
+  window: [
+    ['M4 6h24v20H4z', 'page'],
+    ['M4 6h24v5H4z', 'blue'],
+    ['M9 16h14M9 20h9', 'none', 'soft'],
+  ],
+} as const satisfies Record<string, readonly Layer[]>;
+
 /** A small picture of a setting. */
-export function PrintPicture({ of }: { of: keyof typeof PICTURES }) {
+export function PrintPicture({ of, size = 32 }: { of: keyof typeof PICTURES; size?: number }) {
+  const layers: readonly Layer[] = PICTURES[of];
   return (
-    <svg viewBox="0 0 32 32" width={32} height={32} aria-hidden>
-      <path
-        d={PICTURES[of]}
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={1.4}
-        strokeLinejoin="round"
-        strokeLinecap="round"
-      />
+    <svg
+      viewBox="0 0 32 32"
+      width={size}
+      height={size}
+      strokeWidth={1.3}
+      strokeLinejoin="round"
+      strokeLinecap="round"
+      aria-hidden
+    >
+      {layers.map(([d, fill = 'none', line = 'ink']) => (
+        <path key={d} d={d} fill={INKS[fill]} stroke={INKS[line]} />
+      ))}
     </svg>
   );
 }

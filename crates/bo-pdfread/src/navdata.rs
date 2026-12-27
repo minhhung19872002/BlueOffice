@@ -87,7 +87,7 @@ fn usage_state(
 }
 
 impl PdfDocument {
-    fn oc_properties(&self) -> Option<&Dictionary> {
+    pub(crate) fn oc_properties(&self) -> Option<&Dictionary> {
         let c = self.doc.catalog().ok()?;
         resolve(&self.doc, c.get(b"OCProperties").ok()?)
             .as_dict()
@@ -95,7 +95,7 @@ impl PdfDocument {
     }
 
     /// Optional content groups of the document (`/OCProperties /OCGs`).
-    fn layer_groups(&self) -> Vec<ObjectId> {
+    pub(crate) fn layer_groups(&self) -> Vec<ObjectId> {
         self.oc_properties()
             .map(|p| refs(&self.doc, p.get(b"OCGs").ok()))
             .unwrap_or_default()
@@ -198,6 +198,15 @@ impl PdfDocument {
         }
     }
 
+    /// Show the layer whose optional content group is `id` ([`crate::TextChar::veil`]).
+    pub fn show_layer(&mut self, id: ObjectId) {
+        if let Some(g) = self.layer_groups().iter().position(|g| *g == id) {
+            self.set_layer_on(g, true);
+        }
+        // One that the list of layers leaves out.
+        self.hidden.remove(&id);
+    }
+
     /// Show or hide optional content group `group` (the Layers panel; not saved). Turning a
     /// group of a radio-button set on turns the others off (`/RBGroups`).
     pub fn set_layer_on(&mut self, group: usize, on: bool) {
@@ -226,12 +235,17 @@ impl PdfDocument {
     /// Groups hidden when printing: those hidden on screen, then the `/Usage /Print` states
     /// (a group marked not to print is left out, one marked to print is printed).
     pub(crate) fn print_hidden(&self) -> HashSet<ObjectId> {
+        self.usage_hidden(b"Print", b"PrintState")
+    }
+
+    /// The same for another use (`/Usage` category `cat` with its state `key`).
+    pub(crate) fn usage_hidden(&self, cat: &[u8], key: &[u8]) -> HashSet<ObjectId> {
         let mut out = self.hidden.clone();
         for id in self.layer_groups() {
             let Ok(g) = self.doc.get_dictionary(id) else {
                 continue;
             };
-            match usage_state(&self.doc, g, b"Print", b"PrintState") {
+            match usage_state(&self.doc, g, cat, key) {
                 Some(false) => {
                     out.insert(id);
                 }

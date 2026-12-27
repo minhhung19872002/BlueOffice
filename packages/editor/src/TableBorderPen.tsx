@@ -1,5 +1,4 @@
 import { useTranslation } from '@blueoffice/i18n';
-import type { TableEdit } from '@blueoffice/platform';
 import { Popover } from '@blueoffice/ui';
 import { ChevronDown, Pen } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -21,20 +20,6 @@ export const PEN_PRESETS: TablePen[] = [null, '2F6DB5', '3F8F5B', 'C8641B'].flat
 
 const PEN_STYLES = ['single', 'double', 'dotted', 'dashed', 'thick', 'thinThickSmallGap', 'wave'];
 const PEN_SIZES = [2, 4, 6, 8, 12, 18, 24, 36, 48];
-type Preset = Extract<TableEdit, { kind: 'borders' }>['preset'];
-export const PRESETS: Preset[] = [
-  'bottom',
-  'top',
-  'left',
-  'right',
-  'none',
-  'all',
-  'outside',
-  'inside',
-  'insideH',
-  'insideV',
-];
-
 /** A border `size` eighths of a point thick, drawn in its style (§17.18.2 ST_Border). */
 export function BorderSample({
   style,

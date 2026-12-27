@@ -421,6 +421,8 @@ export type PageSetupSpec = Omit<SectionState, 'index' | 'count' | 'titlePage' |
 
 /** The table holding the caret (mirrors `bo_edit::TableState`). */
 export interface TableState {
+  /** Diagonals of the caret's cell (§17.4.80 tl2br, §17.4.79 tr2bl), when it has one. */
+  cellDiagonals?: [object | null, object | null];
   rows: number;
   cols: number;
   row: number;

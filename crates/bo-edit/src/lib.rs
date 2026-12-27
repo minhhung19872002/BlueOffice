@@ -15,6 +15,7 @@ mod bind_controls;
 pub mod blocks;
 pub mod bookmarks17;
 pub mod captions;
+mod cell_borders;
 pub mod charfx;
 pub mod cite;
 mod clip;

@@ -246,6 +246,7 @@ import { useScriptBindings } from './scriptBindings';
 import { DocController, MATH_UNSUPPORTED, type DrawTool, type EditView } from './controller';
 import {
   arrangeGroup,
+  borderCommands,
   designTab,
   layoutTab,
   pictureTabGroups,
@@ -338,7 +339,7 @@ import { TextEffectsMenu } from './TextEffectsMenu';
 import { UnderlineMenu } from './UnderlineMenu';
 import { ZoomDialog } from './ZoomDialog';
 import { ParagraphDialog } from './ParagraphDialog';
-import { ParagraphBordersMenu } from './ParagraphBorders';
+import { cellBorder, paragraphBorder, ParagraphBordersMenu } from './ParagraphBorders';
 import styles from './Editor.module.css';
 import { SymbolPanel } from './SymbolPanel';
 import { IconPanel } from './IconPanel';
@@ -3108,6 +3109,32 @@ function EditorInner({
         if (res && !res.error) store.setState({ tableGrid: on });
         view.current?.focus();
       },
+    });
+    // Borders › Horizontal Line: a rule paragraph, as the HTML `hr` becomes: a paragraph of its
+    // own with a bottom border; typing goes on below it.
+    r.register({
+      id: 'format.horizontalLine',
+      isEnabled: hasDoc,
+      run: async () => {
+        const steps: EditCommand[] = [
+          { cmd: 'splitParagraph' },
+          { cmd: 'formatParagraph', format: { kind: 'borders', preset: 'bottom' } },
+          { cmd: 'splitParagraph' },
+          { cmd: 'formatParagraph', format: { kind: 'borders', preset: 'none' } },
+        ];
+        await controller.current?.atomic(async (s) => {
+          const depth = (await s.run({ cmd: 'historyLen' }))?.count ?? null;
+          for (const c of steps) await s.run(c);
+          if (depth !== null) await s.run({ cmd: 'mergeHistory', since: depth });
+        });
+        view.current?.focus();
+      },
+    });
+    r.register({
+      id: 'format.bordersDialog',
+      isEnabled: hasDoc,
+      run: (s) =>
+        store.setState({ dialog: s.edit?.format.table ? 'tableBorders' : 'paragraphBorders' }),
     });
     r.register({
       id: 'table.bordersDialog',
@@ -6263,7 +6290,7 @@ function EditorInner({
               'format.textEffects',
               <TextEffectsMenu
                 disabled={noDoc}
-                onPick={(format) => void runFocus({ cmd: 'formatText', format })}
+                onPick={(cmds) => void runSteps(cmds).then(focusDoc)}
               />,
             ),
             custom(
@@ -6369,26 +6396,19 @@ function EditorInner({
               'format.borders',
               <ParagraphBordersMenu
                 disabled={noDoc}
-                onPick={(format) => void runFocus({ cmd: 'formatParagraph', format })}
-                onBordersDialog={() => store.setState({ dialog: 'paragraphBorders' })}
-                // Horizontal Line: a rule paragraph, as the HTML `hr` becomes (bottom border).
-                onHorizontalLine={() =>
-                  // A paragraph of its own with a bottom border; typing goes on below it.
-                  void (async () => {
-                    const c = controller.current;
-                    await c?.run({ cmd: 'splitParagraph' });
-                    await c?.run({
-                      cmd: 'formatParagraph',
-                      format: { kind: 'borders', preset: 'bottom' },
+                cells={!!fs?.table}
+                onPick={(choice) => {
+                  if (fs?.table)
+                    void runFocus({
+                      cmd: 'tableEdit',
+                      edit: cellBorder(choice, tablePen.current, fs.table.cellDiagonals),
                     });
-                    await c?.run({ cmd: 'splitParagraph' });
-                    await c?.run({
-                      cmd: 'formatParagraph',
-                      format: { kind: 'borders', preset: 'none' },
-                    });
-                    focusDoc();
-                  })()
-                }
+                  else {
+                    const format = paragraphBorder(choice);
+                    if (format) void runFocus({ cmd: 'formatParagraph', format });
+                  }
+                }}
+                commands={borderCommands(docRibbon)}
               />,
             ),
           ]),

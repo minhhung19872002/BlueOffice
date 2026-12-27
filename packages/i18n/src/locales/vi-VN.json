@@ -56,7 +56,10 @@
       "blueGoldGlow": "Xanh, phát sáng vàng",
       "greyReflection": "Xám, đổ bóng, phản chiếu",
       "sunsetGradient": "Cam sang vàng",
-      "seaGradient": "Xanh dương sang lục, đổ bóng"
+      "seaGradient": "Xanh dương sang lục, đổ bóng",
+      "greenReflection": "Xanh lá, phản chiếu",
+      "greyWhiteLine": "Xám, viền trắng, đổ bóng",
+      "navyBlueGlow": "Xanh đậm, phát sáng xanh"
     },
     "textShadow": {
       "offsetBottomRight": "Dưới phải",
@@ -795,6 +798,8 @@
       "lineSpacing1": "Giãn dòng đơn",
       "lineSpacing15": "Giãn dòng 1,5",
       "lineSpacing2": "Giãn dòng đôi",
+      "horizontalLine": "Đường kẻ ngang",
+      "bordersDialog": "Viền và tô nền…",
       "spaceBefore12": "Thêm / bỏ 12 pt trước đoạn",
       "indentKey": "Thụt lề trái thêm một nấc",
       "outdentKey": "Thụt lề trái bớt một nấc",
@@ -19519,10 +19524,6 @@
   "textEffects": {
     "label": "Hiệu ứng chữ và kiểu chữ",
     "none": "Không",
-    "outer": "Bên ngoài",
-    "tight": "Sát",
-    "half": "Một nửa",
-    "full": "Toàn bộ",
     "outline": "Viền chữ",
     "shadow": "Đổ bóng",
     "reflection": "Phản chiếu",
@@ -19530,18 +19531,13 @@
     "numberStyles": "Kiểu chữ số",
     "ligatures": "Chữ ghép",
     "stylisticSets": "Bộ kiểu chữ",
-    "presets": {
-      "outlineBlue": "Viền xanh, nền trắng",
-      "gradientSea": "Chuyển màu xanh sang ngọc",
-      "shadowSoft": "Bóng mờ",
-      "glowGold": "Phát sáng vàng",
-      "reflection": "Phản chiếu một nửa",
-      "clear": "Xoá hiệu ứng chữ"
-    },
+    "clear": "Xoá hiệu ứng chữ",
     "numForms": {
       "default": "Mặc định",
       "lining": "Thẳng hàng",
-      "oldStyle": "Kiểu cổ"
+      "oldStyle": "Kiểu cổ",
+      "proportional": "Tỉ lệ",
+      "tabular": "Thẳng cột"
     },
     "ligatureKinds": {
       "none": "Không",
@@ -19744,7 +19740,9 @@
       "outside": "Viền ngoài",
       "inside": "Viền trong",
       "insideH": "Viền ngang bên trong",
-      "insideV": "Viền dọc bên trong"
+      "insideV": "Viền dọc bên trong",
+      "diagonalDown": "Viền chéo xuống",
+      "diagonalUp": "Viền chéo lên"
     }
   },
   "screenClip": {
@@ -20592,6 +20590,7 @@
     "designIdeas": "Gợi ý thiết kế"
   },
   "docRibbon": {
+    "moreRotation": "Tuỳ chọn xoay khác…",
     "advancedFind": "Tìm nâng cao…",
     "goTo": "Đi tới…",
     "select": "Chọn",
@@ -20637,6 +20636,7 @@
       "continuous": "Liên tục",
       "newPage": "Bắt đầu lại mỗi trang",
       "newSection": "Bắt đầu lại mỗi phần",
+      "suppress": "Bỏ qua đoạn hiện tại",
       "options": "Tuỳ chọn số dòng…"
     },
     "hyphenation": {

@@ -274,6 +274,8 @@ struct Line {
     pieces: Vec<Piece>,
     width: f64,
     descent: f64,
+    /// What the text takes below the baseline when this is its last line.
+    foot: f64,
     height: f64,
     indent: f64,
     bullet: Option<Piece>,
@@ -347,13 +349,15 @@ fn style_for(
     } else {
         base * 2.0 / 3.0
     };
-    // Kerned from this size up; without the attribute, and at 0, not at all (measured).
+    // Kerned from this size up; without the attribute, and at 0, not at all. Raised and
+    // lowered text counts at its full size, autofit text at the size it is drawn in
+    // (measured, layout round 18: 11 limits at 9 sizes, 99 raised, 208 shrunk words).
     let kern = rp
         .attrs
         .iter()
         .find(|(k, _)| k == "kern")
         .and_then(|(_, v)| v.parse::<f64>().ok())
-        .is_some_and(|k| k > 0.0 && size * 100.0 >= k);
+        .is_some_and(|k| k > 0.0 && base * 100.0 + 1e-6 >= k);
     Some(Style {
         face,
         size: size.max(1.0),
@@ -1184,7 +1188,7 @@ fn layout_paragraph(
             let mut size: f64 = 0.0;
             for p in &pieces {
                 let (a, d) = match &p.math {
-                    Some(g) => (f64::from(g.asc), f64::from(g.desc)),
+                    Some(g) => equation_line(g, p.style.size),
                     None => single_line(fonts, &p.style),
                 };
                 asc = asc.max(a);
@@ -1213,8 +1217,12 @@ fn layout_paragraph(
             // Fonts of one size share the line; closer lines lose their top, down to a
             // baseline at three quarters of the height, where wider lines have it, too.
             let single = natural * asc / (asc + desc).max(1e-6);
-            let baseline = if equation {
+            // What stands under a line of text (measured on equations at 80 and 150 %).
+            let below = desc - EQUATION_LINE.1 * size;
+            let baseline = if equation && (height - natural).abs() < 1e-6 {
                 height - desc
+            } else if equation && below > 1e-6 {
+                0.75 * height - 0.39 * below
             } else if (height - natural).abs() < 1e-6 {
                 single
             } else if height < natural {
@@ -1236,6 +1244,13 @@ fn layout_paragraph(
                 pieces,
                 width,
                 descent: height - baseline,
+                // The text ends at the descent its last line has in single spacing (measured,
+                // layout round 18: 14 boxes, 7 tables; not for equations and stacked letters).
+                foot: if equation || env.stacked {
+                    height - baseline
+                } else {
+                    natural - single
+                },
                 height,
                 indent: start,
                 bullet: None,
@@ -1697,6 +1712,40 @@ pub(crate) fn turned_body(
     (rect, out)
 }
 
+/// Ascent and descent of a line of an equation no higher than text, against the size.
+const EQUATION_LINE: (f64, f64) = (0.973, 0.227);
+
+/// Ascent and descent an equation of `size` takes on its line. [MS-ODRAWXML] a14:m, measured on
+/// the reference presentation app's own pages (layout round 18, 144 lines at 14 to 48 pt): at
+/// least those of a line of text, which scripts and brackets of one line stay in; higher ones
+/// keep about a seventh of the size free above.
+fn equation_line(g: &bo_layout::EquationGlyphs, size: f64) -> (f64, f64) {
+    let (asc, desc) = (f64::from(g.asc), f64::from(g.desc));
+    let line = (EQUATION_LINE.0 * size, EQUATION_LINE.1 * size);
+    (
+        // A fraction in a line of text is a little lower than that line and counts as higher.
+        if asc > line.0 - 0.06 * size {
+            asc + 0.146 * size
+        } else {
+            line.0
+        },
+        if desc > line.1 + 0.12 * size {
+            desc
+        } else {
+            line.1
+        },
+    )
+}
+
+/// How text that shrinks on overflow (§21.1.2.1.3 normAutofit) gets its scale.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Fit {
+    /// The stored one, and no other: as the reference presentation app shows a slide.
+    Stored,
+    /// The one the text needs in this box.
+    Needed,
+}
+
 /// A laid-out text body (shared by drawing and caret geometry).
 struct Arranged {
     layout: Vec<ParaLayout>,
@@ -1715,7 +1764,7 @@ fn arrange(
     rect: [f64; 4],
     env: &TextEnv<'_>,
     fonts: &mut FontManager,
-    from_full_scale: bool,
+    fit: Fit,
 ) -> Arranged {
     let env = &TextEnv {
         stacked: stacks(bp),
@@ -1735,26 +1784,25 @@ fn arrange(
     let wrap = bp.wrap.as_deref() != Some("none");
     let box_h = (b - t).max(0.0);
 
-    let (mut scale, mut reduction, shrink) = match &bp.autofit {
-        Some(Autofit::Normal { .. }) if from_full_scale => (1.0, 0.0, true),
+    let (mut scale, mut reduction) = match &bp.autofit {
+        Some(Autofit::Normal { .. }) if fit == Fit::Needed => (1.0, 0.0),
         Some(Autofit::Normal {
             font_scale,
             ln_spc_reduction,
         }) => (
             f64::from(font_scale.unwrap_or(100_000)) / 100_000.0,
             f64::from(ln_spc_reduction.unwrap_or(0)) / 100_000.0,
-            true,
         ),
-        _ => (1.0, 0.0, false),
+        _ => (1.0, 0.0),
     };
 
     let mut layout = layout_all(body, stack, col_w, wrap, scale, reduction, env, fonts);
-    // §21.1.2.1.3 normAutofit: shrink further while the text overflows, in the reference
+    // §21.1.2.1.3 normAutofit: shrink while the text overflows, in the reference
     // presentation app's steps (measured): line spacing −10 % then −20 %, then the font in
     // 7.5 % steps (92.5, 85, 77.5, … %).
-    if shrink {
+    if fit == Fit::Needed && matches!(bp.autofit, Some(Autofit::Normal { .. })) {
         let mut guard = 0;
-        while columns_needed(&layout, box_h) > ncol && guard < 16 {
+        while columns_needed(&layout, box_h + 0.5) > ncol && guard < 16 {
             if reduction < 0.2 - 1e-9 {
                 reduction = ((reduction * 10.0 + 1e-9).floor() + 1.0).min(2.0) / 10.0;
             } else if scale > 0.1 + 1e-9 {
@@ -1768,12 +1816,13 @@ fn arrange(
     }
 
     // Distribute lines into columns: (column, y, para, line).
+    let col_h = column_height(&layout, box_h, ncol);
     let mut cols: Vec<Vec<(f64, usize, usize)>> = vec![Vec::new()];
     let mut y = 0.0;
     for (pi, para) in layout.iter().enumerate() {
         for (li, line) in para.lines.iter().enumerate() {
             let before = if li == 0 { line.space_before } else { 0.0 };
-            if ncol > 1 && y + before + line.height > box_h && y > 0.0 && cols.len() < ncol {
+            if ncol > 1 && y + before + line.height > col_h && y > 0.0 && cols.len() < ncol {
                 cols.push(Vec::new());
                 y = 0.0;
             } else {
@@ -1789,8 +1838,10 @@ fn arrange(
         }
     }
     let content_h = |c: &Vec<(f64, usize, usize)>| {
-        c.last()
-            .map_or(0.0, |(y, pi, li)| y + layout[*pi].lines[*li].height)
+        c.last().map_or(0.0, |(y, pi, li)| {
+            let line = &layout[*pi].lines[*li];
+            y + line.height - line.descent + line.foot
+        })
     };
     let tallest = cols.iter().map(content_h).fold(0.0, f64::max);
     // §21.1.2.1.1 anchor
@@ -1893,7 +1944,7 @@ pub(crate) fn draw_text_fx(
     {
         return fx;
     }
-    let mut a = arrange(body, bp, stack, rect, env, fonts, false);
+    let mut a = arrange(body, bp, stack, rect, env, fonts, Fit::Stored);
     // Glows lie under all letters: one reaches over the neighbours and the next line.
     for pl in &a.lines {
         let line = &a.layout[pl.para].lines[pl.line];
@@ -2003,7 +2054,7 @@ pub struct TextGeometry {
     pub lines: Vec<CaretLine>,
     /// Text height plus top/bottom insets (what `spAutoFit` sizes the box to).
     pub content_height: f64,
-    /// Font scale and line-spacing reduction the box needs (normAutofit), from 100 %.
+    /// Font scale and line-spacing reduction of the text (normAutofit), as stored.
     pub font_scale: f64,
     /// Line spacing reduction as a fraction (0.2 = 20 %).
     pub ln_spc_reduction: f64,
@@ -2058,6 +2109,32 @@ impl TextGeometry {
 /// Characters of a text body whose caret positions are measured one by one.
 const GEOMETRY_MEASURES: usize = 20_000;
 
+/// Font scale and line spacing reduction (of 1) the text needs to stay in `rect`
+/// (§21.1.2.1.3 normAutofit).
+pub(crate) fn text_fit(
+    body: &TextBody,
+    bp: &BodyProps,
+    stack: &TextStyleStack,
+    rect: [f64; 4],
+    env: &TextEnv<'_>,
+    fonts: &mut FontManager,
+) -> (f64, f64) {
+    let a = arrange(body, bp, stack, rect, env, fonts, Fit::Needed);
+    (a.scale, a.reduction)
+}
+
+/// Height of a text body with its insets, points: `content_height` of [`text_geometry`].
+pub(crate) fn text_height(
+    body: &TextBody,
+    bp: &BodyProps,
+    stack: &TextStyleStack,
+    rect: [f64; 4],
+    env: &TextEnv<'_>,
+    fonts: &mut FontManager,
+) -> f64 {
+    arrange(body, bp, stack, rect, env, fonts, Fit::Stored).content_h
+}
+
 /// Lay out a text body and return caret positions instead of drawing.
 #[allow(clippy::too_many_arguments)]
 pub fn text_geometry(
@@ -2068,7 +2145,7 @@ pub fn text_geometry(
     env: &TextEnv<'_>,
     fonts: &mut FontManager,
 ) -> TextGeometry {
-    let a = arrange(body, bp, stack, rect, env, fonts, true);
+    let a = arrange(body, bp, stack, rect, env, fonts, Fit::Stored);
     // Global offset of each paragraph's first character.
     let mut base = Vec::with_capacity(body.paragraphs.len());
     let mut acc = 0;
@@ -2171,13 +2248,46 @@ fn para_len(p: &bo_model::slide::Paragraph) -> usize {
         .sum()
 }
 
+/// Height the columns of a box are filled to (§21.1.2.1.1 bodyPr numCol): that of the box
+/// while the text fits, otherwise the least at which it takes no more than the `ncol` columns,
+/// so that text too long for the box stands evenly in them (measured on the reference app,
+/// layout round 18: 22 stories in 16 heights each).
+fn column_height(layout: &[ParaLayout], box_h: f64, ncol: usize) -> f64 {
+    // Lines that fill the box exactly fit.
+    const EPS: f64 = 0.01;
+    if ncol < 2 || columns_needed(layout, box_h + EPS) <= ncol {
+        return box_h + EPS;
+    }
+    let all: f64 = layout
+        .iter()
+        .map(|p| {
+            let lines = p.lines.iter().map(|l| l.space_before.max(0.0) + l.height);
+            lines.sum::<f64>() + p.space_after.max(0.0)
+        })
+        .sum();
+    let (mut low, mut high) = (box_h, all.max(box_h) + EPS);
+    for _ in 0..40 {
+        if high - low <= EPS {
+            break;
+        }
+        let mid = f64::midpoint(low, high);
+        if columns_needed(layout, mid) > ncol {
+            low = mid;
+        } else {
+            high = mid;
+        }
+    }
+    high
+}
+
+/// Columns of the height `box_h` the lines take.
 fn columns_needed(layout: &[ParaLayout], box_h: f64) -> usize {
     let mut cols = 1;
     let mut y = 0.0;
     for (pi, para) in layout.iter().enumerate() {
         for (li, line) in para.lines.iter().enumerate() {
             let before = if li == 0 { line.space_before } else { 0.0 };
-            if y + before + line.height > box_h + 0.5 && y > 0.0 {
+            if y + before + line.height > box_h && y > 0.0 {
                 cols += 1;
                 y = 0.0;
             } else {
@@ -2189,7 +2299,7 @@ fn columns_needed(layout: &[ParaLayout], box_h: f64) -> usize {
             y += para.space_after;
         }
     }
-    if y > box_h + 0.5 {
+    if y > box_h {
         cols += 1;
     }
     cols
@@ -2722,14 +2832,14 @@ fn line_cmd(x1: f64, y: f64, x2: f64, width: f64, color: Rgba) -> Command {
 #[cfg(test)]
 mod tests {
     use super::{
-        auto_number, cells, layout_all, measure, prefix_advances, push_piece, symbol_bullet,
-        symbol_letter, text_geometry, turned_body, CaretLine, Piece, Style, TextEnv, TextGeometry,
-        WordCursor, GEOMETRY_MEASURES, LONG_WORD_CHARS,
+        auto_number, cells, column_height, draw_text, layout_all, measure, prefix_advances,
+        push_piece, style_for, symbol_bullet, symbol_letter, text_geometry, turned_body, CaretLine,
+        Piece, Style, TextEnv, TextGeometry, WordCursor, GEOMETRY_MEASURES, LONG_WORD_CHARS,
     };
     use crate::inherit::TextStyleStack;
     use bo_model::slide::{
-        Attrs, BodyProps, Bullet, ParaProps, Paragraph, RunProps, TabStop, TextBody, TextFont,
-        TextRun,
+        Attrs, BodyProps, Bullet, ParaProps, Paragraph, RunProps, Spacing, TabStop, TextBody,
+        TextFont, TextRun,
     };
     use bo_render::{Command, Rgba};
     use bo_text::FontManager;
@@ -2896,6 +3006,26 @@ mod tests {
             .collect()
     }
 
+    /// a14:m: a low equation takes a line of text, a higher one has room above (measured).
+    #[test]
+    fn equations_stand_on_lines_of_text() {
+        let line = |asc: f32, desc: f32| {
+            let g = bo_layout::EquationGlyphs {
+                asc,
+                desc,
+                ..bo_layout::EquationGlyphs::default()
+            };
+            super::equation_line(&g, 20.0)
+        };
+        for low in [(14.0, 4.0), (17.2, 4.0), (17.8, 6.8)] {
+            assert_eq!(line(low.0, low.1), (0.973 * 20.0, 0.227 * 20.0));
+        }
+        // Fractions, in a line of text and alone.
+        assert!((line(19.0, 10.3).0 - 21.92).abs() < 0.01);
+        let (asc, desc) = line(24.7, 13.6);
+        assert!((asc - 27.62).abs() < 0.01 && (desc - 13.6).abs() < 0.01);
+    }
+
     /// §21.1.2.2.5 lnSpc: single spacing is 1.2 × the size whatever the font; the baseline
     /// of closer and wider lines is measured (layout round 18).
     #[test]
@@ -2918,6 +3048,37 @@ mod tests {
         assert!((at(Some(Percent(150_000))) - 27.0).abs() < 1e-6);
         // The largest text of a line gives its height.
         assert!((baselines(None, &[1200, 3000])[0].1 - 36.0).abs() < 1e-6);
+    }
+
+    /// §21.1.2.3.9 rPr@kern: the size the limit is held against.
+    #[test]
+    fn kerning_starts_at_the_full_size_of_raised_text() {
+        let (mut fm, _) = fonts_and_style();
+        let env = TextEnv {
+            theme: None,
+            colors: bo_drawingml::color::ColorContext::default(),
+            slide_number: 1,
+            part: "",
+            rels: &[],
+            followed: &[],
+            stacked: false,
+        };
+        let mut kerned = |kern: &str, sz: i32, baseline: Option<i32>, scale: f64| {
+            let rp = RunProps {
+                sz: Some(sz),
+                baseline,
+                attrs: vec![("kern".into(), kern.into())],
+                ..RunProps::default()
+            };
+            style_for(&rp, scale, &env, &mut fm).unwrap().kern
+        };
+        assert!(kerned("1200", 1200, None, 1.0) && !kerned("1200", 1150, None, 1.0));
+        assert!(!kerned("0", 4000, None, 1.0) && kerned("1", 600, None, 1.0));
+        assert!(
+            kerned("1200", 1200, Some(30_000), 1.0) && !kerned("1200", 1100, Some(-25_000), 1.0)
+        );
+        // 13 pt at 92.5 % is drawn in 12 pt, 12 pt in 11.
+        assert!(kerned("1200", 1300, None, 0.925) && !kerned("1200", 1200, None, 0.925));
     }
 
     /// Geometry of paragraphs of 14 pt text in a 70 × 240 pt shape.
@@ -2955,6 +3116,10 @@ mod tests {
         };
         let (rect, bp) = turned_body(bp, [0.0, 0.0, 70.0, 240.0], (70.0, 240.0));
         let stack = TextStyleStack::default();
+        // Whatever has a place can be drawn.
+        let mut drawn = Vec::new();
+        draw_text(&body, &bp, &stack, rect, &env, &mut fm, &mut drawn);
+        assert_ne!(drawn.len(), 0);
         text_geometry(&body, &bp, &stack, rect, &env, &mut fm)
     }
 
@@ -2984,6 +3149,63 @@ mod tests {
         assert!(g.lines[1].top < first.top);
         assert_eq!(g.offset_at(0.0, first.top + 1.0), 0);
         assert_eq!(g.offset_at(0.0, g.lines[1].top + 1.0), 4);
+    }
+
+    /// §21.1.2.1.1 numCol: 24 pt lines in a box with room for four of them.
+    #[test]
+    fn text_too_long_for_its_columns_stands_evenly_in_them() {
+        let split = |n: usize, columns: usize| {
+            let (mut fm, _) = fonts_and_style();
+            let env = TextEnv {
+                theme: None,
+                colors: bo_drawingml::color::ColorContext::default(),
+                slide_number: 1,
+                part: "",
+                rels: &[],
+                followed: &[],
+                stacked: false,
+                east: false,
+                whole: false,
+            };
+            let line = Paragraph {
+                props: None,
+                runs: vec![TextRun::Run {
+                    text: "x".into(),
+                    props: RunProps {
+                        sz: Some(2000),
+                        ..RunProps::default()
+                    },
+                }],
+                end_props: None,
+            };
+            let body = TextBody {
+                body_pr: BodyProps::default(),
+                list_style: None,
+                paragraphs: vec![line; n],
+            };
+            let layout = layout_all(
+                &body,
+                &TextStyleStack::default(),
+                100.0,
+                true,
+                1.0,
+                0.0,
+                &env,
+                &mut fm,
+            );
+            (column_height(&layout, 96.0, columns) / 24.0 * 100.0).round() / 100.0
+        };
+        // Four lines fill the box exactly; what fits is not spread.
+        for (n, columns, lines) in [
+            (4, 2, 4.0),
+            (7, 2, 4.0),
+            (8, 2, 4.0),
+            (9, 2, 5.0),
+            (16, 2, 8.0),
+            (13, 3, 5.0),
+        ] {
+            assert_eq!(split(n, columns), lines, "{n} in {columns}");
+        }
     }
 
     /// §20.1.10.83 wordArtVert: upright letters in cells of 7/6 of the letter height; the
@@ -3021,6 +3243,14 @@ mod tests {
             .map(|c| c.at)
             .collect();
         assert_eq!(at, [0, 2, 4, 6]);
+        for vert in ["wordArtVert", "wordArtVertRtl"] {
+            let bp = BodyProps {
+                vert: Some(vert.into()),
+                ..BodyProps::default()
+            };
+            let g = shape_lines(&bp, None, &["שלום", "a שלום (1)"]);
+            assert!(g.lines.len() >= 2, "{vert}");
+        }
     }
 
     /// §21.1.2.1.1 wrap `none`: text wider than its box is centred over it (measured).
@@ -3188,6 +3418,10 @@ mod tests {
 
     /// The lines of `runs` in a paragraph with `props`, in a box of 300 pt without insets.
     fn lines_of(props: ParaProps, run: &RunProps, text: &str) -> Vec<CaretLine> {
+        geometry_of(props, run, text).lines
+    }
+
+    fn geometry_of(props: ParaProps, run: &RunProps, text: &str) -> TextGeometry {
         let (mut fm, _) = fonts_and_style();
         let body = TextBody {
             body_pr: BodyProps {
@@ -3225,7 +3459,27 @@ mod tests {
         };
         let rect = [0.0, 0.0, 300.0, 400.0];
         let stack = TextStyleStack::default();
-        text_geometry(&body, &body.body_pr, &stack, rect, &env, &mut fm).lines
+        text_geometry(&body, &body.body_pr, &stack, rect, &env, &mut fm)
+    }
+
+    /// Below the last line stands its descent in single spacing, however far the lines are
+    /// apart.
+    #[test]
+    fn the_text_ends_at_the_descent_of_its_last_line() {
+        let height = |pct: i32| {
+            let props = ParaProps {
+                ln_spc: Some(Spacing::Percent(pct)),
+                ..ParaProps::default()
+            };
+            let g = geometry_of(props, &RunProps::default(), &"word ".repeat(12));
+            assert_eq!(g.lines.len(), 2);
+            (g.content_height, g.lines[1].baseline)
+        };
+        let (h, base) = height(100_000);
+        for pct in [90_000, 120_000, 150_000, 200_000] {
+            let (h2, base2) = height(pct);
+            near(h2 - base2, h - base);
+        }
     }
 
     fn near(a: f64, b: f64) {

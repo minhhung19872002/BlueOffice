@@ -449,6 +449,7 @@ impl crate::Engine {
         }
         let read_only = self.sec.read_only;
         let s = self.session.as_mut().ok_or(EngineError::NoDocument)?;
+        let fonts = &mut self.fonts;
         let res: std::result::Result<(), String> = match cmd {
             DocSmartArtCommand::SmartArtInfo
             | DocSmartArtCommand::SmartArtPreviews { .. }
@@ -493,8 +494,10 @@ impl crate::Engine {
                     defs: None,
                     picture_size: Some(&size),
                 };
-                let built =
+                let mut built =
                     dl::build_parts_with(&nodes, cat, &styling, (cx, cy), DRAWING_REL_PLACEHOLDER);
+                let theme = crate::doc_chart::doc_theme(s.doc());
+                crate::smartart::fit_drawing(&mut built.drawing, theme.as_ref(), fonts);
                 let img = Image {
                     label: None,
                     media: names[4].clone(),
@@ -576,13 +579,15 @@ impl crate::Engine {
                 };
                 let taken = bo_docx::diagram::source_diagram_parts(s.doc());
                 let names = diagram::part_names(DIR, s.new_diagram_number(DIR, &taken));
-                let built = dl::build_parts_with(
+                let mut built = dl::build_parts_with(
                     &nodes,
                     cat,
                     &styling,
                     (img.width.0, img.height.0),
                     DRAWING_REL_PLACEHOLDER,
                 );
+                let theme = crate::doc_chart::doc_theme(s.doc());
+                crate::smartart::fit_drawing(&mut built.drawing, theme.as_ref(), fonts);
                 let mut parts: Vec<(String, Option<Arc<Vec<u8>>>)> =
                     parts_of(&names, built).map(|(n, b)| (n, Some(b))).collect();
                 parts.extend(

@@ -319,6 +319,7 @@ impl Conv<'_> {
                 Some(PptField::Date) => Some("datetime1".to_owned()),
                 _ => None,
             },
+            ..RunSpec::default()
         }
     }
 

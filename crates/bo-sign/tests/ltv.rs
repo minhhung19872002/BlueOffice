@@ -187,6 +187,11 @@ fn document_timestamps_cover_signatures_and_dss() {
     let lt = add_validation_data(&signed(), &online, now).unwrap();
     let lta = add_document_timestamp(&lt, &tsa).unwrap();
     assert!(lta.starts_with(&lt), "incremental update");
+    // The same for a file that is not in memory: only what comes after it.
+    let tail = bo_sign::pdf::document_timestamp_parts(&lt.as_slice(), &tsa).unwrap();
+    let again = [lt.clone(), tail].concat();
+    let ts = verify_pdf_timestamps(&again).unwrap();
+    assert!(ts.len() == 1 && ts[0].covers_whole_file);
     let sig = &verify_pdf(&lta).unwrap()[0];
     assert!(!sig.covers_whole_file && sig.only_validation_data_after);
     let ts = verify_pdf_timestamps(&lta).unwrap();

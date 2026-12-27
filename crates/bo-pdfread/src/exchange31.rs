@@ -9,6 +9,10 @@ use lopdf::{Dictionary, Object, ObjectId};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
+// The comments of a shared review (round 38).
+#[path = "review38.rs"]
+pub(crate) mod review38;
+
 /// How a comment hangs on another one.
 #[derive(Debug, Clone, Default, PartialEq)]
 struct Tie {

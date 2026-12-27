@@ -206,8 +206,8 @@ pub fn offset_at(g: &TextGeometry, b: &BoxR, x: f64, y: f64) -> usize {
 }
 
 /// Auto-fit a shape after its text changed: `spAutoFit` sets the height to the
-/// text (top edge fixed), or the width of turned text (the edge its lines start at fixed), `normAutofit` stores the font scale and line spacing
-/// reduction the text needs. Returns the new box when it changed.
+/// text (top edge fixed), or the width of turned text (the edge its lines start at fixed).
+/// Returns the new box when it changed.
 pub fn autofit(
     pres: &Presentation,
     slide: usize,
@@ -248,25 +248,6 @@ pub fn autofit(
             }
             let (cx, cy) = b.to_slide(0.0, (h - b.h) / 2.0);
             Some(BoxR { cx, cy, h, ..*b })
-        }
-        Some(Autofit::Normal { .. }) => {
-            let g = bo_pptx::shape_text_geometry(pres, slide, s, b.w, b.h, fonts)?;
-            let pct = |v: f64| -> Option<i32> {
-                let p = (v * 100_000.0).round() as i32;
-                (p != 100_000 && p != 0).then_some(p)
-            };
-            let font_scale = pct(g.font_scale);
-            let red = (g.ln_spc_reduction * 100_000.0).round() as i32;
-            let fit = Autofit::Normal {
-                font_scale,
-                ln_spc_reduction: (red > 0).then_some(red),
-            };
-            if let Some(tb) = &mut s.text {
-                if tb.body_pr.autofit.as_ref() != Some(&fit) {
-                    tb.body_pr.autofit = Some(fit);
-                }
-            }
-            None
         }
         _ => None,
     }

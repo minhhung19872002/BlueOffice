@@ -15,7 +15,16 @@ fn run(e: &mut SheetEngine, c: &Value) -> Value {
 }
 
 fn rng(a1: &str) -> Value {
-    let r = CellRange::parse(a1).unwrap();
+    // `A:C` and `2:5` are whole columns and rows.
+    let (a, b) = a1.split_once(':').unwrap_or((a1, a1));
+    let whole = if a.bytes().all(|x| x.is_ascii_digit()) {
+        format!("A{a}:XFD{b}")
+    } else if a.bytes().all(|x| x.is_ascii_uppercase()) {
+        format!("{a}1:{b}1048576")
+    } else {
+        a1.to_owned()
+    };
+    let r = CellRange::parse(&whole).unwrap();
     json!({ "r0": r.first.row, "c0": r.first.col, "r1": r.last.row, "c1": r.last.col })
 }
 
@@ -222,7 +231,8 @@ fn rules_charts_and_tables_follow_cut_cells() {
     let wb = e.workbook().unwrap();
     assert!(wb.sheets[0].tables.is_empty());
     assert_eq!(wb.sheets[1].tables[0].range.to_string(), "A1:B3");
-    let series = &wb.sheets[0].charts[0].plots[0].series[0];
+    // It was over the cells: there too.
+    let series = &wb.sheets[1].charts[0].plots[0].series[0];
     assert_eq!(series.val_ref.as_deref(), Some("T!$B$2:$B$3"));
     assert_eq!(wb.sheets[1].conditional_formats.len(), 1);
     assert_eq!(wb.sheets[1].data_validations.len(), 1);
@@ -304,7 +314,7 @@ fn whole_columns_bring_cells_widths_and_formats() {
     assert!(sheet_of(&e, 0).cells.len() < 100);
     // A column as it is by default makes the target one too.
     copy(&mut e, 0, "I:I", false);
-    paste(&mut e, 0, "D:D", &json!({}));
+    paste(&mut e, 0, "D1:D1048576", &json!({}));
     assert_eq!(width(&e, 0, 3), None);
     assert_eq!(style_at(&e, 0, "D100"), 0);
     assert_eq!(input(&e, 0, "D2"), "");

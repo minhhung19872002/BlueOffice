@@ -36,20 +36,14 @@ fn source() -> SheetEngine {
     let mut e = SheetEngine::new();
     e.new_workbook("source.xlsx").unwrap();
     e.add_sheet(Some("Other one")).unwrap();
-    run(
-        &mut e,
-        &json!({ "cmd": "renameSheet", "sheet": 0, "name": "Src" }),
-    );
+    e.rename_sheet(0, "Src").unwrap();
     e
 }
 
 fn target() -> SheetEngine {
     let mut e = SheetEngine::new();
     e.new_workbook("b.xlsx").unwrap();
-    run(
-        &mut e,
-        &json!({ "cmd": "renameSheet", "sheet": 0, "name": "Dst" }),
-    );
+    e.rename_sheet(0, "Dst").unwrap();
     e
 }
 

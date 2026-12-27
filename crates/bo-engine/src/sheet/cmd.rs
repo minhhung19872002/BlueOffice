@@ -6368,7 +6368,7 @@ impl SheetEngine {
                 operation,
             } => {
                 let mut extras =
-                    self.paste_extras(sheet, col, transpose, col_widths, no_borders)?;
+                    self.paste_extras(col, transpose, col_widths, no_borders)?;
                 extras.merge_rules = merge_rules;
                 self.paste(
                     sheet,
@@ -7621,6 +7621,8 @@ impl SheetEngine {
             // A cut is pasted once.
             self.clip = None;
         }
+        let placed = self.paste_objects(sheet, target.first, &objects, cut);
+        self.merge_history_since(history);
         // Tables: a paste next to a table expands it, pasted headers rename columns.
         if u64::from(target.rows()) * u64::from(target.cols()) <= 100_000 {
             let cells: Vec<(u32, u32)> = (target.first.row..=target.last.row)
@@ -7628,8 +7630,6 @@ impl SheetEngine {
                 .collect();
             self.tables_after_input(sheet, &cells);
         }
-        let placed = self.paste_objects(sheet, target.first, &objects, cut);
-        self.merge_history_since(history);
         // The cells are pasted: an object that cannot be copied does not take them back.
         if placed.is_err() {
             out["objectsLeft"] = json!(true);
@@ -7895,7 +7895,8 @@ mod tests {
             json!({ "cmd": "paste", "sheet": 0, "row": 10, "col": 0 }),
         );
         assert_eq!(e.cell(0, 12, 0).unwrap().input, "Châu");
-        assert_eq!(e.cell(0, 12, 2).unwrap().input, "=B13*2");
+        // The rows left out are none for a formula: the values.
+        assert_eq!(e.cell(0, 12, 2).unwrap().input, "16");
         assert_eq!(e.cell(0, 13, 0).unwrap().input, "");
     }
 

@@ -1840,3 +1840,6 @@ dòng (r14-11 65/67 dòng, r14-23 26/30 dòng, so theo chữ không tính dấu)
    giữa hai đoạn cũng bắt dòng cuối của đoạn trước: trước chế độ 15 cả khoảng, từ chế độ 15 chỉ phần khoảng trước vượt khoảng sau.
    Chưa đo: hình bao sát (đa giác) và hình trên-và-dưới.
 3. **Chữ Đông Á không ghi ngôn ngữ** (§17.3.2.20 lang@eastAsia, 135 dấu, 5 tệp): không dấu nào bị giữ ở đầu hay cuối dòng.
+4. **Kerning** (§17.3.2.19 kern, 112 dòng, 7 phông, 28 pt): khi bật kerning, chữ ghép dấu của Cambria được tách như phông quy định nên "Yế"
+   kern như "Ye"; khi bật chữ ghép (`w14:ligatures`), bảng `kern` cũ không còn tác dụng ở phông không kern chữ Latinh qua GPOS (Tahoma). Ứng dụng trình chiếu
+   đối chiếu thì chỉ dùng bảng `kern` cũ khi phông có: "kế" của Calibri Light không kern; chưa làm trong `bo-pptx`.

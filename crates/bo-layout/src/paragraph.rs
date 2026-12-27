@@ -3919,13 +3919,27 @@ pub(crate) fn shape_run(
     // round 17: "shift", "After", "tiến" of Calibri keep the width of their single letters).
     // Scripts that need ligatures to be drawn (Arabic…) keep the font's defaults.
     let set = st.features.iter().any(|(t, _)| t == b"liga");
-    let g = if set || !bo_text::is_simple_script(text) {
-        fonts.shape_features(face, text, st.kern, &st.features)
-    } else if st.features.is_empty() {
-        fonts.shape_features(face, text, st.kern, &NO_LIGATURES)
+    // With ligatures the older `kern` table of a font no longer counts (measured, layout
+    // round 19: Tahoma; six other fonts kern through GPOS either way).
+    let kern = st.kern
+        && !(st.features.iter().any(|&(t, v)| t == *b"liga" && v > 0)
+            && fonts.info(face).kern_table_only);
+    let simple = bo_text::is_simple_script(text);
+    let g = if set && !(kern && simple) || !simple {
+        fonts.shape_features(face, text, kern, &st.features)
+    } else if st.features.is_empty() && !kern {
+        fonts.shape_features(face, text, kern, &NO_LIGATURES)
     } else {
-        let all = [&st.features[..], &NO_LIGATURES].concat();
-        fonts.shape_features(face, text, st.kern, &all)
+        let mut all = st.features.clone();
+        if !set {
+            all.extend(NO_LIGATURES);
+        }
+        // Kerned text takes its letters apart where the font does: Cambria kerns "Yế" as "Ye"
+        // (measured, layout round 19).
+        if kern && !all.iter().any(|(t, _)| t == b"ccmp") {
+            all.push((*b"ccmp", 1));
+        }
+        fonts.shape_features(face, text, kern, &all)
     };
     if (st.scale_x - 1.0).abs() < 1e-6 {
         return g;

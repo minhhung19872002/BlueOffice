@@ -793,7 +793,9 @@ impl IncrementalLayout {
                     let Some(Some(cp)) = v.get(b) else {
                         continue;
                     };
-                    if crate::flow::moved_since(&st.moved, si, cp) {
+                    if crate::flow::moved_since(&st.moved, si, cp)
+                        || !cp.keeps_notes(&st.foot_cache)
+                    {
                         continue;
                     }
                     restart = Some((si, b, cp.clone()));

@@ -75,6 +75,8 @@ pub struct SlideSource {
     pub parts: Vec<RawPart>,
     /// §19.2.1.39 sldSz of the source deck.
     pub slide_size: bo_model::slide::SlideSize,
+    /// Who wrote the comments of the source deck.
+    pub people: super::comment_copy::People,
 }
 
 /// `(Id, Type, Target, external)` of the relationships of a `.rels` part.
@@ -200,6 +202,7 @@ pub fn slide_source(pres: &Presentation, slides: &[usize]) -> SlideSource {
         themes: pres.themes.clone(),
         parts,
         slide_size: pres.slide_size.clone(),
+        people: super::comment_copy::People::of(pres),
     }
 }
 
@@ -223,7 +226,9 @@ pub fn strip_rel_refs(n: &ShapeNode, ids: &[String]) -> ShapeNode {
     if !rel_ids(n).iter().any(|id| ids.contains(id)) {
         return n.clone();
     }
-    let mut el = bo_pptx::write_node(n);
+    let mut kept = [n.clone()];
+    super::fit::keep_raised(&mut kept);
+    let mut el = bo_pptx::write_node(&kept[0]);
     strip(&mut el, ids);
     bo_pptx::parse_node(&el)
 }

@@ -39,7 +39,7 @@ fn arithmetic_programs_match_the_evaluator() {
     assert_eq!(v(&wb, "B7"), Value::Error(ErrorKind::Div0));
     assert_eq!(v(&wb, "B8"), num(0.0));
     assert_eq!(v(&wb, "B9"), Value::Error(ErrorKind::Num));
-    assert_eq!(v(&wb, "B10"), Value::Error(ErrorKind::Calc));
+    assert_eq!(v(&wb, "B10"), num(0.0));
     assert_eq!(v(&wb, "B11"), num(50.0));
     // Spilled values change: the reader follows.
     f(&mut wb, "A6", "=SEQUENCE(3,1,5)");

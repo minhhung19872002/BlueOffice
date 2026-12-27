@@ -58,7 +58,7 @@ fn open(pres: &Presentation, slide: usize, id: u32) -> Option<Opened> {
     let part = chart_part_of(pres, slide, n)?;
     let mut chart = bo_xlsx::chart_write::parse_chart_part(pres.part_data(&part)?, &part)?;
     let book = book_of(pres, &part)
-        .and_then(|(rid, name)| Some((rid, bo_xlsx::read_xlsx(pres.part_data(&name)?).ok()?)));
+        .and_then(|(rid, name)| Some((rid, crate::slide_edit::chart_book::read(pres, &name)?)));
     if let Some((rid, wb)) = book {
         return Some(Opened {
             part,

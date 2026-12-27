@@ -350,3 +350,99 @@ fn low_table_rows_grow_when_a_deck_is_opened() {
     assert_eq!(merged[..2], before[..2]);
     assert!(merged[2] > before[2] * 2, "{merged:?}");
 }
+
+/// Rows (EMU) and frame height of every table of the first slide.
+fn rows_of(pres: &bo_model::slide::Presentation) -> Vec<(Vec<i64>, i64)> {
+    let table = |n: &ShapeNode| match n {
+        ShapeNode::Frame(f) => match &f.content {
+            bo_model::slide::GraphicContent::Table(t) => {
+                Some((t.rows.iter().map(|r| r.h).collect(), f.xfrm.ext?.1))
+            }
+            bo_model::slide::GraphicContent::Other(_) => None,
+        },
+        _ => None,
+    };
+    pres.slides[0]
+        .data
+        .shapes
+        .iter()
+        .filter_map(table)
+        .collect()
+}
+
+/// A deck with a table whose rows are lower than their text, and the table's id.
+fn low_table() -> (Vec<u8>, u32) {
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/corpus/slide/slide-tables-basic.pptx");
+    let mut pres = bo_pptx::read_pptx(&std::fs::read(p).unwrap()).unwrap();
+    let mut id = 0;
+    for n in &mut pres.slides[0].data.shapes {
+        if let ShapeNode::Frame(f) = n {
+            if let bo_model::slide::GraphicContent::Table(t) = &mut f.content {
+                for r in &mut t.rows {
+                    r.h = 12_700;
+                }
+                id = f.nv.id;
+            }
+        }
+    }
+    (bo_pptx::write_pptx(&pres).unwrap(), id)
+}
+
+/// Raised rows are no edit: the slide parts are saved as they were, also after an edit of
+/// something else, and its undo leaves the rows alone.
+#[test]
+fn raised_rows_are_not_saved_until_the_table_is_edited() {
+    let (low, id) = low_table();
+    let part = |bytes: &[u8]| {
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes.to_vec())).unwrap();
+        let mut xml = String::new();
+        let mut file = zip.by_name("ppt/slides/slide1.xml").unwrap();
+        std::io::Read::read_to_string(&mut file, &mut xml).unwrap();
+        xml
+    };
+    let saved_rows = |e: &Engine| rows_of(&bo_pptx::read_pptx(&e.save_pptx().unwrap()).unwrap());
+    let stored = rows_of(&bo_pptx::read_pptx(&low).unwrap());
+    let mut e = Engine::with_bundled_fonts();
+    e.open(&low, "low.pptx").unwrap();
+    let raised = rows_of(e.presentation().unwrap());
+    assert!(raised[0].0.iter().all(|h| *h > 12_700 * 15), "{raised:?}");
+    assert_eq!(part(&e.save_pptx().unwrap()), part(&low));
+
+    run(
+        &mut e,
+        r#"{"cmd":"insertTextBox","text":"note","rect":{"x":10,"y":10,"w":100,"h":30}}"#,
+    );
+    assert_eq!(rows_of(e.presentation().unwrap()), raised);
+    assert_eq!(saved_rows(&e), stored);
+    run(&mut e, r#"{"cmd":"undo"}"#);
+    assert_eq!(rows_of(e.presentation().unwrap()), raised);
+    assert_eq!(part(&e.save_pptx().unwrap()), part(&low));
+
+    // An edit of the table's own heights is saved with all of them.
+    run(&mut e, &format!(r#"{{"cmd":"select","ids":[{id}]}}"#));
+    run(&mut e, r#"{"cmd":"tableInsertRow","below":true}"#);
+    let edited = rows_of(e.presentation().unwrap());
+    assert_ne!(edited, raised);
+    assert_eq!(saved_rows(&e), edited);
+    run(&mut e, r#"{"cmd":"undo"}"#);
+    assert_eq!(rows_of(e.presentation().unwrap()), raised);
+    assert_eq!(part(&e.save_pptx().unwrap()), part(&low));
+}
+
+/// Nor are they sent to the other replicas as an edit.
+#[test]
+fn raised_rows_are_no_change_for_collaborators() {
+    let (low, id) = low_table();
+    let mut e = Engine::with_bundled_fonts();
+    e.open(&low, "low.pptx").unwrap();
+    e.slide_collab_start(true, 1).unwrap();
+    let r = run(
+        &mut e,
+        r#"{"cmd":"insertTextBox","text":"note","rect":{"x":10,"y":10,"w":100,"h":30}}"#,
+    );
+    let change = r.collab.unwrap().change;
+    let table = format!("/{id}");
+    assert_eq!(change.shapes.len(), 1, "{:?}", change.shapes.keys());
+    assert!(change.shapes.keys().all(|k| !k.ends_with(&table)));
+}

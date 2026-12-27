@@ -149,6 +149,8 @@ pub(crate) struct Snap {
     foot_slack: f32,
     page_after: f32,
     carry: Vec<(NoteKey, usize)>,
+    /// Widths the notes of `carry` and `notes_on_page` are broken at.
+    note_widths: Vec<f32>,
     text_bottom: Option<f32>,
     excl: Vec<(f32, f32)>,
     sides: Vec<SideZone>,
@@ -220,11 +222,27 @@ pub(crate) struct Checkpoint {
     pub next_id: u32,
 }
 
+fn note_widths(
+    carry: &[(NoteKey, usize)],
+    on_page: &[NoteKey],
+    cache: &HashMap<NoteKey, Stack>,
+) -> Vec<f32> {
+    let keys = carry.iter().map(|c| &c.0).chain(on_page);
+    keys.map(|k| cache.get(k).map_or(0.0, |s| s.width))
+        .collect()
+}
+
 impl Checkpoint {
     /// Taken on a page laid out again for its multi-column footnote area: a layout
     /// resuming here would keep an area found with the old content.
     pub fn has_note_floor(&self) -> bool {
         self.snap.note_floor > 0.0
+    }
+
+    /// The notes of the page are still broken as they were here: one that later moved to
+    /// columns of another width was broken again, and a layout resuming here would show it so.
+    pub fn keeps_notes(&self, cache: &HashMap<NoteKey, Stack>) -> bool {
+        note_widths(&self.snap.carry, &self.snap.notes_on_page, cache) == self.snap.note_widths
     }
 }
 
@@ -1120,6 +1138,7 @@ impl Flow {
                 foot_slack: self.foot_slack,
                 page_after: self.page_after,
                 carry: self.carry.clone(),
+                note_widths: note_widths(&self.carry, &self.notes_on_page, &self.foot_cache),
                 text_bottom: self.text_bottom,
                 excl: self.excl.clone(),
                 sides: self.sides.clone(),

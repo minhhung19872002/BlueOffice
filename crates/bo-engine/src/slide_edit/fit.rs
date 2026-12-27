@@ -10,7 +10,7 @@
 use super::geom::{node_xfrm, place_slide};
 use super::ops::{node_at, PresFields};
 use super::{find, Outcome, SlideEditor, SlideOp, Tx};
-use bo_model::slide::{Autofit, GraphicContent, Presentation, Shape, ShapeNode, Slide};
+use bo_model::slide::{Autofit, GraphicContent, Presentation, RaisedRows, Shape, ShapeNode, Slide};
 use bo_pptx::inherit::{chain, effective_body, theme_of, Level};
 use bo_text::FontManager;
 use std::collections::BTreeSet;
@@ -270,13 +270,51 @@ impl SlideEditor {
 }
 
 /// Rows of tables lower than their text get its height when a deck is opened, as in the reference
-/// presentation app (§21.1.3.18 tr `h` is the least height). A tenth of a point
+/// presentation app (§21.1.3.18 tr `h` is the least height). The file's heights
+/// are kept beside them and written back while the table keeps its heights. A tenth of a point
 /// and less is rounding and leaves the file as it is.
 pub(crate) fn grow_rows(pres: &mut Presentation, fonts: &mut FontManager) {
     for slide in 0..pres.slides.len() {
         let mut nodes = std::mem::take(&mut pres.slides[slide].data.shapes);
         grow_rows_in(pres, slide, &mut nodes, fonts);
         pres.slides[slide].data.shapes = nodes;
+    }
+}
+
+/// The deck with the row heights of its file, where they were not edited since.
+pub(crate) fn with_stored_rows(pres: &Presentation) -> Presentation {
+    fn lower(nodes: &mut [ShapeNode]) {
+        for n in nodes {
+            match n {
+                ShapeNode::Group(g) => lower(&mut g.children),
+                ShapeNode::Frame(f) => {
+                    if let Some(stored) = f.with_stored_rows() {
+                        **f = stored;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut pres = pres.clone();
+    for s in &mut pres.slides {
+        lower(&mut s.data.shapes);
+    }
+    pres
+}
+
+/// Raised rows become the rows' own height: what is written of `nodes` keeps it.
+pub(super) fn keep_raised(nodes: &mut [ShapeNode]) {
+    for n in nodes {
+        match n {
+            ShapeNode::Group(g) => keep_raised(&mut g.children),
+            ShapeNode::Frame(f) => {
+                if let GraphicContent::Table(t) = &mut f.content {
+                    t.raised = None;
+                }
+            }
+            _ => {}
+        }
     }
 }
 
@@ -294,19 +332,26 @@ fn grow_rows_in(
                     continue;
                 };
                 let needs = bo_pptx::table_row_needs(pres, slide, t, fonts);
-                let mut more = 0;
+                let stored: Vec<i64> = t.rows.iter().map(|r| r.h).collect();
                 for (r, need) in t.rows.iter_mut().zip(needs) {
                     let need = (need * 12_700.0).ceil() as i64;
                     if need > r.h.saturating_add(1_270) {
-                        more += need - r.h;
                         r.h = need;
                     }
                 }
-                if more > 0 {
+                let rows: Vec<i64> = t.rows.iter().map(|r| r.h).collect();
+                if rows != stored {
                     let (_, h) = super::table::size(t);
-                    if let Some(ext) = f.xfrm.ext.as_mut() {
-                        ext.1 = h;
-                    }
+                    let frame = f
+                        .xfrm
+                        .ext
+                        .as_mut()
+                        .map(|ext| (std::mem::replace(&mut ext.1, h), h));
+                    t.raised = Some(Box::new(RaisedRows {
+                        stored,
+                        rows,
+                        frame,
+                    }));
                 }
             }
             _ => {}

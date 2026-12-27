@@ -4,6 +4,7 @@
 //! (§12.5.5 appearance streams) and page labels (§12.4.2 `/PageLabels`).
 use crate::{resolve, PdfDocument};
 use lopdf::{Dictionary, Object, ObjectId, Stream};
+use std::collections::HashMap;
 
 /// Numbering style of a page label range (§12.4.2, Table 159 `/S`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,23 +96,40 @@ impl PdfDocument {
             .unwrap_or_default()
     }
 
-    /// Copy a content stream (or array of them) so the copy can be edited on its own.
+    /// Copy a content stream (or array of them, ISO 32000-1 §7.8.2) so the copy can be edited
+    /// on its own. A stream named more than once is copied once.
     fn copy_contents(&mut self, c: &Object) -> Object {
-        match c {
+        let mut copies = HashMap::new();
+        let list = match c {
+            Object::Array(a) => a.clone(),
             Object::Reference(r) => match self.doc.get_object(*r) {
-                Ok(Object::Stream(s)) => {
-                    let s: Stream = s.clone();
-                    Object::Reference(self.add(Object::Stream(s)))
-                }
-                Ok(Object::Array(a)) => {
-                    let a = a.clone();
-                    Object::Array(a.iter().map(|o| self.copy_contents(o)).collect())
-                }
-                _ => c.clone(),
+                Ok(Object::Array(a)) => a.clone(),
+                _ => return self.copy_stream(c, &mut copies),
             },
-            Object::Array(a) => Object::Array(a.iter().map(|o| self.copy_contents(o)).collect()),
-            o => o.clone(),
+            _ => return c.clone(),
+        };
+        Object::Array(
+            list.iter()
+                .map(|o| self.copy_stream(o, &mut copies))
+                .collect(),
+        )
+    }
+
+    /// The stream `o` refers to as a new object; anything else as it is.
+    fn copy_stream(&mut self, o: &Object, copies: &mut HashMap<ObjectId, ObjectId>) -> Object {
+        let Object::Reference(r) = o else {
+            return o.clone();
+        };
+        if let Some(copy) = copies.get(r) {
+            return Object::Reference(*copy);
         }
+        let Ok(Object::Stream(s)) = self.doc.get_object(*r) else {
+            return o.clone();
+        };
+        let s: Stream = s.clone();
+        let copy = self.add(Object::Stream(s));
+        copies.insert(*r, copy);
+        Object::Reference(copy)
     }
 
     /// Duplicate `pages`: each copy follows its page, with its comments, its tags and new form

@@ -5,6 +5,7 @@
  */
 import init, {
   revocationRequests,
+  setRegion,
   signPrepare,
   verifySignatures,
   WasmEngine,
@@ -30,6 +31,7 @@ async function handle(req: EngineRequest): Promise<{ result: unknown; transfer?:
   if (req.method === 'init') {
     if (!engine) {
       await init({ module_or_path: wasmUrl });
+      if (req.region) setRegion(JSON.stringify(req.region));
       engine = new WasmEngine();
       for (const f of req.fonts) engine.addFont(f);
       engine.setUiLanguage(req.language);
@@ -87,8 +89,11 @@ async function handle(req: EngineRequest): Promise<{ result: unknown; transfer?:
       return { result: JSON.parse(engine.slideCommand(req.json)) };
     case 'slideInsertPicture':
       return { result: JSON.parse(engine.slideInsertPicture(req.bytes, req.name)) };
+    case 'beginSave':
+      return { result: engine.beginSave() };
     case 'markSaved':
-      engine.markSaved();
+      if (req.save === undefined) engine.markSaved();
+      else engine.finishSave(req.save);
       return { result: null };
     case 'collabStart':
       return { result: JSON.parse(engine.collabStart(req.seed, req.clientId)) };

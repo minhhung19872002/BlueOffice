@@ -1,6 +1,8 @@
+import type { Region } from './region';
+
 /** Messages between `WebEngineHost` (main thread) and `engine.worker.ts`. */
 export type EngineRequest =
-  | { id: number; method: 'init'; fonts: Uint8Array[]; language: string }
+  | { id: number; method: 'init'; fonts: Uint8Array[]; language: string; region: Region | null }
   | { id: number; method: 'loadDictionary'; aff: Uint8Array; dic: Uint8Array }
   | { id: number; method: 'open'; bytes: Uint8Array; name: string; password?: string }
   | { id: number; method: 'page'; index: number }
@@ -11,7 +13,8 @@ export type EngineRequest =
   | { id: number; method: 'insertImage'; bytes: Uint8Array; name: string }
   | { id: number; method: 'media'; name: string }
   | { id: number; method: 'saveDocx' }
-  | { id: number; method: 'markSaved' }
+  | { id: number; method: 'beginSave' }
+  | { id: number; method: 'markSaved'; save?: number | undefined }
   | { id: number; method: 'notes'; index: number }
   | { id: number; method: 'savePptx' }
   | { id: number; method: 'exportSlides'; json: string }

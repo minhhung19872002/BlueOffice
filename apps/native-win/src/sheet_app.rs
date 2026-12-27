@@ -39,19 +39,16 @@ pub fn run() -> Result<(), String> {
     let mut engine = SheetEngine::with_bundled_fonts();
     // Interface language: English by default; BLUEOFFICE_LOCALE selects another one.
     let locale = std::env::var("BLUEOFFICE_LOCALE").unwrap_or_else(|_| "en-US".into());
-    // Numbers are typed and shown in the Vietnamese format (decimal comma) like the other
-    // BlueSheet editions; BLUEOFFICE_SHEET_LOCALE=en-US selects a decimal point.
-    let numbers = std::env::var("BLUEOFFICE_SHEET_LOCALE").unwrap_or_else(|_| "vi-VN".into());
-    engine.set_locale(&numbers);
+    // Numbers and dates are typed and shown as the Windows region settings say;
+    // BLUEOFFICE_SHEET_LOCALE=vi-VN | en-US selects fixed ones.
+    if let Ok(numbers) = std::env::var("BLUEOFFICE_SHEET_LOCALE") {
+        engine.set_locale(&numbers);
+    } else {
+        win32::follow_region();
+        engine.follow_region();
+    }
     // New tables and their columns are named in the interface language, whatever the numbers.
     engine.set_ui_language(&locale);
-    // Dates as the Windows region shows them (BLUEOFFICE_SHEET_LOCALE keeps the locale's own).
-    if std::env::var_os("BLUEOFFICE_SHEET_LOCALE").is_none() {
-        engine.set_region_dates(
-            win32::region_value("sShortDate").as_deref(),
-            win32::region_value("sTimeFormat").as_deref(),
-        );
-    }
     // Formulas are calculated when a file opens, as the reference spreadsheet does with
     // files another application saved (BLUEOFFICE_SHEET_RECALC=0 keeps the saved results).
     // Sheets without a paper size print on the region's paper (iPaperSize: 1 Letter,

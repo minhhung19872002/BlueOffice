@@ -249,16 +249,22 @@ fn measured<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> (T, Du
     let base = in_use();
     let peak = Arc::new(AtomicI64::new(0));
     let done = Arc::new(AtomicBool::new(false));
+    let t = Instant::now();
     let sampler = {
         let (peak, done) = (peak.clone(), done.clone());
         std::thread::spawn(move || {
             while !done.load(Ordering::Relaxed) {
-                peak.fetch_max(in_use() - base, Ordering::Relaxed);
+                let used = in_use() - base;
+                peak.fetch_max(used, Ordering::Relaxed);
+                // A runaway file must not take the machine with it, nor hang the run.
+                if used > MEMORY_CAP || t.elapsed() > BUDGET * 4 {
+                    eprintln!("stopped: {:.0} MB after {:?}", mb(used), t.elapsed());
+                    std::process::exit(101);
+                }
                 std::thread::sleep(Duration::from_millis(1));
             }
         })
     };
-    let t = Instant::now();
     let out = std::thread::Builder::new()
         .stack_size(2 << 20)
         .spawn(f)
@@ -332,6 +338,7 @@ fn hostile_files_open_safely() {
         let name = case.name.clone();
         let expect = case.expect;
         let size = case.bytes.len();
+        eprintln!("{name}");
         let fb = forbidden.clone();
         let (out, dt, peak) = measured(move || match case.app {
             App::Sheet => run_sheet(&case, &fb),
@@ -419,6 +426,42 @@ fn hostile_files_open_safely() {
         failures.push(format!("{n} connection(s) to the http:// targets"));
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Every `count-*` sample in a process of its own, so that one that runs away does not hide the
+/// others: a table of time and peak memory.
+/// `cargo test -p bo-engine --test hostile_files each_count -- --ignored --nocapture`
+#[test]
+#[ignore = "a table for people; the samples run in hostile_files_open_safely"]
+fn each_count_by_itself() {
+    let cfg = Config {
+        http: "http://127.0.0.1:9/hostile".into(),
+        file_url: "file:///nowhere".into(),
+        unc: r"\\127.0.0.1@9\hostile".into(),
+    };
+    let mut bad = 0;
+    for case in bo_hostile::cases(&cfg).expect("samples") {
+        if !case.name.starts_with("count-") {
+            continue;
+        }
+        let out = std::process::Command::new(std::env::current_exe().expect("this program"))
+            .args(["--exact", "hostile_files_open_safely", "--nocapture"])
+            .env("BO_HOSTILE_ONLY", &case.name)
+            .output()
+            .expect("runs");
+        let text = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
+        for l in text.lines().filter(|l| {
+            l.starts_with(&format!("{} ", case.name))
+                || l.starts_with("stopped")
+                || l.contains("panicked")
+                || l.contains("overflow")
+                || l.starts_with(&format!("{}:", case.name))
+        }) {
+            println!("ROW {} | {l}", case.name);
+        }
+        bad += usize::from(!out.status.success());
+    }
+    assert_eq!(bad, 0, "samples failed");
 }
 
 /// Path dependencies of a crate (`path = "../x"` and `x.workspace = true` for `bo-*`).

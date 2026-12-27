@@ -353,7 +353,7 @@ test.describe('Dữ liệu › Bộ lọc', () => {
     // Clear the column's filter from its menu.
     await goTo(page, 'B1');
     await page.keyboard.press('Alt+ArrowDown');
-    await menu.getByRole('button', { name: 'Xoá bộ lọc cột' }).click();
+    await menu.getByTestId('fly-filter-clear').click();
     await expectValue(page, 'C8', '35');
     expect(errors).toEqual([]);
   });
@@ -367,7 +367,7 @@ test.describe('Dữ liệu › Bộ lọc', () => {
     await page.keyboard.press('Control+Shift+L');
     await goTo(page, 'C2');
     await page.keyboard.press('Alt+ArrowDown');
-    await page.getByTestId('filter-menu').getByRole('button', { name: 'Sắp xếp Z → A' }).click();
+    await page.getByTestId('filter-menu').getByTestId('fly-filter-desc').click();
     await expectValue(page, 'B2', 'Tên');
     await expectValue(page, 'B3', 'An');
     await expectValue(page, 'C7', '5');

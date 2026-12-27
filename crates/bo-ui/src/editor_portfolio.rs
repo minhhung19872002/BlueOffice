@@ -393,7 +393,7 @@ impl EditorWindow {
             return false;
         }
         // So do an open menu and the list of the command search, which lie over it.
-        if self.r.open_menu_id().is_some() || self.tools.search_on {
+        if self.r.modal_open() || self.tools.search_on {
             return false;
         }
         let area = self.doc_area();

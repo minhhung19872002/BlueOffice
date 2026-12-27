@@ -512,6 +512,13 @@ impl RawLook {
             cells[i] = u32::try_from(out.cell_xfs.len()).unwrap_or(0);
             out.cell_xfs.push(made);
         }
+        // §18.8.9 cellStyleXfs: a file without formats of styles still needs the one its cells
+        // name in xfId.
+        if out.cell_style_xfs.is_empty() {
+            let usual = Stylesheet::default_styles();
+            out.cell_style_xfs = usual.cell_style_xfs;
+            out.cell_styles = usual.cell_styles;
+        }
         let mut names = BTreeSet::new();
         for s in &self.styles {
             if let Some(xf_id) = style_at.get(&s.xf) {
@@ -1191,6 +1198,19 @@ fn hyperlink(d: &[u8]) -> Result<Hyperlink> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// §18.8.10 `xf@xfId` of every cell format names a format of `cellStyleXfs`, also when the
+    /// file has XF records of cells only.
+    #[test]
+    fn cell_formats_have_a_style_format() {
+        let xf = [0u8; 20];
+        let mut raw = RawLook::default();
+        raw.record(Rec { typ: XF, data: &xf });
+        let s = raw.build(&HashMap::new()).styles;
+        assert_eq!((s.cell_xfs.len(), s.cell_style_xfs.len()), (1, 1));
+        assert_eq!(s.cell_xfs[0].xf_id, Some(0));
+        assert_eq!(s.cell_styles[0].name, "Normal");
+    }
 
     proptest::proptest! {
         #[test]

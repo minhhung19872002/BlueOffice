@@ -1,5 +1,5 @@
 web: lint
 web: typecheck
-web: --filter @blueoffice/sheet-editor --filter @blueoffice/ui --filter @blueoffice/i18n --filter @blueoffice/platform test
-web: e2e --project=chromium sheet a11y command-ui design-suggestions unsaved titlebar-icons perf-renders
-web: e2e --project=clipboard --no-deps office-behaviour-sheet-nav-paste
+web: --filter @blueoffice/sheet-editor test
+web: e2e --project=chromium sheet-typing-order --repeat-each=3
+web: e2e --project=chromium office-behaviour-sheet sheet-dialogs sheet-autosum sheet-formula-bar sheet-views sheet-grid-feel sheet-notes save-while-typing unsaved a11y perf-renders

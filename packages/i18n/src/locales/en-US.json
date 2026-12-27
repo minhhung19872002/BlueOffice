@@ -2124,6 +2124,7 @@
       },
       "labels": {
         "grandTotal": "Grand Total",
+        "total": "Total",
         "values": "Values",
         "all": "(All)",
         "multiple": "(Multiple Items)",

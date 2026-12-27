@@ -231,6 +231,9 @@ fn formats_rules_notes_links_and_widths_come_along() {
     assert_eq!(ws.charts.len(), 1);
     let data_of = ws.charts[0].plots[0].series[0].val_ref.clone().unwrap();
     assert!(data_of.contains("[1]Src"), "{data_of}");
+    let link = &wb.external_links[0];
+    let at = link.sheets.iter().position(|s| s == "Src").unwrap();
+    assert!(!link.cells[at].is_empty(), "what the chart reads is kept");
 }
 
 #[test]

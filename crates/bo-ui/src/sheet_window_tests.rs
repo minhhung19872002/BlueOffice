@@ -3155,22 +3155,22 @@ fn tab_then_enter_returns_to_the_first_column_and_enter_direction_is_an_option()
     }
     assert_eq!(w.view().active(), (0, 4));
     type_in(&mut w, "d");
-    key(&mut w, Key::Enter);
+    w.handle(Input::Key(Key::Enter, Mods::default()), &Fixed);
     // Measured on the reference: Tab, Tab, …, Enter goes to the next row of the first column.
     assert_eq!(w.view().active(), (1, 1));
     assert_eq!(shown(&w, 0, 3), "c");
     // An arrow ends the run: Enter then goes straight down.
     key(&mut w, Key::Tab);
     key(&mut w, Key::Right);
-    key(&mut w, Key::Enter);
+    w.handle(Input::Key(Key::Enter, Mods::default()), &Fixed);
     assert_eq!(w.view().active(), (2, 3));
     // "After pressing Enter, move selection": right, or not at all.
     w.view_mut().set_enter_move(Some((0, 1)));
-    key(&mut w, Key::Enter);
+    w.handle(Input::Key(Key::Enter, Mods::default()), &Fixed);
     assert_eq!(w.view().active(), (2, 4));
     w.view_mut().set_enter_move(None);
     type_in(&mut w, "5");
-    key(&mut w, Key::Enter);
+    w.handle(Input::Key(Key::Enter, Mods::default()), &Fixed);
     assert_eq!(w.view().active(), (2, 4));
     assert_eq!(shown(&w, 2, 4), "5");
     // Each entry is one undo step, as the reference.
@@ -4000,4 +4000,98 @@ fn copied_cells_stay_when_another_sheet_is_shown() {
     assert!(w.paste(None));
     let cell = w.view().engine().cell(1, 0, 1).expect("B1");
     assert_eq!(cell.input, "=A1*3");
+}
+
+/// Drags from one cell to another, with Ctrl held or not.
+fn mark(w: &mut SheetWindow, from: (u32, u32), to: (u32, u32), ctrl: bool) {
+    let (a, b) = (cell_xy(w, from.0, from.1), cell_xy(w, to.0, to.1));
+    w.view_mut().set_mouse_ctrl(ctrl);
+    press(w, a, 1);
+    if from != to {
+        w.handle(Input::Drag { x: b.0, y: b.1 }, &Fixed);
+    }
+    release(w, b);
+    w.view_mut().set_mouse_ctrl(false);
+}
+
+#[test]
+fn ctrl_adds_ranges_to_the_selection() {
+    let mut w = window();
+    put(
+        &mut w,
+        &[
+            (0, 0, "1"),
+            (1, 0, "2"),
+            (0, 1, "10"),
+            (0, 2, "100"),
+            (1, 2, "200"),
+        ],
+    );
+    mark(&mut w, (0, 0), (1, 0), false);
+    mark(&mut w, (0, 2), (1, 2), true);
+    assert_eq!(w.view().all_ranges(), vec![(0, 2, 1, 2), (0, 0, 1, 0)]);
+    assert_eq!(w.view().active(), (0, 2));
+    let sum = w.view().stats().sum;
+    assert!((sum - 303.0).abs() < 1e-9, "the sum of both: {sum}");
+    // A format goes to both, in one step; the column between stays.
+    let before = w.view().engine().history_len();
+    assert!(w.action("format.bold", &Fixed));
+    assert_eq!(w.view().engine().history_len(), before + 1);
+    let bold = |w: &mut SheetWindow, r: u32, c: u32| {
+        let cmd = serde_json::json!({ "cmd": "formatState", "row": r, "col": c });
+        w.view_mut().query(cmd).expect("format")["bold"] == true
+    };
+    let seen = [(0, 0), (1, 0), (0, 1), (0, 2), (1, 2)].map(|(r, c)| bold(&mut w, r, c));
+    assert_eq!(seen, [true, true, false, true, true]);
+    // Both are copied side by side.
+    assert!(w.action("edit.copy", &Fixed));
+    mark(&mut w, (5, 0), (5, 0), false);
+    assert_eq!(w.view().all_ranges().len(), 1, "a plain press starts again");
+    assert!(w.view_mut().paste(None, ""));
+    let got = [(5, 0), (6, 0), (5, 1), (6, 1)].map(|(r, c)| input(&w, r, c));
+    assert_eq!(got, ["1", "2", "100", "200"]);
+}
+
+#[test]
+fn several_ranges_are_cleared_and_walked_through() {
+    let mut w = window();
+    put(
+        &mut w,
+        &[(0, 0, "1"), (1, 0, "2"), (0, 1, "3"), (3, 2, "4")],
+    );
+    mark(&mut w, (0, 0), (1, 0), false);
+    mark(&mut w, (3, 2), (3, 2), true);
+    assert_eq!(w.view().active(), (3, 2));
+    w.handle(Input::Key(Key::Enter, Mods::default()), &Fixed);
+    assert_eq!(w.view().active(), (0, 0));
+    w.handle(Input::Key(Key::Enter, Mods::default()), &Fixed);
+    w.handle(Input::Key(Key::Enter, Mods::default()), &Fixed);
+    assert_eq!(w.view().active(), (3, 2));
+    assert_eq!(w.view().all_ranges().len(), 2);
+    w.handle(Input::Key(Key::Delete, Mods::default()), &Fixed);
+    let got = [(0, 0), (1, 0), (0, 1), (3, 2)].map(|(r, c)| input(&w, r, c));
+    assert_eq!(got, ["", "", "3", ""]);
+    assert!(w.view_mut().undo());
+    assert_eq!(input(&w, 0, 0), "1");
+    assert_eq!(input(&w, 3, 2), "4");
+}
+
+#[test]
+fn ranges_that_do_not_fit_are_refused_in_words() {
+    let mut w = window();
+    put(&mut w, &[(0, 0, "1"), (3, 2, "4"), (4, 2, "5")]);
+    mark(&mut w, (0, 0), (0, 0), false);
+    mark(&mut w, (3, 2), (4, 2), true);
+    assert!(w.view_mut().copy(false).is_empty());
+    let said = w.view_mut().take_error().expect("a reason");
+    assert!(said.contains("separate ranges"), "{said}");
+    assert!(!w.view_mut().run(serde_json::json!({
+        "cmd": "shiftCells", "range": { "r0": 3, "c0": 2, "r1": 4, "c1": 2 },
+        "down": true, "insert": false })));
+    assert_eq!(input(&w, 3, 2), "4");
+    // Cut moves one range only.
+    mark(&mut w, (3, 2), (3, 2), false);
+    mark(&mut w, (3, 0), (3, 0), true);
+    assert!(w.view_mut().copy(true).is_empty());
+    assert_eq!(input(&w, 3, 2), "4");
 }

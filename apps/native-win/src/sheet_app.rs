@@ -1083,8 +1083,8 @@ impl Handler for Shell {
             Input::Preedit(_) => "preedit",
         };
         let start = Instant::now();
-        if kind == "release" {
-            // Ctrl while the fill handle is dropped toggles copy / series (MK_CONTROL of
+        if matches!(kind, "press" | "release") {
+            // Ctrl + press adds a range to the selection. Ctrl while the fill handle is dropped toggles copy / series (MK_CONTROL of
             // the mouse message, so posted input carries it too).
             self.view
                 .view_mut()

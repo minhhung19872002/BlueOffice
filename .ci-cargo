@@ -1,1 +1,2 @@
 windows: clippy -p bo-engine -p bo-ui -p bo-native-win --all-targets -- -D warnings
+windows: test -p bo-ui -p bo-native-win --no-fail-fast

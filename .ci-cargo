@@ -1,0 +1,3 @@
+apps: doc sheet slide wd
+linux: test --workspace --exclude bo-desktop --no-fail-fast
+web: --filter=!@blueoffice/e2e -r test

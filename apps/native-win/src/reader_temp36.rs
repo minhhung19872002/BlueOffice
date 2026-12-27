@@ -115,6 +115,24 @@ pub fn put(name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
     (folder.put(name, bytes)).map_err(|e| format!("{name}: {e}"))
 }
 
+/// A new folder for a program that writes there itself (the scanner's).
+pub fn folder() -> Result<PathBuf, String> {
+    let mut own = OWN.lock().map_err(|e| e.to_string())?;
+    if own.is_none() {
+        *own = Some(Folder::new(&std::env::temp_dir()).map_err(|e| e.to_string())?);
+    }
+    let f = own.as_mut().ok_or("no folder")?;
+    f.files += 1;
+    let dir = f.dir.join(f.files.to_string());
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir)
+}
+
+/// Remove such a folder with what is in it.
+pub fn remove(dir: &Path) {
+    clean_folder(dir);
+}
+
 /// At the start, in the background: what a crash left.
 pub fn clean() {
     std::thread::spawn(|| clean_left(&std::env::temp_dir()));

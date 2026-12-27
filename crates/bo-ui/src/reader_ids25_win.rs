@@ -13,6 +13,9 @@ use bo_render::{PathSeg, Rgba};
 use bo_sign::trust::{certificate_info, common_name, CertificateInfo};
 use std::path::{Path, PathBuf};
 
+#[path = "reader_cert36_win.rs"]
+mod cert36;
+pub(crate) use cert36::{CertPlan, Recipient};
 #[path = "reader_newid26_win.rs"]
 mod newid26;
 #[path = "reader_sign32_win.rs"]
@@ -95,6 +98,14 @@ pub(super) enum Dlg {
     Earlier36(PathBuf, String),
     /// The document could not be saved (round 36).
     NotSaved36,
+    /// Certificate Protection: the recipients, and the one whose permissions show (round 36).
+    Cert36(Vec<cert36::Recipient>, usize),
+    /// Certificates of the user's digital IDs to add there.
+    CertPick36(Vec<Vec<u8>>),
+    /// None of the recipients is the user.
+    CertWarn36,
+    /// A file protected for certificates: its envelopes and the ID that opens one.
+    CertOpen36(PathBuf, Vec<Vec<u8>>, DigitalId),
 }
 
 /// One checked signature.
@@ -118,6 +129,11 @@ pub(crate) struct Ids25 {
     /// The user's file.
     file: Option<PathBuf>,
     store: IdStore,
+    /// Certificate Protection for the document (round 36).
+    ready36: Option<cert36::Ready36>,
+    /// The dialog makes a policy, and what it made (round 36).
+    planning36: bool,
+    plan36: Option<CertPlan>,
     pub(super) dlg: Vec<(Form, Dlg)>,
     caret: bool,
     /// First row shown and chosen row of the list dialogs.
@@ -147,7 +163,7 @@ fn keep<T: Clone>(list: &mut Vec<(RowKey, T)>, key: RowKey, value: &T) {
 }
 
 /// `YYYY.MM.DD hh:mm:ss +hh:mm` of Unix seconds in local time, as the reference writes dates.
-fn date_line(secs: u64) -> String {
+pub(crate) fn date_line(secs: u64) -> String {
     let ahead = super::panels8::UTC_OFFSET.load(std::sync::atomic::Ordering::Relaxed);
     date_line_in(secs, ahead)
 }
@@ -169,7 +185,7 @@ fn date_line_in(secs: u64, ahead: i32) -> String {
     )
 }
 
-fn now_secs() -> u64 {
+pub(crate) fn now_secs() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
@@ -424,6 +440,11 @@ impl ReaderWindow {
     pub(super) fn pop25(&mut self) -> Option<Dlg> {
         let (mut f, d) = self.ids25.dlg.pop()?;
         f.wipe_secrets();
+        if self.ids25.planning36 && matches!(d, Dlg::Cert36(..)) {
+            // Back to the policies, with the choices or without.
+            self.ids25.planning36 = false;
+            self.push_command36("prot.policies");
+        }
         Some(d)
     }
 
@@ -706,6 +727,7 @@ impl ReaderWindow {
         let new = match self.ids25.dlg.last() {
             Some((_, Dlg::Ids)) => self.ids_form25(sel),
             Some((_, Dlg::Trusted)) => self.trusted_form25(sel),
+            Some((_, Dlg::Cert36(..))) => return self.cert_row36(sel),
             Some((_, Dlg::Sign(..))) => {
                 // An ID was added from the Sign Document dialog: choose it.
                 return self.sign_again32(Some(sel), None);
@@ -954,6 +976,13 @@ impl ReaderWindow {
                 self.requests
                     .push(ReaderRequest::OpenEarlier { path, password });
             }
+            (
+                what @ (Dlg::Cert36(..)
+                | Dlg::CertPick36(_)
+                | Dlg::CertWarn36
+                | Dlg::CertOpen36(..)),
+                _,
+            ) => self.press36(what, id),
             (Dlg::NotSaved36, "ok") => {
                 self.pop25();
                 self.requests.push(ReaderRequest::SaveAs);
@@ -1211,6 +1240,9 @@ impl ReaderWindow {
             }
             "ids25.created" => self.id_saved26(path),
             "ids25.module" => self.pick_token25(path),
+            "cert36.file" => {
+                self.add_recipients36(bo_sign::trust::certificates_in_file(bytes));
+            }
             "ids25.trust" => {
                 let mut certs = bo_sign::trust::certificates_in_file(bytes);
                 let none = certs.is_empty();
@@ -1243,7 +1275,7 @@ impl ReaderWindow {
         let mut f = Self::lines_form25(
             self.t("pdfSound36.title"),
             &[
-                self.t("pdfSound36.damaged").replace("{name}", &name),
+                self.strings.fmt("pdfSound36.damaged", &[("name", &name)]),
                 self.t("pdfSound36.earlier"),
             ],
             Vec::new(),
@@ -1635,7 +1667,7 @@ impl ReaderWindow {
         let list = match self.ids25.dlg.last() {
             Some((_, Dlg::Ids)) => Some((self.ids25.store.ids.len(), ID_ROWS)),
             Some((_, Dlg::Trusted)) => Some((self.ids25.store.trusted.len(), TRUST_ROWS)),
-            _ => None,
+            _ => self.cert_count36().map(|n| (n, cert36::ROWS)),
         };
         if let Some((n, shown)) = list.filter(|l| l.0 > 0) {
             let sel = self.chosen25();

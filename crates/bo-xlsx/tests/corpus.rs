@@ -4438,6 +4438,48 @@ fn corpus_pivots_are_summarized() {
     }
 }
 
+/// §18.10.1.45 `item/@sd`: collapsed items survive write → read.
+#[test]
+fn collapsed_pivot_items_round_trip() {
+    let mut seen = 0;
+    for (_, _, f) in WRITER_FEATURES
+        .iter()
+        .filter(|(n, _, _)| n.starts_with("writer-pivot"))
+    {
+        let mut wb = f(1);
+        for ws in &mut wb.sheets {
+            for pt in &mut ws.pivots {
+                let Some(first) = pt.rows.first().copied().filter(|_| pt.rows.len() > 1) else {
+                    continue;
+                };
+                let cache = wb.pivot_caches.iter().find(|c| c.cache_id == pt.cache_id);
+                let field = &cache.unwrap().fields[first as usize];
+                let item = shown_items(field)[0].clone();
+                pt.field_mut(first).collapsed = vec![item];
+                pt.dirty = true;
+                seen += 1;
+            }
+        }
+        let back = read_xlsx(&write_xlsx(&wb).unwrap()).unwrap();
+        for (ws, rd) in wb.sheets.iter().zip(&back.sheets) {
+            for (pt, rp) in ws.pivots.iter().zip(&rd.pivots) {
+                for f in &pt.rows {
+                    assert_eq!(rp.field(*f).collapsed, pt.field(*f).collapsed);
+                }
+            }
+        }
+    }
+    assert!(seen > 0);
+}
+
+/// Items of a field as an axis shows them.
+fn shown_items(f: &m::PivotCacheField) -> &[m::CellValue] {
+    match &f.group {
+        Some(g) if g.range.is_some() || !g.discrete.is_empty() => &g.items,
+        _ => &f.items,
+    }
+}
+
 /// The report settings of the generated pivots survive write → read: layout,
 /// totals, field settings, data fields ("show values as", number formats),
 /// filters, style, `rowItems` / `colItems`, groups and calculated fields.

@@ -1392,6 +1392,9 @@ impl Renderer<'_> {
         } else {
             (self.opts.gridline_color, PT_PER_PX)
         };
+        // One dot is black on paper, but grey where a page is shown on a screen: the reference
+        // draws such a line twice, which is as thin on paper and darker on the screen.
+        let times = if self.opts.paper { 2 } else { 1 };
         for c in p.cols.clone() {
             if self.geom.col_width(c) <= 0.0 {
                 continue;
@@ -1399,14 +1402,18 @@ impl Renderer<'_> {
             // The last pixel of the column: at its left where the columns run right to left.
             let inside = if p.rtl { w / 2.0 } else { -w / 2.0 };
             let x = p.to_screen_x(self.geom.col_x(c + 1)) + inside;
-            self.line(x, s.y, x, s.y + s.h, w, color);
+            for _ in 0..times {
+                self.line(x, s.y, x, s.y + s.h, w, color);
+            }
         }
         for r in p.rows.clone() {
             if self.geom.row_height(r) <= 0.0 {
                 continue;
             }
             let y = p.to_screen_y(self.geom.row_y(r + 1)) - w / 2.0;
-            self.line(s.x, y, s.x + s.w, y, w, color);
+            for _ in 0..times {
+                self.line(s.x, y, s.x + s.w, y, w, color);
+            }
         }
         // Merged areas have no inner gridlines.
         for m in merges {
@@ -1514,10 +1521,10 @@ impl Renderer<'_> {
     ) {
         let r = self.geom.cell_rect(row, cols.start);
         let y = p.to_screen_y(r.y);
-        let (w, over) = if self.opts.paper {
-            (PRINTER_DOT, PRINTER_DOT)
+        let w = if self.opts.paper {
+            PRINTER_DOT
         } else {
-            (PT_PER_PX, 0.0)
+            PT_PER_PX
         };
         for c in cols {
             let x = p.to_screen_x(self.geom.col_x(c + 1));
@@ -1527,7 +1534,15 @@ impl Renderer<'_> {
             self.open.insert((row, c + 1));
             if self.grid && !self.filled.contains(&(row, c)) {
                 let x = x + if p.rtl { w / 2.0 } else { -w / 2.0 };
-                // On paper a little wider than the line, or a trace of its edges stays.
+                // On paper wider than the line: shown on a screen, a trace of the pixels it
+                // touches would stay. Not into the colour of the next cell.
+                let over = if !self.opts.paper {
+                    0.0
+                } else if self.filled.contains(&(row, c + 1)) {
+                    PRINTER_DOT
+                } else {
+                    PT_PER_PX
+                };
                 self.line(x, y, x, y + r.h - w, w + 2.0 * over, self.opts.background);
             }
         }

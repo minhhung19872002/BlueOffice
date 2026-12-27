@@ -360,7 +360,7 @@ mod tests {
             dop[at] = bits;
             let mut doc = Document::default();
             settings(&dop, &mut doc);
-            let p = doc.protection.unwrap();
+            let p = doc.protection.take().unwrap();
             assert_eq!((&*p.edit, p.enforced), (edit, true));
             assert_eq!(p.attrs, []);
             // The key of "Example" (§17.15.1.29).

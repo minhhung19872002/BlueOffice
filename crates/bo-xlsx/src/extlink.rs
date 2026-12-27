@@ -466,7 +466,7 @@ mod tests {
         };
         assert_eq!(add(&mut wb, other), 1);
         for (row, f) in ["SUM([1]P!A1:A2)", "[2]P!A1"].iter().enumerate() {
-            let cell = Cell::new(CellValue::Number(0.0)).with_formula(f);
+            let cell = bo_model::sheet::Cell::new(CellValue::Number(0.0)).with_formula(f);
             wb.sheets[0].set_cell(u32::try_from(row).unwrap(), 0, cell);
         }
         let back = crate::read_xlsx(&crate::write_xlsx(&wb).unwrap()).unwrap();

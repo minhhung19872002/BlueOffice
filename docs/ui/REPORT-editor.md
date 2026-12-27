@@ -1303,7 +1303,11 @@ Lỗi tìm thấy khi dùng tệp thật, đã sửa:
 - Tệp luật 243 trang không hiện chữ nào (phông CFF với bảng ký tự định sẵn).
 - Bản đồ có ảnh 16803 × 13200: chỉ vẽ 30 % trên cùng; nay đủ, mở 13,4 s còn 5,6 s, bộ nhớ 649 còn 491 MB.
 - Bản đồ 5,2 triệu lệnh vẽ bị dừng giữa chừng; trang quá nặng nay có báo.
-- Biểu mẫu đã điền, tệp đặt mật khẩu to gấp ba sau khi lưu.
+- Biểu mẫu đã điền, tệp đặt mật khẩu to gấp ba sau khi lưu. Nay Form W-9 điền hai ô chỉ thêm 1,4 KB.
+- Xoá ảnh rồi Undo: ảnh có lại trong tệp nhưng màn hình vẫn trống tới khi đổi mức phóng (lỗi có từ trước).
+- Nhấp đúp vào ô nhập của hộp thoại không chọn nội dung cũ, gõ thêm thành số khác.
+
+Thử trong cửa sổ: xoá một trong hai ảnh thì tệp từ 544 còn 274 KB; Split sáu trang thành ba tệp hai trang; duyệt chung qua một thư mục trên máy (đăng, nhận ghi chú, Tracker).
 
 762 trang của mười tệp được so từng trang với MuPDF: không thiếu nội dung; nét mảnh ở mức thu nhỏ đậm hơn.
 

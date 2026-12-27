@@ -61,7 +61,7 @@ fn with_equation(object: &str, index: usize, text: &str, latex: bool) -> Option<
     let mut e = shape_xml::parse(object)?;
     let m = zone_mut(&mut e, &mut { index })?;
     let display = slide::omml(m).is_some_and(|x| eq::is_display(&x));
-    let new = slide::zone(text, latex, display, slide::props_of(m).as_ref()).ok()?;
+    let new = slide::text_zone(text, latex, display, slide::props_of(m).as_ref()).ok()?;
     let old = m.children.iter_mut().find_map(|c| match c {
         XmlNode::Element(c) if matches!(local(&c.name), "oMath" | "oMathPara") => Some(c),
         _ => None,
@@ -93,7 +93,7 @@ fn alone(object: &XmlElement) -> Option<f32> {
 impl SheetEngine {
     /// Width and height of a box around the equation `text` in letters of `size` points.
     fn equation_box(&mut self, text: &str, latex: bool, size: f32) -> (f64, f64) {
-        let (w, h) = slide::extent(text, latex, size, &mut self.fonts);
+        let (w, h) = slide::text_extent(text, latex, size, &mut self.fonts);
         ((w + INSETS.0).max(18.0), (h + INSETS.1).max(18.0))
     }
 
@@ -131,7 +131,7 @@ impl SheetEngine {
         latex: bool,
         name: &str,
     ) -> Result<Value> {
-        let zone = slide::zone(text, latex, true, slide::new_props(SIZE).as_ref())
+        let zone = slide::text_zone(text, latex, true, slide::new_props(SIZE).as_ref())
             .map_err(|_| bad("not an equation"))?;
         let (w, h) = self.equation_box(text, latex, SIZE);
         let geom = self.geometry(sheet)?.clone();

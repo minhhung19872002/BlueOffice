@@ -139,6 +139,7 @@ export type { EditorState } from './store';
 export { SymbolPanel, useSymbolPickerLabels } from './SymbolPanel';
 export { EquationDialog } from './DocDialogs';
 export { EquationMenuPanel } from './InsertMenus';
+export { equationInsertGroups } from './EquationTab';
 export { IconPanel, useIconLibraryLabels } from './IconPanel';
 export {
   insertDocIcons,

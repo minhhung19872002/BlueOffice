@@ -1131,6 +1131,14 @@ export interface SheetShapeText {
   rotation: number;
 }
 
+/** Copied cells as they go to other windows (`data`) and programs (`html`). */
+export interface SheetClipData {
+  data?: string;
+  html?: string;
+  /** Too much of it for more than text, or without its pictures. */
+  left: boolean;
+}
+
 /** A sheet editing command (`bo_engine::sheet::SheetCommand`). */
 export type SheetCommand =
   | import('./security').SecurityCommand
@@ -1681,7 +1689,12 @@ export type SheetCommand =
   | { cmd: 'resolve'; sheet: number; text: string }
   /** What a text of the name box or of Go To stands for (`SheetTarget`). */
   | { cmd: 'goTo'; sheet: number; text: string; row: number; col: number }
-  | { cmd: 'copy'; sheet: number; range: SheetRange; cut?: boolean }
+  /** `areas`: the other selected ranges, copied as one block with `range`. */
+  | { cmd: 'copy'; sheet: number; range: SheetRange; cut?: boolean; areas?: SheetRange[] }
+  /** The copied cells for other windows and programs, right after `copy`: {@link SheetClipData}. */
+  | { cmd: 'clipData'; name: string }
+  /** Cells another window (`data`) or program (`html`) copied, as the copied ones: `{ taken }`. */
+  | { cmd: 'takeClip'; data?: string; html?: string; xml?: string }
   | {
       cmd: 'paste';
       sheet: number;

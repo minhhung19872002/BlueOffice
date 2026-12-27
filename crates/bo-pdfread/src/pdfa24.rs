@@ -377,7 +377,11 @@ impl PdfDocument {
             object_streams: false,
             ..SaveOptions::default()
         };
-        let write = |d: &Self| crate::edit::write_document(d.clean_doc(), opts, true).map(|w| w.0);
+        let write = |d: &Self| {
+            crate::edit::write_document(d.clean_doc(), opts, true)?
+                .0
+                .into_vec()
+        };
         let open = |b: Vec<u8>| Self::open(b, crate::standard_fonts());
         let mut c = open(write(self)?)?;
         out.done = c.prepare24(part, srgb)?;

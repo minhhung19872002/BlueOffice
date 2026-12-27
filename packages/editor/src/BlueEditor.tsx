@@ -2743,8 +2743,7 @@ function EditorInner({
         const all = await Promise.resolve(clip.read?.()).catch(() => undefined);
         const text = all?.text ?? (await clip.readText().catch(() => ''));
         const html = all?.html ?? (await clip.readHtml?.().catch(() => '')) ?? '';
-        const last = controller.current?.lastClip;
-        const own = last && (!text || last.text === text) ? last : null;
+        const own = controller.current?.ownClip(text, html);
         setPasteClip({
           text: text || own?.text || '',
           html: html || own?.html || '',

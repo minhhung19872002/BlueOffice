@@ -10,6 +10,7 @@
 
 mod automation;
 mod chrome_cmds;
+mod clip_cmds;
 mod collab_cmds;
 mod files;
 mod gpu_cmds;
@@ -990,6 +991,8 @@ fn main() {
             chrome_cmds::chrome_set_max_button,
             chrome_cmds::chrome_system_menu,
             chrome_cmds::session_hold,
+            clip_cmds::clipboard_write,
+            clip_cmds::clipboard_read,
             automation_cache_isolated,
             automation_heap_stats,
             engine_init,

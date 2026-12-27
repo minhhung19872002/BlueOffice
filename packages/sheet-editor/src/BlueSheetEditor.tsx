@@ -10,6 +10,7 @@ import {
   type ObjectId,
 } from './shapes';
 import { LastCopy } from './lastCopy';
+import { takeCells, writeCells } from './cellClipboard';
 import {
   registerShapeFormat,
   shapeLabel,
@@ -561,6 +562,8 @@ import {
   fillTarget,
   colName,
   MAX_COL,
+  copiedRange,
+  extendTo,
   MAX_ROW,
   parseA1,
   parseNumber,
@@ -570,6 +573,7 @@ import {
   rangeOf,
   single,
   span,
+  wholeSpan,
   type CellPos,
   type Direction,
   type HiddenSpans,
@@ -1220,10 +1224,14 @@ function SheetEditorInner({
   /** The open drop-down of entries under the active cell (validation list or Alt+Down). */
   const [pick, setPick] = useState<{ items: string[]; index: number } | null>(null);
   /** Cells marked by the last copy / cut (moving border) until Esc, an entry or a paste. */
-  const [copyMark, setCopyMark] = useState<{ sheet: number; range: Range; cut: boolean } | null>(
-    null,
-  );
-  const [copyRect, setCopyRect] = useState<{ mark: object; rect: Rect | null } | null>(null);
+  const [copyMark, setCopyMark] = useState<{
+    sheet: number;
+    range: Range;
+    cut: boolean;
+    /** The other copied ranges. */
+    areas: Range[];
+  } | null>(null);
+  const [copyRect, setCopyRect] = useState<{ mark: object; rects: (Rect | null)[] } | null>(null);
   /** Size of the row / column headers on screen (px), for their selection highlight. */
   const [headers, setHeaders] = useState<{ w: number; h: number } | null>(null);
   /** Caret of the edit (argument hint, completion list). */
@@ -1980,10 +1988,9 @@ function SheetEditorInner({
   useEffect(() => {
     if (!host || !copyMark || copyMark.sheet !== sheet) return;
     let cancelled = false;
-    const r = copyMark.range;
-    void host
-      .rangeRect(view, r.r0, r.c0, r.r1, r.c1)
-      .then((x) => !cancelled && setCopyRect({ mark: copyMark, rect: px(x) }))
+    const ranges = [copyMark.range, ...copyMark.areas];
+    void Promise.all(ranges.map((r) => host.rangeRect(view, r.r0, r.c0, r.r1, r.c1)))
+      .then((x) => !cancelled && setCopyRect({ mark: copyMark, rects: x.map((b) => px(b)) }))
       .catch(() => {});
     return () => {
       cancelled = true;
@@ -3660,7 +3667,10 @@ function SheetEditorInner({
           { cmd: 'copyShapes', sheet, ...objectsOf(picks), cut },
           cut,
         );
-        if (!res) return;
+        if (!res) {
+          copied.fail();
+          return;
+        }
         copied.setShapes(res);
         setLastCopy(null);
         setCopyMark(null);
@@ -3670,23 +3680,34 @@ function SheetEditorInner({
         return;
       }
       const r = rangeOf(selection);
-      if (cellsOf(r) > 1_000_000) return;
-      const res = await host.exec<{ text: string }>({
-        cmd: 'copy',
-        sheet,
-        range: toRange(r),
-        cut,
-      });
-      const text = res?.text ?? '';
+      const res = await host
+        .exec<{ text: string }>({
+          cmd: 'copy',
+          sheet,
+          range: toRange(copiedRange(selection)),
+          cut,
+          ...(extra.length ? { areas: extra.map(toRange) } : {}),
+        })
+        .catch((e: unknown) => {
+          // Said, and the next paste brings nothing instead of the copy before.
+          copied.fail();
+          setLastCopy(null);
+          setCopyMark(null);
+          fail(e);
+          return null;
+        });
+      if (!res) return;
+      const text = res.text;
       copied.setCells(text);
       setLastCopy(text);
       setLastCut(cut);
-      setCopyMark({ sheet, range: r, cut });
+      setCopyMark({ sheet, range: r, cut, areas: extra });
       clipboardHistory.push({ app: 'sheet', kind: 'cells', text });
-      await platform.clipboard.writeText(text);
-      setStatus(cut ? t('sheetEditor.cutDone') : t('sheetEditor.copied'));
+      const whole = await writeCells(host, platform.clipboard, text, fileName);
+      if (!whole) setStatus(t('sheetEditor.copiedPart'));
+      else setStatus(cut ? t('sheetEditor.cutDone') : t('sheetEditor.copied'));
     },
-    [host, selection, sheet, platform, t, picks, exec, clearShape, copied],
+    [host, selection, extra, sheet, platform, t, picks, exec, clearShape, copied, fail, fileName],
   );
   const copy = useCallback((cut: boolean) => copied.track(copyNow(cut)), [copied, copyNow]);
 
@@ -3802,23 +3823,33 @@ function SheetEditorInner({
   });
 
   /** Paste our own copied cells, then offer the other paste modes. */
-  const ownPaste = useCallback(async (): Promise<boolean> => {
-    if (!host) return false;
-    const r = rangeOf(selection);
-    const base: SheetPasteBase = { sheet, row: r.r0, col: r.c0, range: toRange(r) };
-    const res = await host.exec<{ range: SheetRange } | null>(sheetPasteCommand('all', base));
-    if (!res) return false;
-    const sel = span(
-      { row: res.range.r0, col: res.range.c0 },
-      { row: res.range.r1, col: res.range.c1 },
-    );
-    setSelection(sel);
-    await refreshInfo();
-    setPasteUi(lastCut ? null : (old) => ({ n: (old?.n ?? 0) + 1, mode: 'all', base, sel }));
-    // Cut cells move once: their mark ends with the paste (copied ones stay marked).
-    if (lastCut) setCopyMark(null);
-    return true;
-  }, [host, selection, sheet, refreshInfo, lastCut]);
+  const ownPaste = useCallback(
+    async (cut = lastCut): Promise<boolean> => {
+      if (!host) return false;
+      const r = rangeOf(selection);
+      const base: SheetPasteBase = { sheet, row: r.r0, col: r.c0, range: toRange(r) };
+      let res: { range: SheetRange; objectsLeft?: boolean } | null;
+      try {
+        res = await host.exec(sheetPasteCommand('all', base));
+      } catch (e) {
+        fail(e);
+        return true;
+      }
+      if (!res) return false;
+      if (res.objectsLeft) setStatus(t('sheetEditor.pasteObjectsLeft'));
+      const sel = span(
+        { row: res.range.r0, col: res.range.c0 },
+        { row: res.range.r1, col: res.range.c1 },
+      );
+      setSelection(sel);
+      await refreshInfo();
+      setPasteUi(cut ? null : (old) => ({ n: (old?.n ?? 0) + 1, mode: 'all', base, sel }));
+      // Cut cells move once: their mark ends with the paste (copied ones stay marked).
+      if (cut) setCopyMark(null);
+      return true;
+    },
+    [host, selection, sheet, refreshInfo, lastCut, fail, t],
+  );
 
   /** Redo the last paste in another mode: undo it, paste again (one undo step overall). */
   const switchPaste = useCallback(
@@ -3890,8 +3921,20 @@ function SheetEditorInner({
     if (lastCells !== null && norm(text) === norm(lastCells)) {
       if (await ownPaste()) return;
     }
+    if (copied.isStale(text)) {
+      setStatus(t('sheetEditor.pasteSpecial.empty'));
+      return;
+    }
+    // Cells of another window, or a table of another program.
+    if (await takeCells(host, platform.clipboard)) {
+      copied.setCells(text);
+      setLastCopy(text);
+      setLastCut(false);
+      setCopyMark(null);
+      if (await ownPaste(false)) return;
+    }
     await pasteTsv(text);
-  }, [host, platform, selection, sheet, ownPaste, pasteTsv, picks, exec, selectShapes, copied]);
+  }, [host, platform, selection, sheet, ownPaste, pasteTsv, picks, exec, selectShapes, copied, t]);
 
   /** Enter with copied cells marked: paste them once and end the mark. */
   const enterPaste = useCallback(async () => {
@@ -6649,13 +6692,11 @@ function SheetEditorInner({
   /** Whole columns / rows of the selection, as a click on their headers selects them. */
   const wholeColumns = (s: Selection): Selection => {
     const r = rangeOf(s);
-    const last = Math.max(info?.sheets[sheet]?.lastRow ?? 0, 999);
-    return { anchor: { row: 0, col: r.c0 }, focus: { row: last, col: r.c1 }, active: s.active };
+    return { ...wholeSpan('columns', r.c0, r.c1, info?.sheets[sheet]), active: s.active };
   };
   const wholeRows = (s: Selection): Selection => {
     const r = rangeOf(s);
-    const last = Math.max(info?.sheets[sheet]?.lastCol ?? 0, 25);
-    return { anchor: { row: r.r0, col: 0 }, focus: { row: r.r1, col: last }, active: s.active };
+    return { ...wholeSpan('rows', r.r0, r.r1, info?.sheets[sheet]), active: s.active };
   };
 
   /**
@@ -7341,15 +7382,11 @@ function SheetEditorInner({
       setMini(at);
     } else if (hit.kind === 'rowHeader' || hit.kind === 'rowEdge') {
       if (!(inRows(hit.row) && rg.c0 === 0))
-        setSelection(
-          span({ row: hit.row, col: 0 }, { row: hit.row, col: Math.max(last?.lastCol ?? 0, 25) }),
-        );
+        setSelection(wholeSpan('rows', hit.row, hit.row, last));
       sheetMenu.open({ ...at, context: 'rowHeader' });
     } else if (hit.kind === 'columnHeader' || hit.kind === 'columnEdge') {
       if (!(inCols(hit.col) && rg.r0 === 0))
-        setSelection(
-          span({ row: 0, col: hit.col }, { row: Math.max(last?.lastRow ?? 0, 999), col: hit.col }),
-        );
+        setSelection(wholeSpan('columns', hit.col, hit.col, last));
       sheetMenu.open({ ...at, context: 'columnHeader' });
     } else if (hit.kind === 'chart') {
       setSmartArt(null);
@@ -7646,7 +7683,7 @@ function SheetEditorInner({
     else if (!e.shiftKey) setExtra([]);
     if (hit.kind === 'cell') {
       const p = { row: hit.row, col: hit.col };
-      setSelection(e.shiftKey ? { ...selection, focus: p } : single(shownCell(p, merges)));
+      setSelection(e.shiftKey ? extendTo(selection, p) : single(shownCell(p, merges)));
       drag.current = { kind: 'select' };
       focusInput();
       if (quick) {
@@ -7736,12 +7773,9 @@ function SheetEditorInner({
         };
       }
     } else if (hit.kind === 'columnHeader') {
-      const to = { row: Math.max(last?.lastRow ?? 0, 999), col: hit.col };
-      setSelection(
-        e.shiftKey
-          ? { ...selection, focus: to, anchor: { row: 0, col: selection.anchor.col } }
-          : span({ row: 0, col: hit.col }, to),
-      );
+      const from = e.shiftKey ? selection.anchor.col : hit.col;
+      const to = wholeSpan('columns', from, hit.col, last);
+      setSelection(e.shiftKey ? { ...to, active: selection.active } : to);
       // Dragging over the headers selects several columns.
       drag.current = {
         kind: 'headers',
@@ -7749,19 +7783,19 @@ function SheetEditorInner({
         anchor: e.shiftKey ? selection.anchor.col : hit.col,
       };
     } else if (hit.kind === 'rowHeader') {
-      const to = { row: hit.row, col: Math.max(last?.lastCol ?? 0, 25) };
-      setSelection(
-        e.shiftKey
-          ? { ...selection, focus: to, anchor: { row: selection.anchor.row, col: 0 } }
-          : span({ row: hit.row, col: 0 }, to),
-      );
+      const from = e.shiftKey ? selection.anchor.row : hit.row;
+      const to = wholeSpan('rows', from, hit.row, last);
+      setSelection(e.shiftKey ? { ...to, active: selection.active } : to);
       drag.current = {
         kind: 'headers',
         rows: true,
         anchor: e.shiftKey ? selection.anchor.row : hit.row,
       };
     } else if (hit.kind === 'corner') {
-      setSelection(span({ row: 0, col: 0 }, { row: last?.lastRow ?? 0, col: last?.lastCol ?? 0 }));
+      setSelection({
+        ...span({ row: 0, col: 0 }, { row: last?.lastRow ?? 0, col: last?.lastCol ?? 0 }),
+        whole: 'columns',
+      });
     }
     focusInput();
   };
@@ -7804,14 +7838,8 @@ function SheetEditorInner({
       const last = info?.sheets[sheet];
       setSelection(
         d.rows
-          ? span(
-              { row: d.anchor, col: 0 },
-              { row: near.row, col: Math.max(last?.lastCol ?? 0, 25) },
-            )
-          : span(
-              { row: 0, col: d.anchor },
-              { row: Math.max(last?.lastRow ?? 0, 999), col: near.col },
-            ),
+          ? wholeSpan('rows', d.anchor, near.row, last)
+          : wholeSpan('columns', d.anchor, near.col, last),
       );
       return;
     }
@@ -9189,7 +9217,7 @@ function SheetEditorInner({
     edit && refBoxes && refBoxes.text === edit.text && refBoxes.sheet === (summary?.name ?? '')
       ? refBoxes.boxes
       : [];
-  const copyBox = copyMark && copyRect?.mark === copyMark ? copyRect.rect : null;
+  const copyBoxes = copyMark && copyRect?.mark === copyMark ? copyRect.rects : [];
   const editorRefs = editHere && edit ? formulaRefs(edit.text) : [];
   const editLines = edit ? edit.text.split('\n').length : 1;
   const call = edit ? callAt(edit.text, Math.min(caret, edit.text.length)) : null;
@@ -9737,7 +9765,7 @@ function SheetEditorInner({
                   }}
                   onHeading={(rows, index, extend) => {
                     const at = rows ? { row: index, col: 0 } : { row: 0, col: index };
-                    const s = extend ? { ...selection, focus: at } : single(at);
+                    const s = extend ? extendTo(selection, at) : single(at);
                     const whole = rows ? wholeRows(s) : wholeColumns(s);
                     if (edit) void commit(whole);
                     else setSelection(whole);
@@ -10316,18 +10344,18 @@ function SheetEditorInner({
                   ))}
                 </div>
               )}
-              {copyMark?.sheet === sheet && copyBox && (
-                <div
-                  className={styles.copyMark}
-                  data-testid="copy-mark"
-                  style={{
-                    left: copyBox.x,
-                    top: copyBox.y,
-                    width: copyBox.w,
-                    height: copyBox.h,
-                  }}
-                />
-              )}
+              {copyMark?.sheet === sheet &&
+                copyBoxes.map(
+                  (b, i) =>
+                    b && (
+                      <div
+                        key={i}
+                        className={styles.copyMark}
+                        data-testid="copy-mark"
+                        style={{ left: b.x, top: b.y, width: b.w, height: b.h }}
+                      />
+                    ),
+                )}
               {shownFlash && grid && (
                 <div aria-hidden="true" data-testid="flash-fill-hint">
                   {shownFlash.cells
@@ -10512,9 +10540,7 @@ function SheetEditorInner({
               onSelect={(cell, extend) => {
                 setExtra([]);
                 clearShape();
-                setSelection(
-                  extend ? { ...selection, focus: cell } : single(shownCell(cell, merges)),
-                );
+                setSelection(extend ? extendTo(selection, cell) : single(shownCell(cell, merges)));
                 focusInput();
               }}
               fail={fail}

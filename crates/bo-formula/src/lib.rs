@@ -40,6 +40,7 @@ mod parser;
 pub mod provider;
 mod rangeindex;
 pub mod reference;
+mod relocate;
 mod shift;
 mod simple;
 pub mod stat;
@@ -70,9 +71,10 @@ pub use provider::{
     TableInfo, WebError, WebProvider,
 };
 pub use reference::{same_name, CellAddr, RefKind, Reference, SheetRef};
+pub use relocate::{adjust_for_move, adjust_moved_formula, transpose_refs, MovedBlock, Transposed};
 pub use shift::{
-    adjust_for_band_change, adjust_for_change, adjust_for_move, adjust_for_row_set,
-    offset_relative, MovedBlock, RowSet, StructuralChange,
+    adjust_for_band_change, adjust_for_change, adjust_for_row_set, offset_relative, RowSet,
+    StructuralChange,
 };
 pub use storage::{from_storage, storage_prefix, to_storage};
 pub use trace::{trace_formula, FormulaTrace, TraceStep};

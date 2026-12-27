@@ -751,7 +751,7 @@ fn table(
     caches: &[Option<Vec<String>>],
     has_format: &dyn Fn(u32) -> bool,
 ) -> Result<(String, usize)> {
-    let view = records.first().map_or(&[][..], |r| &r.1);
+    let view = records.first().map_or(&[][..], |r| &r.1[..]);
     let v = |k: usize| u16_at(view, k);
     let cache = usize::from(v(14)?);
     let names = caches.get(cache).and_then(Option::as_ref);

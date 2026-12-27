@@ -20344,7 +20344,12 @@
         "pasteWidths": "Độ rộng cột",
         "pasteNoBorders": "Không viền",
         "pasteFormulasNumbers": "Công thức và định dạng số",
-        "pasteFormulas": "Công thức"
+        "pasteFormulas": "Công thức",
+        "goPrecedents": "Đi tới các ô mà công thức đọc",
+        "goPrecedentsAll": "Đi tới mọi ô mà công thức phụ thuộc",
+        "goDependents": "Đi tới các công thức đọc ô này",
+        "goDependentsAll": "Đi tới mọi công thức phụ thuộc ô này",
+        "selectObjects": "Chọn đối tượng"
       },
       "cells": {
         "insert": "Chèn",
@@ -24498,7 +24503,6 @@
     },
     "special": {
       "title": "Đi tới đặc biệt",
-      "open": "Đặc biệt…",
       "select": "Chọn",
       "values": "Kết quả thuộc loại",
       "which": "Những ô nào",
@@ -24664,6 +24668,17 @@
         "text": "Lọc văn bản",
         "number": "Lọc số",
         "date": "Lọc ngày"
+      }
+    },
+    "go": {
+      "title": "Đi tới",
+      "list": "Đ&i tới:",
+      "reference": "&Tham chiếu:",
+      "special": "Đặ&c biệt…",
+      "not": {
+        "valid": "Không có ô nào ứng với nội dung này. Hãy nhập địa chỉ như B7, A:A hoặc Sheet2!B5, hoặc một tên của sổ tính.",
+        "hidden": "Các ô này nằm trên trang tính đang ẩn. Hãy hiện trang tính trước.",
+        "cells": "Tên này không ứng với ô nào."
       }
     }
   },

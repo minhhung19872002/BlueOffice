@@ -5,12 +5,14 @@
 use super::cmd::{At, Recalc, Rng};
 use super::SheetEngine;
 use crate::{EngineError, Result};
-use bo_model::sheet::{Cell, CellRange, CellRef, CellValue, FormulaKind, Workbook, Worksheet};
+use bo_model::sheet::{
+    Cell, CellRange, CellRef, CellValue, Fill, FormulaKind, SheetColor, Workbook, Worksheet,
+};
 use bo_render::{Command, Paint, PathSeg, Rgba};
 use bo_sheet::style::StylePatch;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::fmt::Write as _;
 
 /// What Go To Special looks for.
@@ -121,6 +123,8 @@ pub struct FindSpec {
 
 /// Most ranges a selection is made of.
 const MAX_RANGES: usize = 8192;
+/// Most cells of a selection whose empty cells are looked at for formulas that read them.
+const MAX_LINKED: u64 = 100_000;
 /// Most cells listed by Find.
 const MAX_FOUND: usize = 10_000;
 
@@ -223,7 +227,7 @@ impl SheetEngine {
         active: CellRef,
         kind: SpecialKind,
         values: ValueKinds,
-        same: bool,
+        (same, first): (bool, bool),
     ) -> Result<Value> {
         let ws = self.sheet(sheet)?;
         let used = ws
@@ -253,6 +257,7 @@ impl SheetEngine {
                 .collect();
             bo_sheet::validation::disjoint(&parts)
         };
+        let mut on = sheet;
         let found = match kind {
             SpecialKind::Constants => {
                 rectangles(&cells(&|c| !is_formula(c) && values.takes(&c.value)))
@@ -274,7 +279,10 @@ impl SheetEngine {
             }
             SpecialKind::Precedents | SpecialKind::Dependents => {
                 let from: Vec<CellRange> = ranges.iter().copied().map(Rng::range).collect();
-                self.linked(sheet, used, &from, kind == SpecialKind::Dependents, same)?
+                let dependents = kind == SpecialKind::Dependents;
+                let (s, list) = self.linked(sheet, &from, dependents, same, first)?;
+                on = s;
+                list
             }
             SpecialKind::LastCell => vec![CellRange::new(used.last, used.last)],
             SpecialKind::Visible => {
@@ -308,72 +316,105 @@ impl SheetEngine {
             return Ok(json!({ "ranges": [], "tooMany": true }));
         }
         let ranges: Vec<Rng> = found.into_iter().map(Rng::of).collect();
-        Ok(json!({ "ranges": ranges, "tooMany": false }))
+        let mut out = json!({ "ranges": ranges, "tooMany": false });
+        if on != sheet {
+            out["sheet"] = json!(on);
+        }
+        Ok(out)
     }
 
-    /// Cells of the sheet linked by formulas with those of `from`; `direct`: one step only.
+    /// Cells linked by formulas with those of `from`, as `{ sheet, ranges }`: those of `sheet`,
+    /// or of another one when it has none. `direct`: one step only; `first`: those of the sheet
+    /// the first link leads to.
     fn linked(
         &self,
         sheet: usize,
-        used: CellRange,
         from: &[CellRange],
         dependents: bool,
         direct: bool,
-    ) -> Result<Vec<CellRange>> {
-        let ws = self.sheet(sheet)?;
+        first: bool,
+    ) -> Result<(usize, Vec<CellRange>)> {
+        let wb = self.wb()?;
         let Some(fw) = self.live.engine() else {
-            return Ok(Vec::new());
+            return Ok((sheet, Vec::new()));
         };
-        let formulas_in = |r: CellRange| {
-            ws.cells
-                .iter()
+        let formulas_in = |s: usize, r: CellRange| {
+            wb.sheets
+                .get(s)
+                .into_iter()
+                .flat_map(move |ws| {
+                    let rows = (r.first.row, r.first.col)..=(r.last.row, r.last.col);
+                    ws.cells.range(rows)
+                })
                 .filter(move |(&(row, col), c)| {
                     c.formula.is_some() && r.contains(CellRef::new(row, col))
                 })
-                .map(|(&k, _)| k)
+                .map(move |(&(row, col), _)| (s, row, col))
         };
-        let mut next: Vec<(u32, u32)> = Vec::new();
-        for r in from.iter().filter_map(|r| overlap(*r, used)) {
-            if dependents {
-                let cells = ws.cells.keys().copied();
-                next.extend(cells.filter(|&(row, col)| r.contains(CellRef::new(row, col))));
+        let mut next: VecDeque<(usize, u32, u32)> = VecDeque::new();
+        for &r in from {
+            if !dependents {
+                next.extend(formulas_in(sheet, r));
+            } else if u64::from(r.rows()) * u64::from(r.cols()) <= MAX_LINKED {
+                // An empty cell may have formulas that read it.
+                for row in r.first.row..=r.last.row {
+                    next.extend((r.first.col..=r.last.col).map(|col| (sheet, row, col)));
+                }
             } else {
-                next.extend(formulas_in(r));
+                let cells = self.sheet(sheet)?.cells.keys();
+                next.extend(
+                    cells
+                        .filter(|&&(row, col)| r.contains(CellRef::new(row, col)))
+                        .map(|&(row, col)| (sheet, row, col)),
+                );
             }
         }
-        let mut seen: BTreeSet<(u32, u32)> = next.iter().copied().collect();
-        let mut found = BTreeSet::new();
-        let mut areas: Vec<CellRange> = Vec::new();
-        while let Some((row, col)) = next.pop() {
+        let mut seen: BTreeSet<(usize, u32, u32)> = next.iter().copied().collect();
+        // The sheets in the order they are met.
+        let mut found: Vec<(usize, BTreeSet<[u32; 4]>)> = Vec::new();
+        let mut add = |s: usize, r: CellRange| {
+            let i = found.iter().position(|f| f.0 == s).unwrap_or_else(|| {
+                found.push((s, BTreeSet::new()));
+                found.len() - 1
+            });
+            found[i]
+                .1
+                .insert([r.first.row, r.first.col, r.last.row, r.last.col])
+        };
+        while let Some((s, row, col)) = next.pop_front() {
             if dependents {
-                for d in fw.direct_dependents(sheet, row, col) {
-                    if d.sheet == sheet {
-                        found.insert((d.row, d.col));
-                        if !direct && seen.insert((d.row, d.col)) {
-                            next.push((d.row, d.col));
-                        }
+                for d in fw.direct_dependents(s, row, col) {
+                    let at = (d.sheet, d.row, d.col);
+                    add(d.sheet, CellRange::single(CellRef::new(d.row, d.col)));
+                    if !direct && seen.insert(at) {
+                        next.push_back(at);
                     }
                 }
                 continue;
             }
-            for a in fw.direct_precedents(sheet, row, col) {
-                if a.sheet != sheet {
-                    continue;
-                }
+            for a in fw.direct_precedents(s, row, col) {
                 let r = CellRange::new(CellRef::new(a.r1, a.c1), CellRef::new(a.r2, a.c2));
-                if !areas.contains(&r) {
-                    areas.push(r);
-                    if !direct {
-                        next.extend(formulas_in(r).filter(|k| seen.insert(*k)));
-                    }
+                if add(a.sheet, r) && !direct {
+                    next.extend(formulas_in(a.sheet, r).filter(|k| seen.insert(*k)));
                 }
             }
         }
-        Ok(if dependents {
-            rectangles(&found)
-        } else {
-            bo_sheet::validation::disjoint(&areas)
-        })
+        let own = found
+            .iter()
+            .position(|f| !first && f.0 == sheet)
+            .unwrap_or(0);
+        Ok(found.get(own).map_or((sheet, Vec::new()), |(s, areas)| {
+            let list = if dependents {
+                rectangles(&areas.iter().map(|r| (r[0], r[1])).collect())
+            } else {
+                let ranges: Vec<CellRange> = areas
+                    .iter()
+                    .map(|r| CellRange::new(CellRef::new(r[0], r[1]), CellRef::new(r[2], r[3])))
+                    .collect();
+                bo_sheet::validation::disjoint(&ranges)
+            };
+            (*s, list)
+        }))
     }
 
     /// Every cell a search finds, in reading order: `[{ sheet, row, col }]`.
@@ -1012,6 +1053,7 @@ fn longest(parts: &[Part], text: &[char], match_case: bool) -> Option<usize> {
 /// Whether a style has the formatting of a patch: the patch then changes nothing.
 struct FormatMatch {
     styles: bo_model::sheet::Stylesheet,
+    theme: Option<bo_model::sheet::ThemeColors>,
     patch: StylePatch,
     seen: HashMap<u32, bool>,
 }
@@ -1020,6 +1062,7 @@ impl FormatMatch {
     fn new(wb: &Workbook, patch: StylePatch) -> Self {
         FormatMatch {
             styles: wb.styles.clone(),
+            theme: wb.theme.clone(),
             patch,
             seen: HashMap::new(),
         }
@@ -1035,21 +1078,39 @@ impl FormatMatch {
         same
     }
 
-    /// What a style looks like, whatever records it is made of.
+    /// What a style looks like, whatever records it is made of: a colour of the theme is the
+    /// same as its digits (measured).
     fn look(&self, style: u32) -> String {
         let s = &self.styles;
         let x = s.xf(style).cloned().unwrap_or_default();
         let font = s.fonts.get(x.font_id as usize).cloned().map(|mut f| {
             f.scheme = None;
+            f.color = f.color.map(|c| self.shown(c));
             f
         });
-        let fill = s.fills.get(x.fill_id as usize);
+        let fill = s.fills.get(x.fill_id as usize).cloned().map(|f| match f {
+            Fill::Pattern(mut p) => {
+                p.fg = p.fg.map(|c| self.shown(c));
+                // A solid fill shows its foreground only (§18.8.32).
+                let solid = p.pattern.as_deref() == Some("solid");
+                p.bg = p.bg.filter(|_| !solid).map(|c| self.shown(c));
+                Fill::Pattern(p)
+            }
+            gradient => gradient,
+        });
         let protection = x.protection.clone().unwrap_or_default();
         let alignment = x.alignment.clone().unwrap_or_default();
         format!(
             "{} {font:?} {fill:?} {alignment:?} {protection:?}",
             x.num_fmt_id
         )
+    }
+
+    fn shown(&self, c: SheetColor) -> SheetColor {
+        match bo_sheet::color::resolve_color(&c, self.theme.as_ref()) {
+            Some(Rgba(r, g, b, _)) => SheetColor::rgb(&format!("{r:02X}{g:02X}{b:02X}")),
+            None => c,
+        }
     }
 }
 

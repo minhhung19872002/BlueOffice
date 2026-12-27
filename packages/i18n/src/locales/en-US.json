@@ -20344,7 +20344,12 @@
         "pasteWidths": "Column widths",
         "pasteNoBorders": "Without borders",
         "pasteFormulasNumbers": "Formulas and number formats",
-        "pasteFormulas": "Formulas"
+        "pasteFormulas": "Formulas",
+        "goPrecedents": "Go to the cells the formula reads",
+        "goPrecedentsAll": "Go to all the cells the formula depends on",
+        "goDependents": "Go to the formulas that read the cell",
+        "goDependentsAll": "Go to all the formulas that depend on the cell",
+        "selectObjects": "Select objects"
       },
       "cells": {
         "insert": "Insert",
@@ -24498,7 +24503,6 @@
     },
     "special": {
       "title": "Go to special",
-      "open": "Special…",
       "select": "Select",
       "values": "Results of the kind",
       "which": "Which cells",
@@ -24664,6 +24668,17 @@
         "text": "Text filters",
         "number": "Number filters",
         "date": "Date filters"
+      }
+    },
+    "go": {
+      "title": "Go To",
+      "list": "&Go to:",
+      "reference": "&Reference:",
+      "special": "&Special…",
+      "not": {
+        "valid": "This leads to no cells. Enter an address such as B7, A:A or Sheet2!B5, or a name of this workbook.",
+        "hidden": "These cells are on a hidden sheet. Show the sheet first.",
+        "cells": "This name does not stand for cells."
       }
     }
   },

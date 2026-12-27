@@ -118,6 +118,7 @@ export const SHEET_COMMAND_KINDS: Readonly<Record<SheetCommand['cmd'], SheetComm
   freeze: 'edit',
   functionList: 'read',
   goalSeek: 'edit',
+  goTo: 'read',
   grammarIgnore: 'read',
   groupShapes: 'edit',
   headerFooterPicture: 'edit',

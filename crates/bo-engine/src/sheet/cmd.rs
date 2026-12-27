@@ -901,6 +901,10 @@ pub enum SheetCommand {
         /// direct links (precedents, dependents).
         #[serde(default)]
         same: bool,
+        /// Precedents and dependents: of the sheet the first link leads to, instead of this one
+        /// when it has any.
+        #[serde(default)]
+        first: bool,
     },
     /// Every cell a search finds, with what it shows and holds (read only).
     FindCells {
@@ -1599,6 +1603,15 @@ pub enum SheetCommand {
         /// Only this cell (Replace), else every match (Replace All).
         #[serde(default)]
         at: Option<At>,
+    },
+    /// What a text of the name box or of Go To stands for, typed with the active cell (`row`,
+    /// `col`): `{ sheet, ranges }`, else `{ not }`: `known` (a name to give), `valid`,
+    /// `hidden` (its sheet) or `cells` (a name of something else).
+    GoTo {
+        sheet: usize,
+        text: String,
+        row: u32,
+        col: u32,
     },
     /// Defined names (Go To list).
     Names,
@@ -5554,7 +5567,11 @@ impl SheetEngine {
                 kind,
                 values,
                 same,
-            } => self.special_cells(sheet, &ranges, CellRef::new(row, col), kind, values, same),
+                first,
+            } => {
+                let at = CellRef::new(row, col);
+                self.special_cells(sheet, &ranges, at, kind, values, (same, first))
+            }
             C::FindCells { spec } => self.find_cells(&spec),
             C::ReplaceCells {
                 spec,
@@ -6257,6 +6274,28 @@ impl SheetEngine {
                         }))
                         .collect(),
                 ))
+            }
+            C::GoTo {
+                sheet,
+                text,
+                row,
+                col,
+            } => {
+                use bo_sheet::go::{target, Target};
+                let wb = self.wb()?;
+                let at = CellRef::new(row, col);
+                Ok(match target(wb, sheet, &text, at, self.live.now()) {
+                    Target::Cells(s, ranges) => json!({
+                        "sheet": s,
+                        "ranges": ranges.into_iter().map(Rng::of).collect::<Vec<_>>(),
+                    }),
+                    Target::Hidden => json!({ "not": "hidden" }),
+                    Target::NotCells => json!({ "not": "cells" }),
+                    Target::Unknown if super::names_cmd::valid_name(text.trim()) => {
+                        json!({ "not": "known" })
+                    }
+                    Target::Unknown => json!({ "not": "valid" }),
+                })
             }
             C::Resolve { sheet, text } => {
                 let wb = self.wb()?;

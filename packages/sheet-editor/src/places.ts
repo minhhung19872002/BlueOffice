@@ -2,9 +2,15 @@
  * Where each sheet was left: its selection and how far it is scrolled. A sheet comes back as it
  * was; the file says it for each sheet when it is opened and is told when it is saved.
  */
-import type { SheetHost, SheetPlace, SheetPlaces, WorkbookInfo } from '@blueoffice/platform';
+import type {
+  SheetHost,
+  SheetPlace,
+  SheetPlaces,
+  SheetRange,
+  WorkbookInfo,
+} from '@blueoffice/platform';
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import { rangeOf, single, type Selection } from './grid';
+import { MAX_COL, MAX_ROW, rangeOf, single, type Selection } from './grid';
 import { scrollGrid } from './rtl';
 
 /** How far a sheet is scrolled, in points. */
@@ -41,16 +47,19 @@ export function selectionOf(p: SheetPlace | undefined): Selection {
   };
 }
 
+/** Wider and higher than a sheet of the largest cells, in points. */
+const ALL = 1e9;
+
 /** Where a cell starts across the view of `everything`. */
 const startOf = (r: { x: number; w: number }, rtl: boolean | undefined) =>
-  rtl ? 1e6 - r.x - r.w : r.x;
+  rtl ? ALL - r.x - r.w : r.x;
 
 const everything = (sheet: number, scroll: Scroll) => ({
   sheet,
   scrollX: scroll.x,
   scrollY: scroll.y,
-  width: 1e6,
-  height: 1e6,
+  width: ALL,
+  height: ALL,
 });
 
 /** The first cell that scrolls: below and right of the frozen ones. */
@@ -80,6 +89,39 @@ export async function scrollTo(
         y: Math.max(0, to.y - from.y),
       }
     : { x: 0, y: 0 };
+}
+
+/** One way of the least scrolling that shows `from..to`, in a view of `lo..hi`. */
+const fit = (from: number, to: number, scroll: number, lo: number, hi: number) =>
+  from - scroll < lo || to - from > hi - lo ? from - lo : to - scroll > hi ? to - hi : scroll;
+
+/**
+ * How far to scroll for `r` to be seen: the least from `scroll`, and its start when it is larger
+ * than the view (`size`, points, with the headers). Whole rows and columns ask for one way only.
+ */
+export async function showScroll(
+  host: Pick<PlaceHost, 'rangeRect'>,
+  sheet: number,
+  info: SheetSummary | undefined,
+  r: SheetRange,
+  scroll: Scroll,
+  size: { w: number; h: number },
+): Promise<Scroll> {
+  const c = corner(info);
+  const all = everything(sheet, { x: 0, y: 0 });
+  const [origin, box] = await Promise.all([
+    host.rangeRect(all, c.row, c.col, c.row, c.col),
+    host.rangeRect(all, r.r0, r.c0, r.r1, r.c1),
+  ]);
+  if (!origin || !box) return scroll;
+  const [left, start] = [startOf(origin, info?.rtl), startOf(box, info?.rtl)];
+  // What is frozen is always there.
+  const across = r.c0 >= c.col && !(r.c0 === 0 && r.c1 === MAX_COL);
+  const down = r.r0 >= c.row && !(r.r0 === 0 && r.r1 === MAX_ROW);
+  return {
+    x: across ? Math.max(0, fit(start, start + box.w, scroll.x, left, size.w)) : scroll.x,
+    y: down ? Math.max(0, fit(box.y, box.y + box.h, scroll.y, origin.y, size.h)) : scroll.y,
+  };
 }
 
 /** The first cell shown of a sheet that is scrolled by `scroll`. */
@@ -188,6 +230,22 @@ export function usePlaces(o: PlacesOptions) {
     [bring],
   );
 
+  /** How far sheet `to` has to be scrolled to show `r`; `size`: of the view, in points. */
+  const placeFor = useCallback(
+    async (to: number, r: SheetRange, size: { w: number; h: number }): Promise<Scroll> => {
+      const summary = latest.current?.sheets[to];
+      const at = summary && kept.current.get(summary.name);
+      let from: Scroll = { x: 0, y: 0 };
+      if (to === sheet) from = scroll;
+      else if (at?.scroll) from = at.scroll;
+      else if (host && at) from = await scrollTo(host, to, summary, at.topLeft);
+      return host ? showScroll(host, to, summary, r, from, size) : from;
+    },
+    [host, sheet, scroll],
+  );
+  /** Scrolls sheet `to` there, once it is shown. */
+  const scrollSheet = useCallback((to: number, at: Scroll) => setGoal({ sheet: to, ...at }), []);
+
   /** Another workbook: the places of its file. Returns the sheet to show and its selection. */
   const opened = useCallback(
     (wb: WorkbookInfo, places: SheetPlaces | null): { sheet: number; selection: Selection } => {
@@ -229,5 +287,5 @@ export function usePlaces(o: PlacesOptions) {
     await host.exec({ cmd: 'setPlaces', active: sheet, sheets: known });
   }, [host, info, sheet]);
 
-  return { enter, opened, store };
+  return { enter, opened, store, placeFor, scrollSheet };
 }

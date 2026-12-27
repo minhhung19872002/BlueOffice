@@ -38,6 +38,7 @@ pub mod formctl;
 pub mod formula;
 pub mod geo;
 pub mod geometry;
+pub mod go;
 pub mod headerfooter;
 pub mod icons;
 pub mod live;

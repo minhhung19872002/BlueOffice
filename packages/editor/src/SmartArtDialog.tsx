@@ -17,14 +17,20 @@ export const SMARTART_LIBRARY: {
   category: SlideSmartArtCategory;
   layouts: SlideSmartArtLayout[];
 }[] = [
-  { category: 'list', layouts: ['list', 'listVertical'] },
-  { category: 'process', layouts: ['process', 'processChevron', 'processVertical'] },
-  { category: 'cycle', layouts: ['cycle', 'cycleRadial'] },
-  { category: 'hierarchy', layouts: ['hierarchy', 'hierarchyHorizontal'] },
-  { category: 'matrix', layouts: ['matrix', 'matrixCentered'] },
-  { category: 'pyramid', layouts: ['pyramid', 'pyramidInverted'] },
-  { category: 'relationship', layouts: ['relationship', 'relationshipTarget'] },
-  { category: 'picture', layouts: ['picture', 'pictureStrip'] },
+  { category: 'list', layouts: ['list', 'listVertical', 'listColumns'] },
+  {
+    category: 'process',
+    layouts: ['process', 'processChevron', 'processVertical', 'processSteps', 'processTimeline'],
+  },
+  { category: 'cycle', layouts: ['cycle', 'cycleRadial', 'cycleBlocks'] },
+  { category: 'hierarchy', layouts: ['hierarchy', 'hierarchyHorizontal', 'hierarchyTable'] },
+  { category: 'matrix', layouts: ['matrix', 'matrixCentered', 'matrixTitled'] },
+  { category: 'pyramid', layouts: ['pyramid', 'pyramidInverted', 'pyramidList'] },
+  {
+    category: 'relationship',
+    layouts: ['relationship', 'relationshipTarget', 'relationshipResult'],
+  },
+  { category: 'picture', layouts: ['picture', 'pictureStrip', 'pictureCaption', 'pictureCircles'] },
 ];
 
 export const SMARTART_LAYOUTS: SlideSmartArtLayout[] = SMARTART_LIBRARY.flatMap((g) => g.layouts);
@@ -136,6 +142,31 @@ export function realignPictures(
     if (k < 0) return undefined;
     used.add(k);
     return pictures[k];
+  });
+}
+
+/**
+ * What the outline as text does not show, back from the items the dialog opened with: an assistant
+ * and a branch belong to the node of the same text and level, a crop to the picture.
+ */
+export function withHidden(
+  items: SlideSmartArtItem[],
+  before: SlideSmartArtItem[],
+): SlideSmartArtItem[] {
+  const used = new Set<number>();
+  return items.map((it) => {
+    const k = before.findIndex(
+      (b, i) => !used.has(i) && b.text === it.text && b.level === it.level,
+    );
+    if (k >= 0) used.add(k);
+    const old = before[k];
+    const crop = it.picture && before.find((b) => b.picture === it.picture)?.crop;
+    return {
+      ...it,
+      ...(old?.assistant && { assistant: true }),
+      ...(old?.branch && { branch: old.branch }),
+      ...(crop && { crop }),
+    };
   });
 }
 
@@ -379,7 +410,9 @@ export function SmartArtDialog({
             type="button"
             data-testid="smartart-ok"
             disabled={items.length === 0}
-            onClick={() => onApply({ layout, items, colors, style })}
+            onClick={() =>
+              onApply({ layout, items: withHidden(items, initial.items), colors, style })
+            }
           >
             {t(mode === 'insert' ? 'slideEditor.smartart.insert' : 'slideEditor.smartart.apply')}
           </button>

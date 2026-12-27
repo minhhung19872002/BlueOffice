@@ -3759,7 +3759,17 @@ export type SlideSmartArtLayout =
   | 'matrixCentered'
   | 'pyramidInverted'
   | 'relationshipTarget'
-  | 'pictureStrip';
+  | 'pictureStrip'
+  | 'listColumns'
+  | 'processSteps'
+  | 'processTimeline'
+  | 'cycleBlocks'
+  | 'hierarchyTable'
+  | 'matrixTitled'
+  | 'pyramidList'
+  | 'relationshipResult'
+  | 'pictureCaption'
+  | 'pictureCircles';
 
 /**
  * SmartArt colours and look: BlueOffice palettes, or `file` — the colour / quick style definition
@@ -3800,7 +3810,14 @@ export interface SlideSmartArtItem {
   picture?: string;
   /** An assistant of its parent (organisation charts; ignored on a top-level node). */
   assistant?: boolean;
+  /** How the children of a node of an organisation chart hang (absent: side by side). */
+  branch?: SmartArtBranch;
+  /** What is cut off the picture: left, top, right, bottom in 1000ths of a percent of it. */
+  crop?: number[];
 }
+
+/** Children below each other: both sides of the line down from their parent, left or right. */
+export type SmartArtBranch = 'both' | 'left' | 'right';
 
 /** The selected SmartArt. */
 export interface SlideSmartArtInfo {

@@ -329,6 +329,16 @@ fn pictures_become_a_smartart_in_their_place() {
             .unwrap();
         ids.push(r.selection[0].id);
     }
+    // What is cut off the first picture stays cut off.
+    let crop = [10_000, 0, 20_000, 5_000];
+    let first = ids[0];
+    for n in &mut e.presentation_mut().unwrap().slides[1].data.shapes {
+        if let ShapeNode::Picture(p) = n {
+            if p.nv.id == first {
+                p.blip.src_rect = Some(crop);
+            }
+        }
+    }
     let before = shapes(&e, 1).to_vec();
     run(
         &mut e,
@@ -346,6 +356,12 @@ fn pictures_become_a_smartart_in_their_place() {
     assert!(items
         .iter()
         .all(|i| i["picture"].is_string() && i["text"] == ""));
+    assert_eq!(items[0]["crop"], serde_json::json!(crop));
+    assert!(items[1]["crop"].is_null());
+    // Another layout keeps it, too; so does the file.
+    let r = run(&mut e, r#"{"cmd":"setSmartArt","layout":"pictureCircles"}"#);
+    assert_eq!(r["smartart"]["items"][0]["crop"], serde_json::json!(crop));
+    run(&mut e, r#"{"cmd":"undo"}"#);
     let back = reopen(&e, "picture-smartart");
     assert!(matches!(shapes(&back, 1).last(), Some(ShapeNode::Frame(_))));
     run(&mut e, r#"{"cmd":"undo"}"#);

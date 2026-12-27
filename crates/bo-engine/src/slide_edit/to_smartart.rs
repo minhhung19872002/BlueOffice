@@ -104,6 +104,8 @@ pub(super) fn cmd_pictures_to_smartart(
                 "data:image/{mime};base64,{}",
                 base64::engine::general_purpose::STANDARD.encode(&data)
             )),
+            // The picture keeps what was cut off it (§20.1.8.55 srcRect).
+            crop: pic.blip.src_rect,
             ..SmartItem::default()
         });
     }

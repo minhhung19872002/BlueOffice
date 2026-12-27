@@ -596,6 +596,19 @@ pub fn nodes_of(
     dl::set_outline_pictures(&mut nodes, &ids);
     let assistants: Vec<bool> = kept.iter().map(|i| i.assistant).collect();
     dl::set_outline_assistants(&mut nodes, &assistants);
+    let extras: Vec<_> = kept
+        .iter()
+        .map(|i| {
+            (
+                i.branch
+                    .as_deref()
+                    .map(dl::Branch::parse)
+                    .unwrap_or_default(),
+                i.crop,
+            )
+        })
+        .collect();
+    dl::set_outline_extras(&mut nodes, &extras);
     Ok((nodes, pictures))
 }
 
@@ -616,12 +629,17 @@ pub fn items_of(nodes: &[DiagramNode]) -> Vec<SmartItem> {
         .into_iter()
         .zip(dl::outline_pictures(nodes))
         .zip(dl::outline_assistants(nodes))
-        .map(|(((text, level), picture), assistant)| SmartItem {
-            text,
-            level,
-            picture,
-            assistant,
-        })
+        .zip(dl::outline_extras(nodes))
+        .map(
+            |((((text, level), picture), assistant), (branch, crop))| SmartItem {
+                branch: branch.name().map(str::to_owned),
+                crop,
+                text,
+                level,
+                picture,
+                assistant,
+            },
+        )
         .collect()
 }
 
@@ -645,18 +663,24 @@ fn sample_nodes(layout: Layout) -> Vec<DiagramNode> {
         ..DiagramNode::default()
     };
     match layout {
-        Layout::Hierarchy | Layout::HierarchyHorizontal => vec![DiagramNode {
-            children: vec![with(2), leaf(), with(1)],
-            ..DiagramNode::default()
-        }],
-        Layout::ListVertical => vec![with(1), with(1), with(1)],
-        Layout::CycleRadial | Layout::MatrixCentered | Layout::Cycle => {
-            (0..5).map(|_| leaf()).collect()
+        Layout::Hierarchy | Layout::HierarchyHorizontal | Layout::HierarchyTable => {
+            vec![DiagramNode {
+                children: vec![with(2), leaf(), with(1)],
+                ..DiagramNode::default()
+            }]
         }
+        Layout::ListVertical | Layout::ListColumns => vec![with(1), with(1), with(1)],
+        Layout::CycleRadial
+        | Layout::CycleBlocks
+        | Layout::MatrixCentered
+        | Layout::MatrixTitled
+        | Layout::Cycle => (0..5).map(|_| leaf()).collect(),
         Layout::Pyramid
         | Layout::PyramidInverted
         | Layout::Relationship
         | Layout::RelationshipTarget
+        | Layout::PyramidList
+        | Layout::PictureCircles
         | Layout::PictureStrip => (0..3).map(|_| leaf()).collect(),
         _ => (0..4).map(|_| leaf()).collect(),
     }
@@ -685,6 +709,19 @@ pub fn layout_previews_of(
         let mut nodes = dl::nodes_from_outline(&lines);
         let flags: Vec<bool> = items.iter().map(|i| i.assistant).collect();
         dl::set_outline_assistants(&mut nodes, &flags);
+        let extras: Vec<_> = items
+            .iter()
+            .map(|i| {
+                (
+                    i.branch
+                        .as_deref()
+                        .map(dl::Branch::parse)
+                        .unwrap_or_default(),
+                    None,
+                )
+            })
+            .collect();
+        dl::set_outline_extras(&mut nodes, &extras);
         nodes
     });
     let (w, h) = if own.is_some() {
@@ -958,7 +995,7 @@ mod shared_tests {
             text: text.into(),
             level,
             picture: picture.map(str::to_owned),
-            assistant: false,
+            ..SmartItem::default()
         }
     }
 

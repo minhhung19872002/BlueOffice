@@ -671,7 +671,7 @@ mod tests {
                     .filter(|p| !find(p, "a:blip").is_empty())
                     .filter(|p| find(p, "dgm:prSet")[0].attr("presAssocID") == doc)
                     .collect();
-                let wants = matches!(layout, Layout::Picture | Layout::PictureStrip);
+                let wants = layout.category() == dl::Category::Picture;
                 assert_eq!(framed.len(), usize::from(wants), "{layout:?}");
                 // Read again: the same nodes, layout and look.
                 let (again, lo) = dl::parse_data_model(&p.data, "/d.xml").unwrap();

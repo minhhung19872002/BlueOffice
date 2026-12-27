@@ -100,7 +100,7 @@ impl PdfDocument {
     }
 
     /// `[page /XYZ left top null]` for a page target.
-    fn dest_array(&self, index: usize, top: Option<f32>) -> Result<Object, String> {
+    pub(crate) fn dest_array(&self, index: usize, top: Option<f32>) -> Result<Object, String> {
         let info = self.pages.get(index).ok_or("no such page")?;
         let inv = invert(crate::page_matrix(info.crop, info.rotate)).ok_or("page matrix")?;
         let y = top.map_or(Object::Null, |t| {

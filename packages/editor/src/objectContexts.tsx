@@ -2,11 +2,11 @@
  * Contextual tabs of BlueDoc for the object at the selection (CORE-UI-008): the Equation tab
  * while the caret is in (or right after) an equation, the Object tab while an embedded /
  * linked object is selected. The tabs only gather registry commands that already exist
- * (`insert.equation`, `equation.*`, `object.*`).
+ * (`object.*`; the Equation tab is in `EquationTab.tsx`).
  */
 import type { EditResult } from '@blueoffice/platform';
 import type { RibbonContext, RibbonItem, RibbonTab } from '@blueoffice/ui';
-import { Download, Pencil, RefreshCw, Sigma, SquareFunction, TextCursorInput } from 'lucide-react';
+import { Download, Pencil, RefreshCw } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 type Item = (id: string, labelKey: string, icon: ReactNode, size?: 'large' | 'small') => RibbonItem;
@@ -24,38 +24,17 @@ export function docObjectContexts(
 
 const ICON = 20;
 
-/** The contextual tabs of `contexts` (in that order). */
-export function docObjectTabs(t: T, item: Item, contexts: readonly RibbonContext[]): RibbonTab[] {
+/** The contextual tabs of `contexts` (in that order); `equation` builds the Equation tab. */
+export function docObjectTabs(
+  t: T,
+  item: Item,
+  contexts: readonly RibbonContext[],
+  equation?: () => RibbonTab,
+): RibbonTab[] {
   const tabs: RibbonTab[] = [];
   for (const c of contexts) {
     if (c === 'equation') {
-      tabs.push({
-        id: 'equationTools',
-        context: 'equation',
-        label: t('ribbon.objectTabs.equation'),
-        groups: [
-          {
-            id: 'equationEdit',
-            label: t('ribbon.objectTabs.groupEquation'),
-            items: [
-              item('insert.equation', 'commands.insert.equation', <Sigma size={ICON} />),
-              item('equation.editInPlace', 'commands.equation.editInPlace', <Pencil size={ICON} />),
-            ],
-          },
-          {
-            id: 'equationConvert',
-            label: t('ribbon.objectTabs.groupConvert'),
-            items: [
-              item(
-                'equation.professional',
-                'commands.equation.professional',
-                <SquareFunction size={ICON} />,
-              ),
-              item('equation.linear', 'commands.equation.linear', <TextCursorInput size={ICON} />),
-            ],
-          },
-        ],
-      });
+      if (equation) tabs.push(equation());
     } else if (c === 'object') {
       tabs.push({
         id: 'objectTools',

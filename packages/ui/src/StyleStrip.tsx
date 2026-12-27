@@ -1,5 +1,5 @@
 import { ChevronDown } from 'lucide-react';
-import type { ReactNode } from 'react';
+import type { HTMLAttributes, ReactNode } from 'react';
 import { Popover } from './Popover';
 import styles from './StyleStrip.module.css';
 
@@ -44,6 +44,7 @@ export function StyleStrip({
   current,
   count,
   onPick,
+  hover,
   disabled,
   testId,
   lead,
@@ -58,6 +59,8 @@ export function StyleStrip({
   /** Previews on the ribbon while there is room. */
   count: number;
   onPick: (id: string) => void;
+  /** Handlers of a preview on the ribbon that show the choice in the document. */
+  hover?: (id: string) => HTMLAttributes<HTMLButtonElement>;
   disabled?: boolean;
   /** Test id of the arrow; a preview gets `<testId>-strip-<id>`. */
   testId: string;
@@ -89,6 +92,7 @@ export function StyleStrip({
           // The document keeps the keyboard.
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => onPick(c.id)}
+          {...hover?.(c.id)}
         >
           {c.preview}
         </button>

@@ -25,6 +25,7 @@ use std::sync::Arc;
 mod analysis_cmd;
 mod audit_cmd;
 mod autosum_cmd;
+mod camera_cmd;
 mod cell_media_cmd;
 pub(crate) mod chart_data_cmd;
 mod chart_design_cmd;
@@ -33,6 +34,8 @@ pub(crate) mod collab;
 mod comments;
 mod compare_cmd;
 mod datatools_cmd;
+#[cfg(test)]
+mod deferred_tests;
 mod drawing_insert;
 mod flash_cmd;
 mod forecast_cmd;
@@ -57,6 +60,7 @@ mod paste_opts;
 mod pivot_cmd;
 mod places;
 mod png;
+mod preview_cmd;
 mod print;
 mod print_cmd;
 mod print_job;
@@ -65,6 +69,7 @@ pub mod query_cmd;
 mod quick_cmd;
 #[cfg(test)]
 mod rtl_tests;
+mod saved_results;
 mod scenario_cmd;
 mod security_cmd;
 mod shape_arrange;
@@ -675,6 +680,8 @@ pub struct SheetEngine {
     /// and the geometry laid out at it.
     print_ppp: Option<f64>,
     print_geometry: Vec<Option<SheetGeometry>>,
+    /// `geometry` is that of pages at the moment ([`SheetEngine::printing`]).
+    paper: bool,
     /// Calculate every formula when a file is opened ([`SheetEngine::set_recalc_on_open`]).
     recalc_on_open: bool,
     wb: Option<wb_slot::WbSlot>,
@@ -739,6 +746,8 @@ pub struct SheetEngine {
     pub(crate) pdf_export: bo_pdf::ExportChoices,
     /// Bytes of Get & Transform sources provided by the host (SHEET-PQ-001).
     query_sources: query_cmd::QuerySources,
+    /// The cells as the grid shows them while a gallery is pointed at.
+    preview: Option<preview_cmd::Preview>,
 }
 
 impl Default for SheetEngine {
@@ -4241,6 +4250,7 @@ impl SheetEngine {
             screen_ppp: None,
             print_ppp: None,
             print_geometry: Vec::new(),
+            paper: false,
             recalc_on_open: false,
             wb: None,
             geometry: Vec::new(),
@@ -4275,6 +4285,7 @@ impl SheetEngine {
             print_cache: crate::print::PreviewCache::default(),
             pdf_export: bo_pdf::ExportChoices::default(),
             query_sources: query_cmd::QuerySources::default(),
+            preview: None,
         }
     }
 
@@ -4411,7 +4422,7 @@ impl SheetEngine {
         // Flat OPC (CORE-FMT-003) opens as the package it describes.
         let flat = crate::web_formats::flat_package(bytes)?;
         let bytes = flat.as_deref().unwrap_or(bytes);
-        let info = self.open_plain(bytes, name)?;
+        self.open_plain(bytes, name)?;
         self.macros = bo_binary::has_macros(bytes);
         self.vba = crate::vba_view::of_open_file(self.macros, bytes);
         self.file_variant = crate::variant::detect(bytes).or(self.file_variant);
@@ -4435,7 +4446,7 @@ impl SheetEngine {
         } else {
             None
         };
-        self.info().or(Ok(info))
+        self.info()
     }
 
     /// Package variant of the next `.xlsx` saves by file extension (`xlsx`, `xlsm`,
@@ -4458,12 +4469,12 @@ impl SheetEngine {
         self.save_password = password.filter(|p| !p.is_empty()).map(str::to_owned);
     }
 
-    fn open_plain(&mut self, bytes: &[u8], name: &str) -> Result<WorkbookInfo> {
+    fn open_plain(&mut self, bytes: &[u8], name: &str) -> Result<()> {
         let (wb, lost) = read_workbook_and_losses(bytes, name, &self.locale)?;
-        self.load_opened(wb, name)?;
+        self.load_opened(wb, name);
         self.lost = lost;
         self.convert_legacy_text()?;
-        self.info()
+        Ok(())
     }
 
     /// Converts cells shown in legacy Vietnamese fonts (TCVN3 `.Vn*`, `VNI-*`)
@@ -4471,12 +4482,12 @@ impl SheetEngine {
     /// ([`bo_encoding::convert_workbook`]); one undo step. Returns the number
     /// of cells converted (also reported as `legacyConverted`).
     pub fn convert_legacy_text(&mut self) -> Result<usize> {
-        let wb = self.wb.as_deref_mut().ok_or(EngineError::NoDocument)?;
-        if !bo_encoding::workbook_has_legacy_fonts(wb) {
+        if !bo_encoding::workbook_has_legacy_fonts(self.wb()?) {
             // Nothing to convert: no undo snapshot (a full copy of the workbook).
             self.legacy_converted = 0;
             return Ok(0);
         }
+        let wb = self.wb.as_deref_mut().ok_or(EngineError::NoDocument)?;
         let before = Box::new(wb.clone());
         let n = bo_encoding::convert_workbook(wb);
         self.legacy_converted = n;
@@ -4491,18 +4502,49 @@ impl SheetEngine {
     /// [`SheetEngine::load`] for a workbook read from a file: saved formula
     /// results are kept unless the file asks for a full calculation on load
     /// (ECMA-376 Part 1, §18.2.2 `calcPr/@fullCalcOnLoad`).
-    fn load_opened(&mut self, mut wb: Workbook, name: &str) -> Result<WorkbookInfo> {
-        if self.recalc_on_open || full_calc_on_load(&wb) {
-            return self.load(wb, name);
+    fn load_opened(&mut self, mut wb: Workbook, name: &str) {
+        let stand = saved_results::stand(&wb);
+        if (self.recalc_on_open && !stand) || full_calc_on_load(&wb) {
+            self.live.rebuild(&mut wb);
+            self.install(wb, name);
+            return;
         }
-        self.live.rebuild_from_file(&mut wb);
-        self.install(wb, name)
+        let calc = self.live.open_from_file(&mut wb);
+        if stand {
+            self.live.trust_saved_results();
+        }
+        self.install(wb, name);
+        if let Some(slot) = self.wb.as_mut() {
+            slot.defer(calc);
+        }
     }
 
-    /// Calculate every formula of files opened from now on, whatever their saved results
-    /// (a desktop spreadsheet recalculates a file saved by another application when it
-    /// opens it). Off by default: saved results are kept unless the file asks for a full
-    /// calculation (§18.2.2 `calcPr/@fullCalcOnLoad`).
+    /// Whether the formula engine of the open workbook waits for the first change or for
+    /// idle time.
+    #[must_use]
+    pub fn calculation_waits(&self) -> bool {
+        self.wb.as_ref().is_some_and(wb_slot::WbSlot::is_deferred)
+    }
+
+    /// Builds the formula engine a file was opened without on a thread, so that the first
+    /// change does not have to. For a window to call once the file is on the screen.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn prepare_calculation(&mut self) {
+        if let Some(wb) = self.wb.as_mut() {
+            wb.build_in_background();
+        }
+    }
+
+    /// [`SheetEngine::prepare_calculation`] without a thread: builds about `cells` cells;
+    /// whether there is more to do.
+    pub fn prepare_calculation_slice(&mut self, cells: usize) -> bool {
+        (self.wb.as_mut()).is_some_and(|wb| wb.build_slice(cells))
+    }
+
+    /// Calculate every formula of files opened from now on whose saved results do not stand
+    /// (`sheet/saved_results.rs`: files of other applications and of older engines), as every
+    /// BlueSheet application does. Off by default, for conversions: results are kept unless
+    /// the file asks for a full calculation (§18.2.2 `calcPr/@fullCalcOnLoad`).
     pub fn set_recalc_on_open(&mut self, on: bool) {
         self.recalc_on_open = on;
     }
@@ -4529,11 +4571,12 @@ impl SheetEngine {
     /// Opens a workbook model as the current document (clears undo, clipboard and collaboration).
     pub fn load(&mut self, mut wb: Workbook, name: &str) -> Result<WorkbookInfo> {
         self.live.rebuild(&mut wb);
-        self.install(wb, name)
+        self.install(wb, name);
+        self.info()
     }
 
     /// Makes `wb` (already calculated) the open workbook.
-    fn install(&mut self, mut wb: Workbook, name: &str) -> Result<WorkbookInfo> {
+    fn install(&mut self, mut wb: Workbook, name: &str) {
         self.save_password = None;
         self.scrub = crate::inspect::package::Scrub::default();
         self.props = crate::props::PropsState::default();
@@ -4569,7 +4612,6 @@ impl SheetEngine {
         self.legacy_converted = 0;
         self.sec = crate::security::FileSecurity::default();
         self.open_ranges.clear();
-        self.info()
     }
 
     /// The open workbook, if any.
@@ -4679,7 +4721,14 @@ impl SheetEngine {
                 Some(ppp) => {
                     let locale = self.locale;
                     let text_of = |c: &Cell| format_cell(wb, c, &locale).text;
-                    SheetGeometry::for_display(ws, &wb.styles, &mut self.fonts, ppp, &text_of)
+                    SheetGeometry::for_display(
+                        ws,
+                        &wb.styles,
+                        &mut self.fonts,
+                        ppp,
+                        self.paper,
+                        &text_of,
+                    )
                 }
                 None => match self.screen_ppp {
                     Some(ppp) => {
@@ -4706,14 +4755,17 @@ impl SheetEngine {
     /// Runs `f` with the geometry laid out at the print scale (pagination, page views,
     /// printing); the display geometry is kept for after.
     pub(crate) fn printing<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
-        if self.print_ppp.is_none() || self.print_ppp == self.display_ppp {
+        if self.paper || self.display_ppp.is_none() {
             return f(self);
         }
+        let ppp = self.print_ppp.or(self.display_ppp);
         let n = self.wb.as_deref().map_or(0, |w| w.sheets.len());
         std::mem::swap(&mut self.geometry, &mut self.print_geometry);
         self.geometry.resize_with(n, || None);
-        let display = std::mem::replace(&mut self.display_ppp, self.print_ppp);
+        let display = std::mem::replace(&mut self.display_ppp, ppp);
+        self.paper = true;
         let r = f(self);
+        self.paper = false;
         self.display_ppp = display;
         std::mem::swap(&mut self.geometry, &mut self.print_geometry);
         // A change inside `f` cleared the print cache only: the display cache is stale
@@ -4749,6 +4801,7 @@ impl SheetEngine {
     }
 
     fn invalidate(&mut self, sheet: Option<usize>) {
+        self.preview = None;
         // The print layout follows every change of the display one.
         self.print_geometry.clear();
         if let Some(i) = sheet {
@@ -4781,7 +4834,15 @@ impl SheetEngine {
 
     /// Display list of the visible part of a sheet.
     pub fn render(&mut self, req: &ViewRequest) -> Result<PageList> {
+        self.swap_preview();
+        let page = self.render_shown(req);
+        self.swap_preview();
+        page
+    }
+
+    fn render_shown(&mut self, req: &ViewRequest) -> Result<PageList> {
         self.refresh_drawings();
+        let drawings = self.live_drawings();
         self.geometry(req.sheet)?;
         let wb = self.wb.as_deref().ok_or(EngineError::NoDocument)?;
         let geom = self
@@ -4792,7 +4853,7 @@ impl SheetEngine {
         let opts = RenderOptions {
             locale: self.locale,
             now: self.live.now(),
-            drawings: self.drawings.clone(),
+            drawings,
             images: self.web_images.states(),
             backdrop: look_cmd::backdrop(wb, req.sheet),
             ..RenderOptions::default()
@@ -4817,6 +4878,7 @@ impl SheetEngine {
         style: impl FnOnce(&mut RenderOptions),
     ) -> Result<PageList> {
         self.refresh_drawings();
+        let drawings = self.live_drawings();
         self.geometry(sheet)?;
         let wb = self.wb.as_deref().ok_or(EngineError::NoDocument)?;
         let geom = self
@@ -4827,7 +4889,7 @@ impl SheetEngine {
         let mut opts = RenderOptions {
             locale: self.locale,
             now: self.live.now(),
-            drawings: self.drawings.clone(),
+            drawings,
             images: self.web_images.states(),
             ..RenderOptions::default()
         };
@@ -5472,6 +5534,7 @@ impl SheetEngine {
     }
 
     fn push_undo(&mut self, e: UndoEntry) {
+        self.preview = None;
         self.undo.push(e);
         self.redo.clear();
     }
@@ -5610,6 +5673,7 @@ impl SheetEngine {
         let Some(e) = self.undo.pop() else {
             return Ok(false);
         };
+        self.preview = None;
         let watches = self.watches_by_sheet();
         let inv = self.apply(e)?;
         self.restore_watches(watches);
@@ -5623,6 +5687,7 @@ impl SheetEngine {
         let Some(e) = self.redo.pop() else {
             return Ok(false);
         };
+        self.preview = None;
         let watches = self.watches_by_sheet();
         let inv = self.apply(e)?;
         self.restore_watches(watches);
@@ -5797,7 +5862,22 @@ impl SheetEngine {
 
     fn save_shown(&mut self, format: &str, sheet: usize) -> Result<Vec<u8>> {
         let locale = self.locale;
-        if matches!(format, "xlsx" | "xml") {
+        // Without anything to bring up to date the workbook is only read, so that saving a
+        // file just opened does not wait for its formula engine.
+        let stale = matches!(format, "xlsx" | "xml")
+            && self.wb.as_deref().is_some_and(|wb| {
+                self.live.needs_calculation()
+                    || theme_file::has_own_drawings(wb)
+                    || query_cmd::has_ecma_parts(wb)
+                    || wb.sheets.iter().any(|s| {
+                        !s.form_controls.is_empty()
+                            || s.charts.iter().any(|c| c.dirty || c.part.is_empty())
+                            // Linked pictures that are new or changed (`store_linked_pictures`).
+                            || s.shape_groups.iter().any(|g| !g.in_file)
+                    })
+            });
+        if stale {
+            self.store_linked_pictures();
             if let Some(wb) = self.wb.as_deref_mut() {
                 if wb
                     .sheets
@@ -5825,8 +5905,9 @@ impl SheetEngine {
         let wb = self.wb()?;
         match format {
             "xlsx" | "xml" => {
-                let bytes =
-                    bo_xlsx::write_xlsx(wb).map_err(|e| EngineError::Sheet(e.to_string()))?;
+                let app = saved_results::app_to_save(wb, &self.live);
+                let bytes = bo_xlsx::write_xlsx_with_app(wb, app)
+                    .map_err(|e| EngineError::Sheet(e.to_string()))?;
                 let target = self.save_variant.or(self.file_variant);
                 let bytes = match (&self.legacy_vba, target) {
                     // A project from a legacy file: added to a macro-enabled target.

@@ -136,7 +136,12 @@ impl Rail30 {
                     ..Row30::default()
                 })),
             Some(5) => {
-                let made = signs(doc.bytes()).into_iter().map(|(text, note)| Row30 {
+                let bytes = if doc.has_signature() {
+                    doc.bytes()
+                } else {
+                    &[]
+                };
+                let made = signs(bytes).into_iter().map(|(text, note)| Row30 {
                     text,
                     note,
                     ..Row30::default()

@@ -25,6 +25,8 @@ export interface GuardedDocument {
   save(): Promise<unknown>;
   /** The changes are given up. */
   discard?(): Promise<unknown> | void;
+  /** Writes a recovery copy of what is unsaved. */
+  keep?(): Promise<unknown>;
   /** Shows the question. */
   ask(name: string): Promise<LeaveAnswer>;
 }
@@ -79,6 +81,11 @@ export class LeaveGuard {
   /** The document goes on in another page (New Window): this one may end. */
   handOver(): void {
     this.moved = true;
+  }
+
+  /** The window may be ended from outside any moment: a recovery copy of what is unsaved. */
+  async keep(): Promise<void> {
+    if (this.atRisk) await this.doc?.keep?.();
   }
 
   /**

@@ -1,15 +1,19 @@
-import type {
-  BlendMode,
-  DisplayCommand,
-  EngineHost,
-  PageDisplayList,
-  Paint,
-  PathSeg,
-  Rgba,
+import {
+  textScale,
+  type BlendMode,
+  type DisplayCommand,
+  type EngineHost,
+  type PageDisplayList,
+  type Paint,
+  type PathSeg,
+  type Rgba,
 } from '@blueoffice/platform';
 
 /** CSS pixels per point at 100 % zoom (96 dpi screen). */
-export const PX_PER_PT = 96 / 72;
+const PX_PER_PT = 96 / 72;
+
+/** CSS pixels per point of a document at 100 %: 1/72 inch on screen at any text size. */
+export const pxPerPt = (): number => PX_PER_PT / textScale();
 
 /** The subset of CanvasRenderingContext2D the renderer needs (mockable in tests). */
 export interface CanvasLike {

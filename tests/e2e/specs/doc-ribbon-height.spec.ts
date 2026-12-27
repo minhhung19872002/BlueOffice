@@ -101,3 +101,23 @@ test('the style gallery takes the free room of the Home tab', async ({ page }) =
     );
   expect(free).toBeGreaterThanOrEqual(0);
 });
+
+test('boxes and buttons of the ribbon use its font', async ({ page }) => {
+  await desktopLook(page);
+  await page.setViewportSize({ width: 1500, height: 780 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  const ribbon = page.getByTestId('ribbon');
+  for (const id of ['home', 'layout', 'references', 'review']) {
+    await ribbon.locator(`[role="tab"][data-tab="${id}"]`).click();
+    // The browser's own font for form controls would show as another family.
+    const other = await ribbon.evaluate((el) => {
+      const family = getComputedStyle(el).fontFamily;
+      return [...el.querySelectorAll('button, input, select')]
+        .filter((c) => getComputedStyle(c).fontFamily !== family)
+        .map((c) => c.getAttribute('aria-label') ?? c.textContent);
+    });
+    expect(other, id).toEqual([]);
+  }
+});

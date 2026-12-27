@@ -1,4 +1,4 @@
-import type { PageSize } from '@blueoffice/platform';
+import { textScale, type PageSize } from '@blueoffice/platform';
 import { useTranslation } from '@blueoffice/i18n';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import styles from './Views.module.css';
@@ -49,8 +49,8 @@ export function columnSize(width: number, height: number): { per: 1 | 2; w: numb
 
 /** Points of a column at text size `zoom` (1 = 100 %). */
 export const columnPoints = (c: { w: number; h: number }, zoom: number) => ({
-  width: Math.round((c.w * 0.75) / zoom),
-  height: Math.round((c.h * 0.75) / zoom),
+  width: Math.round((c.w * 0.75 * textScale()) / zoom),
+  height: Math.round((c.h * 0.75 * textScale()) / zoom),
 });
 
 /** First page of the screen holding `page`. */

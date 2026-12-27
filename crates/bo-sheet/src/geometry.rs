@@ -91,32 +91,46 @@ fn default_row_px(styles: &Stylesheet, fonts: &mut FontManager, ppp: f64) -> f64
     (line * em).round() + 2.0
 }
 
+/// Whether a row or the sheet's format says where its text stands (`x14ac:dyDescent`,
+/// [MS-XLSX]): its height was fitted when the file was written.
+fn fitted(attrs: &[bo_model::sheet::RawAttr]) -> bool {
+    attrs.iter().any(|(name, _)| name.ends_with("dyDescent"))
+}
+
 /// Rows of their own height, or hidden, in whole pixels of a screen.
+///
+/// The reference takes heights nobody set from the file only where they were fitted (rows and
+/// format with `dyDescent`, measured black-box): such a row without `ht` has the file's
+/// `defaultRowHeight`, rows not in the file that of the screen. Heights in other files that are
+/// those of the default font follow the screen, and so do all on `paper`.
 fn screen_rows(
     ws: &Worksheet,
     metrics: &SheetMetrics,
     ppp: f64,
     default: f64,
+    paper: bool,
 ) -> Vec<(u32, u32, f64)> {
+    let px = |h: f64| (h * ppp).round() / ppp;
     let file_default = ws.format.default_row_height;
+    let kept = !paper && fitted(&ws.format.attrs);
     ws.rows
         .iter()
-        .filter(|(_, r)| r.hidden || r.height.is_some())
-        .map(|(&i, r)| {
+        .filter_map(|(&i, r)| {
+            let kept = kept && fitted(&r.attrs);
             let size = match r.height {
                 _ if r.hidden => 0.0,
-                Some(h) if r.custom_height => (h * ppp).round() / ppp,
-                // Heights written for the default font follow the display default.
+                Some(h) if r.custom_height || kept => px(h),
                 Some(h)
                     if file_default.is_none_or(|d| (h - d).abs() < 0.01)
                         || (h - metrics.default_row_height_pt).abs() < 0.01 =>
                 {
                     default
                 }
-                Some(h) => (h * ppp).round() / ppp,
-                None => default,
+                Some(h) => px(h),
+                None if kept => px(file_default?),
+                None => return None,
             };
-            (i, i, size)
+            Some((i, i, size))
         })
         .collect()
 }
@@ -387,7 +401,11 @@ impl SheetGeometry {
             Some(h) if ws.format.custom_height => (h * ppp).round(),
             _ => default_row_px(styles, fonts, ppp),
         } / ppp;
-        g.rows = Axis::new(default, MAX_ROWS, screen_rows(ws, &g.metrics, ppp, default));
+        g.rows = Axis::new(
+            default,
+            MAX_ROWS,
+            screen_rows(ws, &g.metrics, ppp, default, false),
+        );
         g
     }
 
@@ -399,12 +417,14 @@ impl SheetGeometry {
     ///
     /// Rows without a stored height grow to their content as the reference fits them on
     /// opening: wrapped text over the column width, vertical (stacked) and rotated text,
-    /// fonts larger than the default; `text_of` gives a cell's displayed text.
+    /// fonts larger than the default; `text_of` gives a cell's displayed text. Pages (`paper`)
+    /// keep the plain rule for rows of the default font: its line and 2 px.
     pub fn for_display(
         ws: &Worksheet,
         styles: &Stylesheet,
         fonts: &mut FontManager,
         ppp: f64,
+        paper: bool,
         text_of: &dyn Fn(&bo_model::sheet::Cell) -> String,
     ) -> SheetGeometry {
         let mut g = Self::new(ws, styles, fonts);
@@ -468,9 +488,10 @@ impl SheetGeometry {
         let file_default = ws.format.default_row_height;
         let default = match file_default {
             Some(h) if ws.format.custom_height => (h * ppp).round() / ppp,
-            _ => auto,
+            _ if paper => auto,
+            _ => default_row_px(styles, fonts, ppp) / ppp,
         };
-        let mut rows = screen_rows(ws, &g.metrics, ppp, default);
+        let mut rows = screen_rows(ws, &g.metrics, ppp, default, paper);
         let fitted = Self::fit_rows(ws, styles, fonts, &g, ppp, default, text_of);
         rows.extend(fitted);
         g.rows = Axis::new(default, MAX_ROWS, rows);
@@ -623,7 +644,10 @@ impl SheetGeometry {
                 }
                 None if align.wrap_text => {
                     let indent = f64::from(align.indent.unwrap_or(0)) * g.metrics.indent_pt;
-                    let avail = (g.col_width(c) - 2.0 * pad - indent).max(1.0);
+                    let at = CellRef::new(r, c);
+                    let width =
+                        crate::across::wrap_width(ws, styles, &g.merges, at, &|c| g.col_width(c));
+                    let avail = (width - 2.0 * pad - indent).max(1.0);
                     let lines = wrap_lines(&text, avail, &mut |t| {
                         f64::from(fonts.measure(face, t, size as f32))
                     })
@@ -905,6 +929,38 @@ mod tests {
             ws.format.custom_height = true;
             let g = SheetGeometry::for_screen_rows(&ws, &styles, &mut fonts, k);
             assert!((g.row_height(9) * k - (30.0 * k).round()).abs() < 1e-6);
+        }
+    }
+
+    /// Rows of a file that says they were fitted (`dyDescent`) keep its heights; read from the
+    /// reference on a 120 dpi screen with `defaultRowHeight` 12.75, 15 and 20.
+    #[test]
+    fn fitted_rows_keep_the_heights_of_the_file() {
+        use bo_model::sheet::RowInfo;
+        let mut fonts = FontManager::new();
+        let k = 120.0 / 72.0;
+        let dy = || ("x14ac:dyDescent".to_owned(), "0.3".to_owned());
+        let rows = |format: bool, row: bool, default: f64, fonts: &mut FontManager| {
+            let mut ws = Worksheet::default();
+            ws.format.default_row_height = Some(default);
+            ws.format.attrs.extend(format.then(dy));
+            for (r, height) in [(0, None), (1, Some(15.0))] {
+                let attrs = row.then(dy).into_iter().collect();
+                let info = RowInfo {
+                    height,
+                    attrs,
+                    ..Default::default()
+                };
+                ws.rows.insert(r, info);
+            }
+            let g = SheetGeometry::for_screen_rows(&ws, &Stylesheet::default(), fonts, k);
+            [0, 1, 7].map(|r| (g.row_height(r) * k).round())
+        };
+        assert_eq!(rows(true, true, 12.75, &mut fonts), [21.0, 25.0, 24.0]);
+        assert_eq!(rows(true, true, 15.0, &mut fonts), [25.0, 25.0, 24.0]);
+        assert_eq!(rows(true, true, 20.0, &mut fonts), [33.0, 25.0, 24.0]);
+        for (format, row) in [(false, false), (true, false), (false, true)] {
+            assert_eq!(rows(format, row, 15.0, &mut fonts), [24.0, 24.0, 24.0]);
         }
     }
 }

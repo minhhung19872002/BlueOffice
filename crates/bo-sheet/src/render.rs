@@ -13,6 +13,7 @@
 //! Row/column default styles are drawn on empty cells; rotated (and stacked) text is drawn
 //! with a transform (§18.8.1 `textRotation`).
 
+use crate::across::{self, Across};
 use crate::cell_layout::{
     layout_line, mirrored_rotation, rotated_extent, rotation_degrees, shrink_scale, wrap_lines,
     Place, RotatedLine,
@@ -24,7 +25,7 @@ use crate::numfmt::{format_code, FormatOptions, Formatted, Locale, NumberFormat}
 use crate::viewport::{PaneKind, PaneRegion, ViewLayout, Viewport};
 use bo_model::sheet::{
     BorderEdge, Cell, CellRange, CellRef, CellValue, CellXf, DrawingKind, DrawingRef, Fill, Font,
-    SheetView, ThemeColors, Workbook, Worksheet,
+    SheetView, Stylesheet, ThemeColors, Workbook, Worksheet,
 };
 use bo_render::{Command, Glyph, GradientStop, PageList, Paint, PathSeg, Rgba};
 use bo_text::{FaceId, FontManager};
@@ -339,17 +340,23 @@ pub fn render_viewport(
     page
 }
 
-/// The nearest cells with something in them left and right of the columns `cols`, when they
-/// hold a text (the only kind that runs over the empty cells beside it).
+/// The nearest cells with something in them left and right of the columns `cols`, when what
+/// they show can run over the empty cells beside it: a text, or a block of cells it is
+/// centred over or repeated in.
 fn texts_beside<'w>(
     ws: &'w Worksheet,
+    styles: &Stylesheet,
     geom: &SheetGeometry,
     row: u32,
     cols: &std::ops::Range<u32>,
 ) -> [Option<(CellRef, &'w Cell)>; 2] {
     let full = |(_, c): &(&(u32, u32), &Cell)| !matches!(c.value, CellValue::Empty);
     let text = |(&(r, c), cell): (&(u32, u32), &'w Cell)| {
-        let text = matches!(cell.value, CellValue::Text(_) | CellValue::RichText(_));
+        let text = matches!(cell.value, CellValue::Text(_) | CellValue::RichText(_))
+            || styles
+                .xf(cell.style)
+                .and_then(|x| Across::of(x.alignment.as_ref()?.horizontal.as_deref()))
+                .is_some();
         (text && geom.col_width(c) > 0.0).then_some((CellRef::new(r, c), cell))
     };
     let left = ws.cells.range((row, 0)..(row, cols.start)).rev().find(full);
@@ -675,7 +682,7 @@ impl Renderer<'_> {
             if self.geom.row_height(row) <= 0.0 {
                 continue;
             }
-            for (at, cell) in texts_beside(self.ws, self.geom, row, &p.cols)
+            for (at, cell) in texts_beside(self.ws, &self.wb.styles, self.geom, row, &p.cols)
                 .into_iter()
                 .flatten()
                 .filter(|(at, _)| self.geom.merge_at(*at).is_none())
@@ -1439,6 +1446,16 @@ impl Renderer<'_> {
         }
     }
 
+    /// No lines between the cells of a block, wherever its text is (measured black-box).
+    fn open_block(&mut self, p: &PaneRegion, block: CellRange) {
+        let first = block.first.col.max(p.cols.start.saturating_sub(1));
+        let last = block.last.col.min(p.cols.end);
+        if first < last {
+            let all = (f64::NEG_INFINITY, f64::INFINITY);
+            self.open_between(p, block.first.row, first..last, all);
+        }
+    }
+
     /// Fills a cell; `false`: it has no fill.
     fn cell_fill(&mut self, cell: &Cell, rect: Rect) -> bool {
         let Some(xf) = self.xf(cell) else {
@@ -1968,9 +1985,26 @@ impl Renderer<'_> {
                 _ => HAlign::Left,
             },
         };
-        let rect = Self::screen_rect(p, self.geom.cell_rect(at.row, at.col));
+        let own = Self::screen_rect(p, self.geom.cell_rect(at.row, at.col));
+        // The cells it is centred over or repeated in (§18.18.40 centerContinuous, fill).
+        let across = Across::of(align.horizontal.as_deref());
+        let block = match across {
+            Some(_) => across::block(self.ws, &self.wb.styles, self.geom.merges(), at),
+            None => CellRange::single(at),
+        };
+        let rect = if block.last == at {
+            own
+        } else {
+            Self::screen_rect(p, self.geom.range_rect(block))
+        };
         let pad = 2.0 * PT_PER_PX;
-        let own_indent = f64::from(align.indent.unwrap_or(0)) * self.geom.metrics.indent_pt;
+        let mut own_indent = f64::from(align.indent.unwrap_or(0)) * self.geom.metrics.indent_pt;
+        // An indent moves a centred block half its width (measured black-box).
+        let shift = if across == Some(Across::Center) {
+            std::mem::take(&mut own_indent) / 2.0
+        } else {
+            0.0
+        };
         // Room for the + / − button of a pivot item, on the side its text starts from.
         let drill = self
             .drill
@@ -2009,7 +2043,8 @@ impl Renderer<'_> {
         };
         // §18.8.1 alignment/@shrinkToFit: scale the font down until the (unwrapped,
         // possibly rotated) text fits the cell width.
-        if align.shrink_to_fit && !align.wrap_text && rotation != Some(255) {
+        let shrinks = align.shrink_to_fit && across != Some(Across::Fill);
+        if shrinks && !align.wrap_text && rotation != Some(255) {
             let avail = (rect.w - 2.0 * pad - indent).max(0.0);
             let mut one = fmt.clone();
             one.text = one.text.replace('\n', " ");
@@ -2032,6 +2067,7 @@ impl Renderer<'_> {
         // §18.8.1 alignment/@textRotation: 1–90 counter-clockwise, 91–180 clockwise
         // by (value − 90) degrees, 255 = vertical (stacked) text.
         if let Some(rot) = rotation {
+            self.open_block(p, block);
             let v = align.vertical.as_deref();
             let text = fmt.text.replace('\n', " ");
             self.out.push(Command::PushClip {
@@ -2054,7 +2090,7 @@ impl Renderer<'_> {
                     let x = match halign {
                         HAlign::Left => rect.x + pad + indent,
                         HAlign::Right => rect.x + rect.w - pad - w,
-                        HAlign::Center => rect.x + (rect.w - w) / 2.0,
+                        HAlign::Center => rect.x + (rect.w - w) / 2.0 - shift,
                     };
                     self.emit_text(face, &s, size, x, top + line_h * i as f64 + ascent, color);
                 }
@@ -2096,7 +2132,14 @@ impl Renderer<'_> {
         }
 
         // Lines: wrapped text or a single line.
-        let avail = (rect.w - 2.0 * pad - indent).max(0.0);
+        // A repeated number has to fit its own cell, anything else its block.
+        let filled = across == Some(Across::Fill);
+        let room = (rect.w - 2.0 * pad - indent).max(0.0);
+        let avail = if filled && is_number {
+            (own.w - 2.0 * pad - indent).max(0.0)
+        } else {
+            room
+        };
         // A General number too wide for its column shows fewer decimals, then scientific
         // notation, before `#` (black-box behaviour of desktop spreadsheets for the General
         // format, ECMA-376 Part 1, §18.8.30 numFmtId 0).
@@ -2122,12 +2165,14 @@ impl Renderer<'_> {
         } else {
             fmt.text.clone()
         };
-        if align.wrap_text && !is_number {
+        // A repeated text is one line.
+        let wraps = align.wrap_text && !is_number && !filled;
+        if wraps {
             lines = wrap_lines(&text, avail, &mut |t| self.measure(face, t, size));
         } else {
             lines.push(single.text.clone());
         }
-        let mut use_single = !align.wrap_text || is_number;
+        let mut use_single = !wraps;
         // Numbers that do not fit show `#` across the cell. The reference application counts
         // whole pixels of digits, which on a screen are up to 3 % narrower than the font says:
         // a date in Calibri 11 (56.1 pt with its margins) still shows in a column of 55.8 pt.
@@ -2138,6 +2183,16 @@ impl Renderer<'_> {
             let n = ((avail / hw).floor() as usize).max(1);
             lines = vec!["#".repeat(n.min(255))];
             use_single = false;
+        } else {
+            self.open_block(p, block);
+            if filled && fmt.fill.is_none() {
+                let slack = (room * 0.03).clamp(0.5, pad);
+                let n = across::repeats(single.width, room, slack);
+                if n > 1 {
+                    one.text = one.text.repeat(n);
+                    single = layout_line(&one, room, &mut |t: &str| self.measure(face, t, size));
+                }
+            }
         }
         if use_single {
             // Draw the laid-out runs (gaps are not drawn).
@@ -2147,14 +2202,15 @@ impl Renderer<'_> {
         // Clip: the cell, or for unwrapped left/right text the run of empty cells it overflows into.
         let mut clip = rect;
         // The columns it covers.
-        let (mut low, mut high) = (at.col, at.col);
+        let (mut low, mut high) = (at.col, block.last.col);
         let width0 = if use_single {
             single.width
         } else {
             self.measure(face, &lines[0], size)
         };
-        if !align.wrap_text
+        if !wraps
             && !is_number
+            && !filled
             && width0 > avail
             && merges.iter().all(|m| !m.contains(at))
         {
@@ -2209,7 +2265,7 @@ impl Renderer<'_> {
                         before += self.geom.col_width(c);
                     }
                     low = c;
-                    let mut c = at.col + 1;
+                    let mut c = block.last.col + 1;
                     while c < p.cols.end && after < over && !row_cells(c) {
                         after += self.geom.col_width(c);
                         c += 1;
@@ -2225,11 +2281,11 @@ impl Renderer<'_> {
         if outside && (clip.x + clip.w <= p.screen.x || clip.x >= p.screen.x + p.screen.w) {
             return;
         }
-        if low < high {
+        if low < at.col || high > block.last.col {
             let x = match halign {
                 HAlign::Left => rect.x + pad + indent,
                 HAlign::Right => rect.x + rect.w - pad - width0 - indent,
-                HAlign::Center => rect.x + (rect.w - width0) / 2.0,
+                HAlign::Center => rect.x + (rect.w - width0) / 2.0 - shift,
             };
             self.open_between(p, at.row, low..high, (x, x + width0));
         }
@@ -2263,7 +2319,7 @@ impl Renderer<'_> {
             let x = match halign {
                 HAlign::Left => rect.x + pad + indent,
                 HAlign::Right => rect.x + rect.w - pad - w - indent,
-                HAlign::Center => rect.x + (rect.w - w) / 2.0,
+                HAlign::Center => rect.x + (rect.w - w) / 2.0 - shift,
             };
             let baseline = top + line_h * i as f64 + ascent;
             let width = if use_single {
@@ -3040,6 +3096,105 @@ mod tests {
         // Row 7 is blue across the visible columns; column F green on the other rows.
         assert!(fill(0, 0, 255) >= 5, "row style");
         assert!(fill(0, 255, 0) >= 5, "column style");
+    }
+
+    /// The texts of a row with the alignment `h` in B, C, … (`None`: empty): what is drawn, the
+    /// middle of it in columns from B on, and the columns with an open right edge.
+    fn across_row(h: &str, cells: &[Option<CellValue>], rtl: bool) -> (Vec<(String, f64)>, usize) {
+        let mut wb = workbook();
+        let xf = wb.styles.add_xf(CellXf {
+            alignment: Some(CellAlignment {
+                horizontal: Some(h.into()),
+                ..CellAlignment::default()
+            }),
+            ..CellXf::default()
+        });
+        let ws = &mut wb.sheets[0];
+        ws.cells.clear();
+        ws.views = vec![SheetView {
+            right_to_left: rtl,
+            ..SheetView::default()
+        }];
+        for (i, v) in cells.iter().enumerate() {
+            let v = v.clone().unwrap_or(CellValue::Empty);
+            ws.set_cell(2, 1 + i as u32, Cell::new(v).with_style(xf));
+        }
+        let geom = SheetGeometry::with_metrics(&wb.sheets[0], SheetMetrics::default());
+        let opts = RenderOptions {
+            headers: Some(false),
+            ..RenderOptions::default()
+        };
+        let vp = Viewport::new(480.0, 200.0);
+        let page = render_viewport(&wb, 0, &geom, &vp, &opts, &mut fonts());
+        let col = geom.col_width(1);
+        let mut texts = Vec::new();
+        for c in &page.commands {
+            if let Command::Glyphs {
+                x, text, glyphs, ..
+            } = c
+            {
+                let end = glyphs.last().map_or(0.0, |g| f64::from(g.1));
+                let mid = f64::from(*x) + end / 2.0;
+                let mid = if rtl { 480.0 - mid } else { mid };
+                texts.push((text.clone(), mid / col - 1.0));
+            }
+        }
+        let y = geom.row_y(2);
+        let open = page
+            .commands
+            .iter()
+            .filter(|c| {
+                matches!(c, Command::Line { x1, x2, y1, color, .. }
+                    if x1 == x2 && (f64::from(*y1) - y).abs() < 0.01 && *color == opts.background)
+            })
+            .count();
+        (texts, open)
+    }
+
+    /// Black-box: a content is centred over the empty cells after it with the same alignment,
+    /// and there are no lines between them.
+    #[test]
+    fn a_text_is_centred_across_the_selection() {
+        let text = |s: &str| Some(CellValue::Text(s.into()));
+        for rtl in [false, true] {
+            let (t, open) = across_row("centerContinuous", &[text("Title"), None, None, None], rtl);
+            assert_eq!(t.len(), 1);
+            assert!((t[0].1 - 2.0).abs() < 0.1, "{t:?}");
+            assert_eq!(open, 3);
+        }
+        let cells = [text("Title"), None, text("xx"), None];
+        let (t, open) = across_row("centerContinuous", &cells, false);
+        assert!(
+            (t[0].1 - 1.0).abs() < 0.1 && (t[1].1 - 3.0).abs() < 0.1,
+            "{t:?}"
+        );
+        assert_eq!(open, 2);
+        // Numbers too, with the room of all the cells.
+        let long = Some(CellValue::Number(123_456_789.0));
+        let (t, _) = across_row("centerContinuous", &[long, None], false);
+        assert_eq!(t[0].0, "123456789");
+        assert!((t[0].1 - 1.0).abs() < 0.1, "{t:?}");
+    }
+
+    /// Black-box: `fill` repeats a content over the same cells, whole ones only.
+    #[test]
+    fn fill_repeats_the_content() {
+        let text = |s: &str| Some(CellValue::Text(s.into()));
+        let (t, open) = across_row("fill", &[text("ab"), text("-+"), None, None], false);
+        assert_eq!(t[0].0, "abababab");
+        let n = t[1].0.len() / 2;
+        assert!((15..=16).contains(&n) && t[1].0 == "-+".repeat(n), "{t:?}");
+        assert_eq!(open, 2);
+        // A text too long for the cell ends with it, though the next cells are empty.
+        let long = "A long text that runs over more than the cell";
+        let (t, open) = across_row("fill", &[text(long)], false);
+        assert_eq!((t[0].0.as_str(), open), (long, 0));
+        // A number has to fit its own cell.
+        let (t, _) = across_row("fill", &[Some(CellValue::Number(12.0)), None], false);
+        assert!(
+            t[0].0.len() >= 14 && t[0].0.replace("12", "").is_empty(),
+            "{t:?}"
+        );
     }
 
     /// Bounding box of the only turned line of a sheet with `text` in C3, drawn at 0,0.

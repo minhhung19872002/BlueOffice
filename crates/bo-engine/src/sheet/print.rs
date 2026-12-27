@@ -594,7 +594,7 @@ impl SheetEngine {
         let own = if self.screen_ppp.is_some() && self.display_ppp.is_none() {
             None
         } else {
-            Some(self.geometry(sheet)?.clone())
+            Some(self.printing(|e| e.geometry(sheet).cloned())?)
         };
         let wb = self.wb.as_deref().ok_or(EngineError::NoDocument)?;
         let ws = wb
@@ -1310,6 +1310,11 @@ impl SheetEngine {
     /// drawn, in a program without one) are drawn again first.
     fn print_options(&mut self, st: &Settings) -> RenderOptions {
         self.refresh_drawings();
+        let drawings = if st.draft {
+            std::sync::Arc::default()
+        } else {
+            self.live_drawings()
+        };
         RenderOptions {
             locale: self.locale,
             now: self.live.now(),
@@ -1318,11 +1323,7 @@ impl SheetEngine {
             ignore_frozen: true,
             charts: !st.draft,
             frames: !st.draft,
-            drawings: if st.draft {
-                std::sync::Arc::default()
-            } else {
-                self.drawings.clone()
-            },
+            drawings,
             error_text: st.errors.clone(),
             images: self.web_images.states(),
             ..RenderOptions::default()

@@ -193,14 +193,6 @@ export const INK_COLOR_ICONS: Readonly<Record<string, IconSpec>> = {
       <path d="M3 21h8" stroke={ORANGE} strokeWidth={2} />
     </>,
   ),
-  'ink.ruler': own(
-    'Ruler',
-    <>
-      {closed('M2.5 15.5L15.5 2.5l6 6-13 13z', PAGE)}
-      <path d="M6 12l2 2M9 9l3 3M12 6l2 2" stroke={BLUE} />
-      {wave('M14 21c1.6-2.6 3-2.6 4-1.2s2 1 3.4-.6', ORANGE)}
-    </>,
-  ),
   'ink.hide': own(
     'Hide',
     <>

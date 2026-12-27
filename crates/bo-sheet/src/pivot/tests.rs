@@ -2263,6 +2263,215 @@ fn pivot_slicer_filters_a_field_outside_the_report() {
     );
 }
 
+/// Text, numbers, dates, booleans and blanks, as measured in the reference spreadsheet on
+/// 2026-12-28: the slicers of a pivot table and those of a table list the items the same way.
+#[test]
+fn slicers_list_by_value_and_those_without_data_last() {
+    let text_ = |s: &str| CellValue::Text(s.into());
+    let n = CellValue::Number;
+    let rows: [[CellValue; 5]; 8] = [
+        [
+            text_("b"),
+            n(10.0),
+            n(45292.0),
+            CellValue::Bool(true),
+            n(1.0),
+        ],
+        [
+            text_("A"),
+            n(9.0),
+            n(45300.0),
+            CellValue::Bool(false),
+            n(2.0),
+        ],
+        [
+            text_("c 10"),
+            n(100.0),
+            n(45293.0),
+            CellValue::Bool(true),
+            n(3.0),
+        ],
+        [
+            text_("c 9"),
+            n(-2.5),
+            n(45658.0),
+            CellValue::Bool(false),
+            n(4.0),
+        ],
+        [
+            text_("Zed"),
+            n(1000.0),
+            n(45292.0),
+            CellValue::Bool(true),
+            n(5.0),
+        ],
+        [
+            CellValue::Empty,
+            n(9.0),
+            n(45300.0),
+            CellValue::Empty,
+            n(6.0),
+        ],
+        [
+            text_("a2"),
+            n(1_234_567.891),
+            n(45301.5),
+            CellValue::Bool(true),
+            n(7.0),
+        ],
+        [
+            text_("12"),
+            CellValue::Empty,
+            CellValue::Empty,
+            CellValue::Bool(false),
+            n(8.0),
+        ],
+    ];
+    let mut wb = Workbook::new();
+    let mut format = |id: u32, code: &str| {
+        wb.styles.num_fmts.push(bo_model::sheet::NumFmt {
+            id,
+            code: code.into(),
+        });
+        wb.styles.add_xf(CellXf {
+            num_fmt_id: id,
+            xf_id: Some(0),
+            apply_number_format: Some(true),
+            ..CellXf::default()
+        })
+    };
+    let styles = [0, format(170, "0.0"), format(171, "yyyy\\-mm\\-dd"), 0, 0];
+    let names = ["Name", "Num", "Day", "Flag", "Val"];
+    let ws = &mut wb.sheets[0];
+    for (c, h) in names.iter().enumerate() {
+        ws.set_cell(0, c as u32, Cell::new(text_(h)));
+    }
+    for (r, row) in rows.into_iter().enumerate() {
+        for (c, v) in row.into_iter().enumerate() {
+            if v != CellValue::Empty {
+                let mut cell = Cell::new(v);
+                cell.style = styles[c];
+                ws.set_cell(r as u32 + 1, c as u32, cell);
+            }
+        }
+    }
+    let range = CellRange::parse("A1:E9").unwrap();
+    ws.tables.push(bo_model::sheet::Table {
+        id: 1,
+        name: "Tbl".into(),
+        display_name: "Tbl".into(),
+        range,
+        columns: (names.iter().zip(1..))
+            .map(|(name, id)| bo_model::sheet::TableColumn {
+                id,
+                name: (*name).into(),
+                ..bo_model::sheet::TableColumn::default()
+            })
+            .collect(),
+        ..bo_model::sheet::Table::default()
+    });
+    wb.sheets.push(Worksheet::new("Pivot"));
+    let labels = PivotLabels::default();
+    let locale = crate::numfmt::Locale::EN_US;
+    let spec = PivotSpec {
+        rows: vec![0],
+        values: vec![sum_of(4, PivotFunction::Sum)],
+        ..PivotSpec::default()
+    };
+    create_pivot(&mut wb, 0, range, 1, CellRef::new(0, 0), &spec, &labels).unwrap();
+    let at = CellRef::new(0, 4);
+    for f in 0..4 {
+        crate::slicer::insert_pivot_slicer(&mut wb, 1, 1, 0, f, at, &labels).unwrap();
+    }
+    for c in 1..=4 {
+        crate::slicer::insert_table_slicer(&mut wb, 1, 1, c, at).unwrap();
+    }
+    // The labels of slicer `i`, those without data in brackets.
+    let shown = |wb: &Workbook, i: usize| -> Vec<String> {
+        (crate::slicer::items(wb, 1, i, &locale).into_iter())
+            .map(|x| {
+                if x.no_data {
+                    format!("[{}]", x.label)
+                } else {
+                    x.label
+                }
+            })
+            .collect()
+    };
+    let all: [&[&str]; 4] = [
+        &["12", "A", "a2", "b", "c 10", "c 9", "Zed", ""],
+        &["-2.5", "9.0", "10.0", "100.0", "1000.0", "1234567.9", ""],
+        &[
+            "2024-01-01",
+            "2024-01-02",
+            "2024-01-09",
+            "2024-01-10",
+            "2025-01-01",
+            "",
+        ],
+        &["FALSE", "TRUE", ""],
+    ];
+    for (f, want) in all.iter().enumerate() {
+        assert_eq!(shown(&wb, f), *want, "pivot {f}");
+        assert_eq!(shown(&wb, f + 4), *want, "table {f}");
+    }
+    // Only the rows with TRUE are left: b, c 10, Zed and a2.
+    let left: [&[&str]; 4] = [
+        &["a2", "b", "c 10", "Zed", "[12]", "[A]", "[c 9]", "[]"],
+        &[
+            "10.0",
+            "100.0",
+            "1000.0",
+            "1234567.9",
+            "[-2.5]",
+            "[9.0]",
+            "[]",
+        ],
+        &[
+            "2024-01-01",
+            "2024-01-02",
+            "2024-01-10",
+            "[2024-01-09]",
+            "[2025-01-01]",
+            "[]",
+        ],
+        &["FALSE", "TRUE", ""],
+    ];
+    for i in [3, 7] {
+        crate::slicer::select(&mut wb, 1, i, &["TRUE".into()], &locale, &labels).unwrap();
+    }
+    for (f, want) in left.iter().enumerate() {
+        assert_eq!(shown(&wb, f), *want, "pivot {f}");
+        assert_eq!(shown(&wb, f + 4), *want, "table {f}");
+    }
+    let on = |wb: &Workbook, i: usize| -> Vec<bool> {
+        let items = crate::slicer::items(wb, 1, i, &locale);
+        items.iter().map(|x| x.selected).collect()
+    };
+    assert_eq!(
+        (on(&wb, 3), on(&wb, 7)),
+        (vec![false, true, false], vec![false, true, false])
+    );
+    assert!(on(&wb, 0).iter().all(|x| *x));
+    // A choice by the text shown; the blank item of a table is an attribute of its filter.
+    for i in [1, 5] {
+        let chosen = ["10.0".into(), String::new()];
+        crate::slicer::select(&mut wb, 1, i, &chosen, &locale, &labels).unwrap();
+        let want = [true, false, false, false, false, false, true];
+        assert_eq!(on(&wb, i), want, "slicer {i}");
+    }
+    let filter = wb.sheets[0].tables[0].auto_filter.clone().unwrap();
+    assert!(
+        filter.contains("<filters blank=\"1\"><filter val=\"10.0\"/></filters>"),
+        "{filter}"
+    );
+    // Without a filter all have data again.
+    for i in [1, 3] {
+        crate::slicer::select(&mut wb, 1, i, &[], &locale, &labels).unwrap();
+    }
+    assert_eq!(shown(&wb, 0), all[0]);
+}
+
 /// [`dated`] with the dates formatted as dates (§18.8.30 built-in format 14).
 fn dated_formatted() -> Workbook {
     let mut wb = dated();

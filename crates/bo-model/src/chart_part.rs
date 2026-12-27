@@ -123,6 +123,15 @@ pub fn workbook_of(chart: &str) -> String {
     format!("/word/embeddings/{stem}.xlsx")
 }
 
+/// The parts that workbook can be written as: one with macros or a binary one, kept in the media
+/// under the name of [`workbook_of`], gets the extension of its kind.
+#[must_use]
+pub fn workbook_parts(chart: &str) -> [String; 3] {
+    let name = workbook_of(chart);
+    let stem = name.strip_suffix("xlsx").unwrap_or(&name);
+    ["xlsx", "xlsm", "xlsb"].map(|ext| format!("{stem}{ext}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -139,6 +148,10 @@ mod tests {
         assert_eq!(
             workbook_of("/word/charts/chart3.xml"),
             "/word/embeddings/chart3.xlsx"
+        );
+        assert_eq!(
+            workbook_parts("/word/charts/chart3.xml")[2],
+            "/word/embeddings/chart3.xlsb"
         );
         assert!(is_chart_xml(b"<?xml version=\"1.0\"?><c:chartSpace/>"));
         assert!(!is_chart_xml(b"<dgm:dataModel/>"));

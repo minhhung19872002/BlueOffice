@@ -301,6 +301,8 @@ pub struct Workbook {
     /// Dirty set and evaluation order of the last recalculation, reused while the graph is
     /// unchanged and the same cells are edited again (typing new inputs into one cell).
     plan: Option<PlanCache>,
+    /// The order of the last [`Workbook::value_for`].
+    goal: Option<GoalPlan>,
 }
 
 impl Default for Workbook {
@@ -341,6 +343,7 @@ impl Workbook {
             web_cached: FxHashSet::default(),
             graph_version: 0,
             plan: None,
+            goal: None,
         }
     }
 
@@ -1797,6 +1800,49 @@ impl Workbook {
         self.spill_changed.clear();
     }
 
+    /// The value of a cell with the edits made since the last recalculation, calculating only
+    /// what the cell reads. Everything else keeps its old value, and all of it still waits for
+    /// [`Workbook::recalculate`]. Asking for the same cell after other values went into the
+    /// same cells is cheap (data tables, ECMA-376 Part 1, §18.3.1.40 `f` t="dataTable").
+    pub fn value_for(&mut self, sheet: usize, row: u32, col: u32) -> Value {
+        self.evaluations.store(0, Ordering::Relaxed);
+        let cell = CellId::new(sheet, row, col);
+        let goal = self.spill_owner.get(&cell).copied().unwrap_or(cell);
+        self.changed.sort_unstable();
+        self.changed.dedup();
+        let mut seeds = self.changed.clone();
+        seeds.extend(self.volatile.iter().copied());
+        let known = self.goal.take().filter(|g| {
+            g.goal == goal && g.made_for.graph == self.graph_version && g.made_for.seeds == seeds
+        });
+        let plan = known.unwrap_or_else(|| {
+            let dirty = self.propagate(seeds.clone());
+            let (needed, others) = dirty.leading_to(goal);
+            GoalPlan {
+                goal,
+                made_for: PlanCache {
+                    graph: self.graph_version,
+                    seeds,
+                    plan: Arc::new(Plan {
+                        steps: needed.steps(PAR_MIN_LEVEL),
+                        sorted: Vec::new(),
+                    }),
+                },
+                others,
+            }
+        });
+        // A reference made while calculating (INDIRECT) can ask for the others too: they are
+        // then calculated on the way.
+        self.set_pending(&plan.others, true);
+        self.calc_steps(&plan.made_for.plan.steps);
+        self.set_pending(&plan.others, false);
+        self.goal = Some(plan);
+        if !self.spill_changed.is_empty() {
+            self.recalculate();
+        }
+        self.read(cell)
+    }
+
     /// Recalculate only the dirty formula cells of `sheet` ("calculate sheet",
     /// Shift+F9 in manual mode): formulas there read the current — possibly out of
     /// date — values of the other sheets, which are not evaluated and stay dirty
@@ -2452,13 +2498,53 @@ struct PlanCache {
     plan: Arc<Plan>,
 }
 
+/// What [`Workbook::value_for`] calculates for a cell.
+struct GoalPlan {
+    goal: CellId,
+    made_for: PlanCache,
+    /// The other dirty cells.
+    others: Vec<CellId>,
+}
+
 impl DirtyGraph {
     /// The nodes of one sheet and the edges between them.
     fn restricted_to(self, sheet: usize) -> Self {
+        self.keep(|_, id| id.sheet == sheet)
+    }
+
+    /// `goal` with the nodes it depends on and the edges between them; the other nodes.
+    fn leading_to(self, goal: CellId) -> (Self, Vec<CellId>) {
+        let mut reads: Vec<Vec<u32>> = vec![Vec::new(); self.nodes.len()];
+        for (i, list) in self.succ.iter().enumerate() {
+            for &d in list {
+                reads[d as usize].push(i as u32);
+            }
+        }
+        let mut needed = vec![false; self.nodes.len()];
+        let mut stack: Vec<usize> = self
+            .nodes
+            .iter()
+            .position(|id| *id == goal)
+            .into_iter()
+            .collect();
+        while let Some(i) = stack.pop() {
+            if !std::mem::replace(&mut needed[i], true) {
+                stack.extend(reads[i].iter().map(|p| *p as usize));
+            }
+        }
+        let others = (self.nodes.iter().zip(&needed))
+            .filter(|(_, needed)| !**needed)
+            .map(|(id, _)| *id)
+            .collect();
+        (self.keep(|i, _| needed[i]), others)
+    }
+
+    /// The nodes `wanted` and the edges between them.
+    fn keep(self, wanted: impl Fn(usize, &CellId) -> bool) -> Self {
         let mut map = vec![u32::MAX; self.nodes.len()];
         let mut nodes = Vec::new();
         for (i, id) in self.nodes.iter().enumerate() {
-            if id.sheet == sheet {
+            if wanted(i, id) {
                 map[i] = nodes.len() as u32;
                 nodes.push(*id);
             }

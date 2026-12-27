@@ -173,3 +173,38 @@ fn repeated_criteria_on_one_range() {
     wb.recalculate();
     check(&wb, 1000.0);
 }
+
+/// One value with other inputs costs what that cell reads; the rest waits.
+#[test]
+fn value_for_one_cell() {
+    let mut wb = Workbook::with_sheets(&["S"]);
+    let f = |wb: &mut Workbook, a1: &str, input: &str| wb.set_a1(0, a1, input).expect("input");
+    f(&mut wb, "A1", "1");
+    f(&mut wb, "A2", "=A1*10");
+    f(&mut wb, "A3", "=A2+A1");
+    f(&mut wb, "A4", "=INDIRECT(\"A\"&3)");
+    f(&mut wb, "A5", "=SUM(SEQUENCE(A1))+SUM(D1#)");
+    f(&mut wb, "D1", "=SEQUENCE(A1)");
+    for r in 0..200 {
+        wb.set_formula(0, r, 1, "$A$1+ROW()").expect("formula");
+    }
+    wb.recalculate();
+    for n in [2.0, 3.0, 4.0] {
+        wb.set_value(0, 0, 0, n);
+        assert_eq!(wb.value_for(0, 2, 0), num(n * 11.0));
+        assert_eq!(wb.last_recalc_evaluations(), 2, "A2 and A3");
+        assert_eq!(wb.value(0, 0, 1), num(2.0), "not asked for");
+    }
+    // What INDIRECT asks for is calculated on the way; arrays that grow, too.
+    wb.set_value(0, 0, 0, 5.0);
+    assert_eq!(wb.value_for(0, 3, 0), num(55.0));
+    wb.set_value(0, 0, 0, 6.0);
+    assert_eq!(wb.value_for(0, 4, 0), num(42.0));
+    wb.set_value(0, 0, 0, 7.0);
+    assert_eq!(wb.value_for(0, 6, 5), Value::Empty, "an empty cell");
+    wb.recalculate();
+    assert_eq!(wb.value(0, 2, 0), num(77.0));
+    assert_eq!(wb.value(0, 3, 0), num(77.0));
+    assert_eq!(wb.value(0, 199, 1), num(207.0));
+    assert_eq!(wb.value(0, 6, 3), num(7.0));
+}

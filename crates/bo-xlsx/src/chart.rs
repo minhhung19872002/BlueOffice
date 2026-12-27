@@ -417,10 +417,12 @@ pub(crate) fn parse_chart_space(data: &[u8], part: &str) -> Option<Chart> {
                 }
             }
         }
+        let text_look = crate::chart_format::read_format(&dom, chart);
         // The text of an axis title (§21.1.2.3.9 rPr / §21.1.2.3.2 defRPr `sz`, `b`).
         let title_text = |ax: Option<&Node>, o: &mut bo_model::sheet::AxisOptions| {
             if let Some(t) = ax.and_then(|a| a.child("title")) {
                 (o.title_size, o.title_bold) = crate::chart_format::axis_title_text(t, &dom);
+                o.title_plain = crate::chart_format::plain_text(t, &text_look);
             }
         };
         let cat_title = cat.and_then(title_of);
@@ -502,6 +504,8 @@ pub(crate) fn parse_chart_space(data: &[u8], part: &str) -> Option<Chart> {
         });
     }
     out.format = crate::chart_format::read_format(&dom, chart);
+    let title = chart.child("title");
+    out.format.title_plain = title.and_then(|t| crate::chart_format::plain_text(t, &out.format));
     if chart.child("title").is_none() && out.auto_title {
         crate::chart_format::automatic_title(&mut out.format, &dom);
     }
@@ -512,6 +516,8 @@ pub(crate) fn parse_chart_space(data: &[u8], part: &str) -> Option<Chart> {
         );
         let mut ser = g.children.iter().filter(|c| c.name == "ser");
         match p.kind {
+            // The slice that stands for the second plot is one more.
+            ChartKind::OfPie => (p.series.iter()).any(|s| s.point_fills.len() < s.values.len() + 1),
             _ if pie => (p.series.iter()).any(|s| s.point_fills.len() < s.values.len()),
             ChartKind::Scatter => (p.series.iter()).any(|s| s.fill.is_none() && s.line.is_none()),
             _ => ser.any(|s| s.child("spPr").is_none()),
@@ -522,6 +528,11 @@ pub(crate) fn parse_chart_space(data: &[u8], part: &str) -> Option<Chart> {
     let groups = groups.filter(|c| c.name.ends_with("Chart"));
     out.format.auto_series = out.plots.iter().zip(groups).any(|(p, g)| plain(p, g));
     normalise(&mut out);
+    // No values beside a surface seen from above: as it is written.
+    let above = |p: &ChartPlot| crate::chart_write::seen_from_above(p);
+    if out.plots.first().is_some_and(above) && out.axes.val.label_pos.as_deref() == Some("none") {
+        out.axes.val.label_pos = None;
+    }
     // §21.2.2.93 legend
     if let Some(l) = chart.child("legend") {
         out.legend = Some(l.val_of("legendPos").unwrap_or_else(|| "r".into()));

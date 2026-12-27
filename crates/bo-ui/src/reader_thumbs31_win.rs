@@ -48,6 +48,28 @@ impl ReaderWindow {
         s.chosen.iter().copied().collect()
     }
 
+    /// Whether a page was chosen in the panel: its tools are grey before (round 36).
+    pub(crate) fn thumb_picked36(&self) -> bool {
+        let s = &self.thumbs31;
+        s.of.is_some() && s.of == self.pages_of31() && !s.chosen.is_empty()
+    }
+
+    /// Whether tool `id` of the panel can be used now.
+    pub(super) fn thumb_tool_on36(&self, id: &str) -> bool {
+        match id {
+            "org.rotateLeft" | "org.rotateRight" => !self.locked33(id) && self.thumb_picked36(),
+            "org.delete" => {
+                let (n, all) = (
+                    self.thumbs31.chosen.len(),
+                    self.view().map_or(0, super::ReaderView::page_count),
+                );
+                !self.locked33(id) && self.thumb_picked36() && n < all
+            }
+            "tool26.insert" => !self.locked33("org.insertBlank"),
+            _ => true,
+        }
+    }
+
     /// Choose `pages` in the Pages panel.
     pub(crate) fn choose_thumbs31(&mut self, pages: impl IntoIterator<Item = usize>) {
         self.thumbs31.of = self.pages_of31();

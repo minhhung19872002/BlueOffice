@@ -308,6 +308,13 @@
   opacity: 0.4;
   cursor: default;
 }
+/* Between the groups of a menu; the lines start after the icons, as in desktop menus. */
+.menuSeparator {
+  height: 1px;
+  margin: 3px 0 3px 8px;
+  background: var(--bo-border);
+}
+
 .menuHeading {
   padding: 4px 8px 2px;
   font-size: 11px;

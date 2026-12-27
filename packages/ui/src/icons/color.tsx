@@ -402,6 +402,21 @@ export const COLOR_ICONS: Record<string, IconSpec> = {
       'ColorTextEffects',
     ),
   ),
+  // Home › Styles when it is folded: a letter and the brush that gives it a style.
+  'styles.gallery': own(
+    frame(
+      <>
+        <path d="M2.5 18.5L8.6 4h1.8l3.4 8M5.2 13h6.6" stroke={BLUE} strokeWidth={2.2} />
+        <path d="M21.5 6.5l-6.6 8.2" strokeWidth={2.6} />
+        <path
+          d="M14.2 14.6c1.7.2 2.6 1.4 2.4 3-.3 2-2.700 3-5.600 2.700 1.500-.8 1.100-1.900 1.300-3.200.2-1.400.8-2.300 1.900-2.500z"
+          fill={ORANGE}
+          stroke={ORANGE}
+        />
+      </>,
+      'ColorStyles',
+    ),
+  ),
   'format.highlighter': own(
     frame(
       <>

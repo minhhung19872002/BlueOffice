@@ -67,6 +67,7 @@ mod legacy_ppt;
 mod legacy_slides;
 pub mod markup;
 pub mod math_edit;
+mod math_options;
 pub mod media;
 pub mod merge;
 mod merge16;
@@ -442,6 +443,8 @@ pub struct Engine {
     math: Option<math_edit::MathCaret>,
     /// Linear equations are LaTeX, not UnicodeMath.
     math_latex: bool,
+    /// Typed equations stay linear until they are converted (Equation Options).
+    math_by_hand: bool,
     /// An equation just refused for in-place editing and selected (start, document version):
     /// typing right after does not replace it (ADR-0015 addendum).
     math_refused: Option<(bo_edit::Pos, u64)>,
@@ -705,6 +708,7 @@ impl Engine {
         self.saving = None;
         let mut session = bo_edit::Session::new(doc);
         session.take_changes();
+        session.set_clip_key(&clip_key());
         if let Some(a) = &self.author {
             session.set_author(a);
         }
@@ -1572,6 +1576,18 @@ impl Engine {
             _ => Ok(bytes),
         }
     }
+}
+
+/// A random key for the copies made in a document that is opened (`Session::set_clip_key`).
+fn clip_key() -> String {
+    static OPENED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let mut b = [0u8; 16];
+    if bo_crypto::os_random(&mut b).is_err() {
+        // Different at least among the documents of this process.
+        let n = OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        return format!("n{n}");
+    }
+    format!("{:032x}", u128::from_be_bytes(b))
 }
 
 /// `name` with its extension replaced by `ext`.

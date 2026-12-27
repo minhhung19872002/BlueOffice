@@ -92,6 +92,7 @@ describe('ribbon tabs after Home', () => {
   it('come in the order of the desktop spreadsheet', () => {
     expect(tabs().map((x) => x.label)).toEqual([
       'Insert',
+      'Draw',
       'Page Layout',
       'Formulas',
       'Data',

@@ -309,6 +309,20 @@ pub enum Command {
         #[serde(default)]
         mode: Option<PasteMode>,
     },
+    /// Other forms of a copy, for the system clipboard (→ `clip`): of `internal` its Rich Text
+    /// Format; of `rtf` (base64) from another program the content in the internal form, or
+    /// `html` of the same copy with the pictures it only names. Nothing changes.
+    ClipForms {
+        /// BlueOffice internal clipboard payload.
+        #[serde(default)]
+        internal: Option<String>,
+        /// Rich Text Format, base64.
+        #[serde(default)]
+        rtf: Option<String>,
+        /// HTML clipboard content.
+        #[serde(default)]
+        html: Option<String>,
+    },
     /// Review state only (track changes, revisions, comments).
     Review,
     /// Convert text in legacy Vietnamese fonts (TCVN3 `.Vn*`, VNI-*) to Unicode
@@ -918,6 +932,14 @@ pub enum Command {
         /// `<gallery>/<section>/<index>`.
         id: String,
     },
+    /// A new equation at the caret, showing `prompt` until something is typed; selected text becomes
+    /// its content. In an equation: leave it.
+    MathNew {
+        /// The text of the empty equation.
+        prompt: String,
+    },
+    /// Select the whole equation the caret is in.
+    MathSelect,
     /// What is typed next in the equation: ordinary text (`on`) or math.
     MathText {
         /// Ordinary text.
@@ -928,6 +950,16 @@ pub enum Command {
     MathLatex {
         /// LaTeX.
         on: bool,
+    },
+    /// Report the equation settings of the document (`mathOptions` of the result).
+    MathOptions,
+    /// Change them (Equation Options); `autoBuild`: typed equations are built up at a space.
+    SetMathOptions {
+        /// The settings of the document.
+        settings: Box<bo_model::MathSettings>,
+        /// Kept by the program, not the document.
+        #[serde(rename = "autoBuild")]
+        auto_build: bool,
     },
     /// Report the selected equation (`equation` of the result; every result carries it).
     Equation,
@@ -1568,6 +1600,14 @@ pub struct ClipOut {
     /// pasting as a picture.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub png: Option<String>,
+    /// Rich Text Format (`clipForms`), base64.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rtf: Option<String>,
+}
+
+/// See [`EditResult::left_out`].
+pub(crate) fn left_out(s: &bo_edit::Session) -> Option<usize> {
+    Some(s.take_left_out()).filter(|n| *n > 0)
 }
 
 impl From<bo_edit::Clip> for ClipOut {
@@ -1577,6 +1617,7 @@ impl From<bo_edit::Clip> for ClipOut {
             html: c.html,
             internal: c.internal,
             png: None,
+            rtf: None,
         }
     }
 }
@@ -1617,6 +1658,12 @@ pub struct EditResult {
     /// Clipboard payload of `copy` / `cut`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub clip: Option<ClipOut>,
+    /// `paste` brought content copied in another document.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub pasted_other: bool,
+    /// Objects `paste` left out, because what they show did not come along.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub left_out: Option<usize>,
     /// Error message of a command that could not be applied (state is unchanged).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
@@ -1683,6 +1730,9 @@ pub struct EditResult {
     /// The gallery of `mathStructures`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub structures: Option<Vec<MathSection>>,
+    /// The equation settings of the document (`mathOptions`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub math_options: Option<crate::math_options::MathOptions>,
     /// Misspelt words (`spelling`, ignore / add-word commands).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spelling: Option<Vec<crate::spell::SpellMark>>,
@@ -2010,12 +2060,46 @@ impl crate::Engine {
         }
     }
 
+    /// See [`Command::ClipForms`].
+    fn clip_forms(
+        &self,
+        internal: Option<&str>,
+        rtf: Option<&str>,
+        html: Option<&str>,
+    ) -> crate::Result<EditResult> {
+        use base64::Engine as _;
+        let base64 = base64::engine::general_purpose::STANDARD;
+        let mut r = self.query_result()?;
+        let mut out = ClipOut::from(bo_edit::Clip::default());
+        out.rtf = internal
+            .and_then(bo_edit::rtf::from_clip)
+            .map(|b| base64.encode(b));
+        if let Some(rtf) = rtf.and_then(|t| base64.decode(t).ok()) {
+            if let Some(h) = html.filter(|h| !h.is_empty()) {
+                out.html = bo_edit::rtf::fill_pictures(h, &rtf).unwrap_or_default();
+            } else {
+                let clip = self.session.as_ref().and_then(|s| s.clip_of_rtf(&rtf));
+                out.internal = clip.unwrap_or_default();
+            }
+        }
+        r.clip = Some(out);
+        Ok(r)
+    }
+
     /// Run a command at host time `now` (Unix ms; the system clock when absent).
     pub(crate) fn command_at(
         &mut self,
         cmd: Command,
         now: Option<i64>,
     ) -> crate::Result<EditResult> {
+        if let Command::ClipForms {
+            internal,
+            rtf,
+            html,
+        } = &cmd
+        {
+            return self.clip_forms(internal.as_deref(), rtf.as_deref(), html.as_deref());
+        }
         let click = match &cmd {
             Command::Click { page, x, y, .. } => Some((*page, *x, *y)),
             _ => None,
@@ -2382,6 +2466,7 @@ impl crate::Engine {
                     | Command::MoveText { .. }
                     | Command::ExportFile { .. }
                     | Command::AutoCorrect { .. }
+                    | Command::ClipForms { .. }
                     | Command::Review
                     | Command::SetRevisionView { .. }
                     | Command::SetMarkup(_)
@@ -2408,8 +2493,12 @@ impl crate::Engine {
                     | Command::EquationTemplates
                     | Command::MathStructures { .. }
                     | Command::MathStructure { .. }
+                    | Command::MathNew { .. }
+                    | Command::MathSelect
                     | Command::MathText { .. }
                     | Command::MathLatex { .. }
+                    | Command::MathOptions
+                    | Command::SetMathOptions { .. }
                     // Outside an equation (handled by `math_command` inside one).
                     | Command::MathEnter { .. }
                     | Command::MathMove { .. }
@@ -3549,6 +3638,8 @@ impl crate::Engine {
             count: extra.1,
             highlights: None,
             clip: extra.2,
+            pasted_other: (self.session.as_ref()).is_some_and(bo_edit::Session::take_pasted_other),
+            left_out: self.session.as_ref().and_then(left_out),
             error,
             review: None,
             targets: None,
@@ -3561,11 +3652,14 @@ impl crate::Engine {
                 .selected_equation()
                 .and_then(|(_, xml)| crate::equation::info(&xml, self.math_latex)),
             structures: None,
+            math_options: None,
             ruby: s.selected_ruby().map(|(_, r)| r),
             enclosed: None,
             control: s
                 .control_at_caret()
                 .or_else(|| s.block_control_at_caret())
+                // An empty equation has its own frame.
+                .filter(|c| !(c.temporary && c.kind == bo_model::ControlKind::Other))
                 .map(|c| {
                     let mut i = ControlInfo::of(&c);
                     i.bound = s.control_binding_status();

@@ -1677,6 +1677,9 @@ pub struct Chart {
     /// The group it is in; it has no anchor of its own there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub in_group: Option<ChartInGroup>,
+    /// Alternative text of its frame (`xdr:cNvPr@descr`, §20.5.2.8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub descr: Option<String>,
     /// Title text (rich text runs concatenated, or the cached `strRef` value).
     pub title: Option<String>,
     /// An automatic title (§21.2.2.210 `c:title` without `c:tx`, §21.2.2.7 autoTitleDeleted

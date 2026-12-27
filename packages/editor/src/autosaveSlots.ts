@@ -4,6 +4,7 @@ import {
   newWindowId,
   withWindowLock,
   type OfflineCache,
+  type TakenCopy,
 } from '@blueoffice/platform';
 
 /** The copies of one app. */
@@ -11,7 +12,7 @@ export interface CopyKind {
   /** Start of the keys. */
   prefix: string;
   /** The type of the copies. */
-  ext: string;
+  ext: 'docx' | 'xlsx' | 'pptx';
   /** Copies of versions that kept one for all windows. */
   old?: readonly string[];
 }
@@ -88,11 +89,21 @@ export class AutosaveSlots {
     return this.id;
   }
 
-  /** Keep `bytes` as the copy of the open document. */
-  write(name: string, bytes: Uint8Array): Promise<void> {
+  /** The open document as it is now, for {@link write} or {@link forget}. */
+  take(bytes: () => Promise<Uint8Array>): Promise<Uint8Array | TakenCopy> {
+    return this.offline.take?.(this.kind.ext) ?? bytes();
+  }
+
+  /** What was taken is not wanted. */
+  async forget(taken: Uint8Array | TakenCopy): Promise<void> {
+    if (!(taken instanceof Uint8Array)) await taken.forget();
+  }
+
+  /** Keep `content` as the copy of the open document. */
+  write(name: string, content: Uint8Array | TakenCopy): Promise<void> {
     const { id } = this;
     this.written = true;
-    return this.run(() => this.put(id, name, bytes));
+    return this.run(() => this.put(id, name, content));
   }
 
   /** The copy of the open document, if one was made since it was last saved. */
@@ -158,10 +169,11 @@ export class AutosaveSlots {
     return out;
   }
 
-  private async put(id: string, name: string, bytes: Uint8Array): Promise<void> {
+  private async put(id: string, name: string, content: Uint8Array | TakenCopy): Promise<void> {
     await this.list((ids) => (ids.includes(id) ? ids : [...ids, id]));
     await this.offline.put(`${id}.name`, enc.encode(name));
-    await this.offline.put(this.file(id), bytes);
+    if (content instanceof Uint8Array) await this.offline.put(this.file(id), content);
+    else await content.store(this.file(id));
   }
 
   private async ids(): Promise<string[]> {

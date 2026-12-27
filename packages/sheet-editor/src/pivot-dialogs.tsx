@@ -78,7 +78,7 @@ export const SHOW_AS: PivotShowAs[] = [
 ];
 
 /** Calculations relative to a base field (and, for some, a base item). */
-const NEEDS_BASE_FIELD: PivotShowAs[] = [
+export const NEEDS_BASE_FIELD: PivotShowAs[] = [
   'percent',
   'percentOfParent',
   'difference',
@@ -639,13 +639,17 @@ export function PivotFieldDialog({ field, ...c }: Common & { field: number }) {
 
 // ----------------------------------------------------------------- value field
 
-export function PivotValueDialog({ idx, ...c }: Common & { idx: number }) {
+export function PivotValueDialog({
+  idx,
+  start,
+  ...c
+}: Common & { idx: number; start?: PivotShowAs | undefined }) {
   const { t } = useTranslation();
   const p = c.pivot;
   const v = p.values[idx];
   const [name, setName] = useState(v?.name ?? '');
   const [fn, setFn] = useState<PivotFunction>(v?.function ?? 'sum');
-  const [showAs, setShowAs] = useState<PivotShowAs>(v?.showAs ?? 'normal');
+  const [showAs, setShowAs] = useState<PivotShowAs>(start ?? v?.showAs ?? 'normal');
   const axisFields = [...p.rows, ...p.cols];
   const [baseField, setBaseField] = useState(
     v && axisFields.includes(v.baseField) ? v.baseField : (axisFields[0] ?? 0),
@@ -808,127 +812,6 @@ export function styleLabel(name: string, t: (k: string) => string): string {
   const m = /^PivotStyle(Light|Medium|Dark)(\d+)$/.exec(name);
   if (!m) return name;
   return `${t(`sheetEditor.pivot.styleFamily.${(m[1] ?? '').toLowerCase()}`)} ${m[2] ?? ''}`;
-}
-
-export function PivotOptionsDialog(c: Common) {
-  const { t } = useTranslation();
-  const p = c.pivot;
-  const [layout, setLayout] = useState<PivotLayout>(p.layout);
-  const [rowTotals, setRowTotals] = useState(p.rowGrandTotals);
-  const [colTotals, setColTotals] = useState(p.colGrandTotals);
-  const [style, setStyle] = useState(
-    p.style ?? {
-      name: '',
-      rowHeaders: true,
-      colHeaders: true,
-      rowStripes: false,
-      colStripes: false,
-      lastColumn: true,
-    },
-  );
-  const [names, setNames] = useState<string[]>([]);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    void c.host
-      .exec<{ pivotStyles: string[] }>({ cmd: 'presets' })
-      .then((r) => setNames(r?.pivotStyles ?? []))
-      .catch(c.fail);
-    // Loaded once per dialog.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const ok = async () => {
-    try {
-      await update(c, {
-        layout,
-        rowGrandTotals: rowTotals,
-        colGrandTotals: colTotals,
-        ...(style.name ? { style } : {}),
-      });
-      await c.onDone();
-      c.onClose();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
-  };
-  const all = names.includes(style.name) || !style.name ? names : [style.name, ...names];
-  return (
-    <Dialog
-      open
-      width={440}
-      onOpenChange={(o) => !o && c.onClose()}
-      title={t('sheetEditor.pivot.options')}
-      testId="pivot-options-dialog"
-      footer={<Footer onClose={c.onClose} onOk={() => void ok()} testId="pivot-options-ok" />}
-    >
-      <div className={styles.form}>
-        <Section title={t('sheetEditor.pivot.reportLayout')}>
-          {LAYOUTS.map((l) => (
-            <label key={l} className={styles.check}>
-              <input
-                type="radio"
-                name="pivot-layout"
-                data-testid={`pivot-layout-${l}`}
-                checked={layout === l}
-                onChange={() => setLayout(l)}
-              />
-              {t(`sheetEditor.pivot.layoutForm.${l}`)}
-            </label>
-          ))}
-        </Section>
-        <Section title={t('sheetEditor.pivot.grandTotals')}>
-          <label className={styles.check}>
-            <input
-              type="checkbox"
-              data-testid="pivot-row-grand-totals"
-              checked={rowTotals}
-              onChange={(e) => setRowTotals(e.target.checked)}
-            />
-            {t('sheetEditor.pivot.rowGrandTotals')}
-          </label>
-          <label className={styles.check}>
-            <input
-              type="checkbox"
-              data-testid="pivot-col-grand-totals"
-              checked={colTotals}
-              onChange={(e) => setColTotals(e.target.checked)}
-            />
-            {t('sheetEditor.pivot.colGrandTotals')}
-          </label>
-        </Section>
-        <Section title={t('sheetEditor.pivot.style')}>
-          <select
-            aria-label={t('sheetEditor.pivot.style')}
-            data-testid="pivot-style"
-            value={style.name}
-            onChange={(e) => setStyle({ ...style, name: e.target.value })}
-          >
-            {all.map((n) => (
-              <option key={n} value={n}>
-                {styleLabel(n, (k) => t(k))}
-              </option>
-            ))}
-          </select>
-          <div className={styles.row}>
-            {(['rowHeaders', 'colHeaders', 'rowStripes', 'colStripes', 'lastColumn'] as const).map(
-              (k) => (
-                <label key={k} className={styles.check}>
-                  <input
-                    type="checkbox"
-                    data-testid={`pivot-style-${k}`}
-                    checked={style[k]}
-                    onChange={(e) => setStyle({ ...style, [k]: e.target.checked })}
-                  />
-                  {t(`sheetEditor.pivot.styleOpts.${k}`)}
-                </label>
-              ),
-            )}
-          </div>
-        </Section>
-        {error && <p className={styles.error}>{error}</p>}
-      </div>
-    </Dialog>
-  );
 }
 
 // ----------------------------------------------------------------- calculated field

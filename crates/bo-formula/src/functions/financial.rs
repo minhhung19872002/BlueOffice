@@ -2,7 +2,7 @@
 //! functions solve `pv·(1+r)^n + pmt·(1+r·type)·((1+r)^n − 1)/r + fv = 0`
 //! (or `pv + pmt·n + fv = 0` when `r = 0`), as in the PV definition.
 
-use super::{f, flatten, num, opt_num, s, FnSpec, VAR};
+use super::{f, flatten, m, num, opt_num, s, FnSpec, VAR};
 use crate::eval::{Ctx, R};
 use crate::value::{ErrorKind, Value};
 
@@ -12,9 +12,9 @@ pub(super) const FUNCTIONS: &[FnSpec] = &[
     s("PPMT", 4, 6, ppmt),
     s("PV", 3, 5, pv),
     s("FV", 3, 5, fv),
-    f("NPV", 2, VAR, npv),
+    m("NPV", 2, VAR, 1, npv),
     f("XNPV", 3, 3, xnpv),
-    f("IRR", 1, 2, irr),
+    m("IRR", 1, 2, 0b10, irr),
     f("XIRR", 2, 3, xirr),
     s("RATE", 3, 6, rate),
     s("NPER", 3, 5, nper),

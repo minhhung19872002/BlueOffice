@@ -574,7 +574,12 @@ fn future_functions_get_storage_prefixes() {
     );
     let out = write_xlsx(&wb).unwrap();
     let xml = String::from_utf8(part(&out, "/xl/worksheets/sheet1.xml").unwrap()).unwrap();
-    assert!(xml.contains("<f>_xlfn.XLOOKUP(1,A2:A5,B2:B5)+_xlfn.LET(_xlpm.x,2,_xlpm.x*3)</f>"));
+    // A function that gives a range in a sum: only as an array formula is it not intersected.
+    let text = "_xlfn.XLOOKUP(1,A2:A5,B2:B5)+_xlfn.LET(_xlpm.x,2,_xlpm.x*3)</f>";
+    assert!(
+        xml.contains(&format!("<f t=\"array\" ref=\"A10\">{text}")),
+        "{xml}"
+    );
     assert!(xml.contains("<f>SUM(_xlfn._xlws.FILTER(A2:A5,A2:A5&gt;0))</f>"));
     // Unchanged formulas keep their text; reading removes the prefixes again.
     assert!(xml.contains("<f ca=\"1\">RAND()</f>"));
@@ -698,4 +703,31 @@ fn tables_have_a_column_for_each_column_of_their_range() {
         let got = t.map(|t| (t.range.to_string(), t.columns.len()));
         assert_eq!(got.unwrap_or_default(), (want.to_owned(), count));
     }
+}
+
+// source: ECMA-376 Part 1, §18.2.5 definedName (_xlnm._FilterDatabase), §18.3.1.2 autoFilter
+#[test]
+fn a_filter_is_written_with_its_hidden_name() {
+    let mut wb = bo_model::sheet::Workbook::new();
+    wb.sheets[0].name = "It's".into();
+    wb.sheets[0].auto_filter = Some(bo_model::sheet::AutoFilter {
+        range: bo_model::sheet::CellRange::parse("B2:D9").unwrap(),
+        ..Default::default()
+    });
+    let bytes = bo_xlsx::write_xlsx(&wb).unwrap();
+    let text = |b: &[u8]| String::from_utf8(part(b, "/xl/workbook.xml").unwrap()).unwrap();
+    let name = "<definedName name=\"_xlnm._FilterDatabase\" localSheetId=\"0\" hidden=\"1\">";
+    let xml = text(&bytes).replace("&apos;", "'");
+    assert!(
+        xml.contains(&format!("{name}'It''s'!$B$2:$D$9</definedName>")),
+        "{xml}"
+    );
+
+    // It follows the filter: a moved filter does not leave the old range behind.
+    let mut back = bo_xlsx::read_xlsx(&bytes).unwrap();
+    assert_eq!(back.defined_names, []);
+    back.sheets[0].auto_filter.as_mut().unwrap().range.last.row = 19;
+    let xml = text(&bo_xlsx::write_xlsx(&back).unwrap());
+    assert_eq!(xml.matches("_FilterDatabase").count(), 1);
+    assert!(xml.contains("$B$2:$D$20"), "{xml}");
 }

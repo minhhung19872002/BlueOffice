@@ -22,6 +22,7 @@
 mod bidi;
 mod blocks;
 mod breaks;
+mod cellwrap;
 mod charfx;
 mod drawing;
 mod enclose;

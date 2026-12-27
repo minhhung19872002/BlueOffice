@@ -15,6 +15,7 @@ pub mod drill;
 pub(crate) mod formula_info;
 pub use formula_info::{active_field, ActiveField};
 mod group;
+pub mod pages;
 pub mod style;
 mod style_table;
 

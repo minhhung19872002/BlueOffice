@@ -24,7 +24,16 @@ export type DocMenuContext =
   | 'comment'
   | 'spelling';
 export type SheetMenuContext =
-  'cell' | 'rowHeader' | 'columnHeader' | 'sheetTab' | 'chart' | 'picture' | 'shape';
+  | 'cell'
+  | 'table'
+  | 'pivot'
+  | 'rowHeader'
+  | 'columnHeader'
+  | 'sheetTab'
+  | 'formulaBar'
+  | 'chart'
+  | 'picture'
+  | 'shape';
 export type SlideMenuContext =
   'shape' | 'text' | 'picture' | 'table' | 'chart' | 'thumbnail' | 'canvas';
 
@@ -246,10 +255,19 @@ export const DOC_MENUS: Record<DocMenuContext, MenuSpec> = {
   ],
 };
 
+/** Links of a cell: open and remove are left out where there is no link. */
+const CELL_LINKS = ['insert.link', 'link.open', 'link.remove'] as const;
+const CELL_NOTES = [
+  'review.newComment',
+  'review.newNote',
+  'review.deleteNote',
+  'review.showNote',
+] as const;
+
+/** `menu.*` are side menus, filled by the editor (`sheetMenus.ts`). */
 export const SHEET_MENUS: Record<SheetMenuContext, MenuSpec> = {
   cell: [
     ...CLIPBOARD,
-    // Side menus, filled by the editor: the kinds of paste, the filters, the sort orders.
     'menu.paste',
     'edit.pasteSpecial',
     '-',
@@ -259,20 +277,72 @@ export const SHEET_MENUS: Record<SheetMenuContext, MenuSpec> = {
     'edit.clear',
     '-',
     'format.quickAnalysis',
+    'menu.sparklines',
     'menu.filter',
     'menu.sort',
     '-',
     'data.fromTable',
     '-',
-    'review.newComment',
-    'review.newNote',
-    'review.deleteNote',
-    'review.showNote',
+    ...CELL_NOTES,
     '-',
     'format.cells',
     'edit.pickFromList',
     'formulas.defineName',
-    'insert.link',
+    '-',
+    ...CELL_LINKS,
+  ],
+  // A cell of a table: its rows and columns instead of those of the sheet.
+  table: [
+    ...CLIPBOARD,
+    'menu.paste',
+    'edit.pasteSpecial',
+    '-',
+    'data.refresh',
+    'menu.tableInsert',
+    'menu.tableDelete',
+    'menu.tableSelect',
+    'edit.clear',
+    '-',
+    'format.quickAnalysis',
+    'menu.sparklines',
+    'menu.sort',
+    'menu.filter',
+    'menu.table',
+    '-',
+    'data.fromTable',
+    '-',
+    ...CELL_NOTES,
+    '-',
+    'format.cells',
+    'edit.pickFromList',
+    '-',
+    ...CELL_LINKS,
+  ],
+  pivot: [
+    'edit.copy',
+    'format.cells',
+    'pivot.valueFormat',
+    '-',
+    'pivot.refresh',
+    '-',
+    'menu.pivotSort',
+    'menu.pivotFilter',
+    'pivot.subtotalField',
+    'menu.pivotExpand',
+    '-',
+    'pivot.groupSelection',
+    'pivot.ungroupSelection',
+    'menu.pivotMove',
+    '-',
+    'pivot.removeField',
+    'menu.pivotSummarize',
+    'menu.pivotShowAs',
+    'pivot.showDetails',
+    '-',
+    'pivot.fieldSettings',
+    'pivot.options',
+    'pivot.delete',
+    'pivot.fieldList',
   ],
   rowHeader: [
     ...CLIPBOARD,
@@ -318,11 +388,19 @@ export const SHEET_MENUS: Record<SheetMenuContext, MenuSpec> = {
     'sheet.selectAll',
     'sheet.ungroup',
   ],
+  formulaBar: [...CLIPBOARD, '-', 'format.cells', 'edit.pickFromList', '-', 'view.formulaBar'],
   chart: [
+    ...CLIPBOARD,
+    '-',
     'chart.edit',
     'chart.saveTemplate',
     'chart.selectData',
     'chart.move',
+    '-',
+    'menu.order',
+    '-',
+    'chart.altText',
+    'chart.format',
     '-',
     'chart.delete',
   ],
@@ -333,15 +411,13 @@ export const SHEET_MENUS: Record<SheetMenuContext, MenuSpec> = {
     'shape.editText',
     'equation.edit',
     '-',
-    'arrange.group',
-    'arrange.ungroup',
-    '-',
-    'arrange.front',
-    'arrange.forward',
-    'arrange.back',
-    'arrange.backward',
+    'menu.group',
+    'menu.order',
     '-',
     'edit.clear',
+    '-',
+    'shape.altText',
+    'shape.formatPane',
   ],
   picture: [...CLIPBOARD, '-', 'cell.pictureAltText', 'edit.clear', '-', 'format.cells'],
 };

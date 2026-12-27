@@ -117,6 +117,7 @@ import {
   type RibbonTab,
   type ThemeSetting,
   DOC_MENUS,
+  DOC_SUBMENUS,
   MiniToolbar,
   Popover,
   Icon,
@@ -616,14 +617,26 @@ interface DocContextEvent {
 }
 
 /** What the selection is in, for its context menu. */
+/** Menus with the synonyms of the word at the caret. */
+const TEXT_MENUS = new Set<DocMenuContext>(['text', 'list', 'field', 'note', 'table']);
+
 function docMenuContext(s: EditorState): DocMenuContext {
   const f = s.edit?.format;
-  if (f?.pictureTools || f?.picture) return 'picture';
-  if (f?.smartArt) return 'shape';
-  if (f?.table) return 'table';
   const story = s.edit?.story?.kind;
+  if (s.edit?.math || s.edit?.equation) return 'equation';
+  if (f?.pictureTools || f?.picture) return 'picture';
+  if (
+    f?.smartArt ||
+    f?.chart ||
+    f?.ole ||
+    ((f?.shapeTools || f?.groupTools) && story !== 'textBox')
+  )
+    return 'shape';
+  if (f?.table) return f.table.multiCell ? 'cells' : 'table';
   if (story === 'header' || story === 'footer') return 'header';
-  return 'text';
+  if (story === 'footnote' || story === 'endnote') return 'note';
+  if (f?.reference) return 'field';
+  return f?.numbering ? 'list' : 'text';
 }
 
 let painterClickAt = 0;
@@ -7182,29 +7195,46 @@ function EditorInner({
     }
     // Open / remove a link only on a link; on one, "Link" edits it.
     const onLink = !!store.getState().edit?.format.link;
+    /** A command under its name in a menu, where that says more than the one on the ribbon. */
+    const named = (id: string) => {
+      const e = menuLookup(id);
+      const key = `contextMenu.${id === 'insert.link' && onLink ? 'editLink' : id.replace(/\./g, '_')}`;
+      return e && i18nInstance.exists(key) ? { ...e, label: t(key) } : e;
+    };
     const resolved = resolveMenu(
       DOC_MENUS[m.context].filter(
         (id) => onLink || (id !== 'insert.openLink' && id !== 'insert.removeLink'),
       ),
       (id) => {
-        const e = menuLookup(id);
-        return e && id === 'insert.link' && onLink ? { ...e, label: t('docLink.edit') } : e;
+        const sub = DOC_SUBMENUS[id];
+        if (sub) {
+          const submenu = resolveMenu(sub, named);
+          // Nothing of it can be used here (order of an object in line with the text).
+          const enabled = submenu.some((l) => 'id' in l && l.enabled !== false);
+          return {
+            id,
+            label: t(`contextMenu.${id.replace('.', '_')}`),
+            enabled,
+            submenu,
+            onSelect: () => undefined,
+          };
+        }
+        return named(id);
       },
     );
     // Synonyms of the word at the caret (CORE-THES-001), for text and table text.
-    const synonyms =
-      m.context === 'text' || m.context === 'table'
-        ? thesaurusMenuEntry(
-            thesMenu.state,
-            (key, o) => t(key, o ?? {}),
-            (text, word) => {
-              const c = controller.current;
-              if (!c) return;
-              void docReplaceWord((x) => c.run(x), word, text).then(() => view.current?.focus());
-            },
-            () => void registry.execute('review.thesaurus', store.getState()),
-          )
-        : null;
+    const synonyms = TEXT_MENUS.has(m.context)
+      ? thesaurusMenuEntry(
+          thesMenu.state,
+          (key, o) => t(key, o ?? {}),
+          (text, word) => {
+            const c = controller.current;
+            if (!c) return;
+            void docReplaceWord((x) => c.run(x), word, text).then(() => view.current?.focus());
+          },
+          () => void registry.execute('review.thesaurus', store.getState()),
+        )
+      : null;
     if (!synonyms) return [...lines, ...resolved];
     // Synonyms come before translate / the link commands, as in word processors.
     const at = resolved.findIndex(

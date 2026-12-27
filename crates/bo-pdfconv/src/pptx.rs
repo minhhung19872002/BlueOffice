@@ -152,12 +152,23 @@ fn table(t: &Table, n: usize, shapes: &mut Vec<ShapeSpec>) {
         for r in c.at.1..(c.at.1 + c.span.1).min(rows.len()) {
             for x in c.at.0..(c.at.0 + c.span.0).min(cols) {
                 let first = (x, r) == c.at;
+                // The distance of its text from the left edge.
+                let inset = c.blocks.iter().filter_map(|b| match b {
+                    Block::Para(p) if matches!(p.align, Align::Left | Align::Justify) => {
+                        Some(p.indent.0 + p.first.min(0.0))
+                    }
+                    _ => None,
+                });
+                let inset = inset.reduce(f32::min).unwrap_or(3.0).clamp(1.0, 30.0);
                 let mut s = CellSpec {
                     h_merge: x > c.at.0,
                     v_merge: r > c.at.1,
                     fill: c.fill.map(hex),
-                    borders: c.borders.map(line),
-                    margins: [emu(3.0), emu(1.0), emu(3.0), emu(1.0)],
+                    borders: {
+                        let [l, t, r, b] = c.borders.map(line);
+                        [l, r, t, b]
+                    },
+                    margins: [emu(inset), emu(3.0), emu(1.0), emu(1.0)],
                     anchor: match c.anchor {
                         Anchor::Top => None,
                         Anchor::Middle => Some("ctr".into()),

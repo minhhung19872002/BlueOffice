@@ -145,9 +145,7 @@ fn part_font(s: &Style) -> String {
     }
     let f = font(s);
     // The order of a run is that of a font but for its name.
-    f.replace("<name ", "<rFont ")
-        .replace("<family val=\"2\"/>", r#"<family val="2"/>"#)
-        + &o
+    f.replace("<name ", "<rFont ") + &o
 }
 
 /// Paragraphs and pictures of blocks, tables in them as lines.
@@ -232,7 +230,8 @@ impl Writer<'_> {
                         t(&r.text)
                     )
                 })
-                .collect()
+                .collect::<Vec<_>>()
+                .concat()
         };
         self.strings.id(xml)
     }
@@ -311,15 +310,14 @@ impl Writer<'_> {
         } else {
             None
         };
-        let st = runs
-            .first()
-            .and_then(|r| r.first())
-            .map(|r| r.style.clone())
-            .unwrap_or_else(|| Style {
+        let st = runs.first().and_then(|r| r.first()).map_or_else(
+            || Style {
                 family: self.doc.body.0.clone(),
                 size: self.doc.body.1,
                 ..Style::default()
-            });
+            },
+            |r| r.style.clone(),
+        );
         let first = l.first();
         let h = match first.map(|p| p.align) {
             Some(Align::Center) => "center",
@@ -332,8 +330,14 @@ impl Writer<'_> {
             Anchor::Middle => "center",
             Anchor::Bottom => "bottom",
         };
-        let mut align = format!(r#"horizontal="{h}" vertical="{v}""#);
         let inset = first.map_or(0.0, |p| p.indent.0);
+        // Only text at the left (or right) can stand further in (§18.8.1 `indent`).
+        let h = if h == "justify" && inset > 12.0 {
+            "left"
+        } else {
+            h
+        };
+        let mut align = format!(r#"horizontal="{h}" vertical="{v}""#);
         if h == "left" && inset > 12.0 {
             let _ = write!(align, r#" indent="{}""#, ((inset / 8.0) as i32).min(15));
         }
@@ -629,7 +633,8 @@ pub fn to_xlsx(doc: &Document) -> Result<Vec<u8>, String> {
             .merges
             .iter()
             .map(|m| format!(r#"<mergeCell ref="{m}"/>"#))
-            .collect();
+            .collect::<Vec<_>>()
+            .concat();
         format!(r#"<mergeCells count="{}">{l}</mergeCells>"#, w.merges.len())
     };
     let size = doc.pages.first().map_or((595.0, 842.0), |p| p.size);
@@ -677,7 +682,11 @@ pub fn to_xlsx(doc: &Document) -> Result<Vec<u8>, String> {
         drawings(&mut b, &w.pics);
     }
     let list = |tag: &str, item: &str, l: &[String]| {
-        let l2: String = l.iter().map(|x| format!("<{item}>{x}</{item}>")).collect();
+        let l2: String = l
+            .iter()
+            .map(|x| format!("<{item}>{x}</{item}>"))
+            .collect::<Vec<_>>()
+            .concat();
         format!(r#"<{tag} count="{}">{l2}</{tag}>"#, l.len())
     };
     let formats = if w.formats.0.is_empty() {
@@ -695,7 +704,8 @@ pub fn to_xlsx(doc: &Document) -> Result<Vec<u8>, String> {
                     text(f)
                 )
             })
-            .collect();
+            .collect::<Vec<_>>()
+            .concat();
         format!(r#"<numFmts count="{}">{l}</numFmts>"#, w.formats.0.len())
     };
     let styles = format!(
@@ -712,7 +722,8 @@ pub fn to_xlsx(doc: &Document) -> Result<Vec<u8>, String> {
         .0
         .iter()
         .map(|s| format!("<si>{s}</si>"))
-        .collect();
+        .collect::<Vec<_>>()
+        .concat();
     b.part(
         "/xl/sharedStrings.xml",
         &format!("{KIND}.sharedStrings+xml"),

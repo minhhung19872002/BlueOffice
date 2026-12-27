@@ -60,7 +60,7 @@ impl Seg {
             .chars
             .last()
             .is_some_and(|c| c.text.ends_with([' ', '\t']));
-        if !gap.is_empty() && !(gap == " " && ends) {
+        if !gap.is_empty() && (gap != " " || !ends) {
             if gap == "\t" {
                 while self.chars.last().is_some_and(|c| c.text == " ") {
                     self.chars.pop();
@@ -243,6 +243,18 @@ fn pieces(chars: &[TextChar], links: &[(Rect, String)], v: &[Ruling]) -> Vec<Seg
     });
     let mut out: Vec<Seg> = Vec::new();
     for mut s in spans {
+        // An index in the middle of a line stands where it belongs.
+        if let Some(o) = out.iter_mut().find(|o| {
+            s.size < 0.85 * o.size
+                && s.base > o.base - 0.75 * o.size
+                && s.base < o.base + 0.35 * o.size
+                && s.rect[0] > o.rect[0]
+                && s.rect[2] < o.rect[2]
+        }) {
+            if put_in(o, &mut s) {
+                continue;
+            }
+        }
         let at = out.iter().position(|o| {
             let gap = (s.rect[0] - o.rect[2]).max(o.rect[0] - s.rect[2]);
             let level = (o.base - s.base).abs() < 0.12 * o.size;
@@ -263,16 +275,7 @@ fn pieces(chars: &[TextChar], links: &[(Rect, String)], v: &[Ruling]) -> Vec<Seg
             out.push(s);
             continue;
         };
-        let o = &out[k];
-        if s.size < 0.85 * o.size && (o.base - s.base).abs() > 0.1 * o.size {
-            let up = if s.base < o.base { 1 } else { -1 };
-            let size = (o.size * 2.0).round() / 2.0;
-            for c in &mut s.chars {
-                let st = Arc::make_mut(&mut c.style);
-                st.script = up;
-                st.size = size;
-            }
-        }
+        raise(&mut s, &out[k]);
         glue(&mut out, k, s);
     }
     // A piece between two others joined them only on one side.
@@ -303,6 +306,50 @@ fn pieces(chars: &[TextChar], links: &[(Rect, String)], v: &[Ruling]) -> Vec<Seg
             .then(a.rect[0].total_cmp(&b.rect[0]))
     });
     out
+}
+
+/// Characters that stand higher or lower than line `o` are an index of it.
+fn raise(s: &mut Seg, o: &Seg) {
+    if s.size < 0.85 * o.size && (o.base - s.base).abs() > 0.1 * o.size {
+        let up = if s.base < o.base { 1 } else { -1 };
+        let size = (o.size * 2.0).round() / 2.0;
+        for c in &mut s.chars {
+            let st = Arc::make_mut(&mut c.style);
+            st.script = up;
+            st.size = size;
+        }
+    }
+}
+
+/// Put `s` between two characters of `o` where there is room for it; false when there is none.
+fn put_in(o: &mut Seg, s: &mut Seg) -> bool {
+    let tol = 0.12 * o.size;
+    let shown = |c: &Ch| !c.text.trim().is_empty();
+    let middle = f32::midpoint(s.rect[0], s.rect[2]);
+    let Some(b) = o.chars.iter().position(|c| shown(c) && c.rect[0] > middle) else {
+        return false;
+    };
+    let Some(a) = o.chars[..b].iter().rposition(shown) else {
+        return false;
+    };
+    let (left, right) = (o.chars[a].rect[2], o.chars[b].rect[0]);
+    if left > s.rect[0] + tol || right < s.rect[2] - tol {
+        return false;
+    }
+    raise(s, o);
+    let space = |from: f32, to: f32| {
+        (to - from > 0.18 * o.size).then(|| Ch {
+            text: " ".into(),
+            rect: [from, o.chars[a].rect[1], to, o.chars[a].rect[3]],
+            style: o.chars[a].style.clone(),
+        })
+    };
+    let mut new: Vec<Ch> = space(left, s.rect[0]).into_iter().collect();
+    let after = space(s.rect[2], right);
+    new.append(&mut s.chars);
+    new.extend(after);
+    o.chars.splice(a + 1..b, new);
+    true
 }
 
 /// Put `s` before or after piece `k` with a space where there is a gap.
@@ -441,7 +488,7 @@ impl Walk<'_> {
         let over =
             |v: u8| (f32::from(v) * f32::from(c.3) / 255.0 + 255.0 - f32::from(c.3)).round() as u8;
         let color = [over(c.0), over(c.1), over(c.2)];
-        if h <= THIN && w > 2.0 * h.max(1.0) {
+        if h <= THIN && w > 2.0 * h.max(1.0) || h < 6.5 && w > 20.0 * h {
             self.raw.h.push(Ruling {
                 at: f32::midpoint(r[1], r[3]),
                 from: r[0],

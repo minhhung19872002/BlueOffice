@@ -1324,6 +1324,21 @@ impl EditorWindow {
 
     /// Undo (`back`) or redo the last edit of the active document.
     pub fn undo(&mut self, back: bool) {
+        // The buttons too take the typing back letter by letter while a paragraph is open.
+        if self.edit.typing_steps(back) {
+            let mods = crate::Mods {
+                ctrl: true,
+                ..crate::Mods::default()
+            };
+            let key = Key::Letter(if back { 'z' } else { 'y' });
+            if self
+                .r
+                .view_mut()
+                .is_some_and(|v| self.edit.key(v, key, mods))
+            {
+                return;
+            }
+        }
         self.edit.reset(self.r.view_mut());
         let Some(v) = self.r.view_mut() else { return };
         let done = if back {
@@ -2139,8 +2154,14 @@ impl EditorWindow {
             .view()
             .map_or((false, false), |v| (v.doc().can_undo(), v.doc().can_redo()));
         let doc = self.r.showing_doc();
-        self.r.enabled_override.insert("edit.undo", doc && can_undo);
-        self.r.enabled_override.insert("edit.redo", doc && can_redo);
+        self.r.enabled_override.insert(
+            "edit.undo",
+            doc && (can_undo || self.edit.typing_steps(true)),
+        );
+        self.r.enabled_override.insert(
+            "edit.redo",
+            doc && (can_redo || self.edit.typing_steps(false)),
+        );
         self.r.on.clear();
         if let Some(t) = self.tool {
             self.r.on.insert(match t {

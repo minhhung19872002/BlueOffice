@@ -88,7 +88,6 @@ pub(crate) fn take(pages: &mut [(f32, Vec<Item>)]) -> (Vec<Marks>, i32) {
         }
     }
     let least = if n < 4 { 2 } else { (n / 4).max(2) };
-    let mut first: Option<i64> = None;
     for p in 0..n {
         let (h, items) = &pages[p];
         let repeated = |i: &Item| {
@@ -130,6 +129,23 @@ pub(crate) fn take(pages: &mut [(f32, Vec<Item>)]) -> (Vec<Marks>, i32) {
         }
     }
     let mut kinds: HashMap<String, Vec<u8>> = HashMap::new();
+    // The number of the first page: the one most pages agree on.
+    let mut votes: HashMap<i64, usize> = HashMap::new();
+    for l in texts.values().filter(|l| l.len() > 1) {
+        let vals: Vec<Vec<i64>> = l
+            .iter()
+            .map(|(p, t)| numbers(t).iter().map(|n| n.2 - *p as i64).collect())
+            .collect();
+        for off in &vals[0] {
+            if vals.iter().all(|v| v.contains(off)) {
+                *votes.entry(*off).or_default() += l.len();
+            }
+        }
+    }
+    let first = votes
+        .into_iter()
+        .max_by_key(|(off, n)| (*n, std::cmp::Reverse((off - 1).abs())))
+        .map(|v| v.0);
     for (k, l) in &texts {
         let vals: Vec<Vec<i64>> = l
             .iter()
@@ -143,8 +159,7 @@ pub(crate) fn take(pages: &mut [(f32, Vec<Item>)]) -> (Vec<Marks>, i32) {
                 .zip(&vals)
                 .map(|((p, _), v)| v[c] - *p as i64)
                 .collect();
-            if l.len() > 1 && off.iter().all(|o| *o == off[0]) {
-                first.get_or_insert(off[0]);
+            if l.len() > 1 && off.iter().all(|o| Some(*o) == first) {
                 kind.push(1);
             } else {
                 kind.push(0);

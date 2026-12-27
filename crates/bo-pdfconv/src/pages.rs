@@ -8,11 +8,11 @@ use crate::pictures::Canvas;
 use crate::table::grids;
 use crate::{Align, Block, Document, Para, Pic, Run, Sheet, Style, Table, Turned, Zone};
 use bo_pdfread::{FieldKind, FormField, PdfDocument};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 /// Values of the form fields as text at their places.
-fn fields(l: &[FormField], page: usize, body: f32) -> Vec<Seg> {
+fn fields(l: &[FormField], page: usize, body: f32, segs: &[Seg]) -> Vec<Seg> {
     l.iter()
         .filter(|f| f.page == page)
         .filter_map(|f| {
@@ -32,10 +32,24 @@ fn fields(l: &[FormField], page: usize, body: f32) -> Vec<Seg> {
                 }
                 _ => return None,
             };
-            let size = (high * 0.7).clamp(6.0, body.max(6.0));
+            let mut size = (high * 0.7).clamp(6.0, body.max(6.0));
+            let mut base = f32::midpoint(r[1], r[3]) + 0.33 * size;
+            // A box to tick stands on the line of its text.
+            if matches!(f.kind, FieldKind::CheckBox | FieldKind::Radio) {
+                let beside = segs
+                    .iter()
+                    .filter(|s| s.base > r[1] && s.base < r[3] + 3.0 && s.size < 2.0 * high)
+                    .min_by(|a, b| {
+                        let d = |s: &Seg| (s.rect[0] - r[2]).abs();
+                        d(a).total_cmp(&d(b))
+                    });
+                if let Some(s) = beside {
+                    size = s.size;
+                    base = s.base;
+                }
+            }
             let n = text.chars().count().max(1) as f32;
             let w = (r[2] - r[0]).min(n * 0.5 * size).max(0.4 * size) / n;
-            let base = f32::midpoint(r[1], r[3]) + 0.33 * size;
             let style = Arc::new(Style {
                 family: "Times New Roman".into(),
                 size: (size * 2.0).round() / 2.0,
@@ -65,12 +79,19 @@ fn fields(l: &[FormField], page: usize, body: f32) -> Vec<Seg> {
         .collect()
 }
 
+/// Whether two boxes stand on one line beside each other, as the bars of a chart.
+fn bars(a: Rect, b: Rect) -> bool {
+    let wide = (a[2] - a[0]).min(b[2] - b[0]);
+    let gap = (b[0] - a[2]).max(a[0] - b[2]);
+    (a[3] - b[3]).abs() < 0.6 && wide > 3.0 && a[3] - a[1] > 3.0 && gap < (1.2 * wide).min(40.0)
+}
+
 /// Drawings close to each other, with the ruling lines at them.
 fn clusters(boxes: Vec<Rect>) -> Vec<Rect> {
     let mut out: Vec<Rect> = Vec::new();
     for b in boxes {
         let mut b = b;
-        while let Some(k) = out.iter().position(|o| near(*o, b, 5.0)) {
+        while let Some(k) = out.iter().position(|o| near(*o, b, 5.0) || bars(*o, b)) {
             b = join(b, out.swap_remove(k));
         }
         out.push(b);
@@ -104,8 +125,8 @@ fn parts(doc: &mut PdfDocument, index: usize, form: &[FormField]) -> Result<Part
         .map(|s| s.size)
         .fold(0.0, f32::max)
         .min(11.0);
-    raw.segs
-        .extend(fields(form, index, if body > 0.0 { body } else { 11.0 }));
+    let filled = fields(form, index, if body > 0.0 { body } else { 11.0 }, &raw.segs);
+    raw.segs.extend(filled);
     drawn_bullets(&mut raw);
     let mut tables = Vec::new();
     // A frame around the whole page is not a table.
@@ -128,7 +149,6 @@ fn parts(doc: &mut PdfDocument, index: usize, form: &[FormField]) -> Result<Part
         .map(|f| f.rect)
         .collect();
     let small = |b: &Rect| b[2] - b[0] < 18.0 && b[3] - b[1] < 18.0;
-    boxes.retain(|b| !(small(b) && ticks.iter().any(|t| near(*t, *b, 1.0))));
     let mut panels: Vec<(Rect, [u8; 3])> = Vec::new();
     for (r, c) in std::mem::take(&mut raw.fills) {
         let inside: Vec<&Seg> = raw.segs.iter().filter(|s| holds(r, s.rect)).collect();
@@ -146,6 +166,14 @@ fn parts(doc: &mut PdfDocument, index: usize, form: &[FormField]) -> Result<Part
             boxes.push(r);
         }
     }
+    let ticked = |b: &Rect| small(b) && ticks.iter().any(|t| near(*t, *b, 1.0));
+    boxes.retain(|b| !ticked(b));
+    // Lines to write on in a table stay in it only as text does; their cells keep the room.
+    raw.v.retain(|r| !ticked(&[r.at, r.from, r.at, r.to]));
+    raw.h.retain(|r| {
+        let b = [r.from, r.at, r.to, r.at];
+        !ticked(&b) && !tables.iter().any(|t| holds(t.rect, b))
+    });
     boxes.extend(raw.v.iter().map(|r| [r.at, r.from, r.at, r.to]));
     let mut art = clusters(boxes);
     raw.h.retain(|r| {
@@ -355,11 +383,18 @@ fn strip(items: Vec<Item>, x0: f32, x1: f32) -> Vec<Block> {
                                     let st = l.runs.last().map(|r| r.style.clone());
                                     l.runs.push(Run {
                                         text: "\t".into(),
-                                        style: st.unwrap_or_default(),
+                                        // Not of the page number before it.
+                                        style: Style {
+                                            number: 0,
+                                            field: None,
+                                            ..st.unwrap_or_default()
+                                        },
                                     });
                                     let end = (p.rect[2] - x1).abs() < 20.0;
                                     let at = if end { x1 } else { p.rect[0] };
                                     l.tabs.push((at - x0, end));
+                                    l.align = Align::Left;
+                                    l.indent = ((l.rect[0] - x0).max(0.0), 0.0);
                                     l.rect = join(l.rect, p.rect);
                                     l.runs.append(&mut p.runs);
                                 }
@@ -402,6 +437,7 @@ pub fn analyse(
         }
         all.push(parts(doc, i, &form)?);
     }
+    hyphens(&mut all);
     let mut items: Vec<(f32, Vec<Item>)> = all
         .iter_mut()
         .map(|p| (p.size.1, std::mem::take(&mut p.items)))
@@ -455,6 +491,72 @@ pub fn analyse(
         join_paragraphs(&mut out);
     }
     Ok(out)
+}
+
+/// Tell a word divided at the end of its line from one that has a hyphen: the hyphen of the
+/// second becomes one that stays (U+2011).
+fn hyphens(all: &mut [Parts]) {
+    let mut words: HashSet<String> = HashSet::new();
+    let segs = |p: &Parts| -> Vec<String> {
+        let texts = p.items.iter().filter_map(|i| match i {
+            Item::Text(s) => Some(s.text().to_lowercase()),
+            _ => None,
+        });
+        texts.collect()
+    };
+    for t in all.iter().flat_map(segs) {
+        // The first word of a line, and one before a hyphen at its end, may be half a word.
+        let half = |w: &&str| !w.ends_with('-');
+        let list = t.split(|c: char| !c.is_alphanumeric() && c != '-');
+        for w in list.skip(1).filter(half) {
+            // The pieces of one with hyphens are words too.
+            let w = w.trim_matches('-');
+            words.insert(w.to_owned());
+            if w.contains('-') {
+                words.extend(w.split('-').map(str::to_owned));
+            }
+        }
+    }
+    for p in all {
+        let starts: Vec<(f32, f32, String)> = p
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Text(s) => {
+                    let t = s.text().to_lowercase();
+                    let w = t.split(|c: char| !c.is_alphanumeric()).next()?;
+                    Some((s.base, s.rect[0], w.to_owned()))
+                }
+                _ => None,
+            })
+            .collect();
+        for i in &mut p.items {
+            let Item::Text(s) = i else { continue };
+            let t = s.text().to_lowercase();
+            let Some(head) = t.strip_suffix('-') else {
+                continue;
+            };
+            let Some(a) = head.split(|c: char| !c.is_alphanumeric()).next_back() else {
+                continue;
+            };
+            // The first word of the next line under it.
+            let next = starts
+                .iter()
+                .filter(|n| n.0 > s.base + 1.0 && n.0 < s.base + 2.5 * s.size)
+                .filter(|n| n.1 < s.rect[2] && n.1 > s.rect[0] - 80.0)
+                .min_by(|a, b| a.0.total_cmp(&b.0));
+            let Some((_, _, b)) = next else { continue };
+            let known = |w: &str| words.contains(w);
+            let whole = known(&format!("{a}-{b}"))
+                || !known(&format!("{a}{b}"))
+                    && (a.len() > 2 && known(a) && known(b) || head.ends_with(&format!("-{a}")));
+            if whole {
+                if let Some(c) = s.chars.last_mut() {
+                    c.text = "\u{2011}".into();
+                }
+            }
+        }
+    }
 }
 
 /// Margins of the text, from the pages of the size of the first one.
@@ -608,9 +710,7 @@ fn numbered(t: &str) -> Option<u8> {
     if words.contains(&first) {
         return Some(1);
     }
-    if t.split_whitespace().nth(1).is_none() {
-        return None;
-    }
+    t.split_whitespace().nth(1)?;
     let body = first.trim_end_matches(['.', ')']);
     let parts: Vec<&str> = body.split('.').collect();
     let digits = parts

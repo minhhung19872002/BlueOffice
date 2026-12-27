@@ -1,6 +1,6 @@
 //! Columns of a page, texts side by side, and the order of everything in a column.
 use crate::page::{area, holds, join, Rect, Ruling, Seg};
-use crate::para::{mark_of, paragraphs, shared, Room};
+use crate::para::{column_align, mark_of, paragraphs, shared, Room};
 use crate::table::Grid;
 use crate::{Align, Anchor, Block, Border, Cell, Para, Pic, Table, Zone};
 
@@ -175,6 +175,28 @@ fn over_both(run: &[Band], gaps: &Gaps) -> usize {
         .count()
 }
 
+/// Whether the first line of `run` is the short last one of a paragraph over both columns.
+fn last_line(over: &[Item], run: &[Band], gaps: &Gaps) -> bool {
+    let (Some(Item::Text(p)), Some(b)) = (over.last(), run.first()) else {
+        return false;
+    };
+    let [Item::Text(s)] = b.items.as_slice() else {
+        return false;
+    };
+    let step = s.base - p.base;
+    let crosses = gaps
+        .iter()
+        .any(|g| p.rect[0] < g.0 && p.rect[2] > g.1 + 10.0);
+    crosses
+        && (s.size - p.size).abs() < 0.3
+        && (s.rect[0] - p.rect[0]).abs() < 1.5
+        && step > 0.0
+        && step < 1.7 * s.size
+        && run
+            .get(1)
+            .is_none_or(|n| n.rect[1] - b.rect[1] > step + 1.0)
+}
+
 /// The column (of those between `gaps`) of a box.
 fn column(gaps: &Gaps, r: Rect) -> usize {
     let m = f32::midpoint(r[0], r[2]);
@@ -239,7 +261,8 @@ pub(crate) fn zones(items: Vec<Item>, x0: f32, x1: f32, gutters: &mut Vec<f32>) 
             n += 1;
         }
         let title = if end > k {
-            over_both(&bands[k..end], &good)
+            usize::from(last_line(&single, &bands[k..end], &good))
+                .max(over_both(&bands[k..end], &good))
         } else {
             0
         };
@@ -603,14 +626,13 @@ pub(crate) fn ruled(
             .partition(|p| holds(g.rect, p.rect) && area(p.rect) < 0.9 * area(g.rect));
         *pics = other;
         let mut mine_p = mine_p;
-        let single: Vec<(usize, Rect)> = mine
-            .iter()
-            .filter_map(|s| {
-                let x = f32::midpoint(s.rect[0], s.rect[2]);
-                let c = g.xs.windows(2).position(|w| x > w[0] && x < w[1])?;
-                (s.rect[0] > g.xs[c] - 1.0 && s.rect[2] < g.xs[c + 1] + 1.0).then_some((c, s.rect))
-            })
-            .collect();
+        // The text in the cells of each column (or of cells over the same columns).
+        let mut single: Vec<((usize, usize), Rect)> = Vec::new();
+        for s in &spans {
+            let r = g.cell_rect(*s);
+            let on = mine.iter().filter(|t| holds(r, t.rect));
+            single.extend(on.map(|t| ((s.0, s.2), t.rect)));
+        }
         let mut t = Table {
             rect: g.rect,
             xs: g.xs.clone(),
@@ -636,7 +658,11 @@ pub(crate) fn ruled(
                     k += 1;
                 }
             }
-            let column: Vec<Rect> = single.iter().filter(|c| c.0 == s.0).map(|c| c.1).collect();
+            let column: Vec<Rect> = single
+                .iter()
+                .filter(|c| c.0 == (s.0, s.2))
+                .map(|c| c.1)
+                .collect();
             let content = items.iter().map(Item::rect).reduce(join);
             let line = |b: Option<Ruling>| {
                 b.map(|b| Border {
@@ -664,7 +690,7 @@ pub(crate) fn ruled(
                         x0: r[0],
                         x1: r[2],
                         full: Some(r[2] - 4.0),
-                        hint: if s.2 == 1 { shared(&column) } else { None },
+                        hint: column_align(&column, r[0], r[2]),
                         cell: true,
                     },
                 ),

@@ -108,8 +108,12 @@ pub(crate) fn grids(h: &mut Vec<Ruling>, v: &mut Vec<Ruling>) -> Vec<Grid> {
         if rect[2] - rect[0] < 12.0 || rect[3] - rect[1] < 7.0 {
             continue;
         }
-        hs.iter().for_each(|&k| used_h[k] = true);
-        vs.iter().for_each(|&k| used_v[k] = true);
+        for k in hs {
+            used_h[k] = true;
+        }
+        for k in vs {
+            used_v[k] = true;
+        }
         out.push(Grid {
             rect,
             xs,

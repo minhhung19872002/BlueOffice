@@ -31,7 +31,7 @@ pub(crate) fn mark_of(text: &str) -> Option<(Mark, usize)> {
     }
     let head: String = text
         .chars()
-        .take_while(|c| c.is_ascii_alphanumeric())
+        .take_while(char::is_ascii_alphanumeric)
         .collect();
     let n = head.chars().count();
     let after = text.chars().nth(n)?;
@@ -101,6 +101,81 @@ fn spread(l: impl Iterator<Item = f32> + Clone) -> f32 {
 
 fn mid(r: Rect) -> f32 {
     f32::midpoint(r[0], r[2])
+}
+
+/// Alignment of most single lines of a table column (its heading may have another), given the
+/// column's edges.
+pub(crate) fn column_align(l: &[Rect], x0: f32, x1: f32) -> Option<Align> {
+    if l.len() < 3 {
+        return shared(l);
+    }
+    let count = |at: fn(Rect) -> f32| {
+        let v: Vec<f32> = l.iter().map(|r| at(*r)).collect();
+        let mode = common(&v, 0.9, 0.0)?;
+        Some((v.iter().filter(|x| (*x - mode).abs() <= 0.9).count(), mode))
+    };
+    let (left, a) = count(|r| r[0]).unwrap_or_default();
+    let (right, b) = count(|r| r[2]).unwrap_or_default();
+    let (centre, _) = count(mid).unwrap_or_default();
+    let most = left.max(right).max(centre);
+    if most * 10 < l.len() * 6 {
+        return shared(l);
+    }
+    if left == most && right == most {
+        // All as wide: the side they are nearer to.
+        return Some(if x1 - b + 0.5 < a - x0 {
+            Align::Right
+        } else {
+            Align::Left
+        });
+    }
+    Some(if left == most {
+        Align::Left
+    } else if right == most {
+        Align::Right
+    } else {
+        Align::Center
+    })
+}
+
+/// The usual space between the words of a line, in ems.
+fn word_gap(s: &Seg) -> Option<f32> {
+    let mut gaps: Vec<f32> = Vec::new();
+    let mut last: Option<f32> = None;
+    let mut space = false;
+    for c in &s.chars {
+        if c.text.trim().is_empty() {
+            space = last.is_some();
+            continue;
+        }
+        if let Some(x) = last.filter(|_| space) {
+            gaps.push((c.rect[0] - x) / s.size.max(1.0));
+        }
+        (last, space) = (Some(c.rect[2]), false);
+    }
+    gaps.sort_by(f32::total_cmp);
+    gaps.get(gaps.len() / 2).copied()
+}
+
+/// Whether the words of line `a` are further apart than those of the last line `b`.
+fn stretched(a: &Seg, b: &Seg) -> bool {
+    match (word_gap(a), word_gap(b)) {
+        (Some(a), Some(b)) => a > b + 0.02,
+        (Some(a), None) => a > 0.3,
+        _ => true,
+    }
+}
+
+/// "Name: …": a line of a form or a letter head.
+fn labelled(s: &Seg) -> bool {
+    let t = s.text();
+    t.split_once(": ").is_some_and(|(a, b)| {
+        let n = a.chars().count();
+        (2..32).contains(&n)
+            && a.chars().next().is_some_and(char::is_uppercase)
+            && !a.contains(['.', ',', ';'])
+            && !b.trim().is_empty()
+    })
 }
 
 /// Alignment that single lines above each other share.
@@ -182,7 +257,7 @@ pub(crate) fn paragraphs(lines: Vec<Seg>, room: Room) -> Vec<Para> {
     }
     let mut out: Vec<Para> = groups
         .into_iter()
-        .map(|g| para(g, room, edge, middle, left))
+        .map(|g| para(&g, room, edge, middle, left))
         .collect();
     lists(&mut out);
     out
@@ -236,6 +311,9 @@ fn goes_on(
     if entry(s).is_some_and(|a| entry(head) == Some(a)) {
         return false;
     }
+    if labelled(head) && labelled(s) {
+        return false;
+    }
     // The first word of this line had room on the line before: that one ended there.
     let word = first_word(s);
     if centred(p) || centred(s) {
@@ -266,7 +344,10 @@ fn goes_on(
     }
     if g.len() == 1 {
         let hang = text_start(head);
-        s.rect[0] < head.rect[0] + 0.5 * em || hang.is_some_and(|x| (x - s.rect[0]).abs() < 4.0)
+        let under = s.rect[0] - head.rect[0];
+        under < 0.5 * em
+            || entry(head).is_some() && under < 8.0 * em
+            || hang.is_some_and(|x| (x - s.rect[0]).abs() < 4.0)
     } else {
         (s.rect[0] - body).abs() < 0.5 * em
     }
@@ -288,6 +369,11 @@ pub(crate) fn runs(lines: &[Seg]) -> Vec<Run> {
         let next = lines.get(i + 1);
         let n = l.chars.len();
         for (k, c) in l.chars.iter().enumerate() {
+            // One that stays (`hyphens`).
+            if k + 1 == n && c.text == "\u{2011}" {
+                put("-", &c.style);
+                continue;
+            }
             // A word divided at the end of the line.
             let hyphen = k + 1 == n
                 && k > 0
@@ -301,7 +387,7 @@ pub(crate) fn runs(lines: &[Seg]) -> Vec<Run> {
             }
         }
         if let (Some(_), Some(c)) = (next, l.chars.last()) {
-            if !matches!(c.text.as_str(), "-" | "\u{2010}" | " " | "/") {
+            if !matches!(c.text.as_str(), "-" | "\u{2010}" | "\u{2011}" | " " | "/") {
                 put(" ", &c.style);
             }
         }
@@ -309,7 +395,7 @@ pub(crate) fn runs(lines: &[Seg]) -> Vec<Run> {
     out
 }
 
-fn para(g: Vec<Seg>, room: Room, edge: f32, middle: f32, left: f32) -> Para {
+fn para(g: &[Seg], room: Room, edge: f32, middle: f32, left: f32) -> Para {
     let n = g.len();
     let rects: Vec<Rect> = g.iter().map(|l| l.rect).collect();
     let rect = rects.iter().copied().fold(rects[0], join);
@@ -324,7 +410,7 @@ fn para(g: Vec<Seg>, room: Room, edge: f32, middle: f32, left: f32) -> Para {
             .all(|r| near(r[2], edge) || near(r[2], rect[2]));
     let align = if n > 1 {
         let lefts = spread(rects.iter().map(|r| r[0]));
-        if same_left && flush && (n > 2 || near(rects[0][2], edge)) {
+        if same_left && flush && (n > 2 || near(rects[0][2], edge) && stretched(&g[0], &g[1])) {
             Align::Justify
         } else if lefts < 2.0 {
             Align::Left
@@ -384,7 +470,7 @@ fn para(g: Vec<Seg>, room: Room, edge: f32, middle: f32, left: f32) -> Para {
     let mark = mark_of(&f.text()).map(|m| m.0);
     // Tab stops: where the pieces after the tabs begin, or end when that is the right edge.
     let mut tabs = Vec::new();
-    for s in &g {
+    for s in g {
         for (k, c) in s.chars.iter().enumerate() {
             if c.text != "\t" {
                 continue;
@@ -424,7 +510,7 @@ fn para(g: Vec<Seg>, room: Room, edge: f32, middle: f32, left: f32) -> Para {
         mark,
         tabs,
         full: l.rect[2] > edge - 6.0 * em && !matches!(align, Align::Center | Align::Right),
-        runs: runs(&g),
+        runs: runs(g),
         ..Para::default()
     }
 }

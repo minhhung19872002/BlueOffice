@@ -178,7 +178,7 @@ impl Writer<'_> {
         let mut out = String::new();
         let mut sections = 0;
         // Properties of the section being filled: page, columns.
-        let mut open: Option<(usize, Vec<(f32, f32)>, &'static str)> = None;
+        let mut open: Option<Section> = None;
         for (k, p) in doc.pages.iter().enumerate() {
             let other = open.as_ref().is_some_and(|o| {
                 let a = doc.pages[o.0].size;
@@ -220,7 +220,7 @@ impl Writer<'_> {
                     open = Some((k, zone.edges.clone(), how));
                 }
                 for (c, (col, e)) in zone.columns.iter().zip(&zone.edges).enumerate() {
-                    if c > 0 && self.jump(p, zone, c - 1) {
+                    if c > 0 && jumps(p, zone, c - 1) {
                         out.push_str(r#"<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr><w:r><w:br w:type="column"/></w:r></w:p>"#);
                     }
                     out.push_str(&self.blocks(col, e.0, e.1, false));
@@ -236,23 +236,6 @@ impl Writer<'_> {
         let o = open.unwrap_or((0, vec![(doc.margins[0], 500.0)], "continuous"));
         out.push_str(&self.section(&o, sections));
         out
-    }
-
-    /// Whether the text would not go to the next column by itself: this one ends early.
-    fn jump(&self, p: &Sheet, zone: &crate::Zone, c: usize) -> bool {
-        let low = |c: &Vec<Block>| {
-            c.iter()
-                .map(|b| match b {
-                    Block::Para(p) => p.rect[3],
-                    Block::Table(t) => t.rect[3],
-                    Block::Pic(p) => p.rect[3],
-                    Block::Rule(r, _) => r[3],
-                })
-                .fold(0.0, f32::max)
-        };
-        let most = zone.columns.iter().map(low).fold(0.0, f32::max);
-        let end = low(&zone.columns[c]);
-        end > 0.0 && end < most.max(0.6 * p.size.1) - 60.0
     }
 
     /// An empty line that takes no room.
@@ -327,7 +310,8 @@ impl Writer<'_> {
                         let gap = o.1.get(k + 1).map_or(0.0, |n| (n.0 - c.1).max(0.0));
                         format!(r#"<w:col w:w="{}" w:space="{}"/>"#, tw(c.1 - c.0), tw(gap))
                     })
-                    .collect();
+                    .collect::<Vec<_>>()
+                    .concat();
             format!(
                 r#"<w:cols w:num="{}" w:equalWidth="0">{l}</w:cols>"#,
                 o.1.len()
@@ -929,3 +913,23 @@ fn fixed(r: [f32; 4], id: u32, behind: bool, graphic: &str) -> String {
         format!("<w:r>{run}</w:r>")
     }
 }
+
+/// Whether the text would not go to the next column by itself: this one ends early.
+fn jumps(p: &Sheet, zone: &crate::Zone, c: usize) -> bool {
+    let low = |c: &Vec<Block>| {
+        c.iter()
+            .map(|b| match b {
+                Block::Para(p) => p.rect[3],
+                Block::Table(t) => t.rect[3],
+                Block::Pic(p) => p.rect[3],
+                Block::Rule(r, _) => r[3],
+            })
+            .fold(0.0, f32::max)
+    };
+    let most = zone.columns.iter().map(low).fold(0.0, f32::max);
+    let end = low(&zone.columns[c]);
+    end > 0.0 && end < most.max(0.6 * p.size.1) - 60.0
+}
+
+/// A section being filled: its first page, the edges of its columns, how it begins.
+type Section = (usize, Vec<(f32, f32)>, &'static str);

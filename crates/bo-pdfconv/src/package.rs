@@ -38,7 +38,8 @@ impl Rels {
                     escape(target)
                 )
             })
-            .collect();
+            .collect::<Vec<_>>()
+            .concat();
         format!(
             r#"{HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{l}</Relationships>"#
         )

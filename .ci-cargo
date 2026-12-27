@@ -1,5 +1,5 @@
 windows: build --release --config profile.release.lto=false --config profile.release.codegen-units=16 -p bo-pdfconv --example pdfconv
-windows: build --release --config profile.release.lto=false --config profile.release.codegen-units=16 -p bo-native-win -p bo-ui -p bo-ocr --features bo-ocr/helper --bin bluereader-native --bin blueeditor-native --bin blueocr
+windows: build --release --config profile.release.lto=false --config profile.release.codegen-units=16 -p bo-native-win -p bo-ui -p bo-ocr --features bo-ocr/helper --bin bluereader-native --bin blueeditor-native
 windows: test -p bo-pdfread -p bo-pdfconv -p bo-ocr -p bo-savefile --features bo-ocr/helper --no-fail-fast
 windows: test -p bo-ui -p bo-sign -p bo-native-win --no-fail-fast
 windows: clippy -p bo-savefile -p bo-sign -p bo-pdfread -p bo-pdfconv -p bo-ui -p bo-native-win -p bo-ocr --all-targets --keep-going -- -D warnings

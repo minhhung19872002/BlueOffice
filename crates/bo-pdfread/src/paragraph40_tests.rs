@@ -1,0 +1,126 @@
+//! Lines, rules, bullets and columns kept while a paragraph is edited (`paragraph40`).
+use super::*;
+use crate::paragraph::BlockEdit;
+use crate::{standard_fonts, text_blocks, PdfDocument, PushMode};
+
+/// A 400 × 300 page with `content`; F1 is Helvetica.
+fn page(content: &str) -> PdfDocument {
+    let stream = format!(
+        "<< /Length {} >>\nstream\n{content}\nendstream",
+        content.len()
+    );
+    let bytes = crate::tests::build_pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 300] /Contents 4 0 R \
+         /Resources << /Font << /F1 5 0 R >> >> >>",
+        &stream,
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]);
+    PdfDocument::open(bytes, standard_fonts()).expect("opens")
+}
+
+fn edit(doc: &mut PdfDocument, start: &str) -> BlockEdit {
+    let objs = doc.page_objects(0).expect("objects");
+    let b = text_blocks(&objs)
+        .into_iter()
+        .find(|b| b.text.starts_with(start))
+        .expect("block");
+    let mut e = doc.begin_block_edit(0, &b).expect("starts");
+    doc.block_edit_push(&mut e, PushMode::Box).expect("pushes");
+    e
+}
+
+fn lines(e: &BlockEdit) -> Vec<String> {
+    (0..e.lines)
+        .map(|l| {
+            let on = |i: &usize| e.line_of[*i] == l;
+            let s: String = (0..e.text.len()).filter(on).map(|i| e.text[i]).collect();
+            s.trim_end().to_owned()
+        })
+        .collect()
+}
+
+/// Boxes of what is drawn on the page and is no text.
+fn drawn(doc: &mut PdfDocument) -> Vec<[f32; 4]> {
+    let objs = doc.page_objects(0).expect("objects");
+    let other = objs.iter().filter(|o| o.kind != ObjectKind::Text);
+    other.map(|o| o.bbox).collect()
+}
+
+#[test]
+fn lines_of_a_centred_heading_stay_and_its_rule_grows() {
+    // Centres at 200; a rule under the second line.
+    let mut doc = page(
+        "BT /F1 12 Tf 1 0 0 1 122.64 250 Tm (REPUBLIC OF EXAMPLE) Tj \
+         1 0 0 1 162.99 236 Tm (Freedom Joy) Tj ET 0 g 162.99 233 65.36 0.7 re f",
+    );
+    let mut e = edit(&mut doc, "REPUBLIC");
+    assert_eq!(e.align, Align::Center);
+    let at = e.text.iter().position(|c| *c == 'F' && e.text[0] == 'R');
+    let at = at.map_or(0, |_| e.text.iter().rposition(|c| *c == 'F').expect("F"));
+    let at = e.insert(at, "All ");
+    doc.block_edit_update(&mut e).expect("updates");
+    doc.end_block_edit(&e);
+    assert_eq!(lines(&e), ["REPUBLIC OF EXAMPLE", "All Freedom Joy"]);
+    let (first, last) = (e.char_boxes[at - 4], e.char_boxes[e.text.len() - 1]);
+    let r = drawn(&mut doc);
+    assert_eq!(r.len(), 1, "one rule: {r:?}");
+    assert!((r[0][0] - first[0]).abs() < 1.5 && (r[0][2] - last[2]).abs() < 1.5);
+}
+
+#[test]
+fn two_justified_lines_stay_justified() {
+    // The word gaps of the first line are three points wider.
+    let mut doc = page(
+        "BT /F1 10 Tf 3 Tw 20 250 Td (Some words of the first line set wide) Tj \
+         0 Tw 0 -12 Td (and a few of the last) Tj ET",
+    );
+    let e = edit(&mut doc, "Some");
+    assert_eq!(e.align, Align::Justify);
+    let mut doc = page(
+        "BT /F1 10 Tf 20 250 Td (Some words of the first line not wide) Tj \
+         0 -12 Td (and a few of the last) Tj ET",
+    );
+    assert_eq!(edit(&mut doc, "Some").align, Align::Left);
+}
+
+#[test]
+fn bullets_go_with_the_paragraphs_below() {
+    let mut doc = page(
+        "BT /F1 10 Tf 12 TL 20 250 Td (A paragraph as wide as its column is here) Tj \
+         T* (with a second line under it) Tj ET \
+         BT /F1 10 Tf 40 220 Td (First of a list) Tj ET 28 222 3 3 re f \
+         BT /F1 10 Tf 40 208 Td (Second of a list) Tj ET 28 210 3 3 re f \
+         0 1 0 rg 300 100 50 50 re f",
+    );
+    let before = drawn(&mut doc);
+    let mut e = edit(&mut doc, "A paragraph");
+    let n = e.text.len();
+    e.insert(n, " that needs a third line by now");
+    doc.block_edit_update(&mut e).expect("updates");
+    doc.end_block_edit(&e);
+    assert_eq!(e.lines, 3);
+    let after = drawn(&mut doc);
+    assert!((after[0][1] - before[0][1] - 12.0).abs() < 0.1, "{after:?}");
+    assert!((after[1][1] - before[1][1] - 12.0).abs() < 0.1);
+    assert_eq!(after[2], before[2]);
+}
+
+#[test]
+fn a_line_wraps_at_its_column_and_before_the_text_beside_it() {
+    let mut doc = page(
+        "BT /F1 10 Tf 20 250 Td (Heading) Tj 0 -14 Td \
+         (A paragraph as wide as its column is here) Tj 0 -12 Td (and one more line) Tj ET \
+         BT /F1 10 Tf 20 100 Td (Name) Tj 60 0 Td (12.000) Tj ET",
+    );
+    for (start, right) in [("Heading", 215.0), ("Name", 80.0)] {
+        let mut e = edit(&mut doc, start);
+        let n = e.text.len();
+        e.insert(n, " with many more words than there is room for in it");
+        doc.block_edit_update(&mut e).expect("updates");
+        assert!(e.lines > 1 && e.bbox[2] <= right, "{start}: {:?}", e.bbox);
+        doc.end_block_edit(&e);
+        doc.undo();
+    }
+}

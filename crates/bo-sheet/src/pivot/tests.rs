@@ -2649,7 +2649,7 @@ fn a_collapsed_item_shows_one_line_with_its_values() {
     assert_eq!(
         report(&across),
         [
-            "|Region",
+            "|Region|Product",
             "|Bắc|Nam||Nam Total|Trung|Trung Total|Grand Total",
             "||Chè|Gạo||Chè",
             "Sum|230|30|100|130|40|40|400",

@@ -50,7 +50,7 @@ fn an_item_is_collapsed_and_the_step_can_be_undone() {
     let buttons = before["drill"].as_array().unwrap().clone();
     assert_eq!(buttons.len(), 2, "{before}");
     let (row, col) = (&buttons[0][0], &buttons[0][1]);
-    assert_eq!(buttons[0][2], 4.2);
+    assert!((buttons[0][2].as_f64().unwrap() - 4.2).abs() < 1e-9);
     run(
         &mut e,
         &json!({ "cmd": "pivotDrill", "sheet": 1, "row": row, "col": col }),

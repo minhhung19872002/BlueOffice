@@ -2,7 +2,7 @@
 //! (`tests/data/xls-*.xls`, no personal data): tables and pivot tables.
 #![allow(clippy::unwrap_used)]
 
-use bo_binary::{read_xls, Lost, Workbook};
+use bo_binary::{read_xls, Lost, Object, Workbook};
 use bo_model::sheet::CellRange;
 
 fn open(name: &str) -> Workbook {
@@ -148,4 +148,42 @@ fn a_filter_without_its_hidden_name() {
     let columns = Vec::from_iter(filter.columns.iter().map(|c| c.col_id));
     assert_eq!(columns, [1, 2]);
     assert!(wb.sheets[1].frame.auto_filter.is_none());
+}
+
+/// 36 arrows, nine angles with each way of mirroring; the names say what the spreadsheet
+/// program shows (`r30h1v0`: 30°, mirrored left to right).
+#[test]
+fn turned_and_mirrored_shapes() {
+    let path = format!("{}/tests/data/xls-turned.xls", env!("CARGO_MANIFEST_DIR"));
+    let file = std::fs::read(path).unwrap();
+    // metroBlob, the element of a newer version, under a number nobody reads: the shapes are
+    // read from their properties then, as those of older programs.
+    let mut old = file.clone();
+    for at in 0..old.len() - 1 {
+        if old[at..at + 2] == [0xA9, 0xC3] {
+            old[at] = 0xFE;
+        }
+    }
+    assert!(old != file);
+    for file in [file, old] {
+        let wb = read_xls(&file).unwrap();
+        assert!(!wb.lost.contains(&Lost::Shapes));
+        let drawn = &wb.sheets[0].drawn;
+        assert_eq!(drawn.len(), 36);
+        for (n, d) in drawn.iter().enumerate() {
+            let Object::Element(xml) = &d.object else {
+                panic!("a shape");
+            };
+            let angle = [0, 30, 60, 90, 135, 200, 270, 300, 330][n % 9];
+            let (h, v) = [(0, 0), (1, 0), (0, 1), (1, 1)][n / 9];
+            has(xml, &[&format!(r#"name="r{angle}h{h}v{v}""#)]);
+            let turned = format!(r#" rot="{}""#, angle * 60_000);
+            assert_eq!(xml.contains(&turned), angle != 0, "{xml}");
+            assert_eq!(xml.contains(r#" flipH="1""#), h == 1, "{xml}");
+            assert_eq!(xml.contains(r#" flipV="1""#), v == 1, "{xml}");
+            // At 135° the anchor is that of the shape on its side when it is mirrored once.
+            let on_side = matches!(angle, 60 | 90 | 270 | 300) || angle == 135 && h != v;
+            assert_eq!(d.on_its_side, on_side, "{angle} {h} {v}");
+        }
+    }
 }

@@ -510,3 +510,29 @@ fn inserted_and_deleted_rows_and_a_changed_page() {
         (section.page.height, section.page.width)
     );
 }
+
+/// 36 arrows of 540 000 × 270 000 EMU, nine angles with each way of mirroring; the names say
+/// what the word processor shows (`r30h1v0`: 30°, mirrored left to right).
+#[test]
+fn turned_and_mirrored_shapes() {
+    let (doc, lost) = open("doc-turned");
+    assert_eq!(lost, []);
+    let shapes = images(&doc.sections[0].blocks);
+    assert_eq!(shapes.len(), 36);
+    for (n, i) in shapes.iter().enumerate() {
+        let shape = i.shape.as_ref().unwrap();
+        let (h, v) = (u8::from(shape.flip_h), u8::from(shape.flip_v));
+        let shown = format!("r{}h{h}v{v}", i.rotation / 60_000);
+        assert_eq!(i.label.name, shown);
+        // Twips in the file.
+        assert!((i.width.0 - 540_000).abs() < 1300, "{shown} {}", i.width.0);
+        assert!(
+            (i.height.0 - 270_000).abs() < 1300,
+            "{shown} {}",
+            i.height.0
+        );
+        let at = i.anchor.as_ref().unwrap();
+        let x = i64::try_from(n % 9).unwrap() * 600_000;
+        assert!((at.x.0 - x).abs() < 1300, "{shown} {}", at.x.0);
+    }
+}

@@ -1303,12 +1303,14 @@ mod tests {
                             ..OdpShape::default()
                         },
                     ],
+                    ..OdpSlide::default()
                 },
                 OdpSlide {
                     name: "Trang 2".into(),
                     ..OdpSlide::default()
                 },
             ],
+            ..OdpDeck::default()
         };
         let bytes = write_odp_deck(&deck).unwrap();
         assert_eq!(crate::detect_mimetype(&bytes).as_deref(), Some(MIME_ODP));
@@ -1388,6 +1390,7 @@ mod tests {
                     ],
                 },
             ],
+            ..OdpTable::default()
         };
         let deck = OdpDeck {
             width: 12_192_000,
@@ -1405,6 +1408,7 @@ mod tests {
                 name: "page1".into(),
                 ..OdpSlide::default()
             }],
+            ..OdpDeck::default()
         };
         let back = read_odp_deck(&write_odp_deck(&deck).unwrap()).unwrap();
         assert_eq!(back.slides[0], deck.slides[0]);
@@ -1457,6 +1461,7 @@ mod tests {
                 ],
                 ..OdpSlide::default()
             }],
+            ..OdpDeck::default()
         };
         let bytes = write_odp_deck(&deck).unwrap();
         let styles = crate::package::OdfPackage::read(&bytes).unwrap();
@@ -1498,6 +1503,7 @@ mod tests {
                 ],
                 ..OdpSlide::default()
             }],
+            ..OdpDeck::default()
         };
         let bytes = write_odp_deck(&deck).unwrap();
         let pkg = crate::package::OdfPackage::read(&bytes).unwrap();
@@ -1575,6 +1581,7 @@ mod tests {
                 ],
                 ..OdpSlide::default()
             }],
+            ..OdpDeck::default()
         };
         let back = read_odp_deck(&write_odp_deck(&deck).unwrap()).unwrap();
         let s = &back.slides[0].shapes;
@@ -1619,7 +1626,7 @@ mod tests {
     }
 
     #[test]
-    fn enhanced_paths_with_formulas_or_arcs_are_not_read_as_points() {
+    fn enhanced_paths_are_read_as_points() {
         let doc = |d: &str| {
             format!(
                 r#"<draw:custom-shape svg:x="0cm" svg:y="0cm" svg:width="2cm" svg:height="2cm"><draw:enhanced-geometry svg:viewBox="0 0 100 100" draw:enhanced-path="{d}"/></draw:custom-shape>"#
@@ -1644,8 +1651,11 @@ mod tests {
             (x - 720_000).abs() < 200 && (y - 720_000).abs() < 200,
             "{x} {y}"
         );
+        // A formula the geometry does not have.
         assert!(read("M ?f0 0 L 100 100 N").is_none());
-        assert!(read("M 0 0 U 50 50 50 50 0 360 N").is_none());
+        // §19.145 `U`: a whole ellipse in four curves from its right end.
+        let p = read("U 50 50 50 50 0 360 N").unwrap();
+        assert_eq!(p[0].segs.len(), 5, "{p:?}");
     }
 
     #[test]
@@ -1681,6 +1691,7 @@ mod tests {
                 }],
                 ..OdpSlide::default()
             }],
+            ..OdpDeck::default()
         };
         let back = read_odp_deck(&write_odp_deck(&deck).unwrap()).unwrap();
         let l = &back.slides[0].shapes[0];
@@ -1718,6 +1729,7 @@ mod tests {
                 }],
                 ..OdpSlide::default()
             }],
+            ..OdpDeck::default()
         };
         let back = read_odp_deck(&write_odp_deck(&deck).unwrap()).unwrap();
         assert_eq!(back.slides[0].shapes[0].shadow.as_ref(), Some(&shadow));
@@ -1780,6 +1792,7 @@ mod tests {
                     ..OdpSlide::default()
                 },
             ],
+            ..OdpDeck::default()
         };
         let bytes = write_odp_deck(&deck).unwrap();
         let back = read_odp_deck(&bytes).unwrap();
@@ -1852,6 +1865,7 @@ mod tests {
                     ..OdpSlide::default()
                 },
             ],
+            ..OdpDeck::default()
         };
         let back = read_odp_deck(&write_odp_deck(&deck).unwrap()).unwrap();
         assert_eq!(back.slides[0].transition.as_ref(), Some(&t));
@@ -1949,6 +1963,7 @@ mod tests {
                 animations: animations.clone(),
                 ..OdpSlide::default()
             }],
+            ..OdpDeck::default()
         };
         let back = read_odp_deck(&write_odp_deck(&deck).unwrap()).unwrap();
         assert_eq!(back.slides[0].animations, animations);

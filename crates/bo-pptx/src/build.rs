@@ -11,6 +11,8 @@ use bo_opc::xml::escape;
 use bo_opc::{ContentTypes, Package};
 use std::fmt::Write as _;
 
+use bo_drawingml::chart::URI_CHART as NS_CHART;
+
 const NS: &str = r#"xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main""#;
 const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
 const CT: &str = "application/vnd.openxmlformats-officedocument.";
@@ -453,6 +455,16 @@ pub struct MediaSpec {
     pub video: bool,
 }
 
+/// A chart part (§21.2 `c:chartSpace`) and the workbook it takes its data from, which it names
+/// as the relationship `rId1`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ChartSpec {
+    /// The chart part.
+    pub xml: Vec<u8>,
+    /// The workbook, an `.xlsx` file.
+    pub workbook: Vec<u8>,
+}
+
 /// Media type of a video or audio extension.
 fn clip_type(ext: &str) -> Option<&'static str> {
     Some(match ext {
@@ -534,10 +546,15 @@ pub struct ShapeSpec {
     pub table: Option<TableSpec>,
     /// Custom outline (§20.1.9.8 `custGeom`) in EMU inside the shape's box, over `geometry`.
     pub path: Option<Vec<PathSpec>>,
+    /// Where the text stands in `path`: left, top, right, bottom in EMU (§20.1.9.22 `rect`);
+    /// `None`: the whole box.
+    pub text_area: Option<[i64; 4]>,
     /// Outer shadow (§20.1.8.49 `outerShdw` in `effectLst`).
     pub shadow: Option<ShadowSpec>,
     /// A clip the picture plays (its poster frame is `picture`).
     pub media: Option<MediaSpec>,
+    /// A chart instead of a shape.
+    pub chart: Option<ChartSpec>,
     /// The groups around the shape (§19.3.1.22 grpSp), outermost first, by a number of their own
     /// on the slide. The shapes of a group follow each other.
     pub group: Vec<u32>,
@@ -591,6 +608,11 @@ pub enum PathSeg {
 /// A table (§21.1.3.13 `tbl`) with direct cell formatting, no table style.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct TableSpec {
+    /// Table style (§21.1.3.15 `tableStyleId`): what the cells do not say is the style's.
+    pub style: Option<String>,
+    /// Parts of the style in use: first row, last row, first column, last column, rows and
+    /// columns in turn (§21.1.3.15 `tblPr`).
+    pub parts: [bool; 6],
     /// Column widths in EMU (§21.1.3.2 `gridCol`).
     pub columns: Vec<i64>,
     /// Rows.
@@ -1035,8 +1057,13 @@ fn xfrm(s: &ShapeSpec) -> String {
 fn geometry(s: &ShapeSpec) -> String {
     if let Some(paths) = s.path.as_ref().filter(|p| !p.is_empty()) {
         // §20.1.9.8 custGeom: avLst, gdLst, ahLst, cxnLst, rect, pathLst in schema order.
-        let mut out = String::from(
-            r#"<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l="l" t="t" r="r" b="b"/><a:pathLst>"#,
+        // The path is as large as the box: a coordinate of the rect is one of the shape.
+        let [l, t, r, b] = s.text_area.map_or_else(
+            || ["l", "t", "r", "b"].map(str::to_owned),
+            |v| v.map(|v| v.to_string()),
+        );
+        let mut out = format!(
+            r#"<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l="{l}" t="{t}" r="{r}" b="{b}"/><a:pathLst>"#,
         );
         for p in paths {
             let _ = write!(
@@ -1097,7 +1124,7 @@ fn geometry(s: &ShapeSpec) -> String {
 
 /// A table cell (§21.1.3.16 `tc`): its text body and `tcPr` (margins, anchor, borders in
 /// the schema's order `lnL lnR lnT lnB`, then the fill).
-fn cell_xml(c: &CellSpec, links: &Links) -> String {
+fn cell_xml(c: &CellSpec, styled: bool, links: &Links) -> String {
     let mut a = String::new();
     if c.grid_span > 1 {
         let _ = write!(a, r#" gridSpan="{}""#, c.grid_span);
@@ -1136,16 +1163,17 @@ fn cell_xml(c: &CellSpec, links: &Links) -> String {
                     w.clamp(0, 20_116_800)
                 );
             }
+            None if styled => {}
             None => {
                 let _ = write!(pr, "<a:{tag}><a:noFill/></a:{tag}>");
             }
         }
     }
-    pr.push_str(
-        &c.fill
-            .as_deref()
-            .map_or_else(|| "<a:noFill/>".to_owned(), solid),
-    );
+    match c.fill.as_deref() {
+        Some(f) => pr.push_str(&solid(f)),
+        None if styled => {}
+        None => pr.push_str("<a:noFill/>"),
+    }
     format!(
         r#"<a:tc{a}><a:txBody><a:bodyPr/><a:lstStyle/>{paras}</a:txBody><a:tcPr marL="{l}" marR="{r}" marT="{t}" marB="{b}"{anchor}>{pr}</a:tcPr></a:tc>"#
     )
@@ -1161,16 +1189,32 @@ fn table_xml(nv: &str, s: &ShapeSpec, t: &TableSpec, links: &Links) -> String {
     for r in &t.rows {
         let _ = write!(rows, r#"<a:tr h="{}">"#, r.height.max(0));
         for c in r.cells.iter().take(t.columns.len()) {
-            rows.push_str(&cell_xml(c, links));
+            rows.push_str(&cell_xml(c, t.style.is_some(), links));
         }
         // Every row has a cell for every grid column (§21.1.3.18).
         for _ in r.cells.len()..t.columns.len() {
-            rows.push_str(&cell_xml(&CellSpec::default(), links));
+            rows.push_str(&cell_xml(&CellSpec::default(), t.style.is_some(), links));
         }
         rows.push_str("</a:tr>");
     }
+    let style = t.style.as_ref().map_or_else(
+        || "<a:tblPr/>".to_owned(),
+        |id| {
+            let names = [
+                "firstRow", "lastRow", "firstCol", "lastCol", "bandRow", "bandCol",
+            ];
+            let mut parts = String::new();
+            for (name, _) in names.iter().zip(t.parts).filter(|(_, on)| *on) {
+                let _ = write!(parts, r#" {name}="1""#);
+            }
+            format!(
+                "<a:tblPr{parts}><a:tableStyleId>{}</a:tableStyleId></a:tblPr>",
+                escape(id)
+            )
+        },
+    );
     format!(
-        r#"<p:graphicFrame><p:nvGraphicFramePr>{nv}<p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="{}" y="{}"/><a:ext cx="{}" cy="{}"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr/><a:tblGrid>{grid}</a:tblGrid>{rows}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>"#,
+        r#"<p:graphicFrame><p:nvGraphicFramePr>{nv}<p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="{}" y="{}"/><a:ext cx="{}" cy="{}"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl>{style}<a:tblGrid>{grid}</a:tblGrid>{rows}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>"#,
         s.x,
         s.y,
         s.cx.max(0),
@@ -1216,6 +1260,8 @@ pub(crate) fn paint_xml(p: &Paint, rid: Option<&str>) -> String {
 struct Refs<'a> {
     /// Relationship of the picture.
     picture: Option<&'a str>,
+    /// Relationship of the chart.
+    chart: Option<&'a str>,
     /// Relationship of the picture of the fill.
     fill: Option<&'a str>,
     /// Relationships of the clip: link and embedding.
@@ -1229,6 +1275,7 @@ fn shape_xml(
     s: &ShapeSpec,
     Refs {
         picture: rid,
+        chart,
         fill: fill_rid,
         clip,
         master,
@@ -1243,6 +1290,16 @@ fn shape_xml(
     let nv = c_nv_pr(id, &escape(&name), s.link.as_ref(), links);
     if let Some(t) = &s.table {
         return table_xml(&nv, s, t, links);
+    }
+    if let Some(rid) = chart {
+        // §19.3.1.21 graphicFrame with a §21.2.2.27 chart.
+        return format!(
+            r#"<p:graphicFrame><p:nvGraphicFramePr>{nv}<p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="{}" y="{}"/><a:ext cx="{}" cy="{}"/></p:xfrm><a:graphic><a:graphicData uri="{NS_CHART}"><c:chart xmlns:c="{NS_CHART}" r:id="{rid}"/></a:graphicData></a:graphic></p:graphicFrame>"#,
+            s.x,
+            s.y,
+            s.cx.max(0),
+            s.cy.max(0)
+        );
     }
     let mut sp_pr = format!("{}{}", xfrm(s), geometry(s));
     if let Some(p) = &s.fill {
@@ -1758,6 +1815,7 @@ fn media_type(ext: &str) -> Option<&'static str> {
         "tiff" | "tif" => "image/tiff",
         "emf" => "image/x-emf",
         "wmf" => "image/x-wmf",
+        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         _ => return None,
     })
 }
@@ -1767,6 +1825,7 @@ fn media_type(ext: &str) -> Option<&'static str> {
 struct Media {
     pictures: usize,
     clips: usize,
+    charts: usize,
     /// Extensions with a default content type.
     exts: Vec<String>,
 }
@@ -1795,6 +1854,33 @@ impl Media {
         let rid = format!("rId{}", rels.len() + 1);
         rels.push((rid.clone(), "image".into(), format!("../{file}")));
         Some(rid)
+    }
+
+    /// Writes a chart with its workbook and returns its relationship.
+    fn chart(&mut self, pkg: &mut Package, rels: &mut Rels, c: &ChartSpec) -> String {
+        self.charts += 1;
+        let n = self.charts;
+        pkg.put_part(&format!("/ppt/charts/chart{n}.xml"), c.xml.clone());
+        pkg.put_part(
+            &format!("/ppt/embeddings/workbook{n}.xlsx"),
+            c.workbook.clone(),
+        );
+        self.ext("xlsx");
+        pkg.put_part(
+            &format!("/ppt/charts/_rels/chart{n}.xml.rels"),
+            rels_xml(&[rel(
+                "rId1",
+                "package",
+                &format!("../embeddings/workbook{n}.xlsx"),
+            )]),
+        );
+        let rid = format!("rId{}", rels.len() + 1);
+        rels.push((
+            rid.clone(),
+            "chart".into(),
+            format!("../charts/chart{n}.xml"),
+        ));
+        rid
     }
 
     /// Writes a clip and returns its relationships, link and embedding.
@@ -1882,6 +1968,7 @@ fn tree_xml(
         if sh.picture.is_some() && rid.is_none() {
             continue;
         }
+        let chart = sh.chart.as_ref().map(|c| media.chart(pkg, rels, c));
         let fill = match &sh.fill {
             Some(Paint::Picture { picture, .. }) => media.picture(pkg, rels, picture),
             _ => None,
@@ -1913,6 +2000,7 @@ fn tree_xml(
             sh,
             Refs {
                 picture: rid.as_deref(),
+                chart: chart.as_deref(),
                 fill: fill.as_deref(),
                 clip: clip.as_ref().map(|(l, e)| (l.as_str(), e.as_str())),
                 master: on_master,
@@ -2166,6 +2254,12 @@ pub fn build_pptx(deck: &DeckSpec) -> Result<Vec<u8>, bo_opc::OpcError> {
             rels_xml(&rels),
         );
         ct.set_override(&name, &format!("{CT}presentationml.slide+xml"));
+    }
+    for n in 1..=media.charts {
+        ct.set_override(
+            &format!("/ppt/charts/chart{n}.xml"),
+            &format!("{CT}drawingml.chart+xml"),
+        );
     }
     for e in media.exts {
         if let Some(t) = media_type(&e).or_else(|| clip_type(&e)) {

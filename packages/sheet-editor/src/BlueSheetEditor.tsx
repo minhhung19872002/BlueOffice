@@ -939,6 +939,8 @@ interface EditState {
   sheet?: number;
   /** A percent sign came with the first digit. */
   percent?: boolean;
+  /** Began with the content of the cell: parts of it with fonts of their own keep them. */
+  opened?: boolean;
 }
 
 type DialogState =
@@ -2465,8 +2467,7 @@ function SheetEditorInner({
         if (shapeKeys.current === keys) playShapeKeys(editInput);
       }, 3000);
   };
-  const textless =
-    picks.length !== 1 || (shapeSel.objects.length === 1 && !shapeSel.takesText);
+  const textless = picks.length !== 1 || (shapeSel.objects.length === 1 && !shapeSel.takesText);
   useEffect(() => {
     if (textless) playShapeKeys(editInput);
   }, [textless, picks, playShapeKeys, editInput]);
@@ -3207,6 +3208,13 @@ function SheetEditorInner({
               { cmd: 'format', sheet: target, range: at, patch: { numFmt: e.numFmt } },
             ],
           });
+        } else if (e.opened) {
+          await host.exec({
+            cmd: 'setInputs',
+            sheet: target,
+            cells: [[e.pos.row, e.pos.col, e.text]],
+            edited: true,
+          });
         } else {
           await host.setInputs(target, [[e.pos.row, e.pos.col, e.text]]);
         }
@@ -3293,7 +3301,7 @@ function SheetEditorInner({
       const inBar = !!barRef.current && document.activeElement === barRef.current;
       if (!inBar) lastInput.current = 'cell';
       const open = (text: string) => {
-        setEdit({ pos, text, inPlace, sheet });
+        setEdit({ pos, text, inPlace, sheet, opened: initial === undefined });
         setBarText(text);
         if (!inBar) focusInput();
         putEditText(text, text.length);
@@ -3703,7 +3711,21 @@ function SheetEditorInner({
       if (!whole) setStatus(t('sheetEditor.copiedPart'));
       else setStatus(cut ? t('sheetEditor.cutDone') : t('sheetEditor.copied'));
     },
-    [host, selection, extra, sheet, platform, t, picks, exec, clearShape, copied, fail, fileName, cuts],
+    [
+      host,
+      selection,
+      extra,
+      sheet,
+      platform,
+      t,
+      picks,
+      exec,
+      clearShape,
+      copied,
+      fail,
+      fileName,
+      cuts,
+    ],
   );
   const copy = useCallback((cut: boolean) => copied.track(copyNow(cut)), [copied, copyNow]);
 
@@ -7266,7 +7288,7 @@ function SheetEditorInner({
     const put = (base: string, start: number, end: number, pos: CellPos) => {
       const text = base.slice(0, start) + char + base.slice(end);
       const caret = start + char.length - back;
-      setEdit({ pos, text, inPlace: true });
+      setEdit({ pos, text, inPlace: true, opened: edit ? edit.opened : true });
       setBarText(text);
       putEditText(text, caret);
     };
@@ -9701,7 +9723,7 @@ function SheetEditorInner({
             const { row, col } = selection.active;
             const shown = barCell.current;
             if (shown?.sheet === sheet && shown.row === row && shown.col === col)
-              setEdit({ pos: selection.active, text: barText, inPlace: true, sheet });
+              setEdit({ pos: selection.active, text: barText, inPlace: true, sheet, opened: true });
             // The bar still shows the cell selected before.
             else void startEdit(true);
           }}

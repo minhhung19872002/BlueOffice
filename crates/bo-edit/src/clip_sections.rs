@@ -6,7 +6,8 @@
 use crate::clip_cells::How;
 use crate::row_controls::{renumber, ControlIds};
 use crate::section::{effective_hf, hf_slot_mut, HfVariant};
-use crate::{ClipBlocks, EditError, Op, Pos, Result, Selection, Session, Tx};
+use crate::table_delete::{is_para, join, rest_of, End};
+use crate::{id_of, ClipBlocks, EditError, Op, Pos, Result, Selection, Session, Tx};
 use bo_model::index::para_path;
 use bo_model::{Block, Document, HfParts, Paragraph, Section};
 use serde::{Deserialize, Serialize};
@@ -59,31 +60,35 @@ fn own_headers(doc: &Document, si: usize, s: &mut Section) {
     }
 }
 
-/// Deletes from `a` in section `pa[0]` to `b` in a later one (paths in the body): the text left
-/// is in the later section, as the breaks between them are gone.
+/// Deletes from `a` in section `pa[0]` to `b` in a later one: the text left is in the later
+/// section, as the breaks between them are gone; of a table at an end the rows from (or up to)
+/// that end go. `None`: both ends are in one section.
 pub(crate) fn delete_across(
     tx: &mut Tx<'_>,
     a: Pos,
     pa: &[usize],
     b: Pos,
     pb: &[usize],
-) -> Result<Pos> {
-    let (&[sa, ia], &[sb, ib]) = (pa, pb) else {
+) -> Result<Option<Pos>> {
+    let (&[sa, ia, ..], &[sb, ib, ..]) = (pa, pb) else {
         return Err(EditError::BadPath);
     };
-    let (_, p, mut left) = tx.atoms(a.para)?;
-    let (_, q, mut right) = tx.atoms(b.para)?;
-    let end = crate::para::len(&left);
-    crate::para::delete(&mut left, a.offset, end);
-    crate::para::delete(&mut right, 0, b.offset);
+    if sa >= sb {
+        return Ok(None);
+    }
     let old = tx.doc.sections.get(sa..=sb).ok_or(EditError::BadPath)?;
     let (first, last) = (&old[0], &old[old.len() - 1]);
-    let mut blocks = first.blocks.get(..ia).ok_or(EditError::BadPath)?.to_vec();
-    if a.offset > 0 {
-        // The text before a break stays a paragraph of its own.
-        blocks.push(Block::Paragraph(crate::para::with_atoms(&p, left)));
+    let block = |s: &Section, i: usize| s.blocks.get(i).cloned().ok_or(EditError::BadPath);
+    let mut head = rest_of(&block(first, ia)?, pa.get(2), End::Start(a.offset))?;
+    let tail = rest_of(&block(last, ib)?, pb.get(2), End::Stop(b.offset))?;
+    if a.offset == 0 && is_para(head.as_ref()) {
+        // Text before a break stays a paragraph of its own; without any, none does.
+        head = None;
     }
-    blocks.push(Block::Paragraph(crate::para::with_atoms(&q, right)));
+    let mut blocks = first.blocks.get(..ia).ok_or(EditError::BadPath)?.to_vec();
+    let (middle, at) = join(head, tail);
+    let at = ia + at;
+    blocks.extend(middle);
     blocks.extend(
         last.blocks
             .get(ib + 1..)
@@ -102,7 +107,8 @@ pub(crate) fn delete_across(
         remove,
         insert: vec![new],
     })?;
-    Ok(a)
+    let id = id_of(tx.doc, &[sa, at]).ok_or(EditError::BadPath)?;
+    Ok(Some(Pos::new(id, if pa.len() == 2 { a.offset } else { 0 })))
 }
 
 impl Session {

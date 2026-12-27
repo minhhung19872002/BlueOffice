@@ -17,7 +17,7 @@ pub(crate) fn placeholder(class: Option<&str>) -> Option<Placeholder> {
     Some(match class? {
         "title" => Placeholder::Title,
         "subtitle" => Placeholder::SubTitle,
-        "outline" | "text" => Placeholder::Body,
+        "outline" | "text" | "object" | "graphic" | "chart" | "table" => Placeholder::Body,
         "date-time" => Placeholder::Date,
         "footer" => Placeholder::Footer,
         "page-number" => Placeholder::Number,
@@ -45,6 +45,29 @@ pub(crate) fn special_fill(s: &bo_odf::OdpShape) -> Option<Paint> {
         (bo_odf::Paint::Solid(c), Some(o), None, None) => Some(Paint::Clear(c.clone(), o)),
         _ => None,
     }
+}
+
+/// The formula of a frame as the text of a box.
+pub(crate) fn equation(s: &bo_odf::OdpShape) -> Option<ParaSpec> {
+    let zone = bo_math::mathml::from_mathml(s.math.as_deref()?.as_bytes())?;
+    let nodes = bo_math::from_omml(&zone)?;
+    // ECMA-376 Part 1, §22.1.2.78 oMathPara: the equation is a paragraph of its own.
+    let omml = if zone.contains("<m:oMathPara") {
+        zone
+    } else {
+        format!(
+            r#"<m:oMathPara xmlns:m="{}">{zone}</m:oMathPara>"#,
+            bo_math::omml::NS
+        )
+    };
+    Some(ParaSpec {
+        runs: vec![RunSpec {
+            text: bo_math::to_linear(&nodes),
+            omml: Some(omml),
+            ..RunSpec::default()
+        }],
+        ..ParaSpec::default()
+    })
 }
 
 fn background(b: &OdpBackground) -> Option<Paint> {
@@ -167,6 +190,18 @@ pub(crate) fn run(
         font: r.font.clone().filter(|f| Some(f) != base.font.as_ref()),
         link: r.link.as_ref().and_then(link_to),
         hover: None,
+        strike: r.strike.as_deref().map(|s| {
+            if s == "double" {
+                "dblStrike"
+            } else {
+                "sngStrike"
+            }
+            .to_owned()
+        }),
+        highlight: r.highlight.clone(),
+        caps: r.caps.clone(),
+        spacing: r.spacing,
+        omml: r.omml.clone(),
         baseline: r.position * 1000,
         shadow: r.shadow.as_ref().map(|(dx, dy, blur, color)| ShadowSpec {
             blur: *blur,

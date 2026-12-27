@@ -13,7 +13,7 @@ import { createPortal } from 'react-dom';
 import { latestOnly } from '../SmartArtTools';
 import styles from './shapeFormat.module.css';
 
-/** Shows the object at the selection after `steps`; `null`: as it is. */
+/** Shows the object at the selection after `steps`, or the page after a paste; `null`: as it is. */
 export type ShowPreview = (steps: EditCommand[] | null) => void;
 
 const PreviewContext = createContext<ShowPreview | null>(null);
@@ -85,7 +85,11 @@ export function useDrawingPreview({
       timer.current = setTimeout(() => {
         const at = now.current;
         latest(
-          query({ cmd: 'drawingPreview', steps }).then(
+          query(
+            steps[0]?.cmd === 'paste'
+              ? { cmd: 'pastePreview', paste: steps[0] }
+              : { cmd: 'drawingPreview', steps },
+          ).then(
             (r) => (r?.drawingPreview ? { p: r.drawingPreview, edit: at } : null),
             () => null,
           ),

@@ -134,7 +134,7 @@ fn puts_content(cmd: &Command) -> bool {
             | Command::InsertToc(_)
             | Command::MarkTocEntry { .. }
             | Command::InsertReferenceTable { .. }
-            | Command::InsertCrossReference { .. }
+            | Command::InsertCrossReference(_)
             | Command::InsertEquation { .. }
     )
 }

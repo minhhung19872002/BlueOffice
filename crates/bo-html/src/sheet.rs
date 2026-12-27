@@ -154,7 +154,11 @@ pub fn write_range_html(wb: &Workbook, sheet: usize, range: CellRange, locale: &
     );
     if let Some(ws) = wb.sheets.get(sheet) {
         out.push_str("<table style=\"border-collapse:collapse\">\n");
-        let used = ws.used_range().map_or(range.first, |u| u.last);
+        let mut used = ws.used_range().map_or(range.first, |u| u.last);
+        for m in bo_sheet::merged::touching(ws, &range) {
+            used.row = used.row.max(m.last.row);
+            used.col = used.col.max(m.last.col);
+        }
         let last = |to: u32, used: u32, first: u32| to.min(used).max(first);
         let area = CellRange::new(
             range.first,

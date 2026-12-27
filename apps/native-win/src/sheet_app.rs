@@ -846,10 +846,15 @@ impl Shell {
                     text,
                     html,
                     internal,
-                } => win32::set_clipboard(&text, &html, &internal),
+                } => win32::set_cells(&text, &html, &internal),
                 Request::Paste => {
-                    let (_, _, text) = win32::read_clipboard();
-                    redraw |= self.view.paste(text);
+                    let there = win32::read_cells();
+                    redraw |= self.view.paste_forms(
+                        there.cells.as_deref(),
+                        there.xml.as_deref(),
+                        there.html.as_deref(),
+                        there.text,
+                    );
                 }
                 Request::New => spawn_self(None),
                 Request::Open => {

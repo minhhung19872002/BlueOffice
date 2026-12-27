@@ -1,0 +1,116 @@
+import { expect, test, type Page } from '@playwright/test';
+
+// Cells between two BlueSheet windows and from other programs. The name ends with "paste": it
+// runs in the clipboard project (one spec at a time).
+
+test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
+
+async function openSheet(page: Page) {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/sheet');
+  await expect(page.getByTestId('sheet-canvas')).toHaveAttribute('data-rendered', /\d+/);
+  return errors;
+}
+
+async function goTo(page: Page, ref: string) {
+  const box = page.getByLabel('Hộp tên');
+  await box.click();
+  await box.fill(ref);
+  await box.press('Enter');
+  await expect(page.getByLabel('Ô đang nhập')).toBeFocused();
+}
+
+async function type(page: Page, ref: string, text: string) {
+  await goTo(page, ref);
+  await page.keyboard.type(text);
+  await page.keyboard.press('Enter');
+}
+
+async function expectInput(page: Page, ref: string, input: string) {
+  await goTo(page, ref);
+  await expect(page.getByLabel('Thanh công thức')).toHaveValue(input);
+}
+
+test('formulas and formats go to another window', async ({ page, context }) => {
+  const errors = await openSheet(page);
+  await type(page, 'A1', '2');
+  await type(page, 'B1', '=A1*3');
+  await goTo(page, 'B1');
+  await page.keyboard.press('Control+b');
+  await goTo(page, 'A1:B1');
+  await page.keyboard.press('Control+c');
+  await expect(page.getByTestId('copy-mark')).toHaveCount(1);
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('2\t6');
+
+  const other = await context.newPage();
+  const more = await openSheet(other);
+  await goTo(other, 'D4');
+  await other.keyboard.press('Control+v');
+  await expect(other.getByTestId('sheet-overlay')).toHaveAttribute('data-sel', 'D4:E4');
+  await expectInput(other, 'E4', '=D4*3');
+  await expect(other.locator('[data-command="format.bold"]').first()).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  // One step back takes all of it.
+  await other.keyboard.press('Control+z');
+  await expectInput(other, 'E4', '');
+  await expectInput(other, 'D4', '');
+  expect([...errors, ...more]).toEqual([]);
+});
+
+test('a table of another program comes with its numbers', async ({ page }) => {
+  const errors = await openSheet(page);
+  await page.evaluate(async () => {
+    const html = '<table><tr><td style="font-weight:700">Tên</td><td>1.234,5</td></tr></table>';
+    await navigator.clipboard.write([
+      new ClipboardItem({
+        'text/html': new Blob([html], { type: 'text/html' }),
+        'text/plain': new Blob(['Tên\t1.234,5'], { type: 'text/plain' }),
+      }),
+    ]);
+  });
+  await goTo(page, 'B2');
+  await page.keyboard.press('Control+v');
+  await expect(page.getByTestId('sheet-overlay')).toHaveAttribute('data-sel', 'B2:C2');
+  await expectInput(page, 'B2', 'Tên');
+  await expectInput(page, 'C2', '1234,5');
+  expect(errors).toEqual([]);
+});
+
+test('a whole column is copied', async ({ page }) => {
+  const errors = await openSheet(page);
+  await type(page, 'A1', '1');
+  await type(page, 'A3', '=A1+1');
+  await type(page, 'D9', 'cũ');
+  await goTo(page, 'A:A');
+  await page.keyboard.press('Control+c');
+  await expect(page.getByTestId('copy-mark')).toHaveCount(1);
+  await goTo(page, 'D1');
+  await page.keyboard.press('Control+v');
+  await expectInput(page, 'D3', '=D1+1');
+  await expectInput(page, 'D9', '');
+  expect(errors).toEqual([]);
+});
+
+test('several ranges are copied as one block, or not at all', async ({ page }) => {
+  const errors = await openSheet(page);
+  await type(page, 'A1', '1');
+  await type(page, 'C1', '=A1+2');
+  await goTo(page, 'A1,C1');
+  await page.keyboard.press('Control+c');
+  await expect(page.getByTestId('copy-mark')).toHaveCount(2);
+  await goTo(page, 'E5');
+  await page.keyboard.press('Control+v');
+  await expect(page.getByTestId('sheet-overlay')).toHaveAttribute('data-sel', 'E5:F5');
+  await expectInput(page, 'F5', '3');
+  // Not one block: said, and nothing is pasted.
+  await goTo(page, 'A1,C3');
+  await page.keyboard.press('Control+c');
+  await expect(page.getByTestId('copy-mark')).toHaveCount(0);
+  await goTo(page, 'H8');
+  await page.keyboard.press('Control+v');
+  await expectInput(page, 'H8', '');
+  expect(errors).toEqual([]);
+});

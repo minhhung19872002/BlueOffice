@@ -36,20 +36,14 @@ fn source() -> SheetEngine {
     let mut e = SheetEngine::new();
     e.new_workbook("source.xlsx").unwrap();
     e.add_sheet(Some("Other one")).unwrap();
-    run(
-        &mut e,
-        &json!({ "cmd": "renameSheet", "sheet": 0, "name": "Src" }),
-    );
+    e.rename_sheet(0, "Src").unwrap();
     e
 }
 
 fn target() -> SheetEngine {
     let mut e = SheetEngine::new();
     e.new_workbook("b.xlsx").unwrap();
-    run(
-        &mut e,
-        &json!({ "cmd": "renameSheet", "sheet": 0, "name": "Dst" }),
-    );
+    e.rename_sheet(0, "Dst").unwrap();
     e
 }
 
@@ -247,6 +241,61 @@ fn tables_of_other_programs() {
     assert_eq!(ws.merges.len(), 1);
     let none = run(&mut b, &json!({ "cmd": "takeClip", "html": "<p>x</p>" }));
     assert_eq!(none["taken"], false);
+}
+
+#[test]
+fn a_whole_table_is_a_table_in_the_other_workbook() {
+    let mut a = source();
+    put(
+        &mut a,
+        0,
+        &[("A1", "a"), ("B1", "b"), ("A2", "1"), ("A3", "2")],
+    );
+    run(
+        &mut a,
+        &json!({ "cmd": "createTable", "sheet": 0, "range": rng("A1:B3") }),
+    );
+    let name = a.workbook().unwrap().sheets[0].tables[0].name.clone();
+    put(
+        &mut a,
+        0,
+        &[("B2", "=[@a]*2"), ("D1", &format!("=SUM({name}[a])"))],
+    );
+    let clip = data(&mut a, "A1:D3");
+    let mut b = target();
+    run(&mut b, &json!({ "cmd": "takeClip", "data": clip["data"] }));
+    for (at, sum) in [("C3", "F3"), ("C13", "F13")] {
+        paste(&mut b, at, &json!({}));
+        assert_eq!(value(&b, sum), CellValue::Number(3.0));
+    }
+    let ws = &b.workbook().unwrap().sheets[0];
+    assert_eq!(ws.tables.len(), 2);
+    assert_eq!(ws.tables[0].range.to_string(), "C3:D5");
+    // The first one has its name, the next one another.
+    assert_eq!(ws.tables[0].name, name);
+    assert_ne!(ws.tables[1].name, name);
+    assert!(b.workbook().unwrap().external_links.is_empty());
+}
+
+#[test]
+fn a_workbook_as_xml_brings_values_and_formulas() {
+    let xml =
+        "<?xml version=\"1.0\"?><Workbook xmlns=\"urn:schemas-microsoft-com:office:spreadsheet\"\
+        xmlns:ss=\"urn:schemas-microsoft-com:office:spreadsheet\"><Worksheet ss:Name=\"S\"><Table>\
+        <Row><Cell><Data ss:Type=\"Number\">1.23456</Data></Cell>\
+        <Cell ss:Formula=\"=RC[-1]*2\"><Data ss:Type=\"Number\">2.46912</Data></Cell>\
+        <Cell ss:Formula=\"=Other!R1C1\"><Data ss:Type=\"Number\">9</Data></Cell></Row>\
+        </Table></Worksheet></Workbook>\0";
+    let mut b = target();
+    let took = run(&mut b, &json!({ "cmd": "takeClip", "xml": xml }));
+    assert_eq!(took["taken"], true);
+    paste(&mut b, "C3", &json!({}));
+    assert_eq!(value(&b, "C3"), CellValue::Number(1.23456));
+    assert_eq!(input(&b, "D3"), "=C3*2");
+    assert_eq!(value(&b, "E3"), CellValue::Number(9.0));
+    assert_eq!(input(&b, "E3"), "9");
+    let bad = json!({ "cmd": "takeClip", "xml": "<x/>" }).to_string();
+    assert!(b.exec_json(&bad).is_err());
 }
 
 #[test]

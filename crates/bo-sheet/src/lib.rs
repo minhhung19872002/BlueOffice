@@ -68,6 +68,7 @@ pub mod style;
 pub mod style_area;
 pub mod style_import;
 pub mod table;
+pub mod table_copy;
 pub mod table_reload;
 pub mod table_style;
 pub mod timeline;

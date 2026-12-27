@@ -452,6 +452,10 @@ pub struct SheetView {
     modified: bool,
     /// Copied range (dashed frame) while the clipboard holds it.
     copied: Option<(usize, CellRange)>,
+    /// The engine's copied cells are those of another window or program.
+    foreign: bool,
+    /// What the own copy put on the clipboard for other windows.
+    own_cells: Option<u64>,
     /// The last copy failed: the clipboard still has the text of the one before.
     copy_failed: bool,
     /// Text clipboard form of the last copy (recognises our own data when pasting).
@@ -498,6 +502,13 @@ fn prev_char(s: &str, i: usize) -> usize {
 
 fn next_char(s: &str, i: usize) -> usize {
     s[i..].chars().next().map_or(i, |c| i + c.len_utf8())
+}
+
+fn fingerprint(text: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut h);
+    h.finish()
 }
 
 impl SheetView {
@@ -547,6 +558,8 @@ impl SheetView {
             stats: Stats::default(),
             modified: false,
             copied: None,
+            foreign: false,
+            own_cells: None,
             copy_failed: false,
             clip_text: String::new(),
             error: None,
@@ -1826,44 +1839,80 @@ impl SheetView {
     /// Copy (or cut) the selection: engine clipboard plus the text form for other
     /// applications (tab-separated displayed values), returned; empty when it failed.
     pub fn copy(&mut self, cut: bool) -> String {
-        let (r0, c0, r1, c1) = self.range_bounds();
-        if !self.run(json!({ "cmd": "copy", "range": self.rng(), "cut": cut })) {
-            // `error` says why; the next paste brings nothing instead of the copy before.
-            self.copied = None;
-            self.copy_failed = true;
-            return String::new();
-        }
+        let sheet = self.sheet;
+        let cmd = json!({ "cmd": "copy", "sheet": sheet, "range": self.rng(), "cut": cut });
+        let copied = match self.engine.exec_json(&cmd.to_string()) {
+            Ok(out) => serde_json::from_str::<Value>(&out).unwrap_or_default(),
+            Err(e) => {
+                // `error` says why; the next paste brings nothing instead of the copy before.
+                self.error = Some(e.to_string());
+                self.copied = None;
+                self.copy_failed = true;
+                self.foreign = false;
+                self.clip_text.clear();
+                return String::new();
+            }
+        };
         self.copy_failed = false;
-        self.copied = Some((self.sheet, self.range()));
-        let (lr, lc) = self
-            .engine
-            .workbook()
-            .and_then(|w| w.sheets.get(self.sheet))
-            .map_or((0, 0), |ws| {
-                (
-                    ws.cells.keys().next_back().map_or(0, |k| k.0),
-                    ws.cells.keys().map(|k| k.1).max().unwrap_or(0),
-                )
-            });
-        let mut out = String::new();
-        for r in r0..=r1.min(lr.max(r0)) {
-            let line: Vec<String> = (c0..=c1.min(lc.max(c0)))
-                .map(|c| {
-                    self.engine
-                        .cell(self.sheet, r, c)
-                        .map(|d| d.display)
-                        .unwrap_or_default()
-                })
-                .collect();
-            out.push_str(&line.join("\t"));
-            out.push_str("\r\n");
-        }
+        self.foreign = false;
+        self.copied = Some((sheet, self.range()));
+        let mut out = copied["text"].as_str().unwrap_or_default().to_owned();
+        out.push_str("\r\n");
         // Copying is not a change of the workbook; cutting is.
         if cut {
             self.modified = true;
         }
         self.clip_text.clone_from(&out);
         out
+    }
+
+    /// The cells just copied for other windows and as a table, and whether they are all there.
+    pub fn copied_forms(&mut self, name: &str) -> (String, String, bool) {
+        let cmd = json!({ "cmd": "clipData", "name": name });
+        let out = (self.engine.exec_json(&cmd.to_string()).ok())
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .unwrap_or_default();
+        let of = |k: &str| out[k].as_str().unwrap_or_default().to_owned();
+        let data = of("data");
+        self.own_cells = Some(fingerprint(&data));
+        (data, of("html"), out["left"] != true)
+    }
+
+    /// Takes the cells of another window or program as the copied ones, the best form that can
+    /// be read; not when the clipboard still has the own copy (its text is pasted when the
+    /// moving border is gone).
+    pub fn take_forms(
+        &mut self,
+        cells: Option<&str>,
+        xml: Option<&[u8]>,
+        html: Option<&str>,
+        text: Option<&str>,
+    ) {
+        let same = |a: &str, b: &str| a.replace("\r\n", "\n") == b.replace("\r\n", "\n");
+        let ours = match cells {
+            Some(c) => self.own_cells == Some(fingerprint(c)),
+            None => !self.foreign && text.is_none_or(|t| same(t, &self.clip_text)),
+        };
+        if ours {
+            return;
+        }
+        let xml = xml.map(String::from_utf8_lossy);
+        let forms = [
+            cells.map(|t| ("data", t)),
+            xml.as_deref().map(|t| ("xml", t)),
+            html.map(|t| ("html", t)),
+        ];
+        for (form, content) in forms.into_iter().flatten() {
+            let cmd = json!({ "cmd": "takeClip", form: content });
+            let out = self.engine.exec_json(&cmd.to_string());
+            if out.is_ok_and(|t| t.contains("true")) {
+                self.foreign = true;
+                self.copied = None;
+                self.copy_failed = false;
+                self.clip_text = text.unwrap_or_default().to_owned();
+                return;
+            }
+        }
     }
 
     /// Paste: the engine's own copy when the system clipboard still holds its text, else the
@@ -1876,12 +1925,12 @@ impl SheetView {
         if ours && self.copy_failed {
             return false;
         }
-        let own = self.copied.is_some() && ours;
+        let own = (self.copied.is_some() || self.foreign) && ours;
         if own {
             let ok = self.run(json!({ "cmd": "paste", "row": r, "col": c, "range": self.rng() }));
             if ok {
                 // A cut moves once.
-                if self.engine.clipboard().is_none() {
+                if !self.foreign && self.engine.clipboard().is_none() {
                     self.copied = None;
                 }
             }

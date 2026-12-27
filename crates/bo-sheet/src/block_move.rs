@@ -157,6 +157,7 @@ impl BlockMove {
         ws.comments.sort_by_key(|c| (c.cell.row, c.cell.col));
         ws.tables.extend(tables.into_iter().filter_map(|mut t| {
             t.range = self.moved(&t.range)?;
+            crate::table::sync_filter(&mut t);
             Some(t)
         }));
         for i in [self.from_sheet, self.to_sheet] {

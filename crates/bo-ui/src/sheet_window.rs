@@ -1357,12 +1357,26 @@ impl SheetWindow {
             "edit.copy" | "edit.cut" => {
                 let text = self.view.copy(id == "edit.cut");
                 if text.is_empty() {
+                    // Not copied: what was on the clipboard is not to be taken for it.
+                    self.requests.push(Request::SetClipboard {
+                        text,
+                        html: String::new(),
+                        internal: String::new(),
+                    });
                     return true;
+                }
+                let name = self.name.clone();
+                let (internal, html, whole) = self.view.copied_forms(&name);
+                if !whole {
+                    self.status = self.t(
+                        "sheetEditor.copiedPart",
+                        "Copied, but too much for other windows",
+                    );
                 }
                 self.requests.push(Request::SetClipboard {
                     text,
-                    html: String::new(),
-                    internal: String::new(),
+                    html,
+                    internal,
                 });
                 true
             }
@@ -1512,6 +1526,19 @@ impl SheetWindow {
 
     /// Paste the clipboard the host read (`text` form).
     pub fn paste(&mut self, text: Option<String>) -> bool {
+        self.view.paste(text)
+    }
+
+    /// [`SheetWindow::paste`] with the richer forms the clipboard has: cells of another window,
+    /// a workbook as XML, a page with a table.
+    pub fn paste_forms(
+        &mut self,
+        cells: Option<&str>,
+        xml: Option<&[u8]>,
+        html: Option<&str>,
+        text: Option<String>,
+    ) -> bool {
+        self.view.take_forms(cells, xml, html, text.as_deref());
         self.view.paste(text)
     }
 

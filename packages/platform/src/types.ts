@@ -1260,11 +1260,21 @@ export type EditCommand =
   | { cmd: 'insertRuby'; ruby: RubySpec; replace?: boolean }
   | { cmd: 'equationTemplates' }
   | { cmd: 'equation' }
-  | { cmd: 'equationFormat'; linear: boolean }
+  | { cmd: 'equationFormat'; linear: boolean; all?: boolean }
   /** Edit an equation in place (CORE-MATH-010): enter it, move / type / delete inside it, build up. */
   | { cmd: 'mathEnter'; end?: boolean }
   | { cmd: 'mathMove'; motion: MathMotion }
   | { cmd: 'mathInsert'; text: string }
+  /** The selected equation on a line of its own, or in the text. */
+  | { cmd: 'equationDisplay'; display: boolean; justify?: EquationJustify }
+  /** A gallery of the Equation tab, in `structures`. */
+  | { cmd: 'mathStructures'; gallery: string }
+  /** Insert a structure (`MathStructureItem.id`) into the equation, or as a new one. */
+  | { cmd: 'mathStructure'; id: string }
+  /** What is typed next in the equation is ordinary text. */
+  | { cmd: 'mathText'; on: boolean }
+  /** The linear form is LaTeX rather than UnicodeMath. */
+  | { cmd: 'mathLatex'; on: boolean }
   | { cmd: 'mathDelete'; back?: boolean }
   | { cmd: 'mathAutobuild' }
   /** Grammar and style as you type (CORE-GRAM-001). */
@@ -1938,16 +1948,34 @@ export interface EquationTemplate {
   id: string;
   /** UnicodeMath. */
   linear: string;
-  /** Built up, for menus: points around a baseline at y = 0. */
-  picture?: {
-    w: number;
-    asc: number;
-    desc: number;
-    /** x, y, scale and the outline in font units. */
-    glyphs: [number, number, number, string][];
-    /** x1, y1, x2, y2, width. */
-    rules: [number, number, number, number, number][];
-  };
+  picture?: EquationPicture;
+}
+
+/** An equation built up, for menus: points around a baseline at y = 0. */
+export interface EquationPicture {
+  w: number;
+  asc: number;
+  desc: number;
+  /** x, y, scale and the outline in font units. */
+  glyphs: [number, number, number, string][];
+  /** x1, y1, x2, y2, width. */
+  rules: [number, number, number, number, number][];
+  /** Empty arguments: left, top, width, height. */
+  empty?: [number, number, number, number][];
+}
+
+/** A titled part of a gallery of the Equation tab (`mathStructures`). */
+export interface MathSection {
+  id: string;
+  items: MathStructureItem[];
+}
+
+export interface MathStructureItem {
+  id: string;
+  /** Key of its name; `what` the operator, function or brackets it is about. */
+  name: string;
+  what: string;
+  picture?: EquationPicture;
 }
 
 export interface EditResult {
@@ -2059,6 +2087,8 @@ export interface EditResult {
   autoTextTip?: import('./buildingBlocks').BlockInfo | null;
   /** The document's editing restriction, when it has one. */
   protection?: ProtectionInfo;
+  /** The gallery of `mathStructures`. */
+  structures?: MathSection[];
   /** Equation templates (`equationTemplates`). */
   templates?: EquationTemplate[];
   /** Current AutoCorrect options (`autoCorrect`). */
@@ -2367,11 +2397,16 @@ export interface MathState {
   offset: number;
   /** A structure is selected (the next Backspace / Delete removes it). */
   selected: boolean;
+  /** What is typed is ordinary text. */
+  text?: boolean;
   /** Box of the whole equation. */
   zone: SelRect;
   /** Empty slots (drawn as placeholders). */
   placeholders: SelRect[];
 }
+
+/** Where a display equation stands on its line. */
+export type EquationJustify = 'left' | 'right' | 'center' | 'centerGroup';
 
 export interface EquationInfo {
   /** UnicodeMath linear form. */
@@ -2380,6 +2415,10 @@ export interface EquationInfo {
   display: boolean;
   /** Currently shown in the linear form. */
   isLinear: boolean;
+  /** The linear form that is typed and written is LaTeX. */
+  latex?: boolean;
+  /** Where a display equation stands, when it says so (default `centerGroup`). */
+  justify?: EquationJustify;
 }
 
 /** A misspelt word: wavy line on `page` from `x` to `x + w` at `y` (points). */
@@ -3036,6 +3075,17 @@ export type SlideCommand =
     }
   /** Chart Design gallery of the selected chart (answer in `chartGallery`). */
   | { cmd: 'chartGallery'; id?: number; width?: number; height?: number }
+  /** The equations of a box in the linear format and the templates of new ones (`equation`). */
+  | { cmd: 'equation'; id?: number }
+  /** A box with an equation typed as UnicodeMath or LaTeX. */
+  | {
+      cmd: 'insertEquation';
+      text: string;
+      latex?: boolean;
+      rect?: { x: number; y: number; w: number; h: number };
+    }
+  /** New content of equation `index` of a box; its size and colour stay. */
+  | { cmd: 'setEquation'; id?: number; index?: number; text: string; latex?: boolean }
   /** Cells of the embedded workbook the chart plots, or would plot over `range` (`chartSource`). */
   | { cmd: 'chartSource'; id?: number; range?: string; byRow?: boolean }
   /** Plot other cells; nothing given = read the present ones again (Refresh Data). */
@@ -3851,6 +3901,8 @@ export interface SlideEditResult {
   chartGallery?: import('./chartDesign').ChartGallery;
   /** SVG picture (`chartPreview`). */
   chartPreview?: string;
+  /** Answer of `equation`: `null` items are equations the linear format cannot hold. */
+  equation?: { id: number | null; items: (EquationInfo | null)[]; templates: EquationTemplate[] };
   /** Answer of `chartSource`. */
   chartSource?: {
     range: string | null;

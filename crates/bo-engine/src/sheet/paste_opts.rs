@@ -19,10 +19,9 @@ pub(super) struct PasteExtras {
 }
 
 impl SheetEngine {
-    /// Prepare the extras of a paste at column `col` of `sheet` (before the edit).
+    /// Prepare the extras of a paste at column `col` (before the edit).
     pub(super) fn paste_extras(
         &mut self,
-        sheet: usize,
         col: u32,
         transpose: bool,
         col_widths: bool,
@@ -36,14 +35,12 @@ impl SheetEngine {
         let Some(clip) = self.clip.clone().filter(|_| col_widths && !transpose) else {
             return Ok(out);
         };
-        let (first, last) = (clip.range.first.col, clip.range.last.col);
-        let src = self.wb()?.sheets.get(clip.sheet);
-        for c in src.map_or(&[][..], |ws| ws.cols.as_slice()) {
-            if c.width.is_none() && !c.hidden {
-                continue;
-            }
-            for i in c.min.max(first)..=c.max.min(last) {
-                out.widths.push((col + (i - first), c.clone()));
+        let cols = (self.wb()?.sheets.get(clip.sheet)).map_or(&[][..], |ws| ws.cols.as_slice());
+        for i in 0..clip.range.cols() {
+            let from = clip.source(0, i).col;
+            let own = cols.iter().find(|c| c.min <= from && from <= c.max);
+            if let Some(c) = own.filter(|c| c.width.is_some() || c.hidden) {
+                out.widths.push((col + i, c.clone()));
             }
         }
         Ok(out)

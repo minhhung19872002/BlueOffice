@@ -213,6 +213,10 @@ pub struct Clip {
     pub lines: Option<Lines>,
     /// The block is of another workbook: `sheet` is none of this one.
     pub foreign: Option<std::sync::Arc<super::clip_data::Foreign>>,
+    /// Where the cells were when they are not `range` itself: rows left out, several areas.
+    pub parts: Vec<super::clip_parts::Part>,
+    /// Several areas were copied.
+    pub areas: bool,
 }
 
 /// Cells of a block that are copied and pasted one by one; of larger ones only those with
@@ -1648,6 +1652,9 @@ pub enum SheetCommand {
         /// Cut instead of copy.
         #[serde(default)]
         cut: bool,
+        /// The other selected ranges, copied as one block with `range`.
+        #[serde(default)]
+        areas: Vec<Rng>,
     },
     /// The copied cells for other windows and programs, right after [`SheetCommand::Copy`]:
     /// `{ data?, html?, left }`.
@@ -1665,6 +1672,9 @@ pub enum SheetCommand {
         /// An HTML page or fragment with a table.
         #[serde(default)]
         html: Option<String>,
+        /// A workbook as XML (SpreadsheetML 2003), its first sheet.
+        #[serde(default)]
+        xml: Option<String>,
     },
     /// Pastes the internal clipboard at a cell.
     Paste {
@@ -3346,7 +3356,7 @@ pub(crate) fn column_entries(ws: &Worksheet, row: u32, col: u32) -> Vec<String> 
     out
 }
 
-fn tsv_field(s: &str) -> String {
+pub(super) fn tsv_field(s: &str) -> String {
     if s.contains(['\t', '\n', '\r', '"']) {
         format!("\"{}\"", s.replace('"', "\"\""))
     } else {
@@ -3860,7 +3870,9 @@ impl SheetEngine {
         }
         match cmd {
             C::ClipData { name } => self.clip_data(&name),
-            C::TakeClip { data, html } => self.take_clip(data.as_deref(), html.as_deref()),
+            C::TakeClip { data, html, xml } => {
+                self.take_clip(data.as_deref(), html.as_deref(), xml.as_deref())
+            }
             C::Preview { edit } => self.preview_edit(edit.map(|c| *c)),
             C::SetUiLanguage {
                 language,
@@ -6323,8 +6335,19 @@ impl SheetEngine {
                     None => Value::Null,
                 })
             }
-            C::Copy { sheet, range, cut } => {
-                let copied = self.copy(sheet, range.range(), cut);
+            C::Copy {
+                sheet,
+                range,
+                cut,
+                areas,
+            } => {
+                let copied = if areas.is_empty() {
+                    self.copy(sheet, range.range(), cut)
+                } else {
+                    let all = areas.iter().copied().chain([range]);
+                    let all: Vec<CellRange> = all.map(Rng::range).collect();
+                    self.copy_areas(sheet, &all, cut)
+                };
                 if copied.is_err() {
                     // The next paste must not bring what was copied before.
                     self.clip = None;
@@ -6345,7 +6368,7 @@ impl SheetEngine {
                 operation,
             } => {
                 let mut extras =
-                    self.paste_extras(sheet, col, transpose, col_widths, no_borders)?;
+                    self.paste_extras(col, transpose, col_widths, no_borders)?;
                 extras.merge_rules = merge_rules;
                 self.paste(
                     sheet,
@@ -7092,7 +7115,7 @@ impl SheetEngine {
         Ok(json!({ "count": count }))
     }
 
-    fn copy(&mut self, sheet: usize, range: CellRange, cut: bool) -> Result<Value> {
+    pub(super) fn copy(&mut self, sheet: usize, range: CellRange, cut: bool) -> Result<Value> {
         let too_large = || bad("selection too large to copy");
         let wb = self.wb()?;
         let ws = self.sheet(sheet)?;
@@ -7173,6 +7196,11 @@ impl SheetEngine {
         // The visible rows of whole columns are a block of cells.
         let lines = lines.filter(|_| !hides);
         let last = if hides { last_row } else { range.last.row };
+        let parts = if hides {
+            super::clip_parts::shown(&range, last_row, filtered)
+        } else {
+            Vec::new()
+        };
         // The block pasted is the visible rows only.
         let range = CellRange::new(
             range.first,
@@ -7194,7 +7222,12 @@ impl SheetEngine {
         } else {
             Vec::new()
         };
-        let notes = super::notes_cmd::notes_in(self.sheet(sheet)?, &range);
+        let ws = self.sheet(sheet)?;
+        let notes = if hides {
+            super::clip_parts::notes(ws, &parts, range.first)
+        } else {
+            super::notes_cmd::notes_in(ws, &range)
+        };
         self.clip = Some(super::Clip {
             sheet,
             range,
@@ -7204,6 +7237,8 @@ impl SheetEngine {
             notes,
             lines,
             foreign: None,
+            parts,
+            areas: false,
         });
         Ok(json!({ "text": text }))
     }
@@ -7220,9 +7255,15 @@ impl SheetEngine {
         target: Option<Rng>,
         extras: &super::paste_opts::PasteExtras,
     ) -> Result<Value> {
-        let Some(clip) = self.clip.clone() else {
+        let Some(mut clip) = self.clip.clone() else {
             return Ok(Value::Null);
         };
+        if op == super::paste_arith::PasteOp::None
+            && !transpose
+            && matches!(mode, PasteMode::All | PasteMode::Formulas)
+        {
+            super::clip_arrays::without_spilled(&mut clip);
+        }
         // One cell pasted on one merged cell goes into it; the merge stays.
         let one = clip.range.rows() == 1 && clip.range.cols() == 1 && !clip.cut;
         let into = self
@@ -7290,7 +7331,28 @@ impl SheetEngine {
         if remerge && !cut && there.iter().any(|m| !bo_sheet::merged::within(m, &target)) {
             return Err(bad(super::MERGED_PART));
         }
-        let recalc = if cut || sparse {
+        if mode != PasteMode::Formats {
+            let part = |s: usize, r: &CellRange| -> Result<bool> {
+                let arrays = (self.wb.as_ref())
+                    .map(|w| w.arrays_of(s))
+                    .unwrap_or_default();
+                Ok(super::clip_arrays::cuts_array(&arrays, self.sheet(s)?, r))
+            };
+            if part(sheet, &target)? || (cut && part(clip.sheet, &clip.range)?) {
+                return Err(bad(super::ARRAY_PART));
+            }
+        }
+        // Whole tables are copied as tables.
+        let tables = !cut
+            && !transpose
+            && !skip_blanks
+            && remerge
+            && mode == PasteMode::All
+            && (tiles_r, tiles_c) == (1, 1)
+            && !clip.in_parts()
+            && (self.sheet(clip.sheet)?.tables.iter())
+                .any(|t| bo_sheet::merged::within(&t.range, &clip.range));
+        let recalc = if cut || sparse || tables {
             // References elsewhere follow the moved cells; a large copy is not a list of cells.
             Recalc::All
         } else {
@@ -7307,7 +7369,12 @@ impl SheetEngine {
         let mv = moved.map(|m| self.wb().map(|wb| m.cell_move(wb)));
         let mv = mv.transpose()?;
         // What lies over the cells goes with them, in the same undo step.
-        let objects = if into.is_none() && mode == PasteMode::All && remerge && !transpose {
+        let objects = if into.is_none()
+            && mode == PasteMode::All
+            && remerge
+            && !transpose
+            && !clip.in_parts()
+        {
             self.objects_over(clip.sheet, clip.range)?
         } else {
             super::clip_objects::Objects::default()
@@ -7391,7 +7458,14 @@ impl SheetEngine {
                     })
                 });
                 let moved_formula = |c: &Cell| {
-                    c.formula.as_ref().map(|f| {
+                    c.formula.as_ref().and_then(|f| {
+                        let kind = super::clip_arrays::kind_at(
+                            f,
+                            &clip.range,
+                            CellRef::new(clip.range.first.row + dr, clip.range.first.col + dc),
+                            CellRef::new(tr, tc),
+                            transpose,
+                        )?;
                         let mut f = f.clone();
                         // A copy shifts relative references.
                         if let Some(mv) = &mv {
@@ -7415,8 +7489,8 @@ impl SheetEngine {
                                 f.text = t;
                             }
                         }
-                        f.kind = bo_model::sheet::FormulaKind::Normal;
-                        f
+                        f.kind = kind;
+                        Some(f)
                     })
                 };
                 let new = match (mode, src) {
@@ -7514,18 +7588,31 @@ impl SheetEngine {
                 );
             }
             // Formats include the conditional ones, everything also the validation rules.
-            let rules = clip.rules_to(sheet, target, transpose, cut);
-            if (remerge || whole) && moved.is_none() {
-                rules.conditional_formats(wb, extras.merge_rules || skip_blanks);
+            let merge = extras.merge_rules || skip_blanks;
+            for rules in clip.rules_for(sheet, target, transpose, cut) {
+                if (remerge || whole) && moved.is_none() {
+                    rules.conditional_formats(wb, merge);
+                    if whole {
+                        rules.validation(wb);
+                    }
+                }
                 if whole {
-                    rules.validation(wb);
+                    rules.hyperlinks(wb, skip_blanks);
+                    if moved.is_none() {
+                        rules.sparklines(wb);
+                    }
                 }
             }
-            if whole {
-                rules.hyperlinks(wb, skip_blanks);
-                if moved.is_none() {
-                    rules.sparklines(wb);
-                }
+            if tables {
+                // The sheet of cells from another workbook is gone after this.
+                let keep = wb.sheets[clip.sheet].name.starts_with('[');
+                bo_sheet::table_copy::copy_tables(
+                    wb,
+                    (clip.sheet, clip.range),
+                    (sheet, target.first),
+                    keep,
+                    adj,
+                );
             }
             super::paste_opts::apply(wb, sheet, target, extras);
             Ok(json!({ "range": Rng::of(target) }))
@@ -7534,6 +7621,8 @@ impl SheetEngine {
             // A cut is pasted once.
             self.clip = None;
         }
+        let placed = self.paste_objects(sheet, target.first, &objects, cut);
+        self.merge_history_since(history);
         // Tables: a paste next to a table expands it, pasted headers rename columns.
         if u64::from(target.rows()) * u64::from(target.cols()) <= 100_000 {
             let cells: Vec<(u32, u32)> = (target.first.row..=target.last.row)
@@ -7541,8 +7630,6 @@ impl SheetEngine {
                 .collect();
             self.tables_after_input(sheet, &cells);
         }
-        let placed = self.paste_objects(sheet, target.first, &objects, cut);
-        self.merge_history_since(history);
         // The cells are pasted: an object that cannot be copied does not take them back.
         if placed.is_err() {
             out["objectsLeft"] = json!(true);
@@ -7808,7 +7895,8 @@ mod tests {
             json!({ "cmd": "paste", "sheet": 0, "row": 10, "col": 0 }),
         );
         assert_eq!(e.cell(0, 12, 0).unwrap().input, "Châu");
-        assert_eq!(e.cell(0, 12, 2).unwrap().input, "=B13*2");
+        // The rows left out are none for a formula: the values.
+        assert_eq!(e.cell(0, 12, 2).unwrap().input, "16");
         assert_eq!(e.cell(0, 13, 0).unwrap().input, "");
     }
 

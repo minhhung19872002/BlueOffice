@@ -117,8 +117,9 @@ impl SheetEngine {
                     false,
                 ),
                 PasteAspect::Validation => {
-                    clip.rules_to(sheet, target, transpose, false)
-                        .validation(wb);
+                    for rules in clip.rules_for(sheet, target, transpose, false) {
+                        rules.validation(wb);
+                    }
                 }
                 PasteAspect::NumberFormats => {
                     paste_number_formats(wb, sheet, &clip, target, (h, w), transpose);
@@ -141,8 +142,9 @@ impl SheetEngine {
         let width = (standard(from) != standard(self.sheet(sheet)?))
             .then_some(from.format.default_col_width)
             .flatten();
-        let widths: Vec<ColInfo> = (clip.range.first.col..=clip.range.last.col)
+        let widths: Vec<ColInfo> = (0..n)
             .map(|c| {
+                let c = clip.source(0, c).col;
                 let own = from.cols.iter().find(|x| x.min <= c && c <= x.max);
                 let own = own.cloned().unwrap_or_default();
                 ColInfo {
@@ -234,7 +236,7 @@ fn link_cells(
     let single = clip.range.first == clip.range.last;
     let ws = &mut wb.sheets[sheet];
     each_cell(target, size, transpose, |(dr, dc), at| {
-        let (row, col) = (clip.range.first.row + dr, clip.range.first.col + dc);
+        let CellRef { row, col } = clip.source(dr, dc);
         let letters = bo_model::sheet::col_to_letters(col);
         let text = if single {
             format!("{prefix}${letters}${}", row + 1)

@@ -1,0 +1,1 @@
+linux: test -p bo-engine -p bo-pdfread --test fuzz_cycle --test hostile --no-fail-fast -- --ignored soak_ mutated_files_for_long --nocapture --test-threads 1

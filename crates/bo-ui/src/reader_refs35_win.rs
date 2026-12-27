@@ -22,6 +22,8 @@ pub(crate) struct Refs35 {
     /// Labels whose marks are not shown.
     closed: HashSet<String>,
     pub(crate) selected: Option<Ref35>,
+    /// Where the panel was pressed last (its menu opens there).
+    pub(crate) at: (f32, f32),
     by_label: bool,
     /// Steps the text is larger (or smaller) than usual.
     larger: i8,
@@ -207,6 +209,7 @@ impl ReaderWindow {
         if y < self.panel_rect[1] + self.px(72.0 / 1.25) {
             return;
         }
+        self.refs35.at = (x, y);
         let boxes = &self.refs35.boxes;
         if let Some((_, label)) = boxes.iter().find(|(b, _)| inside(*b, x, y)) {
             let label = label.clone();
@@ -261,6 +264,13 @@ impl ReaderWindow {
             })
         });
         tools.chain(rows).collect()
+    }
+
+    /// The hint `line` is out of date.
+    pub(crate) fn drop_hint35(&mut self, line: &str) {
+        if self.status == line {
+            self.status.clear();
+        }
     }
 
     /// The panel is open.

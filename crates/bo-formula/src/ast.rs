@@ -190,7 +190,33 @@ pub enum Expr {
     Missing,
 }
 
+/// What stands for cells that are gone, after the name of their sheet: `Sheet1!#REF!` is a
+/// name of that sheet to everything that follows sheets (renamed, linked, pasted).
+pub(crate) const LOST: &str = "#REF!";
+
 impl Expr {
+    /// A reference whose cells are gone: `#REF!`, or `Sheet1!#REF!` when it named a sheet.
+    #[must_use]
+    pub fn lost(sheet: Option<SheetRef>) -> Expr {
+        match sheet {
+            Some(s) => Expr::Name {
+                sheet: Some(s),
+                name: LOST.to_owned(),
+            },
+            None => Expr::Error(ErrorKind::Ref),
+        }
+    }
+
+    /// An error constant or [`Expr::lost`].
+    #[must_use]
+    pub fn is_error(&self) -> bool {
+        match self {
+            Expr::Error(_) => true,
+            Expr::Name { name, .. } => name == LOST,
+            _ => false,
+        }
+    }
+
     /// Visit this expression and all sub-expressions (pre-order).
     pub fn walk(&self, f: &mut dyn FnMut(&Expr)) {
         f(self);

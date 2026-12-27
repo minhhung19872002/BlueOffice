@@ -198,6 +198,15 @@ impl PdfDocument {
         }
     }
 
+    /// Show the layer whose optional content group is `id` ([`crate::TextChar::veil`]).
+    pub fn show_layer(&mut self, id: ObjectId) {
+        if let Some(g) = self.layer_groups().iter().position(|g| *g == id) {
+            self.set_layer_on(g, true);
+        }
+        // One that the list of layers leaves out.
+        self.hidden.remove(&id);
+    }
+
     /// Show or hide optional content group `group` (the Layers panel; not saved). Turning a
     /// group of a radio-button set on turns the others off (`/RBGroups`).
     pub fn set_layer_on(&mut self, group: usize, on: bool) {

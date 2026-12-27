@@ -473,9 +473,21 @@ fn shaped(
     text: &str,
 ) -> Vec<(bo_text::ShapedGlyph, f64)> {
     if !st.stacked {
+        let mut last = None;
         return glyph_advances(fonts, st, face, text)
             .into_iter()
-            .map(|(g, advance, kern)| (g, advance + kern))
+            .map(|(g, advance, kern)| {
+                let first = last.replace(g.cluster) != Some(g.cluster);
+                let c = text
+                    .get(g.cluster as usize..)
+                    .and_then(|t| t.chars().next());
+                if st.east && c.is_some_and(stands) {
+                    // An upright letter takes its height down the line: the size of the text,
+                    // however wide the letter is in the font that has it.
+                    return (g, if first { st.size } else { 0.0 });
+                }
+                (g, advance + kern)
+            })
             .collect();
     }
     let mut out = Vec::new();
@@ -2486,21 +2498,21 @@ fn emit_east(
 ) -> f64 {
     let k = st.size / f64::from(fonts.info(face).units_per_em.max(1)) * st.adv();
     let mid = y - (EAST_ASCENT - 0.5) * st.size;
-    let shaped = shaped(fonts, st, face, sub);
+    let shaped = glyph_advances(fonts, st, face, sub);
     let mut gone = 0.0;
     let mut i = 0;
     while i < shaped.len() {
         let at = shaped[i].0.cluster;
         let n = shaped[i..]
             .iter()
-            .take_while(|(g, _)| g.cluster == at)
+            .take_while(|(g, ..)| g.cluster == at)
             .count();
         let end = shaped
             .get(i + n)
-            .map_or(sub.len(), |(g, _)| g.cluster as usize);
+            .map_or(sub.len(), |(g, ..)| g.cluster as usize);
         let mut width = 0.0;
         let mut glyphs = Vec::with_capacity(n);
-        for (g, advance) in &shaped[i..i + n] {
+        for (g, advance, _) in &shaped[i..i + n] {
             glyphs.push(Glyph(
                 g.glyph_id,
                 (width + f64::from(g.x_offset) * k) as f32,
@@ -2512,7 +2524,8 @@ fn emit_east(
         let letter = sub.get(at as usize..end).unwrap_or_default();
         let place = (-mid - width / 2.0, x + gone + EAST_ASCENT * st.size, width);
         draw_glyphs(fonts, st, (face, letter), place, glyphs, true, out, fx);
-        gone += width + st.track;
+        // As [`shaped`] counts it.
+        gone += st.size + st.track;
         i += n;
     }
     gone

@@ -270,7 +270,9 @@ export function SlideOverlay({
   }, [editing]);
   // The slide goes away with a press unanswered: the keys do not wait for it.
   const pressEnds = useRef(onPress);
-  pressEnds.current = onPress;
+  useEffect(() => {
+    pressEnds.current = onPress;
+  }, [onPress]);
   useEffect(
     () => () => {
       if (pressing.current) pressEnds.current?.(false);

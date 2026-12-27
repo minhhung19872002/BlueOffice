@@ -2155,12 +2155,16 @@ function SlideEditorInner({
     [startEdit],
   );
 
-  const exitEdit = useCallback(() => {
+  /** The text on the slide is no longer edited here; the engine goes on from it. */
+  const leaveText = useCallback(() => {
     editingRef.current = null;
     setEditing(null);
+  }, []);
+  const exitEdit = useCallback(() => {
+    leaveText();
     run({ cmd: 'textExit' });
     slideRef.current?.focus();
-  }, [run]);
+  }, [run, leaveText]);
 
   /**
    * Ctrl+Enter in a text: the next text placeholder of the slide gets the caret; after the
@@ -4042,8 +4046,7 @@ function SlideEditorInner({
       // Into the text of one shape, or a box of its own.
       isEnabled: (s) => deck(s) && !s.multi && !s.hasTable,
       run: async () => {
-        editingRef.current = null;
-        setEditing(null);
+        leaveText();
         await ctrl.run({ cmd: 'mathNew' });
       },
     });
@@ -4965,10 +4968,12 @@ function SlideEditorInner({
     [registry, exec],
   );
 
-  clipboardKey.current = (e) => {
-    const id = registry.match(e)?.id;
-    if (id && /^edit\.(copy|cut|paste)$/.test(id)) exec(id);
-  };
+  useEffect(() => {
+    clipboardKey.current = (e) => {
+      const id = registry.match(e)?.id;
+      if (id && /^edit\.(copy|cut|paste)$/.test(id)) exec(id);
+    };
+  }, [registry, exec]);
 
   // Keyboard: shortcuts everywhere, editing keys on the slide, navigation in views and the show.
   // (With the paint, not after it: a key typed as soon as the slide shows is not lost.)

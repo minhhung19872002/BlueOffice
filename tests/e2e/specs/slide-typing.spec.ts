@@ -86,8 +86,10 @@ test('keys sent with a click wait for what it selects, in their order', async ({
   const empty: [number, number] = [0.02, 0.02];
   await burst(empty, 'Control+a');
   await expect(page.getByTestId('selection-box')).toHaveCount(2);
+  // In reading order: Tab goes to the title, once more to the subtitle.
+  const second = (await boxes(page)).sort((a, z) => a[1]! - z[1]!)[1]!;
   await burst(empty, 'Tab', 'Tab');
-  await expect.poll(() => boxes(page)).toEqual([[108, 252, 720, 108]]);
+  await expect.poll(() => boxes(page)).toEqual([second]);
   // Into the text that was clicked: letters, a space, Backspace, Home.
   await burst([0.5, 0.42], 'a', 'b', ' ', 'c', 'x', 'Backspace', 'Home', 'd');
   await expect(editor(page)).toHaveValue('dab c');

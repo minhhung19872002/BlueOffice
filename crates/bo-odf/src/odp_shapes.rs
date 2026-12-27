@@ -198,6 +198,8 @@ pub struct OdpDash {
     pub dots2_length: u32,
     /// §20.93 `draw:distance` between dashes.
     pub distance: u32,
+    /// Another program wrote it.
+    pub foreign: bool,
 }
 
 /// A line end (§16.37 `draw:marker`, §20.120 `draw:marker-start` / §20.118 `marker-end`).
@@ -654,6 +656,8 @@ pub struct OdpRun {
     pub link: Option<String>,
     /// Raised (positive) or lowered in percent (`style:text-position`); 0: neither.
     pub position: i32,
+    /// Shadow of the letters (`fo:text-shadow`): right, down and blur in EMU, colour.
+    pub shadow: Option<(i64, i64, i64, String)>,
     /// The run stands for this; `text` is what it shows.
     pub field: Option<OdpField>,
 }
@@ -714,6 +718,8 @@ struct Props {
     no_wrap: Option<bool>,
     clip: Option<String>,
     position: Option<i32>,
+    #[allow(clippy::option_option)] // unset (inherit) / no shadow / a shadow
+    text_shadow: Option<Option<(i64, i64, i64, String)>>,
     line_spacing: Option<OdpSpacing>,
     space_before: Option<OdpSpacing>,
     space_after: Option<OdpSpacing>,
@@ -824,6 +830,10 @@ impl Props {
             no_wrap: self.no_wrap.or(base.no_wrap),
             clip: self.clip.clone().or_else(|| base.clip.clone()),
             position: self.position.or(base.position),
+            text_shadow: self
+                .text_shadow
+                .clone()
+                .or_else(|| base.text_shadow.clone()),
             line_spacing: self.line_spacing.or(base.line_spacing),
             space_before: self.space_before.or(base.space_before),
             space_after: self.space_after.or(base.space_after),
@@ -886,25 +896,19 @@ fn read_dash(d: &Element) -> OdpDash {
         dots2: count("dots2"),
         dots2_length: len("dots2-length"),
         distance: len("distance"),
+        foreign: !d
+            .attr(DRAW, "name")
+            .and_then(|n| n.strip_prefix("Dash_"))
+            .is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit())),
     }
 }
 
 /// A `draw:marker` (§16.37): its shape from the name this writer gives (`BO_<kind>_…`) or
-/// guessed from another producer's name, and its length / width from `svg:viewBox`.
+/// `foreign` of another producer, and its length / width from `svg:viewBox`.
 fn read_marker(m: &Element) -> (String, f64) {
     let name = m.attr(DRAW, "name").unwrap_or_default();
-    let lower = name.to_ascii_lowercase();
-    let kind = if let Some(k) = name.strip_prefix("BO_").and_then(|r| r.split('_').next()) {
-        k.to_owned()
-    } else if lower.contains("circle") || lower.contains("oval") || lower.contains("dot") {
-        "oval".into()
-    } else if lower.contains("square") || lower.contains("diamond") {
-        "diamond".into()
-    } else if lower.contains("line") || lower.contains("open") {
-        "arrow".into()
-    } else {
-        "triangle".into()
-    };
+    let own = name.strip_prefix("BO_").and_then(|r| r.split('_').next());
+    let kind = own.unwrap_or("foreign").to_owned();
     let aspect = m
         .attr(SVG, "viewBox")
         .map(|v| {
@@ -1290,6 +1294,7 @@ impl Styles {
                     // ECMA-376 Part 1, §20.1.10.72 ST_TextFontSize: at most 4000 pt.
                     .map(|tw| tw.min(80_000) * 5);
                 p.color = e.attr(FO, "color").and_then(hex);
+                p.text_shadow = e.attr(FO, "text-shadow").map(text_shadow);
                 // §20.384 text-position: how far, then the size of the characters.
                 p.position = e.attr(STYLE, "text-position").and_then(|v| {
                     Some(match v.split_whitespace().next()? {
@@ -2202,6 +2207,23 @@ fn field_of(e: &Element) -> Option<OdpField> {
 }
 
 /// A run without text.
+/// `fo:text-shadow` (§20.226): how far right and down, then the blur, and the colour
+/// before or after them (black without one); the first of a list.
+fn text_shadow(v: &str) -> Option<(i64, i64, i64, String)> {
+    let first = v.split(',').next()?;
+    let mut lengths = Vec::new();
+    let mut color = None;
+    for part in first.split_whitespace() {
+        match hex(part) {
+            Some(c) => color = Some(c),
+            None => lengths.push(emu(Some(part))?),
+        }
+    }
+    let (dx, dy) = (*lengths.first()?, *lengths.get(1)?);
+    let blur = lengths.get(2).copied().unwrap_or(0).max(0);
+    Some((dx, dy, blur, color.unwrap_or_else(|| "000000".into())))
+}
+
 fn run_of(p: &Props) -> OdpRun {
     OdpRun {
         text: String::new(),
@@ -2213,6 +2235,7 @@ fn run_of(p: &Props) -> OdpRun {
         font: p.font.clone(),
         link: p.link.clone(),
         position: p.position.unwrap_or(0),
+        shadow: p.text_shadow.clone().flatten(),
         field: None,
     }
 }
@@ -2225,6 +2248,7 @@ fn push_run(out: &mut Vec<OdpRun>, text: String, p: &Props) {
     if let Some(last) = out.last_mut() {
         let same = last.field.is_none()
             && last.position == run.position
+            && last.shadow == run.shadow
             && last.bold == run.bold
             && last.italic == run.italic
             && last.underline == run.underline

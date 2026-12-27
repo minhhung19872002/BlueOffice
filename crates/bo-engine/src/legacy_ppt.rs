@@ -359,6 +359,9 @@ impl Conv<'_> {
             .map(|p| self.paragraph(p, placeholder))
             .collect();
         let free = placeholder.is_none();
+        let preset = s.preset.as_ref().filter(|(name, av)| {
+            outlines(name, av, s.path.as_deref().unwrap_or(&[]), (s.cx, s.cy))
+        });
         ShapeSpec {
             name: format!("Shape {n}"),
             x: s.x,
@@ -368,13 +371,17 @@ impl Conv<'_> {
             rot: s.rotation,
             flip_h: s.flip_h,
             flip_v: s.flip_v,
-            geometry: s.geometry.to_owned(),
-            adjust: s
-                .adjust
-                .iter()
-                .map(|(n, v)| ((*n).to_owned(), *v))
-                .collect(),
-            path: s.path.as_deref().map(paths),
+            geometry: preset.map_or_else(|| s.geometry.to_owned(), |p| p.0.clone()),
+            adjust: preset.map_or_else(
+                || {
+                    s.adjust
+                        .iter()
+                        .map(|(n, v)| ((*n).to_owned(), *v))
+                        .collect()
+                },
+                |p| p.1.clone(),
+            ),
+            path: s.path.as_deref().filter(|_| preset.is_none()).map(paths),
             shadow: s.shadow.as_ref().map(shadow),
             fill: if s.missing_picture {
                 Some(Paint::Solid("D9D9D9".into()))
@@ -455,6 +462,53 @@ fn shadow(s: &PptShadow) -> ShadowSpec {
     }
 }
 
+/// Whether every point of `path` lies on the outline of the preset in a box of `size`: a program
+/// that does not know the preset may have changed the points.
+fn outlines(
+    name: &str,
+    adjust: &[(String, i64)],
+    path: &[bo_binary::PptPath],
+    size: (i64, i64),
+) -> bool {
+    let av: Vec<bo_model::slide::Guide> = adjust
+        .iter()
+        .map(|(name, v)| bo_model::slide::Guide {
+            name: name.clone(),
+            fmla: format!("val {v}"),
+        })
+        .collect();
+    let (w, h) = (size.0 as f64, size.1 as f64);
+    let Some(Ok(own)) = bo_drawingml::geom::eval_preset(name, &av, w, h) else {
+        return false;
+    };
+    let near = w.max(h) / 100.0;
+    let lines: Vec<_> = own
+        .paths
+        .iter()
+        .flat_map(|p| bo_drawingml::boolean::flatten(&p.segs, near / 10.0))
+        .collect();
+    let on_line = |x: i64, y: i64| {
+        let (x, y) = (x as f64, y as f64);
+        lines.iter().any(|c| {
+            c.iter().zip(c.iter().cycle().skip(1)).any(|(a, b)| {
+                let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+                let len = dx * dx + dy * dy;
+                let t = if len > 0.0 {
+                    (((x - a.0) * dx + (y - a.1) * dy) / len).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                (x - a.0 - t * dx).hypot(y - a.1 - t * dy) <= near
+            })
+        })
+    };
+    !path.is_empty()
+        && path.iter().flat_map(|p| &p.segs).all(|s| match *s {
+            PptSeg::Move(x, y) | PptSeg::Line(x, y) | PptSeg::Curve([.., x, y]) => on_line(x, y),
+            PptSeg::Close => true,
+        })
+}
+
 fn paths(p: &[bo_binary::PptPath]) -> Vec<PathSpec> {
     p.iter()
         .map(|p| PathSpec {
@@ -474,20 +528,20 @@ fn paths(p: &[bo_binary::PptPath]) -> Vec<PathSpec> {
         .collect()
 }
 
-/// The preset pattern (ECMA-376 Part 1, §20.1.10.51) nearest to a tile of 8 × 8 pixels, dark
-/// ones being the foreground, and whether the two colours change places for it.
+/// The preset pattern (ECMA-376 Part 1, §20.1.10.51) nearest to a tile of 8 × 8 pixels, light
+/// ones being the foreground (a light diagonal is written with a quarter of them light), and whether the two colours change places for it.
 fn preset_of(tile: &[u8]) -> Option<(&'static str, bool)> {
     let (w, h, px) = bo_raster::decode_premultiplied(tile)?;
     if w == 0 || h == 0 {
         return None;
     }
-    let dark = |x: u32, y: u32| {
+    let light = |x: u32, y: u32| {
         let i = ((y % h) * w + x % w) as usize * 4;
         px.get(i..i + 3)
-            .is_some_and(|p| p.iter().map(|v| u32::from(*v)).sum::<u32>() < 384)
+            .is_some_and(|p| p.iter().map(|v| u32::from(*v)).sum::<u32>() >= 384)
     };
     let bits: [u8; 8] =
-        std::array::from_fn(|y| (0..8).fold(0, |row, x| row << 1 | u8::from(dark(x, y as u32))));
+        std::array::from_fn(|y| (0..8).fold(0, |row, x| row << 1 | u8::from(light(x, y as u32))));
     // The same pattern may start at another pixel of its tile.
     let apart = |t: [u8; 8]| -> u32 {
         (0..8usize)
@@ -570,13 +624,35 @@ mod tests {
     }
 
     #[test]
+    fn points_of_a_preset_are_known_by_its_outline() {
+        // The first corners of a five-pointed star of 1905000 × 1270000.
+        let path = |tip: i64| {
+            vec![bo_binary::PptPath {
+                segs: vec![
+                    PptSeg::Move(2, 485_096),
+                    PptSeg::Line(727_649, 485_099),
+                    PptSeg::Line(952_500, tip),
+                    PptSeg::Close,
+                ],
+                ..bo_binary::PptPath::default()
+            }]
+        };
+        let size = (1_905_000, 1_270_000);
+        assert!(outlines("star5", &[], &path(0), size));
+        assert!(!outlines("star5", &[], &path(200_000), size));
+        assert!(!outlines("heart", &[], &path(0), size));
+        assert!(!outlines("star5", &[], &[], size));
+        assert!(!outlines("noPreset", &[], &path(0), size));
+    }
+
+    #[test]
     fn a_tile_finds_its_preset() {
-        let tile = bo_drawingml::pattern::tile("dkUpDiag").unwrap();
-        let picture = |swap: bool| {
+        let picture = |preset: &str| {
+            let tile = bo_drawingml::pattern::tile(preset).unwrap();
             let pixels = tile
                 .iter()
                 .flat_map(|r| (0..8).map(move |x| (r >> (7 - x)) & 1 == 1))
-                .flat_map(|on| if on == swap { [255; 4] } else { [0, 0, 0, 255] })
+                .flat_map(|on| if on { [255; 4] } else { [0, 0, 0, 255] })
                 .collect();
             bo_raster::rgba_to_png(bo_raster::codecs::Rgba {
                 width: 8,
@@ -585,7 +661,9 @@ mod tests {
             })
             .unwrap()
         };
-        assert_eq!(preset_of(&picture(false)), Some(("dkUpDiag", false)));
+        for preset in ["ltUpDiag", "dkUpDiag", "pct20", "smGrid"] {
+            assert_eq!(preset_of(&picture(preset)), Some((preset, false)));
+        }
         assert_eq!(preset_of(b"no picture"), None);
     }
 }

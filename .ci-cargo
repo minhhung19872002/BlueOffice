@@ -1,2 +1,3 @@
+linux: test -p bo-pptx -p bo-odf -p bo-binary -p bo-engine --no-fail-fast
+windows: clippy -p bo-pptx -p bo-odf -p bo-binary -p bo-engine --all-targets -- -D warnings
 web: lint
-web: e2e slide-typing.spec.ts slide-equation.spec.ts office-behaviour-slide.spec.ts slide-ui.spec.ts slide-editing.spec.ts

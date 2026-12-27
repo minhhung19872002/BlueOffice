@@ -283,6 +283,8 @@ pub struct PptShape {
     pub adjust: Vec<(&'static str, i64)>,
     /// Outline by its points, over `geometry`.
     pub path: Option<Vec<PptPath>>,
+    /// The preset and its adjust values that `path` was made from, by the shape's `metroBlob`.
+    pub preset: Option<(String, Vec<(String, i64)>)>,
     /// Fill; `None` = not filled.
     pub fill: Option<PptFill>,
     /// Outline; `None` = no line.
@@ -1553,6 +1555,9 @@ fn shape(body: &[u8], map: &Map, env: &Env<'_>) -> Option<PptShape> {
         shape_type: spt,
         geometry: preset_for(spt),
         adjust: adjust(spt, &props, b[2], b[3]),
+        preset: props
+            .get(0x0145)
+            .and_then(|_| crate::ppt_own::preset(props.complex(METRO_BLOB)?)),
         path: outline(&props, cx, cy),
         x: emu(b[0]),
         y: emu(b[1]),

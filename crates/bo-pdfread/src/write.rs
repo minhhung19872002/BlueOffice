@@ -257,11 +257,11 @@ fn table(out: &mut Vec<u8>, mut trailer: Dictionary, places: &BTreeMap<u32, Plac
     // Numbers not used, each naming the next.
     let free: Vec<u32> = (1..size).filter(|n| !places.contains_key(n)).collect();
     let mut left = free.iter();
-    let _ = write!(list, "{:010} 65535 f \n", left.next().unwrap_or(&0));
+    let _ = writeln!(list, "{:010} 65535 f ", left.next().unwrap_or(&0));
     for n in 1..size {
         let _ = match places.get(&n) {
-            Some(Place::At(at, g)) => write!(list, "{at:010} {g:05} n \n"),
-            _ => write!(list, "{:010} 00000 f \n", left.next().unwrap_or(&0)),
+            Some(Place::At(at, g)) => writeln!(list, "{at:010} {g:05} n "),
+            _ => writeln!(list, "{:010} 00000 f ", left.next().unwrap_or(&0)),
         };
     }
     out.extend_from_slice(list.as_bytes());
@@ -317,6 +317,26 @@ fn last_startxref(bytes: &[u8]) -> Option<usize> {
         .map(|&c| char::from(c))
         .collect();
     s.parse().ok()
+}
+
+/// The highest object number of a file just written, from its cross-reference stream (0: it has
+/// a table).
+pub(crate) fn highest(bytes: &Bytes) -> Result<u32, String> {
+    let end = bytes.get(bytes.len().saturating_sub(2048)..bytes.len())?;
+    let at = last_startxref(&end).ok_or("no startxref in the written file")?;
+    let head = bytes.window(at, 4096)?;
+    let number = |b: &[u8]| -> Option<u32> {
+        let b = b.trim_ascii_start();
+        let n = b.iter().take_while(|c| c.is_ascii_digit()).count();
+        std::str::from_utf8(&b[..n]).ok()?.parse().ok()
+    };
+    let Some(own) = number(&head) else {
+        return Ok(0);
+    };
+    let head = &head[..head.len().min(4096)];
+    let size = head.windows(5).position(|w| w == b"/Size");
+    let size = size.and_then(|p| number(&head[p + 5..])).unwrap_or(0);
+    Ok(own.max(size.saturating_sub(1)))
 }
 
 /// Append an incremental update with `ids` (taken from `doc`) to `original`.

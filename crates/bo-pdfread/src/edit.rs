@@ -987,7 +987,14 @@ impl PdfDocument {
             self.doc.trailer.set("Encrypt", Object::Reference(id));
             self.doc.max_id = self.doc.max_id.max(id.0);
         }
-        self.saved(Bytes::from_parts(out.clone()));
+        let bytes = Bytes::from_parts(out.clone());
+        if opts.object_streams {
+            // The object streams took numbers of their own: an object added later with one of
+            // them would stand in its place, and everything in the stream would be gone.
+            let top = crate::write::highest(&bytes)?;
+            self.doc.max_id = self.doc.max_id.max(top);
+        }
+        self.saved(bytes);
         Ok(out)
     }
 

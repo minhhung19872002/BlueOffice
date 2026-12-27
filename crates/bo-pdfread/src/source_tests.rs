@@ -169,6 +169,7 @@ fn open(bytes: &[u8], password: &str) -> Open {
     }
 }
 
+#[track_caller]
 fn plain(bytes: &[u8], password: &str) -> PdfDocument {
     let f = crate::standard_fonts();
     PdfDocument::open_with_password(bytes.to_vec(), f, password).expect("opens")
@@ -295,7 +296,8 @@ fn a_comment_on_a_large_file_copies_the_rest() {
         let before = a.read.load(Ordering::Relaxed);
         let p = a.doc.save_parts().expect("saved");
         let read = a.read.load(Ordering::Relaxed) - before;
-        assert!(read < 300_000, "round {round}: {read} of {}", file.len());
+        // Its first and its last block.
+        assert!(read <= 2 * BLOCK, "round {round}: {read} of {}", file.len());
         let start = a.read.load(Ordering::Relaxed);
         let mut out = Vec::new();
         p.write_to(&mut out).expect("written");
@@ -351,6 +353,22 @@ fn a_large_file_written_anew_copies_its_pictures() {
         assert!(again.starts_with(&out));
         assert_eq!(plain(&again, "").annotations().len(), 1);
     }
+}
+
+/// The numbers of the object streams are taken.
+#[test]
+fn a_comment_after_packing_a_file_keeps_its_objects() {
+    let mut d = plain(&heavy(2), "");
+    let opts = crate::SaveOptions {
+        object_streams: true,
+        ..crate::SaveOptions::default()
+    };
+    d.save_full(opts).expect("saved");
+    note(&mut d, 0);
+    let out = d.save().expect("saved");
+    let mut b = plain(&out, "");
+    assert_eq!((b.page_count(), b.annotations().len()), (2, 1));
+    assert_eq!(drawn(&mut b, 1), drawn(&mut plain(&heavy(2), ""), 1));
 }
 
 #[test]

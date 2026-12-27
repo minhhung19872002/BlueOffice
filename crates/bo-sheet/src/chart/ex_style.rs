@@ -259,11 +259,7 @@ impl Ink {
                 .color
                 .as_ref()
                 .map_or(Rgba(0, 0, 0, 255), |c| Tone::new(c, color).on(own)),
-            size: if e.size == 0 {
-                10.0
-            } else {
-                (f64::from(e.size) / 100.0).clamp(5.0, 48.0)
-            },
+            size: (f64::from(e.size) / 100.0).clamp(5.0, 48.0),
             pen: Pen {
                 bold: e.bold,
                 spacing: f64::from(e.spacing.clamp(-1_000, 1_000)) / 100.0,
@@ -335,6 +331,10 @@ impl ExStyle {
             band_line: plain(line(&s.axis_title, color)),
             inks: std::array::from_fn(|i| {
                 let mut ink = ink(texts[i]);
+                if texts[i].size == 0 {
+                    // What an entry without text properties has (measured on five styles).
+                    ink.size = [14.0, 9.0, 8.0, 8.0, 8.0, 8.0][i];
+                }
                 if i > 0 {
                     ink.size = font.unwrap_or(ink.size);
                 }
@@ -348,6 +348,36 @@ impl ExStyle {
     pub(crate) fn grid(&self, at: f64) -> Option<(Rgba, f64)> {
         let (f, w) = self.grid.as_ref()?;
         Some((f.along(self.first, at)?, *w))
+    }
+
+    /// The colour of a label within a part of a series of colour `own`: grey ten times as light or as
+    /// dark as the fill where that of the style is less than 4.5 times (WCAG contrast). A gradient
+    /// counts as white, no fill as black (measured on seven styles: 595959 on 4472C4 is drawn in
+    /// FEFEFE, F2F2F2 and 7F7F7F on gradients in 424242, black on nothing in B2B2B2).
+    pub(crate) fn inside(&self, own: Rgba) -> Rgba {
+        let back = match &self.point {
+            ExFill::Gradient(..) => 1.0,
+            ExFill::Pattern(_, _, bg) => light(bg.on(own)),
+            f => f.flat(own).map_or(0.0, light),
+        };
+        let text = self.inks[Words::Labels as usize].color;
+        let (a, b) = (light(text) + 0.05, back + 0.05);
+        if a.max(b) / a.min(b) >= 4.5 {
+            return Words::Labels.mark();
+        }
+        let want = if 1.05 / b > b / 0.05 {
+            b * 10.0 - 0.05
+        } else {
+            b / 10.0 - 0.05
+        };
+        let v = want.clamp(0.0, 1.0);
+        let v = if v <= 0.003_130_8 {
+            12.92 * v
+        } else {
+            1.055 * v.powf(1.0 / 2.4) - 0.055
+        };
+        let v = (v * 255.0).round().clamp(1.0, 254.0) as u8;
+        Rgba(v, v, v, 255)
     }
 
     /// The lines of a box whose fill `own` has no line around it.
@@ -366,6 +396,73 @@ impl ExStyle {
         match &self.point {
             ExFill::Gradient(..) => line == Rgba(255, 255, 255, 255),
             f => f.flat(own) == Some(line),
+        }
+    }
+}
+
+/// Relative luminance (WCAG 2.2), 0 to 1.
+fn light(Rgba(r, g, b, _): Rgba) -> f64 {
+    let part = |v: u8| {
+        let v = f64::from(v) / 255.0;
+        if v <= 0.040_45 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * part(r) + 0.7152 * part(g) + 0.0722 * part(b)
+}
+
+/// Stretches the gradients of the parts in `cmds` over all parts with the same one: the parts of one
+/// entry of the legend are painted as one shape (measured on waterfalls, funnels, histograms, box
+/// charts, treemaps and sunbursts).
+pub(crate) fn unite(cmds: &mut [Command]) {
+    let mut all: Vec<(Vec<GradientStop>, [f64; 2], [f64; 2])> = Vec::new();
+    // The direction of a gradient and where it begins and ends along that.
+    let along = |p: &Paint| {
+        let Paint::Linear { x1, y1, x2, y2, .. } = p else {
+            return None;
+        };
+        let [x1, y1, x2, y2] = [*x1, *y1, *x2, *y2].map(f64::from);
+        let long = (x2 - x1).hypot(y2 - y1);
+        let d = [(x2 - x1) / long, (y2 - y1) / long];
+        let at = |x: f64, y: f64| x * d[0] + y * d[1];
+        (long > 0.0).then(|| (d, [at(x1, y1), at(x2, y2)]))
+    };
+    let of = |c: &Command| match c {
+        Command::Path { fill: Some(p), .. } => {
+            let (d, ends) = along(p)?;
+            let Paint::Linear { stops, .. } = p else {
+                return None;
+            };
+            Some((stops.clone(), d, ends))
+        }
+        _ => None,
+    };
+    let same = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-3;
+    for (stops, d, ends) in cmds.iter().filter_map(of) {
+        match all.iter_mut().find(|a| a.0 == stops && same(a.1, d)) {
+            Some(a) => a.2 = [a.2[0].min(ends[0]), a.2[1].max(ends[1])],
+            None => all.push((stops, d, ends)),
+        }
+    }
+    for c in cmds {
+        let Some((stops, d, own)) = of(c) else {
+            continue;
+        };
+        let Some(a) = all.iter().find(|a| a.0 == stops && same(a.1, d)) else {
+            continue;
+        };
+        if let Command::Path {
+            fill: Some(Paint::Linear { x1, y1, x2, y2, .. }),
+            ..
+        } = c
+        {
+            let (before, after) = (a.2[0] - own[0], a.2[1] - own[1]);
+            *x1 += (before * d[0]) as f32;
+            *y1 += (before * d[1]) as f32;
+            *x2 += (after * d[0]) as f32;
+            *y2 += (after * d[1]) as f32;
         }
     }
 }

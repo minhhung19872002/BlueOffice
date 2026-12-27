@@ -350,7 +350,7 @@ pub(crate) fn style_of(pkg: &bo_opc::Package, name: &str) -> Option<Vec<u8>> {
     let style = pkg
         .related_part(name, bo_opc::chart_style::REL_STYLE)
         .ok()??;
-    Some(pkg.part(&style)?.data.to_vec())
+    Some(pkg.part(&style)?.data.clone())
 }
 
 /// Parts of the source package (chart, embedding folders), so new parts do not take their names.

@@ -2,7 +2,7 @@
 //! whisker, treemap, sunburst). Their places are measured in points on exports of the reference
 //! spreadsheet, on charts of 502 × 290 with labels of 9 pt and a title of 14.
 
-use super::ex_style::{ink, size, spelled, ExFill, Words};
+use super::ex_style::{ink, size, spelled, unite, ExFill, Words};
 use super::{
     auto_layout, automatic_scale, bins, circle, fmt_num, hline, look, polyline, quartiles, rect,
     squarify, text_width_in, top_groups, vline, wedge, Align, ColorFn, LabelFn, Look, Ser, AXIS,
@@ -17,7 +17,7 @@ const EDGE: f64 = auto_layout::EDGE;
 /// From the text beside a plot to the plot.
 const GAP: f64 = 6.4;
 /// Height of the band with the name of a group of a treemap in ems.
-const BAND: f64 = 2.0;
+const BAND: f64 = 2.05;
 const WHITE: Rgba = Rgba(255, 255, 255, 255);
 
 /// From the bottom of the title to the plot (a funnel begins 27.4 pt down, under 14 pt).
@@ -216,9 +216,14 @@ impl Plot {
         };
         let hi = if hi > lo { hi } else { lo + 1.0 };
         let (high, line) = (bottom - top, value_line(font));
-        let scale =
-            automatic_scale(lo, hi, |n| high >= (n - 1.0) * line).unwrap_or((lo, hi, hi - lo));
-        let values = labelled(&axes.val) && high >= (steps(scale).len() as f64 - 1.0) * line - 1e-6;
+        // Labels that are not wanted ask for no room.
+        let shown = labelled(&axes.val);
+        let scale = automatic_scale(lo, hi, |n| !shown || high >= (n - 1.0) * line).unwrap_or((
+            lo,
+            hi,
+            hi - lo,
+        ));
+        let values = shown && high >= (steps(scale).len() as f64 - 1.0) * line - 1e-6;
         let mut left = l;
         if values {
             let widest = steps(scale).into_iter().fold(0.0_f64, |w, v| {
@@ -282,14 +287,14 @@ impl Plot {
         }
     }
 
-    /// The lines of the axes.
+    /// The lines of the axes, at the bottom of the plot also where that is not zero (measured).
     fn lines(&self, cx: Cx<'_>, second: bool, out: &mut Vec<Command>) {
         if cx.look.ex.is_some() && cx.look.axis.is_none() {
             return;
         }
         let [l, t, r, b] = self.area;
         if !cx.chart.axes.cat.deleted {
-            out.push(hline(l, r, self.y(0.0), AXIS, 0.75));
+            out.push(hline(l, r, b, AXIS, 0.75));
         }
         if !cx.chart.axes.val.deleted {
             out.push(vline(l, t, b, AXIS, 0.75));
@@ -533,6 +538,7 @@ pub(super) fn draw(
     out: &mut Vec<Command>,
 ) {
     let Some(s) = ss.first() else { return };
+    let from = out.len();
     let mut vals: Vec<f64> = s.vals.iter().map(|v| v.unwrap_or(0.0)).collect();
     let cx = Cx {
         chart,
@@ -562,6 +568,11 @@ pub(super) fn draw(
         }
         _ => {}
     }
+    if look.ex.is_some() {
+        if let Some(cmds) = out.get_mut(from..) {
+            unite(cmds);
+        }
+    }
 }
 
 /// The data label of a column ([MS-ODRAWXML] cx:dataLabels): beyond its end, or within it with
@@ -571,7 +582,7 @@ fn column_label(
     (i, v): (usize, f64),
     cat: Option<&String>,
     [x, y, w, h]: [f64; 4],
-    cx: Cx<'_>,
+    (cx, top): (Cx<'_>, f64),
     label: &mut LabelFn<'_>,
     out: &mut Vec<Command>,
 ) {
@@ -584,17 +595,29 @@ fn column_label(
     let (font, inside) = of(look, Words::Labels, cx.font, WHITE);
     let (_, outside) = of(look, Words::Labels, cx.font, TEXT);
     let mut mid = x + w / 2.0;
+    // Half a line from the end of the bar, whose colour decides that of the text where its middle is
+    // on the bar.
+    let near = 0.62 * font;
+    let within = |at: f64| {
+        let on = at >= y && at <= y + h;
+        let ink = match look.ex.as_ref().filter(|_| on) {
+            Some(ex) => ex.inside(s.color),
+            None => inside,
+        };
+        (at, ink)
+    };
     let (at, ink) = match pos {
-        Some("ctr") => (y + h / 2.0, inside),
-        Some("inEnd") => (y + 0.9 * font, inside),
-        Some("inBase") => (y + h - 0.9 * font, inside),
+        Some("ctr") => within(y + h / 2.0),
+        Some("inEnd") if v < 0.0 => within(y + h - near),
+        Some("inBase") if v >= 0.0 => within(y + h - near),
+        Some("inEnd" | "inBase") => within(y + near),
         Some("r") => {
-            let wide = text_width_in(label, &text, font, outside);
-            mid = x + w + 0.44 * font + wide / 2.0;
+            mid = x + w + text_width_in(label, &text, font, outside) / 2.0;
             (y + h / 2.0, outside)
         }
         _ if v < 0.0 => (y + h + 0.66 * font, outside),
-        _ => (y - 0.58 * font, outside),
+        // Not beyond the top of the plot (measured).
+        _ => ((y - 0.58 * font).max(top + 0.5 * font), outside),
     };
     look::put_label(&text, mid, at, font, ink, label, out);
 }
@@ -644,7 +667,7 @@ fn waterfall(
             let (c, w) = joins;
             out.push(hline(left(i) + bar, left(i + 1), plot.y(*z), c, w));
         }
-        column_label(s, (i, vals[i]), None, b, cx, label, out);
+        column_label(s, (i, vals[i]), None, b, (cx, plot.area[1]), label, out);
     }
     plot.lines(cx, false, out);
     plot.names(cx, &s.cats, label, out);
@@ -691,11 +714,13 @@ fn funnel(
         let c = s.pts.get(i).copied().unwrap_or(s.color);
         let plain = s.own(&[i]).is_some() || own_fill(look, 0);
         cx.bar([mid - w / 2.0, y - bar / 2.0, w, bar], (c, plain), out);
-        if let Some(text) = look.label_text(&s.name, cat, *v, None, cx.locale) {
+        let (font, inside) = of(look, Words::Labels, cx.font, WHITE);
+        // A bar lower than a line has none (measured: 9.4 pt without, 12.6 with).
+        let text = look.label_text(&s.name, cat, *v, None, cx.locale);
+        if let Some(text) = text.filter(|_| bar >= auto_layout::line(font)) {
             // Dark beside a bar too short for it.
-            let (font, inside) = of(look, Words::Labels, cx.font, WHITE);
             let ink = if text_width_in(label, &text, font, inside) <= w {
-                inside
+                look.ex.as_ref().map_or(inside, |ex| ex.inside(s.color))
             } else {
                 of(look, Words::Labels, cx.font, TEXT).1
             };
@@ -754,7 +779,7 @@ fn columns(
         let x = l + i as f64 * slot + (slot - bar) / 2.0;
         let c = [x, y, bar.min(slot - 0.12), b - y];
         cx.bar(c, (s.color, own_fill(cx.look, 0)), out);
-        column_label(s, (i, *v), cats.get(i), c, cx, label, out);
+        column_label(s, (i, *v), cats.get(i), c, (cx, t), label, out);
     }
     if pareto {
         let total: f64 = heights.iter().sum();
@@ -810,6 +835,7 @@ fn boxes(
     plot.grid(cx, groups.len(), label, out);
     let switches = cx.chart.format.ex;
     let mut means: Vec<Vec<(f64, f64)>> = vec![Vec::new(); ss.len()];
+    let mut marks: Vec<(String, String, f64, f64)> = Vec::new();
     // Half of a category is free unless the file says otherwise; a fifth of a box between two boxes.
     let slot = plot.slot(groups.len());
     let k = ss.len().max(1) as f64;
@@ -845,7 +871,7 @@ fn boxes(
                 out.push(hline(mid - cap, mid + cap, y, c, line));
             }
             let (top, bottom) = (plot.y(q3), plot.y(q1));
-            let frame = [x, top, wide, (bottom - top).max(0.5)];
+            let frame = [x, top, wide, bottom - top];
             match &cx.look.ex {
                 Some(ex) if !own_fill(cx.look, si) => {
                     paint(&ex.point, frame, s.color, Some((c, line)), out);
@@ -859,7 +885,11 @@ fn boxes(
                 out.push(polyline(&[(mid - d, y + d), (mid + d, y - d)], c, line));
             }
             means[si].push((mid, y));
-            for o in v.iter().filter(|x| **x < low || **x > high) {
+            // The labels stand on every line of a box and on its mean.
+            let at = [low, q1, median, mean, q3, high];
+            marks.extend(at.map(|v| (s.name.clone(), g.clone(), v, mid)));
+            let lone = |x: f64| x < low || x > high || (switches.points && x > low && x < high);
+            for o in v.iter().filter(|x| lone(**x)) {
                 out.push(Command::Path {
                     segs: circle(mid, plot.y(*o), 1.5),
                     fill: Some(Paint::Solid { color: s.color }),
@@ -872,6 +902,13 @@ fn boxes(
         for (s, at) in ss.iter().zip(means).filter(|(_, at)| at.len() > 1) {
             let (c, line) = box_line(cx.look, s.color);
             out.push(polyline(&at, c, line));
+        }
+    }
+    let (font, ink) = cx.of(Words::Labels);
+    for (series, cat, v, x) in marks {
+        let text = cx.look.label_text(&series, &cat, v, None, cx.locale);
+        if let Some(text) = text.filter(|t| !t.is_empty()) {
+            look::put_label(&text, x, plot.y(v), font, ink, label, out);
         }
     }
     plot.lines(cx, false, out);
@@ -964,15 +1001,23 @@ fn treemap(
             } else {
                 Vec::new()
             };
-            // Lines that do not fit are left out, those of the group first.
-            let fits = |n: usize| n > 0 && h >= n as f64 * line + 0.36 * font + 2.0 * down;
-            let leaf_on = fits(leaf.len());
-            let group_on = fits(leaf.len() + group.len());
+            // Lines that do not fit are left out, those of the group first (measured on a sweep: a leaf
+            // in 13.6 pt, both in 37.5 and not in 33.7).
+            let fits = |n: usize, more: f64| h >= n as f64 * line + more * font;
+            let leaf_on = fits(leaf.len(), 0.14);
+            let group_on = fits(leaf.len() + group.len(), 1.6);
             let bottom = y + h - 0.94 * font - down - (leaf.len() as f64 - 1.0) * line;
             let mut put = |lines: &[String], first: f64, out: &mut Vec<Command>| {
-                for (i, text) in lines.iter().enumerate() {
+                let left = x + 0.42 * font + side;
+                // Broken lines are centred on each other.
+                let widths: Vec<f64> = lines
+                    .iter()
+                    .map(|t| text_width_in(label, t, font, ink))
+                    .collect();
+                let wide = widths.iter().fold(0.0_f64, |m, w| m.max(*w));
+                for (i, (text, own)) in lines.iter().zip(widths).enumerate() {
                     let mid = first + i as f64 * line;
-                    let left = x + 0.42 * font + side;
+                    let left = left + (wide - own) / 2.0;
                     let r = [left, mid - 0.7 * font, x + w + font, mid + 0.7 * font];
                     label(text, r, Align::Left, font, ink, out);
                 }
@@ -1000,6 +1045,8 @@ fn sunburst(
 ) {
     let look = cx.look;
     let (font, ink) = of(look, Words::Labels, cx.font, WHITE);
+    let inset = look.ex.as_ref().is_some_and(|s| s.inset);
+    let (side, down) = if inset { (3.0, 1.5) } else { (0.0, 0.0) };
     let levels: Vec<&Vec<String>> = if s.levels.is_empty() {
         vec![&s.cats]
     } else {
@@ -1069,14 +1116,36 @@ fn sunburst(
                     stroke: line.map(|(c, w)| border(c, w as f32)),
                 }),
             }
-            if !look.labels.as_ref().is_some_and(|d| d.category) {
+            let Some(labels) = look.labels.as_ref().filter(|d| d.category) else {
                 continue;
-            }
+            };
+            // The value stands with the leaves.
+            let text = if level == 0 && labels.value {
+                look.label_text(&s.name, text, vals[part[0]], None, cx.locale)
+                    .unwrap_or_default()
+            } else {
+                text.to_owned()
+            };
             let middle = inner + ring / 2.0;
-            let lines = broken(text, ring - 0.4 * font, (font, ink), label);
-            if lines.is_empty() || sweep.min(3.0) * middle < 1.2 * font * lines.len() as f64 {
+            let lines = broken(&text, ring + 0.2 - 2.0 * side, (font, ink), label);
+            // The corners nearest to the middle are on the part.
+            let wide = lines
+                .iter()
+                .fold(0.0_f64, |m, t| m.max(text_width_in(label, t, font, ink)));
+            let half = lines.len() as f64 * auto_layout::line(font) / 2.0 + down;
+            let free = if sweep < 3.0 {
+                (middle - wide / 2.0) * (sweep / 2.0).tan()
+            } else {
+                f64::MAX
+            };
+            if lines.is_empty() || half > free {
                 continue;
             }
+            let own = s.own.get(&part[0]).is_some();
+            let ink = match look.ex.as_ref().filter(|_| !own) {
+                Some(ex) => ex.inside(color(None, 0)),
+                None => ink,
+            };
             // Outwards on the right, inwards on the left.
             let turn = mid
                 + std::f64::consts::FRAC_PI_2

@@ -28,6 +28,8 @@ mod elements;
 #[cfg(test)]
 mod elements_tests;
 mod ex_style;
+#[cfg(test)]
+mod ex_style_tests;
 mod extended;
 mod legend;
 mod look;

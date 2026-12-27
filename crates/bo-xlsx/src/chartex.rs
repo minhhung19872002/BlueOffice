@@ -222,6 +222,8 @@ pub(crate) fn parse_chartex(dom: &Node, raw: &[u8], part: &str) -> Option<Chart>
             ex.no_connectors |= seen("connectorLines") == Some(false);
             ex.no_mean |= seen("meanMarker") == Some(false);
             ex.mean_line |= seen("meanLine") == Some(true);
+            // On unless it says otherwise.
+            ex.points |= plot.kind == ChartKind::BoxWhisker && seen("nonoutliers") != Some(false);
             ex.banner |=
                 lp.child("parentLabelLayout").and_then(|p| p.attr("val")) == Some("banner");
             if let Some(st) = lp.child("subtotals") {
@@ -718,9 +720,10 @@ pub fn chartex_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
                     .unwrap_or("exclusive");
                 let _ = write!(
                     out,
-                    "<cx:layoutPr><cx:visibility meanLine=\"{}\" meanMarker=\"{}\" nonoutliers=\"0\" outliers=\"1\"/><cx:statistics quartileMethod=\"{q}\"/></cx:layoutPr>",
+                    "<cx:layoutPr><cx:visibility meanLine=\"{}\" meanMarker=\"{}\" nonoutliers=\"{}\" outliers=\"1\"/><cx:statistics quartileMethod=\"{q}\"/></cx:layoutPr>",
                     u8::from(fmt.ex.mean_line),
-                    u8::from(!fmt.ex.no_mean)
+                    u8::from(!fmt.ex.no_mean),
+                    u8::from(fmt.ex.points)
                 );
             }
             ChartKind::Histogram => {

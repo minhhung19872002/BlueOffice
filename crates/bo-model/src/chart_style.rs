@@ -138,6 +138,9 @@ pub struct ExSwitches {
     /// cx:visibility@meanMarker is off (box and whisker).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub no_mean: bool,
+    /// cx:visibility@nonoutliers (box and whisker): the values between the ends of the whiskers.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub points: bool,
     /// cx:visibility@meanLine (box and whisker).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub mean_line: bool,

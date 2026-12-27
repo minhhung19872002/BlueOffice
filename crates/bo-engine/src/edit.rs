@@ -865,6 +865,13 @@ pub enum Command {
         #[serde(default)]
         scope: SetupScope,
     },
+    /// Remove Header / Remove Footer: what `page` shows there, on every page that has the same.
+    RemoveHeaderFooter {
+        /// Page that shows it.
+        page: usize,
+        /// Header, or footer.
+        header: bool,
+    },
     /// "Different first page" (§17.10.6 titlePg) / "different odd & even" (§17.15.1.35).
     SetHeaderOptions {
         /// Different first page; `None` keeps the current value.
@@ -2252,6 +2259,7 @@ impl crate::Engine {
             && matches!(
                 cmd,
                 Command::EditHeaderFooter { .. }
+                    | Command::RemoveHeaderFooter { .. }
                     | Command::EditNote { .. }
                     | Command::EditTextBox { .. }
                     | Command::InsertShape { .. }

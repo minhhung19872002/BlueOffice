@@ -149,6 +149,19 @@ export interface StoryFrame {
   label: string;
   /** The document text is shown, faded. */
   showText: boolean;
+  /** Objects of the headers and footers within that text, left as they are. */
+  objects?: readonly SelRect[];
+}
+
+/** `clip-path` that leaves the `holes` out of a box of `w` × `h`; none without holes. */
+export function clipAround(
+  w: number,
+  h: number,
+  holes: readonly { x: number; y: number; w: number; h: number }[],
+): string {
+  if (!holes.length) return '';
+  const box = (x: number, y: number, bw: number, bh: number) => `M${x} ${y}h${bw}v${bh}h${-bw}z`;
+  return `path(evenodd, "${box(0, 0, w, h)}${holes.map((r) => box(r.x, r.y, r.w, r.h)).join('')}")`;
 }
 
 /** Sizing handles of a drawing object, as shares of its width and height (`handleAt`). */
@@ -655,6 +668,19 @@ export class DocumentView {
       d.dataset.testid = 'hf-frame';
       d.dataset.text = f.showText ? 'faded' : 'hidden';
       d.style.cssText = `top:${f.top * k}px;height:${h * k}px;`;
+      d.style.clipPath = clipAround(
+        (this.info?.pages[i]?.width ?? 0) * k,
+        h * k,
+        // One point more: the line around the object.
+        (f.objects ?? [])
+          .filter((r) => r.page === i)
+          .map((r) => ({
+            x: (r.x - 1) * k,
+            y: (r.y - 1 - f.top) * k,
+            w: (r.w + 2) * k,
+            h: (r.h + 2) * k,
+          })),
+      );
       if (i === f.page) {
         const tag = document.createElement('span');
         tag.className = 'bo-story-tag';

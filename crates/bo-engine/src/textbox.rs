@@ -833,6 +833,7 @@ impl Engine {
                 linked: false,
                 can_link: false,
                 note: None,
+                objects: Vec::new(),
             });
             if r.drawing.is_none() {
                 r.drawing = self.drawing_frame(be.para, be.at);

@@ -60,6 +60,8 @@ export interface SlideTableFormat {
   /** Rows and columns of the selected cells, merged ones counted once. */
   picked: [number, number];
   effects: SlidePaintEffect[];
+  /** Bevel of the first selected cell. */
+  bevel?: string;
 }
 
 /** Lines of a table of the slide. */
@@ -126,6 +128,8 @@ export type SlideTableCommand =
       to: [number, number];
       pen: SlideTablePen;
     }
+  /** ST_BevelPresetType of the selected cells; without one it is taken away. */
+  | { cmd: 'tableCellBevel'; preset?: string }
   | { cmd: 'tableEffect'; effect?: SlidePaintEffect; clear?: 'shadow' | 'reflection' }
   /** Without `style` the WordArt look is cleared. */
   | { cmd: 'tableWordArt'; style?: number }

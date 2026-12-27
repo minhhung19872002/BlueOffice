@@ -248,6 +248,7 @@ impl StyleSheet {
                 q.rpr = p.rpr.inherit(&q.rpr);
                 if p.cell.shading.is_some() || p.cell.shading_pattern.is_some() {
                     q.cell.shading = p.cell.shading;
+                    q.cell.shading_theme.clone_from(&p.cell.shading_theme);
                     q.cell.shading_pattern.clone_from(&p.cell.shading_pattern);
                 }
                 q.cell.borders = over(p.cell.borders.as_ref(), q.cell.borders.as_ref());
@@ -268,6 +269,7 @@ impl StyleSheet {
             for (c, cell) in row.cells.iter_mut().enumerate() {
                 if let Some(f) = fills.of(t, r, c) {
                     cell.props.shading = f.shading;
+                    cell.props.shading_theme.clone_from(&f.shading_theme);
                     cell.props.shading_pattern.clone_from(&f.shading_pattern);
                 }
             }

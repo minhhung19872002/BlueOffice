@@ -14,19 +14,20 @@ import {
 import { createPortal } from 'react-dom';
 import styles from './flyout.module.css';
 
-export type FlyoutEntry =
-  | 'line'
-  | { heading: string }
-  | {
-      id: string;
-      label: string;
-      icon?: ReactNode;
-      enabled?: boolean;
-      checked?: boolean;
-      onSelect?: () => void;
-      /** Opens beside the entry. */
-      content?: () => ReactNode;
-    };
+export interface FlyoutRow {
+  /** The command it runs, or a name within the menu. */
+  id: string;
+  label: string;
+  icon?: ReactNode;
+  enabled?: boolean;
+  checked?: boolean;
+  /** The choice in force, drawn as such (an entry with a picture has no room for a tick). */
+  current?: boolean;
+  onSelect?: () => void;
+  /** Opens beside the entry. */
+  content?: () => ReactNode;
+}
+export type FlyoutEntry = 'line' | { heading: string } | FlyoutRow;
 
 const ROWS = ':scope > button:not(:disabled)';
 /** What takes the focus in an opened gallery. */
@@ -142,8 +143,7 @@ export function Flyout({
     rows[(to + rows.length) % rows.length]?.focus();
   };
   const shown = entries.find(
-    (e): e is Extract<FlyoutEntry, { id: string }> =>
-      typeof e === 'object' && 'id' in e && e.id === open?.id,
+    (e): e is FlyoutRow => typeof e === 'object' && 'id' in e && e.id === open?.id,
   );
   return (
     <div
@@ -173,6 +173,8 @@ export function Flyout({
             aria-expanded={e.content ? open?.id === e.id : undefined}
             disabled={off}
             data-flyout={e.id}
+            data-command={e.onSelect && e.id.includes('.') ? e.id : undefined}
+            aria-current={e.current || undefined}
             className={open?.id === e.id ? `${styles.row} ${styles.open}` : styles.row}
             onMouseDown={(ev) => ev.preventDefault()}
             onMouseEnter={(ev) => {

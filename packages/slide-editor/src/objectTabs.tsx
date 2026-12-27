@@ -6,7 +6,6 @@
 import {
   ArtisticPanel,
   ChartElementsList,
-  PictureBorderPanel,
   PictureSize,
   QuickStylesPanel,
   QuickStylesStrip,
@@ -28,7 +27,10 @@ import {
   type RibbonTab,
 } from '@blueoffice/ui';
 import { chartResets, chartStyleGroups } from './chartFormat';
+import { alignEntries, commandsOf, groupEntries, rotateEntries } from './arrangeMenus';
+import { Flyout } from './flyout';
 import { EffectsMenu } from './fxMenus';
+import { PaintMenu } from './paintMenus';
 import { kit, shapesGallery, type RibbonContext } from './ribbonTabs';
 import styles from './ribbonTabs.module.css';
 
@@ -49,6 +51,8 @@ export interface ObjectTabOptions {
   size: { width: number; height: number } | null;
   onResize: (width: number, height: number) => void;
 }
+
+const none = () => {};
 
 /** Only the icon, the name in the tooltip. */
 const bare = (iconName: string): Partial<RibbonItem> => ({
@@ -99,36 +103,40 @@ export function arrangeGroup(
         'arrange.alignMenu',
         t('slideEditor.groupAlign'),
         'doc.align',
-        [
-          at('arrange.align.left', 'objLeft'),
-          at('arrange.align.center', 'objCenter'),
-          at('arrange.align.right', 'objRight'),
-          at('arrange.align.top', 'objTop'),
-          at('arrange.align.middle', 'objMiddle'),
-          at('arrange.align.bottom', 'objBottom'),
-          at('arrange.distributeH', 'distributeH'),
-          at('arrange.distributeV', 'distributeV'),
-        ],
-        { ...last('doc.align'), enabled: state.hasSelection },
+        commandsOf(c, alignEntries(c, none)),
+        {
+          ...last('doc.align'),
+          enabled: state.hasSelection,
+          menuContent: (close) => (
+            <Flyout label={t('slideEditor.groupAlign')} entries={alignEntries(c, close)} />
+          ),
+        },
       ),
       drop(
         'arrange.groupMenu',
         t('slideEditor.groupGroup'),
         'doc.group',
-        [at('arrange.group', 'group'), at('arrange.ungroup', 'ungroup')],
-        { ...last('doc.group'), enabled: !!state.multi || !!state.isGroup },
+        commandsOf(c, groupEntries(c, none)),
+        {
+          ...last('doc.group'),
+          enabled: !!state.multi || !!state.isGroup || !!c.edit?.canRegroup,
+          menuContent: (close) => (
+            <Flyout label={t('slideEditor.groupGroup')} entries={groupEntries(c, close)} />
+          ),
+        },
       ),
       drop(
         'arrange.rotateMenu',
         t('slideObject.rotate'),
         'doc.rotate',
-        [
-          item('arrange.rotate.right', t('slideObject.rotateRight'), null),
-          item('arrange.rotate.left', t('slideObject.rotateLeft'), null),
-          item('arrange.flip.vertical', t('slideObject.flipVertical'), null),
-          item('arrange.flip.horizontal', t('slideObject.flipHorizontal'), null),
-        ],
-        { ...last('doc.rotate'), enabled: turns },
+        commandsOf(c, rotateEntries(c, none)),
+        {
+          ...last('doc.rotate'),
+          enabled: turns,
+          menuContent: (close) => (
+            <Flyout label={t('slideObject.rotate')} entries={rotateEntries(c, close)} />
+          ),
+        },
       ),
     ],
   };
@@ -261,7 +269,7 @@ export function pictureTab(
           drop('picture.border', t('pictureStyles.border'), 'doc.pictureBorder', [], {
             ...small,
             labelled: true,
-            menuContent: (close) => <PictureBorderPanel send={send} close={close} />,
+            menuContent: (close) => <PaintMenu c={c} of="shape" part="line" close={close} />,
           }),
           drop('picture.effects', t('pictureStyles.effects'), 'doc.pictureEffects', [], {
             ...small,

@@ -49,10 +49,14 @@ interface Level {
 }
 
 /** Sort keys sent to the engine: the used levels, in order. */
-export function sortKeys(levels: Level[]): TableSortKey[] {
+export function sortKeys(levels: Level[], caseSensitive = false): TableSortKey[] {
   return levels
     .filter((l) => l.column >= 0)
-    .map((l) => ({ column: l.column, kind: l.kind, descending: l.descending }));
+    .map((l) => ({
+      column: l.column,
+      kind: l.kind === 'text' && caseSensitive ? 'textCase' : l.kind,
+      descending: l.descending,
+    }));
 }
 
 /** Sort the table rows by up to three columns. */
@@ -73,10 +77,11 @@ export function SortDialog({
     { column: -1, kind: 'text', descending: false },
   ]);
   const [header, setHeader] = useState(!!table?.headerRow);
+  const [caseSensitive, setCaseSensitive] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const set = (i: number, patch: Partial<Level>) =>
     setLevels((ls) => ls.map((l, k) => (k === i ? { ...l, ...patch } : l)));
-  const keys = sortKeys(levels);
+  const keys = sortKeys(levels, caseSensitive);
   const apply = async () => {
     const r = await run({ cmd: 'tableEdit', edit: { kind: 'sort', keys, header } });
     if (r?.error) {
@@ -148,6 +153,15 @@ export function SortDialog({
             onChange={(e) => setHeader(e.target.checked)}
           />
           <span>{t('table.hasHeader')}</span>
+        </label>
+        <label className={styles.field}>
+          <input
+            type="checkbox"
+            data-testid="sort-table-case"
+            checked={caseSensitive}
+            onChange={(e) => setCaseSensitive(e.target.checked)}
+          />
+          <span>{t('table.caseSensitive')}</span>
         </label>
         {error && (
           <p role="alert" data-testid="sort-error">

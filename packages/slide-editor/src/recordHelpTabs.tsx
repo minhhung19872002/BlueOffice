@@ -8,6 +8,8 @@ export interface HostTools {
   capture: boolean;
   /** Videos of them (`ShellIntegration.recordScreen`). */
   record: boolean;
+  /** Sounds from a microphone (`Platform.media`). */
+  microphone?: boolean;
   /** Updates of the desktop app. */
   updates: boolean;
 }

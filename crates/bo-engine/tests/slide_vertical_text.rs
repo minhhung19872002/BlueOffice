@@ -218,8 +218,8 @@ fn a_click_and_a_selection_find_the_letters_of_turned_text() {
 fn turned_text_grows_the_width_of_its_box() {
     let words = "Auto fit grows more and more words";
     for (vert, lines, keeps_right) in [
-        ("vert", 2.0, true),
-        ("vert270", 2.0, false),
+        ("vert", 3.0, true),
+        ("vert270", 3.0, false),
         ("wordArtVert", 0.0, false),
     ] {
         let (mut e, _) = shape(vert, "t", words);

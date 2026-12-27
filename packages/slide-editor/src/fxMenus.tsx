@@ -243,8 +243,11 @@ export function EffectsMenu({
   loadWarps,
 }: {
   c: RibbonContext;
-  /** What gets the effects. Text of cells has no solid and is not bent. */
-  of: 'shape' | 'picture' | 'text' | 'cells';
+  /**
+   * What gets the effects. Text of cells has no solid and is not bent; a table has a shadow and a
+   * reflection, its cells a bevel.
+   */
+  of: 'shape' | 'picture' | 'text' | 'cells' | 'table';
   close: () => void;
   loadWarps?: () => Promise<WarpPreview[] | null>;
 }) {
@@ -254,12 +257,15 @@ export function EffectsMenu({
     close();
     run(cmd);
   };
-  const pick = (kind: Kind) => (effect: SlidePaintEffect | null) =>
-    send(
+  const pick = (kind: Kind) => (effect: SlidePaintEffect | null) => {
+    if (of === 'table' && (kind === 'shadow' || kind === 'reflection'))
+      return send(effect ? { cmd: 'tableEffect', effect } : { cmd: 'tableEffect', clear: kind });
+    return send(
       effect
         ? { cmd: text ? 'setTextEffect' : 'setShapeEffect', effect }
         : { cmd: text ? 'clearTextEffect' : 'clearShapeEffect', effect: kind },
     );
+  };
   const options = (label: string) => ({
     label: t('slideEffects.options', { name: label }),
     onSelect: () => {
@@ -300,7 +306,7 @@ export function EffectsMenu({
     reflection: t('slideFormat.reflection'),
     glow: t('slideFormat.glow'),
     soft: t('slideFormat.softEdges'),
-    bevel: t('slideEffects.bevel'),
+    bevel: t(of === 'table' ? 'slideEffects.cellBevel' : 'slideEffects.bevel'),
     turn: t('slideFormat.rotation3d'),
   };
   const solid = of !== 'cells';
@@ -355,7 +361,7 @@ export function EffectsMenu({
             { label: t('slideFormat.perspectiveShadows'), items: dress(leaningTiles(t)) },
           ]}
           onPick={pick('shadow')}
-          more={options(names.shadow)}
+          more={of === 'table' ? undefined : options(names.shadow)}
         />
       ),
     ),
@@ -372,7 +378,7 @@ export function EffectsMenu({
           none={nothing(t('shapeEffects.reflectionPreset.none'))}
           parts={[{ label: t('slideEffects.variations'), items: reflectionTiles(t) }]}
           onPick={pick('reflection')}
-          more={options(names.reflection)}
+          more={of === 'table' ? undefined : options(names.reflection)}
         />
       ),
     ),
@@ -436,12 +442,16 @@ export function EffectsMenu({
             },
           ]}
           onPick={(preset) =>
-            send({
-              cmd: text ? 'setTextThreeD' : 'setThreeD',
-              to: { top: { preset, width: 6, height: 6 } },
-            })
+            send(
+              of === 'table'
+                ? { cmd: 'tableCellBevel', ...(preset === 'none' ? {} : { preset }) }
+                : {
+                    cmd: text ? 'setTextThreeD' : 'setThreeD',
+                    to: { top: { preset, width: 6, height: 6 } },
+                  },
+            )
           }
-          more={options(t('slideFormat.format3d'))}
+          more={of === 'table' ? undefined : options(t('slideFormat.format3d'))}
         />
       ),
       solid,
@@ -494,10 +504,16 @@ export function EffectsMenu({
         ]
       : []),
   ];
+  const solidOf = (id: string) =>
+    entries.filter((e) => typeof e === 'object' && 'id' in e && e.id === id);
+  const shown =
+    of === 'table'
+      ? [...solidOf('bevel'), ...solidOf('shadow'), ...solidOf('reflection')]
+      : entries;
   return (
     <Flyout
       large
-      entries={entries}
+      entries={shown}
       label={t(
         of === 'picture'
           ? 'pictureStyles.effects'

@@ -162,6 +162,8 @@ export interface SlideTexture {
 export type SlidePaintCommand =
   /** Colours and patterns of the pickers → `paintPalette` (nothing changes). */
   | { cmd: 'paintPalette' }
+  /** How the layouts look → `layoutPreviews` (nothing changes). */
+  | { cmd: 'layoutPreviews' }
   | { cmd: 'setShapeFill'; fill: SlidePaintFill }
   /** Fields left out stay as they are. */
   | { cmd: 'setShapeLine'; line: Partial<SlidePaintLine> }

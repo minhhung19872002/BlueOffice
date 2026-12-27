@@ -70,7 +70,7 @@ type T = ReturnType<typeof useTranslation>['t'];
 // ------------------------------------------------------------------------ Fill
 
 /** Background of a gradient for a thumbnail. */
-function gradientCss(
+export function gradientCss(
   stops: SlidePaintStop[],
   path: string | undefined,
   angle: number,
@@ -86,7 +86,7 @@ function gradientCss(
 type Gradient = Extract<SlidePaintFill, { kind: 'gradient' }>;
 
 /** Preset gradients: each accent light, from light to full, full to dark, and from the middle. */
-const PRESET_GRADIENTS: { accent: string; row: number; fill: Gradient }[] = [
+export const PRESET_GRADIENTS: { accent: string; row: number; fill: Gradient }[] = [
   {
     mods: [
       [20, 80],
@@ -400,12 +400,12 @@ function PatternFace({ tile, fg, bg }: { tile: number[]; fg: string; bg: string 
   );
 }
 
-const TILE: SlidePaintTile = { tx: 0, ty: 0, sx: 100, sy: 100, algn: 'tl', flip: 'none' };
+export const TILE: SlidePaintTile = { tx: 0, ty: 0, sx: 100, sy: 100, algn: 'tl', flip: 'none' };
 const ALIGNMENTS = ['tl', 't', 'tr', 'l', 'ctr', 'r', 'bl', 'b', 'br'] as const;
 
 type Picture = Extract<SlidePaintFill, { kind: 'picture' }>;
 
-const PICTURE: Picture = {
+export const PICTURE: Picture = {
   kind: 'picture',
   offsets: [0, 0, 0, 0],
   transparency: 0,
@@ -422,12 +422,12 @@ export interface PictureSources {
 }
 
 /** The textures as tiles, asked for when the gallery opens. */
-function TextureTiles({
+export function TextureTiles({
   t,
   query,
   onPick,
 }: {
-  t: T;
+  t: (key: string, o?: Record<string, unknown>) => string;
   query: Query;
   onPick: (x: SlideTexture) => void;
 }) {
@@ -792,7 +792,7 @@ function SolidFields({
 
 // ------------------------------------------------------------------------ Line
 
-const DASHES: readonly (readonly [string, string])[] = [
+export const DASHES: readonly (readonly [string, string])[] = [
   ['solid', ''],
   ['sysDot', '2 2'],
   ['sysDash', '5 2'],
@@ -803,9 +803,14 @@ const DASHES: readonly (readonly [string, string])[] = [
   ['lgDashDotDot', '12 3 2 3 2 3'],
 ];
 
-const dashFace = (dash: string) => (
-  <svg width="64" height="12" aria-hidden="true">
-    <path d="M2 6h60" stroke="currentColor" strokeWidth="2" strokeDasharray={dash || undefined} />
+export const dashFace = (dash: string, width = 64) => (
+  <svg width={width} height="12" aria-hidden="true">
+    <path
+      d={`M2 6h${width - 4}`}
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeDasharray={dash || undefined}
+    />
   </svg>
 );
 
@@ -1440,7 +1445,7 @@ function TextBoxFields({
 
 // ------------------------------------------------------------------------ Pane
 
-type Page = 'paint' | 'effects' | 'size' | 'picture' | 'textPaint' | 'textBox';
+type Page = 'paint' | 'effects' | 'size' | 'picture' | 'textPaint' | 'textEffects' | 'textBox';
 
 const PAGE_OF = {
   shape: 'paint',
@@ -1448,6 +1453,7 @@ const PAGE_OF = {
   text: 'textPaint',
   textEffects: 'textEffects',
   size: 'size',
+  textBox: 'textBox',
 } as const;
 export type FormatPart = keyof typeof PAGE_OF;
 

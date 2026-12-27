@@ -2,8 +2,8 @@
 //! text, with the table style (§20.1.4.2.26 tblStyle).
 
 use super::{
-    bullet_pictures, draw_shadow, line_deco, make_stroke, paint_fill, rect_segs, table_text_stack,
-    wrap_transform, Aff, Ctx, EMU_PT,
+    bullet_pictures, draw_shadow, draw_solid, line_deco, make_stroke, paint_fill, rect_segs,
+    table_text_stack, wrap_transform, Aff, Ctx, EMU_PT,
 };
 use crate::inherit::{clr_map_of, theme_of, Level};
 use crate::table_style::{cell_style, resolve, table_look, table_props, CellLook};
@@ -12,8 +12,8 @@ use bo_drawingml::color::ColorContext;
 use bo_drawingml::geom::{rect_geometry, FillMode};
 use bo_drawingml::props::parse_line;
 use bo_model::slide::{
-    BodyProps, CellProps, Color, Effect, Fill, Line, Presentation, RunProps, Table, TextBody,
-    TextRun, Theme,
+    BodyProps, CellProps, Color, Effect, Extra, Fill, Line, Presentation, RunProps, Table,
+    TextBody, TextRun, Theme, XmlElement, XmlNode,
 };
 use bo_render::{Command, PathSeg};
 use bo_text::FontManager;
@@ -383,6 +383,27 @@ fn draw_borders(cx: &Ctx<'_>, t: &Table, looks: &Looks, out: &mut Vec<Command>) 
     }
 }
 
+/// The solid of a bevelled cell (§21.1.3.1 cell3D: a bevel, a light rig and a material, which is
+/// `plastic` unless the file says otherwise), as the shape with the same look has it.
+fn bevelled(p: &CellProps) -> Option<crate::three_d::Solid> {
+    let cell = &p.extra.iter().find(|e| e.xml.local() == "cell3D")?.xml;
+    let mut bevel = cell.elements().find(|e| e.local() == "bevel")?.clone();
+    if bevel.attr("prst") == Some("none") {
+        return None;
+    }
+    "a:bevelT".clone_into(&mut bevel.name);
+    let mut sp3d = XmlElement::new("a:sp3d");
+    let material = cell.attr("prstMaterial").unwrap_or("plastic");
+    sp3d.attrs.push(("prstMaterial".into(), material.into()));
+    sp3d.children.push(XmlNode::Element(bevel));
+    let mut scene = XmlElement::new("a:scene3d");
+    if let Some(rig) = cell.elements().find(|e| e.local() == "lightRig") {
+        scene.children.push(XmlNode::Element(rig.clone()));
+    }
+    let extra = [scene, sp3d].map(|xml| Extra { key: 0, xml });
+    crate::three_d::solid_of(&extra)
+}
+
 /// §21.1.3.13 tbl, its top-left corner at the origin.
 pub(super) fn draw_table(
     cx: &Ctx<'_>,
@@ -438,10 +459,22 @@ pub(super) fn draw_table(
     if let Some(f) = &table.fill {
         paint(f, Aff::ID, size, &mut out);
     }
-    for (r, c, w, h, _, fill) in &cells {
-        if let Some(f) = fill {
-            paint(f, Aff::translate(xs[*c], ys[*r]), (*w, *h), &mut out);
+    for (r, c, w, h, props, fill) in &cells {
+        let Some(f) = fill else { continue };
+        let aff = Aff::translate(xs[*c], ys[*r]);
+        let solid = bevelled(props).filter(|_| is_paint(f));
+        let Some(solid) = solid else {
+            paint(f, aff, (*w, *h), &mut out);
+            continue;
+        };
+        let geom = rect_geometry(*w, *h);
+        let (behind, over, _) = draw_solid(cx, &solid, &geom, aff, (*w, *h), Some((f, None)), None);
+        out.extend(behind);
+        // A plain colour is part of the solid.
+        if !matches!(f, Fill::Solid(_)) {
+            paint(f, aff, (*w, *h), &mut out);
         }
+        out.extend(over);
     }
     draw_borders(cx, t, &looks, &mut out);
     for (r, c, w, h, props, _) in &cells {

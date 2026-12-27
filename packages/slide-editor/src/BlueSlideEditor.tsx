@@ -180,6 +180,7 @@ import {
   type TaskPaneDef,
   type ThemeSetting,
   MiniToolbar,
+  MoreColorsHost,
   isContextMenuKey,
   menuPointOf,
   registryMenuLookup,
@@ -370,7 +371,9 @@ import {
 import { SlideCanvas } from './SlideCanvas';
 import { SlideStageMirror, ThumbDescription, thumbLabel, useSlideOutline } from './SlideA11y';
 import { SlideScroller, useSlideWheel } from './SlideScroller';
-import { DesignIdeasPane } from './designIdeas';
+import { DesignIdeasPane, PageThumb } from './designIdeas';
+import { SlideLanguageDialog } from './languageDialog';
+import { RecordAudioDialog } from './recordAudio';
 import { fillTarget, type InsertKind } from './fillTarget';
 import { FormatShapePane, type FormatPart } from './format/FormatShapePane';
 import type { PaletteLoader } from './format/ShapeColorMenu';
@@ -558,6 +561,13 @@ export interface SlideEditorState
   transition?: string;
   /** One plain shape is selected (edit points). */
   isShape?: boolean;
+  /** Every selected object is a line with two ends. */
+  openLine?: boolean;
+  /** A connector glued to a shape is selected. */
+  isGlued?: boolean;
+  canRegroup?: boolean;
+  /** Align and Distribute go by the slide for several objects too. */
+  alignToSlide?: boolean;
   /** Two or more top-level shapes are selected (merge shapes). */
   mergeable?: boolean;
   /** The point editor is open on the selected shape. */
@@ -882,6 +892,8 @@ function SlideEditorInner({
   const [selectionOpen, setSelectionOpen] = useState(false);
   // Design suggestions pane (CORE-DESIGN-001).
   const [designOpen, setDesignOpen] = useState(false);
+  /** Arrange › Align: several objects go by the slide. */
+  const [alignToSlide, setAlignToSlide] = useState(false);
   const [formatOpen, setFormatOpen] = useState(false);
   // Where the pane opens; `n` counts the calls.
   const [formatPart, setFormatPart] = useState<{ part: FormatPart; n: number }>({
@@ -890,6 +902,8 @@ function SlideEditorInner({
   });
   const [replaceFonts, setReplaceFonts] = useState(false);
   /** The captured screen a part of is being picked (Screenshot › Screen clipping). */
+  const [languageOpen, setLanguageOpen] = useState(false);
+  const [recordSound, setRecordSound] = useState(false);
   const [screenClip, setScreenClip] = useState<Uint8Array | null>(null);
   /** The screen being recorded (Record › Screen Recording). */
   const [screenRec, setScreenRec] = useState<ScreenRecorder | null>(null);
@@ -3376,6 +3390,33 @@ function SlideEditorInner({
           setup: { ...showSetup(), useTimings: !showSetup().useTimings },
         }),
     });
+    reg.register({
+      id: 'show.mediaControls',
+      isEnabled: deck,
+      isChecked: () => showSetup().mediaControls !== false,
+      run: () => {
+        const setup = showSetup();
+        run({
+          cmd: 'setShowSetup',
+          setup: { ...setup, mediaControls: setup.mediaControls === false },
+        });
+      },
+    });
+    // Review › Ink: left out of the slides and the show, or removed.
+    const inked = () => !!cur()?.hasInk;
+    reg.register({
+      id: 'review.hideInk',
+      isEnabled: inked,
+      isChecked: () => !!cur()?.hideInk,
+      run: () => run({ cmd: 'hideInk', hidden: !cur()?.hideInk }),
+    });
+    simple('review.deleteInk', { cmd: 'deleteInk' }, inked);
+    simple('review.deleteAllInk', { cmd: 'deleteInk', all: true }, inked);
+    reg.register({
+      id: 'review.language',
+      isEnabled: (s) => s.hasSelection || s.hasText,
+      run: () => setLanguageOpen(true),
+    });
     // Recording the show (SLIDE-REC-001).
     reg.register({
       id: 'show.recordFromCurrent',
@@ -3763,6 +3804,7 @@ function SlideEditorInner({
       ['format.shapeEffects', 'effects'],
       ['format.textEffects', 'textEffects'],
       ['format.sizePane', 'size'],
+      ['format.textBoxPane', 'textBox'],
     ] as const)
       reg.register({
         id,
@@ -4262,6 +4304,12 @@ function SlideEditorInner({
             if (f) await insertInto('media', undefined, () => ctrl.insertPicture(f.bytes, f.name));
           }),
       });
+    if (platform.media?.available().microphone)
+      reg.register({
+        id: 'insert.recordAudio',
+        isEnabled: deck,
+        run: () => setRecordSound(true),
+      });
     reg.register({
       id: 'insert.media',
       isEnabled: deck,
@@ -4334,10 +4382,35 @@ function SlideEditorInner({
     simple('arrange.group', { cmd: 'group' }, (s) => s.multi, 'Ctrl+G');
     simple('arrange.ungroup', { cmd: 'ungroup' }, (s) => s.isGroup, 'Ctrl+Shift+G');
     for (const to of ['left', 'center', 'right', 'top', 'middle', 'bottom'] as const) {
-      simple(`arrange.align.${to}`, { cmd: 'align', to }, sel);
+      reg.register({
+        id: `arrange.align.${to}`,
+        isEnabled: sel,
+        run: (s) => run({ cmd: s.alignToSlide ? 'alignOnSlide' : 'align', to }),
+      });
     }
-    simple('arrange.distributeH', { cmd: 'distribute', axis: 'horizontal' }, sel);
-    simple('arrange.distributeV', { cmd: 'distribute', axis: 'vertical' }, sel);
+    for (const [id, axis] of [
+      ['arrange.distributeH', 'horizontal'],
+      ['arrange.distributeV', 'vertical'],
+    ] as const)
+      reg.register({
+        id,
+        isEnabled: sel,
+        run: (s) => run({ cmd: s.alignToSlide ? 'distributeOnSlide' : 'distribute', axis }),
+      });
+    reg.register({
+      id: 'arrange.toSlide',
+      isEnabled: sel,
+      isChecked: (s) => !!s.alignToSlide || !s.multi,
+      run: () => setAlignToSlide(true),
+    });
+    reg.register({
+      id: 'arrange.toObjects',
+      isEnabled: (s) => s.multi,
+      isChecked: (s) => !s.alignToSlide && s.multi,
+      run: () => setAlignToSlide(false),
+    });
+    simple('arrange.regroup', { cmd: 'regroup' }, (s) => !!s.canRegroup);
+    simple('shape.reroute', { cmd: 'rerouteConnectors' }, (s) => !!s.isGlued);
     registerMasterCommands(reg, {
       run,
       openSize: () => setSizeOpen(true),
@@ -4545,6 +4618,10 @@ function SlideEditorInner({
         s.length === 1 && s[0]?.kind === 'model3d' && panZoomFor === (edit?.model3d?.id ?? null),
       transition: edit?.transition?.kind ?? 'none',
       isShape: s.length === 1 && s[0]?.kind === 'shape',
+      openLine: s.length > 0 && s.every((x) => x.openLine),
+      isGlued: !!edit?.connector?.attached.some(Boolean),
+      canRegroup: !!edit?.canRegroup,
+      alignToSlide,
       styleable: s.some((x) => ['shape', 'connector', 'group'].includes(x.kind)),
       mergeable: s.length > 1 && s.every((x) => x.kind === 'shape'),
       editingPoints: pointsFor !== null && pointsFor === selectedId,
@@ -4555,7 +4632,17 @@ function SlideEditorInner({
       ...sectionState(edit?.sections, current, sectionPick),
       ...pageMasterState(edit),
     };
-  }, [count, current, edit, sectionPick, pointsFor, selectedId, panZoomFor, chartDataOf]);
+  }, [
+    count,
+    current,
+    edit,
+    sectionPick,
+    pointsFor,
+    selectedId,
+    panZoomFor,
+    chartDataOf,
+    alignToSlide,
+  ]);
   // Built-in themes and variants (one command each).
   // Every engine result carries the design list afresh: registered again only when it changed
   // (re-registering on each keystroke re-rendered the whole ribbon twice; RESULTS.md step 4).
@@ -5357,6 +5444,19 @@ function SlideEditorInner({
       gallery: loadStyles,
       palette: loadPalette,
       diagrams: loadSmartArtPreviews,
+      query: queryResult,
+      drawPage: (page, width) => (
+        <PageThumb page={page} width={width} glyphs={glyphs} images={images} />
+      ),
+      paste: {
+        choices: () => {
+          const copied = ctrl.shapesCopy;
+          return copied && ctrl.last?.clip === 'shapes' ? slidePasteChoices(copied) : [];
+        },
+        onPick: (c) => void pasteSpecialAs(c, null).catch(fail),
+      },
+      pickPicture: pickPictureData,
+      pickColor: platform.shell.pickScreenColor,
     };
   }, [
     t,
@@ -5370,6 +5470,14 @@ function SlideEditorInner({
     loadStyles,
     loadPalette,
     loadSmartArtPreviews,
+    queryResult,
+    pickPictureData,
+    platform,
+    glyphs,
+    images,
+    ctrl,
+    pasteSpecialAs,
+    fail,
   ]);
   useMasterTabInFront(
     state.masterView ? 'slideMaster' : state.pageMaster ? 'pageMaster' : null,
@@ -5397,6 +5505,7 @@ function SlideEditorInner({
     const host = {
       capture: !!platform.shell.captureScreen,
       record: !!platform.shell.recordScreen,
+      microphone: !!platform.media?.available().microphone,
       updates: !!platform.updates,
     };
     return [
@@ -5412,13 +5521,20 @@ function SlideEditorInner({
           onClipboardPane: () => setClipPanel((o) => !o),
         }),
       ),
-      stacked(insertTab(rc, zoomInsertItems(t, item), !!platform.shell.captureScreen)),
-      drawTab(t, item, draw.state, draw.handwriting),
+      stacked(insertTab(rc, zoomInsertItems(t, item), host)),
+      drawTab(
+        t,
+        item,
+        draw.state,
+        draw.handwriting,
+        draw.box,
+        registry.isEnabled('draw.pen', state),
+      ),
       stacked(designTab(rc)),
       stacked(transitionsTab(rc, { pickSound: () => platform.files.openFile(['.wav']) })),
       stacked(animationsTab(rc)),
       stacked(
-        slideShowTab(t, item, setup.useTimings, setup.narration, captionSettings.enabled, {
+        slideShowTab(t, item, setup, captionSettings.enabled, {
           presenter: monitor.presenter,
           field: (
             <MonitorField
@@ -5503,13 +5619,8 @@ function SlideEditorInner({
           ]
         : []),
       ...(state.hasTable ? [tableDesignTab(rc, tableTab), tableLayoutTab(rc, tableTab)] : []),
-      // Equation, embedded object and ink tabs (CORE-UI-008).
-      ...slideObjectTabs(
-        t,
-        item,
-        slideObjectContexts(edit?.selection, draw.state.tool),
-        draw.state,
-      ),
+      // Equation and embedded object tabs (CORE-UI-008).
+      ...slideObjectTabs(t, item, slideObjectContexts(edit?.selection)),
       stacked(viewTab(rc, aids, colorMode, openWindows)),
       helpTab(rc, host),
     ];
@@ -5540,7 +5651,7 @@ function SlideEditorInner({
     edit,
     run,
     loadGallery,
-    setup.useTimings,
+    setup,
     setup.narration,
     captionSettings.enabled,
     monitor,
@@ -5709,6 +5820,7 @@ function SlideEditorInner({
       glyphs={glyphs}
       images={images}
       cache={showCache}
+      mediaControls={setup.mediaControls !== false}
       pos={pos}
       from={pos.from}
       slide={info?.pages[pos.slide] ?? slideSize}
@@ -6155,6 +6267,7 @@ function SlideEditorInner({
         aids={aids}
         toggle={toggleAid}
       />
+      <MoreColorsHost t={t} />
       <TableDialogs tools={tableTools} table={edit?.tableFormat} run={run} />
       {replaceFonts && (
         <ReplaceFontsDialog
@@ -7395,6 +7508,23 @@ function SlideEditorInner({
         />
       )}
       {screenRec && <ScreenRecordingBar recorder={screenRec} />}
+      {languageOpen && (
+        <SlideLanguageDialog
+          initial={i18n.language}
+          run={run}
+          onClose={() => setLanguageOpen(false)}
+        />
+      )}
+      {recordSound && platform.media && (
+        <RecordAudioDialog
+          media={platform.media}
+          onInsert={(bytes, name) => {
+            setRecordSound(false);
+            void insertInto('media', undefined, () => ctrl.insertPicture(bytes, name)).catch(fail);
+          }}
+          onClose={() => setRecordSound(false)}
+        />
+      )}
       {screenClip && (
         <ScreenClipDialog
           png={screenClip}

@@ -22,6 +22,7 @@
 
 .row:hover:enabled,
 .row:focus-visible,
+.row[aria-current],
 .open {
   background: color-mix(in srgb, currentColor 12%, transparent);
 }
@@ -124,4 +125,44 @@
   font-weight: 700;
   line-height: 32px;
   -webkit-text-stroke: 1px #6b7280;
+}
+
+/* Lines of the outline menus. */
+.lines {
+  display: flex;
+  flex-direction: column;
+  min-width: 150px;
+}
+
+.lines button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
+  padding: 0 10px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.lines button > span {
+  min-width: 48px;
+}
+
+.lines button > svg {
+  flex: 1;
+}
+
+.lines button:hover,
+.lines button:focus-visible {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.gradient {
+  width: 16px;
+  height: 16px;
+  border: 1px solid #6b7280;
 }

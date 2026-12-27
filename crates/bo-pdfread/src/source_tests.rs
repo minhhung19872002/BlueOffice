@@ -248,10 +248,10 @@ fn encrypted_streams_are_decrypted_when_they_are_read() {
 #[test]
 fn damaged_files_open_as_they_do_from_memory() {
     let file = heavy(2);
-    // Its last bytes are gone, and with them the table.
+    // Its last bytes are gone: the table and the end of the last picture.
     let cut = &file[..file.len() - 300];
     let mut a = open(cut, "");
-    assert_eq!(drawn(&mut a.doc, 1), drawn(&mut plain(&file, ""), 1));
+    assert_eq!(drawn(&mut a.doc, 1), drawn(&mut plain(cut, ""), 1));
     // A wrong length: the data ends at its keyword.
     let at = file
         .windows(10)

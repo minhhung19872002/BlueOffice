@@ -119,7 +119,8 @@ pub fn object(
         return None;
     }
     let (w, h) = (w.max(0.01), h.max(0.01));
-    let place = Placement::fit(&traces, w, h)?;
+    // The outlines reach over the frame by half a pen.
+    let place = Placement::fit_points(&traces, w, h)?;
     // Strokes of one look in a row are one freeform: a shape has one fill.
     let mut looks: Vec<Vec<InkPaint>> = Vec::new();
     for p in paint(&traces, &place) {

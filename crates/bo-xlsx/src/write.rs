@@ -401,7 +401,7 @@ pub fn write_xlsx_with_app(wb: &Workbook, app: Option<Vec<u8>>) -> Result<Vec<u8
                     .iter()
                     .filter(|s| s.dirty && !s.cache_part.is_empty())
                 {
-                    if let bo_model::sheet::SlicerSource::Pivot { items, .. } = &s.source {
+                    if let bo_model::sheet::SlicerSource::Pivot { items, empty, .. } = &s.source {
                         let current = overrides.get(&s.cache_part).cloned().or_else(|| {
                             wb.opaque
                                 .parts
@@ -410,7 +410,9 @@ pub fn write_xlsx_with_app(wb: &Workbook, app: Option<Vec<u8>>) -> Result<Vec<u8
                                 .map(|p| p.data.clone())
                         });
                         if let Some(xml) = current.and_then(|d| String::from_utf8(d).ok()) {
-                            if let Some(patched) = crate::slicer::patch_cache_items(&xml, items) {
+                            if let Some(patched) =
+                                crate::slicer::patch_cache_items(&xml, items, empty)
+                            {
                                 overrides.insert(s.cache_part.clone(), patched.into_bytes());
                             }
                         }

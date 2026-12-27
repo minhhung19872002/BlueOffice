@@ -365,6 +365,39 @@ describe('SlicerFrame', () => {
     expect(box.style.getPropertyValue('--frame-off-text')).toBe('#595959');
   });
 
+  it('draws every state of a button as it is printed', () => {
+    const look = {
+      back: '#FFFFFF',
+      caption: '#000000',
+      border: '#4472C4',
+      rule: '#4472C4',
+      on: { fill: '#B4C6E7', line: '#999999', text: '#000000' },
+      off: { fill: '#FFFFFF', line: '#CCCCCC', text: '#000000' },
+      onEmpty: { fill: '#D9E1F2', line: '#CCCCCC', text: '#828282' },
+      offEmpty: { fill: '#FFFFFF', line: '#E0E0E0', text: '#828282' },
+    };
+    const items = [
+      { label: '2024-01-10', selected: true },
+      { label: '2024-01-10', selected: false },
+      { label: '9', selected: true, noData: true },
+      { label: '', selected: false, noData: true },
+    ];
+    const info = slicer({ look, items });
+    ui(<SlicerFrame {...frame()} info={info} onChoose={vi.fn()} onClear={vi.fn()} />);
+    const box = screen.getByTestId('slicer');
+    expect(box.style.getPropertyValue('--frame-head-text')).toBe('#000000');
+    expect(box.style.getPropertyValue('--frame-border')).toBe('#4472C4');
+    const buttons = within(box).getAllByTestId('slicer-item');
+    expect(buttons.map((b) => b.style.color)).toEqual([
+      'rgb(0, 0, 0)',
+      'rgb(0, 0, 0)',
+      'rgb(130, 130, 130)',
+      'rgb(130, 130, 130)',
+    ]);
+    expect(buttons[2]!.style.background).toBe('rgb(217, 225, 242)');
+    expect(buttons[2]!.hasAttribute('data-no-data')).toBe(true);
+  });
+
   it('has no editing tools and no clear filter to press when nothing can change', () => {
     const all = slicer({ items: [{ label: 'North', selected: true }] });
     const c = frame({ editable: false, selected: true });

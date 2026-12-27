@@ -1,5 +1,4 @@
 import { expect, test, type Page } from '../test';
-import { runDocCommand } from './docRibbon';
 import { savedDocx } from './docxFile';
 import { runDocCommand } from './docRibbon';
 

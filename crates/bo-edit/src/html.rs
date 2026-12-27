@@ -107,6 +107,8 @@ struct Page<'a> {
     open: Vec<(i32, bool)>,
     /// The note being written.
     in_note: Option<(bool, usize)>,
+    /// Its mark, when its text has none: for the next paragraph.
+    mark_due: Option<String>,
     math: bool,
     /// Bookmarks with both marks in the content: name by id.
     bookmarks: BTreeMap<String, String>,
@@ -138,6 +140,7 @@ impl<'a> Page<'a> {
             noted: Vec::new(),
             open: Vec::new(),
             in_note: None,
+            mark_due: None,
             math: false,
             bookmarks: BTreeMap::new(),
             in_marks: Vec::new(),
@@ -317,11 +320,13 @@ impl<'a> Page<'a> {
                 });
                 if !has_mark {
                     // Word processors take the first word for it.
-                    out.push_str(&Self::note_mark(endnote, i + 1, true));
+                    self.mark_due = Some(Self::note_mark(endnote, i + 1, true));
                 }
                 self.in_note = Some((endnote, i + 1));
                 self.blocks(blocks, out);
                 self.in_note = None;
+                // A note without any text.
+                out.push_str(&self.mark_due.take().unwrap_or_default());
                 out.push_str("</div>");
             }
             out.push_str("</div>");
@@ -592,6 +597,7 @@ impl<'a> Page<'a> {
     }
 
     fn runs(&mut self, p: &Paragraph, out: &mut String) {
+        out.push_str(&self.mark_due.take().unwrap_or_default());
         for r in &p.runs {
             let eff = self.look(p, &r.props);
             let mut inner = String::new();

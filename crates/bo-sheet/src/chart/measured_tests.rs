@@ -293,6 +293,26 @@ fn a_date_axis_keeps_the_time_between_the_points() {
     assert!(texts.iter().any(|t| t.0 == "3/1/2002"), "{texts:?}");
 }
 
+/// A chart of so many points that only the peaks of their groups are drawn keeps them at their dates:
+/// a gap of 5 500 days in the middle of 11 000 stays empty.
+#[test]
+fn peaks_of_many_points_stand_at_their_dates() {
+    let days: Vec<String> = (0..11_000)
+        .map(|i| (20_000 + i + if i < 5_500 { 0 } else { 5_500 }).to_string())
+        .collect();
+    let days: Vec<&str> = days.iter().map(String::as_str).collect();
+    let mut c = chart("column", &days, &[&vec![1.0; days.len()]]);
+    c.legend = None;
+    c.axes.date = true;
+    let bars = shapes(&drawn(&c).0, default_color(None, 0));
+    let (from, to) = (bars[0][0], bars[bars.len() - 1][0]);
+    let gap = bars
+        .windows(2)
+        .map(|b| b[1][0] - b[0][0])
+        .fold(0.0, f64::max);
+    near(&[gap], &[(to - from) / 3.0], 1.0);
+}
+
 /// Where the texts of a 3-D chart of 828 × 343 pt on a slide are: the end of right-aligned ones, the
 /// start of left-aligned ones, the middle of centred ones; and the height of their middle.
 fn places(c: &Chart) -> Vec<(String, f64, f64)> {

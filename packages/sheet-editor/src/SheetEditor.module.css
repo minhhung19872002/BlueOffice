@@ -769,6 +769,10 @@
   padding: 4px;
 }
 
+.filterMenu .check {
+  min-height: 24px;
+}
+
 .form {
   display: grid;
   grid-template-columns: 1fr;

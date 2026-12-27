@@ -151,7 +151,7 @@ const STANDARD: [[u8; 3]; 10] = [
 
 /// An open colour palette or opacity slider.
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Pop {
+pub(crate) enum Pop {
     Palette,
     Slider { dragging: bool },
 }
@@ -161,7 +161,7 @@ enum Pop {
 pub(crate) struct Format16 {
     /// All note icons show, not only the first row.
     icons_open: bool,
-    pop: Option<(Pop, [f32; 4])>,
+    pub(crate) pop: Option<(Pop, [f32; 4])>,
     /// What the pane showed last: it stays, greyed, when the tool ends.
     last: Option<AnnotKind>,
     /// Opacity under the slider while it is dragged for selected comments (round 17): they
@@ -359,7 +359,14 @@ impl EditorWindow {
                 self.f16.pop = None;
                 return false;
             }
-            Input::Move { .. } | Input::Drag { .. } | Input::Key(..) | Input::Text(_) => {}
+            Input::Context { x, y } if !inside(r, x, y) => self.f16.pop = None,
+            Input::Move { .. }
+            | Input::Drag { .. }
+            | Input::Context { .. }
+            | Input::Wheel(_)
+            | Input::Zoom(_)
+            | Input::Key(..)
+            | Input::Text(_) => {}
             _ => return false,
         }
         true

@@ -127,8 +127,8 @@ fn parse_series(ser: &XmlElement) -> Series {
     let cpts = cats.map(cache_points).unwrap_or_default();
     let n = vpts
         .iter()
-        .map(|(i, _)| i + 1)
-        .chain(cpts.iter().map(|(i, _)| i + 1))
+        .chain(&cpts)
+        .map(|(i, _)| i.saturating_add(1))
         .max()
         .unwrap_or(0)
         .min(10_000);

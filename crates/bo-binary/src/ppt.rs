@@ -503,9 +503,11 @@ pub(crate) fn parse_ppt_with(
         });
         let (styles, scheme) =
             at.map_or((&styles, &DEFAULT_SCHEME), |i| (&looks[i].0, &looks[i].1));
-        let own = Some(body)
-            .filter(|_| !atom.master_scheme)
-            .and_then(ppt_draw::color_scheme);
+        let own = if atom.master_scheme {
+            None
+        } else {
+            ppt_draw::color_scheme(body)
+        };
         let env = Env {
             ctx: &ctx,
             scheme: own.as_ref().unwrap_or(scheme),

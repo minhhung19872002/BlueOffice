@@ -345,9 +345,12 @@ pub(crate) fn number_scheme(v: u16) -> &'static str {
     NAMES.get(usize::from(v)).copied().unwrap_or("arabicPeriod")
 }
 
+/// Runs by the character each starts at.
+pub(crate) type Runs<T> = Vec<(usize, T)>;
+
 /// Paragraph and character runs of a StyleTextPropAtom for `n` characters (its last paragraph
 /// mark included).
-pub(crate) fn runs(b: &[u8], n: usize) -> (Vec<(usize, Para)>, Vec<(usize, Char)>) {
+pub(crate) fn runs(b: &[u8], n: usize) -> (Runs<Para>, Runs<Char>) {
     let mut paras: Vec<(usize, Para)> = Vec::new();
     let mut chars: Vec<(usize, Char)> = Vec::new();
     let mut p = 0;

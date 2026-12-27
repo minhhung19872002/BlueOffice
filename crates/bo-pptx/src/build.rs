@@ -2248,9 +2248,10 @@ mod tests {
                             ..ShapeSpec::default()
                         },
                     ],
-                    ..SlideSpec::default()..DeckSpec::default()
+                    ..SlideSpec::default()
                 },
             ],
+            ..DeckSpec::default()
         }
     }
 

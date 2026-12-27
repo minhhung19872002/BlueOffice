@@ -1611,9 +1611,8 @@ fn word_art(s: &mut PptShape, warp: &'static str, props: &Props) {
         return;
     };
     let color = match &s.fill {
-        Some(PptFill::Solid(c, _)) => Some(*c),
+        Some(PptFill::Solid(c, _) | PptFill::Pattern(_, c, _)) => Some(*c),
         Some(PptFill::Gradient { stops, .. }) => stops.first().map(|s| s.1),
-        Some(PptFill::Pattern(_, c, _)) => Some(*c),
         _ => None,
     };
     let run = |t: &str| PptRun {

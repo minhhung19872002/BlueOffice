@@ -188,6 +188,7 @@ impl Conv<'_> {
                 .collect(),
             title: levels(&m.title, 0),
             body: levels(&m.body, 1),
+            other: levels(&m.other, 1),
             center_title: levels(&m.center_title, 0),
             subtitle: levels(&m.center_body, 1),
         }

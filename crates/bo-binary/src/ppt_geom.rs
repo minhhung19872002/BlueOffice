@@ -227,12 +227,11 @@ pub(crate) fn adjust(spt: u16, props: &Props, w: f64, h: f64) -> Vec<(&'static s
     let one = |v: f64| vec![("adj", v)];
     let two = |x: f64, y: f64| vec![("adj1", x), ("adj2", y)];
     let out = match spt {
-        2 => one(a(0, 3600.0) / BOX),
+        2 | 21 => one(a(0, 3600.0) / BOX),
         5 | 183 | 184 => one(a(0, if spt == 183 { 5400.0 } else { 10_800.0 }) / BOX),
         7 | 9 => one(dx(a(0, 5400.0))),
         10 => one(a(0, 6326.0) / BOX),
         11 | 23 => one(a(0, 5400.0) / BOX),
-        21 => one(a(0, 3600.0) / BOX),
         84 => one(a(0, 2700.0) / BOX),
         16 | 22 => one(dy(a(0, 5400.0))),
         15 | 55 => one(dx(BOX - a(0, 16_200.0))),

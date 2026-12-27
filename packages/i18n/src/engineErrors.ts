@@ -24,6 +24,7 @@ const CODES = [
   'noPlaceholder',
   'noComment',
   'noClip',
+  'clipMissingPart',
   'noSection',
   'noObject',
   'noChart',

@@ -1,18 +1,21 @@
 //! Equations typed in place on slides (`docs/parity/BACKLOG.md` CORE-MATH-010, ADR-0015): a caret
 //! inside an Office Math zone (ECMA-376 Part 1, §22.1.2.77 oMath) of a box, with the keys and the
 //! structures documents have. The tree and what a key does to it are `bo_math::edit`; here is where
-//! the zone stands in the deck, on the slide and in the history.
+//! the zone stands in the deck, on the slide and in the history. A box is a shape or a table cell.
+
+use std::borrow::Cow;
 
 use bo_math::edit::{self as me, Deleted, MathPos};
 use bo_math::Node;
-use bo_model::slide::{Presentation, Shape, ShapeNode};
+use bo_model::slide::{GraphicContent, Presentation, Shape, ShapeNode};
 use serde::{Deserialize, Serialize};
 
-use super::equation::{self, Content};
+use super::equation::{self, Content, Place};
 use super::geom::{find, place_slide, BoxR, Placed};
 use super::{
-    apply_box, build, cmd_delete, insert_top, next_shape_id, node_clone, ops, refit_shapes, rich,
-    single, slide_size, Outcome, SlideCommand, SlideEditResult, SlideEditor,
+    apply_box, build, cell_geometry, cell_shape, cmd_delete, insert_top, next_shape_id, node_clone,
+    ops, refit_shapes, rich, single, slide_size, table, table_cmds, table_of, Outcome,
+    SlideCommand, SlideEditResult, SlideEditor, SlideSel,
 };
 use crate::edit::MathSection;
 use crate::math_edit::{hit_slot, lossless, MathMotion, Zone, MATH_UNSUPPORTED};
@@ -26,8 +29,8 @@ const NEAR: f64 = 2.0;
 /// The caret inside an equation of the current slide.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Caret {
-    /// Shape id of its box.
-    id: u32,
+    /// The text it stands in.
+    at: Place,
     /// Which equation of the box, from 0.
     index: usize,
     /// Position inside it.
@@ -87,7 +90,7 @@ enum MathCommand {
     MathLatex {
         on: bool,
     },
-    /// Linear or built-up form of the equation, or of all on the slide.
+    /// Linear or built-up form of the equation, or of all of the deck.
     MathFormat {
         linear: bool,
         #[serde(default)]
@@ -101,6 +104,9 @@ enum MathCommand {
 pub struct SlideMath {
     /// Shape id of the box.
     pub id: u32,
+    /// The table cell `[row, col]` it stands in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cell: Option<[usize; 2]>,
     /// Which equation of the box.
     pub index: usize,
     /// Slot path: `[structure index, slot index]` per level.
@@ -130,17 +136,31 @@ type Deck<'a> = (
     &'a mut bo_text::FontManager,
 );
 
-fn shape_at<'a>(pres: &'a Presentation, slide: usize, p: &Placed) -> Option<&'a Shape> {
-    match ops::node_at(pres, slide, &p.path)? {
-        ShapeNode::Shape(s) => Some(s),
+/// The shape whose text `at` is; for a table cell a shape with its text.
+pub(super) fn text_at<'a>(
+    pres: &'a Presentation,
+    slide: usize,
+    placed: &[Placed],
+    at: Place,
+) -> Option<Cow<'a, Shape>> {
+    match (
+        ops::node_at(pres, slide, &find(placed, at.id)?.path)?,
+        at.cell,
+    ) {
+        (ShapeNode::Shape(s), None) => Some(Cow::Borrowed(s)),
+        (ShapeNode::Frame(f), Some(rc)) => match &f.content {
+            GraphicContent::Table(t) => Some(Cow::Owned(cell_shape(t, rc))),
+            GraphicContent::Other(_) => None,
+        },
         _ => None,
     }
 }
 
-/// Equation `index` of box `id`: its tree and its zone.
-fn read(pres: &Presentation, slide: usize, id: u32, index: usize) -> Option<(Vec<Node>, Zone)> {
+/// Equation `index` of a box: its tree and its zone.
+fn read(pres: &Presentation, slide: usize, at: Place, index: usize) -> Option<(Vec<Node>, Zone)> {
     let placed = place_slide(pres, slide);
-    let xml = equation::zone_xml(shape_at(pres, slide, find(&placed, id)?)?, index)?;
+    let s = text_at(pres, slide, &placed, at)?;
+    let xml = equation::zone_xml(&s, index)?;
     Some((bo_math::from_omml(&xml)?, Zone::of(&xml)))
 }
 
@@ -184,27 +204,38 @@ impl Laid {
     }
 }
 
-/// Lays out the text of box `id` and in it equation `index`.
+/// Lays out the text of box `place` and in it equation `index`.
 #[allow(clippy::cast_possible_truncation)]
 fn lay(
     pres: &Presentation,
     slide: usize,
-    id: u32,
+    place: Place,
     index: usize,
     fonts: &mut bo_text::FontManager,
 ) -> Option<Laid> {
     let placed = place_slide(pres, slide);
-    let p = find(&placed, id)?;
-    let s = shape_at(pres, slide, p)?;
-    let b = rich::text_box(pres, slide, p, ops::node_at(pres, slide, &p.path)?);
+    let p = find(&placed, place.id)?;
+    let s = text_at(pres, slide, &placed, place)?;
+    let s: &Shape = &s;
+    let (g, b) = if let Some(rc) = place.cell {
+        cell_geometry(
+            pres,
+            slide,
+            &p.b,
+            &table_of(pres, slide, place.id)?,
+            rc,
+            fonts,
+        )?
+    } else {
+        let b = rich::text_box(pres, slide, p, ops::node_at(pres, slide, &p.path)?);
+        (rich::geometry(pres, slide, s, &b, fonts)?, b)
+    };
     let xml = equation::zone_xml(s, index)?;
     let nodes = bo_math::from_omml(&xml)?;
     // Zones that cannot be read are not laid out either.
     let nth = (0..index)
         .filter(|i| equation::zone_xml(s, *i).is_some_and(|x| bo_math::from_omml(&x).is_some()))
         .count();
-    // Turned text: the equation lies in the box turned with it.
-    let g = rich::geometry(pres, slide, s, &b, fonts)?;
     let at = *g.maths.get(nth)?;
     // The slots are counted in the tree as it is written.
     let geo = bo_layout::layout_equation_slots(
@@ -229,7 +260,7 @@ pub(super) fn state(
     fonts: &mut bo_text::FontManager,
 ) -> Option<SlideMath> {
     let m = ed.math.as_ref()?;
-    let l = lay(pres, ed.sel.slide, m.id, m.index, fonts)?;
+    let l = lay(pres, ed.sel.slide, m.at, m.index, fonts)?;
     let pos = me::clamp(&l.nodes, &m.pos);
     let slot = l.geo.slots.get(me::slot_index(&l.nodes, &pos.path)?)?;
     let x = slot
@@ -243,7 +274,8 @@ pub(super) fn state(
         .filter(|_| m.selected)
         .and_then(|i| slot.items.get(i));
     Some(SlideMath {
-        id: m.id,
+        id: m.at.id,
+        cell: m.at.cell.map(|(r, c)| [r, c]),
         index: m.index,
         path: pos.path.iter().map(|s| [s.item, s.slot]).collect(),
         offset: pos.offset,
@@ -263,22 +295,33 @@ pub(super) fn state(
     })
 }
 
-/// Puts the caret into equation `index` of box `id`.
-fn enter(ed: &mut SlideEditor, id: u32, index: usize, pos: MathPos) {
+/// Puts the caret into equation `index` of a box.
+fn enter(ed: &mut SlideEditor, at: Place, index: usize, pos: MathPos) {
     if let Some(t) = ed.undo.last_mut() {
         // What is typed after a move is a step of its own.
         t.typing = None;
     }
-    ed.sel.ids = vec![id];
+    ed.sel.ids = vec![at.id];
     ed.text = None;
-    ed.table = None;
+    ed.table = at.cell.map(|rc| one_cell(at.id, rc));
     ed.math = Some(Caret {
-        id,
+        at,
         index,
         pos,
         selected: false,
         text: None,
     });
+}
+
+/// The selection of one cell of table `id`.
+fn one_cell(id: u32, (r, c): (usize, usize)) -> table::TableSel {
+    table::TableSel {
+        id,
+        r0: r,
+        c0: c,
+        r1: r,
+        c1: c,
+    }
 }
 
 /// Writes the edited tree as the equation of the caret.
@@ -292,10 +335,10 @@ fn write(
 ) {
     me::normalize(&mut nodes);
     let xml = zone.xml(&nodes);
-    let key = typed.then_some((ed.sel.slide, m.id, TYPING));
+    let key = typed.then_some((ed.sel.slide, m.at.id, TYPING));
     ed.mutate_as(pres, out, key, |tx, sel| {
-        equation::put(tx, sel, Some(m.id), m.index, &xml)?;
-        fit(tx, sel.slide, m.id, fonts)
+        equation::put(tx, sel, m.at, m.index, &xml)?;
+        fit(tx, sel.slide, m.at, fonts)
     });
     if out.error.is_none() {
         // The caret in the tree as it reads back.
@@ -309,13 +352,16 @@ fn write(
 }
 
 /// Fits a box to its text; one that holds nothing but an equation and does not wrap also gets its
-/// width, the left edge in place.
+/// width, the left edge in place. The row of a table cell gets its height.
 pub(super) fn fit(
     tx: &mut ops::Tx<'_>,
     slide: usize,
-    id: u32,
+    Place { id, cell }: Place,
     fonts: &mut bo_text::FontManager,
 ) -> super::R<()> {
+    if cell.is_some() {
+        return table_cmds::fit_rows(tx, slide, id, fonts);
+    }
     refit_shapes(tx, slide, &[id], fonts)?;
     let placed = place_slide(tx.pres, slide);
     let Some(p) = find(&placed, id) else {
@@ -364,12 +410,16 @@ pub(super) fn insert(
     (ed, pres, out, fonts): Deck<'_>,
     content: Content<'_>,
     rect: Option<super::Rect>,
-) -> Option<(u32, usize)> {
+) -> Option<(Place, usize)> {
     let (w, h) = equation::size(content, fonts);
-    let caret = ed.text.filter(|t| rect.is_none() && t.cell.is_none());
+    let caret = ed.text.filter(|_| rect.is_none());
+    let whole = |id| Place { id, cell: None };
     let target = caret
-        .map(|t| t.id)
-        .or(single(&ed.sel.ids))
+        .map(|t| Place {
+            id: t.id,
+            cell: t.cell,
+        })
+        .or(single(&ed.sel.ids).map(whole))
         .filter(|_| rect.is_none());
     let range = caret.map(|t| (t.start.min(t.end), t.start.max(t.end)));
     if let (Some(t), Some((at, _))) = (&mut ed.text, range) {
@@ -377,15 +427,18 @@ pub(super) fn insert(
     }
     let mut new = None;
     ed.mutate(pres, out, |tx, sel| {
-        if let Some(id) = target {
-            if let Some(index) = equation::cmd_insert(tx, sel, id, range, content)? {
-                new = Some((id, index));
-                return refit_shapes(tx, sel.slide, &[id], fonts);
+        if let Some(at) = target {
+            if let Some(index) = equation::cmd_insert(tx, sel, at, range, content)? {
+                new = Some((at, index));
+                if at.cell.is_some() {
+                    return table_cmds::fit_rows(tx, sel.slide, at.id, fonts);
+                }
+                return refit_shapes(tx, sel.slide, &[at.id], fonts);
             }
         }
         let r = equation::place(slide_size(tx.pres), rect, w, h);
         let id = next_shape_id(tx.pres, sel.slide);
-        new = Some((id, 0));
+        new = Some((whole(id), 0));
         let n = equation::node(id, content, [r.x, r.y, r.w, r.h])?;
         insert_top(tx, sel, Some(n))
     });
@@ -396,7 +449,7 @@ impl SlideEditor {
     /// Keeps the math caret valid for the deck (undo and redo change the equation under it).
     pub(super) fn math_clamp(&mut self, pres: &Presentation) {
         let Some(m) = self.math.take() else { return };
-        self.math = read(pres, self.sel.slide, m.id, m.index).map(|(nodes, _)| {
+        self.math = read(pres, self.sel.slide, m.at, m.index).map(|(nodes, _)| {
             let pos = me::clamp(&nodes, &m.pos);
             Caret {
                 selected: m.selected && me::structure_before(&nodes, &pos).is_some(),
@@ -413,31 +466,32 @@ impl SlideEditor {
         pres: &mut Presentation,
         out: &mut Outcome,
         fonts: &mut bo_text::FontManager,
-    ) -> Option<(u32, usize)> {
+    ) -> Option<(Place, usize)> {
         let m = self.math.take()?;
         let slide = self.sel.slide;
-        let (nodes, _) = read(pres, slide, m.id, m.index)?;
+        let (nodes, _) = read(pres, slide, m.at, m.index)?;
         if me::slot_len(&nodes) > 0 {
-            return Some((m.id, m.index));
+            return Some((m.at, m.index));
         }
         let placed = place_slide(pres, slide);
-        let s = shape_at(pres, slide, find(&placed, m.id)?)?;
-        let empty = s.text.as_ref().is_none_or(|t| t.text().trim().is_empty())
-            && equation::zone_xml(s, 1).is_none()
+        let s = text_at(pres, slide, &placed, m.at)?;
+        let empty = m.at.cell.is_none()
+            && s.text.as_ref().is_none_or(|t| t.text().trim().is_empty())
+            && equation::zone_xml(&s, 1).is_none()
             && s.nv.placeholder.is_none();
-        let key = Some((slide, m.id, TYPING));
+        let key = Some((slide, m.at.id, TYPING));
         let was = std::mem::take(&mut self.sel.ids);
         self.mutate_as(pres, out, key, |tx, sel| {
             if empty {
-                sel.ids = vec![m.id];
+                sel.ids = vec![m.at.id];
                 return cmd_delete(tx, sel);
             }
-            equation::remove(tx, sel, m.id, m.index)?;
-            refit_shapes(tx, sel.slide, &[m.id], fonts)
+            equation::remove(tx, sel, m.at, m.index)?;
+            refit_shapes(tx, sel.slide, &[m.at.id], fonts)
         });
         self.sel.ids = was;
         if empty {
-            self.sel.ids.retain(|i| *i != m.id);
+            self.sel.ids.retain(|i| *i != m.at.id);
         }
         None
     }
@@ -451,32 +505,80 @@ fn autobuild(nodes: &mut Vec<Node>, pos: &MathPos, latex: bool) -> Option<MathPo
     }
 }
 
-/// Leaves by a key: into the text beside the equation, when its box has some.
+/// Leaves by a key: into the text beside the equation, when its box has some or is a table cell.
 fn leave_by_key((ed, pres, out, fonts): Deck<'_>) {
-    let Some((id, index)) = ed.math_leave(pres, out, fonts) else {
+    let Some((at, index)) = ed.math.as_ref().map(|m| (m.at, m.index)) else {
         return;
     };
     let placed = place_slide(pres, ed.sel.slide);
-    let Some(s) = find(&placed, id).and_then(|p| shape_at(pres, ed.sel.slide, p)) else {
+    // An equation takes no place in the text: before and after it is the same offset.
+    let text = text_at(pres, ed.sel.slide, &placed, at);
+    let offset = text.map_or(0, |s| equation::offset_of(&s, index));
+    // An empty equation goes and with it its box; a table cell stays.
+    if ed.math_leave(pres, out, fonts).is_none() && at.cell.is_none() {
+        return;
+    }
+    let Some(s) = text_at(pres, ed.sel.slide, &placed, at) else {
         return;
     };
-    if s.text.as_ref().is_some_and(|t| !t.text().trim().is_empty()) {
-        // An equation takes no place in the text: before and after it is the same offset.
-        let at = equation::offset_of(s, index);
+    if at.cell.is_some() || s.text.as_ref().is_some_and(|t| !t.text().trim().is_empty()) {
         ed.text = Some(rich::TextSel {
-            id,
-            start: at,
-            end: at,
-            cell: None,
+            id: at.id,
+            start: offset,
+            end: offset,
+            cell: at.cell,
         });
     }
 }
 
+/// Every text of a slide that may hold equations.
+fn texts(pres: &Presentation, slide: usize, placed: &[Placed], out: &mut Vec<Place>) {
+    for p in placed {
+        match ops::node_at(pres, slide, &p.path) {
+            Some(ShapeNode::Shape(_)) => out.push(Place {
+                id: p.id,
+                cell: None,
+            }),
+            Some(ShapeNode::Frame(f)) => {
+                if let GraphicContent::Table(t) = &f.content {
+                    out.extend(table::anchors(t).into_iter().map(|(r, c, _, _)| Place {
+                        id: p.id,
+                        cell: Some((r, c)),
+                    }));
+                }
+            }
+            _ => {}
+        }
+        texts(pres, slide, &p.children, out);
+    }
+}
+
 /// Finds the equation a command without a caret means.
-fn target(ed: &SlideEditor, id: Option<u32>) -> Option<u32> {
-    id.or(ed.math.as_ref().map(|m| m.id))
-        .or(ed.text.filter(|t| t.cell.is_none()).map(|t| t.id))
+pub(super) fn target(ed: &SlideEditor, id: Option<u32>) -> Option<Place> {
+    let math = ed.math.as_ref().map(|m| m.at);
+    let text = ed.text.map(|t| Place {
+        id: t.id,
+        cell: t.cell,
+    });
+    let here = math.or(text).filter(|p| id.is_none_or(|id| id == p.id));
+    here.or(id
         .or(single(&ed.sel.ids))
+        .map(|id| Place { id, cell: None }))
+}
+
+/// The cell of table `id` under a point of the slide.
+fn cell_under(
+    pres: &Presentation,
+    slide: usize,
+    placed: &[Placed],
+    id: u32,
+    [x, y]: [f64; 2],
+) -> Option<(usize, usize)> {
+    let t = table_of(pres, slide, id)?;
+    let b = find(placed, id)?.b;
+    let (lx, ly) = b.to_local(x, y);
+    let (r, c) = table::cell_at(&t, lx + b.w / 2.0, ly + b.h / 2.0)?;
+    Some(table::anchor_of(&t, r, c))
 }
 
 fn enter_command(
@@ -487,19 +589,22 @@ fn enter_command(
     at: Option<[f64; 2]>,
 ) -> Result<(), &'static str> {
     let slide = ed.sel.slide;
-    let Some(id) = target(ed, id) else {
+    let Some(mut place) = target(ed, id) else {
         return Ok(());
     };
     let placed = place_slide(pres, slide);
-    let Some(s) = find(&placed, id).and_then(|p| shape_at(pres, slide, p)) else {
+    if let Some(rc) = at.and_then(|at| cell_under(pres, slide, &placed, place.id, at)) {
+        place.cell = Some(rc);
+    }
+    let Some(s) = text_at(pres, slide, &placed, place) else {
         return Ok(());
     };
-    let count = equation::count(s);
+    let count = equation::count(&s);
     let (index, pos) = if let Some([x, y]) = at {
         // With nothing else in the box a click beside the equation means it too.
         let only = count == 1 && s.text.as_ref().is_some_and(|t| t.text().trim().is_empty());
         let hit = (0..count).find_map(|i| {
-            let l = lay(pres, slide, id, i, fonts)?;
+            let l = lay(pres, slide, place, i, fonts)?;
             let (lx, ly) = l.local(x, y);
             let (fx, fy) = (f64::from(lx), f64::from(ly));
             let inside = fx >= -NEAR
@@ -511,59 +616,65 @@ fn enter_command(
         let Some(hit) = hit else { return Ok(()) };
         hit
     } else {
-        let Some((nodes, _)) = read(pres, slide, id, index) else {
+        let Some((nodes, _)) = read(pres, slide, place, index) else {
             return Ok(());
         };
         (index, me::zone_end(&nodes, end))
     };
-    if !equation::zone_xml(s, index).is_some_and(|x| lossless(&x)) {
+    if !equation::zone_xml(&s, index).is_some_and(|x| lossless(&x)) {
         return Err(MATH_UNSUPPORTED);
     }
-    enter(ed, id, index, pos);
+    enter(ed, place, index, pos);
     Ok(())
 }
 
-/// Linear or built-up form of one equation or of all on the slide.
+/// Linear or built-up form of one equation or of all of the deck.
 fn format((ed, pres, out, fonts): Deck<'_>, linear: bool, all: bool, latex: bool) {
-    fn boxes(placed: &[Placed], out: &mut Vec<u32>) {
-        for p in placed {
-            out.push(p.id);
-            boxes(&p.children, out);
-        }
-    }
-    let slide = ed.sel.slide;
-    let placed = place_slide(pres, slide);
-    let mut ids = Vec::new();
-    if all {
-        boxes(&placed, &mut ids);
+    let here = ed.sel.slide;
+    // A master view shows a slide of its own.
+    let slides = if all && !ed.in_any_master_view() {
+        0..pres.slides.len()
     } else {
-        ids.extend(target(ed, None));
-    }
+        here..here + 1
+    };
     let one = ed.math.as_ref().filter(|_| !all).map(|m| m.index);
     let mut changes = Vec::new();
-    for id in ids {
-        let Some(s) = find(&placed, id).and_then(|p| shape_at(pres, slide, p)) else {
-            continue;
-        };
-        for i in (0..equation::count(s)).filter(|i| one.is_none_or(|o| o == *i)) {
-            if let Some(x) = equation::zone_xml(s, i).and_then(|x| eq::reformat(&x, linear, latex))
-            {
-                changes.push((id, i, x));
+    for slide in slides {
+        let placed = place_slide(pres, slide);
+        let mut places = Vec::new();
+        if all {
+            texts(pres, slide, &placed, &mut places);
+        } else {
+            places.extend(target(ed, None));
+        }
+        for at in places {
+            let Some(s) = text_at(pres, slide, &placed, at) else {
+                continue;
+            };
+            for i in (0..equation::count(&s)).filter(|i| one.is_none_or(|o| o == *i)) {
+                let xml = equation::zone_xml(&s, i);
+                if let Some(x) = xml.and_then(|x| eq::reformat(&x, linear, latex)) {
+                    changes.push((slide, at, i, x));
+                }
             }
         }
     }
     if changes.is_empty() {
         return;
     }
-    ed.mutate(pres, out, |tx, sel| {
-        for (id, i, xml) in &changes {
-            equation::put(tx, sel, Some(*id), *i, xml)?;
-            fit(tx, sel.slide, *id, fonts)?;
+    ed.mutate(pres, out, |tx, _| {
+        for (slide, at, i, xml) in &changes {
+            let on = SlideSel {
+                slide: *slide,
+                ids: Vec::new(),
+            };
+            equation::put(tx, &on, *at, *i, xml)?;
+            fit(tx, *slide, *at, fonts)?;
         }
         Ok(())
     });
     if let Some(m) = &mut ed.math {
-        if let Some((nodes, _)) = read(pres, slide, m.id, m.index) {
+        if let Some((nodes, _)) = read(pres, here, m.at, m.index) {
             m.pos = me::zone_end(&nodes, true);
             m.selected = false;
         }
@@ -577,7 +688,7 @@ fn at_caret(
     latex: bool,
     cmd: &MathCommand,
 ) -> Option<()> {
-    let (mut nodes, zone) = read(pres, ed.sel.slide, m.id, m.index)?;
+    let (mut nodes, zone) = read(pres, ed.sel.slide, m.at, m.index)?;
     let mut pos = me::clamp(&nodes, &m.pos);
     // Typing and structures replace a selected structure.
     let replaces = matches!(
@@ -602,7 +713,7 @@ fn at_caret(
                 }
             };
             match next {
-                Some(p) => enter(ed, m.id, m.index, p),
+                Some(p) => enter(ed, m.at, m.index, p),
                 None => leave_by_key((ed, pres, out, fonts)),
             }
         }
@@ -634,7 +745,7 @@ fn at_caret(
         MathCommand::MathDelete { back } => match me::delete(&mut nodes, &pos, *back)? {
             Deleted::Char(p) => write((ed, pres, out, fonts), m, &zone, nodes, &p, true),
             Deleted::Select(p) => {
-                enter(ed, m.id, m.index, p);
+                enter(ed, m.at, m.index, p);
                 if let Some(c) = &mut ed.math {
                     c.selected = true;
                 }
@@ -660,7 +771,7 @@ fn act(deck: Deck<'_>, latex: bool, cmd: &MathCommand) -> Result<(), &'static st
                 let was = ed.math.clone();
                 enter_command((ed, pres, out, fonts), *id, *index, *end, *at)?;
                 if let (Some(old), Some(new)) = (was, ed.math.clone()) {
-                    if old.id != new.id {
+                    if old.at != new.at {
                         let ids = ed.sel.ids.clone();
                         ed.math = Some(old);
                         ed.math_leave(pres, out, fonts);
@@ -674,11 +785,11 @@ fn act(deck: Deck<'_>, latex: bool, cmd: &MathCommand) -> Result<(), &'static st
         }
         MathCommand::MathNew => {
             ed.math_leave(pres, out, fonts);
-            if let Some((id, index)) = insert((ed, pres, out, fonts), Content::Blank, None) {
-                enter(ed, id, index, MathPos::default());
+            if let Some((at, index)) = insert((ed, pres, out, fonts), Content::Blank, None) {
+                enter(ed, at, index, MathPos::default());
                 if let Some(t) = ed.undo.last_mut() {
                     // With what is typed into it first, one step.
-                    t.typing = Some((ed.sel.slide, id, TYPING));
+                    t.typing = Some((ed.sel.slide, at.id, TYPING));
                 }
             }
             return Ok(());

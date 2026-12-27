@@ -1052,8 +1052,12 @@ fn effective_line(
             if o.cmpd.is_some() {
                 b.cmpd.clone_from(&o.cmpd);
             }
-            if o.dash.is_some() {
+            // A line has a preset dash or one of its own.
+            let own_dash = o.extra.iter().find(|e| e.xml.name == "a:custDash");
+            if o.dash.is_some() || own_dash.is_some() {
                 b.dash.clone_from(&o.dash);
+                b.extra.retain(|e| e.xml.name != "a:custDash");
+                b.extra.extend(own_dash.cloned());
             }
             if o.cap.is_some() {
                 b.cap.clone_from(&o.cap);
@@ -1072,6 +1076,53 @@ fn effective_line(
     }
 }
 
+/// §20.1.10.48 ST_PresetLineDashVal, lengths in multiples of the line width.
+const PRESET_DASHES: [(&str, &[f64]); 10] = [
+    ("dot", &[1.0, 3.0]),
+    ("dash", &[4.0, 3.0]),
+    ("lgDash", &[8.0, 3.0]),
+    ("dashDot", &[4.0, 3.0, 1.0, 3.0]),
+    ("lgDashDot", &[8.0, 3.0, 1.0, 3.0]),
+    ("lgDashDotDot", &[8.0, 3.0, 1.0, 3.0, 1.0, 3.0]),
+    ("sysDash", &[3.0, 1.0]),
+    ("sysDot", &[1.0, 1.0]),
+    ("sysDashDot", &[3.0, 1.0, 1.0, 1.0]),
+    ("sysDashDotDot", &[3.0, 1.0, 1.0, 1.0, 1.0, 1.0]),
+];
+
+/// The preset dash of a line, or the one nearest to its own dashes.
+fn dash_name(l: &Line) -> Option<String> {
+    if l.dash.is_some() {
+        return l.dash.clone().filter(|d| d != "solid");
+    }
+    let own = custom_dash(l)?;
+    let far = |p: &[f64]| -> f64 {
+        let pairs = p.iter().zip(&own).map(|(a, b)| (a - b).abs()).sum::<f64>();
+        pairs + 100.0 * p.len().abs_diff(own.len()) as f64
+    };
+    PRESET_DASHES
+        .iter()
+        .min_by(|a, b| far(a.1).total_cmp(&far(b.1)))
+        .map(|p| p.0.to_owned())
+}
+
+/// §20.1.8.21 custDash: lengths of the dashes and gaps (§20.1.8.22 ds@d, ds@sp) in line widths.
+fn custom_dash(l: &Line) -> Option<Vec<f64>> {
+    let own = &l.extra.iter().find(|e| e.xml.name == "a:custDash")?.xml;
+    let part = |v: &str| -> Option<f64> {
+        let v = match v.strip_suffix('%') {
+            Some(p) => p.trim().parse::<f64>().ok()? / 100.0,
+            None => v.trim().parse::<f64>().ok()? / 100_000.0,
+        };
+        v.is_finite().then(|| v.clamp(0.0, 1000.0))
+    };
+    let mut out = Vec::new();
+    for ds in own.elements().filter(|e| e.name == "a:ds").take(64) {
+        out.extend([part(ds.attr("d")?)?, part(ds.attr("sp")?)?]);
+    }
+    (out.iter().sum::<f64>() > 0.05).then_some(out)
+}
+
 fn make_stroke(
     cx: &Ctx<'_>,
     l: &Line,
@@ -1085,20 +1136,13 @@ fn make_stroke(
         _ => return None,
     };
     let width = (l.w.unwrap_or(9_525) as f64 / EMU_PT * scale).max(0.25);
-    // §20.1.10.48 ST_PresetLineDashVal, lengths in multiples of the line width.
-    let pattern: &[f64] = match l.dash.as_deref() {
-        Some("dot") => &[1.0, 3.0],
-        Some("dash") => &[4.0, 3.0],
-        Some("lgDash") => &[8.0, 3.0],
-        Some("dashDot") => &[4.0, 3.0, 1.0, 3.0],
-        Some("lgDashDot") => &[8.0, 3.0, 1.0, 3.0],
-        Some("lgDashDotDot") => &[8.0, 3.0, 1.0, 3.0, 1.0, 3.0],
-        Some("sysDash") => &[3.0, 1.0],
-        Some("sysDot") => &[1.0, 1.0],
-        Some("sysDashDot") => &[3.0, 1.0, 1.0, 1.0],
-        Some("sysDashDotDot") => &[3.0, 1.0, 1.0, 1.0, 1.0, 1.0],
-        _ => &[],
-    };
+    let preset = l.dash.as_deref();
+    let pattern = PRESET_DASHES
+        .iter()
+        .find(|p| Some(p.0) == preset)
+        .map_or(&[][..], |p| p.1);
+    let own = custom_dash(l).filter(|_| l.dash.is_none());
+    let pattern = own.as_deref().unwrap_or(pattern);
     // §20.1.10.31 ST_LineCap: a dash keeps its length, whatever the cap of the line (measured):
     // the round ends stand inside it (a dot is a circle) and square ones add nothing.
     let round = l.cap.as_deref() == Some("rnd") && !pattern.is_empty();
@@ -2194,6 +2238,18 @@ fn wrap_transform(aff: Aff, cmds: Vec<Command>, out: &mut Vec<Command>) {
     out.push(Command::PopTransform);
 }
 
+/// The chart of a chart part, with the lines its style part gives it.
+fn chart_of(pres: &Presentation, part: &str) -> Option<bo_model::sheet::Chart> {
+    let rels = || {
+        let name = bo_opc::rels_part_name(part);
+        let data = pres.part_data(&name);
+        data.and_then(|d| bo_opc::parse_relationships(d, &name).ok())
+            .unwrap_or_default()
+    };
+    let get = |n: &str| pres.part_data(n);
+    bo_xlsx::chart_write::parse_styled_chart(pres.part_data(part)?, part, rels, get)
+}
+
 fn draw_frame(
     cx: &Ctx<'_>,
     f: &GraphicFrame,
@@ -2215,10 +2271,7 @@ fn draw_frame(
         {
             let chart = bo_drawingml::chart::chart_rel_id(gd)
                 .and_then(|rid| cx.image_part(rid))
-                .and_then(|part| {
-                    let data = cx.pres.part_data(&part)?;
-                    bo_xlsx::chart_write::parse_chart_part(data, &part)
-                });
+                .and_then(|part| chart_of(cx.pres, &part));
             if let Some(chart) = chart {
                 let mask = match &cx.opts.element_mask {
                     Some((id, ElementMask::ChartPoints(pts))) if *id == f.nv.id => Some(pts),

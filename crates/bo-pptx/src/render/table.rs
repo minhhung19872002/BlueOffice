@@ -527,8 +527,36 @@ pub(super) fn draw_table(
     page.append(&mut out);
 }
 
+/// The runs of an equation (§22.1.2.87 r) without a colour of their own in `color`.
+fn colored_zone(el: &mut XmlElement, color: &Color) {
+    let is_run = el.name == "m:r";
+    for c in &mut el.children {
+        if let XmlNode::Element(e) = c {
+            if is_run && e.name == "a:rPr" {
+                let mut p = bo_drawingml::text::parse_rpr(e);
+                if p.fill.is_none() {
+                    p.fill = Some(Fill::Solid(color.clone()));
+                    *e = bo_drawingml::text::write_rpr(&p, "a:rPr");
+                }
+                return;
+            }
+            colored_zone(e, color);
+        }
+    }
+    if is_run {
+        let p = RunProps {
+            fill: Some(Fill::Solid(color.clone())),
+            ..RunProps::default()
+        };
+        let p = bo_drawingml::text::write_rpr(&p, "a:rPr");
+        let text = |c: &XmlNode| matches!(c, XmlNode::Element(e) if e.name == "m:t");
+        let at = el.children.iter().position(text).unwrap_or(0);
+        el.children.insert(at, XmlNode::Element(p));
+    }
+}
+
 /// Apply a table style's text colour / bold / italic (tcTxStyle) to runs that
-/// do not set them.
+/// do not set them; an equation takes the colour.
 pub(super) fn styled_text(
     tb: &TextBody,
     (color, bold, italic): &(Option<Color>, Option<bool>, Option<bool>),
@@ -553,6 +581,11 @@ pub(super) fn styled_text(
                 TextRun::Run { props, .. }
                 | TextRun::Break { props }
                 | TextRun::Field { props, .. } => apply(props),
+                TextRun::Other(el) if el.local() == "m" => {
+                    if let Some(c) = color {
+                        colored_zone(el, c);
+                    }
+                }
                 TextRun::Other(_) => {}
             }
         }

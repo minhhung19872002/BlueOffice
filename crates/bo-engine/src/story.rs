@@ -483,7 +483,8 @@ impl Engine {
         Ok(r)
     }
 
-    fn page_count(&self) -> usize {
+    /// Pages of the laid out document (0 without one).
+    pub fn page_count(&self) -> usize {
         self.layout().map_or(0, |l| l.pages.len())
     }
 }

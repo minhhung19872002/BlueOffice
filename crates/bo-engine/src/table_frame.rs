@@ -50,6 +50,9 @@ pub struct TableFrame {
     pub starts: bool,
     /// The table's last row is on this page.
     pub ends: bool,
+    /// Its place from the paragraph it stands at and from the edge of the text (§17.4.57 tblpPr);
+    /// zero for a table in the text or placed on the page.
+    pub place: [f32; 2],
     /// The cells on this page, row by row.
     pub cells: Vec<FrameCell>,
 }
@@ -139,6 +142,21 @@ impl Engine {
             rtl,
             starts: has(0) && next.is_none_or(|r| r == 1),
             ends,
+            place: t.table.props.float.as_ref().map_or([0.0; 2], |f| {
+                let from_text = |anchor: &Option<String>| anchor.as_deref() != Some("page");
+                [
+                    if from_text(&f.horz_anchor) {
+                        f.x.to_pt()
+                    } else {
+                        0.0
+                    },
+                    if f.vert_anchor.as_deref() == Some("text") {
+                        f.y.to_pt()
+                    } else {
+                        0.0
+                    },
+                ]
+            }),
             cells,
         })
     }

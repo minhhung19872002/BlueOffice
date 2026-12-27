@@ -2,6 +2,7 @@
 //! is drawn with an opacity, an offset, a scale about the frame centre and an optional
 //! clip, in that order, over an opaque background.
 
+use crate::soft_edge::SoftEdge;
 use tiny_skia::{
     BlendMode, FillRule, FilterQuality, Mask, PathBuilder, Pixmap, PixmapPaint, Rect, Transform,
 };
@@ -20,6 +21,8 @@ pub enum Clip {
         /// Radius (fraction of the diagonal).
         r: f32,
     },
+    /// A soft edge at this time (0..1).
+    Soft(SoftEdge, f32),
 }
 
 /// How one layer is drawn on the frame.
@@ -164,6 +167,12 @@ fn clip_mask(c: &Clip, w: u32, h: u32) -> Option<Mask> {
             if rad > 0.0 {
                 pb.push_circle(cx * fw, cy * fh, rad);
             }
+        }
+        Clip::Soft(edge, p) => {
+            let mut m = Mask::new(w, h)?;
+            m.data_mut()
+                .copy_from_slice(&edge.mask(*p, w, h, fw / fh).alpha);
+            return Some(m);
         }
     }
     let path = pb.finish()?;

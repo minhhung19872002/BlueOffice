@@ -2547,6 +2547,10 @@ export type SheetSmartArtCommand =
       /** Draw this outline instead of sample nodes (live preview of a layout). */
       items?: SlideSmartArtItem[];
       rtl?: boolean;
+      /** Only this layout. */
+      layout?: SlideSmartArtLayout;
+      /** This layout in every colouring or look: `layout` of an answer is its name then. */
+      of?: 'colors' | 'styles';
     };
 
 /** A SmartArt diagram of a sheet (result of `smartArtInfo`). */

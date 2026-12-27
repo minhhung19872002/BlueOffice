@@ -124,6 +124,7 @@ export function DrawLayer({
     });
   };
   const erasing = state.tool === 'eraserStroke' || state.tool === 'eraserPoint';
+  const eraserRadius = state.eraser?.radius ?? ERASER_RADIUS;
   const ruler = state.ruler;
 
   const toSlide = (e: { clientX: number; clientY: number }): Pt => {
@@ -219,7 +220,9 @@ export function DrawLayer({
     drag.current = null;
     if (d.kind === 'stroke') onStroke(d.rec.toStroke(brushOf(state)));
     if (d.kind === 'erase') {
-      onErase(d.path, ERASER_RADIUS, state.tool === 'eraserPoint' ? 'point' : 'stroke');
+      if (state.tool === 'eraserPoint')
+        onErase(d.path, eraserRadius, state.eraser?.mode ?? 'point');
+      else onErase(d.path, ERASER_RADIUS, 'stroke');
     }
     if (d.kind === 'lasso') onLasso?.(d.path, d.add);
     if (d.kind === 'movePicked') {
@@ -372,7 +375,7 @@ export function DrawLayer({
             )),
           )}
         {erasing && cursor && (
-          <circle className={styles.eraser} cx={cursor[0]} cy={cursor[1]} r={ERASER_RADIUS} />
+          <circle className={styles.eraser} cx={cursor[0]} cy={cursor[1]} r={eraserRadius} />
         )}
       </svg>
       {ruler && (

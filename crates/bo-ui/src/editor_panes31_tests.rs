@@ -202,7 +202,7 @@ fn the_pane_of_objects_shapes_and_notes() {
     w.choose_shape11(bo_pdfread::ShapeKind::Rectangle);
     open(&mut w);
     get(&mut w, "Line color: #E02020");
-    get(&mut w, "Fill color: no colour");
+    get(&mut w, "Fill color: no color");
     get(&mut w, "Opacity: 50%");
     // Notes: every icon has a name.
     let mut w = window(1);

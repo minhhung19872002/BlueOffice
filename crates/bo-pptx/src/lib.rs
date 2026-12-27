@@ -21,6 +21,7 @@ mod diagram_rules;
 pub mod equation_shape;
 pub mod inherit;
 pub mod ink;
+mod kept;
 mod mesh3d;
 pub mod model3d;
 pub mod ole;
@@ -50,8 +51,11 @@ pub use render::flat::{
 pub use render::table::{cell_vert, table_cell_text_geometry, table_plain_edges, table_row_needs};
 pub use render::{
     notes_text, render_level, render_slide, render_thumbnail, render_with, shape_text_fit,
-    shape_text_geometry, ElementMask, NotesText, RenderOptions, ShapeRange,
+    shape_text_geometry, text_rotation, ElementMask, NotesText, RenderOptions, ShapeRange,
 };
+mod text_pose;
+pub use text_pose::{text_pose, TextPose};
+
 pub use text_layout::{auto_number, link_key, text_turn, CaretLine, MathPlace, TextGeometry};
 pub use write::write_pptx;
 

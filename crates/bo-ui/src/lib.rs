@@ -399,6 +399,15 @@ pub trait Painter {
         let _ = degrees;
         self.page_part(index, src, dest, opacity);
     }
+    /// Show what follows, until [`Painter::pop_mask`], through `mask` stretched over `rect`
+    /// (soft-edged slide transitions). `false` (the default): this backend has no masks, the
+    /// caller draws parts and must not call `pop_mask`.
+    fn push_mask(&mut self, rect: [f32; 4], mask: &bo_raster::soft_edge::AlphaMask) -> bool {
+        let _ = (rect, mask);
+        false
+    }
+    /// End the mask of a [`Painter::push_mask`] that returned `true`.
+    fn pop_mask(&mut self) {}
     /// Start cached layer `id` over `rect` (x, y, width, height) showing content `key`.
     /// `true`: the backend's image of the layer still shows `key` and was drawn, so the
     /// caller skips painting; `false`: paint the layer, then call [`Painter::layer_end`].

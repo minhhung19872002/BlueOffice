@@ -709,6 +709,14 @@ impl Session {
         self.design_op(old, new)
     }
 
+    /// The look new shapes start with, one undo step.
+    pub(crate) fn apply_shape_defaults(&mut self, set: bo_model::ShapeDefaults) -> Result<()> {
+        let old = (self.doc.design.clone(), self.doc.theme_fonts.clone());
+        let mut new = old.clone();
+        new.0.shape_defaults = set;
+        self.design_op(old, new)
+    }
+
     /// Apply BlueOffice theme `id` (theme part, theme fonts, heading colours and
     /// fonts) in one undo step.
     pub fn apply_theme(&mut self, id: &str) -> Result<()> {

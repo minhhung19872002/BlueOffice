@@ -229,7 +229,7 @@ const PLAIN_ACCENTS: [u32; 6] = [
 ];
 
 /// The theme of a document without a theme part.
-fn default_theme() -> Theme {
+pub(crate) fn default_theme() -> Theme {
     let mut colors: Vec<(String, Color)> = vec![
         ("dk1".into(), Color::srgb(0x00_0000)),
         ("lt1".into(), Color::srgb(0xFF_FFFF)),
@@ -472,7 +472,7 @@ impl crate::Engine {
     }
 
     /// Theme accents of the open document (chart colours).
-    fn doc_accents(&self) -> [u32; 6] {
+    pub(crate) fn doc_accents(&self) -> [u32; 6] {
         let theme = self.session.as_ref().and_then(|s| doc_theme(s.doc()));
         sc::accents_of(Some(&theme.unwrap_or_else(default_theme)))
     }

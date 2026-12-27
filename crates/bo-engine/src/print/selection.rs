@@ -28,7 +28,7 @@ fn keep_numbers(doc: &Document, first: usize, part: &mut Document) {
     let paths = body_paragraphs(doc);
     let count = |c: &mut ListCounters, doc: &Document, path: &[usize]| {
         let n = list_of(doc, path)?;
-        c.next(doc, n)?;
+        c.next(&doc.numbering, n)?;
         Some((n, c.values(abstract_of(&doc.numbering, n)?)))
     };
     for path in paths.iter().take(first) {

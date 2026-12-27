@@ -549,6 +549,62 @@ fn new_charts_have_the_reference_look() {
     assert!(xml("pie").contains(r#"<c:legendPos val="b"/>"#));
 }
 
+/// Formats that know neither charts nor SmartArt get them as pictures, with their size and text.
+#[test]
+fn charts_and_smartart_are_pictures_in_other_formats() {
+    for name in ["doc-chart-1", "smartart-02-process"] {
+        let path = format!(
+            "{}/../../tests/corpus/doc/{name}.docx",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let mut e = Engine::with_bundled_fonts();
+        e.open(&std::fs::read(path).unwrap(), "a.docx").unwrap();
+        let odt = e.export_as("odt").unwrap();
+        let read = bo_odf::read_odt(&odt).unwrap();
+        let pictures = read
+            .media
+            .iter()
+            .filter(|(k, b)| k.ends_with(".png") && b.starts_with(b"\x89PNG"));
+        assert!(pictures.count() > 0, "{name}");
+        let html = String::from_utf8(e.export_as("html").unwrap()).unwrap();
+        assert!(html.contains("data:image/png"), "{name}");
+    }
+}
+
+/// ODF 1.3 Part 3, §11: a chart in an `.odt` is a chart object with its data beside its picture.
+#[test]
+fn a_chart_stays_a_chart_through_odt() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/corpus/doc/doc-chart-1.docx"
+    );
+    let mut e = Engine::with_bundled_fonts();
+    e.open(&std::fs::read(path).unwrap(), "a.docx").unwrap();
+    let odt = e.export_as("odt").unwrap();
+    let mut back = Engine::with_bundled_fonts();
+    back.open(&odt, "a.odt").unwrap();
+    let charts = |e: &Engine| {
+        let doc = e.document().unwrap();
+        let mut out = Vec::new();
+        for (k, b) in &doc.media {
+            if bo_model::chart_part::is_chart_name(k) {
+                let c = bo_xlsx::chart_write::parse_chart_part(b, k).unwrap();
+                let data: Vec<_> = c
+                    .plots
+                    .iter()
+                    .flat_map(|p| &p.series)
+                    .map(|s| (s.name.clone(), s.values.clone()))
+                    .collect();
+                out.push((c.title.clone(), c.plots[0].kind.clone(), data));
+            }
+        }
+        out
+    };
+    let (was, is) = (charts(&e), charts(&back));
+    assert_ne!(was.len(), 0);
+    assert_eq!(is, was);
+}
+
 /// Edit Data types into the workbook of the file (§21.2.2.63 externalData): its other sheets and
 /// formulas stay, and a change of the look leaves it as it is.
 #[test]

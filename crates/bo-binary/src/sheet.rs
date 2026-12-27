@@ -34,10 +34,12 @@ pub struct Workbook {
     pub images: Vec<(String, Vec<u8>)>,
     /// What the file has and the readers leave out.
     pub lost: BTreeSet<Lost>,
-    /// Pivot tables of a `.xlsb`, as the parts of an `.xlsx`.
+    /// Pivot tables, as the parts of an `.xlsx`.
     pub pivots: crate::Pivots,
     /// Slicers and timelines of a `.xlsb`.
     pub slicers: crate::Slicers,
+    /// The workbooks its formulas read; `[1]` is the first.
+    pub links: Vec<bo_model::sheet::ExternalLink>,
 }
 
 /// Contents of a sheet that are not read: saving the workbook drops them.
@@ -263,6 +265,8 @@ pub struct Cell {
     pub value: CellValue,
     /// Formula text without the leading `=` (A1 style), when available.
     pub formula: Option<String>,
+    /// The cells its array formula fills: first and last row, first and last column.
+    pub array: Option<[u32; 4]>,
     /// Index of its format in the `cell_xfs` of [`Workbook::styles`].
     pub style: u32,
     /// The text in pieces of one look each; empty when it has only the look of the cell.

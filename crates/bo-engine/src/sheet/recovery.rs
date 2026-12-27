@@ -1,9 +1,9 @@
 //! Recovery copies of a workbook opened from an `.xls` or `.xlsb`: they know what the original
 //! has that was not read, so that the question before saving is asked for them as well.
 
-use super::{Result, SheetEngine, Workbook};
+use super::{EngineError, Result, SheetEngine, Workbook};
 use bo_binary::Lost;
-use bo_model::sheet::{OpaquePart, OpaqueRel};
+use bo_opc::{Limits, Package, Relationship, TargetMode};
 
 /// The format [`SheetEngine::save`] takes for such a copy: an `.xlsx` with the list in it.
 pub(super) const FORMAT: &str = "recovery";
@@ -11,27 +11,27 @@ const PART: &str = "/docProps/losses.xml";
 const REL: &str = "urn:x-bluestar:recovery-losses";
 
 impl SheetEngine {
-    pub(super) fn save_recovery(&mut self, sheet: usize) -> Result<Vec<u8>> {
-        let list = self.lost.join(" ");
-        if let Some(wb) = self.wb.as_deref_mut().filter(|_| !list.is_empty()) {
-            wb.opaque.parts.push(OpaquePart {
-                name: PART.into(),
-                content_type: Some("application/xml".into()),
-                data: format!("<losses>{list}</losses>").into_bytes(),
-            });
-            wb.opaque.package_rels.push(OpaqueRel {
-                id: "rIdLosses".into(),
-                rel_type: REL.into(),
-                target: PART.into(),
-                external: false,
-            });
-        }
-        let saved = self.save("xlsx", sheet);
-        if let Some(wb) = self.wb.as_deref_mut() {
-            take(wb);
-        }
-        saved
+    /// What the original has that was not read; `None`: nothing.
+    pub(crate) fn unread_list(&self) -> Option<String> {
+        (!self.lost.is_empty()).then(|| self.lost.join(" "))
     }
+}
+
+/// The `.xlsx` package `bytes` with `list` in it.
+pub(crate) fn with_list(bytes: &[u8], list: &str) -> Result<Vec<u8>> {
+    let bad = |e: bo_opc::OpcError| EngineError::Format(e.to_string());
+    let mut pkg = Package::read(bytes, &Limits::default()).map_err(bad)?;
+    let data = format!("<losses>{list}</losses>").into_bytes();
+    pkg.add_part(PART, "application/xml", data).map_err(bad)?;
+    let mut rels = pkg.relationships("/").map_err(bad)?;
+    rels.push(Relationship {
+        id: "rIdLosses".into(),
+        rel_type: REL.into(),
+        target: PART.into(),
+        mode: TargetMode::Internal,
+    });
+    pkg.set_relationships("/", &rels);
+    pkg.write().map_err(bad)
 }
 
 /// Takes the list out of a workbook that was read: only a copy has it, no file saved from one.
@@ -83,6 +83,8 @@ mod tests {
         assert_eq!(copy.info().unwrap().lost, ["charts", "pivotTables"]);
         let again = opened(&copy.save(FORMAT, 0).unwrap());
         assert_eq!(again.info().unwrap().lost, copy.info().unwrap().lost);
+        let aside = e.save_recovery_later().unwrap().write().unwrap();
+        assert!(has_list(&aside), "one written on another thread too");
         for e in [&mut e, &mut copy] {
             let saved = e.save("xlsx", 0).unwrap();
             assert!(!has_list(&saved));

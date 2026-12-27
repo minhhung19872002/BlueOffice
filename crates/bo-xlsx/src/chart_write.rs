@@ -308,7 +308,8 @@ fn series(
                 cf::series_sp_pr(&fill, fmt, false)
             );
         }
-    } else {
+    } else if *kind != ChartKind::Surface {
+        // CT_SurfaceSer (§21.2.2.189) has no points of their own.
         for (i, c) in &s.point_fills {
             let _ = write!(
                 out,
@@ -318,7 +319,7 @@ fn series(
         }
     }
     // §21.2.2.49 dLbls of the series (its own settings, the labels of single points).
-    if *kind != ChartKind::Stock {
+    if !matches!(kind, ChartKind::Stock | ChartKind::Surface) {
         out.push_str(&cf::labels_xml(s.labels.as_ref(), &s.point_labels, p));
     }
     // §21.2.2.211 trendline*, §21.2.2.58 errBars (after dPt / dLbls, before the data).

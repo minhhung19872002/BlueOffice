@@ -75,3 +75,10 @@
   min-width: 24px;
   padding: 0 4px;
 }
+
+/* The narrowest windows show three of the tall ones. */
+@media (max-width: 899px) {
+  :global([data-level='compact']) .tall .choice:nth-of-type(n + 4) {
+    display: none;
+  }
+}

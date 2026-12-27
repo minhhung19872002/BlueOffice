@@ -5,7 +5,9 @@ import {
   LUM_PRESETS,
   RECOLOR_PRESETS,
   Ribbon,
+  hasPreset,
   SATURATION_PRESETS,
+  TONE_PRESETS,
   SHARPNESS_PRESETS,
   TRANSPARENCY_PRESETS,
   formatBytes,
@@ -38,6 +40,7 @@ const labels: PictureTabLabels = {
   brightnessContrast: 'Sáng/tương phản',
   color: 'Màu',
   saturation: 'Bão hòa',
+  tone: 'Tông màu',
   recolor: 'Phối màu',
   transparency: 'Trong suốt',
   crop: 'Cắt ảnh',
@@ -110,6 +113,12 @@ describe('picture presets', () => {
       bright: 20000,
       contrast: -40000,
     });
+    expect(TONE_PRESETS.find((p) => p.id === 'tone.8800')!.fx).toEqual({ temperature: 8800 });
+    // The choice in force: what changes nothing counts as absent.
+    expect(hasPreset({}, { temperature: null })).toBe(true);
+    expect(hasPreset({ saturation: 0 }, { saturation: 100_000 })).toBe(false);
+    expect(hasPreset({ saturation: 100_000 }, { saturation: 100_000 })).toBe(true);
+    expect(hasPreset({ bright: 20_000 }, { bright: 20_000, contrast: 0 })).toBe(true);
     expect(SATURATION_PRESETS.find((p) => p.id === 'sat.0')!.fx).toEqual({ saturation: 0 });
     // 30 % see-through = 70 % opacity; 0 % removes the transform.
     expect(TRANSPARENCY_PRESETS.find((p) => p.id === 'alpha.30')!.fx).toEqual({ alpha: 70000 });
@@ -218,8 +227,8 @@ describe('usePictureTools', () => {
     const sepia = await screen.findByTestId('picture-color-grid-recolor.sepia');
     await waitFor(() => expect(sepia.querySelector('img')).toBeTruthy());
     const previews = sent.find((c) => c.cmd === 'picturePreviews');
-    // 7 saturation + 13 recolour presets, each on top of the current adjustments.
-    expect(previews && 'presets' in previews && previews.presets).toHaveLength(20);
+    // 7 saturation presets and the recolour ones with the rows of the theme, each on top of the current adjustments.
+    expect(previews && 'presets' in previews && previews.presets).toHaveLength(27);
     fireEvent.click(sepia);
     await waitFor(() =>
       expect(sent).toContainEqual({

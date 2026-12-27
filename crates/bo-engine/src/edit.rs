@@ -691,14 +691,8 @@ pub enum Command {
     NoteSetup,
     /// List the cross-reference targets (bookmarks and captions).
     CrossReferenceTargets,
-    /// Insert a cross-reference to a target: its text or (`page`) its page number.
-    InsertCrossReference {
-        /// Target id from `crossReferenceTargets`.
-        target: String,
-        /// Insert the target's page number instead of its text.
-        #[serde(default)]
-        page: bool,
-    },
+    /// Insert a cross-reference: the text, number, page or position of a target.
+    InsertCrossReference(bo_edit::CrossRef),
     /// Mail-merge data source (CSV or XLSX bytes, base64).
     MergeData {
         /// File name (its extension picks CSV or XLSX).
@@ -719,6 +713,22 @@ pub enum Command {
     },
     /// Replace the open document by the merged one (one section per record).
     MergeToDocument,
+    /// What the document is in a mail merge: letters, e-mail, envelopes, labels, a directory;
+    /// `None` a normal document, which has no recipients (§17.14.22 mainDocumentType).
+    MergeSetKind {
+        /// The kind.
+        #[serde(default)]
+        kind: Option<bo_model::MergeKind>,
+    },
+    /// The merged document as a file (`mergeOut.file`, base64); the open document stays.
+    MergeToFile {
+        /// Records of the recipient list, 1-based and inclusive (default all).
+        #[serde(default)]
+        range: Option<(usize, usize)>,
+        /// A PDF instead of a `.docx`.
+        #[serde(default)]
+        pdf: bool,
+    },
     /// Mail-merge data handed over by a host data provider (e.g. a SQL query the
     /// server ran): field names and rows of display text.
     MergeTable {
@@ -1467,6 +1477,17 @@ pub enum Command {
         #[serde(default)]
         scope: SetupScope,
     },
+    /// Format and first number of the pages of the caret's section (§17.6.12 pgNumType).
+    SetPageNumbers {
+        /// `decimal`, `lowerRoman` …
+        #[serde(default)]
+        format: bo_model::PageNumberFormat,
+        /// First page number; `None`: on from the section before.
+        #[serde(default)]
+        start: Option<u32>,
+    },
+    /// Take the page numbers out of the headers and footers of the caret's section.
+    RemovePageNumbers,
     /// Text direction of sections (§17.6.20 textDirection: `tbRl`, `btLr`; `None`:
     /// horizontal).
     SetSectionTextDirection {
@@ -1656,6 +1677,9 @@ pub struct EditResult {
     /// Where the table asked for lies on its page.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub table_frame: Option<Box<crate::table_frame::TableFrame>>,
+    /// The line `tableLineAt` found, as a pen (Border Sampler).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub border_pen: Option<bo_edit::BorderPen>,
     /// Highlight rectangles of every match (`find` with `highlight`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub highlights: Option<Vec<SelRect>>,
@@ -1683,6 +1707,9 @@ pub struct EditResult {
     /// Mail-merge state (after merge commands and `state`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub merge: Option<crate::merge::MergeState>,
+    /// What the document is in a mail merge (absent: a normal document).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub merge_kind: Option<bo_model::MergeKind>,
     /// Mail-merge results (records, prompts, output files and e-mails, presets).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub merge_out: Option<Box<crate::merge_cmd::MergeOut>>,
@@ -1930,6 +1957,9 @@ impl crate::Engine {
             return Ok(r);
         }
         if let Some(r) = self.doc_preview_command(&v) {
+            return Ok(r);
+        }
+        if let Some(r) = self.manual_hyphen_command(&v) {
             return Ok(r);
         }
         // Round 19: Picture Styles (border, effects, artistic effects, quick styles).
@@ -2493,6 +2523,8 @@ impl crate::Engine {
                     | Command::MergeData { .. }
                     | Command::MergePreview { .. }
                     | Command::MergeToDocument
+                    | Command::MergeSetKind { .. }
+                    | Command::MergeToFile { .. }
                     | Command::MergeTable { .. }
                     | Command::MergeSetRecipients { .. }
                     | Command::MergeRecords { .. }
@@ -2592,6 +2624,8 @@ impl crate::Engine {
                     | Command::PageLayout
                     | Command::SetColumns { .. }
                     | Command::SetLineNumbering { .. }
+                    | Command::SetPageNumbers { .. }
+                    | Command::RemovePageNumbers
                     | Command::SetSectionTextDirection { .. }
                     | Command::SetHyphenation { .. }
                     | Command::SetDefaultTabStop { .. }
@@ -3306,8 +3340,8 @@ impl crate::Engine {
                         s.insert_caption_with(&spec)?;
                     }
                     Command::CrossReferenceTargets => targets = Some(s.ref_targets()),
-                    Command::InsertCrossReference { target, page } => {
-                        s.insert_cross_reference(&target, page, &mut pages_of)?;
+                    Command::InsertCrossReference(spec) => {
+                        s.insert_cross_reference(&spec, &mut pages_of)?;
                     }
                     Command::MergeInsertField { name } => {
                         let n = name.trim();
@@ -3645,6 +3679,7 @@ impl crate::Engine {
         let sel = s.selection();
         Ok(EditResult {
             table_frame: None,
+            border_pen: None,
             info: self.info()?,
             selection: sel,
             caret: nav::caret_rect(layout, sel.focus),
@@ -3663,6 +3698,7 @@ impl crate::Engine {
             review: None,
             targets: None,
             merge: None,
+            merge_kind: s.doc().design.merge_kind,
             merge_out: None,
             spelling: None,
             spelling_held: false,
@@ -3991,7 +4027,8 @@ pub struct ControlInfo {
     pub temporary: bool,
     /// Language of a date control's display (§17.5.2 lid).
     pub lid: Option<String>,
-    /// Gallery and category of a building block gallery control (§17.5.2 docPartList).
+    /// Gallery of a building block gallery control (§17.5.2 docPartList) or of a table of
+    /// contents.
     pub gallery: Option<String>,
     /// Category of a building block gallery control.
     pub category: Option<String>,
@@ -4040,6 +4077,10 @@ impl ControlInfo {
         };
         let (gallery, category) = match &c.kind {
             K::Gallery { gallery, category } => (Some(gallery.clone()), category.clone()),
+            // §17.5.2.11 docPartObj: a table of contents has Update Table on its frame.
+            _ if bo_edit::toc::is_toc_control(c) => {
+                (Some(bo_edit::toc::TOC_GALLERY.to_owned()), None)
+            }
             _ => (None, None),
         };
         ControlInfo {

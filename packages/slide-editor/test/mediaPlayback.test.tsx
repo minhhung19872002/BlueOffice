@@ -94,7 +94,7 @@ const cmd = (id: string) => {
 };
 
 describe('media playback tab', () => {
-  it('shows the Playback and Video format tabs for a video, only Playback for audio', () => {
+  it('shows the Playback and Video format tabs for a video, those of a sound for audio', () => {
     setup(clipOf('video'));
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual([
       'Phát lại',
@@ -102,7 +102,10 @@ describe('media playback tab', () => {
     ]);
     cleanup();
     setup(clipOf('audio'));
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Phát lại']);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual([
+      'Phát lại',
+      'Định dạng âm thanh',
+    ]);
     // No full-screen option for a sound.
     expect(document.querySelector('[data-command="media.fullScreen"]')).toBeNull();
     cleanup();
@@ -112,7 +115,7 @@ describe('media playback tab', () => {
   });
 
   it('toggles options, sets start, volume and fades through mediaPlayback', async () => {
-    const { sent } = setup(clipOf('video', { loop: true, slides: 1 }));
+    const { sent, hub } = setup(clipOf('video', { loop: true, slides: 1 }));
     expect(cmd('media.loop').getAttribute('aria-pressed')).toBe('true');
     expect(cmd('media.rewind').getAttribute('aria-pressed')).toBe('false');
     fireEvent.click(cmd('media.loop'));
@@ -120,7 +123,7 @@ describe('media playback tab', () => {
     fireEvent.click(cmd('media.hide'));
     fireEvent.click(cmd('media.fullScreen'));
     fireEvent.change(screen.getByTestId('media-start'), { target: { value: 'auto' } });
-    fireEvent.change(screen.getByTestId('media-volume'), { target: { value: '25' } });
+    act(() => hub.get()?.['media.volume.25']());
     const fade = screen.getByTestId('media-fade-in');
     fireEvent.change(fade, { target: { value: '1.5' } });
     fireEvent.blur(fade);
@@ -194,8 +197,8 @@ describe('media playback tab', () => {
   it('inserts WebVTT captions, refuses other files, removes tracks', async () => {
     const vtt = 'WEBVTT\n\n00:01.000 --> 00:02.000\nMột\n\n00:03.000 --> 00:04.000\nHai\n';
     let file = { bytes: new TextEncoder().encode(vtt), name: 'phu-de.vtt' };
-    const { sent } = setup(clipOf('video'), { pickFile: async () => file });
-    fireEvent.click(cmd('media.captionsInsert'));
+    const { sent, hub } = setup(clipOf('video'), { pickFile: async () => file });
+    act(() => hub.get()?.['media.captionsInsert']());
     await screen.findByTestId('media-caption-add-dialog');
     expect(screen.getByTestId('media-caption-cues').textContent).toBe(
       '2 câu phụ đề trong tệp phu-de.vtt',
@@ -212,11 +215,11 @@ describe('media playback tab', () => {
       lang: 'vi-VN',
     });
     file = { bytes: new TextEncoder().encode('1\n00:00:01,000 --> x'), name: 'a.srt' };
-    fireEvent.click(cmd('media.captionsInsert'));
+    act(() => hub.get()?.['media.captionsInsert']());
     expect((await screen.findByTestId('media-error')).textContent).toBe(
       'Tệp này không phải phụ đề WebVTT (.vtt).',
     );
-    fireEvent.click(cmd('media.captionsManage'));
+    act(() => hub.get()?.['media.captionsManage']());
     await screen.findByTestId('media-captions-dialog');
     fireEvent.click(screen.getByTestId('media-caption-remove'));
     await waitFor(() => expect(sent).toHaveLength(2));

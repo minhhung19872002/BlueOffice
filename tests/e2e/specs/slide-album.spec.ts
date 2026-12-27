@@ -315,7 +315,7 @@ test('reuse two slides of another presentation, keeping their formatting; saved'
   await command(page, 'Trang đầu', 'slide.reuse');
   const pane = page.getByTestId('reuse-pane');
   await expect(pane).toBeVisible();
-  await expect(await slideCommand(page, 'slide.reuse')).toHaveAttribute('aria-pressed', 'true');
+  await expect(await slideCommand(page, 'slide.reuse')).toHaveAttribute('aria-checked', 'true');
   await page.keyboard.press('Escape');
   const chooser = page.waitForEvent('filechooser');
   await page.getByTestId('reuse-open').click();

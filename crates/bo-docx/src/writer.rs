@@ -242,7 +242,9 @@ fn with_unique_ids(
             Some(i) => fixed[i].1.as_str(),
             None => std::str::from_utf8(&p.data).unwrap_or_default(),
         };
-        let Some(xml) = unique_part_ids(xml) else {
+        let ids = unique_part_ids(xml);
+        let shapes = crate::shape_ids::unique(ids.as_deref().unwrap_or(xml));
+        let Some(xml) = shapes.or(ids) else {
             continue;
         };
         if let Some(src) = &doc.source {

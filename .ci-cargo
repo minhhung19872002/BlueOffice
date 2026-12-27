@@ -1,1 +1,1 @@
-linux: test -p bo-cli --test zz_dump -- --nocapture
+web: e2e --no-deps --project=chromium slide-typing.spec.ts smartart-pictures.spec.ts smartart-design.spec.ts slide-design-sets.spec.ts

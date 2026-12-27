@@ -102,6 +102,7 @@ interface Found {
   rtf?: string;
   png?: string;
   xml?: string;
+  document?: string;
   own?: ClipboardOwn[];
 }
 
@@ -166,6 +167,7 @@ export class DesktopClipboard extends BrowserClipboard {
     if (f.png) out.image = fromBase64(f.png);
     if (f.rtf) out.rtf = fromBase64(f.rtf);
     if (f.xml) out.xml = fromBase64(f.xml);
+    if (f.document) out.document = fromBase64(f.document);
     if (f.own?.length) out.own = f.own;
     return out;
   }

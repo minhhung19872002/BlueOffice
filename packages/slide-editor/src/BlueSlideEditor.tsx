@@ -6853,6 +6853,14 @@ function SlideEditorInner({
                       editing={editing}
                       onStartEdit={(shape, at, sel) => startEdit(shape, at, sel && { sel })}
                       onPress={(on) => {
+                        // Undo / Redo waiting for the press before this one: this one does not
+                        // overtake them.
+                        for (let e = keysAhead.current[0]; on && e; e = keysAhead.current[0]) {
+                          const id = registry.match(e)?.id;
+                          if (id !== 'edit.undo' && id !== 'edit.redo') break;
+                          keysAhead.current.shift();
+                          exec(id);
+                        }
                         const keys = typedAhead.current;
                         typedAhead.current = on ? '' : null;
                         // Typed while a shape was being selected: into its text.

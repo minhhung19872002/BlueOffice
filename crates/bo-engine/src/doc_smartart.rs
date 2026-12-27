@@ -1048,9 +1048,21 @@ mod tests {
         assert_eq!(r["smartArt"]["items"], json!(info.items));
         let saved = e.save_docx().unwrap();
         let pkg = bo_opc::Package::read(&saved, &bo_opc::Limits::default()).unwrap();
-        // New parts beside the file's, which stay as read.
+        // New parts instead of the file's, which nothing names any more and which would show
+        // what the diagram was before.
         let new_drawing = first_image(e.document().unwrap()).media;
         assert!(pkg.part(&new_drawing).is_some());
+        for n in &file_parts {
+            assert!(
+                pkg.part(n)
+                    .is_none_or(|p| p.data != a.part(n).unwrap().data),
+                "{n}"
+            );
+        }
+        // Undone, they are as read again.
+        run(&mut e, json!({"cmd": "undo"}));
+        let saved = e.save_docx().unwrap();
+        let pkg = bo_opc::Package::read(&saved, &bo_opc::Limits::default()).unwrap();
         for n in &file_parts {
             assert_eq!(a.part(n).unwrap().data, pkg.part(n).unwrap().data, "{n}");
         }

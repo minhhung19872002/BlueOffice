@@ -1,3 +1,3 @@
-linux: test -p bo-opc -p bo-drawingml -p bo-rtf -p bo-html -p bo-edit -p bo-engine -p bo-docx -p bo-wasm -p bo-ui -p bo-cli --no-fail-fast
-linux: clippy -p bo-drawingml -p bo-rtf -p bo-html -p bo-edit -p bo-engine -p bo-clipboard -p bo-docx -p bo-opc -p bo-wasm -p bo-ui --all-targets --keep-going -- -D warnings
+linux: test -p bo-model -p bo-opc -p bo-drawingml -p bo-rtf -p bo-html -p bo-edit -p bo-docx -p bo-xlsx -p bo-pptx -p bo-sheet -p bo-odf -p bo-binary -p bo-engine -p bo-wasm -p bo-ui -p bo-cli --no-fail-fast
+linux: clippy -p bo-model -p bo-opc -p bo-drawingml -p bo-rtf -p bo-html -p bo-edit -p bo-docx -p bo-xlsx -p bo-pptx -p bo-sheet -p bo-odf -p bo-binary -p bo-engine -p bo-clipboard -p bo-wasm -p bo-ui -p bo-cli --all-targets --keep-going -- -D warnings
 web: e2e doc-paste.spec.ts paste.spec.ts office-behaviour-doc.spec.ts --no-deps --project=clipboard

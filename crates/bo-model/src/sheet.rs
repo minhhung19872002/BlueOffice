@@ -3135,6 +3135,25 @@ pub struct PivotDataField {
     pub num_fmt_id: Option<u32>,
 }
 
+impl PivotDataField {
+    /// The name shown in the report: `name`, or the function and the field ("Sum of Sales").
+    #[must_use]
+    pub fn caption(&self, cache: &PivotCache) -> String {
+        self.name.clone().unwrap_or_else(|| {
+            let field = cache
+                .fields
+                .get(self.field as usize)
+                .map_or("", |f| f.name.as_str());
+            let mut cap = self.function.as_str().chars();
+            let f = cap
+                .next()
+                .map(|c| c.to_uppercase().collect::<String>() + cap.as_str())
+                .unwrap_or_default();
+            format!("{f} of {field}")
+        })
+    }
+}
+
 /// Report layout (`compact` / `outline` attributes of §18.10.1.73 and §18.10.1.69).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

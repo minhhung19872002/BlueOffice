@@ -12,7 +12,7 @@ use bo_model::sheet::{
     CellError, CellRange, CellValue, PivotAxisItem, PivotCache, PivotCacheField,
     PivotConditionalFormat, PivotDataField, PivotFieldFilter, PivotFieldGroup, PivotFieldOptions,
     PivotFilter, PivotFilterType, PivotFunction, PivotGroupBy, PivotLayout, PivotOptions,
-    PivotRangeGroup, PivotShowAs, PivotSort, PivotStyleInfo, PivotTable,
+    PivotRangeGroup, PivotShowAs, PivotSort, PivotStyleInfo, PivotTable, Stylesheet,
 };
 use bo_opc::{resolve_target, Package, TargetMode};
 
@@ -121,6 +121,46 @@ pub(crate) fn serial_to_iso_in(serial: f64, date1904: bool) -> String {
     })
 }
 
+/// Whether number format `id` shows a date or a time (§18.8.30 built-in ids; custom codes).
+fn date_format(styles: &Stylesheet, id: u32) -> bool {
+    if matches!(id, 14..=22 | 27..=36 | 45..=47 | 50..=58) {
+        return true;
+    }
+    let mut code = styles.custom_num_fmt(id).unwrap_or_default().chars();
+    while let Some(c) = code.next() {
+        match c {
+            '"' => {
+                code.by_ref().find(|c| *c == '"');
+            }
+            '\\' | '_' | '*' => {
+                code.next();
+            }
+            '[' => {
+                // [h], [mm], [ss] count time; colours, conditions and locales do not.
+                let inner: String = code.by_ref().take_while(|c| *c != ']').collect();
+                let unit = |c: char| matches!(c.to_ascii_lowercase(), 'h' | 'm' | 's');
+                if !inner.is_empty() && inner.chars().all(unit) {
+                    return true;
+                }
+            }
+            'd' | 'D' | 'm' | 'M' | 'y' | 'Y' | 'h' | 'H' | 's' | 'S' => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
+/// Whether the shared items of `f` (field `i` of its cache) are dates: numbers and blanks of a
+/// column with a date format, or the base of a date grouping. They are `d` items in the file
+/// (§18.10.1.21), without which date filters are dropped when the report is refreshed
+/// elsewhere, and serials in the model, like the cells of the source.
+pub(crate) fn date_field(styles: &Stylesheet, f: &PivotCacheField, i: usize) -> bool {
+    let grouped = f.group.as_ref().is_some_and(|g| {
+        g.base.is_none_or(|b| b as usize == i) && g.range.as_ref().is_some_and(|r| r.dates)
+    });
+    grouped || date_format(styles, f.num_fmt_id)
+}
+
 /// `fieldGroup` (§18.10.1.27) with `rangePr` (§18.10.1.77), `discretePr`
 /// (§18.10.1.26) and `groupItems` (§18.10.1.37). `startDate` / `endDate` are
 /// read into serials of the workbook's date system.
@@ -173,7 +213,12 @@ fn read_group(g: &Node, date1904: bool) -> PivotFieldGroup {
 }
 
 /// Fill `cache` from its definition part.
-pub(crate) fn read_cache_definition(pkg: &Package, cache: &mut PivotCache, date1904: bool) {
+pub(crate) fn read_cache_definition(
+    pkg: &Package,
+    cache: &mut PivotCache,
+    styles: &Stylesheet,
+    date1904: bool,
+) {
     let Some(p) = pkg.part(&cache.part) else {
         return;
     };
@@ -219,6 +264,20 @@ pub(crate) fn read_cache_definition(pkg: &Package, cache: &mut PivotCache, date1
                 derived: !flag(f, "databaseField", true),
                 num_fmt_id: num(f, "numFmtId").unwrap_or(0),
             });
+            let i = cache.fields.len() - 1;
+            if let Some(f) = cache.fields.last_mut() {
+                if date_field(styles, f, i) {
+                    for v in &mut f.items {
+                        let serial = match v {
+                            CellValue::Date(d) => iso_to_serial_in(d, date1904),
+                            _ => None,
+                        };
+                        if let Some(n) = serial {
+                            *v = CellValue::Number(n);
+                        }
+                    }
+                }
+            }
             if cache.fields.len() >= MAX_ITEMS {
                 break;
             }
@@ -445,8 +504,6 @@ pub(crate) fn read_pivot_table(
         first_data_col: num(loc, "firstDataCol").unwrap_or(0),
         data_on_rows: flag(&dom, "dataOnRows", false),
         data_caption: dom.attr("dataCaption").unwrap_or("Values").to_owned(),
-        row_grand_totals: flag(&dom, "rowGrandTotals", true),
-        col_grand_totals: flag(&dom, "colGrandTotals", true),
         row_items: read_axis_items(dom.child("rowItems")),
         col_items: read_axis_items(dom.child("colItems")),
         options: read_options(&dom),
@@ -467,11 +524,40 @@ pub(crate) fn read_pivot_table(
     };
     pt.rows = axis("rowFields");
     pt.cols = axis("colFields");
+    // rowGrandTotals is the total row, colGrandTotals the total column. Files written before
+    // 2026-12-27 have the two the other way round. Only the report itself can tell: its size
+    // agrees with its lines, and each axis that has fields shows a total where the attributes
+    // say none, or none where they say one. Anything else stays as it is.
+    let (mut row, mut column) = (
+        flag(&dom, "rowGrandTotals", true),
+        flag(&dom, "colGrandTotals", true),
+    );
+    let evidence = |fields: &[u32], items: &[PivotAxisItem], lines: u32, said: bool| {
+        if fields.is_empty() || items.is_empty() {
+            return None;
+        }
+        let shown = items.iter().any(|i| i.kind == "grand");
+        Some(items.len() == lines as usize && shown != said)
+    };
+    let height = pt.location.rows().saturating_sub(pt.first_data_row);
+    let width = pt.location.cols().saturating_sub(pt.first_data_col);
+    let wrong = [
+        evidence(&pt.rows, &pt.row_items, height, row),
+        evidence(&pt.cols, &pt.col_items, width, column),
+    ];
+    let mut known = wrong.into_iter().flatten().peekable();
+    if row != column && known.peek().is_some() && known.all(|w| w) {
+        std::mem::swap(&mut row, &mut column);
+        pt.dirty = true;
+    }
+    (pt.col_grand_totals, pt.row_grand_totals) = (row, column);
     // Files written before 2026-12-27 have firstHeaderRow="0" for every report without column
     // fields, and gridDropZones for every tabular one. The reference never writes 0 for its
     // classic layout, so the two together are ours; a report with column fields has the same
     // size either way and keeps the option.
     if pt.cols.is_empty() && pt.first_header_row == 0 && pt.first_data_row == 1 {
+        // Ours: written anew, nothing of another program is lost.
+        pt.dirty |= pt.options.grid_drop_zones;
         pt.options.grid_drop_zones = false;
         let values = dom.child("dataFields").map_or(0, |d| {
             d.children.iter().filter(|c| c.name == "dataField").count()

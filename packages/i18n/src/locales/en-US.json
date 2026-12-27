@@ -4573,7 +4573,7 @@
       "firstSection": "First section"
     },
     "master": {
-      "tab": "Slide master",
+      "tab": "Slide Master",
       "view": "Slide Master",
       "groupEdit": "Edit master",
       "groupLayout": "Master layout",
@@ -6054,6 +6054,7 @@
     "toneStyle": "Tone mark placed in a different style than the rest of the document"
   },
   "equation": {
+    "which": "Equation of this box:",
     "title": "Insert equation",
     "editTitle": "Edit equation",
     "inPlaceUnsupported": "This equation has formatting that in-place editing cannot keep. Double-click it or press Enter to edit it in the equation box.",

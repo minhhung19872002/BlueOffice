@@ -31,6 +31,12 @@ const RT_TEXT_CHARS_ATOM: u16 = 0x0FA0;
 const RT_STYLE_TEXT_PROP_ATOM: u16 = 0x0FA1;
 const RT_TEXT_BYTES_ATOM: u16 = 0x0FA8;
 const RT_FONT_ENTITY_ATOM: u16 = 0x0FB7;
+const RT_CSTRING: u16 = 0x0FBA;
+const RT_EXTERNAL_HYPERLINK_ATOM: u16 = 0x0FD3;
+const RT_EXTERNAL_HYPERLINK: u16 = 0x0FD7;
+pub(crate) const RT_TEXT_INTERACTIVE_INFO_ATOM: u16 = 0x0FDF;
+pub(crate) const RT_INTERACTIVE_INFO: u16 = 0x0FF2;
+const RT_INTERACTIVE_INFO_ATOM: u16 = 0x0FF3;
 
 const OA_DGG: u16 = 0xF000;
 const OA_BSTORE: u16 = 0xF001;
@@ -98,6 +104,8 @@ pub struct PptRun {
     pub color: Option<u32>,
     /// Typeface name; `None` = the default font.
     pub font: Option<String>,
+    /// Where a click on the text leads ([`PptShape::link`]).
+    pub link: Option<String>,
 }
 
 /// A paragraph of a text box.
@@ -157,6 +165,12 @@ pub struct PptShape {
     pub text: Option<PptRichText>,
     /// `t`, `ctr`, `b` (anchorText §2.3.21.6, simplified).
     pub anchor: Option<&'static str>,
+    /// Where a click leads: an address, `#` and a slide number from 1, or a jump of the show as
+    /// `ppaction://hlinkshowjump?jump=…` names it (ECMA-376 Part 1, §21.1.2.3.5).
+    pub link: Option<String>,
+    /// The groups around the shape, outermost first, by a number of their own on the slide. The
+    /// shapes of a group follow each other.
+    pub group: Vec<u32>,
 }
 
 /// A text block of the slide list (`OutlineTextRefAtom` targets).
@@ -166,6 +180,36 @@ pub(crate) struct ListText<'a> {
     pub hdr: Hdr,
     pub chars: &'a [u8],
     pub style: Option<&'a [u8]>,
+    /// The InteractiveInfo containers after the text with the characters they cover.
+    pub links: Vec<TextLink<'a>>,
+}
+
+/// A MouseClickTextInfo ([MS-PPT] §2.9): an InteractiveInfo container (§2.8) and the range of
+/// the TextInteractiveInfoAtom that follows it.
+pub(crate) type TextLink<'a> = (&'a [u8], usize, usize);
+
+/// Takes the records of text links as they come: the container waits for its range.
+#[derive(Default)]
+pub(crate) struct TextLinks<'a> {
+    pending: Option<&'a [u8]>,
+}
+
+impl<'a> TextLinks<'a> {
+    pub fn record(&mut self, h: &Hdr, data: &'a [u8], out: &mut Vec<TextLink<'a>>) {
+        // Instance 0: a click; 1: the pointer over the text.
+        if h.instance != 0 {
+            return;
+        }
+        if h.typ == RT_INTERACTIVE_INFO {
+            self.pending = Some(data);
+        } else if h.typ == RT_TEXT_INTERACTIVE_INFO_ATOM && out.len() < MAX_SHAPES {
+            if let (Some(info), Ok(a), Ok(b)) =
+                (self.pending.take(), u32_at(data, 0), u32_at(data, 4))
+            {
+                out.push((info, a as usize, b as usize));
+            }
+        }
+    }
 }
 
 /// Document-wide drawing data.
@@ -177,6 +221,87 @@ pub(crate) struct DrawCtx {
     pub defaults: HashMap<u16, u32>,
     /// BLIP store: index → picture (`None` when the format is not kept).
     pub blips: Vec<Option<usize>>,
+    /// Hyperlinks of the document by id ([`hyperlinks`]).
+    pub links: HashMap<u32, String>,
+}
+
+/// The jumps of a show by InteractiveInfoAtom.jump ([MS-PPT] InteractiveInfoJumpEnum), as
+/// `ppaction` names them.
+const JUMPS: [&str; 6] = [
+    "nextslide",
+    "previousslide",
+    "firstslide",
+    "lastslide",
+    "lastslideviewed",
+    "endshow",
+];
+
+fn show_jump(n: usize) -> Option<String> {
+    JUMPS
+        .get(n)
+        .map(|j| format!("ppaction://hlinkshowjump?jump={j}"))
+}
+
+/// The hyperlinks of an ExObjListContainer ([MS-PPT] ExHyperlinkContainer): an id, a target and
+/// a place in it. A slide is named `slideId,slideNumber,title`; `slides` are the ids in order.
+pub(crate) fn hyperlinks(ex_obj_list: &[u8], slides: &[u32]) -> HashMap<u32, String> {
+    let slide = |s: &str| {
+        let id: u32 = s.split(',').next()?.trim().parse().ok()?;
+        s.split(',').nth(1)?.trim().parse::<u32>().ok()?;
+        let at = slides.iter().position(|x| *x == id)?;
+        Some(format!("#{}", at + 1))
+    };
+    let mut out = HashMap::new();
+    for (h, link) in children(ex_obj_list) {
+        if h.typ != RT_EXTERNAL_HYPERLINK || out.len() >= MAX_SHAPES {
+            continue;
+        }
+        let mut id = None;
+        let (mut target, mut place) = (String::new(), String::new());
+        for (ch, cd) in children(link) {
+            match (ch.typ, ch.instance) {
+                (RT_EXTERNAL_HYPERLINK_ATOM, _) => id = u32_at(cd, 0).ok(),
+                (RT_CSTRING, 1) => target = utf16(cd),
+                (RT_CSTRING, 3) => place = utf16(cd),
+                _ => {}
+            }
+        }
+        let to = slide(&place).or_else(|| slide(&target)).or_else(|| {
+            // A place alone is one in this file that no slide list has.
+            (!target.trim().is_empty()).then(|| {
+                if place.is_empty() {
+                    target
+                } else {
+                    format!("{target}#{place}")
+                }
+            })
+        });
+        if let (Some(id), Some(to)) = (id, to) {
+            out.insert(id, to);
+        }
+    }
+    out
+}
+
+/// Where the InteractiveInfoAtom ([MS-PPT] §2.8) in the container body `info` leads.
+fn click(info: &[u8], ctx: &DrawCtx) -> Option<String> {
+    let (_, atom) = children(info)
+        .into_iter()
+        .find(|(h, _)| h.typ == RT_INTERACTIVE_INFO_ATOM)?;
+    let link = u32_at(atom, 4).ok()?;
+    let (action, jump, kind) = (*atom.get(8)?, *atom.get(10)?, *atom.get(12)?);
+    match action {
+        // II_JumpAction
+        3 => show_jump(usize::from(jump).checked_sub(1)?),
+        // II_HyperlinkAction; the first kinds (LT_NextSlide…LT_LastSlide) are jumps too.
+        4 => ctx
+            .links
+            .get(&link)
+            .cloned()
+            .or_else(|| (kind < 4).then(|| show_jump(usize::from(kind)))?),
+        // Macros, programs, embedded objects and custom shows are left out.
+        _ => None,
+    }
 }
 
 /// MSOSPT → preset geometry ([MS-ODRAW] §2.4.24; unknown types are drawn as
@@ -427,6 +552,8 @@ fn textbox(
     let mut kind = TextKind::Other;
     let mut chars: Option<(Hdr, &[u8])> = None;
     let mut style: Option<&[u8]> = None;
+    let mut links = Vec::new();
+    let mut reader = TextLinks::default();
     for (h, data) in children(body) {
         match h.typ {
             RT_TEXT_HEADER_ATOM => {
@@ -437,13 +564,18 @@ fn textbox(
             RT_OUTLINE_TEXT_REF_ATOM => {
                 let i = usize::try_from(i32_at(data, 0).unwrap_or(-1)).ok()?;
                 let t = list.get(i)?;
-                return Some(rich_text(t.kind, &t.hdr, t.chars, t.style, ctx, scheme));
+                return Some(rich_text(
+                    t.kind, &t.hdr, t.chars, t.style, &t.links, ctx, scheme,
+                ));
+            }
+            RT_INTERACTIVE_INFO | RT_TEXT_INTERACTIVE_INFO_ATOM => {
+                reader.record(&h, data, &mut links);
             }
             _ => {}
         }
     }
     let (h, data) = chars?;
-    Some(rich_text(kind, &h, data, style, ctx, scheme))
+    Some(rich_text(kind, &h, data, style, &links, ctx, scheme))
 }
 
 /// Character / paragraph runs of a StyleTextPropAtom ([MS-PPT] §2.9.44).
@@ -562,6 +694,7 @@ fn rich_text(
     h: &Hdr,
     data: &[u8],
     style: Option<&[u8]>,
+    links: &[TextLink<'_>],
     ctx: &DrawCtx,
     scheme: &[u32; 8],
 ) -> PptRichText {
@@ -623,6 +756,16 @@ fn rich_text(
         }
         CharStyle::default()
     };
+    let links: Vec<(usize, usize, String)> = links
+        .iter()
+        .filter_map(|(info, a, b)| Some((*a, *b, click(info, ctx)?)))
+        .collect();
+    let link_at = |i: usize| {
+        links
+            .iter()
+            .find(|(a, b, _)| (*a..*b).contains(&i))
+            .map(|(_, _, l)| l)
+    };
     let para_at = |i: usize| -> ParaStyle {
         let mut at = 0;
         for (c, s) in &pruns {
@@ -649,8 +792,9 @@ fn rich_text(
         let mut k = start;
         while k < i {
             let cs = style_at(&cruns, k);
+            let link = link_at(k);
             let mut e = k + 1;
-            while e < i && same(&style_at(&cruns, e), &cs) {
+            while e < i && link_at(e) == link && same(&style_at(&cruns, e), &cs) {
                 e += 1;
             }
             let s: String = text[k..e]
@@ -669,6 +813,7 @@ fn rich_text(
                     .and_then(|f| ctx.fonts.get(usize::from(f)))
                     .filter(|f| !f.is_empty())
                     .cloned(),
+                link: link.cloned(),
             });
             k = e;
         }
@@ -724,9 +869,11 @@ fn group(
         return;
     }
     let mut inner = map;
+    let first = out.len();
+    let mut link = None;
     for (i, (h, data)) in children(body).into_iter().enumerate() {
         if out.len() >= MAX_SHAPES {
-            return;
+            break;
         }
         match h.typ {
             OA_SP if i == 0 => {
@@ -749,6 +896,7 @@ fn group(
                             );
                         }
                         OA_CLIENT_ANCHOR | OA_CHILD_ANCHOR => anchor = anchor_rect(&ch, cd),
+                        OA_CLIENT_DATA => link = shape_click(cd, ctx),
                         _ => {}
                     }
                 }
@@ -780,6 +928,25 @@ fn group(
             _ => {}
         }
     }
+    if top {
+        return;
+    }
+    // Two groups of one level never start at the same shape.
+    let id = u32::try_from(first).unwrap_or(u32::MAX);
+    for s in &mut out[first..] {
+        s.group.insert(0, id);
+        // A click on the group is one on each of its shapes without a link of its own.
+        s.link = s.link.take().or_else(|| link.clone());
+    }
+}
+
+/// Where a click on the shape with the OfficeArtClientData `data` leads (instance 0 of its
+/// InteractiveInfo; instance 1 is the pointer over it).
+fn shape_click(data: &[u8], ctx: &DrawCtx) -> Option<String> {
+    children(data)
+        .into_iter()
+        .find(|(h, _)| h.typ == RT_INTERACTIVE_INFO && h.instance == 0)
+        .and_then(|(_, info)| click(info, ctx))
 }
 
 /// One OfficeArtSpContainer.
@@ -796,6 +963,7 @@ fn shape(
     let mut rect: Option<[f64; 4]> = None;
     let mut placeholder = None;
     let mut text = None;
+    let mut link = None;
     for (h, data) in children(body) {
         match h.typ {
             OA_FSP => {
@@ -805,6 +973,7 @@ fn shape(
             OA_FOPT => fopt(&h, data, &mut props),
             OA_CLIENT_ANCHOR | OA_CHILD_ANCHOR => rect = anchor_rect(&h, data),
             OA_CLIENT_DATA => {
+                link = shape_click(data, ctx);
                 for (ch, cd) in children(data) {
                     if ch.typ == RT_PLACEHOLDER_ATOM {
                         placeholder = cd.get(4).map(|p| match p {
@@ -884,6 +1053,8 @@ fn shape(
         missing_picture: blip.is_some_and(|b| b.is_none()),
         placeholder,
         text,
+        link,
+        group: Vec::new(),
         anchor: props.get(&0x0087).map(|a| match a {
             1 | 4 | 6 | 8 => "ctr",
             2 | 5 | 7 | 9 => "b",
@@ -987,6 +1158,85 @@ pub(crate) mod tests {
         }
         let n = u16::try_from(blips.len()).unwrap_or(0);
         cont(0x040B, &cont(OA_DGG, &rec(0x0F, n, OA_BSTORE, &store)))
+    }
+
+    /// An InteractiveInfo container: hyperlink id, action, jump and hyperlink type.
+    fn info(instance: u16, link: u32, action: u8, jump: u8, kind: u8) -> Vec<u8> {
+        let mut b = 0u32.to_le_bytes().to_vec();
+        b.extend(link.to_le_bytes());
+        b.extend([action, 0, jump, 0, kind, 0, 0, 0]);
+        rec(
+            0x0F,
+            instance,
+            RT_INTERACTIVE_INFO,
+            &atom(RT_INTERACTIVE_INFO_ATOM, 0, &b),
+        )
+    }
+
+    #[test]
+    fn links_of_shapes_groups_and_text() {
+        let utf = |s: &str| -> Vec<u8> { s.encode_utf16().flat_map(u16::to_le_bytes).collect() };
+        let link = |id: u32, strings: &[(u16, &str)]| {
+            let mut b = atom(RT_EXTERNAL_HYPERLINK_ATOM, 0, &id.to_le_bytes());
+            for (instance, s) in strings {
+                b.extend(atom(RT_CSTRING, *instance, &utf(s)));
+            }
+            cont(RT_EXTERNAL_HYPERLINK, &b)
+        };
+        let list = [
+            link(1, &[(0, "Site"), (1, "https://example.com/"), (3, "top")]),
+            link(2, &[(0, "Two"), (3, "257,2,Slide 2")]),
+            link(3, &[(3, "999,9,Gone")]),
+        ]
+        .concat();
+        let ctx = DrawCtx {
+            links: hyperlinks(&list, &[256, 257]),
+            ..DrawCtx::default()
+        };
+        assert_eq!(ctx.links.len(), 2);
+
+        // "go two": the word "two" jumps to the second slide.
+        let mut text = atom(RT_TEXT_HEADER_ATOM, 0, &4u32.to_le_bytes());
+        text.extend(atom(RT_TEXT_CHARS_ATOM, 0, &utf("go two")));
+        text.extend(info(0, 2, 4, 0, 7));
+        let range = [3u32.to_le_bytes(), 6u32.to_le_bytes()].concat();
+        text.extend(atom(RT_TEXT_INTERACTIVE_INFO_ATOM, 0, &range));
+        let data = |i: Vec<u8>| cont(OA_CLIENT_DATA, &i);
+        let child = |id: u32, extra: &[u8]| sp(1, id, [0, 0, 288, 288], &[], extra);
+        // A group with a link of its own around a shape without one and one that ends the show.
+        let mut head = rec(2, 0, OA_FSP, &[0; 8]);
+        head.extend(data(info(0, 1, 4, 0, 8)));
+        let mut group = cont(OA_SP, &head);
+        group.extend(child(3, &[]));
+        group.extend(child(4, &data(info(0, 0, 3, 6, 0xFF))));
+        let shapes = [
+            child(2, &cont(OA_CLIENT_TEXTBOX, &text)),
+            cont(OA_SPGR, &group),
+            // Only the pointer over it, and a program: neither is a link.
+            child(5, &data(info(1, 1, 4, 0, 8))),
+            child(6, &data(info(0, 0, 2, 0, 0xFF))),
+        ];
+        let out = slide_shapes(&drawing(&shapes), &[], &ctx);
+        let runs: Vec<_> = out[0].text.as_ref().unwrap().paragraphs[0]
+            .runs
+            .iter()
+            .map(|r| (r.text.as_str(), r.link.as_deref()))
+            .collect();
+        assert_eq!(runs, [("go ", None), ("two", Some("#2"))]);
+        let clicks: Vec<_> = out
+            .iter()
+            .map(|s| (s.group.clone(), s.link.as_deref()))
+            .collect();
+        assert_eq!(
+            clicks,
+            [
+                (vec![], None),
+                (vec![1], Some("https://example.com/#top")),
+                (vec![1], Some("ppaction://hlinkshowjump?jump=endshow")),
+                (vec![], None),
+                (vec![], None),
+            ]
+        );
     }
 
     #[test]

@@ -1,0 +1,3 @@
+windows: build --release -p bo-native-win --bin bluereader-native --bin blueeditor-native
+windows: test -p bo-native-win -p bo-pdfread -p bo-gpu-win --no-fail-fast
+linux: test --workspace --exclude bo-desktop --no-fail-fast

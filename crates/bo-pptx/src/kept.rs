@@ -221,10 +221,6 @@ pub(crate) fn write(
         }
     }
     let plain = dom::parse(picture.as_bytes(), "shape").ok();
-    if let Some(p) = plain.as_ref().filter(|_| kind == "shapeXml") {
-        words(&mut el, p);
-    }
-    let mut links = plain.map(|p| links(&p)).unwrap_or_default();
     let mut named = true;
     each(&mut el, &mut |e| {
         let own = e.local() == "cNvPr" && std::mem::take(&mut named);
@@ -241,11 +237,20 @@ pub(crate) fn write(
         // Links are read from the records.
         e.children
             .retain(|c| !matches!(c, XmlNode::Element(c) if c.local().starts_with("hlink")));
-        if own {
-            // §20.1.2.2.8 cNvPr: the links are first.
-            e.children.splice(0..0, links.drain(..));
-        }
     });
+    // What the records say is put in last: its relationships are those of the slide already.
+    if let Some(p) = &plain {
+        if kind == "shapeXml" {
+            words(&mut el, p);
+        }
+        let (links, mut done) = (links(p), false);
+        each(&mut el, &mut |e| {
+            if e.local() == "cNvPr" && !std::mem::replace(&mut done, true) {
+                // §20.1.2.2.8 cNvPr: the links are first.
+                e.children.splice(0..0, links.iter().cloned());
+            }
+        });
+    }
     let mut xml = String::new();
     dom::write_element(&el, &mut xml);
     if kind == "inkXml" {
@@ -384,7 +389,7 @@ mod tests {
             r#"<p:sp xmlns:p="p" xmlns:a="a"><p:nvSpPr><p:cNvPr id="4" name="G"><a:hlinkClick r:id="rId9"/><a:extLst/></p:cNvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="900" cy="900"/></a:xfrm><a:effectLst/></p:spPr><p:txBody><a:bodyPr anchor="ctr"/><a:p><a:r><a:t>____</a:t></a:r></a:p></p:txBody></p:sp>"#,
             &[],
         );
-        let plain = r#"<p:sp><p:nvSpPr><p:cNvPr id="5" name="G"><a:hlinkClick r:id="rId3"/></p:cNvPr></p:nvSpPr><p:txBody><a:bodyPr/><a:p><a:r><a:t>Chữ</a:t></a:r></a:p></p:txBody></p:sp>"#;
+        let plain = r#"<p:sp><p:nvSpPr><p:cNvPr id="5" name="G"><a:hlinkClick r:id="rId3"/></p:cNvPr></p:nvSpPr><p:txBody><a:bodyPr/><a:p><a:r><a:rPr><a:hlinkClick r:id="rId4"/></a:rPr><a:t>Chữ</a:t></a:r></a:p></p:txBody></p:sp>"#;
         let (mut pkg, mut rels, mut types) = (Package::new(), Vec::new(), Vec::new());
         let at = [0, 0, 900, 900];
         let xml = write(&blob, (5, at), plain, 1, &mut pkg, &mut rels, &mut types).unwrap();
@@ -393,7 +398,7 @@ mod tests {
             "{xml}"
         );
         assert!(xml.contains("<a:effectLst/>"), "{xml}");
-        let text = r#"<a:bodyPr anchor="ctr"/><a:p><a:r><a:t>Chữ</a:t></a:r></a:p></p:txBody>"#;
+        let text = r#"<a:bodyPr anchor="ctr"/><a:p><a:r><a:rPr><a:hlinkClick r:id="rId4"/></a:rPr><a:t>Chữ</a:t></a:r></a:p></p:txBody>"#;
         assert!(xml.contains(text), "{xml}");
     }
 }

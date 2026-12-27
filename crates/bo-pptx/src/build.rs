@@ -648,6 +648,8 @@ pub struct ShapeSpec {
     /// The groups around the shape (§19.3.1.22 grpSp), outermost first, by a number of their own
     /// on the slide. The shapes of a group follow each other.
     pub group: Vec<u32>,
+    /// What the groups that start with this shape are themselves.
+    pub group_looks: Vec<GroupSpec>,
     /// Where a click leads (§21.1.2.3.5 hlinkClick): an address out of the file, `#` and a slide
     /// number from 1, a jump of the show (`ppaction://hlinkshowjump?jump=nextslide`, …), a macro
     /// (`ppaction://macro?name=…`) or a program (`ppaction://program?` and its command line). The
@@ -1051,6 +1053,17 @@ fn link_elements(
     format!("{}{}", of(link), of(hover).replace("a:hlinkClick", over))
 }
 
+/// Title and description as attributes of a `p:cNvPr` (§20.1.2.2.8).
+fn alt_attrs(alt: &[String; 2]) -> String {
+    let mut a = String::new();
+    for (k, v) in ["title", "descr"].iter().zip(alt) {
+        if !v.is_empty() {
+            let _ = write!(a, r#" {k}="{}""#, escape(v));
+        }
+    }
+    a
+}
+
 /// `p:cNvPr` (§20.1.2.2.8) of a shape with its links.
 fn c_nv_pr(id: u32, name: &str, s: &ShapeSpec, links: &Links) -> String {
     let mut l = link_elements(s.link.as_ref(), s.hover.as_ref(), "a:hlinkHover", links);
@@ -1058,12 +1071,7 @@ fn c_nv_pr(id: u32, name: &str, s: &ShapeSpec, links: &Links) -> String {
         // A click on a clip plays it.
         l.insert_str(0, r#"<a:hlinkClick r:id="" action="ppaction://media"/>"#);
     }
-    let mut a = String::new();
-    for (k, v) in ["title", "descr"].iter().zip(&s.alt) {
-        if !v.is_empty() {
-            let _ = write!(a, r#" {k}="{}""#, escape(v));
-        }
-    }
+    let a = alt_attrs(&s.alt);
     if l.is_empty() {
         return format!(r#"<p:cNvPr id="{id}" name="{name}"{a}/>"#);
     }
@@ -1753,11 +1761,30 @@ fn bounds<'a>(shapes: impl Iterator<Item = &'a ShapeSpec>) -> [i64; 4] {
     [l, t, r - l, bottom - t]
 }
 
+/// What a group of shapes is itself.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct GroupSpec {
+    /// Its number in [`ShapeSpec::group`].
+    pub number: u32,
+    /// Its name; empty: one is made.
+    pub name: String,
+    /// Title and what it shows in words (§20.1.2.2.8 cNvPr@title, @descr).
+    pub alt: [String; 2],
+    /// Its box in EMU: left, top, width, height; `None`: the box around its shapes.
+    pub frame: Option<[i64; 4]>,
+}
+
 /// The start of a group (§19.3.1.22 grpSp) whose children keep the slide's coordinates
 /// (§20.1.7.2 chExt, §20.1.7.3 chOff equal to the group's own box).
-fn group_head(id: u32, [x, y, cx, cy]: [i64; 4]) -> String {
+fn group_head(id: u32, look: Option<&GroupSpec>, around: [i64; 4]) -> String {
+    let [x, y, cx, cy] = look.and_then(|g| g.frame).unwrap_or(around);
+    let name = match look {
+        Some(g) if !g.name.is_empty() => escape(&g.name),
+        _ => format!("Group {id}"),
+    };
+    let alt = look.map_or_else(String::new, |g| alt_attrs(&g.alt));
     format!(
-        r#"<p:grpSp><p:nvGrpSpPr><p:cNvPr id="{id}" name="Group {id}"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{cx}" cy="{cy}"/><a:chOff x="{x}" y="{y}"/><a:chExt cx="{cx}" cy="{cy}"/></a:xfrm></p:grpSpPr>"#
+        r#"<p:grpSp><p:nvGrpSpPr><p:cNvPr id="{id}" name="{name}"{alt}/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{cx}" cy="{cy}"/><a:chOff x="{x}" y="{y}"/><a:chExt cx="{cx}" cy="{cy}"/></a:xfrm></p:grpSpPr>"#
     )
 }
 
@@ -2240,10 +2267,16 @@ fn tree_xml(
         shapes.push_str(&"</p:grpSp>".repeat(open.len() - same));
         open.truncate(same);
         for d in same..path.len() {
+            // Groups in each other that start at one shape can have one number: inner ones are
+            // first.
+            let outer = path[same..d].iter().filter(|n| **n == path[d]).count();
+            let look = (sh.group_looks.iter().rev())
+                .filter(|g| g.number == path[d])
+                .nth(outer);
             let members = list[k..]
                 .iter()
                 .take_while(|m| groups_of(m).starts_with(&path[..=d]));
-            shapes.push_str(&group_head(next_id, bounds(members)));
+            shapes.push_str(&group_head(next_id, look, bounds(members)));
             open.push((path[d], next_id));
             groups.push((path[d], next_id));
             next_id += 1;
@@ -2943,6 +2976,25 @@ mod tests {
         assert!(s.contains(r#"<a:buAutoNum type="alphaLcParenR" startAt="3"/>"#));
         assert!(s.contains(r#"<a:buAutoNum type="arabicPeriod"/>"#));
         assert!(s.contains(r#"marL="51206400" indent="-342900""#));
+    }
+
+    #[test]
+    fn a_group_has_its_own_name_words_and_box() {
+        let look = GroupSpec {
+            number: 7,
+            name: "A & B".into(),
+            alt: [String::new(), "Hai khối".into()],
+            frame: Some([1, 2, 30, 40]),
+        };
+        let xml = group_head(9, Some(&look), [5, 5, 5, 5]);
+        assert!(
+            xml.contains(r#"id="9" name="A &amp; B" descr="Hai khối"/>"#),
+            "{xml}"
+        );
+        let place = r#"<a:off x="1" y="2"/><a:ext cx="30" cy="40"/><a:chOff x="1" y="2"/><a:chExt cx="30" cy="40"/>"#;
+        assert!(xml.contains(place), "{xml}");
+        let xml = group_head(9, None, [5, 6, 7, 8]);
+        assert!(xml.contains(r#"name="Group 9"/>"#) && xml.contains(r#"<a:off x="5" y="6"/>"#));
     }
 
     #[test]

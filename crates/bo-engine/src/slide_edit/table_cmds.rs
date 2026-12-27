@@ -427,6 +427,22 @@ fn margins(p: &CellProps) -> [f64; 4] {
 }
 
 /// Cells of the selection that are not covered by another.
+/// The selected cells: of the table being edited, or all of a selected one.
+pub(super) fn cells_of(
+    pres: &Presentation,
+    sel: &SlideSel,
+    cells: Option<TableSel>,
+) -> Option<TableSel> {
+    cells.or_else(|| whole_table(pres, sel)).map(TableSel::norm)
+}
+
+/// Text of the first selected cell.
+pub(super) fn first_text(pres: &Presentation, slide: usize, s: TableSel) -> Option<TextBody> {
+    let t = table_of(pres, slide, s.id)?;
+    let &(r, c) = anchors_in(&t, s).first()?;
+    t.rows.get(r)?.cells.get(c)?.text.clone()
+}
+
 fn anchors_in(t: &Table, s: TableSel) -> Vec<(usize, usize)> {
     table::anchors(t)
         .into_iter()
@@ -1531,7 +1547,7 @@ fn change(
 }
 
 /// `f` on the text of every selected cell.
-fn each_text(
+pub(super) fn each_text(
     tx: &mut Tx<'_>,
     sel: &SlideSel,
     s: TableSel,

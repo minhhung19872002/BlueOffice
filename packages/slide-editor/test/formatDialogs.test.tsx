@@ -150,6 +150,19 @@ it('Replace Fonts offers the fonts of the deck and asks again after a replacemen
 describe('Format Shape pane', () => {
   const orange = { rgb: 'FF8800', transparency: 0 };
   const arrow = { kind: 'none', w: 'med', len: 'med' } as const;
+  const THREE_D: SlideShapeFormat['threeD'] = {
+    top: { preset: 'none', width: 0, height: 0 },
+    bottom: { preset: 'none', width: 0, height: 0 },
+    depth: { size: 0 },
+    contour: { size: 0 },
+    material: 'warmMatte',
+    light: 'threePt',
+    lightAngle: 0,
+    x: 0,
+    y: 0,
+    z: 0,
+    perspective: null,
+  };
   const shape: SlideShapeFormat = {
     id: 4,
     box: { x: 72, y: 72, w: 144, h: 72, rot: 0 },
@@ -168,19 +181,11 @@ describe('Format Shape pane', () => {
     text: null,
     textBox: null,
     rotation3d: null,
-    threeD: {
-      top: { preset: 'none', width: 0, height: 0 },
-      bottom: { preset: 'none', width: 0, height: 0 },
-      depth: { size: 0 },
-      contour: { size: 0 },
-      material: 'warmMatte',
-      light: 'threePt',
-      lightAngle: 0,
-      x: 0,
-      y: 0,
-      z: 0,
-      perspective: null,
-    },
+    threeD: THREE_D,
+    textEffects: [],
+    textThreeD: THREE_D,
+    textRotation3d: null,
+    table: false,
     fillable: true,
     lineable: true,
     lockAspect: false,

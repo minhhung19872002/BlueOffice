@@ -82,6 +82,12 @@ export interface SlideShapeFormat {
   /** ST_PresetCameraType. */
   rotation3d: string | null;
   threeD: import('./slidePaint').SlideThreeD;
+  /** Effects, 3-D look and camera of its text. */
+  textEffects: SlidePaintEffect[];
+  textThreeD: import('./slidePaint').SlideThreeD;
+  textRotation3d: string | null;
+  /** A table: `text` is that of its cells. */
+  table: boolean;
   fillable: boolean;
   lineable: boolean;
   lockAspect: boolean;

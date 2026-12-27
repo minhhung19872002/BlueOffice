@@ -28,7 +28,8 @@ import {
 import { ChevronDown } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ShapeColorMenu, type PaletteLoader } from './format/ShapeColorMenu';
-import { shadowTiles, reflectionTiles } from './format/FormatShapePane';
+import { shadowTiles, reflectionTiles } from './format/effectTiles';
+import { EffectsMenu as TextEffectsMenu } from './fxMenus';
 import { NumberField, Tiles, cssOf, lengthUnit, plain, roundTo, scheme } from './format/fields';
 import format from './format/format.module.css';
 import dialog from './officeFeel.module.css';
@@ -927,7 +928,17 @@ export function tableDesignTab(c: RibbonContext, o: TableTabOptions): RibbonTab 
               />
             ),
           }),
+          drop('table.textEffects', t('shapeEffects.textEffects'), 'format.textEffects', [], {
+            size: 'small',
+            labelled: true,
+            menuContent: (close) => <TextEffectsMenu c={c} of="cells" close={close} />,
+          }),
         ],
+        launcher: {
+          id: 'format.textPane',
+          label: t('commands.format.textPane'),
+          onSelect: () => c.exec('format.textPane'),
+        },
       })),
       {
         id: 'tableDrawBorders',

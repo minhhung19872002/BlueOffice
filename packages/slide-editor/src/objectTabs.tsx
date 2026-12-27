@@ -7,7 +7,6 @@ import {
   ArtisticPanel,
   ChartElementsList,
   PictureBorderPanel,
-  PictureEffectsPanel,
   PictureSize,
   QuickStylesPanel,
   QuickStylesStrip,
@@ -29,6 +28,7 @@ import {
   type RibbonTab,
 } from '@blueoffice/ui';
 import { chartResets, chartStyleGroups } from './chartFormat';
+import { EffectsMenu } from './fxMenus';
 import { kit, shapesGallery, type RibbonContext } from './ribbonTabs';
 import styles from './ribbonTabs.module.css';
 
@@ -266,7 +266,7 @@ export function pictureTab(
           drop('picture.effects', t('pictureStyles.effects'), 'doc.pictureEffects', [], {
             ...small,
             labelled: true,
-            menuContent: (close) => <PictureEffectsPanel send={send} close={close} />,
+            menuContent: (close) => <EffectsMenu c={c} of="picture" close={close} />,
           }),
         ],
       },

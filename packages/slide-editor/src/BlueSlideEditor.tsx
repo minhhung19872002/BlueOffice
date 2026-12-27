@@ -1,4 +1,4 @@
-import { GlyphStore, ImageStore, PX_PER_PT } from '@blueoffice/canvas-host';
+import { GlyphStore, ImageStore, pxPerPt } from '@blueoffice/canvas-host';
 import {
   CommandRegistry,
   FileProtectionUi,
@@ -115,6 +115,8 @@ import type {
   SlideTransitionKind,
 } from '@blueoffice/platform';
 import {
+  onTextScaleChange,
+  textScale,
   DEFAULT_SHOW_SETUP,
   PASSWORD_REQUIRED,
   SaveFile,
@@ -218,6 +220,7 @@ import {
   useState,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
+  useSyncExternalStore,
 } from 'react';
 import { NO_LINKS, withFollowed, withHit } from './showLinks';
 import { linkOf, openLink, slideMenuSpec } from './linkMenu';
@@ -369,7 +372,7 @@ import { SlideStageMirror, ThumbDescription, thumbLabel, useSlideOutline } from 
 import { SlideScroller, useSlideWheel } from './SlideScroller';
 import { DesignIdeasPane } from './designIdeas';
 import { fillTarget, type InsertKind } from './fillTarget';
-import { FormatShapePane } from './format/FormatShapePane';
+import { FormatShapePane, type FormatPart } from './format/FormatShapePane';
 import type { PaletteLoader } from './format/ShapeColorMenu';
 import { BackgroundPane } from './format/BackgroundPane';
 import { ParagraphDialog, ReplaceFontsDialog } from './formatDialogs';
@@ -426,7 +429,7 @@ import {
   registerModel3dCommands,
   type Model3dState,
 } from './model3d/model3dTab';
-import { registerShapeEffects, shapeEffectsGroup, warpPreviewLoader } from './shapeEffects';
+import { effectItems, registerShapeEffects, warpPreviewLoader } from './shapeEffects';
 import {
   RenameDialog,
   SlideSizeDialog,
@@ -881,7 +884,7 @@ function SlideEditorInner({
   const [designOpen, setDesignOpen] = useState(false);
   const [formatOpen, setFormatOpen] = useState(false);
   // Where the pane opens; `n` counts the calls.
-  const [formatPart, setFormatPart] = useState<{ part: 'shape' | 'text' | 'size'; n: number }>({
+  const [formatPart, setFormatPart] = useState<{ part: FormatPart; n: number }>({
     part: 'shape',
     n: 0,
   });
@@ -1021,6 +1024,13 @@ function SlideEditorInner({
   }, []);
 
   const ctrl = useMemo(() => new SlideController(engine, apply, fail), [engine, apply, fail]);
+  // Chart texts the engine generates follow the language of the interface, now and when it changes.
+  useEffect(() => {
+    void engine
+      .init()
+      .then(() => ctrl.setUiLanguage(uiLang))
+      .catch(() => undefined);
+  }, [engine, ctrl, uiLang]);
   // Stop recording waits for queued commands (CORE-SCRIPT-002).
   useEffect(() => recorder.setSettle(() => ctrl.idle()), [recorder, ctrl]);
   // Dictation (CORE-LANG-002): into the text being edited, one setText per phrase.
@@ -3750,6 +3760,8 @@ function SlideEditorInner({
     for (const [id, part] of [
       ['format.objectPane', 'shape'],
       ['format.textPane', 'text'],
+      ['format.shapeEffects', 'effects'],
+      ['format.textEffects', 'textEffects'],
       ['format.sizePane', 'size'],
     ] as const)
       reg.register({
@@ -5432,7 +5444,7 @@ function SlideEditorInner({
                 rc,
                 objectTab,
                 shapeStyleGroups(t, item, loadStyles, state.hasText),
-                shapeEffectsGroup({ t, state, exec, loadPreviews: loadWarpPreviews }).items,
+                effectItems(rc, loadWarpPreviews),
               ),
             }),
           ]
@@ -5946,15 +5958,17 @@ function SlideEditorInner({
     </nav>
   );
 
+  // Documents keep their size on screen when the system's text size changes.
+  useSyncExternalStore(onTextScaleChange, textScale);
   // The slide fits the stage unless the user zoomed (status bar slider).
   const fitted = fit(slideSize, { width: stage.width - 32, height: stage.height - 32 });
-  const fitZoom = slideSize.width > 0 ? fitted.width / (slideSize.width * PX_PER_PT) : 1;
+  const fitZoom = slideSize.width > 0 ? fitted.width / (slideSize.width * pxPerPt()) : 1;
   const main =
     stageZoom === null
       ? fitted
       : {
-          width: Math.round(slideSize.width * PX_PER_PT * stageZoom),
-          height: Math.round(slideSize.height * PX_PER_PT * stageZoom),
+          width: Math.round(slideSize.width * pxPerPt() * stageZoom),
+          height: Math.round(slideSize.height * pxPerPt() * stageZoom),
         };
   const shownZoom = stageZoom ?? (fitZoom > 0 ? fitZoom : 1);
   const stageHost = useCallback(
@@ -6788,7 +6802,7 @@ function SlideEditorInner({
                             open={formatPart}
                             edit={edit}
                             query={queryResult}
-                            run={run}
+                            run={(cmd) => run(onTable(cmd, edit))}
                             pickPicture={pickPictureData}
                             clipboardPicture={clipboardPicture}
                             slideSize={[slideSize.width, slideSize.height]}

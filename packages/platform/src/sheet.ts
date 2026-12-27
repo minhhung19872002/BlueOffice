@@ -1147,9 +1147,17 @@ export type SheetCommand =
     }
   /**
    * Language of the interface: names of new tables and of their unnamed columns, labels of
-   * reports; `numbers`: the separators and date patterns follow it too.
+   * reports; `numbers`: the separators and date patterns are those of the region, or follow the
+   * language where the host has none; `separators`: the person's own ones instead. Answer:
+   * `{ ok, decimal, system: { decimal, thousands } }`, the decimal separator in use and the
+   * region's separators.
    */
-  | { cmd: 'setUiLanguage'; language: string; numbers?: boolean }
+  | {
+      cmd: 'setUiLanguage';
+      language: string;
+      numbers?: boolean;
+      separators?: { decimal: string; thousands: string };
+    }
   /** TCVN3 / VNI text → Unicode (legacy Vietnamese fonts); one undo step. */
   | { cmd: 'convertLegacyText' }
   /** Threaded comments of a sheet ([MS-XLSX] threaded comments) → `SheetThreadInfo[]`. */

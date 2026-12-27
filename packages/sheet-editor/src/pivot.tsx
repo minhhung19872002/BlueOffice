@@ -11,6 +11,7 @@ import type {
   PivotFunction,
   PivotInfo,
   PivotLabels,
+  RecommendPivotsResult,
   SheetHost,
   SheetRange,
 } from '@blueoffice/platform';
@@ -160,12 +161,15 @@ export function PivotDialog({
   onDone,
   onCreated,
   fail,
+  chart = false,
 }: {
   host: SheetHost;
   sheet: number;
   range: SheetRange;
   sheets: string[];
   labels: PivotLabels;
+  /** For a PivotChart: the report starts with fields to draw. */
+  chart?: boolean;
   onClose: () => void;
   onDone: () => void | Promise<void>;
   onCreated: (sheet: number, index: number) => void;
@@ -213,12 +217,27 @@ export function PivotDialog({
     }
     try {
       const r = rangeOf(src);
+      const data = { r0: r.r0, c0: r.c0, r1: r.r1, c1: r.c1 };
+      const best = chart
+        ? await host.exec<RecommendPivotsResult>({
+            cmd: 'recommendPivots',
+            sheet,
+            range: data,
+            limit: 1,
+          })
+        : null;
+      const pick = best?.pivots[0];
+      if (chart && !pick) {
+        setError(t('quickAnalysis.pivots.none'));
+        return;
+      }
       const res = await host.exec<{ sheet: number; index: number }>({
         cmd: 'pivotCreate',
         sheet,
-        range: { r0: r.r0, c0: r.c0, r1: r.r1, c1: r.c1 },
+        range: data,
         dest: at,
         labels,
+        ...(pick ? { rows: pick.rows, values: pick.values } : {}),
       });
       await onDone();
       if (res) onCreated(res.sheet, res.index);
@@ -232,7 +251,7 @@ export function PivotDialog({
     <Dialog
       open
       onOpenChange={(o) => !o && onClose()}
-      title={t('sheetEditor.pivot.insertTitle')}
+      title={t(chart ? 'quickAnalysis.pivots.chartTitle' : 'sheetEditor.pivot.insertTitle')}
       testId="pivot-dialog"
       footer={
         <>

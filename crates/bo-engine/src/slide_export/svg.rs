@@ -8,7 +8,7 @@
 //! (§14.5), gradients (§13.2) and blur filters (§15.17 feGaussianBlur) map the
 //! display list commands one to one.
 
-use bo_render::{Command, ImageSource, PageList, Paint, PathSeg, Rgba, Stroke};
+use bo_render::{BlendMode, Command, ImageSource, PageList, Paint, PathSeg, Rgba, Stroke};
 use bo_text::{FaceId, FontManager, PathCmd};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -379,8 +379,17 @@ impl Writer<'_> {
                 );
             }
             // Screen-only shading pattern: the preceding FillRect holds its mixed colour.
-            Command::PushGroup { .. } | Command::PopGroup | Command::FillPattern { .. } => {}
-            Command::PopClip | Command::PopTransform | Command::PopOpacity => {
+            Command::FillPattern { .. } => {}
+            // CSS Compositing 1, §6.1 mix-blend-mode; other groups are plain content.
+            Command::PushGroup { blend, .. } => {
+                let css = match blend {
+                    Some(BlendMode::Multiply) => r#"<g style="mix-blend-mode:multiply">"#,
+                    _ => "<g>",
+                };
+                self.body.push_str(css);
+                self.open.push("</g>");
+            }
+            Command::PopClip | Command::PopTransform | Command::PopOpacity | Command::PopGroup => {
                 if let Some(close) = self.open.pop() {
                     self.body.push_str(close);
                 }

@@ -1425,8 +1425,8 @@ fn a_style_of_the_workbook_is_drawn_over_the_report() {
         Dxf, Fill, PatternFill, SheetColor, TableStyleElementParts, TableStyleParts,
     };
     let mut wb = Workbook::new();
+    wb.sheets = vec![Worksheet::new("Data"), Worksheet::new("Pivot")];
     let ws = &mut wb.sheets[0];
-    ws.name = "Data".into();
     let put = |ws: &mut Worksheet, r: u32, c: u32, v: CellValue| {
         ws.cells.insert((r, c), Cell::new(v));
     };

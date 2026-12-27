@@ -628,7 +628,7 @@ pub(crate) const COVERS: [(&str, &str); 16] = [
     ("dots", "Dots"),
     ("stripes", "Stripes"),
     ("corner", "Corner"),
-    ("center", "Centre Line"),
+    ("center", "Center Line"),
     ("column", "Column"),
     ("picture", "Picture"),
     ("duo", "Duo"),

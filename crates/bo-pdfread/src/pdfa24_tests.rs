@@ -82,7 +82,7 @@ fn a_plain_file_becomes_pdfa_and_the_open_one_stays() {
 fn what_cannot_be_done_truthfully_stops_it_and_nothing_is_claimed() {
     let odd = "/Subtype /TrueType /BaseFont /Calibri /Encoding /WinAnsiEncoding";
     let wide = format!("{HELV} /FirstChar 67 /LastChar 67 /Widths [500]");
-    let cases = [
+    let cases = vec![
         (page("", odd, TEXT), "embedded", "Calibri"),
         // The file gives a width of its own: the free face would not fit it.
         (page("", &wide, TEXT), "embedded", "Helvetica-Bold"),

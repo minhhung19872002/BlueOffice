@@ -148,7 +148,7 @@ pub fn load_named(
             bo_odf::MIME_ODT => {
                 facts.format = "odt";
                 Loaded::Document {
-                    doc: bo_odf::read_odt(bytes)?,
+                    doc: bo_engine::read_odt(bytes)?,
                     source: None,
                 }
             }
@@ -392,7 +392,7 @@ mod tests {
         let (Loaded::Workbook(a), Loaded::Workbook(b)) = (loaded, clear) else {
             panic!("expected workbooks");
         };
-        assert!(!b.sheets[0].cells.is_empty());
+        assert!(b.sheets[0].cells.len() > 1);
         assert_eq!(a.sheets, b.sheets);
     }
 

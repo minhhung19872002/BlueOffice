@@ -16,13 +16,132 @@ use bo_opc::{rels_part_name, resolve_target, Package, TargetMode};
 use std::fmt::Write as _;
 
 pub(crate) const NS: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
-const NS_R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+pub(crate) const NS_R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 pub(crate) const NS_X14: &str = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
 const CT: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.";
 /// Fields of one cache; a sheet has no more columns.
 const MAX_FIELDS: usize = 16_384;
 /// Text of one part.
 const MAX_TEXT: usize = 256 << 20;
+
+/// `ST_GroupBy` (§18.10.1.77) by number.
+pub(crate) const BY: [&str; 8] = [
+    "range", "seconds", "minutes", "hours", "days", "months", "quarters", "years",
+];
+/// §2.5.28 DataConsolidationFunction as `ST_DataConsolidateFunction`.
+pub(crate) const FUNCTIONS: [&str; 11] = [
+    "sum",
+    "count",
+    "average",
+    "max",
+    "min",
+    "product",
+    "countNums",
+    "stdDev",
+    "stdDevp",
+    "var",
+    "varp",
+];
+/// §2.5.134 ShowDataAs as `ST_ShowDataAs`.
+pub(crate) const SHOWN: [&str; 9] = [
+    "normal",
+    "difference",
+    "percent",
+    "percentDiff",
+    "runTotal",
+    "percentOfRow",
+    "percentOfCol",
+    "percentOfTotal",
+    "index",
+];
+/// The subtotals of a field besides the usual one, in the order of their bits.
+pub(crate) const SUBTOTALS: [&str; 11] = [
+    "sumSubtotal",
+    "countASubtotal",
+    "avgSubtotal",
+    "maxSubtotal",
+    "minSubtotal",
+    "productSubtotal",
+    "countSubtotal",
+    "stdDevSubtotal",
+    "stdDevPSubtotal",
+    "varSubtotal",
+    "varPSubtotal",
+];
+/// §2.5.104 PivotFilterType as §18.18.59 `ST_PivotFilterType`, from 1 on.
+const TYPES: [&str; 65] = [
+    "count",
+    "percent",
+    "sum",
+    "captionEqual",
+    "captionNotEqual",
+    "captionBeginsWith",
+    "captionNotBeginsWith",
+    "captionEndsWith",
+    "captionNotEndsWith",
+    "captionContains",
+    "captionNotContains",
+    "captionGreaterThan",
+    "captionGreaterThanOrEqual",
+    "captionLessThan",
+    "captionLessThanOrEqual",
+    "captionBetween",
+    "captionNotBetween",
+    "valueEqual",
+    "valueNotEqual",
+    "valueGreaterThan",
+    "valueGreaterThanOrEqual",
+    "valueLessThan",
+    "valueLessThanOrEqual",
+    "valueBetween",
+    "valueNotBetween",
+    "dateEqual",
+    "dateOlderThan",
+    "dateNewerThan",
+    "dateBetween",
+    "tomorrow",
+    "today",
+    "yesterday",
+    "nextWeek",
+    "thisWeek",
+    "lastWeek",
+    "nextMonth",
+    "thisMonth",
+    "lastMonth",
+    "nextQuarter",
+    "thisQuarter",
+    "lastQuarter",
+    "nextYear",
+    "thisYear",
+    "lastYear",
+    "yearToDate",
+    "Q1",
+    "Q2",
+    "Q3",
+    "Q4",
+    "M1",
+    "M2",
+    "M3",
+    "M4",
+    "M5",
+    "M6",
+    "M7",
+    "M8",
+    "M9",
+    "M10",
+    "M11",
+    "M12",
+    "dateNotEqual",
+    "dateOlderThanOrEqual",
+    "dateNewerThanOrEqual",
+    "dateNotBetween",
+];
+
+pub(crate) fn filter_type(typ: u32) -> Result<&'static str> {
+    let name = (typ as usize).checked_sub(1).and_then(|k| TYPES.get(k));
+    name.copied()
+        .ok_or_else(|| malformed("a filter of a pivot table"))
+}
 
 /// The pivot caches of a workbook and the pivot tables of its sheets, ready for an `.xlsx`.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -81,7 +200,7 @@ impl Strings<'_> {
 }
 
 /// §2.5.101 PCDIDateTime; day 0 is that of a time alone.
-fn date_time(d: &[u8], off: usize) -> Result<String> {
+pub(crate) fn date_time(d: &[u8], off: usize) -> Result<String> {
     let (year, month) = (u16_at(d, off)?, u16_at(d, off + 2)?);
     let at = |k| u8_at(d, off + k);
     let (day, hour, min, sec) = (at(4)?, at(5)?, at(6)?, at(7)?);
@@ -183,7 +302,7 @@ fn item_name(typ: u32, d: &[u8]) -> Result<Option<String>> {
 }
 
 /// A field name in a formula: quoted when it is not one word.
-fn field_name(name: &str) -> String {
+pub(crate) fn field_name(name: &str) -> String {
     let mut chars = name.chars();
     let plain = chars.next().is_some_and(|c| c.is_alphabetic() || c == '_')
         && chars.all(|c| c.is_alphanumeric() || c == '_' || c == '.');
@@ -330,9 +449,6 @@ fn shared_attrs(d: &[u8]) -> Result<(String, Inline)> {
 
 /// §2.4.134 BrtBeginPCDFGRange.
 fn range_group(d: &[u8]) -> Result<String> {
-    const BY: [&str; 8] = [
-        "range", "seconds", "minutes", "hours", "days", "months", "quarters", "years",
-    ];
     let mut a = String::new();
     let by = BY.get(usize::from(u8_at(d, 0)?));
     let by = by.ok_or_else(|| malformed("a group of a pivot table"))?;
@@ -871,22 +987,7 @@ fn pivot_field(d: &[u8]) -> Result<String> {
     if !(1..12).any(&sub) {
         switch(&mut a, "defaultSubtotal", sub(0), true);
     }
-    for (k, name) in [
-        "sumSubtotal",
-        "countASubtotal",
-        "avgSubtotal",
-        "maxSubtotal",
-        "minSubtotal",
-        "productSubtotal",
-        "countSubtotal",
-        "stdDevSubtotal",
-        "stdDevPSubtotal",
-        "varSubtotal",
-        "varPSubtotal",
-    ]
-    .iter()
-    .enumerate()
-    {
+    for (k, name) in SUBTOTALS.iter().enumerate() {
         switch(&mut a, name, sub(k + 1), false);
     }
     Ok(a)
@@ -930,31 +1031,6 @@ fn line(d: &[u8]) -> Result<String> {
 
 /// §2.4.244 BrtBeginSXDI.
 fn data_field(d: &[u8]) -> Result<String> {
-    // §2.5.28 DataConsolidationFunction, §2.5.134 ShowDataAs
-    const FUNCTIONS: [&str; 11] = [
-        "sum",
-        "count",
-        "average",
-        "max",
-        "min",
-        "product",
-        "countNums",
-        "stdDev",
-        "stdDevp",
-        "var",
-        "varp",
-    ];
-    const SHOWN: [&str; 9] = [
-        "normal",
-        "difference",
-        "percent",
-        "percentDiff",
-        "runTotal",
-        "percentOfRow",
-        "percentOfCol",
-        "percentOfTotal",
-        "index",
-    ];
     let mut a = String::new();
     let mut s = Strings { d, at: 25 };
     if let Some(name) = s.next_if(u8_at(d, 24)? != 0)? {
@@ -985,83 +1061,9 @@ fn data_field(d: &[u8]) -> Result<String> {
 
 /// §2.4.248 BrtBeginSXFILTER.
 fn filter(d: &[u8]) -> Result<String> {
-    // §2.5.104 PivotFilterType as §18.18.59 ST_PivotFilterType, from 1 on.
-    const TYPES: [&str; 65] = [
-        "count",
-        "percent",
-        "sum",
-        "captionEqual",
-        "captionNotEqual",
-        "captionBeginsWith",
-        "captionNotBeginsWith",
-        "captionEndsWith",
-        "captionNotEndsWith",
-        "captionContains",
-        "captionNotContains",
-        "captionGreaterThan",
-        "captionGreaterThanOrEqual",
-        "captionLessThan",
-        "captionLessThanOrEqual",
-        "captionBetween",
-        "captionNotBetween",
-        "valueEqual",
-        "valueNotEqual",
-        "valueGreaterThan",
-        "valueGreaterThanOrEqual",
-        "valueLessThan",
-        "valueLessThanOrEqual",
-        "valueBetween",
-        "valueNotBetween",
-        "dateEqual",
-        "dateOlderThan",
-        "dateNewerThan",
-        "dateBetween",
-        "tomorrow",
-        "today",
-        "yesterday",
-        "nextWeek",
-        "thisWeek",
-        "lastWeek",
-        "nextMonth",
-        "thisMonth",
-        "lastMonth",
-        "nextQuarter",
-        "thisQuarter",
-        "lastQuarter",
-        "nextYear",
-        "thisYear",
-        "lastYear",
-        "yearToDate",
-        "Q1",
-        "Q2",
-        "Q3",
-        "Q4",
-        "M1",
-        "M2",
-        "M3",
-        "M4",
-        "M5",
-        "M6",
-        "M7",
-        "M8",
-        "M9",
-        "M10",
-        "M11",
-        "M12",
-        "dateNotEqual",
-        "dateOlderThanOrEqual",
-        "dateNewerThanOrEqual",
-        "dateNotBetween",
-    ];
     let mut a = String::new();
     number(&mut a, "fld", u32_at(d, 0)?);
-    let typ = (u32_at(d, 8)? as usize).checked_sub(1);
-    let typ = typ.and_then(|k| TYPES.get(k));
-    text(
-        &mut a,
-        "type",
-        typ.ok_or_else(|| malformed("a filter of a pivot table"))?,
-    );
+    text(&mut a, "type", filter_type(u32_at(d, 8)?)?);
     #[allow(clippy::cast_possible_wrap)]
     number(&mut a, "evalOrder", u32_at(d, 12)? as i32);
     number(&mut a, "id", u32_at(d, 16)?);
@@ -1087,6 +1089,11 @@ fn numbers(d: &[u8], off: usize) -> impl Iterator<Item = u32> + '_ {
     let rest = d.get(off..).unwrap_or_default();
     rest.chunks_exact(4)
         .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+}
+
+/// §18.10.1.5 autoSortScope: the value a field is sorted by.
+pub(crate) fn sorted_by(value: u32) -> String {
+    format!("<autoSortScope><pivotArea dataOnly=\"0\" outline=\"0\" fieldPosition=\"0\"><references count=\"1\"><reference field=\"4294967294\" count=\"1\" selected=\"0\"><x v=\"{value}\"/></reference></references></pivotArea></autoSortScope>")
 }
 
 /// The table of a part, and the number of its cache.
@@ -1364,6 +1371,11 @@ fn rels(list: &[(&str, &str, String, TargetMode)]) -> Vec<u8> {
     out.into_bytes()
 }
 
+/// The only relationship of a part.
+fn one_rel(kind: &str, target: &str) -> Vec<u8> {
+    rels(&[("rId1", kind, target.to_owned(), TargetMode::Internal)])
+}
+
 /// A part written from records that may end in the middle of a table: what is not closed is not
 /// kept, it would spoil the whole workbook it is saved in.
 pub(crate) fn whole(xml: String) -> Result<Vec<u8>> {
@@ -1381,6 +1393,35 @@ impl Pivots {
             content_type: kind.map(|k| format!("{CT}{k}+xml")),
             data,
         });
+    }
+
+    /// The cache `id` as parts of the usual names, with its rows when there are any.
+    pub(crate) fn add_cache(&mut self, id: u32, definition: Vec<u8>, rows: Option<Vec<u8>>) {
+        let to = format!("/xl/pivotCache/pivotCacheDefinition{id}.xml");
+        if let Some(rows) = rows {
+            let at = format!("/xl/pivotCache/pivotCacheRecords{id}.xml");
+            self.put(&at, Some("pivotCacheRecords"), rows);
+            self.put(
+                &rels_part_name(&to),
+                None,
+                one_rel("pivotCacheRecords", &at),
+            );
+        }
+        self.put(&to, Some("pivotCacheDefinition"), definition);
+        self.caches.push((id, to));
+    }
+
+    /// The next table, on the sheet `sheet`; false when there is no cache `id`.
+    pub(crate) fn add_table(&mut self, sheet: usize, id: u32, xml: Vec<u8>) -> bool {
+        let Some((_, cache)) = self.caches.iter().find(|c| c.0 == id) else {
+            return false;
+        };
+        let links = one_rel("pivotCacheDefinition", cache);
+        let to = format!("/xl/pivotTables/pivotTable{}.xml", self.tables.len() + 1);
+        self.put(&to, Some("pivotTable"), xml);
+        self.put(&rels_part_name(&to), None, links);
+        self.tables.push((sheet, to));
+        true
     }
 
     /// The cache `id` in the part `name`.

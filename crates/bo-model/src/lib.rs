@@ -21,6 +21,7 @@ pub mod form;
 pub mod glossary;
 pub mod index;
 pub mod ink;
+pub mod list_counters;
 pub mod math_settings;
 pub mod mention;
 pub mod ole;
@@ -47,15 +48,15 @@ pub use write::{
     fingerprint, format_number, AbstractNum, Alignment, Anchor, AnchorFlags, Block, Border,
     Borders, Cell, CellMerge, CellPlace, CellProps, CellPropsChange, CellVAlign, Color, ColumnDef,
     Columns, Comment, ContentControl, ControlKind, DocDesign, Document, DropCap, FloatingFrame,
-    FrameProps, GridChange, HeaderFooter, HeightRule, HfParts, Hyphenation, Image, Lang, Level,
-    LineNumberRestart, LineNumbering, LineSpacing, LinkExtra, NotePos, NoteProps, NoteRestart, Num,
-    NumFormat, NumRef, NumStyleLink, Numbering, ObjectLabel, PageBorder, PageBorderDisplay,
-    PageBorders, PageSetup, ParaProps, ParaPropsChange, Paragraph, PictureBullet, Raw, RevMark,
-    RevisionInfo, Row, RowProps, RowPropsChange, Run, RunContent, RunProps, RunPropsChange,
-    Section, SectionBreak, SectionChange, Shape, ShapeArt, ShapeLine, SourcePackage, Style,
-    StyleKind, StyleSheet, TabAlign, TabLeader, TabStop, Table, TableFloat, TableGeometry,
-    TableProps, TablePropsChange, TableView, TableWidth, TextAnchor, TextBoxLink, TextDirection,
-    TextPath, ThemeFonts, Underline, VMerge, VertAlign, Wrap, WrapText,
+    FrameProps, GridChange, GridSkip, HeaderFooter, HeightRule, HfParts, Hyphenation, Image, Lang,
+    Level, LineNumberRestart, LineNumbering, LineSpacing, LinkExtra, MergeKind, NotePos, NoteProps,
+    NoteRestart, Num, NumFormat, NumRef, NumStyleLink, Numbering, ObjectLabel, ObjectLink,
+    PageBorder, PageBorderDisplay, PageBorders, PageSetup, ParaProps, ParaPropsChange, Paragraph,
+    PictureBullet, Raw, RevMark, RevisionInfo, Row, RowProps, RowPropsChange, Run, RunContent,
+    RunProps, RunPropsChange, Section, SectionBreak, SectionChange, Shape, ShapeArt, ShapeDefaults,
+    ShapeLine, SourcePackage, Style, StyleKind, StyleSheet, TabAlign, TabLeader, TabStop, Table,
+    TableFloat, TableGeometry, TableProps, TablePropsChange, TableView, TableWidth, TextAnchor,
+    TextBoxLink, TextDirection, TextPath, ThemeFonts, Underline, VMerge, VertAlign, Wrap, WrapText,
 };
 pub use write::{
     DocGrid, DocGridType, PageFill, PageFillKind, PageNumberFormat, PageVAlign, PagesSettings,

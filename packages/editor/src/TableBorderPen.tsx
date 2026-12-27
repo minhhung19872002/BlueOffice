@@ -1,6 +1,6 @@
 import { useTranslation } from '@blueoffice/i18n';
 import { Popover, THEME_SLOTS, wordColor } from '@blueoffice/ui';
-import { ChevronDown, Pen } from 'lucide-react';
+import { ChevronDown, Pen, Pipette } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { ColorPalette, colorTextName, cssColor, useThemeColors } from './DocColorPalette';
 import styles from './Editor.module.css';
@@ -198,7 +198,14 @@ const PRESET_LINES: [style: string, size: number][] = [
 ];
 
 /** Border Styles ▾: ready-made pens, a column for black and each accent of the theme. */
-export function PenPresets({ onPick }: { onPick: (pen: TablePen) => void }) {
+export function PenPresets({
+  onPick,
+  onSample,
+}: {
+  onPick: (pen: TablePen) => void;
+  /** Border Sampler: the pen of a line clicked in the document. */
+  onSample: () => void;
+}) {
   const { t } = useTranslation();
   const theme = useThemeColors();
   const colors = [
@@ -240,6 +247,17 @@ export function PenPresets({ onPick }: { onPick: (pen: TablePen) => void }) {
           );
         }),
       )}
+      <button
+        type="button"
+        role="menuitem"
+        className={styles.penSampler}
+        data-command="table.borderSampler"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={onSample}
+      >
+        <Pipette size={16} aria-hidden="true" />
+        {t('docRibbon.table.borderSampler')}
+      </button>
     </div>
   );
 }

@@ -250,6 +250,9 @@ struct Extents {
     flat: (f32, f32),
     /// Added above and below the text, against its size ([`VERTICAL_ROOM`]).
     extra: f32,
+    /// Highest ascent + external leading of the text and of the list label.
+    text_top: f32,
+    label_top: f32,
 }
 
 /// Room vertical text has more above and below its line than horizontal text, against the
@@ -291,8 +294,11 @@ impl Extents {
         let ascent = a * size - shift;
         self.ascent = self.ascent.max(ascent);
         self.top = self.top.max(ascent + g * size);
-        self.flat.0 = self.flat.0.max((a + g) * size);
-        if !st.label {
+        if st.label {
+            self.label_top = self.label_top.max(ascent + g * size);
+        } else {
+            self.text_top = self.text_top.max(ascent + g * size);
+            self.flat.0 = self.flat.0.max((a + g) * size);
             self.descent = self.descent.max(d * size + shift);
             self.flat.1 = self.flat.1.max(d * size);
         }
@@ -310,10 +316,16 @@ impl Extents {
         (self.top - self.ascent).max(0.0)
     }
 
+    /// How far the list label lifts the line above its text and objects `obj` pt high.
+    fn label_lift(&self, obj: f32) -> f32 {
+        (self.label_top - self.text_top.max(obj)).max(0.0)
+    }
+
     /// Single line height of the line's text, or of the paragraph mark's font on a line
     /// holding only objects: what a multiple of single spacing scales (§17.3.1.33). Raising
     /// or lowering text does not count (measured, layout round 17: 6 pt raised beside plain
-    /// text adds 6 pt at 1.25 lines too).
+    /// text adds 6 pt at 1.25 lines too), nor does a list label (layout round 19: a label adds
+    /// the same height from 0.8 to 3 lines, Symbol 12 pt and a number of 20 pt).
     fn text_line(&self, mark: &RunStyle) -> f32 {
         let (top, descent) = self.flat;
         if top > 0.0 || descent > 0.0 {
@@ -1109,8 +1121,9 @@ fn math_object(
     st: &RunStyle,
     fonts: &mut FontManager,
     set: &bo_model::MathSettings,
+    room: Option<f32>,
 ) -> Option<(Image, Arc<Drawing>, f32)> {
-    let b = math_box(xml, st, fonts, set)?;
+    let b = math_box(xml, st, fonts, set, room)?;
     // The line holds each text run's ink plus the math font's leading above it (black-box,
     // office-29: the reference's line tops sit 0.80 em over a superscript "2" (ink 0.674 em) and
     // 0.59 em over a numerator "a" (ink 0.47 em) — the ink plus its math font's MathLeading,
@@ -1228,6 +1241,7 @@ fn math_box(
     st: &RunStyle,
     fonts: &mut FontManager,
     set: &bo_model::MathSettings,
+    room: Option<f32>,
 ) -> Option<crate::math::MathBox> {
     let family = fonts.info(st.face).family.clone();
     let bold = fonts.info(st.face).bold;
@@ -1240,18 +1254,20 @@ fn math_box(
                 .resolve(name, false, false)
                 .filter(|f| fonts.math_constants(*f).is_some())
         });
-    crate::math::layout_math(xml, st.size, fonts, upright, italic, math, set)
+    crate::math::layout_math(xml, st.size, fonts, upright, italic, math, set, room)
 }
 
 /// Slot geometry (CORE-MATH-010) of the equation at index offset `offset` of `para`, laid out from
 /// `xml` (the zone as written from its tree) in the style of the equation's run, as the paragraph lays
-/// it out: coordinates from the equation's left edge (its caret stop) and the line's baseline.
+/// it out: coordinates from the equation's left edge (its caret stop) and the line's baseline. `width`
+/// is the width it has there: a display equation wider than that is in several lines.
 pub fn equation_geometry(
     doc: &bo_model::Document,
     fonts: &mut FontManager,
     para: &Paragraph,
     offset: usize,
     xml: &str,
+    width: Option<f32>,
 ) -> Option<crate::math::EquationGeometry> {
     let (_, spans) = para_index(para);
     let sp = spans.iter().find(|sp| {
@@ -1265,7 +1281,7 @@ pub fn equation_geometry(
     let base = para_style_run(doc, &props);
     let rp = run_props(doc, &base, &para.runs.get(sp.run)?.props);
     let st = run_style(doc, fonts, &rp)?;
-    let b = math_box(xml, &st, fonts, &doc.design.math)?;
+    let b = math_box(xml, &st, fonts, &doc.design.math, width)?;
     Some(crate::math::EquationGeometry::of(b))
 }
 
@@ -1295,6 +1311,7 @@ fn drawing_of(
         note: None,
         textbox: None,
         story_zones: None,
+        cell_wrap: None,
         background: None,
         in_cell: false,
         vertical: inp.vertical,
@@ -1463,7 +1480,16 @@ fn layout_uncached(
                 if let Some(a) = crate::math::display_alignment(&raw.xml, &doc.design.math) {
                     display_at.insert(sp.start as u32, a);
                 }
-                math_object(&raw.xml, &styles[style], fonts, &doc.design.math)
+                // The line of a display equation, less its margins (§22.1.2.59 lMargin, §22.1.2.91
+                // rMargin).
+                let set = &doc.design.math;
+                let margins = if set.display_defaults {
+                    set.left_margin.to_pt() + set.right_margin.to_pt()
+                } else {
+                    0.0
+                };
+                let room = inp.width - indent_left - indent_right - margins;
+                math_object(&raw.xml, &styles[style], fonts, set, Some(room))
             }
             // §17.3.3.25 ruby; §17.3.2.10 eastAsianLayout combine.
             RunContent::Opaque(raw) if bo_model::index::is_ruby_xml(&raw.xml) => {
@@ -1482,8 +1508,9 @@ fn layout_uncached(
             {
                 match bo_model::enclose::Enclosed::parse(instr) {
                     Some(e) => crate::enclose::enclosed_object(&e, &styles[style], fonts),
-                    None => bo_model::eq::to_omml(instr)
-                        .and_then(|x| math_object(&x, &styles[style], fonts, &doc.design.math)),
+                    None => bo_model::eq::to_omml(instr).and_then(|x| {
+                        math_object(&x, &styles[style], fonts, &doc.design.math, None)
+                    }),
                 }
             }
             _ => None,
@@ -2603,7 +2630,8 @@ fn layout_uncached(
                 // 0.8 / 0.9 lines, baselines within 0.2 pt; the space below each line keeps
                 // the steps unchanged).
                 let base = if m < 1.0 {
-                    (gap + ascent) * m.max(0.0)
+                    let lift = ext.label_lift(obj_ascent);
+                    (gap + ascent - lift) * m.max(0.0) + lift
                 } else {
                     gap + ascent
                 };
@@ -3906,13 +3934,27 @@ pub(crate) fn shape_run(
     // round 17: "shift", "After", "tiến" of Calibri keep the width of their single letters).
     // Scripts that need ligatures to be drawn (Arabic…) keep the font's defaults.
     let set = st.features.iter().any(|(t, _)| t == b"liga");
-    let g = if set || !bo_text::is_simple_script(text) {
-        fonts.shape_features(face, text, st.kern, &st.features)
-    } else if st.features.is_empty() {
-        fonts.shape_features(face, text, st.kern, &NO_LIGATURES)
+    // With ligatures the older `kern` table of a font no longer counts (measured, layout
+    // round 19: Tahoma; six other fonts kern through GPOS either way).
+    let kern = st.kern
+        && !(st.features.iter().any(|&(t, v)| t == *b"liga" && v > 0)
+            && fonts.info(face).kern_table_only);
+    let simple = bo_text::is_simple_script(text);
+    let g = if !simple || set && !kern {
+        fonts.shape_features(face, text, kern, &st.features)
+    } else if st.features.is_empty() && !kern {
+        fonts.shape_features(face, text, kern, &NO_LIGATURES)
     } else {
-        let all = [&st.features[..], &NO_LIGATURES].concat();
-        fonts.shape_features(face, text, st.kern, &all)
+        let mut all = st.features.to_vec();
+        if !set {
+            all.extend(NO_LIGATURES);
+        }
+        // Kerned text takes its letters apart where the font does: Cambria kerns "Yế" as "Ye"
+        // (measured, layout round 19).
+        if kern && !all.iter().any(|(t, _)| t == b"ccmp") {
+            all.push((*b"ccmp", 1));
+        }
+        fonts.shape_features(face, text, kern, &all)
     };
     if (st.scale_x - 1.0).abs() < 1e-6 {
         return g;

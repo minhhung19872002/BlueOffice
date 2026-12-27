@@ -1736,12 +1736,6 @@ impl SheetView {
         let Some(e) = self.edit.as_ref() else {
             return Vec::new();
         };
-        let find = |spans: &[Span], i: u32, first: bool| -> Option<f32> {
-            spans
-                .iter()
-                .find(|x| x.index == i)
-                .map(|x| if first { x.start - 1.0 } else { x.line })
-        };
         let mut out = Vec::new();
         for (n, (_, (r0, c0, r1, c1))) in formula_refs(&e.text).into_iter().enumerate() {
             let color = REF_COLORS[n % REF_COLORS.len()];
@@ -2837,7 +2831,7 @@ impl SheetView {
     /// The cell under a window point, selected unless it is already in the selection (a
     /// right click before the context menu); `false` outside the cells.
     pub fn context_at(&mut self, x: f32, y: f32) -> Option<bool> {
-        let (gx, gy) = self.grid_origin();
+        let gy = self.grid_origin().1;
         let [fx, fy, fw, fh] = self.frame;
         if x < fx || y < fy || x >= fx + fw || y >= fy + fh {
             return None;
@@ -2903,7 +2897,7 @@ impl SheetView {
     }
 
     fn press(&mut self, x: f32, y: f32, count: u8, shift: bool, m: &dyn TextMeasure) -> bool {
-        let (gx, gy) = self.grid_origin();
+        let gy = self.grid_origin().1;
         let [fx, fy, fw, fh] = self.frame;
         if x < fx || y < fy || x >= fx + fw || y >= fy + fh {
             return false;

@@ -176,6 +176,7 @@ pub fn write_docx(doc: &Document) -> Result<Vec<u8>> {
                 )
             || src.do_not_shade_form_data != doc.design.do_not_shade_form_data
             || src.math != doc.design.math
+            || src.merge_kind != doc.design.merge_kind
             || src.protection != doc.protection
             || src.hyphenation != doc.hyphenation
             || src.track_revisions != doc.track_revisions
@@ -622,6 +623,31 @@ const AFTER_HYPHENATION: &[&str] = &[
     "decimalSymbol",
     "listSeparator",
 ];
+
+/// `w:mailMerge` (§17.14.20) of a main document that names no data source: the recipients are
+/// chosen when the merge is done.
+fn merge_xml(kind: bo_model::MergeKind) -> String {
+    format!(
+        "<w:mailMerge><w:mainDocumentType w:val=\"{}\"/><w:dataType w:val=\"textFile\"/></w:mailMerge>",
+        kind.xml()
+    )
+}
+
+/// Settings `s` with the main document type `kind`; `None` ends the merge (§17.14.20).
+fn with_merge_kind(s: &str, kind: Option<bo_model::MergeKind>) -> String {
+    const TYPE: &str = "<w:mainDocumentType w:val=\"";
+    if let (Some(k), Some(at)) = (kind, s.find(TYPE)) {
+        let from = at + TYPE.len();
+        if let Some(len) = s[from..].find('"') {
+            return format!("{}{}{}", &s[..from], k.xml(), &s[from + len..]);
+        }
+    }
+    let s = remove_empty_element(s, "w:mailMerge");
+    match kind {
+        Some(k) => insert_setting(&s, &merge_xml(k), settings_after("mailMerge")),
+        None => s,
+    }
+}
 
 /// Hyphenation settings in CT_Settings order: §17.15.1.10 autoHyphenation,
 /// §17.15.1.21 consecutiveHyphenLimit, §17.15.1.52 hyphenationZone, §17.15.1.40
@@ -1288,7 +1314,7 @@ impl Writer<'_> {
         let x = &src.xml;
         // A moved floating picture (§20.4.2.3 anchor position) is written again; the
         // reader stores the fingerprint of the position it read.
-        let moved = src.fingerprint != 0 && src.fingerprint != fingerprint(&img.anchor);
+        let moved = src.fingerprint != 0 && src.fingerprint != crate::frame::fingerprint(img);
         // The drawing the reader took the picture from.
         let in_choice = bo_model::chart_part::is_chart_name(&img.media)
             || bo_model::diagram::is_group_name(&img.media);
@@ -1436,7 +1462,8 @@ impl Writer<'_> {
                 .id_for(bo_model::ole::REL_PACKAGE, &ole.package, false),
         };
         self.drawing_id += 1;
-        crate::ole::object_xml(img, &image_rid, &object_rid, self.drawing_id)
+        let place = Self::vml_place(img, self.drawing_id);
+        crate::ole::object_xml(img, &image_rid, &object_rid, self.drawing_id, &place)
     }
 
     /// Generate a `w:drawing` for a picture (§20.4.2.8 inline / §20.4.2.3 anchor).
@@ -1471,7 +1498,7 @@ impl Writer<'_> {
                     self.rels.id_for(REL_IMAGE, &p.media, false)
                 });
             let graphic = crate::shape::shape_graphic(img, s, id, txbx.as_deref(), rid.as_deref());
-            return Self::frame(img, id, "Shape", &graphic);
+            return self.frame(img, id, "Shape", &graphic);
         }
         if bo_model::diagram::is_group_name(&img.media) {
             if let Some(xml) = self.shape_group(img) {
@@ -1582,7 +1609,7 @@ impl Writer<'_> {
         let graphic = format!(
             "<a:graphic xmlns:a=\"{A_NS}\"><a:graphicData uri=\"{PIC_NS}\"><pic:pic xmlns:pic=\"{PIC_NS}\"><pic:nvPicPr><pic:cNvPr id=\"{id}\" name=\"Picture {id}\"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip xmlns:r=\"{R_NS}\" r:embed=\"{rid}\">{fx}</a:blip>{crop}<a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm{rot}><a:off x=\"0\" y=\"0\"/><a:ext cx=\"{cx}\" cy=\"{cy}\"/></a:xfrm><a:prstGeom prst=\"{prst}\"><a:avLst/></a:prstGeom>{style}</pic:spPr></pic:pic></a:graphicData></a:graphic>"
         );
-        Self::frame(img, id, "Picture", &graphic)
+        self.frame(img, id, "Picture", &graphic)
     }
 
     /// A drawing canvas: resized, what is on it is written anew at its new size.
@@ -1643,14 +1670,14 @@ impl Writer<'_> {
         self.picture_media.extend(pictures);
         self.chart_media.extend(charts);
         if canvas {
-            let frame = Self::frame(img, id, "Canvas", &graphic);
+            let frame = self.frame(img, id, "Canvas", &graphic);
             let part = |n: &str| self.doc.media.get(n).map(|b| b.to_vec());
             let place = Self::vml_place(img, id);
             return Some(crate::canvas::alternate(
                 &frame, &bytes, size, id, &place, &part,
             ));
         }
-        Some(Self::frame(img, id, "Group", &graphic))
+        Some(self.frame(img, id, "Group", &graphic))
     }
 
     /// A SmartArt frame BlueOffice created or edited (CORE-SMART-005): `a:graphicData` with
@@ -1695,7 +1722,7 @@ impl Writer<'_> {
             diagram::URI_DIAGRAM,
             diagram::rel_ids_xml(&ids[0], &ids[1], &ids[2], &ids[3])
         );
-        Self::frame(img, id, "Diagram", &graphic)
+        self.frame(img, id, "Diagram", &graphic)
     }
 
     /// A chart frame (ECMA-376 Part 1, §21.2.2.27 chart in `a:graphicData`); a chartex frame
@@ -1728,7 +1755,7 @@ impl Writer<'_> {
         let graphic = format!(
             "<a:graphic xmlns:a=\"{A_NS}\"><a:graphicData uri=\"{uri}\">{inner}</a:graphicData></a:graphic>"
         );
-        let frame = Self::frame(img, id, "Chart", &graphic);
+        let frame = self.frame(img, id, "Chart", &graphic);
         if !ex {
             return frame;
         }
@@ -1776,7 +1803,7 @@ impl Writer<'_> {
         let rid = self.ink_rel(&img.media, &bytes);
         self.drawing_id += 1;
         let id = self.drawing_id;
-        let frame = Self::frame(img, id, "Ink", &crate::ink::ink_graphic(img, &rid));
+        let frame = self.frame(img, id, "Ink", &crate::ink::ink_graphic(img, &rid));
         let place = Self::vml_place(img, id);
         let fallback = crate::ink::fallback_vml(&bytes, img, id, &place).unwrap_or_default();
         crate::ink::alternate(&frame, &fallback)
@@ -1934,7 +1961,7 @@ impl Writer<'_> {
     }
 
     /// `w:drawing` with `graphic` placed inline (§20.4.2.8) or anchored (§20.4.2.3).
-    fn frame(img: &Image, id: u32, kind: &str, graphic: &str) -> String {
+    fn frame(&mut self, img: &Image, id: u32, kind: &str, graphic: &str) -> String {
         let (cx, cy) = (img.width.0, img.height.0);
         let descr = escape(&img.description);
         // §20.4.2.5 docPr: the object's own name, and whether it is hidden.
@@ -1948,6 +1975,19 @@ impl Writer<'_> {
         } else {
             ""
         };
+        // §21.1.2.3.5 hlinkClick: the link of the object.
+        let link = img.link().map_or(String::new(), |l| {
+            let rid = self.rels.id_for(REL_HYPERLINK, &l.target, true);
+            let mut more = String::new();
+            if let Some(x) = &l.extra {
+                for (name, v) in [("tgtFrame", &x.frame), ("tooltip", &x.tip)] {
+                    if let Some(v) = v {
+                        let _ = write!(more, " {name}=\"{}\"", escape(v));
+                    }
+                }
+            }
+            format!("<a:hlinkClick xmlns:a=\"{A_NS}\" xmlns:r=\"{R_NS}\" r:id=\"{rid}\"{more}/>")
+        });
         // Round 19: §20.4.2.6 effectExtent, the room the picture's effects take.
         let [el, et, er, eb] = img
             .format
@@ -1971,7 +2011,7 @@ impl Writer<'_> {
         });
         match &img.anchor {
             None => format!(
-                "<w:drawing><wp:inline xmlns:wp=\"{WP_NS}\" distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\"><wp:extent cx=\"{cx}\" cy=\"{cy}\"/>{ext}<wp:docPr id=\"{id}\" name=\"{name}\" descr=\"{descr}\"{hidden}/>{}{graphic}</wp:inline></w:drawing>",
+                "<w:drawing><wp:inline xmlns:wp=\"{WP_NS}\" distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\"><wp:extent cx=\"{cx}\" cy=\"{cy}\"/>{ext}<wp:docPr id=\"{id}\" name=\"{name}\" descr=\"{descr}\"{hidden}>{link}</wp:docPr>{}{graphic}</wp:inline></w:drawing>",
                 locks.unwrap_or_default()
             ),
             Some(a) => {
@@ -2061,7 +2101,7 @@ impl Writer<'_> {
                     pos(&a.v_align, a.y.0)
                 );
                 format!(
-                    "<w:drawing><wp:anchor xmlns:wp=\"{WP_NS}\"{ns} distT=\"{dt}\" distB=\"{db}\" distL=\"{dl}\" distR=\"{dr}\" simplePos=\"0\" relativeHeight=\"{z}\" behindDoc=\"{}\" locked=\"{}\" layoutInCell=\"{}\" allowOverlap=\"{}\"><wp:simplePos x=\"0\" y=\"0\"/>{}{}<wp:extent cx=\"{cx}\" cy=\"{cy}\"/>{ext}{wrap}<wp:docPr id=\"{id}\" name=\"{name}\" descr=\"{descr}\"{hidden}/>{}{graphic}{}{}</wp:anchor></w:drawing>",
+                    "<w:drawing><wp:anchor xmlns:wp=\"{WP_NS}\"{ns} distT=\"{dt}\" distB=\"{db}\" distL=\"{dl}\" distR=\"{dr}\" simplePos=\"0\" relativeHeight=\"{z}\" behindDoc=\"{}\" locked=\"{}\" layoutInCell=\"{}\" allowOverlap=\"{}\"><wp:simplePos x=\"0\" y=\"0\"/>{}{}<wp:extent cx=\"{cx}\" cy=\"{cy}\"/>{ext}{wrap}<wp:docPr id=\"{id}\" name=\"{name}\" descr=\"{descr}\"{hidden}>{link}</wp:docPr>{}{graphic}{}{}</wp:anchor></w:drawing>",
                     u8::from(a.behind),
                     u8::from(a.flags.locked),
                     u8::from(!a.flags.out_of_cell),
@@ -2942,6 +2982,11 @@ impl Writer<'_> {
             let after = settings_after_even_odd("mathPr");
             s = insert_setting(&s, &math_settings_xml(&self.doc.design.math), after);
         }
+        // §17.14.20 mailMerge at its CT_Settings place; the data source of the file stays.
+        let kind = self.doc.design.merge_kind;
+        if src.is_none_or(|p| p.merge_kind != kind) {
+            s = with_merge_kind(&s, kind);
+        }
         // Page Setup › Multiple pages (§17.15.1.57 mirrorMargins, §17.15.1.49 gutterAtTop,
         // §17.15.1.13 bookFoldPrinting, §17.15.1.65 printTwoOnOne), each at its CT_Settings
         // place (§17.15.1.78).
@@ -3135,8 +3180,23 @@ impl Writer<'_> {
                 }
                 model_theme_xml(&fonts, &self.doc.theme_slots()).into()
             }
-            None => return Ok(()),
+            // Only the look of new shapes changed: the source's theme with it.
+            None => {
+                let part = self.pkg.related_part(main, REL_THEME)?;
+                let own = part.and_then(|n| self.pkg.part(&n));
+                let set = &self.doc.design.shape_defaults;
+                match own {
+                    Some(p) => match crate::shape_defaults::with(&p.data, set) {
+                        Some(x) => x.into(),
+                        None => return Ok(()),
+                    },
+                    None if set.is_empty() => return Ok(()),
+                    None => model_theme_xml(&self.doc.theme_fonts, &self.doc.theme_slots()).into(),
+                }
+            }
         };
+        let xml = crate::shape_defaults::with(xml.as_bytes(), &self.doc.design.shape_defaults)
+            .map_or(xml, Into::into);
         let existing = if self.doc.source.is_some() {
             self.pkg.related_part(main, REL_THEME)?
         } else {
@@ -3203,6 +3263,10 @@ impl Writer<'_> {
         if self.doc.pages.gutter_at_top {
             s.push_str("<w:gutterAtTop/>");
         }
+        // §17.14.20 mailMerge precedes trackRevisions.
+        if let Some(k) = self.doc.design.merge_kind {
+            s.push_str(&merge_xml(k));
+        }
         // §17.15.1.89 trackRevisions precedes documentProtection.
         if self.doc.track_revisions {
             s.push_str("<w:trackRevisions/>");
@@ -3237,18 +3301,20 @@ impl Writer<'_> {
         // [MS-DOCX] §2.3.1 compatSetting compatibilityMode: a new document is 15; a read
         // file keeps its own mode (none named: no compat element, laid out as older files).
         // §17.15.3 doNotExpandShiftReturn comes before the compatSetting elements.
-        let shift = if self.doc.do_not_expand_shift_return {
-            "<w:doNotExpandShiftReturn/>"
-        } else {
-            ""
-        };
+        let mut options = String::new();
+        for name in &self.doc.compat_options {
+            let _ = write!(options, "<w:{name}/>");
+        }
+        if options.is_empty() && self.doc.do_not_expand_shift_return {
+            options.push_str("<w:doNotExpandShiftReturn/>");
+        }
         match self.doc.compat_mode {
-            Some(0) if shift.is_empty() => {}
+            Some(0) if options.is_empty() => {}
             Some(0) => {
-                let _ = write!(s, "<w:compat>{shift}</w:compat>");
+                let _ = write!(s, "<w:compat>{options}</w:compat>");
             }
             mode => {
-                let _ = write!(s, "<w:compat>{shift}<w:compatSetting w:name=\"compatibilityMode\" w:uri=\"http://schemas.microsoft.com/office/word\" w:val=\"{}\"/></w:compat>", mode.unwrap_or(15));
+                let _ = write!(s, "<w:compat>{options}<w:compatSetting w:name=\"compatibilityMode\" w:uri=\"http://schemas.microsoft.com/office/word\" w:val=\"{}\"/></w:compat>", mode.unwrap_or(15));
             }
         }
         if !self.doc.design.math.is_default() {
@@ -4942,6 +5008,13 @@ fn ppr_children(p: &ParaProps) -> Vec<(String, String)> {
             v.push((name, xml));
         } else {
             v.push((name, xml));
+        }
+    }
+    // The look of the mark, where no source element holds it.
+    if !has_rpr && !v.iter().any(|(name, _)| name == "rPr") {
+        if let Some(m) = &p.mark_run {
+            let own = rpr_children(m).into_iter();
+            extra.extend(own.filter(|(name, _)| !matches!(name.as_str(), "noProof" | "lang")));
         }
     }
     if !has_rpr && (!marks.is_empty() || !extra.is_empty()) {

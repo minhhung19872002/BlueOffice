@@ -657,13 +657,15 @@ impl ReaderWindow {
     }
 
     fn time_stamp(&mut self, url: &str) -> Result<(), String> {
-        let bytes = self.signable25()?.into_vec()?;
+        let file = super::ids25::sign32::FileBytes(self.signable25()?);
         let client = tsa_client(url);
-        let out =
-            bo_sign::pdf::add_document_timestamp(&bytes, &client).map_err(|e| e.to_string())?;
+        let tail =
+            bo_sign::pdf::document_timestamp_parts(&file, &client).map_err(|e| e.to_string())?;
         let name = format!("{}-timestamped.pdf", self.stem());
-        self.requests
-            .push(ReaderRequest::SaveOpen { name, bytes: out });
+        self.requests.push(ReaderRequest::SaveOpenParts {
+            name,
+            parts: file.0.followed_by(tail),
+        });
         Ok(())
     }
 

@@ -147,3 +147,56 @@ fn a_fit_comes_back_to_the_pixel() {
         assert_eq!(px(e.geometry(0).unwrap().col_width(2)), width);
     }
 }
+
+/// A row follows its text in the web editor as well: when the file is opened, edited and undone,
+/// also where the file has a fitted height; a height somebody set stays. Heights read from the
+/// reference at 120 dpi: 43.2 pt for three lines of Calibri 11, 57.6 for four, 14.4 for one.
+#[test]
+fn rows_grow_and_shrink_with_the_lines_of_their_cells() {
+    use bo_model::sheet::{CellXf, RowInfo};
+    let mut e = SheetEngine::new();
+    e.new_workbook("Book1.xlsx").unwrap();
+    {
+        let wb = e.wb.as_deref_mut().unwrap();
+        let mut xf = CellXf::default();
+        xf.alignment.get_or_insert_with(Default::default).wrap_text = true;
+        let wrap = wb.styles.add_xf(xf);
+        let ws = &mut wb.sheets[0];
+        let dy = || vec![("x14ac:dyDescent".to_owned(), "0.3".to_owned())];
+        ws.format.attrs = dy();
+        for (r, row) in [(0, None), (1, Some((43.2, false))), (2, Some((15.0, true)))] {
+            let mut cell = bo_model::sheet::Cell::default();
+            cell.value = bo_model::sheet::CellValue::Text("a\nb\nc".into());
+            cell.style = wrap;
+            ws.cells.insert((r, 0), cell);
+            if let Some((height, custom_height)) = row {
+                let info = RowInfo {
+                    height: Some(height),
+                    custom_height,
+                    attrs: dy(),
+                    ..RowInfo::default()
+                };
+                ws.rows.insert(r, info);
+            }
+        }
+    }
+    e.set_screen_scale(Some(120.0 / 72.0));
+    let heights = |e: &mut SheetEngine| -> Vec<f64> {
+        let g = e.geometry(0).unwrap();
+        (0..4)
+            .map(|r| (g.row_height(r) * 100.0).round() / 100.0)
+            .collect()
+    };
+    assert_eq!(heights(&mut e), [43.2, 43.2, 15.0, 14.4]);
+    for r in 0..3 {
+        e.set_input(0, r, 0, "a\nb\nc\nd").unwrap();
+    }
+    assert_eq!(heights(&mut e), [57.6, 57.6, 15.0, 14.4]);
+    e.set_input(0, 1, 0, "a").unwrap();
+    // A line break makes a cell wrap.
+    e.set_input(0, 3, 0, "a\nb").unwrap();
+    assert_eq!(heights(&mut e), [57.6, 14.4, 15.0, 28.8]);
+    e.undo().unwrap();
+    e.undo().unwrap();
+    assert_eq!(heights(&mut e), [57.6, 57.6, 15.0, 14.4]);
+}

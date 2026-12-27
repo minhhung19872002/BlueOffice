@@ -1,4 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
+import { fileURLToPath } from 'node:url';
+import { savedDocx as savedParts } from './docxFile';
 
 // Cells between two BlueSheet windows and from other programs. The name ends with "paste": it
 // runs in the clipboard project (one spec at a time).
@@ -179,4 +181,55 @@ test('several ranges are copied as one block, or not at all', async ({ page }) =
   await page.keyboard.press('Control+v');
   await expectInput(page, 'H8', '');
   expect(errors).toEqual([]);
+});
+
+async function openFile(page: Page, path: string) {
+  const errors = await openSheet(page);
+  const chooser = page.waitForEvent('filechooser');
+  await page.keyboard.press('Control+o');
+  await (await chooser).setFiles(path);
+  await expectInput(page, 'B2', '10');
+  return errors;
+}
+
+/** The chart over E2:L17 as it is drawn, nothing selected near it. */
+async function chartPicture(page: Page) {
+  await goTo(page, 'A25');
+  await page.waitForTimeout(500);
+  const c = (await page.getByTestId('sheet-canvas').boundingBox())!;
+  const clip = { x: c.x + 40 + 4 * 64 + 2, y: c.y + 20 + 20 + 2, width: 444, height: 296 };
+  return (await page.screenshot({ clip })).toString('base64');
+}
+
+test('a chart in another workbook shows the values of now, not those last saved', async ({
+  page,
+  context,
+}) => {
+  const corpus = new URL('../../corpus/sheet/charts-1.xlsx', import.meta.url);
+  const errors = await openFile(page, fileURLToPath(corpus));
+  const before = await chartPicture(page);
+  await type(page, 'B3', '45');
+  const now = await chartPicture(page);
+  expect(now).not.toBe(before);
+  await goTo(page, 'A1:M18');
+  await page.keyboard.press('Control+c');
+  await expect(page.getByTestId('copy-mark')).toHaveCount(1);
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('45');
+
+  const other = await context.newPage();
+  const more = await openSheet(other);
+  await goTo(other, 'A1');
+  await other.keyboard.press('Control+v');
+  await expectInput(other, 'B3', '45');
+  await expect.poll(() => chartPicture(other)).toBe(now);
+
+  const charts = [...(await savedParts(other))].filter(([n]) =>
+    /^xl\/charts\/chart\d+\.xml$/.test(n),
+  );
+  expect(charts).toHaveLength(1);
+  const xml = charts[0]![1]().toString('utf8');
+  expect(xml).toMatch(/<c:f>[^<]*\[1\][^<]*\$B\$2:\$B\$4<\/c:f>/);
+  expect(xml).toContain('<c:v>45</c:v>');
+  expect(xml).not.toContain('<c:v>20</c:v>');
+  expect([...errors, ...more]).toEqual([]);
 });

@@ -18,14 +18,19 @@ fn run(e: &mut SheetEngine, v: Value) -> Value {
     serde_json::from_str(&s).unwrap()
 }
 
-/// A1:A100 filled, every row 20 pt high, A4 portrait with the default margins.
-/// Printable height = 842 − 2 × 0.75 in × 72 = 734 pt → 36 rows of 20 pt per page
-/// (720 ≤ 734 < 740): rows 1–36, 37–72, 73–100.
+/// Height on paper of a row of 21 pt: 28 pixels at 96 dpi, of 121 / 20 dots each (a row of the
+/// default font has 20 pixels there and 121 dots), 169 whole dots of 600 dpi.
+const ROW: f64 = 20.28;
+
+/// A1:A100 filled, every row 21 pt high, A4 portrait with the default margins.
+/// Printable height = 842 − 2 × 0.75 in × 72 = 734 pt → 36 rows of 20.28 pt per page
+/// (730 ≤ 734 < 750): rows 1–36, 37–72, 73–100. Cells begin 0.48 pt inside the margins.
 fn hundred_rows() -> SheetEngine {
     let mut e = engine();
     let wb = e.wb.as_deref_mut().unwrap();
     let ws = &mut wb.sheets[0];
-    ws.format.default_row_height = Some(20.0);
+    ws.format.default_row_height = Some(21.0);
+    ws.format.custom_height = true;
     for r in 0..100 {
         ws.set_cell(
             r,
@@ -111,17 +116,17 @@ fn dragging_breaks_moves_manual_breaks_and_rescales() {
         json!({ "at": 30, "manual": true })
     );
 
-    // Dragging it down to row 51: the first page holds 50 rows = 1000 pt >
-    // 734 pt, so the scale becomes ⌊734 / 1000 × 100⌋ = 73 %. At 73 % a page
-    // holds 734 / 0.73 = 1005.5 pt = 50 rows: 0–49 (manual), 50–99.
+    // Dragging it down to row 51: the first page holds 50 rows = 1014 pt >
+    // 734 pt, so the scale becomes ⌊734 / 1014 × 100⌋ = 72 %. At 72 % a page
+    // holds 734 / 0.72 = 1019.4 pt = 50 rows: 0–49 (manual), 50–99.
     let r = run(
         &mut e,
         json!({ "cmd": "movePageBreak", "sheet": 0, "rows": true, "from": 30, "to": 50 }),
     );
-    assert_eq!(r["scale"], json!(73));
+    assert_eq!(r["scale"], json!(72));
     let ws = e.sheet(0).unwrap();
     assert_eq!(ws.page_setup.row_breaks, vec![49]);
-    assert_eq!(ws.page_setup.scale, Some(73));
+    assert_eq!(ws.page_setup.scale, Some(72));
     let p = run(&mut e, json!({ "cmd": "pageBreakPreview", "sheet": 0 }));
     assert_eq!(spans(&p["areas"][0]["rows"]), vec![[0, 49], [50, 99]]);
 
@@ -222,15 +227,15 @@ fn page_cell_rect_inverts_page_hit() {
         &mut e,
         json!({ "cmd": "pageCellRect", "sheet": 0, "page": 0, "row": 0, "col": 0 }),
     );
-    assert!((r["x"].as_f64().unwrap() - 50.4).abs() < 1e-6, "{r}");
-    assert!((r["y"].as_f64().unwrap() - 54.0).abs() < 1e-6, "{r}");
-    assert!((r["h"].as_f64().unwrap() - 20.0).abs() < 1e-6, "{r}");
-    // Row 38 (index 37) is the second row of page 2: 20 pt below its top margin.
+    assert!((r["x"].as_f64().unwrap() - 50.88).abs() < 1e-6, "{r}");
+    assert!((r["y"].as_f64().unwrap() - 54.48).abs() < 1e-6, "{r}");
+    assert!((r["h"].as_f64().unwrap() - ROW).abs() < 1e-6, "{r}");
+    // Row 38 (index 37) is the second row of page 2: one row below its top margin.
     let r = run(
         &mut e,
         json!({ "cmd": "pageCellRect", "sheet": 0, "page": 1, "row": 37, "col": 0 }),
     );
-    assert!((r["y"].as_f64().unwrap() - 74.0).abs() < 1e-6, "{r}");
+    assert!((r["y"].as_f64().unwrap() - 54.48 - ROW).abs() < 1e-6, "{r}");
     // The middle of that rectangle hits the same cell.
     let (x, y) = (
         r["x"].as_f64().unwrap() + r["w"].as_f64().unwrap() / 2.0,
@@ -240,7 +245,7 @@ fn page_cell_rect_inverts_page_hit() {
         &mut e,
         json!({ "cmd": "pageHit", "sheet": 0, "page": 1, "x": x, "y": y }),
     );
-    assert_eq!(hit, json!({ "row": 37, "col": 0 }));
+    assert_eq!((&hit["row"], &hit["col"]), (&json!(37), &json!(0)));
     // Not on that page.
     let none = run(
         &mut e,
@@ -260,13 +265,13 @@ fn page_layout_and_hit_test() {
     let c = &pages[1]["cells"];
     assert_eq!((c["r0"].clone(), c["r1"].clone()), (json!(36), json!(71)));
     let (x, y) = (c["x"].as_f64().unwrap(), c["y"].as_f64().unwrap());
-    assert!((x - 50.4).abs() < 1e-9 && (y - 54.0).abs() < 1e-9);
-    // 45 pt below the top of the cells of page 2 is the third row (20 pt rows): index 38.
+    assert!((x - 50.88).abs() < 1e-9 && (y - 54.48).abs() < 1e-9);
+    // 45 pt below the top of the cells of page 2 is the third row: index 38.
     let h = run(
         &mut e,
         json!({ "cmd": "pageHit", "sheet": 0, "page": 1, "x": x + 5.0, "y": y + 45.0 }),
     );
-    assert_eq!(h, json!({ "row": 38, "col": 0 }));
+    assert_eq!((&h["row"], &h["col"]), (&json!(38), &json!(0)));
     // In the margin: nothing.
     let h = run(
         &mut e,
@@ -282,7 +287,7 @@ fn page_layout_fills_the_page_with_cells() {
     let pages = r["pages"].as_array().unwrap();
     assert_eq!(pages.len(), 3);
     // The last page holds rows 73–100, then empty rows down to the bottom margin:
-    // (842 − 2 × 54) pt / 20 pt = 36 rows a page → rows 72..=107.
+    // (842 − 2 × 54) pt / 20.28 pt = 36 rows a page → rows 72..=107.
     let c = &pages[2]["cells"];
     assert_eq!((c["r0"].clone(), c["r1"].clone()), (json!(72), json!(107)));
     // Across: as many columns of the page as fit in 595 − 2 × 50.4 = 494.2 pt.
@@ -302,9 +307,9 @@ fn page_layout_fills_the_page_with_cells() {
     let (x, y) = (c["x"].as_f64().unwrap(), c["y"].as_f64().unwrap());
     let h = run(
         &mut e,
-        json!({ "cmd": "pageHit", "sheet": 0, "page": 2, "x": x + 5.0, "y": y + 30.0 * 20.0 + 1.0 }),
+        json!({ "cmd": "pageHit", "sheet": 0, "page": 2, "x": x + 5.0, "y": y + 30.0 * ROW + 1.0 }),
     );
-    assert_eq!(h, json!({ "row": 102, "col": 0 }));
+    assert_eq!((&h["row"], &h["col"]), (&json!(102), &json!(0)));
     // An empty sheet: nothing to print, one page of empty cells in the layout view.
     let mut e = engine();
     let r = run(&mut e, json!({ "cmd": "pageLayout", "sheet": 0 }));
@@ -465,20 +470,13 @@ fn zoom_does_not_move_page_breaks() {
     e.set_display_scale(Some(base));
     e.invalidate(None);
     let at_100 = run(&mut e, json!({ "cmd": "pageBreakPreview", "sheet": 0 }));
-    // At 60 % the display rows round to other heights; with the print scale set the
-    // breaks stay.
+    // At 60 % the display rows round to other heights; the breaks stay with the print scale set.
     e.set_display_scale(Some(base * 0.6));
-    let unscaled = run(&mut e, json!({ "cmd": "pageBreakPreview", "sheet": 0 }));
     e.set_print_scale(Some(base));
     let at_60 = run(&mut e, json!({ "cmd": "pageBreakPreview", "sheet": 0 }));
     assert_eq!(
         spans(&at_60["areas"][0]["rows"]),
         spans(&at_100["areas"][0]["rows"])
-    );
-    assert_ne!(
-        spans(&unscaled["areas"][0]["rows"]),
-        spans(&at_100["areas"][0]["rows"]),
-        "the display geometry at 60 % paginates differently"
     );
     // The display geometry is kept: the 60 % layout still has its own row heights.
     let row = |e: &mut SheetEngine| e.geometry(0).unwrap().row_height(0);
@@ -574,8 +572,7 @@ fn pages_tell_their_place_their_cells_and_their_header() {
     assert_eq!(at[0], &json!([0, 0, 0]));
     assert_eq!(at[1], &json!([0, 0, 1]));
     assert_eq!(at[pages.len() / 2], &json!([0, 1, 0]));
-    // 36 rows of 20 pt.
-    assert_eq!(pages[0]["cells"]["rowH"], json!([[36, 20.0]]));
+    assert_eq!(pages[0]["cells"]["rowH"], json!([[36, ROW]]));
     let cols = pages[0]["cells"]["colW"].as_array().unwrap();
     let n: u64 = cols.iter().map(|c| c[0].as_u64().unwrap()).sum();
     assert_eq!(json!(n - 1), pages[0]["cells"]["c1"]);

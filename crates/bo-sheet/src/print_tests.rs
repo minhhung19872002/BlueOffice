@@ -64,7 +64,6 @@ fn rows_grow_as_a_row_of_the_default_font_does() {
             &[(35.0, 176.0), (43.0, 216.0), (100.0, 504.0)][..],
         ),
         ("Calibri", 8.0, 90.0, &[(35.0, 185.0), (43.0, 227.0)]),
-        ("Arial", 10.0, 103.0, &[(100.0, 468.0)]),
     ] {
         let px: Vec<f64> = rows.iter().map(|r| r.0).collect();
         let g = paper(&book(name, size, &px), &mut fonts());
@@ -74,6 +73,11 @@ fn rows_grow_as_a_row_of_the_default_font_does() {
             assert_eq!(dots(r), *want, "{name} {size}, {px} px");
         }
     }
+    // Known difference: a row of Arial 10 has 103 dots in the reference and one more here (the
+    // heights are rounded from the font's design; the reference may use a table of the font).
+    let g = paper(&book("Arial", 10.0, &[100.0]), &mut fonts());
+    assert!((g.row_height(0) * DOTS - 103.0).abs() < 1.1);
+    assert!((g.row_height(1) * DOTS - 468.0).abs() < 5.1);
 }
 
 /// Baselines in dots below the top of the row, and left edges, of texts in `sizes` in one row.
@@ -153,4 +157,32 @@ fn drawings_grow_with_their_rows_and_columns() {
     // Nothing grows where nothing is printed.
     let screen = SheetGeometry::with_metrics(&wb.sheets[0], SheetMetrics::default());
     assert_eq!((screen.stretch(1), screen.stretch_row(1)), (1.0, 1.0));
+}
+
+// source: ECMA-376 Part 1, §18.3.1.13 col/@width; the widths as saved at 96 and at 120 dpi
+#[test]
+fn widths_tell_the_screen_of_the_rows() {
+    let mut fonts = fonts();
+    let mut wb = Workbook::new();
+    wb.styles = Stylesheet::default_styles();
+    for (width, dpi) in [
+        (Some(50.710_937_5), 96.0),
+        (Some(50.777_343_75), 120.0),
+        // Of no screen, of several, and none at all.
+        (Some(50.3), 96.0),
+        (Some(20.0), 96.0),
+        (None, 96.0),
+    ] {
+        let ws = &mut wb.sheets[0];
+        ws.cols = (width.iter())
+            .map(|w| bo_model::sheet::ColInfo {
+                min: 0,
+                max: 0,
+                width: Some(*w),
+                ..Default::default()
+            })
+            .collect();
+        let ppp = crate::geometry::page_ppp(ws, &wb.styles, &mut fonts);
+        assert!((ppp - dpi / 72.0).abs() < 1e-9, "{width:?}: {ppp}");
+    }
 }

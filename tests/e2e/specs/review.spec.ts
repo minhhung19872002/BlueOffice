@@ -120,7 +120,7 @@ test('comments: add, reply, resolve and delete', async ({ page }) => {
   await expect(page.getByTestId('comment-text')).toHaveText('Làm rõ phạm vi');
   await page.getByTestId('comment-reply-button').click();
   await page.getByTestId('comment-reply-input').fill('Đã sửa');
-  await page.getByTestId('comment-reply-input').press('Enter');
+  await page.getByTestId('comment-reply-input').press('Control+Enter');
   await expect(page.getByTestId('comment-reply')).toHaveCount(1);
   await page.getByTestId('comment-resolve').click();
   await expect(page.getByTestId('comment')).toHaveAttribute('data-done', 'true');

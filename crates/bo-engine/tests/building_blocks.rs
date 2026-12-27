@@ -429,6 +429,32 @@ fn header_footer_page_number_and_cover_galleries() {
 }
 
 #[test]
+fn a_page_number_in_a_margin_joins_the_header_and_is_removed() {
+    let mut e = engine(bo_engine::plain_text_document("Thân"));
+    let r = cmd(&mut e, &json!({"cmd":"buildingBlocks"}));
+    let blocks = list(&r);
+    let key = |name: &str| {
+        let b = blocks.iter().find(|b| b["name"] == name).unwrap();
+        b["key"].as_str().unwrap().to_owned()
+    };
+    for name in ["Đầu trang – Tên tài liệu", "Số trang – Lề phải"] {
+        cmd(
+            &mut e,
+            &json!({"cmd":"insertBuildingBlock","key":key(name),"page":0}),
+        );
+    }
+    let header = |e: &Engine| e.document().unwrap().sections[0].headers.default.clone();
+    let boxes = |h: &[Block]| format!("{h:?}").matches("rightMargin").count();
+    let h = header(&e).unwrap();
+    assert!(format!("{h:?}").contains("[Tên tài liệu]"));
+    assert_eq!(boxes(&h), 1);
+    cmd(&mut e, &json!({"cmd":"removePageNumbers"}));
+    let h = header(&e).unwrap();
+    assert!(format!("{h:?}").contains("[Tên tài liệu]"));
+    assert_eq!(boxes(&h), 0);
+}
+
+#[test]
 fn every_library_block_inserts_and_has_a_preview() {
     let mut e = engine(bo_engine::plain_text_document("Thân"));
     let r = cmd(&mut e, &json!({"cmd":"buildingBlocks"}));

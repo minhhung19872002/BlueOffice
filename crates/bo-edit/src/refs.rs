@@ -138,6 +138,8 @@ pub(crate) struct Target {
     pub level: Option<u8>,
     /// Caption label and caption text after the number.
     pub caption: Option<(String, String)>,
+    /// Its number in a list and what follows it (`tab`, `space`, `nothing`).
+    pub number: Option<(String, String)>,
     /// Displayed paragraph text.
     pub text: String,
     /// Text and level of its marked entries (§17.16.5.66 TC).
@@ -444,16 +446,33 @@ pub(crate) fn toc(
             let own = by_style
                 .or(by_outline)
                 .filter(|_| !t.text.is_empty())
-                .map(|l| (&t.text, l));
-            let marked = t.entries.iter().map(|(text, l)| (text, *l));
-            for (text, level) in own.into_iter().chain(marked) {
-                out.push(line(
-                    &format!("TOC{level}"),
-                    text,
-                    t,
-                    !no_pages(level),
-                    styles,
-                ));
+                .map(|l| {
+                    let text = match &t.number {
+                        Some((n, after)) => match after.as_str() {
+                            "nothing" => format!("{n}{}", t.text),
+                            "space" => format!("{n} {}", t.text),
+                            _ => format!("{n}\t{}", t.text),
+                        },
+                        None => t.text.clone(),
+                    };
+                    (text, l, t.number.as_ref().is_some_and(|n| n.1 == "tab"))
+                });
+            let marked = t.entries.iter().map(|(text, l)| (text.clone(), *l, false));
+            for (text, level, tab) in own.into_iter().chain(marked) {
+                let mut p = line(&format!("TOC{level}"), &text, t, !no_pages(level), styles);
+                // The text after a number starts at a tab stop of its own (measured: 1/3 inch
+                // per level).
+                if let Some(tabs) = p.props.tabs.as_mut().filter(|_| tab) {
+                    tabs.insert(
+                        0,
+                        TabStop {
+                            pos: Twips(480 * i32::from(level)),
+                            align: TabAlign::Left,
+                            leader: TabLeader::None,
+                        },
+                    );
+                }
+                out.push(p);
             }
         }
     }

@@ -85,6 +85,28 @@ RFC 4180 (CSV). Mọi mục dưới đây đều đối chiếu được bằng 
 Chưa có quan sát black-box nào được ghi trong code/test của `bo-xlsx`, `bo-sheet`, `bo-model/src/sheet.rs`
 (grep "black-box"/"observed" không có kết quả). Các lựa chọn ở mục 2 dựa trên đọc spec và quy ước bảng tính phổ biến.
 
+### Vị trí hình trên trang in: độ lệch trong cột (đo 2026-12-28)
+
+Trên giấy cột rộng hơn trên màn hình (cột mặc định 48 pt → 50,2 pt), và độ lệch của neo hình trong cột (§20.5.2.15
+`colOff`) giãn theo cột đó: `SheetGeometry::stretch`. Hệ số = độ rộng in / độ rộng trên màn hình — câu hỏi là màn hình nào.
+
+- **Đo được.** Excel ở 120 dpi (125 %), một sổ ba trang tính, cột B có `width` 50,77734375 (lưu ở 120 dpi), 50,7109375
+  (96 dpi) và 50,3 (viết tay): trên màn hình 274,2 / 273,6 / 271,8 pt; trong PDF cột rộng 286,5 / 285,8 / 284,0 pt và
+  hình ở cùng một chỗ trên cả ba, giãn khoảng 1,045 (rộng 50 pt → 52,3 pt). Excel tính theo màn hình **đang chạy**,
+  không theo màn hình đã lưu tệp, nên cùng một tệp in ra khác nhau tuỳ máy: không quy tắc nào khớp mọi máy.
+- **Tệp tự cho biết tỉ lệ.** `width` là số pixel nguyên chia cho độ rộng chữ số tính bằng pixel nguyên, cắt ở 1/256
+  (§18.3.1.13): 88 px ở 120 dpi (chữ số 9 px) là 9,77734375; 68 px ở 96 dpi (7 px) là 9,7109375.
+- **Đã chọn** (`saved_scale` trong `crates/bo-sheet/src/geometry.rs`): tỉ lệ đầu tiên trong 96, 120, 144, 168, 192 dpi
+  giải thích được mọi độ rộng của trang tính, tức bản in trên máy của người soạn; 96 dpi khi không tỉ lệ nào khớp hoặc
+  không có độ rộng nào.
+- **Hàng dùng cùng một tỉ lệ** (`page_ppp`, khi in từ `bo-cli` hoặc web, nơi không biết màn hình): chiều cao hàng được làm
+  tròn theo pixel của màn hình rồi mới đổi sang chấm in, nên hàng và hình phải theo cùng một màn hình, nếu không hình sẽ
+  lệch khỏi hàng. Cửa sổ desktop theo màn hình đang chạy, như Excel. Quy tắc hàng chỉ đo ở 120 dpi (hàng 100 px = 504
+  chấm); ở 96 dpi là suy ra từ cùng công thức, chưa đo. Test so với số đo truyền thẳng 120 dpi, không dựa vào mặc định.
+- **Giả định, chưa đo.** Người soạn in trên chính màn hình đã lưu; Excel ở 96 dpi giãn 1,073 cho cột 50,7109375.
+- **Hệ quả.** So tệp lưu ở 96 dpi với Excel trên máy 120 dpi sẽ thấy hình trong cột rộng của ta lệch sang phải tới
+  khoảng 3 %. Đó là chủ ý, đừng "sửa" theo phép so đó. Cột mặc định 48 pt ở cả hai nên không lệch.
+
 ## 4. Chưa hỗ trợ
 
 - Pivot: chưa có biểu đồ pivot, mục tính toán `calculatedItems`, UI nhóm thủ công, lọc theo ngày

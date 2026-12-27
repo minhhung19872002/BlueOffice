@@ -41,6 +41,36 @@
   cursor: default;
 }
 
+/* Picture buttons beside each other (paste options). */
+.tiles {
+  display: flex;
+  gap: 2px;
+  padding: 2px 12px 4px 30px;
+}
+
+.tile {
+  all: unset;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.tile[data-active='true'],
+.tile:hover {
+  background: var(--bo-hover, #eef2f8);
+  border-color: var(--bo-border, #d7dde7);
+}
+
+.tile:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--bo-focus, #1f6feb);
+}
+
 .emphasis {
   font-weight: 600;
 }

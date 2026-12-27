@@ -284,8 +284,14 @@ enum Cmd {
     },
     /// Write the BlueSlide corpus decks into a directory.
     SampleSlides { dir: PathBuf },
-    /// Write the built-in BlueDoc templates (.docx) and their thumbnails (.png).
-    Templates { dir: PathBuf },
+    /// Write the built-in templates of File > New: those of BlueDoc (.docx) with their
+    /// pictures (.png), or the pictures of BlueSheet's and BlueSlide's.
+    Templates {
+        dir: PathBuf,
+        /// `doc`, `sheet` or `slide`.
+        #[arg(long, default_value = "doc")]
+        app: String,
+    },
     /// Write the BlueDoc building block library (.dotx) and its index.
     Blocks { dir: PathBuf },
     /// Write the §5 benchmark document: about N A4 pages of text with inline pictures.
@@ -1178,8 +1184,8 @@ fn run(cli: Cli) -> R {
                 println!("{}", path.display());
             }
         }
-        Cmd::Templates { dir } => {
-            for (name, bytes) in templates::files()? {
+        Cmd::Templates { dir, app } => {
+            for (name, bytes) in templates::files_of(&app)? {
                 let path = dir.join(name);
                 write_file(&path, &bytes)?;
                 println!("{}", path.display());
@@ -1414,9 +1420,17 @@ fn run_convert(
             }
             docx
         }
-        (Loaded::Document { doc, .. }, "odt") => bo_odf::write_odt(&doc)?,
-        (Loaded::Document { doc, .. }, "html") => bo_html::write_html(&doc, title).into_bytes(),
-        (Loaded::Document { doc, .. }, "mht") => bo_html::write_mht(&doc, title),
+        // Charts, SmartArt and ink, which these formats do not know, as pictures.
+        (Loaded::Document { doc, .. }, "odt" | "html" | "mht") => {
+            let mut engine = doc_engine();
+            engine.load(doc, &name)?;
+            let doc = &*engine.document_with_pictures()?;
+            match to {
+                "odt" => engine.export_as("odt")?,
+                "html" => bo_html::write_html(doc, title).into_bytes(),
+                _ => bo_html::write_mht(doc, title),
+            }
+        }
         (Loaded::Document { doc, .. }, "txt") => doc.plain_text().into_bytes(),
         (Loaded::Workbook(wb), "csv") => {
             let s = wb
@@ -1800,7 +1814,9 @@ fn show_gif(engine: &mut Engine) -> Result<Vec<u8>, Box<dyn std::error::Error>> 
     )
 }
 
-/// Spreadsheet output via `SheetEngine` (`sheet` is 1-based for CSV).
+/// Spreadsheet output via `SheetEngine` (`sheet` is 1-based for CSV). `BLUEOFFICE_SCREEN_DPI`
+/// lays pages out as printed from a screen of that many dots an inch, which the desktop apps and
+/// the reference take from the PC (default: the one the file was saved on).
 fn sheet_convert(
     bytes: &[u8],
     name: &str,
@@ -1809,6 +1825,11 @@ fn sheet_convert(
     pdf: bo_pdf::ExportChoices,
 ) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     let mut engine = local_clock(bo_engine::SheetEngine::with_bundled_fonts());
+    let dpi = std::env::var("BLUEOFFICE_SCREEN_DPI").ok();
+    let dpi = dpi.and_then(|v| v.parse::<f64>().ok());
+    if let Some(dpi) = dpi.filter(|d| (72.0..=768.0).contains(d)) {
+        engine.set_display_scale(Some(dpi / 72.0));
+    }
     engine.open(bytes, name)?;
     Ok(match to {
         "pdf" if pdf == bo_pdf::ExportChoices::default() => engine.export_pdf()?,

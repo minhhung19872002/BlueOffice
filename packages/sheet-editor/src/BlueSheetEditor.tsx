@@ -59,6 +59,7 @@ import {
   type Language,
 } from '@blueoffice/i18n';
 import type {
+  CellAt,
   TimelineInfo,
   SlicerInfo,
   BorderSpec,
@@ -407,7 +408,7 @@ import {
   registerCellMediaCommands,
   sheetMediaSource,
 } from './cellMedia';
-import { EditOpening, playKeys, putText } from './cellTyping';
+import { EditOpening, playKeys, putText, type HeldKey } from './cellTyping';
 import { SHEET_LESSONS } from './lessons';
 import type {
   CellMediaState,
@@ -419,7 +420,7 @@ import type {
 import { CfManagerDialog } from './cfManager';
 import { CfMenu } from './cfMenu';
 import { FilterMenu } from './filterMenu';
-import { FindReplaceDialog } from './findCells';
+import { FindMemory, FindReplaceDialog, findStep } from './findCells';
 import {
   CELL_MENUS,
   clearRanges,
@@ -436,6 +437,8 @@ import {
   registerHomeCommands,
   type HomeDialog,
 } from './homeExtras';
+import { useShowCells } from './cellPreview';
+import { ruleOn } from './cfText';
 import type { PasteChoice } from './pasteSpecial';
 import {
   ChartDialog,
@@ -936,7 +939,6 @@ type DialogState =
   | { kind: 'chartData'; index: number }
   | { kind: 'chartMove'; index: number }
   | { kind: 'zoom' }
-  | { kind: 'find'; replace: boolean }
   | { kind: 'goto' }
   | { kind: 'pageSetup'; tab?: 'margins' | 'headerFooter' | 'sheet' }
   | { kind: 'printPreview' }
@@ -1614,6 +1616,9 @@ function SheetEditorInner({
       .catch(() => {});
   }, [host, info, sheet, revision]);
 
+  const [drawn, setDrawn] = useState(0);
+  const redraw = useCallback(() => setDrawn((n) => n + 1), []);
+  const showCells = useShowCells(host, redraw);
   useEffect(() => {
     if (!host || !glyphs || !info) return;
     const seq = ++renderSeq.current;
@@ -1651,7 +1656,8 @@ function SheetEditorInner({
       })().catch(fail);
     });
     return () => cancelAnimationFrame(frame);
-  }, [host, glyphs, cellImages, info, view, size, scale, revision, fail, platform.images]);
+    // `drawn` paints what a gallery previews.
+  }, [host, glyphs, cellImages, info, view, size, scale, revision, drawn, fail, platform.images]);
 
   const px = useCallback(
     (x: Rect | null) => x && { x: x.x * scale, y: x.y * scale, w: x.w * scale, h: x.h * scale },
@@ -3058,10 +3064,16 @@ function SheetEditorInner({
 
   /**
    * Opens the cell editor with `initial`, or with the content of the cell (`at`, else the
-   * active one). Keys pressed until the content is there go into the edit in their order.
+   * active one). Keys pressed until the content is there go into the edit in their order;
+   * `held`: the wait began already (a double click whose target the engine tells).
    */
   const startEdit = useCallback(
-    async (inPlace: boolean, initial?: string, at?: CellPos): Promise<string | null> => {
+    async (
+      inPlace: boolean,
+      initial?: string,
+      at?: CellPos,
+      held?: readonly HeldKey[] | null,
+    ): Promise<string | null> => {
       if (!host) return null;
       const pos = at ?? selection.active;
       const inBar = !!barRef.current && document.activeElement === barRef.current;
@@ -3076,7 +3088,7 @@ function SheetEditorInner({
         open(initial);
         return initial;
       }
-      const keys = opening.begin();
+      const keys = held ?? opening.begin();
       if (!keys) return null;
       let text: string;
       try {
@@ -3465,6 +3477,20 @@ function SheetEditorInner({
     async (choice: PasteChoice): Promise<void> => {
       if (!host) return;
       const r = rangeOf(selection);
+      if (choice.kind === 'picture' || choice.kind === 'linkedPicture') {
+        const shown = await host.exec<{ index: number } | null>({
+          cmd: 'pastePicture',
+          sheet,
+          row: r.r0,
+          col: r.c0,
+          linked: choice.kind === 'linkedPicture',
+          name: t('sheetEditor.shapeTools.picture'),
+        });
+        if (!shown) setStatus(t('sheetEditor.pasteSpecial.empty'));
+        await refreshInfo();
+        if (shown) selectShapes([shown.index]);
+        return;
+      }
       const got = await pasteChoice(host, choice, {
         sheet,
         row: r.r0,
@@ -3478,11 +3504,14 @@ function SheetEditorInner({
       setSelection(span({ row: got.r0, col: got.c0 }, { row: got.r1, col: got.c1 }));
       await refreshInfo();
     },
-    [host, selection, sheet, refreshInfo, t],
+    [host, selection, sheet, refreshInfo, selectShapes, t],
   );
 
   // They change with the selection and the scroll position; the commands are built once.
   const [gridLink] = useState(() => new GridLink());
+  /** Find and Replace beside the sheet, and what it looks for. */
+  const [finding, setFinding] = useState<{ replace: boolean } | null>(null);
+  const [findMemory] = useState(() => new FindMemory());
   const [functionLink] = useState(() => new FunctionLink());
   useEffect(() => {
     gridLink.attach({
@@ -3490,6 +3519,61 @@ function SheetEditorInner({
       paste: pasteAs,
       type: (s, text) => proposeFormula(s.selection.active, text, text.length, text.length),
       pickList: openPickList,
+    });
+  });
+
+  /** Where Find starts; several selected cells are searched alone. */
+  const findPlace = useMemo(() => {
+    const r = rangeOf(shownSelection(selection, merges));
+    const several = extra.length > 0 || !isOneCell(r, merges);
+    return {
+      sheet,
+      active: selection.active,
+      ranges: several ? [r, ...extra].map(toRange) : [],
+    };
+  }, [selection, extra, merges, sheet]);
+  /** Shows a found cell; the selected cells it was looked for in stay selected. */
+  const showFound = useCallback(
+    (at: CellAt) => {
+      const pos = { row: at.row, col: at.col };
+      const areas = at.sheet === sheet && findPlace.ranges.length ? findPlace.ranges : [];
+      const i = areas.findIndex(
+        (a) => pos.row >= a.r0 && pos.row <= a.r1 && pos.col >= a.c0 && pos.col <= a.c1,
+      );
+      const area = areas[i];
+      if (!area) {
+        setSheet(at.sheet);
+        select(single(pos));
+        return;
+      }
+      const inside = {
+        anchor: { row: area.r0, col: area.c0 },
+        focus: { row: area.r1, col: area.c1 },
+        active: pos,
+      };
+      setSelection(inside);
+      setExtra(areas.filter((_, k) => k !== i));
+      clearShape();
+      void reveal(inside);
+    },
+    [sheet, findPlace, select, clearShape, reveal],
+  );
+  const settleEdit = useCallback(async () => (await entry.settle()?.()) ?? true, [entry]);
+  useEffect(() => {
+    findMemory.attach(async (back) => {
+      if (!host || !findMemory.usable) {
+        setFinding({ replace: false });
+        return;
+      }
+      if (!(await settleEdit())) return;
+      const at = await findStep(host, findMemory.settings, findPlace, back);
+      if (at) showFound(at);
+      else
+        setDialog({
+          kind: 'message',
+          title: t('sheetDlg.find.title'),
+          message: t('sheetDlg.find.none'),
+        });
     });
   });
 
@@ -3592,12 +3676,13 @@ function SheetEditorInner({
   }, [ownPaste, paste]);
 
   /** One command per range of the selection, as one undo step when there are several. */
+  const onRanges = useCallback(
+    (make: (range: SheetRange) => SheetCommand) => oneStep(allRanges.map((r) => make(toRange(r)))),
+    [allRanges],
+  );
   const onAllRanges = useCallback(
-    (make: (range: SheetRange) => SheetCommand) => {
-      const cmds = allRanges.map((r) => make(toRange(r)));
-      return exec(cmds.length === 1 ? cmds[0]! : { cmd: 'batch', cmds });
-    },
-    [exec, allRanges],
+    (make: (range: SheetRange) => SheetCommand) => exec(onRanges(make)),
+    [exec, onRanges],
   );
 
   const formatSel = useCallback(
@@ -4224,8 +4309,11 @@ function SheetEditorInner({
         firstIsDate: /^\d{1,4}[/.-]\d{1,2}[/.-]\d{1,4}/.test(first.input),
       });
     });
-    add('edit.find', open({ kind: 'find', replace: false }), { shortcut: 'Ctrl+F' });
-    add('edit.replace', open({ kind: 'find', replace: true }), { shortcut: 'Ctrl+H' });
+    add('edit.find', async () => setFinding({ replace: false }), { shortcut: 'Ctrl+F' });
+    add('edit.replace', async () => setFinding({ replace: true }), { shortcut: 'Ctrl+H' });
+    // The last search again, with the dialog or without it.
+    add('edit.findNext', findMemory.next, { shortcut: 'Shift+F4' });
+    add('edit.findPrevious', findMemory.previous, { shortcut: 'Ctrl+Shift+F4' });
     add('edit.goto', open({ kind: 'goto' }), { shortcut: 'Ctrl+G' });
     add('view.formulaBar', async () => setBarExpanded((x) => !x), {
       shortcut: 'Ctrl+Shift+U',
@@ -5919,6 +6007,7 @@ function SheetEditorInner({
   }, [
     i18n,
     gridLink,
+    findMemory,
     functionLink,
     onLanguageChange,
     leaving,
@@ -7093,12 +7182,14 @@ function SheetEditorInner({
 
   const onMouseDown = async (e: ReactMouseEvent) => {
     if (e.button !== 0) return;
+    // The canvas takes no focus: left to the browser, the click would take it from the cell
+    // input until the next frame, and letters typed right after it would be lost.
+    e.preventDefault();
     if (edit) {
       // A click while the caret of a formula can take a reference picks the clicked cell.
       const el = lastInput.current === 'bar' ? barRef.current : inputRef.current;
       const at = el?.selectionStart ?? edit.text.length;
       if (picking.current || canPoint(edit.text, at)) {
-        e.preventDefault();
         const now = hitNow(e);
         const hit = now?.kind === 'cell' ? now : await hitAt(e);
         if (hit?.kind === 'cell') {
@@ -7128,7 +7219,6 @@ function SheetEditorInner({
       const at = gridPoint(e);
       const start = at && cellNear(grid!.g, at.x, at.y);
       if (start) {
-        e.preventDefault();
         if (edit) await commit();
         drag.current = { kind: 'move', source: rangeOf(selection), start, to: null };
         focusInput();
@@ -7683,11 +7773,30 @@ function SheetEditorInner({
   }, []);
 
   const onDoubleClick = async (e: ReactMouseEvent) => {
+    const clickX = e.clientX;
     const local = hitNow(e);
-    const hit =
-      local && local.kind !== 'none' && (local.kind !== 'cell' || !overCells)
-        ? local
-        : await hitAt(e);
+    const quick = local && local.kind !== 'none' && (local.kind !== 'cell' || !overCells);
+    const keys = opening.begin();
+    const hit = quick ? local : await hitAt(e).catch(() => null);
+    const pivot = hit?.kind === 'cell' && pivots.sheet === sheet;
+    const source = pivot ? pivotAt(pivots.list, hit.row, hit.col) : null;
+    const a = source && !source.model ? source.dataArea : null;
+    const drill =
+      !!a &&
+      hit?.kind === 'cell' &&
+      hit.row >= a.r0 &&
+      hit.row <= a.r1 &&
+      hit.col >= a.c0 &&
+      hit.col <= a.c1;
+    if (hit?.kind === 'cell' && !drill) {
+      // Edit in place with the caret where the cell was double-clicked.
+      const pos = shownCell({ row: hit.row, col: hit.col }, merges);
+      const text = await startEdit(true, undefined, pos, keys);
+      if (text !== null) placeCaret(clickX, text);
+      return;
+    }
+    // No edit after all: the keys pressed meanwhile are for the sheet.
+    if (keys && opening.done(keys)) playKeys(editInput, keys);
     if (!hit) return;
     if (hit.kind === 'columnEdge' || hit.kind === 'rowEdge') {
       const rows = hit.kind === 'rowEdge';
@@ -7703,16 +7812,7 @@ function SheetEditorInner({
       void openSmartArt(sheet, hit.index);
     } else if (hit.kind === 'cell') {
       // A value cell of a pivot table shows its source records instead of being edited.
-      const p = pivots.sheet === sheet ? pivotAt(pivots.list, hit.row, hit.col) : null;
-      const a = p && !p.model ? p.dataArea : null;
-      if (a && hit.row >= a.r0 && hit.row <= a.r1 && hit.col >= a.c0 && hit.col <= a.c1)
-        void drillDown(hit.row, hit.col);
-      else {
-        // Edit in place with the caret where the cell was double-clicked.
-        const clickX = e.clientX;
-        const text = await startEdit(true);
-        if (text !== null) placeCaret(clickX, text);
-      }
+      void drillDown(hit.row, hit.col);
     }
   };
 
@@ -8197,16 +8297,8 @@ function SheetEditorInner({
                       onQuick={(rule) =>
                         setDialog({ kind: 'home', open: { kind: 'cfQuick', rule } })
                       }
-                      onRule={(rule) => {
-                        const ranges = state.ranges.map(toRange);
-                        void exec({
-                          cmd: 'addCf',
-                          sheet,
-                          range: ranges[ranges.length - 1]!,
-                          more: ranges.slice(0, -1),
-                          rule,
-                        });
-                      }}
+                      preview={(rule) => ruleOn(sheet, state.ranges, rule)}
+                      onRule={(rule) => void exec(ruleOn(sheet, state.ranges, rule))}
                       onNew={(start) =>
                         setDialog({
                           kind: 'home',
@@ -8237,6 +8329,11 @@ function SheetEditorInner({
                   <TableStyleGrid
                     load={loadTableStyles}
                     current={state?.table?.style ?? undefined}
+                    preview={(style) =>
+                      state?.table
+                        ? { cmd: 'tableUpdate', sheet, table: state.table.index, style }
+                        : null
+                    }
                     onPick={(name) => {
                       close();
                       // In a table: its new style; elsewhere the cells become a table with it.
@@ -8729,6 +8826,7 @@ function SheetEditorInner({
           return {
             id: n,
             label: t(`sheetEditor.cellStyle.${n.replace(/\s/g, '')}`),
+            live: { cmd: 'cellStyle', sheet, range: toRange(r), name: n },
             preview: (
               <span
                 className={styles.stylePreview}
@@ -8809,6 +8907,7 @@ function SheetEditorInner({
   return (
     <SheetRoot
       colors={themeColors}
+      showCells={showCells}
       app="sheet"
       mode={theme}
       // `bo-root`: the shared theme rules (focus ring of every control, WCAG 2.4.7) apply here too.
@@ -10621,6 +10720,14 @@ function SheetEditorInner({
           none={menu.kind === 'fillColor' ? 'noColor' : 'automatic'}
           value={(menu.kind === 'fillColor' ? fmt?.fillColor : fmt?.fontColor) || null}
           onClose={() => setMenu(null)}
+          preview={(c) =>
+            onRanges((range) => ({
+              cmd: 'format',
+              sheet,
+              range,
+              patch: menu.kind === 'fillColor' ? { fillColor: c } : { fontColor: c },
+            }))
+          }
           onPick={(c) => {
             void formatSel(menu.kind === 'fillColor' ? { fillColor: c } : { fontColor: c });
             // The split button applies this colour next time.
@@ -11662,15 +11769,18 @@ function SheetEditorInner({
           fail={fail}
         />
       )}
-      {dialog?.kind === 'find' && (
+      {finding && (
         <FindReplaceDialog
           {...common}
-          active={selection.active}
-          replace={dialog.replace}
-          onSelect={(at) => {
-            setSheet(at.sheet);
-            select(single({ row: at.row, col: at.col }));
+          place={findPlace}
+          memory={findMemory}
+          request={finding}
+          settle={settleEdit}
+          onClose={() => {
+            setFinding(null);
+            focusInput();
           }}
+          onSelect={showFound}
         />
       )}
       {dialog?.kind === 'goto' && (

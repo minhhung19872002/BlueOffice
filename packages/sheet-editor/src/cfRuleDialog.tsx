@@ -21,6 +21,7 @@ import {
 import { Notice } from './messageBox';
 import { PickButton, useRangePick, type PickRange } from './rangePick';
 import { rangeName } from './cfText';
+import { hexOf } from './themeColor';
 
 type Styled = Extract<CfRuleSpec, { style: CfStyle }>;
 
@@ -805,7 +806,7 @@ function ValuesBody({ spec, onChange }: { spec: CfRuleSpec; onChange: (s: CfRule
             style={{
               background: `linear-gradient(to right, ${[spec.minColor, spec.midColor, spec.maxColor]
                 .filter(Boolean)
-                .map((c) => `#${c}`)
+                .map((c) => `#${hexOf(c ?? '')}`)
                 .join(', ')})`,
             }}
           />

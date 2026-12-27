@@ -145,7 +145,7 @@
 }
 
 .spin:focus-within {
-  outline: 2px solid var(--bo-focus);
+  outline: 1px solid var(--bo-focus);
   outline-offset: -1px;
 }
 
@@ -210,6 +210,18 @@
   color: inherit;
   font: inherit;
   cursor: pointer;
+}
+
+.button[data-icon] {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+}
+
+.button[data-icon='only'] {
+  min-width: 28px;
+  padding: 2px 5px;
 }
 
 .button:hover:not(:disabled) {

@@ -583,6 +583,8 @@ export interface FindSpec {
   byColumns?: boolean;
   /** One sheet; left out: the workbook. */
   sheet?: number | null;
+  /** Only these cells of the sheet; empty: all. */
+  ranges?: SheetRange[];
   /** Formatting the cells must have. */
   format?: StylePatch | null;
 }
@@ -1149,6 +1151,8 @@ export type SheetCommand =
    * Language of the interface: names of new tables and of their unnamed columns, labels of
    * reports; `numbers`: the separators and date patterns follow it too.
    */
+  /** Draws the cells as after `edit` (their look), nothing is changed: `{ shown }`. */
+  | { cmd: 'preview'; edit: SheetCommand | null }
   | { cmd: 'setUiLanguage'; language: string; numbers?: boolean }
   /** TCVN3 / VNI text → Unicode (legacy Vietnamese fonts); one undo step. */
   | { cmd: 'convertLegacyText' }
@@ -1381,6 +1385,8 @@ export type SheetCommand =
       items: { code: string; value?: number }[];
     }
   /** Format Cells in one step → `{ ok }`. */
+  /** Own number formats leave the workbook, cells that had one show General. */
+  | { cmd: 'dropNumberFormats'; sheet: number; codes: string[] }
   | {
       cmd: 'setRangeFormat';
       sheet: number;
@@ -1629,8 +1635,20 @@ export type SheetCommand =
       colWidths?: boolean;
       /** Paste without cell borders. */
       noBorders?: boolean;
+      /** The conditional formats of the target stay beside those of the copied cells. */
+      mergeRules?: boolean;
       /** Paste Special › Operation with the destination cells. */
       operation?: 'none' | 'add' | 'subtract' | 'multiply' | 'divide';
+    }
+  | {
+      /** The copied cells as a picture: `{ index }`, `null` without copied cells. */
+      cmd: 'pastePicture';
+      sheet: number;
+      row: number;
+      col: number;
+      /** The picture shows the cells as they are later too. */
+      linked?: boolean;
+      name?: string;
     }
   | { cmd: 'pageSetup'; sheet: number }
   | { cmd: 'pivotSource'; sheet: number; range: SheetRange }

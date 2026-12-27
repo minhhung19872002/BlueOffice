@@ -251,7 +251,8 @@ fn sum_at(values: &Array, at: &[u32]) -> R {
 
 fn sumif(ctx: &mut Ctx, args: &[Value]) -> R {
     let (at, _) = ifs_matches(ctx, &args[..2])?;
-    sum_at(&ifs_target(ctx, args)?, &at)
+    let values = ifs_target(ctx, args)?;
+    sum_at(&values, &at)
 }
 
 /// The values `SUMIF` and `AVERAGEIF` take: of the third argument, else of the first.

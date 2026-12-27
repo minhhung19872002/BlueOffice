@@ -194,7 +194,8 @@ fn averagea(ctx: &mut Ctx, args: &[Value]) -> R {
 
 fn averageif(ctx: &mut Ctx, args: &[Value]) -> R {
     let (at, _) = ifs_matches(ctx, &args[..2])?;
-    num(mean(&numbers_at(&ifs_target(ctx, args)?, &at))?)
+    let values = ifs_target(ctx, args)?;
+    num(mean(&numbers_at(&values, &at))?)
 }
 
 fn averageifs(ctx: &mut Ctx, args: &[Value]) -> R {

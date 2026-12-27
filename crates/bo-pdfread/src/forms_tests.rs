@@ -497,7 +497,8 @@ fn removed_hidden_data_neither_stays_nor_shows() {
     let bytes = doc.save().expect("saves");
     let all = all_bytes(&bytes);
     for told in ["SECRETA", "SECRETB", "SECRETC", "TOLDPIECE", "TOLDXMP"] {
-        assert!(!has(&all, told), "{told}");
+        let there = all.windows(told.len()).any(|w| w == told.as_bytes());
+        assert!(!there, "{told}");
     }
     assert_eq!(text(&mut open(bytes)), before);
 }

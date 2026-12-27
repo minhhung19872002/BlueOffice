@@ -28,6 +28,7 @@ pub mod controls;
 pub mod cover;
 pub mod custom_xml;
 pub mod design;
+pub mod drawn;
 pub mod enclose;
 pub mod fields;
 pub mod find;
@@ -1805,6 +1806,8 @@ pub struct Session {
     pasted_other: std::cell::Cell<bool>,
     /// Objects the last paste left out: what they show did not come along.
     left_out: std::cell::Cell<usize>,
+    /// Pictures of objects for the other forms of a copy.
+    drawn: drawn::Drawn,
     /// Length of the history before an open story added parts ([`Session::take_story`]).
     story_from: Option<usize>,
     /// Copies stay in the document: they leave the parts of their drawings where they are.
@@ -1892,6 +1895,7 @@ impl Session {
             file: None,
             pasted_other: std::cell::Cell::new(false),
             left_out: std::cell::Cell::new(0),
+            drawn: drawn::Drawn::new(),
             story_from: None,
             copies_stay: false,
         }
@@ -5270,7 +5274,7 @@ impl Session {
             return Clip::default();
         }
         let text = c.text();
-        let html = html::to_html(&self.doc, &c.blocks);
+        let html = html::clip_html(&self.doc, &c.blocks, &c.comments, &self.drawn);
         self.pack(&mut c);
         Clip {
             text,

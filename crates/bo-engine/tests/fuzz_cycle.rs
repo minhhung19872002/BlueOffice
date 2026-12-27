@@ -6,7 +6,8 @@
 //! dropped, duplicated, moved between parts and given extreme or foreign values, so most
 //! inputs stay well formed and reach the code behind the XML reader. Text formats (HTML,
 //! MHTML, SYLK, DIF, formatted text, CSV, XML Spreadsheet 2003) are mutated as text, .xls,
-//! .xlsb, .doc and .ppt files as records and numbers.
+//! .xlsb, .doc and .ppt files as records and numbers. What another program can leave on the
+//! clipboard for cells (`takeClip`) is damaged the same way and pasted.
 //!
 //! Every input must return without a panic, within a time budget and a heap budget, and
 //! a file the engine saved must open again.
@@ -18,6 +19,7 @@
 //! file (`replay_one_file`). A hang or a runaway allocation cannot be unwound: the
 //! watchdog writes the input and ends the process.
 
+use base64::Engine as _;
 use bo_engine::sheet::ViewRequest;
 use bo_engine::{Engine, SheetEngine};
 use bo_opc::{Limits, Package};
@@ -329,6 +331,71 @@ fn cycle_sheet(bytes: &[u8], name: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// A sheet with damaged shared formulas: cells and rows move, parts are copied and it is all
+/// taken back before the usual cycle.
+fn cycle_shared(bytes: &[u8]) -> Result<(), String> {
+    let mut e = SheetEngine::with_bundled_fonts();
+    if e.open(bytes, "fuzz.xlsx").is_err() {
+        return Ok(());
+    }
+    let row = r#"{"r0":2,"c0":0,"r1":3,"c1":16383}"#;
+    let col = r#"{"r0":0,"c0":1,"r1":1048575,"c1":1}"#;
+    let block = r#"{"r0":0,"c0":0,"r1":9,"c1":7}"#;
+    for c in [
+        format!(r#"{{"cmd":"copy","sheet":0,"range":{block}}}"#),
+        r#"{"cmd":"clipData","name":"fuzz.xlsx"}"#.to_owned(),
+        r#"{"cmd":"paste","sheet":0,"row":4,"col":3}"#.to_owned(),
+        format!(r#"{{"cmd":"shiftCells","sheet":0,"range":{row},"down":true,"insert":true}}"#),
+        format!(r#"{{"cmd":"shiftCells","sheet":0,"range":{col},"down":false,"insert":false}}"#),
+        format!(r#"{{"cmd":"fillDir","sheet":0,"range":{block},"dir":"down"}}"#),
+    ] {
+        let _ = e.exec_json(&c);
+    }
+    let _ = e.set_input(0, 0, 0, "=B2+1");
+    e.save("xlsx", 0)
+        .map_err(|err| format!("does not save after edits: {err}"))?;
+    while matches!(e.undo(), Ok(true)) {}
+    cycle_sheet(bytes, "fuzz.xlsx")
+}
+
+/// Takes damaged clipboard text and pastes it, plainly, turned around and at the last cell.
+fn cycle_clip(text: &str, kind: &str) -> Result<(), String> {
+    let mut e = SheetEngine::with_bundled_fonts();
+    e.new_workbook("target.xlsx")
+        .map_err(|err| err.to_string())?;
+    let take = serde_json::json!({ "cmd": "takeClip", kind: text });
+    if e.exec_json(&take.to_string()).is_err() {
+        return Ok(());
+    }
+    for c in [
+        r#"{"cmd":"paste","sheet":0,"row":1,"col":1}"#,
+        r#"{"cmd":"paste","sheet":0,"row":40,"col":3,"transpose":true}"#,
+        r#"{"cmd":"paste","sheet":0,"row":1048575,"col":16383}"#,
+        r#"{"cmd":"paste","sheet":0,"row":5,"col":5,"mode":"values"}"#,
+    ] {
+        let _ = e.exec_json(c);
+    }
+    let _ = e.render_json(&ViewRequest {
+        sheet: 0,
+        scroll_x: 0.0,
+        scroll_y: 0.0,
+        width: 900.0,
+        height: 600.0,
+    });
+    let sheets = e.workbook().map_or(0, |w| w.sheets.len());
+    if sheets != 1 {
+        return Err(format!("{sheets} sheets after a paste"));
+    }
+    let saved = e
+        .save("xlsx", 0)
+        .map_err(|err| format!("does not save after a paste: {err}"))?;
+    let mut again = SheetEngine::with_bundled_fonts();
+    again
+        .open(&saved, "saved.xlsx")
+        .map_err(|err| format!("saved copy does not open after a paste: {err}"))?;
+    Ok(())
+}
+
 fn is_sheet(ext: &str) -> bool {
     matches!(
         ext,
@@ -349,6 +416,12 @@ fn is_sheet(ext: &str) -> bool {
 
 fn cycle(bytes: &[u8], ext: &str) -> Result<(), String> {
     let name = format!("fuzz.{ext}");
+    if let Some(kind) = ext.strip_prefix("clip-") {
+        return cycle_clip(&String::from_utf8_lossy(bytes), kind);
+    }
+    if ext == "shared" {
+        return cycle_shared(bytes);
+    }
     if is_sheet(ext) {
         cycle_sheet(bytes, &name)
     } else {
@@ -746,14 +819,217 @@ fn binaries(d: &mut Driver, rng: &mut Rng, ext: &str, count: usize) {
     }
 }
 
-/// OpenDocument files: documents of the corpus saved in that format, their XML mutated.
-fn open_documents(d: &mut Driver, rng: &mut Rng, files: usize, count: usize) {
+/// Workbooks of the corpus whose formulas are made shared, array and data table formulas
+/// (ECMA-376 Part 1, §18.3.1.40 `f`: `t`, `ref`, `si`) of right and wrong ranges and groups.
+fn shared_formulas(d: &mut Driver, rng: &mut Rng, files: usize, count: usize) {
+    use std::fmt::Write as _;
+    const REFS: &[&str] = &[
+        "A1",
+        "B2:D9",
+        "A1:XFD1048576",
+        "C1:C1048576",
+        "A5:XFD5",
+        "D9:B2",
+        "XFD1048576",
+        "ZZZZ1:A0",
+        "$A$1:$B$2",
+        "",
+        "A1:B2 C3",
+        "S!A1:B2",
+    ];
+    const GROUPS: &[&str] = &["0", "0", "1", "2", "3", "4294967295", "-1", "x", ""];
+    const TEXTS: &[&str] = &[
+        "",
+        "",
+        "A1+B2",
+        "XFD1048576",
+        "SUM(A1:C3)",
+        "$A1*B$1",
+        "#REF!",
+        "SUM(1:1048576)",
+        "INDIRECT(ADDRESS(ROW()+1,COLUMN()))",
+        "SEQUENCE(9,9)",
+        "((",
+    ];
+    let all = corpus(&["sheet"], "xlsx");
+    for _ in 0..files {
+        let path = &all[rng.below(all.len())];
+        let bytes = std::fs::read(path).expect("corpus file");
+        let pkg = Package::read(&bytes, &Limits::default()).expect("corpus file opens");
+        let sheets: Vec<String> = (pkg.parts().iter())
+            .map(|p| p.name.clone())
+            .filter(|n| n.contains("/worksheets/") && n.ends_with(".xml"))
+            .collect();
+        for k in 0..count {
+            let mut m = pkg.clone();
+            for part in &sheets {
+                let Some(text) = m
+                    .part(part)
+                    .and_then(|p| String::from_utf8(p.data.clone()).ok())
+                else {
+                    continue;
+                };
+                let mut out = String::with_capacity(text.len() * 2);
+                let mut rest = text.as_str();
+                // Before the value of a cell, instead of its formula if it has one.
+                while let Some(v) = rest.find("<v>") {
+                    let (head, tail) = rest.split_at(v);
+                    let formula = head.rfind("<f").filter(|f| head[*f..].contains("</f>"));
+                    if rng.below(4) == 0 {
+                        out.push_str(head);
+                    } else {
+                        out.push_str(&head[..formula.unwrap_or(v)]);
+                        let t = rng.pick(&["shared", "shared", "shared", "array", "dataTable"]);
+                        let _ = write!(out, "<f t=\"{t}\"");
+                        if rng.below(2) == 0 {
+                            let r = rng.pick(REFS);
+                            let _ = write!(out, " ref=\"{r}\"");
+                        }
+                        if t == "shared" || rng.below(4) == 0 {
+                            let g = rng.pick(GROUPS);
+                            let _ = write!(out, " si=\"{g}\"");
+                        }
+                        if t == "dataTable" {
+                            let (a, b) = (rng.pick(REFS), rng.pick(REFS));
+                            let _ = write!(out, " dt2D=\"1\" dtr=\"1\" r1=\"{a}\" r2=\"{b}\"");
+                        }
+                        let f = rng.pick(TEXTS);
+                        let _ = write!(out, ">{f}</f>");
+                    }
+                    out.push_str("<v>");
+                    rest = &tail[3..];
+                }
+                out.push_str(rest);
+                if rng.below(3) == 0 {
+                    mutate(rng, &mut out, &[]);
+                }
+                m.put_part(part, out.into_bytes());
+            }
+            let Ok(out) = m.write() else { continue };
+            d.run(&format!("{} shared #{k}", path.display()), "shared", out);
+        }
+    }
+}
+
+/// Cells another program or window left on the clipboard: as this program writes them, as a
+/// page and as XML, all damaged.
+fn clipboards(d: &mut Driver, rng: &mut Rng, files: usize, count: usize) {
+    let base64 = base64::engine::general_purpose::STANDARD;
+    let all = corpus(&["sheet"], "xlsx");
+    for _ in 0..files {
+        let path = &all[rng.below(all.len())];
+        let name = path.display();
+        let bytes = std::fs::read(path).expect("corpus file");
+        let mut e = SheetEngine::with_bundled_fonts();
+        if e.open(&bytes, "seed.xlsx").is_err() {
+            continue;
+        }
+        let copy = r#"{"cmd":"copy","sheet":0,"range":{"r0":0,"c0":0,"r1":60,"c1":20}}"#;
+        let copied = e
+            .exec_json(copy)
+            .and_then(|_| e.exec_json(r#"{"cmd":"clipData","name":"D:\\a b\\seed.xlsx"}"#));
+        let Some(clip) = copied
+            .ok()
+            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        else {
+            continue;
+        };
+        if let Some(data) = clip["data"]
+            .as_str()
+            .and_then(|t| serde_json::from_str::<serde_json::Value>(t).ok())
+        {
+            let book = data["book"].as_str().and_then(|b| base64.decode(b).ok());
+            let parts = book.map(|b| unzip(&b)).unwrap_or_default();
+            for k in 0..count {
+                let mut m = data.clone();
+                if !parts.is_empty() && rng.below(3) > 0 {
+                    let mut parts = parts.clone();
+                    for _ in 0..=rng.below(3) {
+                        let i = rng.below(parts.len());
+                        let Ok(mut t) = String::from_utf8(parts[i].1.clone()) else {
+                            continue;
+                        };
+                        mutate(rng, &mut t, &[]);
+                        parts[i].1 = t.into_bytes();
+                    }
+                    m["book"] = base64.encode(rezip(&parts)).into();
+                }
+                // The workbook aside: its text would take all the damage.
+                let book = m["book"].take();
+                let mut text = m.to_string();
+                for _ in 0..rng.below(4) {
+                    if rng.below(2) == 0 {
+                        mutate_numbers(rng, &mut text);
+                    } else {
+                        mutate(rng, &mut text, &[]);
+                    }
+                }
+                let text = text.replacen("\"book\":null", &format!("\"book\":{book}"), 1);
+                d.run(&format!("{name} data #{k}"), "clip-data", text.into_bytes());
+            }
+        }
+        let mut pages: Vec<(&str, String)> = Vec::new();
+        if let Some(html) = clip["html"].as_str() {
+            pages.push(("clip-html", html.to_owned()));
+        }
+        let xml = corpus(&["sheet"], "xml");
+        if let Ok(x) = std::fs::read_to_string(&xml[rng.below(xml.len())]) {
+            pages.push(("clip-xml", x));
+        }
+        for (ext, page) in &pages {
+            for k in 0..count {
+                let mut t = page.clone();
+                for _ in 0..=rng.below(4) {
+                    if rng.below(3) == 0 {
+                        mutate_text(rng, &mut t);
+                    } else {
+                        mutate(rng, &mut t, &[]);
+                    }
+                }
+                d.run(&format!("{name} {ext} #{k}"), ext, t.into_bytes());
+            }
+        }
+    }
+}
+
+/// A number of a JSON text gets another value: the text stays one.
+fn mutate_numbers(rng: &mut Rng, t: &mut String) {
+    let from = rng.below(t.len());
+    let digit = |b: &u8| b.is_ascii_digit();
+    let Some(s) = t.as_bytes()[from..].iter().position(digit) else {
+        return;
+    };
+    let s = from + s;
+    let e = t.as_bytes()[s..]
+        .iter()
+        .position(|b| !digit(b))
+        .map_or(t.len(), |n| s + n);
+    let n = rng.pick(&[
+        "0",
+        "1",
+        "2",
+        "16383",
+        "16384",
+        "1048575",
+        "1048576",
+        "4294967295",
+        "9e99",
+    ]);
+    t.replace_range(s..e, n);
+}
+
+/// OpenDocument files: documents of the corpus saved in that format (`only` of one kind),
+/// their XML mutated.
+fn open_documents(d: &mut Driver, rng: &mut Rng, files: usize, count: usize, only: Option<&str>) {
     let mut seeds: Vec<(&str, String, Vec<u8>)> = Vec::new();
     for (dir, ext, to) in [
         ("doc", "docx", "odt"),
         ("sheet", "xlsx", "ods"),
         ("slide", "pptx", "odp"),
     ] {
+        if only.is_some_and(|o| o != to) {
+            continue;
+        }
         let all = corpus(&[dir], ext);
         for _ in 0..files {
             let path = &all[rng.below(all.len())];
@@ -984,7 +1260,18 @@ fn damaged_files_open_lay_out_save_and_reopen() {
         }
         if on("odf") {
             let (files, count) = if long { (12, 6) } else { (2, 2) };
-            open_documents(d, rng, files, count);
+            open_documents(d, rng, files, count, None);
+        }
+        if kind == "odp" {
+            open_documents(d, rng, 12, 6, Some("odp"));
+        }
+        if on("clip") {
+            let (files, count) = if long { (6, 6) } else { (2, 2) };
+            clipboards(d, rng, files, count);
+        }
+        if on("shared") {
+            let (files, count) = if long { (10, 4) } else { (2, 2) };
+            shared_formulas(d, rng, files, count);
         }
         for ext in ["xls", "xlsb", "doc", "ppt"] {
             if on(ext) || on("binary") {
@@ -1047,6 +1334,12 @@ fn soak_documents() {
 #[ignore = "takes half an hour"]
 fn soak_sheets_and_slides() {
     soak_each(&["xls", "xlsb", "ppt", "xlsx", "pptx"], 420);
+}
+
+#[test]
+#[ignore = "takes half an hour"]
+fn soak_clipboards_and_shared_formulas() {
+    soak_each(&["clip", "shared", "odp", "ppt"], 480);
 }
 
 /// Runs the file named by `BO_FUZZ_FILE` through the cycle, without catching the panic.

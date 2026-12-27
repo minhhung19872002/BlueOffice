@@ -150,6 +150,20 @@ export class DesktopClipboard extends BrowserClipboard {
     }
   }
 
+  /**
+   * Through the shell like the other forms: the web view may ask for a permission first, or
+   * refuse while its window is not in front, and Paste would do nothing.
+   */
+  override async readText(): Promise<string> {
+    let f: Found;
+    try {
+      f = await this.call<Found>('clipboard_read', { own: [] });
+    } catch {
+      return super.readText();
+    }
+    return f.text ?? '';
+  }
+
   override async readHtml(): Promise<string> {
     return (await this.read()).html ?? '';
   }

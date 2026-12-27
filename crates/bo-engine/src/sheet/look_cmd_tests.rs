@@ -59,7 +59,7 @@ fn colours_fonts_and_effects_change_one_part_each() {
     let font = |e: &SheetEngine| e.workbook().unwrap().styles.fonts[0].name.clone().unwrap();
     assert_eq!(
         e.workbook().unwrap().theme.as_ref().unwrap().colors[4],
-        "3C7D3A"
+        "2E7D32"
     );
     assert_eq!(font(&e), "Calibri");
     run(
@@ -69,7 +69,7 @@ fn colours_fonts_and_effects_change_one_part_each() {
     assert_eq!(font(&e), "Arial");
     assert_eq!(
         e.workbook().unwrap().theme.as_ref().unwrap().colors[4],
-        "3C7D3A"
+        "2E7D32"
     );
     run(
         &mut e,

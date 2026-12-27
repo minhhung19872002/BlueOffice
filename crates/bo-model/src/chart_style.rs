@@ -62,6 +62,96 @@ impl DataLabels {
     }
 }
 
+/// The fill of a shape or a line in a chart style part ([MS-ODRAWXML] 2.24 cs:spPr). The colour named
+/// `phClr` is that of the element itself.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub enum StyleFill {
+    /// No fill.
+    #[default]
+    None,
+    /// §20.1.8.54 solidFill.
+    Solid(ChartColor),
+    /// §20.1.8.33 gradFill: the stops (thousandths of a percent) and the angle of §20.1.8.41 lin in
+    /// 60 000ths of a degree, `None` for a circle (§20.1.8.46 path).
+    Gradient(Vec<(u32, ChartColor)>, Option<i32>),
+    /// §20.1.8.47 pattFill: the preset, its foreground and its background.
+    Pattern(String, ChartColor, ChartColor),
+}
+
+/// The look of one element in a chart style part ([MS-ODRAWXML] 2.24 CT_StyleEntry).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct StyleEntry {
+    /// Its fill.
+    pub fill: StyleFill,
+    /// Its line and the width in EMU; `None` = no line.
+    pub line: Option<(StyleFill, u32)>,
+    /// Text colour (cs:fontRef); `None` = black.
+    pub color: Option<ChartColor>,
+    /// Text size in hundredths of a point; 0 = 1000.
+    pub size: u32,
+    /// Bold text.
+    pub bold: bool,
+    /// Capital letters (§20.1.10.64 ST_TextCapsType `all`).
+    pub caps: bool,
+    /// Space between the letters in hundredths of a point.
+    pub spacing: i32,
+    /// The body of the text has insets of its own (cs:bodyPr).
+    pub inset: bool,
+}
+
+/// What the style part beside an extended chart says ([MS-ODRAWXML] 2.24 cs:chartStyle): the chart
+/// names none of it, the reference applications draw it from here.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PartStyle {
+    /// cs:chartArea.
+    pub area: StyleEntry,
+    /// cs:chartArea@mods `allowNoFillOverride` and `allowNoLineOverride`: an application may leave out
+    /// the fill, the line. On slides they are (measured), on sheets not.
+    pub area_optional: (bool, bool),
+    /// cs:dataPoint.
+    pub point: StyleEntry,
+    /// cs:dataPointLine.
+    pub point_line: StyleEntry,
+    /// cs:title.
+    pub title: StyleEntry,
+    /// cs:axisTitle.
+    pub axis_title: StyleEntry,
+    /// cs:categoryAxis.
+    pub category: StyleEntry,
+    /// cs:valueAxis.
+    pub value: StyleEntry,
+    /// cs:gridlineMajor.
+    pub grid: StyleEntry,
+    /// cs:seriesLine.
+    pub series_line: StyleEntry,
+    /// cs:legend.
+    pub legend: StyleEntry,
+    /// cs:dataLabel.
+    pub label: StyleEntry,
+}
+
+/// Switches of an extended chart ([MS-ODRAWXML] 2.24 cx:layoutPr). Every field defaults to what a new
+/// chart has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ExSwitches {
+    /// cx:visibility@connectorLines is off (waterfall).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub no_connectors: bool,
+    /// cx:visibility@meanMarker is off (box and whisker).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub no_mean: bool,
+    /// cx:visibility@nonoutliers (box and whisker): the values between the ends of the whiskers.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub points: bool,
+    /// cx:visibility@meanLine (box and whisker).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub mean_line: bool,
+    /// cx:parentLabelLayout `banner`: the groups of a treemap are named in a band above them.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub banner: bool,
+}
+
 /// Formatting of a chart (style, colours and the parts of a quick layout that are not titles or
 /// the legend). Every field defaults to "as the application draws it".
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -164,6 +254,18 @@ pub struct ChartFormat {
     /// no line) and the width in EMU. `None`: neither is known. Read from files only.
     #[serde(skip)]
     pub part_line: Option<(Option<ChartColor>, u32)>,
+    /// The style part of an extended chart. Read from files only.
+    #[serde(skip)]
+    pub part_style: Option<Box<PartStyle>>,
+    /// Switches of an extended chart.
+    #[serde(skip_serializing_if = "is_plain")]
+    pub ex: ExSwitches,
+}
+
+// serde hands the field over by reference.
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_plain(ex: &ExSwitches) -> bool {
+    *ex == ExSwitches::default()
 }
 
 impl ChartFormat {

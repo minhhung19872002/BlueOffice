@@ -97,6 +97,8 @@ fn story_doc(main: &Document, si: usize, blocks: Vec<Block>, top: Twips) -> Docu
         media: main.media.clone(),
         default_tab_stop: main.default_tab_stop,
         theme_fonts: main.theme_fonts.clone(),
+        // Text flows around the objects of the story as it does on the page.
+        compat_mode: main.compat_mode,
         ..Document::default()
     }
 }

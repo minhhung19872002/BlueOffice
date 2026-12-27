@@ -1,0 +1,57 @@
+.field {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.box {
+  display: flex;
+  box-sizing: border-box;
+  height: 22px;
+  border: 1px solid var(--bo-border);
+  border-radius: var(--bo-radius);
+  background: var(--bo-surface);
+}
+
+.box:focus-within {
+  outline: 2px solid var(--bo-accent);
+  outline-offset: -1px;
+}
+
+.box input {
+  box-sizing: border-box;
+  padding: 0 4px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--bo-text);
+  font: inherit;
+}
+
+.arrows {
+  display: flex;
+  flex-direction: column;
+}
+
+.arrows button {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  width: 16px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+
+.arrows button:hover:not(:disabled) {
+  background: var(--bo-hover);
+}
+
+.field :disabled {
+  opacity: 0.5;
+}

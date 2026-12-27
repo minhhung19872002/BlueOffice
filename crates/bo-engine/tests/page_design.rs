@@ -413,7 +413,7 @@ fn theme_colours_of_runs_follow_the_theme() {
         "{light:?}"
     );
     cmd(&mut e, r#"{"cmd":"applyTheme","id":"bamboo"}"#);
-    assert_eq!(colours(&e)[0], "3C7D3A");
+    assert_eq!(colours(&e)[0], "2E7D32");
     cmd(&mut e, r#"{"cmd":"undo"}"#);
     assert_eq!(colours(&e), ocean);
     // Saved with the theme part and the attributes; reopened in the same colours.

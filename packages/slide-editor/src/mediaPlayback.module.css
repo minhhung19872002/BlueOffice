@@ -10,3 +10,8 @@
 .field input[type='number'] {
   width: 56px;
 }
+
+.caption {
+  font-size: 12px;
+  white-space: nowrap;
+}

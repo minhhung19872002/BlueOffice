@@ -167,7 +167,8 @@ pub struct ThemeDef {
     pub minor: &'static str,
 }
 
-/// The BlueOffice themes (own names, palettes and font pairs).
+/// The BlueOffice themes (own names, palettes and font pairs). The one table of the names and
+/// colours of all apps: BlueSlide takes its colour sets from it.
 pub const THEMES: &[ThemeDef] = &[
     ThemeDef {
         id: "ocean",
@@ -183,8 +184,8 @@ pub const THEMES: &[ThemeDef] = &[
         id: "bamboo",
         name: "BlueOffice Bamboo",
         colors: [
-            "000000", "FFFFFF", "23412B", "EEF3E8", "3C7D3A", "8DB03F", "C9A227", "7B5E3B",
-            "2F7F79", "A04E3A", "2F7F79", "7B5E3B",
+            "000000", "FFFFFF", "1E3B2A", "EEF4EC", "2E7D32", "9CCC65", "00897B", "FBC02D",
+            "6D4C41", "558B2F", "00695C", "4E342E",
         ],
         major: "Times New Roman",
         minor: "Times New Roman",
@@ -203,13 +204,12 @@ pub const THEMES: &[ThemeDef] = &[
         id: "slate",
         name: "BlueOffice Slate",
         colors: [
-            "000000", "FFFFFF", "2F3A44", "ECEFF1", "4F6D7A", "9AA5AE", "C5A880", "6B8F71",
-            "A86B6B", "56748F", "4F6D7A", "A86B6B",
+            "000000", "FFFFFF", "263238", "ECEFF1", "455A64", "78909C", "26A69A", "EF6C00",
+            "5E35B1", "9E9D24", "0277BD", "5E35B1",
         ],
         major: "Calibri",
         minor: "Calibri",
     },
-    // The names and palettes below are those of BlueSlide (`slide_edit::theme_library`).
     ThemeDef {
         id: "harbor",
         name: "BlueOffice Harbor",
@@ -1496,10 +1496,10 @@ mod tests {
         assert_eq!(d.theme_fonts.major_latin, "Times New Roman");
         let xml = d.design.theme_xml.as_deref().unwrap();
         assert!(xml.contains("name=\"BlueOffice Bamboo\""));
-        assert!(xml.contains("<a:accent1><a:srgbClr val=\"3C7D3A\"/></a:accent1>"));
+        assert!(xml.contains("<a:accent1><a:srgbClr val=\"2E7D32\"/></a:accent1>"));
         // Heading 1 takes accent 1 and the major font; Normal the minor font.
         let h1 = d.style("Heading1").unwrap();
-        assert_eq!(h1.rpr.color, Color::from_hex("3C7D3A"));
+        assert_eq!(h1.rpr.color, Color::from_hex("2E7D32"));
         assert_eq!(h1.rpr.theme_ascii.as_deref(), Some("majorHAnsi"));
         assert_eq!(
             d.style("Normal").unwrap().rpr.theme_ascii.as_deref(),

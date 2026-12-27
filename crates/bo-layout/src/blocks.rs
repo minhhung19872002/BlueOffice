@@ -6,6 +6,7 @@
 //! band are relative to its top-left corner (x = 0 is the left edge of the
 //! content box the band was laid out for).
 
+use crate::cellwrap::{stack_around, CellRoom, CellWrap};
 use crate::drawing::Float;
 use crate::paragraph::{layout_paragraph, FieldContext, LayoutCache, ParaInput, RelLine, WrapZone};
 use crate::style::{para_props, ListCounters};
@@ -55,6 +56,9 @@ pub(crate) struct Ctx<'a> {
     /// x from its left) narrowing its lines to the frame each will stand in. Taken by
     /// that stack only (nested stacks such as table cells do not see them).
     pub story_zones: Option<Vec<WrapZone>>,
+    /// Objects the text of the next stack, a table cell, flows around. Taken by that stack
+    /// only, as [`Ctx::story_zones`].
+    pub cell_wrap: Option<CellWrap>,
     /// Shading behind the paragraphs being stacked (a table cell's fill): auto-coloured
     /// text on a dark one is drawn white (see `crate::style::auto_text_on`).
     pub background: Option<Color>,
@@ -947,14 +951,26 @@ pub(crate) fn stack_blocks(
 }
 
 /// Stack a header or footer, whose floating frames do not advance its text flow; with `body`
-/// its paragraphs are numbered like the body's.
+/// its paragraphs are numbered like the body's. From compatibility mode 15 on its text flows
+/// around its own objects (measured, layout round 19: 66 headers).
 pub(crate) fn stack_header_footer(
     ctx: &mut Ctx<'_>,
     blocks: &[Block],
     width: f32,
+    setup: &bo_model::PageSetup,
     body: bool,
 ) -> Result<Stack, LayoutError> {
-    stack_blocks_impl(ctx, blocks, width, body, None, true)
+    if !ctx.doc.modern_layout() {
+        return stack_blocks_impl(ctx, blocks, width, body, None, true);
+    }
+    let room = CellRoom {
+        width,
+        margins: (setup.margin_left.to_pt(), setup.margin_right.to_pt()),
+        page: true,
+    };
+    stack_around(ctx, blocks, room, |ctx| {
+        stack_blocks_impl(ctx, blocks, width, body, None, true)
+    })
 }
 
 fn header_frame(
@@ -1077,6 +1093,7 @@ fn stack_blocks_impl(
 ) -> Result<Stack, LayoutError> {
     let mut st = Stack::default();
     let story = ctx.story_zones.take();
+    let mut cell = ctx.cell_wrap.take();
     let inherited_frames = header_footer
         && (ctx.doc.default_para.floating_frame.is_some()
             || ctx
@@ -1173,6 +1190,9 @@ fn stack_blocks_impl(
                     pb
                 };
                 let mut before = pb.space_before;
+                // Objects are placed from the top of the space before that exceeds the space
+                // after above (measured in table cells, layout round 19).
+                let mut lead = before;
                 let spacing_prev = group
                     .as_ref()
                     .map(|(_, previous)| previous)
@@ -1188,6 +1208,7 @@ fn stack_blocks_impl(
                             after = 0.0;
                         }
                     }
+                    lead = (before - *pa).max(0.0);
                     before = if group.is_some() {
                         crate::flow::collapse_spacing(&mut frame_offset, *pa, after, before)
                     } else {
@@ -1221,6 +1242,29 @@ fn stack_blocks_impl(
                     }
                     _ => pb,
                 };
+                // Objects of the paragraph, and its lines around those of the cell.
+                let mut tops = Vec::new();
+                let pb = match &mut cell {
+                    Some(c) if frame.is_none() => {
+                        if !c.place(k, &pb.floats, y - lead, &st.bands, &mut tops) {
+                            break;
+                        }
+                        let first = pb.lines.first().map_or(0.0, |l| l.text_h);
+                        y = c.skip(y - lead, lead + first) + lead;
+                        let local = c.zones(y, lead);
+                        if local.is_empty() {
+                            pb
+                        } else {
+                            let again = rewrap_story_para(ctx, p, &pb, paragraph_width, &local)?;
+                            if joined_above.is_some() || joined_below {
+                                regroup(&again, joined_above.is_some(), joined_below)
+                            } else {
+                                again
+                            }
+                        }
+                    }
+                    _ => pb,
+                };
                 let y0 = y;
                 let first_idx = st.bands.len();
                 // The empty paragraph that must follow a nested table at the end of a cell
@@ -1241,6 +1285,9 @@ fn stack_blocks_impl(
                     }
                     let h = band.h;
                     band.widow_control = pb.widow_control && !band.lines.is_empty();
+                    if let Some(c) = cell.as_ref().filter(|_| !hidden) {
+                        y = c.skip(y, band.text_h);
+                    }
                     st.bands.push((y, band));
                     y += h;
                 }
@@ -1266,9 +1313,9 @@ fn stack_blocks_impl(
                         open = Some((d.clone(), y));
                     }
                 }
-                let _ = y0;
-                for f in pb.floats {
-                    st.floats.push((y0, f));
+                for (i, f) in pb.floats.into_iter().enumerate() {
+                    st.floats
+                        .push((tops.get(i).copied().unwrap_or(y0 - lead), f));
                 }
                 if !hidden {
                     y += pb.space_after;
@@ -1331,8 +1378,9 @@ fn stack_blocks_impl(
             }
         }
     }
-    st.h = y.max(0.0);
+    st.h = y.max(cell.as_ref().map_or(0.0, |c| c.low));
     ctx.story_zones = story;
+    ctx.cell_wrap = cell;
     Ok(st)
 }
 
@@ -2272,6 +2320,11 @@ pub(crate) fn layout_table(
                 }
                 None => &cell.blocks,
             };
+            let room = |w: f32| CellRoom {
+                width: (w - ml - mr).max(1.0),
+                margins: (ml, mr),
+                page: false,
+            };
             let saved_background = ctx.background;
             let nested = std::mem::replace(&mut ctx.in_cell, true);
             let outer = std::mem::replace(&mut ctx.vertical, rot != 0);
@@ -2303,7 +2356,10 @@ pub(crate) fn layout_table(
                 } else {
                     w
                 };
-                stack_blocks(ctx, cell_blocks, (lw - ml - mr).max(1.0), body, None)?
+                let room = room(lw);
+                stack_around(ctx, cell_blocks, room, |ctx| {
+                    stack_blocks(ctx, cell_blocks, room.width, body, None)
+                })?
             };
             ctx.background = saved_background;
             ctx.in_cell = nested;
@@ -2323,10 +2379,9 @@ pub(crate) fn layout_table(
             // Floating pictures inside cells are positioned relative to the cell (approximation).
             for (top, f) in stack.floats {
                 let img = &f.img;
-                let (ix, iy) = img
-                    .anchor
-                    .as_ref()
-                    .map_or((0.0, 0.0), |a| (a.x.to_pt(), a.y.to_pt()));
+                let (ix, iy) = img.anchor.as_ref().map_or((0.0, 0.0), |a| {
+                    (room(w).object_x(a, img.width.to_pt()), a.y.to_pt())
+                });
                 let mut band = Band::empty(0.0);
                 if let Some(d) = &f.drawing {
                     let (items, lines) = d.placed(ix, 0.0, f.para);

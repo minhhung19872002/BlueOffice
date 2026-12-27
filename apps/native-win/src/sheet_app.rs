@@ -622,7 +622,7 @@ impl Shell {
         let sheet = self.view.view().sheet();
         if let Ok(bytes) = self.view.view_mut().engine_mut().save("recovery", sheet) {
             let _ = std::fs::create_dir_all(&dir);
-            let _ = std::fs::write(dir.join(format!("{name} (AutoRecover).xlsx")), bytes);
+            let _ = bo_savefile::write(&dir.join(format!("{name} (AutoRecover).xlsx")), &bytes);
         }
     }
 

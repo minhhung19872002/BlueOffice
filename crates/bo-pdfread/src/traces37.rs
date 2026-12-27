@@ -70,7 +70,7 @@ fn shown_loses(was: &Object, now: &Object, fresh: &HashSet<ObjectId>) -> bool {
 }
 
 /// Every object `o` refers to.
-fn refs(o: &Object, out: &mut Vec<ObjectId>) {
+pub(super) fn refs(o: &Object, out: &mut Vec<ObjectId>) {
     match o {
         Object::Reference(r) => out.push(*r),
         Object::Array(a) => a.iter().for_each(|v| refs(v, out)),
@@ -81,9 +81,9 @@ fn refs(o: &Object, out: &mut Vec<ObjectId>) {
 }
 
 impl PdfDocument {
-    /// Look at what a finished step took out of the file; whether a page showed it.
-    pub(super) fn note_lost(&mut self, step: &Step) -> bool {
-        let mut shown = false;
+    /// Look at what a finished step took out of the file; where a page showed it.
+    pub(super) fn note_lost(&mut self, step: &Step) -> HashSet<ObjectId> {
+        let mut cut = HashSet::new();
         let e = &mut self.edit;
         e.fresh
             .extend(step.before.iter().filter(|b| b.1.is_none()).map(|b| b.0));
@@ -95,14 +95,19 @@ impl PdfDocument {
             if !e.lost {
                 e.lost = loses(was, now, &e.fresh, DEPTH);
             }
-            shown = shown || shown_loses(was, now, &e.fresh);
+            if shown_loses(was, now, &e.fresh) {
+                cut.insert(*id);
+            }
         }
-        shown
+        cut
     }
 
     /// Whether the next save writes the file anew because something was taken out of it.
     pub(crate) fn leaves_out(&self) -> bool {
-        self.edit.lost && !self.edit.structural && self.fault().is_none() && !self.signed_fields()
+        !self.edit.structural
+            && self.fault().is_none()
+            && !self.signed_fields()
+            && (self.edit.lost || self.spare_changed())
     }
 
     /// Something was taken out, but the next save has to append to the signed file: what was
@@ -119,6 +124,7 @@ impl PdfDocument {
         if self.edit.absent.is_empty() {
             return out;
         }
+        let spare = self.spare();
         let mut have: HashSet<ObjectId> = out.iter().copied().collect();
         let mut at = 0;
         while let Some(id) = out.get(at).copied() {
@@ -127,7 +133,7 @@ impl PdfDocument {
             if let Some(o) = self.doc.objects.get(&id) {
                 refs(o, &mut to);
             }
-            to.retain(|r| self.edit.absent.contains(r) && have.insert(*r));
+            to.retain(|r| self.edit.absent.contains(r) && !spare.contains(r) && have.insert(*r));
             out.extend(to);
         }
         out

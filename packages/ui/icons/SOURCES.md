@@ -489,6 +489,7 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `insert.picture` | Lucide (ISC) `ImagePlus` |
 | `insert.pictureInCell` | Bluestar — tự vẽ (`custom.tsx` ColorPictureInCell) |
 | `insert.pivot` | Bluestar — tự vẽ (`custom.tsx` ColorPivot) |
+| `insert.pivotRecommended` | Bluestar — tự vẽ (`custom.tsx` ColorRecommendedPivots) |
 | `insert.rect` | Lucide (ISC) `Square` |
 | `insert.sectionBreak` | Lucide (ISC) `SeparatorHorizontal` |
 | `insert.shapes` | Bluestar — tự vẽ (`custom.tsx` ColorShapes) |

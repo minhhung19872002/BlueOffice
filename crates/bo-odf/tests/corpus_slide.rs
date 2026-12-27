@@ -491,6 +491,9 @@ const KNOWN: &[(&str, usize)] = &[
     ("animations", 3),
     ("background gradient", 50),
     ("shadow blur", 100),
+    // Text that shrinks without a stored scale gets one when a converted deck is opened
+    // (`slide_edit::fit::store_missing`); a .pptx without one is shown at full size.
+    ("text autofit", 1),
     ("transition sound", 100),
 ];
 

@@ -964,7 +964,11 @@ impl Writer<'_> {
                     "<w:footnoteRef/>"
                 }),
                 RunContent::Opaque(r) if bo_model::index::is_ruby_xml(&r.xml) => {
+                    // One `w:ruby` stands alone in its run: a second one, or text beside it, is
+                    // refused although CT_R (§17.3.2.25) has them as a choice.
+                    flush(&mut out, &mut cur);
                     cur.push_str(&ruby_text(&r.xml, deleted));
+                    flush(&mut out, &mut cur);
                 }
                 RunContent::Opaque(r) => cur.push_str(&r.xml),
                 // §17.3.3.19 object (CORE-EMBED-001); a new linked object goes into the

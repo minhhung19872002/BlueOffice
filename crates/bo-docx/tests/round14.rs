@@ -500,3 +500,27 @@ fn a_deleted_phonetic_guide_has_deleted_text() {
     let xml = edited_body(&del, |d| run(d, false));
     assert!(xml.contains(&ruby("w:t")), "{xml}");
 }
+
+// ECMA-376 Part 1, §17.3.3.25 ruby: text and guides of equal formatting are one run of the model
+// (after a paste, say); in the file each guide has its own run.
+#[test]
+fn each_phonetic_guide_has_its_own_run() {
+    let ruby = r"<w:ruby><w:rubyPr/><w:rt><w:r><w:t>a</w:t></w:r></w:rt><w:rubyBase><w:r><w:t>b</w:t></w:r></w:rubyBase></w:ruby>";
+    let xml = edited_body(
+        &format!("<w:p><w:r>{ruby}</w:r><w:r>{ruby}</w:r></w:p>"),
+        |d| {
+            let Block::Paragraph(p) = &mut d.sections[0].blocks[0] else {
+                panic!("a paragraph")
+            };
+            let mut second = p.runs.remove(1).content;
+            let first = &mut p.runs[0].content;
+            first.push(bo_model::RunContent::Text("x".into()));
+            first.append(&mut second);
+        },
+    );
+    assert_eq!(
+        xml.matches(&format!("<w:r>{ruby}</w:r>")).count(),
+        2,
+        "{xml}"
+    );
+}

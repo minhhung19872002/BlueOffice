@@ -358,6 +358,7 @@ fn exit(ed: &mut SlideEditor, pres: &mut Presentation, out: &mut Outcome) {
             before: ed.sel.clone(),
             after: ed.sel.clone(),
             typing: None,
+            view_only: false,
         });
         ed.redo.clear();
     }
@@ -2083,6 +2084,7 @@ fn add_master(tx: &mut Tx<'_>, sel: &mut SlideSel, name: &str) -> R<()> {
         height: if size.cy > 0 { size.cy } else { 6_858_000 },
         slides: Vec::new(),
         title: None,
+        ..bo_pptx::build::DeckSpec::default()
     })
     .map_err(|_| EditError::Refused("badMaster"))?;
     let src = bo_pptx::read_pptx(&bytes).map_err(|_| EditError::Refused("badMaster"))?;

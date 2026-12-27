@@ -13,8 +13,12 @@
 
 use super::compute::{ColKind, Layout, RowKind};
 use crate::style::{apply_borders, apply_patch, BorderPreset, BorderSpec, StylePatch};
-use crate::table_style::{GalleryEntry, PreviewRow};
-use bo_model::sheet::{CellRange, CellRef, PivotStyleInfo, ThemeColors, Workbook};
+use crate::table_style::{Edge, GalleryEntry, Look, PreviewRow};
+use bo_model::sheet::{
+    BorderEdge, Cell, CellRange, CellRef, PivotLayout, PivotStyleInfo, PivotTable, ThemeColors,
+    Workbook,
+};
+use std::ops::Range;
 
 /// The theme colour of a style number (`RRGGBB`): dark 1, then accent 1–6 in turn
 /// (SpreadsheetML theme indexes: 1 = dk1, 4–9 = accent1–6).
@@ -554,28 +558,217 @@ fn apply_measured(
             RowKind::Blank => {}
         }
     }
-    // Bold subtotal / grand total columns.
+    // Outer labels beside the items (tabular form) look like a subheading.
+    if lay.tabular && labels > 1 && info.show_row_headers {
+        let patch = StylePatch {
+            fill_color: e[2].fill.clone(),
+            font_color: e[2].font.clone(),
+            bold: Some(e[2].bold),
+            ..StylePatch::default()
+        };
+        let inner = StylePatch {
+            bold: Some(e[2].bold),
+            ..StylePatch::default()
+        };
+        for (r, _) in (lay.row_kinds.iter().enumerate()).filter(|(_, k)| **k == RowKind::Data) {
+            let at = |c: u32| CellRef::new(body.row + r as u32, body.col + c);
+            apply_patch(wb, sheet, CellRange::single(at(0)), &patch);
+            if labels > 2 {
+                apply_patch(wb, sheet, CellRange::new(at(1), at(labels - 2)), &inner);
+            }
+        }
+    }
+    // Subtotal columns; the grand total column looks like the others below its header.
+    let total = subtotal_column(&info.name, wb.theme.as_ref());
     let top = body.row + lay.first_data_row;
     let bottom = body.row + lay.height - 1;
     if top <= bottom {
         for ((col, _), kind) in lay.data_cols.iter().zip(&lay.col_kinds) {
-            let on = match kind {
-                ColKind::Grand => info.show_last_column,
-                ColKind::Subtotal => true,
-                ColKind::Data => false,
-            };
-            if on {
-                apply_patch(
-                    wb,
-                    sheet,
-                    CellRange::new(
-                        CellRef::new(top, body.col + col),
-                        CellRef::new(bottom, body.col + col),
-                    ),
-                    &bold,
-                );
+            if *kind != ColKind::Subtotal || total == StylePatch::default() {
+                continue;
+            }
+            for (r, k) in lay.row_kinds.iter().enumerate() {
+                if *k == RowKind::Data {
+                    let at = CellRef::new(body.row + r as u32, body.col + col);
+                    apply_patch(wb, sheet, CellRange::single(at), &total);
+                }
             }
         }
+    }
+}
+
+/// How a built-in style marks a subtotal column on the item lines: shaded in Light15–21,
+/// Medium15–21 and Dark15–21, bold in Medium8–14, else like the others (measured black-box on
+/// all 84 styles).
+fn subtotal_column(name: &str, theme: Option<&ThemeColors>) -> StylePatch {
+    let rest = name.trim_start_matches("PivotStyle");
+    let family = rest.trim_end_matches(|c: char| c.is_ascii_digit());
+    let number: usize = rest[family.len()..].parse().unwrap_or(0);
+    let tinted = |index: u32, tint: f64| {
+        let rgb = crate::color::theme_rgb(index, theme);
+        Some(crate::color::hex(crate::color::apply_tint(rgb, tint)))
+    };
+    let own = 3 + (number.saturating_sub(1) % 7) as u32;
+    let fill = match (family, number) {
+        ("Light", 15..=21) => tinted(1, 0.85),
+        ("Medium", 15) => tinted(0, -0.25),
+        ("Medium", 16..=21) => tinted(own, 0.6),
+        ("Dark", 15) => tinted(1, 0.5),
+        ("Dark", 16..=21) => tinted(own, -0.25),
+        _ => None,
+    };
+    StylePatch {
+        fill_color: fill,
+        bold: (family == "Medium" && (8..=14).contains(&number)).then_some(true),
+        ..StylePatch::default()
+    }
+}
+
+/// The part of the report `pt` within `rows`, as the lines and columns its file names
+/// (`rowItems`, `colItems`), and the sheet row of its first line. `None` when they do not
+/// describe the report.
+fn layout_of(pt: &PivotTable, rows: &Range<u32>) -> Option<(Layout, u32)> {
+    let area = pt.location;
+    let height = area.last.row - area.first.row + 1;
+    let head = pt.first_data_row;
+    if head > height || pt.row_items.len() as u64 != u64::from(height - head) {
+        return None;
+    }
+    let first = area.first.row + head;
+    // An even number of lines is left out above: bands keep their colours.
+    let skip = (rows.start.saturating_sub(first) / 2 * 2).min(height - head);
+    let shown = rows.end.saturating_sub(first).min(height - head);
+    let levels = pt.rows.len() + usize::from(pt.data_on_rows);
+    let mut lay = Layout {
+        width: area.last.col - area.first.col + 1,
+        height: head + shown.saturating_sub(skip),
+        first_data_row: head,
+        first_data_col: pt.first_data_col,
+        tabular: pt.layout == PivotLayout::Tabular,
+        bold_rows: (0..head).collect(),
+        row_kinds: vec![RowKind::Header; head as usize],
+        ..Layout::default()
+    };
+    for item in pt.row_items.iter().take(shown as usize).skip(skip as usize) {
+        let kind = match item.kind.as_str() {
+            "" | "data" => {
+                let depth = item.repeat as usize + item.items.len();
+                if depth < levels && !lay.tabular {
+                    RowKind::Group
+                } else {
+                    RowKind::Data
+                }
+            }
+            "grand" => RowKind::Grand,
+            "blank" => RowKind::Blank,
+            _ => RowKind::Subtotal,
+        };
+        if matches!(kind, RowKind::Group | RowKind::Subtotal) {
+            lay.bold_rows.push(lay.row_kinds.len() as u32);
+        }
+        lay.row_kinds.push(kind);
+    }
+    for (i, item) in pt.col_items.iter().enumerate() {
+        let col = pt.first_data_col + i as u32;
+        if col >= lay.width {
+            break;
+        }
+        lay.data_cols.push((col, item.data_index as usize));
+        lay.col_kinds.push(match item.kind.as_str() {
+            "" | "data" | "blank" => ColKind::Data,
+            "grand" => ColKind::Grand,
+            _ => ColKind::Subtotal,
+        });
+    }
+    // Above the headers there is nothing to leave out, so the lines start `skip` lower.
+    Some((lay, skip))
+}
+
+/// What the styles of the sheet's reports draw in `rows` × `cols`. A report written by the
+/// reference keeps only number formats in its cells (§18.10.1 `pivotTableStyleInfo`); the look
+/// comes from the style. Reports without a built-in style have none.
+pub(crate) fn looks(
+    wb: &Workbook,
+    sheet: usize,
+    rows: &Range<u32>,
+    cols: &Range<u32>,
+) -> Vec<(u32, u32, Look)> {
+    let mut out = Vec::new();
+    let Some(ws) = wb.sheets.get(sheet) else {
+        return out;
+    };
+    for pt in &ws.pivots {
+        let area = pt.location;
+        let apart = area.first.row >= rows.end
+            || area.last.row < rows.start
+            || area.first.col >= cols.end
+            || area.last.col < cols.start;
+        let built_in = pt
+            .style
+            .as_ref()
+            .filter(|s| elements(&s.name, None).is_some());
+        let (Some(info), false) = (built_in, apart) else {
+            continue;
+        };
+        let Some((lay, skip)) = layout_of(pt, rows) else {
+            continue;
+        };
+        // The formatting of a report made here, on a sheet of its own.
+        let mut own = Workbook::new();
+        own.theme.clone_from(&wb.theme);
+        apply(
+            &mut own,
+            0,
+            CellRef::new(0, area.first.col),
+            &lay,
+            Some(info),
+        );
+        for (&(r, c), cell) in &own.sheets[0].cells {
+            let row = area.first.row + r + if r < lay.first_data_row { 0 } else { skip };
+            if rows.contains(&row) && cols.contains(&c) {
+                out.push((row, c, look(&own, cell)));
+            }
+        }
+    }
+    out
+}
+
+fn look(wb: &Workbook, cell: &Cell) -> Look {
+    let Some(xf) = wb.styles.xf(cell.style) else {
+        return Look::default();
+    };
+    let font = wb.styles.fonts.get(xf.font_id as usize);
+    let border = wb.styles.borders.get(xf.border_id as usize);
+    let edge = |e: Option<&BorderEdge>| {
+        let e = e?;
+        let style = e.style.as_deref().filter(|s| *s != "none")?;
+        let c = crate::color::resolve_color(e.color.as_ref()?, None)?;
+        Some(Edge {
+            color: crate::color::hex((c.0, c.1, c.2)),
+            width: match style {
+                "medium" => 2,
+                "thick" => 3,
+                _ => 1,
+            },
+            double: style == "double",
+        })
+    };
+    // A font without a colour of its own has the first font's, which a new workbook has too.
+    let plain = wb.styles.fonts.first().and_then(|f| f.color.as_ref());
+    Look {
+        fill: crate::color::cell_fill_rgb(wb, cell).map(crate::color::hex),
+        font: font
+            .and_then(|f| f.color.as_ref())
+            .filter(|c| Some(*c) != plain)
+            .and_then(|c| crate::color::resolve_color(c, wb.theme.as_ref()))
+            .map(|c| crate::color::hex((c.0, c.1, c.2))),
+        bold: font.is_some_and(|f| f.bold),
+        borders: [
+            edge(border.map(|b| &b.top)),
+            edge(border.map(|b| &b.bottom)),
+            None,
+            None,
+        ],
     }
 }
 

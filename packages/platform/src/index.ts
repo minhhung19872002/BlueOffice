@@ -41,6 +41,7 @@ export {
   shouldCheckForUpdates,
   updateNotice,
 } from './shared';
+export { CLIP_MIME, ownForm } from './clipboard';
 export * from './sheet';
 export * from './fileVariants';
 export * from './saveTarget';

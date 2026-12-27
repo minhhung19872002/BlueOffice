@@ -594,6 +594,19 @@
   }
 }
 
+.mathZone {
+  fill: none;
+  stroke: #8a8a8a;
+  stroke-width: 1px;
+}
+
+.mathSlot {
+  fill: none;
+  stroke: #777;
+  stroke-width: 1px;
+  stroke-dasharray: 1 2;
+}
+
 .textSel {
   fill: rgb(37 99 235 / 28%);
   stroke: none;

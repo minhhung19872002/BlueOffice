@@ -49,7 +49,8 @@ pub struct RenderOptions {
     pub header_text: Rgba,
     /// Colour of the lines between header cells.
     pub header_line: Rgba,
-    /// Font size of header labels in points.
+    /// Largest font size of header labels in points: they have the size of the workbook's
+    /// first font up to it.
     pub header_font_size: f32,
     /// Serial date-time for `TODAY()`/`NOW()` in conditional formats.
     pub now: Option<f64>,
@@ -104,7 +105,7 @@ impl Default for RenderOptions {
             header_background: Rgba(0xF3, 0xF4, 0xF6, 255),
             header_text: Rgba(0x3C, 0x40, 0x43, 255),
             header_line: Rgba(0xC0, 0xC4, 0xC8, 255),
-            header_font_size: 9.0,
+            header_font_size: 11.0,
             now: None,
             charts: true,
             frames: false,
@@ -996,25 +997,22 @@ impl Renderer<'_> {
                 continue;
             }
             let at = pt.location.first;
-            // A funnel when the first row field has hidden items or a label / value filter.
-            let filtered = |f: Option<&u32>| {
-                f.is_some_and(|f| {
+            // A funnel when a field of the axis has hidden items or a label / value filter:
+            // its fields share the one button.
+            let filtered = |fields: &[u32]| {
+                fields.iter().any(|f| {
                     !pt.field(*f).hidden.is_empty()
                         || pt.field_filters.iter().any(|x| x.field == *f)
                 })
             };
             if !pt.rows.is_empty() && pt.first_data_row > 0 {
-                buttons.push((
-                    at.row + pt.first_data_row - 1,
-                    at.col,
-                    filtered(pt.rows.first()),
-                ));
+                buttons.push((at.row + pt.first_data_row - 1, at.col, filtered(&pt.rows)));
             }
             if !pt.cols.is_empty() && pt.first_header_row > 0 {
                 buttons.push((
                     at.row + pt.first_header_row - 1,
                     at.col + pt.first_data_col,
-                    filtered(pt.cols.first()),
+                    filtered(&pt.cols),
                 ));
             }
         }
@@ -1931,6 +1929,10 @@ impl Renderer<'_> {
                     HAlign::Left
                 }
             }
+            // Text straight up or down keeps its side of the column's start in a right-to-left
+            // sheet, unlike slanted text (measured black-box).
+            Some(90 | 180) if p.rtl && halign == HAlign::Left => HAlign::Right,
+            Some(90 | 180) if p.rtl && halign == HAlign::Right => HAlign::Left,
             _ => halign,
         };
         // §18.8.1 alignment/@shrinkToFit: scale the font down until the (unwrapped,
@@ -2239,8 +2241,13 @@ impl Renderer<'_> {
         self.out.push(Command::PopClip);
     }
 
+    /// The label of a row or column: in the middle, a tall row's on the line where its cells
+    /// have their text (at the bottom), as the reference.
     fn header_label(&mut self, text: &str, r: Rect) {
-        let size = self.opts.header_font_size;
+        let own = (self.wb.styles.fonts.first()).and_then(|f| f.size);
+        let mut size = own
+            .map_or(11.0, |s| s as f32)
+            .min(self.opts.header_font_size);
         let name = self
             .wb
             .styles
@@ -2252,12 +2259,19 @@ impl Renderer<'_> {
             return;
         };
         let info = self.fonts.info(face).clone();
+        // Row numbers of many digits get smaller rather than cut.
+        let room = (r.w - 2.0).max(1.0);
+        let mut w = self.measure(face, text, size);
+        if w > room && text.starts_with(|c: char| c.is_ascii_digit()) {
+            size = (f64::from(size) * room / w) as f32;
+            w = self.measure(face, text, size);
+        }
         let upem = f64::from(info.units_per_em.max(1));
         let ascent = f64::from(info.ascender) * f64::from(size) / upem;
         let descent = -f64::from(info.descender) * f64::from(size) / upem;
-        let w = self.measure(face, text, size);
         let x = r.x + (r.w - w) / 2.0;
-        let baseline = r.y + (r.h - ascent - descent) / 2.0 + ascent;
+        let line = r.h.min(self.geom.metrics.default_row_height_pt);
+        let baseline = r.y + r.h - (line - ascent - descent) / 2.0 - descent;
         let color = self.opts.header_text;
         self.emit_text(face, text, size, x, baseline, color);
     }
@@ -2348,6 +2362,11 @@ impl Renderer<'_> {
                             continue;
                         }
                         let y = p.to_screen_y(self.geom.row_y(r));
+                        if y < band.y - 1e-6 {
+                            // The hidden near edge of a row cut by scrolling: a line without
+                            // width tells it to the editor (nothing is drawn).
+                            self.line(side, y, side + vp.header_width, y, 0.0, line);
+                        }
                         let cell = Rect {
                             x: side,
                             y,
@@ -2706,6 +2725,40 @@ mod tests {
     }
 
     #[test]
+    fn row_numbers_stand_where_the_cells_have_their_text() {
+        if fonts().is_empty() {
+            return;
+        }
+        let mut wb = workbook();
+        let ws = &mut wb.sheets[0];
+        ws.cells.clear();
+        ws.rows.entry(1).or_default().height = Some(60.0);
+        ws.rows.entry(1).or_default().custom_height = true;
+        let label = |wb: &Workbook, scroll: u32, want: &str| {
+            let geom = SheetGeometry::with_metrics(&wb.sheets[0], SheetMetrics::default());
+            let mut vp = Viewport::new(400.0, 200.0);
+            vp.scroll_y = geom.row_y(scroll);
+            let o = RenderOptions::default();
+            let page = render_viewport(wb, 0, &geom, &vp, &o, &mut fonts());
+            let run = page.commands.iter().find_map(|c| match c {
+                Command::Glyphs { text, y, size, .. } if text == want => Some((*y, *size)),
+                _ => None,
+            });
+            run.unwrap_or_else(|| panic!("{want}"))
+        };
+        // Rows of 15 and 60 points under a header of 15: the same distance from the bottom.
+        let (one, two) = (label(&wb, 0, "1"), label(&wb, 0, "2"));
+        assert!(
+            ((30.0 - one.0) - (90.0 - two.0)).abs() < 1e-3,
+            "{one:?} {two:?}"
+        );
+        assert!(one.0 > 22.5 && one.0 < 30.0);
+        // The size of the cells; numbers that would not fit get smaller.
+        assert!((one.1 - 11.0).abs() < 1e-3);
+        assert!(label(&wb, 1_048_500, "1048501").1 < 11.0);
+    }
+
+    #[test]
     fn draws_sparklines_in_their_cells() {
         let mut wb = Workbook::new();
         for (c, v) in [1.0, 3.0, 2.0].iter().enumerate() {
@@ -3035,11 +3088,12 @@ mod tests {
     }
 
     /// Bounding box of the only turned line of a sheet with `text` in C3, drawn at 0,0.
-    fn turned(value: CellValue, rotation: u32, rtl: bool) -> (Rect, f64) {
+    fn turned(value: CellValue, rotation: u32, rtl: bool, horizontal: Option<&str>) -> (Rect, f64) {
         let mut wb = workbook();
         let xf = wb.styles.add_xf(CellXf {
             alignment: Some(CellAlignment {
                 text_rotation: Some(rotation),
+                horizontal: horizontal.map(str::to_owned),
                 ..CellAlignment::default()
             }),
             ..CellXf::default()
@@ -3096,12 +3150,30 @@ mod tests {
             (180, true, false, false),
         ] {
             for value in [text(), CellValue::Number(12.0)] {
-                let (at, sin) = turned(value, rotation, rtl);
+                let (at, sin) = turned(value, rotation, rtl, None);
                 assert_eq!(sin > 0.0, rises, "{rotation} {rtl}");
                 assert_eq!(at.x < 0.5, left, "{rotation} {rtl}");
             }
-            let (at, _) = turned(CellValue::Bool(true), rotation, rtl);
+            let (at, _) = turned(CellValue::Bool(true), rotation, rtl, None);
             assert!((at.x - 0.5).abs() < 1e-3, "{rotation} {rtl}");
+        }
+        // Left and right as set: only upright text changes sides in a right-to-left sheet.
+        for (rotation, rtl, same) in [
+            (45, false, true),
+            (90, false, true),
+            (45, true, true),
+            (135, true, true),
+            (90, true, false),
+            (180, true, false),
+        ] {
+            for side in ["left", "right"] {
+                let (at, _) = turned(text(), rotation, rtl, Some(side));
+                assert_eq!(
+                    at.x < 0.5,
+                    (side == "left") == same,
+                    "{rotation} {rtl} {side}"
+                );
+            }
         }
     }
 

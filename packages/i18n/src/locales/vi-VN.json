@@ -1137,6 +1137,7 @@
       "linear": "Dạng tuyến tính",
       "professional": "Dạng chuyên nghiệp",
       "editInPlace": "Sửa phương trình tại chỗ",
+      "dialog": "Trình soạn phương trình…",
       "unicode": "Unicode",
       "latex": "LaTeX",
       "text": "Văn bản",
@@ -2151,6 +2152,7 @@
       "labels": {
         "grandTotal": "Tổng cộng",
         "total": "Tổng",
+        "totalOf": "Tổng {value}",
         "values": "Giá trị",
         "all": "(Tất cả)",
         "multiple": "(Nhiều mục)",
@@ -22759,6 +22761,7 @@
     "reading": "Đang đọc các trang..."
   },
   "engineErrors": {
+    "cutNotCopied": "Khay nhớ tạm không nhận nội dung nên phần đã chọn được giữ lại. Hãy thử lại.",
     "noSelection": "Hãy chọn đối tượng trước.",
     "noSlide": "Không có trang chiếu này.",
     "noText": "Không có văn bản ở đây.",

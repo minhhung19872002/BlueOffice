@@ -7,7 +7,8 @@ import { screenColorPicker } from '../web/eyeDropper';
 import { invoke } from '@tauri-apps/api/core';
 import { emit, listen } from '@tauri-apps/api/event';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
-import { BrowserClipboard, FileAccessStorage, LocalPreferences, LocalRecentFiles } from '../shared';
+import { DesktopClipboard } from '../clipboard';
+import { FileAccessStorage, LocalPreferences, LocalRecentFiles } from '../shared';
 import type { ReplaceResult } from '../saveTarget';
 import { DesktopDisplays } from './displays';
 import type {
@@ -717,7 +718,7 @@ export function createDesktopPlatform(opts: DesktopPlatformOptions = {}): Deskto
     },
     files,
     storage: opts.storage ? opts.storage(files) : new FileAccessStorage(files),
-    clipboard: new BrowserClipboard(),
+    clipboard: new DesktopClipboard(call),
     fonts: new NativeFontSource(call),
     print: new DesktopPrint(call),
     engine,

@@ -2,7 +2,10 @@
 //! (CORE-PASTE-001): the laid-out page cropped to the selection, rendered to PNG
 //! by the raster path used for printing previews.
 
+use crate::doc_preview::alone;
 use crate::{nav, Engine};
+use bo_edit::drawn::{Drawn, DrawnObject};
+use bo_model::{Document, Image};
 
 /// Pixels per point of the copied picture.
 const SCALE: f32 = 2.0;
@@ -10,6 +13,10 @@ const SCALE: f32 = 2.0;
 const MAX_SIDE: f32 = 4096.0;
 /// Margin around the selection (points).
 const PAD: f32 = 2.0;
+/// Room around a shape for its line (points).
+const EDGE: f32 = 1.0;
+/// Largest page of a document (points).
+const MAX_PAGE: f32 = 1584.0;
 
 impl Engine {
     /// PNG (base64) of the main-text selection as it is laid out, cropped to its
@@ -59,5 +66,124 @@ impl Engine {
             bo_raster::render_page_png_with(&cropped, &self.fonts, SCALE, &self.image_source())
                 .ok()?;
         Some(base64::engine::general_purpose::STANDARD.encode(png))
+    }
+
+    /// Give the session pictures of the selected objects other programs cannot draw.
+    pub(crate) fn draw_selection(&mut self) {
+        let Some(objects) = self.session.as_ref().map(bo_edit::Session::objects_to_draw) else {
+            return;
+        };
+        let drawn = match self.document().filter(|_| !objects.is_empty()).cloned() {
+            Some(doc) => self.drawn(&doc, &objects),
+            None => Drawn::new(),
+        };
+        if let Some(s) = self.session.as_mut() {
+            s.set_drawn(drawn);
+        }
+    }
+
+    /// Pictures of `objects` of `doc`, each drawn on a page of its own.
+    pub(crate) fn drawn(&mut self, doc: &Document, objects: &[Image]) -> Drawn {
+        let size = |i: &Image| {
+            let (w, h) = (i.width.to_pt().max(1.0), i.height.to_pt().max(1.0));
+            let a = (i.rotation as f32 / 60_000.0).to_radians();
+            let (s, c) = (a.sin().abs(), a.cos().abs());
+            // Lines go half over the edge.
+            let edge = if i.shape.is_some() { EDGE } else { 0.0 };
+            let (tw, th) = (w * c + h * s + 2.0 * edge, w * s + h * c + 2.0 * edge);
+            ((tw - w) / 2.0, (th - h) / 2.0, tw, th)
+        };
+        let fits = |i: &&Image| {
+            let (_, _, w, h) = size(i);
+            w <= MAX_PAGE && h <= MAX_PAGE
+        };
+        let list: Vec<&Image> = objects.iter().filter(fits).collect();
+        let mut pages: Option<Document> = None;
+        for i in &list {
+            let (x, y, w, h) = size(i);
+            let one = alone(doc, (*i).clone(), (x, y), (w, h));
+            match &mut pages {
+                Some(all) => all.sections.extend(one.sections),
+                None => pages = Some(one),
+            }
+        }
+        let mut out = Drawn::new();
+        let Some(mut pages) = pages else { return out };
+        for s in &mut pages.sections {
+            // Nothing but the object: the page is as large as it is.
+            let p = &mut s.page;
+            for m in [
+                &mut p.margin_top,
+                &mut p.margin_bottom,
+                &mut p.margin_left,
+                &mut p.margin_right,
+                &mut p.header,
+                &mut p.footer,
+            ] {
+                *m = bo_model::Twips(0);
+            }
+        }
+        let mut lone = Engine::new();
+        // The fonts are lent to the other engine and come back whatever happens in it.
+        std::mem::swap(&mut lone.fonts, &mut self.fonts);
+        if lone.load(pages, "copy.docx").is_ok() && lone.page_count() == list.len() {
+            for (n, i) in list.iter().enumerate() {
+                let (_, _, w, h) = size(i);
+                let scale = SCALE.min(MAX_SIDE / w.max(h));
+                if let Ok(png) = lone.render_png(n, scale) {
+                    let d = DrawnObject {
+                        png: std::sync::Arc::new(png),
+                        width: bo_model::Emu::from_pt(w),
+                        height: bo_model::Emu::from_pt(h),
+                    };
+                    out.insert(bo_model::fingerprint(*i), d);
+                }
+            }
+        }
+        std::mem::swap(&mut lone.fonts, &mut self.fonts);
+        out
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use crate::edit::Command;
+    use base64::Engine as _;
+
+    #[test]
+    fn objects_go_to_other_programs_as_pictures() {
+        // Charts, diagrams, cropped and turned pictures: how many there are.
+        for (name, n) in [
+            ("r13-23-bieu-do", 3),
+            ("r13-22-smartart", 2),
+            ("images-01-inline", 2),
+            ("images-03-crop-rotate", 2),
+            ("r14-19-ole-embedded-sheet", 1),
+        ] {
+            let path = format!(
+                "{}/../../tests/corpus/doc/{name}.docx",
+                env!("CARGO_MANIFEST_DIR")
+            );
+            let mut e = Engine::with_bundled_fonts();
+            e.open(&std::fs::read(path).unwrap(), "a.docx").unwrap();
+            e.session.as_mut().unwrap().select_all();
+            let clip = e.command(Command::Copy).unwrap().clip.unwrap();
+            assert_eq!(clip.html.matches("<img ").count(), n, "{name}");
+            let r = e
+                .clip_forms(Some(&clip.internal), None, None, None)
+                .unwrap()
+                .clip
+                .unwrap();
+            let rtf = base64::engine::general_purpose::STANDARD
+                .decode(r.rtf.unwrap())
+                .unwrap();
+            assert_eq!(pictures(&rtf), n, "{name}");
+        }
+    }
+
+    fn pictures(rtf: &[u8]) -> usize {
+        String::from_utf8_lossy(rtf).matches("{\\pict").count()
     }
 }

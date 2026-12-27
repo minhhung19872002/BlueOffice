@@ -1,6 +1,7 @@
 //! HTML clipboard format: export of copied content, and what browsers and other applications
 //! put there as content to paste (read by `bo-html`).
 
+use crate::drawn::{is_plain, web_kind, Drawn};
 use crate::table::{span, starts};
 use crate::{effective_para, effective_run};
 use base64::engine::general_purpose::STANDARD;
@@ -64,12 +65,17 @@ fn css_of(r: &RunProps) -> String {
 /// equations are what they are for browsers and for word processors alike.
 /// A page can only end with a whole paragraph: where the content does not, it says so.
 pub fn to_html(doc: &Document, blocks: &[Block]) -> String {
-    Page::new(doc, &[]).write(blocks)
+    Page::new(doc, &[], None).write(blocks)
 }
 
 /// [`to_html`] with the comments on the text, for the clipboard.
-pub(crate) fn clip_html(doc: &Document, blocks: &[Block], comments: &[Comment]) -> String {
-    Page::new(doc, comments).write(blocks)
+pub(crate) fn clip_html(
+    doc: &Document,
+    blocks: &[Block],
+    comments: &[Comment],
+    drawn: &Drawn,
+) -> String {
+    Page::new(doc, comments, Some(drawn)).write(blocks)
 }
 
 /// The number of a note as its marks show it.
@@ -84,6 +90,8 @@ fn note_label(endnote: bool, n: usize) -> String {
 struct Page<'a> {
     doc: &'a Document,
     comments: &'a [Comment],
+    /// Pictures of objects.
+    drawn: Option<&'a Drawn>,
     /// Comments with marks in the content.
     marked: BTreeSet<i32>,
     /// Lists in the content: their number is their place + 1.
@@ -102,10 +110,11 @@ struct Page<'a> {
 }
 
 impl<'a> Page<'a> {
-    fn new(doc: &'a Document, comments: &'a [Comment]) -> Page<'a> {
+    fn new(doc: &'a Document, comments: &'a [Comment], drawn: Option<&'a Drawn>) -> Page<'a> {
         Page {
             doc,
             comments,
+            drawn,
             marked: BTreeSet::new(),
             lists: Vec::new(),
             counts: BTreeMap::new(),
@@ -477,7 +486,7 @@ impl<'a> Page<'a> {
                     RunContent::LineBreak => inner.push_str("<br>"),
                     RunContent::NoBreakHyphen => inner.push('\u{2011}'),
                     RunContent::Field { cached, .. } => inner.push_str(&esc(cached)),
-                    RunContent::Image(i) => write_picture(self.doc, i, &mut inner),
+                    RunContent::Image(i) => self.picture(i, &mut inner),
                     RunContent::Markup(m) if is_math_xml(&m.xml) => {
                         self.math = true;
                         let text = crate::clip::math_text(&m.xml);
@@ -522,6 +531,36 @@ impl<'a> Page<'a> {
             }
             self.styled(&eff, &inner, out);
         }
+    }
+
+    /// A picture as data of the page itself, when browsers can show its kind, else the one that
+    /// was drawn for it.
+    fn picture(&self, i: &Image, out: &mut String) {
+        let own = || {
+            let bytes = self
+                .doc
+                .media
+                .get(&i.media)
+                .filter(|_| is_plain(self.doc, i))?;
+            Some((bytes, i.width, i.height))
+        };
+        let drawn = || {
+            let d = self.drawn?.get(&bo_model::fingerprint(i))?;
+            Some((&d.png, d.width, d.height))
+        };
+        let Some((bytes, width, height)) = own().or_else(drawn) else {
+            return;
+        };
+        // 9525 EMU are a pixel of 1/96 inch.
+        let px = |v: Emu| (v.0 / 9525).max(1);
+        out.push_str(&format!(
+            "<img src=\"data:image/{};base64,{}\" width=\"{}\" height=\"{}\" alt=\"{}\">",
+            web_kind(bytes).unwrap_or("png"),
+            STANDARD.encode(bytes.as_slice()),
+            px(width),
+            px(height),
+            esc(&i.description)
+        ));
     }
 
     /// `inner` with the look of a run.
@@ -820,30 +859,6 @@ pub(crate) fn table_lines(doc: &Document, t: &Table) -> Option<bo_model::Borders
     })
 }
 
-/// A picture as data of the page itself, when browsers can show its kind. One that is cropped
-/// is left out: the page would hand out what was cut off.
-fn write_picture(doc: &Document, i: &Image, out: &mut String) {
-    let Some(bytes) = doc.media.get(&i.media).filter(|_| i.crop.is_none()) else {
-        return;
-    };
-    let kind = match bytes.as_slice() {
-        [0x89, b'P', b'N', b'G', ..] => "png",
-        [0xFF, 0xD8, ..] => "jpeg",
-        [b'G', b'I', b'F', b'8', ..] => "gif",
-        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => "webp",
-        _ => return,
-    };
-    // 9525 EMU are a pixel of 1/96 inch.
-    let px = |v: Emu| (v.0 / 9525).max(1);
-    out.push_str(&format!(
-        "<img src=\"data:image/{kind};base64,{}\" width=\"{}\" height=\"{}\" alt=\"{}\">",
-        STANDARD.encode(bytes.as_slice()),
-        px(i.width),
-        px(i.height),
-        esc(&i.description)
-    ));
-}
-
 // ------------------------------------------------------------------ import
 
 /// Space below a paragraph of a web page that declares no margin: one line, as browsers show it.
@@ -1076,7 +1091,7 @@ mod tests {
         ];
         let doc = Document::default();
         assert!(!to_html(&doc, &blocks).contains("xem"));
-        let h = clip_html(&doc, &blocks, &list);
+        let h = clip_html(&doc, &blocks, &list, &Drawn::new());
         assert!(h.contains("mso-comment-continuation:1"), "{h}");
         assert!(h.contains("mso-comment-parent:1"), "{h}");
         let back = from_html(&h);

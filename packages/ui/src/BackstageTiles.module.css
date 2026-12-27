@@ -78,7 +78,7 @@
   flex: none;
 }
 
-.tile > span > svg:first-child:last-child {
+.picture > svg {
   width: 40px;
   height: 40px;
 }

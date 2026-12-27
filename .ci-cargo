@@ -1,2 +1,3 @@
 linux: test -p bo-engine --lib --no-fail-fast
 web: --filter @blueoffice/editor --filter @blueoffice/slide-editor --filter @blueoffice/sheet-editor --filter @blueoffice/hosted test
+windows: clippy -p bo-desktop --features updater,webdriver --all-targets -- -D warnings

@@ -492,17 +492,22 @@ fn updater_for(app: &tauri::AppHandle) -> Result<Option<tauri_plugin_updater::Up
     b.build().map(Some).map_err(|e| e.to_string())
 }
 
+/// The folder of the font list; automation keeps out of the user's, as in [`cache_path`].
+fn font_list_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
+    #[cfg(feature = "webdriver")]
+    if let Some(dir) = std::env::var_os("BLUEOFFICE_E2E_CACHE_DIR").filter(|v| !v.is_empty()) {
+        return Some(PathBuf::from(dir));
+    }
+    app.path().app_cache_dir().ok()
+}
+
 /// Installed OS fonts for documents (off with `BLUEOFFICE_SYSTEM_FONTS=0`); the
 /// index is cached in the app cache folder (`system-fonts.txt`).
 fn system_fonts(app: &tauri::AppHandle) -> Option<SystemFontIndex> {
     if !shell::system_fonts_enabled(std::env::var(shell::SYSTEM_FONTS_ENV).ok().as_deref()) {
         return None;
     }
-    let cache = app
-        .path()
-        .app_cache_dir()
-        .ok()
-        .map(|d| d.join("system-fonts.txt"));
+    let cache = font_list_dir(app).map(|d| d.join("system-fonts.txt"));
     Some(SystemFontIndex::scan_cached(
         &SystemFontIndex::default_dirs(),
         cache.as_deref(),

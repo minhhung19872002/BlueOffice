@@ -72,6 +72,8 @@ test('LaTeX is typed and the equation changes form', async ({ page }) => {
 
 test('every structure menu opens with drawings', async ({ page }) => {
   await newEquation(page, 'x');
+  // As narrow as shows every button: the last menus must move to the left.
+  await page.setViewportSize({ width: 1200, height: 900 });
   for (const id of [
     'fraction',
     'script',
@@ -95,6 +97,24 @@ test('every structure menu opens with drawings', async ({ page }) => {
     expect(names.filter((n) => !n || n.includes('equation.'))).toEqual([]);
     const box = await menu.boundingBox();
     expect(box && box.y + box.height).toBeLessThanOrEqual(900);
+    // Inside the window, and no drawing cut off by its tile's picture.
+    await expect
+      .poll(async () => {
+        const b = await menu.boundingBox();
+        return b ? b.x + b.width : 9999;
+      })
+      .toBeLessThanOrEqual(1200);
+    const cut = await menu.locator('svg').evaluateAll(
+      (l) =>
+        l.filter((svg) => {
+          const v = (svg as SVGSVGElement).viewBox.baseVal;
+          return [...svg.querySelectorAll('rect')].some((r) => {
+            const b = r.getBBox();
+            return b.y < v.y || b.y + b.height > v.y + v.height || b.x + b.width > v.x + v.width;
+          });
+        }).length,
+    );
+    expect(cut, id).toBe(0);
     await page.keyboard.press('Escape');
     await expect(menu).toHaveCount(0);
   }

@@ -441,6 +441,11 @@
   max-width: none;
 }
 
+/* So is a group that holds nothing but its gallery: there is nothing to wrap. */
+.mixed:has(> .control:only-child) {
+  max-width: none;
+}
+
 .control {
   display: flex;
   align-items: center;

@@ -7163,6 +7163,7 @@
     "button": "Tùy chọn dán",
     "menu": "Dán dưới dạng",
     "keep": "Giữ nguyên định dạng gốc",
+    "styles": "Theo kiểu của tài liệu này",
     "merge": "Theo định dạng xung quanh (giữ đậm, nghiêng, danh sách)",
     "text": "Chỉ văn bản thuần",
     "picture": "Dạng ảnh",
@@ -22751,6 +22752,7 @@
   },
   "engineErrors": {
     "cutNotCopied": "Khay nhớ tạm không nhận nội dung nên phần đã chọn được giữ lại. Hãy thử lại.",
+    "pasteIncomplete": "Một số đối tượng không dán được vì khay nhớ tạm không có dữ liệu của chúng. Hãy sao chép lại từ tài liệu gốc.",
     "noSelection": "Hãy chọn đối tượng trước.",
     "noSlide": "Không có trang chiếu này.",
     "noText": "Không có văn bản ở đây.",

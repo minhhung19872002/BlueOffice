@@ -4,9 +4,9 @@ expression: summary(&page.commands)
 ---
 path n=5 [0.0 0.0 960.0 540.0] fill=#ffffffff
 transform [1.000 0.000 0.000 1.000 36.0 18.0]
-  text 28.0pt 7.2,30.3 #000000ff "Bảng "
-  text 28.0pt 71.3,30.3 #000000ff "số "
-  text 28.0pt 103.9,30.3 #000000ff "liệu"
+  text 28.0pt 7.2,29.8 #000000ff "Bảng "
+  text 28.0pt 71.4,29.8 #000000ff "số "
+  text 28.0pt 103.9,29.8 #000000ff "liệu"
 pop transform
 transform [1.000 0.000 0.000 1.000 36.0 108.0]
   path n=5 [0.0 0.0 216.0 29.2] fill=#2e75b6ff
@@ -36,58 +36,58 @@ transform [1.000 0.000 0.000 1.000 36.0 108.0]
   path n=2 [0.0 87.6 864.0 87.6] stroke=#ffffffff w1.00
   path n=2 [0.0 116.8 864.0 116.8] stroke=#ffffffff w1.00
   transform [1.000 0.000 0.000 1.000 0.0 0.0]
-    text 18.0pt 7.2,20.7 #ffffffff "Chỉ "
-    text 18.0pt 34.9,20.7 #ffffffff "tiêu"
+    text 18.0pt 7.2,20.4 #ffffffff "Chỉ "
+    text 18.0pt 34.8,20.4 #ffffffff "tiêu"
   pop transform
   transform [1.000 0.000 0.000 1.000 216.0 0.0]
-    text 18.0pt 7.2,20.7 #ffffffff "Quý "
-    text 18.0pt 41.8,20.7 #ffffffff "I"
+    text 18.0pt 7.2,20.4 #ffffffff "Quý "
+    text 18.0pt 41.8,20.4 #ffffffff "I"
   pop transform
   transform [1.000 0.000 0.000 1.000 432.0 0.0]
-    text 18.0pt 7.2,20.7 #ffffffff "Quý "
-    text 18.0pt 41.8,20.7 #ffffffff "II"
+    text 18.0pt 7.2,20.4 #ffffffff "Quý "
+    text 18.0pt 41.8,20.4 #ffffffff "II"
   pop transform
   transform [1.000 0.000 0.000 1.000 648.0 0.0]
-    text 18.0pt 7.2,20.7 #ffffffff "Quý "
-    text 18.0pt 41.8,20.7 #ffffffff "III"
+    text 18.0pt 7.2,20.4 #ffffffff "Quý "
+    text 18.0pt 41.8,20.4 #ffffffff "III"
   pop transform
   transform [1.000 0.000 0.000 1.000 0.0 29.2]
-    text 18.0pt 7.2,20.7 #000000ff "Doanh "
-    text 18.0pt 59.4,20.7 #000000ff "thu"
+    text 18.0pt 7.2,20.4 #000000ff "Doanh "
+    text 18.0pt 59.6,20.4 #000000ff "thu"
   pop transform
   transform [1.000 0.000 0.000 1.000 216.0 29.2]
-    text 18.0pt 7.2,20.7 #000000ff "1.200"
+    text 18.0pt 7.2,20.4 #000000ff "1.200"
   pop transform
   transform [1.000 0.000 0.000 1.000 432.0 29.2]
-    text 18.0pt 7.2,20.7 #000000ff "1.350"
+    text 18.0pt 7.2,20.4 #000000ff "1.350"
   pop transform
   transform [1.000 0.000 0.000 1.000 648.0 29.2]
-    text 18.0pt 7.2,20.7 #000000ff "1.480"
+    text 18.0pt 7.2,20.4 #000000ff "1.480"
   pop transform
   transform [1.000 0.000 0.000 1.000 0.0 58.4]
-    text 18.0pt 7.2,20.7 #000000ff "Chi "
-    text 18.0pt 34.5,20.7 #000000ff "phí"
+    text 18.0pt 7.2,20.4 #000000ff "Chi "
+    text 18.0pt 34.6,20.4 #000000ff "phí"
   pop transform
   transform [1.000 0.000 0.000 1.000 216.0 58.4]
-    text 18.0pt 7.2,20.7 #000000ff "900"
+    text 18.0pt 7.2,20.4 #000000ff "900"
   pop transform
   transform [1.000 0.000 0.000 1.000 432.0 58.4]
-    text 18.0pt 7.2,20.7 #000000ff "950"
+    text 18.0pt 7.2,20.4 #000000ff "950"
   pop transform
   transform [1.000 0.000 0.000 1.000 648.0 58.4]
-    text 18.0pt 7.2,20.7 #000000ff "1.010"
+    text 18.0pt 7.2,20.4 #000000ff "1.010"
   pop transform
   transform [1.000 0.000 0.000 1.000 0.0 87.6]
-    text 18.0pt 7.2,20.7 #000000ff "Lợi "
-    text 18.0pt 33.4,20.7 #000000ff "nhuận"
+    text 18.0pt 7.2,20.4 #000000ff "Lợi "
+    text 18.0pt 33.5,20.4 #000000ff "nhuận"
   pop transform
   transform [1.000 0.000 0.000 1.000 216.0 87.6]
-    text 18.0pt 7.2,20.7 #000000ff "300"
+    text 18.0pt 7.2,20.4 #000000ff "300"
   pop transform
   transform [1.000 0.000 0.000 1.000 432.0 87.6]
-    text 18.0pt 7.2,20.7 #000000ff "400"
+    text 18.0pt 7.2,20.4 #000000ff "400"
   pop transform
   transform [1.000 0.000 0.000 1.000 648.0 87.6]
-    text 18.0pt 7.2,20.7 #000000ff "470"
+    text 18.0pt 7.2,20.4 #000000ff "470"
   pop transform
 pop transform

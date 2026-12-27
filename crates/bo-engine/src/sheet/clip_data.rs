@@ -844,7 +844,7 @@ fn from_html(
             cell.value = typed.value;
         }
         if let Some(f) = fmt {
-            cell.style = super::date_style(styles, cell.style, &f);
+            cell.style = super::date_style(styles, cell.style, &f, locale);
         }
     }
     Ok(all_of(book))

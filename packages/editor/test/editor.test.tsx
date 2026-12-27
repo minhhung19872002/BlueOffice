@@ -507,7 +507,7 @@ describe('BlueEditor', () => {
       await typeSomething(h);
       fireEvent.click(screen.getByText('Khôi phục'));
       const ask = await screen.findByTestId('recovery-ask');
-      fireEvent.click(within(ask).getByText('Huỷ'));
+      fireEvent.click(within(ask).getByText('Hủy'));
       await waitFor(() => expect(screen.queryByTestId('recovery-ask')).toBeNull());
       expect(h.p.opened).toEqual([]);
       expect(h.texts()).toHaveLength(2);

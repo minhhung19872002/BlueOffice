@@ -77,3 +77,89 @@
     width: 100%;
   }
 }
+
+/* The Print page of the File screen: the preview fills the room beside the settings. */
+.page .settings label > span:first-child {
+  width: 132px;
+}
+
+.page .layout {
+  grid-template-columns: 320px minmax(0, 1fr);
+  gap: 40px;
+}
+
+.page .settings {
+  max-height: none;
+  overflow: visible;
+}
+
+.page .preview {
+  position: sticky;
+  top: 0;
+}
+
+.page .paper {
+  width: 100%;
+  height: calc(100vh - 170px);
+  min-height: 300px;
+  background: transparent;
+}
+
+.go {
+  align-self: flex-start;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100px;
+  height: 100px;
+  margin-bottom: 8px;
+  font: inherit;
+  font-weight: 600;
+  color: inherit;
+  background: var(--bo-surface, #fff);
+  border: 1px solid var(--bo-border-strong, #8f99a8);
+  cursor: pointer;
+}
+
+.go:hover:not(:disabled) {
+  background: var(--bo-hover, #eef2f8);
+}
+
+.go:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.go:focus-visible,
+.setup:focus-visible {
+  outline: 2px solid var(--bo-focus, #1f6feb);
+  outline-offset: 1px;
+}
+
+.setup {
+  align-self: flex-end;
+  min-height: 24px;
+  padding: 2px 4px;
+  font: inherit;
+  color: var(--bo-app-accent-text, #4338ca);
+  text-decoration: underline;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+@media (width <= 900px) {
+  .page .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .page .preview {
+    position: static;
+  }
+
+  .page .paper {
+    height: 420px;
+  }
+}

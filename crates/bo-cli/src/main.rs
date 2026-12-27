@@ -27,6 +27,7 @@
 //! bo-cli edit <template.docx|xlsx> --edits edits.json --out <out> [--to pdf] [--strict]  # fill controls, bookmarks, placeholders, properties, cells
 //! bo-cli inspect file --vba [--json]             # VBA module sources, read-only ([MS-OVBA])
 //! bo-cli script run <file> --script s.js [--out out.ext] [--timeout ms] [--memory mb] [--json]  # BlueScript headless
+//! bo-cli commands < steps.jsonl              # engine commands (JSON lines) on opened files
 //! bo-cli sample-hostile <dir>                # hostile files of the security tests (generated)
 //! bo-cli sample-macros <dir>                 # macro-enabled corpus files (tests/corpus/macro)
 //! bo-cli sample-slides <dir>                 # generate the BlueSlide corpus (tests/corpus/slide)
@@ -51,6 +52,7 @@ mod fidelity;
 mod macro_samples;
 mod sample;
 mod script_cmd;
+mod session_cmd;
 mod sign_cmd;
 mod slide_album;
 mod slide_edits;
@@ -213,6 +215,9 @@ enum Cmd {
         #[arg(long, default_value = r"\\127.0.0.1\share\hostile")]
         unc: String,
     },
+    /// Run the JSON commands of the applications, one per line of standard input
+    /// (`session_cmd`), on files opened and saved by lines of their own.
+    Commands,
     /// Print the display list of a page as JSON.
     Dump {
         input: PathBuf,
@@ -956,6 +961,7 @@ fn run(cli: Cli) -> R {
                 }
             }
         }
+        Cmd::Commands => session_cmd::run(std::io::stdin().lock(), std::io::stdout().lock())?,
         Cmd::Dump { input, page } => {
             let engine = open(&input)?;
             println!("{}", engine.page_json(page)?);

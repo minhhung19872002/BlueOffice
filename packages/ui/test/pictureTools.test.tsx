@@ -78,7 +78,7 @@ const labels: PictureTabLabels = {
   markKeep: 'Đánh dấu vùng giữ lại',
   markRemove: 'Đánh dấu vùng xoá bỏ',
   undoMark: 'Bỏ dấu',
-  discard: 'Huỷ thay đổi',
+  discard: 'Hủy thay đổi',
   keepChanges: 'Giữ thay đổi',
   computing: 'Đang tách nền',
   kept: (p) => `giữ ${p}%`,

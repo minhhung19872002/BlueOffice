@@ -1684,6 +1684,14 @@
   touch-action: none;
 }
 
+.objectBox {
+  position: absolute;
+  z-index: 6;
+  box-sizing: border-box;
+  border: 1px dashed #6b6b6b;
+  pointer-events: none;
+}
+
 .shapeDrawn {
   position: absolute;
   box-sizing: border-box;

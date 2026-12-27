@@ -15,37 +15,37 @@ transform [1.000 0.000 0.000 1.000 96.0 108.0]
   path n=6 [334.9 -0.0 433.1 98.3] fill=#2e8b57ff
   path n=6 [334.9 -0.0 433.1 98.3] stroke=#ffffffff w1.00
   transform [1.000 0.000 0.000 1.000 334.9 0.0]
-    text 20.0pt 28.4,43.8 #ffffffff "Thiết "
-    text 20.0pt 39.9,68.2 #ffffffff "kế"
+    text 20.0pt 28.4,43.9 #ffffffff "Thiết "
+    text 20.0pt 39.9,67.9 #ffffffff "kế"
   pop transform
   path n=6 [461.2 126.4 559.5 224.6] fill=#c2571aff
   path n=6 [461.2 126.4 559.5 224.6] stroke=#ffffffff w1.00
   transform [1.000 0.000 0.000 1.000 461.2 126.4]
-    text 20.0pt 34.8,43.8 #ffffffff "Xây "
-    text 20.0pt 27.9,68.2 #ffffffff "dựng"
+    text 20.0pt 34.8,43.9 #ffffffff "Xây "
+    text 20.0pt 28.0,67.9 #ffffffff "dựng"
   pop transform
   path n=6 [334.9 252.7 433.1 351.0] fill=#7b4ba0ff
   path n=6 [334.9 252.7 433.1 351.0] stroke=#ffffffff w1.00
   transform [1.000 0.000 0.000 1.000 334.9 252.7]
-    text 20.0pt 28.7,43.8 #ffffffff "Kiểm "
-    text 20.0pt 34.5,68.2 #ffffffff "thử"
+    text 20.0pt 28.6,43.9 #ffffffff "Kiểm "
+    text 20.0pt 34.5,67.9 #ffffffff "thử"
   pop transform
   path n=6 [208.5 126.4 306.8 224.6] fill=#b8860bff
   path n=6 [208.5 126.4 306.8 224.6] stroke=#ffffffff w1.00
   transform [1.000 0.000 0.000 1.000 208.5 126.4]
-    text 20.0pt 34.0,43.8 #ffffffff "Vận "
-    text 20.0pt 28.6,68.2 #ffffffff "hành"
+    text 20.0pt 33.9,43.9 #ffffffff "Vận "
+    text 20.0pt 28.6,67.9 #ffffffff "hành"
   pop transform
   path n=6 [324.3 115.8 443.7 235.2] fill=#1f6fb2ff
   path n=6 [324.3 115.8 443.7 235.2] stroke=#ffffffff w1.00
   transform [1.000 0.000 0.000 1.000 324.3 115.8]
-    text 11.0pt 40.6,52.7 #ffffffff "Khảo "
-    text 11.0pt 65.6,52.7 #ffffffff "sát"
-    text 8.8pt 37.9,64.0 #ffffffff "• "
-    text 8.8pt 44.2,64.0 #ffffffff "Phỏng "
-    text 8.8pt 68.8,64.0 #ffffffff "vấn"
-    text 8.8pt 44.6,74.8 #ffffffff "• "
-    text 8.8pt 51.0,74.8 #ffffffff "Số "
-    text 8.8pt 61.7,74.8 #ffffffff "liệu"
+    text 11.0pt 40.6,52.8 #ffffffff "Khảo "
+    text 11.0pt 65.6,52.8 #ffffffff "sát"
+    text 8.8pt 37.8,63.9 #ffffffff "• "
+    text 8.8pt 44.2,63.9 #ffffffff "Phỏng "
+    text 8.8pt 68.7,63.9 #ffffffff "vấn"
+    text 8.8pt 44.7,74.5 #ffffffff "• "
+    text 8.8pt 51.0,74.5 #ffffffff "Số "
+    text 8.8pt 61.7,74.5 #ffffffff "liệu"
   pop transform
 pop transform

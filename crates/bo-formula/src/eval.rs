@@ -128,6 +128,25 @@ pub fn evaluate_area(
     }
 }
 
+/// [`evaluate_area`] for a reference that may have several areas (`A1,C1:D4`, a 3-D one);
+/// `None` when the value is not a reference.
+pub fn evaluate_areas(
+    expr: &Expr,
+    provider: &dyn CellProvider,
+    sheet: usize,
+    row: u32,
+    col: u32,
+    config: &EvalConfig,
+) -> Option<Vec<Area>> {
+    let rng = AtomicU64::new(0x9E37_79B9_7F4A_7C15);
+    let mut ctx = Ctx::new(provider, sheet, row, col, config, &rng);
+    match ctx.eval(expr) {
+        Value::Ref(area) => Some(vec![area]),
+        Value::Refs(areas) => Some(areas.to_vec()),
+        _ => None,
+    }
+}
+
 /// Evaluation context of one formula.
 pub(crate) struct Ctx<'a> {
     pub provider: &'a dyn CellProvider,

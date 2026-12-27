@@ -169,7 +169,7 @@ test('custom shows play in their order, links start them and come back, setup ro
   await expect(page.getByTestId('setup-from')).toHaveValue('2');
   await expect(page.getByTestId('setup-to')).toHaveValue('3');
   await expect(page.getByTestId('setup-no-animation')).toBeChecked();
-  await page.getByRole('button', { name: 'Huỷ' }).click();
+  await page.getByRole('button', { name: 'Hủy' }).click();
 
   // Kiosk: starts at slide 2 of the range; keys do not move it, Esc ends it.
   await page.keyboard.press('F5');

@@ -186,8 +186,9 @@ pub struct FormatState {
     pub font_color: String,
     /// Fill colour `RRGGBB` (empty = no fill).
     pub fill_color: String,
-    /// The two colours in the form [`color_of`] reads, those of the theme by name.
+    /// The font colour in the form [`color_of`] reads: one of the theme by its index.
     pub font_color_text: String,
+    /// The fill colour in the same form.
     pub fill_color_text: String,
     /// Horizontal alignment (empty = `general`).
     pub h_align: String,

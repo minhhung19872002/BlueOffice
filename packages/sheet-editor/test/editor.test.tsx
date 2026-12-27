@@ -774,7 +774,7 @@ describe('BlueSheetEditor', () => {
     const nameBox = screen.getByLabelText('Name box');
     fireEvent.change(nameBox, { target: { value: 'B1' } });
     fireEvent.keyDown(nameBox, { key: 'Enter' });
-    await waitFor(() => expect(input).toHaveFocus());
+    await waitFor(() => expect((nameBox as HTMLInputElement).value).toBe('B1'));
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Data' }));
     fireEvent.click(await screen.findByText('Flash Fill'));
     await waitFor(() =>

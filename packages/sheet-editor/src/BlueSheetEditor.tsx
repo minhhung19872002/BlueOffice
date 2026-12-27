@@ -461,7 +461,7 @@ import {
 } from './dialogs';
 import { FunctionArgumentsDialog, type FunctionCallTarget } from './FunctionArgumentsDialog';
 import { callFor, callsOf, relativeRef } from './functionCall';
-import { functionInfo } from './functionInfo';
+import { argumentWord, functionInfo, userFunctions } from './functionInfo';
 import { InsertFunctionDialog } from './InsertFunctionDialog';
 import { DataValidationDialog, InputMessage } from './DataValidationDialog';
 import { EntryQuestion, useEntryQuestion } from './entryQuestion';
@@ -480,8 +480,6 @@ import {
   CellsDialog,
   ConfirmDialog,
   CreateTableDialog,
-  FontNameBox,
-  FontSizeBox,
   NumberFormatBox,
   SizeDialog,
   SplitButton,
@@ -502,6 +500,7 @@ import { AdvancedFilterDialog, SortDialog, SortWarningDialog } from './sortFilte
 import { hexOf, SheetColorMenu, SheetRoot, useSheetTheme } from './themeColor';
 import { NameList } from './NameList';
 import { useObjectPick } from './objectPick';
+import { FontNameBox, FontSizeBox, useSheetFonts } from './fontBoxes';
 import { askTarget, GoToDialog, noTargetKey, PlacesBefore, rangesFormula } from './goTo';
 import { PageLayoutView } from './pageLayout';
 import { CreateNamesDialog, NameEditDialog, NameManagerDialog, absoluteRef } from './names';
@@ -1148,6 +1147,7 @@ function SheetEditorInner({
   // Sparkline group of the active cell (SHEET-SPARK-001): the contextual tab and its commands.
   const sparklines = useSparklines(host, sheet, revision);
   const themeColors = useSheetTheme(host, revision);
+  const fonts = useSheetFonts(host);
   const sparkGroup = groupAt(sparklines, selection.active.row, selection.active.col);
   // Table of the active cell (SHEET-TABLE-001): the Table Design contextual tab.
   const tables = useTables(host, sheet, revision);
@@ -2783,7 +2783,9 @@ function SheetEditorInner({
     },
     [info, size, scale, placeFor, scrollSheet, clearShape, opening, editInput],
   );
-  const goToRange = useCallback((to: SheetGoTo) => void goToRanges(to.sheet, [to]), [goToRanges]);
+  // They change with the selection and the scroll position; the commands are built once.
+  const [gridLink] = useState(() => new GridLink());
+  const goToRange = useCallback((to: SheetGoTo) => gridLink.show(to.sheet, [to]), [gridLink]);
   const spellShow = useCallback(
     (s: number, row: number, col: number) =>
       goToRange({ sheet: s, r0: row, c0: col, r1: row, c1: col }),
@@ -3600,8 +3602,6 @@ function SheetEditorInner({
     [host, selection, sheet, refreshInfo, selectShapes, t],
   );
 
-  // They change with the selection and the scroll position; the commands are built once.
-  const [gridLink] = useState(() => new GridLink());
   /** Where Go To went from. */
   const [placesBefore] = useState(() => new PlacesBefore());
   /** Find and Replace beside the sheet, and what it looks for. */
@@ -3611,6 +3611,7 @@ function SheetEditorInner({
   useEffect(() => {
     gridLink.attach({
       selectRanges,
+      show: (to, ranges) => void goToRanges(to, ranges),
       goTo: (to, ranges) => {
         const from = toRange(rangeOf(selection));
         placesBefore.add(rangesFormula(info?.sheets[sheet]?.name ?? '', [from]).slice(1));
@@ -3788,6 +3789,12 @@ function SheetEditorInner({
   const formatSel = useCallback(
     (patch: StylePatch) => onAllRanges((range) => ({ cmd: 'format', sheet, range, patch })),
     [onAllRanges, sheet],
+  );
+
+  /** The command that formats the selection, for the live preview. */
+  const look = useCallback(
+    (patch: StylePatch) => onRanges((range) => ({ cmd: 'format', sheet, range, patch })),
+    [onRanges, sheet],
   );
 
   const borderSel = useCallback(
@@ -6740,7 +6747,7 @@ function SheetEditorInner({
         const before = `${edit.text.slice(0, from)}${name}(`;
         if (e.shiftKey) {
           // Ctrl+Shift+A: the names of the arguments, the first one selected.
-          const words = functionInfo(name)!.fixed.map((p) => p.name);
+          const words = functionInfo(name)!.fixed.map((p) => argumentWord(t, p.name));
           const start = before.length;
           setFnPick(null);
           setEditText(
@@ -7068,7 +7075,7 @@ function SheetEditorInner({
   /** Ctrl+A behind the name of a function being typed: its arguments in the dialog. */
   const typedCall = (text: string, caretAt: number): { from: number; name: string } | null => {
     if (!text.startsWith('=')) return null;
-    const m = /([A-Za-z][A-Za-z0-9.]*)\($/.exec(text.slice(0, caretAt));
+    const m = /([\p{L}_][\p{L}\p{N}_.]*)\($/u.exec(text.slice(0, caretAt));
     const from = m ? caretAt - m[0].length : functionPrefix(text, caretAt)?.from;
     if (from === undefined) return null;
     const name = text.slice(from, m ? caretAt - 1 : caretAt).toUpperCase();
@@ -7191,7 +7198,7 @@ function SheetEditorInner({
     const fn = functionPrefix(text, at);
     if (fn) {
       const show = (names: string[]) => {
-        const items = functionMatches(names, fn.prefix);
+        const items = functionMatches(names, fn.prefix, userFunctions());
         setFnPick(items.length ? { from: fn.from, items, index: 0 } : null);
       };
       if (fnNames.current) show(fnNames.current);
@@ -8305,6 +8312,7 @@ function SheetEditorInner({
                   <FontNameBox
                     value={state?.fmt?.fontName ?? ''}
                     disabled={!state?.hasWorkbook}
+                    preview={(fontName) => look({ fontName })}
                     onApply={(fontName) => void formatSel({ fontName })}
                     onDone={focusInput}
                   />
@@ -8316,6 +8324,7 @@ function SheetEditorInner({
                   <FontSizeBox
                     value={state?.fmt?.fontSize ?? null}
                     disabled={!state?.hasWorkbook}
+                    preview={(fontSize) => look({ fontSize })}
                     onApply={(fontSize) => void formatSel({ fontSize })}
                     onDone={focusInput}
                   />
@@ -8762,6 +8771,7 @@ function SheetEditorInner({
     windowHidden,
     windowSwitch,
     presets,
+    look,
     formatSel,
     focusInput,
     lastUsed,
@@ -8942,7 +8952,7 @@ function SheetEditorInner({
   const editorRefs = editHere && edit ? formulaRefs(edit.text) : [];
   const editLines = edit ? edit.text.split('\n').length : 1;
   const call = edit ? callAt(edit.text, Math.min(caret, edit.text.length)) : null;
-  const hint = call ? argumentHint(call.name, call.arg) : null;
+  const hint = call ? argumentHint(call.name, call.arg, (w) => argumentWord(t, w)) : null;
   const filterMode = !!summary?.autoFilter && (summary?.hiddenRows.length ?? 0) > 0;
   // Fewer than two filled cells: nothing to summarise (the bar stays empty).
   const filledStats = shownStats && shownStats.count > 1 ? shownStats : null;
@@ -9097,6 +9107,7 @@ function SheetEditorInner({
   return (
     <SheetRoot
       colors={themeColors}
+      fonts={fonts}
       showCells={showCells}
       app="sheet"
       mode={theme}
@@ -10919,14 +10930,7 @@ function SheetEditorInner({
           none={menu.kind === 'fillColor' ? 'noColor' : 'automatic'}
           value={(menu.kind === 'fillColor' ? fmt?.fillColor : fmt?.fontColor) || null}
           onClose={() => setMenu(null)}
-          preview={(c) =>
-            onRanges((range) => ({
-              cmd: 'format',
-              sheet,
-              range,
-              patch: menu.kind === 'fillColor' ? { fillColor: c } : { fontColor: c },
-            }))
-          }
+          preview={(c) => look(menu.kind === 'fillColor' ? { fillColor: c } : { fontColor: c })}
           onPick={(c) => {
             void formatSel(menu.kind === 'fillColor' ? { fillColor: c } : { fontColor: c });
             // The split button applies this colour next time.

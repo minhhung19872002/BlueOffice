@@ -1613,6 +1613,8 @@ pub enum SheetCommand {
         row: u32,
         col: u32,
     },
+    /// The fonts the lists offer (read only).
+    FontList,
     /// Defined names (Go To list).
     Names,
     /// Resolves `B7`, `Sheet2!A1:C3` or a defined name (Go To).
@@ -6241,6 +6243,7 @@ impl SheetEngine {
                 sheet,
                 at,
             } => self.replace(&query, &with, match_case, whole_cell, sheet, at),
+            C::FontList => Ok(json!(crate::fonts::choices(&mut self.fonts))),
             C::Names => {
                 let wb = self.wb()?;
                 Ok(Value::Array(
@@ -6258,7 +6261,16 @@ impl SheetEngine {
                                 .filter(|(si, _)| {
                                     d.local_sheet.is_none_or(|l| usize::try_from(l) == Ok(*si))
                                 });
-                            json!({ "name": d.name, "ref": d.formula, "at": at.map(name_at) })
+                            let mut row =
+                                json!({ "name": d.name, "ref": d.formula, "at": at.map(name_at) });
+                            if let Some(args) = super::names_cmd::parameters(&d.formula) {
+                                row["args"] = json!(args);
+                                let text = d.attrs.iter().find(|(k, v)| k == "comment" && v != "");
+                                if let Some((_, text)) = text {
+                                    row["text"] = json!(text);
+                                }
+                            }
+                            row
                         })
                         .chain(wb.sheets.iter().enumerate().flat_map(|(si, ws)| {
                             ws.tables.iter().map(move |t| {

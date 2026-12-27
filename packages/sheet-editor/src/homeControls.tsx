@@ -1,131 +1,18 @@
 /**
- * Controls of the BlueSheet Home tab that are not plain buttons — the font name and size
- * boxes, the number format box — and the small dialogs of the Cells group (column width,
+ * Controls of the BlueSheet Home tab that are not plain buttons — the split buttons, the number
+ * format box — and the small dialogs of the Cells group (column width,
  * row height, insert / delete cells).
  */
 import { useTranslation } from '@blueoffice/i18n';
 import { Dialog, Icon } from '@blueoffice/ui';
 import { useState, type ReactNode } from 'react';
-import { SHEET_FONT_SIZES, SHEET_FONTS, numberCategory } from './homeFormat';
+import { numberCategory } from './homeFormat';
 import styles from './SheetEditor.module.css';
 
-/** An editable box: typing then Enter applies, picking from its list applies at once. */
-function ComboBox({
-  value,
-  list,
-  label,
-  testId,
-  width,
-  disabled,
-  valid,
-  onApply,
-  onDone,
-}: {
-  value: string;
-  list: string[];
-  label: string;
-  testId: string;
-  width: number;
-  disabled?: boolean;
-  valid: (v: string) => boolean;
-  onApply: (v: string) => void;
-  onDone: () => void;
-}) {
-  // Text being typed; the active cell's value otherwise.
-  const [edit, setEdit] = useState<string | null>(null);
-  const text = edit ?? value;
-  const listId = `${testId}-list`;
-  const apply = (v: string) => {
-    setEdit(null);
-    if (valid(v) && v !== value) onApply(v.trim());
-    onDone();
-  };
-  return (
-    <>
-      <input
-        className={styles.ribbonBox}
-        style={{ width }}
-        data-testid={testId}
-        aria-label={label}
-        title={label}
-        list={listId}
-        disabled={disabled}
-        value={text}
-        onFocus={(e) => e.currentTarget.select()}
-        onChange={(e) => {
-          setEdit(e.target.value);
-          if ((e.nativeEvent as InputEvent).inputType === 'insertReplacementText')
-            apply(e.target.value);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') {
-            e.preventDefault();
-            apply(text);
-          } else if (e.key === 'Escape') {
-            e.preventDefault();
-            setEdit(null);
-            onDone();
-          }
-        }}
-        onBlur={() => setEdit(null)}
-      />
-      <datalist id={listId}>
-        {list.map((v) => (
-          <option key={v} value={v} />
-        ))}
-      </datalist>
-    </>
-  );
-}
-
-/** Font name of the active cell; any name can be typed (§18.8.22 font name). */
 /** A number format of the ribbon's list. */
 export interface NumberPreset {
   id: string;
   code: string;
-}
-
-export function FontNameBox(props: {
-  value: string;
-  disabled?: boolean;
-  onApply: (name: string) => void;
-  onDone: () => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <ComboBox
-      {...props}
-      list={SHEET_FONTS}
-      label={t('sheetEditor.fontName')}
-      testId="sheet-font-name"
-      width={125}
-      valid={(v) => v.trim().length > 0}
-    />
-  );
-}
-
-/** Font size of the active cell; any size 1–409 pt can be typed (§18.8.38 sz). */
-export function FontSizeBox(props: {
-  value: number | null;
-  disabled?: boolean;
-  onApply: (size: number) => void;
-  onDone: () => void;
-}) {
-  const { t } = useTranslation();
-  const num = (v: string) => Number(v.replace(',', '.'));
-  return (
-    <ComboBox
-      value={props.value === null ? '' : String(props.value)}
-      disabled={props.disabled}
-      onDone={props.onDone}
-      list={SHEET_FONT_SIZES.map(String)}
-      label={t('sheetEditor.fontSizeBox')}
-      testId="sheet-font-size"
-      width={59}
-      valid={(v) => Number.isFinite(num(v)) && num(v) >= 1 && num(v) <= 409}
-      onApply={(v) => props.onApply(Math.round(num(v) * 2) / 2)}
-    />
-  );
 }
 
 /**

@@ -132,8 +132,7 @@ test('Select Objects picks the objects inside a drawn box', async ({ page }) => 
   await (await chooser).setFiles(file);
   await expect(nameBox(page)).toHaveValue('A1');
   const command = page.locator('[data-command="edit.selectObjects"]');
-  const menu = page.locator('[data-command="edit.findMenu"]').first();
-  await menu.click();
+  await page.getByTestId('edit.findMenu-menu').click();
   await command.click();
   const frames = page.getByTestId('shape-selection');
   const c = (await page.getByTestId('sheet-canvas').boundingBox())!;

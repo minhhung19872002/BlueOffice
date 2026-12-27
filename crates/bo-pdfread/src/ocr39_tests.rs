@@ -203,17 +203,30 @@ fn recognising_is_one_step_back() {
 
 #[test]
 fn a_page_of_text_costs_little() {
-    let b = scan(0).save().expect("saves").len();
     let mut d = scan(0);
-    put(&mut d, OcrOutput::Searchable);
-    let more = d.save().expect("saves").len() - b;
-    assert!(more < 9000, "{more}");
+    d.duplicate_pages(&[0]).expect("two pages");
+    let mut size = d.save().expect("saves").len();
+    // The font without shapes comes with the first page, once for the whole document.
+    for (page, most) in [(0, 30_000), (1, 1500)] {
+        let g = d.grey_page(page).expect("page").expect("picture");
+        d.put_recognized(page, &lines(), OcrOutput::Searchable, 60.0, &g)
+            .expect("written");
+        let now = d.save().expect("saves").len();
+        assert!(now < size + most, "page {page}: {size} to {now}");
+        size = now;
+    }
 }
 
 #[test]
 fn editable_text_is_drawn_over_covered_letters() {
     let mut d = scan(0);
-    assert_eq!(put(&mut d, OcrOutput::Editable), 2);
+    let mut g = d.grey_page(0).expect("page").expect("picture");
+    // Letters leave paper between their strokes, the solid bars do not.
+    for row in g.dots.chunks_mut(g.width).step_by(2) {
+        row.fill(224);
+    }
+    let n = d.put_recognized(0, &lines(), OcrOutput::Editable, 60.0, &g);
+    assert_eq!(n, Ok(2));
     let objs = d.page_objects(0).expect("objects");
     let words: Vec<&str> = objs
         .iter()

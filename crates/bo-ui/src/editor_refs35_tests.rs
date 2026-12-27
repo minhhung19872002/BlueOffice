@@ -59,10 +59,10 @@ fn clicks_place_marks_and_a_double_click_ends_the_label() {
     click(&mut w, to, 1);
     click(&mut w, to, 2);
     assert_eq!(found(&w), [("Fig 1".to_owned(), 3)]);
-    assert!(w.refs35.draft.is_empty());
+    assert_eq!(w.refs35.draft.len(), 0);
     // One step back.
     w.undo(true);
-    assert!(found(&w).is_empty());
+    assert_eq!(found(&w).len(), 0);
 }
 
 #[test]
@@ -71,12 +71,12 @@ fn a_label_can_be_given_up_and_stays_when_the_tool_changes() {
     w.run("ed.crossRef", &Fixed);
     place(&mut w, 2);
     press(&mut w, Key::Escape);
-    assert!(w.refs35.draft.is_empty() && found(&w).is_empty());
+    assert_eq!((w.refs35.draft.len(), found(&w).len()), (0, 0));
     assert_eq!(w.tools.tool, Some(BoxTool::CrossRef));
     // A single mark leads nowhere.
     place(&mut w, 1);
     press(&mut w, Key::Enter);
-    assert!(found(&w).is_empty());
+    assert_eq!(found(&w).len(), 0);
     place(&mut w, 2);
     w.run("tool.highlight", &Fixed);
     assert_eq!(found(&w), [("R-01".to_owned(), 2)]);
@@ -120,7 +120,7 @@ fn the_panel_lists_marks_and_changes_them() {
     assert_eq!(found(&w), [("Fig".to_owned(), 2)]);
     assert_eq!(w.r.refs35.selected, Some(("Fig".to_owned(), None)));
     w.run("ref35.delete", &Fixed);
-    assert!(found(&w).is_empty());
+    assert_eq!(found(&w).len(), 0);
     w.paint(&mut Nowhere);
     assert!(w.r.refs35.rows.is_empty() && w.r.refs35.selected.is_none());
 }

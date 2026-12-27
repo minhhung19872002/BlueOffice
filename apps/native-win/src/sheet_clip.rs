@@ -43,7 +43,7 @@ pub fn read_cells() -> (Option<String>, bo_clipboard::Forms) {
 mod tests {
     use super::*;
     use bo_engine::SheetEngine;
-    use bo_ui::{Request, SheetView, SheetWindow, TextMeasure, TextStyle};
+    use bo_ui::{Input, Key, Mods, Request, SheetView, SheetWindow, TextMeasure, TextStyle};
 
     struct Fixed;
     impl TextMeasure for Fixed {
@@ -65,7 +65,11 @@ mod tests {
 
     fn copy(w: &mut SheetWindow, to: (u32, u32)) {
         w.view_mut().select((0, 0), to, (0, 0));
-        assert!(w.action("edit.copy", &Fixed));
+        let ctrl = Mods {
+            ctrl: true,
+            ..Mods::default()
+        };
+        w.handle(Input::Key(Key::Letter('c'), ctrl), &Fixed);
         for r in w.take_requests() {
             if let Request::SetClipboard {
                 text,

@@ -371,12 +371,18 @@ impl crate::Engine {
         };
         let empty = s
             .para_text(s.selection().focus.para)
-            .is_ok_and(|t| t.is_empty());
+            .is_some_and(|t| t.is_empty());
         let zone = Zone {
             display: empty,
             para_pr: None,
         };
-        let sel = s.insert_equation(&zone.xml(&new))?;
+        let sel = match s.insert_equation(&zone.xml(&new)) {
+            Ok(sel) => sel,
+            Err(e) => {
+                let r = self.edit_result(Vec::new(), (None, None, None), Some(e.to_string()))?;
+                return Ok(Some(r));
+            }
+        };
         let pos = me::first_place(&new);
         self.set_math(sel.ordered().0, pos);
         let dirty = self.relayout()?;

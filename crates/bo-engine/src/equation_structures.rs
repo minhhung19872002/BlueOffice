@@ -228,7 +228,7 @@ pub(crate) fn gallery(id: &str) -> Option<Vec<Section>> {
                     (
                         format!("{n}^(-1)"),
                         format!(
-                            r#"<m:sSup><m:e>{run}</m:e><m:sup><m:r><m:t>−1</m:t></m:r></m:sup></m:sSup>"#
+                            "<m:sSup><m:e>{run}</m:e><m:sup><m:r><m:t>−1</m:t></m:r></m:sup></m:sSup>"
                         ),
                     )
                 } else {

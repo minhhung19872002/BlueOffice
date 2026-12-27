@@ -31,6 +31,7 @@ impl Reader {
         }
         self.field_locks();
         self.bookmarks();
+        self.comments(&chars, &mut doc);
         self.notes(&chars, &mut doc);
         let mut from = 0;
         for (end, section) in ends {
@@ -101,7 +102,7 @@ impl Reader {
     ) -> Par {
         let (mark, mark_fc) = chars[at.end - 1];
         let marked = matches!(mark, 0x0D | 0x07 | 0x0C);
-        let look = self.para_props(mark_fc);
+        let mut look = self.para_props(mark_fc);
         line.run = None;
         let end = if marked { at.end - 1 } else { at.end };
         let mut i = at.start;
@@ -147,6 +148,9 @@ impl Reader {
             for item in self.before.remove(&end).into_iter().flatten() {
                 line.push(&chp, item);
             }
+            // §17.13.5.15 del, §17.13.5.19 ins of the mark itself
+            look.props.mark_ins.clone_from(&chp.props.ins);
+            look.props.mark_del.clone_from(&chp.props.del);
             if mark == 0x0C && !last {
                 line.push(&chp, RunContent::PageBreak);
             }

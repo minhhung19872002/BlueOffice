@@ -10,12 +10,13 @@ use crate::bytes::{i16_at, i32_at, slice, u16_at, u32_at, u8_at};
 use crate::doc_fields::is_mark;
 use crate::doc_lists::{beside_level, Lists};
 use crate::doc_lost::{self, DocLost};
+use crate::doc_review::{before_wall, prop_mark, Marks, Who};
 use crate::doc_section::sections;
 use crate::doc_table::RowLook;
 use crate::{malformed, BinaryError, Cfb, Result};
 use bo_model::{
-    Alignment, Color, Document, HalfPoints, LineSpacing, ParaProps, Paragraph, Run, RunContent,
-    RunProps, Section, Twips, Underline,
+    Alignment, Color, Document, HalfPoints, LineSpacing, ParaProps, ParaPropsChange, Paragraph,
+    Run, RunContent, RunProps, Section, Twips, Underline,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -78,7 +79,7 @@ fn read(bytes: &[u8], opts: &DocOptions) -> Result<(Document, BTreeSet<DocLost>)
         Vec::new()
     };
     let mut reader = Reader::new(&word, &table, data, &fib)?;
-    let mut lost = doc_lost::find(&fib, &reader.chars, &reader.chpx);
+    let mut lost = doc_lost::find(&fib);
     let mut doc = reader.document();
     lost.append(&mut reader.unread);
     if opts.convert_legacy_vietnamese {
@@ -116,6 +117,8 @@ pub(crate) mod fcl {
     pub const STSHF: usize = 1;
     pub const PLCFFND_REF: usize = 2;
     pub const PLCFFND_TXT: usize = 3;
+    pub const PLCFAND_REF: usize = 4;
+    pub const PLCFAND_TXT: usize = 5;
     pub const PLCF_SED: usize = 6;
     pub const PLCF_HDD: usize = 11;
     pub const PLCF_BTE_CHPX: usize = 12;
@@ -130,13 +133,20 @@ pub(crate) mod fcl {
     pub const CLX: usize = 33;
     /// Document settings (§2.7.1 Dop).
     pub const DOP: usize = 31;
+    pub const GRP_XST_ATN_OWNERS: usize = 36;
+    pub const STTBF_ATN_BKMK: usize = 37;
     pub const PLC_SPA_MOM: usize = 40;
     pub const PLC_SPA_HDR: usize = 41;
+    pub const PLCF_ATN_BKF: usize = 42;
+    pub const PLCF_ATN_BKL: usize = 43;
     pub const PLCFEND_REF: usize = 46;
     pub const PLCFEND_TXT: usize = 47;
     pub const PLCF_FLD_EDN: usize = 48;
+    pub const STTBF_RMARK: usize = 51;
     pub const PLF_LST: usize = 73;
     pub const PLF_LFO: usize = 74;
+    /// Of FibRgFcLcb2002 (§2.5.8), after 93 and 15 pairs.
+    pub const ATRD_EXTRA: usize = 112;
 }
 
 impl Fib {
@@ -745,6 +755,9 @@ pub(crate) struct Reader {
     pub pictures: BTreeMap<String, Arc<Vec<u8>>>,
     /// What turned out not to be readable.
     pub unread: BTreeSet<DocLost>,
+    /// The authors of tracked changes, and the changes met so far with their numbers.
+    pub authors: Option<Vec<String>>,
+    pub changes: HashMap<Who, i32>,
     /// Where locked fields end.
     pub locked: HashSet<usize>,
 }
@@ -796,6 +809,8 @@ impl Reader {
             before: HashMap::new(),
             pictures: BTreeMap::new(),
             unread: BTreeSet::new(),
+            authors: None,
+            changes: HashMap::new(),
             locked: HashSet::new(),
         })
     }
@@ -891,30 +906,15 @@ impl Reader {
     pub(crate) fn para_props(&mut self, fc: u32) -> ParaLook {
         let (istd, direct) = self.papx_at(fc);
         let direct = direct.as_slice();
-        let style_pap = self.styles.pap(istd, 0);
         let style_chp = self.styles.chp(istd, &self.fonts, 0);
-        // List membership may come from the style or from direct formatting.
-        let mut probe = Pap::default();
-        if let Some(Some(raw)) = self.styles.styles.get(istd as usize) {
-            if raw.stk == 1 {
-                apply_pap(&raw.papx, &mut probe);
-            }
-        }
-        apply_pap(direct, &mut probe);
-        let mut pap = Pap {
-            props: style_pap,
-            istd,
-            ..Pap::default()
-        };
-        // §2.9.150 LVL.grpprlPapx sits between the style and direct formatting.
-        let level = self.lists.level(probe.ilfo, probe.ilvl);
-        if let Some((_, papx)) = level {
-            apply_pap(papx, &mut pap);
-        }
-        apply_pap(direct, &mut pap);
-        if let Some((num, papx)) = level {
-            beside_level(&mut pap.props, papx);
-            pap.props.num = Some(num);
+        let mut pap = self.resolve_para(istd, direct);
+        // sprmPPropRMark: the formats before the change are those before sprmPWall.
+        let changed = sprms(direct).iter().rev().find(|(s, _)| *s == 0xC66F);
+        let changed = changed.and_then(|(_, op)| prop_mark(op));
+        if let (Some(who), Some(old)) = (changed, before_wall(direct, 0x2664)) {
+            let old = self.resolve_para(istd, old).props;
+            let info = self.revision(who);
+            pap.props.change = Some(Box::new(ParaPropsChange { info, old }));
         }
         let mut row = None;
         let depth = if pap.in_table { pap.itap.max(1) } else { 0 };
@@ -937,13 +937,51 @@ impl Reader {
         }
     }
 
+    /// The style `istd`, the level of its list and `direct` together.
+    fn resolve_para(&mut self, istd: u16, direct: &[u8]) -> Pap {
+        // List membership may come from the style or from direct formatting.
+        let mut probe = Pap::default();
+        if let Some(Some(raw)) = self.styles.styles.get(istd as usize) {
+            if raw.stk == 1 {
+                apply_pap(&raw.papx, &mut probe);
+            }
+        }
+        apply_pap(direct, &mut probe);
+        let mut pap = Pap {
+            props: self.styles.pap(istd, 0),
+            istd,
+            ..Pap::default()
+        };
+        // §2.9.150 LVL.grpprlPapx sits between the style and direct formatting.
+        let level = self.lists.level(probe.ilfo, probe.ilvl);
+        if let Some((_, papx)) = level {
+            apply_pap(papx, &mut pap);
+        }
+        apply_pap(direct, &mut pap);
+        if let Some((num, papx)) = level {
+            beside_level(&mut pap.props, papx);
+            pap.props.num = Some(num);
+        }
+        pap
+    }
+
     pub(crate) fn run_props(&mut self, fc: u32, para_chp: &RunProps) -> Chp {
         let grpprl = find_run(&self.chpx, fc)
             .map(|i| self.chpx[i].grpprl.clone())
             .unwrap_or_default();
+        let mut chp = self.resolve_run(&grpprl, para_chp);
+        let marks = Marks::read(&grpprl);
+        // sprmCWall: the formats before the change are those before it.
+        let old = marks.format.and(before_wall(&grpprl, 0x2A83));
+        let old = old.map(|g| self.resolve_run(g, para_chp).props);
+        self.mark(&mut chp, marks, old);
+        chp
+    }
+
+    fn resolve_run(&mut self, grpprl: &[u8], para_chp: &RunProps) -> Chp {
         // A character style (sprmCIstd) sits between the paragraph style and direct formatting.
         let mut probe = Chp::default();
-        apply_chp(&grpprl, &mut probe, para_chp, &self.fonts);
+        apply_chp(grpprl, &mut probe, para_chp, &self.fonts);
         let base = match probe.istd {
             Some(istd) => self.styles.chp(istd, &self.fonts, 0).inherit(para_chp),
             None => para_chp.clone(),
@@ -952,7 +990,7 @@ impl Reader {
             props: base.clone(),
             ..Chp::default()
         };
-        apply_chp(&grpprl, &mut chp, &base, &self.fonts);
+        apply_chp(grpprl, &mut chp, &base, &self.fonts);
         chp
     }
 }

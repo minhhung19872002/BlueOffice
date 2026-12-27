@@ -1,7 +1,7 @@
 //! What a `.doc` has and [`crate::doc`] does not read yet ([MS-DOC]). A kind goes out of here
 //! as soon as the reader has it.
 
-use crate::doc::{fcl, sprms, Fib, PropRun};
+use crate::doc::{fcl, Fib};
 use std::collections::BTreeSet;
 
 /// Contents of a document that are not read: saving it as `.docx` leaves them out.
@@ -13,10 +13,6 @@ pub enum DocLost {
     Objects,
     /// Shapes, text boxes and pictures beside the text.
     Shapes,
-    /// Comments.
-    Comments,
-    /// Tracked changes (both the old and the new text stay).
-    TrackedChanges,
 }
 
 impl DocLost {
@@ -26,46 +22,15 @@ impl DocLost {
             DocLost::Pictures => "pictures",
             DocLost::Objects => "objects",
             DocLost::Shapes => "shapes",
-            DocLost::Comments => "comments",
-            DocLost::TrackedChanges => "trackedChanges",
         }
     }
 }
 
-/// The parts of the document `fib` tells of; `text`: the characters of all stories,
-/// `chpx`: the direct character formats of the file.
-pub(crate) fn find(fib: &Fib, text: &[(u16, u32)], chpx: &[PropRun]) -> BTreeSet<DocLost> {
-    let mut out = BTreeSet::new();
-    let mut add = |yes: bool, kind| {
-        if yes {
-            out.insert(kind);
-        }
-    };
-    // §2.5.5 FibRgLw97: the lengths of the other stories.
-    add(fib.ccp.comments > 0, DocLost::Comments);
+/// The parts of the document `fib` tells of; the reader finds others on its way.
+pub(crate) fn find(fib: &Fib) -> BTreeSet<DocLost> {
     // §2.8.37 PlcfSpa: anchors of shapes.
     let len = |i: usize| fib.fc_lcb.get(i).map_or(0, |e| e.1);
     let shapes = [fcl::PLC_SPA_MOM, fcl::PLC_SPA_HDR];
-    add(shapes.iter().any(|i| len(*i) > 0), DocLost::Shapes);
-    let chpx_used = used(chpx, text);
-    let has = |runs: &[&PropRun], sprm: &[u16]| {
-        runs.iter().any(|r| {
-            (sprms(&r.grpprl).iter()).any(|(s, op)| sprm.contains(s) && op.iter().any(|b| *b != 0))
-        })
-    };
-    // §2.6.1 sprmCFRMarkDel, sprmCFRMarkIns
-    add(has(&chpx_used, &[0x0800, 0x0801]), DocLost::TrackedChanges);
-    out
-}
-
-/// The runs with characters of `text`.
-fn used<'a>(runs: &'a [PropRun], text: &[(u16, u32)]) -> Vec<&'a PropRun> {
-    let mut out: Vec<&PropRun> = Vec::new();
-    for &(_, fc) in text {
-        if out.last().is_some_and(|r| (r.start..r.end).contains(&fc)) {
-            continue;
-        }
-        out.extend(crate::doc::find_run(runs, fc).map(|i| &runs[i]));
-    }
-    out
+    let shapes = shapes.iter().any(|i| len(*i) > 0);
+    shapes.then_some(DocLost::Shapes).into_iter().collect()
 }

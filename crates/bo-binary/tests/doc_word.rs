@@ -16,7 +16,7 @@ fn open(name: &str) -> (Document, Vec<DocLost>) {
 /// What the reader leaves out is told, and only that.
 #[test]
 fn what_is_not_read_is_told() {
-    use DocLost::{Comments, Shapes, TrackedChanges};
+    use DocLost::Shapes;
     let kinds: [(&str, &[DocLost]); 8] = [
         ("doc-tables", &[]),
         ("doc-headers", &[]),
@@ -24,7 +24,7 @@ fn what_is_not_read_is_told() {
         ("doc-fields", &[]),
         ("doc-lists", &[]),
         ("doc-pictures", &[]),
-        ("doc-changes", &[Comments, TrackedChanges]),
+        ("doc-changes", &[]),
         ("doc-shapes", &[Shapes]),
     ];
     for (name, lost) in kinds {
@@ -225,4 +225,42 @@ fn pictures_in_the_line() {
     assert!(doc.media[&jpeg.media].starts_with(b"\xFF\xD8"));
     let [left, top, right, bottom] = jpeg.crop.unwrap();
     assert!(left > 0 && [top, right, bottom] == [0; 3]);
+}
+
+#[test]
+fn comments_and_tracked_changes() {
+    let (doc, _) = open("doc-changes");
+    let p = |n: usize| doc.sections[0].blocks[n].as_paragraph().unwrap();
+    let [comment] = &doc.comments[..] else {
+        panic!("one comment");
+    };
+    assert_eq!(text(&comment.blocks), "Ý kiến góp ý");
+    assert!(comment.date.is_some() && !comment.author.is_empty());
+    let marks: Vec<_> = (items(p(1)).into_iter())
+        .filter(|c| {
+            matches!(
+                c,
+                RunContent::CommentStart(_) | RunContent::CommentEnd(_) | RunContent::CommentRef(_)
+            )
+        })
+        .collect();
+    let id = comment.id;
+    assert_eq!(
+        marks,
+        [
+            &RunContent::CommentStart(id),
+            &RunContent::CommentEnd(id),
+            &RunContent::CommentRef(id)
+        ]
+    );
+    let run = |n: usize, of: fn(&bo_model::RunProps) -> bool| {
+        let runs = p(n).runs.iter().filter(|r| of(&r.props));
+        runs.map(bo_model::Run::plain_text).collect::<String>()
+    };
+    assert_eq!(run(0, |r| r.del.is_some()).trim(), "cũ");
+    assert_eq!(run(1, |r| r.ins.is_some()).trim(), "Mới");
+    let bold = p(0).runs.iter().find(|r| r.props.change.is_some()).unwrap();
+    assert_eq!(bold.props.bold, Some(true));
+    assert_ne!(bold.props.change.as_ref().unwrap().old.bold, Some(true));
+    assert!(bold.props.change.as_ref().unwrap().info.date.is_some());
 }

@@ -940,7 +940,7 @@ pub(crate) fn write_back(
                         },
                     );
                     f.kind = FormulaKind::Array {
-                        range: range.to_string(),
+                        range: range.to_string().into(),
                     };
                 }
             }

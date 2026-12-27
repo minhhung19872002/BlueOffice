@@ -5229,7 +5229,7 @@ impl SheetEngine {
                         formula: Some(Formula {
                             text: text.clone(),
                             kind: bo_model::sheet::FormulaKind::Array {
-                                range: range.to_string(),
+                                range: range.to_string().into(),
                             },
                             ..Formula::default()
                         }),

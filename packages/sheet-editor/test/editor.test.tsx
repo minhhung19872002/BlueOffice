@@ -325,6 +325,20 @@ describe('BlueSheetEditor', () => {
     expect(cells.get('0,0')).toBe('abc');
   });
 
+  it('does not take leaving the formula bar for typing in a cell with a carriage return', async () => {
+    const { host, cells } = fakeHost();
+    cells.set('0,0', 'one\r\ntwo');
+    const { p } = platform(host);
+    render(<BlueSheetEditor platform={p} language="vi-VN" />);
+    const bar = (await screen.findByLabelText('Thanh công thức')) as HTMLTextAreaElement;
+    await waitFor(() => expect(bar.value).toBe('one\ntwo'));
+    // The browser tells of a change when a box that was typed in is left.
+    fireEvent(bar, new Event('change', { bubbles: true }));
+    expect((screen.getByLabelText('Ô đang nhập') as HTMLTextAreaElement).value).toBe('');
+    expect(cells.get('0,0')).toBe('one\r\ntwo');
+    expect(screen.getByTestId('formula-enter').hasAttribute('disabled')).toBe(true);
+  });
+
   it('shows threaded comments, replies, resolves and adds a thread', async () => {
     const { host } = fakeHost();
     const base = host.exec;

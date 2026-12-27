@@ -42,7 +42,7 @@ export const MAX_SPANS = 400;
 /**
  * View type and show formulas of `sheet`, re-read after every change (`revision`). The
  * zoom kept in the file for the current view type is handed to `setZoom` when another
- * sheet or workbook is shown (`loadKey`).
+ * sheet or workbook is shown (`loadKey`); `onZoomed` is told `loadKey:sheet` then.
  */
 export function useSheetViews({
   host,
@@ -51,6 +51,7 @@ export function useSheetViews({
   loadKey,
   zoom,
   setZoom,
+  onZoomed,
   exec,
 }: {
   host: SheetHost | undefined;
@@ -59,6 +60,7 @@ export function useSheetViews({
   loadKey: number;
   zoom: number;
   setZoom: (z: number) => void;
+  onZoomed: (key: string) => void;
   exec: Exec;
 }) {
   const [state, setState] = useState<SheetViewState | null>(null);
@@ -79,11 +81,12 @@ export function useSheetViews({
     void host
       .exec<SheetViewState>({ cmd: 'sheetViewState', sheet })
       .then((s) => live && setZoom(s.zoom / 100))
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => live && onZoomed(`${loadKey}:${sheet}`));
     return () => {
       live = false;
     };
-  }, [host, sheet, loadKey, setZoom]);
+  }, [host, sheet, loadKey, setZoom, onZoomed]);
 
   const mode: SheetViewMode = state?.view ?? 'normal';
   const setMode = useCallback(

@@ -123,7 +123,7 @@ export type DisplayCommand =
       tile: number[];
       fg: Rgba;
       bg: Rgba;
-      /** Drawn in print and exports too (pattern fills of slides). */
+      /** Pattern fills of slides: tile pixels of 0.75 pt, drawn in print and exports too. */
       paper?: boolean;
     };
 

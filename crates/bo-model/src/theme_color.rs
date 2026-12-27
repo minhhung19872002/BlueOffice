@@ -63,7 +63,105 @@ pub fn scheme_map<'a>(attrs: impl Iterator<Item = (&'a str, &'a str)>) -> Vec<(S
     out
 }
 
+/// Colour scheme (§20.1.6.2) of a document without a theme part: BlueOffice's first theme.
+const DEFAULT_SCHEME: [(&str, &str); 12] = [
+    ("dk1", "000000"),
+    ("lt1", "FFFFFF"),
+    ("dk2", "1B3A5C"),
+    ("lt2", "E7EEF5"),
+    ("accent1", "1F6FB2"),
+    ("accent2", "2BA3A0"),
+    ("accent3", "F2A541"),
+    ("accent4", "D9534F"),
+    ("accent5", "6C5CA8"),
+    ("accent6", "7A8B99"),
+    ("hlink", "1F6FB2"),
+    ("folHlink", "6C5CA8"),
+];
+
+impl crate::Document {
+    /// Colour scheme slots theme colours are chosen from: the document's, or the default
+    /// ones when it has no theme yet.
+    #[must_use]
+    pub fn theme_slots(&self) -> Vec<(String, Color)> {
+        if !self.design.theme_colors.is_empty() {
+            return self.design.theme_colors.clone();
+        }
+        DEFAULT_SCHEME
+            .iter()
+            .filter_map(|(n, c)| Some(((*n).to_owned(), Color::from_hex(c)?)))
+            .collect()
+    }
+}
+
+/// A colour as hosts send it: `RRGGBB`, or with the theme colour it comes from as
+/// `RRGGBB@name`, `RRGGBB@name+TT` (`w:themeTint` `TT`) or `RRGGBB@name-SS`
+/// (`w:themeShade` `SS`), e.g. `D9E2F3@accent1+33`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ColorSpec {
+    /// The colour in the present theme.
+    pub color: Color,
+    /// The theme colour, when it is one.
+    pub theme: Option<ThemeColorRef>,
+}
+
+impl ColorSpec {
+    /// Parse a colour; an unknown theme colour leaves the plain one.
+    #[must_use]
+    pub fn parse(s: &str) -> Option<ColorSpec> {
+        let color = Color::from_hex(s)?;
+        let theme = s.split_once('@').and_then(|(_, t)| ThemeColorRef::parse(t));
+        Some(ColorSpec { color, theme })
+    }
+
+    /// Colour and theme colour of an optional value, for the two fields of a property.
+    #[must_use]
+    pub fn split(s: Option<&str>) -> (Option<Color>, Option<ThemeColorRef>) {
+        s.and_then(ColorSpec::parse)
+            .map_or((None, None), |c| (Some(c.color), c.theme))
+    }
+
+    /// The text of a colour and its theme colour ([`ColorSpec::parse`] reads it back).
+    #[must_use]
+    pub fn text(color: Option<Color>, theme: Option<&ThemeColorRef>) -> Option<String> {
+        let hex = color?.to_hex();
+        Some(match theme {
+            Some(t) if scheme_slot(&t.name).is_some() => format!("{hex}@{}", t.text()),
+            _ => hex,
+        })
+    }
+}
+
 impl ThemeColorRef {
+    /// Parse `name`, `name+TT` or `name-SS` (see [`ColorSpec`]).
+    #[must_use]
+    pub fn parse(s: &str) -> Option<ThemeColorRef> {
+        let byte = |v: &str| u8::from_str_radix(v, 16).ok();
+        let (name, tint, shade) = if let Some((n, v)) = s.split_once('+') {
+            (n, Some(byte(v)?), None)
+        } else if let Some((n, v)) = s.split_once('-') {
+            (n, None, Some(byte(v)?))
+        } else {
+            (s, None, None)
+        };
+        scheme_slot(name)?;
+        Some(ThemeColorRef {
+            name: name.to_owned(),
+            tint,
+            shade,
+        })
+    }
+
+    /// The text [`Self::parse`] reads.
+    #[must_use]
+    pub fn text(&self) -> String {
+        match (self.tint, self.shade) {
+            (Some(t), _) => format!("{}+{t:02X}", self.name),
+            (None, Some(s)) => format!("{}-{s:02X}", self.name),
+            (None, None) => self.name.clone(),
+        }
+    }
+
     /// The colour in a theme whose scheme is `slots` (`(slot, sRGB)` pairs), `None`
     /// when the slot is missing (`none` included).
     #[must_use]
@@ -89,7 +187,8 @@ impl ThemeColorRef {
     }
 
     /// `base` with the tint / shade applied on its HSL luminance: a tint `t` (of 255)
-    /// gives L·t + (1 − t), a shade `s` gives L·s.
+    /// gives L·t + (1 − t), a shade `s` gives L·s. The channels are cut, not rounded, as in
+    /// the colours the reference word processor stores (`4472C4` with tint 33: `D9E2F3`).
     #[must_use]
     pub fn apply(&self, base: Color) -> Color {
         if self.tint.is_none() && self.shade.is_none() {
@@ -169,7 +268,7 @@ fn hsl_to_rgb(h: f64, s: f64, l: f64) -> Color {
         )
     };
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let byte = |v: f64| (v * 255.0).round().clamp(0.0, 255.0) as u8;
+    let byte = |v: f64| (v * 255.0 + 1e-6).floor().clamp(0.0, 255.0) as u8;
     Color {
         r: byte(r),
         g: byte(g),
@@ -237,6 +336,38 @@ mod tests {
         .resolve(&slots())
         .unwrap();
         assert!(c.b > c.r && u32::from(c.b) < 0xC4);
+    }
+
+    #[test]
+    fn colours_with_a_theme_reference_as_text() {
+        for s in [
+            "D9E2F3@accent1+33",
+            "BFBFBF@background1-BF",
+            "4472C4@accent1",
+            "4472C4",
+        ] {
+            let c = ColorSpec::parse(s).unwrap();
+            assert_eq!(
+                ColorSpec::text(Some(c.color), c.theme.as_ref()).as_deref(),
+                Some(s)
+            );
+            if let Some(t) = &c.theme {
+                assert_eq!(t.resolve(&slots()), Some(c.color), "{s}");
+            }
+        }
+        assert_eq!(ColorSpec::parse("4472C4@other+33").unwrap().theme, None);
+        assert_eq!(ColorSpec::parse("auto"), None);
+        assert_eq!(ColorSpec::split(None), (None, None));
+        // The colours stored by the reference word processor for accent 1 `4472C4`.
+        for (t, hex) in [
+            ("accent1+66", "B4C6E7"),
+            ("accent1+99", "8EAADB"),
+            ("accent1-BF", "2F5496"),
+            ("accent1-80", "1F3864"),
+        ] {
+            let c = ThemeColorRef::parse(t).unwrap().resolve(&slots());
+            assert_eq!(c, Color::from_hex(hex), "{t}");
+        }
     }
 
     #[test]

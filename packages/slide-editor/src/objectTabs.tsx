@@ -135,7 +135,7 @@ export function arrangeGroup(
 }
 
 /** Height and Width, the pane with exact values behind the launcher. */
-function sizeGroup(
+export function sizeGroup(
   c: RibbonContext,
   id: string,
   { language, size, onResize }: ObjectTabOptions,
@@ -148,7 +148,7 @@ function sizeGroup(
     launcher: {
       id: 'format.sizePane',
       label: t('slideObject.sizeOptions'),
-      onSelect: () => exec('format.shapePane'),
+      onSelect: () => exec('format.sizePane'),
     },
     items: [
       ...before,
@@ -161,7 +161,7 @@ function sizeGroup(
   };
 }
 
-function accessibilityGroup(c: RibbonContext, id: string): RibbonGroup {
+export function accessibilityGroup(c: RibbonContext, id: string): RibbonGroup {
   return {
     id,
     label: c.t('docRibbon.groups.accessibility'),

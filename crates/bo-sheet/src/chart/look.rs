@@ -5,12 +5,14 @@
 use super::{fmt_num, Align, ColorFn, LabelFn, AXIS, GRID};
 use crate::numfmt::Locale;
 use bo_model::chart_style::{ChartFormat, DataLabels, SeriesFill};
+use bo_model::sheet::ChartColor;
 use bo_render::{Command, GradientStop, Paint, PathSeg, Rgba, Stroke};
 
 /// EMU per point.
 const EMU_PT: f64 = 12_700.0;
 
 /// The look of one chart.
+#[derive(Clone)]
 pub(crate) struct Look {
     pub fill: SeriesFill,
     pub outline: Option<Rgba>,
@@ -57,6 +59,10 @@ pub(crate) struct Look {
     pub page: bool,
     /// On a slide.
     pub slide: bool,
+    /// The plot starts no further left (beside the names of a data table).
+    pub plot_left: f64,
+    /// The places of a date axis (§21.2.2.39).
+    pub dates: Option<super::date_axis::Dates>,
 }
 
 impl Look {
@@ -90,7 +96,10 @@ impl Look {
                 .map(|s| (f64::from(s) / 100.0).clamp(5.0, 48.0)),
             val_grid: !f.hide_val_grid,
             cat_grid: f.cat_grid,
-            labels: f.data_labels.clone().filter(DataLabels::any),
+            labels: f.data_labels.clone().filter(DataLabels::any).map(|mut d| {
+                super::elements::resolve_ink(&mut d, &|c| color(Some(c), 0));
+                d
+            }),
             rounded: f.rounded,
             axis_w: None,
             own_axes: [None; 2],
@@ -100,6 +109,8 @@ impl Look {
             classic: false,
             page: false,
             slide: false,
+            plot_left: 0.0,
+            dates: None,
         }
     }
 
@@ -153,15 +164,28 @@ impl Look {
 
     /// The parts an extended chart ([MS-ODRAWXML] chartex: waterfall, funnel, treemap…)
     /// says nothing about: a white area in a light frame in documents and on sheets; 9 pt text and a
-    /// 14 pt title everywhere (measured on slides with charts 288 and 378 pt high).
-    pub(crate) fn extended(&mut self, f: &ChartFormat, framed: bool) {
+    /// 14 pt title everywhere (measured on slides with charts 288 and 378 pt high). The text is a
+    /// 65 % tint of the theme's text colour (#595959), lines and frame are one of 15 % (#D9D9D9) and
+    /// .75 pt wide, on sheets and on slides alike.
+    pub(crate) fn extended(&mut self, f: &ChartFormat, framed: bool, color: &ColorFn<'_>) {
+        let grey = |part: i32| {
+            let mods = vec![
+                ("lumMod".to_owned(), part * 1_000),
+                ("lumOff".to_owned(), (100 - part) * 1_000),
+            ];
+            color(Some(&ChartColor::SchemeMod("tx1".into(), mods)), 0)
+        };
+        let light = grey(15);
+        self.text.get_or_insert_with(|| grey(65));
+        self.grid.get_or_insert(light);
+        self.axis.get_or_insert(light);
         if framed {
             if !f.chart_no_fill {
                 self.chart_fill.get_or_insert(Rgba(255, 255, 255, 255));
             }
             if !f.chart_no_line && self.chart_line.is_none() {
-                self.chart_line = Some(Rgba(0xC8, 0xCD, 0xD3, 255));
-                self.frame_w = 0.5;
+                self.chart_line = Some(light);
+                self.frame_w = 0.75;
             }
         }
         let font = *self.font.get_or_insert(9.0);

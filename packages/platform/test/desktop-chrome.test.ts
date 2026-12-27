@@ -6,6 +6,7 @@ import {
   type ChromeInfo,
   type ChromeWindowApi,
 } from '../src/desktop';
+import { onTextScaleChange, setTextScale, textScale } from '../src/textScale';
 import type { WindowManager } from '../src/types';
 
 /** `<html>` stand-in: only the attributes matter. */
@@ -51,6 +52,37 @@ describe('desktop window chrome (ADR-0016)', () => {
     expect(root.attrs.get('data-chrome')).toBe('custom');
     expect(root.attrs.get('data-backdrop')).toBe('none');
     expect(w.chrome?.os).toBe('windows');
+  });
+
+  it('documents learn the text size of the system before the first render', async () => {
+    const seen = vi.fn();
+    const off = onTextScaleChange(seen);
+    const start = (info: Partial<ChromeInfo>) =>
+      initWindowChrome(
+        windows(),
+        vi.fn(async () => ({
+          os: 'windows',
+          build: 1,
+          custom: false,
+          mica: false,
+          ...info,
+        })) as never,
+        async () => fakeWindowApi(),
+        fakeRoot().el,
+      );
+    await start({ textScale: 110 });
+    expect(textScale()).toBe(1.1);
+    await start({ textScale: 110 });
+    expect(seen).toHaveBeenCalledTimes(1);
+    // An older shell does not say it.
+    await start({});
+    expect(textScale()).toBe(1);
+    // Out of the range of the system: kept inside it.
+    setTextScale(9);
+    expect(textScale()).toBe(2.25);
+    setTextScale(Number.NaN);
+    expect(textScale()).toBe(1);
+    off();
   });
 
   it('macOS / Linux keep the native frame: only the UI font tag', async () => {

@@ -16,6 +16,14 @@ pub use sign::WasmPreparedSignature;
 use bo_engine::Engine;
 use wasm_bindgen::prelude::*;
 
+/// Region of numbers and dates (JSON of [`bo_engine::Region`]) for the engines of this module:
+/// called before one is created.
+#[wasm_bindgen(js_name = setRegion)]
+pub fn set_region(region: &str) -> Result<(), JsError> {
+    bo_engine::set_region(&serde_json::from_str(region).map_err(err)?);
+    Ok(())
+}
+
 /// Engine handle exported to JavaScript.
 #[wasm_bindgen]
 pub struct WasmEngine {
@@ -48,6 +56,12 @@ impl WasmEngine {
     #[wasm_bindgen(js_name = addFont)]
     pub fn add_font(&mut self, bytes: Vec<u8>) -> usize {
         self.inner.add_font(bytes)
+    }
+
+    /// Language of the interface: generated chart texts are drawn in it.
+    #[wasm_bindgen(js_name = setUiLanguage)]
+    pub fn set_ui_language(&self, tag: &str) {
+        bo_engine::set_interface_language(tag);
     }
 
     /// Number of loaded faces.
@@ -133,6 +147,18 @@ impl WasmEngine {
     #[wasm_bindgen(js_name = markSaved)]
     pub fn mark_saved(&mut self) {
         self.inner.mark_saved();
+    }
+
+    /// The current state goes into a file now; returns the number for `finishSave`.
+    #[wasm_bindgen(js_name = beginSave)]
+    pub fn begin_save(&mut self) -> u32 {
+        self.inner.begin_save()
+    }
+
+    /// The file of `beginSave` is stored: edits made since stay unsaved.
+    #[wasm_bindgen(js_name = finishSave)]
+    pub fn finish_save(&mut self, id: u32) {
+        self.inner.finish_save(id);
     }
 
     /// Number of slides of the open presentation (0 for documents).

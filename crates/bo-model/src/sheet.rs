@@ -1120,6 +1120,14 @@ pub struct DataValidation {
     pub formula2: Option<String>,
     /// Other attributes (imeMode, xr:uid, …).
     pub attrs: Vec<RawAttr>,
+    /// The rule is kept in the worksheet extension `x14:dataValidations` ([MS-XLSX] x14
+    /// `CT_DataValidation`): its formulas name another sheet.
+    #[serde(default)]
+    pub ext: bool,
+    /// Items of an inline list the comma of `formula1` cannot separate (`"1,5",2`), as
+    /// comma separated values with quotes ([MS-XLSX] `x12ac:list`).
+    #[serde(default)]
+    pub list_csv: Option<String>,
 }
 
 /// A `conditionalFormatting` block (§18.3.1.18).
@@ -1813,6 +1821,9 @@ pub struct AxisOptions {
     /// Bold axis title (`a:rPr@b` / `a:defRPr@b`).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub title_bold: bool,
+    /// Plain text, as [`ChartFormat::title_plain`](crate::chart_style::ChartFormat::title_plain).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title_plain: Option<bool>,
     /// Colour of the axis' line where it is not `ChartFormat::axis_line` (`c:spPr/a:ln`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub color: Option<ChartColor>,
@@ -1920,6 +1931,9 @@ pub struct Trendline {
     pub backward: Option<f64>,
     /// `c:intercept`: the value the line takes at x = 0 (linear, polynomial and exponential fits).
     pub intercept: Option<f64>,
+    /// The file says nothing about the line (no `c:spPr`): it is drawn thin and black.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub plain: bool,
 }
 
 /// §21.2.2.58 errBars.
@@ -2398,6 +2412,17 @@ impl ChartKind {
                 | ChartKind::RegionMap
         )
     }
+
+    /// The gap between the bars of a new waterfall or box chart in percent of a bar ([MS-ODRAWXML]
+    /// cx:catScaling@gapWidth, there a share); `None` for the other types, whose gap is fixed.
+    #[must_use]
+    pub fn ex_gap(&self) -> Option<u32> {
+        match self {
+            ChartKind::Waterfall => Some(50),
+            ChartKind::BoxWhisker => Some(100),
+            _ => None,
+        }
+    }
 }
 
 /// A colour of a chart element (§20.1.2.3.32 srgbClr / §20.1.2.3.29 schemeClr), resolved by the host
@@ -2535,7 +2560,8 @@ pub struct ChartPlot {
     /// §21.2.2.156 radarStyle (`standard` | `marker` | `filled`) or §21.2.2.127 ofPieType (`pie` | `bar`).
     #[serde(default)]
     pub style: Option<String>,
-    /// Stock chart up/down bars (§21.2.2.218 upDownBars); surface chart wireframe (§21.2.2.230).
+    /// Stock chart up/down bars (§21.2.2.218 upDownBars); surface chart wireframe (§21.2.2.230);
+    /// bubbles drawn as balls (§21.2.2.19 bubble3D).
     #[serde(default)]
     pub flag: bool,
     /// §21.2.2.53 dropLines (line / area charts).
@@ -2563,6 +2589,16 @@ pub struct ChartPlot {
     /// 1..=90 percent of the outer radius); `None` = 50 %.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hole_size: Option<u32>,
+    /// §21.2.2.21 bubbleScale: size of the bubbles in percent of the default (0..=300); `None` = 100.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bubble_scale: Option<u32>,
+    /// §21.2.2.193 sizeRepresents `w`: the size is the width of a bubble, not its area.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bubble_width: bool,
+    /// §21.2.2.74 gapDepth of a 3-D group: space before and behind its solids in percent of their
+    /// depth (0..=500); `None` = 150.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gap_depth: Option<u32>,
 }
 
 /// The split of a pie of pie / bar of pie (ECMA-376 Part 1, §21.2.2.126 ofPieChart children
@@ -2664,6 +2700,9 @@ pub struct ChartSeries {
     /// Error bars (value direction).
     #[serde(default)]
     pub err_bars: Option<ErrorBars>,
+    /// The X error bars of an XY series that has both (`c:errDir` x).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub err_bars_x: Option<ErrorBars>,
     /// Line width of the series in EMU (`c:spPr/a:ln@w`); `None` = the chart format's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line_w: Option<u32>,

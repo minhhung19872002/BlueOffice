@@ -10,7 +10,7 @@ publish = false
 bo-layout.workspace = true
 bo-model.workspace = true
 bo-text.workspace = true
-serde.workspace = true
+serde = { workspace = true, features = ["rc"] }
 serde_json.workspace = true
 
 [lints]

@@ -56,8 +56,14 @@ const VAL_AX2: u32 = 50_050;
 /// The run's size: §21.1.2.3.9 `rPr@sz`, hundredths of a point. The text of a title does not take
 /// the look of the chart's `c:txPr` (black Arial in the reference app), so the paragraph carries it
 /// (§21.1.2.2.7 pPr, §21.1.2.3.2 defRPr).
-fn rich_sized(out: &mut String, text: &str, bold: bool, sz: Option<u32>, fmt: &ChartFormat) {
-    let look = cf::has_text_look(fmt);
+fn rich_sized(
+    out: &mut String,
+    text: &str,
+    bold: bool,
+    sz: Option<u32>,
+    (fmt, plain): (&ChartFormat, Option<bool>),
+) {
+    let look = plain.map_or_else(|| fmt.has_text_look(), |p| !p);
     // Beside default run properties what is left out comes from the chart, not plain 18 pt.
     let sz = sz.or(look.then_some(1_800));
     let attrs = match (bold, sz) {
@@ -98,10 +104,10 @@ fn title(
     bold: bool,
     sz: Option<u32>,
     overlay: bool,
-    fmt: &ChartFormat,
+    look: (&ChartFormat, Option<bool>),
 ) {
     out.push_str("<c:title>");
-    rich_sized(out, text, bold, sz, fmt);
+    rich_sized(out, text, bold, sz, look);
     let _ = write!(out, "<c:overlay val=\"{}\"/></c:title>", u8::from(overlay));
 }
 
@@ -189,6 +195,8 @@ fn series(
     cat_fmt: Option<&str>,
 ) {
     let kind = &p.kind;
+    // §21.2.2.19 bubble3D.
+    let solid = u8::from(p.flag && *kind == ChartKind::Bubble);
     let color = s
         .fill
         .as_ref()
@@ -238,8 +246,12 @@ fn series(
         }
     };
     if *kind == ChartKind::Stock {
-        // Stock series draw only their high–low lines and ticks (§21.2.2.198).
-        out.push_str("<c:spPr><a:ln w=\"19050\"><a:noFill/></a:ln></c:spPr><c:marker><c:symbol val=\"none\"/></c:marker>");
+        // Stock series have no lines of their own (§21.2.2.198), and only the markers they name.
+        out.push_str("<c:spPr><a:ln w=\"19050\"><a:noFill/></a:ln></c:spPr>");
+        match &s.marker {
+            Some(m) => out.push_str(&cf::own_marker(&color, m)),
+            None => out.push_str("<c:marker><c:symbol val=\"none\"/></c:marker>"),
+        }
     } else if by_point || auto_series && s.line_w.is_none() && !s.no_line {
         // Point by point below, or nothing to say.
     } else {
@@ -286,12 +298,13 @@ fn series(
             let fill = own.or(one).map_or_else(|| auto_color(fmt, i), Clone::clone);
             let _ = write!(
                 out,
-                "<c:dPt><c:idx val=\"{i}\"/>{}<c:bubble3D val=\"0\"/>{}</c:dPt>",
+                "<c:dPt><c:idx val=\"{i}\"/>{}<c:bubble3D val=\"{}\"/>{}</c:dPt>",
                 if pie {
                     ""
                 } else {
                     "<c:invertIfNegative val=\"0\"/>"
                 },
+                solid,
                 cf::series_sp_pr(&fill, fmt, false)
             );
         }
@@ -329,6 +342,14 @@ fn series(
             if let Some(n) = t.name.as_deref().filter(|n| !n.is_empty()) {
                 let _ = write!(out, "<c:name>{}</c:name>", escape(n));
             }
+            if !t.plain {
+                // 1.5 pt of round dots in the colour of the series.
+                let fill = fill_xml(&color);
+                let _ = write!(
+                    out,
+                    "<c:spPr><a:ln w=\"19050\" cap=\"rnd\"><a:solidFill>{fill}</a:solidFill><a:prstDash val=\"sysDot\"/></a:ln></c:spPr>"
+                );
+            }
             let _ = write!(out, "<c:trendlineType val=\"{ty}\"/>");
             match ty {
                 "poly" => {
@@ -360,7 +381,9 @@ fn series(
                 u8::from(t.disp_eq)
             );
         }
-        if let Some(e) = &s.err_bars {
+        let xy = matches!(kind, ChartKind::Scatter | ChartKind::Bubble);
+        let second = s.err_bars_x.iter().filter(|_| xy);
+        for e in s.err_bars.iter().chain(second) {
             let ty = match e.kind.as_str() {
                 k @ ("plus" | "minus") => k,
                 _ => "both",
@@ -428,7 +451,7 @@ fn series(
             } else {
                 num_ref(out, s.size_ref.as_deref(), &s.sizes);
             }
-            out.push_str("</c:bubbleSize><c:bubble3D val=\"0\"/></c:ser>");
+            let _ = write!(out, "</c:bubbleSize><c:bubble3D val=\"{solid}\"/></c:ser>");
         } else {
             let _ = write!(out, "<c:smooth val=\"{}\"/></c:ser>", u8::from(s.smooth));
         }
@@ -510,6 +533,7 @@ fn plot_3d(out: &mut String, p: &ChartPlot, sers: &str, (gap, vary): (u32, u8)) 
                 out,
                 "<c:bar3DChart><c:barDir val=\"{dir}\"/><c:grouping val=\"{g}\"/><c:varyColors val=\"{vary}\"/>{sers}<c:gapWidth val=\"{gap}\"/>"
             );
+            gap_depth(out, p);
             if let Some(shape) = p.style.as_deref().filter(|s| {
                 matches!(
                     *s,
@@ -539,6 +563,7 @@ fn plot_3d(out: &mut String, p: &ChartPlot, sers: &str, (gap, vary): (u32, u8)) 
             if p.drop_lines {
                 out.push_str("<c:dropLines/>");
             }
+            gap_depth(out, p);
             ids(out);
             let _ = write!(out, "</c:{tag}>");
         }
@@ -563,6 +588,29 @@ fn plot_3d(out: &mut String, p: &ChartPlot, sers: &str, (gap, vary): (u32, u8)) 
     Some(true)
 }
 
+/// §21.2.2.203 surfaceChart: a surface seen from straight above.
+pub(crate) fn seen_from_above(p: &ChartPlot) -> bool {
+    p.kind == ChartKind::Surface && !p.three_d
+}
+
+/// §21.2.2.13 bandFmts: the colours of a surface by the divisions of its value axis. Without them the
+/// reference spreadsheet paints the whole surface in the colour of the first series.
+fn band_fmts(out: &mut String, p: &ChartPlot, fmt: &ChartFormat) {
+    out.push_str("<c:bandFmts>");
+    for i in 0..15 {
+        let pr = cf::series_sp_pr_w(&auto_color(fmt, i), fmt, p.flag, Some(9_525), false);
+        let _ = write!(out, "<c:bandFmt><c:idx val=\"{i}\"/>{pr}</c:bandFmt>");
+    }
+    out.push_str("</c:bandFmts>");
+}
+
+/// §21.2.2.74 gapDepth, when it is not the default.
+fn gap_depth(out: &mut String, p: &ChartPlot) {
+    if let Some(v) = p.gap_depth {
+        let _ = write!(out, "<c:gapDepth val=\"{}\"/>", v.min(500));
+    }
+}
+
 /// One plot group (§21.2.2.16 barChart, §21.2.2.97 lineChart, …).
 fn plot(
     out: &mut String,
@@ -581,6 +629,9 @@ fn plot(
     let vary = u8::from(p.vary_colors);
     // §21.2.2.49 dLbls follows the series in every chart group that has it.
     sers.push_str(&cf::data_labels(fmt, &p.kind, grouping));
+    if p.kind == ChartKind::Surface {
+        band_fmts(&mut sers, p, fmt);
+    }
     let gap = fmt.gap_width.unwrap_or(150).min(500);
     if p.three_d {
         if let Some(axes) = plot_3d(out, p, &sers, (gap, vary)) {
@@ -688,8 +739,13 @@ fn plot(
         ChartKind::Bubble => {
             let _ = write!(
                 out,
-                "<c:bubbleChart><c:varyColors val=\"{vary}\"/>{sers}<c:bubbleScale val=\"100\"/><c:showNegBubbles val=\"0\"/>"
+                "<c:bubbleChart><c:varyColors val=\"{vary}\"/>{sers}<c:bubbleScale val=\"{}\"/><c:showNegBubbles val=\"0\"/>",
+                p.bubble_scale.unwrap_or(100).min(300)
             );
+            // §21.2.2.193 sizeRepresents (`area` when absent).
+            if p.bubble_width {
+                out.push_str("<c:sizeRepresents val=\"w\"/>");
+            }
             group_axis_ids(out, secondary);
             out.push_str("</c:bubbleChart>");
         }
@@ -820,7 +876,14 @@ fn axis(out: &mut String, a: &AxisSpec<'_>) {
         }
     }
     if let Some(t) = a.title.filter(|t| !t.is_empty()) {
-        title(out, t, o.title_bold, o.title_size, false, a.fmt);
+        title(
+            out,
+            t,
+            o.title_bold,
+            o.title_size,
+            false,
+            (a.fmt, o.title_plain),
+        );
     }
     // numFmt: the axis' own format, else linked to the source for a value axis.
     if let Some(code) = o.num_fmt.as_deref().filter(|c| !c.is_empty()) {
@@ -960,7 +1023,7 @@ pub fn chart_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
                 fmt.title_bold,
                 fmt.title_size,
                 chart.title_overlay,
-                fmt,
+                (fmt, fmt.title_plain),
             );
             out.push_str("<c:autoTitleDeleted val=\"0\"/>");
         }
@@ -1088,6 +1151,11 @@ pub fn chart_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
                 fmt,
             },
         );
+        // A surface seen from above has no room for the values: the reference apps write none.
+        let mut val = ax.val.clone();
+        if chart.plots.first().is_some_and(seen_from_above) {
+            val.label_pos.get_or_insert_with(|| "none".into());
+        }
         axis(
             &mut out,
             &AxisSpec {
@@ -1098,7 +1166,7 @@ pub fn chart_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
                 title: val_title,
                 grid: if fmt.hide_val_grid { "" } else { &grid },
                 scale: (ax.log_base, ax.min, ax.max),
-                opts: &ax.val,
+                opts: &val,
                 sp_pr: &val_sp,
                 crosses: "autoZero",
                 fmt,

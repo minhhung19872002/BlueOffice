@@ -11,7 +11,7 @@
 use super::{auto_scale, circle, fmt_num, nice_step, Align, Ser, AXIS};
 use crate::numfmt::{FormatOptions, Locale};
 use bo_model::chart_style::DataLabels;
-use bo_model::sheet::{AxisOptions, ChartSeries, Marker};
+use bo_model::sheet::{AxisOptions, ChartColor, ChartSeries, Marker};
 use bo_render::{Command, Paint, PathSeg, Rgba, Stroke};
 
 /// Colour of minor gridlines drawn in the default look (lighter than the major ones).
@@ -245,11 +245,22 @@ pub(crate) fn fmt_share(v: f64, o: &AxisOptions, locale: &Locale) -> String {
     }
 }
 
-/// The display unit label of an axis (dispUnitsLbl): BlueOffice writes the factor as a
-/// power of ten (`×10^3`), which needs no translation.
-pub(crate) fn unit_label(o: &AxisOptions) -> Option<String> {
-    let f = o.unit_factor();
-    (o.disp_unit_label && f > 1.0).then(|| format!("×10^{}", f.log10().round() as i64))
+/// The display unit label of an axis (dispUnitsLbl), in Vietnamese or in English.
+pub(crate) fn unit_label(o: &AxisOptions, vi: bool) -> Option<String> {
+    let (en, vn) = match o.disp_unit.as_deref()? {
+        "hundreds" => ("Hundreds", "Trăm"),
+        "thousands" => ("Thousands", "Nghìn"),
+        "tenThousands" => ("x 10000", "x 10000"),
+        "hundredThousands" => ("x 100000", "x 100000"),
+        "millions" => ("Millions", "Triệu"),
+        "tenMillions" => ("x 10000000", "x 10000000"),
+        "hundredMillions" => ("x 100000000", "x 100000000"),
+        "billions" => ("Billions", "Tỷ"),
+        "trillions" => ("Trillions", "Nghìn tỷ"),
+        _ => return None,
+    };
+    o.disp_unit_label
+        .then(|| if vi { vn } else { en }.to_owned())
 }
 
 /// A tick mark (majorTickMark / minorTickMark: `in`, `out`, `cross`) at
@@ -323,6 +334,12 @@ impl Mirror {
             (Some(_), Align::Right) => Align::Left,
             _ => a,
         }
+    }
+
+    /// The matrix of turned text, moved to the mirrored place of its origin.
+    pub(crate) fn turned(&self, m: &mut [f32; 6]) {
+        m[4] = self.x.map_or(m[4], |s| s as f32 - m[4]);
+        m[5] = self.y.map_or(m[5], |s| s as f32 - m[5]);
     }
 
     /// Mirrors the shapes of `cmds`; the index ranges `skip` (label glyphs, already placed in
@@ -626,6 +643,23 @@ pub(crate) fn labels_at<'a>(
     d.any().then_some(d)
 }
 
+/// The colour of the text of `d`, which has been resolved ([`resolve_ink`]).
+pub(crate) fn ink(d: &DataLabels) -> Rgba {
+    match d.color {
+        Some(ChartColor::Rgb(v)) => Rgba((v >> 16) as u8, (v >> 8) as u8, v as u8, 255),
+        _ => super::TEXT,
+    }
+}
+
+/// Replaces the text colour of `d` by the colour it stands for.
+pub(crate) fn resolve_ink(d: &mut DataLabels, color: &dyn Fn(&ChartColor) -> Rgba) {
+    if let Some(c) = &d.color {
+        let Rgba(r, g, b, _) = color(c);
+        let v = u32::from(r) << 16 | u32::from(g) << 8 | u32::from(b);
+        d.color = Some(ChartColor::Rgb(v));
+    }
+}
+
 /// Text of a data label: series name, category, value and percentage joined by the separator
 /// (`", "` by default, measured), numbers in the label's number format.
 pub(crate) fn label_text(
@@ -745,8 +779,8 @@ mod tests {
         };
         let text = fmt_tick(12_500.0, &o, &vi);
         assert!(text == "12,5" || text == "12.5", "{text}");
-        assert_eq!(unit_label(&o).as_deref(), Some("×10^3"));
-        assert_eq!(unit_label(&AxisOptions::default()), None);
+        assert_eq!(unit_label(&o, false).as_deref(), Some("Thousands"));
+        assert_eq!(unit_label(&AxisOptions::default(), true), None);
         assert_eq!(fmt_share(40.0, &AxisOptions::default(), &vi), "40%");
         let o = AxisOptions {
             num_fmt: Some("0.0%".into()),

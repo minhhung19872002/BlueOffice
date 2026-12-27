@@ -477,7 +477,7 @@ mod tests {
         let image = render(vec![
             Command::PushGroup {
                 blend: None,
-                mask: Some(Box::new(SoftMask {
+                mask: Some(std::sync::Arc::new(SoftMask {
                     luminosity: true,
                     backdrop: Rgba(0, 0, 0, 255),
                     commands: vec![rect(0.0, 16.0, Rgba(255, 255, 255, 255))],
@@ -864,6 +864,66 @@ mod tests {
                 let dark = across.iter().filter(|&&v| v == 0).count();
                 assert_eq!(dark, pixels, "{points} pt");
             }
+        }
+    }
+
+    #[test]
+    fn borders_and_shading_meet_the_line_across_them() {
+        use bo_render::{Command, PageList, Rgba};
+        let device = super::Device::new().expect("Direct2D hardware or WARP");
+        let fonts = bo_text::FontManager::new();
+        for step in 0..20 {
+            // A table row: its top line lies below `top`, the next one below `end`.
+            let top = 12.0 + step as f32 * 0.17;
+            let end = top + 16.4;
+            let line = |x1, y1, x2, y2| Command::Line {
+                x1,
+                y1,
+                x2,
+                y2,
+                width: 1.0,
+                color: Rgba(0, 0, 0, 255),
+                dash: None,
+            };
+            let page = PageList {
+                width: 48.0,
+                height: 48.0,
+                commands: vec![
+                    Command::FillRect {
+                        x: 9.0,
+                        y: top,
+                        w: 27.0,
+                        h: end - top,
+                        color: Rgba(200, 200, 200, 255),
+                    },
+                    line(9.0, top + 0.5, 36.0, top + 0.5),
+                    line(9.0, end + 0.5, 36.0, end + 0.5),
+                    line(18.0, top, 18.0, end),
+                ],
+            };
+            let image = device
+                .render_page(&page, &fonts, 120.0 / 72.0, &|_| None)
+                .unwrap();
+            let width = image.width as usize;
+            let column = |x: usize| -> Vec<u8> {
+                (0..image.height as usize)
+                    .map(|y| image.pixels[(y * width + x) * 4])
+                    .collect()
+            };
+            // Beside the vertical line: white, the line, the shading, the line, white.
+            let beside = column(45);
+            let mut runs = beside.clone();
+            runs.dedup();
+            assert_eq!(runs, [255, 0, 200, 0, 255], "top {top}");
+            // The vertical line starts and ends with them.
+            let first = |c: &[u8]| c.iter().position(|v| *v == 0);
+            let last = |c: &[u8]| c.iter().rposition(|v| *v == 0);
+            let through = (0..width)
+                .map(column)
+                .max_by_key(|c| c.iter().filter(|v| **v == 0).count())
+                .unwrap();
+            assert_eq!(first(&through), first(&beside), "top {top}");
+            assert_eq!(last(&through), last(&beside), "top {top}");
         }
     }
 

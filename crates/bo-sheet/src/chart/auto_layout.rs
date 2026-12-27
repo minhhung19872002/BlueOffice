@@ -11,9 +11,19 @@ pub(crate) const LIFT: f64 = 0.054;
 /// Height of a line of text against its size.
 const LINE: f64 = 1.2207;
 
-/// Height of the title, or of an axis title, of `size` points.
-pub(crate) fn title_height(size: f64) -> f64 {
-    LINE * size + 3.0
+/// Height of a line of text of `font` points.
+pub(crate) fn line(font: f64) -> f64 {
+    LINE * font
+}
+
+/// Height of the title, or of an axis title, of `size` points; `plain` ones are Arial, whose lines
+/// are lower.
+pub(crate) fn title_height(size: f64, plain: bool) -> f64 {
+    if plain {
+        1.149 * size + 3.0
+    } else {
+        LINE * size + 3.0
+    }
 }
 
 /// Height of one row of the legend.
@@ -83,6 +93,7 @@ mod tests {
         insert_look(&mut c, Some("Chart Title"));
         c.format.font_size = Some(1197);
         c.format.title_size = Some(1862);
+        c.format.title_plain = Some(false);
         // The renderer's own grey, to find the gridlines by.
         c.format.grid_color = Some(ChartColor::Rgb(0xE1_E4E8));
         c
@@ -169,11 +180,11 @@ mod tests {
         );
     }
 
-    /// Charts on sheets keep their own margins.
+    /// A chart on a sheet that says how it looks is laid out as one on a page.
     #[test]
-    fn a_chart_on_a_sheet_is_not_moved() {
+    fn a_chart_on_a_sheet_is_laid_out_as_on_a_page() {
         let wb = book();
         let c = sample(&wb);
-        assert!(plot(&wb, &c, true)[0] < 40.0);
+        near(plot(&wb, &c, true), plot(&wb, &c, false));
     }
 }

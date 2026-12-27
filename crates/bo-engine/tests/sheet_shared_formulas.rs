@@ -1,0 +1,393 @@
+//! Shared formulas (ECMA-376 Part 1, §18.3.1.40 `f` with `t="shared"`): the file gives the text to
+//! the first cell only. Every edit does the same as in a workbook whose cells have their own text;
+//! and rows and columns inserted into any workbook of the corpus change no result.
+// Tests may unwrap: a panic is a test failure.
+#![allow(clippy::unwrap_used)]
+
+use bo_engine::SheetEngine;
+use bo_formula::{format, offset_relative, parse};
+use bo_model::sheet::{
+    Cell, CellRange, CellRef, CellValue, Formula, FormulaKind, Workbook, Worksheet,
+};
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+
+/// The formula `text` of the first cell of `range` filled over it.
+fn fill(ws: &mut Worksheet, range: &str, text: &str, si: Option<u32>) {
+    let area = CellRange::parse(range).unwrap();
+    let master = parse(text).unwrap();
+    for r in area.first.row..=area.last.row {
+        for c in area.first.col..=area.last.col {
+            let (dr, dc) = (r - area.first.row, c - area.first.col);
+            let first = (dr, dc) == (0, 0);
+            let formula = match si {
+                Some(index) => Formula {
+                    text: if first { text.into() } else { String::new() },
+                    kind: FormulaKind::Shared {
+                        index,
+                        range: first.then(|| range.into()),
+                    },
+                    ..Formula::default()
+                },
+                None => Formula::normal(format(&offset_relative(
+                    &master,
+                    i64::from(dr),
+                    i64::from(dc),
+                ))),
+            };
+            let cell = Cell {
+                formula: Some(formula),
+                ..Cell::new(CellValue::Number(0.0))
+            };
+            ws.cells.insert((r, c), cell);
+        }
+    }
+}
+
+fn book(shared: bool) -> Vec<u8> {
+    let mut wb = Workbook::new();
+    wb.sheets[0].name = "S".into();
+    for r in 0..9u32 {
+        for (c, v) in [(0, (r * 7) % 5 + 1), (1, r + 1)] {
+            let v = CellValue::Number(f64::from(v));
+            wb.sheets[0].cells.insert((r, c), Cell::new(v));
+        }
+    }
+    wb.sheets.push(Worksheet::new("T"));
+    let si = |n: u32| shared.then_some(n);
+    // The row above, a fixed cell, a growing range, two columns, another sheet.
+    fill(&mut wb.sheets[0], "C2:C9", "A1*10+$A$1", si(0));
+    fill(&mut wb.sheets[0], "D2:E9", "SUM(B$1:B2)-$A2", si(3));
+    fill(&mut wb.sheets[1], "A1:A9", "S!A1*2+S!C2", si(0));
+    bo_xlsx::write_xlsx(&wb).unwrap()
+}
+
+fn open(bytes: &[u8]) -> SheetEngine {
+    let mut e = SheetEngine::new();
+    e.open(bytes, "a.xlsx").unwrap();
+    e.recalculate().unwrap();
+    e
+}
+
+type Cells = BTreeMap<(usize, u32, u32), (String, String)>;
+
+/// Text and result of every cell.
+fn cells(e: &SheetEngine) -> Cells {
+    let mut out = Cells::new();
+    for (s, ws) in e.workbook().unwrap().sheets.iter().enumerate() {
+        for (&(r, c), cell) in &ws.cells {
+            let text = cell.formula.as_ref().map(|f| f.text.clone());
+            let value = match &cell.value {
+                // Sums of the same numbers in another order.
+                CellValue::Number(n) => format!("{n:.9e}"),
+                v => format!("{v:?}"),
+            };
+            out.insert((s, r, c), (text.unwrap_or_default(), value));
+        }
+    }
+    out
+}
+
+fn differences(a: &Cells, b: &Cells) -> Vec<String> {
+    (a.iter().filter(|(k, v)| b.get(k) != Some(v)))
+        .map(|(k, v)| format!("{k:?}: {v:?}, {:?}", b.get(k)))
+        .chain((b.keys().filter(|k| !a.contains_key(k))).map(|k| format!("{k:?} added")))
+        .take(8)
+        .collect()
+}
+
+#[test]
+fn every_edit_treats_a_shared_formula_like_others() {
+    let rng = |a: &str| {
+        let r = CellRange::parse(a).unwrap();
+        json!({ "r0": r.first.row, "c0": r.first.col, "r1": r.last.row, "c1": r.last.col })
+    };
+    let structure = |rows: bool, at: u32, delete: bool| {
+        vec![json!({ "do": "structure", "rows": rows, "at": at, "delete": delete })]
+    };
+    let paste = |from: &str, cut: bool, sheet: usize, at: &str, more: Value| {
+        let at = CellRef::parse(at).unwrap();
+        let mut p = json!({ "cmd": "paste", "sheet": sheet, "row": at.row, "col": at.col });
+        for (k, v) in more.as_object().unwrap() {
+            p[k] = v.clone();
+        }
+        vec![
+            json!({ "cmd": "copy", "sheet": 0, "range": rng(from), "cut": cut }),
+            p,
+        ]
+    };
+    let cases: Vec<(&str, Vec<Value>)> = vec![
+        ("insert a row", structure(true, 4, false)),
+        ("insert the first row", structure(true, 0, false)),
+        ("delete the row of the first cell", structure(true, 1, true)),
+        ("delete a row", structure(true, 5, true)),
+        ("insert a column", structure(false, 1, false)),
+        ("delete a column", structure(false, 3, true)),
+        (
+            "insert cells",
+            vec![
+                json!({ "cmd": "shiftCells", "sheet": 0, "range": rng("A3:A4"), "down": true, "insert": true }),
+            ],
+        ),
+        (
+            "clear the first cell",
+            vec![json!({ "do": "input", "row": 1, "col": 2, "text": "" })],
+        ),
+        (
+            "type over the first cell",
+            vec![json!({ "do": "input", "row": 1, "col": 2, "text": "=B1" })],
+        ),
+        ("copy a follower", paste("C5", false, 0, "G7", json!({}))),
+        (
+            "copy the first cell",
+            paste("C2", false, 0, "G7", json!({})),
+        ),
+        ("copy to a sheet", paste("C2:E6", false, 1, "D3", json!({}))),
+        (
+            "transpose",
+            paste("C3:C6", false, 0, "G3", json!({ "transpose": true })),
+        ),
+        ("cut a follower", paste("C5", true, 0, "G7", json!({}))),
+        ("cut the first cell", paste("C2", true, 0, "G7", json!({}))),
+        (
+            "cut what they read",
+            paste("A1:A4", true, 0, "H1", json!({})),
+        ),
+        (
+            "fill from a follower",
+            vec![
+                json!({ "cmd": "autofill", "sheet": 0, "source": rng("C9:E9"), "target": rng("C9:E12") }),
+            ],
+        ),
+        (
+            "fill down",
+            vec![json!({ "cmd": "fillDir", "sheet": 0, "range": rng("D5:E8"), "dir": "down" })],
+        ),
+        (
+            "sort",
+            vec![
+                json!({ "cmd": "sort", "sheet": 0, "range": rng("A2:E9"), "keys": [{ "col": 0 }] }),
+            ],
+        ),
+    ];
+    for (what, steps) in cases {
+        let (mut a, mut b) = (open(&book(true)), open(&book(false)));
+        let before = cells(&b);
+        assert_eq!(differences(&cells(&a), &before), [""; 0], "{what}: opened");
+        for e in [&mut a, &mut b] {
+            for s in &steps {
+                let number = |k: &str| s[k].as_u64().unwrap() as u32;
+                match s["do"].as_str() {
+                    Some("structure") => {
+                        let on = |k: &str| s[k] == json!(true);
+                        e.structural(0, on("rows"), number("at"), 1, on("delete"))
+                            .unwrap();
+                    }
+                    Some(_) => e
+                        .set_input(0, number("row"), number("col"), s["text"].as_str().unwrap())
+                        .unwrap(),
+                    None => {
+                        e.exec_json(&s.to_string()).unwrap();
+                    }
+                }
+            }
+        }
+        let after = cells(&b);
+        assert_ne!(after, before, "{what}: nothing done");
+        assert_eq!(differences(&cells(&a), &after), [""; 0], "{what}");
+        let saved = open(&a.save("xlsx", 0).unwrap());
+        assert_eq!(
+            differences(&cells(&saved), &after),
+            [""; 0],
+            "{what}: saved"
+        );
+        while a.undo().unwrap() {}
+        assert_eq!(differences(&cells(&a), &before), [""; 0], "{what}: undone");
+        while a.redo().unwrap() {}
+        assert_eq!(differences(&cells(&a), &after), [""; 0], "{what}: redone");
+    }
+}
+
+/// Array formulas and data tables (`t="array"`, `t="dataTable"`) move whole; no row or column goes
+/// into them or out of them.
+#[test]
+fn arrays_and_data_tables_move_whole() {
+    let mut wb = Workbook::new();
+    let mut set = |a: &str, v: f64, formula: Option<Formula>| {
+        let at = CellRef::parse(a).unwrap();
+        let cell = Cell {
+            formula,
+            ..Cell::new(CellValue::Number(v))
+        };
+        wb.sheets[0].cells.insert((at.row, at.col), cell);
+    };
+    for (a, v) in [
+        ("A1", 1.0),
+        ("A3", 2.0),
+        ("A4", 3.0),
+        ("E1", 4.0),
+        ("E2", 5.0),
+    ] {
+        set(a, v, None);
+    }
+    set("B2", 10.0, Some(Formula::normal("A1*10")));
+    let table = Formula {
+        kind: FormulaKind::DataTable {
+            range: "B3:B4".into(),
+        },
+        attrs: [("dt2D", "0"), ("dtr", "0"), ("r1", "A1")]
+            .map(|(k, v)| (k.to_owned(), v.to_owned()))
+            .to_vec(),
+        ..Formula::default()
+    };
+    set("B3", 20.0, Some(table));
+    set("B4", 30.0, None);
+    let array = Formula {
+        kind: FormulaKind::Array {
+            range: "G1:G2".into(),
+        },
+        ..Formula::normal("E1:E2*2")
+    };
+    set("G1", 8.0, Some(array));
+    set("G2", 10.0, None);
+    let mut e = open(&bo_xlsx::write_xlsx(&wb).unwrap());
+    let all = |e: &SheetEngine| -> BTreeMap<(u32, u32), String> {
+        (e.workbook().unwrap().sheets[0].cells.iter())
+            .map(|(k, c)| (*k, format!("{:?} {:?}", c.formula, c.value)))
+            .collect()
+    };
+    let before = all(&e);
+    // Into the array, between the table and its values, into the table.
+    for (rows, at) in [(true, 1), (true, 2), (true, 3)] {
+        assert!(e.structural(0, rows, at, 1, false).is_err(), "{at}");
+        assert_eq!(all(&e), before);
+    }
+    e.structural(0, true, 0, 1, false).unwrap();
+    e.structural(0, false, 0, 1, false).unwrap();
+    let after = all(&e);
+    let kind = |e: &SheetEngine, r: u32, c: u32| {
+        let cell = &e.workbook().unwrap().sheets[0].cells[&(r, c)];
+        cell.formula.clone().unwrap()
+    };
+    assert_eq!(
+        kind(&e, 3, 2).kind,
+        FormulaKind::DataTable {
+            range: "C4:C5".into()
+        }
+    );
+    assert!(kind(&e, 3, 2).attrs.contains(&("r1".into(), "B2".into())));
+    assert_eq!(
+        kind(&e, 1, 7).kind,
+        FormulaKind::Array {
+            range: "H2:H3".into()
+        }
+    );
+    // The input cell feeds the moved table.
+    e.set_input(0, 3, 1, "7").unwrap();
+    assert_eq!(e.cell(0, 3, 2).unwrap().display, "70");
+    e.undo().unwrap();
+    assert_eq!(all(&e), after);
+    assert_eq!(all(&open(&e.save("xlsx", 0).unwrap())), after);
+    e.undo().unwrap();
+    e.undo().unwrap();
+    assert_eq!(all(&e), before);
+    e.redo().unwrap();
+    e.redo().unwrap();
+    assert_eq!(all(&e), after);
+}
+
+/// Functions whose result says where cells are or how many there are, or changes by itself.
+const ABOUT_PLACES: &[&str] = &[
+    "ROW",
+    "COLUMN",
+    "ADDRESS",
+    "OFFSET",
+    "INDIRECT",
+    "CELL",
+    "INDEX",
+    "MATCH",
+    "LOOKUP",
+    "NOW",
+    "TODAY",
+    "RAND",
+    "COUNTBLANK",
+    "FORMULATEXT",
+    "SEQUENCE",
+    "CHOOSECOLS",
+    "TAKE",
+    "DROP",
+    "AREAS",
+    "INFO",
+    "SHEET",
+    "FORECAST",
+    "TOCOL",
+    "WRAP",
+    "STACK",
+    "UNIQUE",
+    "SORT",
+    "FILTER",
+    "TRANSPOSE",
+    "MMULT",
+    "ARRAYTOTEXT",
+    "TEXTJOIN",
+    "GETPIVOTDATA",
+    "CUBE",
+    "IMAGE",
+    "SUBTOTAL",
+    "AGGREGATE",
+];
+
+// A row or column inserted changes no result, and deleting it again gives the workbook back.
+#[test]
+fn rows_and_columns_inserted_into_the_corpus_change_no_result() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/sheet");
+    let mut files: Vec<_> = (std::fs::read_dir(dir).unwrap())
+        .map(|f| f.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|x| x == "xlsx"))
+        .collect();
+    files.sort();
+    let (mut tried, mut wrong) = (0, Vec::new());
+    for file in files {
+        let name = file.file_name().unwrap().to_string_lossy().into_owned();
+        let bytes = std::fs::read(&file).unwrap();
+        let mut e = open(&bytes);
+        let before = cells(&e);
+        let sheets = e.workbook().unwrap().sheets.len();
+        // Results that may differ, and what reads them.
+        let places = |t: &str| ABOUT_PLACES.iter().any(|f| t.contains(f));
+        let loose = before.values().any(|(t, _)| places(t));
+        for s in 0..sheets {
+            for (rows, at) in [(true, 1), (true, 3), (true, 6), (false, 1), (false, 3)] {
+                if e.structural(s, rows, at, 1, false).is_err() {
+                    continue;
+                }
+                tried += 1;
+                let what = format!("{name} sheet {s} rows {rows} at {at}");
+                if !loose {
+                    let now = cells(&e);
+                    for ((si, r, c), (text, value)) in &before {
+                        let to = |x: u32, moves: bool| x + u32::from(moves && *si == s && x >= at);
+                        let new = now.get(&(*si, to(*r, rows), to(*c, !rows)));
+                        if !text.is_empty() && new.map(|n| &n.1) != Some(value) {
+                            wrong.push(format!("{what}: {si} {r} {c} {text} {value}, now {new:?}"));
+                        }
+                    }
+                }
+                e.structural(s, rows, at, 1, true).unwrap();
+                let back = cells(&e);
+                let changed = differences(&before, &back);
+                if !loose && !changed.is_empty() {
+                    wrong.push(format!("{what} and deleted: {changed:?}"));
+                    e = open(&bytes);
+                }
+            }
+        }
+    }
+    assert!(tried > 1000, "{tried}");
+    assert!(
+        wrong.is_empty(),
+        "{} of {tried}\n{}",
+        wrong.len(),
+        wrong[..wrong.len().min(60)].join("\n")
+    );
+}

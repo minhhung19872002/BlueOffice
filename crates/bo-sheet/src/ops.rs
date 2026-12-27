@@ -324,6 +324,7 @@ fn move_sheet_content(ws: &mut Worksheet, m: Shift, adj: &dyn FormulaAdjuster) {
             Some(((n.row, n.col), cell))
         })
         .collect();
+    crate::whatif::move_data_tables(ws, m);
     // Array formulas moved before the cells did.
     move_formula_ranges(ws, false, &|r| m.range(r));
     // Row / column properties.

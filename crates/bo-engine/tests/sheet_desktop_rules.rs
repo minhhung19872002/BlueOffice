@@ -296,22 +296,22 @@ fn xml_parts(data: &[u8], start: &str) -> Vec<(String, String)> {
     out
 }
 
-/// Only a version too old for a slicer is raised: a file of the desktop spreadsheet, and an old
-/// table that has no slicer, keep the numbers they have.
+/// A table of the desktop spreadsheet keeps the numbers it has. One of ours from before
+/// 2026-12-27 is written anew (its classic layout was never meant), with today's numbers.
 #[test]
 fn other_pivot_versions_are_kept() {
     let here = env!("CARGO_MANIFEST_DIR");
-    for (file, versions) in [
-        ("fixtures/excel-pivot-slicer.xlsx", ["8", "8"]),
-        ("old_bluesheet/calculated-item.xlsx", ["3", "3"]),
+    for (file, before, saved) in [
+        ("fixtures/excel-pivot-slicer.xlsx", "8", "8"),
+        ("old_bluesheet/calculated-item.xlsx", "3", "6"),
     ] {
         let data = std::fs::read(format!("{here}/tests/{file}")).unwrap();
         let mut e = SheetEngine::with_bundled_fonts();
         e.open(&data, "t.xlsx").unwrap();
         let after = e.save("xlsx", 0).unwrap();
-        for data in [&data, &after] {
+        for (data, v) in [(&data, before), (&after, saved)] {
             let xml = &xml_parts(data, "xl/pivotTables/pivotTable")[0].1;
-            for (name, v) in ["createdVersion", "updatedVersion"].iter().zip(versions) {
+            for name in ["createdVersion", "updatedVersion"] {
                 assert!(xml.contains(&format!(r#" {name}="{v}""#)), "{file}: {xml}");
             }
         }

@@ -53,6 +53,8 @@ pub struct PivotLabels {
     pub column: String,
     /// Prefix of new pivot table names (followed by a number).
     pub name: String,
+    /// Grand total of one of several value fields; `{value}` is replaced by its name.
+    pub total_of: String,
     /// Subtotal caption; `{item}` is replaced by the item.
     pub subtotal: String,
     /// Header of the row label column (compact layout).
@@ -91,6 +93,7 @@ impl Default for PivotLabels {
         PivotLabels {
             grand_total: "Grand Total".into(),
             total: "Total".into(),
+            total_of: "Total {value}".into(),
             values: "Values".into(),
             all: "(All)".into(),
             multiple: "(Multiple Items)".into(),
@@ -479,19 +482,7 @@ pub fn axis_items(f: &PivotCacheField) -> &[CellValue] {
 
 /// Caption of a data field.
 pub fn value_name(cache: &PivotCache, d: &PivotDataField) -> String {
-    d.name.clone().unwrap_or_else(|| {
-        let field = cache
-            .fields
-            .get(d.field as usize)
-            .map_or("", |f| f.name.as_str());
-        let f = d.function.as_str();
-        let mut cap = f.chars();
-        let f = cap
-            .next()
-            .map(|c| c.to_uppercase().collect::<String>() + cap.as_str())
-            .unwrap_or_default();
-        format!("{f} of {field}")
-    })
+    d.caption(cache)
 }
 
 /// Compute the report of `spec` over `cache` (1900 date system).

@@ -8,10 +8,11 @@
 //!
 //! Drawing keeps the advances of the font. Pages of paper are not fitted by these rules.
 
-use crate::cell_layout::wrap_lines;
+use crate::cell_layout::{wrap_lines, wrap_ranges};
 use crate::geometry::{row_px, SheetMetrics, PT_PER_PX};
 use crate::numfmt::Locale;
 use crate::render::{format_cell, measure_cell};
+use crate::rich::{self, RichFit};
 use bo_model::sheet::{Cell, CellValue, Font, Stylesheet, Workbook};
 use bo_text::{FaceId, FontManager};
 
@@ -96,7 +97,7 @@ impl FitFont {
     }
 
     /// Width of `text` as it is drawn, points.
-    fn drawn(&self, fonts: &mut FontManager, text: &str) -> f64 {
+    pub(crate) fn drawn(&self, fonts: &mut FontManager, text: &str) -> f64 {
         #[allow(clippy::cast_possible_truncation)]
         let size = self.size as f32;
         f64::from(fonts.measure(self.face, text, size))
@@ -169,6 +170,27 @@ pub fn fit_cell(
     let indent = f64::from(align.and_then(|a| a.indent).unwrap_or(0)) * metrics.indent_pt;
     let ppp = screen.ppp;
     let wraps = align.is_some_and(|a| a.wrap_text) && !matches!(cell.value, CellValue::Number(_));
+    let runs = rich::runs(cell, &text, &font);
+    if let Some((runs, parts)) =
+        runs.and_then(|r| RichFit::new(&r, fonts, ppp).map(|parts| (r, parts)))
+    {
+        let room = if wraps {
+            fit.line_room(col_width - indent)
+        } else {
+            f64::INFINITY
+        };
+        let lines = wrap_ranges(&text, room, &mut |r| parts.extent(fonts, &text, &r) / ppp);
+        let (mut width, mut height) = (0.0_f64, 0.0);
+        for l in &lines {
+            let extent = parts.extent(fonts, &text, l).round();
+            let drawn = parts.drawn(fonts, &text, l);
+            width = width
+                .max(extent + screen.beside(&fit, extent))
+                .max((drawn * ppp + 4.0 * PT_PER_PX * ppp).ceil());
+            height += rich::line_px(&runs, &text, l, fonts, row_ppp);
+        }
+        return (width / ppp + indent, height / row_ppp);
+    }
     let lines: Vec<String> = if wraps {
         let room = fit.line_room(col_width - indent);
         wrap_lines(&text, room, &mut |t| fit.extent(fonts, t) / ppp)

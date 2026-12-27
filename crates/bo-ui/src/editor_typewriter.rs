@@ -53,6 +53,50 @@ impl EditorWindow {
         self.caret_on = true;
     }
 
+    /// The text being typed as a line of page, place and kind before it; empty for none.
+    pub(crate) fn typing38(&self) -> String {
+        match &self.tw {
+            Some(d) if !d.text.trim().is_empty() => format!(
+                "{} {} {} {}\n{}",
+                d.page,
+                d.at[0],
+                d.at[1],
+                u8::from(d.boxed),
+                d.text
+            ),
+            _ => String::new(),
+        }
+    }
+
+    /// Go on typing what [`Self::typing38`] gave; anything else is left out.
+    pub(crate) fn type_on38(&mut self, typing: &str, m: &dyn TextMeasure) {
+        let Some((head, text)) = typing.split_once('\n') else {
+            return;
+        };
+        let mut n = head.split(' ').map(str::parse::<f32>);
+        let (Some(Ok(page)), Some(Ok(x)), Some(Ok(y)), Some(Ok(boxed))) =
+            (n.next(), n.next(), n.next(), n.next())
+        else {
+            return;
+        };
+        let pages = self.r.view_mut().map_or(0, |v| v.doc().page_count());
+        let page = page as usize;
+        if page >= pages || !x.is_finite() || !y.is_finite() {
+            return;
+        }
+        self.tw_start(page, [x, y]);
+        if let Some(d) = self.tw.as_mut() {
+            d.boxed = boxed > 0.0;
+        }
+        // As typed: measured and wrapped the same way.
+        let mut lines = text.split('\n');
+        self.tw_input(&Input::Text(lines.next().unwrap_or_default().into()), m);
+        for l in lines {
+            self.tw_input(&Input::Key(Key::Enter, crate::Mods::default()), m);
+            self.tw_input(&Input::Text(l.into()), m);
+        }
+    }
+
     /// End typing: the text becomes a comment.
     pub(crate) fn tw_commit(&mut self) {
         self.finish_refs35();

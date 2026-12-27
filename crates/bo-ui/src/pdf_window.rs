@@ -1,6 +1,7 @@
 //! What a platform host needs from a PDF window, so one host runs BlueReader and BlueEditor.
 use crate::editor_window::EditorWindow;
 use crate::reader_view::{PdfStore, ReaderView};
+use crate::reader_window::recover38::UnsavedDoc;
 use crate::reader_window::{ReaderRequest, ReaderWindow};
 use crate::titlebar::NcHit;
 use crate::{Input, Painter, TextMeasure};
@@ -71,6 +72,27 @@ pub trait PdfWindow {
     /// [`ReaderRequest::OpenEarlier`]).
     fn offer_earlier(&mut self, _path: &Path, _password: &str) {
         self.set_status(bo_pdfread::EARLIER);
+    }
+    /// Documents with changes that are in no file, for copies that outlive a crash.
+    fn unsaved_docs(&self) -> Vec<UnsavedDoc> {
+        Vec::new()
+    }
+    /// The document of [`UnsavedDoc::key`].
+    fn document(&self, _key: usize) -> Option<&PdfDocument> {
+        None
+    }
+    /// A crash left copies of the documents `names`: ask (then [`ReaderRequest::Recover`]).
+    fn offer_recovery(&mut self, _names: &[String]) {}
+    /// Open such a copy of `path`, with the text that was being typed ([`UnsavedDoc::typing`]).
+    fn open_recovered(
+        &mut self,
+        doc: PdfDocument,
+        name: &str,
+        path: Option<PathBuf>,
+        _typing: &str,
+        _m: &dyn TextMeasure,
+    ) {
+        self.open(doc, name, path);
     }
     /// The document could not be saved.
     fn not_saved(&mut self, error: &str) {
@@ -180,6 +202,26 @@ pub trait PdfWindow {
 }
 
 impl PdfWindow for ReaderWindow {
+    fn unsaved_docs(&self) -> Vec<UnsavedDoc> {
+        self.unsaved_docs38("")
+    }
+    fn document(&self, key: usize) -> Option<&PdfDocument> {
+        self.document38(key)
+    }
+    fn offer_recovery(&mut self, names: &[String]) {
+        self.offer_recovery38(names);
+    }
+    fn open_recovered(
+        &mut self,
+        doc: PdfDocument,
+        name: &str,
+        path: Option<PathBuf>,
+        _typing: &str,
+        _m: &dyn TextMeasure,
+    ) {
+        ReaderWindow::open(self, doc, name, path);
+        self.mark_recovered38();
+    }
     fn busy(&self) -> bool {
         self.busy32()
     }
@@ -347,6 +389,27 @@ impl PdfWindow for ReaderWindow {
 }
 
 impl PdfWindow for EditorWindow {
+    fn unsaved_docs(&self) -> Vec<UnsavedDoc> {
+        self.r.unsaved_docs38(&self.typing38())
+    }
+    fn document(&self, key: usize) -> Option<&PdfDocument> {
+        self.r.document38(key)
+    }
+    fn offer_recovery(&mut self, names: &[String]) {
+        self.r.offer_recovery38(names);
+    }
+    fn open_recovered(
+        &mut self,
+        doc: PdfDocument,
+        name: &str,
+        path: Option<PathBuf>,
+        typing: &str,
+        m: &dyn TextMeasure,
+    ) {
+        EditorWindow::open(self, doc, name, path);
+        self.r.mark_recovered38();
+        self.type_on38(typing, m);
+    }
     fn busy(&self) -> bool {
         self.busy32()
     }

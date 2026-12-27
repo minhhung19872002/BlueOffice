@@ -155,6 +155,8 @@ mod caret24;
 // Signing, digital IDs, trusted certificates and the signatures panel (round 25).
 #[path = "reader_ids25_win.rs"]
 pub(crate) mod ids25;
+#[path = "reader_recover38_win.rs"]
+pub(crate) mod recover38;
 #[path = "reader_tabs32_win.rs"]
 mod tabs32;
 // Document tab groups (round 25).
@@ -366,6 +368,8 @@ pub enum ReaderRequest {
         /// Its password (empty: none).
         password: String,
     },
+    /// Open the copies a crash left (`true`) or delete them.
+    Recover(bool),
     /// Open a PDF made in memory (converted, new blank) in a new tab without a file yet.
     OpenDocument {
         /// Tab name.

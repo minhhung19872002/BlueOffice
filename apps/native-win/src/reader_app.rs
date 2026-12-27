@@ -225,6 +225,7 @@ pub fn run(editor: bool) -> Result<(), String> {
             Err(e) => window.set_status(&e),
         }
     }
+    recover38::start(window.as_mut());
     boot_step("opened");
     save_recent(app, window.recent());
     let title = window.title();
@@ -258,6 +259,7 @@ pub fn run(editor: bool) -> Result<(), String> {
         }),
     );
     temp36::close();
+    recover38::close();
     ended
 }
 
@@ -1045,7 +1047,20 @@ impl Shell {
                     Ok(pngs) => self.window.pages_rendered(&purpose, pngs),
                     Err(e) => self.window.set_status(&e),
                 },
+                ReaderRequest::Recover(open) => {
+                    let m = Measure(self.gpu.as_ref().map(|g| &g.device));
+                    recover38::answer(open, self.window.as_mut(), &m);
+                }
                 ReaderRequest::OpenWithPassword { path, password } => {
+                    let m = Measure(self.gpu.as_ref().map(|g| &g.device));
+                    let copy = recover38::unlock(&path, &password, self.window.as_mut(), &m);
+                    if let Some(done) = copy {
+                        if let Err(e) = done {
+                            self.window.set_status(&e);
+                        }
+                        bo_ui::pdf_ids25::wipe(password);
+                        continue;
+                    }
                     match open_with(&path, &password) {
                         Ok(doc) => {
                             let name = path
@@ -1210,6 +1225,11 @@ impl Handler for Shell {
                 self.more = true;
             }
         }
+        match input {
+            Input::Tick => recover38::tick(self.window.as_mut()),
+            Input::Blink | Input::Move { .. } => {}
+            _ => recover38::used(),
+        }
         // A second after the last frame, with nothing left to draw, the driver gives back the
         // memory it kept while drawing (`BO_READER_IDLE_TRIM=0` turns it off for measuring).
         if matches!(input, Input::Tick) && !self.more {
@@ -1341,6 +1361,11 @@ impl Handler for Shell {
         ok
     }
 
+    fn unsaved(&mut self) -> bool {
+        recover38::flush(self.window.as_mut());
+        !self.close_requested()
+    }
+
     fn frame(&mut self) {
         self.dirty = false;
         if let Err(e) = self.render() {
@@ -1401,6 +1426,8 @@ mod papers31;
 #[path = "reader_print.rs"]
 #[allow(unsafe_code)]
 mod print;
+#[path = "reader_recover38.rs"]
+mod recover38;
 #[path = "reader_temp36.rs"]
 mod temp36;
 use paper32::{page_image, paper_image, printed_page};

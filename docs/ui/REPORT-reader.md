@@ -1419,3 +1419,12 @@ không làm Evernote, OneNote, SharePoint, eSign, AI; nút Email ở thanh nhanh
 - Cột Layers có menu xem: theo trang, trạng thái ban đầu, mở/gập nhóm, trạng thái khi in/xuất.
 
 Còn khác: bộ nhớ vẫn cao hơn bản đối chiếu; ký và kiểm chữ ký vẫn đọc cả tệp; xoay một trang thì vẽ lại mọi ảnh thu nhỏ.
+
+## Vòng 37 (2026-12-27): ký và kiểm chữ ký theo từng phần
+
+- Tệp 617 MB: ký xong dùng tối đa 333 MB bộ nhớ; mở và kiểm chữ ký tối đa 209 MB (trước 1826 MB). pyHanko xác nhận chữ ký hợp lệ, phủ cả tệp.
+- Xoay hay sửa một trang: chỉ trang đó và ảnh thu nhỏ của nó được vẽ lại (có kiểm thử).
+- Cột Pages: ảnh thu nhỏ đúng cỡ, bóng và chỗ bắt đầu như bản đối chiếu; trang được chọn có dải xanh.
+- Find tìm cả chữ trên lớp ẩn và hỏi có hiện lớp không. Xoá ghi chú rồi Save thì nội dung không còn trong tệp; tệp đã ký thì báo.
+
+Còn khác: Time Stamp Document và ký nhiều tệp một lúc vẫn nạp cả tệp vào bộ nhớ.

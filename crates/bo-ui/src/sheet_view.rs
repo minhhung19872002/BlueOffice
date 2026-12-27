@@ -13,8 +13,13 @@ use bo_render::{PageList, PathSeg, Rgba};
 use bo_sheet::viewport::{PaneKind, Viewport};
 use serde_json::{json, Value};
 
+#[path = "sheet_areas.rs"]
+mod areas_impl;
 #[path = "sheet_pages.rs"]
 mod pages_impl;
+
+/// First row, first column, last row, last column.
+pub type Bounds = (u32, u32, u32, u32);
 
 /// Keeps the grid image drawn from the engine's display list (a GPU bitmap on Windows).
 pub trait GridStore {
@@ -415,6 +420,10 @@ pub struct SheetView {
     anchor: (u32, u32),
     extent: (u32, u32),
     active: (u32, u32),
+    /// The other selected ranges (Ctrl + press), the oldest first.
+    areas: Vec<Bounds>,
+    /// Their frames on screen.
+    area_rects: Vec<[f32; 4]>,
     edit: Option<Editor>,
     grid_dirty: bool,
     /// The grid image must be drawn whole (cells, size or scale changed), not only scrolled.
@@ -452,6 +461,8 @@ pub struct SheetView {
     modified: bool,
     /// Copied range (dashed frame) while the clipboard holds it.
     copied: Option<(usize, CellRange)>,
+    /// The other copied ranges.
+    copied_areas: Vec<CellRange>,
     /// The engine's copied cells are those of another window or program.
     foreign: bool,
     /// The way to the other windows for cut cells.
@@ -490,12 +501,16 @@ pub struct SheetView {
     tab_start: Option<u32>,
     /// Ctrl held when the mouse button is released (set by the host).
     mouse_ctrl: bool,
+    /// The marked cells leave the selection when the button is released.
+    taking: bool,
     /// Page layout view (pages instead of the grid), when shown.
     layout: Option<pages_impl::PageLayoutView>,
     /// Page Break Preview: print areas and breaks, when shown.
     breaks: Option<Vec<pages_impl::BreakArea>>,
     /// "Page {n}" (Page Break Preview) and "Add header" (page layout view) in the UI language.
     page_labels: (String, String),
+    /// What is said when a command does not work with several ranges.
+    refused: String,
 }
 
 fn rgba_hex(s: &str) -> Option<Rgba> {
@@ -543,6 +558,8 @@ impl SheetView {
             scroll: (0.0, 0.0),
             anchor: (0, 0),
             extent: (0, 0),
+            areas: Vec::new(),
+            area_rects: Vec::new(),
             active: (0, 0),
             edit: None,
             grid_dirty: true,
@@ -566,6 +583,7 @@ impl SheetView {
             stats: Stats::default(),
             modified: false,
             copied: None,
+            copied_areas: Vec::new(),
             foreign: false,
             cut_link: None,
             cut_name: None,
@@ -585,9 +603,11 @@ impl SheetView {
             r1c1: false,
             tab_start: None,
             mouse_ctrl: false,
+            taking: false,
             layout: None,
             breaks: None,
             page_labels: ("Page {n}".into(), "Add header".into()),
+            refused: String::new(),
         };
         // Start on the sheet the workbook was saved on, at its first unfrozen cell.
         let active = v
@@ -646,7 +666,8 @@ impl SheetView {
 
     /// Last error of an edit (shown by the window), taken.
     pub fn take_error(&mut self) -> Option<String> {
-        self.error.take()
+        let e = self.error.take()?;
+        Some(self.in_words(e))
     }
 
     /// Whether a cell is being edited.
@@ -848,6 +869,9 @@ impl SheetView {
         // Whole rows / columns reach far off-screen; drawing clips them.
         let sel = rect_of(range);
         let act = rect_of(single(ar, ac));
+        let areas = (self.areas.iter())
+            .filter_map(|&a| rect_of(areas_impl::cells_of(a)))
+            .collect();
         self.cols = cols;
         self.rows = rows;
         self.freeze = freeze;
@@ -856,6 +880,7 @@ impl SheetView {
             self.rows.last().map_or(gy, |r| r.line),
         );
         self.sel_rect = sel;
+        self.area_rects = areas;
         self.active_rect = act;
         if details {
             self.load_details();
@@ -903,9 +928,11 @@ impl SheetView {
     }
 
     fn compute_stats(&mut self) -> Stats {
-        let (r0, c0, r1, c1) = self.range_bounds();
-        if r0 == r1 && c0 == c1 {
-            return Stats::default();
+        let all = self.all_ranges();
+        if let [(r0, c0, r1, c1)] = all[..] {
+            if r0 == r1 && c0 == c1 {
+                return Stats::default();
+            }
         }
         // Only the used part of whole rows / columns is visited.
         let (lr, lc) = self
@@ -918,8 +945,13 @@ impl SheetView {
                     ws.cells.keys().map(|k| k.1).max().unwrap_or(0),
                 )
             });
-        let (r1, c1) = (r1.min(lr), c1.min(lc));
-        if r0 > r1 || c0 > c1 {
+        let ranges: Vec<Value> = all
+            .into_iter()
+            .map(|(r0, c0, r1, c1)| (r0, c0, r1.min(lr), c1.min(lc)))
+            .filter(|(r0, c0, r1, c1)| r0 <= r1 && c0 <= c1)
+            .map(|(r0, c0, r1, c1)| json!({ "r0": r0, "c0": c0, "r1": r1, "c1": c1 }))
+            .collect();
+        if ranges.is_empty() {
             return Stats::default();
         }
         let v = self
@@ -927,7 +959,7 @@ impl SheetView {
             .exec(
                 serde_json::from_value(json!({
                     "cmd": "rangeStats", "sheet": self.sheet,
-                    "ranges": [{ "r0": r0, "c0": c0, "r1": r1, "c1": c1 }],
+                    "ranges": ranges,
                 }))
                 .unwrap_or(SheetCommand::Presets),
             )
@@ -965,6 +997,18 @@ impl SheetView {
         if let Some(o) = cmd.as_object_mut() {
             o.entry("sheet").or_insert(json!(self.sheet));
         }
+        let cmd = match self.on_ranges(cmd) {
+            Ok(cmd) => cmd,
+            Err(e) => {
+                self.error = Some(e);
+                return false;
+            }
+        };
+        self.run_as_is(cmd)
+    }
+
+    /// [`Self::run`] for what the command names, whatever is selected.
+    fn run_as_is(&mut self, cmd: Value) -> bool {
         let parsed: Result<SheetCommand, _> = serde_json::from_value(cmd);
         match parsed {
             Ok(c) => self.exec(c),
@@ -996,23 +1040,23 @@ impl SheetView {
         self.begin_edit(text.to_owned(), true, m);
     }
 
-    /// The cells with content in the selection, for clearing: `(row, col, "")`.
+    /// The cells with content in the selected ranges, for clearing: `(row, col, "")`.
     fn filled_cells(&self) -> Vec<(u32, u32, String)> {
-        let (r0, c0, r1, c1) = self.range_bounds();
-        self.engine
-            .workbook()
-            .and_then(|w| w.sheets.get(self.sheet))
-            .map(|ws| {
-                (r0..=r1.min(ws.cells.keys().next_back().map_or(0, |k| k.0)))
-                    .flat_map(|row| {
-                        ws.cells
-                            .range((row, c0)..=(row, c1))
-                            .map(|(&(r, c), _)| (r, c, String::new()))
-                            .collect::<Vec<_>>()
-                    })
-                    .collect()
-            })
-            .unwrap_or_default()
+        let sheets = self.engine.workbook().map(|w| &w.sheets);
+        let Some(ws) = sheets.and_then(|s| s.get(self.sheet)) else {
+            return Vec::new();
+        };
+        let last = ws.cells.keys().next_back().map_or(0, |k| k.0);
+        let mut cells = std::collections::BTreeSet::new();
+        for (r0, c0, r1, c1) in self.all_ranges() {
+            for row in r0..=r1.min(last) {
+                cells.extend(ws.cells.range((row, c0)..=(row, c1)).map(|(&at, _)| at));
+            }
+        }
+        cells
+            .into_iter()
+            .map(|(r, c)| (r, c, String::new()))
+            .collect()
     }
 
     /// Clear the selection's contents and / or formats as one undo step.
@@ -1207,6 +1251,7 @@ impl SheetView {
         self.commit();
         self.sheet = index;
         self.scroll = (0.0, 0.0);
+        self.areas.clear();
         self.anchor = (0, 0);
         self.extent = (0, 0);
         self.active = (0, 0);
@@ -1266,6 +1311,12 @@ impl SheetView {
 
     /// Select a range with `active` as the active cell and bring it into view.
     pub fn select(&mut self, anchor: (u32, u32), extent: (u32, u32), active: (u32, u32)) {
+        self.areas.clear();
+        self.reach(anchor, extent, active);
+    }
+
+    /// [`Self::select`] for the active range only: the others stay (Shift + arrows).
+    fn reach(&mut self, anchor: (u32, u32), extent: (u32, u32), active: (u32, u32)) {
         let clamp = |(r, c): (u32, u32)| (r.min(MAX_ROWS - 1), c.min(MAX_COLS - 1));
         self.anchor = clamp(anchor);
         self.extent = clamp(extent);
@@ -1841,22 +1892,7 @@ impl SheetView {
 
     /// Clear the contents (not formats) of the selection, as one undo step.
     pub fn clear_contents(&mut self) -> bool {
-        let (r0, c0, r1, c1) = self.range_bounds();
-        let cells: Vec<(u32, u32, String)> = self
-            .engine
-            .workbook()
-            .and_then(|w| w.sheets.get(self.sheet))
-            .map(|ws| {
-                (r0..=r1.min(ws.cells.keys().next_back().map_or(0, |k| k.0)))
-                    .flat_map(|row| {
-                        ws.cells
-                            .range((row, c0)..=(row, c1))
-                            .map(|(&(r, c), _)| (r, c, String::new()))
-                            .collect::<Vec<_>>()
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let cells = self.filled_cells();
         if cells.is_empty() {
             return false;
         }
@@ -1876,7 +1912,13 @@ impl SheetView {
     /// applications (tab-separated displayed values), returned; empty when it failed.
     pub fn copy(&mut self, cut: bool) -> String {
         let sheet = self.sheet;
-        let cmd = json!({ "cmd": "copy", "sheet": sheet, "range": self.rng(), "cut": cut });
+        let mut cmd = json!({ "cmd": "copy", "sheet": sheet, "range": self.rng(), "cut": cut });
+        let areas: Vec<Value> = (self.all_ranges()[1..].iter())
+            .map(|(r0, c0, r1, c1)| json!({ "r0": r0, "c0": c0, "r1": r1, "c1": c1 }))
+            .collect();
+        if !areas.is_empty() {
+            cmd["areas"] = Value::Array(areas);
+        }
         let copied = match self.engine.exec_json(&cmd.to_string()) {
             Ok(out) => serde_json::from_str::<Value>(&out).unwrap_or_default(),
             Err(e) => {
@@ -1895,6 +1937,9 @@ impl SheetView {
         self.foreign_cut = None;
         self.cut_name = (self.cut_link.as_ref().filter(|_| cut)).map(|l| l.name());
         self.copied = Some((sheet, self.range()));
+        self.copied_areas = (self.all_ranges()[1..].iter())
+            .map(|&a| areas_impl::cells_of(a))
+            .collect();
         let mut out = copied["text"].as_str().unwrap_or_default().to_owned();
         out.push_str("\r\n");
         // Copying is not a change of the workbook; cutting is.
@@ -2085,6 +2130,7 @@ impl SheetView {
         }
         match self.engine.set_inputs(self.sheet, &cells) {
             Ok(()) => {
+                self.areas.clear();
                 self.anchor = (r, c);
                 self.extent = (r + rows.max(1) - 1, c + cols.max(1) - 1);
                 self.changed();
@@ -2106,7 +2152,7 @@ impl SheetView {
         // Skip hidden rows / columns.
         let (nr, nc) = self.skip_hidden(nr, nc, dr.signum(), dc.signum());
         if extend {
-            self.select(self.anchor, (nr, nc), self.active);
+            self.reach(self.anchor, (nr, nc), self.active);
         } else {
             self.select((nr, nc), (nr, nc), (nr, nc));
         }
@@ -2142,7 +2188,7 @@ impl SheetView {
             v.get("col").and_then(Value::as_u64).unwrap_or(u64::from(c)) as u32,
         );
         if extend {
-            self.select(self.anchor, to, self.active);
+            self.reach(self.anchor, to, self.active);
         } else {
             self.select(to, to, to);
         }
@@ -2339,6 +2385,7 @@ impl SheetView {
             }
             Input::Release { x, y } => {
                 self.drag_at = None;
+                self.take_out();
                 let d = self.drag.take();
                 match d {
                     Some(Drag::ColEdge(c, origin)) => self.resize_edge(false, c, origin, x),
@@ -2400,7 +2447,10 @@ impl SheetView {
                 };
                 let (dr, dc) = if mods.shift { (-down.0, -down.1) } else { down };
                 let (r0, c0, r1, c1) = self.range_bounds();
-                if (r0, c0) == (r1, c1) {
+                let last = dr + dc > 0 && self.active.0 >= r1 && self.active.1 >= c1;
+                if last && self.go_to_next_range() {
+                    self.refresh();
+                } else if (r0, c0) == (r1, c1) {
                     let start = self.tab_start.take();
                     let col = self.active.1;
                     match start {
@@ -2504,7 +2554,7 @@ impl SheetView {
 
     /// Whether a window point is on the fill handle of the selection.
     fn on_fill_handle(&self, x: f32, y: f32) -> bool {
-        let Some([_, _, r, b]) = self.sel_rect else {
+        let Some([_, _, r, b]) = self.sel_rect.filter(|_| self.areas.is_empty()) else {
             return false;
         };
         let (r0, c0, r1, c1) = self.range_bounds();
@@ -2517,7 +2567,7 @@ impl SheetView {
 
     /// Within a few pixels of the selection's border (not its fill handle).
     fn on_sel_border(&self, x: f32, y: f32) -> bool {
-        let Some([l, t, r, b]) = self.sel_rect else {
+        let Some([l, t, r, b]) = self.sel_rect.filter(|_| self.areas.is_empty()) else {
             return false;
         };
         if self.object_selected || self.on_fill_handle(x, y) || self.whole_lines().is_some() {
@@ -2632,10 +2682,14 @@ impl SheetView {
         self.commit();
         let (r, c) = self.cell_at(x.max(gx), y.max(gy));
         let (r0, c0, r1, c1) = self.range_bounds();
+        if self.in_areas(r, c) && x >= gx && y >= gy {
+            return Some(true);
+        }
         let header_col = y < gy && x >= gx;
         let header_row = x < gx && y >= gy;
         if header_col {
             if !(c >= c0 && c <= c1 && r0 == 0 && r1 == MAX_ROWS - 1) {
+                self.areas.clear();
                 self.anchor = (0, c);
                 self.extent = (MAX_ROWS - 1, c);
                 self.active = (self.rows.first().map_or(0, |s| s.index), c);
@@ -2645,6 +2699,7 @@ impl SheetView {
         }
         if header_row {
             if !(r >= r0 && r <= r1 && c0 == 0 && c1 == MAX_COLS - 1) {
+                self.areas.clear();
                 self.anchor = (r, 0);
                 self.extent = (r, MAX_COLS - 1);
                 self.active = (r, self.cols.first().map_or(0, |s| s.index));
@@ -2717,9 +2772,7 @@ impl SheetView {
             // A double click on the edge fits the column / row to its contents.
             if count >= 2 {
                 self.drag = None;
-                return self.run(json!({
-                    "cmd": "autofit", "rows": rows, "first": index, "last": index,
-                }));
+                return self.run_at_edge(rows, index, json!({ "cmd": "autofit" }));
             }
             self.drag = Some(if rows {
                 Drag::RowEdge(index, line)
@@ -2741,6 +2794,12 @@ impl SheetView {
             self.select((0, 0), (MAX_ROWS - 1, MAX_COLS - 1), self.active);
             return true;
         }
+        let pressed = match (x < gx, y < gy) {
+            (true, _) => (r, 0, r, MAX_COLS - 1),
+            (_, true) => (0, c, MAX_ROWS - 1, c),
+            _ => (r, c, r, c),
+        };
+        self.next_range(shift, pressed);
         if y < gy {
             self.drag = Some(Drag::Cols);
             let first = self.rows.first().map_or(0, |s| s.index);
@@ -2883,9 +2942,7 @@ impl SheetView {
             return false;
         }
         let size = (f64::from(to - start + 1.0) / f64::from(self.k())).max(0.0);
-        self.run(json!({
-            "cmd": "resize", "rows": rows, "first": index, "last": index, "size": size,
-        }))
+        self.run_at_edge(rows, index, json!({ "cmd": "resize", "size": size }))
     }
 
     // ------------------------------------------------------------------ drawing
@@ -3172,6 +3229,11 @@ impl SheetView {
         } else {
             self.sel_rect
         };
+        if !self.object_selected {
+            p.push_clip(gx, gy, right - gx, bottom - gy);
+            self.paint_areas(p);
+            p.pop_clip();
+        }
         // Selection tint (all cells but the active one), then the frame.
         if let Some([l0, t0, r0_, b0]) = sel_rect {
             // Inside the frame's one-pixel white ring.
@@ -3262,7 +3324,7 @@ impl SheetView {
             p.fill_rect(x0, y0, w, y1 - y0, SEL_GREEN);
             p.fill_rect(x1 - w, y0, w, y1 - y0, SEL_GREEN);
             // Fill handle: a square on the bottom-right corner with a white edge.
-            if !full_cols && !full_rows && self.edit.is_none() {
+            if !full_cols && !full_rows && self.edit.is_none() && self.areas.is_empty() {
                 let h = (5.0 * self.scale / 1.25).round().max(5.0);
                 let (hx, hy) = (x1 - w / 2.0 - h / 2.0, y1 - w / 2.0 - h / 2.0);
                 p.fill_rect(
@@ -3294,6 +3356,12 @@ impl SheetView {
         if s != self.sheet {
             return;
         }
+        for range in std::iter::once(range).chain(self.copied_areas.iter().copied()) {
+            self.paint_marching(p, range, right, bottom);
+        }
+    }
+
+    fn paint_marching(&self, p: &mut dyn Painter, range: CellRange, right: f32, bottom: f32) {
         let (gx, gy) = self.grid_origin();
         let find = |spans: &[Span], i: u32, first: bool| -> Option<f32> {
             spans
@@ -3398,7 +3466,9 @@ impl SheetView {
         p.push_clip(gx, fy, right - gx, gy - fy);
         p.fill_rect(gx, fy, right - gx, gy - fy, HDR_BG);
         for c in &self.cols {
-            let sel = c.index >= c0 && c.index <= c1;
+            let others = !self.object_selected
+                && (self.areas.iter()).any(|a| (a.1..=a.3).contains(&c.index));
+            let sel = others || (c.index >= c0 && c.index <= c1);
             let (x0, x1) = (c.start, c.line);
             if sel {
                 p.fill_rect(x0, fy, x1 - x0, gy - fy, HDR_SEL_BG);
@@ -3428,7 +3498,9 @@ impl SheetView {
         p.push_clip(fx, gy, gx - fx, bottom - gy);
         p.fill_rect(fx, gy, gx - fx, bottom - gy, HDR_BG);
         for r in &self.rows {
-            let sel = r.index >= r0 && r.index <= r1;
+            let others = !self.object_selected
+                && (self.areas.iter()).any(|a| (a.0..=a.2).contains(&r.index));
+            let sel = others || (r.index >= r0 && r.index <= r1);
             let (y0, y1) = (r.start, r.line);
             if sel {
                 p.fill_rect(fx, y0, gx - fx, y1 - y0, HDR_SEL_BG);

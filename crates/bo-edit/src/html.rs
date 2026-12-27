@@ -10,7 +10,7 @@ use bo_model::field_marks::{field_steps, mark_of, FieldStep};
 use bo_model::index::is_math_xml;
 use bo_model::{
     Alignment, Anchor, Block, Border, CellVAlign, Comment, Document, Emu, HalfPoints, Image, Level,
-    LineSpacing, NumFormat, NumRef, ParaProps, Paragraph, RunContent, RunProps, TabAlign,
+    LineSpacing, NumFormat, NumRef, ParaProps, Paragraph, Run, RunContent, RunProps, TabAlign,
     TabLeader, Table, Twips, Underline, VMerge, VertAlign, Wrap, WrapText,
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -621,6 +621,7 @@ impl<'a> Page<'a> {
 
     fn runs(&mut self, p: &Paragraph, out: &mut String) {
         out.push_str(&self.mark_due.take().unwrap_or_default());
+        let mut rising = self.rising(p);
         for r in &p.runs {
             let eff = self.look(p, &r.props);
             let mut inner = String::new();
@@ -653,7 +654,14 @@ impl<'a> Page<'a> {
                             None => {}
                         }
                     }
-                    RunContent::Image(i) => self.picture(i, &mut inner),
+                    RunContent::Image(i) => {
+                        let next = if self.sorts(r, i) {
+                            rising.pop_front()
+                        } else {
+                            None
+                        };
+                        self.picture(next.unwrap_or(i), &mut inner);
+                    }
                     RunContent::Markup(m) if is_math_xml(&m.xml) => {
                         self.math = true;
                         let text = crate::clip::math_text(&m.xml);
@@ -757,22 +765,59 @@ impl<'a> Page<'a> {
         }
     }
 
-    /// A picture as data of the page itself, when browsers can show its kind, else the one that
-    /// was drawn for it.
-    fn picture(&mut self, i: &Image, out: &mut String) {
+    /// The floating pictures of a paragraph from the lowest up. Word processors take `z-index`
+    /// from some pages only and lay what comes later on top in all others (measured), so the
+    /// pictures stand in this order. Not where one may be in the code of a field.
+    fn rising<'p>(&self, p: &'p Paragraph) -> VecDeque<&'p Image> {
+        let all = || {
+            p.runs
+                .iter()
+                .flat_map(|r| r.content.iter().map(move |c| (r, c)))
+        };
+        if self.in_code || all().any(|(_, c)| mark_of(c).is_some()) {
+            return VecDeque::new();
+        }
+        let mut out: Vec<&Image> = all()
+            .filter_map(|(r, c)| match c {
+                RunContent::Image(i) if self.sorts(r, i) => Some(&**i),
+                _ => None,
+            })
+            .collect();
+        out.sort_by_key(|i| i.anchor.as_ref().map(z_index));
+        out.into()
+    }
+
+    /// Whether the picture `i` of run `r` floats and is the same anywhere in its paragraph.
+    fn sorts(&self, r: &Run, i: &Image) -> bool {
+        r.props.link.is_none()
+            && i.anchor
+                .as_ref()
+                .is_some_and(|a| a.h_relative != "character" && a.v_relative != "line")
+            // Larger ones do not float in the page.
+            && (self.shown(i)).is_some_and(|(b, _, _)| b.len() / 3 * 4 + 64 < MAX_FLOAT)
+    }
+
+    /// The picture that shows `i` in a page, and its size.
+    fn shown(&self, i: &Image) -> Option<(&[u8], Emu, Emu)> {
         let own = || {
             let bytes = self
                 .doc
                 .media
                 .get(&i.media)
                 .filter(|_| is_plain(self.doc, i))?;
-            Some((bytes, i.width, i.height))
+            Some((bytes.as_slice(), i.width, i.height))
         };
         let drawn = || {
             let d = self.drawn?.get(&bo_model::fingerprint(i))?;
-            Some((&d.png, d.width, d.height))
+            Some((d.png.as_slice(), d.width, d.height))
         };
-        let Some((bytes, width, height)) = own().or_else(drawn) else {
+        own().or_else(drawn)
+    }
+
+    /// A picture as data of the page itself, when browsers can show its kind, else the one that
+    /// was drawn for it.
+    fn picture(&mut self, i: &Image, out: &mut String) {
+        let Some((bytes, width, height)) = self.shown(i) else {
             return;
         };
         // 9525 EMU are a pixel of 1/96 inch.
@@ -780,7 +825,7 @@ impl<'a> Page<'a> {
         let data = format!(
             "data:image/{};base64,{}",
             web_kind(bytes).unwrap_or("png"),
-            STANDARD.encode(bytes.as_slice())
+            STANDARD.encode(bytes)
         );
         let mut shape = String::new();
         // Not in a comment of its own there: the code of a field.
@@ -955,19 +1000,22 @@ const MAX_FLOAT: usize = 8 << 20;
 const Z_TOP: u32 = 1_000_000_000;
 const Z_BELOW: i64 = Z_TOP as i64 + 1;
 
+/// The order of the objects; those behind the text are below 0.
+fn z_index(a: &Anchor) -> i64 {
+    i64::from(a.relative_height.clamp(1, Z_TOP)) - if a.behind { Z_BELOW } else { 0 }
+}
+
 /// Place and size of a floating picture (ECMA-376 Part 4, §19.1.2.19 shape `style`). `own` is
 /// the size of the object, `shown` that of its picture, which has the same middle.
 fn float_style(a: &Anchor, own: (Emu, Emu), shown: (Emu, Emu)) -> String {
     let pt = |v: i64| (v as f64 / 12_700.0 * 100.0).round() / 100.0;
-    // The order of the objects; those behind the text are below 0.
-    let z = i64::from(a.relative_height.clamp(1, Z_TOP)) - if a.behind { Z_BELOW } else { 0 };
     let mut css = format!(
         "position:absolute;margin-left:{}pt;margin-top:{}pt;width:{}pt;height:{}pt;z-index:{}",
         pt(a.x.0 - (shown.0 .0 - own.0 .0) / 2),
         pt(a.y.0 - (shown.1 .0 - own.1 .0) / 2),
         pt(shown.0 .0),
         pt(shown.1 .0),
-        z
+        z_index(a)
     );
     let known = |v: &Option<String>, all: &[&str]| v.clone().filter(|v| all.contains(&v.as_str()));
     if let Some(h) = known(
@@ -1494,6 +1542,37 @@ mod tests {
             order.is_sorted() && order[1] < 0 && order[2] > 0,
             "{order:?}"
         );
+        // They stand in the page in that order, each once; one in the line keeps its place.
+        let named = |name: &str, z: Option<(bool, u32)>| {
+            let mut i = i.clone();
+            i.description = name.into();
+            i.anchor = z.map(|(behind, relative_height)| Anchor {
+                behind,
+                relative_height,
+                ..Anchor::default()
+            });
+            holds(RunContent::Image(Box::new(i)))
+        };
+        let h = to_html(
+            &doc,
+            &[para(vec![
+                named("top", Some((false, 9))),
+                named("line", None),
+                named("back", Some((true, 9))),
+                named("low", Some((false, 3))),
+            ])],
+        );
+        let at = |n: &str| {
+            let tag = format!("height=\"27\" alt=\"{n}\"");
+            assert_eq!(
+                h.matches(&format!("{tag} v:shapes")).count()
+                    + h.matches(&format!("{tag}>")).count(),
+                1,
+                "{h}"
+            );
+            h.rfind(&tag).unwrap()
+        };
+        assert!(at("back") < at("line") && at("line") < at("low") && at("low") < at("top"));
     }
 
     #[test]

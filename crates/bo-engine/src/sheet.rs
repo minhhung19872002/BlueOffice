@@ -4409,7 +4409,7 @@ impl SheetEngine {
         // Flat OPC (CORE-FMT-003) opens as the package it describes.
         let flat = crate::web_formats::flat_package(bytes)?;
         let bytes = flat.as_deref().unwrap_or(bytes);
-        let info = self.open_plain(bytes, name)?;
+        self.open_plain(bytes, name)?;
         self.macros = bo_binary::has_macros(bytes);
         self.vba = crate::vba_view::of_open_file(self.macros, bytes);
         self.file_variant = crate::variant::detect(bytes).or(self.file_variant);
@@ -4433,7 +4433,7 @@ impl SheetEngine {
         } else {
             None
         };
-        self.info().or(Ok(info))
+        self.info()
     }
 
     /// Package variant of the next `.xlsx` saves by file extension (`xlsx`, `xlsm`,
@@ -4456,12 +4456,12 @@ impl SheetEngine {
         self.save_password = password.filter(|p| !p.is_empty()).map(str::to_owned);
     }
 
-    fn open_plain(&mut self, bytes: &[u8], name: &str) -> Result<WorkbookInfo> {
+    fn open_plain(&mut self, bytes: &[u8], name: &str) -> Result<()> {
         let (wb, lost) = read_workbook_and_losses(bytes, name, &self.locale)?;
-        self.load_opened(wb, name)?;
+        self.load_opened(wb, name);
         self.lost = lost;
         self.convert_legacy_text()?;
-        self.info()
+        Ok(())
     }
 
     /// Converts cells shown in legacy Vietnamese fonts (TCVN3 `.Vn*`, `VNI-*`)
@@ -4489,12 +4489,13 @@ impl SheetEngine {
     /// [`SheetEngine::load`] for a workbook read from a file: saved formula
     /// results are kept unless the file asks for a full calculation on load
     /// (ECMA-376 Part 1, §18.2.2 `calcPr/@fullCalcOnLoad`).
-    fn load_opened(&mut self, mut wb: Workbook, name: &str) -> Result<WorkbookInfo> {
+    fn load_opened(&mut self, mut wb: Workbook, name: &str) {
         if self.recalc_on_open || full_calc_on_load(&wb) {
-            return self.load(wb, name);
+            self.live.rebuild(&mut wb);
+        } else {
+            self.live.rebuild_from_file(&mut wb);
         }
-        self.live.rebuild_from_file(&mut wb);
-        self.install(wb, name)
+        self.install(wb, name);
     }
 
     /// Calculate every formula of files opened from now on, whatever their saved results
@@ -4527,11 +4528,12 @@ impl SheetEngine {
     /// Opens a workbook model as the current document (clears undo, clipboard and collaboration).
     pub fn load(&mut self, mut wb: Workbook, name: &str) -> Result<WorkbookInfo> {
         self.live.rebuild(&mut wb);
-        self.install(wb, name)
+        self.install(wb, name);
+        self.info()
     }
 
     /// Makes `wb` (already calculated) the open workbook.
-    fn install(&mut self, mut wb: Workbook, name: &str) -> Result<WorkbookInfo> {
+    fn install(&mut self, mut wb: Workbook, name: &str) {
         self.save_password = None;
         self.scrub = crate::inspect::package::Scrub::default();
         self.props = crate::props::PropsState::default();
@@ -4567,7 +4569,6 @@ impl SheetEngine {
         self.legacy_converted = 0;
         self.sec = crate::security::FileSecurity::default();
         self.open_ranges.clear();
-        self.info()
     }
 
     /// The open workbook, if any.

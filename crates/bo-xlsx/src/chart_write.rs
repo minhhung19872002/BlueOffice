@@ -313,12 +313,7 @@ fn series(
     }
     // §21.2.2.49 dLbls of the series (its own settings, the labels of single points).
     if *kind != ChartKind::Stock {
-        out.push_str(&cf::labels_xml(
-            s.labels.as_ref(),
-            &s.point_labels,
-            kind,
-            p.grouping.as_deref(),
-        ));
+        out.push_str(&cf::labels_xml(s.labels.as_ref(), &s.point_labels, p));
     }
     // §21.2.2.211 trendline*, §21.2.2.58 errBars (after dPt / dLbls, before the data).
     if matches!(
@@ -606,7 +601,7 @@ fn plot(
     }
     let vary = u8::from(p.vary_colors);
     // §21.2.2.49 dLbls follows the series in every chart group that has it.
-    sers.push_str(&cf::data_labels(fmt, &p.kind, grouping));
+    sers.push_str(&cf::data_labels(fmt, p));
     let gap = fmt.gap_width.unwrap_or(150).min(500);
     if p.three_d {
         if let Some(axes) = plot_3d(out, p, &sers, (gap, vary)) {

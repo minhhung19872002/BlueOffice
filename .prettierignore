@@ -6,7 +6,9 @@ pnpm-lock.yaml
 apps/server
 apps/desktop/src-tauri
 tests/e2e/test-results
+tests/e2e/test-results-clipboard
 tests/e2e/playwright-report
+tests/e2e/playwright-report-clipboard
 tests/e2e/test-results-collab
 tests/e2e/playwright-report-collab
 crates

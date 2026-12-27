@@ -283,6 +283,6 @@ mod tests {
         assert!(e.exec_json(&cmd.to_string()).is_err());
         let q = run(&mut e, &json!({ "cmd": "equation", "sheet": 0 }));
         assert_eq!(q["items"], json!([]));
-        assert!(!q["templates"].as_array().unwrap().is_empty());
+        assert!(q["templates"].as_array().unwrap().len() > 1);
     }
 }

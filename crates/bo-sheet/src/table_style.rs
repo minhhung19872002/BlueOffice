@@ -951,6 +951,7 @@ mod tests {
         let style = TableStyleParts {
             name: "Mine".into(),
             pivot: false,
+            pivot_only: false,
             elements: vec![
                 el(
                     "wholeTable",

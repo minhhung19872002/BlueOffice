@@ -2483,7 +2483,8 @@ function SlideEditorInner({
   );
   const loadSmartArtPreviews = useCallback<SmartArtPreviewLoader>(
     async (colors, style, one) =>
-      (await ctrl.query({ cmd: 'smartArtPreviews', colors, style, ...one }))?.smartartPreviews ?? [],
+      (await ctrl.query({ cmd: 'smartArtPreviews', colors, style, ...one }))?.smartartPreviews ??
+      [],
     [ctrl],
   );
   const pickSmartArtPicture = useMemo(() => smartArtPicturePicker(platform.files), [platform]);
@@ -2554,7 +2555,7 @@ function SlideEditorInner({
         const layout = patch.layout ?? s.layout;
         latestPreview(
           ctrl
-            .run({
+            .query({
               cmd: 'smartArtPreviews',
               layout,
               items: s.items,
@@ -7148,7 +7149,7 @@ function SlideEditorInner({
                         onPlay={setPlayingMedia}
                         link={mediaTools.link}
                         selected={selectedClip?.id ?? null}
-                        bottom={main.height}
+                        slide={main}
                       />
                     )}
                   </div>

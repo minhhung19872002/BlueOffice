@@ -31,6 +31,26 @@ export class MediaPosition {
   }
 }
 
+const BAR_HEIGHT = 32;
+
+/** Where the bar stands (CSS px): under the clip; above a small one at the foot of the slide,
+ * clear of its rotation handle; over the foot of a large one. */
+export function barPlace(
+  [x, y, w, h]: [number, number, number, number],
+  width: number,
+  slide?: { width: number; height: number },
+): { left: number; top: number } {
+  const left = x + w / 2 - width / 2;
+  const below = y + h + 4;
+  if (!slide) return { left: Math.max(0, left), top: below };
+  const above = y - 34 - BAR_HEIGHT;
+  const last = slide.height - BAR_HEIGHT - 2;
+  return {
+    left: Math.max(0, Math.min(left, slide.width - width)),
+    top: below <= last ? below : h < 3 * BAR_HEIGHT && above >= 0 ? above : last,
+  };
+}
+
 /** What the player under a clip shares with the Playback tab. */
 export interface MediaPlayerLink {
   position: MediaPosition;
@@ -45,8 +65,8 @@ export interface MediaPlayerProps {
   clip: SlideMediaInfo;
   /** CSS px per point. */
   scale: number;
-  /** Height of the slide, CSS px: the bar never leaves it. */
-  bottom?: number;
+  /** Size of the slide, CSS px: the bar never leaves it. */
+  slide?: { width: number; height: number };
   playing: boolean;
   onPlay: (id: number | null) => void;
   onFail: () => void;
@@ -61,7 +81,7 @@ export function MediaPlayer({
   engine,
   clip,
   scale,
-  bottom,
+  slide,
   playing,
   onPlay,
   onFail,
@@ -139,7 +159,6 @@ export function MediaPlayer({
     onError: onFail,
   };
   const width = Math.max(260, clip.kind === 'video' ? w * scale : 0);
-  const below = (y + h) * scale + 4;
   const quiet = (e: { stopPropagation: () => void }) => e.stopPropagation();
   const muted = pb.mute || pb.volume === 0;
   const marks = known ? pb.bookmarks.filter((b) => b.timeMs >= from && b.timeMs <= end) : [];
@@ -169,8 +188,7 @@ export function MediaPlayer({
         aria-label={t('slideMedia.bar')}
         data-testid="media-bar"
         style={{
-          left: Math.max(0, (x + w / 2) * scale - width / 2),
-          top: bottom === undefined ? below : Math.min(below, bottom - 34),
+          ...barPlace([x * scale, y * scale, w * scale, h * scale], width, slide),
           width,
         }}
         onMouseDown={quiet}

@@ -23,7 +23,7 @@ import {
   useMediaTools,
   type MediaToolsHost,
 } from '../src/mediaPlayback';
-import type { MediaPlayerLink } from '../src/mediaBar';
+import { barPlace, type MediaPlayerLink } from '../src/mediaBar';
 import { DEFAULT_PLAYBACK } from '../src/showMedia';
 
 afterEach(cleanup);
@@ -236,6 +236,15 @@ describe('media playback tab', () => {
       { cmd: 'mediaBookmarkAdd', id: 4, timeMs: 4250 },
       { cmd: 'mediaBookmarkRemove', id: 4, name: 'Bookmark 2' },
     ]);
+  });
+
+  it('keeps the player on the slide', () => {
+    const slide = { width: 960, height: 540 };
+    expect(barPlace([300, 100, 300, 200], 300, slide)).toEqual({ left: 300, top: 304 });
+    // A small icon in the corner: above it, inside the right edge.
+    expect(barPlace([880, 480, 50, 50], 260, slide)).toEqual({ left: 700, top: 414 });
+    // A film over the whole slide: on its foot.
+    expect(barPlace([0, 0, 960, 540], 960, slide)).toEqual({ left: 0, top: 506 });
   });
 
   it('trims with typed times when the clip cannot be previewed', async () => {

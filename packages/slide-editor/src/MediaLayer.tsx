@@ -98,8 +98,8 @@ export interface MediaButtonsProps {
   /** The selected clip has its player under it; without a link every clip has only a button. */
   link?: MediaPlayerLink;
   selected?: number | null;
-  /** Height of the slide, CSS px. */
-  bottom?: number;
+  /** Size of the slide, CSS px. */
+  slide?: { width: number; height: number };
 }
 
 /**
@@ -115,7 +115,7 @@ export function MediaButtons({
   onPlay,
   link,
   selected = null,
-  bottom,
+  slide,
 }: MediaButtonsProps) {
   const [failed, setFailed] = useState<number[]>([]);
   const ref = useRef<HTMLDivElement>(null);
@@ -136,7 +136,7 @@ export function MediaButtons({
                 engine={engine}
                 clip={m}
                 scale={scale}
-                bottom={bottom}
+                slide={slide}
                 playing={on}
                 onPlay={onPlay}
                 onFail={() => setFailed((f) => [...f, m.id])}

@@ -300,7 +300,12 @@ pub(crate) fn ruled(
             out.1.push(name.to_owned());
         }
     };
-    for name in [names.item, names.lower] {
+    // The boxes below a tree's root have the root's colour; with several roots a label can only
+    // follow the first.
+    for (name, tones) in [
+        (names.item, tones),
+        (names.lower, &tones[..tones.len().min(1)]),
+    ] {
         for tone in tones {
             let tone = || Some(tone.clone());
             let (fill, line, ink) = if outline {
@@ -545,6 +550,16 @@ mod tests {
     fn taken(e: &XmlElement, ch: usize, des: usize) -> XmlElement {
         let mut out = e.clone();
         out.children.clear();
+        for (k, v) in &mut out.attrs {
+            // The names of the places for another number of items begin with it: `a4s1`.
+            if ["name", "forName", "refForName"].contains(&k.as_str()) {
+                let own = v.trim_start_matches(['a', 'b']);
+                let own = own.trim_start_matches(|c: char| c.is_ascii_digit());
+                if own.starts_with('s') && own.len() < v.len() {
+                    *v = own.to_owned();
+                }
+            }
+        }
         for c in &e.children {
             match c {
                 XmlNode::Element(c) if c.name == "dgm:choose" => {
@@ -575,6 +590,16 @@ mod tests {
             }
         }
         out
+    }
+
+    /// §21.4.2.19: no name of a layout node is there twice.
+    fn names_are_unique(def: &XmlElement) {
+        let nodes = find(def, "dgm:layoutNode");
+        let mut names: Vec<_> = nodes.iter().filter_map(|n| n.attr("name")).collect();
+        let all = names.len();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), all);
     }
 
     /// With any number of items every name is there once, and what the constraints name is there:
@@ -619,9 +644,12 @@ mod tests {
                 bo_drawingml::dom::parse(&p.layout, "/p.xml").unwrap()
             };
             let three = def(3);
+            names_are_unique(&three);
             let ruled = |e: &XmlElement| {
                 let nodes = find(e, "dgm:layoutNode");
-                nodes.iter().any(|n| n.attr("name") == Some("rules"))
+                let is_rules =
+                    |n: &&XmlElement| n.attr("name").is_some_and(|n| n.starts_with("rules"));
+                nodes.iter().any(is_rules)
             };
             for n in [1, 2, 4, 5, 9] {
                 let more = taken(&three, n, n);

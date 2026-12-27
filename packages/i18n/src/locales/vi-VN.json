@@ -22622,7 +22622,8 @@
     "denied": "Bảo mật của tài liệu này không cho phép thao tác đó.",
     "refused": "Bảo mật của tài liệu này không cho phép thay đổi đó; thay đổi đã được hoàn lại.",
     "owner": "Mật khẩu quyền hạn:",
-    "wrong": "Đó không phải mật khẩu quyền hạn của tài liệu này."
+    "title": "Bảo mật tài liệu",
+    "wrong": "Đó không phải mật khẩu quyền hạn. Hãy thử lại:"
   },
   "pdfRefs35": {
     "none": "Chưa có tham chiếu chéo.",

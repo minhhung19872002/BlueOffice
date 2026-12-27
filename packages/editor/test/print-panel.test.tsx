@@ -83,7 +83,9 @@ describe('PrintPanel', () => {
     const h = fakeHost(3);
     panel('doc', h);
     await waitFor(() =>
-      expect(screen.getByTestId('print-preview-count').textContent).toBe('Sheet 1 of 3 · 1 copies'),
+      expect(screen.getByTestId('print-preview-count').textContent).toBe(
+        'Sheet 1 of 3 · Copies: 1',
+      ),
     );
     fireEvent.click(screen.getByTestId('print-next'));
     await waitFor(() => expect(h.host.printPreview).toHaveBeenLastCalledWith(expect.anything(), 1));

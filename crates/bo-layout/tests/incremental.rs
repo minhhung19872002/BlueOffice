@@ -235,6 +235,7 @@ fn document(specs: &[Spec], split: usize, variant: u8) -> Document {
                     suffix: "tab".into(),
                     pstyle: None,
                     is_lgl: false,
+                    picture: None,
                 }],
             }],
             nums: vec![Num {

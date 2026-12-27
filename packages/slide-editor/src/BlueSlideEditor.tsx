@@ -606,11 +606,12 @@ const refocusText = () =>
   (document.querySelector('[data-testid="slide-text-editor"]') as HTMLElement | null)?.focus();
 
 /** Keyboard focus to the slide (the element around the overlay that takes the keys). */
-const focusStage = () =>
-  (
-    document.querySelector('[data-testid="slide-overlay"]')?.closest('[tabindex]') as
-      HTMLElement | null | undefined
-  )?.focus();
+const stageElement = () =>
+  document.querySelector('[data-testid="slide-overlay"]')?.closest<HTMLElement>('[tabindex]') ??
+  null;
+const focusStage = () => stageElement()?.focus();
+/** The keyboard goes to the equation the caret is in. */
+const focusEquation = () => focusMath(stageElement());
 
 const PPTX_MIME = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
 /** File name without the extension of a deck variant (CORE-FMT-001). */
@@ -883,7 +884,6 @@ function SlideEditorInner({
   const [symbolsOpen, setSymbolsOpen] = useState(false);
   /** The linear form of equations is LaTeX rather than UnicodeMath. */
   const [mathLatex, setMathLatex] = useState(false);
-  const focusEquation = useCallback(() => focusMath(slideRef.current), []);
   /** The equation box is open on these equations (none: a new one). */
   const [equationBox, setEquationBox] = useState<Awaited<
     ReturnType<typeof selectedEquations>
@@ -4131,11 +4131,6 @@ function SlideEditorInner({
     reg.register({ id: 'insert.symbol', isEnabled: deck, run: async () => setSymbolsOpen(true) });
     reg.register({ id: 'insert.icon', isEnabled: deck, run: async () => setIconsOpen({}) });
     reg.register({
-      id: 'insert.equation',
-      isEnabled: (s) => deck(s) && !s.multi && !s.hasTable,
-      run: newEquation,
-    });
-    reg.register({
       id: 'equation.dialog',
       isEnabled: deck,
       run: async () => {
@@ -4670,7 +4665,6 @@ function SlideEditorInner({
     return reg;
   }, [
     autoPlay,
-    newEquation,
     sizeSlides,
     playOnStage,
     runResult,
@@ -4867,6 +4861,15 @@ function SlideEditorInner({
     [registry, run, setEditingPoints],
   );
   useEffect(() => registerShapeEffects(registry, run), [registry, run]);
+  useEffect(
+    () =>
+      registry.register({
+        id: 'insert.equation',
+        isEnabled: (s) => s.hasDeck && !s.multi && !s.hasTable,
+        run: newEquation,
+      }),
+    [registry, newEquation],
+  );
   useEffect(
     () =>
       registerPictureMenus(registry, () => ({
@@ -5894,7 +5897,6 @@ function SlideEditorInner({
     masterId,
     openWindows,
     mathLatex,
-    focusEquation,
   ]);
 
   // Context menus (CORE-UI-003): shape, picture, table, chart, text, thumbnail, empty slide.

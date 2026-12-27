@@ -22,6 +22,11 @@
   touch-action: pan-x pan-y pinch-zoom;
 }
 
+/* A highlighter leaves what is below readable, as the finished stroke does. */
+.multiply {
+  mix-blend-mode: multiply;
+}
+
 .svg {
   position: absolute;
   inset: 0;
@@ -85,6 +90,11 @@
   inset: 0;
   z-index: 8;
   background: #ffffff;
+}
+
+/* Over a view that shows itself without its ink. */
+.replayOver {
+  background: none;
 }
 
 .replayCanvas {

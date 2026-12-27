@@ -321,6 +321,8 @@ pub struct SheetGeometry {
     /// Default sizes and font metrics used to convert units.
     pub metrics: SheetMetrics,
     merges: Vec<CellRange>,
+    /// Device pixels a point of the screen it is laid out for; `None` on paper.
+    pub(crate) screen: Option<f64>,
 }
 
 impl SheetGeometry {
@@ -380,6 +382,7 @@ impl SheetGeometry {
             rows: Axis::new(row_default, MAX_ROWS, rows),
             metrics,
             merges: ws.merges.clone(),
+            screen: None,
         }
     }
 
@@ -495,6 +498,7 @@ impl SheetGeometry {
         let fitted = Self::fit_rows(ws, styles, fonts, &g, ppp, default, text_of);
         rows.extend(fitted);
         g.rows = Axis::new(default, MAX_ROWS, rows);
+        g.screen = (!paper).then_some(ppp);
         g
     }
 
@@ -561,6 +565,7 @@ impl SheetGeometry {
             })
             .collect();
         self.cols = Axis::new(default, MAX_COLS, cols);
+        self.screen = None;
         self
     }
 

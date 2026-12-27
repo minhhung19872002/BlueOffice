@@ -103,6 +103,38 @@ fn path(list: &[InkPaint], (w, h): (f64, f64), out: &mut String) {
     }
 }
 
+/// Strokes of one look in a row: they are one freeform, as a shape has one fill.
+fn looks(strokes: Vec<InkPaint>) -> Vec<Vec<InkPaint>> {
+    let mut looks: Vec<Vec<InkPaint>> = Vec::new();
+    for p in strokes {
+        match looks.last_mut() {
+            Some(l)
+                if l.first().is_some_and(|q| {
+                    q.color == p.color
+                        && (q.opacity - p.opacity).abs() < 1e-3
+                        && q.multiply.is_some() == p.multiply.is_some()
+                }) =>
+            {
+                l.push(p);
+            }
+            _ => looks.push(vec![p]),
+        }
+    }
+    looks
+}
+
+/// For each freeform of the object of `doc` ([`object`]): the opacity of a highlighter, whose
+/// colour multiplies with the cells below; `None` for a pen.
+#[must_use]
+pub fn multiplies(doc: &InkDoc) -> Vec<Option<f64>> {
+    let traces = doc.traces();
+    let Some((place, _)) = Placement::natural(&traces) else {
+        return Vec::new();
+    };
+    let all = looks(paint(&traces, &place));
+    all.iter().map(|l| l.first()?.multiply).collect()
+}
+
 /// The ink `doc` of part `part` as an object of the model: `props` are the attributes of its
 /// `cNvPr` (§20.5.2.8), `turn` those of its `a:xfrm` (§20.1.7.6), `(x, y, w, h)` its frame in
 /// points. `None` without a stroke.
@@ -120,21 +152,8 @@ pub fn object(
     }
     let (w, h) = (w.max(0.01), h.max(0.01));
     // The outlines reach over the frame by half a pen.
-    let place = Placement::fit_points(&traces, w, h)?;
-    // Strokes of one look in a row are one freeform: a shape has one fill.
-    let mut looks: Vec<Vec<InkPaint>> = Vec::new();
-    for p in paint(&traces, &place) {
-        match looks.last_mut() {
-            Some(l)
-                if l.first().is_some_and(|q| {
-                    q.color == p.color && (q.opacity - p.opacity).abs() < 1e-3
-                }) =>
-            {
-                l.push(p);
-            }
-            _ => looks.push(vec![p]),
-        }
-    }
+    let place = Placement::fit(&traces, w, h)?;
+    let looks = looks(paint(&traces, &place));
     let attrs = |list: &[(&str, &str)]| {
         list.iter().fold(String::new(), |mut s, (k, v)| {
             let _ = write!(s, r#" {k}="{}""#, escape(v));

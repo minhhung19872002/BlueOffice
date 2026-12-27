@@ -93,25 +93,73 @@ test('View Code of the tab menu shows the macros of the file', async ({ page }) 
   await expect(page.getByText('Sub ', { exact: false }).first()).toBeVisible();
 });
 
-test('an equation over the cells is inserted, drawn and changed', async ({ page }) => {
+test('several tabs are moved and copied together', async ({ page }) => {
+  const errors = await open(page);
+  for (const n of ['Sheet2', 'Sheet3', 'Sheet4']) await addSheet(page, n);
+  const names = () =>
+    page.locator('[data-testid^="sheet-tab-"]').evaluateAll((l) => l.map((e) => e.textContent));
+  await tab(page, 'Sheet1').click();
+  await tab(page, 'Sheet3').click({ modifiers: ['Control'] });
+  // Objects belong to one sheet.
+  await ribbonTab(page, 'Insert');
+  await expect(page.locator('[data-command="insert.table"]').first()).toBeDisabled();
+
+  await tab(page, 'Sheet3').click({ button: 'right' });
+  await entry(page, 'Move or Copy…').click();
+  await page.getByTestId('sheet-move-before').selectOption('4');
+  await page.getByTestId('sheet-move-ok').click();
+  await expect.poll(names).toEqual(['Sheet2', 'Sheet4', 'Sheet1', 'Sheet3']);
+  await expect(tab(page, 'Sheet3')).toHaveAttribute('aria-selected', 'true');
+  await expect(tab(page, 'Sheet1')).toHaveAttribute('aria-selected', 'false');
+  await expect(page.locator('[data-command="insert.table"]').first()).toBeEnabled();
+
+  await tab(page, 'Sheet1').click({ modifiers: ['Control'] });
+  await tab(page, 'Sheet1').click({ button: 'right' });
+  await entry(page, 'Move or Copy…').click();
+  await page.getByTestId('sheet-move-before').selectOption('0');
+  await page.getByTestId('sheet-move-copy').check();
+  await page.getByTestId('sheet-move-ok').click();
+  await expect
+    .poll(names)
+    .toEqual(['Sheet1 (2)', 'Sheet3 (2)', 'Sheet2', 'Sheet4', 'Sheet1', 'Sheet3']);
+  await page.keyboard.press('Control+z');
+  await expect.poll(names).toEqual(['Sheet2', 'Sheet4', 'Sheet1', 'Sheet3']);
+  expect(errors).toEqual([]);
+});
+
+test('an equation over the cells is typed in place', async ({ page }) => {
   const errors = await open(page);
   await go(page, 'C3');
   await ribbonTab(page, 'Insert');
   await page.locator('[data-command="insert.equation"]').first().click();
-  const dialog = page.getByTestId('equation-dialog');
-  await dialog.getByTestId('equation-input').fill('a/b=c^2');
-  await dialog.getByTestId('equation-ok').click();
+  const math = page.getByTestId('sheet-math');
+  await expect(math).toBeVisible();
+  // Each space builds up what was typed before it.
+  await page.keyboard.type('a/b =c^2 ', { delay: 30 });
   const frame = page.getByTestId('shape-selection');
   await expect(frame).toHaveCount(1);
-  const was = (await frame.boundingBox())!;
+  await expect.poll(async () => (await frame.boundingBox())!.height).toBeGreaterThan(36);
+  await page.keyboard.press('Escape');
+  await expect(math).toHaveCount(0);
 
-  await page.mouse.dblclick(was.x + was.width / 2, was.y + was.height / 2);
-  await expect(dialog.getByTestId('equation-input')).toHaveValue('a/b=c^2');
-  await dialog.getByTestId('equation-input').fill('x+y+z+w+u+v');
-  await dialog.getByTestId('equation-ok').click();
-  await expect
-    .poll(async () => (await frame.boundingBox())?.height ?? 0)
-    .toBeLessThan(was.height - 4);
+  // A double click puts the caret back; the box has what was typed.
+  const at = (await frame.boundingBox())!;
+  await page.mouse.dblclick(at.x + at.width / 2, at.y + at.height / 2);
+  await expect(page.getByTestId('sheet-math-caret')).toBeVisible();
+  await page.keyboard.press('End');
+  await page.keyboard.type('+d', { delay: 30 });
+  await expect.poll(async () => (await frame.boundingBox())!.width).toBeGreaterThan(at.width);
+  await page.keyboard.press('Control+z');
+  await expect(page.getByTestId('sheet-math-caret')).toBeVisible();
+
+  // Left empty, the box goes.
+  await page.keyboard.press('Escape');
+  await go(page, 'C12');
+  await page.locator('[data-command="insert.equation"]').first().click();
+  await expect(math).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(math).toHaveCount(0);
+  await expect(page.getByTestId('shape-selection')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 

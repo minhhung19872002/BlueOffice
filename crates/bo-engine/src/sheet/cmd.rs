@@ -1406,9 +1406,14 @@ pub enum SheetCommand {
         /// `text` is LaTeX.
         #[serde(default)]
         latex: bool,
+        /// An empty equation that is then typed in place (`shapeMath`).
+        #[serde(default)]
+        blank: bool,
         /// Name without its number.
         name: String,
     },
+    /// A command of the caret in an equation of a shape ([`super::math_cmd`]).
+    ShapeMath(super::math_cmd::ShapeMath),
     /// Changes an equation of a shape.
     SetEquation {
         /// 0-based sheet index.
@@ -2267,6 +2272,17 @@ pub enum SheetCommand {
         /// 0-based index the copy ends up at.
         #[serde(default)]
         to: Option<usize>,
+    },
+    /// Moves sheets selected together before sheet `before` (their count: to the end), or copies
+    /// of them: `{ sheets }`, their new places. One undo step.
+    ArrangeSheets {
+        /// 0-based sheet indexes.
+        sheets: Vec<usize>,
+        /// The sheet they are put before.
+        before: usize,
+        /// Copies go there.
+        #[serde(default)]
+        copy: bool,
     },
     /// Hides or shows a sheet (§18.2.19 sheet/@state `hidden`); the last visible sheet
     /// cannot be hidden. One undo step.
@@ -3156,6 +3172,19 @@ pub enum SheetCommand {
         #[serde(default)]
         range: Option<Rng>,
     },
+    /// The sides of the summaries and the automatic styles of the outline.
+    OutlineOptions {
+        /// 0-based sheet index.
+        sheet: usize,
+    },
+    /// Change them, or style the summaries there are. One undo step.
+    SetOutlineOptions {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// What changes.
+        #[serde(flatten)]
+        options: super::outline_cmd::OutlineOptions,
+    },
     /// Show outline level `level` of rows / columns (deeper levels hidden). One undo step.
     OutlineShowLevel {
         /// 0-based sheet index.
@@ -3604,6 +3633,10 @@ impl SheetEngine {
     /// Runs a command given as JSON; returns the JSON result.
     pub fn exec_json(&mut self, json: &str) -> Result<String> {
         let v: Value = serde_json::from_str(json).map_err(|e| bad(format!("bad command: {e}")))?;
+        // A template of File › New: a file of its own, the open workbook stays.
+        if let Some(r) = crate::templates::sheets::command(&v) {
+            return Ok(r?.to_string());
+        }
         // Macro source, read-only (CORE-VBA-002).
         if crate::vba_view::is_command(&v) {
             self.wb()?;
@@ -3810,6 +3843,7 @@ impl SheetEngine {
             | C::SetShapeText { sheet, .. }
             | C::InsertEquation { sheet, .. }
             | C::SetEquation { sheet, .. }
+            | C::ShapeMath(super::math_cmd::ShapeMath { sheet, .. })
             | C::AddInk { sheet, .. }
             | C::EraseInk { sheet, .. }
             | C::DeleteInk { sheet }
@@ -3843,9 +3877,10 @@ impl SheetEngine {
             | C::PivotMove { sheet, .. }
             | C::PivotChangeSource { sheet, .. }
             | C::PivotRefresh { sheet, .. } => check(ws(*sheet)?, A::PivotTables),
-            C::MoveSheet { .. } | C::CopySheet { .. } | C::SetSheetHidden { .. } => {
-                super::protect::check_structure(wb)
-            }
+            C::MoveSheet { .. }
+            | C::CopySheet { .. }
+            | C::ArrangeSheets { .. }
+            | C::SetSheetHidden { .. } => super::protect::check_structure(wb),
             C::Subtotal { sheet, .. } | C::RemoveSubtotals { sheet, .. } => {
                 let w = ws(*sheet)?;
                 check(w, A::InsertRows)?;
@@ -3854,7 +3889,9 @@ impl SheetEngine {
             C::OutlineGroup { sheet, rows, .. } | C::OutlineShowLevel { sheet, rows, .. } => {
                 check(ws(*sheet)?, rows_or_cols(*rows))
             }
-            C::AutoOutline { sheet, .. } | C::ClearOutline { sheet, .. } => {
+            C::AutoOutline { sheet, .. }
+            | C::ClearOutline { sheet, .. }
+            | C::SetOutlineOptions { sheet, .. } => {
                 let w = ws(*sheet)?;
                 check(w, A::FormatRows)?;
                 check(w, A::FormatColumns)
@@ -4210,6 +4247,11 @@ impl SheetEngine {
                 Ok(out)
             }
             C::CopySheet { sheet, to } => self.copy_sheet(sheet, to),
+            C::ArrangeSheets {
+                sheets,
+                before,
+                copy,
+            } => self.arrange_sheets(&sheets, before, copy),
             C::SetSheetHidden { sheet, hidden } => {
                 use bo_model::sheet::SheetState;
                 let wb = self.wb()?;
@@ -4809,6 +4851,9 @@ impl SheetEngine {
             } => self.edit(sheet, Recalc::No, |wb, _| {
                 let changed =
                     bo_sheet::outline::group(&mut wb.sheets[sheet], rows, first, last, ungroup);
+                if !ungroup {
+                    super::outline_cmd::style_new(wb, sheet);
+                }
                 Ok(json!({ "changed": changed }))
             }),
             C::AutoOutline { sheet, range } => self.auto_outline(sheet, range),
@@ -4816,6 +4861,8 @@ impl SheetEngine {
                 bo_sheet::outline::clear_outline(&mut wb.sheets[sheet], range.map(Rng::range));
                 Ok(json!({ "ok": true }))
             }),
+            C::OutlineOptions { sheet } => self.outline_options(sheet),
+            C::SetOutlineOptions { sheet, options } => self.set_outline_options(sheet, &options),
             C::OutlineShowLevel { sheet, rows, level } => self.edit(sheet, Recalc::All, |wb, _| {
                 let ws = &mut wb.sheets[sheet];
                 let after = summary_after(ws, rows);
@@ -6310,8 +6357,10 @@ impl SheetEngine {
                 cell,
                 text,
                 latex,
+                blank,
                 name,
-            } => self.insert_equation(sheet, cell, &text, latex, &name),
+            } => self.insert_equation(sheet, cell, &text, latex, blank, &name),
+            C::ShapeMath(c) => self.shape_math(&c),
             C::SetEquation {
                 sheet,
                 index,

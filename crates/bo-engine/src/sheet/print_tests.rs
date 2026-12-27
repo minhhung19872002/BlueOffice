@@ -256,6 +256,36 @@ fn gridlines_and_headings_in_display_list() {
 }
 
 #[test]
+fn only_paper_has_its_grid_lines_twice() {
+    let mut e = filled(3, 3);
+    run(
+        &mut e,
+        json!({ "cmd": "setPageSetup", "sheet": 0, "gridLines": true }),
+    );
+    // How often each line is drawn.
+    let times = |p: &PageList| {
+        let mut n = std::collections::BTreeMap::new();
+        for c in &p.commands {
+            if let Command::Line { .. } = c {
+                *n.entry(format!("{c:?}")).or_insert(0) += 1;
+            }
+        }
+        n.into_values().max()
+    };
+    assert_eq!(times(&e.print_pages(0).unwrap()[0]), Some(2));
+    let view = ViewRequest {
+        sheet: 0,
+        scroll_x: 0.0,
+        scroll_y: 0.0,
+        width: 400.0,
+        height: 200.0,
+    };
+    assert_eq!(times(&e.render(&view).unwrap()), Some(1));
+    let (_, page) = e.page_layout_lists(0, &[0]).unwrap().remove(0);
+    assert_eq!(times(&page), Some(1));
+}
+
+#[test]
 fn centring_on_page() {
     let mut e = filled(1, 1);
     // The column of the page, not of the screen.

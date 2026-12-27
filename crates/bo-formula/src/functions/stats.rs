@@ -206,7 +206,7 @@ fn averageifs(ctx: &mut Ctx, args: &[Value]) -> R {
 fn count(ctx: &mut Ctx, args: &[Value]) -> R {
     let mut n = 0usize;
     for a in args {
-        ctx.for_each_value(a, &mut |v, in_range| match v {
+        ctx.for_each_filled(a, &mut |v, in_range| match v {
             Value::Number(_) => n += 1,
             Value::Bool(_) if !in_range => n += 1,
             Value::Text(s) if !in_range && text_to_number(s, ctx.date_system).is_some() => n += 1,
@@ -219,7 +219,7 @@ fn count(ctx: &mut Ctx, args: &[Value]) -> R {
 fn counta(ctx: &mut Ctx, args: &[Value]) -> R {
     let mut n = 0usize;
     for a in args {
-        ctx.for_each_value(a, &mut |v, in_range| {
+        ctx.for_each_filled(a, &mut |v, in_range| {
             if !(in_range && matches!(v, Value::Empty)) {
                 n += 1;
             }
@@ -231,7 +231,7 @@ fn counta(ctx: &mut Ctx, args: &[Value]) -> R {
 fn countblank(ctx: &mut Ctx, args: &[Value]) -> R {
     // Counted from the cells that are not blank: only those of a very large area are visited.
     let mut n = cell_count(ctx, &args[0]);
-    ctx.for_each_value(&args[0], &mut |v, _| {
+    ctx.for_each_filled(&args[0], &mut |v, _| {
         if !(matches!(v, Value::Empty) || matches!(v, Value::Text(s) if s.is_empty())) {
             n = n.saturating_sub(1);
         }
@@ -680,7 +680,7 @@ fn count_nonblank(ctx: &Ctx, args: &[Value], opt: Gather) -> f64 {
                 }
             });
         } else {
-            ctx.for_each_value(a, &mut |v, in_range| {
+            ctx.for_each_filled(a, &mut |v, in_range| {
                 if !(in_range && matches!(v, Value::Empty) || opt.skip_errors && v.is_error()) {
                     n += 1;
                 }

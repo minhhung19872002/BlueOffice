@@ -1850,6 +1850,8 @@ impl Workbook {
     /// Formula cells depending (transitively) on the seeds, plus seed formula
     /// cells, with the reader edges between them.
     fn propagate(&self, seeds: Vec<CellId>) -> DirtyGraph {
+        /// Lists of at least so many readers are looked for among those there are.
+        const SHARED: usize = 4;
         // Bulk edits (loading a sheet): every formula is dirty; start from the
         // formulas instead of the (many more) edited constants.
         let seeds = if seeds.len() >= self.precedents.len().max(1) * 4 {
@@ -1857,8 +1859,6 @@ impl Workbook {
         } else {
             seeds
         };
-        /// Lists of at least so many readers are looked for among those there are.
-        const SHARED: usize = 4;
         // Visited cell → node index (`u32::MAX` for non-formula cells).
         let mut seen: FxHashMap<CellId, u32> = FxHashMap::default();
         let mut nodes = Vec::new();
@@ -3063,6 +3063,14 @@ impl CellProvider for RecalcView<'_> {
 
     fn stored_cells(&self, area: &Area) -> Option<Arc<StoredCells>> {
         cached(&self.wb.stored_cache, area, || self.collect_cells(area))
+    }
+
+    fn few_cells(&self, area: &Area) -> Option<Arc<StoredCells>> {
+        let cells = self.wb.sheets.get(area.sheet)?.cells.len() + self.wb.spill_owner.len();
+        if cells as u64 > area.size() / 8 {
+            return None;
+        }
+        self.stored_cells(area)
     }
 
     fn exact_index(&self, area: &Area) -> Option<Arc<ExactIndex>> {

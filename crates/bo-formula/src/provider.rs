@@ -239,6 +239,11 @@ pub trait CellProvider {
         None
     }
 
+    /// [`CellProvider::stored_cells`] when they are few for the size of the area.
+    fn few_cells(&self, _area: &Area) -> Option<Arc<StoredCells>> {
+        None
+    }
+
     /// Hashed exact-match index of a one-row or one-column area whose values
     /// are final (an optimization for many exact lookups into the same table);
     /// `None` means the lookup scans the values.

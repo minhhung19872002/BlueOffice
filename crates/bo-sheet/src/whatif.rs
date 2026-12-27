@@ -209,10 +209,10 @@ impl DataTable {
         Formula {
             text: String::new(),
             kind: FormulaKind::DataTable {
-                range: self.range.to_string(),
+                range: self.range.to_string().into(),
             },
             calc_always: false,
-            attrs,
+            attrs: attrs.into(),
             dynamic: false,
         }
     }
@@ -226,7 +226,7 @@ pub(crate) fn move_data_tables(ws: &mut Worksheet, m: crate::band::Shift) {
             continue;
         };
         if let Some(r) = CellRange::parse(range).and_then(|r| m.range(r)) {
-            *range = r.to_string();
+            *range = r.to_string().into();
         }
         for (input, gone) in [("r1", "del1"), ("r2", "del2")] {
             let Some(at) = attr(f, input).and_then(|r| CellRef::parse(&r.replace('$', ""))) else {

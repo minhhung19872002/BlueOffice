@@ -33,7 +33,7 @@ pub(super) fn kind_at(
     let cols = range.last.col.min(block.last.col) - from.col;
     let last = CellRef::new(to.row + rows, to.col + cols);
     Some(FormulaKind::Array {
-        range: CellRange::new(to, last).to_string(),
+        range: CellRange::new(to, last).to_string().into(),
     })
 }
 

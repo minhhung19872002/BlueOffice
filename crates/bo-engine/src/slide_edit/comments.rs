@@ -204,7 +204,7 @@ pub fn comments_out(pres: &Presentation, slide: usize) -> Vec<ThreadOut> {
 
 use crate::guid::guid;
 
-fn initials(name: &str) -> String {
+pub(crate) fn initials(name: &str) -> String {
     name.split_whitespace()
         .filter_map(|w| w.chars().next())
         .flat_map(char::to_uppercase)
@@ -246,6 +246,45 @@ fn store(tx: &mut Tx<'_>, slide: usize, list: &[ModernComment]) -> R<()> {
     )
 }
 
+/// Writes a part of the presentation with the authors of comments; `name` is for a new one.
+pub(super) fn store_people(
+    tx: &mut Tx<'_>,
+    rel_type: &str,
+    name: &str,
+    content_type: &str,
+    xml: String,
+) -> R<()> {
+    let old = (tx.pres.info.rels.iter())
+        .find(|r| r.rel_type == rel_type && !r.external)
+        .map(|r| bo_opc::resolve_target("/ppt/presentation.xml", &r.target));
+    let part = old.clone().unwrap_or_else(|| name.to_owned());
+    put_part(tx, &part, Some(content_type), xml.into_bytes())?;
+    if old.is_none() {
+        let before = PresFields::of(tx.pres);
+        let mut after = before.clone();
+        let n = tx.pres.info.rels.len() + tx.pres.slides.len() + tx.pres.masters.len() + 1;
+        let rid = (1..=n)
+            .map(|n| format!("rId{n}"))
+            .find(|id| {
+                tx.pres.info.rels.iter().all(|r| &r.id != id)
+                    && tx.pres.slides.iter().all(|s| &s.pres_rel_id != id)
+                    && tx.pres.masters.iter().all(|m| &m.pres_rel_id != id)
+            })
+            .unwrap_or_default();
+        after.rels.push(Rel {
+            id: rid,
+            rel_type: rel_type.into(),
+            target: name.trim_start_matches("/ppt/").into(),
+            external: false,
+        });
+        tx.op(SlideOp::Pres {
+            before: Box::new(before),
+            after: Box::new(after),
+        })?;
+    }
+    Ok(())
+}
+
 /// Author id of `name`, added to the authors part (and the presentation's
 /// relationships) when new.
 fn author_id(tx: &mut Tx<'_>, name: &str) -> R<String> {
@@ -269,36 +308,13 @@ fn author_id(tx: &mut Tx<'_>, name: &str) -> R<String> {
         user_id: name.to_owned(),
         provider_id: "None".into(),
     });
-    let part = authors_part(tx.pres).unwrap_or_else(|| AUTHORS_PART.to_owned());
-    put_part(
+    store_people(
         tx,
-        &part,
-        Some(CT_AUTHORS),
-        authors_xml(&people).into_bytes(),
+        REL_AUTHORS,
+        AUTHORS_PART,
+        CT_AUTHORS,
+        authors_xml(&people),
     )?;
-    if authors_part(tx.pres).is_none() {
-        let before = PresFields::of(tx.pres);
-        let mut after = before.clone();
-        let n = tx.pres.info.rels.len() + tx.pres.slides.len() + tx.pres.masters.len() + 1;
-        let rid = (1..=n)
-            .map(|n| format!("rId{n}"))
-            .find(|id| {
-                tx.pres.info.rels.iter().all(|r| &r.id != id)
-                    && tx.pres.slides.iter().all(|s| &s.pres_rel_id != id)
-                    && tx.pres.masters.iter().all(|m| &m.pres_rel_id != id)
-            })
-            .unwrap_or_default();
-        after.rels.push(Rel {
-            id: rid,
-            rel_type: REL_AUTHORS.into(),
-            target: "authors.xml".into(),
-            external: false,
-        });
-        tx.op(SlideOp::Pres {
-            before: Box::new(before),
-            after: Box::new(after),
-        })?;
-    }
     Ok(id)
 }
 

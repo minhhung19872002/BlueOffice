@@ -620,6 +620,7 @@ impl Session {
                 .collect(),
             footnotes: page.footnotes.clone(),
             endnotes: page.endnotes.clone(),
+            comments: page.comments.clone(),
             parcel: Some(Box::new(Parcel {
                 doc: "page".into(),
                 default_run: self.doc.default_run.clone(),

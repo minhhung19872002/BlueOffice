@@ -402,6 +402,47 @@ fn parse_attrs(src: &str, mut i: usize) -> (Vec<(String, String)>, bool, usize) 
     }
 }
 
+/// Name of the element that stands for an equation of the page (attribute `xml`: its Office Math
+/// Markup). No tag has it: their names are lower case.
+pub const MATH: &str = "Math";
+
+/// Parts of a page shown only by programs that lack a feature of its word processor: the
+/// features read here.
+const HAS: [&str; 2] = ["<![if !supportFootnotes]>", "<![if !supportAnnotations]>"];
+const NO_MATH: &str = "<![if !msEquation]>";
+
+/// The place after the `<![endif]>` that ends the part whose content starts at `from`.
+fn after_endif(src: &str, from: usize) -> Option<usize> {
+    let mut depth = 1u32;
+    let mut i = from;
+    loop {
+        i += src.get(i..)?.find("<!")?;
+        let rest = &src[i..];
+        if let Some(comment) = rest.strip_prefix("<!--") {
+            i += 4 + comment.find("-->")? + 3;
+            continue;
+        }
+        if rest.starts_with("<![if") {
+            depth += 1;
+        } else if rest.starts_with("<![endif]") {
+            depth -= 1;
+        }
+        i += rest.find('>')? + 1;
+        if depth == 0 {
+            return Some(i);
+        }
+    }
+}
+
+/// The equation in the conditional comment `comment`.
+fn equation(comment: &str) -> Option<String> {
+    let (condition, page) = comment.strip_prefix("<!--[if")?.split_once("]>")?;
+    if !condition.contains("msEquation") {
+        return None;
+    }
+    crate::omml::from_page(page.rsplit_once("<![endif]")?.0)
+}
+
 /// Parse HTML text into a tree. The returned element is a nameless root holding the
 /// top-level nodes (usually one `html` element).
 pub fn parse(src: &str) -> Element {
@@ -413,6 +454,10 @@ pub fn parse(src: &str) -> Element {
     };
     let mut i = 0;
     let mut text_start = 0;
+    // The last equation was read: what stands for it elsewhere is not needed.
+    let mut has_math = false;
+    // A part without an end is no part, nor is any after it.
+    let mut parts = true;
     while i < b.len() {
         if b[i] != b'<' {
             i += 1;
@@ -434,7 +479,19 @@ pub fn parse(src: &str) -> Element {
             } else {
                 src[i..].find('>').map(|k| i + k + 1)
             };
-            i = end.unwrap_or(b.len());
+            let end = end.unwrap_or(b.len());
+            let tag = &src[i..end];
+            i = end;
+            if let Some(xml) = equation(tag) {
+                out.start(MATH.into(), vec![("xml".into(), xml)], true);
+                has_math = true;
+            } else if parts && (HAS.contains(&tag) || has_math && tag == NO_MATH) {
+                match after_endif(src, end) {
+                    Some(e) => i = e,
+                    None => parts = false,
+                }
+                has_math = false;
+            }
             text_start = i;
             continue;
         }
@@ -579,6 +636,33 @@ mod tests {
             "<p>a<o:p></o:p><v:shape id=x><v:imagedata src=y/></v:shape>b<o:p>&nbsp;</o:p></p>",
         );
         assert_eq!(dump(&t), "<p>ab\u{a0}</p>");
+    }
+
+    #[test]
+    fn parts_for_programs_that_know_less() {
+        let t = parse(
+            "<p>a<![if !supportFootnotes]><b>[1]</b><![if !x]><!-- <![endif]> --><i>y</i><![endif]>z<![endif]>b\
+             <![if !supportLists]>1.<![endif]></p>",
+        );
+        assert_eq!(dump(&t), "<p>ab1.</p>");
+        // Without its end all of it is shown.
+        let t = parse("<p>a<![if !supportFootnotes]>b</p>");
+        assert_eq!(dump(&t), "<p>ab</p>");
+        let t = parse(
+            "<p>a<!--[if gte msEquation 12]><m:oMath><m:r>x</m:r></m:oMath><![endif]--><![if !msEquation]><img src=y><![endif]>b</p>",
+        );
+        assert_eq!(t.text(), "ab");
+        assert!(t.find("img").is_none());
+        assert!(t
+            .find(MATH)
+            .unwrap()
+            .attr("xml")
+            .unwrap()
+            .contains("<m:oMath>"));
+        // No equation in it: the picture is.
+        let t = parse("<!--[if gte msEquation 12]><m:oMath></m:oMath><![endif]--><![if !msEquation]><img src=y><![endif]>");
+        assert!(t.find(MATH).is_none() && t.find("img").is_some());
+        assert!(parse("<Math xml='<w:p/>'>").find(MATH).is_none());
     }
 
     #[test]

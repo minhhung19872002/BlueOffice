@@ -785,7 +785,7 @@ impl SheetCollab {
             x,
             kind: f.kind.clone(),
             ca: f.calc_always,
-            attrs: f.attrs.clone(),
+            attrs: f.attrs.to_vec(),
             dy: f.dynamic,
         }
     }
@@ -818,6 +818,8 @@ impl SheetCollab {
     fn ref_text(&self, wb: &Workbook, keys: &[String], host: &str, r: Option<&IdRef>) -> String {
         const REF: &str = "#REF!";
         let Some(r) = r else { return REF.into() };
+        // The cells are gone, not the sheet that was named.
+        let gone = || bo_formula::format(&Expr::lost(r.s.clone().map(SheetRef::single)));
         let sk = match &r.s {
             None => host.to_owned(),
             Some(n) => match Self::key_of_name(wb, keys, n) {
@@ -829,7 +831,7 @@ impl SheetCollab {
         let rows: Option<Vec<u32>> = r.r.iter().map(|id| ra.pos_of(id)).collect();
         let cols: Option<Vec<u32>> = r.c.iter().map(|id| ca.pos_of(id)).collect();
         let (Some(rows), Some(cols)) = (rows, cols) else {
-            return REF.into();
+            return gone();
         };
         let flag = |i: usize| r.a.get(i).copied().unwrap_or(false);
         let addr = |row: u32, col: u32, ra: bool, ca: bool| CellAddr {
@@ -856,10 +858,10 @@ impl SheetCollab {
                 first_abs: flag(0),
                 last_abs: flag(1),
             },
-            _ => return REF.into(),
+            _ => return gone(),
         };
         if rows.iter().any(|&x| x >= MAX_ROWS) || cols.iter().any(|&x| x >= MAX_COLS) {
-            return REF.into();
+            return gone();
         }
         bo_formula::format_reference(
             &Reference {
@@ -1834,7 +1836,7 @@ impl SheetEngine {
                     text: c.formula_text(wb, &keys, sk, f),
                     kind: f.kind.clone(),
                     calc_always: f.ca,
-                    attrs: f.attrs.clone(),
+                    attrs: f.attrs.clone().into(),
                     dynamic: f.dy,
                 });
                 cell.cm = sc.cm;

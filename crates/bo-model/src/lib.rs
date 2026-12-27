@@ -16,6 +16,7 @@ pub mod diagram;
 pub mod enclose;
 pub mod eq;
 pub mod field;
+pub mod field_marks;
 pub mod form;
 pub mod glossary;
 pub mod index;

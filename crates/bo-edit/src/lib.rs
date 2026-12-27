@@ -4365,18 +4365,17 @@ impl Session {
                         let Some(n) = lists::effective_num(tx.doc, &p) else {
                             continue;
                         };
-                        pr.num = match level {
-                            Some(l) => Some(NumRef {
+                        pr.num = if let Some(l) = level {
+                            Some(NumRef {
                                 ilvl: (*l).min(8),
                                 ..n
-                            }),
+                            })
+                        } else {
                             // Numbered through its style: `numId` 0 says "not here" (§17.9.18).
-                            None => {
-                                let mut bare = p.clone();
-                                bare.props.num = None;
-                                lists::effective_num(tx.doc, &bare)
-                                    .map(|_| NumRef { num_id: 0, ilvl: 0 })
-                            }
+                            let mut bare = p.clone();
+                            bare.props.num = None;
+                            lists::effective_num(tx.doc, &bare)
+                                .map(|_| NumRef { num_id: 0, ilvl: 0 })
                         };
                     }
                     ParaFormat::Style { id } => pr.style = Some(id.clone()),

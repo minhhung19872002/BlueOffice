@@ -137,7 +137,7 @@ const XOR_MATRIX: [u16; 105] = [
 
 /// Password reduced to single bytes (low byte, or the high byte when the low byte is 0), at
 /// most 15 characters (ECMA-376 Part 1, §17.15.1.29, legacy pre-processing).
-fn legacy_bytes(password: &str) -> Vec<u8> {
+pub(crate) fn legacy_bytes(password: &str) -> Vec<u8> {
     password
         .encode_utf16()
         .take(15)

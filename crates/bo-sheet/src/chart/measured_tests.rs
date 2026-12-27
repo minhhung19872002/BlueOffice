@@ -1272,7 +1272,7 @@ fn legends_of_extended_charts_stand_as_measured() {
     let mut other = c.clone();
     other.legend = Some("b".into());
     let k = shapes(&drawn(&other).0, default_color(None, 0))[0];
-    near(&[H - (k[1] + k[3]) / 2.0], &[17.9], 0.2);
+    near(&[H - f64::midpoint(k[1], k[3])], &[17.9], 0.2);
     // The first bar stands on the axis; the keys, lower than that, are left out by their size.
     let axis = |c: &Chart| {
         let bars = shapes(&drawn(c).0, default_color(None, 0));
@@ -1429,18 +1429,19 @@ fn names_of_a_surface_are_listed_as_measured() {
         0,
         &c,
         401.3,
-        217.8,
+        140.0,
         &Locale::EN_US,
         &default_color,
         false,
         &mut |t, r, _, _, _, _| {
             if r[0] < 1e6 && r[2] - r[0] < MEASURE && t.starts_with("Series") {
-                small.push(t.to_owned());
+                small.push((t.to_owned(), r[1]));
             }
         },
         &mut Vec::new(),
     );
-    assert_eq!(small, ["Series 1", "Series 3"]);
+    let names: Vec<&str> = small.iter().map(|s| s.0.as_str()).collect();
+    assert_eq!(names, ["Series 1", "Series 3"], "{small:?}");
 }
 
 /// An accent named in a workbook without a theme is that of the default theme: a point of `accent4`

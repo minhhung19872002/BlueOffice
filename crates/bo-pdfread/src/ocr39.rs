@@ -25,6 +25,9 @@ const BEST: f32 = 300.0;
 /// than it helps. Coarser ones are read better at `LARGER`.
 const FINE: f32 = 145.0;
 const LARGER: f32 = 200.0;
+/// Less sure words than this are guesses: editable text leaves their picture on the page, and
+/// they go unseen under it.
+const GUESS: f32 = 30.0;
 /// Most dots of a page (a sheet of 1 m² at 300 dpi and more; as in the helper program).
 const MOST: f32 = 120_000_000.0;
 
@@ -467,7 +470,16 @@ impl PdfDocument {
             return Ok(0);
         }
         self.begin("recognize text");
-        let r = self.write_recognized(i, &lines, how, sure, grey);
+        let r = if how == OcrOutput::Editable {
+            let (guessed, drawn): (Vec<_>, Vec<_>) = lines
+                .iter()
+                .flat_map(pieces)
+                .partition(|l| l.words[0].confidence < GUESS);
+            self.write_recognized(i, &guessed, OcrOutput::Searchable, sure, grey)
+                .and_then(|()| self.write_recognized(i, &drawn, how, sure, grey))
+        } else {
+            self.write_recognized(i, &lines, how, sure, grey)
+        };
         self.commit();
         r.map(|()| n)
     }
@@ -480,6 +492,9 @@ impl PdfDocument {
         sure: f32,
         grey: &GreyPage,
     ) -> Result<(), String> {
+        if lines.is_empty() {
+            return Ok(());
+        }
         let (_, to) = self.bases(i)?;
         let mut out = b"q\n".to_vec();
         let mut covers = Vec::new();
@@ -664,6 +679,17 @@ impl PdfDocument {
         out.extend(format!(" {} Tf", num(ts.size)).bytes());
         Ok(out)
     }
+}
+
+/// The parts of a line that are guesses, and those that are not.
+fn pieces(l: &OcrLine) -> Vec<OcrLine> {
+    l.words
+        .chunk_by(|a, b| (a.confidence < GUESS) == (b.confidence < GUESS))
+        .map(|w| OcrLine {
+            words: w.to_vec(),
+            ..l.clone()
+        })
+        .collect()
 }
 
 /// The box of a text run without the blank at its end, which reaches to the next word.

@@ -271,6 +271,28 @@ fn doubtful_words_are_found_and_settled() {
 }
 
 #[test]
+fn guesses_keep_their_picture_in_editable_text() {
+    let mut d = scan(0);
+    let mut all = lines();
+    all[0].words[1].confidence = 12.0;
+    let g = d.grey_page(0).expect("page").expect("picture");
+    d.put_recognized(0, &all, OcrOutput::Editable, 60.0, &g)
+        .expect("written");
+    let objs = d.page_objects(0).expect("objects");
+    let covers: Vec<_> = objs
+        .iter()
+        .filter(|o| o.kind == ObjectKind::Path)
+        .map(|o| o.bbox)
+        .collect();
+    assert!(covers.iter().all(|c| c[2] < 108.0), "{covers:?}");
+    let s = d.suspects(0).expect("words");
+    assert_eq!((s.len(), s[0].text.as_str()), (1, "dồng"));
+    let t = text(&mut d);
+    assert!(t.contains("Hợp") && t.contains("dồng"), "{t}");
+    assert!(d.undo() && !d.can_undo());
+}
+
+#[test]
 fn the_box_of_a_doubtful_word_ends_with_the_word() {
     let mut d = scan(0);
     let mut all = lines();

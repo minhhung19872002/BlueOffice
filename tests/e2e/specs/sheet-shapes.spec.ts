@@ -214,6 +214,15 @@ test('a selected object takes copy, paste, Ctrl+D, Ctrl+drag and the text typed'
   await expect(name).toHaveValue('Free');
   await page.keyboard.type('!');
   await expect(text).toHaveValue('Một\nhai!');
+  await page.keyboard.press('Escape');
+  // Keys pressed together with the click wait for the text of the shape.
+  await page.keyboard.press('Escape');
+  await expect(frame(page)).toHaveCount(0);
+  await page.mouse.click(x, y);
+  await page.keyboard.type('?');
+  await expect(text).toHaveValue('Một\nhai!?');
+  await page.keyboard.press('Backspace');
+  await expect(text).toHaveValue('Một\nhai!');
   const download = page.waitForEvent('download');
   await page.keyboard.press('Control+s');
   const saved = test.info().outputPath('text.xlsx');

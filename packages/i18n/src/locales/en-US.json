@@ -882,6 +882,7 @@
       "saveBlock": "Save Selection as Building Block…",
       "blocksOrganizer": "Building Blocks Organizer…",
       "autoText": "Insert the block named before the caret",
+      "pivotRecommended": "Recommended PivotTables",
       "chartRecommended": "Recommended charts",
       "headerFooter": "Header and footer",
       "picture": "Pictures",
@@ -11603,6 +11604,17 @@
       "geography": "Compares values across countries and regions on a map.",
       "default": "A general-purpose chart."
     },
+    "pivots": {
+      "title": "Recommended PivotTables",
+      "hint": "Pick a report for your data. It is put on a new worksheet.",
+      "none": "There is nothing to group by here. Select a list with a header row and a column whose items repeat.",
+      "blank": "Blank PivotTable",
+      "sumBy": "Sum of {{value}} by {{row}}",
+      "countBy": "Count of {{value}} by {{row}}",
+      "total": "Grand Total",
+      "empty": "(blank)",
+      "chartTitle": "Create PivotChart"
+    },
     "recommended": {
       "command": "Recommended charts",
       "title": "Recommended charts",
@@ -20255,6 +20267,7 @@
     "cmd": {
       "insert": {
         "pivot": "PivotTable",
+        "pivotRecommended": "Recommended PivotTables",
         "table": "Table",
         "pictureInCell": "Pictures",
         "icon": "Icons",

@@ -144,6 +144,49 @@ fn late_joiner_gets_the_workbook() {
     assert_eq!(a.view(), b.view());
 }
 
+/// §18.4.4 `r`: parts of a text with fonts of their own reach the others and come back edited.
+#[test]
+fn parts_of_a_text_keep_their_fonts_on_both_sides() {
+    let parts = |p: &Peer| match &p.engine.workbook().unwrap().sheets[0]
+        .cell(0, 0)
+        .unwrap()
+        .value
+    {
+        bo_model::sheet::CellValue::RichText(runs) => runs.clone(),
+        v => panic!("one font: {v:?}"),
+    };
+    let file = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/corpus/sheet/sst-1.xlsx"
+    );
+    let mut a = Peer::new(1, &[]);
+    a.engine
+        .open(&std::fs::read(file).unwrap(), "sst-1.xlsx")
+        .unwrap();
+    let mut b = Peer::new(2, &[]);
+    let c = a.engine.collab_start(true, 1).unwrap();
+    a.replica.seed(&to_replica(&c)).unwrap();
+    b.engine.collab_start(false, 2).unwrap();
+    let s = a.replica.start().unwrap();
+    b.replica.receive(&s).unwrap();
+    settle(&mut a, &mut b);
+    let full = b.replica.full_state();
+    b.engine.collab_apply(&to_engine(&full)).unwrap();
+    assert_eq!(parts(&b), parts(&a));
+
+    b.exec(r#"{"cmd":"setInputs","sheet":0,"cells":[[0,0,"Đỏ đậm và thường 1"]],"edited":true}"#);
+    settle(&mut a, &mut b);
+    assert_eq!(parts(&a)[1].text, " và thường 1");
+    assert!(parts(&a)[0].font.as_ref().unwrap().bold);
+    a.exec(
+        r#"{"cmd":"format","sheet":0,"range":{"r0":0,"c0":0,"r1":0,"c1":0},"patch":{"italic":true}}"#,
+    );
+    settle(&mut a, &mut b);
+    let red = parts(&b)[0].font.clone().unwrap();
+    assert!(red.bold && red.italic && red.color.is_some());
+    assert_eq!(parts(&b), parts(&a));
+}
+
 /// §18.8.45 `quotePrefix`: the other side edits the text with its apostrophe too.
 #[test]
 fn text_typed_after_an_apostrophe_stays_text() {

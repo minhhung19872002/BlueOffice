@@ -11,6 +11,7 @@
 mod automation;
 mod chrome_cmds;
 mod clip_cmds;
+mod clock;
 mod collab_cmds;
 mod files;
 mod gpu_cmds;

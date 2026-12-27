@@ -18,12 +18,13 @@ mod frames;
 use crate::across::{self, Across};
 use crate::cell_layout::{
     layout_line, mirrored_rotation, rotated_extent, rotation_degrees, shrink_scale, wrap_lines,
-    Place, RotatedLine,
+    wrap_ranges, Place, RotatedLine,
 };
 use crate::cf::CellFormat;
 use crate::color::resolve_color;
 use crate::geometry::{col_to_letters, Rect, SheetGeometry, SheetMetrics, PT_PER_PX};
 use crate::numfmt::{format_code, FormatOptions, Formatted, Locale, NumberFormat};
+use crate::rich::{within, RichFit, Run};
 use crate::viewport::{PaneKind, PaneRegion, ViewLayout, Viewport};
 use bo_model::sheet::{
     BorderEdge, Cell, CellRange, CellRef, CellValue, CellXf, DrawingKind, DrawingRef, Fill, Font,
@@ -31,6 +32,65 @@ use bo_model::sheet::{
 };
 use bo_render::{Command, Glyph, GradientStop, PageList, Paint, PathSeg, Rgba};
 use bo_text::{FaceId, FontManager};
+use std::ops::Range;
+
+/// The gridlines of a printed page: one dot of a printer of 600 dpi, in points.
+const PRINTER_DOT: f64 = 0.12;
+
+/// A part of a cell's text in a font of its own; the sizes of the font are for one em.
+#[derive(Debug, Clone)]
+struct Part {
+    run: Run,
+    face: FaceId,
+    size: f32,
+    color: Rgba,
+    ascent: f64,
+    descent: f64,
+    gap: f64,
+    underline: f64,
+    strikeout: f64,
+    thick: f64,
+    /// Width of all its text on one line, once measured.
+    wide: Option<f64>,
+}
+
+impl Part {
+    /// Makes it `k` times as large.
+    fn scale(&mut self, k: f64) {
+        self.size = (f64::from(self.size) * k) as f32;
+        self.run.rise *= k;
+        self.run.full *= k;
+        self.run.font.size = self.run.font.size.map(|s| s * k);
+        self.wide = None;
+    }
+}
+
+/// A line of text in several fonts, in points.
+#[derive(Debug, Clone, Copy, Default)]
+struct Line {
+    ascent: f64,
+    descent: f64,
+    /// From this line to the next.
+    pitch: f64,
+}
+
+/// Height of the line `range` of `text`: that of its largest font.
+fn line_of(parts: &[Part], text: &str, range: &Range<usize>) -> Line {
+    // The space or line break it ends with belongs to it.
+    let more = usize::from(text[range.end..].starts_with(['\n', ' ']));
+    let all = range.start..range.end + more;
+    let mut line = Line::default();
+    for p in parts
+        .iter()
+        .filter(|p| within(&p.run.range, &all).is_some())
+    {
+        let size = p.run.full;
+        line.ascent = line.ascent.max(p.ascent * size);
+        line.descent = line.descent.max(p.descent * size);
+        line.pitch = line.pitch.max((p.ascent + p.descent + p.gap) * size);
+    }
+    line
+}
 
 /// Rendering options.
 #[derive(Debug, Clone, PartialEq)]
@@ -1168,11 +1228,13 @@ impl Renderer<'_> {
     fn gridlines(&mut self, p: &PaneRegion, merges: &[CellRange]) {
         let s = p.screen;
         let (color, w) = if self.opts.paper {
-            // One dot of a printer of 600 dpi.
-            (Rgba(0, 0, 0, 255), 0.12)
+            (Rgba(0, 0, 0, 255), PRINTER_DOT)
         } else {
             (self.opts.gridline_color, PT_PER_PX)
         };
+        // One dot is black on paper, but grey where a page is shown on a screen: the reference
+        // draws such a line twice, which is as thin on paper and darker on the screen.
+        let times = if self.opts.paper { 2 } else { 1 };
         for c in p.cols.clone() {
             if self.geom.col_width(c) <= 0.0 {
                 continue;
@@ -1180,14 +1242,18 @@ impl Renderer<'_> {
             // The last pixel of the column: at its left where the columns run right to left.
             let inside = if p.rtl { w / 2.0 } else { -w / 2.0 };
             let x = p.to_screen_x(self.geom.col_x(c + 1)) + inside;
-            self.line(x, s.y, x, s.y + s.h, w, color);
+            for _ in 0..times {
+                self.line(x, s.y, x, s.y + s.h, w, color);
+            }
         }
         for r in p.rows.clone() {
             if self.geom.row_height(r) <= 0.0 {
                 continue;
             }
             let y = p.to_screen_y(self.geom.row_y(r + 1)) - w / 2.0;
-            self.line(s.x, y, s.x + s.w, y, w, color);
+            for _ in 0..times {
+                self.line(s.x, y, s.x + s.w, y, w, color);
+            }
         }
         // Merged areas have no inner gridlines.
         for m in merges {
@@ -1294,7 +1360,12 @@ impl Renderer<'_> {
         (x0, x1): (f64, f64),
     ) {
         let r = self.geom.cell_rect(row, cols.start);
-        let (y, w) = (p.to_screen_y(r.y), PT_PER_PX);
+        let y = p.to_screen_y(r.y);
+        let w = if self.opts.paper {
+            PRINTER_DOT
+        } else {
+            PT_PER_PX
+        };
         for c in cols {
             let x = p.to_screen_x(self.geom.col_x(c + 1));
             if x0 >= x || x1 <= x || self.geom.col_width(c) <= 0.0 {
@@ -1303,7 +1374,16 @@ impl Renderer<'_> {
             self.open.insert((row, c + 1));
             if self.grid && !self.filled.contains(&(row, c)) {
                 let x = x + if p.rtl { w / 2.0 } else { -w / 2.0 };
-                self.line(x, y, x, y + r.h - w, w, self.opts.background);
+                // On paper wider than the line: shown on a screen, a trace of the pixels it
+                // touches would stay. Not into the colour of the next cell.
+                let over = if !self.opts.paper {
+                    0.0
+                } else if self.filled.contains(&(row, c + 1)) {
+                    PRINTER_DOT
+                } else {
+                    PT_PER_PX
+                };
+                self.line(x, y, x, y + r.h - w, w + 2.0 * over, self.opts.background);
             }
         }
     }
@@ -1717,7 +1797,32 @@ impl Renderer<'_> {
         baseline: f64,
         color: Rgba,
     ) -> f64 {
-        let (runs, width) = self.shape_runs(face, text, size);
+        self.emit_within(face, text, size, x, baseline, color, f64::INFINITY)
+    }
+
+    /// [`Self::emit_text`] with the characters closer together where the text is wider than `room`.
+    #[allow(clippy::too_many_arguments)]
+    fn emit_within(
+        &mut self,
+        face: FaceId,
+        text: &str,
+        size: f32,
+        x: f64,
+        baseline: f64,
+        color: Rgba,
+        room: f64,
+    ) -> f64 {
+        let (mut runs, mut width) = self.shape_runs(face, text, size);
+        if width > room {
+            let k = room / width;
+            for (_, _, glyphs, run_w) in &mut runs {
+                for g in glyphs {
+                    g.1 *= k as f32;
+                }
+                *run_w *= k;
+            }
+            width = room;
+        }
         let mut rx = x;
         for (fid, part, glyphs, run_w) in runs {
             if !part.trim().is_empty() {
@@ -1738,6 +1843,123 @@ impl Renderer<'_> {
 
     fn measure(&mut self, face: FaceId, text: &str, size: f32) -> f64 {
         self.shape_runs(face, text, size).1
+    }
+
+    /// The parts of a cell's text with fonts of their own (§18.4.4 r), ready to be drawn. The
+    /// font of a conditional format goes over all of them; a part without a font has the cell's,
+    /// one without a colour is black.
+    fn parts(
+        &mut self,
+        cell: &Cell,
+        shown: &str,
+        own: &Font,
+        color: Rgba,
+        cf: &CellFormat,
+    ) -> Option<Vec<Part>> {
+        let runs = crate::rich::runs(cell, shown, own)?;
+        let mut out = Vec::with_capacity(runs.len());
+        for mut run in runs {
+            let font = &mut run.font;
+            font.bold = cf.bold.unwrap_or(font.bold);
+            font.italic = cf.italic.unwrap_or(font.italic);
+            font.strike = cf.strike.unwrap_or(font.strike);
+            if let Some(u) = cf.underline {
+                font.underline = u.then(|| "single".to_owned());
+            }
+            let name = font.name.as_deref().unwrap_or("Calibri");
+            let face = self.fonts.resolve(name, font.bold, font.italic)?;
+            let color = if run.inherits || cf.font_color.is_some() {
+                color
+            } else {
+                (font.color.as_ref())
+                    .and_then(|c| resolve_color(c, self.theme))
+                    .unwrap_or(Rgba(0, 0, 0, 255))
+            };
+            let info = self.fonts.info(face);
+            let upem = f64::from(info.units_per_em.max(1));
+            out.push(Part {
+                face,
+                size: run.font.size.unwrap_or(11.0) as f32,
+                color,
+                ascent: f64::from(info.ascender) / upem,
+                descent: -f64::from(info.descender) / upem,
+                gap: f64::from(info.line_gap.max(0)) / upem,
+                underline: f64::from(info.underline_position) / upem,
+                strikeout: f64::from(info.strikeout_position) / upem,
+                thick: f64::from(info.underline_thickness) / upem,
+                wide: None,
+                run,
+            });
+        }
+        Some(out)
+    }
+
+    /// Width of the part `range` of `text`.
+    fn parts_width(&mut self, parts: &mut [Part], text: &str, range: &Range<usize>) -> f64 {
+        let mut width = 0.0;
+        for p in parts {
+            let Some(r) = within(&p.run.range, range) else {
+                continue;
+            };
+            if let Some(w) = p.wide.filter(|_| r == p.run.range) {
+                width += w;
+                continue;
+            }
+            let w = self.measure(p.face, &text[r.clone()], p.size);
+            if r == p.run.range && !text[r].contains('\n') {
+                p.wide = Some(w);
+            }
+            width += w;
+        }
+        width
+    }
+
+    /// Draws the part `range` of `text` from `x` on, no wider than `room`.
+    fn emit_parts(
+        &mut self,
+        parts: &mut [Part],
+        text: &str,
+        range: &Range<usize>,
+        mut x: f64,
+        baseline: f64,
+        room: f64,
+    ) {
+        let width = self.parts_width(parts, text, range);
+        let k = if width > room { room / width } else { 1.0 };
+        for p in parts {
+            let Some(r) = within(&p.run.range, range) else {
+                continue;
+            };
+            let part = &text[r];
+            let at = baseline - p.run.rise;
+            let limit = if k < 1.0 {
+                self.measure(p.face, part, p.size) * k
+            } else {
+                f64::INFINITY
+            };
+            let own = self.emit_within(p.face, part, p.size, x, at, p.color, limit);
+            // §18.8.22 font u / strike.
+            let size = f64::from(p.size);
+            let thick = (p.thick * size).max(0.5);
+            let mut lines = Vec::new();
+            match p.run.font.underline.as_deref() {
+                None | Some("none") => {}
+                Some(u) => {
+                    let y = at - p.underline * size;
+                    lines.push(y);
+                    if u.starts_with("double") {
+                        lines.push(y + 2.0 * thick);
+                    }
+                }
+            }
+            if p.run.font.strike {
+                lines.push(at - p.strikeout * size);
+            }
+            for y in lines {
+                self.line(x, y, x + own, y, thick, p.color);
+            }
+            x += own;
+        }
     }
 
     /// The value in its number format, that of a conditional format first (§18.8.14).
@@ -1888,6 +2110,12 @@ impl Renderer<'_> {
         // at the right and straight down at the left, all the other way round in a right-to-left
         // sheet; stacked text in the middle (measured black-box).
         let general = matches!(align.horizontal.as_deref(), None | Some("general"));
+        // Parts of the text in fonts of their own (§18.4.4 r).
+        let mut parts = if as_formula {
+            None
+        } else {
+            self.parts(cell, &fmt.text, &font, color, &cf)
+        };
         let halign = match rotation {
             Some(255) if general => HAlign::Center,
             Some(r) if general && halign != HAlign::Center => {
@@ -1910,7 +2138,10 @@ impl Renderer<'_> {
             let avail = (rect.w - 2.0 * pad - indent).max(0.0);
             let mut one = fmt.clone();
             one.text = one.text.replace('\n', " ");
-            let w = layout_line(&one, 0.0, &mut |t: &str| self.measure(face, t, size)).width;
+            let w = match &mut parts {
+                Some(parts) => self.parts_width(parts, &one.text, &(0..one.text.len())),
+                None => layout_line(&one, 0.0, &mut |t: &str| self.measure(face, t, size)).width,
+            };
             let needed = match rotation.and_then(rotation_degrees) {
                 Some(deg) => {
                     let lh = f64::from(i32::from(info.ascender) - i32::from(info.descender))
@@ -1920,7 +2151,11 @@ impl Renderer<'_> {
                 }
                 None => w,
             };
-            size = (f64::from(size) * shrink_scale(needed, avail)) as f32;
+            let k = shrink_scale(needed, avail);
+            size = (f64::from(size) * k) as f32;
+            for part in parts.iter_mut().flatten() {
+                part.scale(k);
+            }
         }
         let ascent = f64::from(info.ascender) * f64::from(size) / upem;
         let descent = -f64::from(info.descender) * f64::from(size) / upem;
@@ -1939,15 +2174,21 @@ impl Renderer<'_> {
                 h: f(rect.h),
             });
             if rot == 255 {
-                let chars: Vec<char> = text.chars().filter(|c| *c != ' ').take(1000).collect();
+                let chars: Vec<(usize, char)> = (text.char_indices())
+                    .filter(|(_, c)| *c != ' ')
+                    .take(1000)
+                    .collect();
                 let total = line_h * chars.len() as f64;
                 let top = match v {
                     Some("top") => rect.y + pad / 2.0,
                     Some("center" | "justify" | "distributed") => rect.y + (rect.h - total) / 2.0,
                     _ => rect.y + rect.h - total - pad / 2.0,
                 };
-                for (i, ch) in chars.iter().enumerate() {
+                for (i, (at, ch)) in chars.iter().enumerate() {
                     let s = ch.to_string();
+                    let own = parts.iter().flatten().find(|p| p.run.range.contains(at));
+                    let (face, size, color) =
+                        own.map_or((face, size, color), |p| (p.face, p.size, p.color));
                     let w = self.measure(face, &s, size);
                     let x = match halign {
                         HAlign::Left => rect.x + pad + indent,
@@ -1958,7 +2199,15 @@ impl Renderer<'_> {
                 }
             } else {
                 let deg = rotation_degrees(rot).unwrap_or(0.0);
-                let w = self.measure(face, &text, size);
+                let whole = 0..text.len();
+                let w = match &mut parts {
+                    Some(parts) => self.parts_width(parts, &text, &whole),
+                    None => self.measure(face, &text, size),
+                };
+                let (ascent, descent) = parts.as_ref().map_or((ascent, descent), |parts| {
+                    let line = line_of(parts, &text, &whole);
+                    (line.ascent, line.descent)
+                });
                 // Bounding box of the rotated line, placed by the cell alignment.
                 let place_h = match halign {
                     HAlign::Left => Place::Start,
@@ -1977,15 +2226,22 @@ impl Renderer<'_> {
                     m: geo.matrix().map(f),
                 });
                 let (x0, baseline) = (geo.local_x, geo.local_y);
-                let width = self.emit_text(face, &text, size, x0, baseline, color);
-                let thick = (f64::from(info.underline_thickness) * f64::from(size) / upem).max(0.5);
-                if font.underline.as_deref().is_some_and(|u| u != "none") {
-                    let y = baseline - f64::from(info.underline_position) * f64::from(size) / upem;
-                    self.line(x0, y, x0 + width, y, thick, color);
-                }
-                if font.strike {
-                    let y = baseline - f64::from(info.strikeout_position) * f64::from(size) / upem;
-                    self.line(x0, y, x0 + width, y, thick, color);
+                if let Some(parts) = &mut parts {
+                    self.emit_parts(parts, &text, &whole, x0, baseline, f64::INFINITY);
+                } else {
+                    let width = self.emit_text(face, &text, size, x0, baseline, color);
+                    let thick =
+                        (f64::from(info.underline_thickness) * f64::from(size) / upem).max(0.5);
+                    if font.underline.as_deref().is_some_and(|u| u != "none") {
+                        let y =
+                            baseline - f64::from(info.underline_position) * f64::from(size) / upem;
+                        self.line(x0, y, x0 + width, y, thick, color);
+                    }
+                    if font.strike {
+                        let y =
+                            baseline - f64::from(info.strikeout_position) * f64::from(size) / upem;
+                        self.line(x0, y, x0 + width, y, thick, color);
+                    }
                 }
                 self.out.push(Command::PopTransform);
             }
@@ -2005,13 +2261,28 @@ impl Renderer<'_> {
         // A General number too wide for its column shows fewer decimals, then scientific
         // notation, before `#` (black-box behaviour of desktop spreadsheets for the General
         // format, ECMA-376 Part 1, §18.8.30 numFmtId 0).
+        // On a screen lines are broken and numbers fitted in whole pixels (see `fit`), where the
+        // font's own are known.
+        let fit = self
+            .geom
+            .screen
+            .filter(|_| !self.opts.paper && !shrinks)
+            .and_then(|ppp| crate::fit::FitFont::new(&font, self.fonts, ppp))
+            .filter(crate::fit::FitFont::exact)
+            .zip(self.geom.screen);
+        // Points a number of `extent` pixels needs.
+        let needs = |f: &crate::fit::FitFont, extent: f64, ppp: f64| {
+            (extent + f.pad()) / ppp - 2.0 * pad - 1e-6
+        };
         if let (CellValue::Number(n), false) = (&cell.value, as_formula) {
             let general = self.xf(cell).map_or(0, |x| x.num_fmt_id) == 0;
-            if general && !fmt.invalid && self.measure(face, &fmt.text, size) > avail {
-                let decimal = self.opts.locale.decimal;
-                let fitted = general_fit(*n, decimal, &mut |t: &str| {
-                    self.measure(face, t, size) <= avail
-                });
+            let decimal = self.opts.locale.decimal;
+            let mut shows = |t: &str| match &fit {
+                Some((fit, ppp)) => needs(fit, fit.extent(self.fonts, t), *ppp) <= avail,
+                None => self.measure(face, t, size) <= avail,
+            };
+            if general && !fmt.invalid && !shows(&fmt.text) {
+                let fitted = general_fit(*n, decimal, &mut shows);
                 if let Some(t) = fitted {
                     fmt.text = t;
                 }
@@ -2022,25 +2293,60 @@ impl Renderer<'_> {
         let mut one = fmt.clone();
         one.text = one.text.replace('\n', " ");
         let mut single = layout_line(&one, avail, &mut |t: &str| self.measure(face, t, size));
-        let text = if fmt.fill.is_some() {
+        let text = if fmt.fill.is_some() || (parts.is_some() && !align.wrap_text) {
             single.text.clone()
         } else {
             fmt.text.clone()
         };
         // A repeated text is one line.
         let wraps = align.wrap_text && !is_number && !filled;
-        if wraps {
-            lines = wrap_lines(&text, avail, &mut |t| self.measure(face, t, size));
+        // Text in several fonts: its lines as parts of `text`.
+        let mut ranges: Vec<Range<usize>> = Vec::new();
+        if let Some(parts) = &mut parts {
+            if wraps {
+                let runs: Vec<Run> = parts.iter().map(|p| p.run.clone()).collect();
+                let pixels = fit.as_ref().and_then(|(fit, ppp)| {
+                    let rich = RichFit::new(&runs, self.fonts, *ppp).filter(RichFit::exact)?;
+                    Some((fit.line_room(rect.w - indent), rich, *ppp))
+                });
+                ranges = match pixels {
+                    Some((room, rich, ppp)) => wrap_ranges(&text, room, &mut |r| {
+                        rich.extent(self.fonts, &text, &r) / ppp
+                    }),
+                    None => wrap_ranges(&text, avail, &mut |r| self.parts_width(parts, &text, &r)),
+                };
+                lines = ranges.iter().map(|r| text[r.clone()].to_owned()).collect();
+            } else {
+                ranges.push(0..single.text.len());
+                lines.push(single.text.clone());
+            }
+        } else if wraps {
+            lines = match &fit {
+                Some((fit, ppp)) => {
+                    let room = fit.line_room(rect.w - indent);
+                    wrap_lines(&text, room, &mut |t| fit.extent(self.fonts, t) / ppp)
+                }
+                None => wrap_lines(&text, avail, &mut |t| self.measure(face, t, size)),
+            };
         } else {
             lines.push(single.text.clone());
         }
-        let mut use_single = !wraps;
+        let mut use_single = !wraps && parts.is_none();
         // Numbers that do not fit show `#` across the cell. The reference application counts
         // whole pixels of digits, which on a screen are up to 3 % narrower than the font says:
         // a date in Calibri 11 (56.1 pt with its margins) still shows in a column of 55.8 pt.
         // The margins have room for the difference.
         let tolerance = (single.width * 0.03).clamp(0.5, 2.0);
-        if is_number && (fmt.invalid || single.width > avail + tolerance) {
+        let narrow = is_number
+            && match &fit {
+                Some((fit, ppp)) => {
+                    let mut extent = |t: &str| fit.extent(self.fonts, t) / ppp;
+                    let own = layout_line(&one, 0.0, &mut extent).width;
+                    needs(fit, own * ppp, *ppp) > avail
+                }
+                None => single.width > avail + tolerance,
+            };
+        if is_number && (fmt.invalid || narrow) {
             let hw = self.measure(face, "#", size).max(0.1);
             let n = ((avail / hw).floor() as usize).max(1);
             lines = vec!["#".repeat(n.min(255))];
@@ -2067,6 +2373,8 @@ impl Renderer<'_> {
         let (mut low, mut high) = (at.col, block.last.col);
         let width0 = if use_single {
             single.width
+        } else if let Some(parts) = &mut parts {
+            self.parts_width(parts, &lines[0], &(0..lines[0].len()))
         } else {
             self.measure(face, &lines[0], size)
         };
@@ -2161,7 +2469,38 @@ impl Renderer<'_> {
         // sits on the cell's bottom edge with only the descent under its baseline, as on desktop
         // spreadsheets (measured black-box: Calibri 11 at 120 dpi, baseline 5 px above the
         // gridline).
-        let total_h = line_h * (lines.len().max(1) - 1) as f64 + ascent + descent;
+        // On a screen lines are as far apart as rows of one line are high, as the reference has
+        // them and as a row fitted to them has room for.
+        let line_h = match self.geom.screen {
+            Some(ppp) if !self.opts.paper && lines.len() > 1 => {
+                let name = font.name.as_deref().unwrap_or("Calibri");
+                crate::geometry::row_px(name, f64::from(size), self.fonts, ppp) / ppp
+            }
+            _ => line_h,
+        };
+        // Every line of text in several fonts has a height of its own.
+        let mut rows: Vec<Line> = Vec::new();
+        if let Some(parts) = &parts {
+            // The height of a single line does not matter.
+            let pixels = (self.geom.screen).filter(|_| !self.opts.paper && ranges.len() > 1);
+            let runs: Vec<Run> = match pixels {
+                Some(_) => parts.iter().map(|p| p.run.clone()).collect(),
+                None => Vec::new(),
+            };
+            for r in &ranges {
+                let mut line = line_of(parts, &text, r);
+                if let Some(ppp) = pixels {
+                    line.pitch = crate::rich::line_px(&runs, &text, r, self.fonts, ppp) / ppp;
+                }
+                rows.push(line);
+            }
+        }
+        let total_h = match rows.split_last() {
+            Some((last, before)) => {
+                before.iter().map(|l| l.pitch).sum::<f64>() + last.ascent + last.descent
+            }
+            None => line_h * (lines.len().max(1) - 1) as f64 + ascent + descent,
+        };
         // §18.18.88 ST_VerticalAlignment (default bottom).
         let top = match align.vertical.as_deref() {
             Some("top") => rect.y + pad / 2.0,
@@ -2172,17 +2511,32 @@ impl Renderer<'_> {
             let before = own_indent + d.shift - crate::pivot::drill::SHIFT;
             self.drill_button(p.rtl, rect, before, top + ascent, b.collapsed);
         }
+        let mut above = 0.0;
         for (i, line) in lines.iter().enumerate() {
+            // Lines broken in whole pixels can be a little wider than their room.
+            let room = if wraps && fit.is_some() {
+                avail
+            } else {
+                f64::INFINITY
+            };
             let w = if use_single {
                 single.width
+            } else if let Some(parts) = &mut parts {
+                self.parts_width(parts, &text, &ranges[i]).min(room)
             } else {
-                self.measure(face, line, size)
+                self.measure(face, line, size).min(room)
             };
             let x = match halign {
                 HAlign::Left => rect.x + pad + indent,
                 HAlign::Right => rect.x + rect.w - pad - w - indent,
                 HAlign::Center => rect.x + (rect.w - w) / 2.0 - shift,
             };
+            if let (Some(parts), Some(row)) = (&mut parts, rows.get(i)) {
+                let baseline = top + above + row.ascent;
+                above += row.pitch;
+                self.emit_parts(parts, &text, &ranges[i], x, baseline, room);
+                continue;
+            }
             let baseline = top + line_h * i as f64 + ascent;
             let width = if use_single {
                 for sg in single.segments.clone() {
@@ -2190,7 +2544,7 @@ impl Renderer<'_> {
                 }
                 single.width
             } else {
-                self.emit_text(face, line, size, x, baseline, color)
+                self.emit_within(face, line, size, x, baseline, color, room)
             };
             // §18.8.22 font u / strike: underline below the baseline, strike through x-height.
             let thick = (f64::from(info.underline_thickness) * f64::from(size) / upem).max(0.5);

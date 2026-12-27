@@ -610,7 +610,7 @@ fn a_header_is_saved_from_its_own_selection_and_removed() {
         &json!({"cmd":"removeHeaderFooter","page":0,"header":true}),
     );
     assert_eq!(r["story"]["kind"], "header");
-    assert!(header(&e).is_empty());
+    assert_eq!(header(&e), Vec::<String>::new());
     cmd(&mut e, &json!({"cmd":"closeHeaderFooter"}));
     let r = cmd(&mut e, &json!({"cmd":"buildingBlocks"}));
     let (mine, behind) = (key_of(&r, "Mine"), key_of(&r, "Behind"));
@@ -629,7 +629,7 @@ fn a_header_is_saved_from_its_own_selection_and_removed() {
         &json!({"cmd":"removeHeaderFooter","page":0,"header":true}),
     );
     assert!(r["story"].is_null());
-    assert!(header(&e).is_empty());
+    assert_eq!(header(&e), Vec::<String>::new());
     cmd(&mut e, &json!({"cmd":"undo"}));
     assert_eq!(header(&e), ["Kept headerKept header"]);
 }

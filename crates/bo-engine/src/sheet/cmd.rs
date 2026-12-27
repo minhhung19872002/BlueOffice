@@ -6048,6 +6048,10 @@ impl SheetEngine {
                 super::chart_design_cmd::template_import(&base64, &name)
             }
             C::Charts { sheet } => {
+                // Asked after every key: nothing is measured for a sheet without charts.
+                if self.sheet(sheet)?.charts.is_empty() {
+                    return Ok(json!([]));
+                }
                 // Its corners and size in points: `[row, col, down, along]`, from the cell they are
                 // over.
                 let geom = self.geometry(sheet)?.clone();

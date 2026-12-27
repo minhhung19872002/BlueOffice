@@ -1212,6 +1212,154 @@ fn repeats_triggers_and_the_animation_painter() {
     assert_eq!(r.error.as_deref(), Some("noAnimation"));
 }
 
+/// Shape, start and trigger shape of the effects of a slide.
+fn starts(e: &Engine, slide: usize) -> Vec<(u32, AnimTrigger, Option<u32>)> {
+    let t = e.presentation().unwrap().slides[slide].timing.clone();
+    (t.unwrap_or_default().animations.iter())
+        .map(|a| (a.shape_id, a.trigger, a.trigger_shape))
+        .collect()
+}
+
+// Expected order, starts and triggers: black-box measurement of the reference presentation app
+// (2026-12-27, Duplicate of shapes with effects).
+#[test]
+fn copies_of_shapes_keep_their_effects() {
+    use AnimTrigger::{AfterPrevious, OnClick, WithPrevious};
+    let mut e = open("slide-shapes-presets.pptx");
+    let ids = free_ids(&e, 0);
+    let (a, b, c) = (ids[0], ids[1], ids[2]);
+    let select = |e: &mut Engine, ids: &[u32]| {
+        run(e, &format!(r#"{{"cmd":"select","ids":{ids:?}}}"#));
+    };
+    let add = |e: &mut Engine, id: u32, more: &str| {
+        run(e, &format!(r#"{{"cmd":"select","ids":[{id}]}}"#));
+        run(e, &format!(r#"{{"cmd":"addAnimation","effect":{more}}}"#));
+    };
+    add(&mut e, a, r#""fade""#);
+    add(&mut e, b, r#""zoom","trigger":"withPrevious""#);
+    add(&mut e, a, r#""spin","trigger":"afterPrevious""#);
+    let before = starts(&e, 0);
+    // Duplicate: after all others, in their order, with their starts.
+    select(&mut e, &[a, b]);
+    let r = run(&mut e, r#"{"cmd":"duplicate"}"#);
+    let new: Vec<u32> = r.selection.iter().map(|s| s.id).collect();
+    let (a2, b2) = (new[0], new[1]);
+    let added = [
+        (a2, OnClick, None),
+        (b2, WithPrevious, None),
+        (a2, AfterPrevious, None),
+    ];
+    assert_eq!(starts(&e, 0), [before.clone(), added.to_vec()].concat());
+    // What is written targets the copies, and one undo takes them back.
+    assert_eq!(starts(&reopen(&e), 0), starts(&e, 0));
+    run(&mut e, r#"{"cmd":"undo"}"#);
+    assert_eq!(starts(&e, 0), before);
+
+    // Copy and paste, on the same slide and into another deck.
+    select(&mut e, &[a]);
+    run(&mut e, r#"{"cmd":"copy"}"#);
+    let r = run(&mut e, r#"{"cmd":"paste"}"#);
+    let id = r.selection[0].id;
+    let two = |id| [(id, OnClick, None), (id, AfterPrevious, None)];
+    assert_eq!(starts(&e, 0)[before.len()..], two(id));
+    e.open(&deck("slide-text-bullets.pptx"), "b.pptx").unwrap();
+    let old = starts(&e, 0).len();
+    let r = run(&mut e, r#"{"cmd":"paste"}"#);
+    let id = r.selection[0].id;
+    assert_eq!(starts(&e, 0)[old..], two(id));
+    assert_eq!(starts(&reopen(&e), 0), starts(&e, 0));
+
+    // Started by a click on another shape: so is the copy when that one is copied along.
+    let mut e = open("slide-shapes-presets.pptx");
+    add(&mut e, b, &format!(r#""fade","triggerShape":{c}"#));
+    select(&mut e, &[b]);
+    let alone = run(&mut e, r#"{"cmd":"duplicate"}"#).selection[0].id;
+    assert_eq!(starts(&e, 0)[1..], [(alone, OnClick, None)]);
+    select(&mut e, &[b, c]);
+    let r = run(&mut e, r#"{"cmd":"duplicate"}"#);
+    let (b3, c3) = (r.selection[0].id, r.selection[1].id);
+    assert_eq!(starts(&e, 0)[2..], [(b3, OnClick, Some(c3))]);
+    // The trigger alone brings nothing along.
+    select(&mut e, &[c]);
+    run(&mut e, r#"{"cmd":"duplicate"}"#);
+    assert_eq!(starts(&e, 0).len(), 3);
+}
+
+// source: ECMA-376 Part 1, §19.5 video / audio (media nodes), subTnLst → audio → sndTgt; the copy
+// of a clip has a media node of its own (measured on the reference presentation app).
+#[test]
+fn copies_keep_effect_sounds_and_how_clips_play() {
+    let mut e = open("slide-text-bullets.pptx");
+    let r = run(
+        &mut e,
+        r#"{"cmd":"insertShape","preset":"rect","rect":{"x":100,"y":100,"w":100,"h":80}}"#,
+    );
+    let box_ = r.selection[0].id;
+    run(&mut e, r#"{"cmd":"addAnimation","effect":"fade"}"#);
+    let mut wav = b"RIFF".to_vec();
+    wav.extend(40u32.to_le_bytes());
+    wav.extend(b"WAVEfmt ");
+    wav.extend(16u32.to_le_bytes());
+    wav.extend([1, 0, 1, 0, 0x22, 0x56, 0, 0, 0x44, 0xAC, 0, 0, 2, 0, 16, 0]);
+    wav.extend(b"data");
+    wav.extend(4u32.to_le_bytes());
+    wav.extend([0; 4]);
+    let data = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &wav);
+    run(
+        &mut e,
+        &format!(
+            r#"{{"cmd":"setAnimation","index":0,"soundData":"{data}","soundName":"chime.wav"}}"#
+        ),
+    );
+    let r = e.slide_insert_picture(wav.clone(), "clip.wav").unwrap();
+    assert!(r.error.is_none(), "{:?}", r.error);
+    let clip = r.selection[0].id;
+    let auto = serde_json::from_str(r#"{"cmd":"mediaPlayback","start":"auto","loop":true}"#);
+    let r = e.slide_media_command(auto.unwrap()).unwrap();
+    assert!(r.error.is_none(), "{:?}", r.error);
+    let nodes = |e: &Engine| {
+        let t = e.presentation().unwrap().slides[0].timing.clone().unwrap();
+        (t.others.iter())
+            .map(|o| format!("{o:?}"))
+            .collect::<Vec<_>>()
+    };
+    let own = nodes(&e).len();
+    let effects = starts(&e, 0).len();
+    let clip_effects = starts(&e, 0).iter().filter(|x| x.0 == clip).count();
+    assert!(own > 0, "the clip has a media node");
+    run(
+        &mut e,
+        &format!(r#"{{"cmd":"select","ids":[{box_},{clip}]}}"#),
+    );
+    run(&mut e, r#"{"cmd":"copy"}"#);
+    e.open(&deck("slide-shapes-presets.pptx"), "b.pptx")
+        .unwrap();
+    let old = starts(&e, 0).len();
+    let r = run(&mut e, r#"{"cmd":"paste"}"#);
+    assert_eq!(starts(&e, 0).len() - old, 1 + clip_effects);
+    assert!(effects > clip_effects);
+    // The sound came along as a part of this deck.
+    let of_box = r.animations.iter().find(|a| a.sound.is_some()).unwrap();
+    let sound = of_box.sound.as_ref().unwrap();
+    assert_eq!(sound.name, "chime.wav");
+    let part = sound.part.clone().unwrap();
+    assert_eq!(
+        e.presentation().unwrap().part_data(&part),
+        Some(wav.as_slice())
+    );
+    // The media node belongs to the pasted clip.
+    let id = r.media[0].id;
+    assert_eq!(nodes(&e).len(), own);
+    assert!(
+        nodes(&e)[0].contains(&format!("\"{id}\"")),
+        "{:?}",
+        nodes(&e)
+    );
+    let back = reopen(&e);
+    assert_eq!(starts(&back, 0), starts(&e, 0));
+    assert_eq!(nodes(&back).len(), own);
+}
+
 // source: ECMA-376 Part 1, §19.5.2 animClr, §19.5.66 set, §19.5.1 anim — the emphasis effects
 // of the gallery added in round 17 are written with their behaviours and read back by name.
 #[test]

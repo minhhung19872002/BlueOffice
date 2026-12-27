@@ -50,7 +50,12 @@ Ghi chú clean-room: chỉ diễn giải và trích số mục, không chép vă
 - **Độ ưu tiên dấu âm**: `-2^2` = `(-2)^2` (dấu âm chặt hơn `^`) (`parser.rs` test `precedence`).
 - **Giới hạn parser**: 8192 ký tự, lồng tối đa 100, độ sâu cây 1024 (`parser.rs`).
 - **Tên hàm**: viết hoa, bỏ tiền tố lưu trữ `_xlfn.`, `_xlws.`, `_xludf.` (`lexer.rs`); hàm/tên lạ → `#NAME?` (`eval.rs`).
-- **Tham chiếu vòng**: không bật lặp thì mọi ô trong vòng là `#CALC!` (`workbook.rs`, test `circular_references`).
+- **Tham chiếu vòng**: không bật lặp thì mọi ô trong vòng là 0 và thanh trạng thái báo ô (`workbook.rs`, test
+  `circular_references`); công thức mảng nhập trên một vùng là một công thức: ô nào đọc bất kỳ ô nào của vùng là đọc nó.
+  Bật lặp: đủ số vòng đã đặt. Giới hạn duy nhất: các mảng trong vòng được ghi tối đa 2^27 (134 triệu) ô cộng mọi vòng
+  (`MAX_CIRCLE_CELLS`) — đủ 100 vòng của một cột trọn, mảng 1 000 ô được 134 000 vòng; quá thì dừng sau vòng đang tính.
+  Giữ Esc cũng dừng sau vòng đang tính (ứng dụng Windows native; bản web không nhận phím khi đang tính). Cả hai trường
+  hợp thanh trạng thái ghi "Tính lặp dừng giữa chừng" (`calcOptions.cutShort`).
 - **Tham chiếu động** (`INDIRECT`, `OFFSET`) đọc ô chưa tính thì hoãn ô đọc tới khi ô kia tính xong (`workbook.rs`).
 - **Spill** bị chặn bởi ô không rỗng → `#SPILL!` (`workbook.rs`).
 - **Dịch tham chiếu**: chèn bên trong vùng làm vùng nở; xoá trọn vùng → `#REF!`, xoá một phần làm vùng co; copy đẩy ra

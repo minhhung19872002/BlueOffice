@@ -281,6 +281,6 @@ fn the_axis_line_is_below_negative_values() {
         _ => None,
     };
     let bottom = cmds.iter().filter_map(lowest).fold(0.0_f32, f32::max);
-    let on_it = |c: &&Command| matches!(c, Command::Line { y1, color, .. } if (*y1 - bottom).abs() < 0.01 && *color == AXIS);
+    let on_it = |c: &&Command| matches!(c, Command::Line { x1, x2, y1, .. } if (*y1 - bottom).abs() < 0.01 && x2 - x1 > 200.0);
     assert_eq!(cmds.iter().filter(on_it).count(), 1);
 }

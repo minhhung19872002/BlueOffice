@@ -92,14 +92,9 @@ fn month(m: u32, vi: bool) -> String {
         .to_owned()
 }
 
-/// Name of the quarter with month `m`.
-fn quarter(m: u32, vi: bool) -> String {
-    let q = m.saturating_sub(1) / 3 + 1;
-    if vi {
-        format!("Quý {q}")
-    } else {
-        format!("Q{q}")
-    }
+/// Name of the quarter with month `m`: short in every language, as wide as its period.
+fn quarter(m: u32) -> String {
+    format!("Q{}", m.saturating_sub(1) / 3 + 1)
 }
 
 /// `Mar - May 2024`: the days `a..=b` in the largest units of `level` or months they fill.
@@ -122,7 +117,7 @@ fn range_label(
     }
     let name = |(_, m, d): (i64, u32, u32)| {
         if level == 1 && quarters {
-            quarter(m, vi)
+            quarter(m)
         } else if whole {
             month(m, vi)
         } else {
@@ -150,20 +145,26 @@ impl Renderer<'_> {
             DrawingKind::Slicer => (ws.slicers.get(which.index), None),
             _ => (None, ws.timelines.get(which.index)),
         };
-        let (from, to) = match (slicer, timeline) {
+        let (from, to, offsets) = match (slicer, timeline) {
             (Some(s), _) => (
                 s.from,
                 s.to.unwrap_or(CellRef::new(s.from.row + 10, s.from.col + 2)),
+                s.offsets,
             ),
             (_, Some(t)) => (
                 t.from,
                 t.to.unwrap_or(CellRef::new(t.from.row + 7, t.from.col + 6)),
+                t.offsets,
             ),
             _ => return,
         };
-        let (x0, y0) = (self.geom.col_x(from.col), self.geom.row_y(from.row));
-        let w = (self.geom.col_x(to.col) - x0).max(60.0);
-        let h = (self.geom.row_y(to.row) - y0).max(40.0);
+        // Offsets end with their cell.
+        let [dx0, dy0, dx1, dy1] = offsets.unwrap_or_default().map(|v| v as f64 / 12_700.0);
+        let across = |c: u32, d: f64| self.geom.col_x(c) + d.min(self.geom.col_width(c));
+        let down = |r: u32, d: f64| self.geom.row_y(r) + d.min(self.geom.row_height(r));
+        let (x0, y0) = (across(from.col, dx0), down(from.row, dy0));
+        let w = (across(to.col, dx1) - x0).max(24.0);
+        let h = (down(to.row, dy1) - y0).max(24.0);
         let at = p.to_screen_rect(Rect { x: x0, y: y0, w, h });
         let s = p.screen;
         if at.x > s.x + s.w || at.y > s.y + s.h || at.x + w < s.x || at.y + h < s.y {
@@ -489,14 +490,17 @@ impl Renderer<'_> {
         self.outline(r, grey(0xC4));
         let (mid, cy) = (x + 5.4, y + 5.5);
         let side = if right { 1.0 } else { -1.0 };
-        self.triangle([
-            (mid + 1.9 * side, cy),
-            (mid - 1.9 * side, cy - 2.85),
-            (mid - 1.9 * side, cy + 2.85),
-        ]);
+        self.triangle(
+            [
+                (mid + 1.9 * side, cy),
+                (mid - 1.9 * side, cy - 2.85),
+                (mid - 1.9 * side, cy + 2.85),
+            ],
+            grey(0x78),
+        );
     }
 
-    fn triangle(&mut self, [a, b, c]: [(f64, f64); 3]) {
+    fn triangle(&mut self, [a, b, c]: [(f64, f64); 3], color: Rgba) {
         self.out.push(Command::Path {
             segs: vec![
                 PathSeg::M(f(a.0), f(a.1)),
@@ -504,7 +508,7 @@ impl Renderer<'_> {
                 PathSeg::L(f(c.0), f(c.1)),
                 PathSeg::Z,
             ],
-            fill: Some(Paint::Solid { color: grey(0x78) }),
+            fill: Some(Paint::Solid { color }),
             stroke: None,
         });
     }
@@ -569,7 +573,7 @@ impl Renderer<'_> {
             let wide = self.measure(face, word, 9.0);
             self.emit_text(face, word, 9.0, x + w - 18.0 - wide, y + 31.2, soft);
             let (cx, cy) = (x + w - 11.5, y + 27.0);
-            self.triangle([(cx, cy + 2.9), (cx - 2.8, cy), (cx + 2.8, cy)]);
+            self.triangle([(cx, cy + 2.9), (cx - 2.8, cy), (cx + 2.8, cy)], grey(0xB1));
         }
         let chosen = crate::timeline::chosen(self.wb, t);
         let day = |n: f64| crate::timeline::ymd(self.wb, n);
@@ -668,7 +672,7 @@ impl Renderer<'_> {
                 }
                 let text = match level {
                     0 => py.to_string(),
-                    1 => quarter(pm, vi),
+                    1 => quarter(pm),
                     2 => month(pm, vi).to_uppercase(),
                     _ => pd.to_string(),
                 };

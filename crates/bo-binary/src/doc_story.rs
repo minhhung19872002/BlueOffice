@@ -5,6 +5,7 @@ use crate::doc::{find_run, make_paragraph, Reader};
 use crate::doc_fields::Line;
 use crate::doc_format::{Chp, Mark};
 use crate::doc_lost::DocLost;
+use crate::doc_objects::picture_of;
 use crate::doc_table::{self, End, Par};
 use bo_model::{Block, Document, HalfPoints, RunContent, RunProps, Section};
 use std::ops::Range;
@@ -88,9 +89,6 @@ impl Reader {
             out.push(self.paragraph(chars, from..end, end == at.end, &mut line));
             from = end;
         }
-        if line.objects {
-            self.unread.insert(DocLost::Objects);
-        }
         doc_table::blocks(out)
     }
 
@@ -172,7 +170,16 @@ impl Reader {
                 line.push(&chp, RunContent::PageBreak);
             }
         }
-        let items = line.take(last);
+        let mut items = line.take(last);
+        for (from, code, id) in std::mem::take(&mut line.objects) {
+            let shown = from.and_then(|from| items.get_mut(from..));
+            match shown.and_then(|s| s.iter_mut().find_map(|i| picture_of(&mut i.1))) {
+                Some(image) => self.show(image, &code, id),
+                None => {
+                    self.unread.insert(DocLost::Objects);
+                }
+            }
+        }
         let end = match (look.end, look.row) {
             _ if look.depth == 0 => End::Paragraph,
             (Mark::Row, Some(row)) => End::Row(row),

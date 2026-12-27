@@ -350,7 +350,13 @@ impl Reader {
             }
             // fOleShape: an object of another program behind the picture
             if s.flags & 0x10 != 0 {
-                self.unread.insert(DocLost::Objects);
+                let text = self.drawings.texts.remove(&s.id);
+                match text.and_then(|at| self.shape_field(chars, at)) {
+                    Some((code, id)) => self.show(&mut image, &code, id),
+                    None => {
+                        self.unread.insert(DocLost::Objects);
+                    }
+                }
             }
             return Some(image);
         }
@@ -367,6 +373,7 @@ impl Reader {
         #[allow(clippy::cast_precision_loss)]
         let (w, h) = (size.0 as f64, size.1 as f64);
         let word_art = text_path(s);
+        let boxed = word_art.is_none();
         let (flip_h, flip_v) = s.flips();
         let side = |id: u16, or: i64| Emu(p.emu(id).unwrap_or(or));
         let mut style = ShapeStyle::default();
@@ -401,7 +408,8 @@ impl Reader {
         if !s.is_line() && p.flag(0x01BF, 4).unwrap_or(true) {
             self.paint(p, &mut shape, &mut style);
         }
-        if p.flag(0x01FF, 3).unwrap_or(true) {
+        // The line of WordArt is that of its letters.
+        if boxed && p.flag(0x01FF, 3).unwrap_or(true) {
             let l = line(p, &[0; 8]);
             shape.line = Some(ShapeLine {
                 width: Emu(l.width),
@@ -622,6 +630,10 @@ impl Reader {
             r#"<a:xfrm{}><a:off x="{x}" y="{y}"/><a:ext cx="{w}" cy="{h}"/></a:xfrm>"#,
             turned(s)
         );
+        // A picture of a group has no object behind it.
+        if image.ole.is_some() {
+            self.unread.insert(DocLost::Objects);
+        }
         let Some(shape) = image.shape else {
             let crop = image.crop.map_or_else(String::new, |[l, t, r, b]| {
                 format!(r#"<a:srcRect l="{l}" t="{t}" r="{r}" b="{b}"/>"#)

@@ -28,6 +28,7 @@ fn all_of_these_is_read() {
         "doc-shapes",
         "doc-drawings",
         "doc-group",
+        "doc-objects",
     ] {
         assert_eq!(open(name).1, [], "{name}");
     }
@@ -431,4 +432,25 @@ fn a_group_is_a_tree_of_shapes() {
     assert_eq!(xml.matches("<a:blip ").count(), 1);
     assert!(xml.contains(r#"prst="homePlate""#) && xml.contains(r#"prst="chevron""#));
     assert!(xml.contains("<a:t>Tiếp nhận</a:t>"), "{xml}");
+}
+
+/// Two charts in the line, each an object of a spreadsheet program.
+#[test]
+fn objects_of_other_programs() {
+    let (doc, _) = open("doc-objects");
+    let all = images(&doc.sections[0].blocks);
+    let objects: Vec<_> = all.iter().filter_map(|i| i.ole.as_ref()).collect();
+    assert_eq!(objects.len(), 2);
+    for o in objects {
+        assert_eq!((&*o.prog_id, o.icon), ("Excel.Chart.8", false));
+        assert!(o.package.ends_with(".bin"));
+        let file = bo_binary::read_xls(&doc.media[&o.package]).unwrap();
+        assert!(!file.sheets.is_empty());
+    }
+    // The picture stands without the field around it.
+    let runs = doc.paragraphs().flat_map(|p| &p.runs);
+    let codes = runs
+        .flat_map(|r| &r.content)
+        .filter(|c| matches!(c, RunContent::Opaque(x) if x.xml.contains("EMBED")));
+    assert_eq!(codes.count(), 0);
 }

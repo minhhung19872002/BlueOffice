@@ -11,6 +11,7 @@
 //! out.
 
 use crate::blocks::{for_each_paragraph_mut, for_each_table_mut};
+use crate::clip_sections::ClipSection;
 use crate::parts::{retain_images, Bytes, Mover, Source};
 use crate::{effective_para, effective_run, ClipBlocks, Op, Result, Session, Tx};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
@@ -334,6 +335,9 @@ fn each_list(c: &mut ClipBlocks, f: &mut dyn FnMut(&mut Vec<Block>)) {
     }
     for x in &mut c.comments {
         f(&mut x.blocks);
+    }
+    for b in c.sections.iter_mut().flat_map(ClipSection::lists) {
+        f(b);
     }
 }
 
@@ -691,6 +695,9 @@ impl Session {
         let parcel = c.parcel.take().map(|p| *p).unwrap_or_default();
         let other = parcel.doc != self.clip_key;
         self.pasted_other.set(other);
+        if !other {
+            c.sections.iter_mut().for_each(ClipSection::keep_parts);
+        }
         each_list(c, &mut |b| retain_raw(b, &mut |r| sound(r, other)));
         let mut added = Added {
             media: self.take_parts(c, &parcel, other),

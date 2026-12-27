@@ -19,6 +19,7 @@ pub mod charfx;
 pub mod cite;
 mod clip;
 mod clip_cells;
+mod clip_sections;
 mod collate;
 pub mod comments;
 pub mod compare;
@@ -892,6 +893,9 @@ pub struct ClipBlocks {
     /// The content is some columns of a table, not whole rows.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     cells: bool,
+    /// Section breaks in it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    sections: Vec<clip_sections::ClipSection>,
     /// What it needs in another document.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     parcel: Option<Box<parcel::Parcel>>,
@@ -1302,6 +1306,9 @@ impl Tx<'_> {
                 insert: vec![Block::Paragraph(merged)],
             })?;
             return Ok(a);
+        }
+        if pa.len() == 2 && pb.len() == 2 && pa[0] < pb[0] {
+            return clip_sections::delete_across(self, a, &pa, b, &pb);
         }
         // Range across containers (e.g. table cells): clear the text, keep the structure.
         let paths = self.paths();
@@ -5057,6 +5064,7 @@ impl Session {
             }
         }
         self.copy_marks(&mut out);
+        self.copy_sections(&mut out);
         let (a, b) = self.selection.ordered();
         let end = self.para_text(b.para).map_or(0, |t| t.len());
         out.whole = b.offset == end && end > 0 && (a.para < b.para || a.offset == 0);
@@ -5162,7 +5170,7 @@ impl Session {
             && added.styles.is_none()
             && added.numbering.is_none()
         {
-            return self.paste_as(blocks, merge, how);
+            return self.paste_sections(blocks, clip.sections, merge, how);
         }
         let [foot, end] = maps;
         let before = self.undo.len();
@@ -5184,7 +5192,7 @@ impl Session {
             }
             Ok(sel)
         })?;
-        let res = self.paste_as(blocks, merge, how);
+        let res = self.paste_sections(blocks, clip.sections, merge, how);
         if res.is_err() {
             if self.undo.len() > before {
                 self.undo();

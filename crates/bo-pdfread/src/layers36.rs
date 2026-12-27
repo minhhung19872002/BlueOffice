@@ -139,7 +139,7 @@ fn alone(doc: &Document, o: &Object, id: ObjectId) -> bool {
 }
 
 impl PdfDocument {
-    fn layer_id(&self, group: usize) -> Result<ObjectId, String> {
+    pub(crate) fn layer_id(&self, group: usize) -> Result<ObjectId, String> {
         let id = self.layer_groups().get(group).copied();
         id.ok_or_else(|| "no such layer".into())
     }
@@ -242,7 +242,7 @@ impl PdfDocument {
     }
 
     /// The document's layer data after `f`, written into the catalog in one piece.
-    fn edit_layers(&mut self, f: impl FnOnce(&mut Dictionary)) -> Result<(), String> {
+    pub(crate) fn edit_layers(&mut self, f: impl FnOnce(&mut Dictionary)) -> Result<(), String> {
         let root = self.catalog_root()?;
         let mut props = (self.oc_properties()).map_or_else(Dictionary::new, |p| {
             match inlined(&self.doc, &Object::Dictionary(p.clone()), DEPTH) {
@@ -305,8 +305,7 @@ impl PdfDocument {
     pub fn delete_layer(&mut self, group: usize) -> Result<(), String> {
         let id = self.layer_id(group)?;
         self.begin("delete layer");
-        // Not kept in the older part of the file either.
-        self.for_good();
+        self.edit.gone_parts.insert(id);
         let r = self
             .remove_marked(&|doc, o| alone(doc, o, id))
             .and_then(|()| self.edit_layers(|p| p.iter_mut().for_each(|(_, v)| strip(v, id))));
@@ -438,8 +437,6 @@ mod tests {
         let want = vec![("B".to_owned(), 0, false), ("C".to_owned(), 0, true)];
         assert_eq!(rows(&e), want);
         assert_eq!(bars(&mut e, 0) - ground, 1);
-        // Saved, it is gone for good.
-        assert!(!d.can_undo());
         assert!(d.delete_layer(9).is_err());
     }
 

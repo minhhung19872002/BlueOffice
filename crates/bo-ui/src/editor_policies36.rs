@@ -26,6 +26,8 @@ pub(crate) enum Dlg36 {
     /// Merge this layer into another, and what it is (`editor_layers36`).
     MergeLayer(usize),
     Layer(usize),
+    /// A page of another file as a layer (`editor_import37`).
+    Import,
     /// Which types of attachments are opened (`editor_types36`).
     Types,
 }
@@ -607,6 +609,7 @@ impl EditorWindow {
             (Dlg36::Password, "ok") => self.plan_ok36(),
             (Dlg36::Scan, _) => self.scan36_button(id),
             (Dlg36::MergeLayer(_) | Dlg36::Layer(_), "ok") => self.layers36_ok(what),
+            (Dlg36::Import, "browse" | "ok" | "cancel") => self.import37_button(id),
             (Dlg36::Types, "ask" | "always" | "never" | "add" | "remove") => {
                 self.types36_button(id);
             }

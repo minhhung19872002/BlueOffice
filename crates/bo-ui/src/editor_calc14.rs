@@ -767,7 +767,7 @@ impl EditorWindow {
     /// Input of the calculator; true when used. Clicks outside it go to the document, and an
     /// open menu comes first.
     pub(crate) fn calc14_input(&mut self, input: &Input) -> bool {
-        if self.calc14.is_none() || self.r.open_menu_id().is_some() {
+        if self.calc14.is_none() || self.r.modal_open() {
             return false;
         }
         let (size, k) = (self.r.window_size(), self.r.ui_scale() / 1.25);
@@ -810,6 +810,7 @@ impl EditorWindow {
                 }
                 true
             }
+            Input::Context { x, y } => on(x, y),
             Input::Press { .. } => {
                 c.focus = Focus::Keys;
                 false

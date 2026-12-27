@@ -110,6 +110,24 @@ pub fn evaluate(
     ctx.finalize(v)
 }
 
+/// The cells an expression stands for (`A1:A5`, `INDIRECT(…)`, `OFFSET(…)`, a name of one of
+/// them), or `None` when its value is not a reference to one area.
+pub fn evaluate_area(
+    expr: &Expr,
+    provider: &dyn CellProvider,
+    sheet: usize,
+    row: u32,
+    col: u32,
+    config: &EvalConfig,
+) -> Option<Area> {
+    let rng = AtomicU64::new(0x9E37_79B9_7F4A_7C15);
+    let mut ctx = Ctx::new(provider, sheet, row, col, config, &rng);
+    match ctx.eval(expr) {
+        Value::Ref(area) => Some(area),
+        _ => None,
+    }
+}
+
 /// Evaluation context of one formula.
 pub(crate) struct Ctx<'a> {
     pub provider: &'a dyn CellProvider,

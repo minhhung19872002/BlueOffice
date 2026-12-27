@@ -682,6 +682,53 @@ fn band_part(pts: &[(P3, f64)], lo: f64, hi: f64) -> Vec<(P3, f64)> {
     half(&half(pts, lo, true), hi, false)
 }
 
+/// The lines of a cell of a surface without areas (§21.2.2.227 wireframe) and their bands: its
+/// `sides`, each part in the band it is in, and the lines where one band meets the next, in the
+/// colour of the lower one. The fold between the `halves` is no line (read off the reference app).
+fn wires<'a, I: Iterator<Item = (usize, &'a [f64])>>(
+    sides: &[[(P3, f64); 2]; 4],
+    halves: &[[(P3, f64); 3]; 2],
+    bands: impl Fn() -> I,
+) -> Vec<(Vec<P3>, usize)> {
+    let mut out = Vec::new();
+    for side in sides {
+        if side[0].1 == side[1].1 {
+            // A level side is in the band above it.
+            let v = side[0].1;
+            let band = bands().filter(|(_, w)| w[0] <= v && v <= w[1]).last();
+            out.extend(band.map(|(k, _)| (vec![side[0].0, side[1].0], k)));
+            continue;
+        }
+        for (k, w) in bands() {
+            let part = band_part(side, w[0], w[1]);
+            let (Some(p), Some(q)) = (
+                part.iter().min_by(|a, b| a.1.total_cmp(&b.1)),
+                part.iter().max_by(|a, b| a.1.total_cmp(&b.1)),
+            ) else {
+                continue;
+            };
+            if p.1 < q.1 {
+                out.push((vec![p.0, q.0], k));
+            }
+        }
+    }
+    for half in halves {
+        for (k, w) in bands() {
+            let part = band_part(half, w[0], w[1]);
+            if part.iter().all(|p| p.1 == w[1]) {
+                continue;
+            }
+            for i in 0..part.len() {
+                let (p, q) = (part[i], part[(i + 1) % part.len()]);
+                if p.1 == w[1] && q.1 == w[1] && p.0 != q.0 {
+                    out.push((vec![p.0, q.0], k));
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Draws a 3-D chart group `plot` with its series `ss` into `area`; `bands` is the scale of a surface
 /// ([`surface_scale`]).
 #[allow(clippy::too_many_lines, clippy::too_many_arguments)]
@@ -1212,16 +1259,23 @@ pub(super) fn draw(
                         [[a, c, e], [c, d, e]]
                     };
                     let mut faces = Vec::new();
-                    for part in &halves {
-                        for (k, w) in ticks.windows(2).enumerate() {
-                            let pts = band_part(part, w[0], w[1]);
-                            if pts.len() < 3 {
-                                continue;
-                            }
-                            let mut f =
-                                Face::open(pts.iter().map(|p| p.0).collect(), color(None, k));
-                            f.wire = plot.flag;
+                    let bands = || ticks.windows(2).enumerate();
+                    if plot.flag {
+                        let sides = [[a, c], [c, d], [d, e], [e, a]];
+                        for (line, k) in wires(&sides, &halves, bands) {
+                            let mut f = Face::open(line, color(None, k));
+                            f.wire = true;
                             faces.push(f);
+                        }
+                    } else {
+                        for (part, (k, w)) in
+                            halves.iter().flat_map(|p| bands().map(move |b| (p, b)))
+                        {
+                            let pts = band_part(part, w[0], w[1]);
+                            if pts.len() >= 3 {
+                                let pts = pts.iter().map(|p| p.0).collect();
+                                faces.push(Face::open(pts, color(None, k)));
+                            }
                         }
                     }
                     objs.push(Solid {

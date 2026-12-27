@@ -15,12 +15,14 @@ use bo_model::sheet::{
     Workbook,
 };
 use bo_render::{Command, Paint, PathSeg, Rgba, Stroke};
+use std::collections::HashMap;
 
 mod auto_layout;
 #[cfg(test)]
 mod automatic_tests;
 mod cat_axis;
 mod date_axis;
+mod dense;
 mod elements;
 #[cfg(test)]
 mod elements_tests;
@@ -571,10 +573,43 @@ fn shape_series(kind: &str, plot: &mut ChartPlot) {
 /// Changes the chart type, keeping its series (combo: first series as
 /// columns, the others as lines).
 pub fn set_chart_type(chart: &mut Chart, kind: &str) {
+    let before = chart.plots.first().map(|p| p.kind.clone());
     let series: Vec<ChartSeries> = chart.plots.drain(..).flat_map(|p| p.series).collect();
     chart.plots = arrange(kind, series);
     view_for_type(chart);
+    labels_for_type(chart, before.as_ref());
     chart.dirty = true;
+}
+
+/// The data labels ([MS-ODRAWXML] 2.24.3 `cx:dataLabels`) a new chart of type `kind` has: the values
+/// of a waterfall and of a funnel, the names in a treemap and a sunburst.
+fn new_labels(kind: &ChartKind) -> Option<bo_model::chart_style::DataLabels> {
+    let (value, pos) = match kind {
+        ChartKind::Waterfall => (true, Some("outEnd")),
+        ChartKind::Funnel => (true, None),
+        ChartKind::Treemap => (false, Some("inEnd")),
+        ChartKind::Sunburst => (false, Some("ctr")),
+        _ => return None,
+    };
+    Some(bo_model::chart_style::DataLabels {
+        value,
+        category: !value,
+        pos: pos.map(str::to_owned),
+        ..bo_model::chart_style::DataLabels::default()
+    })
+}
+
+/// A chart whose type was `before` and is now one that shows labels when new gets them, unless it
+/// has labels of its own (other than those the type `before` brought).
+pub fn labels_for_type(chart: &mut Chart, before: Option<&ChartKind>) {
+    let Some(kind) = chart.plots.first().map(|p| &p.kind) else {
+        return;
+    };
+    let labels = &chart.format.data_labels;
+    let brought = labels.is_none() || *labels == before.and_then(new_labels);
+    if let Some(new) = new_labels(kind).filter(|_| before != Some(kind) && brought) {
+        chart.format.data_labels = Some(new);
+    }
 }
 
 /// The plot groups of a chart of type `kind` holding `series`: a combo chart puts the first series in
@@ -794,20 +829,7 @@ pub fn insert_look(chart: &mut Chart, placeholder: Option<&str>) {
         _ if series.len() > 1 => Some("b".into()),
         _ => None,
     };
-    // [MS-ODRAWXML] 2.24.3 `cx:dataLabels`.
-    let labels = |value: bool, pos: Option<&str>| bo_model::chart_style::DataLabels {
-        value,
-        category: !value,
-        pos: pos.map(str::to_owned),
-        ..bo_model::chart_style::DataLabels::default()
-    };
-    let labels = match kind {
-        ChartKind::Waterfall => Some(labels(true, Some("outEnd"))),
-        ChartKind::Funnel => Some(labels(true, None)),
-        ChartKind::Treemap => Some(labels(false, Some("inEnd"))),
-        ChartKind::Sunburst => Some(labels(false, Some("ctr"))),
-        _ => None,
-    };
+    let labels = new_labels(&kind);
     if labels.is_some() {
         chart.format.data_labels = labels;
     }
@@ -956,7 +978,7 @@ fn cell_text(wb: &Workbook, sheet: usize, row: u32, col: u32) -> String {
     wb.sheets
         .get(sheet)
         .and_then(|ws| ws.cell(row, col))
-        .map(|c| format_cell(wb, c, &Locale::default()).text)
+        .map(|c| format_cell(wb, c, &Locale::of_interface()).text)
         .unwrap_or_default()
 }
 
@@ -1582,7 +1604,12 @@ pub type ColorFn<'a> = dyn Fn(Option<&ChartColor>, usize) -> Rgba + 'a;
 pub fn default_color(c: Option<&ChartColor>, i: usize) -> Rgba {
     // A theme colour with transforms (lumMod / lumOff greys): its base, then the transforms.
     if let Some(ChartColor::SchemeMod(name, mods)) = c {
-        let Rgba(r, g, b, a) = default_color(Some(&ChartColor::Scheme(name.clone())), i);
+        // Tints and shades of the text colour start from black.
+        let Rgba(r, g, b, a) = if matches!(name.as_str(), "tx1" | "dk1") {
+            Rgba(0, 0, 0, 255)
+        } else {
+            default_color(Some(&ChartColor::Scheme(name.clone())), i)
+        };
         let v = bo_model::sheet::apply_color_mods(
             (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b),
             mods,
@@ -1795,7 +1822,7 @@ pub fn draw_chart_masked(
     // the title on a page as well (measured).
     let extended = chart.plots.first().is_some_and(|p| p.kind.is_ex());
     if extended {
-        look.extended(fmt, place == Place::Sheet);
+        look.extended(fmt, place == Place::Sheet, &pal);
     } else {
         look.automatic(fmt, framed, wb.theme.as_ref().and_then(|t| t.line_w));
     }
@@ -1973,9 +2000,11 @@ fn draw_body(
             // Points: their own fill, else one colour each for pies / varied colours, else the series'.
             // (measured: the series' own fill goes before varied colours).
             let vary = varies && own.is_none();
+            let fills: HashMap<usize, &ChartColor> =
+                s.point_fills.iter().rev().map(|(k, c)| (*k, c)).collect();
             let pts: Vec<Rgba> = (0..vals.len())
-                .map(|i| match s.point_fills.iter().find(|(k, _)| *k == i) {
-                    Some((_, pc)) => color(Some(pc), i),
+                .map(|i| match fills.get(&i) {
+                    Some(pc) => color(Some(pc), i),
                     None if vary => color(None, i),
                     None => c,
                 })
@@ -2056,6 +2085,18 @@ fn draw_body(
         }
         plots.push((p, v));
     }
+    let places = dense::thin(&mut plots, look.dates.is_some());
+    // The points left stand at the dates of their groups.
+    let dated = places.zip(look.dates.as_ref()).map(|(places, d)| {
+        let at: Option<Vec<usize>> = places.iter().map(|i| d.at.get(*i).copied()).collect();
+        let names = d.names.clone();
+        let dates = at.map(|at| date_axis::Dates { at, names });
+        Look {
+            dates,
+            ..look.clone()
+        }
+    });
+    let look = dated.as_ref().unwrap_or(look);
     // Region maps (CORE-CHART-006) draw their own legend: a colour scale or categories.
     if let Some((p, ss)) = plots
         .first()
@@ -3608,7 +3649,12 @@ fn draw_xy_plain(
     } else if cat_labels {
         // Thin labels out when they would overlap.
         let every = ((label_w * 0.8) / slot).ceil().max(1.0) as usize;
+        // Bars thinner than a point: one label per point at most.
+        let every_bar = (1.0 / slot).ceil().max(1.0) as usize;
         for (i, c) in cats.iter().enumerate() {
+            if horizontal && i % every_bar != 0 {
+                continue;
+            }
             if horizontal {
                 let y = pb - i as f64 * slot - slot;
                 label(
@@ -5185,16 +5231,21 @@ fn sphere((x, y): (f64, f64), r: f64, c: Rgba) -> Paint {
         }
     };
     Paint::Radial {
-        cx: (x - 0.28 * r) as f32,
-        cy: (y - 0.28 * r) as f32,
-        r: (1.28 * r) as f32,
+        cx: (x - 0.15 * r) as f32,
+        cy: (y - 0.35 * r) as f32,
+        r: (1.381 * r) as f32,
         stops: vec![
-            stop(0.0, 1.55),
-            stop(0.31, 1.0),
-            stop(0.53, 0.95),
-            stop(0.69, 0.85),
-            stop(0.85, 0.68),
-            stop(1.0, 0.64),
+            stop(0.0, 1.83),
+            stop(0.075, 1.69),
+            stop(0.125, 1.53),
+            stop(0.225, 1.2),
+            stop(0.275, 1.09),
+            stop(0.375, 0.99),
+            stop(0.575, 0.87),
+            stop(0.725, 0.75),
+            stop(0.825, 0.61),
+            stop(0.875, 0.59),
+            stop(1.0, 0.6),
         ],
     }
 }

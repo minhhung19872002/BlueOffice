@@ -898,12 +898,25 @@ fn right_to_left_runs_are_reordered() {
     let _ = Alignment::Right;
 }
 
+/// `text` with §17.3.3.29 softHyphen where it has `|`.
+fn soft_hyphens(text: &str, props: RunProps) -> Run {
+    let mut r = Run::text("", props);
+    r.content.clear();
+    for (i, part) in text.split('|').enumerate() {
+        if i > 0 {
+            r.content.push(RunContent::SoftHyphen);
+        }
+        r.content.push(RunContent::Text(part.into()));
+    }
+    r
+}
+
 #[test]
 fn soft_hyphen_break_shows_a_hyphen() {
     let mut fm = fonts();
-    let word = "Hyphen\u{00AD}ation";
+    let word = "Hyphen|ation";
     let text = std::iter::repeat_n(word, 30).collect::<Vec<_>>().join("");
-    let d = doc(vec![para(vec![Run::text(text, RunProps::default())])]);
+    let d = doc(vec![para(vec![soft_hyphens(&text, RunProps::default())])]);
     let l = run(&d, &mut fm);
     let lines = &l.pages[0].lines;
     assert!(lines.len() > 1);

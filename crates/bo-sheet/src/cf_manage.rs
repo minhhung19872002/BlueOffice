@@ -122,6 +122,18 @@ fn style_of(wb: &Workbook, r: &CfRule) -> CfStyle {
         font_color: d.font.as_ref().and_then(|f| hex_of(f.color.as_ref())),
         bold: d.font.as_ref().is_some_and(|f| f.bold),
         italic: d.font.as_ref().is_some_and(|f| f.italic),
+        underline: d
+            .font
+            .as_ref()
+            .and_then(|f| f.underline.as_deref())
+            .is_some_and(|u| u != "none"),
+        strike: d.font.as_ref().is_some_and(|f| f.strike),
+        border: d
+            .border
+            .as_ref()
+            .filter(|b| b.top.style.is_some())
+            .map(|b| hex_of(b.top.color.as_ref()).unwrap_or_else(|| "000000".into())),
+        num_fmt: d.num_fmt.as_ref().map(|n| n.code.clone()),
     }
 }
 
@@ -155,8 +167,23 @@ pub fn spec_of(wb: &Workbook, r: &CfRule) -> Option<CfRuleSpec> {
             formula: r.formulas.first().cloned().unwrap_or_default(),
             style: style(),
         },
-        "containsText" => CfRuleSpec::ContainsText {
+        k if crate::cf_formulas::is_text(k) => CfRuleSpec::ContainsText {
             text: r.text.clone().unwrap_or_default(),
+            kind: k.into(),
+            style: style(),
+        },
+        k if crate::cf_formulas::is_content(k) => CfRuleSpec::Content {
+            content: k.into(),
+            style: style(),
+        },
+        "aboveAverage" => CfRuleSpec::AboveAverage {
+            below: attr(r, "aboveAverage") == Some("0"),
+            equal: attr(r, "equalAverage") == Some("1"),
+            std_dev: attr(r, "stdDev").and_then(|v| v.parse().ok()).unwrap_or(0),
+            style: style(),
+        },
+        "timePeriod" => CfRuleSpec::TimePeriod {
+            period: attr(r, "timePeriod")?.to_owned(),
             style: style(),
         },
         "top10" => CfRuleSpec::Top10 {
@@ -165,7 +192,10 @@ pub fn spec_of(wb: &Workbook, r: &CfRule) -> Option<CfRuleSpec> {
             percent: attr(r, "percent") == Some("1"),
             style: style(),
         },
-        "duplicateValues" => CfRuleSpec::DuplicateValues { style: style() },
+        "duplicateValues" | "uniqueValues" => CfRuleSpec::DuplicateValues {
+            unique: r.kind == "uniqueValues",
+            style: style(),
+        },
         "colorScale" => {
             let cs = r.color_scale.as_ref()?;
             let hex = |i: usize| hex_of(cs.colors.get(i)).unwrap_or_else(|| "FFFFFF".into());
@@ -173,6 +203,13 @@ pub fn spec_of(wb: &Workbook, r: &CfRule) -> Option<CfRuleSpec> {
                 min_color: hex(0),
                 mid_color: (cs.colors.len() > 2).then(|| hex(1)),
                 max_color: hex(cs.colors.len().saturating_sub(1)),
+                min: cs.cfvos.first().map(cfvo_spec),
+                mid: cs
+                    .cfvos
+                    .get(1)
+                    .filter(|_| cs.colors.len() > 2)
+                    .map(cfvo_spec),
+                max: cs.cfvos.last().map(cfvo_spec),
             }
         }
         "dataBar" => {
@@ -371,6 +408,11 @@ pub fn apply(
                 .copied()
                 .unwrap_or_default();
             let mut new = build_rule(wb, first, spec).ok_or("invalid rule")?;
+            // A format left as it was keeps what the dialog does not show.
+            let was = &wb.sheets[sheet].conditional_formats[block].rules[rule];
+            if was.dxf_id.is_some() && style_of(wb, was) == style_of(wb, &new) {
+                new.dxf_id = was.dxf_id;
+            }
             let ws = &mut wb.sheets[sheet];
             let cf = &mut ws.conditional_formats[block];
             let old = &cf.rules[rule];
@@ -613,6 +655,7 @@ mod tests {
             20,
             20,
             &CfRuleSpec::DuplicateValues {
+                unique: false,
                 style: CfStyle::default()
             }
         )

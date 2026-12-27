@@ -378,7 +378,7 @@ impl ReaderWindow {
             }
             return Some(true);
         }
-        if self.menu.is_some() || self.dialog.is_some() {
+        if self.modal_open() {
             return None;
         }
         // Properties panel.

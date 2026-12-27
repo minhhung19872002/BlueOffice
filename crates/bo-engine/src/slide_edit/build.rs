@@ -190,44 +190,57 @@ pub fn table(
     ))
 }
 
-/// The table styles part with built-in style `n` added when missing
-/// (§20.1.4.2.27 tblStyleLst); `None` when the deck already defines it.
+/// The table styles part with built-in style `n` added when missing.
 pub fn table_styles_with(pres: &Presentation, n: usize) -> Option<RawPart> {
-    use bo_pptx::table_style::{builtin_xml, BUILTIN_IDS, TABLE_STYLES_CT, TABLE_STYLES_PART};
-    let id = BUILTIN_IDS[n % 6];
-    let style = parse(&format!(
-        r#"<a:r xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">{}</a:r>"#,
-        builtin_xml(n)
-    ))?
-    .child("a:tblStyle")?
-    .clone();
+    let ids = bo_pptx::table_style::BUILTIN_IDS;
+    table_style_part(pres, ids[n % ids.len()]).ok().flatten()
+}
+
+/// The table styles part (§20.1.4.2.27 tblStyleLst) with the predefined style `id` added;
+/// `None` when the deck already defines it. An id nobody defines is refused.
+pub(super) fn table_style_part(pres: &Presentation, id: &str) -> super::R<Option<RawPart>> {
+    use bo_pptx::table_style::{known_xml, TABLE_STYLES_CT, TABLE_STYLES_PART};
+    let refused = super::EditError::Refused("badStyle");
     let mut root = if let Some(d) = pres.part_data(TABLE_STYLES_PART) {
-        bo_drawingml::dom::parse(d, TABLE_STYLES_PART).ok()?
-    } else {
-        {
-            let mut r = XmlElement::new("a:tblStyleLst");
-            r.attrs = vec![
-                (
-                    "xmlns:a".into(),
-                    "http://schemas.openxmlformats.org/drawingml/2006/main".into(),
-                ),
-                ("def".into(), id.into()),
-            ];
-            r
+        match bo_drawingml::dom::parse(d, TABLE_STYLES_PART) {
+            Ok(r) => r,
+            Err(_) => return Err(refused),
         }
+    } else {
+        let mut r = XmlElement::new("a:tblStyleLst");
+        r.attrs = vec![
+            (
+                "xmlns:a".into(),
+                "http://schemas.openxmlformats.org/drawingml/2006/main".into(),
+            ),
+            (
+                "def".into(),
+                bo_pptx::table_presets::MEDIUM_2_ACCENT_1.into(),
+            ),
+        ];
+        r
     };
-    if root
-        .elements()
-        .any(|e| e.local() == "tblStyle" && e.attr("styleId") == Some(id))
-    {
-        return None;
+    if root.elements().any(|e| {
+        e.local() == "tblStyle"
+            && e.attr("styleId")
+                .is_some_and(|x| x.eq_ignore_ascii_case(id))
+    }) {
+        return Ok(None);
     }
+    let style = known_xml(id)
+        .and_then(|x| {
+            parse(&format!(
+                r#"<a:r xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">{x}</a:r>"#
+            ))
+        })
+        .and_then(|r| r.child("a:tblStyle").cloned())
+        .ok_or(refused)?;
     root.children.push(bo_model::slide::XmlNode::Element(style));
-    Some(RawPart {
+    Ok(Some(RawPart {
         name: TABLE_STYLES_PART.into(),
         content_type: Some(TABLE_STYLES_CT.into()),
         data: bo_drawingml::dom::to_part_xml(&root),
-    })
+    }))
 }
 
 /// Connector (§19.3.1.19 cxnSp) with an arrow at its end, styled like new

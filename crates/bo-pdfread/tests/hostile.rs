@@ -26,10 +26,19 @@ static GLOBAL: &StatsAlloc<System> = &INSTRUMENTED_SYSTEM;
 /// The allocator counts every thread: one test at a time.
 static SERIAL: Mutex<()> = Mutex::new(());
 
+/// What is being done to the file, for the message about its peak.
+static STEP: Mutex<&str> = Mutex::new("");
+
+fn step(name: &'static str) {
+    if let Ok(mut s) = STEP.lock() {
+        *s = name;
+    }
+}
+
 /// Time for one file in an unoptimised build on a loaded machine.
 const BUDGET: Duration = Duration::from_secs(60);
 /// Heap in use above the level before the file.
-const MEMORY_CAP: i64 = 1536 << 20;
+const MEMORY_CAP: i64 = 1 << 30;
 const STACK: usize = 8 << 20;
 
 fn in_use() -> i64 {
@@ -42,6 +51,7 @@ fn in_use() -> i64 {
 const PAGES: usize = 6;
 
 fn look(d: &mut PdfDocument) {
+    step("lists");
     let _ = d.outline();
     let _ = d.annotations();
     let _ = d.comment_threads();
@@ -49,19 +59,24 @@ fn look(d: &mut PdfDocument) {
     let _ = d.form_fields();
     let _ = d.layers();
     let _ = d.articles();
+    step("structure");
     let _ = d.structure();
+    step("properties");
     let _ = d.doc_info();
     let _ = d.security_info();
     let _ = d.initial_view();
     let _ = d.print_presets();
     let _ = d.calculations();
     let _ = d.xmp_text();
+    step("space");
     let _ = d.audit_space();
+    step("attachments");
     for a in d.attachments().iter().take(20) {
         let _ = d.attachment_bytes(a);
     }
     let _ = d.embedded_files();
     for i in 0..d.page_count().min(PAGES) {
+        step("render");
         if let Ok(p) = d.render(i, RenderOptions::default()) {
             let t = TextLayer::new(p.chars);
             let _ = t.find("a", false, false);
@@ -74,13 +89,17 @@ fn look(d: &mut PdfDocument) {
 
 /// Everything a reader does with a file. Whether it opened.
 fn exercise(bytes: Vec<u8>) -> bool {
+    step("open");
     let _ = PdfDocument::needs_password(&bytes);
     let Ok(mut d) = PdfDocument::open(bytes.clone(), bo_pdfread::standard_fonts()) else {
         return false;
     };
     look(&mut d);
+    step("page objects");
     let _ = d.page_objects(0);
+    step("text blocks");
     let _ = d.styled_blocks(0);
+    step("comment");
     let _ = d.add_annotation(&NewAnnot {
         kind: AnnotKind::Highlight,
         page: 0,
@@ -96,6 +115,7 @@ fn exercise(bytes: Vec<u8>) -> bool {
             _ => Ok(()),
         };
     }
+    step("save");
     if let Ok(saved) = d.save() {
         let mut again = PdfDocument::open(saved, bo_pdfread::standard_fonts())
             .expect("what was saved opens again");
@@ -105,6 +125,7 @@ fn exercise(bytes: Vec<u8>) -> bool {
     }
     let mut d = PdfDocument::open(bytes, bo_pdfread::standard_fonts()).expect("opened before");
     let n = d.page_count();
+    step("pages");
     let _ = d.duplicate_pages(&[0]);
     let _ = d.rotate_pages(&[0], 1);
     if d.page_count() > 1 {
@@ -113,6 +134,7 @@ fn exercise(bytes: Vec<u8>) -> bool {
     let _ = d.insert_blank_page(0, 200.0, 200.0);
     let left = d.page_count();
     assert!(left >= n.min(1), "{left} pages of {n}");
+    step("full save");
     if let Ok(saved) = d.save_full(SaveOptions::default()) {
         let again = PdfDocument::open(saved, bo_pdfread::standard_fonts())
             .expect("a full save opens again");
@@ -136,12 +158,15 @@ fn run(name: &str, bytes: &[u8]) -> Result<bool, String> {
             r
         })
         .expect("thread");
-    let mut peak = 0;
+    let (mut peak, mut place) = (0, "");
     let tick = Duration::from_millis(2);
     while let Err(mpsc::RecvTimeoutError::Timeout) = rx.recv_timeout(tick) {
-        peak = peak.max(in_use() - base);
+        let now = in_use() - base;
+        if now > peak {
+            (peak, place) = (now, STEP.lock().map_or("", |s| *s));
+        }
         // A thread cannot be stopped: end the whole run with the file's name.
-        if peak > 2 * MEMORY_CAP || started.elapsed() > 2 * BUDGET {
+        if peak > MEMORY_CAP * 2 || started.elapsed() > 2 * BUDGET {
             keep(name, bytes);
             eprintln!("{name}: {} MB after {:?}", peak >> 20, started.elapsed());
             std::process::abort();
@@ -155,13 +180,17 @@ fn run(name: &str, bytes: &[u8]) -> Result<bool, String> {
         format!("panicked: {}", text.unwrap_or_default())
     })?;
     if std::env::var_os("BO_PDF_FUZZ_TIMES").is_some() {
-        println!("{name}: {} MB, {:?}", peak >> 20, started.elapsed());
+        println!(
+            "{name}: {} MB ({place}), {:?}",
+            peak >> 20,
+            started.elapsed()
+        );
     }
     if started.elapsed() > BUDGET {
         return Err(format!("took {:?}", started.elapsed()));
     }
     if peak > MEMORY_CAP {
-        return Err(format!("{} MB of heap", peak >> 20));
+        return Err(format!("{} MB of heap ({place})", peak >> 20));
     }
     Ok(r)
 }
@@ -189,6 +218,29 @@ fn cases() -> Vec<(&'static str, Vec<u8>, bool)> {
     let mut v: Vec<(&'static str, Vec<u8>, bool)> = Vec::new();
 
     // ---- Structure -------------------------------------------------------------------
+    // RUSTSEC-2026-0187: the parser followed nested arrays and dictionaries without end and
+    // ran out of stack, which ends the process.
+    for (name, open, close) in [
+        ("arrays nested 200 000 deep", "[", "]"),
+        ("dictionaries nested 200 000 deep", "<</A", ">>"),
+    ] {
+        let deep = open.repeat(200_000) + "0" + &close.repeat(200_000);
+        v.push((
+            name,
+            pdf(&[
+                (
+                    1,
+                    format!("<</Type/Catalog/Pages 2 0 R/X {deep}>>").into_bytes(),
+                ),
+                (2, b"<</Type/Pages/Kids[3 0 R]/Count 1>>".to_vec()),
+                (
+                    3,
+                    b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>".to_vec(),
+                ),
+            ]),
+            false,
+        ));
+    }
     v.push((
         "page tree loop",
         pdf(&[
@@ -919,17 +971,35 @@ fn seeds() -> Vec<(String, Vec<u8>)> {
 
 #[test]
 fn mutated_files() {
+    mutated(0, Duration::MAX);
+}
+
+#[test]
+#[ignore = "takes twenty minutes"]
+fn mutated_files_for_long() {
+    mutated(60, Duration::from_mins(20));
+}
+
+/// Mutations from round `from` on, until `BO_PDF_FUZZ` rounds or `time` have passed.
+fn mutated(from: u64, time: Duration) {
     let _one = SERIAL
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let rounds = std::env::var("BO_PDF_FUZZ")
         .ok()
         .and_then(|v| v.parse().ok())
-        .unwrap_or(60_u64);
+        .unwrap_or(if from == 0 { 60_u64 } else { 1_000_000 });
+    let start = Instant::now();
+    let mut files = 0;
     let mut bad = Vec::new();
     let mut opened = 0;
-    for (name, bytes) in seeds() {
-        for round in 0..rounds {
+    let seeds = seeds();
+    'all: for round in from..rounds {
+        for (name, bytes) in &seeds {
+            if start.elapsed() > time {
+                break 'all;
+            }
+            files += 1;
             let mut rng = Rng(0x9E37_79B9_7F4A_7C15 ^ (round * 7919 + bytes.len() as u64));
             let mut b = bytes.clone();
             mutate(&mut rng, &mut b);
@@ -943,6 +1013,7 @@ fn mutated_files() {
             }
         }
     }
+    println!("{files} files, {opened} opened, {} faults", bad.len());
     assert!(bad.is_empty(), "{} files:\n{}", bad.len(), bad.join("\n"));
     assert!(opened > 0, "no damaged file opened");
 }

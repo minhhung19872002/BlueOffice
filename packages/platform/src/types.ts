@@ -3806,6 +3806,11 @@ export interface SlideEditResult {
   shapeFormat?: import('./slideStyles').SlideShapeFormat;
   /** Answer of `paintPalette`. */
   paintPalette?: import('./slidePaint').SlidePaintPalette;
+  /** The presentation has ink; it is left out of the slides (`hideInk`). */
+  hasInk?: boolean;
+  hideInk?: boolean;
+  /** Answer of `layoutPreviews`. */
+  layoutPreviews?: import('./slideStyles').SlideLayoutPreview[];
   /** Answer of `backgroundFormat`. */
   backgroundFormat?: import('./slidePaint').SlideBackgroundFormat;
   /** Answer of `textures`. */

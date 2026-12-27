@@ -22,6 +22,7 @@
 
 .row:hover:enabled,
 .row:focus-visible,
+.row[aria-current],
 .open {
   background: color-mix(in srgb, currentColor 12%, transparent);
 }

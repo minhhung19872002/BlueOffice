@@ -379,3 +379,38 @@ fn hide_ink_leaves_ink_out_of_the_slide() {
     let e2 = open_bytes(&bytes);
     assert!(e2.slide_has_ink() && !e2.slide_hide_ink());
 }
+
+/// Hide Ink and Delete All Ink as commands of the editor.
+#[test]
+fn ink_is_hidden_and_deleted_by_commands() {
+    let mut e = open_bytes(&deck("slide-edit-text.pptx"));
+    let stroke = r#"{"cmd":"addInk","stroke":{"points":[[100,100],[200,120],[300,100]],"color":"ff0000","width":3}}"#;
+    run(&mut e, r#"{"cmd":"goTo","slide":0}"#);
+    let plain = e.slide(0).unwrap().commands.len();
+    run(&mut e, stroke);
+    run(&mut e, stroke);
+    let r = run(&mut e, r#"{"cmd":"goTo","slide":1}"#);
+    assert_eq!(r["hasInk"], true);
+    run(&mut e, stroke);
+    let r = run(&mut e, r#"{"cmd":"hideInk","hidden":true}"#);
+    assert_eq!(
+        (&r["hideInk"], &r["slidesChanged"]),
+        (&true.into(), &true.into())
+    );
+    assert_eq!(e.slide(0).unwrap().commands.len(), plain);
+    run(&mut e, r#"{"cmd":"hideInk","hidden":false}"#);
+    // Of this slide, then of all; each is one step.
+    let r = run(&mut e, r#"{"cmd":"deleteInk"}"#);
+    assert_eq!(r["hasInk"], true);
+    let r = run(&mut e, r#"{"cmd":"deleteInk","all":true}"#);
+    assert!(r["hasInk"].is_null());
+    let saved = save(&e, "ink-deleted.pptx");
+    let pkg = Package::read(&saved, &Limits::default()).unwrap();
+    assert!(pkg.part("/ppt/ink/ink1.xml").is_none());
+    run(&mut e, r#"{"cmd":"undo"}"#);
+    assert_eq!(e.presentation().unwrap().slides[0].data.shapes.len(), {
+        let mut plain = open_bytes(&deck("slide-edit-text.pptx"));
+        run(&mut plain, r#"{"cmd":"state"}"#);
+        plain.presentation().unwrap().slides[0].data.shapes.len() + 2
+    });
+}

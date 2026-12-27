@@ -206,7 +206,7 @@ function PenMenu({ t, pen, box, close }: { t: T; pen: Pen; box: PenBox; close: (
           requestMoreColors({ current: pen.color, onPick: paint });
         }}
       >
-        <Icon name="ink.color" size={18} />
+        <Icon name="ink.color" size={20} />
         {t('colorPicker.moreColors')}
       </button>
       <button

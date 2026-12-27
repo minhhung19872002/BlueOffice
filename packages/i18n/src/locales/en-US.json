@@ -24395,5 +24395,33 @@
     "group": "Group Objects",
     "position": "Position Objects",
     "reroute": "Reroute Connectors"
+  },
+  "slideMenus": {
+    "mediaControls": "Show Media Controls",
+    "language": "Language",
+    "ink": "Ink",
+    "deleteInk": "Delete All Ink on This Slide",
+    "deleteAllInk": "Delete All Ink in This Presentation",
+    "duplicateSlides": "Duplicate Selected Slides",
+    "fromOutline": "Slides from Outline…",
+    "reuse": "Reuse Slides…",
+    "columns": "Columns",
+    "direction": "Text Direction",
+    "anchor": "Align Text",
+    "moreColumns": "More Columns…",
+    "more": "More Options…",
+    "pasteOptions": "Paste Options:",
+    "pasteSpecial": "Paste Special…",
+    "lineSpacingOptions": "Line Spacing Options…",
+    "selectObjects": "Select Objects",
+    "audioFile": "Audio on My PC…",
+    "recordAudio": "Record Audio…",
+    "recordAudioTitle": "Record sound",
+    "soundName": "Recorded sound",
+    "name": "Name",
+    "length": "Length: {{time}}",
+    "record": "Record",
+    "insert": "Insert",
+    "noMicrophone": "The microphone cannot be used. Check that one is connected and allowed."
   }
 }

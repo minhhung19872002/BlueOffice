@@ -21,6 +21,8 @@ export interface FlyoutRow {
   icon?: ReactNode;
   enabled?: boolean;
   checked?: boolean;
+  /** The choice in force, drawn as such (an entry with a picture has no room for a tick). */
+  current?: boolean;
   onSelect?: () => void;
   /** Opens beside the entry. */
   content?: () => ReactNode;
@@ -172,6 +174,7 @@ export function Flyout({
             disabled={off}
             data-flyout={e.id}
             data-command={e.onSelect && e.id.includes('.') ? e.id : undefined}
+            aria-current={e.current || undefined}
             className={open?.id === e.id ? `${styles.row} ${styles.open}` : styles.row}
             onMouseDown={(ev) => ev.preventDefault()}
             onMouseEnter={(ev) => {

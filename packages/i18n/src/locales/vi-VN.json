@@ -24395,5 +24395,33 @@
     "group": "Nhóm đối tượng",
     "position": "Vị trí đối tượng",
     "reroute": "Đi lại đường nối"
+  },
+  "slideMenus": {
+    "mediaControls": "Hiện nút điều khiển media",
+    "language": "Ngôn ngữ",
+    "ink": "Nét vẽ",
+    "deleteInk": "Xoá mọi nét vẽ trên trang này",
+    "deleteAllInk": "Xoá mọi nét vẽ trong bản trình chiếu",
+    "duplicateSlides": "Nhân đôi trang đã chọn",
+    "fromOutline": "Trang từ dàn ý…",
+    "reuse": "Dùng lại trang…",
+    "columns": "Cột",
+    "direction": "Hướng văn bản",
+    "anchor": "Căn văn bản",
+    "moreColumns": "Cột khác…",
+    "more": "Tuỳ chọn khác…",
+    "pasteOptions": "Tuỳ chọn dán:",
+    "pasteSpecial": "Dán đặc biệt…",
+    "lineSpacingOptions": "Tuỳ chọn giãn dòng…",
+    "selectObjects": "Chọn đối tượng",
+    "audioFile": "Âm thanh trên máy…",
+    "recordAudio": "Ghi âm…",
+    "recordAudioTitle": "Ghi âm",
+    "soundName": "Âm thanh đã ghi",
+    "name": "Tên",
+    "length": "Độ dài: {{time}}",
+    "record": "Ghi",
+    "insert": "Chèn",
+    "noMicrophone": "Không dùng được micrô. Hãy kiểm tra micrô đã cắm và được cho phép."
   }
 }

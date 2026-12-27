@@ -9,8 +9,11 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 
 | Command id | Nguồn |
 |---|---|
+| `anim.in.appear` | Bluestar — tự vẽ (`custom.tsx` ColorSlideAnimAppear) |
 | `anim.in.fade` | Bluestar — tự vẽ (`custom.tsx` ColorSlideAnimFade) |
+| `anim.in.float` | Bluestar — tự vẽ (`custom.tsx` ColorSlideAnimFloat) |
 | `anim.in.flyIn` | Bluestar — tự vẽ (`custom.tsx` ColorSlideAnimFlyIn) |
+| `anim.in.split` | Bluestar — tự vẽ (`custom.tsx` ColorSlideAnimSplit) |
 | `anim.in.wipe` | Bluestar — tự vẽ (`custom.tsx` ColorSlideAnimWipe) |
 | `anim.moveEarlier` | Bluestar — tự vẽ (`custom.tsx` ColorSlideMoveEarlier) |
 | `anim.moveLater` | Bluestar — tự vẽ (`custom.tsx` ColorSlideMoveLater) |
@@ -542,6 +545,7 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `review.comments` | Lucide (ISC) `MessagesSquare` |
 | `review.compare` | Lucide (ISC) `GitCompare` |
 | `review.grammar` | Lucide (ISC) `SpellCheck2` |
+| `review.language` | Bluestar — tự vẽ (`custom.tsx` ColorSlideLanguage) |
 | `review.newComment` | Bluestar — tự vẽ (`custom.tsx` ColorNewComment) |
 | `review.next` | Lucide (ISC) `ChevronRight` |
 | `review.nextComment` | Lucide (ISC) `ChevronRight` |
@@ -705,6 +709,10 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `slide.object` | Bluestar — tự vẽ (`custom.tsx` ColorSlideObject) |
 | `slide.outline` | Bluestar — tự vẽ (`custom.tsx` ColorSlideOutline) |
 | `slide.paste` | Lucide (ISC) `ClipboardPaste` |
+| `slide.paste.keep` | Bluestar — tự vẽ (`custom.tsx` ColorSlidePasteKeep) |
+| `slide.paste.picture` | Bluestar — tự vẽ (`custom.tsx` ColorSlidePastePicture) |
+| `slide.paste.text` | Bluestar — tự vẽ (`custom.tsx` ColorSlidePasteText) |
+| `slide.paste.theme` | Bluestar — tự vẽ (`custom.tsx` ColorSlidePasteTheme) |
 | `slide.path` | Bluestar — tự vẽ (`custom.tsx` ColorSlidePath) |
 | `slide.quickStyles` | Bluestar — tự vẽ (`custom.tsx` ColorSlideQuickStyles) |
 | `slide.readAloud` | Bluestar — tự vẽ (`custom.tsx` ColorSlideReadAloud) |
@@ -779,10 +787,12 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `table.splitCell` | Lucide (ISC) `TableCellsSplit` |
 | `transition.applyAll` | Bluestar — tự vẽ (`custom.tsx` ColorSlideApplyAll) |
 | `transition.cover` | Bluestar — tự vẽ (`custom.tsx` ColorSlideTransitionCover) |
+| `transition.cut` | Bluestar — tự vẽ (`custom.tsx` ColorSlideTransitionCut) |
 | `transition.fade` | Bluestar — tự vẽ (`custom.tsx` ColorSlideTransitionFade) |
 | `transition.morph` | Bluestar — tự vẽ (`custom.tsx` ColorSlideTransitionMorph) |
 | `transition.none` | Bluestar — tự vẽ (`custom.tsx` ColorSlideTransitionNone) |
 | `transition.push` | Bluestar — tự vẽ (`custom.tsx` ColorSlideTransitionPush) |
+| `transition.randomBar` | Bluestar — tự vẽ (`custom.tsx` ColorSlideTransitionRandomBar) |
 | `transition.reveal` | Bluestar — tự vẽ (`custom.tsx` ColorSlideTransitionReveal) |
 | `transition.split` | Bluestar — tự vẽ (`custom.tsx` ColorSlideTransitionSplit) |
 | `transition.wipe` | Bluestar — tự vẽ (`custom.tsx` ColorSlideTransitionWipe) |

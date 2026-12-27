@@ -427,7 +427,7 @@ export function TextureTiles({
   query,
   onPick,
 }: {
-  t: T;
+  t: (key: string, o?: Record<string, unknown>) => string;
   query: Query;
   onPick: (x: SlideTexture) => void;
 }) {
@@ -1453,6 +1453,7 @@ const PAGE_OF = {
   text: 'textPaint',
   textEffects: 'textEffects',
   size: 'size',
+  textBox: 'textBox',
 } as const;
 export type FormatPart = keyof typeof PAGE_OF;
 

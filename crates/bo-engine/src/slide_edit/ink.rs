@@ -80,6 +80,18 @@ pub enum InkCommand {
         #[serde(default)]
         mode: EraseMode,
     },
+    /// Review > Hide Ink: leave ink out of the slides, thumbnails and the show, or show it
+    /// again (a view setting: not saved, no undo step).
+    HideInk {
+        /// Hidden.
+        hidden: bool,
+    },
+    /// Remove all ink of the current slide, or of the presentation (one undo step).
+    DeleteInk {
+        /// Of every slide.
+        #[serde(default)]
+        all: bool,
+    },
 }
 
 /// Command names of [`InkCommand`].
@@ -90,6 +102,8 @@ pub const COMMANDS: &[&str] = &[
     "inkToShapes",
     "inkToText",
     "inkToMath",
+    "hideInk",
+    "deleteInk",
 ];
 
 impl InkCommand {
@@ -525,6 +539,15 @@ pub fn cmd_erase(
     Ok(())
 }
 
+/// The object, its relationship and its part go.
+fn remove(tx: &mut Tx<'_>, slide: usize, o: &Obj) -> R<()> {
+    tx.remove_node(slide, &[o.index])?;
+    let rid = o.rid.clone();
+    tx.fields(slide, |f| f.rels.retain(|r| r.id != rid))?;
+    super::picture::drop_if_unused(tx, &o.part)?;
+    Ok(())
+}
+
 /// Write back an ink object whose traces changed: removed (with its
 /// relationship and part) when nothing is left, else its part rewritten and
 /// its frame shrunk to the remaining ink at the same scale. Returns whether
@@ -533,11 +556,7 @@ pub(super) fn put_doc(tx: &mut Tx<'_>, slide: usize, o: &Obj, doc: &InkDoc) -> R
     {
         let traces = doc.traces();
         if traces.iter().all(|t| t.samples.is_empty()) {
-            // Nothing left: the object, its relationship and its part go.
-            tx.remove_node(slide, &[o.index])?;
-            let rid = o.rid.clone();
-            tx.fields(slide, |f| f.rels.retain(|r| r.id != rid))?;
-            super::picture::drop_if_unused(tx, &o.part)?;
+            remove(tx, slide, o)?;
             return Ok(true);
         }
         super::chart::put_part(tx, &o.part, Some(CONTENT_TYPE), doc.to_bytes())?;
@@ -639,6 +658,10 @@ impl crate::Engine {
                 .map(|c| build::salt_of(c.client_id())),
         );
         let mut out = Outcome::default();
+        if let InkCommand::HideInk { hidden } = cmd {
+            self.set_slide_hide_ink(hidden)?;
+            out.all = true;
+        }
         let mut backdrop = false;
         let mut converted = None;
         {
@@ -647,12 +670,30 @@ impl crate::Engine {
             ed.clamp(pres);
             ed.text = None;
             ed.table = None;
-            let blocked = !matches!(cmd, InkCommand::InkInfo { .. }) && ed.in_any_master_view();
+            let looks = matches!(cmd, InkCommand::InkInfo { .. } | InkCommand::HideInk { .. });
+            let blocked = !looks && ed.in_any_master_view();
             if blocked {
                 out.error = Some("masterView".into());
             } else {
                 match cmd {
                     InkCommand::InkInfo { backdrop: b } => backdrop = b,
+                    InkCommand::HideInk { .. } => {}
+                    InkCommand::DeleteInk { all } => {
+                        ed.mutate(pres, &mut out, |tx, sel| {
+                            let slides = if all {
+                                0..tx.pres.slides.len()
+                            } else {
+                                sel.slide..sel.slide + 1
+                            };
+                            for slide in slides {
+                                for o in objects(tx.pres, slide).iter().rev() {
+                                    remove(tx, slide, o)?;
+                                }
+                            }
+                            sel.ids.clear();
+                            Ok(())
+                        });
+                    }
                     InkCommand::AddInk {
                         stroke,
                         name,

@@ -48,6 +48,7 @@ mod ink_convert;
 pub mod ink_recognize;
 mod inspect_cmd;
 pub mod keep_source;
+mod layout_look;
 pub mod master;
 pub mod media;
 pub mod media_playback;
@@ -1397,6 +1398,12 @@ pub struct SlideEditResult {
     /// Empty placeholders of the current slide (drawn as dashed outlines); on a handout /
     /// notes master page every placeholder, the filled ones of kind `filled`.
     pub placeholders: Vec<BoxR>,
+    /// The presentation has ink.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_ink: bool,
+    /// Ink is left out of the slides (`hideInk`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hide_ink: bool,
     /// Type of each of [`SlideEditResult::placeholders`] (§19.7.10 ST_PlaceholderType:
     /// `title`, `ctrTitle`, `subTitle`, `body`, `obj`, …), for their prompt text.
     pub placeholder_kinds: Vec<String>,
@@ -1598,6 +1605,9 @@ pub struct SlideEditResult {
     /// Answer of `paintPalette`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub paint_palette: Option<Box<shape_paint::PaintPalette>>,
+    /// Answer of `layoutPreviews`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub layout_previews: Option<Vec<layout_look::LayoutPreview>>,
     /// Answer of `backgroundFormat`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub background_format: Option<Box<background::BackgroundFormat>>,
@@ -6618,6 +6628,8 @@ impl Engine {
             bounds,
             selection,
             placeholders,
+            has_ink: self.slide_has_ink(),
+            hide_ink: ed.hide_ink,
             placeholder_kinds,
             placeholder_prompts,
             placeholder_looks,
@@ -6718,6 +6730,7 @@ impl Engine {
             fonts_used: None,
             shape_format: None,
             paint_palette: None,
+            layout_previews: None,
             background_format: None,
             textures: Vec::new(),
             autocorrect: None,

@@ -371,7 +371,9 @@ import {
 import { SlideCanvas } from './SlideCanvas';
 import { SlideStageMirror, ThumbDescription, thumbLabel, useSlideOutline } from './SlideA11y';
 import { SlideScroller, useSlideWheel } from './SlideScroller';
-import { DesignIdeasPane } from './designIdeas';
+import { DesignIdeasPane, PageThumb } from './designIdeas';
+import { SlideLanguageDialog } from './languageDialog';
+import { RecordAudioDialog } from './recordAudio';
 import { fillTarget, type InsertKind } from './fillTarget';
 import { FormatShapePane, type FormatPart } from './format/FormatShapePane';
 import type { PaletteLoader } from './format/ShapeColorMenu';
@@ -900,6 +902,8 @@ function SlideEditorInner({
   });
   const [replaceFonts, setReplaceFonts] = useState(false);
   /** The captured screen a part of is being picked (Screenshot › Screen clipping). */
+  const [languageOpen, setLanguageOpen] = useState(false);
+  const [recordSound, setRecordSound] = useState(false);
   const [screenClip, setScreenClip] = useState<Uint8Array | null>(null);
   /** The screen being recorded (Record › Screen Recording). */
   const [screenRec, setScreenRec] = useState<ScreenRecorder | null>(null);
@@ -3386,6 +3390,33 @@ function SlideEditorInner({
           setup: { ...showSetup(), useTimings: !showSetup().useTimings },
         }),
     });
+    reg.register({
+      id: 'show.mediaControls',
+      isEnabled: deck,
+      isChecked: () => showSetup().mediaControls !== false,
+      run: () => {
+        const setup = showSetup();
+        run({
+          cmd: 'setShowSetup',
+          setup: { ...setup, mediaControls: setup.mediaControls === false },
+        });
+      },
+    });
+    // Review › Ink: left out of the slides and the show, or removed.
+    const inked = () => !!cur()?.hasInk;
+    reg.register({
+      id: 'review.hideInk',
+      isEnabled: inked,
+      isChecked: () => !!cur()?.hideInk,
+      run: () => run({ cmd: 'hideInk', hidden: !cur()?.hideInk }),
+    });
+    simple('review.deleteInk', { cmd: 'deleteInk' }, inked);
+    simple('review.deleteAllInk', { cmd: 'deleteInk', all: true }, inked);
+    reg.register({
+      id: 'review.language',
+      isEnabled: (s) => s.hasSelection || s.hasText,
+      run: () => setLanguageOpen(true),
+    });
     // Recording the show (SLIDE-REC-001).
     reg.register({
       id: 'show.recordFromCurrent',
@@ -3773,6 +3804,7 @@ function SlideEditorInner({
       ['format.shapeEffects', 'effects'],
       ['format.textEffects', 'textEffects'],
       ['format.sizePane', 'size'],
+      ['format.textBoxPane', 'textBox'],
     ] as const)
       reg.register({
         id,
@@ -4271,6 +4303,12 @@ function SlideEditorInner({
             const f = await platform.files.openFile(files);
             if (f) await insertInto('media', undefined, () => ctrl.insertPicture(f.bytes, f.name));
           }),
+      });
+    if (platform.media?.available().microphone)
+      reg.register({
+        id: 'insert.recordAudio',
+        isEnabled: deck,
+        run: () => setRecordSound(true),
       });
     reg.register({
       id: 'insert.media',
@@ -5407,6 +5445,16 @@ function SlideEditorInner({
       palette: loadPalette,
       diagrams: loadSmartArtPreviews,
       query: queryResult,
+      drawPage: (page, width) => (
+        <PageThumb page={page} width={width} glyphs={glyphs} images={images} />
+      ),
+      paste: {
+        choices: () => {
+          const copied = ctrl.shapesCopy;
+          return copied && ctrl.last?.clip === 'shapes' ? slidePasteChoices(copied) : [];
+        },
+        onPick: (c) => void pasteSpecialAs(c, null).catch(fail),
+      },
       pickPicture: pickPictureData,
       pickColor: platform.shell.pickScreenColor,
     };
@@ -5425,6 +5473,11 @@ function SlideEditorInner({
     queryResult,
     pickPictureData,
     platform,
+    glyphs,
+    images,
+    ctrl,
+    pasteSpecialAs,
+    fail,
   ]);
   useMasterTabInFront(
     state.masterView ? 'slideMaster' : state.pageMaster ? 'pageMaster' : null,
@@ -5452,6 +5505,7 @@ function SlideEditorInner({
     const host = {
       capture: !!platform.shell.captureScreen,
       record: !!platform.shell.recordScreen,
+      microphone: !!platform.media?.available().microphone,
       updates: !!platform.updates,
     };
     return [
@@ -5467,7 +5521,7 @@ function SlideEditorInner({
           onClipboardPane: () => setClipPanel((o) => !o),
         }),
       ),
-      stacked(insertTab(rc, zoomInsertItems(t, item), !!platform.shell.captureScreen)),
+      stacked(insertTab(rc, zoomInsertItems(t, item), host)),
       drawTab(
         t,
         item,
@@ -5480,7 +5534,7 @@ function SlideEditorInner({
       stacked(transitionsTab(rc, { pickSound: () => platform.files.openFile(['.wav']) })),
       stacked(animationsTab(rc)),
       stacked(
-        slideShowTab(t, item, setup.useTimings, setup.narration, captionSettings.enabled, {
+        slideShowTab(t, item, setup, captionSettings.enabled, {
           presenter: monitor.presenter,
           field: (
             <MonitorField
@@ -5597,7 +5651,7 @@ function SlideEditorInner({
     edit,
     run,
     loadGallery,
-    setup.useTimings,
+    setup,
     setup.narration,
     captionSettings.enabled,
     monitor,
@@ -5766,6 +5820,7 @@ function SlideEditorInner({
       glyphs={glyphs}
       images={images}
       cache={showCache}
+      mediaControls={setup.mediaControls !== false}
       pos={pos}
       from={pos.from}
       slide={info?.pages[pos.slide] ?? slideSize}
@@ -7453,6 +7508,23 @@ function SlideEditorInner({
         />
       )}
       {screenRec && <ScreenRecordingBar recorder={screenRec} />}
+      {languageOpen && (
+        <SlideLanguageDialog
+          initial={i18n.language}
+          run={run}
+          onClose={() => setLanguageOpen(false)}
+        />
+      )}
+      {recordSound && platform.media && (
+        <RecordAudioDialog
+          media={platform.media}
+          onInsert={(bytes, name) => {
+            setRecordSound(false);
+            void insertInto('media', undefined, () => ctrl.insertPicture(bytes, name)).catch(fail);
+          }}
+          onClose={() => setRecordSound(false)}
+        />
+      )}
       {screenClip && (
         <ScreenClipDialog
           png={screenClip}

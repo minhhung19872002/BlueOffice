@@ -121,9 +121,12 @@ test('doc: the Equation tab shows while the caret is at an equation', async ({ p
   await expect(band).toContainText('Công cụ phương trình');
   await expect(activeTab(page)).toHaveText('Chèn');
   await band.getByRole('tab', { name: 'Phương trình' }).click();
+  await page.locator('[data-menu="equation.convert"]').click();
   await expect(cmd(page, 'equation.linear')).toBeEnabled();
   await cmd(page, 'equation.linear').click();
+  await page.locator('[data-menu="equation.convert"]').click();
   await expect(cmd(page, 'equation.professional')).toBeEnabled();
+  await page.keyboard.press('Escape');
   // Typing after it on a new line leaves the equation: the tab goes. The format switch
   // leaves the equation selected, and Enter on a selected equation opens its dialog
   // (CORE-MATH-010): End puts the caret after it first.

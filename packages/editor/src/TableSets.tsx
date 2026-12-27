@@ -149,15 +149,32 @@ export function OwnStylePreview({ id, query }: { id: string; query: Query }) {
 export const markedLook = (style: string | undefined, look: string | undefined) =>
   style ? look || `style:${style}` : '';
 
-/** The themed presets as choices of the strip. */
-export function themedChoices(t: Translate, o: LookOptions) {
-  return DESIGNS.flatMap((d) =>
-    SET_SLOTS.map((slot) => ({
-      id: `${d.id}-${slot}`,
-      label: setName(t, d, slot),
-      preview: <StripPreview d={d} slot={slot} o={o} />,
-    })),
-  );
+/** Designs in the order of the strip: the grid with a head and bands first. */
+const STRIP_DESIGNS = [...DESIGNS].sort(
+  (a, b) => Number(b.id === 'mesh') - Number(a.id === 'mesh'),
+);
+const isAccent = (slot: SetSlot) => slot !== 'text1';
+
+/**
+ * The choices of the strip on the ribbon, six a row: one design a row in the accents of the theme,
+ * then the plain looks and the designs in the text colour. A style of the file takes the first
+ * place of the first row.
+ */
+export function stripLooks<C extends { id: string }>(
+  t: Translate,
+  o: LookOptions,
+  own: C[],
+  looks: C[],
+) {
+  const themed = (accents: boolean) =>
+    STRIP_DESIGNS.flatMap((d) =>
+      SET_SLOTS.filter((slot) => isAccent(slot) === accents).map((slot) => ({
+        id: `${d.id}-${slot}`,
+        label: setName(t, d, slot),
+        preview: <StripPreview d={d} slot={slot} o={o} />,
+      })),
+    );
+  return [...own, ...themed(true), ...looks, ...themed(false)];
 }
 
 const setName = (t: Translate, d: Design, slot: SetSlot) =>

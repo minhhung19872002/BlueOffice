@@ -34,11 +34,12 @@ test('inserts an equation, switches its format, keeps it after save and reopen',
 
   // Linear form, then built up again (Equation tab, shown while the caret is at it).
   await page.getByRole('tab', { name: 'Phương trình', exact: true }).click();
+  await page.locator('[data-menu="equation.convert"]').click();
   await expect(cmd(page, 'equation.linear')).toBeEnabled();
   await cmd(page, 'equation.linear').click();
+  await page.locator('[data-menu="equation.convert"]').click();
   await expect(cmd(page, 'equation.professional')).toBeEnabled();
   await cmd(page, 'equation.professional').click();
-  await expect(cmd(page, 'equation.linear')).toBeEnabled();
 
   // Edit it: the dialog shows the linear form; replace with a LaTeX fraction.
   await runDocCommand(page, 'equation.dialog');

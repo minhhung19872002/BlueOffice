@@ -49,7 +49,7 @@ import {
   type LookOptions,
   type TableLookChoice,
 } from './TableStyles';
-import { markedLook, OwnStylePreview, TableStyleGallery, themedChoices } from './TableSets';
+import { markedLook, OwnStylePreview, TableStyleGallery, stripLooks } from './TableSets';
 import editorStyles from './Editor.module.css';
 import styles from './ContextTabs.module.css';
 
@@ -182,7 +182,7 @@ export function tableDesignTab(c: DocRibbonContext, tools: DocTableTools): Ribbo
                 label={t('tableStyles.label')}
                 testId="table-styles"
                 tall
-                choices={[...own, ...looks, ...themedChoices(t, look.options)]}
+                choices={stripLooks(t, look.options, own, looks)}
                 current={marked}
                 count={6}
                 disabled={noDoc}

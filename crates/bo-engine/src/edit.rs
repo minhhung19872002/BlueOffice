@@ -924,6 +924,8 @@ pub enum Command {
         /// The text of the empty equation.
         prompt: String,
     },
+    /// Select the whole equation the caret is in.
+    MathSelect,
     /// What is typed next in the equation: ordinary text (`on`) or math.
     MathText {
         /// Ordinary text.
@@ -2417,6 +2419,7 @@ impl crate::Engine {
                     | Command::MathStructures { .. }
                     | Command::MathStructure { .. }
                     | Command::MathNew { .. }
+                    | Command::MathSelect
                     | Command::MathText { .. }
                     | Command::MathLatex { .. }
                     | Command::MathOptions

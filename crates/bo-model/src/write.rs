@@ -3390,6 +3390,23 @@ pub enum HeightRule {
     Exact,
 }
 
+/// Grid columns a row leaves empty at one of its ends: §17.4.15 gridBefore with §17.4.86
+/// wBefore, §17.4.14 gridAfter with §17.4.85 wAfter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub struct GridSkip {
+    /// Number of grid columns.
+    pub cols: u32,
+    /// Their preferred width.
+    pub width: Option<TableWidth>,
+}
+
+impl GridSkip {
+    /// The row reaches the edge of the grid.
+    pub fn is_none(&self) -> bool {
+        *self == GridSkip::default()
+    }
+}
+
 /// Row properties (§17.4.82 trPr) — subset.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub struct RowProps {
@@ -3399,6 +3416,12 @@ pub struct RowProps {
     pub cant_split: bool,
     /// Row height (`w:trHeight`), in twips, with its rule.
     pub height: Option<(Twips, HeightRule)>,
+    /// Grid columns before the first cell.
+    #[serde(default, skip_serializing_if = "GridSkip::is_none")]
+    pub before: GridSkip,
+    /// Grid columns after the last cell.
+    #[serde(default, skip_serializing_if = "GridSkip::is_none")]
+    pub after: GridSkip,
     /// Unknown `w:trPr` children kept verbatim.
     pub unknown: Vec<Raw>,
     /// Tracked row insertion (§17.13.5.19 ins in trPr).
@@ -3559,7 +3582,7 @@ impl Table {
                     .map(|c| c.props.grid_span.max(1) as usize)
                     .sum();
                 let over = cols > 0 && total > cols;
-                let mut g = 0;
+                let mut g = r.props.before.cols as usize;
                 r.cells
                     .iter()
                     .map(|c| {
@@ -3663,7 +3686,9 @@ impl Table {
                     .iter()
                     .zip(&spans)
                     .map(|(r, sp)| {
-                        let mut g = 0;
+                        let mut g = (0..r.props.before.cols as usize)
+                            .filter(|x| !removed.get(*x).copied().unwrap_or(false))
+                            .count();
                         r.cells
                             .iter()
                             .zip(sp)
@@ -3704,7 +3729,7 @@ impl Table {
                     .rows
                     .iter()
                     .map(|r| {
-                        let mut g = 0;
+                        let mut g = r.props.before.cols as usize;
                         r.cells
                             .iter()
                             .map(|c| {

@@ -1138,6 +1138,7 @@
       "professional": "Dạng chuyên nghiệp",
       "editInPlace": "Sửa phương trình tại chỗ",
       "dialog": "Phương trình từ văn bản…",
+      "save": "Lưu vùng chọn vào thư viện phương trình…",
       "unicode": "Unicode",
       "latex": "LaTeX",
       "text": "Văn bản",
@@ -6057,6 +6058,7 @@
     "which": "Phương trình trong hộp này:",
     "frame": {
       "select": "Chọn phương trình",
+      "save": "Lưu thành phương trình mới…",
       "options": "Tùy chọn phương trình",
       "professional": "Chuyên nghiệp",
       "linear": "Tuyến tính",

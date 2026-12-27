@@ -1658,6 +1658,7 @@ fn grid_widths(t: &Table, geo: &TableGeometry, avail: f32, room: &TableRoom) -> 
         let first: Vec<f32> = t
             .rows
             .first()
+            .filter(|r| r.props.before.is_none())
             .map(|r| {
                 r.cells
                     .iter()
@@ -2053,10 +2054,8 @@ pub(crate) fn measure_table(
         t.rows
             .iter()
             .map(|r| {
-                r.cells
-                    .iter()
-                    .map(|c| c.props.grid_span.max(1) as usize)
-                    .sum()
+                let cells = r.cells.iter().map(|c| c.props.grid_span.max(1) as usize);
+                r.props.before.cols as usize + cells.sum::<usize>()
             })
             .max()
             .unwrap_or(0),
@@ -2065,7 +2064,7 @@ pub(crate) fn measure_table(
     // Cells spanning several grid columns (§17.4.17 gridSpan): (first column, span, width).
     let mut spans: Vec<(usize, usize, f32)> = Vec::new();
     for row in &t.rows {
-        let mut g = 0usize;
+        let mut g = row.props.before.cols as usize;
         for c in &row.cells {
             let n = c.props.grid_span.max(1) as usize;
             if c.props.v_merge != Some(VMerge::Continue) && g + n <= cols {
@@ -2368,8 +2367,10 @@ pub(crate) fn layout_table(
             }
             let first_row = ri == 0;
             let last_row = ri + 1 == nrows;
-            let first_col = g == 0;
-            let last_col = g + span >= ncols;
+            // The edge of a row that leaves grid columns empty (§17.4.15 gridBefore, §17.4.14
+            // gridAfter) is an outer edge too.
+            let first_col = g <= row.props.before.cols as usize;
+            let last_col = g + span + row.props.after.cols as usize >= ncols;
             let own = cell.props.borders.as_ref();
             let pick = |own_e: Option<&Option<Border>>,
                         outer: &Option<Border>,

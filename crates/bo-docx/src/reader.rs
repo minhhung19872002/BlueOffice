@@ -397,7 +397,7 @@ fn on_off_value(v: &str) -> bool {
 fn math_setting(m: &mut bo_model::MathSettings, name: &[u8], e: &BytesStart<'_>) {
     let word = |to: &mut String| {
         if let Some(v) = attr(e, b"val") {
-            *to = v.to_string();
+            *to = v;
         }
     };
     let length = |to: &mut Twips| {
@@ -3264,7 +3264,20 @@ fn read_table(
             .unwrap_or(1);
         t.grid = vec![Twips(9000 / cols.max(1) as i32); cols];
     }
+    // The cells of a row are there whatever it says to leave empty.
+    for row in &mut t.rows {
+        let spans = row.cells.iter().map(|c| c.props.grid_span.max(1)).sum();
+        let room = (t.grid.len() as u32).saturating_sub(spans);
+        let props = &mut row.props;
+        props.before.cols = props.before.cols.min(room);
+        props.after.cols = props.after.cols.min(room - props.before.cols);
+    }
     Ok(t)
+}
+
+/// Columns of a gridBefore / gridAfter.
+fn grid_skip(e: &BytesStart<'_>) -> u32 {
+    int(e, b"val").unwrap_or(0).clamp(0, 64) as u32
 }
 
 /// §17.4.79 tr.
@@ -3297,6 +3310,11 @@ fn read_row(
                         }
                         b"cantSplit" => row.props.cant_split = on_off(e),
                         b"trHeight" => row.props.height = tr_height(e),
+                        // §17.4.15 gridBefore, §17.4.14 gridAfter (cut to the grid by `read_table`)
+                        b"gridBefore" => row.props.before.cols = grid_skip(e),
+                        b"gridAfter" => row.props.after.cols = grid_skip(e),
+                        b"wBefore" => row.props.before.width = table_width(e),
+                        b"wAfter" => row.props.after.width = table_width(e),
                         // §17.13.5.37 trPrChange (previous CT_TrPrBase)
                         b"trPrChange" if s => {
                             let mut ch = RowPropsChange {

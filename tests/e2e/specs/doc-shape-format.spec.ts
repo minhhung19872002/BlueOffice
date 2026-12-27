@@ -231,9 +231,10 @@ test('shapes are aligned to each other, the page and the margins; guides stop a 
   await expect(handles).toBeVisible();
   // The left margin of a new document: 1701 twips.
   const margin = (1701 / 20) * k;
-  await page.mouse.move(c.x + 200, c.y + 230);
+  // Away from the click before: a press on the same spot could count as a double click.
+  await page.mouse.move(c.x + 220, c.y + 245);
   await page.mouse.down();
-  await page.mouse.move(c.x + 200 + margin - 150 + 3, c.y + 250, { steps: 4 });
+  await page.mouse.move(c.x + 220 + margin - 150 + 3, c.y + 265, { steps: 4 });
   await expect(page.getByTestId('align-guide-x')).toHaveCount(1);
   await page.mouse.up();
   await expect

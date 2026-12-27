@@ -199,6 +199,20 @@ describe('a copy of another window', () => {
     }
   });
 
+  it('the document of a copy of a word processor is all of it', async () => {
+    const document = new TextEncoder().encode('doc');
+    const html = '<p>a</p>';
+    const { c, commands } = other({
+      read: async () => ({ text: 'a', html, document }),
+      direct: true,
+    });
+    await c.pasteFromClipboard();
+    // None in it: the page is used.
+    expect(commands.map((x) => x.cmd)).toEqual(['clipForms', 'paste']);
+    expect(commands[0]).toMatchObject({ document: 'ZG9j', html });
+    expect(commands[1]).toMatchObject({ html });
+  });
+
   it('a copy is written as RTF where programs can take it, a cut too', async () => {
     const written: ClipboardItems[] = [];
     const engine = {

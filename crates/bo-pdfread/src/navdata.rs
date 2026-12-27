@@ -87,7 +87,7 @@ fn usage_state(
 }
 
 impl PdfDocument {
-    fn oc_properties(&self) -> Option<&Dictionary> {
+    pub(crate) fn oc_properties(&self) -> Option<&Dictionary> {
         let c = self.doc.catalog().ok()?;
         resolve(&self.doc, c.get(b"OCProperties").ok()?)
             .as_dict()
@@ -95,7 +95,7 @@ impl PdfDocument {
     }
 
     /// Optional content groups of the document (`/OCProperties /OCGs`).
-    fn layer_groups(&self) -> Vec<ObjectId> {
+    pub(crate) fn layer_groups(&self) -> Vec<ObjectId> {
         self.oc_properties()
             .map(|p| refs(&self.doc, p.get(b"OCGs").ok()))
             .unwrap_or_default()
@@ -226,12 +226,17 @@ impl PdfDocument {
     /// Groups hidden when printing: those hidden on screen, then the `/Usage /Print` states
     /// (a group marked not to print is left out, one marked to print is printed).
     pub(crate) fn print_hidden(&self) -> HashSet<ObjectId> {
+        self.usage_hidden(b"Print", b"PrintState")
+    }
+
+    /// The same for another use (`/Usage` category `cat` with its state `key`).
+    pub(crate) fn usage_hidden(&self, cat: &[u8], key: &[u8]) -> HashSet<ObjectId> {
         let mut out = self.hidden.clone();
         for id in self.layer_groups() {
             let Ok(g) = self.doc.get_dictionary(id) else {
                 continue;
             };
-            match usage_state(&self.doc, g, b"Print", b"PrintState") {
+            match usage_state(&self.doc, g, cat, key) {
                 Some(false) => {
                     out.insert(id);
                 }

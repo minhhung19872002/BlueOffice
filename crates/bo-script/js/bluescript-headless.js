@@ -566,6 +566,7 @@
 			const group = decimal === "," ? "." : ",";
 			const t = (grouped ? text.split(group).join("") : text).replace(decimal, ".").trim();
 			if (/^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(t)) return Number(t);
+			if (!grouped && /^-?\d+(\.\d+)?(e[-+]?\d+)?%$/i.test(t)) return Number((Number(t.slice(0, -1)) / 100).toPrecision(15));
 			if (text === "TRUE") return true;
 			if (text === "FALSE") return false;
 			return text;

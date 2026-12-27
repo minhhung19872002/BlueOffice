@@ -17,6 +17,7 @@ import {
 import { createContext, useContext, useEffect, useRef, useState, type ComponentProps } from 'react';
 import { Popover } from './dialogs';
 import { CellPreviewContext, useCellPreview, type ShowCells } from './cellPreview';
+import { SheetFontsContext } from './fontBoxes';
 import css from './themeColor.module.css';
 
 /** `RRGGBB` a colour is drawn with. */
@@ -39,18 +40,22 @@ export function pickedColor(text: string | null | undefined): PickedColor | null
 
 export const SheetThemeContext = createContext<ThemeColors | null>(null);
 
-/** The root of the editor: also hands the theme colours of the workbook to its palettes. */
+/** The root of the editor: also hands the theme colours of the workbook to its palettes, the fonts to the lists. */
 export const SheetRoot = ({
   colors,
+  fonts,
   showCells,
   ...root
 }: ComponentProps<typeof BlueFluentProvider> & {
   colors: ThemeColors | null;
+  fonts: readonly string[];
   showCells: ShowCells;
 }) => (
   <SheetThemeContext.Provider value={colors}>
     <CellPreviewContext.Provider value={showCells}>
-      <BlueFluentProvider {...root} />
+      <SheetFontsContext.Provider value={fonts}>
+        <BlueFluentProvider {...root} />
+      </SheetFontsContext.Provider>
     </CellPreviewContext.Provider>
   </SheetThemeContext.Provider>
 );

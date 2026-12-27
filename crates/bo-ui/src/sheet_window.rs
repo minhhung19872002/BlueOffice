@@ -2146,6 +2146,13 @@ impl SheetWindow {
                 let (s, i, f) = self.pivot_button_at(x, y).unwrap_or_default();
                 self.open_pivot_filter(s, i, f)
             }
+            Input::Press { x, y, .. } if self.drill_button_at(x, y).is_some() => {
+                if self.view.editing() {
+                    self.view.commit();
+                }
+                let at = self.drill_button_at(x, y).unwrap_or_default();
+                self.drill_press(at)
+            }
             Input::Press { x, y, .. } if self.filter_button_at(x, y).is_some() => {
                 let (col, table) = self.filter_button_at(x, y).unwrap_or_default();
                 if self.view.editing() {
@@ -3163,6 +3170,20 @@ mod tests {
         assert_eq!(w.view().engine().cell(0, 2, 0).expect("A3").display, "32");
         assert_eq!(w.view().range_bounds(), (0, 1, 0, 1), "Tab moves right");
         assert!(w.view().modified());
+    }
+
+    #[test]
+    fn digits_over_a_percentage_keep_the_sign() {
+        let mut w = window();
+        type_text(&mut w, "50%");
+        key(&mut w, Key::Enter);
+        for (typed, shown) in [("5", "5%"), ("-7", "-7%"), ("12%", "12%"), ("=1/4", "=1/4")] {
+            key(&mut w, Key::Up);
+            type_text(&mut w, typed);
+            key(&mut w, Key::Enter);
+            let input = w.view().engine().cell(0, 0, 0).expect("A1").input;
+            assert_eq!(input, shown);
+        }
     }
 
     #[test]

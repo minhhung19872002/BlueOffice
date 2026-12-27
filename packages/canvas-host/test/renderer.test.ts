@@ -69,7 +69,16 @@ const page: PageDisplayList = {
 
 describe('characters no loaded font has', () => {
   const run = (text: string, glyphs: [number, number, number, number][]) =>
-    ({ op: 'glyphs', face: 0, size: 10, x: 5, y: 20, color: [0, 0, 0, 255], text, glyphs }) as const;
+    ({
+      op: 'glyphs',
+      face: 0,
+      size: 10,
+      x: 5,
+      y: 20,
+      color: [0, 0, 0, 255],
+      text,
+      glyphs,
+    }) as const;
 
   it('are found with their text and room', () => {
     // Latin letters, then two Arabic words (two bytes a letter) with a space between.

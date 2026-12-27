@@ -4,7 +4,7 @@ use crate::inherit::{
     chain, clr_map_of, effective_body, effective_props, show_master_shapes, theme_of, Level,
     TextStyleStack,
 };
-use crate::text_layout::{draw_text, draw_text_fx, TextEnv};
+use crate::text_layout::{draw_text, draw_text_fx, text_turn, turned_body, TextEnv};
 use crate::{PptxError, Result};
 use bo_drawingml::color::{resolve, ColorContext};
 use bo_drawingml::geom::{evaluate_pt, rect_geometry, Evaluated, FillMode, Seg};
@@ -1806,7 +1806,8 @@ fn draw_node(
                         }
                         None => text_aff,
                     };
-                    draw_shape_text(cx, &ch, tb, &geom, text_aff, fonts, images, out);
+                    let size = (r.2, r.3);
+                    draw_shape_text(cx, &ch, tb, (&geom, size), text_aff, fonts, images, out);
                 }
             }
             if let Some(rf) = &reflection {
@@ -1973,13 +1974,20 @@ fn draw_shape_text(
     cx: &Ctx<'_>,
     ch: &[&bo_model::slide::Shape],
     tb: &TextBody,
-    geom: &Evaluated,
+    (geom, (w, h)): (&Evaluated, (f64, f64)),
     aff: Aff,
     fonts: &mut FontManager,
     images: &mut BTreeMap<String, Vec<u8>>,
     out: &mut Vec<Command>,
 ) {
     let bp = effective_body(ch);
+    // §21.1.2.1.1 bodyPr@vert: laid out in the box turned with the text.
+    let (rect, bp) = turned_body(&bp, geom.text_rect, (w, h));
+    let aff = match text_turn(&bp) {
+        90.0 => aff.then(Aff([0.0, 1.0, -1.0, 0.0, w, 0.0])),
+        270.0 => aff.then(Aff([0.0, -1.0, 1.0, 0.0, 0.0, h])),
+        _ => aff,
+    };
     let stack = TextStyleStack::new(cx.pres, cx.level, ch);
     let env = TextEnv {
         theme: cx.theme,
@@ -1991,7 +1999,7 @@ fn draw_shape_text(
     };
     let mut cmds = Vec::new();
     // Text rotation follows the shape unless bodyPr@upright is set.
-    let fx = draw_text_fx(tb, &bp, &stack, geom.text_rect, &env, fonts, &mut cmds);
+    let fx = draw_text_fx(tb, &bp, &stack, rect, &env, fonts, &mut cmds);
     bullet_pictures(cx, &mut cmds, images);
     // §20.1.9.19 prstTxWarp: WordArt transform over the text box.
     // (bodyPr children are not merged by `effective_body`: the nearest one wins.)
@@ -2001,7 +2009,7 @@ fn draw_shape_text(
             .and_then(|t| crate::wordart::warp_of(&t.body_pr))
     });
     if let Some(w) = warp {
-        let bx = crate::wordart::inner_box(geom.text_rect, &bp);
+        let bx = crate::wordart::inner_box(rect, &bp);
         crate::wordart::apply_warp(&mut cmds, fonts, bx, &w);
     }
     // §21.1.2.3.9 rPr ln / gradFill / pattFill / blipFill of WordArt runs.
@@ -2048,6 +2056,7 @@ fn draw_shape_text(
 /// Caret geometry of a slide shape's text laid out in a `w × h` box (local
 /// points, origin at the box's top-left corner, before rotation) — exactly as
 /// [`render_slide`] draws it (§21.1.2 text body, inherited styles and body properties).
+/// Turned text ([`text_turn`]) is measured in the box turned with it, `h` wide and `w` high.
 pub fn shape_text_geometry(
     pres: &Presentation,
     slide: usize,
@@ -2063,7 +2072,7 @@ pub fn shape_text_geometry(
     let props = effective_props(&ch);
     let mut warnings = Vec::new();
     let geom = evaluate_pt(props.geometry.as_ref(), w, h, &mut warnings);
-    let bp = effective_body(&ch);
+    let (rect, bp) = turned_body(&effective_body(&ch), geom.text_rect, (w, h));
     let stack = TextStyleStack::new(pres, level, &ch);
     let clr_map = clr_map_of(pres, level);
     let env = TextEnv {
@@ -2080,12 +2089,7 @@ pub fn shape_text_geometry(
         followed: &[],
     };
     Some(crate::text_layout::text_geometry(
-        tb,
-        &bp,
-        &stack,
-        geom.text_rect,
-        &env,
-        fonts,
+        tb, &bp, &stack, rect, &env, fonts,
     ))
 }
 
@@ -2423,12 +2427,23 @@ fn draw_chart_frame(
                     props: RunProps {
                         sz: Some((size * 100.0) as i32),
                         b: bo_sheet::chart::is_bold_title(chart, text, align, size).then_some(true),
-                        latin: latin.clone(),
+                        latin: if bo_sheet::chart::is_plain_title(chart, text, align, size) {
+                            Some(bo_model::slide::TextFont {
+                                typeface: bo_sheet::chart::PLAIN_FACE.into(),
+                                ..Default::default()
+                            })
+                        } else {
+                            latin.clone()
+                        },
                         fill: Some(Fill::Solid(Color::srgb(
                             (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b),
                         ))),
                         line: line.clone(),
                         extra: shadow.iter().cloned().collect(),
+                        attrs: {
+                            let kern = bo_sheet::chart::is_kerned(chart, size);
+                            vec![("kern".into(), if kern { "1200" } else { "0" }.into())]
+                        },
                         ..RunProps::default()
                     },
                     text: text.to_owned(),

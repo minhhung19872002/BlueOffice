@@ -169,6 +169,7 @@ fn listed() -> Document {
             suffix: "tab".into(),
             pstyle: None,
             is_lgl: false,
+            picture: None,
         }],
     });
     d.numbering.nums.push(Num {
@@ -177,6 +178,36 @@ fn listed() -> Document {
         start_overrides: Vec::new(),
     });
     d
+}
+
+#[test]
+fn the_picture_of_a_bullet_comes_along() {
+    let mut d = listed();
+    let png: Bytes = std::sync::Arc::new(b"\x89PNG bullet".to_vec());
+    d.media.insert("/word/media/image7.png".into(), png.clone());
+    d.numbering.abstracts[0].levels[0].picture = Some(Box::new(bo_model::PictureBullet {
+        media: "/word/media/image7.png".into(),
+        width: bo_model::Emu(114_300),
+        height: bo_model::Emu(114_300),
+    }));
+    let mut from = session(d, "a");
+    let clip = copy_all(&mut from);
+    let shown = |s: &Session| {
+        let l = &s.doc().numbering.abstracts.last().unwrap().levels[0];
+        l.picture.as_ref().map(|p| p.media.clone())
+    };
+    let mut to = session(listed(), "b");
+    paste(&mut to, &clip, None);
+    let name = shown(&to).unwrap();
+    assert_eq!(to.doc().media.get(&name), Some(&png));
+    // Without its bytes the level shows its text.
+    let mut clip: serde_json::Value = serde_json::from_str(&clip).unwrap();
+    clip["parcel"]["parts"] = serde_json::json!({});
+    let clip = clip.to_string();
+    let mut to = session(listed(), "b");
+    paste(&mut to, &clip, None);
+    assert_eq!(to.doc().numbering.abstracts.len(), 2);
+    assert_eq!(shown(&to), None);
 }
 
 #[test]

@@ -211,6 +211,7 @@ pub(crate) fn build_levels(specs: &[ListLevelSpec], base: &[Level]) -> Result<Ve
                 pstyle,
                 // §17.9.4 isLgl.
                 is_lgl: spec.legal,
+                picture: None,
             })
         })
         .collect()

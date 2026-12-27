@@ -8,6 +8,7 @@ import type {
   SheetHost,
   WorkbookInfo,
 } from '@blueoffice/platform';
+import { parseA1, rangeOf } from '../src/grid';
 import { BlueSheetEditor } from '../src';
 import { PLAIN_FORMAT } from './plainFormat';
 
@@ -131,6 +132,10 @@ function fakeHost() {
         case 'names':
         case 'charts':
           return [];
+        case 'goTo': {
+          const to = parseA1(cmd.text);
+          return to ? { sheet: cmd.sheet, ranges: [rangeOf(to)] } : { not: 'valid' };
+        }
         case 'pivotSource':
           return {
             range: { r0: 0, c0: 0, r1: 4, c1: 1 },
@@ -769,6 +774,7 @@ describe('BlueSheetEditor', () => {
     const nameBox = screen.getByLabelText('Name box');
     fireEvent.change(nameBox, { target: { value: 'B1' } });
     fireEvent.keyDown(nameBox, { key: 'Enter' });
+    await waitFor(() => expect((nameBox as HTMLInputElement).value).toBe('B1'));
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Data' }));
     fireEvent.click(await screen.findByText('Flash Fill'));
     await waitFor(() =>

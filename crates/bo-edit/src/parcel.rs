@@ -620,6 +620,7 @@ impl Session {
                 .collect(),
             footnotes: page.footnotes.clone(),
             endnotes: page.endnotes.clone(),
+            comments: page.comments.clone(),
             parcel: Some(Box::new(Parcel {
                 doc: "page".into(),
                 default_run: self.doc.default_run.clone(),
@@ -675,7 +676,6 @@ impl Session {
                 true
             });
         });
-        let parts = std::mem::take(&mut m.out);
         // Styles and lists in use.
         let mut ids = BTreeSet::new();
         let mut nums = BTreeSet::new();
@@ -703,10 +703,12 @@ impl Session {
             .filter(|n| nums.contains(&n.id))
             .cloned()
             .collect();
-        let abstracts = (d.numbering.abstracts.iter())
+        let mut abstracts: Vec<_> = (d.numbering.abstracts.iter())
             .filter(|a| nums.iter().any(|n| n.abstract_id == a.id))
             .cloned()
             .collect();
+        m.bullets(&mut abstracts);
+        let parts = std::mem::take(&mut m.out);
         c.parcel = Some(Box::new(Parcel {
             doc: self.clip_key.clone(),
             default_run: d.default_run.clone(),
@@ -732,7 +734,7 @@ impl Session {
     /// Make the content of `c` ready for this document. `keep`: text from another document looks
     /// as it did there, also in styles both documents have.
     pub(crate) fn unpack(&self, c: &mut ClipBlocks, keep: bool) -> Added {
-        let parcel = c.parcel.take().map(|p| *p).unwrap_or_default();
+        let mut parcel = c.parcel.take().map(|p| *p).unwrap_or_default();
         let other = parcel.doc != self.clip_key;
         self.pasted_other.set(other);
         if !other {
@@ -741,7 +743,7 @@ impl Session {
         let had = objects(c);
         each_list(c, &mut |b| retain_raw(b, &mut |r| sound(r, other)));
         let mut added = Added {
-            media: self.take_parts(c, &parcel, other),
+            media: self.take_parts(c, &mut parcel, other),
             ..Added::default()
         };
         self.left_out.set(had.saturating_sub(objects(c)));
@@ -806,7 +808,7 @@ impl Session {
     fn take_parts(
         &self,
         c: &mut ClipBlocks,
-        parcel: &Parcel,
+        parcel: &mut Parcel,
         other: bool,
     ) -> BTreeMap<String, Bytes> {
         let parts: BTreeMap<&str, Bytes> = (parcel.parts.iter())
@@ -820,6 +822,14 @@ impl Session {
         };
         // A copy within the document may leave its parts where they are.
         if !other && parts.is_empty() {
+            for l in parcel
+                .numbering
+                .abstracts
+                .iter_mut()
+                .flat_map(|a| &mut a.levels)
+            {
+                l.picture = None;
+            }
             return BTreeMap::new();
         }
         let packed = Source::new(&as_media, None);
@@ -862,6 +872,7 @@ impl Session {
         each_list(c, &mut |b| {
             retain_images(b, &mut |i| m.image(i));
         });
+        m.bullets(&mut parcel.numbering.abstracts);
         std::mem::take(&mut m.out)
     }
 

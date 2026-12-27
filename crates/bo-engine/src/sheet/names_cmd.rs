@@ -348,6 +348,29 @@ impl SheetEngine {
     }
 }
 
+/// The parameters of a name that stands for a `LAMBDA` ([MS-XLSX] §2.2.2): it can be called
+/// like a function.
+pub(super) fn parameters(formula: &str) -> Option<Vec<String>> {
+    use bo_formula::ast::Expr;
+    // Most names are references: they are not worth reading.
+    if !formula.to_ascii_uppercase().contains("LAMBDA") {
+        return None;
+    }
+    let Ok(Expr::Call { name, args }) = bo_formula::parse(formula) else {
+        return None;
+    };
+    let (_, params) = args.split_last().filter(|_| name == "LAMBDA")?;
+    params
+        .iter()
+        .map(|p| match p {
+            Expr::Name { sheet: None, name } => {
+                Some(name.strip_prefix("_xlpm.").unwrap_or(name).to_owned())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::{name_from_label, valid_name};
@@ -357,6 +380,40 @@ mod tests {
 
     fn run(e: &mut SheetEngine, v: &Value) -> Value {
         serde_json::from_str(&e.exec_json(&v.to_string()).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_name_with_a_lambda_is_a_function() {
+        let mut e = SheetEngine::new();
+        e.load(Workbook::new(), "t.xlsx").unwrap();
+        for (name, refers) in [
+            ("Area", "=LAMBDA(width;height;width*height)"),
+            ("Called", "=LAMBDA(x;x+1)(2)"),
+            ("Plain", "=Sheet1!$A$1"),
+        ] {
+            run(
+                &mut e,
+                &json!({ "cmd": "defineName", "name": name, "refersTo": refers,
+                    "comment": "Width times height" }),
+            );
+        }
+        e.set_input(0, 0, 0, "=Area(3;4)").unwrap();
+        assert_eq!(e.cell(0, 0, 0).unwrap().display, "12");
+        let list = run(&mut e, &json!({ "cmd": "names" }));
+        let of = |name: &str| {
+            let all = list.as_array().unwrap();
+            all.iter().find(|n| n["name"] == name).unwrap().clone()
+        };
+        assert_eq!(of("Area")["args"], json!(["width", "height"]));
+        assert_eq!(of("Area")["text"], "Width times height");
+        assert!(of("Called")["args"].is_null());
+        assert!(of("Plain")["args"].is_null());
+        let fonts = run(&mut e, &json!({ "cmd": "fontList" }));
+        assert!(fonts
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["name"] == "Arial"));
     }
 
     #[test]

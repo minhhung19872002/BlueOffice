@@ -199,7 +199,7 @@ fn runs_of(container: &XmlElement) -> Vec<(String, RunProps)> {
         .map(|r| {
             let text: String = r
                 .elements()
-                .filter(|t| local(&t.name) == "t")
+                .filter(|t| matches!(local(&t.name), "t" | "delText"))
                 .map(XmlElement::text)
                 .collect();
             (text, inner_props(r))

@@ -47,7 +47,7 @@ pub(super) fn reflection(tb: &TextBody) -> Option<Reflection> {
 /// The mirrored copy of the finished text below it.
 pub(super) fn reflect(r: &Reflection, cmds: Vec<Command>) -> Vec<Command> {
     let points = cmds.iter().flat_map(|c| match c {
-        Command::Path { segs, .. } => segs.iter().flat_map(ends).collect::<Vec<_>>(),
+        Command::Path { segs, .. } => segs.iter().filter_map(ends).collect::<Vec<_>>(),
         _ => Vec::new(),
     });
     let Some(b) = box_of(points) else { return cmds };

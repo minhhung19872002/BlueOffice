@@ -181,6 +181,49 @@ fn drawn_strokes_are_ink_parts() {
     );
 }
 
+#[test]
+fn the_segment_eraser_stops_at_crossings() {
+    let mut e = open_bytes(&deck("slide-edit-text.pptx"));
+    let line = |from: (f64, f64), to: (f64, f64)| {
+        let pts: Vec<[f64; 2]> = (0..=20)
+            .map(|i| f64::from(i) / 20.0)
+            .map(|k| [from.0 + (to.0 - from.0) * k, from.1 + (to.1 - from.1) * k])
+            .collect();
+        serde_json::json!({"cmd": "addInk",
+            "stroke": {"points": pts, "color": "FF0000", "width": 1.0}})
+        .to_string()
+    };
+    // A long line crossed at x = 145 and x = 255.
+    run(&mut e, &line((100.0, 100.0), (300.0, 100.0)));
+    run(&mut e, &line((145.0, 53.0), (145.0, 153.0)));
+    run(&mut e, &line((255.0, 53.0), (255.0, 153.0)));
+    let erase = r#"{"cmd":"eraseInk","points":[[200,100]],"radius":4,"mode":"segment"}"#;
+    let r = ink(&mut e, erase);
+    let strokes: Vec<&serde_json::Value> = (r["objects"].as_array().unwrap().iter())
+        .flat_map(|o| o["strokes"].as_array().unwrap())
+        .collect();
+    // The two crossing lines and the ends of the long one.
+    assert_eq!(strokes.len(), 4);
+    let ends: Vec<(f64, f64)> = (strokes[..2].iter())
+        .map(|s| {
+            let p = s["points"].as_array().unwrap();
+            (num(&p[0][0]), num(&p[p.len() - 1][0]))
+        })
+        .collect();
+    assert!(
+        close(ends[0].0, 100.0, 0.1) && close(ends[0].1, 140.0, 0.1),
+        "{ends:?}"
+    );
+    assert!(
+        close(ends[1].0, 260.0, 0.1) && close(ends[1].1, 300.0, 0.1),
+        "{ends:?}"
+    );
+    // One step back.
+    run(&mut e, r#"{"cmd":"undo"}"#);
+    let r = ink(&mut e, r#"{"cmd":"inkInfo"}"#);
+    assert_eq!(r["objects"].as_array().unwrap().len(), 3);
+}
+
 /// Hand-written InkML (the bo-drawingml fixture's trace layout): pen 0.1 cm red,
 /// highlighter 2 × 4 mm yellow with transparency 51, an EMMA annotation.
 const INK: &str = r##"<?xml version="1.0" encoding="UTF-8"?>
@@ -333,4 +376,39 @@ fn hide_ink_leaves_ink_out_of_the_slide() {
     let bytes = save(&e, "hide-ink.pptx");
     let e2 = open_bytes(&bytes);
     assert!(e2.slide_has_ink() && !e2.slide_hide_ink());
+}
+
+/// Hide Ink and Delete All Ink as commands of the editor.
+#[test]
+fn ink_is_hidden_and_deleted_by_commands() {
+    let mut e = open_bytes(&deck("slide-edit-text.pptx"));
+    let stroke = r#"{"cmd":"addInk","stroke":{"points":[[100,100],[200,120],[300,100]],"color":"ff0000","width":3}}"#;
+    run(&mut e, r#"{"cmd":"goTo","slide":0}"#);
+    let plain = e.slide(0).unwrap().commands.len();
+    run(&mut e, stroke);
+    run(&mut e, stroke);
+    let r = run(&mut e, r#"{"cmd":"goTo","slide":1}"#);
+    assert_eq!(r["hasInk"], true);
+    run(&mut e, stroke);
+    let r = run(&mut e, r#"{"cmd":"hideInk","hidden":true}"#);
+    assert_eq!(
+        (&r["hideInk"], &r["slidesChanged"]),
+        (&true.into(), &true.into())
+    );
+    assert_eq!(e.slide(0).unwrap().commands.len(), plain);
+    run(&mut e, r#"{"cmd":"hideInk","hidden":false}"#);
+    // Of this slide, then of all; each is one step.
+    let r = run(&mut e, r#"{"cmd":"deleteInk"}"#);
+    assert_eq!(r["hasInk"], true);
+    let r = run(&mut e, r#"{"cmd":"deleteInk","all":true}"#);
+    assert!(r["hasInk"].is_null());
+    let saved = save(&e, "ink-deleted.pptx");
+    let pkg = Package::read(&saved, &Limits::default()).unwrap();
+    assert!(pkg.part("/ppt/ink/ink1.xml").is_none());
+    run(&mut e, r#"{"cmd":"undo"}"#);
+    assert_eq!(e.presentation().unwrap().slides[0].data.shapes.len(), {
+        let mut plain = open_bytes(&deck("slide-edit-text.pptx"));
+        run(&mut plain, r#"{"cmd":"state"}"#);
+        plain.presentation().unwrap().slides[0].data.shapes.len() + 2
+    });
 }

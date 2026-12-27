@@ -1,7 +1,9 @@
 //! BlueSlide application: editing area, GPU slide images and presentation (safe code only).
 //! Same structure as BlueDoc's `app.rs`, with idle-time drawing of neighbouring slides so
 //! switching slides shows a kept image at once.
-use crate::win32::close::{self, document_name, saves_over, write_document, Leave, Question};
+use crate::win32::close::{
+    self, document_name, own_name, saves_over, write_document, Leave, Question,
+};
 use crate::win32::{self, Handler};
 use bo_engine::{Engine, SystemFontIndex};
 use bo_gpu_win::{Device, FontSpec, Frame, PageBitmap, TextRendering, WindowSurface};
@@ -408,6 +410,14 @@ impl Shell {
         let Some(path) = win32::file_dialog(true, &[("Presentation (*.pptx)", "*.pptx")], &name)
         else {
             return false;
+        };
+        let Some(path) = own_name(
+            path,
+            &["pptx", "pptm", "potx", "potm", "ppsx", "ppsm"],
+            "pptx",
+        ) else {
+            // `letter.doc.pptx` is there too: another name.
+            return self.save_as();
         };
         if !self.save_to(&path) {
             return false;

@@ -73,6 +73,49 @@ export const INK_COLOR_ICONS: Readonly<Record<string, IconSpec>> = {
       <circle cx="12" cy="20.5" r="1" fill={INK} stroke="none" />
     </>,
   ),
+  'ink.eraserSegment': own(
+    'EraserSegment',
+    <>
+      {closed('M5.5 11L12 4.5l5 5-6.5 6.5h-2z', PAGE)}
+      {closed('M9 7.5l3-3 5 5-3 3z', SOFT)}
+      {wave('M3 20.5h18')}
+      <path d="M8.5 18v5M16 18v5" stroke={ORANGE} />
+    </>,
+  ),
+  'ink.addPen': own(
+    'AddPen',
+    <>
+      {closed('M12.5 4.5l4 4L8 17l-4.5 1 1-4.5z', PAGE)}
+      {closed('M4 15.8L3.5 18l2.3-.5z', INK)}
+      <path d="M17.5 13.5v7M14 17h7" stroke={BLUE} strokeWidth={2.4} />
+    </>,
+  ),
+  'ink.ruler': own(
+    'Ruler',
+    <>
+      {closed('M3.5 16.5l13-13 4 4-13 13z', PAGE)}
+      <path d="M6.5 13.5l2 2M9 11l1.4 1.4M11.5 8.5l2 2M14 6l1.4 1.4" />
+    </>,
+  ),
+  'ink.toMath': own(
+    'ToMath',
+    <>
+      {wave('M3 7c1.4-3.4 3-3.4 4.2-1.2S10 7.6 11.6 4')}
+      <path d="M14 5h5.5v4M17.5 7l2 2 2-2" />
+      <path
+        d="M5 13.5h13M8.5 13.5c0 3.4-.6 5.6-2 7M14.5 13.5v5.4c0 1.4 1.6 1.8 3 .8"
+        strokeWidth={2}
+      />
+    </>,
+  ),
+  'ink.toText': own(
+    'ToText',
+    <>
+      {wave('M3 7c1.4-3.4 3-3.4 4.2-1.2S10 7.6 11.6 4')}
+      <path d="M14 5h5.5v4M17.5 7l2 2 2-2" />
+      <path d="M6 21l4.5-9.5L15 21M7.7 17.6h5.6" strokeWidth={2} />
+    </>,
+  ),
   'ink.lasso': own(
     'Lasso',
     <>

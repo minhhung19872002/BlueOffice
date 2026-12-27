@@ -2,6 +2,7 @@
  * Ready-made looks of BlueSlide (`bo_engine::slide_edit::style_cmds`): Quick Styles of shapes,
  * WordArt, theme effects, Reset and text to SmartArt.
  */
+import type { PageDisplayList } from './types';
 import type {
   SlidePaintCommand,
   SlidePaintEffect,
@@ -35,6 +36,13 @@ export type SlideStyleCommand =
   /** The selected shape's text as a SmartArt in its place. */
   | {
       cmd: 'textToSmartArt';
+      layout: SlideSmartArtLayout;
+      colors?: SlideSmartArtColors;
+      style?: SlideSmartArtStyle;
+    }
+  /** The selected pictures as a SmartArt in their place, an entry for each. */
+  | {
+      cmd: 'picturesToSmartArt';
       layout: SlideSmartArtLayout;
       colors?: SlideSmartArtColors;
       style?: SlideSmartArtStyle;
@@ -82,6 +90,12 @@ export interface SlideShapeFormat {
   /** ST_PresetCameraType. */
   rotation3d: string | null;
   threeD: import('./slidePaint').SlideThreeD;
+  /** Effects, 3-D look and camera of its text. */
+  textEffects: SlidePaintEffect[];
+  textThreeD: import('./slidePaint').SlideThreeD;
+  textRotation3d: string | null;
+  /** A table: `text` is that of its cells. */
+  table: boolean;
   fillable: boolean;
   lineable: boolean;
   lockAspect: boolean;
@@ -89,6 +103,8 @@ export interface SlideShapeFormat {
   descr: string;
   /** It needs none. */
   decorative: boolean;
+  /** Mirrored left to right, top to bottom. */
+  flip: [boolean, boolean];
   /** A picture: width and height in its file, without the parts cropped away. */
   original?: [number, number];
 }
@@ -138,4 +154,15 @@ export interface SlideStyleGallery {
   effects: { id: string; looks: [SlideLook, SlideLook] }[];
   /** The set the theme uses; `null`: effects of its own. */
   effect: string | null;
+}
+
+/** A layout as the Layout and New Slide galleries show it (answer of `layoutPreviews`). */
+export interface SlideLayoutPreview {
+  index: number;
+  /** The current slide has it. */
+  used?: boolean;
+  /** An empty slide of the layout. */
+  page: PageDisplayList;
+  /** Its placeholders: ST_PlaceholderType, and left, top, width, height as parts of the slide. */
+  boxes: { kind?: string; rect: [number, number, number, number] }[];
 }

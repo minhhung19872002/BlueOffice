@@ -298,6 +298,11 @@ pub fn write_pdf_with_options(
                     color,
                     dash,
                 } => {
+                    let clear = color.3 < 255;
+                    if clear {
+                        c.save_state();
+                        use_alpha(&mut c, &mut res, color.3);
+                    }
                     let color = res.mix(*color, false);
                     c.set_stroke_rgb(
                         f32::from(color.0) / 255.0,
@@ -313,6 +318,9 @@ pub fn write_pdf_with_options(
                     c.stroke();
                     if dash.is_some() {
                         c.set_dash_pattern([], 0.0);
+                    }
+                    if clear {
+                        c.restore_state();
                     }
                 }
                 Command::Glyphs {

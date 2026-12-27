@@ -2,8 +2,9 @@
 
 use super::{chart_caches, notes_cmd};
 use bo_model::sheet::{
-    Cell, CellError, CellRef, CellValue, Chart, Comment, DefinedName, Formula, OpaquePart,
-    OpaqueRel, RawXml, SheetShapeGroup, TextRun, Workbook, Worksheet, DRAW_ORDER_STEP,
+    Cell, CellError, CellRange, CellRef, CellValue, Chart, Comment, ControlAnchor, DefinedName,
+    FormControl, Formula, FormulaKind, OpaquePart, OpaqueRel, RawXml, SheetShapeGroup, TextRun,
+    Workbook, Worksheet, DRAW_ORDER_STEP,
 };
 use bo_sheet::geometry::SheetGeometry;
 
@@ -60,8 +61,19 @@ pub(super) fn from_legacy(src: bo_binary::Workbook) -> Workbook {
             let mut cell = Cell::new(value);
             cell.style = c.style;
             // Newer functions carry the prefix of their file name (`_xlfn.`).
+            // §18.3.1.40 f: an array formula says the cells it fills.
+            let kind = c.array.map_or(FormulaKind::Normal, |[r1, r2, c1, c2]| {
+                let range = CellRange {
+                    first: CellRef::new(r1, c1),
+                    last: CellRef::new(r2, c2),
+                };
+                FormulaKind::Array {
+                    range: range.to_string().into(),
+                }
+            });
             cell.formula = c.formula.map(|f| Formula {
                 text: bo_formula::from_storage(&f),
+                kind,
                 ..Formula::default()
             });
             ws.cells.insert((c.row, c.col), cell);
@@ -120,6 +132,9 @@ pub(super) fn from_legacy(src: bo_binary::Workbook) -> Workbook {
             ),
         });
     }
+    for link in src.links {
+        bo_xlsx::extlink::append(&mut wb, link);
+    }
     for n in src.names {
         add_name(&mut wb, n);
     }
@@ -153,6 +168,16 @@ fn draw(
             bo_xlsx::normalise_chart(&mut chart);
             ws.charts.push(chart);
         }
+        bo_binary::Object::Control(c) => ws.form_controls.push(FormControl {
+            anchor: ControlAnchor {
+                from,
+                from_off,
+                to,
+                to_off,
+            },
+            placement: notes_cmd::xls_placement(d.keeps_place, d.keeps_size),
+            ..(**c).clone()
+        }),
         bo_binary::Object::Element(xml) => {
             #[allow(clippy::cast_possible_truncation)]
             let emu = |points: f64| (points * 12_700.0).round() as i64;

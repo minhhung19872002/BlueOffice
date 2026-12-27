@@ -3,6 +3,7 @@
 //! part, so they say where every shape is, which text it has and how it looks: a `composite`
 //! layout with one layout node per shape, placed by its share of the frame.
 
+use crate::diagram_layout::looks::{style_of, Depth};
 use crate::diagram_layout::{bullets, srgb, DiagramNode};
 use crate::diagram_rules::Labels;
 use std::fmt::Write as _;
@@ -43,6 +44,8 @@ pub(crate) struct Drawn {
     pub left: bool,
     /// The picture fill (`a:blipFill`) of a picture frame.
     pub picture: Option<String>,
+    /// Effects and solid of the look.
+    pub depth: Depth,
 }
 
 /// The shapes as the definitions have them. A thin bar at an angle becomes a line: a layout sizes a
@@ -77,7 +80,15 @@ pub(crate) fn labels(drawn: &[Drawn], standard: bool) -> Vec<String> {
         return drawn.iter().map(of).collect();
     }
     // Shapes that look the same share one.
-    let look = |d: &Drawn| (d.fill.clone(), d.line.clone(), d.line_w, d.ink.clone());
+    let look = |d: &Drawn| {
+        (
+            d.fill.clone(),
+            d.line.clone(),
+            d.line_w,
+            d.ink.clone(),
+            d.depth,
+        )
+    };
     let mut seen = Vec::new();
     drawn
         .iter()
@@ -271,7 +282,9 @@ pub(crate) fn ruled(
     outline: bool,
 ) -> (Vec<Drawn>, Vec<String>) {
     let white = || Some(srgb("FFFFFF"));
-    let line_w = (drawn.iter().find(|d| d.node.is_some())).map_or(12_700, |d| d.line_w);
+    let node = drawn.iter().find(|d| d.node.is_some());
+    let line_w = node.map_or(12_700, |d| d.line_w);
+    let depth = node.map(|d| d.depth).unwrap_or_default();
     let mut out = (Vec::new(), Vec::new());
     let mut add = |name: &str, d: Drawn| {
         if !labels.iter().any(|l| l == name) {
@@ -294,6 +307,7 @@ pub(crate) fn ruled(
                     line,
                     line_w,
                     ink,
+                    depth,
                     ..Drawn::default()
                 },
             );
@@ -332,10 +346,11 @@ pub(crate) fn style_labels(drawn: &[Drawn], labels: &[String]) -> String {
             w if w > 9_525 => 2,
             _ => 1,
         };
+        let (fill, effect, scene) = style_of(list.first().copied());
         let none = r#"<a:scrgbClr r="0" g="0" b="0"/>"#;
         let _ = write!(
             out,
-            r#"<dgm:styleLbl name="{name}"><dgm:scene3d><a:camera prst="orthographicFront"/><a:lightRig rig="threePt" dir="t"/></dgm:scene3d><dgm:sp3d/><dgm:txPr/><dgm:style><a:lnRef idx="{line}">{none}</a:lnRef><a:fillRef idx="1">{none}</a:fillRef><a:effectRef idx="0">{none}</a:effectRef><a:fontRef idx="minor"><a:schemeClr val="lt1"/></a:fontRef></dgm:style></dgm:styleLbl>"#
+            r#"<dgm:styleLbl name="{name}">{scene}<dgm:txPr/><dgm:style><a:lnRef idx="{line}">{none}</a:lnRef><a:fillRef idx="{fill}">{none}</a:fillRef><a:effectRef idx="{effect}">{none}</a:effectRef><a:fontRef idx="minor"><a:schemeClr val="lt1"/></a:fontRef></dgm:style></dgm:styleLbl>"#
         );
     }
     out
@@ -671,7 +686,7 @@ mod tests {
                     .filter(|p| !find(p, "a:blip").is_empty())
                     .filter(|p| find(p, "dgm:prSet")[0].attr("presAssocID") == doc)
                     .collect();
-                let wants = matches!(layout, Layout::Picture | Layout::PictureStrip);
+                let wants = layout.category() == dl::Category::Picture;
                 assert_eq!(framed.len(), usize::from(wants), "{layout:?}");
                 // Read again: the same nodes, layout and look.
                 let (again, lo) = dl::parse_data_model(&p.data, "/d.xml").unwrap();

@@ -13,6 +13,7 @@ import type {
   EditResult,
   PageDisplayList,
   PageSize,
+  SlideEraseMode,
   SlideInkStrokeIn,
 } from '@blueoffice/platform';
 import {
@@ -452,12 +453,7 @@ interface DrawPagesProps {
   replay: { page: number; backdrop: PageDisplayList; objects: DocInkObject[] } | null;
   onReplayDone: () => void;
   onStroke: (page: number, s: SlideInkStrokeIn) => Promise<void>;
-  onErase: (
-    page: number,
-    points: [number, number][],
-    radius: number,
-    mode: 'stroke' | 'point',
-  ) => void;
+  onErase: (page: number, points: [number, number][], radius: number, mode: SlideEraseMode) => void;
   onLasso: (page: number, path: [number, number][], add: boolean) => void;
   onMove: (dx: number, dy: number) => void;
 }

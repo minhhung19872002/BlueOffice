@@ -191,7 +191,7 @@ fn pages_are_the_same_and_only_theirs_is_read() {
     assert!(!a.doc.fully_loaded() && a.doc.fault().is_none());
     // A picture decoded ahead.
     for i in 0..8 {
-        while a.doc.pictures_pending(i) {
+        while a.doc.pictures_pending(i, 0.0) {
             std::thread::yield_now();
         }
         assert_eq!(drawn(&mut a.doc, i), drawn(&mut b, i));

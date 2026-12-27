@@ -3,10 +3,13 @@ use crate::*;
 use lopdf::{dictionary, Object, Stream};
 use std::time::{Duration, Instant};
 
-/// Two pages with an 800 × 800 picture (RGB, soft mask) each; both pictures are listed in one
+/// Two pages with a picture of `n` × `n` pixels (RGB, soft mask) each; both pictures are listed in one
 /// shared resource dictionary.
 fn doc() -> PdfDocument {
-    let n = 800_usize;
+    doc_of(800)
+}
+
+fn doc_of(n: usize) -> PdfDocument {
     let mut d = lopdf::Document::with_version("1.7");
     let mut list = lopdf::Dictionary::new();
     for k in 0..2_u8 {
@@ -55,7 +58,7 @@ fn doc() -> PdfDocument {
 
 fn wait(d: &mut PdfDocument, page: usize) {
     let end = Instant::now() + Duration::from_secs(60);
-    while d.pictures_pending(page) {
+    while d.pictures_pending(page, 0.0) {
         assert!(Instant::now() < end, "decoding ends");
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -82,12 +85,12 @@ fn a_picture_decoded_ahead_is_the_one_the_page_decodes() {
     );
     assert_eq!(pictures(&mut d, 1), direct);
     assert!(d.images.pending.is_empty());
-    assert!(!d.pictures_pending(1), "kept");
+    assert!(!d.pictures_pending(1, 0.0), "kept");
     // Rendering without waiting takes the running one.
     let mut d = doc();
-    d.pictures_pending(1);
+    d.pictures_pending(1, 0.0);
     assert_eq!(pictures(&mut d, 1), direct);
-    assert!(!d.pictures_pending(9), "no such page");
+    assert!(!d.pictures_pending(9, 0.0), "no such page");
 }
 
 #[test]
@@ -98,7 +101,7 @@ fn an_edit_uses_the_file_loaded_ahead() {
             d.warm_edit();
             d.warm_edit();
         }
-        d.pictures_pending(0);
+        d.pictures_pending(0, 0.0);
         d.rotate_pages(&[0], 1).expect("rotated");
         assert!(d.images.pending.is_empty());
         d.warm_edit();
@@ -107,6 +110,67 @@ fn an_edit_uses_the_file_loaded_ahead() {
     };
     assert_eq!(edited(true), edited(false));
     assert_eq!(edited(true).0, 90);
+}
+
+/// Width of the picture of page `i` drawn at `scale`, and the scale it is good for.
+fn width_at(d: &mut PdfDocument, i: usize, scale: f32) -> (Option<u32>, Option<f32>) {
+    let extra = RenderExtra {
+        picture_scale: scale,
+        ..RenderExtra::default()
+    };
+    let p = d
+        .render_extra(i, RenderOptions::default(), extra)
+        .expect("page");
+    (p.images.values().next().map(|i| i.width), p.sharp_to)
+}
+
+#[test]
+fn large_pictures_come_at_the_size_shown() {
+    // 1200 pixels on 200 points.
+    let mut d = doc_of(1200);
+    assert_eq!(width_at(&mut d, 0, 1.0), (Some(200), Some(1.0)));
+    // Smaller again: the kept one is good. Larger: decoded again.
+    assert_eq!(width_at(&mut d, 0, 0.5), (Some(200), Some(1.0)));
+    assert_eq!(width_at(&mut d, 0, 1.5), (Some(300), Some(1.5)));
+    assert_eq!(width_at(&mut d, 0, 4.0), (Some(1200), None));
+    // Printing, exports, objects: every pixel there is. Text alone: no picture.
+    assert_eq!(width_at(&mut d, 1, 0.5).0, Some(100));
+    assert_eq!(width_at(&mut d, 1, 0.0), (Some(1200), None));
+    assert_eq!(width_at(&mut d, 1, -1.0), (None, None));
+    // Decoded ahead for the size shown; for a smaller one it is not used.
+    for (ahead, shown, width) in [(1.0, 1.0, 200), (0.5, 1.0, 200), (1.0, 0.5, 200)] {
+        let mut d = doc_of(1200);
+        let end = Instant::now() + Duration::from_secs(60);
+        while d.pictures_pending(1, ahead) {
+            assert!(Instant::now() < end, "decoding ends");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(width_at(&mut d, 1, shown).0, Some(width));
+        assert!(d.images.pending.is_empty() && !d.pictures_pending(1, shown));
+    }
+}
+
+#[test]
+fn the_pictures_longest_not_used_go_first() {
+    let mut c = crate::interp::ImageCache::default();
+    let mut get = |key: &str| {
+        let mut made = false;
+        c.get_or(key, None, || {
+            made = true;
+            // 20 MB of the 64.
+            Some(Image {
+                width: 5_000,
+                height: 1_000,
+                pixels: vec![0; 20_000_000],
+            })
+        });
+        made
+    };
+    assert!(get("a") && get("b") && get("c"));
+    assert!(!get("a"), "kept");
+    assert!(get("d"), "in place of b");
+    assert!(!get("a") && !get("c") && !get("d"));
+    assert!(get("b"));
 }
 
 /// Timings, run by hand with `BO_SPEED28=<folder>` holding scan.pdf and long.pdf.
@@ -125,7 +189,7 @@ fn speed_of_scans_and_first_edits() {
     for i in 0..4 {
         if i > 1 {
             let t = Instant::now();
-            d.pictures_pending(i);
+            d.pictures_pending(i, 0.0);
             println!("start decoding page {i}: {:.1} ms", ms(t));
             wait(&mut d, i);
         }

@@ -5,7 +5,7 @@ use crate::color::ColorSpace;
 use crate::filters;
 use crate::font::{Font, FontCache, GlyphRef};
 use crate::function::Function;
-use crate::image::{self, Image};
+use crate::image::{self, Cut, Image};
 use crate::lexer::{Lexer, Op};
 use crate::store::Document;
 use crate::{RenderOptions, TextChar};
@@ -61,10 +61,21 @@ const PAGE_IMAGE_BYTES: usize = 768 << 20;
 /// Decoded pictures shared by the pages of a document.
 #[derive(Default)]
 pub(crate) struct ImageCache {
-    map: HashMap<String, Option<Arc<Image>>>,
+    map: HashMap<String, Held>,
     bytes: usize,
+    /// Counts the uses, for the least recently used.
+    clock: u64,
+    /// Device pixels per point the page is drawn at, 0: pictures at full size, below 0: no
+    /// pictures ([`crate::RenderExtra::picture_scale`]).
+    pub(crate) scale: f32,
     /// Pictures being decoded ahead (`prefetch28`).
     pub(crate) pending: HashMap<String, crate::prefetch28::Pending>,
+}
+
+/// A picture kept; `None`: it cannot be decoded.
+struct Held {
+    cut: Option<Cut>,
+    used: u64,
 }
 
 /// Decoded images kept for pages drawn again (a 1 202-page manual read to the end or searched
@@ -84,24 +95,56 @@ fn image_cache_bytes() -> usize {
 }
 
 impl ImageCache {
-    pub(crate) fn has(&self, key: &str) -> bool {
-        self.map.contains_key(key)
+    /// Whether the picture need not be decoded to be shown on `want` device pixels.
+    pub(crate) fn has(&self, key: &str, want: Option<(f32, f32)>) -> bool {
+        let held = self.map.get(key);
+        held.is_some_and(|h| h.cut.as_ref().is_none_or(|c| c.serves(want)))
     }
 
-    fn get_or(&mut self, key: &str, f: impl FnOnce() -> Option<Image>) -> Option<Arc<Image>> {
-        if let Some(v) = self.map.get(key) {
-            return v.clone();
+    pub(crate) fn get_or(
+        &mut self,
+        key: &str,
+        want: Option<(f32, f32)>,
+        f: impl FnOnce() -> Option<Image>,
+    ) -> Option<Cut> {
+        self.clock += 1;
+        if let Some(h) = self.map.get_mut(key) {
+            if h.cut.as_ref().is_none_or(|c| c.serves(want)) {
+                h.used = self.clock;
+                return h.cut.clone();
+            }
         }
+        // One decoded ahead for a smaller size than it is shown at now is of no use.
         let ahead = self.pending.remove(key).and_then(|h| h.join().ok());
-        let v = ahead.unwrap_or_else(f).map(Arc::new);
-        let n = v.as_ref().map_or(0, |i| i.pixels.len());
-        if self.bytes + n > image_cache_bytes() {
-            self.map.clear();
-            self.bytes = 0;
+        let cut = ahead
+            .filter(|c| c.as_ref().is_none_or(|c| c.serves(want)))
+            .unwrap_or_else(|| f().map(|i| Cut::new(i, want)));
+        self.keep(key, cut.clone());
+        cut
+    }
+
+    /// Keep a picture in place of those longest not used.
+    fn keep(&mut self, key: &str, cut: Option<Cut>) {
+        let size = |h: &Held| h.cut.as_ref().map_or(0, |c| c.image.pixels.len());
+        let new = Held {
+            cut,
+            used: self.clock,
+        };
+        if let Some(old) = self.map.remove(key) {
+            self.bytes -= size(&old);
         }
-        self.bytes += n;
-        self.map.insert(key.to_owned(), v.clone());
-        v
+        while self.bytes + size(&new) > image_cache_bytes() {
+            let held = self.map.iter().filter(|(_, h)| size(h) > 0);
+            let first = held.min_by_key(|(_, h)| h.used).map(|(k, _)| k.clone());
+            let Some(first) = first else {
+                break;
+            };
+            if let Some(old) = self.map.remove(&first) {
+                self.bytes -= size(&old);
+            }
+        }
+        self.bytes += size(&new);
+        self.map.insert(key.to_owned(), new);
     }
 }
 
@@ -121,6 +164,9 @@ pub(crate) struct Shared<'a> {
 pub(crate) struct Out {
     pub commands: Vec<Command>,
     pub images: HashMap<String, Arc<Image>>,
+    /// Device pixels per point up to which the pictures have a pixel for each one shown, when
+    /// some were made smaller.
+    pub sharp_to: Option<f32>,
     pub chars: Vec<TextChar>,
     /// Characters of identified marked content (§14.7.4.3) and of artifacts (§14.8.2.2).
     pub tags: Vec<crate::TagSpan>,
@@ -1642,7 +1688,7 @@ impl<'s, 'a> Interp<'s, 'a> {
         }
         match s.dict.get(b"Subtype").and_then(Object::as_name) {
             Ok(b"Image") => {
-                if self.hidden() {
+                if self.hidden() || self.sh.images.scale < 0.0 {
                     return;
                 }
                 let stencil = s
@@ -1670,8 +1716,9 @@ impl<'s, 'a> Interp<'s, 'a> {
                     .get(b"ColorSpace")
                     .ok()
                     .and_then(|o| self.color_space(o));
+                let want = self.shown_size();
                 let images = &mut *self.sh.images;
-                let img = images.get_or(&key, || {
+                let img = images.get_or(&key, want, || {
                     image::decode(&image::Params {
                         doc,
                         dict: &s.dict,
@@ -1680,9 +1727,16 @@ impl<'s, 'a> Interp<'s, 'a> {
                         fill,
                     })
                 });
-                if let Some(img) = img {
+                if let Some(cut) = img {
+                    if let Some((w, h)) = want.filter(|_| cut.times > 1) {
+                        let i = &cut.image;
+                        let more = (i.width as f32 / w.max(1.0)).min(i.height as f32 / h.max(1.0));
+                        let to = self.sh.images.scale * more;
+                        let had = self.out.sharp_to.unwrap_or(to);
+                        self.out.sharp_to = Some(had.min(to));
+                    }
                     let smooth = interpolate(doc, &s.dict);
-                    self.place_image(key, img, smooth);
+                    self.place_image(key, cut.image, smooth);
                 }
             }
             Ok(b"Form") => {
@@ -1848,8 +1902,14 @@ impl<'s, 'a> Interp<'s, 'a> {
         self.restore();
     }
 
+    /// Device pixels a picture drawn now covers; `None`: it is wanted at full size.
+    fn shown_size(&self) -> Option<(f32, f32)> {
+        let (s, m) = (self.sh.images.scale, self.gs.ctm);
+        (s > 0.0).then(|| (m[0].hypot(m[1]) * s, m[2].hypot(m[3]) * s))
+    }
+
     fn inline_image(&mut self, d: &Dictionary, data: &[u8]) {
-        if self.hidden() {
+        if self.hidden() || self.sh.images.scale < 0.0 {
             return;
         }
         let space = d
@@ -1886,12 +1946,15 @@ impl<'s, 'a> Interp<'s, 'a> {
         } else {
             format!("{key}{PIXELATED}")
         };
-        if !self.out.images.contains_key(&key) {
+        // One drawn a second time and larger may come with more pixels.
+        let had = self.out.images.get(&key).map(|i| i.pixels.len());
+        if had.is_none_or(|n| n < img.pixels.len()) {
             // Pictures past the page's share of memory are left out.
-            if self.image_bytes + img.pixels.len() > PAGE_IMAGE_BYTES {
+            let others = self.image_bytes - had.unwrap_or(0).min(self.image_bytes);
+            if others + img.pixels.len() > PAGE_IMAGE_BYTES {
                 return;
             }
-            self.image_bytes += img.pixels.len();
+            self.image_bytes = others + img.pixels.len();
             self.out.images.insert(key.clone(), img);
         }
         let alpha = self.gs.fill_alpha;

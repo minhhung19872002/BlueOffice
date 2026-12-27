@@ -26,6 +26,15 @@ static GLOBAL: &StatsAlloc<System> = &INSTRUMENTED_SYSTEM;
 /// The allocator counts every thread: one test at a time.
 static SERIAL: Mutex<()> = Mutex::new(());
 
+/// What is being done to the file, for the message about its peak.
+static STEP: Mutex<&str> = Mutex::new("");
+
+fn step(name: &'static str) {
+    if let Ok(mut s) = STEP.lock() {
+        *s = name;
+    }
+}
+
 /// Time for one file in an unoptimised build on a loaded machine.
 const BUDGET: Duration = Duration::from_secs(60);
 /// Heap in use above the level before the file.
@@ -42,6 +51,7 @@ fn in_use() -> i64 {
 const PAGES: usize = 6;
 
 fn look(d: &mut PdfDocument) {
+    step("lists");
     let _ = d.outline();
     let _ = d.annotations();
     let _ = d.comment_threads();
@@ -49,19 +59,24 @@ fn look(d: &mut PdfDocument) {
     let _ = d.form_fields();
     let _ = d.layers();
     let _ = d.articles();
+    step("structure");
     let _ = d.structure();
+    step("properties");
     let _ = d.doc_info();
     let _ = d.security_info();
     let _ = d.initial_view();
     let _ = d.print_presets();
     let _ = d.calculations();
     let _ = d.xmp_text();
+    step("space");
     let _ = d.audit_space();
+    step("attachments");
     for a in d.attachments().iter().take(20) {
         let _ = d.attachment_bytes(a);
     }
     let _ = d.embedded_files();
     for i in 0..d.page_count().min(PAGES) {
+        step("render");
         if let Ok(p) = d.render(i, RenderOptions::default()) {
             let t = TextLayer::new(p.chars);
             let _ = t.find("a", false, false);
@@ -74,13 +89,17 @@ fn look(d: &mut PdfDocument) {
 
 /// Everything a reader does with a file. Whether it opened.
 fn exercise(bytes: Vec<u8>) -> bool {
+    step("open");
     let _ = PdfDocument::needs_password(&bytes);
     let Ok(mut d) = PdfDocument::open(bytes.clone(), bo_pdfread::standard_fonts()) else {
         return false;
     };
     look(&mut d);
+    step("page objects");
     let _ = d.page_objects(0);
+    step("text blocks");
     let _ = d.styled_blocks(0);
+    step("comment");
     let _ = d.add_annotation(&NewAnnot {
         kind: AnnotKind::Highlight,
         page: 0,
@@ -96,6 +115,7 @@ fn exercise(bytes: Vec<u8>) -> bool {
             _ => Ok(()),
         };
     }
+    step("save");
     if let Ok(saved) = d.save() {
         let mut again = PdfDocument::open(saved, bo_pdfread::standard_fonts())
             .expect("what was saved opens again");
@@ -105,6 +125,7 @@ fn exercise(bytes: Vec<u8>) -> bool {
     }
     let mut d = PdfDocument::open(bytes, bo_pdfread::standard_fonts()).expect("opened before");
     let n = d.page_count();
+    step("pages");
     let _ = d.duplicate_pages(&[0]);
     let _ = d.rotate_pages(&[0], 1);
     if d.page_count() > 1 {
@@ -113,6 +134,7 @@ fn exercise(bytes: Vec<u8>) -> bool {
     let _ = d.insert_blank_page(0, 200.0, 200.0);
     let left = d.page_count();
     assert!(left >= n.min(1), "{left} pages of {n}");
+    step("full save");
     if let Ok(saved) = d.save_full(SaveOptions::default()) {
         let again = PdfDocument::open(saved, bo_pdfread::standard_fonts())
             .expect("a full save opens again");
@@ -136,10 +158,13 @@ fn run(name: &str, bytes: &[u8]) -> Result<bool, String> {
             r
         })
         .expect("thread");
-    let mut peak = 0;
+    let (mut peak, mut place) = (0, "");
     let tick = Duration::from_millis(2);
     while let Err(mpsc::RecvTimeoutError::Timeout) = rx.recv_timeout(tick) {
-        peak = peak.max(in_use() - base);
+        let now = in_use() - base;
+        if now > peak {
+            (peak, place) = (now, STEP.lock().map_or("", |s| *s));
+        }
         // A thread cannot be stopped: end the whole run with the file's name.
         if peak > MEMORY_CAP * 2 || started.elapsed() > 2 * BUDGET {
             keep(name, bytes);
@@ -155,13 +180,17 @@ fn run(name: &str, bytes: &[u8]) -> Result<bool, String> {
         format!("panicked: {}", text.unwrap_or_default())
     })?;
     if std::env::var_os("BO_PDF_FUZZ_TIMES").is_some() {
-        println!("{name}: {} MB, {:?}", peak >> 20, started.elapsed());
+        println!(
+            "{name}: {} MB ({place}), {:?}",
+            peak >> 20,
+            started.elapsed()
+        );
     }
     if started.elapsed() > BUDGET {
         return Err(format!("took {:?}", started.elapsed()));
     }
     if peak > MEMORY_CAP {
-        return Err(format!("{} MB of heap", peak >> 20));
+        return Err(format!("{} MB of heap ({place})", peak >> 20));
     }
     Ok(r)
 }

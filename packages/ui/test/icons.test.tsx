@@ -25,10 +25,13 @@ describe('icon set', () => {
         const { container, unmount } = render(<Icon name={id} size={size} />);
         const svg = container.querySelector('svg');
         expect(svg, id).not.toBeNull();
-        expect(svg!.getAttribute('viewBox'), id).toBe('0 0 24 24');
+        // The coloured pictures of the Info tiles are drawn on the grid of their own size.
+        const grid =
+          svg!.getAttribute('viewBox') === '0 0 32 32' && id.startsWith('info.') ? 32 : 24;
+        expect(svg!.getAttribute('viewBox'), id).toBe(`0 0 ${grid} ${grid}`);
         expect(svg!.getAttribute('width'), id).toBe(String(size));
         // One weight for the set; only the letter B shows its command by being heavier.
-        const weight = id === 'format.bold' ? '2.75' : '1.5';
+        const weight = id === 'format.bold' ? '2.75' : grid === 32 ? '1.2' : '1.5';
         expect(svg!.getAttribute('stroke-width'), id).toBe(weight);
         unmount();
       }

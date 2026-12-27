@@ -8,6 +8,7 @@
 //! * [`geometry`] — column widths / row heights, offsets, hidden, merges, hit-testing.
 #![forbid(unsafe_code)]
 
+pub mod across;
 pub mod advfilter;
 pub mod analysis;
 pub mod band;

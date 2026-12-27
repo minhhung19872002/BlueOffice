@@ -6709,7 +6709,13 @@ impl SheetEngine {
                 let mut h: f64 = 0.0;
                 for (&(rr, cc), cell) in ws.cells.range((r, 0)..=(r, MAX_COLS)) {
                     if non_empty(cell) && !in_merge(rr, cc) {
-                        let width = geom.col_width(cc);
+                        let width = bo_sheet::across::wrap_width(
+                            ws,
+                            &wb.styles,
+                            &ws.merges,
+                            CellRef::new(rr, cc),
+                            &|c| geom.col_width(c),
+                        );
                         let fonts = &mut self.fonts;
                         h = h.max(
                             bo_sheet::render::measure_cell(
@@ -6734,7 +6740,13 @@ impl SheetEngine {
         } else {
             let mut widths = std::collections::HashMap::<u32, f64>::new();
             for (&(rr, cc), cell) in &ws.cells {
-                if cc >= first && cc <= last && non_empty(cell) && !in_merge(rr, cc) {
+                let over = |at| bo_sheet::across::is_centred_over(ws, &wb.styles, &ws.merges, at);
+                if cc >= first
+                    && cc <= last
+                    && non_empty(cell)
+                    && !in_merge(rr, cc)
+                    && !over(CellRef::new(rr, cc))
+                {
                     let width = geom.col_width(cc);
                     let fonts = &mut self.fonts;
                     let w =

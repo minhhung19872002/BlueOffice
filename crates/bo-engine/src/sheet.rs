@@ -4729,14 +4729,7 @@ impl SheetEngine {
                 Some(ppp) => {
                     let locale = self.locale;
                     let text_of = |c: &Cell| format_cell(wb, c, &locale).text;
-                    SheetGeometry::for_display(
-                        ws,
-                        &wb.styles,
-                        &mut self.fonts,
-                        ppp,
-                        self.paper,
-                        &text_of,
-                    )
+                    SheetGeometry::for_display(ws, &wb.styles, &mut self.fonts, ppp, &text_of)
                 }
                 None => match self.screen_ppp {
                     Some(ppp) => {

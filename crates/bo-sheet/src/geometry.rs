@@ -101,6 +101,68 @@ pub(crate) fn row_px(name: &str, size: f64, fonts: &mut FontManager, ppp: f64) -
     (line * em).round() + 2.0
 }
 
+/// Dots a point of the printer whose dots the reference lays pages out in.
+pub(crate) const DOTS: f64 = 600.0 / 72.0;
+
+/// Device pixels a point of the 120 dpi screen the pages were measured with.
+pub const PAGE_PPP: f64 = 120.0 / 72.0;
+
+/// Pixels a line of the font `name` has above and below its baseline and between it and the
+/// next, at `ppp` device pixels a point; each part is whole.
+pub(crate) fn line_px(name: &str, size: f64, fonts: &mut FontManager, ppp: f64) -> (f64, f64, f64) {
+    let em = (size * ppp).round().max(1.0);
+    let part = |v: i16, upem: f64| (f64::from(v) * em / upem).round();
+    (fonts.resolve(name, false, false)).map_or(
+        ((0.95 * em).round(), (0.27 * em).round(), 0.0),
+        |face| {
+            let info = fonts.info(face);
+            let upem = f64::from(info.units_per_em.max(1));
+            (
+                part(info.ascender, upem),
+                -part(info.descender, upem),
+                part(info.line_gap, upem),
+            )
+        },
+    )
+}
+
+/// Pixels from the baseline of text at the bottom of a cell to the cell's edge, for one font: what
+/// its line has below the baseline, and one.
+pub(crate) fn below_px(name: &str, size: f64, fonts: &mut FontManager, ppp: f64) -> f64 {
+    line_px(name, size, fonts, ppp).1 + 1.0
+}
+
+/// How far the text at the bottom of a cell stands above its edge. All cells of a row have one
+/// baseline, that of the font reaching furthest down (see [`below_px`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Under {
+    /// Device pixels a point the fonts are measured at.
+    pub(crate) ppp: f64,
+    /// Points of a pixel below the baseline.
+    unit: f64,
+    /// Points less.
+    less: f64,
+}
+
+impl Under {
+    fn screen(ppp: f64) -> Under {
+        Under {
+            ppp,
+            unit: 1.0 / ppp,
+            less: 0.0,
+        }
+    }
+
+    /// Points for `px` of [`below_px`]; on paper in whole dots.
+    pub(crate) fn points(&self, px: f64) -> f64 {
+        if self.less > 0.0 {
+            (px * self.unit * DOTS).round() / DOTS - self.less
+        } else {
+            px * self.unit
+        }
+    }
+}
+
 /// Whether a row or the sheet's format says where its text stands (`x14ac:dyDescent`,
 /// [MS-XLSX]): its height was fitted when the file was written.
 fn fitted(attrs: &[bo_model::sheet::RawAttr]) -> bool {
@@ -112,17 +174,16 @@ fn fitted(attrs: &[bo_model::sheet::RawAttr]) -> bool {
 /// The reference takes heights nobody set from the file only where they were fitted (rows and
 /// format with `dyDescent`, measured black-box): such a row without `ht` has the file's
 /// `defaultRowHeight`, rows not in the file that of the screen. Heights in other files that are
-/// those of the default font follow the screen, and so do all on `paper`.
+/// those of the default font follow the screen.
 fn screen_rows(
     ws: &Worksheet,
     metrics: &SheetMetrics,
     ppp: f64,
     default: f64,
-    paper: bool,
 ) -> Vec<(u32, u32, f64)> {
     let px = |h: f64| (h * ppp).round() / ppp;
     let file_default = ws.format.default_row_height;
-    let kept = !paper && fitted(&ws.format.attrs);
+    let kept = fitted(&ws.format.attrs);
     ws.rows
         .iter()
         .filter_map(|(&i, r)| {
@@ -335,6 +396,7 @@ pub struct SheetGeometry {
     /// Device pixels a point of the screen lines are broken and numbers fitted for
     /// ([`crate::fit`]), `None` for paper.
     pub screen: Option<f64>,
+    pub(crate) under: Under,
     merges: Vec<CellRange>,
 }
 
@@ -395,14 +457,14 @@ impl SheetGeometry {
             rows: Axis::new(row_default, MAX_ROWS, rows),
             metrics,
             screen: Some(crate::fit::PLAIN),
+            under: Under::screen(crate::fit::PLAIN),
             merges: ws.merges.clone(),
         }
     }
 
     /// The file's geometry with rows in whole pixels of a screen of `ppp` device pixels a point
     /// at 100 % zoom: rows without a height of their own are as high as the reference has them
-    /// for the default font ([`ROW_PX`]), set heights are rounded. Columns stay as they are, and
-    /// so does paper, which has the heights of the file.
+    /// for the default font ([`ROW_PX`]), set heights are rounded. Columns stay as they are.
     pub fn for_screen_rows(
         ws: &Worksheet,
         styles: &Stylesheet,
@@ -417,11 +479,7 @@ impl SheetGeometry {
             Some(h) if ws.format.custom_height => (h * ppp).round(),
             _ => default_row_px(styles, fonts, ppp),
         } / ppp;
-        g.rows = Axis::new(
-            default,
-            MAX_ROWS,
-            screen_rows(ws, &g.metrics, ppp, default, false),
-        );
+        g.rows = Axis::new(default, MAX_ROWS, screen_rows(ws, &g.metrics, ppp, default));
         g
     }
 
@@ -433,37 +491,27 @@ impl SheetGeometry {
     ///
     /// Rows without a stored height grow to their content as the reference fits them on
     /// opening: wrapped text over the column width, vertical (stacked) and rotated text,
-    /// fonts larger than the default; `text_of` gives a cell's displayed text. Pages (`paper`)
-    /// keep the plain rule for rows of the default font: its line and 2 px.
+    /// fonts larger than the default; `text_of` gives a cell's displayed text. Pages are made from
+    /// these rows ([`SheetGeometry::for_print`]).
     pub fn for_display(
         ws: &Worksheet,
         styles: &Stylesheet,
         fonts: &mut FontManager,
         ppp: f64,
-        paper: bool,
         text_of: &dyn Fn(&bo_model::sheet::Cell) -> String,
     ) -> SheetGeometry {
         let mut g = Self::new(ws, styles, fonts);
         if !(ppp.is_finite() && ppp > 0.0) {
             return g;
         }
-        g.screen = (!paper).then_some(ppp);
+        g.screen = Some(ppp);
+        g.under = Under::screen(ppp);
         if ws.format.zero_height {
             return g;
         }
         let f = styles.fonts.first();
         let name = f.and_then(|f| f.name.as_deref()).unwrap_or("Calibri");
         let size = f.and_then(|f| f.size).unwrap_or(11.0);
-        let line = fonts
-            .resolve(name, false, false)
-            .map_or(size * 15.0 / 11.0 - 1.5, |face| {
-                let info = fonts.info(face);
-                let upem = f64::from(info.units_per_em.max(1));
-                f64::from(
-                    i32::from(info.ascender) - i32::from(info.descender) + i32::from(info.line_gap),
-                ) * size
-                    / upem
-            });
         // Columns with a stored width count characters of the digit width at this scale in
         // whole pixels (§18.3.1.13 with the screen's MDW): Calibri 11 has 9 px digits at
         // 120 dpi, so a 16-character column is 144 px as measured on the reference, not
@@ -505,14 +553,12 @@ impl SheetGeometry {
             g.cols = Axis::new(g.cols.default, MAX_COLS, cols);
             g.metrics.screen_digit = Some((mdw, ppp));
         }
-        let auto = ((line * ppp).round() + 2.0) / ppp;
         let file_default = ws.format.default_row_height;
         let default = match file_default {
             Some(h) if ws.format.custom_height => (h * ppp).round() / ppp,
-            _ if paper => auto,
             _ => default_row_px(styles, fonts, ppp) / ppp,
         };
-        let mut rows = screen_rows(ws, &g.metrics, ppp, default, paper);
+        let mut rows = screen_rows(ws, &g.metrics, ppp, default);
         let fitted = Self::fit_rows(ws, styles, fonts, &g, ppp, default, text_of);
         rows.extend(fitted);
         g.rows = Axis::new(default, MAX_ROWS, rows);
@@ -525,6 +571,11 @@ impl SheetGeometry {
     /// narrower than on the screen. Measured black-box in points, width 8.11 (default) and 50:
     /// Calibri 11 50.4 and 286.2 (screen 48 and 274.2), Arial 10 49.2 and 280.2 (48, 274.2),
     /// Times New Roman 12 52.8 and 304.2 (the same), Calibri 14 61.2 and 358.2 (62.4, 364.2).
+    ///
+    /// Rows are as many times higher than on the screen as a row of the default font is: on paper
+    /// that has its line in dots and 8 dots, on the screen its pixels ([`ROW_PX`]). Measured
+    /// black-box with ten default fonts of 8 to 20 points: Calibri 11 has 121 dots for 24 pixels,
+    /// and a row of 100 pixels 504 dots; Arial 10 103 for 22 and 468.
     #[must_use]
     pub fn for_print(
         mut self,
@@ -532,17 +583,31 @@ impl SheetGeometry {
         styles: &Stylesheet,
         fonts: &mut FontManager,
     ) -> SheetGeometry {
-        /// Dots a point of the printer.
-        const DOTS: f64 = 600.0 / 72.0;
-        /// Pixels a point of the 120 dpi screen the default widths were measured on.
-        const SCREEN: f64 = 120.0 / 72.0;
-        self.screen = None;
+        let ppp = self.screen.take().unwrap_or(PAGE_PPP);
         let f = styles.fonts.first();
         let name = f.and_then(|f| f.name.as_deref()).unwrap_or("Calibri");
         let size = f.and_then(|f| f.size).unwrap_or(11.0);
         if !(size.is_finite() && size > 0.0) {
             return self;
         }
+        let px = row_px(name, size, fonts, ppp);
+        let (above, below, gap) = line_px(name, size, fonts, DOTS);
+        let dots = (above + below + gap + 8.0) / px;
+        // Whole dots; the reference drops a part of one.
+        let row = |h: f64| ((h * ppp).round() * dots + 0.06).floor() / DOTS;
+        self.rows = Axis::new(
+            row(self.rows.default),
+            MAX_ROWS,
+            (self.rows.overrides.iter())
+                .map(|&(a, b, h)| (a, b, row(h)))
+                .collect(),
+        );
+        self.metrics.default_row_height_pt = row(px / ppp);
+        self.under = Under {
+            ppp,
+            unit: (below + 8.0) / DOTS / below_px(name, size, fonts, ppp),
+            less: 1.0 / DOTS,
+        };
         let digit_pt = fonts
             .resolve(name, false, false)
             .map_or(size * 0.507, |face| {
@@ -552,7 +617,7 @@ impl SheetGeometry {
             });
         // The font has a whole number of dots, and so has its digit.
         let mdw = (digit_pt / size * (size * DOTS).round()).round().max(1.0);
-        let screen_mdw = (digit_pt * SCREEN).round().max(1.0);
+        let screen_mdw = (digit_pt * PAGE_PPP).round().max(1.0);
         let widen = if ws
             .views
             .first()

@@ -1,0 +1,2 @@
+linux: test -p bo-sheet -p bo-engine --no-fail-fast
+windows: build --release -p bo-cli

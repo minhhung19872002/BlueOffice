@@ -20,7 +20,7 @@ use crate::cell_layout::{
 };
 use crate::cf::CellFormat;
 use crate::color::resolve_color;
-use crate::geometry::{col_to_letters, Rect, SheetGeometry, SheetMetrics, PT_PER_PX};
+use crate::geometry::{self, col_to_letters, Rect, SheetGeometry, SheetMetrics, PT_PER_PX};
 use crate::numfmt::{format_code, FormatOptions, Formatted, Locale, NumberFormat};
 use crate::rich::{within, RichFit, Run};
 use crate::viewport::{PaneKind, PaneRegion, ViewLayout, Viewport};
@@ -392,6 +392,8 @@ pub fn render_viewport(
         geom,
         opts,
         fonts,
+        below: None,
+        rows_below: std::collections::HashMap::new(),
         theme: wb.theme.as_ref(),
         out: &mut page.commands,
     };
@@ -448,6 +450,10 @@ struct Renderer<'a> {
     geom: &'a SheetGeometry,
     opts: &'a RenderOptions,
     fonts: &'a mut FontManager,
+    /// Pixels the fonts of the cell styles need below the baseline ([`geometry::below_px`]), the
+    /// first for the workbook's own font, and those of the rows seen so far.
+    below: Option<Vec<f64>>,
+    rows_below: std::collections::HashMap<u32, f64>,
     theme: Option<&'a ThemeColors>,
     out: &'a mut Vec<Command>,
 }
@@ -2241,7 +2247,15 @@ impl Renderer<'_> {
         } else {
             Self::screen_rect(p, self.geom.range_rect(block))
         };
-        let pad = 2.0 * PT_PER_PX;
+        // On paper the reference leaves four dots and a quarter of a digit of the cell's font, up
+        // to whole dots, beside a text (measured black-box: Calibri and Arial, 8 to 36 points).
+        let printed = (self.opts.paper)
+            .then(|| crate::fit::FitFont::new(&font, self.fonts, geometry::DOTS))
+            .flatten();
+        let pad = match &printed {
+            Some(fit) => (fit.quarter() + 4.0) * PRINTER_DOT,
+            None => 2.0 * PT_PER_PX,
+        };
         let mut own_indent = f64::from(align.indent.unwrap_or(0)) * self.geom.metrics.indent_pt;
         // An indent moves a centred block half its width (measured black-box).
         let shift = if across == Some(Across::Center) {
@@ -2325,6 +2339,7 @@ impl Renderer<'_> {
         // by (value − 90) degrees, 255 = vertical (stacked) text.
         if let Some(rot) = rotation {
             self.open_block(p, block);
+            let pad = 2.0 * PT_PER_PX;
             let v = align.vertical.as_deref();
             let text = fmt.text.replace('\n', " ");
             self.out.push(Command::PushClip {
@@ -2421,24 +2436,47 @@ impl Renderer<'_> {
         // A General number too wide for its column shows fewer decimals, then scientific
         // notation, before `#` (black-box behaviour of desktop spreadsheets for the General
         // format, ECMA-376 Part 1, §18.8.30 numFmtId 0).
-        // On a screen lines are broken and numbers fitted in whole pixels (see `fit`), where the
-        // font's own are known.
-        let fit = self
-            .geom
-            .screen
-            .filter(|_| !self.opts.paper && !shrinks)
-            .and_then(|ppp| crate::fit::FitFont::new(&font, self.fonts, ppp))
+        // Lines are broken and numbers fitted in whole pixels of the screen or whole dots of the
+        // paper (see `fit`), where the font's own are known.
+        let paper = printed.is_some();
+        let ppp = if paper {
+            Some(geometry::DOTS)
+        } else {
+            self.geom.screen.filter(|_| !self.opts.paper)
+        };
+        let fit = ppp
+            .filter(|_| !shrinks)
+            .and_then(|ppp| match &printed {
+                Some(fit) => Some(fit.clone()),
+                None => crate::fit::FitFont::new(&font, self.fonts, ppp),
+            })
             .filter(crate::fit::FitFont::exact)
-            .zip(self.geom.screen);
+            .zip(ppp);
         // Points a number of `extent` pixels needs.
         let needs = |f: &crate::fit::FitFont, extent: f64, ppp: f64| {
-            (extent + f.pad()) / ppp - 2.0 * pad - 1e-6
+            let beside = if paper { f.paper_pad() } else { f.pad() };
+            (extent + beside) / ppp - 2.0 * pad - 1e-6
+        };
+        let line_room = |f: &crate::fit::FitFont, width: f64| {
+            if paper {
+                f.paper_line_room(width)
+            } else {
+                f.line_room(width)
+            }
         };
         if let (CellValue::Number(n), false) = (&cell.value, as_formula) {
             let general = self.xf(cell).map_or(0, |x| x.num_fmt_id) == 0;
             let decimal = self.opts.locale.decimal;
             let mut shows = |t: &str| match &fit {
-                Some((fit, ppp)) => needs(fit, fit.extent(self.fonts, t), *ppp) <= avail,
+                Some((fit, ppp)) => {
+                    // Decimals need half a digit more on paper (measured black-box).
+                    let more = if paper && t.contains(decimal) {
+                        fit.half_digit()
+                    } else {
+                        0.0
+                    };
+                    needs(fit, fit.extent(self.fonts, t) + more, *ppp) <= avail
+                }
                 None => self.measure(face, t, size) <= avail,
             };
             if general && !fmt.invalid && !shows(&fmt.text) {
@@ -2467,7 +2505,7 @@ impl Renderer<'_> {
                 let runs: Vec<Run> = parts.iter().map(|p| p.run.clone()).collect();
                 let pixels = fit.as_ref().and_then(|(fit, ppp)| {
                     let rich = RichFit::new(&runs, self.fonts, *ppp).filter(RichFit::exact)?;
-                    Some((fit.line_room(rect.w - indent), rich, *ppp))
+                    Some((line_room(fit, rect.w - indent), rich, *ppp))
                 });
                 ranges = match pixels {
                     Some((room, rich, ppp)) => wrap_ranges(&text, room, &mut |r| {
@@ -2483,7 +2521,7 @@ impl Renderer<'_> {
         } else if wraps {
             lines = match &fit {
                 Some((fit, ppp)) => {
-                    let room = fit.line_room(rect.w - indent);
+                    let room = line_room(fit, rect.w - indent);
                     wrap_lines(&text, room, &mut |t| fit.extent(self.fonts, t) / ppp)
                 }
                 None => wrap_lines(&text, avail, &mut |t| self.measure(face, t, size)),
@@ -2625,10 +2663,6 @@ impl Renderer<'_> {
             w: f(clip.w),
             h: f(clip.h),
         });
-        // The last line's gap below the descent is not part of the block: bottom-aligned text
-        // sits on the cell's bottom edge with only the descent under its baseline, as on desktop
-        // spreadsheets (measured black-box: Calibri 11 at 120 dpi, baseline 5 px above the
-        // gridline).
         // On a screen lines are as far apart as rows of one line are high, as the reference has
         // them and as a row fitted to them has room for.
         let line_h = match self.geom.screen {
@@ -2663,9 +2697,19 @@ impl Renderer<'_> {
         };
         // §18.18.88 ST_VerticalAlignment (default bottom).
         let top = match align.vertical.as_deref() {
+            Some("top") if self.opts.paper => {
+                rect.y
+                    + 4.0 * PRINTER_DOT
+                    + f64::from(info.line_gap.max(0)) * f64::from(size) / upem
+            }
             Some("top") => rect.y + pad / 2.0,
             Some("center" | "justify" | "distributed") => rect.y + (rect.h - total_h) / 2.0,
-            _ => rect.y + rect.h - total_h - pad / 2.0,
+            // Text at the bottom has its last baseline where the font reaching furthest down
+            // in the row has it, whatever its own size (measured black-box).
+            _ => {
+                let last = rows.last().map_or(descent, |l| l.descent);
+                rect.y + rect.h - total_h + last - self.under(at, merges, p.cols.end)
+            }
         };
         if let Some((d, b)) = drill.and_then(|d| Some((d, d.button?))) {
             let before = own_indent + d.shift - crate::pivot::drill::SHIFT;
@@ -2725,6 +2769,63 @@ impl Renderer<'_> {
             }
         }
         self.out.push(Command::PopClip);
+    }
+
+    /// Points between the baseline of text at the bottom of the cell `at` and the cell's edge.
+    fn under(&mut self, at: CellRef, merges: &[CellRange], cols: u32) -> f64 {
+        let under = self.geom.under;
+        let below = self.below.take().unwrap_or_else(|| {
+            let styles = &self.wb.styles;
+            let mut of = |font: Option<&bo_model::sheet::Font>| {
+                let name = font.and_then(|f| f.name.as_deref()).unwrap_or("Calibri");
+                let size = font.and_then(|f| f.size).unwrap_or(11.0);
+                geometry::below_px(name, size, self.fonts, under.ppp)
+            };
+            let fonts: Vec<f64> = styles.fonts.iter().map(|f| of(Some(f))).collect();
+            let own = fonts.first().copied().unwrap_or_else(|| of(None));
+            let font = |x: &CellXf| fonts.get(x.font_id as usize).copied().unwrap_or(own);
+            std::iter::once(own)
+                .chain(styles.cell_xfs.iter().map(font))
+                .collect()
+        });
+        let own = below[0];
+        let most = below.iter().copied().fold(own, f64::max);
+        let of = |style: u32| below.get(style as usize + 1).copied().unwrap_or(own);
+        let rich = |r: &mut Self, cell: &Cell| {
+            let CellValue::RichText(runs) = &cell.value else {
+                return 0.0;
+            };
+            (runs.iter().filter_map(|r| r.font.as_ref()))
+                .map(|f| {
+                    let name = f.name.as_deref().unwrap_or("Calibri");
+                    geometry::below_px(name, f.size.unwrap_or(11.0), r.fonts, under.ppp)
+                })
+                .fold(0.0, f64::max)
+        };
+        let px = if merges.iter().any(|m| m.contains(at)) {
+            let cell = self.ws.cell(at.row, at.col);
+            cell.map_or(own, |c| own.max(of(c.style)).max(rich(self, c)))
+        } else if let Some(px) = self.rows_below.get(&at.row) {
+            *px
+        } else {
+            // Fonts of parts of a text count too; far to the right nothing looks for them.
+            let near = 0..cols.max(1024);
+            let mut px = own;
+            for (&(_, c), cell) in self.ws.cells.range((at.row, 0)..=(at.row, u32::MAX)) {
+                if px >= most && !near.contains(&c) {
+                    break;
+                }
+                let need = of(cell.style).max(rich(self, cell));
+                let here = CellRef::new(at.row, c);
+                if need > px && merges.iter().all(|m| !m.contains(here)) {
+                    px = need;
+                }
+            }
+            self.rows_below.insert(at.row, px);
+            px
+        };
+        self.below = Some(below);
+        under.points(px)
     }
 
     /// The label of a row or column: in the middle, a tall row's on the line where its cells

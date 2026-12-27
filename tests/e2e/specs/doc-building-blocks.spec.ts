@@ -145,6 +145,7 @@ test('header, page number and cover page galleries of the library', async ({ pag
   await expect(words(page)).toHaveText('3 từ');
 
   await page.getByTestId('page-number-gallery').click();
+  await page.locator('[data-place="bottom"]').click();
   await page
     .locator('[data-testid="block-gallery-pageNumber"] [data-block="Số trang – Trang X / Y"]')
     .click();
@@ -183,4 +184,20 @@ test('header, page number and cover page galleries of the library', async ({ pag
   await cmd(page, 'insert.header').click();
   await expect(cmd(page, 'hf.close')).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test('Page Number: a number at the caret and one in the margin', async ({ page }) => {
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await insertTab(page);
+  await page.getByTestId('page-number-gallery').click();
+  await page.locator('[data-place="current"]').hover();
+  await page.locator('[data-design="pageX"]').click();
+  await expect(page.getByTestId('doc-a11y-mirror')).toContainText('Trang 1');
+  await page.getByTestId('page-number-gallery').click();
+  await page.locator('[data-place="margins"]').click();
+  await page.locator('[data-block="Số trang – Lề phải"]').click();
+  // It is in the header, which is open now.
+  await expect(cmd(page, 'hf.close')).toBeVisible();
 });

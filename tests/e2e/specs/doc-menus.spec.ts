@@ -18,16 +18,16 @@ test('Format Shape: the pane follows the shape and writes what is set', async ({
   await shapeMenu(page, 280, 201);
   await cmd(page, 'shape.formatPane').click();
   const pane = page.getByTestId('format-shape-pane');
-  await expect(pane.getByTestId('shape-fill-kind')).toHaveValue('solid');
+  await expect(pane.getByTestId('shape-fill-kind-solid')).toBeChecked();
   const width = pane.getByTestId('shape-line-width');
   await width.fill('6');
   await width.press('Enter');
-  await pane.getByTestId('shape-fill-kind').selectOption('gradient');
+  await pane.getByTestId('shape-fill-kind-gradient').click();
   await expect(pane.getByTestId('shape-gradient-kind')).toHaveValue('linear');
   await pane.getByTestId('format-shape-tab-effects').click();
   await pane.getByTestId('shape-glow').click();
   await expect(pane.getByTestId('shape-glow')).toBeChecked();
-  await expect(pane.getByTestId('shape-glow-size')).toHaveValue('8');
+  await expect(pane.getByTestId('shape-glow-size')).toHaveValue('8 pt');
   const xml = documentXml(await save(page));
   for (const part of ['w="76200"', '<a:gradFill', '<a:glow rad="101600"'])
     expect(xml).toContain(part);
@@ -38,9 +38,9 @@ test('Set as Default Shape, a link on a shape, Save as Picture', async ({ page }
   await draw(page, 'rect', [200, 200, 160, 80]);
   await shapeMenu(page, 280, 201);
   await cmd(page, 'shape.formatPane').click();
-  const kind = page.getByTestId('shape-fill-kind');
-  await kind.selectOption('none');
-  await expect(kind).toHaveValue('none');
+  const kind = page.getByTestId('shape-fill-kind-none');
+  await kind.click();
+  await expect(kind).toBeChecked();
 
   await shapeMenu(page, 280, 201);
   await cmd(page, 'shape.setDefault').click();
@@ -61,7 +61,7 @@ test('Set as Default Shape, a link on a shape, Save as Picture', async ({ page }
 
   // The next shape has the look that was set.
   await draw(page, 'ellipse', [200, 400, 160, 80]);
-  await expect(kind).toHaveValue('none');
+  await expect(kind).toBeChecked();
   expect(documentXml(await save(page))).toContain('<a:hlinkClick');
 });
 

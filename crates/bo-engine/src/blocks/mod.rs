@@ -402,11 +402,11 @@ enum GalleryTarget {
 }
 
 /// Target of a block by its gallery (§17.18.15): headers and top page numbers
-/// replace the header, footers and bottom page numbers the footer, cover pages go
+/// replace the header (page numbers in the margins join it), footers and bottom page numbers the footer, cover pages go
 /// to the start of the document, everything else to the caret.
 fn gallery_target(gallery: &str) -> GalleryTarget {
     match gallery {
-        "hdrs" | "custHdrs" | "pgNumT" | "custPgNumT" => GalleryTarget::Header,
+        "hdrs" | "custHdrs" | "pgNumT" | "custPgNumT" | "pgNumMargins" => GalleryTarget::Header,
         "ftrs" | "custFtrs" | "pgNumB" | "custPgNumB" => GalleryTarget::Footer,
         "coverPg" | "custCoverPg" => GalleryTarget::Cover,
         _ => GalleryTarget::Caret,
@@ -649,6 +649,7 @@ impl crate::Engine {
                             section,
                             header: t == GalleryTarget::Header,
                             variant,
+                            keep: part.props.gallery == "pgNumMargins",
                         }
                     }
                     GalleryTarget::Cover => {

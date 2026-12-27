@@ -11462,6 +11462,22 @@
         "name": "Số trang – Trên giữa",
         "description": "Số trang ở giữa lề trên (thể thức văn bản hành chính)"
       },
+      "pageBottomLeft": {
+        "name": "Số trang – Dưới trái",
+        "description": "Số trang bên trái chân trang"
+      },
+      "pageTopLeft": {
+        "name": "Số trang – Trên trái",
+        "description": "Số trang bên trái đầu trang"
+      },
+      "pageMarginLeft": {
+        "name": "Số trang – Lề trái",
+        "description": "Số trang giữa chiều cao trang, ở lề trái"
+      },
+      "pageMarginRight": {
+        "name": "Số trang – Lề phải",
+        "description": "Số trang giữa chiều cao trang, ở lề phải"
+      },
       "pageTopRight": {
         "name": "Số trang – Trên phải",
         "description": "\"Trang X / Y\" bên phải đầu trang"
@@ -11576,6 +11592,16 @@
       "description": "Mô tả",
       "behavior": "Tuỳ chọn",
       "store": "Lưu vào"
+    },
+    "pageNumber": {
+      "top": "Đầu trang",
+      "bottom": "Cuối trang",
+      "margins": "Lề trang",
+      "current": "Vị trí hiện tại",
+      "plain": "Chỉ có số",
+      "pageX": "Trang X",
+      "pageXofY": "Trang X / Y",
+      "word": "Trang"
     },
     "menu": {
       "empty": "Thư viện này chưa có khối nào.",

@@ -118,19 +118,27 @@ export function useBlocks(query: Run): [BlockInfo[] | null, () => void] {
 /** Blocks of one ribbon gallery grouped by category; a click inserts the block. */
 export function BlockGallery({
   group,
+  galleries,
+  quiet = false,
   query,
   onPick,
 }: {
   group: BlockGalleryGroup;
+  /** Only the blocks of these galleries of the group (§17.18.15 `ST_DocPartGallery`). */
+  galleries?: readonly string[];
+  /** Nothing instead of the message when there is no block. */
+  quiet?: boolean;
   query: Run;
   onPick: (block: BlockInfo) => void;
 }) {
   const { t } = useTranslation();
   const [list] = useBlocks(query);
   if (!list) return <div className={styles.hint}>…</div>;
-  const blocks = blocksOfGroup(list, group);
+  const blocks = blocksOfGroup(list, group).filter(
+    (b) => !galleries || galleries.includes(b.gallery),
+  );
   if (blocks.length === 0)
-    return (
+    return quiet ? null : (
       <div className={styles.hint} data-testid="blocks-empty">
         {t('blocks.menu.empty')}
       </div>
@@ -140,7 +148,7 @@ export function BlockGallery({
     <div className={own.gallery} data-testid={`block-gallery-${group}`}>
       {categories.map((c) => (
         <section key={c}>
-          <h4 className={own.category}>{c}</h4>
+          {categories.length > 1 && <h4 className={own.category}>{c}</h4>}
           {blocks
             .filter((b) => categoryLabel(b, t) === c)
             .map((b) => (
@@ -165,12 +173,45 @@ export function BlockGallery({
   );
 }
 
+/** Inserts block `b`; as in word processors the caret then goes to the header or footer it is in. */
+export function insertBlock(b: BlockInfo, page: number, run: Run): void {
+  const top = ['hdrs', 'custHdrs', 'pgNumT', 'custPgNumT', 'pgNumMargins'].includes(b.gallery);
+  const bottom = ['ftrs', 'custFtrs', 'pgNumB', 'custPgNumB'].includes(b.gallery);
+  void run({ cmd: 'insertBuildingBlock', key: b.key, page }).then((r) => {
+    if (r && !r.error && (top || bottom))
+      return run({ cmd: 'editHeaderFooter', page, header: top });
+  });
+}
+
 export interface BlockMenuAction {
   /** Command id (`data-command`). */
   id: string;
   label: string;
   disabled?: boolean;
   onSelect: () => void;
+}
+
+export function MenuActions({ actions, close }: { actions: BlockMenuAction[]; close: () => void }) {
+  return (
+    <div className={own.actions}>
+      {actions.map((a) => (
+        <button
+          key={a.id}
+          type="button"
+          role="menuitem"
+          data-command={a.id}
+          disabled={a.disabled}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            close();
+            a.onSelect();
+          }}
+        >
+          {a.label}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 /**
@@ -226,37 +267,12 @@ export function BlockGalleryMenu({
                 query={query}
                 onPick={(b) => {
                   close();
-                  void run({ cmd: 'insertBuildingBlock', key: b.key, page }).then((r) => {
-                    // As in word processors the caret goes to the header or footer it is in.
-                    if (r && !r.error && (g === 'header' || g === 'footer' || g === 'pageNumber'))
-                      return run({
-                        cmd: 'editHeaderFooter',
-                        page,
-                        header: g === 'header' || b.gallery === 'pgNumT',
-                      });
-                  });
+                  insertBlock(b, page, run);
                 }}
               />
             </div>
           ))}
-          <div className={own.actions}>
-            {actions.map((a) => (
-              <button
-                key={a.id}
-                type="button"
-                role="menuitem"
-                data-command={a.id}
-                disabled={a.disabled}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => {
-                  close();
-                  a.onSelect();
-                }}
-              >
-                {a.label}
-              </button>
-            ))}
-          </div>
+          <MenuActions actions={actions} close={close} />
         </div>
       )}
     </Popover>

@@ -749,13 +749,23 @@ pub(crate) fn float_item(
     for i in &mut items {
         i.set_z(z);
     }
+    let excl = wrap_area(a, (x, y), (w, h));
+    (items, lines, excl)
+}
+
+/// The area text keeps clear of around an object of anchor `a` at (`x`, `y`), `w` × `h`.
+pub(crate) fn wrap_area(
+    a: &bo_model::Anchor,
+    (x, y): (f32, f32),
+    (w, h): (f32, f32),
+) -> Option<Excl> {
     let [dt, db, dl, dr] = a.dist.map(Emu::to_pt);
     // §20.4.2.6 effectExtent: square and top-and-bottom wrapping start from the box with
     // the room its effects take (measured, layout round 14 / r13-29: a text box with a
     // 1.5 pt outline and effectExtent r = 12 700 EMU puts the text beside it 1 pt + distR
     // right of its extent).
     let [el, et, er, eb] = a.effect.map(Emu::to_pt);
-    let excl = match a.wrap {
+    match a.wrap {
         Wrap::None => None,
         // §20.4.2.19 wrapTopAndBottom: no text beside the picture.
         Wrap::TopAndBottom => Some(Excl::Band(y - et - dt, y + h + eb + db)),
@@ -792,8 +802,7 @@ pub(crate) fn float_item(
                 outline,
             }))
         }
-    };
-    (items, lines, excl)
+    }
 }
 
 /// Revision of the run holding floating picture `img` in `p`: (author colour,

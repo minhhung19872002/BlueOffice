@@ -1311,6 +1311,7 @@ fn drawing_of(
         note: None,
         textbox: None,
         story_zones: None,
+        cell_wrap: None,
         background: None,
         in_cell: false,
         vertical: inp.vertical,
@@ -3944,7 +3945,7 @@ pub(crate) fn shape_run(
     } else if st.features.is_empty() && !kern {
         fonts.shape_features(face, text, kern, &NO_LIGATURES)
     } else {
-        let mut all = st.features.clone();
+        let mut all = st.features.to_vec();
         if !set {
             all.extend(NO_LIGATURES);
         }

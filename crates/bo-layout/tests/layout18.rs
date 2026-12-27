@@ -1099,3 +1099,80 @@ fn space_after_belongs_to_the_last_line_beside_an_object() {
         assert_eq!(starts(&l, "last")[0].0, page, "{mode} {height}");
     }
 }
+
+/// A one-cell table 200 pt wide without cell margins.
+fn one_cell(blocks: Vec<Block>) -> Block {
+    Block::Table(bo_model::Table {
+        grid: vec![Twips(4000)],
+        rows: vec![bo_model::Row {
+            cells: vec![bo_model::Cell {
+                blocks,
+                ..bo_model::Cell::default()
+            }],
+            ..bo_model::Row::default()
+        }],
+        props: bo_model::TableProps {
+            fixed_layout: true,
+            cell_margin: Some((Twips(0), Twips(0))),
+            ..bo_model::TableProps::default()
+        },
+        ..bo_model::Table::default()
+    })
+}
+
+/// The text of a table cell flows around the objects anchored in it, also above the anchor;
+/// the row holds them (layout round 19).
+#[test]
+fn cell_text_flows_around_its_objects() {
+    for mode in [14, 15] {
+        let lay_cell = |wrap: Wrap, align: Option<&str>, y: f32| {
+            let mut object = text_box((0.0, y), (60.0, 40.0), wrap, false);
+            if let Some(a) = &mut object.anchor {
+                a.h_align = align.map(Into::into);
+            }
+            let l = lay(
+                vec![
+                    one_cell(vec![
+                        plain("first"),
+                        Block::Paragraph(para("body", vec![object])),
+                        plain("last"),
+                    ]),
+                    plain("after"),
+                ],
+                mode,
+            );
+            let at = |w: &str| {
+                let s = starts(&l, w)[0];
+                (s.1, s.2)
+            };
+            (at("first"), at("body"), at("last"), at("after"), shape(&l))
+        };
+        let (first, body, last, after, object) = lay_cell(Wrap::None, None, 0.0);
+        let left = first.1;
+        assert!(near(body.1, left) && near(last.1, left) && near(object.2, body.0));
+        assert!(near(after.0, last.0 + 12.0), "no room for it in the row");
+
+        let (first, body, last, after, object) = lay_cell(Wrap::Square, None, 0.0);
+        assert!(near(first.1, left), "{mode}");
+        assert!(near(body.1, left + 60.0) && near(last.1, left + 60.0));
+        assert!(
+            near(after.0, object.2 + 40.0),
+            "{mode} {after:?} {object:?}"
+        );
+
+        // Six points up: the line above stands beside it too.
+        let (first, body, _, _, object) = lay_cell(Wrap::Square, None, -6.0);
+        assert!(near(first.1, left + 60.0) && near(body.1, left + 60.0));
+        assert!(near(object.2, body.0 - 6.0), "{mode}");
+
+        let (_, body, _, _, object) = lay_cell(Wrap::Square, Some("right"), 0.0);
+        assert!(
+            near(body.1, left) && near(object.1, left + 140.0),
+            "{mode} {object:?}"
+        );
+
+        let (first, body, last, _, object) = lay_cell(Wrap::TopAndBottom, None, 0.0);
+        assert!(near(object.2, first.0 + 12.0));
+        assert!(near(body.0, object.2 + 40.0) && near(last.0, body.0 + 12.0));
+    }
+}

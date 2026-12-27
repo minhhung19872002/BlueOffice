@@ -1347,7 +1347,20 @@
     "delete": "Xóa",
     "nameLabel": "Tên:",
     "refersToLabel": "Tham chiếu tới:",
-    "invalid": "Tên không hợp lệ."
+    "invalid": "Tên không hợp lệ.",
+    "apply": {
+      "title": "Áp dụng tên",
+      "names": "Tên:",
+      "ignoreAbsolute": "Không phân biệt tham chiếu có $ hay không",
+      "useRowColumn": "Ghép tên của hàng với tên của cột",
+      "omitColumn": "Cùng cột thì chỉ cần tên của hàng",
+      "omitRow": "Cùng hàng thì chỉ cần tên của cột",
+      "order": "Thứ tự hai tên",
+      "rowColumn": "Hàng trước, cột sau",
+      "columnRow": "Cột trước, hàng sau",
+      "none": "Không công thức nào tham chiếu tới ô của các tên đã chọn.",
+      "done": "Đã đổi {{count}} công thức."
+    }
   },
   "sheetEditor": {
     "separators": {
@@ -1369,6 +1382,7 @@
       "timeline": "Dòng thời gian {{n}}"
     },
     "shape": "Hình",
+    "equationText": "Phương trình đang gõ",
     "shapeText": "Chữ trong {{name}}",
     "orientation": {
       "title": "Hướng chữ",
@@ -7167,7 +7181,14 @@
     },
     "showDetail": "Hiện chi tiết",
     "hideDetail": "Ẩn chi tiết",
-    "symbols": "Ký hiệu dàn ý"
+    "symbols": "Ký hiệu dàn ý",
+    "title": "Thiết lập dàn ý",
+    "direction": "Vị trí dòng tổng hợp",
+    "below": "Hàng tổng hợp nằm dưới phần chi tiết",
+    "right": "Cột tổng hợp nằm bên phải phần chi tiết",
+    "styles": "Tự định dạng phần tổng hợp mới",
+    "create": "Tạo",
+    "apply": "Áp dụng kiểu"
   },
   "sheetAudit": {
     "tab": "Công thức",
@@ -7185,7 +7206,7 @@
     "calcFull": "Tính lại toàn bộ",
     "close": "Đóng",
     "noFormula": "Ô hiện hành không chứa công thức.",
-    "noPrecedents": "Công thức này không đọc ô nào.",
+    "noPrecedents": "Ô hiện hành không có công thức đọc ô khác.",
     "noDependents": "Không có công thức nào đọc ô này.",
     "otherSheet": "Liên kết tới trang tính khác",
     "status": {
@@ -8741,6 +8762,15 @@
     }
   },
   "print": {
+    "margins": {
+      "show": "Hiện lề trang",
+      "left": "Lề trái",
+      "right": "Lề phải",
+      "top": "Lề trên",
+      "bottom": "Lề dưới",
+      "header": "Lề đầu trang",
+      "footer": "Lề chân trang"
+    },
     "print": "In",
     "copies": "Số bản",
     "collate": "Thứ tự các bản in",
@@ -10241,10 +10271,28 @@
     },
     "open": {
       "browse": "Duyệt",
-      "recent": "Đã ghim và gần đây",
       "noRecent": "Chưa có tệp gần đây.",
       "pin": "Ghim",
-      "unpin": "Bỏ ghim"
+      "unpin": "Bỏ ghim",
+      "search": "Tìm tệp",
+      "recentTab": "Gần đây",
+      "pinnedTab": "Đã ghim",
+      "foldersTab": "Thư mục",
+      "name": "Tên",
+      "opened": "Mở lúc",
+      "modified": "Sửa lúc",
+      "more": "Tệp khác",
+      "noPinned": "Ghim tệp hay dùng: nút ghim ở cuối mỗi dòng.",
+      "noMatch": "Không có tệp nào khớp.",
+      "up": "Thư mục cha",
+      "documents": "Máy tính này",
+      "groups": {
+        "pinned": "Đã ghim",
+        "today": "Hôm nay",
+        "yesterday": "Hôm qua",
+        "week": "Bảy ngày qua",
+        "older": "Cũ hơn"
+      }
     },
     "info": {
       "properties": "Thuộc tính",
@@ -10273,9 +10321,9 @@
       "check": {
         "label": "Kiểm tra vấn đề",
         "heading": {
-          "doc": "Rà lại tài liệu",
-          "sheet": "Rà lại sổ tính",
-          "slide": "Rà lại bài trình chiếu"
+          "doc": "Kiểm tra tài liệu này",
+          "sheet": "Kiểm tra sổ tính này",
+          "slide": "Kiểm tra bài trình chiếu này"
         },
         "contains": "Trước khi phát hành tệp này, lưu ý tệp có chứa:",
         "none": "Không thấy nội dung nào bạn có thể không muốn chia sẻ.",
@@ -10422,6 +10470,11 @@
       "copied": "Đã sao chép đường dẫn",
       "notCopied": "Không sao chép được đường dẫn.",
       "notOpened": "Tệp không còn ở vị trí này."
+    },
+    "new": {
+      "search": "Tìm mẫu",
+      "noMatch": "Không có mẫu nào khớp.",
+      "more": "Mẫu khác"
     }
   },
   "ai": {
@@ -20534,6 +20587,8 @@
       "drawColors": "Màu nét vẽ",
       "drawWidths": "Độ dày",
       "drawConvert": "Chuyển đổi",
+      "drawRuler": "Thước kẻ",
+      "drawReplay": "Phát lại",
       "ink": "Nét vẽ"
     },
     "cmd": {
@@ -20636,9 +20691,15 @@
         "sizeA5": "A5 (14,8 × 21 cm)",
         "sizeLetter": "Letter (8,5 × 11 inch)",
         "sizeLegal": "Legal (8,5 × 14 inch)",
+        "sizeB5": "B5 (18,2 × 25,7 cm)",
+        "sizeB4": "B4 (25,7 × 36,4 cm)",
+        "sizeExecutive": "Executive (18,4 × 26,7 cm)",
+        "sizeStatement": "Statement (14 × 21,6 cm)",
+        "morePaper": "Khổ giấy khác…",
         "printArea": "Vùng in",
         "setPrintArea": "Đặt vùng in",
         "clearPrintArea": "Xoá vùng in",
+        "addPrintArea": "Thêm vào vùng in",
         "preview": "Xem trước khi in",
         "breaks": "Ngắt trang",
         "insertBreak": "Chèn ngắt trang",
@@ -20675,6 +20736,7 @@
         "nameManager": "Quản lý tên",
         "defineName": "Đặt tên",
         "createFromSelection": "Tạo từ vùng chọn",
+        "applyNames": "Áp dụng tên…",
         "tracePrecedents": "Truy ô nguồn",
         "traceDependents": "Truy ô phụ thuộc",
         "removeArrows": "Xoá mũi tên",
@@ -20704,6 +20766,7 @@
         "fromFolder": "Từ thư mục",
         "fromWeb": "Từ web",
         "refreshAll": "Làm mới tất cả",
+        "refresh": "Làm mới truy vấn này",
         "queries": "Truy vấn & kết nối",
         "editLinks": "Sửa liên kết",
         "sortAsc": "Sắp xếp A → Z",
@@ -20732,6 +20795,7 @@
         "groupRows": "Nhóm hàng",
         "groupCols": "Nhóm cột",
         "autoOutline": "Dàn ý từ công thức",
+        "outlineSettings": "Thiết lập dàn ý",
         "expandOutline": "Mở rộng tất cả nhóm",
         "ungroup": "Bỏ nhóm",
         "ungroupRows": "Bỏ nhóm hàng",
@@ -20822,7 +20886,8 @@
         "clearConditional": "Xoá quy tắc điều kiện",
         "cellStyles": "Kiểu ô",
         "quickAnalysis": "Phân tích nhanh",
-        "asTable": "Định dạng thành bảng"
+        "asTable": "Định dạng thành bảng",
+        "unmerge": "Bỏ gộp ô"
       },
       "ai": {
         "pane": "BlueAI"
@@ -21029,6 +21094,10 @@
         "pen": "Bút",
         "highlighter": "Bút dạ quang",
         "inkToShape": "Nét vẽ thành hình",
+        "ruler": "Thước kẻ",
+        "rulerLeft": "Xoay trái 15°",
+        "rulerRight": "Xoay phải 15°",
+        "replay": "Phát lại nét vẽ",
         "autoShape": "Chuyển ngay khi vẽ"
       }
     },
@@ -21041,7 +21110,8 @@
     "pivotDesign": "Thiết kế bảng tổng hợp",
     "tableName": "Tên bảng:",
     "summarizePivot": "Tóm tắt bằng bảng tổng hợp",
-    "activeField": "Trường hiện hoạt:"
+    "activeField": "Trường hiện hoạt:",
+    "areaTaken": "Các ô này đã nằm trong vùng in."
   },
   "slideRibbon": {
     "layout": "Bố cục",
@@ -26123,5 +26193,31 @@
     "checkAll": "Chọn tất cả",
     "page": "Trang {{n}}",
     "count": "Từ nghi vấn: {{n}}"
+  },
+  "sheetTemplates": {
+    "budget": {
+      "name": "Ngân sách tháng",
+      "description": "Chi dự kiến và thực tế, có biểu đồ."
+    },
+    "invoice": {
+      "name": "Phiếu tính tiền",
+      "description": "Các khoản, thuế và tổng thanh toán."
+    },
+    "tasks": {
+      "name": "Danh sách công việc",
+      "description": "Mức ưu tiên, hạn và tiến độ từng việc."
+    },
+    "calendar": {
+      "name": "Lịch năm",
+      "description": "Mười hai tháng trên một trang, năm tuỳ chọn."
+    },
+    "loan": {
+      "name": "Kế hoạch trả nợ vay",
+      "description": "Số tiền trả mỗi tháng, tiền lãi và số còn nợ."
+    },
+    "timesheet": {
+      "name": "Bảng chấm công tuần",
+      "description": "Giờ làm, giờ nghỉ và tiền công một tuần."
+    }
   }
 }

@@ -1961,20 +1961,12 @@ fn draw_ink(
         frame.aff.then(Aff::translate(frame.off.0, frame.off.1)),
         Placement {
             min: frame.ch,
-            margin: (0.0, 0.0),
             scale: frame.scale,
             pen: frame.scale,
         },
     ));
     for p in paint(&traces, &place) {
-        let a = (p.opacity.clamp(0.0, 1.0) * 255.0).round() as u8;
-        out.push(Command::Path {
-            segs: to_segs(&p.segs, aff),
-            fill: Some(Paint::Solid {
-                color: Rgba(p.color[0], p.color[1], p.color[2], a),
-            }),
-            stroke: None,
-        });
+        bo_render::push_ink(out, to_segs(&p.segs, aff), p.color, p.opacity, p.multiply);
     }
     true
 }

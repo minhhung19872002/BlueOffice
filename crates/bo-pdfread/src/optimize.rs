@@ -189,7 +189,7 @@ impl PdfDocument {
             let Some(img) = crate::image::decode(&crate::image::Params {
                 doc: &self.doc,
                 dict: d,
-                data: &s.content,
+                data: &self.doc.data(s).unwrap_or_default(),
                 space,
                 fill: [0.0; 3],
             }) else {
@@ -199,7 +199,7 @@ impl PdfDocument {
                 continue;
             }
             let small = downsample(&img.pixels, w, h, nw, nh);
-            let old_len = s.content.len();
+            let old_len = self.doc.data_len(s);
             let mut nd = lopdf::Dictionary::new();
             nd.set("Type", Object::Name(b"XObject".to_vec()));
             nd.set("Subtype", Object::Name(b"Image".to_vec()));

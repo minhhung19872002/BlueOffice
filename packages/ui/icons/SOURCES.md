@@ -428,6 +428,17 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `formulas.tracePrecedents` | Bluestar — tự vẽ (`custom.tsx` ColorTracePrecedents) |
 | `formulas.useInFormula` | Bluestar — tự vẽ (`custom.tsx` ColorUseInFormula) |
 | `formulas.watch` | Bluestar — tự vẽ (`custom.tsx` ColorWatch) |
+| `info.accessibility` | Bluestar — tự vẽ (`custom.tsx` ColorFileAccessibility) |
+| `info.check` | Bluestar — tự vẽ (`custom.tsx` ColorFileCheck) |
+| `info.compatibility` | Bluestar — tự vẽ (`custom.tsx` ColorFileCompatibility) |
+| `info.manage` | Bluestar — tự vẽ (`custom.tsx` ColorFileManage) |
+| `info.password` | Bluestar — tự vẽ (`custom.tsx` ColorFilePassword) |
+| `info.print` | Bluestar — tự vẽ (`custom.tsx` ColorFilePrint) |
+| `info.protect` | Bluestar — tự vẽ (`custom.tsx` ColorFileProtect) |
+| `info.recover` | Bluestar — tự vẽ (`custom.tsx` ColorFileRecover) |
+| `info.restrict` | Bluestar — tự vẽ (`custom.tsx` ColorFileRestrict) |
+| `info.sign` | Bluestar — tự vẽ (`custom.tsx` ColorFileSign) |
+| `info.verify` | Bluestar — tự vẽ (`custom.tsx` ColorFileVerify) |
 | `ink.addPen` | Bluestar — tự vẽ (`custom.tsx` ColorInkAddPen) |
 | `ink.autoShape` | Bluestar — tự vẽ (`custom.tsx` ColorInkAutoShape) |
 | `ink.canvas` | Bluestar — tự vẽ (`custom.tsx` ColorInkCanvas) |

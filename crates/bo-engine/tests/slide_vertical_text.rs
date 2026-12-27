@@ -337,7 +337,7 @@ fn east_asian_letters_stand_in_turned_text() {
     assert_eq!((one.2, two.2), ([1.0, 0.0], [1.0, 0.0]));
     assert_eq!(find('T').2, [0.0, 1.0]);
     // One below the other, the column at the right edge of the shape.
-    // As far apart as the text is high, whatever font has them.
+    // As far apart as the text is high: no font of the tests has vertical metrics.
     let (dx, dy) = (two.1[0] - one.1[0], two.1[1] - one.1[1]);
     assert!((dy - 18.0).abs() < 0.01 && dx.abs() < 0.1, "{dx} {dy}");
     assert!(one.1[0] > 275.0 && one.1[0] < 300.0, "{:?}", one.1);

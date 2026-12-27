@@ -30,6 +30,7 @@ pub mod chart_source;
 pub mod clip;
 pub mod clip_xfer;
 pub mod collab;
+mod comment_copy;
 pub mod comments;
 pub mod connect;
 mod copy_timing;
@@ -39,7 +40,7 @@ pub mod designer;
 pub mod draw;
 mod duplicate;
 pub mod effects;
-mod equation;
+pub(crate) mod equation;
 mod fill_placeholder;
 mod font_scale;
 pub mod freeform;
@@ -103,6 +104,7 @@ pub mod video;
 pub mod view_props;
 pub mod views;
 pub mod zoom;
+mod zoom_paste;
 mod zoom_summary;
 
 use crate::{DocInfo, Engine, EngineError};
@@ -2814,7 +2816,9 @@ fn copied_slide(tx: &mut Tx<'_>, s: &bo_model::slide::Slide) -> R<bo_model::slid
         new: Vec::new(),
     };
     copier.slide(&s.info.part_name, &mut copy.info.rels);
-    let new = copier.new;
+    let mut new = copier.new;
+    comment_copy::give_ids(tx.pres, std::slice::from_mut(&mut copy), &[]);
+    comment_copy::name_slide(&copy, s.slide_id, &mut new);
     add_parts(tx, new)?;
     Ok(copy)
 }
@@ -4584,18 +4588,24 @@ fn paste_slides_from(
         };
         out_slides.push(d);
     }
+    comment_copy::give_ids(tx.pres, &mut out_slides, &zoom_paste::targets(slides));
+    zoom_paste::follow_copies(slides, &mut out_slides);
+    for (s, old) in out_slides.iter().zip(slides) {
+        comment_copy::name_slide(s, old.slide_id, &mut carrier.new_parts);
+    }
+    if after != before {
+        tx.op(SlideOp::Pres {
+            before: Box::new(before),
+            after: Box::new(after),
+        })?;
+    }
+    comment_copy::bring_people(tx, &src.people, &out_slides, &mut carrier.new_parts)?;
     if !carrier.new_parts.is_empty() {
         let at = tx.pres.parts.len();
         tx.op(SlideOp::Parts {
             index: at,
             remove: vec![],
             insert: std::mem::take(&mut carrier.new_parts),
-        })?;
-    }
-    if after != before {
-        tx.op(SlideOp::Pres {
-            before: Box::new(before),
-            after: Box::new(after),
         })?;
     }
     let first = if tx.pres.slides.is_empty() {

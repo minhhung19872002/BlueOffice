@@ -11,8 +11,9 @@ use crate::{
     TABLE_SCHEMA, WORKBOOK_SCHEMA,
 };
 use bo_model::sheet::{
-    sqref_to_string, Cell, CellRange, CellRef, CellValue, CfRule, Cfvo, Comment, FormulaKind,
-    OpaqueRel, PaneState, RawAttr, SheetKind, SheetState, Table, TextRun, Workbook, Worksheet,
+    sqref_to_string, Cell, CellRange, CellRef, CellValue, CfRule, Cfvo, Comment, DefinedName,
+    FormulaKind, OpaqueRel, PaneState, RawAttr, SheetKind, SheetState, Table, TextRun, Workbook,
+    Worksheet,
 };
 use bo_opc::xml::escape;
 use bo_opc::{ContentTypes, Package, Relationship, TargetMode, REL_OFFICE_DOCUMENT, REL_STYLES};
@@ -1219,10 +1220,20 @@ fn workbook_xml(
                         escape(&bo_formula::to_storage(f))
                     );
                 };
-            for d in &wb.defined_names {
+            // One name of a filter for each sheet; that of an advanced filter gives way.
+            let filtered = |d: &DefinedName| {
+                let sheet = d.local_sheet.and_then(|i| wb.sheets.get(i as usize));
+                d.name == crate::autofilter::FILTER_DATABASE
+                    && sheet.is_some_and(|s| s.auto_filter.is_some())
+            };
+            for d in wb.defined_names.iter().filter(|d| !filtered(d)) {
                 dn(&d.name, d.local_sheet, d.hidden, &d.attrs, &d.formula);
             }
             for (i, ws) in wb.sheets.iter().enumerate() {
+                if let Some(f) = crate::autofilter::filter_database(ws) {
+                    let name = crate::autofilter::FILTER_DATABASE;
+                    dn(name, Some(i as u32), true, &[], &f);
+                }
                 if let Some(f) = &ws.print_area {
                     dn("_xlnm.Print_Area", Some(i as u32), false, &[], f);
                 }

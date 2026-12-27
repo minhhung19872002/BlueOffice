@@ -373,6 +373,32 @@ fn an_equation_in_a_line_of_text_hands_the_caret_back() {
     assert!(a < m && m < b);
 }
 
+/// In the header row of a table an equation has the text colour of the table style, as the letters
+/// beside it (§20.1.4.2.30 tcTxStyle).
+#[test]
+fn an_equation_takes_the_text_colour_of_the_table_style() {
+    let mut e = deck();
+    let r = run(&mut e, &json!({"cmd": "insertTable", "rows": 2, "cols": 2}));
+    let id = r["selection"][0]["id"].as_u64().unwrap();
+    let at = |n: u32| json!({"cmd": "textSelect", "id": id, "start": n, "end": n, "cell": [0, 0]});
+    run(&mut e, &at(0));
+    run(&mut e, &json!({"cmd": "setCellText", "text": "so"}));
+    run(&mut e, &at(2));
+    run(&mut e, &json!({"cmd": "mathNew"}));
+    type_keys(&mut e, "x");
+    let colors: Vec<_> = (e.refresh_slide(0).unwrap().commands.clone().into_iter())
+        .filter_map(|c| match c {
+            bo_render::Command::Glyphs { text, color, .. } => Some((text, color)),
+            _ => None,
+        })
+        .collect();
+    let text = colors.iter().find(|(t, _)| t == "so").unwrap().1;
+    let letter = |t: &str| t.contains('x') || t.contains('𝑥');
+    let math = colors.iter().find(|(t, _)| letter(t)).unwrap().1;
+    assert_ne!(text, bo_render::Rgba(0, 0, 0, 255), "a coloured header");
+    assert_eq!(math, text, "{colors:?}");
+}
+
 /// An equation is typed in a table cell, stands in the file with a readable fallback and comes back.
 #[test]
 fn an_equation_is_typed_in_a_table_cell() {

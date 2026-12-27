@@ -1354,7 +1354,7 @@ impl PdfDocument {
         jpeg: crate::JpegEncoder<'_>,
     ) -> Result<(Vec<u8>, Report10), String> {
         let mut rep = Report10 {
-            before: self.bytes().len(),
+            before: self.bytes.len(),
             ..Report10::default()
         };
         self.begin_group("optimize");

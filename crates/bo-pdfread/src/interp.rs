@@ -1675,7 +1675,7 @@ impl<'s, 'a> Interp<'s, 'a> {
                     image::decode(&image::Params {
                         doc,
                         dict: &s.dict,
-                        data: &s.content,
+                        data: &doc.data(s).ok()?,
                         space,
                         fill,
                     })
@@ -2330,7 +2330,7 @@ impl<'s, 'a> Interp<'s, 'a> {
         let img = image::decode(&image::Params {
             doc,
             dict: &s.dict,
-            data: &s.content,
+            data: &doc.data(s).ok()?,
             space,
             fill: self.gs.fill_cs.rgb(&self.gs.fill),
         })?;

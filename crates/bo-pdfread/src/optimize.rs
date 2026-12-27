@@ -257,7 +257,7 @@ impl PdfDocument {
         o: &OptimizeOptions,
         jpeg: JpegEncoder<'_>,
     ) -> Result<(Vec<u8>, OptimizeReport), String> {
-        let before = self.bytes().len();
+        let before = self.bytes.len();
         let objects_before = self.doc.objects.len();
         let images = self.downsample_images(o, jpeg);
         let changed = self.modified();

@@ -107,7 +107,7 @@ pub(crate) fn decode_within(
 
 /// Decode a stream object's content (no image codec expected).
 pub(crate) fn stream_bytes(doc: &Document, s: &lopdf::Stream) -> Result<Vec<u8>, String> {
-    let (bytes, codec) = decode(doc, &s.dict, &s.content)?;
+    let (bytes, codec) = decode(doc, &s.dict, &doc.data(s)?)?;
     if codec.is_some() {
         return Err("image codec in a non-image stream".into());
     }

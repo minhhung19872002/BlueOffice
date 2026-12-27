@@ -22617,6 +22617,9 @@
     "atMost": "\"{{name}}\" takes numbers of {{high}} or less.",
     "notRun": "This button runs a script or another program, which is not supported."
   },
+  "pdfSource36": {
+    "gone": "This file can no longer be read: its drive is gone or another program changed it. Open it again."
+  },
   "pdfRights35": {
     "secured": "(SECURED)",
     "denied": "The security of this document does not allow that.",

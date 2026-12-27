@@ -22617,6 +22617,9 @@
     "atMost": "\"{{name}}\" nhận số từ {{high}} trở xuống.",
     "notRun": "Nút này chạy kịch bản hoặc chương trình khác, chưa được hỗ trợ."
   },
+  "pdfSource36": {
+    "gone": "Không đọc được tệp này nữa: ổ đĩa đã ngắt hoặc chương trình khác đã đổi tệp. Hãy mở lại tệp."
+  },
   "pdfRights35": {
     "secured": "(ĐƯỢC BẢO VỆ)",
     "denied": "Bảo mật của tài liệu này không cho phép thao tác đó.",

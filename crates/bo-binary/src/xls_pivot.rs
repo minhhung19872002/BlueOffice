@@ -721,7 +721,6 @@ fn rows(fields: &[Field], lines: &[(Vec<u8>, Vec<Value>)]) -> Result<Option<Stri
 /// A field of a table (§2.4.309 Sxvd to §2.4.310 SXVDEx).
 #[derive(Default)]
 struct PivotField {
-    name: Option<String>,
     attrs: String,
     items: Vec<String>,
     /// On the axis of the pages.
@@ -1133,7 +1132,6 @@ fn pivot_field(d: &[u8]) -> Result<PivotField> {
         switch(&mut a, name, sub(k + 1), false);
     }
     Ok(PivotField {
-        name,
         attrs: a,
         page: axis & 4 != 0,
         ..PivotField::default()

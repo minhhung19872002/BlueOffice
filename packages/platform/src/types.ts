@@ -125,7 +125,7 @@ export type DisplayCommand =
       tile: number[];
       fg: Rgba;
       bg: Rgba;
-      /** Drawn in print and exports too (pattern fills of slides). */
+      /** Pattern fills of slides: tile pixels of 0.75 pt, drawn in print and exports too. */
       paper?: boolean;
     };
 
@@ -1224,8 +1224,9 @@ export type EditCommand =
     }
   | { cmd: 'paste'; internal?: string; html?: string; text?: string; mode?: DocPasteMode }
   /** Query → `clip`: `internal` as RTF, or RTF (base64) of another program as `internal`, or
-   * `html` of the same copy with the pictures it only names filled in. */
-  | { cmd: 'clipForms'; internal?: string; rtf?: string; html?: string }
+   * `html` of the same copy with the pictures it only names filled in; the `document` (base64)
+   * of a copy as `internal`, whose `html` says where it ends. */
+  | { cmd: 'clipForms'; internal?: string; rtf?: string; html?: string; document?: string }
   | { cmd: 'tab'; back?: boolean }
   | { cmd: 'tableEdit'; edit: TableEdit }
   /** Move the floating picture at the selection (points from its position references). */
@@ -3246,6 +3247,8 @@ export type SlideCommand =
       /** `none` = no legend. */
       legend?: SlideLegend;
       data?: SlideChartData;
+      /** Where the rows and columns of `data` were. */
+      from?: SlideChartFrom;
     } & import('./chartDesign').ChartDesignSpec);
 
 /** Slide transition effects (ECMA-376 Part 1, §19.3.1.50 transition children). */
@@ -3777,6 +3780,16 @@ export type SlideLegend = 'none' | 'r' | 'l' | 't' | 'b' | 'tr';
 export interface SlideChartData {
   categories: string[];
   series: { name: string; values: (number | null)[] }[];
+}
+
+/** Where the rows and columns of a chart grid were in the grid it was typed into (`GridFrom`). */
+export interface SlideChartFrom {
+  /** For each category its old row; `null` = it is new. */
+  rows: (number | null)[];
+  /** For each series its old column. */
+  cols: (number | null)[];
+  /** The grid as it was shown: only what differs from it was typed. */
+  was?: SlideChartData;
 }
 
 /** Layout categories of the BlueOffice SmartArt library (ECMA-376 Part 1, §21.4.2.3 cat). */
@@ -4365,6 +4378,8 @@ export interface ClipboardContent {
   rtf?: Uint8Array;
   /** A workbook as XML, "XML Spreadsheet" (desktop). */
   xml?: Uint8Array;
+  /** The document a word processor puts there with its copy, in a compound file (desktop). */
+  document?: Uint8Array;
   /** Formats of the apps' own ({@link CLIP_MIME}). */
   own?: ClipboardOwn[];
 }
@@ -4409,6 +4424,34 @@ export interface FontSource {
 export interface PrintService {
   /** Print a PDF produced by the engine. */
   printPdf(pdf: Uint8Array, title: string): Promise<void>;
+  /** Printers a job can be sent to without the system's dialog; none: only through it. */
+  printers?(): Promise<PrinterInfo[]>;
+  /** The printer's own settings; `false` when they were left as they are. */
+  printerProperties?(printer: string): Promise<boolean>;
+  /** Prints a job of the open document on one of {@link printers}. */
+  printTo?(
+    app: 'doc' | 'slide' | 'sheet',
+    options: import('./print').PrintOptions,
+    to: PrintTarget,
+  ): Promise<void>;
+}
+
+/** A printer of this computer. */
+export interface PrinterInfo {
+  name: string;
+  default: boolean;
+  offline: boolean;
+  /** Prints on both sides of the paper by itself. */
+  bothSides: boolean;
+}
+
+/** Where a job goes. */
+export interface PrintTarget {
+  printer: string;
+  /** Name of the job. */
+  title: string;
+  /** Absent: as the printer is set. */
+  sides?: 'one' | 'longEdge' | 'shortEdge';
 }
 
 /** Figures of a piece of text (`wordCount`). */
@@ -4596,6 +4639,8 @@ export interface ScreenRecorder {
 export interface ShellIntegration {
   recentFiles(): Promise<RecentFile[]>;
   addRecentFile(file: RecentFile): Promise<void>;
+  /** Shows a file in the file manager (desktop). */
+  revealFile?(path: string): Promise<void>;
   /** Register a handler for local files opened by the OS (file association, second instance). */
   onOpenRequest(handler: (file: OpenedFile) => void): () => void;
   /** Register a handler for host-file deep links (desktop only; web: never fires). */

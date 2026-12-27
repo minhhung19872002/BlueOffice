@@ -41,6 +41,9 @@ pub struct Forms {
     pub dib: Option<Vec<u8>>,
     /// A workbook as XML ("XML Spreadsheet"); only read.
     pub xml: Option<Vec<u8>>,
+    /// The document a word processor puts there with its copy ("Embed Source"): a compound file
+    /// around a package; only read.
+    pub document: Option<Vec<u8>>,
     /// Own formats: media type and content.
     pub own: Vec<(String, String)>,
 }
@@ -97,6 +100,17 @@ pub fn write(_forms: &Forms) -> Result<(), Error> {
 #[cfg(not(windows))]
 pub fn read(_own: &[&str]) -> Result<Forms, Error> {
     Err(Error::Unsupported)
+}
+
+/// The data in an `OBJECTDESCRIPTOR` (OleIdl.h: size, class, …) is a document of the word
+/// processor that is a package: `Word.Document.12` or `Word.DocumentMacroEnabled.12`.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn is_document(descriptor: &[u8]) -> bool {
+    const CLASSES: [[u8; 16]; 2] = [
+        *b"\x9b\x4c\x75\xf4\xf5\x64\x40\x4b\x8a\xf4\x67\x97\x32\xac\x06\x07",
+        *b"\x6b\x6b\xa0\x18\x3f\x2f\x2b\x4e\xa6\x11\x52\xbe\x63\x1b\x2d\x22",
+    ];
+    CLASSES.iter().any(|c| descriptor.get(4..20) == Some(c))
 }
 
 /// The registered format that lists the formats of pages: media type → registered name.
@@ -191,6 +205,15 @@ mod tests {
     }
 
     #[test]
+    fn only_documents_are_asked_for() {
+        let of = |class: &[u8]| [&[0x34, 1, 0, 0], class, &[1, 0, 0, 0]].concat();
+        let word = b"\x9b\x4c\x75\xf4\xf5\x64\x40\x4b\x8a\xf4\x67\x97\x32\xac\x06\x07";
+        assert!(is_document(&of(word)));
+        assert!(!is_document(&of(&[0; 16])));
+        assert!(!is_document(&word[..]) && !is_document(b""));
+    }
+
+    #[test]
     fn a_bitmap_becomes_a_file() {
         let mut dib = vec![0u8; 40];
         dib[0] = 40;
@@ -220,6 +243,7 @@ mod tests {
             picture: Some(b"\x89PNG".to_vec()),
             dib: None,
             xml: None,
+            document: None,
             own: vec![(mime.into(), "{\"a\":\"ế\"}".into())],
         };
         write(&forms).expect("write");

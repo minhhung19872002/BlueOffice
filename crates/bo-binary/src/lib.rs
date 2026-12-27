@@ -60,6 +60,7 @@ mod xls_look;
 mod xls_pivot;
 mod xls_table;
 pub mod xlsb;
+pub mod xlsb_edit;
 mod xlsb_look;
 mod xlsb_parts;
 mod xlsb_pivot;

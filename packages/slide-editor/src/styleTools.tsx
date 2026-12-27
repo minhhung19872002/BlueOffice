@@ -52,6 +52,8 @@ export interface StyleState {
   /** The selection holds a shape, a line or a group. */
   styleable?: boolean;
   isShape?: boolean;
+  /** Only pictures are selected. */
+  isPicture?: boolean;
   mergeable?: boolean;
   masterView?: unknown;
   pageMaster?: unknown;
@@ -124,7 +126,9 @@ export function registerStyleTools<S extends StyleState>(
 }
 
 /** Diagrams that show the pictures of their entries. */
-export const PICTURE_DIAGRAMS = DIAGRAMS.flatMap((g) => (g.category === 'picture' ? g.layouts : []));
+export const PICTURE_DIAGRAMS = DIAGRAMS.flatMap((g) =>
+  g.category === 'picture' ? g.layouts : [],
+);
 
 /** One shape with text becomes a diagram, on a slide only. */
 export const canConvert = (s: StyleState) =>

@@ -35,6 +35,8 @@ export type SlideMasterCommand =
       rect?: { x: number; y: number; w: number; h: number };
     }
   | { cmd: 'layoutElements'; title?: boolean; footers?: boolean }
+  /** The current master has exactly these placeholders. */
+  | ({ cmd: 'masterElements' } & Partial<SlideMasterElements>)
   | { cmd: 'hideBackgroundGraphics'; hide: boolean }
   | { cmd: 'setBackground'; color?: string; all?: boolean }
   | {
@@ -97,6 +99,16 @@ export interface SlideDesignChoice {
   id: string;
   colors: string[];
   fonts: [string, string] | null;
+  /** Background of a theme's slides, from top to bottom (`RRGGBB`). */
+  background?: [string, string];
+  /** Shapes on a theme's title slide; boxes in percent of the slide, `to`: a gradient's end. */
+  decor?: {
+    round: boolean;
+    rect: [number, number, number, number];
+    color: string;
+    to?: string;
+    opacity: number;
+  }[];
 }
 
 export interface SlideDesignInfo {
@@ -124,6 +136,15 @@ export interface SlideDesignInfo {
   themeFile?: string;
 }
 
+/** Which placeholders a slide master has. */
+export interface SlideMasterElements {
+  title: boolean;
+  body: boolean;
+  date: boolean;
+  footer: boolean;
+  number: boolean;
+}
+
 /** One entry of the master view's slide pane. */
 export interface SlideMasterItem {
   kind: 'master' | 'layout';
@@ -134,6 +155,8 @@ export interface SlideMasterItem {
   hideGraphics: boolean;
   title: boolean;
   footers: boolean;
+  /** Of a master. */
+  elements?: SlideMasterElements;
 }
 
 export interface SlideMasterViewInfo {

@@ -756,7 +756,8 @@ export function useMediaTools(host: MediaToolsHost): { tabs: RibbonTab[]; dialog
     'media.bookmarks': () => setOpen({ kind: 'bookmarks' }),
     'media.captionsManage': () => setOpen({ kind: 'captions' }),
     'media.captionsRemove': () => {
-      if (clip) void run({ cmd: 'mediaCaptionRemove', id: clip.id });
+      const c = hostRef.current.clip;
+      if (c) void hostRef.current.run({ cmd: 'mediaCaptionRemove', id: c.id });
     },
     'media.captionsInsert': () => {
       void (async () => {
@@ -981,7 +982,7 @@ export function useMediaTools(host: MediaToolsHost): { tabs: RibbonTab[]; dialog
               },
               {
                 ...button('media.captionsRemove', t('slideMenus.removeCaptions'), undefined),
-                enabled: enabled && pb.captions.length > 0,
+                enabled: pb.captions.length > 0,
               },
             ],
           },

@@ -4569,36 +4569,48 @@
       "firstSection": "First section"
     },
     "master": {
-      "tab": "Slide master",
+      "groupTheme": "Edit Theme",
+      "layoutBox": "Master Layout",
+      "insertPlaceholder": "Insert Placeholder",
+      "placeholders": "Placeholders",
+      "ok": "OK",
+      "element": {
+        "title": "Title",
+        "body": "Text",
+        "date": "Date",
+        "number": "Slide number",
+        "footer": "Footer"
+      },
+      "phShort": {
+        "content": "Content",
+        "text": "Text",
+        "picture": "Picture",
+        "chart": "Chart",
+        "table": "Table",
+        "diagram": "Diagram",
+        "media": "Media",
+        "onlineImage": "Online Image"
+      },
+      "tab": "Slide Master",
       "view": "Slide Master",
-      "groupEdit": "Edit master",
-      "groupLayout": "Master layout",
+      "groupEdit": "Edit Master",
+      "groupLayout": "Master Layout",
       "groupClose": "Close",
-      "insertMaster": "New master",
-      "insertLayout": "New layout",
-      "duplicateLayout": "Duplicate layout",
+      "insertMaster": "Insert Slide Master",
+      "insertLayout": "Insert Layout",
+      "duplicateLayout": "Duplicate Layout",
       "delete": "Delete",
       "rename": "Rename",
       "name": "Name",
-      "preserve": "Keep when unused",
+      "preserve": "Preserve",
       "title": "Title",
       "footers": "Footers",
-      "close": "Close master view",
+      "close": "Close Master View",
       "newLayout": "My layout",
       "newMaster": "New master",
       "unnamed": "(no name)",
       "thumbMaster": "Master “{{name}}” — used by {{count}} slide(s)",
-      "thumbLayout": "Layout “{{name}}” — used by {{count}} slide(s)",
-      "ph": {
-        "content": "Content placeholder",
-        "text": "Text placeholder",
-        "picture": "Picture placeholder",
-        "chart": "Chart placeholder",
-        "table": "Table placeholder",
-        "diagram": "Diagram placeholder",
-        "media": "Media placeholder",
-        "onlineImage": "Web picture placeholder"
-      }
+      "thumbLayout": "Layout “{{name}}” — used by {{count}} slide(s)"
     },
     "design": {
       "tab": "Design",
@@ -6050,6 +6062,7 @@
     "toneStyle": "Tone mark placed in a different style than the rest of the document"
   },
   "equation": {
+    "which": "Equation of this box:",
     "title": "Insert equation",
     "editTitle": "Edit equation",
     "inPlaceUnsupported": "This equation has formatting that in-place editing cannot keep. Double-click it or press Enter to edit it in the equation box.",

@@ -9,14 +9,14 @@ import {
   RenameDialog,
   SlideSizeDialog,
   masterState,
-  masterTab,
   registerDesignChoices,
   registerMasterCommands,
   sizeFromCm,
   toBase64,
   type MasterState,
 } from '../src/masterView';
-import { designTab } from '../src/ribbonTabs';
+import { MasterLayoutDialog, masterTab } from '../src/masterTab';
+import { designTab, stacked } from '../src/ribbonTabs';
 
 afterEach(cleanup);
 
@@ -115,11 +115,13 @@ describe('BlueSlide master commands', () => {
     const reg = new CommandRegistry<MasterState>();
     const openSize = vi.fn();
     const openRename = vi.fn();
+    const openElements = vi.fn();
     const bytes = new Uint8Array([1, 2, 3]);
     registerMasterCommands(reg, {
       run: (c) => sent.push(c),
       openSize,
       openRename,
+      openElements,
       pickThemeFile: async () => bytes,
       names: () => ({ layout: 'Bố cục của tôi', master: 'Trang cái mới' }),
     });
@@ -186,18 +188,35 @@ describe('BlueSlide master commands', () => {
       onSelect: () => void reg.execute(id, state),
     });
     const run = (c: SlideCommand) => sent.push(c);
-    const tabs = [
-      masterTab(t, item, state, run),
-      designTab({
-        t,
-        item,
-        state: { hasDeck: true, masterView: false, hasText: false, hasSelection: false },
-        edit: { design } as SlideEditResult,
-        run,
-        exec: () => undefined,
-        slides: [3],
-      }),
-    ];
+    const context = {
+      t,
+      item,
+      state: { hasDeck: true, masterView: false, hasText: false, hasSelection: false },
+      edit: { design } as SlideEditResult,
+      run,
+      exec: () => undefined,
+      slides: [3],
+    };
+    const tabs = [stacked(masterTab(context, state)), designTab(context)];
+    expect(tabs[0]!.groups.map((g) => g.items.map((i) => i.id))).toEqual([
+      [
+        'master.insertMaster',
+        'master.insertLayout',
+        'master.delete',
+        'master.rename',
+        'master.preserve.on',
+      ],
+      ['master.elements', 'master.placeholderMenu', 'master.title.on', 'master.footers.on'],
+      ['master.backgroundMenu', 'design.hideGraphics.on'],
+      ['design.slideSize'],
+      ['master.close'],
+    ]);
+    const [box, insert, title] = tabs[0]!.groups[1]!.items;
+    // Placeholders go into a layout; the box is the master's.
+    expect(box!.enabled).toBe(false);
+    expect(insert!.menu).toHaveLength(8);
+    expect(insert!.enabled).toBe(true);
+    expect(title!.checkbox).toBe(true);
     render(
       <I18nextProvider i18n={i18n}>
         <Ribbon tabs={tabs} value="design" />
@@ -228,6 +247,20 @@ describe('BlueSlide master commands', () => {
 });
 
 describe('BlueSlide slide size and rename dialogs', () => {
+  it('brings placeholders of the master back, those it has stay', () => {
+    const onApply = vi.fn();
+    const has = { title: true, body: true, date: false, footer: false, number: false };
+    render(
+      <I18nextProvider i18n={i18n}>
+        <MasterLayoutDialog has={has} onClose={() => {}} onApply={onApply} />
+      </I18nextProvider>,
+    );
+    expect(screen.getByTestId('master-element-title')).toHaveProperty('disabled', true);
+    fireEvent.click(screen.getByTestId('master-element-date'));
+    fireEvent.click(screen.getByTestId('master-layout-ok'));
+    expect(onApply).toHaveBeenCalledWith({ cmd: 'masterElements', ...has, date: true });
+  });
+
   it('sends a preset size with "fit"', () => {
     const onApply = vi.fn();
     render(

@@ -4424,7 +4424,8 @@ function SheetEditorInner({
   }, [loadSeq, windowReveal]);
   const statusBar = useStatusBarPrefs(platform.shell, 'sheet');
   const accessibility = useAccessibilityState({
-    check: async () => host?.exec<InspectReport>({ cmd: 'inspect' }) ?? null,
+    check: async () =>
+      host?.exec<InspectReport>({ cmd: 'inspect', accessibilityOnly: true }) ?? null,
     revision,
     document: loadSeq,
     enabled: !!info && statusBar.shown('accessibility'),

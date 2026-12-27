@@ -309,7 +309,12 @@ pub enum SheetCommand {
     },
     /// Check document (CORE-INSPECT-001): inspector, accessibility and
     /// compatibility report (`bo_engine::inspect::Report`).
-    Inspect,
+    Inspect {
+        /// The accessibility issues alone (the state in the status bar): the rest of the
+        /// report reads every cell and formula.
+        #[serde(default)]
+        accessibility_only: bool,
+    },
     /// Remove what the inspector found in `categories` (comments, hidden rows /
     /// columns / sheets, headers and footers: one undo step; package parts on the
     /// next save). Returns the new report.
@@ -4904,7 +4909,10 @@ impl SheetEngine {
                     .collect();
                 Ok(json!({ "cells": cells, "across": fills.across }))
             }
-            C::Inspect => self.inspect_json(),
+            C::Inspect {
+                accessibility_only: false,
+            } => self.inspect_json(),
+            C::Inspect { .. } => self.accessibility_json(),
             C::DocProperties => serde_json::to_value(self.props.get())
                 .map_err(|e| EngineError::Sheet(e.to_string())),
             C::SetDocProperties { props } => {

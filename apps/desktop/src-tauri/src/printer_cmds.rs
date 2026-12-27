@@ -98,13 +98,16 @@ pub(crate) fn printer_properties(
     }
 }
 
-/// Sends sheets of `sizes` to the printer; `draw` gives one as pixels (width, height, RGBA).
+/// Gives sheet `usize` at `f32` pixels per point: width, height, RGBA.
+type Draw<'a> = &'a mut dyn FnMut(usize, f32) -> Result<(u32, u32, Vec<u8>), String>;
+
+/// Sends sheets of `sizes` to the printer; `draw` gives one as pixels.
 #[cfg_attr(not(windows), allow(unused_variables))]
 fn send(
     settings: &PrinterSettings,
     to: &Target,
     sizes: &[(f32, f32)],
-    draw: &mut dyn FnMut(usize, f32) -> Result<(u32, u32, Vec<u8>), String>,
+    draw: Draw<'_>,
 ) -> Result<(), String> {
     #[cfg(windows)]
     {

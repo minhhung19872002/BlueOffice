@@ -868,7 +868,6 @@ function SlideEditorInner({
   const [symbolsOpen, setSymbolsOpen] = useState(false);
   /** The linear form of equations is LaTeX rather than UnicodeMath. */
   const [mathLatex, setMathLatex] = useState(false);
-  const focusEquation = useCallback(() => focusMath(slideRef.current), []);
   /** The equation box is open on these equations (none: a new one). */
   const [equationBox, setEquationBox] = useState<Awaited<
     ReturnType<typeof selectedEquations>
@@ -1080,7 +1079,7 @@ function SlideEditorInner({
     const ed = editingRef.current;
     if (!ed || !edit) return;
     if (edit.textEdit?.id === ed.id) ed.confirmed = true;
-    else if (ed.confirmed) {
+    else if (ed.confirmed || edit.math) {
       editingRef.current = null;
       setEditing(null);
     }
@@ -2149,22 +2148,19 @@ function SlideEditorInner({
     (r: SlideEditResult) => {
       const te = r.textEdit;
       const one = r.selection[0];
-      if (te && one) startEdit(one, undefined, { sel: [te.start, te.end] });
+      if (te?.cell) startCellEdit(te);
+      else if (te && one) startEdit(one, undefined, { sel: [te.start, te.end] });
       else slideRef.current?.focus();
     },
-    [startEdit],
+    [startEdit, startCellEdit],
   );
 
-  /** The text on the slide is no longer edited here; the engine goes on from it. */
-  const leaveText = useCallback(() => {
+  const exitEdit = useCallback(() => {
     editingRef.current = null;
     setEditing(null);
-  }, []);
-  const exitEdit = useCallback(() => {
-    leaveText();
     run({ cmd: 'textExit' });
     slideRef.current?.focus();
-  }, [run, leaveText]);
+  }, [run]);
 
   /**
    * Ctrl+Enter in a text: the next text placeholder of the slide gets the caret; after the
@@ -4043,10 +4039,10 @@ function SlideEditorInner({
     reg.register({ id: 'insert.icon', isEnabled: deck, run: async () => setIconsOpen({}) });
     reg.register({
       id: 'insert.equation',
-      // Into the text of one shape, or a box of its own.
-      isEnabled: (s) => deck(s) && !s.multi && !s.hasTable,
+      // Into the text of one shape or table cell, or a box of its own.
+      isEnabled: (s) => deck(s) && !s.multi,
       run: async () => {
-        leaveText();
+        // The caret of the equation closes the text that was edited.
         await ctrl.run({ cmd: 'mathNew' });
       },
     });
@@ -4059,7 +4055,7 @@ function SlideEditorInner({
         if (q) setEquationBox(own ?? { ...q, id: null, items: [] });
       },
     });
-    registerEquationCommands(reg, ctrl, { latex: setMathLatex, after: focusEquation });
+    registerEquationCommands(reg, ctrl, { latex: setMathLatex, after: focusMath });
     reg.register({
       id: 'equation.edit',
       isEnabled: (s) => deck(s) && !!s.isEquation,
@@ -5681,7 +5677,7 @@ function SlideEditorInner({
           item: (id, label) => item(id, label, null),
           latex: mathLatex,
           math: edit?.math,
-          after: focusEquation,
+          after: focusMath,
         }),
       ),
       stacked(viewTab(rc, aids, colorMode, openWindows)),
@@ -5728,7 +5724,6 @@ function SlideEditorInner({
     masterId,
     openWindows,
     mathLatex,
-    focusEquation,
   ]);
 
   // Context menus (CORE-UI-003): shape, picture, table, chart, text, thumbnail, empty slide.

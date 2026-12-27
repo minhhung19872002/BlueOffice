@@ -1504,11 +1504,21 @@ fn a_style_of_the_workbook_is_drawn_over_the_report() {
         &PivotLabels::default(),
     )
     .unwrap();
-    assert_eq!(wb.sheets[1].pivots[i].location.to_string(), "A3:H22");
     let mut seen = 0;
     let measured = include_str!("own_style.txt").lines();
     for line in measured.filter(|l| !l.starts_with('#')) {
+        let (form, line) = line.split_once(' ').unwrap();
         let (what, cells) = line.split_once(' ').unwrap();
+        let (layout, area) = match form {
+            "compact" => (PivotLayout::Compact, "A3:H22"),
+            "tabular" => (PivotLayout::Tabular, "A3:J22"),
+            _ => (PivotLayout::Outline, "A3:J22"),
+        };
+        if wb.sheets[1].pivots[i].layout != layout {
+            wb.sheets[1].pivots[i].layout = layout;
+            refresh_pivot(&mut wb, 1, i, &PivotLabels::default()).unwrap();
+        }
+        assert_eq!(wb.sheets[1].pivots[i].location.to_string(), area);
         let of = |k: &&(u32, &str)| what == "all" || k.0.to_string() == what;
         wb.styles.table_styles = vec![TableStyleParts {
             name: "của Tôi".into(),
@@ -1534,12 +1544,12 @@ fn a_style_of_the_workbook_is_drawn_over_the_report() {
                         "#".to_owned()
                     }
                 });
-                assert_eq!(&got, want, "element {what}, line {r}, column {c}");
+                assert_eq!(&got, want, "{form}, element {what}, line {r}, column {c}");
                 seen += 1;
             }
         }
     }
-    assert_eq!(seen, 26 * 22 * 8);
+    assert_eq!(seen, 26 * 22 * (8 + 10 + 10));
     // Nothing of it is in the cells: another program draws the style itself.
     refresh_pivot(&mut wb, 1, i, &PivotLabels::default()).unwrap();
     assert!(wb.sheets[1]

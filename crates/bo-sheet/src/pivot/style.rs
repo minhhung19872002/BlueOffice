@@ -733,7 +733,7 @@ pub(super) const ROW_HEADS: [&str; 3] = [
 ];
 
 /// The look of a cell of report `pt` in the style `style` of the workbook. The elements lie over
-/// each other in the order measured black-box in the compact form: whole table, column and row
+/// each other in the order measured black-box in the three forms: whole table, column and row
 /// stripes, first column, header lines, first header cell, subtotal columns and lines, blank
 /// lines, headings of columns and of lines, last column, grand total line. `None` where the
 /// lines the file names (`rowItems`, `colItems`) are not those of the report.
@@ -786,13 +786,15 @@ fn own_look(
         };
         on.push((kind, [first + a, (first + b).min(bottom), left, right]));
     }
-    if info.show_row_headers && c == 0 {
-        on.push(("firstColumn", [top, bottom, left, left]));
+    // The columns of the labels, all of them the "first column" of a report.
+    let inner = left + labels.max(1) - 1;
+    if info.show_row_headers && col <= inner {
+        on.push(("firstColumn", [top, bottom, left, inner]));
     }
     if info.show_col_headers && r < head {
         on.push(("headerRow", [top, first - 1, left, right]));
-        if c == 0 && r + 1 < head {
-            on.push(("firstHeaderCell", [top, first - 2, left, left]));
+        if col <= inner && r + 1 < head {
+            on.push(("firstHeaderCell", [top, first - 2, left, inner]));
         }
     }
     // The caption line has no column of its own.
@@ -802,13 +804,20 @@ fn own_look(
         on.push((COLUMN_TOTALS[level], [below, bottom, col, col]));
     }
     let whole = [row, row, left, right];
+    // Without the compact form a line of a field starts at the field's own column.
+    let starts = |depth: usize| match pt.layout {
+        PivotLayout::Compact => left,
+        _ => left + (depth.saturating_sub(1) as u32).min(labels.saturating_sub(1)),
+    };
     let fields = pt.rows.len() + usize::from(pt.data_on_rows);
     match line.map(|i| (i.kind.as_str(), deep(i))) {
         Some(("" | "data", depth)) => {
             if !info.show_row_headers || fields < 2 {
             } else if pt.layout != PivotLayout::Tabular {
-                if depth < fields {
-                    on.push((ROW_HEADS[depth.saturating_sub(1).min(2)], whole));
+                let from = starts(depth);
+                if depth < fields && col >= from {
+                    let level = depth.saturating_sub(1).min(2);
+                    on.push((ROW_HEADS[level], [row, row, from, right]));
                 }
             } else if c + 1 < labels {
                 // Outer labels stand beside the items.
@@ -817,7 +826,17 @@ fn own_look(
         }
         Some(("blank", _)) => on.push(("blankRow", whole)),
         Some(("grand", _)) | None => {}
-        Some((_, depth)) => on.push((ROW_TOTALS[depth.saturating_sub(1).min(2)], whole)),
+        Some((_, depth)) => {
+            let from = starts(depth);
+            // The labels of the fields before it stay their own.
+            if pt.layout == PivotLayout::Tabular && col < from && info.show_row_headers {
+                on.push((ROW_HEADS[c.min(2) as usize], [row, row, col, col]));
+            }
+            if col >= from {
+                let level = depth.saturating_sub(1).min(2);
+                on.push((ROW_TOTALS[level], [row, row, from, right]));
+            }
+        }
     }
     // Headings of columns: the last header lines, one for each field.
     let levels = pt.cols.len() + usize::from(!pt.data_on_rows && pt.values.len() > 1);

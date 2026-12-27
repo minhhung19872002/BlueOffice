@@ -81,6 +81,7 @@ pub mod table;
 pub mod table_cmds;
 pub mod tabs;
 pub mod text;
+pub mod text_fx;
 pub mod textures;
 mod theme_media;
 mod to_smartart;
@@ -4460,6 +4461,19 @@ impl Engine {
             let r = self.slide_security(sc)?;
             return Ok(serde_json::to_string(&r).unwrap_or_default());
         }
+        // The language of generated chart texts: only the slides are drawn again.
+        if let Some(tag) = serde_json::from_str::<serde_json::Value>(json)
+            .ok()
+            .as_ref()
+            .and_then(crate::ui_language::asked)
+        {
+            let all = crate::ui_language::switch(tag);
+            let r = self.finish_slide_command(Outcome {
+                all,
+                ..Outcome::default()
+            })?;
+            return Ok(serde_json::to_string(&r).unwrap_or_default());
+        }
         let is_master = serde_json::from_str::<serde_json::Value>(json)
             .ok()
             .and_then(|v| v.get("cmd").and_then(|c| c.as_str()).map(str::to_owned))
@@ -4495,6 +4509,11 @@ impl Engine {
         // Table Design and Table Layout.
         if let Some(tc) = table_cmds::TableCommand::parse(json) {
             let r = self.slide_table_command(&tc?)?;
+            return Ok(serde_json::to_string(&r).unwrap_or_default());
+        }
+        // Text effects and ready-made looks of shapes.
+        if let Some(tc) = text_fx::TextFxCommand::parse(json) {
+            let r = self.slide_text_fx_command(&tc?)?;
             return Ok(serde_json::to_string(&r).unwrap_or_default());
         }
         // Grid and guides.

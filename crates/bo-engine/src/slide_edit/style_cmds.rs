@@ -1117,7 +1117,8 @@ impl Engine {
                 r.fonts_used = Some(super::replace_fonts::fonts_used(pres));
             } else {
                 r.shape_format =
-                    super::shape_box::shape_format(pres, &self.slides.sel).map(Box::new);
+                    super::shape_box::shape_format(pres, &self.slides.sel, self.slides.table)
+                        .map(Box::new);
             }
         }
         r.collab = self.slide_collab_after_edit();

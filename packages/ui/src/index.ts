@@ -132,6 +132,13 @@ export {
   type StatusBarPrefs,
   type StatusItemDef,
 } from './statusBarPrefs';
+export {
+  getSeparatorsPref,
+  setSeparatorsPref,
+  useSeparatorsPref,
+  validSeparators,
+  type Separators,
+} from './separatorsPref';
 export { THEME_SETTINGS, getThemePref, setThemePref, useThemePref } from './themePref';
 export {
   nextTheme,
@@ -355,6 +362,7 @@ export {
   WARP_PRESETS,
   allEffectIds,
   effectIds,
+  rotationThumb,
   effectOpOf,
   type EffectLabel,
   type EffectOp,

@@ -1308,6 +1308,12 @@
     "invalid": "The name is not valid."
   },
   "sheetEditor": {
+    "separators": {
+      "system": "Use system separators",
+      "decimal": "Decimal separator:",
+      "thousands": "Thousands separator:",
+      "invalid": "Enter one character for each, not the same one and not a letter, digit or operator."
+    },
     "stepLost": {
       "undo": "This change can no longer be undone: the shared workbook has changed since.",
       "redo": "This change can no longer be redone: the shared workbook has changed since."
@@ -24314,5 +24320,23 @@
     "new": "New",
     "current": "Current",
     "sample": "{{what}}: {{name}} ({{code}})"
+  },
+  "slideEffects": {
+    "options": "{{name}} Options…",
+    "onPath": "Follow Path",
+    "bent": "Warp",
+    "preset": "Preset",
+    "noPreset": "No Presets",
+    "look": "Preset {{n}}",
+    "outer": "Outer",
+    "noShadow": "No Shadow",
+    "noGlow": "No Glow",
+    "noSoftEdges": "No Soft Edges",
+    "variations": "Variations",
+    "bevel": "Bevel",
+    "parallel": "Parallel",
+    "oblique": "Oblique",
+    "transform": "Transform",
+    "textEffects": "Text Effects"
   }
 }

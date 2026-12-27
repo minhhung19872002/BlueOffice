@@ -390,12 +390,20 @@ impl EditorWindow {
                         }
                         return true;
                     }
-                    return self
-                        .r
-                        .control_rect("cm.stamp")
-                        .is_some_and(|b| inside(b, x, y))
+                    return !self.r.on_ribbon34(input)
+                        || self
+                            .r
+                            .control_rect("cm.stamp")
+                            .is_some_and(|b| inside(b, x, y))
                         || inside(g, x, y);
                 }
+                Input::Context { x, y } => {
+                    if !inside(g, x, y) {
+                        self.st12.palette = None;
+                    }
+                    return true;
+                }
+                Input::Wheel(_) | Input::Zoom(_) => return true,
                 Input::Key(crate::Key::Escape, _) => {
                     self.st12.palette = None;
                     return true;

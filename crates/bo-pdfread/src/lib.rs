@@ -153,6 +153,7 @@ pub use crossrefs35::{RefGroup, REF_MARK};
 pub use design::{NewField, NewFieldKind, PageMarks};
 pub use docprops12::{InitialView, PrintPresets, PAGE_LAYOUTS, PAGE_MODES, ZOOMS};
 pub use edit::{Cipher, Permissions, Rights, SaveOptions};
+pub use exchange::replies31::review38::{published_by, Received};
 pub use exchange::SummaryLabels;
 pub use exchange_data::ImportReport;
 pub use extract::ExtractedImage;
@@ -351,6 +352,8 @@ pub struct Page {
     /// Device pixels per point up to which `images` are good, when some were made smaller
     /// ([`RenderExtra::picture_scale`]): drawn larger, the page has to be rendered again.
     pub sharp_to: Option<f32>,
+    /// The page took too long to draw: something of it is missing.
+    pub cut: bool,
     /// Shown characters in content order.
     pub chars: Vec<TextChar>,
     /// Link areas.
@@ -1249,6 +1252,7 @@ impl PdfDocument {
             },
             images: out.images,
             sharp_to: out.sharp_to,
+            cut: out.cut,
             chars: out.chars,
             links,
             tags: out.tags,
@@ -1717,6 +1721,8 @@ mod paragraph_push_tests;
 mod paragraph_tests;
 #[cfg(test)]
 mod render13_tests;
+#[cfg(test)]
+mod round38_tests;
 #[cfg(test)]
 mod templates_tests;
 #[cfg(test)]

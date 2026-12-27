@@ -489,7 +489,7 @@ pub(crate) enum Ask {
 pub struct EditorWindow {
     pub(crate) r: ReaderWindow,
     pub(crate) org: Organize,
-    tool: Option<EditTool>,
+    pub(crate) tool: Option<EditTool>,
     pub(crate) dialog: Option<(Dialog, Ask)>,
     pub(crate) requests: Vec<ReaderRequest>,
     /// Panel shown before the page grid hid it.
@@ -548,6 +548,10 @@ pub struct EditorWindow {
     pub(crate) policies36: crate::editor_policies36::Policies36,
     pub(crate) import37: crate::editor_import37::Import37,
     pub(crate) scan36: crate::editor_scan36::Scan36,
+    pub(crate) scans38: crate::editor_scan38::Scans38,
+    pub(crate) draw38: crate::editor_draw38::Draw38,
+    pub(crate) reviews38: crate::editor_review38::Reviews38,
+    pub(crate) split38: crate::editor_split38::Split38,
     /// The types of attachments were read (`editor_types36`).
     pub(crate) types_read36: bool,
     /// Password Protection permissions: print, copy, change, comment.
@@ -683,6 +687,10 @@ impl EditorWindow {
             policies36: crate::editor_policies36::Policies36::default(),
             import37: crate::editor_import37::Import37::default(),
             scan36: crate::editor_scan36::Scan36::default(),
+            scans38: crate::editor_scan38::Scans38::default(),
+            draw38: crate::editor_draw38::Draw38::default(),
+            reviews38: crate::editor_review38::Reviews38::default(),
+            split38: crate::editor_split38::Split38::default(),
             types_read36: false,
             perm8: (true, true, true, true),
             comment_pane8: false,
@@ -1559,7 +1567,7 @@ impl EditorWindow {
                 let pages = self.target_pages();
                 let name = format!("{}-{}.pdf", self.doc_name(), page_list_label(&pages));
                 let Some(v) = self.r.view() else { return };
-                match v.doc().extract_pages(&pages, SaveOptions::default()) {
+                match v.doc().extract_pages(&pages, v.doc().file_style()) {
                     Ok(bytes) => self.requests.push(ReaderRequest::SaveBytes { name, bytes }),
                     Err(e) => self.r.set_status(&e),
                 }
@@ -1748,7 +1756,7 @@ impl EditorWindow {
                     .unwrap_or(1);
                 let stem = self.doc_name();
                 let Some(v) = self.r.view() else { return };
-                match v.doc().split(every, SaveOptions::default()) {
+                match v.doc().split(every, v.doc().file_style()) {
                     Ok(parts) => {
                         let files = parts
                             .into_iter()
@@ -1898,6 +1906,8 @@ impl EditorWindow {
             || self.picked28(purpose, path)
             || self.index28_picked(purpose, path)
             || self.run29_picked(purpose, path)
+            || self.review38_picked(purpose, path)
+            || self.split38_picked(purpose, path)
             || self.act29_picked(purpose, path)
             || self.r.file_picked9(purpose, path)
         {
@@ -2162,6 +2172,16 @@ impl EditorWindow {
         self.r.enabled_override.insert("prot.timestamp", doc);
         let (areas, fields) = (self.areas20(), doc && self.fields_untagged20());
         for (id, on) in [
+            // What makes or opens a document needs none (round 38, as in the reference).
+            ("conv.create", true),
+            ("conv.clipboard", true),
+            ("conv.portfolio", true),
+            ("conv.combine", true),
+            ("conv.blank", true),
+            ("conv.templateMenu", true),
+            ("prot.batchEncrypt", true),
+            ("share.tracker", true),
+            ("share.sharedReview", doc),
             ("conv.web", true),
             ("conv.form", true),
             ("conv.preflight", doc),
@@ -2380,6 +2400,7 @@ impl EditorWindow {
         // Round 9: selected text of the paragraph being typed goes into the page image.
         self.sync_text_mark9();
         let folio = self.prepare_folio29(store) | self.prepare_import37(store);
+        let folio = folio | self.prepare_draw38(store);
         self.r.prepare(store) || closed || folio
     }
 

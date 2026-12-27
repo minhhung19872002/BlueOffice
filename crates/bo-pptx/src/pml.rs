@@ -403,6 +403,8 @@ pub fn write_node(n: &ShapeNode) -> XmlElement {
 
 /// §19.3.1.21 graphicFrame.
 fn write_frame(f: &GraphicFrame) -> XmlElement {
+    let stored = f.with_stored_rows();
+    let f = stored.as_ref().unwrap_or(f);
     let gd = match &f.content {
         GraphicContent::Table(t) => El::new("a:graphicData")
             .a("uri", &f.uri)

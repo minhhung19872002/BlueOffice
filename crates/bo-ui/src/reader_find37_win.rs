@@ -2,12 +2,11 @@
 //! asks whether to show the layer; until then nothing is marked on the page.
 use super::{check, Dlg, ReaderWindow};
 use crate::reader_view::Selection;
+use crate::reader_window::ReaderRequest;
 
 /// What was answered so far.
 #[derive(Default)]
 pub(super) struct Veiled37 {
-    /// "Do not show this message again": layers stay as they are (this session).
-    never: bool,
     /// Tab and query answered with "No".
     no: Option<(usize, String)>,
     /// The place asked about.
@@ -33,7 +32,7 @@ impl ReaderWindow {
         };
         let words = self.view().and_then(crate::ReaderView::selected_text);
         let no = (self.active, words.unwrap_or_default().to_lowercase());
-        let told = self.ids25.veiled37.never || self.ids25.veiled37.no.as_ref() == Some(&no);
+        let told = !self.prefs6.prefs.ask_veiled || self.ids25.veiled37.no.as_ref() == Some(&no);
         if let Some(t) = self.tabs.get_mut(self.active) {
             t.view.set_selection(None);
         }
@@ -55,10 +54,14 @@ impl ReaderWindow {
         self.push25(f, Dlg::Veiled37);
     }
 
-    /// Yes shows the layer, and those around it, with the words marked.
+    /// Yes shows the layer, and those around it, with the words marked. "Do not show this
+    /// message again" is kept with the preferences.
     pub(super) fn answer_veiled37(&mut self, yes: bool) {
-        self.ids25.veiled37.never =
-            (self.ids25.dlg.last()).is_some_and(|(f, _)| f.pick("never") == 1);
+        if (self.ids25.dlg.last()).is_some_and(|(f, _)| f.pick("never") == 1) {
+            self.prefs6.prefs.ask_veiled = false;
+            let save = ReaderRequest::SavePreferences(self.preferences());
+            self.requests.push(save);
+        }
         self.pop25();
         let Some(at) = self.ids25.veiled37.at.take().filter(|_| yes) else {
             return;

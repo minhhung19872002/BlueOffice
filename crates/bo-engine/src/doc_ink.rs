@@ -14,7 +14,9 @@ use crate::slide_edit::ink::{InkStrokeIn, InkStrokeOut};
 use crate::slide_edit::ink_recognize::{self as rec, Fit, Pt, Recognized, ShapeKind};
 use crate::{EngineError, Result};
 use bo_drawingml::geom::Seg;
-use bo_drawingml::ink::{paint, tips, EraseMode, InkDoc, NewStroke, Placement, Tip, TipAt, Trace};
+use bo_drawingml::ink::{
+    paint, reach, tips, EraseMode, InkDoc, NewStroke, Placement, Tip, TipAt, Trace,
+};
 use bo_edit::ink::DrawingChange;
 use bo_layout::LineSource;
 use bo_model::shape_style::{LineArrow, LineFormat, ShapeStyle};
@@ -218,10 +220,20 @@ fn path_seg(s: &Seg) -> PathSeg {
 }
 
 /// PNG of ink for the formats that have no vector drawing (HTML, EPUB, ODF).
-fn png_of(bytes: &[u8], size: (i64, i64), fonts: &bo_text::FontManager) -> Option<Vec<u8>> {
-    let page = page_of(bytes, size)?;
+/// The picture is larger than the frame on each side by the points it returns, as the pen is drawn
+/// around the frame.
+fn png_of(bytes: &[u8], size: (i64, i64), fonts: &bo_text::FontManager) -> Option<(Vec<u8>, f64)> {
+    let mut page = page_of(bytes, size)?;
+    let edge = reach(&InkDoc::parse(bytes)?.traces());
+    let frame = [edge as f32, edge as f32, page.width, page.height];
+    let place = crate::smartart::placed(&page, frame, 0.0);
+    page.commands.insert(0, place);
+    page.commands.push(bo_render::Command::PopTransform);
+    page.width += 2.0 * edge as f32;
+    page.height += 2.0 * edge as f32;
     let none = std::collections::BTreeMap::<String, Vec<u8>>::new();
-    bo_raster::render_page_png_with(&page, fonts, 3.0, &none).ok()
+    let png = bo_raster::render_page_png_with(&page, fonts, 3.0, &none).ok()?;
+    Some((png, edge))
 }
 
 /// Call `f` for every drawing object of `blocks`; the object goes when it says no.
@@ -1241,13 +1253,20 @@ impl crate::Engine {
             if self.hide_ink {
                 return false;
             }
-            let Some(png) = doc
+            let Some((png, edge)) = doc
                 .media
                 .get(&i.media)
                 .and_then(|b| png_of(b, (i.width.0, i.height.0), &self.fonts))
             else {
                 return false;
             };
+            let edge = emu(edge);
+            i.width = Emu(i.width.0 + 2 * edge);
+            i.height = Emu(i.height.0 + 2 * edge);
+            if let Some(a) = i.anchor.as_mut() {
+                a.x = Emu(a.x.0 - edge);
+                a.y = Emu(a.y.0 - edge);
+            }
             i.media = i.media.replace("/ink/", "/media/").replace(".xml", ".png");
             i.src = None;
             pictures.insert(i.media.clone(), Arc::new(png));

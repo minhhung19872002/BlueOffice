@@ -1094,6 +1094,7 @@ impl Engine {
                     });
                 }
             }
+            ed.fit_sync(pres, &mut out, &mut self.fonts);
             ed.master_sync(pres, &mut out, mark, false);
             ed.clamp(pres);
         }

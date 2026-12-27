@@ -252,6 +252,7 @@ export const SHEET_COMMAND_KINDS: Readonly<Record<SheetCommand['cmd'], SheetComm
   rangeStats: 'read',
   reapplyFilter: 'edit',
   recommendCharts: 'read',
+  recommendPivots: 'read',
   region: 'read',
   registerMapDataset: 'read',
   removeCheckbox: 'edit',

@@ -347,6 +347,46 @@ pub fn insert_text(root: &mut Vec<Node>, pos: &MathPos, text: &str) -> Option<Ma
     insert_styled(root, pos, text, None)
 }
 
+/// The operators two keys stand for (UTN #28, "Automatic Operator Digraphs").
+const DIGRAPHS: [(char, char, char); 10] = [
+    ('+', '-', '±'),
+    ('-', '+', '∓'),
+    ('<', '=', '≤'),
+    ('>', '=', '≥'),
+    ('/', '=', '≠'),
+    ('~', '=', '≅'),
+    ('<', '<', '≪'),
+    ('>', '>', '≫'),
+    ('-', '>', '→'),
+    (':', '=', '≔'),
+];
+
+/// [`insert_styled`] of a key in the linear form: the second key of an operator of two
+/// (`+-`, `<=`, `->`) makes the first one that operator.
+pub fn insert_typed(
+    root: &mut Vec<Node>,
+    pos: &MathPos,
+    text: &str,
+    normal: Option<bool>,
+) -> Option<MathPos> {
+    let mut keys = text.chars();
+    if let (Some(key), None, false) = (keys.next(), keys.next(), normal == Some(true)) {
+        let s = slot_mut(root, &pos.path)?;
+        if let Some((i, Some(c))) = before(s, pos.offset) {
+            if let Some(Node::Run(t, Style::Math, _)) = s.get_mut(i) {
+                let made = (t.char_indices().nth(c)).and_then(|(b, first)| {
+                    (DIGRAPHS.iter()).find_map(|d| (d.0 == first && d.1 == key).then_some((b, *d)))
+                });
+                if let Some((b, (first, _, operator))) = made {
+                    t.replace_range(b..b + first.len_utf8(), operator.encode_utf8(&mut [0; 4]));
+                    return Some(pos.clone());
+                }
+            }
+        }
+    }
+    insert_styled(root, pos, text, normal)
+}
+
 /// [`insert_text`], ordinary text (`Some(true)`, §22.1.2.73 nor) or math text (`Some(false)`)
 /// whatever the run at the caret is; `None`: as that run.
 pub fn insert_styled(
@@ -1154,7 +1194,7 @@ mod tests {
             if c == ' ' {
                 at = autobuild(&mut root, &at).unwrap_or(at);
             } else {
-                at = insert_text(&mut root, &at, &c.to_string()).unwrap();
+                at = insert_typed(&mut root, &at, &c.to_string(), None).unwrap();
             }
         }
         normalize(&mut root);
@@ -1173,6 +1213,8 @@ mod tests {
             ("√(b^2 -4ac) ", "√(b^2-4ac)"),
             ("x=(-b±√(b^2 -4ac))/2a ", "x=(-b±√(b^2-4ac))/2a"),
             ("(x^2 +y^2 )/z ", "(x^2+y^2)/z"),
+            ("x=(-b+-√(b^2 -4ac))/2a ", "x=(-b±√(b^2-4ac))/2a"),
+            ("a->b<=c ", "a→b≤c"),
             ("x^2 /3 ", "x^2/3"),
             ("(a/b )^2 ", "(a/b)^2"),
         ] {

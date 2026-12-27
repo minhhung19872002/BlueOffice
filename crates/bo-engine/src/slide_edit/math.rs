@@ -773,7 +773,12 @@ fn at_caret(
                     return Some(());
                 }
             }
-            let p = me::insert_styled(&mut nodes, &pos, text, m.text)?;
+            let insert = if latex {
+                me::insert_styled
+            } else {
+                me::insert_typed
+            };
+            let p = insert(&mut nodes, &pos, text, m.text)?;
             let typed = text.chars().count() == 1 && text != " " && !m.selected;
             write((ed, pres, out, fonts), m, &zone, nodes, &p, typed);
         }
@@ -923,6 +928,7 @@ impl Engine {
             } else if let Err(code) = act((ed, pres, &mut out, fonts), latex, cmd) {
                 out.error = Some(code.into());
             }
+            ed.fit_sync(pres, &mut out, fonts);
             ed.master_sync(pres, &mut out, mark, false);
             ed.zoom_sync(pres, &mut out, mark, false, fonts);
             ed.clamp(pres);

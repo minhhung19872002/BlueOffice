@@ -73,12 +73,12 @@ impl Sheet {
         let mut engine = SheetEngine::new();
         engine.new_workbook("template.xlsx")?;
         let mut s = Sheet { engine, vi, today };
-        s.run(json!({ "cmd": "setSheetView", "sheet": 0, "gridlines": false }))?;
+        s.run(&json!({ "cmd": "setSheetView", "sheet": 0, "gridlines": false }))?;
         s.widths(&[("A:A", 2.0)])?;
         Ok(s)
     }
 
-    fn run(&mut self, cmd: Value) -> Result<Value> {
+    fn run(&mut self, cmd: &Value) -> Result<Value> {
         let out = self.engine.exec_json(&cmd.to_string())?;
         serde_json::from_str(&out).map_err(|e| EngineError::Format(e.to_string()))
     }
@@ -124,22 +124,22 @@ impl Sheet {
         self.engine.set_inputs(0, &cells)
     }
 
-    fn format(&mut self, range: &str, patch: Value) -> Result<()> {
+    fn format(&mut self, range: &str, patch: &Value) -> Result<()> {
         let range = area(range)?;
-        self.run(json!({ "cmd": "format", "sheet": 0, "range": range, "patch": patch }))?;
+        self.run(&json!({ "cmd": "format", "sheet": 0, "range": range, "patch": patch }))?;
         Ok(())
     }
 
     fn borders(&mut self, range: &str, preset: &str, color: &str) -> Result<()> {
         let range = area(range)?;
-        self.run(json!({ "cmd": "borders", "sheet": 0, "range": range,
+        self.run(&json!({ "cmd": "borders", "sheet": 0, "range": range,
             "spec": { "preset": preset, "style": "thin", "color": color } }))?;
         Ok(())
     }
 
     fn merge(&mut self, range: &str) -> Result<()> {
         let range = area(range)?;
-        self.run(json!({ "cmd": "merge", "sheet": 0, "range": range }))?;
+        self.run(&json!({ "cmd": "merge", "sheet": 0, "range": range }))?;
         Ok(())
     }
 
@@ -149,7 +149,7 @@ impl Sheet {
             let (a, b) = cols.split_once(':').unwrap_or((cols, cols));
             let (first, last) = (cell(&format!("{a}1"))?.col, cell(&format!("{b}1"))?.col);
             self.run(
-                json!({ "cmd": "resize", "sheet": 0, "rows": false, "first": first,
+                &json!({ "cmd": "resize", "sheet": 0, "rows": false, "first": first,
                 "last": last, "size": size, "chars": true }),
             )?;
         }
@@ -159,7 +159,7 @@ impl Sheet {
     /// Height of the rows `first`–`last` (as numbered on the sheet), points.
     fn heights(&mut self, first: u32, last: u32, size: f64) -> Result<()> {
         self.run(
-            json!({ "cmd": "resize", "sheet": 0, "rows": true, "first": first - 1,
+            &json!({ "cmd": "resize", "sheet": 0, "rows": true, "first": first - 1,
             "last": last - 1, "size": size }),
         )?;
         Ok(())
@@ -171,9 +171,9 @@ impl Sheet {
         self.put("B2", &[&[title], &[hint]])?;
         self.format(
             "B2",
-            json!({ "fontSize": 22, "bold": true, "fontColor": accent }),
+            &json!({ "fontSize": 22, "bold": true, "fontColor": accent }),
         )?;
-        self.format("B3", json!({ "fontColor": SOFT }))?;
+        self.format("B3", &json!({ "fontColor": SOFT }))?;
         self.heights(2, 2, 32.0)
     }
 
@@ -181,7 +181,7 @@ impl Sheet {
     fn head(&mut self, range: &str, accent: &str) -> Result<()> {
         self.format(
             range,
-            json!({ "bold": true, "fontColor": WHITE, "fillColor": accent, "vAlign": "center" }),
+            &json!({ "bold": true, "fontColor": WHITE, "fillColor": accent, "vAlign": "center" }),
         )?;
         let row = area(range)?.r0 + 1;
         self.heights(row, row, 22.0)
@@ -189,7 +189,7 @@ impl Sheet {
 
     /// Lines under each row of a block.
     fn ruled(&mut self, range: &str) -> Result<()> {
-        self.format(range, json!({ "vAlign": "center", "fontColor": INK }))?;
+        self.format(range, &json!({ "vAlign": "center", "fontColor": INK }))?;
         let r = area(range)?;
         for row in r.r0..=r.r1 {
             let line = CellRange::new(CellRef::new(row, r.c0), CellRef::new(row, r.c1));
@@ -199,19 +199,19 @@ impl Sheet {
     }
 
     fn total(&mut self, range: &str, accent: &str) -> Result<()> {
-        self.format(range, json!({ "bold": true, "vAlign": "center" }))?;
+        self.format(range, &json!({ "bold": true, "vAlign": "center" }))?;
         self.borders(range, "top", accent)
     }
 
-    fn rule(&mut self, range: &str, rule: Value) -> Result<()> {
+    fn rule(&mut self, range: &str, rule: &Value) -> Result<()> {
         let range = area(range)?;
-        self.run(json!({ "cmd": "addCf", "sheet": 0, "range": range, "rule": rule }))?;
+        self.run(&json!({ "cmd": "addCf", "sheet": 0, "range": range, "rule": rule }))?;
         Ok(())
     }
 
     fn choices(&mut self, range: &str, list: &str) -> Result<()> {
         let range = area(range)?;
-        self.run(json!({ "cmd": "setValidation", "sheet": 0, "range": range,
+        self.run(&json!({ "cmd": "setValidation", "sheet": 0, "range": range,
             "spec": { "kind": "list", "formula1": list, "allowBlank": true } }))?;
         Ok(())
     }
@@ -220,7 +220,7 @@ impl Sheet {
     fn page(&mut self, landscape: bool) -> Result<()> {
         let way = if landscape { "landscape" } else { "portrait" };
         self.run(
-            json!({ "cmd": "setPageSetup", "sheet": 0, "orientation": way,
+            &json!({ "cmd": "setPageSetup", "sheet": 0, "orientation": way,
             "fit": [1, 0], "margins": [0.5, 0.5, 0.6, 0.6] }),
         )?;
         Ok(())
@@ -318,29 +318,29 @@ fn budget(t: &mut Sheet) -> Result<()> {
         ("H:N", 9.0),
     ])?;
     t.head("B9:F9", accent)?;
-    t.format("C9:F9", json!({ "hAlign": "right" }))?;
+    t.format("C9:F9", &json!({ "hAlign": "right" }))?;
     t.ruled("B10:F19")?;
     t.total("B20:F20", accent)?;
     t.ruled("B5:C7")?;
-    t.format("C5:C7", json!({ "bold": true }))?;
+    t.format("C5:C7", &json!({ "bold": true }))?;
     let money = t.money();
-    t.format("C5:C7", json!({ "numFmt": money }))?;
-    t.format("C10:E20", json!({ "numFmt": money }))?;
-    t.format("F10:F20", json!({ "numFmt": "0%" }))?;
-    t.rule("F10:F19", json!({ "kind": "dataBar", "color": "7CC4A8" }))?;
+    t.format("C5:C7", &json!({ "numFmt": money }))?;
+    t.format("C10:E20", &json!({ "numFmt": money }))?;
+    t.format("F10:F20", &json!({ "numFmt": "0%" }))?;
+    t.rule("F10:F19", &json!({ "kind": "dataBar", "color": "7CC4A8" }))?;
     let over = json!({ "fontColor": "B42318", "bold": true });
     t.rule(
         "E10:E20",
-        json!({ "kind": "cellIs", "operator": "lessThan", "formula1": "0", "style": over }),
+        &json!({ "kind": "cellIs", "operator": "lessThan", "formula1": "0", "style": over }),
     )?;
     let data = area("B9:D19")?;
-    let made = t.run(json!({ "cmd": "insertChart", "sheet": 0, "range": data,
+    let made = t.run(&json!({ "cmd": "insertChart", "sheet": 0, "range": data,
         "kind": "bar" }))?;
     let index = made.get("index").and_then(Value::as_u64).unwrap_or(0);
     let title = t.tr("Planned and actual", "Dự kiến và thực chi").to_owned();
-    t.run(json!({ "cmd": "editChart", "sheet": 0, "index": index, "title": title }))?;
+    t.run(&json!({ "cmd": "editChart", "sheet": 0, "index": index, "title": title }))?;
     t.run(
-        json!({ "cmd": "moveChart", "sheet": 0, "index": index, "from": [4, 7],
+        &json!({ "cmd": "moveChart", "sheet": 0, "index": index, "from": [4, 7],
         "to": [20, 14] }),
     )?;
     t.page(true)
@@ -429,19 +429,19 @@ fn invoice(t: &mut Sheet) -> Result<()> {
         ("F:F", 18.0),
     ])?;
     t.head("B9:F9", accent)?;
-    t.format("D9:F9", json!({ "hAlign": "right" }))?;
+    t.format("D9:F9", &json!({ "hAlign": "right" }))?;
     t.ruled("B10:F21")?;
-    t.format("B5:B7", json!({ "fontColor": SOFT }))?;
-    t.format("E5:E7", json!({ "fontColor": SOFT }))?;
-    t.format("B5", json!({ "bold": true, "fontColor": accent }))?;
-    t.format("F5:F7", json!({ "hAlign": "right" }))?;
+    t.format("B5:B7", &json!({ "fontColor": SOFT }))?;
+    t.format("E5:E7", &json!({ "fontColor": SOFT }))?;
+    t.format("B5", &json!({ "bold": true, "fontColor": accent }))?;
+    t.format("F5:F7", &json!({ "hAlign": "right" }))?;
     let (money, date) = (t.money(), t.date());
-    t.format("F6:F7", json!({ "numFmt": date }))?;
-    t.format("E10:F23", json!({ "numFmt": money }))?;
-    t.format("F25:F26", json!({ "numFmt": money }))?;
-    t.format("B23", json!({ "fontColor": SOFT }))?;
+    t.format("F6:F7", &json!({ "numFmt": date }))?;
+    t.format("E10:F23", &json!({ "numFmt": money }))?;
+    t.format("F25:F26", &json!({ "numFmt": money }))?;
+    t.format("B23", &json!({ "fontColor": SOFT }))?;
     t.total("E26:F26", accent)?;
-    t.format("E26:F26", json!({ "fontSize": 13, "fontColor": accent }))?;
+    t.format("E26:F26", &json!({ "fontSize": 13, "fontColor": accent }))?;
     t.page(false)
 }
 
@@ -549,39 +549,39 @@ fn tasks(t: &mut Sheet) -> Result<()> {
     ])?;
     t.format(
         "B5:G5",
-        json!({ "fillColor": "F4ECF7", "vAlign": "center", "fontColor": INK }),
+        &json!({ "fillColor": "F4ECF7", "vAlign": "center", "fontColor": INK }),
     )?;
     for c in ["C5", "E5", "G5"] {
-        t.format(c, json!({ "bold": true, "hAlign": "left" }))?;
+        t.format(c, &json!({ "bold": true, "hAlign": "left" }))?;
     }
     t.heights(5, 5, 24.0)?;
     t.head("B7:G7", accent)?;
     t.ruled("B8:G40")?;
     let date = t.date();
-    t.format("E8:E40", json!({ "numFmt": date, "hAlign": "left" }))?;
-    t.format("G5", json!({ "numFmt": "0%" }))?;
-    t.format("G8:G40", json!({ "numFmt": "0%" }))?;
+    t.format("E8:E40", &json!({ "numFmt": date, "hAlign": "left" }))?;
+    t.format("G5", &json!({ "numFmt": "0%" }))?;
+    t.format("G8:G40", &json!({ "numFmt": "0%" }))?;
     t.choices("D8:D40", &format!("{high},{mid},{low}"))?;
     t.choices("F8:F40", &format!("{open},{doing},{done}"))?;
-    t.rule("G8:G40", json!({ "kind": "dataBar", "color": "C79AD6" }))?;
+    t.rule("G8:G40", &json!({ "kind": "dataBar", "color": "C79AD6" }))?;
     let quiet = json!({ "fontColor": "8A94A3", "strike": true });
     t.rule(
         "B8:B40",
-        json!({ "kind": "expression", "formula": format!("=$F8=\"{done}\""), "style": quiet }),
+        &json!({ "kind": "expression", "formula": format!("=$F8=\"{done}\""), "style": quiet }),
     )?;
     let late = json!({ "fontColor": "B42318", "bold": true });
     let formula = format!("=AND($E8<>\"\",$E8<TODAY(),$F8<>\"{done}\")");
     t.rule(
         "E8:E40",
-        json!({ "kind": "expression", "formula": formula, "style": late }),
+        &json!({ "kind": "expression", "formula": formula, "style": late }),
     )?;
     let strong = json!({ "fontColor": accent, "bold": true });
     t.rule(
         "D8:D40",
-        json!({ "kind": "cellIs", "operator": "equal", "formula1": format!("=\"{high}\""),
+        &json!({ "kind": "cellIs", "operator": "equal", "formula1": format!("=\"{high}\""),
             "style": strong }),
     )?;
-    t.run(json!({ "cmd": "freeze", "sheet": 0, "rows": 7, "cols": 0 }))?;
+    t.run(&json!({ "cmd": "freeze", "sheet": 0, "rows": 7, "cols": 0 }))?;
     t.page(true)
 }
 
@@ -605,7 +605,7 @@ fn calendar(t: &mut Sheet) -> Result<()> {
     t.put("T2", &[&[&year]])?;
     t.format(
         "T2:X2",
-        json!({ "fontSize": 22, "bold": true, "fontColor": accent, "hAlign": "right" }),
+        &json!({ "fontSize": 22, "bold": true, "fontColor": accent, "hAlign": "right" }),
     )?;
     let days = if t.vi {
         ["T2", "T3", "T4", "T5", "T6", "T7", "CN"]
@@ -623,14 +623,14 @@ fn calendar(t: &mut Sheet) -> Result<()> {
         t.put(&at(top, left), &[&[&format!("={first}")]])?;
         t.format(
             &name,
-            json!({ "bold": true, "fontColor": WHITE, "fillColor": accent, "hAlign": "center",
+            &json!({ "bold": true, "fontColor": WHITE, "fillColor": accent, "hAlign": "center",
                 "vAlign": "center", "numFmt": month }),
         )?;
         t.put(&at(top + 1, left), &[&days])?;
         let week = format!("{}:{}", at(top + 1, left), at(top + 1, left + 6));
         t.format(
             &week,
-            json!({ "fontColor": SOFT, "hAlign": "center", "bold": true }),
+            &json!({ "fontColor": SOFT, "hAlign": "center", "bold": true }),
         )?;
         for r in 0..6 {
             let row: Vec<String> = (0..7)
@@ -645,10 +645,13 @@ fn calendar(t: &mut Sheet) -> Result<()> {
         let all = format!("{}:{}", at(top + 2, left), at(top + 7, left + 6));
         t.format(
             &all,
-            json!({ "numFmt": "d", "hAlign": "center", "fontColor": INK }),
+            &json!({ "numFmt": "d", "hAlign": "center", "fontColor": INK }),
         )?;
         let rest = format!("{}:{}", at(top + 2, left + 5), at(top + 7, left + 6));
-        t.format(&rest, json!({ "fontColor": accent, "fillColor": "FBF1EA" }))?;
+        t.format(
+            &rest,
+            &json!({ "fontColor": accent, "fillColor": "FBF1EA" }),
+        )?;
     }
     t.page(false)
 }
@@ -736,11 +739,11 @@ fn loan(t: &mut Sheet) -> Result<()> {
         ("F:G", 18.0),
     ])?;
     t.head("B11:G11", accent)?;
-    t.format("C11:G11", json!({ "hAlign": "right" }))?;
+    t.format("C11:G11", &json!({ "hAlign": "right" }))?;
     let (money, date) = (t.money(), t.date());
-    t.format("B12:B371", json!({ "hAlign": "left" }))?;
-    t.format("C12:C371", json!({ "numFmt": date, "hAlign": "right" }))?;
-    t.format("D12:G371", json!({ "numFmt": money }))?;
+    t.format("B12:B371", &json!({ "hAlign": "left" }))?;
+    t.format("C12:C371", &json!({ "numFmt": date, "hAlign": "right" }))?;
+    t.format("D12:G371", &json!({ "numFmt": money }))?;
     for (cells, code) in [
         ("C5", money),
         ("C6", "0.00%"),
@@ -748,25 +751,25 @@ fn loan(t: &mut Sheet) -> Result<()> {
         ("F5", money),
         ("F7:F8", money),
     ] {
-        t.format(cells, json!({ "numFmt": code }))?;
+        t.format(cells, &json!({ "numFmt": code }))?;
     }
-    t.format("B5:B8", json!({ "fontColor": SOFT }))?;
-    t.format("E5:E8", json!({ "fontColor": SOFT }))?;
+    t.format("B5:B8", &json!({ "fontColor": SOFT }))?;
+    t.format("E5:E8", &json!({ "fontColor": SOFT }))?;
     t.format(
         "C5:C8",
-        json!({ "bold": true, "fillColor": "E6F3F6", "hAlign": "right" }),
+        &json!({ "bold": true, "fillColor": "E6F3F6", "hAlign": "right" }),
     )?;
     t.borders("C5:C8", "all", "B7D5DC")?;
-    t.format("F5:F8", json!({ "bold": true, "hAlign": "right" }))?;
+    t.format("F5:F8", &json!({ "bold": true, "hAlign": "right" }))?;
     // Lines under the payments that are made.
     let line = json!({ "fill": "F3F8F9" });
     t.rule(
         "B12:G371",
-        json!({ "kind": "expression", "formula": "=AND($B12<>\"\",MOD($B12,2)=0)", "style": line }),
+        &json!({ "kind": "expression", "formula": "=AND($B12<>\"\",MOD($B12,2)=0)", "style": line }),
     )?;
-    t.run(json!({ "cmd": "freeze", "sheet": 0, "rows": 11, "cols": 0 }))?;
+    t.run(&json!({ "cmd": "freeze", "sheet": 0, "rows": 11, "cols": 0 }))?;
     t.page(false)?;
-    t.run(json!({ "cmd": "setPageSetup", "sheet": 0, "titleRows": [10, 10] }))?;
+    t.run(&json!({ "cmd": "setPageSetup", "sheet": 0, "titleRows": [10, 10] }))?;
     Ok(())
 }
 
@@ -852,23 +855,23 @@ fn timesheet(t: &mut Sheet) -> Result<()> {
     ])?;
     t.format(
         "B5:G5",
-        json!({ "fillColor": "ECEFFA", "vAlign": "center", "fontColor": INK }),
+        &json!({ "fillColor": "ECEFFA", "vAlign": "center", "fontColor": INK }),
     )?;
     t.heights(5, 5, 24.0)?;
     let (money, date) = (t.money(), t.date());
     t.format(
         "E5",
-        json!({ "numFmt": date, "bold": true, "hAlign": "left" }),
+        &json!({ "numFmt": date, "bold": true, "hAlign": "left" }),
     )?;
-    t.format("G5", json!({ "numFmt": money, "bold": true }))?;
+    t.format("G5", &json!({ "numFmt": money, "bold": true }))?;
     t.head("B7:G7", accent)?;
-    t.format("C7:G7", json!({ "hAlign": "right" }))?;
+    t.format("C7:G7", &json!({ "hAlign": "right" }))?;
     t.ruled("B8:G14")?;
-    t.format("C8:C14", json!({ "numFmt": date, "hAlign": "right" }))?;
-    t.format("D8:E14", json!({ "numFmt": "h:mm", "hAlign": "right" }))?;
-    t.format("G8:G16", json!({ "numFmt": "0.00" }))?;
-    t.format("G17", json!({ "numFmt": money }))?;
-    t.format("B13:G14", json!({ "fillColor": "F5F6FB" }))?;
+    t.format("C8:C14", &json!({ "numFmt": date, "hAlign": "right" }))?;
+    t.format("D8:E14", &json!({ "numFmt": "h:mm", "hAlign": "right" }))?;
+    t.format("G8:G16", &json!({ "numFmt": "0.00" }))?;
+    t.format("G17", &json!({ "numFmt": money }))?;
+    t.format("B13:G14", &json!({ "fillColor": "F5F6FB" }))?;
     t.total("F16:G17", accent)?;
     t.page(true)
 }

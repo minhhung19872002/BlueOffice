@@ -47,7 +47,7 @@ const plain = (s: string) =>
   s
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
-    .replace(/đ/gi, 'd')
+    .replace(/\u0111/gi, 'd')
     .toLowerCase();
 
 export function BackstageRecent({

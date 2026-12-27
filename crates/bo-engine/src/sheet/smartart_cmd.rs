@@ -455,6 +455,12 @@ fn diagram_xml(
 }
 
 impl SheetEngine {
+    /// The text of a drawing part laid out here gets the size that fits.
+    fn fit_smartart(&mut self, drawing: &mut Vec<u8>) {
+        let theme = self.wb().ok().and_then(super::theme_file::parsed_theme);
+        crate::smartart::fit_drawing(drawing, theme.as_ref(), &mut self.fonts);
+    }
+
     /// Picture Layout: see [`SmartArtCommand::PicturesToSmartArt`].
     fn pictures_to_smartart(
         &mut self,
@@ -615,7 +621,8 @@ impl SheetEngine {
                 };
                 let built =
                     dl::build_parts_with(&nodes, cat, &styling, ext, DRAWING_REL_PLACEHOLDER);
-                let xml = diagram_xml(built, &pictures, None, &new);
+                let mut xml = diagram_xml(built, &pictures, None, &new);
+                self.fit_smartart(&mut xml.drawing);
                 let index = self.edit(sheet, Recalc::No, |wb, _| {
                     let names = diagram::part_names(DIR, fresh_number(wb));
                     let ws = &mut wb.sheets[sheet];
@@ -661,7 +668,7 @@ impl SheetEngine {
                 let to =
                     d.to.unwrap_or(CellRef::new(d.from.row + 10, d.from.col + 6));
                 let ext = self.frame_emu(sheet, d.from, to)?;
-                let xml = {
+                let mut xml = {
                     let wb = self.wb()?;
                     let (old_nodes, old_cat, old_look) =
                         read(wb, &d).ok_or_else(|| bad("noSmartArt"))?;
@@ -703,6 +710,7 @@ impl SheetEngine {
                     let built = dl::build_parts_with(&nodes, cat, &styling, ext, &rel);
                     diagram_xml(built, &pictures, d.xml.as_deref(), &new)
                 };
+                self.fit_smartart(&mut xml.drawing);
                 self.edit(sheet, Recalc::No, |wb, _| {
                     wb.sheets[sheet].diagrams[index].xml = Some(Box::new(xml));
                     Ok(())
@@ -721,7 +729,7 @@ impl SheetEngine {
                 // The drawing is laid out again for the new frame size (a file diagram is then
                 // written as edited).
                 let ext = self.frame_emu(sheet, from, to)?;
-                let drawing = {
+                let mut drawing = {
                     let wb = self.wb()?;
                     let d = &wb.sheets[sheet].diagrams[index];
                     d.xml
@@ -741,6 +749,9 @@ impl SheetEngine {
                             dl::drawing_xml_with(&nodes, cat, &styling, ext.0, ext.1).into_bytes()
                         })
                 };
+                if let Some(d) = &mut drawing {
+                    self.fit_smartart(d);
+                }
                 self.edit(sheet, Recalc::No, |wb, _| {
                     let d = &mut wb.sheets[sheet].diagrams[index];
                     d.from = from;

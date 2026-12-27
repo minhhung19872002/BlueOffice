@@ -22,7 +22,10 @@ fn resolve<'a>(doc: &'a Document, o: &'a Object) -> &'a Object {
 }
 
 /// Filter names and their parameters, in decoding order.
-fn chain<'a>(doc: &'a Document, dict: &'a Dictionary) -> Vec<(&'a [u8], Option<&'a Dictionary>)> {
+pub(crate) fn chain<'a>(
+    doc: &'a Document,
+    dict: &'a Dictionary,
+) -> Vec<(&'a [u8], Option<&'a Dictionary>)> {
     let filter = dict
         .get(b"Filter")
         .or_else(|_| dict.get(b"F"))
@@ -239,7 +242,7 @@ fn predict(data: Vec<u8>, p: Option<&Dictionary>) -> Vec<u8> {
     out
 }
 
-fn paeth(a: u8, b: u8, c: u8) -> u8 {
+pub(crate) fn paeth(a: u8, b: u8, c: u8) -> u8 {
     let p = i16::from(a) + i16::from(b) - i16::from(c);
     let (pa, pb, pc) = (
         (p - i16::from(a)).abs(),

@@ -297,6 +297,7 @@ function insertTab(c: TabContext): RibbonTab {
     groups: [
       b.group('tables', [
         b.big('insert.pivot', { menu: b.menu('insert.pivot', 'data.modelPivot') }),
+        b.big('insert.pivotRecommended'),
         b.big('insert.table'),
       ]),
       b.group('illustrations', [

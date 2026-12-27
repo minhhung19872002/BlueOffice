@@ -75,4 +75,4 @@ pub(super) fn printed_page(
 
 #[cfg(test)]
 #[path = "reader_paper32_tests.rs"]
-mod tests;
+pub(super) mod tests;

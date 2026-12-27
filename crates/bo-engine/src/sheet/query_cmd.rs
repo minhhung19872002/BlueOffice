@@ -1451,6 +1451,18 @@ pub(crate) fn mashup_formulas(wb: &Workbook) -> Option<String> {
     Some(s)
 }
 
+/// How many queries `wb` has: those edited here, else the shared members of its `DataMashup`.
+pub(crate) fn count_queries(wb: &Workbook) -> usize {
+    match read_defs(wb).len() {
+        0 => mashup_formulas(wb).map_or(0, |m| {
+            m.lines()
+                .filter(|l| l.trim_start().starts_with("shared "))
+                .count()
+        }),
+        n => n,
+    }
+}
+
 /// Text content of the root element of an XML part (UTF-8 or UTF-16 with BOM).
 fn decode_xml_text(data: &[u8]) -> Option<String> {
     let text = bo_query::text::decode(data, None).text;

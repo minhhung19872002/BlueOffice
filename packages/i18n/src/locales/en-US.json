@@ -2937,6 +2937,12 @@
     "cancel": "Cancel",
     "failed": "The file “{{name}}” was not saved: {{error}}"
   },
+  "odfLost": {
+    "prompt": "The OpenDocument copy cannot keep everything in this workbook. It will be without:",
+    "detail": "The open workbook stays as it is. Save the copy anyway?",
+    "save": "&Save",
+    "cancel": "Cancel"
+  },
   "recovery": {
     "pane": "Document Recovery",
     "title": "An unsaved autosave of “{{name}}” is available.",
@@ -6739,7 +6745,11 @@
       "morph": "Morph transitions",
       "animations": "Animations",
       "sections": "Slide sections",
-      "models3d": "3D models"
+      "models3d": "3D models",
+      "formControls": "Form controls",
+      "queries": "Data queries",
+      "scenarios": "Scenarios",
+      "macros": "Macros"
     }
   },
   "sheetOutline": {

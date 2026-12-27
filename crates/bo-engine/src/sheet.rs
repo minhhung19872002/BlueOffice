@@ -46,6 +46,7 @@ mod look_cmd;
 pub mod model_cmd;
 mod names_cmd;
 mod notes_cmd;
+mod odf_lost;
 mod ods_cond;
 mod ods_extra;
 mod ole_cmd;

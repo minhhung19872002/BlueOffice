@@ -2937,6 +2937,12 @@
     "cancel": "Huỷ",
     "failed": "Chưa lưu được tệp “{{name}}”: {{error}}"
   },
+  "odfLost": {
+    "prompt": "Bản sao OpenDocument không giữ được mọi thứ trong sổ tính này. Bản sao sẽ không có:",
+    "detail": "Sổ tính đang mở không thay đổi. Vẫn lưu bản sao?",
+    "save": "&Lưu",
+    "cancel": "Hủy"
+  },
   "recovery": {
     "pane": "Khôi phục tài liệu",
     "title": "Có bản tự lưu chưa được lưu của “{{name}}”.",
@@ -6739,7 +6745,11 @@
       "morph": "Chuyển trang biến hình",
       "animations": "Hoạt ảnh",
       "sections": "Phần trang chiếu",
-      "models3d": "Mô hình 3D"
+      "models3d": "Mô hình 3D",
+      "formControls": "Điều khiển biểu mẫu",
+      "queries": "Truy vấn dữ liệu",
+      "scenarios": "Kịch bản",
+      "macros": "Macro"
     }
   },
   "sheetOutline": {

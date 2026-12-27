@@ -404,6 +404,19 @@ fn sheet_cases(out: &mut Vec<Case>) -> Result<()> {
         )
         .build()?,
     ));
+    out.push(case(
+        "count-array-in-a-circle.xlsx",
+        App::Sheet,
+        Expect::Either,
+        "an array formula over 100 000 rows that reads its own cells, and one over every cell",
+        xlsx_pkg(
+            "",
+            r#"<row r="1"><c r="B1"><f t="array" ref="A1:XFD1048576">1+1</f><v>1</v></c><c r="D1"><f t="array" ref="D1:D100000">INDIRECT(ADDRESS(ROW()+1,COLUMN()))</f><v>1</v></c><c r="H1"><f>SUM(1:1048576)</f><v>1</v></c></row>"#,
+            "",
+            "",
+        )
+        .build()?,
+    ));
     Ok(())
 }
 

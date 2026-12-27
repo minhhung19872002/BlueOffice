@@ -546,6 +546,7 @@ pub struct EditorWindow {
     pub(crate) act28: crate::editor_action28::Actions28,
     pub(crate) ask_put29: crate::editor_ask29::Ask29,
     pub(crate) policies36: crate::editor_policies36::Policies36,
+    pub(crate) import37: crate::editor_import37::Import37,
     pub(crate) scan36: crate::editor_scan36::Scan36,
     /// The types of attachments were read (`editor_types36`).
     pub(crate) types_read36: bool,
@@ -680,6 +681,7 @@ impl EditorWindow {
             act28: crate::editor_action28::Actions28::default(),
             ask_put29: crate::editor_ask29::Ask29::default(),
             policies36: crate::editor_policies36::Policies36::default(),
+            import37: crate::editor_import37::Import37::default(),
             scan36: crate::editor_scan36::Scan36::default(),
             types_read36: false,
             perm8: (true, true, true, true),
@@ -1321,7 +1323,7 @@ impl EditorWindow {
     }
 
     pub(crate) fn after_edit(&mut self) {
-        self.r.document_changed();
+        self.r.document_edited37();
         let n = self.r.view().map_or(0, ReaderView::page_count);
         self.org.clamp(n);
         self.portfolio_refresh28();
@@ -1921,6 +1923,7 @@ impl EditorWindow {
             return;
         }
         if self.scan36_picked(purpose, bytes)
+            || self.import37_picked(purpose, &name, bytes)
             || self.org9_file_picked(purpose, bytes)
             || self.combine9_file_picked(purpose, &name, bytes)
             || self.pages9_file_picked(purpose, &name, bytes)
@@ -2376,7 +2379,7 @@ impl EditorWindow {
         }
         // Round 9: selected text of the paragraph being typed goes into the page image.
         self.sync_text_mark9();
-        let folio = self.prepare_folio29(store);
+        let folio = self.prepare_folio29(store) | self.prepare_import37(store);
         self.r.prepare(store) || closed || folio
     }
 

@@ -1772,6 +1772,7 @@ impl EditorWindow {
             f.paint(p, win, scale, caret && i + 1 == n);
             paint_preview(p, f, what, scale, img);
         }
+        self.paint_import37(p);
     }
 }
 

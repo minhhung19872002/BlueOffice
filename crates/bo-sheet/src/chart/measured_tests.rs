@@ -1268,6 +1268,23 @@ fn legends_of_extended_charts_stand_as_measured() {
     near(&[up[2] - up[0], down[1] - up[1]], &[7.1, 18.0], 0.1);
     let name = texts.iter().find(|t| t.0 == "Increase").unwrap().1;
     near(&[name[0] - up[2]], &[3.96], 0.1);
+    // Under the plot, whose lowest line is then 28.8 pt higher, and at the left.
+    let mut other = c.clone();
+    other.legend = Some("b".into());
+    let k = shapes(&drawn(&other).0, default_color(None, 0))[0];
+    near(&[H - (k[1] + k[3]) / 2.0], &[17.9], 0.2);
+    // The first bar stands on the axis; the keys, lower than that, are left out by their size.
+    let axis = |c: &Chart| {
+        let bars = shapes(&drawn(c).0, default_color(None, 0));
+        let bars = bars.iter().filter(|b| b[3] - b[1] > 8.0);
+        bars.map(|b| b[3]).fold(0.0_f64, f64::max)
+    };
+    let under = axis(&other);
+    other.legend = None;
+    near(&[axis(&other) - under], &[28.8], 0.2);
+    other.legend = Some("l".into());
+    let k = shapes(&drawn(&other).0, default_color(None, 0))[0];
+    near(&[k[0], k[2]], &[14.5, 21.6], 0.1);
     // A gap of the file's own.
     let width = |c: &Chart| {
         let b = shapes(&drawn(c).0, default_color(None, 1));

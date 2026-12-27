@@ -175,7 +175,7 @@ fn item_name(typ: u32, d: &[u8]) -> Result<Option<String>> {
         20 | 27 => "(blank)".to_owned(),
         21 | 28 => fmt_number(f64_at(d, 0)?),
         22 | 29 => if u8_at(d, 0)? != 0 { "TRUE" } else { "FALSE" }.to_owned(),
-        23 | 30 => error_text(u8_at(d, 0)?).to_owned(),
+        23 | 30 => error_text(u8_at(d, 0)?),
         24 | 31 => wide_string(d, 0)?.0,
         25 | 32 => date_time(d, 0)?,
         _ => return Ok(None),

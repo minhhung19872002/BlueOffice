@@ -606,7 +606,7 @@ impl Props {
     }
 
     /// Angle or share in 16.16 fixed point.
-    fn fixed(&self, id: u16) -> Option<f64> {
+    pub fn fixed(&self, id: u16) -> Option<f64> {
         self.get(id).map(|v| f64::from(v.cast_signed()) / 65_536.0)
     }
 
@@ -1435,8 +1435,8 @@ fn group(body: &[u8], map: Map, top: bool, depth: usize, env: &Env<'_>, out: &mu
                 // §2.3.4.37 tableProperties: fIsTable.
                 table = props.get(0x039F).is_some_and(|v| v & 1 != 0);
                 if let (Some(c), Some(a)) = (child, anchor) {
-                    let rot = props.fixed(0x0004).unwrap_or(0.0).rem_euclid(360.0);
-                    let a = upright(map.apply(a), rot);
+                    let t = crate::turn::turn(&props, flags);
+                    let (rot, a) = (t.shown, upright(map.apply(a), t.on_side));
                     turn = Some((
                         (a[0] + a[2] / 2.0, a[1] + a[3] / 2.0),
                         rot,
@@ -1492,10 +1492,10 @@ fn group(body: &[u8], map: Map, top: bool, depth: usize, env: &Env<'_>, out: &mu
     }
 }
 
-/// The box of a shape turned by `rot` degrees: about a quarter turn the file has the bounds of
-/// the turned shape, with width and height exchanged about the centre.
-fn upright(r: [f64; 4], rot: f64) -> [f64; 4] {
-    if (45.0..135.0).contains(&rot) || (225.0..315.0).contains(&rot) {
+/// The box of a shape: when it is `on_side` the file has it with width and height exchanged
+/// about the centre.
+fn upright(r: [f64; 4], on_side: bool) -> [f64; 4] {
+    if on_side {
         let (cx, cy) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
         return [cx - r[3] / 2.0, cy - r[2] / 2.0, r[3], r[2]];
     }
@@ -1598,9 +1598,8 @@ fn shape(body: &[u8], map: &Map, env: &Env<'_>) -> Option<PptShape> {
     if flags & (0x0008 | 0x0400) != 0 || placeholder == Some(PptPlaceholder::Header) {
         return None;
     }
-    // §2.3.18.5 rotation: 16.16 fixed-point degrees.
-    let rot = props.fixed(0x0004).unwrap_or(0.0).rem_euclid(360.0);
-    let b = upright(map.apply(rect?), rot);
+    let turn = crate::turn::turn(&props, flags);
+    let (rot, b) = (turn.shown, upright(map.apply(rect?), turn.on_side));
     // 576 master units per inch → EMU.
     let emu = |v: f64| (v * 914_400.0 / 576.0).round() as i64;
     let (cx, cy) = (emu(b[2]).max(0), emu(b[3]).max(0));

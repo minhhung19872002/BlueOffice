@@ -11,8 +11,8 @@ use crate::css::{self, Decls, StyleSheet};
 use crate::dom::{self, Element, Node};
 use crate::image;
 use bo_model::{
-    Alignment, Block, Border, Borders, Cell, CellProps, CellVAlign, Color, Document, Emu,
-    HalfPoints, HeightRule, Image, LineSpacing, NumFormat, NumRef, ParaProps, Paragraph, Row,
+    Alignment, Block, Border, Borders, Cell, CellProps, CellVAlign, Color, Comment, Document, Emu,
+    HalfPoints, HeightRule, Image, LineSpacing, NumFormat, NumRef, ParaProps, Paragraph, Raw, Row,
     RowProps, Run, RunContent, RunProps, Section, Style, StyleKind, Table, TableProps, TableWidth,
     Twips, Underline, VMerge, VertAlign,
 };
@@ -81,6 +81,8 @@ fn read(text: &str, resolver: Option<Resolver<'_>>, clipboard: Option<Twips>) ->
     let root = dom::parse(text);
     let mut css = StyleSheet::default();
     let mut notes: HashMap<String, &Element> = HashMap::new();
+    let mut comments: Vec<&Element> = Vec::new();
+    let mut comment_parts: HashMap<usize, usize> = HashMap::new();
     for e in root.descendants() {
         if e.name == "style" {
             css.add(&e.text());
@@ -88,6 +90,20 @@ fn read(text: &str, resolver: Option<Resolver<'_>>, clipboard: Option<Twips>) ->
         if e.has_class("bo-note") {
             if let Some(id) = e.attr("id") {
                 notes.entry(id.to_owned()).or_insert(e);
+            }
+        }
+        // Notes and comments of a word processor's page, after its text.
+        if let Some(s) = e.attr("style").filter(|s| s.contains("mso-")) {
+            let d = css::parse_decls(s);
+            match (d.get("mso-element"), e.attr("id")) {
+                (Some("footnote" | "endnote"), Some(id)) => {
+                    notes.entry(id.to_owned()).or_insert(e);
+                }
+                (Some("comment"), _) => comments.push(e),
+                _ => {}
+            }
+            if let Some(n) = comment_number(&d) {
+                *comment_parts.entry(n).or_default() += 1;
             }
         }
     }
@@ -110,6 +126,8 @@ fn read(text: &str, resolver: Option<Resolver<'_>>, clipboard: Option<Twips>) ->
         resolver,
         notes,
         used_notes: HashSet::new(),
+        comments,
+        comment_parts,
         images: 0,
         image_bytes: 0,
         content_width: (page.width.0 - page.margin_left.0 - page.margin_right.0).max(1440),
@@ -326,6 +344,10 @@ struct Ctx<'a> {
     /// Note bodies written by BlueOffice (`.bo-note`), by element id.
     notes: HashMap<String, &'a Element>,
     used_notes: HashSet<String>,
+    /// Comments of a word processor's page; the first is number 1.
+    comments: Vec<&'a Element>,
+    /// How many pieces of the text each is on that were not read yet.
+    comment_parts: HashMap<usize, usize>,
     images: usize,
     image_bytes: usize,
     /// Width of the text area in twips.
@@ -339,6 +361,45 @@ struct Ctx<'a> {
     /// Lists of a word processor's page by their name: the numbering instance and the levels
     /// whose format is known.
     word_lists: HashMap<String, (i32, [bool; 9])>,
+}
+
+/// The number of the comment that `mso-comment-reference: HB_3` or `mso-comment-continuation: 3`
+/// names.
+fn comment_number(d: &Decls) -> Option<usize> {
+    let v = (d
+        .get("mso-comment-reference")
+        .and_then(|v| v.rsplit_once('_')))
+    .map(|(_, n)| n)
+    .or_else(|| d.get("mso-comment-continuation"))?;
+    v.trim().parse().ok().filter(|n| *n > 0)
+}
+
+/// Id of comment number `n` of a page.
+fn comment_id(n: usize) -> i32 {
+    i32::try_from(n).unwrap_or(i32::MAX)
+}
+
+/// Key of comment number `n` of a page for its replies (`w14:paraId`).
+fn comment_key(n: usize) -> String {
+    format!("{:08X}", n & 0x7FFF_FFFF)
+}
+
+/// `20260105T0930` as `2026-01-05T09:30:00Z`.
+fn comment_date(v: &str) -> Option<String> {
+    let (d, t) = v.trim().split_once('T')?;
+    let digits = |s: &str, n: usize| s.len() >= n && s.bytes().all(|b| b.is_ascii_digit());
+    if d.len() != 8 || !digits(d, 8) || !digits(t, 4) {
+        return None;
+    }
+    let s = t.get(4..6).unwrap_or("00");
+    Some(format!(
+        "{}-{}-{}T{}:{}:{s}Z",
+        &d[..4],
+        &d[4..6],
+        &d[6..8],
+        &t[..2],
+        &t[2..4]
+    ))
 }
 
 /// The list and level of `mso-list: l0 level1 lfo1`.
@@ -705,14 +766,21 @@ fn apply_block_css(e: &Element, d: &Decls, em: f64, parent: &ParaProps, pp: &mut
             }
         } else if let Some(pc) = v.strip_suffix('%').and_then(|p| p.parse::<f64>().ok()) {
             if pc.is_finite() && pc > 0.0 {
-                let n = (pc / 100.0 * 240.0 / LINE_FACTOR)
-                    .round()
-                    .clamp(24.0, 31_680.0);
+                // Word processors mean single lines.
+                let word = d.get("mso-line-height-rule").is_some();
+                let single = if word { 1.0 } else { LINE_FACTOR };
+                let n = (pc / 100.0 * 240.0 / single).round().clamp(24.0, 31_680.0);
                 pp.line_spacing = Some(LineSpacing::Auto(n as u32));
             }
         } else if let Some(pt) = css::length_pt(&v, em) {
             if pt > 0.0 {
-                pp.line_spacing = Some(LineSpacing::Exact(pt_to_twips(pt)));
+                let least = d.get("mso-line-height-rule") == Some("at-least");
+                let kind = if least {
+                    LineSpacing::AtLeast
+                } else {
+                    LineSpacing::Exact
+                };
+                pp.line_spacing = Some(kind(pt_to_twips(pt)));
             }
         }
     }
@@ -893,7 +961,7 @@ impl<'a> Ctx<'a> {
         if is_hidden(e, &decls) || e.has_class("bo-notes") || e.has_class("bo-notes-sep") {
             return;
         }
-        if is_word_marker(&decls) {
+        if is_word_marker(&decls) || self.word_note(e, flow, inl, blk, &decls) {
             return;
         }
         let name = e.name.as_str();
@@ -927,6 +995,12 @@ impl<'a> Ctx<'a> {
                 });
                 flow.blocks
                     .push(Block::Paragraph(Paragraph::new(pp, Vec::new())));
+            }
+            dom::MATH => {
+                if let Some(xml) = e.attr("xml") {
+                    let p = self.object_place(flow, inl, blk);
+                    push_content(p, &inl.rp, RunContent::Markup(Raw::new(xml, 0)));
+                }
             }
             "img" => self.img(e, flow, inl, blk, &decls),
             "p" => {
@@ -1056,6 +1130,135 @@ impl<'a> Ctx<'a> {
         }
     }
 
+    /// The open paragraph, for something that is no text.
+    fn object_place<'f>(
+        &mut self,
+        flow: &'f mut Flow,
+        inl: &Inline,
+        blk: &BlockFmt,
+    ) -> &'f mut ParaBuilder {
+        let p = flow.para(&blk.pp, &mut self.pending_num);
+        if p.pending_space {
+            push_content(p, &inl.rp, RunContent::Text(" ".into()));
+            p.pending_space = false;
+        }
+        p.line_start = false;
+        p
+    }
+
+    /// Notes and comments of a word processor's page: `true` when `e` is done.
+    fn word_note(
+        &mut self,
+        e: &'a Element,
+        flow: &mut Flow,
+        inl: &Inline,
+        blk: &BlockFmt,
+        d: &Decls,
+    ) -> bool {
+        // Their marks, written out for programs that do not know them.
+        if d.get("mso-special-character").is_some_and(|v| {
+            ["comment", "footnote", "endnote"]
+                .iter()
+                .any(|k| v.starts_with(k))
+        }) {
+            return true;
+        }
+        match d.get("mso-element") {
+            Some("footnote-list" | "endnote-list" | "comment-list") => {
+                self.children(e, flow, inl, blk);
+                return true;
+            }
+            // One that nothing in the text names stays as text.
+            Some("footnote" | "endnote") => {
+                return e.attr("id").is_some_and(|id| self.used_notes.contains(id));
+            }
+            Some("comment") => {
+                let n = self.comments.iter().position(|c| std::ptr::eq(*c, e));
+                let id = n.map(|n| comment_id(n + 1));
+                return self.doc.comments.iter().any(|c| Some(c.id) == id);
+            }
+            _ => {}
+        }
+        if let Some(id) = d.get("mso-footnote-id").or_else(|| d.get("mso-endnote-id")) {
+            if self.in_note {
+                let mut rp = inl.rp.clone();
+                rp.vert_align = Some(VertAlign::Superscript);
+                let p = self.object_place(flow, inl, blk);
+                push_content(p, &rp, RunContent::NoteMark);
+                return true;
+            }
+            if let Some(&note) = self.notes.get(id) {
+                if self.used_notes.insert(id.to_owned()) {
+                    self.note(note, flow, inl, blk);
+                    return true;
+                }
+            }
+            return false;
+        }
+        let Some(n) = comment_number(d).filter(|n| !self.in_note && *n <= self.comments.len())
+        else {
+            return false;
+        };
+        let id = comment_id(n);
+        if d.get("mso-comment-reference").is_some() {
+            if self.doc.comments.iter().any(|c| c.id == id) {
+                return false;
+            }
+            self.comment(n, d);
+            let p = self.object_place(flow, inl, blk);
+            push_content(p, &inl.rp, RunContent::CommentStart(id));
+        }
+        self.children(e, flow, inl, blk);
+        let left = self.comment_parts.entry(n).or_insert(1);
+        *left = left.saturating_sub(1);
+        if *left == 0 && self.doc.comments.iter().any(|c| c.id == id) {
+            let p = self.object_place(flow, inl, blk);
+            push_content(p, &inl.rp, RunContent::CommentEnd(id));
+            push_content(p, &RunProps::default(), RunContent::CommentRef(id));
+        }
+        true
+    }
+
+    /// Comment number `n` of the page, whose reference has the declarations `d`.
+    fn comment(&mut self, n: usize, d: &Decls) {
+        let Some(&e) = self.comments.get(n - 1) else {
+            return;
+        };
+        let author = (e.descendants().into_iter())
+            .find_map(|x| {
+                css::parse_decls(x.attr("style")?)
+                    .get("mso-comment-author")
+                    .map(str::to_owned)
+            })
+            .unwrap_or_default();
+        let mut body = Flow::default();
+        let saved_num = self.pending_num.take();
+        self.in_note = true;
+        self.children(e, &mut body, &Inline::default(), &BlockFmt::default());
+        self.in_note = false;
+        self.pending_num = saved_num;
+        let mut blocks = body.finish();
+        end_with_paragraph(&mut blocks);
+        let initials = (d.get("mso-comment-reference"))
+            .and_then(|v| v.rsplit_once('_'))
+            .map(|(i, _)| i.trim().to_owned());
+        let parent = (d.get("mso-comment-parent"))
+            .and_then(|v| v.trim().parse::<usize>().ok())
+            .filter(|p| *p > 0 && *p < n);
+        self.doc.comments.push(Comment {
+            id: comment_id(n),
+            author: author.trim_matches(['"', '\'']).to_owned(),
+            initials,
+            date: d.get("mso-comment-date").and_then(comment_date),
+            blocks,
+            para_id: Some(comment_key(n)),
+            parent_para_id: parent.map(comment_key),
+            done: false,
+            durable_id: None,
+            task: None,
+        });
+    }
+
     /// `e` is an item of a list the word processor wrote as a paragraph.
     fn word_item(&mut self, e: &Element, flow: &mut Flow, blk: &BlockFmt, decls: &Decls) {
         if blk.list.is_some() {
@@ -1141,7 +1344,9 @@ impl<'a> Ctx<'a> {
 
     /// Bring a `.bo-note` body back as a footnote or endnote and reference it.
     fn note(&mut self, note: &'a Element, flow: &mut Flow, inl: &Inline, blk: &BlockFmt) {
-        let endnote = note.attr("data-kind") == Some("endnote");
+        let endnote = note.attr("data-kind") == Some("endnote")
+            || css::parse_decls(note.attr("style").unwrap_or("")).get("mso-element")
+                == Some("endnote");
         let mut body = Flow::default();
         let saved_num = self.pending_num.take();
         self.in_note = true;

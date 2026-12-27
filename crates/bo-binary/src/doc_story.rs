@@ -1,10 +1,12 @@
 //! The text of a `.doc` as paragraphs and tables: the main document section by section and the
 //! stories after it ([MS-DOC] §2.3.1 the parts of a document, §2.4 text).
 
-use crate::doc::{find_run, make_paragraph, Reader};
+use crate::doc::{fcl, find_run, make_paragraph, Reader};
 use crate::doc_fields::Line;
 use crate::doc_format::{Chp, Mark};
 use crate::doc_lost::DocLost;
+use crate::doc_objects::picture_of;
+use crate::doc_section::settings;
 use crate::doc_table::{self, End, Par};
 use bo_model::{Block, Document, HalfPoints, RunContent, RunProps, Section};
 use std::ops::Range;
@@ -65,6 +67,7 @@ impl Reader {
         if doc.sections.is_empty() {
             doc.sections.push(Section::default());
         }
+        settings(self.part(fcl::DOP), &mut doc);
         self.headers(&chars, &mut doc);
         doc.media = std::mem::take(&mut self.pictures);
         doc
@@ -87,9 +90,6 @@ impl Reader {
                 .map_or(at.end, |k| from + k + 1);
             out.push(self.paragraph(chars, from..end, end == at.end, &mut line));
             from = end;
-        }
-        if line.objects {
-            self.unread.insert(DocLost::Objects);
         }
         doc_table::blocks(out)
     }
@@ -135,11 +135,15 @@ impl Reader {
                     Some(RunContent::Text(t)) => line.code(&t),
                     Some(RunContent::Tab) => line.code("\t"),
                     _ if c == 0x01 => line.form(self.form_data(&chp)),
+                    _ if c == 0x08 => line.shape(self.beside(chars, i - 1)),
                     _ => {}
                 },
+                _ if c == 0x08 && line.in_shape() => line.shape(self.beside(chars, i - 1)),
+                _ if c == 0x01 && line.in_shape() && line.has_shape() => {}
                 _ => {
                     let item = match mark {
                         None if c == 0x01 => self.picture(&chp),
+                        None if c == 0x08 => self.beside(chars, i - 1),
                         None if c == 0x28 => Some(self.symbol(&mut chp)),
                         None => content(c, pair.then_some(next)),
                         mark => mark,
@@ -170,7 +174,16 @@ impl Reader {
                 line.push(&chp, RunContent::PageBreak);
             }
         }
-        let items = line.take(last);
+        let mut items = line.take(last);
+        for (from, code, id) in std::mem::take(&mut line.objects) {
+            let shown = from.and_then(|from| items.get_mut(from..));
+            match shown.and_then(|s| s.iter_mut().find_map(|i| picture_of(&mut i.1))) {
+                Some(image) => self.show(image, &code, id),
+                None => {
+                    self.unread.insert(DocLost::Objects);
+                }
+            }
+        }
         let end = match (look.end, look.row) {
             _ if look.depth == 0 => End::Paragraph,
             (Mark::Row, Some(row)) => End::Row(row),
@@ -221,6 +234,8 @@ fn content(c: u16, low: Option<u16>) -> Option<RunContent> {
         0x09 => RunContent::Tab,
         0x0B => RunContent::LineBreak,
         0x0C => RunContent::PageBreak,
+        // §17.3.3.1 br of the type column
+        0x0E => RunContent::ColumnBreak,
         // non-breaking hyphen
         0x1E => RunContent::Text("\u{2011}".into()),
         // optional hyphen (§17.3.3.29 softHyphen)
@@ -235,4 +250,17 @@ fn content(c: u16, low: Option<u16>) -> Option<RunContent> {
             RunContent::Text(String::from_utf16_lossy(&units[..n]))
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn breaks_are_told_apart() {
+        assert!(matches!(content(0x0B, None), Some(RunContent::LineBreak)));
+        assert!(matches!(content(0x0C, None), Some(RunContent::PageBreak)));
+        assert!(matches!(content(0x0E, None), Some(RunContent::ColumnBreak)));
+        assert!(content(0x01, None).is_none());
+    }
 }

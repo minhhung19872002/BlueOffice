@@ -54,7 +54,17 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
     let convert = |list: &[bo_odf::OdpShape], master: Option<&bo_odf::OdpMaster>| {
         let mut shapes = Vec::new();
         for (i, s) in list.iter().enumerate() {
-            let placeholder = legacy_odp::placeholder(s.class.as_deref());
+            // A picture or a chart in its frame is one of its own, an empty frame waits for it.
+            let placeholder = legacy_odp::placeholder(s.class.as_deref()).filter(|_| {
+                let of = s.class.as_deref().unwrap_or_default();
+                !matches!(of, "object" | "graphic" | "chart" | "table")
+                    || (s.paragraphs.is_empty()
+                        && s.image.is_none()
+                        && s.chart.is_none()
+                        && s.table.is_none()
+                        && s.math.is_none())
+            });
+            let chart = s.chart.as_ref().and_then(legacy_odp::chart_spec);
             let paint = |p: &bo_odf::Paint| match p {
                 bo_odf::Paint::Inherit => None,
                 bo_odf::Paint::None => Some(Paint::None),
@@ -103,7 +113,14 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
                 bo_odf::Paint::Inherit => None,
             };
             shapes.push(ShapeSpec {
-                name: format!("Shape {}", i + 1),
+                name: if s.name.is_empty() {
+                    format!("Shape {}", i + 1)
+                } else {
+                    s.name.clone()
+                },
+                alt: s.alt.clone(),
+                columns: s.columns,
+                fill_alpha: s.fill_opacity,
                 x: s.x,
                 y: s.y,
                 cx: s.cx,
@@ -111,11 +128,16 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
                 rot: s.rotation,
                 flip_h: s.flip_h,
                 flip_v: s.flip_v,
-                geometry: s.geometry.clone(),
+                geometry: match &*s.geometry {
+                    "chart" if chart.is_none() => "rect".to_owned(),
+                    name => known_preset(name),
+                },
+                adjust: s.adjust.clone(),
                 fill,
                 line,
                 placeholder,
                 text: match master.map(|m| legacy_odp::levels_of(m, placeholder)) {
+                    _ if s.math.is_some() => legacy_odp::equation(s).into_iter().collect(),
                     Some(l) if !l.is_empty() => legacy_odp::paragraphs(&s.paragraphs, l, &link_to),
                     _ => para_specs(&s.paragraphs, placeholder, &link_to),
                 },
@@ -131,10 +153,15 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
                         ln_spc_reduction: line_reduction,
                     },
                 }),
-                picture: s.image.as_ref().map(|(data, ext)| Picture {
-                    data: data.clone(),
-                    ext: ext.clone(),
-                }),
+                picture: s
+                    .image
+                    .as_ref()
+                    .filter(|_| s.math.is_none() || legacy_odp::equation(s).is_none())
+                    .filter(|_| chart.is_none())
+                    .map(|(data, ext)| Picture {
+                        data: data.clone(),
+                        ext: ext.clone(),
+                    }),
                 table: s.table.as_ref().map(|t| table_spec(t, &link_to)),
                 path: s.path.as_deref().map(path_specs),
                 text_area: s.text_area,
@@ -156,7 +183,7 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
                 insets: s.insets,
                 no_wrap: s.no_wrap,
                 crop: s.crop,
-                chart: s.chart.as_ref().and_then(legacy_odp::chart_spec),
+                chart,
                 ..ShapeSpec::default()
             });
         }
@@ -169,6 +196,7 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
             slide.master.and_then(|m| deck.masters.get(m)),
         );
         out.slides.push(SlideSpec {
+            comments: crate::legacy_comments::threads(&slide.comments, &mut out.authors),
             layout: layout_for(&shapes),
             shapes,
             notes: slide.notes.clone(),
@@ -176,6 +204,7 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
             background_gradient: slide.background_gradient.as_ref().map(gradient_spec),
             transition: slide.transition.as_ref().map(transition_spec),
             animations: anim_specs(&slide.animations, &slide.shapes),
+            timing: None,
             hidden: slide.hidden,
             master: slide.master.unwrap_or(0),
             hide_master_shapes: slide.hide_master_shapes,
@@ -341,6 +370,8 @@ fn table_spec(t: &bo_odf::OdpTable, link_to: &dyn Fn(&String) -> Option<String>)
                                 bo_odf::Paint::Solid(col) => Some(col.clone()),
                                 _ => None,
                             },
+                            paint: None,
+                            vertical: None,
                             borders: std::array::from_fn(|i| {
                                 c.borders[i].as_ref().map(|(col, w)| LineSpec {
                                     color: Some(col.clone()),
@@ -383,6 +414,18 @@ fn flat_paragraphs(paras: &[bo_pptx::FlatParagraph]) -> Vec<bo_odf::OdpParagraph
                 .runs
                 .iter()
                 .map(|r| bo_odf::OdpRun {
+                    strike: r.strike.as_deref().map(|s| {
+                        if s == "dblStrike" {
+                            "double"
+                        } else {
+                            "single"
+                        }
+                        .to_owned()
+                    }),
+                    highlight: r.highlight.map(hex3),
+                    caps: r.caps.clone(),
+                    spacing: r.spacing,
+                    omml: r.omml.clone(),
                     text: r.text.clone(),
                     bold: r.bold,
                     italic: r.italic,
@@ -704,6 +747,7 @@ fn kept_transition(t: &bo_odf::OdpTransition) -> Option<bo_pptx::build::Transiti
         speed: speed_of(t),
         advance_after_ms: t.advance_after_ms,
         dur_ms: o.dur_ms,
+        ..Default::default()
     })
 }
 
@@ -799,7 +843,7 @@ fn transition_spec(t: &bo_odf::OdpTransition) -> bo_pptx::build::TransitionSpec 
         attrs,
         speed: speed_of(t),
         advance_after_ms: t.advance_after_ms,
-        dur_ms: None,
+        ..Default::default()
     }
 }
 
@@ -1276,6 +1320,7 @@ fn odp_anims(s: &bo_pptx::FlatSlide) -> Vec<bo_odf::OdpAnim> {
                 paragraphs,
                 class,
                 effect: effect.to_owned(),
+                preset: None,
                 path,
                 direction: a.direction.clone(),
                 trigger: match a.trigger {
@@ -1301,10 +1346,21 @@ fn anim_specs(
 ) -> Vec<bo_pptx::build::AnimSpec> {
     use bo_model::slide::{AnimClass, AnimEffect, AnimOptions, AnimTrigger, Animation};
     use bo_odf::OdpAnimClass;
-    use bo_pptx::anim_catalog::{by_id, Class};
+    use bo_pptx::anim_catalog::{by_id, dir_of, recognise, Class};
     let mut out = Vec::new();
     for a in anims {
-        let effect = match (a.class, a.effect.as_str()) {
+        // §19.5.29 cTn@presetID and @presetSubtype name an effect in PowerPoint's own .odp files.
+        let numbered = a.preset.and_then(|(id, sub)| {
+            let class = match a.class {
+                OdpAnimClass::Entrance | OdpAnimClass::Exit => "entr",
+                OdpAnimClass::Emphasis => "emph",
+                OdpAnimClass::MotionPath | OdpAnimClass::MediaCall => return None,
+            };
+            let d = recognise(class, id)?;
+            Some((d.id, dir_of(d, sub)))
+        });
+        let name = numbered.map_or(a.effect.as_str(), |n| n.0);
+        let effect = match (a.class, name) {
             (OdpAnimClass::MotionPath, n) if by_id(n).is_some_and(|d| d.class == Class::Path) => {
                 AnimEffect::Named(n.to_owned())
             }
@@ -1329,7 +1385,10 @@ fn anim_specs(
         };
         let direction = match effect {
             AnimEffect::Appear | AnimEffect::Fade | AnimEffect::Other => None,
-            _ => a.direction.clone(),
+            _ => match numbered {
+                Some((_, d)) => d.map(str::to_owned),
+                None => a.direction.clone(),
+            },
         };
         let first = match a.trigger.as_str() {
             "on-click" => AnimTrigger::OnClick,
@@ -1404,8 +1463,27 @@ fn anim_specs(
     out
 }
 
+/// The preset (ECMA-376 Part 1, §20.1.10.56 ST_ShapeType) a file names; a box for a name that
+/// is none.
+fn known_preset(name: &str) -> String {
+    let known = matches!(name, "rect" | "line" | "table" | "chart")
+        || bo_drawingml::presets::preset(name).is_some();
+    if known { name } else { "rect" }.to_owned()
+}
+
+/// The bytes, extension and repetition of a picture that fills something.
+fn odp_picture(p: &(Vec<u8>, String, bool)) -> bo_odf::OdpFillPicture {
+    ((p.0.clone(), p.1.clone()), p.2)
+}
+
 /// A flat shape as `.odp` has it.
 fn odp_shape(f: &bo_pptx::FlatShape) -> bo_odf::OdpShape {
+    // An equation that was drawn is a formula in a frame, any other stands in the text.
+    let math = f
+        .picture
+        .as_ref()
+        .and_then(|_| f.paragraphs.iter().flat_map(|p| &p.runs).next())
+        .and_then(|r| bo_math::mathml::to_mathml(r.omml.as_deref()?));
     bo_odf::OdpShape {
         group: f.group.clone(),
         link: f.link.as_deref().and_then(odp_href),
@@ -1420,7 +1498,12 @@ fn odp_shape(f: &bo_pptx::FlatShape) -> bo_odf::OdpShape {
         class: f.placeholder.as_deref().and_then(|p| match p {
             "title" | "ctrTitle" => Some("title".to_owned()),
             "subTitle" => Some("subtitle".to_owned()),
+            // §19.392 presentation:class of a frame that waits for its content.
+            "obj" | "media" | "dgm" if f.vacant => Some("object".to_owned()),
             "body" | "obj" => Some("outline".to_owned()),
+            "pic" | "clipArt" if f.vacant => Some("graphic".to_owned()),
+            "chart" if f.vacant => Some("chart".to_owned()),
+            "tbl" if f.vacant => Some("table".to_owned()),
             _ => None,
         }),
         x: f.x,
@@ -1440,7 +1523,17 @@ fn odp_shape(f: &bo_pptx::FlatShape) -> bo_odf::OdpShape {
             let ext = if ext == "jpg" { "jpeg".to_owned() } else { ext };
             (data, ext)
         }),
-        paragraphs: flat_paragraphs(&f.paragraphs),
+        paragraphs: if math.is_some() {
+            Vec::new()
+        } else {
+            flat_paragraphs(&f.paragraphs)
+        },
+        math,
+        name: f.name.clone(),
+        alt: f.alt.clone(),
+        columns: f.columns,
+        fill_opacity: f.fill_alpha,
+        fill_picture: f.fill_picture.as_ref().map(odp_picture),
         anchor: f.anchor.clone(),
         autofit: f.autofit.as_ref().map(|a| match *a {
             Autofit::None => bo_odf::OdpAutofit::None,
@@ -1456,6 +1549,9 @@ fn odp_shape(f: &bo_pptx::FlatShape) -> bo_odf::OdpShape {
         table: f.table.as_ref().map(flat_table),
         gradient: f.gradient.as_ref().map(odp_gradient),
         path: f.path.as_deref().map(odp_paths),
+        text_area: f.text_rect,
+        adjust: f.adjust.clone(),
+        vacant: f.vacant,
         media: f.media.as_ref().map(|m| bo_odf::OdpMedia {
             data: m.data.clone(),
             ext: m.ext.clone(),
@@ -1480,6 +1576,11 @@ fn odp_shape(f: &bo_pptx::FlatShape) -> bo_odf::OdpShape {
         insets: f.insets,
         no_wrap: f.no_wrap,
         crop: f.crop,
+        chart: f.chart.as_ref().and_then(|c| {
+            #[allow(clippy::cast_precision_loss)]
+            let size = (f.cx as f64 / 12_700.0, f.cy as f64 / 12_700.0);
+            crate::odf_chart::to_odf(&c.0, size, &c.1)
+        }),
         ..bo_odf::OdpShape::default()
     }
 }
@@ -1494,6 +1595,7 @@ fn odp_master(deck: &bo_pptx::FlatDeck, s: &bo_pptx::FlatSlide) -> bo_odf::OdpMa
     if !s.own_background {
         background.color = s.background.map(hex3);
         background.gradient = s.background_gradient.as_ref().map(odp_gradient);
+        background.picture = s.background_picture.as_ref().map(odp_picture);
     }
     bo_odf::OdpMaster {
         shapes: (s.shapes[..s.behind].iter().chain(places))
@@ -1527,6 +1629,11 @@ pub(crate) fn odp_from_flat(deck: &bo_pptx::FlatDeck) -> bo_odf::OdpDeck {
                     .as_ref()
                     .filter(|_| s.own_background)
                     .map(odp_gradient),
+                background_picture: s
+                    .background_picture
+                    .as_ref()
+                    .filter(|_| s.own_background)
+                    .map(odp_picture),
                 transition: s.transition.as_ref().and_then(odp_transition),
                 animations: odp_anims(s),
                 hidden: s.hidden,

@@ -882,6 +882,7 @@
       "saveBlock": "Lưu vùng chọn thành khối dựng sẵn…",
       "blocksOrganizer": "Quản lý khối dựng sẵn…",
       "autoText": "Chèn khối có tên vừa gõ trước con trỏ",
+      "pivotRecommended": "PivotTable đề xuất",
       "chartRecommended": "Biểu đồ đề xuất",
       "headerFooter": "Đầu trang và chân trang",
       "picture": "Ảnh",
@@ -2921,7 +2922,8 @@
         "columns": "Mọi cột trên một trang",
         "rows": "Mọi hàng trên một trang"
       }
-    }
+    },
+    "groupTitle": "{{name}}  –  Nhóm"
   },
   "odfLost": {
     "prompt": "Bản sao OpenDocument không giữ được mọi thứ trong sổ tính này. Bản sao sẽ không có:",
@@ -7008,7 +7010,8 @@
     "otherSheet": "Liên kết tới trang tính khác",
     "status": {
       "calculate": "Tính lại",
-      "circular": "Tham chiếu vòng: {{cells}}"
+      "circular": "Tham chiếu vòng: {{cells}}",
+      "cutShort": "Tính lặp dừng giữa chừng"
     },
     "circular": {
       "title": "Tham chiếu vòng",
@@ -8322,7 +8325,7 @@
     "odfNote": {
       "odt": "Định dạng mặc định của tổ chức. Tệp .odt giữ đoạn văn, định dạng chữ, bảng, ảnh, danh sách, đầu trang/chân trang, chú thích, bình luận, liên kết, dấu trang, trường (số trang và tổng số trang, số từ, tác giả, tiêu đề, tên tệp, ngày, giờ và tham chiếu chéo), hình vẽ, hộp văn bản và nhóm hình, viền đoạn và viền trang, chữ hoa thả, chia cột (cả các section liền trang), đánh số trang từng section (số bắt đầu và kiểu số), đánh số dòng (một cấu hình cho cả tài liệu: section có bước số khác dùng cấu hình đầu tiên), chữ chèn và chữ xoá đang theo dõi kèm người sửa và thời điểm; các thay đổi theo dõi khác (định dạng, dấu đoạn, hàng bảng, ảnh, đầu trang/chân trang) được lưu ở trạng thái đã chấp nhận. Phương trình, biểu đồ, SmartArt và mực viết tay bị mất; hướng dẫn phiên âm và hiệu ứng chữ không được giữ.",
       "ods": "Định dạng mặc định của tổ chức. Tệp .ods giữ giá trị, chữ nhiều định dạng trong ô, công thức, định dạng số, ngày giờ, kiểu ô (cả viền, căn lề, xoay chữ, thụt lề), định dạng có điều kiện dạng so sánh giá trị hoặc công thức, độ rộng cột, chiều cao hàng, hàng/cột ẩn, nhóm hàng/cột, ô gộp, liên kết, tên định nghĩa, bảng (không giữ hàng tổng và kiểu bảng), kiểm tra dữ liệu, bộ lọc, vùng in, thiết lập trang, đầu trang và chân trang, ghi chú, cố định hàng/cột, thu phóng, đường lưới, màu thẻ, hướng phải sang trái, trang tính ẩn, bảo vệ trang tính, sổ và ô (kèm mật khẩu), ảnh, hình vẽ và nhóm hình kèm chữ và màu, biểu đồ (cột, thanh, đường, vùng, tròn, vành khuyên, phân tán, radar, bong bóng, chứng khoán, bề mặt, kèm tiêu đề, chú giải và màu chuỗi) và bảng tổng hợp (trường hàng, cột, giá trị kèm hàm tổng hợp, bộ lọc và tổng chung); các loại biểu đồ mới hơn, nhóm mục, trường tính toán và bố cục của bảng tổng hợp không được giữ. Slicer, dòng thời gian, điều khiển biểu mẫu, truy vấn, kịch bản và SmartArt bị mất.",
-      "odp": "Định dạng mặc định của tổ chức. Tệp .odp giữ mọi trang chiếu như đang hiển thị: hình vẽ (hình tự do và đường đi của connector thành đường viền, nét đứt, đầu mũi tên, bóng đổ), chữ, bảng, SmartArt (thành các hình), biểu đồ (thành ảnh), ảnh, tô màu đặc, chuyển sắc và hoa văn, video và âm thanh nhúng, nền, trang chiếu cái (mỗi bố cục thành một trang cái), chuyển trang, hiệu ứng động (xuất hiện, biến mất, nhấn mạnh, đường chuyển động) và ghi chú người trình bày. Không giữ: bình luận, văn bản thay thế, tô bằng ảnh và tô trong suốt, hiệu ứng khác bóng đổ thường, gạch ngang chữ, chữ hoa nhỏ, tô sáng chữ, chia cột chữ và tệp đa phương tiện liên kết ngoài. Biểu đồ và SmartArt không còn sửa được như trước; phương trình, mực viết tay, chỗ dành sẵn còn trống và liên kết của hình bị mất."
+      "odp": "Định dạng mặc định của tổ chức. Tệp .odp giữ mọi trang chiếu như đang hiển thị: hình vẽ (hình tự do và đường đi của connector thành đường viền, nét đứt, đầu mũi tên, bóng đổ), chữ, bảng, SmartArt (thành các hình), biểu đồ (thành ảnh), ảnh, tô màu đặc, trong suốt, chuyển sắc, hoa văn và ảnh, video và âm thanh nhúng, nền, trang chiếu cái (mỗi bố cục thành một trang cái), chuyển trang, hiệu ứng động (xuất hiện, biến mất, nhấn mạnh, đường chuyển động) và ghi chú người trình bày. Bình luận, văn bản thay thế, phương trình và liên kết cũng được giữ. Không giữ: hiệu ứng khác bóng đổ thường, độ trong suốt khác nhau trong một dải chuyển sắc và tệp đa phương tiện liên kết ngoài. Biểu đồ và SmartArt không còn sửa được như trước; mực viết tay thành ảnh; một số hiệu ứng động (mành, hoà tan, thanh ngẫu nhiên…) chạy như mờ dần ở ứng dụng khác."
     },
     "fromTemplate": "Đã tạo tài liệu mới từ mẫu “{{name}}”. Dùng “Sửa mẫu” nếu muốn chỉnh chính tệp mẫu.",
     "editTemplate": "Sửa mẫu",
@@ -8503,21 +8506,11 @@
     }
   },
   "print": {
-    "title": "In",
     "print": "In",
-    "cancel": "Hủy",
     "copies": "Số bản",
-    "collate": "In theo từng bộ",
+    "collate": "Thứ tự các bản in",
     "reverse": "In ngược thứ tự",
-    "whatTitle": "Nội dung in",
     "pages": "Trang",
-    "pageChoice": {
-      "all": "Tất cả",
-      "current": "Trang hiện tại",
-      "selection": "Phần đang chọn",
-      "range": "Trang tuỳ chọn"
-    },
-    "range": "Các trang",
     "rangeHint": "Ví dụ: 1-3, 5, 8-",
     "rangeHintDoc": "Ví dụ: 1-3, 5, 8- hoặc p1s2",
     "rangeError": "Không đọc được dãy trang. Dùng số trang, dấu gạch nối và dấu phẩy, ví dụ 1-3, 5.",
@@ -8527,9 +8520,8 @@
       "odd": "Chỉ trang lẻ",
       "even": "Chỉ trang chẵn"
     },
-    "layoutTitle": "Bố trí trên giấy",
     "perSheet": "Số trang mỗi tờ",
-    "perSheetN": "{{n}} trang",
+    "perSheetN": "Số trang mỗi tờ: {{n}}",
     "order": "Thứ tự",
     "orders": {
       "across": "Theo hàng ngang trước",
@@ -8552,10 +8544,9 @@
       "blackWhite": "Đen trắng"
     },
     "frame": "Viền mảnh quanh mỗi trang",
-    "prev": "Trước",
-    "next": "Sau",
+    "prev": "Trang trước",
+    "next": "Trang sau",
     "nothing": "Không có trang nào để in",
-    "sheetOf": "Tờ {{sheet}}/{{sheets}} · {{copies}} bản",
     "previewLabel": "Xem trước bản in",
     "doc": {
       "markup": "In sửa đổi và bình luận",
@@ -8580,6 +8571,18 @@
       "balloon": {
         "deleted": "Đã xoá",
         "moved": "Đã chuyển"
+      },
+      "pages": {
+        "all": "Tất cả các trang",
+        "selection": "Phần đang chọn",
+        "current": "Trang hiện tại",
+        "range": "Các trang tự chọn"
+      },
+      "pagesDetail": {
+        "all": "Toàn bộ tài liệu",
+        "selection": "Chỉ phần đang được chọn",
+        "current": "Chỉ trang có con trỏ",
+        "range": "Gõ số trang hoặc phần ở ô bên dưới"
       }
     },
     "slide": {
@@ -8592,7 +8595,27 @@
       },
       "perPage": "Số trang chiếu mỗi trang",
       "hidden": "In cả trang chiếu ẩn",
-      "frame": "Đóng khung trang chiếu"
+      "frame": "Đóng khung trang chiếu",
+      "range": "Trang chiếu:",
+      "pages": {
+        "all": "Tất cả trang chiếu",
+        "selection": "Trang chiếu đang chọn",
+        "current": "Trang chiếu hiện tại",
+        "range": "Các trang chiếu tự chọn"
+      },
+      "pagesDetail": {
+        "all": "Toàn bộ bài trình chiếu",
+        "selection": "Chỉ các trang chiếu đang chọn",
+        "current": "Chỉ trang chiếu đang hiện",
+        "range": "Gõ số trang chiếu ở ô bên dưới"
+      },
+      "layoutsDetail": {
+        "slides": "Mỗi trang giấy một trang chiếu",
+        "notes": "Trang chiếu kèm ghi chú",
+        "outline": "Phần chữ của các trang chiếu",
+        "handouts": "Nhiều trang chiếu trên một trang"
+      },
+      "headerFooter": "Sửa đầu trang và chân trang"
     },
     "sheet": {
       "scope": "Phạm vi",
@@ -8601,7 +8624,6 @@
         "workbook": "Toàn bộ sổ làm việc",
         "selection": "Vùng ô đang chọn"
       },
-      "noSelection": "Chưa chọn vùng ô: in theo vùng in của trang tính.",
       "gridlines": "Đường lưới",
       "headings": "Tiêu đề hàng và cột",
       "tri": {
@@ -8611,9 +8633,60 @@
       },
       "titleRows": "Hàng lặp lại",
       "titleCols": "Cột lặp lại",
-      "ignorePrintArea": "Bỏ qua vùng in"
+      "ignorePrintArea": "Bỏ qua vùng in",
+      "scopesDetail": {
+        "active": "Chỉ trang tính đang hiện",
+        "workbook": "Mọi trang tính không bị ẩn",
+        "selection": "Chỉ các ô đang chọn"
+      }
     },
-    "setup": "Thiết lập trang"
+    "settings": "Thiết đặt",
+    "collated": "In trọn từng bản",
+    "grouped": "In dồn từng trang",
+    "more": "Thiết đặt khác",
+    "pagesFrom": "Trang:",
+    "pagesTo": "đến",
+    "of": "trên {{sheets}}",
+    "go": "Trang đang xem",
+    "whole": "Thu trang vừa cửa sổ",
+    "printer": {
+      "title": "Máy in",
+      "default": "Máy in mặc định",
+      "offline": "Ngoại tuyến",
+      "system": "Máy in khác…",
+      "systemDetail": "Chọn trong cửa sổ in",
+      "asked": "Máy in được chọn ở bước kế tiếp.",
+      "properties": "Thuộc tính máy in"
+    },
+    "sides": {
+      "title": "Mặt giấy",
+      "one": "In một mặt",
+      "oneDetail": "Mặt sau để trống",
+      "longEdge": "In hai mặt",
+      "longEdgeDetail": "Lật giấy theo cạnh dài",
+      "shortEdge": "In hai mặt, cạnh ngắn",
+      "shortEdgeDetail": "Lật giấy theo cạnh ngắn"
+    },
+    "layout": {
+      "orientation": {
+        "portrait": "Hướng dọc",
+        "landscape": "Hướng ngang"
+      },
+      "fitDetail": {
+        "none": "Mỗi trang tính đúng kích thước thật",
+        "sheet": "Thu cả trang tính vào một trang giấy",
+        "columns": "Thu cho mọi cột vừa bề ngang một trang",
+        "rows": "Thu cho mọi hàng vừa chiều cao một trang"
+      },
+      "marginsDetail": "Trên {{top}}, dưới {{bottom}}, trái {{left}}, phải {{right}}",
+      "otherMargins": "Lề tự đặt",
+      "moreMargins": "Lề khác…",
+      "morePapers": "Khổ giấy khác…",
+      "moreScaling": "Tỉ lệ khác…",
+      "otherScale": "Theo tỉ lệ {{scale}}%",
+      "otherFit": "Vừa {{wide}} × {{tall}} trang"
+    },
+    "copiesLabel": "Số bản:"
   },
   "objectTools": {
     "insertTitle": "Chèn đối tượng sổ làm việc",
@@ -9939,22 +10012,81 @@
     },
     "info": {
       "properties": "Thuộc tính",
-      "manage": "Bảo vệ, kiểm tra và phiên bản"
+      "actions": "Bảo vệ, kiểm tra và phiên bản",
+      "add": "Bấm để thêm",
+      "notSaved": "Chưa lưu",
+      "never": "Chưa in",
+      "dates": "Ngày liên quan",
+      "people": "Người liên quan",
+      "documents": "Tài liệu liên quan",
+      "showAll": "Hiện mọi thuộc tính",
+      "showFewer": "Hiện ít thuộc tính hơn",
+      "protect": {
+        "label": {
+          "doc": "Bảo vệ tài liệu",
+          "sheet": "Bảo vệ sổ tính",
+          "slide": "Bảo vệ bài trình chiếu"
+        },
+        "heading": {
+          "doc": "Bảo vệ tài liệu",
+          "sheet": "Bảo vệ sổ tính",
+          "slide": "Bảo vệ bài trình chiếu"
+        },
+        "text": "Chọn ai mở được tệp này và họ được sửa những gì."
+      },
+      "check": {
+        "label": "Kiểm tra vấn đề",
+        "heading": {
+          "doc": "Rà lại tài liệu",
+          "sheet": "Rà lại sổ tính",
+          "slide": "Rà lại bài trình chiếu"
+        },
+        "contains": "Trước khi phát hành tệp này, lưu ý tệp có chứa:",
+        "none": "Không thấy nội dung nào bạn có thể không muốn chia sẻ.",
+        "hardToRead": "Nội dung khó đọc với người khuyết tật",
+        "inspector": "Rà soát nội dung",
+        "accessibility": "Kiểm tra trợ năng",
+        "compatibility": "Kiểm tra tương thích",
+        "about": {
+          "accessibility": "Tìm nội dung trình đọc màn hình không đọc được hoặc khó nhìn.",
+          "compatibility": "Tìm nội dung mà định dạng tệp khác không giữ được."
+        }
+      },
+      "manage": {
+        "label": {
+          "doc": "Quản lý tài liệu",
+          "sheet": "Quản lý sổ tính",
+          "slide": "Quản lý bài trình chiếu"
+        },
+        "heading": {
+          "doc": "Các phiên bản của tài liệu",
+          "sheet": "Các phiên bản của sổ tính",
+          "slide": "Các phiên bản của bài trình chiếu"
+        },
+        "kept": "Các bản chưa được lưu:",
+        "none": "Không có bản chưa lưu nào được giữ.",
+        "open": "Mở bản của “{{name}}”"
+      }
     },
     "props": {
       "title": "Tiêu đề",
       "subject": "Chủ đề",
       "author": "Tác giả",
-      "keywords": "Từ khóa",
+      "keywords": "Thẻ",
       "comments": "Ghi chú",
       "category": "Thể loại",
       "status": "Trạng thái",
       "company": "Đơn vị",
       "manager": "Người quản lý",
-      "lastModifiedBy": "Người lưu gần nhất",
+      "lastModifiedBy": "Người sửa cuối",
       "created": "Ngày tạo",
-      "modified": "Ngày sửa",
-      "revision": "Số lần sửa"
+      "modified": "Sửa lần cuối",
+      "revision": "Số lần sửa",
+      "lastPrinted": "In lần cuối",
+      "size": "Dung lượng",
+      "pages": "Số trang",
+      "words": "Số từ",
+      "slides": "Số trang chiếu"
     },
     "saveAs": {
       "types": "Kiểu tài liệu",
@@ -10038,12 +10170,22 @@
       "file_print": "Chọn trang, số bản, máy in và xem trước.",
       "file_exportPdf": "Lưu một bản PDF với thiết lập mặc định.",
       "file_savePassword": "Không có mật khẩu thì không mở được tệp.",
-      "review_savePassword": "Không có mật khẩu thì không mở được tệp."
+      "review_savePassword": "Không có mật khẩu thì không mở được tệp.",
+      "review_protectSheet": "Chọn những gì người khác được sửa trên trang tính này.",
+      "review_protectWorkbook": "Không thêm, di chuyển, đổi tên hay xoá trang tính được."
     },
     "blank": {
       "doc": "Tài liệu trống",
       "sheet": "Bảng tính trống",
       "slide": "Bản trình chiếu trống"
+    },
+    "place": {
+      "title": "Vị trí tệp",
+      "copy": "Sao chép đường dẫn",
+      "open": "Mở vị trí tệp",
+      "copied": "Đã sao chép đường dẫn",
+      "notCopied": "Không sao chép được đường dẫn.",
+      "notOpened": "Tệp không còn ở vị trí này."
     }
   },
   "ai": {
@@ -11465,6 +11607,17 @@
       "composition": "So sánh tổng và thành phần của từng tổng.",
       "geography": "So sánh giá trị giữa các quốc gia, vùng lãnh thổ trên bản đồ.",
       "default": "Biểu đồ dùng chung cho nhiều loại dữ liệu."
+    },
+    "pivots": {
+      "title": "PivotTable đề xuất",
+      "hint": "Chọn một báo cáo cho dữ liệu của bạn. Báo cáo được đặt trên trang tính mới.",
+      "none": "Không có gì để nhóm ở đây. Hãy chọn danh sách có dòng tiêu đề và một cột có các mục lặp lại.",
+      "blank": "PivotTable trống",
+      "sumBy": "Tổng {{value}} theo {{row}}",
+      "countBy": "Số lượng {{value}} theo {{row}}",
+      "total": "Tổng cộng",
+      "empty": "(trống)",
+      "chartTitle": "Tạo PivotChart"
     },
     "recommended": {
       "command": "Biểu đồ đề xuất",
@@ -20107,11 +20260,18 @@
       "arrange": "Sắp xếp",
       "help": "Trợ giúp",
       "insertShapes": "Chèn hình",
-      "notes": "Ghi chú"
+      "notes": "Ghi chú",
+      "undo": "Hoàn tác",
+      "drawTools": "Công cụ vẽ",
+      "drawColors": "Màu nét vẽ",
+      "drawWidths": "Độ dày",
+      "drawConvert": "Chuyển đổi",
+      "ink": "Nét vẽ"
     },
     "cmd": {
       "insert": {
         "pivot": "Bảng tổng hợp (Pivot)",
+        "pivotRecommended": "PivotTable đề xuất",
         "table": "Bảng",
         "pictureInCell": "Ảnh trong ô",
         "icon": "Biểu tượng",
@@ -20141,7 +20301,9 @@
         },
         "pictureOverCells": "Hình ảnh trên ô",
         "now": "Giờ hiện tại",
-        "today": "Ngày hôm nay"
+        "today": "Ngày hôm nay",
+        "screenshot": "Ảnh chụp màn hình",
+        "equation": "Phương trình"
       },
       "cell": {
         "pictureAltText": "Văn bản thay thế của ảnh",
@@ -20347,7 +20509,9 @@
         "showAllNotes": "Hiện mọi ghi chú",
         "prevNote": "Ghi chú trước",
         "nextNote": "Ghi chú sau",
-        "unshareWorkbook": "Bỏ chia sẻ sổ làm việc"
+        "unshareWorkbook": "Bỏ chia sẻ sổ làm việc",
+        "hideInk": "Ẩn nét vẽ",
+        "deleteInk": "Xoá mọi nét vẽ trên trang tính"
       },
       "format": {
         "lockCell": "Khoá ô",
@@ -20553,7 +20717,9 @@
         "flip": {
           "vertical": "Lật dọc",
           "horizontal": "Lật ngang"
-        }
+        },
+        "snapGrid": "Bám theo lưới",
+        "snapShape": "Bám theo hình"
       },
       "help": {
         "search": "Trợ giúp",
@@ -20578,6 +20744,24 @@
         "fontColor": "Theo màu chữ của ô",
         "cellColor": "Theo màu của ô",
         "cellValue": "Theo giá trị của ô"
+      },
+      "equation": {
+        "edit": "Sửa phương trình…"
+      },
+      "sheet": {
+        "selectAll": "Chọn tất cả trang tính",
+        "ungroup": "Bỏ nhóm trang tính",
+        "viewCode": "Xem mã"
+      },
+      "draw": {
+        "select": "Chọn",
+        "lasso": "Vòng chọn",
+        "eraserStroke": "Tẩy",
+        "eraserPoint": "Tẩy từng điểm",
+        "pen": "Bút",
+        "highlighter": "Bút dạ quang",
+        "inkToShape": "Nét vẽ thành hình",
+        "autoShape": "Chuyển ngay khi vẽ"
       }
     },
     "view": "Xem",
@@ -25305,5 +25489,11 @@
     "new": "Mới",
     "current": "Hiện tại",
     "sample": "{{what}}: {{name}} ({{code}})"
+  },
+  "sheetDraw": {
+    "layer": "Vùng vẽ nét mực trên các ô",
+    "shape": "Hình",
+    "noInk": "Trang tính này chưa có nét vẽ nào.",
+    "nothingInLasso": "Không có nét vẽ nào trong vòng chọn."
   }
 }

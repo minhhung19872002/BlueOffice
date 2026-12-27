@@ -314,6 +314,15 @@ fn array(b: &[u8]) -> Option<(std::slice::ChunksExact<'_, u8>, usize)> {
     (size > 0).then(|| (data[..len].chunks_exact(size), size))
 }
 
+/// The points of pWrapPolygonVertices (§2.3.4.6), in a box of 21 600 × 21 600.
+pub(crate) fn wrap_points(b: &[u8]) -> Vec<(i64, i64)> {
+    let Some((points, 8)) = array(b) else {
+        return Vec::new();
+    };
+    let point = |p: &[u8]| Some((i32_at(p, 0).ok()?.into(), i32_at(p, 4).ok()?.into()));
+    points.take(MAX_POINTS).map_while(point).collect()
+}
+
 /// The outline a shape of `cx` × `cy` EMU has by its points (pVertices §2.3.6.7,
 /// pSegmentInfo §2.3.6.8), `None` when it has none or one with formulas.
 #[allow(clippy::cast_possible_truncation)]

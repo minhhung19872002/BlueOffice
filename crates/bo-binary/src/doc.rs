@@ -6,13 +6,15 @@
 //! (§2.9.271 STSH) and font table (§2.9.272 SttbfFfn) → sections (§2.9.255
 //! PlcfSed, §2.9.252 Sepx).
 
-use crate::bytes::{i16_at, i32_at, slice, u16_at, u32_at, u8_at};
+use crate::bytes::{i16_at, slice, u16_at, u32_at, u8_at};
 use crate::doc_fields::is_mark;
 use crate::doc_format::{apply_chp, apply_pap, Chp, Mark, Pap};
 use crate::doc_lists::{beside_level, Lists};
-use crate::doc_lost::{self, DocLost};
+use crate::doc_lost::DocLost;
+use crate::doc_objects::{self, Object};
 use crate::doc_review::{before_wall, prop_mark, Marks, Who};
 use crate::doc_section::sections;
+use crate::doc_shapes::Drawings;
 use crate::doc_styles::Stylesheet;
 use crate::doc_table::RowLook;
 use crate::{malformed, BinaryError, Cfb, Result};
@@ -48,18 +50,18 @@ pub fn read_doc(bytes: &[u8]) -> Result<Document> {
 
 /// Read a `.doc` file.
 pub fn read_doc_with(bytes: &[u8], opts: &DocOptions) -> Result<Document> {
-    read(bytes, opts).map(|r| r.0)
+    read(bytes, *opts).map(|r| r.0)
 }
 
 /// Read a `.doc` file, with what it has and the document has not.
 pub fn read_doc_lost(bytes: &[u8]) -> Result<(Document, BTreeSet<DocLost>)> {
-    read(bytes, &DocOptions::default())
+    read(bytes, DocOptions::default())
 }
 
-fn read(bytes: &[u8], opts: &DocOptions) -> Result<(Document, BTreeSet<DocLost>)> {
+fn read(bytes: &[u8], opts: DocOptions) -> Result<(Document, BTreeSet<DocLost>)> {
     let mut cfb = Cfb::open(bytes)?;
     let word = cfb.read("/WordDocument")?;
-    let mut fib = Fib::parse(&word)?;
+    let fib = Fib::parse(&word)?;
     let table_name = if fib.which_table {
         "/1Table"
     } else {
@@ -77,7 +79,8 @@ fn read(bytes: &[u8], opts: &DocOptions) -> Result<(Document, BTreeSet<DocLost>)
         Vec::new()
     };
     let mut reader = Reader::new(&word, &table, data, &fib)?;
-    let mut lost = doc_lost::find(&fib);
+    reader.objects = doc_objects::read(&mut cfb);
+    let mut lost = BTreeSet::new();
     let mut doc = reader.document();
     lost.append(&mut reader.unread);
     if opts.convert_legacy_vietnamese {
@@ -97,6 +100,8 @@ pub(crate) struct Stories {
     pub headers: u32,
     pub comments: u32,
     pub endnotes: u32,
+    /// Of the text boxes of the main document.
+    pub boxes: u32,
 }
 
 #[derive(Debug, Clone)]
@@ -141,6 +146,9 @@ pub(crate) mod fcl {
     pub const PLCFEND_TXT: usize = 47;
     pub const PLCF_FLD_EDN: usize = 48;
     pub const STTBF_RMARK: usize = 51;
+    pub const DGG_INFO: usize = 50;
+    pub const PLCF_TXBX_TXT: usize = 56;
+    pub const PLCF_HDR_TXBX_TXT: usize = 58;
     pub const PLF_LST: usize = 73;
     pub const PLF_LFO: usize = 74;
     /// Of FibRgFcLcb2002 (§2.5.8), after 93 and 15 pairs.
@@ -189,13 +197,14 @@ impl Fib {
                 headers: ccp(5),
                 comments: ccp(7),
                 endnotes: ccp(8),
+                boxes: ccp(9),
             },
             fc_lcb,
         })
     }
 
     /// Slice of the table stream for FibRgFcLcb entry `i` (empty if absent).
-    fn table_slice<'t>(&self, table: &'t [u8], i: usize) -> Result<&'t [u8]> {
+    pub(crate) fn table_slice<'t>(&self, table: &'t [u8], i: usize) -> Result<&'t [u8]> {
         match self.fc_lcb.get(i) {
             Some(&(fc, lcb)) if lcb > 0 => slice(table, fc as usize, lcb as usize),
             _ => Ok(&[]),
@@ -454,6 +463,8 @@ pub(crate) struct Reader {
     pub changes: HashMap<Who, i32>,
     /// Where locked fields end.
     pub locked: HashSet<usize>,
+    pub drawings: Drawings,
+    pub objects: HashMap<u32, Object>,
 }
 
 impl Reader {
@@ -506,6 +517,8 @@ impl Reader {
             authors: None,
             changes: HashMap::new(),
             locked: HashSet::new(),
+            drawings: Drawings::parse(word, table, fib),
+            objects: HashMap::new(),
         })
     }
 
@@ -602,7 +615,7 @@ impl Reader {
         let direct = direct.as_slice();
         let mut pap = self.resolve_para(istd, direct);
         // sprmPPropRMark: the formats before the change are those before sprmPWall.
-        let changed = sprms(direct).iter().rev().find(|(s, _)| *s == 0xC66F);
+        let changed = sprms(direct).into_iter().rev().find(|(s, _)| *s == 0xC66F);
         let changed = changed.and_then(|(_, op)| prop_mark(op));
         if let (Some(who), Some(old)) = (changed, before_wall(direct, 0x2664)) {
             let old = self.resolve_para(istd, old).props;
@@ -614,7 +627,7 @@ impl Reader {
         if depth > 0 && pap.end == Mark::Row {
             let mut look = RowLook::default();
             // sprmTIstd: the properties of the table style come first.
-            let style = sprms(direct).iter().rev().find(|(s, _)| *s == 0x563A);
+            let style = sprms(direct).into_iter().rev().find(|(s, _)| *s == 0x563A);
             if let Some(istd) = style.and_then(|(_, op)| u16_at(op, 0).ok()) {
                 self.styles.tapx(istd, &mut look);
                 look.style = self.styles.id(istd, StyleKind::Table);
@@ -669,7 +682,7 @@ impl Reader {
 
     fn resolve_run(&mut self, grpprl: &[u8], para_chp: &RunProps) -> Chp {
         // sprmCIstd: the character style sits between the paragraph style and the rest.
-        let istd = sprms(grpprl).iter().rev().find(|(s, _)| *s == 0x4A30);
+        let istd = sprms(grpprl).into_iter().rev().find(|(s, _)| *s == 0x4A30);
         let istd = istd.and_then(|(_, op)| u16_at(op, 0).ok());
         let id = istd.and_then(|i| self.styles.id(i, StyleKind::Character));
         let base = match istd.filter(|_| id.is_some()) {

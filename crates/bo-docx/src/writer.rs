@@ -242,7 +242,9 @@ fn with_unique_ids(
             Some(i) => fixed[i].1.as_str(),
             None => std::str::from_utf8(&p.data).unwrap_or_default(),
         };
-        let Some(xml) = unique_part_ids(xml) else {
+        let ids = unique_part_ids(xml);
+        let shapes = crate::shape_ids::unique(ids.as_deref().unwrap_or(xml));
+        let Some(xml) = shapes.or(ids) else {
             continue;
         };
         if let Some(src) = &doc.source {
@@ -1370,7 +1372,8 @@ impl Writer<'_> {
                 .id_for(bo_model::ole::REL_PACKAGE, &ole.package, false),
         };
         self.drawing_id += 1;
-        crate::ole::object_xml(img, &image_rid, &object_rid, self.drawing_id)
+        let place = Self::vml_place(img, self.drawing_id);
+        crate::ole::object_xml(img, &image_rid, &object_rid, self.drawing_id, &place)
     }
 
     /// Generate a `w:drawing` for a picture (§20.4.2.8 inline / §20.4.2.3 anchor).

@@ -152,7 +152,6 @@ pub(crate) fn mixed(fore: Option<Color>, back: Option<Color>, pattern: u16) -> O
         3 => 10,
         4 => 20,
         5 => 25,
-        6 => 30,
         7 => 40,
         8 => 50,
         9 => 60,
@@ -402,7 +401,7 @@ impl RowLook {
         let named = |names: [&str; 5]| {
             // §22.9.2.18 ST_XAlign, §22.9.2.20 ST_YAlign: 0xFFFC, 0xFFF8, …
             let k = usize::from(u16::MAX - v) / 4;
-            (v >= 0xFFEC && v % 4 == 0).then(|| names[k].to_owned())
+            (v >= 0xFFEC && v.is_multiple_of(4)).then(|| names[k].to_owned())
         };
         match sprm {
             // §2.9.210 PositionCodeOperand: two bits each of the anchors.

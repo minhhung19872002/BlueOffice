@@ -39,7 +39,7 @@ fn zones(s: &Shape) -> impl Iterator<Item = &XmlElement> {
 }
 
 /// The math zone of an `a14:m` as XML.
-fn omml(m: &XmlElement) -> Option<String> {
+pub(crate) fn omml(m: &XmlElement) -> Option<String> {
     let zone = m
         .elements()
         .find(|e| matches!(e.local(), "oMathPara" | "oMath"))?;
@@ -97,17 +97,18 @@ pub(super) fn describe(
     })
 }
 
-/// Run properties of a new equation (§21.1.2.3.9 rPr): the math font, letters in italic.
-fn new_props() -> Option<XmlElement> {
+/// Run properties of a new equation (§21.1.2.3.9 rPr) of `size` points: the math font, letters
+/// in italic.
+pub(crate) fn new_props(size: f32) -> Option<XmlElement> {
     build::parse(&format!(
         r#"<a:rPr lang="{}" sz="{}" i="1" dirty="0"><a:latin typeface="Cambria Math"/></a:rPr>"#,
         build::LANG,
-        (SIZE * 100.0) as i32,
+        (size * 100.0) as i32,
     ))
 }
 
 /// The DrawingML run properties of the first run of a zone: its size, colour and language.
-fn props_of(e: &XmlElement) -> Option<XmlElement> {
+pub(crate) fn props_of(e: &XmlElement) -> Option<XmlElement> {
     e.elements().find_map(|c| {
         if e.local() == "r" && c.name == "a:rPr" {
             Some(c.clone())
@@ -168,6 +169,16 @@ fn zone(content: Content<'_>, display: bool, props: Option<&XmlElement>) -> R<Xm
         stamp(&mut z, p);
     }
     Ok(z)
+}
+
+/// `text` as a math zone, its runs with `props`: for the boxes of a sheet.
+pub(crate) fn text_zone(
+    text: &str,
+    latex: bool,
+    display: bool,
+    props: Option<&XmlElement>,
+) -> R<XmlElement> {
+    zone(Content::Text(text, latex), display, props)
 }
 
 /// The box of a choice as its fallback shows it: each equation is a run of its linear text.
@@ -362,13 +373,28 @@ pub(super) fn remove(tx: &mut Tx<'_>, sel: &SlideSel, at: Place, index: usize) -
 /// Smallest new equation box: its height is that of a line of 18 pt, as measured.
 pub(super) const MIN_BOX: (f64, f64) = (14.4, 21.81);
 
-/// Width and height of a new equation box; it has no insets (§21.1.2.1.1 bodyPr).
-pub(super) fn size(content: Content<'_>, fonts: &mut bo_text::FontManager) -> (f64, f64) {
+/// Width and height of an equation in letters of `size` points.
+fn extent(content: Content<'_>, size: f32, fonts: &mut bo_text::FontManager) -> (f64, f64) {
     let face = fonts
         .resolve("cambria", false, false)
         .unwrap_or(bo_text::FaceId(0));
-    let g = bo_layout::layout_equation(&content.xml(true), SIZE, fonts, face);
-    let (w, h) = g.map_or((0.0, 0.0), |g| (f64::from(g.w), f64::from(g.asc + g.desc)));
+    let g = bo_layout::layout_equation(&content.xml(true), size, fonts, face);
+    g.map_or((0.0, 0.0), |g| (f64::from(g.w), f64::from(g.asc + g.desc)))
+}
+
+/// Width and height of the equation `text` in letters of `size` points.
+pub(crate) fn text_extent(
+    text: &str,
+    latex: bool,
+    size: f32,
+    fonts: &mut bo_text::FontManager,
+) -> (f64, f64) {
+    extent(Content::Text(text, latex), size, fonts)
+}
+
+/// Width and height of a new equation box; it has no insets (§21.1.2.1.1 bodyPr).
+pub(super) fn size(content: Content<'_>, fonts: &mut bo_text::FontManager) -> (f64, f64) {
+    let (w, h) = extent(content, SIZE, fonts);
     (w.max(MIN_BOX.0), h.max(MIN_BOX.1))
 }
 
@@ -518,7 +544,7 @@ fn put_new(
 
 /// A box with one display equation at `rect` (x, y, width, height in points).
 pub(super) fn node(id: u32, content: Content<'_>, [x, y, w, h]: [f64; 4]) -> R<ShapeNode> {
-    let z = zone(content, true, new_props().as_ref())?;
+    let z = zone(content, true, new_props(SIZE).as_ref())?;
     let mut xml = String::new();
     bo_drawingml::dom::write_element(&z, &mut xml);
     let emu = |pt: f64| (pt * 12_700.0).round() as i64;

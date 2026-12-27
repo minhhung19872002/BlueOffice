@@ -501,6 +501,8 @@ pub struct SheetView {
     tab_start: Option<u32>,
     /// Ctrl held when the mouse button is released (set by the host).
     mouse_ctrl: bool,
+    /// The marked cells leave the selection when the button is released.
+    taking: bool,
     /// Page layout view (pages instead of the grid), when shown.
     layout: Option<pages_impl::PageLayoutView>,
     /// Page Break Preview: print areas and breaks, when shown.
@@ -601,6 +603,7 @@ impl SheetView {
             r1c1: false,
             tab_start: None,
             mouse_ctrl: false,
+            taking: false,
             layout: None,
             breaks: None,
             page_labels: ("Page {n}".into(), "Add header".into()),
@@ -1001,6 +1004,11 @@ impl SheetView {
                 return false;
             }
         };
+        self.run_as_is(cmd)
+    }
+
+    /// [`Self::run`] for what the command names, whatever is selected.
+    fn run_as_is(&mut self, cmd: Value) -> bool {
         let parsed: Result<SheetCommand, _> = serde_json::from_value(cmd);
         match parsed {
             Ok(c) => self.exec(c),
@@ -1822,7 +1830,12 @@ impl SheetView {
         if self.r1c1 {
             e.text = convert_refs(&e.text, (r, c), false);
         }
-        match self.engine.set_input(self.sheet, r, c, &e.text) {
+        let entered = if e.typed {
+            self.engine.set_input(self.sheet, r, c, &e.text)
+        } else {
+            self.engine.edit_input(self.sheet, r, c, &e.text)
+        };
+        match entered {
             Ok(()) => {
                 self.changed();
                 true
@@ -2372,6 +2385,7 @@ impl SheetView {
             }
             Input::Release { x, y } => {
                 self.drag_at = None;
+                self.take_out();
                 let d = self.drag.take();
                 match d {
                     Some(Drag::ColEdge(c, origin)) => self.resize_edge(false, c, origin, x),
@@ -2758,9 +2772,7 @@ impl SheetView {
             // A double click on the edge fits the column / row to its contents.
             if count >= 2 {
                 self.drag = None;
-                return self.run(json!({
-                    "cmd": "autofit", "rows": rows, "first": index, "last": index,
-                }));
+                return self.run_at_edge(rows, index, json!({ "cmd": "autofit" }));
             }
             self.drag = Some(if rows {
                 Drag::RowEdge(index, line)
@@ -2782,7 +2794,12 @@ impl SheetView {
             self.select((0, 0), (MAX_ROWS - 1, MAX_COLS - 1), self.active);
             return true;
         }
-        self.next_range(shift);
+        let pressed = match (x < gx, y < gy) {
+            (true, _) => (r, 0, r, MAX_COLS - 1),
+            (_, true) => (0, c, MAX_ROWS - 1, c),
+            _ => (r, c, r, c),
+        };
+        self.next_range(shift, pressed);
         if y < gy {
             self.drag = Some(Drag::Cols);
             let first = self.rows.first().map_or(0, |s| s.index);
@@ -2925,9 +2942,7 @@ impl SheetView {
             return false;
         }
         let size = (f64::from(to - start + 1.0) / f64::from(self.k())).max(0.0);
-        self.run(json!({
-            "cmd": "resize", "rows": rows, "first": index, "last": index, "size": size,
-        }))
+        self.run_at_edge(rows, index, json!({ "cmd": "resize", "size": size }))
     }
 
     // ------------------------------------------------------------------ drawing

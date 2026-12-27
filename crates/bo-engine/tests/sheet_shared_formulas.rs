@@ -240,7 +240,8 @@ fn arrays_and_data_tables_move_whole() {
         },
         attrs: [("dt2D", "0"), ("dtr", "0"), ("r1", "A1")]
             .map(|(k, v)| (k.to_owned(), v.to_owned()))
-            .to_vec(),
+            .to_vec()
+            .into(),
         ..Formula::default()
     };
     set("B3", 20.0, Some(table));

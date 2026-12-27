@@ -32,10 +32,15 @@ struct Open {
     /// Whether another field is within.
     nested: bool,
     link: Option<Link>,
-    object: bool,
+    /// Only its value stays.
+    bare: bool,
+    /// Of an object: the number of its storage.
+    object: Option<ObjectId>,
     /// Its first item, when that is in this paragraph.
     start: Option<usize>,
     form: Option<FormField>,
+    /// The drawing in the code of a SHAPE field.
+    shape: Option<RunContent>,
 }
 
 /// The items of the paragraph being read and the fields around it.
@@ -45,8 +50,9 @@ pub(crate) struct Line {
     /// The character run read last, by the file offsets it has.
     pub run: Option<(Range<u32>, Chp)>,
     fields: Vec<Open>,
-    /// Whether there was a field with an object.
-    pub objects: bool,
+    /// The objects among the items: the first one of what each shows, the code of its field
+    /// and the number of its storage.
+    pub objects: Vec<(Option<usize>, String, Option<u32>)>,
 }
 
 fn fld_char(kind: &str, locked: bool) -> RunContent {
@@ -93,6 +99,24 @@ impl Line {
         }
     }
 
+    /// Whether the value of a SHAPE field is read: a drawing in the line and a picture of it.
+    pub fn in_shape(&self) -> bool {
+        let kind = |f: &Open| f.code.split_whitespace().next() == Some("SHAPE");
+        (self.fields.last()).is_some_and(|f| f.in_value && kind(f))
+    }
+
+    /// Whether the drawing of that field is there.
+    pub fn has_shape(&self) -> bool {
+        self.fields.last().is_some_and(|f| f.shape.is_some())
+    }
+
+    /// A drawing in the line has its anchor in a field, whose value is a picture of it too.
+    pub fn shape(&mut self, shape: Option<RunContent>) {
+        if let Some(f) = self.fields.last_mut() {
+            f.shape = shape;
+        }
+    }
+
     /// The code read so far, as items.
     pub fn flush(&mut self) {
         let Some(f) = self.fields.last_mut() else {
@@ -134,10 +158,20 @@ impl Line {
             return;
         };
         f.in_value = true;
-        // The object itself is not read: its picture stays without the field around it.
+        // The picture of an object stays without the field around it.
         if let (Some(start), true) = (f.start, is_object(&f.code)) {
-            f.object = true;
-            self.objects = true;
+            f.object = Some(ObjectId(chp.place));
+            self.keep_markup(start);
+            let from = self.items.len();
+            if let Some(f) = self.fields.last_mut() {
+                f.start = Some(from);
+            }
+            return;
+        }
+        // An equation in a document of this format: a picture in the code, where the text of
+        // the field is due (§17.16.5.47 QUOTE), and again as the value.
+        if let (Some(start), "QUOTE") = (f.start, f.code.trim()) {
+            f.bare = true;
             self.keep_markup(start);
             return;
         }
@@ -155,7 +189,16 @@ impl Line {
         let Some(f) = self.fields.pop() else {
             return;
         };
-        if f.link.is_some() || f.object {
+        if let Some(ObjectId(id)) = f.object {
+            self.objects.push((f.start, f.code, id));
+            return;
+        }
+        if f.link.is_some() || f.bare {
+            return;
+        }
+        if let (Some(shape), Some(start)) = (f.shape, f.start) {
+            self.keep_markup(start);
+            self.push(&f.chp, shape);
             return;
         }
         let Some(start) = f.start else {
@@ -227,6 +270,10 @@ impl Line {
     }
 }
 
+/// The number of the storage of an object, if its field tells it.
+#[derive(Debug, Clone, Copy)]
+struct ObjectId(Option<u32>);
+
 /// Whether `item` is a mark or the code of a field.
 pub(crate) fn is_mark(item: &RunContent) -> bool {
     matches!(item, RunContent::Opaque(r)
@@ -236,7 +283,7 @@ pub(crate) fn is_mark(item: &RunContent) -> bool {
 /// ECMA-376 Part 1, §17.16.5.13 EMBED, §17.16.5.32 LINK.
 fn is_object(code: &str) -> bool {
     let kind = code.split_whitespace().next().unwrap_or("");
-    ["EMBED", "LINK"]
+    ["EMBED", "LINK", "CONTROL"]
         .iter()
         .any(|k| k.eq_ignore_ascii_case(kind))
 }

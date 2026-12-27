@@ -454,6 +454,11 @@ pub fn show_setup(pres: &Presentation) -> ShowSetup {
         .unwrap_or_default()
 }
 
+/// The deck has a §19.2.1.30 showPr.
+pub(super) fn has_show_pr(pres: &Presentation) -> bool {
+    pres_props_root(pres).as_ref().and_then(show_pr).is_some()
+}
+
 /// Everything the Slide Show tab needs.
 pub fn present_out(pres: &Presentation) -> PresentOut {
     PresentOut {
@@ -1070,7 +1075,12 @@ mod tests {
     #[test]
     fn schema_defaults_without_attributes() {
         let sp = dom::parse(br#"<p:showPr xmlns:p="p"/>"#, "t").unwrap();
-        assert_eq!(parse_setup(&sp), ShowSetup::default());
+        // Narrations are off in a showPr that says nothing, on in a deck without one.
+        let silent = ShowSetup {
+            narration: false,
+            ..ShowSetup::default()
+        };
+        assert_eq!(parse_setup(&sp), silent);
         let b = dom::parse(br#"<p:showPr xmlns:p="p"><p:browse showScrollbar="0"/><p:custShow id="3"/></p:showPr>"#, "t").unwrap();
         let s = parse_setup(&b);
         assert_eq!(s.show_type, ShowType::Browse);

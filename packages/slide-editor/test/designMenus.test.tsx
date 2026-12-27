@@ -53,8 +53,14 @@ describe('Design tab menus', () => {
 
   it('offers the selected slide in the context menu of a tile, not in the master view', () => {
     const { c, run } = context([1]);
-    const { unmount } = render(<BackgroundStyles c={c} close={() => undefined} commands={[]} />);
+    const ribbonMenu = vi.fn();
+    const { unmount } = render(
+      <div onContextMenu={ribbonMenu}>
+        <BackgroundStyles c={c} close={() => undefined} commands={[]} />
+      </div>,
+    );
     fireEvent.contextMenu(tile(2));
+    expect(ribbonMenu).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('menuitem', { name: 'designMenus.applySelected' }));
     expect(run).toHaveBeenCalledWith({ cmd: 'setBackgroundStyle', style: 2, slides: [1] });
     unmount();

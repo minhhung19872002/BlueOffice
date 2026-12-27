@@ -118,3 +118,8 @@
   margin: 0;
   padding: 4px 6px;
 }
+
+/* Takes the keys of the dialogs in it; it has no box of its own. */
+.keys {
+  display: contents;
+}

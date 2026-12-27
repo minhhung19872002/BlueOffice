@@ -546,7 +546,10 @@ impl SheetGeometry {
                 }
                 None if align.wrap_text => {
                     let indent = f64::from(align.indent.unwrap_or(0)) * g.metrics.indent_pt;
-                    let avail = (g.col_width(c) - 2.0 * pad - indent).max(1.0);
+                    let at = CellRef::new(r, c);
+                    let width =
+                        crate::across::wrap_width(ws, styles, &g.merges, at, &|c| g.col_width(c));
+                    let avail = (width - 2.0 * pad - indent).max(1.0);
                     let lines = wrap_lines(&text, avail, &mut |t| {
                         f64::from(fonts.measure(face, t, size as f32))
                     })

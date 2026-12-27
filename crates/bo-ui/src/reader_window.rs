@@ -3317,6 +3317,9 @@ impl ReaderWindow {
     /// Paint the window.
     #[allow(clippy::too_many_lines)]
     pub fn paint(&mut self, p: &mut dyn Painter) {
+        if self.view().is_some_and(|v| v.doc().fault().is_some()) {
+            self.status = self.t("pdfSource36.gone");
+        }
         if self.paint_full(p) {
             self.paint_question20(p);
             return;

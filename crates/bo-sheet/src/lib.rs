@@ -54,6 +54,8 @@ pub mod pivot;
 pub mod render;
 pub mod rich;
 #[cfg(test)]
+mod print_tests;
+#[cfg(test)]
 mod rich_tests;
 pub mod rowcol;
 pub mod rule_copy;

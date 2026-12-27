@@ -403,6 +403,11 @@ pub struct SheetGeometry {
     unprinted: Option<(Axis, Axis)>,
 }
 
+/// How many times `screen` a size on paper is; 1 for what is hidden or not printed.
+fn grown(paper: f64, screen: Option<f64>) -> f64 {
+    screen.filter(|s| *s > 0.0).map_or(1.0, |s| paper / s)
+}
+
 impl SheetGeometry {
     /// Geometry using font metrics measured from the stylesheet's default font.
     pub fn new(ws: &Worksheet, styles: &Stylesheet, fonts: &mut FontManager) -> SheetGeometry {
@@ -600,13 +605,14 @@ impl SheetGeometry {
         let dots = (above + below + gap + 8.0) / px;
         // Whole dots; the reference drops a part of one.
         let row = |h: f64| ((h * ppp).round() * dots + 0.06).floor() / DOTS;
-        self.rows = Axis::new(
+        let rows = Axis::new(
             row(self.rows.default),
             MAX_ROWS,
             (self.rows.overrides.iter())
                 .map(|&(a, b, h)| (a, b, row(h)))
                 .collect(),
         );
+        let screen_rows = std::mem::replace(&mut self.rows, rows);
         self.metrics.default_row_height_pt = row(px / ppp);
         self.under = Under {
             ppp,
@@ -653,8 +659,7 @@ impl SheetGeometry {
             })
             .collect();
         let screen = std::mem::replace(&mut self.cols, Axis::new(default, MAX_COLS, cols));
-        let rows = &self.rows;
-        self.unprinted.get_or_insert_with(|| (screen, rows.clone()));
+        self.unprinted.get_or_insert((screen, screen_rows));
         self
     }
 
@@ -826,15 +831,15 @@ impl SheetGeometry {
     /// columns, which are 50.4 pt there instead of 48).
     #[must_use]
     pub fn stretch(&self, col: u32) -> f64 {
-        let screen = self
-            .unprinted
-            .as_ref()
-            .map_or(0.0, |(cols, _)| cols.size(col));
-        if screen > 0.0 {
-            self.col_width(col) / screen
-        } else {
-            1.0
-        }
+        let screen = self.unprinted.as_ref().map(|(cols, _)| cols.size(col));
+        grown(self.col_width(col), screen)
+    }
+
+    /// [`SheetGeometry::stretch`] of row `row`: a row of 14.4 pt has 14.52 pt on paper.
+    #[must_use]
+    pub fn stretch_row(&self, row: u32) -> f64 {
+        let screen = self.unprinted.as_ref().map(|(_, rows)| rows.size(row));
+        grown(self.row_height(row), screen)
     }
 
     /// Row height in points (0 if hidden).

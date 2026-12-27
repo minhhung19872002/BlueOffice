@@ -30,7 +30,8 @@ pub fn marker(geom: &SheetGeometry, c: CellRef, off: (i64, i64)) -> (f64, f64) {
     (
         geom.col_x(c.col)
             + (pt(off.0) * geom.stretch(c.col)).clamp(0.0, geom.col_width(c.col).max(0.0)),
-        geom.row_y(c.row) + pt(off.1).clamp(0.0, geom.row_height(c.row).max(0.0)),
+        geom.row_y(c.row)
+            + (pt(off.1) * geom.stretch_row(c.row)).clamp(0.0, geom.row_height(c.row).max(0.0)),
     )
 }
 
@@ -39,7 +40,8 @@ fn marker_at(geom: &SheetGeometry, x: f64, y: f64) -> (CellRef, (i64, i64)) {
     let (x, y) = (x.max(0.0), y.max(0.0));
     let c = geom.hit_test(x, y);
     let across = (x - geom.col_x(c.col)) / geom.stretch(c.col).max(f64::EPSILON);
-    let off = (emu(across), emu(y - geom.row_y(c.row)));
+    let down = (y - geom.row_y(c.row)) / geom.stretch_row(c.row).max(f64::EPSILON);
+    let off = (emu(across), emu(down));
     (c, (off.0.max(0), off.1.max(0)))
 }
 

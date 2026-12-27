@@ -1,0 +1,131 @@
+/* Libraries of bullets and numbers, and their dialog (bullets.tsx). */
+
+.library {
+  display: grid;
+  grid-template-columns: repeat(4, 84px);
+  gap: 4px;
+  padding: 4px;
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 4px;
+  height: 72px;
+  padding: 4px 8px;
+  border: 1px solid var(--bo-border);
+  border-radius: var(--bo-radius);
+  background: var(--bo-surface);
+  color: var(--bo-text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.tile:hover,
+.tile[aria-pressed='true'] {
+  border-color: var(--bo-accent);
+  background: var(--bo-hover);
+}
+
+.tile[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 1px var(--bo-accent);
+}
+
+.tile:focus-visible,
+.more:focus-visible,
+.tabs button:focus-visible {
+  outline: 2px solid var(--bo-accent);
+  outline-offset: -2px;
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  line-height: 1;
+}
+
+.line > span:first-child {
+  min-width: 18px;
+  text-align: right;
+}
+
+.rule {
+  flex: 1;
+  height: 2px;
+  background: var(--bo-text-muted);
+  opacity: 0.6;
+}
+
+.more {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 28px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--bo-radius);
+  background: transparent;
+  color: var(--bo-text);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.more:hover {
+  background: var(--bo-hover);
+}
+
+.tabs {
+  display: flex;
+  gap: 2px;
+  border-bottom: 1px solid var(--bo-border);
+}
+
+.tabs button {
+  min-height: 28px;
+  padding: 4px 14px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--bo-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.tabs button[aria-selected='true'] {
+  border-bottom-color: var(--bo-accent);
+  font-weight: 600;
+}
+
+.page {
+  padding-top: 8px;
+}
+
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 280px;
+  padding: 8px 4px;
+}
+
+.buttons {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px;
+}
+
+.picture {
+  max-width: 28px;
+  max-height: 28px;
+}
+
+.char {
+  font-size: 22px;
+  line-height: 1;
+}

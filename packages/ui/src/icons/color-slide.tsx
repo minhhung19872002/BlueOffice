@@ -319,6 +319,16 @@ export const SLIDE_COLOR_ICONS: Record<string, IconSpec> = {
     </>,
   ),
   // Design
+  'slide.variants': own(
+    'Variants',
+    <>
+      <rect x="2.5" y="4" width="13" height="10" rx="1" fill={PAGE} />
+      <rect x="8.5" y="10" width="13" height="10" rx="1" fill={INK} stroke={INK} />
+      {solid('M10.5 16h2.5v2h-2.5z', BLUE)}
+      {solid('M14 16h2.5v2h-2.5z', ORANGE)}
+      {solid('M17.5 16h2.5v2h-2.5z', GREEN)}
+    </>,
+  ),
   'slide.themeColors': own(
     'ThemeColors',
     <>

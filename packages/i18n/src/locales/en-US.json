@@ -7141,6 +7141,7 @@
     "button": "Paste options",
     "menu": "Paste as",
     "keep": "Keep the original look",
+    "styles": "Use the styles of this document",
     "merge": "Match the surrounding text (keeps bold, italic, lists)",
     "text": "Plain text only",
     "picture": "As a picture",
@@ -22714,6 +22715,7 @@
   },
   "engineErrors": {
     "cutNotCopied": "The clipboard did not take the content, so the selection was left in place. Try again.",
+    "pasteIncomplete": "Some objects could not be pasted because their data was not in the clipboard. Copy them again from the original document.",
     "noSelection": "Select something first.",
     "noSlide": "There is no such slide.",
     "noText": "There is no text here.",

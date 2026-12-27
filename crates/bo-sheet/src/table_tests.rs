@@ -508,3 +508,61 @@ fn a_table_filter_follows_its_cells() {
         "<autoFilter ref=\"B2:C6\"><filterColumn colId=\"0\"><filters><filter val=\"x\"/></filters></filterColumn></autoFilter>"
     );
 }
+
+/// Table T at A1:C3 (columns c1 to c3), formulas about it in E1 to E4.
+fn table_with_formulas() -> Workbook {
+    let mut wb = Workbook::new();
+    wb.sheets[0].tables.push(Table {
+        name: "T".into(),
+        display_name: "T".into(),
+        range: r("A1:C3"),
+        columns: (1..=3)
+            .map(|id| TableColumn {
+                id,
+                name: format!("c{id}"),
+                calculated_formula: (id == 3).then(|| "T[[#This Row],[c1]]*2".into()),
+                ..TableColumn::default()
+            })
+            .collect(),
+        ..Table::default()
+    });
+    for (at, f) in [
+        ("E1", "SUM(T[c1])"),
+        ("E2", "SUM(T[c2])"),
+        ("E3", "SUM(T[[c1]:[c3]])"),
+        ("E4", "ROWS(T)"),
+    ] {
+        set_formula(&mut wb, at, f);
+    }
+    wb
+}
+
+// ECMA-376 Part 1, §18.17.6.2: a structured reference names a column of the table.
+#[test]
+fn references_to_deleted_table_columns_are_errors() {
+    let adj = BoFormula::new();
+    let mut wb = table_with_formulas();
+    crate::ops::delete_cols(&mut wb, 0, 0, 1, &adj).unwrap();
+    let columns = &wb.sheets[0].tables[0].columns;
+    assert_eq!(columns[1].calculated_formula.as_deref(), Some("#REF!*2"));
+    assert_eq!(formula(&wb, "D1"), "SUM(#REF!)");
+    assert_eq!(formula(&wb, "D2"), "SUM(T[c2])");
+    assert_eq!(formula(&wb, "D3"), "SUM(T[[c2]:[c3]])");
+    assert_eq!(formula(&wb, "D4"), "ROWS(T)");
+    let mut wb = table_with_formulas();
+    crate::ops::delete_cols(&mut wb, 0, 0, 3, &adj).unwrap();
+    assert!(wb.sheets[0].tables.is_empty());
+    assert_eq!(formula(&wb, "B4"), "ROWS(#REF!)");
+}
+
+#[test]
+fn cells_moved_beside_a_table_leave_its_columns() {
+    let adj = BoFormula::new();
+    for insert in [true, false] {
+        let mut wb = table_with_formulas();
+        let before = wb.sheets[0].tables.clone();
+        crate::ops::shift_cells(&mut wb, 0, r("B9:B9"), false, insert, &adj).unwrap();
+        assert_eq!(wb.sheets[0].tables, before);
+        assert_eq!(formula(&wb, "E1"), "SUM(T[c1])");
+    }
+}

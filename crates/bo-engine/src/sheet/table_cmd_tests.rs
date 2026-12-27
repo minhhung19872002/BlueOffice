@@ -560,3 +560,39 @@ fn names_say_which_cells_they_name() {
         assert_eq!(at(other), Value::Null, "{other}");
     }
 }
+
+// ECMA-376 Part 1, §18.3.1.40: only the first cell of a shared formula has its text in the file.
+#[test]
+fn cells_of_a_shared_formula_are_edited_like_others() {
+    use bo_model::sheet::{Cell, CellValue, Formula, FormulaKind, Workbook};
+    let mut wb = Workbook::new();
+    for r in 0..6u32 {
+        let v = CellValue::Number(f64::from(r + 1));
+        wb.sheets[0].cells.insert((r, 0), Cell::new(v.clone()));
+        if r > 0 {
+            let mut cell = Cell::new(v);
+            cell.formula = Some(Formula {
+                text: if r == 1 { "A1*10" } else { "" }.into(),
+                kind: FormulaKind::Shared {
+                    index: 0,
+                    range: (r == 1).then(|| "B2:B6".into()),
+                },
+                ..Formula::default()
+            });
+            wb.sheets[0].cells.insert((r, 1), cell);
+        }
+    }
+    let mut e = SheetEngine::with_bundled_fonts();
+    e.open(&bo_xlsx::write_xlsx(&wb).unwrap(), "a.xlsx")
+        .unwrap();
+    e.structural(0, true, 3, 1, false).unwrap();
+    let text = |e: &SheetEngine, r: u32| {
+        let ws = &e.workbook().unwrap().sheets[0];
+        ws.cells[&(r, 1)].formula.as_ref().unwrap().text.clone()
+    };
+    // B4 read A3, which stayed where it was.
+    assert_eq!(text(&e, 4), "A3*10");
+    e.structural(0, true, 1, 1, true).unwrap();
+    assert_eq!(text(&e, 1), "#REF!*10");
+    assert_eq!(text(&e, 3), "A2*10");
+}

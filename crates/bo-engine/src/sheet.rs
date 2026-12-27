@@ -4473,6 +4473,7 @@ impl SheetEngine {
     fn open_plain(&mut self, bytes: &[u8], name: &str) -> Result<()> {
         let (mut wb, lost) = read_workbook_and_losses(bytes, name, &self.locale)?;
         bo_sheet::table::repair_headers(&mut wb, &self.locale);
+        wb.sheets.iter_mut().for_each(bo_sheet::formula::unshare);
         self.load_opened(wb, name);
         self.lost = lost;
         self.convert_legacy_text()?;

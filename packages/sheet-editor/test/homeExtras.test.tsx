@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 import { createI18n, I18nextProvider } from '@blueoffice/i18n';
-import type { FoundCell, SheetCommand, SheetHost } from '@blueoffice/platform';
+import type { FoundCell, SheetCommand, SheetHost, SheetRange } from '@blueoffice/platform';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { FindReplaceDialog, nextMatch } from '../src/findCells';
+import { FindMemory, FindReplaceDialog, nextMatch } from '../src/findCells';
 import { GoToSpecialDialog } from '../src/goToSpecial';
 import { clearRanges, nowText } from '../src/homeExtras';
 import { formatKeyCommand } from '../src/homeFormat';
@@ -69,7 +69,12 @@ describe('Find and Replace', () => {
     expect(nextMatch([], { sheet: 0, row: 0, col: 0 }, false, false)).toBe(-1);
   });
 
-  const open = (matches: FoundCell[], replace = false) => {
+  const open = (
+    matches: FoundCell[],
+    replace = false,
+    ranges: SheetRange[] = [],
+    memory = new FindMemory(),
+  ) => {
     const calls: SheetCommand[] = [];
     const host = {
       exec: async (cmd: SheetCommand) => {
@@ -81,9 +86,10 @@ describe('Find and Replace', () => {
     wrap(
       <FindReplaceDialog
         host={host}
-        sheet={0}
-        active={{ row: 0, col: 0 }}
-        replace={replace}
+        place={{ sheet: 0, active: { row: 0, col: 0 }, ranges }}
+        memory={memory}
+        request={{ replace }}
+        settle={async () => true}
         onClose={vi.fn()}
         onDone={vi.fn()}
         fail={(e) => {
@@ -124,6 +130,20 @@ describe('Find and Replace', () => {
 });
 
 describe('Go To Special', () => {
+
+  it('looks in the selected cells only, and keeps what was typed for the next time', async () => {
+    const memory = new FindMemory();
+    const two = { r0: 0, c0: 0, r1: 1, c1: 0 };
+    const { calls } = open([cell(1, 0)], false, [two], memory);
+    expect(memory.usable).toBe(false);
+    fireEvent.change(screen.getByTestId('find-query'), { target: { value: 'x' } });
+    fireEvent.click(screen.getByTestId('find-next'));
+    await waitFor(() => expect(calls[0]).toMatchObject({ spec: { sheet: 0, ranges: [two] } }));
+    cleanup();
+    expect(memory.usable).toBe(true);
+    open([], false, [], memory);
+    expect((screen.getByTestId('find-query') as HTMLInputElement).value).toBe('x');
+  });
   it('asks for the kinds of result of formulas only', async () => {
     const onOk = vi.fn();
     wrap(<GoToSpecialDialog onClose={vi.fn()} onOk={onOk} />);

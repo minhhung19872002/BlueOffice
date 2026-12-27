@@ -59,6 +59,7 @@ import {
   type Language,
 } from '@blueoffice/i18n';
 import type {
+  CellAt,
   TimelineInfo,
   SlicerInfo,
   BorderSpec,
@@ -419,7 +420,7 @@ import type {
 import { CfManagerDialog } from './cfManager';
 import { CfMenu } from './cfMenu';
 import { FilterMenu } from './filterMenu';
-import { FindReplaceDialog } from './findCells';
+import { FindMemory, FindReplaceDialog, findStep } from './findCells';
 import {
   CELL_MENUS,
   clearRanges,
@@ -936,7 +937,6 @@ type DialogState =
   | { kind: 'chartData'; index: number }
   | { kind: 'chartMove'; index: number }
   | { kind: 'zoom' }
-  | { kind: 'find'; replace: boolean }
   | { kind: 'goto' }
   | { kind: 'pageSetup'; tab?: 'margins' | 'headerFooter' | 'sheet' }
   | { kind: 'printPreview' }
@@ -3497,6 +3497,9 @@ function SheetEditorInner({
   const ownPaste = useCallback(async (): Promise<boolean> => {
     if (!host) return false;
     const r = rangeOf(selection);
+  /** Find and Replace beside the sheet, and what it looks for. */
+  const [finding, setFinding] = useState<{ replace: boolean } | null>(null);
+  const [findMemory] = useState(() => new FindMemory());
     const base: SheetPasteBase = { sheet, row: r.r0, col: r.c0, range: toRange(r) };
     const res = await host.exec<{ range: SheetRange } | null>(sheetPasteCommand('all', base));
     if (!res) return false;
@@ -3507,6 +3510,61 @@ function SheetEditorInner({
     setSelection(sel);
     await refreshInfo();
     setPasteUi(lastCut ? null : (old) => ({ n: (old?.n ?? 0) + 1, mode: 'all', base, sel }));
+  /** Where Find starts; several selected cells are searched alone. */
+  const findPlace = useMemo(() => {
+    const r = rangeOf(shownSelection(selection, merges));
+    const several = extra.length > 0 || !isOneCell(r, merges);
+    return {
+      sheet,
+      active: selection.active,
+      ranges: several ? [r, ...extra].map(toRange) : [],
+    };
+  }, [selection, extra, merges, sheet]);
+  /** Shows a found cell; the selected cells it was looked for in stay selected. */
+  const showFound = useCallback(
+    (at: CellAt) => {
+      const pos = { row: at.row, col: at.col };
+      const areas = at.sheet === sheet && findPlace.ranges.length ? findPlace.ranges : [];
+      const i = areas.findIndex(
+        (a) => pos.row >= a.r0 && pos.row <= a.r1 && pos.col >= a.c0 && pos.col <= a.c1,
+      );
+      const area = areas[i];
+      if (!area) {
+        setSheet(at.sheet);
+        select(single(pos));
+        return;
+      }
+      const inside = {
+        anchor: { row: area.r0, col: area.c0 },
+        focus: { row: area.r1, col: area.c1 },
+        active: pos,
+      };
+      setSelection(inside);
+      setExtra(areas.filter((_, k) => k !== i));
+      clearShape();
+      void reveal(inside);
+    },
+    [sheet, findPlace, select, clearShape, reveal],
+  );
+  const settleEdit = useCallback(async () => (await entry.settle()?.()) ?? true, [entry]);
+  useEffect(() => {
+    findMemory.attach(async (back) => {
+      if (!host || !findMemory.usable) {
+        setFinding({ replace: false });
+        return;
+      }
+      if (!(await settleEdit())) return;
+      const at = await findStep(host, findMemory.settings, findPlace, back);
+      if (at) showFound(at);
+      else
+        setDialog({
+          kind: 'message',
+          title: t('sheetDlg.find.title'),
+          message: t('sheetDlg.find.none'),
+        });
+    });
+  });
+
     // Cut cells move once: their mark ends with the paste (copied ones stay marked).
     if (lastCut) setCopyMark(null);
     return true;
@@ -4224,8 +4282,11 @@ function SheetEditorInner({
         firstIsDate: /^\d{1,4}[/.-]\d{1,2}[/.-]\d{1,4}/.test(first.input),
       });
     });
-    add('edit.find', open({ kind: 'find', replace: false }), { shortcut: 'Ctrl+F' });
-    add('edit.replace', open({ kind: 'find', replace: true }), { shortcut: 'Ctrl+H' });
+    add('edit.find', async () => setFinding({ replace: false }), { shortcut: 'Ctrl+F' });
+    add('edit.replace', async () => setFinding({ replace: true }), { shortcut: 'Ctrl+H' });
+    // The last search again, with the dialog or without it.
+    add('edit.findNext', findMemory.next, { shortcut: 'Shift+F4' });
+    add('edit.findPrevious', findMemory.previous, { shortcut: 'Ctrl+Shift+F4' });
     add('edit.goto', open({ kind: 'goto' }), { shortcut: 'Ctrl+G' });
     add('view.formulaBar', async () => setBarExpanded((x) => !x), {
       shortcut: 'Ctrl+Shift+U',
@@ -5933,6 +5994,7 @@ function SheetEditorInner({
     shapePictures,
     wordArtHub,
     barShown,
+    findMemory,
     clearShape,
     selectShapes,
     shapeKey,
@@ -11662,14 +11724,16 @@ function SheetEditorInner({
           fail={fail}
         />
       )}
-      {dialog?.kind === 'find' && (
+      {finding && (
         <FindReplaceDialog
           {...common}
-          active={selection.active}
-          replace={dialog.replace}
-          onSelect={(at) => {
-            setSheet(at.sheet);
-            select(single({ row: at.row, col: at.col }));
+          place={findPlace}
+          memory={findMemory}
+          request={finding}
+          settle={settleEdit}
+          onClose={() => {
+            setFinding(null);
+            focusInput();
           }}
         />
       )}
@@ -11685,6 +11749,7 @@ function SheetEditorInner({
             select(span({ row: g.r0, col: g.c0 }, { row: g.r1, col: g.c1 }));
           }}
         />
+          onSelect={showFound}
       )}
       {dialog?.kind === 'message' && (
         <MessageDialog title={dialog.title} message={dialog.message} onClose={common.onClose} />

@@ -20027,6 +20027,8 @@
         "fillSeries": "Series…",
         "clearMenu": "Clear",
         "findMenu": "Find & Select",
+        "findNext": "Find Next",
+        "findPrevious": "Find Previous",
         "find": "Find…",
         "replace": "Replace…",
         "goto": "Go To…",

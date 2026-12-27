@@ -583,6 +583,8 @@ export interface FindSpec {
   byColumns?: boolean;
   /** One sheet; left out: the workbook. */
   sheet?: number | null;
+  /** Only these cells of the sheet; empty: all. */
+  ranges?: SheetRange[];
   /** Formatting the cells must have. */
   format?: StylePatch | null;
 }

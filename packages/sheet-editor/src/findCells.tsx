@@ -9,10 +9,11 @@ import type {
   FoundCell,
   FoundCells,
   SheetHost,
+  SheetRange,
   StylePatch,
 } from '@blueoffice/platform';
 import { Dialog, DialogButton, DialogCheck, DialogField, DialogTabs } from '@blueoffice/ui';
-import { useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import css from './findCells.module.css';
 import { FormatPickDialog, patchText } from './formatPick';
 import { colName } from './grid';
@@ -44,56 +45,142 @@ export function nextMatch(
   return i < 0 ? 0 : i;
 }
 
+/** What was looked for last; it stays when the dialog is closed. */
+export interface FindSettings {
+  query: string;
+  repl: string;
+  /** The options are shown. */
+  more: boolean;
+  matchCase: boolean;
+  wholeCell: boolean;
+  lookIn: NonNullable<FindSpec['lookIn']>;
+  byColumns: boolean;
+  workbook: boolean;
+  format: StylePatch | null;
+  newFormat: StylePatch | null;
+}
+
+/** Where a search starts and what it is limited to. */
+export interface FindPlace {
+  sheet: number;
+  active: { row: number; col: number };
+  /** The selected cells when they are several: only these are searched. */
+  ranges: SheetRange[];
+}
+
+/** What the dialog and Find Next / Previous without it have in common. */
+export class FindMemory {
+  settings: FindSettings = {
+    query: '',
+    repl: '',
+    more: false,
+    matchCase: false,
+    wholeCell: false,
+    lookIn: 'formulas',
+    byColumns: false,
+    workbook: false,
+    format: null,
+    newFormat: null,
+  };
+  private step: ((back: boolean) => Promise<void>) | null = null;
+
+  /** The search of now (it changes with the selection), for the command registry. */
+  attach(step: (back: boolean) => Promise<void>): void {
+    this.step = step;
+  }
+
+  get usable(): boolean {
+    return this.settings.query !== '' || this.settings.format !== null;
+  }
+
+  readonly next = async (): Promise<void> => this.step?.(false);
+  readonly previous = async (): Promise<void> => this.step?.(true);
+}
+
+export function findSpec(s: FindSettings, place: FindPlace, replacing: boolean): FindSpec {
+  return {
+    query: s.query,
+    matchCase: s.matchCase,
+    wholeCell: s.wholeCell,
+    // Replace changes what was typed.
+    lookIn: replacing ? 'formulas' : s.lookIn,
+    byColumns: s.byColumns,
+    sheet: s.workbook ? null : place.sheet,
+    ...(s.workbook ? {} : { ranges: place.ranges }),
+    format: s.format,
+  };
+}
+
+/** The next match after the active cell (`null`: nothing found). */
+export async function findStep(
+  host: SheetHost,
+  settings: FindSettings,
+  place: FindPlace,
+  back: boolean,
+): Promise<CellAt | null> {
+  const r = await host.exec<FoundCells | null>({
+    cmd: 'findCells',
+    spec: findSpec(settings, place, false),
+  });
+  const list = r?.matches ?? [];
+  const at = { sheet: place.sheet, ...place.active };
+  const m = list[nextMatch(list, at, settings.byColumns, back)];
+  return m ? { sheet: m.sheet, row: m.row, col: m.col } : null;
+}
+
+/** The dialog stays open beside the sheet, which goes on working. */
 export function FindReplaceDialog({
   host,
-  sheet,
-  active,
-  replace: withReplace,
+  place,
+  memory,
+  request,
+  settle,
   onClose,
   onDone,
   fail,
   onSelect,
 }: {
   host: SheetHost;
-  sheet: number;
-  active: { row: number; col: number };
-  /** Opens on the Replace page. */
-  replace: boolean;
+  place: FindPlace;
+  memory: FindMemory;
+  /** The page to show; a new object brings an open dialog to the front. */
+  request: { replace: boolean };
+  /** Enters what is being typed in a cell first; `false`: it was refused. */
+  settle: () => Promise<boolean>;
   onClose: () => void;
   onDone: () => void | Promise<void>;
   fail: (e: unknown) => void;
+  /** Shows a cell; a selection of several cells stays. */
   onSelect: (at: CellAt) => void;
 }) {
   const { t } = useTranslation();
-  const [tab, setTab] = useState<'find' | 'replace'>(withReplace ? 'replace' : 'find');
-  const [query, setQuery] = useState('');
-  const [repl, setRepl] = useState('');
-  const [more, setMore] = useState(false);
-  const [matchCase, setMatchCase] = useState(false);
-  const [wholeCell, setWholeCell] = useState(false);
-  const [lookIn, setLookIn] = useState<NonNullable<FindSpec['lookIn']>>('formulas');
-  const [byColumns, setByColumns] = useState(false);
-  const [workbook, setWorkbook] = useState(false);
-  const [format, setFormat] = useState<StylePatch | null>(null);
-  const [newFormat, setNewFormat] = useState<StylePatch | null>(null);
+  const [tab, setTab] = useState<'find' | 'replace'>(request.replace ? 'replace' : 'find');
+  const [settings, setSettings] = useState(memory.settings);
+  const { query, repl, more, matchCase, wholeCell, lookIn, byColumns, workbook } = settings;
+  const { format, newFormat } = settings;
+  const set = (patch: Partial<FindSettings>) => setSettings((s) => ({ ...s, ...patch }));
+  useLayoutEffect(() => {
+    memory.settings = settings;
+  }, [memory, settings]);
+  const queryRef = useRef<HTMLInputElement>(null);
+  const [shown, setShown] = useState(request);
+  if (shown !== request) {
+    setShown(request);
+    setTab(request.replace ? 'replace' : 'find');
+  }
+  useEffect(() => {
+    queryRef.current?.focus();
+    queryRef.current?.select();
+  }, [request]);
   const [picking, setPicking] = useState<'find' | 'replace' | null>(null);
   const [list, setList] = useState<FoundCells | null>(null);
   const [message, setMessage] = useState('');
   const [notice, setNotice] = useState('');
-  /** The cell shown last: the search goes on from there. */
-  const [at, setAt] = useState<CellAt>({ sheet, ...active });
+  /** The search goes on from the active cell. */
+  const at: CellAt = { sheet: place.sheet, ...place.active };
 
   const replacing = tab === 'replace';
-  const spec: FindSpec = {
-    query,
-    matchCase,
-    wholeCell,
-    // Replace changes what was typed.
-    lookIn: replacing ? 'formulas' : lookIn,
-    byColumns,
-    sheet: workbook ? null : at.sheet,
-    format,
-  };
+  const spec = findSpec(settings, place, replacing);
   const search = async (): Promise<FoundCell[]> => {
     const r = await host.exec<FoundCells | null>({ cmd: 'findCells', spec });
     if (!r?.matches.length) {
@@ -106,11 +193,12 @@ export function FindReplaceDialog({
     return r.matches;
   };
   const show = (m: CellAt) => {
-    const to = { sheet: m.sheet, row: m.row, col: m.col };
-    setAt(to);
-    onSelect(to);
+    onSelect({ sheet: m.sheet, row: m.row, col: m.col });
   };
-  const guard = (work: () => Promise<void>) => () => void work().catch(fail);
+  const guard = (work: () => Promise<void>) => () =>
+    void settle()
+      .then((ok) => (ok ? work() : undefined))
+      .catch(fail);
   const next = (back: boolean) =>
     guard(async () => {
       const m = await search();
@@ -183,10 +271,22 @@ export function FindReplaceDialog({
       />
     </span>
   );
+  // The keys of the sheet that belong to the search work in here too.
+  const onKeyDown = (e: KeyboardEvent) => {
+    const ctrl = e.ctrlKey || e.metaKey;
+    const key = e.key.toLowerCase();
+    if (e.shiftKey && !e.altKey && e.key === 'F4' && usable) next(ctrl)();
+    else if (ctrl && !e.shiftKey && !e.altKey && (key === 'f' || key === 'h'))
+      setTab(key === 'h' ? 'replace' : 'find');
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
   return (
-    <>
+    <div role="presentation" className={css.keys} onKeyDown={onKeyDown}>
       <Dialog
         open
+        modeless
         dense
         width={540}
         title={title}
@@ -247,12 +347,13 @@ export function FindReplaceDialog({
             <DialogField text={t('sheetDlg.find.what')} width={92}>
               <input
                 type="text"
+                ref={queryRef}
                 data-autofocus
                 data-testid="find-query"
                 spellCheck={false}
                 autoComplete="off"
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={(e) => set({ query: e.target.value })}
                 onKeyDown={(e) => {
                   if (e.key !== 'Enter' || !usable) return;
                   e.preventDefault();
@@ -271,7 +372,7 @@ export function FindReplaceDialog({
                   spellCheck={false}
                   autoComplete="off"
                   value={repl}
-                  onChange={(e) => setRepl(e.target.value)}
+                  onChange={(e) => set({ repl: e.target.value })}
                 />
               </DialogField>
               {more && formatRow('replace', newFormat)}
@@ -284,7 +385,7 @@ export function FindReplaceDialog({
                   <select
                     data-testid="find-within"
                     value={workbook ? 'workbook' : 'sheet'}
-                    onChange={(e) => setWorkbook(e.target.value === 'workbook')}
+                    onChange={(e) => set({ workbook: e.target.value === 'workbook' })}
                   >
                     {(['sheet', 'workbook'] as const).map((w) => (
                       <option key={w} value={w}>
@@ -297,7 +398,7 @@ export function FindReplaceDialog({
                   <select
                     data-testid="find-order"
                     value={byColumns ? 'columns' : 'rows'}
-                    onChange={(e) => setByColumns(e.target.value === 'columns')}
+                    onChange={(e) => set({ byColumns: e.target.value === 'columns' })}
                   >
                     {(['rows', 'columns'] as const).map((w) => (
                       <option key={w} value={w}>
@@ -311,7 +412,7 @@ export function FindReplaceDialog({
                     data-testid="find-look-in"
                     value={replacing ? 'formulas' : lookIn}
                     onChange={(e) =>
-                      setLookIn(LOOK_IN.find((x) => x === e.target.value) ?? 'formulas')
+                      set({ lookIn: LOOK_IN.find((x) => x === e.target.value) ?? 'formulas' })
                     }
                   >
                     {(replacing ? LOOK_IN.slice(0, 1) : LOOK_IN).map((k) => (
@@ -327,13 +428,13 @@ export function FindReplaceDialog({
                   text={t('sheetDlg.find.matchCase')}
                   testId="find-case"
                   checked={matchCase}
-                  onChange={setMatchCase}
+                  onChange={(v) => set({ matchCase: v })}
                 />
                 <DialogCheck
                   text={t('sheetDlg.find.wholeCell')}
                   testId="find-whole"
                   checked={wholeCell}
-                  onChange={setWholeCell}
+                  onChange={(v) => set({ wholeCell: v })}
                 />
               </div>
             </div>
@@ -345,7 +446,7 @@ export function FindReplaceDialog({
             <DialogButton
               text={t(more ? 'sheetDlg.find.less' : 'sheetDlg.find.more')}
               testId="find-options"
-              onClick={() => setMore((v) => !v)}
+              onClick={() => set({ more: !more })}
             />
           </div>
         </div>
@@ -400,7 +501,7 @@ export function FindReplaceDialog({
           fail={fail}
           onClose={() => setPicking(null)}
           onOk={(p) => {
-            (picking === 'find' ? setFormat : setNewFormat)(p);
+            set(picking === 'find' ? { format: p } : { newFormat: p });
             setPicking(null);
           }}
         />
@@ -408,6 +509,6 @@ export function FindReplaceDialog({
       {notice && (
         <Notice title={title} text={notice} testId="find-notice" onClose={() => setNotice('')} />
       )}
-    </>
+    </div>
   );
 }

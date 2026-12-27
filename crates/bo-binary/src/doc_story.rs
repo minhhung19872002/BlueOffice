@@ -138,6 +138,8 @@ impl Reader {
                     _ if c == 0x08 => line.shape(self.beside(chars, i - 1)),
                     _ => {}
                 },
+                _ if c == 0x08 && line.in_shape() => line.shape(self.beside(chars, i - 1)),
+                _ if c == 0x01 && line.in_shape() && line.has_shape() => {}
                 _ => {
                     let item = match mark {
                         None if c == 0x01 => self.picture(&chp),

@@ -5630,7 +5630,7 @@ mod tests {
             ..Shape::default()
         };
         let arrow = Shape {
-            preset: "wave".into(),
+            preset: "gear6".into(),
             insets: [Emu(91_440), Emu(45_720), Emu(91_440), Emu(45_720)],
             ..Shape::default()
         };
@@ -5668,7 +5668,7 @@ mod tests {
         let pkg = crate::package::OdfPackage::read(&odt).unwrap();
         let xml = String::from_utf8_lossy(pkg.file("content.xml").unwrap());
         assert_eq!(xml.matches("draw:enhanced-path=").count(), 2);
-        assert!(xml.contains("draw:type=\"ooxml-wave\""));
+        assert!(xml.contains("draw:type=\"ooxml-gear6\""));
         let back = read_odt(&odt).unwrap();
         let Some(Block::Paragraph(p)) = back.sections[0].blocks.first() else {
             panic!("paragraph expected");

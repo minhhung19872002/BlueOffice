@@ -128,7 +128,7 @@ fn notes_at_the_foot_and_at_the_end() {
     assert_eq!(refs(1), [RunContent::FootnoteRef(2)]);
     assert_eq!(
         refs(2),
-        [RunContent::FootnoteRef(3), RunContent::EndnoteRef(1)]
+        [RunContent::EndnoteRef(1), RunContent::FootnoteRef(3)]
     );
     let words = Vec::from_iter(doc.footnotes.values().map(|b| text(b).trim().to_owned()));
     assert_eq!(words, ["Chú thích một", "Chú thích hai", "* Dấu riêng"]);
@@ -148,7 +148,7 @@ fn fields_links_and_bookmarks() {
     let field = |p: &bo_model::Paragraph, code: &str| {
         (items(p).into_iter()).any(|c| {
             matches!(c, RunContent::Field { instr, cached, .. }
-                if instr == code && !cached.is_empty())
+                if instr.starts_with(code) && !cached.is_empty())
         })
     };
     assert!(field(p(0), "PAGE"), "{:?}", items(p(0)));

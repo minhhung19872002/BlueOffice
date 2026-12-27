@@ -991,10 +991,12 @@ fn table(
         let items = lines.next().unwrap_or_default();
         if count > 0 {
             let _ = write!(out, "<{tag}Items count=\"{count}\">");
-            for d in
-                (0..usize::from(count)).map(|k| slice(items, k * (8 + 2 * fields), 8 + 2 * fields))
-            {
-                line(&mut out, d?)?;
+            let size = 8 + 2 * fields;
+            let mut before: &[u8] = &[];
+            for k in 0..usize::from(count) {
+                let d = slice(items, k * size, size)?;
+                line(&mut out, d, before)?;
+                before = d;
             }
             let _ = write!(out, "</{tag}Items>");
         }
@@ -1239,10 +1241,25 @@ fn pivot_item(d: &[u8]) -> Result<String> {
     Ok(a)
 }
 
-/// §2.5.259 SXLIItem as §18.10.1.44 i.
-fn line(out: &mut String, d: &[u8]) -> Result<()> {
-    let (reuse, typ) = (u16_at(d, 0)?, u16_at(d, 2)? & 0x7FFF);
+/// The items of a line, unless it is one that does not say them: fGrand, a blank line.
+fn line_items(d: &[u8]) -> Option<&[u8]> {
+    let (typ, count) = (u16_at(d, 2).ok()? & 0x7FFF, usize::from(u16_at(d, 4).ok()?));
+    let bare = u16_at(d, 6).ok()? & 0x800 != 0 || typ == 14;
+    let items = d.get(8..)?;
+    (!bare).then(|| &items[..items.len().min(2 * count)])
+}
+
+/// §2.5.259 SXLIItem as §18.10.1.44 i, after the line `before`.
+fn line(out: &mut String, d: &[u8], before: &[u8]) -> Result<()> {
+    let (mut reuse, typ) = (u16_at(d, 0)?, u16_at(d, 2)? & 0x7FFF);
     let (count, flags) = (usize::from(u16_at(d, 4)?), u16_at(d, 6)?);
+    // The items it has in common with that line are often repeated here: `r` counts them.
+    if let (0, Some(a), Some(b)) = (reuse, line_items(d), line_items(before)) {
+        let same = (a.chunks_exact(2).zip(b.chunks_exact(2)))
+            .take_while(|(a, b)| a == b)
+            .count();
+        reuse = u16::try_from(same.min(count.saturating_sub(1))).unwrap_or(0);
+    }
     out.push_str("<i");
     if let Some(k) = usize::from(typ).checked_sub(1) {
         let name = LINES.get(k);

@@ -99,8 +99,18 @@ impl Line {
         }
     }
 
-    /// A drawing in the line has its anchor in the code of a field, whose value is a picture
-    /// of it.
+    /// Whether the value of a SHAPE field is read: a drawing in the line and a picture of it.
+    pub fn in_shape(&self) -> bool {
+        let kind = |f: &Open| f.code.split_whitespace().next() == Some("SHAPE");
+        (self.fields.last()).is_some_and(|f| f.in_value && kind(f))
+    }
+
+    /// Whether the drawing of that field is there.
+    pub fn has_shape(&self) -> bool {
+        self.fields.last().is_some_and(|f| f.shape.is_some())
+    }
+
+    /// A drawing in the line has its anchor in a field, whose value is a picture of it too.
     pub fn shape(&mut self, shape: Option<RunContent>) {
         if let Some(f) = self.fields.last_mut() {
             f.shape = shape;

@@ -82,15 +82,20 @@ fn parts(obj: &[u8], c: &mut FormControl, ctx: &FormulaCtx) -> Result<()> {
         at += 4 + size;
         match ft {
             0x00 => break,
-            // §2.5.148 FtMacro: a macro of this workbook, as VML names it.
-            0x04 => c.macro_name = formula(d, ctx).map(|m| format!("[0]!{m}")),
+            // §2.5.148 FtMacro: a macro of this workbook
+            0x04 => c.macro_name = formula(d, ctx),
             // §2.5.154 FtSbs
             0x0C => {
-                c.val = i16_at(d, 4)?.into();
-                c.min = i16_at(d, 6)?.into();
-                c.max = i16_at(d, 8)?.into();
-                c.inc = i16_at(d, 10)?.into();
-                c.page = i16_at(d, 12)?.into();
+                // Lists have the state of their own scroll bar here.
+                if matches!(c.kind, Kind::ScrollBar | Kind::Spinner) {
+                    c.val = i16_at(d, 4)?.into();
+                    c.min = i16_at(d, 6)?.into();
+                    c.max = i16_at(d, 8)?.into();
+                    c.inc = i16_at(d, 10)?.into();
+                }
+                if c.kind == Kind::ScrollBar {
+                    c.page = i16_at(d, 12)?.into();
+                }
                 c.horiz = c.kind == Kind::ScrollBar && u16_at(d, 14)? != 0;
                 c.no_three_d = u16_at(d, 18)? & 8 != 0;
             }

@@ -1209,7 +1209,7 @@ impl<'s, 'a> Interp<'s, 'a> {
     }
 
     fn ocg_off(&self, o: &Object) -> bool {
-        ocg_off(self.doc(), &self.sh.hidden, o)
+        ocg_off(self.doc(), self.sh.hidden, o)
     }
 
     fn ext_gstate(&mut self, o: &Object) {

@@ -293,8 +293,6 @@ pub struct Workbook {
     index_cache: AreaCache<ExactIndex>,
     /// The cells that hold something in areas too large for an array, valid as long.
     stored_cache: AreaCache<StoredCells>,
-    /// How often each of them was read while cells of it had no value yet.
-    stored_waits: Mutex<FxHashMap<Area, u32>>,
     /// Areas searched by a criterion in this pass.
     searched: Mutex<FxHashSet<Area>>,
     /// Decimal places numbers of a cell are rounded to when read ("precision
@@ -346,7 +344,6 @@ impl Workbook {
             area_cache: RwLock::new(FxHashMap::default()),
             index_cache: RwLock::new(FxHashMap::default()),
             stored_cache: RwLock::new(FxHashMap::default()),
-            stored_waits: Mutex::new(FxHashMap::default()),
             searched: Mutex::default(),
             round_to: FxHashMap::default(),
             web_cached: FxHashSet::default(),
@@ -2037,9 +2034,6 @@ impl Workbook {
         if let Ok(mut c) = self.stored_cache.write() {
             c.clear();
         }
-        if let Ok(mut c) = self.stored_waits.lock() {
-            c.clear();
-        }
     }
 
     /// After cells an array has already got other values: the lists of cells stand, they hold
@@ -3068,8 +3062,7 @@ impl CellProvider for RecalcView<'_> {
     }
 
     fn stored_cells(&self, area: &Area) -> Option<Arc<StoredCells>> {
-        let list = cached(&self.wb.stored_cache, area, || self.collect_cells(area))?;
-        Some(self.with_new_results(area, list))
+        cached(&self.wb.stored_cache, area, || self.collect_cells(area))
     }
 
     fn few_cells(&self, area: &Area) -> Option<Arc<StoredCells>> {
@@ -3125,38 +3118,6 @@ impl RecalcView<'_> {
         Some(cells.into_iter().map(value).collect())
     }
 
-    /// `list` with the values of cells calculated since it was made, so that not every reader
-    /// looks them up one by one. Tried at the 1st, 2nd, 4th, 8th… reading: cells of a circle
-    /// have no value for the whole pass.
-    fn with_new_results(&self, area: &Area, list: Arc<StoredCells>) -> Arc<StoredCells> {
-        if list.iter().filter(|(_, _, v)| v.is_none()).count() < MANY_WAITING {
-            return list;
-        }
-        let read = self.wb.stored_waits.lock().map_or(0, |mut waits| {
-            let n = waits.entry(*area).or_default();
-            *n += 1;
-            *n
-        });
-        if !read.is_power_of_two() {
-            return list;
-        }
-        let value = |(r, c, v): &(u32, u32, Option<Value>)| {
-            let v = v.clone().or_else(|| {
-                let id = CellId::new(area.sheet, *r, *c);
-                let owner = self.wb.spill_owner.get(&id);
-                let waits = self.wb.is_pending(id) || owner.is_some_and(|o| self.wb.is_pending(*o));
-                (!waits).then(|| self.wb.read(id))
-            });
-            (*r, *c, v)
-        };
-        let list = Arc::new(list.iter().map(value).collect::<StoredCells>());
-        let slot = (self.wb.stored_cache.read().ok()).and_then(|c| c.get(area).cloned());
-        if let Some(mut slot) = slot.as_ref().and_then(|s| s.lock().ok()) {
-            *slot = Some(Arc::clone(&list));
-        }
-        list
-    }
-
     /// The values of an area, row by row; `None` when one is not final in this pass yet.
     fn final_values(&self, area: &Area) -> Option<Vec<Value>> {
         let mut data = Vec::with_capacity(area.size() as usize);
@@ -3196,9 +3157,6 @@ fn cached<T>(
     }
     slot.clone()
 }
-
-/// Lists with fewer cells without a value are read as they are.
-const MANY_WAITING: usize = 1 << 10;
 
 /// Most cells one formula spills over (as many as `SEQUENCE` and `MAKEARRAY` return).
 const MAX_SPILL: usize = 1 << 24;

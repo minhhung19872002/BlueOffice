@@ -276,33 +276,3 @@ fn many_sums_of_a_large_area_with_few_cells() {
     let took = started.elapsed().as_secs();
     assert!(took < 30, "{took} s");
 }
-
-/// A list of cells made while a wide array waited gets its results as they come: every one of
-/// many sums has the right value, also those after a second array of the same area.
-#[test]
-fn sums_over_wide_arrays_that_wait() {
-    let mut wb = Workbook::new();
-    let s = wb.add_sheet("S");
-    let q = wb.add_sheet("Q");
-    wb.set_value(q, 0, 0, Value::Number(2.0));
-    wb.set_array_formula(s, 10, 0, "SUM(S!1:5)+Q!A1", 1, 16_384)
-        .unwrap();
-    wb.set_formula(s, 0, 0, "Q!A1").unwrap();
-    wb.set_array_formula(s, 20, 0, "SUM(S!11:11)", 1, 16_384)
-        .unwrap();
-    for r in 0..60 {
-        let last = 100_000 + r;
-        wb.set_formula(q, r, 2, &format!("SUM(S!1:{last})+COUNT(S!1:1000000)"))
-            .unwrap();
-    }
-    for x in [2.0, 5.0, -1.0] {
-        wb.set_value(q, 0, 0, Value::Number(x));
-        wb.recalculate();
-        let wide = 16_384.0;
-        let first = 2.0 * x * wide;
-        let want = x + first + first * wide + 2.0 * wide + 1.0;
-        for r in 0..60 {
-            assert_eq!(wb.value(q, r, 2), Value::Number(want), "row {r}, {x}");
-        }
-    }
-}

@@ -2,9 +2,16 @@
  * Orientation, paper, margins and scaling on the Print page: they change the page setup of the
  * sheet itself, one undo step each. ECMA-376 Part 1, §18.3.1.63 pageSetup, §18.3.1.62 pageMargins.
  */
-import { PageTiles, PrintPicture, PrintTile } from '@blueoffice/editor';
+import {
+  PageTiles,
+  PrintPicture,
+  PrintTile,
+  type MarginSide,
+  type PageMargins,
+} from '@blueoffice/editor';
 import { useTranslation } from '@blueoffice/i18n';
-import type { SheetCommand, SheetHost } from '@blueoffice/platform';
+import type { PageSetupInfo, SheetCommand, SheetHost } from '@blueoffice/platform';
+import { useEffect, useState } from 'react';
 import { usePageSetup } from './pageControls';
 import { MARGIN_PRESETS, PAPER_PRESETS } from './ribbonTabs';
 
@@ -41,6 +48,45 @@ const turned = ([l, r, t, b]: readonly number[]): [number, number, number, numbe
   l! * 72,
   r! * 72,
 ];
+
+/** The margins of `sheet` in points, for the lines over the preview. */
+export function useSheetMargins(
+  host: SheetHost | null,
+  sheet: number,
+  revision: number,
+  open: boolean,
+  exec: (cmd: SheetCommand) => Promise<unknown>,
+): PageMargins | undefined {
+  const [read, setRead] = useState<PageSetupInfo | null>(null);
+  useEffect(() => {
+    if (!host || !open) return undefined;
+    let live = true;
+    host.exec<PageSetupInfo>({ cmd: 'pageSetup', sheet }).then(
+      (v) => live && setRead(v),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [host, sheet, revision, open]);
+  if (!read?.margins) return undefined;
+  const [left, right, top, bottom] = read.margins;
+  const [header, footer] = read.extra.hfMargins;
+  const inches = { left, right, top, bottom, header, footer };
+  return {
+    values: Object.fromEntries(Object.entries(inches).map(([k, v]) => [k, v * 72])),
+    onChange: (side: MarginSide, points: number) => {
+      const m = { ...inches, [side]: Math.round((points / 72) * 100) / 100 };
+      void exec({
+        cmd: 'setPageSetup',
+        sheet,
+        ...(side === 'header' || side === 'footer'
+          ? { hfMargins: [m.header, m.footer] }
+          : { margins: [m.left, m.right, m.top, m.bottom] }),
+      });
+    },
+  };
+}
 
 export function PrintLayout({
   host,

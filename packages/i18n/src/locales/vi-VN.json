@@ -1370,7 +1370,20 @@
     "delete": "Xóa",
     "nameLabel": "Tên:",
     "refersToLabel": "Tham chiếu tới:",
-    "invalid": "Tên không hợp lệ."
+    "invalid": "Tên không hợp lệ.",
+    "apply": {
+      "title": "Áp dụng tên",
+      "names": "Tên:",
+      "ignoreAbsolute": "Không phân biệt tham chiếu có $ hay không",
+      "useRowColumn": "Ghép tên của hàng với tên của cột",
+      "omitColumn": "Cùng cột thì chỉ cần tên của hàng",
+      "omitRow": "Cùng hàng thì chỉ cần tên của cột",
+      "order": "Thứ tự hai tên",
+      "rowColumn": "Hàng trước, cột sau",
+      "columnRow": "Cột trước, hàng sau",
+      "none": "Không công thức nào tham chiếu tới ô của các tên đã chọn.",
+      "done": "Đã đổi {{count}} công thức."
+    }
   },
   "sheetEditor": {
     "separators": {
@@ -2964,7 +2977,8 @@
         "rows": "Mọi hàng trên một trang"
       }
     },
-    "groupTitle": "{{name}}  –  Nhóm"
+    "groupTitle": "{{name}}  –  Nhóm",
+    "equationText": "Phương trình đang gõ"
   },
   "odfLost": {
     "prompt": "Bản sao OpenDocument không giữ được mọi thứ trong sổ tính này. Bản sao sẽ không có:",
@@ -7237,7 +7251,14 @@
     },
     "showDetail": "Hiện chi tiết",
     "hideDetail": "Ẩn chi tiết",
-    "symbols": "Ký hiệu dàn ý"
+    "symbols": "Ký hiệu dàn ý",
+    "title": "Thiết lập dàn ý",
+    "direction": "Vị trí dòng tổng hợp",
+    "below": "Hàng tổng hợp nằm dưới phần chi tiết",
+    "right": "Cột tổng hợp nằm bên phải phần chi tiết",
+    "styles": "Tự định dạng phần tổng hợp mới",
+    "create": "Tạo",
+    "apply": "Áp dụng kiểu"
   },
   "sheetAudit": {
     "tab": "Công thức",
@@ -7255,7 +7276,7 @@
     "calcFull": "Tính lại toàn bộ",
     "close": "Đóng",
     "noFormula": "Ô hiện hành không chứa công thức.",
-    "noPrecedents": "Công thức này không đọc ô nào.",
+    "noPrecedents": "Ô hiện hành không có công thức đọc ô khác.",
     "noDependents": "Không có công thức nào đọc ô này.",
     "otherSheet": "Liên kết tới trang tính khác",
     "status": {
@@ -9010,7 +9031,16 @@
       "otherScale": "Theo tỉ lệ {{scale}}%",
       "otherFit": "Vừa {{wide}} × {{tall}} trang"
     },
-    "copiesLabel": "Số bản:"
+    "copiesLabel": "Số bản:",
+    "margins": {
+      "show": "Hiện lề trang",
+      "left": "Lề trái",
+      "right": "Lề phải",
+      "top": "Lề trên",
+      "bottom": "Lề dưới",
+      "header": "Lề đầu trang",
+      "footer": "Lề chân trang"
+    }
   },
   "objectTools": {
     "insertTitle": "Chèn đối tượng sổ làm việc",
@@ -9995,7 +10025,6 @@
     "resizePages": "Đổi khổ trang",
     "pageNumbers": "Định dạng số trang",
     "pagesFlattened": "Đã làm phẳng: {count}",
-    "tipOcr": "Chưa hỗ trợ nhận dạng chữ (OCR).",
     "pagesField": "Trang",
     "beforePage": "Trước trang",
     "movePages": "Di chuyển trang",
@@ -10329,10 +10358,28 @@
     },
     "open": {
       "browse": "Duyệt",
-      "recent": "Đã ghim và gần đây",
       "noRecent": "Chưa có tệp gần đây.",
       "pin": "Ghim",
-      "unpin": "Bỏ ghim"
+      "unpin": "Bỏ ghim",
+      "search": "Tìm tệp",
+      "recentTab": "Gần đây",
+      "pinnedTab": "Đã ghim",
+      "foldersTab": "Thư mục",
+      "name": "Tên",
+      "opened": "Mở lúc",
+      "modified": "Sửa lúc",
+      "more": "Tệp khác",
+      "noPinned": "Ghim tệp hay dùng: nút ghim ở cuối mỗi dòng.",
+      "noMatch": "Không có tệp nào khớp.",
+      "up": "Thư mục cha",
+      "documents": "Máy tính này",
+      "groups": {
+        "pinned": "Đã ghim",
+        "today": "Hôm nay",
+        "yesterday": "Hôm qua",
+        "week": "Bảy ngày qua",
+        "older": "Cũ hơn"
+      }
     },
     "info": {
       "properties": "Thuộc tính",
@@ -10361,9 +10408,9 @@
       "check": {
         "label": "Kiểm tra vấn đề",
         "heading": {
-          "doc": "Rà lại tài liệu",
-          "sheet": "Rà lại sổ tính",
-          "slide": "Rà lại bài trình chiếu"
+          "doc": "Kiểm tra tài liệu này",
+          "sheet": "Kiểm tra sổ tính này",
+          "slide": "Kiểm tra bài trình chiếu này"
         },
         "contains": "Trước khi phát hành tệp này, lưu ý tệp có chứa:",
         "none": "Không thấy nội dung nào bạn có thể không muốn chia sẻ.",
@@ -10510,6 +10557,11 @@
       "copied": "Đã sao chép đường dẫn",
       "notCopied": "Không sao chép được đường dẫn.",
       "notOpened": "Tệp không còn ở vị trí này."
+    },
+    "new": {
+      "search": "Tìm mẫu",
+      "noMatch": "Không có mẫu nào khớp.",
+      "more": "Mẫu khác"
     }
   },
   "ai": {
@@ -14453,9 +14505,9 @@
     "tool.underline": "Gạch dưới",
     "menu.split": "Chia cửa sổ",
     "share.files": "Tệp đã chia sẻ: cần dịch vụ chia sẻ trực tuyến, bản này chưa có",
-    "share.sharedReview": "Duyệt chung: gom ghi chú trong một thư mục mọi người duyệt đều vào được (trong BlueEditor)",
+    "share.sharedReview": "Duyệt chung: gom ghi chú trong một thư mục mọi người duyệt đều vào được",
     "share.emailReview": "Quản lý duyệt qua e-mail: cần máy chủ duyệt, bản này chưa có",
-    "share.tracker": "Theo dõi duyệt: các lượt duyệt chung đã gửi và đã tham gia (trong BlueEditor)",
+    "share.tracker": "Theo dõi duyệt: các lượt duyệt chung đã gửi và đã tham gia",
     "comment.fdfMail": "Gửi FDF qua e-mail: lưu chú thích thành FDF rồi mở thư mới để đính kèm",
     "nav.layers": "Lớp",
     "nav.signatures": "Chữ ký"
@@ -20647,7 +20699,9 @@
       "drawColors": "Màu nét vẽ",
       "drawWidths": "Độ dày",
       "drawConvert": "Chuyển đổi",
-      "ink": "Nét vẽ"
+      "ink": "Nét vẽ",
+      "drawRuler": "Thước kẻ",
+      "drawReplay": "Phát lại"
     },
     "cmd": {
       "insert": {
@@ -20764,7 +20818,13 @@
         "themeColors": "Màu",
         "themeFonts": "Phông chữ",
         "themeEffects": "Hiệu ứng",
-        "background": "Nền"
+        "background": "Nền",
+        "sizeB5": "B5 (18,2 × 25,7 cm)",
+        "sizeB4": "B4 (25,7 × 36,4 cm)",
+        "sizeExecutive": "Executive (18,4 × 26,7 cm)",
+        "sizeStatement": "Statement (14 × 21,6 cm)",
+        "morePaper": "Khổ giấy khác…",
+        "addPrintArea": "Thêm vào vùng in"
       },
       "file": {
         "themeFile": "Chủ đề từ tệp…",
@@ -20806,7 +20866,8 @@
           "auto": "Tự động",
           "autoNoTable": "Tự động, trừ bảng dữ liệu",
           "manual": "Thủ công"
-        }
+        },
+        "applyNames": "Áp dụng tên…"
       },
       "data": {
         "getData": "Lấy dữ liệu",
@@ -20862,7 +20923,9 @@
         "connections": "Kết nối hiện có",
         "reapply": "Áp dụng lại",
         "forecastSheet": "Trang dự báo",
-        "properties": "Thuộc tính"
+        "properties": "Thuộc tính",
+        "refresh": "Làm mới truy vấn này",
+        "outlineSettings": "Thiết lập dàn ý"
       },
       "review": {
         "spellingDialog": "Soát chính tả và ngữ pháp…",
@@ -20935,7 +20998,8 @@
         "clearConditional": "Xoá quy tắc điều kiện",
         "cellStyles": "Kiểu ô",
         "quickAnalysis": "Phân tích nhanh",
-        "asTable": "Định dạng thành bảng"
+        "asTable": "Định dạng thành bảng",
+        "unmerge": "Bỏ gộp ô"
       },
       "ai": {
         "pane": "BlueAI"
@@ -21142,7 +21206,11 @@
         "pen": "Bút",
         "highlighter": "Bút dạ quang",
         "inkToShape": "Nét vẽ thành hình",
-        "autoShape": "Chuyển ngay khi vẽ"
+        "autoShape": "Chuyển ngay khi vẽ",
+        "ruler": "Thước kẻ",
+        "rulerLeft": "Xoay trái 15°",
+        "rulerRight": "Xoay phải 15°",
+        "replay": "Phát lại nét vẽ"
       }
     },
     "view": "Xem",
@@ -21154,7 +21222,8 @@
     "pivotDesign": "Thiết kế bảng tổng hợp",
     "tableName": "Tên bảng:",
     "summarizePivot": "Tóm tắt bằng bảng tổng hợp",
-    "activeField": "Trường hiện hoạt:"
+    "activeField": "Trường hiện hoạt:",
+    "areaTaken": "Các ô này đã nằm trong vùng in."
   },
   "slideRibbon": {
     "layout": "Bố cục",
@@ -23790,7 +23859,13 @@
     "change": "Đổi",
     "end": "Kết thúc duyệt",
     "again": "Duyệt lại",
-    "drop": "Bỏ khỏi danh sách"
+    "drop": "Bỏ khỏi danh sách",
+    "noReview": "Tài liệu này không thuộc lượt duyệt nào.",
+    "unreachable": "Không truy cập được thư mục của lượt duyệt: {{folder}}. Hãy kiểm tra kết nối mạng rồi thử lại. Chưa có gì bị thay đổi.",
+    "away": "Không truy cập được thư mục của lượt duyệt: {{folder}}",
+    "looking": "Đang tìm ghi chú mới…",
+    "auto": "Tự kiểm tra ghi chú mới mỗi",
+    "minutes": "phút"
   },
   "pdfVeil37": {
     "title": "Tìm kiếm",
@@ -23813,7 +23888,9 @@
     "open": "Mở",
     "delete": "Xoá",
     "later": "Để sau",
-    "failed": "Không ghi được bản sao khôi phục: {{error}}"
+    "failed": "Không ghi được bản sao khôi phục: {{error}}",
+    "otherTab": "Tệp này đang mở ở thẻ khác. Hãy đóng thẻ đó trước hoặc chọn tên khác.",
+    "holds": "Bản sao có thể còn nội dung mà sau đó đã bị xoá khỏi tài liệu. Chọn Xoá để xoá hẳn các bản sao."
   },
   "pdfSound36": {
     "title": "Lần lưu cuối bị hỏng",
@@ -26298,5 +26375,75 @@
     "level": "Đánh dấu thay đổi theo",
     "characters": "Ký tự",
     "words": "Từ"
+  },
+  "pdfOcr39": {
+    "currentFile": "Tệp hiện tại...",
+    "multipleFiles": "Nhiều tệp...",
+    "pagesFrom": "Từ trang",
+    "to": "đến",
+    "of": "trên {{n}}",
+    "language": "Ngôn ngữ tài liệu",
+    "vietnamese": "Tiếng Việt",
+    "english": "Tiếng Anh",
+    "settings": "Thiết lập",
+    "output": "Kết quả:",
+    "searchable": "Ảnh có chữ tìm được",
+    "editable": "Chữ sửa được",
+    "kept": "Ảnh của trang được giữ nguyên.",
+    "findAll": "Xem lại mọi từ nghi vấn sau khi nhận dạng",
+    "noLanguage": "Hãy chọn ít nhất một ngôn ngữ.",
+    "badPages": "Hãy ghi số trang từ 1 đến {{n}}.",
+    "missing": "Không thấy chương trình nhận dạng {{name}} bên cạnh BlueEditor. Hãy cài lại BlueEditor.",
+    "signed": "Tài liệu này đã ký. Thêm chữ nhận dạng sẽ thay đổi tài liệu và chữ ký không còn hợp lệ. Tiếp tục?",
+    "reading": "Đang đọc trang {{n}} trên {{total}}...",
+    "stopped": "Đã dừng",
+    "nothing": "Không tìm thấy chữ trong ảnh của các trang này.",
+    "unread": "Số trang không đọc được: {{n}}.",
+    "unsound": "Giữ nguyên: không mở được tệp kết quả",
+    "done": "Đã nhận dạng {{words}} từ trên {{pages}} trang, trong đó {{doubtful}} từ nghi vấn.",
+    "fileDone": "{{words}} từ, {{doubtful}} nghi vấn",
+    "first": "Từ nghi vấn đầu tiên",
+    "all": "Mọi từ nghi vấn",
+    "none": "Tài liệu này không có từ nghi vấn nào.",
+    "findTitle": "Tìm từ nghi vấn",
+    "allTitle": "Các từ nghi vấn",
+    "explain": "Chữ bên dưới có đúng với ảnh không? Nếu sai, hãy sửa lại.",
+    "original": "Tài liệu gốc",
+    "text": "Chữ nhận dạng",
+    "searchPage": "Tìm trong trang",
+    "searchDocument": "Tìm trong tài liệu",
+    "notText": "Không phải chữ",
+    "next": "Tìm tiếp",
+    "accept": "Nhận và tìm tiếp",
+    "acceptAll": "Nhận",
+    "checkAll": "Chọn tất cả",
+    "page": "Trang {{n}}",
+    "count": "Từ nghi vấn: {{n}}"
+  },
+  "sheetTemplates": {
+    "budget": {
+      "name": "Ngân sách tháng",
+      "description": "Chi dự kiến và thực tế, có biểu đồ."
+    },
+    "invoice": {
+      "name": "Phiếu tính tiền",
+      "description": "Các khoản, thuế và tổng thanh toán."
+    },
+    "tasks": {
+      "name": "Danh sách công việc",
+      "description": "Mức ưu tiên, hạn và tiến độ từng việc."
+    },
+    "calendar": {
+      "name": "Lịch năm",
+      "description": "Mười hai tháng trên một trang, năm tuỳ chọn."
+    },
+    "loan": {
+      "name": "Kế hoạch trả nợ vay",
+      "description": "Số tiền trả mỗi tháng, tiền lãi và số còn nợ."
+    },
+    "timesheet": {
+      "name": "Bảng chấm công tuần",
+      "description": "Giờ làm, giờ nghỉ và tiền công một tuần."
+    }
   }
 }

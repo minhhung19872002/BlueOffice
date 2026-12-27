@@ -85,7 +85,7 @@ mod tests {
 
     #[test]
     fn the_sources_are_the_text_before_and_after_the_changes() {
-        let mut e = Engine::new();
+        let mut e = Engine::with_bundled_fonts();
         e.new_document("Offer").unwrap();
         ask(&mut e, &json!({ "cmd": "insertText", "text": "first " }));
         let page = |e: &mut Engine, revised: bool| {

@@ -1,0 +1,20 @@
+[package]
+name = "bo-ocr"
+description = "Text recognition of page pictures through blueocr, a helper program built from Tesseract."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[features]
+# Build the helper program (Windows; needs CMake, a C++ compiler and the network once):
+# cargo build --release -p bo-ocr --features helper -> target/release/blueocr.exe
+helper = ["dep:sha2"]
+
+[dependencies]
+
+[build-dependencies]
+sha2 = { version = "0.10", optional = true }
+
+[lints]
+workspace = true

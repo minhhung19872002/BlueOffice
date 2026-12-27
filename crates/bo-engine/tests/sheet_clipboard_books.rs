@@ -432,3 +432,62 @@ fn cells_of_a_shared_formula_are_copied_like_others() {
     );
     assert_eq!(formula(&a, 1, "A1"), "Sheet1!A3*10");
 }
+
+// ECMA-376 Part 1, §18.3.1.73 row, §18.3.1.81 sheetFormatPr: files have `x14ac:dyDescent` there.
+#[test]
+fn copied_cells_have_no_attributes_with_unknown_prefixes() {
+    use bo_model::sheet::{Cell, RowInfo, Workbook};
+    let mut wb = Workbook::new();
+    let descent = vec![("x14ac:dyDescent".to_owned(), "0.25".to_owned())];
+    let row = RowInfo {
+        height: Some(30.0),
+        custom_height: true,
+        attrs: descent.clone(),
+        ..RowInfo::default()
+    };
+    wb.sheets[0].format.attrs = descent;
+    wb.sheets[0].rows.insert(0, row);
+    let cell = Cell::new(CellValue::Number(1.0));
+    wb.sheets[0].cells.insert((0, 0), cell);
+    let mut a = SheetEngine::new();
+    a.open(&bo_xlsx::write_xlsx(&wb).unwrap(), "source.xlsx")
+        .unwrap();
+    assert_eq!(a.workbook().unwrap().sheets[0].rows[&0].attrs.len(), 1);
+    let clip = data(&mut a, "1:1");
+    let clip: Value = serde_json::from_str(clip["data"].as_str().unwrap()).unwrap();
+    let book = base64::engine::general_purpose::STANDARD
+        .decode(clip["book"].as_str().unwrap())
+        .unwrap();
+    let ws = &bo_xlsx::read_xlsx(&book).unwrap().sheets[0];
+    assert_eq!((ws.format.attrs.len(), ws.rows[&0].attrs.len()), (0, 0));
+    assert_eq!(ws.rows[&0].height, Some(30.0));
+}
+
+#[test]
+fn swapped_formulas_of_another_workbook_read_the_right_cells() {
+    let mut a = source();
+    put(&mut a, 1, &[("A1", "7"), ("D10", "100")]);
+    put(
+        &mut a,
+        0,
+        &[
+            ("B1", "2"),
+            ("B2", "='Other one'!A1"),
+            ("B3", "='Other one'!$A$1*B1"),
+            ("B4", "=Src!$B$1+$H20"),
+        ],
+    );
+    let clip = data(&mut a, "A1:B5");
+    let mut b = target();
+    run(&mut b, &json!({ "cmd": "takeClip", "data": clip["data"] }));
+    paste(&mut b, "D10", &json!({ "transpose": true }));
+    let text = |at: &str| {
+        let ws = &b.workbook().unwrap().sheets[0];
+        let f = ws.cell_a1(at).and_then(|c| c.formula.as_ref());
+        f.map(|f| f.text.replace('\'', "")).unwrap_or_default()
+    };
+    assert_eq!(text("E11"), "[1]Other one!D10");
+    assert_eq!(text("F11"), "[1]Other one!$A$1*D11");
+    assert_eq!(text("G11"), "[1]Src!$D$11+$H20");
+    assert_eq!(value(&b, "F11"), CellValue::Number(14.0));
+}

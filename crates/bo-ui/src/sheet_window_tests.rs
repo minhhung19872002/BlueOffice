@@ -2571,6 +2571,28 @@ fn paste_special_values_and_transpose() {
 }
 
 #[test]
+fn paste_special_leaves_charts_behind() {
+    let mut w = window();
+    put(&mut w, &[(0, 0, "2"), (1, 0, "3")]);
+    let area = |r1: u32, c1: u32| serde_json::json!({ "r0": 0, "c0": 0, "r1": r1, "c1": c1 });
+    assert!(w.view_mut().run(serde_json::json!({
+        "cmd": "insertChart", "sheet": 0, "range": area(1, 0), "kind": "column" })));
+    w.view_mut().select((0, 0), (60, 25), (0, 0));
+    assert!(w.action("edit.copy", &Fixed));
+    let charts = |w: &SheetWindow| {
+        let book = w.view().engine().workbook().expect("workbook");
+        book.sheets[0].charts.len()
+    };
+    w.view_mut().select((100, 0), (100, 0), (100, 0));
+    assert!(w.action("sheet.pasteSpecial", &Fixed));
+    w.paste_special_event(&form_impl::Event::Ok);
+    assert_eq!(input(&w, 101, 0), "3");
+    assert_eq!(charts(&w), 1, "everything of the cells, nothing over them");
+    assert!(w.view_mut().paste(None));
+    assert_eq!(charts(&w), 2, "a plain paste brings the chart");
+}
+
+#[test]
 fn paste_special_aspects_are_one_step() {
     let mut w = window();
     put(&mut w, &[(0, 0, "50%"), (0, 2, "7")]);

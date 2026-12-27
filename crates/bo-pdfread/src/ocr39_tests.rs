@@ -5,6 +5,11 @@ use crate::{standard_fonts, TextLayer};
 /// A page of 360 x 180 points under one grey picture of 720 x 360 dots with two black bars,
 /// shown turned by `rotate` degrees, with one typed word at the bottom.
 fn scan(rotate: u16) -> PdfDocument {
+    scan_of(rotate, 360.0)
+}
+
+/// The scanned page with its picture `across` points wide.
+fn scan_of(rotate: u16, across: f32) -> PdfDocument {
     let mut dots = String::new();
     for y in 0..360u32 {
         for x in 0..720u32 {
@@ -18,7 +23,9 @@ fn scan(rotate: u16) -> PdfDocument {
          /BitsPerComponent 8 /Filter /ASCIIHexDecode /Length {} >>\nstream\n{dots}>\nendstream",
         dots.len() + 1
     );
-    let text = "q 360 0 0 180 0 0 cm /Im0 Do Q BT /F1 12 Tf 20 20 Td (typed) Tj ET";
+    let down = across / 2.0;
+    let text =
+        format!("q {across} 0 0 {down} 0 0 cm /Im0 Do Q BT /F1 12 Tf 20 20 Td (typed) Tj ET");
     let content = format!("<< /Length {} >>\nstream\n{text}\nendstream", text.len());
     let page = format!(
         "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 360 180] /Rotate {rotate} /Contents 4 0 R \
@@ -90,6 +97,21 @@ fn the_pictures_of_a_page_become_grey_dots() {
     let g = scan(90).grey_page(0).expect("page").expect("picture");
     assert_eq!((g.width, g.height), (500, 1000));
     assert_eq!(g.dots[250 * 500 + 500 - 180], 16);
+}
+
+#[test]
+fn a_scan_that_is_fine_enough_is_read_dot_by_dot() {
+    // 150 dpi: every dot of the picture is one of the page, at its left bottom corner.
+    let g = scan_of(0, 345.6)
+        .grey_page(0)
+        .expect("page")
+        .expect("picture");
+    assert_eq!((g.dpi, g.width, g.height), (150, 750, 375));
+    let row = &g.dots[(15 + 120) * g.width..][..720];
+    for (x, d) in row.iter().enumerate() {
+        let bar = (100..300).contains(&x) || (340..500).contains(&x);
+        assert_eq!(*d, if bar { 16 } else { 224 }, "{x}");
+    }
 }
 
 #[test]
@@ -246,6 +268,43 @@ fn doubtful_words_are_found_and_settled() {
     assert_eq!(d.suspects(0), Ok(Vec::new()));
     let t = text(&mut d);
     assert!(t.contains("Hợp") && !t.contains("dồng"), "{t}");
+}
+
+#[test]
+fn guesses_keep_their_picture_in_editable_text() {
+    let mut d = scan(0);
+    let mut all = lines();
+    all[0].words[1].confidence = 12.0;
+    let g = d.grey_page(0).expect("page").expect("picture");
+    d.put_recognized(0, &all, OcrOutput::Editable, 60.0, &g)
+        .expect("written");
+    let objs = d.page_objects(0).expect("objects");
+    let covers: Vec<_> = objs
+        .iter()
+        .filter(|o| o.kind == ObjectKind::Path)
+        .map(|o| o.bbox)
+        .collect();
+    assert!(covers.iter().all(|c| c[2] < 108.0), "{covers:?}");
+    let s = d.suspects(0).expect("words");
+    assert_eq!((s.len(), s[0].text.as_str()), (1, "dồng"));
+    let t = text(&mut d);
+    assert!(t.contains("Hợp") && t.contains("dồng"), "{t}");
+    assert!(d.undo() && !d.can_undo());
+}
+
+#[test]
+fn the_box_of_a_doubtful_word_ends_with_the_word() {
+    let mut d = scan(0);
+    let mut all = lines();
+    all[0].words[0].confidence = 40.0;
+    let g = d.grey_page(0).expect("page").expect("picture");
+    d.put_recognized(0, &all, OcrOutput::Searchable, 60.0, &g)
+        .expect("written");
+    let s = d.suspects(0).expect("words");
+    assert_eq!((s.len(), s[0].text.as_str()), (2, "Hợp"));
+    // The next word begins at 110.
+    let end = s[0].rect[2];
+    assert!((90.0..104.0).contains(&end), "{end}");
 }
 
 #[test]

@@ -19,9 +19,15 @@ use std::fmt::Write as _;
 
 /// Resource name of the font of searchable text.
 const BLANK: &str = "BoOcr";
-/// Resolution the recognition works best at, the least worth trying, and the finest.
+/// The finest resolution the recognition gains from.
 const BEST: f32 = 300.0;
-const LEAST: f32 = 200.0;
+/// Scans from this resolution on are read dot by dot: measured, making them larger blurs more
+/// than it helps. Coarser ones are read better at `LARGER`.
+const FINE: f32 = 145.0;
+const LARGER: f32 = 200.0;
+/// Less sure words than this are guesses: editable text leaves their picture on the page, and
+/// they go unseen under it.
+const GUESS: f32 = 30.0;
 /// Most dots of a page (a sheet of 1 m² at 300 dpi and more; as in the helper program).
 const MOST: f32 = 120_000_000.0;
 
@@ -335,7 +341,8 @@ impl PdfDocument {
             return Ok(None);
         }
         let most = (MOST / (pw * ph)).sqrt() * 72.0;
-        let dpi = dpi.clamp(LEAST, BEST).min(most).floor().max(1.0);
+        let dpi = if dpi < FINE { LARGER } else { dpi.round() };
+        let dpi = dpi.min(BEST).min(most.floor()).max(1.0);
         let k = dpi / 72.0;
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let (width, height, dpi) = (
@@ -463,7 +470,16 @@ impl PdfDocument {
             return Ok(0);
         }
         self.begin("recognize text");
-        let r = self.write_recognized(i, &lines, how, sure, grey);
+        let r = if how == OcrOutput::Editable {
+            let (guessed, drawn): (Vec<_>, Vec<_>) = lines
+                .iter()
+                .flat_map(pieces)
+                .partition(|l| l.words[0].confidence < GUESS);
+            self.write_recognized(i, &guessed, OcrOutput::Searchable, sure, grey)
+                .and_then(|()| self.write_recognized(i, &drawn, how, sure, grey))
+        } else {
+            self.write_recognized(i, &lines, how, sure, grey)
+        };
         self.commit();
         r.map(|()| n)
     }
@@ -476,6 +492,9 @@ impl PdfDocument {
         sure: f32,
         grey: &GreyPage,
     ) -> Result<(), String> {
+        if lines.is_empty() {
+            return Ok(());
+        }
         let (_, to) = self.bases(i)?;
         let mut out = b"q\n".to_vec();
         let mut covers = Vec::new();
@@ -574,7 +593,7 @@ impl PdfDocument {
             (real && !o.text.trim().is_empty()).then(|| Suspect {
                 page: i,
                 object: k,
-                rect: o.bbox,
+                rect: letters(&o),
                 text: o.text.trim().to_owned(),
             })
         };
@@ -660,6 +679,33 @@ impl PdfDocument {
         out.extend(format!(" {} Tf", num(ts.size)).bytes());
         Ok(out)
     }
+}
+
+/// The parts of a line that are guesses, and those that are not.
+fn pieces(l: &OcrLine) -> Vec<OcrLine> {
+    l.words
+        .chunk_by(|a, b| (a.confidence < GUESS) == (b.confidence < GUESS))
+        .map(|w| OcrLine {
+            words: w.to_vec(),
+            ..l.clone()
+        })
+        .collect()
+}
+
+/// The box of a text run without the blank at its end, which reaches to the next word.
+fn letters(o: &crate::PageObject) -> [f32; 4] {
+    let seen = o.text.trim_end().chars().count();
+    if seen == 0 || o.char_boxes.len() != o.text.chars().count() {
+        return o.bbox;
+    }
+    o.char_boxes[1..seen].iter().fold(o.char_boxes[0], |a, b| {
+        [
+            a[0].min(b[0]),
+            a[1].min(b[1]),
+            a[2].max(b[2]),
+            a[3].max(b[3]),
+        ]
+    })
 }
 
 /// Where `rect` begins and ends along a line through `at` in the direction `dir`.

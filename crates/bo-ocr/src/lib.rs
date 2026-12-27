@@ -109,9 +109,9 @@ impl Reader {
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
-            /// No console window, and below the app in turn (`CREATE_NO_WINDOW`,
-            /// `BELOW_NORMAL_PRIORITY_CLASS`).
-            const QUIET: u32 = 0x0800_0000 | 0x0000_4000;
+            /// No console window (`CREATE_NO_WINDOW`). Not below the app in turn: on a busy
+            /// computer such a program gets no time for seconds.
+            const QUIET: u32 = 0x0800_0000;
             c.creation_flags(QUIET);
         }
         let mut child = c.spawn().map_err(|e| e.to_string())?;

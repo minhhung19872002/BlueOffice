@@ -6,6 +6,9 @@ export const DRAWING_QUERY_COMMANDS: readonly string[] = [
   'drawingLayout',
   'drawingPoints',
   'drawingPreview',
+  'objectPicture',
+  'pastePreview',
   'patternFills',
+  'shapeSettings',
   'textWarpPreviews',
 ];

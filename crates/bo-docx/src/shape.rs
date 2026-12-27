@@ -30,6 +30,7 @@ pub(crate) fn shape_fingerprint(img: &Image) -> u64 {
         img.rotation,
         &img.shape,
         img.lock_aspect(),
+        img.link(),
     ))
 }
 

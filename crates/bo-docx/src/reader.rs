@@ -2049,7 +2049,7 @@ fn with_src(mut img: Image, raw: Raw) -> Image {
             p.format.svg = p.format.svg.and(svg);
             img.format = (!p.format.is_plain()).then(|| Box::new(p.format));
         }
-        fingerprint(&img.anchor)
+        crate::frame::fingerprint(&img)
     };
     img.src = Some(Raw::new(raw.xml, fp));
     img
@@ -2071,6 +2071,7 @@ fn read_theme(pkg: &Package, main: &str, doc: &mut Document) -> Option<Arc<Theme
         minor_east_asia: f.minor.ea.typeface.clone(),
         minor_cs: f.minor.cs.typeface.clone(),
     };
+    doc.design.shape_defaults = crate::shape_defaults::read(&t);
     Some(Arc::new(t))
 }
 
@@ -2516,6 +2517,21 @@ fn read_drawing_frame(
                     &attr(&e, b"name").unwrap_or_default(),
                     attr(&e, b"hidden").is_some_and(|v| matches!(v.as_str(), "1" | "true")),
                 );
+            }
+            // §21.1.2.3.5 hlinkClick of the docPr (a picture repeats it in the graphic).
+            b"hlinkClick" if !in_graphic => {
+                let target = attr(&e, b"id")
+                    .filter(|id| !id.is_empty())
+                    .and_then(|id| ctx.external(&id).or_else(|| ctx.target(&id)));
+                if let Some(target) = target {
+                    img.set_link(Some(bo_model::ObjectLink {
+                        target,
+                        extra: bo_model::LinkExtra::new(
+                            attr(&e, b"tooltip"),
+                            attr(&e, b"tgtFrame"),
+                        ),
+                    }));
+                }
             }
             // §20.1.8.13 blip
             b"blip" => {

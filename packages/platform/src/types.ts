@@ -2041,6 +2041,10 @@ export interface EditResult {
   drawingPoints?: import('./picture').DrawingPoints | null;
   /** Answer of `drawingPreview` (`null`: nothing to show). */
   drawingPreview?: import('./picture').DrawingPreview | null;
+  /** Answer of `shapeSettings`. */
+  shapeSettings?: import('./picture').ShapeSettings | null;
+  /** Answer of `objectPicture`: base64 and the file extension. */
+  objectPicture?: { data: string; ext: string } | null;
   /** Answer of `textWarpPreviews`: drawings of the Transform gallery (120 × 72 units). */
   textWarps?: { name: string; d: string }[];
   /** Answer of `patternFills`. */

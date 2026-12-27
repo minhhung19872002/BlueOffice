@@ -1258,6 +1258,9 @@ impl Session {
     pub fn set_link_with(&mut self, spec: &crate::link::LinkSpec) -> Result<Selection> {
         let (target, display) = (spec.target.as_str(), spec.display.as_str());
         let extra = bo_model::LinkExtra::new(spec.tip.clone(), spec.frame.clone());
+        if let Some(sel) = self.selected_object() {
+            return self.set_object_link(sel, spec, extra);
+        }
         let heading = spec.heading;
         let name = spec.name.clone().filter(|n| !n.trim().is_empty());
         let target = target.trim().to_owned();
@@ -1332,6 +1335,9 @@ impl Session {
     /// Target of the hyperlink at the caret (or at the start of the selection).
     pub fn link_at_selection(&self) -> Option<String> {
         let (a, _) = self.selection().ordered();
+        if let Some(l) = self.object_link() {
+            return Some(l.target.clone());
+        }
         let p = bo_model::index::para_by_id(self.doc(), a.para)?;
         let atoms = para::flatten(p);
         let probe = |o: usize| para::props_at(&atoms, o).link;

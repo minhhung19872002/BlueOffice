@@ -338,6 +338,29 @@ impl Document {
     }
 }
 
+/// Set as Default Shape / Line / Text Box: a shape without geometry and text for each kind.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ShapeDefaults {
+    /// §20.1.4.1.27 spDef.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shape: Option<Box<Shape>>,
+    /// §20.1.4.1.20 lnDef.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<Box<Shape>>,
+    /// §20.1.4.1.28 txDef.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text_box: Option<Box<Shape>>,
+}
+
+impl ShapeDefaults {
+    /// No default was set.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// Document-wide page background and theme (Design tab).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -376,6 +399,10 @@ pub struct DocDesign {
     /// ([`crate::theme_color::scheme_map`]). Read only; the settings part keeps the element.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub color_map: Vec<(String, String)>,
+    /// The look new shapes, lines and text boxes start with (§20.1.6.7 objectDefaults of the
+    /// theme part).
+    #[serde(default, skip_serializing_if = "ShapeDefaults::is_empty")]
+    pub shape_defaults: ShapeDefaults,
     /// Id of the BlueOffice theme applied (`theme_xml`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub theme_id: Option<String>,
@@ -2791,6 +2818,19 @@ pub struct ObjectLabel {
     /// file does not say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lock_aspect: Option<bool>,
+    /// Where a click goes (§21.1.2.3.5 hlinkClick of the `docPr`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<ObjectLink>,
+}
+
+/// The link of a drawing object.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ObjectLink {
+    /// Address or `#bookmark`.
+    pub target: String,
+    /// Screen tip and target frame.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extra: Option<Box<crate::LinkExtra>>,
 }
 
 impl ObjectLabel {
@@ -2811,6 +2851,7 @@ impl ObjectLabel {
                 name: name.to_owned(),
                 hidden,
                 lock_aspect: None,
+                link: None,
             })
         })
     }
@@ -2826,6 +2867,19 @@ impl Image {
     /// What the object itself says about [`Image::locks_aspect`].
     pub fn lock_aspect(&self) -> Option<bool> {
         self.label.as_ref().and_then(|l| l.lock_aspect)
+    }
+
+    /// The link of the object itself (a picture in a `w:hyperlink` has that of its run).
+    #[must_use]
+    pub fn link(&self) -> Option<&ObjectLink> {
+        self.label.as_ref().and_then(|l| l.link.as_ref())
+    }
+
+    /// Sets [`Image::link`].
+    pub fn set_link(&mut self, link: Option<ObjectLink>) {
+        let mut l = self.label.take().unwrap_or_default();
+        l.link = link;
+        self.label = (*l != ObjectLabel::default()).then_some(l);
     }
 
     /// Sets [`Image::lock_aspect`].

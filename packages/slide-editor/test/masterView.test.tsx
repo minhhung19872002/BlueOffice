@@ -40,6 +40,13 @@ const design: SlideDesignInfo = {
     },
   ],
   themes: [{ id: 'harbor', colors: ['14324F', 'E8EEF4', '1B6CA8'], fonts: ['Carlito', 'Carlito'] }],
+  backgroundStyles: [
+    {
+      id: 1,
+      text: '44546A',
+      fill: { kind: 'solid', color: { rgb: 'FFFFFF', transparency: 0 } },
+    },
+  ],
   colorVariants: [{ id: 'bamboo', colors: ['1E3B2A'], fonts: null }],
   fontVariants: [{ id: 'tinos', colors: [], fonts: ['Tinos', 'Liberation Sans'] }],
 };
@@ -200,7 +207,7 @@ describe('BlueSlide master commands', () => {
       ],
       ['master.elements', 'master.placeholderMenu', 'master.title.on', 'master.footers.on'],
       ['master.backgroundMenu', 'design.hideGraphics.on'],
-      ['design.slideSize'],
+      ['design.slideSizeMenu'],
       ['master.close'],
     ]);
     const [box, insert, title] = tabs[0]!.groups[1]!.items;
@@ -229,12 +236,9 @@ describe('BlueSlide master commands', () => {
     fireEvent.click(screen.getByTestId('slide.layout-menu'));
     fireEvent.click(document.querySelector('[data-command="design.layout.1"]')!);
     fireEvent.click(screen.getByTestId('design.backgroundMenu-menu'));
-    fireEvent.change(screen.getByTestId('palette-more'), { target: { value: '#ff8800' } });
+    fireEvent.click(document.querySelector('[data-style="1"]')!);
     expect(sent[0]).toEqual({ cmd: 'applyLayout', layout: 1, slides: [3] });
-    expect(sent).toContainEqual({
-      cmd: 'setBackgroundPaint',
-      fill: { kind: 'solid', color: { rgb: 'FF8800', transparency: 0 } },
-    });
+    expect(sent).toContainEqual({ cmd: 'setBackgroundStyle', style: 1 });
   });
 });
 

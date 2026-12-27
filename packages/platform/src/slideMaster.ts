@@ -4,6 +4,8 @@
  * EMU (ECMA-376 Part 1, §20.1.10.16), placeholder boxes in slide points.
  */
 
+import type { SlidePaintFill } from './slidePaint';
+
 /** Placeholder kinds a layout can receive (§19.7.10 ST_PlaceholderType). */
 export type SlidePlaceholderKind =
   'content' | 'text' | 'picture' | 'chart' | 'table' | 'diagram' | 'media' | 'onlineImage';
@@ -58,6 +60,8 @@ export type SlideMasterCommand =
       rotate?: boolean;
       all?: boolean;
     }
+  /** One of the theme's twelve background styles; left out `slides`: every slide of the master. */
+  | { cmd: 'setBackgroundStyle'; style: number; slides?: number[] }
   /** Picture / texture background; `data` (base64) omitted keeps the current picture. */
   | {
       cmd: 'setBackgroundPicture';
@@ -121,6 +125,15 @@ export interface SlideDesignChoice {
   }[];
 }
 
+/** A tile of the Background Styles gallery. */
+export interface SlideBackgroundStyle {
+  /** 1 to 12. */
+  id: number;
+  /** Colour of the sample text, `RRGGBB`. */
+  text: string;
+  fill: SlidePaintFill;
+}
+
 export interface SlideDesignInfo {
   cx: number;
   cy: number;
@@ -145,6 +158,10 @@ export interface SlideDesignInfo {
   grounds?: SlideDesignChoice[];
   /** The one shown. */
   ground?: string;
+  /** The background styles of the theme, row by row. */
+  backgroundStyles?: SlideBackgroundStyle[];
+  /** The one the current slide shows. */
+  backgroundStyle?: number;
   /** `saveThemeFile`: the theme as a `.thmx` file, base64. */
   themeFile?: string;
 }

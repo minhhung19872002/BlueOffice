@@ -86,18 +86,3 @@
   background: var(--bo-surface-2, #f6f8fa);
   border-bottom: 1px solid var(--bo-border, #d0d7de);
 }
-
-.menuRow {
-  all: unset;
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 28px;
-  padding: 5px 10px;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.menuRow:hover,
-.menuRow:focus-visible {
-  background: var(--bo-hover, rgba(0, 0, 0, 0.06));
-}

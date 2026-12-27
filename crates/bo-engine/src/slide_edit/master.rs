@@ -583,6 +583,15 @@ pub enum MasterCommand {
         #[serde(default)]
         all: bool,
     },
+    /// One of the theme's twelve background styles (§19.3.1.3 bgRef with a colour map), row by
+    /// row. Left out `slides`: the master of the current slide with all of its slides.
+    SetBackgroundStyle {
+        /// 1 to 12.
+        style: u8,
+        /// Only these slides.
+        #[serde(default)]
+        slides: Option<Vec<usize>>,
+    },
     /// Gradient or pattern background of the current slide (Format Background), as
     /// §19.3.1.2 bgPr with §20.1.8.33 gradFill or §20.1.8.47 pattFill: `kind` `gradient`
     /// (`colors` as evenly spaced stops, a linear shade turned `angle` degrees, default 90:
@@ -798,6 +807,7 @@ pub const COMMANDS: &[&str] = &[
     "masterElements",
     "hideBackgroundGraphics",
     "setBackground",
+    "setBackgroundStyle",
     "setBackgroundFill",
     "setBackgroundGradient",
     "setBackgroundPicture",
@@ -1090,6 +1100,9 @@ fn run(tx: &mut Tx<'_>, sel: &mut SlideSel, ctx: &Ctx, cmd: MasterCommand) -> R<
         MasterCommand::HideBackgroundGraphics { hide } => hide_graphics(tx, sel, ctx, hide),
         MasterCommand::SetBackground { color, all } => {
             set_background(tx, sel, ctx, color.as_deref(), all)
+        }
+        MasterCommand::SetBackgroundStyle { style, slides } => {
+            super::background_styles::set(tx, sel, ctx, style, slides.as_deref())
         }
         MasterCommand::SetBackgroundFill {
             kind,
@@ -1953,6 +1966,10 @@ pub(super) fn put_background(
             continue;
         }
         let mut s = old.clone();
+        // A background style brought its colour map (§19.3.1.7 clrMapOvr); it goes with it.
+        if bg.is_none() && !ctx.view && matches!(s.data.background, Some(Background::Ref { .. })) {
+            s.clr_map_ovr = Some(bo_model::slide::ColorMapOverride::Master);
+        }
         s.data.background.clone_from(&bg);
         tx.op(SlideOp::Slides {
             index: i,
@@ -2602,7 +2619,8 @@ pub fn builtin_theme(id: &str) -> Option<Theme> {
 pub struct Choice {
     /// Stable id.
     pub id: &'static str,
-    /// Preview colours `RRGGBB` (dk2, lt2, accent1–4), or empty for fonts.
+    /// Preview colours `RRGGBB`: the six accents (themes), dk2, lt2 and the accents (colour
+    /// sets), or empty for fonts.
     pub colors: Vec<String>,
     /// Heading / body typefaces (font schemes and themes).
     pub fonts: Option<[&'static str; 2]>,
@@ -2671,6 +2689,11 @@ pub struct DesignOut {
     /// The variant shown.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ground: Option<&'static str>,
+    /// The background styles of the theme.
+    pub background_styles: Vec<super::background_styles::BackgroundStyle>,
+    /// The one the current slide shows.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub background_style: Option<u8>,
     /// The theme as a `.thmx` file, base64 (`saveThemeFile` only, CORE-FMT-001).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub theme_file: Option<String>,
@@ -2710,10 +2733,11 @@ pub struct MasterViewOut {
 }
 
 fn choices() -> (Vec<Choice>, Vec<Choice>, Vec<Choice>) {
-    let preview = |c: &ColorSet| {
-        [2, 3, 4, 5, 6, 7]
+    // Themes show their six accents, colour sets also the second pair of ground and text.
+    let hex = |c: &ColorSet, r: std::ops::Range<usize>| {
+        c.c[r]
             .iter()
-            .map(|&i| format!("{:06X}", c.c[i]))
+            .map(|v| format!("{v:06X}"))
             .collect::<Vec<_>>()
     };
     let themes = THEMES
@@ -2738,7 +2762,7 @@ fn choices() -> (Vec<Choice>, Vec<Choice>, Vec<Choice>) {
                 id: t.id,
                 background,
                 decor,
-                colors: c.map(preview).unwrap_or_default(),
+                colors: c.map(|c| hex(c, 4..10)).unwrap_or_default(),
                 fonts: f.map(|f| [f.major, f.minor]),
             }
         })
@@ -2747,7 +2771,7 @@ fn choices() -> (Vec<Choice>, Vec<Choice>, Vec<Choice>) {
         .iter()
         .map(|c| Choice {
             id: c.id,
-            colors: preview(c),
+            colors: hex(c, 2..10),
             fonts: None,
             background: None,
             decor: Vec::new(),
@@ -2818,6 +2842,13 @@ pub(crate) fn design_out(pres: &Presentation, ed: &SlideEditor) -> DesignOut {
         font_variants,
         grounds: grounds(theme),
         ground: m.and_then(|m| pres.masters.get(m)).and_then(ground_of),
+        background_styles: super::background_styles::styles(
+            theme,
+            &m.and_then(|m| pres.masters.get(m))
+                .map(|m| m.clr_map.clone())
+                .unwrap_or_default(),
+        ),
+        background_style: super::background_styles::style_of(pres, ed.sel.slide),
         theme_file: None,
     }
 }

@@ -371,10 +371,15 @@ impl EditorWindow {
                     (
                         "ocr39.file",
                         "pdfOcr39.currentFile",
-                        None,
+                        Some("file"),
                         none || self.r.locked33("ocr39.file"),
                     ),
-                    ("ocr39.files", "pdfOcr39.multipleFiles", None, false),
+                    (
+                        "ocr39.files",
+                        "pdfOcr39.multipleFiles",
+                        Some("combine"),
+                        false,
+                    ),
                 ],
                 Vec::new(),
                 "conv.ocr",

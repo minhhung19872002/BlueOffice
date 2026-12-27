@@ -1521,10 +1521,10 @@ impl Renderer<'_> {
     ) {
         let r = self.geom.cell_rect(row, cols.start);
         let y = p.to_screen_y(r.y);
-        let (w, over) = if self.opts.paper {
-            (PRINTER_DOT, PRINTER_DOT)
+        let w = if self.opts.paper {
+            PRINTER_DOT
         } else {
-            (PT_PER_PX, 0.0)
+            PT_PER_PX
         };
         for c in cols {
             let x = p.to_screen_x(self.geom.col_x(c + 1));
@@ -1534,7 +1534,15 @@ impl Renderer<'_> {
             self.open.insert((row, c + 1));
             if self.grid && !self.filled.contains(&(row, c)) {
                 let x = x + if p.rtl { w / 2.0 } else { -w / 2.0 };
-                // On paper a little wider than the line, or a trace of its edges stays.
+                // On paper wider than the line: shown on a screen, a trace of the pixels it
+                // touches would stay. Not into the colour of the next cell.
+                let over = if !self.opts.paper {
+                    0.0
+                } else if self.filled.contains(&(row, c + 1)) {
+                    PRINTER_DOT
+                } else {
+                    PT_PER_PX
+                };
                 self.line(x, y, x, y + r.h - w, w + 2.0 * over, self.opts.background);
             }
         }

@@ -155,6 +155,17 @@ describe('table lines', () => {
     expect(run).toHaveBeenLastCalledWith(
       expect.objectContaining({ column: false, index: 1, by: 15 }),
     );
+    const left = screen.getByTestId('table-line-col-start');
+    fireEvent.pointerDown(left, at(100, 60));
+    fireEvent.pointerUp(left, at(90, 60));
+    expect(run).toHaveBeenLastCalledWith({
+      cmd: 'tableMoveLine',
+      id: 7,
+      column: true,
+      index: 0,
+      by: -10,
+      outer: true,
+    });
     fireEvent.doubleClick(line);
     expect(run).toHaveBeenLastCalledWith({ cmd: 'tableFitColumn', id: 7, index: 0 });
     expect(screen.getByTestId('table-gridlines').getAttribute('d')).toBe('M0 0L100 0');

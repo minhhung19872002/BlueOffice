@@ -892,6 +892,7 @@ name = "bo-opc"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "memchr",
  "proptest",
  "quick-xml",
  "thiserror 2.0.21",
@@ -946,6 +947,7 @@ version = "0.1.0"
 dependencies = [
  "bo-drawingml",
  "bo-layout",
+ "bo-math",
  "bo-model",
  "bo-model3d",
  "bo-opc",

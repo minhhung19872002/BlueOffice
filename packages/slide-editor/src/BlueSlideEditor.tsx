@@ -406,6 +406,8 @@ import { zipStore } from './zip';
 import styles from './SlideEditor.module.css';
 import { onlyEquation, SlideOverlay, type TextEditing } from './SlideOverlay';
 import { CropOverlay } from './cropOverlay';
+import { customDesign, keepTheme, onCustomDesign } from './customDesign';
+import { ThemeSetDialogs, type ThemeSetEdit } from './themeDialogs';
 import { TransparentColorPicker } from './transparentColor';
 import { autoPreview, setAutoPreview, StagePreview, type PreviewRequest } from './stagePreview';
 import { EditPointsOverlay } from './editPoints';
@@ -611,8 +613,6 @@ const stageElement = () =>
   document.querySelector('[data-testid="slide-overlay"]')?.closest<HTMLElement>('[tabindex]') ??
   null;
 const focusStage = () => stageElement()?.focus();
-/** The keyboard goes to the equation the caret is in. */
-const focusEquation = () => focusMath(stageElement());
 
 const PPTX_MIME = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
 /** File name without the extension of a deck variant (CORE-FMT-001). */
@@ -1115,11 +1115,12 @@ function SlideEditorInner({
     const ed = editingRef.current;
     if (!ed || !edit) return;
     if (edit.textEdit?.id === ed.id) ed.confirmed = true;
-    else if (ed.confirmed || edit.math) {
+    // This may be the result of a key in an equation while the next one has left it already.
+    else if (ed.confirmed || (edit.math && !ctrl.last?.textEdit)) {
       editingRef.current = null;
       setEditing(null);
     }
-  }, [edit]);
+  }, [edit, ctrl]);
 
   // Live collaboration: collaborators' edits and selected objects.
   useEffect(() => {
@@ -2208,10 +2209,11 @@ function SlideEditorInner({
     (r: SlideEditResult) => {
       const te = r.textEdit;
       const one = r.selection[0];
-      if (te && one) startEdit(one, undefined, { sel: [te.start, te.end] });
+      if (te?.cell) startCellEdit(te);
+      else if (te && one) startEdit(one, undefined, { sel: [te.start, te.end] });
       else slideRef.current?.focus();
     },
-    [startEdit],
+    [startEdit, startCellEdit],
   );
 
   /** Insert › Equation: into the text of one shape, or a box of its own. */
@@ -3203,7 +3205,15 @@ function SlideEditorInner({
           }
           const name = `${base()}.thmx`;
           const saved = await platform.files.saveFile(fromBase64(b64), name, THEME_MIME);
-          if (saved) setStatus(t('fileVariants.themeSaved', { name }));
+          if (saved) {
+            // The gallery offers it under "Custom" from now on.
+            const look = r.design?.deckThemes?.find((x) => x.name === r.design?.theme);
+            if (look) {
+              const { colors, fonts, background, decor } = look;
+              keepTheme({ name: base(), file: b64, look: { colors, fonts, background, decor } });
+            }
+            setStatus(t('fileVariants.themeSaved', { name }));
+          }
         }),
     });
     // The presentation as Flat OPC, one XML file (CORE-FMT-003).
@@ -4170,6 +4180,18 @@ function SlideEditorInner({
     reg.register({ id: 'insert.symbol', isEnabled: deck, run: async () => setSymbolsOpen(true) });
     reg.register({ id: 'insert.icon', isEnabled: deck, run: async () => setIconsOpen({}) });
     reg.register({
+<<<<<<< HEAD
+=======
+      id: 'insert.equation',
+      // Into the text of one shape or table cell, or a box of its own.
+      isEnabled: (s) => deck(s) && !s.multi,
+      run: async () => {
+        // The caret of the equation closes the text that was edited.
+        await ctrl.run({ cmd: 'mathNew' });
+      },
+    });
+    reg.register({
+>>>>>>> merge/next4
       id: 'equation.dialog',
       isEnabled: deck,
       run: async () => {
@@ -4894,7 +4916,12 @@ function SlideEditorInner({
       designJson ? (JSON.parse(designJson) as NonNullable<SlideEditResult['design']>) : undefined,
     [designJson],
   );
-  useEffect(() => registerDesignChoices(registry, run, design), [registry, run, design]);
+  const ownDesign = useSyncExternalStore(onCustomDesign, customDesign);
+  const [themeSet, setThemeSet] = useState<ThemeSetEdit | null>(null);
+  useEffect(
+    () => registerDesignChoices(registry, run, design, { sets: ownDesign, edit: setThemeSet }),
+    [registry, run, design, ownDesign],
+  );
   useEffect(
     () => registerShapeTools(registry, run, setEditingPoints),
     [registry, run, setEditingPoints],
@@ -5463,11 +5490,15 @@ function SlideEditorInner({
       const onSlide = view === 'normal' && !thumbFocus && sel.length > 0;
       if (onSlide) {
         // Arrows on the selected objects: move, Shift resize, Alt rotate (Ctrl: fine steps).
-        const one = sel.length === 1 ? sel[0]!.rect : null;
-        const n = nudgeCommand(e.key, { shift: e.shiftKey, ctrl: mod, alt: e.altKey }, one);
+        const mods = { shift: e.shiftKey, ctrl: mod, alt: e.altKey };
+        const nudge = (objects: typeof sel) =>
+          nudgeCommand(e.key, mods, objects.length === 1 ? objects[0]!.rect : null);
+        const n = nudge(sel);
         if (n) {
           e.preventDefault();
-          run(n);
+          // A turn is told by the new angle: from the one the keys before it leave.
+          if (e.altKey) void ctrl.runLate((last) => nudge(last?.selection ?? sel));
+          else run(n);
           return;
         }
       }
@@ -5713,6 +5744,8 @@ function SlideEditorInner({
       slides: selectedSlides(),
       gallery: loadStyles,
       palette: loadPalette,
+      own: ownDesign,
+      editThemeSet: setThemeSet,
       diagrams: loadSmartArtPreviews,
       query: queryResult,
       drawPage: (page, width) => (
@@ -5739,6 +5772,7 @@ function SlideEditorInner({
     shortcutsVersion,
     loadStyles,
     loadPalette,
+    ownDesign,
     loadSmartArtPreviews,
     queryResult,
     pickPictureData,
@@ -7165,6 +7199,14 @@ function SlideEditorInner({
               setSectionRename(false);
               if (state.section != null) run({ cmd: 'renameSection', index: state.section, name });
             }}
+          />
+          <ThemeSetDialogs
+            edit={themeSet}
+            design={design}
+            fonts={FONTS}
+            palette={loadPalette}
+            run={run}
+            onClose={() => setThemeSet(null)}
           />
           <RenameDialog
             open={renameOpen}

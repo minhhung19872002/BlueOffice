@@ -106,6 +106,13 @@ fn turn(pres: &Presentation, slide: usize, s: &Shape) -> f64 {
     bo_pptx::text_turn(&effective_body(&chain(pres, Level::Slide(slide), s)))
 }
 
+/// How the text's box lies in the shape (§21.1.2.1.1 bodyPr@rot, @upright).
+fn pose(pres: &Presentation, slide: usize, s: &Shape) -> bo_pptx::TextPose {
+    let ch = chain(pres, Level::Slide(slide), s);
+    let x = bo_pptx::inherit::effective_xfrm(&ch);
+    bo_pptx::text_pose(&effective_body(&ch), bo_pptx::text_rotation(x.as_ref()))
+}
+
 /// Box in which the text is laid out: the shape box turned upside down when
 /// the shape is flipped vertically (text is never mirrored, §20.1.7.6 xfrm), and on its
 /// side when the text runs down or up the page.
@@ -115,15 +122,13 @@ pub fn text_box(pres: &Presentation, slide: usize, p: &Placed, node: &ShapeNode)
     };
     let flip_v = s.props.xfrm.as_ref().and_then(|x| x.flip_v) == Some(true);
     let turn = turn(pres, slide, s);
-    let (w, h) = if turn == 0.0 {
-        (p.b.w, p.b.h)
-    } else {
-        (p.b.h, p.b.w)
-    };
+    let pose = pose(pres, slide, s);
+    let (w, h) = pose.size((p.b.w, p.b.h));
+    let (w, h) = if turn == 0.0 { (w, h) } else { (h, w) };
     BoxR {
         w,
         h,
-        rot: p.b.rot + turn + if flip_v { 180.0 } else { 0.0 },
+        rot: p.b.rot + pose.angle + turn + if flip_v { 180.0 } else { 0.0 },
         ..p.b
     }
 }
@@ -141,6 +146,7 @@ pub fn geometry(
     } else {
         (b.h, b.w)
     };
+    let (w, h) = pose(pres, slide, s).size((w, h));
     bo_pptx::shape_text_geometry(pres, slide, s, w, h, fonts)
 }
 
@@ -212,6 +218,8 @@ pub fn autofit(
     let ch = chain(pres, Level::Slide(slide), s);
     let body = effective_body(&ch);
     match body.autofit {
+        // Upright text across its shape would size the wrong side.
+        Some(Autofit::Shape) if pose(pres, slide, s).across() => None,
         Some(Autofit::Shape) => {
             let g = bo_pptx::shape_text_geometry(pres, slide, s, b.w, b.h, fonts)?;
             let h = g.content_height.max(1.0);
@@ -223,7 +231,10 @@ pub fn autofit(
                 if grow.abs() < 0.5 {
                     return None;
                 }
-                let to_left = turn == 90.0 && body.vert.as_deref() != Some("mongolianVert");
+                // The columns of these two run from the left to the right (§20.1.10.83).
+                let from_left =
+                    matches!(body.vert.as_deref(), Some("mongolianVert" | "wordArtVert"));
+                let to_left = turn == 90.0 && !from_left;
                 let dx = match body.anchor.as_deref() {
                     Some("ctr") => 0.0,
                     Some("b") => -grow / 2.0,

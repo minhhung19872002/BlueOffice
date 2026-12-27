@@ -142,3 +142,56 @@ describe('Named small buttons', () => {
     expect(grown(wide)).toBe('90');
   });
 });
+
+describe('Compact groups', () => {
+  const item = (id: string, more = {}) => ({
+    id,
+    label: id,
+    icon: <i />,
+    onSelect: () => undefined,
+    ...more,
+  });
+  const show = async (group: object) => {
+    widths = { g: { full: 500, compact: 300 } };
+    const { container } = render(
+      <Ribbon
+        tabs={[{ id: 't', label: 'T', groups: [{ id: 'g', label: 'G', items: [], ...group }] }]}
+      />,
+    );
+    await act(async () => undefined);
+    const node = container.querySelector('[data-group="g"]')!;
+    expect(node.getAttribute('data-level')).toBe('compact');
+    return node;
+  };
+
+  it('a group of two rows takes three, each in its own order', async () => {
+    const node = await show({
+      items: [
+        item('a', { row: 1, compactRow: 1 }),
+        item('b', { row: 1, compactRow: 3, compactOrder: 1 }),
+        item('c', { row: 2, compactRow: 2 }),
+        item('d', { row: 2, compactRow: 3, compactOrder: 0 }),
+      ],
+    });
+    const rows = [...node.querySelectorAll('[class*="itemRow"]')].map((r) =>
+      [...r.querySelectorAll('[data-command]')].map((b) => b.getAttribute('data-command')),
+    );
+    expect(rows).toEqual([['a'], ['c'], ['d', 'b']]);
+  });
+
+  it('a named group keeps its large button and drops the last names', async () => {
+    const node = await show({
+      compactNamed: true,
+      items: [
+        item('big', { compactAs: 'large' }),
+        item('named'),
+        item('icon', { size: 'small', labelled: true, compactAs: 'icon' }),
+      ],
+    });
+    const button = (id: string) => node.querySelector(`[data-command="${id}"]`)!;
+    expect(button('big').className).not.toContain('small');
+    expect(button('named').className).toContain('small');
+    expect(button('named').querySelector('[class*="srOnly"]')).toBeNull();
+    expect(button('icon').querySelector('[class*="srOnly"]')).not.toBeNull();
+  });
+});

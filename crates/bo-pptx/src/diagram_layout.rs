@@ -10,6 +10,9 @@
 //! result is a list of DrawingML shapes, as the drawing part would hold, so the usual shape renderer
 //! draws it.
 
+mod more;
+mod tree;
+
 use crate::diagram_defs::{self, Drawn};
 use crate::diagram_rules;
 use bo_model::slide::{ShapeNode, XmlElement, XmlNode};
@@ -29,6 +32,66 @@ pub struct DiagramNode {
     /// An assistant of its parent (`dgm:pt@type="asst"`, ST_PtType of ECMA-376 Part 1, §21.4 diagrams):
     /// organisation charts place it beside the line down from its parent, above the other children.
     pub assistant: bool,
+    /// How the children of a node of an organisation chart hang below it.
+    pub branch: Branch,
+    /// What is cut off the picture: left, top, right, bottom in 1000ths of a percent of it
+    /// (§20.1.8.55 srcRect).
+    pub crop: Option<[i32; 4]>,
+}
+
+/// How the children of a node of an organisation chart are arranged (§21.4.7 ST_HierBranchStyle).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Branch {
+    /// Side by side.
+    #[default]
+    Standard,
+    /// Below each other on both sides of the line down (`hang`).
+    Both,
+    /// Below each other left of the line (`l`).
+    Left,
+    /// Below each other right of the line (`r`).
+    Right,
+}
+
+impl Branch {
+    /// Name in commands (`None`: the standard one).
+    #[must_use]
+    pub fn name(self) -> Option<&'static str> {
+        match self {
+            Branch::Standard => None,
+            Branch::Both => Some("both"),
+            Branch::Left => Some("left"),
+            Branch::Right => Some("right"),
+        }
+    }
+
+    /// The branch of a name; another one is the standard.
+    #[must_use]
+    pub fn parse(name: &str) -> Branch {
+        match name {
+            "both" => Branch::Both,
+            "left" => Branch::Left,
+            "right" => Branch::Right,
+            _ => Branch::Standard,
+        }
+    }
+
+    /// `dgm:hierBranch@val`.
+    fn value(self) -> &'static str {
+        match self {
+            Branch::Standard => "std",
+            Branch::Both => "hang",
+            Branch::Left => "l",
+            Branch::Right => "r",
+        }
+    }
+
+    fn of(value: &str) -> Branch {
+        [Branch::Both, Branch::Left, Branch::Right]
+            .into_iter()
+            .find(|b| b.value() == value)
+            .unwrap_or_default()
+    }
 }
 
 /// Layout category (§21.4.2.3 cat).
@@ -60,58 +123,88 @@ pub enum Layout {
     List,
     /// One row per item: its title beside its sub-items.
     ListVertical,
+    /// Each item a column: its title over its sub-items.
+    ListColumns,
     /// Steps in a row joined by arrows.
     Process,
     /// Steps as a row of interlocking chevrons.
     ProcessChevron,
     /// Steps top to bottom joined by arrows.
     ProcessVertical,
+    /// Steps rising from the left.
+    ProcessSteps,
+    /// Marks on an arrow with their texts above and below in turn.
+    ProcessTimeline,
     /// Steps around a ring.
     Cycle,
     /// The first item in the middle, the others around it.
     CycleRadial,
+    /// Blocks on a ring.
+    CycleBlocks,
     /// A tree, root on top.
     Hierarchy,
     /// A tree, root on the left.
     HierarchyHorizontal,
+    /// A table: each item a bar over those of its sub-items.
+    HierarchyTable,
     /// Grid of quadrants.
     Matrix,
     /// Grid of quadrants around the first item.
     MatrixCentered,
+    /// Grid below the first item as its title.
+    MatrixTitled,
     /// Stacked levels, narrow at the top.
     Pyramid,
     /// Stacked levels, narrow at the bottom.
     PyramidInverted,
+    /// A list over the right half of a pyramid.
+    PyramidList,
     /// Overlapping circles.
     Relationship,
     /// Rings around the first item, labels beside them.
     RelationshipTarget,
+    /// Parts and, after an arrow, what they make: the last item.
+    RelationshipResult,
     /// Picture frames over captions.
     Picture,
     /// One row per item: a round picture frame beside its caption.
     PictureStrip,
+    /// Pictures with the caption on a band over their foot.
+    PictureCaption,
+    /// Round pictures in a row over their captions.
+    PictureCircles,
 }
 
 impl Layout {
     /// Every layout of the library, grouped by category.
-    pub const ALL: [Layout; 17] = [
+    pub const ALL: [Layout; 27] = [
         Layout::List,
         Layout::ListVertical,
+        Layout::ListColumns,
         Layout::Process,
         Layout::ProcessChevron,
         Layout::ProcessVertical,
+        Layout::ProcessSteps,
+        Layout::ProcessTimeline,
         Layout::Cycle,
         Layout::CycleRadial,
+        Layout::CycleBlocks,
         Layout::Hierarchy,
         Layout::HierarchyHorizontal,
+        Layout::HierarchyTable,
         Layout::Matrix,
         Layout::MatrixCentered,
+        Layout::MatrixTitled,
         Layout::Pyramid,
         Layout::PyramidInverted,
+        Layout::PyramidList,
         Layout::Relationship,
         Layout::RelationshipTarget,
+        Layout::RelationshipResult,
         Layout::Picture,
         Layout::PictureStrip,
+        Layout::PictureCaption,
+        Layout::PictureCircles,
     ];
 
     /// Name used in ids and commands (the first layout of a category has the category's name).
@@ -120,21 +213,31 @@ impl Layout {
         match self {
             Layout::List => "list",
             Layout::ListVertical => "listVertical",
+            Layout::ListColumns => "listColumns",
             Layout::Process => "process",
             Layout::ProcessChevron => "processChevron",
             Layout::ProcessVertical => "processVertical",
+            Layout::ProcessSteps => "processSteps",
+            Layout::ProcessTimeline => "processTimeline",
             Layout::Cycle => "cycle",
             Layout::CycleRadial => "cycleRadial",
+            Layout::CycleBlocks => "cycleBlocks",
             Layout::Hierarchy => "hierarchy",
             Layout::HierarchyHorizontal => "hierarchyHorizontal",
+            Layout::HierarchyTable => "hierarchyTable",
             Layout::Matrix => "matrix",
             Layout::MatrixCentered => "matrixCentered",
+            Layout::MatrixTitled => "matrixTitled",
             Layout::Pyramid => "pyramid",
             Layout::PyramidInverted => "pyramidInverted",
+            Layout::PyramidList => "pyramidList",
             Layout::Relationship => "relationship",
             Layout::RelationshipTarget => "relationshipTarget",
+            Layout::RelationshipResult => "relationshipResult",
             Layout::Picture => "picture",
             Layout::PictureStrip => "pictureStrip",
+            Layout::PictureCaption => "pictureCaption",
+            Layout::PictureCircles => "pictureCircles",
         }
     }
 
@@ -148,14 +251,25 @@ impl Layout {
     #[must_use]
     pub fn category(self) -> Category {
         match self {
-            Layout::List | Layout::ListVertical => Category::List,
-            Layout::Process | Layout::ProcessChevron | Layout::ProcessVertical => Category::Process,
-            Layout::Cycle | Layout::CycleRadial => Category::Cycle,
-            Layout::Hierarchy | Layout::HierarchyHorizontal => Category::Hierarchy,
-            Layout::Matrix | Layout::MatrixCentered => Category::Matrix,
-            Layout::Pyramid | Layout::PyramidInverted => Category::Pyramid,
-            Layout::Relationship | Layout::RelationshipTarget => Category::Relationship,
-            Layout::Picture | Layout::PictureStrip => Category::Picture,
+            Layout::List | Layout::ListVertical | Layout::ListColumns => Category::List,
+            Layout::Process
+            | Layout::ProcessChevron
+            | Layout::ProcessVertical
+            | Layout::ProcessSteps
+            | Layout::ProcessTimeline => Category::Process,
+            Layout::Cycle | Layout::CycleRadial | Layout::CycleBlocks => Category::Cycle,
+            Layout::Hierarchy | Layout::HierarchyHorizontal | Layout::HierarchyTable => {
+                Category::Hierarchy
+            }
+            Layout::Matrix | Layout::MatrixCentered | Layout::MatrixTitled => Category::Matrix,
+            Layout::Pyramid | Layout::PyramidInverted | Layout::PyramidList => Category::Pyramid,
+            Layout::Relationship | Layout::RelationshipTarget | Layout::RelationshipResult => {
+                Category::Relationship
+            }
+            Layout::Picture
+            | Layout::PictureStrip
+            | Layout::PictureCaption
+            | Layout::PictureCircles => Category::Picture,
         }
     }
 }
@@ -213,17 +327,30 @@ struct Pt {
     id: String,
     kind: String,
     text: Vec<String>,
-    picture: Option<String>,
+    picture: Option<Picture>,
+    branch: Branch,
 }
 
+/// A picture: its relationship id and what is cut off it.
+type Picture = (String, Option<[i32; 4]>);
+
 /// Relationship id of the picture fill of a point (`dgm:spPr/a:blipFill/a:blip@r:embed`).
-fn picture_of(pt: &XmlElement) -> Option<String> {
-    kid(pt, "spPr")
-        .and_then(|sp| kid(sp, "blipFill"))
-        .and_then(|f| kid(f, "blip"))
-        .and_then(|b| b.attr("r:embed"))
-        .filter(|id| !id.is_empty())
-        .map(str::to_owned)
+fn picture_of(pt: &XmlElement) -> Option<Picture> {
+    let fill = kid(pt, "spPr").and_then(|sp| kid(sp, "blipFill"))?;
+    let id = kid(fill, "blip")?
+        .attr("r:embed")
+        .filter(|id| !id.is_empty())?;
+    // §20.1.8.55 srcRect
+    let crop = kid(fill, "srcRect").map(|r| {
+        ["l", "t", "r", "b"].map(|side| r.attr(side).and_then(|v| v.parse().ok()).unwrap_or(0))
+    });
+    Some((id.to_owned(), crop.filter(crops)))
+}
+
+/// Whether a crop takes something away and leaves something.
+fn crops(&[l, t, r, b]: &[i32; 4]) -> bool {
+    let rest = |a: i32, b: i32| (0..100_000).contains(&(i64::from(a) + i64::from(b)));
+    [l, t, r, b].iter().all(|v| *v >= 0) && [l, t, r, b] != [0; 4] && rest(l, r) && rest(t, b)
 }
 
 /// Content children of point `id` through `parOf` links (ordered), recursively.
@@ -245,7 +372,9 @@ fn build(
         .map(|p| DiagramNode {
             text: p.text.clone(),
             children: build(&p.id, pts, links, is_content, depth + 1),
-            picture: p.picture.clone(),
+            picture: p.picture.as_ref().map(|x| x.0.clone()),
+            crop: p.picture.as_ref().and_then(|x| x.1),
+            branch: p.branch,
             assistant: p.kind == "asst",
         })
         .collect()
@@ -259,7 +388,7 @@ pub fn parse_data_model(xml: &[u8], part: &str) -> Option<(Vec<DiagramNode>, Opt
         return None;
     }
     // Pictures in the presentation points (ST_PtType `pres`) of a node: `prSet@presAssocID`.
-    let shown: Vec<(String, String)> = kid(&root, "ptLst")
+    let shown: Vec<(String, Picture)> = kid(&root, "ptLst")
         .map(|l| {
             kids(l, "pt")
                 .filter(|p| p.attr("type") == Some("pres"))
@@ -271,6 +400,17 @@ pub fn parse_data_model(xml: &[u8], part: &str) -> Option<(Vec<DiagramNode>, Opt
         })
         .unwrap_or_default();
     let of_node = |id: &str| shown.iter().find(|s| s.0 == id).map(|s| s.1.clone());
+    // …, and the branches of an organisation chart (`presLayoutVars/hierBranch`).
+    let hung: Vec<(&str, Branch)> = kid(&root, "ptLst")
+        .into_iter()
+        .flat_map(|l| kids(l, "pt"))
+        .filter_map(|p| {
+            let set = kid(p, "prSet")?;
+            let how = kid(kid(set, "presLayoutVars")?, "hierBranch")?.attr("val")?;
+            let how = Branch::of(how);
+            (how != Branch::Standard).then_some((set.attr("presAssocID")?, how))
+        })
+        .collect();
     let pts: Vec<Pt> = kid(&root, "ptLst")
         .map(|l| {
             kids(l, "pt")
@@ -279,6 +419,10 @@ pub fn parse_data_model(xml: &[u8], part: &str) -> Option<(Vec<DiagramNode>, Opt
                     kind: p.attr("type").unwrap_or("node").to_owned(),
                     text: kid(p, "t").map(paragraphs).unwrap_or_default(),
                     picture: picture_of(p).or_else(|| p.attr("modelId").and_then(of_node)),
+                    branch: hung
+                        .iter()
+                        .find(|h| p.attr("modelId") == Some(h.0))
+                        .map_or(Branch::Standard, |h| h.1),
                 })
                 .collect()
         })
@@ -315,7 +459,9 @@ pub fn parse_data_model(xml: &[u8], part: &str) -> Option<(Vec<DiagramNode>, Opt
             .map(|p| DiagramNode {
                 text: p.text.clone(),
                 children: build(&p.id, &pts, &links, &is_content, 0),
-                picture: p.picture.clone(),
+                picture: p.picture.as_ref().map(|x| x.0.clone()),
+                crop: p.picture.as_ref().and_then(|x| x.1),
+                branch: p.branch,
                 assistant: p.kind == "asst",
             })
             .collect();
@@ -919,8 +1065,8 @@ struct Spec<'a> {
     outline: Option<&'a str>,
     /// What the shape stands for.
     role: Role,
-    /// Picture fill: relationship id of the image (`a:blip@r:embed`).
-    blip: Option<&'a str>,
+    /// Picture fill: relationship id of the image (`a:blip@r:embed`) and its own crop.
+    blip: Option<(&'a str, Option<[i32; 4]>)>,
 }
 
 fn esc(s: &str) -> String {
@@ -1114,25 +1260,13 @@ impl Out<'_> {
             }
         }
         let fill = match (s.blip, &fill_color) {
-            (Some(rid), _) => {
-                // §20.1.8.55 srcRect: crop the picture to cover its frame.
-                let crop = self
+            (Some((rid, own)), _) => {
+                // §20.1.8.55 srcRect: what is left of the picture, cropped to cover its frame.
+                let size = self
                     .picture_size
                     .and_then(|f| f(rid))
-                    .filter(|(pw, ph)| *pw > 0 && *ph > 0 && w > 0 && h > 0)
-                    .map(|(pw, ph)| {
-                        let frame = w as f64 / h as f64;
-                        let image = f64::from(pw) / f64::from(ph);
-                        if image > frame {
-                            let c = ((1.0 - frame / image) / 2.0 * 100_000.0).round() as i64;
-                            format!(r#"<a:srcRect l="{c}" r="{c}"/>"#)
-                        } else {
-                            let c = ((1.0 - image / frame) / 2.0 * 100_000.0).round() as i64;
-                            format!(r#"<a:srcRect t="{c}" b="{c}"/>"#)
-                        }
-                    })
-                    .filter(|c| !c.contains(r#""0""#))
-                    .unwrap_or_default();
+                    .filter(|(pw, ph)| *pw > 0 && *ph > 0 && w > 0 && h > 0);
+                let crop = src_rect(&covering(own, size, (w, h)));
                 format!(
                     r#"<a:blipFill><a:blip r:embed="{}"/>{crop}<a:stretch><a:fillRect/></a:stretch></a:blipFill>"#,
                     xml_text(rid)
@@ -1246,16 +1380,16 @@ impl Out<'_> {
         });
     }
 
-    /// The picture frame of node `i`, framed in the node's colour: the node's picture (`picture`:
-    /// its relationship id), else a light box with a small landscape mark (BlueOffice's own
+    /// The picture frame of node `i`, framed in the node's colour: the node's picture, else a light box with a small landscape mark (BlueOffice's own
     /// placeholder drawing).
     fn frame(
         &mut self,
         (x, y, w, h): (i64, i64, i64, i64),
         prst: &str,
         i: usize,
-        picture: Option<&str>,
+        node: &DiagramNode,
     ) {
+        let picture = node.picture.as_deref();
         let tone = self.tone(i);
         self.shape(&Spec {
             rect: (x, y, w, h),
@@ -1267,7 +1401,7 @@ impl Out<'_> {
             rot: 0,
             outline: Some(tone),
             role: Role::Part(i),
-            blip: picture,
+            blip: picture.map(|rid| (rid, node.crop)),
         });
         if picture.is_some() {
             return;
@@ -1328,6 +1462,40 @@ impl Out<'_> {
             role: Role::Link,
             blip: None,
         });
+    }
+}
+
+/// The crop (left, top, right, bottom in 1000ths of a percent) with which what `own` leaves of a
+/// picture of `size` pixels covers a `w` × `h` frame.
+fn covering(own: Option<[i32; 4]>, size: Option<(u32, u32)>, (w, h): (i64, i64)) -> [i64; 4] {
+    let own = own.filter(crops).unwrap_or_default();
+    let [l, t, r, b] = own.map(|v| f64::from(v) / 100_000.0);
+    let (left_w, left_h) = (1.0 - l - r, 1.0 - t - b);
+    let (mut x, mut y) = (0.0, 0.0);
+    if let Some((pw, ph)) = size {
+        let frame = w as f64 / h as f64;
+        let image = f64::from(pw) * left_w / (f64::from(ph) * left_h);
+        if image > frame {
+            x = (1.0 - frame / image) / 2.0 * left_w;
+        } else {
+            y = (1.0 - image / frame) / 2.0 * left_h;
+        }
+    }
+    [l + x, t + y, r + x, b + y].map(|v| (v * 100_000.0).round() as i64)
+}
+
+/// `a:srcRect` of a crop; nothing when nothing is cut off.
+fn src_rect(crop: &[i64; 4]) -> String {
+    let mut out = String::new();
+    for (side, v) in ["l", "t", "r", "b"].into_iter().zip(crop) {
+        if *v != 0 {
+            let _ = write!(out, r#" {side}="{v}""#);
+        }
+    }
+    if out.is_empty() {
+        out
+    } else {
+        format!("<a:srcRect{out}/>")
     }
 }
 
@@ -1453,6 +1621,16 @@ fn lay<'a>(
             Layout::RelationshipTarget => relationship_target(&mut out, nodes, w, h),
             Layout::Picture => picture_cards(&mut out, nodes, w, h),
             Layout::PictureStrip => picture_strip(&mut out, nodes, w, h),
+            Layout::ListColumns => more::list_columns(&mut out, nodes, w, h),
+            Layout::ProcessSteps => more::process_steps(&mut out, nodes, w, h),
+            Layout::ProcessTimeline => more::process_timeline(&mut out, nodes, w, h),
+            Layout::CycleBlocks => more::cycle_blocks(&mut out, nodes, w, h),
+            Layout::HierarchyTable => tree::table(&mut out, nodes, w, h),
+            Layout::MatrixTitled => more::matrix_titled(&mut out, nodes, w, h),
+            Layout::PyramidList => more::pyramid_list(&mut out, nodes, w, h),
+            Layout::RelationshipResult => more::relationship_result(&mut out, nodes, w, h),
+            Layout::PictureCaption => more::picture_caption(&mut out, nodes, w, h),
+            Layout::PictureCircles => more::picture_circles(&mut out, nodes, w, h),
             Layout::List => {
                 // Rows of blocks, as square as the frame allows.
                 let cols = ((n as f64 * w as f64 / h as f64).sqrt().round() as i64).clamp(1, n);
@@ -1569,165 +1747,7 @@ fn lay<'a>(
                 }
             }
             Layout::Hierarchy | Layout::HierarchyHorizontal => {
-                // Tree: leaves share the width, a parent centred over its children, levels top-down
-                // (`flip`: the same tree turned, root on the left).
-                // Assistants sit beside the line down from their parent, left then right, one row
-                // per pair, between the parent and its other children.
-                fn assistants(n: &DiagramNode) -> usize {
-                    n.children.iter().filter(|c| c.assistant).count()
-                }
-                fn rows(n: &DiagramNode) -> usize {
-                    assistants(n).div_ceil(2)
-                }
-                fn leaves(n: &DiagramNode) -> usize {
-                    let own: usize = n.children.iter().filter(|c| !c.assistant).map(leaves).sum();
-                    let own = own.max(1);
-                    // An assistant needs half a leaf on each side of the line.
-                    if assistants(n) > 0 {
-                        own.max(2)
-                    } else {
-                        own
-                    }
-                }
-                fn depth(n: &DiagramNode) -> usize {
-                    let below = n
-                        .children
-                        .iter()
-                        .filter(|c| !c.assistant)
-                        .map(depth)
-                        .max()
-                        .unwrap_or(0);
-                    1 + rows(n) + below
-                }
-                #[allow(clippy::too_many_arguments)]
-                fn place(
-                    out: &mut Out<'_>,
-                    n: &DiagramNode,
-                    x0: i64,
-                    level: i64,
-                    lw: i64,
-                    lh: i64,
-                    bw: i64,
-                    bh: i64,
-                    (color, flip, top): (&str, bool, usize),
-                ) -> i64 {
-                    let turn = |(x, y, w, h): (i64, i64, i64, i64)| {
-                        if flip {
-                            (y, x, h, w)
-                        } else {
-                            (x, y, w, h)
-                        }
-                    };
-                    let line = |out: &mut Out<'_>, x1: i64, y1: i64, x2: i64, y2: i64| {
-                        if flip {
-                            out.line(y1, x1, y2, x2);
-                        } else {
-                            out.line(x1, y1, x2, y2);
-                        }
-                    };
-                    let span = leaves(n) as i64;
-                    let own: i64 = n
-                        .children
-                        .iter()
-                        .filter(|c| !c.assistant)
-                        .map(|c| leaves(c) as i64)
-                        .sum();
-                    let cx = x0 + span * lw / 2;
-                    let y = level * lh + (lh - bh) / 2;
-                    // Reading order: the node, then each child with its sub-tree, in order.
-                    let me = out.pre;
-                    out.shape(&Spec {
-                        rect: turn((cx - bw / 2, y, bw, bh)),
-                        prst: "roundRect",
-                        fill: Some(color),
-                        alpha: 100_000,
-                        text: &n.text,
-                        color: "FFFFFF",
-                        rot: 0,
-                        outline: None,
-                        role: Role::Tree(top, level as usize, me),
-                        blip: None,
-                    });
-                    let rows = rows(n) as i64;
-                    // The other children are centred under the node when the span is wider.
-                    let mut leaf = x0 + (span - own.max(1)).max(0) * lw / 2;
-                    let mut centres = Vec::new();
-                    let mut next = me + 1;
-                    let mut k = 0;
-                    let mut trunk_end = y + bh;
-                    for c in &n.children {
-                        out.pre = next;
-                        if c.assistant {
-                            // Left of the line, then right; a row per pair.
-                            let row = level + 1 + (k / 2) as i64;
-                            let side = if k % 2 == 0 { -1 } else { 1 };
-                            let ax = cx + side * lw / 2;
-                            let ay = row * lh + (lh - bh) / 2;
-                            out.shape(&Spec {
-                                rect: turn((ax - bw / 2, ay, bw, bh)),
-                                prst: "roundRect",
-                                fill: Some(color),
-                                alpha: 100_000,
-                                text: &c.text,
-                                color: "FFFFFF",
-                                rot: 0,
-                                outline: None,
-                                role: Role::Tree(top, level as usize + 1, next),
-                                blip: None,
-                            });
-                            let edge = if side < 0 { ax + bw / 2 } else { ax - bw / 2 };
-                            line(out, cx, ay + bh / 2, edge, ay + bh / 2);
-                            trunk_end = trunk_end.max(ay + bh / 2);
-                            k += 1;
-                        } else {
-                            centres.push(place(
-                                out,
-                                c,
-                                leaf,
-                                level + 1 + rows,
-                                lw,
-                                lh,
-                                bw,
-                                bh,
-                                (color, flip, top),
-                            ));
-                            leaf += leaves(c) as i64 * lw;
-                        }
-                        next += 1 + count_nodes(&c.children);
-                    }
-                    out.pre = next;
-                    if trunk_end > y + bh && centres.is_empty() {
-                        // Only assistants: the line ends at the last of them.
-                        line(out, cx, y + bh, cx, trunk_end);
-                    }
-                    if let (Some(&a), Some(&b)) = (centres.first(), centres.last()) {
-                        // Elbow connectors: down from the parent, across, down into each child.
-                        let child_level = level + 1 + rows;
-                        let mid = child_level * lh;
-                        line(out, cx, y + bh, cx, mid);
-                        if a != b || a != cx {
-                            line(out, a.min(cx), mid, b.max(cx), mid);
-                        }
-                        let child_top = child_level * lh + (lh - bh) / 2;
-                        for c in centres {
-                            line(out, c, mid, c, child_top);
-                        }
-                    }
-                    cx
-                }
-                let flip = layout == Layout::HierarchyHorizontal;
-                let (across, along) = if flip { (h, w) } else { (w, h) };
-                let total: usize = nodes.iter().map(leaves).sum();
-                let levels = nodes.iter().map(depth).max().unwrap_or(1) as i64;
-                let lw = across / total.max(1) as i64;
-                let lh = along / levels;
-                let (bw, bh) = (lw * 8 / 10, lh * 6 / 10);
-                let mut leaf = 0;
-                for (i, node) in nodes.iter().enumerate() {
-                    let color = PALETTE[i % PALETTE.len()];
-                    place(&mut out, node, leaf, 0, lw, lh, bw, bh, (color, flip, i));
-                    leaf += leaves(node) as i64 * lw;
-                }
+                tree::chart(&mut out, nodes, layout, w, h);
             }
             Layout::Matrix => {
                 // Square grid of quadrants.
@@ -2039,12 +2059,7 @@ fn picture_cards(out: &mut Out<'_>, nodes: &[DiagramNode], w: i64, h: i64) {
             i as i64 / cols * ch + ch / 20,
         );
         let (bw, bh) = (cw * 9 / 10, ch * 9 / 10);
-        out.frame(
-            (x, y, bw, bh * 65 / 100),
-            "rect",
-            i,
-            node.picture.as_deref(),
-        );
+        out.frame((x, y, bw, bh * 65 / 100), "rect", i, node);
         out.node(
             (x, y + bh * 70 / 100, bw, bh * 30 / 100),
             "roundRect",
@@ -2060,12 +2075,7 @@ fn picture_strip(out: &mut Out<'_>, nodes: &[DiagramNode], w: i64, h: i64) {
     for (i, node) in nodes.iter().enumerate() {
         let (y, bh) = (i as i64 * rh + rh / 20, rh * 9 / 10);
         let d = bh.min(w / 3);
-        out.frame(
-            (0, y + (bh - d) / 2, d, d),
-            "ellipse",
-            i,
-            node.picture.as_deref(),
-        );
+        out.frame((0, y + (bh - d) / 2, d, d), "ellipse", i, node);
         let gap = w / 40;
         out.node(
             (d + gap, y, w - d - gap, bh),
@@ -2138,6 +2148,7 @@ pub fn nodes_from_outline(lines: &[(String, usize)]) -> Vec<DiagramNode> {
                 children,
                 picture: None,
                 assistant: false,
+                ..DiagramNode::default()
             });
         }
         out
@@ -2218,6 +2229,34 @@ pub fn set_outline_assistants(nodes: &mut [DiagramNode], assistants: &[bool]) {
         }
     }
     walk(nodes, assistants, &mut 0, true);
+}
+
+/// How the children of every node hang and what is cut off its picture, in outline order.
+#[must_use]
+pub fn outline_extras(nodes: &[DiagramNode]) -> Vec<(Branch, Option<[i32; 4]>)> {
+    fn walk(n: &[DiagramNode], out: &mut Vec<(Branch, Option<[i32; 4]>)>) {
+        for d in n {
+            out.push((d.branch, d.crop));
+            walk(&d.children, out);
+        }
+    }
+    let mut out = Vec::new();
+    walk(nodes, &mut out);
+    out
+}
+
+/// Give the nodes what [`outline_extras`] reads; a node without a picture has no crop.
+pub fn set_outline_extras(nodes: &mut [DiagramNode], extras: &[(Branch, Option<[i32; 4]>)]) {
+    fn walk(n: &mut [DiagramNode], extras: &[(Branch, Option<[i32; 4]>)], at: &mut usize) {
+        for d in n {
+            let (branch, crop) = extras.get(*at).copied().unwrap_or_default();
+            d.branch = branch;
+            d.crop = crop.filter(|c| d.picture.is_some() && crops(c));
+            *at += 1;
+            walk(&mut d.children, extras, at);
+        }
+    }
+    walk(nodes, extras, &mut 0);
 }
 
 /// The parts of a new SmartArt (ECMA-376 Part 1, §21.4): data model, layout definition, quick style,
@@ -2349,8 +2388,17 @@ fn data_model(
             if let Some(rid) = &n.picture {
                 let _ = write!(
                     pres,
-                    r#"<dgm:pt modelId="{{B1E50FF4-0000-4000-8000-{next:012X}}}" type="pres"><dgm:prSet presAssocID="{me}" presName="picture" presStyleCnt="0"/><dgm:spPr><a:blipFill><a:blip r:embed="{}"/><a:stretch><a:fillRect/></a:stretch></a:blipFill></dgm:spPr></dgm:pt>"#,
-                    xml_text(rid)
+                    r#"<dgm:pt modelId="{{B1E50FF4-0000-4000-8000-{next:012X}}}" type="pres"><dgm:prSet presAssocID="{me}" presName="picture" presStyleCnt="0"/><dgm:spPr><a:blipFill><a:blip r:embed="{}"/>{}<a:stretch><a:fillRect/></a:stretch></a:blipFill></dgm:spPr></dgm:pt>"#,
+                    xml_text(rid),
+                    src_rect(&n.crop.unwrap_or_default().map(i64::from))
+                );
+            }
+            // §21.4.7 hierBranch, a layout variable of the node's presentation point.
+            if n.branch != Branch::Standard {
+                let _ = write!(
+                    pres,
+                    r#"<dgm:pt modelId="{{B1E50FF5-0000-4000-8000-{next:012X}}}" type="pres"><dgm:prSet presAssocID="{me}" presName="hierRoot" presStyleCnt="0"><dgm:presLayoutVars><dgm:hierBranch val="{}"/></dgm:presLayoutVars></dgm:prSet><dgm:spPr/></dgm:pt>"#,
+                    n.branch.value()
                 );
             }
             // ST_PtType `asst`: an assistant of its parent.
@@ -3414,5 +3462,78 @@ pub(crate) mod tests {
         // Hit-testing follows the mirrored drawing.
         let hit = node_boxes_with(&nodes, Layout::Process, rtl, W, H);
         assert_eq!(hit[0].rect.0, first.1);
+    }
+
+    // §21.4.7 hierBranch: the children below each other beside the line down from their parent.
+    #[test]
+    fn the_branches_of_an_organisation_chart() {
+        let spec = [("A", 0), ("b", 1), ("c", 1), ("d", 1), ("e", 1)];
+        let of = |branch: Branch| {
+            let mut nodes = tree(&spec);
+            nodes[0].branch = branch;
+            let b = boxes(&layout_shapes(
+                &nodes,
+                Layout::Hierarchy,
+                Look::default(),
+                W,
+                H,
+            ));
+            for s in &b {
+                assert!(
+                    s.1 >= 0 && s.2 >= 0 && s.1 + s.3 <= W && s.2 + s.4 <= H,
+                    "{s:?}"
+                );
+            }
+            let p = build_parts(&nodes, Layout::Hierarchy, Look::default(), (W, H), "rId5");
+            assert_eq!(parse_data_model(&p.data, "/d.xml").unwrap().0, nodes);
+            let mid = |t: &str| {
+                let s = b.iter().find(|s| s.5 == t).unwrap();
+                (s.1 + s.3 / 2, s.2)
+            };
+            ["A", "b", "c", "d", "e"].map(mid)
+        };
+        let [a, b, c, d, e] = of(Branch::Standard);
+        assert!(b.1 == e.1 && b.0 < a.0 && a.0 < e.0 && c.1 == d.1);
+        let [a, b, c, d, e] = of(Branch::Left);
+        assert!([b, c, d, e]
+            .windows(2)
+            .all(|p| p[0].0 == p[1].0 && p[0].1 < p[1].1));
+        assert!(b.0 < a.0);
+        let [a, b, _, _, e] = of(Branch::Right);
+        assert!(b.0 > a.0 && e.1 > b.1);
+        let [a, b, c, d, e] = of(Branch::Both);
+        assert!(b.1 == c.1 && d.1 == e.1 && d.1 > b.1);
+        assert!(b.0 < a.0 && a.0 < c.0 && b.0 == d.0 && c.0 == e.0);
+    }
+
+    // §20.1.8.55 srcRect
+    #[test]
+    fn a_picture_keeps_its_crop() {
+        let own = Some([20_000, 0, 30_000, 0]);
+        // Half of a 200 × 100 picture is square: nothing more is cut off for a square.
+        assert_eq!(
+            covering(own, Some((200, 100)), (10, 10)),
+            [20_000, 0, 30_000, 0]
+        );
+        assert_eq!(
+            covering(own, Some((200, 100)), (5, 10)),
+            [32_500, 0, 42_500, 0]
+        );
+        assert_eq!(
+            covering(None, Some((200, 100)), (10, 10)),
+            [25_000, 0, 25_000, 0]
+        );
+        assert_eq!(covering(own, None, (10, 10)), [20_000, 0, 30_000, 0]);
+        let mut nodes = tree(&[("A", 0), ("B", 0)]);
+        nodes[0].picture = Some("rId1".into());
+        nodes[0].crop = own;
+        for layout in [
+            Layout::PictureCaption,
+            Layout::PictureCircles,
+            Layout::Process,
+        ] {
+            let p = build_parts(&nodes, layout, Look::default(), (W, H), "rId5");
+            assert_eq!(parse_data_model(&p.data, "/d.xml").unwrap().0, nodes);
+        }
     }
 }

@@ -765,6 +765,14 @@ export const SLIDE_COLOR_ICONS: Record<string, IconSpec> = {
       {line('M4.5 10.5h3M4.5 13.5h3M4.5 16.5h3', BLUE, 1.5)}
     </>,
   ),
+  'smartart.branch': own('SmartBranch', line('M12 4v16M12 10H6M12 14h6M12 20H6', BLUE, 2)),
+  'smartart.branch.standard': own(
+    'SmartBranchStandard',
+    line('M12 3v7M5 18v-8h14v8M12 10v8', BLUE, 2),
+  ),
+  'smartart.branch.both': own('SmartBranchBoth', line('M12 3v16M4 11h16M4 19h16', BLUE, 2)),
+  'smartart.branch.left': own('SmartBranchLeft', line('M16 3v16M16 11H5M16 19H5', BLUE, 2)),
+  'smartart.branch.right': own('SmartBranchRight', line('M8 3v16M8 11h11M8 19h11', BLUE, 2)),
   'smartart.promote': own('SmartPromote', line('M21 12H4M10 6l-6 6 6 6', BLUE, 2.2)),
   'smartart.demote': own('SmartDemote', line('M3 12h17M14 6l6 6-6 6', BLUE, 2.2)),
   'smartart.up': own('SmartUp', line('M12 21V4M6 10l6-6 6 6', BLUE, 2.2)),

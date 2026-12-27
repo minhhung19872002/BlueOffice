@@ -569,6 +569,8 @@ fn cells(fonts: &mut FontManager, st: &Style, face: FaceId, text: &str) -> Vec<C
             cell.length += kern + if cell.upright { 0.0 } else { advance };
         }
     }
+    // Right-to-left letters run down in reading order, too (measured).
+    out.sort_by_key(|c| c.at);
     out
 }
 
@@ -2462,9 +2464,9 @@ fn line_cmd(x1: f64, y: f64, x2: f64, width: f64, color: Rgba) -> Command {
 #[cfg(test)]
 mod tests {
     use super::{
-        auto_number, layout_all, measure, prefix_advances, push_piece, style_for, symbol_bullet,
-        text_geometry, turned_body, CaretLine, Piece, Style, TextEnv, TextGeometry, WordCursor,
-        GEOMETRY_MEASURES, LONG_WORD_CHARS,
+        auto_number, cells, layout_all, measure, prefix_advances, push_piece, style_for,
+        symbol_bullet, text_geometry, turned_body, CaretLine, Piece, Style, TextEnv, TextGeometry,
+        WordCursor, GEOMETRY_MEASURES, LONG_WORD_CHARS,
     };
     use crate::inherit::TextStyleStack;
     use bo_model::slide::{
@@ -2777,6 +2779,13 @@ mod tests {
         let g = at("wordArtVert", &["iWm", "(i"]);
         assert!((g.lines[0].top + pitch - (70.0 - 7.2)).abs() < 1e-6);
         assert!(g.lines[1].top < g.lines[0].top);
+        // Right to left letters stand in reading order.
+        let (mut fm, st) = fonts_and_style();
+        let at: Vec<usize> = cells(&mut fm, &st, st.face, "שלום")
+            .iter()
+            .map(|c| c.at)
+            .collect();
+        assert_eq!(at, [0, 2, 4, 6]);
     }
 
     /// §21.1.2.1.1 wrap `none`: text wider than its box is centred over it (measured).

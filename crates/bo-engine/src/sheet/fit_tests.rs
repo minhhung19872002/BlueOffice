@@ -222,3 +222,69 @@ fn fitted_rows_are_not_a_change_of_the_file() {
     assert!(sheet.contains("<row r=\"2\""), "{sheet}");
     assert!(!sheet.contains(" ht="), "{sheet}");
 }
+
+/// A row has as many lines as its text has on the screen and on paper, whatever the scale of the
+/// screen is; the lines are counted in what is drawn.
+#[test]
+fn fitted_lines_are_those_drawn_on_the_screen_and_in_print() {
+    use bo_render::{Command, PageList};
+    let drawn = |p: &PageList| {
+        let mut lines: Vec<i64> = p
+            .commands
+            .iter()
+            .filter_map(|c| match c {
+                Command::Glyphs { text, y, .. } if text.starts_with(char::is_lowercase) =>
+                {
+                    #[allow(clippy::cast_possible_truncation)]
+                    Some((y * 10.0).round() as i64)
+                }
+                _ => None,
+            })
+            .collect();
+        lines.sort_unstable();
+        lines.dedup();
+        lines.len()
+    };
+    let words = "alpha beta gamma delta epsilon zeta eta theta iota kappa";
+    let mut seen = std::collections::BTreeSet::new();
+    for (n, width) in [
+        (1, None),
+        (3, None),
+        (6, None),
+        (10, None),
+        (6, Some(20.0)),
+        (10, Some(9.0)),
+    ] {
+        let text = words.split(' ').take(n).collect::<Vec<_>>().join(" ") + "\nend";
+        let mut e = SheetEngine::with_bundled_fonts();
+        e.new_workbook("Book1.xlsx").unwrap();
+        if let Some(width) = width {
+            let cols = &mut e.wb.as_deref_mut().unwrap().sheets[0].cols;
+            cols.push(bo_model::sheet::ColInfo {
+                width: Some(width),
+                custom_width: true,
+                ..Default::default()
+            });
+        }
+        e.set_input(0, 0, 0, &text).unwrap();
+        let print = drawn(&e.print_pages(0).unwrap()[0]);
+        for dpi in [96.0, 120.0, 144.0] {
+            e.set_screen_scale(Some(dpi / 72.0));
+            let g = e.geometry(0).unwrap();
+            let lines = (g.row_height(0) / g.row_height(1)).round();
+            let view = ViewRequest {
+                sheet: 0,
+                scroll_x: 0.0,
+                scroll_y: 0.0,
+                width: 600.0,
+                height: 600.0,
+            };
+            let screen = drawn(&e.render(&view).unwrap());
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let lines = lines as usize;
+            assert_eq!((lines, screen), (print, print), "{text:?} {width:?} {dpi}");
+        }
+        seen.insert(print);
+    }
+    assert!(seen.len() > 3, "{seen:?}");
+}

@@ -45,7 +45,7 @@ struct Opened {
 }
 
 /// The embedded workbook of a chart part: its relationship and its part.
-fn book_of(pres: &Presentation, part: &str) -> Option<(String, String)> {
+pub(super) fn book_of(pres: &Presentation, part: &str) -> Option<(String, String)> {
     read_rels(pres, part)
         .into_iter()
         .find(|r| r.rel_type == REL_PACKAGE && r.mode == TargetMode::Internal)

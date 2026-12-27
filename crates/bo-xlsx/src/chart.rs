@@ -177,7 +177,10 @@ pub(crate) fn read_charts(pkg: &Package, sheet_part: &str, rels: &[Relationship]
                 };
                 let part = resolve_target(&drawing, &crel.target);
                 if let Some(cp) = pkg.part(&part) {
-                    if let Some(mut chart) = parse_chart_space(&cp.data, &part) {
+                    let rels = || pkg.relationships(&part).unwrap_or_default();
+                    let get = |n: &str| pkg.part(n).map(|p| p.data.as_slice());
+                    let read = crate::chart_write::parse_styled_chart(&cp.data, &part, rels, get);
+                    if let Some(mut chart) = read {
                         chart.from = from;
                         chart.to = to;
                         (chart.from_off, chart.to_off) = (from_off, to_off);

@@ -82,17 +82,18 @@ fn a_new_picture_is_drawn_and_put_on_the_page() {
     w.handle(Input::Release { x, y }, &Fixed);
     let s = frame(&w, SHEET);
     let (x, y) = (s[0] + s[2] / 2.0, s[1] + s[3] / 2.0);
-    w.handle(Input::Press { x, y, count, shift }, &Fixed);
-    w.handle(Input::Drag { x: x + 40.0, y }, &Fixed);
     w.paint(&mut Rec::default());
-    w.handle(Input::Release { x: x + 40.0, y }, &Fixed);
-    // Where on the picture the press was.
+    // Where on the picture the press is.
     let (px, py) = w
         .draw38
         .sheet
         .as_ref()
         .and_then(|s| s.point(x + 4.0, y))
         .expect("on it");
+    w.handle(Input::Press { x, y, count, shift }, &Fixed);
+    w.handle(Input::Drag { x: x + 40.0, y }, &Fixed);
+    w.paint(&mut Rec::default());
+    w.handle(Input::Release { x: x + 40.0, y }, &Fixed);
     let mid = |w: &EditorWindow| {
         at(
             &w.draw38.sheet.as_ref().expect("sheet").img,

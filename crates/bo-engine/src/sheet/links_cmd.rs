@@ -169,11 +169,19 @@ fn formulas(wb: &Workbook) -> Vec<(String, u32, u32)> {
     out
 }
 
-/// The areas `(r1, c1, r2, c2)` the formulas read from each sheet of link `n`, keyed by
+/// The areas `(r1, c1, r2, c2)` the formulas and charts read from each sheet of link `n`, keyed by
 /// the lower-case sheet name.
 fn used_areas(wb: &Workbook, n: usize) -> BTreeMap<String, Vec<(u32, u32, u32, u32)>> {
     let mut out: BTreeMap<String, Vec<(u32, u32, u32, u32)>> = BTreeMap::new();
-    for (text, h, w) in formulas(wb) {
+    // What charts read counts too.
+    let series = (wb.sheets.iter().flat_map(|s| &s.charts))
+        .flat_map(|c| &c.plots)
+        .flat_map(|p| &p.series);
+    let charts = series
+        .flat_map(|s| [&s.name_ref, &s.cat_ref, &s.val_ref])
+        .flatten()
+        .map(|r| (r.clone(), 0, 0));
+    for (text, h, w) in formulas(wb).into_iter().chain(charts) {
         let Ok(expr) = parse(&text) else { continue };
         expr.walk(&mut |e| {
             let Expr::Ref(r) = e else { return };

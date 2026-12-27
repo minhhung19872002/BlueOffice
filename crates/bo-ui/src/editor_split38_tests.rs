@@ -120,7 +120,7 @@ fn files_are_combined_without_an_open_document() {
     w.tools.search = "split".into();
     assert_eq!(w.matches().len(), 0);
     w.tools.search = "combine".into();
-    assert!(!w.matches().is_empty());
+    assert_ne!(w.matches().len(), 0);
     w.tools.search.clear();
     w.run("conv.combine", &Fixed);
     assert!(w.combine9_shown());

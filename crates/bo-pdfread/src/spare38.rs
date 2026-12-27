@@ -41,7 +41,15 @@ impl PdfDocument {
             matches!(self.doc.objects.get(id), Some(Object::Stream(s))
                 if s.dict.has(b"Subtype") || s.dict.has(b"PatternType"))
         };
-        if e.cut.is_empty() && !e.fresh.iter().any(drawn_kind) {
+        // Edits taken back do not count: the page is as it was then.
+        let cut: HashSet<ObjectId> = e
+            .undo
+            .iter()
+            .flat_map(|s| &s.cut)
+            .chain(&e.cut)
+            .copied()
+            .collect();
+        if cut.is_empty() && !e.fresh.iter().any(drawn_kind) {
             return HashSet::new();
         }
         let mut out = HashSet::new();
@@ -56,9 +64,9 @@ impl PdfDocument {
             if let Ok(c) = page.and_then(|d| d.get(b"Contents")) {
                 super::traces37::refs(c, &mut content);
             }
-            let changed = e.cut.contains(&p.id)
-                || content.iter().any(|id| e.cut.contains(id))
-                || all.iter().any(|id| e.cut.contains(id));
+            let changed = cut.contains(&p.id)
+                || content.iter().any(|id| cut.contains(id))
+                || all.iter().any(|id| cut.contains(id));
             if changed {
                 out.extend(all);
             } else {
@@ -74,7 +82,7 @@ impl PdfDocument {
         if spare.iter().any(|id| !self.edit.absent.contains(id)) {
             return true;
         }
-        if self.edit.absent.is_empty() || self.edit.cut.is_empty() {
+        if self.edit.absent.is_empty() {
             return false;
         }
         let mut all = HashSet::new();

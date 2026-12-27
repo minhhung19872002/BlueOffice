@@ -81,9 +81,9 @@ pub(super) fn refs(o: &Object, out: &mut Vec<ObjectId>) {
 }
 
 impl PdfDocument {
-    /// Look at what a finished step took out of the file; whether a page showed it.
-    pub(super) fn note_lost(&mut self, step: &Step) -> bool {
-        let mut shown = false;
+    /// Look at what a finished step took out of the file; where a page showed it.
+    pub(super) fn note_lost(&mut self, step: &Step) -> HashSet<ObjectId> {
+        let mut cut = HashSet::new();
         let e = &mut self.edit;
         e.fresh
             .extend(step.before.iter().filter(|b| b.1.is_none()).map(|b| b.0));
@@ -96,11 +96,10 @@ impl PdfDocument {
                 e.lost = loses(was, now, &e.fresh, DEPTH);
             }
             if shown_loses(was, now, &e.fresh) {
-                shown = true;
-                e.cut.insert(*id);
+                cut.insert(*id);
             }
         }
-        shown
+        cut
     }
 
     /// Whether the next save writes the file anew because something was taken out of it.

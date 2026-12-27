@@ -7004,7 +7004,8 @@
     "otherSheet": "Liên kết tới trang tính khác",
     "status": {
       "calculate": "Tính lại",
-      "circular": "Tham chiếu vòng: {{cells}}"
+      "circular": "Tham chiếu vòng: {{cells}}",
+      "cutShort": "Tính lặp dừng giữa chừng"
     },
     "circular": {
       "title": "Tham chiếu vòng",

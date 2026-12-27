@@ -165,6 +165,10 @@ fn names_in(text: &str) -> Vec<String> {
     if let Ok(expr) = parse(text) {
         expr.walk(&mut |e| {
             if let Expr::Name { name, .. } = e {
+                // `Sheet1!#REF!` is no name.
+                if e.is_error() {
+                    return;
+                }
                 out.push(name.clone());
             }
         });
@@ -360,6 +364,9 @@ impl SheetEngine {
             .filter(|t| t.contains('!'))
             .collect();
         texts.extend(book.defined_names.iter().map(|n| n.formula.clone()));
+        // Charts read a linked workbook by its kept cells (§18.14.10): the reference does not
+        // find the workbook of a chart when its sheet has none.
+        texts.extend(objects.iter().flat_map(Copied::refs).cloned());
         let mut links = Books(wb).linked(&texts, &ws.name);
         links[0].target = target_of(name);
         // Cut cells go on reading the cells that stay.
@@ -456,7 +463,7 @@ impl SheetEngine {
         self.clip = Some(clip).filter(|c| !(done && c.cut));
         let wb = self.wb.as_deref_mut().ok_or(EngineError::NoDocument)?;
         if done {
-            wb.sheets.truncate(count);
+            drop_sheets(wb, count);
             links_cmd::keep_used(wb, &before.external_links);
             self.live.reload(wb);
             self.push_undo(UndoEntry::Workbook(before));
@@ -517,7 +524,7 @@ impl SheetEngine {
                 .filter(|(_, c)| c.value != CellValue::Empty)
                 .map(|(&(r, c), cell)| (r, c, cell.value.clone()))
                 .collect();
-            wb.sheets.truncate(count);
+            drop_sheets(wb, count);
             bo_xlsx::extlink::add(wb, link(cells));
             links_cmd::keep_used(wb, &before.external_links);
             self.live.reload(wb);
@@ -750,6 +757,15 @@ impl SheetEngine {
     }
 }
 
+/// Takes the sheets from `count` on away, with the parts of their charts: nothing else refers
+/// to those.
+fn drop_sheets(wb: &mut Workbook, count: usize) {
+    for i in count..wb.sheets.len() {
+        while bo_xlsx::chart_write::remove_chart(wb, i, 0) {}
+    }
+    wb.sheets.truncate(count);
+}
+
 /// The values the formulas of the cut cells read on their own sheet beside them; `None`: too
 /// many.
 fn read_here(ws: &Worksheet, clip: &Clip) -> Option<Vec<(u32, u32, CellValue)>> {
@@ -940,7 +956,9 @@ fn clip_of(book: Workbook, range: CellRange, rest: Rest) -> Option<Clip> {
         merges: (ws.merges.iter().filter(|m| inside(m)))
             .map(|m| CellRange::new(at(m.first), at(m.last)))
             .collect(),
-        notes: ws.comments.clone(),
+        notes: (ws.comments.iter().filter(|n| range.contains(n.cell)))
+            .cloned()
+            .collect(),
         lines: Lines::of(ws, &range),
         foreign: Some(Arc::new(Foreign {
             book,

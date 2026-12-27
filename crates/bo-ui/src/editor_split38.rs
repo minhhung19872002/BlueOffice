@@ -88,7 +88,7 @@ fn groups(doc: &mut PdfDocument, f: &Form) -> Vec<Vec<usize>> {
             starts.sort_unstable();
             starts.dedup();
             let end = |k: usize| starts.get(k + 1).copied().unwrap_or(n);
-            let parts = starts.iter().enumerate().map(|(k, s)| (*s..end(k)));
+            let parts = starts.iter().enumerate().map(|(k, s)| *s..end(k));
             parts
                 .map(Iterator::collect)
                 .filter(|g: &Vec<usize>| !g.is_empty())
@@ -201,12 +201,11 @@ impl EditorWindow {
                 }
             }
         }
-        let shown = match &list[..] {
-            [one] => one.file_name().unwrap_or_default().to_string_lossy().into(),
-            _ => {
-                let n = list.len().to_string();
-                self.t("pdfSplit38.files").replace("{{n}}", &n)
-            }
+        let shown = if let [one] = &list[..] {
+            one.file_name().unwrap_or_default().to_string_lossy().into()
+        } else {
+            let n = list.len().to_string();
+            self.t("pdfSplit38.files").replace("{{n}}", &n)
         };
         self.write38(&title, all, &shown);
     }

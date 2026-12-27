@@ -1,0 +1,3 @@
+linux: test -p bo-binary -p bo-pptx -p bo-odf -p bo-ui -p bo-engine --no-fail-fast
+windows: build --release -p bo-cli -p bo-native-win
+windows: clippy -p bo-binary -p bo-pptx -p bo-odf -p bo-ui -p bo-engine --all-targets

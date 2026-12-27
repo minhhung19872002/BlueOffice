@@ -1225,7 +1225,7 @@ fn blurred_shadows_and_picture_transparency_render() {
                             color: Some(Color::srgb(0)),
                             attrs: vec![],
                         }),
-                        // §20.1.8.32 glow, 8 pt.
+                        // §20.1.8.32 glow, 8 pt: its edge at 0.47 of the radius, blurred by 0.34.
                         Effect::Glow(bo_model::slide::Glow {
                             rad: Some(101_600),
                             color: Some(Color::srgb(0x00FF_C000)),
@@ -1254,7 +1254,7 @@ fn blurred_shadows_and_picture_transparency_render() {
     assert!(page.commands.iter().any(|c| matches!(
         c,
         bo_render::Command::BlurPath { radius, spread, .. }
-            if (*radius - 8.0).abs() < 1e-3 && (*spread - 4.0).abs() < 1e-3
+            if (*radius - 8.0 * 0.34).abs() < 1e-3 && (*spread - 8.0 * 0.47).abs() < 1e-3
     )));
     // Every backend takes the new commands: the PDF draws real blurs as soft masks.
     assert!(e.render_png(0, 0.5).unwrap().len() > 100);

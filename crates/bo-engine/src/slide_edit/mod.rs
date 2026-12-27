@@ -2773,7 +2773,7 @@ fn copied_slide(tx: &mut Tx<'_>, s: &bo_model::slide::Slide) -> R<bo_model::slid
     };
     copier.slide(&s.info.part_name, &mut copy.info.rels);
     let mut new = copier.new;
-    comment_copy::give_ids(tx.pres, std::slice::from_mut(&mut copy));
+    comment_copy::give_ids(tx.pres, std::slice::from_mut(&mut copy), &[]);
     comment_copy::name_slide(&copy, s.slide_id, &mut new);
     add_parts(tx, new)?;
     Ok(copy)
@@ -4527,7 +4527,7 @@ fn paste_slides_from(
         };
         out_slides.push(d);
     }
-    comment_copy::give_ids(tx.pres, &mut out_slides);
+    comment_copy::give_ids(tx.pres, &mut out_slides, &zoom_paste::targets(slides));
     zoom_paste::follow_copies(slides, &mut out_slides);
     for (s, old) in out_slides.iter().zip(slides) {
         comment_copy::name_slide(s, old.slide_id, &mut carrier.new_parts);

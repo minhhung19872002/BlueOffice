@@ -1742,8 +1742,14 @@ Cách đo: hai bên xuất PDF với cùng phông hệ thống, so từng hàng 
 | Văn bản, bộ dùng để tìm quy tắc | 39 | 10 697 | 91,32 % | 99,30 % |
 | Văn bản, bộ chưa xem (chạy một lần) | 39 | 9 666 | 92,49 % | 98,70 % (nay 99,15 %) |
 | Văn bản, bộ thứ ba (chạy một lần, sau đó dùng để tìm quy tắc) | 61 | 21 066 | 93,66 % | 98,39 % |
-| Trang chiếu, bộ dùng để tìm quy tắc | 15 | 5 911 | 90,44 % | 99,05 % |
-| Trang chiếu, bộ chưa xem (chạy một lần) | 15 | 6 109 | 90,70 % | 98,92 % |
+| Trang chiếu, bộ dùng để tìm quy tắc | 15 | 5 911 | 90,44 % | 99,44 % |
+| Trang chiếu, bộ chưa xem (chạy một lần) | 15 | 6 109 | 90,70 % | 98,92 % (nay 99,56 %) |
+| Văn bản, bộ thứ tư (chưa xem, chạy một lần cuối vòng) | 61 | 20 714 | 88,91 % | 97,65 % |
+| Trang chiếu, bộ thứ ba (chưa xem, chạy một lần cuối vòng) | 15 | 6 064 | 90,83 % | 99,22 % |
+
+Bộ thứ tư: số trang bằng nhau 51 → 59 trên 61 tài liệu; yếu nhất là chú thích cuối trang với cột (85,16 %, hai trên bảy
+tài liệu ngắt trang khác). Tỉ lệ này không đo chỗ đứng theo chiều dọc; riêng trang chiếu, dòng cùng chữ đứng lệch không quá
+0,5 pt: 99,60 / 99,98 / 99,62 % (ba bộ), trước mục 25 và 26 là 81,17 / 77,48 % (hai bộ đầu).
 
 Tỉ lệ: dòng có cùng chữ trên cùng trang. Bộ chưa xem theo loại, trước → sau: khung chữ 89,88 → 95,72; đầu/chân trang
 95,23 → 95,23; ô gộp dọc 98,32 → 99,74; danh sách ký hiệu ảnh 50,00 → 100; chữ Đông Á 66,22 → 96,79; quyết định 100 → 100;
@@ -1820,6 +1826,7 @@ Quy tắc đo được và đã làm (test: `crates/bo-layout/tests/layout18.rs`
 26. **Chân của chữ trên trang chiếu** (§21.1.2.2.5 lnSpc, 14 hộp + 7 bảng): dưới dòng cuối luôn là phần dưới đường chân của
     giãn dòng đơn, dù giãn dòng là bao nhiêu; quyết định chỗ đứng khi neo giữa/dưới, chiều cao hàng bảng và hộp tự giãn.
 
-Còn lại: vật trên-và-dưới trong đầu trang chưa đẩy chữ của chính đầu trang ở chế độ 15;
+Còn lại: chú thích một dòng cuối trang bản đối chiếu dời sang trang sau (bộ thứ tư, tài liệu 50);
+vật trên-và-dưới trong đầu trang chưa đẩy chữ của chính đầu trang ở chế độ 15;
 phông thay thế khi phông Đông Á thiếu chữ (dòng cao khác); một mục hai cột ở chế độ 15 không được chia đều; vài dòng đơn lẻ; tiếng Thái còn vài chỗ cuối
 dòng (r14-11 65/67 dòng, r14-23 26/30 dòng, so theo chữ không tính dấu).

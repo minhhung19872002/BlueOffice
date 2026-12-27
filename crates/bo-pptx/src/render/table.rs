@@ -238,6 +238,9 @@ fn lay_cell_text<R>(
     Some((g, [x0, y0, w, h], turn))
 }
 
+/// A cell, its width, bold and italic of the table's style and the height of its text.
+type Measured<'a> = (&'a TableCell, i64, (Option<bool>, Option<bool>), f64);
+
 /// The least height of each row, points: what its text needs (§21.1.3.18 tr `h`). Text of a
 /// cell over several rows counts for the last of them, with what the others leave; turned text
 /// does not count (measured, layout round 18: 10 tables).
@@ -252,7 +255,7 @@ pub fn table_row_needs(
     let looks = Looks::of(pres, theme_of(pres, Level::Slide(slide)), t);
     let at = edges(t);
     // The cell measured last: long tables repeat their cells.
-    let mut last_cell: Option<(&TableCell, i64, (Option<bool>, Option<bool>), f64)> = None;
+    let mut last_cell: Option<Measured<'_>> = None;
     for (r, row) in t.rows.iter().enumerate() {
         for (c, cell) in row.cells.iter().enumerate() {
             let covered = cell.h_merge == Some(true) || cell.v_merge == Some(true);

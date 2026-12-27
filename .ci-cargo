@@ -1,0 +1,2 @@
+apps: sheet
+linux: clippy -p bo-formula -p bo-sheet -p bo-opc -p bo-engine --all-targets -- -D warnings

@@ -289,6 +289,20 @@ fn retain_raw(blocks: &mut [Block], f: &mut dyn FnMut(&mut Raw) -> bool) {
     });
 }
 
+/// How many drawings and other objects `c` has.
+fn objects(c: &mut ClipBlocks) -> usize {
+    let mut n = 0;
+    each_list(c, &mut |b| {
+        for_each_paragraph_mut(b, &mut |p| {
+            let all = p.runs.iter().flat_map(|r| &r.content);
+            n += all
+                .filter(|c| matches!(c, RunContent::Image(_) | RunContent::Opaque(_)))
+                .count();
+        });
+    });
+    n
+}
+
 /// Raw markup of a style or list level.
 fn retain_raw_props(p: &mut ParaProps, r: &mut RunProps, f: &mut dyn FnMut(&mut Raw) -> bool) {
     p.unknown.retain_mut(&mut *f);
@@ -529,6 +543,12 @@ impl Session {
         self.pasted_other.take()
     }
 
+    /// How many objects the content pasted since the last call lacks, because the parts they
+    /// need did not come along.
+    pub fn take_left_out(&self) -> usize {
+        self.left_out.take()
+    }
+
     /// This session edits a story (a header, a note, a text box) of the document of `main`.
     pub fn set_story_of(&mut self, main: &Session) {
         self.clip_key.clone_from(&main.clip_key);
@@ -718,11 +738,13 @@ impl Session {
         if !other {
             c.sections.iter_mut().for_each(ClipSection::keep_parts);
         }
+        let had = objects(c);
         each_list(c, &mut |b| retain_raw(b, &mut |r| sound(r, other)));
         let mut added = Added {
             media: self.take_parts(c, &parcel, other),
             ..Added::default()
         };
+        self.left_out.set(had.saturating_sub(objects(c)));
         let from = parcel.document();
         let mut looks = Vec::new();
         if other && keep {

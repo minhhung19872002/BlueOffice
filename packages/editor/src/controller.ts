@@ -1286,6 +1286,7 @@ export class DocController {
       rec.source = r.pastedOther ? 'other' : 'same';
       if (rec.source === 'same' && rec.mode === 'styles') rec.mode = 'keep';
     }
+    if (r?.leftOut) this.onError(new Error('pasteIncomplete'));
     if (r && !r.error && this.pasteEnds === ends) this.setPaste(rec);
     return r;
   }

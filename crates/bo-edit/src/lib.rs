@@ -1714,6 +1714,8 @@ pub struct Session {
     file: Option<Arc<bo_model::SourcePackage>>,
     /// The last paste brought content of another document.
     pasted_other: std::cell::Cell<bool>,
+    /// Objects the last paste left out: what they show did not come along.
+    left_out: std::cell::Cell<usize>,
     /// Length of the history before an open story added parts ([`Session::take_story`]).
     story_from: Option<usize>,
     /// Copies stay in the document: they leave the parts of their drawings where they are.
@@ -1798,6 +1800,7 @@ impl Session {
             main_names: None,
             file: None,
             pasted_other: std::cell::Cell::new(false),
+            left_out: std::cell::Cell::new(0),
             story_from: None,
             copies_stay: false,
         }

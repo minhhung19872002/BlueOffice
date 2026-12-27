@@ -14,6 +14,7 @@ use std::ops::Range;
 
 use bo_model::sheet::{
     BorderEdge, CellRange, CellRef, Dxf, SheetColor, Table, TableStyleParts, ThemeColors, Workbook,
+    Worksheet,
 };
 use bo_render::Rgba;
 use serde::Serialize;
@@ -583,6 +584,35 @@ fn automatic(c: Option<&SheetColor>) -> bool {
     })
 }
 
+/// Puts the look `l` of a style under what the cell and its rules say themselves.
+fn under_cell<S: BuildHasher>(
+    wb: &Workbook,
+    ws: &Worksheet,
+    (r, c): (u32, u32),
+    l: &Look,
+    cf: &mut HashMap<(u32, u32), CellFormat, S>,
+) {
+    let cell = ws.cells.get(&(r, c));
+    let own_fill = cell.is_some_and(|x| cell_fill_rgb(wb, x).is_some());
+    let own_font = cell.is_some_and(|x| {
+        let font = wb
+            .styles
+            .xf(x.style)
+            .and_then(|xf| wb.styles.fonts.get(xf.font_id as usize));
+        !automatic(font.and_then(|f| f.color.as_ref()))
+    });
+    let e = cf.entry((r, c)).or_default();
+    if !own_fill && e.fill.is_none() {
+        e.fill = l.fill.as_deref().and_then(rgba);
+    }
+    if !own_font && e.font_color.is_none() {
+        e.font_color = l.font.as_deref().and_then(rgba);
+    }
+    if l.bold && e.bold.is_none() {
+        e.bold = Some(true);
+    }
+}
+
 /// Add the look of the tables of `sheet` in `rows` × `cols` to the conditional formats of the
 /// pane (conditional formatting wins; a cell's own fill and font colour win over the table's).
 pub fn overlay<S: BuildHasher>(
@@ -608,27 +638,12 @@ pub fn overlay<S: BuildHasher>(
                 let Some(l) = look_in(wb, t, r, c) else {
                     continue;
                 };
-                let cell = ws.cells.get(&(r, c));
-                let own_fill = cell.is_some_and(|x| cell_fill_rgb(wb, x).is_some());
-                let own_font = cell.is_some_and(|x| {
-                    let font = wb
-                        .styles
-                        .xf(x.style)
-                        .and_then(|xf| wb.styles.fonts.get(xf.font_id as usize));
-                    !automatic(font.and_then(|f| f.color.as_ref()))
-                });
-                let e = cf.entry((r, c)).or_default();
-                if !own_fill && e.fill.is_none() {
-                    e.fill = l.fill.as_deref().and_then(rgba);
-                }
-                if !own_font && e.font_color.is_none() {
-                    e.font_color = l.font.as_deref().and_then(rgba);
-                }
-                if l.bold && e.bold.is_none() {
-                    e.bold = Some(true);
-                }
+                under_cell(wb, ws, (r, c), &l, cf);
             }
         }
+    }
+    for (r, c, l) in crate::pivot::style::looks(wb, sheet, &rows, &cols) {
+        under_cell(wb, ws, (r, c), &l, cf);
     }
 }
 
@@ -764,6 +779,11 @@ pub fn borders(
                     }
                 }
             }
+        }
+    }
+    for (r, c, l) in crate::pivot::style::looks(wb, sheet, &rows, &cols) {
+        if l.borders.iter().any(Option::is_some) {
+            out.push((r, c, l.borders));
         }
     }
     out

@@ -4,9 +4,13 @@
 
 use crate::effective_run;
 use crate::para::{self, Atom};
+use crate::table::{span, starts};
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine as _;
+use bo_model::index::is_math_xml;
 use bo_model::{
-    Alignment, Block, Color, Document, HalfPoints, ParaProps, Paragraph, RunContent, RunProps,
-    Underline, VertAlign,
+    Alignment, Block, Border, CellVAlign, Color, Document, Emu, HalfPoints, Image, ParaProps,
+    Paragraph, RunContent, RunProps, Table, Underline, VMerge, VertAlign,
 };
 
 fn esc(s: &str) -> String {
@@ -56,54 +60,222 @@ fn css_of(r: &RunProps) -> String {
     css.join(";")
 }
 
-/// Serialize paragraphs as an HTML fragment (effective formatting inlined as CSS).
+/// Serialize blocks as an HTML fragment (effective formatting inlined as CSS).
 pub fn to_html(doc: &Document, blocks: &[Block]) -> String {
     let mut out = String::from("<meta charset=\"utf-8\"><div>");
-    for b in blocks {
-        let Block::Paragraph(p) = b else { continue };
-        let align = match p.props.align {
-            Some(Alignment::Center) => "center",
-            Some(Alignment::Right) => "right",
-            Some(Alignment::Justify) => "justify",
-            _ => "left",
-        };
-        out.push_str(&format!("<p style=\"margin:0;text-align:{align}\">"));
-        for r in &p.runs {
-            let eff = effective_run(doc, p, &r.props);
-            let (open, close) = match eff.vert_align {
-                Some(VertAlign::Superscript) => ("<sup>", "</sup>"),
-                Some(VertAlign::Subscript) => ("<sub>", "</sub>"),
-                _ => ("", ""),
-            };
-            let mut inner = String::new();
-            for c in &r.content {
-                match c {
-                    RunContent::Text(t) => inner.push_str(&esc(t)),
-                    RunContent::Tab => inner.push_str("<span style=\"white-space:pre\">\t</span>"),
-                    RunContent::LineBreak => inner.push_str("<br>"),
-                    RunContent::NoBreakHyphen => inner.push('\u{2011}'),
-                    RunContent::Field { cached, .. } => inner.push_str(&esc(cached)),
-                    _ => {}
-                }
-            }
-            if inner.is_empty() {
-                continue;
-            }
-            let span = format!(
-                "{open}<span style=\"{}\">{inner}</span>{close}",
-                css_of(&eff)
-            );
-            match &eff.link {
-                Some(l) if !l.starts_with('#') => {
-                    out.push_str(&format!("<a href=\"{}\">{span}</a>", esc(l)));
-                }
-                _ => out.push_str(&span),
-            }
-        }
-        out.push_str("</p>");
-    }
+    write_blocks(doc, blocks, &mut out);
     out.push_str("</div>");
     out
+}
+
+fn write_blocks(doc: &Document, blocks: &[Block], out: &mut String) {
+    for b in blocks {
+        match b {
+            Block::Paragraph(p) => write_paragraph(doc, p, out),
+            Block::Table(t) => write_table(doc, t, out),
+            Block::Opaque(_) => {}
+        }
+    }
+}
+
+fn line_css(side: &str, b: Option<&Border>) -> Option<String> {
+    let b = b?;
+    if matches!(b.style.as_str(), "nil" | "none") {
+        return Some(format!("border-{side}:none"));
+    }
+    let style = match b.style.as_str() {
+        "double" => "double",
+        "dotted" => "dotted",
+        "dashed" | "dashSmallGap" => "dashed",
+        _ => "solid",
+    };
+    let color = b
+        .color
+        .map_or("windowtext".into(), |c| format!("#{}", c.to_hex()));
+    // §17.18.2 `w:sz` counts eighths of a point.
+    let pt = f64::from(b.size.clamp(2, 96)) / 8.0;
+    Some(format!("border-{side}:{pt}pt {style} {color}"))
+}
+
+/// A table with its merged cells (§17.4.17 gridSpan, §17.4.85 vMerge), widths, lines and fills.
+fn write_table(doc: &Document, t: &Table, out: &mut String) {
+    let lines = t.props.borders.clone().or_else(|| {
+        let id = t.props.style.as_deref()?;
+        let chain = doc.styles.chain(id);
+        chain
+            .iter()
+            .rev()
+            .find_map(|s| s.tblpr.as_ref()?.borders.clone())
+    });
+    out.push_str("<table cellspacing=\"0\" cellpadding=\"0\" style=\"border-collapse:collapse\">");
+    let last = t.rows.len().saturating_sub(1);
+    for (ri, r) in t.rows.iter().enumerate() {
+        out.push_str("<tr>");
+        let at = starts(r);
+        for (ci, (c, &g)) in r.cells.iter().zip(&at).enumerate() {
+            if c.props.v_merge == Some(VMerge::Continue) {
+                continue;
+            }
+            let cols = span(c);
+            let rows = if c.props.v_merge == Some(VMerge::Restart) {
+                1 + t.rows[ri + 1..]
+                    .iter()
+                    .take_while(|r| {
+                        starts(r)
+                            .iter()
+                            .zip(&r.cells)
+                            .any(|(&s, c)| s == g && c.props.v_merge == Some(VMerge::Continue))
+                    })
+                    .count()
+            } else {
+                1
+            };
+            out.push_str("<td");
+            if cols > 1 {
+                out.push_str(&format!(" colspan=\"{cols}\""));
+            }
+            if rows > 1 {
+                out.push_str(&format!(" rowspan=\"{rows}\""));
+            }
+            let mut css = vec!["padding:0 5.4pt".to_owned()];
+            let width: i32 = t.grid.iter().skip(g).take(cols).map(|w| w.0).sum();
+            if width > 0 {
+                css.push(format!("width:{}pt", f64::from(width) / 20.0));
+            }
+            css.push(format!(
+                "vertical-align:{}",
+                match c.props.v_align {
+                    Some(CellVAlign::Center) => "middle",
+                    Some(CellVAlign::Bottom) => "bottom",
+                    _ => "top",
+                }
+            ));
+            if let Some(f) = c.props.shading {
+                css.push(format!("background-color:#{}", f.to_hex()));
+            }
+            let own = c.props.borders.as_ref();
+            let all = lines.as_ref();
+            let edge =
+                |outer: bool, own: Option<&Border>, o: Option<&Border>, i: Option<&Border>| {
+                    own.or(if outer { o } else { i }).cloned()
+                };
+            let sides = [
+                (
+                    "top",
+                    edge(
+                        ri == 0,
+                        own.and_then(|b| b.top.as_ref()),
+                        all.and_then(|b| b.top.as_ref()),
+                        all.and_then(|b| b.inside_h.as_ref()),
+                    ),
+                ),
+                (
+                    "left",
+                    edge(
+                        ci == 0,
+                        own.and_then(|b| b.left.as_ref()),
+                        all.and_then(|b| b.left.as_ref()),
+                        all.and_then(|b| b.inside_v.as_ref()),
+                    ),
+                ),
+                (
+                    "bottom",
+                    edge(
+                        ri + rows > last,
+                        own.and_then(|b| b.bottom.as_ref()),
+                        all.and_then(|b| b.bottom.as_ref()),
+                        all.and_then(|b| b.inside_h.as_ref()),
+                    ),
+                ),
+                (
+                    "right",
+                    edge(
+                        ci + 1 == r.cells.len(),
+                        own.and_then(|b| b.right.as_ref()),
+                        all.and_then(|b| b.right.as_ref()),
+                        all.and_then(|b| b.inside_v.as_ref()),
+                    ),
+                ),
+            ];
+            css.extend(sides.iter().filter_map(|(s, b)| line_css(s, b.as_ref())));
+            out.push_str(&format!(" style=\"{}\">", css.join(";")));
+            write_blocks(doc, &c.blocks, out);
+            out.push_str("</td>");
+        }
+        out.push_str("</tr>");
+    }
+    out.push_str("</table>");
+}
+
+/// A picture as data of the page itself, when browsers can show its kind. One that is cropped
+/// is left out: the page would hand out what was cut off.
+fn write_picture(doc: &Document, i: &Image, out: &mut String) {
+    let Some(bytes) = doc.media.get(&i.media).filter(|_| i.crop.is_none()) else {
+        return;
+    };
+    let kind = match bytes.as_slice() {
+        [0x89, b'P', b'N', b'G', ..] => "png",
+        [0xFF, 0xD8, ..] => "jpeg",
+        [b'G', b'I', b'F', b'8', ..] => "gif",
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => "webp",
+        _ => return,
+    };
+    // 9525 EMU are a pixel of 1/96 inch.
+    let px = |v: Emu| (v.0 / 9525).max(1);
+    out.push_str(&format!(
+        "<img src=\"data:image/{kind};base64,{}\" width=\"{}\" height=\"{}\" alt=\"{}\">",
+        STANDARD.encode(bytes.as_slice()),
+        px(i.width),
+        px(i.height),
+        esc(&i.description)
+    ));
+}
+
+fn write_paragraph(doc: &Document, p: &Paragraph, out: &mut String) {
+    let align = match p.props.align {
+        Some(Alignment::Center) => "center",
+        Some(Alignment::Right) => "right",
+        Some(Alignment::Justify) => "justify",
+        _ => "left",
+    };
+    out.push_str(&format!("<p style=\"margin:0;text-align:{align}\">"));
+    for r in &p.runs {
+        let eff = effective_run(doc, p, &r.props);
+        let (open, close) = match eff.vert_align {
+            Some(VertAlign::Superscript) => ("<sup>", "</sup>"),
+            Some(VertAlign::Subscript) => ("<sub>", "</sub>"),
+            _ => ("", ""),
+        };
+        let mut inner = String::new();
+        for c in &r.content {
+            match c {
+                RunContent::Text(t) => inner.push_str(&esc(t)),
+                RunContent::Tab => inner.push_str("<span style=\"white-space:pre\">\t</span>"),
+                RunContent::LineBreak => inner.push_str("<br>"),
+                RunContent::NoBreakHyphen => inner.push('\u{2011}'),
+                RunContent::Field { cached, .. } => inner.push_str(&esc(cached)),
+                RunContent::Image(i) => write_picture(doc, i, &mut inner),
+                RunContent::Markup(m) if is_math_xml(&m.xml) => {
+                    inner.push_str(&esc(&crate::clip::math_text(&m.xml)));
+                }
+                _ => {}
+            }
+        }
+        if inner.is_empty() {
+            continue;
+        }
+        let span = format!(
+            "{open}<span style=\"{}\">{inner}</span>{close}",
+            css_of(&eff)
+        );
+        match &eff.link {
+            Some(l) if !l.starts_with('#') => {
+                out.push_str(&format!("<a href=\"{}\">{span}</a>", esc(l)));
+            }
+            _ => out.push_str(&span),
+        }
+    }
+    out.push_str("</p>");
 }
 
 // ------------------------------------------------------------------ import

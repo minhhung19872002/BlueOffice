@@ -91,6 +91,8 @@ export function FormatCellsDialog({
   const [draft, setDraft] = useState<Partial<Values>>({});
   const [fill, setFill] = useState<FillDraft>({});
   const [edges, setEdges] = useState<Partial<Record<EdgeName, EdgeLine>>>({});
+  /** Own number formats deleted here; they go with OK. */
+  const [gone, setGone] = useState<readonly string[]>([]);
   const [ask, setAsk] = useState<'merge' | 'code' | null>(null);
 
   useEffect(() => {
@@ -154,6 +156,7 @@ export function FormatCellsDialog({
         }
       }
       const cmds: SheetCommand[] = [];
+      if (gone.length) cmds.push({ cmd: 'dropNumberFormats', sheet, codes: [...gone] });
       if (Object.keys(patch).length || lines.length)
         cmds.push({ cmd: 'setRangeFormat', sheet, ranges, patch, edges: lines });
       if (merged !== undefined)
@@ -212,8 +215,13 @@ export function FormatCellsDialog({
             <NumberPage
               source={{ host, sheet, ...active }}
               code={get('numFmt')}
-              customFormats={state.customFormats}
-              onChange={(numFmt) => set({ numFmt })}
+              customFormats={state.customFormats.filter((c) => !gone.includes(c))}
+              onChange={(numFmt) => {
+                set({ numFmt });
+                // Typed again: it stays.
+                setGone((g) => g.filter((c) => c !== numFmt));
+              }}
+              onDelete={(code) => setGone((g) => [...g, code])}
             />
           )}
           {tab === 'alignment' && <AlignmentPage {...props} />}

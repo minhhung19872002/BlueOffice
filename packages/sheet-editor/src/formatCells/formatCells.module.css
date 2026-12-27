@@ -53,8 +53,18 @@
   line-height: 1.4;
 }
 
+.beside {
+  padding-top: 6px;
+}
+
 .last {
   margin-top: auto;
+}
+
+.under {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 4px;
 }
 
 .warn {

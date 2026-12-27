@@ -1304,6 +1304,11 @@ impl SheetEngine {
     /// drawn, in a program without one) are drawn again first.
     fn print_options(&mut self, st: &Settings) -> RenderOptions {
         self.refresh_drawings();
+        let drawings = if st.draft {
+            std::sync::Arc::default()
+        } else {
+            self.live_drawings()
+        };
         RenderOptions {
             locale: self.locale,
             now: self.live.now(),
@@ -1312,11 +1317,7 @@ impl SheetEngine {
             ignore_frozen: true,
             charts: !st.draft,
             frames: !st.draft,
-            drawings: if st.draft {
-                std::sync::Arc::default()
-            } else {
-                self.drawings.clone()
-            },
+            drawings,
             error_text: st.errors.clone(),
             images: self.web_images.states(),
             ..RenderOptions::default()

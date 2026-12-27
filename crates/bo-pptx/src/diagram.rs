@@ -853,6 +853,69 @@ Two</a:t></a:r></a:p></xdr:txBody></xdr:sp>"#;
         assert_eq!(draw(&shadow(25_400), "<a:effectLst/>"), plain);
     }
 
+    /// The commands of a rectangle with these properties.
+    fn rectangle(props: &str) -> Vec<bo_render::Command> {
+        let xml = format!(
+            r#"<xdr:sp><xdr:nvSpPr><xdr:cNvPr id="2" name="r"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>{props}</xdr:spPr></xdr:sp>"#
+        );
+        let size = (2_540_000, 1_270_000);
+        let shapes = sheet_group_shapes(&xml, size).unwrap();
+        let mut images = std::collections::BTreeMap::new();
+        let mut fonts = bo_text::FontManager::new();
+        let none = DiagramAssets::default();
+        render_shapes(shapes, &none, size, &mut fonts, &mut images).unwrap()
+    }
+
+    #[test]
+    fn a_see_through_shape_has_a_see_through_shadow_with_its_outline() {
+        use bo_render::{Command, Paint, Rgba};
+        let shadow = |alpha: u32| {
+            let fill = format!(
+                r#"<a:solidFill><a:srgbClr val="4472C4"><a:alpha val="{alpha}"/></a:srgbClr></a:solidFill>"#
+            );
+            let drawn = rectangle(&format!(
+                r#"{fill}<a:ln w="12700"><a:solidFill><a:srgbClr val="172C51"/></a:solidFill></a:ln><a:effectLst><a:outerShdw dist="101600" dir="2700000"><a:srgbClr val="000000"/></a:outerShdw></a:effectLst>"#
+            ));
+            match drawn.first() {
+                Some(Command::Path {
+                    fill: Some(Paint::Solid { color }),
+                    stroke,
+                    ..
+                }) => (*color, stroke.as_ref().map(|s| s.color)),
+                c => panic!("{c:?}"),
+            }
+        };
+        assert_eq!(shadow(100_000), (Rgba(0, 0, 0, 255), None));
+        assert_eq!(
+            shadow(50_000),
+            (Rgba(0, 0, 0, 128), Some(Rgba(0, 0, 0, 255)))
+        );
+    }
+
+    #[test]
+    fn dashes_keep_their_length_under_every_cap() {
+        let dash = |cap: &str| {
+            let drawn = rectangle(&format!(
+                r#"<a:noFill/><a:ln w="50800" cap="{cap}"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:prstDash val="dot"/></a:ln>"#
+            ));
+            drawn
+                .iter()
+                .find_map(|c| match c {
+                    bo_render::Command::Path {
+                        stroke: Some(s), ..
+                    } => Some((s.cap.clone(), s.dash.clone())),
+                    _ => None,
+                })
+                .expect("an outline")
+        };
+        assert_eq!(dash("flat"), ("butt".into(), vec![4.0, 12.0]));
+        assert_eq!(dash("sq"), dash("flat"));
+        // A dot is a circle: the round ends alone, as far apart as the squares.
+        let (cap, d) = dash("rnd");
+        assert_eq!(cap, "round");
+        assert!(d[0] < 0.1 && (d[1] - 16.0).abs() < 1e-3, "{d:?}");
+    }
+
     const DSP: &str = "http://schemas.microsoft.com/office/drawing/2008/diagram";
 
     // source: §21.4.3 data model (pt types node / pres / sibTrans, cxn parOf / presOf with srcOrd,

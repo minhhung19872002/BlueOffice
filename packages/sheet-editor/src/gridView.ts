@@ -61,15 +61,15 @@ export const ENGINE_CHROME = {
 
 /**
  * The common spreadsheet chrome: neutral light-grey grid lines, a light-grey header band with
- * dark-grey labels and a slightly darker edge towards the cells, a mid-grey frozen-pane line.
+ * black labels and a slightly darker edge towards the cells, a mid-grey frozen-pane line.
  */
 export const SHEET_CHROME = {
   gridline: [0xd4, 0xd4, 0xd4, 255] as Rgba,
-  headerBg: [0xf3, 0xf3, 0xf3, 255] as Rgba,
-  headerText: [0x44, 0x44, 0x44, 255] as Rgba,
-  headerLine: [0xd4, 0xd4, 0xd4, 255] as Rgba,
+  headerBg: [0xe6, 0xe6, 0xe6, 255] as Rgba,
+  headerText: [0x00, 0x00, 0x00, 255] as Rgba,
+  headerLine: [0xba, 0xba, 0xba, 255] as Rgba,
   /** Edge between the headers and the cells. */
-  headerEdge: [0xb4, 0xb4, 0xb4, 255] as Rgba,
+  headerEdge: [0x99, 0x99, 0x99, 255] as Rgba,
   frozenLine: [0x9a, 0x9a, 0x9a, 255] as Rgba,
 };
 
@@ -116,7 +116,8 @@ function axisPanes(
   headerEnd: number,
   frozen: number,
   end: number,
-  calibrate = false,
+  cut?: number,
+  rows = false,
 ): AxisPane[] | null {
   labels.sort((a, b) => a.index - b.index);
   const sorted = [...new Set(edges.map((e) => Math.round(e * 1000) / 1000))].sort((a, b) => a - b);
@@ -127,17 +128,16 @@ function axisPanes(
   const build = (ls: typeof labels, start: number, paneEnd: number, min: number, max: number) => {
     const es = sorted.filter((e) => e > start + EPS);
     if (es.length < ls.length) return null;
-    // The labels sit at the same offset from their cell's centre (rows: same font, same
-    // height); a fully visible one tells it, for the first, possibly cut, cell.
-    let bias = 0;
-    if (calibrate && ls.length > 2) bias = ls[1]!.centre - (es[0]! + es[1]!) / 2;
     const segs: Seg[] = ls.map((l, i) => {
       const right = es[i]!;
       let left = i === 0 ? start : es[i - 1]!;
-      if (i === 0) {
+      if (i === 0 && rows) {
+        // Row numbers stand at the bottom: the engine gives the edge of a cut row.
+        if (cut !== undefined && min === frozen) left = cut;
+      } else if (i === 0) {
         // The first column may be scrolled partly out of the pane: its label is still centred
         // in the whole column, which tells where the hidden left edge is.
-        const trueLeft = 2 * (l.centre - bias) - right;
+        const trueLeft = 2 * l.centre - right;
         if (trueLeft < start - 1) left = trueLeft;
       }
       return { index: l.index, start: left, end: right, label: l.run };
@@ -194,6 +194,7 @@ export function geometryFromPage(
   const fromEdge = (x: number) => (rtl ? page.width - x : x);
   const colEdges: number[] = [];
   const rowEdges: number[] = [];
+  let cutRow: number | undefined;
   for (const l of lines) {
     if (Math.abs(l.x1 - l.x2) < EPS && Math.abs(l.y1) < EPS && Math.abs(l.y2 - hh) < EPS)
       colEdges.push(fromEdge(l.x1) + l.width / 2);
@@ -201,8 +202,11 @@ export function geometryFromPage(
       Math.abs(l.y1 - l.y2) < EPS &&
       Math.abs(l.x1 - cx) < EPS &&
       Math.abs(l.x2 - cx - hw) < EPS
-    )
-      rowEdges.push(l.y1 + l.width / 2);
+    ) {
+      // A line without width is the hidden near edge of the first scrolled row.
+      if (l.width === 0) cutRow = l.y1;
+      else rowEdges.push(l.y1 + l.width / 2);
+    }
   }
   const colLabels: { index: number; centre: number; run: GlyphRun }[] = [];
   const rowLabels: { index: number; centre: number; run: GlyphRun }[] = [];
@@ -213,7 +217,7 @@ export function geometryFromPage(
       rowLabels.push({ index: Number(r.text) - 1, centre: runCentreY(r), run: r });
   }
   const cols = axisPanes(colLabels, colEdges, hw, frozen.cols, page.width);
-  const rows = axisPanes(rowLabels, rowEdges, hh, frozen.rows, page.height, true);
+  const rows = axisPanes(rowLabels, rowEdges, hh, frozen.rows, page.height, cutRow, true);
   if (!cols || !rows) return null;
   return {
     ...(rtl ? { rtl } : {}),
@@ -492,6 +496,8 @@ export function chromePage(
       continue;
     }
     if (c.op === 'line') {
+      // The hidden edge of a cut row (see `geometryFromPage`) is no line to draw.
+      if (c.width === 0) continue;
       let color = c.color;
       if (same(color, ENGINE_CHROME.gridline)) color = SHEET_CHROME.gridline;
       else if (same(color, ENGINE_CHROME.frozenLine)) color = SHEET_CHROME.frozenLine;

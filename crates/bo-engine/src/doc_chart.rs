@@ -18,6 +18,7 @@
 
 use crate::edit::EditResult;
 use crate::slide_edit::chart::{self as sc, ChartData};
+use crate::slide_edit::{chart_book::edited_plain, chart_source::kept};
 use crate::{EngineError, Result};
 use bo_model::chart_part;
 use bo_model::sheet::Chart;
@@ -414,6 +415,26 @@ fn file_workbook(doc: &bo_model::Document, part: &str) -> bool {
         })
 }
 
+/// The embedded workbook of chart part `part`, from an edit or from the source package. One with
+/// macros or a binary one is none: a chart written here has an `.xlsx` beside it.
+fn workbook(doc: &bo_model::Document, part: &str) -> Option<Vec<u8>> {
+    if let Some(b) = doc.media.get(&chart_part::workbook_of(part)) {
+        return Some(b.to_vec());
+    }
+    let src = doc.source.as_ref()?;
+    let pkg = bo_opc::Package::read(&src.bytes, &bo_opc::Limits::default()).ok()?;
+    let rels = pkg.relationships(part).ok()?;
+    let rel = rels.iter().find(|r| {
+        r.rel_type == bo_model::ole::REL_PACKAGE && r.mode == bo_opc::TargetMode::Internal
+    })?;
+    let name = bo_opc::resolve_target(part, &rel.target);
+    let types = pkg.content_types().ok()?;
+    if types.get(&name) != Some(sc::CT_XLSX) {
+        return None;
+    }
+    pkg.part(&name).map(|p| p.data.clone())
+}
+
 /// Read the chart of frame `img`.
 fn read(doc: &bo_model::Document, img: &Image) -> Option<Chart> {
     let bytes = doc.media.get(&img.media)?;
@@ -565,7 +586,17 @@ impl crate::Engine {
                 }
                 let c = read(s.doc(), &img).ok_or("noChart")?;
                 let was_ex = sc::is_ex(&c);
-                let (c, d, _) = sc::edit_chart(c, &spec, &accents).map_err(|e| e.to_string())?;
+                let old = c.clone();
+                let (c, d, order) =
+                    sc::edit_chart(c, &spec, &accents).map_err(|e| e.to_string())?;
+                // Its workbook stays, with the cells that changed typed into it.
+                let book = workbook(s.doc(), &img.media).and_then(|b| {
+                    let same = spec.data.is_none().then(|| kept(&old, &c, &order));
+                    match same.flatten() {
+                        Some(k) => Some((b, k)),
+                        None => edited_plain(&b, (&old, &c), &d, &order, spec.from.as_ref()),
+                    }
+                });
                 // A file's chart part stays as read: the edit gets new parts beside it. A change
                 // between the classic (c:) and chartex (cx:) families needs a part of the other
                 // kind too (§21.2.2.29 chartSpace / [MS-ODRAWXML] 2.24 cx:chartSpace).
@@ -577,10 +608,18 @@ impl crate::Engine {
                 } else {
                     img.media.clone()
                 };
-                let mut parts: Vec<(String, Option<Arc<Vec<u8>>>)> = parts_of(&name, &c, &d)?
-                    .into_iter()
-                    .map(|(n, b)| (n, Some(b)))
-                    .collect();
+                let new = match book {
+                    Some((b, k)) => vec![
+                        (
+                            name.clone(),
+                            Arc::new(sc::chart_xml(&k, chart_part::WORKBOOK_REL_ID)),
+                        ),
+                        (chart_part::workbook_of(&name), Arc::new(b)),
+                    ],
+                    None => parts_of(&name, &c, &d)?,
+                };
+                let mut parts: Vec<(String, Option<Arc<Vec<u8>>>)> =
+                    new.into_iter().map(|(n, b)| (n, Some(b))).collect();
                 if switched && !in_source {
                     // The parts of the other family are no longer used.
                     parts.push((img.media.clone(), None));

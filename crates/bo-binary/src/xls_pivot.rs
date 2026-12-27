@@ -751,7 +751,7 @@ fn table(
     records: &[(u16, Cow<'_, [u8]>)],
     caches: &[Option<Vec<String>>],
     has_format: &dyn Fn(u32) -> bool,
-) -> Result<(String, usize)> {
+) -> Result<(String, usize, Vec<u32>)> {
     let view = records.first().map_or(&[][..], |r| &r.1[..]);
     let v = |k: usize| u16_at(view, k);
     let cache = usize::from(v(14)?);
@@ -1009,6 +1009,8 @@ fn table(
         }
         out.push_str("</dataFields>");
     }
+    let (formats, priorities) = crate::xls_pivot_cf::read(records)?;
+    out.push_str(&formats);
     out.push_str(&style);
     let filters = filters.iter().filter(|f| !f.data.is_empty());
     let filters: Vec<&Filter> = filters.collect();
@@ -1031,7 +1033,7 @@ fn table(
         out.push_str("</filters>");
     }
     out.push_str("</pivotTableDefinition>");
-    Ok((out, cache))
+    Ok((out, cache, priorities))
 }
 
 /// §2.4.313 SxView as §18.10.1.49 location.
@@ -1367,6 +1369,8 @@ pub(crate) struct Reader {
     /// The names of the fields of each cache that was read.
     fields: Vec<Option<Vec<String>>>,
     pub pivots: Pivots,
+    /// The priorities of the conditional formats that belong to the tables of the last sheet.
+    pub formats: Vec<u32>,
 }
 
 impl Reader {
@@ -1376,6 +1380,7 @@ impl Reader {
             heads: heads(stream),
             fields: Vec::new(),
             pivots: Pivots::default(),
+            formats: Vec::new(),
         };
         for k in 0..out.heads.len() {
             let head = &out.heads[k];
@@ -1400,17 +1405,19 @@ impl Reader {
         sheet: usize,
         has_format: &dyn Fn(u32) -> bool,
     ) -> bool {
+        self.formats.clear();
         let all = whole_records(stream, pos);
         let starts: Vec<usize> = (0..all.len()).filter(|k| all[*k].0 == 0xB0).collect();
         let mut good = true;
         for (n, from) in starts.iter().enumerate() {
             let to = starts.get(n + 1).copied().unwrap_or(all.len());
             let read = table(&all[*from..to], &self.fields, has_format)
-                .and_then(|(xml, cache)| Ok((whole(xml)?, cache)));
+                .and_then(|(xml, cache, formats)| Ok((whole(xml)?, cache, formats)));
             match read {
-                Ok((xml, cache)) => {
+                Ok((xml, cache, formats)) => {
                     let id = u32::try_from(cache + 1).unwrap_or(0);
                     good &= self.pivots.add_table(sheet, id, xml);
+                    self.formats.extend(formats);
                 }
                 Err(_) => good = false,
             }

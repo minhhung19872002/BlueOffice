@@ -221,8 +221,8 @@ impl ReaderWindow {
             return FormFacts::default();
         };
         let doc = t.view.doc();
-        let bytes = doc.bytes();
-        let key = (bytes.as_ptr() as usize, bytes.len(), doc.edit_count());
+        let (file, len) = doc.bytes_key();
+        let key = (file, len, doc.edit_count());
         if let Some((k, v)) = self.tabs5.facts.get() {
             if k == key {
                 return v;

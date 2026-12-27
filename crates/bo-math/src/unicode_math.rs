@@ -13,6 +13,7 @@
 //! * functions `sin cos tan log ln exp lim max min …` (upright, `lim_(x→0)` puts the limit below);
 //! * `■(a&b@c&d)` matrix, `█(a@b)` equation array;
 //! * combining accents after a letter (`x̂`, `v⃗`), `x̅` overbar;
+//! * `⬚` an empty argument (a place to fill in);
 //! * control words `\alpha`, `\sum`, `\sqrt`, `\infty`, `\to`, `\le`, `\hat` … for keyboard input.
 //!
 //! Spaces separate operands and are not kept; `-` becomes the minus sign `−` (U+2212).
@@ -376,6 +377,11 @@ impl Parser {
         let Some(c) = self.peek() else {
             return Vec::new();
         };
+        // A place to fill in: an empty argument.
+        if c == crate::linear::EMPTY {
+            self.i += 1;
+            return Vec::new();
+        }
         if c == '〖' {
             self.i += 1;
             let group = merge(self.seq(&['〗']));

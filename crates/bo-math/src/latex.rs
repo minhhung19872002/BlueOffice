@@ -566,6 +566,34 @@ impl Parser {
                 }
                 vec![Node::run(text, style)]
             }
+            // amsmath: \\genfrac{left}{right}{thickness}{style}{numerator}{denominator}.
+            "genfrac" => {
+                let (left, right) = (self.argument(), self.argument());
+                let thick = self.argument();
+                self.argument();
+                let num = self.argument();
+                let den = self.argument();
+                let bar = !matches!(thick.as_slice(), [Node::Run(t, ..)] if t.starts_with('0'));
+                let mut out = left;
+                out.push(Node::Frac {
+                    pr: Pr::default(),
+                    num,
+                    den,
+                    bar,
+                });
+                out.extend(right);
+                out
+            }
+            "overset" | "underset" => {
+                let lim = self.argument();
+                let base = self.argument();
+                vec![Node::Limit {
+                    pr: Pr::default(),
+                    base,
+                    lim,
+                    upper: name == "overset",
+                }]
+            }
             "underline" => {
                 let base = self.argument();
                 vec![Node::Bar {
@@ -812,9 +840,284 @@ fn nary(name: &str) -> Option<char> {
     })
 }
 
+/// The LaTeX of `nodes`, the inverse of [`parse`].
+#[must_use]
+pub fn to_latex(nodes: &[Node]) -> String {
+    let mut s = String::new();
+    for n in nodes {
+        write(&mut s, n);
+    }
+    s.trim_end().to_owned()
+}
+
+/// Appends a command; the space after it keeps letters apart.
+fn command(s: &mut String, name: &str) {
+    s.push('\\');
+    s.push_str(name);
+    if name.ends_with(|c: char| c.is_ascii_alphabetic()) {
+        s.push(' ');
+    }
+}
+
+fn group(s: &mut String, nodes: &[Node]) {
+    s.push('{');
+    s.push_str(&to_latex(nodes));
+    s.push('}');
+}
+
+fn scripts(s: &mut String, sub: Option<&Vec<Node>>, sup: Option<&Vec<Node>>) {
+    for (mark, nodes) in [('_', sub), ('^', sup)] {
+        if let Some(n) = nodes {
+            s.push(mark);
+            group(s, n);
+        }
+    }
+}
+
+/// A script's base, an operand or an argument: braces unless it is one item.
+fn single(s: &mut String, nodes: &[Node]) {
+    match nodes {
+        [Node::Run(t, Style::Math, _)] if t.chars().count() == 1 => s.push_str(&to_latex(nodes)),
+        [Node::Delim { .. } | Node::Frac { .. } | Node::Rad { .. }] => {
+            s.push_str(&to_latex(nodes));
+        }
+        _ => group(s, nodes),
+    }
+}
+
+fn text(s: &mut String, t: &str) {
+    for c in t.chars() {
+        match c {
+            '−' => s.push('-'),
+            '{' | '}' | '%' | '$' | '#' | '_' | '&' => {
+                s.push('\\');
+                s.push(c);
+            }
+            c if c.is_ascii() => s.push(c),
+            c => {
+                let mut b = [0; 4];
+                let key: &str = c.encode_utf8(&mut b);
+                match SYMBOLS
+                    .iter()
+                    .chain(CONTROL_WORDS)
+                    .find(|(n, v)| *v == key && n.chars().all(|c| c.is_ascii_alphabetic()))
+                {
+                    Some((name, _)) => command(s, name),
+                    None => s.push(c),
+                }
+            }
+        }
+    }
+}
+
+fn delimiter(s: &mut String, side: &str, c: Option<char>) {
+    s.push('\\');
+    s.push_str(side);
+    match c {
+        None => s.push('.'),
+        Some(c) => text(s, &c.to_string()),
+    }
+}
+
+#[allow(clippy::too_many_lines)]
+fn write(s: &mut String, n: &Node) {
+    match n {
+        Node::Run(t, Style::Normal, _) => {
+            s.push_str("\\text{");
+            s.push_str(t);
+            s.push('}');
+        }
+        Node::Run(t, Style::Upright, _) if FUNCTIONS.contains(&t.as_str()) => command(s, t),
+        Node::Run(t, Style::Upright, _) => {
+            s.push_str("\\mathrm{");
+            s.push_str(t);
+            s.push('}');
+        }
+        Node::Run(t, Style::Math, _) => text(s, t),
+        Node::Frac { num, den, bar, .. } => {
+            s.push_str(if *bar {
+                "\\frac"
+            } else {
+                "\\genfrac{}{}{0pt}{}"
+            });
+            group(s, num);
+            group(s, den);
+        }
+        Node::Scripts { base, sub, sup, .. } => {
+            single(s, base);
+            // \sin ^{2}: the name keeps its scripts.
+            if s.ends_with(' ') {
+                s.pop();
+            }
+            scripts(s, sub.as_ref(), sup.as_ref());
+        }
+        Node::Rad { deg, body, .. } => {
+            s.push_str("\\sqrt");
+            if let Some(d) = deg {
+                s.push('[');
+                s.push_str(&to_latex(d));
+                s.push(']');
+            }
+            group(s, body);
+        }
+        Node::Nary {
+            chr,
+            sub,
+            sup,
+            body,
+            ..
+        } => {
+            text(s, &chr.to_string());
+            if s.ends_with(' ') {
+                s.pop();
+            }
+            scripts(s, sub.as_ref(), sup.as_ref());
+            if !body.is_empty() {
+                group(s, body);
+            }
+        }
+        Node::Delim {
+            open, close, parts, ..
+        } => {
+            if let ([part], Some('('), Some(')')) = (parts.as_slice(), open, close) {
+                if let [Node::Frac {
+                    num,
+                    den,
+                    bar: false,
+                    ..
+                }] = part.as_slice()
+                {
+                    s.push_str("\\binom");
+                    group(s, num);
+                    group(s, den);
+                    return;
+                }
+            }
+            delimiter(s, "left", *open);
+            for (i, p) in parts.iter().enumerate() {
+                if i > 0 {
+                    command(s, "mid");
+                }
+                s.push_str(&to_latex(p));
+            }
+            delimiter(s, "right", *close);
+        }
+        Node::Func { name, arg, .. } => {
+            match name.as_slice() {
+                [Node::Limit {
+                    base,
+                    lim,
+                    upper: false,
+                    ..
+                }] => {
+                    s.push_str(&to_latex(base));
+                    s.push('_');
+                    group(s, lim);
+                }
+                [Node::Scripts { base, sub, sup, .. }] => {
+                    s.push_str(&to_latex(base));
+                    scripts(s, sub.as_ref(), sup.as_ref());
+                }
+                _ => {
+                    s.push_str(&to_latex(name));
+                    s.push(' ');
+                }
+            }
+            if !arg.is_empty() {
+                single(s, arg);
+            }
+        }
+        Node::Limit {
+            base, lim, upper, ..
+        } => {
+            s.push_str(if *upper { "\\overset" } else { "\\underset" });
+            group(s, lim);
+            group(s, base);
+        }
+        Node::Matrix(rows, _) => {
+            let rows: Vec<String> = rows
+                .iter()
+                .map(|r| {
+                    r.iter()
+                        .map(|c| to_latex(c))
+                        .collect::<Vec<_>>()
+                        .join(" & ")
+                })
+                .collect();
+            environment(s, "matrix", &rows);
+        }
+        Node::EqArray(rows, _) => {
+            let rows: Vec<String> = rows.iter().map(|r| to_latex(r)).collect();
+            environment(s, "aligned", &rows);
+        }
+        Node::Accent { chr, base, .. } => {
+            let name = ACCENTS
+                .iter()
+                .find(|(_, c)| *c == Some(*chr))
+                .map_or("hat", |(n, _)| n);
+            s.push('\\');
+            s.push_str(name);
+            group(s, base);
+        }
+        Node::Bar { top, base, .. } => {
+            s.push_str(if *top { "\\overline" } else { "\\underline" });
+            group(s, base);
+        }
+        // No LaTeX of the subset above: the base alone.
+        Node::GroupChr { base, .. }
+        | Node::Boxed { base, .. }
+        | Node::BorderBox { base, .. }
+        | Node::Phantom { base, .. } => group(s, base),
+        Node::PreScripts { sub, sup, base, .. } => {
+            s.push_str("{}");
+            scripts(s, Some(sub), Some(sup));
+            group(s, base);
+        }
+    }
+}
+
+fn environment(s: &mut String, name: &str, rows: &[String]) {
+    s.push_str("\\begin{");
+    s.push_str(name);
+    s.push('}');
+    s.push_str(&rows.join(" \\\\ "));
+    s.push_str("\\end{");
+    s.push_str(name);
+    s.push('}');
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Written as LaTeX and read again, a formula is the same.
+    #[test]
+    fn latex_round_trip() {
+        for src in [
+            "a/b",
+            "x_i^2+1",
+            "(a+b)^n",
+            "√(3&x)",
+            "∑_(k=0)^n▒k^2",
+            "∫_0^1▒x",
+            "(n¦k)",
+            "n¦k",
+            "sin 〖x+1〗",
+            "lim_(x→0) y",
+            "■(a&b@c&d)",
+            "α+β≤π",
+            "x\u{302}",
+            "x=(-b±√(b^2-4ac))/2a",
+        ] {
+            let nodes = crate::unicode_math::parse(src);
+            let tex = to_latex(&nodes);
+            assert_eq!(to_omml(&tex), crate::to_omml(&nodes), "{src} → {tex}");
+        }
+        assert_eq!(
+            to_latex(&crate::unicode_math::parse("a/b+α")),
+            r"\frac{a}{b}+\alpha"
+        );
+    }
 
     /// The same equations in LaTeX and in UnicodeMath give the same OMML.
     // source: amsmath / LaTeX math documentation examples and their UnicodeMath (UTN #28) spellings.

@@ -2455,7 +2455,13 @@ impl Workbook {
             cell.value = v;
         }
         if spilled_changed {
-            self.clear_pass_caches();
+            if old_area == new_area {
+                // The same cells hold something; lists made while the formula was waiting read
+                // its results as they are.
+                self.clear_value_caches();
+            } else {
+                self.clear_pass_caches();
+            }
             // The readers of a fixed range follow in the same pass ([`Self::propagate`]).
             let moved = [old_area, new_area].into_iter().flatten();
             for a in moved.filter(|_| fixed.is_none()) {

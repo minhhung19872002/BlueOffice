@@ -632,6 +632,10 @@ fn sub_command(
         Command::SetLink { target, display } => {
             s.set_link(target, display)?;
         }
+        // A place in the document is a paragraph of the main text: not from here.
+        Command::SetLinkWith(spec) if spec.heading.is_none() => {
+            s.set_link_with(spec)?;
+        }
         Command::ChangeCase { mode } => {
             s.change_case(*mode)?;
         }
@@ -644,6 +648,9 @@ fn sub_command(
             day_first,
         } => {
             s.sort_paragraphs_by(*descending, *by, *day_first)?;
+        }
+        Command::SortText(sort) => {
+            s.sort_text(sort)?;
         }
         Command::SelectSentence { page, x, y } => {
             if let Some(p) = nav::hit_test(layout, hit_page.unwrap_or(*page), *x, *y - dy) {

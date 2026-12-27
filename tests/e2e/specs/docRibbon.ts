@@ -17,6 +17,7 @@ const MENU_OF: Record<string, [string, string]> = {
   'mailings.wizard': ['mailings.start', 'mergeData'],
   'mailings.finishEmail': ['mailings.finish', 'mergeFinish'],
   'references.removeToc': ['references.insertToc', 'toc'],
+  'references.customToc': ['references.insertToc', 'toc'],
   'review.spelling': ['review.spellingDialog', 'proofing'],
   'review.deleteAllComments': ['review.deleteComment', 'comments'],
   'review.pane': ['review.reviewingPane', 'markup'],

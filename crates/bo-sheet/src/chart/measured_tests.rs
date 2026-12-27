@@ -294,10 +294,11 @@ fn a_date_axis_keeps_the_time_between_the_points() {
 }
 
 /// A chart of so many points that only the peaks of their groups are drawn keeps them at their dates:
-/// a gap of 5 500 days in the middle of 11 000 stays empty.
+/// a gap of 5 500 days in the middle of 11 000, with two points each, stays empty.
 #[test]
 fn peaks_of_many_points_stand_at_their_dates() {
-    let days: Vec<String> = (0..11_000)
+    let days: Vec<String> = (0..22_000)
+        .map(|i| i / 2)
         .map(|i| (20_000 + i + if i < 5_500 { 0 } else { 5_500 }).to_string())
         .collect();
     let days: Vec<&str> = days.iter().map(String::as_str).collect();
@@ -311,6 +312,31 @@ fn peaks_of_many_points_stand_at_their_dates() {
         .map(|b| b[1][0] - b[0][0])
         .fold(0.0, f64::max);
     near(&[gap], &[(to - from) / 3.0], 1.0);
+}
+
+/// Days of thirty years in no order: the only high one stands at its own date.
+#[test]
+fn a_peak_among_unordered_dates_stands_at_its_own() {
+    let day = |i: u32| i * 7_919 % 11_000;
+    let days: Vec<String> = (0..11_000).map(|i| (20_000 + day(i)).to_string()).collect();
+    let days: Vec<&str> = days.iter().map(String::as_str).collect();
+    let values: Vec<f64> = (0..11_000)
+        .map(|i| if day(i) == 2_750 { 9.0 } else { 1.0 })
+        .collect();
+    let mut c = chart("column", &days, &[&values]);
+    c.legend = None;
+    c.axes.date = true;
+    let bars = shapes(&drawn(&c).0, default_color(None, 0));
+    let lefts = || bars.iter().map(|b| b[0]);
+    let (from, to) = (
+        lefts().fold(f64::MAX, f64::min),
+        lefts().fold(0.0, f64::max),
+    );
+    let top = bars.iter().map(|b| b[1]).fold(f64::MAX, f64::min);
+    let peak: Vec<f64> = (bars.iter().filter(|b| b[1] < top + 1.0))
+        .map(|b| b[0])
+        .collect();
+    near(&peak, &[from + (to - from) / 4.0], 0.5);
 }
 
 /// Where the texts of a 3-D chart of 828 × 343 pt on a slide are: the end of right-aligned ones, the

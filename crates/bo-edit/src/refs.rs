@@ -89,6 +89,27 @@ pub(crate) fn figure_label(instr: &str) -> Option<(String, bool)> {
         .map(|l| (l.trim().to_owned(), false))
 }
 
+/// The entries TC fields (§17.16.5.66) mark in a paragraph: their text and level (`\l`, 1 when
+/// absent). `\f` names the table they go to; `C`, or none, is the table of contents.
+pub(crate) fn toc_entries(atoms: &[Atom]) -> Vec<(String, u8)> {
+    fields::para_fields(atoms)
+        .into_iter()
+        .filter(|(i, _, _)| field_kind(i) == "TC")
+        .filter_map(|(i, _, _)| {
+            let sw = Instr::parse(&i, &["\\f", "\\l"]);
+            if sw.get("\\f").is_some_and(|f| !f.eq_ignore_ascii_case("c")) {
+                return None;
+            }
+            let text = sw.args.first()?.trim().replace("\\\\", "\\");
+            let level = sw
+                .get("\\l")
+                .and_then(|l| l.trim().parse().ok())
+                .unwrap_or(1);
+            (!text.is_empty()).then_some((text, u8::clamp(level, 1, 9)))
+        })
+        .collect()
+}
+
 /// The caption label (`SEQ label`, §17.16.5.56) of a paragraph and its text after the
 /// number (separators `: . - – —` left out).
 pub(crate) fn caption_of(atoms: &[Atom]) -> Option<(String, String)> {
@@ -119,6 +140,8 @@ pub(crate) struct Target {
     pub caption: Option<(String, String)>,
     /// Displayed paragraph text.
     pub text: String,
+    /// Text and level of its marked entries (§17.16.5.66 TC).
+    pub entries: Vec<(String, u8)>,
     /// `_Toc` bookmark name.
     pub name: String,
     /// Displayed page number (0 = unknown).
@@ -417,16 +440,21 @@ pub(crate) fn toc(
             let by_outline = t
                 .level
                 .filter(|l| (has_o || map.is_empty()) && (lo..=hi).contains(l));
-            let Some(level) = by_style.or(by_outline) else {
-                continue;
-            };
-            out.push(line(
-                &format!("TOC{level}"),
-                &t.text,
-                t,
-                !no_pages(level),
-                styles,
-            ));
+            // §17.16.5.68 \f: entries marked by TC fields, beside the headings.
+            let own = by_style
+                .or(by_outline)
+                .filter(|_| !t.text.is_empty())
+                .map(|l| (&t.text, l));
+            let marked = t.entries.iter().map(|(text, l)| (text, *l));
+            for (text, level) in own.into_iter().chain(marked) {
+                out.push(line(
+                    &format!("TOC{level}"),
+                    text,
+                    t,
+                    !no_pages(level),
+                    styles,
+                ));
+            }
         }
     }
     out
@@ -1131,7 +1159,12 @@ impl Session {
             .collect()
     }
 
-    fn mark_with_fields(&mut self, instr: &str, needles: &[String], other: &str) -> Result<usize> {
+    pub(crate) fn mark_with_fields(
+        &mut self,
+        instr: &str,
+        needles: &[String],
+        other: &str,
+    ) -> Result<usize> {
         let (a, b) = self.selection.ordered();
         let mut spots: Vec<(Pos, String)> = vec![(b, instr.to_owned())];
         if !needles.is_empty() {

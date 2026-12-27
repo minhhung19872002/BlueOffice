@@ -2085,7 +2085,7 @@ fn draw_body(
         }
         plots.push((p, v));
     }
-    let places = dense::thin(&mut plots);
+    let places = dense::thin(&mut plots, look.dates.is_some());
     // The points left stand at the dates of their groups.
     let dated = places.zip(look.dates.as_ref()).map(|(places, d)| {
         let at: Option<Vec<usize>> = places.iter().map(|i| d.at.get(*i).copied()).collect();

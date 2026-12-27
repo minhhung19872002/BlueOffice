@@ -1256,6 +1256,18 @@ function SheetEditorInner({
   /** Copied objects, and the text put on the clipboard for them. */
   const [copied] = useState(() => new LastCopy());
   const clearShape = useCallback(() => setShapeAt(null), []);
+  /**
+   * Deselects the objects `run` deletes before the engine answers, so that one clicked meanwhile
+   * stays selected. They are selected again when it refused and nothing else is.
+   */
+  const deleting = useCallback(async (run: () => Promise<unknown>) => {
+    let was: typeof shapeAt = null;
+    setShapeAt((now) => {
+      was = now;
+      return null;
+    });
+    if ((await run()) === null) setShapeAt((now) => now ?? was);
+  }, []);
   const [smartBox, setSmartBox] = useState<Rect | null>(null);
   const [smartArtDialog, setSmartArtDialog] = useState<{
     mode: 'insert' | 'edit';
@@ -4326,8 +4338,9 @@ function SheetEditorInner({
           return;
         }
         if (s.picks.length) {
-          await exec({ cmd: 'deleteObjects', sheet: s.sheet, ...objectsOf(s.picks) });
-          clearShape();
+          await deleting(() =>
+            exec({ cmd: 'deleteObjects', sheet: s.sheet, ...objectsOf(s.picks) }),
+          );
           return;
         }
         // Checkbox cells: values first, then the control (SHEET-CELL-001).
@@ -5607,9 +5620,9 @@ function SheetEditorInner({
     add(
       'chart.delete',
       async (s) => {
-        if (s.chart === null) return;
-        await exec({ cmd: 'deleteChart', sheet: s.sheet, index: s.chart });
-        clearShape();
+        const index = s.chart;
+        if (index !== null)
+          await deleting(() => exec({ cmd: 'deleteChart', sheet: s.sheet, index }));
       },
       { isEnabled: (s) => s.chart !== null },
     );
@@ -6116,6 +6129,7 @@ function SheetEditorInner({
     wordArtHub,
     barShown,
     clearShape,
+    deleting,
     selectShapes,
     shapeKey,
     toggleBar,

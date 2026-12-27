@@ -865,8 +865,8 @@ pub(crate) fn read(
             // Its text is that of the series.
             out.auto_title = out.title.is_none();
             (out.format.title_size, out.format.title_bold) = text_look(t, font);
-            // Titles name a font of the workbook.
-            out.format.title_plain = Some(false);
+            // Titles written out name a font of the workbook.
+            out.format.title_plain = out.title.is_some().then_some(false);
         }
     }
     if let Some(f) = chart.get(FRAME) {

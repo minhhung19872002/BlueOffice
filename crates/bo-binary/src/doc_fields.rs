@@ -32,7 +32,8 @@ struct Open {
     /// Whether another field is within.
     nested: bool,
     link: Option<Link>,
-    object: bool,
+    /// Of an object: the number of its storage.
+    object: Option<Option<u32>>,
     /// Its first item, when that is in this paragraph.
     start: Option<usize>,
     form: Option<FormField>,
@@ -47,8 +48,9 @@ pub(crate) struct Line {
     /// The character run read last, by the file offsets it has.
     pub run: Option<(Range<u32>, Chp)>,
     fields: Vec<Open>,
-    /// Whether there was a field with an object.
-    pub objects: bool,
+    /// The objects among the items: the first one of what each shows, the code of its field
+    /// and the number of its storage.
+    pub objects: Vec<(Option<usize>, String, Option<u32>)>,
 }
 
 fn fld_char(kind: &str, locked: bool) -> RunContent {
@@ -144,11 +146,14 @@ impl Line {
             return;
         };
         f.in_value = true;
-        // The object itself is not read: its picture stays without the field around it.
+        // The picture of an object stays without the field around it.
         if let (Some(start), true) = (f.start, is_object(&f.code)) {
-            f.object = true;
-            self.objects = true;
+            f.object = Some(chp.place);
             self.keep_markup(start);
+            let from = self.items.len();
+            if let Some(f) = self.fields.last_mut() {
+                f.start = Some(from);
+            }
             return;
         }
         if let (Some(start), false, Some(link)) = (f.start, f.nested, link_of(&f.code)) {
@@ -165,7 +170,11 @@ impl Line {
         let Some(f) = self.fields.pop() else {
             return;
         };
-        if f.link.is_some() || f.object {
+        if let Some(id) = f.object {
+            self.objects.push((f.start, f.code, id));
+            return;
+        }
+        if f.link.is_some() {
             return;
         }
         if let (Some(shape), Some(start)) = (f.shape, f.start) {

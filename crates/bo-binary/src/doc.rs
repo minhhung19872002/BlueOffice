@@ -11,6 +11,7 @@ use crate::doc_fields::is_mark;
 use crate::doc_format::{apply_chp, apply_pap, Chp, Mark, Pap};
 use crate::doc_lists::{beside_level, Lists};
 use crate::doc_lost::DocLost;
+use crate::doc_objects::{self, Object};
 use crate::doc_review::{before_wall, prop_mark, Marks, Who};
 use crate::doc_section::sections;
 use crate::doc_shapes::Drawings;
@@ -78,6 +79,7 @@ fn read(bytes: &[u8], opts: &DocOptions) -> Result<(Document, BTreeSet<DocLost>)
         Vec::new()
     };
     let mut reader = Reader::new(&word, &table, data, &fib)?;
+    reader.objects = doc_objects::read(&mut cfb);
     let mut lost = BTreeSet::new();
     let mut doc = reader.document();
     lost.append(&mut reader.unread);
@@ -462,6 +464,7 @@ pub(crate) struct Reader {
     /// Where locked fields end.
     pub locked: HashSet<usize>,
     pub drawings: Drawings,
+    pub objects: HashMap<u32, Object>,
 }
 
 impl Reader {
@@ -515,6 +518,7 @@ impl Reader {
             changes: HashMap::new(),
             locked: HashSet::new(),
             drawings: Drawings::parse(word, table, fib),
+            objects: HashMap::new(),
         })
     }
 

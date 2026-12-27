@@ -50,12 +50,7 @@ import {
   wheelScrollPt,
   type FontMetrics,
 } from './gridFeel';
-import {
-  equationMenu,
-  shapeEquations,
-  SheetEquationDialog,
-  type EquationBox,
-} from './equations';
+import { equationMenu, shapeEquations, SheetEquationDialog, type EquationBox } from './equations';
 import { clickTab, groupable, groupedSheetHost, SheetGroup } from './sheetGroup';
 import { MoveCopySheetDialog, UnhideSheetDialog } from './sheetTabs';
 import { DRAG_SCROLL_MS, dragScrollPt, dragStep } from './dragScroll';
@@ -9078,19 +9073,19 @@ function SheetEditorInner({
         (id === 'equation.edit' && !shapeEquation) || (id === 'shape.editText' && shapeEquation)
           ? undefined
           : id === 'sheet.tabColor'
-          ? {
-              id,
-              label: t('contextMenu.tabColor'),
-              onSelect: () => setTabMenu({ sheet: m.sheet ?? sheet, x: m.x, y: m.y }),
-            }
-          : CELL_MENUS[id]
             ? {
                 id,
-                label: t(`sheetRibbon.cmd.${id}`),
-                submenu: resolveMenu(CELL_MENUS[id], menuLookup),
-                onSelect: () => undefined,
+                label: t('contextMenu.tabColor'),
+                onSelect: () => setTabMenu({ sheet: m.sheet ?? sheet, x: m.x, y: m.y }),
               }
-            : menuLook(menuLookup(id)),
+            : CELL_MENUS[id]
+              ? {
+                  id,
+                  label: t(`sheetRibbon.cmd.${id}`),
+                  submenu: resolveMenu(CELL_MENUS[id], menuLookup),
+                  onSelect: () => undefined,
+                }
+              : menuLook(menuLookup(id)),
       ),
     focusInput,
   );

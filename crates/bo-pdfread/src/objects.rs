@@ -435,6 +435,7 @@ impl PdfDocument {
                 &own
             }
         };
+        self.images.scale = 0.0;
         let mut shared = Shared {
             doc,
             fonts: &mut self.fonts,

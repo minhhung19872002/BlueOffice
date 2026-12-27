@@ -43,6 +43,29 @@ fn attr_any<'a>(el: &'a XmlElement, local: &str) -> Option<&'a str> {
         .map(|(_, v)| v.as_str())
 }
 
+/// The picture of a list bullet (`w:numPicBullet`, ECMA-376 Part 1, §17.9.20): the
+/// relationship id of its data and its size in EMU, from the VML shape or the drawing.
+pub(crate) fn bullet_picture(xml: &str, part: &str) -> Option<(String, i64, i64)> {
+    let dom = bo_drawingml::dom::parse(xml.as_bytes(), part).ok()?;
+    if let Some(shape) = find_local(&dom, "shape") {
+        let data = find_local(shape, "imagedata")?;
+        let id = attr_any(data, "id").or_else(|| attr_any(data, "relid"))?;
+        let style = shape.attr("style").unwrap_or_default();
+        let len = |k: &str| {
+            style.split(';').find_map(|kv| {
+                let (n, v) = kv.split_once(':')?;
+                n.trim().eq_ignore_ascii_case(k).then(|| css_len(v))?
+            })
+        };
+        return Some((id.to_owned(), len("width")?, len("height")?));
+    }
+    // §17.3.3.9 drawing: §20.4.2.7 extent, §20.1.8.13 blip.
+    let extent = find_local(&dom, "extent")?;
+    let size = |k: &str| extent.attr(k)?.parse::<i64>().ok();
+    let id = attr_any(find_local(&dom, "blip")?, "embed")?;
+    Some((id.to_owned(), size("cx")?, size("cy")?))
+}
+
 /// Read a `w:object` element (`xml`, from part `part`). `rel` resolves a relationship
 /// id to (target part name or external URI, external?). `None` when the object has
 /// no preview picture or no `o:OLEObject` (it then stays verbatim, unrendered).

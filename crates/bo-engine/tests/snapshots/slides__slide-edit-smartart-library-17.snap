@@ -15,9 +15,9 @@ transform [1.000 0.000 0.000 1.000 96.0 108.0]
   transform [1.000 0.000 0.000 1.000 12.8 119.3]
     text 8.0pt 104.3,22.5 #ffffffff "Hà "
     text 8.0pt 114.9,22.5 #ffffffff "Nội"
-    text 6.4pt 103.8,30.8 #ffffffff "• "
-    text 6.4pt 108.4,30.8 #ffffffff "Thủ "
-    text 6.4pt 119.7,30.8 #ffffffff "đô"
+    text 6.4pt 103.7,30.6 #ffffffff "• "
+    text 6.4pt 108.4,30.6 #ffffffff "Thủ "
+    text 6.4pt 119.8,30.6 #ffffffff "đô"
   pop transform
   path n=5 [268.8 8.8 499.2 111.4] fill=#e7ecf2ff
   path n=5 [268.8 8.8 499.2 111.4] stroke=#c2571aff w2.00
@@ -28,7 +28,7 @@ transform [1.000 0.000 0.000 1.000 96.0 108.0]
   path n=9 [268.8 119.3 499.2 166.7] fill=#c2571aff
   path n=9 [268.8 119.3 499.2 166.7] stroke=#ffffffff w1.00
   transform [1.000 0.000 0.000 1.000 268.8 119.3]
-    text 11.0pt 106.1,27.5 #ffffffff "Huế"
+    text 11.0pt 106.1,27.4 #ffffffff "Huế"
   pop transform
   path n=5 [524.8 8.8 755.2 111.4] fill=#e7ecf2ff
   path n=5 [524.8 8.8 755.2 111.4] stroke=#c2571aff w2.00
@@ -39,8 +39,8 @@ transform [1.000 0.000 0.000 1.000 96.0 108.0]
   path n=9 [524.8 119.3 755.2 166.7] fill=#c2571aff
   path n=9 [524.8 119.3 755.2 166.7] stroke=#ffffffff w1.00
   transform [1.000 0.000 0.000 1.000 524.8 119.3]
-    text 11.0pt 96.2,27.5 #ffffffff "Đà "
-    text 11.0pt 110.8,27.5 #ffffffff "Nẵng"
+    text 11.0pt 96.3,27.4 #ffffffff "Đà "
+    text 11.0pt 110.9,27.4 #ffffffff "Nẵng"
   pop transform
   path n=5 [12.8 184.3 243.2 286.9] fill=#e7ecf2ff
   path n=5 [12.8 184.3 243.2 286.9] stroke=#c2571aff w2.00
@@ -51,7 +51,7 @@ transform [1.000 0.000 0.000 1.000 96.0 108.0]
   path n=9 [12.8 294.8 243.2 342.2] fill=#c2571aff
   path n=9 [12.8 294.8 243.2 342.2] stroke=#ffffffff w1.00
   transform [1.000 0.000 0.000 1.000 12.8 294.8]
-    text 11.0pt 96.8,27.5 #ffffffff "Cần "
-    text 11.0pt 116.2,27.5 #ffffffff "Thơ"
+    text 11.0pt 96.8,27.4 #ffffffff "Cần "
+    text 11.0pt 116.1,27.4 #ffffffff "Thơ"
   pop transform
 pop transform

@@ -415,6 +415,7 @@ export {
   type BackstageProps,
   type BackstageSection,
 } from './Backstage';
+export { BackstageBlank, BackstageColumns, BackstageTiles } from './BackstageTiles';
 export {
   loadPinned,
   pinnedKey,

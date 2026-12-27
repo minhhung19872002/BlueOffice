@@ -647,6 +647,24 @@ impl ListCounters {
                 }
             }
         }
+        // Upper levels passed over count as used: "1.1.1" as the first number of a list is
+        // followed by "1.2" (measured, layout round 18: 15 lists of numbers, letters and
+        // bullets).
+        for (k, v) in entry
+            .iter_mut()
+            .enumerate()
+            .take(il)
+            .filter(|(_, v)| **v == 0)
+        {
+            let set = num
+                .start_overrides
+                .iter()
+                .find(|(l, _)| usize::from(*l) == k);
+            *v = match set {
+                Some((_, start)) => *start,
+                None => level_of(k as u8).map_or(1, |l| l.start),
+            };
+        }
         if entry[il] == 0 {
             // §17.9.26 startOverride, else the level's §17.9.25 start.
             entry[il] = num
@@ -699,6 +717,40 @@ impl ListCounters {
         let label = symbol_font_text(&label, level.rpr.font.as_deref());
         Some((label, level.rpr.clone(), level.suffix.clone()))
     }
+}
+
+/// The picture a list level shows instead of its text (§17.9.9 lvlPicBulletId), for a label
+/// in `size` pt text. Measured (layout round 18, 14 pictures at 7 sizes): one that has its
+/// natural size in the file is `size` − 2 pt high; another stated size scales it.
+pub(crate) fn label_picture(doc: &Document, n: NumRef, size: f32) -> Option<bo_model::Image> {
+    let num = doc.numbering.nums.iter().find(|x| x.id == n.num_id)?;
+    let list = doc.numbering.abstracts.iter();
+    let list = list.clone().find(|a| a.id == num.abstract_id)?;
+    let p = list.levels.iter().find(|l| l.ilvl == n.ilvl)?;
+    let p = p.picture.as_deref()?;
+    let (w, h) = (p.width.to_pt(), p.height.to_pt());
+    let data = doc.media.get(&p.media)?;
+    let natural = crate::page_fill::image_points(data).map_or(h, |s| s.1);
+    let scale = (size - 2.0) / natural;
+    if !scale.is_finite() || scale <= 0.0 || w <= 0.0 || h <= 0.0 {
+        return None;
+    }
+    // A picture stated far too large for its data stays drawable (1584 pt: the largest page).
+    let scale = scale.min(1584.0 / w.max(h));
+    Some(bo_model::Image {
+        media: p.media.clone(),
+        width: bo_model::Emu::from_pt(w * scale),
+        height: bo_model::Emu::from_pt(h * scale),
+        anchor: None,
+        crop: None,
+        rotation: 0,
+        description: String::new(),
+        shape: None,
+        format: None,
+        ole: None,
+        label: None,
+        src: None,
+    })
 }
 
 /// Bullets written in a symbol font's private-use range (U+F020–U+F0FF, ECMA-376 Part 1

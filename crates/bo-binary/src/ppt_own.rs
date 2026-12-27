@@ -3,7 +3,7 @@
 //! The records have no place for the indents of paragraphs that a shape sets itself, and know
 //! some presets only by their points; the reference application takes both from there.
 
-use crate::ppt_draw::PptRichText;
+use crate::ppt_draw::{PptRichText, Props, METRO_BLOB};
 use bo_opc::{Limits, Package};
 
 /// Gives the paragraphs of `text` the indents of the element in the `metroBlob`. Nothing is
@@ -38,6 +38,13 @@ pub(crate) fn indents(blob: &[u8], text: &mut PptRichText) {
             p.indent = Some(v);
         }
     }
+}
+
+/// The preset a shape known by its points (pVertices, §2.3.6.7: an array, so a complex property)
+/// was made from.
+pub(crate) fn shape_preset(props: &Props) -> Option<(String, Vec<(String, i64)>)> {
+    props.complex(0x0145)?;
+    preset(props.complex(METRO_BLOB)?)
 }
 
 /// The preset geometry of the element (ECMA-376 Part 1, §20.1.9.18 prstGeom) with its adjust
@@ -184,6 +191,13 @@ mod tests {
             Some(("heart".to_owned(), Vec::new()))
         );
         assert_eq!(of("<a:custGeom/>"), None);
+
+        // From the properties as they are read from the file: only a shape known by its points.
+        let mut props = Props::default();
+        props.set_complex(METRO_BLOB, blob(r#"<a:prstGeom prst="heart"/>"#));
+        assert_eq!(shape_preset(&props), None);
+        props.set_complex(0x0145, vec![0; 6]);
+        assert_eq!(shape_preset(&props), Some(("heart".to_owned(), Vec::new())));
     }
 
     #[test]

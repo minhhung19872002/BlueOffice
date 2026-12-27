@@ -1352,6 +1352,11 @@ fn refresh_cache(
             .map(|i| i as u32);
     }
     for (oi, of) in old.iter().enumerate().filter(|(_, f)| f.derived) {
+        // A group field goes with the field it groups (§18.10.1.27 fieldGroup/@base).
+        let base = of.group.as_ref().and_then(|g| g.base);
+        if base.is_some_and(|b| map.get(b as usize).copied().flatten().is_none()) {
+            continue;
+        }
         map[oi] = Some(fields.len() as u32);
         fields.push(PivotCacheField {
             items: Vec::new(),

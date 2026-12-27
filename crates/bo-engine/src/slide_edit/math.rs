@@ -227,7 +227,7 @@ fn lay(
             fonts,
         )?
     } else {
-        let b = rich::text_box(p, ops::node_at(pres, slide, &p.path)?);
+        let b = rich::text_box(pres, slide, p, ops::node_at(pres, slide, &p.path)?);
         (rich::geometry(pres, slide, s, &b, fonts)?, b)
     };
     let xml = equation::zone_xml(s, index)?;
@@ -382,7 +382,7 @@ pub(super) fn fit(
     if !shrinks || !only {
         return Ok(());
     }
-    let b = rich::text_box(p, &n);
+    let b = rich::text_box(tx.pres, slide, p, &n);
     let Some(g) = rich::geometry(tx.pres, slide, s, &b, fonts) else {
         return Ok(());
     };

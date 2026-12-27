@@ -1314,10 +1314,9 @@ fn copies_keep_effect_sounds_and_how_clips_play() {
     let r = e.slide_insert_picture(wav.clone(), "clip.wav").unwrap();
     assert!(r.error.is_none(), "{:?}", r.error);
     let clip = r.selection[0].id;
-    run(
-        &mut e,
-        r#"{"cmd":"mediaPlayback","start":"auto","loop":true}"#,
-    );
+    let auto = serde_json::from_str(r#"{"cmd":"mediaPlayback","start":"auto","loop":true}"#);
+    let r = e.slide_media_command(auto.unwrap()).unwrap();
+    assert!(r.error.is_none(), "{:?}", r.error);
     let nodes = |e: &Engine| {
         let t = e.presentation().unwrap().slides[0].timing.clone().unwrap();
         (t.others.iter())

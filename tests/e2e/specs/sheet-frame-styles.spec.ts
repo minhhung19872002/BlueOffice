@@ -144,7 +144,7 @@ test('BlueSheet: a new slicer style joins the workbook styles and comes back fro
   await dlg.getByTestId('frame-style-name').fill('Kiểu bộ lọc Bluestar');
   await dlg.getByTestId('frame-style-ok').click();
   await expect(dlg.getByRole('alert')).toBeVisible();
-  await dlg.getByRole('button', { name: 'Huỷ' }).click();
+  await dlg.getByRole('button', { name: 'Hủy' }).click();
   await expect(dlg).toHaveCount(0);
   // Selected items green, the items not chosen pale yellow; the preview shows them.
   await newStyle(page, 'Bộ lọc xanh lá', [

@@ -322,7 +322,30 @@ export function Gallery({
 /** "Aa" in the theme's fonts over a strip of its colours. */
 function ThemeTile({ choice, name }: { choice: SlideDesignChoice; name: string }) {
   return (
-    <span className={styles.theme}>
+    <span
+      className={styles.theme}
+      style={
+        choice.background && {
+          background: `linear-gradient(#${choice.background[0]}, #${choice.background[1]})`,
+        }
+      }
+    >
+      <span className={styles.themeDecor} aria-hidden="true">
+        {choice.decor?.map(({ rect: [x, y, w, h], ...d }, i) => (
+          <span
+            key={i}
+            style={{
+              left: `${x}%`,
+              top: `${y}%`,
+              width: `${w}%`,
+              height: `${h}%`,
+              borderRadius: d.round ? '50%' : undefined,
+              background: d.to ? `linear-gradient(90deg, #${d.color}, #${d.to})` : `#${d.color}`,
+              opacity: d.opacity / 100,
+            }}
+          />
+        ))}
+      </span>
       <span
         className={styles.themeAa}
         style={choice.fonts ? { fontFamily: choice.fonts[0] } : undefined}
@@ -1150,6 +1173,8 @@ export function insertTab(
   zoomItems: RibbonItem[],
   /** Windows and screens can be captured here. */
   capture = false,
+  /** Equation ▾. */
+  equation?: RibbonItem,
 ): RibbonTab {
   const { t, item } = c;
   const { named, tiny, split, drop } = kit(c);
@@ -1228,7 +1253,10 @@ export function insertTab(
       {
         id: 'symbols',
         label: t('ribbon.groups.symbols'),
-        items: [item('insert.symbol', t('commands.insert.symbol'), null)],
+        items: [
+          ...(equation ? [equation] : []),
+          item('insert.symbol', t('commands.insert.symbol'), null),
+        ],
       },
       {
         id: 'media',

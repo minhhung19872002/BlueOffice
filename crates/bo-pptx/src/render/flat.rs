@@ -50,7 +50,7 @@ pub struct FlatRun {
     pub color: Option<[u8; 3]>,
     /// Latin typeface (theme fonts resolved).
     pub font: Option<String>,
-    /// Address of a hyperlink out of the file (§21.1.2.3.5 hlinkClick).
+    /// Where a click on the text leads ([`crate::build::ShapeSpec::link`]).
     pub link: Option<String>,
 }
 
@@ -83,6 +83,8 @@ pub struct FlatShape {
     /// The groups around the shape (§19.3.1.22 grpSp), outermost first, by a number of their own
     /// on the slide. The shapes of a group follow each other.
     pub group: Vec<u32>,
+    /// Where a click leads ([`crate::build::ShapeSpec::link`]).
+    pub link: Option<String>,
     /// Preset geometry (§20.1.10.56); `line` for a connector or line.
     pub geometry: String,
     /// Placeholder type of a slide placeholder (`title`, `ctrTitle`, `subTitle`, `body`,
@@ -431,15 +433,26 @@ fn emu(pt: f64) -> i64 {
     (pt * EMU_PT).round() as i64
 }
 
-/// The address of a run's click hyperlink when it leads out of the file; a jump to a slide or an
-/// action has none.
-fn link_of(cx: &Ctx<'_>, props: &bo_model::slide::RunProps) -> Option<String> {
-    let h = props.extra.iter().find(|e| e.xml.name == "a:hlinkClick")?;
-    let rid = h.xml.attr("r:id").filter(|r| !r.is_empty())?;
-    cx.rels
+/// Where the click hyperlink among `extra` leads, as [`crate::build::ShapeSpec::link`] says it;
+/// other actions (macros, programs, custom shows) have none.
+fn link_of(cx: &Ctx<'_>, extra: &[bo_model::slide::Extra]) -> Option<String> {
+    let h = &extra.iter().find(|e| e.xml.name == "a:hlinkClick")?.xml;
+    let action = h.attr("action").unwrap_or_default();
+    if action.starts_with(crate::build::SHOW_JUMP) {
+        return Some(action.to_owned());
+    }
+    let rid = h.attr("r:id").filter(|r| !r.is_empty())?;
+    let r = cx.rels.iter().find(|r| r.id == rid)?;
+    if r.external {
+        return Some(r.target.clone());
+    }
+    let part = bo_opc::resolve_target(cx.part, &r.target);
+    let at = cx
+        .pres
+        .slides
         .iter()
-        .find(|r| r.id == rid && r.external)
-        .map(|r| r.target.clone())
+        .position(|s| s.info.part_name == part)?;
+    Some(format!("#{}", at + 1))
 }
 
 /// The paragraphs of a text body with their effective formatting.
@@ -471,7 +484,7 @@ fn paragraphs(cx: &Ctx<'_>, tb: &TextBody, stack: &TextStyleStack) -> Vec<FlatPa
                 font: rp.latin.as_ref().map(|f| {
                     bo_drawingml::theme::resolve_typeface(cx.theme, &f.typeface).to_owned()
                 }),
-                link: link_of(cx, props),
+                link: link_of(cx, &props.extra),
             };
             match runs.last_mut() {
                 Some(last)
@@ -645,6 +658,7 @@ fn node(
                 media: None,
                 source_id: None,
                 group: Vec::new(),
+                link: link_of(cx, &s.nv.cnv_extra),
                 shadow: super::shadow_of(cx, props.effects.as_ref(), style)
                     .map(|sh| flat_shadow(cx, &sh, fph)),
                 geometry,
@@ -707,6 +721,7 @@ fn node(
                 _ => None,
             };
             out.push(FlatShape {
+                link: link_of(cx, &c.nv.cnv_extra),
                 geometry: if path.is_some() { "rect" } else { "line" }.into(),
                 path,
                 x: px,
@@ -754,6 +769,7 @@ fn node(
             let (line, lph) = effective_line(cx, p.props.line.as_ref(), p.style.as_ref());
             let (px, py, pw, ph) = place(&frame, r);
             out.push(FlatShape {
+                link: link_of(cx, &p.nv.cnv_extra),
                 geometry: "rect".into(),
                 x: px,
                 y: py,
@@ -841,8 +857,11 @@ fn node(
             }
             // Two groups of one level never start at the same shape.
             let id = u32::try_from(first).unwrap_or(u32::MAX);
+            // A click on the group is one on each of its shapes without a link of its own.
+            let link = link_of(cx, &g.nv.cnv_extra);
             for s in &mut out[first..] {
                 s.group.insert(0, id);
+                s.link = s.link.take().or_else(|| link.clone());
             }
         }
         ShapeNode::Frame(f) => {
@@ -894,6 +913,7 @@ fn node(
                     let (px, py, pw, ph) = place(&frame, r);
                     #[allow(clippy::cast_possible_truncation)]
                     out.push(FlatShape {
+                        link: link_of(cx, &f.nv.cnv_extra),
                         geometry: "rect".into(),
                         x: px,
                         y: py,
@@ -915,6 +935,7 @@ fn node(
             };
             let (px, py, pw, ph) = place(&frame, r);
             out.push(FlatShape {
+                link: link_of(cx, &f.nv.cnv_extra),
                 geometry: "table".into(),
                 x: px,
                 y: py,

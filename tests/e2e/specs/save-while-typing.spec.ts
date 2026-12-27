@@ -77,7 +77,12 @@ test('BlueSlide: what is typed while the file is written stays unsaved', async (
   await page.getByTestId('notes-editor').click();
   await page.keyboard.press('Control+End');
   await page.keyboard.insertText('trước');
-  await check(page, () => page.keyboard.insertText(' sau'));
+  await check(page, async () => {
+    await page.keyboard.insertText(' sau');
+    // Out of the notes: the text is in the presentation, no longer a draft of the box.
+    await page.getByTestId('thumb-1').click();
+    await expect(page.getByTestId('slide-status')).toHaveText(/^Slide 2 \//);
+  });
 });
 
 test('BlueSheet: what is entered while the file is written stays unsaved', async ({ page }) => {

@@ -1,0 +1,3 @@
+windows: clippy --workspace --all-targets --keep-going -- -D warnings
+web: lint
+web: e2e --project=chromium unsaved text-scale region recovery-sheet-slide doc-recovery

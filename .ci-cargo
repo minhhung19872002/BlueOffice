@@ -1,0 +1,3 @@
+linux: test -p bo-binary -p bo-odf -p bo-pptx -p bo-edit -p bo-engine -p bo-pdfread --no-fail-fast
+windows: clippy --workspace --all-targets -- -D warnings
+web: e2e slide-equation doc-paste --no-deps --project=chromium

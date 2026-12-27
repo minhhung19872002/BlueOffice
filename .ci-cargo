@@ -1,0 +1,3 @@
+web: --filter=!@blueoffice/e2e -r --no-bail test
+web: typecheck
+web: e2e paste --no-deps --project=clipboard

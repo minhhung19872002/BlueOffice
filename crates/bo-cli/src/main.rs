@@ -409,6 +409,10 @@ enum ScriptAction {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
+    // The language of texts that charts generate, as in the desktop apps.
+    if let Ok(tag) = std::env::var("BLUEOFFICE_LOCALE") {
+        bo_sheet::numfmt::set_interface_language(&tag);
+    }
     // Map chart boundary datasets (CORE-CHART-006): every folder with a `dataset.json` under
     // BLUEOFFICE_MAPS_DIR (e.g. `assets/maps`, holding `vn-provinces/` once approved data exists).
     if let Some(dir) = std::env::var_os("BLUEOFFICE_MAPS_DIR") {

@@ -91,6 +91,8 @@ pub(crate) fn parse_chartex(dom: &Node, raw: &[u8], part: &str) -> Option<Chart>
         .map(text_of)
         .map(|t| t.trim().to_owned())
         .filter(|t| !t.is_empty());
+    // A title without text is there with the application's words.
+    out.auto_title = out.title.is_none() && chart.child("title").is_some();
     out.legend = chart
         .child("legend")
         .map(|l| l.attr("pos").unwrap_or("t").to_owned());
@@ -376,6 +378,8 @@ pub fn chartex_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
             escape(t)
         );
         out.push_str("</cx:title>");
+    } else if chart.auto_title {
+        out.push_str("<cx:title pos=\"t\" align=\"ctr\" overlay=\"0\"/>");
     }
     out.push_str("<cx:plotArea><cx:plotAreaRegion>");
     let layout = match kind {

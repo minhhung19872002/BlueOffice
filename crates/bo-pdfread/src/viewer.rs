@@ -97,8 +97,11 @@ impl PdfDocument {
             .and_then(|m| m.get(b"Marked").ok())
             .and_then(|o| o.as_bool().ok())
             .unwrap_or(false);
-        let head = &self.bytes[..self.bytes.len().min(1024)];
-        let linearized = head.windows(11).any(|w| w == b"/Linearized");
+        let head = self.bytes.get(0..self.bytes.len().min(1024));
+        let linearized = head
+            .unwrap_or_default()
+            .windows(11)
+            .any(|w| w == b"/Linearized");
         let enc = doc
             .trailer_ref()
             .get(b"Encrypt")

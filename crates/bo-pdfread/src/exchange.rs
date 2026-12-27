@@ -386,6 +386,9 @@ impl PdfDocument {
                 refs.push(Object::Reference(out.add_object(o)));
             }
         }
+        if let Some(e) = self.fault() {
+            return Err(e.to_owned());
+        }
         let mut fdf = Dictionary::new();
         fdf.set("Annots", refs);
         fdf.set("F", text_obj(file));
@@ -544,7 +547,11 @@ impl PdfDocument {
                 for (k, v) in &s.dict {
                     nd.set(k.clone(), self.copy_in(src, v, map));
                 }
-                Object::Stream(Stream::new(nd, s.content.clone()).with_compression(false))
+                // What cannot be read is told by [`PdfDocument::fault`].
+                Object::Stream(
+                    Stream::new(nd, src.data(s).unwrap_or_default().into_owned())
+                        .with_compression(false),
+                )
             }
             other => other.clone(),
         }
@@ -918,7 +925,11 @@ fn copy_object(
             for (k, v) in &s.dict {
                 nd.set(k.clone(), copy_object(src, dst, v, map, depth + 1));
             }
-            Object::Stream(Stream::new(nd, s.content.clone()).with_compression(false))
+            // What cannot be read is told by [`PdfDocument::fault`].
+            Object::Stream(
+                Stream::new(nd, src.data(s).unwrap_or_default().into_owned())
+                    .with_compression(false),
+            )
         }
         other => other.clone(),
     }

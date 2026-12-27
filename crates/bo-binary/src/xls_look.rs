@@ -630,7 +630,7 @@ pub(crate) fn read_frame(
                     continue;
                 }
                 frame.filter.record(rec.typ, d, rules.dxfs, &look.palette);
-                let _ = frame.record(rec, look, &mut ws, &mut view, &mut lost);
+                let _ = frame.record(rec, look, &mut ws, &mut view);
                 continue;
             }
         };
@@ -677,7 +677,6 @@ impl Frame {
         look: &Look,
         ws: &mut Worksheet,
         view: &mut SheetView,
-        lost: &mut BTreeSet<Lost>,
     ) -> Result<()> {
         let d = rec.data;
         let p = &mut ws.page_setup;
@@ -1205,7 +1204,7 @@ mod tests {
                 let mut ws = Worksheet::default();
                 let mut view = SheetView::default();
                 let mut frame = Frame::default();
-                let _ = frame.record(Rec { typ, data: &data }, &look, &mut ws, &mut view, &mut BTreeSet::new());
+                let _ = frame.record(Rec { typ, data: &data }, &look, &mut ws, &mut view);
                 frame.finish(&mut ws, view);
             }
         }

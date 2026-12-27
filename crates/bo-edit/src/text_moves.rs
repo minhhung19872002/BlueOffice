@@ -112,7 +112,12 @@ impl Session {
             return Ok(());
         };
         let id = cut.id;
-        let clip = live_paras(crate::paste::clip_blocks(internal)?);
+        let blocks = crate::paste::clip_blocks(internal)?;
+        // Tables and whole controls are a deletion and an insertion.
+        if !crate::clip::flows(&blocks) {
+            return Ok(());
+        }
+        let clip = live_paras(blocks);
         let text = clip.iter().map(text_of).collect::<Vec<_>>().join("\n");
         if text.is_empty() || self.deletion_text(id) != text {
             return Ok(());

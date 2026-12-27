@@ -1130,9 +1130,14 @@ function EditorInner({
     [platform, store, t, onDocumentOpened, slots, offerCopies],
   );
 
-  /** Show `file` in this window; the changes of the open document are already settled. */
+  /** Show `file` in this window; the changes of the open document are already settled. True when it is open. */
   const openHere = useCallback(
-    async (file: OpenedFile, doc?: StoredDocument, password?: string, editTemplate = false) => {
+    async (
+      file: OpenedFile,
+      doc?: StoredDocument,
+      password?: string,
+      editTemplate = false,
+    ): Promise<boolean> => {
       store.setState({ status: { kind: 'busy', key: 'status.loading' } });
       try {
         const { info, plan } = await slots.during(async () => {
@@ -1178,6 +1183,7 @@ function EditorInner({
             path: file.path,
             openedAt: Date.now(),
           });
+        return true;
       } catch (e) {
         // Encrypted file ([MS-OFFCRYPTO]): ask for the password and retry.
         const msg = e instanceof Error ? e.message : String(e);
@@ -1186,9 +1192,10 @@ function EditorInner({
             status: { kind: 'idle' },
             passwordPrompt: { file, doc: doc ?? null, wrong: msg.includes(WRONG_PASSWORD) },
           });
-          return;
+          return false;
         }
         fail('errors.open', e);
+        return false;
       }
     },
     [platform, store, fail, loaded, slots],
@@ -1206,9 +1213,8 @@ function EditorInner({
   // Asks about unsaved changes before another document takes the place of this one.
   const mayLeave = useRef<() => Promise<boolean>>(() => Promise.resolve(true));
   const openFile = useCallback(
-    async (...args: Parameters<typeof openHere>) => {
-      if (await mayLeave.current()) await openHere(...args);
-    },
+    async (...args: Parameters<typeof openHere>) =>
+      (await mayLeave.current()) && (await openHere(...args)),
     [openHere],
   );
 
@@ -4206,7 +4212,8 @@ function EditorInner({
         // The copy: the current state saved, opened as a new untitled document, then rewritten.
         const bytes = await platform.engine.saveDocx();
         const name = translatedName(store.getState().doc?.name ?? 'document.docx', to);
-        await openFile({ bytes, name });
+        // Kept open (Cancel, or the copy failed): the original is not rewritten.
+        if (!(await openFile({ bytes, name }))) return;
         await controller.current?.run({ cmd: 'translationApply', segments });
         return i18nInstance.t('translate.done.document', { name, count: segments.length });
       },

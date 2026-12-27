@@ -391,9 +391,9 @@ impl PdfDocument {
         if self.doc.encryption_state.is_some() {
             return Err("an encrypted document is reverted by opening it again".into());
         }
-        let bytes = self.bytes.as_ref().clone();
+        let bytes = self.bytes.clone();
         let fonts = std::mem::take(&mut self.fonts);
-        *self = PdfDocument::open(bytes, fonts)?;
+        *self = PdfDocument::open_bytes(bytes, fonts, "")?;
         Ok(())
     }
 

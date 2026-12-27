@@ -163,6 +163,10 @@ mod groups25;
 // Articles panel (round 25).
 #[path = "reader_articles25_win.rs"]
 mod articles25;
+// Cross References panel (round 35).
+#[path = "reader_refs35_win.rs"]
+mod refs35;
+pub(crate) use refs35::Ref35;
 // Everyday form filling: formats, ranges, choices, keys (round 31).
 #[path = "reader_fill31_win.rs"]
 mod fill31;
@@ -186,6 +190,9 @@ mod access32;
 // Tab, Space and the arrows in the dialogs drawn here (round 32).
 #[path = "reader_lock33_win.rs"]
 mod lock33;
+// What a protected document allows (round 35).
+#[path = "reader_rights35_win.rs"]
+mod rights35;
 // Clicks stay with what lies over the page (round 34).
 #[path = "reader_layer34_win.rs"]
 mod layer34;
@@ -217,8 +224,10 @@ const WHITE: Rgba = Rgba(255, 255, 255, 255);
 const CLOSE_BG: Rgba = Rgba(0xC4, 0x2B, 0x1C, 255);
 /// Page thumbnails measured on the reference at 125 %: pages 126 px wide in a 2 px frame,
 /// 200 px apart for Letter pages (163 px high).
-const THUMB_W: f32 = 100.8;
-const THUMB_GAP: f32 = 29.6;
+const THUMB_W: f32 = 92.8;
+const THUMB_GAP: f32 = 28.8;
+/// The shadow at a thumbnail's right and bottom edges.
+const THUMB_SHADE: Rgba = Rgba(160, 160, 160, 255);
 const THUMB_EDGE: Rgba = Rgba(207, 207, 208, 255);
 
 /// Pointer tools.
@@ -261,6 +270,8 @@ pub enum Panel {
     Articles,
     /// What Autotag found to check (BlueEditor).
     Report,
+    /// Cross references: labels and their marks (BlueEditor).
+    Refs,
 }
 
 /// A navigation panel supplied by a window built on this one: its column icon and rows.
@@ -583,7 +594,7 @@ impl Look {
         underline_out: 0.0,
         label_ink: Rgba(19, 19, 19, 255),
         sep: STRIP,
-        title_font: (12.0, true),
+        title_font: (13.0, true),
         title_ink: Some(MUTED),
         doc_tab_font: 13.0,
         doc_tab_bold: false,
@@ -706,6 +717,8 @@ pub struct ReaderWindow {
     recent_rects: Vec<[f32; 4]>,
     author: String,
     status: String,
+    /// The window is the active one: BlueReader writes its title in black then.
+    pub(crate) active35: bool,
     page_box: [f32; 4],
     zoom_box: [f32; 4],
     slider: [f32; 4],
@@ -769,6 +782,7 @@ pub struct ReaderWindow {
     ids25: ids25::Ids25,
     groups25: groups25::Groups25,
     art25: articles25::Articles25,
+    pub(crate) refs35: refs35::Refs35,
     caret24: caret24::Caret24,
     r17: r17::R17,
     /// Layers / Attachments panels and the comment list of round 8.
@@ -860,6 +874,7 @@ impl ReaderWindow {
             recent_rects: Vec::new(),
             author: std::env::var("USERNAME").unwrap_or_else(|_| "BlueReader".into()),
             status: String::new(),
+            active35: false,
             page_box: [0.0; 4],
             zoom_box: [0.0; 4],
             slider: [0.0; 4],
@@ -899,6 +914,7 @@ impl ReaderWindow {
             ids25: ids25::Ids25::default(),
             groups25: groups25::Groups25::default(),
             art25: articles25::Articles25::default(),
+            refs35: refs35::Refs35::default(),
             caret24: caret24::Caret24::default(),
             r17: r17::R17::default(),
             panels8: panels8::Panels8::default(),
@@ -1191,9 +1207,30 @@ impl ReaderWindow {
     /// Window title text.
     pub fn title(&self) -> String {
         match self.tabs.get(self.active) {
-            Some(t) if !self.show_start => format!("{} - {}", t.name, self.app_name()),
+            Some(_) if !self.show_start => {
+                format!("{} - {}", self.shown_name35(self.active), self.app_name())
+            }
             _ => self.app_name().into(),
         }
+    }
+
+    /// A file name from the active document's own name.
+    pub(crate) fn new_name35(&self) -> String {
+        let name = self.tabs.get(self.active).map_or("", |t| t.name.trim());
+        let stem = match name
+            .len()
+            .checked_sub(4)
+            .and_then(|i| name.split_at_checked(i))
+        {
+            Some((stem, end)) if end.eq_ignore_ascii_case(".pdf") => stem,
+            _ => name,
+        };
+        if stem.is_empty() {
+            return "document.pdf".into();
+        }
+        // Names of web pages hold signs that part folders.
+        let stem = stem.replace(['/', '\\'], "_");
+        crate::safe_file_name(&format!("{stem}.pdf"))
     }
 
     /// The active document view.
@@ -1552,6 +1589,9 @@ impl ReaderWindow {
         if let Some(e) = &self.extra_panel {
             icons.push((e.nav_id, Panel::Extra));
         }
+        if self.profile.is_some() {
+            icons.push(("nav.refs35", Panel::Refs));
+        }
         if let Some(e) = &self.report_panel {
             icons.push((e.nav_id, Panel::Report));
         }
@@ -1623,7 +1663,7 @@ impl ReaderWindow {
         let title = self.title();
         let ts = self.style(self.look.title_font.0, self.look.title_font.1);
         self.measure(m, &title, ts);
-        let names: Vec<String> = self.tabs.iter().map(|t| t.name.clone()).collect();
+        let names: Vec<String> = (0..self.tabs.len()).map(|i| self.shown_name35(i)).collect();
         for bold in [false, true] {
             let ds = self.style(self.look.doc_tab_font, bold);
             for n in &names {
@@ -1980,6 +2020,7 @@ impl ReaderWindow {
         self.measure15(m);
         self.measure16(m);
         self.measure19(m);
+        self.measure_refs35(m);
         redraw
     }
 
@@ -2765,7 +2806,11 @@ impl ReaderWindow {
             (Key::F(3), _) => t.view.next_hit(!mods.shift),
             (Key::Letter('f'), true) => self.focus_search21(),
             (Key::Letter('c'), true) => {
-                if let Some(s) = t.view.selected_text() {
+                if let Some(s) = t
+                    .view
+                    .selected_text()
+                    .filter(|_| t.view.doc().rights().copy)
+                {
                     self.requests.push(ReaderRequest::Copy(s));
                 }
             }
@@ -2987,6 +3032,10 @@ impl ReaderWindow {
 
     #[allow(clippy::too_many_lines)]
     fn command(&mut self, cmd: &str, m: &dyn TextMeasure) {
+        if self.denied35(cmd) {
+            self.status = self.t("pdfRights35.denied");
+            return;
+        }
         if self.command_groups25(cmd, m)
             || self.command25(cmd)
             || self.command24(cmd, m)
@@ -3268,6 +3317,9 @@ impl ReaderWindow {
     /// Paint the window.
     #[allow(clippy::too_many_lines)]
     pub fn paint(&mut self, p: &mut dyn Painter) {
+        if self.view().is_some_and(|v| v.doc().fault().is_some()) {
+            self.status = self.t("pdfSource36.gone");
+        }
         if self.paint_full(p) {
             self.paint_question20(p);
             return;
@@ -3342,7 +3394,9 @@ impl ReaderWindow {
             tx,
             (tc - tstyle.size * 1.33 / 2.0).round(),
             tstyle,
-            self.look.title_ink.unwrap_or(title_ink),
+            (self.look.title_ink)
+                .filter(|_| !self.active35)
+                .unwrap_or(title_ink),
         );
         self.paint_search21(p);
         if band.is_none() {
@@ -3586,13 +3640,14 @@ impl ReaderWindow {
                         Kind::Nav(Panel::Attachments) => "attach",
                         Kind::Nav(Panel::Security) => "security19",
                         Kind::Nav(Panel::Fields) => "fields19",
+                        Kind::Nav(Panel::Refs) => "crossRef",
                         Kind::Nav(Panel::Articles) => "articles25",
                         Kind::Small(i) | Kind::Quick(i) => i,
                         _ => "",
                     };
                     let enabled = self.enabled(c.id);
                     let quick_band = band.is_some() && matches!(c.kind, Kind::Quick(_));
-                    let tab8 = on && matches!(c.kind, Kind::Nav(_)) && self.profile.is_none();
+                    let tab8 = on && matches!(c.kind, Kind::Nav(_));
                     if tab8 {
                         self.paint_nav_tab8(p, r);
                     } else if enabled && (on || down || hot) {
@@ -3620,6 +3675,10 @@ impl ReaderWindow {
                     let col = match (enabled, quick_band) {
                         (true, true) => WHITE,
                         (false, true) => Rgba(255, 255, 255, 120),
+                        // The ribbon's own button stays in the background (3:1 on white).
+                        (true, false) if c.id == "ribbon.toggle" && !hot => {
+                            Rgba(145, 145, 145, 255)
+                        }
                         (true, false) => TEXT,
                         (false, false) => Rgba(175, 175, 176, 255),
                     };
@@ -3761,6 +3820,7 @@ impl ReaderWindow {
                 )
                 | ("nav.security", Some(Panel::Security))
                 | ("nav.fields", Some(Panel::Fields))
+                | ("nav.refs35", Some(Panel::Refs))
                 | ("nav.articles", Some(Panel::Articles))
         ) || (self.panel_open() == Some(Panel::Extra)
             && self.extra_panel.as_ref().is_some_and(|e| e.nav_id == id))
@@ -3894,7 +3954,7 @@ impl ReaderWindow {
                 let r = [x, ty0, tab_w, th];
                 let on = self.shown25(i) && !(start_on && g == 0);
                 let hot = on && grouped && !start_on && i == self.active;
-                let name = self.tabs[i].name.clone();
+                let name = self.shown_name35(i);
                 let typed = i == self.active && self.typed30();
                 let modified = typed || self.tabs[i].view.modified();
                 let label = if modified { format!("{name}*") } else { name };
@@ -4080,6 +4140,7 @@ impl ReaderWindow {
             Panel::Attachments => self.t("pdfPanels.attachments"),
             Panel::Security => self.t("pdfRound19.security"),
             Panel::Fields => self.t("pdfRound19.fields"),
+            Panel::Refs => self.t("pdfEditor31.xrefTitle"),
             Panel::Articles => self.t("pdfTabs25.articles"),
         };
         if Self::panel8(panel) {
@@ -4090,8 +4151,8 @@ impl ReaderWindow {
             self.paint_panel8(p, r, panel);
             return;
         }
-        let ts = self.style(16.0, false);
-        p.text(&title, r[0] + self.px(8.8), r[1] + self.px(10.4), ts, TEXT);
+        let ts = self.style(17.5, false);
+        p.text(&title, r[0] + self.px(8.8), r[1] + self.px(7.6), ts, TEXT);
         let list_top = r[1]
             + if panel == Panel::Bookmarks {
                 self.paint_bookmark_tools(p, r)
@@ -4116,6 +4177,8 @@ impl ReaderWindow {
                 let cur = t.view.current_page();
                 let key_base = t.key_base;
                 let tw = self.px(self.thumb_w9());
+                let several = self.thumbs_chosen31().len() > 1;
+                let label_st = self.style(16.0, false);
                 let mut rows = Vec::new();
                 for i in 0..n {
                     let (pw, ph) = t.view.page_size(i);
@@ -4125,15 +4188,17 @@ impl ReaderWindow {
                         break;
                     }
                     if y + hh > list_top {
-                        let x = (r[0] + (r[2] - tw) / 2.0).round();
+                        let x = self.thumb_x35(tw);
                         // BlueReader marks the current page by its visible area (round 9).
-                        if self.profile.is_some() && self.marked31(i, cur) {
+                        if several && self.marked31(i, cur) {
                             p.fill_rect(x - 4.0, y - 4.0, tw + 8.0, hh + 8.0, self.theme.accent);
                             p.fill_rect(x - 2.0, y - 2.0, tw + 4.0, hh + 4.0, WHITE);
                         }
                         // The reference: a 2 px light grey frame (207, 207, 208 at 125 %).
                         let b = self.px(1.6).round().max(1.0);
-                        p.fill_rect(x - b, y - b, tw + 2.0 * b, hh + 2.0 * b, THUMB_EDGE);
+                        let (ow, oh) = (tw + 2.0 * b, hh + 2.0 * b);
+                        p.fill_rect(x + b, y + b, ow, oh, THUMB_SHADE);
+                        p.fill_rect(x - b, y - b, ow, oh, THUMB_EDGE);
                         p.raw_colours(true);
                         p.fill_rect(x, y, tw, hh, WHITE);
                         if t.view.has_image(THUMB_KEY + i) {
@@ -4141,12 +4206,12 @@ impl ReaderWindow {
                         }
                         p.raw_colours(false);
                         let label = page_label_short(t.view.doc(), i);
-                        let lw = self.width_of(&label, body);
+                        let lw = self.width_of(&label, label_st);
                         p.text(
                             &label,
-                            (r[0] + (r[2] - lw) / 2.0).round(),
+                            (x + (tw - lw) / 2.0).round(),
                             y + hh + self.px(4.0),
-                            body,
+                            label_st,
                             TEXT,
                         );
                     }
@@ -4165,6 +4230,7 @@ impl ReaderWindow {
             | Panel::Attachments
             | Panel::Security
             | Panel::Fields
+            | Panel::Refs
             | Panel::Articles => {}
             Panel::Extra | Panel::Report => {
                 let extra = if panel == Panel::Report {

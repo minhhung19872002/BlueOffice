@@ -94,8 +94,13 @@ fn register_fonts() {
 }
 
 fn open_pdf(path: &std::path::Path) -> Result<PdfDocument, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    PdfDocument::open(bytes, bo_pdfread::standard_fonts())
+    open_with(path, "")
+}
+
+/// A large file on a drive of this computer is not read into memory.
+fn open_with(path: &std::path::Path, password: &str) -> Result<PdfDocument, String> {
+    let here = win32::fixed_drive(path);
+    PdfDocument::open_file(path, bo_pdfread::standard_fonts(), password, here)
 }
 
 fn recent_file(app: &str) -> Option<std::path::PathBuf> {
@@ -711,7 +716,7 @@ impl Shell {
                         _ => None,
                     };
                     let name = self.window.path().and_then(|p| p.file_name()).map_or_else(
-                        || "document.pdf".to_owned(),
+                        || self.window.new_name(),
                         |n| n.to_string_lossy().into_owned(),
                     );
                     let kinds = [("PDF (*.pdf)", "*.pdf")];
@@ -979,16 +984,7 @@ impl Shell {
                     Err(e) => self.window.set_status(&e),
                 },
                 ReaderRequest::OpenWithPassword { path, password } => {
-                    let r = std::fs::read(&path)
-                        .map_err(|e| e.to_string())
-                        .and_then(|b| {
-                            PdfDocument::open_with_password(
-                                b,
-                                bo_pdfread::standard_fonts(),
-                                &password,
-                            )
-                        });
-                    match r {
+                    match open_with(&path, &password) {
                         Ok(doc) => {
                             let name = path
                                 .file_name()
@@ -1116,6 +1112,7 @@ impl Handler for Shell {
             if let Some((page, a, b)) = uia::take_select() {
                 self.more |= self.window.select_text(page, a, b);
             }
+            self.more |= self.window.set_active(single32::active());
             if let Some(at) = autoscroll::take_anchor() {
                 self.more |= self.window.set_autoscroll(at);
             }

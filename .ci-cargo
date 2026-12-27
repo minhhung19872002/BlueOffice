@@ -1,2 +1,1 @@
-linux: clippy -p bo-model -p bo-edit -p bo-layout -p bo-engine -p bo-ui --all-targets --keep-going -- -D warnings -A clippy::unused_self
-web: lint
+apps: wd

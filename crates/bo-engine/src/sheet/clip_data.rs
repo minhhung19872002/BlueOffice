@@ -165,6 +165,10 @@ fn names_in(text: &str) -> Vec<String> {
     if let Ok(expr) = parse(text) {
         expr.walk(&mut |e| {
             if let Expr::Name { name, .. } = e {
+                // `Sheet1!#REF!` is no name.
+                if e.is_error() {
+                    return;
+                }
                 out.push(name.clone());
             }
         });

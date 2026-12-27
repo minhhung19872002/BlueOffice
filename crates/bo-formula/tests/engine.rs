@@ -773,3 +773,25 @@ fn legacy_array_formulas_fill_their_range() {
     wb.recalculate();
     assert_eq!(wb.value_a1(0, "M1"), Value::Error(ErrorKind::Spill));
 }
+
+/// Lost cells of a named sheet keep its name, as measured on the reference
+/// (`=Data!C3` with row 3 deleted is `=Data!#REF!`), and are #REF! as a value.
+#[test]
+fn lost_cells_keep_the_name_of_their_sheet() {
+    for text in ["Data!#REF!+1", "SUM('Two words'!#REF!)", "'[1]Data'!#REF!"] {
+        assert_eq!(format(&parse(text).unwrap()), text);
+    }
+    let e = parse("Data!A1+A1+SUM(Data!$A:A)").unwrap();
+    assert_eq!(
+        format(&offset_relative(&e, -1, -1)),
+        "Data!#REF!+#REF!+SUM(Data!#REF!)"
+    );
+    let mut wb = Workbook::with_sheets(&["S", "Data"]);
+    wb.set_a1(0, "A1", "=Data!C3").unwrap();
+    wb.set_a1(0, "A2", "=IFERROR(SUM(Data!C3:D3),7)").unwrap();
+    wb.apply_structural_change(1, StructuralChange::DeleteRows { at: 2, count: 1 });
+    wb.recalculate();
+    assert_eq!(wb.formula(0, 0, 0), Some("=Data!#REF!"));
+    assert_eq!(wb.value_a1(0, "A1"), Value::Error(ErrorKind::Ref));
+    assert_eq!(wb.value_a1(0, "A2"), num(7.0));
+}

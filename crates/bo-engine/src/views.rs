@@ -709,7 +709,10 @@ impl Engine {
             Command::TableLineAt { page, x, y, reach } => {
                 let line = self.line_near(*page, (*x, *y), *reach);
                 let mut r = self.query_result()?;
-                r.rects = line.into_iter().collect();
+                if let Some((rect, pen)) = line {
+                    r.rects = vec![rect];
+                    r.border_pen = pen;
+                }
                 Ok(Some(r))
             }
             Command::TableFrame { page, x, y } => {

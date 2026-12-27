@@ -18,6 +18,17 @@ const EDGE: f32 = 1.0;
 /// Largest page of a document (points).
 const MAX_PAGE: f32 = 1584.0;
 
+/// `doc` without its text: what `objects` need to be drawn, nothing when there are none.
+fn frame(doc: &Document, objects: &[Image]) -> Document {
+    if objects.is_empty() {
+        return Document::default();
+    }
+    let mut out = crate::textbox::box_doc(doc, Vec::new());
+    out.design = doc.design.clone();
+    out.source.clone_from(&doc.source);
+    out
+}
+
 impl Engine {
     /// PNG (base64) of the main-text selection as it is laid out, cropped to its
     /// highlight rectangles on the first page they touch; `None` for a caret,
@@ -68,15 +79,36 @@ impl Engine {
         Some(base64::engine::general_purpose::STANDARD.encode(png))
     }
 
-    /// Give the session pictures of the selected objects other programs cannot draw.
+    /// Give the edited text (main, header/footer or text box) pictures of the selected objects
+    /// other programs cannot draw.
     pub(crate) fn draw_selection(&mut self) {
-        let Some(objects) = self.session.as_ref().map(bo_edit::Session::objects_to_draw) else {
+        let edited = |e: &Self| {
+            let sub = (e.hf.as_ref().map(|h| &h.sub)).or(e.textbox.as_ref().map(|t| &t.sub));
+            let s = sub.or(e.session.as_ref())?;
+            let objects = s.objects_to_draw(&s.copied());
+            let doc = frame(s.doc(), &objects);
+            Some((objects, doc))
+        };
+        let Some((objects, doc)) = edited(self) else {
             return;
         };
-        let drawn = match self.document().filter(|_| !objects.is_empty()).cloned() {
-            Some(doc) => self.drawn(&doc, &objects),
-            None => Drawn::new(),
+        let drawn = self.drawn(&doc, &objects);
+        let sub = (self.hf.as_mut().map(|h| &mut h.sub))
+            .or(self.textbox.as_mut().map(|t| &mut t.sub))
+            .or(self.session.as_mut());
+        if let Some(s) = sub {
+            s.set_drawn(drawn);
+        }
+    }
+
+    /// As [`Self::draw_selection`] for `c`, content of the main text.
+    pub(crate) fn draw_clip(&mut self, c: &bo_edit::ClipBlocks) {
+        let Some(s) = self.session.as_ref() else {
+            return;
         };
+        let objects = s.objects_to_draw(c);
+        let doc = frame(s.doc(), &objects);
+        let drawn = self.drawn(&doc, &objects);
         if let Some(s) = self.session.as_mut() {
             s.set_drawn(drawn);
         }
@@ -98,10 +130,13 @@ impl Engine {
             w <= MAX_PAGE && h <= MAX_PAGE
         };
         let list: Vec<&Image> = objects.iter().filter(fits).collect();
+        // Only the first page brings the styles and media along.
+        let blank = Document::default();
         let mut pages: Option<Document> = None;
         for i in &list {
             let (x, y, w, h) = size(i);
-            let one = alone(doc, (*i).clone(), (x, y), (w, h));
+            let from = if pages.is_some() { &blank } else { doc };
+            let one = alone(from, (*i).clone(), (x, y), (w, h));
             match &mut pages {
                 Some(all) => all.sections.extend(one.sections),
                 None => pages = Some(one),

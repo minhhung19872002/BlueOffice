@@ -97,12 +97,14 @@ pub(crate) fn replace(doc: &mut Document, blocks: &mut [Block], drawn: &Drawn) {
 }
 
 impl crate::Session {
-    /// The objects of the selection that need a picture for other programs.
-    pub fn objects_to_draw(&self) -> Vec<Image> {
-        if self.selection.is_collapsed() {
-            return Vec::new();
+    /// The objects of `c`, content of this document, that need a picture for other programs.
+    pub fn objects_to_draw(&self, c: &crate::ClipBlocks) -> Vec<Image> {
+        let mut out = to_draw(&self.doc, &c.blocks);
+        for note in c.footnotes.values().chain(c.endnotes.values()) {
+            out.extend(to_draw(&self.doc, note));
         }
-        to_draw(&self.doc, &self.copied().blocks)
+        out.truncate(MAX);
+        out
     }
 
     /// Pictures of the objects of the next copies.

@@ -10,6 +10,7 @@ use bo_pptx::comments::{
     REL_AUTHORS, REL_COMMENTS, REL_LEGACY_AUTHORS, REL_LEGACY_COMMENTS,
 };
 use std::collections::BTreeSet;
+use std::fmt::Write as _;
 use std::hash::{Hash, Hasher};
 
 /// Content type of a legacy comment authors part (ECMA-376 Part 1, §13.3.1).
@@ -190,20 +191,19 @@ pub(super) fn bring_people(
 
 /// The legacy authors part (§19.4.3 cmAuthorLst) with `new` after those it has.
 fn legacy_authors_xml(pres: &Presentation, new: &[LegacyAuthor]) -> String {
-    let esc = |s: &str| bo_opc::xml::escape(s).to_string();
-    let list: String = new
-        .iter()
-        .map(|a| {
-            // lastIdx is above the numbers of the comments that came along.
-            format!(
-                r#"<p:cmAuthor id="{}" name="{}" initials="{}" lastIdx="1000" clrIdx="{}"/>"#,
-                a.id,
-                esc(&a.name),
-                esc(&a.initials),
-                a.id
-            )
-        })
-        .collect();
+    let esc = bo_opc::xml::escape;
+    let mut list = String::new();
+    for a in new {
+        // lastIdx is above the numbers of the comments that came along.
+        let _ = write!(
+            list,
+            r#"<p:cmAuthor id="{}" name="{}" initials="{}" lastIdx="1000" clrIdx="{}"/>"#,
+            a.id,
+            esc(&a.name),
+            esc(&a.initials),
+            a.id
+        );
+    }
     let old = part_of(&pres.info.rels, PRESENTATION, REL_LEGACY_AUTHORS)
         .and_then(|n| pres.part_data(&n))
         .and_then(|d| std::str::from_utf8(d).ok());

@@ -298,6 +298,9 @@ fn replace(
     Ok(())
 }
 
+/// An ink object, what is left of its ink and the shapes that come in its place.
+type Changed<'a> = (&'a Obj, InkDoc, Vec<(Recognized, Pen)>);
+
 impl SheetEngine {
     fn ink_objects(&mut self, sheet: usize) -> Result<Vec<Obj>> {
         let rtl = right_to_left(self.sheet(sheet)?);
@@ -476,12 +479,7 @@ impl SheetEngine {
 
     /// Writes the ink that changed: what is left of each object (`None`: nothing) and the shapes
     /// that come in its place (element, turn and frame).
-    fn put_ink(
-        &mut self,
-        sheet: usize,
-        changed: Vec<(&Obj, InkDoc, Vec<(Recognized, Pen)>)>,
-        name: &str,
-    ) -> Result<()> {
+    fn put_ink(&mut self, sheet: usize, changed: Vec<Changed<'_>>, name: &str) -> Result<()> {
         let rtl = right_to_left(self.sheet(sheet)?);
         let geom = self.geometry(sheet)?.clone();
         self.edit(sheet, Recalc::No, |wb, _| {
@@ -670,7 +668,7 @@ mod tests {
         json!({ "points": [[100.0, y], [150.0, y], [200.0, y]], "color": "E71224", "width": 2.0 })
     }
 
-    fn draw(e: &mut SheetEngine, stroke: Value) -> Value {
+    fn draw(e: &mut SheetEngine, stroke: &Value) -> Value {
         run(
             e,
             &json!({ "cmd": "addInk", "sheet": 0, "stroke": stroke, "name": "Ink" }),
@@ -694,7 +692,7 @@ mod tests {
     #[test]
     fn a_stroke_goes_into_the_file_and_comes_back() {
         let mut e = engine();
-        draw(&mut e, line(50.0));
+        draw(&mut e, &line(50.0));
         let pkg = save(&mut e);
         let xml = part(&pkg, "/xl/drawings/drawing1.xml");
         assert!(xml.contains("<xdr:contentPart "), "{xml}");
@@ -726,7 +724,7 @@ mod tests {
             &mut back,
             &json!({ "cmd": "eraseInk", "sheet": 0, "points": [[150.0, 40.0], [150.0, 60.0]], "radius": 4.0 }),
         );
-        assert!(ink(&mut back).is_empty());
+        assert_eq!(ink(&mut back).len(), 0);
         let pkg = save(&mut back);
         assert!(pkg.part("/xl/ink/ink1.xml").is_none());
         back.undo().unwrap();
@@ -741,7 +739,7 @@ mod tests {
             .collect();
         draw(
             &mut e,
-            json!({ "points": points, "color": "000000", "width": 1.0 }),
+            &json!({ "points": points, "color": "000000", "width": 1.0 }),
         );
         let cmd = json!({ "cmd": "eraseInk", "sheet": 0, "points": [[110.0, 50.0]], "radius": 12.0, "mode": "point" });
         assert_eq!(run(&mut e, &cmd)["changed"], true);
@@ -768,14 +766,14 @@ mod tests {
             .collect();
         draw(
             &mut e,
-            json!({ "points": ring, "color": "0000FF", "width": 1.5 }),
+            &json!({ "points": ring, "color": "0000FF", "width": 1.5 }),
         );
         let r = run(
             &mut e,
             &json!({ "cmd": "inkToShapes", "sheet": 0, "name": "Shape" }),
         );
         assert_eq!(r["shapes"], json!(["circle"]));
-        assert!(ink(&mut e).is_empty());
+        assert_eq!(ink(&mut e).len(), 0);
         let xml = part(&save(&mut e), "/xl/drawings/drawing1.xml");
         assert!(xml.contains(r#"prst="ellipse""#), "{xml}");
         assert!(!xml.contains("contentPart"), "{xml}");
@@ -794,7 +792,7 @@ mod tests {
     fn hidden_ink_is_not_drawn_and_all_of_it_can_go() {
         let mut e = engine();
         for y in [50.0, 80.0] {
-            draw(&mut e, line(y));
+            draw(&mut e, &line(y));
         }
         let view = ViewRequest {
             sheet: 0,
@@ -817,7 +815,10 @@ mod tests {
     #[test]
     fn ink_stays_under_the_pen_on_a_sheet_from_right_to_left() {
         let mut e = engine();
-        e.wb.as_deref_mut().unwrap().sheets[0].views[0].right_to_left = true;
+        e.wb.as_deref_mut().unwrap().sheets[0].views = vec![bo_model::sheet::SheetView {
+            right_to_left: true,
+            ..Default::default()
+        }];
         let view = json!({ "scrollX": 0.0, "scrollY": 0.0, "width": 500.0, "height": 300.0 });
         run(
             &mut e,

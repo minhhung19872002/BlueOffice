@@ -321,7 +321,7 @@ pub(crate) fn read_groups(
         for (i, anchor) in dom.children.iter().enumerate() {
             let anchor = camera::anchor(anchor);
             let (xml, hidden) = if let Some(cp) = ink::content_part(anchor) {
-                let part = ink::rid(cp).and_then(&blip);
+                let part = ink::rid(cp).and_then(blip);
                 let drawn = part.and_then(|p| ink::read(cp, &p, &pkg.part(&p)?.data));
                 let Some(xml) = drawn else {
                     continue;

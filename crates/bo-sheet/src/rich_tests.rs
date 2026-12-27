@@ -110,7 +110,7 @@ fn columns_and_rows_fit_text_in_several_fonts() {
         (205.0, 43.0),
     ));
     facts.push((
-        one(11.0, &[("line", "i"), ("  u and strike", "")]),
+        one(11.0, &[("line", "i"), (" u and strike", "")]),
         (130.0, 24.0),
     ));
     let h2o = [
@@ -205,5 +205,21 @@ fn parts_are_drawn_in_their_own_fonts_on_screen_and_on_paper() {
         assert_eq!(got.len(), 3, "{got:?}");
         assert!(got[1].2 - got[0].2 > 20.0, "{got:?}");
         assert_eq!(got[1].2, got[2].2);
+    }
+}
+
+/// Italic numbers and texts (Calibri 11, 14 and 20): so much wider is the column fitted to them.
+#[test]
+fn italic_text_gets_room_for_its_lean() {
+    for (size, more) in [(11.0, 6.0), (14.0, 8.0), (20.0, 12.0)] {
+        let width = |look: &str| {
+            let mut wb = book(size, false, &[("nnnnnnnn", "")]);
+            wb.sheets[0].cells.get_mut(&(0, 0)).unwrap().value = CellValue::Text("nnnnnnnn".into());
+            for f in &mut wb.styles.fonts {
+                f.italic = look == "i" && f.size == Some(size);
+            }
+            fitted(&wb, 100.0).0
+        };
+        assert_eq!(width("i") - width(""), more, "{size} pt");
     }
 }

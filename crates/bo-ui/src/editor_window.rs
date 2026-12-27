@@ -545,6 +545,7 @@ pub struct EditorWindow {
     pub(crate) embed30: crate::editor_index30::Embed30,
     pub(crate) act28: crate::editor_action28::Actions28,
     pub(crate) ask_put29: crate::editor_ask29::Ask29,
+    pub(crate) policies36: crate::editor_policies36::Policies36,
     /// Password Protection permissions: print, copy, change, comment.
     pub(crate) perm8: (bool, bool, bool, bool),
     /// The Format pane shows a comment tool's properties (asked for with `cmt8.props`).
@@ -675,6 +676,7 @@ impl EditorWindow {
             embed30: crate::editor_index30::Embed30::default(),
             act28: crate::editor_action28::Actions28::default(),
             ask_put29: crate::editor_ask29::Ask29::default(),
+            policies36: crate::editor_policies36::Policies36::default(),
             perm8: (true, true, true, true),
             comment_pane8: false,
             format_open8: false,
@@ -1794,7 +1796,7 @@ impl EditorWindow {
     fn ask_owner35(&mut self, cmd: &str) -> bool {
         let needs = matches!(
             cmd,
-            "prot.password" | "prot.removeSecurity" | "prot.certProtect"
+            "prot.password" | "prot.removeSecurity" | "prot.certProtect" | "prot.policyApply"
         ) && self.view().is_some_and(|v| v.doc().owner_needed());
         if needs && self.view().is_some_and(|v| v.doc().for_certificates()) {
             // No password opens what the certificate does not.

@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 
 #[path = "reader_cert36_win.rs"]
 mod cert36;
+pub(crate) use cert36::{CertPlan, Recipient};
 #[path = "reader_newid26_win.rs"]
 mod newid26;
 #[path = "reader_sign32_win.rs"]
@@ -130,6 +131,9 @@ pub(crate) struct Ids25 {
     store: IdStore,
     /// Certificate Protection for the document (round 36).
     ready36: Option<cert36::Ready36>,
+    /// The dialog makes a policy, and what it made (round 36).
+    planning36: bool,
+    plan36: Option<CertPlan>,
     pub(super) dlg: Vec<(Form, Dlg)>,
     caret: bool,
     /// First row shown and chosen row of the list dialogs.
@@ -159,7 +163,7 @@ fn keep<T: Clone>(list: &mut Vec<(RowKey, T)>, key: RowKey, value: &T) {
 }
 
 /// `YYYY.MM.DD hh:mm:ss +hh:mm` of Unix seconds in local time, as the reference writes dates.
-fn date_line(secs: u64) -> String {
+pub(crate) fn date_line(secs: u64) -> String {
     let ahead = super::panels8::UTC_OFFSET.load(std::sync::atomic::Ordering::Relaxed);
     date_line_in(secs, ahead)
 }
@@ -181,7 +185,7 @@ fn date_line_in(secs: u64, ahead: i32) -> String {
     )
 }
 
-fn now_secs() -> u64 {
+pub(crate) fn now_secs() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
@@ -436,6 +440,11 @@ impl ReaderWindow {
     pub(super) fn pop25(&mut self) -> Option<Dlg> {
         let (mut f, d) = self.ids25.dlg.pop()?;
         f.wipe_secrets();
+        if self.ids25.planning36 && matches!(d, Dlg::Cert36(..)) {
+            // Back to the policies, with the choices or without.
+            self.ids25.planning36 = false;
+            self.push_command36("prot.policies");
+        }
         Some(d)
     }
 

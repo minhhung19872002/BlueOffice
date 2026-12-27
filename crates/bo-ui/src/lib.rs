@@ -143,6 +143,7 @@ mod editor_pagenum9;
 mod editor_pages5;
 mod editor_pages9;
 mod editor_panes31;
+mod editor_policies36;
 mod editor_portfolio;
 mod editor_preflight20;
 #[cfg(test)]

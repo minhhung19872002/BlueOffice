@@ -239,7 +239,7 @@ impl EditorWindow {
                         "prot.policies",
                         "pdfEditor10.securityPolicies",
                         Some("properties"),
-                        true,
+                        false,
                     ),
                     (
                         "prot.removeSecurity",
@@ -284,6 +284,8 @@ impl EditorWindow {
             "prot.sanitize" => self.open_sanitize(),
             "prot.securityProps" => self.open_security_props(),
             "prot.certProtect" => self.r.open_certify36(),
+            "prot.policies" => self.open_policies36(),
+            "prot.policyApply" => self.apply_policy36(),
             "prot.certApply" => self.apply_certificates36(),
             _ => return false,
         }

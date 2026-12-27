@@ -30,6 +30,15 @@ pub(crate) struct Recipient {
     pub allow: Option<Permissions>,
 }
 
+/// The choices of the dialog, as a security policy keeps them.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct CertPlan {
+    pub to: Vec<Recipient>,
+    pub aes128: bool,
+    /// The metadata stay readable.
+    pub plain: bool,
+}
+
 /// What Certificate Protection does to the document ([`ReaderWindow::take_ready36`]).
 pub(crate) struct Ready36 {
     pub seed: [u8; 20],
@@ -62,6 +71,7 @@ impl ReaderWindow {
     pub(crate) fn open_certify36(&mut self) {
         self.reload25();
         self.ids25.first = 0;
+        self.ids25.planning36 = false;
         let now = now_secs();
         let own = self.ids25.store.ids.iter().find(|i| {
             envelope::can_receive(&i.cert)
@@ -76,6 +86,47 @@ impl ReaderWindow {
             .collect();
         let f = self.cert_form36(&to, 0);
         self.push25(f, Dlg::Cert36(to, 0));
+    }
+
+    /// The same dialog for a security policy: OK keeps the choices ([`Self::take_plan36`]).
+    pub(crate) fn open_plan36(&mut self, plan: Option<CertPlan>) {
+        match plan {
+            Some(p) => self.open_apply36(p),
+            None => self.open_certify36(),
+        }
+        self.ids25.planning36 = true;
+    }
+
+    /// The dialog filled in from a policy. Certificates that expired since are left out.
+    pub(crate) fn open_apply36(&mut self, plan: CertPlan) {
+        self.reload25();
+        self.ids25.first = 0;
+        self.ids25.planning36 = false;
+        let (n, now) = (plan.to.len(), now_secs());
+        let mut to = plan.to;
+        to.retain(|r| {
+            envelope::can_receive(&r.cert)
+                && certificate_info(&r.cert).is_some_and(|c| now <= c.not_after)
+        });
+        let left = to.len() < n;
+        let mut f = self.cert_form36(&to, 0);
+        f.set("alg", Val::Pick(usize::from(plan.aes128)));
+        f.set("meta", Val::Pick(usize::from(plan.plain)));
+        self.push25(f, Dlg::Cert36(to, 0));
+        if left {
+            let s = self.t("pdfCert36.left");
+            self.say25(&s);
+        }
+    }
+
+    /// The choices made for a policy, once.
+    pub(crate) fn take_plan36(&mut self) -> Option<CertPlan> {
+        self.ids25.plan36.take()
+    }
+
+    /// Run `cmd` as if it was chosen in a menu.
+    pub(crate) fn push_command36(&mut self, cmd: &str) {
+        self.requests.push(ReaderRequest::Command(cmd.into()));
     }
 
     fn cert_form36(&self, to: &[Recipient], sel: usize) -> Form {
@@ -373,6 +424,15 @@ impl ReaderWindow {
         };
         let (alg, meta) =
             (self.ids25.dlg.last()).map_or((0, 0), |(f, _)| (f.pick("alg"), f.pick("meta")));
+        if self.ids25.planning36 {
+            self.ids25.plan36 = Some(CertPlan {
+                to,
+                aes128: alg == 1,
+                plain: meta == 1,
+            });
+            self.pop25();
+            return;
+        }
         let made = envelope::random::<20>().and_then(|seed| Ok((seed, seal(&to, &seed)?)));
         match made {
             Ok((seed, envelopes)) => {

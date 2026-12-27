@@ -170,6 +170,9 @@ fn size_el(name: &str, s: &SlideSize) -> bo_model::slide::XmlElement {
 
 /// Write a presentation as `.pptx` bytes.
 pub fn write_pptx(pres: &Presentation) -> Result<Vec<u8>> {
+    // Two frames on one chart or diagram part: the file would be refused.
+    let separated = crate::own_parts::separated(pres);
+    let pres = separated.as_ref().unwrap_or(pres);
     let mut pkg = Package::new();
     let mut names = Names {
         used: pres

@@ -17,8 +17,8 @@
 
 use crate::calcopts::{CalcMode, CalcSettings};
 use crate::formula::{
-    keeps_saved_result, load, load_with, nothing_to_calculate, set_engine_formula, to_cell_value,
-    to_value, write_back, Slices,
+    keeps_saved_result, legacy_array_size, load, load_with, map_in_parts, nothing_to_calculate,
+    set_engine_formula, to_cell_value, to_value, write_back, Slices, FORMULA_BLOCK,
 };
 use bo_formula::{CellId, DateSystem, WebProvider};
 use bo_model::sheet::{FormulaKind, Workbook};
@@ -300,22 +300,41 @@ impl LiveCalc {
         }) {
             self.has_tables = Some(true);
         }
-        for &(r, c) in cells {
-            match ws.cell(r, c) {
-                Some(cell) => match &cell.formula {
-                    Some(f) if !f.text.is_empty() => {
-                        if set_engine_formula(fw, sheet, r, c, f, &f.text).is_err() {
-                            fw.set_value(sheet, r, c, to_value(&cell.value, system));
-                        }
+        // Shared-formula followers / data tables: rebuild from the model.
+        if cells.iter().any(|&(r, c)| {
+            let formula = ws.cell(r, c).and_then(|cell| cell.formula.as_ref());
+            formula.is_some_and(|f| f.text.is_empty())
+        }) {
+            self.rebuild(wb);
+            return;
+        }
+        fw.unlink(sheet, cells);
+        // Parsed in blocks, so that only a part of the formulas is held twice.
+        for block in cells.chunks(FORMULA_BLOCK) {
+            let parsed = {
+                let fw = &*fw;
+                map_in_parts(block, |&(r, c)| {
+                    let f = ws.cell(r, c)?.formula.as_ref()?;
+                    let plain = legacy_array_size(f).is_none();
+                    plain.then(|| fw.parse_new(sheet, r, c, &f.text))
+                })
+            };
+            for (&(r, c), parsed) in block.iter().zip(parsed) {
+                let Some(cell) = ws.cell(r, c) else {
+                    fw.clear(sheet, r, c);
+                    continue;
+                };
+                let set = match (parsed, &cell.formula) {
+                    (Some(Ok(p)), _) => {
+                        fw.set_parsed(sheet, r, c, p);
+                        true
                     }
-                    // Shared-formula followers / data tables: rebuild from the model.
-                    Some(_) => {
-                        self.rebuild(wb);
-                        return;
-                    }
-                    None => fw.set_value(sheet, r, c, to_value(&cell.value, system)),
-                },
-                None => fw.clear(sheet, r, c),
+                    (None, Some(f)) => set_engine_formula(fw, sheet, r, c, f, &f.text).is_ok(),
+                    _ => false,
+                };
+                if !set {
+                    fw.set_value(sheet, r, c, to_value(&cell.value, system));
+                }
             }
         }
         let mode = CalcSettings::read(wb).mode;

@@ -734,8 +734,95 @@ impl Workbook {
             return;
         }
         let id = CellId::new(sheet, row, col);
-        self.remove_formula(id);
         let (areas, volatile) = self.collect_deps(&expr, id);
+        let formula = Formula::new(expr, text).with_fixed(fixed);
+        let fixed = fixed.is_some_and(|(r, c)| r > 0 && c > 0);
+        self.put_formula(id, formula, areas, volatile, fixed);
+    }
+
+    /// Parses a formula for [`Workbook::set_parsed`]. Nothing changes, so several threads can
+    /// each take a part of many formulas.
+    ///
+    /// # Errors
+    /// The formula does not parse.
+    pub fn parse_new(
+        &self,
+        sheet: usize,
+        row: u32,
+        col: u32,
+        formula: &str,
+    ) -> Result<ParsedFormula, ParseError> {
+        let opts = ParseOptions {
+            origin_row: row,
+            origin_col: col,
+            ..ParseOptions::default()
+        };
+        let expr = parse_with(formula, &opts)?;
+        let (areas, volatile) = self.collect_deps(&expr, CellId::new(sheet, row, col));
+        Ok(ParsedFormula {
+            formula: Formula::new(expr, None),
+            areas,
+            volatile,
+            web: false,
+        })
+    }
+
+    /// [`Workbook::set_formula`] of a formula parsed for this cell by [`Workbook::parse_new`].
+    pub fn set_parsed(&mut self, sheet: usize, row: u32, col: u32, parsed: ParsedFormula) {
+        if sheet < self.sheets.len() {
+            let id = CellId::new(sheet, row, col);
+            self.put_formula(id, parsed.formula, parsed.areas, parsed.volatile, false);
+        }
+    }
+
+    /// Forgets what the formulas in `cells` read, before all of them are set again or cleared.
+    /// One by one, each would be looked for among all readers of what it reads: 100 000 times
+    /// 100 000 for formulas that read one cell together.
+    pub fn unlink(&mut self, sheet: usize, cells: &[(u32, u32)]) {
+        let mut gone = FxHashSet::default();
+        let mut read = FxHashSet::default();
+        for &(r, c) in cells {
+            let id = CellId::new(sheet, r, c);
+            let Some(areas) = self.precedents.remove(&id) else {
+                continue;
+            };
+            gone.insert(id);
+            for a in areas.iter().filter(|a| a.size() <= SMALL_AREA) {
+                for r in a.r1..=a.r2 {
+                    read.extend((a.c1..=a.c2).map(|c| CellId::new(a.sheet, r, c)));
+                }
+            }
+        }
+        if gone.is_empty() {
+            return;
+        }
+        self.graph_version += 1;
+        for key in read {
+            let none_left = match self.dependents.get_mut(&key) {
+                Some(Readers::One(a)) => gone.contains(a),
+                Some(Readers::Many(v)) => {
+                    v.retain(|d| !gone.contains(d));
+                    v.is_empty()
+                }
+                None => false,
+            };
+            if none_left {
+                self.dependents.remove(&key);
+            }
+        }
+        self.range_deps.remove_owners(gone.into_iter());
+    }
+
+    fn put_formula(
+        &mut self,
+        id: CellId,
+        formula: Formula,
+        areas: Vec<Area>,
+        volatile: bool,
+        fixed: bool,
+    ) {
+        let (sheet, row, col) = (id.sheet, id.row, id.col);
+        self.remove_formula(id);
         self.register(id, areas);
         if volatile {
             self.volatile.insert(id);
@@ -748,8 +835,8 @@ impl Workbook {
         self.sheets[sheet].cells.insert(
             (row, col),
             CellData {
-                fixed: fixed.is_some_and(|(r, c)| r > 0 && c > 0),
-                formula: Some(Arc::new(Formula::new(expr, text).with_fixed(fixed))),
+                fixed,
+                formula: Some(Arc::new(formula)),
                 value: old,
                 pending: false,
             },

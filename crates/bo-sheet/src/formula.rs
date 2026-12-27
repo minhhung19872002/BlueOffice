@@ -110,6 +110,14 @@ impl FormulaAdjuster for BoFormula {
         (moved != expr).then(|| format(&moved))
     }
 
+    fn copies<'a>(&'a self, formula: &'a str) -> Box<dyn Fn(i64, i64) -> Option<String> + 'a> {
+        let filled = parse(formula).ok().map(bo_formula::FilledFormula::new);
+        Box::new(move |rows, cols| {
+            let filled = filled.as_ref().filter(|f| f.moves(rows, cols))?;
+            Some(filled.text(rows, cols))
+        })
+    }
+
     fn moved(&self, formula: &str, host_sheet: &str, mv: &crate::calc::CellMove) -> Option<String> {
         let expr = parse(formula).ok()?;
         let out = bo_formula::adjust_for_move(&expr, host_sheet, &moved_block(mv));
@@ -285,7 +293,7 @@ pub fn legacy_array_range(f: &bo_model::sheet::Formula) -> Option<CellRange> {
 /// `(rows, columns)` a formula entered as an array fills, `None` for every other formula and
 /// one that spills. One without a usable range (none, or more cells than are filled) is for
 /// its own cell only: the file keeps what it says.
-fn legacy_array_size(f: &bo_model::sheet::Formula) -> Option<(u32, u32)> {
+pub(crate) fn legacy_array_size(f: &bo_model::sheet::Formula) -> Option<(u32, u32)> {
     if f.dynamic || !matches!(f.kind, FormulaKind::Array { .. }) {
         return None;
     }
@@ -313,7 +321,7 @@ pub(crate) fn load(wb: &Workbook, now: Option<f64>) -> bo_formula::Workbook {
 }
 
 /// Formulas parsed at a time while loading.
-const FORMULA_BLOCK: usize = 1 << 16;
+pub(crate) const FORMULA_BLOCK: usize = 1 << 16;
 
 /// Whether the cached value of a formula cell can stand for its result when a
 /// file is opened. Array formulas and data tables (whose results live in other

@@ -83,6 +83,11 @@ pub trait FormulaAdjuster: Sync {
         None
     }
 
+    /// [`FormulaAdjuster::translate`] of one formula over many distances.
+    fn copies<'a>(&'a self, formula: &'a str) -> Box<dyn Fn(i64, i64) -> Option<String> + 'a> {
+        Box::new(move |rows, cols| self.translate(formula, rows, cols))
+    }
+
     /// [`FormulaAdjuster::adjust`] for many single rows of `sheet` inserted / deleted at
     /// once. `rows` is sorted, in row numbers before the change: the rows deleted, or the
     /// rows each new row goes in front of (repeated for several new rows).

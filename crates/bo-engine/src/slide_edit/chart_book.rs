@@ -605,15 +605,34 @@ fn edited(
     })
 }
 
-/// [`edited`] for the workbook without macros of a chart in a document.
-pub(crate) fn edited_plain(
+/// The refusal of new data for a chart whose workbook cannot be changed.
+pub(crate) const LOCKED: &str = "chartDataLocked";
+
+/// Can the workbook not be changed at all: encrypted, or of another format?
+pub(crate) fn locked(book: &[u8]) -> bool {
+    bo_opc::embedded_book(book) == bo_opc::EmbeddedBook::Other
+}
+
+/// Is there something in the workbook to lose?
+pub(crate) fn keeps(book: &[u8]) -> bool {
+    bo_opc::embedded_book(book) != bo_opc::EmbeddedBook::Broken
+}
+
+/// [`edited`] for the workbook of a chart in a document, whose kind is seen from what is in it.
+pub(crate) fn edited_book(
     book: &[u8],
     (old, new): (&Chart, &Chart),
     d: &ChartData,
     order: &[usize],
     from: Option<&GridFrom>,
 ) -> Option<(Vec<u8>, Chart)> {
-    let (bytes, _, c) = edited((book, Kind::Plain), old, new, d, order, from)?;
+    let kind = match bo_opc::embedded_book(book) {
+        bo_opc::EmbeddedBook::Known("xlsm") => Kind::Macros,
+        bo_opc::EmbeddedBook::Known("xlsb") => Kind::Binary,
+        bo_opc::EmbeddedBook::Known(_) => Kind::Plain,
+        _ => return None,
+    };
+    let (bytes, _, c) = edited((book, kind), old, new, d, order, from)?;
     Some((bytes, c))
 }
 
@@ -637,36 +656,47 @@ fn vba_project(book: &[u8]) -> Option<Vec<u8>> {
 
 /// Writes chart `new` with its grid `d`, changed from `old`, to `part`: only the cells that
 /// changed are written in its workbook. `order` = where each series was in `old`, `from` = where
-/// its rows were. `false`: it has no workbook that can be changed.
+/// its rows were, `typed` = the grid is a new one. `false`: it has no workbook. One that cannot be
+/// changed stays, and new data is refused.
 pub(super) fn write_data(
     tx: &mut Tx<'_>,
     part: &str,
     (old, new): (&Chart, &Chart),
     d: &ChartData,
     order: &[usize],
-    from: Option<&GridFrom>,
+    (from, typed): (Option<&GridFrom>, bool),
 ) -> R<bool> {
     let Some((rid, name)) = book_of(tx.pres, part) else {
         return Ok(false);
     };
-    let book = (tx.pres.parts.iter())
-        .find(|p| p.name.eq_ignore_ascii_case(&name))
-        .and_then(|p| Some((&p.data[..], Kind::of(p.content_type.as_deref())?)));
+    let there = (tx.pres.parts.iter()).find(|p| p.name.eq_ignore_ascii_case(&name));
+    let book = there.and_then(|p| Some((&p.data[..], Kind::of(p.content_type.as_deref())?)));
     let Some((bytes, kind, c)) = book.and_then(|b| edited(b, old, new, d, order, from)) else {
-        return Ok(false);
+        if !there.is_some_and(|p| keeps(&p.data)) {
+            return Ok(false);
+        }
+        if typed {
+            return Err(super::EditError::Refused(LOCKED));
+        }
+        put_part(tx, part, Some(chart_type(new)), chart_xml(new, &rid))?;
+        return Ok(true);
     };
     if book.is_some_and(|(_, was)| was == kind) {
         put_part(tx, &name, Some(kind.content_type()), bytes)?;
     } else {
         super::chart::replace_book(tx, part, &name, (kind.ext(), kind.content_type()), bytes)?;
     }
-    let ct = if is_ex(&c) {
+    put_part(tx, part, Some(chart_type(&c)), chart_xml(&c, &rid))?;
+    Ok(true)
+}
+
+/// Content type of the part of chart `c`.
+fn chart_type(c: &Chart) -> &'static str {
+    if is_ex(c) {
         bo_xlsx::chartex::CT_CHARTEX
     } else {
         bo_xlsx::chart_write::CT_CHART
-    };
-    put_part(tx, part, Some(ct), chart_xml(&c, &rid))?;
-    Ok(true)
+    }
 }
 
 #[cfg(test)]

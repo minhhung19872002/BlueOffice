@@ -292,6 +292,15 @@ pub struct PptPath {
 /// Points kept of an outline.
 const MAX_POINTS: usize = 1 << 16;
 
+/// Bytes of the IMsoArray (§2.2.49) that begins at `b`, its head of six bytes included.
+pub(crate) fn array_len(b: &[u8]) -> Option<usize> {
+    let size = match u16_at(b, 4).ok()? {
+        0xFFF0 => 4,
+        n => usize::from(n),
+    };
+    Some(usize::from(u16_at(b, 0).ok()?) * size + 6)
+}
+
 /// The elements of an IMsoArray (§2.2.49) and the bytes of each.
 fn array(b: &[u8]) -> Option<(std::slice::ChunksExact<'_, u8>, usize)> {
     let count = usize::from(u16_at(b, 0).ok()?);

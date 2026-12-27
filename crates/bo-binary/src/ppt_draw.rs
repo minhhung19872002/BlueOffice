@@ -526,6 +526,12 @@ pub(crate) struct Props {
     complex: HashMap<u16, Vec<u8>>,
 }
 
+/// Properties that are an IMsoArray (§2.2.49): vertices, segments, adjust handles, guides,
+/// connection sites and their angles, text boxes, colour stops, dashes, the wrap outline.
+const ARRAYS: &[u16] = &[
+    0x0145, 0x0146, 0x0151, 0x0152, 0x0155, 0x0156, 0x0157, 0x0197, 0x01CF, 0x0383,
+];
+
 impl Props {
     pub fn get(&self, id: u16) -> Option<u32> {
         self.simple.get(&id).copied()
@@ -569,7 +575,15 @@ impl Props {
                 self.set(id & 0x3FFF, v);
                 continue;
             }
-            let end = at.saturating_add(v as usize);
+            let mut len = v as usize;
+            if let Some(b) = body.get(at..).filter(|_| ARRAYS.contains(&(id & 0x3FFF))) {
+                // Office writes some arrays with a length that leaves out their six byte head:
+                // the properties after them would begin inside the array.
+                if crate::ppt_geom::array_len(b) == Some(len.saturating_add(6)) {
+                    len += 6;
+                }
+            }
+            let end = at.saturating_add(len);
             let Some(data) = body.get(at..end) else {
                 break;
             };
@@ -1691,6 +1705,32 @@ pub(crate) mod tests {
                 list: &[],
             },
         )
+    }
+
+    /// Office gives some arrays a length without their head of six bytes; the name after one is
+    /// the name all the same.
+    #[test]
+    fn the_property_after_an_array_begins_where_the_array_ends() {
+        let array = [2, 0, 2, 0, 2, 0, 0x00, 0x40, 0x00, 0x80];
+        let name: Vec<u8> = "Hình\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        for len in [array.len(), array.len() - 6] {
+            let mut body = Vec::new();
+            for (id, n) in [(0x8146_u16, len), (0x8380, name.len())] {
+                body.extend(id.to_le_bytes());
+                body.extend(u32::try_from(n).unwrap().to_le_bytes());
+            }
+            body.extend(array);
+            body.extend(&name);
+            let mut p = Props::default();
+            let h = Hdr {
+                ver: 3,
+                instance: 2,
+                typ: 0xF00B,
+                len: body.len(),
+            };
+            p.read(&h, &body);
+            assert_eq!(p.text(0x0380).as_deref(), Some("Hình"), "{len}");
+        }
     }
 
     #[test]

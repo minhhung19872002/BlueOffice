@@ -1869,7 +1869,7 @@ impl ReaderWindow {
                 self.set_state8("Marked", if marked { "Unmarked" } else { "Marked" });
             }
             "cm.filter" => self.open_filter_dialog(m),
-            _ => return false,
+            c => return self.layer_command36(c),
         }
         true
     }

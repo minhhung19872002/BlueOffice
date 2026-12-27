@@ -7004,6 +7004,9 @@ impl SheetEngine {
         // display scale is set: the number is kept.
         let own_default = ws.format.custom_height || self.display_ppp.is_none();
         let follow = self.screen_ppp.is_some() && !ws.format.custom_height;
+        let ppp = geom.screen.unwrap_or(bo_sheet::fit::PLAIN);
+        let screen = bo_sheet::fit::Screen::new(&wb.styles, &mut self.fonts, ppp);
+        let row_ppp = self.display_ppp.or(self.screen_ppp).unwrap_or(ppp);
         let mut sizes: Vec<(u32, f64)> = Vec::new();
         let in_merge = |r: u32, c: u32| ws.merge_at(CellRef::new(r, c)).is_some();
         if rows {
@@ -7020,8 +7023,8 @@ impl SheetEngine {
                         );
                         let fonts = &mut self.fonts;
                         h = h.max(
-                            bo_sheet::render::measure_cell(
-                                wb, cell, fonts, &locale, metrics, width,
+                            bo_sheet::fit::fit_cell(
+                                wb, cell, fonts, &locale, metrics, screen, row_ppp, width,
                             )
                             .1,
                         );
@@ -7063,9 +7066,10 @@ impl SheetEngine {
                 {
                     let width = geom.col_width(cc);
                     let fonts = &mut self.fonts;
-                    let w =
-                        bo_sheet::render::measure_cell(wb, cell, fonts, &locale, metrics, width).0
-                            + drill.get(&(rr, cc)).copied().unwrap_or(0.0);
+                    let w = bo_sheet::fit::fit_cell(
+                        wb, cell, fonts, &locale, metrics, screen, row_ppp, width,
+                    )
+                    .0 + drill.get(&(rr, cc)).copied().unwrap_or(0.0);
                     let e = widths.entry(cc).or_insert(0.0);
                     *e = e.max(w);
                 }

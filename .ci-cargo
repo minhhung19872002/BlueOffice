@@ -1,0 +1,1 @@
+linux: test -p bo-text -p bo-sheet -p bo-engine --no-fail-fast

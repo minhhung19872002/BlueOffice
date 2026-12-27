@@ -1865,7 +1865,32 @@ impl Renderer<'_> {
         baseline: f64,
         color: Rgba,
     ) -> f64 {
-        let (runs, width) = self.shape_runs(face, text, size);
+        self.emit_within(face, text, size, x, baseline, color, f64::INFINITY)
+    }
+
+    /// [`Self::emit_text`] with the characters closer together where the text is wider than `room`.
+    #[allow(clippy::too_many_arguments)]
+    fn emit_within(
+        &mut self,
+        face: FaceId,
+        text: &str,
+        size: f32,
+        x: f64,
+        baseline: f64,
+        color: Rgba,
+        room: f64,
+    ) -> f64 {
+        let (mut runs, mut width) = self.shape_runs(face, text, size);
+        if width > room {
+            let k = room / width;
+            for (_, _, glyphs, run_w) in &mut runs {
+                for g in glyphs {
+                    g.1 *= k as f32;
+                }
+                *run_w *= k;
+            }
+            width = room;
+        }
         let mut rx = x;
         for (fid, part, glyphs, run_w) in runs {
             if !part.trim().is_empty() {
@@ -2153,13 +2178,28 @@ impl Renderer<'_> {
         // A General number too wide for its column shows fewer decimals, then scientific
         // notation, before `#` (black-box behaviour of desktop spreadsheets for the General
         // format, ECMA-376 Part 1, §18.8.30 numFmtId 0).
+        // On a screen lines are broken and numbers fitted in whole pixels (see `fit`), where the
+        // font's own are known.
+        let fit = self
+            .geom
+            .screen
+            .filter(|_| !self.opts.paper && !shrinks)
+            .and_then(|ppp| crate::fit::FitFont::new(&font, self.fonts, ppp))
+            .filter(crate::fit::FitFont::exact)
+            .zip(self.geom.screen);
+        // Points a number of `extent` pixels needs.
+        let needs = |f: &crate::fit::FitFont, extent: f64, ppp: f64| {
+            (extent + f.pad()) / ppp - 2.0 * pad - 1e-6
+        };
         if let (CellValue::Number(n), false) = (&cell.value, as_formula) {
             let general = self.xf(cell).map_or(0, |x| x.num_fmt_id) == 0;
-            if general && !fmt.invalid && self.measure(face, &fmt.text, size) > avail {
+            let mut shows = |t: &str| match &fit {
+                Some((fit, ppp)) => needs(fit, fit.extent(self.fonts, t), *ppp) <= avail,
+                None => self.measure(face, t, size) <= avail,
+            };
+            if general && !fmt.invalid && !shows(&fmt.text) {
                 let decimal = self.opts.locale.decimal;
-                let fitted = general_fit(*n, decimal, &mut |t: &str| {
-                    self.measure(face, t, size) <= avail
-                });
+                let fitted = general_fit(*n, decimal, &mut shows);
                 if let Some(t) = fitted {
                     fmt.text = t;
                 }
@@ -2178,7 +2218,13 @@ impl Renderer<'_> {
         // A repeated text is one line.
         let wraps = align.wrap_text && !is_number && !filled;
         if wraps {
-            lines = wrap_lines(&text, avail, &mut |t| self.measure(face, t, size));
+            lines = match &fit {
+                Some((fit, ppp)) => {
+                    let room = fit.line_room(rect.w - indent);
+                    wrap_lines(&text, room, &mut |t| fit.extent(self.fonts, t) / ppp)
+                }
+                None => wrap_lines(&text, avail, &mut |t| self.measure(face, t, size)),
+            };
         } else {
             lines.push(single.text.clone());
         }
@@ -2188,7 +2234,16 @@ impl Renderer<'_> {
         // a date in Calibri 11 (56.1 pt with its margins) still shows in a column of 55.8 pt.
         // The margins have room for the difference.
         let tolerance = (single.width * 0.03).clamp(0.5, 2.0);
-        if is_number && (fmt.invalid || single.width > avail + tolerance) {
+        let narrow = is_number
+            && match &fit {
+                Some((fit, ppp)) => {
+                    let mut extent = |t: &str| fit.extent(self.fonts, t) / ppp;
+                    let own = layout_line(&one, 0.0, &mut extent).width;
+                    needs(fit, own * ppp, *ppp) > avail
+                }
+                None => single.width > avail + tolerance,
+            };
+        if is_number && (fmt.invalid || narrow) {
             let hw = self.measure(face, "#", size).max(0.1);
             let n = ((avail / hw).floor() as usize).max(1);
             lines = vec!["#".repeat(n.min(255))];
@@ -2321,10 +2376,16 @@ impl Renderer<'_> {
             self.drill_button(p.rtl, rect, before, top + ascent, b.collapsed);
         }
         for (i, line) in lines.iter().enumerate() {
+            // Lines broken in whole pixels can be a little wider than their room.
+            let room = if wraps && fit.is_some() {
+                avail
+            } else {
+                f64::INFINITY
+            };
             let w = if use_single {
                 single.width
             } else {
-                self.measure(face, line, size)
+                self.measure(face, line, size).min(room)
             };
             let x = match halign {
                 HAlign::Left => rect.x + pad + indent,
@@ -2338,7 +2399,7 @@ impl Renderer<'_> {
                 }
                 single.width
             } else {
-                self.emit_text(face, line, size, x, baseline, color)
+                self.emit_within(face, line, size, x, baseline, color, room)
             };
             // §18.8.22 font u / strike: underline below the baseline, strike through x-height.
             let thick = (f64::from(info.underline_thickness) * f64::from(size) / upem).max(0.5);

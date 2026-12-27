@@ -34,6 +34,7 @@ pub mod diff;
 pub mod errcheck;
 pub mod fill;
 pub mod filter;
+pub mod fit;
 pub mod flashfill;
 pub mod formctl;
 pub mod formula;

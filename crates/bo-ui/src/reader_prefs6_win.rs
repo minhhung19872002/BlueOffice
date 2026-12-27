@@ -1111,7 +1111,9 @@ impl ReaderWindow {
             self.paint_own_keys32(p, super::access32::Own::Prefs);
             // Its drop-down lists over it (the window paints menus before dialogs).
             if let Some((menu, "prefs")) = &self.menu {
-                menu.paint(p, &self.theme, &self.icons);
+                if !self.paint_list33(p, menu) {
+                    menu.paint(p, &self.theme, &self.icons);
+                }
             }
         }
         for d in [&self.prefs6.batch_ask, &self.prefs6.author_ask]

@@ -36,7 +36,7 @@ impl Default for SignLook {
         Self {
             name: String::new(),
             graphic: Graphic::Name,
-            lines: [true, true, true, false, false],
+            lines: [true, true, true, true, false],
             labels: true,
         }
     }
@@ -160,6 +160,9 @@ mod tests {
             labels: false,
             ..SignLook::default()
         };
-        assert_eq!(plain.text(&facts, str::to_uppercase), ["An", "2026-12-26"]);
+        assert_eq!(
+            plain.text(&facts, str::to_uppercase),
+            ["An", "2026-12-26", "Huế"]
+        );
     }
 }

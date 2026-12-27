@@ -4,11 +4,11 @@
 //! (§12.7.5.4 Table 234); several rows of a list; check boxes of one name with different
 //! states; reset to the default values (§12.7.6.3); the order Tab visits the fields.
 use crate::annot::text_obj;
-use crate::field_props::{obj_text, FieldActionKind, FieldCalc, FieldValidate};
+use crate::field_props::{color_of, obj_text, FieldActionKind, FieldCalc, FieldValidate};
 use crate::forms::{FieldKind, FormField};
-use crate::widget_look15::{acro_form, attr};
+use crate::widget_look15::{acro_form, attr, border_width};
 use crate::{resolve, PdfDocument};
-use lopdf::{Object, ObjectId};
+use lopdf::{Dictionary, Object, ObjectId};
 
 #[path = "fillfmt31.rs"]
 mod fmt;
@@ -127,6 +127,17 @@ impl PdfDocument {
             several: f.kind == FieldKind::List && flags & SEVERAL != 0,
             clears: f.kind == FieldKind::Radio && flags & NO_TOGGLE_OFF == 0,
         }
+    }
+
+    /// Colour and width in points of the frame round the field's box (`/MK /BC`, §12.5.6.19
+    /// Table 192); it stays while the field is typed in.
+    #[must_use]
+    pub fn field_frame(&self, f: &FormField) -> Option<([u8; 3], f32)> {
+        let d = self.doc.get_dictionary(f.widget).ok()?;
+        let mk = resolve(&self.doc, d.get(b"MK").ok()?).as_dict().ok()?;
+        let c = color_of(Some(resolve(&self.doc, mk.get(b"BC").ok()?)))?;
+        let width = border_width(&self.doc, d);
+        (width > 0.0).then(|| (c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8), width))
     }
 
     /// The value as it is typed over: a combo box's shown text, a number with the field's own
@@ -583,25 +594,22 @@ impl PdfDocument {
         if f.kind != FieldKind::Button {
             return None;
         }
-        let kind = self
-            .field_props(f)
-            .actions
+        // What the action is about is read from the action chosen: it may be the widget's own
+        // or one of its additional actions.
+        let (chosen, raw) = self
+            .raw_actions(f)
             .into_iter()
-            .find(|a| a.trigger == "U" || a.trigger == "D")?
-            .kind;
-        Some(match kind {
+            .find(|(a, _)| a.trigger == "U" || a.trigger == "D")?;
+        Some(match chosen.kind {
             FieldActionKind::ResetForm => {
-                let names = self.reset_names31(f);
+                let names = self.reset_names31(&raw);
                 match self.reset_to_defaults(names.as_deref()) {
                     Ok(()) => Pressed::Done,
                     Err(_) => Pressed::NotRun,
                 }
             }
-            FieldActionKind::ShowHide(name, hide) => {
-                let (names, hide) = match self.button_action(f) {
-                    Some(crate::ButtonAction::Hide(n, h)) => (n, h),
-                    _ => (vec![name], hide),
-                };
+            FieldActionKind::ShowHide(..) => {
+                let (names, hide) = self.hide_target(&raw);
                 match self.hide_fields(&names, hide) {
                     Ok(n) if n > 0 => Pressed::Done,
                     _ => Pressed::NotRun,
@@ -614,11 +622,9 @@ impl PdfDocument {
         })
     }
 
-    /// Names a reset action is about (`/Fields`, `/Flags` bit 1: all but these); `None`: every
+    /// Names reset action `a` is about (`/Fields`, `/Flags` bit 1: all but these); `None`: every
     /// field.
-    fn reset_names31(&self, f: &FormField) -> Option<Vec<String>> {
-        let a = self.attr31(f, b"A")?;
-        let a = a.as_dict().ok()?;
+    fn reset_names31(&self, a: &Dictionary) -> Option<Vec<String>> {
         let list = resolve(&self.doc, a.get(b"Fields").ok()?).as_array().ok()?;
         let fields = self.form_fields();
         let names: Vec<String> = list

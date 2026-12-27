@@ -1,1 +1,1 @@
-linux: test -p bo-engine --test hostile_files
+web: e2e --project=chromium sheet-typing-order

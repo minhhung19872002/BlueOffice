@@ -223,8 +223,7 @@ fn remap(slides: &[Slide], entry_names: &[String], layouts: &[SlideLayout]) -> V
 
 impl SlideEditor {
     /// A save while the master view is open.
-    pub(super) fn master_saved(&mut self) {
-        let state = self.state_id();
+    pub(super) fn master_saved(&mut self, state: u64) {
         if let Some(mv) = &mut self.master {
             mv.modified = false;
             mv.saved = state;
@@ -307,6 +306,7 @@ fn enter(ed: &mut SlideEditor, pres: &mut Presentation, out: &mut Outcome) {
         .unwrap_or(0);
     let modified = ed.state_id() != ed.saved;
     let sel = std::mem::replace(&mut ed.sel, SlideSel { slide, ids: vec![] });
+    ed.views += 1;
     ed.master = Some(MasterView {
         slides,
         sel,
@@ -323,6 +323,7 @@ fn enter(ed: &mut SlideEditor, pres: &mut Presentation, out: &mut Outcome) {
 
 fn exit(ed: &mut SlideEditor, pres: &mut Presentation, out: &mut Outcome) {
     let Some(mv) = ed.master.take() else { return };
+    ed.views += 1;
     // Saved while the view was open, in its final state: the deck stays saved.
     let saved_now = !mv.modified(ed.state_id());
     let n = real_count(pres);

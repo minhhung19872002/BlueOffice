@@ -13,7 +13,9 @@
 /apps/desktop/src-tauri/gen/
 /packages/engine-wasm/pkg/
 /tests/e2e/test-results/
+/tests/e2e/test-results-clipboard/
 /tests/e2e/playwright-report/
+/tests/e2e/playwright-report-clipboard/
 /tests/e2e/test-results-collab/
 /tests/e2e/playwright-report-collab/
 /tests/fidelity/output/

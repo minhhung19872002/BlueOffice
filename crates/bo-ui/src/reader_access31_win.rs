@@ -82,6 +82,7 @@ impl ReaderWindow {
         let mut front = menus;
         front.sort_by_key(rank);
         front.extend(self.dialog_items31());
+        front.extend(self.sign_items33());
         front.extend(self.own_items31());
         let at = out.iter().position(|i| i.role == AccessRole::Document);
         let mut inner = self.doc_tab_items31();
@@ -203,7 +204,35 @@ impl ReaderWindow {
         };
         if panel == Panel::Comments {
             let list = self.panels8.rows.iter().filter_map(|(b, h)| {
-                let Hit::Card(a) = h else { return None };
+                let a = match h {
+                    Hit::Card(a) => a,
+                    Hit::ReplyBox | Hit::SendReply => {
+                        let send = *h == Hit::SendReply;
+                        let (key, name) = if send {
+                            ("reply:send", "pdfPanels.sendReply")
+                        } else {
+                            ("reply:box", "pdfPanels.addReply")
+                        };
+                        let role = if send {
+                            AccessRole::Button
+                        } else {
+                            AccessRole::Edit
+                        };
+                        let r = clipped(*b, r)?;
+                        let item = row(key.into(), self.t(name), r, false);
+                        return Some(AccessItem { role, ..item });
+                    }
+                    Hit::Mark => {
+                        let a = self.extra.selected.as_ref()?;
+                        let on = self.view()?.doc().comment_state(a).marked;
+                        let state = if on { "checked" } else { "unchecked" };
+                        let name = self.t("pdfPanels.mark");
+                        let name = self.state31(&name, "pdfA11y31.checkBox");
+                        let name = self.state31(&name, &format!("pdfA11y31.{state}"));
+                        return Some(row("reply:mark".into(), name, clipped(*b, r)?, on));
+                    }
+                    _ => return None,
+                };
                 let kind = self.t(kind_label(a.kind));
                 let args = [
                     ("kind", kind.as_str()),
@@ -252,6 +281,17 @@ impl ReaderWindow {
                         b,
                         self.marked31(*i, current),
                     ))
+                }
+                PanelRow::Extra(cmd) if !cmd.is_empty() => {
+                    let e = if panel == Panel::Report {
+                        &self.report_panel
+                    } else {
+                        &self.extra_panel
+                    };
+                    let of = e.as_ref()?.rows.iter().find(|r| r.3 == *cmd)?;
+                    let parts = [of.1.as_str()].into_iter().chain(of.2.lines());
+                    let parts: Vec<&str> = parts.filter(|s| !s.is_empty()).collect();
+                    Some(row(format!("extra:{cmd}"), parts.join(", "), b, false))
                 }
                 _ => None,
             }
@@ -380,7 +420,7 @@ impl ReaderWindow {
         }
         let own = [
             "dialog", "own:", "doctab:", "mark:", "thumb:", "comment:", "field:", "panel:",
-            "layer:", "file:", "note:",
+            "layer:", "file:", "note:", "reply:", "extra:",
         ];
         if key.starts_with("tab:") && !self.file_backstage {
             // File shows its page as a click does; any other tab leaves it.

@@ -1583,8 +1583,10 @@ impl<'a> Engine<'a> {
                 }
             }
         }
+        // The classic layout keeps a line for the column area above the headers.
+        let zone = u32::from(spec.classic && n == 0 && m > 0 && k > 0 && !data_rows);
         let hr = if n == 0 {
-            1
+            1 + zone
         } else {
             1 + n + u32::from(k > 1 && !data_rows)
         };
@@ -1639,7 +1641,10 @@ impl<'a> Engine<'a> {
             page_rows,
             height,
             width,
-            first_header_row: u32::from(n > 0),
+            // §18.10.1.49 firstHeaderRow, as the reference writes it: 0 only for several value
+            // columns without a column field. With 0 elsewhere it takes the header line for
+            // data and gives the last item the look of the total.
+            first_header_row: zone + u32::from(n > 0 || k < 2 || data_rows),
             first_data_row: hr,
             first_data_col: lc,
             ..Layout::default()
@@ -1716,13 +1721,17 @@ impl<'a> Engine<'a> {
                 }
             }
         } else if !data_rows {
+            if zone > 0 {
+                let at = if k == 1 { 0 } else { lc };
+                put(&mut out, 0, at, CellValue::Text(caption.clone()));
+            }
             for (x, (_, vi)) in columns.iter().enumerate() {
-                put(
-                    &mut out,
-                    0,
-                    lc + x as u32,
-                    CellValue::Text(names[*vi].clone()),
-                );
+                let name = if zone > 0 && k == 1 {
+                    labels.total.clone()
+                } else {
+                    names[*vi].clone()
+                };
+                put(&mut out, zone, lc + x as u32, CellValue::Text(name));
             }
         }
         if m > 0 {

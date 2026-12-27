@@ -49,7 +49,7 @@ impl EditorWindow {
             self.r.report_panel = None;
             return true;
         }
-        let of = (self.doc_stem(), self.page_total());
+        let of = (self.doc_key33(), self.page_total());
         // Closed, it is read again when it opens.
         if self.xrefs31.of.as_ref() == Some(&of) || self.r.panel() != Some(Panel::Report) {
             return true;
@@ -133,7 +133,8 @@ impl EditorWindow {
 #[cfg(test)]
 mod tests {
     use crate::editor_tests::{window, Fixed};
-    use crate::reader_window::Panel;
+    use crate::reader_window::comments31::Nowhere;
+    use crate::reader_window::{Panel, ReaderRequest};
     use bo_pdfread::LinkTarget;
 
     #[test]
@@ -160,6 +161,18 @@ mod tests {
         link(&mut w, 2, 0);
         w.sync_report20();
         assert_eq!(rows(&w), ["Page 1 to page 3", "Page 3 to page 1"]);
+        // Told to assistive technology by name, and followed from there.
+        w.paint(&mut Nowhere);
+        let items = w.r.accessibility31();
+        assert!(items.iter().any(|i| i.name == "Cross References"));
+        let mut ends = items
+            .iter()
+            .filter(|i| i.name.ends_with("Page 3 to page 1"));
+        let row = ends.next().expect("row").key.clone();
+        assert!(w.r.invoke31(&row, &Fixed));
+        let asked = w.r.take_requests();
+        let to = ReaderRequest::Command("xref31.1".into());
+        assert!(asked.contains(&to), "{asked:?}");
         w.run("xref31.1", &Fixed);
         assert_eq!(w.view().expect("view").current_page(), 2);
         w.run("nav.xref31", &Fixed);

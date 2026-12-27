@@ -264,6 +264,11 @@ impl ReaderWindow {
                 if s != key {
                     return Some(s.to_owned());
                 }
+                // The icon of a panel that comes and goes: the panel's title (round 33).
+                let panels = [&self.extra_panel, &self.report_panel];
+                if let Some(e) = panels.into_iter().flatten().find(|e| e.nav_id == id) {
+                    return Some(e.title.clone());
+                }
                 // Any command can be a Quick Access button: its own name.
                 let cmds = self.all_commands28();
                 cmds.into_iter().find(|c| c.id == id).map(|c| c.name)

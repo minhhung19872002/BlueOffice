@@ -36,7 +36,7 @@ import {
   type BackstageSection,
   type SettingStore,
 } from '@blueoffice/ui';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import styles from './Editor.module.css';
 import { clampMinutes, loadAutosavePref, saveAutosavePref } from './autosavePref';
 
@@ -93,6 +93,8 @@ export interface FileBackstageProps {
   /** Embedding host: Share / Close. */
   onShare?: () => void;
   onCloseDocument?: () => void;
+  /** The app's own settings under Options › Advanced. */
+  advancedOptions?: ReactNode;
   /** Page shown when the screen opens. */
   initialPage?: BackstagePageId;
 }
@@ -463,6 +465,12 @@ export function FileBackstage(p: FileBackstageProps) {
             ))}
           </fieldset>
         ))}
+      {p.advancedOptions && (
+        <fieldset className={styles.optionToggles} data-testid="backstage-advanced-options">
+          <legend>{t('backstage.options.advanced')}</legend>
+          {p.advancedOptions}
+        </fieldset>
+      )}
       <div>
         <label>
           {t('backstage.options.themeLabel')}{' '}
@@ -620,6 +628,17 @@ export function FileBackstage(p: FileBackstageProps) {
       enabled: hasDocument,
       content: <BackstageCommands commands={list(BACKSTAGE_COMMANDS.export)} />,
     },
+    ...(commands.has('file.close')
+      ? [
+          {
+            id: 'close',
+            label: t('backstage.nav.close'),
+            command: 'file.close',
+            enabled: hasDocument,
+            onSelect: () => void commands.run('file.close'),
+          },
+        ]
+      : []),
     ...(p.onCloseDocument
       ? [
           {

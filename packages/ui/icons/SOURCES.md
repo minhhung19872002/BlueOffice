@@ -280,6 +280,21 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `edit.replace` | Bluestar — tự vẽ (`custom.tsx` ColorReplace) |
 | `edit.selectAll` | Bluestar — tự vẽ (`custom.tsx` ColorSelect) |
 | `edit.undo` | Lucide (ISC) `Undo2` |
+| `eq.accent` | Bluestar — tự vẽ (`custom.tsx` ColorDocEqAccent) |
+| `eq.bracket` | Bluestar — tự vẽ (`custom.tsx` ColorDocEqBracket) |
+| `eq.convert` | Bluestar — tự vẽ (`custom.tsx` ColorDocEqConvert) |
+| `eq.fraction` | Bluestar — tự vẽ (`custom.tsx` ColorDocEqFraction) |
+| `eq.function` | Bluestar — tự vẽ (`custom.tsx` ColorDocEqFunction) |
+| `eq.integral` | Bluestar — tự vẽ (`custom.tsx` ColorDocEqIntegral) |
+| `eq.largeOperator` | Bluestar — tự vẽ (`custom.tsx` ColorDocEqLargeOperator) |
+| `eq.latex` | Bluestar — tự vẽ (`custom.tsx` ColorDocEqLatex) |
+| `eq.limitLog` | Bluestar — tự vẽ (`custom.tsx` ColorDocEqLimitLog) |
+| `eq.matrix` | Bluestar — tự vẽ (`custom.tsx` ColorDocEqMatrix) |
+| `eq.operator` | Bluestar — tự vẽ (`custom.tsx` ColorDocEqOperator) |
+| `eq.radical` | Bluestar — tự vẽ (`custom.tsx` ColorDocEqRadical) |
+| `eq.script` | Bluestar — tự vẽ (`custom.tsx` ColorDocEqScript) |
+| `eq.text` | Bluestar — tự vẽ (`custom.tsx` ColorDocEqText) |
+| `eq.unicode` | Bluestar — tự vẽ (`custom.tsx` ColorDocEqUnicode) |
 | `equation.linear` | Lucide (ISC) `TextCursorInput` |
 | `equation.professional` | Lucide (ISC) `SquareFunction` |
 | `fields.lock` | Lucide (ISC) `Lock` |

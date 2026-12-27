@@ -491,14 +491,13 @@ test('BlueSheet grid: a row without a height has 24 device pixels at 125 %', asy
       const x = Math.floor((40 + 64 * 4 + 30) * k);
       const data = base.getContext('2d')!.getImageData(x, 0, 1, base.height).data;
       const out: number[] = [];
-      for (let y = 0; y < base.height; y++) if (data[y * 4] === 212) out.push(y);
+      // Every shade: a line spread over two pixels would show as a step of 1.
+      for (let y = 0; y < base.height; y++) if (data[y * 4]! < 245) out.push(y);
       return out.slice(1).map((y, i) => y - out[i]!);
     });
   await expect
-    .poll(async () => {
-      const steps = await lines();
-      return steps.length > 12 && steps.every((s) => s === 24);
-    })
-    .toBe(true);
+    // The first line is the lower edge of the header.
+    .poll(async () => (await lines()).slice(-12))
+    .toEqual(Array<number>(12).fill(24));
   await ctx.close();
 });

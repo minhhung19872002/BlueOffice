@@ -84,9 +84,9 @@ export function useRecovery(
 
   useEffect(() => {
     const release = slots.hold();
-    void offer().catch(() => {});
+    void slots.leftovers().then(setCopies, () => {});
     return release;
-  }, [slots, offer]);
+  }, [slots]);
 
   const [pref, setPref] = useState(loadAutosavePref);
   useEffect(() => onAutosavePref(() => setPref(loadAutosavePref())), []);

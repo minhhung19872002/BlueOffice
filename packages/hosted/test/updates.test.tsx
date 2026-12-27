@@ -89,8 +89,8 @@ describe('AccountChip', () => {
         listeners.add(fn);
         return () => listeners.delete(fn);
       },
-      signIn: vi.fn(async () => true),
-      signOut: vi.fn(async () => true),
+      signIn: vi.fn(async () => {}),
+      signOut: vi.fn(async () => {}),
     };
     render(<AccountChip auth={auth} language="vi-VN" returnTo="/doc" />);
     fireEvent.click(screen.getByTestId('account-sign-in'));

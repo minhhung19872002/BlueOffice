@@ -33,7 +33,7 @@ clip 85.1,370.6 200.0x130.0
       text 9.0pt 106.7,121.1 "Trung"
       text 9.0pt 142.3,121.1 "Miền "
       text 9.0pt 163.3,121.1 "Nam"
-      path n=7 [51.5 26.3 161.5 106.8] fill=#2e6db4ff
+      path n=7 [51.5 26.3 161.5 106.8] fill=#4472c4ff
     pop transform
   pop transform
 pop clip
@@ -78,18 +78,21 @@ clip 85.1,71.6 200.0x130.0
       line 0.0,129.6 → 200.0,129.6
       line 0.4,0.0 → 0.4,130.0
       line 199.6,0.0 → 199.6,130.0
-      rect 26.5,113.1 4.9x4.9 #2e6db4ff
+      rect 26.5,113.1 4.9x4.9 #4472c4ff
+      path n=5 [26.5 113.1 31.4 118.0] fill=none
       text 9.0pt 33.7,118.2 "Miền "
       text 9.0pt 54.7,118.2 "Bắc"
-      rect 75.2,113.1 4.9x4.9 #f28c28ff
+      rect 75.2,113.1 4.9x4.9 #ed7d31ff
+      path n=5 [75.2 113.1 80.2 118.0] fill=none
       text 9.0pt 82.4,118.2 "Miền "
       text 9.0pt 103.4,118.2 "Trung"
-      rect 131.7,113.1 4.9x4.9 #2fa36bff
+      rect 131.7,113.1 4.9x4.9 #a5a5a5ff
+      path n=5 [131.7 113.1 136.6 118.0] fill=none
       text 9.0pt 138.9,118.2 "Miền "
       text 9.0pt 159.9,118.2 "Nam"
-      path n=5 [100.0 11.0 100.0 53.6] fill=#2e6db4ff
-      path n=4 [100.0 53.6 120.5 90.9] fill=#f28c28ff
-      path n=5 [75.0 53.6 100.0 88.0] fill=#2fa36bff
+      path n=5 [100.0 11.0 100.0 53.6] fill=#4472c4ff
+      path n=4 [100.0 53.6 120.5 90.9] fill=#ed7d31ff
+      path n=5 [75.0 53.6 100.0 88.0] fill=#a5a5a5ff
     pop transform
   pop transform
 pop clip
@@ -116,13 +119,13 @@ clip 345.0,221.1 200.0x130.0
       line 56.5,11.0 → 56.5,106.8
       text 9.0pt 14.2,93.4 "Miền "
       text 9.0pt 35.2,93.4 "Bắc"
-      text 9.0pt 11.0,61.5 "Miền "
-      text 9.0pt 32.0,61.5 "Trung"
-      text 9.0pt 11.0,29.6 "Miền "
-      text 9.0pt 32.0,29.6 "Nam"
-      rect 56.5,85.2 107.4x11.3 #2e6db4ff
-      rect 56.5,53.3 46.0x11.3 #2e6db4ff
-      rect 56.5,21.3 102.3x11.3 #2e6db4ff
+      text 9.0pt 6.5,61.5 "Miền "
+      text 9.0pt 27.5,61.5 "Trung"
+      text 9.0pt 9.9,29.6 "Miền "
+      text 9.0pt 30.9,29.6 "Nam"
+      rect 56.5,85.2 107.4x11.3 #4472c4ff
+      rect 56.5,53.3 46.0x11.3 #4472c4ff
+      rect 56.5,21.3 102.3x11.3 #4472c4ff
     pop transform
   pop transform
 pop clip
@@ -134,18 +137,21 @@ clip 385.0,460.3 200.0x130.0
       line 0.0,129.6 → 200.0,129.6
       line 0.4,0.0 → 0.4,130.0
       line 199.6,0.0 → 199.6,130.0
-      rect 26.5,113.1 4.9x4.9 #2e6db4ff
+      rect 26.5,113.1 4.9x4.9 #4472c4ff
+      path n=5 [26.5 113.1 31.4 118.0] fill=none
       text 9.0pt 33.7,118.2 "Miền "
       text 9.0pt 54.7,118.2 "Bắc"
-      rect 75.2,113.1 4.9x4.9 #f28c28ff
+      rect 75.2,113.1 4.9x4.9 #ed7d31ff
+      path n=5 [75.2 113.1 80.2 118.0] fill=none
       text 9.0pt 82.4,118.2 "Miền "
       text 9.0pt 103.4,118.2 "Trung"
-      rect 131.7,113.1 4.9x4.9 #2fa36bff
+      rect 131.7,113.1 4.9x4.9 #a5a5a5ff
+      path n=5 [131.7 113.1 136.6 118.0] fill=none
       text 9.0pt 138.9,118.2 "Miền "
       text 9.0pt 159.9,118.2 "Nam"
-      path n=7 [100.0 11.0 115.4 81.6] fill=#2e6db4ff
-      path n=5 [81.2 79.4 120.5 90.9] fill=#f28c28ff
-      path n=7 [75.0 21.6 100.0 88.0] fill=#2fa36bff
+      path n=7 [100.0 11.0 115.4 81.6] fill=#4472c4ff
+      path n=5 [81.2 79.4 120.5 90.9] fill=#ed7d31ff
+      path n=7 [75.0 21.6 100.0 88.0] fill=#a5a5a5ff
     pop transform
   pop transform
 pop clip

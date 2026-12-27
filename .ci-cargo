@@ -1,3 +1,2 @@
-apps: wd
-web: lint
-web: --filter @blueoffice/editor --filter @blueoffice/slide-editor --filter @blueoffice/sheet-editor --filter @blueoffice/platform --filter @blueoffice/hosted --filter @blueoffice/i18n test
+linux: test -p bo-engine --lib --no-fail-fast
+web: --filter @blueoffice/editor --filter @blueoffice/slide-editor --filter @blueoffice/sheet-editor --filter @blueoffice/hosted test

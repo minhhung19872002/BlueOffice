@@ -113,6 +113,7 @@ function fakePlatform(): Platform & { opened: string[]; commands: EditCommand[];
       getGlyphOutlines: async () => [],
       exportPdf: async () => new Uint8Array([37]),
       newDocument: async (name) => {
+        modified = false;
         current = name;
         openedInfo = undefined;
         return info(name);

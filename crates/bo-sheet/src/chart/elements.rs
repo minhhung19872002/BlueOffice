@@ -11,7 +11,7 @@
 use super::{auto_scale, circle, fmt_num, nice_step, Align, Ser, AXIS};
 use crate::numfmt::{FormatOptions, Locale};
 use bo_model::chart_style::DataLabels;
-use bo_model::sheet::{AxisOptions, ChartSeries, Marker};
+use bo_model::sheet::{AxisOptions, ChartColor, ChartSeries, Marker};
 use bo_render::{Command, Paint, PathSeg, Rgba, Stroke};
 
 /// Colour of minor gridlines drawn in the default look (lighter than the major ones).
@@ -325,6 +325,12 @@ impl Mirror {
         }
     }
 
+    /// The matrix of turned text, moved to the mirrored place of its origin.
+    pub(crate) fn turned(&self, m: &mut [f32; 6]) {
+        m[4] = self.x.map_or(m[4], |s| s as f32 - m[4]);
+        m[5] = self.y.map_or(m[5], |s| s as f32 - m[5]);
+    }
+
     /// Mirrors the shapes of `cmds`; the index ranges `skip` (label glyphs, already placed in
     /// mirrored boxes) stay.
     pub(crate) fn apply(&self, cmds: &mut [Command], skip: &[(usize, usize)]) {
@@ -624,6 +630,23 @@ pub(crate) fn labels_at<'a>(
         .or(s.opts.labels.as_ref())
         .or(chart)?;
     d.any().then_some(d)
+}
+
+/// The colour of the text of `d`, which has been resolved ([`resolve_ink`]).
+pub(crate) fn ink(d: &DataLabels) -> Rgba {
+    match d.color {
+        Some(ChartColor::Rgb(v)) => Rgba((v >> 16) as u8, (v >> 8) as u8, v as u8, 255),
+        _ => super::TEXT,
+    }
+}
+
+/// Replaces the text colour of `d` by the colour it stands for.
+pub(crate) fn resolve_ink(d: &mut DataLabels, color: &dyn Fn(&ChartColor) -> Rgba) {
+    if let Some(c) = &d.color {
+        let Rgba(r, g, b, _) = color(c);
+        let v = u32::from(r) << 16 | u32::from(g) << 8 | u32::from(b);
+        d.color = Some(ChartColor::Rgb(v));
+    }
 }
 
 /// Text of a data label: series name, category, value and percentage joined by the separator

@@ -254,7 +254,7 @@ export interface FormatKey {
  * every keyboard layout: Ctrl+2/3/4 bold / italic / underline, Ctrl+Shift+~ ! @ # $ % ^
  * number formats, Ctrl+Shift+& / _ outline border / no border, Ctrl+9 / Ctrl+0 hide rows /
  * columns and Ctrl+Shift+( / ) unhide, Ctrl++ / Ctrl+- insert / delete cells, Ctrl+Shift+F
- * the Font tab of Format Cells, F11 a chart on a sheet of its own, Shift+F11 a new sheet, Ctrl+PgUp / PgDn the sheets.
+ * the Font tab of Format Cells, Ctrl+; / Ctrl+Shift+; today's date / the time, F11 a chart on a sheet of its own, Shift+F11 a new sheet, Ctrl+PgUp / PgDn the sheets.
  */
 export function formatKeyCommand(
   e: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>,
@@ -263,6 +263,7 @@ export function formatKeyCommand(
   if (e.altKey) return null;
   if (!ctrl)
     return e.key !== 'F11' ? null : e.shiftKey ? 'sheet.insertBefore' : 'insert.chartSheet';
+  if (e.code === 'Semicolon') return e.shiftKey ? 'insert.now' : 'insert.today';
   if (e.key === 'PageUp' && !e.shiftKey) return 'sheet.previous';
   if (e.key === 'PageDown' && !e.shiftKey) return 'sheet.next';
   // Ctrl++ : the + of the main keyboard (Shift+=) or of the keypad.

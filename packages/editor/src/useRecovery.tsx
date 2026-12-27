@@ -44,8 +44,12 @@ export interface RecoveryTools {
 
 /** The longest wait for a copy of a large document unless the user chose otherwise. */
 const EVERY_MS = 10 * 60_000;
-/** A copy the shell stores beside the window costs the user this much less than one that stops it. */
-const ASIDE = 5;
+/**
+ * A copy the shell stores beside the window costs the user this much less than one that stops it:
+ * only taking the contents does, about a tenth of the time. One that takes 3 s is there within a
+ * minute of work without a pause.
+ */
+const ASIDE = 10;
 /** How often it is looked whether a copy is due. */
 const LOOK_MS = 5000;
 

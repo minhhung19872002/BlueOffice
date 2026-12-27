@@ -18,6 +18,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:net';
@@ -34,6 +35,7 @@ const { values: opt } = parseArgs({
     phase: { type: 'string' },
     seed: { type: 'string', default: '1' },
     file: { type: 'string' },
+    busy: { type: 'boolean', default: false },
   },
 });
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -613,6 +615,29 @@ async function chart() {
   return r;
 }
 
+/** Work without a pause: how old (s) the oldest change was that each of five copies brought. */
+async function busy() {
+  const after = [];
+  const putAt = [0];
+  let kept = 0;
+  let seen = 0;
+  while (after.length < 5) {
+    putAt.push(Date.now());
+    await put(`K${String(putAt.length - 1).padStart(4, '0')}`);
+    await sleep(2000);
+    const [copy] = copies();
+    const stored = copy ? statSync(copy).mtimeMs : 0;
+    if (stored !== seen) {
+      seen = stored;
+      const n = last(copy);
+      if (n > kept) after.push(Math.round((stored - putAt[kept + 1]) / 1000));
+      kept = n;
+    }
+    if (Date.now() - putAt[kept + 1] > 700_000) throw new Error(`no copy after ${kept}`);
+  }
+  return after;
+}
+
 /** When the copy of a change is there, with the times of the product. */
 async function soon() {
   dir = mkdtempSync(join(tmpdir(), 'bo-kill-'));
@@ -624,7 +649,8 @@ async function soon() {
     await start(file);
     // Later than the first look at an unchanged document.
     await sleep(8000);
-    for (let i = 1; i <= 3; i++) {
+    if (opt.busy) r.after = await busy();
+    for (let i = 1; !opt.busy && i <= 3; i++) {
       await put(`K000${i}`);
       const at = Date.now();
       await waitFor(() => copies().some((f) => last(f) === i), `copy ${i}`, 700_000);

@@ -13,6 +13,8 @@ import { BarPicture, IconPicture } from './cfPresets';
 import { useIconPictures } from './cfMenu';
 import { CfRuleDialog } from './cfRuleDialog';
 import { infoText, overlaps, parseRanges } from './cfText';
+import { RuleIcon } from './ruleIcons';
+import { hexOf } from './themeColor';
 import { PickButton, useRangePick, type PickRange } from './rangePick';
 
 export function CfManagerDialog({
@@ -142,7 +144,7 @@ export function CfManagerDialog({
     if (!s) return null;
     if ('style' in s) return <FormatPreview style={s.style} />;
     if (s.kind === 'dataBar')
-      return <BarPicture color={s.color} gradient={s.options?.gradient !== false} />;
+      return <BarPicture color={hexOf(s.color)} gradient={s.options?.gradient !== false} />;
     if (s.kind === 'colorScale')
       return (
         <span
@@ -150,7 +152,7 @@ export function CfManagerDialog({
           style={{
             background: `linear-gradient(to right, ${[s.minColor, s.midColor, s.maxColor]
               .filter(Boolean)
-              .map((c) => `#${c}`)
+              .map((c) => `#${hexOf(c ?? '')}`)
               .join(', ')})`,
           }}
         />
@@ -200,6 +202,7 @@ export function CfManagerDialog({
     >
       <DialogField text={t('sheetDlg.cf.showFor')}>
         <select
+          className={css.scope}
           data-testid="cf-manager-scope"
           value={onlySelection ? 'selection' : String(sheet)}
           onChange={(e) => {
@@ -224,6 +227,7 @@ export function CfManagerDialog({
         {selection && (
           <DialogButton
             text={t('sheetDlg.cf.new')}
+            icon={<RuleIcon kind="new" />}
             testId="cf-new"
             disabled={sheet !== firstSheet}
             onClick={() => setAsking('new')}
@@ -231,18 +235,21 @@ export function CfManagerDialog({
         )}
         <DialogButton
           text={t('sheetDlg.cf.edit')}
+          icon={<RuleIcon kind="edit" />}
           testId="cf-edit"
           disabled={!current?.spec}
           onClick={() => setAsking('edit')}
         />
         <DialogButton
           text={t('sheetDlg.cf.delete')}
+          icon={<RuleIcon kind="delete" />}
           testId="cf-delete"
           disabled={!current}
           onClick={() => current && void run(current, { op: 'delete' }, Math.max(0, selected - 1))}
         />
         <DialogButton
           text={t('sheetDlg.cf.duplicate')}
+          icon={<RuleIcon kind="copy" />}
           testId="cf-duplicate"
           disabled={!current?.spec}
           onClick={() =>
@@ -251,12 +258,16 @@ export function CfManagerDialog({
         />
         <DialogButton
           text={t('sheetDlg.cf.up')}
+          iconOnly
+          icon={<RuleIcon kind="up" />}
           testId="cf-move-up"
           disabled={!current || selected === 0}
           onClick={() => current && void run(current, { op: 'moveUp' }, selected - 1)}
         />
         <DialogButton
           text={t('sheetDlg.cf.down')}
+          iconOnly
+          icon={<RuleIcon kind="down" />}
           testId="cf-move-down"
           disabled={!current || selected >= rules.length - 1}
           onClick={() => current && void run(current, { op: 'moveDown' }, selected + 1)}

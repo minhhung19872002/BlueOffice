@@ -22,7 +22,7 @@ use std::fmt::Write as _;
 
 use bo_model::sheet::{
     CellRef, CheckState, ControlAnchor, ControlPlacement, FormControl, FormControlKind, OpaquePart,
-    OpaqueRel, RawXml, SelType, Worksheet,
+    OpaqueRel, RawXml, SelType, TextPlace, Worksheet,
 };
 use bo_opc::xml::{escape, unescape};
 use bo_opc::{Relationship, TargetMode};
@@ -239,6 +239,9 @@ pub(crate) struct VmlShape {
     tags: Vec<(String, String)>,
     /// Caption (`v:textbox` text).
     text: Option<String>,
+    /// Font and size (twentieths of a point) of the start of the caption.
+    pub(crate) font: Option<String>,
+    pub(crate) font_size: Option<u32>,
 }
 
 /// `_x0000_s1025` → 1025.
@@ -325,7 +328,15 @@ pub(crate) fn vml_shapes(xml: &str) -> Vec<VmlShape> {
                 (TagKind::Open, "textbox") => textbox = Some(u.end),
                 (TagKind::Close, "textbox") => {
                     if let Some(s) = textbox.take() {
-                        shape.text = Some(textbox_text(&xml[s..u.start]));
+                        let inner = &xml[s..u.start];
+                        shape.text = Some(textbox_text(inner));
+                        if let Some(f) = tags(inner).iter().find(|t| t.local(inner) == "font") {
+                            let f = f.text(inner);
+                            shape.font = attr_of(f, "face").filter(|v| !v.is_empty());
+                            shape.font_size = attr_of(f, "size")
+                                .and_then(|v| num(&v))
+                                .filter(|v| (20..=8180).contains(v));
+                        }
                     }
                 }
                 (TagKind::Empty, name) if client => {
@@ -417,6 +428,9 @@ fn apply_vml(c: &mut FormControl, s: &VmlShape) {
             "Horiz" => c.horiz = true,
             "NoThreeD" => c.no_three_d = true,
             "FirstButton" => c.first_button = true,
+            // ECMA-376 Part 4, §19.4.2 `TextHAlign`, `TextVAlign`: left and top when missing.
+            "TextHAlign" => c.text_h = TextPlace::parse(v),
+            "TextVAlign" => c.text_v = TextPlace::parse(v),
             // ECMA-376 Part 4, §19.4.2 `PrintObject`: on unless it says otherwise.
             "PrintObject" => c.print = !matches!(v.trim(), "False" | "false" | "f" | "0"),
             _ => {}
@@ -424,6 +438,8 @@ fn apply_vml(c: &mut FormControl, s: &VmlShape) {
     }
     if let Some(t) = &s.text {
         c.text.clone_from(t);
+        c.text_font.clone_from(&s.font);
+        c.text_size = s.font_size;
     }
     if let Some(a) = s.anchor() {
         c.anchor = a;
@@ -960,26 +976,23 @@ fn patch_vml_shape(shape_xml: &str, c: &FormControl, old_text: Option<&str>) -> 
             .iter()
             .find(|t| t.kind == TagKind::Close && t.local(&xml) == "textbox");
         if let (Some(o), Some(cl)) = (open, close) {
-            xml = format!(
-                "{}{}{}",
-                &xml[..o.end],
-                textbox_div(&c.text, c.kind),
-                &xml[cl.start..]
-            );
+            xml = format!("{}{}{}", &xml[..o.end], textbox_div(c), &xml[cl.start..]);
         }
     }
     xml
 }
 
-fn textbox_div(text: &str, kind: FormControlKind) -> String {
-    let align = if kind == FormControlKind::Button {
-        "center"
-    } else {
-        "left"
+fn textbox_div(c: &FormControl) -> String {
+    let align = match c.text_h {
+        TextPlace::Middle => "center",
+        TextPlace::End => "right",
+        TextPlace::Start => "left",
     };
-    let lines: Vec<String> = text.lines().map(escape).collect();
+    let face = escape(c.text_font.as_deref().unwrap_or("Calibri"));
+    let size = c.text_size.unwrap_or(220);
+    let lines: Vec<String> = c.text.lines().map(escape).collect();
     format!(
-        "<div style=\"text-align:{align}\"><font face=\"Calibri\" size=\"220\" color=\"auto\">{}</font></div>",
+        "<div style=\"text-align:{align}\"><font face=\"{face}\" size=\"{size}\" color=\"auto\">{}</font></div>",
         lines.join("<br/>")
     )
 }
@@ -1012,7 +1025,7 @@ fn vml_shape_xml(c: &FormControl, id: u32, z: usize) -> String {
         let _ = write!(
             out,
             "<v:textbox style=\"mso-direction-alt:auto\" o:singleclick=\"f\">{}</v:textbox>",
-            textbox_div(&c.text, c.kind)
+            textbox_div(c)
         );
     }
     let _ = write!(
@@ -1023,6 +1036,16 @@ fn vml_shape_xml(c: &FormControl, id: u32, z: usize) -> String {
     );
     if matches!(c.kind, K::CheckBox | K::OptionButton | K::Button | K::Label) {
         out.push_str("<x:AutoFill>False</x:AutoFill><x:AutoLine>False</x:AutoLine>");
+    }
+    match c.text_h {
+        TextPlace::Start => {}
+        TextPlace::Middle => out.push_str("<x:TextHAlign>Center</x:TextHAlign>"),
+        TextPlace::End => out.push_str("<x:TextHAlign>Right</x:TextHAlign>"),
+    }
+    match c.text_v {
+        TextPlace::Start => {}
+        TextPlace::Middle => out.push_str("<x:TextVAlign>Center</x:TextVAlign>"),
+        TextPlace::End => out.push_str("<x:TextVAlign>Bottom</x:TextVAlign>"),
     }
     if let Some(m) = &c.macro_name {
         let _ = write!(out, "<x:FmlaMacro>{}</x:FmlaMacro>", escape(m));

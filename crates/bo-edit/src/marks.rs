@@ -39,7 +39,8 @@ fn attr(x: &str, name: &str) -> Option<std::ops::Range<usize>> {
 fn set_bookmark_id(c: &mut RunContent, id: i64) {
     if let RunContent::Markup(raw) = c {
         if let Some(a) = attr(&raw.xml, "w:id") {
-            raw.xml.replace_range(a, &id.to_string());
+            let x = &raw.xml;
+            raw.xml = format!("{}{id}{}", &x[..a.start], &x[a.end..]).into();
         }
     }
 }

@@ -4,10 +4,10 @@
  */
 import { useTranslation } from '@blueoffice/i18n';
 import type { SheetCommand } from '@blueoffice/platform';
-import { Accel, Dialog, DialogButtons, DialogField } from '@blueoffice/ui';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Dialog, DialogButtons, DialogField } from '@blueoffice/ui';
+import { useEffect, useMemo, useState } from 'react';
 import { filterFunctions } from './autoSum';
-import { recentFunctions } from './functionCategories';
+import { functionChoice, recentFunctions } from './functionCategories';
 import css from './functionDialogs.module.css';
 import { descriptionKey, functionInfo, type FunctionGroup } from './functionInfo';
 
@@ -74,10 +74,8 @@ export function InsertFunctionDialog({
   const { t, i18n } = useTranslation();
   const [names, setNames] = useState<string[] | null>(null);
   const [typed, setTyped] = useState('');
-  const [category, setCategory] = useState<FunctionCategoryId>('all');
+  const [category, setCategory] = useState<FunctionCategoryId>(functionChoice.category);
   const [picked, setPicked] = useState<string | null>(null);
-  const list = useRef<HTMLDivElement>(null);
-  const id = useId();
 
   useEffect(() => {
     let live = true;
@@ -102,10 +100,6 @@ export function InsertFunctionDialog({
   }, [names, typed, category, t, i18n]);
   const current = picked && shown.includes(picked) ? picked : (shown[0] ?? null);
   const info = current ? functionInfo(current) : undefined;
-
-  useEffect(() => {
-    list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest' });
-  }, [current]);
 
   const insert = (name: string | null) => {
     if (!name) return;
@@ -170,7 +164,9 @@ export function InsertFunctionDialog({
             onChange={(e) => {
               setTyped('');
               setPicked(null);
-              setCategory(e.currentTarget.value as FunctionCategoryId);
+              const next = e.currentTarget.value as FunctionCategoryId;
+              functionChoice.keep(next);
+              setCategory(next);
             }}
           >
             {CATEGORIES.map((c) => (
@@ -180,57 +176,27 @@ export function InsertFunctionDialog({
             ))}
           </select>
         </DialogField>
-        <label id={`${id}-list`} htmlFor={`${id}-box`}>
-          <Accel text={t('sheetDlg.fn.list')} />
-        </label>
-        <div
-          ref={list}
-          id={`${id}-box`}
-          className={css.list}
-          role="listbox"
-          tabIndex={0}
-          aria-labelledby={`${id}-list`}
-          aria-activedescendant={current ? `${id}-${current}` : undefined}
-          data-testid="insert-function-list"
-          onKeyDown={(e) => {
-            const by =
-              steps[e.key] ??
-              (e.key === 'Home' ? -shown.length : e.key === 'End' ? shown.length : 0);
-            if (by) {
-              e.preventDefault();
-              move(by);
-            } else if (/^[a-z]$/i.test(e.key) && !e.ctrlKey && !e.altKey && !e.metaKey) {
-              // A letter: the next function that starts with it.
-              const letter = e.key.toUpperCase();
-              const at = current ? shown.indexOf(current) : -1;
-              const next = [...shown.slice(at + 1), ...shown.slice(0, at + 1)].find((n) =>
-                n.startsWith(letter),
-              );
-              if (next) setPicked(next);
-            }
-          }}
-        >
-          {names === null ? (
-            <p className={css.empty}>{t('sheetDlg.fn.loading')}</p>
-          ) : shown.length === 0 ? (
-            <p className={css.empty}>{t('sheetDlg.fn.none')}</p>
-          ) : (
-            shown.map((n) => (
-              <div
-                key={n}
-                id={`${id}-${n}`}
-                role="option"
-                aria-selected={n === current}
-                className={css.option}
-                data-function={n}
-                onClick={() => setPicked(n)}
-                onDoubleClick={() => insert(n)}
-              >
-                {n}
-              </div>
-            ))
-          )}
-        </div>
+        <DialogField text={t('sheetDlg.fn.list')} above>
+          <select
+            size={8}
+            className={css.list}
+            value={current ?? ''}
+            data-testid="insert-function-list"
+            onChange={(e) => setPicked(e.currentTarget.value)}
+          >
+            {names === null || shown.length === 0 ? (
+              <option value="" disabled>
+                {t(names === null ? 'sheetDlg.fn.loading' : 'sheetDlg.fn.none')}
+              </option>
+            ) : (
+              shown.map((n) => (
+                <option key={n} value={n} data-function={n} onDoubleClick={() => insert(n)}>
+                  {n}
+                </option>
+              ))
+            )}
+          </select>
+        </DialogField>
         <div className={css.about} aria-live="polite" data-testid="insert-function-about">
           {current && (
             <>

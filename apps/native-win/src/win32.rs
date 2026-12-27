@@ -8,6 +8,7 @@ use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::Graphics::Gdi::{ValidateRect, HBRUSH};
+use windows::Win32::Storage::FileSystem::GetDriveTypeW;
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard,
     RegisterClipboardFormatW, SetClipboardData,
@@ -274,6 +275,24 @@ pub fn text_scale_factor() -> f32 {
     } else {
         1.0
     }
+}
+
+/// Whether `path` (absolute) is on a drive that stays: not a network share, a USB stick or a
+/// disc.
+#[allow(dead_code)] // the PDF windows only (each window is its own binary)
+pub fn fixed_drive(path: &std::path::Path) -> bool {
+    use std::path::{Component, Prefix};
+    let Some(Component::Prefix(p)) = path.components().next() else {
+        return false;
+    };
+    let (Prefix::Disk(letter) | Prefix::VerbatimDisk(letter)) = p.kind() else {
+        return false;
+    };
+    let root = [u16::from(letter), u16::from(b':'), u16::from(b'\\'), 0];
+    // SAFETY: `root` is a string that ends with a zero.
+    let kind = unsafe { GetDriveTypeW(windows::core::PCWSTR(root.as_ptr())) };
+    // DRIVE_FIXED, DRIVE_RAMDISK (fileapi.h).
+    matches!(kind, 3 | 6)
 }
 
 /// Whether apps are shown dark (Settings › Personalization › Colors).

@@ -54,7 +54,7 @@ fn text_with_its_formatting() {
     assert_eq!(p.plain_text(), "\u{111}\u{1ed3}ng");
     assert_eq!(p.runs[0].props.underline, Some(Underline::Single));
     // The last paragraph has ended.
-    assert!(para(&d, 2).runs.is_empty());
+    assert_eq!(para(&d, 2).runs, Vec::<bo_model::Run>::new());
     assert_eq!(blocks(&bo_rtf::read(br"{\rtf1 a\par b}")).len(), 2);
 }
 

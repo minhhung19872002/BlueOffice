@@ -114,7 +114,7 @@ fn line_css(side: &str, b: Option<&Border>) -> Option<String> {
 }
 
 /// The lines of a table: its own or those of its style.
-pub(crate) fn table_lines(doc: &Document, t: &Table) -> Option<Borders> {
+pub(crate) fn table_lines(doc: &Document, t: &Table) -> Option<bo_model::Borders> {
     t.props.borders.clone().or_else(|| {
         let id = t.props.style.as_deref()?;
         let chain = doc.styles.chain(id);

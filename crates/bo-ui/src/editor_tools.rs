@@ -370,7 +370,7 @@ impl EditorWindow {
                 self.counted(r, "pdfEditor.fieldsRecognized");
             }
             "file.optimize" => {
-                let before = self.with_doc(|d| Ok(d.bytes().len())).unwrap_or(0);
+                let before = self.with_doc(|d| Ok(d.byte_len())).unwrap_or(0);
                 let f = |w: &Self, k: &str, v: &str| (w.t(k), v.to_owned());
                 let mut fields = vec![
                     f(self, "pdfEditor.optimizePpi", "150"),

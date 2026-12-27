@@ -79,6 +79,8 @@ pub mod query_cmd;
 mod quick_cmd;
 mod quick_pivot;
 #[cfg(test)]
+mod rich_edit_tests;
+#[cfg(test)]
 mod rtl_tests;
 mod saved_results;
 mod scenario_cmd;
@@ -4152,6 +4154,17 @@ fn date_style(
     styles.add_xf(xf)
 }
 
+/// How texts put into cells came about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Entry {
+    /// Typed in place of what was there.
+    Typed,
+    /// The text that was there, changed: its parts keep their fonts.
+    Edited,
+    /// From elsewhere: none is marked as typed after an apostrophe (`quotePrefix`).
+    Pasted,
+}
+
 /// Cell `old` holding `text` as it is.
 fn text_cell(text: &str, old: Option<&Cell>) -> Cell {
     Cell {
@@ -5315,18 +5328,29 @@ impl SheetEngine {
         cells: &[(u32, u32, String)],
         validate: bool,
     ) -> Result<Option<bo_sheet::validation::Rejection>> {
-        self.put_inputs(sheet, cells, validate, false)
+        self.put_inputs(sheet, cells, validate, Entry::Typed)
     }
 
-    /// [`SheetEngine::set_inputs_checked`]; `pasted`: the texts come from elsewhere, and none is
-    /// marked as typed after an apostrophe (`quotePrefix`).
+    /// Enters the text of a cell that was opened and changed (F2), not typed anew: parts of it
+    /// with fonts of their own keep them.
+    ///
+    /// # Errors
+    /// As for [`SheetEngine::set_input`].
+    pub fn edit_input(&mut self, sheet: usize, row: u32, col: u32, input: &str) -> Result<()> {
+        let cells = cmd::shown_inputs(self.sheet(sheet)?, vec![(row, col, input.to_owned())])?;
+        self.put_inputs(sheet, &cells, false, Entry::Edited)
+            .map(|_| ())
+    }
+
+    /// [`SheetEngine::set_inputs_checked`] for texts that came as `entry` tells.
     fn put_inputs(
         &mut self,
         sheet: usize,
         cells: &[(u32, u32, String)],
         validate: bool,
-        pasted: bool,
+        entry: Entry,
     ) -> Result<Option<bo_sheet::validation::Rejection>> {
+        let pasted = entry == Entry::Pasted;
         self.writable()?;
         // Linked workbooks typed by file name (`'[Prices.xlsx]P'!A1`) become link numbers.
         let mapped: Vec<(u32, u32, String)>;
@@ -5410,6 +5434,13 @@ impl SheetEngine {
             }
             match cell {
                 Some(mut c) => {
+                    if let (Entry::Edited, CellValue::Text(text), Some(CellValue::RichText(runs))) =
+                        (entry, &c.value, prev.as_ref().map(|p| &p.value))
+                    {
+                        if let Some(runs) = bo_sheet::rich::edited(runs, text) {
+                            c.value = CellValue::RichText(runs);
+                        }
+                    }
                     if input.starts_with('\'') && !pasted {
                         c.style = quoted_style(styles, c.style);
                     }

@@ -546,6 +546,8 @@ import {
   fillTarget,
   colName,
   MAX_COL,
+  copiedRange,
+  extendTo,
   MAX_ROW,
   parseA1,
   parseNumber,
@@ -555,6 +557,7 @@ import {
   rangeOf,
   single,
   span,
+  wholeSpan,
   type CellPos,
   type Direction,
   type HiddenSpans,
@@ -3499,7 +3502,7 @@ function SheetEditorInner({
         .exec<{ text: string }>({
           cmd: 'copy',
           sheet,
-          range: toRange(r),
+          range: toRange(copiedRange(selection)),
           cut,
           ...(extra.length ? { areas: extra.map(toRange) } : {}),
         })
@@ -6412,13 +6415,11 @@ function SheetEditorInner({
   /** Whole columns / rows of the selection, as a click on their headers selects them. */
   const wholeColumns = (s: Selection): Selection => {
     const r = rangeOf(s);
-    const last = Math.max(info?.sheets[sheet]?.lastRow ?? 0, 999);
-    return { anchor: { row: 0, col: r.c0 }, focus: { row: last, col: r.c1 }, active: s.active };
+    return { ...wholeSpan('columns', r.c0, r.c1, info?.sheets[sheet]), active: s.active };
   };
   const wholeRows = (s: Selection): Selection => {
     const r = rangeOf(s);
-    const last = Math.max(info?.sheets[sheet]?.lastCol ?? 0, 25);
-    return { anchor: { row: r.r0, col: 0 }, focus: { row: r.r1, col: last }, active: s.active };
+    return { ...wholeSpan('rows', r.r0, r.r1, info?.sheets[sheet]), active: s.active };
   };
 
   /**
@@ -7097,15 +7098,11 @@ function SheetEditorInner({
       setMini(at);
     } else if (hit.kind === 'rowHeader' || hit.kind === 'rowEdge') {
       if (!(inRows(hit.row) && rg.c0 === 0))
-        setSelection(
-          span({ row: hit.row, col: 0 }, { row: hit.row, col: Math.max(last?.lastCol ?? 0, 25) }),
-        );
+        setSelection(wholeSpan('rows', hit.row, hit.row, last));
       sheetMenu.open({ ...at, context: 'rowHeader' });
     } else if (hit.kind === 'columnHeader' || hit.kind === 'columnEdge') {
       if (!(inCols(hit.col) && rg.r0 === 0))
-        setSelection(
-          span({ row: 0, col: hit.col }, { row: Math.max(last?.lastRow ?? 0, 999), col: hit.col }),
-        );
+        setSelection(wholeSpan('columns', hit.col, hit.col, last));
       sheetMenu.open({ ...at, context: 'columnHeader' });
     } else if (hit.kind === 'chart') {
       setSmartArt(null);
@@ -7362,7 +7359,7 @@ function SheetEditorInner({
     else if (!e.shiftKey) setExtra([]);
     if (hit.kind === 'cell') {
       const p = { row: hit.row, col: hit.col };
-      setSelection(e.shiftKey ? { ...selection, focus: p } : single(shownCell(p, merges)));
+      setSelection(e.shiftKey ? extendTo(selection, p) : single(shownCell(p, merges)));
       drag.current = { kind: 'select' };
       focusInput();
       if (quick) {
@@ -7452,12 +7449,9 @@ function SheetEditorInner({
         };
       }
     } else if (hit.kind === 'columnHeader') {
-      const to = { row: Math.max(last?.lastRow ?? 0, 999), col: hit.col };
-      setSelection(
-        e.shiftKey
-          ? { ...selection, focus: to, anchor: { row: 0, col: selection.anchor.col } }
-          : span({ row: 0, col: hit.col }, to),
-      );
+      const from = e.shiftKey ? selection.anchor.col : hit.col;
+      const to = wholeSpan('columns', from, hit.col, last);
+      setSelection(e.shiftKey ? { ...to, active: selection.active } : to);
       // Dragging over the headers selects several columns.
       drag.current = {
         kind: 'headers',
@@ -7465,19 +7459,19 @@ function SheetEditorInner({
         anchor: e.shiftKey ? selection.anchor.col : hit.col,
       };
     } else if (hit.kind === 'rowHeader') {
-      const to = { row: hit.row, col: Math.max(last?.lastCol ?? 0, 25) };
-      setSelection(
-        e.shiftKey
-          ? { ...selection, focus: to, anchor: { row: selection.anchor.row, col: 0 } }
-          : span({ row: hit.row, col: 0 }, to),
-      );
+      const from = e.shiftKey ? selection.anchor.row : hit.row;
+      const to = wholeSpan('rows', from, hit.row, last);
+      setSelection(e.shiftKey ? { ...to, active: selection.active } : to);
       drag.current = {
         kind: 'headers',
         rows: true,
         anchor: e.shiftKey ? selection.anchor.row : hit.row,
       };
     } else if (hit.kind === 'corner') {
-      setSelection(span({ row: 0, col: 0 }, { row: last?.lastRow ?? 0, col: last?.lastCol ?? 0 }));
+      setSelection({
+        ...span({ row: 0, col: 0 }, { row: last?.lastRow ?? 0, col: last?.lastCol ?? 0 }),
+        whole: 'columns',
+      });
     }
     focusInput();
   };
@@ -7520,14 +7514,8 @@ function SheetEditorInner({
       const last = info?.sheets[sheet];
       setSelection(
         d.rows
-          ? span(
-              { row: d.anchor, col: 0 },
-              { row: near.row, col: Math.max(last?.lastCol ?? 0, 25) },
-            )
-          : span(
-              { row: 0, col: d.anchor },
-              { row: Math.max(last?.lastRow ?? 0, 999), col: near.col },
-            ),
+          ? wholeSpan('rows', d.anchor, near.row, last)
+          : wholeSpan('columns', d.anchor, near.col, last),
       );
       return;
     }
@@ -9365,7 +9353,7 @@ function SheetEditorInner({
                   }}
                   onHeading={(rows, index, extend) => {
                     const at = rows ? { row: index, col: 0 } : { row: 0, col: index };
-                    const s = extend ? { ...selection, focus: at } : single(at);
+                    const s = extend ? extendTo(selection, at) : single(at);
                     const whole = rows ? wholeRows(s) : wholeColumns(s);
                     if (edit) void commit(whole);
                     else setSelection(whole);
@@ -10139,9 +10127,7 @@ function SheetEditorInner({
               onSelect={(cell, extend) => {
                 setExtra([]);
                 clearShape();
-                setSelection(
-                  extend ? { ...selection, focus: cell } : single(shownCell(cell, merges)),
-                );
+                setSelection(extend ? extendTo(selection, cell) : single(shownCell(cell, merges)));
                 focusInput();
               }}
               fail={fail}

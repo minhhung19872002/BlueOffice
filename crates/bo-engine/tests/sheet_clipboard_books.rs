@@ -122,6 +122,7 @@ fn formulas_become_links_to_the_source() {
     let copied = data(&mut a, "A1:B6");
     let mut b = target();
     take(&mut b, &copied);
+    let before = b.history_len();
     paste(&mut b, "C5", &json!({}));
     let wb = b.workbook().unwrap();
     assert_eq!(wb.sheets.len(), 1);
@@ -164,7 +165,7 @@ fn formulas_become_links_to_the_source() {
     let wb = b.workbook().unwrap();
     assert!(wb.sheets[0].cells.is_empty() && wb.defined_names.is_empty());
     assert!(wb.external_links.is_empty());
-    assert!(!b.can_undo());
+    assert_eq!(b.history_len(), before);
     // The copied cells are still there, for other kinds of paste too.
     paste(&mut b, "A1", &json!({ "mode": "values" }));
     assert_eq!(input(&b, "B4"), "15");
@@ -220,7 +221,7 @@ fn formats_rules_notes_links_and_widths_come_along() {
     assert_eq!(ws.merges, [CellRange::parse("C3:D4").unwrap()]);
     assert_eq!(ws.hyperlinks[0].range.to_string(), "C2");
     let rule = &ws.conditional_formats[0].rules[0];
-    assert_eq!(rule.formulas, ["$C1>$A$2"]);
+    assert_eq!(rule.formulas, ["$A1>$A$2"]);
     assert!(wb.styles.dxfs.get(rule.dxf_id.unwrap() as usize).is_some());
     // A list on another sheet cannot come along.
     assert_eq!(ws.data_validations.len(), 1);
@@ -369,4 +370,65 @@ fn hostile_data_is_refused_or_harmless() {
     d["book"] = json!(base64::engine::general_purpose::STANDARD.encode(b"PK\x03\x04junk"));
     let c = json!({ "cmd": "takeClip", "data": d.to_string() });
     assert!(b.exec_json(&c.to_string()).is_err());
+}
+
+/// The file has the text of a filled-down formula in its first cell only (ECMA-376 Part 1,
+/// §18.3.1.40 `f` of type `shared`).
+#[test]
+fn cells_of_a_shared_formula_are_copied_like_others() {
+    use bo_model::sheet::{Cell, Formula, FormulaKind, Workbook};
+    let mut wb = Workbook::new();
+    for r in 0..3u32 {
+        let n = f64::from(r + 1);
+        let cells = &mut wb.sheets[0].cells;
+        cells.insert((r, 0), Cell::new(CellValue::Number(n)));
+        let mut cell = Cell::new(CellValue::Number(n * 10.0));
+        cell.formula = Some(Formula {
+            text: if r == 0 { "A1*10" } else { "" }.into(),
+            kind: FormulaKind::Shared {
+                index: 0,
+                range: (r == 0).then(|| "B1:B3".into()),
+            },
+            ..Formula::default()
+        });
+        cells.insert((r, 1), cell);
+    }
+    let mut a = SheetEngine::new();
+    a.open(&bo_xlsx::write_xlsx(&wb).unwrap(), "source.xlsx")
+        .unwrap();
+    a.add_sheet(Some("T")).unwrap();
+    let copied = data(&mut a, "A2:B3");
+    let formula = |e: &SheetEngine, sheet: usize, a1: &str| {
+        let ws = &e.workbook().unwrap().sheets[sheet];
+        let f = ws.cell_a1(a1).and_then(|c| c.formula.as_ref());
+        f.map(|f| f.text.clone()).unwrap_or_default()
+    };
+    // Another place, another sheet, another workbook.
+    for sheet in [0, 1] {
+        run(
+            &mut a,
+            &json!({ "cmd": "paste", "sheet": sheet, "row": 4, "col": 3 }),
+        );
+        assert_eq!(formula(&a, sheet, "E5"), "D5*10");
+        assert_eq!(formula(&a, sheet, "E6"), "D6*10");
+    }
+    let mut b = target();
+    take(&mut b, &copied);
+    paste(&mut b, "D5", &json!({}));
+    assert_eq!(formula(&b, 0, "E5"), "D5*10");
+    assert_eq!(formula(&b, 0, "E6"), "D6*10");
+    assert_eq!(value(&b, "E6"), CellValue::Number(30.0));
+    // They read the pasted cells from now on.
+    put(&mut b, 0, &[("D6", "7")]);
+    assert_eq!(value(&b, "E6"), CellValue::Number(70.0));
+    // One cell alone, and moved.
+    run(
+        &mut a,
+        &json!({ "cmd": "copy", "sheet": 0, "range": rng("B3"), "cut": true }),
+    );
+    run(
+        &mut a,
+        &json!({ "cmd": "paste", "sheet": 1, "row": 0, "col": 0 }),
+    );
+    assert_eq!(formula(&a, 1, "A1"), "Sheet1!A3*10");
 }

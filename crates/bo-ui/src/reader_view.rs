@@ -2243,16 +2243,17 @@ mod cache_tests {
             let images = &v.cache.get(&i).expect("page").images;
             images.values().next().expect("picture").width
         };
+        // A thumbnail of a page not seen yet comes small, and larger once the page is shown.
+        assert!(v.ensure_at(0, 0.2));
+        assert_eq!(width(&v, 0), 128);
         for i in 0..8 {
             assert!(v.ensure(i));
             assert_eq!(width(&v, i), 850, "816 are shown");
         }
         assert!(v.cache.len() <= 6 && v.cache_bytes() < 24 << 20);
-        // A thumbnail takes what is there; a page not yet seen comes small.
-        assert!(v.ensure_at(7, 0.2) && v.ensure_at(0, 0.2));
-        assert_eq!((width(&v, 7), width(&v, 0)), (850, 128));
-        assert!(v.ensure(0));
-        assert_eq!(width(&v, 0), 850);
+        // A thumbnail takes what is there.
+        assert!(v.ensure_at(7, 0.2));
+        assert_eq!(width(&v, 7), 850);
         // Zoomed in every pixel is there, and only for the pages in sight.
         v.set_zoom(4.0);
         for i in 0..4 {

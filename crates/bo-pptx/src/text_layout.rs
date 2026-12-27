@@ -2513,8 +2513,8 @@ const EAST_ASCENT: f64 = 0.88;
 /// Length an upright letter of `eaVert` / `mongolianVert` text takes down the line, and how far
 /// its baseline is below its top: the vertical metrics of the font (`vmtx`: the advance height;
 /// the top side bearing above the top of the letter). Measured on the reference app, 18 and
-/// 36 pt, both directions: MS Gothic, Microsoft YaHei, Yu Gothic 1.000 of the size, Malgun
-/// Gothic 1.0625. A font without them (not measured): the square of [`EAST_ASCENT`].
+/// 36 pt, both directions: six fonts 1.000 of the size, Malgun Gothic 1.0625, STKaiti 1.301.
+/// A font without them (not measured): the square of [`EAST_ASCENT`].
 fn upright(fonts: &FontManager, face: FaceId, glyph: u16, size: f64) -> (f64, f64) {
     let id = bo_text::ttf::GlyphId(glyph);
     let own = fonts.face(face).and_then(|f| {
@@ -2530,6 +2530,25 @@ fn upright(fonts: &FontManager, face: FaceId, glyph: u16, size: f64) -> (f64, f6
     own.unwrap_or((size, EAST_ASCENT * size))
 }
 
+/// How far the middle of the upright letters of `face` is above the baseline of the line. The
+/// Windows box of the font (`OS/2.usWin*`) lies in the middle of the line of 1.2 × the size, the
+/// letters in the middle of its typographic box (`OS/2.sTypo*`) in there. Measured on the
+/// reference app in eight fonts: seven within 0.01 of the size, Microsoft YaHei 0.03 off.
+fn upright_middle(fonts: &FontManager, face: FaceId, size: f64) -> f64 {
+    let square = (EAST_ASCENT - 0.5) * size;
+    let Some(f) = fonts.face(face).filter(|f| f.tables().vmtx.is_some()) else {
+        return square;
+    };
+    let (Some(up), Some(down)) = (f.typographic_ascender(), f.typographic_descender()) else {
+        return square;
+    };
+    let k = size / f64::from(f.units_per_em().max(1));
+    let (asc, desc) = face_metrics(fonts, face, size);
+    // The line shares its height in the proportion of the two ([`single_line`]).
+    let line = (asc - desc) / 2.0 * (size * 1.2 / (asc + desc).max(1e-6) - 1.0);
+    line + (f64::from(up) + f64::from(down)) / 2.0 * k
+}
+
 /// Draws letters of East Asia upright in a line running down, from (`x`, `y`) on its baseline;
 /// answers how far the line went on. Each fills its square: the middle of the letters is over
 /// that of the squares the line has for them when they lie.
@@ -2542,7 +2561,7 @@ fn emit_east(
     fx: &mut Vec<TextFx>,
 ) -> f64 {
     let k = st.size / f64::from(fonts.info(face).units_per_em.max(1)) * st.adv();
-    let mid = y - (EAST_ASCENT - 0.5) * st.size;
+    let mid = y - upright_middle(fonts, face, st.size);
     let shaped = glyph_advances(fonts, st, face, sub);
     let mut gone = 0.0;
     let mut i = 0;

@@ -1371,6 +1371,11 @@ fn rels(list: &[(&str, &str, String, TargetMode)]) -> Vec<u8> {
     out.into_bytes()
 }
 
+/// The only relationship of a part.
+fn one_rel(kind: &str, target: &str) -> Vec<u8> {
+    rels(&[("rId1", kind, target.to_owned(), TargetMode::Internal)])
+}
+
 /// A part written from records that may end in the middle of a table: what is not closed is not
 /// kept, it would spoil the whole workbook it is saved in.
 pub(crate) fn whole(xml: String) -> Result<Vec<u8>> {
@@ -1396,7 +1401,11 @@ impl Pivots {
         if let Some(rows) = rows {
             let at = format!("/xl/pivotCache/pivotCacheRecords{id}.xml");
             self.put(&at, Some("pivotCacheRecords"), rows);
-            self.put(&rels_part_name(&to), None, rels("pivotCacheRecords", &at));
+            self.put(
+                &rels_part_name(&to),
+                None,
+                one_rel("pivotCacheRecords", &at),
+            );
         }
         self.put(&to, Some("pivotCacheDefinition"), definition);
         self.caches.push((id, to));
@@ -1407,7 +1416,7 @@ impl Pivots {
         let Some((_, cache)) = self.caches.iter().find(|c| c.0 == id) else {
             return false;
         };
-        let links = rels("pivotCacheDefinition", cache);
+        let links = one_rel("pivotCacheDefinition", cache);
         let to = format!("/xl/pivotTables/pivotTable{}.xml", self.tables.len() + 1);
         self.put(&to, Some("pivotTable"), xml);
         self.put(&rels_part_name(&to), None, links);

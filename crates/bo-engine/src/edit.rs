@@ -876,12 +876,47 @@ pub enum Command {
     },
     /// The equation templates ([`crate::equation::TEMPLATES`]): `{ "templates": [{id, linear}] }`.
     EquationTemplates,
+    /// One gallery of the Equation tab (`fraction`, `script`, …; CORE-MATH-011): its sections and
+    /// structures with pictures, in `structures`.
+    MathStructures {
+        /// The gallery.
+        gallery: String,
+    },
+    /// Insert the structure `id` of a gallery at the caret of the equation being edited (a new
+    /// equation when there is none); the caret goes into its first empty argument.
+    MathStructure {
+        /// `<gallery>/<section>/<index>`.
+        id: String,
+    },
+    /// What is typed next in the equation: ordinary text (`on`) or math.
+    MathText {
+        /// Ordinary text.
+        on: bool,
+    },
+    /// Linear equations are LaTeX (`on`) rather than UnicodeMath: typed text is built up from it and
+    /// `equationFormat` writes it.
+    MathLatex {
+        /// LaTeX.
+        on: bool,
+    },
     /// Report the selected equation (`equation` of the result; every result carries it).
     Equation,
     /// Show the selected equation in the linear form (`linear`) or build it up (professional form).
     EquationFormat {
         /// Linear form.
         linear: bool,
+        /// Every equation of the document.
+        #[serde(default)]
+        all: bool,
+    },
+    /// The selected equation on a line of its own (`m:oMathPara`, ECMA-376 Part 1, §22.1.2.78) or
+    /// in the text (`m:oMath`); the caret stays where it is in it.
+    EquationDisplay {
+        /// On its own line.
+        display: bool,
+        /// Where on that line (§22.1.2.51 jc): `left`, `right`, `center`, `centerGroup`.
+        #[serde(default)]
+        justify: Option<crate::equation::Justify>,
     },
     /// Put the caret into the equation at (or just before) the caret to edit it in place
     /// (CORE-MATH-010): at the start of the zone, or its end with `end`.
@@ -1592,6 +1627,9 @@ pub struct EditResult {
     /// Equation templates (`equationTemplates`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub templates: Option<Vec<EquationTemplate>>,
+    /// The gallery of `mathStructures`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub structures: Option<Vec<MathSection>>,
     /// Misspelt words (`spelling`, ignore / add-word commands).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spelling: Option<Vec<crate::spell::SpellMark>>,
@@ -2192,6 +2230,7 @@ impl crate::Engine {
                 measure_for_table_tool(edit, s, fonts, cache);
             }
             // Lays a document out for field updates (page numbers per body paragraph).
+            let math_latex = self.math_latex;
             let mut pages_of = |doc: &bo_model::Document| -> Vec<u32> {
                 let n = bo_model::index::body_paragraphs(doc).len();
                 bo_layout::layout_document_with(doc, fonts, cache, opts)
@@ -2303,6 +2342,10 @@ impl crate::Engine {
                     | Command::SetSavePassword { .. }
                     | Command::SaveFormat { .. }
                     | Command::EquationTemplates
+                    | Command::MathStructures { .. }
+                    | Command::MathStructure { .. }
+                    | Command::MathText { .. }
+                    | Command::MathLatex { .. }
                     // Outside an equation (handled by `math_command` inside one).
                     | Command::MathEnter { .. }
                     | Command::MathMove { .. }
@@ -2437,9 +2480,26 @@ impl crate::Engine {
                         }
                         s.insert_ruby(&ruby)?;
                     }
-                    Command::EquationFormat { linear } => {
+                    Command::EquationDisplay { display, justify } => {
                         if let Some((sel, xml)) = s.selected_equation() {
-                            if let Some(new) = crate::equation::reformat(&xml, linear) {
+                            if let Some(new) = crate::equation::redisplay(&xml, display, justify) {
+                                s.reformat_equations(&[(sel.ordered().0, new)])?;
+                            }
+                        }
+                    }
+                    Command::EquationFormat { linear, all: true } => {
+                        let new: Vec<(Pos, String)> = s
+                            .equations()
+                            .into_iter()
+                            .filter_map(|(at, xml)| {
+                                Some((at, crate::equation::reformat(&xml, linear, math_latex)?))
+                            })
+                            .collect();
+                        s.reformat_equations(&new)?;
+                    }
+                    Command::EquationFormat { linear, all: false } => {
+                        if let Some((sel, xml)) = s.selected_equation() {
+                            if let Some(new) = crate::equation::reformat(&xml, linear, math_latex) {
                                 s.set_selection(sel);
                                 let at = s.insert_equation(&new)?;
                                 // As after inserting one: the caret just after the equation.
@@ -3422,7 +3482,7 @@ impl crate::Engine {
             spell: None,
             equation: s
                 .selected_equation()
-                .and_then(|(_, xml)| crate::equation::info(&xml)),
+                .and_then(|(_, xml)| crate::equation::info(&xml, self.math_latex)),
             ruby: s.selected_ruby().map(|(_, r)| r),
             enclosed: None,
             control: s
@@ -3638,6 +3698,29 @@ pub struct EquationTemplate {
     pub picture: Option<EquationPicture>,
 }
 
+/// A titled part of a gallery of the Equation tab (`mathStructures`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct MathSection {
+    /// Key of its title.
+    pub id: String,
+    /// Its structures.
+    pub items: Vec<MathStructureItem>,
+}
+
+/// A structure of a gallery.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct MathStructureItem {
+    /// Id for `mathStructure`.
+    pub id: String,
+    /// Key of its name.
+    pub name: String,
+    /// The characters the name is about (an operator, a function, brackets).
+    pub what: String,
+    /// As the document shows it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub picture: Option<EquationPicture>,
+}
+
 /// An equation drawn for a menu: glyph outlines as SVG paths around a baseline at y = 0.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct EquationPicture {
@@ -3651,6 +3734,9 @@ pub struct EquationPicture {
     pub glyphs: Vec<(f32, f32, f32, String)>,
     /// Rules: x1, y1, x2, y2, width.
     pub rules: Vec<(f32, f32, f32, f32, f32)>,
+    /// Empty arguments: left, top, width, height.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub empty: Vec<[f32; 4]>,
 }
 
 /// The field the selection covers or the caret touches.

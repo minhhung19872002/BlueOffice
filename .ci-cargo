@@ -1,0 +1,5 @@
+linux: test -p bo-math -p bo-layout -p bo-edit -p bo-engine --lib --no-fail-fast
+linux: clippy -p bo-math -p bo-layout -p bo-edit -p bo-engine --all-targets -- -D warnings
+web: e2e equation-tab.spec.ts equation-inline.spec.ts doc-ribbon-height.spec.ts a11y.spec.ts perf-renders.spec.ts doc-table-frame.spec.ts
+web: lint
+web: typecheck

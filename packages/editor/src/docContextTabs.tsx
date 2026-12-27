@@ -34,7 +34,13 @@ import {
 } from './shapeFormat/panels';
 import { EditShapeEntries } from './shapeFormat/EditShapeEntries';
 import { ShapesGallery } from './shapeFormat/ShapesGallery';
-import { PEN_PRESETS, PRESETS, TablePenControls, type TablePen } from './TableBorderPen';
+import {
+  PEN_PRESETS,
+  pointsText,
+  PRESETS,
+  TablePenControls,
+  type TablePen,
+} from './TableBorderPen';
 import {
   LookPreview,
   lookEdit,
@@ -238,7 +244,7 @@ export function tableDesignTab(c: DocRibbonContext, tools: DocTableTools): Ribbo
                     }}
                   >
                     <Line weight={p.size / 8} color={p.color ? `#${p.color}` : undefined} />
-                    <span>{t('docRibbon.table.points', { n: p.size / 8 })}</span>
+                    <span>{t('docRibbon.table.points', { n: pointsText(p.size / 8) })}</span>
                   </Row>
                 ))}
               </Rows>

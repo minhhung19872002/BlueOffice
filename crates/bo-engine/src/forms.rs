@@ -99,6 +99,8 @@ pub(crate) fn gate(cmd: Command, s: &Session) -> Result<Command, &'static str> {
             | C::SpellIgnore { .. }
             | C::SpellAddWord { .. }
             | C::EquationTemplates
+            | C::MathStructures { .. }
+            | C::MathLatex { .. }
             | C::Equation
             | C::EncloseInfo
             | C::AutoCorrect { .. }

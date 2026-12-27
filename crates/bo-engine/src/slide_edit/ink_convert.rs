@@ -468,7 +468,7 @@ fn text_xml(id: u32, text: &str, rect: (f64, f64, f64, f64), pen: &Pen) -> Strin
 /// (ECMA-376 Part 3, §10.2.1), with the linear text as the fallback.
 fn math_xml(id: u32, text: &str, latex: bool, rect: (f64, f64, f64, f64)) -> String {
     let zone = crate::equation::build(text, latex, true);
-    let linear = crate::equation::info(&zone).map_or_else(|| text.to_owned(), |i| i.linear);
+    let linear = crate::equation::info(&zone, false).map_or_else(|| text.to_owned(), |i| i.linear);
     let sz = (text_size(rect.3, 1) * 100.0) as i64;
     let sp = |body: &str| {
         format!(

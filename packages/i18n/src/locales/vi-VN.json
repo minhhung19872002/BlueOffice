@@ -22693,6 +22693,7 @@
     "reading": "Đang đọc các trang..."
   },
   "engineErrors": {
+    "cutNotCopied": "Khay nhớ tạm không nhận nội dung nên phần đã chọn được giữ lại. Hãy thử lại.",
     "noSelection": "Hãy chọn đối tượng trước.",
     "noSlide": "Không có trang chiếu này.",
     "noText": "Không có văn bản ở đây.",

@@ -950,7 +950,7 @@ fn a_new_equation_shows_its_prompt_until_something_is_typed() {
     // Backspace removes the empty equation with its control.
     let r = run(&mut e, Command::DeleteBackward);
     assert!(r.math.is_none());
-    assert!(equations(&e).is_empty());
+    assert_eq!(equations(&e).len(), 0);
     assert!(!document_xml(&e).contains("<w:sdt>"));
 }
 

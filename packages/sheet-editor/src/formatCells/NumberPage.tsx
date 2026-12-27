@@ -1,6 +1,6 @@
 import { useTranslation } from '@blueoffice/i18n';
 import type { NumberSample, SheetHost } from '@blueoffice/platform';
-import { DialogCheck, DialogField, DialogGroup, Spin } from '@blueoffice/ui';
+import { DialogButton, DialogCheck, DialogField, DialogGroup, Spin } from '@blueoffice/ui';
 import { useEffect, useMemo, useState } from 'react';
 import styles from './formatCells.module.css';
 import {
@@ -64,11 +64,14 @@ export function NumberPage({
   code,
   customFormats,
   onChange,
+  onDelete,
 }: {
   source: SampleSource;
   code: string | null;
   customFormats: readonly string[];
   onChange: (code: string) => void;
+  /** Takes an own format out of the workbook. */
+  onDelete: (code: string) => void;
 }) {
   const { t, i18n } = useTranslation();
   const own: FormatLanguage = i18n.language === 'vi-VN' ? 'vi-VN' : 'en-US';
@@ -84,6 +87,8 @@ export function NumberPage({
         : 'vi-VN'
       : own,
   );
+  /** The format of the cells when the page opened. */
+  const [first] = useState(code);
   const category = settings?.category ?? null;
   const put = (next: NumberSettings) => {
     setSettings(next);
@@ -139,6 +144,13 @@ export function NumberPage({
     </DialogField>
   );
 
+  // A category without settings says what it does right under the sample.
+  const beside = category === null || category === 'general' || category === 'text';
+  const about = (
+    <p className={beside ? `${styles.note} ${styles.beside}` : `${styles.note} ${styles.last}`}>
+      {t(`sheetDlg.fc.about.${category ?? 'mixed'}`)}
+    </p>
+  );
   return (
     <>
       <div className={styles.columns}>
@@ -168,6 +180,7 @@ export function NumberPage({
               {sample?.text}
             </div>
           </DialogGroup>
+          {beside && about}
           {(withNegative || category === 'accounting' || category === 'percentage') && decimals}
           {category === 'scientific' && decimals}
           {category === 'number' && settings && (
@@ -272,6 +285,21 @@ export function NumberPage({
                   </option>
                 ))}
               </select>
+              <div className={styles.under}>
+                <DialogButton
+                  text={t('sheetDlg.fc.delete')}
+                  testId="format-cells-delete"
+                  disabled={
+                    !customFormats.includes(settings.type) || BUILT_IN_CODES.includes(settings.type)
+                  }
+                  onClick={() => {
+                    // The cell keeps its format unless it is the one that goes.
+                    const next = code !== null && first !== settings.type ? first : 'General';
+                    change({ type: next ?? 'General' });
+                    onDelete(settings.type);
+                  }}
+                />
+              </div>
               {sample && !sample.valid && (
                 <p className={styles.warn} role="alert">
                   {t('sheetDlg.fc.badCode')}
@@ -281,9 +309,7 @@ export function NumberPage({
           )}
         </div>
       </div>
-      <p className={`${styles.note} ${styles.last}`}>
-        {t(`sheetDlg.fc.about.${category ?? 'mixed'}`)}
-      </p>
+      {!beside && about}
     </>
   );
 }

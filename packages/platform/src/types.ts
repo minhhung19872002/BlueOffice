@@ -300,6 +300,8 @@ export interface FormatState {
   style: string | null;
   bullets: boolean;
   numbering: boolean;
+  /** List level of the paragraph (zero-based), in a list. */
+  listLevel?: number;
   canUndo: boolean;
   canRedo: boolean;
   /** Effective paragraph indents and spacing (twips); `firstLine` < 0 = hanging. */
@@ -421,6 +423,8 @@ export type PageSetupSpec = Omit<SectionState, 'index' | 'count' | 'titlePage' |
 
 /** The table holding the caret (mirrors `bo_edit::TableState`). */
 export interface TableState {
+  /** Diagonals of the caret's cell (§17.4.80 tl2br, §17.4.79 tr2bl), when it has one. */
+  cellDiagonals?: [object | null, object | null];
   rows: number;
   cols: number;
   row: number;
@@ -825,6 +829,8 @@ export type CharFormat =
 export type ParaFormat =
   | { kind: 'align'; align: Alignment }
   | { kind: 'increaseIndent' | 'decreaseIndent' | 'bullets' | 'numbering' | 'clear' | 'reset' }
+  /** §17.9.3 ilvl of the listed paragraphs (0–8); null takes them out of the list. */
+  | { kind: 'listLevel'; level: number | null }
   | { kind: 'lineSpacing'; value: number }
   | { kind: 'lineSpacingRule'; rule: LineRule; value: number }
   | {
@@ -2726,6 +2732,29 @@ export interface SlideTextEdit {
   rev?: number;
 }
 
+/** The caret inside an equation of a slide (slide points). */
+export interface SlideMathState {
+  /** Shape id of the box. */
+  id: number;
+  /** Which equation of the box. */
+  index: number;
+  /** Slot path: `[structure, slot]` per level. */
+  path: [number, number][];
+  offset: number;
+  /** A structure is selected: the next Backspace removes it. */
+  selected: boolean;
+  /** What is typed is ordinary text. */
+  text: boolean;
+  /** The equation is shown in the linear form. */
+  linear: boolean;
+  /** Caret line `[x1, y1, x2, y2]`. */
+  caret: [number, number, number, number];
+  rects: SlideBox[];
+  zone: SlideBox;
+  /** Empty slots. */
+  placeholders: SlideBox[];
+}
+
 /** A line of the edited text as drawn (UTF-16 offsets). */
 export interface SlideTextLine {
   start: number;
@@ -3123,6 +3152,23 @@ export type SlideCommand =
     }
   /** New content of equation `index` of a box; its size and colour stay. */
   | { cmd: 'setEquation'; id?: number; index?: number; text: string; latex?: boolean }
+  /**
+   * The caret into an equation (`math`): the one at the point, else equation `index` of the box
+   * (default: the box being edited or selected). At a point without an equation nothing happens.
+   */
+  | { cmd: 'mathEnter'; id?: number; index?: number; end?: boolean; at?: [number, number] }
+  /** An empty equation with the caret in it. */
+  | { cmd: 'mathNew' }
+  | { cmd: 'mathMove'; motion: MathMotion }
+  | { cmd: 'mathInsert'; text: string }
+  | { cmd: 'mathDelete'; back?: boolean }
+  | { cmd: 'mathAutobuild' }
+  | { cmd: 'mathStructure'; id: string }
+  | { cmd: 'mathStructures'; gallery: string }
+  | { cmd: 'mathText'; on: boolean }
+  | { cmd: 'mathLatex'; on: boolean }
+  /** Linear or built-up form of the equation, or of all on the slide. */
+  | { cmd: 'mathFormat'; linear: boolean; all?: boolean }
   /** Cells of the embedded workbook the chart plots, or would plot over `range` (`chartSource`). */
   | { cmd: 'chartSource'; id?: number; range?: string; byRow?: boolean }
   /** Plot other cells; nothing given = read the present ones again (Refresh Data). */
@@ -3884,6 +3930,10 @@ export interface SlideEditResult {
   docProperties?: import('./docProperties').DocProperties;
   /** Text editing inside a shape. */
   textEdit?: SlideTextEdit;
+  /** The caret inside an equation typed in place. */
+  math?: SlideMathState;
+  /** The gallery of `mathStructures`. */
+  structures?: MathSection[];
   /** Table being edited: anchor cells (merged cells once) and the selection. */
   table?: {
     id: number;
@@ -4283,22 +4333,48 @@ export interface DocumentStorage {
   saveAs(name: string, bytes: Uint8Array): Promise<StoredDocument | null>;
 }
 
-/** What the system clipboard holds (each format when present). */
+/** A format of the apps' own on the clipboard, named by its media type. */
+export interface ClipboardOwn {
+  mime: string;
+  data: string;
+}
+
+/** What the system clipboard holds (each format when present). Any program may have put it there. */
 export interface ClipboardContent {
   text?: string;
+  /** Desktop: the whole page with the styles in its head; web: what the browser hands out. */
   html?: string;
   /** PNG picture. */
   image?: Uint8Array;
+  /** Rich Text Format (desktop). */
+  rtf?: Uint8Array;
+  /** A workbook as XML, "XML Spreadsheet" (desktop). */
+  xml?: Uint8Array;
+  /** Formats of the apps' own ({@link CLIP_MIME}). */
+  own?: ClipboardOwn[];
+}
+
+/** A copy in all its forms. */
+export interface ClipboardItems {
+  text: string;
+  html?: string;
+  png?: Uint8Array;
+  /** Rich Text Format; only the desktop can write it. */
+  rtf?: Uint8Array;
+  /** Formats of the apps' own ({@link CLIP_MIME}); left out where the browser has none. */
+  own?: ClipboardOwn[];
 }
 
 export interface ClipboardAccess {
+  /** `read` never asks the user and gives more than a `paste` event does (desktop). */
+  readonly direct?: boolean;
   readText(): Promise<string>;
   writeText(text: string): Promise<void>;
   /** Write rich content (HTML + plain-text fallback). */
   writeHtml(html: string, text: string): Promise<void>;
-  /** Write several formats at once (plain text, HTML, a PNG picture). */
-  writeItems?(items: { text: string; html?: string; png?: Uint8Array }): Promise<void>;
-  /** Read text, HTML and a PNG picture (may ask the user for permission). */
+  /** Write several formats at once; rejects when nothing was written. */
+  writeItems?(items: ClipboardItems): Promise<void>;
+  /** Read all formats (may ask the user for permission). */
   read?(): Promise<ClipboardContent>;
   /** HTML on the clipboard ('' when none or not readable; Paste Special). */
   readHtml?(): Promise<string>;

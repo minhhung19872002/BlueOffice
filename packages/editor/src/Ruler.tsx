@@ -369,7 +369,11 @@ export function Rulers({
               className={tk.major ? styles.major : tk.half ? styles.half : styles.minor}
               style={{ left: px(tk.at) }}
             >
-              {tk.label !== undefined && <span className={styles.num}>{tk.label}</span>}
+              {/* No number half under a column marker. */}
+              {tk.label !== undefined &&
+                !columns.some(([, x]) => Math.abs(px(x * 20) - px(tk.at)) < 9) && (
+                  <span className={styles.num}>{tk.label}</span>
+                )}
             </span>
           ))}
           {columns.map(([line, x], i) => (

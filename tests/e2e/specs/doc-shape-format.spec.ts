@@ -194,14 +194,15 @@ test('shapes are aligned to each other, the page and the margins; guides stop a 
   await draw(page, 'rect', [150, 200, 100, 60]);
   await draw(page, 'rect', [320, 300, 80, 80]);
   const c = (await page.locator('canvas').first().boundingBox())!;
-  const k = c.width / 612;
+  const k = c.width / 595.3;
   await page.keyboard.down('Control');
   await page.mouse.click(c.x + 200, c.y + 230);
   await page.keyboard.up('Control');
   const frames = page.getByTestId('object-frame');
   await expect(frames).toHaveCount(2);
+  // Read in one go: the frames are drawn anew after each change.
   const lefts = async () =>
-    (await Promise.all([0, 1].map(async (i) => (await frames.nth(i).boundingBox())!.x)))
+    (await frames.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().x)))
       .map((x) => Math.round(x - c.x))
       .sort((a, b) => a - b);
   const align = async (command: string) => {
@@ -228,7 +229,8 @@ test('shapes are aligned to each other, the page and the margins; guides stop a 
   await page.mouse.click(c.x + 200, c.y + 230);
   const handles = page.getByTestId('object-handles');
   await expect(handles).toBeVisible();
-  const margin = 72 * k;
+  // The left margin of a new document: 1701 twips.
+  const margin = (1701 / 20) * k;
   await page.mouse.move(c.x + 200, c.y + 230);
   await page.mouse.down();
   await page.mouse.move(c.x + 200 + margin - 150 + 3, c.y + 250, { steps: 4 });
@@ -246,4 +248,20 @@ test('shapes are aligned to each other, the page and the margins; guides stop a 
   await expect(page.locator('.bo-page').first().locator('[style*="linear-gradient"]')).toHaveCount(
     1,
   );
+});
+
+test('the right-click menu of a shape orders it and opens its dialogs', async ({ page }) => {
+  await newDocument(page);
+  await draw(page, 'rect', [200, 200, 160, 80]);
+  const c = (await page.locator('canvas').first().boundingBox())!;
+  await page.mouse.click(c.x + 280, c.y + 201, { button: 'right' });
+  const menu = page.getByTestId('context-menu-shape');
+  await expect(menu).toBeVisible();
+  const cmd = (id: string) => page.locator(`[data-menu-command="${id}"]`);
+  await cmd('menu.front').hover();
+  await expect(cmd('picture.order.front')).not.toHaveAttribute('aria-disabled', 'true');
+  await cmd('menu.wrap').hover();
+  await expect(cmd('picture.wrap.square')).toBeVisible();
+  await cmd('picture.altText').click();
+  await expect(page.getByRole('dialog')).toBeVisible();
 });

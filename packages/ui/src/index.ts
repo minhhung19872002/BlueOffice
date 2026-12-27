@@ -242,6 +242,7 @@ export {
 export {
   CONTEXT_MENUS,
   DOC_MENUS,
+  DOC_SUBMENUS,
   SHEET_MENUS,
   SLIDE_MENUS,
   registryMenuLookup,

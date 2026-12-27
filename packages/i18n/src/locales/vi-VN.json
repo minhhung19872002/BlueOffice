@@ -56,7 +56,10 @@
       "blueGoldGlow": "Xanh, phát sáng vàng",
       "greyReflection": "Xám, đổ bóng, phản chiếu",
       "sunsetGradient": "Cam sang vàng",
-      "seaGradient": "Xanh dương sang lục, đổ bóng"
+      "seaGradient": "Xanh dương sang lục, đổ bóng",
+      "greenReflection": "Xanh lá, phản chiếu",
+      "greyWhiteLine": "Xám, viền trắng, đổ bóng",
+      "navyBlueGlow": "Xanh đậm, phát sáng xanh"
     },
     "textShadow": {
       "offsetBottomRight": "Dưới phải",
@@ -795,6 +798,8 @@
       "lineSpacing1": "Giãn dòng đơn",
       "lineSpacing15": "Giãn dòng 1,5",
       "lineSpacing2": "Giãn dòng đôi",
+      "horizontalLine": "Đường kẻ ngang",
+      "bordersDialog": "Viền và tô nền…",
       "spaceBefore12": "Thêm / bỏ 12 pt trước đoạn",
       "indentKey": "Thụt lề trái thêm một nấc",
       "outdentKey": "Thụt lề trái bớt một nấc",
@@ -2153,6 +2158,7 @@
       "labels": {
         "grandTotal": "Tổng cộng",
         "total": "Tổng",
+        "totalOf": "Tổng {value}",
         "values": "Giá trị",
         "all": "(Tất cả)",
         "multiple": "(Nhiều mục)",
@@ -10173,7 +10179,35 @@
   "contextMenu": {
     "label": "Menu ngữ cảnh",
     "tabColor": "Màu tab…",
-    "spelling": "Gợi ý chính tả"
+    "spelling": "Gợi ý chính tả",
+    "menu_tableInsert": "Chèn",
+    "menu_tableDelete": "Xoá",
+    "menu_autoFit": "Tự động khít",
+    "menu_front": "Đưa lên trước",
+    "menu_back": "Đưa ra sau",
+    "menu_group": "Nhóm",
+    "menu_wrap": "Ngắt dòng quanh đối tượng",
+    "editLink": "Sửa liên kết…",
+    "insert_link": "Liên kết…",
+    "format_fontDialog": "Phông chữ…",
+    "format_paragraphDialog": "Đoạn văn…",
+    "table_insertColumnLeft": "Chèn cột vào bên trái",
+    "table_insertColumnRight": "Chèn cột vào bên phải",
+    "table_insertRowAbove": "Chèn hàng ở trên",
+    "table_insertRowBelow": "Chèn hàng ở dưới",
+    "table_distributeRows": "Chia đều chiều cao hàng",
+    "table_distributeColumns": "Chia đều chiều rộng cột",
+    "table_splitCell": "Tách ô…",
+    "table_mergeCells": "Gộp ô",
+    "table_bordersDialog": "Viền và tô nền…",
+    "table_properties": "Thuộc tính bảng…",
+    "references_insertCaption": "Chèn chú thích…",
+    "picture_altText": "Sửa văn bản thay thế…",
+    "picture_sizeDialog": "Kích thước và vị trí…",
+    "picture_adjust": "Định dạng ảnh…",
+    "references_updateFields": "Cập nhật trường",
+    "fields_toggleOne": "Bật/tắt mã trường",
+    "references_noteDialog": "Tuỳ chọn chú thích…"
   },
   "miniToolbar": {
     "label": "Thanh định dạng nổi",
@@ -11233,6 +11267,7 @@
       }
     },
     "groups": {
+      "equation": "Phương trình",
       "quickParts": "Khối dựng sẵn và văn bản tự động",
       "header": "Đầu trang",
       "footer": "Chân trang",
@@ -11931,7 +11966,7 @@
     "category": "Loại:",
     "sample": "Mẫu",
     "decimals": "Số chữ số thập phân:",
-    "separator": "Dùng dấu phân cách hàng nghìn",
+    "separator": "Nhóm hàng nghìn",
     "symbol": "Ký hiệu:",
     "negative": "Số âm:",
     "type": "Kiểu:",
@@ -11950,7 +11985,7 @@
     "vBottom": "Dưới",
     "vJustify": "Căn đều",
     "vDistributed": "Phân bố",
-    "justifyDistributed": "Căn đều phân bố",
+    "justifyDistributed": "Căn đều cả dòng cuối",
     "textControl": "Điều khiển văn bản",
     "rtl": "Phải sang trái",
     "direction": "Hướng văn bản:",
@@ -11976,31 +12011,31 @@
     "normalFont": "Phông thường",
     "effects": "Hiệu ứng",
     "preview": "Xem trước",
-    "fontNote": "Phông TrueType: cùng một phông được dùng khi in và trên màn hình.",
+    "fontNote": "Phông này trông giống nhau trên màn hình và trên giấy.",
     "line": "Đường kẻ",
     "style": "Kiểu:",
     "presets": "Mẫu sẵn",
     "border": "Viền",
-    "borderNote": "Áp dụng kiểu viền đã chọn bằng cách bấm mẫu sẵn, hình xem trước hoặc các nút ở trên.",
+    "borderNote": "Chọn kiểu đường trước, rồi chọn mẫu có sẵn, nút hoặc cạnh trong hình.",
     "background": "Màu nền:",
     "noColor": "Không màu",
     "fillEffects": "Hiệu ứng tô...",
     "moreColors": "Màu khác...",
     "patternColor": "Màu hoa văn:",
     "patternStyle": "Kiểu hoa văn:",
-    "protectionNote": "Khóa ô hoặc ẩn công thức chỉ có tác dụng khi trang tính được bảo vệ (tab Xem lại, nút Bảo vệ trang tính).",
-    "descGeneral": "Ô định dạng Chung không có định dạng số riêng.",
-    "descNumber": "Số dùng để hiển thị số thông thường. Tiền tệ và Kế toán có định dạng riêng cho giá trị tiền.",
-    "descCurrency": "Định dạng Tiền tệ dùng cho giá trị tiền nói chung. Dùng Kế toán để thẳng hàng dấu thập phân trong cột.",
-    "descAccounting": "Định dạng Kế toán xếp thẳng ký hiệu tiền tệ và dấu thập phân trong cột.",
-    "descDate": "Định dạng Ngày hiển thị số sê-ri ngày giờ dưới dạng ngày.",
-    "descTime": "Định dạng Giờ hiển thị số sê-ri ngày giờ dưới dạng giờ.",
-    "descPercentage": "Định dạng Phần trăm nhân giá trị ô với 100 và hiển thị kèm ký hiệu phần trăm.",
-    "descFraction": "Định dạng Phân số hiển thị số dưới dạng phân số.",
-    "descScientific": "Định dạng Khoa học hiển thị số dưới dạng lũy thừa.",
-    "descText": "Ô định dạng Văn bản được coi là văn bản kể cả khi chứa số; ô hiển thị đúng như đã nhập.",
-    "descSpecial": "Định dạng Đặc biệt hữu ích cho mã số và danh sách.",
-    "descCustom": "Nhập mã định dạng số, có thể bắt đầu từ một mã có sẵn.",
+    "protectionNote": "Hai thiết đặt này có tác dụng khi trang tính được bảo vệ (Xem lại › Bảo vệ trang tính).",
+    "descGeneral": "Giá trị hiện như khi nhập, không có định dạng riêng.",
+    "descNumber": "Dùng cho số thông thường. Tiền có định dạng riêng: Tiền tệ và Kế toán.",
+    "descCurrency": "Dùng cho số tiền. Định dạng Kế toán còn canh thẳng ký hiệu và phần thập phân trong cột.",
+    "descAccounting": "Ký hiệu và phần thập phân trong cột thẳng hàng với nhau; số 0 hiện là dấu gạch.",
+    "descDate": "Hiện ngày mà con số biểu thị. Định dạng có dấu * theo thiết đặt ngày của hệ thống.",
+    "descTime": "Hiện giờ mà con số biểu thị. Định dạng có dấu * theo thiết đặt của hệ thống.",
+    "descPercentage": "Hiện giá trị nhân 100, kèm dấu phần trăm.",
+    "descFraction": "Hiện phần sau dấu thập phân dưới dạng phân số.",
+    "descScientific": "Hiện một số từ 1 đến 10 và luỹ thừa của 10 nhân với nó.",
+    "descText": "Mọi thứ nhập vào đều là văn bản, kể cả số và công thức.",
+    "descSpecial": "Dùng cho các số để định danh: mã số và số điện thoại.",
+    "descCustom": "Chọn một mã làm gốc rồi sửa. Phần mẫu cho thấy kết quả.",
     "text": "Chữ",
     "none": "Không",
     "outline": "Viền ngoài",
@@ -19349,6 +19384,12 @@
   "listLibrary": {
     "bullets": "Thư viện dấu đầu dòng",
     "numbering": "Thư viện đánh số",
+    "multilevel": "Thư viện danh sách",
+    "none": "Không",
+    "changeLevel": "Đổi cấp danh sách",
+    "level": "Cấp {{n}}",
+    "heading": "Đề mục {{n}}",
+    "chapter": "Chương",
     "item": "Danh sách: {{sample}}"
   },
   "paragraphBorders": {
@@ -19473,6 +19514,7 @@
     "fill": "Tô nền"
   },
   "underlineMenu": {
+    "more": "Kiểu gạch chân khác…",
     "color": "Màu gạch chân",
     "automatic": "Tự động",
     "label": "Kiểu gạch chân",
@@ -19491,10 +19533,6 @@
   "textEffects": {
     "label": "Hiệu ứng chữ và kiểu chữ",
     "none": "Không",
-    "outer": "Bên ngoài",
-    "tight": "Sát",
-    "half": "Một nửa",
-    "full": "Toàn bộ",
     "outline": "Viền chữ",
     "shadow": "Đổ bóng",
     "reflection": "Phản chiếu",
@@ -19502,18 +19540,13 @@
     "numberStyles": "Kiểu chữ số",
     "ligatures": "Chữ ghép",
     "stylisticSets": "Bộ kiểu chữ",
-    "presets": {
-      "outlineBlue": "Viền xanh, nền trắng",
-      "gradientSea": "Chuyển màu xanh sang ngọc",
-      "shadowSoft": "Bóng mờ",
-      "glowGold": "Phát sáng vàng",
-      "reflection": "Phản chiếu một nửa",
-      "clear": "Xoá hiệu ứng chữ"
-    },
+    "clear": "Xoá hiệu ứng chữ",
     "numForms": {
       "default": "Mặc định",
       "lining": "Thẳng hàng",
-      "oldStyle": "Kiểu cổ"
+      "oldStyle": "Kiểu cổ",
+      "proportional": "Tỉ lệ",
+      "tabular": "Thẳng cột"
     },
     "ligatureKinds": {
       "none": "Không",
@@ -19716,7 +19749,9 @@
       "outside": "Viền ngoài",
       "inside": "Viền trong",
       "insideH": "Viền ngang bên trong",
-      "insideV": "Viền dọc bên trong"
+      "insideV": "Viền dọc bên trong",
+      "diagonalDown": "Viền chéo xuống",
+      "diagonalUp": "Viền chéo lên"
     }
   },
   "screenClip": {
@@ -20366,6 +20401,8 @@
         "fillSeries": "Chuỗi…",
         "clearMenu": "Xóa",
         "findMenu": "Tìm & chọn",
+        "findNext": "Tìm tiếp",
+        "findPrevious": "Tìm lùi lại",
         "find": "Tìm",
         "replace": "Tìm và thay thế",
         "goto": "Đi tới",
@@ -20384,6 +20421,10 @@
         "goConstants": "Hằng số",
         "goFormulas": "Công thức",
         "goToSpecial": "Đi tới đặc biệt…",
+        "pasteLinkedPicture": "Hình ảnh liên kết",
+        "pastePicture": "Hình ảnh",
+        "pasteMergeRules": "Gộp định dạng có điều kiện",
+        "pasteSource": "Giữ định dạng nguồn",
         "pasteLink": "Liên kết tới ô",
         "pasteFormats": "Định dạng",
         "pasteValuesFormats": "Giá trị và định dạng",
@@ -20564,6 +20605,7 @@
     "designIdeas": "Gợi ý thiết kế"
   },
   "docRibbon": {
+    "moreRotation": "Tuỳ chọn xoay khác…",
     "advancedFind": "Tìm nâng cao…",
     "goTo": "Đi tới…",
     "select": "Chọn",
@@ -20609,6 +20651,7 @@
       "continuous": "Liên tục",
       "newPage": "Bắt đầu lại mỗi trang",
       "newSection": "Bắt đầu lại mỗi phần",
+      "suppress": "Bỏ qua đoạn hiện tại",
       "options": "Tuỳ chọn số dòng…"
     },
     "hyphenation": {
@@ -22749,6 +22792,7 @@
     "reading": "Đang đọc các trang..."
   },
   "engineErrors": {
+    "cutNotCopied": "Khay nhớ tạm không nhận nội dung nên phần đã chọn được giữ lại. Hãy thử lại.",
     "noSelection": "Hãy chọn đối tượng trước.",
     "noSlide": "Không có trang chiếu này.",
     "noText": "Không có văn bản ở đây.",
@@ -24184,6 +24228,7 @@
       "vietnamese": "Tiếng Việt",
       "english": "Tiếng Anh (Hoa Kỳ)",
       "codes": "Mã định dạng",
+      "delete": "&Xóa",
       "badCode": "Không đọc được mã định dạng này. Hãy đặt chữ trong dấu ngoặc kép và đóng mọi dấu ngoặc.",
       "types": {
         "digit1": "Một chữ số (1/4)",
@@ -24594,11 +24639,12 @@
         "formats": "Định &dạng",
         "comments": "G&hi chú và bình luận",
         "validation": "&Xác thực dữ liệu",
+        "sourceTheme": "Tất cả th&eo chủ đề nguồn",
         "noBorders": "Tất cả trừ &viền",
         "widths": "Độ &rộng cột",
         "formulasNumbers": "Công thức và định dạng số",
         "valuesNumbers": "Giá trị và định dạng số",
-        "valuesFormats": "Giá trị và mọi định dạng"
+        "mergeRules": "Tất cả, &gộp định dạng có điều kiện"
       },
       "operations": {
         "none": "&Không",

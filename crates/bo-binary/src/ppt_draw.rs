@@ -500,6 +500,9 @@ fn click(info: &[u8], ctx: &DrawCtx) -> Option<String> {
     }
 }
 
+/// §2.3.2.12 metroBlob.
+const METRO_BLOB: u16 = 0x03A9;
+
 /// The properties of a shape (OfficeArtRGFOPTE §2.2.7).
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Props {
@@ -1519,7 +1522,10 @@ fn shape(body: &[u8], map: &Map, env: &Env<'_>) -> Option<PptShape> {
             _ => {}
         }
     }
-    let text = text.and_then(|t| textbox(t, numbers, env));
+    let mut text = text.and_then(|t| textbox(t, numbers, env));
+    if let (Some(t), Some(blob)) = (&mut text, props.complex(METRO_BLOB)) {
+        crate::ppt_own::indents(blob, t);
+    }
     // fDeleted and fBackground shapes, and the header of a notes page.
     if flags & (0x0008 | 0x0400) != 0 || placeholder == Some(PptPlaceholder::Header) {
         return None;

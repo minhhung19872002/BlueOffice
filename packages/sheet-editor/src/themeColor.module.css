@@ -29,6 +29,11 @@
   border: 1px solid var(--bo-border);
 }
 
+.sample:only-of-type {
+  flex: 1;
+  height: 14px;
+}
+
 .name {
   flex: 1;
   overflow: hidden;

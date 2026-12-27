@@ -30,6 +30,7 @@ import { ArtisticPanel, PictureSize, PositionPanel } from './PictureFormat';
 import { PictureBorderPanel, PictureEffectsPanel, QuickStylesPanel } from './PictureStyles';
 import { GalleryPreview, type ShowPreview } from './shapeFormat/livePreview';
 import { setupOf } from './Ruler';
+import type { BorderMenuCommand } from './ParagraphBorders';
 import styles from './Editor.module.css';
 import type { EditorState } from './store';
 
@@ -74,6 +75,7 @@ export interface DocRibbonContext {
 }
 
 const none = () => undefined;
+const same = (i: RibbonItem) => i;
 
 /** View › Window › Switch Windows: the open documents, this window checked. */
 function WindowList({
@@ -112,6 +114,36 @@ function WindowList({
   );
 }
 
+/** The commands under the lines of Borders ▾, on Home and on Table Design. */
+export function borderCommands(item: DocRibbonContext['item']): BorderMenuCommand[][] {
+  const command = (id: string, key: string, icon?: string, border = id): BorderMenuCommand => {
+    const i = item(id, key, null);
+    return {
+      id: border,
+      label: i.label,
+      icon,
+      enabled: i.enabled,
+      checked: i.checked,
+      run: i.onSelect,
+    };
+  };
+  return [
+    [
+      command(
+        'format.horizontalLine',
+        'paragraphBorders.horizontalLine',
+        undefined,
+        'horizontalLine',
+      ),
+    ],
+    [
+      command('table.draw', 'commands.table.draw'),
+      command('table.gridlines', 'docRibbon.table.viewGridlines', 'doc.tableGrid'),
+      command('format.bordersDialog', 'paragraphBorders.dialog', 'doc.pageBorders', 'dialog'),
+    ],
+  ];
+}
+
 /** Builders of the ribbon items; `icon` is a name of the icon set. */
 export function kit({ item, state, t }: DocRibbonContext) {
   const noDoc = !state.doc;
@@ -138,6 +170,8 @@ export function kit({ item, state, t }: DocRibbonContext) {
       tooltip: undefined,
       iconName: icon ?? '',
     }),
+    /** The first entry of a new group of a menu: a line above it. */
+    apart: (i: RibbonItem): RibbonItem => ({ ...i, menuSeparator: true }),
     /** A menu entry that is not a registry command. */
     choice: (
       id: string,
@@ -302,7 +336,7 @@ export function designTab(c: DocRibbonContext): RibbonTab {
 /** Layout › Page Setup: margins, orientation, size and columns from a menu, breaks… */
 function pageSetupGroup(c: DocRibbonContext): RibbonGroup {
   const { t, state, exec, runFocus } = c;
-  const { entry, choice, drop, small } = kit(c);
+  const { apart, entry, choice, drop, small } = kit(c);
   const section = state.edit?.format.section;
   const setup = setupOf(state.edit?.format);
   const enabled = { enabled: !!state.doc && !!section };
@@ -360,6 +394,19 @@ function pageSetupGroup(c: DocRibbonContext): RibbonGroup {
       });
     }),
   );
+  // Line Numbers › Suppress for Current Paragraph (§17.3.1.35): the same choice again undoes it.
+  const suppress = choice(
+    'layout.lineNumbers.suppress',
+    t('docRibbon.lineNumbers.suppress'),
+    () =>
+      void (async () => {
+        const now = (await c.run({ cmd: 'pageLayout' }))?.pageLayout?.suppressLineNumbers;
+        await runFocus({
+          cmd: 'formatParagraph',
+          format: { kind: 'suppressLineNumbers', on: !now },
+        });
+      })(),
+  );
   const hyphenation = ([false, true] as const).map((auto) =>
     choice(
       `layout.hyphenation.${auto ? 'auto' : 'none'}`,
@@ -385,28 +432,28 @@ function pageSetupGroup(c: DocRibbonContext): RibbonGroup {
         'layout.marginsMenu',
         'commands.layout.margins',
         'doc.margins',
-        [...margins, entry('layout.margins', 'docRibbon.customMargins')],
+        [...margins, apart(entry('layout.margins', 'docRibbon.customMargins'))],
         enabled,
       ),
       drop(
         'layout.orientationMenu',
         'commands.layout.orientation',
         'doc.orientation',
-        [...orientation, entry('layout.textDirection', 'docRibbon.textDirection')],
+        [...orientation, apart(entry('layout.textDirection', 'docRibbon.textDirection'))],
         enabled,
       ),
       drop(
         'layout.sizeMenu',
         'commands.layout.size',
         'doc.pageSize',
-        [...papers, entry('layout.size', 'docRibbon.moreSizes')],
+        [...papers, apart(entry('layout.size', 'docRibbon.moreSizes'))],
         enabled,
       ),
       drop(
         'layout.columnsMenu',
         'commands.layout.columns',
         'doc.columns',
-        [...columns, entry('layout.columns', 'docRibbon.moreColumns')],
+        [...columns, apart(entry('layout.columns', 'docRibbon.moreColumns'))],
         enabled,
       ),
       drop('layout.breaks', 'commands.layout.breaks', 'doc.breaks', [], {
@@ -417,14 +464,18 @@ function pageSetupGroup(c: DocRibbonContext): RibbonGroup {
         'layout.lineNumbersMenu',
         'docRibbon.lineNumbersLabel',
         'doc.lineNumbers',
-        [...lineNumbers, entry('layout.lineNumbers', 'docRibbon.lineNumbers.options')],
+        [
+          ...lineNumbers,
+          suppress,
+          apart(entry('layout.lineNumbers', 'docRibbon.lineNumbers.options')),
+        ],
         { ...small, ...enabled },
       ),
       drop(
         'layout.hyphenationMenu',
         'commands.layout.hyphenation',
         'doc.hyphenation',
-        [...hyphenation, entry('layout.hyphenation', 'docRibbon.hyphenation.options')],
+        [...hyphenation, apart(entry('layout.hyphenation', 'docRibbon.hyphenation.options'))],
         { ...small, ...enabled },
       ),
     ],
@@ -486,7 +537,7 @@ export const PICTURE_ALIGNS = ['left', 'center', 'right', 'top', 'middle', 'bott
  */
 export function arrangeGroup(c: DocRibbonContext, id: string, large: boolean): RibbonGroup {
   const { t, state } = c;
-  const { big, named, entry, split, drop, small } = kit(c);
+  const { apart, big, choice, named, entry, split, drop, small } = kit(c);
   const drawing = state.doc ? state.edit?.format.drawing : null;
   const enabled = { enabled: !!drawing };
   const canGroup = c.canGroup || (!!state.doc && !!state.edit?.format.groupTools);
@@ -524,7 +575,7 @@ export function arrangeGroup(c: DocRibbonContext, id: string, large: boolean): R
               w === 'through' ? 'commands.picture.through' : `docChart.wrap.${w}`,
             ),
           ),
-          entry('picture.wrapPoints', 'drawingPoints.wrap'),
+          apart(entry('picture.wrapPoints', 'drawingPoints.wrap')),
           entry('picture.wrapOptions', 'drawingLayout.more'),
         ],
         enabled,
@@ -544,26 +595,30 @@ export function arrangeGroup(c: DocRibbonContext, id: string, large: boolean): R
         'doc.align',
         [
           ...PICTURE_ALIGNS.map((a) =>
-            entry(
-              `picture.align.${a}`,
-              `docR3.align${a.charAt(0).toUpperCase()}${a.slice(1)}`,
-              `arrange.align.${a}`,
+            (a === 'top' ? apart : same)(
+              entry(
+                `picture.align.${a}`,
+                `docR3.align${a.charAt(0).toUpperCase()}${a.slice(1)}`,
+                `arrange.align.${a}`,
+              ),
             ),
           ),
-          entry(
-            'picture.distribute.horizontal',
-            'commands.arrange.distributeH',
-            'arrange.distributeH',
+          apart(
+            entry(
+              'picture.distribute.horizontal',
+              'commands.arrange.distributeH',
+              'arrange.distributeH',
+            ),
           ),
           entry(
             'picture.distribute.vertical',
             'commands.arrange.distributeV',
             'arrange.distributeV',
           ),
-          entry('picture.alignTo.page', 'drawGrid.toPage'),
+          apart(entry('picture.alignTo.page', 'drawGrid.toPage')),
           entry('picture.alignTo.margin', 'drawGrid.toMargin'),
           entry('picture.alignTo.objects', 'drawGrid.toObjects'),
-          entry('view.alignmentGuides', 'drawGrid.useGuides'),
+          apart(entry('view.alignmentGuides', 'drawGrid.useGuides')),
           entry('view.gridlines', 'docRibbon.table.viewGridlines', 'doc.tableGrid'),
           entry('view.gridSettings', 'drawGrid.settings'),
         ],
@@ -589,6 +644,11 @@ export function arrangeGroup(c: DocRibbonContext, id: string, large: boolean): R
           entry('picture.rotate.left', 'docR3.rotateLeft'),
           entry('picture.flip.vertical', 'docR3.flipVertical'),
           entry('picture.flip.horizontal', 'docR3.flipHorizontal'),
+          apart(
+            choice('picture.moreRotation', t('docRibbon.moreRotation'), () =>
+              c.exec('picture.sizeDialog'),
+            ),
+          ),
         ],
         { ...small, enabled: !!drawing && !state.edit?.format.groupTools },
       ),
@@ -897,7 +957,7 @@ export function referencesTab(c: DocRibbonContext): RibbonTab {
 /** The Review tab. */
 export function reviewTab(c: DocRibbonContext): RibbonTab {
   const { t, state } = c;
-  const { big, named, entry, split, drop, control, small } = kit(c);
+  const { apart, big, named, entry, split, drop, control, small } = kit(c);
   const pane = named('review.reviewingPane', 'docRibbon.reviewingPane', 'doc.reviewingPane');
   return {
     id: 'review',
@@ -932,6 +992,8 @@ export function reviewTab(c: DocRibbonContext): RibbonTab {
           split(big('review.checkDocument', 'docRibbon.checkDocument', 'slide.check'), [
             entry('review.checkDocument', 'docRibbon.checkDocument', 'slide.check'),
             entry('review.checkAdminFormat', 'commands.review.checkAdminFormat'),
+            apart(entry('picture.altText', 'docRibbon.altText', 'doc.altText')),
+            entry('view.navigationPane', 'docRibbon.navigationPane'),
           ]),
         ],
       },

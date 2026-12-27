@@ -56,7 +56,10 @@
       "blueGoldGlow": "Blue with a gold glow",
       "greyReflection": "Gray, shadow, reflection",
       "sunsetGradient": "Orange to gold",
-      "seaGradient": "Blue to green, shadow"
+      "seaGradient": "Blue to green, shadow",
+      "greenReflection": "Green with a reflection",
+      "greyWhiteLine": "Gray, white outline, shadow",
+      "navyBlueGlow": "Navy with a blue glow"
     },
     "textShadow": {
       "offsetBottomRight": "Bottom right",
@@ -795,6 +798,8 @@
       "lineSpacing1": "Single line spacing",
       "lineSpacing15": "1.5 line spacing",
       "lineSpacing2": "Double line spacing",
+      "horizontalLine": "Horizontal line",
+      "bordersDialog": "Borders and shading…",
       "spaceBefore12": "Add / remove 12 pt before the paragraph",
       "indentKey": "Move the left indent one step in",
       "outdentKey": "Move the left indent one step out",
@@ -2153,6 +2158,7 @@
       "labels": {
         "grandTotal": "Grand Total",
         "total": "Total",
+        "totalOf": "Total {value}",
         "values": "Values",
         "all": "(All)",
         "multiple": "(Multiple Items)",
@@ -10173,7 +10179,35 @@
   "contextMenu": {
     "label": "Context menu",
     "tabColor": "Tab color…",
-    "spelling": "Spelling suggestions"
+    "spelling": "Spelling suggestions",
+    "menu_tableInsert": "Insert",
+    "menu_tableDelete": "Delete",
+    "menu_autoFit": "AutoFit",
+    "menu_front": "Bring to Front",
+    "menu_back": "Send to Back",
+    "menu_group": "Group",
+    "menu_wrap": "Wrap Text",
+    "editLink": "Edit Link…",
+    "insert_link": "Link…",
+    "format_fontDialog": "Font…",
+    "format_paragraphDialog": "Paragraph…",
+    "table_insertColumnLeft": "Insert Columns to the Left",
+    "table_insertColumnRight": "Insert Columns to the Right",
+    "table_insertRowAbove": "Insert Rows Above",
+    "table_insertRowBelow": "Insert Rows Below",
+    "table_distributeRows": "Distribute Rows Evenly",
+    "table_distributeColumns": "Distribute Columns Evenly",
+    "table_splitCell": "Split Cells…",
+    "table_mergeCells": "Merge Cells",
+    "table_bordersDialog": "Borders and Shading…",
+    "table_properties": "Table Properties…",
+    "references_insertCaption": "Insert Caption…",
+    "picture_altText": "Edit Alt Text…",
+    "picture_sizeDialog": "Size and Position…",
+    "picture_adjust": "Format Picture…",
+    "references_updateFields": "Update Field",
+    "fields_toggleOne": "Toggle Field Codes",
+    "references_noteDialog": "Note Options…"
   },
   "miniToolbar": {
     "label": "Floating formatting bar",
@@ -11233,6 +11267,7 @@
       }
     },
     "groups": {
+      "equation": "Equations",
       "quickParts": "Building blocks and auto text",
       "header": "Headers",
       "footer": "Footers",
@@ -11931,7 +11966,7 @@
     "category": "Category:",
     "sample": "Sample",
     "decimals": "Decimal places:",
-    "separator": "Use 1000 Separator (,)",
+    "separator": "Group thousands (,)",
     "symbol": "Symbol:",
     "negative": "Negative numbers:",
     "type": "Type:",
@@ -11950,7 +11985,7 @@
     "vBottom": "Bottom",
     "vJustify": "Justify",
     "vDistributed": "Distributed",
-    "justifyDistributed": "Justify distributed",
+    "justifyDistributed": "Justify the last line too",
     "textControl": "Text control",
     "rtl": "Right-to-left",
     "direction": "Text direction:",
@@ -11976,31 +12011,31 @@
     "normalFont": "Normal font",
     "effects": "Effects",
     "preview": "Preview",
-    "fontNote": "This is a TrueType font. The same font will be used on both your printer and your screen.",
+    "fontNote": "This font looks the same on the screen and on paper.",
     "line": "Line",
     "style": "Style:",
     "presets": "Presets",
     "border": "Border",
-    "borderNote": "The selected border style can be applied by clicking the presets, preview diagram or the buttons above.",
+    "borderNote": "Pick a line first, then a preset, a button or a side of the picture.",
     "background": "Background Color:",
     "noColor": "No Color",
     "fillEffects": "Fill Effects...",
     "moreColors": "More Colors...",
     "patternColor": "Pattern Color:",
     "patternStyle": "Pattern Style:",
-    "protectionNote": "Locking cells or hiding formulas has no effect until you protect the worksheet (Review tab, Protect Sheet button).",
-    "descGeneral": "General format cells have no specific number format.",
-    "descNumber": "Number is used for general display of numbers. Currency and Accounting offer specialized formatting for monetary value.",
-    "descCurrency": "Currency formats are used for general monetary values. Use Accounting formats to align decimal points in a column.",
-    "descAccounting": "Accounting formats line up the currency symbols and decimal points in a column.",
-    "descDate": "Date formats display date and time serial numbers as date values.",
-    "descTime": "Time formats display date and time serial numbers as time values.",
-    "descPercentage": "Percentage formats multiply the cell value by 100 and display the result with a percent symbol.",
-    "descFraction": "Fraction formats display numbers as fractions.",
-    "descScientific": "Scientific formats display numbers in exponential notation.",
-    "descText": "Text format cells are treated as text even when a number is in the cell. The cell is displayed exactly as entered.",
-    "descSpecial": "Special formats are useful for tracking list and database values.",
-    "descCustom": "Type the number format code, using one of the existing codes as a starting point.",
+    "protectionNote": "Both settings work once the sheet is protected (Review › Protect sheet).",
+    "descGeneral": "The value is shown as it was typed, without a format of its own.",
+    "descNumber": "For plain numbers. Money has its own formats: Currency and Accounting.",
+    "descCurrency": "For amounts of money. Accounting also lines up the symbols and decimals of a column.",
+    "descAccounting": "Symbols and decimals of a column stand under one another; zero is a dash.",
+    "descDate": "Shows the day a number stands for. Formats with * follow the date settings of the system.",
+    "descTime": "Shows the time of day a number stands for. Formats with * follow the settings of the system.",
+    "descPercentage": "Shows the value times 100, followed by a percent sign.",
+    "descFraction": "Shows the part after the decimal point as a fraction.",
+    "descScientific": "Shows a number between 1 and 10 and the power of ten it is multiplied by.",
+    "descText": "Whatever is typed stays text, numbers and formulas too.",
+    "descSpecial": "For numbers that name something: codes and phone numbers.",
+    "descCustom": "Choose a code to start from and change it. The sample shows the result.",
     "text": "Text",
     "none": "None",
     "outline": "Outline",
@@ -19347,8 +19382,14 @@
     "colStartNew": "Start new column"
   },
   "listLibrary": {
-    "bullets": "Bullet library",
-    "numbering": "Numbering library",
+    "bullets": "Bullet Library",
+    "numbering": "Numbering Library",
+    "multilevel": "List Library",
+    "none": "None",
+    "changeLevel": "Change List Level",
+    "level": "Level {{n}}",
+    "heading": "Heading {{n}}",
+    "chapter": "Chapter",
     "item": "List: {{sample}}"
   },
   "paragraphBorders": {
@@ -19361,7 +19402,7 @@
     "all": "All borders",
     "outside": "Outside borders",
     "inside": "Inside horizontal border",
-    "dialog": "Borders and shading…"
+    "dialog": "Borders and Shading…"
   },
   "paragraphDialog": {
     "inside": "Inside",
@@ -19473,6 +19514,7 @@
     "fill": "Fill"
   },
   "underlineMenu": {
+    "more": "More Underlines…",
     "color": "Underline color",
     "automatic": "Automatic",
     "label": "Underline style",
@@ -19491,10 +19533,6 @@
   "textEffects": {
     "label": "Text effects and typography",
     "none": "None",
-    "outer": "Outer",
-    "tight": "Tight",
-    "half": "Half",
-    "full": "Full",
     "outline": "Outline",
     "shadow": "Shadow",
     "reflection": "Reflection",
@@ -19502,18 +19540,13 @@
     "numberStyles": "Number styles",
     "ligatures": "Ligatures",
     "stylisticSets": "Stylistic sets",
-    "presets": {
-      "outlineBlue": "Blue outline, white fill",
-      "gradientSea": "Blue to teal gradient",
-      "shadowSoft": "Soft shadow",
-      "glowGold": "Gold glow",
-      "reflection": "Half reflection",
-      "clear": "Clear text effects"
-    },
+    "clear": "Clear Text Effects",
     "numForms": {
       "default": "Default",
       "lining": "Lining",
-      "oldStyle": "Old-style"
+      "oldStyle": "Old-style",
+      "proportional": "Proportional",
+      "tabular": "Tabular"
     },
     "ligatureKinds": {
       "none": "None",
@@ -19707,16 +19740,18 @@
     "penColor": "Pen Color",
     "borders": "Borders",
     "presets": {
-      "bottom": "Bottom border",
-      "top": "Top border",
-      "left": "Left border",
-      "right": "Right border",
-      "none": "No border",
-      "all": "All borders",
-      "outside": "Outside borders",
-      "inside": "Inside borders",
-      "insideH": "Inside horizontal border",
-      "insideV": "Inside vertical border"
+      "bottom": "Bottom Border",
+      "top": "Top Border",
+      "left": "Left Border",
+      "right": "Right Border",
+      "none": "No Border",
+      "all": "All Borders",
+      "outside": "Outside Borders",
+      "inside": "Inside Borders",
+      "insideH": "Inside Horizontal Border",
+      "insideV": "Inside Vertical Border",
+      "diagonalDown": "Diagonal Down Border",
+      "diagonalUp": "Diagonal Up Border"
     }
   },
   "screenClip": {
@@ -20366,6 +20401,8 @@
         "fillSeries": "Series…",
         "clearMenu": "Clear",
         "findMenu": "Find & Select",
+        "findNext": "Find Next",
+        "findPrevious": "Find Previous",
         "find": "Find…",
         "replace": "Replace…",
         "goto": "Go To…",
@@ -20384,6 +20421,10 @@
         "goConstants": "Constants",
         "goFormulas": "Formulas",
         "goToSpecial": "Go to special…",
+        "pasteLinkedPicture": "Linked picture",
+        "pastePicture": "Picture",
+        "pasteMergeRules": "Merge conditional formats",
+        "pasteSource": "Keep source formatting",
         "pasteLink": "Link to the cells",
         "pasteFormats": "Formats",
         "pasteValuesFormats": "Values and formats",
@@ -20399,7 +20440,7 @@
         "insert": "Insert",
         "delete": "Delete",
         "formatMenu": "Format",
-        "tabColor": "Tab colour",
+        "tabColor": "Tab color",
         "defaultWidth": "Standard width…"
       },
       "chart": {
@@ -20473,12 +20514,12 @@
         "paste": "Paste as"
       },
       "sort": {
-        "fontColor": "Text colour of the cell first",
-        "cellColor": "Colour of the cell first"
+        "fontColor": "Text color of the cell first",
+        "cellColor": "Color of the cell first"
       },
       "filter": {
-        "fontColor": "By the text colour of the cell",
-        "cellColor": "By the colour of the cell",
+        "fontColor": "By the text color of the cell",
+        "cellColor": "By the color of the cell",
         "cellValue": "By the value of the cell"
       }
     },
@@ -20564,6 +20605,7 @@
     "designIdeas": "Design Suggestions"
   },
   "docRibbon": {
+    "moreRotation": "More Rotation Options…",
     "advancedFind": "Advanced Find…",
     "goTo": "Go To…",
     "select": "Select",
@@ -20609,6 +20651,7 @@
       "continuous": "Continuous",
       "newPage": "Restart Each Page",
       "newSection": "Restart Each Section",
+      "suppress": "Suppress for Current Paragraph",
       "options": "Line Numbering Options…"
     },
     "hyphenation": {
@@ -22749,6 +22792,7 @@
     "reading": "Reading the pages..."
   },
   "engineErrors": {
+    "cutNotCopied": "The clipboard did not take the content, so the selection was left in place. Try again.",
     "noSelection": "Select something first.",
     "noSlide": "There is no such slide.",
     "noText": "There is no text here.",
@@ -24184,6 +24228,7 @@
       "vietnamese": "Vietnamese",
       "english": "English (United States)",
       "codes": "Format codes",
+      "delete": "De&lete",
       "badCode": "This format code cannot be read. Put text in double quotes and close every bracket.",
       "types": {
         "digit1": "One digit (1/4)",
@@ -24353,7 +24398,7 @@
       "highlight": "Mark cells by value",
       "rank": "Highest and lowest",
       "bars": "Data bars",
-      "scales": "Colour scales",
+      "scales": "Color scales",
       "icons": "Icon sets",
       "newRule": "New rule…",
       "clearRules": "Remove rules",
@@ -24478,7 +24523,7 @@
       "formatTitle": "Format of marked cells",
       "clearFormat": "C&lear",
       "font": "Text",
-      "fontColor": "Text &colour",
+      "fontColor": "Text &color",
       "bold": "&Bold",
       "italic": "&Italic",
       "underline": "&Underline",
@@ -24519,8 +24564,8 @@
       },
       "formatStyle": "&Look",
       "forms": {
-        "scale2": "Two colours",
-        "scale3": "Three colours",
+        "scale2": "Two colors",
+        "scale3": "Three colors",
         "dataBar": "Data bar",
         "iconSet": "Icon set"
       },
@@ -24594,11 +24639,12 @@
         "formats": "Forma&ts",
         "comments": "&Notes and comments",
         "validation": "Data validatio&n",
+        "sourceTheme": "Everything with the source t&heme",
         "noBorders": "Everything but borde&rs",
         "widths": "Column &widths",
         "formulasNumbers": "Formulas and number formats",
         "valuesNumbers": "Values and number formats",
-        "valuesFormats": "Values and all formats"
+        "mergeRules": "Everything, conditional formats mer&ged"
       },
       "operations": {
         "none": "N&one",
@@ -24705,8 +24751,8 @@
       "between": "between",
       "before": "before",
       "after": "after",
-      "sortLook": "Sort by colour or icon",
-      "byLook": "Filter by colour or icon",
+      "sortLook": "Sort by color or icon",
+      "byLook": "Filter by color or icon",
       "types": {
         "text": "Text filters",
         "number": "Number filters",

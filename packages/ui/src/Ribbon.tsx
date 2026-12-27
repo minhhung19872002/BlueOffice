@@ -88,6 +88,8 @@ export interface RibbonItem {
   menuContent?: (close: () => void) => ReactNode;
   /** Title above this command in its menu (e.g. Order objects). */
   menuHeading?: string;
+  /** A line above this command in its menu: a new group starts. */
+  menuSeparator?: boolean;
   /** Icon of the set to draw instead of the command's own (`Icon` name). */
   iconName?: string;
   /** A small named button drawn as a check box (Ruler, Gridlines), `checked` its state. */
@@ -437,6 +439,7 @@ function menuPanel(item: RibbonItem, close: () => void, onDone?: () => void): Re
     <div className={`${styles.menu} ${styles.menuList}`} role="group" aria-label={item.label}>
       {(item.menu ?? []).map((m) => (
         <Fragment key={m.id}>
+          {m.menuSeparator && <div className={styles.menuSeparator} aria-hidden="true" />}
           {m.menuHeading && (
             <div className={styles.menuHeading} role="presentation">
               {m.menuHeading}

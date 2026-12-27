@@ -117,6 +117,7 @@ import {
   type RibbonTab,
   type ThemeSetting,
   DOC_MENUS,
+  DOC_SUBMENUS,
   MiniToolbar,
   Popover,
   Icon,
@@ -245,6 +246,7 @@ import { useScriptBindings } from './scriptBindings';
 import { DocController, MATH_UNSUPPORTED, type DrawTool, type EditView } from './controller';
 import {
   arrangeGroup,
+  borderCommands,
   designTab,
   layoutTab,
   pictureTabGroups,
@@ -337,7 +339,7 @@ import { TextEffectsMenu } from './TextEffectsMenu';
 import { UnderlineMenu } from './UnderlineMenu';
 import { ZoomDialog } from './ZoomDialog';
 import { ParagraphDialog } from './ParagraphDialog';
-import { ParagraphBordersMenu } from './ParagraphBorders';
+import { cellBorder, paragraphBorder, ParagraphBordersMenu } from './ParagraphBorders';
 import styles from './Editor.module.css';
 import { SymbolPanel } from './SymbolPanel';
 import { IconPanel } from './IconPanel';
@@ -616,14 +618,28 @@ interface DocContextEvent {
 }
 
 /** What the selection is in, for its context menu. */
+/** Menus with the synonyms of the word at the caret. */
+const TEXT_MENUS = new Set<DocMenuContext>(['text', 'list', 'field', 'note', 'table']);
+
 function docMenuContext(s: EditorState): DocMenuContext {
   const f = s.edit?.format;
-  if (f?.pictureTools || f?.picture) return 'picture';
-  if (f?.smartArt) return 'shape';
-  if (f?.table) return 'table';
   const story = s.edit?.story?.kind;
+  if (s.edit?.math || s.edit?.equation) return 'equation';
+  if (f?.pictureTools) return 'picture';
+  if (
+    f?.smartArt ||
+    f?.chart ||
+    f?.ole ||
+    ((f?.shapeTools || f?.groupTools) && story !== 'textBox')
+  )
+    return 'shape';
+  // `picture` is the place of any floating object, so the shapes come first.
+  if (f?.picture) return 'picture';
+  if (f?.table) return f.table.multiCell ? 'cells' : 'table';
   if (story === 'header' || story === 'footer') return 'header';
-  return 'text';
+  if (story === 'footnote' || story === 'endnote') return 'note';
+  if (f?.reference) return 'field';
+  return f?.numbering ? 'list' : 'text';
 }
 
 let painterClickAt = 0;
@@ -2781,8 +2797,7 @@ function EditorInner({
         const all = await Promise.resolve(clip.read?.()).catch(() => undefined);
         const text = all?.text ?? (await clip.readText().catch(() => ''));
         const html = all?.html ?? (await clip.readHtml?.().catch(() => '')) ?? '';
-        const last = controller.current?.lastClip;
-        const own = last && (!text || last.text === text) ? last : null;
+        const own = controller.current?.ownClip(text, html);
         setPasteClip({
           text: text || own?.text || '',
           html: html || own?.html || '',
@@ -3095,6 +3110,32 @@ function EditorInner({
         if (res && !res.error) store.setState({ tableGrid: on });
         view.current?.focus();
       },
+    });
+    // Borders › Horizontal Line: a rule paragraph, as the HTML `hr` becomes: a paragraph of its
+    // own with a bottom border; typing goes on below it.
+    r.register({
+      id: 'format.horizontalLine',
+      isEnabled: hasDoc,
+      run: async () => {
+        const steps: EditCommand[] = [
+          { cmd: 'splitParagraph' },
+          { cmd: 'formatParagraph', format: { kind: 'borders', preset: 'bottom' } },
+          { cmd: 'splitParagraph' },
+          { cmd: 'formatParagraph', format: { kind: 'borders', preset: 'none' } },
+        ];
+        await controller.current?.atomic(async (s) => {
+          const depth = (await s.run({ cmd: 'historyLen' }))?.count ?? null;
+          for (const c of steps) await s.run(c);
+          if (depth !== null) await s.run({ cmd: 'mergeHistory', since: depth });
+        });
+        view.current?.focus();
+      },
+    });
+    r.register({
+      id: 'format.bordersDialog',
+      isEnabled: hasDoc,
+      run: (s) =>
+        store.setState({ dialog: s.edit?.format.table ? 'tableBorders' : 'paragraphBorders' }),
     });
     r.register({
       id: 'table.bordersDialog',
@@ -5907,6 +5948,13 @@ function EditorInner({
     notify: (key, params) => store.setState({ status: { kind: 'info', key, params } }),
   });
   /** What the Design … View tabs are built from (docRibbonTabs.tsx). */
+  const setListLevel = (level: number | null) =>
+    void runFocus({ cmd: 'formatParagraph', format: { kind: 'listLevel', level } });
+  const listEntries = (ids: string[]) =>
+    ids.map((id) => {
+      const it = item(id, `commands.${id}`, null);
+      return { id, label: it.label, enabled: it.enabled !== false, onSelect: it.onSelect };
+    });
   const docRibbon: DocRibbonContext = {
     t,
     item,
@@ -6239,6 +6287,7 @@ function EditorInner({
               <UnderlineMenu
                 disabled={noDoc}
                 underlined={!!state.edit?.format?.underline}
+                onMore={() => void registry.execute('format.fontDialog', store.getState())}
                 color={fs?.advanced?.underlineColor}
                 onPick={(format) => void runFocus({ cmd: 'formatText', format })}
               />,
@@ -6250,7 +6299,7 @@ function EditorInner({
               'format.textEffects',
               <TextEffectsMenu
                 disabled={noDoc}
-                onPick={(format) => void runFocus({ cmd: 'formatText', format })}
+                onPick={(cmds) => void runSteps(cmds).then(focusDoc)}
               />,
             ),
             custom(
@@ -6298,6 +6347,9 @@ function EditorInner({
               <ListLibrary
                 kind="bullet"
                 disabled={noDoc}
+                level={fs?.listLevel}
+                onLevel={setListLevel}
+                entries={listEntries(['format.defineList'])}
                 onPick={(level) => void runFocus({ cmd: 'defineList', levels: [level] })}
               />,
             ),
@@ -6307,6 +6359,9 @@ function EditorInner({
               <ListLibrary
                 kind="numbering"
                 disabled={noDoc}
+                level={fs?.listLevel}
+                onLevel={setListLevel}
+                entries={listEntries(['format.defineList', 'format.setNumberingValue'])}
                 onPick={(level) => void runFocus({ cmd: 'defineList', levels: [level] })}
               />,
             ),
@@ -6314,17 +6369,15 @@ function EditorInner({
               'format.multilevel',
               <MultilevelMenu
                 disabled={noDoc}
-                entries={(
-                  [
-                    ['format.defineList', 'commands.format.defineList'],
-                    ['format.setNumberingValue', 'commands.format.setNumberingValue'],
-                    ['format.restartNumbering', 'commands.format.restartNumbering'],
-                    ['format.continueNumbering', 'commands.format.continueNumbering'],
-                  ] as const
-                ).map(([id, key]) => {
-                  const it = item(id, key, null);
-                  return { id, label: it.label, enabled: it.enabled, onSelect: it.onSelect };
-                })}
+                level={fs?.listLevel}
+                onLevel={setListLevel}
+                onPick={(levels) => void runFocus({ cmd: 'defineList', levels })}
+                entries={listEntries([
+                  'format.defineList',
+                  'format.setNumberingValue',
+                  'format.restartNumbering',
+                  'format.continueNumbering',
+                ])}
               />,
             ),
             s('format.outdent', 'commands.format.outdent', <ListIndentDecrease size={SMALL} />),
@@ -6356,26 +6409,19 @@ function EditorInner({
               'format.borders',
               <ParagraphBordersMenu
                 disabled={noDoc}
-                onPick={(format) => void runFocus({ cmd: 'formatParagraph', format })}
-                onBordersDialog={() => store.setState({ dialog: 'paragraphBorders' })}
-                // Horizontal Line: a rule paragraph, as the HTML `hr` becomes (bottom border).
-                onHorizontalLine={() =>
-                  // A paragraph of its own with a bottom border; typing goes on below it.
-                  void (async () => {
-                    const c = controller.current;
-                    await c?.run({ cmd: 'splitParagraph' });
-                    await c?.run({
-                      cmd: 'formatParagraph',
-                      format: { kind: 'borders', preset: 'bottom' },
+                cells={!!fs?.table}
+                onPick={(choice) => {
+                  if (fs?.table)
+                    void runFocus({
+                      cmd: 'tableEdit',
+                      edit: cellBorder(choice, tablePen.current, fs.table.cellDiagonals),
                     });
-                    await c?.run({ cmd: 'splitParagraph' });
-                    await c?.run({
-                      cmd: 'formatParagraph',
-                      format: { kind: 'borders', preset: 'none' },
-                    });
-                    focusDoc();
-                  })()
-                }
+                  else {
+                    const format = paragraphBorder(choice);
+                    if (format) void runFocus({ cmd: 'formatParagraph', format });
+                  }
+                }}
+                commands={borderCommands(item)}
               />,
             ),
           ]),
@@ -7182,29 +7228,46 @@ function EditorInner({
     }
     // Open / remove a link only on a link; on one, "Link" edits it.
     const onLink = !!store.getState().edit?.format.link;
+    /** A command under its name in a menu, where that says more than the one on the ribbon. */
+    const named = (id: string) => {
+      const e = menuLookup(id);
+      const key = `contextMenu.${id === 'insert.link' && onLink ? 'editLink' : id.replace(/\./g, '_')}`;
+      return e && i18nInstance.exists(key) ? { ...e, label: t(key) } : e;
+    };
     const resolved = resolveMenu(
       DOC_MENUS[m.context].filter(
         (id) => onLink || (id !== 'insert.openLink' && id !== 'insert.removeLink'),
       ),
       (id) => {
-        const e = menuLookup(id);
-        return e && id === 'insert.link' && onLink ? { ...e, label: t('docLink.edit') } : e;
+        const sub = DOC_SUBMENUS[id];
+        if (sub) {
+          const submenu = resolveMenu(sub, named);
+          // Nothing of it can be used here (order of an object in line with the text).
+          const enabled = submenu.some((l) => 'id' in l && l.enabled !== false);
+          return {
+            id,
+            label: t(`contextMenu.${id.replace('.', '_')}`),
+            enabled,
+            submenu,
+            onSelect: () => undefined,
+          };
+        }
+        return named(id);
       },
     );
     // Synonyms of the word at the caret (CORE-THES-001), for text and table text.
-    const synonyms =
-      m.context === 'text' || m.context === 'table'
-        ? thesaurusMenuEntry(
-            thesMenu.state,
-            (key, o) => t(key, o ?? {}),
-            (text, word) => {
-              const c = controller.current;
-              if (!c) return;
-              void docReplaceWord((x) => c.run(x), word, text).then(() => view.current?.focus());
-            },
-            () => void registry.execute('review.thesaurus', store.getState()),
-          )
-        : null;
+    const synonyms = TEXT_MENUS.has(m.context)
+      ? thesaurusMenuEntry(
+          thesMenu.state,
+          (key, o) => t(key, o ?? {}),
+          (text, word) => {
+            const c = controller.current;
+            if (!c) return;
+            void docReplaceWord((x) => c.run(x), word, text).then(() => view.current?.focus());
+          },
+          () => void registry.execute('review.thesaurus', store.getState()),
+        )
+      : null;
     if (!synonyms) return [...lines, ...resolved];
     // Synonyms come before translate / the link commands, as in word processors.
     const at = resolved.findIndex(

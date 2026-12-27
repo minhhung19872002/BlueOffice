@@ -19,6 +19,7 @@ import type {
 import { Dialog, StyleStrip } from '@blueoffice/ui';
 import { Columns3 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { useCellPreview } from './cellPreview';
 import { parseA1, rangeA1, rangeOf, type Range } from './grid';
 import styles from './SheetEditor.module.css';
 import tstyles from './tableDesign.module.css';
@@ -225,6 +226,9 @@ export function registerTableCommands<S extends TableState>(
   );
 }
 
+/** The command that gives the table a style (empty: none), for the live preview. */
+export type StylePreview = (name: string) => SheetCommand | null;
+
 /** The swatches of the style gallery, one per style (Table Styles, Format as Table ▾). */
 export function TableStyleGrid({
   load,
@@ -233,6 +237,7 @@ export function TableStyleGrid({
   onNone,
   kind = 'table',
   nameOf,
+  preview,
 }: {
   /** Loads the gallery (`tableStyles`, `pivotStyles`). */
   load: () => Promise<TableStyleEntry[]>;
@@ -245,8 +250,10 @@ export function TableStyleGrid({
   kind?: 'table' | 'pivot';
   /** Shown name of a style (default: the table style's). */
   nameOf?: (name: string) => string;
+  preview?: StylePreview;
 }) {
   const { t } = useTranslation();
+  const live = useCellPreview();
   const [entries, setEntries] = useState<TableStyleEntry[] | null>(null);
   useEffect(() => {
     let live = true;
@@ -275,6 +282,7 @@ export function TableStyleGrid({
         // The grid keeps the keyboard.
         onMouseDown={(ev) => ev.preventDefault()}
         onClick={() => onPick(e.name)}
+        {...live(preview?.(e.name))}
       >
         <Swatch entry={e} />
       </button>
@@ -303,6 +311,7 @@ export function TableStyleGrid({
           data-testid="table-style-none"
           onMouseDown={(e) => e.preventDefault()}
           onClick={onNone}
+          {...live(preview?.(''))}
         >
           {t('tableDesign.styleNone')}
         </button>
@@ -322,6 +331,7 @@ export function TableStyleGallery({
   onNone,
   kind = 'table',
   nameOf,
+  preview,
   label,
 }: {
   load: () => Promise<TableStyleEntry[]>;
@@ -331,10 +341,12 @@ export function TableStyleGallery({
   kind?: 'table' | 'pivot';
   /** Shown name of a style (default: the table style's). */
   nameOf?: (name: string) => string;
+  preview?: StylePreview;
   /** Name of the gallery. */
   label: string;
 }) {
   const { t } = useTranslation();
+  const live = useCellPreview();
   const [entries, setEntries] = useState<TableStyleEntry[]>([]);
   useEffect(() => {
     let live = true;
@@ -359,6 +371,7 @@ export function TableStyleGallery({
       count={STRIP}
       lead={1}
       onPick={onPick}
+      hover={(name) => live(preview?.(name))}
       testId={`${kind}-styles`}
     >
       {(close) => (
@@ -367,6 +380,7 @@ export function TableStyleGallery({
           current={current}
           kind={kind}
           nameOf={nameOf}
+          preview={preview}
           onPick={(name) => {
             close();
             onPick(name);

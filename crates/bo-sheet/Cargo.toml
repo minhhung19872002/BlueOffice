@@ -9,6 +9,7 @@ publish = false
 [dependencies]
 bo-formula.workspace = true
 bo-model.workspace = true
+bo-opc.workspace = true
 bo-render.workspace = true
 bo-text.workspace = true
 serde.workspace = true
@@ -16,7 +17,6 @@ serde_json.workspace = true
 unicode-normalization.workspace = true
 
 [dev-dependencies]
-bo-opc.workspace = true
 bo-xlsx.workspace = true
 insta.workspace = true
 criterion.workspace = true

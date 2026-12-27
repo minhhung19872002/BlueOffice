@@ -6,8 +6,8 @@ import { useEffect } from 'react';
 import { pxPerPt } from '@blueoffice/canvas-host';
 import { onTextScaleChange, type SheetHost } from '@blueoffice/platform';
 
-/** Calls `take` with the device pixels a CSS pixel has, now and when the window gets others. */
-export function watchPixelRatio(take: (ratio: number) => void): () => void {
+/** Calls `tell` with the device pixels a CSS pixel has, now and when the window gets others. */
+export function watchPixelRatio(tell: (ratio: number) => void): () => void {
   let media: MediaQueryList | null = null;
   const changed = () => {
     media?.removeEventListener('change', changed);
@@ -17,7 +17,7 @@ export function watchPixelRatio(take: (ratio: number) => void): () => void {
         ? window.matchMedia(`(resolution: ${ratio}dppx)`)
         : null;
     media?.addEventListener('change', changed);
-    take(ratio);
+    tell(ratio);
   };
   changed();
   return () => media?.removeEventListener('change', changed);

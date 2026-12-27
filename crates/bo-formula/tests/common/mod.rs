@@ -21,6 +21,8 @@
 //! * `MS-XLSX …` (other) — another [MS-XLSX] extension, e.g. the dynamic-array
 //!   error values `#SPILL!` / `#CALC!`;
 //! * `hand: …` — the expected value worked out by hand, with the arithmetic.
+//! * `measured: …` — the value a desktop spreadsheet shows for the same formula, where no
+//!   published definition gives it.
 //!
 //! Spec text is never copied; a row cites the section and the test states the
 //! expected value.
@@ -52,7 +54,13 @@ pub use X::{Near, A, B, E, N, T};
 pub type Case = (&'static str, X, &'static str);
 
 /// Accepted prefixes of the source column (see the module docs).
-pub const SOURCE_PREFIXES: [&str; 4] = ["ECMA-376 §", "OpenFormula ", "MS-XLSX ", "hand: "];
+pub const SOURCE_PREFIXES: [&str; 5] = [
+    "ECMA-376 §",
+    "OpenFormula ",
+    "MS-XLSX ",
+    "hand: ",
+    "measured: ",
+];
 
 /// Column used for the formulas under test (far right of the inputs).
 const FORMULA_COL: u32 = 200;

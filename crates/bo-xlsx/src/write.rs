@@ -1934,7 +1934,9 @@ fn table_xml(t: &Table) -> String {
             for c in &t.columns {
                 out.push_str("<tableColumn");
                 a(out, "id", &c.id.to_string());
-                a(out, "name", &c.name);
+                // §18.5.1.3: an ST_Xstring; a line break of the header cell is escaped.
+                let name = xstring_encode(&c.name).replace('\n', "_x000a_");
+                let _ = write!(out, " name=\"{name}\"");
                 a_opt(out, "totalsRowFunction", c.totals_row_function.as_ref());
                 a_opt(out, "totalsRowLabel", c.totals_row_label.as_ref());
                 a_raw(out, &c.attrs);

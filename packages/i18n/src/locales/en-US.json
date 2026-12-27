@@ -5895,8 +5895,6 @@
       "notes": "notes",
       "macroSheets": "macro sheets",
       "docNotice": "This document has parts BlueDoc cannot show yet: {{parts}}. The original file stays as it is; saving makes a new .docx file without them.",
-      "headers": "headers and footers",
-      "footnotes": "footnotes and endnotes",
       "fields": "fields and links (shown as plain text)",
       "numbering": "automatic numbering (shown as plain text)",
       "bookmarks": "bookmarks",

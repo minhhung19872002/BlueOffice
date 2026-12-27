@@ -110,6 +110,8 @@ pub(crate) struct Fib {
 /// Indices into FibRgFcLcb97 (§2.5.6).
 pub(crate) mod fcl {
     pub const STSHF: usize = 1;
+    pub const PLCFFND_REF: usize = 2;
+    pub const PLCFFND_TXT: usize = 3;
     pub const PLCF_SED: usize = 6;
     pub const PLCF_HDD: usize = 11;
     pub const PLCF_BTE_CHPX: usize = 12;
@@ -121,6 +123,8 @@ pub(crate) mod fcl {
     pub const DOP: usize = 31;
     pub const PLC_SPA_MOM: usize = 40;
     pub const PLC_SPA_HDR: usize = 41;
+    pub const PLCFEND_REF: usize = 46;
+    pub const PLCFEND_TXT: usize = 47;
     pub const PLF_LST: usize = 73;
     pub const PLF_LFO: usize = 74;
 }
@@ -946,6 +950,9 @@ pub(crate) struct Reader {
     pub data: Vec<u8>,
     /// Characters of the main document.
     pub main: usize,
+    /// What stands for a character, and what comes before one, by its position.
+    pub marks: HashMap<usize, RunContent>,
+    pub before: HashMap<usize, Vec<RunContent>>,
 }
 
 impl Reader {
@@ -991,6 +998,8 @@ impl Reader {
             ccp: fib.ccp,
             data,
             main: fib.ccp_text as usize,
+            marks: HashMap::new(),
+            before: HashMap::new(),
         })
     }
 

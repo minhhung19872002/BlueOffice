@@ -2,7 +2,9 @@
 //! (`tests/data/doc-*.doc`, no personal data), one per kind of content.
 
 use bo_binary::{read_doc_lost, DocLost};
-use bo_model::{Alignment, Block, Color, Document, HeightRule, Table, TableWidth, Twips, VMerge};
+use bo_model::{
+    Alignment, Block, Color, Document, HeightRule, RunContent, Table, TableWidth, Twips, VMerge,
+};
 
 fn open(name: &str) -> (Document, Vec<DocLost>) {
     let path = format!("{}/tests/data/{name}.doc", env!("CARGO_MANIFEST_DIR"));
@@ -13,13 +15,11 @@ fn open(name: &str) -> (Document, Vec<DocLost>) {
 /// What the reader leaves out is told, and only that.
 #[test]
 fn what_is_not_read_is_told() {
-    use DocLost::{
-        Bookmarks, Comments, Fields, Footnotes, Numbering, Pictures, Shapes, TrackedChanges,
-    };
+    use DocLost::{Bookmarks, Comments, Fields, Numbering, Pictures, Shapes, TrackedChanges};
     let kinds: [(&str, &[DocLost]); 8] = [
         ("doc-tables", &[]),
         ("doc-headers", &[]),
-        ("doc-notes", &[Footnotes]),
+        ("doc-notes", &[]),
         ("doc-fields", &[Fields, Bookmarks]),
         ("doc-lists", &[Numbering]),
         ("doc-pictures", &[Pictures]),
@@ -107,4 +107,27 @@ fn headers_and_footers_of_each_section() {
     );
     assert!(two.page.width > two.page.height && one.page.width < one.page.height);
     assert_eq!((one.columns.count, two.columns.count), (1, 2));
+}
+
+#[test]
+fn notes_at_the_foot_and_at_the_end() {
+    let (doc, _) = open("doc-notes");
+    let refs = |n: usize| -> Vec<RunContent> {
+        let p = doc.sections[0].blocks[n].as_paragraph().unwrap();
+        let items = p.runs.iter().flat_map(|r| r.content.clone());
+        items
+            .filter(|c| matches!(c, RunContent::FootnoteRef(_) | RunContent::EndnoteRef(_)))
+            .collect()
+    };
+    assert_eq!(refs(0), [RunContent::FootnoteRef(1)]);
+    assert_eq!(refs(1), [RunContent::FootnoteRef(2)]);
+    assert_eq!(
+        refs(2),
+        [RunContent::FootnoteRef(3), RunContent::EndnoteRef(1)]
+    );
+    let words = Vec::from_iter(doc.footnotes.values().map(|b| text(b).trim().to_owned()));
+    assert_eq!(words, ["Chú thích một", "Chú thích hai", "* Dấu riêng"]);
+    assert_eq!(text(&doc.endnotes[&1]).trim(), "Chú thích cuối tài liệu");
+    let first = doc.footnotes[&1][0].as_paragraph().unwrap();
+    assert_eq!(first.runs[0].content, [RunContent::NoteMark]);
 }

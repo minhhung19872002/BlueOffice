@@ -48,6 +48,7 @@ impl Reader {
         if ends.is_empty() {
             ends.push((u32::MAX, Section::default()));
         }
+        self.notes(&chars, &mut doc);
         let mut from = 0;
         for (end, section) in ends {
             let to = (end as usize).min(main);
@@ -134,6 +135,8 @@ impl Reader {
         let mut i = at.start;
         while i < end {
             let (c, fc) = chars[i];
+            let mark = self.marks.get(&i).cloned();
+            let before = self.before.remove(&i);
             i += 1;
             match c {
                 // §2.8.25 field begin / separator / end
@@ -149,6 +152,13 @@ impl Reader {
                 _ if fields.last().copied().unwrap_or(false) => {}
                 _ => {
                     let chp = self.chp_at(fc, &look.chp, &mut line);
+                    for item in before.into_iter().flatten() {
+                        line.push(&chp, item);
+                    }
+                    if let Some(item) = mark {
+                        line.push(&chp, item);
+                        continue;
+                    }
                     // A character outside the first plane takes two places.
                     let next = chars.get(i).filter(|_| i < end).map_or(0, |n| n.0);
                     let pair = matches!(c, 0xD800..=0xDBFF) && matches!(next, 0xDC00..=0xDFFF);
@@ -207,7 +217,9 @@ fn content(c: u16, low: Option<u16>) -> Option<RunContent> {
         0x1E => RunContent::Text("\u{2011}".into()),
         // optional hyphen (§17.3.3.29 softHyphen)
         0x1F => RunContent::SoftHyphen,
-        // objects, footnote references, annotations
+        // §2.6.1 sprmCFSpec: the number of the note in its own text
+        0x02 => RunContent::NoteMark,
+        // objects, annotations
         0x00..=0x1F => return None,
         _ => {
             let units = [c, low.unwrap_or(0)];

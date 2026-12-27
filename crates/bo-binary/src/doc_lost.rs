@@ -7,8 +7,6 @@ use std::collections::BTreeSet;
 /// Contents of a document that are not read: saving it as `.docx` leaves them out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum DocLost {
-    /// Footnotes and endnotes.
-    Footnotes,
     /// Pictures and objects in the line.
     Pictures,
     /// Shapes, text boxes and pictures beside the text.
@@ -29,7 +27,6 @@ impl DocLost {
     /// Its name for the user interface.
     pub fn key(self) -> &'static str {
         match self {
-            DocLost::Footnotes => "footnotes",
             DocLost::Pictures => "pictures",
             DocLost::Shapes => "shapes",
             DocLost::Fields => "fields",
@@ -56,10 +53,6 @@ pub(crate) fn find(
         }
     };
     // §2.5.5 FibRgLw97: the lengths of the other stories.
-    add(
-        fib.ccp.footnotes > 0 || fib.ccp.endnotes > 0,
-        DocLost::Footnotes,
-    );
     add(fib.ccp.comments > 0, DocLost::Comments);
     // §2.8.37 PlcfSpa: anchors of shapes; §2.9.? SttbfBkmk: names of bookmarks.
     let len = |i: usize| fib.fc_lcb.get(i).map_or(0, |e| e.1);

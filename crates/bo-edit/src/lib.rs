@@ -5297,7 +5297,7 @@ impl Session {
                 if own && tx.track.is_none() {
                     // In an empty paragraph it is what it was.
                     let (path, p, atoms) = tx.atoms(at.para)?;
-                    if atoms.is_empty() {
+                    if para::len(&atoms) == 0 {
                         let props = ParaProps {
                             num: q.props.num.or(p.props.num),
                             style: q.props.style.clone().or(p.props.style.clone()),
@@ -5345,7 +5345,7 @@ impl Session {
                     num: last_src.props.num.or(p.props.num),
                     ..p.props.clone()
                 }
-            } else if how.whole && right.is_empty() {
+            } else if how.whole && para::len(&right) == 0 {
                 last_src.props.clone()
             } else {
                 p.props.clone()

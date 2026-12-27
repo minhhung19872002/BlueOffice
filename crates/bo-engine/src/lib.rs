@@ -1584,7 +1584,7 @@ fn clip_key() -> String {
         let n = OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         return format!("n{n}");
     }
-    b.iter().map(|x| format!("{x:02x}")).collect()
+    format!("{:032x}", u128::from_be_bytes(b))
 }
 
 /// `name` with its extension replaced by `ext`.

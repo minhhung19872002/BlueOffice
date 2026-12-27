@@ -440,7 +440,9 @@ impl Reader {
     fn flush(&mut self) {
         if !self.raw.is_empty() {
             let raw = std::mem::take(&mut self.raw);
-            let text = if self.st.cp == SYMBOL && self.st.dest != Dest::LevelText {
+            // Names of fonts are plain text whatever the font holds.
+            let shown = matches!(self.st.dest, Dest::Body | Dest::Field | Dest::Note { .. });
+            let text = if self.st.cp == SYMBOL && shown {
                 let up = |b: u8| char::from_u32(0xF000 + u32::from(b)).unwrap_or(' ');
                 raw.iter()
                     .map(|&b| if b > 32 { up(b) } else { ' ' })

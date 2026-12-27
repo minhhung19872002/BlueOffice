@@ -2054,14 +2054,11 @@ impl crate::Engine {
             .and_then(bo_edit::rtf::from_clip)
             .map(|b| base64.encode(b));
         if let Some(rtf) = rtf.and_then(|t| base64.decode(t).ok()) {
-            match html.filter(|h| !h.is_empty()) {
-                Some(h) => {
-                    out.html = bo_edit::rtf::fill_pictures(h, &rtf).unwrap_or_default();
-                }
-                None => {
-                    let clip = self.session.as_ref().and_then(|s| s.clip_of_rtf(&rtf));
-                    out.internal = clip.unwrap_or_default();
-                }
+            if let Some(h) = html.filter(|h| !h.is_empty()) {
+                out.html = bo_edit::rtf::fill_pictures(h, &rtf).unwrap_or_default();
+            } else {
+                let clip = self.session.as_ref().and_then(|s| s.clip_of_rtf(&rtf));
+                out.internal = clip.unwrap_or_default();
             }
         }
         r.clip = Some(out);

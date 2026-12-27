@@ -628,7 +628,7 @@ pub(crate) fn insert(
         caret = para::len(&last);
         let props = if keep_para_props {
             own(&t.props)
-        } else if how.whole && right.is_empty() {
+        } else if how.whole && para::len(&right) == 0 {
             t.props.clone()
         } else {
             p.props.clone()

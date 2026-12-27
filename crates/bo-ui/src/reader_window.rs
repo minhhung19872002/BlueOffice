@@ -3672,6 +3672,10 @@ impl ReaderWindow {
                     let col = match (enabled, quick_band) {
                         (true, true) => WHITE,
                         (false, true) => Rgba(255, 255, 255, 120),
+                        // The ribbon's own button stays in the background (3:1 on white).
+                        (true, false) if c.id == "ribbon.toggle" && !hot => {
+                            Rgba(145, 145, 145, 255)
+                        }
                         (true, false) => TEXT,
                         (false, false) => Rgba(175, 175, 176, 255),
                     };

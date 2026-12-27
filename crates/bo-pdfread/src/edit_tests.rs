@@ -516,5 +516,5 @@ fn the_key_of_a_protected_file_is_random() {
     let (a, b) = (key(), key());
     assert_eq!((a.len(), b.len()), (32, 32));
     assert_ne!(a, b);
-    assert_ne!(a[..16], new_file_id(1)[..]);
+    assert_ne!(a[..16], crate::edit::new_file_id(1)[..]);
 }

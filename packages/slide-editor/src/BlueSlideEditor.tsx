@@ -2174,6 +2174,13 @@ function SlideEditorInner({
     [startEdit],
   );
 
+  /** Insert › Equation: into the text of one shape, or a box of its own. */
+  const newEquation = useCallback(async () => {
+    editingRef.current = null;
+    setEditing(null);
+    await ctrl.run({ cmd: 'mathNew' });
+  }, [ctrl]);
+
   const exitEdit = useCallback(() => {
     editingRef.current = null;
     setEditing(null);
@@ -4125,13 +4132,8 @@ function SlideEditorInner({
     reg.register({ id: 'insert.icon', isEnabled: deck, run: async () => setIconsOpen({}) });
     reg.register({
       id: 'insert.equation',
-      // Into the text of one shape, or a box of its own.
       isEnabled: (s) => deck(s) && !s.multi && !s.hasTable,
-      run: async () => {
-        editingRef.current = null;
-        setEditing(null);
-        await ctrl.run({ cmd: 'mathNew' });
-      },
+      run: newEquation,
     });
     reg.register({
       id: 'equation.dialog',
@@ -5753,9 +5755,7 @@ function SlideEditorInner({
           onClipboardPane: () => setClipPanel((o) => !o),
         }),
       ),
-      stacked(
-        insertTab(rc, zoomInsertItems(t, item), host, equationItem),
-      ),
+      stacked(insertTab(rc, zoomInsertItems(t, item), host, equationItem)),
       drawTab(
         t,
         item,

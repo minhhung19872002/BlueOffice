@@ -189,6 +189,8 @@ export interface EditorState {
   macroWarning: boolean;
   /** Runs converted from TCVN3 / VNI to Unicode on open (0 = no notice). */
   legacyNotice: number;
+  /** Parts of the opened `.doc` that are not read (keys of `legacy.lost`). */
+  lostNotice: string[];
   /** Collaborators editing the same document (live collaboration). */
   peers: PeerCursor[];
   /** Draw collaborators' carets. */
@@ -260,6 +262,7 @@ export const initialState = (language: Language, theme: ThemeSetting): EditorSta
   passwordPrompt: null,
   macroWarning: false,
   legacyNotice: 0,
+  lostNotice: [],
   signatures: null,
   reviewingPane: null,
   pickedObjects: [],

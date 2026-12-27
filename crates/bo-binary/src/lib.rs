@@ -22,6 +22,7 @@ mod bytes;
 #[cfg(test)]
 mod corpus_gen;
 pub mod doc;
+mod doc_lost;
 mod filters;
 mod look;
 pub mod ppt;
@@ -49,7 +50,8 @@ mod xlsb_parts;
 mod xlsb_pivot;
 mod xlsb_table;
 
-pub use doc::{read_doc, read_doc_with, DocOptions};
+pub use doc::{read_doc, read_doc_lost, read_doc_with, DocOptions};
+pub use doc_lost::DocLost;
 pub use ppt::{read_ppt, PptDeck, PptMaster, PptSlide, PptText, TextKind};
 pub use ppt_draw::{
     PptArrow, PptFill, PptLevel, PptLine, PptParagraph, PptPicture, PptPlaceholder, PptRichText,

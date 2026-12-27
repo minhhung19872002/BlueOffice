@@ -21,7 +21,9 @@ pub(super) struct R21 {
     /// Protected View: the file came from the Internet (Mark of the Web) and opens
     /// read-only until Enable Editing.
     protected: bool,
-    /// The Enable Editing button of the Protected View bar (window pixels).
+    /// The bar with what the opened `.doc` has and is not read was closed.
+    lost_closed: bool,
+    /// The button of the bar: Enable Editing, or Close (window pixels).
     enable_rect: [f32; 4],
     /// The Format Shape / Format Picture pane.
     pub(super) fmt: Option<fp::FmtPane>,
@@ -203,11 +205,24 @@ impl DocWindow {
 
     /// Height of the Protected View bar below the ribbon (0 when not protected).
     pub(super) fn r21_bar_h(&self) -> f32 {
-        if self.r21.protected && self.read_mode.is_none() {
+        if (self.r21.protected || self.r21_lost()) && self.read_mode.is_none() {
             (40.0 * self.scale).round()
         } else {
             0.0
         }
+    }
+
+    /// Whether the bar tells what the opened `.doc` has and is not read.
+    pub(super) fn r21_lost(&self) -> bool {
+        !self.r21.lost_closed && !self.view.engine().lost().is_empty()
+    }
+
+    /// The text of that bar.
+    fn r21_lost_text(&self) -> String {
+        let parts: Vec<&str> = (self.view.engine().lost().iter())
+            .map(|k| self.strings.get(&format!("legacy.lost.{k}")))
+            .collect();
+        (self.strings).fmt("legacy.lost.docNotice", &[("parts", &parts.join(", "))])
     }
 
     /// Input while protected: Enable Editing on the bar, editing keys and text ignored.
@@ -218,7 +233,23 @@ impl DocWindow {
             }
         }
         if !self.r21.protected {
-            return None;
+            // The bar about a `.doc` only takes clicks on itself.
+            let crate::Input::Press { x, y, .. } = input else {
+                return None;
+            };
+            let covered =
+                self.r24.auto_shown && *y >= self.ribbon.top() && *y < self.ribbon.bottom();
+            if !self.r21_lost() || covered || self.menu.is_some() {
+                return None;
+            }
+            let r = self.r21.enable_rect;
+            if *x >= r[0] && *x < r[0] + r[2] && *y >= r[1] && *y < r[1] + r[3] {
+                self.r21.lost_closed = true;
+                self.relayout_pending = true;
+                return Some(true);
+            }
+            let top = self.r21_bar_top();
+            return (*y >= top && *y < top + self.r21_bar_h()).then_some(false);
         }
         match input {
             crate::Input::Press { x, y, .. } => {
@@ -251,6 +282,15 @@ impl DocWindow {
             return Some(false);
         }
         self.r21_pane_action(id)
+    }
+
+    /// Where the bar begins.
+    fn r21_bar_top(&self) -> f32 {
+        if self.r24.auto_hide {
+            self.title.height()
+        } else {
+            self.ribbon.bottom()
+        }
     }
 
     /// Paint the Protected View bar (light yellow, as the reference's message bar).
@@ -288,6 +328,19 @@ impl DocWindow {
             Some(Rgba(0xC1, 0x8C, 0x00, 255)),
             None,
         );
+        if !self.r21.protected {
+            // Two lines at most, beside the button.
+            let x0 = (32.0 * k).round();
+            let room = ((self.r21.enable_rect[0] - x0 - 12.0 * k) / (size * 0.52)).max(8.0);
+            let lines = two_lines(&self.r21_lost_text(), room as usize);
+            let mut ty = (y + (h - line * lines.len() as f32) / 2.0).round();
+            for l in &lines {
+                p.text(l, x0, ty, crate::TextStyle { size, bold: false }, ink);
+                ty += line;
+            }
+            self.r21_paint_button(p, self.strings.get("security.dismiss"), size, ink);
+            return;
+        }
         let title = tr(&self.strings, "doc21.pvTitle", "PROTECTED VIEW");
         let body = tr(
             &self.strings,
@@ -304,6 +357,20 @@ impl DocWindow {
             crate::TextStyle { size, bold: false },
             ink,
         );
+        let label = tr(&self.strings, "doc21.enableEditing", "Enable Editing");
+        self.r21_paint_button(p, &label, size, ink);
+    }
+
+    /// The button of the bar.
+    fn r21_paint_button(
+        &self,
+        p: &mut dyn crate::Painter,
+        label: &str,
+        size: f32,
+        ink: bo_render::Rgba,
+    ) {
+        use bo_render::Rgba;
+        let line = size * 1.33;
         let r = self.r21.enable_rect;
         p.fill_rect(r[0], r[1], r[2], r[3], Rgba(0x8A, 0x8A, 0x8A, 255));
         p.fill_rect(
@@ -313,10 +380,9 @@ impl DocWindow {
             r[3] - 2.0,
             Rgba(0xFD, 0xFD, 0xFD, 255),
         );
-        let label = tr(&self.strings, "doc21.enableEditing", "Enable Editing");
         let lw = label.chars().count() as f32 * size * 0.52;
         p.text(
-            &label,
+            label,
             (r[0] + (r[2] - lw) / 2.0).round(),
             (r[1] + (r[3] - line) / 2.0).round(),
             crate::TextStyle { size, bold: false },
@@ -345,6 +411,28 @@ impl DocWindow {
             [0.0; 4]
         };
     }
+}
+
+/// `text` in at most two lines of about `room` characters, cut at spaces.
+fn two_lines(text: &str, room: usize) -> Vec<String> {
+    let mut lines = vec![String::new()];
+    for word in text.split(' ') {
+        let last = lines.len() - 1;
+        let long = lines[last].chars().count() + 1 + word.chars().count() > room;
+        if long && last == 0 && !lines[0].is_empty() {
+            lines.push(word.to_owned());
+            continue;
+        }
+        if long && last == 1 {
+            lines[1].push('\u{2026}');
+            break;
+        }
+        if !lines[last].is_empty() {
+            lines[last].push(' ');
+        }
+        lines[last].push_str(word);
+    }
+    lines
 }
 
 /// Standard colours of the pane's colour drop-downs (hex, key, English): the round-18 /
@@ -822,6 +910,29 @@ mod tests {
         let act = fp::PaneAct::Close;
         w.r21_pane_act(act);
         assert!(w.r21.fmt.is_none());
+    }
+
+    #[test]
+    fn a_doc_file_tells_what_is_missing_and_stays_editable() {
+        let mut engine = bo_engine::Engine::with_bundled_fonts();
+        let bytes = include_bytes!("../../bo-binary/tests/data/doc-shapes.doc");
+        engine.open(bytes, "a.doc").expect("open");
+        let mut w = DocWindow::new(DocView::new(engine).expect("view"), "en-US", "a.doc");
+        let m = Fixed;
+        let (width, height) = (1200.0, 800.0);
+        w.handle(Input::Resize { width, height }, &m);
+        assert!(w.chrome_bottom() > w.ribbon.bottom() + 20.0);
+        assert!(w.r21_lost_text().contains("shapes"));
+        w.handle(Input::Text("abc".into()), &m);
+        assert!(w.view.modified());
+        let r = w.r21.enable_rect;
+        let (x, y) = (r[0] + 4.0, r[1] + 4.0);
+        let (count, shift) = (1, false);
+        w.handle(Input::Press { x, y, count, shift }, &m);
+        w.handle(Input::Tick, &m);
+        assert_eq!(w.r21_bar_h(), 0.0);
+        assert_eq!(two_lines("aa bb cc dd", 5), ["aa bb", "cc dd"]);
+        assert_eq!(two_lines("aa bb cc dd ee", 5), ["aa bb", "cc dd\u{2026}"]);
     }
 
     #[test]

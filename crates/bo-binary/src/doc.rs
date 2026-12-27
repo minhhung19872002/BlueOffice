@@ -7,12 +7,13 @@
 //! PlcfSed, §2.9.252 Sepx).
 
 use crate::bytes::{i16_at, i32_at, slice, u16_at, u32_at, u8_at};
+use crate::doc_lost::{self, DocLost};
 use crate::{malformed, BinaryError, Cfb, Result};
 use bo_model::{
     Alignment, Block, Color, Document, HalfPoints, LineSpacing, PageSetup, ParaProps, Paragraph,
     Run, RunContent, RunProps, Section, Twips, Underline,
 };
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 /// Options for [`read_doc_with`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,9 +44,18 @@ pub fn read_doc(bytes: &[u8]) -> Result<Document> {
 
 /// Read a `.doc` file.
 pub fn read_doc_with(bytes: &[u8], opts: &DocOptions) -> Result<Document> {
+    read(bytes, opts).map(|r| r.0)
+}
+
+/// Read a `.doc` file, with what it has and the document has not.
+pub fn read_doc_lost(bytes: &[u8]) -> Result<(Document, BTreeSet<DocLost>)> {
+    read(bytes, &DocOptions::default())
+}
+
+fn read(bytes: &[u8], opts: &DocOptions) -> Result<(Document, BTreeSet<DocLost>)> {
     let mut cfb = Cfb::open(bytes)?;
     let word = cfb.read("/WordDocument")?;
-    let fib = Fib::parse(&word)?;
+    let mut fib = Fib::parse(&word)?;
     let table_name = if fib.which_table {
         "/1Table"
     } else {
@@ -56,33 +66,59 @@ pub fn read_doc_with(bytes: &[u8], opts: &DocOptions) -> Result<Document> {
     } else {
         return Err(BinaryError::Missing(table_name.into()));
     };
-    let mut doc = Reader::new(&word, &table, &fib)?.document();
+    // §2.8.22 PlcfHdd: where the stories begin; the first six are separators of notes, each
+    // other one has at least its paragraph mark and the one of the story.
+    let hdd = fib.table_slice(&table, fcl::PLCF_HDD).unwrap_or_default();
+    let starts: Vec<u32> = (hdd.chunks_exact(4))
+        .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+        .collect();
+    let stories = starts.get(6..).unwrap_or_default();
+    // The last position is undefined.
+    let stories = stories.split_last().map_or(stories, |s| s.1);
+    fib.has_headers = stories.windows(2).any(|w| w[1] > w[0].saturating_add(2));
+    let reader = Reader::new(&word, &table, &fib)?;
+    let lost = doc_lost::find(&fib, &reader.chars, &reader.chpx, &reader.papx);
+    let mut doc = reader.document();
     if opts.convert_legacy_vietnamese {
         bo_encoding::convert_document(&mut doc);
     }
-    Ok(doc)
+    Ok((doc, lost))
 }
 
 // ---------------------------------------------------------------------------
 // FIB (§2.5.1)
 // ---------------------------------------------------------------------------
 
+/// Lengths of the stories after the main document (§2.5.5 FibRgLw97), in characters.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Stories {
+    pub footnotes: u32,
+    pub comments: u32,
+    pub endnotes: u32,
+}
+
 #[derive(Debug, Clone)]
-struct Fib {
+pub(crate) struct Fib {
     which_table: bool,
     ccp_text: u32,
+    pub ccp: Stories,
+    /// Whether a section has a header or footer with text.
+    pub has_headers: bool,
     /// fibRgFcLcb97 pairs.
-    fc_lcb: Vec<(u32, u32)>,
+    pub fc_lcb: Vec<(u32, u32)>,
 }
 
 /// Indices into FibRgFcLcb97 (§2.5.6).
-mod fcl {
+pub(crate) mod fcl {
     pub const STSHF: usize = 1;
     pub const PLCF_SED: usize = 6;
+    pub const PLCF_HDD: usize = 11;
     pub const PLCF_BTE_CHPX: usize = 12;
     pub const PLCF_BTE_PAPX: usize = 13;
     pub const STTBF_FFN: usize = 15;
+    pub const STTBF_BKMK: usize = 21;
     pub const CLX: usize = 33;
+    pub const PLC_SPA_MOM: usize = 40;
     pub const PLF_LST: usize = 73;
     pub const PLF_LFO: usize = 74;
 }
@@ -106,6 +142,7 @@ impl Fib {
         let rglw = lw_off + 2;
         // §2.5.5 FibRgLw97: ccpText is the 4th 32-bit value.
         let ccp_text = u32_at(w, rglw + 12)?;
+        let ccp = |i: usize| u32_at(w, rglw + 4 * i).unwrap_or(0);
         let fc_off = rglw + cslw * 4;
         let cb = u16_at(w, fc_off)? as usize;
         let base = fc_off + 2;
@@ -118,6 +155,12 @@ impl Fib {
         Ok(Fib {
             which_table,
             ccp_text: ccp_text.min(MAX_CHARS),
+            ccp: Stories {
+                footnotes: ccp(4),
+                comments: ccp(7),
+                endnotes: ccp(8),
+            },
+            has_headers: false,
             fc_lcb,
         })
     }
@@ -136,7 +179,7 @@ impl Fib {
 // ---------------------------------------------------------------------------
 
 /// Iterate (sprm, operand) pairs of a grpprl.
-fn sprms(grpprl: &[u8]) -> Vec<(u16, &[u8])> {
+pub(crate) fn sprms(grpprl: &[u8]) -> Vec<(u16, &[u8])> {
     let mut out = Vec::new();
     let mut i = 0;
     while i + 2 <= grpprl.len() {
@@ -724,10 +767,10 @@ fn format_number(v: i32, nfc: u8) -> String {
 
 /// A run of file offsets `[start, end)` sharing one grpprl.
 #[derive(Debug, Clone)]
-struct PropRun {
-    start: u32,
-    end: u32,
-    grpprl: Vec<u8>,
+pub(crate) struct PropRun {
+    pub start: u32,
+    pub end: u32,
+    pub grpprl: Vec<u8>,
 }
 
 fn fkp_page(word: &[u8], pn: u32) -> Option<&[u8]> {
@@ -811,7 +854,7 @@ fn papx_runs(word: &[u8], plc: &[u8]) -> Vec<PropRun> {
     out
 }
 
-fn find_run(runs: &[PropRun], fc: u32) -> Option<usize> {
+pub(crate) fn find_run(runs: &[PropRun], fc: u32) -> Option<usize> {
     let idx = runs.partition_point(|r| r.start <= fc);
     let i = idx.checked_sub(1)?;
     (fc < runs[i].end).then_some(i)
@@ -1675,6 +1718,16 @@ mod read_tests {
         assert_eq!(paras[1].props.align, Some(bo_model::Alignment::Right));
         assert_eq!(paras[0].runs[0].props.bold, Some(true));
         assert_ne!(paras[1].runs[0].props.bold, Some(true));
+    }
+
+    #[test]
+    fn tells_what_it_does_not_read() {
+        let lost = |b: &[u8]| Vec::from_iter(read_doc_lost(b).unwrap().1);
+        assert_eq!(lost(&build::simple_doc(&["a", "b"], 0, "Arial", 24)), []);
+        assert_eq!(
+            lost(&build::sample_doc()),
+            [DocLost::Fields, DocLost::Numbering]
+        );
     }
 
     #[test]

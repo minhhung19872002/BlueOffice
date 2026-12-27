@@ -227,6 +227,9 @@ pub struct DocInfo {
     /// carried into the new file type and is left out when saving.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub vba_signature_dropped: bool,
+    /// What the opened `.doc` has and the document has not ([`bo_binary::DocLost`]).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub lost: Vec<&'static str>,
 }
 
 impl DocInfo {
@@ -401,6 +404,8 @@ pub struct Engine {
     /// VBA project of the opened legacy binary file (`.doc`, `.ppt`) rebuilt as a
     /// `vbaProject.bin`: added to saves of a macro-enabled variant.
     legacy_vba: Option<bo_binary::vba::LegacyProject>,
+    /// What the opened `.doc` has and the document has not.
+    lost: Vec<&'static str>,
     /// Live collaboration binding of the open document (BlueDoc).
     collab: Option<collab::DocCollab>,
     /// Live collaboration binding of the open presentation (BlueSlide).
@@ -605,6 +610,7 @@ impl Engine {
             };
             return self.info();
         }
+        let mut lost = Vec::new();
         let doc = if is_zip && bo_odf::detect_mimetype(bytes).as_deref() == Some(bo_odf::MIME_ODT) {
             odf_chart::read_odt(bytes).map_err(|e| EngineError::Format(e.to_string()))?
         } else if is_zip {
@@ -614,7 +620,10 @@ impl Engine {
         } else if bytes.starts_with(CFB_SIGNATURE) {
             match bo_binary::detect(bytes) {
                 Some(bo_binary::LegacyKind::Doc) => {
-                    bo_binary::read_doc(bytes).map_err(|e| EngineError::Format(e.to_string()))?
+                    let (d, parts) = bo_binary::read_doc_lost(bytes)
+                        .map_err(|e| EngineError::Format(e.to_string()))?;
+                    lost = parts.into_iter().map(bo_binary::DocLost::key).collect();
+                    d
                 }
                 _ => return Err(EngineError::Unsupported(name.to_owned())),
             }
@@ -643,6 +652,7 @@ impl Engine {
             _ => name.to_owned(),
         };
         self.load(doc, &name)?;
+        self.lost = lost;
         // Pictures of signed signature lines (CORE-SIGLINE-001).
         self.register_signature_images();
         // Fields read the document properties (§17.16.5: AUTHOR, TITLE, SAVEDATE, …).
@@ -748,6 +758,7 @@ impl Engine {
         self.save_password = None;
         self.file_variant = Some(variant::Variant::Docx);
         self.legacy_vba = None;
+        self.lost.clear();
         self.save_variant = None;
         self.display = None;
         self.goal_x = None;
@@ -1014,6 +1025,7 @@ impl Engine {
         self.vba = None;
         self.file_variant = Some(variant::Variant::Pptx);
         self.legacy_vba = None;
+        self.lost.clear();
         self.save_variant = None;
         self.deck_seq += 1;
         self.collab = None;
@@ -1228,7 +1240,13 @@ impl Engine {
                 .legacy_vba
                 .as_ref()
                 .is_some_and(|p| p.signature_dropped),
+            lost: self.lost.clone(),
         })
+    }
+
+    /// What the opened `.doc` has and the document has not: names under `legacy.lost`.
+    pub fn lost(&self) -> &[&'static str] {
+        &self.lost
     }
 
     /// The open document model.

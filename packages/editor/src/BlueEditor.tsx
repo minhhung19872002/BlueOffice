@@ -1117,6 +1117,7 @@ function EditorInner({
         recovered: false,
         macroWarning: !!info.macros,
         legacyNotice: info.legacyConverted ?? 0,
+        lostNotice: info.lost ?? [],
         security: null,
         protectUi: null,
       });
@@ -8852,6 +8853,23 @@ function EditorInner({
             {shortcuts.element}
             {ribbonCustom.element}
             {addins.element}
+            {state.lostNotice.length > 0 && (
+              <div
+                className={styles.macroBar}
+                style={{ top: (state.macroWarning ? 34 : 0) + (state.legacyNotice > 0 ? 34 : 0) }}
+                role="status"
+                data-testid="lost-notice"
+              >
+                <span>
+                  {t('legacy.lost.docNotice', {
+                    parts: state.lostNotice.map((k) => t(`legacy.lost.${k}`)).join(', '),
+                  })}
+                </span>
+                <button type="button" onClick={() => store.setState({ lostNotice: [] })}>
+                  {t('security.dismiss')}
+                </button>
+              </div>
+            )}
             {state.legacyNotice > 0 && (
               <div
                 className={styles.macroBar}

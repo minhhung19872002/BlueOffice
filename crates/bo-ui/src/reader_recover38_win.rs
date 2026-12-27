@@ -84,6 +84,11 @@ impl ReaderWindow {
     pub(crate) fn replace_front39(&mut self, doc: PdfDocument, name: &str, path: PathBuf) {
         let old = self.tabs.get(self.active).map(|t| t.key_base);
         self.open(doc, name, Some(path));
+        self.close_key39(old);
+    }
+
+    /// Close the tab with key `old` without asking.
+    pub(crate) fn close_key39(&mut self, old: Option<usize>) {
         if let Some(i) = old.and_then(|k| self.tabs.iter().position(|t| t.key_base == k)) {
             self.close_tab_now(i);
         }

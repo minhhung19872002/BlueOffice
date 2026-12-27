@@ -494,7 +494,9 @@ impl PdfWindow for EditorWindow {
         self.r.open_elsewhere39(path)
     }
     fn replace_front(&mut self, doc: PdfDocument, name: &str, path: PathBuf) {
-        self.replace_front39(doc, name, path);
+        let old = self.r.key_base();
+        EditorWindow::open(self, doc, name, Some(path));
+        self.r.close_key39(old);
     }
     fn recent(&self) -> &[PathBuf] {
         EditorWindow::recent(self)

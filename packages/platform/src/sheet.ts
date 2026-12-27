@@ -1659,6 +1659,8 @@ export type SheetCommand =
       dest?: CellAt | null;
       labels?: PivotLabels;
     } & Partial<PivotAreas>)
+  /** Rows in whole pixels of a screen of `ppp` device pixels a point at 100 % zoom → `{ changed }`. */
+  | { cmd: 'displayScale'; ppp?: number }
   | { cmd: 'pivots'; sheet: number }
   /** Styles of the PivotTable gallery with preview colours → `TableStyleEntry[]`. */
   | { cmd: 'pivotStyles' }

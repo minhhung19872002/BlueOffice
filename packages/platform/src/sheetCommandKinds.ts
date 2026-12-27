@@ -209,6 +209,7 @@ export const SHEET_COMMAND_KINDS: Readonly<Record<SheetCommand['cmd'], SheetComm
   pivotSource: 'read',
   pivotStyles: 'read',
   pivotUpdate: 'edit',
+  displayScale: 'read',
   pivots: 'read',
   placeImageInCell: 'edit',
   places: 'read',

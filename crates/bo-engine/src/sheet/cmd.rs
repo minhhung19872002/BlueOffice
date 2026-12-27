@@ -1677,6 +1677,13 @@ pub enum SheetCommand {
         #[serde(default)]
         labels: Option<PivotLabels>,
     },
+    /// Rows in whole pixels of the editor's screen ([`SheetEngine::set_screen_scale`]); the
+    /// result says whether they changed: `{ changed }`.
+    DisplayScale {
+        /// Device pixels a point at 100 % zoom; none: the heights of the file.
+        #[serde(default)]
+        ppp: Option<f64>,
+    },
     /// Pivot tables of a sheet with their field lists.
     Pivots {
         /// 0-based sheet index.
@@ -6403,6 +6410,7 @@ impl SheetEngine {
                 self.invalidate(None);
                 Ok(out)
             }
+            C::DisplayScale { ppp } => Ok(json!({ "changed": self.set_screen_scale(ppp) })),
             C::Pivots { sheet } => {
                 let wb = self.wb()?;
                 let ws = self.sheet(sheet)?;
@@ -6757,6 +6765,7 @@ impl SheetEngine {
         // Rows without a height are all as high as each other in such a sheet, and where no
         // display scale is set: the number is kept.
         let own_default = ws.format.custom_height || self.display_ppp.is_none();
+        let follow = self.screen_ppp.is_some() && !ws.format.custom_height;
         let mut sizes: Vec<(u32, f64)> = Vec::new();
         let in_merge = |r: u32, c: u32| ws.merge_at(CellRef::new(r, c)).is_some();
         if rows {
@@ -6829,7 +6838,10 @@ impl SheetEngine {
         self.edit(sheet, Recalc::No, |wb, _| {
             bo_sheet::shapes::keeping_sizes(&mut wb.sheets[sheet], metrics, |ws| {
                 for (i, s) in &sizes {
-                    if rows && own_default {
+                    if rows && follow && *s <= metrics.default_row_height_pt + 1e-6 {
+                        // No more than any row has: it stays as high as those on every screen.
+                        bo_sheet::rowcol::free_row_height(ws, *i, *i);
+                    } else if rows && own_default {
                         bo_sheet::rowcol::set_row_height(ws, *i, *i, *s);
                     } else if !rows {
                         bo_sheet::rowcol::set_col_width(ws, &metrics, *i, *i, *s);

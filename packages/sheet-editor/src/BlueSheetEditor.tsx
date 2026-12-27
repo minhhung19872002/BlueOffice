@@ -356,6 +356,7 @@ import {
 } from './audit';
 import { ProtectSheetDialog, UnprotectDialog, UnshareDialog } from './protection';
 import { ScenarioDialog } from './scenarios';
+import { useScreenScale } from './screenScale';
 import {
   EditSparklineDataDialog,
   InsertSparklinesDialog,
@@ -1576,6 +1577,10 @@ function SheetEditorInner({
       },
     };
   });
+  // Before the first workbook: it is laid out once.
+  const rowsChanged = useCallback(() => setRevision((r) => r + 1), []);
+  useScreenScale(host, rowsChanged);
+
   useEffect(() => {
     if (!host) return;
     void load(

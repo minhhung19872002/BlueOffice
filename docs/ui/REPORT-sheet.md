@@ -18,7 +18,9 @@ không chép biểu tượng, phông, chuỗi; thanh tiêu đề giữ màu riê
 - Chỉ hàng/cột nhìn thấy được dựng (`ViewLayout`); test 10 000 hàng: Ctrl+↓ tới hàng 10 000, display list < 2 000 lệnh.
 - Hình học hiển thị: `SheetEngine::set_display_scale` → `SheetGeometry::for_display`: chiều cao hàng không đặt tay =
   dòng phông mặc định làm tròn điểm ảnh + 2 px ở tỉ lệ màn hình (Calibri 11 @120 dpi = 24 px = 14,4 pt — đúng giá trị
-  đối chứng báo qua COM `RowHeight = 14.4`). In ấn / web giữ kích thước điểm của tệp.
+  đối chứng báo qua COM `RowHeight = 14.4`). In ấn giữ kích thước điểm của tệp; bản web / Tauri
+  dùng `SheetGeometry::for_screen_rows` (lệnh `displayScale`): hàng tròn điểm ảnh theo màn hình ở 100 %, không theo thu phóng,
+  chiều cao mặc định lấy từ bảng đo `ROW_PX` (13 phông, cỡ chữ 10–40 px).
 
 ## Vòng đo
 

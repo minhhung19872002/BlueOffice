@@ -590,12 +590,18 @@ fn black_and_white(commands: &mut [Command]) {
 impl SheetEngine {
     /// Rows and columns of `sheet` as the pages have them.
     pub(super) fn print_geometry(&mut self, sheet: usize) -> Result<SheetGeometry> {
-        let g = self.geometry(sheet)?.clone();
+        // Rows in whole pixels of the web editor's screen are nothing for paper.
+        let own = if self.screen_ppp.is_some() && self.display_ppp.is_none() {
+            None
+        } else {
+            Some(self.geometry(sheet)?.clone())
+        };
         let wb = self.wb.as_deref().ok_or(EngineError::NoDocument)?;
         let ws = wb
             .sheets
             .get(sheet)
             .ok_or(EngineError::PageOutOfRange(sheet))?;
+        let g = own.unwrap_or_else(|| SheetGeometry::new(ws, &wb.styles, &mut self.fonts));
         Ok(g.for_print(ws, &wb.styles, &mut self.fonts))
     }
 

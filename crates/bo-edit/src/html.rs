@@ -1239,7 +1239,8 @@ pub(crate) fn from_html(html: &str) -> Document {
     let closed = !html.contains("data-bo-open") && page.ends_block;
     if let Some(s) = page.doc.sections.first_mut().filter(|_| closed) {
         if let Some(Block::Paragraph(p)) = s.blocks.last() {
-            if !p.runs.is_empty() {
+            // Word processors write an empty one only when its mark was copied.
+            if !p.runs.is_empty() || html.contains("class=\"Mso") || html.contains("class=Mso") {
                 s.blocks.push(Block::Paragraph(Paragraph::default()));
             }
         }
@@ -1563,6 +1564,8 @@ mod tests {
             .map(|b| b.as_paragraph().unwrap().plain_text())
             .collect();
         assert_eq!(texts, ["a", "", ""]);
+        let one = from_html(&page(&[para(vec![text("a")]), para(vec![])]));
+        assert_eq!(one.sections[0].blocks.len(), 2);
     }
 
     #[test]

@@ -1887,13 +1887,19 @@ impl Workbook {
     }
 
     fn clear_pass_caches(&self) {
+        self.clear_value_caches();
+        if let Ok(mut c) = self.stored_cache.write() {
+            c.clear();
+        }
+    }
+
+    /// After cells an array has already got other values: the lists of cells stand, they hold
+    /// no value of a cell that is still to be calculated.
+    fn clear_value_caches(&self) {
         if let Ok(mut c) = self.area_cache.write() {
             c.clear();
         }
         if let Ok(mut c) = self.index_cache.write() {
-            c.clear();
-        }
-        if let Ok(mut c) = self.stored_cache.write() {
             c.clear();
         }
         if let Ok(mut c) = self.searched.lock() {
@@ -2178,6 +2184,8 @@ impl Workbook {
                     self.eval_counted(*id, &view)
                 };
                 self.store(*id, v);
+                // It changes again in the next round.
+                self.set_pending(&[*id], true);
                 // Compared as read back (rounded under "precision as displayed").
                 let v = self.read(*id);
                 let delta = match (&old, &v) {
@@ -2237,7 +2245,7 @@ impl Workbook {
                 if let Some(cell) = self.sheets[id.sheet].cells.get_mut(&(id.row, id.col)) {
                     if cell.value != v {
                         cell.value = v;
-                        self.clear_pass_caches();
+                        self.clear_value_caches();
                     }
                 }
                 return;
@@ -2884,9 +2892,6 @@ impl CellProvider for RecalcView<'_> {
     }
 
     fn stored_cells(&self, area: &Area) -> Option<Arc<StoredCells>> {
-        if !self.cache {
-            return self.collect_cells(area).map(Arc::new);
-        }
         cached(&self.wb.stored_cache, area, || self.collect_cells(area))
     }
 
@@ -2908,8 +2913,8 @@ impl CellProvider for RecalcView<'_> {
 }
 
 impl RecalcView<'_> {
-    /// The cells of an area that hold something. Those not waiting to be calculated keep
-    /// their value for the rest of the pass (a changed array clears the caches).
+    /// The cells of an area that hold something. Those that do not wait to be calculated keep
+    /// their value for the rest of the pass.
     fn collect_cells(&self, area: &Area) -> Option<StoredCells> {
         let sheet = self.wb.sheets.get(area.sheet)?;
         let spilled = self.wb.spill_owner.keys();
@@ -2928,8 +2933,9 @@ impl RecalcView<'_> {
         cells.dedup();
         let value = |(r, c)| {
             let id = CellId::new(area.sheet, r, c);
-            let known = self.cache && !(self.check_pending && self.wb.is_pending(id));
-            (r, c, known.then(|| self.wb.read(id)))
+            let owner = self.wb.spill_owner.get(&id);
+            let waits = self.wb.is_pending(id) || owner.is_some_and(|o| self.wb.is_pending(*o));
+            (r, c, (!waits).then(|| self.wb.read(id)))
         };
         Some(cells.into_iter().map(value).collect())
     }

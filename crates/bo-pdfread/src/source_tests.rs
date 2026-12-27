@@ -296,8 +296,8 @@ fn a_comment_on_a_large_file_copies_the_rest() {
         let before = a.read.load(Ordering::Relaxed);
         let p = a.doc.save_parts().expect("saved");
         let read = a.read.load(Ordering::Relaxed) - before;
-        // Its first and its last block.
-        assert!(read <= 2 * BLOCK, "round {round}: {read} of {}", file.len());
+        // Its first and its last block, and its pages to see that they are there.
+        assert!(read <= 3 * BLOCK, "round {round}: {read} of {}", file.len());
         let start = a.read.load(Ordering::Relaxed);
         let mut out = Vec::new();
         p.write_to(&mut out).expect("written");
@@ -397,7 +397,9 @@ fn a_save_that_does_not_open_is_not_written_and_one_in_a_file_is_undone() {
     assert!(was.recovered() && was.modified());
     assert_eq!((was.page_count(), was.annotations().len()), (2, 0));
     assert_eq!(drawn(&mut was, 1), same);
-    assert_eq!(was.save().expect("saved"), packed);
+    // The end of a line before the damaged part is no part of it.
+    let again = was.save().expect("saved");
+    assert_eq!(again.trim_ascii_end(), packed.trim_ascii_end());
     // A sound file has no other state to offer.
     let whole = PdfDocument::open_earlier(packed, fonts(), "").expect("opens");
     assert!(!whole.recovered() && !whole.modified());

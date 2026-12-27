@@ -260,7 +260,7 @@ pub(crate) fn is_mark(item: &RunContent) -> bool {
 /// ECMA-376 Part 1, §17.16.5.13 EMBED, §17.16.5.32 LINK.
 fn is_object(code: &str) -> bool {
     let kind = code.split_whitespace().next().unwrap_or("");
-    ["EMBED", "LINK"]
+    ["EMBED", "LINK", "CONTROL"]
         .iter()
         .any(|k| k.eq_ignore_ascii_case(kind))
 }

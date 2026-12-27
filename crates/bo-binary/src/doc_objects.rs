@@ -132,6 +132,14 @@ impl Reader {
                 ..OleObject::default()
             });
         }
+        // An ActiveX control is no package of a program.
+        if code
+            .trim_start()
+            .get(..7)
+            .is_some_and(|k| k.eq_ignore_ascii_case("CONTROL"))
+        {
+            return None;
+        }
         let object = object?;
         let prog_id = words.next().unwrap_or("Package").trim_matches('"');
         let ext = if object.package {

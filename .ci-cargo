@@ -1,0 +1,2 @@
+windows: build -p bo-cli --release
+linux: test -p bo-engine --test sheet_shared_formulas --no-fail-fast

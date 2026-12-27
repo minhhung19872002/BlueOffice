@@ -103,6 +103,7 @@ mod security10;
 mod sfnt;
 mod shapes11;
 mod sigappear;
+mod source;
 mod stamps12;
 mod store;
 mod stroke_outline;
@@ -185,6 +186,9 @@ pub use sanitize::{ButtonAction, HiddenCounts, HiddenData};
 pub use security10::SecurityInfo;
 pub use shapes11::ShapeStyle;
 pub use sigappear::{picture_rgb, signature_appearance, SignatureLook};
+#[cfg(not(target_arch = "wasm32"))]
+pub use source::FileSource;
+pub use source::{Source, LARGE_FILE};
 pub use stamps12::StampLook;
 pub use tape14::TapeLine;
 pub use templates::EmbeddedFile;
@@ -194,6 +198,7 @@ pub use transitions::{Transition, TransitionDirection, TransitionKind};
 pub use viewer::{DocInfo, FontInfo};
 pub use xfa::XfaKind;
 
+use crate::source::Bytes;
 use crate::store::Document;
 use bo_render::{PageList, Rgba};
 use bo_text::FontManager;
@@ -377,7 +382,7 @@ pub struct OutlineItem {
 /// An open PDF document.
 pub struct PdfDocument {
     doc: Document,
-    bytes: Arc<Vec<u8>>,
+    bytes: Bytes,
     pages: Vec<PageInfo>,
     fonts: FontManager,
     font_cache: font::FontCache,
@@ -667,7 +672,7 @@ const LOCKED: &str = "the document is protected by a password";
 struct Read {
     doc: Document,
     /// The file, or its repaired copy.
-    bytes: Arc<Vec<u8>>,
+    bytes: Bytes,
     pages: Vec<PageInfo>,
     labelled: bool,
     repaired: bool,
@@ -675,7 +680,7 @@ struct Read {
 
 /// Every object of the PDF file `bytes`, which needs no password.
 pub(crate) fn whole_document(bytes: &[u8]) -> Result<Document, String> {
-    let mut doc = PdfDocument::read(bytes.to_vec(), "")?.doc;
+    let mut doc = PdfDocument::read(bytes.to_vec().into(), "")?.doc;
     // Written to by the callers: the on-demand reader goes.
     let _ = &mut *doc;
     Ok(doc)
@@ -696,7 +701,7 @@ impl PdfDocument {
             if !encrypted() {
                 return false;
             }
-            match store::Document::open_lazy(&Arc::new(bytes.to_vec()), s, "") {
+            match store::Document::open_lazy(&bytes.to_vec().into(), s, "") {
                 store::Opened::Ready(_) => return false,
                 store::Opened::Locked => return true,
                 store::Opened::Whole => {}
@@ -711,6 +716,45 @@ impl PdfDocument {
     /// its security handler: it is encrypted again with the same key when saved.
     pub fn open_with_password(
         bytes: Vec<u8>,
+        fonts: FontManager,
+        password: &str,
+    ) -> Result<Self, String> {
+        Self::open_bytes(bytes.into(), fonts, password)
+    }
+
+    /// Open a PDF whose bytes are read by position: only what is shown is read. An edit, a save
+    /// and the check of a signature read all of it.
+    pub fn open_source(
+        source: Box<dyn Source>,
+        fonts: FontManager,
+        password: &str,
+    ) -> Result<Self, String> {
+        let bytes = Bytes::from_source(source).ok_or("the file is too large")?;
+        Self::open_bytes(bytes, fonts, password)
+    }
+
+    /// Open the file at `path`: a large one ([`LARGE_FILE`]) stays on disk and is read in
+    /// pieces when `in_place` (not for drives that can go away meanwhile).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn open_file(
+        path: &std::path::Path,
+        fonts: FontManager,
+        password: &str,
+        in_place: bool,
+    ) -> Result<Self, String> {
+        let large = |m: std::fs::Metadata| m.len() >= LARGE_FILE;
+        if in_place && std::fs::metadata(path).is_ok_and(large) {
+            // Another program is writing it: read as it is now, as smaller files are.
+            if let Ok(f) = FileSource::open(path) {
+                return Self::open_source(Box::new(f), fonts, password);
+            }
+        }
+        let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        Self::open_with_password(bytes, fonts, password)
+    }
+
+    pub(crate) fn open_bytes(
+        bytes: Bytes,
         fonts: FontManager,
         password: &str,
     ) -> Result<Self, String> {
@@ -746,13 +790,13 @@ impl PdfDocument {
 
     /// The objects and pages of a file, read on demand where its cross-reference information
     /// allows, through a rebuilt table otherwise.
-    fn read(bytes: Vec<u8>, password: &str) -> Result<Read, String> {
+    fn read(mut bytes: Bytes, password: &str) -> Result<Read, String> {
         let start = bytes
+            .window(0, 1028)?
             .windows(5)
             .take(1024)
             .position(|w| w == b"%PDF-")
             .ok_or("not a PDF file")?;
-        let mut bytes = Arc::new(bytes);
         // Read objects on demand when the cross-reference information allows (store.rs);
         // damaged files load in full as before.
         let lazy = match store::Document::open_lazy(&bytes, start, password) {
@@ -767,9 +811,10 @@ impl PdfDocument {
         };
         let mut found = lazy.and_then(scanned);
         let mut repaired = false;
-        if found.is_none() && bytes.windows(8).any(|w| w == b"/Encrypt") {
+        // What follows is for damaged files, which are read in full.
+        if found.is_none() && bytes.whole()?.windows(8).any(|w| w == b"/Encrypt") {
             // The encryption dictionary may stand in the trailer itself: nothing is damaged.
-            match Self::load_full(&bytes[start..], password) {
+            match Self::load_full(&bytes.whole()?[start..], password) {
                 Ok(d) => found = scanned(d),
                 Err(e) if e == crypt::WRONG || e == LOCKED => return Err(e),
                 Err(_) => {}
@@ -777,17 +822,18 @@ impl PdfDocument {
         }
         if found.is_none() {
             // A damaged cross-reference table: rebuilt from the objects found (round 14).
-            if let Some(fixed) = repair::rebuild(&bytes[start..]) {
-                let fixed = Arc::new(fixed);
+            let fixed = repair::rebuild(&bytes.whole()?[start..]);
+            if let Some(fixed) = fixed {
+                let fixed = Bytes::from(fixed);
                 found = match store::Document::open_lazy(&fixed, 0, password) {
                     // The packed objects of an encrypted file were not in reach.
                     store::Opened::Ready(d) if d.is_encrypted() => {
-                        Self::load_full(&fixed, password).ok()
+                        Self::load_full(fixed.whole()?, password).ok()
                     }
                     store::Opened::Ready(d) => Some(*d),
                     store::Opened::Locked if password.is_empty() => return Err(LOCKED.into()),
                     store::Opened::Locked => return Err(crypt::WRONG.into()),
-                    store::Opened::Whole => Self::load_full(&fixed, password).ok(),
+                    store::Opened::Whole => Self::load_full(fixed.whole()?, password).ok(),
                 }
                 .and_then(scanned);
                 if found.is_some() {
@@ -799,7 +845,7 @@ impl PdfDocument {
         let (doc, (pages, labelled)) = if let Some(found) = found {
             found
         } else {
-            let d = Self::load_full(&bytes[start..], password)?;
+            let d = Self::load_full(&bytes.whole()?[start..], password)?;
             let scan = scan_pages(&d);
             (d, scan)
         };
@@ -888,9 +934,35 @@ impl PdfDocument {
         self.doc.pdf_version().to_owned()
     }
 
-    /// The bytes the document was opened from, with any saved updates appended.
+    /// The bytes the document was opened from, with any saved updates appended. A large file
+    /// read in pieces is read into memory for this; when that fails there are none, and
+    /// [`Self::fault`] says why.
     pub fn bytes(&self) -> &[u8] {
-        &self.bytes
+        self.bytes.whole().unwrap_or_default()
+    }
+
+    /// Size of [`Self::bytes`], without reading them.
+    pub fn byte_len(&self) -> usize {
+        self.bytes.len()
+    }
+
+    /// Tells one state of the saved file from another, without reading it.
+    pub fn bytes_key(&self) -> (usize, usize) {
+        self.bytes.key()
+    }
+
+    /// Why the file cannot be read any more: a drive that went away, or a file changed by
+    /// another program. Nothing is drawn or saved from then on.
+    pub fn fault(&self) -> Option<&str> {
+        self.bytes.fault()
+    }
+
+    /// Whether the saved file has a signature.
+    pub fn has_signature(&self) -> bool {
+        if let Some(b) = self.bytes.memory() {
+            return b.windows(10).any(|w| w == b"/ByteRange");
+        }
+        self.signed_fields()
     }
 
     /// Render page `index` into a display list.
@@ -1101,6 +1173,10 @@ impl PdfDocument {
             let hidden = self.hidden.len();
             self.typing
                 .keep_last(noting, index, (opts, extra), base, hidden, &after, total);
+        }
+        // Never a page with holes in place of what could not be read.
+        if let Some(e) = self.bytes.fault() {
+            return Err(e.to_owned());
         }
         Ok(Page {
             list: PageList {

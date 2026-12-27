@@ -213,7 +213,7 @@ describe('FilterMenu', () => {
     fireEvent.click(screen.getByText('Filter by quarter / month…'));
     fireEvent.click(screen.getByText('Quarter 3 (any year)'));
     await waitFor(() => expect(filters()).toEqual([{ dynamic: 'Q3' }]));
-    fireEvent.click(screen.getByText('Filter by colour or icon'));
+    fireEvent.click(screen.getByText('Filter by color or icon'));
     fireEvent.click(screen.getByTestId('fly-filter-icon-3Arrows-none'));
     await waitFor(() => expect(filters()).toHaveLength(2));
     expect(PERIOD_FILTERS).toContain('M12');

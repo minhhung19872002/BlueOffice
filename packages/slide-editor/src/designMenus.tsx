@@ -77,6 +77,8 @@ export function BackgroundStyles({
             onClick={() => put(s.id, !inMaster && c.slides.length > 1)}
             onContextMenu={(e) => {
               e.preventDefault();
+              // The ribbon has a context menu of its own.
+              e.stopPropagation();
               if (inMaster) return;
               from.current = e.currentTarget;
               const at = e.clientX || e.clientY ? null : menuPointOf(e.currentTarget);

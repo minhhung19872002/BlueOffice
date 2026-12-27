@@ -399,22 +399,26 @@ fn finish(
         d.remove(b"Mask");
         d
     };
+    // The error of a mask that cannot be read is told by the document (`Bytes::fault`).
+    let data_of = |s| doc.data(s).unwrap_or_default();
     if let Some(s) = soft {
+        let data = data_of(s);
         if let Some(m) = decode(&Params {
             doc,
             dict: &plain(s),
-            data: &s.content,
+            data: &data,
             space: Some(ColorSpace::Gray),
             fill: [0.0; 3],
         }) {
             apply_mask(&mut alpha, w, h, &m, false);
         }
     } else if let Some(s) = stencil {
+        let data = data_of(s);
         // Explicit mask: an image mask whose 1 samples (default decode) are not painted.
         if let Some(m) = decode(&Params {
             doc,
             dict: &plain(s),
-            data: &s.content,
+            data: &data,
             space: None,
             fill: [1.0; 3],
         }) {

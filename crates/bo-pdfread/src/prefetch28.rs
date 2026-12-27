@@ -63,13 +63,13 @@ fn alone(doc: &Document, s: &Stream) -> Option<(lopdf::Document, Stream)> {
             return None;
         }
         let o = match doc.get_object(id).ok()? {
-            Object::Stream(s) => Object::Stream(without_unread(s)),
+            Object::Stream(s) => Object::Stream(doc.whole_stream(&without_unread(s)).ok()?),
             o => o.clone(),
         };
         references(&o, &mut todo);
         out.objects.insert(id, o);
     }
-    Some((out, own))
+    Some((out, doc.whole_stream(&own).ok()?))
 }
 
 /// Whether the page content draws the XObject `name` (`/name Do`).

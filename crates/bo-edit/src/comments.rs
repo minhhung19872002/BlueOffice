@@ -186,11 +186,15 @@ pub fn initials(author: &str) -> String {
 /// A new `w14:paraId` (8 hex digits below 0x80000000, [MS-DOCX] ST_LongHexNumber)
 /// not used by another comment.
 pub(crate) fn new_para_id(doc: &Document, seed: &impl std::hash::Hash) -> String {
+    free_para_id(&doc.comments, seed)
+}
+
+/// As [`new_para_id`], among `comments`.
+pub(crate) fn free_para_id(comments: &[Comment], seed: &impl std::hash::Hash) -> String {
     let mut h = bo_model::fingerprint(seed) & 0x7FFF_FFFF;
     loop {
         let id = format!("{h:08X}");
-        if !doc
-            .comments
+        if !comments
             .iter()
             .any(|c| c.para_id.as_deref() == Some(id.as_str()))
         {

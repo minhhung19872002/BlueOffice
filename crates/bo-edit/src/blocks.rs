@@ -68,7 +68,7 @@ pub fn for_each_paragraph_mut(blocks: &mut [Block], f: &mut dyn FnMut(&mut Parag
     }
 }
 
-fn for_each_table_mut(blocks: &mut [Block], f: &mut dyn FnMut(&mut bo_model::Table)) {
+pub(crate) fn for_each_table_mut(blocks: &mut [Block], f: &mut dyn FnMut(&mut bo_model::Table)) {
     for b in blocks {
         if let Block::Table(t) = b {
             f(t);

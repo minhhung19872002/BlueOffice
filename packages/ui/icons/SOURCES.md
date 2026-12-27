@@ -765,6 +765,7 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `style.heading3` | Lucide (ISC) `Heading3` |
 | `style.normal` | Lucide (ISC) `Pilcrow` |
 | `style.title` | Lucide (ISC) `Type` |
+| `styles.gallery` | Bluestar — tự vẽ (`custom.tsx` ColorStyles) |
 | `table.bandedRows` | Lucide (ISC) `Rows3` |
 | `table.bordersAll` | Lucide (ISC) `Grid3x3` |
 | `table.bordersInside` | Lucide (ISC) `Grid2x2` |

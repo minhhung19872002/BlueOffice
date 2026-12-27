@@ -5,9 +5,10 @@
 //! deleting an item replaces the table in one undo step.
 
 use crate::table::{cell_at, table_of, CellAt};
-use crate::{max_control_id, EditError, Op, Pos, Result, Selection, Session};
+use crate::{EditError, Op, Pos, Result, Selection, Session};
 pub(crate) use bo_model::custom_xml::sections::{row_spans, RowSpan};
-use bo_model::{Block, ContentControl, ControlKind, Row, RunContent, Table};
+use bo_model::{Block, ContentControl, ControlKind, Document, Row, RunContent, Table};
+use std::collections::HashSet;
 
 /// Remove rows `r0..=r1` keeping the row-level controls balanced: controls opening and closing
 /// inside the range go with it; one opening inside and closing below opens again on the next
@@ -47,11 +48,69 @@ pub(crate) fn drain_rows_keep_controls(t: &mut Table, r0: usize, r1: usize) {
     }
 }
 
+/// Ids for new content controls (§17.5.2.18 id): after the highest one, which other programs may
+/// have put anywhere up to the limit. While two people edit (`seed`) they are scattered, so that
+/// what both paste at once has different ones.
+pub(crate) struct ControlIds {
+    taken: HashSet<i64>,
+    last: i64,
+    seed: Option<u16>,
+}
+
+impl ControlIds {
+    pub(crate) fn new(doc: &Document, seed: Option<u16>) -> ControlIds {
+        fn walk(blocks: &[Block], ids: &mut HashSet<i64>) {
+            for b in blocks {
+                match b {
+                    Block::Paragraph(p) => {
+                        ids.extend(p.runs.iter().flat_map(|r| &r.content).filter_map(
+                            |c| match c {
+                                RunContent::ControlStart(cc) => cc.id,
+                                _ => None,
+                            },
+                        ));
+                    }
+                    Block::Table(t) => {
+                        for r in &t.rows {
+                            ids.extend(r.props.controls.iter().filter_map(|c| c.id));
+                            for c in &r.cells {
+                                ids.extend(c.props.controls.iter().filter_map(|c| c.id));
+                                walk(&c.blocks, ids);
+                            }
+                        }
+                    }
+                    Block::Opaque(_) => {}
+                }
+            }
+        }
+        let mut taken = HashSet::new();
+        for s in &doc.sections {
+            walk(&s.blocks, &mut taken);
+        }
+        let last = taken.iter().copied().max().unwrap_or(0).max(0);
+        ControlIds { taken, last, seed }
+    }
+
+    pub(crate) fn fresh(&mut self) -> i64 {
+        let max = i64::from(i32::MAX);
+        let mut id = match self.seed {
+            Some(s) => (bo_model::fingerprint(&(s, self.last)) & 0x7FFF_FFFF) as i64,
+            None => self.last + 1,
+        };
+        while !(1..=max).contains(&id) || self.taken.contains(&id) {
+            id = if id >= max { 1 } else { id + 1 };
+        }
+        self.taken.insert(id);
+        self.last = id;
+        id
+    }
+}
+
 /// Give every content control in `blocks` (inline and block-level ones in the cells' paragraphs,
-/// row-level ones of nested tables) a new id after `next`, drop data bindings (unless the section
+/// row-level ones of nested tables) a new id of `next`, drop data bindings (unless the section
 /// is `bound`: they tell which node the copy comes from, see `bo_model::custom_xml::sections`) and
 /// the source XML (copies are written from the model).
-pub(crate) fn renumber(blocks: &mut [Block], next: &mut i64, bound: bool) {
+pub(crate) fn renumber(blocks: &mut [Block], next: &mut ControlIds, bound: bool) {
     for b in blocks {
         match b {
             Block::Paragraph(p) => {
@@ -59,8 +118,7 @@ pub(crate) fn renumber(blocks: &mut [Block], next: &mut i64, bound: bool) {
                 for r in &mut p.runs {
                     for c in &mut r.content {
                         if let RunContent::ControlStart(cc) = c {
-                            *next += 1;
-                            cc.id = Some(*next);
+                            cc.id = Some(next.fresh());
                             if !bound {
                                 cc.data_binding = None;
                             }
@@ -79,18 +137,16 @@ pub(crate) fn renumber(blocks: &mut [Block], next: &mut i64, bound: bool) {
     }
 }
 
-fn renumber_row(row: &mut Row, next: &mut i64, bound: bool) {
+fn renumber_row(row: &mut Row, next: &mut ControlIds, bound: bool) {
     for cc in &mut row.props.controls {
-        *next += 1;
-        cc.id = Some(*next);
+        cc.id = Some(next.fresh());
         if !bound {
             cc.data_binding = None;
         }
     }
     for c in &mut row.cells {
         for cc in &mut c.props.controls {
-            *next += 1;
-            cc.id = Some(*next);
+            cc.id = Some(next.fresh());
             if !bound {
                 cc.data_binding = None;
             }
@@ -217,7 +273,7 @@ impl Session {
         if content_locked(&section.cc) {
             return Ok(false);
         }
-        let mut next = max_control_id(&self.doc);
+        let mut next = ControlIds::new(&self.doc, self.id_seed);
         let mut copies: Vec<Row> = old.rows[item.first..=item.last].to_vec();
         // The copy opens only the item (and what opens inside it) and takes over the controls
         // the item's last row closed after the item; the original item then closes only its own.
@@ -367,6 +423,27 @@ mod tests {
     }
 
     /// Header row, a repeating section of two one-row items, a total row.
+    #[test]
+    fn ids_for_two_people_and_at_the_limit() {
+        let mut d = Document::default();
+        let ids = |d: &Document, seed| {
+            let mut ids = ControlIds::new(d, seed);
+            [ids.fresh(), ids.fresh()]
+        };
+        assert_eq!(ids(&d, None), [1, 2]);
+        let (a, b) = (ids(&d, Some(3)), ids(&d, Some(4)));
+        assert!(a.iter().all(|x| !b.contains(x)));
+        // Another program's id at the limit of what a file can hold.
+        let mut r = row("a");
+        let last = i64::from(i32::MAX);
+        r.props.controls = vec![cc(ControlKind::RichText, last)];
+        d.sections = vec![Section::new(vec![Block::Table(Table {
+            rows: vec![r],
+            ..Table::default()
+        })])];
+        assert_eq!(ids(&d, None), [1, 2]);
+    }
+
     fn doc() -> Document {
         let mut rows = vec![row("Đầu"), row("An"), row("Bình"), row("Cuối")];
         rows[1].props.controls = vec![

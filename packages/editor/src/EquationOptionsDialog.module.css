@@ -1,0 +1,39 @@
+.group {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 10px;
+  padding: 6px 10px 10px;
+  border: 1px solid var(--bo-border);
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+}
+
+.inner {
+  margin-inline-start: 16px;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+/* Fields one under the other, their boxes in a column. */
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.stack label > span:first-child {
+  width: 130px;
+}
+
+.stack input {
+  flex: 0 1 90px;
+}

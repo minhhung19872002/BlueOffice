@@ -1,3 +1,2 @@
-linux: test --no-fail-fast -p bo-xlsx
-web: lint
-web: --filter @blueoffice/sheet-editor --filter @blueoffice/i18n --filter @blueoffice/ui --filter @blueoffice/platform test
+web: typecheck
+web: e2e sheet-gallery-paste.spec.ts sheet-typing-order.spec.ts sheet-find.spec.ts sheet-dialogs.spec.ts

@@ -4492,7 +4492,9 @@ impl SheetEngine {
     /// results are kept unless the file asks for a full calculation on load
     /// (ECMA-376 Part 1, §18.2.2 `calcPr/@fullCalcOnLoad`).
     fn load_opened(&mut self, mut wb: Workbook, name: &str) {
-        if self.recalc_on_open || full_calc_on_load(&wb) {
+        let doubtful =
+            self.recalc_on_open && !bo_sheet::calcopts::calculated_by_a_current_engine(&wb);
+        if doubtful || full_calc_on_load(&wb) {
             self.live.rebuild(&mut wb);
             self.install(wb, name);
             return;
@@ -4504,10 +4506,32 @@ impl SheetEngine {
         }
     }
 
-    /// Calculate every formula of files opened from now on, whatever their saved results
-    /// (a desktop spreadsheet recalculates a file saved by another application when it
-    /// opens it). Off by default: saved results are kept unless the file asks for a full
-    /// calculation (§18.2.2 `calcPr/@fullCalcOnLoad`).
+    /// Whether the formula engine of the open workbook waits for the first change or for
+    /// idle time.
+    #[must_use]
+    pub fn calculation_waits(&self) -> bool {
+        self.wb.as_ref().is_some_and(wb_slot::WbSlot::is_deferred)
+    }
+
+    /// Builds the formula engine a file was opened without on a thread, so that the first
+    /// change does not have to. For a window to call once the file is on the screen.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn prepare_calculation(&mut self) {
+        if let Some(wb) = self.wb.as_mut() {
+            wb.build_in_background();
+        }
+    }
+
+    /// [`SheetEngine::prepare_calculation`] without a thread: builds about `cells` cells;
+    /// whether there is more to do.
+    pub fn prepare_calculation_slice(&mut self, cells: usize) -> bool {
+        (self.wb.as_mut()).is_some_and(|wb| wb.build_slice(cells))
+    }
+
+    /// Calculate every formula of files opened from now on whose saved results do not come
+    /// from a current calculation engine (a desktop spreadsheet recalculates a file saved by
+    /// another application when it opens it). Off by default: saved results are kept unless
+    /// the file asks for a full calculation (§18.2.2 `calcPr/@fullCalcOnLoad`).
     pub fn set_recalc_on_open(&mut self, on: bool) {
         self.recalc_on_open = on;
     }

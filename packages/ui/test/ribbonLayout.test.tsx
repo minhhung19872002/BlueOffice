@@ -24,6 +24,13 @@ const g = (full: number, compact: number, collapsed: number): GroupWidths => ({
 describe('planRibbonLayout', () => {
   const groups = [g(200, 120, 60), g(300, 150, 60), g(100, 100, 60)];
 
+  it('a group folds below its own width, whatever room there is, and stays folded', () => {
+    const row = [g(200, 120, 60), { ...g(100, 100, 60), collapseBelow: 900 }];
+    expect(planRibbonLayout(row, 900).levels).toEqual(['full', 'full']);
+    expect(planRibbonLayout(row, 899).levels).toEqual(['full', 'collapsed']);
+    expect(planRibbonLayout(row, 200).levels).toEqual(['compact', 'collapsed']);
+  });
+
   it('overflow first: trailing groups go to "more" before any group folds', () => {
     const row = [g(100, 100, 40), g(400, 400, 60), g(300, 300, 60), g(70, 70, 40), g(100, 100, 40)];
     // 970 needed; 860 available: the last two groups move to "more" (800 + 48 button).

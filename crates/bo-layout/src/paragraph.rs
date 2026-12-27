@@ -1109,8 +1109,9 @@ fn math_object(
     st: &RunStyle,
     fonts: &mut FontManager,
     set: &bo_model::MathSettings,
+    room: Option<f32>,
 ) -> Option<(Image, Arc<Drawing>, f32)> {
-    let b = math_box(xml, st, fonts, set)?;
+    let b = math_box(xml, st, fonts, set, room)?;
     // The line holds each text run's ink plus the math font's leading above it (black-box,
     // office-29: the reference's line tops sit 0.80 em over a superscript "2" (ink 0.674 em) and
     // 0.59 em over a numerator "a" (ink 0.47 em) — the ink plus its math font's MathLeading,
@@ -1228,6 +1229,7 @@ fn math_box(
     st: &RunStyle,
     fonts: &mut FontManager,
     set: &bo_model::MathSettings,
+    room: Option<f32>,
 ) -> Option<crate::math::MathBox> {
     let family = fonts.info(st.face).family.clone();
     let bold = fonts.info(st.face).bold;
@@ -1240,18 +1242,20 @@ fn math_box(
                 .resolve(name, false, false)
                 .filter(|f| fonts.math_constants(*f).is_some())
         });
-    crate::math::layout_math(xml, st.size, fonts, upright, italic, math, set)
+    crate::math::layout_math(xml, st.size, fonts, upright, italic, math, set, room)
 }
 
 /// Slot geometry (CORE-MATH-010) of the equation at index offset `offset` of `para`, laid out from
 /// `xml` (the zone as written from its tree) in the style of the equation's run, as the paragraph lays
-/// it out: coordinates from the equation's left edge (its caret stop) and the line's baseline.
+/// it out: coordinates from the equation's left edge (its caret stop) and the line's baseline. `width`
+/// is the width it has there: a display equation wider than that is in several lines.
 pub fn equation_geometry(
     doc: &bo_model::Document,
     fonts: &mut FontManager,
     para: &Paragraph,
     offset: usize,
     xml: &str,
+    width: Option<f32>,
 ) -> Option<crate::math::EquationGeometry> {
     let (_, spans) = para_index(para);
     let sp = spans.iter().find(|sp| {
@@ -1265,7 +1269,7 @@ pub fn equation_geometry(
     let base = para_style_run(doc, &props);
     let rp = run_props(doc, &base, &para.runs.get(sp.run)?.props);
     let st = run_style(doc, fonts, &rp)?;
-    let b = math_box(xml, &st, fonts, &doc.design.math)?;
+    let b = math_box(xml, &st, fonts, &doc.design.math, width)?;
     Some(crate::math::EquationGeometry::of(b))
 }
 
@@ -1463,7 +1467,16 @@ fn layout_uncached(
                 if let Some(a) = crate::math::display_alignment(&raw.xml, &doc.design.math) {
                     display_at.insert(sp.start as u32, a);
                 }
-                math_object(&raw.xml, &styles[style], fonts, &doc.design.math)
+                // The line of a display equation, less its margins (§22.1.2.59 lMargin, §22.1.2.91
+                // rMargin).
+                let set = &doc.design.math;
+                let margins = if set.display_defaults {
+                    set.left_margin.to_pt() + set.right_margin.to_pt()
+                } else {
+                    0.0
+                };
+                let room = inp.width - indent_left - indent_right - margins;
+                math_object(&raw.xml, &styles[style], fonts, set, Some(room))
             }
             // §17.3.3.25 ruby; §17.3.2.10 eastAsianLayout combine.
             RunContent::Opaque(raw) if bo_model::index::is_ruby_xml(&raw.xml) => {
@@ -1482,8 +1495,9 @@ fn layout_uncached(
             {
                 match bo_model::enclose::Enclosed::parse(instr) {
                     Some(e) => crate::enclose::enclosed_object(&e, &styles[style], fonts),
-                    None => bo_model::eq::to_omml(instr)
-                        .and_then(|x| math_object(&x, &styles[style], fonts, &doc.design.math)),
+                    None => bo_model::eq::to_omml(instr).and_then(|x| {
+                        math_object(&x, &styles[style], fonts, &doc.design.math, None)
+                    }),
                 }
             }
             _ => None,

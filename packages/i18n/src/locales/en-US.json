@@ -782,6 +782,7 @@
       "numbering": "Numbering",
       "multilevel": "Multilevel list",
       "defineList": "Define new multilevel list…",
+      "newListStyle": "Define New List Style…",
       "setNumberingValue": "Set numbering value…",
       "restartNumbering": "Restart at 1",
       "continueNumbering": "Continue numbering",
@@ -817,7 +818,7 @@
         "sentence": "Sentence case",
         "lower": "lowercase",
         "upper": "UPPERCASE",
-        "title": "Capitalise Each Word",
+        "title": "Capitalize Each Word",
         "toggle": "sWAP cASE"
       },
       "painter": "Format Painter",
@@ -878,6 +879,9 @@
       "actionButtons": "Action buttons",
       "buildingBlocks": "Building Blocks",
       "coverPage": "Cover Page",
+      "pageNumberHere": "Page Number Here",
+      "pageNumberFormat": "Format Page Numbers…",
+      "removePageNumbers": "Remove Page Numbers",
       "removeCoverPage": "Remove Current Cover Page",
       "saveBlock": "Save Selection as Building Block…",
       "blocksOrganizer": "Building Blocks Organizer…",
@@ -904,6 +908,7 @@
       "pageSetup": "Page setup…",
       "lineNumbers": "Line numbers",
       "hyphenation": "Hyphenation",
+      "manualHyphen": "Manual Hyphenation",
       "textDirection": "Page text direction",
       "breaks": "Breaks"
     },
@@ -1044,6 +1049,16 @@
       "noteDialog": "Footnote and Endnote…"
     },
     "mailings": {
+      "kind": {
+        "letters": "Letters",
+        "email": "E-mail Messages",
+        "envelopes": "Envelopes",
+        "labels": "Labels",
+        "directory": "Directory",
+        "normal": "Normal Document"
+      },
+      "newList": "Type a New List…",
+      "finishPrint": "Print Documents…",
       "highlightFields": "Highlight Merge Fields",
       "checkErrors": "Check for errors",
       "wizard": "Step-by-step merge wizard",
@@ -1078,6 +1093,7 @@
       "gridlines": "View Gridlines",
       "bordersDialog": "Borders and Shading (table)",
       "borderPainter": "Border painter",
+      "borderSampler": "Border Sampler",
       "insertRowAbove": "Insert row above",
       "insertRowBelow": "Insert row below",
       "insertColumnLeft": "Insert column left",
@@ -1159,6 +1175,7 @@
       "next": "Next field (F11)",
       "previous": "Previous field (Shift+F11)",
       "insertBraces": "Insert field braces (Ctrl+F9)",
+      "edit": "Edit Field…",
       "toggleOne": "Toggle this field's code (Shift+F9)"
     },
     "outline": {
@@ -1209,6 +1226,7 @@
       "createLink": "Create or Break Text Box Link",
       "editText": "Edit Text",
       "styleMore": "More Shape Styles",
+      "formatPane": "Format Shape…",
       "savePicture": "Save as Picture…",
       "setDefault": "Set as Default",
       "editPoints": "Edit Points"
@@ -4677,7 +4695,7 @@
         "bamboo": "Bamboo",
         "ember": "Ember",
         "slate": "Slate",
-        "mono": "Greyscale"
+        "mono": "Grayscale"
       }
     },
     "zoom": {
@@ -4968,6 +4986,7 @@
     "delete": "Delete",
     "resolved": "Resolved",
     "none": "No comments",
+    "countOne": "1 comment",
     "count": "{{count}} comments",
     "cancel": "Cancel",
     "assignTo": "Assign to",
@@ -4985,11 +5004,6 @@
     "captionText": "Caption text",
     "insert": "Insert",
     "cancel": "Cancel",
-    "crossRefTitle": "Cross-reference",
-    "target": "Refer to",
-    "refText": "Text",
-    "refPage": "Page number",
-    "noTargets": "No bookmarks or captions to refer to",
     "fieldsUpdated": "Updated {{count}} fields"
   },
   "merge": {
@@ -5213,6 +5227,7 @@
     "wholeDocument": "Whole document"
   },
   "docLink": {
+    "ofObject": "The selected object",
     "title": "Insert link",
     "edit": "Edit link…",
     "displayPlaceholder": "(the selection)",
@@ -5343,7 +5358,7 @@
       "colorfulAlt": "Colorful, alternate (theme)",
       "monoAccent1": "Monochrome, accent 1",
       "monoAccent2": "Monochrome, accent 2",
-      "grey": "Greys",
+      "grey": "Grays",
       "bluestar": "Bluestar",
       "lotus": "Lotus",
       "terrace": "Terraces"
@@ -6232,6 +6247,8 @@
     },
     "prompt": "Type equation here.",
     "optionsDialog": {
+      "setDefault": "Set As Default",
+      "setDefaultHint": "New documents get these settings too",
       "title": "Equation Options",
       "general": "General",
       "font": "Default font for math regions:",
@@ -6396,6 +6413,8 @@
     "basedOn": "Starts from: {{name}}"
   },
   "fieldDialog": {
+    "edit": "Edit Field",
+    "apply": "OK",
     "title": "Insert field",
     "insert": "Insert",
     "kind": "Field",
@@ -6563,6 +6582,15 @@
     "reset": "Restore defaults",
     "ok": "OK",
     "cancel": "Cancel"
+  },
+  "mathAutoCorrect": {
+    "open": "Math AutoCorrect…",
+    "title": "Math AutoCorrect",
+    "outside": "Use Math AutoCorrect rules outside of math regions",
+    "replace": "Replace text as you type",
+    "change": "Change",
+    "functions": "Recognized functions (not italicized)",
+    "function": "Function name"
   },
   "iconLibrary": {
     "title": "Insert icons",
@@ -7338,6 +7366,12 @@
       "suppress": "Skip the current paragraph"
     },
     "hyphenation": {
+      "manualTitle": "Manual Hyphenation",
+      "at": "Hyphenate at:",
+      "after": "Break after “{{part}}”",
+      "yes": "Yes",
+      "no": "No",
+      "done": "Hyphenation is complete.",
       "title": "Word breaking",
       "auto": "Break long words at line ends automatically",
       "noCaps": "Leave words in capitals whole",
@@ -8356,6 +8390,36 @@
     "truncated": "The project is very large: part of it is not shown."
   },
   "mailMerge": {
+    "resultName": {
+      "letters": "Letters",
+      "email": "E-mail messages",
+      "envelopes": "Envelopes",
+      "labels": "Labels",
+      "directory": "Directory"
+    },
+    "list": {
+      "titleNew": "New Address List",
+      "titleEdit": "Edit Data Source",
+      "hint": "Type recipient information in the table. To add more entries, choose New Entry.",
+      "newEntry": "New Entry",
+      "deleteEntry": "Delete Entry",
+      "find": "Find…",
+      "findNext": "Find next",
+      "columns": "Customize Columns…",
+      "columnsTitle": "Customize Address List",
+      "fieldNames": "Field names",
+      "add": "Add…",
+      "rename": "Rename…",
+      "remove": "Delete",
+      "up": "Move Up",
+      "down": "Move Down",
+      "name": "Field name",
+      "fileName": "Recipients",
+      "cell": "{{field}}, entry {{n}}",
+      "notFound": "Nothing found",
+      "duplicateName": "There is already a field with this name.",
+      "defaults": "Title|First Name|Last Name|Company Name|Address Line 1|Address Line 2|City|State|ZIP Code|Country or Region|Home Phone|Work Phone|E-mail Address"
+    },
     "cancel": "Cancel",
     "ok": "OK",
     "field": "Field",
@@ -8369,6 +8433,8 @@
     "insertField": "Add a field…",
     "replacesDocument": "The open document is replaced; save it first if you need it.",
     "recipients": {
+      "edit": "Edit entries…",
+      "includeAll": "Use all records",
       "title": "Edit recipient list",
       "filter": "Keep records where",
       "join": "Join",
@@ -8429,6 +8495,10 @@
       "set": "Keeps a value in a bookmark that other rules can compare with."
     },
     "finish": {
+      "print": "Print documents",
+      "documentRecords": "Records to merge",
+      "printRecords": "Records to print",
+      "range": { "all": "All", "current": "Current record", "range": "From", "to": "To" },
       "document": "Merge into one document",
       "pdfs": "One PDF per recipient",
       "email": "Send by e-mail",
@@ -8536,7 +8606,7 @@
     "color": "Color",
     "colors": {
       "color": "Color",
-      "grayscale": "Greyscale",
+      "grayscale": "Grayscale",
       "blackWhite": "Black and white"
     },
     "frame": "Thin border around each page",
@@ -10364,6 +10434,11 @@
     }
   },
   "contextMenu": {
+    "review_newComment": "New Comment",
+    "fields_edit": "Edit Field…",
+    "shape_formatPane": "Format Shape…",
+    "shape_setDefault": "Set as Default Shape",
+    "pasteOptions": "Paste Options",
     "label": "Context menu",
     "tabColor": "Tab color…",
     "spelling": "Spelling suggestions",
@@ -11329,7 +11404,7 @@
         "description": "Large left-aligned title above a heavy rule"
       },
       "coverFrame": {
-        "name": "Cover – Centred frame",
+        "name": "Cover – Centered frame",
         "description": "Title in a frame in the middle of the page"
       },
       "coverPlain": {
@@ -11338,7 +11413,7 @@
       },
       "headerThree": {
         "name": "Header – Three columns",
-        "description": "Three placeholders: left, centre, right"
+        "description": "Three placeholders: left, center, right"
       },
       "headerTitle": {
         "name": "Header – Document title",
@@ -11354,7 +11429,7 @@
       },
       "footerThree": {
         "name": "Footer – Three columns",
-        "description": "Three placeholders: left, centre, right"
+        "description": "Three placeholders: left, center, right"
       },
       "footerTitlePage": {
         "name": "Footer – Title and page number",
@@ -11362,15 +11437,15 @@
       },
       "footerInternal": {
         "name": "Footer – Internal use only",
-        "description": "An internal-use notice and the page number in the centre"
+        "description": "An internal-use notice and the page number in the center"
       },
       "footerContact": {
         "name": "Footer – Contact details",
-        "description": "Name, address and phone of the organization in the centre, rule above"
+        "description": "Name, address and phone of the organization in the center, rule above"
       },
       "pageBottomCenter": {
-        "name": "Page number – Bottom centre",
-        "description": "Page number in the centre of the footer"
+        "name": "Page number – Bottom center",
+        "description": "Page number in the center of the footer"
       },
       "pageBottomRight": {
         "name": "Page number – Bottom right",
@@ -11378,15 +11453,31 @@
       },
       "pageOfPages": {
         "name": "Page number – Page X / Y",
-        "description": "Page X / Y in the centre of the footer"
+        "description": "Page X / Y in the center of the footer"
       },
       "pageDashes": {
         "name": "Page number – Between dashes",
-        "description": "– X – in the centre of the footer"
+        "description": "– X – in the center of the footer"
       },
       "pageTopCenter": {
-        "name": "Page number – Top centre",
-        "description": "Page number in the centre of the top margin (Vietnamese administrative layout)"
+        "name": "Page number – Top center",
+        "description": "Page number in the center of the top margin (Vietnamese administrative layout)"
+      },
+      "pageBottomLeft": {
+        "name": "Page number – Bottom left",
+        "description": "Page number on the left of the footer"
+      },
+      "pageTopLeft": {
+        "name": "Page number – Top left",
+        "description": "Page number on the left of the header"
+      },
+      "pageMarginLeft": {
+        "name": "Page number – Left margin",
+        "description": "Page number half way down the page, in the left margin"
+      },
+      "pageMarginRight": {
+        "name": "Page number – Right margin",
+        "description": "Page number half way down the page, in the right margin"
       },
       "pageTopRight": {
         "name": "Page number – Top right",
@@ -11402,7 +11493,7 @@
       },
       "quoteBand": {
         "name": "Quote – Wide band",
-        "description": "Wide centred quote box, rules above and below"
+        "description": "Wide centered quote box, rules above and below"
       },
       "tableCalendar": {
         "name": "Month calendar",
@@ -11503,11 +11594,20 @@
       "behavior": "Options",
       "store": "Save in"
     },
+    "pageNumber": {
+      "top": "Top of Page",
+      "bottom": "Bottom of Page",
+      "margins": "Page Margins",
+      "current": "Current Position",
+      "plain": "Plain Number",
+      "pageX": "Page X",
+      "pageXofY": "Page X / Y",
+      "word": "Page"
+    },
     "menu": {
       "empty": "No building blocks in this gallery.",
       "editHeader": "Edit Header",
-      "editFooter": "Edit Footer",
-      "pageNumberHere": "Page Number at the Caret"
+      "editFooter": "Edit Footer"
     },
     "save": {
       "title": "Save selection as building block",
@@ -13230,7 +13330,7 @@
     "fndTRIM": "Removes extra spaces from a text.",
     "fndUPPER": "Puts a text in capital letters.",
     "fndLOWER": "Puts a text in small letters.",
-    "fndPROPER": "Capitalises the first letter of each word.",
+    "fndPROPER": "Capitalizes the first letter of each word.",
     "fndCONCAT": "Joins texts and ranges into one text.",
     "fndCONCATENATE": "Joins texts into one text.",
     "fndTEXT": "Formats a number as text with a number format.",
@@ -14167,6 +14267,8 @@
     "show": "Display gridlines on screen",
     "everyX": "Vertical every",
     "everyY": "Horizontal every",
+    "snapTitle": "Object Snapping",
+    "snapObjects": "Snap objects to other objects",
     "snapHidden": "Snap objects to grid when the gridlines are not displayed",
     "toPage": "Align to Page",
     "toMargin": "Align to Margin",
@@ -20894,6 +20996,7 @@
     "hyphenation": {
       "none": "None",
       "auto": "Automatic",
+      "manual": "Manual…",
       "options": "Hyphenation Options…"
     },
     "position": "Position",
@@ -21020,6 +21123,7 @@
       "borders": "Borders",
       "borderStyles": "Border Styles",
       "borderPainter": "Border Painter",
+      "borderSampler": "Border Sampler",
       "points": "{{n}} pt",
       "alignment": "Alignment",
       "cellAlign": {
@@ -21140,6 +21244,15 @@
       "noStep": "There is no other header or footer that way."
     },
     "mail": {
+      "kinds": {
+        "letters": "Letters",
+        "email": "E-mail Messages",
+        "envelopes": "Envelopes…",
+        "labels": "Labels…",
+        "directory": "Directory",
+        "normal": "Normal Document"
+      },
+      "newList": "Type a New List…",
       "start": "Start Mail Merge",
       "recipients": "Select Recipients",
       "fromFile": "Use an Existing List…",
@@ -22662,7 +22775,7 @@
     "teal": "Teal",
     "blue": "Blue",
     "purple": "Purple",
-    "grey": "Grey",
+    "grey": "Gray",
     "otherColour": "Other (#RRGGBB)",
     "asItIs": "as it is",
     "keep": "Keep:",
@@ -22673,10 +22786,10 @@
     "bold": "Bold",
     "italic": "Italic",
     "boldItalic": "Bold & Italic",
-    "colour": "Colour:",
+    "colour": "Color:",
     "value": "Page / address:",
     "bookmarkProperties": "Bookmark Properties",
-    "badValue": "Check the colour, the page number or the address.",
+    "badValue": "Check the color, the page number or the address.",
     "levels": "{{n}} level(s)",
     "allLevels": "All levels",
     "contentsTitle": "Title:",
@@ -23449,8 +23562,8 @@
     "clipMiss": "The frame does not touch the selected objects.",
     "a11yUp": "increase",
     "a11yDown": "decrease",
-    "a11yColour": "colour",
-    "a11yNoColour": "no colour",
+    "a11yColour": "color",
+    "a11yNoColour": "no color",
     "a11yStyle": "Text style",
     "a11yInsert": "Insert automatic text",
     "a11ySave": "Save settings",
@@ -23598,6 +23711,56 @@
     },
     "insert": "Insert",
     "apply": "&Apply"
+  },
+  "crossRef": {
+    "title": "Cross-reference",
+    "type": "Reference type:",
+    "to": "Insert reference to:",
+    "link": "Insert as hyperlink",
+    "position": "Include above/below",
+    "close": "Close",
+    "kinds": {
+      "numbered": "Numbered item",
+      "heading": "Heading",
+      "bookmark": "Bookmark",
+      "footnote": "Footnote",
+      "endnote": "Endnote"
+    },
+    "which": {
+      "numbered": "For which numbered item:",
+      "heading": "For which heading:",
+      "bookmark": "For which bookmark:",
+      "footnote": "For which footnote:",
+      "endnote": "For which endnote:",
+      "caption": "For which caption:"
+    },
+    "parts": {
+      "numberedText": "Paragraph text",
+      "headingText": "Heading text",
+      "bookmarkText": "Bookmark text",
+      "captionText": "Only caption text",
+      "entireCaption": "Entire caption",
+      "labelNumber": "Only label and number",
+      "page": "Page number",
+      "number": "Paragraph number",
+      "numberNoContext": "Paragraph number (no context)",
+      "numberFull": "Paragraph number (full context)",
+      "heading_number": "Heading number",
+      "heading_numberNoContext": "Heading number (no context)",
+      "heading_numberFull": "Heading number (full context)",
+      "position": "Above/below",
+      "note": "Footnote number",
+      "noteFormatted": "Footnote number (formatted)",
+      "endnote_note": "Endnote number",
+      "endnote_noteFormatted": "Endnote number (formatted)"
+    }
+  },
+  "pageNumbers": {
+    "title": "Page Number Format",
+    "format": "Number format:",
+    "numbering": "Page numbering",
+    "continue": "Continue from previous section",
+    "startAt": "Start at:"
   },
   "captionDialog": {
     "title": "Caption",
@@ -24401,7 +24564,7 @@
       "column_sort": "Column to sort the column groups by; a negative number sorts downwards.",
       "column_totals": "Whether and where totals of the columns are shown.",
       "columns": "A number of columns.",
-      "completion": "1 or left out fills missing dates in from their neighbours; 0 takes them as zero.",
+      "completion": "1 or left out fills missing dates in from their neighbors; 0 takes them as zero.",
       "complex": "A complex number written like 3+4i.",
       "confidence": "How sure the interval should be, between 0 and 1; 0.95 when left out.",
       "constant": "FALSE forces the constant of the line to be 0 (of the curve: 1).",
@@ -25478,7 +25641,7 @@
       "aligns": {
         "general": "General",
         "left": "Left",
-        "center": "Centre",
+        "center": "Center",
         "right": "Right",
         "fill": "Fill",
         "justify": "Justify",

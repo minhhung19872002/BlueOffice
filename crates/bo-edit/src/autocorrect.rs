@@ -110,10 +110,19 @@ pub struct AutoCorrectOptions {
     /// A paragraph formatted by hand gets a style of its own based on the one it had (Define
     /// styles based on your formatting; off, as on the reference).
     pub define_styles: bool,
+    /// Math AutoCorrect: replace the entries of [`Self::math_entries`] in equations.
+    pub math_replace: bool,
+    /// Use them in ordinary text too (off, as on the reference).
+    pub math_outside: bool,
+    /// What is replaced in equations: `\alpha` → α.
+    pub math_entries: Vec<Replacement>,
+    /// Recognized Functions: names set upright in equations.
+    pub math_functions: Vec<String>,
 }
 
 impl Default for AutoCorrectOptions {
     fn default() -> Self {
+        let math = bo_math::unicode_math::MathWords::default();
         AutoCorrectOptions {
             enabled: true,
             replace_text: true,
@@ -149,11 +158,29 @@ impl Default for AutoCorrectOptions {
             format_list_beginning: true,
             builtin_headings: false,
             define_styles: false,
+            math_replace: true,
+            math_outside: false,
+            math_entries: math
+                .entries
+                .iter()
+                .map(|(f, t)| Replacement::new(f, t))
+                .collect(),
+            math_functions: math.functions,
         }
     }
 }
 
 impl AutoCorrectOptions {
+    /// The lists of Math AutoCorrect for an equation being typed.
+    #[must_use]
+    pub fn math_words(&self) -> bo_math::unicode_math::MathWords {
+        let entries = self.math_entries.iter().filter(|_| self.math_replace);
+        bo_math::unicode_math::MathWords {
+            entries: entries.map(|e| (e.from.clone(), e.to.clone())).collect(),
+            functions: self.math_functions.clone(),
+        }
+    }
+
     /// `word` is on the Other Corrections list (any case).
     #[must_use]
     pub fn is_other_exception(&self, word: &str) -> bool {
@@ -198,6 +225,10 @@ impl AutoCorrectOptions {
             format_list_beginning: false,
             builtin_headings: false,
             define_styles: false,
+            math_replace: false,
+            math_outside: false,
+            math_entries: Vec::new(),
+            math_functions: Vec::new(),
         }
     }
 
@@ -570,6 +601,15 @@ pub fn correct(
     let token = &before[ts..];
     if token.is_empty() {
         return None;
+    }
+    if opts.math_replace && opts.math_outside {
+        // `\alpha` at the end of the text, as typed.
+        let word = before.rfind('\\').map(|i| (i, &before[i..]));
+        let found =
+            word.and_then(|(i, w)| Some((i, opts.math_entries.iter().find(|e| e.from == w)?)));
+        if let Some((start, e)) = found {
+            return Some(Correction::edit(Rule::Replace, start, at, e.to.clone()));
+        }
     }
     if let Some(c) = emphasis(before, typed, opts) {
         return Some(c);
@@ -1258,6 +1298,9 @@ impl Session {
     pub fn set_link_with(&mut self, spec: &crate::link::LinkSpec) -> Result<Selection> {
         let (target, display) = (spec.target.as_str(), spec.display.as_str());
         let extra = bo_model::LinkExtra::new(spec.tip.clone(), spec.frame.clone());
+        if let Some(sel) = self.selected_object() {
+            return self.set_object_link(sel, spec, extra);
+        }
         let heading = spec.heading;
         let name = spec.name.clone().filter(|n| !n.trim().is_empty());
         let target = target.trim().to_owned();
@@ -1332,6 +1375,9 @@ impl Session {
     /// Target of the hyperlink at the caret (or at the start of the selection).
     pub fn link_at_selection(&self) -> Option<String> {
         let (a, _) = self.selection().ordered();
+        if let Some(l) = self.object_link() {
+            return Some(l.target.clone());
+        }
         let p = bo_model::index::para_by_id(self.doc(), a.para)?;
         let atoms = para::flatten(p);
         let probe = |o: usize| para::props_at(&atoms, o).link;

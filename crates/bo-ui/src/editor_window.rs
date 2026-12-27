@@ -2131,14 +2131,13 @@ impl EditorWindow {
             self.r.enabled_override.insert(*id, false);
         }
         self.r.enabled_override.insert("prot.timestamp", doc);
-        let reported = doc && self.c18_reported();
         let (areas, fields) = (self.areas20(), doc && self.fields_untagged20());
         for (id, on) in [
             ("conv.web", true),
             ("conv.form", true),
             ("conv.preflight", doc),
             ("acc.check", doc),
-            ("acc.report", reported),
+            ("acc.report", doc),
             ("acc.order", doc),
             ("acc.alt", doc),
             ("acc.autotag", doc),

@@ -7,7 +7,7 @@
 //! file is written in place and [`Written::InPlace`] says so.
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write as _};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -77,9 +77,9 @@ fn write_with(
             return Ok(Written::InPlace);
         }
     };
-    let filled = fill(&mut file).and_then(|()| flush(&file));
+    let content = fill(&mut file).and_then(|()| flush(&file));
     drop(file);
-    if let Err(e) = filled {
+    if let Err(e) = content {
         // The disk is full or gone: the document is untouched, only our own file goes.
         let _ = fs::remove_file(&temp);
         return Err(e);

@@ -2101,6 +2101,18 @@ pub(crate) fn text_fit(
     (a.scale, a.reduction)
 }
 
+/// Height of a text body with its insets, points: `content_height` of [`text_geometry`].
+pub(crate) fn text_height(
+    body: &TextBody,
+    bp: &BodyProps,
+    stack: &TextStyleStack,
+    rect: [f64; 4],
+    env: &TextEnv<'_>,
+    fonts: &mut FontManager,
+) -> f64 {
+    arrange(body, bp, stack, rect, env, fonts, Fit::Stored).content_h
+}
+
 /// Lay out a text body and return caret positions instead of drawing.
 #[allow(clippy::too_many_arguments)]
 pub fn text_geometry(

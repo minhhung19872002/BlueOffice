@@ -473,7 +473,9 @@ fn the_first_part_of_a_row_grows_with_merged_text() {
         unreachable!()
     };
     // One line, then a paragraph of two lines that stay together.
-    t.rows[1].cells[1].blocks = vec![plain("R1.1"), plain("RR aaaaaaaaaaaaaaaa bbbbbbbbbbbb")];
+    let mut two = para("RR aaaaaaaaaaaaaaaa bbbbbbbbbbbb", Vec::new());
+    two.props.widow_control = Some(true);
+    t.rows[1].cells[1].blocks = vec![plain("R1.1"), Block::Paragraph(two)];
     let l = lay(blocks, 15);
     let shown = starts(&l, "M").iter().filter(|m| m.0 == 0).count();
     assert_eq!(shown, 6);

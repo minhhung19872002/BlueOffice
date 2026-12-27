@@ -3,8 +3,8 @@
 
 use bo_binary::{read_doc_lost, DocLost};
 use bo_model::{
-    Alignment, Block, Color, Document, HeightRule, NumFormat, RunContent, Table, TableWidth, Twips,
-    VMerge,
+    Alignment, Block, Color, Document, DropCap, HalfPoints, HeightRule, NumFormat, RunContent,
+    Table, TableWidth, Twips, Underline, VMerge, VertAlign,
 };
 
 fn open(name: &str) -> (Document, Vec<DocLost>) {
@@ -17,7 +17,7 @@ fn open(name: &str) -> (Document, Vec<DocLost>) {
 #[test]
 fn what_is_not_read_is_told() {
     use DocLost::Shapes;
-    let kinds: [(&str, &[DocLost]); 8] = [
+    let kinds: [(&str, &[DocLost]); 9] = [
         ("doc-tables", &[]),
         ("doc-headers", &[]),
         ("doc-notes", &[]),
@@ -25,6 +25,7 @@ fn what_is_not_read_is_told() {
         ("doc-lists", &[]),
         ("doc-pictures", &[]),
         ("doc-changes", &[]),
+        ("doc-styles", &[]),
         ("doc-shapes", &[Shapes]),
     ];
     for (name, lost) in kinds {
@@ -263,4 +264,64 @@ fn comments_and_tracked_changes() {
     assert_eq!(bold.props.bold, Some(true));
     assert_ne!(bold.props.change.as_ref().unwrap().old.bold, Some(true));
     assert!(bold.props.change.as_ref().unwrap().info.date.is_some());
+}
+
+/// A paragraph has the name of its style, and only what differs from it.
+#[test]
+fn styles_and_what_is_said_besides() {
+    let hex = |c| Color::from_hex(c).unwrap();
+    let (doc, _) = open("doc-styles");
+    let blocks = &doc.sections[0].blocks;
+    let paras: Vec<_> = blocks.iter().filter_map(Block::as_paragraph).collect();
+    assert_eq!(paras[0].props.style.as_deref(), Some("Heading1"));
+    assert_eq!(paras[0].props.outline_level, None);
+
+    let own = paras[1].props.style.as_deref().unwrap();
+    assert_eq!(paras[1].props.align, Some(Alignment::Right));
+    assert_eq!(paras[1].props.shading, None);
+    let mut styles = doc.styles.styles.iter();
+    let style = styles.find(|s| s.id == own).unwrap();
+    assert_eq!(style.name, "Khung riêng");
+    assert_eq!(style.based_on.as_deref(), Some("Normal"));
+    assert_eq!(style.rpr.font.as_deref(), Some("Arial"));
+    assert_eq!(style.rpr.size, Some(HalfPoints(26)));
+    assert_eq!(style.ppr.shading, Some(hex("FFFFCC")));
+    assert!(style.ppr.borders.is_some());
+    assert_eq!(style.ppr.keep_next, Some(true));
+    assert_eq!(style.ppr.space_after, Some(Twips(120)));
+
+    let run = |k: usize, text: &str| {
+        let mut runs = paras[k].runs.iter();
+        let found = runs.find(|r| r.plain_text().contains(text));
+        &found.unwrap_or_else(|| panic!("{text}")).props
+    };
+    assert_eq!(run(2, "Đậm").style.as_deref(), Some("Strong"));
+    let wavy = run(2, "nghiêng");
+    assert_eq!(wavy.italic, Some(true));
+    assert_eq!(wavy.underline, Some(Underline::Wave));
+    assert_eq!(wavy.underline_color, Some(hex("FF0000")));
+    assert_eq!(run(2, "trên").vert_align, Some(VertAlign::Superscript));
+    let small = run(2, "dưới");
+    assert_eq!(
+        (small.small_caps, small.spacing),
+        (Some(true), Some(Twips(40)))
+    );
+    assert_eq!(small.highlight, Some(hex("FFFF00")));
+
+    let tabs = paras[3].props.tabs.as_deref().unwrap();
+    assert_eq!(tabs.len(), 1);
+    assert_eq!(tabs[0].pos, Twips(4000));
+    assert_eq!(paras[3].props.keep_lines, Some(true));
+    assert_eq!(paras[3].props.widow_control, Some(false));
+    assert_eq!(run(4, "\u{f0fe}").font.as_deref(), Some("Wingdings"));
+
+    let mut frames = paras.iter().filter_map(|p| p.props.frame.as_ref());
+    let frame = frames.next().unwrap();
+    assert_eq!((frame.drop_cap, frame.lines), (DropCap::Drop, 2));
+    let last = paras
+        .iter()
+        .rev()
+        .find(|p| p.plain_text().contains("Tiếng Việt"));
+    let lang = last.unwrap().runs[0].props.lang.as_ref().unwrap();
+    assert_eq!(lang.val.as_deref(), Some("vi-VN"));
 }

@@ -1,0 +1,73 @@
+# Using BlueEditor
+BlueEditor changes PDF documents: their text and pictures, their pages, forms, comments and protection. It also makes PDFs from other files. This guide is built into the program: it needs no Internet connection.
+## Open, make and save documents
+- Choose File > Open, or press Ctrl+O, and pick a PDF. Every document has its own tab.
+- The Convert tab makes a PDF from files, from a web page or from the clipboard, and exports a PDF to other formats.
+- Ctrl+S saves the changes in the document. File > Save As writes a copy.
+- Ctrl+Z takes a change back and Ctrl+Y makes it again.
+## Change text and objects
+- Choose Edit > Edit Text and click a paragraph to type in it. The pane at the right sets the font, size, colour and spacing.
+- Edit > Edit Object selects pictures, shapes and text as objects: drag them to move them, drag a handle to resize them.
+- Edit > Add Text, Add Images and Add Shapes put new content on the page.
+- Edit > Search & Replace changes a word everywhere in the document.
+## Links and cross references
+- Edit > Link: drag a box over the page, then give a web address or a page number.
+- Edit > Cross Reference: click each place that belongs together, type a label, and double-click to finish. A click on a mark shows the next one with the same label. The Cross References panel lists, renames and deletes them.
+## Organize pages
+- The Organize tab inserts, deletes, extracts, moves, turns, crops and resizes pages, and splits a document into several files.
+- Watermark, Background, Header & Footer and Bates Numbering put the same content on many pages.
+- Convert > Combine Files puts several files into one PDF.
+## Comments
+- The Comment tab marks text, writes notes and text boxes, draws and measures. The Comments panel lists the comments and their replies.
+- Comments can be summarized, exported to a file and imported from one.
+## Forms
+- The Form tab adds fields: text, check boxes, lists, buttons, dates and pictures. Double-click a field to change its properties.
+- Form > Run Form Field Recognition finds places to fill in and makes fields of them.
+- The Fields panel lists the fields by page and sets the order in which Tab visits them.
+## Protect a document
+- Protect > Mark for Redaction marks what must go, and Apply takes it out of the file for good. Save under another name to keep the original.
+- Protect > Hidden Data finds and removes comments, attachments, properties and other data that are easy to overlook.
+- Protect > Secure Document sets a password and what others may do.
+- Protect > Sign & Certify signs the document with your certificate, and Validate checks its signatures.
+## Accessibility
+- Autotag Document gives the document the tags that screen readers use, and Full Check looks for what is missing.
+## Keyboard shortcuts
+Ctrl+O :: Open a document
+Ctrl+S, Ctrl+Shift+S :: Save, Save As
+Ctrl+P :: Print
+Ctrl+W :: Close the document
+Ctrl+Z, Ctrl+Y :: Undo, redo
+Ctrl+F, F3, Shift+F3 :: Find, next match, previous match
+Ctrl+G :: Go to a page
+Delete :: Delete what is selected
+Esc :: Put the tool down
+Ctrl+Plus, Ctrl+Minus :: Zoom in, zoom out
+F4 :: Show or hide the side panels
+F11 :: Full screen
+Ctrl+F1 :: Fold or show the ribbon
+Ctrl+D :: Document properties
+Ctrl+K :: Preferences
+# Questions and answers
+## A command is grey
+The command needs something that is missing: an open document, a selection, or a permission. A signature can also forbid changes. File > Properties shows what the author of the document allows.
+## I cannot change the text of a page
+The page may be a scanned picture without text. BlueEditor does not recognize text in pictures.
+## Text looks different after I changed it
+The document's font may lack the letters you typed. BlueEditor then uses the closest font it has.
+## Redacted content must not come back
+Marks alone take nothing out. Choose Apply, then save. After that Undo cannot bring the content back.
+## A signature is not valid any more
+A change after signing breaks a signature. Make the changes first and sign last.
+## Does BlueEditor send my documents anywhere?
+No. Documents stay on your computer, and scripts inside a document are never run. Web pages are read and time stamps asked for only when you say so.
+# Command line
+BlueEditor runs from a command prompt. Words in angle brackets stand for your own values, and options in square brackets may be left out.
+## Open documents
+$ blueeditor-native.exe [file.pdf ...]
+Opens each file in a tab.
+## Draw a page
+$ blueeditor-native.exe --render in.pdf <page> out.png [zoom]
+Writes a page as a picture. The zoom is a number in per cent, 100 when left out.
+## Measure
+$ blueeditor-native.exe --bench in.pdf
+Measures how fast the document opens and draws.

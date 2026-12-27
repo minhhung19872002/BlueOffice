@@ -55,6 +55,7 @@ impl EditorWindow {
 
     /// End typing: the text becomes a comment.
     pub(crate) fn tw_commit(&mut self) {
+        self.finish_refs35();
         let Some(d) = self.tw.take() else { return };
         if d.text.trim().is_empty() {
             return;

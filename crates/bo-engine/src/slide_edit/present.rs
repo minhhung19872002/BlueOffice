@@ -106,7 +106,8 @@ pub struct ShowSetup {
     /// `loop`: start again after the last slide (default false).
     #[serde(rename = "loop")]
     pub looped: bool,
-    /// `showNarration` (default false).
+    /// `showNarration`: the schema's default inside `showPr` is false, a deck without a
+    /// `showPr` plays its narrations.
     pub narration: bool,
     /// `showAnimation` (default true).
     pub animation: bool,
@@ -127,7 +128,7 @@ impl Default for ShowSetup {
             scrollbar: true,
             restart_ms: DEFAULT_RESTART_MS,
             looped: false,
-            narration: false,
+            narration: true,
             animation: true,
             use_timings: true,
             media_controls: true,

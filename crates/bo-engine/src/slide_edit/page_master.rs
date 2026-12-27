@@ -1037,6 +1037,7 @@ fn restore(pres: &mut Presentation, slides: Vec<Slide>, parts: Vec<RawPart>, fie
     pres.themes.clone_from(&fields.themes);
     pres.slide_size.clone_from(&fields.slide_size);
     pres.notes_size.clone_from(&fields.notes_size);
+    pres.set_first_slide_number(fields.first_number);
 }
 
 fn exit(ed: &mut SlideEditor, pres: &mut Presentation, out: &mut Outcome) {

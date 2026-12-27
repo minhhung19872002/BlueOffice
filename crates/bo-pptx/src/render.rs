@@ -471,7 +471,7 @@ fn make_ctx<'a>(
         slide_number: if is_page_master_part(part) {
             0
         } else {
-            index + 1
+            index + pres.first_slide_number()
         },
         opts,
     }
@@ -2058,7 +2058,7 @@ pub fn shape_text_geometry(
             clr_map: &clr_map,
             ph_clr: None,
         },
-        slide_number: slide + 1,
+        slide_number: slide + pres.first_slide_number(),
         // Geometry only: link colours do not move the text.
         part: "",
         rels: &[],
@@ -2555,7 +2555,7 @@ pub fn notes_text(
             clr_map,
             ph_clr: None,
         },
-        slide_number: slide + 1,
+        slide_number: slide + pres.first_slide_number(),
         part: &notes.info.part_name,
         rels: &notes.info.rels,
         followed: &[],

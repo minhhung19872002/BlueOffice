@@ -20,6 +20,7 @@ pub mod anim_text;
 pub mod arrange;
 mod autocorrect;
 pub mod background;
+pub mod background_styles;
 pub mod build;
 pub mod bullets;
 pub mod chart;
@@ -1580,6 +1581,8 @@ pub struct SlideEditResult {
     pub presenting: Option<present::PresentOut>,
     /// Comment threads of the current slide ([MS-PPTX] modern comments).
     pub comments: Vec<comments::ThreadOut>,
+    /// Any slide has a comment.
+    pub deck_comments: bool,
     /// Check document report (`inspect` and the inspector commands).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub inspection: Option<Box<crate::inspect::Report>>,
@@ -1863,6 +1866,7 @@ impl Outcome {
                         || before.masters != after.masters
                         || before.layouts != after.layouts
                         || before.slide_size != after.slide_size
+                        || before.first_number != after.first_number
                         || before.default_text_style != after.default_text_style;
                 }
                 _ => {
@@ -6773,6 +6777,7 @@ impl Engine {
             file: None,
             presenting: Some(present::present_out(pres)),
             comments: comments::comments_out(pres, slide),
+            deck_comments: comments::any(pres),
             inspection: None,
             doc_properties: None,
             security: None,

@@ -10,10 +10,10 @@ import {
 } from '@blueoffice/platform';
 import { Dialog, type RibbonTab } from '@blueoffice/ui';
 import { useState } from 'react';
-import { ShapeColorMenu } from './format/ShapeColorMenu';
+import { BackgroundStyles } from './designMenus';
 import type { MasterState } from './masterView';
 import styles from './masterView.module.css';
-import { kit, type RibbonContext } from './ribbonTabs';
+import { kit, slideSizeMenu, type RibbonContext } from './ribbonTabs';
 
 /** What the theme and background groups take over from the Design tab ({@link tabsOfMaster}). */
 export function masterTab(c: RibbonContext, state: MasterState): RibbonTab {
@@ -93,27 +93,7 @@ export function masterTab(c: RibbonContext, state: MasterState): RibbonTab {
               labelled: true,
               enabled: reset.enabled,
               menuContent: (close) => (
-                <ShapeColorMenu
-                  load={c.palette ?? (() => Promise.resolve(null))}
-                  none={reset.label}
-                  onPick={(color) => {
-                    close();
-                    if (color) c.run({ cmd: 'setBackgroundPaint', fill: { kind: 'solid', color } });
-                    else reset.onSelect();
-                  }}
-                >
-                  <button
-                    type="button"
-                    className={styles.menuRow}
-                    data-command={format.id}
-                    onClick={() => {
-                      close();
-                      format.onSelect();
-                    }}
-                  >
-                    {format.label}
-                  </button>
-                </ShapeColorMenu>
+                <BackgroundStyles c={c} close={close} commands={[format, reset]} />
               ),
             },
           ),
@@ -123,7 +103,7 @@ export function masterTab(c: RibbonContext, state: MasterState): RibbonTab {
       {
         id: 'masterSize',
         label: t('slideEditor.design.size'),
-        items: [item('design.slideSize', t('slideEditor.design.slideSize'), null)],
+        items: [slideSizeMenu(c)],
       },
       {
         id: 'masterClose',

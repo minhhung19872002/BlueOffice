@@ -1,3 +1,2 @@
 web: --no-bail --filter @blueoffice/ui --filter @blueoffice/i18n --filter @blueoffice/editor --filter @blueoffice/sheet-editor --filter @blueoffice/platform test
-web: e2e smartart-design.spec.ts smartart-shape-select.spec.ts ink-to-shape.spec.ts ribbon-context.spec.ts slide-ui.spec.ts slide-object-tabs.spec.ts slide-views.spec.ts slide-captions.spec.ts
-linux: build --release -p bo-wasm --target wasm32-unknown-unknown
+web: e2e smartart-design.spec.ts smartart-shape-select.spec.ts ink-to-shape.spec.ts ribbon-context.spec.ts slide-ui.spec.ts slide-object-tabs.spec.ts slide-views.spec.ts slide-captions.spec.ts slide-model3d.spec.ts a11y.spec.ts a11y-keyboard.spec.ts

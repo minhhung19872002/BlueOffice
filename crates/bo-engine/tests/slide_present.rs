@@ -191,6 +191,7 @@ fn show_setup_round_trips_and_keeps_other_parts() {
         show_type: ShowType::Kiosk,
         restart_ms: 60_000,
         looped: true,
+        narration: false,
         animation: false,
         range: SlideRange::Custom { id: 0 },
         pen_color: Some("FF0000".into()),

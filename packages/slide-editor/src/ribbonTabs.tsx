@@ -6,6 +6,8 @@ import type {
   SlideDesignChoice,
   SlideEditResult,
 } from '@blueoffice/platform';
+import { SLIDE_SIZES } from '@blueoffice/platform';
+import { BackgroundStyles, ColorSets } from './designMenus';
 import { PasteMenu, TextBoxMenu } from './homeMenus';
 import { LayoutGallery } from './layoutGallery';
 import { Icon, Popover, type RibbonGroup, type RibbonItem, type RibbonTab } from '@blueoffice/ui';
@@ -1104,7 +1106,7 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
           enabled: item('format.shapePane', '', null).enabled,
         },
         items: [
-          shapesGallery(c, true),
+          { ...shapesGallery(c, true), size: 'large' },
           arrangeMenu(c),
           quickStylesMenu(c),
           shapeColor(
@@ -1160,7 +1162,10 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
       },
     ],
   };
-  return { ...tab, groups: tab.groups.map(iconOnly) };
+  return {
+    ...tab,
+    groups: tab.groups.map((g) => ({ ...iconOnly(g), smallColumns: g.id === 'drawing' })),
+  };
 }
 
 function fileItems({ t, item }: RibbonContext): RibbonItem[] {
@@ -1243,21 +1248,27 @@ export function screenshotMenu({ t, item }: RibbonContext, size: 'large' | 'smal
   };
 }
 
+/** Audio ▾: from a file or recorded. */
+export function audioItem(c: RibbonContext, host: { microphone?: boolean }): RibbonItem {
+  const { t, item } = c;
+  const audio = t('recordTab.audio');
+  return host.microphone
+    ? kit(c).drop('insert.audioMenu', audio, 'slide.audio', [
+        item('insert.audio', t('slideMenus.audioFile'), null),
+        item('insert.recordAudio', t('slideMenus.recordAudio'), null),
+      ])
+    : item('insert.audio', audio, null);
+}
+
 /** Video, Audio ▾ and Screen Recording. */
 export function mediaItems(
   c: RibbonContext,
   host: { record?: boolean; microphone?: boolean },
 ): RibbonItem[] {
   const { t, item } = c;
-  const audio = t('recordTab.audio');
   return [
     item('insert.video', t('recordTab.video'), null),
-    host.microphone
-      ? kit(c).drop('insert.audioMenu', audio, 'slide.audio', [
-          item('insert.audio', t('slideMenus.audioFile'), null),
-          item('insert.recordAudio', t('slideMenus.recordAudio'), null),
-        ])
-      : item('insert.audio', audio, null),
+    audioItem(c, host),
     ...(host.record ? [item('insert.screenRecording', t('recordTab.screen'), null)] : []),
   ];
 }
@@ -1282,7 +1293,7 @@ export function insertTab(
       {
         id: 'tables',
         label: t('ribbon.groups.tables'),
-        items: [item('insert.table', t('slideEditor.table'), null)],
+        items: [{ ...item('insert.table', t('slideEditor.table'), null), opensPanel: true }],
       },
       {
         id: 'images',
@@ -1364,8 +1375,34 @@ export function insertTab(
 const THEMES_SHOWN = 6;
 
 /** The Design tab: themes, colours, fonts, background, layout, slide size, design ideas. */
+/** Slide Size ▾: Standard, Widescreen, Custom… */
+export function slideSizeMenu(c: RibbonContext): RibbonItem {
+  const { t, item, edit } = c;
+  const now = edit?.design;
+  const preset = (id: 'standard' | 'widescreen') => ({
+    ...item(
+      `design.size.${id}`,
+      t(`slideSize.${id}`),
+      null,
+      'large',
+      now?.cx === SLIDE_SIZES[id].cx && now.cy === SLIDE_SIZES[id].cy,
+    ),
+    iconName: `design.size.${id}`,
+  });
+  return kit(c).drop(
+    'design.slideSizeMenu',
+    t('slideEditor.design.slideSize'),
+    'design.slideSize',
+    [
+      preset('standard'),
+      preset('widescreen'),
+      item('design.slideSize', t('slideSize.custom'), null),
+    ],
+  );
+}
+
 export function designTab(c: RibbonContext): RibbonTab {
-  const { t, item, state, edit, run } = c;
+  const { t, item, state, edit } = c;
   const { drop } = kit(c);
   const design = edit?.design;
   const themes = (design?.themes ?? []).map((x) => {
@@ -1378,8 +1415,10 @@ export function designTab(c: RibbonContext): RibbonTab {
   const colors = (design?.colorVariants ?? []).map((x) => ({
     ...item(
       `design.colors.${x.id}`,
-      t('slideEditor.design.colorsOf', { name: t(`slideEditor.design.theme.${x.id}`) }),
-      <ColorStrip colors={x.colors} />,
+      t(`slideEditor.design.theme.${x.id}`),
+      null,
+      'large',
+      !!design?.colors.toLowerCase().includes(x.id),
     ),
     iconName: '',
   }));
@@ -1460,7 +1499,12 @@ export function designTab(c: RibbonContext): RibbonTab {
               </div>
             ),
           }),
-          drop('design.colorsMenu', t('slideRibbon.colors'), 'slide.themeColors', colors),
+          drop('design.colorsMenu', t('slideRibbon.colors'), 'slide.themeColors', colors, {
+            enabled: colors.some((i) => i.enabled),
+            menuContent: (close) => (
+              <ColorSets sets={design?.colorVariants ?? []} items={colors} close={close} />
+            ),
+          }),
           drop('design.fontsMenu', t('slideRibbon.fonts'), 'slide.themeFonts', fonts),
           drop('design.effectsMenu', t('slideStyles.effects'), 'slide.themeEffects', effects, {
             enabled: state.hasDeck && !state.pageMaster,
@@ -1482,26 +1526,7 @@ export function designTab(c: RibbonContext): RibbonTab {
             ],
             {
               menuContent: (close) => (
-                <ShapeColorMenu
-                  load={c.palette ?? noPalette}
-                  none={reset.label}
-                  onPick={(color) => {
-                    close();
-                    if (color) run({ cmd: 'setBackgroundPaint', fill: { kind: 'solid', color } });
-                    else reset.onSelect();
-                  }}
-                >
-                  <button
-                    type="button"
-                    className={styles.wide}
-                    data-command={formatBackground.id}
-                    onClick={() => {
-                      close();
-                      c.exec(formatBackground.id);
-                    }}
-                  >
-                    {formatBackground.label}
-                  </button>
+                <BackgroundStyles c={c} close={close} commands={[formatBackground, reset]}>
                   <label className={styles.checkRow}>
                     <input
                       type="checkbox"
@@ -1514,7 +1539,7 @@ export function designTab(c: RibbonContext): RibbonTab {
                     />
                     {t('slideEditor.design.hideGraphics')}
                   </label>
-                </ShapeColorMenu>
+                </BackgroundStyles>
               ),
             },
           ),
@@ -1523,10 +1548,7 @@ export function designTab(c: RibbonContext): RibbonTab {
       {
         id: 'designSlides',
         label: t('slideEditor.groupSlides'),
-        items: [
-          ...(state.masterView ? [] : [layoutMenu(c, 'large')]),
-          item('design.slideSize', t('slideEditor.design.slideSize'), null),
-        ],
+        items: [...(state.masterView ? [] : [layoutMenu(c, 'large')]), slideSizeMenu(c)],
       },
       ...(state.masterView
         ? []
@@ -1539,16 +1561,6 @@ export function designTab(c: RibbonContext): RibbonTab {
           ]),
     ],
   };
-}
-
-function ColorStrip({ colors }: { colors: string[] }) {
-  return (
-    <span className={styles.themeColors}>
-      {colors.map((c, i) => (
-        <span key={i} style={{ background: `#${c}` }} />
-      ))}
-    </span>
-  );
 }
 
 /** Transitions on the ribbon before the gallery's arrow, as the reference orders them. */
@@ -1963,6 +1975,11 @@ export function animationsTab(c: RibbonContext): RibbonTab {
 export function reviewTab(c: RibbonContext): RibbonTab {
   const { t, item } = c;
   const { split, drop } = kit(c);
+  const deletes = [
+    item('review.deleteComment', t('commands.review.deleteComment'), null),
+    item('review.deleteSlideComments', t('commands.review.deleteSlideComments'), null),
+    item('review.deleteAllComments', t('commands.review.deleteAllComments'), null),
+  ];
   return {
     id: 'review',
     label: t('ribbon.tabs.review'),
@@ -2019,11 +2036,9 @@ export function reviewTab(c: RibbonContext): RibbonTab {
         label: t('slideEditor.comments.title'),
         items: [
           item('review.newComment', t('slideRibbon.newComment'), null),
-          drop('review.deleteMenu', t('slideView.deleteComments'), 'doc.commentDelete', [
-            item('review.deleteComment', t('commands.review.deleteComment'), null),
-            item('review.deleteSlideComments', t('commands.review.deleteSlideComments'), null),
-            item('review.deleteAllComments', t('commands.review.deleteAllComments'), null),
-          ]),
+          drop('review.deleteMenu', t('slideView.deleteComments'), 'doc.commentDelete', deletes, {
+            enabled: deletes.some((i) => i.enabled),
+          }),
           item('review.previousComment', t('slideView.previous'), null),
           item('review.nextComment', t('slideView.next'), null),
           split('review.comments', t('slideRibbon.showComments'), [

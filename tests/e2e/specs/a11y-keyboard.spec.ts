@@ -325,9 +325,9 @@ test('BlueSlide keyboard walkthrough', async ({ page }) => {
     ),
   );
 
-  // Design › Slide size opens its dialog; Escape closes it and focus returns.
+  // Insert › Header & Footer opens its dialog; Escape closes it and focus returns.
   const before = await focused(page);
-  await keyTip(page, 'design', 'design.slideSize');
+  await keyTip(page, 'insert', 'insert.headerFooter');
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
   expect(await page.evaluate(() => !!document.activeElement?.closest('[role=dialog]'))).toBe(true);

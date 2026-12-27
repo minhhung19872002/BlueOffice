@@ -76,6 +76,7 @@ fn validate(bytes: &[u8], name: &str) {
 /// Cropping on the slide asks for the whole picture, large, and how it lies.
 #[test]
 fn slide_crop_view() {
+    use base64::Engine as _;
     let mut e = deck();
     e.slide_insert_picture(photo(900, 600), "a.png").unwrap();
     slide(
@@ -86,7 +87,6 @@ fn slide_crop_view() {
         &mut e,
         r#"{"cmd":"picturePreviews","presets":[{}],"size":800}"#,
     );
-    use base64::Engine as _;
     let png = base64::engine::general_purpose::STANDARD
         .decode(v["picture"]["previews"][0].as_str().unwrap())
         .unwrap();

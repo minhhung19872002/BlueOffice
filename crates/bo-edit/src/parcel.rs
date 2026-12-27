@@ -254,7 +254,7 @@ fn sound(raw: &Raw, other: bool) -> bool {
     let mut open = BTreeSet::new();
     unbound(&el, &mut Vec::new(), &mut open);
     // Same document: what is not declared here is by the part, as it was.
-    (!other || open.is_empty()) && !(other && has_refs(&el))
+    !other || open.is_empty() && !has_refs(&el)
 }
 
 fn has_refs(el: &XmlElement) -> bool {
@@ -305,7 +305,7 @@ fn used_styles(blocks: &mut [Block], out: &mut BTreeSet<String>) {
 }
 
 /// `ids` and the styles they are based on, linked to and followed by.
-fn closure<'a>(styles: &'a StyleSheet, ids: impl IntoIterator<Item = String>) -> Vec<&'a Style> {
+fn closure(styles: &StyleSheet, ids: impl IntoIterator<Item = String>) -> Vec<&Style> {
     let mut open: Vec<String> = ids.into_iter().collect();
     let mut seen = BTreeSet::new();
     let mut out = Vec::new();
@@ -849,10 +849,12 @@ impl Session {
                 continue;
             }
             let free = |id: &String| to.style(id).is_none() && !ids.values().any(|v| v == id);
-            let id = std::iter::once(s.id.clone())
-                .chain((1..).map(|n| format!("{}{n}", s.id)))
-                .find(free)
-                .unwrap_or_default();
+            let mut id = s.id.clone();
+            let mut n = 0u32;
+            while !free(&id) {
+                n += 1;
+                id = format!("{}{n}", s.id);
+            }
             ids.insert(s.id.clone(), id);
             missing.push(s);
         }

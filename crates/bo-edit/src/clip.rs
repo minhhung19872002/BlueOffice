@@ -10,6 +10,7 @@
 //! Clipboard content may come from anywhere: [`tidy`] brings it into a shape the document can
 //! hold before it is pasted.
 
+use crate::clip_cells::{self, How, Marker};
 use crate::fields::{mark_of, Mark};
 use crate::para::{self, Atom};
 use crate::row_controls::{drain_rows_keep_controls, renumber, ControlIds};
@@ -562,12 +563,33 @@ pub(crate) fn insert(
     at: Pos,
     mut blocks: Vec<Block>,
     keep_para_props: bool,
-    whole: bool,
+    how: How,
 ) -> Result<Selection> {
     let (path, p, mut left) = tx.atoms(at.para)?;
     let i = para::split_at(&mut left, at.offset);
     let right = left.split_off(i);
     let (container, index) = split_path(&path);
+    if let ([Block::Table(new)], true, Some(before)) =
+        (blocks.as_slice(), left.is_empty(), index.checked_sub(1))
+    {
+        // Right after a table its rows go on with those of `new` (as measured).
+        let old = blocks_at(tx.doc, &container).and_then(|b| b.get(before));
+        if let (true, Some(Block::Table(old))) = (clip_cells::is_sound(new), old.cloned()) {
+            let mut t = old.clone();
+            t.src = None;
+            let end = t.rows.len();
+            clip_cells::insert_rows(&mut t, end, new, &Marker::new(tx, false));
+            tx.push(Op::Blocks {
+                path: container,
+                index: before,
+                remove: vec![Block::Table(old)],
+                insert: vec![Block::Table(t)],
+            })?;
+            let paths = body_paragraphs(tx.doc);
+            let id = paths.iter().position(|p| *p == path);
+            return Ok(Selection::caret(Pos::new(id.ok_or(EditError::BadPath)?, 0)));
+        }
+    }
     let joins = |b: Option<&Block>| {
         b.and_then(Block::as_paragraph)
             .is_some_and(|q| !has_block_mark(q))
@@ -606,7 +628,7 @@ pub(crate) fn insert(
         caret = para::len(&last);
         let props = if keep_para_props {
             own(&t.props)
-        } else if whole && right.is_empty() {
+        } else if how.whole && right.is_empty() {
             t.props.clone()
         } else {
             p.props.clone()
@@ -638,7 +660,7 @@ pub(crate) fn insert(
 
 /// Pasted blocks are nobody's old revision; with `mark` they are inserted by it (§17.13.5.18 ins,
 /// §17.13.5.16 on paragraph marks, §17.13.5.19 on rows).
-fn unmark(blocks: &mut [Block], mark: Option<&RevMark>) {
+pub(crate) fn unmark(blocks: &mut [Block], mark: Option<&RevMark>) {
     for b in blocks {
         match b {
             Block::Paragraph(p) => {

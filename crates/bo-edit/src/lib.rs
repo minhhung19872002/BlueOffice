@@ -18,6 +18,7 @@ pub mod captions;
 pub mod charfx;
 pub mod cite;
 mod clip;
+mod clip_cells;
 mod collate;
 pub mod comments;
 pub mod compare;
@@ -888,6 +889,9 @@ pub struct ClipBlocks {
     /// The last paragraph was copied from its start to its end.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     whole: bool,
+    /// The content is some columns of a table, not whole rows.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    cells: bool,
     /// What it needs in another document.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     parcel: Option<Box<parcel::Parcel>>,
@@ -5056,6 +5060,7 @@ impl Session {
         let (a, b) = self.selection.ordered();
         let end = self.para_text(b.para).map_or(0, |t| t.len());
         out.whole = b.offset == end && end > 0 && (a.para < b.para || a.offset == 0);
+        out.cells = matches!(out.blocks.as_slice(), [Block::Table(_)]) && self.part_of_rows();
         out
     }
 
@@ -5130,6 +5135,10 @@ impl Session {
         // desktop word processors call damaged.
         clip::tidy(&mut clip.blocks);
         let comments = self.own_marks(&mut clip);
+        let how = clip_cells::How {
+            whole: clip.whole,
+            cells: clip.cells,
+        };
         let mut blocks = clip.blocks;
         let mut maps = [self.doc.footnotes.clone(), self.doc.endnotes.clone()];
         let seed = self.id_seed;
@@ -5153,7 +5162,7 @@ impl Session {
             && added.styles.is_none()
             && added.numbering.is_none()
         {
-            return self.paste_as(blocks, merge, clip.whole);
+            return self.paste_as(blocks, merge, how);
         }
         let [foot, end] = maps;
         let before = self.undo.len();
@@ -5175,7 +5184,7 @@ impl Session {
             }
             Ok(sel)
         })?;
-        let res = self.paste_as(blocks, merge, clip.whole);
+        let res = self.paste_as(blocks, merge, how);
         if res.is_err() {
             if self.undo.len() > before {
                 self.undo();
@@ -5228,26 +5237,29 @@ impl Session {
                 other => other,
             })
             .collect();
-        self.paste_blocks_inner(blocks, true, false)
+        self.paste_blocks_inner(blocks, true, clip_cells::How::default())
     }
 
     /// Paste `blocks` at the selection. Paragraph formatting goes with the paragraph's mark: all
     /// but the last pasted paragraph bring theirs, the last one joins the paragraph at the caret,
-    /// unless it was copied `whole` and nothing follows it here. With `keep_para_props` all of
+    /// unless it was copied whole and nothing follows it here. With `keep_para_props` all of
     /// them are formatted as the paragraph at the caret.
     pub(crate) fn paste_blocks_inner(
         &mut self,
         blocks: Vec<Block>,
         keep_para_props: bool,
-        whole: bool,
+        how: clip_cells::How,
     ) -> Result<Selection> {
         let blocks = self.ready_to_paste(blocks);
+        if let Some(done) = self.paste_in_cells(&blocks, how, keep_para_props) {
+            return done;
+        }
         if !clip::flows(&blocks) {
             self.leave_floating_object();
             return self.edit(|tx, sel| {
                 let (a, b) = sel.ordered();
                 let at = tx.delete_range(a, b)?;
-                clip::insert(tx, at, blocks, keep_para_props, whole)
+                clip::insert(tx, at, blocks, keep_para_props, how)
             });
         }
         let paras: Vec<Paragraph> = blocks
@@ -5269,7 +5281,7 @@ impl Session {
             let at = tx.delete_range(a, b)?;
             if paras.len() == 1 {
                 let q = &paras[0];
-                let own = whole && !keep_para_props && q.props != ParaProps::default();
+                let own = how.whole && !keep_para_props && q.props != ParaProps::default();
                 if own && tx.track.is_none() {
                     // In an empty paragraph it is what it was.
                     let (path, p, atoms) = tx.atoms(at.para)?;
@@ -5321,7 +5333,7 @@ impl Session {
                     num: last_src.props.num.or(p.props.num),
                     ..p.props.clone()
                 }
-            } else if whole && right.is_empty() {
+            } else if how.whole && right.is_empty() {
                 last_src.props.clone()
             } else {
                 p.props.clone()

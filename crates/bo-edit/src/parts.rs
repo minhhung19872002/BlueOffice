@@ -225,13 +225,11 @@ impl Mover<'_> {
     /// First free number for the parts `names` makes.
     fn number(&mut self, names: &dyn Fn(usize) -> Vec<String>) -> usize {
         let key = names(0).concat();
-        let from = self.next.get(&key).copied().unwrap_or(self.start);
-        let n = (from..)
-            .find(|n| {
-                let used = |x: &String| self.out.contains_key(x) || (self.taken)(x);
-                !names(*n).iter().any(used)
-            })
-            .unwrap_or(from);
+        let mut n = self.next.get(&key).copied().unwrap_or(self.start);
+        let used = |x: &String| self.out.contains_key(x) || (self.taken)(x);
+        while names(n).iter().any(used) {
+            n += 1;
+        }
         self.next.insert(key, n);
         n
     }
@@ -245,13 +243,12 @@ impl Mover<'_> {
             return Some(n.clone());
         }
         let bytes = (self.bytes)(old)?;
-        let name = match (self.same)(&bytes, &ext(old)) {
-            Some(n) => n,
-            None => {
-                let n = self.new_name(make);
-                self.out.insert(n.clone(), bytes);
-                n
-            }
+        let name = if let Some(n) = (self.same)(&bytes, &ext(old)) {
+            n
+        } else {
+            let n = self.new_name(make);
+            self.out.insert(n.clone(), bytes);
+            n
         };
         self.files.insert(old.to_owned(), name.clone());
         Some(name)

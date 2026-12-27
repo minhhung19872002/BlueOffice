@@ -145,16 +145,17 @@ fn a_table_at_the_ends_of_a_paragraph() {
     let mut one = session(vec![Block::Table(table(1, 2)), para("một"), para("hai")]);
     let cells = copy(&mut one, (0, 0), (1, 2));
     paste(&mut s, &cells, (1, 0));
-    assert_eq!(shape(blocks(&s)), ["[a1]", "[a1|b1]", "một", "hai"]);
+    // Its rows go on with those of the table before it.
+    assert_eq!(shape(blocks(&s)), ["[a1/a1|b1]", "một", "hai"]);
     paste(&mut s, &cells, (3, "một".len()));
     assert_eq!(
         shape(blocks(&s)),
-        ["[a1]", "[a1|b1]", "một", "[a1|b1]", "", "hai"]
+        ["[a1/a1|b1]", "một", "[a1|b1]", "", "hai"]
     );
     // At the end of the document a paragraph follows.
     let last = s.paragraph_count() - 1;
     paste(&mut s, &cells, (last, 3));
-    assert_eq!(shape(blocks(&s))[5..], ["hai", "[a1|b1]", ""]);
+    assert_eq!(shape(blocks(&s))[4..], ["hai", "[a1|b1]", ""]);
 }
 
 #[test]
@@ -184,14 +185,14 @@ fn part_of_a_table() {
     {
         t.rows[r].cells[1].props.v_merge = Some(m);
     }
-    let mut s = session(vec![Block::Table(t), para("")]);
+    let mut s = session(vec![Block::Table(t), para("x"), para("")]);
     // b2 to c3.
     let clip = copy(&mut s, (4, 0), (8, 2));
-    paste(&mut s, &clip, (9, 0));
-    let Block::Table(got) = &blocks(&s)[1] else {
+    paste(&mut s, &clip, (10, 0));
+    let Block::Table(got) = &blocks(&s)[2] else {
         panic!("table")
     };
-    assert_eq!(shape(&blocks(&s)[1..2]), ["[b2|c2/b3|c3]"]);
+    assert_eq!(shape(&blocks(&s)[2..3]), ["[b2|c2/b3|c3]"]);
     assert_eq!(got.grid.len(), 2);
     assert_eq!(got.props.width, Some(TableWidth::Dxa(Twips(6000))));
     let merge = |r: usize| got.rows[r].cells[0].props.v_merge;
@@ -210,17 +211,21 @@ fn a_selection_that_ends_in_a_table_takes_whole_rows() {
 
 #[test]
 fn a_table_in_a_cell() {
-    let mut s = session(vec![Block::Table(table(1, 2)), para("")]);
-    let clip = copy(&mut s, (0, 0), (1, 2));
+    // With text around it a table goes into the cell.
+    let clip = {
+        let mut s = session(vec![para("x"), Block::Table(table(1, 2)), para("")]);
+        copy(&mut s, (0, 1), (3, 0))
+    };
+    let mut s = session(vec![Block::Table(table(1, 2)), para("y"), para("")]);
     paste(&mut s, &clip, (0, 2));
     // The cell still ends with a paragraph.
-    assert_eq!(shape(blocks(&s)), ["[a1;[a1|b1];|b1]", ""]);
+    assert_eq!(shape(blocks(&s)), ["[a1;[a1|b1];|b1]", "y", ""]);
     // The nested one from inside, and the outer one with it.
     let inner = copy(&mut s, (1, 0), (2, 2));
     assert_eq!(inner.text, "a1\tb1");
     let outer = copy(&mut s, (0, 0), (4, 2));
-    paste(&mut s, &outer, (5, 0));
-    assert_eq!(shape(blocks(&s))[1], "[a1;[a1|b1];|b1]");
+    paste(&mut s, &outer, (6, 0));
+    assert_eq!(shape(blocks(&s))[2], "[a1;[a1|b1];|b1]");
 }
 
 #[test]

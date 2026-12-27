@@ -1116,10 +1116,10 @@ impl Session {
         &mut self,
         mut blocks: Vec<Block>,
         merge: bool,
-        whole: bool,
+        how: crate::clip_cells::How,
     ) -> Result<Selection> {
         if !merge {
-            return self.paste_blocks_inner(blocks, false, whole);
+            return self.paste_blocks_inner(blocks, false, how);
         }
         let dest = self.caret_direct_props();
         let doc = &self.doc;
@@ -1163,7 +1163,7 @@ impl Session {
             };
             *p = Paragraph::new(ParaProps { num, ..base }, para::rebuild(atoms));
         });
-        self.paste_blocks_inner(blocks, true, whole)
+        self.paste_blocks_inner(blocks, true, how)
     }
 }
 

@@ -48,6 +48,7 @@ mod ppt_time;
 mod protect;
 mod rules;
 pub mod sheet;
+mod turn;
 pub mod vba;
 // The project writer builds generated test and corpus files; the browser build
 // (WASM) only reads.

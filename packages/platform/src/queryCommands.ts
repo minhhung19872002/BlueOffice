@@ -53,6 +53,8 @@ export const DOC_QUERY_COMMANDS: readonly string[] = [
   // What dialogs, galleries and panes read when they open.
   'buildingBlockPreview',
   'equationTemplates',
+  'mathStructures',
+  'mathLatex',
   'pageLayout',
   'pictureArtisticPreviews',
   'revealFormatting',

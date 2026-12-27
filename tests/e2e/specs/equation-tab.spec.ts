@@ -1,0 +1,118 @@
+import { expect, test, type Page } from '@playwright/test';
+
+// The Equation tab (CORE-MATH-011): structures drawn by the engine and put at the caret, symbols
+// by set, LaTeX / UnicodeMath and the two forms of an equation.
+
+const cmd = (page: Page, id: string) => page.locator(`[data-command="${id}"]`).first();
+const linear = (page: Page) =>
+  page.getByTestId('equation-dialog').getByTestId('equation-input').inputValue();
+
+async function tab(page: Page, name: string) {
+  await page.getByRole('tab', { name, exact: true }).click();
+}
+
+async function newEquation(page: Page, text: string) {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1500, height: 900 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await tab(page, 'Insert');
+  await cmd(page, 'insert.equation').click();
+  const dialog = page.getByTestId('equation-dialog');
+  await dialog.getByTestId('equation-input').fill(text);
+  await dialog.getByTestId('equation-ok').click();
+  await expect(dialog).toHaveCount(0);
+  await tab(page, 'Equation');
+}
+
+/** The equation in the linear form, read in its dialog. */
+async function read(page: Page) {
+  await page.keyboard.press('Alt+=');
+  await expect(page.getByTestId('equation-dialog')).toBeVisible();
+  const text = await linear(page);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('equation-dialog')).toHaveCount(0);
+  return text;
+}
+
+test('structures and symbols are put into the equation', async ({ page }) => {
+  await newEquation(page, 'y=');
+  await cmd(page, 'equation.fraction').click();
+  const menu = page.getByTestId('structures-fraction');
+  await expect(menu.locator('[data-structure]')).toHaveCount(9);
+  // Drawn, with its empty places.
+  await expect(menu.locator('[data-structure="fraction/fractions/0"] rect')).toHaveCount(2);
+  await menu.locator('[data-structure="fraction/fractions/0"]').click();
+  await expect(page.getByTestId('bo-math-zone')).toBeVisible();
+  await page.getByTestId('equation-strip').locator('[data-symbol="∞"]').click();
+  await page.keyboard.press('Tab');
+  await cmd(page, 'equation.radical').click();
+  await page.locator('[data-structure="radical/radicals/0"]').click();
+  // A symbol of another set.
+  await page.getByTestId('equation-symbols').click();
+  await page.getByTestId('equation-symbol-set').selectOption('greek');
+  await page.getByTestId('equation-symbols-panel').locator('[data-symbol="β"]').click();
+  expect(await read(page)).toBe('y=∞/√β');
+});
+
+test('LaTeX is typed and the equation changes form', async ({ page }) => {
+  await newEquation(page, 'a/b');
+  await expect(cmd(page, 'equation.unicode')).toHaveAttribute('aria-pressed', 'true');
+  await cmd(page, 'equation.latex').click();
+  await expect(cmd(page, 'equation.latex')).toHaveAttribute('aria-pressed', 'true');
+  await cmd(page, 'equation.convert').click();
+  await cmd(page, 'equation.linear').click();
+  expect(await read(page)).toBe('\\frac{a}{b}');
+  await cmd(page, 'equation.convert').click();
+  await cmd(page, 'equation.professionalAll').click();
+  expect(await read(page)).toBe('a/b');
+});
+
+test('every structure menu opens with drawings', async ({ page }) => {
+  await newEquation(page, 'x');
+  for (const id of [
+    'fraction',
+    'script',
+    'radical',
+    'integral',
+    'largeOperator',
+    'bracket',
+    'function',
+    'accent',
+    'limitLog',
+    'operator',
+    'matrix',
+  ]) {
+    await cmd(page, `equation.${id}`).click();
+    const menu = page.getByTestId(`structures-${id}`);
+    await expect(menu.locator('[data-structure] svg').first()).toBeVisible();
+    // Names, not keys.
+    const names = await menu
+      .locator('[data-structure]')
+      .evaluateAll((l) => l.map((b) => b.getAttribute('aria-label') ?? ''));
+    expect(names.filter((n) => !n || n.includes('equation.'))).toEqual([]);
+    const box = await menu.boundingBox();
+    expect(box && box.y + box.height).toBeLessThanOrEqual(900);
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+  }
+});
+
+test('the frame selects the equation and changes how it stands', async ({ page }) => {
+  await newEquation(page, 'a/b');
+  await page.keyboard.press('ArrowLeft');
+  const zone = page.getByTestId('bo-math-zone');
+  await expect(zone).toBeVisible();
+  const inline = (await zone.boundingBox())!;
+  const handle = (await page.getByTestId('equation-handle').boundingBox())!;
+  expect(Math.abs(handle.x + handle.width - (inline.x - 2))).toBeLessThanOrEqual(1);
+  await page.getByTestId('equation-options').click();
+  const menu = page.getByTestId('equation-options-menu');
+  await menu.getByRole('menuitem', { name: 'Change to Display' }).click();
+  // On its own line, in the middle, the caret still in it.
+  await expect.poll(async () => (await zone.boundingBox())?.x ?? 0).toBeGreaterThan(inline.x + 100);
+  await page.getByTestId('equation-handle').click();
+  await expect(zone).toHaveCount(0);
+  await expect(page.locator('.bo-overlay .bo-sel')).toHaveCount(1);
+});

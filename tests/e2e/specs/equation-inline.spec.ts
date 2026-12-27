@@ -70,6 +70,7 @@ test('edits an equation in place', async ({ page }) => {
 
   // Into the equation (Equation tab): its box is shown; Esc leaves it.
   await page.getByRole('tab', { name: 'Phương trình', exact: true }).click();
+  await cmd(page, 'equation.menu').click();
   await cmd(page, 'equation.editInPlace').click();
   await expect(page.getByTestId('bo-math-zone')).toBeVisible();
   const zone = await box(page, 'bo-math-zone');
@@ -167,6 +168,7 @@ test('with track changes an in-place edit is one revision; rejecting it restores
     'true',
   );
   await page.getByRole('tab', { name: 'Phương trình', exact: true }).click();
+  await cmd(page, 'equation.menu').click();
   await cmd(page, 'equation.editInPlace').click();
   await expect(page.getByTestId('bo-math-zone')).toBeVisible();
   await page.keyboard.type('+c');

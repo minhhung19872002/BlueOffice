@@ -1,0 +1,3 @@
+linux: test -p bo-pptx -p bo-engine -p bo-binary -p bo-odf -p bo-math -p bo-ui -p bo-cli --no-fail-fast
+windows: clippy -p bo-pptx -p bo-engine -p bo-binary -p bo-odf -p bo-math -p bo-ui -p bo-cli --all-targets
+web: e2e slide-object-tabs.spec.ts slide-equation.spec.ts slide-rich.spec.ts slide-links-zoom.spec.ts slide-anim-build.spec.ts slide-anim-text-paths.spec.ts slide-show-more.spec.ts slide-show-tools.spec.ts slide-show-media.spec.ts slide-themes.spec.ts slide-actions.spec.ts slide-editing.spec.ts slide-ui.spec.ts slide-views.spec.ts

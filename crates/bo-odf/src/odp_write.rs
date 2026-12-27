@@ -1011,25 +1011,20 @@ fn write_drawing(
             ""
         }
     );
-    if let Some(paths) = s.path.as_ref().filter(|p| !p.is_empty() && !named) {
-        // §19.145 draw:enhanced-path in a view box of the shape's own size in EMU
-        // (§19.570 svg:viewBox), no shape type (`non-primitive`).
-        // §19.227 draw:text-areas: where the text stands in it.
-        let text = s.text_area.map_or_else(String::new, |[l, t, r, b]| {
-            format!(r#" draw:text-areas="{l} {t} {r} {b}""#)
-        });
-        let _ = write!(
-            out,
-            r#"<draw:enhanced-geometry svg:viewBox="0 0 {} {}"{mirror}{text} draw:enhanced-path="{}"/></draw:custom-shape>"#,
-            s.cx.max(1),
-            s.cy.max(1),
-            enhanced_path(paths)
-        );
-        return;
-    }
+    // The outline goes along with every shape, a named one too: see [`crate::outline`].
+    let outline = match s.path.as_ref().filter(|p| !p.is_empty()) {
+        Some(paths) => crate::outline::attributes(paths, s.text_area, s.cx, s.cy),
+        None => crate::outline::preset_attributes(&s.geometry, &[], s.cx, s.cy),
+    };
+    // No shape type (`non-primitive`) for a free outline.
+    let kind = if named || s.path.as_ref().is_none_or(Vec::is_empty) {
+        format!(r#" draw:type="{kind}""#)
+    } else {
+        String::new()
+    };
     let _ = write!(
         out,
-        r#"<draw:enhanced-geometry svg:viewBox="0 0 21600 21600"{mirror} draw:type="{kind}"/></draw:custom-shape>"#
+        "<draw:enhanced-geometry{mirror}{kind}{outline}/></draw:custom-shape>"
     );
 }
 
@@ -1084,35 +1079,6 @@ fn transition_attrs(t: &crate::odp_shapes::OdpTransition) -> String {
         }
     }
     a
-}
-
-/// The `draw:enhanced-path` of free outlines (§19.145: `M L Q C Z`, `F` nofill and `S`
-/// nostroke for the sub-path set, `N` ending it).
-fn enhanced_path(paths: &[crate::odp_shapes::OdpPath]) -> String {
-    use crate::odp_shapes::OdpSeg;
-    let mut d = String::new();
-    for p in paths {
-        for seg in &p.segs {
-            if !d.is_empty() {
-                d.push(' ');
-            }
-            let _ = match *seg {
-                OdpSeg::Move(x, y) => write!(d, "M {x} {y}"),
-                OdpSeg::Line(x, y) => write!(d, "L {x} {y}"),
-                OdpSeg::Quad(a, b, x, y) => write!(d, "Q {a} {b} {x} {y}"),
-                OdpSeg::Cubic(a, b, c, e, x, y) => write!(d, "C {a} {b} {c} {e} {x} {y}"),
-                OdpSeg::Close => write!(d, "Z"),
-            };
-        }
-        if !p.fill {
-            d.push_str(" F");
-        }
-        if !p.stroke {
-            d.push_str(" S");
-        }
-        d.push_str(" N");
-    }
-    d
 }
 
 /// `draw:fill` of the page style of a slide or master page.
@@ -2274,5 +2240,35 @@ mod tests {
         };
         let back = read_odp_deck(&write_odp_deck(&deck).unwrap()).unwrap();
         assert_eq!(back.slides[0].animations, animations);
+    }
+
+    /// Measured: a program drops every shape of a slide when a shape type of one of them comes
+    /// without its outline.
+    #[test]
+    fn shape_types_come_with_their_outline() {
+        let of = |geometry: &str| OdpShape {
+            geometry: geometry.into(),
+            cx: 200_000,
+            cy: 100_000,
+            ..OdpShape::default()
+        };
+        let deck = OdpDeck {
+            width: 12_192_000,
+            height: 6_858_000,
+            slides: vec![OdpSlide {
+                shapes: vec![of("rect"), of("roundRect"), of("ellipse")],
+                ..OdpSlide::default()
+            }],
+            ..OdpDeck::default()
+        };
+        let odp = write_odp_deck(&deck).unwrap();
+        let pkg = OdfPackage::read(&odp).unwrap();
+        let xml = String::from_utf8_lossy(pkg.file("content.xml").unwrap());
+        assert_eq!(xml.matches("<draw:enhanced-geometry").count(), 3);
+        assert_eq!(xml.matches("draw:enhanced-path=").count(), 3);
+        let back = &read_odp_deck(&odp).unwrap().slides[0].shapes;
+        let list: Vec<_> = back.iter().map(|s| s.geometry.as_str()).collect();
+        assert_eq!(list, ["rect", "roundRect", "ellipse"]);
+        assert!(back.iter().all(|s| s.path.is_none()));
     }
 }

@@ -44,12 +44,16 @@ mod datatools_cmd;
 mod deferred_tests;
 mod drawing_insert;
 mod edit_text;
+mod equation_cmd;
+#[cfg(test)]
+mod fit_tests;
 mod flash_cmd;
 mod forecast_cmd;
 mod format_cmd;
 mod formctl_cmd;
 mod formctl_print;
 mod home_cmd;
+mod ink_cmd;
 mod inspect_cmd;
 mod legacy;
 mod light_undo;
@@ -75,6 +79,9 @@ mod print_job;
 pub mod protect;
 pub mod query_cmd;
 mod quick_cmd;
+mod quick_pivot;
+#[cfg(test)]
+mod rich_edit_tests;
 #[cfg(test)]
 mod rtl_tests;
 mod saved_results;
@@ -127,10 +134,11 @@ pub(crate) fn drawing_cells(ws: &Worksheet, r: DrawingRef) -> Option<(CellRef, C
 
 /// SmartArt fallbacks ([MS-ODRAWXML] `dsp:drawing`) of every sheet, drawn as
 /// vector commands for the size of their anchor when the workbook is opened. The shape with key
-/// `typing` is drawn without its text.
+/// `typing` is drawn without its text, hand drawing only with `ink`.
 fn diagram_overlays(
     wb: &Workbook,
     typing: Option<&str>,
+    ink: bool,
     fonts: &mut FontManager,
 ) -> BTreeMap<String, DrawingOverlay> {
     const EMU_PER_PT: f64 = 12_700.0;
@@ -151,7 +159,7 @@ fn diagram_overlays(
         let g = SheetGeometry::new(ws, &wb.styles, fonts);
         // Groups of shapes (a diagram converted to shapes, or read from the file).
         for sg in &ws.shape_groups {
-            if sg.hidden {
+            if sg.hidden || (!ink && bo_xlsx::ink::part_of(&sg.grp_sp).is_some()) {
                 continue;
             }
             // A line may be flat: the drawing of it still needs a box.
@@ -685,7 +693,9 @@ pub struct SheetEngine {
     ui_language: bool,
     /// Paper of sheets whose page setup names none (§18.3.1.63 `paperSize` absent): the
     /// system's default paper ([`SheetEngine::set_default_paper`]); A4 when unset.
-    pub(crate) default_paper: Option<u32>,
+    default_paper: Option<u32>,
+    /// Without it the paper of the region is taken, once the engine follows the region.
+    region_paper: bool,
     undo: Vec<UndoEntry>,
     redo: Vec<UndoEntry>,
     /// Persistent formula engine: edits recalculate only their dependents.
@@ -718,6 +728,8 @@ pub struct SheetEngine {
     drawings_key: u64,
     /// Key of the shape whose text is being typed over it: drawn without its text.
     typing: Option<String>,
+    /// Review › Hide Ink: ink is not drawn. Not saved.
+    ink_hidden: bool,
     /// Package parts the document inspector drops on the next save.
     scrub: crate::inspect::package::Scrub,
     /// Core / extended document properties as read and edited (CORE-UI-002).
@@ -4135,6 +4147,17 @@ fn date_style(
     styles.add_xf(xf)
 }
 
+/// How texts put into cells came about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Entry {
+    /// Typed in place of what was there.
+    Typed,
+    /// The text that was there, changed: its parts keep their fonts.
+    Edited,
+    /// From elsewhere: none is marked as typed after an apostrophe (`quotePrefix`).
+    Pasted,
+}
+
 /// Cell `old` holding `text` as it is.
 fn text_cell(text: &str, old: Option<&Cell>) -> Cell {
     Cell {
@@ -4207,8 +4230,12 @@ impl SheetEngine {
     /// An engine with no workbook and no fonts.
     #[must_use]
     pub fn new() -> Self {
+        // Cells, comments, headers and footers are never kerned (measured black-box on screen and
+        // in print, three fonts); shapes only where they ask for it (§21.1.2.3.9 rPr/@kern).
+        let mut fonts = FontManager::new();
+        fonts.set_kerning(false);
         Self {
-            fonts: FontManager::new(),
+            fonts,
             name: String::new(),
             display_ppp: None,
             screen_ppp: None,
@@ -4221,6 +4248,7 @@ impl SheetEngine {
             locale: Locale::of_interface(),
             ui_language: false,
             default_paper: None,
+            region_paper: false,
             undo: Vec::new(),
             redo: Vec::new(),
             live: LiveCalc::new(),
@@ -4238,6 +4266,7 @@ impl SheetEngine {
             drawings: Arc::default(),
             drawings_key: 0,
             typing: None,
+            ink_hidden: false,
             scrub: crate::inspect::package::Scrub::default(),
             props: crate::props::PropsState::default(),
             sec: crate::security::FileSecurity::default(),
@@ -4283,12 +4312,13 @@ impl SheetEngine {
         self.fonts.set_system_fonts(index);
     }
 
-    /// Sets the clock used by `NOW()`/`TODAY()` (Unix milliseconds, UTC).
-    /// Browser hosts call it with `Date.now()` since WASM has no clock.
+    /// Sets the clock used by `NOW()`/`TODAY()`, date filters and printed dates: milliseconds
+    /// from 1970-01-01 00:00 on the user's clock to their local time (Unix time plus the
+    /// offset of the time zone), as both functions give the local time.
     #[allow(clippy::cast_precision_loss)]
-    pub fn set_now_ms(&mut self, unix_ms: u64) {
+    pub fn set_now_ms(&mut self, local_ms: u64) {
         // 1970-01-01 is serial 25569 in the 1900 date system.
-        let mut serial = unix_ms as f64 / 86_400_000.0 + 25_569.0;
+        let mut serial = local_ms as f64 / 86_400_000.0 + 25_569.0;
         if self.wb.as_deref().is_some_and(|w| w.date1904) {
             serial -= 1_462.0;
         }
@@ -4311,6 +4341,17 @@ impl SheetEngine {
     /// which follows the region (the desktop host passes the region's paper).
     pub fn set_default_paper(&mut self, size: Option<u32>) {
         self.default_paper = size;
+    }
+
+    /// The paper of sheets without a size of their own: the host's, else the default printer's
+    /// or the region's ([`crate::set_region_paper`]) for an engine that follows the region.
+    /// `None` is A4.
+    pub(crate) fn paper_unless_set(&self) -> Option<u32> {
+        self.default_paper.or_else(|| {
+            self.region_paper
+                .then(bo_sheet::numfmt::region_paper)
+                .flatten()
+        })
     }
 
     /// Number locale (separators, month names) values are shown with.
@@ -4339,6 +4380,7 @@ impl SheetEngine {
             return false;
         };
         self.locale = region.with_names_of(&self.locale);
+        self.region_paper = true;
         true
     }
 
@@ -4565,8 +4607,9 @@ impl SheetEngine {
                 }
             }
         }
-        self.drawings = Arc::new(diagram_overlays(&wb, None, &mut self.fonts));
+        self.drawings = Arc::new(diagram_overlays(&wb, None, true, &mut self.fonts));
         self.typing = None;
+        self.ink_hidden = false;
         self.drawings_key = diagrams_key(&wb);
         self.clip = None;
         self.collab = None;
@@ -4784,14 +4827,18 @@ impl SheetEngine {
     /// an edit was undone).
     pub(crate) fn refresh_drawings(&mut self) {
         let Some(wb) = self.wb.as_deref() else { return };
-        let key = match &self.typing {
+        let mut key = match &self.typing {
             Some(t) => typing_key(diagrams_key(wb), t),
             None => diagrams_key(wb),
         };
+        if self.ink_hidden {
+            key = typing_key(key, "/ink");
+        }
         if key != self.drawings_key {
             self.drawings = Arc::new(diagram_overlays(
                 wb,
                 self.typing.as_deref(),
+                !self.ink_hidden,
                 &mut self.fonts,
             ));
             self.drawings_key = key;
@@ -5294,18 +5341,29 @@ impl SheetEngine {
         cells: &[(u32, u32, String)],
         validate: bool,
     ) -> Result<Option<bo_sheet::validation::Rejection>> {
-        self.put_inputs(sheet, cells, validate, false)
+        self.put_inputs(sheet, cells, validate, Entry::Typed)
     }
 
-    /// [`SheetEngine::set_inputs_checked`]; `pasted`: the texts come from elsewhere, and none is
-    /// marked as typed after an apostrophe (`quotePrefix`).
+    /// Enters the text of a cell that was opened and changed (F2), not typed anew: parts of it
+    /// with fonts of their own keep them.
+    ///
+    /// # Errors
+    /// As for [`SheetEngine::set_input`].
+    pub fn edit_input(&mut self, sheet: usize, row: u32, col: u32, input: &str) -> Result<()> {
+        let cells = cmd::shown_inputs(self.sheet(sheet)?, vec![(row, col, input.to_owned())])?;
+        self.put_inputs(sheet, &cells, false, Entry::Edited)
+            .map(|_| ())
+    }
+
+    /// [`SheetEngine::set_inputs_checked`] for texts that came as `entry` tells.
     fn put_inputs(
         &mut self,
         sheet: usize,
         cells: &[(u32, u32, String)],
         validate: bool,
-        pasted: bool,
+        entry: Entry,
     ) -> Result<Option<bo_sheet::validation::Rejection>> {
+        let pasted = entry == Entry::Pasted;
         self.writable()?;
         // Linked workbooks typed by file name (`'[Prices.xlsx]P'!A1`) become link numbers.
         let mapped: Vec<(u32, u32, String)>;
@@ -5389,6 +5447,13 @@ impl SheetEngine {
             }
             match cell {
                 Some(mut c) => {
+                    if let (Entry::Edited, CellValue::Text(text), Some(CellValue::RichText(runs))) =
+                        (entry, &c.value, prev.as_ref().map(|p| &p.value))
+                    {
+                        if let Some(runs) = bo_sheet::rich::edited(runs, text) {
+                            c.value = CellValue::RichText(runs);
+                        }
+                    }
                     if input.starts_with('\'') && !pasted {
                         c.style = quoted_style(styles, c.style);
                     }
@@ -5438,6 +5503,7 @@ impl SheetEngine {
             return;
         };
         let metrics = geometry.metrics;
+        let ppp = geometry.screen.unwrap_or(bo_sheet::fit::PLAIN);
         let shown: Vec<f64> = candidates
             .iter()
             .map(|&(_, c)| geometry.col_width(c))
@@ -5455,8 +5521,9 @@ impl SheetEngine {
                 &mut self.fonts,
                 &self.locale,
                 metrics,
+                ppp,
             );
-            if let Some(need) = need.filter(|n| *n - bo_sheet::typed_width::SLACK > width + 0.01) {
+            if let Some((need, _)) = need.filter(|(_, shows)| *shows > width + 0.01) {
                 let e = wider.entry(c).or_insert(need);
                 *e = e.max(need);
             }

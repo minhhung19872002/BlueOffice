@@ -11,8 +11,10 @@ import { useTranslation } from '@blueoffice/i18n';
 import type {
   ChartRecommendation,
   CfRuleSpec,
+  PivotRecommendation,
   QuickAnalysisInfo,
   RecommendChartsResult,
+  RecommendPivotsResult,
   SheetCommand,
   SheetRange,
   SparklineType,
@@ -414,6 +416,130 @@ export function RecommendedChartsDialog({
           onClose();
         }}
       />
+    </Dialog>
+  );
+}
+
+/** Insert › Recommended PivotTables: the lists a range gives, with the first lines of each. */
+export function RecommendedPivotsDialog({
+  sheet,
+  range,
+  query,
+  onInsert,
+  onBlank,
+  onClose,
+}: {
+  sheet: number;
+  range: SheetRange;
+  query: <T>(cmd: SheetCommand) => Promise<T | null>;
+  onInsert: (range: SheetRange, pick: PivotRecommendation) => void | Promise<void>;
+  /** A pivot table without fields yet. */
+  onBlank: () => void;
+  onClose: () => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const [res, setRes] = useState<RecommendPivotsResult | null>(null);
+  const [picked, setPicked] = useState(0);
+  useEffect(() => {
+    let live = true;
+    void query<RecommendPivotsResult>({ cmd: 'recommendPivots', sheet, range }).then((r) => {
+      if (live) setRes(r ?? { range, fields: [], records: 0, pivots: [] });
+    });
+    return () => {
+      live = false;
+    };
+    // Asked once per dialog.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, sheet]);
+  const name = (p: PivotRecommendation) => {
+    const field = (f: number | undefined) => (f === undefined ? '' : (res?.fields[f] ?? ''));
+    const value = p.values[0];
+    return t(`quickAnalysis.pivots.${value?.function ?? 'count'}By`, {
+      value: field(value?.field),
+      row: field(p.rows[0]),
+    });
+  };
+  const number = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 2 });
+  const pivots = res?.pivots ?? [];
+  const insert = (i: number) => {
+    const pick = pivots[i];
+    if (!res || !pick) return;
+    onClose();
+    void onInsert(res.range, pick);
+  };
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={t('quickAnalysis.pivots.title')}
+      testId="recommended-pivots-dialog"
+      width={640}
+      footer={
+        <>
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onBlank();
+            }}
+          >
+            {t('quickAnalysis.pivots.blank')}
+          </button>
+          <button type="button" onClick={onClose}>
+            {t('sheetEditor.dlg.cancel')}
+          </button>
+          <button
+            type="button"
+            data-testid="recommended-pivots-ok"
+            disabled={!pivots.length}
+            onClick={() => insert(picked)}
+          >
+            {t('sheetEditor.dlg.ok')}
+          </button>
+        </>
+      }
+    >
+      <p className={css.hint}>
+        {!res
+          ? t('quickAnalysis.loading')
+          : pivots.length
+            ? t('quickAnalysis.pivots.hint')
+            : t('quickAnalysis.pivots.none')}
+      </p>
+      <div className={css.charts} data-testid="recommended-pivots">
+        {pivots.map((p, i) => (
+          <button
+            key={name(p)}
+            type="button"
+            aria-pressed={i === picked}
+            className={css.pivot}
+            onClick={() => setPicked(i)}
+            onDoubleClick={() => insert(i)}
+          >
+            <strong>{name(p)}</strong>
+            <table>
+              <tbody>
+                {p.lines.map(([item, value]) => (
+                  <tr key={item}>
+                    <td>{item || t('quickAnalysis.pivots.empty')}</td>
+                    <td>{number.format(value)}</td>
+                  </tr>
+                ))}
+                {p.items > p.lines.length && (
+                  <tr>
+                    <td>…</td>
+                    <td />
+                  </tr>
+                )}
+                <tr>
+                  <th scope="row">{t('quickAnalysis.pivots.total')}</th>
+                  <th>{number.format(p.total)}</th>
+                </tr>
+              </tbody>
+            </table>
+          </button>
+        ))}
+      </div>
     </Dialog>
   );
 }

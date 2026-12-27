@@ -24,8 +24,10 @@ mod picture;
 mod plain_controls;
 mod reader;
 mod shape;
+mod shape_ids;
 mod shapestyle;
 pub mod sigline;
+mod story_end;
 pub(crate) mod textfx;
 mod writer;
 

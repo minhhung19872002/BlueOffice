@@ -864,6 +864,21 @@ pub struct Table {
     pub rows: Vec<TableRow>,
     /// Unmodelled children.
     pub extra: Vec<Extra>,
+    /// Rows made higher than the file has them, for their text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raised: Option<Box<RaisedRows>>,
+}
+
+/// §21.1.3.18 tr `h` is the least height: rows lower than their text are raised when a deck is
+/// opened. The file's heights are written back until the table's own heights are edited.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct RaisedRows {
+    /// Row heights of the file, EMU.
+    pub stored: Vec<i64>,
+    /// Row heights after raising, EMU.
+    pub rows: Vec<i64>,
+    /// Frame height of the file and after raising, EMU.
+    pub frame: Option<(i64, i64)>,
 }
 
 // ---------------------------------------------------------------------------
@@ -1001,6 +1016,34 @@ pub struct GraphicFrame {
     /// picture fallback. The writer puts the frame back in its choice and keeps the rest.
     #[serde(default)]
     pub alt: Option<Box<XmlElement>>,
+}
+
+impl GraphicFrame {
+    /// The frame with the row heights of the file, when its table's rows were raised for their
+    /// text ([`RaisedRows`]) and not edited since.
+    #[must_use]
+    pub fn with_stored_rows(&self) -> Option<GraphicFrame> {
+        let GraphicContent::Table(t) = &self.content else {
+            return None;
+        };
+        let raised = t.raised.as_deref()?;
+        let now = t.rows.iter().map(|r| &r.h);
+        let height = self.xfrm.ext.map(|e| e.1);
+        if !now.eq(&raised.rows) || height != raised.frame.map(|f| f.1) {
+            return None;
+        }
+        let mut f = self.clone();
+        if let GraphicContent::Table(t) = &mut f.content {
+            for (r, h) in t.rows.iter_mut().zip(&raised.stored) {
+                r.h = *h;
+            }
+            t.raised = None;
+        }
+        if let (Some(ext), Some((stored, _))) = (f.xfrm.ext.as_mut(), raised.frame) {
+            ext.1 = stored;
+        }
+        Some(f)
+    }
 }
 
 /// Element of a shape tree.

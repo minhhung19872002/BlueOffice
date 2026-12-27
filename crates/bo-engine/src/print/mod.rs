@@ -432,6 +432,23 @@ impl Engine {
         )?)
     }
 
+    /// Every sheet of every copy of the job in `json`, for a printer that takes pixels
+    /// ([`Engine::sheet_pixels`]).
+    pub fn print_job(&mut self, json: &str) -> Result<Vec<PageList>> {
+        let o = PrintOptions::from_json(json)?;
+        let sheets = with_copies(self.print_sheets(&o)?, &o);
+        if sheets.is_empty() {
+            return Err(nothing());
+        }
+        Ok(sheets)
+    }
+
+    /// A sheet of [`Engine::print_job`] at `scale` pixels per point: width, height, RGBA.
+    pub fn sheet_pixels(&self, sheet: &PageList, scale: f32) -> Result<(u32, u32, Vec<u8>)> {
+        let pm = bo_raster::render_page_with(sheet, &self.fonts, scale, &self.image_source())?;
+        Ok((pm.width(), pm.height(), bo_raster::compose::to_rgba(&pm)))
+    }
+
     /// JSON variant of [`Engine::print_pdf`] (the WASM / Tauri bridge).
     pub fn print_pdf_json(&mut self, json: &str) -> Result<Vec<u8>> {
         self.print_pdf(&PrintOptions::from_json(json)?)

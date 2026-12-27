@@ -1,1 +1,3 @@
-windows: test -p bo-ui -p bo-sign --lib --test ltv --no-fail-fast
+windows: build --release -p bo-ocr --features helper
+windows: test -p bo-ocr --features helper --no-fail-fast
+windows: clippy -p bo-ocr --all-targets -- -D warnings

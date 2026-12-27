@@ -22,7 +22,7 @@ pub fn run(input: &Path, edits_json: &str, to: &str) -> Result<(Vec<u8>, Vec<Fil
         .to_ascii_lowercase();
     match ext.as_str() {
         "xlsx" | "xlsm" => {
-            let mut engine = bo_engine::SheetEngine::with_bundled_fonts();
+            let mut engine = crate::local_clock(bo_engine::SheetEngine::with_bundled_fonts());
             engine.open(&bytes, name)?;
             let report = engine.fill(&edits)?;
             let out = match to {

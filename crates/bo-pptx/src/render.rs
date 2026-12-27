@@ -11,9 +11,9 @@ use bo_drawingml::geom::{evaluate_pt, rect_geometry, Evaluated, FillMode, Seg};
 use bo_drawingml::props::parse_effects;
 use bo_layout::{end_size, ArrowDeco, LineDeco, PathPaint, ARROW_MIN_LINE};
 use bo_model::slide::{
-    Background, BlipFill, Color, CommonSlideData, Effect, Fill, GradientFill, GraphicContent,
-    GraphicFrame, Line, OuterShadow, Presentation, Rel, ShapeNode, ShapeStyle, TextBody, Theme,
-    Xfrm,
+    Autofit, Background, BlipFill, BodyProps, Color, CommonSlideData, Effect, Fill, GradientFill,
+    GraphicContent, GraphicFrame, Line, OuterShadow, Presentation, Rel, ShapeNode, ShapeStyle,
+    TextBody, Theme, Xfrm,
 };
 use bo_render::{Command, GradientStop, PageList, Paint, PathSeg, Rgba, Stroke};
 use bo_text::FontManager;
@@ -174,6 +174,8 @@ struct Ctx<'a> {
     part: &'a str,
     slide_number: usize,
     opts: &'a RenderOptions,
+    /// Shapes of a diagram: its text takes the scale it needs where none is stored.
+    diagram: bool,
 }
 
 impl Ctx<'_> {
@@ -466,6 +468,7 @@ fn make_ctx<'a>(
             index + 1
         },
         opts,
+        diagram: false,
     }
 }
 
@@ -715,108 +718,36 @@ fn seg_bounds(segs: &[PathSeg]) -> Option<[f32; 4]> {
     (b[0] <= b[2]).then_some(b)
 }
 
+/// The average colour of a preset pattern, and over it its pixels (which replace it: a transparent
+/// pattern has the pixels only).
 fn pattern_fill(preset: &str, fg: Rgba, bg: Rgba, segs: &[PathSeg], out: &mut Vec<Command>) {
-    // (horizontal, vertical, down-diagonal, up-diagonal, spacing pt, width pt)
-    let hatch = match preset {
-        "horz" => Some((true, false, false, false, 4.0, 0.75)),
-        "ltHorz" | "narHorz" => Some((true, false, false, false, 3.0, 0.5)),
-        "dkHorz" => Some((true, false, false, false, 4.0, 1.5)),
-        "wdHorz" | "dashHorz" => Some((true, false, false, false, 6.0, 0.75)),
-        "vert" => Some((false, true, false, false, 4.0, 0.75)),
-        "ltVert" | "narVert" => Some((false, true, false, false, 3.0, 0.5)),
-        "dkVert" => Some((false, true, false, false, 4.0, 1.5)),
-        "wdVert" | "dashVert" => Some((false, true, false, false, 6.0, 0.75)),
-        "dnDiag" | "ltDnDiag" | "dashDnDiag" => Some((false, false, true, false, 4.0, 0.6)),
-        "dkDnDiag" | "wdDnDiag" => Some((false, false, true, false, 4.0, 1.5)),
-        "upDiag" | "ltUpDiag" | "dashUpDiag" => Some((false, false, false, true, 4.0, 0.6)),
-        "dkUpDiag" | "wdUpDiag" => Some((false, false, false, true, 4.0, 1.5)),
-        "cross" | "smGrid" | "lgGrid" => Some((true, true, false, false, 4.0, 0.6)),
-        "diagCross" | "openDmnd" => Some((false, false, true, true, 4.0, 0.6)),
-        _ => None,
-    };
-    let Some((h, v, dn, up, gap, width)) = hatch else {
-        // The other presets: their average colour, and over it the pixels (which replace it: a
-        // transparent pattern has the pixels only).
-        let tile = crate::pattern::tile(preset);
-        let k = tile.map_or(0.5, crate::pattern::coverage);
-        if tile.is_none() || (fg.3 == 255 && bg.3 == 255) {
-            out.push(Command::Path {
-                segs: segs.to_vec(),
-                fill: Some(Paint::Solid {
-                    color: blend(fg, bg, k),
-                }),
-                stroke: None,
-            });
-        }
-        if let (Some(tile), Some([x0, y0, x1, y1])) = (tile, seg_bounds(segs)) {
-            out.push(Command::PushClipPath {
-                segs: segs.to_vec(),
-            });
-            out.push(Command::FillPattern {
-                x: x0,
-                y: y0,
-                w: x1 - x0,
-                h: y1 - y0,
-                tile,
-                fg,
-                bg,
-                paper: true,
-            });
-            out.push(Command::PopClip);
-        }
-        return;
-    };
-    out.push(Command::Path {
-        segs: segs.to_vec(),
-        fill: Some(Paint::Solid { color: bg }),
-        stroke: None,
-    });
-    let Some(b) = seg_bounds(segs) else {
-        return;
-    };
-    let (x0, y0, x1, y1) = (
-        f64::from(b[0]),
-        f64::from(b[1]),
-        f64::from(b[2]),
-        f64::from(b[3]),
-    );
-    let mut lines: Vec<PathSeg> = Vec::new();
-    let mut seg = |ax: f64, ay: f64, bx: f64, by: f64| {
-        lines.push(PathSeg::M(ax as f32, ay as f32));
-        lines.push(PathSeg::L(bx as f32, by as f32));
-    };
-    let span = (x1 - x0) + (y1 - y0);
-    let n = ((span / gap).ceil() as usize).min(2000);
-    for i in 0..=n {
-        let d = i as f64 * gap;
-        if h && y0 + d <= y1 {
-            seg(x0, y0 + d, x1, y0 + d);
-        }
-        if v && x0 + d <= x1 {
-            seg(x0 + d, y0, x0 + d, y1);
-        }
-        if dn {
-            seg(x0 + d - (y1 - y0), y0, x0 + d, y1);
-        }
-        if up {
-            seg(x0 + d - (y1 - y0), y1, x0 + d, y0);
-        }
+    let tile = crate::pattern::tile(preset);
+    let k = tile.map_or(0.5, crate::pattern::coverage);
+    if tile.is_none() || (fg.3 == 255 && bg.3 == 255) {
+        out.push(Command::Path {
+            segs: segs.to_vec(),
+            fill: Some(Paint::Solid {
+                color: blend(fg, bg, k),
+            }),
+            stroke: None,
+        });
     }
-    out.push(Command::PushClipPath {
-        segs: segs.to_vec(),
-    });
-    out.push(Command::Path {
-        segs: lines,
-        fill: None,
-        stroke: Some(Stroke {
-            width: width as f32,
-            color: fg,
-            dash: vec![],
-            cap: "butt".into(),
-            join: "miter".into(),
-        }),
-    });
-    out.push(Command::PopClip);
+    if let (Some(tile), Some([x0, y0, x1, y1])) = (tile, seg_bounds(segs)) {
+        out.push(Command::PushClipPath {
+            segs: segs.to_vec(),
+        });
+        out.push(Command::FillPattern {
+            x: x0,
+            y: y0,
+            w: x1 - x0,
+            h: y1 - y0,
+            tile,
+            fg,
+            bg,
+            paper: true,
+        });
+        out.push(Command::PopClip);
+    }
 }
 
 fn draw_image(
@@ -1264,8 +1195,9 @@ fn soft_edged(
     }
 }
 
-/// §20.1.8.32 glow: a soft band of the glow colour `rad` wide around the shape's
-/// outline, behind the shape (the outline grown by half the radius, blurred by it).
+/// §20.1.8.32 glow: a soft band of the glow colour around the shape's outline, behind the shape.
+/// Black-box measurement of the reference presentation app (2026-12-27, a square of 60 pt with
+/// glows of 3 to 30 pt): the edge is half covered 0.47 of the radius away, and blurred by 0.34.
 fn draw_glow(
     cx: &Ctx<'_>,
     glow: Option<&bo_model::slide::Glow>,
@@ -1290,8 +1222,8 @@ fn draw_glow(
         out.push(Command::BlurPath {
             segs: to_segs(&p.segs, aff),
             color,
-            radius: rad as f32,
-            spread: (rad / 2.0) as f32,
+            radius: (rad * 0.34) as f32,
+            spread: (rad * 0.47) as f32,
         });
     }
 }
@@ -1998,6 +1930,7 @@ fn draw_ink(
             min: frame.ch,
             margin: (0.0, 0.0),
             scale: frame.scale,
+            pen: frame.scale,
         },
     ));
     for p in paint(&traces, &place) {
@@ -2040,7 +1973,21 @@ fn draw_shape_text(
         part: cx.part,
         rels: cx.rels,
         followed: &cx.opts.followed,
+        stacked: false,
     };
+    // §21.1.2.1.3 normAutofit: diagrams are laid out anew for every size, without scales.
+    let mut bp = bp;
+    let bare = Autofit::Normal {
+        font_scale: None,
+        ln_spc_reduction: None,
+    };
+    if cx.diagram && bp.autofit.as_ref() == Some(&bare) {
+        let (scale, reduction) = crate::text_layout::text_fit(tb, &bp, &stack, rect, &env, fonts);
+        bp.autofit = Some(Autofit::Normal {
+            font_scale: Some((scale * 100_000.0).round() as i32),
+            ln_spc_reduction: Some((reduction * 100_000.0).round() as i32),
+        });
+    }
     let mut cmds = Vec::new();
     // Text rotation follows the shape unless bodyPr@upright is set.
     let fx = draw_text_fx(tb, &bp, &stack, rect, &env, fonts, &mut cmds);
@@ -2109,6 +2056,45 @@ pub fn shape_text_geometry(
     h: f64,
     fonts: &mut FontManager,
 ) -> Option<crate::text_layout::TextGeometry> {
+    use crate::text_layout::text_geometry;
+    Some(with_shape_text(
+        pres,
+        slide,
+        shape,
+        (w, h),
+        |tb, bp, st, rect, env| text_geometry(tb, bp, st, rect, env, fonts),
+    ))
+}
+
+/// Font scale and line spacing reduction (of 1) the text of a slide shape needs in a `w × h`
+/// box when it shrinks on overflow (§21.1.2.1.3 normAutofit).
+pub fn shape_text_fit(
+    pres: &Presentation,
+    slide: usize,
+    shape: &bo_model::slide::Shape,
+    w: f64,
+    h: f64,
+    fonts: &mut FontManager,
+) -> Option<(f64, f64)> {
+    use crate::text_layout::text_fit;
+    shape.text.as_ref()?;
+    Some(with_shape_text(
+        pres,
+        slide,
+        shape,
+        (w, h),
+        |tb, bp, st, rect, env| text_fit(tb, bp, st, rect, env, fonts),
+    ))
+}
+
+/// The text of a slide shape with all it is laid out with, in a box of `w × h`.
+fn with_shape_text<T>(
+    pres: &Presentation,
+    slide: usize,
+    shape: &bo_model::slide::Shape,
+    (w, h): (f64, f64),
+    f: impl FnOnce(&TextBody, &BodyProps, &TextStyleStack, [f64; 4], &TextEnv<'_>) -> T,
+) -> T {
     let level = Level::Slide(slide);
     let empty = TextBody::default();
     let tb = shape.text.as_ref().unwrap_or(&empty);
@@ -2131,10 +2117,9 @@ pub fn shape_text_geometry(
         part: "",
         rels: &[],
         followed: &[],
+        stacked: false,
     };
-    Some(crate::text_layout::text_geometry(
-        tb, &bp, &stack, rect, &env, fonts,
-    ))
+    f(tb, &bp, &stack, rect, &env)
 }
 
 /// Text style layers of table cells: presentation defaults and the master's
@@ -2242,6 +2227,11 @@ fn draw_frame(
             let mask = match &cx.opts.element_mask {
                 Some((id, ElementMask::DiagramShapes(k))) if *id == f.nv.id => Some(k),
                 _ => None,
+            };
+            let cx = &Ctx {
+                clr_map: cx.clr_map.clone(),
+                diagram: true,
+                ..*cx
             };
             for (k, node) in shapes.unwrap_or_default().iter().enumerate() {
                 if mask.is_some_and(|m| !m.contains(&k)) {
@@ -2402,6 +2392,7 @@ fn draw_chart_frame(
         part: cx.part,
         rels: cx.rels,
         followed: &cx.opts.followed,
+        stacked: false,
     };
     let stack = TextStyleStack::default();
     let color = |c: Option<&ChartColor>, i: usize| -> Rgba {
@@ -2641,6 +2632,7 @@ pub fn notes_text(
         part: &notes.info.part_name,
         rels: &notes.info.rels,
         followed: &[],
+        stacked: false,
     };
     let rect = [0.0, 0.0, width.max(1.0), 1.0e7];
     let geom = crate::text_layout::text_geometry(tb, &bp, &stack, rect, &env, fonts);

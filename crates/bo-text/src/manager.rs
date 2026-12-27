@@ -277,6 +277,8 @@ pub struct FontManager {
     shape_cache_bytes: usize,
     /// Shaping results are not cached (see [`FontManager::set_shape_caching`]).
     no_shape_cache: bool,
+    /// [`FontManager::shape`] and [`FontManager::measure`] leave pair kerning out.
+    no_kerning: bool,
     resolve_cache: HashMap<(String, bool, bool), Option<FaceId>>,
     /// Installed OS fonts, loaded per family on first use (native hosts that opt in).
     #[cfg(not(target_arch = "wasm32"))]
@@ -284,11 +286,16 @@ pub struct FontManager {
     /// Lower-case families whose system files were already read.
     #[cfg(not(target_arch = "wasm32"))]
     system_loaded: std::collections::HashSet<String>,
+    /// System files read for a family, with their faces (a file can hold two families).
+    #[cfg(not(target_arch = "wasm32"))]
+    system_files: HashMap<std::path::PathBuf, Vec<FaceId>>,
     /// (character, bold, italic) → the face that draws it when the text's own cannot.
     glyph_cache: HashMap<(char, bool, bool), Option<FaceId>>,
     /// Searches of every installed font done ([`MAX_FULL_SEARCHES`]).
     #[cfg(not(target_arch = "wasm32"))]
     full_searches: u32,
+    /// Advances in whole pixels by face and pixels per em.
+    pub(crate) pixels: HashMap<(FaceId, u16), crate::pixel::PixelFace>,
 }
 
 impl FontManager {
@@ -394,6 +401,17 @@ impl FontManager {
         self.no_shape_cache = !on;
     }
 
+    /// Whether [`FontManager::shape`] and [`FontManager::measure`] apply pair kerning (default).
+    /// Off for spreadsheets, whose text is set on plain advances.
+    pub fn set_kerning(&mut self, on: bool) {
+        self.no_kerning = !on;
+    }
+
+    /// See [`FontManager::set_kerning`].
+    pub fn kerning(&self) -> bool {
+        !self.no_kerning
+    }
+
     /// Number of cached shaping results (memory diagnostics).
     pub fn cached_shapes(&self) -> usize {
         self.shape_cache.len()
@@ -457,11 +475,34 @@ impl FontManager {
             return false;
         }
         for path in idx.files_of(family) {
+            if self.system_files.contains_key(path) {
+                continue;
+            }
             if let Ok(bytes) = std::fs::read(path) {
-                self.add_font(bytes);
+                let ids = self.add_font(bytes);
+                self.system_files.insert(path.clone(), ids);
             }
         }
         self.by_family.contains_key(family)
+    }
+
+    /// Whether the faces known as `family` all came with system files read for another
+    /// one: "Calibri Light" also belongs to the typographic family "Calibri" (OpenType
+    /// `name` ids 1 and 16), whose regular face is then still to be read.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn partly_loaded(&self, family: &str) -> bool {
+        !self.system_loaded.contains(family)
+            && self.by_family.get(family).is_some_and(|faces| {
+                faces
+                    .iter()
+                    .all(|f| self.system_files.values().any(|ids| ids.contains(f)))
+            })
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    #[allow(clippy::unused_self)]
+    fn partly_loaded(&self, _family: &str) -> bool {
+        false
     }
 
     #[cfg(target_arch = "wasm32")]
@@ -586,7 +627,7 @@ impl FontManager {
         for fam in candidates {
             // Loaded (bundled) family first, then the installed font of that name;
             // the metric-compatible substitute only when neither exists.
-            if !self.by_family.contains_key(fam) {
+            if !self.by_family.contains_key(fam) || self.partly_loaded(fam) {
                 self.load_system_family(fam);
             }
             if let Some(ids) = self.by_family.get(fam) {
@@ -620,6 +661,12 @@ impl FontManager {
     /// Does the face have a glyph for `c`?
     pub fn has_glyph(&self, id: FaceId, c: char) -> bool {
         self.face(id).is_some_and(|f| f.glyph_index(c).is_some())
+    }
+
+    /// The font file of a face, shared, and its index in it.
+    pub(crate) fn face_data(&self, id: FaceId) -> (Arc<Vec<u8>>, u32) {
+        let f = &self.faces[id.0 as usize];
+        (f.data.clone(), f.index)
     }
 
     /// Split `text` into runs of faces: `primary` where it has glyphs, otherwise a
@@ -833,7 +880,7 @@ impl FontManager {
 
     /// Shape `text` with `face`. Glyph metrics are in font units. Cached.
     pub fn shape(&mut self, id: FaceId, text: &str) -> Arc<[ShapedGlyph]> {
-        self.shape_kern(id, text, true)
+        self.shape_kern(id, text, !self.no_kerning)
     }
 
     /// Shape `text` with pair kerning on or off (OpenType `kern` feature; word

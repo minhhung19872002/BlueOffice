@@ -11,6 +11,7 @@ import type {
 import { DocController, type EditView } from '../src/controller';
 import { CopyInFlight } from '../src/clipboard/copyInFlight';
 import { ClipboardHistory } from '../src/clipboard/history';
+import { clipMark, withClipMark } from '../src/clipboard/mark';
 
 function result(over: Partial<EditResult> = {}): EditResult {
   return {
@@ -123,6 +124,16 @@ describe('copy in flight (CORE-MISC-003)', () => {
   });
 });
 
+describe('the mark of a copy', () => {
+  it('is on the first element that browsers keep', () => {
+    const page = '<body><!--StartFragment--><p><!--[if x]><span>a</span><![endif]--><span>b</span>';
+    const marked = withClipMark(page);
+    expect(clipMark(marked)).not.toBe('');
+    expect(marked).toMatch(/<!\[endif\]--><span data-bo-clip="[a-z0-9]+">b/);
+    expect(marked.match(/data-bo-clip/g)).toHaveLength(1);
+  });
+});
+
 describe('a copy of another window', () => {
   const HTML = '<div data-bo-clip="abc123"><p>a</p></div>';
 
@@ -197,6 +208,20 @@ describe('a copy of another window', () => {
       );
       if (commands.length > 1) expect(commands[0]).toMatchObject({ rtf: 'e1xydGYxIGF9', html });
     }
+  });
+
+  it('the document of a copy of a word processor is all of it', async () => {
+    const document = new TextEncoder().encode('doc');
+    const html = '<p>a</p>';
+    const { c, commands } = other({
+      read: async () => ({ text: 'a', html, document }),
+      direct: true,
+    });
+    await c.pasteFromClipboard();
+    // None in it: the page is used.
+    expect(commands.map((x) => x.cmd)).toEqual(['clipForms', 'paste']);
+    expect(commands[0]).toMatchObject({ document: 'ZG9j', html });
+    expect(commands[1]).toMatchObject({ html });
   });
 
   it('a copy is written as RTF where programs can take it, a cut too', async () => {

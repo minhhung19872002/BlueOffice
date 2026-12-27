@@ -1582,9 +1582,12 @@ fn src_rect(crop: &[i64; 4]) -> String {
 /// ([`crate::diagram::fit_drawing`]).
 pub(crate) const BODY: &str = r#"<a:bodyPr anchor="ctr" wrap="square" lIns="45720" rIns="45720" tIns="45720" bIns="45720"><a:normAutofit/></a:bodyPr>"#;
 
-/// Text size (pt) from the height of the box: about a quarter of it per line, 8–20 pt.
+/// Text size (pt) from the height of the box, 8–20 pt: a quarter of it for one line, and room for
+/// the smaller lines of sub-items below. Longer text gets smaller when the drawing is fitted
+/// ([`crate::diagram::fit_drawing`]).
 fn text_size(h: i64, lines: usize) -> i64 {
-    ((h / 12_700) / (3 * lines.max(1) as i64 + 1)).clamp(8, 20)
+    let more = lines.saturating_sub(1) as i64;
+    ((h / 12_700) * 5 / (20 + 6 * more)).clamp(8, 20)
 }
 
 /// The text of a node with its children's texts as further paragraphs (list and process layouts).

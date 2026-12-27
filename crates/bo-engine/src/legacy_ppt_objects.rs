@@ -6,7 +6,8 @@ use bo_model::slide::{AnimClass, AnimEffect, AnimOptions, AnimTrigger, Animation
 use bo_odf::OdpComment;
 use bo_pptx::build::{AnimSpec, ChartSpec, DeckSpec, MediaCall, MediaSpec, ShapeSpec};
 
-/// Contents of the deck that are not read, as keys of `legacy.lost` of the user interface.
+/// Contents of the deck that are not read, as keys of `legacy.lost` of the user interface;
+/// `pptRecovered`: the file is damaged and its slides were found by searching it.
 pub(crate) fn lost(deck: &PptDeck, out: &DeckSpec) -> Vec<&'static str> {
     let mut lost = Vec::new();
     let mut add = |key| {
@@ -40,6 +41,9 @@ pub(crate) fn lost(deck: &PptDeck, out: &DeckSpec) -> Vec<&'static str> {
     }
     if deck.slides.iter().any(|s| s.old_animations) {
         add("animations");
+    }
+    if deck.recovered {
+        add("pptRecovered");
     }
     lost
 }

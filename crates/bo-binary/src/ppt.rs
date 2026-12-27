@@ -79,6 +79,9 @@ pub struct PptDeck {
     pub shows: Vec<PptShow>,
     /// Compound files with the workbooks of its charts, by [`crate::PptObject::Chart`].
     pub charts: Vec<Vec<u8>>,
+    /// The directory or the slide list of the file is damaged: what stands here was found by
+    /// searching the file, slides that had been deleted may be among it.
+    pub recovered: bool,
 }
 
 /// A master: MainMasterContainer (§2.5.3) or a title master (a SlideContainer in the list of
@@ -412,15 +415,19 @@ pub(crate) fn parse_ppt_with(
         Some(Ok(d)) => d,
         _ => (HashMap::new(), None),
     };
-    let doc_off = doc_ref
+    let listed = doc_ref
         .and_then(|r| persist.get(&r).copied())
         .filter(|&o| header(doc, o as usize).is_ok_and(|h| h.typ == RT_DOCUMENT))
-        .map(|o| o as usize)
+        .map(|o| o as usize);
+    let doc_off = listed
         .or_else(|| scan_top_level(doc, RT_DOCUMENT).first().copied())
         .ok_or_else(|| BinaryError::Missing("DocumentContainer".into()))?;
     let (_, doc_body) = record_at(doc, doc_off)?;
 
-    let mut deck = PptDeck::default();
+    let mut deck = PptDeck {
+        recovered: listed.is_none(),
+        ..PptDeck::default()
+    };
     let mut slide_lists: Vec<Vec<(u32, u32, Vec<PptText>)>> = vec![Vec::new(); 3];
     let mut list_texts: Vec<Vec<ListText<'_>>> = Vec::new();
     let mut ctx = DrawCtx::default();
@@ -653,6 +660,7 @@ pub(crate) fn parse_ppt_with(
                 collect_texts(body, 0, &mut slide.texts);
                 read_slide(&mut slide, body, &[], i);
                 deck.slides.push(slide);
+                deck.recovered = true;
             }
         }
     }
@@ -983,7 +991,7 @@ pub(crate) mod tests {
         let deck = read_ppt(&sample_ppt()).unwrap();
         assert_eq!(deck.slide_width, 9_144_000);
         assert_eq!(deck.slide_height, 5_143_500);
-        assert!(deck.has_macros);
+        assert!(deck.has_macros && !deck.recovered);
         assert_eq!(deck.slides.len(), 2);
         let s1 = &deck.slides[0];
         assert_eq!(s1.slide_id, 256);
@@ -1009,13 +1017,27 @@ pub(crate) mod tests {
         ))
         .unwrap();
         assert_eq!(deck.slides.len(), 1);
+        assert!(!deck.recovered);
         assert!(!format!("{deck:?}").contains("Kết thúc"));
+    }
+
+    #[test]
+    fn slides_found_without_a_list_are_said_to_be_recovered() {
+        let (mut doc, cu) = sample_streams(false);
+        for entry in [slide_persist(2, 256), slide_persist(3, 257)] {
+            let at = doc.windows(entry.len()).position(|w| w == entry).unwrap();
+            doc[at + 2..at + 4].copy_from_slice(&[0, 0]);
+        }
+        let deck = parse_ppt(&doc, Some(&cu)).unwrap();
+        assert_eq!(deck.slides.len(), 2);
+        assert!(deck.recovered);
     }
 
     #[test]
     fn fallback_without_current_user() {
         let (doc, _) = sample_streams(false);
         let deck = parse_ppt(&doc, None).unwrap();
+        assert!(deck.recovered);
         // Without the persist directory the slide list cannot be resolved to
         // drawings, but its text is still read.
         assert_eq!(deck.slides.len(), 2);

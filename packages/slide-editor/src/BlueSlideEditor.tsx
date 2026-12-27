@@ -86,6 +86,7 @@ import {
   translateSelectedShapes,
   writeShapeTexts,
 } from './translate';
+import { lostText } from './lostNotice';
 import { TypedText, useTypedPart } from './typedText';
 import { SLIDE_AI_COMMANDS, slideAiFeatures } from './slideAi';
 import { slideReplaceWord, slideWordAtCaret, wordInText } from './thesaurus';
@@ -6523,11 +6524,7 @@ function SlideEditorInner({
       )}
       {lostNotice.length > 0 && view === 'normal' && (
         <div className={styles.macroBar} role="status" data-testid="lost-notice">
-          <span>
-            {t('legacy.lost.pptNotice', {
-              parts: lostNotice.map((k) => t(`legacy.lost.${k}`)).join(', '),
-            })}
-          </span>
+          <span>{lostText(lostNotice, t)}</span>
           <button type="button" onClick={() => setLostNotice([])}>
             {t('security.dismiss')}
           </button>

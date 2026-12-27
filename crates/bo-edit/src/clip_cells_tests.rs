@@ -44,7 +44,7 @@ fn shown(s: &Session) -> String {
             p.runs.retain(|r| r.props.del.is_none());
             p.plain_text()
         };
-        c.blocks.iter().map(live).collect::<Vec<_>>().join("")
+        c.blocks.iter().map(live).collect::<String>()
     };
     let row = |r: &Row| r.cells.iter().map(cell).collect::<Vec<_>>().join(" ");
     t.rows.iter().map(row).collect::<Vec<_>>().join("/")

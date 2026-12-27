@@ -76,17 +76,14 @@ fn attribute(tag: &str, name: &str) -> Option<std::ops::Range<usize>> {
             continue;
         }
         let v = v + 1;
-        return match tag.as_bytes().get(v)? {
-            q @ (b'"' | b'\'') => {
-                let end = tag.get(v + 1..)?.find(char::from(*q))?;
-                Some(v + 1..v + 1 + end)
-            }
-            _ => {
-                let rest = tag.get(v..)?;
-                let end = rest.find(|c: char| c.is_whitespace() || c == '>');
-                Some(v..v + end.unwrap_or(rest.len()))
-            }
-        };
+        let q = *tag.as_bytes().get(v)?;
+        if matches!(q, b'"' | b'\'') {
+            let end = tag.get(v + 1..)?.find(char::from(q))?;
+            return Some(v + 1..v + 1 + end);
+        }
+        let rest = tag.get(v..)?;
+        let end = rest.find(|c: char| c.is_whitespace() || c == '>');
+        return Some(v..v + end.unwrap_or(rest.len()));
     }
 }
 

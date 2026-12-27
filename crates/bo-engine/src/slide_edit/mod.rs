@@ -6036,7 +6036,7 @@ impl Engine {
                                 layout: layout.as_deref(),
                                 of: of.as_deref(),
                                 size: (width.unwrap_or(96.0), height.unwrap_or(64.0)),
-                                theme: theme,
+                                theme,
                             };
                             match crate::smartart::layout_previews_of(look, &what, fonts) {
                                 Ok(v) => out.smartart_previews = Some(v),

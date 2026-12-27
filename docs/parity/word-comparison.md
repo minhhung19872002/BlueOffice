@@ -58,7 +58,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Font › Text Effects and Typography | Text effects and typography | Có | 6 mẫu riêng + viền, bóng, phản chiếu, phát sáng, kiểu số, chữ ghép, bộ kiểu |
 | Font › Highlight, Font Color | Highlight, Font colour | Có | |
 | Font › hộp thoại Font (Ctrl+D) | Character effects…, Set as default (phông, cỡ của vùng chọn cho tài liệu này) | Có | Set as default chưa có lựa chọn "mọi tài liệu mới" |
-| Font › Phonetic Guide, Enclose characters | Pronunciation guide…, Two lines in one… | Một phần | chưa có Enclose characters |
+| Font › Phonetic Guide, Enclose characters | Phonetic Guide, Enclose Characters, Two lines in one | Có | |
 | Paragraph › Bullets, Numbering (+ thư viện) | Bullets, Numbering, thư viện | Có | |
 | Paragraph › Multilevel List | Multilevel list | Có | |
 | Paragraph › Decrease / Increase Indent | Có | Có | |
@@ -74,7 +74,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Editing › Find (Navigation) | Find | Có | CORE-FIND-001 |
 | Editing › Replace | Replace | Có | |
 | Editing › Find › Go To (Ctrl+G) | Go to | Có | trang, phần, đề mục, bình luận; số hoặc ±n; chưa có dòng, bookmark, chú thích, bảng |
-| Editing › Select (All, Objects, Similar formatting, Selection Pane) | Select all; chọn khối Alt+kéo / Ctrl+Shift+F8 | Một phần | chưa có Select Objects, Similar formatting, Selection Pane |
+| Editing › Select (All, Objects, Similar formatting, Selection Pane) | Select All, Select Objects, Select Text with Similar Formatting, Selection Pane | Có | |
 | Voice › Dictate | Dictate | Có | qua provider |
 | Editor (kiểm tra văn bản) | Home › Editor, Review › Spelling and grammar | Có | chính tả + ngữ pháp; chưa có gợi ý văn phong (Refinements) |
 | Add-ins | Add-in (ADR-0014) | Một phần | danh mục tổ chức, mặc định tắt |
@@ -91,13 +91,13 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Illustrations › Pictures | Picture | Có | |
 | Illustrations › Shapes | Shapes (14 hình: chữ nhật, bầu dục, tam giác, thoi, đa giác, mũi tên, sao, chú thích) | Một phần | chọn hình rồi kéo trên trang để vẽ (bấm: cỡ mặc định, Esc huỷ), kéo thân để dời, góc dưới phải để đổi cỡ; chưa đủ thư viện hình, chưa có tay nắm ở các cạnh |
 | Illustrations › Icons | Icons | Có | thư viện riêng |
-| Illustrations › 3D Models | — | Chưa | có ở BlueSlide |
+| Illustrations › 3D Models | 3D Models (tệp từ máy, tab 3D Model) | Có | |
 | Illustrations › SmartArt | Smart diagram | Có | |
 | Illustrations › Chart | Chart | Có | |
 | Illustrations › Screenshot | Screenshot, Screen clipping | Có | cửa sổ / màn hình chọn trong trình chọn của hệ thống (getDisplayMedia) thay cho ô thu nhỏ; cắt vùng bằng kéo chuột hoặc chèn cả màn hình |
 | Media › Online Video | Online video | Một phần | ảnh xem trước tự vẽ (tiêu đề, tên miền) + dòng liên kết tới video, không tải gì về; chưa phát video trong tài liệu (cần engine) |
 | Links › Link | Insert link | Có | |
-| Links › Bookmark | — | Chưa | engine đọc / giữ bookmark, chưa có lệnh chèn |
+| Links › Bookmark | Bookmark (thêm, xoá, đi tới) | Có | |
 | Links › Cross-reference | References › Cross-reference | Có | Word có ở cả hai tab |
 | Comments › Comment | Insert › Comments, Review › New comment | Có | |
 | Header & Footer › Header, Footer, Page Number | Header, Footer, Page number | Có | |
@@ -116,10 +116,10 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 
 | Word | BlueDoc | Trạng thái | Ghi chú |
 |---|---|---|---|
-| Tab Draw (bút, bút dạ, tẩy, chọn lasso) | — | Chưa | mực InkML có ở BlueSlide (CORE-INK-001), chưa có trong BlueDoc |
-| Ink to Shape / Ink to Math | — | Chưa | |
-| Drawing Canvas | — | Chưa | |
-| Replay ink | — | Chưa | |
+| Tab Draw (bút, bút dạ, tẩy, chọn lasso) | Tab Draw: chọn, lasso, tẩy nét / tẩy điểm, bút, bút dạ, vẽ bằng ngón tay | Có | |
+| Ink to Shape / Ink to Math | Ink to Shape, tự nhận hình | Một phần | Ink to Math chưa cần (xem dưới) |
+| Drawing Canvas | Drawing Canvas | Có | |
+| Replay ink | Ink Replay | Có | |
 
 ## Design
 
@@ -141,7 +141,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Word | BlueDoc | Trạng thái | Ghi chú |
 |---|---|---|---|
 | Page Setup › Margins, Orientation, Size, Columns | Có đủ | Có | |
-| Page Setup › Breaks | Breaks (trang, xuống dòng, 4 kiểu section) | Một phần | chưa có ngắt cột (cần lệnh engine) |
+| Page Setup › Breaks | Breaks (trang, cột, xuống dòng, 4 kiểu section) | Có | |
 | Page Setup › Line Numbers | Line numbers | Có | |
 | Page Setup › Hyphenation | Hyphenation | Có | quy tắc riêng, ADR-0011 |
 | Page Setup › Text Direction | Page text direction | Có | |
@@ -151,8 +151,8 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Arrange › Position | Picture position | Một phần | chỉ ảnh trôi nổi, tắt khi không chọn ảnh |
 | Arrange › Wrap Text | Wrap text (7 kiểu) | Có | ở Layout và Picture tools; chưa có Edit Wrap Points |
 | Arrange › Bring Forward / Send Backward | Bring forward / to front, Send backward / to back | Có | |
-| Arrange › Selection Pane | — | Chưa | |
-| Arrange › Align, Group, Rotate | Align (6 cạnh theo lề), Rotate 90° / lật ngang, dọc | Một phần | chưa có Group (chưa có hình trong BlueDoc), căn theo trang |
+| Arrange › Selection Pane | Selection Pane | Có | |
+| Arrange › Align, Group, Rotate | Align, Group / Ungroup, Rotate | Có | |
 
 ## References
 
@@ -181,7 +181,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Start Mail Merge (kiểu tài liệu, trình hướng dẫn) | Step-by-step merge wizard | Có | ngăn tác vụ 5 bước (kiểu tài liệu, người nhận, soạn thư, xem trước, hoàn tất) dùng các lệnh Mailings |
 | Select Recipients | Select recipients | Có | CSV / sổ tính / danh sách mới |
 | Edit Recipient List | Edit recipient list | Có | bật khi đã có nguồn |
-| Highlight Merge Fields | — | Chưa | |
+| Highlight Merge Fields | Highlight Merge Fields | Có | |
 | Address Block, Greeting Line | Address block, Greeting line | Một phần | ghép từ cột của nguồn (tên, địa chỉ, thành phố…); có Match Fields; chưa có trường ADDRESSBLOCK / GREETINGLINE |
 | Insert Merge Field | Insert merge field | Có | |
 | Rules | Rules | Có | |
@@ -212,7 +212,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Compare › Compare, Combine, Show Source Documents | Compare…, Combine… (hai tài liệu tuỳ chọn), Hide / Show Original / Revised / Both | Có | chưa có bảng chọn loại khác biệt (định dạng, hoa thường, khoảng trắng…) |
 | Protect › Block Authors | — | Ngoài phạm vi | cần SharePoint |
 | Protect › Restrict Editing | Save with password, Restrict to form filling… | Một phần | chưa có ngoại lệ theo người dùng |
-| Ink › Hide Ink | — | Chưa | |
+| Ink › Hide Ink | Hide Ink, Delete Ink | Có | |
 | OneNote › Linked Notes | — | Ngoài phạm vi | |
 | Check administrative format (NĐ 30) | Check administrative format | Cố ý khác | tính năng riêng cho văn bản hành chính Việt Nam |
 
@@ -242,14 +242,14 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 
 | Word | BlueDoc | Trạng thái | Ghi chú |
 |---|---|---|---|
-| Table Design (kiểu bảng, shading, borders) | Table styles (8 kiểu riêng), Table style options (6 ô), bút viền (kiểu, độ dày, màu) + menu 10 kiểu viền, tô nền | Một phần | Border Painter tô viền ngoài theo bút cho ô được bấm / kéo qua (chưa tô từng cạnh như bản desktop); chưa có New Table Style |
+| Table Design (kiểu bảng, shading, borders) | Table styles (bộ kiểu riêng), New / Modify Table Style, Table Style Options, bút viền, Border Painter, Border Sampler, Shading | Có | viền đặt cho cả bảng ghi ở mức bảng |
 | Table Layout (chèn / xoá / gộp / tách, kích thước, căn, sort, formula, convert) | Table tools | Có | |
-| Picture Format (điều chỉnh, kiểu, viền, hiệu ứng, crop, alt text, wrap) | Picture Format: Corrections, Color, Transparency, Remove background, Crop (fill / fit / tuỳ chỉnh), Compress, Change, Reset, chuyển SVG thành hình, Picture position | Một phần | có nhóm Arrange (wrap, lớp, căn, xoay); chưa có kiểu ảnh, viền, hiệu ứng, alt text (engine đã có lệnh, cần build lại WASM) |
+| Picture Format (điều chỉnh, kiểu, viền, hiệu ứng, crop, alt text, wrap) | Corrections, Color, Artistic Effects, Transparency, Remove Background, dải kiểu ảnh, viền, hiệu ứng, bố cục, Crop, Alt Text, Arrange, Size | Có | |
 | Header & Footer (khác trang đầu / chẵn lẻ, liên kết, vị trí) | Header & footer tools | Có | |
 | Equation (công cụ, ký hiệu, cấu trúc) | Equation tools | Có | sửa tại chỗ ADR-0015 |
 | Chart Design / Format | Chart tools | Có | |
 | SmartArt Design / Format | SmartArt tools | Có | |
-| Shape Format | Shape Format: Shape fill, Shape outline (màu, độ dày), Change shape | Một phần | chưa có kiểu hình, hiệu ứng, WordArt, Arrange cho hình (lệnh ảnh của engine chưa nhận hình); dời / đổi cỡ bằng chuột có (góc dưới phải) |
+| Shape Format | Shape Styles, Fill, Outline, Effects, WordArt Styles (có Transform), Text, Arrange, Size, ngăn Format Shape | Có | chưa sửa được đường kẻ chuyển sắc trong ngăn; ảnh / hình trong đầu trang sửa tại chỗ |
 
 ## Ngoài ribbon
 
@@ -269,26 +269,26 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Quick Access Toolbar tuỳ biến | Có | Có | |
 | Copilot | — | Ngoài phạm vi | |
 
-## Tổng (2026-12-15)
+## Tổng (2026-12-28)
 
 | Phần | Có | Một phần | Chưa | Cố ý khác | Ngoài phạm vi | Hàng |
 |---|---|---|---|---|---|---|
 | File (Backstage) | 18 | 3 | 0 | 2 | 2 | 25 |
-| Home | 31 | 4 | 0 | 0 | 1 | 36 |
-| Insert | 19 | 6 | 2 | 0 | 0 | 27 |
-| Draw | 0 | 0 | 4 | 0 | 0 | 4 |
-| Design | 9 | 1 | 0 | 0 | 0 | 10 |
-| Layout | 9 | 3 | 1 | 0 | 0 | 13 |
+| Home | 33 | 2 | 0 | 0 | 1 | 36 |
+| Insert | 22 | 5 | 0 | 0 | 0 | 27 |
+| Draw | 3 | 1 | 0 | 0 | 0 | 4 |
+| Design | 10 | 0 | 0 | 0 | 0 | 10 |
+| Layout | 12 | 1 | 0 | 0 | 0 | 13 |
 | References | 12 | 0 | 0 | 1 | 1 | 14 |
-| Mailings | 10 | 2 | 1 | 0 | 0 | 13 |
-| Review | 15 | 1 | 1 | 1 | 2 | 20 |
+| Mailings | 11 | 2 | 0 | 0 | 0 | 13 |
+| Review | 16 | 1 | 0 | 1 | 2 | 20 |
 | View | 9 | 0 | 0 | 1 | 1 | 11 |
 | Help | 0 | 1 | 0 | 0 | 0 | 1 |
-| Tab ngữ cảnh | 5 | 3 | 0 | 0 | 0 | 8 |
+| Tab ngữ cảnh | 8 | 0 | 0 | 0 | 0 | 8 |
 | Ngoài ribbon | 11 | 1 | 0 | 0 | 1 | 13 |
-| **Tổng** | **148** | **25** | **9** | **5** | **8** | **195** |
+| **Tổng** | **165** | **17** | **0** | **5** | **8** | **195** |
 
-Đạt (Có + Cố ý khác + ½ Một phần, không tính Ngoài phạm vi): 165.5/187 = 89 %
+Đạt (Có + Cố ý khác + ½ Một phần, không tính Ngoài phạm vi): 178.5/187 = 95 %
 
 ## Không hiện trong giao diện (chủ dự án chưa cần, 2026-12-28)
 

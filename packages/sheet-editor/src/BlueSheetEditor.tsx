@@ -226,6 +226,7 @@ import {
   type MutableRefObject,
   type ReactNode,
 } from 'react';
+import { flushSync } from 'react-dom';
 import {
   CommandRegistry,
   FileBackstage,
@@ -406,6 +407,7 @@ import {
   registerCellMediaCommands,
   sheetMediaSource,
 } from './cellMedia';
+import { EditOpening, playKeys, putText } from './cellTyping';
 import { SHEET_LESSONS } from './lessons';
 import type {
   CellMediaState,
@@ -1778,8 +1780,15 @@ function SheetEditorInner({
    * the cell the commit had moved to, still on its way, must not blank the formula bar.
    */
   const holdBar = useRef(false);
+  /** The cell whose content the formula bar shows. */
+  const barCell = useRef<(CellPos & { sheet: number }) | null>(null);
   useEffect(() => {
     if (!host || !info) return;
+    const showInBar = (input: string) => {
+      if (edit || holdBar.current) return;
+      barCell.current = { sheet, ...selection.active };
+      setBarText(input);
+    };
     // An edit given back after a refused entry is shown again: drop the hold.
     if (edit) holdBar.current = false;
     const r = rangeOf(selection);
@@ -1789,7 +1798,7 @@ function SheetEditorInner({
       void host
         .cell(sheet, selection.active.row, selection.active.col)
         .then((cell) => {
-          if (!cancelled && !edit && !holdBar.current) setBarText(cell.input);
+          if (!cancelled) showInBar(cell.input);
         })
         .catch(() => {});
       return () => {
@@ -1811,7 +1820,7 @@ function SheetEditorInner({
       if (cancelled) return;
       setSelRect(px(rect));
       setActiveRect(px(act));
-      if (!edit && !holdBar.current) setBarText(cell.input);
+      showInBar(cell.input);
     })().catch(() => {});
     return () => {
       cancelled = true;
@@ -2207,11 +2216,34 @@ function SheetEditorInner({
     // next frame for an input that is only rendered by this update.
     inputRef.current?.focus({ preventScroll: true });
     requestAnimationFrame(() => {
+      // Another text box was clicked meanwhile: what is typed goes there.
+      if (document.activeElement === barRef.current) return;
       if (!shapeText.current?.focus()) inputRef.current?.focus({ preventScroll: true });
     });
   }, []);
 
   // ------------------------------------------------------------- editing
+
+  /** Keys pressed while an edit waits for the content of its cell. */
+  const [opening] = useState(() => new EditOpening());
+  /** The entries being made (checked and written by the engine). */
+  const entering = useRef<Promise<unknown>>(Promise.resolve());
+  /** Counts what is typed and entered: an answer to an earlier state is not used. */
+  const typed = useRef(0);
+  /** The editor in use: the cell's or the formula bar. */
+  const editInput = useCallback(
+    () => (lastInput.current === 'bar' ? barRef.current : inputRef.current),
+    [],
+  );
+  /** Shows `text` in both editors, with `from..to` selected in the one in use. */
+  const putEditText = useCallback(
+    (text: string, from: number, to = from) => {
+      for (const el of [inputRef.current, barRef.current])
+        if (el && el.value !== text) el.value = text;
+      putText(editInput, text, from, to);
+    },
+    [editInput],
+  );
 
   const refreshInfo = useCallback(async () => {
     if (!host) return;
@@ -2876,7 +2908,7 @@ function SheetEditorInner({
   );
 
   /** Enters what is being typed; `false`: refused, the cell editor stays or the cell is as it was. */
-  const commit = useCallback(
+  const enter = useCallback(
     async (
       next?: Selection,
       acceptFlash = false,
@@ -2886,6 +2918,7 @@ function SheetEditorInner({
         if (next) setSelection(next);
         return true;
       }
+      typed.current += 1;
       const e = entry;
       const hint = flashHintRef.current;
       setFlashHint(null);
@@ -2994,6 +3027,15 @@ function SheetEditorInner({
     [host, edit, sheet, refreshInfo, fail, focusInput, hasRule, askEntry, t],
   );
 
+  const commit = useCallback(
+    (...entry: Parameters<typeof enter>): Promise<boolean> => {
+      const made = enter(...entry);
+      entering.current = Promise.allSettled([entering.current, made]);
+      return made;
+    },
+    [enter],
+  );
+
   /** Enters the text being typed in a cell; `null` when there is none. */
   const [entry] = useState(() => {
     let settle: (() => Promise<boolean>) | null = null;
@@ -3014,17 +3056,45 @@ function SheetEditorInner({
     focusInput();
   }, [focusInput]);
 
+  /**
+   * Opens the cell editor with `initial`, or with the content of the cell (`at`, else the
+   * active one). Keys pressed until the content is there go into the edit in their order.
+   */
   const startEdit = useCallback(
-    async (inPlace: boolean, initial?: string) => {
-      if (!host) return;
-      const pos = selection.active;
-      const text = initial ?? editableInput(await host.cell(sheet, pos.row, pos.col));
-      setEdit({ pos, text, inPlace, sheet });
-      setBarText(text);
-      if (inputRef.current) inputRef.current.value = text;
-      focusInput();
+    async (inPlace: boolean, initial?: string, at?: CellPos): Promise<string | null> => {
+      if (!host) return null;
+      const pos = at ?? selection.active;
+      const inBar = !!barRef.current && document.activeElement === barRef.current;
+      if (!inBar) lastInput.current = 'cell';
+      const open = (text: string) => {
+        setEdit({ pos, text, inPlace, sheet });
+        setBarText(text);
+        if (!inBar) focusInput();
+        putEditText(text, text.length);
+      };
+      if (initial !== undefined) {
+        open(initial);
+        return initial;
+      }
+      const keys = opening.begin();
+      if (!keys) return null;
+      let text: string;
+      try {
+        // An entry still being made is read back as entered.
+        await entering.current;
+        text = editableInput(await host.cell(sheet, pos.row, pos.col));
+      } catch (e) {
+        if (opening.done(keys)) fail(e);
+        return null;
+      }
+      if (!opening.done(keys)) return null;
+      // Text of an input method came through meanwhile.
+      if (!inBar) text += inputRef.current?.value ?? '';
+      flushSync(() => open(text));
+      playKeys(editInput, keys);
+      return text;
     },
-    [host, selection, sheet, focusInput],
+    [host, selection, sheet, focusInput, putEditText, editInput, opening, fail],
   );
 
   /**
@@ -3039,12 +3109,10 @@ function SheetEditorInner({
       setEdit({ pos, text, inPlace: true, ...(numFmt ? { numFmt } : {}) });
       setBarText(text);
       lastInput.current = 'cell';
-      if (inputRef.current) inputRef.current.value = text;
       focusInput();
-      inputRef.current?.setSelectionRange(from, to);
-      requestAnimationFrame(() => inputRef.current?.setSelectionRange(from, to));
+      putEditText(text, from, to);
     },
-    [focusInput],
+    [focusInput, putEditText],
   );
 
   /** Makes the active cell visible by adjusting the scroll position. */
@@ -3194,11 +3262,7 @@ function SheetEditorInner({
       live.edit = next;
       setEdit(next);
       setBarText(text);
-      if (inputRef.current) inputRef.current.value = text;
-      if (barRef.current) barRef.current.value = text;
-      const el = input();
-      el?.setSelectionRange(caret, caret);
-      requestAnimationFrame(() => el?.setSelectionRange(caret, caret));
+      putEditText(text, caret);
     };
     return sheetDictationTarget({
       editing: () => {
@@ -3222,7 +3286,7 @@ function SheetEditorInner({
       },
       set: (text, caret) => set(text, caret),
     });
-  }, []);
+  }, [putEditText]);
   const dictation = useDictation(platform.dictation, dictationTarget);
   const [dictationLink] = useState(() => new DictationLink());
   useEffect(() => {
@@ -6267,11 +6331,7 @@ function SheetEditorInner({
     if (!edit) return;
     setEdit({ ...edit, ...patch, text });
     setBarText(text);
-    const el = lastInput.current === 'bar' ? barRef.current : inputRef.current;
-    if (inputRef.current) inputRef.current.value = text;
-    if (barRef.current && barRef.current !== el) barRef.current.value = text;
-    el?.setSelectionRange(from, to);
-    requestAnimationFrame(() => el?.setSelectionRange(from, to));
+    putEditText(text, from, to);
     setCaret(to);
   };
 
@@ -6340,13 +6400,12 @@ function SheetEditorInner({
     };
     setEdit({ ...edit, text, sheet: home });
     setBarText(text);
-    if (inputRef.current) inputRef.current.value = text;
+    putEditText(text, start + prefix.length);
     setSheet(i);
     setCaret(start + prefix.length);
-    requestAnimationFrame(() => {
-      el?.focus({ preventScroll: true });
-      el?.setSelectionRange(start + prefix.length, start + prefix.length);
-    });
+    // The sheet tab that was clicked takes the focus after this.
+    el?.focus({ preventScroll: true });
+    requestAnimationFrame(() => el?.focus({ preventScroll: true }));
   };
 
   /** Accepts the highlighted function of the completion list: `NAME(` replaces the prefix. */
@@ -6534,6 +6593,7 @@ function SheetEditorInner({
 
   const onKeyDown = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
     if (composing.current || e.nativeEvent.isComposing) return;
+    if (opening.hold(e)) return;
     if (edit) {
       onEditKey(e);
       return;
@@ -6730,8 +6790,7 @@ function SheetEditorInner({
       const caret = start + char.length - back;
       setEdit({ pos, text, inPlace: true });
       setBarText(text);
-      if (inputRef.current) inputRef.current.value = text;
-      requestAnimationFrame(() => el?.setSelectionRange(caret, caret));
+      putEditText(text, caret);
     };
     if (edit && el) {
       const start = el.selectionStart ?? el.value.length;
@@ -6819,8 +6878,7 @@ function SheetEditorInner({
     if (!c) return;
     setEdit({ ...edit, text: c.text });
     setBarText(c.text);
-    if (inputRef.current) inputRef.current.value = c.text;
-    requestAnimationFrame(() => el.setSelectionRange(c.start, c.end));
+    putEditText(c.text, c.start, c.end);
   };
 
   // Right click on the grid: select what is under the pointer unless it is in the selection,
@@ -6889,6 +6947,9 @@ function SheetEditorInner({
       if (el) el.value = '';
       return;
     }
+    // The text of an input method waits in the editor for the content of the cell.
+    if (opening.waiting) return;
+    const turn = (typed.current += 1);
     const pos = edit?.pos ?? selection.active;
     const next: EditState = edit ? { ...edit, text } : { pos, text, inPlace: false, sheet };
     // Typing ends the reference being picked with the arrows.
@@ -6927,7 +6988,7 @@ function SheetEditorInner({
     ) {
       const key = `${revision}:${sheet}:${pos.row}:${pos.col}`;
       const complete = (list: string[]) => {
-        if (el.value !== text) return;
+        if (typed.current !== turn || el.value !== text || el.selectionEnd !== text.length) return;
         const low = text.toLocaleLowerCase();
         // The entries are distinct ignoring case: one hit is one possible completion.
         const hits = list.filter((v) => v.toLocaleLowerCase().startsWith(low));
@@ -7649,8 +7710,8 @@ function SheetEditorInner({
       else {
         // Edit in place with the caret where the cell was double-clicked.
         const clickX = e.clientX;
-        await startEdit(true);
-        placeCaret(clickX);
+        const text = await startEdit(true);
+        if (text !== null) placeCaret(clickX, text);
       }
     }
   };
@@ -7713,14 +7774,16 @@ function SheetEditorInner({
   };
 
   /** Puts the in-cell editor's caret at a client x (after the editor has been laid out). */
-  const placeCaret = (clientX: number) => {
+  const placeCaret = (clientX: number, text: string) => {
+    let put = text.length;
     const set = () => {
       const el = inputRef.current;
       const measureCtx = measureContext();
       if (!el || !measureCtx) return;
+      // Keys pressed since then went on from where the caret was.
+      if (el.value !== text || el.selectionStart !== put || el.selectionEnd !== put) return;
       const cs = getComputedStyle(el);
       measureCtx.font = cs.font || `${cs.fontSize} ${cs.fontFamily}`;
-      const text = el.value;
       const measure = (s: string) => measureCtx.measureText(s).width;
       const b = el.getBoundingClientRect();
       const l = b.left + parseFloat(cs.borderLeftWidth || '0') + parseFloat(cs.paddingLeft || '0');
@@ -7731,6 +7794,7 @@ function SheetEditorInner({
         cs.textAlign === 'right' ? rr - w : cs.textAlign === 'center' ? (l + rr - w) / 2 : l;
       const i = caretAt(text, clientX - start, measure);
       el.setSelectionRange(i, i);
+      put = i;
     };
     requestAnimationFrame(() => {
       set();
@@ -8754,6 +8818,7 @@ function SheetEditorInner({
       data-load-seq={loadSeq}
       aria-busy={loading}
       onKeyDown={onShellKey}
+      onMouseDownCapture={() => opening.cancel()}
     >
       <TitleBar
         app="sheet"
@@ -8962,7 +9027,13 @@ function SheetEditorInner({
           onFocus={() => {
             if (object !== null && !edit) return;
             lastInput.current = 'bar';
-            if (!edit) setEdit({ pos: selection.active, text: barText, inPlace: true, sheet });
+            if (edit) return;
+            const { row, col } = selection.active;
+            const shown = barCell.current;
+            if (shown?.sheet === sheet && shown.row === row && shown.col === col)
+              setEdit({ pos: selection.active, text: barText, inPlace: true, sheet });
+            // The bar still shows the cell selected before.
+            else void startEdit(true);
           }}
           onSelect={(e) => setCaret(e.currentTarget.selectionEnd ?? 0)}
           onChange={(e) => {
@@ -8973,6 +9044,7 @@ function SheetEditorInner({
           }}
           onKeyDown={(e) => {
             if (composing.current || e.nativeEvent.isComposing) return;
+            if (opening.hold(e)) return;
             if (!edit && e.key === 'Escape') return;
             onEditKey(e);
           }}
@@ -9083,11 +9155,7 @@ function SheetEditorInner({
                     // Double-click edits the cell in place, on the page.
                     const pos = shownCell({ row, col }, merges);
                     setSelection(single(pos));
-                    void host.cell(sheet, pos.row, pos.col).then((c) => {
-                      const text = editableInput(c);
-                      setEdit({ pos, text, inPlace: true, sheet });
-                      setBarText(text);
-                    });
+                    void startEdit(true, undefined, pos);
                   }}
                   {...(second
                     ? { start: split?.cell ?? selection.active }
@@ -9099,7 +9167,7 @@ function SheetEditorInner({
                   {...(pageEditor && !second ? { editor: pageEditor } : {})}
                   onKeyDown={(e) => {
                     // Keys of the cell editor on a page are its own (they bubble up to here).
-                    if (e.target !== e.currentTarget) return;
+                    if (e.target !== e.currentTarget || opening.hold(e)) return;
                     const c = registry.match(e);
                     if (c) {
                       e.preventDefault();

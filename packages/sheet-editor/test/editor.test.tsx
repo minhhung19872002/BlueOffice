@@ -112,6 +112,8 @@ function fakeHost() {
           return cmd.items.map(() => ({ text: '', color: null, valid: true }));
         case 'validation':
           return { list: null };
+        case 'spellText':
+          return { issues: [] };
         case 'copy': {
           const r = cmd.range;
           const rows: string[] = [];
@@ -266,6 +268,46 @@ describe('BlueSheetEditor', () => {
     expect(root.getAttribute('data-load-seq')).toBe(seq);
     expect(screen.getByTestId('macro-warning')).toBeTruthy();
     expect(p.window.setTitle).toHaveBeenLastCalledWith(expect.stringContaining('Báo cáo.xlsx'));
+  });
+
+  it('keeps the keys pressed while the content of a cell is on its way', async () => {
+    const { host, cells } = fakeHost();
+    cells.set('0,0', 'abc');
+    cells.set('0,1', 'other');
+    const read = host.cell;
+    const waiting: (() => void)[] = [];
+    let slow = false;
+    host.cell = async (...at) => {
+      if (slow) await new Promise<void>((go) => waiting.push(go));
+      return read(...at);
+    };
+    const answer = async () => {
+      slow = false;
+      await act(async () => waiting.splice(0).forEach((go) => go()));
+    };
+    const { p } = platform(host);
+    render(<BlueSheetEditor platform={p} language="vi-VN" />);
+    const bar = (await screen.findByLabelText('Thanh công thức')) as HTMLTextAreaElement;
+    const cell = screen.getByLabelText('Ô đang nhập') as HTMLTextAreaElement;
+    await waitFor(() => expect(bar.value).toBe('abc'));
+    // F2 and letters before the engine has answered.
+    slow = true;
+    fireEvent.keyDown(cell, { key: 'F2' });
+    await act(async () => {});
+    for (const key of ['d', 'ArrowLeft', 'x']) fireEvent.keyDown(cell, { key });
+    await answer();
+    await waitFor(() => expect(cell.value).toBe('abcxd'));
+    fireEvent.keyDown(cell, { key: 'Escape' });
+    // The formula bar clicked while it still shows the cell selected before.
+    slow = true;
+    fireEvent.keyDown(cell, { key: 'ArrowRight' });
+    act(() => bar.focus());
+    fireEvent.keyDown(bar, { key: '1' });
+    await answer();
+    await waitFor(() => expect(bar.value).toBe('other1'));
+    fireEvent.keyDown(bar, { key: 'Enter' });
+    await waitFor(() => expect(cells.get('0,1')).toBe('other1'));
+    expect(cells.get('0,0')).toBe('abc');
   });
 
   it('shows threaded comments, replies, resolves and adds a thread', async () => {

@@ -1,0 +1,1 @@
+linux: test -p bo-xlsx -p bo-docx -p bo-pptx -p bo-engine -p bo-cli --no-fail-fast

@@ -72,6 +72,33 @@ test('keys faster than the answers keep the corrections and every letter', async
   await expect(editor(page)).toHaveValue('I saw the dog © and the “cat” today. It ran ');
 });
 
+test('keys sent with a click wait for what it selects, in their order', async ({ page }) => {
+  await newDeck(page);
+  const o = await slide(page);
+  // Slow: every key is there before the engine has answered the click.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 6 });
+  const burst = (at: [number, number], ...keys: string[]) =>
+    Promise.all([
+      page.mouse.click(o.x + o.width * at[0], o.y + o.height * at[1]),
+      ...keys.map((k) => page.keyboard.press(k)),
+    ]);
+  const empty: [number, number] = [0.02, 0.02];
+  await burst(empty, 'Control+a');
+  await expect(page.getByTestId('selection-box')).toHaveCount(2);
+  // In reading order: Tab goes to the title, once more to the subtitle.
+  const second = (await boxes(page)).sort((a, z) => a[1]! - z[1]!)[1]!;
+  await burst(empty, 'Tab', 'Tab');
+  await expect.poll(() => boxes(page)).toEqual([second]);
+  // Into the text that was clicked: letters, a space, Backspace, Home.
+  await burst([0.5, 0.42], 'a', 'b', ' ', 'c', 'x', 'Backspace', 'Home', 'd');
+  await expect(editor(page)).toHaveValue('dab c');
+  await page.keyboard.press('Escape');
+  await expect(editor(page)).toHaveCount(0);
+  await burst(empty, 'Control+a', 'Delete');
+  await expect(page.getByTestId('selection-box')).toHaveCount(0);
+});
+
 test('"1. " starts a numbered list; the options are respected', async ({ page }) => {
   await newDeck(page);
   await openTitle(page);

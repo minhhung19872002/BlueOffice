@@ -28,6 +28,7 @@
 //! pattern is ambiguous and no result is returned; likewise when no program fits
 //! every example or the only fit is constant text.
 
+use std::cell::Cell;
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
 use unicode_normalization::UnicodeNormalization;
@@ -233,6 +234,10 @@ const MONTHS_EN: [&str; 12] = [
 const MAX_EXPANSIONS: usize = 200_000;
 /// Cheapest programs compared for ambiguity.
 const MAX_PROGRAMS: usize = 64;
+/// Examples a pattern is first learned from; the others check it.
+const FIRST_EXAMPLES: usize = 64;
+/// Times a pattern is learned again because an example did not follow it.
+const MAX_ROUNDS: usize = 32;
 
 fn is_letter(c: char) -> bool {
     // Combining diacritics (U+0300–U+036F) belong to the letter they follow.
@@ -463,12 +468,16 @@ impl Atom {
     #[must_use]
     pub fn eval(&self, inputs: &[String]) -> Option<String> {
         let src = normalize(inputs.get(self.col)?);
-        let toks = tokens(&src, self.kind);
+        self.eval_tokens(&tokens(&src, self.kind))
+    }
+
+    /// [`Atom::eval`] on the tokens of its source.
+    fn eval_tokens(&self, toks: &[String]) -> Option<String> {
         match self.repeat {
-            None => self.transform(pick(&toks, self.index)?),
+            None => self.transform(pick(toks, self.index)?),
             Some(join) => {
                 let mut out = String::new();
-                for tok in &toks {
+                for tok in toks {
                     let t = self.transform(tok)?;
                     if t.is_empty() {
                         continue;
@@ -555,19 +564,67 @@ fn split_penalty(out: &str, i: usize, j: usize) -> u32 {
     p
 }
 
+/// The sources of one row: read and split into tokens once, when an atom needs them.
+struct Row<'a> {
+    source: &'a dyn Fn(usize) -> Option<String>,
+    tokens: Vec<((usize, TokenKind), Option<Vec<String>>)>,
+}
+
+impl<'a> Row<'a> {
+    fn new(source: &'a dyn Fn(usize) -> Option<String>) -> Row<'a> {
+        Row {
+            source,
+            tokens: Vec::new(),
+        }
+    }
+
+    fn eval(&mut self, atom: &Atom) -> Option<String> {
+        let key = (atom.col, atom.kind);
+        let known = self.tokens.iter().position(|(k, _)| *k == key);
+        let at = known.unwrap_or_else(|| {
+            let toks = (self.source)(atom.col).map(|s| tokens(&normalize(&s), atom.kind));
+            self.tokens.push((key, toks));
+            self.tokens.len() - 1
+        });
+        atom.eval_tokens(self.tokens[at].1.as_deref()?)
+    }
+
+    fn run(&mut self, program: &Program) -> Option<String> {
+        let mut out = String::new();
+        for p in &program.parts {
+            match p {
+                Part::Literal(s) => out.push_str(s),
+                Part::Atom(a) => out.push_str(&self.eval(a)?),
+            }
+        }
+        Some(out)
+    }
+
+    /// The program explains `output`, every atom giving a part of it.
+    fn follows(&mut self, program: &Program, output: &str) -> bool {
+        let mut rest = output;
+        for p in &program.parts {
+            let next = match p {
+                Part::Literal(s) => rest.strip_prefix(s.as_str()),
+                Part::Atom(a) => (self.eval(a))
+                    .filter(|t| !t.is_empty())
+                    .and_then(|t| rest.strip_prefix(t.as_str())),
+            };
+            let Some(next) = next else {
+                return false;
+            };
+            rest = next;
+        }
+        rest.is_empty()
+    }
+}
+
 impl Program {
     /// Runs the program on the sources of a row (`None` when an atom's token
     /// is missing there).
     #[must_use]
     pub fn run(&self, inputs: &[String]) -> Option<String> {
-        let mut out = String::new();
-        for p in &self.parts {
-            match p {
-                Part::Literal(s) => out.push_str(s),
-                Part::Atom(a) => out.push_str(&a.eval(inputs)?),
-            }
-        }
-        Some(out)
+        Row::new(&|col| inputs.get(col).cloned()).run(self)
     }
 
     fn has_atom(&self) -> bool {
@@ -575,8 +632,33 @@ impl Program {
     }
 }
 
-/// Every atom whose text occurs in `output`, with the byte span it covers.
-fn candidates(inputs: &[String], output: &str) -> Vec<(usize, usize, Atom)> {
+/// Steps a search may still take: counted, not timed, so that the same table always gives the
+/// same answer.
+#[derive(Debug)]
+pub struct Budget(Cell<u64>);
+
+impl Budget {
+    /// About `steps` texts made and compared (100 000 take 10 to 30 ms).
+    #[must_use]
+    pub fn new(steps: u64) -> Budget {
+        Budget(Cell::new(steps))
+    }
+
+    /// Takes `steps`; `false` when they are used up.
+    fn take(&self, steps: usize) -> bool {
+        let left = self.0.get().checked_sub(steps as u64);
+        self.0.set(left.unwrap_or(0));
+        left.is_some()
+    }
+}
+
+/// Every atom whose text occurs in `output`, with the byte span it covers; `None` when that
+/// takes more steps than there are.
+fn candidates(
+    inputs: &[String],
+    output: &str,
+    budget: &Budget,
+) -> Option<Vec<(usize, usize, Atom)>> {
     let mut found = Vec::new();
     let mut kinds = vec![
         TokenKind::Whole,
@@ -615,6 +697,9 @@ fn candidates(inputs: &[String], output: &str) -> Vec<(usize, usize, Atom)> {
             let toks = tokens(&src, kind);
             let n = toks.len();
             for (k, tok) in toks.iter().enumerate() {
+                if !budget.take(2 * CASES.len() * tok.len().clamp(1, 2 * MAX_TAKE)) {
+                    return None;
+                }
                 let len = tok.chars().count();
                 let mut takes = vec![Take::All];
                 for t in 1..len.min(MAX_TAKE + 1) {
@@ -656,6 +741,9 @@ fn candidates(inputs: &[String], output: &str) -> Vec<(usize, usize, Atom)> {
                     for inner_kind in inner_kinds(d) {
                         let inner = tokens(tok, inner_kind);
                         let m = inner.len();
+                        if !budget.take(1 + 4 * CASES.len() * m) {
+                            return None;
+                        }
                         for (j, it) in inner.iter().enumerate() {
                             let mut inner_idx = Vec::with_capacity(2);
                             inner_idx.extend(i32::try_from(j).ok());
@@ -677,6 +765,9 @@ fn candidates(inputs: &[String], output: &str) -> Vec<(usize, usize, Atom)> {
             }
             // Every token of the kind, joined (initials of every word).
             if n >= 2 && !single(kind) && kind != TokenKind::Month {
+                if !budget.take(CASES.len() * JOINS.len() * n) {
+                    return None;
+                }
                 let mut takes = vec![Take::All];
                 for t in 1..=MAX_REPEAT_TAKE {
                     takes.push(Take::Prefix(t));
@@ -697,7 +788,7 @@ fn candidates(inputs: &[String], output: &str) -> Vec<(usize, usize, Atom)> {
             }
         }
     }
-    found
+    Some(found)
 }
 
 const CASES: [Case; 4] = [Case::Same, Case::Lower, Case::Upper, Case::Title];
@@ -734,6 +825,11 @@ enum Edge {
 /// or `None` when no program that uses a source fits them all.
 #[must_use]
 pub fn learn(examples: &[Example]) -> Option<Vec<Program>> {
+    learn_within(examples, &Budget::new(u64::MAX))
+}
+
+/// [`learn`], `None` too when it takes more steps than there are.
+fn learn_within(examples: &[Example], budget: &Budget) -> Option<Vec<Program>> {
     let first = examples.first()?;
     let outputs: Vec<String> = examples.iter().map(|e| normalize(&e.output)).collect();
     if outputs
@@ -742,12 +838,31 @@ pub fn learn(examples: &[Example]) -> Option<Vec<Program>> {
     {
         return None;
     }
-    let cands = candidates(&first.inputs, &outputs[0]);
-    // What each candidate produces in the other examples.
-    let evals: Vec<Vec<Option<String>>> = cands
-        .iter()
-        .map(|(_, _, a)| examples.iter().skip(1).map(|e| a.eval(&e.inputs)).collect())
-        .collect();
+    let mut cands = candidates(&first.inputs, &outputs[0], budget)?;
+    // What each candidate produces in the other examples; one that gives no part of an
+    // example's output there is in no program.
+    let mut evals: Vec<Vec<String>> = vec![Vec::new(); cands.len()];
+    for (example, output) in examples.iter().zip(&outputs).skip(1) {
+        let source = |col: usize| example.inputs.get(col).cloned();
+        let mut row = Row::new(&source);
+        if !budget.take(cands.len()) {
+            return None;
+        }
+        (cands, evals) = (cands.into_iter().zip(evals))
+            .filter_map(|(cand, mut given)| {
+                let text = row.eval(&cand.2)?;
+                if text.is_empty() || !output.contains(&text) {
+                    return None;
+                }
+                given.push(text);
+                Some((cand, given))
+            })
+            .unzip();
+    }
+    // A constant is not a pattern.
+    if cands.is_empty() {
+        return None;
+    }
     let mut by_start: HashMap<usize, Vec<usize>> = HashMap::new();
     for (i, (s, _, _)) in cands.iter().enumerate() {
         by_start.entry(*s).or_default().push(i);
@@ -788,11 +903,12 @@ pub fn learn(examples: &[Example]) -> Option<Vec<Program>> {
             goal_id = Some(n);
             break;
         }
+        let pos = nodes[n].clone();
         expansions += 1;
-        if expansions > MAX_EXPANSIONS {
+        let edges_here = by_start.get(&pos[0]).map_or(0, Vec::len);
+        if expansions > MAX_EXPANSIONS || !budget.take(1 + edges_here) {
             return None;
         }
-        let pos = nodes[n].clone();
         let mut edges: Vec<(Vec<usize>, u32, Edge)> = Vec::new();
         // One literal character, the same in every example.
         if let Some(c) = outputs[0][pos[0]..].chars().next() {
@@ -809,15 +925,10 @@ pub fn learn(examples: &[Example]) -> Option<Vec<Program>> {
         for &ci in by_start.get(&pos[0]).map_or(&[][..], Vec::as_slice) {
             let (_, end0, atom) = cands[ci];
             let mut next = vec![end0];
-            let fits = evals[ci].iter().enumerate().all(|(e, v)| {
+            let fits = evals[ci].iter().enumerate().all(|(e, t)| {
                 let (o, p) = (&outputs[e + 1], pos[e + 1]);
-                match v {
-                    Some(t) if !t.is_empty() && o[p..].starts_with(t.as_str()) => {
-                        next.push(p + t.len());
-                        true
-                    }
-                    _ => false,
-                }
+                next.push(p + t.len());
+                o[p..].starts_with(t.as_str())
             });
             if fits {
                 // Part of a token cut at a space (" An" as the last three characters
@@ -885,6 +996,83 @@ pub fn learn(examples: &[Example]) -> Option<Vec<Program>> {
         None
     } else {
         Some(programs)
+    }
+}
+
+/// The lines (rows, or columns) of a table, read when they are needed: a pattern is often
+/// refused after a few of a hundred thousand.
+pub struct Lines<'a> {
+    /// Source texts of each line.
+    pub sources: usize,
+    /// Text of a source (line, source).
+    pub source: &'a dyn Fn(u32, usize) -> String,
+    /// Text of the cell to learn from or to fill.
+    pub output: &'a dyn Fn(u32) -> String,
+    /// How long to look for a pattern.
+    pub budget: Budget,
+}
+
+impl Lines<'_> {
+    fn example(&self, line: u32) -> Example {
+        Example {
+            inputs: (0..self.sources).map(|k| (self.source)(line, k)).collect(),
+            output: (self.output)(line),
+        }
+    }
+
+    /// [`learn`] from the lines `examples`: from the first ones, then checked on the others.
+    /// The cheapest programs for some of the examples that also explain all the others are
+    /// the cheapest for all of them; when none does, the line that refused them is learned
+    /// from too.
+    #[must_use]
+    pub fn learn(&self, examples: &[u32]) -> Option<Vec<Program>> {
+        let (first, others) = examples.split_at(examples.len().min(FIRST_EXAMPLES));
+        let mut given: Vec<Example> = first.iter().map(|&i| self.example(i)).collect();
+        for _ in 0..MAX_ROUNDS {
+            let mut programs = learn_within(&given, &self.budget)?;
+            let mut refused = None;
+            for &line in others {
+                let output = normalize(&(self.output)(line));
+                if output.is_empty() || output.chars().count() > MAX_LEN {
+                    return None;
+                }
+                let source = |k: usize| (k < self.sources).then(|| (self.source)(line, k));
+                let mut row = Row::new(&source);
+                let follows: Vec<bool> =
+                    (programs.iter()).map(|p| row.follows(p, &output)).collect();
+                if !follows.contains(&true) {
+                    refused = Some(line);
+                    break;
+                }
+                let mut follows = follows.into_iter();
+                programs.retain(|_| follows.next() == Some(true));
+            }
+            match refused {
+                Some(line) => given.push(self.example(line)),
+                None => return Some(programs),
+            }
+        }
+        None
+    }
+
+    /// What the programs give for the sources of `line`; `None` when they disagree.
+    #[must_use]
+    pub fn result(&self, programs: &[Program], line: u32) -> Option<Option<String>> {
+        let (best, rest) = programs.split_first()?;
+        let source = |k: usize| (k < self.sources).then(|| (self.source)(line, k));
+        let mut row = Row::new(&source);
+        let v = row.run(best);
+        if rest.iter().any(|p| row.run(p) != v) {
+            return None;
+        }
+        Some(v.filter(|s| !s.is_empty()))
+    }
+
+    /// Fills `lines`: `None` when the programs disagree on one of them; otherwise one entry
+    /// per line (`None` where the pattern does not apply).
+    #[must_use]
+    pub fn fill(&self, programs: &[Program], lines: &[u32]) -> Option<Vec<Option<String>>> {
+        lines.iter().map(|&i| self.result(programs, i)).collect()
     }
 }
 
@@ -969,5 +1157,57 @@ mod tests {
         assert!(
             nested.cost() > Atom::flat(0, TokenKind::Field('@'), -1, Take::All, Case::Same).cost()
         );
+    }
+
+    /// Learned from the first examples and checked on the others: as from all at once.
+    #[test]
+    fn many_examples_teach_what_all_at_once_do() {
+        let names = ["An", "Bình", "Chi", "Dũng", "Hà"];
+        let table = |i: u32| {
+            let n = names[i as usize % names.len()];
+            vec![
+                format!("{n} Văn {}", i % 7),
+                format!("{:03}", i * 37 % 1000),
+            ]
+        };
+        let outputs: [&dyn Fn(u32) -> String; 5] = [
+            &|i| table(i)[0].split(' ').next().unwrap_or_default().to_owned(),
+            &|i| format!("{}-{}", table(i)[1], i % 7),
+            &|i| table(i)[1].clone(),
+            // No pattern after line 100.
+            &|i| {
+                if i < 100 {
+                    table(i)[1].clone()
+                } else {
+                    "x".into()
+                }
+            },
+            &|i| format!("{}", i * 7919 % 1013),
+        ];
+        for (k, output) in outputs.into_iter().enumerate() {
+            let lines = Lines {
+                sources: 2,
+                source: &|i, c| table(i)[c].clone(),
+                output,
+                budget: Budget::new(u64::MAX),
+            };
+            let examples: Vec<u32> = (0..200).collect();
+            let all: Vec<Example> = examples.iter().map(|&i| lines.example(i)).collect();
+            let rows: Vec<u32> = (200..260).collect();
+            let inputs: Vec<Vec<String>> = rows.iter().map(|&i| table(i)).collect();
+            let lazy = (lines.learn(&examples)).and_then(|p| lines.fill(&p, &rows));
+            assert_eq!(lazy, flash_fill(&all, &inputs), "output {k}");
+            assert_eq!(lazy.is_some(), k < 3, "output {k}");
+        }
+        // The first 100 lines are the same in small and capital letters.
+        let source = |i: u32, _: usize| if i < 100 { "42 7" } else { "ab cd" }.to_owned();
+        let lines = Lines {
+            sources: 1,
+            source: &source,
+            output: &|i| source(i, 0)[..2].to_uppercase(),
+            budget: Budget::new(u64::MAX),
+        };
+        let programs = lines.learn(&(0..150).collect::<Vec<_>>()).unwrap();
+        assert_eq!(lines.result(&programs, 151), Some(Some("AB".to_owned())));
     }
 }

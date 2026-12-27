@@ -374,7 +374,7 @@ fn rows_and_columns_inserted_into_the_corpus_change_no_result() {
             .map(|s| s.name.clone())
             .collect();
         let places = calling(&before, &sheets, &format!("{ABOUT_PLACES} {VOLATILE}"));
-        let volatile = calling(&before, &[], VOLATILE);
+        let volatile = calling(&before, &sheets, VOLATILE);
         for s in 0..sheets.len() {
             for (rows, at) in [(true, 1), (true, 3), (true, 6), (false, 1), (false, 3)] {
                 if e.structural(s, rows, at, 1, false).is_err() {

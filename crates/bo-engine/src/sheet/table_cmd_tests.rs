@@ -217,6 +217,50 @@ fn header_edit_renames_the_column_and_its_references() {
     assert_eq!(input(&e, 0, 4), "=SUM(Bảng1[Giá])");
 }
 
+// Workbooks of earlier versions with a damaged header row are put right when they are opened.
+#[test]
+fn damaged_headers_are_repaired_on_opening() {
+    use bo_model::sheet::{Cell, CellValue};
+    let mut e = engine();
+    e.set_input(0, 0, 4, "=SUM(Bảng1[Giá])").unwrap();
+    let good = e.workbook().unwrap().clone();
+    let reopen = |change: &dyn Fn(&mut bo_model::sheet::Workbook)| {
+        let mut wb = good.clone();
+        change(&mut wb);
+        let mut e = SheetEngine::with_bundled_fonts();
+        e.open(&bo_xlsx::write_xlsx(&wb).unwrap(), "a.xlsx")
+            .unwrap();
+        e
+    };
+    let text = |s: &str| Cell::new(CellValue::Text(s.into()));
+    let mut e = reopen(&|_| ());
+    assert_eq!(headers(&mut e), ["Mặt hàng", "Giá"]);
+    // Another text over a header; an emptied header; a line break is no damage.
+    let mut e = reopen(&|wb| {
+        wb.sheets[0].cells.insert((0, 1), text("Mặt hàng"));
+    });
+    assert_eq!(headers(&mut e), ["Mặt hàng", "Mặt hàng2"]);
+    assert_eq!(input(&e, 0, 4), "=SUM(Bảng1[Mặt hàng2])");
+    let mut e = reopen(&|wb| {
+        wb.sheets[0].cells.remove(&(0, 1));
+    });
+    assert_eq!(headers(&mut e), ["Mặt hàng", "Giá"]);
+    let mut e = reopen(&|wb| {
+        wb.sheets[0].cells.insert((0, 1), text("Giá\nbán"));
+        wb.sheets[0].tables[0].columns[1].name = "Giá\nbán".into();
+    });
+    assert_eq!(headers(&mut e), ["Mặt hàng", "Giá\nbán"]);
+    // The header row was deleted: the table has none, and its rows stay.
+    let e = reopen(&|wb| {
+        let ws = &mut wb.sheets[0];
+        ws.cells.insert((0, 0), text("bút"));
+        ws.cells.insert((0, 1), Cell::new(CellValue::Number(10.0)));
+    });
+    let t = &e.workbook().unwrap().sheets[0].tables[0];
+    assert_eq!((t.header_row_count, &t.auto_filter), (Some(0), &None));
+    assert_eq!(shown(&e, 0, 1), "10");
+}
+
 /// Names of the columns and the texts of the header row, which must be the same.
 fn headers(e: &mut SheetEngine) -> Vec<String> {
     let t = table(e);
@@ -262,7 +306,8 @@ fn filled_pasted_and_cleared_headers_name_their_columns() {
 fn deleted_and_inserted_rows_and_columns_keep_the_table_whole() {
     let range = |e: &SheetEngine| {
         let t = &e.workbook().unwrap().sheets[0].tables[0];
-        let filter = t.auto_filter.as_ref().map(|f| f.range.to_string());
+        let filter = (t.auto_filter.as_deref()).and_then(bo_xlsx::parse_auto_filter_xml);
+        let filter = filter.map(|f| f.range.to_string());
         (t.range.to_string(), filter, t.totals_row_count.unwrap_or(0))
     };
     let mut e = engine();

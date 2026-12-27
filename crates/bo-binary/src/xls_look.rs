@@ -64,7 +64,6 @@ const HEADER_FOOTER: u16 = 0x089C;
 const PLV: u16 = 0x088B;
 // Records of rules, and of parts that are not read yet.
 const AUTO_FILTER_INFO: u16 = 0x009D;
-const SX_VIEW: u16 = 0x00B0;
 const COND_FMT: u16 = 0x01B0;
 const COND_FMT12: u16 = 0x0879;
 const CF: u16 = 0x01B1;
@@ -887,9 +886,6 @@ impl Frame {
                 } else {
                     p.col_breaks = breaks;
                 }
-            }
-            SX_VIEW => {
-                lost.insert(Lost::PivotTables);
             }
             AUTO_FILTER_INFO => self.filtered = true,
             // §2.5.143 FtCmo: the kind of object after the first four bytes.

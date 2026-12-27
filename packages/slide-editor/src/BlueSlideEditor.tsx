@@ -2483,7 +2483,7 @@ function SlideEditorInner({
   );
   const loadSmartArtPreviews = useCallback<SmartArtPreviewLoader>(
     async (colors, style, one) =>
-      (await ctrl.run({ cmd: 'smartArtPreviews', colors, style, ...one }))?.smartartPreviews ?? [],
+      (await ctrl.query({ cmd: 'smartArtPreviews', colors, style, ...one }))?.smartartPreviews ?? [],
     [ctrl],
   );
   const pickSmartArtPicture = useMemo(() => smartArtPicturePicker(platform.files), [platform]);
@@ -2502,8 +2502,11 @@ function SlideEditorInner({
   // Callbacks read the latest result from the controller: new engine results do not make
   // new callbacks (and a new command registry) on each keystroke (RESULTS.md step 4).
   const openSmartArt = useCallback(() => {
-    const s = ctrl.last?.smartart;
-    if (s) setSmartArtDialog({ mode: 'edit', initial: s });
+    // With the answer to the last change: the dialog must not start from the one before it.
+    void ctrl.idle().then(() => {
+      const s = ctrl.last?.smartart;
+      if (s) setSmartArtDialog({ mode: 'edit', initial: s });
+    });
   }, [ctrl]);
   const newDiagram = useCallback(
     (): SmartArtDraft => ({

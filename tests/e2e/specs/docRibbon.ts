@@ -15,6 +15,7 @@ const MENU_OF: Record<string, [string, string]> = {
   'layout.portrait': ['layout.orientationMenu', 'pageSetup'],
   'layout.landscape': ['layout.orientationMenu', 'pageSetup'],
   'layout.columns': ['layout.columnsMenu', 'pageSetup'],
+  'mailings.newList': ['mailings.selectRecipients', 'mergeData'],
   'mailings.wizard': ['mailings.start', 'mergeData'],
   'mailings.finishEmail': ['mailings.finish', 'mergeFinish'],
   'references.removeToc': ['references.insertToc', 'toc'],

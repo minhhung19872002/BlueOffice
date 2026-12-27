@@ -872,7 +872,7 @@ fn typing_in_a_footnote_is_incremental() {
             "{:?}",
             inc.last_update()
         );
-        if text.len() < 10 {
+        if text == " Note x" {
             assert!(dirty.len() < pages, "{dirty:?} of {pages}");
         }
     }

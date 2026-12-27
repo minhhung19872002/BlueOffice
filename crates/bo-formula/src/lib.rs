@@ -53,7 +53,7 @@ mod workbook;
 /// Version of the results this engine calculates, written into the files BlueSheet saves: a
 /// file with the current number opens with its saved results, an older one is calculated
 /// again. **Raise it with every change after which some formula gives another result.**
-pub const RESULTS_VERSION: u16 = 1;
+pub const RESULTS_VERSION: u16 = 2;
 
 pub use ast::{BinaryOp, Expr, StructItem, StructRef, UnaryOp};
 pub use date::DateSystem;
@@ -82,5 +82,5 @@ pub use storage::{from_storage, storage_prefix, to_storage};
 pub use trace::{trace_formula, FormulaTrace, TraceStep};
 pub use value::{Area, Array, ErrorKind, ImageValue, Lambda, Value};
 pub use workbook::{
-    round_decimals, CellId, IterativeConfig, LoadedValues, ParsedFormula, Workbook,
+    round_decimals, set_stop_check, CellId, IterativeConfig, LoadedValues, ParsedFormula, Workbook,
 };

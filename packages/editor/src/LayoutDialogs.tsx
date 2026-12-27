@@ -590,7 +590,7 @@ export function ManualHyphenDialog({
             data-testid="manual-hyphen-close"
             onClick={onClose}
           >
-            {t(word ? 'layout.cancel' : 'layout.ok')}
+            {t(word ? 'layout.cancel' : 'common.ok')}
           </button>
         </>
       }

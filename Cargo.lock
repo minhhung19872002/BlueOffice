@@ -1168,7 +1168,9 @@ dependencies = [
 name = "bo-xlsx"
 version = "0.1.0"
 dependencies = [
+ "bo-drawingml",
  "bo-formula",
+ "bo-math",
  "bo-model",
  "bo-opc",
  "bo-sheet",

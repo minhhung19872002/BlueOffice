@@ -229,7 +229,7 @@ export function MergeListDialog({
         />
       }
     >
-      <div className={styles.formGrid}>
+      <div className={styles.listForm}>
         <p>{t('mailMerge.list.hint')}</p>
         <div className={styles.listEntries}>
           <table ref={table} data-testid="merge-list-table">
@@ -276,7 +276,7 @@ export function MergeListDialog({
             </tbody>
           </table>
         </div>
-        <div>
+        <div className={styles.field}>
           <button
             type="button"
             className={styles.dialogButton}

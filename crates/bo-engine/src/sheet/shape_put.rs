@@ -183,7 +183,13 @@ impl SheetEngine {
     }
 
     /// The point of the sheet under point (`x`, `y`) of `view`.
-    fn under(&mut self, sheet: usize, view: DrawingView, x: f64, y: f64) -> Result<(f64, f64)> {
+    pub(super) fn under(
+        &mut self,
+        sheet: usize,
+        view: DrawingView,
+        x: f64,
+        y: f64,
+    ) -> Result<(f64, f64)> {
         let (layout, geom) = self.layout(&ViewRequest {
             sheet,
             scroll_x: view.scroll_x,

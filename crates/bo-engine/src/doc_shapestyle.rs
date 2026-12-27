@@ -776,7 +776,7 @@ impl crate::Engine {
             })),
             "open": bo_edit::shapes::is_line(s),
             "text": s.text.is_some(),
-            "insets": s.insets.map(|e| e.to_pt()),
+            "insets": s.insets.map(bo_model::Emu::to_pt),
             "anchor": match s.anchor {
                 bo_model::TextAnchor::Top => "t",
                 bo_model::TextAnchor::Center => "ctr",

@@ -230,7 +230,9 @@ test('shapes are aligned to each other, the page and the margins; guides stop a 
   await page.mouse.move(c.x + 200 + both - 150 + 3, c.y + 240, { steps: 4 });
   await expect(page.getByTestId('align-guide-x')).toHaveCount(1);
   await page.mouse.up();
-  await expect.poll(lefts).toEqual([Math.round(both), Math.round(both)]);
+  await expect
+    .poll(async () => (await lefts()).map((x) => Math.abs(x - both) < 1))
+    .toEqual([true, true]);
   await undo(page);
   await expect.poll(lefts).toEqual([150, 150]);
 

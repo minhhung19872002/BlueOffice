@@ -22,6 +22,8 @@ pub struct ChromeInfo {
     custom: bool,
     /// The Mica backdrop is available (Windows 11).
     mica: bool,
+    /// Text size of the system in percent: the web view is enlarged by it, documents are not.
+    text_scale: u32,
 }
 
 fn info(os: &'static str, build: u32) -> ChromeInfo {
@@ -31,6 +33,7 @@ fn info(os: &'static str, build: u32) -> ChromeInfo {
         build,
         custom: windows,
         mica: windows && bo_winchrome::has_mica(build),
+        text_scale: text_scale(),
     }
 }
 
@@ -51,6 +54,25 @@ fn os_build() -> u32 {
 #[cfg(not(windows))]
 fn os_build() -> u32 {
     0
+}
+
+/// Text size of the system in percent (Settings › Accessibility › Text size); 100 elsewhere.
+/// `BLUEOFFICE_TEXT_SCALE` (e.g. `1.1`) overrides it, as in the native apps.
+fn text_scale() -> u32 {
+    if let Some(v) = std::env::var("BLUEOFFICE_TEXT_SCALE")
+        .ok()
+        .and_then(|v| v.parse::<f32>().ok())
+    {
+        return bo_winchrome::text_percent((v * 100.0).round() as u32);
+    }
+    #[cfg(windows)]
+    {
+        bo_winchrome::win32::text_scale()
+    }
+    #[cfg(not(windows))]
+    {
+        100
+    }
 }
 
 #[tauri::command]
@@ -217,7 +239,8 @@ mod tests {
                 os: "windows",
                 build: 22631,
                 custom: true,
-                mica: true
+                mica: true,
+                text_scale: text_scale(),
             }
         );
         let w10 = info("windows", 19045);

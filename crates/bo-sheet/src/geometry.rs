@@ -567,28 +567,35 @@ impl SheetGeometry {
             1.0
         };
         let width = |chars: f64| (chars * mdw).max(0.0) / DOTS * widen;
-        let default = width(ws.format.default_col_width.unwrap_or_else(|| {
+        // The same columns in whole pixels of that screen, which the offsets of drawings count in.
+        let on_screen = |chars: f64| {
+            let px = chars * screen_mdw + (128.0 / screen_mdw).trunc() / 256.0 * screen_mdw;
+            px.trunc().max(0.0) / SCREEN * widen
+        };
+        let default = ws.format.default_col_width.unwrap_or_else(|| {
             // §18.3.1.81 baseColWidth: the digits and the padding, up to a multiple of 8 px.
             let base = f64::from(ws.format.base_col_width.unwrap_or(8));
             let padding = 2.0 * (screen_mdw / 4.0).ceil() + 1.0;
             ((base * screen_mdw + padding) / 8.0).ceil() * 8.0 / screen_mdw
-        }));
-        let cols = ws
-            .cols
-            .iter()
-            .filter(|c| c.hidden || c.width.is_some())
-            .map(|c| {
-                let size = if c.hidden {
-                    0.0
-                } else {
-                    c.width.map_or(default, width)
-                };
-                (c.min, c.max, size)
-            })
-            .collect();
-        let screen = std::mem::replace(&mut self.cols, Axis::new(default, MAX_COLS, cols));
-        let rows = &self.rows;
-        self.unprinted.get_or_insert_with(|| (screen, rows.clone()));
+        });
+        let axis = |points: &dyn Fn(f64) -> f64| {
+            let cols = ws
+                .cols
+                .iter()
+                .filter(|c| c.hidden || c.width.is_some())
+                .map(|c| {
+                    let size = if c.hidden {
+                        0.0
+                    } else {
+                        points(c.width.unwrap_or(default))
+                    };
+                    (c.min, c.max, size)
+                })
+                .collect();
+            Axis::new(points(default), MAX_COLS, cols)
+        };
+        self.cols = axis(&width);
+        self.unprinted = Some((axis(&on_screen), self.rows.clone()));
         self
     }
 
@@ -938,6 +945,23 @@ mod tests {
             let got = wide(&page, end);
             assert!((got - want).abs() < 0.4, "{got} for {want}");
         }
+        // Column B of 88 px at 120 dpi, 52.8 pt: 55.2 pt on the page (measured), whatever the
+        // width in points of another screen is.
+        let mut wider = Worksheet::default();
+        wider.cols.push(bo_model::sheet::ColInfo {
+            min: 1,
+            max: 1,
+            width: Some(9.777_343_75),
+            ..Default::default()
+        });
+        let g =
+            SheetGeometry::new(&wider, &styles, &mut fonts).for_print(&wider, &styles, &mut fonts);
+        assert!(
+            (g.stretch(1) - 55.2 / 52.8).abs() < 0.004,
+            "{}",
+            g.stretch(1)
+        );
+        assert!((g.stretch(0) - 1.05).abs() < 0.004, "{}", g.stretch(0));
         // The marker of a point is found again.
         let (cell, off) = crate::shapes::markers_of(
             &page,

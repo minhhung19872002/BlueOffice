@@ -474,3 +474,31 @@ for (const dpr of [1, 1.25, 1.5]) {
     await ctx.close();
   });
 }
+
+test('BlueSheet grid: a row without a height has 24 device pixels at 125 %', async ({ browser }) => {
+  const ctx = await browser.newContext({
+    storageState: test.info().project.use.storageState,
+    deviceScaleFactor: 1.25,
+    viewport: { width: 1000, height: 600 },
+  });
+  const page = await ctx.newPage();
+  await openSheet(page);
+  // Grid lines down column E, in device pixels.
+  const lines = () =>
+    page.evaluate(() => {
+      const base = document.querySelector<HTMLCanvasElement>('[data-testid="sheet-canvas"]')!;
+      const k = base.width / base.getBoundingClientRect().width;
+      const x = Math.floor((40 + 64 * 4 + 30) * k);
+      const data = base.getContext('2d')!.getImageData(x, 0, 1, base.height).data;
+      const out: number[] = [];
+      for (let y = 0; y < base.height; y++) if (data[y * 4] === 212) out.push(y);
+      return out.slice(1).map((y, i) => y - out[i]!);
+    });
+  await expect
+    .poll(async () => {
+      const steps = await lines();
+      return steps.length > 12 && steps.every((s) => s === 24);
+    })
+    .toBe(true);
+  await ctx.close();
+});

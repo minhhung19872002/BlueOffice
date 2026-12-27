@@ -37,7 +37,6 @@ export function slideObjectTabs(
   /** The Equation tab (`equations.tsx`). */
   equation?: RibbonTab,
 ): RibbonTab[] {
-  const sm = 'small' as const;
   const tabs: RibbonTab[] = [];
   for (const c of contexts) {
     if (c === 'equation') {

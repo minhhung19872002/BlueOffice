@@ -37,6 +37,8 @@ import type {
   PrinterInfo,
   PrintService,
   PrintTarget,
+  FileTimes,
+  FolderContents,
   RecentFile,
   ShellIntegration,
   SignatureReport,
@@ -530,6 +532,12 @@ class DesktopShell implements ShellIntegration {
   }
   async addRecentFile(file: RecentFile): Promise<void> {
     this.recent.add(file);
+  }
+  fileTimes(path: string): Promise<FileTimes> {
+    return this.call<FileTimes>('file_times', { path });
+  }
+  listFolder(path: string, extensions: readonly string[]): Promise<FolderContents> {
+    return this.call<FolderContents>('list_folder', { path, extensions });
   }
   async revealFile(path: string): Promise<void> {
     await this.call<null>('reveal_file', { path });

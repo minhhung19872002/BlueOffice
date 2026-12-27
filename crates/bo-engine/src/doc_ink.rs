@@ -10,16 +10,18 @@
 
 use crate::doc_canvas::{Canvas, DocCanvas};
 use crate::edit::EditResult;
-use crate::slide_edit::ink::{InkStrokeIn, InkStrokeOut};
+use crate::slide_edit::ink::{tip_parts, InkStrokeIn, InkStrokeOut};
 use crate::slide_edit::ink_recognize::{self as rec, Fit, Pt, Recognized, ShapeKind};
 use crate::{EngineError, Result};
 use bo_drawingml::geom::Seg;
-use bo_drawingml::ink::{paint, tips, EraseMode, InkDoc, NewStroke, Placement, Tip, TipAt, Trace};
+use bo_drawingml::ink::{
+    paint, reach, tips, EraseMode, InkDoc, NewStroke, Placement, Tip, TipAt, Trace,
+};
 use bo_edit::ink::DrawingChange;
 use bo_layout::LineSource;
 use bo_model::shape_style::{LineArrow, LineFormat, ShapeStyle};
 use bo_model::{Anchor, Block, Color, Document, Emu, Image, RunContent, Shape, ShapeLine};
-use bo_render::{Command, PageList, Paint, PathSeg, Rgba};
+use bo_render::{PageList, PathSeg};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
@@ -193,21 +195,11 @@ pub(crate) fn page_of(bytes: &[u8], (w, h): (i64, i64)) -> Option<PageList> {
     let traces = InkDoc::parse(bytes)?.traces();
     let (w, h) = ((w as f64 / EMU_PT).max(0.01), (h as f64 / EMU_PT).max(0.01));
     let place = Placement::fit(&traces, w, h)?;
-    let commands = paint(&traces, &place)
-        .into_iter()
-        .map(|p| Command::Path {
-            segs: p.segs.iter().map(path_seg).collect(),
-            fill: Some(Paint::Solid {
-                color: Rgba(
-                    p.color[0],
-                    p.color[1],
-                    p.color[2],
-                    (p.opacity.clamp(0.0, 1.0) * 255.0).round() as u8,
-                ),
-            }),
-            stroke: None,
-        })
-        .collect();
+    let mut commands = Vec::new();
+    for p in paint(&traces, &place) {
+        let segs = p.segs.iter().map(path_seg).collect();
+        bo_render::push_ink(&mut commands, segs, p.color, p.opacity, p.multiply);
+    }
     Some(PageList {
         width: w as f32,
         height: h as f32,
@@ -228,10 +220,20 @@ fn path_seg(s: &Seg) -> PathSeg {
 }
 
 /// PNG of ink for the formats that have no vector drawing (HTML, EPUB, ODF).
-fn png_of(bytes: &[u8], size: (i64, i64), fonts: &bo_text::FontManager) -> Option<Vec<u8>> {
-    let page = page_of(bytes, size)?;
+/// The picture is larger than the frame on each side by the points it returns, as the pen is drawn
+/// around the frame.
+fn png_of(bytes: &[u8], size: (i64, i64), fonts: &bo_text::FontManager) -> Option<(Vec<u8>, f64)> {
+    let mut page = page_of(bytes, size)?;
+    let edge = reach(&InkDoc::parse(bytes)?.traces());
+    let frame = [edge as f32, edge as f32, page.width, page.height];
+    let place = crate::smartart::placed(&page, frame, 0.0);
+    page.commands.insert(0, place);
+    page.commands.push(bo_render::Command::PopTransform);
+    page.width += 2.0 * edge as f32;
+    page.height += 2.0 * edge as f32;
     let none = std::collections::BTreeMap::<String, Vec<u8>>::new();
-    bo_raster::render_page_png_with(&page, fonts, 3.0, &none).ok()
+    let png = bo_raster::render_page_png_with(&page, fonts, 3.0, &none).ok()?;
+    Some((png, edge))
 }
 
 /// [`retain_images`] over the body, the headers and footers and the notes of `doc`.
@@ -374,8 +376,8 @@ impl Obj {
         let [x, y, ..] = self.rect;
         // The new frame inside the old one, unturned.
         let (left, top) = (
-            x + (np.min.0 - np.margin.0 - self.place.min.0 + self.place.margin.0) * s.0,
-            y + (np.min.1 - np.margin.1 - self.place.min.1 + self.place.margin.1) * s.1,
+            x + (np.min.0 - self.place.min.0) * s.0,
+            y + (np.min.1 - self.place.min.1) * s.1,
         );
         let (w, h) = (size.0 * s.0, size.1 * s.1);
         // It turns about its own centre.
@@ -625,6 +627,7 @@ impl crate::Engine {
                         opacity: t.brush.opacity(),
                         highlighter: t.brush.is_highlighter(),
                         rect_tip: t.brush.tip == Tip::Rectangle,
+                        tip: tip_parts(&t.brush, o.page_tips(t).first().map(|p| (p.rx, p.ry))),
                     })
                     .collect(),
             })
@@ -767,12 +770,7 @@ impl crate::Engine {
         };
         let doc = InkDoc::from_strokes(&[stroke]);
         let (place, size) = Placement::natural(&doc.traces()).ok_or("badInk")?;
-        let rect = [
-            place.min.0 - place.margin.0,
-            place.min.1 - place.margin.1,
-            size.0,
-            size.1,
-        ];
+        let rect = [place.min.0, place.min.1, size.0, size.1];
         let name = self.ink_names(1).pop().ok_or("badInk")?;
         let part = (name.clone(), Arc::new(doc.to_bytes()));
         if let Some(c) = self.canvas_under(page, rect) {
@@ -1308,13 +1306,20 @@ impl crate::Engine {
             if self.hide_ink {
                 return false;
             }
-            let Some(png) = doc
+            let Some((png, edge)) = doc
                 .media
                 .get(&i.media)
                 .and_then(|b| png_of(b, (i.width.0, i.height.0), &self.fonts))
             else {
                 return false;
             };
+            let edge = emu(edge);
+            i.width = Emu(i.width.0 + 2 * edge);
+            i.height = Emu(i.height.0 + 2 * edge);
+            if let Some(a) = i.anchor.as_mut() {
+                a.x = Emu(a.x.0 - edge);
+                a.y = Emu(a.y.0 - edge);
+            }
             i.media = i.media.replace("/ink/", "/media/").replace(".xml", ".png");
             i.src = None;
             pictures.insert(i.media.clone(), Arc::new(png));

@@ -1,0 +1,4 @@
+linux: test --workspace --exclude bo-desktop --no-fail-fast
+windows: clippy --workspace --all-targets --keep-going -- -D warnings
+web: typecheck
+web: --filter=!@blueoffice/e2e -r test

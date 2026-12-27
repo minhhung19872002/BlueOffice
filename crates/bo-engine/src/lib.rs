@@ -49,6 +49,7 @@ pub mod doc_smartart;
 pub mod doc_styles;
 pub mod edit;
 pub mod equation;
+mod equation_structures;
 pub mod fill;
 pub mod fonts;
 mod form_shading;
@@ -438,6 +439,8 @@ pub struct Engine {
     blocks: Box<blocks::BlockState>,
     /// The caret inside an equation being edited in place (BlueDoc, CORE-MATH-010).
     math: Option<math_edit::MathCaret>,
+    /// Linear equations are LaTeX, not UnicodeMath.
+    math_latex: bool,
     /// An equation just refused for in-place editing and selected (start, document version):
     /// typing right after does not replace it (ADR-0015 addendum).
     math_refused: Option<(bo_edit::Pos, u64)>,

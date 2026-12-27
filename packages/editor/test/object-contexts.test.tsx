@@ -34,17 +34,12 @@ describe('docObjectContexts', () => {
 });
 
 describe('docObjectTabs', () => {
-  it('reuses the existing equation and object commands', () => {
-    const [eq, obj] = docObjectTabs(t, item, ['equation', 'object']);
+  it('has the equation tab of the caller and the existing object commands', () => {
+    const own: RibbonTab = { id: 'eq', context: 'equation', label: 'eq', groups: [] };
+    const [eq, obj] = docObjectTabs(t, item, ['equation', 'object'], () => own);
     const ids = (tab: RibbonTab | undefined) =>
       tab?.groups.flatMap((g) => g.items.map((i) => i.id));
-    expect(eq?.context).toBe('equation');
-    expect(ids(eq)).toEqual([
-      'insert.equation',
-      'equation.editInPlace',
-      'equation.professional',
-      'equation.linear',
-    ]);
+    expect(eq).toBe(own);
     expect(obj?.context).toBe('object');
     expect(ids(obj)).toEqual(['object.edit', 'object.saveCopy', 'object.updateLinks']);
     for (const id of ids(obj) ?? []) expect(OBJECT_COMMANDS).toContain(id);

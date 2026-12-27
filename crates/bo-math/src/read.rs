@@ -278,7 +278,8 @@ fn node(el: &XmlElement) -> Vec<Node> {
             deg: if on(el, "radPr", "degHide") {
                 None
             } else {
-                kid(el, "deg").map(children).filter(|d| !d.is_empty())
+                // Not hidden: an empty one is a place to fill in.
+                kid(el, "deg").map(children)
             },
             body: arg(el, "e"),
             pr: pr_of(el, "radPr"),
@@ -286,11 +287,11 @@ fn node(el: &XmlElement) -> Vec<Node> {
         "nary" => Node::Nary {
             chr: first_char(prop(el, "naryPr", "chr"), '∫').unwrap_or('∫'),
             sub: (!on(el, "naryPr", "subHide"))
-                .then(|| arg(el, "sub"))
-                .filter(|v| !v.is_empty()),
+                .then(|| kid(el, "sub").map(children))
+                .flatten(),
             sup: (!on(el, "naryPr", "supHide"))
-                .then(|| arg(el, "sup"))
-                .filter(|v| !v.is_empty()),
+                .then(|| kid(el, "sup").map(children))
+                .flatten(),
             body: arg(el, "e"),
             pr: pr_of(el, "naryPr"),
         },

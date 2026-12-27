@@ -196,6 +196,7 @@ fn documents() {
         "doc/r13-22-smartart.docx",
         "doc/r13-23-bieu-do.docx",
         "doc/r14-19-ole-embedded-sheet.docx",
+        "doc/unknown-02-alternate-content.docx",
     ] {
         let had = listed(&marked(&corpus(name)));
         let mut e = Engine::with_bundled_fonts();

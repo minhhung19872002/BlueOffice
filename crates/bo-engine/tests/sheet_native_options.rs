@@ -75,3 +75,35 @@ fn stored_column_widths_use_the_screen_digit_width() {
     // 100 %: 7 px digits → 112 px as before.
     assert_eq!(at(&mut e, 4.0 / 3.0), 112.0);
 }
+
+/// The web editor's rows follow its screen; paper and the file do not.
+#[test]
+fn screen_rows_leave_paper_and_files_alone() {
+    let mut e = engine();
+    e.new_workbook("Book1.xlsx").expect("workbook");
+    for r in 0..120 {
+        e.set_input(0, r, 0, "x").expect("cell");
+    }
+    let row = |e: &mut SheetEngine| {
+        let vp = bo_sheet::viewport::Viewport::new(800.0, 600.0);
+        e.view_layout(0, &vp).expect("layout").1.row_height(5)
+    };
+    let (file, pdf) = (row(&mut e), e.export_pdf().expect("pdf"));
+    let breaks = r#"{"cmd":"pageBreakPreview","sheet":0}"#;
+    let pages = e.exec_json(breaks).expect("breaks");
+    let ppp = 1.25 * 4.0 / 3.0;
+    let scale = format!(r#"{{"cmd":"displayScale","ppp":{ppp}}}"#);
+    let said =
+        |s: &str| serde_json::from_str::<serde_json::Value>(s).expect("json")["changed"] == true;
+    assert!(said(&e.exec_json(&scale).expect("scale")));
+    assert!(!said(&e.exec_json(&scale).expect("scale")), "no news");
+    assert!((row(&mut e) * ppp - 24.0).abs() < 1e-6, "{}", row(&mut e));
+    assert_eq!(e.exec_json(breaks).expect("breaks"), pages);
+    assert_eq!(e.export_pdf().expect("pdf").len(), pdf.len());
+    // Fitting a row of one line leaves it like the others, on this screen and on the next.
+    e.exec_json(r#"{"cmd":"autofit","sheet":0,"rows":true,"first":5,"last":5}"#)
+        .expect("fit");
+    assert!((row(&mut e) * ppp - 24.0).abs() < 1e-6);
+    e.exec_json(r#"{"cmd":"displayScale"}"#).expect("scale");
+    assert!((row(&mut e) - file).abs() < 1e-6);
+}

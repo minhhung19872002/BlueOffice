@@ -1,1 +1,3 @@
-windows: build -p bo-cli
+web: typecheck
+web: --filter @blueoffice/sheet-editor test
+web: e2e sheet-pivot-drill.spec.ts sheet-grid-feel.spec.ts --no-deps --project=chromium

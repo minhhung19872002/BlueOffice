@@ -1137,6 +1137,7 @@
       "linear": "Linear format",
       "professional": "Professional format",
       "editInPlace": "Edit equation in place",
+      "dialog": "Equation Editor…",
       "unicode": "Unicode",
       "latex": "LaTeX",
       "text": "Text",
@@ -20013,6 +20014,8 @@
         "options": "Options",
         "fieldSettings": "Field Settings",
         "showDetails": "Show Details",
+        "expandField": "Expand Field",
+        "collapseField": "Collapse Field",
         "groupSelection": "Group Selection",
         "ungroupSelection": "Ungroup",
         "refresh": "Refresh",
@@ -22700,6 +22703,7 @@
     "reading": "Reading the pages..."
   },
   "engineErrors": {
+    "cutNotCopied": "The clipboard did not take the content, so the selection was left in place. Try again.",
     "noSelection": "Select something first.",
     "noSlide": "There is no such slide.",
     "noText": "There is no text here.",

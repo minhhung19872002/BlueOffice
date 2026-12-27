@@ -1,4 +1,4 @@
-//! Opening `.ppt` ([MS-PPT] via `bo-binary`) and `.odp` (ODF 1.3 via `bo-odf`)
+//! Opening `.ppt` ([MS-PPT] via `bo-binary`, see `legacy_ppt`) and `.odp` (ODF 1.3 via `bo-odf`)
 //! decks in BlueSlide: their shapes, pictures, text and notes become a
 //! PresentationML package (`bo_pptx::build`), which is then opened like any
 //! `.pptx` and saved as `.pptx`.
@@ -6,14 +6,16 @@
 use bo_model::slide::Autofit;
 use bo_pptx::build::{
     CellSpec, DeckSpec, LayoutKind, LineSpec, Paint, ParaSpec, Picture, Placeholder, RowSpec,
-    RunSpec, ShapeSpec, SlideSpec, TableSpec,
+    ShapeSpec, SlideSpec, TableSpec,
 };
 
-fn rgb(c: u32) -> String {
+use crate::legacy_odp;
+
+pub(crate) fn rgb(c: u32) -> String {
     format!("{:06X}", c & 0x00FF_FFFF)
 }
 
-fn layout_for(shapes: &[ShapeSpec]) -> LayoutKind {
+pub(crate) fn layout_for(shapes: &[ShapeSpec]) -> LayoutKind {
     if shapes.iter().any(|s| {
         matches!(
             s.placeholder,
@@ -21,162 +23,14 @@ fn layout_for(shapes: &[ShapeSpec]) -> LayoutKind {
         )
     }) {
         LayoutKind::Title
-    } else if shapes.iter().any(|s| s.placeholder.is_some()) {
+    } else if shapes
+        .iter()
+        .any(|s| matches!(s.placeholder, Some(Placeholder::Title | Placeholder::Body)))
+    {
         LayoutKind::TitleContent
     } else {
         LayoutKind::Blank
     }
-}
-
-/// `.ppt` deck → package spec.
-pub(crate) fn ppt_deck(deck: &bo_binary::PptDeck) -> DeckSpec {
-    use bo_binary::{PptPlaceholder, TextKind};
-    let mut out = DeckSpec {
-        width: deck.slide_width,
-        height: deck.slide_height,
-        slides: Vec::new(),
-        title: None,
-    };
-    for slide in &deck.slides {
-        let mut shapes = Vec::new();
-        for (i, s) in slide.shapes.iter().enumerate() {
-            let placeholder = s.placeholder.and_then(|p| match p {
-                PptPlaceholder::Title => Some(Placeholder::Title),
-                PptPlaceholder::CenterTitle => Some(Placeholder::CenterTitle),
-                PptPlaceholder::SubTitle => Some(Placeholder::SubTitle),
-                PptPlaceholder::Body => Some(Placeholder::Body),
-                PptPlaceholder::Footer | PptPlaceholder::Other => None,
-            });
-            let text: Vec<ParaSpec> = s
-                .text
-                .as_ref()
-                .map(|t| {
-                    t.paragraphs
-                        .iter()
-                        .map(|p| ParaSpec {
-                            runs: p
-                                .runs
-                                .iter()
-                                .map(|r| RunSpec {
-                                    text: r.text.clone(),
-                                    bold: r.bold,
-                                    italic: r.italic,
-                                    underline: r.underline,
-                                    size: r.size.map(|v| u32::from(v) * 100),
-                                    color: r.color.map(rgb),
-                                    font: r.font.clone(),
-                                    link: r.link.clone(),
-                                })
-                                .collect(),
-                            level: p.level,
-                            align: p.align.map(str::to_owned),
-                            bullet: if placeholder.is_some() {
-                                None
-                            } else {
-                                p.bullet
-                            },
-                            numbered: false,
-                            ..ParaSpec::default()
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-            let kind_title = s
-                .text
-                .as_ref()
-                .is_some_and(|t| matches!(t.kind, TextKind::Title | TextKind::CenterTitle));
-            let picture = s
-                .picture
-                .and_then(|i| deck.pictures.get(i))
-                .map(|p| Picture {
-                    data: p.data.clone(),
-                    ext: p.ext.to_owned(),
-                });
-            shapes.push(ShapeSpec {
-                name: format!("Shape {}", i + 1),
-                x: s.x,
-                y: s.y,
-                cx: s.cx,
-                cy: s.cy,
-                rot: s.rotation,
-                flip_h: s.flip_h,
-                flip_v: s.flip_v,
-                geometry: s.geometry.to_owned(),
-                path: None,
-                shadow: None,
-                media: None,
-                fill: if s.missing_picture {
-                    Some(Paint::Solid("D9D9D9".into()))
-                } else {
-                    s.fill
-                        .map(|c| Paint::Solid(rgb(c)))
-                        .or(if placeholder.is_some() {
-                            None
-                        } else {
-                            Some(Paint::None)
-                        })
-                },
-                line: match s.line {
-                    Some((c, w)) => Some(LineSpec {
-                        color: Some(rgb(c)),
-                        width: w,
-                        ..LineSpec::default()
-                    }),
-                    None if placeholder.is_none() => Some(LineSpec {
-                        color: None,
-                        width: 0,
-                        ..LineSpec::default()
-                    }),
-                    None => None,
-                },
-                placeholder: placeholder.or(kind_title.then_some(Placeholder::Title)),
-                text,
-                anchor: s.anchor.map(str::to_owned),
-                autofit: None,
-                picture,
-                table: None,
-                group: s.group.clone(),
-                link: s.link.clone(),
-            });
-        }
-        // A slide with text but no drawing (old files, fallback reads): text boxes.
-        if shapes.is_empty() {
-            let h = out.height.max(1);
-            for (i, t) in slide.texts.iter().enumerate() {
-                let title = t.kind.is_title();
-                let y = if title {
-                    h / 20
-                } else {
-                    h / 4 + i64::try_from(i).unwrap_or(0) * h / 8
-                };
-                shapes.push(ShapeSpec {
-                    name: format!("Text {}", i + 1),
-                    x: out.width / 24,
-                    y: y.min(h * 7 / 8),
-                    cx: out.width * 11 / 12,
-                    cy: if title { h / 6 } else { h / 2 },
-                    placeholder: Some(if title {
-                        Placeholder::Title
-                    } else {
-                        Placeholder::Body
-                    }),
-                    text: t.paragraphs.iter().map(|p| ParaSpec::plain(p)).collect(),
-                    ..ShapeSpec::default()
-                });
-            }
-        }
-        out.slides.push(SlideSpec {
-            layout: layout_for(&shapes),
-            shapes,
-            notes: slide.notes.clone(),
-            background: None,
-            background_gradient: None,
-            transition: None,
-            animations: Vec::new(),
-            hidden: false,
-        });
-    }
-    out
 }
 
 /// `.odp` deck → package spec.
@@ -184,8 +38,7 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
     let mut out = DeckSpec {
         width: deck.width,
         height: deck.height,
-        slides: Vec::new(),
-        title: None,
+        ..DeckSpec::default()
     };
     let pages: Vec<String> = (1..)
         .zip(&deck.slides)
@@ -198,25 +51,17 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
         })
         .collect();
     let link_to = |href: &String| link_of_odp(href, &pages);
-    for slide in &deck.slides {
+    let convert = |list: &[bo_odf::OdpShape], master: Option<&bo_odf::OdpMaster>| {
         let mut shapes = Vec::new();
-        for (i, s) in slide.shapes.iter().enumerate() {
-            // §19.392 presentation:class
-            let placeholder = match s.class.as_deref() {
-                Some("title") => Some(Placeholder::Title),
-                Some("subtitle") => Some(Placeholder::SubTitle),
-                Some("outline" | "text") => Some(Placeholder::Body),
-                _ => None,
-            };
+        for (i, s) in list.iter().enumerate() {
+            let placeholder = legacy_odp::placeholder(s.class.as_deref());
             let paint = |p: &bo_odf::Paint| match p {
                 bo_odf::Paint::Inherit => None,
                 bo_odf::Paint::None => Some(Paint::None),
                 bo_odf::Paint::Solid(c) => Some(Paint::Solid(c.clone())),
             };
-            let fill = s
-                .hatch
-                .as_ref()
-                .map(pattern_paint)
+            let fill = legacy_odp::special_fill(s)
+                .or_else(|| s.hatch.as_ref().map(pattern_paint))
                 .or_else(|| {
                     s.gradient
                         .as_ref()
@@ -264,7 +109,10 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
                 fill,
                 line,
                 placeholder,
-                text: para_specs(&s.paragraphs, placeholder, &link_to),
+                text: match master.map(|m| legacy_odp::levels_of(m, placeholder)) {
+                    Some(l) if !l.is_empty() => legacy_odp::paragraphs(&s.paragraphs, l, &link_to),
+                    _ => para_specs(&s.paragraphs, placeholder, &link_to),
+                },
                 anchor: s.anchor.clone(),
                 autofit: s.autofit.map(|f| match f {
                     bo_odf::OdpAutofit::None => Autofit::None,
@@ -283,6 +131,7 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
                 }),
                 table: s.table.as_ref().map(|t| table_spec(t, &link_to)),
                 path: s.path.as_deref().map(path_specs),
+                text_area: s.text_area,
                 shadow: s.shadow.as_ref().map(shadow_spec),
                 media: s.media.as_ref().map(|m| bo_pptx::build::MediaSpec {
                     data: m.data.clone(),
@@ -298,8 +147,21 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
                         .map(|(_, jump)| format!("{SHOW_JUMP}{jump}")),
                     (None, None) => None,
                 },
+                insets: s.insets,
+                no_wrap: s.no_wrap,
+                crop: s.crop,
+                chart: s.chart.as_ref().and_then(legacy_odp::chart_spec),
+                ..ShapeSpec::default()
             });
         }
+        shapes
+    };
+    out.masters = legacy_odp::masters(deck, &|l| convert(l, None));
+    for slide in &deck.slides {
+        let shapes = convert(
+            &slide.shapes,
+            slide.master.and_then(|m| deck.masters.get(m)),
+        );
         out.slides.push(SlideSpec {
             layout: layout_for(&shapes),
             shapes,
@@ -309,6 +171,12 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
             transition: slide.transition.as_ref().map(transition_spec),
             animations: anim_specs(&slide.animations, &slide.shapes),
             hidden: slide.hidden,
+            master: slide.master.unwrap_or(0),
+            hide_master_shapes: slide.hide_master_shapes,
+            background_fill: slide
+                .background_picture
+                .as_ref()
+                .map(legacy_odp::fill_picture),
         });
     }
     out
@@ -379,16 +247,7 @@ fn para_specs(
             runs: p
                 .runs
                 .iter()
-                .map(|r| RunSpec {
-                    text: r.text.clone(),
-                    bold: r.bold,
-                    italic: r.italic,
-                    underline: r.underline,
-                    size: r.size,
-                    color: r.color.clone(),
-                    font: r.font.clone(),
-                    link: r.link.as_ref().and_then(link_to),
-                })
+                .map(|r| legacy_odp::run(r, &bo_odf::OdpRun::default(), link_to))
                 .collect(),
             level: p.level,
             align: p.align.clone(),
@@ -405,6 +264,7 @@ fn para_specs(
             // ODF margins are 0 unless said; the outline of the new deck has others.
             margin_left: p.margin_left.or_else(|| plain_outline(p, placeholder)),
             indent: p.indent.or_else(|| plain_outline(p, placeholder)),
+            ..legacy_odp::looks(p)
         })
         .collect()
 }
@@ -446,6 +306,12 @@ fn table_spec(t: &bo_odf::OdpTable, link_to: &dyn Fn(&String) -> Option<String>)
         }
     }
     TableSpec {
+        // A look of another program's own names means nothing here.
+        style: t
+            .template
+            .clone()
+            .filter(|t| bo_pptx::table_presets::preset(t).is_some()),
+        parts: t.parts,
         columns: t.columns.clone(),
         rows: t
             .rows
@@ -520,6 +386,7 @@ fn flat_paragraphs(paras: &[bo_pptx::FlatParagraph]) -> Vec<bo_odf::OdpParagraph
                     font: r.font.clone(),
                     // A jump of the show has no address a text:a could name.
                     link: r.link.as_deref().and_then(odp_href),
+                    ..bo_odf::OdpRun::default()
                 })
                 .collect(),
             align: p.align.clone(),
@@ -530,6 +397,7 @@ fn flat_paragraphs(paras: &[bo_pptx::FlatParagraph]) -> Vec<bo_odf::OdpParagraph
             number_start: p.number_start,
             margin_left: p.margin_left,
             indent: p.indent,
+            ..bo_odf::OdpParagraph::default()
         })
         .collect()
 }
@@ -1158,7 +1026,7 @@ fn pattern_paint(h: &bo_odf::OdpHatch) -> Paint {
 /// inverse of [`odp_gradient`]: linear from start to end, axial start → end → start, the
 /// other styles a circular path gradient with the end colour at its centre (§20.86 draw:cx,
 /// §20.87 draw:cy as the focus, §20.1.8.31 fillToRect).
-fn gradient_spec(g: &bo_odf::OdpGradient) -> bo_pptx::build::GradientSpec {
+pub(crate) fn gradient_spec(g: &bo_odf::OdpGradient) -> bo_pptx::build::GradientSpec {
     let ang = Some((900 - g.angle).rem_euclid(3600) * 6000);
     match g.style.as_str() {
         "linear" => bo_pptx::build::GradientSpec {
@@ -1261,6 +1129,7 @@ fn flat_table(t: &bo_pptx::FlatTable) -> bo_odf::OdpTable {
                     .collect(),
             })
             .collect(),
+        ..bo_odf::OdpTable::default()
     }
 }
 
@@ -1564,10 +1433,13 @@ pub(crate) fn odp_from_flat(deck: &bo_pptx::FlatDeck) -> bo_odf::OdpDeck {
                             Some(OdpPattern::Hatch(h)) => Some(h),
                             _ => None,
                         },
+                        ..bo_odf::OdpShape::default()
                     })
                     .collect(),
+                ..bo_odf::OdpSlide::default()
             })
             .collect(),
+        ..bo_odf::OdpDeck::default()
     }
 }
 

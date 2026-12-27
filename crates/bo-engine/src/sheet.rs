@@ -673,10 +673,15 @@ pub struct SheetEngine {
     pub(crate) name: String,
     /// Screen scale of the geometry ([`SheetEngine::set_display_scale`]).
     display_ppp: Option<f64>,
+    /// Device pixels a point at 100 % zoom of the screen of the web editor
+    /// ([`SheetEngine::set_screen_scale`]).
+    screen_ppp: Option<f64>,
     /// Screen scale without the view's zoom, for printing ([`SheetEngine::set_print_scale`]),
     /// and the geometry laid out at it.
     print_ppp: Option<f64>,
     print_geometry: Vec<Option<SheetGeometry>>,
+    /// `geometry` is that of pages at the moment ([`SheetEngine::printing`]).
+    paper: bool,
     /// Calculate every formula when a file is opened ([`SheetEngine::set_recalc_on_open`]).
     recalc_on_open: bool,
     wb: Option<wb_slot::WbSlot>,
@@ -4242,8 +4247,10 @@ impl SheetEngine {
             fonts: FontManager::new(),
             name: String::new(),
             display_ppp: None,
+            screen_ppp: None,
             print_ppp: None,
             print_geometry: Vec::new(),
+            paper: false,
             recalc_on_open: false,
             wb: None,
             geometry: Vec::new(),
@@ -4714,9 +4721,21 @@ impl SheetEngine {
                 Some(ppp) => {
                     let locale = self.locale;
                     let text_of = |c: &Cell| format_cell(wb, c, &locale).text;
-                    SheetGeometry::for_display(ws, &wb.styles, &mut self.fonts, ppp, &text_of)
+                    SheetGeometry::for_display(
+                        ws,
+                        &wb.styles,
+                        &mut self.fonts,
+                        ppp,
+                        self.paper,
+                        &text_of,
+                    )
                 }
-                None => SheetGeometry::new(ws, &wb.styles, &mut self.fonts),
+                None => match self.screen_ppp {
+                    Some(ppp) => {
+                        SheetGeometry::for_screen_rows(ws, &wb.styles, &mut self.fonts, ppp)
+                    }
+                    None => SheetGeometry::new(ws, &wb.styles, &mut self.fonts),
+                },
             });
         }
         slot.as_ref().ok_or(EngineError::NoDocument)
@@ -4736,14 +4755,17 @@ impl SheetEngine {
     /// Runs `f` with the geometry laid out at the print scale (pagination, page views,
     /// printing); the display geometry is kept for after.
     pub(crate) fn printing<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
-        if self.print_ppp.is_none() || self.print_ppp == self.display_ppp {
+        if self.paper || self.display_ppp.is_none() {
             return f(self);
         }
+        let ppp = self.print_ppp.or(self.display_ppp);
         let n = self.wb.as_deref().map_or(0, |w| w.sheets.len());
         std::mem::swap(&mut self.geometry, &mut self.print_geometry);
         self.geometry.resize_with(n, || None);
-        let display = std::mem::replace(&mut self.display_ppp, self.print_ppp);
+        let display = std::mem::replace(&mut self.display_ppp, ppp);
+        self.paper = true;
         let r = f(self);
+        self.paper = false;
         self.display_ppp = display;
         std::mem::swap(&mut self.geometry, &mut self.print_geometry);
         // A change inside `f` cleared the print cache only: the display cache is stale
@@ -4763,6 +4785,19 @@ impl SheetEngine {
             self.display_ppp = ppp;
             self.invalidate(None);
         }
+    }
+
+    /// Rows in whole pixels of a screen of `ppp` device pixels a point at 100 % zoom
+    /// ([`SheetGeometry::for_screen_rows`]), for the web editor: the zoom moves no row, and
+    /// pages keep the heights of the file. Returns whether that is news.
+    pub fn set_screen_scale(&mut self, ppp: Option<f64>) -> bool {
+        let ppp = ppp.filter(|p| p.is_finite() && *p > 0.0);
+        let news = self.screen_ppp != ppp;
+        if news {
+            self.screen_ppp = ppp;
+            self.invalidate(None);
+        }
+        news
     }
 
     fn invalidate(&mut self, sheet: Option<usize>) {
@@ -5842,6 +5877,15 @@ impl SheetEngine {
                     })
             });
         if stale {
+            // Manual calculation with calcPr/@calcOnSave (§18.2.2): calculate first, so that the
+            // stored pictures and chart values below are those of the saved cells.
+            if let Some(wb) = self.wb.as_deref_mut() {
+                let calc = bo_sheet::calcopts::CalcSettings::read(wb);
+                if calc.calc_on_save && self.live.needs_calculation() {
+                    self.live.calculate(wb, None);
+                    self.invalidate(None);
+                }
+            }
             self.store_linked_pictures();
             if let Some(wb) = self.wb.as_deref_mut() {
                 if wb
@@ -5859,12 +5903,6 @@ impl SheetEngine {
                 bo_sheet::formctl::sync_from_links(wb);
                 // Connections and query tables of the Get & Transform queries (§18.12–13).
                 query_cmd::sync_ecma_parts(wb);
-                // Manual calculation with calcPr/@calcOnSave (§18.2.2): calculate first.
-                let calc = bo_sheet::calcopts::CalcSettings::read(wb);
-                if calc.calc_on_save && self.live.needs_calculation() {
-                    self.live.calculate(wb, None);
-                    self.invalidate(None);
-                }
             }
         }
         let wb = self.wb()?;

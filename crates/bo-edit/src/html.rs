@@ -5,9 +5,12 @@
 use crate::effective_run;
 use crate::para::{self, Atom};
 use crate::table::{span, starts};
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine as _;
+use bo_model::index::is_math_xml;
 use bo_model::{
-    Alignment, Block, Border, CellVAlign, Color, Document, HalfPoints, ParaProps, Paragraph,
-    RunContent, RunProps, Table, Underline, VMerge, VertAlign,
+    Alignment, Block, Border, CellVAlign, Color, Document, Emu, HalfPoints, Image, ParaProps,
+    Paragraph, RunContent, RunProps, Table, Underline, VMerge, VertAlign,
 };
 
 fn esc(s: &str) -> String {
@@ -204,6 +207,30 @@ fn write_table(doc: &Document, t: &Table, out: &mut String) {
     out.push_str("</table>");
 }
 
+/// A picture as data of the page itself, when browsers can show its kind. One that is cropped
+/// is left out: the page would hand out what was cut off.
+fn write_picture(doc: &Document, i: &Image, out: &mut String) {
+    let Some(bytes) = doc.media.get(&i.media).filter(|_| i.crop.is_none()) else {
+        return;
+    };
+    let kind = match bytes.as_slice() {
+        [0x89, b'P', b'N', b'G', ..] => "png",
+        [0xFF, 0xD8, ..] => "jpeg",
+        [b'G', b'I', b'F', b'8', ..] => "gif",
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => "webp",
+        _ => return,
+    };
+    // 9525 EMU are a pixel of 1/96 inch.
+    let px = |v: Emu| (v.0 / 9525).max(1);
+    out.push_str(&format!(
+        "<img src=\"data:image/{kind};base64,{}\" width=\"{}\" height=\"{}\" alt=\"{}\">",
+        STANDARD.encode(bytes.as_slice()),
+        px(i.width),
+        px(i.height),
+        esc(&i.description)
+    ));
+}
+
 fn write_paragraph(doc: &Document, p: &Paragraph, out: &mut String) {
     let align = match p.props.align {
         Some(Alignment::Center) => "center",
@@ -227,6 +254,10 @@ fn write_paragraph(doc: &Document, p: &Paragraph, out: &mut String) {
                 RunContent::LineBreak => inner.push_str("<br>"),
                 RunContent::NoBreakHyphen => inner.push('\u{2011}'),
                 RunContent::Field { cached, .. } => inner.push_str(&esc(cached)),
+                RunContent::Image(i) => write_picture(doc, i, &mut inner),
+                RunContent::Markup(m) if is_math_xml(&m.xml) => {
+                    inner.push_str(&esc(&crate::clip::math_text(&m.xml)));
+                }
                 _ => {}
             }
         }

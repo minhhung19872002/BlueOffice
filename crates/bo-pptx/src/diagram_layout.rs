@@ -10,12 +10,14 @@
 //! result is a list of DrawingML shapes, as the drawing part would hold, so the usual shape renderer
 //! draws it.
 
+pub mod looks;
 mod more;
 mod tree;
 
 use crate::diagram_defs::{self, Drawn};
 use crate::diagram_rules;
 use bo_model::slide::{ShapeNode, XmlElement, XmlNode};
+pub use looks::{ThemePalette, LOOKS};
 use std::fmt::Write;
 
 /// One node of the diagram: its text paragraphs and its children (`parOf` connections, in order).
@@ -550,6 +552,8 @@ pub enum Palette {
     Purple,
     /// Every node grey.
     Gray,
+    /// Colours of the document's theme.
+    Theme(ThemePalette),
     /// The colours of the diagram's own colour definition part (`dgm:colorsDef`, written by
     /// another application); BlueOffice's colourful palette when the part is missing.
     File,
@@ -563,6 +567,32 @@ pub enum Fill {
     Solid,
     /// Coloured outline, no fill, coloured text.
     Outline,
+    /// Filled, without the white line around.
+    Flat,
+    /// Light gradient, coloured line, dark text.
+    Soft,
+    /// Gradient.
+    Gradient,
+    /// Gradient over a shadow.
+    Deep,
+    /// Round bevel.
+    Bevel,
+    /// Edge pressed in.
+    Sunken,
+    /// Straight bevel in a contour.
+    Ridge,
+    /// Flat bevel of a dull material.
+    Matte,
+    /// Deep block seen from the side.
+    Block,
+    /// Thin slab.
+    Slab,
+    /// Slanted metal edge.
+    Metal,
+    /// Hollow edge.
+    Well,
+    /// Lying plate.
+    Tilt,
     /// The look of the diagram's own quick style part (`dgm:styleDef`, written by another
     /// application); filled shapes when the part is missing.
     File,
@@ -591,6 +621,7 @@ impl Palette {
             Palette::Orange => "orange",
             Palette::Purple => "purple",
             Palette::Gray => "gray",
+            Palette::Theme(t) => t.name(),
             Palette::File => "file",
         }
     }
@@ -606,7 +637,7 @@ impl Palette {
             "purple" => Palette::Purple,
             "gray" => Palette::Gray,
             "file" => Palette::File,
-            _ => return None,
+            _ => return ThemePalette::parse(name).map(Palette::Theme),
         })
     }
 
@@ -619,7 +650,13 @@ impl Palette {
             Palette::Orange => "C2571A",
             Palette::Purple => "7B4BA0",
             Palette::Gray => "5F6B7A",
+            Palette::Theme(t) => t.base(default),
         }
+    }
+
+    /// Coloured frames on the background colour?
+    fn lines(self) -> bool {
+        matches!(self, Palette::Theme(t) if t.lines())
     }
 }
 
@@ -631,6 +668,7 @@ impl Fill {
             Fill::Solid => "fill",
             Fill::Outline => "outline",
             Fill::File => "file",
+            _ => LOOKS.iter().find(|l| l.0 == self).map_or("fill", |l| l.1),
         }
     }
 
@@ -641,7 +679,7 @@ impl Fill {
             "fill" => Fill::Solid,
             "outline" => Fill::Outline,
             "file" => Fill::File,
-            _ => return None,
+            _ => return LOOKS.iter().find(|l| l.1 == name).map(|l| l.0),
         })
     }
 }
@@ -1075,8 +1113,11 @@ fn esc(s: &str) -> String {
         .replace('>', "&gt;")
 }
 
-/// `<a:srgbClr val="…"/>`.
+/// `<a:srgbClr val="…"/>`; a name of the theme (`accent1`, `lt1`, …): `<a:schemeClr val="…"/>`.
 pub(crate) fn srgb(hex: &str) -> String {
+    if hex.starts_with("accent") || hex.starts_with("dk") || hex.starts_with("lt") {
+        return format!(r#"<a:schemeClr val="{hex}"/>"#);
+    }
     format!(r#"<a:srgbClr val="{hex}"/>"#)
 }
 
@@ -1114,11 +1155,14 @@ impl Out<'_> {
             {
                 Some(("node1", i, self.count))
             }
-            Role::Tree(top, level, _) => Some((
-                ["node0", "node2", "node3", "node4"][level.min(3)],
-                top,
-                self.count,
-            )),
+            Role::Tree(top, level, _) => {
+                let name = ["node0", "node2", "node3", "node4"][level.min(3)];
+                // Colours of the theme go by the level: there is one node on top.
+                Some(match self.look.palette {
+                    Palette::Theme(_) => (name, level.min(3), 4),
+                    _ => (name, top, self.count),
+                })
+            }
             Role::Arrow(i) => Some(("sibTrans2D1", i, self.count.saturating_sub(1))),
             Role::Link => Some(("parChTrans1D2", 0, 1)),
             _ => None,
@@ -1152,15 +1196,15 @@ impl Out<'_> {
             Some(c) => {
                 let c = self.look.palette.color(c);
                 looked = match self.look.fill {
-                    Fill::Solid | Fill::File => Spec {
-                        fill: Some(c),
-                        ..*s
-                    },
                     Fill::Outline => Spec {
                         fill: Some("FFFFFF"),
                         alpha: 100_000,
                         color: c,
                         outline: Some(c),
+                        ..*s
+                    },
+                    _ => Spec {
+                        fill: Some(c),
                         ..*s
                     },
                 };
@@ -1212,13 +1256,19 @@ impl Out<'_> {
         let mut style = String::new();
         // … or those of the diagram's own definitions (`dgm:colorsDef` / `dgm:styleDef`).
         let label = self.label(s.role, node.is_some());
-        if let (Some(defs), Some((name, i, n))) = (self.defs, label) {
-            let colors = (self.look.palette == Palette::File)
-                .then(|| defs.color_label(name))
-                .flatten();
-            let style_el = (self.look.fill == Fill::File)
-                .then(|| defs.style_label(name))
-                .flatten();
+        if let Some((name, i, n)) = label {
+            let own;
+            let colors = match (self.look.palette, self.defs) {
+                (Palette::Theme(t), _) => {
+                    own = t.label(name);
+                    Some(&own)
+                }
+                (Palette::File, Some(defs)) => defs.color_label(name),
+                _ => None,
+            };
+            let style_el = (self.defs)
+                .filter(|_| self.look.fill == Fill::File)
+                .and_then(|defs| defs.style_label(name));
             if let Some(st) = style_el {
                 style = st.to_owned();
                 // The line width comes from the style's line reference.
@@ -1229,7 +1279,13 @@ impl Out<'_> {
             if let Some(c) = colors {
                 let outline_look = self.look.fill == Fill::Outline;
                 let over = matches!(s.role, Role::Over(_));
-                let fill = c.fill.pick(i, n);
+                // The colour of the node: that of its frame where only this is coloured.
+                let strong = if self.look.palette.lines() && (outline_look || s.blip.is_some()) {
+                    &c.line
+                } else {
+                    &c.fill
+                };
+                let fill = strong.pick(i, n);
                 if let Some(f) = &fill {
                     if s.prst == "line" {
                         // A connector is a line: its colour is the line colour below.
@@ -1259,6 +1315,29 @@ impl Out<'_> {
                 }
             }
         }
+        // The look: nodes and arrows of a diagram drawn here.
+        let dressed = (node.is_some() || matches!(s.role, Role::Arrow(_)))
+            && s.blip.is_none()
+            && s.prst != "line";
+        let depth = if dressed {
+            self.look.fill.depth()
+        } else {
+            looks::Depth::default()
+        };
+        if dressed {
+            match self.look.fill {
+                Fill::Flat if !self.look.palette.lines() => line_color = None,
+                Fill::Soft => {
+                    if !self.look.palette.lines() {
+                        line_color.clone_from(&fill_color);
+                    }
+                }
+                _ => {}
+            }
+        }
+        if self.look.fill == Fill::Soft && (dressed || matches!(s.role, Role::Over(_))) {
+            text_color = Some(srgb("dk1"));
+        }
         let fill = match (s.blip, &fill_color) {
             (Some((rid, own)), _) => {
                 // §20.1.8.55 srcRect: what is left of the picture, cropped to cover its frame.
@@ -1272,6 +1351,7 @@ impl Out<'_> {
                     xml_text(rid)
                 )
             }
+            (None, Some(c)) if dressed => looks::paint(self.look.fill, &with_alpha(c, s.alpha)),
             (None, Some(c)) => format!("<a:solidFill>{}</a:solidFill>", with_alpha(c, s.alpha)),
             (None, None) => "<a:noFill/>".to_owned(),
         };
@@ -1298,10 +1378,14 @@ impl Out<'_> {
             size: text_size(h, s.text.len()),
             left: self.left,
             picture: s.blip.map(|_| fill.clone()),
+            depth,
         });
         let _ = write!(
             self.xml,
-            r#"<dsp:sp modelId="{{B1E50FF2-0000-4000-8000-{n:012X}}}"><dsp:nvSpPr><dsp:cNvPr id="{n}" name=""/><dsp:cNvSpPr/></dsp:nvSpPr><dsp:spPr><a:xfrm{rot}><a:off x="{x}" y="{y}"/><a:ext cx="{w}" cy="{h}"/></a:xfrm><a:prstGeom prst="{prst}"><a:avLst/></a:prstGeom>{fill}{line}</dsp:spPr>{style}"#,
+            r#"<dsp:sp modelId="{{B1E50FF2-0000-4000-8000-{n:012X}}}"><dsp:nvSpPr><dsp:cNvPr id="{n}" name=""/><dsp:cNvSpPr/></dsp:nvSpPr><dsp:spPr><a:xfrm{rot}><a:off x="{x}" y="{y}"/><a:ext cx="{w}" cy="{h}"/></a:xfrm><a:prstGeom prst="{prst}"><a:avLst/></a:prstGeom>{fill}{line}{}{}{}</dsp:spPr>{style}"#,
+            depth.effects,
+            depth.scene,
+            depth.solid,
             n = self.n,
             prst = s.prst
         );
@@ -1336,8 +1420,10 @@ impl Out<'_> {
     /// The colour of text drawn over node `i` by a separate text box.
     fn ink(&self, i: usize) -> &'static str {
         match self.look.fill {
-            Fill::Solid | Fill::File => "FFFFFF",
             Fill::Outline => self.tone(i),
+            Fill::Soft => "dk1",
+            _ if self.look.palette.lines() => "dk1",
+            _ => "FFFFFF",
         }
     }
 
@@ -2507,8 +2593,9 @@ pub fn build_parts_with(
     // Looks of the shapes there are once the items change.
     let look = styling.look;
     let tones = PALETTE.map(|c| srgb(look.palette.color(c)));
+    let frames = look.fill == Fill::Outline || look.palette.lines();
     let (more, more_labels) = if diagram_rules::has(layout) {
-        diagram_defs::ruled(&drawn, &labels, ruled, &tones, look.fill == Fill::Outline)
+        diagram_defs::ruled(&drawn, &labels, ruled, &tones, frames)
     } else {
         (Vec::new(), Vec::new())
     };

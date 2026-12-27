@@ -1032,6 +1032,13 @@ pub enum SlideCommand {
         /// Right to left.
         #[serde(default)]
         rtl: Option<bool>,
+        /// Only this layout.
+        #[serde(default)]
+        layout: Option<String>,
+        /// `colors` / `styles`: this layout in every colouring or look; `layout` of an answer is
+        /// the name of the colouring or look then.
+        #[serde(default)]
+        of: Option<String>,
     },
     /// Change type, title, legend or data of chart `id` (default: the selected one).
     SetChart {
@@ -6012,6 +6019,8 @@ impl Engine {
                     height,
                     items,
                     rtl,
+                    layout,
+                    of,
                 } => {
                     match smartart::look(
                         bo_pptx::diagram_layout::Look::default(),
@@ -6020,13 +6029,20 @@ impl Engine {
                     ) {
                         Ok(mut look) => {
                             look.rtl = rtl.unwrap_or(false);
-                            out.smartart_previews = Some(crate::smartart::layout_previews_of(
-                                look,
-                                items.as_deref(),
-                                width.unwrap_or(96.0),
-                                height.unwrap_or(64.0),
-                                fonts,
-                            ));
+                            let theme = master::current_master(pres, &ed.sel, ed.in_master_view())
+                                .and_then(|m| pres.masters.get(m))
+                                .and_then(|m| pres.themes.get(m.theme));
+                            let what = crate::smartart::PreviewSpec {
+                                items: items.as_deref(),
+                                layout: layout.as_deref(),
+                                of: of.as_deref(),
+                                size: (width.unwrap_or(96.0), height.unwrap_or(64.0)),
+                                theme: theme,
+                            };
+                            match crate::smartart::layout_previews_of(look, &what, fonts) {
+                                Ok(v) => out.smartart_previews = Some(v),
+                                Err(code) => out.error = Some(code.into()),
+                            }
                         }
                         Err(code) => out.error = Some(code.into()),
                     }

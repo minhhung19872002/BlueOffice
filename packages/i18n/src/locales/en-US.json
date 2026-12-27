@@ -4475,6 +4475,14 @@
       "resolved": "resolved"
     },
     "smartart": {
+      "looks": {
+        "dark": "Text colors of the theme",
+        "accents": "Several colors",
+        "accent": "Accent {{n}}",
+        "own": "BlueOffice",
+        "flat": "Flat",
+        "solid": "3-D"
+      },
       "pictures": "Nodes with a picture",
       "pictureHint": "A node’s picture shows in the layouts of the Picture group.",
       "nodeEditor": "Edit the node text",
@@ -4586,6 +4594,16 @@
       "colors": "Colors",
       "style": "Style",
       "palette": {
+        "dark1Lines": "Frames in the text color",
+        "dark2Lines": "Frames in the dark color",
+        "dark2": "Filled with the dark color",
+        "accents": "Accents 2 to 6 in turn",
+        "accentsBetween": "From accent {{a}} to accent {{b}}",
+        "accentLines": "Frames in accent {{n}}",
+        "accentPlain": "Filled with accent {{n}}",
+        "accentRange": "Accent {{n}}, dark to light",
+        "accentCycle": "Accent {{n}}, dark to light and back",
+        "accentClear": "Accent {{n}}, fading",
         "colorful": "Colorful",
         "blue": "Blue",
         "green": "Green",
@@ -4595,6 +4613,19 @@
         "file": "From the file"
       },
       "styles": {
+        "flat": "Without lines",
+        "soft": "Soft",
+        "gradient": "Gradient",
+        "deep": "Gradient with shadow",
+        "bevel": "Round edge",
+        "sunken": "Sunken edge",
+        "ridge": "Ridge",
+        "matte": "Matte",
+        "block": "Block",
+        "slab": "Slab",
+        "metal": "Metal",
+        "well": "Hollow edge",
+        "tilt": "Lying plate",
         "fill": "Filled",
         "outline": "Outline",
         "file": "From the file"

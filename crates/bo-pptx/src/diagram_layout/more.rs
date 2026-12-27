@@ -61,7 +61,11 @@ pub(super) fn process_timeline(out: &mut Out<'_>, nodes: &[DiagramNode], w: i64,
     for (i, node) in nodes.iter().enumerate() {
         let x = i as i64 * cw;
         out.node((x + (cw - d) / 2, (h - d) / 2, d, d), "ellipse", i, &[]);
-        let y = if i % 2 == 0 { 0 } else { i64::midpoint(h, band) };
+        let y = if i % 2 == 0 {
+            0
+        } else {
+            i64::midpoint(h, band)
+        };
         out.plain(
             (x, y, cw, (h - band) / 2),
             "rect",

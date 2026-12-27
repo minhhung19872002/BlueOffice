@@ -2702,12 +2702,13 @@ function SheetEditorInner({
 
   // The dialog of diagrams: layout thumbnails from the engine, node pictures from a file.
   const loadSmartArtPreviews = useCallback<SmartArtPreviewLoader>(
-    async (colors, style) =>
+    async (colors, style, one) =>
       (
         await host?.exec<{ previews: SmartArtPreview[] }>({
           cmd: 'smartArtPreviews',
           colors,
           style,
+          ...one,
         })
       )?.previews ?? [],
     [host],
@@ -2777,6 +2778,7 @@ function SheetEditorInner({
           host
             .exec<{ previews: SmartArtPreview[] }>({
               cmd: 'smartArtPreviews',
+              layout,
               items: smartInfo.items,
               colors: patch.colors ?? smartInfo.colors,
               style: patch.style ?? smartInfo.style,

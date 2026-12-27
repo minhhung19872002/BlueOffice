@@ -4,7 +4,6 @@ import type {
   SlideSmartArtLayout,
   SlideSmartArtStyle,
   SmartArtBranch,
-  SmartArtPreview,
 } from '@blueoffice/platform';
 import { StyleStrip, type RibbonGroup, type RibbonItem } from '@blueoffice/ui';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
@@ -16,7 +15,20 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react';
-import { editOutline, SMARTART_LIBRARY, type SmartArtNodeOp } from './SmartArtDialog';
+import {
+  editOutline,
+  SMARTART_LIBRARY,
+  type SmartArtNodeOp,
+  type SmartArtPreviewLoader,
+} from './SmartArtDialog';
+import {
+  SMARTART_COLOR_GROUPS,
+  SMARTART_STYLE_GROUPS,
+  SMARTART_STYLES,
+  smartArtColorName,
+  smartArtGroupName,
+  type SmartArtChoices,
+} from './smartArtLooks';
 import styles from './SmartArtTools.module.css';
 
 /**
@@ -633,6 +645,7 @@ export interface SmartArtDesignLabels {
   colorName: (c: SlideSmartArtColors) => string;
   styles: string;
   styleName: (s: SlideSmartArtStyle) => string;
+  groupName: (g: SmartArtChoices<string>) => string;
   reset: string;
   toShapes: string;
   toText: string;
@@ -653,34 +666,11 @@ export interface SmartArtToolsApi {
   paneOpen: () => boolean;
   togglePane: () => void;
   /** Library thumbnails (generic sample content) in colours / look. */
-  loadPreviews?: (
-    colors: SlideSmartArtColors,
-    style: SlideSmartArtStyle,
-  ) => Promise<SmartArtPreview[]>;
+  loadPreviews?: SmartArtPreviewLoader;
   /** Show the diagram drawn with `patch` over its frame while the pointer is on a gallery item
    * (`null`: end the preview). */
   preview?: (patch: SmartArtPatch | null) => void;
 }
-
-/** Colour choices of the Change Colours menu (BlueOffice palettes). */
-export const SMARTART_PALETTES: SlideSmartArtColors[] = [
-  'colorful',
-  'blue',
-  'green',
-  'orange',
-  'purple',
-  'gray',
-];
-
-/** Swatches of each palette (`bo_pptx::diagram_layout::Palette`). */
-export const SMARTART_SWATCHES: Record<string, string[]> = {
-  colorful: ['#1F6FB2', '#2E8B57', '#C2571A', '#7B4BA0', '#B8860B'],
-  blue: ['#1F6FB2'],
-  green: ['#2E8B57'],
-  orange: ['#C2571A'],
-  purple: ['#7B4BA0'],
-  gray: ['#5F6B7A'],
-};
 
 /**
  * A guard for answers that arrive out of order (live previews while the pointer moves): `run(p,
@@ -898,55 +888,89 @@ function LayoutGallery({
   );
 }
 
-/** A menu of choices previewed on the diagram while pointed at (colours, styles). */
-function PreviewMenu<T extends string>({
+/** One layout of the library in every colouring (`colors`) or look (`styles`). */
+function useVariants(api: SmartArtToolsApi, of: 'colors' | 'styles'): Map<string, string> {
+  const [thumbs, setThumbs] = useState<Map<string, string>>(new Map());
+  const load = api.loadPreviews;
+  const st = api.state();
+  // A picture layout says little about colours without its pictures.
+  const layout = st && !st.layout.startsWith('picture') ? st.layout : 'list';
+  const colors = !st || st.colors === 'file' ? 'colorful' : st.colors;
+  const style = !st || st.style === 'file' ? 'fill' : st.style;
+  useEffect(() => {
+    let live = true;
+    load?.(colors, style, { layout, of }).then(
+      (list) => live && setThumbs(new Map(list.map((p) => [p.layout, p.svg]))),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [load, colors, style, layout, of]);
+  return thumbs;
+}
+
+/** A gallery of choices previewed on the diagram while pointed at (colours, styles). */
+function VariantGallery<Id extends string>({
   api,
-  choices,
+  groups,
   current,
-  field,
+  of,
   name,
-  swatches,
+  groupName,
+  label,
   close,
   testId,
 }: {
   api: SmartArtToolsApi;
-  choices: T[];
-  current: T;
-  field: 'colors' | 'style';
-  name: (c: T) => string;
-  swatches?: Record<string, string[]>;
+  groups: SmartArtChoices<Id>[];
+  current: string;
+  of: 'colors' | 'styles';
+  name: (c: Id) => string;
+  groupName: (g: SmartArtChoices<string>) => string;
+  label: string;
   close: () => void;
   testId: string;
 }) {
+  const thumbs = useVariants(api, of);
   useEndPreview(api);
+  const field = of === 'colors' ? 'colors' : 'style';
   return (
-    <div className={styles.menu} role="menu" data-testid={testId}>
-      {choices.map((c) => (
-        <button
-          key={c}
-          type="button"
-          role="menuitemradio"
-          aria-checked={c === current}
-          className={styles.menuItem}
-          data-testid={`${testId}-${c}`}
-          onPointerEnter={() => api.preview?.({ [field]: c })}
-          onFocus={() => api.preview?.({ [field]: c })}
-          onPointerLeave={() => api.preview?.(null)}
-          onClick={() => {
-            api.preview?.(null);
-            close();
-            if (c !== current) void api.apply({ [field]: c });
-          }}
-        >
-          {swatches && (
-            <span className={styles.swatches} aria-hidden="true">
-              {(swatches[c] ?? []).map((hex, i) => (
-                <span key={i} className={styles.swatch} style={{ background: hex }} />
-              ))}
-            </span>
-          )}
-          <span>{name(c)}</span>
-        </button>
+    <div className={styles.gallery} role="listbox" aria-label={label} data-testid={testId}>
+      {groups.map((g) => (
+        <div key={g.title + (g.n ?? '')} role="group" aria-label={groupName(g)}>
+          <div className={styles.galleryHead} aria-hidden="true">
+            {groupName(g)}
+          </div>
+          <div className={styles.galleryRow}>
+            {g.ids.map((c) => {
+              const svg = thumbs.get(c);
+              const show = () => api.preview?.({ [field]: c });
+              return (
+                <button
+                  key={c}
+                  type="button"
+                  role="option"
+                  aria-selected={c === current}
+                  className={styles.galleryItem}
+                  title={name(c)}
+                  aria-label={name(c)}
+                  data-testid={`${testId}-${c}`}
+                  onPointerEnter={show}
+                  onFocus={show}
+                  onPointerLeave={() => api.preview?.(null)}
+                  onClick={() => {
+                    api.preview?.(null);
+                    close();
+                    if (c !== current) void api.apply({ [field]: c });
+                  }}
+                >
+                  {svg && <img src={svgUrl(svg)} alt="" draggable={false} />}
+                </button>
+              );
+            })}
+          </div>
+        </div>
       ))}
     </div>
   );
@@ -974,7 +998,6 @@ function useThumbs(
 }
 
 const LAYOUTS = SMARTART_LIBRARY.flatMap((g) => g.layouts);
-const STYLES: SlideSmartArtStyle[] = ['fill', 'outline'];
 
 const thumb = (svg: string | undefined) => (
   <span className={styles.thumb}>{svg && <img src={svgUrl(svg)} alt="" draggable={false} />}</span>
@@ -1012,21 +1035,17 @@ function LayoutStrip({ api, labels }: { api: SmartArtToolsApi; labels: SmartArtD
 /** SmartArt Styles on the ribbon: the diagram's own layout in each look. */
 function LookStrip({ api, labels }: { api: SmartArtToolsApi; labels: SmartArtDesignLabels }) {
   const st = api.state();
-  const colors = st?.colors ?? 'colorful';
-  const looks = {
-    fill: useThumbs(api, colors, 'fill'),
-    outline: useThumbs(api, colors, 'outline'),
-  };
+  const looks = useVariants(api, 'styles');
   return (
     <StyleStrip
       label={labels.styles}
-      choices={STYLES.map((s) => ({
+      choices={SMARTART_STYLES.map((s) => ({
         id: s,
         label: labels.styleName(s),
-        preview: thumb(looks[s as 'fill' | 'outline'].get(st?.layout ?? 'list')),
+        preview: thumb(looks.get(s)),
       }))}
       current={st?.style ?? null}
-      count={STYLES.length}
+      count={4}
       wide
       tall
       disabled={!st}
@@ -1037,12 +1056,14 @@ function LookStrip({ api, labels }: { api: SmartArtToolsApi; labels: SmartArtDes
     >
       {(close) =>
         st ? (
-          <PreviewMenu
+          <VariantGallery
             api={api}
-            choices={STYLES}
+            groups={SMARTART_STYLE_GROUPS}
             current={st.style}
-            field="style"
+            of="styles"
             name={labels.styleName}
+            groupName={labels.groupName}
+            label={labels.styles}
             close={close}
             testId="smartart-styles-list"
           />
@@ -1138,13 +1159,14 @@ export function smartArtDesignGroups({
           onSelect: () => undefined,
           menuContent: (close) =>
             st ? (
-              <PreviewMenu
+              <VariantGallery
                 api={api}
-                choices={SMARTART_PALETTES}
+                groups={SMARTART_COLOR_GROUPS}
                 current={st.colors}
-                field="colors"
+                of="colors"
                 name={labels.colorName}
-                swatches={SMARTART_SWATCHES}
+                groupName={labels.groupName}
+                label={labels.colors}
                 close={close}
                 testId="smartart-colors-list"
               />
@@ -1205,9 +1227,10 @@ export function smartArtDesignLabels(t: (k: string, o?: Record<string, unknown>)
       layoutName: (l) => t(`${k}.layouts.${l}`),
       categoryName: (c) => t(`${k}.categories.${c}`),
       colors: t(`${k}.design.colors`),
-      colorName: (c) => t(`${k}.palette.${c}`),
+      colorName: (c) => smartArtColorName(t, c),
       styles: t(`${k}.design.styleGallery`),
       styleName: (s) => t(`${k}.styles.${s}`),
+      groupName: (g) => smartArtGroupName(t, g),
       reset: t(`${k}.design.resetGraphic`),
       toShapes: t(`${k}.toShapes`),
       toText: t(`${k}.design.toText`),

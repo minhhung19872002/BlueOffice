@@ -88,6 +88,13 @@ pub enum DocSmartArtCommand {
         /// Right to left.
         #[serde(default)]
         rtl: Option<bool>,
+        /// Only this layout.
+        #[serde(default)]
+        layout: Option<String>,
+        /// `colors` / `styles`: this layout in every colouring or look; `layout` of an answer is
+        /// the name of the colouring or look then.
+        #[serde(default)]
+        of: Option<String>,
     },
     /// The shape of the SmartArt at the selection under point (`x`, `y`) of page `page`
     /// (points), or — with `node` — that node's text box: answers `{ smartArtNode }` (`null`:
@@ -408,20 +415,28 @@ impl crate::Engine {
             height,
             items,
             rtl,
+            layout,
+            of,
         } = &cmd
         {
             let mut lk = look(Look::default(), colors.as_deref(), style.as_deref())
                 .map_err(EngineError::BadCommand)?;
             lk.rtl = rtl.unwrap_or(false);
-            return Ok(serde_json::json!({
-                "previews": crate::smartart::layout_previews_of(
-                    lk,
-                    items.as_deref(),
-                    width.unwrap_or(96.0),
-                    height.unwrap_or(64.0),
-                    &mut self.fonts,
-                ),
-            }));
+            let theme = self
+                .session
+                .as_ref()
+                .and_then(|s| crate::doc_chart::doc_theme(s.doc()))
+                .unwrap_or_else(crate::doc_chart::default_theme);
+            let what = crate::smartart::PreviewSpec {
+                items: items.as_deref(),
+                layout: layout.as_deref(),
+                of: of.as_deref(),
+                size: (width.unwrap_or(96.0), height.unwrap_or(64.0)),
+                theme: Some(&theme),
+            };
+            let previews = crate::smartart::layout_previews_of(lk, &what, &mut self.fonts)
+                .map_err(|e| EngineError::BadCommand(e.into()))?;
+            return Ok(serde_json::json!({ "previews": previews }));
         }
         if let DocSmartArtCommand::SmartArtNodeAt { page, x, y, node } = cmd {
             let at = match (page, x, y) {

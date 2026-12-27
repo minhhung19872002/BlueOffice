@@ -111,6 +111,40 @@ test('times on the ribbon have two digits after the point', async ({ page }) => 
   await picture(page, 'times');
 });
 
+test('colourings and looks of a diagram', async ({ page }) => {
+  await newDeck(page);
+  await tab(page, 'Insert');
+  await command(page, 'insert.smartart').click();
+  const dialog = page.getByTestId('smartart-dialog');
+  await dialog.getByTestId('smartart-layout-process').check();
+  await dialog.getByTestId('smartart-text').fill('Plan\nBuild\nTest\nShip');
+  await dialog.getByTestId('smartart-ok').click();
+  await expect(dialog).toHaveCount(0);
+  await tab(page, 'Smart Diagram');
+  await page.getByTestId('smartart.colors-menu').click();
+  const colours = page.getByTestId('smartart-colors-list');
+  await expect(colours.locator('img')).toHaveCount(44);
+  await picture(page, 'diagram-colours');
+  await page.getByTestId('smartart-colors-list-accent2Range').click();
+  await page.getByTestId('smartart-styles-menu').click();
+  const looks = page.getByTestId('smartart-styles-list');
+  await expect(looks.locator('img')).toHaveCount(15);
+  await picture(page, 'diagram-looks');
+  await page.getByTestId('smartart-styles-list-bevel').click();
+  await expect(looks).toHaveCount(0);
+  await picture(page, 'diagram-bevel');
+  const download = page.waitForEvent('download');
+  await page.keyboard.press('Control+s');
+  const zip = readZip(readFileSync(await (await download).path()));
+  const xml = (start: string) => {
+    const name = [...zip.keys()].find((n) => n.startsWith(`ppt/diagrams/${start}`));
+    return name ? (zip.get(name)?.toString('utf8') ?? '') : '';
+  };
+  expect(xml('drawing')).toMatch(/<a:schemeClr val="accent2">.*<a:bevelT /);
+  expect(xml('colors')).toContain('colors/accent2Range"');
+  expect(xml('quickStyle')).toContain('quickstyle/bevel"');
+});
+
 test('the branch of an organisation chart', async ({ page }) => {
   await newDeck(page);
   await tab(page, 'Insert');

@@ -268,3 +268,42 @@ fn locked_tracking_cannot_be_turned_off_or_resolved() {
     s.set_track_changes(false);
     assert!(!s.doc_with_track_setting().track_revisions);
 }
+
+/// A text known to have no revisions or control marks is not walked again after a plain
+/// edit; the first one that appears (also by undo, redo or a collaborator) is found.
+#[test]
+fn the_first_revision_is_found_after_plain_edits() {
+    let same = |s: &Session, n: usize| {
+        assert_eq!(s.revisions(), revisions::list(s.doc()));
+        assert_eq!(s.revisions().len(), n);
+        assert_eq!(s.block_spans().len(), 0);
+    };
+    let mut s = Session::new(doc(&["A", "B", "C"]));
+    s.set_author("An");
+    same(&s, 0);
+    s.set_selection(Selection::caret(Pos::new(1, 1)));
+    s.insert_text("x").unwrap();
+    assert_eq!(s.no_revisions_at.get(), Some(s.version()));
+    assert_eq!(s.no_marks_at.get(), Some(s.version()));
+    same(&s, 0);
+    s.set_track_changes(true);
+    s.insert_text("y").unwrap();
+    same(&s, 1);
+    assert!(s.undo());
+    same(&s, 0);
+    assert!(s.redo());
+    same(&s, 1);
+    let marked = s.doc().sections[0].blocks[1].clone();
+    let mut other = Session::new(doc(&["A", "B", "C"]));
+    same(&other, 0);
+    let op = Op::Blocks {
+        path: vec![0],
+        index: 1,
+        remove: vec![para("B")],
+        insert: vec![marked],
+    };
+    other
+        .apply_external(vec![op], Selection::caret(Pos::new(0, 0)))
+        .unwrap();
+    same(&other, 1);
+}

@@ -1729,6 +1729,14 @@ impl Flow {
         Ok(mark)
     }
 
+    /// Whether the empty paragraph `pb` holding a section break does not fit below the text
+    /// of its column.
+    fn overruns(&self, pb: &ParaBlock) -> bool {
+        self.col_has_content
+            && !pb.page_break_before
+            && self.y + pb.space_before + pb.height() > self.bottom - self.foot_h
+    }
+
     /// Place the empty paragraph that only carries a section break before a continuous
     /// section (ECMA-376 Part 1, §17.6.17 sectPr in pPr, §17.6.22 type continuous): the
     /// reference word processor gives it no height and no spacing — the next section's
@@ -4090,13 +4098,24 @@ impl Flow {
                             && is_mark_only(pb, src);
                         if mark_only && continuous_next {
                             self.place_section_mark(ctx, pb, src)?;
-                        } else if mark_only && pb.numbered {
+                        } else if mark_only && (pb.numbered || self.overruns(pb)) {
                             // The empty paragraph holding a section break is not counted by
                             // line numbering (§17.6.8 lnNumType; measured, layout round 14
                             // r14-04: the next section continues from the last text line).
-                            let mut unnumbered = (**pb).clone();
-                            unnumbered.numbered = false;
-                            self.place_para(ctx, &unnumbered, &keep, src, joined_below)?;
+                            let mut mark = (**pb).clone();
+                            mark.numbered = false;
+                            if self.overruns(pb) {
+                                // It takes the room there is: it never starts a page of its
+                                // own (measured in modes 11 to 15, layout round 18).
+                                let bottom = self.bottom - self.foot_h;
+                                self.y = self.y.min(bottom);
+                                mark.space_before = 0.0;
+                                for l in &mut mark.lines {
+                                    l.h = l.h.min(bottom - self.y);
+                                    l.text_h = l.text_h.min(l.h);
+                                }
+                            }
+                            self.place_para(ctx, &mark, &Keep::default(), src, joined_below)?;
                         } else {
                             self.place_para(ctx, pb, &keep, src, joined_below)?;
                         }

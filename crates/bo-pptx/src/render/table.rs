@@ -7,7 +7,7 @@ use super::{
 };
 use crate::inherit::{clr_map_of, theme_of, Level};
 use crate::table_style::{cell_style, resolve, table_look, table_props, CellLook};
-use crate::text_layout::{draw_text, TextEnv, TextGeometry};
+use crate::text_layout::{draw_text, from_left, TextEnv, TextGeometry};
 use bo_drawingml::color::ColorContext;
 use bo_drawingml::geom::{rect_geometry, FillMode};
 use bo_drawingml::props::parse_line;
@@ -51,18 +51,15 @@ fn edges(t: &Table) -> (Vec<f64>, Vec<f64>) {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Turn {
     None,
-    /// Read downwards (`vert`, `eaVert`).
+    /// Read downwards (`vert`, `eaVert`, `wordArtVert`).
     Right,
     /// Read upwards (`vert270`).
     Left,
-    /// Upright letters below each other (`wordArtVert`).
-    Stacked,
 }
 
 fn turn_of(p: &CellProps) -> Turn {
     match cell_vert(p) {
         Some("vert270") => Turn::Left,
-        Some("wordArtVert" | "wordArtVertRtl") => Turn::Stacked,
         Some(_) => Turn::Right,
         None => Turn::None,
     }
@@ -79,6 +76,7 @@ fn body_props(tb: &TextBody, p: &CellProps) -> BodyProps {
     ];
     // The side of the cell at the text's left, top, right and bottom.
     let [l, t, r, b] = match turn_of(p) {
+        Turn::Right if from_left(cell_vert(p)) => [m[1], m[0], m[3], m[2]],
         Turn::Right => [m[1], m[2], m[3], m[0]],
         Turn::Left => [m[3], m[0], m[1], m[2]],
         _ => m,
@@ -86,37 +84,11 @@ fn body_props(tb: &TextBody, p: &CellProps) -> BodyProps {
     let mut bp = tb.body_pr.clone();
     (bp.l_ins, bp.t_ins, bp.r_ins, bp.b_ins) = (Some(l), Some(t), Some(r), Some(b));
     bp.anchor.clone_from(&p.anchor);
+    bp.vert = cell_vert(p).map(str::to_owned);
     if matches!(attr(p, "anchorCtr"), Some("1" | "true")) {
         bp.anchor_ctr = Some(true);
     }
     bp
-}
-
-/// Every letter on a line of its own.
-fn stacked(tb: &TextBody) -> TextBody {
-    let mut out = tb.clone();
-    for p in &mut out.paragraphs {
-        let mut runs: Vec<TextRun> = Vec::new();
-        for r in std::mem::take(&mut p.runs) {
-            if let TextRun::Run { props, text } | TextRun::Field { props, text, .. } = r {
-                for c in text.chars() {
-                    if !runs.is_empty() {
-                        runs.push(TextRun::Break {
-                            props: props.clone(),
-                        });
-                    }
-                    runs.push(TextRun::Run {
-                        props: props.clone(),
-                        text: c.to_string(),
-                    });
-                }
-            } else {
-                runs.push(r);
-            }
-        }
-        p.runs = runs;
-    }
-    out
 }
 
 /// The look a table's style gives each grid position; empty without a style.
@@ -223,6 +195,7 @@ pub fn table_cell_text_geometry(
         part: "",
         rels: &[],
         followed: &[],
+        stacked: false,
     };
     let (lw, lh, turn) = match turn_of(&props) {
         Turn::Right => (h, w, 90.0),
@@ -525,22 +498,19 @@ pub(super) fn draw_table(
         part: cx.part,
         rels: cx.rels,
         followed: &cx.opts.followed,
+        stacked: false,
     };
     let stack = table_text_stack(cx.pres, cx.level);
     for (r, c, w, h, props, _) in &cells {
         let Some(tb) = &t.rows[*r].cells[*c].text else {
             continue;
         };
-        let mut tb = looks.text(tb, *r, *c);
+        let tb = looks.text(tb, *r, *c);
         let bp = body_props(&tb, props);
         let at = Aff::translate(xs[*c], ys[*r]);
         let (aff, w, h) = match turn_of(props) {
             Turn::Right => (at.then(Aff([0.0, 1.0, -1.0, 0.0, *w, 0.0])), *h, *w),
             Turn::Left => (at.then(Aff([0.0, -1.0, 1.0, 0.0, 0.0, *h])), *h, *w),
-            Turn::Stacked => {
-                tb = stacked(&tb);
-                (at, *w, *h)
-            }
             Turn::None => (at, *w, *h),
         };
         let mut cmds = Vec::new();

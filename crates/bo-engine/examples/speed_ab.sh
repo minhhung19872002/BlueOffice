@@ -9,7 +9,11 @@ run() { # version name
   (cd $d; valgrind --tool=callgrind --collect-atstart=no '--toggle-collect=*timed_key*' --callgrind-out-file=/tmp/$1.$2.cg target/release/examples/keyprof $2 > /dev/null 2>&1)
   for inc in yes no; do callgrind_annotate --inclusive=$inc --threshold=100 --show-percs=no --auto=no /tmp/$1.$2.cg > /tmp/$1.$2.$inc.txt; done
 }
+callers() { # who calls memcpy
+  callgrind_annotate --tree=caller --inclusive=yes --threshold=100 --show-percs=no --auto=no /tmp/$1.$2.cg | awk '/^ *[0-9,]+ .*\*.*mem(cpy|move)_/{print b; b=""; next} /^ *$/{b="";next} {b=b"\n"$0}' | sort -t' ' -k1 | sed 's/,//g' | sort -rn | head -14 | cut -c1-170
+}
 for n in type_char enter type_char_worst_case; do for v in old base new; do run $v $n & done; wait; done
+for n in enter type_char_worst_case; do for v in old new; do echo "CALLERS $n $v"; callers $v $n || true; done; done
 python3 - <<'P'
 import re
 def load(v,n,inc):

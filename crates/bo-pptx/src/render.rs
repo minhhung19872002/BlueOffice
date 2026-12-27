@@ -1996,6 +1996,7 @@ fn draw_shape_text(
         part: cx.part,
         rels: cx.rels,
         followed: &cx.opts.followed,
+        stacked: false,
     };
     let mut cmds = Vec::new();
     // Text rotation follows the shape unless bodyPr@upright is set.
@@ -2087,6 +2088,7 @@ pub fn shape_text_geometry(
         part: "",
         rels: &[],
         followed: &[],
+        stacked: false,
     };
     Some(crate::text_layout::text_geometry(
         tb, &bp, &stack, rect, &env, fonts,
@@ -2349,6 +2351,7 @@ fn draw_chart_frame(
         part: cx.part,
         rels: cx.rels,
         followed: &cx.opts.followed,
+        stacked: false,
     };
     let stack = TextStyleStack::default();
     let color = |c: Option<&ChartColor>, i: usize| -> Rgba {
@@ -2577,6 +2580,7 @@ pub fn notes_text(
         part: &notes.info.part_name,
         rels: &notes.info.rels,
         followed: &[],
+        stacked: false,
     };
     let rect = [0.0, 0.0, width.max(1.0), 1.0e7];
     let geom = crate::text_layout::text_geometry(tb, &bp, &stack, rect, &env, fonts);

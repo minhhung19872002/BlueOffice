@@ -465,3 +465,74 @@ fn emoji_and_small_forms_on_this_machine() {
         assert!(drawn, "{text}");
     }
 }
+
+/// `font` under other names: `family` (`name` id 1), `typographic` (id 16) and a weight
+/// (`OS/2` usWeightClass). OpenType "Font File", "name" and "OS/2" tables.
+fn renamed(font: &[u8], family: &str, typographic: &str, weight: u16) -> Vec<u8> {
+    let mut out = font.to_vec();
+    let strings: Vec<Vec<u8>> = [family, typographic]
+        .iter()
+        .map(|s| s.encode_utf16().flat_map(u16::to_be_bytes).collect())
+        .collect();
+    let mut name: Vec<u8> = [0u16, 2, 6 + 2 * 12]
+        .iter()
+        .flat_map(|v| v.to_be_bytes())
+        .collect();
+    let mut at = 0u16;
+    for (id, s) in [1u16, 16].iter().zip(&strings) {
+        let len = u16::try_from(s.len()).unwrap();
+        for v in [3, 1, 0x409, *id, len, at] {
+            name.extend(v.to_be_bytes());
+        }
+        at += len;
+    }
+    name.extend(strings.concat());
+    while !out.len().is_multiple_of(4) {
+        out.push(0);
+    }
+    let name_at = u32::try_from(out.len()).unwrap();
+    let name_len = u32::try_from(name.len()).unwrap();
+    out.extend(name);
+    for rec in (12..).step_by(16).take(usize::from(font[5])) {
+        match &font[rec..rec + 4] {
+            b"name" => {
+                out[rec + 8..rec + 12].copy_from_slice(&name_at.to_be_bytes());
+                out[rec + 12..rec + 16].copy_from_slice(&name_len.to_be_bytes());
+            }
+            b"OS/2" => {
+                let at = u32::from_be_bytes(font[rec + 8..rec + 12].try_into().unwrap()) as usize;
+                out[at + 4..at + 6].copy_from_slice(&weight.to_be_bytes());
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// A light face belongs to its own family and to the regular one ("Calibri Light" in
+/// "Calibri"): whichever a document asks for first, each name gets its own weight.
+#[test]
+fn light_family_asked_first_keeps_the_regular_face() {
+    use bo_text::SystemFontIndex;
+    let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts");
+    let font = std::fs::read(assets.join("Carlito-Regular.ttf")).unwrap();
+    let dir = std::env::temp_dir().join(format!("bo-text-light-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("a.ttf"), renamed(&font, "Probe", "Probe", 400)).unwrap();
+    std::fs::write(
+        dir.join("b.ttf"),
+        renamed(&font, "Probe Light", "Probe", 300),
+    )
+    .unwrap();
+    for order in [["Probe Light", "Probe"], ["Probe", "Probe Light"]] {
+        let mut fm = FontManager::new();
+        fm.set_system_fonts(SystemFontIndex::scan(std::slice::from_ref(&dir)));
+        for name in order {
+            let f = fm.resolve(name, false, false).unwrap();
+            let want = if name == "Probe" { 400 } else { 300 };
+            assert_eq!(fm.info(f).weight, want, "{name} in {order:?}");
+        }
+        assert_eq!(fm.len(), 2, "each file is read once");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

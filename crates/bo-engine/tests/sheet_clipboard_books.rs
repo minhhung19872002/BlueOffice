@@ -270,6 +270,34 @@ fn a_chart_of_a_file_leaves_no_second_part() {
     assert_eq!(charts, 1);
 }
 
+/// The other workbook cannot read the cells: the chart shows the values it brought, those of now
+/// and not the ones stored when the file was saved.
+#[test]
+fn a_chart_brings_the_values_the_cells_have_now() {
+    let mut a = source();
+    put(&mut a, 0, &[("A1", "1"), ("A2", "2"), ("A3", "3")]);
+    run(
+        &mut a,
+        &json!({ "cmd": "insertChart", "sheet": 0, "range": rng("A1:A3"), "kind": "column" }),
+    );
+    let file = a.save("xlsx", 0).unwrap();
+    let mut a = SheetEngine::new();
+    a.open(&file, "source.xlsx").unwrap();
+    put(&mut a, 0, &[("A2", "20")]);
+    let copied = data(&mut a, "A:H");
+    let mut b = target();
+    take(&mut b, &copied);
+    paste(&mut b, "C1", &json!({}));
+    let values = |wb: &bo_model::sheet::Workbook| {
+        let s = wb.sheets[0].charts[0].plots[0].series[0].clone();
+        bo_sheet::chart::series_data(wb, 0, &s, &bo_sheet::numfmt::Locale::EN_US).2
+    };
+    let now = [Some(1.0), Some(20.0), Some(3.0)];
+    assert_eq!(values(b.workbook().unwrap()), now);
+    let saved = b.save("xlsx", 0).unwrap();
+    assert_eq!(values(&bo_xlsx::read_xlsx(&saved).unwrap()), now);
+}
+
 #[test]
 fn tables_of_other_programs() {
     let mut b = target();

@@ -728,7 +728,7 @@ mod tests {
                 (5, rgb(4))
             ]
         );
-        assert!(tree_nodes(&[]).is_empty());
+        assert_eq!(tree_nodes(&[]), []);
     }
 
     #[test]

@@ -1,0 +1,3 @@
+linux: test -p bo-binary -p bo-odf -p bo-pptx -p bo-engine --lib --test web_formats --test legacy_decks --test slide_theme_look --test slide_master --test slide_theme_media --no-fail-fast
+windows: clippy -p bo-binary -p bo-odf -p bo-pptx -p bo-engine -p bo-wasm --all-targets --keep-going -- -D warnings
+web: e2e slide-themes.spec.ts slide-equation.spec.ts

@@ -23,9 +23,9 @@ impl WasmSheet {
     /// Creates an engine with no workbook open (call `open` or `newWorkbook`).
     #[wasm_bindgen(constructor)]
     pub fn new() -> WasmSheet {
-        WasmSheet {
-            inner: SheetEngine::new(),
-        }
+        let mut inner = SheetEngine::new();
+        inner.set_recalc_on_open(true);
+        WasmSheet { inner }
     }
 
     /// Loads a Hunspell spelling dictionary (`.aff`, `.dic` bytes) for English cell text.

@@ -88,6 +88,10 @@ pub struct LiveCalc {
     /// Manual mode: the engine was reloaded after a structural edit without
     /// calculating; the next calculation recalculates every formula.
     stale: bool,
+    /// Every result was calculated by this engine, or was trusted when the file was opened.
+    whole: bool,
+    /// Something was calculated since the file was opened.
+    calculated: bool,
     /// The workbook has What-If data tables (`None`: not looked yet). Finding them reads
     /// every cell, which a cell edit on a large sheet should not pay for each time.
     has_tables: Option<bool>,
@@ -146,6 +150,8 @@ impl LiveCalc {
     /// Loads the whole workbook, recalculates everything and writes every
     /// formula result back.
     pub fn rebuild(&mut self, wb: &mut Workbook) {
+        self.whole = true;
+        self.calculated = true;
         self.later = None;
         self.has_tables = None;
         let mut fw = load(wb, self.now);
@@ -197,12 +203,14 @@ impl LiveCalc {
     /// recalculation this way (the dependency graph is still built so edits
     /// recalculate their dependents).
     pub fn rebuild_from_file(&mut self, wb: &mut Workbook) {
+        self.whole = false;
         self.later = None;
         self.has_tables = None;
         let mut fw = load_with(wb, self.now, true);
         fw.set_web_provider(self.web.clone());
         fw.recalculate();
         let mut by_sheet: Vec<Vec<(u32, u32)>> = vec![Vec::new(); wb.sheets.len()];
+        self.calculated = !fw.last_recalculated().is_empty();
         for id in fw.last_recalculated() {
             if let Some(v) = by_sheet.get_mut(id.sheet) {
                 v.push((id.row, id.col));
@@ -232,6 +240,8 @@ impl LiveCalc {
         let slot = EngineSlot::default();
         crate::drop_in_background(self.engine.take());
         self.later = Some(Arc::clone(&slot));
+        self.whole = false;
+        self.calculated = false;
         self.has_tables = None;
         self.pending = false;
         self.tables_pending = false;
@@ -248,6 +258,7 @@ impl LiveCalc {
     /// engine, recalculates dependents and writes their values back.
     /// Falls back to [`LiveCalc::rebuild`] when the engine is not in step.
     pub fn update(&mut self, wb: &mut Workbook, sheet: usize, cells: &[(u32, u32)]) {
+        self.calculated = true;
         self.collect();
         let Some(fw) = self.engine.as_mut() else {
             self.rebuild(wb);
@@ -617,6 +628,22 @@ impl LiveCalc {
         crate::whatif::calculate_data_tables(fw, wb);
         self.pending = false;
         self.tables_pending = false;
+    }
+
+    /// After opening a file: its saved results are as good as calculated ones.
+    pub fn trust_saved_results(&mut self) {
+        self.whole = true;
+    }
+
+    /// Whether every formula shows what this engine calculates for it: no result of doubtful
+    /// origin was kept from the file, and none waits for a calculation.
+    pub fn results_stand(&self) -> bool {
+        self.whole && !self.needs_calculation()
+    }
+
+    /// Whether something was calculated since the file was opened.
+    pub fn has_calculated(&self) -> bool {
+        self.calculated
     }
 
     /// Whether results are out of date (manual mode or data tables waiting).

@@ -185,7 +185,9 @@ import {
   BackgroundRemovalMode,
   PictureActionsHub,
   type BackgroundPreviewValue,
+  hasIcon,
   Icon,
+  type MenuEntry,
 } from '@blueoffice/ui';
 import {
   AArrowDown,
@@ -267,6 +269,7 @@ import {
   IconPanel,
   insertSheetIcons,
   PrintPanel,
+  type BackstagePageId,
   clipboardHistory,
   fromBase64,
   planOpen,
@@ -391,6 +394,8 @@ import {
   TimelineFrame,
   timelineShowOf,
 } from './slicers';
+import { EditOptions, enterWay, getEditPrefs } from './editPrefs';
+import { PrintLayout } from './printLayout';
 import { SeparatorOptions } from './separatorOptions';
 import { SheetCheckDocumentDialog, type SheetGoTo } from './inspect';
 import { SheetShowChangesPane } from './showChanges';
@@ -568,11 +573,11 @@ import {
   shownCell,
   shownSelection,
 } from './mergedSelection';
+import { asPercent, isPercentFormat, overtypedPercent, startsPercent } from './percentEntry';
 import { PeerSelections, usePeerBoxes } from './peers';
 import styles from './SheetEditor.module.css';
 
 /**
-import { asPercent, isPercentFormat, overtypedPercent, startsPercent } from './percentEntry';
  * Contexts whose tab is activated when they appear (CORE-UI-001);
  * the active cell moves through tables and sparklines while typing: those tabs only show.
  */
@@ -713,6 +718,36 @@ const COMMAND_MENUS: Record<string, [string, string][]> = {
     ['format.cells', 'sheetEditor.fmt.title'],
   ],
 };
+
+/** Commands whose picture stands before them in the context menus. */
+const MENU_ICONS = new Set([
+  'edit.cut',
+  'edit.copy',
+  'edit.paste',
+  'format.quickAnalysis',
+  'review.newComment',
+  'format.cells',
+  'insert.link',
+  'review.protectSheet',
+  'chart.selectData',
+  'data.fromTable',
+]);
+/** Commands that ask first: their names end in dots in the context menus. */
+const MENU_ASKS = new Set([
+  'cells.insert',
+  'cells.delete',
+  'format.cells',
+  'formulas.defineName',
+  'insert.link',
+  'review.protectSheet',
+]);
+/** A command of a context menu with its picture and its dots. */
+const menuLook = (e: MenuEntry | undefined): MenuEntry | undefined =>
+  e && {
+    ...e,
+    label: MENU_ASKS.has(e.id) && !/(…|\.\.\.)$/.test(e.label) ? `${e.label}…` : e.label,
+    icon: MENU_ICONS.has(e.id) && hasIcon(e.id) ? <Icon name={e.id} size={16} /> : e.icon,
+  };
 
 /** An open BlueSheet context menu (CORE-UI-003); `sheet` for a sheet tab. */
 type SheetMenu = OpenContextMenu & { context: SheetMenuContext; sheet?: number };
@@ -894,6 +929,8 @@ interface EditState {
   numFmt?: string;
   /** Sheet of the edited cell (another sheet may be shown while picking references). */
   sheet?: number;
+  /** A percent sign came with the first digit. */
+  percent?: boolean;
 }
 
 type DialogState =
@@ -927,8 +964,6 @@ type DialogState =
   /** Dialogs of the Home tab with commands of their own (homeExtras.tsx). */
   | { kind: 'home'; open: HomeDialog }
   | { kind: 'cfManage' }
-  /** A percent sign came with the first digit. */
-  percent?: boolean;
   | { kind: 'dv' }
   | { kind: 'goalSeek' }
   | { kind: 'scenarios' }
@@ -956,7 +991,6 @@ type DialogState =
   | { kind: 'printPreview' }
   | { kind: 'customViews' }
   | { kind: 'tempViews' }
-  | { kind: 'print' }
   | { kind: 'pivot' }
   | { kind: 'pivotField'; pivot: PivotInfo; field: number }
   | { kind: 'pivotValue'; pivot: PivotInfo; idx: number }
@@ -2006,6 +2040,18 @@ function SheetEditorInner({
     };
   }, [host, info, sheet, extra, selection, revision]);
 
+  // The File screen (CORE-UI-002) and the page it opens on (Ctrl+P: Print).
+  const [backstage, setBackstage] = useState(false);
+  const [filePage, setFilePage] = useState<BackstagePageId | undefined>(undefined);
+  const openFileScreen = useCallback((page?: BackstagePageId) => {
+    setFilePage(page);
+    setBackstage(true);
+  }, []);
+  // Whether the active cell shows a percentage; asked for when a digit is typed before it is known.
+  const percentCell = useRef<{ sheet: number; row: number; col: number; percent: boolean } | null>(
+    null,
+  );
+  const percentAsked = useRef<Promise<boolean> | null>(null);
   // Formatting + validation of the active cell (ribbon state, dropdown).
   useEffect(() => {
     if (!host || !info) return;
@@ -2029,6 +2075,7 @@ function SheetEditorInner({
       ]);
       if (cancelled) return;
       setFmt(f ?? null);
+      percentCell.current = { sheet, row, col, percent: isPercentFormat(f?.numFmt ?? '') };
       setDvList(dv?.list ?? null);
       setHasRule(!!dv?.kind);
       const shown = dv?.showInput !== false && !!(dv?.prompt || dv?.promptTitle);
@@ -2073,7 +2120,6 @@ function SheetEditorInner({
   }, [host, chart, sheet, revision]);
 
   // Selected SmartArt: anchors and selection box.
-      percentCell.current = { sheet, row, col, percent: isPercentFormat(f?.numFmt ?? '') };
   useEffect(() => {
     if (!host || smartArt === null) return;
     let cancelled = false;
@@ -3033,6 +3079,8 @@ function SheetEditorInner({
       // Move first so typing that follows lands in the next cell.
       if (next) setSelection(next);
       try {
+        // Typed and entered before the format of the cell was known.
+        if (asked && (await asked)) e = { ...e, text: asPercent(e.text) };
         // A formula that does not parse (even read with `;` separators, decimal commas
         // and closing parentheses added) is not entered: the editor stays open on it.
         if (e.text.length > 1 && e.text.startsWith('=')) {
@@ -3077,8 +3125,6 @@ function SheetEditorInner({
             }
             if (next) setSelection(next);
           }
-        // Typed and entered before the format of the cell was known.
-        if (asked && (await asked)) e = { ...e, text: asPercent(e.text) };
         }
         if (e.numFmt && e.text.startsWith('=')) {
           // A proposed total takes the number format of its numbers in the same undo step.
@@ -4334,7 +4380,7 @@ function SheetEditorInner({
     add(
       'file.print',
       async (s) => {
-        if (s.host.printPdf && s.host.printPreview) setDialog({ kind: 'print' });
+        if (s.host.printPdf && s.host.printPreview) openFileScreen('print');
         else await printNow(s);
       },
       { shortcut: 'Ctrl+P', ...has },
@@ -6151,6 +6197,7 @@ function SheetEditorInner({
       });
     return reg;
   }, [
+    openFileScreen,
     i18n,
     gridLink,
     findMemory,
@@ -6426,8 +6473,6 @@ function SheetEditorInner({
   useEffect(() => {
     leaving.use(leave.mayLeave, leave.close);
   });
-  // The File screen (CORE-UI-002).
-  const [backstage, setBackstage] = useState(false);
   const closeBackstage = useCallback(() => setBackstage(false), []);
   const backstageCommands = useMemo(
     () => ({
@@ -6561,9 +6606,12 @@ function SheetEditorInner({
     const run = tabRun.current;
     tabRun.current = null;
     const one = isOneCell(rangeOf(shownSelection(s, merges)), merges);
-    const next = advanceOver(s, up ? 'up' : 'down', hidden, merges);
+    const way = enterWay(up);
+    // With the move switched off Enter still walks through selected cells.
+    if (!way && one) return s;
+    const next = advanceOver(s, way ?? (up ? 'up' : 'down'), hidden, merges);
     if (!one) return next;
-    if (!up && run && run.at.row === s.active.row && run.at.col === s.active.col)
+    if (way === 'down' && run && run.at.row === s.active.row && run.at.col === s.active.col)
       return runReturn(next.active.row, run.startCol, merges);
     return next;
   };
@@ -7197,7 +7245,39 @@ function SheetEditorInner({
     if (opening.waiting) return;
     const turn = (typed.current += 1);
     const pos = edit?.pos ?? selection.active;
+    const at = el?.selectionEnd ?? text.length;
     const next: EditState = edit ? { ...edit, text } : { pos, text, inPlace: false, sheet };
+    if (!edit) percentAsked.current = null;
+    if (el && !composing.current && !next.inPlace) {
+      const over = next.percent ? overtypedPercent(text, at) : null;
+      if (over !== null) {
+        text = over;
+        putEditText(text, text.length);
+      } else if (
+        !next.percent &&
+        getEditPrefs().autoPercent &&
+        startsPercent(text) &&
+        at === text.length &&
+        (!inputType || inputType === 'insertText' || inputType === 'insertCompositionText')
+      ) {
+        const known = percentCell.current;
+        const sign = () => {
+          next.percent = true;
+          text = `${text}%`;
+          putEditText(text, at);
+        };
+        if (known?.sheet === sheet && known.row === pos.row && known.col === pos.col) {
+          if (known.percent) sign();
+        } else
+          percentAsked.current ??= query<CellFormatState>({
+            cmd: 'formatState',
+            sheet,
+            row: pos.row,
+            col: pos.col,
+          }).then((f) => isPercentFormat(f?.numFmt ?? ''));
+      }
+      next.text = text;
+    }
     // Typing ends the reference being picked with the arrows.
     picking.current = null;
     setCaret(at);
@@ -7225,6 +7305,7 @@ function SheetEditorInner({
     if (
       el &&
       !next.inPlace &&
+      getEditPrefs().autoComplete &&
       typing &&
       text &&
       !text.startsWith('=') &&
@@ -7242,38 +7323,7 @@ function SheetEditorInner({
         el.value = full;
         el.setSelectionRange(text.length, full.length);
         setEdit({ ...next, text: full });
-    const at = el?.selectionEnd ?? text.length;
         setBarText(full);
-    if (!edit) percentAsked.current = null;
-    if (el && !composing.current && !next.inPlace) {
-      const over = next.percent ? overtypedPercent(text, at) : null;
-      if (over !== null) {
-        text = over;
-        putEditText(text, text.length);
-      } else if (
-        !next.percent &&
-        startsPercent(text) &&
-        at === text.length &&
-        (!inputType || inputType === 'insertText' || inputType === 'insertCompositionText')
-      ) {
-        const known = percentCell.current;
-        const sign = () => {
-          next.percent = true;
-          text = `${text}%`;
-          putEditText(text, at);
-        };
-        if (known?.sheet === sheet && known.row === pos.row && known.col === pos.col) {
-          if (known.percent) sign();
-        } else
-          percentAsked.current ??= query<CellFormatState>({
-            cmd: 'formatState',
-            sheet,
-            row: pos.row,
-            col: pos.col,
-          }).then((f) => isPercentFormat(f?.numFmt ?? ''));
-      }
-      next.text = text;
-    }
       };
       if (entries.current?.key === key) complete(entries.current.list);
       else
@@ -8859,7 +8909,7 @@ function SheetEditorInner({
                 submenu: resolveMenu(CELL_MENUS[id], menuLookup),
                 onSelect: () => undefined,
               }
-            : menuLookup(id),
+            : menuLook(menuLookup(id)),
       ),
     focusInput,
   );
@@ -9204,7 +9254,7 @@ function SheetEditorInner({
         fileMenu={{
           label: t('ribbon.tabs.file'),
           open: backstage,
-          onOpen: () => setBackstage(true),
+          onOpen: () => openFileScreen(),
         }}
         {...ribbonCustom.ribbonProps()}
       />
@@ -9239,7 +9289,56 @@ function SheetEditorInner({
         }
         odf={organizationOdf(platform.policy, 'sheet')}
         onSaveAs={(ext) => void saveAsTypeChosen(ext)}
-        advancedOptions={systemSeparators && <SeparatorOptions system={systemSeparators} />}
+        initialPage={filePage}
+        printPage={
+          host?.printPdf &&
+          host.printPreview && (
+            <PrintPanel
+              app="sheet"
+              page
+              revision={revision}
+              layout={(row) => (
+                <PrintLayout
+                  host={host}
+                  sheet={sheet}
+                  revision={revision}
+                  exec={exec}
+                  className={row}
+                />
+              )}
+              host={{
+                printPdf: host.printPdf.bind(host),
+                printPreview: host.printPreview.bind(host),
+                getGlyphOutlines: host.getGlyphOutlines.bind(host),
+              }}
+              initial={{
+                sheet: {
+                  scope: 'active',
+                  sheets: [sheet],
+                  selection: `${colName(r.c0)}${r.r0 + 1}:${colName(r.c1)}${r.r1 + 1}`,
+                },
+              }}
+              onPrint={(pdf) =>
+                platform.print.printPdf(
+                  pdf,
+                  fileName.replace(/\.(xlsx|xlsm|csv)$/i, '') || t('sheetEditor.untitled'),
+                )
+              }
+              onClose={closeBackstage}
+              onSetup={() => {
+                closeBackstage();
+                setDialog({ kind: 'pageSetup' });
+              }}
+              fail={fail}
+            />
+          )
+        }
+        advancedOptions={
+          <>
+            <EditOptions />
+            {systemSeparators && <SeparatorOptions system={systemSeparators} />}
+          </>
+        }
       />
       {sheetViews.state?.own && (
         <div className={styles.macroBar} role="status" data-testid="own-view-bar">
@@ -11984,31 +12083,6 @@ function SheetEditorInner({
             setDialog(null);
             run('file.printNow');
           }}
-        />
-      )}
-      {dialog?.kind === 'print' && host.printPdf && host.printPreview && (
-        <PrintPanel
-          app="sheet"
-          host={{
-            printPdf: host.printPdf.bind(host),
-            printPreview: host.printPreview.bind(host),
-            getGlyphOutlines: host.getGlyphOutlines.bind(host),
-          }}
-          initial={{
-            sheet: {
-              scope: 'active',
-              sheets: [sheet],
-              selection: `${colName(r.c0)}${r.r0 + 1}:${colName(r.c1)}${r.r1 + 1}`,
-            },
-          }}
-          onPrint={(pdf) =>
-            platform.print.printPdf(
-              pdf,
-              fileName.replace(/\.(xlsx|xlsm|csv)$/i, '') || t('sheetEditor.untitled'),
-            )
-          }
-          onClose={common.onClose}
-          fail={fail}
         />
       )}
       {finding && (

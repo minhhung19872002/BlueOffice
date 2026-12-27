@@ -875,7 +875,8 @@ pub enum SlideCommand {
         /// LaTeX rather than UnicodeMath.
         #[serde(default)]
         latex: bool,
-        /// Box in points (default: the middle of the slide, as large as the equation).
+        /// Box in points. Default: in the text being edited or of the selected shape, else a box
+        /// of its own near the middle of the slide.
         #[serde(default)]
         rect: Option<Rect>,
     },
@@ -1136,6 +1137,8 @@ impl SlideCommand {
                 | SlideCommand::CommentList
                 | SlideCommand::SelectionPicture
                 | SlideCommand::ShapeBoxes
+                | SlideCommand::Equation { .. }
+                | SlideCommand::InsertEquation { .. }
                 | SlideCommand::TextSelect { .. }
                 | SlideCommand::TextHit { .. }
                 | SlideCommand::CellTextHit { .. }
@@ -5828,8 +5831,19 @@ impl Engine {
                 }
                 SlideCommand::InsertEquation { text, latex, rect } => {
                     let (w, h) = equation::size(&text, latex, fonts);
+                    let caret = ed.text.filter(|t| rect.is_none() && t.cell.is_none());
+                    let target = caret.map(|t| t.id).or(single(&ed.sel.ids));
+                    let range = caret.map(|t| (t.start.min(t.end), t.start.max(t.end)));
+                    if let (Some(t), Some((at, _))) = (&mut ed.text, range) {
+                        (t.start, t.end) = (at, at);
+                    }
                     ed.mutate(pres, &mut out, |tx, sel| {
-                        let r = place_new(tx.pres, rect, w, h);
+                        if let Some(id) = target.filter(|_| rect.is_none()) {
+                            if equation::cmd_insert(tx, sel, id, range, &text, latex)? {
+                                return refit_shapes(tx, sel.slide, &[id], fonts);
+                            }
+                        }
+                        let r = equation::place(slide_size(tx.pres), rect, w, h);
                         let id = next_shape_id(tx.pres, sel.slide);
                         let n = equation::node(id, &text, latex, [r.x, r.y, r.w, r.h])?;
                         insert_top(tx, sel, Some(n))

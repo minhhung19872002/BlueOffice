@@ -124,3 +124,87 @@ fn the_runs_give_the_size() {
     large.open(&pkg.write().unwrap(), "l.pptx").unwrap();
     assert_ne!(drawn(&mut large), small);
 }
+
+/// A new equation with nothing selected stands 36 pt left of and above the middle of the slide,
+/// without insets, 18 pt large, also over a title and over another equation (measured in the
+/// reference application, 2026-12-27).
+#[test]
+fn a_new_equation_stands_where_the_reference_puts_it() {
+    let mut e = deck();
+    for _ in 0..2 {
+        run(&mut e, &json!({"cmd": "select", "ids": []}));
+        let r = run(&mut e, &json!({"cmd": "insertEquation", "text": "a+b"}));
+        let b = &r["selection"][0]["rect"];
+        let at = |k: &str| b[k].as_f64().unwrap();
+        let size = &r["design"];
+        let half = |k: &str| size[k].as_f64().unwrap() / 12_700.0 / 2.0;
+        assert!(
+            (at("cx") - at("w") / 2.0 - half("cx") + 36.0).abs() < 0.5,
+            "{b}"
+        );
+        assert!(
+            (at("cy") - at("h") / 2.0 - half("cy") + 36.0).abs() < 0.5,
+            "{b}"
+        );
+        // As high as a line of 18 pt.
+        assert!((18.0..25.0).contains(&at("h")), "{b}");
+    }
+    assert!(slide_xml(&e).contains(r#"wrap="none" lIns="0" tIns="0" rIns="0" bIns="0""#));
+}
+
+/// With a shape selected the equation goes into its text: at the start, at the caret or in
+/// place of the selected characters; inline, in the size of the text around it.
+#[test]
+fn an_equation_goes_into_the_text_of_the_selected_shape() {
+    let mut e = deck();
+    let r = run(
+        &mut e,
+        &json!({"cmd": "insertTextBox", "text": "abcdef", "rect": {"x": 40, "y": 40, "w": 300, "h": 40}}),
+    );
+    let id = r["selection"][0]["id"].clone();
+    let count = r["selection"].as_array().unwrap().len();
+    let of = |e: &Engine| {
+        let xml = slide_xml(e);
+        let at = xml.find(&format!(r#"<p:cNvPr id="{id}""#)).unwrap();
+        let end = at + xml[at..].find("</mc:Choice>").unwrap_or(xml.len() - at);
+        xml[at..end].to_owned()
+    };
+    // Order of an equation and the texts around it.
+    let order = |x: &str, parts: &[&str]| {
+        let at: Vec<usize> = parts.iter().map(|p| x.find(p).expect(p)).collect();
+        assert!(at.windows(2).all(|w| w[0] < w[1]), "{parts:?} in {x}");
+    };
+
+    let r = run(&mut e, &json!({"cmd": "insertEquation", "text": "x/y"}));
+    assert_eq!(r["selection"].as_array().unwrap().len(), count);
+    assert_eq!(r["selection"][0]["id"], id);
+    assert_eq!(r["selection"][0]["equation"], true);
+    let x = of(&e);
+    order(&x, &["<a14:m>", "<a:t>abcdef</a:t>"]);
+    assert!(!x.contains("oMathPara"), "{x}");
+    run(&mut e, &json!({"cmd": "undo"}));
+
+    run(
+        &mut e,
+        &json!({"cmd": "textSelect", "id": id, "start": 3, "end": 3}),
+    );
+    run(&mut e, &json!({"cmd": "insertEquation", "text": "x/y"}));
+    order(&of(&e), &["<a:t>abc</a:t>", "<a14:m>", "<a:t>def</a:t>"]);
+    run(&mut e, &json!({"cmd": "undo"}));
+
+    run(
+        &mut e,
+        &json!({"cmd": "textSelect", "id": id, "start": 2, "end": 4}),
+    );
+    run(&mut e, &json!({"cmd": "insertEquation", "text": "x/y"}));
+    let x = of(&e);
+    order(&x, &["<a:t>ab</a:t>", "<a14:m>", "<a:t>ef</a:t>"]);
+    // Applications without equations read the line as text.
+    assert!(slide_xml(&e).contains("<a:t>x/y</a:t>"));
+
+    // Read back, the file has the same text and the equation can be changed.
+    let mut back = Engine::with_bundled_fonts();
+    back.open(&e.save_pptx().unwrap(), "b.pptx").unwrap();
+    let q = run(&mut back, &json!({"cmd": "equation", "id": id}));
+    assert_eq!(q["equation"]["items"][0]["linear"], "x/y");
+}

@@ -797,6 +797,8 @@ function SlideEditorInner({
   } | null>(null);
   const [savePassword, setSavePassword] = useState(false);
   const [macroBanner, setMacroBanner] = useState(false);
+  /** Parts of the opened `.ppt` that are not read (keys of `legacy.lost`). */
+  const [lostNotice, setLostNotice] = useState<string[]>([]);
   /**
    * Show position with the playing order it moves in (SLIDE-SHOW-001), changed
    * together; `base` = the order the show started with (a kiosk restarts on it).
@@ -1215,6 +1217,7 @@ function SlideEditorInner({
         doc = (await engine.slideCommand({ cmd: 'saveFormat', ext: plan.saveAs })).info;
       setTemplateFile(plan.variant?.template ? { bytes, name, path } : null);
       setMacroBanner(!!doc.macros);
+      setLostNotice(doc.lost ?? []);
       images.clear();
       setEditing(null);
       setNotesDraft(null);
@@ -6517,6 +6520,18 @@ function SlideEditorInner({
           signatureDropped={!!info?.vbaSignatureDropped}
           onDismiss={() => setMacroBanner(false)}
         />
+      )}
+      {lostNotice.length > 0 && view === 'normal' && (
+        <div className={styles.macroBar} role="status" data-testid="lost-notice">
+          <span>
+            {t('legacy.lost.pptNotice', {
+              parts: lostNotice.map((k) => t(`legacy.lost.${k}`)).join(', '),
+            })}
+          </span>
+          <button type="button" onClick={() => setLostNotice([])}>
+            {t('security.dismiss')}
+          </button>
+        </div>
       )}
       {view === 'normal' && <FileProtectionUi app="slide" p={protection} name={fileName} />}
       {passwordPrompt && (

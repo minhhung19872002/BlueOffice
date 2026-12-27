@@ -5895,7 +5895,11 @@
       "pivotTables": "pivot tables",
       "tables": "tables",
       "notes": "notes",
-      "macroSheets": "macro sheets"
+      "macroSheets": "macro sheets",
+      "pptNotice": "This presentation has parts BlueSlide cannot show yet: {{parts}}. The original file stays as it is; saving makes a new .pptx file without them.",
+      "media": "sound and video files",
+      "animations": "animations of old versions",
+      "objects": "embedded objects (only their picture stays)"
     }
   },
   "sign": {

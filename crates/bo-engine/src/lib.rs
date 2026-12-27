@@ -226,6 +226,9 @@ pub struct DocInfo {
     /// carried into the new file type and is left out when saving.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub vba_signature_dropped: bool,
+    /// What the opened `.doc` has and the document has not (keys of `legacy.lost`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub lost: Vec<&'static str>,
 }
 
 impl DocInfo {
@@ -400,6 +403,8 @@ pub struct Engine {
     /// VBA project of the opened legacy binary file (`.doc`, `.ppt`) rebuilt as a
     /// `vbaProject.bin`: added to saves of a macro-enabled variant.
     legacy_vba: Option<bo_binary::vba::LegacyProject>,
+    /// What the opened `.doc` has and the document has not.
+    lost: Vec<&'static str>,
     /// Live collaboration binding of the open document (BlueDoc).
     collab: Option<collab::DocCollab>,
     /// Live collaboration binding of the open presentation (BlueSlide).
@@ -552,6 +557,7 @@ impl Engine {
         let bytes = flat.as_deref().unwrap_or(bytes);
         let macros = bo_binary::has_macros(bytes);
         let is_zip = bytes.starts_with(b"PK\x03\x04");
+        let mut deck_lost = Vec::new();
         // Decks: `.pptx`, and `.ppt` / `.odp` converted to PresentationML.
         let deck = if is_zip && bo_pptx::is_pptx(bytes) {
             Some((
@@ -569,7 +575,9 @@ impl Engine {
             && matches!(bo_binary::detect(bytes), Some(bo_binary::LegacyKind::Ppt))
         {
             let d = bo_binary::read_ppt(bytes).map_err(|e| EngineError::Format(e.to_string()))?;
-            Some((Some(legacy_ppt::ppt_deck(&d)), with_ext(name, "pptx")))
+            let spec = legacy_ppt::ppt_deck(&d);
+            deck_lost = legacy_ppt::lost(&d, &spec);
+            Some((Some(spec), with_ext(name, "pptx")))
         } else {
             None
         };
@@ -586,6 +594,7 @@ impl Engine {
                     self.open_pptx(&pptx, &deck_name)?;
                 }
             }
+            self.lost = deck_lost;
             self.macros = macros;
             self.vba = vba_view::of_open_file(macros, bytes);
             if is_zip {
@@ -728,6 +737,7 @@ impl Engine {
         self.save_password = None;
         self.file_variant = Some(variant::Variant::Docx);
         self.legacy_vba = None;
+        self.lost.clear();
         self.save_variant = None;
         self.display = None;
         self.goal_x = None;
@@ -994,6 +1004,7 @@ impl Engine {
         self.vba = None;
         self.file_variant = Some(variant::Variant::Pptx);
         self.legacy_vba = None;
+        self.lost.clear();
         self.save_variant = None;
         self.deck_seq += 1;
         self.collab = None;
@@ -1208,7 +1219,13 @@ impl Engine {
                 .legacy_vba
                 .as_ref()
                 .is_some_and(|p| p.signature_dropped),
+            lost: self.lost.clone(),
         })
+    }
+
+    /// What the opened `.doc` has and the document has not: names under `legacy.lost`.
+    pub fn lost(&self) -> &[&'static str] {
+        &self.lost
     }
 
     /// The open document model.
@@ -1936,6 +1953,7 @@ mod size_tests {
             ("file_variant", size_of_val(&e.file_variant)),
             ("save_variant", size_of_val(&e.save_variant)),
             ("legacy_vba", size_of_val(&e.legacy_vba)),
+            ("lost", size_of_val(&e.lost)),
             ("collab", size_of_val(&e.collab)),
             ("slide_collab", size_of_val(&e.slide_collab)),
             ("slide_clip", size_of_val(&e.slide_clip)),

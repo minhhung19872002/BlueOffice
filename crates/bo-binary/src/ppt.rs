@@ -14,6 +14,8 @@ use crate::ppt_draw::{
     self, DrawCtx, Env, ListText, PptFill, PptLevel, PptPicture, PptPlaceholder, PptShape,
     TextLinks, DEFAULT_SCHEME,
 };
+use crate::ppt_objects::{ObjectCtx, PptComment};
+use crate::ppt_show::{PptShow, PptSound, PptTransition, ShowCtx};
 use crate::ppt_text::{Feet, PptField, Styles};
 use crate::{malformed, BinaryError, Cfb, Result};
 use std::collections::{HashMap, HashSet};
@@ -23,7 +25,7 @@ const MAX_DEPTH: usize = 48;
 /// Maximum number of UserEditAtoms followed.
 const MAX_EDITS: usize = 4096;
 /// Maximum number of slides read.
-const MAX_SLIDES: usize = 10_000;
+pub(crate) const MAX_SLIDES: usize = 10_000;
 /// Maximum number of masters read.
 const MAX_MASTERS: usize = 1_000;
 
@@ -71,6 +73,12 @@ pub struct PptDeck {
     pub pictures: Vec<PptPicture>,
     /// The masters, main and title ones.
     pub masters: Vec<PptMaster>,
+    /// Sounds of links and transitions.
+    pub sounds: Vec<PptSound>,
+    /// Its custom shows.
+    pub shows: Vec<PptShow>,
+    /// Compound files with the workbooks of its charts, by [`crate::PptObject::Chart`].
+    pub charts: Vec<Vec<u8>>,
 }
 
 /// A master: MainMasterContainer (§2.5.3) or a title master (a SlideContainer in the list of
@@ -113,6 +121,19 @@ pub struct PptSlide {
     pub hide_master_shapes: bool,
     /// A background of its own.
     pub background: Option<PptFill>,
+    /// How it comes in the show.
+    pub transition: Option<PptTransition>,
+    /// The show leaves it out.
+    pub hidden: bool,
+    /// Its animations.
+    pub timing: Option<crate::ppt_time::PptTiming>,
+    /// The `p:timing` of newer versions when the records have none; its `spid` is the low 10 bits
+    /// of the number the shape has in the file.
+    pub newer_timing: Option<String>,
+    /// It has animations of versions before 2002 only: they are not read.
+    pub old_animations: bool,
+    /// Its comments, the oldest first.
+    pub comments: Vec<PptComment>,
 }
 
 /// A text block of a shape or placeholder.
@@ -314,7 +335,13 @@ pub fn vba_storage(bytes: &[u8]) -> Result<Option<Vec<u8>>> {
     let Some(stg_off) = vba_persist_ref(doc_body).and_then(|id| persist.get(&id).copied()) else {
         return Ok(None);
     };
-    let (h, body) = record_at(&doc, stg_off as usize)?;
+    object_storage(&doc, stg_off as usize)
+}
+
+/// The compound file in the ExOleObjStg record at `off` (§2.10.34), as it is or as a ZLIB stream.
+fn object_storage(doc: &[u8], off: usize) -> Result<Option<Vec<u8>>> {
+    use miniz_oxide::inflate::core::{decompress, inflate_flags, DecompressorOxide};
+    let (h, body) = record_at(doc, off)?;
     if h.typ != RT_EXTERNAL_OLE_OBJECT_STG {
         return Ok(None);
     }
@@ -323,12 +350,23 @@ pub fn vba_storage(bytes: &[u8]) -> Result<Option<Vec<u8>>> {
     }
     let size = u32_at(body, 0)? as usize;
     if size > MAX_VBA_STORAGE {
-        return Err(malformed("VBA project storage too large"));
+        return Err(malformed("object storage too large"));
     }
     let data = body.get(4..).unwrap_or_default();
-    miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(data, MAX_VBA_STORAGE)
-        .map(Some)
-        .map_err(|_| malformed("VBA project storage: bad ZLIB stream"))
+    // Deflate makes 1032 bytes of one at most.
+    if size == 0 || size > data.len().saturating_mul(1040) {
+        return Err(malformed("object storage: bad size"));
+    }
+    // Into a buffer of the stated size: the stream of an object ends without its last block.
+    let mut file = vec![0; size];
+    let flags = inflate_flags::TINFL_FLAG_PARSE_ZLIB_HEADER
+        | inflate_flags::TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF;
+    let mut state = Box::<DecompressorOxide>::default();
+    let (_, _, written) = decompress(&mut state, data, &mut file, 0, flags);
+    if written != size {
+        return Err(malformed("object storage: bad ZLIB stream"));
+    }
+    Ok(Some(file))
 }
 
 /// `persistIdRef` of the VBAInfoAtom under a DocumentContainer body.
@@ -428,6 +466,14 @@ pub(crate) fn parse_ppt_with(
             ctx.links.extend(ppt_draw::hyperlinks(data, &ids));
         }
     }
+    (ctx.show, deck.sounds, deck.shows) = ShowCtx::read(doc_body, &ids);
+    // One bound for all objects: each of them may be a small stream of a large file.
+    let mut room = MAX_VBA_STORAGE;
+    (ctx.objects, deck.charts) = ObjectCtx::read(doc_body, &ctx.show, |id| {
+        let file = object_storage(doc, *persist.get(&id)? as usize).ok()??;
+        room = room.checked_sub(file.len())?;
+        Some(file)
+    });
 
     // §2.4.14.1 MasterListWithTextContainer; without it the main masters as they come.
     let mut masters: Vec<(u32, &[u8], bool)> = slide_lists[1]
@@ -527,6 +573,15 @@ pub(crate) fn parse_ppt_with(
         }
         slide.shapes.extend(own);
         show_numbers(&mut slide.shapes, Some(n));
+        (slide.transition, slide.hidden) = ctx.show.slide(body);
+        slide.timing = crate::ppt_time::timing(body);
+        if slide.timing.is_none() {
+            slide.newer_timing = crate::ppt_time::newer(body);
+        }
+        slide.comments = crate::ppt_objects::comments(body);
+        slide.old_animations = slide.timing.is_none()
+            && slide.newer_timing.is_none()
+            && crate::ppt_objects::has_old_animations(body);
         slide.master = at;
         slide.hide_master_shapes = at.is_some() && !atom.master_shapes;
         slide.background = (!atom.master_background)

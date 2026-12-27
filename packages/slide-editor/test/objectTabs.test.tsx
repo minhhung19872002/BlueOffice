@@ -58,6 +58,7 @@ const picture = (send: (c: PictureCommand) => void, artistic = async () => ['QUJ
   pictureTab(context(), {
     ...object,
     info: null,
+    cropping: false,
     panels: { gallery: () => null, crop: () => null },
     send,
     artistic,

@@ -22,7 +22,6 @@ import {
   SmartArtSelection,
   SmartArtTextPane,
   registerSmartArtTools,
-  smartArtDesignGroups,
   smartArtDesignLabels,
   type SmartArtToolsApi,
   latestOnly,
@@ -197,7 +196,6 @@ import {
   LayoutGrid,
   StickyNote,
   PanelRight,
-  Pencil,
   Presentation,
   Rows3,
   Shapes,
@@ -394,13 +392,23 @@ import {
 import { zipStore } from './zip';
 import styles from './SlideEditor.module.css';
 import { SlideOverlay, type TextEditing } from './SlideOverlay';
+import { CropOverlay } from './cropOverlay';
 import { EditPointsOverlay } from './editPoints';
+import { registerPictureMenus } from './pictureMenus';
 import { MotionPathOverlay } from './motionPath';
 import type { PromptInsert } from './prompts';
 import { usePromptFonts } from './promptFonts';
 import { registerShapeTools, shapeFormatTab } from './shapeFormat';
 import { AltTextDialog } from './altText';
-import { chartTabs, pictureTab, transposed } from './objectTabs';
+import {
+  accessibilityGroup,
+  arrangeGroup,
+  chartTabs,
+  pictureTab,
+  sizeGroup,
+  smartArtTabs,
+  transposed,
+} from './objectTabs';
 import { shapeFormatGroups } from './shapeTab';
 import { BulletsDialog } from './bullets';
 import { CommentMarkers, registerCommentTools, useCommentTools } from './commentTools';
@@ -865,7 +873,11 @@ function SlideEditorInner({
   /** Symbol picker panel (inserts into the text being edited, else a new text box). */
   const [symbolsOpen, setSymbolsOpen] = useState(false);
   // `placeholder`: the empty one the icon goes into.
-  const [iconsOpen, setIconsOpen] = useState<{ placeholder?: number } | null>(null);
+  const [iconsOpen, setIconsOpen] = useState<{
+    placeholder?: number;
+    /** The icon takes the place of the selected picture. */
+    change?: boolean;
+  } | null>(null);
   const [checkOpen, setCheckOpen] = useState(false);
   const [autoCorrectOpen, setAutoCorrectOpen] = useState(false);
   /** Version history / compare versions pane (CORE-VERSION-001). */
@@ -1139,6 +1151,9 @@ function SlideEditorInner({
   useEffect(() => {
     selectedIdRef.current = selectedId;
   }, [selectedId]);
+  /** The picture being cropped on the slide. */
+  const [cropFor, setCropFor] = useState<number | null>(null);
+  const cropLeave = useRef<(() => void) | null>(null);
   const setEditingPoints = useCallback(
     (on: boolean) => setPointsFor(on ? selectedIdRef.current : null),
     [],
@@ -4658,6 +4673,19 @@ function SlideEditorInner({
     [registry, run, setEditingPoints],
   );
   useEffect(() => registerShapeEffects(registry, run), [registry, run]);
+  useEffect(
+    () =>
+      registerPictureMenus(registry, () => ({
+        crop: () => {
+          if (cropLeave.current) cropLeave.current();
+          else setCropFor(selectedIdRef.current);
+        },
+        icon: () => setIconsOpen({ change: true }),
+        clipboard: clipboardPicture,
+        send: run,
+      })),
+    [registry, run, clipboardPicture],
+  );
 
   useEffect(
     () =>
@@ -4831,6 +4859,7 @@ function SlideEditorInner({
     const s = edit?.selection ?? [];
     return s.length === 1 ? ((edit?.media ?? []).find((m) => m.id === s[0]?.id) ?? null) : null;
   }, [edit]);
+  const [playingMedia, setPlayingMedia] = useState<number | null>(null);
   const mediaTools = useMediaTools({
     engine,
     clip: selectedClip,
@@ -4838,6 +4867,10 @@ function SlideEditorInner({
     run: (c) => ctrl.run(c),
     pickFile: (accept) => platform.files.openFile(accept),
     hub: mediaHub,
+    playing: !!selectedClip && playingMedia === selectedClip.id,
+    onPlay: () =>
+      setPlayingMedia((p) => (selectedClip && p !== selectedClip.id ? selectedClip.id : null)),
+    saveFile: (bytes, name, mime) => platform.files.saveFile(bytes, name, mime),
   });
   // Draw tab (CORE-INK-001): pen, highlighter, erasers, ruler, ink replay.
   const drawShown = Math.min(current, Math.max(0, count - 1));
@@ -4856,7 +4889,6 @@ function SlideEditorInner({
     lang: uiLang,
     notify: setStatus,
   });
-  const extraTabs = mediaTools.tabs;
   // Only while a picture is selected: its panels are new on every render.
   const pictureTools = state.isPicture ? picture : null;
 
@@ -5567,34 +5599,7 @@ function SlideEditorInner({
         : []),
       ...(state.isModel3d ? [model3dTab(t, item)] : []),
       ...(state.isZoom ? [zoomTab(t, item, edit?.zoom, run)] : []),
-      ...(state.isSmartArt
-        ? [
-            {
-              id: 'smartart',
-              context: 'smartArt' as const,
-              label: t('slideEditor.smartart.tab'),
-              groups: [
-                ...smartArtDesignGroups({
-                  api: smartApi,
-                  labels: smartArtDesignLabels(t).design,
-                  mk: (id, label, icon, size) => item(id, label, icon, size),
-                  enabled: (id) => registry.isEnabled(id, state),
-                }),
-                {
-                  id: 'smartartEdit',
-                  label: t('slideEditor.smartart.group'),
-                  items: [
-                    item(
-                      'smartart.edit',
-                      t('slideEditor.smartart.design.edit'),
-                      <Pencil size={18} />,
-                    ),
-                  ],
-                },
-              ],
-            },
-          ]
-        : []),
+      ...(state.isSmartArt ? smartArtTabs(rc, smartApi, objectTab) : []),
       ...(state.isChart
         ? chartTabs(rc, {
             ...objectTab,
@@ -5611,6 +5616,7 @@ function SlideEditorInner({
               ...objectTab,
               info: pictureTools.info,
               panels: pictureTools.panels,
+              cropping: cropFor !== null && cropFor === selectedId,
               send: (cmd) => void ctrl.run(cmd),
               artistic: async () =>
                 (await ctrl.run({ cmd: 'pictureArtisticPreviews', size: 96 }))?.picture?.previews ??
@@ -5644,6 +5650,8 @@ function SlideEditorInner({
     chartFormatOpen,
     chartElement,
     pictureTools,
+    cropFor,
+    selectedId,
     ctrl,
     uiLang,
     resizeObject,
@@ -5666,7 +5674,24 @@ function SlideEditorInner({
 
   // Context menus (CORE-UI-003): shape, picture, table, chart, text, thumbnail, empty slide.
   // With the add-ins' commands and the Add-in tab (CORE-ADDIN-001).
-  const allRibbonTabs = addins.applyTabs([...ribbonTabs, ...extraTabs]);
+  const mediaTabs = mediaTools.tabs.map((tab) =>
+    tab.id === 'mediaFormat' && selectedClip
+      ? {
+          ...tab,
+          groups: [
+            ...tab.groups,
+            accessibilityGroup(ribbonContext, 'mediaAccessibility'),
+            arrangeGroup(ribbonContext, 'mediaArrange', true),
+            sizeGroup(ribbonContext, 'mediaSize', {
+              language: uiLang,
+              size: { width: selectedClip.rect[2], height: selectedClip.rect[3] },
+              onResize: resizeObject,
+            }),
+          ],
+        }
+      : tab,
+  );
+  const allRibbonTabs = addins.applyTabs([...ribbonTabs, ...mediaTabs]);
   // Commands on no tab (Delete…) keep their entry in the context menus.
   const menuLookup = ribbonMenuLookup(
     [...allRibbonTabs, searchOnlyTab(ribbonContext)],
@@ -6672,6 +6697,19 @@ function SlideEditorInner({
                           }}
                         />
                       )}
+                    {cropFor !== null && cropFor === selectedId && edit?.slide === shown && (
+                      <CropOverlay
+                        key={cropFor}
+                        scale={main.width / (info?.pages[shown] ?? slideSize).width}
+                        run={(cmd) => ctrl.run(cmd)}
+                        onExit={() => setCropFor(null)}
+                        leaveRef={cropLeave}
+                        labels={{
+                          overlay: t('slideMenus.cropping'),
+                          handle: (h) => t(`slideMenus.cropHandle.${h}`),
+                        }}
+                      />
+                    )}
                     {state.editingPoints && edit?.freeform && edit.slide === shown && (
                       <EditPointsOverlay
                         key={edit.freeform.id}
@@ -6738,6 +6776,8 @@ function SlideEditorInner({
                         media={edit.media ?? []}
                         scale={main.width / (slideSize.width || 1)}
                         labels={mediaLabels}
+                        playing={playingMedia}
+                        onPlay={setPlayingMedia}
                       />
                     )}
                   </div>
@@ -6855,12 +6895,18 @@ function SlideEditorInner({
           {iconsOpen && (
             <IconPanel
               onInsert={(icons) =>
-                void (icons.length === 1
-                  ? insertInto('picture', iconsOpen.placeholder, async () => {
-                      await insertSlideIcons(ctrl, icons);
-                      return ctrl.last;
+                void (iconsOpen.change && icons[0]
+                  ? ctrl.run({
+                      cmd: 'pictureChange',
+                      data: toBase64(new TextEncoder().encode(icons[0].svg)),
+                      name: icons[0].name,
                     })
-                  : insertSlideIcons(ctrl, icons).catch(fail))
+                  : icons.length === 1
+                    ? insertInto('picture', iconsOpen.placeholder, async () => {
+                        await insertSlideIcons(ctrl, icons);
+                        return ctrl.last;
+                      })
+                    : insertSlideIcons(ctrl, icons).catch(fail))
               }
               onClose={() => setIconsOpen(null)}
             />

@@ -96,6 +96,8 @@ export interface SlideShapeFormat {
   descr: string;
   /** It needs none. */
   decorative: boolean;
+  /** Mirrored left to right, top to bottom. */
+  flip: [boolean, boolean];
   /** A picture: width and height in its file, without the parts cropped away. */
   original?: [number, number];
 }

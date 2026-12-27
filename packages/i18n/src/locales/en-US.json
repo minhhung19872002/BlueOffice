@@ -8342,6 +8342,12 @@
     }
   },
   "slideMedia": {
+    "bar": "Player",
+    "pause": "Pause",
+    "stepBack": "Back 0.25 seconds",
+    "stepForward": "Forward 0.25 seconds",
+    "bookmarkNew": "Add Bookmark",
+    "bookmarkDelete": "Remove Bookmark",
     "play": "Play",
     "stop": "Stop",
     "fadeDuration": "Fade Duration",

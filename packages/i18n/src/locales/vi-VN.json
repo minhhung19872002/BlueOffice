@@ -8342,6 +8342,12 @@
     }
   },
   "slideMedia": {
+    "bar": "Trình phát",
+    "pause": "Tạm dừng",
+    "stepBack": "Lùi 0,25 giây",
+    "stepForward": "Tiến 0,25 giây",
+    "bookmarkNew": "Thêm dấu mốc",
+    "bookmarkDelete": "Xóa dấu mốc",
     "play": "Phát",
     "stop": "Dừng",
     "fadeDuration": "Thời lượng mờ dần",

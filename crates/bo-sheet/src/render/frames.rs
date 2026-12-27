@@ -19,7 +19,9 @@ const TEXT: f32 = 11.0;
 /// From the frame to its content.
 const PAD: f64 = 6.75;
 /// Room kept in the header of a slicer for its two buttons, which are not printed.
-const HEAD_BUTTONS: f64 = 36.0;
+const HEAD_BUTTONS: f64 = 37.3;
+/// Names are fitted by their width on the screen, which is less than the printed one.
+const ON_SCREEN: f64 = 0.96;
 /// Between two buttons.
 const GAP: f64 = 2.25;
 /// Scroll bar of a slicer and the space before it.
@@ -259,18 +261,18 @@ impl Renderer<'_> {
 
     /// `text`, shortened with dots to `room`; where three dots do not fit, fewer of them.
     fn shortened(&mut self, face: FaceId, text: &str, size: f32, room: f64) -> String {
-        if self.measure(face, text, size) <= room {
+        if ON_SCREEN * self.measure(face, text, size) <= room {
             return text.to_owned();
         }
         let mut out = text.to_owned();
         while out.pop().is_some() {
             let s = format!("{out}...");
-            if self.measure(face, &s, size) <= room {
+            if ON_SCREEN * self.measure(face, &s, size) <= room {
                 return s;
             }
         }
         for s in ["..", "."] {
-            if self.measure(face, s, size) <= room {
+            if ON_SCREEN * self.measure(face, s, size) <= room {
                 return s.to_owned();
             }
         }
@@ -468,12 +470,7 @@ impl Renderer<'_> {
                     c,
                 );
             }
-            // A whole text may come nearer to the edge than a shortened one.
-            let label = if self.measure(face, &item.label, TEXT) <= cell - 9.5 {
-                item.label.clone()
-            } else {
-                self.shortened(face, &item.label, TEXT, cell - 10.5)
-            };
+            let label = self.shortened(face, &item.label, TEXT, cell - 11.4);
             let base = y + high / 2.0 + 0.35 * f64::from(TEXT);
             self.emit_text(face, &label, TEXT, x + PAD, base, b.text);
         }
@@ -841,8 +838,8 @@ mod tests {
         .commands
     }
 
-    // Slicers from 50 to 168 pt wide in steps of two: the caption leaves 36 pt for the buttons of
-    // the header, the texts of the items may come nearer to the edge.
+    // Slicers from 50 to 168 pt wide in steps of two: a caption fits when 0.96 of its width and
+    // 50.8 pt do, a name when 0.96 of its width and 11.4 pt fit its button.
     #[test]
     fn names_are_shortened_as_measured() {
         let texts = |w: f64| -> Vec<String> {

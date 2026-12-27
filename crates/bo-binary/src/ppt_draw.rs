@@ -1729,7 +1729,7 @@ pub(crate) mod tests {
                 len: body.len(),
             };
             p.read(&h, &body);
-            assert_eq!(p.text(0x0380).as_deref(), Some("Hình"), "{len}");
+            assert_eq!(p.complex(0x0380), Some(name.as_slice()), "{len}");
         }
     }
 

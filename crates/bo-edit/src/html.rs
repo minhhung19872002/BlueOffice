@@ -29,6 +29,28 @@ fn esc(s: &str) -> String {
     o
 }
 
+/// Text that keeps its spaces: readers join several into one, and word processors drop the one
+/// after a picture unless it is written as a character reference.
+fn spaced(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(' ') {
+        out.push_str(&esc(&rest[..at]));
+        let after = rest[at..].trim_start_matches(' ');
+        let run = &rest[at..rest.len() - after.len()];
+        if run.len() > 1 {
+            out.push_str(&format!("<span style=\"white-space:pre\">{run}</span>"));
+        } else if at == 0 && rest.len() == text.len() {
+            out.push_str("&#32;");
+        } else {
+            out.push(' ');
+        }
+        rest = after;
+    }
+    out.push_str(&esc(rest));
+    out
+}
+
 fn css_of(r: &RunProps) -> String {
     let mut css = Vec::new();
     if let Some(f) = &r.font {
@@ -604,7 +626,7 @@ impl<'a> Page<'a> {
             let mut inner = String::new();
             for c in &r.content {
                 match c {
-                    RunContent::Text(t) => inner.push_str(&esc(t)),
+                    RunContent::Text(t) => inner.push_str(&spaced(t)),
                     RunContent::Tab => inner.push_str("<span style=\"white-space:pre\">\t</span>"),
                     RunContent::LineBreak => inner.push_str("<br>"),
                     RunContent::PageBreak => inner.push_str(PAGE_BREAK),
@@ -616,7 +638,7 @@ impl<'a> Page<'a> {
                         self.field_step(&FieldStep::Open, out);
                         self.styled(&eff, &esc(&format!(" {instr} ")), out);
                         self.field_step(&FieldStep::Result, out);
-                        self.styled(&eff, &esc(cached), out);
+                        self.styled(&eff, &spaced(cached), out);
                         let end = FieldStep::Close {
                             result: true,
                             across: false,
@@ -1176,12 +1198,12 @@ fn heading(doc: &Document, p: &Paragraph) -> Option<u8> {
 /// of the web, whatever their own style looks like. These say the styles have what no text here
 /// has, so everything written on it counts. Browsers see a comment.
 const BASE_LOOK: &str = "<!--[if gte mso 9]><style>\
-p.MsoNormal, li.MsoNormal, div.MsoNormal {mso-style-parent:\"\";font-family:\"bo\";font-size:1pt;line-height:300%;}\n\
-p.MsoListParagraph, li.MsoListParagraph {mso-style-name:\"List Paragraph\";font-family:\"bo\";font-size:1pt;line-height:300%;}\n\
-p.MsoFootnoteText {mso-style-name:\"Footnote Text\";font-family:\"bo\";font-size:1pt;line-height:300%;}\n\
-p.MsoEndnoteText {mso-style-name:\"Endnote Text\";font-family:\"bo\";font-size:1pt;line-height:300%;}\n\
-p.MsoCommentText {mso-style-name:\"Comment Text\";font-family:\"bo\";font-size:1pt;line-height:300%;}\n\
-h1, h2, h3, h4, h5, h6 {color:#010203;font-family:\"bo\";font-weight:normal;line-height:300%;}\
+p.MsoNormal, li.MsoNormal, div.MsoNormal {mso-style-parent:\"\";margin:3.3pt;font-family:\"bo\";font-size:1pt;line-height:300%;}\n\
+p.MsoListParagraph, li.MsoListParagraph {mso-style-name:\"List Paragraph\";margin:3.3pt;font-family:\"bo\";font-size:1pt;line-height:300%;}\n\
+p.MsoFootnoteText {mso-style-name:\"Footnote Text\";margin:3.3pt;font-family:\"bo\";font-size:1pt;line-height:300%;}\n\
+p.MsoEndnoteText {mso-style-name:\"Endnote Text\";margin:3.3pt;font-family:\"bo\";font-size:1pt;line-height:300%;}\n\
+p.MsoCommentText {mso-style-name:\"Comment Text\";margin:3.3pt;font-family:\"bo\";font-size:1pt;line-height:300%;}\n\
+h1, h2, h3, h4, h5, h6 {color:#010203;margin:3.3pt;font-family:\"bo\";font-weight:normal;line-height:300%;}\
 </style><![endif]-->";
 
 /// HTML of runs without text, picture or break, such as the place of a bookmark alone: readers
@@ -1472,6 +1494,25 @@ mod tests {
             order.is_sorted() && order[1] < 0 && order[2] > 0,
             "{order:?}"
         );
+    }
+
+    #[test]
+    fn spaces_are_kept_for_all_readers() {
+        assert_eq!(spaced("a b "), "a b ");
+        assert_eq!(spaced(" a <"), "&#32;a &lt;");
+        assert_eq!(
+            spaced("a   b"),
+            "a<span style=\"white-space:pre\">   </span>b"
+        );
+        let doc = Document::default();
+        let all = " va  hai   ba";
+        let html = to_html(
+            &doc,
+            &[para(vec![text("x"), text(all)]), para(vec![text("y")])],
+        );
+        let back = from_own_html(&html);
+        let first = back.sections[0].blocks[0].as_paragraph().unwrap();
+        assert_eq!(first.plain_text(), format!("x{all}"));
     }
 
     #[test]

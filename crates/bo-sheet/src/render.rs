@@ -61,6 +61,9 @@ pub struct RenderOptions {
     pub frames: bool,
     /// Lay the sheet out without its frozen panes (printing).
     pub ignore_frozen: bool,
+    /// Drawn for a page of paper: grid lines are black hairlines and headers have no filter
+    /// buttons, as the reference prints them (measured black-box).
+    pub paper: bool,
     /// Pre-drawn SmartArt fallbacks by drawing part name ([`DrawingOverlay`]),
     /// placed at the anchors of the sheet's [`Worksheet::diagrams`].
     pub drawings: std::sync::Arc<std::collections::BTreeMap<String, DrawingOverlay>>,
@@ -110,6 +113,7 @@ impl Default for RenderOptions {
             charts: true,
             frames: false,
             ignore_frozen: false,
+            paper: false,
             drawings: std::sync::Arc::default(),
             error_text: None,
             show_formulas: None,
@@ -697,7 +701,9 @@ impl Renderer<'_> {
             self.cell_borders(at, cell, rect, p.rtl);
         }
         self.rule_borders(p, &merges);
-        self.filter_buttons(p);
+        if !self.opts.paper {
+            self.filter_buttons(p);
+        }
         // Objects over the cells, the last one on top (§20.5.2.35 wsDr).
         for (r, _) in self.ws.drawings() {
             match r.kind {
@@ -1309,8 +1315,12 @@ impl Renderer<'_> {
 
     fn gridlines(&mut self, p: &PaneRegion, merges: &[CellRange]) {
         let s = p.screen;
-        let color = self.opts.gridline_color;
-        let w = PT_PER_PX;
+        let (color, w) = if self.opts.paper {
+            // One dot of a printer of 600 dpi.
+            (Rgba(0, 0, 0, 255), 0.12)
+        } else {
+            (self.opts.gridline_color, PT_PER_PX)
+        };
         for c in p.cols.clone() {
             if self.geom.col_width(c) <= 0.0 {
                 continue;

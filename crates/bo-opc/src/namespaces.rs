@@ -6,7 +6,7 @@
 //! [`Package::write`](crate::Package::write) runs [`complete`] over every part.
 
 use crate::xml::XmlReader;
-use quick_xml::events::{BytesStart, Event};
+use quick_xml::events::Event;
 use std::borrow::Cow;
 use std::fmt::Write as _;
 
@@ -400,7 +400,7 @@ fn suspicious(xml: &str, root: &str) -> bool {
     let b = xml.as_bytes();
     let mut last: &[u8] = b"xml";
     let mut from = 0;
-    while let Some(i) = b[from..].iter().position(|&c| c == b':').map(|i| from + i) {
+    while let Some(i) = memchr::memchr(b':', &b[from..]).map(|i| from + i) {
         from = i + 1;
         let start = b[..i]
             .iter()
@@ -426,61 +426,180 @@ fn suspicious(xml: &str, root: &str) -> bool {
     false
 }
 
+/// Prefixes of a part that are declared where they are used, and those that are not.
+struct Scan<'a> {
+    /// Declared by the root: checked first, as nearly every name has one of these.
+    root: Vec<&'a [u8]>,
+    /// Declared further inside, with the depth of the element.
+    inner: Vec<(usize, &'a [u8])>,
+    depth: usize,
+    /// Prefixes used where they are not declared, and those of them that names have.
+    all: Vec<&'a [u8]>,
+    names: Vec<&'a [u8]>,
+    /// The prefix that was found last among those of the root.
+    last: &'a [u8],
+}
+
+impl<'a> Scan<'a> {
+    fn known(&mut self, p: &'a [u8]) -> bool {
+        if p == self.last || p == b"xml" || p == b"xmlns" {
+            return true;
+        }
+        if self.root.contains(&p) {
+            self.last = p;
+            return true;
+        }
+        self.inner.iter().any(|(_, q)| *q == p)
+    }
+
+    fn missing(&mut self, p: &'a [u8], name: bool) {
+        if !self.all.contains(&p) {
+            self.all.push(p);
+        }
+        if name && !self.names.contains(&p) {
+            self.names.push(p);
+        }
+    }
+
+    /// Reads the start tag at `i`, the byte after its `<`; the end is behind its `>`.
+    fn open(&mut self, b: &'a [u8], mut i: usize) -> Option<usize> {
+        let start = i;
+        let mut colon = None;
+        while is_name(b[i]) || b[i] == b':' {
+            if b[i] == b':' {
+                colon = Some(i);
+            }
+            i += 1;
+            b.get(i)?;
+        }
+        let element = &b[start..i];
+        // Declarations of the tag hold for its other names too, which wait for them.
+        let mut wait: Vec<(&'a [u8], bool)> = Vec::new();
+        if let Some(c) = colon {
+            let p = &b[start..c];
+            if !self.known(p) {
+                wait.push((p, true));
+            }
+        }
+        let end = loop {
+            while is_space(*b.get(i)?) {
+                i += 1;
+            }
+            match b[i] {
+                b'>' => {
+                    self.depth += 1;
+                    break (i + 1, false);
+                }
+                b'/' if b.get(i + 1) == Some(&b'>') => break (i + 2, true),
+                _ => {}
+            }
+            let from = i;
+            let mut colon = None;
+            while is_name(*b.get(i)?) || b[i] == b':' {
+                if b[i] == b':' {
+                    colon = Some(i);
+                }
+                i += 1;
+            }
+            let key = &b[from..i];
+            while is_space(*b.get(i)?) {
+                i += 1;
+            }
+            if key.is_empty() || b[i] != b'=' {
+                return None;
+            }
+            i += 1;
+            while is_space(*b.get(i)?) {
+                i += 1;
+            }
+            let quote = b[i];
+            if quote != b'"' && quote != b'\'' {
+                return None;
+            }
+            let value = i + 1;
+            i = value + memchr::memchr(quote, &b[value..])?;
+            let text = &b[value..i];
+            i += 1;
+            if let Some(c) = colon {
+                let p = &b[from..c];
+                if p == b"xmlns" {
+                    let new = &b[c + 1..from + key.len()];
+                    if self.root.len() + self.inner.len() > MAX_PREFIXES {
+                        return None;
+                    }
+                    if self.depth == 0 {
+                        self.root.push(new);
+                    } else {
+                        self.inner.push((self.depth, new));
+                    }
+                } else if !self.known(p) {
+                    wait.push((p, true));
+                }
+            }
+            if key.ends_with(b":Ignorable") || (key == b"Requires" && element.ends_with(b":Choice"))
+            {
+                let listed = text.split(|c| is_space(*c)).filter(|p| !p.is_empty());
+                wait.extend(listed.map(|p| (p, false)));
+            }
+        };
+        for (p, name) in wait {
+            if !self.known(p) {
+                self.missing(p, name);
+            }
+        }
+        if end.1 {
+            let depth = self.depth;
+            self.close(depth);
+        }
+        (self.all.len() <= MAX_PREFIXES).then_some(end.0)
+    }
+
+    /// The declarations of an element at `depth` end with it.
+    fn close(&mut self, depth: usize) {
+        while self.inner.last().is_some_and(|(d, _)| *d >= depth) {
+            self.inner.pop();
+        }
+    }
+}
+
 /// The prefixes that names, `Requires` and `Ignorable` of a part use where they are not
 /// declared; `None` when it cannot be read. The second list has those of names only.
 fn missing(xml: &[u8]) -> Option<(Vec<String>, Vec<String>)> {
-    fn open(e: &BytesStart<'_>, scope: &mut Vec<String>, out: &mut (Vec<String>, Vec<String>)) {
-        let attrs: Vec<(String, String)> = (e.attributes().with_checks(false).flatten())
-            .map(|a| (a.key.as_ref().to_owned(), a.value.into_owned()))
-            .collect();
-        let new = attrs.iter().filter_map(|a| a.0.strip_prefix("xmlns:"));
-        scope.extend(new.map(str::to_owned));
-        let mut check = |p: &str, name: bool| {
-            if p == "xml" || p == "xmlns" || scope.iter().any(|s| s == p) {
-                return;
-            }
-            if !out.0.iter().any(|s| s == p) {
-                out.0.push(p.to_owned());
-            }
-            if name && !out.1.iter().any(|s| s == p) {
-                out.1.push(p.to_owned());
-            }
+    let mut s = Scan {
+        root: Vec::new(),
+        inner: Vec::new(),
+        depth: 0,
+        all: Vec::new(),
+        names: Vec::new(),
+        last: b"xml",
+    };
+    let mut at = 0;
+    while let Some(i) = memchr::memchr(b'<', &xml[at..]).map(|i| at + i + 1) {
+        let rest = &xml[i..];
+        let skip = |start: &[u8], end: &[u8]| {
+            rest.starts_with(start).then(|| {
+                let end = memchr::memmem::find(&rest[start.len()..], end)? + end.len();
+                Some(i + start.len() + end)
+            })
         };
-        let element = e.name().as_ref().to_owned();
-        for n in std::iter::once(&element).chain(attrs.iter().map(|a| &a.0)) {
-            if let Some((p, _)) = n.split_once(':') {
-                check(p, true);
+        at = match rest.first()? {
+            b'/' => {
+                s.depth = s.depth.checked_sub(1)?;
+                let depth = s.depth;
+                s.close(depth);
+                i + memchr::memchr(b'>', rest)? + 1
             }
-        }
-        for (k, v) in &attrs {
-            let choice = k == "Requires" && element.ends_with(":Choice");
-            if choice || k.ends_with(":Ignorable") {
-                v.split_whitespace().for_each(|p| check(p, false));
-            }
-        }
+            b'?' => skip(b"?", b"?>")??,
+            b'!' => skip(b"!--", b"-->").or_else(|| skip(b"![CDATA[", b"]]>"))??,
+            _ => s.open(xml, i)?,
+        };
     }
-    let mut reader = XmlReader::new(xml, "");
-    let (mut scope, mut depths) = (Vec::new(), Vec::new());
-    let mut out = (Vec::new(), Vec::new());
-    loop {
-        if scope.len().max(out.0.len()) > MAX_PREFIXES {
-            return None;
-        }
-        match reader.read().ok()? {
-            Event::Start(e) => {
-                depths.push(scope.len());
-                open(&e, &mut scope, &mut out);
-            }
-            Event::Empty(e) => {
-                let n = scope.len();
-                open(&e, &mut scope, &mut out);
-                scope.truncate(n);
-            }
-            Event::End(_) => scope.truncate(depths.pop()?),
-            Event::Eof => return Some(out),
-            _ => {}
-        }
-    }
+    let text = |l: Vec<&[u8]>| {
+        l.into_iter()
+            .map(|p| String::from_utf8_lossy(p).into_owned())
+            .collect()
+    };
+    (s.depth == 0).then(|| (text(s.all), text(s.names)))
 }
 
 /// The prefixes a part uses without declaring them.
@@ -647,8 +766,27 @@ mod tests {
             out.contains("wordprocessingShape") && !out.contains("Ignorable"),
             "{out}"
         );
-        let out = done(r#"<a><own:b/></a>"#);
+        let out = done("<a><own:b/></a>");
         assert!(out.contains(r#"mc:Ignorable="own""#), "{out}");
+    }
+
+    #[test]
+    fn a_declaration_holds_for_its_element_only() {
+        let of = |xml: &str| undeclared(xml.as_bytes());
+        assert_eq!(
+            of("<a><b xmlns:p='1' p:x='2'><p:c/><p:d></p:d></b><e/></a>"),
+            [""; 0]
+        );
+        assert_eq!(of("<a><b xmlns:p='1'><p:c/></b><p:d/></a>"), ["p"]);
+        assert_eq!(of("<a><b xmlns:p='1'/><p:d/></a>"), ["p"]);
+        assert_eq!(
+            of("<a><b p:x = '1' xmlns:p = '1'/><!-- <q:b> --><![CDATA[<q:c/>]]></a>"),
+            [""; 0]
+        );
+        assert_eq!(
+            of("<a><b><p:c xmlns:p='1'/></b><b><q:c x='a > b'/></b></a>"),
+            ["q"]
+        );
     }
 
     // A prefix that the file binds to a namespace of its own keeps that one.

@@ -196,7 +196,7 @@ fn rules_are_not_swapped_with_rows_and_columns() {
 }
 
 #[test]
-fn no_objects_come_without_borders_or_skipping_blanks() {
+fn no_objects_come_with_paste_special() {
     let mut e = book(&[("A1", "1"), ("A2", "2"), ("A3", "3")]);
     run(
         &mut e,
@@ -207,6 +207,7 @@ fn no_objects_come_without_borders_or_skipping_blanks() {
         (json!({ "noBorders": true }), 0),
         (json!({ "skipBlanks": true }), 0),
         (json!({ "mergeRules": true }), 0),
+        (json!({ "cellsOnly": true }), 0),
         (json!({}), 1),
     ] {
         paste(&mut e, 1, "B3", &more);

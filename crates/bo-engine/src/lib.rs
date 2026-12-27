@@ -63,6 +63,7 @@ mod guid;
 mod hf_marks;
 pub mod include_file;
 pub mod inspect;
+mod legacy_comments;
 mod legacy_odp;
 mod legacy_ppt;
 mod legacy_slides;

@@ -882,6 +882,7 @@
       "saveBlock": "Lưu vùng chọn thành khối dựng sẵn…",
       "blocksOrganizer": "Quản lý khối dựng sẵn…",
       "autoText": "Chèn khối có tên vừa gõ trước con trỏ",
+      "pivotRecommended": "PivotTable đề xuất",
       "chartRecommended": "Biểu đồ đề xuất",
       "headerFooter": "Đầu trang và chân trang",
       "picture": "Ảnh",
@@ -8324,7 +8325,7 @@
     "odfNote": {
       "odt": "Định dạng mặc định của tổ chức. Tệp .odt giữ đoạn văn, định dạng chữ, bảng, ảnh, danh sách, đầu trang/chân trang, chú thích, bình luận, liên kết, dấu trang, trường (số trang và tổng số trang, số từ, tác giả, tiêu đề, tên tệp, ngày, giờ và tham chiếu chéo), hình vẽ, hộp văn bản và nhóm hình, viền đoạn và viền trang, chữ hoa thả, chia cột (cả các section liền trang), đánh số trang từng section (số bắt đầu và kiểu số), đánh số dòng (một cấu hình cho cả tài liệu: section có bước số khác dùng cấu hình đầu tiên), chữ chèn và chữ xoá đang theo dõi kèm người sửa và thời điểm; các thay đổi theo dõi khác (định dạng, dấu đoạn, hàng bảng, ảnh, đầu trang/chân trang) được lưu ở trạng thái đã chấp nhận. Phương trình, biểu đồ, SmartArt và mực viết tay bị mất; hướng dẫn phiên âm và hiệu ứng chữ không được giữ.",
       "ods": "Định dạng mặc định của tổ chức. Tệp .ods giữ giá trị, chữ nhiều định dạng trong ô, công thức, định dạng số, ngày giờ, kiểu ô (cả viền, căn lề, xoay chữ, thụt lề), định dạng có điều kiện dạng so sánh giá trị hoặc công thức, độ rộng cột, chiều cao hàng, hàng/cột ẩn, nhóm hàng/cột, ô gộp, liên kết, tên định nghĩa, bảng (không giữ hàng tổng và kiểu bảng), kiểm tra dữ liệu, bộ lọc, vùng in, thiết lập trang, đầu trang và chân trang, ghi chú, cố định hàng/cột, thu phóng, đường lưới, màu thẻ, hướng phải sang trái, trang tính ẩn, bảo vệ trang tính, sổ và ô (kèm mật khẩu), ảnh, hình vẽ và nhóm hình kèm chữ và màu, biểu đồ (cột, thanh, đường, vùng, tròn, vành khuyên, phân tán, radar, bong bóng, chứng khoán, bề mặt, kèm tiêu đề, chú giải và màu chuỗi) và bảng tổng hợp (trường hàng, cột, giá trị kèm hàm tổng hợp, bộ lọc và tổng chung); các loại biểu đồ mới hơn, nhóm mục, trường tính toán và bố cục của bảng tổng hợp không được giữ. Slicer, dòng thời gian, điều khiển biểu mẫu, truy vấn, kịch bản và SmartArt bị mất.",
-      "odp": "Định dạng mặc định của tổ chức. Tệp .odp giữ mọi trang chiếu như đang hiển thị: hình vẽ (hình tự do và đường đi của connector thành đường viền, nét đứt, đầu mũi tên, bóng đổ), chữ, bảng, SmartArt (thành các hình), biểu đồ (thành ảnh), ảnh, tô màu đặc, chuyển sắc và hoa văn, video và âm thanh nhúng, nền, trang chiếu cái (mỗi bố cục thành một trang cái), chuyển trang, hiệu ứng động (xuất hiện, biến mất, nhấn mạnh, đường chuyển động) và ghi chú người trình bày. Không giữ: bình luận, văn bản thay thế, tô bằng ảnh và tô trong suốt, hiệu ứng khác bóng đổ thường, gạch ngang chữ, chữ hoa nhỏ, tô sáng chữ, chia cột chữ và tệp đa phương tiện liên kết ngoài. Biểu đồ và SmartArt không còn sửa được như trước; phương trình, mực viết tay, chỗ dành sẵn còn trống và liên kết của hình bị mất."
+      "odp": "Định dạng mặc định của tổ chức. Tệp .odp giữ mọi trang chiếu như đang hiển thị: hình vẽ (hình tự do và đường đi của connector thành đường viền, nét đứt, đầu mũi tên, bóng đổ), chữ, bảng, SmartArt (thành các hình), biểu đồ (thành ảnh), ảnh, tô màu đặc, trong suốt, chuyển sắc, hoa văn và ảnh, video và âm thanh nhúng, nền, trang chiếu cái (mỗi bố cục thành một trang cái), chuyển trang, hiệu ứng động (xuất hiện, biến mất, nhấn mạnh, đường chuyển động) và ghi chú người trình bày. Bình luận, văn bản thay thế, phương trình và liên kết cũng được giữ. Không giữ: hiệu ứng khác bóng đổ thường, độ trong suốt khác nhau trong một dải chuyển sắc và tệp đa phương tiện liên kết ngoài. Biểu đồ và SmartArt không còn sửa được như trước; mực viết tay thành ảnh; một số hiệu ứng động (mành, hoà tan, thanh ngẫu nhiên…) chạy như mờ dần ở ứng dụng khác."
     },
     "fromTemplate": "Đã tạo tài liệu mới từ mẫu “{{name}}”. Dùng “Sửa mẫu” nếu muốn chỉnh chính tệp mẫu.",
     "editTemplate": "Sửa mẫu",
@@ -11606,6 +11607,17 @@
       "composition": "So sánh tổng và thành phần của từng tổng.",
       "geography": "So sánh giá trị giữa các quốc gia, vùng lãnh thổ trên bản đồ.",
       "default": "Biểu đồ dùng chung cho nhiều loại dữ liệu."
+    },
+    "pivots": {
+      "title": "PivotTable đề xuất",
+      "hint": "Chọn một báo cáo cho dữ liệu của bạn. Báo cáo được đặt trên trang tính mới.",
+      "none": "Không có gì để nhóm ở đây. Hãy chọn danh sách có dòng tiêu đề và một cột có các mục lặp lại.",
+      "blank": "PivotTable trống",
+      "sumBy": "Tổng {{value}} theo {{row}}",
+      "countBy": "Số lượng {{value}} theo {{row}}",
+      "total": "Tổng cộng",
+      "empty": "(trống)",
+      "chartTitle": "Tạo PivotChart"
     },
     "recommended": {
       "command": "Biểu đồ đề xuất",
@@ -20259,6 +20271,7 @@
     "cmd": {
       "insert": {
         "pivot": "Bảng tổng hợp (Pivot)",
+        "pivotRecommended": "PivotTable đề xuất",
         "table": "Bảng",
         "pictureInCell": "Ảnh trong ô",
         "icon": "Biểu tượng",

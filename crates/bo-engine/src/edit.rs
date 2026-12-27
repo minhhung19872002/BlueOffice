@@ -715,6 +715,22 @@ pub enum Command {
     },
     /// Replace the open document by the merged one (one section per record).
     MergeToDocument,
+    /// What the document is in a mail merge: letters, e-mail, envelopes, labels, a directory;
+    /// `None` a normal document, which has no recipients (§17.14.22 mainDocumentType).
+    MergeSetKind {
+        /// The kind.
+        #[serde(default)]
+        kind: Option<bo_model::MergeKind>,
+    },
+    /// The merged document as a file (`mergeOut.file`, base64); the open document stays.
+    MergeToFile {
+        /// Records of the recipient list, 1-based and inclusive (default all).
+        #[serde(default)]
+        range: Option<(usize, usize)>,
+        /// A PDF instead of a `.docx`.
+        #[serde(default)]
+        pdf: bool,
+    },
     /// Mail-merge data handed over by a host data provider (e.g. a SQL query the
     /// server ran): field names and rows of display text.
     MergeTable {
@@ -1652,6 +1668,9 @@ pub struct EditResult {
     /// Where the table asked for lies on its page.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub table_frame: Option<Box<crate::table_frame::TableFrame>>,
+    /// The line `tableLineAt` found, as a pen (Border Sampler).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub border_pen: Option<bo_edit::BorderPen>,
     /// Highlight rectangles of every match (`find` with `highlight`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub highlights: Option<Vec<SelRect>>,
@@ -1679,6 +1698,9 @@ pub struct EditResult {
     /// Mail-merge state (after merge commands and `state`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub merge: Option<crate::merge::MergeState>,
+    /// What the document is in a mail merge (absent: a normal document).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub merge_kind: Option<bo_model::MergeKind>,
     /// Mail-merge results (records, prompts, output files and e-mails, presets).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub merge_out: Option<Box<crate::merge_cmd::MergeOut>>,
@@ -1926,6 +1948,9 @@ impl crate::Engine {
             return Ok(r);
         }
         if let Some(r) = self.doc_preview_command(&v) {
+            return Ok(r);
+        }
+        if let Some(r) = self.manual_hyphen_command(&v) {
             return Ok(r);
         }
         // Round 19: Picture Styles (border, effects, artistic effects, quick styles).
@@ -2474,6 +2499,8 @@ impl crate::Engine {
                     | Command::MergeData { .. }
                     | Command::MergePreview { .. }
                     | Command::MergeToDocument
+                    | Command::MergeSetKind { .. }
+                    | Command::MergeToFile { .. }
                     | Command::MergeTable { .. }
                     | Command::MergeSetRecipients { .. }
                     | Command::MergeRecords { .. }
@@ -3626,6 +3653,7 @@ impl crate::Engine {
         let sel = s.selection();
         Ok(EditResult {
             table_frame: None,
+            border_pen: None,
             info: self.info()?,
             selection: sel,
             caret: nav::caret_rect(layout, sel.focus),
@@ -3644,6 +3672,7 @@ impl crate::Engine {
             review: None,
             targets: None,
             merge: None,
+            merge_kind: s.doc().design.merge_kind,
             merge_out: None,
             spelling: None,
             spelling_held: false,

@@ -11,12 +11,13 @@ import type {
   DropCapSpec,
   EditCommand,
   EditResult,
+  HyphenCandidate,
   HyphenationSettings,
   LineNumbering,
   PageLayoutState,
 } from '@blueoffice/platform';
 import { Dialog } from '@blueoffice/ui';
-import { useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Length } from './DocDialogs';
 import styles from './Editor.module.css';
 
@@ -492,6 +493,129 @@ export function LineNumbersDialog({
           </select>
         </label>
       </div>
+    </Dialog>
+  );
+}
+
+/** Manual hyphenation: asks about every word that could be broken at the end of its line, from the
+ * start of the document, and puts an optional hyphen (§17.3.3.29) where the user says. */
+export function ManualHyphenDialog({
+  run,
+  query,
+  onClose,
+}: {
+  run: Run;
+  query: Run;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const [word, setWord] = useState<HyphenCandidate | null>(null);
+  const [point, setPoint] = useState(0);
+  const [done, setDone] = useState(false);
+  const next = useCallback(
+    async (from: HyphenCandidate['start']) => {
+      const found = (await query({ cmd: 'hyphenCandidate', from }))?.hyphenCandidate;
+      if (!found) {
+        setWord(null);
+        setDone(true);
+        return;
+      }
+      const { p, o } = found.start;
+      // Shown in the document while the question stands.
+      const selection = { anchor: found.start, focus: { p, o: o + found.word.length } };
+      await run({ cmd: 'setSelection', selection });
+      setWord(found);
+      setPoint(found.point);
+    },
+    [query, run],
+  );
+  useEffect(() => void next({ p: 0, o: 0 }), [next]);
+  const answer = async (yes: boolean) => {
+    if (!word) return;
+    const { p, o } = word.start;
+    let end = o + word.word.length;
+    if (yes) {
+      const at = { p, o: o + point };
+      await run({ cmd: 'setSelection', selection: { anchor: at, focus: at } });
+      await run({ cmd: 'insertText', text: '\u00AD' });
+      end += 2;
+    }
+    await next({ p, o: end });
+  };
+  if (!word && !done) return null;
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={t('layout.hyphenation.manualTitle')}
+      width={420}
+      testId="manual-hyphen-dialog"
+      footer={
+        <>
+          {word && (
+            <>
+              <button
+                type="button"
+                className={styles.dialogPrimary}
+                data-testid="manual-hyphen-yes"
+                onClick={() => void answer(true)}
+              >
+                {t('layout.hyphenation.yes')}
+              </button>
+              <button
+                type="button"
+                className={styles.dialogButton}
+                data-testid="manual-hyphen-no"
+                onClick={() => void answer(false)}
+              >
+                {t('layout.hyphenation.no')}
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            className={word ? styles.dialogButton : styles.dialogPrimary}
+            data-testid="manual-hyphen-close"
+            onClick={onClose}
+          >
+            {t(word ? 'layout.cancel' : 'layout.ok')}
+          </button>
+        </>
+      }
+    >
+      {word ? (
+        <>
+          <div>{t('layout.hyphenation.at')}</div>
+          <div
+            className={styles.hyphenWord}
+            role="group"
+            aria-label={word.word}
+            data-testid="manual-hyphen-word"
+          >
+            {[0, ...word.points].map((from, i) => {
+              const part = word.word.slice(from, word.points[i] ?? word.word.length);
+              const to = word.points[i];
+              return (
+                <Fragment key={from}>
+                  <span>{part}</span>
+                  {to !== undefined && (
+                    <button
+                      type="button"
+                      aria-pressed={to === point}
+                      aria-label={t('layout.hyphenation.after', { part: word.word.slice(0, to) })}
+                      onClick={() => setPoint(to)}
+                    >
+                      -
+                    </button>
+                  )}
+                </Fragment>
+              );
+            })}
+          </div>
+        </>
+      ) : (
+        <div role="status">{t('layout.hyphenation.done')}</div>
+      )}
     </Dialog>
   );
 }

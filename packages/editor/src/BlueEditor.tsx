@@ -47,6 +47,7 @@ import type {
   TableFrame,
   VbaProjectInfo,
   ViewLayoutMode,
+  type MergeKind,
 } from '@blueoffice/platform';
 import {
   CLIP_MIME,
@@ -119,11 +120,13 @@ import {
   type TaskPaneDef,
   type RibbonTab,
   type ThemeSetting,
+  DOC_FIELD_LINES,
   DOC_MENUS,
   DOC_SUBMENUS,
   MiniToolbar,
   Popover,
   Icon,
+  hasIcon,
   isContextMenuKey,
   menuPointOf,
   registryMenuLookup,
@@ -284,7 +287,8 @@ import {
   tableLayoutTab,
 } from './docContextTabs';
 import contextStyles from './ContextTabs.module.css';
-import { EquationOptionsDialog } from './EquationOptionsDialog';
+import { EquationOptionsDialog, loadMathDefaults } from './EquationOptionsDialog';
+import { MathAutoCorrectDialog } from './MathAutoCorrectDialog';
 import { EquationFrame } from './EquationFrame';
 import { canSaveEquation, equationTab } from './EquationTab';
 import { EquationMenuPanel, SymbolMenuPanel } from './InsertMenus';
@@ -348,6 +352,7 @@ import { SymbolPanel } from './SymbolPanel';
 import { IconPanel } from './IconPanel';
 import { insertDocIcons } from './insertIcons';
 import { DocClipboardUi } from './clipboard/DocClipboardUi';
+import { pasteChoices, type DocPasteRecord } from './clipboard/docPaste';
 import { CaptionDialog } from './CaptionDialog';
 import { LinkDialog } from './LinkDialog';
 import { TableStyleHost, tableStylesChanged } from './TableSets';
@@ -466,6 +471,7 @@ import {
   ColumnsDialog,
   DropCapDialog,
   HyphenationDialog,
+  ManualHyphenDialog,
   LineNumbersDialog,
   TextDirectionDialog,
 } from './LayoutDialogs';
@@ -534,6 +540,8 @@ import { ChartDialog, type ChartDialogMode, type ChartDraft } from './chart/Char
 import { chartPreviewCommand, sameDraft } from './chart/chartDraft';
 import { SaveChartTemplateDialog } from './chart/chartDesign';
 import { ChartFormatPane } from './chart/ChartFormatPane';
+import { MergeListDialog } from './MergeListDialog';
+import { FormatShapePane } from './shapeFormat/FormatShapePane';
 import {
   chartCommand,
   chartDraftOf,
@@ -623,6 +631,13 @@ interface DocContextEvent {
 /** What the selection is in, for its context menu. */
 /** Menus with the synonyms of the word at the caret. */
 const TEXT_MENUS = new Set<DocMenuContext>(['text', 'list', 'field', 'note', 'table']);
+
+/** A text menu with the lines of the field at the caret, after the clipboard. */
+function withField(menu: readonly string[], onField: boolean): readonly string[] {
+  if (!onField) return menu;
+  const at = menu.indexOf('-') + 1;
+  return [...menu.slice(0, at), ...DOC_FIELD_LINES, ...menu.slice(at)];
+}
 
 function docMenuContext(s: EditorState): DocMenuContext {
   const f = s.edit?.format;
@@ -903,12 +918,6 @@ function EditorInner({
   /** Table Design › Borders: the pen border presets draw with. */
   const [tablePenState, setTablePenState] = useState<TablePen>(DEFAULT_TABLE_PEN);
   const tablePen = useRef<TablePen>(DEFAULT_TABLE_PEN);
-  /**
-   * Table Design › Border Painter: while on, the cells clicked or dragged over get the
-   * pen's outside borders (Esc or the button turns it off).
-   */
-  const [borderPainter, setBorderPainter] = useState(false);
-  const borderPainterRef = useRef(false);
   /** Design › Document Formatting: the set last applied (for Set as Default). */
   const documentStyleSet = useRef<string | null>(null);
   // Theme colours / fonts picked on their own (Design › Colors / Fonts), for Set as Default.
@@ -1020,6 +1029,9 @@ function EditorInner({
   const [chartTemplateOpen, setChartTemplateOpen] = useState(false);
   /** The Format chart pane (CORE-CHART-005). */
   const [chartFormatOpen, setChartFormatOpen] = useState(false);
+  const [shapeFormatOpen, setShapeFormatOpen] = useState(false);
+  /** What the open context menu can paste. */
+  const [pasteOffer, setPasteOffer] = useState<DocPasteRecord | null>(null);
   // A chart just selected: read its type and wrapping for the Chart Design tab's checked state.
   const chartSelected =
     !!state.edit?.format.chart &&
@@ -1277,6 +1289,13 @@ function EditorInner({
       const setup = loadPageDefaults();
       if (setup) {
         await controller.current?.run({ cmd: 'setPageSetup', setup, scope: 'document' });
+        await platform.engine.markSaved();
+        await controller.current?.run({ cmd: 'state' });
+      }
+      // Equation Options › Set As Default.
+      const math = loadMathDefaults();
+      if (math) {
+        await controller.current?.run({ cmd: 'setMathOptions', ...math });
         await platform.engine.markSaved();
         await controller.current?.run({ cmd: 'state' });
       }
@@ -1964,7 +1983,9 @@ function EditorInner({
     return () => clearInterval(timer);
   }, [autosaveEvery, platform, store, slots]);
 
-  // Border Painter: each new selection in a table gets the pen's outside borders.
+  // Border Painter draws the lines clicked or dragged along; with the keyboard, each cell moved
+  // into gets the pen's outside borders.
+  const borderPainter = state.drawTool === 'borderPainter';
   const editSelection = state.edit?.selection;
   const inTable = !!state.edit?.format.table;
   useEffect(() => {
@@ -1977,16 +1998,6 @@ function EditorInner({
       edit: { kind: 'borders', preset: 'outside', pen: tablePen.current },
     });
   }, [borderPainter, editSelection, inTable]);
-  useEffect(() => {
-    if (!borderPainter) return;
-    const off = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      borderPainterRef.current = false;
-      setBorderPainter(false);
-    };
-    window.addEventListener('keydown', off, true);
-    return () => window.removeEventListener('keydown', off, true);
-  }, [borderPainter]);
 
   /** Find was asked for: the search box of the navigation pane takes the keyboard once. */
   const [searchFocus, setSearchFocus] = useState(false);
@@ -2033,6 +2044,16 @@ function EditorInner({
   useEffect(() => {
     restoreRef.current = restore;
   }, [restore]);
+
+  /** A merged document opens like a copy never saved: the main document stays as it is. */
+  const openMerged = useRef<(bytes: Uint8Array) => Promise<void>>(() => Promise.resolve());
+  useEffect(() => {
+    openMerged.current = async (bytes) => {
+      const kind = store.getState().edit?.mergeKind ?? 'letters';
+      const name = `${t(`mailMerge.resultName.${kind}`)}.docx`;
+      await restore(await slots.leave(name, bytes));
+    };
+  }, [restore, slots, store, t]);
 
   const registryRef = useRef<Registry | null>(null);
   /** The answer about the changes of the open document before a copy takes its place. */
@@ -2113,6 +2134,24 @@ function EditorInner({
       else store.setState({ status: { kind: 'info', key: 'shapeFormatDoc.drawHint' } });
     },
     [store, drawHub],
+  );
+  const armPainter = useCallback(() => {
+    const c = controller.current;
+    if (!c) return;
+    c.borderPen = () => tablePen.current;
+    // The selection at the moment it is turned on is not painted.
+    paintedSelection.current = JSON.stringify(store.getState().edit?.selection ?? null);
+    armDraw('borderPainter');
+    view.current?.focus();
+  }, [store, armDraw]);
+  // Table Design › Borders: a pen chosen is put to use at once.
+  const pickPen = useCallback(
+    (pen: TablePen) => {
+      tablePen.current = pen;
+      setTablePenState(pen);
+      armPainter();
+    },
+    [armPainter],
   );
   // Command callbacks only dereference refs when executed (event time), never during render.
   /* eslint-disable react-hooks/refs */
@@ -2521,13 +2560,24 @@ function EditorInner({
     r.register({
       id: 'table.borderPainter',
       isEnabled: (s) => hasDoc(s) && !!s.edit?.format.table,
-      isChecked: () => borderPainterRef.current,
+      isChecked: (s) => s.drawTool === 'borderPainter',
       run: (s) => {
-        const on = !borderPainterRef.current;
-        borderPainterRef.current = on;
-        // The selection at the moment it is turned on is not painted.
-        paintedSelection.current = JSON.stringify(s.edit?.selection ?? null);
-        setBorderPainter(on);
+        if (s.drawTool === 'borderPainter') controller.current?.cancelDraw();
+        else armPainter();
+      },
+    });
+    // Border Styles › Border Sampler: a click on a line of a table takes its pen, and the painter
+    // draws on with it.
+    r.register({
+      id: 'table.borderSampler',
+      isEnabled: (s) => hasDoc(s) && !!s.edit?.format.table,
+      isChecked: (s) => s.drawTool === 'borderSampler',
+      run: () => {
+        const c = controller.current;
+        if (!c) return;
+        c.onBorderSample = ({ style, size, color }) =>
+          pickPen({ style, size, color: color ?? null });
+        armDraw('borderSampler');
         view.current?.focus();
       },
     });
@@ -3868,32 +3918,25 @@ function EditorInner({
       isEnabled: hasData,
       run: (s) => run({ cmd: 'mergePreview', record: Math.max(0, (mg(s)?.preview ?? 1) - 1) }),
     });
-    const mergeToDocument = async (): Promise<boolean> => {
-      const res = await controller.current?.run({ cmd: 'mergeToDocument' });
-      if (!res || res.error) return false;
-      stored.current = null;
-      await loaded(res.info);
-      store.setState({
-        status: {
-          kind: 'info',
-          key: 'merge.done',
-          params: { count: String(store.getState().merge?.count ?? 0), name: res.info.name },
-        },
-      });
-      return true;
+    const mergedFile = async (pdf: boolean): Promise<Uint8Array | null> => {
+      const res = await controller.current?.run({ cmd: 'mergeToFile', pdf });
+      return res && !res.error && res.mergeOut?.file ? fromBase64(res.mergeOut.file) : null;
     };
     r.register({
       id: 'mailings.mergeDocument',
       isEnabled: hasData,
       run: async () => {
-        await mergeToDocument();
+        const bytes = await mergedFile(false);
+        if (bytes) await openMerged.current(bytes);
       },
     });
     r.register({
       id: 'mailings.mergePdf',
       isEnabled: hasData,
       run: async () => {
-        if (await mergeToDocument()) await exportPdf();
+        const bytes = await mergedFile(true);
+        const name = plainName(store.getState().doc?.name ?? '');
+        if (bytes) await platform.files.saveFile(bytes, `${name}.pdf`, 'application/pdf');
       },
     });
     // Extended mail merge (DOC-MERGE-001): dialogs in MergeDialogs.tsx.
@@ -3901,6 +3944,39 @@ function EditorInner({
       id: 'mailings.fromServer',
       isEnabled: (s) => hasDoc(s) && !!platform.mergeData,
       run: () => store.setState({ dialog: 'mergeProvider' }),
+    });
+    // Mailings › Start Mail Merge: what the document is (§17.14.22 mainDocumentType).
+    const setKind = async (kind: MergeKind | null) =>
+      controller.current?.run({ cmd: 'mergeSetKind', kind });
+    for (const kind of ['letters', 'email', 'envelopes', 'labels', 'directory'] as const) {
+      r.register({
+        id: `mailings.kind.${kind}`,
+        isEnabled: hasDoc,
+        isChecked: (s) => s.edit?.mergeKind === kind,
+        run: async () => {
+          if (kind === 'envelopes') store.setState({ dialog: 'mergeEnvelope' });
+          else if (kind === 'labels') store.setState({ dialog: 'mergeLabels' });
+          else {
+            await setKind(kind);
+            // A message has no pages.
+            if (kind === 'email') await r.execute('view.webLayout', store.getState());
+          }
+        },
+      });
+    }
+    r.register({
+      id: 'mailings.kind.normal',
+      isEnabled: hasDoc,
+      isChecked: (s) => hasDoc(s) && !s.edit?.mergeKind,
+      run: async () => {
+        const res = await setKind(null);
+        if (res && !res.error) store.setState({ merge: null });
+      },
+    });
+    r.register({
+      id: 'mailings.newList',
+      isEnabled: hasDoc,
+      run: () => store.setState({ dialog: 'mergeNewList' }),
     });
     r.register({
       id: 'mailings.editRecipients',
@@ -3937,10 +4013,13 @@ function EditorInner({
       store.setState({ dialog: 'mergeFinish' });
     };
     r.register({ id: 'mailings.finishDocument', isEnabled: hasData, run: finish('document') });
-    r.register({ id: 'mailings.finishPdfs', isEnabled: hasData, run: finish('pdfs') });
+    // A directory is one document: it is edited, not sent or printed per recipient.
+    const perRecord = (s: EditorState) => hasData(s) && s.edit?.mergeKind !== 'directory';
+    r.register({ id: 'mailings.finishPrint', isEnabled: perRecord, run: finish('print') });
+    r.register({ id: 'mailings.finishPdfs', isEnabled: perRecord, run: finish('pdfs') });
     r.register({
       id: 'mailings.finishEmail',
-      isEnabled: hasData,
+      isEnabled: perRecord,
       run: finish('email'),
     });
     // References: TOC, captions, cross-references (ECMA-376 Part 1, §17.16).
@@ -4007,6 +4086,11 @@ function EditorInner({
       shortcut: 'Shift+F9',
       isEnabled: hasDoc,
       run: () => run({ cmd: 'toggleFieldCodes' }),
+    });
+    r.register({
+      id: 'fields.edit',
+      isEnabled: (s) => hasDoc(s) && !!s.edit?.field,
+      run: () => store.setState({ dialog: 'editField' }),
     });
     r.register({
       id: 'fields.toggleCodes',
@@ -4544,6 +4628,7 @@ function EditorInner({
       ['layout.columns', 'columns'],
       ['layout.lineNumbers', 'lineNumbers'],
       ['layout.hyphenation', 'hyphenation'],
+      ['layout.manualHyphen', 'manualHyphen'],
       ['layout.textDirection', 'textDirection'],
       ['insert.dropCap', 'dropCap'],
     ] as const) {
@@ -4990,6 +5075,29 @@ function EditorInner({
         if (!d.textBox) await run({ cmd: 'shapeAddText' });
         await run({ cmd: 'editTextBox', para: d.para, at: d.at });
       },
+    });
+    // The menu of a shape or picture: a file of it, the look of new shapes, the pane.
+    r.register({
+      id: 'shape.savePicture',
+      isEnabled: (s) => hasDoc(s) && !!f(s)?.drawing,
+      run: async () => {
+        const res = await controller.current?.query({ cmd: 'objectPicture' });
+        const p = res?.objectPicture;
+        if (!p) return;
+        const mime = p.ext === 'jpg' ? 'image/jpeg' : `image/${p.ext}`;
+        const name = `${i18nInstance.t('slideFormat.picture')}.${p.ext}`;
+        await platform.files.saveFile(fromBase64(p.data), name, mime);
+      },
+    });
+    r.register({
+      id: 'shape.setDefault',
+      isEnabled: (s) => hasDoc(s) && !!f(s)?.shapeTools,
+      run: () => run({ cmd: 'setShapeDefault' }),
+    });
+    r.register({
+      id: 'shape.formatPane',
+      isEnabled: (s) => hasDoc(s) && !!f(s)?.shapeTools,
+      run: () => setShapeFormatOpen(true),
     });
     r.register({
       id: 'shape.editPoints',
@@ -5855,6 +5963,15 @@ function EditorInner({
       paneOpen: chartFormatOpen,
     },
   });
+  const fillShapeWithPicture = () =>
+    void (async () => {
+      try {
+        const file = await platform.files.openFile(['.png', '.jpg', '.jpeg', '.gif']);
+        if (file) await runFocus({ cmd: 'shapePictureFill', data: toBase64(file.bytes) });
+      } catch (e) {
+        fail('errors.open', e);
+      }
+    })();
   /** Quick Parts ▾ of the Insert and the Header & Footer tabs. */
   const quickParts = (iconOnly: boolean) => (
     <BlockGalleryMenu
@@ -6067,10 +6184,7 @@ function EditorInner({
         tableDesignTab(docRibbon, {
           ...tableLook,
           pen: tablePenState,
-          onPen: (pen) => {
-            tablePen.current = pen;
-            setTablePenState(pen);
-          },
+          onPen: pickPen,
         }),
         tableLayoutTab(docRibbon),
       ]
@@ -6082,15 +6196,7 @@ function EditorInner({
           shapeTab(docRibbon, {
             onShape: insertShape,
             preview: drawingPreview.show,
-            onPictureFill: () =>
-              void (async () => {
-                try {
-                  const file = await platform.files.openFile(['.png', '.jpg', '.jpeg', '.gif']);
-                  if (file) await runFocus({ cmd: 'shapePictureFill', data: toBase64(file.bytes) });
-                } catch (e) {
-                  fail('errors.open', e);
-                }
-              })(),
+            onPictureFill: fillShapeWithPicture,
             loadWarps: async () =>
               (await queryCommand({ cmd: 'textWarpPreviews' }))?.textWarps ?? [],
             loadPatterns: async () =>
@@ -7125,7 +7231,13 @@ function EditorInner({
         id,
         title: t('mergeWizard.title'),
         icon: <Mails size={14} aria-hidden />,
-        content: <MergeWizardPane merge={state.merge} commands={backstageCommands} />,
+        content: (
+          <MergeWizardPane
+            merge={state.merge}
+            kind={state.edit?.mergeKind}
+            commands={backstageCommands}
+          />
+        ),
       });
     } else if (id === 'revealFormatting') {
       paneDefs.push({
@@ -7230,6 +7342,22 @@ function EditorInner({
       ),
     });
   }
+  if (shapeFormatOpen && state.doc) {
+    paneDefs.push({
+      id: 'shapeFormat',
+      title: t('slideFormat.shape'),
+      icon: <SlidersHorizontal size={14} aria-hidden />,
+      closeTestId: 'format-shape-close',
+      content: (
+        <FormatShapePane
+          edit={state.edit}
+          query={queryCommand}
+          run={(cmd) => void runCommand(cmd)}
+          onPicture={fillShapeWithPicture}
+        />
+      ),
+    });
+  }
   if (ai.active && state.doc) {
     paneDefs.push({
       id: 'ai',
@@ -7320,15 +7448,23 @@ function EditorInner({
     const format = store.getState().edit?.format;
     const left = (id: string) =>
       (!format?.ole && id.startsWith('object.')) ||
-      (!format?.shapeTools && id === 'shape.editText');
+      (!format?.shapeTools &&
+        ['shape.editText', 'shape.setDefault', 'shape.formatPane'].includes(id));
     /** A command under its name in a menu, where that says more than the one on the ribbon. */
     const named = (id: string) => {
       const e = menuLookup(id);
       const key = `contextMenu.${id === 'insert.link' && onLink ? 'editLink' : id.replace(/\./g, '_')}`;
-      return e && i18nInstance.exists(key) ? { ...e, label: t(key) } : e;
+      if (!e) return e;
+      const picture = e.iconName ?? id;
+      return {
+        ...e,
+        ...(hasIcon(picture) ? { icon: <Icon name={picture} size={16} /> } : {}),
+        ...(i18nInstance.exists(key) ? { label: t(key) } : {}),
+      };
     };
-    const resolved = resolveMenu(
-      DOC_MENUS[m.context].filter(
+    const onField = !!store.getState().edit?.field && TEXT_MENUS.has(m.context);
+    const all = resolveMenu(
+      withField(DOC_MENUS[m.context], onField && m.context !== 'field').filter(
         (id) => !left(id) && (onLink || (id !== 'insert.openLink' && id !== 'insert.removeLink')),
       ),
       (id) => {
@@ -7347,6 +7483,38 @@ function EditorInner({
         }
         return named(id);
       },
+    );
+    // Paste as pictures under a heading, each shown on the page while the pointer is on it.
+    const offer = pasteOffer;
+    const ways = offer ? pasteChoices(offer) : [];
+    const resolved = all.flatMap((l): MenuLine[] =>
+      offer && ways.length && 'id' in l && l.id === 'edit.paste' && l.enabled !== false
+        ? [
+            { heading: t('contextMenu.pasteOptions') },
+            ...ways.map((mode) => ({
+              id: `paste.${mode}`,
+              label: t(`pasteOptions.${mode}`),
+              icon: <Icon name={`paste.${mode}`} size={24} />,
+              tile: true,
+              onHover: (over: boolean) =>
+                drawingPreview.show(
+                  over && mode !== 'picture'
+                    ? [
+                        {
+                          cmd: 'paste',
+                          internal: offer.internal,
+                          html: offer.html,
+                          text: offer.text,
+                          mode,
+                        },
+                      ]
+                    : null,
+                ),
+              onSelect: () =>
+                void controller.current?.pasteChoice(offer, mode).then(() => focusDoc()),
+            })),
+          ]
+        : [l],
     );
     // Synonyms of the word at the caret (CORE-THES-001), for text and table text.
     const synonyms = TEXT_MENUS.has(m.context)
@@ -7373,7 +7541,14 @@ function EditorInner({
   useEffect(() => {
     ribbonTabsRef.current = addins.applyTabs(allRibbonTabs);
   });
-  const openDocMenu = docMenu.open;
+  const openMenuNow = docMenu.open;
+  /** What the menu offers to paste is read first; a slow clipboard does not hold it up. */
+  const openDocMenu = async (m: DocMenu) => {
+    const late = new Promise<null>((resolve) => setTimeout(() => resolve(null), 150));
+    const record = m.context === 'comment' ? null : controller.current?.clipboardRecord();
+    setPasteOffer((await Promise.race([record, late]).catch(() => null)) ?? null);
+    openMenuNow(m);
+  };
   const prepareSynonyms = thesMenu.prepare;
   // The right click (DocumentView callback) and Shift+F10 reach the menu through refs.
   useEffect(() => {
@@ -7389,12 +7564,12 @@ function EditorInner({
       if (balloon) {
         const id = Number(balloon.dataset.id);
         if (Number.isFinite(id)) await c.run({ cmd: 'selectComment', id });
-        openDocMenu({ ...at, context: 'comment' });
+        await openDocMenu({ ...at, context: 'comment' });
         return;
       }
       const r = await c.query({ cmd: 'spellAt', page: e.page, x: e.x, y: e.y });
       if (r?.spell) {
-        openDocMenu({ ...at, context: 'spelling', spell: r.spell, testId: 'spell-menu' });
+        await openDocMenu({ ...at, context: 'spelling', spell: r.spell, testId: 'spell-menu' });
         return;
       }
       // A right click outside the selection moves the caret there first.
@@ -7407,7 +7582,7 @@ function EditorInner({
       const context = docMenuContext(store.getState());
       // Only text has synonyms; asking for the word would drop the address of the object.
       if (TEXT_MENUS.has(context)) prepareSynonyms((await docWordAtCaret((x) => c.run(x)))?.word);
-      openDocMenu({ ...at, context });
+      await openDocMenu({ ...at, context });
     };
     menuAtCaret.current = () => {
       if (!store.getState().doc) return;
@@ -7421,7 +7596,7 @@ function EditorInner({
       const c = controller.current;
       void (c ? docWordAtCaret((x) => c.run(x)) : Promise.resolve(null)).then((w) => {
         prepareSynonyms(w?.word);
-        openDocMenu({ ...at, context: docMenuContext(store.getState()) });
+        void openDocMenu({ ...at, context: docMenuContext(store.getState()) });
       });
     };
   });
@@ -8078,8 +8253,12 @@ function EditorInner({
                 run={runCommand}
                 query={queryCommand}
                 language={state.language}
+                onMathAutoCorrect={() => store.setState({ dialog: 'mathAutoCorrect' })}
                 onClose={closeDialog}
               />
+            )}
+            {state.dialog === 'mathAutoCorrect' && (
+              <MathAutoCorrectDialog run={runCommand} onClose={closeDialog} />
             )}
             {state.dialog === 'autoCorrect' && (
               <AutoCorrectDialog
@@ -8089,6 +8268,7 @@ function EditorInner({
                   closeDialog();
                   void registry.execute('format.autoFormat', store.getState());
                 }}
+                onMath={() => store.setState({ dialog: 'mathAutoCorrect' })}
               />
             )}
             {macroViewer.open && (
@@ -8316,6 +8496,17 @@ function EditorInner({
                 }}
               />
             )}
+            {state.dialog === 'editField' && state.edit?.field && (
+              <FieldDialog
+                code={state.edit.field.code}
+                onClose={closeDialog}
+                onInsert={(instr) => {
+                  closeDialog();
+                  void commitFieldCode(instr, true).then(focusDoc);
+                }}
+                onInclude={closeDialog}
+              />
+            )}
             {state.dialog === 'field' && (
               <FieldDialog
                 onClose={closeDialog}
@@ -8372,6 +8563,7 @@ function EditorInner({
               <LinkDialog
                 current={state.edit?.format.link}
                 extra={state.edit?.format.linkExtra}
+                ofObject={!!state.edit?.format.drawing}
                 query={queryCommand}
                 run={(cmd) => void runFocus(cmd)}
                 onClose={closeDialog}
@@ -8567,6 +8759,9 @@ function EditorInner({
                 onExport={(c) => exportPdfWith.current?.(c)}
               />
             )}
+            {state.dialog === 'manualHyphen' && (
+              <ManualHyphenDialog run={runCommand} query={queryCommand} onClose={closeDialog} />
+            )}
             {state.dialog === 'hyphenation' && (
               <HyphenationDialog run={runCommand} language={state.language} onClose={closeDialog} />
             )}
@@ -8715,7 +8910,21 @@ function EditorInner({
               />
             )}
             {state.dialog === 'mergeRecipients' && (
-              <RecipientsDialog merge={state.merge} run={runCommand} onClose={closeDialog} />
+              <RecipientsDialog
+                merge={state.merge}
+                run={runCommand}
+                onEdit={() => store.setState({ dialog: 'mergeEditList' })}
+                onClose={closeDialog}
+              />
+            )}
+            {(state.dialog === 'mergeNewList' || state.dialog === 'mergeEditList') && (
+              <MergeListDialog
+                merge={state.dialog === 'mergeEditList' ? state.merge : null}
+                run={runCommand}
+                save={(bytes, name) => platform.files.saveFile(bytes, name, 'text/csv')}
+                onLoaded={(res) => res.merge && store.setState({ merge: res.merge })}
+                onClose={closeDialog}
+              />
             )}
             {state.dialog === 'mergeRules' && (
               <MergeRulesDialog run={runCommand} onClose={closeDialog} />
@@ -8744,10 +8953,19 @@ function EditorInner({
                 return (
                   <Comp
                     fields={state.merge?.fields ?? []}
-                    run={runCommand}
+                    // It takes the place of the open document, whose changes are asked about.
+                    run={async (cmd) =>
+                      cmd.cmd === 'mergePresets' || (await mayLeave.current())
+                        ? runCommand(cmd)
+                        : null
+                    }
                     onDone={async (res) => {
                       stored.current = null;
                       await loaded(res.info);
+                      await runCommand({
+                        cmd: 'mergeSetKind',
+                        kind: Comp === EnvelopeDialog ? 'envelopes' : 'labels',
+                      });
                     }}
                     onClose={closeDialog}
                   />
@@ -8759,10 +8977,8 @@ function EditorInner({
                 merge={state.merge}
                 run={runCommand}
                 host={{
-                  onMerged: async (res) => {
-                    stored.current = null;
-                    await loaded(res.info);
-                  },
+                  onMerged: (bytes) => openMerged.current(bytes),
+                  onPrint: (pdf) => platform.print.printPdf(pdf, state.doc?.name ?? ''),
                   saveZip: (bytes, name) => platform.files.saveFile(bytes, name, 'application/zip'),
                   // Without a mail service the messages are saved as .eml drafts.
                   mail:

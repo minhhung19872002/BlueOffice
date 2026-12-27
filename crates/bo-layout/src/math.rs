@@ -63,10 +63,24 @@ pub struct MathSlotBox {
     pub stops: Vec<f32>,
     /// Box of each node of the slot: left, right, top, bottom.
     pub items: Vec<[f32; 4]>,
+    /// The lines of an equation too wide for its column (empty: one line).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub lines: Vec<MathLine>,
+}
+
+/// A line of a broken equation: its first caret stop, top and bottom.
+#[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize)]
+pub struct MathLine {
+    /// Index in [`MathSlotBox::stops`].
+    pub from: usize,
+    /// Top of the line.
+    pub top: f32,
+    /// Bottom of the line.
+    pub bottom: f32,
 }
 
 impl MathSlotBox {
-    fn shift(&mut self, dx: f32, dy: f32) {
+    pub(crate) fn shift(&mut self, dx: f32, dy: f32) {
         self.x += dx;
         self.top += dy;
         self.bottom += dy;
@@ -79,6 +93,37 @@ impl MathSlotBox {
             b[2] += dy;
             b[3] += dy;
         }
+        for l in &mut self.lines {
+            l.top += dy;
+            l.bottom += dy;
+        }
+    }
+
+    /// Top and bottom of a caret at stop `offset`.
+    pub fn band(&self, offset: usize) -> (f32, f32) {
+        self.lines
+            .iter()
+            .rev()
+            .find(|l| l.from <= offset)
+            .map_or((self.top, self.bottom), |l| (l.top, l.bottom))
+    }
+
+    /// The caret stop nearest to a point.
+    pub fn stop_at(&self, x: f32, y: f32) -> usize {
+        // How far `y` is from the line of a stop comes first.
+        let off = |k: usize| {
+            let (t, b) = self.band(k);
+            (t - y).max(y - b).max(0.0)
+        };
+        (0..self.stops.len())
+            .min_by(|&a, &b| {
+                off(a).total_cmp(&off(b)).then(
+                    (self.stops[a] - x)
+                        .abs()
+                        .total_cmp(&(self.stops[b] - x).abs()),
+                )
+            })
+            .unwrap_or(0)
     }
 }
 
@@ -142,6 +187,9 @@ pub(crate) struct MathCtx<'a> {
     pub nested: bool,
     /// §22.1.2.107 smallFrac.
     pub small_frac: bool,
+    /// Limits above and below where the operator says nothing: of integrals (§22.1.2.49 intLim) and of
+    /// the others (§22.1.2.71 naryLim).
+    pub limits_over: [bool; 2],
     /// Slot elements (by address) and their pre-order id ([`slot_ids`]).
     pub slot_ids: HashMap<usize, usize>,
     /// Size of the equation's base text: smaller runs are scripts, limits or text-style
@@ -383,6 +431,15 @@ impl MathCtx<'_> {
         let mid = (desc - asc) / 2.0;
         let bmid = (b.desc - b.asc) / 2.0;
         b.shifted(0.0, mid - bmid)
+    }
+
+    /// §22.1.2.53 limLoc of an operator that has none.
+    fn limits(&self, integral: bool) -> &'static str {
+        if self.limits_over[usize::from(!integral)] {
+            "undOvr"
+        } else {
+            "subSup"
+        }
     }
 
     fn children(&mut self, el: &XmlElement, size: f32) -> MathBox {
@@ -667,11 +724,7 @@ impl MathCtx<'_> {
                         .is_some_and(|v| v == "1" || v == "on" || v == "true")
                 };
                 let integral = matches!(chr.as_str(), "∫" | "∬" | "∭" | "∮" | "∯" | "∰");
-                let loc = Self::prop(el, "naryPr", "limLoc").unwrap_or(if integral {
-                    "subSup"
-                } else {
-                    "undOvr"
-                });
+                let loc = Self::prop(el, "naryPr", "limLoc").unwrap_or(self.limits(integral));
                 let op = self.text(&chr, size * 1.5, true).shifted(0.0, size * 0.1);
                 let e = self.arg(el, "e", size);
                 let sub = if hide("subHide") {
@@ -1074,7 +1127,7 @@ impl MathCtx<'_> {
                 };
                 let integral = matches!(chr.as_str(), "∫" | "∬" | "∭" | "∮" | "∯" | "∰");
                 let loc = Self::prop(el, "naryPr", "limLoc")
-                    .unwrap_or(if integral { "subSup" } else { "undOvr" })
+                    .unwrap_or(self.limits(integral))
                     .to_owned();
                 // Inline (not m:oMathPara) the reference sets limits beside the operator
                 // like scripts, whatever limLoc says (§22.1.2.53): "Sₙ = ∑ⁿᵢ₌₁ aᵢ".
@@ -1404,7 +1457,7 @@ impl Kid for XmlElement {
 }
 
 /// Text of a run (its `m:t` elements, §22.1.2.116).
-fn run_text(el: &XmlElement) -> String {
+pub(crate) fn run_text(el: &XmlElement) -> String {
     el.elements()
         .filter(|e| e.local() == "t")
         .map(text_of)
@@ -1539,7 +1592,8 @@ fn opbox_of(asc: f32, desc: f32) -> MathBox {
 }
 
 /// Lays out the OMML `xml` at `size` points with `upright` / `italic` faces and, when given, a math font
-/// (`math`: a face with an OpenType MATH table).
+/// (`math`: a face with an OpenType MATH table). A display equation wider than `room` goes on in the
+/// next line at an operator.
 pub(crate) fn layout_math(
     xml: &str,
     size: f32,
@@ -1548,6 +1602,7 @@ pub(crate) fn layout_math(
     italic: FaceId,
     math: Option<FaceId>,
     set: &bo_model::MathSettings,
+    room: Option<f32>,
 ) -> Option<MathBox> {
     let el = bo_drawingml::dom::parse(xml.as_bytes(), "/word/document.xml").ok()?;
     let math = math.and_then(|f| fonts.math_constants(f).map(|c| (f, c)));
@@ -1561,6 +1616,7 @@ pub(crate) fn layout_math(
         display,
         nested: false,
         small_frac: set.small_frac,
+        limits_over: [set.int_limits == "undOvr", set.nary_limits == "undOvr"],
         slot_ids: ids,
         base: size,
         lead: true,
@@ -1572,6 +1628,13 @@ pub(crate) fn layout_math(
     b.w += 2.0 * pad;
     b.asc = b.asc.max(size * 0.7);
     b.desc = b.desc.max(size * 0.2);
+    let zone = el.elements().find(|e| e.local() == "oMath");
+    if let (true, Some(zone)) = (display, zone) {
+        b = crate::math_break::broken(b, zone, room, size, set, &mut |face| {
+            let shaped = cx.fonts.shape(face, "+");
+            shaped.iter().next().map(|g| g.glyph_id)
+        });
+    }
     Some(b)
 }
 
@@ -1595,7 +1658,7 @@ mod tests {
 
     fn lay(fm: &mut FontManager, text: FaceId, math: FaceId, xml: &str) -> MathBox {
         let set = bo_model::MathSettings::default();
-        layout_math(xml, 20.0, fm, text, text, Some(math), &set).unwrap()
+        layout_math(xml, 20.0, fm, text, text, Some(math), &set, None).unwrap()
     }
 
     /// The MATH table read straight from the bundled font file (the values the layout must honour).
@@ -1652,7 +1715,7 @@ mod tests {
                 small_frac,
                 ..Default::default()
             };
-            let b = layout_math(&xml, 20.0, &mut fm, text, text, Some(math), &set).unwrap();
+            let b = layout_math(&xml, 20.0, &mut fm, text, text, Some(math), &set, None).unwrap();
             b.runs.iter().map(|r| r.size).collect()
         };
         assert_eq!(sizes(false), [20.0, 20.0, 20.0]);
@@ -1946,7 +2009,7 @@ fn box_of(xml: &str, size: f32, fonts: &mut FontManager, face: FaceId) -> Option
         .resolve("cambria math", false, false)
         .filter(|f| fonts.math_constants(*f).is_some());
     let set = bo_model::MathSettings::default();
-    layout_math(xml, size, fonts, upright, italic, math, &set)
+    layout_math(xml, size, fonts, upright, italic, math, &set, None)
 }
 
 /// The slots of the equation [`layout_equation`] lays out, for a caret in it.

@@ -38,6 +38,8 @@ use serde_json::Value;
 /// A Shape Format command of round 20.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ShapeStyleCommand {
+    /// Set as Default Shape: new objects of its kind look like it (`{"cmd":"setShapeDefault"}`).
+    SetDefault,
     /// Round 28 (context menu › Add Text): give the shape an empty text body (§17.17.1
     /// txbxContent) so its text can be typed (`{"cmd":"shapeAddText"}`).
     AddText,
@@ -135,6 +137,7 @@ impl ShapeStyleCommand {
             "shapeTextWarp" => ShapeStyleCommand::Warp(s("preset")?),
             "shapeLineFormat" => ShapeStyleCommand::LineFormat(v.clone()),
             "shapeAddText" => ShapeStyleCommand::AddText,
+            "setShapeDefault" => ShapeStyleCommand::SetDefault,
             "shapeRotateWithShape" => ShapeStyleCommand::RotateWithShape(v.get("on")?.as_bool()?),
             "wordArtStyle" => {
                 ShapeStyleCommand::WordArt(usize::try_from(v.get("index")?.as_u64()?).ok()?)
@@ -615,6 +618,8 @@ fn apply(
     let base = sh.fill.map_or(0x44_72C4, rgb_u32);
     let pct = |v: f64| ((100.0 - v.clamp(0.0, 100.0)) * 1000.0).round() as i32;
     match cmd {
+        // Of the document, not of the shape.
+        ShapeStyleCommand::SetDefault => {}
         ShapeStyleCommand::Gradient(v) => {
             st.gradient = gradient_of(v, base)?;
             if let Some(g) = &st.gradient {
@@ -756,10 +761,40 @@ struct PatternChoice {
 }
 
 impl crate::Engine {
-    /// Runs the query `patternFills`; `None`: another command.
+    /// What the Format Shape pane shows of the shape at the selection (lengths in points):
+    /// `{"cmd":"shapeSettings"}`.
+    fn doc_shape_settings(&self) -> Option<Value> {
+        let img = self.session.as_ref()?.tools_shape()?;
+        let s = img.shape.as_deref()?;
+        let hex = |c: Color| format!("{:06X}", rgb_u32(c));
+        Some(serde_json::json!({
+            "fill": s.fill.map(hex),
+            "line": s.line.as_ref().map(|l| serde_json::json!({
+                "color": hex(l.color),
+                "weight": l.width.to_pt(),
+                "dash": l.dash.as_deref().unwrap_or("solid"),
+            })),
+            "open": bo_edit::shapes::is_line(s),
+            "text": s.text.is_some(),
+            "insets": s.insets.map(|e| e.to_pt()),
+            "anchor": match s.anchor {
+                bo_model::TextAnchor::Top => "t",
+                bo_model::TextAnchor::Center => "ctr",
+                bo_model::TextAnchor::Bottom => "b",
+            },
+            "style": s.style.as_deref().cloned().unwrap_or_default(),
+        }))
+    }
+
+    /// Runs the queries `patternFills` and `shapeSettings`; `None`: another command.
     pub(crate) fn doc_patterns_query(&self, v: &Value) -> Option<String> {
-        if v.get("cmd").and_then(Value::as_str) != Some("patternFills") {
-            return None;
+        match v.get("cmd").and_then(Value::as_str) {
+            Some("patternFills") => {}
+            Some("shapeSettings") => {
+                let of = self.doc_shape_settings();
+                return Some(serde_json::json!({ "shapeSettings": of }).to_string());
+            }
+            _ => return None,
         }
         let patterns: Vec<PatternChoice> = bo_drawingml::pattern::PRESETS
             .into_iter()
@@ -799,6 +834,8 @@ impl crate::Engine {
             Some(crate::security::READ_ONLY.to_owned())
         } else if s.tools_shape().is_none() {
             Some("noShape".to_owned())
+        } else if matches!(cmd, ShapeStyleCommand::SetDefault) {
+            s.set_shape_default().err().map(|e| e.to_string())
         } else {
             let parts: Vec<(String, std::sync::Arc<Vec<u8>>)> = match cmd {
                 ShapeStyleCommand::Picture(data, ..) => match picture_ext(data) {
@@ -848,6 +885,41 @@ mod tests {
             e.command_json(json).expect("command");
         }
         e
+    }
+
+    #[test]
+    fn a_default_look_and_a_link_are_saved_and_a_shape_becomes_a_picture() {
+        let mut e = engine_with_shape();
+        for json in [
+            r#"{"cmd":"shapeGradient","variation":"light","index":1}"#,
+            r#"{"cmd":"setShapeDefault"}"#,
+            r##"{"cmd":"setLinkWith","target":"https://example.com/a","tip":"go"}"##,
+        ] {
+            let r = e.command_json(json).expect("command");
+            let r: serde_json::Value = serde_json::from_str(&r).expect("json");
+            assert!(r["error"].is_null(), "{json}: {r}");
+        }
+        let r = e.command_json(r#"{"cmd":"objectPicture"}"#).expect("query");
+        let r: serde_json::Value = serde_json::from_str(&r).expect("json");
+        assert_eq!(r["objectPicture"]["ext"], "png");
+        let r = e.command_json(r#"{"cmd":"shapeSettings"}"#).expect("query");
+        let r: serde_json::Value = serde_json::from_str(&r).expect("json");
+        assert_eq!(r["shapeSettings"]["anchor"], "ctr");
+        assert!(r["shapeSettings"]["style"]["gradient"].is_object());
+        let set = e.document().expect("doc").design.shape_defaults.clone();
+        assert!(set.shape.is_some());
+
+        let bytes = e.save_docx().expect("save");
+        let mut back = Engine::with_bundled_fonts();
+        back.open(&bytes, "s.docx").expect("open");
+        assert_eq!(back.document().expect("doc").design.shape_defaults, set);
+        let r = back
+            .command_json(r#"{"cmd":"move","motion":"left","extend":true}"#)
+            .and_then(|_| back.command_json(r#"{"cmd":"move","motion":"right","extend":true}"#))
+            .expect("select");
+        let r: serde_json::Value = serde_json::from_str(&r).expect("json");
+        assert_eq!(r["format"]["link"], "https://example.com/a");
+        assert_eq!(r["format"]["linkExtra"]["tip"], "go");
     }
 
     /// The first shape's style of a saved document read back.

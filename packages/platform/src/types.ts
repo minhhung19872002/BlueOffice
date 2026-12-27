@@ -608,8 +608,8 @@ export type TableEdit =
   | { kind: 'shading'; hex: string | null; whole?: boolean; pattern?: ShadingPatternSpec | null }
   /** Exact borders of the table or (cells) of the selected cells (round 12). */
   | ({ kind: 'setBorders'; cells?: boolean } & BorderEdges)
-  /** One side of the selected cells without a line; the others stay. */
-  | { kind: 'clearEdge'; edge: 'top' | 'left' | 'bottom' | 'right' }
+  /** One side of the selected cells without a line, or drawn with `pen`; the others stay. */
+  | { kind: 'clearEdge'; edge: 'top' | 'left' | 'bottom' | 'right'; pen?: BorderPen }
   | { kind: 'cellDiagonal'; down?: boolean; pen?: BorderPen | null }
   /** §17.4.63 tblCaption / §17.4.58 tblDescription; empty removes. */
   | { kind: 'altText'; title: string; description: string }
@@ -1588,6 +1588,8 @@ export type EditCommand =
     }
   /** Hyphenation settings (§17.15.1.10 autoHyphenation, …). */
   | { cmd: 'setHyphenation'; hyphenation: HyphenationSettings }
+  /** Query: the next word that would be broken at the end of its line (`hyphenCandidate`). */
+  | { cmd: 'hyphenCandidate'; from: Pos }
   /** Default tab stop interval in twips (§17.15.1.25 defaultTabStop; Tabs dialog). */
   | { cmd: 'setDefaultTabStop'; twips: number }
   /** Drop cap of the caret's paragraph (§17.3.1.11 framePr); null removes it. */
@@ -1620,6 +1622,15 @@ export interface LineNumbering {
   /** Twips; null = automatic. */
   distance: number | null;
   restart: 'newPage' | 'newSection' | 'continuous';
+}
+
+/** A word at the end of a line and where it may be broken (byte offsets in it). */
+export interface HyphenCandidate {
+  start: Pos;
+  word: string;
+  points: number[];
+  /** Where automatic hyphenation would break it. */
+  point: number;
 }
 
 /** Hyphenation settings (mirrors `bo_model::Hyphenation`). */
@@ -2041,6 +2052,12 @@ export interface EditResult {
   drawingPoints?: import('./picture').DrawingPoints | null;
   /** Answer of `drawingPreview` (`null`: nothing to show). */
   drawingPreview?: import('./picture').DrawingPreview | null;
+  /** Answer of `shapeSettings`. */
+  shapeSettings?: import('./picture').ShapeSettings | null;
+  /** Answer of `hyphenCandidate` (null: no more words). */
+  hyphenCandidate?: HyphenCandidate | null;
+  /** Answer of `objectPicture`: base64 and the file extension. */
+  objectPicture?: { data: string; ext: string } | null;
   /** Answer of `textWarpPreviews`: drawings of the Transform gallery (120 × 72 units). */
   textWarps?: { name: string; d: string }[];
   /** Answer of `patternFills`. */
@@ -2058,6 +2075,8 @@ export interface EditResult {
   /** Every selected range in document order, when there are several. */
   textRanges?: Selection[];
   caret: CaretRect | null;
+  /** The line `tableLineAt` found, as a pen (absent: a gridline). */
+  borderPen?: BorderPen;
   /** Answer of `tableFrame`. */
   tableFrame?: TableFrame;
   rects: SelRect[];
@@ -2083,6 +2102,8 @@ export interface EditResult {
   targets?: RefTarget[];
   /** Mail-merge state (after merge commands and `state`). */
   merge?: MergeState;
+  /** What the document is in a mail merge; absent for a normal document. */
+  mergeKind?: import('./mailMerge').MergeKind;
   /** Extended mail-merge results (records, prompts, files, e-mails, presets). */
   mergeOut?: import('./mailMerge').MergeOut;
   /** While collaborating: the change to share and the selection as UTF-16 offsets. */
@@ -2258,6 +2279,14 @@ export interface AutoCorrectOptions {
   spellingSuggestions?: boolean;
   /** Show the AutoCorrect Options mark under a corrected word. */
   showButtons?: boolean;
+  /** Math AutoCorrect: replace `mathEntries` in equations. */
+  mathReplace?: boolean;
+  /** … and in ordinary text. */
+  mathOutside?: boolean;
+  /** What is replaced in equations (`\alpha` → α). */
+  mathEntries?: AutoCorrectEntry[];
+  /** Recognized Functions: names set upright in equations. */
+  mathFunctions?: string[];
 }
 
 /** AutoCorrect rules (mirrors `bo_edit::autocorrect::Rule`). */

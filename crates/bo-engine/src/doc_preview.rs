@@ -10,6 +10,12 @@
 //! items of the first are replaced by those of the second. The text keeps its lines: how it
 //! wraps does not change while a gallery is open.
 //!
+//! `{"cmd":"objectPicture"}` (Save as Picture) answers `{"objectPicture": {"data","ext"}|null}`: the
+//! file of a picture nothing was done to, else a PNG of the object with a clear background.
+//!
+//! `{"cmd":"pastePreview","paste":{"cmd":"paste",…}}` answers a `drawingPreview` of the whole page
+//! with the caret after that paste, for documents of up to [`MAX_PASTE_PAGES`] pages.
+//!
 //! `{"cmd":"textWarpPreviews"}` answers `{"textWarps": [{"name","d"}]}`: the drawings of the
 //! Transform gallery.
 
@@ -21,6 +27,8 @@ use serde_json::{json, Value};
 
 /// Most commands of one preview.
 const MAX_STEPS: usize = 12;
+/// A longer document is not laid out again to show a paste.
+const MAX_PASTE_PAGES: usize = 40;
 /// Room kept around the object for soft edges, glows and shadows, points.
 const PAD: f32 = 24.0;
 /// Pixels per point of the SVG picture's own size (the view scales it).
@@ -149,6 +157,13 @@ impl Engine {
     pub(crate) fn doc_preview_command(&mut self, v: &Value) -> Option<String> {
         match v.get("cmd").and_then(Value::as_str) {
             Some("drawingPreview") => {}
+            Some("objectPicture") => {
+                return Some(json!({ "objectPicture": self.object_picture() }).to_string());
+            }
+            Some("pastePreview") => {
+                let shown = v.get("paste").and_then(|p| self.paste_preview(p));
+                return Some(json!({ "drawingPreview": shown }).to_string());
+            }
             // Text Effects › Transform: a drawing of each warp (120 × 72 units).
             Some("textWarpPreviews") => {
                 let warps = crate::slide_edit::effects::warp_previews();
@@ -159,6 +174,118 @@ impl Engine {
         let steps = v.get("steps").and_then(Value::as_array);
         let shown = steps.and_then(|s| self.drawing_preview(s));
         Some(json!({ "drawingPreview": shown }).to_string())
+    }
+
+    /// The page the caret is on after `paste`, which only runs in a copy of the document.
+    fn paste_preview(&mut self, paste: &Value) -> Option<Value> {
+        if self.sec.read_only
+            || paste.get("cmd").and_then(Value::as_str) != Some("paste")
+            || self.hf.is_some()
+            || self.note.is_some()
+            || self.layout()?.pages.len() > MAX_PASTE_PAGES
+        {
+            return None;
+        }
+        let doc = self.document()?.clone();
+        let sel = self.session.as_ref()?.selection();
+        let mut lone = Engine::new();
+        std::mem::swap(&mut lone.fonts, &mut self.fonts);
+        let shown = lone.pasted_page(doc, sel, paste);
+        std::mem::swap(&mut lone.fonts, &mut self.fonts);
+        shown
+    }
+
+    fn pasted_page(
+        &mut self,
+        doc: bo_model::Document,
+        sel: bo_edit::Selection,
+        paste: &Value,
+    ) -> Option<Value> {
+        self.load(doc, "preview.docx").ok()?;
+        self.session.as_mut()?.set_selection(sel);
+        let answer = self.command_json(&paste.to_string()).ok()?;
+        let answer: Value = serde_json::from_str(&answer).ok()?;
+        if answer.get("error").is_some_and(|e| !e.is_null()) {
+            return None;
+        }
+        #[allow(clippy::cast_possible_truncation)]
+        let pi = answer.get("caret")?.get("page")?.as_u64()? as usize;
+        let list = bo_render::build_page_list(self.layout()?.pages.get(pi)?, &self.fonts);
+        let (w, h) = (list.width, list.height);
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let px = (w * PX_PER_PT).ceil() as u32;
+        let images = self.image_source();
+        let region = [0.0, 0.0, w, h];
+        let svg = crate::slide_export::svg::region_svg(&list, &self.fonts, &images, region, px);
+        Some(json!({ "page": pi, "x": 0, "y": 0, "w": w, "h": h, "svg": svg }))
+    }
+
+    /// The object at the selection as a picture file.
+    fn object_picture(&mut self) -> Option<Value> {
+        use base64::Engine as _;
+        let encode = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
+        let img = self.session.as_ref()?.tools_object()?;
+        let main = self.document()?;
+        let ext = img.media.rsplit('.').next().unwrap_or("").to_lowercase();
+        let plain = img.shape.is_none()
+            && img.ole.is_none()
+            && img.format.is_none()
+            && img.crop.is_none()
+            && img.rotation == 0;
+        if plain && ["png", "jpg", "jpeg", "gif", "bmp"].contains(&ext.as_str()) {
+            let data = main.media.get(&img.media)?;
+            return Some(json!({ "data": encode(data), "ext": ext }));
+        }
+        // Room for what a turned object and its effects take.
+        let (w, h) = (img.width.to_pt(), img.height.to_pt());
+        let room = w.hypot(h) / 2.0 + 4.0 * PAD;
+        let doc = alone(main, img, (room, room), (w + 2.0 * room, h + 2.0 * room));
+        let mut lone = Engine::new();
+        std::mem::swap(&mut lone.fonts, &mut self.fonts);
+        let png = lone.lone_picture(doc);
+        std::mem::swap(&mut lone.fonts, &mut self.fonts);
+        Some(json!({ "data": encode(&png?), "ext": "png" }))
+    }
+
+    /// PNG of the only object of `doc`, cut to what is drawn.
+    fn lone_picture(&mut self, doc: bo_model::Document) -> Option<Vec<u8>> {
+        self.load(doc, "object.docx").ok()?;
+        let page = self.layout()?.pages.first()?.clone();
+        let list = bo_render::build_page_list(&page, &self.fonts);
+        let images = self.image_source();
+        let scale = PX_PER_PT.min(4000.0 / list.width.max(list.height));
+        let whole = bo_raster::render_layer(&list, &self.fonts, scale, &images).ok()?;
+        let width = whole.width() as usize;
+        let mut cut = [usize::MAX, usize::MAX, 0, 0];
+        for (i, px) in whole.data().chunks_exact(4).enumerate() {
+            if px[3] > 0 {
+                let (x, y) = (i % width, i / width);
+                cut = [
+                    cut[0].min(x),
+                    cut[1].min(y),
+                    cut[2].max(x + 1),
+                    cut[3].max(y + 1),
+                ];
+            }
+        }
+        if cut[2] == 0 {
+            return None;
+        }
+        let [l, t, r, b] = cut.map(|v| v as f32 / scale);
+        let mut commands = vec![bo_render::Command::PushTransform {
+            m: [1.0, 0.0, 0.0, 1.0, -l, -t],
+        }];
+        commands.extend(list.commands);
+        commands.push(bo_render::Command::PopTransform);
+        let part = bo_render::PageList {
+            width: r - l,
+            height: b - t,
+            commands,
+        };
+        bo_raster::render_layer(&part, &self.fonts, scale, &images)
+            .ok()?
+            .encode_png()
+            .ok()
     }
 
     fn drawing_preview(&mut self, steps: &[Value]) -> Option<Value> {
@@ -297,4 +424,31 @@ fn alone(
     let page = &mut doc.sections[0].page;
     (page.width, page.height) = (Twips::from_pt(size.0), Twips::from_pt(size.1));
     doc
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::Engine;
+    use serde_json::Value;
+
+    #[test]
+    fn a_paste_is_shown_without_changing_the_document() {
+        let mut e = Engine::with_bundled_fonts();
+        e.new_document("p.docx").expect("doc");
+        let mut run = |json: &str| -> Value {
+            serde_json::from_str(&e.command_json(json).expect("command")).expect("json")
+        };
+        run(r#"{"cmd":"insertText","text":"ab"}"#);
+        let r = run(
+            r#"{"cmd":"pastePreview","paste":{"cmd":"paste","internal":"","html":"<b>cd</b>","text":"cd","mode":"keep"}}"#,
+        );
+        let shown = &r["drawingPreview"];
+        assert_eq!(shown["page"], 0);
+        assert!(shown["svg"].as_str().is_some_and(|s| s.contains("<svg")));
+        // Only a paste is run.
+        let r = run(r#"{"cmd":"pastePreview","paste":{"cmd":"undo"}}"#);
+        assert!(r["drawingPreview"].is_null());
+        let r = run(r#"{"cmd":"undo"}"#);
+        assert_eq!(r["format"]["canUndo"], false);
+    }
 }

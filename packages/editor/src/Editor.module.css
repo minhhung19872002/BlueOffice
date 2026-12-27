@@ -774,6 +774,15 @@
   background: var(--bo-hover);
 }
 
+.penPresets .penSampler {
+  grid-column: 1 / -1;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 0 6px;
+  color: inherit;
+  font: inherit;
+}
+
 .penCaption {
   min-width: 42px;
   text-align: right;
@@ -1529,4 +1538,72 @@
 
 .underlineColors {
   padding: 2px 6px 6px;
+}
+
+/* Column headers of a list that sort it; the entries of a typed list. */
+.listHeader {
+  all: unset;
+  cursor: pointer;
+  font-weight: 600;
+  min-height: 24px;
+}
+
+.listHeader:focus-visible {
+  outline: 2px solid var(--bo-focus, #1f6feb);
+}
+
+.listEntries {
+  max-height: 320px;
+  overflow: auto;
+  border: 1px solid var(--bo-border, #d7dde7);
+}
+
+.listEntries table {
+  border-collapse: collapse;
+}
+
+.listEntries th,
+.listEntries td {
+  border: 1px solid var(--bo-border, #d7dde7);
+  padding: 2px 4px;
+  text-align: start;
+  white-space: nowrap;
+}
+
+.listEntries tr[data-current='true'] {
+  background: var(--bo-hover, #eef2f8);
+}
+
+.listEntries input {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  min-height: 24px;
+  width: 120px;
+}
+
+/* Manual hyphenation: the word with its places to break. */
+.hyphenWord {
+  display: flex;
+  align-items: center;
+  margin-top: 6px;
+  padding: 4px 8px;
+  border: 1px solid var(--bo-border);
+  font-size: 16px;
+}
+
+.hyphenWord button {
+  min-width: 24px;
+  height: 24px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.hyphenWord button[aria-pressed='true'] {
+  background: var(--bo-doc-accent-strong);
+  color: #fff;
 }

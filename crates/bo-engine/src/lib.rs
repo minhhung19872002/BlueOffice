@@ -67,6 +67,7 @@ mod legacy_ppt;
 mod legacy_slides;
 pub mod markup;
 pub mod math_edit;
+mod manual_hyphen;
 mod math_options;
 pub mod media;
 pub mod merge;

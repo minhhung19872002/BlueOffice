@@ -605,118 +605,17 @@ pub fn revision_props(
     }
     Some(out)
 }
-/// List counters (ECMA-376 Part 1, §17.9 — numbering continues per abstract definition).
-#[derive(Default, Debug, Clone, PartialEq)]
-pub struct ListCounters {
-    /// abstract id → counters per level.
-    counters: std::collections::HashMap<i32, [i32; 9]>,
-    /// num id that last used an abstract id (for startOverride restarts).
-    seen_nums: std::collections::HashSet<i32>,
-}
+pub use bo_model::list_counters::ListCounters;
 
-impl ListCounters {
-    /// Current values of an abstract definition's levels (0: not counted yet).
-    pub fn values(&self, abstract_id: i32) -> [i32; 9] {
-        self.counters.get(&abstract_id).copied().unwrap_or_default()
-    }
-
-    /// Advance the counter for `n` and return the label text and level run props.
-    pub fn next(&mut self, doc: &Document, n: NumRef) -> Option<(String, RunProps, String)> {
-        // One lookup of the instance and its abstract definition (§17.9.15 num,
-        // §17.9.1 abstractNum): documents have hundreds of list instances.
-        let num = doc.numbering.nums.iter().find(|x| x.id == n.num_id)?;
-        let abs_def = doc
-            .numbering
-            .abstracts
-            .iter()
-            .find(|a| a.id == num.abstract_id)?;
-        let level_of = |ilvl: u8| abs_def.levels.iter().find(|l| l.ilvl == ilvl);
-        let level = level_of(n.ilvl)?;
-        let abs = num.abstract_id;
-        let first_use = self.seen_nums.insert(n.num_id);
-        let has_override = !num.start_overrides.is_empty();
-        let entry = self.counters.entry(abs).or_insert([0; 9]);
-        let il = usize::from(n.ilvl.min(8));
-        if first_use && has_override {
-            // §17.9.9 lvlOverride / §17.9.26 startOverride: only the overridden levels (and
-            // the levels below them) start again; the counters of the upper levels go on, so
-            // restarting at level 2 keeps "3." above "3.1".
-            for (l, _) in &num.start_overrides {
-                for v in entry.iter_mut().skip(usize::from((*l).min(8))) {
-                    *v = 0;
-                }
-            }
-        }
-        // Upper levels passed over count as used: "1.1.1" as the first number of a list is
-        // followed by "1.2" (measured, layout round 18: 15 lists of numbers, letters and
-        // bullets).
-        for (k, v) in entry
-            .iter_mut()
-            .enumerate()
-            .take(il)
-            .filter(|(_, v)| **v == 0)
-        {
-            let set = num
-                .start_overrides
-                .iter()
-                .find(|(l, _)| usize::from(*l) == k);
-            *v = match set {
-                Some((_, start)) => *start,
-                None => level_of(k as u8).map_or(1, |l| l.start),
-            };
-        }
-        if entry[il] == 0 {
-            // §17.9.26 startOverride, else the level's §17.9.25 start.
-            entry[il] = num
-                .start_overrides
-                .iter()
-                .find(|(l, _)| *l == n.ilvl)
-                .map_or(level.start, |(_, s)| *s);
-        } else {
-            entry[il] += 1;
-        }
-        // ECMA-376 Part 1, §17.9.10 lvlRestart: a deeper level k starts again when a level
-        // above the one-based level `val` is used (default: the level just above, i.e. any
-        // upper level); `0` never restarts.
-        for (k, v) in entry.iter_mut().enumerate().skip(il + 1) {
-            let restart_after = level_of(k as u8)
-                .and_then(|l| l.restart)
-                .map_or(k, usize::from);
-            if il < restart_after {
-                *v = 0;
-            }
-        }
-        let counters = *entry;
-        // §17.9.4 isLgl: every number of the level text shows as a decimal (legal style).
-        let legal = level.is_lgl;
-        let mut label = level.text.clone();
-        for (k, &count) in counters.iter().enumerate() {
-            let pat = format!("%{}", k + 1);
-            if label.contains(&pat) {
-                let lv = level_of(k as u8);
-                let value = if count == 0 {
-                    lv.map_or(1, |l| l.start)
-                } else {
-                    count
-                };
-                let fmt = match lv {
-                    Some(l)
-                        if !legal
-                            || matches!(
-                                l.format,
-                                bo_model::NumFormat::Bullet | bo_model::NumFormat::None
-                            ) =>
-                    {
-                        l.format.clone()
-                    }
-                    _ => bo_model::NumFormat::Decimal,
-                };
-                label = label.replace(&pat, &bo_model::format_number(value, &fmt));
-            }
-        }
-        let label = symbol_font_text(&label, level.rpr.font.as_deref());
-        Some((label, level.rpr.clone(), level.suffix.clone()))
-    }
+/// Advance the counter for `n`: the label text, its run properties and what follows it.
+pub fn next_label(
+    lists: &mut ListCounters,
+    doc: &Document,
+    n: NumRef,
+) -> Option<(String, RunProps, String)> {
+    let (label, level) = lists.next(&doc.numbering, n)?;
+    let label = symbol_font_text(&label, level.rpr.font.as_deref());
+    Some((label, level.rpr.clone(), level.suffix.clone()))
 }
 
 /// The picture a list level shows instead of its text (§17.9.9 lvlPicBulletId), for a label
@@ -830,7 +729,7 @@ mod list_counter_tests {
         let mut c = ListCounters::default();
         seq.iter()
             .map(|&(num_id, ilvl)| {
-                c.next(d, NumRef { num_id, ilvl })
+                c.next(&d.numbering, NumRef { num_id, ilvl })
                     .map(|l| l.0)
                     .unwrap_or_default()
             })

@@ -148,14 +148,12 @@ fn stack_linked_story(
 ) -> Result<(crate::blocks::Stack, f32), LayoutError> {
     let widest = frames.iter().map(|f| f.0).fold(1.0f32, f32::max);
     let vertical = frames[0].2 != 0.0;
-    // Columns of vertical text stand further apart once laid (spread_vertical).
-    let k = if vertical { VERTICAL_LINE_SCALE } else { 1.0 };
     let rooms: Vec<f32> = frames.iter().map(|f| f.1).collect();
     let mut starts: Vec<f32> = frames
         .iter()
         .scan(0.0f32, |at, f| {
             let s = *at;
-            *at += f.1 / k;
+            *at += f.1;
             Some(s)
         })
         .collect();
@@ -183,13 +181,12 @@ fn stack_linked_story(
             .iter()
             .flat_map(|(top, band)| band.lines.iter().map(move |l| (top + l.top, l.height)))
             .collect();
-        let scaled: Vec<(f32, f32)> = lines.iter().map(|&(t, h)| (t * k, h * k)).collect();
         let used = if vertical {
             0.0
         } else {
-            scaled.first().map_or(0.0, |l| l.0.max(0.0))
+            lines.first().map_or(0.0, |l| l.0.max(0.0))
         };
-        let plan = pour_plan(&scaled, &rooms, used);
+        let plan = pour_plan(&lines, &rooms, used);
         let mut next = starts.clone();
         for (i, slot) in next.iter_mut().enumerate().skip(1) {
             if let Some(j) = plan.iter().position(|&f| f >= i) {
@@ -201,7 +198,7 @@ fn stack_linked_story(
         // Frames that get no line follow the previous one.
         for i in 1..next.len() {
             if next[i] < next[i - 1] {
-                next[i] = next[i - 1] + rooms[i - 1] / k;
+                next[i] = next[i - 1] + rooms[i - 1];
             }
         }
         let settled = next.iter().zip(&starts).all(|(a, b)| (a - b).abs() < 0.01);
@@ -250,36 +247,23 @@ fn drawn_box(line: &Line) -> [f32; 4] {
     )
 }
 
-/// Columns of vertical text (text boxes, table cells) stand further apart than the same
-/// lines laid horizontally (black-box, single spacing; table cells 13.246 against 12.885: Cambria 11 pt 13.245 against 12.896 pt,
-/// Times New Roman 11 pt 12.968 against 12.649, Calibri 11 pt 13.753 against 13.428,
-/// Cambria 22 pt 26.5 against 25.79; 1.15 and double spacing scale alike).
-const VERTICAL_LINE_SCALE: f32 = 1.026;
-
-/// The stacked lines of vertical text spread by [`VERTICAL_LINE_SCALE`]: each line
-/// keeps its place in the stack scaled and takes the extra room before its text (the
-/// first column stands that much further from the start edge). Returns the bands and the
-/// new stack depth.
-pub(crate) fn spread_vertical(
-    bands: Vec<(f32, crate::blocks::Band)>,
-    depth: f32,
-) -> (Vec<(f32, crate::blocks::Band)>, f32) {
-    let k = VERTICAL_LINE_SCALE;
-    let bands = bands
-        .into_iter()
-        .map(|(top, mut band)| {
-            for l in &mut band.lines {
-                let (t, h) = (l.top, l.height);
-                // Absolute place in the stack: band top + line top.
-                let new_t = (top + t) * k - top;
-                l.translate(0.0, new_t - t + h * (k - 1.0));
-                l.top = new_t;
-                l.height = h * k;
+/// Where a stack of columns begins across its box or cell, `room` wider than the stack
+/// (negative: it does not fit). `from_right`: the first column stands at the right (`vert`,
+/// `tbRl`). Too many columns begin at the first one from compatibility mode 15 on, before it
+/// they keep their anchor (measured, layout round 18: 54 boxes, 30 cells in each mode).
+pub(crate) fn across(room: f32, anchor: TextAnchor, from_right: bool, modern: bool) -> f32 {
+    match (anchor, from_right) {
+        _ if modern && room < 0.0 => {
+            if from_right {
+                room
+            } else {
+                0.0
             }
-            (top, band)
-        })
-        .collect();
-    (bands, depth * k)
+        }
+        (TextAnchor::Center, _) => room / 2.0,
+        (TextAnchor::Top, true) | (TextAnchor::Bottom, false) => room,
+        _ => 0.0,
+    }
 }
 
 /// `first`, then a turn of `degrees` about `centre`: one rotation by the sum of the angles
@@ -853,10 +837,12 @@ pub(crate) fn shape_drawing(
     } else {
         chain_frames(ctx.doc, shape)
     };
+    let outer = std::mem::replace(&mut ctx.vertical, turn != 0);
     let st = match &chain {
         Some(frames) => stack_linked_story(ctx, blocks, frames).map(|(st, _)| st),
         None => stack_blocks(ctx, blocks, wrap_w, false, None),
     };
+    ctx.vertical = outer;
     ctx.textbox = saved.0;
     ctx.other_lists = saved.1;
     let st = st?;
@@ -870,17 +856,9 @@ pub(crate) fn shape_drawing(
     let inner_h = inner_h + grow;
     if turn != 0 {
         // The lines run down (or up) the box; the anchor places the stack across it.
-        // The first column stands at the start edge even when the columns overflow the
-        // box (black-box: vert keeps "FirstMarker…" at the right of the text rectangle and
-        // the overset columns run on to the left, cut at its edge).
-        let (bands, thick) = spread_vertical(st.bands, st.h);
-        let room = inner_w - thick;
-        let along = match (shape.anchor, turn > 0) {
-            (TextAnchor::Center, _) => room.max(0.0) / 2.0,
-            (TextAnchor::Top, true) | (TextAnchor::Bottom, false) => room,
-            _ => 0.0,
-        };
-        let band = crate::blocks::rotate_content(bands, turn, thick, line_len, along);
+        let modern = ctx.doc.modern_layout();
+        let along = across(inner_w - st.h, shape.anchor, turn > 0, modern);
+        let band = crate::blocks::rotate_content(st.bands, turn, st.h, line_len, along);
         let band = band.translated(x0, y0);
         out.lines.extend(band.lines);
         out.items.extend(band.items);
@@ -1373,5 +1351,27 @@ mod compose_tests {
             let (gx, gy) = both.apply(x, y);
             assert!((ex - gx).abs() < 1e-3 && (ey - gy).abs() < 1e-3, "{x},{y}");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::across;
+    use bo_model::TextAnchor::{Bottom, Center, Top};
+
+    /// Boxes 72 pt across with columns of 12 pt (layout round 18).
+    #[test]
+    fn too_many_columns_begin_at_the_first_one_from_mode_15() {
+        for (anchor, right, left) in [(Top, 24.0, 0.0), (Center, 12.0, 12.0), (Bottom, 0.0, 24.0)] {
+            for modern in [false, true] {
+                assert_eq!(across(24.0, anchor, true, modern), right);
+                assert_eq!(across(24.0, anchor, false, modern), left);
+            }
+            assert_eq!(across(-24.0, anchor, true, true), -24.0);
+            assert_eq!(across(-24.0, anchor, false, true), 0.0);
+        }
+        assert_eq!(across(-24.0, Center, true, false), -12.0);
+        assert_eq!(across(-24.0, Bottom, true, false), 0.0);
+        assert_eq!(across(-24.0, Bottom, false, false), -24.0);
     }
 }

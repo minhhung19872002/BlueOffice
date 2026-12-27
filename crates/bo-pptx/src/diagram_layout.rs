@@ -1173,10 +1173,7 @@ impl Out<'_> {
         );
         if !s.text.is_empty() {
             let pt = text_size(h, s.text.len());
-            let _ = write!(
-                self.xml,
-                r#"<dsp:txBody><a:bodyPr anchor="ctr" wrap="square" lIns="45720" rIns="45720" tIns="45720" bIns="45720"><a:normAutofit/></a:bodyPr><a:lstStyle/>"#
-            );
+            let _ = write!(self.xml, "<dsp:txBody>{BODY}<a:lstStyle/>");
             let algn = if self.left { "l" } else { "ctr" };
             let ink = text_color
                 .map(|c| format!("<a:solidFill>{c}</a:solidFill>"))
@@ -1330,6 +1327,10 @@ impl Out<'_> {
         });
     }
 }
+
+/// Body properties of the text of every shape laid out here: its sizes are not fitted yet
+/// ([`crate::diagram::fit_drawing`]).
+pub(crate) const BODY: &str = r#"<a:bodyPr anchor="ctr" wrap="square" lIns="45720" rIns="45720" tIns="45720" bIns="45720"><a:normAutofit/></a:bodyPr>"#;
 
 /// Text size (pt) from the height of the box: about a quarter of it per line, 8–20 pt.
 fn text_size(h: i64, lines: usize) -> i64 {

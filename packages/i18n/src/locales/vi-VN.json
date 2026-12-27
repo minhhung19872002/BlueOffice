@@ -782,6 +782,7 @@
       "numbering": "Đánh số",
       "multilevel": "Danh sách đa cấp",
       "defineList": "Định nghĩa danh sách đa cấp mới…",
+      "newListStyle": "Định nghĩa kiểu danh sách mới…",
       "setNumberingValue": "Đặt giá trị đánh số…",
       "restartNumbering": "Bắt đầu lại từ 1",
       "continueNumbering": "Tiếp tục đánh số",
@@ -878,6 +879,9 @@
       "actionButtons": "Nút hành động",
       "buildingBlocks": "Khối dựng sẵn",
       "coverPage": "Trang bìa",
+      "pageNumberHere": "Số trang tại đây",
+      "pageNumberFormat": "Định dạng số trang…",
+      "removePageNumbers": "Xoá số trang",
       "removeCoverPage": "Xoá trang bìa hiện tại",
       "saveBlock": "Lưu vùng chọn thành khối dựng sẵn…",
       "blocksOrganizer": "Quản lý khối dựng sẵn…",
@@ -904,6 +908,7 @@
       "pageSetup": "Thiết lập trang…",
       "lineNumbers": "Số dòng",
       "hyphenation": "Ngắt từ tự động",
+      "manualHyphen": "Ngắt từ thủ công",
       "textDirection": "Hướng chữ của trang",
       "breaks": "Ngắt"
     },
@@ -1044,6 +1049,16 @@
       "noteDialog": "Chú thích và chú thích cuối…"
     },
     "mailings": {
+      "kind": {
+        "letters": "Thư",
+        "email": "Thư điện tử",
+        "envelopes": "Phong bì",
+        "labels": "Nhãn",
+        "directory": "Danh bạ",
+        "normal": "Tài liệu thường"
+      },
+      "newList": "Gõ danh sách mới…",
+      "finishPrint": "In tài liệu…",
       "highlightFields": "Tô nền trường trộn",
       "checkErrors": "Kiểm tra lỗi",
       "wizard": "Trình hướng dẫn trộn thư",
@@ -1078,6 +1093,7 @@
       "gridlines": "Xem đường lưới bảng",
       "bordersDialog": "Viền và tô nền (bảng)",
       "borderPainter": "Cọ kẻ viền",
+      "borderSampler": "Lấy mẫu viền",
       "insertRowAbove": "Chèn hàng phía trên",
       "insertRowBelow": "Chèn hàng phía dưới",
       "insertColumnLeft": "Chèn cột bên trái",
@@ -1159,6 +1175,7 @@
       "next": "Trường tiếp theo (F11)",
       "previous": "Trường trước (Shift+F11)",
       "insertBraces": "Chèn cặp ngoặc trường (Ctrl+F9)",
+      "edit": "Sửa trường…",
       "toggleOne": "Hiện / ẩn mã của trường này (Shift+F9)"
     },
     "outline": {
@@ -1209,6 +1226,7 @@
       "createLink": "Tạo hoặc ngắt liên kết hộp văn bản",
       "editText": "Sửa chữ",
       "styleMore": "Thêm kiểu hình",
+      "formatPane": "Định dạng hình…",
       "savePicture": "Lưu thành ảnh…",
       "setDefault": "Đặt làm mặc định",
       "editPoints": "Sửa điểm"
@@ -4968,6 +4986,7 @@
     "delete": "Xoá",
     "resolved": "Đã xử lý",
     "none": "Chưa có chú thích",
+    "countOne": "1 chú thích",
     "count": "{{count}} chú thích",
     "cancel": "Hủy",
     "assignTo": "Giao cho",
@@ -4985,11 +5004,6 @@
     "captionText": "Nội dung",
     "insert": "Chèn",
     "cancel": "Hủy",
-    "crossRefTitle": "Tham chiếu chéo",
-    "target": "Tham chiếu tới",
-    "refText": "Nội dung",
-    "refPage": "Số trang",
-    "noTargets": "Chưa có dấu trang hoặc tiêu đề hình/bảng để tham chiếu",
     "fieldsUpdated": "Đã cập nhật {{count}} trường"
   },
   "merge": {
@@ -5213,6 +5227,7 @@
     "wholeDocument": "Toàn bộ văn bản"
   },
   "docLink": {
+    "ofObject": "Đối tượng đang chọn",
     "title": "Chèn liên kết",
     "edit": "Sửa liên kết…",
     "displayPlaceholder": "(phần đang chọn)",
@@ -6236,6 +6251,8 @@
     },
     "prompt": "Nhập phương trình tại đây.",
     "optionsDialog": {
+      "setDefault": "Đặt làm mặc định",
+      "setDefaultHint": "Tài liệu mới cũng dùng các thiết lập này",
       "title": "Tùy chọn phương trình",
       "general": "Chung",
       "font": "Phông mặc định cho vùng toán:",
@@ -6400,6 +6417,8 @@
     "basedOn": "Bắt đầu từ: {{name}}"
   },
   "fieldDialog": {
+    "edit": "Sửa trường",
+    "apply": "OK",
     "title": "Chèn trường",
     "insert": "Chèn",
     "kind": "Loại trường",
@@ -6567,6 +6586,15 @@
     "reset": "Khôi phục mặc định",
     "ok": "Đồng ý",
     "cancel": "Hủy"
+  },
+  "mathAutoCorrect": {
+    "open": "Tự sửa toán học…",
+    "title": "Tự sửa toán học",
+    "outside": "Dùng quy tắc tự sửa toán học cả ngoài phương trình",
+    "replace": "Thay chữ khi gõ",
+    "change": "Đổi",
+    "functions": "Hàm được nhận ra (không in nghiêng)",
+    "function": "Tên hàm"
   },
   "iconLibrary": {
     "title": "Chèn biểu tượng",
@@ -7342,6 +7370,12 @@
       "suppress": "Bỏ qua đoạn hiện tại"
     },
     "hyphenation": {
+      "manualTitle": "Ngắt từ thủ công",
+      "at": "Ngắt từ tại:",
+      "after": "Ngắt sau “{{part}}”",
+      "yes": "Có",
+      "no": "Không",
+      "done": "Đã ngắt từ xong.",
       "title": "Ngắt từ",
       "auto": "Tự động ngắt từ dài ở cuối dòng",
       "noCaps": "Giữ nguyên các từ viết hoa",
@@ -8360,6 +8394,36 @@
     "truncated": "Dự án rất lớn: một phần không được hiển thị."
   },
   "mailMerge": {
+    "resultName": {
+      "letters": "Thư",
+      "email": "Thư điện tử",
+      "envelopes": "Phong bì",
+      "labels": "Nhãn",
+      "directory": "Danh bạ"
+    },
+    "list": {
+      "titleNew": "Danh sách địa chỉ mới",
+      "titleEdit": "Sửa nguồn dữ liệu",
+      "hint": "Gõ thông tin người nhận vào bảng. Để thêm mục, chọn Mục mới.",
+      "newEntry": "Mục mới",
+      "deleteEntry": "Xóa mục",
+      "find": "Tìm…",
+      "findNext": "Tìm tiếp",
+      "columns": "Tùy chỉnh cột…",
+      "columnsTitle": "Tùy chỉnh danh sách địa chỉ",
+      "fieldNames": "Tên trường",
+      "add": "Thêm…",
+      "rename": "Đổi tên…",
+      "remove": "Xóa",
+      "up": "Lên",
+      "down": "Xuống",
+      "name": "Tên trường",
+      "fileName": "Người nhận",
+      "cell": "{{field}}, mục {{n}}",
+      "notFound": "Không tìm thấy",
+      "duplicateName": "Đã có trường mang tên này.",
+      "defaults": "Danh xưng|Tên|Họ|Tên công ty|Địa chỉ 1|Địa chỉ 2|Thành phố|Tỉnh|Mã bưu chính|Quốc gia|Điện thoại nhà|Điện thoại cơ quan|Địa chỉ email"
+    },
     "cancel": "Hủy",
     "ok": "Đồng ý",
     "field": "Trường",
@@ -8373,6 +8437,8 @@
     "insertField": "Thêm trường…",
     "replacesDocument": "Tài liệu đang mở sẽ được thay thế; hãy lưu trước nếu cần.",
     "recipients": {
+      "edit": "Sửa các mục…",
+      "includeAll": "Dùng tất cả bản ghi",
       "title": "Sửa danh sách người nhận",
       "filter": "Giữ các bản ghi có",
       "join": "Nối",
@@ -8433,6 +8499,10 @@
       "set": "Lưu một giá trị vào dấu trang để các quy tắc khác so sánh."
     },
     "finish": {
+      "print": "In tài liệu",
+      "documentRecords": "Bản ghi cần trộn",
+      "printRecords": "Bản ghi cần in",
+      "range": { "all": "Tất cả", "current": "Bản ghi hiện tại", "range": "Từ", "to": "Đến" },
       "document": "Trộn thành một tài liệu",
       "pdfs": "Mỗi người nhận một tệp PDF",
       "email": "Gửi qua thư điện tử",
@@ -10368,6 +10438,11 @@
     }
   },
   "contextMenu": {
+    "review_newComment": "Chú thích mới",
+    "fields_edit": "Sửa trường…",
+    "shape_formatPane": "Định dạng hình…",
+    "shape_setDefault": "Đặt làm hình mặc định",
+    "pasteOptions": "Tùy chọn dán",
     "label": "Menu ngữ cảnh",
     "tabColor": "Màu tab…",
     "spelling": "Gợi ý chính tả",
@@ -11392,6 +11467,22 @@
         "name": "Số trang – Trên giữa",
         "description": "Số trang ở giữa lề trên (thể thức văn bản hành chính)"
       },
+      "pageBottomLeft": {
+        "name": "Số trang – Dưới trái",
+        "description": "Số trang bên trái chân trang"
+      },
+      "pageTopLeft": {
+        "name": "Số trang – Trên trái",
+        "description": "Số trang bên trái đầu trang"
+      },
+      "pageMarginLeft": {
+        "name": "Số trang – Lề trái",
+        "description": "Số trang giữa chiều cao trang, ở lề trái"
+      },
+      "pageMarginRight": {
+        "name": "Số trang – Lề phải",
+        "description": "Số trang giữa chiều cao trang, ở lề phải"
+      },
       "pageTopRight": {
         "name": "Số trang – Trên phải",
         "description": "\"Trang X / Y\" bên phải đầu trang"
@@ -11507,11 +11598,20 @@
       "behavior": "Tuỳ chọn",
       "store": "Lưu vào"
     },
+    "pageNumber": {
+      "top": "Đầu trang",
+      "bottom": "Cuối trang",
+      "margins": "Lề trang",
+      "current": "Vị trí hiện tại",
+      "plain": "Chỉ có số",
+      "pageX": "Trang X",
+      "pageXofY": "Trang X / Y",
+      "word": "Trang"
+    },
     "menu": {
       "empty": "Thư viện này chưa có khối nào.",
       "editHeader": "Sửa đầu trang",
-      "editFooter": "Sửa chân trang",
-      "pageNumberHere": "Số trang tại vị trí con trỏ"
+      "editFooter": "Sửa chân trang"
     },
     "save": {
       "title": "Lưu vùng chọn thành khối dựng sẵn",
@@ -14086,9 +14186,9 @@
     "tool.underline": "Gạch dưới",
     "menu.split": "Chia cửa sổ",
     "share.files": "Tệp đã chia sẻ: cần dịch vụ chia sẻ trực tuyến, bản này chưa có",
-    "share.sharedReview": "Quản lý duyệt chung: cần máy chủ duyệt, bản này chưa có",
+    "share.sharedReview": "Duyệt chung: gom ghi chú trong một thư mục mọi người duyệt đều vào được (trong BlueEditor)",
     "share.emailReview": "Quản lý duyệt qua e-mail: cần máy chủ duyệt, bản này chưa có",
-    "share.tracker": "Theo dõi duyệt: theo dõi các lượt duyệt chung, bản này chưa có",
+    "share.tracker": "Theo dõi duyệt: các lượt duyệt chung đã gửi và đã tham gia (trong BlueEditor)",
     "comment.fdfMail": "Gửi FDF qua e-mail: lưu chú thích thành FDF rồi mở thư mới để đính kèm",
     "nav.layers": "Lớp",
     "nav.signatures": "Chữ ký"
@@ -14171,6 +14271,8 @@
     "show": "Hiện đường lưới trên màn hình",
     "everyX": "Đường dọc, cách",
     "everyY": "Đường ngang, cách",
+    "snapTitle": "Bám đối tượng",
+    "snapObjects": "Bám vào các đối tượng khác",
     "snapHidden": "Bám lưới cả khi không hiện đường lưới",
     "toPage": "Căn theo trang",
     "toMargin": "Căn theo lề",
@@ -20898,6 +21000,7 @@
     "hyphenation": {
       "none": "Không",
       "auto": "Tự động",
+      "manual": "Thủ công…",
       "options": "Tuỳ chọn ngắt từ…"
     },
     "position": "Vị trí",
@@ -21024,6 +21127,7 @@
       "borders": "Đường viền",
       "borderStyles": "Kiểu đường viền",
       "borderPainter": "Cọ vẽ viền",
+      "borderSampler": "Lấy mẫu viền",
       "points": "{{n}} pt",
       "alignment": "Căn chỉnh",
       "cellAlign": {
@@ -21144,6 +21248,15 @@
       "noStep": "Không còn đầu trang hay chân trang nào khác theo hướng này."
     },
     "mail": {
+      "kinds": {
+        "letters": "Thư",
+        "email": "Thư điện tử",
+        "envelopes": "Phong bì…",
+        "labels": "Nhãn…",
+        "directory": "Danh bạ",
+        "normal": "Tài liệu thường"
+      },
+      "newList": "Gõ danh sách mới…",
       "start": "Bắt đầu trộn thư",
       "recipients": "Chọn người nhận",
       "fromFile": "Dùng danh sách có sẵn…",
@@ -23295,6 +23408,104 @@
     "needName": "Hãy nhập tên cho lớp.",
     "locked": "Tệp nguồn được bảo vệ bằng mật khẩu."
   },
+  "pdfThumbs38": {
+    "rotateLeft": "Xoay trang sang trái",
+    "rotateRight": "Xoay trang sang phải",
+    "insert": "Chèn trang",
+    "delete": "Xóa trang",
+    "marks": "Hiện trang có dấu trang"
+  },
+  "pdfScan38": {
+    "scan": "Quét...",
+    "manage": "Quản lý thiết lập sẵn...",
+    "title": "Quản lý thiết lập quét sẵn",
+    "create": "Tạo...",
+    "up": "Lên",
+    "down": "Xuống",
+    "newName": "Thiết lập mới",
+    "newTitle": "Thiết lập quét mới",
+    "editTitle": "Sửa thiết lập quét",
+    "asScanned": "Như bản quét",
+    "grey": "Thang xám",
+    "blackWhite": "Đen trắng",
+    "colour": "Màu:",
+    "dpi": "Độ phân giải tối đa:",
+    "blank": "Bỏ trang trắng",
+    "more": "Hỏi quét thêm trang",
+    "note": "Máy quét, khổ giấy và khay chọn trong cửa sổ quét.",
+    "left": "Số trang trắng đã bỏ: {{n}}"
+  },
+  "pdfDraw38": {
+    "sizeTitle": "Thêm hình mới",
+    "title": "Vẽ hình mới",
+    "width": "Rộng:",
+    "height": "Cao:",
+    "resolution": "Độ phân giải:",
+    "perInch": "điểm ảnh / inch",
+    "fill": "Màu nền:",
+    "compress": "Nén hình",
+    "cm": "cm",
+    "inches": "inch",
+    "mm": "mm",
+    "pixels": "điểm ảnh",
+    "points": "point",
+    "tooLarge": "Hình có thể rộng và cao từ 1 đến 5000 điểm ảnh.",
+    "brush": "Cọ",
+    "eraser": "Tẩy",
+    "bucket": "Đổ màu",
+    "dropper": "Lấy màu",
+    "colour": "Màu:",
+    "moreColours": "Màu khác...",
+    "diameter": "Đường kính:",
+    "hardness": "Độ cứng (%):",
+    "opacity": "Độ đậm (%):",
+    "undo": "Hoàn tác"
+  },
+  "pdfSplit38": {
+    "fileName": "Tên tệp",
+    "select": "Chọn tệp",
+    "files": "{{n}} tệp",
+    "done": "Đã tách \"{{name}}\" thành {{n}} tệp.",
+    "there": "Đã có tệp trùng tên: {{name}}. Hãy chọn tên khác hoặc thư mục khác trong Tùy chọn đầu ra."
+  },
+  "pdfReview38": {
+    "cutPage": "Trang {{page}} quá phức tạp nên không hiện được trọn vẹn: có phần bị thiếu.",
+    "sendTitle": "Gửi duyệt chung",
+    "folder": "Thư mục chung:",
+    "folderNote": "Mọi người duyệt cần quyền đọc và ghi trong thư mục này.",
+    "fileName": "Tên tệp:",
+    "deadline": "Hạn chót:",
+    "deadlineNote": "Năm-tháng-ngày, để trống nếu không có",
+    "needFolder": "Hãy chọn một thư mục có sẵn.",
+    "taken": "Thư mục đã có tệp tên này. Hãy chọn tên khác.",
+    "badDate": "Hãy ghi hạn chót theo năm-tháng-ngày, ví dụ 2027-01-31.",
+    "sent": "Lượt duyệt đã sẵn sàng. Hãy nhờ người duyệt mở {{file}} trong thư mục chung.",
+    "publish": "Đăng ghi chú",
+    "check": "Kiểm tra ghi chú mới",
+    "archive": "Lưu bản lưu trữ",
+    "ended": "Lượt duyệt này đã kết thúc. Không đăng ghi chú được nữa.",
+    "published": "Đã đăng {{n}} ghi chú.",
+    "got": "{{added}} ghi chú mới, {{changed}} đã sửa và {{removed}} đã xoá.",
+    "unread": "Không đọc được: {{files}}",
+    "tracker": "Theo dõi duyệt",
+    "sentRow": "Đã gửi",
+    "joinedRow": "Đã tham gia",
+    "none": "Hiện chưa có lượt duyệt nào.",
+    "role": "Lượt duyệt",
+    "by": "Người khởi tạo: {{name}}",
+    "made": "Ngày khởi tạo: {{date}}",
+    "state": "Trạng thái: {{state}}",
+    "running": "đang duyệt",
+    "late": "đã quá hạn",
+    "over": "đã kết thúc",
+    "gone": "Không đọc được thư mục của lượt duyệt này.",
+    "reviewers": "Người duyệt và số ghi chú đã đăng:",
+    "open": "Mở",
+    "change": "Đổi",
+    "end": "Kết thúc duyệt",
+    "again": "Duyệt lại",
+    "drop": "Bỏ khỏi danh sách"
+  },
   "pdfVeil37": {
     "title": "Tìm kiếm",
     "ask": "Phần tìm thấy nằm trên một lớp đang ẩn. Hiện lớp này lên?",
@@ -23306,6 +23517,17 @@
     "title": "Nội dung đã xoá vẫn còn trong tệp",
     "signed": "Tài liệu này đã ký, chữ ký chỉ cho phép ghi thêm vào tệp. Phần bạn đã xoá hoặc thay không còn hiển thị nhưng vẫn tìm lại được trong phần cũ của tệp.",
     "how": "Muốn bỏ hẳn, hãy gỡ chữ ký rồi lưu lại."
+  },
+  "pdfRecover38": {
+    "changed": "Tệp đã bị cửa sổ hoặc chương trình khác thay đổi sau khi mở. Lưu đè sẽ làm mất các thay đổi đó.",
+    "title": "Tài liệu khôi phục được",
+    "kept": "Lần trước chương trình đã kết thúc khi các tài liệu này chưa lưu. Bản sao có các thay đổi vẫn còn:",
+    "more": "… và {{n}} tài liệu nữa",
+    "how": "Chúng được mở như tài liệu đã thay đổi, khi lưu sẽ hỏi tên tệp. Tệp gốc được giữ nguyên.",
+    "open": "Mở",
+    "delete": "Xoá",
+    "later": "Để sau",
+    "failed": "Không ghi được bản sao khôi phục: {{error}}"
   },
   "pdfSound36": {
     "title": "Lần lưu cuối bị hỏng",
@@ -23493,6 +23715,56 @@
     },
     "insert": "Chèn",
     "apply": "Áp &dụng"
+  },
+  "crossRef": {
+    "title": "Tham chiếu chéo",
+    "type": "Loại tham chiếu:",
+    "to": "Chèn tham chiếu tới:",
+    "link": "Chèn dạng siêu liên kết",
+    "position": "Kèm trên/dưới",
+    "close": "Đóng",
+    "kinds": {
+      "numbered": "Mục đánh số",
+      "heading": "Đề mục",
+      "bookmark": "Dấu trang",
+      "footnote": "Chú thích cuối trang",
+      "endnote": "Chú thích cuối tài liệu"
+    },
+    "which": {
+      "numbered": "Tới mục đánh số nào:",
+      "heading": "Tới đề mục nào:",
+      "bookmark": "Tới dấu trang nào:",
+      "footnote": "Tới chú thích cuối trang nào:",
+      "endnote": "Tới chú thích cuối tài liệu nào:",
+      "caption": "Tới chú thích ảnh, bảng nào:"
+    },
+    "parts": {
+      "numberedText": "Nội dung đoạn",
+      "headingText": "Nội dung đề mục",
+      "bookmarkText": "Nội dung dấu trang",
+      "captionText": "Chỉ phần chữ của chú thích",
+      "entireCaption": "Toàn bộ chú thích",
+      "labelNumber": "Chỉ nhãn và số",
+      "page": "Số trang",
+      "number": "Số của đoạn",
+      "numberNoContext": "Số của đoạn (không kèm cấp trên)",
+      "numberFull": "Số của đoạn (đủ các cấp)",
+      "heading_number": "Số của đề mục",
+      "heading_numberNoContext": "Số của đề mục (không kèm cấp trên)",
+      "heading_numberFull": "Số của đề mục (đủ các cấp)",
+      "position": "Trên/dưới",
+      "note": "Số chú thích",
+      "noteFormatted": "Số chú thích (đúng định dạng)",
+      "endnote_note": "Số chú thích cuối tài liệu",
+      "endnote_noteFormatted": "Số chú thích cuối tài liệu (đúng định dạng)"
+    }
+  },
+  "pageNumbers": {
+    "title": "Định dạng số trang",
+    "format": "Kiểu số:",
+    "numbering": "Đánh số trang",
+    "continue": "Tiếp theo phần trước",
+    "startAt": "Bắt đầu từ:"
   },
   "captionDialog": {
     "title": "Chú thích hình, bảng",

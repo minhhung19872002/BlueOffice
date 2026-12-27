@@ -318,7 +318,8 @@ pub fn render_shapes(
         return None;
     }
     let n = shapes.len();
-    let pres = shapes_presentation(shapes, assets, (w, h));
+    let mut pres = shapes_presentation(shapes, assets, (w, h));
+    fit_shapes(&mut pres, fonts);
     let opts = crate::RenderOptions {
         layer: Some(crate::ShapeRange {
             start: 0,
@@ -518,6 +519,115 @@ pub fn shapes_presentation(
     }
 }
 
+/// Scale and line spacing reduction (of 1) of text that shrinks on overflow (§21.1.2.1.3
+/// normAutofit) and has none stored.
+fn missing_fit(
+    pres: &bo_model::slide::Presentation,
+    s: &bo_model::slide::Shape,
+    fonts: &mut bo_text::FontManager,
+) -> Option<(f64, f64)> {
+    let bare = bo_model::slide::Autofit::Normal {
+        font_scale: None,
+        ln_spc_reduction: None,
+    };
+    if s.text.as_ref()?.body_pr.autofit != Some(bare) {
+        return None;
+    }
+    let (w, h) = s.props.xfrm.as_ref()?.ext?;
+    crate::shape_text_fit(pres, 0, s, w as f64 / 12_700.0, h as f64 / 12_700.0, fonts)
+}
+
+/// The shapes of [`shapes_presentation`] that shrink their text get the scale they need.
+pub fn fit_shapes(pres: &mut bo_model::slide::Presentation, fonts: &mut bo_text::FontManager) {
+    let Some(mut nodes) = pres.slides.first().map(|s| s.data.shapes.clone()) else {
+        return;
+    };
+    fit_nodes(pres, &mut nodes, fonts);
+    pres.slides[0].data.shapes = nodes;
+}
+
+fn fit_nodes(
+    pres: &bo_model::slide::Presentation,
+    nodes: &mut [ShapeNode],
+    fonts: &mut bo_text::FontManager,
+) {
+    for n in nodes {
+        match n {
+            ShapeNode::Shape(s) => {
+                let Some((scale, reduction)) = missing_fit(pres, s, fonts) else {
+                    continue;
+                };
+                if let Some(tb) = s.text.as_mut() {
+                    tb.body_pr.autofit = Some(bo_model::slide::Autofit::Normal {
+                        font_scale: Some((scale * 100_000.0).round() as i32),
+                        ln_spc_reduction: Some((reduction * 100_000.0).round() as i32),
+                    });
+                }
+            }
+            ShapeNode::Group(g) => fit_nodes(pres, &mut g.children, fonts),
+            _ => {}
+        }
+    }
+}
+
+/// The drawing part `xml` with the text of its shapes at the size that fits: other programs
+/// show the part as it is until the diagram is edited. As in the parts the reference apps
+/// write, the text has its final size in whole points, its line spacing and no autofit.
+/// `None` for a part BlueOffice did not lay out and for one fitted before.
+#[must_use]
+pub fn fit_drawing(
+    xml: &[u8],
+    theme: Option<&bo_model::slide::Theme>,
+    fonts: &mut bo_text::FontManager,
+) -> Option<Vec<u8>> {
+    use crate::diagram_layout::BODY;
+    use std::fmt::Write;
+    let text = std::str::from_utf8(xml).ok()?;
+    if !text.contains(BODY) {
+        return None;
+    }
+    let shapes = drawing_shapes(xml, "/drawing.xml")?;
+    let assets = DiagramAssets { theme, image: None };
+    let pres = shapes_presentation(shapes, &assets, (12_192_000, 6_858_000));
+    let mut fits = Vec::new();
+    for n in &pres.slides.first()?.data.shapes {
+        if let ShapeNode::Shape(s) = n {
+            fits.extend(missing_fit(&pres, s, fonts));
+        }
+    }
+    let mut bodies = text.split(BODY);
+    let mut out = bodies.next()?.to_owned();
+    let bodies: Vec<&str> = bodies.collect();
+    if bodies.len() != fits.len() {
+        return None;
+    }
+    for (body, (scale, reduction)) in bodies.into_iter().zip(fits) {
+        out.push_str(&BODY.replace("<a:normAutofit/>", "<a:noAutofit/>"));
+        let (body, rest) = body.split_at(body.find("</dsp:txBody>")?);
+        let mut parts = body.split(r#" sz=""#);
+        let mut fitted = parts.next()?.to_owned();
+        for part in parts {
+            let (size, after) = part.split_once('"')?;
+            let mut size: i32 = size.parse().ok()?;
+            if scale < 1.0 {
+                // Whole points, halves up, as fitted text is drawn.
+                let points = (f64::from(size) / 100.0 * scale + 0.5 + 1e-6).floor();
+                size = points.max(1.0) as i32 * 100;
+            }
+            let _ = write!(fitted, r#" sz="{size}"{after}"#);
+        }
+        if reduction > 0.0 {
+            // §21.1.2.2.5 lnSpc, the first child of pPr.
+            let spacing = ((1.0 - reduction) * 100_000.0).round() as i32;
+            let line = format!(r#""><a:lnSpc><a:spcPct val="{spacing}"/></a:lnSpc></a:pPr><a:r>"#);
+            fitted = fitted.replace(r#""/><a:r>"#, &line);
+        }
+        out.push_str(&fitted);
+        out.push_str(rest);
+    }
+    Some(out.into_bytes())
+}
+
 /// [`render_drawing`] with the diagram's pictures, definitions and theme; the images the drawing
 /// shows are added to `images` (by part name).
 pub fn render_drawing_with(
@@ -534,7 +644,8 @@ pub fn render_drawing_with(
         return None;
     }
     let n = shapes.len();
-    let pres = shapes_presentation(shapes, assets, (w, h));
+    let mut pres = shapes_presentation(shapes, assets, (w, h));
+    fit_shapes(&mut pres, fonts);
     let opts = crate::RenderOptions {
         layer: Some(crate::ShapeRange {
             start: 0,

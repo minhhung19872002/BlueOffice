@@ -7,8 +7,8 @@ use crate::bytes::{i16_at, u16_at, u32_at, u8_at};
 use crate::doc::{ico_color, sprms};
 use bo_model::{
     Alignment, Block, Border, Borders, Cell, CellProps, CellVAlign, Color, GridSkip, HeightRule,
-    Paragraph, Raw, Row, RowProps, Table, TableFloat, TableProps, TableWidth, TextDirection, Twips,
-    VMerge,
+    Paragraph, Raw, RevMark, Row, RowProps, Table, TableFloat, TableProps, TableWidth,
+    TextDirection, Twips, VMerge,
 };
 use std::iter::Peekable;
 
@@ -58,6 +58,8 @@ struct CellLook {
 pub(crate) struct RowLook {
     /// The id of the table style.
     pub style: Option<String>,
+    /// The row was inserted, deleted.
+    pub changes: [Option<RevMark>; 2],
     /// Edges of the cells from the left margin of the text, one more than there are cells.
     edges: Vec<i32>,
     cells: Vec<CellLook>,
@@ -595,7 +597,8 @@ fn build(mut rows: Vec<(RowLook, Vec<Vec<Block>>)>) -> Table {
         .unwrap_or_default();
     let count = rows.len();
     let out = (rows.into_iter().enumerate())
-        .map(|(n, (look, cells))| {
+        .map(|(n, (mut look, cells))| {
+            let [ins, del] = std::mem::take(&mut look.changes);
             let (first, last) = (line(look.edges[0]), line(look.edges[look.cells.len()]));
             let skip = |a: usize, b: usize| GridSkip {
                 cols: u32::try_from(b.saturating_sub(a)).unwrap_or(0),
@@ -611,6 +614,8 @@ fn build(mut rows: Vec<(RowLook, Vec<Vec<Block>>)>) -> Table {
                 },
                 before: skip(0, first),
                 after: skip(last, grid.len().saturating_sub(1)),
+                ins,
+                del,
                 ..RowProps::default()
             };
             // Borders of the row where they are not those of the table.

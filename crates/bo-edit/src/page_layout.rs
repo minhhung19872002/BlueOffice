@@ -129,8 +129,83 @@ pub struct PageLayoutState {
     pub suppress_line_numbers: bool,
     /// The caret's paragraph is not hyphenated.
     pub suppress_auto_hyphens: bool,
+    /// Format of the page numbers of the caret's section (§17.6.12 pgNumType).
+    pub page_number_format: bo_model::PageNumberFormat,
+    /// The first page number of the section; absent: they go on from the one before.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page_number_start: Option<u32>,
     /// The Page Setup dialog's values of the caret's section and of the document.
     pub setup: PageSetupState,
+}
+
+/// A text box that shows a page number and nothing else.
+fn numbers_only(c: &RunContent) -> bool {
+    let RunContent::Image(img) = c else {
+        return false;
+    };
+    let Some(text) = img.shape.as_ref().and_then(|s| s.text.as_ref()) else {
+        return false;
+    };
+    let mut left = text.clone();
+    left.iter_mut().for_each(without_page_number);
+    left != *text
+        && left.iter().all(|b| {
+            b.as_paragraph()
+                .is_some_and(|p| p.plain_text().trim().is_empty())
+        })
+}
+
+/// Take the page number fields out of a block of a header or footer.
+fn without_page_number(b: &mut Block) {
+    let kind = |c: &RunContent| match c {
+        RunContent::Field { instr, .. } => crate::fields::field_kind(instr),
+        _ => String::new(),
+    };
+    match b {
+        Block::Paragraph(p) => {
+            let mut atoms = crate::para::flatten(p);
+            // A text box with nothing but the number (a margin of the page) goes whole.
+            let all = atoms.len();
+            atoms.retain(|(_, c)| !numbers_only(c));
+            if atoms.len() < all {
+                *p = crate::para::with_atoms(p, atoms.clone());
+            }
+            if !atoms.iter().any(|(_, c)| kind(c) == "PAGE") {
+                return;
+            }
+            // "Page 1 of 9", "- 1 -": nothing but the number and words about it.
+            let words: String = (atoms.iter())
+                .filter_map(|(_, c)| match c {
+                    RunContent::Text(t) => Some(t.as_str()),
+                    _ => None,
+                })
+                .collect();
+            let only_number = words
+                .split(|c: char| !c.is_alphanumeric())
+                .filter(|w| !w.is_empty())
+                .all(|w| ["page", "of", "trang"].contains(&w.to_lowercase().as_str()))
+                && atoms.iter().all(|(_, c)| {
+                    matches!(
+                        c,
+                        RunContent::Text(_)
+                            | RunContent::Tab
+                            | RunContent::Markup(_)
+                            | RunContent::ControlStart(_)
+                            | RunContent::ControlEnd(_)
+                    ) || ["PAGE", "NUMPAGES", "SECTIONPAGES"].contains(&kind(c).as_str())
+                });
+            atoms.retain(|(_, c)| {
+                matches!(c, RunContent::Markup(_)) || (!only_number && kind(c) != "PAGE")
+            });
+            *p = crate::para::with_atoms(p, atoms);
+        }
+        Block::Table(t) => {
+            for c in t.rows.iter_mut().flat_map(|r| &mut r.cells) {
+                c.blocks.iter_mut().for_each(without_page_number);
+            }
+        }
+        Block::Opaque(_) => {}
+    }
 }
 
 /// Model columns for `spec` (unequal widths only when they differ).
@@ -264,6 +339,8 @@ impl Session {
                 .is_some_and(|p| p.props.suppress_line_numbers == Some(true)),
             suppress_auto_hyphens: caret_para
                 .is_some_and(|p| p.props.suppress_auto_hyphens == Some(true)),
+            page_number_format: sec.map_or_else(Default::default, |s| s.layout.page_number_format),
+            page_number_start: sec.and_then(|s| s.page_number_start),
             setup: self.page_setup_state(sec),
         }
     }
@@ -410,6 +487,55 @@ impl Session {
     ) -> Result<()> {
         let dir = dir.filter(|d| d.rotation() != 0);
         self.update_sections(self.scope_sections(scope), |s| s.text_direction = dir)
+    }
+
+    /// Page Number Format: how the pages of the caret's section are numbered and the first
+    /// number (`None`: on from the section before; §17.6.12 pgNumType).
+    pub fn set_page_numbers(
+        &mut self,
+        format: bo_model::PageNumberFormat,
+        start: Option<u32>,
+    ) -> Result<()> {
+        self.update_sections(self.scope_sections(SetupScope::Section), |s| {
+            s.layout.page_number_format = format;
+            s.page_number_start = start;
+        })
+    }
+
+    /// Remove Page Numbers: the PAGE fields (§17.16.5.44) of the headers and footers shown in
+    /// the caret's section, with the words that only stand around them ("Page 1 of 9").
+    pub fn remove_page_numbers(&mut self) -> Result<()> {
+        use crate::section::{hf_slot_mut, hf_source, HfVariant};
+        let si = self.section_state().index;
+        let places: Vec<(usize, bool, HfVariant)> = [true, false]
+            .into_iter()
+            .flat_map(|header| {
+                [HfVariant::Default, HfVariant::First, HfVariant::Even].map(|v| (header, v))
+            })
+            .map(|(header, v)| (hf_source(&self.doc, si, header, v), header, v))
+            .collect();
+        let mut targets: Vec<usize> = places.iter().map(|p| p.0).collect();
+        targets.sort_unstable();
+        targets.dedup();
+        for at in targets {
+            let here: Vec<(bool, HfVariant)> = (places.iter())
+                .filter(|p| p.0 == at)
+                .map(|p| (p.1, p.2))
+                .collect();
+            self.update_sections(vec![at], |s| {
+                for (header, v) in &here {
+                    let set = if *header {
+                        &mut s.headers
+                    } else {
+                        &mut s.footers
+                    };
+                    if let Some(blocks) = hf_slot_mut(set, *v) {
+                        blocks.iter_mut().for_each(without_page_number);
+                    }
+                }
+            })?;
+        }
+        Ok(())
     }
 
     /// Manage Styles › Set Defaults: the set fields of `f` (font, size, colour, indents,
@@ -666,6 +792,54 @@ mod tests {
             Block::Paragraph(p) => p.plain_text(),
             Block::Table(_) | Block::Opaque(_) => String::new(),
         }
+    }
+
+    #[test]
+    fn page_numbers_are_formatted_and_removed() {
+        let field = |instr: &str| {
+            let content = RunContent::Field {
+                instr: instr.into(),
+                cached: "1".into(),
+                locked: false,
+                codes: false,
+            };
+            Run {
+                props: RunProps::default(),
+                content: vec![content],
+            }
+        };
+        let word = |t: &str| Run::text(t, RunProps::default());
+        let para = |runs| Block::Paragraph(Paragraph::new(ParaProps::default(), runs));
+        let mut s = session(&["Text"]);
+        let mut doc = s.doc().clone();
+        doc.sections[0].footers.default = Some(vec![para(vec![
+            word("Page "),
+            field("PAGE"),
+            word(" of "),
+            field("NUMPAGES"),
+        ])]);
+        doc.sections[0].headers.default =
+            Some(vec![para(vec![word("Annual report "), field("PAGE")])]);
+        s = Session::new(doc);
+        s.set_page_numbers(bo_model::PageNumberFormat::LowerRoman, Some(3))
+            .unwrap();
+        let st = s.page_layout_state();
+        assert_eq!(
+            st.page_number_format,
+            bo_model::PageNumberFormat::LowerRoman
+        );
+        assert_eq!(st.page_number_start, Some(3));
+        s.remove_page_numbers().unwrap();
+        let shown = |b: &Option<Vec<Block>>| match &b.as_ref().unwrap()[0] {
+            Block::Paragraph(p) => (p.plain_text(), crate::para::flatten(p).len()),
+            _ => panic!(),
+        };
+        let sec = &s.doc().sections[0];
+        // Words that stand only for the number go with it, other text stays.
+        assert_eq!(shown(&sec.footers.default), (String::new(), 0));
+        assert_eq!(shown(&sec.headers.default).0, "Annual report ");
+        s.undo();
+        assert!(shown(&s.doc().sections[0].footers.default).1 > 0);
     }
 
     #[test]

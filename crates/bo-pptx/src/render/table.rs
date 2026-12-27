@@ -7,7 +7,7 @@ use super::{
 };
 use crate::inherit::{clr_map_of, theme_of, Level};
 use crate::table_style::{cell_style, resolve, table_look, table_props, CellLook};
-use crate::text_layout::{draw_text, TextEnv, TextGeometry, Turn};
+use crate::text_layout::{draw_text, turned_body, TextEnv, TextGeometry, Turn};
 use bo_drawingml::color::ColorContext;
 use bo_drawingml::geom::{rect_geometry, FillMode};
 use bo_drawingml::props::parse_line;
@@ -52,7 +52,7 @@ fn turn_of(p: &CellProps) -> Turn {
 }
 
 /// Body properties of a cell's text: its margins and anchor (§21.1.3.17 tcPr, by default
-/// 0.1" at the sides and 0.05" above and below), turned with the text.
+/// 0.1" at the sides and 0.05" above and below).
 fn body_props(tb: &TextBody, p: &CellProps) -> BodyProps {
     let mut bp = tb.body_pr.clone();
     bp.l_ins = Some(p.mar_l.unwrap_or(91_440));
@@ -64,7 +64,7 @@ fn body_props(tb: &TextBody, p: &CellProps) -> BodyProps {
     if matches!(attr(p, "anchorCtr"), Some("1" | "true")) {
         bp.anchor_ctr = Some(true);
     }
-    turn_of(p).body(&bp)
+    bp
 }
 
 /// The look a table's style gives each grid position; empty without a style.
@@ -175,10 +175,8 @@ pub fn table_cell_text_geometry(
         whole: false,
     };
     let turn = turn_of(&props);
-    let rect = turn.rect([0.0, 0.0, w, h]);
-    let mut g = crate::text_layout::text_geometry(&tb, &bp, &stack, rect, &env, fonts);
-    turn.shift(&mut g, w, h);
-    g.turn = turn.degrees();
+    let (rect, bp) = turned_body(&bp, [0.0, 0.0, w, h], (w, h));
+    let g = crate::text_layout::text_geometry(&tb, &bp, &stack, rect, &env, fonts);
     Some((g, [x0, y0, w, h], turn.degrees()))
 }
 
@@ -519,8 +517,8 @@ pub(super) fn draw_table(
         let bp = body_props(&tb, props);
         let at = Aff::translate(xs[*c], ys[*r]);
         let turn = turn_of(props);
-        let aff = at.then_turn(turn);
-        let rect = turn.rect([0.0, 0.0, *w, *h]);
+        let aff = at.then_turn(turn, (*w, *h));
+        let (rect, bp) = turned_body(&bp, [0.0, 0.0, *w, *h], (*w, *h));
         let mut cmds = Vec::new();
         draw_text(&tb, &bp, &stack, rect, &env, fonts, &mut cmds);
         bullet_pictures(cx, &mut cmds, images);

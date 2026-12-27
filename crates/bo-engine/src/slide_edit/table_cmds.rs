@@ -1244,10 +1244,10 @@ fn column_need(tx: &Tx<'_>, slide: usize, t: &Table, c: usize, fonts: &mut FontM
             .as_ref()
             .and_then(|p| p.mar_r)
             .unwrap_or(91_440);
-        if let Some((g, _, _)) =
+        if let Some((g, _, turn)) =
             bo_pptx::table_cell_text_geometry(tx.pres, slide, &wide, r, c, fonts)
         {
-            if g.turn != 0.0 {
+            if turn != 0.0 {
                 need = need.max(g.content_height);
                 continue;
             }

@@ -496,6 +496,7 @@ fn other_doc() -> Document {
             suffix: "tab".into(),
             pstyle: Some("Top".into()),
             is_lgl: false,
+            picture: None,
         }],
     });
     d.numbering.nums.push(Num {

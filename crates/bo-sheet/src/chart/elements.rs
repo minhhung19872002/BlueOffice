@@ -245,11 +245,22 @@ pub(crate) fn fmt_share(v: f64, o: &AxisOptions, locale: &Locale) -> String {
     }
 }
 
-/// The display unit label of an axis (dispUnitsLbl): BlueOffice writes the factor as a
-/// power of ten (`×10^3`), which needs no translation.
-pub(crate) fn unit_label(o: &AxisOptions) -> Option<String> {
-    let f = o.unit_factor();
-    (o.disp_unit_label && f > 1.0).then(|| format!("×10^{}", f.log10().round() as i64))
+/// The display unit label of an axis (dispUnitsLbl), in Vietnamese or in English.
+pub(crate) fn unit_label(o: &AxisOptions, vi: bool) -> Option<String> {
+    let (en, vn) = match o.disp_unit.as_deref()? {
+        "hundreds" => ("Hundreds", "Trăm"),
+        "thousands" => ("Thousands", "Nghìn"),
+        "tenThousands" => ("x 10000", "x 10000"),
+        "hundredThousands" => ("x 100000", "x 100000"),
+        "millions" => ("Millions", "Triệu"),
+        "tenMillions" => ("x 10000000", "x 10000000"),
+        "hundredMillions" => ("x 100000000", "x 100000000"),
+        "billions" => ("Billions", "Tỷ"),
+        "trillions" => ("Trillions", "Nghìn tỷ"),
+        _ => return None,
+    };
+    o.disp_unit_label
+        .then(|| if vi { vn } else { en }.to_owned())
 }
 
 /// A tick mark (majorTickMark / minorTickMark: `in`, `out`, `cross`) at
@@ -768,8 +779,8 @@ mod tests {
         };
         let text = fmt_tick(12_500.0, &o, &vi);
         assert!(text == "12,5" || text == "12.5", "{text}");
-        assert_eq!(unit_label(&o).as_deref(), Some("×10^3"));
-        assert_eq!(unit_label(&AxisOptions::default()), None);
+        assert_eq!(unit_label(&o, false).as_deref(), Some("Thousands"));
+        assert_eq!(unit_label(&AxisOptions::default(), true), None);
         assert_eq!(fmt_share(40.0, &AxisOptions::default(), &vi), "40%");
         let o = AxisOptions {
             num_fmt: Some("0.0%".into()),

@@ -2,11 +2,10 @@
 //! ST_TextVerticalType).
 //!
 //! Turned text is laid out in a *reading frame*: x runs along the lines, y from one line to the
-//! next. The frame is a pure rotation of the box about the origin, so letters that stay upright
-//! (`wordArtVert`) are drawn by undoing it.
+//! next, from the corner of the box where the text starts ([`turned_body`](super::turned_body)).
+//! Letters that stay upright (`wordArtVert`) are drawn by undoing the turn.
 
-use super::{emit, measure, metrics, shaped, Piece, Style, TextFx, TextGeometry};
-use bo_model::slide::BodyProps;
+use super::{emit, measure, metrics, shaped, Piece, Style, TextFx};
 use bo_render::Command;
 use bo_text::FontManager;
 
@@ -58,60 +57,12 @@ impl Turn {
         }
     }
 
-    /// Matrix from the reading frame to the box.
-    pub(crate) fn matrix(self) -> [f64; 6] {
+    /// Matrix from the reading frame to a box of `w` × `h`.
+    pub(crate) fn matrix(self, (w, h): (f64, f64)) -> [f64; 6] {
         match self {
             Turn::None => [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
-            Turn::Left => [0.0, -1.0, 1.0, 0.0, 0.0, 0.0],
-            _ => [0.0, 1.0, -1.0, 0.0, 0.0, 0.0],
-        }
-    }
-
-    /// Rectangle `[l, t, r, b]` of the box in the reading frame.
-    pub(crate) fn rect(self, [l, t, r, b]: [f64; 4]) -> [f64; 4] {
-        match self {
-            Turn::None => [l, t, r, b],
-            Turn::Left => [-b, l, -t, r],
-            _ => [t, -r, b, -l],
-        }
-    }
-
-    /// The margins of the box as seen by the text: they stay at their sides of the box
-    /// (measured on the reference presentation app with four different ones).
-    pub(crate) fn body(self, bp: &BodyProps) -> BodyProps {
-        let mut out = bp.clone();
-        if self == Turn::None {
-            return out;
-        }
-        let m = [
-            bp.l_ins.unwrap_or(91_440),
-            bp.t_ins.unwrap_or(45_720),
-            bp.r_ins.unwrap_or(91_440),
-            bp.b_ins.unwrap_or(45_720),
-        ];
-        let [l, t, r, b] = match self {
-            Turn::Left => [m[3], m[0], m[1], m[2]],
-            _ => [m[1], m[2], m[3], m[0]],
-        };
-        (out.l_ins, out.t_ins, out.r_ins, out.b_ins) = (Some(l), Some(t), Some(r), Some(b));
-        out
-    }
-
-    /// Moves geometry of the reading frame into the `w × h` box turned with the text about its
-    /// centre (origin at the corner where that box starts).
-    pub(crate) fn shift(self, g: &mut TextGeometry, w: f64, h: f64) {
-        let (dx, dy) = match self {
-            Turn::None => return,
-            Turn::Left => (h, 0.0),
-            _ => (0.0, w),
-        };
-        for l in &mut g.lines {
-            l.top += dy;
-            l.baseline += dy;
-            l.right += dx;
-            for x in &mut l.xs {
-                *x += dx;
-            }
+            Turn::Left => [0.0, -1.0, 1.0, 0.0, 0.0, h],
+            _ => [0.0, 1.0, -1.0, 0.0, w, 0.0],
         }
     }
 }
@@ -127,9 +78,9 @@ fn letters(fonts: &mut FontManager, st: &Style, text: &str) -> Vec<usize> {
     for (range, face) in fonts.itemize(st.face, text) {
         let from = range.start;
         out.extend(
-            shaped(fonts, face, &text[range])
+            shaped(fonts, st, face, &text[range])
                 .iter()
-                .map(|g| from + g.cluster as usize),
+                .map(|(g, _)| from + g.cluster as usize),
         );
     }
     out.sort_unstable();

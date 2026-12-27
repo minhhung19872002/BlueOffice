@@ -577,7 +577,7 @@ impl Engine {
                 continue;
             };
             let node = ShapeNode::Shape(s.clone());
-            let b = rich::text_box(p, &node);
+            let b = rich::text_box(pres, slide, p, &node);
             let mut found = Vec::new();
             for (pi, (t, sp)) in unit.paras.iter().enumerate() {
                 let (issues, _) = proof_text::check(&mut self.spell, t, sp, style, false);
@@ -586,7 +586,7 @@ impl Engine {
             if found.is_empty() {
                 continue;
             }
-            let Some((g, b)) = rich::geometry(pres, slide, s, &b, &mut self.fonts) else {
+            let Some(g) = rich::geometry(pres, slide, s, &b, &mut self.fonts) else {
                 continue;
             };
             for (pi, issue) in found {

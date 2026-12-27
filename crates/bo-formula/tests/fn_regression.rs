@@ -163,8 +163,8 @@ fn exponential_smoothing_forecasts() {
             ),
             (
                 "=FORECAST.ETS.SEASONALITY(D1:D8,C1:C8)",
-                N(1.0),
-                "hand: a line has no season",
+                N(0.0),
+                "measured: a line has no season",
             ),
             (
                 "=FORECAST.ETS.CONFINT(9,D1:D8,C1:C8)",
@@ -200,6 +200,126 @@ fn exponential_smoothing_forecasts() {
                 "=FORECAST.ETS(6,{13,16,19,25},{1,2,3,4},1,1,9)",
                 E("#NUM!"),
                 "MS-XLSX _xlfn.FORECAST.ETS",
+            ),
+        ],
+    );
+}
+
+/// A series without a season: the values a desktop spreadsheet gives for the same formulas.
+#[test]
+fn trend_forecasts_match_measured_values() {
+    check(
+        DATA,
+        &[
+            (
+                "=FORECAST.ETS(9,{9.3916,10.0795,10.5925,11.3656,12.8829,13.7044,12.0509,15.3722},{1,2,3,4,5,6,7,8},0)",
+                Near(15.347_505_202_029, 1e-6),
+                "measured: the same formula in a desktop spreadsheet",
+            ),
+            (
+                "=FORECAST.ETS(14,{9.3916,10.0795,10.5925,11.3656,12.8829,13.7044,12.0509,15.3722},{1,2,3,4,5,6,7,8},0)",
+                Near(19.069_448_214_849, 1e-6),
+                "measured: the same formula in a desktop spreadsheet",
+            ),
+            (
+                "=FORECAST.ETS.CONFINT(9,{9.3916,10.0795,10.5925,11.3656,12.8829,13.7044,12.0509,15.3722},{1,2,3,4,5,6,7,8},0.95,0)",
+                Near(1.492_330_775_631, 1e-6),
+                "measured: the same formula in a desktop spreadsheet",
+            ),
+            (
+                "=FORECAST.ETS.CONFINT(11,{9.3916,10.0795,10.5925,11.3656,12.8829,13.7044,12.0509,15.3722},{1,2,3,4,5,6,7,8},0.95,0)",
+                Near(1.492_349_429_65, 1e-6),
+                "measured: the same formula in a desktop spreadsheet",
+            ),
+            (
+                "=FORECAST.ETS.STAT({9.3916,10.0795,10.5925,11.3656,12.8829,13.7044,12.0509,15.3722},{1,2,3,4,5,6,7,8},1,0)",
+                Near(0.002, 1e-6),
+                "measured: the same formula in a desktop spreadsheet",
+            ),
+            (
+                "=FORECAST.ETS.STAT({9.3916,10.0795,10.5925,11.3656,12.8829,13.7044,12.0509,15.3722},{1,2,3,4,5,6,7,8},2,0)",
+                Near(0.001, 1e-6),
+                "measured: the same formula in a desktop spreadsheet",
+            ),
+            (
+                "=FORECAST.ETS.STAT({9.3916,10.0795,10.5925,11.3656,12.8829,13.7044,12.0509,15.3722},{1,2,3,4,5,6,7,8},3,0)",
+                Near(0.0, 1e-6),
+                "measured: the same formula in a desktop spreadsheet",
+            ),
+            (
+                "=FORECAST.ETS.STAT({9.3916,10.0795,10.5925,11.3656,12.8829,13.7044,12.0509,15.3722},{1,2,3,4,5,6,7,8},4,0)",
+                Near(0.404_172_434_881, 1e-6),
+                "measured: the same formula in a desktop spreadsheet",
+            ),
+            (
+                "=FORECAST.ETS.STAT({9.3916,10.0795,10.5925,11.3656,12.8829,13.7044,12.0509,15.3722},{1,2,3,4,5,6,7,8},5,0)",
+                Near(0.041_369_106_635, 1e-6),
+                "measured: the same formula in a desktop spreadsheet",
+            ),
+            (
+                "=FORECAST.ETS.STAT({9.3916,10.0795,10.5925,11.3656,12.8829,13.7044,12.0509,15.3722},{1,2,3,4,5,6,7,8},6,0)",
+                Near(0.536_255_986_6, 1e-6),
+                "measured: the same formula in a desktop spreadsheet",
+            ),
+            (
+                "=FORECAST.ETS.STAT({9.3916,10.0795,10.5925,11.3656,12.8829,13.7044,12.0509,15.3722},{1,2,3,4,5,6,7,8},7,0)",
+                Near(0.761_407_243_91, 1e-6),
+                "measured: the same formula in a desktop spreadsheet",
+            ),
+            (
+                "=FORECAST.ETS(12,{10.6158,6.3563,9.4662,8.6356,7.5227,11.9382,18.7003,20.0869,19.0644,20.492,25.5189},{1,2,3,4,5,6,7,8,9,10,11},0)",
+                Near(26.519_639_321_696, 1e-6),
+                "measured: the same formula in a desktop spreadsheet",
+            ),
+            (
+                "=FORECAST.ETS(17,{10.6158,6.3563,9.4662,8.6356,7.5227,11.9382,18.7003,20.0869,19.0644,20.492,25.5189},{1,2,3,4,5,6,7,8,9,10,11},0)",
+                Near(35.311_995_835_275, 1e-6),
+                "measured: the same formula in a desktop spreadsheet",
+            ),
+            (
+                "=FORECAST.ETS.CONFINT(12,{10.6158,6.3563,9.4662,8.6356,7.5227,11.9382,18.7003,20.0869,19.0644,20.492,25.5189},{1,2,3,4,5,6,7,8,9,10,11},0.95,0)",
+                Near(6.086_060_037_046, 1e-6),
+                "measured: the same formula in a desktop spreadsheet",
+            ),
+            (
+                "=FORECAST.ETS.CONFINT(14,{10.6158,6.3563,9.4662,8.6356,7.5227,11.9382,18.7003,20.0869,19.0644,20.492,25.5189},{1,2,3,4,5,6,7,8,9,10,11},0.95,0)",
+                Near(8.881_280_041_018, 1e-6),
+                "measured: the same formula in a desktop spreadsheet",
+            ),
+            (
+                "=FORECAST.ETS.STAT({10.6158,6.3563,9.4662,8.6356,7.5227,11.9382,18.7003,20.0869,19.0644,20.492,25.5189},{1,2,3,4,5,6,7,8,9,10,11},1,0)",
+                Near(0.75, 1e-6),
+                "measured: the same formula in a desktop spreadsheet",
+            ),
+            (
+                "=FORECAST.ETS.STAT({10.6158,6.3563,9.4662,8.6356,7.5227,11.9382,18.7003,20.0869,19.0644,20.492,25.5189},{1,2,3,4,5,6,7,8,9,10,11},2,0)",
+                Near(0.001, 1e-6),
+                "measured: the same formula in a desktop spreadsheet",
+            ),
+            (
+                "=FORECAST.ETS.STAT({10.6158,6.3563,9.4662,8.6356,7.5227,11.9382,18.7003,20.0869,19.0644,20.492,25.5189},{1,2,3,4,5,6,7,8,9,10,11},3,0)",
+                Near(0.0, 1e-6),
+                "measured: the same formula in a desktop spreadsheet",
+            ),
+            (
+                "=FORECAST.ETS.STAT({10.6158,6.3563,9.4662,8.6356,7.5227,11.9382,18.7003,20.0869,19.0644,20.492,25.5189},{1,2,3,4,5,6,7,8,9,10,11},4,0)",
+                Near(0.550_418_946_986, 1e-6),
+                "measured: the same formula in a desktop spreadsheet",
+            ),
+            (
+                "=FORECAST.ETS.STAT({10.6158,6.3563,9.4662,8.6356,7.5227,11.9382,18.7003,20.0869,19.0644,20.492,25.5189},{1,2,3,4,5,6,7,8,9,10,11},5,0)",
+                Near(0.086_853_036_548, 1e-6),
+                "measured: the same formula in a desktop spreadsheet",
+            ),
+            (
+                "=FORECAST.ETS.STAT({10.6158,6.3563,9.4662,8.6356,7.5227,11.9382,18.7003,20.0869,19.0644,20.492,25.5189},{1,2,3,4,5,6,7,8,9,10,11},6,0)",
+                Near(1.879_726_572_204, 1e-6),
+                "measured: the same formula in a desktop spreadsheet",
+            ),
+            (
+                "=FORECAST.ETS.STAT({10.6158,6.3563,9.4662,8.6356,7.5227,11.9382,18.7003,20.0869,19.0644,20.492,25.5189},{1,2,3,4,5,6,7,8,9,10,11},7,0)",
+                Near(2.092_544_561_438, 1e-6),
+                "measured: the same formula in a desktop spreadsheet",
             ),
         ],
     );

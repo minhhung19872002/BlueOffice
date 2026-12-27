@@ -449,3 +449,120 @@ fn table_names_follow_the_defined_name_rules() {
     assert!(!valid_table_name("a b"));
     assert!(!valid_table_name(""));
 }
+
+#[test]
+fn the_table_of_a_copied_sheet_is_not_named_like_a_cell() {
+    let table = |name: &str| Table {
+        name: name.into(),
+        display_name: name.into(),
+        range: r("A1:B3"),
+        ..Table::default()
+    };
+    let mut wb = Workbook::default();
+    wb.sheets.push(Worksheet {
+        name: "S".into(),
+        tables: vec![table("Phu"), table("Sales")],
+        ..Worksheet::default()
+    });
+    let i = crate::sheets::copy_sheet(&mut wb, 0).unwrap();
+    let names: Vec<_> = wb.sheets[i].tables.iter().map(|t| &t.name).collect();
+    assert_eq!(names, ["Phu_2", "Sales2"]);
+}
+
+// ECMA-376 Part 1, §18.3.1.2 autoFilter, §18.3.2.7 filterColumn, §18.3.1.92 sortState.
+#[test]
+fn a_table_filter_follows_its_cells() {
+    let xml = |range: &str, ids: [u32; 2], sort: &str| {
+        format!(
+            "<autoFilter ref=\"{range}\"><filterColumn colId=\"{}\"><filters><filter val=\"x\"/></filters></filterColumn><filterColumn colId=\"{}\"/><sortState ref=\"{sort}\"><sortCondition ref=\"{sort}\"/></sortState></autoFilter>",
+            ids[0], ids[1]
+        )
+    };
+    let book = || {
+        let mut wb = Workbook::new();
+        wb.sheets[0].tables.push(Table {
+            range: r("B2:D6"),
+            columns: (1..=3)
+                .map(|id| TableColumn {
+                    id,
+                    name: format!("c{id}"),
+                    ..TableColumn::default()
+                })
+                .collect(),
+            auto_filter: Some(xml("B2:D6", [0, 2], "D3:D6")),
+            ..Table::default()
+        });
+        wb
+    };
+    let adj = BoFormula::new();
+    let filter = |wb: &Workbook| wb.sheets[0].tables[0].auto_filter.clone().unwrap();
+    let mut wb = book();
+    crate::ops::insert_cols(&mut wb, 0, 2, 1, &adj).unwrap();
+    assert_eq!(filter(&wb), xml("B2:E6", [0, 3], "E3:E6"));
+    crate::ops::insert_rows(&mut wb, 0, 3, 2, &adj).unwrap();
+    assert_eq!(filter(&wb), xml("B2:E8", [0, 3], "E3:E8"));
+    let mut wb = book();
+    crate::ops::delete_cols(&mut wb, 0, 3, 1, &adj).unwrap();
+    assert_eq!(
+        filter(&wb),
+        "<autoFilter ref=\"B2:C6\"><filterColumn colId=\"0\"><filters><filter val=\"x\"/></filters></filterColumn></autoFilter>"
+    );
+}
+
+/// Table T at A1:C3 (columns c1 to c3), formulas about it in E1 to E4.
+fn table_with_formulas() -> Workbook {
+    let mut wb = Workbook::new();
+    wb.sheets[0].tables.push(Table {
+        name: "T".into(),
+        display_name: "T".into(),
+        range: r("A1:C3"),
+        columns: (1..=3)
+            .map(|id| TableColumn {
+                id,
+                name: format!("c{id}"),
+                calculated_formula: (id == 3).then(|| "T[[#This Row],[c1]]*2".into()),
+                ..TableColumn::default()
+            })
+            .collect(),
+        ..Table::default()
+    });
+    for (at, f) in [
+        ("E1", "SUM(T[c1])"),
+        ("E2", "SUM(T[c2])"),
+        ("E3", "SUM(T[[c1]:[c3]])"),
+        ("E4", "ROWS(T)"),
+    ] {
+        set_formula(&mut wb, at, f);
+    }
+    wb
+}
+
+// ECMA-376 Part 1, §18.17.6.2: a structured reference names a column of the table.
+#[test]
+fn references_to_deleted_table_columns_are_errors() {
+    let adj = BoFormula::new();
+    let mut wb = table_with_formulas();
+    crate::ops::delete_cols(&mut wb, 0, 0, 1, &adj).unwrap();
+    let columns = &wb.sheets[0].tables[0].columns;
+    assert_eq!(columns[1].calculated_formula.as_deref(), Some("#REF!*2"));
+    assert_eq!(formula(&wb, "D1"), "SUM(#REF!)");
+    assert_eq!(formula(&wb, "D2"), "SUM(T[c2])");
+    assert_eq!(formula(&wb, "D3"), "SUM(T[[c2]:[c3]])");
+    assert_eq!(formula(&wb, "D4"), "ROWS(T)");
+    let mut wb = table_with_formulas();
+    crate::ops::delete_cols(&mut wb, 0, 0, 3, &adj).unwrap();
+    assert_eq!(wb.sheets[0].tables.len(), 0);
+    assert_eq!(formula(&wb, "B4"), "ROWS(#REF!)");
+}
+
+#[test]
+fn cells_moved_beside_a_table_leave_its_columns() {
+    let adj = BoFormula::new();
+    for insert in [true, false] {
+        let mut wb = table_with_formulas();
+        let before = wb.sheets[0].tables.clone();
+        crate::ops::shift_cells(&mut wb, 0, r("B9:B9"), false, insert, &adj).unwrap();
+        assert_eq!(wb.sheets[0].tables, before);
+        assert_eq!(formula(&wb, "E1"), "SUM(T[c1])");
+    }
+}

@@ -347,6 +347,11 @@ fn accessibility(wb: &Workbook, pkg: &PackageScan) -> Vec<Issue> {
     out
 }
 
+/// The compatibility rows of `wb` alone.
+pub(crate) fn features(wb: &Workbook) -> Vec<super::CompatItem> {
+    compatibility(wb, &scan(wb))
+}
+
 fn compatibility(wb: &Workbook, pkg: &PackageScan) -> Vec<super::CompatItem> {
     let (mut beyond, mut new_fns, mut dynamic) = (0, 0, 0);
     let (mut cf, mut adv_cf, mut dv, mut tables, mut slicers, mut timelines, mut sparklines) =
@@ -429,6 +434,30 @@ fn compatibility(wb: &Workbook, pkg: &PackageScan) -> Vec<super::CompatItem> {
             if xfs > LEGACY_XFS { xfs } else { 0 },
             LEGACY,
         ),
+        compat::item(
+            Feature::SmartArt,
+            wb.sheets.iter().map(|ws| ws.diagrams.len()).sum(),
+            BOTH,
+        ),
+        compat::item(
+            Feature::FormControls,
+            wb.sheets.iter().map(|ws| ws.form_controls.len()).sum(),
+            ODF,
+        ),
+        compat::item(
+            Feature::Queries,
+            crate::sheet::query_cmd::count_queries(wb),
+            BOTH,
+        ),
+        compat::item(
+            Feature::Scenarios,
+            (wb.sheets.iter())
+                .filter_map(|ws| ws.scenarios.as_ref())
+                .map(|s| s.items.len())
+                .sum(),
+            ODF,
+        ),
+        compat::item(Feature::Macros, pkg.macros, ODF),
     ]
 }
 

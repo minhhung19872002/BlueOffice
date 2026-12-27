@@ -409,7 +409,7 @@ export interface RangeFormat {
   hasRows: boolean;
   hasCols: boolean;
   edges: Record<EdgeName, EdgeLine | null>;
-  normalFont: [string, number];
+  normalFont: [string, number, string?];
   customFormats: string[];
 }
 
@@ -439,6 +439,9 @@ export interface CellFormatState {
   underline: string;
   strike: boolean;
   fontColor: string;
+  /** The colours as a patch takes them: `RRGGBB@index,tint` for one of the theme. */
+  fontColorText?: string;
+  fillColorText?: string;
   fillColor: string;
   hAlign: string;
   vAlign: string;
@@ -572,6 +575,8 @@ export interface SpecialCells {
   ranges: SheetRange[];
   /** More separate ranges than a selection holds. */
   tooMany: boolean;
+  /** Precedents and dependents of another sheet. */
+  sheet?: number;
 }
 
 /** A search with everything the Find dialog offers. `query`: `*`, `?` and `~`. */
@@ -781,6 +786,8 @@ export interface PivotFieldOptions {
   sortBy: number | null;
   /** Hidden item indices. */
   hidden: number[];
+  /** Collapsed item indices; left out in an update, they stay as they are. */
+  collapsed?: number[];
 }
 
 /** ECMA-376 `ST_PivotFilterType` values used by label, value and top-N filters. */
@@ -964,6 +971,11 @@ export interface PivotInfo {
   name: string;
   /** Other pivot tables on the same cache (shared groupings and calculated fields). */
   sharedWith?: { sheet: number; sheetName: string; name: string }[];
+  /**
+   * The + / − buttons in front of the outer items: row, column and the left edge of the button
+   * in points from the edge of the cell where the text starts.
+   */
+  drill?: [number, number, number][];
   /** The value cells of the report (`null` without value fields). */
   dataArea?: SheetRange | null;
   location: SheetRange;
@@ -1012,6 +1024,15 @@ export interface PivotInfo {
   /** Calculated items (`calculatedItems`). */
   calcItems: { field: number; name: string; formula: string }[];
 }
+
+/**
+ * Cells named by a text (`goTo`), or why it names none: `known` = a name nothing has yet,
+ * `valid` = neither cells nor a name, `hidden` = on a hidden sheet, `cells` = a name of
+ * something else.
+ */
+export type SheetTarget =
+  | { sheet: number; ranges: SheetRange[]; not?: undefined }
+  | { not: 'known' | 'valid' | 'hidden' | 'cells' };
 
 export interface CellAt {
   sheet: number;
@@ -1105,6 +1126,14 @@ export interface SheetShapeText {
   wrap: boolean;
   /** Degrees. */
   rotation: number;
+}
+
+/** Copied cells as they go to other windows (`data`) and programs (`html`). */
+export interface SheetClipData {
+  data?: string;
+  html?: string;
+  /** Too much of it for more than text, or without its pictures. */
+  left: boolean;
 }
 
 /** A sheet editing command (`bo_engine::sheet::SheetCommand`). */
@@ -1333,6 +1362,8 @@ export type SheetCommand =
       values?: Partial<Record<ValueKind, boolean>>;
       /** Only the cells sharing the rule of the active cell; only direct links. */
       same?: boolean;
+      /** Precedents and dependents: on the sheet the first link leads to. */
+      first?: boolean;
     }
   /** Every cell a search finds → {@link FoundCells}. */
   | { cmd: 'findCells'; spec: FindSpec }
@@ -1629,8 +1660,17 @@ export type SheetCommand =
       at?: CellAt | null;
     }
   | { cmd: 'names' }
+  /** The fonts the lists offer → {@link FontChoice}s. */
+  | { cmd: 'fontList' }
   | { cmd: 'resolve'; sheet: number; text: string }
-  | { cmd: 'copy'; sheet: number; range: SheetRange; cut?: boolean }
+  /** What a text of the name box or of Go To stands for (`SheetTarget`). */
+  | { cmd: 'goTo'; sheet: number; text: string; row: number; col: number }
+  /** `areas`: the other selected ranges, copied as one block with `range`. */
+  | { cmd: 'copy'; sheet: number; range: SheetRange; cut?: boolean; areas?: SheetRange[] }
+  /** The copied cells for other windows and programs, right after `copy`: {@link SheetClipData}. */
+  | { cmd: 'clipData'; name: string }
+  /** Cells another window (`data`) or program (`html`) copied, as the copied ones: `{ taken }`. */
+  | { cmd: 'takeClip'; data?: string; html?: string; xml?: string }
   | {
       cmd: 'paste';
       sheet: number;
@@ -1670,6 +1710,8 @@ export type SheetCommand =
       dest?: CellAt | null;
       labels?: PivotLabels;
     } & Partial<PivotAreas>)
+  /** Rows in whole pixels of a screen of `ppp` device pixels a point at 100 % zoom → `{ changed }`. */
+  | { cmd: 'displayScale'; ppp?: number }
   | { cmd: 'pivots'; sheet: number }
   /** Styles of the PivotTable gallery with preview colours → `TableStyleEntry[]`. */
   | { cmd: 'pivotStyles' }
@@ -1917,6 +1959,16 @@ export type SheetCommand =
       col: number;
       /** Base name of the new sheet. */
       name?: string;
+      labels?: PivotLabels;
+    }
+  /** Expand or collapse the outer pivot item with its label in a cell, or a whole `field`. */
+  | {
+      cmd: 'pivotDrill';
+      sheet: number;
+      row: number;
+      col: number;
+      field?: number;
+      state?: 'expand' | 'collapse' | 'toggle';
       labels?: PivotLabels;
     }
   /** Hide items of a pivot field (a report filter: show the others), by item index. */

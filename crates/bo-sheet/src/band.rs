@@ -6,7 +6,7 @@
 use crate::calc::Dimension;
 use crate::formula::array_range;
 use crate::shift::RefShift;
-use bo_model::sheet::{CellRange, CellRef, Worksheet};
+use bo_model::sheet::{CellRange, CellRef, FormulaKind, Worksheet};
 
 /// A change of rows, columns, or of the cells of a band.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -156,6 +156,32 @@ impl Shift {
         out
     }
 
+    /// Deleted rows with all the data rows of a table whose header or totals row stays: the
+    /// table keeps its first data row, emptied. Returns the cells to empty and the change that
+    /// deletes the other rows (`None`: there are no others).
+    #[must_use]
+    pub fn keep_data_row(self, ws: &Worksheet) -> Option<(CellRange, Option<Self>)> {
+        let s = self.shift;
+        if s.insert || s.dim != Dimension::Rows {
+            return None;
+        }
+        let end = s.at.saturating_add(s.count);
+        ws.tables.iter().find(|t| {
+            self.whole(t.range)
+                && self.range(t.range).is_some()
+                && crate::table::data_rows(t).is_some_and(|(a, b)| s.at == a && b < end)
+        })?;
+        let rest = (s.count > 1).then(|| Shift {
+            shift: RefShift::new(s.dim, s.at + 1, s.count - 1, false),
+            band: self.band,
+        });
+        let (a, b) = self.band.unwrap_or((0, bo_model::sheet::MAX_COLS - 1));
+        Some((
+            CellRange::new(CellRef::new(s.at, a), CellRef::new(s.at, b)),
+            rest,
+        ))
+    }
+
     /// The first cell of `sqref` that is still there, by its old place: the relative
     /// references of a rule are written for the first cell (§18.3.1.10 `cfRule`, §18.3.1.32
     /// `dataValidation`).
@@ -196,7 +222,7 @@ impl Shift {
         ))
     }
 
-    /// Why the change cannot be made on `ws`, if so. An array formula entered over several
+    /// Why the change cannot be made on `ws`, if so. An array formula or data table over several
     /// cells is changed whole or not at all: no cells can be inserted into it or deleted
     /// from it. Tables and pivot reports are not torn by a band.
     #[must_use]
@@ -207,11 +233,29 @@ impl Shift {
         {
             return Some(Blocked::Table);
         }
+        // The header row goes only with the whole table: its cells hold the column names.
+        if (ws.tables.iter()).any(|t| {
+            crate::table::has_header(t)
+                && self.shift.dim == Dimension::Rows
+                && self.whole(t.range)
+                && self.cell(t.range.first).is_none()
+                && self.range(t.range).is_some()
+        }) {
+            return Some(Blocked::Table);
+        }
         let size = |r: CellRange| (r.last.row - r.first.row, r.last.col - r.first.col);
         (ws.cells.values())
             .filter_map(|c| c.formula.as_ref())
             .filter(|f| !f.dynamic)
-            .filter_map(array_range)
+            .filter_map(|f| match &f.kind {
+                // With the row above and the column on the left, which hold its values.
+                FormulaKind::DataTable { range } => CellRange::parse(range).map(|mut r| {
+                    r.first.row = r.first.row.saturating_sub(1);
+                    r.first.col = r.first.col.saturating_sub(1);
+                    r
+                }),
+                _ => array_range(f),
+            })
             .filter(|r| r.first != r.last)
             .any(|r| self.cuts(r) || self.range(r).is_some_and(|n| size(n) != size(r)))
             .then_some(Blocked::Array)

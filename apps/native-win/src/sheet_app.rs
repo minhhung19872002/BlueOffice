@@ -773,6 +773,9 @@ impl Shell {
         else {
             return false;
         };
+        if ext == "ods" && !self.accepts_ods_losses() {
+            return false;
+        }
         let sheet = self.view.view().sheet();
         let engine = self.view.view_mut().engine_mut();
         let bytes = if ext == "pdf" {
@@ -801,6 +804,22 @@ impl Shell {
                 false
             }
         }
+    }
+
+    /// Names what an OpenDocument copy would leave out and asks; true when nothing is lost.
+    fn accepts_ods_losses(&mut self) -> bool {
+        let Ok(lost) = self.view.view_mut().engine_mut().lost_as_ods() else {
+            // The save itself tells what is wrong.
+            return true;
+        };
+        let names: Vec<String> = lost
+            .iter()
+            .filter_map(|f| {
+                let key = serde_json::to_value(f.feature).ok()?;
+                Some(format!("inspect.feature.{}", key.as_str()?))
+            })
+            .collect();
+        close::accept_losses(self.hwnd, APP, self.view.strings(), &names)
     }
 
     fn browse_open() {
@@ -846,10 +865,15 @@ impl Shell {
                     text,
                     html,
                     internal,
-                } => win32::set_clipboard(&text, &html, &internal),
+                } => crate::sheet_clip::set_cells(&text, &html, &internal),
                 Request::Paste => {
-                    let (_, _, text) = win32::read_clipboard();
-                    redraw |= self.view.paste(text);
+                    let (cells, there) = crate::sheet_clip::read_cells();
+                    redraw |= self.view.paste_forms(
+                        cells.as_deref(),
+                        there.xml.as_deref(),
+                        there.html.as_deref(),
+                        there.text,
+                    );
                 }
                 Request::New => spawn_self(None),
                 Request::Open => {

@@ -101,45 +101,47 @@ pub fn text_lines(g: &TextGeometry, body: &str) -> Vec<TextLine> {
         .collect()
 }
 
+/// Degrees the text of a shape is turned by in its box (§21.1.2.1.1 bodyPr@vert).
+fn turn(pres: &Presentation, slide: usize, s: &Shape) -> f64 {
+    bo_pptx::text_turn(&effective_body(&chain(pres, Level::Slide(slide), s)))
+}
+
 /// Box in which the text is laid out: the shape box turned upside down when
-/// the shape is flipped vertically (text is never mirrored, §20.1.7.6 xfrm).
-pub fn text_box(p: &Placed, node: &ShapeNode) -> BoxR {
-    let flip_v = match node {
-        ShapeNode::Shape(s) => s
-            .props
-            .xfrm
-            .as_ref()
-            .and_then(|x| x.flip_v)
-            .unwrap_or(false),
-        _ => false,
+/// the shape is flipped vertically (text is never mirrored, §20.1.7.6 xfrm), and on its
+/// side when the text runs down or up the page.
+pub fn text_box(pres: &Presentation, slide: usize, p: &Placed, node: &ShapeNode) -> BoxR {
+    let ShapeNode::Shape(s) = node else {
+        return p.b;
+    };
+    let flip_v = s.props.xfrm.as_ref().and_then(|x| x.flip_v) == Some(true);
+    let turn = turn(pres, slide, s);
+    let (w, h) = if turn == 0.0 {
+        (p.b.w, p.b.h)
+    } else {
+        (p.b.h, p.b.w)
     };
     BoxR {
-        rot: if flip_v { p.b.rot + 180.0 } else { p.b.rot },
+        w,
+        h,
+        rot: p.b.rot + turn + if flip_v { 180.0 } else { 0.0 },
         ..p.b
     }
 }
 
-/// Caret geometry of a shape's text in its box `b` ([`text_box`]), and the box its lines lie
-/// in: `b` turned with the text (§21.1.2.1.1 bodyPr@vert).
+/// Caret geometry of a shape's text in its [`text_box`].
 pub fn geometry(
     pres: &Presentation,
     slide: usize,
     s: &Shape,
     b: &BoxR,
     fonts: &mut FontManager,
-) -> Option<(TextGeometry, BoxR)> {
-    let g = bo_pptx::shape_text_geometry(pres, slide, s, b.w, b.h, fonts)?;
-    let turned = if g.turn == 0.0 {
-        *b
+) -> Option<TextGeometry> {
+    let (w, h) = if turn(pres, slide, s) == 0.0 {
+        (b.w, b.h)
     } else {
-        BoxR {
-            w: b.h,
-            h: b.w,
-            rot: b.rot + g.turn,
-            ..*b
-        }
+        (b.h, b.w)
     };
-    Some((g, turned))
+    bo_pptx::shape_text_geometry(pres, slide, s, w, h, fonts)
 }
 
 fn local_to_slide(b: &BoxR, x: f64, y: f64) -> (f64, f64) {
@@ -213,14 +215,21 @@ pub fn autofit(
         Some(Autofit::Shape) => {
             let g = bo_pptx::shape_text_geometry(pres, slide, s, b.w, b.h, fonts)?;
             let h = g.content_height.max(1.0);
-            if g.turn != 0.0 {
-                if (h - b.w).abs() < 0.5 {
+            let turn = bo_pptx::text_turn(&body);
+            if turn != 0.0 {
+                // The lines of turned text widen the box; the side at the anchor stays
+                // (measured, layout round 18).
+                let grow = h - b.w;
+                if grow.abs() < 0.5 {
                     return None;
                 }
-                // Measured: `vert` grows to the left, `vert270` and stacked columns to the right.
-                let from_right = g.turn < 180.0 && !g.reversed;
-                let dx = (h - b.w) / if from_right { -2.0 } else { 2.0 };
-                let (cx, cy) = b.to_slide(dx, 0.0);
+                let to_left = turn == 90.0 && body.vert.as_deref() != Some("mongolianVert");
+                let dx = match body.anchor.as_deref() {
+                    Some("ctr") => 0.0,
+                    Some("b") => -grow / 2.0,
+                    _ => grow / 2.0,
+                };
+                let (cx, cy) = b.to_slide(if to_left { -dx } else { dx }, 0.0);
                 return Some(BoxR { cx, cy, w: h, ..*b });
             }
             if (h - b.h).abs() < 0.5 {

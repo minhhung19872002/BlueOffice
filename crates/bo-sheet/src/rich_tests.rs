@@ -1,9 +1,10 @@
 //! Text in several fonts against the sizes the reference gives the same thirteen cells at
 //! 120 dpi (measured black-box).
 use crate::fit::{fit_cell, Screen};
-use crate::geometry::{SheetGeometry, SheetMetrics, Viewport};
+use crate::geometry::{SheetGeometry, SheetMetrics};
 use crate::numfmt::Locale;
 use crate::render::{render_viewport, RenderOptions};
+use crate::viewport::Viewport;
 use bo_model::sheet::{
     Cell, CellAlignment, CellValue, CellXf, Font, SheetColor, TextRun, Workbook, Worksheet,
 };

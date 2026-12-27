@@ -1154,6 +1154,16 @@ fn review_tab_comments_and_sheet_protection() {
 }
 
 #[test]
+fn the_status_bar_names_a_circular_reference() {
+    let mut w = window();
+    put(&mut w, &[(0, 0, "1"), (0, 1, "=B1+A1")]);
+    assert_eq!(w.circular, "Circular Reference: B1");
+    assert_eq!(shown(&w, 0, 1), "0");
+    put(&mut w, &[(0, 1, "=A1")]);
+    assert_eq!(w.circular, "");
+}
+
+#[test]
 fn manual_calculation_waits_for_f9() {
     let mut w = window();
     put(&mut w, &[(0, 0, "1"), (0, 1, "=A1+1")]);

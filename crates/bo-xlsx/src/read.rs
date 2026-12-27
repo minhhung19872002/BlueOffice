@@ -226,7 +226,10 @@ pub fn read_xlsx_with_limits(bytes: &[u8], limits: &Limits) -> Result<Workbook> 
                         if !t.rels.is_empty() {
                             mark(&rels_part_name(abs));
                         }
-                        ws.tables.push(t);
+                        // A table without columns is none.
+                        if !t.columns.is_empty() {
+                            ws.tables.push(t);
+                        }
                         mark(abs);
                     }
                 }
@@ -656,7 +659,6 @@ fn read_table(data: &[u8], part: &str) -> Result<Table> {
         ..Table::default()
     };
     if empty {
-        fit_table_columns(&mut t);
         return Ok(t);
     }
     let mut prev = String::new();
@@ -696,20 +698,23 @@ fn read_table(data: &[u8], part: &str) -> Result<Table> {
 }
 
 /// One column for each column of the range (§18.5.1.2 `ref`), as all that works on tables
-/// expects. In a damaged file the shorter of both counts, so that a wide range alone does not
-/// fill the memory.
+/// expects. In a damaged file the shorter of both counts, for the filter too: other programs
+/// repair a file where they differ.
 fn fit_table_columns(t: &mut Table) {
-    if t.columns.is_empty() {
-        t.columns.push(TableColumn {
-            id: 1,
-            name: "Column1".into(),
-            ..TableColumn::default()
-        });
+    let width = t.range.cols();
+    t.columns.truncate(width as usize);
+    let columns = u32::try_from(t.columns.len()).unwrap_or(width);
+    if columns == width || columns == 0 {
+        return;
     }
-    t.columns.truncate(t.range.cols() as usize);
-    // At most as wide as the range, which is made of 32-bit numbers.
-    let wide = u32::try_from(t.columns.len()).unwrap_or(1);
-    t.range.last.col = t.range.first.col + wide - 1;
+    t.range.last.col = t.range.first.col + columns - 1;
+    let filter = t.auto_filter.take();
+    let filter = filter.and_then(|x| crate::autofilter::parse_auto_filter_xml(&x));
+    t.auto_filter = filter.map(|mut f| {
+        f.range.last.col = f.range.last.col.min(t.range.last.col);
+        f.columns.retain(|c| c.col_id < columns);
+        crate::autofilter::auto_filter_xml(&f)
+    });
 }
 
 /// §18.5.1.3 tableColumn.

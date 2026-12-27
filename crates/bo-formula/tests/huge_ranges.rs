@@ -120,25 +120,64 @@ fn large_array_formulas_do_not_overlap() {
     assert_eq!(column(5), [2.0; 3].map(Value::Number));
 }
 
-/// A large array formula that reads its own cells: it settles instead of filling them again
-/// and again, and iterative calculation does fewer rounds.
+/// A large array formula that reads its own cells is a circular reference: 0 without
+/// iteration, and all the rounds asked for with it.
 #[test]
-fn a_large_array_formula_in_a_circle_settles() {
-    let book = |iterative| {
+fn a_large_array_formula_in_a_circle() {
+    let book = |iterative, reads: &str| {
         let mut wb = Workbook::new();
         let s = wb.add_sheet("S");
         wb.set_iterative(iterative);
-        wb.set_formula(s, 0, 5, "SUM(A:A)").unwrap();
-        wb.set_array_formula(s, 0, 0, "F1*0+1", 70_000, 1).unwrap();
+        wb.set_formula(s, 0, 5, reads).unwrap();
+        wb.set_array_formula(s, 0, 0, "F1+1", 70_000, 1).unwrap();
+        wb.set_formula(s, 0, 6, "A60000*2").unwrap();
         wb.recalculate();
-        (wb.value(s, 69_999, 0), wb.value(s, 0, 5))
+        assert_eq!(wb.circular_references().len(), 2, "{reads}");
+        assert!(!wb.iteration_cut_short());
+        [(69_999, 0), (0, 5), (0, 6)].map(|(r, c)| wb.value(s, r, c))
     };
-    let circle = Value::Error(ErrorKind::Calc);
-    assert_eq!(book(None), (circle.clone(), circle));
-    let some = bo_formula::IterativeConfig {
-        max_iterations: 5,
+    let some = |max_iterations| {
+        Some(bo_formula::IterativeConfig {
+            max_iterations,
+            max_change: 0.001,
+        })
+    };
+    // Through the first cell of the array or only through another one.
+    for reads in ["MAX(A:A)", "A500"] {
+        assert_eq!(book(None, reads), [0.0; 3].map(Value::Number), "{reads}");
+        for n in [1, 7] {
+            let [last, _, reader] = book(some(n), reads);
+            let Value::Number(rounds) = last else {
+                panic!("{last:?}");
+            };
+            // One more or less for the order within a round.
+            assert!(
+                (rounds - f64::from(n)).abs() <= 1.0,
+                "{reads} {n}: {rounds}"
+            );
+            assert_eq!(reader, Value::Number(rounds * 2.0));
+        }
+    }
+}
+
+/// Iteration that fills far too many cells ends, and that is told.
+#[test]
+#[ignore = "fills 134 million cells"]
+fn iteration_of_a_huge_array_is_cut_short() {
+    let mut wb = Workbook::new();
+    let s = wb.add_sheet("S");
+    wb.set_iterative(Some(bo_formula::IterativeConfig {
+        max_iterations: 32_767,
         max_change: 0.001,
+    }));
+    wb.set_array_formula(s, 0, 0, "A5+1", 1_048_576, 4).unwrap();
+    wb.recalculate();
+    assert!(wb.iteration_cut_short());
+    let Value::Number(n) = wb.value(s, 0, 0) else {
+        panic!("a number");
     };
-    let want = (Value::Number(1.0), Value::Number(70_000.0));
-    assert_eq!(book(Some(some)), want);
+    assert!((20.0..40.0).contains(&n), "{n}");
+    wb.set_array_formula(s, 0, 0, "1+1", 2, 1).unwrap();
+    wb.recalculate();
+    assert!(!wb.iteration_cut_short());
 }

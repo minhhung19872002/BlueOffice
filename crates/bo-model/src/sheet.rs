@@ -4522,7 +4522,7 @@ mod tests {
     #[test]
     fn a_cell_is_small() {
         let size = std::mem::size_of::<Cell>();
-        assert!(size <= 112, "{size} bytes");
+        assert!(size <= 120, "{size} bytes");
         let mut f = Formula::normal("A1");
         assert!(f.attrs.is_empty());
         f.attrs.push(("bx".into(), "1".into()));

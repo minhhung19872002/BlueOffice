@@ -362,7 +362,12 @@ impl crate::Engine {
         let mut out = Outcome::default();
         let pres = self.pres.as_mut().ok_or(EngineError::NoDocument)?;
         self.slides.clamp(pres);
+        let depth = self.slides.undo.len();
         self.slides.mutate(pres, &mut out, |tx, _| change(tx, cmd));
+        // Guides shown or snapping switched do not ask for saving; spacing and guides do.
+        if cmd.spacing.is_none() && cmd.guides.is_none() {
+            self.slides.mark_view_only(depth);
+        }
         let mut r = self.finish_slide_command(out)?;
         r.collab = self.slide_collab_after_edit();
         Ok(r)

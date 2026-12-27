@@ -5842,6 +5842,15 @@ impl SheetEngine {
                     })
             });
         if stale {
+            // Manual calculation with calcPr/@calcOnSave (§18.2.2): calculate first, so that the
+            // stored pictures and chart values below are those of the saved cells.
+            if let Some(wb) = self.wb.as_deref_mut() {
+                let calc = bo_sheet::calcopts::CalcSettings::read(wb);
+                if calc.calc_on_save && self.live.needs_calculation() {
+                    self.live.calculate(wb, None);
+                    self.invalidate(None);
+                }
+            }
             self.store_linked_pictures();
             if let Some(wb) = self.wb.as_deref_mut() {
                 if wb
@@ -5859,12 +5868,6 @@ impl SheetEngine {
                 bo_sheet::formctl::sync_from_links(wb);
                 // Connections and query tables of the Get & Transform queries (§18.12–13).
                 query_cmd::sync_ecma_parts(wb);
-                // Manual calculation with calcPr/@calcOnSave (§18.2.2): calculate first.
-                let calc = bo_sheet::calcopts::CalcSettings::read(wb);
-                if calc.calc_on_save && self.live.needs_calculation() {
-                    self.live.calculate(wb, None);
-                    self.invalidate(None);
-                }
             }
         }
         let wb = self.wb()?;

@@ -918,6 +918,8 @@ export interface PivotLabels {
   grandTotal?: string;
   /** Header of the one value column in the classic layout. */
   total?: string;
+  /** Grand total of one of several value fields; `{value}` is replaced by its name. */
+  totalOf?: string;
   values?: string;
   all?: string;
   multiple?: string;

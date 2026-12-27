@@ -5,13 +5,6 @@ const MENU_OF: Record<string, string> = {
   'slide.duplicate': 'slide.new',
   'slide.fromOutline': 'slide.new',
   'slide.reuse': 'slide.new',
-  'slide.delete': 'slide.new',
-  'slide.hide': 'slide.new',
-  'slide.moveUp': 'slide.new',
-  'slide.moveDown': 'slide.new',
-  'slide.copy': 'slide.new',
-  'slide.cut': 'slide.new',
-  'slide.paste': 'slide.new',
   'section.add': 'slide.section',
   'section.moveDown': 'slide.section',
   'insert.rect': 'insert.shapes',
@@ -54,6 +47,9 @@ export async function slideCommand(page: Page, id: string): Promise<Locator> {
     await screen.getByRole('button', { name: /^(Xuất|Export)$/ }).click();
     return screen.locator(`[data-command="${id}"]`);
   }
+  // Hide Slide is on the Slide Show tab.
+  if (id === 'slide.hide')
+    await page.locator('[data-testid="ribbon"] [role="tab"][data-tab="slideShow"]').click();
   const menu = MENU_OF[id];
   if (!menu) return page.locator(`[data-command="${id}"]`).first();
   const panel = page.getByTestId(`${menu}-menu-panel`);

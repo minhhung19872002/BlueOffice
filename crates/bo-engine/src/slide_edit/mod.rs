@@ -53,6 +53,7 @@ pub mod keep_source;
 mod layout_look;
 pub mod master;
 pub mod master_elements;
+pub mod math;
 pub mod media;
 pub mod media_playback;
 pub mod model3d;
@@ -881,7 +882,8 @@ pub enum SlideCommand {
         /// LaTeX rather than UnicodeMath.
         #[serde(default)]
         latex: bool,
-        /// Box in points (default: the middle of the slide, as large as the equation).
+        /// Box in points. Default: in the text being edited or of the selected shape, else a box
+        /// of its own near the middle of the slide.
         #[serde(default)]
         rect: Option<Rect>,
     },
@@ -1127,6 +1129,23 @@ impl SlideCommand {
             _ => false,
         }
     }
+    /// Commands that keep the caret in an equation.
+    fn keeps_math(&self) -> bool {
+        matches!(
+            self,
+            SlideCommand::State
+                | SlideCommand::HistoryLen
+                | SlideCommand::MergeHistory { .. }
+                | SlideCommand::CommentList
+                | SlideCommand::SelectionPicture
+                | SlideCommand::ShapeBoxes
+                | SlideCommand::Equation { .. }
+                | SlideCommand::HeaderFooterInfo
+                | SlideCommand::Undo
+                | SlideCommand::Redo
+        )
+    }
+
     /// Commands that keep the text selection of the shape being edited.
     fn keeps_text_selection(&self) -> bool {
         matches!(
@@ -1142,6 +1161,8 @@ impl SlideCommand {
                 | SlideCommand::CommentList
                 | SlideCommand::SelectionPicture
                 | SlideCommand::ShapeBoxes
+                | SlideCommand::Equation { .. }
+                | SlideCommand::InsertEquation { .. }
                 | SlideCommand::TextSelect { .. }
                 | SlideCommand::TextHit { .. }
                 | SlideCommand::CellTextHit { .. }
@@ -1500,6 +1521,12 @@ pub struct SlideEditResult {
     /// Text being edited inside a shape: selection, caret and highlight.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text_edit: Option<rich::TextEditOut>,
+    /// The caret inside an equation typed in place.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub math: Option<math::SlideMath>,
+    /// The gallery of `mathStructures`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub structures: Option<Vec<crate::edit::MathSection>>,
     /// Table being edited: cells and selection.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub table: Option<table::TableOut>,
@@ -1698,6 +1725,8 @@ struct Txn {
     after: SlideSel,
     /// Typing in (slide, shape): later typing there joins this transaction.
     typing: Option<(usize, u32, u8)>,
+    /// A setting of the view: it can be undone but leaves the deck as saved as it was.
+    view_only: bool,
 }
 
 /// A history state that is being written to a file.
@@ -1720,6 +1749,8 @@ pub struct SlideEditor {
     views: u32,
     /// Text selection while a shape's text is edited.
     text: Option<rich::TextSel>,
+    /// The caret inside an equation.
+    math: Option<math::Caret>,
     /// Selected cells while a table is edited.
     table: Option<table::TableSel>,
     /// Hyperlinks followed in the running show ([`bo_pptx::link_key`]).
@@ -1881,7 +1912,15 @@ impl Outcome {
 
 impl SlideEditor {
     fn state_id(&self) -> u64 {
-        self.undo.last().map_or(0, |t| t.id)
+        let last = self.undo.iter().rev().find(|t| !t.view_only);
+        last.map_or(0, |t| t.id)
+    }
+
+    /// The steps after the first `depth` only set the view.
+    fn mark_view_only(&mut self, depth: usize) {
+        for t in self.undo.iter_mut().skip(depth) {
+            t.view_only = true;
+        }
     }
 
     /// Mark the current state as saved.
@@ -1919,6 +1958,7 @@ impl SlideEditor {
         }
         let placed = place_slide(pres, self.sel.slide);
         self.sel.ids.retain(|id| find(&placed, *id).is_some());
+        self.math_clamp(pres);
         if let Some(t) = self.text {
             self.text = edit_text(pres, self.sel.slide, t).map(|s| {
                 let n = s.chars().count();
@@ -1981,6 +2021,7 @@ impl SlideEditor {
                             before,
                             after: sel.clone(),
                             typing,
+                            view_only: false,
                         });
                     }
                     self.redo.clear();
@@ -2004,6 +2045,7 @@ impl SlideEditor {
                 first.after = t.after;
                 // The joined step keeps the newest id (saved-state tracking).
                 first.id = t.id;
+                first.view_only &= t.view_only;
             }
             first.typing = None;
             self.undo.push(first);
@@ -4492,6 +4534,9 @@ impl Engine {
         if let Some(sc) = spell::SlideSpellCommand::parse(json) {
             return self.slide_spell(sc);
         }
+        if let Some(r) = self.slide_math_json(json) {
+            return r;
+        }
         if let Some(r) = self.slide_autocorrect_json(json) {
             return r;
         }
@@ -4757,6 +4802,9 @@ impl Engine {
             } else {
                 cmd
             };
+            if !cmd.keeps_math() {
+                ed.math_leave(pres, &mut out, fonts);
+            }
             if !cmd.keeps_text_selection() {
                 ed.text = None;
             }
@@ -5885,13 +5933,8 @@ impl Engine {
                     out.equation = Some(equation::describe(id, shape.map(|s| &**s), fonts));
                 }
                 SlideCommand::InsertEquation { text, latex, rect } => {
-                    let (w, h) = equation::size(&text, latex, fonts);
-                    ed.mutate(pres, &mut out, |tx, sel| {
-                        let r = place_new(tx.pres, rect, w, h);
-                        let id = next_shape_id(tx.pres, sel.slide);
-                        let n = equation::node(id, &text, latex, [r.x, r.y, r.w, r.h])?;
-                        insert_top(tx, sel, Some(n))
-                    });
+                    let content = equation::Content::Text(&text, latex);
+                    math::insert((&mut *ed, &mut *pres, &mut out, &mut *fonts), content, rect);
                 }
                 SlideCommand::SetEquation {
                     id,
@@ -5902,7 +5945,10 @@ impl Engine {
                     let target = id.or(single(&ed.sel.ids));
                     ed.mutate(pres, &mut out, |tx, sel| {
                         equation::cmd_set(tx, sel, target, index, &text, latex)?;
-                        refit_shapes(tx, sel.slide, target.as_slice(), fonts)
+                        match target {
+                            Some(id) => math::fit(tx, sel.slide, id, fonts),
+                            None => Ok(()),
+                        }
                     });
                 }
                 SlideCommand::ChartSource { id, range, by_row } => {
@@ -6510,6 +6556,7 @@ impl Engine {
         let mut selection = Vec::new();
         let mut format = None;
         let mut text_edit = None;
+        let math = math::state(ed, pres, &mut self.fonts);
         if let Some((t, rc)) = ed.text.and_then(|t| Some((t, t.cell?))) {
             if let (Some(p), Some(tbl)) = (find(&placed, t.id), table_of(pres, slide, t.id)) {
                 let s = cell_shape(&tbl, rc);
@@ -6738,6 +6785,8 @@ impl Engine {
             error: out.error,
             collab: None,
             text_edit,
+            math,
+            structures: None,
             table: table_state,
             table_format,
             view_props: view_props::read(pres),

@@ -255,7 +255,14 @@ import {
   type ChartDraft,
 } from './ChartDialog';
 import { chartSwitch } from './chartSource';
-import { equationMenu, selectedEquations, SlideEquationDialog } from './equations';
+import {
+  equationMenu,
+  registerEquationCommands,
+  selectedEquations,
+  SlideEquationDialog,
+  slideEquationTab,
+} from './equations';
+import { focusMath } from './mathEditor';
 import { ChartWindows, type ChartWindow } from './chartWindow';
 import { SaveChartTemplateDialog, layoutTexts, slideGalleryLoader } from './chartStyles';
 import { SlideCheckDocumentDialog } from './inspect';
@@ -396,7 +403,7 @@ import {
 } from './monitor';
 import { zipStore } from './zip';
 import styles from './SlideEditor.module.css';
-import { SlideOverlay, type TextEditing } from './SlideOverlay';
+import { onlyEquation, SlideOverlay, type TextEditing } from './SlideOverlay';
 import { CropOverlay } from './cropOverlay';
 import { TransparentColorPicker } from './transparentColor';
 import { autoPreview, setAutoPreview, StagePreview, type PreviewRequest } from './stagePreview';
@@ -874,6 +881,9 @@ function SlideEditorInner({
   const [commentsOpen, setCommentsOpen] = useState(false);
   /** Symbol picker panel (inserts into the text being edited, else a new text box). */
   const [symbolsOpen, setSymbolsOpen] = useState(false);
+  /** The linear form of equations is LaTeX rather than UnicodeMath. */
+  const [mathLatex, setMathLatex] = useState(false);
+  const focusEquation = useCallback(() => focusMath(slideRef.current), []);
   /** The equation box is open on these equations (none: a new one). */
   const [equationBox, setEquationBox] = useState<Awaited<
     ReturnType<typeof selectedEquations>
@@ -2135,6 +2145,41 @@ function SlideEditorInner({
   /** Give the keyboard back to the shape text after using a control. */
   /** Give the keyboard back to the slide (task panes: Escape, F6). */
   const focusSlide = useCallback(() => slideRef.current?.focus(), []);
+
+  /** Puts the caret into an equation: the one at the point, else at its end. */
+  const enterEquation = useCallback(
+    async (id: number, at?: { x: number; y: number }): Promise<boolean> => {
+      const r = await ctrl.run(
+        at ? { cmd: 'mathEnter', id, at: [at.x, at.y] } : { cmd: 'mathEnter', id, end: true },
+      );
+      if (r?.math) {
+        editingRef.current = null;
+        setEditing(null);
+        return true;
+      }
+      // Markup the caret cannot go into: the equation box edits it.
+      if (r?.error === 'mathUnsupported') setEquationBox(await selectedEquations(ctrl));
+      return false;
+    },
+    [ctrl],
+  );
+  /** A key took the caret out of an equation: on in the text around it, else on the slide. */
+  const leaveEquation = useCallback(
+    (r: SlideEditResult) => {
+      const te = r.textEdit;
+      const one = r.selection[0];
+      if (te && one) startEdit(one, undefined, { sel: [te.start, te.end] });
+      else slideRef.current?.focus();
+    },
+    [startEdit],
+  );
+
+  /** Insert › Equation: into the text of one shape, or a box of its own. */
+  const newEquation = useCallback(async () => {
+    editingRef.current = null;
+    setEditing(null);
+    await ctrl.run({ cmd: 'mathNew' });
+  }, [ctrl]);
 
   const exitEdit = useCallback(() => {
     editingRef.current = null;
@@ -4087,12 +4132,19 @@ function SlideEditorInner({
     reg.register({ id: 'insert.icon', isEnabled: deck, run: async () => setIconsOpen({}) });
     reg.register({
       id: 'insert.equation',
+      isEnabled: (s) => deck(s) && !s.multi && !s.hasTable,
+      run: newEquation,
+    });
+    reg.register({
+      id: 'equation.dialog',
       isEnabled: deck,
       run: async () => {
-        const q = (await ctrl.query({ cmd: 'equation' }))?.equation;
-        if (q) setEquationBox({ ...q, id: null, items: [] });
+        const own = await selectedEquations(ctrl);
+        const q = own ?? (await ctrl.query({ cmd: 'equation' }))?.equation;
+        if (q) setEquationBox(own ?? { ...q, id: null, items: [] });
       },
     });
+    registerEquationCommands(reg, ctrl, { latex: setMathLatex, after: focusEquation });
     reg.register({
       id: 'equation.edit',
       isEnabled: (s) => deck(s) && !!s.isEquation,
@@ -4891,7 +4943,8 @@ function SlideEditorInner({
         run,
         editText: () => {
           const one = ctrl.last?.selection[0];
-          if (one) startEdit(one, undefined, { selectAll: true });
+          if (one && onlyEquation(one)) void enterEquation(one.id);
+          else if (one) startEdit(one, undefined, { selectAll: true });
         },
         savePicture: async () => {
           const r = await ctrl.query({ cmd: 'selectionPicture' });
@@ -4901,7 +4954,7 @@ function SlideEditorInner({
           await platform.files.saveFile(fromBase64(png), `${name}.png`, 'image/png');
         },
       }),
-    [registry, run, ctrl, startEdit, platform, t],
+    [registry, run, ctrl, startEdit, enterEquation, platform, t],
   );
   useEffect(() => registerTableTools(registry, run, tableTools), [registry, run, tableTools]);
   // The style galleries are drawn in the theme of the current slide: asked again with it.
@@ -5415,7 +5468,8 @@ function SlideEditorInner({
         if ((e.key === 'Enter' || e.key === 'F2') && !mod && !e.altKey && sel.length === 1) {
           // The text of the selected shape, all of it selected.
           e.preventDefault();
-          startEdit(sel[0]!, undefined, { selectAll: true });
+          if (onlyEquation(sel[0]!)) void enterEquation(sel[0]!.id);
+          else startEdit(sel[0]!, undefined, { selectAll: true });
           return;
         }
         // Typing on a selected shape goes into its text, after what is there.
@@ -5429,7 +5483,10 @@ function SlideEditorInner({
           isTypingKey(e)
         ) {
           e.preventDefault();
-          startEdit(sel[0]!, undefined, { insert: e.key });
+          if (onlyEquation(sel[0]!)) {
+            // At the end of the equation.
+            void ctrl.run({ cmd: 'mathInsert', text: e.key });
+          } else startEdit(sel[0]!, undefined, { insert: e.key });
           return;
         }
       }
@@ -5679,6 +5736,12 @@ function SlideEditorInner({
       microphone: !!platform.media?.available().microphone,
       updates: !!platform.updates,
     };
+    const equationItem = equationMenu(
+      item('insert.equation', t('commands.insert.equation'), null),
+      ctrl,
+      () => exec('insert.equation'),
+      { label: t('commands.equation.dialog'), run: () => exec('equation.dialog') },
+    );
     const tabs = [
       ...(state.masterView ? [stacked(masterTab(rc, state))] : []),
       ...(state.pageMaster ? [pageMasterTab(t, item, state.pageMaster)] : []),
@@ -5692,16 +5755,7 @@ function SlideEditorInner({
           onClipboardPane: () => setClipPanel((o) => !o),
         }),
       ),
-      stacked(
-        insertTab(
-          rc,
-          zoomInsertItems(t, item),
-          host,
-          equationMenu(item('insert.equation', t('commands.insert.equation'), null), ctrl, () =>
-            exec('insert.equation'),
-          ),
-        ),
-      ),
+      stacked(insertTab(rc, zoomInsertItems(t, item), host, equationItem)),
       drawTab(
         t,
         item,
@@ -5774,7 +5828,25 @@ function SlideEditorInner({
         : []),
       ...(state.hasTable ? [tableDesignTab(rc, tableTab), tableLayoutTab(rc, tableTab)] : []),
       // Equation and embedded object tabs (CORE-UI-008).
-      ...slideObjectTabs(t, item, slideObjectContexts(edit?.selection)),
+      ...slideObjectTabs(
+        t,
+        item,
+        slideObjectContexts(edit?.selection),
+        slideEquationTab({
+          t,
+          ctrl,
+          menu: {
+            ...equationItem,
+            id: 'equation.menu',
+            iconName: 'insert.equation',
+            size: 'large',
+          },
+          item: (id, label) => item(id, label, null),
+          latex: mathLatex,
+          math: edit?.math,
+          after: focusEquation,
+        }),
+      ),
       stacked(viewTab(rc, aids, colorMode, openWindows)),
       helpTab(rc, host),
     ];
@@ -5820,6 +5892,8 @@ function SlideEditorInner({
     smartApi,
     masterId,
     openWindows,
+    mathLatex,
+    focusEquation,
   ]);
 
   // Context menus (CORE-UI-003): shape, picture, table, chart, text, thumbnail, empty slide.
@@ -6742,7 +6816,8 @@ function SlideEditorInner({
                         });
                       }}
                       onActivateObject={() => void objectHub.activate()}
-                      onEditEquation={() => exec('equation.edit')}
+                      onEditEquation={enterEquation}
+                      onLeaveEquation={leaveEquation}
                       peers={peers
                         .filter((p) => p.slide === shown && !p.slideOnly)
                         .map((p) => {

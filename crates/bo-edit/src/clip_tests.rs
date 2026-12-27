@@ -482,3 +482,57 @@ fn odd_tables_are_brought_into_shape() {
         assert!(s.paste_internal(bad).is_err(), "{bad}");
     }
 }
+
+fn picture(media: &str) -> RunContent {
+    let raw = serde_json::json!({
+        "media": media, "width": 952_500, "height": 476_250, "anchor": null, "crop": null,
+        "rotation": 0, "description": "Ảnh \"1\""
+    });
+    RunContent::Image(Box::new(serde_json::from_value(raw).unwrap()))
+}
+
+#[test]
+fn an_equation_alone_is_content() {
+    let math = || RunContent::Markup(Raw::new(MATH, 0));
+    let mut s = session(vec![para_of(vec![text("a"), math()]), para("sau")]);
+    let clip = copy(&mut s, (0, 1), (0, 4));
+    assert_eq!(clip.text, "x");
+    assert!(clip.html.contains(">x</span>"));
+    paste(&mut s, &clip, (1, 3));
+    let p = blocks(&s)[1].as_paragraph().unwrap();
+    let last = p.runs.iter().flat_map(|r| &r.content).next_back();
+    assert_eq!(last, Some(&math()));
+    // Pasted as text it is in the linear form.
+    select(&mut s, (1, 0), (1, 3));
+    s.paste_with(PasteMode::Text, Some(&clip.internal), None, None)
+        .unwrap();
+    let p = blocks(&s)[1].as_paragraph().unwrap();
+    assert!(p.plain_text().starts_with('x'));
+}
+
+#[test]
+fn a_picture_alone_is_content() {
+    let mut s = session(vec![para_of(vec![picture("/word/media/a.png")]), para("")]);
+    let mut doc = s.doc().clone();
+    let png = std::sync::Arc::new(b"\x89PNG....".to_vec());
+    doc.media.insert("/word/media/a.png".into(), png);
+    s = Session::new(doc);
+    let clip = copy(&mut s, (0, 0), (0, 3));
+    assert_eq!(clip.text, "");
+    assert!(clip.html.contains("src=\"data:image/png;base64,iVBORy4uLi4=\" width=\"100\" height=\"50\" alt=\"Ảnh &quot;1&quot;\""));
+    paste(&mut s, &clip, (1, 0));
+    let shown = |b: &Block| {
+        let p = b.as_paragraph().unwrap();
+        p.runs
+            .iter()
+            .flat_map(|r| &r.content)
+            .any(|c| matches!(c, RunContent::Image(i) if i.media == "/word/media/a.png"))
+    };
+    assert!(blocks(&s).iter().all(shown));
+}
+
+#[test]
+fn nothing_selected_is_no_copy() {
+    let mut s = session(vec![para("a")]);
+    assert_eq!(copy(&mut s, (0, 1), (0, 1)), crate::Clip::default());
+}

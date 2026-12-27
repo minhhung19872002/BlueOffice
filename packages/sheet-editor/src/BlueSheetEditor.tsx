@@ -7912,14 +7912,14 @@ function SheetEditorInner({
     const pivot = hit?.kind === 'cell' && pivots.sheet === sheet;
     const source = pivot ? pivotAt(pivots.list, hit.row, hit.col) : null;
     const a = source && !source.model ? source.dataArea : null;
-    const drill =
+    const onButton =
       !!a &&
       hit?.kind === 'cell' &&
       hit.row >= a.r0 &&
       hit.row <= a.r1 &&
       hit.col >= a.c0 &&
       hit.col <= a.c1;
-    if (hit?.kind === 'cell' && !drill) {
+    if (hit?.kind === 'cell' && !onButton) {
       // Edit in place with the caret where the cell was double-clicked.
       const pos = shownCell({ row: hit.row, col: hit.col }, merges);
       const text = await startEdit(true, undefined, pos, keys);

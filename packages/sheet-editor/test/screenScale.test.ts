@@ -6,6 +6,7 @@ afterEach(() => vi.unstubAllGlobals());
 it('tells the pixel ratio at once and again when the window moves to another screen', () => {
   const heard: number[] = [];
   const queries: { query: string; run: (() => void) | null }[] = [];
+  vi.stubGlobal('window', globalThis);
   vi.stubGlobal('devicePixelRatio', 1);
   vi.stubGlobal('matchMedia', (query: string) => {
     const q = { query, run: null as (() => void) | null };

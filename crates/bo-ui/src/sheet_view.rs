@@ -2014,11 +2014,7 @@ impl SheetView {
             Err(e) => {
                 // `error` says why; the next paste brings nothing instead of the copy before.
                 self.error = Some(e.to_string());
-                self.copied = None;
-                self.copy_failed = true;
-                self.foreign = false;
-                self.cut_name = None;
-                self.clip_text.clear();
+                self.forget_copy();
                 return String::new();
             }
         };
@@ -2038,6 +2034,17 @@ impl SheetView {
         }
         self.clip_text.clone_from(&out);
         out
+    }
+
+    /// Nothing is copied any more: the next paste of the own text brings nothing.
+    pub(crate) fn forget_copy(&mut self) {
+        self.copied = None;
+        self.copy_failed = true;
+        self.foreign = false;
+        self.foreign_cut = None;
+        self.cut_name = None;
+        self.clip_text.clear();
+        self.redraw_all();
     }
 
     /// The cells just copied for other windows and as a table, and whether they are all there.

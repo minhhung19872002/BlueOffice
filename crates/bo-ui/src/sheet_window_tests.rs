@@ -2608,6 +2608,28 @@ fn paste_special_leaves_charts_behind() {
     assert_eq!(charts(&w), 2, "a plain paste brings the chart");
 }
 
+/// With a chart selected neither Copy nor Cut takes the cells under the selection frame.
+#[test]
+fn a_selected_chart_is_not_taken_for_cells() {
+    let mut w = window();
+    put(&mut w, &[(0, 0, "2"), (1, 0, "3")]);
+    assert!(w.action("edit.copy", &Fixed));
+    w.take_requests();
+    assert!(w.action("chart.column", &Fixed));
+    for id in ["edit.copy", "edit.cut"] {
+        w.set_chart_selection(Some(0), false);
+        assert!(w.action(id, &Fixed));
+        assert!(!w.status.is_empty(), "{id} says so");
+        let emptied =
+            |r: &Request| matches!(r, Request::SetClipboard { text, .. } if text.is_empty());
+        assert!(w.take_requests().iter().any(emptied), "{id}");
+        w.view_mut().select((9, 0), (9, 0), (9, 0));
+        assert!(!w.paste(Some(String::new())), "{id}: not the older cells");
+        assert_eq!((input(&w, 0, 0), input(&w, 1, 0)), ("2".into(), "3".into()));
+        assert_eq!(input(&w, 9, 0), "");
+    }
+}
+
 #[test]
 fn paste_special_aspects_are_one_step() {
     let mut w = window();

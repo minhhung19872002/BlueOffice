@@ -2002,6 +2002,7 @@
       "reference": "Reference",
       "invalid": "Invalid reference"
     },
+    "chartNotCopied": "A chart cannot be copied or cut here yet. Nothing was copied.",
     "copiedPart": "Copied. It is too much to paste whole into another window: large pictures, or everything but the text, stay behind.",
     "cutLeft": "The cut cells are in the other workbook now.",
     "cutCopied": "Pasted a copy: the window these cells were cut in did not answer, so they stay there as well.",

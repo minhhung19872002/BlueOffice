@@ -1364,6 +1364,9 @@ impl SheetWindow {
             }
             "file.options" => self.open_options(),
             "edit.copy" | "edit.cut" => {
+                if self.chart_sel.is_some() {
+                    return self.no_object_copy();
+                }
                 let text = self.view.copy(id == "edit.cut");
                 if text.is_empty() {
                     // Not copied: what was on the clipboard is not to be taken for it.
@@ -1531,6 +1534,22 @@ impl SheetWindow {
                 xf.alignment.as_ref().and_then(|a| a.indent)
             })
             .unwrap_or(0)
+    }
+
+    /// A selected chart is not copied yet: said, and neither the cells under the frame nor
+    /// what was copied before are taken for it.
+    fn no_object_copy(&mut self) -> bool {
+        self.view.forget_copy();
+        self.status = self.t(
+            "sheetEditor.chartNotCopied",
+            "A chart cannot be copied or cut here yet. Nothing was copied.",
+        );
+        self.requests.push(Request::SetClipboard {
+            text: String::new(),
+            html: String::new(),
+            internal: String::new(),
+        });
+        true
     }
 
     /// Paste the clipboard the host read (`text` form).

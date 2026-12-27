@@ -491,3 +491,98 @@ fn swapped_formulas_of_another_workbook_read_the_right_cells() {
     assert_eq!(text("G11"), "[1]Src!$D$11+$H20");
     assert_eq!(value(&b, "F11"), CellValue::Number(14.0));
 }
+
+/// Every prefix of every XML part is declared; the parts are given back.
+fn declared(bytes: &[u8]) -> Vec<(String, String)> {
+    let pkg = bo_opc::Package::read(bytes, &bo_opc::Limits::default()).unwrap();
+    let xml = |p: &&bo_opc::Part| p.data.starts_with(b"<");
+    (pkg.parts().iter().filter(xml))
+        .map(|p| {
+            let missing = bo_opc::namespaces::undeclared(&p.data);
+            assert!(missing.is_empty(), "{}: {missing:?}", p.name);
+            let text = String::from_utf8(p.data.clone()).unwrap();
+            (p.name.clone(), text)
+        })
+        .collect()
+}
+
+// Namespaces in XML 1.0, §5: markup with prefixes that only the root of its old part declared.
+#[test]
+fn kept_markup_finds_its_prefixes_where_it_lands() {
+    const REV: &str = "http://schemas.microsoft.com/office/spreadsheetml/2014/revision";
+    const A14: &str = "http://schemas.microsoft.com/office/drawing/2010/main";
+    let mut a = source();
+    put(&mut a, 0, &[("A1", "1"), ("A2", "2")]);
+    for c in [
+        json!({ "cmd": "setValidation", "sheet": 0, "range": rng("A1"),
+            "spec": { "kind": "list", "formula1": "=$A$1:$A$2" } }),
+        json!({ "cmd": "addCf", "sheet": 0, "range": rng("A1:A2"),
+            "rule": { "kind": "expression", "formula": "=A1>1", "style": { "bold": true } } }),
+        json!({ "cmd": "insertDrawing", "sheet": 0, "from": [3, 0], "to": [6, 2],
+            "shape": "rect", "text": "t" }),
+    ] {
+        run(&mut a, &c);
+    }
+    // As another program writes them: the prefixes stand on the roots alone.
+    let saved = a.save("xlsx", 0).unwrap();
+    let mut pkg = bo_opc::Package::read(&saved, &bo_opc::Limits::default()).unwrap();
+    let mut change = |part: &str, edits: &[(&str, String)]| {
+        let mut text = String::from_utf8(pkg.part(part).unwrap().data.clone()).unwrap();
+        for (old, new) in edits {
+            assert!(text.contains(old), "{part}: {old} in {text}");
+            text = text.replacen(old, new, 1);
+        }
+        pkg.put_part(part, text.into_bytes());
+    };
+    change(
+        "/xl/worksheets/sheet1.xml",
+        &[
+            ("<worksheet ", format!("<worksheet xmlns:xr=\"{REV}\" ")),
+            ("<dataValidation ", "<dataValidation xr:uid=\"{1}\" ".into()),
+            ("<cfRule ", "<cfRule xr:uid=\"{2}\" ".into()),
+        ],
+    );
+    let hidden = "<a:extLst><a:ext uri=\"{909E8E84-426E-40DD-AFC4-6F175D3DCCD1}\"><a14:hiddenFill><a:noFill/></a14:hiddenFill></a:ext></a:extLst></xdr:spPr>";
+    change(
+        "/xl/drawings/drawing1.xml",
+        &[
+            ("<xdr:wsDr ", format!("<xdr:wsDr xmlns:a14=\"{A14}\" ")),
+            ("</xdr:spPr>", hidden.into()),
+        ],
+    );
+    let bytes = pkg.write().unwrap();
+    let open = || {
+        let mut e = SheetEngine::new();
+        e.open(&bytes, "source.xlsx").unwrap();
+        e
+    };
+
+    let mut same = open();
+    let copied = data(&mut same, "A1:D9");
+    run(
+        &mut same,
+        &json!({ "cmd": "paste", "sheet": 1, "row": 0, "col": 0, "range": rng("A1") }),
+    );
+    let mut other = target();
+    take(&mut other, &copied);
+    paste(&mut other, "A1", &json!({}));
+    for (e, sheet) in [(&mut same, 1), (&mut other, 0)] {
+        let ws = &e.workbook().unwrap().sheets[sheet];
+        assert_eq!(ws.data_validations.len(), 1);
+        // The id names the rule that was copied.
+        let ids = ws.data_validations.iter().flat_map(|d| &d.attrs);
+        assert!(ids.into_iter().all(|k| k.0 != "xr:uid"));
+        let parts = declared(&e.save("xlsx", 0).unwrap());
+        let drawings = parts.iter().filter(|p| p.0.contains("/drawings/drawing"));
+        assert_eq!(
+            drawings.filter(|p| p.1.contains("a14:hiddenFill")).count(),
+            sheet + 1
+        );
+    }
+    // A copied sheet too.
+    let mut e = open();
+    run(&mut e, &json!({ "cmd": "copySheet", "sheet": 0 }));
+    let parts = declared(&e.save("xlsx", 0).unwrap());
+    let ids: usize = parts.iter().map(|p| p.1.matches("\"{1}\"").count()).sum();
+    assert_eq!(ids, 1);
+}

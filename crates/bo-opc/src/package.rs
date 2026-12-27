@@ -179,7 +179,8 @@ impl Package {
         Ok(pkg)
     }
 
-    /// Serialize to ZIP bytes. Parts are written in their current order.
+    /// Serialize to ZIP bytes. Parts are written in their current order, unchanged but for
+    /// namespace prefixes that lack their declaration ([`crate::namespaces::complete`]).
     pub fn write(&self) -> Result<Vec<u8>> {
         let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
         // "Version made by" = MS-DOS (APPNOTE 4.4.2) on every platform, so a
@@ -196,7 +197,14 @@ impl Package {
             .chain(self.parts.iter().filter(|p| p.name != CONTENT_TYPES));
         for p in ordered {
             w.start_file(p.name.trim_start_matches('/'), opts)?;
-            w.write_all(&p.data)?;
+            // VML has another meaning of `x` than the parts beside it.
+            let vml = |n: &str| n.to_ascii_lowercase().ends_with(".vml");
+            let alike = |q: &&Part| vml(&q.name) == vml(&p.name);
+            let bound = |prefix: &str| {
+                let parts = self.parts.iter().filter(alike).map(|q| q.data.as_slice());
+                crate::namespaces::bound(parts, prefix)
+            };
+            w.write_all(&crate::namespaces::complete(&p.data, &bound))?;
         }
         Ok(w.finish()?.into_inner())
     }

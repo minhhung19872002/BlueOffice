@@ -56,6 +56,8 @@ struct CellLook {
 /// The properties of a row.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct RowLook {
+    /// The id of the table style.
+    pub style: Option<String>,
     /// Edges of the cells from the left margin of the text, one more than there are cells.
     edges: Vec<i32>,
     cells: Vec<CellLook>,
@@ -115,7 +117,7 @@ fn border(width: u8, kind: u8, color: Option<Color>, tail: u8) -> Border {
         space: u32::from(tail & 0x1F),
         shadow: tail & 0x20 != 0,
         frame: tail & 0x40 != 0,
-        ..Border::default()
+        theme: None,
     }
 }
 
@@ -142,7 +144,7 @@ pub(crate) fn colorref(d: &[u8]) -> Option<Color> {
 }
 
 /// The colour a pattern (§2.9.121 Ipat) of two colours gives from afar.
-fn mixed(fore: Option<Color>, back: Option<Color>, pattern: u16) -> Option<Color> {
+pub(crate) fn mixed(fore: Option<Color>, back: Option<Color>, pattern: u16) -> Option<Color> {
     let share = match pattern {
         0 | 0xFFFF => return back,
         1 => 100,
@@ -162,6 +164,29 @@ fn mixed(fore: Option<Color>, back: Option<Color>, pattern: u16) -> Option<Color
         36 => 8,
         37 => 13,
         38 => 15,
+        39 => 18,
+        40 => 23,
+        41 => 28,
+        42 => 33,
+        43 => 35,
+        44 => 38,
+        45 => 43,
+        46 => 45,
+        47 => 48,
+        48 => 53,
+        49 => 55,
+        50 => 58,
+        51 => 63,
+        52 => 65,
+        53 => 68,
+        54 => 73,
+        55 => 78,
+        56 => 83,
+        57 => 85,
+        58 => 88,
+        59 => 93,
+        60 => 95,
+        61 => 98,
         // Stripes and grids.
         _ => 30,
     };
@@ -448,6 +473,7 @@ impl RowLook {
         let margin = |k: usize, or: i32| Twips(self.margins[k].unwrap_or(or));
         let [top, left, bottom, right, inside_h, inside_v] = self.borders.clone();
         let mut props = TableProps {
+            style: self.style.clone(),
             width: Some(self.width.unwrap_or(TableWidth::Auto)),
             align: self.align,
             indent: (self.align.is_none() && self.float.is_none())

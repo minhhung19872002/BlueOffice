@@ -2,7 +2,8 @@
 //! §2.9.194 PICMID; [MS-ODRAW] §2.2.15 OfficeArtInlineSpContainer).
 
 use crate::bytes::{i16_at, i32_at, slice, u16_at};
-use crate::doc::{Chp, Reader};
+use crate::doc::Reader;
+use crate::doc_format::Chp;
 use crate::doc_lost::DocLost;
 use crate::ppt::children;
 use crate::ppt_draw::{blip_picture, fbse_picture, PptPicture, Props};

@@ -229,6 +229,16 @@ impl XlsFilter {
         }
     }
 
+    /// Column `col_id` has no arrow.
+    pub fn hide(&mut self, col_id: u32) {
+        let column = FilterColumn {
+            col_id,
+            hidden_button: true,
+            ..FilterColumn::default()
+        };
+        self.incomplete |= self.push(column).is_err();
+    }
+
     /// Puts the values read so far in their column.
     fn settle(&mut self) {
         if let (Some(newer), Some(column)) = (self.newer.take(), self.columns.last_mut()) {

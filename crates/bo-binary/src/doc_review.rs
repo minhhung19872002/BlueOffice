@@ -2,8 +2,9 @@
 //! §2.9.4 ATRDPre10, §2.9.5 ATRDPost10; §2.6.1 sprmCFRMarkIns, sprmCFRMarkDel, sprmCWall).
 
 use crate::bytes::{i16_at, i32_at, u16_at, u32_at, utf16};
-use crate::doc::{fcl, sprms, Chp, Reader};
+use crate::doc::{fcl, sprms, Reader};
 use crate::doc_fields::sttb;
+use crate::doc_format::Chp;
 use crate::doc_section::positions;
 use bo_model::{Comment, Document, RevMark, RevisionInfo, RunContent, RunPropsChange};
 use std::collections::HashMap;

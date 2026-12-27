@@ -6,7 +6,8 @@
 //! (ECMA-376 Part 1, §17.16.18 fldChar).
 
 use crate::bytes::{i32_at, slice, u16_at};
-use crate::doc::{fcl, Chp, Reader};
+use crate::doc::{fcl, Reader};
+use crate::doc_format::Chp;
 use crate::doc_section::positions;
 use bo_model::form::{FormCheckBox, FormDropDown, FormHelpText, FormTextInput, TextInputType};
 use bo_model::{FormField, FormFieldKind, LinkExtra, Raw, RunContent};

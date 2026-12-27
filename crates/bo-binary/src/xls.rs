@@ -378,6 +378,7 @@ pub(crate) fn parse_workbook_stream(stream: &[u8]) -> Result<Workbook> {
             );
             // A damaged sheet substream yields an empty sheet rather than failing the book.
             if let Ok(cells) = parse_sheet(stream, pos, &g, &mut budget) {
+                crate::xls_table::calculated(&mut ws.frame.tables, &cells);
                 ws.cells = cells;
             } else if budget.text.is_none() {
                 return Err(malformed("too much text"));

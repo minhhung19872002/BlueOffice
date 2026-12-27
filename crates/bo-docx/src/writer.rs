@@ -4878,6 +4878,13 @@ fn ppr_children(p: &ParaProps) -> Vec<(String, String)> {
             v.push((name, xml));
         }
     }
+    // The look of the mark, where no source element holds it.
+    if !has_rpr && !v.iter().any(|(name, _)| name == "rPr") {
+        if let Some(m) = &p.mark_run {
+            let own = rpr_children(m).into_iter();
+            extra.extend(own.filter(|(name, _)| !matches!(name.as_str(), "noProof" | "lang")));
+        }
+    }
     if !has_rpr && (!marks.is_empty() || !extra.is_empty()) {
         v.push((
             "rPr".into(),

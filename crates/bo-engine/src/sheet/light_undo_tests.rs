@@ -350,6 +350,38 @@ fn with_pivot(g: &mut Lcg, n: u32) -> SheetEngine {
     e
 }
 
+// ECMA-376 Part 1, §18.10.1.27 fieldGroup: a source column with another name takes the groups made
+// of it along, and its slicer.
+#[test]
+fn a_refresh_drops_what_belonged_to_a_renamed_column() {
+    for one in [false, true] {
+        let mut e = with_pivot(&mut Lcg(5), 12);
+        run(
+            &mut e,
+            &json!({ "cmd": "pivotGroupItems", "sheet": 1, "index": 0, "field": 0, "items": [0, 1] }),
+        );
+        run(
+            &mut e,
+            &json!({ "cmd": "insertPivotSlicer", "sheet": 1, "pivot": 0, "field": 0 }),
+        );
+        run(
+            &mut e,
+            &json!({ "cmd": "insertPivotSlicer", "sheet": 1, "pivot": 0, "field": 1 }),
+        );
+        let fields = |e: &SheetEngine| e.workbook().unwrap().pivot_caches[0].fields.len();
+        let slicers = |e: &SheetEngine| e.workbook().unwrap().sheets[1].slicers.len();
+        assert_eq!((fields(&e), slicers(&e)), (5, 2));
+        e.set_input(0, 0, 0, "Another name").unwrap();
+        let cmd = if one {
+            json!({ "cmd": "pivotRefresh", "sheet": 1, "index": 0 })
+        } else {
+            json!({ "cmd": "pivotRefreshAll" })
+        };
+        check_light(&mut e, &cmd, "refresh");
+        assert_eq!((fields(&e), slicers(&e)), (4, 1));
+    }
+}
+
 // source: ECMA-376 Part 1, §18.10.1 pivotTableDefinition / pivotCacheDefinition
 #[test]
 fn pivot_edits_undo_redo_lightly_and_exactly() {

@@ -36,7 +36,7 @@ export function wholeSpan(
   whole: 'columns' | 'rows',
   from: number,
   to: number,
-  last?: { lastRow: number; lastCol: number },
+  last?: { lastRow: number | null; lastCol: number | null },
 ): Selection {
   const row = Math.max(last?.lastRow ?? 0, 999);
   const col = Math.max(last?.lastCol ?? 0, 25);

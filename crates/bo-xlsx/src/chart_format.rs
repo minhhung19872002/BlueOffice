@@ -14,7 +14,7 @@
 
 use crate::chart::{flag, Node};
 use bo_model::chart_style::{ChartFormat, DataLabels, SeriesFill};
-use bo_model::sheet::{ChartColor, ChartKind};
+use bo_model::sheet::{ChartColor, ChartKind, ChartPlot};
 use bo_opc::xml::escape;
 use std::fmt::Write as _;
 
@@ -162,22 +162,25 @@ pub(crate) fn marker(c: &ChartColor, fmt: &ChartFormat) -> String {
 
 /// §21.2.2.49 dLbls of a chart group (placed right after its `c:ser` elements). `dLblPos` is only
 /// written where §21.2.2.48 allows it for the group.
-pub(crate) fn data_labels(fmt: &ChartFormat, kind: &ChartKind, grouping: Option<&str>) -> String {
+pub(crate) fn data_labels(fmt: &ChartFormat, plot: &ChartPlot) -> String {
     let Some(d) = fmt.data_labels.as_ref().filter(|d| d.any()) else {
         return String::new();
     };
-    labels_xml(Some(d), &[], kind, grouping)
+    labels_xml(Some(d), &[], plot)
 }
 
 /// The settings of one label set (CT_DLbls group / CT_DLbl, in schema order): numFmt, dLblPos, the
 /// show switches and separator; `leader` adds showLeaderLines (dLbls of pies only).
-fn label_body(d: &DataLabels, kind: &ChartKind, grouping: Option<&str>, leader: bool) -> String {
+fn label_body(d: &DataLabels, plot: &ChartPlot, leader: bool) -> String {
+    let kind = &plot.kind;
     let pie = matches!(
         kind,
         ChartKind::Pie | ChartKind::Doughnut | ChartKind::OfPie
     );
-    let stacked = matches!(grouping, Some("stacked" | "percentStacked"));
+    let stacked = matches!(plot.grouping.as_deref(), Some("stacked" | "percentStacked"));
     let pos = d.pos.as_deref().filter(|p| match kind {
+        // A position on bars, lines or areas with depth is refused.
+        _ if plot.three_d && !pie => false,
         ChartKind::Pie | ChartKind::OfPie => {
             matches!(*p, "bestFit" | "ctr" | "inEnd" | "outEnd")
         }
@@ -232,10 +235,9 @@ fn label_body(d: &DataLabels, kind: &ChartKind, grouping: Option<&str>, leader: 
 pub(crate) fn labels_xml(
     all: Option<&DataLabels>,
     points: &[(usize, DataLabels)],
-    kind: &ChartKind,
-    grouping: Option<&str>,
+    plot: &ChartPlot,
 ) -> String {
-    if *kind == ChartKind::Surface || (all.is_none() && points.is_empty()) {
+    if plot.kind == ChartKind::Surface || (all.is_none() && points.is_empty()) {
         return String::new();
     }
     let mut out = String::from("<c:dLbls>");
@@ -245,16 +247,16 @@ pub(crate) fn labels_xml(
     for (i, d) in pts {
         let _ = write!(out, "<c:dLbl><c:idx val=\"{i}\"/>");
         if d.any() {
-            out.push_str(&label_body(d, kind, grouping, false));
+            out.push_str(&label_body(d, plot, false));
         } else {
             out.push_str("<c:delete val=\"1\"/>");
         }
         out.push_str("</c:dLbl>");
     }
     match all.filter(|d| d.any()) {
-        Some(d) => out.push_str(&label_body(d, kind, grouping, true)),
+        Some(d) => out.push_str(&label_body(d, plot, true)),
         None if points.is_empty() => out.push_str("<c:delete val=\"1\"/>"),
-        None => out.push_str(&label_body(&DataLabels::default(), kind, grouping, true)),
+        None => out.push_str(&label_body(&DataLabels::default(), plot, true)),
     }
     out.push_str("</c:dLbls>");
     out
@@ -800,7 +802,7 @@ fn collect<'a>(n: &'a Node, name: &str, out: &mut Vec<&'a Node>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bo_model::sheet::{Chart, ChartPlot, ChartSeries};
+    use bo_model::sheet::{Chart, ChartSeries};
 
     fn chart(kind: ChartKind, fmt: ChartFormat) -> Chart {
         Chart {

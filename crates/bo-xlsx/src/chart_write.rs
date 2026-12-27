@@ -695,12 +695,29 @@ fn plot(
         }
         // §21.2.2.198 stockChart with high-low lines (§21.2.2.80) and up/down bars (§21.2.2.218).
         ChartKind::Stock => {
-            let _ = write!(out, "<c:stockChart>{sers}<c:hiLowLines/>");
+            // It has three or four series (CT_StockChart); fewer or more look the same as lines
+            // that are not drawn, with the same high-low lines (§21.2.2.97 lineChart).
+            let stock = (3..=4).contains(&p.series.len());
+            if stock {
+                let _ = write!(out, "<c:stockChart>{sers}<c:hiLowLines/>");
+            } else {
+                let _ = write!(
+                    out,
+                    "<c:lineChart><c:grouping val=\"standard\"/><c:varyColors val=\"0\"/>{sers}<c:hiLowLines/>"
+                );
+            }
             if p.flag {
                 out.push_str("<c:upDownBars><c:gapWidth val=\"150\"/><c:upBars/><c:downBars/></c:upDownBars>");
             }
+            if !stock {
+                out.push_str("<c:marker val=\"1\"/>");
+            }
             group_axis_ids(out, secondary);
-            out.push_str("</c:stockChart>");
+            out.push_str(if stock {
+                "</c:stockChart>"
+            } else {
+                "</c:lineChart>"
+            });
         }
         // §21.2.2.203 surfaceChart (wireframe §21.2.2.230).
         ChartKind::Surface => {
@@ -1825,6 +1842,26 @@ pub fn add_chart_parts(wb: &mut Workbook, parts: &ChartParts) -> Option<String> 
 mod tests {
     use super::*;
     use bo_model::sheet::CellRef;
+
+    /// §21.2.2.198 stockChart holds three or four series; other numbers are a line chart with
+    /// high-low lines, which looks the same.
+    #[test]
+    fn stock_charts_of_few_series_are_line_charts() {
+        for n in 1..=5 {
+            let p = ChartPlot {
+                kind: ChartKind::Stock,
+                series: vec![ChartSeries::default(); n],
+                flag: true,
+                ..ChartPlot::default()
+            };
+            let mut out = String::new();
+            plot(&mut out, &p, 0, &ChartFormat::default(), false, false, None);
+            let stock = n == 3 || n == 4;
+            assert_eq!(out.contains("<c:stockChart>"), stock, "{n}: {out}");
+            assert_eq!(out.ends_with("</c:lineChart>"), !stock, "{n}: {out}");
+            assert!(out.contains("<c:hiLowLines/><c:upDownBars>"), "{n}: {out}");
+        }
+    }
 
     // source: [MS-XLSX] sle:slicer / tsle:timeslicer frames; ECMA-376 Part 1, §20.5.2.33
     #[test]

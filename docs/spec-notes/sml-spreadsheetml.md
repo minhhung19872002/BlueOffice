@@ -87,7 +87,7 @@ Chưa có quan sát black-box nào được ghi trong code/test của `bo-xlsx`,
 
 ### Vị trí hình trên trang in: độ lệch trong cột (đo 2026-12-28)
 
-Trên giấy cột rộng hơn trên màn hình (cột mặc định 48 pt → 50,4 pt), và độ lệch của neo hình trong cột (§20.5.2.15
+Trên giấy cột rộng hơn trên màn hình (cột mặc định 48 pt → 50,2 pt), và độ lệch của neo hình trong cột (§20.5.2.15
 `colOff`) giãn theo cột đó: `SheetGeometry::stretch`. Hệ số = độ rộng in / độ rộng trên màn hình — câu hỏi là màn hình nào.
 
 - **Đo được.** Excel ở 120 dpi (125 %), một sổ ba trang tính, cột B có `width` 50,77734375 (lưu ở 120 dpi), 50,7109375

@@ -802,8 +802,8 @@ impl SheetGeometry {
     }
 
     /// How much wider column `col` is than on the screen, which the offsets of drawings in it count
-    /// in: on paper a drawing grows with its columns (measured: 240 pt become 252 over default
-    /// columns, which are 50.4 pt there instead of 48).
+    /// in: on paper a drawing grows with its columns (measured in the export: a default column
+    /// has 50.18 pt there instead of 48, and 50 pt of a drawing in a wide one 52.28).
     #[must_use]
     pub fn stretch(&self, col: u32) -> f64 {
         let screen = self
@@ -996,7 +996,7 @@ mod tests {
             });
             let g = SheetGeometry::new(&ws, &styles, &mut fonts);
             let g = g.for_print(&ws, &styles, &mut fonts);
-            assert!((g.stretch(0) - 1.05).abs() < 0.004, "{}", g.stretch(0));
+            assert!((g.stretch(0) - 1.0454).abs() < 0.003, "{}", g.stretch(0));
             g.col_width(1) / g.stretch(1)
         };
         for (width, points) in [

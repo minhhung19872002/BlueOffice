@@ -18,8 +18,9 @@
 use crate::calcopts::{CalcMode, CalcSettings};
 use crate::formula::{
     keeps_saved_result, legacy_array_size, load, load_with, map_in_parts, nothing_to_calculate,
-    set_engine_formula, to_cell_value, to_value, write_back, Slices, FORMULA_BLOCK,
+    set_engine_formula, to_cell_value, to_value, write_back, Saved, Slices, FORMULA_BLOCK,
 };
+use crate::shift::RefShift;
 use bo_formula::{CellId, DateSystem, WebProvider};
 use bo_model::sheet::{FormulaKind, Workbook};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -64,7 +65,7 @@ impl DeferredCalc {
         if self.begun.is_some() {
             while self.step(wb, 1 << 16) {}
         } else {
-            self.hand_over(load_with(wb, self.now, true));
+            self.hand_over(load_with(wb, self.now, Saved::All));
         }
     }
 }
@@ -186,12 +187,54 @@ impl LiveCalc {
             return;
         }
         self.later = None;
-        let mut fw = load_with(wb, self.now, true);
+        let mut fw = load_with(wb, self.now, Saved::All);
         fw.set_web_provider(self.web.clone());
         crate::drop_in_background(self.engine.replace(fw));
         self.pending = true;
         self.stale = true;
         self.unwritten.clear();
+    }
+
+    /// [`LiveCalc::reload`] after whole rows or columns of `sheet` were inserted or deleted as
+    /// `shift` says: only formulas whose result can change are calculated, and those
+    /// reading them. Workbooks with array formulas, data tables, circular references or results
+    /// that are not up to date are calculated as a whole.
+    pub fn reload_moved(&mut self, wb: &mut Workbook, sheet: usize, shift: &RefShift) {
+        self.collect();
+        let calc = CalcSettings::read(wb);
+        let up_to_date = !(self.pending || self.tables_pending || self.stale)
+            && self.unwritten.is_empty()
+            && (self.engine.as_ref()).is_some_and(|fw| fw.circular_references().is_empty());
+        let plain = |f: &bo_model::sheet::Formula| {
+            matches!(f.kind, FormulaKind::Normal | FormulaKind::Shared { .. })
+        };
+        if !up_to_date
+            || calc.mode != CalcMode::Auto
+            || !calc.full_precision
+            || calc.iterative().is_some()
+            || !(wb.sheets.iter().flat_map(|ws| ws.cells.values()))
+                .filter_map(|c| c.formula.as_ref())
+                .all(plain)
+        {
+            self.reload(wb);
+            return;
+        }
+        let moved = bo_formula::LinesMoved {
+            sheet,
+            columns: shift.dim == crate::calc::Dimension::Cols,
+            at: shift.at,
+            count: shift.count,
+            insert: shift.insert,
+        };
+        self.calculated = true;
+        let mut fw = load_with(wb, self.now, Saved::After(&moved));
+        fw.set_web_provider(self.web.clone());
+        fw.recalculate();
+        let ids = fw.last_recalculated().to_vec();
+        write_ids(&fw, wb, &ids, None);
+        self.has_tables = Some(false);
+        // The previous engine holds a copy of every cell: freed off the edit path.
+        crate::drop_in_background(self.engine.replace(fw));
     }
 
     /// Loads a workbook just read from a file, keeping the saved results of
@@ -206,7 +249,7 @@ impl LiveCalc {
         self.whole = false;
         self.later = None;
         self.has_tables = None;
-        let mut fw = load_with(wb, self.now, true);
+        let mut fw = load_with(wb, self.now, Saved::All);
         fw.set_web_provider(self.web.clone());
         fw.recalculate();
         let mut by_sheet: Vec<Vec<(u32, u32)>> = vec![Vec::new(); wb.sheets.len()];

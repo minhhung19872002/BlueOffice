@@ -27,6 +27,7 @@ use crate::format::format;
 use crate::functions::is_volatile_function;
 use crate::fxhash::{FxHashMap, FxHashSet};
 use crate::lookupindex::ExactIndex;
+use crate::moved::LinesMoved;
 use crate::parser::{parse, parse_with, ParseError, ParseOptions};
 use crate::provider::{
     CellProvider, CubeCells, CubeSource, PivotInfo, StoredCells, TableInfo, WebProvider,
@@ -890,6 +891,40 @@ impl Workbook {
             volatile,
             web: volatile && formula.to_ascii_uppercase().contains("WEBSERVICE"),
         })
+    }
+
+    /// [`Workbook::parse_formula`] of a formula with a result, after rows or columns `moved`:
+    /// also whether that result stands ([`LinesMoved`]).
+    ///
+    /// # Errors
+    /// The formula does not parse.
+    pub fn parse_moved(
+        &self,
+        sheet: usize,
+        row: u32,
+        col: u32,
+        formula: &str,
+        moved: &LinesMoved,
+    ) -> Result<(ParsedFormula, bool), ParseError> {
+        let id = CellId::new(sheet, row, col);
+        let expr = parse(formula)?;
+        let (mut areas, volatile) = self.collect_deps(&expr, id);
+        areas.shrink_to_fit();
+        let area = |e: &Expr| match e {
+            Expr::Ref(r) => match static_areas(r, self, sheet)[..] {
+                [a] => Some(a),
+                _ => None,
+            },
+            _ => None,
+        };
+        let keeps = !volatile && moved.keeps(id, &expr, &areas, &area);
+        let parsed = ParsedFormula {
+            formula: Formula::loaded(expr, formula, !keeps),
+            areas,
+            volatile,
+            web: false,
+        };
+        Ok((parsed, keeps))
     }
 
     /// [`Workbook::load_formula`] of a formula parsed for this cell.

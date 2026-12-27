@@ -36,6 +36,7 @@ mod fxhash;
 mod input;
 mod lexer;
 mod lookupindex;
+mod moved;
 mod numfmt;
 mod parser;
 pub mod provider;
@@ -63,6 +64,7 @@ pub use format::{format, format_reference, format_with};
 pub use functions::{calls_volatile, function_names, is_volatile_function, linear_fit};
 pub use input::localized_input;
 pub use lookupindex::ExactIndex;
+pub use moved::LinesMoved;
 pub use numfmt::{format_number, format_text};
 pub use parser::{
     parse, parse_with, ParseError, ParseOptions, RefStyle, MAX_FORMULA_CHARS, MAX_NESTING,

@@ -1207,7 +1207,7 @@ mod tests {
         let mut e = Engine::with_bundled_fonts();
         e.load(crate::plain_text_document("one"), "t.docx").unwrap();
         let r = run(&mut e, HEADER);
-        assert!(r.story.unwrap().objects.is_empty());
+        assert_eq!(r.story.unwrap().objects.len(), 0);
         let list = e.building_blocks();
         let number = (list.iter()).find(|b| b.gallery == "pgNumMargins").unwrap();
         let cmd = format!(

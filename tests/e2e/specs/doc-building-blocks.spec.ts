@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '../test';
 import { unfoldGroup } from './docRibbon';
+import { documentXml, save } from './docShapes';
 
 // DOC-BB-001: save the selection as a building block (the user's store), insert it in a
 // new document by typing its name and pressing F3 and from the gallery; a block kept in
@@ -138,13 +139,32 @@ test('header, page number and cover page galleries of the library', async ({ pag
   await expect(headers.getByTestId('block-preview').first()).toBeVisible();
   await headers.locator('[data-block="Đầu trang – Tên tài liệu"]').click();
   await expect(page.getByTestId('status-modified')).toBeVisible();
+  // The caret is in the new header, as in word processors.
+  await expect(cmd(page, 'hf.close')).toBeVisible();
+  await insertTab(page);
   // The header is not part of the word count; the text is unchanged.
   await expect(words(page)).toHaveText('3 từ');
 
   await page.getByTestId('page-number-gallery').click();
+  await page.locator('[data-place="bottom"]').click();
   await page
     .locator('[data-testid="block-gallery-pageNumber"] [data-block="Số trang – Trang X / Y"]')
     .click();
+
+  // Format Page Numbers: roman numerals from 4; then Remove Page Numbers.
+  await insertTab(page);
+  await page.getByTestId('page-number-gallery').click();
+  await cmd(page, 'insert.pageNumberFormat').click();
+  await page.getByTestId('page-number-format').selectOption('lowerRoman');
+  await page.getByTestId('page-number-start').check();
+  await page.getByTestId('page-number-first').fill('4');
+  await page.getByTestId('page-number-ok').click();
+  await page.getByTestId('page-number-gallery').click();
+  await cmd(page, 'insert.pageNumberFormat').click();
+  await expect(page.getByTestId('page-number-first')).toHaveValue('4');
+  await page.keyboard.press('Escape');
+  await page.getByTestId('page-number-gallery').click();
+  await cmd(page, 'insert.removePageNumbers').click();
 
   // A cover page adds a page before the text.
   await expect(page.locator('.bo-page')).toHaveCount(1);
@@ -165,4 +185,21 @@ test('header, page number and cover page galleries of the library', async ({ pag
   await cmd(page, 'insert.header').click();
   await expect(cmd(page, 'hf.close')).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test('Page Number: a number at the caret and one in the margin', async ({ page }) => {
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await insertTab(page);
+  await page.getByTestId('page-number-gallery').click();
+  await page.locator('[data-place="current"]').hover();
+  await page.locator('[data-design="pageX"]').click();
+  await expect(page.getByTestId('doc-a11y-mirror')).toContainText('Trang');
+  expect(documentXml(await save(page))).toMatch(/w:instr="\s*PAGE\b/);
+  await page.getByTestId('page-number-gallery').click();
+  await page.locator('[data-place="margins"]').click();
+  await page.locator('[data-block="Số trang – Lề phải"]').click();
+  // It is in the header, which is open now.
+  await expect(cmd(page, 'hf.close')).toBeVisible();
 });

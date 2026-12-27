@@ -24,6 +24,8 @@ export interface GroupWidths {
   compactFirst?: boolean;
   /** Folds into its dropdown before any other group loses a label. */
   collapseFirst?: boolean;
+  /** Folded in any row narrower than this, whatever room there is. */
+  collapseBelow?: number;
 }
 
 export interface RibbonLayoutPlan {
@@ -54,13 +56,15 @@ export function planRibbonLayout(
     if (plan) return plan;
   }
   const levels: CollapseLevel[] = groups.map(() => 'full');
-  let total = groups.reduce((sum, g) => sum + g.full, 0);
+  const folded = (i: number) => available < (groups[i]?.collapseBelow ?? 0);
+  for (const i of groups.keys()) if (folded(i)) levels[i] = 'collapsed';
+  let total = groups.reduce((sum, g, i) => sum + widthAt(g, levels[i] ?? 'full'), 0);
   const fits = () => total <= available;
 
   // Step 0: secondary groups fold at once, right to left.
   for (let i = groups.length - 1; i >= 0 && !fits(); i--) {
     const g = groups[i];
-    if (!g?.collapseFirst || g.collapsed >= g.full) continue;
+    if (!g?.collapseFirst || levels[i] === 'collapsed' || g.collapsed >= g.full) continue;
     levels[i] = 'collapsed';
     total += g.collapsed - g.full;
   }
@@ -106,7 +110,7 @@ export function planRibbonLayout(
         const g = groups[i];
         const from = levels[i];
         if (!g || !from || ORDER.indexOf(from) <= ORDER.indexOf(target)) continue;
-        if (g.collapseFirst && target === 'compact') continue;
+        if (folded(i) || (g.collapseFirst && target === 'compact')) continue;
         if (g.compactFirst && target === 'full') continue;
         const grow = widthAt(g, target) - widthAt(g, from);
         if (total + grow <= available) {

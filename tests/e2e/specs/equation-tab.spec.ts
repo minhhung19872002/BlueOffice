@@ -196,3 +196,49 @@ test('equation options and the gallery of saved equations', async ({ page }) => 
   await page.getByTestId('insert.equation-menu').click();
   await expect(page.locator('[data-block="My ratio"]')).toBeVisible();
 });
+
+test('math autocorrect, equation defaults and a display equation wider than the column', async ({
+  page,
+}) => {
+  await newEquation(page, 'a/b');
+  const options = page.getByTestId('equation-options-dialog');
+  await cmd(page, 'equation.options').click();
+  await options.getByTestId('eq-options-justify').selectOption('left');
+  await options.getByTestId('equation-options-default').click();
+  await expect(options).toHaveCount(0);
+  await cmd(page, 'equation.options').click();
+  await options.getByTestId('eq-options-math-autocorrect').click();
+  const math = page.getByTestId('math-autocorrect-dialog');
+  await math.getByTestId('math-autocorrect-from').fill('\\ohm');
+  await math.getByTestId('math-autocorrect-to').fill('Ω');
+  await math.getByTestId('math-autocorrect-add').click();
+  await math.getByTestId('math-autocorrect-ok').click();
+  await expect(math).toHaveCount(0);
+
+  // The user's word is replaced in an equation; the new line keeps the caret in it.
+  await page.keyboard.press('Control+End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Alt+=');
+  const zone = page.getByTestId('bo-math-zone');
+  await expect(zone).toBeVisible();
+  await page.keyboard.type('\\ohm ');
+  await page.keyboard.type('=1');
+  const one = (await zone.boundingBox())!;
+  await page.keyboard.type('+aaaaaaaaaa'.repeat(9));
+  // On in the next line: the zone is higher, and the caret is in its second line.
+  await expect
+    .poll(async () => (await zone.boundingBox())?.height ?? 0)
+    .toBeGreaterThan(one.height * 1.6);
+  const caret = (await page.getByTestId('caret').boundingBox())!;
+  expect(caret.y).toBeGreaterThan(one.y + one.height * 0.6);
+  await expect.poll(() => read(page)).toContain('Ω=1');
+
+  // A new document starts with the settings kept as default.
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.keyboard.press('Alt+=');
+  await tab(page, 'Equation');
+  await cmd(page, 'equation.options').click();
+  await expect(options.getByTestId('eq-options-justify')).toHaveValue('left');
+});

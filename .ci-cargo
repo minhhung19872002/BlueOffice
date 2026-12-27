@@ -1,0 +1,2 @@
+linux: build -p bo-wasm --target wasm32-unknown-unknown --release
+web: e2e --project=clipboard office-behaviour-doc slide-rich

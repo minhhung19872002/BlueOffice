@@ -88,7 +88,7 @@ fn main() {
             });
         }
         step("LiveCalc::rebuild (calculate all)", || {
-            live.rebuild(&mut wb)
+            live.rebuild(&mut wb);
         });
         drop((live, wb));
         let mut e = SheetEngine::new();

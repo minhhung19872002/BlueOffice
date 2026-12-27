@@ -47,7 +47,7 @@ fn look(e: &mut SheetEngine) {
         width: 600.0,
         height: 400.0,
     };
-    assert!(!e.render(&req).unwrap().commands.is_empty());
+    assert_ne!(e.render(&req).unwrap().commands.len(), 0);
     e.info().unwrap();
 }
 

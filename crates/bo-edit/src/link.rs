@@ -1,9 +1,10 @@
 //! Insert › Link: a hyperlink (ECMA-376 Part 1, §17.16.22) with its screen tip and target frame, to
 //! an address or to a place in the document.
 
-use crate::fields::{bookmark_caption, bookmark_marks};
-use crate::{para, para_clone, path_of, Result, Session};
-use bo_model::LinkExtra;
+use crate::cross_ref::bookmark_caption;
+use crate::fields::bookmark_marks;
+use crate::{para, para_clone, path_of, Result, Selection, Session};
+use bo_model::{LinkExtra, ObjectLink};
 use serde::Deserialize;
 
 /// The choices of the Link dialog.
@@ -43,10 +44,43 @@ impl crate::Tx<'_> {
 }
 
 impl Session {
+    /// The link of the selected drawing object itself.
+    pub(crate) fn object_link(&self) -> Option<&ObjectLink> {
+        let at = self.selected_object()?.ordered().0;
+        self.drawing(at.para, at.offset)?.link()
+    }
+
+    /// Link (or no longer link) the drawing object `sel` covers.
+    pub(crate) fn set_object_link(
+        &mut self,
+        sel: Selection,
+        spec: &LinkSpec,
+        extra: Option<Box<LinkExtra>>,
+    ) -> Result<Selection> {
+        let at = sel.ordered().0;
+        self.edit(|tx, _| {
+            let target = match spec.heading {
+                Some(h) => format!("#{}", tx.bookmark_paragraph(h)?),
+                None => spec.target.trim().to_owned(),
+            };
+            let link = (!target.is_empty()).then_some(ObjectLink { target, extra });
+            tx.with_drawing(at.para, at.offset, |img, props| {
+                img.set_link(link);
+                // A picture read inside a `w:hyperlink` has the link of its run.
+                props.link = None;
+                props.link_extra = None;
+            })?;
+            Ok(sel)
+        })
+    }
+
     /// Screen tip and target frame of the hyperlink at the caret (or at the start of the selection).
     #[must_use]
     pub fn link_extra_at_selection(&self) -> Option<Box<LinkExtra>> {
         let at = self.selection().ordered().0;
+        if let Some(l) = self.object_link() {
+            return l.extra.clone();
+        }
         let atoms = para::flatten(bo_model::index::para_by_id(self.doc(), at.para)?);
         let after = (at.offset < para::len(&atoms)).then_some(at.offset + 1);
         [after, Some(at.offset)]
@@ -61,7 +95,8 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{CharFormat, Pos, Selection};
+    use crate::shapes::ShapeSpec;
+    use crate::{CharFormat, Pos};
     use bo_model::{Block, Document, ParaProps, Paragraph, Run, RunProps, Section};
 
     fn session() -> Session {
@@ -130,5 +165,42 @@ mod tests {
         assert_eq!(extra.frame.as_deref(), Some("_blank"));
         s.set_link("", "").unwrap();
         assert_eq!(s.format_state().link_extra, None);
+    }
+
+    #[test]
+    fn a_selected_object_is_linked_itself() {
+        let mut s = session();
+        s.set_selection(Selection::caret(Pos::new(1, 3)));
+        let spec = ShapeSpec {
+            preset: "rect".into(),
+            text_box: false,
+        };
+        let (p, at) = s.insert_shape(&spec, 635_000, 635_000).unwrap();
+        let sel = s.drawing_selection(p, at).unwrap();
+        s.set_selection(sel);
+        s.set_link_with(&LinkSpec {
+            target: "https://example.com/".into(),
+            tip: Some("tip".into()),
+            ..LinkSpec::default()
+        })
+        .unwrap();
+        assert_eq!(s.selection(), sel);
+        assert_eq!(
+            s.link_at_selection().as_deref(),
+            Some("https://example.com/")
+        );
+        assert_eq!(
+            s.link_extra_at_selection().unwrap().tip.as_deref(),
+            Some("tip")
+        );
+        s.set_link_with(&LinkSpec {
+            heading: Some(0),
+            ..LinkSpec::default()
+        })
+        .unwrap();
+        assert!(s.link_at_selection().unwrap().starts_with('#'));
+        s.set_link("", "").unwrap();
+        assert_eq!(s.link_at_selection(), None);
+        assert!(s.drawing(p, at).unwrap().label.is_none());
     }
 }

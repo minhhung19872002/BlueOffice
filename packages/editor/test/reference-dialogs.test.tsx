@@ -31,8 +31,8 @@ function engine(selected = '') {
     if (c.cmd === 'crossReferenceTargets')
       return {
         targets: [
-          { id: 'dieu5', label: 'Điều 5' },
-          { id: 'caption:3', label: 'Hình 1' },
+          { id: 'dieu5', label: 'dieu5', kind: 'bookmark' },
+          { id: 'caption:3', label: 'Hình 1', kind: 'caption', seq: 'Hình' },
         ],
       } as EditResult;
     sent.push(c);

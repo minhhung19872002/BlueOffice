@@ -1,6 +1,5 @@
-import type { EditCommand, EditResult, MergeState, RefTarget } from '@blueoffice/platform';
+import type { EditCommand, EditResult, MergeState } from '@blueoffice/platform';
 import { useTranslation } from '@blueoffice/i18n';
-import { useEffect, useState } from 'react';
 import styles from './Editor.module.css';
 
 type Run = (cmd: EditCommand) => Promise<EditResult | null>;
@@ -43,77 +42,6 @@ export function MergeFieldPanel({
       <div className={styles.panelRow}>
         <button type="button" onClick={onClose}>
           {t('merge.close')}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-/** Cross-reference dialog: bookmark or caption target, text (REF) or page (PAGEREF). */
-export function CrossRefPanel({ run, onClose }: { run: Run; onClose: () => void }) {
-  const { t } = useTranslation();
-  const [targets, setTargets] = useState<RefTarget[]>([]);
-  const [target, setTarget] = useState('');
-  const [page, setPage] = useState(false);
-  useEffect(() => {
-    let live = true;
-    void run({ cmd: 'crossReferenceTargets' }).then((r) => {
-      if (!live) return;
-      const list = r?.targets ?? [];
-      setTargets(list);
-      setTarget(list[0]?.id ?? '');
-    });
-    return () => {
-      live = false;
-    };
-  }, [run]);
-  const insert = async () => {
-    if (!target) return;
-    await run({ cmd: 'insertCrossReference', target, page });
-    onClose();
-  };
-  return (
-    <div className={styles.panel} role="dialog" aria-label={t('references.crossRefTitle')}>
-      <strong>{t('references.crossRefTitle')}</strong>
-      {targets.length === 0 ? (
-        <div className={styles.panelMessage}>{t('references.noTargets')}</div>
-      ) : (
-        <label className={styles.panelRow}>
-          {t('references.target')}
-          <select
-            data-testid="crossref-target"
-            value={target}
-            onChange={(e) => setTarget(e.target.value)}
-          >
-            {targets.map((x) => (
-              <option key={x.id} value={x.id}>
-                {x.label}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      <div className={styles.panelRow}>
-        <label>
-          <input type="radio" checked={!page} onChange={() => setPage(false)} />{' '}
-          {t('references.refText')}
-        </label>
-        <label>
-          <input type="radio" checked={page} onChange={() => setPage(true)} />{' '}
-          {t('references.refPage')}
-        </label>
-      </div>
-      <div className={styles.panelRow}>
-        <button
-          type="button"
-          data-testid="crossref-insert"
-          disabled={!target}
-          onClick={() => void insert()}
-        >
-          {t('references.insert')}
-        </button>
-        <button type="button" onClick={onClose}>
-          {t('references.cancel')}
         </button>
       </div>
     </div>

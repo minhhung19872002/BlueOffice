@@ -363,6 +363,28 @@ impl Session {
         Ok(())
     }
 
+    /// Kind of the mail-merge main document (§17.14.22 mainDocumentType), `None` for a normal
+    /// document; one undo step.
+    ///
+    /// # Errors
+    /// The document changed under the edit.
+    pub fn set_merge_kind(&mut self, kind: Option<bo_model::MergeKind>) -> crate::Result<()> {
+        if self.doc.design.merge_kind == kind {
+            return Ok(());
+        }
+        self.edit(|tx, sel| {
+            let old = (tx.doc.design.clone(), tx.doc.theme_fonts.clone());
+            let mut new = old.clone();
+            new.0.merge_kind = kind;
+            tx.push(crate::Op::Design {
+                old: Box::new(old),
+                new: Box::new(new),
+            })?;
+            Ok(sel)
+        })?;
+        Ok(())
+    }
+
     /// Filling in forms is enforced (§17.15.1.29 `w:edit="forms"`).
     #[must_use]
     pub fn forms_locked(&self) -> bool {

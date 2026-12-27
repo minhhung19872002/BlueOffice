@@ -23,9 +23,19 @@ use crate::{Node, Pr, Style};
 /// Parses UnicodeMath into a tree.
 #[must_use]
 pub fn parse(src: &str) -> Vec<Node> {
+    read(&expand_control_words(src), None)
+}
+
+/// [`parse`] of a text whose words are already replaced, with the function names of `words`.
+pub(crate) fn parse_with(expanded: &str, words: &MathWords) -> Vec<Node> {
+    read(expanded, Some(&words.functions))
+}
+
+fn read(expanded: &str, functions: Option<&[String]>) -> Vec<Node> {
     let mut p = Parser {
-        c: expand_control_words(src).chars().collect(),
+        c: expanded.chars().collect(),
         i: 0,
+        functions,
     };
     let mut out = p.seq(&[]);
     // Stray closing characters at the top level are kept as text.
@@ -141,6 +151,84 @@ pub(crate) const CONTROL_WORDS: &[(&str, &str)] = &[
     ("vec", "\u{20D7}"),
 ];
 
+/// Character sequences replaced as the text is typed, besides the control words.
+const TYPED: &[(&str, &str)] = &[
+    ("+-", "±"),
+    ("-+", "∓"),
+    ("<=", "≤"),
+    (">=", "≥"),
+    ("<<", "≪"),
+    (">>", "≫"),
+    ("/=", "≠"),
+    ("~=", "≅"),
+    ("->", "→"),
+    (":=", "≔"),
+    ("::", "∷"),
+    ("...", "…"),
+];
+
+/// What is replaced while an equation is typed, and the names that are functions there: the lists of
+/// Math AutoCorrect.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MathWords {
+    /// `\alpha` → `α`, `+-` → `±`.
+    pub entries: Vec<(String, String)>,
+    /// Names set upright.
+    pub functions: Vec<String>,
+}
+
+impl Default for MathWords {
+    fn default() -> Self {
+        let words = CONTROL_WORDS
+            .iter()
+            .map(|(w, c)| (format!("\\{w}"), (*c).to_owned()));
+        let typed = TYPED
+            .iter()
+            .map(|(w, c)| ((*w).to_owned(), (*c).to_owned()));
+        MathWords {
+            entries: typed.chain(words).collect(),
+            functions: FUNCTIONS.iter().map(|f| (*f).to_owned()).collect(),
+        }
+    }
+}
+
+impl MathWords {
+    /// The entries applied to a text (a space right after a `\word` is consumed).
+    pub(crate) fn expand(&self, src: &str) -> String {
+        let mut out = String::with_capacity(src.len());
+        let mut rest = src;
+        while let Some(c) = rest.chars().next() {
+            // A word reads to its last letter, a sequence as far as the longest entry.
+            let word = if c == '\\' {
+                let letters = rest[1..].bytes().take_while(u8::is_ascii_alphabetic);
+                &rest[..=letters.count()]
+            } else {
+                ""
+            };
+            let hit = if word.len() > 1 {
+                self.entries.iter().find(|(from, _)| from == word)
+            } else {
+                self.entries
+                    .iter()
+                    .filter(|(from, _)| !from.is_empty() && rest.starts_with(from.as_str()))
+                    .max_by_key(|(from, _)| from.len())
+            };
+            if let Some((from, to)) = hit {
+                out.push_str(to);
+                rest = &rest[from.len()..];
+                if word.len() > 1 {
+                    rest = rest.strip_prefix(' ').unwrap_or(rest);
+                }
+                continue;
+            }
+            let keep = word.len().max(c.len_utf8());
+            out.push_str(&rest[..keep]);
+            rest = &rest[keep..];
+        }
+        out
+    }
+}
+
 /// Replaces `\word` by its character (a space right after the word is consumed).
 pub(crate) fn expand_control_words(src: &str) -> String {
     let chars: Vec<char> = src.chars().collect();
@@ -204,12 +292,14 @@ fn is_combining(c: char) -> bool {
     matches!(c as u32, 0x300..=0x36F | 0x20D0..=0x20FF)
 }
 
-struct Parser {
+struct Parser<'a> {
     c: Vec<char>,
     i: usize,
+    /// The names that are functions (`None`: [`FUNCTIONS`]).
+    functions: Option<&'a [String]>,
 }
 
-impl Parser {
+impl Parser<'_> {
     fn peek(&self) -> Option<char> {
         self.c.get(self.i).copied()
     }
@@ -544,14 +634,13 @@ impl Parser {
                     j += 1;
                 }
                 let word: String = self.c[start..j].iter().collect();
-                // The longest function name at the start of the letters.
-                let name = FUNCTIONS
-                    .iter()
-                    .filter(|f| word.starts_with(**f) && (word.len() == f.len()))
-                    .max_by_key(|f| f.len());
-                if let Some(name) = name {
-                    self.i = start + name.len();
-                    return self.function(name, stop);
+                let known = match self.functions {
+                    Some(own) => own.contains(&word),
+                    None => FUNCTIONS.contains(&word.as_str()),
+                };
+                if known {
+                    self.i = j;
+                    return self.function(&word, stop);
                 }
                 self.i += 1;
                 vec![Node::run(c.to_string(), Style::Math)]

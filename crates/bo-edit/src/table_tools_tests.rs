@@ -584,6 +584,68 @@ fn deleting_past_the_end_of_a_table_removes_its_rows() {
     assert_eq!(texts(&s), ["before", "Zter"]);
 }
 
+/// The same with changes tracked: the rows are marked, not their text alone.
+#[test]
+fn tracked_deletion_past_a_table_marks_its_rows() {
+    // before | a b / c d / e f | after
+    let start = || {
+        let mut s = Session::new(doc(&["before", "a\tb", "c\td", "e\tf", "after"]));
+        select(&mut s, (1, 0), (4, 0));
+        s.edit_table(&TableEdit::FromText {
+            separator: "\t".into(),
+            cols: None,
+        })
+        .unwrap();
+        s.set_author("Reviewer");
+        s
+    };
+    let marked = |s: &Session| -> Vec<bool> {
+        let rows = &table(s).rows;
+        rows.iter().map(|r| r.props.del.is_some()).collect()
+    };
+    for (a, b, want, left) in [
+        ((1, 0), (7, 2), [true; 3], 0),
+        ((3, 1), (7, 2), [false, true, true], 1),
+        ((0, 2), (3, 1), [true, true, false], 1),
+        ((0, 2), (7, 2), [true; 3], 0),
+    ] {
+        let mut s = start();
+        let original = s.doc().clone();
+        s.set_track_changes(true);
+        select(&mut s, a, b);
+        s.delete_forward().unwrap();
+        assert_eq!(marked(&s), want, "{a:?}..{b:?}");
+        let mut no = Session::new(s.doc().clone());
+        no.resolve_revisions(None, false).unwrap();
+        assert!(!marked(&no).contains(&true));
+        assert_eq!(no.revisions().len(), 0);
+        let mut yes = Session::new(s.doc().clone());
+        yes.resolve_revisions(None, true).unwrap();
+        let kept = yes.doc().sections[0].blocks.iter().find_map(|b| match b {
+            Block::Table(t) => Some(t.rows.len()),
+            _ => None,
+        });
+        assert_eq!(kept.unwrap_or(0), left, "{a:?}..{b:?}");
+        s.undo();
+        assert_eq!(s.doc(), &original);
+    }
+    // Inside the table only text is marked.
+    let mut s = start();
+    s.set_track_changes(true);
+    select(&mut s, (1, 0), (6, 1));
+    s.delete_forward().unwrap();
+    assert_eq!(marked(&s), [false; 3]);
+    // Rows of the same author go at once.
+    let mut s = start();
+    s.set_track_changes(true);
+    select(&mut s, (5, 0), (5, 0));
+    s.edit_table(&TableEdit::InsertRow { below: true }).unwrap();
+    assert_eq!(table(&s).rows.len(), 4);
+    select(&mut s, (5, 0), (9, 1));
+    s.delete_forward().unwrap();
+    assert_eq!(marked(&s), [false, false, true]);
+}
+
 /// Borders ▾ with the caret in a cell or on some cells: their lines, and the facing ones of the
 /// cells beside them.
 #[test]

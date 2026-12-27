@@ -2368,7 +2368,7 @@ mod tests {
     }
 
     /// Geometry of paragraphs of 14 pt text in a 70 × 240 pt shape.
-    fn shape_lines(bp: BodyProps, algn: Option<&str>, texts: &[&str]) -> TextGeometry {
+    fn shape_lines(bp: &BodyProps, algn: Option<&str>, texts: &[&str]) -> TextGeometry {
         let (mut fm, _) = fonts_and_style();
         let env = TextEnv {
             theme: None,
@@ -2397,7 +2397,7 @@ mod tests {
             list_style: None,
             paragraphs: texts.iter().map(paragraph).collect(),
         };
-        let (rect, bp) = turned_body(&bp, [0.0, 0.0, 70.0, 240.0], (70.0, 240.0));
+        let (rect, bp) = turned_body(bp, [0.0, 0.0, 70.0, 240.0], (70.0, 240.0));
         let stack = TextStyleStack::default();
         text_geometry(&body, &bp, &stack, rect, &env, &mut fm)
     }
@@ -2411,7 +2411,7 @@ mod tests {
                 vert: Some(vert.into()),
                 ..BodyProps::default()
             };
-            shape_lines(bp, None, &["one", "two"])
+            shape_lines(&bp, None, &["one", "two"])
         };
         // Down the page: the first column stands at the right inset, below the top one.
         let g = at("vert");
@@ -2438,7 +2438,7 @@ mod tests {
             ..BodyProps::default()
         };
         let ends = |algn| {
-            let g = shape_lines(bp.clone(), Some(algn), &["much wider than its own box"]);
+            let g = shape_lines(&bp, Some(algn), &["much wider than its own box"]);
             let xs = &g.lines[0].xs;
             (xs[0], *xs.last().unwrap())
         };

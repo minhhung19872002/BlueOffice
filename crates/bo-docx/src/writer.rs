@@ -656,6 +656,22 @@ fn remove_empty_element(xml: &str, tag: &str) -> String {
     s
 }
 
+/// The texts of a phonetic guide (§17.3.3.25 ruby) in a deleted run are `w:delText`
+/// (§17.3.3.7) too, and `w:t` again when the deletion is rejected: with `w:t` inside `w:del`
+/// the document is refused.
+fn ruby_text(xml: &str, deleted: bool) -> String {
+    let (from, to) = if deleted {
+        ("w:t", "w:delText")
+    } else {
+        ("w:delText", "w:t")
+    };
+    let mut out = xml.to_owned();
+    for (open, end) in [("<", ">"), ("<", " "), ("</", ">")] {
+        out = out.replace(&format!("{open}{from}{end}"), &format!("{open}{to}{end}"));
+    }
+    out
+}
+
 impl Writer<'_> {
     fn write_main(&mut self, main: &str) -> Result<()> {
         let (prefix, suffix) = match &self.doc.source {
@@ -947,6 +963,9 @@ impl Writer<'_> {
                 } else {
                     "<w:footnoteRef/>"
                 }),
+                RunContent::Opaque(r) if bo_model::index::is_ruby_xml(&r.xml) => {
+                    cur.push_str(&ruby_text(&r.xml, deleted));
+                }
                 RunContent::Opaque(r) => cur.push_str(&r.xml),
                 // §17.3.3.19 object (CORE-EMBED-001); a new linked object goes into the
                 // result of a §17.16.5.32 LINK field naming its source.

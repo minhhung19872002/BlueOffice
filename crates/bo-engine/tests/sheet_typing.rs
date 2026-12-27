@@ -1,6 +1,8 @@
 //! Typing in a large sheet: what the editor asks for with every cell typed must not hold the
 //! workbook, or the next change waits behind it.
 
+#![allow(clippy::unwrap_used)]
+
 use bo_engine::SheetEngine;
 use bo_model::sheet::{Cell, CellValue, Workbook};
 use serde_json::{json, Value};

@@ -69,7 +69,10 @@ fn open(bytes: &[u8]) -> SheetEngine {
     e
 }
 
-type Cells = BTreeMap<(usize, u32, u32), (String, String)>;
+/// Sheet, row and column.
+type Place = (usize, u32, u32);
+type Areas = Vec<(usize, CellRange)>;
+type Cells = BTreeMap<Place, (String, String)>;
 
 /// Text and result of every cell.
 fn cells(e: &SheetEngine) -> Cells {
@@ -304,9 +307,9 @@ const ABOUT_PLACES: &str = "ROW COLUMN ADDRESS OFFSET INDIRECT CELL INDEX MATCH 
 const VOLATILE: &str = "NOW TODAY RAND INFO";
 
 /// The formulas that call one of `functions`, or read the result of one that does.
-fn calling(cells: &Cells, sheets: &[String], functions: &str) -> BTreeSet<(usize, u32, u32)> {
+fn calling(cells: &Cells, sheets: &[String], functions: &str) -> BTreeSet<Place> {
     let mut out = BTreeSet::new();
-    let mut reads: Vec<((usize, u32, u32), Vec<(usize, CellRange)>)> = Vec::new();
+    let mut reads: Vec<(Place, Areas)> = Vec::new();
     for (&at, (text, _)) in cells.iter().filter(|(_, c)| !c.0.is_empty()) {
         let (mut areas, mut known) = (Vec::new(), true);
         match parse(text) {

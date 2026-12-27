@@ -111,7 +111,7 @@ const EXCEPTIONS: &[&str] = &[
     "pro-ceed-ing", "prof-it", "prof-it-able", "prom-ise", "prop-er-ty", "pro-pos-al", "pros-pect",
     "pub-lish-er", "re-al-i-ty", "re-al-ize", "rec-og-nize", "rec-om-mend", "rec-om-men-da-tion",
     "rec-ord", "re-cover", "reg-is-ter", "re-la-tion-ship", "re-li-gion", "re-li-gious",
-    "re-mov-al", "rep-li-ca", "re-ply", "rep-re-sent", "rep-re-senta-tive", "rep-re-sent-atives",
+    "re-mov-al", "rep-li-ca", "re-ply", "rep-re-sent", "rep-re-senta-tive", "rep-re-sent-a-tives",
     "re-store", "sat-is-fac-tion", "sat-is-fy", "sched-ule", "sec-ond", "sec-ond-ary",
     "sec-re-tary", "sen-ior", "set-tle-ment", "soft-ware", "some-body", "some-how", "some-one",
     "some-thing", "some-times", "some-where", "so-phis-ti-cat-ed", "south-ern", "spir-i-tu-al",

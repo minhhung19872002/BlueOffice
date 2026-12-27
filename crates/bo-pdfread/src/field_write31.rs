@@ -267,6 +267,12 @@ impl PdfDocument {
         }
         let was = self.field_props(f);
         let border = self.border31(f.widget);
+        // A mark of a cross reference that moves: the one before it leads there.
+        let refs = if p.rect == was.rect {
+            Vec::new()
+        } else {
+            self.refs_of(&[f])
+        };
         self.begin("field properties");
         self.touch(f.field);
         self.touch(f.widget);
@@ -282,6 +288,7 @@ impl PdfDocument {
         } else {
             Ok(())
         };
+        let r = r.and_then(|()| self.rejoin_refs(&refs));
         self.commit();
         r
     }

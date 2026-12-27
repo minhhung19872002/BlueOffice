@@ -97,6 +97,7 @@ mod editor_fields11;
 mod editor_fields12;
 mod editor_fields31;
 mod editor_file7;
+mod editor_files35;
 mod editor_five;
 #[cfg(test)]
 mod editor_five_tests;
@@ -150,6 +151,7 @@ mod editor_prot10;
 mod editor_r14;
 mod editor_rail30;
 mod editor_rearrange17;
+mod editor_refs35;
 mod editor_replace33;
 mod editor_report20;
 mod editor_rot8;
@@ -183,7 +185,6 @@ mod editor_typewriter;
 #[cfg(test)]
 mod editor_typing31_tests;
 mod editor_window;
-mod editor_xrefs31;
 mod filejobs28;
 mod heard31;
 mod icons;

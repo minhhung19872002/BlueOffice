@@ -307,6 +307,32 @@ impl PdfDocument {
         out
     }
 
+    /// Take an attachment from [`PdfDocument::attachments`] out of the document.
+    ///
+    /// # Errors
+    /// When it is not there any more.
+    pub fn remove_attachment(&mut self, a: &Attachment) -> Result<(), String> {
+        match a.source {
+            Source::Embedded(n) => self.remove_embedded_file(n),
+            Source::Annot(id) => {
+                let list = self.annotations();
+                let mark = list.iter().find(|m| m.id == Some(id));
+                self.delete_annotation(mark.ok_or("no such file")?)
+            }
+        }
+    }
+
+    /// Describe an attachment of the document (those on a page have no description).
+    ///
+    /// # Errors
+    /// When it is on a page or not there any more.
+    pub fn describe_attachment(&mut self, a: &Attachment, note: &str) -> Result<(), String> {
+        match a.source {
+            Source::Embedded(n) => self.describe_embedded_file(n, note),
+            Source::Annot(_) => Err("the file is on a page".into()),
+        }
+    }
+
     /// Bytes of an attachment from [`PdfDocument::attachments`].
     pub fn attachment_bytes(&self, a: &Attachment) -> Result<Vec<u8>, String> {
         match a.source {

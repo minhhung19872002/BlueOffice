@@ -295,3 +295,28 @@ fn the_axis_line_is_below_negative_values() {
         "{across:?}"
     );
 }
+
+// writer-chartex-format-1: the bars that rise, fall and total and the keys all have the fill of the
+// series.
+#[test]
+fn a_waterfall_takes_the_fill_of_its_series() {
+    let mut c = chart(
+        ChartKind::Waterfall,
+        &[120.0, 80.0, -45.0, 140.0],
+        PartStyle::default(),
+    );
+    c.legend = Some("r".into());
+    c.format.part_style = None;
+    c.plots[0].series[0].subtotals = vec![3];
+    c.plots[0].series[0].fill = Some(ChartColor::Rgb(0x33_7A_B7));
+    let fill = Rgba(0x33, 0x7A, 0xB7, 255);
+    let (cmds, _) = drawn(&c);
+    let own = |c: &&Command| match c {
+        Command::FillRect { color, .. } => *color == fill,
+        Command::Path { fill: Some(p), .. } => {
+            matches!(p, Paint::Solid { color } if *color == fill)
+        }
+        _ => false,
+    };
+    assert_eq!(cmds.iter().filter(own).count(), 4 + 3);
+}

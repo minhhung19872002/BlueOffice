@@ -664,6 +664,9 @@ fn waterfall(
         let (top, bottom) = (plot.y(a.max(*z)), plot.y(a.min(*z)));
         let b = [left(i), top, bar, (bottom - top).max(0.5)];
         let own = s.own(&[i]);
+        // A colour of the series is that of all its bars.
+        let all = own_fill(cx.look, 0).then_some(s.color);
+        let own = own.or(all);
         let c = (own.unwrap_or_else(|| color(None, *k)), own.is_some());
         cx.bar(b, c, out);
         // A line to the next bar at the level reached.

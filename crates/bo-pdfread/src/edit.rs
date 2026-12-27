@@ -108,6 +108,8 @@ pub(crate) struct EditState {
     open: Option<Step>,
     /// Page tree edits since the last save: the next save rewrites the file.
     pub structural: bool,
+    /// The document is an earlier state of its file ([`PdfDocument::recovered`]).
+    pub recovered: bool,
     /// Edits since the last save.
     pub edits: u32,
     /// Edits before the last save.
@@ -647,8 +649,7 @@ impl PdfDocument {
                 })
             } else if aes256 {
                 filters.insert(b"StdCF".to_vec(), std::sync::Arc::new(Aes256CryptFilter));
-                let mut key = new_file_id(1);
-                key.extend(new_file_id(2));
+                let key = file_key()?;
                 EncryptionState::try_from(EncryptionVersion::V5 {
                     encrypt_metadata,
                     crypt_filters: filters,
@@ -973,6 +974,9 @@ impl PdfDocument {
     /// [`PdfDocument::save_full`] without reading what is copied from a large file.
     pub fn save_full_parts(&mut self, opts: SaveOptions) -> Result<Parts, String> {
         let (out, encrypt) = write_document(self.sound_doc()?, opts, true)?;
+        if !self.sound(&out) {
+            return Err(UNSOUND.into());
+        }
         // Later incremental saves name the encryption dictionary the file now has.
         if let Some((id, dict)) = encrypt {
             if let Ok(old) = self
@@ -1039,8 +1043,19 @@ impl PdfDocument {
     }
 }
 
-/// Write a whole document. `keep_encryption`: encrypt again with the state it was opened with.
-/// A new file identifier (§14.4): 16 bytes from the clock and `salt`.
+/// The error for a new file that does not open again: it is not written.
+pub(crate) const UNSOUND: &str =
+    "the new file could not be opened again, so it was not written; the old file is unchanged";
+
+/// A new file encryption key (ISO 32000-2 §7.6.4.4.7), from the operating system: it must not
+/// be guessed from anything the file shows, as [`new_file_id`] can be.
+fn file_key() -> Result<[u8; 32], String> {
+    let mut key = [0; 32];
+    getrandom::fill(&mut key).map_err(|e| format!("no random numbers: {e}"))?;
+    Ok(key)
+}
+
+/// A new file identifier (§14.4): 16 bytes from the clock and `salt`. Not a secret.
 fn new_file_id(salt: usize) -> Vec<u8> {
     let seed = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1060,6 +1075,7 @@ fn new_file_id(salt: usize) -> Vec<u8> {
 /// The written file, and the encryption dictionary it got (id and object) when encrypted.
 type Written = (Parts, Option<(ObjectId, Object)>);
 
+/// Write a whole document. `keep_encryption`: encrypt again with the state it was opened with.
 pub(crate) fn write_document(
     mut doc: Document,
     opts: SaveOptions,

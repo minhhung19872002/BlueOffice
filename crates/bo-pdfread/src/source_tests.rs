@@ -371,6 +371,38 @@ fn a_comment_after_packing_a_file_keeps_its_objects() {
     assert_eq!(drawn(&mut b, 1), drawn(&mut plain(&heavy(2), ""), 1));
 }
 
+/// A file as older versions wrote it: a comment in the place of an object stream.
+#[test]
+fn a_save_that_does_not_open_is_not_written_and_one_in_a_file_is_undone() {
+    let mut d = plain(&heavy(2), "");
+    let opts = crate::SaveOptions {
+        object_streams: true,
+        ..crate::SaveOptions::default()
+    };
+    let packed = d.save_full(opts).expect("saved");
+    d.doc.max_id = d.doc.objects.keys().map(|k| k.0).max().expect("objects");
+    note(&mut d, 0);
+    let bad = crate::write::incremental(&d.bytes, &d.doc, &d.changed);
+    let bad = bad.expect("made").into_vec().expect("bytes");
+    // Saved as a whole instead.
+    let mut b = plain(&d.save().expect("saved"), "");
+    assert_eq!((b.page_count(), b.annotations().len()), (2, 1));
+    let same = drawn(&mut plain(&packed, ""), 1);
+    assert_eq!(drawn(&mut b, 1), same);
+    // The damaged file is not opened as something else without a word.
+    let fonts = bo_text::FontManager::new;
+    let e = PdfDocument::open(bad.clone(), fonts()).err();
+    assert_eq!(e.as_deref(), Some(crate::EARLIER));
+    let mut was = PdfDocument::open_earlier(bad, fonts(), "").expect("earlier");
+    assert!(was.recovered() && was.modified());
+    assert_eq!((was.page_count(), was.annotations().len()), (2, 0));
+    assert_eq!(drawn(&mut was, 1), same);
+    assert_eq!(was.save().expect("saved"), packed);
+    // A sound file has no other state to offer.
+    let whole = PdfDocument::open_earlier(packed, fonts(), "").expect("opens");
+    assert!(!whole.recovered() && !whole.modified());
+}
+
 #[test]
 fn a_protected_large_file_keeps_or_changes_its_protection() {
     let file = heavy(3);

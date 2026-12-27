@@ -22820,6 +22820,15 @@
   "pdfSource36": {
     "gone": "Không đọc được tệp này nữa: ổ đĩa đã ngắt hoặc chương trình khác đã đổi tệp. Hãy mở lại tệp."
   },
+  "pdfSound36": {
+    "title": "Lần lưu cuối bị hỏng",
+    "damaged": "Lần lưu cuối trong “{name}” bị hỏng nên không đọc được những thay đổi mới nhất.",
+    "earlier": "Trong tệp vẫn còn một trạng thái trước đó mở được. Tệp gốc được giữ nguyên; khi lưu sẽ hỏi tên tệp.",
+    "open": "Mở trạng thái trước",
+    "notSaved": "Chưa lưu được tài liệu",
+    "elsewhere": "Các thay đổi của bạn vẫn đang mở ở đây. Bạn có thể lưu với tên khác hoặc vào thư mục khác.",
+    "saveAs": "Lưu thành…"
+  },
   "pdfRights35": {
     "secured": "(ĐƯỢC BẢO VỆ)",
     "denied": "Bảo mật của tài liệu này không cho phép thao tác đó.",

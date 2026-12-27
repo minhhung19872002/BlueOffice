@@ -1208,33 +1208,8 @@ impl<'s, 'a> Interp<'s, 'a> {
         self.ocg_off(&obj)
     }
 
-    /// Whether an optional content group (or membership dictionary) is off.
     fn ocg_off(&self, o: &Object) -> bool {
-        let doc = self.doc();
-        if let Object::Reference(id) = o {
-            if self.sh.hidden.contains(id) {
-                return true;
-            }
-        }
-        let Ok((_, Object::Dictionary(d))) = doc.dereference(o) else {
-            return false;
-        };
-        if d.get(b"Type").and_then(Object::as_name).ok() == Some(b"OCMD") {
-            let groups: Vec<ObjectId> = match d.get(b"OCGs") {
-                Ok(Object::Reference(r)) => vec![*r],
-                Ok(Object::Array(a)) => a.iter().filter_map(|o| o.as_reference().ok()).collect(),
-                _ => return false,
-            };
-            let policy = d.get(b"P").and_then(Object::as_name).unwrap_or(b"AnyOn");
-            let off = |g: &ObjectId| self.sh.hidden.contains(g);
-            return match policy {
-                b"AllOn" => groups.iter().any(off),
-                b"AnyOff" => !groups.iter().any(off),
-                b"AllOff" => !groups.iter().all(off),
-                _ => !groups.is_empty() && groups.iter().all(off),
-            };
-        }
-        false
+        ocg_off(self.doc(), &self.sh.hidden, o)
     }
 
     fn ext_gstate(&mut self, o: &Object) {
@@ -2575,6 +2550,34 @@ fn radial_needs_mesh(coords: &[f32], m: M) -> bool {
         || ((a + d).abs() < 1e-3 * scale && (b - c).abs() < 1e-3 * scale);
     let r = coords[2].abs().max(coords[5].abs()).max(1e-6);
     !similar || (x0 - x1).hypot(y0 - y1) > 1e-3 * r
+}
+
+/// Whether an optional content group (or membership dictionary) is off when the groups `hidden`
+/// are (§8.11.2).
+pub(crate) fn ocg_off(doc: &Document, hidden: &HashSet<ObjectId>, o: &Object) -> bool {
+    if let Object::Reference(id) = o {
+        if hidden.contains(id) {
+            return true;
+        }
+    }
+    let Ok(d) = crate::resolve(doc, o).as_dict() else {
+        return false;
+    };
+    if d.get(b"Type").and_then(Object::as_name).ok() != Some(b"OCMD") {
+        return false;
+    }
+    let groups: Vec<ObjectId> = match d.get(b"OCGs") {
+        Ok(Object::Reference(r)) => vec![*r],
+        Ok(Object::Array(a)) => a.iter().filter_map(|o| o.as_reference().ok()).collect(),
+        _ => return false,
+    };
+    let off = |g: &ObjectId| hidden.contains(g);
+    match d.get(b"P").and_then(Object::as_name).unwrap_or(b"AnyOn") {
+        b"AllOn" => groups.iter().any(off),
+        b"AnyOff" => !groups.iter().any(off),
+        b"AllOff" => !groups.iter().all(off),
+        _ => !groups.is_empty() && groups.iter().all(off),
+    }
 }
 
 #[cfg(test)]

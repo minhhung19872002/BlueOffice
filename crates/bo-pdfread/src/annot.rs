@@ -752,6 +752,13 @@ impl PdfDocument {
         }
         self.compress_changed();
         let out = crate::write::incremental(&self.bytes, &self.doc, &self.changed)?;
+        if !self.sound(&out) {
+            // Written anew, unless a signature only holds for the file as it is.
+            if self.signed_fields() {
+                return Err(crate::edit::UNSOUND.into());
+            }
+            return self.save_full_parts(crate::SaveOptions::default());
+        }
         self.saved(Bytes::from_parts(out.clone()));
         Ok(out)
     }

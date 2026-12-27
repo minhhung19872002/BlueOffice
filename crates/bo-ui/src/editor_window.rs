@@ -764,7 +764,8 @@ impl EditorWindow {
             self.tw_commit();
             self.r.commit_typed20();
         }
-        std::mem::take(&mut self.requests)
+        let requests = std::mem::take(&mut self.requests);
+        self.r.ask_name36(requests)
     }
 
     /// Pointer shape (see [`ReaderWindow::cursor`]).
@@ -1680,7 +1681,9 @@ impl EditorWindow {
         if let Some(b) = done {
             if let Some((d, what)) = self.dialog.take() {
                 if b == DialogButton::Ok {
-                    self.answer(&what, &d.values());
+                    let values = d.values();
+                    self.answer(&what, &values);
+                    values.into_iter().for_each(crate::pdf_ids25::wipe);
                 }
             }
         }

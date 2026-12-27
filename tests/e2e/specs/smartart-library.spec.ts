@@ -39,7 +39,7 @@ test('library layouts and node buttons of the text pane', async ({ page }) => {
     'picture',
   ])
     await expect(dialog.getByTestId(`smartart-category-${c}`)).toBeVisible();
-  await expect(dialog.getByTestId('smartart-category-picture').getByRole('radio')).toHaveCount(2);
+  await expect(dialog.getByTestId('smartart-category-picture').getByRole('radio')).toHaveCount(4);
   await dialog.getByTestId('smartart-layout-processChevron').check();
   const pane = dialog.getByTestId('smartart-text');
   await pane.fill('Hà Nội\nHuế\nĐà Nẵng');

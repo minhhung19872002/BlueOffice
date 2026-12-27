@@ -273,10 +273,13 @@ fn posed(deg: i32, set: impl Fn(&mut bo_model::slide::BodyProps), text: &str) ->
     x.off = Some((1_270_000, 1_270_000));
     x.ext = Some((2_540_000, 1_016_000));
     x.rot = Some(deg * 60_000);
-    run(
-        &mut e,
-        &json!({"cmd": "formatText", "format": {"kind": "size", "points": 18}}),
-    );
+    // The page is drawn again when a command changes something.
+    for points in [17, 18] {
+        run(
+            &mut e,
+            &json!({"cmd": "formatText", "format": {"kind": "size", "points": points}}),
+        );
+    }
     (e, id)
 }
 

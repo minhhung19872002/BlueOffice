@@ -52,7 +52,7 @@ test('contents update from their frame; cross-references to a heading', async ({
   await dlg.getByTestId('crossref-close').click();
   await expect(dlg).toHaveCount(0);
   const xml = documentXml(await save(page));
-  const refs = [...xml.matchAll(/> ?(REF [^<]*?) ?</g)].map((m) => m[1]);
+  const refs = [...xml.matchAll(/w:instr="\s*(REF [^"]*?)\s*"/g)].map((m) => m[1]);
   expect(refs).toHaveLength(2);
   expect(refs[0]).toMatch(/^REF _Ref\d+ \\h$/);
   expect(refs[1]).toMatch(/^REF _Ref\d+ .*\\p/);

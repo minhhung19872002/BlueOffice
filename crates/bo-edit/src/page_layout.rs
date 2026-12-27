@@ -138,6 +138,23 @@ pub struct PageLayoutState {
     pub setup: PageSetupState,
 }
 
+/// A text box that shows a page number and nothing else.
+fn numbers_only(c: &RunContent) -> bool {
+    let RunContent::Image(img) = c else {
+        return false;
+    };
+    let Some(text) = img.shape.as_ref().and_then(|s| s.text.as_ref()) else {
+        return false;
+    };
+    let mut left = text.clone();
+    left.iter_mut().for_each(without_page_number);
+    left != *text
+        && left.iter().all(|b| {
+            b.as_paragraph()
+                .is_some_and(|p| p.plain_text().trim().is_empty())
+        })
+}
+
 /// Take the page number fields out of a block of a header or footer.
 fn without_page_number(b: &mut Block) {
     let kind = |c: &RunContent| match c {
@@ -147,6 +164,12 @@ fn without_page_number(b: &mut Block) {
     match b {
         Block::Paragraph(p) => {
             let mut atoms = crate::para::flatten(p);
+            // A text box with nothing but the number (a margin of the page) goes whole.
+            let all = atoms.len();
+            atoms.retain(|(_, c)| !numbers_only(c));
+            if atoms.len() < all {
+                *p = crate::para::with_atoms(p, atoms.clone());
+            }
             if !atoms.iter().any(|(_, c)| kind(c) == "PAGE") {
                 return;
             }

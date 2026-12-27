@@ -490,6 +490,7 @@ import { FindReplaceDialog } from './FindReplaceDialog';
 import { FontDialog } from './FontDialog';
 import { EncloseDialog } from './EncloseDialog';
 import { CombineCharsDialog, PhoneticGuideDialog } from './FontEffectsDialog';
+import { PageNumberMenu } from './PageNumberMenu';
 import { PageSetupDialog } from './PageSetupDialog';
 import { InsertTableDialog, TablePropertiesDialog } from './TableDialogs';
 import { isReferenceDialog, ReferenceDialog } from './ReferenceDialogs';
@@ -6146,20 +6147,29 @@ function EditorInner({
     ),
     custom(
       'insert.pageNumberGallery',
-      <BlockGalleryMenu
-        groups={['pageNumber']}
+      <PageNumberMenu
         label={t('commands.insert.pageNumber')}
         icon={<Icon name="insert.pageNumber" size={20} />}
-        testId="page-number-gallery"
         disabled={noDoc}
         run={runFocus}
         query={queryCommand}
         page={blockPage}
         actions={[
-          blockAction('insert.pageNumberHere', 'commands.insert.pageNumberHere'),
           blockAction('insert.pageNumberFormat', 'commands.insert.pageNumberFormat'),
           blockAction('insert.removePageNumbers', 'commands.insert.removePageNumbers'),
         ]}
+        onCurrent={(parts) => {
+          void controller.current
+            ?.atomic(async (s) => {
+              for (const p of parts)
+                await s.run(
+                  'text' in p
+                    ? { cmd: 'insertText', text: p.text }
+                    : { cmd: 'insertField', instr: p.field },
+                );
+            })
+            .then(() => activeView()?.focus());
+        }}
       />,
     ),
   ];

@@ -9,6 +9,8 @@ use bo_pptx::comments::{
     read_authors, read_legacy_authors, CommentAuthor, LegacyAuthor, CT_AUTHORS, CT_COMMENTS,
     REL_AUTHORS, REL_COMMENTS, REL_LEGACY_AUTHORS, REL_LEGACY_COMMENTS,
 };
+use std::collections::BTreeSet;
+use std::hash::{Hash, Hasher};
 
 /// Content type of a legacy comment authors part (ECMA-376 Part 1, §13.3.1).
 const CT_LEGACY_AUTHORS: &str =
@@ -46,15 +48,39 @@ impl People {
     }
 }
 
-/// Ids for slides that are put into `pres`, above those it has.
-pub(super) fn give_ids(pres: &Presentation, slides: &mut [Slide]) {
-    let top = pres.slides.iter().map(|s| s.slide_id).max().unwrap_or(0);
-    let mut next = top.max(255);
-    for s in slides {
-        // ECMA-376 Part 1, §19.7.13 ST_SlideId: below 2^31.
-        next = next.saturating_add(1).min(0x7FFF_FFFF);
-        s.slide_id = next;
+/// Ids for those of `slides`, which are put into `pres`, that something names: their modern
+/// comments, or as `named` a zoom. Any other has none until the deck is saved or shared, which
+/// gives it one. In a shared deck another peer may put slides in at the same moment, and two
+/// slides of one id would be one slide: the ids come from the name salt of this peer then.
+pub(super) fn give_ids(pres: &Presentation, slides: &mut [Slide], named: &[usize]) {
+    let salt = super::build::name_salt();
+    let mut used: BTreeSet<u32> = pres.slides.iter().map(|s| s.slide_id).collect();
+    for (i, s) in slides.iter_mut().enumerate() {
+        s.slide_id = 0;
+        let has_comments = (s.info.rels.iter()).any(|r| r.rel_type == REL_COMMENTS && !r.external);
+        if !has_comments && !named.contains(&i) {
+            continue;
+        }
+        let top = used.last().copied().unwrap_or(0).max(255);
+        // ECMA-376 Part 1, §19.7.13 ST_SlideId: from 256, below 2^31.
+        let id = match &salt {
+            None => Some(top.saturating_add(1)).filter(|id| *id <= 0x7FFF_FFFF),
+            Some(salt) => (0..1000)
+                .map(|n| id_of(salt, n))
+                .find(|id| !used.contains(id)),
+        };
+        let id = id.or_else(|| (256..=0x7FFF_FFFF).find(|id| !used.contains(id)));
+        s.slide_id = id.unwrap_or(0);
+        used.insert(s.slide_id);
     }
+}
+
+/// The `n`-th slide id of a peer.
+fn id_of(salt: &str, n: u64) -> u32 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (salt, n).hash(&mut h);
+    let span = 0x7FFF_FFFF - 256;
+    256 + u32::try_from(h.finish() % span).unwrap_or(0)
 }
 
 /// The part of the modern comments of `s` among the copied `parts`.

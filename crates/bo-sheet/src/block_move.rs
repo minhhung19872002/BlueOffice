@@ -128,6 +128,8 @@ impl BlockMove {
                 continue;
             }
             let mut own = g.clone();
+            // The id names one group ([MS-XLSX] `xr2:uid`), here the one left behind.
+            own.attrs.retain(|(k, _)| k != "xr2:uid");
             own.sparklines = gone
                 .into_iter()
                 .filter_map(|mut s| {
@@ -165,5 +167,43 @@ impl BlockMove {
                 .sparkline_groups
                 .retain(|g| !g.sparklines.is_empty());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bo_model::sheet::{Sparkline, Worksheet};
+
+    #[test]
+    fn sparklines_that_leave_have_no_id_of_the_old_group() {
+        let mut wb = Workbook::new();
+        wb.sheets.push(Worksheet::new("Two"));
+        let at = |row| Sparkline {
+            formula: Some("Sheet1!B1:D1".into()),
+            location: CellRef::new(row, 0),
+        };
+        wb.sheets[0].sparkline_groups = vec![SparklineGroup {
+            sparklines: vec![at(0), at(5)],
+            attrs: vec![
+                ("xr2:uid".into(), "{1}".into()),
+                ("dateAxis".into(), "0".into()),
+            ],
+            ..SparklineGroup::default()
+        }];
+        let block = BlockMove {
+            from_sheet: 0,
+            from: CellRange::new(CellRef::new(0, 0), CellRef::new(1, 0)),
+            to_sheet: 1,
+            to: CellRef::new(3, 2),
+        };
+        block.belongings(&mut wb);
+        let new = &wb.sheets[1].sparkline_groups;
+        assert_eq!(new.len(), 1);
+        assert_eq!(new[0].sparklines[0].location, CellRef::new(3, 2));
+        assert_eq!(new[0].attrs, vec![("dateAxis".into(), "0".into())]);
+        // The rest stays the group it was.
+        let old = &wb.sheets[0].sparkline_groups[0];
+        assert_eq!((old.sparklines.len(), old.attrs.len()), (1, 2));
     }
 }

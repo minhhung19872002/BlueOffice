@@ -301,7 +301,7 @@ describe('theme and style set galleries', () => {
 
   it('applies a style set', () => {
     const { run, sent } = engine();
-    wrap(<StyleSetPanel run={run} close={() => {}} />);
+    wrap(<StyleSetPanel run={run} close={() => {}} onCustom={() => {}} />);
     fireEvent.click(document.querySelector('[data-style-set="airy"]') as HTMLElement);
     expect(sent[0]).toEqual({ cmd: 'applyStyleSet', id: 'airy' });
   });

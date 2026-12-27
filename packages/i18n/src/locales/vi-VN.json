@@ -891,6 +891,7 @@
       "saveFooter": "Lưu vùng chọn vào thư viện chân trang…",
       "saveCoverPage": "Lưu vùng chọn vào thư viện trang bìa…",
       "saveTextBox": "Lưu vùng chọn vào thư viện hộp chữ…",
+      "saveAutoText": "Lưu vùng chọn vào thư viện văn bản tự động…",
       "blocksOrganizer": "Quản lý khối dựng sẵn…",
       "autoText": "Chèn khối có tên vừa gõ trước con trỏ",
       "pivotRecommended": "PivotTable đề xuất",
@@ -11698,7 +11699,8 @@
     "menu": {
       "empty": "Thư viện này chưa có khối nào.",
       "editHeader": "Sửa đầu trang",
-      "editFooter": "Sửa chân trang"
+      "editFooter": "Sửa chân trang",
+      "documentProperty": "Thuộc tính tài liệu"
     },
     "save": {
       "title": "Lưu vùng chọn thành khối dựng sẵn",

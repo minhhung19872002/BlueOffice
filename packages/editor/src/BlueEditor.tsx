@@ -6107,9 +6107,11 @@ function EditorInner({
       run={runFocus}
       query={queryCommand}
       page={blockPage}
+      properties
       actions={[
         blockAction('insert.field', 'commands.insert.field'),
         blockAction('insert.autoText', 'commands.insert.autoText'),
+        blockAction('insert.saveAutoText', 'commands.insert.saveAutoText'),
         blockAction('insert.saveBlock', 'commands.insert.saveBlock'),
         blockAction('insert.blocksOrganizer', 'commands.insert.blocksOrganizer'),
       ]}

@@ -14,12 +14,13 @@ import {
   type BlockSpec,
   type BlockStore,
   blocksOfGroup,
+  type EditableDocProperty,
   type EditCommand,
   type EditResult,
 } from '@blueoffice/platform';
 import { Dialog, Popover } from '@blueoffice/ui';
 import { ChevronDown } from 'lucide-react';
-import { type ReactNode, useCallback, useEffect, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useId, useState } from 'react';
 import { autoTextTipsOn, setAutoTextTips } from './AutoTextTip';
 import { blockDescription, blockLabel, categoryLabel } from './builtinBlocks';
 import own from './BuildingBlocks.module.css';
@@ -180,6 +181,7 @@ export const SAVE_COMMANDS: Readonly<Record<string, string>> = {
   'insert.saveFooter': 'ftrs',
   'insert.saveCoverPage': 'coverPg',
   'insert.saveTextBox': 'txtBox',
+  'insert.saveAutoText': 'autoTxt',
   'references.saveToc': 'tblOfContents',
   'references.saveBibliography': 'bib',
   'design.saveWatermark': 'watermarks',
@@ -224,6 +226,59 @@ export function SavedBlocks({
         insertBlock(b, undefined, run);
       }}
     />
+  );
+}
+
+/** Properties of the document Quick Parts offers, with the field that shows each (§17.16.5). */
+export const DOCUMENT_PROPERTIES: readonly (readonly [EditableDocProperty, string])[] = [
+  ['author', 'AUTHOR'],
+  ['category', 'DOCPROPERTY Category'],
+  ['comments', 'COMMENTS'],
+  ['company', 'DOCPROPERTY Company'],
+  ['keywords', 'KEYWORDS'],
+  ['manager', 'DOCPROPERTY Manager'],
+  ['status', 'DOCPROPERTY Status'],
+  ['subject', 'SUBJECT'],
+  ['title', 'TITLE'],
+];
+
+/** Quick Parts › Document Property: opens in the menu; a choice puts the field in. */
+export function DocumentPropertyMenu({ run, close }: { run: Run; close: () => void }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <div className={own.actions}>
+      <button
+        type="button"
+        role="menuitem"
+        aria-expanded={open}
+        aria-controls={id}
+        data-testid="document-property"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => setOpen(!open)}
+      >
+        {t('blocks.menu.documentProperty')} {open ? '▾' : '▸'}
+      </button>
+      <div id={id} role="group" aria-label={t('blocks.menu.documentProperty')} hidden={!open}>
+        {DOCUMENT_PROPERTIES.map(([name, instr]) => (
+          <button
+            key={name}
+            type="button"
+            role="menuitem"
+            data-property={name}
+            className={own.nested}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              close();
+              void run({ cmd: 'insertField', instr });
+            }}
+          >
+            {t(`backstage.props.${name}`)}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -282,6 +337,7 @@ export function BlockGalleryMenu({
   query,
   page,
   actions,
+  properties = false,
   iconOnly = false,
 }: {
   groups: BlockGalleryGroup[];
@@ -294,6 +350,8 @@ export function BlockGalleryMenu({
   /** Page whose header / footer a header, footer or page number block replaces. */
   page: number;
   actions: BlockMenuAction[];
+  /** Offers the properties of the document too. */
+  properties?: boolean;
   /** Icon and arrow only (a small button of the Text group); the name stays the tooltip. */
   iconOnly?: boolean;
 }) {
@@ -326,6 +384,7 @@ export function BlockGalleryMenu({
               />
             </div>
           ))}
+          {properties && <DocumentPropertyMenu run={run} close={close} />}
           <MenuActions actions={actions} close={close} />
         </div>
       )}

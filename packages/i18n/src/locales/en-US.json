@@ -891,6 +891,7 @@
       "saveFooter": "Save Selection to Footer Gallery…",
       "saveCoverPage": "Save Selection to Cover Page Gallery…",
       "saveTextBox": "Save Selection to Text Box Gallery…",
+      "saveAutoText": "Save Selection to AutoText Gallery…",
       "blocksOrganizer": "Building Blocks Organizer…",
       "autoText": "Insert the block named before the caret",
       "pivotRecommended": "Recommended PivotTables",
@@ -11698,7 +11699,8 @@
     "menu": {
       "empty": "No building blocks in this gallery.",
       "editHeader": "Edit Header",
-      "editFooter": "Edit Footer"
+      "editFooter": "Edit Footer",
+      "documentProperty": "Document Property"
     },
     "save": {
       "title": "Save selection as building block",

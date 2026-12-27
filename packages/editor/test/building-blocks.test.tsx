@@ -15,6 +15,7 @@ import {
   BlockGalleryMenu,
   BlocksOrganizer,
   canSaveBlock,
+  DocumentPropertyMenu,
   SAVE_COMMANDS,
   SavedBlocks,
   blockErrorKey,
@@ -315,6 +316,19 @@ describe('organizer', () => {
     fireEvent.click(button('organizer-insert'));
     expect(onClose).toHaveBeenCalled();
     expect(e.sent[1]).toEqual({ cmd: 'insertBuildingBlock', key: 'doc:1', page: 0 });
+  });
+});
+
+describe('Quick Parts › Document Property', () => {
+  it('opens in the menu and puts the field of a property in', () => {
+    const run = vi.fn(async (_: EditCommand) => null);
+    wrap(<DocumentPropertyMenu run={run} close={vi.fn()} />);
+    const head = screen.getByTestId('document-property');
+    expect(head.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(head);
+    expect(head.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(screen.getByText('Company'));
+    expect(run).toHaveBeenCalledWith({ cmd: 'insertField', instr: 'DOCPROPERTY Company' });
   });
 });
 

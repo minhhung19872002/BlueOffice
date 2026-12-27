@@ -56,7 +56,10 @@
       "blueGoldGlow": "Blue with a gold glow",
       "greyReflection": "Gray, shadow, reflection",
       "sunsetGradient": "Orange to gold",
-      "seaGradient": "Blue to green, shadow"
+      "seaGradient": "Blue to green, shadow",
+      "greenReflection": "Green with a reflection",
+      "greyWhiteLine": "Gray, white outline, shadow",
+      "navyBlueGlow": "Navy with a blue glow"
     },
     "textShadow": {
       "offsetBottomRight": "Bottom right",
@@ -795,6 +798,8 @@
       "lineSpacing1": "Single line spacing",
       "lineSpacing15": "1.5 line spacing",
       "lineSpacing2": "Double line spacing",
+      "horizontalLine": "Horizontal line",
+      "bordersDialog": "Borders and shading…",
       "spaceBefore12": "Add / remove 12 pt before the paragraph",
       "indentKey": "Move the left indent one step in",
       "outdentKey": "Move the left indent one step out",
@@ -1137,7 +1142,8 @@
       "linear": "Linear format",
       "professional": "Professional format",
       "editInPlace": "Edit equation in place",
-      "dialog": "Equation Editor…",
+      "dialog": "Equation from Text…",
+      "save": "Save Selection to Equation Gallery…",
       "unicode": "Unicode",
       "latex": "LaTeX",
       "text": "Text",
@@ -1996,6 +2002,9 @@
       "invalid": "Invalid reference"
     },
     "copiedPart": "Copied. It is too much to paste whole into another window: large pictures, or everything but the text, stay behind.",
+    "cutLeft": "The cut cells are in the other workbook now.",
+    "cutCopied": "Pasted a copy: the window these cells were cut in did not answer, so they stay there as well.",
+    "cutKept": "Pasted, but the cells stay in the window they were cut in as well: they were changed there, are protected, or other cells read their table.",
     "pasteObjectsLeft": "The cells were pasted, but a picture or chart over them could not be copied.",
     "pasteSpecial": {
       "title": "Paste special",
@@ -6088,6 +6097,7 @@
     "which": "Equation of this box:",
     "frame": {
       "select": "Select the equation",
+      "save": "Save as New Equation…",
       "options": "Equation options",
       "professional": "Professional",
       "linear": "Linear",
@@ -6181,6 +6191,7 @@
       "stacked": "Stacked fraction",
       "skewed": "Skewed fraction",
       "linearFraction": "Linear fraction",
+      "smallFraction": "Small fraction",
       "noBar": "Stack without a bar",
       "superscript": "Superscript",
       "subscript": "Subscript",
@@ -6216,6 +6227,34 @@
       "identityBlank": "{{what}} identity matrix, zeros left blank",
       "bracketMatrix": "2×2 matrix in {{what}}",
       "sparse": "Sparse matrix in {{what}}"
+    },
+    "prompt": "Type equation here.",
+    "optionsDialog": {
+      "title": "Equation Options",
+      "general": "General",
+      "font": "Default font for math regions:",
+      "autoBuild": "Automatically convert expressions to professional format",
+      "smallFrac": "Reduce size of nested fractions in display equations",
+      "subtraction": "Duplicate operators for subtraction as:",
+      "before": "Before",
+      "after": "After",
+      "duplicate": "Duplicate",
+      "display": "Display Math",
+      "integrals": "When building up integrals,",
+      "integralsSide": "Place integral limits to the side",
+      "integralsAbove": "Place integral limits centered above and below",
+      "nary": "When building up other n-ary operators,",
+      "narySide": "Place n-ary limits to the side",
+      "naryAbove": "Place n-ary limits directly above and below",
+      "ownLine": "Use the following settings for math on its own line.",
+      "left": "Left Margin:",
+      "right": "Right Margin:",
+      "justify": "Justification:",
+      "wrap": "For math that wraps to a new line:",
+      "wrapIndent": "Indent wrapped lines",
+      "wrapRight": "Right align wrapped lines",
+      "indentBy": "Indent by:",
+      "break": "Break lines with binary and relational operators:"
     },
     "title": "Insert equation",
     "editTitle": "Edit equation",
@@ -8279,7 +8318,7 @@
     "odfNote": {
       "odt": "Your organization's default format. An .odt file keeps paragraphs, text formatting, tables, pictures, lists, headers and footers, footnotes, comments, links, bookmarks, fields (page numbers and counts, word counts, author, title, file name, date, time and cross-references), shapes, text boxes and grouped shapes, paragraph and page borders, drop caps, text columns (also for sections on the same page), page numbering of each section (start number and format), line numbers (one setting for the whole document: sections with other intervals take the first one), and tracked insertions and deletions of text with their author and date; other tracked changes (formatting, paragraph marks, table rows, pictures, headers and footers) are saved as accepted. Equations, charts, SmartArt and ink are lost; phonetic guides and text effects are not kept.",
       "ods": "Your organization's default format. An .ods file keeps values, text with mixed formatting, formulas, number formats, dates, cell styles (including borders, alignment, rotation and indents), conditional formats that compare values or test a formula, column widths, row heights, hidden rows and columns, row and column groups, merged cells, links, named ranges, tables (without the totals row and table style), data validation, filters, print areas, page setup, headers and footers, comments, frozen panes, zoom, gridlines, tab colors, right-to-left and hidden sheets, sheet, workbook and cell protection (with the password), pictures, shapes and groups of shapes with their text and colors, charts (column, bar, line, area, pie, doughnut, scatter, radar, bubble, stock and surface, with their titles, legend and series colors) and PivotTables (row, column, value and filter fields with the summary function and grand totals); newer chart types, PivotTable grouping, calculated fields and layout are not kept. Slicers, timelines, form controls, queries, scenarios and SmartArt are lost.",
-      "odp": "Your organization's default format. An .odp file keeps every slide as it shows: shapes (freeforms and connector routes as outlines, dashes, arrowheads and shadows), text, tables, SmartArt (as shapes), charts (as pictures), pictures, solid, gradient and pattern fills, embedded video and audio, backgrounds, transitions, animations (entrance, exit, emphasis, motion paths) and speaker notes; linked media files are not kept. Charts and SmartArt can no longer be edited as such; equations, ink, empty placeholders and the links of shapes are lost."
+      "odp": "Your organization's default format. An .odp file keeps every slide as it shows: shapes (freeforms and connector routes as outlines, dashes, arrowheads and shadows), text, tables, SmartArt (as shapes), charts (as pictures), pictures, solid, gradient and pattern fills, embedded video and audio, backgrounds, slide masters (each layout becomes a master page), transitions, animations (entrance, exit, emphasis, motion paths) and speaker notes. Not kept: comments, alternative text, picture and transparent fills, effects other than plain shadows, strikethrough, small caps, highlighting, text columns and linked media files. Charts and SmartArt can no longer be edited as such; equations, ink, empty placeholders and the links of shapes are lost."
     },
     "fromTemplate": "A new document was created from the template “{{name}}”. Use “Edit template” to change the template file itself.",
     "editTemplate": "Edit template",
@@ -10185,7 +10224,35 @@
   "contextMenu": {
     "label": "Context menu",
     "tabColor": "Tab color…",
-    "spelling": "Spelling suggestions"
+    "spelling": "Spelling suggestions",
+    "menu_tableInsert": "Insert",
+    "menu_tableDelete": "Delete",
+    "menu_autoFit": "AutoFit",
+    "menu_front": "Bring to Front",
+    "menu_back": "Send to Back",
+    "menu_group": "Group",
+    "menu_wrap": "Wrap Text",
+    "editLink": "Edit Link…",
+    "insert_link": "Link…",
+    "format_fontDialog": "Font…",
+    "format_paragraphDialog": "Paragraph…",
+    "table_insertColumnLeft": "Insert Columns to the Left",
+    "table_insertColumnRight": "Insert Columns to the Right",
+    "table_insertRowAbove": "Insert Rows Above",
+    "table_insertRowBelow": "Insert Rows Below",
+    "table_distributeRows": "Distribute Rows Evenly",
+    "table_distributeColumns": "Distribute Columns Evenly",
+    "table_splitCell": "Split Cells…",
+    "table_mergeCells": "Merge Cells",
+    "table_bordersDialog": "Borders and Shading…",
+    "table_properties": "Table Properties…",
+    "references_insertCaption": "Insert Caption…",
+    "picture_altText": "Edit Alt Text…",
+    "picture_sizeDialog": "Size and Position…",
+    "picture_adjust": "Format Picture…",
+    "references_updateFields": "Update Field",
+    "fields_toggleOne": "Toggle Field Codes",
+    "references_noteDialog": "Note Options…"
   },
   "miniToolbar": {
     "label": "Floating formatting bar",
@@ -11245,6 +11312,7 @@
       }
     },
     "groups": {
+      "equation": "Equations",
       "quickParts": "Building blocks and auto text",
       "header": "Headers",
       "footer": "Footers",
@@ -13928,6 +13996,30 @@
     "minimize": "Minimize",
     "maximize": "Maximize",
     "close": "Close"
+  },
+  "drawGrid": {
+    "title": "Grid and Guides",
+    "guidesTitle": "Alignment Guides",
+    "guides": "Display alignment guides",
+    "pageGuides": "Page guides",
+    "marginGuides": "Margin guides",
+    "gridTitle": "Grid Settings",
+    "dx": "Horizontal spacing",
+    "dy": "Vertical spacing",
+    "originTitle": "Grid Origin",
+    "fromMargins": "Use margins",
+    "x": "Horizontal origin",
+    "y": "Vertical origin",
+    "showTitle": "Show Grid",
+    "show": "Display gridlines on screen",
+    "everyX": "Vertical every",
+    "everyY": "Horizontal every",
+    "snapHidden": "Snap objects to grid when the gridlines are not displayed",
+    "toPage": "Align to Page",
+    "toMargin": "Align to Margin",
+    "toObjects": "Align Selected Objects",
+    "useGuides": "Use Alignment Guides",
+    "settings": "Grid Settings..."
   },
   "docR3": {
     "aboveBelow": "Include above/below",
@@ -19336,8 +19428,14 @@
     "colStartNew": "Start new column"
   },
   "listLibrary": {
-    "bullets": "Bullet library",
-    "numbering": "Numbering library",
+    "bullets": "Bullet Library",
+    "numbering": "Numbering Library",
+    "multilevel": "List Library",
+    "none": "None",
+    "changeLevel": "Change List Level",
+    "level": "Level {{n}}",
+    "heading": "Heading {{n}}",
+    "chapter": "Chapter",
     "item": "List: {{sample}}"
   },
   "paragraphBorders": {
@@ -19350,7 +19448,7 @@
     "all": "All borders",
     "outside": "Outside borders",
     "inside": "Inside horizontal border",
-    "dialog": "Borders and shading…"
+    "dialog": "Borders and Shading…"
   },
   "paragraphDialog": {
     "inside": "Inside",
@@ -19462,6 +19560,7 @@
     "fill": "Fill"
   },
   "underlineMenu": {
+    "more": "More Underlines…",
     "color": "Underline color",
     "automatic": "Automatic",
     "label": "Underline style",
@@ -19480,10 +19579,6 @@
   "textEffects": {
     "label": "Text effects and typography",
     "none": "None",
-    "outer": "Outer",
-    "tight": "Tight",
-    "half": "Half",
-    "full": "Full",
     "outline": "Outline",
     "shadow": "Shadow",
     "reflection": "Reflection",
@@ -19491,18 +19586,13 @@
     "numberStyles": "Number styles",
     "ligatures": "Ligatures",
     "stylisticSets": "Stylistic sets",
-    "presets": {
-      "outlineBlue": "Blue outline, white fill",
-      "gradientSea": "Blue to teal gradient",
-      "shadowSoft": "Soft shadow",
-      "glowGold": "Gold glow",
-      "reflection": "Half reflection",
-      "clear": "Clear text effects"
-    },
+    "clear": "Clear Text Effects",
     "numForms": {
       "default": "Default",
       "lining": "Lining",
-      "oldStyle": "Old-style"
+      "oldStyle": "Old-style",
+      "proportional": "Proportional",
+      "tabular": "Tabular"
     },
     "ligatureKinds": {
       "none": "None",
@@ -19696,16 +19786,18 @@
     "penColor": "Pen Color",
     "borders": "Borders",
     "presets": {
-      "bottom": "Bottom border",
-      "top": "Top border",
-      "left": "Left border",
-      "right": "Right border",
-      "none": "No border",
-      "all": "All borders",
-      "outside": "Outside borders",
-      "inside": "Inside borders",
-      "insideH": "Inside horizontal border",
-      "insideV": "Inside vertical border"
+      "bottom": "Bottom Border",
+      "top": "Top Border",
+      "left": "Left Border",
+      "right": "Right Border",
+      "none": "No Border",
+      "all": "All Borders",
+      "outside": "Outside Borders",
+      "inside": "Inside Borders",
+      "insideH": "Inside Horizontal Border",
+      "insideV": "Inside Vertical Border",
+      "diagonalDown": "Diagonal Down Border",
+      "diagonalUp": "Diagonal Up Border"
     }
   },
   "screenClip": {
@@ -20566,6 +20658,7 @@
     "designIdeas": "Design Suggestions"
   },
   "docRibbon": {
+    "moreRotation": "More Rotation Options…",
     "advancedFind": "Advanced Find…",
     "goTo": "Go To…",
     "select": "Select",
@@ -20611,6 +20704,7 @@
       "continuous": "Continuous",
       "newPage": "Restart Each Page",
       "newSection": "Restart Each Section",
+      "suppress": "Suppress for Current Paragraph",
       "options": "Line Numbering Options…"
     },
     "hyphenation": {
@@ -22767,6 +22861,7 @@
     "noPlaceholder": "The slide has no matching placeholder.",
     "noComment": "The comment no longer exists.",
     "noClip": "There is nothing to paste.",
+    "clipMissingPart": "This object shows slides of the presentation it was copied from, so it cannot be pasted into another one.",
     "noSection": "The section no longer exists.",
     "noObject": "Select an object first.",
     "noChart": "Select a chart first.",

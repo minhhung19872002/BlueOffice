@@ -15,6 +15,7 @@ mod bind_controls;
 pub mod blocks;
 pub mod bookmarks17;
 pub mod captions;
+mod cell_borders;
 pub mod charfx;
 pub mod cite;
 mod clip;
@@ -353,6 +354,11 @@ pub enum ParaFormat {
     Bullets,
     /// Toggle a numbered list (`w:numPr`).
     Numbering,
+    /// List level of the listed paragraphs (§17.9.3 ilvl); no level takes them out of the list.
+    ListLevel {
+        /// Zero-based level, 0–8.
+        level: Option<u8>,
+    },
     /// Apply a paragraph style (`w:pStyle`).
     Style {
         /// Style id (`w:styleId`).
@@ -744,6 +750,9 @@ pub struct FormatState {
     pub bullets: bool,
     /// The paragraph is in a numbered list.
     pub numbering: bool,
+    /// List level of the paragraph (zero-based), in a list.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub list_level: Option<u8>,
     /// There is an edit to undo.
     pub can_undo: bool,
     /// There is an edit to redo.
@@ -1311,6 +1320,9 @@ impl Tx<'_> {
         if pa.len() == 2 && pb.len() == 2 && pa[0] < pb[0] {
             return clip_sections::delete_across(self, a, &pa, b, &pb);
         }
+        if let Some(at) = self.delete_leaving_tables(a, b, &pa, &pb)? {
+            return Ok(at);
+        }
         // Range across containers (e.g. table cells): clear the text, keep the structure.
         let paths = self.paths();
         for id in a.para..=b.para {
@@ -1324,6 +1336,78 @@ impl Tx<'_> {
             self.replace_para(&path, para::with_atoms(&p, atoms))?;
         }
         Ok(a)
+    }
+
+    /// Delete a range that starts or ends in a table and leaves it: the rows it touches go as a
+    /// whole, with the text beside the table (black-box: Delete, Backspace and typing over such a
+    /// selection agree). `None`: both ends are in the same table, or in different sections.
+    fn delete_leaving_tables(
+        &mut self,
+        a: Pos,
+        b: Pos,
+        pa: &[usize],
+        pb: &[usize],
+    ) -> Result<Option<Pos>> {
+        // Depth of the innermost block list that holds both ends (`table, row, cell` a step).
+        let mut d = 1;
+        while pa.len() > d + 3 && pb.len() > d + 3 && pa[d..d + 3] == pb[d..d + 3] {
+            d += 3;
+        }
+        let (ia, ib) = (pa[d], pb[d]);
+        if pa[..d] != pb[..d] || ia >= ib {
+            return Ok(None);
+        }
+        let container = pa[..d].to_vec();
+        let blocks = blocks_at(self.doc, &container).ok_or(EditError::BadPath)?;
+        // What remains of the block at one end.
+        let rest = |path: &[usize], head: bool| -> Result<Option<Block>> {
+            match blocks.get(path[d]) {
+                Some(Block::Table(t)) => {
+                    let row = *path.get(d + 1).ok_or(EditError::BadPath)?;
+                    let last = t.rows.len().saturating_sub(1);
+                    let (r0, r1) = if head { (row, last) } else { (0, row) };
+                    Ok(table::without_rows(t, r0, r1).map(Block::Table))
+                }
+                Some(Block::Paragraph(p)) => {
+                    let mut atoms = para::flatten(p);
+                    let (from, to) = if head {
+                        (a.offset, para::len(&atoms))
+                    } else {
+                        (0, b.offset)
+                    };
+                    para::delete(&mut atoms, from, to);
+                    Ok(Some(Block::Paragraph(para::with_atoms(p, atoms))))
+                }
+                _ => Err(EditError::BadPath),
+            }
+        };
+        let (first, last) = (rest(pa, true)?, rest(pb, false)?);
+        let is_para = |x: &Option<Block>| matches!(x, Some(Block::Paragraph(_)));
+        let mut insert: Vec<Block> = Vec::new();
+        // The caret goes to the paragraph that remains, or to an empty one between the tables.
+        let at = if is_para(&first) {
+            0
+        } else {
+            usize::from(first.is_some())
+        };
+        let between = !is_para(&first) && !is_para(&last);
+        insert.extend(first);
+        if between {
+            insert.push(Block::Paragraph(Paragraph::default()));
+        }
+        insert.extend(last);
+        let remove = blocks[ia..=ib].to_vec();
+        self.push(Op::Blocks {
+            path: container.clone(),
+            index: ia,
+            remove,
+            insert,
+        })?;
+        let mut path = container;
+        path.push(ia + at);
+        let id = id_of(self.doc, &path).ok_or(EditError::BadPath)?;
+        let offset = if pa.len() == d + 1 { a.offset } else { 0 };
+        Ok(Some(Pos::new(id, offset)))
     }
 
     /// New content never inherits revision marks from its neighbours; in
@@ -2931,6 +3015,64 @@ impl Session {
         })
     }
 
+    /// Insert the empty equation `xml` (its prompt) at the caret, in a content control that goes away
+    /// with the first edit (§17.5.2.31 sdt, §17.5.2.43 temporary, §17.5.2.39 showingPlcHdr).
+    pub fn insert_equation_prompt(&mut self, xml: &str) -> Result<Selection> {
+        let math = RunContent::Markup(bo_model::Raw::new(xml, 0));
+        let id = 1 + max_control_id(&self.doc);
+        let cc = ContentControl {
+            id: Some(id),
+            alias: None,
+            tag: None,
+            kind: ControlKind::Other,
+            lock: None,
+            placeholder: true,
+            block: false,
+            props_xml: Some(format!(
+                "<w:sdtPr><w:id w:val=\"{id}\"/><w:temporary/><w:showingPlcHdr/><w:equation/></w:sdtPr>"
+            )),
+            data_binding: None,
+            appearance: None,
+            color: None,
+            temporary: true,
+        };
+        self.leave_floating_object();
+        self.edit(|tx, sel| {
+            let (a, b) = sel.ordered();
+            let at = tx.delete_range(a, b)?;
+            let (_, _, atoms) = tx.atoms(at.para)?;
+            let props = para::props_at(&atoms, at.offset);
+            let len = para::atom_len(&math);
+            tx.insert_atoms(
+                at,
+                vec![
+                    (RunProps::default(), RunContent::ControlStart(Box::new(cc))),
+                    (props, math.clone()),
+                    (RunProps::default(), RunContent::ControlEnd(false)),
+                ],
+            )?;
+            Ok(Selection {
+                anchor: at,
+                focus: Pos::new(at.para, at.offset + len),
+            })
+        })
+    }
+
+    /// Delete the equation that starts at `at` with the control of its prompt; the caret goes there.
+    pub fn delete_equation(&mut self, at: Pos) -> Result<()> {
+        self.edit(|tx, _| {
+            let (path, p, mut atoms) = tx.atoms(at.para)?;
+            if let Some(i) = para::equation_atom(&atoms, at.offset) {
+                if para::drop_prompt_control(&mut atoms, i).is_some() {
+                    tx.replace_para(&path, para::with_atoms(&p, atoms))?;
+                }
+            }
+            tx.delete_range(at, Pos::new(at.para, at.offset + '\u{FFFC}'.len_utf8()))?;
+            Ok(Selection::caret(at))
+        })?;
+        Ok(())
+    }
+
     /// Replace the Office Math zone that starts at `at` with `xml` (an equation edited in place,
     /// CORE-MATH-010; ECMA-376 Part 1, §22.1.2.77 oMath): its run formatting is kept and the caret
     /// is left just after it. With `group`, the change joins the previous one when that was a grouped
@@ -2948,21 +3090,14 @@ impl Session {
         let mut new_at = at;
         self.edit(|tx, _| {
             let (path, p, mut atoms) = tx.atoms(at.para)?;
-            let mut off = 0;
-            let mut found = None;
-            for (i, a) in atoms.iter().enumerate() {
-                if off == at.offset
-                    && matches!(&a.1, RunContent::Markup(r) if bo_model::index::is_math_xml(&r.xml))
-                {
-                    found = Some(i);
-                    break;
-                }
-                off += para::atom_len(&a.1);
-            }
-            let i = found.ok_or(EditError::BadPosition)?;
+            let mut i = para::equation_atom(&atoms, at.offset).ok_or(EditError::BadPosition)?;
             // A deleted equation is not edited.
             if atoms[i].0.del.is_some() {
                 return Err(EditError::BadPosition);
+            }
+            // The control of a prompt goes with the first edit (§17.5.2.43 temporary).
+            if let Some(k) = para::drop_prompt_control(&mut atoms, i) {
+                i = k;
             }
             let len = para::atom_len(&math);
             match tx.track.as_mut() {
@@ -4308,6 +4443,23 @@ impl Session {
                     ParaFormat::Bullets | ParaFormat::Numbering => {
                         pr.num = list_num.flatten();
                     }
+                    ParaFormat::ListLevel { level } => {
+                        let Some(n) = lists::effective_num(tx.doc, &p) else {
+                            continue;
+                        };
+                        pr.num = if let Some(l) = level {
+                            Some(NumRef {
+                                ilvl: (*l).min(8),
+                                ..n
+                            })
+                        } else {
+                            // Numbered through its style: `numId` 0 says "not here" (§17.9.18).
+                            let mut bare = p.clone();
+                            bare.props.num = None;
+                            lists::effective_num(tx.doc, &bare)
+                                .map(|_| NumRef { num_id: 0, ilvl: 0 })
+                        };
+                    }
                     ParaFormat::Style { id } => pr.style = Some(id.clone()),
                     ParaFormat::IndentRight { twips } => pr.indent_right = Some(Twips(*twips)),
                     ParaFormat::Indents {
@@ -4595,6 +4747,7 @@ impl Session {
             style,
             bullets: list(true),
             numbering: list(false),
+            list_level: pp.num.filter(|n| n.num_id != 0).map(|n| n.ilvl),
             can_undo: self.can_undo(),
             can_redo: self.can_redo(),
             indent_left: eff.indent_left.map_or(0, |t| t.0),

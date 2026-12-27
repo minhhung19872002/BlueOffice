@@ -200,7 +200,10 @@ fn text_without_a_scale_shrinks_when_it_is_edited() {
     // Opening, selecting and moving leave the text at its full size.
     let _ = run(&mut e, &format!(r#"{{"cmd":"goTo","slide":{slide}}}"#));
     let _ = run(&mut e, &format!(r#"{{"cmd":"select","ids":[{id}]}}"#));
-    let _ = run(&mut e, r#"{"cmd":"move","dx":10,"dy":10}"#);
+    let _ = run(
+        &mut e,
+        r#"{"cmd":"transform","transform":{"kind":"move","dx":10,"dy":10}}"#,
+    );
     let s = text_box(&e, slide, id);
     assert_eq!(stored(&s), Some(BARE));
     assert!((shown(&e, slide, &s) - 1.0).abs() < 1e-9);
@@ -262,7 +265,7 @@ fn the_drawing_of_a_diagram_has_the_sizes_that_fit() {
         .join("../../tests/corpus/slide/slide-shapes-presets.pptx");
     let mut e = Engine::with_bundled_fonts();
     e.open(&std::fs::read(p).unwrap(), "fit.pptx").unwrap();
-    let long = "a longer text that does not fit into the box of its step ".repeat(4);
+    let long = "a longer text that does not fit into the box of its step ".repeat(16);
     run(
         &mut e,
         &serde_json::json!({

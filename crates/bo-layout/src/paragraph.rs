@@ -738,6 +738,7 @@ fn hash_inputs(inp: &ParaInput<'_>) -> u64 {
     inp.doc.compat_mode.hash(&mut h);
     inp.doc.no_east_asian_default.hash(&mut h);
     inp.doc.design.do_not_shade_form_data.hash(&mut h);
+    inp.doc.design.math.hash(&mut h);
     // Run properties coming from the style definitions (ECMA-376 Part 1,
     // §17.7.2 style hierarchy): the paragraph style chain and the character
     // styles of the runs. The paragraph and runs above only name the styles, so
@@ -1107,8 +1108,9 @@ fn math_object(
     xml: &str,
     st: &RunStyle,
     fonts: &mut FontManager,
+    set: &bo_model::MathSettings,
 ) -> Option<(Image, Arc<Drawing>, f32)> {
-    let b = math_box(xml, st, fonts)?;
+    let b = math_box(xml, st, fonts, set)?;
     // The line holds each text run's ink plus the math font's leading above it (black-box,
     // office-29: the reference's line tops sit 0.80 em over a superscript "2" (ink 0.674 em) and
     // 0.59 em over a numerator "a" (ink 0.47 em) — the ink plus its math font's MathLeading,
@@ -1152,7 +1154,7 @@ fn math_object(
             x: r.x,
             y: top + r.y,
             width: r.width,
-            color: st.color,
+            color: r.color.unwrap_or(st.color),
             underline: bo_model::Underline::None,
             strike: false,
             double_strike: false,
@@ -1221,15 +1223,24 @@ fn math_object(
 /// An Office Math zone laid out in the style of its run: upright and italic faces of the run's family
 /// and the document's math font (OMML default Cambria Math, §22.1.2.61 mathFont) or a substitute with
 /// a MATH table (bundled STIX Two Math); the text font when none has one.
-fn math_box(xml: &str, st: &RunStyle, fonts: &mut FontManager) -> Option<crate::math::MathBox> {
+fn math_box(
+    xml: &str,
+    st: &RunStyle,
+    fonts: &mut FontManager,
+    set: &bo_model::MathSettings,
+) -> Option<crate::math::MathBox> {
     let family = fonts.info(st.face).family.clone();
     let bold = fonts.info(st.face).bold;
     let upright = fonts.resolve(&family, bold, false).unwrap_or(st.face);
     let italic = fonts.resolve(&family, bold, true).unwrap_or(upright);
-    let math = fonts
-        .resolve("cambria math", false, false)
-        .filter(|f| fonts.math_constants(*f).is_some());
-    crate::math::layout_math(xml, st.size, fonts, upright, italic, math)
+    let math = [set.font.to_lowercase().as_str(), "cambria math"]
+        .into_iter()
+        .find_map(|name| {
+            fonts
+                .resolve(name, false, false)
+                .filter(|f| fonts.math_constants(*f).is_some())
+        });
+    crate::math::layout_math(xml, st.size, fonts, upright, italic, math, set)
 }
 
 /// Slot geometry (CORE-MATH-010) of the equation at index offset `offset` of `para`, laid out from
@@ -1254,7 +1265,7 @@ pub fn equation_geometry(
     let base = para_style_run(doc, &props);
     let rp = run_props(doc, &base, &para.runs.get(sp.run)?.props);
     let st = run_style(doc, fonts, &rp)?;
-    let b = math_box(xml, &st, fonts)?;
+    let b = math_box(xml, &st, fonts, &doc.design.math)?;
     Some(crate::math::EquationGeometry::of(b))
 }
 
@@ -1449,10 +1460,10 @@ fn layout_uncached(
         }
         let math = match item {
             RunContent::Markup(raw) if bo_model::index::is_math_xml(&raw.xml) => {
-                if let Some(a) = crate::math::display_alignment(&raw.xml) {
+                if let Some(a) = crate::math::display_alignment(&raw.xml, &doc.design.math) {
                     display_at.insert(sp.start as u32, a);
                 }
-                math_object(&raw.xml, &styles[style], fonts)
+                math_object(&raw.xml, &styles[style], fonts, &doc.design.math)
             }
             // §17.3.3.25 ruby; §17.3.2.10 eastAsianLayout combine.
             RunContent::Opaque(raw) if bo_model::index::is_ruby_xml(&raw.xml) => {
@@ -1472,7 +1483,7 @@ fn layout_uncached(
                 match bo_model::enclose::Enclosed::parse(instr) {
                     Some(e) => crate::enclose::enclosed_object(&e, &styles[style], fonts),
                     None => bo_model::eq::to_omml(instr)
-                        .and_then(|x| math_object(&x, &styles[style], fonts)),
+                        .and_then(|x| math_object(&x, &styles[style], fonts, &doc.design.math)),
                 }
             }
             _ => None,
@@ -2242,14 +2253,19 @@ fn layout_uncached(
                     i + 1
                 });
         // A display equation's line follows its m:jc instead of the paragraph alignment.
-        let align = line_pieces
-            .iter()
-            .find_map(|p| {
-                (p.kind == Kind::Object)
-                    .then(|| display_at.get(&p.start()).copied())
-                    .flatten()
-            })
-            .unwrap_or(align);
+        let equation = line_pieces.iter().find_map(|p| {
+            (p.kind == Kind::Object)
+                .then(|| display_at.get(&p.start()).copied())
+                .flatten()
+        });
+        let align = equation.unwrap_or(align);
+        // §22.1.2.59 lMargin, §22.1.2.91 rMargin: added to the paragraph's on that line.
+        let math = &doc.design.math;
+        let (math_left, math_right) = if equation.is_some() && math.display_defaults {
+            (math.left_margin.to_pt(), math.right_margin.to_pt())
+        } else {
+            (0.0, 0.0)
+        };
         let mut ext = no_text;
         let mut obj_ascent = 0.0f32;
         let mut obj_descent = 0.0f32;
@@ -2357,10 +2373,11 @@ fn layout_uncached(
                 slack
             } else {
                 match align {
-                    Alignment::Center => slack / 2.0,
-                    Alignment::Right => slack,
-                    _ => 0.0,
+                    Alignment::Center => (slack + math_left - math_right) / 2.0,
+                    Alignment::Right => slack - math_right,
+                    _ => math_left,
                 }
+                .clamp(0.0, slack.max(0.0))
             };
             first_caret.get_or_insert(if rtl {
                 inp.width - start_x - offset

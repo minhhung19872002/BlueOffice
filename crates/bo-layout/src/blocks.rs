@@ -13,7 +13,7 @@ use crate::types::{Layer, Line, LineRotation, LineSource, NoteKey, PageItem};
 use crate::{LayoutError, RevisionView};
 use bo_model::{
     Block, Border, Borders, CellPlace, CellVAlign, Color, Document, HeightRule, Image, ParaProps,
-    Paragraph, RunContent, Table, TableGeometry, TableView, TableWidth, Twips, VMerge,
+    Paragraph, RunContent, Table, TableGeometry, TableView, TableWidth, TextAnchor, Twips, VMerge,
 };
 use bo_text::FontManager;
 use std::collections::HashMap;
@@ -60,6 +60,8 @@ pub(crate) struct Ctx<'a> {
     pub background: Option<Color>,
     /// The blocks laid out are inside a table cell.
     pub in_cell: bool,
+    /// The blocks laid out are vertical text of a box or a cell.
+    pub vertical: bool,
     /// Line pitch of the section's document grid (§17.6.5 docGrid `lines` /
     /// `linesAndChars`) for the body paragraphs being built, in points.
     pub line_grid: Option<f32>,
@@ -542,6 +544,7 @@ pub(crate) fn para_block(
         fields: ctx.fields,
         default_tab: ctx.default_tab,
         in_cell: ctx.in_cell,
+        vertical: ctx.vertical,
         note_numbers: &ctx.notes,
         note_mark,
         view: ctx.view,
@@ -2268,6 +2271,7 @@ pub(crate) fn layout_table(
             };
             let saved_background = ctx.background;
             let nested = std::mem::replace(&mut ctx.in_cell, true);
+            let outer = std::mem::replace(&mut ctx.vertical, rot != 0);
             if let Some(fill) = crate::charfx::mixed_shading(
                 cell.props.shading,
                 cell.props.shading_pattern.as_ref(),
@@ -2300,6 +2304,7 @@ pub(crate) fn layout_table(
             };
             ctx.background = saved_background;
             ctx.in_cell = nested;
+            ctx.vertical = outer;
             let mut stack = stack;
             if pl.hidden {
                 stack = Stack::default();
@@ -2348,19 +2353,15 @@ pub(crate) fn layout_table(
             if rot != 0 {
                 // The stacked lines turn into columns `stack.h` wide; §17.4.84 vAlign
                 // then places them across the cell (top = where the lines begin).
-                // Columns stand further apart than lines (as in vertical text boxes).
-                let (spread, thick) =
-                    crate::drawing::spread_vertical(std::mem::take(&mut content), stack.h);
-                // The first column keeps to the start edge even when the columns overflow
-                // the cell (black-box: tbRl keeps the first column at the right border and
-                // the overset ones run on past the left one).
-                let free = w - ml - mr - thick;
-                let shift = match (v_align, rot > 0) {
-                    (CellVAlign::Center, _) => free.max(0.0) / 2.0,
-                    (CellVAlign::Top, true) | (CellVAlign::Bottom, false) => free,
-                    _ => 0.0,
+                let anchor = match v_align {
+                    CellVAlign::Center => TextAnchor::Center,
+                    CellVAlign::Bottom => TextAnchor::Bottom,
+                    CellVAlign::Top => TextAnchor::Top,
                 };
-                let mut turned = rotate_content(spread, rot, thick, vlen, shift);
+                let modern = ctx.doc.modern_layout();
+                let shift = crate::drawing::across(w - ml - mr - stack.h, anchor, rot > 0, modern);
+                let columns = std::mem::take(&mut content);
+                let mut turned = rotate_content(columns, rot, stack.h, vlen, shift);
                 // Overset columns are cut at the cell's left and right edges (black-box:
                 // the reference shows only the columns inside a fixed-height tbRl cell).
                 for l in &mut turned.lines {

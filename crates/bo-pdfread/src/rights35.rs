@@ -123,7 +123,9 @@ impl PdfDocument {
             // What is new hangs on something that changed.
             let old = old.as_ref()?;
             Some(match (old, self.doc.objects.get(id)) {
-                (Object::Dictionary(a), Some(Object::Dictionary(b))) => reach_of(a, b),
+                (Object::Dictionary(a), Some(Object::Dictionary(b))) => {
+                    reach_of(a, b, &|k| self.was_inherited(step, a, k))
+                }
                 // The look of a comment or a field.
                 (Object::Stream(s), _) if s.dict.get(b"Subtype").is_ok_and(is(b"Form")) => {
                     Reach::Notes
@@ -135,17 +137,40 @@ impl PdfDocument {
         });
         changed.chain(pages).chain(taken).max()
     }
+
+    /// The value a page `d` had from its ancestors before `step` (§7.7.3.4).
+    fn was_inherited(&self, step: &Step, d: &Dictionary, key: &[u8]) -> Option<Object> {
+        let mut up = d.get(b"Parent").and_then(Object::as_reference).ok();
+        // As deep as page trees are read.
+        for _ in 0..256 {
+            let id = up?;
+            let old = step.before.iter().find(|b| b.0 == id);
+            let node = match old {
+                Some((_, o)) => o.as_ref()?,
+                None => self.doc.objects.get(&id)?,
+            };
+            let node = node.as_dict().ok()?;
+            if let Ok(v) = node.get(key) {
+                return Some(v.clone());
+            }
+            up = node.get(b"Parent").and_then(Object::as_reference).ok();
+        }
+        None
+    }
 }
 
 fn is(name: &'static [u8]) -> impl Fn(&Object) -> bool {
     move |o| o.as_name().is_ok_and(|n| n == name)
 }
 
-/// Reach of the change from `a` to `b`.
-fn reach_of(a: &Dictionary, b: &Dictionary) -> Reach {
+/// Reach of the change from `a` to `b`; `inherited`: what page `a` had from its ancestors.
+fn reach_of(a: &Dictionary, b: &Dictionary, inherited: &dyn Fn(&[u8]) -> Option<Object>) -> Reach {
     let kind = a.get(b"Type").and_then(Object::as_name).unwrap_or_default();
     // Page tree edits write what a page inherited on the page itself.
-    let own = |k: &[u8]| matches!(k, b"Resources" | b"MediaBox" | b"CropBox") && !a.has(k);
+    let own = |k: &[u8]| {
+        let moved = matches!(k, b"Resources" | b"MediaBox" | b"CropBox") && !a.has(k);
+        moved && b.get(k).ok() == inherited(k).as_ref()
+    };
     let other = |key: &[u8]| a.get(key).ok() != b.get(key).ok();
     let keys = || a.iter().chain(b.iter()).map(|(k, _)| k.as_slice());
     let most = |of: &dyn Fn(&[u8]) -> Reach| {

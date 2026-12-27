@@ -403,6 +403,9 @@ pub struct ShapeSpec {
     /// The groups around the shape (§19.3.1.22 grpSp), outermost first, by a number of their own
     /// on the slide. The shapes of a group follow each other.
     pub group: Vec<u32>,
+    /// Where a click leads (§21.1.2.3.5 hlinkClick): an address out of the file, `#` and a slide
+    /// number from 1, or a jump of the show (`ppaction://hlinkshowjump?jump=nextslide`, …).
+    pub link: Option<String>,
 }
 
 /// An outer shadow (§20.1.8.49 `outerShdw`).
@@ -598,7 +601,7 @@ pub struct RunSpec {
     pub color: Option<String>,
     /// Latin typeface (`a:latin/@typeface`).
     pub font: Option<String>,
-    /// Address of the run's hyperlink out of the file (§21.1.2.3.5 hlinkClick).
+    /// Where a click on the run leads ([`ShapeSpec::link`]).
     pub link: Option<String>,
 }
 
@@ -634,8 +637,51 @@ fn solid(c: &str) -> String {
     )
 }
 
-/// Relationship ids of the hyperlink addresses of a slide.
+/// The `a:hlinkClick` element (§21.1.2.3.5) of each link of a slide.
 type Links = std::collections::BTreeMap<String, String>;
+
+/// Start of the action of a jump of the show.
+pub(crate) const SHOW_JUMP: &str = "ppaction://hlinkshowjump?jump=";
+/// Jumps a link of another format may ask for.
+const JUMPS: [&str; 6] = [
+    "nextslide",
+    "previousslide",
+    "firstslide",
+    "lastslide",
+    "lastslideviewed",
+    "endshow",
+];
+
+/// The `a:hlinkClick` of `link` on a slide of `slides`, its relationship added to `rels`; `None`
+/// for a place this deck does not have.
+fn link_xml(link: &str, slides: usize, rels: &mut Vec<(String, String, String)>) -> Option<String> {
+    let rid = format!("rId{}", rels.len() + 1);
+    if let Some(n) = link.strip_prefix('#') {
+        let n = n
+            .parse::<usize>()
+            .ok()
+            .filter(|n| (1..=slides).contains(n))?;
+        rels.push(rel(&rid, "slide", &format!("slide{n}.xml")));
+        let action = crate::zoom::ACTION_SLIDE_JUMP;
+        return Some(format!(r#"<a:hlinkClick r:id="{rid}" action="{action}"/>"#));
+    }
+    if link.starts_with("ppaction:") {
+        let jump = link.strip_prefix(SHOW_JUMP)?;
+        return JUMPS
+            .contains(&jump)
+            .then(|| format!(r#"<a:hlinkClick r:id="" action="{SHOW_JUMP}{jump}"/>"#));
+    }
+    rels.push(rel(&rid, "hyperlink", link));
+    Some(format!(r#"<a:hlinkClick r:id="{rid}"/>"#))
+}
+
+/// `p:cNvPr` (§20.1.2.2.8) of a shape with its link.
+fn c_nv_pr(id: u32, name: &str, link: Option<&String>, links: &Links) -> String {
+    match link.and_then(|l| links.get(l)) {
+        Some(l) => format!(r#"<p:cNvPr id="{id}" name="{name}">{l}</p:cNvPr>"#),
+        None => format!(r#"<p:cNvPr id="{id}" name="{name}"/>"#),
+    }
+}
 
 fn run_xml(r: &RunSpec, links: &Links) -> String {
     let mut a = String::from(r#" lang="vi-VN""#);
@@ -660,9 +706,9 @@ fn run_xml(r: &RunSpec, links: &Links) -> String {
     if let Some(f) = r.font.as_deref().filter(|f| !f.is_empty()) {
         let _ = write!(kids, r#"<a:latin typeface="{}"/>"#, escape(f));
     }
-    if let Some(id) = r.link.as_ref().and_then(|l| links.get(l)) {
+    if let Some(l) = r.link.as_ref().and_then(|l| links.get(l)) {
         // §21.1.2.3.5 hlinkClick, after the fonts in CT_TextCharacterProperties.
-        let _ = write!(kids, r#"<a:hlinkClick r:id="{id}"/>"#);
+        kids.push_str(l);
     }
     // Line breaks inside a paragraph become `a:br` (§21.1.2.2.1).
     let mut out = String::new();
@@ -859,7 +905,7 @@ fn cell_xml(c: &CellSpec, links: &Links) -> String {
 }
 
 /// A table frame (§19.3.1.21 `graphicFrame`, §21.1.3.13 `tbl`).
-fn table_xml(id: u32, name: &str, s: &ShapeSpec, t: &TableSpec, links: &Links) -> String {
+fn table_xml(nv: &str, s: &ShapeSpec, t: &TableSpec, links: &Links) -> String {
     let mut grid = String::new();
     for w in &t.columns {
         let _ = write!(grid, r#"<a:gridCol w="{}"/>"#, (*w).max(0));
@@ -877,7 +923,7 @@ fn table_xml(id: u32, name: &str, s: &ShapeSpec, t: &TableSpec, links: &Links) -
         rows.push_str("</a:tr>");
     }
     format!(
-        r#"<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="{id}" name="{name}"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="{}" y="{}"/><a:ext cx="{}" cy="{}"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr/><a:tblGrid>{grid}</a:tblGrid>{rows}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>"#,
+        r#"<p:graphicFrame><p:nvGraphicFramePr>{nv}<p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="{}" y="{}"/><a:ext cx="{}" cy="{}"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr/><a:tblGrid>{grid}</a:tblGrid>{rows}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>"#,
         s.x,
         s.y,
         s.cx.max(0),
@@ -897,9 +943,9 @@ fn shape_xml(
     } else {
         s.name.clone()
     };
-    let name = escape(&name);
+    let nv = c_nv_pr(id, &escape(&name), s.link.as_ref(), links);
     if let Some(t) = &s.table {
-        return table_xml(id, &name, s, t, links);
+        return table_xml(&nv, s, t, links);
     }
     let mut sp_pr = format!("{}{}", xfrm(s), geometry(s));
     match &s.fill {
@@ -970,7 +1016,7 @@ fn shape_xml(
             _ => "<p:nvPr/>".to_owned(),
         };
         return format!(
-            r#"<p:pic><p:nvPicPr><p:cNvPr id="{id}" name="{name}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr>{nv_pr}</p:nvPicPr><p:blipFill><a:blip r:embed="{rid}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>{sp_pr}</p:spPr></p:pic>"#
+            r#"<p:pic><p:nvPicPr>{nv}<p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr>{nv_pr}</p:nvPicPr><p:blipFill><a:blip r:embed="{rid}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>{sp_pr}</p:spPr></p:pic>"#
         );
     }
     let (ph, locks) = match s.placeholder {
@@ -1012,7 +1058,7 @@ fn shape_xml(
         format!("<p:txBody><a:bodyPr{wrap}{anchor}>{fit}</a:bodyPr><a:lstStyle/>{paras}</p:txBody>")
     };
     format!(
-        r#"<p:sp><p:nvSpPr><p:cNvPr id="{id}" name="{name}"/>{c_nv_sp}<p:nvPr>{ph}</p:nvPr></p:nvSpPr><p:spPr>{sp_pr}</p:spPr>{tx}</p:sp>"#
+        r#"<p:sp><p:nvSpPr>{nv}{c_nv_sp}<p:nvPr>{ph}</p:nvPr></p:nvSpPr><p:spPr>{sp_pr}</p:spPr>{tx}</p:sp>"#
     )
 }
 
@@ -1042,7 +1088,7 @@ fn rels_xml(rels: &[(String, String, String)]) -> Vec<u8> {
     s.into_bytes()
 }
 
-/// The hyperlink addresses in the text of `s`, its table included.
+/// The links of `s` and in its text, its table included.
 fn link_targets(s: &ShapeSpec) -> impl Iterator<Item = &String> {
     let cells = s
         .table
@@ -1055,8 +1101,8 @@ fn link_targets(s: &ShapeSpec) -> impl Iterator<Item = &String> {
         .chain(cells)
         .flat_map(|p| &p.runs)
         .filter_map(|r| r.link.as_ref())
-        // A place in the file it came from means nothing in this one.
-        .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
+        .chain(&s.link)
+        .filter(|l| !l.trim().is_empty())
 }
 
 /// The groups around `s`; a placeholder or table is never in one (§19.3.1.36 ph,
@@ -1421,9 +1467,9 @@ pub fn build_pptx(deck: &DeckSpec) -> Result<Vec<u8>, bo_opc::OpcError> {
         let mut links = Links::new();
         for l in s.shapes.iter().flat_map(link_targets) {
             if !links.contains_key(l) {
-                let rid = format!("rId{}", rels.len() + 1);
-                rels.push(rel(&rid, "hyperlink", l));
-                links.insert(l.clone(), rid);
+                if let Some(xml) = link_xml(l, deck.slides.len(), &mut rels) {
+                    links.insert(l.clone(), xml);
+                }
             }
         }
         // The open groups: number and shape id.

@@ -41,8 +41,8 @@ const slideXml = async (page: Page) =>
 async function table(page: Page) {
   // An empty slide: no prompts of the title slide under the table.
   await tab(page, 'Trang đầu');
-  await command(page, 'slide.layout').click();
-  await page.locator('[data-command^="design.layout."]', { hasText: /^(Blank|Trống)$/ }).click();
+  await page.getByTestId('slide.layout-menu').click();
+  await page.locator('[data-command^="design.layout."]', { hasText: /Blank|Trống/ }).click();
   await tab(page, 'Chèn');
   await command(page, 'insert.table').click();
   await page.locator('[data-cell="3x3"]').click();

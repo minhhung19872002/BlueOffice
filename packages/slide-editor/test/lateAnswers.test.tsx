@@ -87,7 +87,7 @@ it('keys typed after Tab in a table, before the next cell is open, go into that 
       <TextEditor
         key={cell.join()}
         editing={{ id: 7, rect, text: '', size: 18, cell } as Editing}
-        textEdit={undefined}
+        textEdit={null}
         hitSeq={0}
         held={held}
         scale={1}

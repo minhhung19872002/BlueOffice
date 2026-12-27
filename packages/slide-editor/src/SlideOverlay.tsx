@@ -1432,50 +1432,6 @@ export function TextEditor({
     }
   };
 
-  // Before the next key can arrive: one typed between the mount and a later effect would find an
-  // editor without the focus and be lost.
-  useLayoutEffect(() => {
-    const ta = ref.current;
-    if (!ta) return;
-    ta.focus();
-    if (editing.cell) {
-      // The engine already placed the caret (or selected the cell's text).
-      const [a, z] = editing.sel ?? [ta.value.length, ta.value.length];
-      ta.setSelectionRange(a, z);
-      if (editing.insert) {
-        ta.setRangeText(editing.insert, a, z, 'end');
-        sendText();
-      }
-      // Typed after the Tab that led here.
-      held.inCell();
-      replay();
-      return;
-    }
-    const n = ta.value.length;
-    const [start, end] = editing.sel ?? [editing.selectAll ? 0 : n, n];
-    ta.setSelectionRange(start, end);
-    void controller.run({ cmd: 'textSelect', id: editing.id, start, end });
-    if (editing.insert) {
-      // The keys that started the editing: typed at the caret, else at the end of the text
-      // (over the selection when the text was opened with all of it selected).
-      ta.setRangeText(editing.insert, start, end, 'end');
-      sendText();
-    }
-    if (editing.at) {
-      void controller.run({ cmd: 'textHit', x: editing.at.x, y: editing.at.y }).then((r) => {
-        const te = r?.textEdit;
-        if (te && ref.current && !touched.current) ref.current.setSelectionRange(te.start, te.end);
-      });
-    }
-    // Runs once per opening (the component is keyed by the shape and the opening).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // The engine changed the text (undo, redo, formatting): follow it.
-  useEffect(() => {
-    if (textEdit) follow(textEdit);
-  }, [textEdit]);
-
   /** Up / Down by the lines the engine drew; false when it has not answered the last key yet. */
   const lineMove = (by: 1 | -1, extend: boolean): boolean => {
     const ta = ref.current;
@@ -1556,6 +1512,50 @@ export function TextEditor({
     if (typed) sendText();
     else sendSelect();
   };
+
+  // Before the next key can arrive: one typed between the mount and a later effect would find an
+  // editor without the focus and be lost.
+  useLayoutEffect(() => {
+    const ta = ref.current;
+    if (!ta) return;
+    ta.focus();
+    if (editing.cell) {
+      // The engine already placed the caret (or selected the cell's text).
+      const [a, z] = editing.sel ?? [ta.value.length, ta.value.length];
+      ta.setSelectionRange(a, z);
+      if (editing.insert) {
+        ta.setRangeText(editing.insert, a, z, 'end');
+        sendText();
+      }
+      // Typed after the Tab that led here.
+      held.inCell();
+      replay();
+      return;
+    }
+    const n = ta.value.length;
+    const [start, end] = editing.sel ?? [editing.selectAll ? 0 : n, n];
+    ta.setSelectionRange(start, end);
+    void controller.run({ cmd: 'textSelect', id: editing.id, start, end });
+    if (editing.insert) {
+      // The keys that started the editing: typed at the caret, else at the end of the text
+      // (over the selection when the text was opened with all of it selected).
+      ta.setRangeText(editing.insert, start, end, 'end');
+      sendText();
+    }
+    if (editing.at) {
+      void controller.run({ cmd: 'textHit', x: editing.at.x, y: editing.at.y }).then((r) => {
+        const te = r?.textEdit;
+        if (te && ref.current && !touched.current) ref.current.setSelectionRange(te.start, te.end);
+      });
+    }
+    // Runs once per opening (the component is keyed by the shape and the opening).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // The engine changed the text (undo, redo, formatting): follow it.
+  useEffect(() => {
+    if (textEdit) follow(textEdit);
+  }, [textEdit]);
 
   // A pointer placed the caret on the canvas.
   useEffect(() => {

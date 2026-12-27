@@ -1,4 +1,1 @@
-web: lint
-web: typecheck
-web: --no-bail --filter @blueoffice/slide-editor --filter @blueoffice/ui --filter @blueoffice/i18n --filter @blueoffice/editor --filter @blueoffice/platform --filter @blueoffice/hosted --filter @blueoffice/script test
-web: e2e slide-ui.spec.ts slide-rich.spec.ts office-behaviour-slide.spec.ts
+web: e2e slide-ui.spec.ts

@@ -183,7 +183,7 @@ impl ExFill {
             },
             Some(a) => {
                 let (sin, cos) = a.sin_cos();
-                let half = ((r - l) * cos.abs() + (b - t) * sin.abs()) / 2.0;
+                let half = f64::midpoint((r - l) * cos.abs(), (b - t) * sin.abs());
                 Paint::Linear {
                     x1: (cx - half * cos) as f32,
                     y1: (cy - half * sin) as f32,

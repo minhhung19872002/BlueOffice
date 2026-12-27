@@ -108,7 +108,7 @@ pub(super) fn styles(theme: Option<&Theme>, map: &ColorMap) -> Vec<BackgroundSty
             };
             Some(BackgroundStyle {
                 id,
-                text: format!("{:02X}{:02X}{:02X}", text.r, text.g, text.b),
+                text: format!("{:06X}", text.to_hex()),
                 fill: short(fill),
             })
         })

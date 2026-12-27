@@ -98,9 +98,10 @@ impl EditorWindow {
             "form.xfa" => self.static_xfa(),
             "conv.portfolio" => {
                 if !self.portfolio_toggle() {
-                    self.open_portfolio();
+                    self.portfolio_menu37();
                 }
             }
+            "conv.portfolioFiles" => self.open_portfolio(),
             "prot.batchEncrypt" => self.open_batch(),
             _ => return false,
         }
@@ -146,6 +147,31 @@ impl EditorWindow {
             checks,
             buttons,
         );
+    }
+
+    /// The two ways to make a portfolio, as in the reference (round 37); a document with
+    /// files in it lists them too.
+    fn portfolio_menu37(&mut self) {
+        let files = self.with_doc(|d| Ok(!d.embedded_files().is_empty()));
+        let mut rows = vec![
+            (
+                "folio28.files",
+                "pdfRound28.folioNew",
+                Some("portfolio"),
+                false,
+            ),
+            (
+                "folio28.blank",
+                "pdfRound28.folioNewBlank",
+                Some("blankPage"),
+                false,
+            ),
+        ];
+        if files.unwrap_or_default() {
+            let key = "pdfRound28.folioInside";
+            rows.push(("conv.portfolioFiles", key, Some("attach"), false));
+        }
+        self.menu10(&rows, Vec::new(), "conv.portfolio");
     }
 
     fn open_portfolio(&mut self) {

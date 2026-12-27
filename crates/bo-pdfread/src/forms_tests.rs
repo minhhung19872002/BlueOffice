@@ -220,7 +220,7 @@ fn redaction_removes_glyphs_under_the_box_only() {
 }
 
 /// Every stream of a file, unpacked, and the file itself.
-fn all_bytes(file: &[u8]) -> Vec<u8> {
+pub(crate) fn all_bytes(file: &[u8]) -> Vec<u8> {
     let doc = lopdf::Document::load_mem(file).expect("reads");
     let mut out = file.to_vec();
     for o in doc.objects.values() {

@@ -19,7 +19,15 @@ import {
 } from './functionCall';
 import { recentFunctions, rememberFunction } from './functionCategories';
 import css from './functionDialogs.module.css';
-import { argKind, boxCount, descriptionKey, functionInfo, helpKey, paramAt } from './functionInfo';
+import {
+  argKind,
+  argumentWord,
+  boxCount,
+  describe,
+  functionInfo,
+  helpKey,
+  paramAt,
+} from './functionInfo';
 import { InsertFunctionDialog } from './InsertFunctionDialog';
 import { Notice } from './messageBox';
 import { PickButton, useRangePick, type PickRange } from './rangePick';
@@ -179,11 +187,13 @@ export function FunctionArgumentsDialog({
   };
 
   const param = (i: number) => (info ? paramAt(info, i, typed) : undefined);
-  const nameOf = (i: number) => param(i)?.name ?? `value${String(i + 1)}`;
+  const wordOf = (i: number) => param(i)?.name ?? `value${String(i + 1)}`;
+  const own = info?.group === 'user';
+  const nameOf = (i: number) => (own ? wordOf(i) : argumentWord(t, wordOf(i)));
   const missing = Array.from({ length: count }, (_, i) => i).find(
     (i) => info && param(i)?.optional === false && !(args[i] ?? '').trim(),
   );
-  const help = `sheetFnHelp.arg.${helpKey(nameOf(focus))}`;
+  const help = own ? '' : `sheetFnHelp.arg.${helpKey(wordOf(focus))}`;
   const nested = callsOf(`=${args[focus] ?? ''}`)[0];
 
   const ok = () => {
@@ -248,7 +258,7 @@ export function FunctionArgumentsDialog({
               </label>
             )}
           </div>
-          <DialogGroup title={name}>
+          <DialogGroup title={info?.name ?? name}>
             <div className={css.boxes} ref={boxes}>
               {count === 0 && <p className={css.empty}>{t('sheetDlg.fn.noArgs')}</p>}
               {Array.from({ length: count }, (_, i) => {
@@ -300,7 +310,7 @@ export function FunctionArgumentsDialog({
                       {value.trim() ? (
                         result
                       ) : (
-                        <em>{t(`sheetDlg.fn.kind.${p ? argKind(p.name) : 'any'}`)}</em>
+                        <em>{t(`sheetDlg.fn.kind.${p && !own ? argKind(p.name) : 'any'}`)}</em>
                       )}
                     </output>
                   </div>
@@ -313,11 +323,7 @@ export function FunctionArgumentsDialog({
             </div>
           </DialogGroup>
           <div className={css.about}>
-            <p>
-              {i18n.exists(descriptionKey(name))
-                ? t(descriptionKey(name))
-                : t('sheetDlg.fn.unknown')}
-            </p>
+            <p>{describe(t, name)}</p>
             {count > 0 && (
               <p id={`${id}-help`} className={css.help} data-testid="function-help">
                 <strong>{nameOf(focus)}</strong>
@@ -327,7 +333,7 @@ export function FunctionArgumentsDialog({
                     ({t(param(focus)!.optional ? 'sheetDlg.fn.optional' : 'sheetDlg.fn.required')})
                   </span>
                 )}
-                {i18n.exists(help) && <> – {t(help)}</>}
+                {help && i18n.exists(help) && <> – {t(help)}</>}
               </p>
             )}
             {nested && functionInfo(nested.name) && (

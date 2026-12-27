@@ -181,7 +181,9 @@ export const rangesOf = (s: SheetEditorState): SheetRange[] =>
 /** What the Home commands need of the grid, as it is now: the commands are built once. */
 export interface GridTools {
   selectRanges: (ranges: SheetRange[]) => void;
-  /** Shows and selects cells of a sheet; Go To leads back. */
+  /** Shows and selects cells of a sheet. */
+  show: (sheet: number, ranges: SheetRange[]) => void;
+  /** The same; Go To leads back. */
   goTo: (sheet: number, ranges: SheetRange[]) => void;
   paste: (choice: PasteChoice) => Promise<void>;
   /** Starts typing in the active cell. */
@@ -199,6 +201,7 @@ export class GridLink {
   }
 
   readonly selectRanges = (ranges: SheetRange[]): void => this.tools?.selectRanges(ranges);
+  readonly show = (sheet: number, ranges: SheetRange[]): void => this.tools?.show(sheet, ranges);
   readonly goTo = (sheet: number, ranges: SheetRange[]): void => this.tools?.goTo(sheet, ranges);
   readonly paste = async (choice: PasteChoice): Promise<void> => this.tools?.paste(choice);
   readonly type = (s: SheetEditorState, text: string): void => this.tools?.type(s, text);

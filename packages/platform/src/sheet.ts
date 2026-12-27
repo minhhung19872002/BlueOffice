@@ -1645,6 +1645,8 @@ export type SheetCommand =
       at?: CellAt | null;
     }
   | { cmd: 'names' }
+  /** The fonts the lists offer → {@link FontChoice}s. */
+  | { cmd: 'fontList' }
   | { cmd: 'resolve'; sheet: number; text: string }
   /** What a text of the name box or of Go To stands for (`SheetTarget`). */
   | { cmd: 'goTo'; sheet: number; text: string; row: number; col: number }

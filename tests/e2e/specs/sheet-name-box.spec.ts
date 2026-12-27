@@ -47,7 +47,7 @@ test('cells, columns, rows, several ranges, sheets and names', async ({ page }) 
   for (const [text, sel] of [
     ['C:D', 'C1:D1048576'],
     ['3:7', 'A3:XFD7'],
-    ['A1,C1:D4', 'C1:D4'],
+    ['C2:D4,A1', 'C2:D4'],
     ['XFD1048576', 'XFD1048576'],
     ['A5000', 'A5000'],
   ]) {
@@ -96,7 +96,7 @@ test('Go To leads there and back', async ({ page }) => {
   await page.getByTestId('goto-ref').fill('Sheet1!B2,D4');
   await page.keyboard.press('Enter');
   await expect(tab(page, 'Sheet1')).toHaveAttribute('aria-selected', 'true');
-  await expect(canvas(page)).toHaveAttribute('data-sel', 'D4');
+  await expect(canvas(page)).toHaveAttribute('data-sel', 'B2');
   await page.keyboard.press('F5');
   await expect(page.getByTestId('goto-ref')).toHaveValue(/Sheet2!\$C\$3/);
   await page.keyboard.press('Enter');
@@ -132,8 +132,7 @@ test('Select Objects picks the objects inside a drawn box', async ({ page }) => 
   await (await chooser).setFiles(file);
   await expect(nameBox(page)).toHaveValue('A1');
   const command = page.locator('[data-command="edit.selectObjects"]');
-  const menu = page.locator('[data-command="edit.findMenu"]').first();
-  await menu.click();
+  await page.getByTestId('edit.findMenu-menu').click();
   await command.click();
   const frames = page.getByTestId('shape-selection');
   const c = (await page.getByTestId('sheet-canvas').boundingBox())!;

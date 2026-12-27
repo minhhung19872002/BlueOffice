@@ -9,7 +9,13 @@ import { useEffect, useMemo, useState } from 'react';
 import { filterFunctions } from './autoSum';
 import { functionChoice, recentFunctions } from './functionCategories';
 import css from './functionDialogs.module.css';
-import { descriptionKey, functionInfo, type FunctionGroup } from './functionInfo';
+import {
+  argumentWord,
+  describe,
+  functionInfo,
+  userFunctions,
+  type FunctionGroup,
+} from './functionInfo';
 
 export type FunctionCategoryId = 'recent' | 'all' | FunctionGroup;
 
@@ -28,6 +34,7 @@ const CATEGORIES: readonly FunctionCategoryId[] = [
   'eng',
   'compat',
   'web',
+  'user',
 ];
 
 /** Letters without case and marks, so that `trung binh` finds `Trung bình`. */
@@ -71,7 +78,7 @@ export function InsertFunctionDialog({
   onInsert: (name: string) => void;
   onClose: () => void;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [names, setNames] = useState<string[] | null>(null);
   const [typed, setTyped] = useState('');
   const [category, setCategory] = useState<FunctionCategoryId>(functionChoice.category);
@@ -80,7 +87,7 @@ export function InsertFunctionDialog({
   useEffect(() => {
     let live = true;
     void query<{ names: string[] }>({ cmd: 'functionList' }).then((r) => {
-      if (live) setNames(r?.names ?? []);
+      if (live) setNames([...(r?.names ?? []), ...userFunctions()]);
     });
     return () => {
       live = false;
@@ -91,13 +98,11 @@ export function InsertFunctionDialog({
     const all = names ?? [];
     // A search looks through every function.
     if (typed.trim())
-      return searchFunctions(all, typed, (n) =>
-        i18n.exists(descriptionKey(n)) ? t(descriptionKey(n)) : '',
-      );
+      return searchFunctions(all, typed, (n) => (functionInfo(n) ? describe(t, n) : ''));
     if (category === 'recent') return recentFunctions().filter((n) => all.includes(n));
     if (category === 'all') return all;
     return all.filter((n) => functionInfo(n)?.group === category);
-  }, [names, typed, category, t, i18n]);
+  }, [names, typed, category, t]);
   const current = picked && shown.includes(picked) ? picked : (shown[0] ?? null);
   const info = current ? functionInfo(current) : undefined;
 
@@ -169,7 +174,7 @@ export function InsertFunctionDialog({
               setCategory(next);
             }}
           >
-            {CATEGORIES.map((c) => (
+            {CATEGORIES.filter((c) => c !== 'user' || userFunctions().length > 0).map((c) => (
               <option key={c} value={c}>
                 {t(`sheetDlg.fn.cat.${c}`)}
               </option>
@@ -200,8 +205,8 @@ export function InsertFunctionDialog({
         <div className={css.about} aria-live="polite" data-testid="insert-function-about">
           {current && (
             <>
-              <strong>{`${current}(${(info?.words ?? ['…']).join(', ')})`}</strong>
-              <p>{info ? t(descriptionKey(current)) : t('sheetDlg.fn.unknown')}</p>
+              <strong>{`${current}(${(info?.words ?? ['…']).map((w) => argumentWord(t, w)).join(', ')})`}</strong>
+              <p>{describe(t, current)}</p>
             </>
           )}
         </div>

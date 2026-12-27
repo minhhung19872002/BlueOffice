@@ -186,8 +186,9 @@ pub struct FormatState {
     pub font_color: String,
     /// Fill colour `RRGGBB` (empty = no fill).
     pub fill_color: String,
-    /// The two colours in the form [`color_of`] reads, those of the theme by name.
+    /// The font colour in the form [`color_of`] reads: one of the theme by its index.
     pub font_color_text: String,
+    /// The fill colour in the same form.
     pub fill_color_text: String,
     /// Horizontal alignment (empty = `general`).
     pub h_align: String,
@@ -448,7 +449,14 @@ pub fn patched_xf(styles: &mut Stylesheet, xf: u32, patch: &StylePatch) -> u32 {
     } else if let Some(c) = &patch.fill_color {
         // §18.8.20: fills 0 (none) and 1 (gray125) are reserved.
         x.fill_id = match color_of(c) {
-            Some(_) => styles.add_fill(Fill::solid(c.trim().trim_start_matches('#'))),
+            Some(c) => styles.add_fill(Fill::Pattern(bo_model::sheet::PatternFill {
+                pattern: Some("solid".to_owned()),
+                fg: Some(c),
+                bg: Some(SheetColor {
+                    indexed: Some(64),
+                    ..SheetColor::default()
+                }),
+            })),
             None => 0,
         };
         x.apply_fill = Some(true);

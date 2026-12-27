@@ -91,6 +91,6 @@ test('library layouts and node buttons of the text pane', async ({ page }) => {
   await page.locator('[data-command="smartart.edit"]').click();
   await expect(dialog.getByTestId('smartart-layout-pictureStrip')).toBeChecked();
   await expect(dialog.getByTestId('smartart-text')).toHaveValue('Hà Nội\n\tĐà Nẵng\nHuế');
-  await dialog.getByRole('button', { name: 'Huỷ' }).click();
+  await dialog.getByRole('button', { name: 'Hủy' }).click();
   expect(errors).toEqual([]);
 });

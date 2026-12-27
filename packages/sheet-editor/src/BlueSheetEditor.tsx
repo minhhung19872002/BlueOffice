@@ -461,7 +461,7 @@ import {
 } from './dialogs';
 import { FunctionArgumentsDialog, type FunctionCallTarget } from './FunctionArgumentsDialog';
 import { callFor, callsOf, relativeRef } from './functionCall';
-import { functionInfo } from './functionInfo';
+import { argumentWord, functionInfo, userFunctions } from './functionInfo';
 import { InsertFunctionDialog } from './InsertFunctionDialog';
 import { DataValidationDialog, InputMessage } from './DataValidationDialog';
 import { EntryQuestion, useEntryQuestion } from './entryQuestion';
@@ -480,8 +480,6 @@ import {
   CellsDialog,
   ConfirmDialog,
   CreateTableDialog,
-  FontNameBox,
-  FontSizeBox,
   NumberFormatBox,
   SizeDialog,
   SplitButton,
@@ -502,6 +500,7 @@ import { AdvancedFilterDialog, SortDialog, SortWarningDialog } from './sortFilte
 import { hexOf, SheetColorMenu, SheetRoot, useSheetTheme } from './themeColor';
 import { NameList } from './NameList';
 import { useObjectPick } from './objectPick';
+import { FontNameBox, FontSizeBox, useSheetFonts } from './fontBoxes';
 import { askTarget, GoToDialog, noTargetKey, PlacesBefore, rangesFormula } from './goTo';
 import { PageLayoutView } from './pageLayout';
 import { CreateNamesDialog, NameEditDialog, NameManagerDialog, absoluteRef } from './names';
@@ -569,6 +568,7 @@ import {
   shownCell,
   shownSelection,
 } from './mergedSelection';
+import { asPercent, isPercentFormat, overtypedPercent, startsPercent } from './percentEntry';
 import { PeerSelections, usePeerBoxes } from './peers';
 import styles from './SheetEditor.module.css';
 
@@ -894,6 +894,8 @@ interface EditState {
   numFmt?: string;
   /** Sheet of the edited cell (another sheet may be shown while picking references). */
   sheet?: number;
+  /** A percent sign came with the first digit. */
+  percent?: boolean;
 }
 
 type DialogState =
@@ -1148,6 +1150,7 @@ function SheetEditorInner({
   // Sparkline group of the active cell (SHEET-SPARK-001): the contextual tab and its commands.
   const sparklines = useSparklines(host, sheet, revision);
   const themeColors = useSheetTheme(host, revision);
+  const fonts = useSheetFonts(host);
   const sparkGroup = groupAt(sparklines, selection.active.row, selection.active.col);
   // Table of the active cell (SHEET-TABLE-001): the Table Design contextual tab.
   const tables = useTables(host, sheet, revision);
@@ -2003,6 +2006,9 @@ function SheetEditorInner({
     };
   }, [host, info, sheet, extra, selection, revision]);
 
+  // Whether the active cell shows a percentage; asked for when a digit is typed before it is known.
+  const percentCell = useRef<{ sheet: number; row: number; col: number; percent: boolean }>(null);
+  const percentAsked = useRef<Promise<boolean>>(null);
   // Formatting + validation of the active cell (ribbon state, dropdown).
   useEffect(() => {
     if (!host || !info) return;
@@ -2026,6 +2032,7 @@ function SheetEditorInner({
       ]);
       if (cancelled) return;
       setFmt(f ?? null);
+      percentCell.current = { sheet, row, col, percent: isPercentFormat(f?.numFmt ?? '') };
       setDvList(dv?.list ?? null);
       setHasRule(!!dv?.kind);
       const shown = dv?.showInput !== false && !!(dv?.prompt || dv?.promptTitle);
@@ -2783,7 +2790,9 @@ function SheetEditorInner({
     },
     [info, size, scale, placeFor, scrollSheet, clearShape, opening, editInput],
   );
-  const goToRange = useCallback((to: SheetGoTo) => void goToRanges(to.sheet, [to]), [goToRanges]);
+  // They change with the selection and the scroll position; the commands are built once.
+  const [gridLink] = useState(() => new GridLink());
+  const goToRange = useCallback((to: SheetGoTo) => gridLink.show(to.sheet, [to]), [gridLink]);
   const spellShow = useCallback(
     (s: number, row: number, col: number) =>
       goToRange({ sheet: s, r0: row, c0: col, r1: row, c1: col }),
@@ -3012,7 +3021,9 @@ function SheetEditorInner({
         return true;
       }
       typed.current += 1;
-      const e = entry;
+      let e = entry;
+      const asked = e.percent ? null : percentAsked.current;
+      percentAsked.current = null;
       const hint = flashHintRef.current;
       setFlashHint(null);
       // The edited cell's sheet (references may have been picked on another one).
@@ -3025,6 +3036,8 @@ function SheetEditorInner({
       // Move first so typing that follows lands in the next cell.
       if (next) setSelection(next);
       try {
+        // Typed and entered before the format of the cell was known.
+        if (asked && (await asked)) e = { ...e, text: asPercent(e.text) };
         // A formula that does not parse (even read with `;` separators, decimal commas
         // and closing parentheses added) is not entered: the editor stays open on it.
         if (e.text.length > 1 && e.text.startsWith('=')) {
@@ -3600,8 +3613,6 @@ function SheetEditorInner({
     [host, selection, sheet, refreshInfo, selectShapes, t],
   );
 
-  // They change with the selection and the scroll position; the commands are built once.
-  const [gridLink] = useState(() => new GridLink());
   /** Where Go To went from. */
   const [placesBefore] = useState(() => new PlacesBefore());
   /** Find and Replace beside the sheet, and what it looks for. */
@@ -3611,6 +3622,7 @@ function SheetEditorInner({
   useEffect(() => {
     gridLink.attach({
       selectRanges,
+      show: (to, ranges) => void goToRanges(to, ranges),
       goTo: (to, ranges) => {
         const from = toRange(rangeOf(selection));
         placesBefore.add(rangesFormula(info?.sheets[sheet]?.name ?? '', [from]).slice(1));
@@ -3788,6 +3800,12 @@ function SheetEditorInner({
   const formatSel = useCallback(
     (patch: StylePatch) => onAllRanges((range) => ({ cmd: 'format', sheet, range, patch })),
     [onAllRanges, sheet],
+  );
+
+  /** The command that formats the selection, for the live preview. */
+  const look = useCallback(
+    (patch: StylePatch) => onRanges((range) => ({ cmd: 'format', sheet, range, patch })),
+    [onRanges, sheet],
   );
 
   const borderSel = useCallback(
@@ -5094,7 +5112,7 @@ function SheetEditorInner({
         const input = cell.input;
         const locked =
           input.startsWith('=') ||
-          (input !== '' && Number.isFinite(Number(input.replace(',', '.'))));
+          (input !== '' && Number.isFinite(Number(input.replace(',', '.').replace(/%$/, ''))));
         // The dialog shows the text, without the apostrophe that marks it as one.
         setDialog({ kind: 'link', row, col, link, text: input.replace(/^'/, ''), locked });
       },
@@ -6740,7 +6758,7 @@ function SheetEditorInner({
         const before = `${edit.text.slice(0, from)}${name}(`;
         if (e.shiftKey) {
           // Ctrl+Shift+A: the names of the arguments, the first one selected.
-          const words = functionInfo(name)!.fixed.map((p) => p.name);
+          const words = functionInfo(name)!.fixed.map((p) => argumentWord(t, p.name));
           const start = before.length;
           setFnPick(null);
           setEditText(
@@ -7068,7 +7086,7 @@ function SheetEditorInner({
   /** Ctrl+A behind the name of a function being typed: its arguments in the dialog. */
   const typedCall = (text: string, caretAt: number): { from: number; name: string } | null => {
     if (!text.startsWith('=')) return null;
-    const m = /([A-Za-z][A-Za-z0-9.]*)\($/.exec(text.slice(0, caretAt));
+    const m = /([\p{L}_][\p{L}\p{N}_.]*)\($/u.exec(text.slice(0, caretAt));
     const from = m ? caretAt - m[0].length : functionPrefix(text, caretAt)?.from;
     if (from === undefined) return null;
     const name = text.slice(from, m ? caretAt - 1 : caretAt).toUpperCase();
@@ -7182,16 +7200,46 @@ function SheetEditorInner({
     if (opening.waiting) return;
     const turn = (typed.current += 1);
     const pos = edit?.pos ?? selection.active;
+    const at = el?.selectionEnd ?? text.length;
     const next: EditState = edit ? { ...edit, text } : { pos, text, inPlace: false, sheet };
+    if (!edit) percentAsked.current = null;
+    if (el && !composing.current && !next.inPlace) {
+      const over = next.percent ? overtypedPercent(text, at) : null;
+      if (over !== null) {
+        text = over;
+        putEditText(text, text.length);
+      } else if (
+        !next.percent &&
+        startsPercent(text) &&
+        at === text.length &&
+        (!inputType || inputType === 'insertText' || inputType === 'insertCompositionText')
+      ) {
+        const known = percentCell.current;
+        const sign = () => {
+          next.percent = true;
+          text = `${text}%`;
+          putEditText(text, at);
+        };
+        if (known?.sheet === sheet && known.row === pos.row && known.col === pos.col) {
+          if (known.percent) sign();
+        } else
+          percentAsked.current ??= query<CellFormatState>({
+            cmd: 'formatState',
+            sheet,
+            row: pos.row,
+            col: pos.col,
+          }).then((f) => isPercentFormat(f?.numFmt ?? ''));
+      }
+      next.text = text;
+    }
     // Typing ends the reference being picked with the arrows.
     picking.current = null;
-    const at = el?.selectionEnd ?? text.length;
     setCaret(at);
     // Function names completing the one being typed (Tab accepts).
     const fn = functionPrefix(text, at);
     if (fn) {
       const show = (names: string[]) => {
-        const items = functionMatches(names, fn.prefix);
+        const items = functionMatches(names, fn.prefix, userFunctions());
         setFnPick(items.length ? { from: fn.from, items, index: 0 } : null);
       };
       if (fnNames.current) show(fnNames.current);
@@ -8305,6 +8353,7 @@ function SheetEditorInner({
                   <FontNameBox
                     value={state?.fmt?.fontName ?? ''}
                     disabled={!state?.hasWorkbook}
+                    preview={(fontName) => look({ fontName })}
                     onApply={(fontName) => void formatSel({ fontName })}
                     onDone={focusInput}
                   />
@@ -8316,6 +8365,7 @@ function SheetEditorInner({
                   <FontSizeBox
                     value={state?.fmt?.fontSize ?? null}
                     disabled={!state?.hasWorkbook}
+                    preview={(fontSize) => look({ fontSize })}
                     onApply={(fontSize) => void formatSel({ fontSize })}
                     onDone={focusInput}
                   />
@@ -8762,6 +8812,7 @@ function SheetEditorInner({
     windowHidden,
     windowSwitch,
     presets,
+    look,
     formatSel,
     focusInput,
     lastUsed,
@@ -8942,7 +8993,7 @@ function SheetEditorInner({
   const editorRefs = editHere && edit ? formulaRefs(edit.text) : [];
   const editLines = edit ? edit.text.split('\n').length : 1;
   const call = edit ? callAt(edit.text, Math.min(caret, edit.text.length)) : null;
-  const hint = call ? argumentHint(call.name, call.arg) : null;
+  const hint = call ? argumentHint(call.name, call.arg, (w) => argumentWord(t, w)) : null;
   const filterMode = !!summary?.autoFilter && (summary?.hiddenRows.length ?? 0) > 0;
   // Fewer than two filled cells: nothing to summarise (the bar stays empty).
   const filledStats = shownStats && shownStats.count > 1 ? shownStats : null;
@@ -9097,6 +9148,7 @@ function SheetEditorInner({
   return (
     <SheetRoot
       colors={themeColors}
+      fonts={fonts}
       showCells={showCells}
       app="sheet"
       mode={theme}
@@ -10919,14 +10971,7 @@ function SheetEditorInner({
           none={menu.kind === 'fillColor' ? 'noColor' : 'automatic'}
           value={(menu.kind === 'fillColor' ? fmt?.fillColor : fmt?.fontColor) || null}
           onClose={() => setMenu(null)}
-          preview={(c) =>
-            onRanges((range) => ({
-              cmd: 'format',
-              sheet,
-              range,
-              patch: menu.kind === 'fillColor' ? { fillColor: c } : { fontColor: c },
-            }))
-          }
+          preview={(c) => look(menu.kind === 'fillColor' ? { fillColor: c } : { fontColor: c })}
           onPick={(c) => {
             void formatSel(menu.kind === 'fillColor' ? { fillColor: c } : { fontColor: c });
             // The split button applies this colour next time.

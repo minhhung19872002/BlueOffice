@@ -844,6 +844,8 @@ pub struct TextRun {
 /// millions of formulas.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(from = "Vec<RawAttr>", into = "Vec<RawAttr>")]
+// One pointer instead of three words is the point.
+#[allow(clippy::box_collection)]
 pub struct RareAttrs(Option<Box<Vec<RawAttr>>>);
 
 static NO_ATTRS: Vec<RawAttr> = Vec::new();
@@ -882,6 +884,8 @@ impl From<RareAttrs> for Vec<RawAttr> {
 /// Text that few of many values have, in the space of one pointer.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(transparent)]
+// One pointer instead of three words is the point.
+#[allow(clippy::box_collection)]
 pub struct BoxedText(Box<String>);
 
 impl std::ops::Deref for BoxedText {

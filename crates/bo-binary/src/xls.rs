@@ -11,6 +11,7 @@ use crate::sheet::{
     error_text, rk_to_f64, Cell, CellValue, DefinedName, Lost, Note, NoteShape, Workbook, Worksheet,
 };
 use crate::xls_formula::{builtin_name, formula_to_text, ptg_exp, FormulaCtx};
+use crate::xls_links::Links;
 use crate::xls_look::{read_frame, Look, RawLook};
 use crate::{malformed, xls_draw, BinaryError, Cfb, Result};
 use bo_model::sheet::{CellRange, SheetColor, SheetState, TextRun, INDEXED_COLORS};
@@ -37,6 +38,8 @@ const DATE1904: u16 = 0x0022;
 const SUPBOOK: u16 = 0x01AE;
 const EXTERNNAME: u16 = 0x0023;
 const EXTERNSHEET: u16 = 0x0017;
+const XCT: u16 = 0x0059;
+const CRN: u16 = 0x005A;
 const LBL: u16 = 0x0018;
 const BLANK: u16 = 0x0201;
 const MULBLANK: u16 = 0x00BE;
@@ -266,6 +269,7 @@ struct Globals {
     look: Look,
     date1904: bool,
     ctx: FormulaCtx,
+    links: Links,
     names: Vec<RawName>,
 }
 
@@ -423,6 +427,7 @@ pub(crate) fn parse_workbook_stream(stream: &[u8]) -> Result<Workbook> {
     wb.styles = g.look.styles;
     wb.styles.dxfs = dxfs;
     wb.theme = g.look.theme;
+    wb.links = g.links.list;
     Ok(wb)
 }
 
@@ -528,6 +533,8 @@ fn parse_globals(stream: &[u8]) -> Result<Globals> {
                 let cch = u16_at(d, 2).unwrap_or(0);
                 g.ctx.supbook_self.push(cch == 0x0401);
                 g.ctx.extern_names.push(Vec::new());
+                let n = g.links.book(d);
+                (g.ctx.linked).push(n.and_then(|n| Some((n, g.links.list.last()?.sheets.clone()))));
             }
             // §2.4.105 ExternName: name is a ShortXLUnicodeString at offset 6
             EXTERNNAME => {
@@ -535,7 +542,10 @@ fn parse_globals(stream: &[u8]) -> Result<Globals> {
                 if let Some(list) = g.ctx.extern_names.last_mut() {
                     list.push(name);
                 }
+                g.links.name(d);
             }
+            XCT => g.links.sheet(d),
+            CRN => g.links.values(d),
             // §2.4.106 ExternSheet / §2.5.?? XTI
             EXTERNSHEET => {
                 let n = u16_at(d, 0)? as usize;
@@ -750,6 +760,13 @@ struct Pending {
     key: (u32, u32),
 }
 
+/// The formula of a SHRFMLA / ARRAY record; an array with the cells it fills.
+struct Shared {
+    rgce: Vec<u8>,
+    rgcb: Vec<u8>,
+    array: Option<[u32; 4]>,
+}
+
 /// Parse one worksheet substream starting at its BOF.
 fn parse_sheet(stream: &[u8], pos: usize, g: &Globals, budget: &mut Budget) -> Result<Vec<Cell>> {
     let mut cells: Vec<Cell> = Vec::new();
@@ -760,7 +777,7 @@ fn parse_sheet(stream: &[u8], pos: usize, g: &Globals, budget: &mut Budget) -> R
     }
     let mut depth = 1usize;
     let mut string_for: Option<usize> = None;
-    let mut shared: HashMap<(u32, u32), (Vec<u8>, Vec<u8>)> = HashMap::new();
+    let mut shared: HashMap<(u32, u32), Shared> = HashMap::new();
     let mut pending: Vec<Pending> = Vec::new();
 
     let left = &mut budget.cells;
@@ -934,7 +951,8 @@ fn parse_sheet(stream: &[u8], pos: usize, g: &Globals, budget: &mut Budget) -> R
                 let cce = u16_at(d, 8)? as usize;
                 let rgce = slice(d, 10, cce)?.to_vec();
                 let rgcb = d.get(10 + cce..).unwrap_or_default().to_vec();
-                shared.insert(key, (rgce, rgcb));
+                let array = None;
+                shared.insert(key, Shared { rgce, rgcb, array });
             }
             // §2.4.4 Array: RefU (6) + flags (2) + chn (4), then the formula
             ARRAY => {
@@ -942,15 +960,26 @@ fn parse_sheet(stream: &[u8], pos: usize, g: &Globals, budget: &mut Budget) -> R
                 let cce = u16_at(d, 12)? as usize;
                 let rgce = slice(d, 14, cce)?.to_vec();
                 let rgcb = d.get(14 + cce..).unwrap_or_default().to_vec();
-                shared.insert(key, (rgce, rgcb));
+                let array = Some([
+                    key.0,
+                    u32::from(u16_at(d, 2)?),
+                    key.1,
+                    u32::from(u8_at(d, 5)?),
+                ]);
+                shared.insert(key, Shared { rgce, rgcb, array });
             }
             _ => {}
         }
     }
     for p in pending {
-        if let Some((rgce, rgcb)) = shared.get(&p.key) {
+        if let Some(s) = shared.get(&p.key) {
             let base = (cells[p.cell].row, cells[p.cell].col);
-            cells[p.cell].formula = formula_to_text(rgce, rgcb, &g.ctx, base).ok();
+            // The first cell of an array has the formula, the others only their values.
+            if s.array.is_some() && base != p.key {
+                continue;
+            }
+            cells[p.cell].formula = formula_to_text(&s.rgce, &s.rgcb, &g.ctx, base).ok();
+            cells[p.cell].array = s.array;
         }
     }
     Ok(cells)
@@ -1132,6 +1161,55 @@ pub(crate) mod tests {
 
     pub fn sample_xls() -> Vec<u8> {
         crate::test_util::cfb_file(&[("/Workbook", sample_stream())], &[])
+    }
+
+    /// An array over F1:F2 of values of another workbook.
+    #[test]
+    fn an_array_formula_and_a_linked_workbook() {
+        let mut globals = bof(0x0005);
+        let mut book = vec![1, 0];
+        for s in ["\u{1}Giá.xls", "Bảng giá"] {
+            book.extend((s.encode_utf16().count() as u16).to_le_bytes());
+            book.push(1);
+            book.extend(s.encode_utf16().flat_map(u16::to_le_bytes));
+        }
+        globals.extend(rec(SUPBOOK, &book));
+        globals.extend(rec(XCT, &[1, 0, 0, 0]));
+        let mut crn = vec![0, 0, 0, 0, 1];
+        crn.extend(7.0f64.to_le_bytes());
+        globals.extend(rec(CRN, &crn));
+        globals.extend(rec(EXTERNSHEET, &[1, 0, 0, 0, 0, 0, 0, 0]));
+        let at = globals.len() + 4;
+        let mut bs = vec![0; 6];
+        bs.extend(short_str("Tính"));
+        globals.extend(rec(BOUNDSHEET8, &bs));
+        globals.extend(rec(EOF, &[]));
+        let pos = globals.len() as u32;
+        globals[at..at + 4].copy_from_slice(&pos.to_le_bytes());
+        globals.extend(bof(0x0010));
+        let exp = [0x01, 0, 0, 5, 0];
+        globals.extend(formula_rec(0, 5, 7.0f64.to_le_bytes(), &exp));
+        // PtgRef3d: $A$1 of the first sheet of the link
+        let rgce = [0x3A, 0, 0, 0, 0, 0, 0];
+        let mut array = vec![0, 0, 1, 0, 5, 5, 0, 0, 0, 0, 0, 0];
+        array.extend((rgce.len() as u16).to_le_bytes());
+        array.extend(rgce);
+        globals.extend(rec(ARRAY, &array));
+        globals.extend(formula_rec(1, 5, 7.0f64.to_le_bytes(), &exp));
+        globals.extend(rec(EOF, &[]));
+
+        let file = crate::test_util::cfb_file(&[("/Workbook", globals)], &[]);
+        let wb = read_xls(&file).unwrap();
+        let cells = &wb.sheets[0].cells;
+        assert_eq!(cells[0].formula.as_deref(), Some("'[1]Bảng giá'!$A$1"));
+        assert_eq!(cells[0].array, Some([0, 1, 5, 5]));
+        assert_eq!((&cells[1].formula, cells[1].array), (&None, None));
+        assert_eq!(cells[1].value, CellValue::Number(7.0));
+        assert_eq!(wb.links[0].target, "Giá.xls");
+        assert_eq!(
+            wb.links[0].cells[0],
+            [(0, 0, bo_model::sheet::CellValue::Number(7.0))]
+        );
     }
 
     #[test]

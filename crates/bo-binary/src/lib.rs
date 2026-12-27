@@ -41,6 +41,7 @@ pub mod xls;
 mod xls_chart;
 mod xls_draw;
 pub mod xls_formula;
+mod xls_links;
 mod xls_look;
 pub mod xlsb;
 mod xlsb_look;

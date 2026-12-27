@@ -57,6 +57,8 @@ pub struct FormulaCtx {
     pub supbook_self: Vec<bool>,
     /// External names (EXTERNNAME, 1-based in `PtgNameX`) per SUPBOOK.
     pub extern_names: Vec<Vec<String>>,
+    /// Linked workbooks by SUPBOOK: the number from 1 and the sheets.
+    pub linked: Vec<Option<(usize, Vec<String>)>>,
     /// Defined names (Lbl / BrtName records, 1-based in `PtgName`).
     pub names: Vec<String>,
     /// Tables of a `.xlsb` (`PtgList`).
@@ -184,7 +186,16 @@ impl FormulaCtx {
     fn sheet_prefix(&self, ixti: u16) -> Option<String> {
         let (sup, first, last) = self.xti_entry(ixti)?;
         if !self.supbook_self.get(sup as usize).copied().unwrap_or(true) {
-            return None;
+            // §18.17.2.3: a linked workbook by its number, `'[1]Sheet'!`.
+            let (n, sheets) = self.linked.get(sup as usize)?.as_ref()?;
+            let name = |i: i32| sheets.get(usize::try_from(i).ok()?);
+            let (a, b) = (name(first)?, name(last)?);
+            let book = format!("[{n}]{a}");
+            return Some(if first == last {
+                format!("{}!", sheet_ref(&book))
+            } else {
+                format!("{}!", sheet_ref(&format!("{book}:{b}")))
+            });
         }
         let name = |i: i32| self.sheet_names.get(usize::try_from(i).ok()?).cloned();
         let a = name(first)?;
@@ -199,8 +210,11 @@ impl FormulaCtx {
     fn extern_name(&self, ixti: u16, idx: u32) -> Option<String> {
         let (sup, _, _) = self.xti_entry(ixti)?;
         let list = self.extern_names.get(sup as usize)?;
-        list.get(usize::try_from(idx).ok()?.checked_sub(1)?)
-            .cloned()
+        let name = list.get(usize::try_from(idx).ok()?.checked_sub(1)?)?;
+        Some(match self.linked.get(sup as usize) {
+            Some(Some((n, _))) => format!("[{n}]!{name}"),
+            _ => name.clone(),
+        })
     }
 }
 

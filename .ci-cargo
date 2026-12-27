@@ -1,0 +1,3 @@
+linux: test -p bo-opc -p bo-sheet -p bo-xlsx -p bo-docx -p bo-pptx -p bo-engine --no-fail-fast
+linux: clippy --keep-going -p bo-opc -p bo-sheet -p bo-engine --all-targets -- -D warnings
+windows: build -p bo-cli --release

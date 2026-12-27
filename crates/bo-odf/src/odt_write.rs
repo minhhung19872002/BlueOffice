@@ -1541,6 +1541,11 @@ fn write_inline(
                     }
                     comment += 1;
                 }
+                RunContent::Markup(x) if bo_model::index::is_math_xml(&x.xml) => {
+                    markup += 1;
+                    let size = r.props.size.unwrap_or(bo_model::HalfPoints(22));
+                    atoms.push(Atom::Math(&x.xml, size));
+                }
                 RunContent::Markup(_) => {
                     if let Some(Some(xml)) = marks.get(markup) {
                         atoms.push(Atom::Note(xml));
@@ -1579,10 +1584,6 @@ fn write_inline(
                 },
                 RunContent::NoBreakHyphen => atoms.push(Atom::Char('\u{2011}')),
                 RunContent::SoftHyphen => atoms.push(Atom::Char('\u{AD}')),
-                RunContent::Opaque(x) if bo_model::index::is_math_xml(&x.xml) => {
-                    let size = r.props.size.unwrap_or(bo_model::HalfPoints(22));
-                    atoms.push(Atom::Math(&x.xml, size));
-                }
                 RunContent::Opaque(x) if bo_model::index::is_ruby_xml(&x.xml) => {
                     atoms.extend(crate::odt_objects::Ruby::parse(&x.xml).map(Atom::Ruby));
                 }

@@ -2191,7 +2191,8 @@ impl Reader<'_> {
                         // that stands for them.
                         if let Some(xml) = self.equation(e) {
                             b.last_space = false;
-                            b.push(props, RunContent::Opaque(bo_model::Raw::new(xml, 0)));
+                            // As in a .docx: an Office Math zone stands beside the runs.
+                            b.push(props, RunContent::Markup(bo_model::Raw::new(xml, 0)));
                             continue;
                         }
                         let img = if let Some(tb) = e.child(crate::ns::DRAW, "text-box") {

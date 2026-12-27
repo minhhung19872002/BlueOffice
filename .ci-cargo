@@ -1,0 +1,3 @@
+web: lint
+web: typecheck
+web: e2e slide-typing.spec.ts slide-equation.spec.ts office-behaviour-slide.spec.ts slide-ui.spec.ts

@@ -6983,6 +6983,21 @@
     }
   },
   "sheetOutline": {
+    "row": {
+      "bar": "Dàn ý hàng",
+      "level": "Hiện mức hàng {{n}}",
+      "show": "Hiện chi tiết của hàng {{n}}",
+      "hide": "Ẩn chi tiết của hàng {{n}}"
+    },
+    "col": {
+      "bar": "Dàn ý cột",
+      "level": "Hiện mức cột {{n}}",
+      "show": "Hiện chi tiết của cột {{n}}",
+      "hide": "Ẩn chi tiết của cột {{n}}"
+    },
+    "showDetail": "Hiện chi tiết",
+    "hideDetail": "Ẩn chi tiết",
+    "symbols": "Ký hiệu dàn ý",
     "title": "Thiết lập dàn ý",
     "direction": "Vị trí dòng tổng hợp",
     "below": "Hàng tổng hợp nằm dưới phần chi tiết",

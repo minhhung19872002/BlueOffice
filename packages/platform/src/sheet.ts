@@ -194,6 +194,8 @@ export interface RangeStats {
   /** Smallest / largest number (`null` without numbers; absent from older engines). */
   min?: number | null;
   max?: number | null;
+  /** The figures in the number format of the active cell (when it was named). */
+  texts?: { sum?: string; average?: string; min?: string; max?: string };
 }
 
 /** Result of the `flashFill` command. */
@@ -1922,7 +1924,13 @@ export type SheetCommand =
   | { cmd: 'template'; id: string; lang: string; today: number }
   | { cmd: 'historyLen' }
   | { cmd: 'mergeHistory'; since: number }
-  | { cmd: 'rangeStats'; sheet: number; ranges: SheetRange[] }
+  | {
+      cmd: 'rangeStats';
+      sheet: number;
+      ranges: SheetRange[];
+      /** Row and column of the active cell: asks for `texts` in its number format. */
+      active?: [number, number];
+    }
   /**
    * Flash Fill: learn a pattern from the filled cells of column `col` (the other columns of
    * the block around the cell are the sources) and fill its empty cells below the examples; or

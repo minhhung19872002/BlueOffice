@@ -105,6 +105,7 @@ mod sortfilter_cmd;
 mod sparkline_cmd;
 mod spell_cmd;
 mod stats_cmd;
+mod status_cmd;
 mod structure_undo;
 mod table_cmd;
 mod theme_file;

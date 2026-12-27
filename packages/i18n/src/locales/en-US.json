@@ -6983,6 +6983,21 @@
     }
   },
   "sheetOutline": {
+    "row": {
+      "bar": "Row outline",
+      "level": "Show row level {{n}}",
+      "show": "Show detail of row {{n}}",
+      "hide": "Hide detail of row {{n}}"
+    },
+    "col": {
+      "bar": "Column outline",
+      "level": "Show column level {{n}}",
+      "show": "Show detail of column {{n}}",
+      "hide": "Hide detail of column {{n}}"
+    },
+    "showDetail": "Show detail",
+    "hideDetail": "Hide detail",
+    "symbols": "Outline symbols",
     "title": "Outline Settings",
     "direction": "Where the summaries are",
     "below": "Summary rows below the detail",

@@ -3004,6 +3004,9 @@ pub enum SheetCommand {
         sheet: usize,
         /// The ranges of the selection.
         ranges: Vec<Rng>,
+        /// Row and column of the active cell: the figures come as texts in its number format too.
+        #[serde(default)]
+        active: Option<[u32; 2]>,
     },
     /// Flash Fill: learn a text pattern from the filled cells of column `col` in the
     /// block of data around `row`, `col` (the other columns of the block are the
@@ -4765,9 +4768,16 @@ impl SheetEngine {
                 offset,
             } => self.form_control_resize(sheet, index, row, col, offset.unwrap_or_default()),
             C::DeleteFormControl { sheet, index } => self.form_control_delete(sheet, index),
-            C::RangeStats { sheet, ranges } => {
-                let ws = self.sheet(sheet)?;
-                Ok(range_stats(ws, &ranges))
+            C::RangeStats {
+                sheet,
+                ranges,
+                active,
+            } => {
+                let mut stats = range_stats(self.sheet(sheet)?, &ranges);
+                if let Some([row, col]) = active {
+                    self.stats_texts(sheet, (row, col), &mut stats);
+                }
+                Ok(stats)
             }
             C::TextToColumns {
                 sheet,

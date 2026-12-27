@@ -2115,12 +2115,13 @@ function SheetEditorInner({
         c1: Math.min(r.c1, lastCol),
       }))
       .filter((r) => r.r1 >= r.r0 && r.c1 >= r.c0);
+    const active: [number, number] = [selection.active.row, selection.active.col];
     let cancelled = false;
     const timer = setTimeout(
       () => {
         void (
           ranges.length
-            ? host.exec<RangeStats>({ cmd: 'rangeStats', sheet, ranges })
+            ? host.exec<RangeStats>({ cmd: 'rangeStats', sheet, ranges, active })
             : Promise.resolve<RangeStats>(NO_STATS)
         )
           .then((st) => !cancelled && st && setStats({ ...st, key }))
@@ -9598,8 +9599,12 @@ function SheetEditorInner({
   const shownStats =
     statCells > 1 && stats && stats.key === statsKeyOf(sheet, allRanges, revision) ? stats : null;
   const statsPending = statCells > STATS_ASYNC && !shownStats;
-  const fmtNum = (n: number) =>
-    new Intl.NumberFormat(numberLocale, { maximumFractionDigits: 10 }).format(n);
+  // Ten digits in all, as a cell of the General format shows.
+  const fmtNum = (n: number) => {
+    const whole = Math.trunc(Math.abs(n)).toFixed(0).length;
+    const maximumFractionDigits = Math.max(0, 10 - whole);
+    return new Intl.NumberFormat(numberLocale, { maximumFractionDigits }).format(n);
+  };
   // Status bar texts (also the current values in its "customise" checklist).
   const cellMode = edit ? (edit.inPlace ? 'edit' : 'enter') : 'ready';
   // The cell editor shows on the edited cell's sheet (not while picking on another one).
@@ -9665,6 +9670,7 @@ function SheetEditorInner({
   // Fewer than two filled cells: nothing to summarise (the bar stays empty).
   const filledStats = shownStats && shownStats.count > 1 ? shownStats : null;
   const numeric = filledStats && filledStats.numbers > 0 ? filledStats : null;
+  const texts = numeric?.texts;
   const statValues: Record<string, string | undefined> = {
     cellMode:
       cellMode === 'edit'
@@ -9672,12 +9678,14 @@ function SheetEditorInner({
         : cellMode === 'enter'
           ? t('statusBar.enter')
           : t('sheetEditor.ready'),
-    average: numeric ? fmtNum(numeric.sum / numeric.numbers) : undefined,
+    average: numeric ? (texts?.average ?? fmtNum(numeric.sum / numeric.numbers)) : undefined,
     count: filledStats ? String(filledStats.count) : undefined,
     numericalCount: filledStats ? String(filledStats.numbers) : undefined,
-    min: numeric && typeof numeric.min === 'number' ? fmtNum(numeric.min) : undefined,
-    max: numeric && typeof numeric.max === 'number' ? fmtNum(numeric.max) : undefined,
-    sum: numeric ? fmtNum(numeric.sum) : undefined,
+    min:
+      numeric && typeof numeric.min === 'number' ? (texts?.min ?? fmtNum(numeric.min)) : undefined,
+    max:
+      numeric && typeof numeric.max === 'number' ? (texts?.max ?? fmtNum(numeric.max)) : undefined,
+    sum: numeric ? (texts?.sum ?? fmtNum(numeric.sum)) : undefined,
     zoom: `${Math.round(zoom * 100)}%`,
   };
 

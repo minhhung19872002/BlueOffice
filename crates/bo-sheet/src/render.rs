@@ -231,6 +231,12 @@ fn general_fit(n: f64, decimal: char, fits: &mut dyn FnMut(&str) -> bool) -> Opt
     None
 }
 
+/// General number `n` in at most `chars` characters, a minus aside.
+pub fn general_text(n: f64, decimal: char, chars: usize) -> String {
+    let mut fits = |t: &str| t.trim_start_matches('-').chars().count() <= chars;
+    general_fit(n, decimal, &mut fits).unwrap_or_default()
+}
+
 /// Display text of a cell value with its number format (§18.8.30 / §18.8.31).
 pub fn format_cell(wb: &Workbook, cell: &Cell, locale: &Locale) -> Formatted {
     let id = wb.styles.xf(cell.style).map_or(0, |x| x.num_fmt_id);
@@ -2532,7 +2538,12 @@ impl Renderer<'_> {
                     // Measured black-box at 120 dpi over 960 px, 20 texts in Calibri 11 and
                     // Arial 10: letters are whole pixels wide, and only the margin at the start
                     // is kept free.
-                    let width = self.screen_width(face, &one.text, size, ppp);
+                    let known = crate::fit::FitFont::new(&font, self.fonts, ppp)
+                        .filter(crate::fit::FitFont::exact);
+                    let width = match known {
+                        Some(f) => f.extent(self.fonts, &one.text) / ppp,
+                        None => self.screen_width(face, &one.text, size, ppp),
+                    };
                     across::repeats(width, room + pad, 0.0)
                 } else {
                     let slack = (room * 0.03).clamp(0.5, pad);
@@ -3549,9 +3560,7 @@ mod tests {
         (texts, open)
     }
 
-    /// Black-box at 120 dpi: how often a text is repeated over twelve columns of 80 pixels. The
-    /// hinted widths of Arial letters are one to three pixels less in the reference (`W` 56,
-    /// `Hello` 27 times) and are not modelled.
+    /// Black-box at 120 dpi: how often a text is repeated over twelve columns of 80 pixels.
     #[test]
     fn a_filled_text_is_repeated_by_whole_pixels_of_the_screen() {
         for (name, size, text, times) in [
@@ -3564,6 +3573,8 @@ mod tests {
             ("Calibri", 11.0, "W", 59),
             ("Arial", 10.0, "-", 159),
             ("Arial", 10.0, "ab", 53),
+            ("Arial", 10.0, "W", 56),
+            ("Arial", 10.0, "Hello", 27),
         ] {
             let mut wb = workbook();
             let font_id = wb.styles.fonts.len() as u32;

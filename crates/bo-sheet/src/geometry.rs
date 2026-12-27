@@ -336,8 +336,6 @@ pub struct SheetGeometry {
     /// ([`crate::fit`]), `None` for paper.
     pub screen: Option<f64>,
     merges: Vec<CellRange>,
-    /// Device pixels a point of the screen it is laid out for; `None` on paper.
-    pub(crate) screen: Option<f64>,
 }
 
 impl SheetGeometry {
@@ -398,7 +396,6 @@ impl SheetGeometry {
             metrics,
             screen: Some(crate::fit::PLAIN),
             merges: ws.merges.clone(),
-            screen: None,
         }
     }
 
@@ -519,7 +516,6 @@ impl SheetGeometry {
         let fitted = Self::fit_rows(ws, styles, fonts, &g, ppp, default, text_of);
         rows.extend(fitted);
         g.rows = Axis::new(default, MAX_ROWS, rows);
-        g.screen = (!paper).then_some(ppp);
         g
     }
 
@@ -587,7 +583,6 @@ impl SheetGeometry {
             })
             .collect();
         self.cols = Axis::new(default, MAX_COLS, cols);
-        self.screen = None;
         self
     }
 

@@ -371,6 +371,13 @@ fn the_pages_panel_has_the_page_tools() {
         );
     };
     let before = edits(&w);
+    // Grey until a page is chosen.
+    press(&mut w, "org.rotateRight");
+    assert_eq!(edits(&w), before);
+    let (x, y) = w.r.thumb_point26(0).expect("thumbnail");
+    let (count, shift) = (1, false);
+    w.handle(Input::Press { x, y, count, shift }, &Fixed);
+    w.handle(Input::Release { x, y }, &Fixed);
     press(&mut w, "org.rotateRight");
     assert_ne!(edits(&w), before);
     press(&mut w, "tool26.insert");

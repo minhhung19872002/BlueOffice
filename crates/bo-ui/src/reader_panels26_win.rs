@@ -168,7 +168,7 @@ impl ReaderWindow {
                     "thumb26.org9.insertScanner",
                     "pdfEditor9.fromScanner",
                     "scanner",
-                    true,
+                    false,
                 ),
                 row(
                     "thumb26.org9.insertClipboard",

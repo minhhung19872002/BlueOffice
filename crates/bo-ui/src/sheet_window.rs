@@ -2146,6 +2146,13 @@ impl SheetWindow {
                 let (s, i, f) = self.pivot_button_at(x, y).unwrap_or_default();
                 self.open_pivot_filter(s, i, f)
             }
+            Input::Press { x, y, .. } if self.drill_button_at(x, y).is_some() => {
+                if self.view.editing() {
+                    self.view.commit();
+                }
+                let at = self.drill_button_at(x, y).unwrap_or_default();
+                self.drill_press(at)
+            }
             Input::Press { x, y, .. } if self.filter_button_at(x, y).is_some() => {
                 let (col, table) = self.filter_button_at(x, y).unwrap_or_default();
                 if self.view.editing() {

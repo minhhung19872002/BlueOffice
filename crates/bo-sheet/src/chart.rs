@@ -1015,12 +1015,16 @@ pub fn pivot_series(wb: &Workbook, sheet: usize, index: usize) -> Option<Vec<Cha
     // Categories: (sheet row, caption, value index) of the innermost lines.
     let mut cur: Vec<String> = vec![String::new(); r_fields];
     let mut cats: Vec<(u32, String, usize)> = Vec::new();
+    // Lines with nothing below them: innermost items and collapsed ones.
+    let row_paths = crate::pivot::drill::paths(&pt.row_items);
+    let plain = |i: usize| pt.row_items.get(i).is_some_and(|x| x.kind.is_empty());
+    let own = |i: usize| crate::pivot::drill::depth(&row_paths[i], r_fields);
     for (i, it) in pt.row_items.iter().enumerate() {
         let row = top + i as u32;
-        let depth = it.items.len().min(r_fields);
+        let depth = own(i);
         if it.kind.is_empty() {
             if pt.layout == bo_model::sheet::PivotLayout::Compact {
-                if it.items.len() <= r_fields && depth > 0 {
+                if row_paths[i].len() <= r_fields && depth > 0 {
                     let t = cell_text(wb, sheet, row, label_col(0));
                     if !t.is_empty() {
                         cur[depth - 1] = t;
@@ -1035,12 +1039,16 @@ pub fn pivot_series(wb: &Workbook, sheet: usize, index: usize) -> Option<Vec<Cha
                 }
             }
         }
-        let leaf = it.kind.is_empty() && it.items.len() == r_fields + dor;
+        let full = row_paths[i].len() == r_fields + dor;
+        // A collapsed item without value lines of its own: no line below it goes deeper.
+        let closed =
+            dor == 0 && depth > 0 && depth < r_fields && !(plain(i + 1) && own(i + 1) > depth);
+        let leaf = it.kind.is_empty() && (full || closed);
         if leaf {
             let caption = if r_fields == 0 {
                 String::new()
             } else {
-                cur.join(" / ")
+                cur[..depth].join(" / ")
             };
             let vi = if dor == 1 {
                 it.items.last().copied().unwrap_or(0) as usize
@@ -1074,6 +1082,7 @@ pub fn pivot_series(wb: &Workbook, sheet: usize, index: usize) -> Option<Vec<Cha
             .items
             .iter()
             .take(c_fields)
+            .take_while(|x| **x != crate::pivot::drill::NO_ITEM)
             .enumerate()
             .map(|(l, x)| field_caption(pt.cols[l], *x))
             .collect();
@@ -2325,15 +2334,16 @@ fn draw_body(
     let by_point = |p: &ChartPlot| !pie_like(&p.kind) && chart.varies(p);
     let overlay = chart.legend_overlay && (look.slide || !chart.plots.iter().any(by_point));
     spans[1].0 = out.len();
-    let inset = if ex.is_some_and(|(p, _)| p.kind == ChartKind::Treemap) {
-        0.75
+    let tree = |p: &ChartPlot| matches!(p.kind, ChartKind::Treemap | ChartKind::Sunburst);
+    let line = if ex.is_some_and(|(p, _)| tree(p)) {
+        look.part_line
     } else {
-        0.0
+        look::PartLine::None
     };
     let below = chart.legend.as_deref() == Some("b");
     let edge = if below { bottom } else { top };
     let row = (ex.is_some() && !overlay && (below || chart.legend.as_deref() == Some("t")))
-        .then(|| extended::legend_row(&ex_names, inset, (w, edge, below), font, label, out))
+        .then(|| extended::legend_row(&ex_names, line, (w, edge, below), font, label, out))
         .flatten();
     if let Some(rest) = row {
         *(if below { &mut bottom } else { &mut top }) = rest;
@@ -2343,7 +2353,7 @@ fn draw_body(
     ) {
         let room = [left0, top, right, bottom];
         let rest =
-            extended::legend_column(&ex_names, inset, pos == "l", (w, font), room, label, out);
+            extended::legend_column(&ex_names, line, pos == "l", (w, font), room, label, out);
         if !overlay {
             [left0, top, right, bottom] = rest;
         }

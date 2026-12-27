@@ -187,7 +187,7 @@ describe('ErrorCheckDialog', () => {
       />,
     );
     expect((await screen.findByTestId('err-cell')).textContent).toBe('B2');
-    expect(onGoto).toHaveBeenCalledWith(1, 1);
+    await waitFor(() => expect(onGoto).toHaveBeenCalledWith(1, 1));
     expect(screen.getByTestId('err-finding').textContent).toContain('=A2*2');
     // Fix: the neighbours' formula is entered.
     list = [findings[1]!];

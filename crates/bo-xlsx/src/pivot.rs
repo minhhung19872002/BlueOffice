@@ -366,6 +366,37 @@ fn read_axis_items(n: Option<&Node>) -> Vec<PivotAxisItem> {
     .unwrap_or_default()
 }
 
+/// Cache index of each item of a `pivotField`, empty when they are in the order of the cache.
+fn item_order(f: &Node) -> Vec<u32> {
+    let order: Vec<u32> = f
+        .child("items")
+        .map(|i| {
+            i.children
+                .iter()
+                .filter(|c| c.name == "item" && c.attr("t").is_none())
+                .map(|c| num(c, "x").unwrap_or(0))
+                .collect()
+        })
+        .unwrap_or_default();
+    if (0u32..).zip(&order).all(|(i, x)| i == *x) {
+        return Vec::new();
+    }
+    order
+}
+
+/// Turns the item numbers of axis lines into cache indexes ([`item_order`] of each field).
+fn cache_order(lines: &mut [PivotAxisItem], fields: &[u32], orders: &[Vec<u32>]) {
+    for line in lines.iter_mut().filter(|l| l.kind != "grand") {
+        let first = line.repeat as usize;
+        for (x, f) in line.items.iter_mut().zip(fields.iter().skip(first)) {
+            let order = orders.get(*f as usize);
+            if let Some(i) = order.and_then(|o| o.get(*x as usize)) {
+                *x = *i;
+            }
+        }
+    }
+}
+
 /// An `ext` child of `extLst` by local element name.
 fn ext_child<'a>(n: &'a Node, name: &str) -> Option<&'a Node> {
     n.child("extLst")?
@@ -386,16 +417,17 @@ fn read_field_options(f: &Node, values: &[CellValue]) -> PivotFieldOptions {
             .and_then(|r| r.child("x"))
             .map(|x| num(x, "v").unwrap_or(0))
     });
-    let hidden = f
-        .child("items")
-        .map(|i| {
-            i.children
-                .iter()
-                .filter(|c| c.name == "item" && flag(c, "h", false) && c.attr("t").is_none())
-                .filter_map(|c| values.get(num(c, "x")? as usize).cloned())
-                .collect()
-        })
-        .unwrap_or_default();
+    let marked = |is: &dyn Fn(&Node) -> bool| -> Vec<CellValue> {
+        f.child("items")
+            .map(|i| {
+                i.children
+                    .iter()
+                    .filter(|c| c.name == "item" && c.attr("t").is_none() && is(c))
+                    .filter_map(|c| values.get(num(c, "x")? as usize).cloned())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
     PivotFieldOptions {
         subtotal: flag(f, "defaultSubtotal", true),
         subtotal_top: flag(f, "subtotalTop", true),
@@ -403,7 +435,9 @@ fn read_field_options(f: &Node, values: &[CellValue]) -> PivotFieldOptions {
         repeat_labels: ext_child(f, "pivotField").is_some_and(|x| flag(x, "fillDownLabels", false)),
         sort: PivotSort::parse(f.attr("sortType").unwrap_or("manual")),
         sort_by,
-        hidden,
+        hidden: marked(&|c| flag(c, "h", false)),
+        // §18.10.1.45 item/@sd: details shown unless it says no.
+        collapsed: marked(&|c| !flag(c, "sd", true)),
         name: f.attr("name").map(str::to_owned),
         include_new_items: flag(f, "includeNewItemsInFilter", false),
         // Schema default true; the reference writes showAll="0" for its fields.
@@ -613,6 +647,11 @@ pub(crate) fn read_pivot_table(
             *pt.field_mut(i) = o;
         }
     }
+    // The axis lines count the items in the order of the field (§18.10.1.98 `x/@v` →
+    // §18.10.1.46 `items`); the model counts them as the cache does, and writes them so.
+    let orders: Vec<Vec<u32>> = pivot_fields.iter().map(|f| item_order(f)).collect();
+    cache_order(&mut pt.row_items, &pt.rows, &orders);
+    cache_order(&mut pt.col_items, &pt.cols, &orders);
     // Layout (§18.10.1.73 `compact` / `outline`, §18.10.1.69 per field): the
     // first row field decides, else the table attributes.
     let (compact, outline) = match pt.rows.first().and_then(|f| pivot_fields.get(*f as usize)) {
@@ -757,5 +796,32 @@ mod tests {
         assert_eq!(serial_to_iso(45306.5), "2024-01-15T12:00:00");
         assert_eq!(iso_to_serial(&serial_to_iso(45657.0)), Some(45657.0));
         assert_eq!(iso_to_serial("2024-13-01"), None);
+    }
+
+    /// §18.10.1.45 `item/@x`: the axis lines count the items of the field, which need not be in
+    /// the order of the cache.
+    #[test]
+    fn axis_lines_count_as_the_cache_does() {
+        let line = |repeat: u32, items: &[u32], kind: &str| PivotAxisItem {
+            kind: kind.into(),
+            repeat,
+            data_index: 0,
+            items: items.to_vec(),
+        };
+        let mut lines = vec![
+            line(0, &[0, 1], ""),
+            line(1, &[0], ""),
+            line(0, &[2, 1_048_832, 1], ""),
+            line(0, &[1], "default"),
+            line(0, &[0], "grand"),
+        ];
+        // The outer field (3) shows its items as 2, 0, 1; the inner one (1) as the cache.
+        let orders = vec![Vec::new(), Vec::new(), Vec::new(), vec![2, 0, 1]];
+        cache_order(&mut lines, &[3, 1], &orders);
+        let items: Vec<_> = lines.iter().map(|l| l.items.clone()).collect();
+        assert_eq!(
+            items,
+            [vec![2, 1], vec![0], vec![1, 1_048_832, 1], vec![0], vec![0]]
+        );
     }
 }

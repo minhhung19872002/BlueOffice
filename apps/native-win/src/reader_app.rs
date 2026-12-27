@@ -642,8 +642,8 @@ impl Shell {
         });
         match written {
             Ok(how) => {
-                stamp38::seen(path);
                 temp36::saved();
+                stamp38::seen(path);
                 if how == bo_savefile::Written::InPlace {
                     self.window
                         .set_status(&format!("{}: written in place", path.display()));

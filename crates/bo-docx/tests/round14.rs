@@ -344,3 +344,129 @@ fn default_tab_stop_patched_before_hyphenation() {
     // Collapsed kept on the unchanged heading.
     assert!(part(&write_docx(&doc).unwrap(), "/word/document.xml").contains("collapsed"));
 }
+
+/// Everything in the body goes on one line, so that an element is found with its neighbours.
+fn edited_body(body: &str, edit: impl FnOnce(&mut Document)) -> String {
+    let mut p = Package::new();
+    let xml = format!(
+        r#"<w:document xmlns:w="{W}"><w:body>{body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr></w:body></w:document>"#
+    );
+    p.add_part("/word/document.xml", CT_DOCUMENT, xml.into_bytes())
+        .unwrap();
+    p.set_relationships(
+        "",
+        &[Relationship {
+            id: "rId1".into(),
+            rel_type: REL_OFFICE_DOCUMENT.into(),
+            target: "word/document.xml".into(),
+            mode: TargetMode::Internal,
+        }],
+    );
+    let mut doc = read_docx(&p.write().unwrap()).unwrap();
+    edit(&mut doc);
+    part(&write_docx(&doc).unwrap(), "/word/document.xml")
+}
+
+/// §17.4.79 CT_Row: w:tblPrEx, then w:trPr, then the cells and what stands between them. An
+/// edited table had all of it inside w:trPr.
+#[test]
+fn row_exceptions_and_bookmarks_stay_outside_the_row_properties() {
+    let table = r#"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tblPrEx><w:jc w:val="center"/></w:tblPrEx><w:trPr><w:gridAfter w:val="1"/></w:trPr><w:bookmarkStart w:id="7" w:name="b"/><w:tc><w:p><w:r><w:t>a</w:t></w:r></w:p></w:tc><w:bookmarkEnd w:id="7"/></w:tr></w:tbl>"#;
+    let xml = edited_body(table, |doc| {
+        let Block::Table(t) = &mut doc.sections[0].blocks[0] else {
+            panic!("not a table");
+        };
+        t.rows[0].props.header = true;
+    });
+    let row = &xml[xml.find("<w:tr>").unwrap()..xml.find("<w:tc>").unwrap()];
+    let at = |s: &str| row.find(s).unwrap_or_else(|| panic!("no {s} in {row}"));
+    assert!(row.starts_with("<w:tr><w:tblPrEx"), "{row}");
+    assert!(at("</w:tblPrEx>") < at("<w:trPr>"), "{row}");
+    assert!(at("<w:gridAfter") < at("</w:trPr>"), "{row}");
+    assert!(at("</w:trPr>") < at("<w:bookmarkStart"), "{row}");
+}
+
+/// The marks of a paragraph mark are a sequence (EG_ParaRPrTrackChanges): ins, del, moveFrom,
+/// moveTo. A moved paragraph whose mark was deleted later had moveTo first.
+#[test]
+fn a_deleted_mark_comes_before_its_move() {
+    use bo_model::{RevMark, RevisionInfo};
+    let xml = edited_body("<w:p><w:r><w:t>a</w:t></w:r></w:p>", |doc| {
+        let Block::Paragraph(p) = &mut doc.sections[0].blocks[0] else {
+            panic!("not a paragraph");
+        };
+        let mark = |id, moved| {
+            Some(RevMark {
+                info: RevisionInfo {
+                    id,
+                    author: "A".into(),
+                    date: None,
+                },
+                moved,
+            })
+        };
+        p.props.mark_ins = mark(1, true);
+        p.props.mark_del = mark(2, false);
+    });
+    assert!(
+        xml.find("<w:del ").unwrap() < xml.find("<w:moveTo ").unwrap(),
+        "{xml}"
+    );
+}
+
+/// §17.13.5: the id of a tracked change is its own. A pasted paragraph keeps the text of the
+/// copied one verbatim, with its ids; the two forms of one text box repeat theirs on purpose.
+#[test]
+fn copied_tracked_changes_get_ids_of_their_own() {
+    let boxed = r#"<w:p><w:r><mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice Requires="wps"><w:t>x</w:t></mc:Choice><mc:Fallback><w:t><w:ins w:id="804"/></w:t></mc:Fallback></mc:AlternateContent></w:r></w:p>"#;
+    let para = r#"<w:p><w:ins w:id="804" w:author="A"><w:r><w:t>new</w:t></w:r></w:ins></w:p>"#;
+    let kept = edited_body(&format!("{boxed}{para}{para}"), |_| ());
+    assert_eq!(kept.matches(r#"w:id="804""#).count(), 3, "as it was read");
+    let xml = edited_body(&format!("{boxed}{para}"), |doc| {
+        let copy = doc.sections[0].blocks[1].clone();
+        doc.sections[0].blocks.push(copy);
+    });
+    assert_eq!(xml.matches("<w:t>new</w:t>").count(), 2, "{xml}");
+    assert_eq!(xml.matches(r#"<w:ins w:id="804" w:author"#).count(), 1);
+}
+
+/// Unchanged paragraphs of an edited notes part keep names of the part's own namespaces
+/// (w14:paraId); without the declarations the file cannot be opened. New links of notes are
+/// relationships of the notes part (ECMA-376 Part 2, §9.3).
+#[test]
+fn edited_notes_keep_the_namespaces_and_get_their_own_links() {
+    const W14: &str = "http://schemas.microsoft.com/office/word/2010/wordml";
+    let story = "<w:p><w:r><w:t>note</w:t></w:r></w:p>";
+    let mut p = Package::read(&package_of_stories(story), &Limits::default()).unwrap();
+    let name = "/word/footnotes.xml";
+    let xml = part(&p.write().unwrap(), name)
+        .replacen(
+            "<w:footnotes ",
+            &format!(r#"<w:footnotes xmlns:w14="{W14}" "#),
+            1,
+        )
+        .replace(
+            "<w:p><w:r><w:t>note",
+            r#"<w:p w14:paraId="4E411AE9"><w:r><w:t>note"#,
+        );
+    p.put_part(name, xml.into_bytes());
+    let mut doc = read_docx(&p.write().unwrap()).unwrap();
+    let props = RunProps {
+        link: Some("https://example.com/".into()),
+        ..RunProps::default()
+    };
+    let new = Paragraph::new(ParaProps::default(), vec![Run::text("link", props)]);
+    let note = doc.footnotes.get_mut(&1).unwrap();
+    note.push(Block::Paragraph(new));
+    let bytes = write_docx(&doc).unwrap();
+    let xml = part(&bytes, name);
+    assert!(xml.contains("w14:paraId"), "{xml}");
+    assert!(xml.contains("xmlns:w14="), "{xml}");
+    let pkg = Package::read(&bytes, &Limits::default()).unwrap();
+    let rels = pkg.relationships(name).unwrap();
+    let link = rels
+        .iter()
+        .find(|r| r.target == "https://example.com/")
+        .unwrap();
+    assert!(xml.contains(&format!(r#"r:id="{}""#, link.id)), "{xml}");
+}

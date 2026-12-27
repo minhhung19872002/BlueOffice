@@ -210,6 +210,7 @@ pub fn write_docx(doc: &Document) -> Result<Vec<u8>> {
             Some((p.name.clone(), complex_marker_fields(xml)?))
         })
         .collect();
+    let fixed = with_unique_ids(doc, &w.pkg, fixed)?;
     // Nothing else changed in a signed file: its signature stays valid.
     if fixed.is_empty() || !signed_as_read(doc, &w.pkg)? {
         for (name, xml) in fixed {
@@ -217,6 +218,43 @@ pub fn write_docx(doc: &Document) -> Result<Vec<u8>> {
         }
     }
     Ok(w.pkg.write()?)
+}
+
+/// `fixed` (parts to write differently, by name) with the repeated ids of the parts that are
+/// not as they were read made unique ([`unique_part_ids`]).
+fn with_unique_ids(
+    doc: &Document,
+    pkg: &Package,
+    mut fixed: Vec<(String, String)>,
+) -> Result<Vec<(String, String)>> {
+    let mut read = None;
+    for p in pkg.parts() {
+        if !(p.name.starts_with("/word/") && p.name.ends_with(".xml")) {
+            continue;
+        }
+        let at = fixed.iter().position(|(name, _)| *name == p.name);
+        let xml = match at {
+            Some(i) => fixed[i].1.as_str(),
+            None => std::str::from_utf8(&p.data).unwrap_or_default(),
+        };
+        let Some(xml) = unique_part_ids(xml) else {
+            continue;
+        };
+        if let Some(src) = &doc.source {
+            if read.is_none() {
+                read = Some(Package::read(&src.bytes, &Limits::default())?);
+            }
+            let as_read = |r: &Package| r.part(&p.name).is_some_and(|q| q.data == p.data);
+            if read.as_ref().is_some_and(as_read) {
+                continue;
+            }
+        }
+        match at {
+            Some(i) => fixed[i].1 = xml,
+            None => fixed.push((p.name.clone(), xml)),
+        }
+    }
+    Ok(fixed)
 }
 
 /// `pkg` has a digital signature (ECMA-376 Part 2, §12.2.1) and the parts `doc` was read from.
@@ -1918,6 +1956,14 @@ impl Writer<'_> {
     fn table_row(&mut self, s: &mut String, row: &bo_model::Row) {
         {
             s.push_str("<w:tr>");
+            // CT_Row (§17.4.79): the exceptions (§17.4.61 tblPrEx) come before w:trPr, what
+            // stood between the cells (bookmarks, moved ranges) after it.
+            let unknown = |kind: RowPart| {
+                (row.props.unknown.iter())
+                    .filter(move |r| row_part(raw_local_name(&r.xml)) == Some(kind))
+                    .map(|r| r.xml.to_string())
+            };
+            s.extend(unknown(RowPart::Exceptions));
             // CT_TrPrBase children (§17.4.82 trPr).
             let base =
                 |header: bool, cant_split: bool, height: Option<(bo_model::Twips, HeightRule)>| {
@@ -1942,13 +1988,7 @@ impl Writer<'_> {
                     v
                 };
             let mut trpr = base(row.props.header, row.props.cant_split, row.props.height);
-            trpr.extend(
-                row.props
-                    .unknown
-                    .iter()
-                    .filter(|r| raw_local_name(&r.xml) != "trPrChange")
-                    .map(|r| r.xml.to_string()),
-            );
+            trpr.extend(unknown(RowPart::Properties));
             // CT_TrPr: §17.13.5.19 ins, §17.13.5.12 del, then §17.13.5.37 trPrChange.
             if let Some(m) = &row.props.ins {
                 trpr.push(format!("<w:ins{}/>", rev_attrs(&m.info)));
@@ -1966,6 +2006,7 @@ impl Writer<'_> {
             if !trpr.is_empty() {
                 let _ = write!(s, "<w:trPr>{}</w:trPr>", trpr.concat());
             }
+            s.extend(unknown(RowPart::Content));
             for c in &row.cells {
                 s.push_str(&self.cell(c));
             }
@@ -1994,6 +2035,23 @@ impl Writer<'_> {
             out.push_str("</w:sdtContent></w:sdt>");
         }
         out
+    }
+
+    /// Root start tag of a part written again: that of the part it was read from (its
+    /// namespace declarations serve the verbatim content), completed with the ones
+    /// generated content uses.
+    fn part_root(&self, src_part: Option<&str>, tag: &str) -> String {
+        let read = src_part.and_then(|src| self.pkg.part(src)).and_then(|p| {
+            let x = String::from_utf8_lossy(&p.data).into_owned();
+            let at = find_element(&x, &format!("w:{tag}"))?;
+            let end = at + x[at..].find('>')?;
+            Some(x[at..end].trim_end_matches('/').to_owned() + ">")
+        });
+        let mut root = read.unwrap_or_else(|| format!("<w:{tag} xmlns:w=\"{W_NS}\">"));
+        for (prefix, ns) in [("r", R_NS), ("wp", WP_NS), ("a", A_NS), ("pic", PIC_NS)] {
+            root = with_namespace(&root, prefix, ns);
+        }
+        root
     }
 
     // ------------------------------------------------------------ sections
@@ -2052,18 +2110,7 @@ impl Writer<'_> {
             };
             // Root start tag: the source part's (its namespace declarations serve the
             // verbatim content), completed with the ones generated content uses.
-            let mut root = src_part
-                .and_then(|src| self.pkg.part(src))
-                .and_then(|p| {
-                    let x = String::from_utf8_lossy(&p.data).into_owned();
-                    let at = find_element(&x, &format!("w:{tag}"))?;
-                    let end = at + x[at..].find('>')?;
-                    Some(x[at..end].trim_end_matches('/').to_owned() + ">")
-                })
-                .unwrap_or_else(|| format!("<w:{tag} xmlns:w=\"{W_NS}\">"));
-            for (prefix, ns) in [("r", R_NS), ("wp", WP_NS), ("a", A_NS), ("pic", PIC_NS)] {
-                root = with_namespace(&root, prefix, ns);
-            }
+            let root = self.part_root(src_part, tag);
             let xml = format!(
                 "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n{root}{body}</w:{tag}>"
             );
@@ -2363,8 +2410,16 @@ impl Writer<'_> {
             let part = part.as_str();
             self.in_endnote = end;
             let mut s = format!(
-                "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:{root} xmlns:w=\"{W_NS}\" xmlns:r=\"{R_NS}\" xmlns:wp=\"{WP_NS}\" xmlns:a=\"{A_NS}\" xmlns:pic=\"{PIC_NS}\">"
+                "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n{}",
+                self.part_root(Some(part), root)
             );
+            // Links and pictures of notes are relationships of the notes part (OPC §9.3).
+            let note_rels = Rels {
+                part: part.to_owned(),
+                list: self.pkg.relationships(part)?,
+                changed: false,
+            };
+            let main_rels = std::mem::replace(&mut self.rels, note_rels);
             // §17.11.23 separator / §17.11.1 continuationSeparator.
             let _ = write!(
                 s,
@@ -2390,6 +2445,10 @@ impl Writer<'_> {
                 let _ = write!(s, "<w:{item} w:id=\"{id}\">{body}</w:{item}>");
             }
             let _ = write!(s, "</w:{root}>");
+            let note_rels = std::mem::replace(&mut self.rels, main_rels);
+            if note_rels.changed {
+                self.pkg.set_relationships(part, &note_rels.list);
+            }
             self.pkg.add_part(part, ct, s.into_bytes())?;
             self.rels.id_for(rel, part, false);
         }
@@ -3819,6 +3878,129 @@ fn rev_attrs(info: &RevisionInfo) -> String {
     s
 }
 
+/// Where a verbatim child of a table row belongs (§17.4.79 `CT_Row`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RowPart {
+    /// `w:tblPrEx`, before the row properties.
+    Exceptions,
+    /// Inside `w:trPr` (`CT_TrPrBase`, §17.4.82).
+    Properties,
+    /// Beside the cells (range markup).
+    Content,
+}
+
+/// The place of the row child `name`; `None` for one written from the model.
+fn row_part(name: &str) -> Option<RowPart> {
+    match name {
+        "trPrChange" => None,
+        "tblPrEx" => Some(RowPart::Exceptions),
+        "bookmarkStart"
+        | "bookmarkEnd"
+        | "commentRangeStart"
+        | "commentRangeEnd"
+        | "permStart"
+        | "permEnd"
+        | "proofErr"
+        | "moveFromRangeStart"
+        | "moveFromRangeEnd"
+        | "moveToRangeStart"
+        | "moveToRangeEnd"
+        | "customXml"
+        | "customXmlInsRangeStart"
+        | "customXmlInsRangeEnd"
+        | "customXmlDelRangeStart"
+        | "customXmlDelRangeEnd"
+        | "customXmlMoveFromRangeStart"
+        | "customXmlMoveFromRangeEnd"
+        | "customXmlMoveToRangeStart"
+        | "customXmlMoveToRangeEnd" => Some(RowPart::Content),
+        _ => Some(RowPart::Properties),
+    }
+}
+
+/// Elements whose id must be the only one of its kind in the part: tracked changes
+/// (§17.13.5 `CT_TrackChange`; the ranges of a move share theirs) and §20.4.2.5 `wp:docPr`.
+const UNIQUE_ID_TAGS: &[&str] = &[
+    "w:ins",
+    "w:del",
+    "w:moveFrom",
+    "w:moveTo",
+    "w:rPrChange",
+    "w:pPrChange",
+    "w:sectPrChange",
+    "w:tblPrChange",
+    "w:tblPrExChange",
+    "w:trPrChange",
+    "w:tcPrChange",
+    "w:cellIns",
+    "w:cellDel",
+    "w:cellMerge",
+    "w:numberingChange",
+    "wp:docPr",
+];
+
+/// `xml` with a new id for every later element of [`UNIQUE_ID_TAGS`] that repeats one:
+/// a copied paragraph keeps its text verbatim, a new picture is numbered without knowing
+/// the ones kept verbatim. `None` when nothing repeats. The two forms of one text box
+/// (`mc:Choice`, `mc:Fallback`) hold the same ids on purpose.
+fn unique_part_ids(xml: &str) -> Option<String> {
+    let mut found: Vec<(bool, std::ops::Range<usize>, u32)> = Vec::new();
+    let mut at = 0;
+    while let Some(i) = xml[at..].find('<') {
+        let start = at + i;
+        if xml[start..].starts_with("<mc:Fallback") {
+            let Some(end) = xml[start..].find("</mc:Fallback>") else {
+                break;
+            };
+            at = start + end + 1;
+            continue;
+        }
+        let Some(len) = xml[start..].find('>') else {
+            break;
+        };
+        let tag = &xml[start + 1..start + len];
+        at = start + len;
+        let name = tag.split([' ', '/', '\n']).next().unwrap_or_default();
+        if !name.starts_with('w') || !UNIQUE_ID_TAGS.contains(&name) {
+            continue;
+        }
+        let drawing = name == "wp:docPr";
+        let attr = if drawing { " id=\"" } else { " w:id=\"" };
+        let Some(v) = tag.find(attr).map(|p| p + attr.len()) else {
+            continue;
+        };
+        let Some(n) = tag[v..].find('"') else {
+            continue;
+        };
+        if let Ok(id) = tag[v..v + n].parse() {
+            found.push((drawing, start + 1 + v..start + 1 + v + n, id));
+        }
+    }
+    let mut used: std::collections::HashSet<(bool, u32)> =
+        found.iter().map(|(d, _, id)| (*d, *id)).collect();
+    if used.len() == found.len() {
+        return None;
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut next = [900_000_000u32, 1000];
+    let mut out = String::with_capacity(xml.len() + 64);
+    let mut from = 0;
+    for (drawing, range, id) in found {
+        if seen.insert((drawing, id)) {
+            continue;
+        }
+        let n = &mut next[usize::from(drawing)];
+        while !used.insert((drawing, *n)) {
+            *n += 1;
+        }
+        out.push_str(&xml[from..range.start]);
+        let _ = write!(out, "{n}");
+        from = range.end;
+    }
+    out.push_str(&xml[from..]);
+    Some(out)
+}
+
 /// A run-level track-change container around `inner`.
 fn rev_wrap(tag: &str, info: &RevisionInfo, inner: &str) -> String {
     format!("<w:{tag}{}>{inner}</w:{tag}>", rev_attrs(info))
@@ -3827,14 +4009,14 @@ fn rev_wrap(tag: &str, info: &RevisionInfo, inner: &str) -> String {
 /// Paragraph-mark revisions (§17.13.5.16 ins / §17.13.5.15 del in `w:pPr/w:rPr`).
 fn mark_revisions(p: &ParaProps) -> String {
     let mut s = String::new();
-    for (m, ins) in [(&p.mark_ins, true), (&p.mark_del, false)] {
-        if let Some(m) = m {
-            let tag = match (ins, m.moved) {
-                (true, false) => "ins",
-                (true, true) => "moveTo",
-                (false, false) => "del",
-                (false, true) => "moveFrom",
-            };
+    // EG_ParaRPrTrackChanges is a sequence: ins, del, moveFrom, moveTo.
+    for (tag, m, moved) in [
+        ("ins", &p.mark_ins, false),
+        ("del", &p.mark_del, false),
+        ("moveFrom", &p.mark_del, true),
+        ("moveTo", &p.mark_ins, true),
+    ] {
+        if let Some(m) = m.as_ref().filter(|m| m.moved == moved) {
             let _ = write!(s, "<w:{tag}{}/>", rev_attrs(&m.info));
         }
     }

@@ -808,7 +808,9 @@ impl Reader {
                         .as_deref()
                         .and_then(|a| r1c1_to_a1(a, row, col))
                         .filter(|a| CellRange::parse(a).is_some())
-                        .map_or(FormulaKind::Normal, |range| FormulaKind::Array { range });
+                        .map_or(FormulaKind::Normal, |range| FormulaKind::Array {
+                            range: range.into(),
+                        });
                     Formula {
                         text,
                         kind,

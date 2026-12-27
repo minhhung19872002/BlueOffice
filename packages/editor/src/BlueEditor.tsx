@@ -477,7 +477,7 @@ import { PageSetupDialog } from './PageSetupDialog';
 import { InsertTableDialog, TablePropertiesDialog } from './TableDialogs';
 import { isReferenceDialog, ReferenceDialog } from './ReferenceDialogs';
 import { CitationDialog, isCitationDialog, errorKey as citeErrorKey } from './CitationDialogs';
-import { pageBoxIn, Rulers, type PageBox } from './Ruler';
+import { pageBoxIn, Rulers, setupOf, type PageBox } from './Ruler';
 import { NavigationPane } from './NavigationPane';
 import { XmlMappingPane } from './XmlMappingPane';
 import { OutlineView } from './OutlineView';
@@ -485,6 +485,8 @@ import { MergeRulesDialog } from './MergeRulesDialog';
 import { ReadMode } from './ReadMode';
 import { FocusedReader } from './FocusedReader';
 import { docReaderBlocks, readerStart } from './docFocusedReader';
+import { filePlace } from './FilePlace';
+import { DocPrintLayout } from './print/DocPrintLayout';
 import { PrintPanel } from './print/PrintPanel';
 import { useReadAloud, type ReadAloud } from './ReadAloudBar';
 import { registerReadAloudCommands } from './readAloudCommands';
@@ -843,6 +845,8 @@ function EditorInner({
   const stored = useRef<StoredDocument | null>(null);
   /** Bytes of the opened file (its digital signatures are verified on them). */
   const openedBytes = useRef<Uint8Array | null>(null);
+  /** Bytes of the last save since the document was opened. */
+  const savedSize = useRef<number | null>(null);
   /** The template the open document was created from (CORE-FMT-001: "Edit template"). */
   const templateFile = useRef<OpenedFile | null>(null);
   /** "Save as" file type dialog, and the type it picked (for `file.saveAsType`). */
@@ -990,7 +994,7 @@ function EditorInner({
     () => platform.engine.command({ cmd: 'vbaProject' }) as unknown as Promise<VbaProjectInfo>,
     [platform],
   );
-  /** Print panel (CORE-PRINT-001). */
+  /** The File screen opens on its Print page (Ctrl+P). */
   const [printOpen, setPrintOpen] = useState(false);
   // Alt+Q only: Ctrl+Q removes paragraph formatting, as in word processors.
   useCommandSearchShortcut(() => setSearchOpen(true), { ctrl: false });
@@ -1177,6 +1181,7 @@ function EditorInner({
         stored.current = plan.fromTemplate ? null : (doc ?? platform.storage.adopt?.(file) ?? null);
         savedOdt.current = false;
         openedBytes.current = file.bytes;
+        savedSize.current = null;
         // Another document: its blocks (keys `doc:N`) are not the previous one's.
         clearBlockPreviews();
         await loaded(info);
@@ -1247,6 +1252,7 @@ function EditorInner({
       if (!(await mayLeave.current())) return;
       stored.current = null;
       openedBytes.current = null;
+      savedSize.current = null;
       templateFile.current = null;
       savedOdt.current = false;
       const info = await slots.during(() => platform.engine.newDocument(t('app.newDocName')));
@@ -2205,6 +2211,7 @@ function EditorInner({
           return;
         }
         stored.current = doc;
+        savedSize.current = bytes.length;
         savedOdt.current = odt;
         showSavedName(doc.ref.name);
         await platform.engine.markSaved(written);
@@ -2517,6 +2524,7 @@ function EditorInner({
         if (platform.engine.printPdf && platform.engine.printPreview) {
           await controller.current?.run({ cmd: 'updateFields', print: true });
           setPrintOpen(true);
+          setBackstage(true);
         } else await printNow(s);
       },
     });
@@ -5449,6 +5457,20 @@ function EditorInner({
     [registry, store],
   );
   const closeBackstage = useCallback(() => setBackstage(false), [setBackstage]);
+  const openPageSetup = () => {
+    closeBackstage();
+    void registry.execute('layout.pageSetup', store.getState());
+  };
+  const placeTools = useMemo(() => filePlace(platform, () => null), [platform]);
+  const place = {
+    ...placeTools,
+    size: () => savedSize.current,
+    path: () => {
+      const ref = stored.current?.ref;
+      return ref?.provider === 'local' && /[\\/]/.test(ref.id) ? ref.id : null;
+    },
+  };
+  const printSetup = setupOf(state.edit?.format);
   const item = (
     id: string,
     labelKey: string,
@@ -7621,7 +7643,10 @@ function EditorInner({
               fileMenu={{
                 label: t('ribbon.tabs.file'),
                 open: backstage,
-                onOpen: () => setBackstage(true),
+                onOpen: () => {
+                  setPrintOpen(false);
+                  setBackstage(true);
+                },
               }}
               {...ribbonCustom.ribbonProps()}
             />
@@ -8127,22 +8152,6 @@ function EditorInner({
                   {t('recovery.savePrompt', { name: state.doc?.name ?? '', copy: restoring.name })}
                 </p>
               </Dialog>
-            )}
-            {printOpen && platform.engine.printPdf && platform.engine.printPreview && (
-              <PrintPanel
-                app="doc"
-                host={{
-                  printPdf: platform.engine.printPdf.bind(platform.engine),
-                  printPreview: platform.engine.printPreview.bind(platform.engine),
-                  getGlyphOutlines: platform.engine.getGlyphOutlines.bind(platform.engine),
-                  getMedia: platform.engine.getMedia.bind(platform.engine),
-                }}
-                initial={{ current: state.edit?.caret?.page ?? state.page }}
-                allowSelection={hasSelection && !state.edit?.story}
-                onPrint={(pdf) => platform.print.printPdf(pdf, state.doc?.name ?? '')}
-                onClose={() => setPrintOpen(false)}
-                fail={(e) => fail('errors.export', e)}
-              />
             )}
             {state.dialog === 'checkDocument' && (
               <DocCheckDocumentDialog
@@ -9288,6 +9297,18 @@ function EditorInner({
         variant={state.doc?.variant}
         macros={state.doc?.macros}
         properties={docProperties}
+        facts={[
+          { id: 'pages', value: state.doc?.pageCount ?? 0 },
+          { id: 'words', value: state.doc?.wordCount ?? 0 },
+        ]}
+        check={{
+          inspect: async () => (await runCommand({ cmd: 'inspect' }))?.inspection ?? null,
+          open: (tab) => {
+            setCheckTab(tab);
+            store.setState({ dialog: 'checkDocument' });
+          },
+        }}
+        copies={{ list: () => slots.leftovers(), open: (copy) => void restore(copy) }}
         shell={platform.shell}
         openPath={
           platform.files.openPath
@@ -9305,6 +9326,40 @@ function EditorInner({
         }}
         onShare={host?.showShare ? host.onShare : undefined}
         onCloseDocument={host?.showClose ? host.onClose : undefined}
+        place={place}
+        initialPage={printOpen ? 'print' : undefined}
+        printPage={
+          platform.engine.printPdf &&
+          platform.engine.printPreview && (
+            <PrintPanel
+              app="doc"
+              host={{
+                printPdf: platform.engine.printPdf.bind(platform.engine),
+                printPreview: platform.engine.printPreview.bind(platform.engine),
+                getGlyphOutlines: platform.engine.getGlyphOutlines.bind(platform.engine),
+                getMedia: platform.engine.getMedia.bind(platform.engine),
+              }}
+              initial={{ current: state.edit?.caret?.page ?? state.page }}
+              allowSelection={hasSelection && !state.edit?.story}
+              revision={state.layoutVersion}
+              layout={
+                printSetup && (
+                  <DocPrintLayout
+                    setup={printSetup}
+                    run={runCommand}
+                    onTurn={() => void registry.execute('layout.orientation', store.getState())}
+                    onMore={openPageSetup}
+                  />
+                )
+              }
+              setup={{ label: t('commands.layout.pageSetup'), onOpen: openPageSetup }}
+              service={platform.print}
+              title={state.doc?.name ?? ''}
+              onClose={closeBackstage}
+              fail={(e) => fail('errors.export', e)}
+            />
+          )
+        }
       />
       <MoreColors />
     </BlueFluentProvider>

@@ -572,6 +572,24 @@ fn new_images(
     failed.map_or(Ok(images), Err)
 }
 
+/// The properties of a shape and of those in it, without places and turns.
+fn look(obj: &XmlElement) -> Vec<String> {
+    let mut out = Vec::new();
+    for e in shape_xml::elements(obj) {
+        match local(&e.name) {
+            "sp" | "grpSp" => out.extend(look(e)),
+            "spPr" => out.extend(
+                shape_xml::elements(e)
+                    .filter(|p| local(&p.name) != "xfrm")
+                    .map(shape_xml::to_text),
+            ),
+            "style" | "txBody" => out.push(shape_xml::to_text(e)),
+            _ => {}
+        }
+    }
+    out
+}
+
 /// Writes object `index`, in the drawing part too when it is there.
 fn put_back(
     wb: &mut Workbook,
@@ -587,7 +605,11 @@ fn put_back(
         .get(index)
         .ok_or_else(missing)?
         .clone();
-    let xml = shape_xml::to_text(now);
+    let mut xml = shape_xml::to_text(now);
+    if bo_xlsx::ink::part_of(&xml).is_some() && look(was) != look(now) {
+        // Strokes have no fill, outline or effect of a shape: with one the ink becomes a shape.
+        xml = bo_xlsx::ink::as_shapes(&xml);
+    }
     if g.in_file && images.is_empty() {
         let kept = bo_xlsx::group::edit_object(wb, sheet, index, &|x| {
             if x == g.grp_sp {

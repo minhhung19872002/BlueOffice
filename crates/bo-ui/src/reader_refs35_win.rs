@@ -62,7 +62,7 @@ impl ReaderWindow {
     }
 
     pub(super) fn paint_refs35(&mut self, p: &mut dyn Painter, r: [f32; 4]) {
-        self.refs35();
+        let any = !self.refs35().is_empty();
         let q = |s: &Self, v: f32| s.px(v / 1.25);
         let picked = self.refs35.selected.clone();
         let mark = picked.as_ref().is_some_and(|s| s.1.is_some());
@@ -73,9 +73,13 @@ impl ReaderWindow {
             ("ref35.new", "bmAdd26", free),
             ("ref35.delete", "bmDelete26", free && picked.is_some()),
             ("ref35.props", "props35", free && mark),
-            ("ref35.larger", "textLarger", self.refs35.larger < 4),
-            ("ref35.smaller", "textSmaller", self.refs35.larger > -2),
-            ("ref35.sort", "sort19", true),
+            ("ref35.larger", "textLarger", any && self.refs35.larger < 4),
+            (
+                "ref35.smaller",
+                "textSmaller",
+                any && self.refs35.larger > -2,
+            ),
+            ("ref35.sort", "sort19", any),
         ]
         .into_iter()
         .enumerate()

@@ -123,6 +123,14 @@ fn the_panel_lists_marks_and_changes_them() {
     assert_eq!(found(&w).len(), 0);
     w.paint(&mut Nowhere);
     assert!(w.r.refs35.rows.is_empty() && w.r.refs35.selected.is_none());
+    // Nothing to sort or to make larger.
+    let items = w.r.accessibility31();
+    let on = |id: &str| {
+        items
+            .iter()
+            .any(|i| i.key == format!("panel:{id}") && i.enabled)
+    };
+    assert!(on("ref35.new") && !on("ref35.sort") && !on("ref35.larger"));
 }
 
 #[test]

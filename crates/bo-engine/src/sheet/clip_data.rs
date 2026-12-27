@@ -663,18 +663,17 @@ impl Linker<'_> {
         if known.partial || book.target.is_empty() {
             return None;
         }
-        let number = match self.numbers[n] {
-            Some(k) => k,
-            None => {
-                let whole = book.sheets.iter().filter(|s| !s.partial);
-                let link = ExternalLink {
-                    target: book.target.clone(),
-                    sheets: whole.clone().map(|s| s.name.clone()).collect(),
-                    cells: whole.map(|s| s.cells.clone()).collect(),
-                    ..ExternalLink::default()
-                };
-                bo_xlsx::extlink::add(wb, link) + 1
-            }
+        let number = if let Some(k) = self.numbers[n] {
+            k
+        } else {
+            let whole = book.sheets.iter().filter(|s| !s.partial);
+            let link = ExternalLink {
+                target: book.target.clone(),
+                sheets: whole.clone().map(|s| s.name.clone()).collect(),
+                cells: whole.map(|s| s.cells.clone()).collect(),
+                ..ExternalLink::default()
+            };
+            bo_xlsx::extlink::add(wb, link) + 1
         };
         self.numbers[n] = Some(number);
         Some(format!("[{number}]{}", known.name))

@@ -30,8 +30,8 @@ fn bad() -> EngineError {
 /// The ranges of consecutive rows of `range` that `hidden` leaves.
 pub(super) fn shown(range: &CellRange, last: u32, hidden: impl Fn(u32) -> bool) -> Vec<Part> {
     let mut out: Vec<Part> = Vec::new();
-    let mut at = 0;
-    for r in (range.first.row..=last).filter(|r| !hidden(*r)) {
+    let rows = (range.first.row..=last).filter(|r| !hidden(*r));
+    for (at, r) in (0..).zip(rows) {
         match out.last_mut().filter(|p| p.from.last.row + 1 == r) {
             Some(p) => p.from.last.row = r,
             None => out.push(Part {
@@ -42,7 +42,6 @@ pub(super) fn shown(range: &CellRange, last: u32, hidden: impl Fn(u32) -> bool) 
                 at: (at, 0),
             }),
         }
-        at += 1;
     }
     out
 }

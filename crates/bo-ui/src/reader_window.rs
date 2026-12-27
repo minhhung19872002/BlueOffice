@@ -1206,6 +1206,26 @@ impl ReaderWindow {
         }
     }
 
+    /// A file name from the active document's own name.
+    pub(crate) fn new_name35(&self) -> String {
+        let name = self.tabs.get(self.active).map_or("", |t| t.name.trim());
+        let stem = match name
+            .len()
+            .checked_sub(4)
+            .and_then(|i| name.split_at_checked(i))
+        {
+            Some((stem, end)) if end.eq_ignore_ascii_case(".pdf") => stem,
+            _ => name,
+        };
+        // What Windows does not take in a file name.
+        let bad = |c: char| c.is_control() || "\\/:*?\"<>|".contains(c);
+        let stem: String = stem.chars().map(|c| if bad(c) { '_' } else { c }).collect();
+        if stem.is_empty() {
+            return "document.pdf".into();
+        }
+        format!("{stem}.pdf")
+    }
+
     /// The active document view.
     pub fn view(&self) -> Option<&ReaderView> {
         self.tabs.get(self.active).map(|t| &t.view)

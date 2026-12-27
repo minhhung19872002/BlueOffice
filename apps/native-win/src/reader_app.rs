@@ -711,7 +711,7 @@ impl Shell {
                         _ => None,
                     };
                     let name = self.window.path().and_then(|p| p.file_name()).map_or_else(
-                        || "document.pdf".to_owned(),
+                        || self.window.new_name(),
                         |n| n.to_string_lossy().into_owned(),
                     );
                     let kinds = [("PDF (*.pdf)", "*.pdf")];

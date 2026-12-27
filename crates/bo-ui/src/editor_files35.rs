@@ -52,6 +52,24 @@ mod tests {
     use crate::Input;
 
     #[test]
+    fn a_new_document_is_saved_under_its_own_name() {
+        let mut w = window(1);
+        for (name, file) in [
+            ("Combined.pdf", "Combined.pdf"),
+            ("Price: 5/6.PDF", "Price_ 5_6.pdf"),
+            ("Hoá đơn", "Hoá đơn.pdf"),
+            ("", "document.pdf"),
+        ] {
+            let doc = bo_pdfread::PdfDocument::open(
+                crate::editor_actions::blank_pdf(),
+                bo_pdfread::standard_fonts(),
+            );
+            w.open(doc.expect("pdf"), name, None);
+            assert_eq!(crate::PdfWindow::new_name(&w), file);
+        }
+    }
+
+    #[test]
     fn the_selected_file_is_described_and_deleted() {
         let mut w = window(1);
         let file = ("a.txt".to_owned(), b"text".to_vec(), String::new());

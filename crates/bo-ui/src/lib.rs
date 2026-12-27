@@ -137,6 +137,7 @@ mod editor_multi28_tests;
 mod editor_objtext;
 #[cfg(test)]
 mod editor_objtext_tests;
+mod editor_ocr39;
 mod editor_opt10;
 mod editor_org9;
 mod editor_organize;
@@ -160,7 +161,6 @@ mod editor_redraw37_tests;
 mod editor_refs35;
 mod editor_replace33;
 mod editor_report20;
-mod editor_review38;
 mod editor_rot8;
 #[cfg(test)]
 mod editor_round10_tests;
@@ -178,6 +178,7 @@ mod editor_share11;
 mod editor_sign;
 mod editor_split38;
 mod editor_stamps12;
+mod editor_suspect39;
 mod editor_tags20;
 #[cfg(test)]
 mod editor_tags20_tests;

@@ -42,7 +42,8 @@ fn documents() {
     let file = sign(&corpus("doc/text-01-basic.docx"));
     let mut e = Engine::with_bundled_fonts();
     e.open(&file, "a.docx").unwrap();
-    assert!(e.save_docx().unwrap() == file);
+    let same = e.save_docx().unwrap() == file;
+    assert!(same);
     let cmd = |e: &mut Engine, c: Value| {
         let r: Value = serde_json::from_str(&e.command_json(&c.to_string()).unwrap()).unwrap();
         assert!(r.get("error").is_none(), "{r}");
@@ -77,7 +78,8 @@ fn a_clock_is_no_change() {
     let mut e = SheetEngine::new();
     e.open(&file, "a.xlsx").unwrap();
     e.recalculate().unwrap();
-    assert!(e.save("xlsx", 0).unwrap() == file);
+    let same = e.save("xlsx", 0).unwrap() == file;
+    assert!(same);
 }
 
 #[test]
@@ -85,7 +87,8 @@ fn presentations() {
     let file = sign(&corpus("slide/slide-text-bullets.pptx"));
     let mut e = Engine::with_bundled_fonts();
     e.open(&file, "a.pptx").unwrap();
-    assert!(e.save_pptx().unwrap() == file);
+    let same = e.save_pptx().unwrap() == file;
+    assert!(same);
     e.slide_command_json(&json!({ "cmd": "duplicateSlide", "index": 0 }).to_string())
         .unwrap();
     clean(&e.save_pptx().unwrap(), &file);

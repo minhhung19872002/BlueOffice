@@ -472,6 +472,7 @@ fn the_first_part_of_a_row_grows_with_merged_text() {
     let Some(Block::Table(t)) = blocks.last_mut() else {
         unreachable!()
     };
+    t.props.fixed_layout = true;
     // One line, then a paragraph of two lines that stay together.
     let mut two = para("RR aaaaaaaaaaaaaaaa bbbbbbbbbbbb", Vec::new());
     two.props.widow_control = Some(true);

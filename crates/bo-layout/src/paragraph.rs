@@ -1765,8 +1765,9 @@ fn layout_uncached(
 
     // Whether pieces end at an optional hyphen (§17.3.3.29), which shows when the line
     // breaks after it (with the formatting marks shown it is always there).
+    let has_soft = !inp.marks.show_hidden && index_text.contains('\u{AD}');
     let soft_hyphen = |pieces: &[Piece]| {
-        !inp.marks.show_hidden
+        has_soft
             && pieces.iter().rev().find(|p| !p.virtual_).is_some_and(|p| {
                 // An optional hyphen is an item of its own and leaves no piece.
                 let end = p.end() as usize;
@@ -1873,12 +1874,14 @@ fn layout_uncached(
             } else {
                 ink
             };
-            let room = if align == Alignment::Justify && doc.modern_layout() {
-                let (_, before) = position(&cur[seg_start..], start_x, &tab_ctx);
-                max + squeeze_room(&trial, ink - before)
-            } else {
+            let room = if ink <= max && !has_soft {
                 max
-            } + overhang(&trial);
+            } else if align == Alignment::Justify && doc.modern_layout() {
+                let (_, before) = position(&cur[seg_start..], start_x, &tab_ctx);
+                max + squeeze_room(&trial, ink - before) + overhang(&trial)
+            } else {
+                max + overhang(&trial)
+            };
             let overflow = ink > room + FIT_EPS
                 || (!cur[seg_start..].is_empty()
                     && soft_hyphen(&word.pieces)
@@ -2034,7 +2037,10 @@ fn layout_uncached(
         } else {
             ink
         };
-        let room = if align == Alignment::Justify && doc.modern_layout() && !cur.is_empty() {
+        // Narrower spaces and signs past the end: only for a word that would not fit.
+        let room = if ink <= max && !has_soft {
+            max
+        } else if align == Alignment::Justify && doc.modern_layout() && !cur.is_empty() {
             let (_, before) = position(&cur, start_x, &tab_ctx);
             cur.append(&mut word.pieces);
             let r = squeeze_room(&cur, ink - before) + overhang(&cur);
@@ -2210,6 +2216,8 @@ fn layout_uncached(
             // Room of the space between scripts, which stretches and narrows with the spaces;
             // a line of East Asian text without either spreads its characters (measured,
             // layout round 18).
+            let inner = Inner::of(pieces);
+            let inner_width = inner.spaces(pieces).1;
             let auto: f32 = if justify && !distribute {
                 let from = last_tab.map_or(0, |t| t + 1);
                 let to = inked.unwrap_or(0).max(from);
@@ -2220,15 +2228,15 @@ fn layout_uncached(
             let spread = justify
                 && !distribute
                 && auto <= 0.0
-                && !(0..pieces.len()).any(|i| is_inner_space(pieces, i))
+                && inner_width <= 0.0
                 && pieces
                     .iter()
                     .any(|p| p.text.chars().any(crate::breaks::is_wide));
             let stretchable = |i: usize, _: &Piece| {
                 if distribute || spread {
-                    is_distributable(pieces, i)
+                    inner.is_shared(pieces, i)
                 } else {
-                    is_inner_space(pieces, i)
+                    inner.is_space(pieces, i)
                 }
             };
             let space_count: usize = if justify {
@@ -2243,14 +2251,14 @@ fn layout_uncached(
             };
             // Shares by width: each gap stretches by the same part of itself.
             let tighten = if auto > 0.0 {
-                (slack / (auto + inner_spaces(pieces).1)).max(-1.0)
+                (slack / (auto + inner_width)).max(-1.0)
             } else {
                 0.0
             };
             let per_space = if spread {
                 slack / space_count.saturating_sub(1).max(1) as f32
             } else if auto > 0.0 && space_count > 0 {
-                tighten * inner_spaces(pieces).1 / space_count as f32
+                tighten * inner_width / space_count as f32
             } else if space_count > 0 {
                 slack / space_count as f32
             } else {
@@ -2661,7 +2669,7 @@ fn hyphenate(
         } else if let Some((shorter, ..)) = parts.last() {
             // Kept when that narrows the spaces by at most half of what the next shorter
             // part would widen them.
-            max + (inner_spaces(&trial).1 * 0.25).min(0.5 * (max - shorter).max(0.0))
+            max + (Inner::of(&trial).spaces(&trial).1 * 0.25).min(0.5 * (max - shorter).max(0.0))
         } else {
             max + squeeze_room(&trial, ink - ink0)
         };
@@ -3529,27 +3537,51 @@ fn run_off_grid(p: &RunProps) -> bool {
     })
 }
 
-/// Spaces a justified line stretches or narrows: after its last tab, before its last ink.
-/// Round 27: a piece whose characters take a share of a distributed line's room (text and
-/// spaces after the last tab, up to the last ink).
-fn is_distributable(pieces: &[Piece], i: usize) -> bool {
-    let last_tab = pieces.iter().rposition(|p| p.kind == Kind::Tab);
-    let last_ink = pieces
-        .iter()
-        .rposition(|p| matches!(p.kind, Kind::Text | Kind::Object));
-    matches!(pieces[i].kind, Kind::Text | Kind::Space)
-        && last_tab.is_none_or(|t| i > t)
-        && last_ink.is_some_and(|l| i <= l)
+/// The part of a line a justified paragraph stretches or narrows: after its last tab, up to
+/// its last ink.
+#[derive(Clone, Copy)]
+struct Inner {
+    from: usize,
+    last: usize,
 }
 
-fn is_inner_space(pieces: &[Piece], i: usize) -> bool {
-    let last_tab = pieces.iter().rposition(|p| p.kind == Kind::Tab);
-    let last_ink = pieces
-        .iter()
-        .rposition(|p| matches!(p.kind, Kind::Text | Kind::Object));
-    pieces[i].kind == Kind::Space
-        && last_tab.is_none_or(|t| i > t)
-        && last_ink.is_some_and(|l| i < l)
+impl Inner {
+    fn of(pieces: &[Piece]) -> Self {
+        let mut last = None;
+        for (i, p) in pieces.iter().enumerate().rev() {
+            match p.kind {
+                Kind::Tab => {
+                    return Self {
+                        from: i + 1,
+                        last: last.unwrap_or(0),
+                    }
+                }
+                Kind::Text | Kind::Object if last.is_none() => last = Some(i),
+                _ => {}
+            }
+        }
+        match last {
+            Some(last) => Self { from: 0, last },
+            None => Self { from: 1, last: 0 },
+        }
+    }
+
+    /// Whether piece `i` is a space that stretches or narrows.
+    fn is_space(self, pieces: &[Piece], i: usize) -> bool {
+        pieces[i].kind == Kind::Space && i >= self.from && i < self.last
+    }
+
+    /// Round 27: a piece whose characters take a share of a distributed line's room.
+    fn is_shared(self, pieces: &[Piece], i: usize) -> bool {
+        matches!(pieces[i].kind, Kind::Text | Kind::Space) && i >= self.from && i <= self.last
+    }
+
+    /// Number and total width of the spaces.
+    fn spaces(self, pieces: &[Piece]) -> (f32, f32) {
+        (self.from..self.last)
+            .filter(|&i| pieces[i].kind == Kind::Space)
+            .fold((0.0, 0.0), |(n, w), i| (n + 1.0, w + pieces[i].width))
+    }
 }
 
 /// Width a justified line (§17.18.44 `ST_Jc` `both`) may exceed its room by, narrowing its
@@ -3570,7 +3602,8 @@ fn is_inner_space(pieces: &[Piece], i: usize) -> bool {
 /// at 57 widths), and counts among the spaces for the second condition.
 fn squeeze_room(pieces: &[Piece], last: f32) -> f32 {
     const C: f32 = 0.5;
-    let (mut n, spaces) = inner_spaces(pieces);
+    let inner = Inner::of(pieces);
+    let (mut n, spaces) = inner.spaces(pieces);
     let mut room = spaces * 0.25;
     // Gaps the line keeps without its last word.
     let mut kept = n - 1.0;
@@ -3585,7 +3618,7 @@ fn squeeze_room(pieces: &[Piece], last: f32) -> f32 {
                 break;
             }
             word -= p.width;
-            if p.auto > 0.0 || is_inner_space(pieces, i) {
+            if p.auto > 0.0 || inner.is_space(pieces, i) {
                 kept -= 1.0;
             }
         }
@@ -3598,6 +3631,9 @@ fn squeeze_room(pieces: &[Piece], last: f32) -> f32 {
 
 /// Width of the sign at the end of `pieces` that may stand past the end of the line.
 fn overhang(pieces: &[Piece], rules: crate::breaks::EastAsian) -> f32 {
+    if !rules.has_signs() {
+        return 0.0;
+    }
     let mut text = pieces.iter().rev().skip_while(|p| p.kind == Kind::Space);
     let Some(last) = text.next().filter(|p| p.kind == Kind::Text) else {
         return 0.0;
@@ -3610,11 +3646,12 @@ fn overhang(pieces: &[Piece], rules: crate::breaks::EastAsian) -> f32 {
     let (Some(sign), Some(before)) = (sign, before) else {
         return 0.0;
     };
+    if !rules.hangs(before, sign) {
+        return 0.0;
+    }
     let whole: i32 = last.glyphs.iter().map(|g| g.x_advance).sum();
     match last.glyphs.last() {
-        Some(g) if whole > 0 && rules.hangs(before, sign) => {
-            (last.width - last.auto) * g.x_advance as f32 / whole as f32
-        }
+        Some(g) if whole > 0 => (last.width - last.auto) * g.x_advance as f32 / whole as f32,
         _ => 0.0,
     }
 }
@@ -3657,7 +3694,8 @@ fn split_scripts(
     range: std::ops::Range<usize>,
 ) -> impl Iterator<Item = std::ops::Range<usize>> {
     let part = &text[range.clone()];
-    let mut cuts = vec![range.start];
+    // Where parts end but the last; most text has none.
+    let mut cuts = Vec::new();
     if part.bytes().any(|b| b >= 0xE3) {
         let mut before = Script::Other;
         for (i, c) in part.char_indices() {
@@ -3672,8 +3710,12 @@ fn split_scripts(
             before = now;
         }
     }
-    let ends: Vec<usize> = cuts.iter().skip(1).copied().chain([range.end]).collect();
-    cuts.into_iter().zip(ends).map(|(a, b)| a..b)
+    let mut start = range.start;
+    (0..=cuts.len()).map(move |k| {
+        let from = start;
+        start = cuts.get(k).copied().unwrap_or(range.end);
+        from..start
+    })
 }
 
 /// Keeps East Asian text and the letters (`kinds.0`, §17.3.1.2 autoSpaceDE) and digits
@@ -3726,13 +3768,6 @@ fn space_scripts(
             before = Some((w, i, last));
         }
     }
-}
-
-/// Number and total width of the spaces a justified line may narrow.
-fn inner_spaces(pieces: &[Piece]) -> (f32, f32) {
-    (0..pieces.len())
-        .filter(|&i| is_inner_space(pieces, i))
-        .fold((0.0, 0.0), |(n, w), i| (n + 1.0, w + pieces[i].width))
 }
 
 fn special_piece(kind: Kind, style: usize, styles: &[RunStyle], at: u32, virtual_: bool) -> Piece {

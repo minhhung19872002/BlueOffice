@@ -3112,6 +3112,20 @@ impl Flow {
         let mut start = 0;
         let mut idx = 0;
         while idx < tb.rows.len() {
+            let whole = &tb.rows[idx];
+            let plain = |c: &CellBox| !c.continued && c.rows_spanned < 2;
+            if carries.is_empty() && whole.cells.iter().all(plain) && !row_keeps(ctx.doc, &tb, idx)
+            {
+                // Most rows: placed as they are, without a copy to cut.
+                let (add, slack) = self.notes_need(ctx, &row_notes(whole))?;
+                let y = self.skip_excl(self.y, whole.h);
+                if self.fits(y, whole.h + whole.closing, add, slack) {
+                    self.y = y;
+                    self.place_row(ctx, row_band(whole, whole.h, tb.x, false, false), false)?;
+                    idx += 1;
+                    continue;
+                }
+            }
             let mut row = tb.rows[idx].clone();
             let mut continuation = false;
             // The row (or what is left of it) was moved to this column and nothing of it is

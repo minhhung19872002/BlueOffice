@@ -4,7 +4,7 @@
  * workbook, its history and what is saved stay as they are.
  */
 import type { SheetCommand, SheetHost } from '@blueoffice/platform';
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef } from 'react';
 
 /** Shows the cells as after a change; `null`: as they are. */
 export type ShowCells = (edit: SheetCommand | null) => void;
@@ -62,21 +62,18 @@ export function useCellPreview(): (edit: SheetCommand | null | undefined) => Pre
     },
     [show],
   );
-  return useMemo(() => {
-    if (!show) return () => ({});
-    const start = (edit: SheetCommand) => () => {
-      on.current = true;
-      show(edit);
-    };
-    const end = () => {
-      if (!on.current) return;
-      on.current = false;
-      show(null);
-    };
-    return (edit) => {
-      if (!edit) return {};
-      const go = start(edit);
-      return { onMouseEnter: go, onMouseLeave: end, onFocus: go, onBlur: end };
-    };
-  }, [show]);
+  const start = (edit: SheetCommand) => {
+    on.current = true;
+    show?.(edit);
+  };
+  const end = () => {
+    if (!on.current) return;
+    on.current = false;
+    show?.(null);
+  };
+  return (edit) => {
+    if (!show || !edit) return {};
+    const go = () => start(edit);
+    return { onMouseEnter: go, onMouseLeave: end, onFocus: go, onBlur: end };
+  };
 }

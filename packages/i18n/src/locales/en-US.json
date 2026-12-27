@@ -23120,6 +23120,7 @@
     "how": "To leave it out for good, clear the signatures and save again."
   },
   "pdfRecover38": {
+    "changed": "The file was changed by another window or program since it was opened. Saving over it would lose those changes.",
     "title": "Recovered Documents",
     "kept": "The program ended last time before these documents were saved. Copies with the changes were kept:",
     "more": "… and {{n}} more",

@@ -23120,6 +23120,7 @@
     "how": "Muốn bỏ hẳn, hãy gỡ chữ ký rồi lưu lại."
   },
   "pdfRecover38": {
+    "changed": "Tệp đã bị cửa sổ hoặc chương trình khác thay đổi sau khi mở. Lưu đè sẽ làm mất các thay đổi đó.",
     "title": "Tài liệu khôi phục được",
     "kept": "Lần trước chương trình đã kết thúc khi các tài liệu này chưa lưu. Bản sao có các thay đổi vẫn còn:",
     "more": "… và {{n}} tài liệu nữa",

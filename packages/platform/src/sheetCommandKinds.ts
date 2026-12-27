@@ -186,6 +186,7 @@ export const SHEET_COMMAND_KINDS: Readonly<Record<SheetCommand['cmd'], SheetComm
   pivotChart: 'edit',
   pivotCreate: 'edit',
   pivotDelete: 'edit',
+  pivotDrill: 'edit',
   pivotDrillDown: 'edit',
   pivotFieldItems: 'read',
   pivotGroup: 'edit',

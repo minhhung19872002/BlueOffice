@@ -3237,6 +3237,9 @@ pub struct PivotFieldOptions {
     pub sort_by: Option<u32>,
     /// Hidden items (`item/@h`), by value.
     pub hidden: Vec<CellValue>,
+    /// Collapsed items (`item/@sd="0"`), by value: they show only their own line, with the
+    /// values of everything below them.
+    pub collapsed: Vec<CellValue>,
     /// `name`: the field's caption in the report (Field Settings › Custom Name); `None` =
     /// the source column's name.
     pub name: Option<String>,
@@ -3258,6 +3261,7 @@ impl Default for PivotFieldOptions {
             sort: PivotSort::Manual,
             sort_by: None,
             hidden: Vec::new(),
+            collapsed: Vec::new(),
             name: None,
             include_new_items: false,
             show_all: false,

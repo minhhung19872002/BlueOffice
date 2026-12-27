@@ -583,6 +583,8 @@ export interface PivotFieldOptions {
   sortBy: number | null;
   /** Hidden item indices. */
   hidden: number[];
+  /** Collapsed item indices; left out in an update, they stay as they are. */
+  collapsed?: number[];
 }
 
 /** ECMA-376 `ST_PivotFilterType` values used by label, value and top-N filters. */
@@ -766,6 +768,11 @@ export interface PivotInfo {
   name: string;
   /** Other pivot tables on the same cache (shared groupings and calculated fields). */
   sharedWith?: { sheet: number; sheetName: string; name: string }[];
+  /**
+   * The + / − buttons in front of the outer items: row, column and the left edge of the button
+   * in points from the edge of the cell where the text starts.
+   */
+  drill?: [number, number, number][];
   /** The value cells of the report (`null` without value fields). */
   dataArea?: SheetRange | null;
   location: SheetRange;
@@ -1606,6 +1613,16 @@ export type SheetCommand =
       col: number;
       /** Base name of the new sheet. */
       name?: string;
+      labels?: PivotLabels;
+    }
+  /** Expand or collapse the outer pivot item with its label in a cell, or a whole `field`. */
+  | {
+      cmd: 'pivotDrill';
+      sheet: number;
+      row: number;
+      col: number;
+      field?: number;
+      state?: 'expand' | 'collapse' | 'toggle';
       labels?: PivotLabels;
     }
   /** Hide items of a pivot field (a report filter: show the others), by item index. */

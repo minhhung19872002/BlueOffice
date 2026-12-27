@@ -2384,6 +2384,25 @@ pub enum SheetCommand {
         #[serde(default)]
         labels: Option<PivotLabels>,
     },
+    /// Expand or collapse a pivot item (§18.10.1.45 `item/@sd`): the outer item with its label
+    /// in the cell, or every item of an outer field.
+    PivotDrill {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based row of a cell of the report.
+        row: u32,
+        /// 0-based column of that cell.
+        col: u32,
+        /// Every item of this cache field instead of the one at the cell.
+        #[serde(default)]
+        field: Option<u32>,
+        /// `expand`, `collapse` or (default) `toggle`.
+        #[serde(default)]
+        state: bo_sheet::pivot::DrillState,
+        /// Labels for the re-rendered pivot table.
+        #[serde(default)]
+        labels: Option<PivotLabels>,
+    },
     /// Hide items of a pivot field (a report filter: show the others), by item index.
     PivotFieldItems {
         /// 0-based sheet index.
@@ -3304,6 +3323,7 @@ impl SheetEngine {
                 super::protect::check_structure(wb)
             }
             C::PivotFieldItems { sheet, .. }
+            | C::PivotDrill { sheet, .. }
             | C::PivotCreate { sheet, .. }
             | C::PivotUpdate { sheet, .. }
             | C::PivotGroup { sheet, .. }
@@ -4047,6 +4067,14 @@ impl SheetEngine {
                 name,
                 labels,
             } => self.pivot_drill_down(sheet, row, col, name, labels),
+            C::PivotDrill {
+                sheet,
+                row,
+                col,
+                field,
+                state,
+                labels,
+            } => self.pivot_drill(At { sheet, row, col }, field, state, labels),
             C::PivotFieldItems {
                 sheet,
                 index,
@@ -6407,12 +6435,25 @@ impl SheetEngine {
             }
         } else {
             let mut widths = std::collections::HashMap::<u32, f64>::new();
+            // Pivot items with room for a + / − button take it too.
+            let drill: std::collections::HashMap<(u32, u32), f64> =
+                bo_sheet::pivot::drill::sheet_labels(
+                    wb,
+                    sheet,
+                    &(0..MAX_ROWS),
+                    &(first..last.saturating_add(1)),
+                    true,
+                )
+                .into_iter()
+                .map(|l| ((l.row, l.col), l.shift))
+                .collect();
             for (&(rr, cc), cell) in &ws.cells {
                 if cc >= first && cc <= last && non_empty(cell) && !in_merge(rr, cc) {
                     let width = geom.col_width(cc);
                     let fonts = &mut self.fonts;
                     let w =
-                        bo_sheet::render::measure_cell(wb, cell, fonts, &locale, metrics, width).0;
+                        bo_sheet::render::measure_cell(wb, cell, fonts, &locale, metrics, width).0
+                            + drill.get(&(rr, cc)).copied().unwrap_or(0.0);
                     let e = widths.entry(cc).or_insert(0.0);
                     *e = e.max(w);
                 }

@@ -19810,6 +19810,8 @@
         "options": "Tuỳ chọn",
         "fieldSettings": "Cài đặt trường",
         "showDetails": "Hiện chi tiết",
+        "expandField": "Mở rộng trường",
+        "collapseField": "Thu gọn trường",
         "groupSelection": "Nhóm mục đã chọn",
         "ungroupSelection": "Bỏ nhóm",
         "refresh": "Làm mới",

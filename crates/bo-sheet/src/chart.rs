@@ -988,12 +988,16 @@ pub fn pivot_series(wb: &Workbook, sheet: usize, index: usize) -> Option<Vec<Cha
     // Categories: (sheet row, caption, value index) of the innermost lines.
     let mut cur: Vec<String> = vec![String::new(); r_fields];
     let mut cats: Vec<(u32, String, usize)> = Vec::new();
+    // Lines with nothing below them: innermost items and collapsed ones.
+    let row_paths = crate::pivot::drill::paths(&pt.row_items);
+    let plain = |i: usize| pt.row_items.get(i).is_some_and(|x| x.kind.is_empty());
+    let own = |i: usize| crate::pivot::drill::depth(&row_paths[i], r_fields);
     for (i, it) in pt.row_items.iter().enumerate() {
         let row = top + i as u32;
-        let depth = it.items.len().min(r_fields);
+        let depth = own(i);
         if it.kind.is_empty() {
             if pt.layout == bo_model::sheet::PivotLayout::Compact {
-                if it.items.len() <= r_fields && depth > 0 {
+                if row_paths[i].len() <= r_fields && depth > 0 {
                     let t = cell_text(wb, sheet, row, label_col(0));
                     if !t.is_empty() {
                         cur[depth - 1] = t;
@@ -1008,12 +1012,16 @@ pub fn pivot_series(wb: &Workbook, sheet: usize, index: usize) -> Option<Vec<Cha
                 }
             }
         }
-        let leaf = it.kind.is_empty() && it.items.len() == r_fields + dor;
+        let full = row_paths[i].len() == r_fields + dor;
+        // A collapsed item without value lines of its own: no line below it goes deeper.
+        let closed =
+            dor == 0 && depth > 0 && depth < r_fields && !(plain(i + 1) && own(i + 1) > depth);
+        let leaf = it.kind.is_empty() && (full || closed);
         if leaf {
             let caption = if r_fields == 0 {
                 String::new()
             } else {
-                cur.join(" / ")
+                cur[..depth].join(" / ")
             };
             let vi = if dor == 1 {
                 it.items.last().copied().unwrap_or(0) as usize
@@ -1047,6 +1055,7 @@ pub fn pivot_series(wb: &Workbook, sheet: usize, index: usize) -> Option<Vec<Cha
             .items
             .iter()
             .take(c_fields)
+            .take_while(|x| **x != crate::pivot::drill::NO_ITEM)
             .enumerate()
             .map(|(l, x)| field_caption(pt.cols[l], *x))
             .collect();

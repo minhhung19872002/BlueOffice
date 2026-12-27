@@ -92,3 +92,23 @@ fn values_out_of_range_are_brought_in_or_refused() {
     );
     assert_eq!(r["error"], "badValue");
 }
+
+#[test]
+fn showing_guides_and_snapping_leave_the_deck_saved() {
+    let mut e = open("slide-edit-arrange.pptx");
+    for set in [
+        json!({"cmd": "setViewProps", "showGuides": true}),
+        json!({"cmd": "setViewProps", "snap": false}),
+    ] {
+        assert_eq!(send(&mut e, &set)["modified"], false, "{set}");
+    }
+    // The spacing and the guides themselves are changes of the file.
+    let r = send(&mut e, &json!({"cmd": "setViewProps", "spacing": 9}));
+    assert_eq!(r["modified"], true);
+    let r = send(&mut e, &json!({"cmd": "setViewProps", "showGuides": false}));
+    assert_eq!(r["modified"], true);
+    // Undone down to the settings of the view alone: as saved as before.
+    send(&mut e, &json!({"cmd": "undo"}));
+    let r = send(&mut e, &json!({"cmd": "undo"}));
+    assert_eq!(r["modified"], false);
+}

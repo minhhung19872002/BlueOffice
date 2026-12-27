@@ -358,6 +358,7 @@ fn exit(ed: &mut SlideEditor, pres: &mut Presentation, out: &mut Outcome) {
             before: ed.sel.clone(),
             after: ed.sel.clone(),
             typing: None,
+            view_only: false,
         });
         ed.redo.clear();
     }

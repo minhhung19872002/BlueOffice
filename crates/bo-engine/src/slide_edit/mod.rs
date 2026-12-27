@@ -1698,6 +1698,8 @@ struct Txn {
     after: SlideSel,
     /// Typing in (slide, shape): later typing there joins this transaction.
     typing: Option<(usize, u32, u8)>,
+    /// A setting of the view: it can be undone but leaves the deck as saved as it was.
+    view_only: bool,
 }
 
 /// A history state that is being written to a file.
@@ -1881,7 +1883,15 @@ impl Outcome {
 
 impl SlideEditor {
     fn state_id(&self) -> u64 {
-        self.undo.last().map_or(0, |t| t.id)
+        let last = self.undo.iter().rev().find(|t| !t.view_only);
+        last.map_or(0, |t| t.id)
+    }
+
+    /// The steps after the first `depth` only set the view.
+    fn mark_view_only(&mut self, depth: usize) {
+        for t in self.undo.iter_mut().skip(depth) {
+            t.view_only = true;
+        }
     }
 
     /// Mark the current state as saved.
@@ -1981,6 +1991,7 @@ impl SlideEditor {
                             before,
                             after: sel.clone(),
                             typing,
+                            view_only: false,
                         });
                     }
                     self.redo.clear();
@@ -2004,6 +2015,7 @@ impl SlideEditor {
                 first.after = t.after;
                 // The joined step keeps the newest id (saved-state tracking).
                 first.id = t.id;
+                first.view_only &= t.view_only;
             }
             first.typing = None;
             self.undo.push(first);

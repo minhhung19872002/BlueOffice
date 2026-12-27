@@ -27,6 +27,7 @@ mod dense;
 mod elements;
 #[cfg(test)]
 mod elements_tests;
+mod ex_style;
 mod extended;
 mod legend;
 mod look;
@@ -36,6 +37,7 @@ mod measured_tests;
 mod scales;
 mod three_d;
 
+use ex_style::Words;
 use look::Look;
 
 /// Series colours (BlueSheet palette).
@@ -70,6 +72,18 @@ pub enum Align {
 
 /// Draws `text` into the box `[l, t, r, b]` (points) with a font size.
 pub type LabelFn<'a> = dyn FnMut(&str, [f64; 4], Align, f64, Rgba, &mut Vec<Command>) + 'a;
+
+/// How the letters of a label are set.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Pen {
+    /// Bold.
+    pub bold: bool,
+    /// Space added after each letter in points (§21.1.2.3.9 rPr@spc).
+    pub spacing: f64,
+}
+
+/// [`LabelFn`] told how the letters are set.
+pub type PenFn<'a> = dyn FnMut(&str, [f64; 4], Align, f64, Rgba, Pen, &mut Vec<Command>) + 'a;
 
 /// Values of a range, row-major (`None` for non-numeric cells).
 fn range_cells(wb: &Workbook, sheet: usize, r: CellRange) -> Vec<Option<&bo_model::sheet::Cell>> {
@@ -1015,12 +1029,16 @@ pub fn pivot_series(wb: &Workbook, sheet: usize, index: usize) -> Option<Vec<Cha
     // Categories: (sheet row, caption, value index) of the innermost lines.
     let mut cur: Vec<String> = vec![String::new(); r_fields];
     let mut cats: Vec<(u32, String, usize)> = Vec::new();
+    // Lines with nothing below them: innermost items and collapsed ones.
+    let row_paths = crate::pivot::drill::paths(&pt.row_items);
+    let plain = |i: usize| pt.row_items.get(i).is_some_and(|x| x.kind.is_empty());
+    let own = |i: usize| crate::pivot::drill::depth(&row_paths[i], r_fields);
     for (i, it) in pt.row_items.iter().enumerate() {
         let row = top + i as u32;
-        let depth = it.items.len().min(r_fields);
+        let depth = own(i);
         if it.kind.is_empty() {
             if pt.layout == bo_model::sheet::PivotLayout::Compact {
-                if it.items.len() <= r_fields && depth > 0 {
+                if row_paths[i].len() <= r_fields && depth > 0 {
                     let t = cell_text(wb, sheet, row, label_col(0));
                     if !t.is_empty() {
                         cur[depth - 1] = t;
@@ -1035,12 +1053,16 @@ pub fn pivot_series(wb: &Workbook, sheet: usize, index: usize) -> Option<Vec<Cha
                 }
             }
         }
-        let leaf = it.kind.is_empty() && it.items.len() == r_fields + dor;
+        let full = row_paths[i].len() == r_fields + dor;
+        // A collapsed item without value lines of its own: no line below it goes deeper.
+        let closed =
+            dor == 0 && depth > 0 && depth < r_fields && !(plain(i + 1) && own(i + 1) > depth);
+        let leaf = it.kind.is_empty() && (full || closed);
         if leaf {
             let caption = if r_fields == 0 {
                 String::new()
             } else {
-                cur.join(" / ")
+                cur[..depth].join(" / ")
             };
             let vi = if dor == 1 {
                 it.items.last().copied().unwrap_or(0) as usize
@@ -1074,6 +1096,7 @@ pub fn pivot_series(wb: &Workbook, sheet: usize, index: usize) -> Option<Vec<Cha
             .items
             .iter()
             .take(c_fields)
+            .take_while(|x| **x != crate::pivot::drill::NO_ITEM)
             .enumerate()
             .map(|(l, x)| field_caption(pt.cols[l], *x))
             .collect();
@@ -1812,6 +1835,25 @@ pub fn draw_chart(
     label: &mut LabelFn<'_>,
     out: &mut Vec<Command>,
 ) {
+    let mut label =
+        |t: &str, r: [f64; 4], a: Align, size: f64, c: Rgba, _: Pen, out: &mut Vec<Command>| {
+            label(t, r, a, size, c, out);
+        };
+    draw_chart_pen(wb, sheet, chart, w, h, locale, &mut label, out);
+}
+
+/// [`draw_chart`] for a host that sets letters as told.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_chart_pen(
+    wb: &Workbook,
+    sheet: usize,
+    chart: &Chart,
+    w: f64,
+    h: f64,
+    locale: &Locale,
+    label: &mut PenFn<'_>,
+    out: &mut Vec<Command>,
+) {
     // What a file leaves to the application has the colours of its default theme where the workbook
     // has none; charts made here are written with the colours they are drawn in, but for the
     // extended ones.
@@ -1821,8 +1863,14 @@ pub fn draw_chart(
     let rgb = |v: u32| Rgba((v >> 16) as u8, (v >> 8) as u8, v as u8, 255);
     // An accent named by the file is one of that default theme too.
     let accent = |name: &str| {
-        let n = name.strip_prefix("accent")?.parse::<usize>().ok()?;
-        let v = DEFAULT_ACCENTS.get(n.checked_sub(1)?).copied();
+        let v = match name {
+            "tx2" | "dk2" => Some(0x0044_546A),
+            "bg2" | "lt2" => Some(0x00E7_E6E6),
+            _ => {
+                let n = name.strip_prefix("accent")?.parse::<usize>().ok()?;
+                DEFAULT_ACCENTS.get(n.checked_sub(1)?).copied()
+            }
+        };
         v.filter(|_| wb.theme.is_none())
     };
     let color = |c: Option<&ChartColor>, i: usize| {
@@ -1836,7 +1884,10 @@ pub fn draw_chart(
         };
         own.map_or_else(|| book(c, i), rgb)
     };
-    draw_chart_with(wb, sheet, chart, w, h, locale, &color, true, label, out);
+    let place = Place::Sheet;
+    draw_chart_styled(
+        wb, sheet, chart, w, h, locale, &color, place, None, label, out,
+    );
 }
 
 /// Draws `chart` into a `w × h` box at the origin (points), colours resolved by `color`; `framed`
@@ -1915,6 +1966,30 @@ pub fn draw_chart_masked(
     label: &mut LabelFn<'_>,
     out: &mut Vec<Command>,
 ) {
+    let mut label =
+        |t: &str, r: [f64; 4], a: Align, size: f64, c: Rgba, _: Pen, out: &mut Vec<Command>| {
+            label(t, r, a, size, c, out);
+        };
+    draw_chart_styled(
+        wb, sheet, chart, w, h, locale, color, place, mask, &mut label, out,
+    );
+}
+
+/// [`draw_chart_masked`] for a host that sets letters as told.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_chart_styled(
+    wb: &Workbook,
+    sheet: usize,
+    chart: &Chart,
+    w: f64,
+    h: f64,
+    locale: &Locale,
+    color: &ColorFn<'_>,
+    place: Place,
+    mask: Option<&PointMask<'_>>,
+    label: &mut PenFn<'_>,
+    out: &mut Vec<Command>,
+) {
     let start = out.len();
     let fmt = &chart.format;
     // Series without a colour of their own take the format's palette.
@@ -1932,7 +2007,17 @@ pub fn draw_chart_masked(
     // the title on a page as well (measured).
     let extended = chart.plots.first().is_some_and(|p| p.kind.is_ex());
     if extended {
-        look.extended(fmt, place == Place::Sheet, &pal);
+        let tree = chart
+            .plots
+            .iter()
+            .any(|p| matches!(p.kind, ChartKind::Treemap | ChartKind::Sunburst));
+        look.extended(fmt, (place == Place::Sheet, tree), &pal);
+        look.plain = chart
+            .plots
+            .iter()
+            .flat_map(|p| p.series.iter().map(|s| s.fill.is_some()))
+            .collect();
+        look.boxes = chart.plots.iter().any(|p| p.kind == ChartKind::BoxWhisker);
     } else {
         look.automatic(fmt, framed, wb.theme.as_ref().and_then(|t| t.line_w));
     }
@@ -1944,9 +2029,11 @@ pub fn draw_chart_masked(
     }
     look.dates = date_places(wb, sheet, chart, locale);
     let ink = look.text;
+    let style = look.ex.clone();
     let mut text = |t: &str, r: [f64; 4], a: Align, size: f64, c: Rgba, out: &mut Vec<Command>| {
-        let c = if c == TEXT { ink.unwrap_or(c) } else { c };
-        label(t, r, a, size, c, out);
+        let (c, mut pen) = ex_style::look_of(style.as_deref(), c, ink);
+        pen.bold |= is_bold_title(chart, t, a, size);
+        label(t, r, a, size, c, pen, out);
     };
     // The commands of the title and of the legend.
     let mut spans = [(0, 0); 2];
@@ -2000,6 +2087,10 @@ fn draw_body(
         });
     } else if let Some(bg) = look.chart_fill {
         out.push(rect(0.0, 0.0, w, h, bg));
+    } else if let Some(ex) = look.ex.as_ref().filter(|_| !chart.format.chart_no_fill) {
+        let at = [0.0, 0.0, w, h];
+        ex.area
+            .draw(extended::box_path(at), at, color(None, 0), None, out);
     }
     if let Some(fc) = look.chart_line.filter(|_| !look.rounded) {
         let half = look.frame_w / 2.0;
@@ -2064,12 +2155,13 @@ fn draw_body(
     } else if let Some(t) = title.filter(|_| ex_chart) {
         let end =
             auto_layout::EDGE + auto_layout::title_height(title_size, false) - extended::TITLE_UP;
+        let style = look.ex.as_deref();
         label(
-            t,
+            &ex_style::spelled(style, Words::Title, t),
             [0.0, auto_layout::EDGE - extended::TITLE_UP, w, end],
             Align::Center,
             title_size,
-            TEXT,
+            ex_style::ink(style, Words::Title, TEXT),
             out,
         );
         if !chart.title_overlay {
@@ -2325,16 +2417,10 @@ fn draw_body(
     let by_point = |p: &ChartPlot| !pie_like(&p.kind) && chart.varies(p);
     let overlay = chart.legend_overlay && (look.slide || !chart.plots.iter().any(by_point));
     spans[1].0 = out.len();
-    let tree = |p: &ChartPlot| matches!(p.kind, ChartKind::Treemap | ChartKind::Sunburst);
-    let line = if ex.is_some_and(|(p, _)| tree(p)) {
-        look.part_line
-    } else {
-        look::PartLine::None
-    };
     let below = chart.legend.as_deref() == Some("b");
     let edge = if below { bottom } else { top };
     let row = (ex.is_some() && !overlay && (below || chart.legend.as_deref() == Some("t")))
-        .then(|| extended::legend_row(&ex_names, line, (w, edge, below), font, label, out))
+        .then(|| extended::legend_row(&ex_names, look, (w, edge, below), font, label, out))
         .flatten();
     if let Some(rest) = row {
         *(if below { &mut bottom } else { &mut top }) = rest;
@@ -2344,7 +2430,7 @@ fn draw_body(
     ) {
         let room = [left0, top, right, bottom];
         let rest =
-            extended::legend_column(&ex_names, line, pos == "l", (w, font), room, label, out);
+            extended::legend_column(&ex_names, look, pos == "l", (w, font), room, label, out);
         if !overlay {
             [left0, top, right, bottom] = rest;
         }
@@ -2417,6 +2503,7 @@ fn draw_body(
     }
     if let Some((p, ss)) = ex {
         extended::draw(
+            chart,
             p,
             ss,
             [left0, top, right, bottom],
@@ -2715,6 +2802,11 @@ const VALUE_LINE_EM: f64 = 1.34;
 /// ([`excel_unit`]), never a finer one however high the plot is, and coarser (1 → 2 → 5 × 10ⁿ)
 /// until a label line fits between the gridlines.
 fn classic_scale(lo: f64, hi: f64, ph: f64, font: f64) -> Option<(f64, f64, f64)> {
+    automatic_scale(lo, hi, |n| ph / n >= VALUE_LINE_EM * font)
+}
+
+/// The automatic scale for data `lo..=hi`, of the finest unit whose number of intervals `fits`.
+fn automatic_scale(lo: f64, hi: f64, fits: impl Fn(f64) -> bool) -> Option<(f64, f64, f64)> {
     if !(lo.is_finite() && hi.is_finite()) || hi <= lo {
         return None;
     }
@@ -2740,7 +2832,7 @@ fn classic_scale(lo: f64, hi: f64, ph: f64, font: f64) -> Option<(f64, f64, f64)
     } else {
         b
     };
-    fit_unit(pa, pb, excel_unit(pb - pa), ph, font)
+    fit_unit(pa, pb, excel_unit(pb - pa), fits)
 }
 
 /// The scale of a 100 % stacked chart, whose shares run over `lo..=hi` percent: no room beyond the
@@ -2752,14 +2844,23 @@ fn percent_scale(lo: f64, hi: f64, ph: f64, font: f64) -> Option<(f64, f64, f64)
     }
     // The shares add up to 100 but for rounding: the unit is that of a span just under it.
     let (lo, hi) = (lo + 1e-7, hi - 1e-7);
-    fit_unit(lo, hi, excel_unit(hi - lo), ph, font)
+    fit_unit(lo, hi, excel_unit(hi - lo), |n| {
+        ph / n >= VALUE_LINE_EM * font
+    })
 }
 
-/// The bounds and the unit, from `step` on, that leave a label line between the gridlines.
-fn fit_unit(pa: f64, pb: f64, mut step: f64, ph: f64, font: f64) -> Option<(f64, f64, f64)> {
+/// The bounds and the unit, from `step` on, whose number of intervals `fits`: one that leaves a label
+/// line between the gridlines.
+fn fit_unit(
+    pa: f64,
+    pb: f64,
+    mut step: f64,
+    fits: impl Fn(f64) -> bool,
+) -> Option<(f64, f64, f64)> {
     for _ in 0..40 {
         let (l, h) = ((pa / step).floor() * step, (pb / step).ceil() * step);
-        if ph * step / (h - l) >= VALUE_LINE_EM * font || (h - l) / step <= 1.0 {
+        let n = (h - l) / step;
+        if fits(n) || n <= 1.0 {
             return Some((l, h, step));
         }
         // 1 → 2 → 5 → 10 × 10ⁿ.
@@ -2781,13 +2882,18 @@ const MEASURE: f64 = 10_000.0;
 /// Width of `text` at `size` as `label` draws it (the run origin of a right-aligned label);
 /// half an em per character when the label function draws no glyph runs.
 fn text_width(label: &mut LabelFn<'_>, text: &str, size: f64) -> f64 {
+    text_width_in(label, text, size, TEXT)
+}
+
+/// [`text_width`] of a text in colour `ink`, which may stand for a look ([`ex_style`]).
+fn text_width_in(label: &mut LabelFn<'_>, text: &str, size: f64, ink: Rgba) -> f64 {
     let mut tmp = Vec::new();
     label(
         text,
         [0.0, 0.0, MEASURE, size * 2.0],
         Align::Right,
         size,
-        TEXT,
+        ink,
         &mut tmp,
     );
     tmp.iter()

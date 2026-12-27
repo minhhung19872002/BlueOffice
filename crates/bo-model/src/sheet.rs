@@ -2413,13 +2413,15 @@ impl ChartKind {
         )
     }
 
-    /// The gap between the bars of a new waterfall or box chart in percent of a bar ([MS-ODRAWXML]
-    /// cx:catScaling@gapWidth, there a share); `None` for the other types, whose gap is fixed.
+    /// The gap between the bars of a new extended chart in percent of a bar ([MS-ODRAWXML]
+    /// cx:catScaling@gapWidth, there a share); `None` for the types without bars.
     #[must_use]
     pub fn ex_gap(&self) -> Option<u32> {
         match self {
             ChartKind::Waterfall => Some(50),
             ChartKind::BoxWhisker => Some(100),
+            ChartKind::Funnel => Some(6),
+            ChartKind::Histogram | ChartKind::Pareto => Some(0),
             _ => None,
         }
     }
@@ -3259,6 +3261,9 @@ pub struct PivotFieldOptions {
     pub sort_by: Option<u32>,
     /// Hidden items (`item/@h`), by value.
     pub hidden: Vec<CellValue>,
+    /// Collapsed items (`item/@sd="0"`), by value: they show only their own line, with the
+    /// values of everything below them.
+    pub collapsed: Vec<CellValue>,
     /// `name`: the field's caption in the report (Field Settings › Custom Name); `None` =
     /// the source column's name.
     pub name: Option<String>,
@@ -3280,6 +3285,7 @@ impl Default for PivotFieldOptions {
             sort: PivotSort::Manual,
             sort_by: None,
             hidden: Vec::new(),
+            collapsed: Vec::new(),
             name: None,
             include_new_items: false,
             show_all: false,

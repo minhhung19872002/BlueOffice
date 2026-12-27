@@ -5,7 +5,7 @@
 
 use crate::chart::Node;
 use crate::chart_format as cf;
-use bo_model::chart_style::{ChartFormat, DataLabels};
+use bo_model::chart_style::{ChartFormat, DataLabels, PartStyle, StyleEntry, StyleFill};
 use bo_model::sheet::{Chart, ChartColor, ChartKind, ChartPlot, ChartSeries};
 use bo_opc::xml::escape;
 use std::fmt::Write;
@@ -76,6 +76,14 @@ fn text_of(n: &Node) -> String {
     out
 }
 
+/// The text of a `cx:tx`: rich text, or the value of its `cx:txData`, whose formula is no part of it.
+fn words(tx: &Node) -> String {
+    match tx.child("txData") {
+        Some(d) => d.child("v").map(text_of).unwrap_or_default(),
+        None => text_of(tx),
+    }
+}
+
 /// The chart of a `cx:chartSpace` (`dom` its root).
 pub(crate) fn parse_chartex(dom: &Node, raw: &[u8], part: &str) -> Option<Chart> {
     let raw = std::str::from_utf8(raw).ok();
@@ -94,7 +102,7 @@ pub(crate) fn parse_chartex(dom: &Node, raw: &[u8], part: &str) -> Option<Chart>
     out.title = chart
         .child("title")
         .and_then(|t| t.child("tx"))
-        .map(text_of)
+        .map(words)
         .map(|t| t.trim().to_owned())
         .filter(|t| !t.is_empty());
     // A title without text is there with the application's words.
@@ -114,6 +122,7 @@ pub(crate) fn parse_chartex(dom: &Node, raw: &[u8], part: &str) -> Option<Chart>
     let mut plot = ChartPlot::default();
     let mut labels = None;
     let mut part_line = None;
+    let mut ex = bo_model::chart_style::ExSwitches::default();
     for s in series {
         let layout = s.attr("layoutId").unwrap_or("");
         let kind = match layout {
@@ -133,7 +142,7 @@ pub(crate) fn parse_chartex(dom: &Node, raw: &[u8], part: &str) -> Option<Chart>
         let mut cs = ChartSeries {
             name: s
                 .child("tx")
-                .map(text_of)
+                .map(words)
                 .map(|t| t.trim().to_owned())
                 .filter(|t| !t.is_empty()),
             ..ChartSeries::default()
@@ -206,6 +215,15 @@ pub(crate) fn parse_chartex(dom: &Node, raw: &[u8], part: &str) -> Option<Chart>
             cs.point_fills = leaf_fills(&cs.levels, &cs.point_fills);
         }
         if let Some(lp) = s.child("layoutPr") {
+            let seen = |name: &str| {
+                let v = lp.child("visibility")?.attr(name)?;
+                Some(v == "1" || v == "true")
+            };
+            ex.no_connectors |= seen("connectorLines") == Some(false);
+            ex.no_mean |= seen("meanMarker") == Some(false);
+            ex.mean_line |= seen("meanLine") == Some(true);
+            ex.banner |=
+                lp.child("parentLabelLayout").and_then(|p| p.attr("val")) == Some("banner");
             if let Some(st) = lp.child("subtotals") {
                 cs.subtotals = st
                     .children
@@ -260,6 +278,8 @@ pub(crate) fn parse_chartex(dom: &Node, raw: &[u8], part: &str) -> Option<Chart>
     out.format = cf::read_format(dom, chart);
     // Not an element of [MS-ODRAWXML] 2.24 chartSpace.
     out.format.rounded = false;
+    out.format.ex = ex;
+    read_axes(chart, &mut out);
     out.format.data_labels = labels;
     out.format.gap_width = gap;
     out.format.part_line = part_line;
@@ -277,10 +297,113 @@ fn line_of(sp: &Node) -> (Option<ChartColor>, u32) {
     (cf::line_color(sp), width.unwrap_or(9_525))
 }
 
-/// What a chart style part says about the lines of data points ([MS-ODRAWXML] 2.24 cs:dataPoint).
-pub(crate) fn style_line(style: &[u8], name: &str) -> Option<(Option<ChartColor>, u32)> {
-    let dom = crate::chart::parse_dom(style, name)?;
-    Some(line_of(dom.child("dataPoint")?.child("spPr")?))
+/// The words of an axis title without text, in the reference with an English interface.
+const AXIS_TITLE: &str = "Axis Title";
+
+/// `cx:axis` ([MS-ODRAWXML] 2.24): which are shown, their gridlines, labels and titles.
+fn read_axes(chart: &Node, out: &mut Chart) {
+    let axes = chart.child("plotArea").map_or(&[][..], |p| &p.children);
+    let of = |scaling: &str| {
+        axes.iter()
+            .find(|a| a.name == "axis" && a.child(scaling).is_some())
+    };
+    let title = |a: &Node| {
+        let text = a.child("title")?.child("tx").map(words).unwrap_or_default();
+        let text = text.trim();
+        Some(if text.is_empty() { AXIS_TITLE } else { text }.to_owned())
+    };
+    let hidden = |a: &Node| matches!(a.attr("hidden"), Some("1" | "true"));
+    let bare = |a: &Node| a.child("tickLabels").is_none().then(|| "none".to_owned());
+    if let Some(a) = of("catScaling") {
+        out.axes.cat.deleted = hidden(a);
+        out.axes.cat.label_pos = bare(a);
+        out.format.cat_grid = a.child("majorGridlines").is_some();
+        out.x_title = title(a);
+    }
+    if let Some(a) = of("valScaling") {
+        out.axes.val.deleted = hidden(a);
+        out.axes.val.label_pos = bare(a);
+        out.format.hide_val_grid = a.child("majorGridlines").is_none();
+        out.y_title = title(a);
+    }
+}
+
+/// A fill of shape properties or of a line.
+fn fill_of(n: &Node) -> StyleFill {
+    let color = |name: &str| n.child(name).and_then(cf::color_of);
+    if let Some(c) = color("solidFill") {
+        return StyleFill::Solid(c);
+    }
+    if let Some(g) = n.child("gradFill") {
+        let mut stops: Vec<(u32, ChartColor)> = g
+            .child("gsLst")
+            .into_iter()
+            .flat_map(|l| &l.children)
+            .filter_map(|s| {
+                let pos = s.attr("pos")?.trim().parse::<u32>().ok()?;
+                Some((pos.min(100_000), cf::color_of(s)?))
+            })
+            .take(100)
+            .collect();
+        stops.sort_by_key(|s| s.0);
+        let turn = |l: &Node| l.attr("ang").and_then(|a| a.trim().parse().ok());
+        let angle = if g.child("path").is_some() {
+            None
+        } else {
+            Some(g.child("lin").and_then(turn).unwrap_or(0))
+        };
+        if !stops.is_empty() {
+            return StyleFill::Gradient(stops, angle);
+        }
+    }
+    if let Some(p) = n.child("pattFill") {
+        let part = |name: &str| p.child(name).and_then(cf::color_of);
+        if let (Some(preset), Some(fg), Some(bg)) = (p.attr("prst"), part("fgClr"), part("bgClr")) {
+            return StyleFill::Pattern(preset.to_owned(), fg, bg);
+        }
+    }
+    StyleFill::None
+}
+
+/// One entry of a style part ([MS-ODRAWXML] 2.24 CT_StyleEntry).
+fn style_entry(e: &Node) -> StyleEntry {
+    let sp = e.child("spPr");
+    let text = e.child("defRPr");
+    let attr = |n: &str| text.and_then(|t| t.attr(n));
+    StyleEntry {
+        fill: sp.map(fill_of).unwrap_or_default(),
+        line: sp.and_then(|s| s.child("ln")).and_then(|l| {
+            let w = l.attr("w").and_then(|w| w.trim().parse().ok());
+            let f = fill_of(l);
+            // Without a width .75 pt (measured).
+            (f != StyleFill::None).then(|| (f, w.unwrap_or(9_525)))
+        }),
+        color: e.child("fontRef").and_then(cf::color_of),
+        size: attr("sz").and_then(|v| v.trim().parse().ok()).unwrap_or(0),
+        bold: matches!(attr("b"), Some("1" | "true")),
+        caps: attr("cap") == Some("all"),
+        spacing: attr("spc").and_then(|v| v.trim().parse().ok()).unwrap_or(0),
+        inset: e.child("bodyPr").is_some_and(|b| b.attr("lIns").is_some()),
+    }
+}
+
+/// A chart style part ([MS-ODRAWXML] 2.24 cs:chartStyle).
+pub(crate) fn part_style(style: &[u8], name: &str) -> Option<PartStyle> {
+    let dom = crate::chart::parse_dom(style, name).filter(|d| d.name == "chartStyle")?;
+    let entry = |n: &str| dom.child(n).map(style_entry).unwrap_or_default();
+    Some(PartStyle {
+        area: entry("chartArea"),
+        point: entry("dataPoint"),
+        point_line: entry("dataPointLine"),
+        title: entry("title"),
+        axis_title: entry("axisTitle"),
+        category: entry("categoryAxis"),
+        value: entry("valueAxis"),
+        grid: entry("gridlineMajor"),
+        series_line: entry("seriesLine"),
+        legend: entry("legend"),
+        label: entry("dataLabel"),
+    })
 }
 
 /// Size of the title of an extended chart in hundredths of a point.
@@ -563,7 +686,11 @@ pub fn chartex_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
         match kind {
             ChartKind::RegionMap => crate::chartex_map::write_layout(&mut out, &map_opts),
             ChartKind::Waterfall => {
-                out.push_str("<cx:layoutPr><cx:visibility connectorLines=\"1\"/>");
+                let _ = write!(
+                    out,
+                    "<cx:layoutPr><cx:visibility connectorLines=\"{}\"/>",
+                    u8::from(!fmt.ex.no_connectors)
+                );
                 if !s.subtotals.is_empty() {
                     out.push_str("<cx:subtotals>");
                     for k in &s.subtotals {
@@ -574,8 +701,14 @@ pub fn chartex_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
                 out.push_str("</cx:layoutPr>");
             }
             ChartKind::Treemap => {
-                out.push_str(
-                    "<cx:layoutPr><cx:parentLabelLayout val=\"overlapping\"/></cx:layoutPr>",
+                let _ = write!(
+                    out,
+                    "<cx:layoutPr><cx:parentLabelLayout val=\"{}\"/></cx:layoutPr>",
+                    if fmt.ex.banner {
+                        "banner"
+                    } else {
+                        "overlapping"
+                    }
                 );
             }
             ChartKind::BoxWhisker => {
@@ -585,7 +718,9 @@ pub fn chartex_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
                     .unwrap_or("exclusive");
                 let _ = write!(
                     out,
-                    "<cx:layoutPr><cx:visibility meanLine=\"0\" meanMarker=\"1\" nonoutliers=\"0\" outliers=\"1\"/><cx:statistics quartileMethod=\"{q}\"/></cx:layoutPr>"
+                    "<cx:layoutPr><cx:visibility meanLine=\"{}\" meanMarker=\"{}\" nonoutliers=\"0\" outliers=\"1\"/><cx:statistics quartileMethod=\"{q}\"/></cx:layoutPr>",
+                    u8::from(fmt.ex.mean_line),
+                    u8::from(!fmt.ex.no_mean)
                 );
             }
             ChartKind::Histogram => {
@@ -616,32 +751,27 @@ pub fn chartex_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
         }
     }
     out.push_str("</cx:plotAreaRegion>");
-    let ticks = text_pr(&chart.format, "axis", None);
-    match kind {
-        ChartKind::Treemap | ChartKind::Sunburst | ChartKind::RegionMap => {}
-        ChartKind::Funnel => {
-            let _ = write!(
-                out,
-                "<cx:axis id=\"0\"><cx:catScaling gapWidth=\"0.06\"/><cx:tickLabels/>{ticks}</cx:axis>"
-            );
+    // As a share of a bar.
+    let gap = kind
+        .ex_gap()
+        .map(|usual| f64::from(chart.format.gap_width.unwrap_or(usual)) / 100.0);
+    if let Some(gap) = gap {
+        axis_xml(
+            &mut out,
+            chart,
+            true,
+            &format!("<cx:catScaling gapWidth=\"{gap}\"/>"),
+        );
+        if kind != ChartKind::Funnel {
+            axis_xml(&mut out, chart, false, "<cx:valScaling/>");
         }
-        ChartKind::Pareto => {
-            let _ = write!(
-                out,
-                "<cx:axis id=\"0\"><cx:catScaling gapWidth=\"0\"/><cx:tickLabels/>{ticks}</cx:axis><cx:axis id=\"1\"><cx:valScaling/><cx:majorGridlines/><cx:tickLabels/>{ticks}</cx:axis><cx:axis id=\"2\"><cx:valScaling max=\"1\" min=\"0\"/><cx:units unit=\"percentage\"/><cx:tickLabels/>{ticks}</cx:axis>"
-            );
-        }
-        _ => {
-            // As a share of a bar.
-            let gap = kind
-                .ex_gap()
-                .map_or(0, |usual| chart.format.gap_width.unwrap_or(usual));
-            let _ = write!(
-                out,
-                "<cx:axis id=\"0\"><cx:catScaling gapWidth=\"{}\"/><cx:tickLabels/>{ticks}</cx:axis><cx:axis id=\"1\"><cx:valScaling/><cx:majorGridlines/><cx:tickLabels/>{ticks}</cx:axis>",
-                f64::from(gap) / 100.0
-            );
-        }
+    }
+    if kind == ChartKind::Pareto {
+        let _ = write!(
+            out,
+            "<cx:axis id=\"2\"><cx:valScaling max=\"1\" min=\"0\"/><cx:units unit=\"percentage\"/><cx:tickLabels/>{}</cx:axis>",
+            text_pr(&chart.format, "axis", None)
+        );
     }
     // CT_PlotArea: plotAreaRegion, axis*, spPr.
     let plot_sp = cf::plot_sp_pr(&chart.format);
@@ -665,6 +795,31 @@ pub fn chartex_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
     out.push_str(&cf::space_props_in(&chart.format, "cx"));
     out.push_str("</cx:chartSpace>");
     out
+}
+
+/// `cx:axis` of the categories (`cat`) or of the values: CT_Axis has its scaling, title, gridlines
+/// and labels in this order.
+fn axis_xml(out: &mut String, chart: &Chart, cat: bool, scaling: &str) {
+    let fmt = &chart.format;
+    let (o, title, grid) = if cat {
+        (&chart.axes.cat, &chart.x_title, fmt.cat_grid)
+    } else {
+        (&chart.axes.val, &chart.y_title, !fmt.hide_val_grid)
+    };
+    let hidden = if o.deleted { " hidden=\"1\"" } else { "" };
+    let _ = write!(out, "<cx:axis id=\"{}\"{hidden}>{scaling}", u8::from(!cat));
+    if let Some(t) = title.as_deref().filter(|t| !t.is_empty()) {
+        out.push_str("<cx:title>");
+        text_data(out, "tx", t);
+        out.push_str("</cx:title>");
+    }
+    if grid {
+        out.push_str("<cx:majorGridlines/>");
+    }
+    if o.label_pos.as_deref() != Some("none") {
+        out.push_str("<cx:tickLabels/>");
+    }
+    let _ = write!(out, "{}</cx:axis>", text_pr(fmt, "axis", None));
 }
 
 /// Chartex `ST_DataLabelPos` values.
@@ -809,20 +964,22 @@ mod tests {
             })
             .unwrap()
             .format
-            .part_line
         };
         let xml = chartex_space_xml(&c);
-        let white = |w| Some((Some(ChartColor::Scheme("lt1".into())), w));
+        let white = |w| Some((StyleFill::Solid(ChartColor::Scheme("lt1".into())), w));
+        let of_style = |line: &str| read(&xml, line).part_style.unwrap().point.line;
         let fill = "<a:solidFill><a:schemeClr val=\"lt1\"/></a:solidFill></a:ln>";
         assert_eq!(
-            read(&xml, &format!("<a:ln w=\"19050\">{fill}")),
+            of_style(&format!("<a:ln w=\"19050\">{fill}")),
             white(19_050)
         );
-        assert_eq!(read(&xml, &format!("<a:ln>{fill}")), white(9_525));
-        assert_eq!(read(&xml, ""), Some((None, 9_525)));
+        assert_eq!(of_style(&format!("<a:ln>{fill}")), white(9_525));
+        assert_eq!(of_style(""), None);
+        assert_eq!(read(&xml, "").part_line, None);
         // The series' own goes before the style.
         let own = "<cx:spPr><a:ln w=\"12700\"><a:noFill/></a:ln></cx:spPr><cx:dataId";
         let xml = xml.replacen("<cx:dataId", own, 1);
-        assert_eq!(read(&xml, &format!("<a:ln>{fill}")), Some((None, 12_700)));
+        let both = read(&xml, &format!("<a:ln>{fill}"));
+        assert_eq!(both.part_line, Some((None, 12_700)));
     }
 }

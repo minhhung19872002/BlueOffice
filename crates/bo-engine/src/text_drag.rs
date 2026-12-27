@@ -14,6 +14,18 @@ impl Engine {
         copy: bool,
         now: Option<i64>,
     ) -> crate::Result<EditResult> {
+        // What only moves keeps its parts.
+        if let Some(s) = self.session.as_mut() {
+            s.copies_stay = !copy;
+        }
+        let r = self.move_or_copy(to, copy, now);
+        if let Some(s) = self.session.as_mut() {
+            s.copies_stay = false;
+        }
+        r
+    }
+
+    fn move_or_copy(&mut self, to: Pos, copy: bool, now: Option<i64>) -> crate::Result<EditResult> {
         let Some(s) = self.session.as_ref() else {
             return self.command_inner(Command::State, now);
         };

@@ -5,7 +5,6 @@
 //! JavaScript / actions (§12.6); the calculation order of fields (§12.7.2 `/CO`), field
 //! tooltips (`/TU`) and simple button actions (§12.6.4.10 hide, §12.6.4.13 reset form).
 use crate::forms::FormField;
-use crate::interp::ocg_off;
 use crate::store::Document;
 use crate::{resolve, PdfDocument};
 use lopdf::content::Content;
@@ -324,8 +323,15 @@ impl PdfDocument {
         if off.is_empty() {
             return Ok(());
         }
-        let hidden =
-            |doc: &Document, d: &Dictionary| d.get(b"OC").is_ok_and(|o| ocg_off(doc, &off, o));
+        self.remove_marked(&Self::off_test(off))
+    }
+
+    /// Delete the content whose optional content mark is `off`.
+    pub(crate) fn remove_marked(
+        &mut self,
+        off: &dyn Fn(&Document, &Object) -> bool,
+    ) -> Result<(), String> {
+        let hidden = |doc: &Document, d: &Dictionary| d.get(b"OC").is_ok_and(|o| off(doc, o));
         for i in 0..self.pages.len() {
             let pid = self.pages[i].id;
             let gone: Vec<ObjectId> = self
@@ -339,7 +345,7 @@ impl PdfDocument {
             }
             let page = self.doc.get_dictionary(pid).ok();
             let res = page.and_then(|p| crate::inherited(&self.doc, p, b"Resources"));
-            let props = self.off_names(res, &off);
+            let props = self.off_names(res, off);
             if !props.is_empty() {
                 let (sid, content) = self.page_stream(i)?;
                 let bytes = without_marked(&content, &props)?;
@@ -354,7 +360,7 @@ impl PdfDocument {
                 gone.push(*id);
                 continue;
             }
-            let props = self.off_names(s.dict.get(b"Resources").ok(), &off);
+            let props = self.off_names(s.dict.get(b"Resources").ok(), off);
             if !props.is_empty() {
                 let content = crate::filters::stream_bytes(&self.doc, s)?;
                 forms.push((*id, without_marked(&content, &props)?));
@@ -372,13 +378,17 @@ impl PdfDocument {
     }
 
     /// Names among the `/Properties` of resources `res` that stand for content that is off.
-    fn off_names(&self, res: Option<&Object>, off: &HashSet<ObjectId>) -> HashSet<Vec<u8>> {
+    fn off_names(
+        &self,
+        res: Option<&Object>,
+        off: &dyn Fn(&Document, &Object) -> bool,
+    ) -> HashSet<Vec<u8>> {
         res.and_then(|r| resolve(&self.doc, r).as_dict().ok())
             .and_then(|r| r.get(b"Properties").ok())
             .and_then(|o| resolve(&self.doc, o).as_dict().ok())
             .map(|p| {
                 p.iter()
-                    .filter(|(_, v)| ocg_off(&self.doc, off, v))
+                    .filter(|(_, v)| off(&self.doc, v))
                     .map(|(k, _)| k.clone())
                     .collect()
             })

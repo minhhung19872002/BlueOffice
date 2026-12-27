@@ -57,6 +57,7 @@ const CT_COMMENTS_EXT: &str =
 const CT_COMMENTS_IDS: &str =
     "application/vnd.openxmlformats-officedocument.wordprocessingml.commentsIds+xml";
 const W14_NS: &str = "http://schemas.microsoft.com/office/word/2010/wordml";
+const M_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/math";
 const W15_NS: &str = "http://schemas.microsoft.com/office/word/2012/wordml";
 const W16CID_NS: &str = "http://schemas.microsoft.com/office/word/2016/wordml/cid";
 const MC_NS: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
@@ -171,6 +172,7 @@ pub fn write_docx(doc: &Document) -> Result<Vec<u8>> {
                     doc.design.borders_do_not_surround_footer,
                 )
             || src.do_not_shade_form_data != doc.design.do_not_shade_form_data
+            || src.math != doc.design.math
             || src.protection != doc.protection
             || src.hyphenation != doc.hyphenation
             || src.track_revisions != doc.track_revisions
@@ -494,12 +496,22 @@ fn insert_setting(xml: &str, el: &str, after: &[&str]) -> String {
 
 /// When `content` holds w14 or w15 elements ([MS-DOCX] 2.6.1.1 collapsed, 2.6.1.18 ligatures …),
 /// the root start tag `root` of `xml` declares their namespaces as ignorable (ECMA-376 Part 3,
-/// §10.2.1 mc:Ignorable), as the reference writes them, so older consumers skip them.
+/// §10.2.1 mc:Ignorable), as the reference writes them, so older consumers skip them. The same for
+/// attributes (`w14:paraId`), and the namespace of equations (ECMA-376 Part 1, §22.1) is declared.
 fn ignorable_ext(xml: &str, root: &str, content: &str) -> String {
     let mut out = xml.to_owned();
     for (prefix, ns) in [("w14", W14_NS), ("w15", W15_NS)] {
-        if content.contains(&format!("<{prefix}:")) {
+        if content.contains(&format!("<{prefix}:")) || content.contains(&format!(" {prefix}:")) {
             out = ignorable(&out, root, prefix, ns);
+        }
+    }
+    if content.contains("<m:") {
+        if let Some(at) = find_element(&out, root) {
+            let end = out[at..].find('>').map_or(out.len(), |e| at + e);
+            if !out[at..end].contains("xmlns:m=") {
+                let ns = format!(" xmlns:m=\"{M_NS}\"");
+                out.insert_str(at + 1 + root.len(), &ns);
+            }
         }
     }
     out
@@ -640,6 +652,29 @@ fn file_uri(path: &str) -> String {
     } else {
         p
     }
+}
+
+/// §22.1.2.62 mathPr, its children in schema order (CT_MathPr).
+fn math_settings_xml(m: &bo_model::MathSettings) -> String {
+    let on = |v: bool| if v { "" } else { " m:val=\"0\"" };
+    let wrap = if m.wrap_right {
+        "<m:wrapRight/>".to_owned()
+    } else {
+        format!("<m:wrapIndent m:val=\"{}\"/>", m.wrap_indent.0)
+    };
+    format!(
+        "<m:mathPr xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\"><m:mathFont m:val=\"{}\"/><m:brkBin m:val=\"{}\"/><m:brkBinSub m:val=\"{}\"/><m:smallFrac{}/><m:dispDef{}/><m:lMargin m:val=\"{}\"/><m:rMargin m:val=\"{}\"/><m:defJc m:val=\"{}\"/>{wrap}<m:intLim m:val=\"{}\"/><m:naryLim m:val=\"{}\"/></m:mathPr>",
+        escape(&m.font),
+        escape(&m.break_bin),
+        escape(&m.break_bin_sub),
+        on(m.small_frac),
+        on(m.display_defaults),
+        m.left_margin.0,
+        m.right_margin.0,
+        escape(&m.justify),
+        escape(&m.int_limits),
+        escape(&m.nary_limits),
+    )
 }
 
 fn remove_empty_element(xml: &str, tag: &str) -> String {
@@ -1561,7 +1596,14 @@ impl Writer<'_> {
         let ids: Vec<String> = DiagramPart::ALL
             .iter()
             .zip(names)
-            .map(|(k, n)| self.rels.id_for(&k.rel_type(), n, false))
+            .map(|(k, n)| {
+                if self.doc.media.contains_key(n) {
+                    self.rels.id_for(&k.rel_type(), n, false)
+                } else {
+                    // A diagram without a drawing part, laid out when it is opened.
+                    String::new()
+                }
+            })
             .collect();
         for (k, n) in DiagramPart::ALL.iter().zip(names) {
             let Some(bytes) = self.doc.media.get(n) else {
@@ -2050,6 +2092,15 @@ impl Writer<'_> {
                     v
                 };
             let mut trpr = base(row.props.header, row.props.cant_split, row.props.height);
+            for (skip, grid, width) in [
+                (row.props.before, "gridBefore", "wBefore"),
+                (row.props.after, "gridAfter", "wAfter"),
+            ] {
+                if skip.cols > 0 {
+                    trpr.push(format!("<w:{grid} w:val=\"{}\"/>", skip.cols));
+                    trpr.extend(skip.width.map(|w| width_xml(width, w)));
+                }
+            }
             trpr.extend(unknown(RowPart::Properties));
             // CT_TrPr: §17.13.5.19 ins, §17.13.5.12 del, then §17.13.5.37 trPrChange.
             if let Some(m) = &row.props.ins {
@@ -2175,6 +2226,7 @@ impl Writer<'_> {
             // Root start tag: the source part's (its namespace declarations serve the
             // verbatim content), completed with the ones generated content uses.
             let root = self.part_root(src_part, tag);
+            let root = ignorable_ext(&root, &format!("w:{tag}"), &body);
             let xml = format!(
                 "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n{root}{body}</w:{tag}>"
             );
@@ -2549,6 +2601,7 @@ impl Writer<'_> {
             if note_rels.changed {
                 self.pkg.set_relationships(part, &note_rels.list);
             }
+            let s = ignorable_ext(&s, &format!("w:{root}"), &s);
             self.pkg.add_part(part, ct, s.into_bytes())?;
             self.rels.id_for(rel, part, false);
         }
@@ -2816,6 +2869,12 @@ impl Writer<'_> {
                 let after = settings_after_even_odd("doNotShadeFormData");
                 s = insert_setting(&s, "<w:doNotShadeFormData/>", after);
             }
+        }
+        // §22.1.2.62 mathPr at its CT_Settings place.
+        if src.is_none_or(|p| p.math != self.doc.design.math) {
+            s = remove_empty_element(&s, "m:mathPr");
+            let after = settings_after_even_odd("mathPr");
+            s = insert_setting(&s, &math_settings_xml(&self.doc.design.math), after);
         }
         // Page Setup › Multiple pages (§17.15.1.57 mirrorMargins, §17.15.1.49 gutterAtTop,
         // §17.15.1.13 bookFoldPrinting, §17.15.1.65 printTwoOnOne), each at its CT_Settings
@@ -3118,14 +3177,18 @@ impl Writer<'_> {
             ""
         };
         match self.doc.compat_mode {
-            Some(0) if shift.is_empty() => s.push_str("</w:settings>"),
+            Some(0) if shift.is_empty() => {}
             Some(0) => {
-                let _ = write!(s, "<w:compat>{shift}</w:compat></w:settings>");
+                let _ = write!(s, "<w:compat>{shift}</w:compat>");
             }
             mode => {
-                let _ = write!(s, "<w:compat>{shift}<w:compatSetting w:name=\"compatibilityMode\" w:uri=\"http://schemas.microsoft.com/office/word\" w:val=\"{}\"/></w:compat></w:settings>", mode.unwrap_or(15));
+                let _ = write!(s, "<w:compat>{shift}<w:compatSetting w:name=\"compatibilityMode\" w:uri=\"http://schemas.microsoft.com/office/word\" w:val=\"{}\"/></w:compat>", mode.unwrap_or(15));
             }
         }
+        if !self.doc.design.math.is_default() {
+            s.push_str(&math_settings_xml(&self.doc.design.math));
+        }
+        s.push_str("</w:settings>");
         self.pkg
             .add_part("/word/settings.xml", CT_SETTINGS, s.into_bytes())?;
         self.rels.id_for(REL_SETTINGS, "/word/settings.xml", false);
@@ -3154,19 +3217,7 @@ impl Writer<'_> {
                     bo_model::chart_part::CT_CHART
                 },
             );
-            let book = bo_model::chart_part::workbook_of(name);
-            if self.doc.media.contains_key(&book) {
-                let file = book.rsplit('/').next().unwrap_or_default();
-                self.pkg.set_relationships(
-                    name,
-                    &[Relationship {
-                        id: bo_model::chart_part::WORKBOOK_REL_ID.into(),
-                        rel_type: bo_model::ole::REL_PACKAGE.into(),
-                        target: format!("../embeddings/{file}"),
-                        mode: TargetMode::Internal,
-                    }],
-                );
-            }
+            chart_rels(&self.doc.media, &mut self.pkg, &mut ct, name, 0);
         }
         // Ink parts of the ink frames written anew ([MS-ODRAWXML] §2.1.4); others are left out,
         // and so are the content types of the parts just dropped.
@@ -3210,6 +3261,7 @@ impl Writer<'_> {
             // Relationships parts kept as media belong to diagram parts and are written with them.
             // A shape group's tree is written as a `wpg:wgp`, not as a part.
             if name.contains("/_rels/")
+                || (is_chart_child(name) && self.pkg.part(name).is_none())
                 || bo_model::diagram::is_group_name(name)
                 || self.diagram_parts.contains_key(name)
                 || self.chart_media.contains(name)
@@ -3247,6 +3299,7 @@ impl Writer<'_> {
                 // Embedded objects (§15.2.11 package, §15.2.15 oleObject).
                 "xlsx" => bo_model::ole::CT_XLSX,
                 "bin" => bo_model::ole::CT_OLE_BIN,
+                e if embedded_type(e).is_some() => embedded_type(e).unwrap_or_default(),
                 _ => "application/octet-stream",
             };
             if ct.get(name).is_none() && !ext.is_empty() {
@@ -3397,6 +3450,87 @@ fn style_child_slot(xml: &str) -> u8 {
         "aliases" => 0,
         "trPr" | "tcPr" | "tblStylePr" => 2,
         _ => 1,
+    }
+}
+
+/// Content types of embedded files (Part 1, §15.2.11: any package) other than workbooks.
+fn embedded_type(ext: &str) -> Option<&'static str> {
+    Some(match ext {
+        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "sldx" => "application/vnd.openxmlformats-officedocument.presentationml.slide",
+        "xlsm" => "application/vnd.ms-excel.sheet.macroEnabled.12",
+        "xlsb" => "application/vnd.ms-excel.sheet.binary.macroEnabled.12",
+        "docm" => "application/vnd.ms-word.document.macroEnabled.12",
+        "pptm" => "application/vnd.ms-powerpoint.presentation.macroEnabled.12",
+        "sldm" => "application/vnd.ms-powerpoint.slide.macroEnabled.12",
+        "doc" => "application/msword",
+        "xls" => "application/vnd.ms-excel",
+        "ppt" => "application/vnd.ms-powerpoint",
+        "webp" => "image/webp",
+        _ => return None,
+    })
+}
+
+/// A part only a chart uses: its drawing or the theme it overrides (a copied chart brings them).
+fn is_chart_child(name: &str) -> bool {
+    name.ends_with(".xml")
+        && (name.starts_with("/word/drawings/") || name.starts_with("/word/theme/"))
+}
+
+/// The relationships of part `name` of a chart BlueOffice writes, with the parts they lead to:
+/// those kept with it (a copied chart brings its style, colours and drawing), else the workbook
+/// (§21.2.2.63 externalData, §15.2.11 package).
+fn chart_rels(
+    media: &std::collections::BTreeMap<String, std::sync::Arc<Vec<u8>>>,
+    pkg: &mut Package,
+    ct: &mut bo_opc::ContentTypes,
+    name: &str,
+    depth: usize,
+) {
+    use bo_model::chart_part::{is_chart_name, workbook_of, WORKBOOK_REL_ID};
+    let kept = bo_opc::rels_part_name(name);
+    let mut rels = (media.get(&kept))
+        .and_then(|b| bo_opc::parse_relationships(b, &kept).ok())
+        .unwrap_or_default();
+    let book = workbook_of(name);
+    if depth == 0 && is_chart_name(name) && media.contains_key(&book) {
+        rels.retain(|r| r.id != WORKBOOK_REL_ID);
+        let file = book.rsplit('/').next().unwrap_or_default();
+        rels.insert(
+            0,
+            Relationship {
+                id: WORKBOOK_REL_ID.into(),
+                rel_type: bo_model::ole::REL_PACKAGE.into(),
+                target: format!("../embeddings/{file}"),
+                mode: TargetMode::Internal,
+            },
+        );
+    }
+    if rels.is_empty() {
+        return;
+    }
+    pkg.set_relationships(name, &rels);
+    for r in &rels {
+        let kind = r.rel_type.rsplit('/').next().unwrap_or_default();
+        let content = match kind {
+            "chartStyle" => "application/vnd.ms-office.chartstyle+xml",
+            "chartColorStyle" => "application/vnd.ms-office.chartcolorstyle+xml",
+            "chartUserShapes" => {
+                "application/vnd.openxmlformats-officedocument.drawingml.chartshapes+xml"
+            }
+            "themeOverride" => "application/vnd.openxmlformats-officedocument.themeOverride+xml",
+            _ => continue,
+        };
+        let child = bo_opc::resolve_target(name, &r.target);
+        let Some(data) = media.get(&child).filter(|_| depth < 4) else {
+            continue;
+        };
+        if pkg.part(&child).is_none() {
+            pkg.put_part(&child, data.as_ref().clone());
+            ct.set_override(&child, content);
+            chart_rels(media, pkg, ct, &child, depth + 1);
+        }
     }
 }
 
@@ -5594,6 +5728,19 @@ mod tests {
             read_docx(&out).unwrap().plain_text().lines().next(),
             Some("ĐÃ SỬA")
         );
+    }
+
+    #[test]
+    fn roots_declare_what_the_content_uses() {
+        let of = |xml: &str, body: &str| ignorable_ext(xml, "w:hdr", body);
+        let root = "<w:hdr xmlns:w=\"w\">";
+        assert_eq!(of(root, "<w:p/>"), root);
+        let math = of(root, "<w:p><m:oMath/></w:p>");
+        assert_eq!(math, format!("<w:hdr xmlns:m=\"{M_NS}\" xmlns:w=\"w\">"));
+        assert_eq!(of(&math, "<m:oMath/>"), math);
+        let id = of(root, "<w:p w14:paraId=\"1\"/>");
+        assert!(id.contains(&format!("xmlns:w14=\"{W14_NS}\"")), "{id}");
+        assert!(id.contains("mc:Ignorable=\"w14\""), "{id}");
     }
 
     #[test]

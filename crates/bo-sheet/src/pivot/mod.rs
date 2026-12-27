@@ -11,6 +11,7 @@
 
 mod calc;
 pub(crate) mod compute;
+pub mod drill;
 pub(crate) mod formula_info;
 pub use formula_info::{active_field, ActiveField};
 mod group;
@@ -478,6 +479,56 @@ pub fn axis_items(f: &PivotCacheField) -> &[CellValue] {
         Some(g) if g.range.is_some() || !g.discrete.is_empty() => &g.items,
         _ => &f.items,
     }
+}
+
+/// Items of cache field `f`, see [`axis_items`]; empty for an unknown field.
+fn axis_values(cache: &PivotCache, f: u32) -> &[CellValue] {
+    cache.fields.get(f as usize).map_or(&[], axis_items)
+}
+
+/// What [`drill_pivot`] does with an item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DrillState {
+    /// Show what is below it.
+    Expand,
+    /// Show only its own line.
+    Collapse,
+    /// The other way round.
+    #[default]
+    Toggle,
+}
+
+/// Expand or collapse items of a pivot table (§18.10.1.45 `item/@sd`): the item with its label
+/// at a cell, or every item of an outer field. Returns the cache field.
+pub fn drill_pivot(
+    wb: &mut Workbook,
+    sheet: usize,
+    index: usize,
+    target: drill::DrillTarget,
+    state: DrillState,
+    labels: &PivotLabels,
+) -> Result<u32, String> {
+    let pt = wb
+        .sheets
+        .get(sheet)
+        .and_then(|s| s.pivots.get(index))
+        .ok_or("no such pivot table")?;
+    let cache = wb
+        .pivot_caches
+        .iter()
+        .find(|c| c.cache_id == pt.cache_id)
+        .ok_or("pivot cache missing")?;
+    let (field, list) =
+        drill::change(pt, cache, target, state).ok_or("nothing to expand or collapse here")?;
+    let mut spec = PivotSpec::of(pt);
+    let i = field as usize;
+    if spec.fields.len() <= i {
+        spec.fields.resize(i + 1, PivotFieldOptions::default());
+    }
+    spec.fields[i].collapsed = list;
+    update_pivot(wb, sheet, index, &spec, labels)?;
+    Ok(field)
 }
 
 /// Caption of a data field.
@@ -1870,6 +1921,7 @@ pub fn group_field(
         }
         if let Some(o) = pt.fields.get_mut(field as usize) {
             o.hidden.clear();
+            o.collapsed.clear();
         }
         pt.field_filters
             .retain(|f| f.field != field || !f.kind.is_caption());

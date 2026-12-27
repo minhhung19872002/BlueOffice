@@ -258,6 +258,12 @@ impl Signer for Pkcs11Signer {
             .map_err(|_| SignError::Signer("PKCS#11: token signature does not verify".into()))?;
         Ok(sig)
     }
+
+    fn unwrap_key(&self, wrapped: &[u8]) -> Result<Vec<u8>> {
+        self.session
+            .decrypt(&Mechanism::RsaPkcs, self.key, wrapped)
+            .map_err(p11)
+    }
 }
 
 #[cfg(test)]

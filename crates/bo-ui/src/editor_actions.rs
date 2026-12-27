@@ -14,8 +14,6 @@ use bo_render::{PathSeg, Rgba};
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Ask2 {
     Comment(Annot),
-    /// A message with only OK.
-    Info,
     /// Text of a callout: page, box, the point it shows.
     Callout(usize, [f32; 4], [f32; 2]),
     /// Search & Replace: find, replace with.
@@ -339,7 +337,6 @@ impl EditorWindow {
                 self.edited(r);
                 self.x.selected_comment = None;
             }
-            Ask2::Info => {}
             Ask2::Callout(..) => self.comment_text(&what, &first),
             Ask2::HeaderFooter | Ask2::Watermark | Ask2::Bates | Ask2::Field(..) => {
                 self.design_answer(&what, values);

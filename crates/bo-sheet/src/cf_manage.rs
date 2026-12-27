@@ -104,9 +104,8 @@ pub fn normalize(ws: &mut Worksheet) {
     }
 }
 
-fn hex_of(c: Option<&SheetColor>) -> Option<String> {
-    c.and_then(|c| c.rgb.as_deref())
-        .map(|h| h.get(h.len().saturating_sub(6)..).unwrap_or(h).to_owned())
+fn hex_of(c: Option<&SheetColor>, wb: &Workbook) -> Option<String> {
+    crate::style::color_text(c?, wb.theme.as_ref())
 }
 
 fn style_of(wb: &Workbook, r: &CfRule) -> CfStyle {
@@ -114,12 +113,12 @@ fn style_of(wb: &Workbook, r: &CfRule) -> CfStyle {
         return CfStyle::default();
     };
     let fill = match &d.fill {
-        Some(Fill::Pattern(p)) => hex_of(p.bg.as_ref().or(p.fg.as_ref())),
+        Some(Fill::Pattern(p)) => hex_of(p.bg.as_ref().or(p.fg.as_ref()), wb),
         _ => None,
     };
     CfStyle {
         fill,
-        font_color: d.font.as_ref().and_then(|f| hex_of(f.color.as_ref())),
+        font_color: d.font.as_ref().and_then(|f| hex_of(f.color.as_ref(), wb)),
         bold: d.font.as_ref().is_some_and(|f| f.bold),
         italic: d.font.as_ref().is_some_and(|f| f.italic),
         underline: d
@@ -132,7 +131,7 @@ fn style_of(wb: &Workbook, r: &CfRule) -> CfStyle {
             .border
             .as_ref()
             .filter(|b| b.top.style.is_some())
-            .map(|b| hex_of(b.top.color.as_ref()).unwrap_or_else(|| "000000".into())),
+            .map(|b| hex_of(b.top.color.as_ref(), wb).unwrap_or_else(|| "000000".into())),
         num_fmt: d.num_fmt.as_ref().map(|n| n.code.clone()),
     }
 }
@@ -198,7 +197,7 @@ pub fn spec_of(wb: &Workbook, r: &CfRule) -> Option<CfRuleSpec> {
         },
         "colorScale" => {
             let cs = r.color_scale.as_ref()?;
-            let hex = |i: usize| hex_of(cs.colors.get(i)).unwrap_or_else(|| "FFFFFF".into());
+            let hex = |i: usize| hex_of(cs.colors.get(i), wb).unwrap_or_else(|| "FFFFFF".into());
             CfRuleSpec::ColorScale {
                 min_color: hex(0),
                 mid_color: (cs.colors.len() > 2).then(|| hex(1)),
@@ -220,7 +219,7 @@ pub fn spec_of(wb: &Workbook, r: &CfRule) -> Option<CfRuleSpec> {
             } else {
                 &db.cfvos
             };
-            let color = hex_of(x.fill_color.as_ref().or(db.color.as_ref()))
+            let color = hex_of(x.fill_color.as_ref().or(db.color.as_ref()), wb)
                 .unwrap_or_else(|| "4A7BB7".into());
             let has_ext = db.x14.is_some();
             CfRuleSpec::DataBar {
@@ -248,9 +247,9 @@ pub fn spec_of(wb: &Workbook, r: &CfRule) -> Option<CfRuleSpec> {
                     max_length: x.max_length.or(db.max_length).unwrap_or(90),
                     gradient: x.gradient != Some(false),
                     border: x.border,
-                    border_color: hex_of(x.border_color.as_ref()),
-                    negative_color: hex_of(x.negative_fill_color.as_ref()),
-                    negative_border_color: hex_of(x.negative_border_color.as_ref()),
+                    border_color: hex_of(x.border_color.as_ref(), wb),
+                    negative_color: hex_of(x.negative_fill_color.as_ref(), wb),
+                    negative_border_color: hex_of(x.negative_border_color.as_ref(), wb),
                     negative_same_color: x.negative_same_color,
                     negative_same_border: x.negative_same_border != Some(false),
                     axis_position: if has_ext {
@@ -260,7 +259,7 @@ pub fn spec_of(wb: &Workbook, r: &CfRule) -> Option<CfRuleSpec> {
                     } else {
                         "none".into()
                     },
-                    axis_color: hex_of(x.axis_color.as_ref()),
+                    axis_color: hex_of(x.axis_color.as_ref(), wb),
                     direction: x.direction.clone().unwrap_or_else(|| "context".into()),
                     show_value: db.show_value != Some(false),
                 }),
@@ -532,6 +531,35 @@ mod tests {
             fill: Some(fill.into()),
             ..CfStyle::default()
         }
+    }
+
+    #[test]
+    fn a_theme_colour_stays_one() {
+        let mut wb = Workbook::new();
+        let scale = CfRuleSpec::ColorScale {
+            min_color: "FF0000".into(),
+            mid_color: None,
+            max_color: "000000@4,-0.25".into(),
+            min: None,
+            mid: None,
+            max: None,
+        };
+        add_rule(&mut wb, 0, rng("A1:A4"), &scale);
+        let rule = &wb.sheets[0].conditional_formats[0].rules[0];
+        let Some(CfRuleSpec::ColorScale {
+            min_color,
+            max_color,
+            ..
+        }) = spec_of(&wb, rule)
+        else {
+            panic!("not a scale");
+        };
+        assert_eq!(min_color, "FF0000");
+        // As it is drawn, and the theme colour it follows.
+        let (hex, theme) = max_color.split_once('@').unwrap();
+        assert_eq!(theme, "4,-0.25");
+        assert_ne!(hex, "000000");
+        assert_eq!(hex.len(), 6);
     }
 
     #[test]

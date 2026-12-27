@@ -740,10 +740,10 @@ impl PdfDocument {
         if self.changed.is_empty() {
             // Nothing new, or the bytes of a save that could not be written.
             self.edit.counted += std::mem::take(&mut self.edit.edits);
-            return Ok(self.bytes.to_vec());
+            return Ok(self.bytes.whole()?.to_vec());
         }
         self.compress_changed();
-        let out = crate::write::incremental(&self.bytes, &self.doc, &self.changed)?;
+        let out = crate::write::incremental(self.bytes.whole()?, &self.doc, &self.changed)?;
         self.saved(out.clone());
         Ok(out)
     }
@@ -755,8 +755,8 @@ impl PdfDocument {
             return self.snapshot_full(crate::SaveOptions::default());
         }
         if self.changed.is_empty() {
-            return Ok(self.bytes.to_vec());
+            return Ok(self.bytes.whole()?.to_vec());
         }
-        crate::write::incremental(&self.bytes, &self.doc, &self.changed)
+        crate::write::incremental(self.bytes.whole()?, &self.doc, &self.changed)
     }
 }

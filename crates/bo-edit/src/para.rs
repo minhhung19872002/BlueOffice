@@ -104,6 +104,36 @@ pub fn props_at(atoms: &[Atom], off: usize) -> RunProps {
         .unwrap_or_default()
 }
 
+/// Properties for text typed at `off`. As [`props_at`], but a note mark (§17.11.14
+/// footnoteReference, §17.11.7 endnoteReference) does not raise what is typed after it: the
+/// text before the mark counts, or the mark without its style and raising.
+pub fn typed_props(atoms: &[Atom], off: usize) -> RunProps {
+    let mut pos = 0;
+    let mut text: Option<&RunProps> = None;
+    let mut mark: Option<&RunProps> = None;
+    for (props, item) in atoms {
+        let l = atom_len(item);
+        if l > 0 && pos < off {
+            match item {
+                RunContent::FootnoteRef(_) | RunContent::EndnoteRef(_) | RunContent::NoteMark => {
+                    mark = Some(props);
+                }
+                _ => (text, mark) = (Some(props), None),
+            }
+        }
+        pos += l;
+    }
+    match (mark, text) {
+        (None, _) => props_at(atoms, off),
+        (Some(_), Some(t)) => t.clone(),
+        (Some(m), None) => RunProps {
+            style: None,
+            vert_align: None,
+            ..m.clone()
+        },
+    }
+}
+
 /// Number of atoms of the complete complex field (§17.16.18 fldChar) `atoms` starts with, when
 /// it shows nothing.
 fn silent_field(atoms: &[Atom]) -> Option<usize> {

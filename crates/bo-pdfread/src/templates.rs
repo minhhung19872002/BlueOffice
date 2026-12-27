@@ -267,7 +267,7 @@ impl PdfDocument {
                     .and_then(|p| resolve(&self.doc, p).as_dict().ok())
                     .and_then(|p| p.get(b"Size").ok())
                     .and_then(|v| resolve(&self.doc, v).as_i64().ok())
-                    .map_or(s.content.len(), |v| v.max(0) as usize);
+                    .map_or(self.doc.data_len(s), |v| v.max(0) as usize);
                 let modified = s
                     .dict
                     .get(b"Params")

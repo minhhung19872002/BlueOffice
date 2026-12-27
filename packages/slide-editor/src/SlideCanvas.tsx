@@ -1,6 +1,6 @@
 import { GlyphStore, ImageStore, renderPage } from '@blueoffice/canvas-host';
 import type { EngineHost } from '@blueoffice/platform';
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { canvasFilter, recolor, type ColorMode } from './colorMode';
 
 export interface SlideCanvasProps {
@@ -20,6 +20,33 @@ export interface SlideCanvasProps {
   colorMode?: ColorMode;
 }
 
+/**
+ * Shows the backing store 1:1 on the device pixel grid (as BlueDoc's pages): at a fractional display
+ * scale the canvas would lie between two pixels and be resampled, which blurs its text. Only a
+ * transform: the box in the layout keeps its size. `at` is the shift the canvas has now.
+ */
+function alignToDevicePixels(
+  canvas: HTMLCanvasElement,
+  at: { x: number; y: number },
+  size: { width: number; height: number },
+): void {
+  const dpr = window.devicePixelRatio || 1;
+  const kx = canvas.width / dpr / size.width;
+  const ky = canvas.height / dpr / size.height;
+  const box = canvas.getBoundingClientRect();
+  // Not drawn at this size yet, or inside something scaled (a transition): left to the browser.
+  const plain =
+    Math.abs(kx - 1) < 0.02 &&
+    Math.abs(ky - 1) < 0.02 &&
+    Math.abs(box.width / size.width - 1) < 0.02;
+  const left = (box.left - at.x) * dpr;
+  const top = (box.top - at.y) * dpr;
+  at.x = plain ? (Math.round(left) - left) / dpr : 0;
+  at.y = plain ? (Math.round(top) - top) / dpr : 0;
+  const css = plain ? `translate(${at.x}px, ${at.y}px) scale(${kx}, ${ky})` : '';
+  if (canvas.style.transform !== css) canvas.style.transform = css;
+}
+
 /** One slide drawn from its engine display list. */
 export function SlideCanvas({
   engine,
@@ -34,6 +61,7 @@ export function SlideCanvas({
   colorMode = 'color',
 }: SlideCanvasProps) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const shift = useRef({ x: 0, y: 0 });
   const height = slide.width > 0 ? Math.round((width * slide.height) / slide.width) : 0;
 
   useEffect(() => {
@@ -49,17 +77,25 @@ export function SlideCanvas({
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
       renderPage(ctx, recolor(page, colorMode), glyphs, (width / page.width) * dpr, images);
+      alignToDevicePixels(canvas, shift.current, { width, height });
     })().catch(() => {});
     return () => {
       cancelled = true;
     };
   }, [engine, glyphs, images, index, width, height, revision, colorMode]);
 
+  // The stage moves the slide when a pane or the window changes: this renders again then.
+  useLayoutEffect(() => {
+    if (ref.current && width > 0 && height > 0) {
+      alignToDevicePixels(ref.current, shift.current, { width, height });
+    }
+  });
+
   return (
     <canvas
       ref={ref}
       className={className}
-      style={{ width, height, filter: canvasFilter(colorMode) }}
+      style={{ width, height, transformOrigin: '0 0', filter: canvasFilter(colorMode) }}
       data-color-mode={colorMode}
       role="img"
       aria-label={label}

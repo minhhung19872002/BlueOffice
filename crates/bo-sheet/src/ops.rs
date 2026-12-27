@@ -785,6 +785,10 @@ pub(crate) fn adjust_sheet_formulas(
             }
         }
     }
+    // The cells a linked picture shows ([MS-ODRAWXML] `cameraTool@cellRange`).
+    for g in &mut ws.shape_groups {
+        crate::camera::adjust(g, &|text| adjust(text, host));
+    }
     // Form control linked cells and input ranges ([MS-XLSX] `fmlaLink`, `fmlaRange`):
     // a reference to deleted cells unlinks the control (no `#REF!` link is kept).
     for c in &mut ws.form_controls {

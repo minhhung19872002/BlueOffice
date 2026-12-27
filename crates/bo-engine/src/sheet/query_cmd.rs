@@ -1281,10 +1281,25 @@ fn source_kind(s: &Source) -> &'static str {
 // Standard parts on save
 // ---------------------------------------------------------------------------
 
+/// Whether `wb` has queries, connections or query tables for [`sync_ecma_parts`].
+pub(crate) fn has_ecma_parts(wb: &Workbook) -> bool {
+    let connections = (wb.opaque.workbook_rels.iter())
+        .any(|r| r.rel_type == persist::REL_CONNECTIONS && !r.external);
+    let query_table = |t: &bo_model::sheet::Table| {
+        (t.rels.iter()).any(|r| r.rel_type == persist::REL_QUERY_TABLE)
+    };
+    connections
+        || wb.sheets.iter().flat_map(|s| &s.tables).any(query_table)
+        || !read_defs(wb).is_empty()
+}
+
 /// Write the connections part (§18.13) and the query table parts (§18.12) of the queries
 /// with a standard connection form, replacing the ones BlueOffice wrote before and keeping
 /// those of other software.
 pub(crate) fn sync_ecma_parts(wb: &mut Workbook) {
+    if !has_ecma_parts(wb) {
+        return;
+    }
     let defs = read_defs(wb);
     let conn_rel = wb
         .opaque
@@ -1292,14 +1307,6 @@ pub(crate) fn sync_ecma_parts(wb: &mut Workbook) {
         .iter()
         .find(|r| r.rel_type == persist::REL_CONNECTIONS && !r.external)
         .map(|r| r.target.clone());
-    let had_ours = wb.sheets.iter().flat_map(|s| &s.tables).any(|t| {
-        t.rels
-            .iter()
-            .any(|r| r.rel_type == persist::REL_QUERY_TABLE)
-    });
-    if defs.is_empty() && !had_ours && conn_rel.is_none() {
-        return;
-    }
     // 1. Take out the query tables BlueOffice wrote.
     let mut dropped: Vec<String> = Vec::new();
     for ws in &mut wb.sheets {

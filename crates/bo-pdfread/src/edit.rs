@@ -129,10 +129,15 @@ pub(crate) struct EditState {
     seal: Option<bool>,
     /// An edit of a locked document was taken back.
     refused: bool,
+    /// The `/P` permissions while the permissions password is not given (`rights35`).
+    held: Option<i32>,
 }
 
+#[path = "rights35.rs"]
+mod rights35;
 #[path = "seal32.rs"]
 mod seal32;
+pub use rights35::Rights;
 
 impl EditState {
     /// A document just opened; `structural`: its next save rewrites the file.
@@ -298,10 +303,12 @@ impl PdfDocument {
         let Some(step) = self.edit.open.take() else {
             return;
         };
+        // Streams copied before the document was loaded; saving reports what is missing.
+        let _ = self.doc.settle();
         if step.before.is_empty() && step.id.is_none() {
             return;
         }
-        if self.edit.seal == Some(true) {
+        if self.edit.seal == Some(true) || !self.allows(&step) {
             self.refuse(step);
             return;
         }
@@ -619,6 +626,8 @@ impl PdfDocument {
         }
         self.doc.trailer.remove(b"Encrypt");
         self.doc.encryption_state = None;
+        // Whoever sets the protection holds its password.
+        self.edit.held = None;
         if !owner.is_empty() {
             if !self.doc.trailer.has(b"ID") {
                 let id = Object::String(
@@ -959,7 +968,7 @@ impl PdfDocument {
     /// compressed, encrypted again with the original security handler when it was encrypted.
     /// Afterwards the returned bytes are the document's original.
     pub fn save_full(&mut self, opts: SaveOptions) -> Result<Vec<u8>, String> {
-        let (out, encrypt) = write_document(self.clean_doc(), opts, true)?;
+        let (out, encrypt) = write_document(self.sound_doc()?, opts, true)?;
         // Later incremental saves name the encryption dictionary the file now has.
         if let Some((id, dict)) = encrypt {
             if let Ok(old) = self
@@ -980,7 +989,14 @@ impl PdfDocument {
 
     /// The bytes [`PdfDocument::save_full`] would write, for a copy: the document stays as it is.
     pub fn snapshot_full(&self, opts: SaveOptions) -> Result<Vec<u8>, String> {
-        Ok(write_document(self.clean_doc(), opts, true)?.0)
+        Ok(write_document(self.sound_doc()?, opts, true)?.0)
+    }
+
+    /// The document to write, when all of its file could be read: what is missing would be
+    /// missing from the new file too.
+    fn sound_doc(&self) -> Result<Document, String> {
+        let d = self.clean_doc();
+        self.fault().map_or(Ok(d), |e| Err(e.to_owned()))
     }
 
     /// Compress changed streams written without a filter (typed text, embedded faces)
@@ -1001,7 +1017,7 @@ impl PdfDocument {
     }
 
     pub(crate) fn saved(&mut self, bytes: Vec<u8>) {
-        self.bytes = std::sync::Arc::new(bytes);
+        self.bytes = bytes.into();
         self.changed.clear();
         self.edit.structural = false;
         self.edit.counted += std::mem::take(&mut self.edit.edits);
@@ -1038,6 +1054,9 @@ pub(crate) fn write_document(
     opts: SaveOptions,
     keep_encryption: bool,
 ) -> Result<Written, String> {
+    if doc.objects.values().any(crate::store::unread_data) {
+        return Err("a stream of the document was not read".into());
+    }
     let state = doc.encryption_state.take();
     if doc.is_encrypted() && state.is_none() {
         return Err("the document is protected by a password".into());

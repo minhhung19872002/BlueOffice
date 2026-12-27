@@ -836,7 +836,8 @@ impl Session {
             .ok_or_else(|| EditError::Unsupported("the selection holds a table".into()))?;
         let need_after = i1 + 1 >= blocks.len();
         let width = avail_width(&self.doc, &prefix);
-        let table = tools::paragraphs_to_table(&paras, sep, cols, width);
+        let mut table = tools::paragraphs_to_table(&paras, sep, cols, width);
+        tools::keep_cell_margins(&self.doc.styles, &mut table);
         self.edit(move |tx, _| {
             let mut table = table;
             let mut insert = Vec::new();

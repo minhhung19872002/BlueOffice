@@ -144,6 +144,24 @@ test('BlueSlide: the slide at 100 %', async ({ browser }) => {
       // The number says how large the slide is, at every text size.
       const width = (await box(page, '[data-testid="slide-overlay"]', size)).width;
       widths.push(width / (await zoom()));
+      // The drawing is shown pixel for pixel, never between two pixels (blurred text).
+      const canvas = page.locator('canvas[class*="mainSlide"]');
+      for (let step = 0; step < 3; step++) {
+        const off = () =>
+          canvas.evaluate((c: HTMLCanvasElement) => {
+            const r = c.getBoundingClientRect();
+            const k = window.devicePixelRatio;
+            const far = (v: number) => Math.abs(v - Math.round(v));
+            return Math.max(
+              far(r.left * k),
+              far(r.top * k),
+              Math.abs(r.width * k - c.width),
+              Math.abs(r.height * k - c.height),
+            );
+          });
+        await expect.poll(off, `text size ${size}, zoom step ${step}`).toBeLessThan(0.05);
+        await page.getByTestId('status-zoom-in').click();
+      }
     });
   }
   for (const w of widths) expect(w / widths[0]!).toBeCloseTo(1, 1);

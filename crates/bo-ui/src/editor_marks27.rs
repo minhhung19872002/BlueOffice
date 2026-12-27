@@ -55,7 +55,7 @@ impl EditorWindow {
     fn state27(&self) -> Option<(usize, State)> {
         let tab = self.r.key_base()?;
         let d = self.view()?.doc();
-        Some((tab, (d.edit_count(), d.page_count(), d.bytes().len())))
+        Some((tab, (d.edit_count(), d.page_count(), d.byte_len())))
     }
 
     /// Copy (or cut) the selected pages.

@@ -1,1 +1,3 @@
-linux: test -p bo-sheet --lib rich
+linux: test -p bo-text -p bo-sheet -p bo-engine -p bo-xlsx -p bo-odf -p bo-ui --no-fail-fast
+web: --filter @blueoffice/sheet-editor test
+web: lint

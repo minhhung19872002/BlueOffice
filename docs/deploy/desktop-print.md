@@ -10,6 +10,11 @@ bỏ qua vùng in. Lõi dựng PDF của lệnh in (`bo_engine::print`, `printPd
 PDF đó (`printPreview`). Lệnh **In ngay** (`file.printNow`) in cả tài liệu không qua bảng. Dòng lệnh:
 `bo-cli convert in.docx --to pdf --pages "1-3" --per-sheet 4 --paper a4 [--print-options JSON]`.
 
+Trên Windows, trang In liệt kê các máy in của hệ thống (`printers`), mở hộp thuộc tính của máy in (`printer_properties`) và in
+thẳng tới máy in đã chọn (`engine_print_to` / `sheet_print_to`): từng tờ của lệnh in được dựng thành ảnh tối đa 600 dpi và gửi qua GDI
+(`crates/bo-winchrome/src/printer.rs`, `apps/desktop/src-tauri/src/printer_cmds.rs`). Khi chọn "hộp thoại hệ thống", và trên các hệ điều
+hành khác, lệnh in đi theo cách dưới đây.
+
 PDF của lệnh in được gửi tới `print_pdf` (`apps/desktop/src-tauri/src/print.rs`):
 
 | Hệ điều hành | Cách in |

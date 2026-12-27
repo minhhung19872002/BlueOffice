@@ -250,6 +250,40 @@ fn tables_of_other_programs() {
 }
 
 #[test]
+fn a_whole_table_is_a_table_in_the_other_workbook() {
+    let mut a = source();
+    put(
+        &mut a,
+        0,
+        &[("A1", "a"), ("B1", "b"), ("A2", "1"), ("A3", "2")],
+    );
+    run(
+        &mut a,
+        &json!({ "cmd": "createTable", "sheet": 0, "range": rng("A1:B3") }),
+    );
+    let name = a.workbook().unwrap().sheets[0].tables[0].name.clone();
+    put(
+        &mut a,
+        0,
+        &[("B2", "=[@a]*2"), ("D1", &format!("=SUM({name}[a])"))],
+    );
+    let clip = data(&mut a, "A1:D3");
+    let mut b = target();
+    run(&mut b, &json!({ "cmd": "takeClip", "data": clip["data"] }));
+    for (at, sum) in [("C3", "F3"), ("C13", "F13")] {
+        paste(&mut b, at, &json!({}));
+        assert_eq!(value(&b, sum), CellValue::Number(3.0));
+    }
+    let ws = &b.workbook().unwrap().sheets[0];
+    assert_eq!(ws.tables.len(), 2);
+    assert_eq!(ws.tables[0].range.to_string(), "C3:D5");
+    // The first one has its name, the next one another.
+    assert_eq!(ws.tables[0].name, name);
+    assert_ne!(ws.tables[1].name, name);
+    assert!(b.workbook().unwrap().external_links.is_empty());
+}
+
+#[test]
 fn a_workbook_as_xml_brings_values_and_formulas() {
     let xml =
         "<?xml version=\"1.0\"?><Workbook xmlns=\"urn:schemas-microsoft-com:office:spreadsheet\"\

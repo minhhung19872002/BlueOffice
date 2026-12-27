@@ -16,12 +16,14 @@ use crate::{EngineError, Result};
 use base64::Engine as _;
 use bo_formula::{format, parse, same_name, Expr, SheetRef};
 use bo_model::sheet::{
-    CellRange, CellRef, CellValue, DefinedName, ExternalLink, Workbook, Worksheet, MAX_COLS,
+    CellRange, CellRef, CellValue, DefinedName, ExternalLink, Table, Workbook, Worksheet, MAX_COLS,
     MAX_ROWS,
 };
 use bo_sheet::line_copy::Lines;
+use bo_sheet::merged::{overlaps, within};
 use bo_sheet::numfmt::Locale;
 use bo_sheet::style_import::StyleImport;
+use bo_sheet::table_copy::{free_name as free_table, plain, renamed};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -101,6 +103,15 @@ fn book_of(name: &str) -> Option<(usize, &str)> {
 /// `text` with every sheet of it named by `fix` (empty: no sheet); `None` when one has no
 /// name there, or the formula reads what has no reference in another workbook.
 fn relink(text: &str, fix: &mut dyn FnMut(&str) -> Option<String>) -> Option<String> {
+    relink_with(text, &[], fix)
+}
+
+/// [`relink`] of a formula that may read the tables `tables`.
+fn relink_with(
+    text: &str,
+    tables: &[Table],
+    fix: &mut dyn FnMut(&str) -> Option<String>,
+) -> Option<String> {
     let expr = parse(text).ok()?;
     let mut lost = false;
     let mut sheet = |s: Option<SheetRef>| -> Option<SheetRef> {
@@ -124,7 +135,8 @@ fn relink(text: &str, fix: &mut dyn FnMut(&str) -> Option<String>) -> Option<Str
             name,
         },
         Expr::Structured(s) => {
-            table = true;
+            let here = |n: &String| tables.iter().any(|t| same_name(&t.display_name, n));
+            table |= !s.table.as_ref().is_some_and(here);
             Expr::Structured(s)
         }
         e => e,
@@ -243,13 +255,6 @@ impl Books<'_> {
 /// The workbook formulas are of.
 struct Books<'a>(&'a Workbook);
 
-fn overlaps(a: &CellRange, b: &CellRange) -> bool {
-    a.first.row <= b.last.row
-        && b.first.row <= a.last.row
-        && a.first.col <= b.last.col
-        && b.first.col <= a.last.col
-}
-
 /// The sheet with what is copied from it only.
 fn slim(ws: &Worksheet, clip: &Clip) -> Worksheet {
     let range = &clip.range;
@@ -276,6 +281,14 @@ fn slim(ws: &Worksheet, clip: &Clip) -> Worksheet {
             out.comment_authors.push(c.author.clone());
         }
     }
+    if clip.in_parts() {
+        // The block is not what is at `range`.
+        out.cols.clear();
+        out.rows.clear();
+        return out;
+    }
+    let tables = ws.tables.iter().filter(|t| within(&t.range, range));
+    out.tables = tables.map(plain).collect();
     let links = ws.hyperlinks.iter().filter(|h| over(&h.range));
     out.hyperlinks = links.cloned().collect();
     let rules = ws.data_validations.iter();
@@ -311,8 +324,11 @@ impl SheetEngine {
         if clip.cells.len() > MAX_CELLS {
             return Ok(json!({ "left": true }));
         }
-        let over = self.objects_over(clip.sheet, clip.range)?;
-        let mut objects = self.objects_data(clip.sheet, &over).unwrap_or_default();
+        let mut objects = Vec::new();
+        if !clip.in_parts() {
+            let over = self.objects_over(clip.sheet, clip.range)?;
+            objects = self.objects_data(clip.sheet, &over).unwrap_or_default();
+        }
         let mut left = objects.len() > MAX_OBJECTS;
         objects.truncate(MAX_OBJECTS);
         let wb = self.wb()?;
@@ -484,6 +500,25 @@ impl SheetEngine {
                 None => lost.push(n.name.clone()),
             }
         }
+        // A table keeps its name where that is free.
+        let mut tables = source.tables.clone();
+        tables.retain(|t| within(&t.range, &clip.range));
+        tables.truncate(MAX_NAMES);
+        let mut called = Vec::new();
+        let mut used: Vec<String> = Vec::new();
+        for (k, t) in (1..).zip(&mut tables) {
+            *t = plain(t);
+            let valid = bo_sheet::table::valid_table_name(&t.display_name)
+                && !used.iter().any(|n| same_name(n, &t.display_name));
+            let old = t.display_name.clone();
+            if !valid || bo_sheet::table::name_taken(wb, &old, None) {
+                let base = if valid { old.as_str() } else { "Table" };
+                t.display_name = free_table(wb, base, k);
+                called.push((old, t.display_name.clone()));
+            }
+            t.name.clone_from(&t.display_name);
+            used.push(t.name.clone());
+        }
         let mut import = StyleImport::default();
         let mut style =
             |wb: &mut Workbook, s: u32| import.format(&mut wb.styles, &from.book.styles, s);
@@ -507,13 +542,22 @@ impl SheetEngine {
                         .any(|n| lost.iter().any(|l| same_name(l, n)))
             };
             let text = if formulas && used(&f.text) {
-                relink(&f.text, &mut |s| linker.sheet(wb, s))
+                let text = relink_with(&f.text, &source.tables, &mut |s| linker.sheet(wb, s));
+                text.map(|t| renamed(&t, &called).unwrap_or(t))
             } else {
                 None
             };
             match text {
                 Some(t) => f.text = t,
                 None => cell.formula = None,
+            }
+        }
+        for c in tables.iter_mut().flat_map(|t| &mut t.columns) {
+            for f in [&mut c.calculated_formula, &mut c.totals_row_formula] {
+                *f = f.take().and_then(|f| {
+                    let text = relink_with(&f, &source.tables, &mut |s| linker.sheet(wb, s))?;
+                    Some(renamed(&text, &called).unwrap_or(text))
+                });
             }
         }
         // References of rules without the name of their own sheet; other sheets are out of
@@ -581,6 +625,7 @@ impl SheetEngine {
         ws.conditional_formats = rules;
         ws.data_validations = validation;
         ws.sparkline_groups = groups;
+        ws.tables = tables;
         let lines = Lines::of(ws, &clip.range);
         wb.sheets = sheets;
         self.invalidate(None);
@@ -697,6 +742,8 @@ fn clip_of(book: Workbook, range: CellRange, rest: (Vec<LinkedBook>, Vec<Copied>
             links: rest.0,
             objects: rest.1,
         })),
+        parts: Vec::new(),
+        areas: false,
     })
 }
 

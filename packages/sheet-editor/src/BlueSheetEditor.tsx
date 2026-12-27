@@ -1164,10 +1164,14 @@ function SheetEditorInner({
   /** The open drop-down of entries under the active cell (validation list or Alt+Down). */
   const [pick, setPick] = useState<{ items: string[]; index: number } | null>(null);
   /** Cells marked by the last copy / cut (moving border) until Esc, an entry or a paste. */
-  const [copyMark, setCopyMark] = useState<{ sheet: number; range: Range; cut: boolean } | null>(
-    null,
-  );
-  const [copyRect, setCopyRect] = useState<{ mark: object; rect: Rect | null } | null>(null);
+  const [copyMark, setCopyMark] = useState<{
+    sheet: number;
+    range: Range;
+    cut: boolean;
+    /** The other copied ranges. */
+    areas: Range[];
+  } | null>(null);
+  const [copyRect, setCopyRect] = useState<{ mark: object; rects: (Rect | null)[] } | null>(null);
   /** Size of the row / column headers on screen (px), for their selection highlight. */
   const [headers, setHeaders] = useState<{ w: number; h: number } | null>(null);
   /** Caret of the edit (argument hint, completion list). */
@@ -1904,10 +1908,9 @@ function SheetEditorInner({
   useEffect(() => {
     if (!host || !copyMark || copyMark.sheet !== sheet) return;
     let cancelled = false;
-    const r = copyMark.range;
-    void host
-      .rangeRect(view, r.r0, r.c0, r.r1, r.c1)
-      .then((x) => !cancelled && setCopyRect({ mark: copyMark, rect: px(x) }))
+    const ranges = [copyMark.range, ...copyMark.areas];
+    void Promise.all(ranges.map((r) => host.rangeRect(view, r.r0, r.c0, r.r1, r.c1)))
+      .then((x) => !cancelled && setCopyRect({ mark: copyMark, rects: x.map((b) => px(b)) }))
       .catch(() => {});
     return () => {
       cancelled = true;
@@ -3493,7 +3496,13 @@ function SheetEditorInner({
       }
       const r = rangeOf(selection);
       const res = await host
-        .exec<{ text: string }>({ cmd: 'copy', sheet, range: toRange(r), cut })
+        .exec<{ text: string }>({
+          cmd: 'copy',
+          sheet,
+          range: toRange(r),
+          cut,
+          ...(extra.length ? { areas: extra.map(toRange) } : {}),
+        })
         .catch((e: unknown) => {
           // Said, and the next paste brings nothing instead of the copy before.
           copied.fail();
@@ -3507,13 +3516,13 @@ function SheetEditorInner({
       copied.setCells(text);
       setLastCopy(text);
       setLastCut(cut);
-      setCopyMark({ sheet, range: r, cut });
+      setCopyMark({ sheet, range: r, cut, areas: extra });
       clipboardHistory.push({ app: 'sheet', kind: 'cells', text });
       const whole = await writeCells(host, platform.clipboard, text, fileName);
       if (!whole) setStatus(t('sheetEditor.copiedPart'));
       else setStatus(cut ? t('sheetEditor.cutDone') : t('sheetEditor.copied'));
     },
-    [host, selection, sheet, platform, t, picks, exec, clearShape, copied, fail, fileName],
+    [host, selection, extra, sheet, platform, t, picks, exec, clearShape, copied, fail, fileName],
   );
   const copy = useCallback((cut: boolean) => copied.track(copyNow(cut)), [copied, copyNow]);
 
@@ -8855,7 +8864,7 @@ function SheetEditorInner({
     edit && refBoxes && refBoxes.text === edit.text && refBoxes.sheet === (summary?.name ?? '')
       ? refBoxes.boxes
       : [];
-  const copyBox = copyMark && copyRect?.mark === copyMark ? copyRect.rect : null;
+  const copyBoxes = copyMark && copyRect?.mark === copyMark ? copyRect.rects : [];
   const editorRefs = editHere && edit ? formulaRefs(edit.text) : [];
   const editLines = edit ? edit.text.split('\n').length : 1;
   const call = edit ? callAt(edit.text, Math.min(caret, edit.text.length)) : null;
@@ -9934,18 +9943,18 @@ function SheetEditorInner({
                   ))}
                 </div>
               )}
-              {copyMark?.sheet === sheet && copyBox && (
-                <div
-                  className={styles.copyMark}
-                  data-testid="copy-mark"
-                  style={{
-                    left: copyBox.x,
-                    top: copyBox.y,
-                    width: copyBox.w,
-                    height: copyBox.h,
-                  }}
-                />
-              )}
+              {copyMark?.sheet === sheet &&
+                copyBoxes.map(
+                  (b, i) =>
+                    b && (
+                      <div
+                        key={i}
+                        className={styles.copyMark}
+                        data-testid="copy-mark"
+                        style={{ left: b.x, top: b.y, width: b.w, height: b.h }}
+                      />
+                    ),
+                )}
               {shownFlash && grid && (
                 <div aria-hidden="true" data-testid="flash-fill-hint">
                   {shownFlash.cells

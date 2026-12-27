@@ -3,3 +3,4 @@ linux: clippy -p bo-model -p bo-edit -p bo-layout -p bo-engine -p bo-ui --all-ta
 web: test
 web: typecheck
 web: lint
+windows: build -p bo-cli

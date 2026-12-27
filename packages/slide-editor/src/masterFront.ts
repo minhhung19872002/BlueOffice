@@ -49,7 +49,7 @@ export function tabsOfMaster(
 
 /**
  * The ribbon tab of a master view (slide, handout or notes master) comes to the front when the
- * view opens; closing the view from that tab goes back to the tab that was open before.
+ * view opens; closing the view from that tab goes to Home, as in the reference (seen 2026-12-27).
  */
 export function useMasterTabInFront(
   /** Id of the tab of the open master view, null in the other views. */
@@ -57,12 +57,9 @@ export function useMasterTabInFront(
   tab: string,
   setTab: (id: string) => void,
 ): void {
-  const [seen, setSeen] = useState<{ master: string | null; back: string }>({
-    master: null,
-    back: tab,
-  });
-  if (seen.master === master) return;
-  setSeen({ master, back: seen.master === null ? tab : seen.back });
+  const [seen, setSeen] = useState<string | null>(null);
+  if (seen === master) return;
+  setSeen(master);
   if (master !== null) setTab(master);
-  else if (tab === seen.master) setTab(seen.back);
+  else if (tab === seen) setTab('home');
 }

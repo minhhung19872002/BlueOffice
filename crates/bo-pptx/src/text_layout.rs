@@ -2828,7 +2828,7 @@ mod tests {
         // Whatever has a place can be drawn.
         let mut drawn = Vec::new();
         draw_text(&body, &bp, &stack, rect, &env, &mut fm, &mut drawn);
-        assert!(!drawn.is_empty());
+        assert_ne!(drawn.len(), 0);
         text_geometry(&body, &bp, &stack, rect, &env, &mut fm)
     }
 

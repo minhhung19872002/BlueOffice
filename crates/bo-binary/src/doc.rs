@@ -1488,10 +1488,7 @@ mod read_tests {
     fn tells_what_it_does_not_read() {
         let lost = |b: &[u8]| Vec::from_iter(read_doc_lost(b).unwrap().1);
         assert_eq!(lost(&build::simple_doc(&["a", "b"], 0, "Arial", 24)), []);
-        assert_eq!(
-            lost(&build::sample_doc()),
-            [DocLost::Fields, DocLost::Numbering]
-        );
+        assert_eq!(lost(&build::sample_doc()), []);
     }
 
     #[test]
@@ -1534,7 +1531,7 @@ mod read_tests {
         assert_eq!(paras[6].props.indent_left, Some(Twips(720)));
         // A4 page setup from the SEPX
         assert_eq!(doc.sections.len(), 1);
-        assert_eq!(doc.sections[0].page, PageSetup::default());
+        assert_eq!(doc.sections[0].page, bo_model::PageSetup::default());
     }
 
     #[test]
@@ -1566,7 +1563,7 @@ mod read_tests {
                 t[i] = val;
             }
             if let Ok(fib) = Fib::parse(&w) {
-                if let Ok(r) = Reader::new(&w, &t, &fib) {
+                if let Ok(mut r) = Reader::new(&w, &t, Vec::new(), &fib) {
                     let _ = r.document();
                 }
             }
@@ -1576,7 +1573,7 @@ mod read_tests {
         fn random_bytes_never_panic(data in proptest::collection::vec(proptest::num::u8::ANY, 0..2048)) {
             let _ = read_doc(&data);
             if let Ok(fib) = Fib::parse(&data) {
-                if let Ok(r) = Reader::new(&data, &data, &fib) {
+                if let Ok(mut r) = Reader::new(&data, &data, data.clone(), &fib) {
                     let _ = r.document();
                 }
             }

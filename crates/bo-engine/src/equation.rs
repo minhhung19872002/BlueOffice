@@ -134,6 +134,11 @@ fn linear_text(nodes: &[Node]) -> Option<&str> {
     }
 }
 
+/// The equation is shown in the linear form.
+pub(crate) fn is_linear(nodes: &[Node]) -> bool {
+    linear_text(nodes).is_some()
+}
+
 /// What the equation editor shows for an equation.
 #[must_use]
 pub fn info(xml: &str, latex: bool) -> Option<EquationInfo> {
@@ -396,6 +401,9 @@ mod tests {
 
     #[test]
     fn every_template_is_drawn_built_up() {
+        let picture = |linear: &str, fonts: &mut bo_text::FontManager| {
+            zone_picture(&build(linear, false, true), fonts)
+        };
         let mut e = crate::Engine::with_bundled_fonts();
         for (id, linear) in TEMPLATES {
             let p = picture(linear, &mut e.fonts).expect(id);

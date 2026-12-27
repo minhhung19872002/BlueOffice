@@ -208,3 +208,167 @@ fn an_equation_goes_into_the_text_of_the_selected_shape() {
     let q = run(&mut back, &json!({"cmd": "equation", "id": id}));
     assert_eq!(q["equation"]["items"][0]["linear"], "x/y");
 }
+
+/// The equations of the selected box in the linear format.
+fn linear(e: &mut Engine) -> Vec<String> {
+    let q = run(e, &json!({"cmd": "equation"}));
+    let items = q["equation"]["items"].as_array().unwrap();
+    items
+        .iter()
+        .map(|i| i["linear"].as_str().unwrap_or_default().to_owned())
+        .collect()
+}
+
+fn type_keys(e: &mut Engine, keys: &str) -> Value {
+    let mut r = Value::Null;
+    for k in keys.chars() {
+        r = run(e, &json!({"cmd": "mathInsert", "text": k.to_string()}));
+    }
+    r
+}
+
+#[test]
+fn an_equation_is_typed_on_the_slide() {
+    let mut e = deck();
+    let r = run(&mut e, &json!({"cmd": "mathNew"}));
+    let m = &r["math"];
+    assert_eq!(m["placeholders"].as_array().unwrap().len(), 1, "{m}");
+    assert_eq!(r["selection"][0]["equation"], true);
+    let (x, w0) = (
+        m["zone"]["cx"].as_f64().unwrap() - m["zone"]["w"].as_f64().unwrap() / 2.0,
+        r["selection"][0]["rect"]["w"].as_f64().unwrap(),
+    );
+
+    // A space builds the fraction; the caret goes on behind it.
+    let r = type_keys(&mut e, "a/b +c");
+    assert_eq!(linear(&mut e), ["a/b+c"]);
+    let m = &r["math"];
+    assert_eq!(m["path"], json!([]));
+    assert_eq!(m["placeholders"], json!([]));
+    // The box grows with what is typed, from its left edge; the caret is at the end of it.
+    let rect = &r["selection"][0]["rect"];
+    let (cx, w) = (rect["cx"].as_f64().unwrap(), rect["w"].as_f64().unwrap());
+    assert!(w > w0 + 10.0, "{w0} {w}");
+    assert!((cx - w / 2.0 - x).abs() < 1.0, "{x} {rect}");
+    let zone = &m["zone"];
+    assert!(
+        (zone["w"].as_f64().unwrap() - w).abs() < 0.5,
+        "{zone} {rect}"
+    );
+    let end = zone["cx"].as_f64().unwrap() + zone["w"].as_f64().unwrap() / 2.0;
+    // An equation of 18 pt keeps 0.08 em free at both ends.
+    let caret = m["caret"][0].as_f64().unwrap();
+    assert!((end - 18.0 * 0.08 - caret).abs() < 0.1, "{m}");
+
+    // What is typed has the look of equations.
+    let xml = slide_xml(&e);
+    let xml = &xml[xml.rfind("<a14:m>").unwrap()..xml.rfind("</a14:m>").unwrap()];
+    assert!(
+        xml.contains("<m:f>") && xml.contains("Cambria Math"),
+        "{xml}"
+    );
+    assert!(!xml.contains("<m:r><m:t>"), "a run without a look: {xml}");
+}
+
+#[test]
+fn keys_move_and_delete_inside_an_equation() {
+    let mut e = deck();
+    run(&mut e, &json!({"cmd": "insertEquation", "text": "a/b"}));
+    let r = run(&mut e, &json!({"cmd": "mathEnter", "end": true}));
+    assert_eq!(
+        (&r["math"]["path"], &r["math"]["offset"]),
+        (&json!([]), &json!(1))
+    );
+    // Left goes into the denominator, Shift+Tab to the numerator.
+    let r = run(&mut e, &json!({"cmd": "mathMove", "motion": "left"}));
+    assert_eq!(r["math"]["path"], json!([[0, 1]]));
+    run(&mut e, &json!({"cmd": "mathMove", "motion": "prev"}));
+    type_keys(&mut e, "x");
+    assert_eq!(linear(&mut e).len(), 1);
+    assert!(linear(&mut e)[0].contains('x'), "{:?}", linear(&mut e));
+    // The first Backspace on a structure selects it, the second takes it away.
+    run(&mut e, &json!({"cmd": "mathMove", "motion": "end"}));
+    let r = run(&mut e, &json!({"cmd": "mathDelete", "back": true}));
+    assert_eq!(r["math"]["selected"], true);
+    assert_eq!(r["math"]["rects"].as_array().unwrap().len(), 1);
+    let r = run(&mut e, &json!({"cmd": "mathDelete", "back": true}));
+    assert_eq!(r["math"]["placeholders"].as_array().unwrap().len(), 1);
+    // Undo brings it back under the caret; an empty equation left behind goes with its box.
+    let r = run(&mut e, &json!({"cmd": "undo"}));
+    assert!(r["math"].is_object());
+    run(&mut e, &json!({"cmd": "redo"}));
+    let boxes = |r: &Value| r["objects"].as_array().map_or(0, Vec::len);
+    let before = boxes(&run(&mut e, &json!({"cmd": "state"})));
+    let r = run(&mut e, &json!({"cmd": "mathMove", "motion": "exit"}));
+    assert!(r["math"].is_null());
+    assert_eq!(boxes(&r), before - 1);
+}
+
+#[test]
+fn a_structure_goes_to_the_caret_or_into_a_new_equation() {
+    let mut e = deck();
+    let r = run(
+        &mut e,
+        &json!({"cmd": "mathStructures", "gallery": "fraction"}),
+    );
+    let first = &r["structures"][0]["items"][0];
+    assert!(first["picture"].is_object());
+    let id = first["id"].clone();
+    let r = run(&mut e, &json!({"cmd": "mathStructure", "id": id}));
+    let m = &r["math"];
+    assert_eq!(m["placeholders"].as_array().unwrap().len(), 2, "{m}");
+    assert_eq!(m["path"], json!([[0, 0]]));
+    type_keys(&mut e, "1");
+    run(&mut e, &json!({"cmd": "mathMove", "motion": "next"}));
+    type_keys(&mut e, "2");
+    assert_eq!(linear(&mut e), ["1/2"]);
+    // Linear and built up again.
+    let r = run(&mut e, &json!({"cmd": "mathFormat", "linear": true}));
+    assert_eq!(r["math"]["linear"], true);
+    let r = run(&mut e, &json!({"cmd": "mathFormat", "linear": false}));
+    assert_eq!(r["math"]["linear"], false);
+    assert_eq!(linear(&mut e), ["1/2"]);
+}
+
+#[test]
+fn a_click_puts_the_caret_into_the_part_of_the_equation_under_it() {
+    let mut e = deck();
+    run(&mut e, &json!({"cmd": "insertEquation", "text": "a/b"}));
+    let r = run(&mut e, &json!({"cmd": "mathEnter"}));
+    let z = r["math"]["zone"].clone();
+    let (cx, cy, h) = (
+        z["cx"].as_f64().unwrap(),
+        z["cy"].as_f64().unwrap(),
+        z["h"].as_f64().unwrap(),
+    );
+    for (y, slot) in [(cy - h * 0.35, 0), (cy + h * 0.35, 1)] {
+        let r = run(&mut e, &json!({"cmd": "mathEnter", "at": [cx, y]}));
+        assert_eq!(r["math"]["path"], json!([[0, slot]]), "{z} {y}");
+    }
+}
+
+#[test]
+fn an_equation_in_a_line_of_text_hands_the_caret_back() {
+    let mut e = deck();
+    let r = run(&mut e, &json!({"cmd": "insertTextBox", "text": "ab"}));
+    let id = r["selection"][0]["id"].clone();
+    run(
+        &mut e,
+        &json!({"cmd": "textSelect", "id": id, "start": 1, "end": 1}),
+    );
+    let r = run(&mut e, &json!({"cmd": "mathNew"}));
+    assert_eq!(r["math"]["id"], id);
+    assert!(r["textEdit"].is_null());
+    type_keys(&mut e, "x");
+    // Out at the right: on in the text, between its letters.
+    let r = run(&mut e, &json!({"cmd": "mathMove", "motion": "right"}));
+    assert!(r["math"].is_null());
+    assert_eq!(r["textEdit"]["start"], 1);
+    let xml = slide_xml(&e);
+    let (a, m, b) = (
+        xml.find("<a:t>a</a:t>").unwrap(),
+        xml.rfind("<a14:m>").unwrap(),
+        xml.rfind("<a:t>b</a:t>").unwrap(),
+    );
+    assert!(a < m && m < b);
+}

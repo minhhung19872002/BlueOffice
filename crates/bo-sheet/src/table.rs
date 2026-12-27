@@ -571,16 +571,13 @@ pub(crate) fn move_filter(t: &mut Table, old: CellRange, m: crate::band::Shift) 
     while let Some((start, end)) = element(af, "filterColumn", from) {
         let new = column(&af[start..end]);
         let id = attr(&af[start..end], "colId").map(|(at, v)| (start + at, v.len()));
-        from = match (new, id) {
-            (Some(new), Some((at, len))) => {
-                let new = new.to_string();
-                af.replace_range(at..at + len, &new);
-                end + new.len() - len
-            }
-            _ => {
-                af.replace_range(start..end, "");
-                start
-            }
+        from = if let (Some(new), Some((at, len))) = (new, id) {
+            let new = new.to_string();
+            af.replace_range(at..at + len, &new);
+            end + new.len() - len
+        } else {
+            af.replace_range(start..end, "");
+            start
         };
     }
     if let Some((start, end)) = element(af, "sortState", 0) {

@@ -4902,15 +4902,14 @@ impl Session {
             };
             let atoms: Vec<Atom> = para::slice(&para::flatten(p), s, e)
                 .into_iter()
-                .filter(|a| match &a.1 {
-                    // §22.1.2.77 oMath: an equation goes with the text.
-                    RunContent::Markup(r) => bo_model::index::is_math_xml(&r.xml),
-                    c => !matches!(
-                        c,
-                        RunContent::CommentStart(_)
+                .filter(|a| {
+                    !matches!(
+                        a.1,
+                        RunContent::Markup(_)
+                            | RunContent::CommentStart(_)
                             | RunContent::CommentEnd(_)
                             | RunContent::CommentRef(_)
-                    ),
+                    )
                 })
                 .collect();
             out.push(Block::Paragraph(Paragraph {

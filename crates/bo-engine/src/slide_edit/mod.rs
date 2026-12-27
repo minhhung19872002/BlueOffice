@@ -3849,7 +3849,7 @@ fn paste_shapes(tx: &mut Tx<'_>, sel: &mut SlideSel, c: &mut clip::Clip, deck: u
     let part_name = s.info.part_name.clone();
     let mut slide_rels = s.info.rels.clone();
     // A pasted chart or diagram has parts of its own.
-    let from: Vec<Rel> = rels.iter().map(|c| c.rel.clone()).collect();
+    let source: Vec<Rel> = rels.iter().map(|c| c.rel.clone()).collect();
     let ids: Vec<String> = nodes.iter().flat_map(clip::rel_ids).collect();
     let mut taken = Vec::new();
     let mut copier = Copier {
@@ -3857,7 +3857,7 @@ fn paste_shapes(tx: &mut Tx<'_>, sel: &mut SlideSel, c: &mut clip::Clip, deck: u
         name: &mut |old| clip::part_like(tx.pres, &mut taken, old),
         new: Vec::new(),
     };
-    let mut map = copier.frames(&ids, (&part_name, &from), &part_name, &mut slide_rels);
+    let mut map = copier.frames(&ids, (&part_name, &source), &part_name, &mut slide_rels);
     let mut new_parts = copier.new;
     for cr in rels {
         if is_frame_part(&cr.rel) {

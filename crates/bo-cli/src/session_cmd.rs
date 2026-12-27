@@ -5,8 +5,8 @@
 //! Lines with `do` are for the session: `{"do":"open","file":F}`, `{"do":"save","file":F}`,
 //! `{"do":"render"}` (lay out every page or slide), and what the applications do without a
 //! JSON command: `{"do":"picture","file":F}` in a document or deck; `{"do":"structure",
-//! "sheet":S,"rows":B,"at":N,"count":N,"delete":B}`, `{"do":"addSheet","name":N}`,
-//! `{"do":"renameSheet","sheet":S,"name":N}` and `{"do":"deleteSheet","sheet":S}` in a
+//! "sheet":S,"rows":B,"at":N,"count":N,"delete":B}`, `{"do":"undo"}`, `{"do":"redo"}`,
+//! `{"do":"addSheet","name":N}`, `{"do":"renameSheet","sheet":S,"name":N}` and `{"do":"deleteSheet","sheet":S}` in a
 //! workbook. Any other line is a command of the open
 //! file: `bo_engine::edit::Command`, `SheetCommand` or `SlideCommand`.
 
@@ -97,13 +97,21 @@ fn step(doc: &mut Option<Document>, line: &str) -> Result<String, Error> {
             }
             Ok("{}".into())
         }
-        Some(what @ ("structure" | "addSheet" | "renameSheet" | "deleteSheet")) => {
+        Some(
+            what @ ("structure" | "undo" | "redo" | "addSheet" | "renameSheet" | "deleteSheet"),
+        ) => {
             let Some(Document::Sheet(e)) = doc.as_mut() else {
                 return Err("no open workbook".into());
             };
             let number = |key: &str| v[key].as_u64().ok_or(format!("no \"{key}\""));
             let name = v["name"].as_str();
             match what {
+                "undo" => {
+                    e.undo()?;
+                }
+                "redo" => {
+                    e.redo()?;
+                }
                 "structure" => {
                     let flag = |key: &str| v[key].as_bool().unwrap_or(false);
                     e.structural(

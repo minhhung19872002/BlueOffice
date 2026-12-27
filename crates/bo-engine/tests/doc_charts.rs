@@ -548,3 +548,122 @@ fn new_charts_have_the_reference_look() {
     assert_eq!(area.matches(r#"<c:majorTickMark val="out"/>"#).count(), 1);
     assert!(xml("pie").contains(r#"<c:legendPos val="b"/>"#));
 }
+
+/// Formats that know neither charts nor SmartArt get them as pictures, with their size and text.
+#[test]
+fn charts_and_smartart_are_pictures_in_other_formats() {
+    for name in ["doc-chart-1", "smartart-02-process"] {
+        let path = format!(
+            "{}/../../tests/corpus/doc/{name}.docx",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let mut e = Engine::with_bundled_fonts();
+        e.open(&std::fs::read(path).unwrap(), "a.docx").unwrap();
+        let odt = e.export_as("odt").unwrap();
+        let read = bo_odf::read_odt(&odt).unwrap();
+        let pictures = read
+            .media
+            .iter()
+            .filter(|(k, b)| k.ends_with(".png") && b.starts_with(b"\x89PNG"));
+        assert!(pictures.count() > 0, "{name}");
+        let html = String::from_utf8(e.export_as("html").unwrap()).unwrap();
+        assert!(html.contains("data:image/png"), "{name}");
+    }
+}
+
+/// ODF 1.3 Part 3, §11: a chart in an `.odt` is a chart object with its data beside its picture.
+#[test]
+fn a_chart_stays_a_chart_through_odt() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/corpus/doc/doc-chart-1.docx"
+    );
+    let mut e = Engine::with_bundled_fonts();
+    e.open(&std::fs::read(path).unwrap(), "a.docx").unwrap();
+    let odt = e.export_as("odt").unwrap();
+    let mut back = Engine::with_bundled_fonts();
+    back.open(&odt, "a.odt").unwrap();
+    let charts = |e: &Engine| {
+        let doc = e.document().unwrap();
+        let mut out = Vec::new();
+        for (k, b) in &doc.media {
+            if bo_model::chart_part::is_chart_name(k) {
+                let c = bo_xlsx::chart_write::parse_chart_part(b, k).unwrap();
+                let data: Vec<_> = c
+                    .plots
+                    .iter()
+                    .flat_map(|p| &p.series)
+                    .map(|s| (s.name.clone(), s.values.clone()))
+                    .collect();
+                out.push((c.title.clone(), c.plots[0].kind.clone(), data));
+            }
+        }
+        out
+    };
+    let (was, is) = (charts(&e), charts(&back));
+    assert_ne!(was.len(), 0);
+    assert_eq!(is, was);
+}
+
+/// Edit Data types into the workbook of the file (§21.2.2.63 externalData): its other sheets and
+/// formulas stay, and a change of the look leaves it as it is.
+#[test]
+fn edit_data_keeps_the_rest_of_the_workbook() {
+    use bo_model::sheet::{Cell, CellValue, Worksheet};
+    const BOOK: &str = "/word/embeddings/chart1.xlsx";
+    let mut e = engine();
+    let first = [[10.0, 20.0], [30.0, 40.0], [50.0, 60.0]];
+    insert(
+        &mut e,
+        json!({"cmd": "insertChart", "kind": "column", "data": grid(first)}),
+    );
+    let mut pkg = Package::read(&e.save_docx().unwrap(), &Limits::default()).unwrap();
+    let mut wb = bo_xlsx::read_xlsx(&pkg.part(BOOK).unwrap().data).unwrap();
+    let sum = Cell::new(CellValue::Number(90.0)).with_formula("SUM(B2:B4)");
+    wb.sheets[0].set_cell(9, 1, sum);
+    let mut notes = Worksheet::new("Notes");
+    notes.set_cell(0, 0, Cell::new(CellValue::Text("keep me".into())));
+    wb.sheets.push(notes);
+    pkg.put_part(BOOK, bo_xlsx::write_xlsx(&wb).unwrap());
+    let file = pkg.write().unwrap();
+
+    let mut e = engine();
+    e.open(&file, "a.docx").unwrap();
+    select_chart(&mut e);
+    let saved = |e: &mut Engine| {
+        let pkg = Package::read(&e.save_docx().unwrap(), &Limits::default()).unwrap();
+        let document = part(&pkg, "/word/document.xml");
+        let rels = pkg.relationships("/word/document.xml").unwrap();
+        let rel = rels
+            .iter()
+            .find(|r| {
+                // The part of the file stays beside the one the edit wrote.
+                r.rel_type == bo_model::chart_part::REL_CHART
+                    && document.contains(&format!("r:id=\"{}\"", r.id))
+            })
+            .unwrap();
+        let chart = bo_opc::resolve_target("/word/document.xml", &rel.target);
+        let book = bo_model::chart_part::workbook_of(&chart);
+        let wb = bo_xlsx::read_xlsx(&pkg.part(&book).unwrap().data).unwrap();
+        (part(&pkg, &chart), wb)
+    };
+    let number =
+        |wb: &bo_model::sheet::Workbook, r, c| wb.sheets[0].cell(r, c).unwrap().value.clone();
+
+    let changed = [[10.0, 20.0], [35.5, 40.0], [50.0, 60.0]];
+    let r = run(&mut e, json!({"cmd": "setChart", "data": grid(changed)}));
+    assert!(r["error"].is_null(), "{r}");
+    let (xml, wb) = saved(&mut e);
+    assert!(xml.contains("<c:v>35.5</c:v>"), "{xml}");
+    assert_eq!(wb.sheets.len(), 2);
+    assert_eq!(number(&wb, 2, 1), CellValue::Number(35.5));
+    assert_eq!(number(&wb, 9, 1), CellValue::Number(95.5));
+
+    let r = run(&mut e, json!({"cmd": "setChart", "title": "Khác"}));
+    assert!(r["error"].is_null(), "{r}");
+    let (xml, wb) = saved(&mut e);
+    assert!(xml.contains("Khác") && xml.contains("<c:v>35.5</c:v>"));
+    assert_eq!(wb.sheets.len(), 2);
+    let sum = wb.sheets[0].cell(9, 1).unwrap().formula.as_ref();
+    assert_eq!(sum.unwrap().text, "SUM(B2:B4)");
+}

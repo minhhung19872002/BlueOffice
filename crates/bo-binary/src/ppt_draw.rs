@@ -553,6 +553,12 @@ pub(crate) struct Props {
     complex: HashMap<u16, Vec<u8>>,
 }
 
+/// Properties that are an IMsoArray (§2.2.49): vertices, segments, adjust handles, guides,
+/// connection sites and their angles, text boxes, colour stops, dashes, the wrap outline.
+const ARRAYS: &[u16] = &[
+    0x0145, 0x0146, 0x0151, 0x0152, 0x0155, 0x0156, 0x0157, 0x0197, 0x01CF, 0x0383,
+];
+
 impl Props {
     pub fn get(&self, id: u16) -> Option<u32> {
         self.simple.get(&id).copied()
@@ -563,7 +569,7 @@ impl Props {
     }
 
     /// A boolean of the property `id` that holds a set of them: its use bit is 16 higher.
-    fn flag(&self, id: u16, bit: u32) -> Option<bool> {
+    pub fn flag(&self, id: u16, bit: u32) -> Option<bool> {
         let v = self.get(id)?;
         (v & (1 << (bit + 16)) != 0).then_some(v & (1 << bit) != 0)
     }
@@ -585,7 +591,7 @@ impl Props {
 
     /// Reads the property table of an OfficeArtFOPT (§2.2.9): the values, then the data of the
     /// complex ones in the same order.
-    fn read(&mut self, h: &Hdr, body: &[u8]) {
+    pub fn read(&mut self, h: &Hdr, body: &[u8]) {
         let count = usize::from(h.instance);
         let mut at = count * 6;
         for k in 0..count {
@@ -596,7 +602,15 @@ impl Props {
                 self.set(id & 0x3FFF, v);
                 continue;
             }
-            let end = at.saturating_add(v as usize);
+            let mut len = v as usize;
+            if let Some(b) = body.get(at..).filter(|_| ARRAYS.contains(&(id & 0x3FFF))) {
+                // Office writes some arrays with a length that leaves out their six byte head:
+                // the properties after them would begin inside the array.
+                if crate::ppt_geom::array_len(b) == Some(len.saturating_add(6)) {
+                    len += 6;
+                }
+            }
+            let end = at.saturating_add(len);
             let Some(data) = body.get(at..end) else {
                 break;
             };
@@ -605,20 +619,27 @@ impl Props {
         }
     }
 
+    /// The words of a property that is text.
+    pub fn words(&self, id: u16) -> Option<String> {
+        let s = utf16(self.complex(id)?);
+        let s = s.trim_end_matches('\0');
+        (!s.is_empty()).then(|| s.to_owned())
+    }
+
     /// Angle or share in 16.16 fixed point.
-    fn fixed(&self, id: u16) -> Option<f64> {
+    pub fn fixed(&self, id: u16) -> Option<f64> {
         self.get(id).map(|v| f64::from(v.cast_signed()) / 65_536.0)
     }
 
     /// Opacity in 1/1000 %.
     #[allow(clippy::cast_possible_truncation)]
-    fn opacity(&self, id: u16) -> i32 {
+    pub fn opacity(&self, id: u16) -> i32 {
         self.fixed(id)
             .map_or(100_000, |v| (v.clamp(0.0, 1.0) * 100_000.0).round() as i32)
     }
 
     /// A length in EMU.
-    fn emu(&self, id: u16) -> Option<i64> {
+    pub fn emu(&self, id: u16) -> Option<i64> {
         self.get(id).map(|v| i64::from(v.cast_signed()))
     }
 }
@@ -703,7 +724,7 @@ pub(crate) fn drawing_group(
 }
 
 /// The picture of an OfficeArtFBSE: embedded BLIP or `Pictures` stream at `foDelay`.
-fn fbse_picture(fbse: &[u8], pictures_stream: Option<&[u8]>) -> Option<PptPicture> {
+pub(crate) fn fbse_picture(fbse: &[u8], pictures_stream: Option<&[u8]>) -> Option<PptPicture> {
     let size = u32_at(fbse, 20).ok()? as usize;
     let fo_delay = u32_at(fbse, 28).ok()? as usize;
     let cb_name = usize::from(*fbse.get(33)?);
@@ -717,7 +738,7 @@ fn fbse_picture(fbse: &[u8], pictures_stream: Option<&[u8]>) -> Option<PptPictur
 }
 
 /// OfficeArtBlip (§2.2.23): PNG, JPEG, TIFF, DIB and metafiles.
-fn blip_picture(rec: &[u8]) -> Option<PptPicture> {
+pub(crate) fn blip_picture(rec: &[u8]) -> Option<PptPicture> {
     let h = crate::ppt::header(rec, 0).ok()?;
     let body = rec.get(8..8usize.checked_add(h.len)?)?;
     // One UID, or two for the odd instances.
@@ -1225,7 +1246,7 @@ const PICTURE_FRAME: u16 = 75;
 
 /// The fill (§2.3.7) the properties give.
 #[allow(clippy::cast_possible_truncation)]
-fn fill(props: &Props, env: &Env<'_>) -> Option<PptFill> {
+pub(crate) fn fill(props: &Props, env: &Env<'_>) -> Option<PptFill> {
     let own = |id: u16, or: u32| colorref(props.get(id).unwrap_or(or), env.scheme);
     let (fore, back) = (own(0x0181, 0x00FF_FFFF), own(0x0183, 0x00FF_FFFF));
     let picture = || {
@@ -1303,7 +1324,7 @@ fn shade_stops(props: &Props, env: &Env<'_>) -> Option<Vec<(i32, u32)>> {
 }
 
 /// The outline (§2.3.8) the properties give.
-fn line(props: &Props, scheme: &[u32; 8]) -> PptLine {
+pub(crate) fn line(props: &Props, scheme: &[u32; 8]) -> PptLine {
     // MSOLINEDASHING (§2.4.15) → ECMA-376 Part 1, §20.1.10.49 ST_PresetLineDashVal.
     const DASHES: [&str; 10] = [
         "sysDash",
@@ -1751,6 +1772,32 @@ pub(crate) mod tests {
                 list: &[],
             },
         )
+    }
+
+    /// Office gives some arrays a length without their head of six bytes; the name after one is
+    /// the name all the same.
+    #[test]
+    fn the_property_after_an_array_begins_where_the_array_ends() {
+        let array = [2, 0, 2, 0, 2, 0, 0x00, 0x40, 0x00, 0x80];
+        let name: Vec<u8> = "Hình\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        for len in [array.len(), array.len() - 6] {
+            let mut body = Vec::new();
+            for (id, n) in [(0x8146_u16, len), (0x8380, name.len())] {
+                body.extend(id.to_le_bytes());
+                body.extend(u32::try_from(n).unwrap().to_le_bytes());
+            }
+            body.extend(array);
+            body.extend(&name);
+            let mut p = Props::default();
+            let h = Hdr {
+                ver: 3,
+                instance: 2,
+                typ: 0xF00B,
+                len: body.len(),
+            };
+            p.read(&h, &body);
+            assert_eq!(p.complex(0x0380), Some(name.as_slice()), "{len}");
+        }
     }
 
     #[test]

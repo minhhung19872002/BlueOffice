@@ -5915,10 +5915,13 @@
       "pptRecovered": "This file is damaged. Its slides were found by searching the file: some content can be missing, the order can differ, and slides that had been deleted can be among them. Check them before you share the file.",
       "media": "sound and video files",
       "animations": "animations of old versions",
+      "docNotice": "This document has parts BlueDoc cannot show yet: {{parts}}. The original file stays as it is; saving makes a new .docx file without them.",
       "objects": "embedded objects (only their picture stays)"
     }
   },
   "sign": {
+    "signedFile": "This file is digitally signed. Saving it after a change removes the signatures.",
+    "changeRemoves": "Saving after a change removes the signatures.",
     "title": "Digitally sign the document",
     "titlePdf": "Export a digitally signed PDF",
     "signer": "Signer",

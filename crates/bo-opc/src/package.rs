@@ -197,6 +197,14 @@ impl Package {
             .chain(self.parts.iter().filter(|p| p.name != CONTENT_TYPES));
         for p in ordered {
             w.start_file(p.name.trim_start_matches('/'), opts)?;
+            // VML has another meaning of `x` than the parts beside it.
+            let vml = |n: &str| n.to_ascii_lowercase().ends_with(".vml");
+            let alike = |q: &&Part| vml(&q.name) == vml(&p.name);
+            let bound = |prefix: &str| {
+                let parts = self.parts.iter().filter(alike).map(|q| q.data.as_slice());
+                crate::namespaces::bound(parts, prefix)
+            };
+            let _ = &bound;
             let u = crate::namespaces::undeclared(&p.data);
             assert!(u.is_empty(), "UNDECLARED {} {u:?}", p.name);
             w.write_all(&p.data)?;

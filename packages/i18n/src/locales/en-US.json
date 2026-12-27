@@ -24642,6 +24642,11 @@
     "reroute": "Reroute Connectors"
   },
   "slideMenus": {
+    "moreVariations": "More Variations",
+    "recolorDark": "{{name}}, Dark",
+    "recolorLight": "{{name}}, Light",
+    "pictureLayout": "Picture Layout",
+    "removeCaptions": "Remove All Captions",
     "clear": "Clear",
     "transparentColor": "Set Transparent Color",
     "correctionsOptions": "Picture Corrections Options…",

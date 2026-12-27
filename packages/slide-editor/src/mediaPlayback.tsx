@@ -32,6 +32,7 @@ export const MEDIA_COMMANDS = [
   'media.bookmarks',
   'media.captionsInsert',
   'media.captionsManage',
+  'media.captionsRemove',
   'media.loop',
   'media.rewind',
   'media.hide',
@@ -754,6 +755,9 @@ export function useMediaTools(host: MediaToolsHost): { tabs: RibbonTab[]; dialog
     'media.trim': () => setOpen({ kind: 'trim' }),
     'media.bookmarks': () => setOpen({ kind: 'bookmarks' }),
     'media.captionsManage': () => setOpen({ kind: 'captions' }),
+    'media.captionsRemove': () => {
+      if (clip) void run({ cmd: 'mediaCaptionRemove', id: clip.id });
+    },
     'media.captionsInsert': () => {
       void (async () => {
         const f = await hostRef.current.pickFile(['.vtt']);
@@ -974,6 +978,10 @@ export function useMediaTools(host: MediaToolsHost): { tabs: RibbonTab[]; dialog
               {
                 ...button('media.captionsManage', t('slideMedia.captionsManage'), undefined),
                 iconName: 'media.captions',
+              },
+              {
+                ...button('media.captionsRemove', t('slideMenus.removeCaptions'), undefined),
+                enabled: enabled && pb.captions.length > 0,
               },
             ],
           },

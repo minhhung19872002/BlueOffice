@@ -280,7 +280,10 @@ pub fn cmd_insert_smartart(
 ) -> R<()> {
     let cat = Layout::parse(layout).ok_or(EditError::Refused("badSmartArt"))?;
     let lk = look(Look::default(), colors, style).map_err(EditError::Refused)?;
-    if items.iter().all(|i| i.text.trim().is_empty()) {
+    if items
+        .iter()
+        .all(|i| i.text.trim().is_empty() && i.picture.is_none())
+    {
         return Err(EditError::Refused("badSmartArt"));
     }
     let (nodes, pictures) = nodes_of(tx, items, &Vec::new())?;

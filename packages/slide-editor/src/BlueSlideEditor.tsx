@@ -3019,7 +3019,7 @@ function SlideEditorInner({
       shortcut: 'Ctrl+N',
       run: () =>
         guard(async () => {
-          if (!(await mayLeave())) return;
+          if (!(await leaving.current())) return;
           await ctrl.idle();
           await engine.init();
           const made = await engine.slideCommand({ cmd: 'newDeck', lang: uiLang });

@@ -1063,7 +1063,7 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
             menuContent: (close) => (
               <ToDiagramPanel
                 t={t}
-                items={new Map(diagrams.map((i) => [i.id, i]))}
+                items={new Map(diagrams.map((i) => [i.id.split('.').at(-1) ?? '', i]))}
                 load={c.diagrams ?? (() => Promise.resolve([]))}
                 close={close}
               />

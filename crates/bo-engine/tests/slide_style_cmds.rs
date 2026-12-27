@@ -315,6 +315,50 @@ fn reset_puts_placeholders_back_to_the_layout() {
 }
 
 #[test]
+fn pictures_become_a_smartart_in_their_place() {
+    let png = |rgb: [u8; 3]| {
+        let px: Vec<u8> = (0..8).flat_map(|_| [rgb[0], rgb[1], rgb[2], 255]).collect();
+        bo_model3d::scene::encode_png(4, 2, &px)
+    };
+    let mut e = open();
+    run(&mut e, r#"{"cmd":"goTo","slide":1}"#);
+    let mut ids = Vec::new();
+    for (i, rgb) in [[200, 0, 0], [0, 0, 200]].into_iter().enumerate() {
+        let r = e
+            .slide_insert_picture(png(rgb), &format!("{i}.png"))
+            .unwrap();
+        ids.push(r.selection[0].id);
+    }
+    let before = shapes(&e, 1).to_vec();
+    run(
+        &mut e,
+        &format!(r#"{{"cmd":"select","ids":[{},{}]}}"#, ids[0], ids[1]),
+    );
+    let r = run(
+        &mut e,
+        r#"{"cmd":"picturesToSmartArt","layout":"pictureStrip"}"#,
+    );
+    // One frame in the place of the two, an entry with its picture for each.
+    assert_eq!(shapes(&e, 1).len(), before.len() - 1);
+    assert_eq!(r["smartart"]["layout"], "pictureStrip");
+    let items = r["smartart"]["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2);
+    assert!(items
+        .iter()
+        .all(|i| i["picture"].is_string() && i["text"] == ""));
+    let back = reopen(&e, "picture-smartart");
+    assert!(matches!(shapes(&back, 1).last(), Some(ShapeNode::Frame(_))));
+    run(&mut e, r#"{"cmd":"undo"}"#);
+    assert_eq!(shapes(&e, 1), &before[..]);
+    // Only pictures.
+    run(&mut e, r#"{"cmd":"selectAll"}"#);
+    assert_eq!(
+        try_run(&mut e, r#"{"cmd":"picturesToSmartArt","layout":"picture"}"#)["error"],
+        "noPicture"
+    );
+}
+
+#[test]
 fn text_becomes_a_smartart_in_its_place() {
     let mut e = open();
     run(&mut e, r#"{"cmd":"goTo","slide":1}"#);

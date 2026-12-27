@@ -24642,6 +24642,11 @@
     "reroute": "Đi lại đường nối"
   },
   "slideMenus": {
+    "moreVariations": "Biến thể khác",
+    "recolorDark": "{{name}}, đậm",
+    "recolorLight": "{{name}}, nhạt",
+    "pictureLayout": "Bố cục ảnh",
+    "removeCaptions": "Gỡ mọi phụ đề",
     "clear": "Xoá",
     "transparentColor": "Đặt màu trong suốt",
     "correctionsOptions": "Tuỳ chọn hiệu chỉnh ảnh…",

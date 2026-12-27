@@ -293,6 +293,8 @@ export interface FormatState {
   themeFont?: string;
   sizeHalfPoints: number | null;
   color: string | null;
+  /** Theme colour of `color`: `accent1`, `accent1+33` (w:themeTint), `text1-BF` (w:themeShade). */
+  colorTheme?: string;
   highlight: string | null;
   align: Alignment;
   style: string | null;
@@ -309,6 +311,8 @@ export interface FormatState {
   lineSpacing?: { rule: LineRule; value: number };
   tabs?: TabSpec[];
   shading?: string | null;
+  /** Theme colour of `shading`, as `colorTheme`. */
+  shadingTheme?: string;
   section?: SectionState;
   table?: TableState | null;
   /** Floating picture at the selection (mirrors `bo_edit::picture::PictureState`). */
@@ -346,6 +350,8 @@ export interface FormatState {
   advanced?: CharAdvanced;
   /** Target of the hyperlink at the caret (§17.16.22 hyperlink). */
   link?: string;
+  /** Its screen tip and target frame. */
+  linkExtra?: { tip?: string; frame?: string };
 }
 
 /** Position of a floating picture in points (§20.4.2.10 positionH / §20.4.2.11 positionV). */
@@ -421,6 +427,8 @@ export interface TableState {
   col: number;
   headerRow: boolean;
   shading: string | null;
+  /** Theme colour of `shading`, as `FormatState.colorTheme`. */
+  shadingTheme?: string;
   align: Alignment;
   widthPct: number | null;
   width: number;
@@ -476,11 +484,25 @@ export interface TableState {
 /** §17.18.93 ST_TextDirection (transitional names). */
 export type TextDirection = 'lrTb' | 'tbRl' | 'btLr' | 'lrTbV' | 'tbRlV' | 'tbLrV';
 
+/** Sort Text (mirrors `bo_edit::sort_text::TextSort`). */
+export interface TextSort {
+  /** Up to three; `field` (0-based) of the paragraph, else all of it. */
+  keys: { field?: number; by: 'text' | 'number' | 'date'; descending: boolean }[];
+  /** Between the fields: a tab when empty. */
+  separator?: string;
+  /** The first paragraph stays. */
+  header?: boolean;
+  caseSensitive?: boolean;
+  dayFirst?: boolean;
+  /** Letters with marks count as their base letter (English order). */
+  plainLetters?: boolean;
+}
+
 /** One level of a table sort (mirrors `bo_edit::table_tools::SortKey`). */
 export interface TableSortKey {
   /** Grid column, 0-based. */
   column: number;
-  kind: 'text' | 'number' | 'date';
+  kind: 'text' | 'textCase' | 'number' | 'date';
   descending: boolean;
 }
 
@@ -654,6 +676,25 @@ export type TableEdit =
 export type NotePos = 'pageBottom' | 'beneathText' | 'sectEnd' | 'docEnd';
 /** §17.18.74 note numbering restart. */
 export type NoteRestart = 'continuous' | 'eachSect' | 'eachPage';
+
+/** Numbering and placement of footnotes or endnotes (§17.11.11, §17.11.4). */
+export interface NoteOptions {
+  pos?: NotePos | null;
+  /** §17.18.59 ST_NumberFormat. */
+  fmt?: string | null;
+  start?: number | null;
+  restart?: NoteRestart | null;
+}
+
+/** Number format of captions (§17.16.4.3.1). */
+export type CaptionFormat = 'ARABIC' | 'alphabetic' | 'ALPHABETIC' | 'roman' | 'ROMAN';
+
+/** A kind of caption: SEQ identifier, next number at the caret, format. */
+export interface CaptionSeq {
+  seq: string;
+  next: number;
+  format: CaptionFormat;
+}
 
 /**
  * Open header/footer or footnote/endnote editor, edited in place on the page
@@ -1081,6 +1122,8 @@ export type EditCommand =
   | DocSmartArtCommand
   | DocChartCommand
   | { cmd: 'state' | 'selectAll' | 'deleteBackward' | 'deleteForward' | 'splitParagraph' }
+  /** Language of the texts charts generate: drawn only, never stored in the file. */
+  | { cmd: 'setUiLanguage'; language: string }
   | { cmd: 'insertStyleSeparator' | 'autoFormatDocument' }
   | { cmd: 'undo' | 'redo' | 'insertPageBreak' | 'insertColumnBreak' | 'copy' | 'cut' }
   /** Insert › Cover Page: the cover at the document's start (replaces the current one). */
@@ -1114,6 +1157,17 @@ export type EditCommand =
   | { cmd: 'deleteWordBackward' }
   | { cmd: 'deleteWordForward' }
   | { cmd: 'setLink'; target: string; display?: string }
+  /** Link dialog: to `target` or to the heading in paragraph `heading` (mirrors `LinkSpec`). */
+  | {
+      cmd: 'setLinkWith';
+      target?: string;
+      heading?: number;
+      display?: string;
+      /** Shown when nothing is selected and `display` is empty. */
+      name?: string;
+      tip?: string;
+      frame?: string;
+    }
   | {
       cmd: 'changeCase';
       mode: 'sentence' | 'lower' | 'upper' | 'title' | 'toggle' | 'cycle';
@@ -1126,6 +1180,7 @@ export type EditCommand =
       by?: 'text' | 'number' | 'date';
       dayFirst?: boolean;
     }
+  | ({ cmd: 'sortText' } & TextSort)
   | { cmd: 'move'; motion: Motion; extend?: boolean }
   | { cmd: 'insertText'; text: string }
   | { cmd: 'formatText'; format: CharFormat }
@@ -1173,13 +1228,8 @@ export type EditCommand =
   | {
       cmd: 'setNoteOptions';
       endnote?: boolean;
-      options: {
-        pos?: NotePos;
-        fmt?: string;
-        start?: number;
-        restart?: NoteRestart;
-      };
-      scope?: 'section' | 'document';
+      options: NoteOptions;
+      scope?: 'section' | 'document' | 'forward';
     }
   | { cmd: 'editHeaderFooter'; page: number; header: boolean }
   /** Spelling as you type (CORE-SPELL-004): marks, word at a point, ignore / add, on-off. */
@@ -1301,7 +1351,26 @@ export type EditCommand =
   | { cmd: 'deleteComments'; ids: number[] }
   | { cmd: 'mergeUpdateLabels' }
   | { cmd: 'nextComment'; forward: boolean }
-  | { cmd: 'insertToc' | 'crossReferenceTargets' }
+  | { cmd: 'crossReferenceTargets' }
+  /**
+   * References › Table of Contents (TOC, §17.16.5.68): the usual one without choices. `control`:
+   * a table of the gallery, in its content control; `replace`: in place of the one there is;
+   * `manual`: entries typed by hand instead of a field, the text of each level.
+   */
+  | {
+      cmd: 'insertToc';
+      spec?: Partial<TocSpec> & { format?: string };
+      title?: string;
+      control?: boolean;
+      replace?: boolean;
+      manual?: string[];
+    }
+  /** The document's table of contents for the dialogs (`toc`). */
+  | { cmd: 'tocState' }
+  /** Update the table of contents: only its page numbers (`pages`) or all of it. */
+  | { cmd: 'updateToc'; pages?: boolean }
+  /** Mark an entry of the table of contents after the selection (TC, §17.16.5.66). */
+  | { cmd: 'markTocEntry'; text: string; level: number }
   /** References › Table of Contents › Remove Table of Contents. */
   | { cmd: 'removeToc' }
   /**
@@ -1393,6 +1462,23 @@ export type EditCommand =
   /** Stop the editing restriction (the password must match). */
   | { cmd: 'unprotectDocument'; password?: string | null }
   | { cmd: 'insertCaption'; label: string; text: string }
+  /** The Caption dialog: `text` follows the number as typed; `format` for all of the label. */
+  | {
+      cmd: 'insertCaptionWith';
+      label: string;
+      text?: string;
+      above?: boolean;
+      excludeLabel?: boolean;
+      format?: CaptionFormat;
+    }
+  /** The kinds of captions in the document (`captions`). */
+  | { cmd: 'captionState' }
+  /** Numbering and placement of the notes at the caret (`noteSetup`). */
+  | { cmd: 'noteSetup' }
+  /** Shift+F5: the caret goes to the place of the edit before. */
+  | { cmd: 'goToLastEdit' }
+  /** Where Go To can move (`places`). */
+  | { cmd: 'goToPlaces'; kind: 'line' | 'table' | 'field' | 'equation' }
   /** Insert a table of figures (`TOC \c`), an index (`INDEX`) or a table of authorities (`TOA`). */
   | {
       cmd: 'insertReferenceTable';
@@ -1601,9 +1687,45 @@ export interface WatermarkSpec {
   washout?: boolean;
 }
 
+/** Leader before the right-aligned page numbers of a table (§17.18.85 ST_TabTlc). */
+export type TocLeader = 'none' | 'dot' | 'hyphen' | 'underscore';
+
+/** The choices of the Table of Contents dialog (mirrors `bo_edit::toc::TocSpec`). */
+export interface TocSpec {
+  /** Heading levels shown, 1 to this one. */
+  levels: number;
+  /** Built from the headings (`\o`), from other styles (`\t`), outline levels (`\u`), TC fields. */
+  headings: boolean;
+  styles: { style: string; level: number }[];
+  outline: boolean;
+  entries: boolean;
+  pageNumbers: boolean;
+  rightAlign: boolean;
+  leader: TocLeader;
+  links: boolean;
+}
+
+/** The document's table of contents (mirrors `bo_edit::toc::TocState`). */
+export interface TocState {
+  exists: boolean;
+  atCaret: boolean;
+  /** The choices of the one at the caret, else of the first, else the usual ones. */
+  spec: TocSpec;
+  /** Paragraph styles by name; `level`: that of a heading. */
+  styles: { name: string; level?: number }[];
+}
+
 /** Design tab state (mirrors `bo_engine::design::DesignState`). */
 export interface DesignState {
   pageColor: string | null;
+  /** Theme colour of `pageColor`, as `FormatState.colorTheme`. */
+  pageColorTheme?: string;
+  /**
+   * Colours of the document's theme by `ST_ThemeColor` value (§17.18.97): background 1, text 1,
+   * background 2, text 2, accents 1 to 6. A colour in a command is `RRGGBB` or, for a theme
+   * colour, `RRGGBB@accent1` with `+TT` (tint) or `-SS` (shade).
+   */
+  themeColors?: [name: string, hex: string][];
   /** Families of the theme fonts `+Headings` and `+Body`. */
   headingFont?: string;
   bodyFont?: string;
@@ -1919,6 +2041,14 @@ export interface EditResult {
   control?: ControlInfo;
   /** ASK / FILLIN questions of `fieldPrompts`. */
   fieldPrompts?: import('./mailMerge').MergePrompt[];
+  /** Kinds of captions in the document (`captionState`). */
+  captions?: CaptionSeq[];
+  /** Footnote and endnote options at the caret (`noteSetup`). */
+  noteSetup?: { footnotes: NoteOptions; endnotes: NoteOptions };
+  /** Places Go To can move to (`goToPlaces`). */
+  places?: Pos[];
+  /** The table of contents (`tocState`). */
+  toc?: TocState;
   /** The field the selection covers or the caret touches. */
   field?: FieldAtCaret;
   /** The legacy form field at the caret. */
@@ -2734,6 +2864,8 @@ export type SlideCommand =
   /** Reuse slides of another deck (SLIDE-ALBUM-001) → `reuse`. */
   | import('./slideReuse').SlideReuseCommand
   | { cmd: 'state' | 'selectAll' | 'delete' | 'duplicate' | 'group' | 'ungroup' }
+  /** Language of the texts charts generate: drawn only, never stored in the file. */
+  | { cmd: 'setUiLanguage'; language: string }
   /** File › Info document properties (CORE-UI-002) → `docProperties`. */
   | import('./docProperties').DocPropertiesCommand
   /** Check document (CORE-INSPECT-001) → `inspection`. */
@@ -2904,6 +3036,17 @@ export type SlideCommand =
     }
   /** Chart Design gallery of the selected chart (answer in `chartGallery`). */
   | { cmd: 'chartGallery'; id?: number; width?: number; height?: number }
+  /** The equations of a box in the linear format and the templates of new ones (`equation`). */
+  | { cmd: 'equation'; id?: number }
+  /** A box with an equation typed as UnicodeMath or LaTeX. */
+  | {
+      cmd: 'insertEquation';
+      text: string;
+      latex?: boolean;
+      rect?: { x: number; y: number; w: number; h: number };
+    }
+  /** New content of equation `index` of a box; its size and colour stay. */
+  | { cmd: 'setEquation'; id?: number; index?: number; text: string; latex?: boolean }
   /** Cells of the embedded workbook the chart plots, or would plot over `range` (`chartSource`). */
   | { cmd: 'chartSource'; id?: number; range?: string; byRow?: boolean }
   /** Plot other cells; nothing given = read the present ones again (Refresh Data). */
@@ -3719,6 +3862,8 @@ export interface SlideEditResult {
   chartGallery?: import('./chartDesign').ChartGallery;
   /** SVG picture (`chartPreview`). */
   chartPreview?: string;
+  /** Answer of `equation`: `null` items are equations the linear format cannot hold. */
+  equation?: { id: number | null; items: (EquationInfo | null)[]; templates: EquationTemplate[] };
   /** Answer of `chartSource`. */
   chartSource?: {
     range: string | null;
@@ -4189,6 +4334,11 @@ export interface WindowManager {
   focus?(): Promise<void>;
   /** Hides or shows this window (View › Hide); absent where a page cannot (browser tabs). */
   setVisible?(visible: boolean): Promise<void>;
+  /**
+   * File › Close, after the question about unsaved changes: the window goes when others are
+   * open, else it stays without a document. Set by the shell; absent where a host decides.
+   */
+  closeDocument?(): Promise<void>;
   /** Asks before unsaved work is lost; one per window (absent: the editor keeps its own). */
   readonly leave?: import('./unsaved').LeaveGuard;
   /**
@@ -4458,8 +4608,11 @@ export type UpdateStatus =
 /** Application updates (desktop only). */
 export interface UpdateService {
   check(): Promise<UpdateStatus>;
-  /** Downloads, verifies and installs the announced update, then restarts the app. */
-  install(): Promise<void>;
+  /**
+   * Downloads and verifies the announced update, asks every window about unsaved changes,
+   * installs and restarts the app. `false`: a window stays open, nothing was installed.
+   */
+  install(): Promise<boolean>;
 }
 
 /**

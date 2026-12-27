@@ -89,6 +89,22 @@ export class SlideController {
     return p;
   }
 
+  /** Generated texts follow the language of the interface; without a deck only later ones. */
+  setUiLanguage(language: string): Promise<void> {
+    const p = this.queue.then(async () => {
+      try {
+        const r = await this.engine.slideCommand({ cmd: 'setUiLanguage', language });
+        if (!r.dirty.length) return;
+        this.last = r;
+        this.onResult(r);
+      } catch {
+        // No deck is open: there is nothing to draw again.
+      }
+    });
+    this.queue = p;
+    return p;
+  }
+
   /** Send the last repeatable command again (F4); null when there is none. */
   repeat(): Promise<SlideEditResult | null> {
     const c = this.repeats.get();

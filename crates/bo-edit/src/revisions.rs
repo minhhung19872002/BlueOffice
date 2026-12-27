@@ -1011,6 +1011,7 @@ fn resolve_paragraph(p: &Paragraph, f: Filter<'_>, accept: bool) -> (Paragraph, 
                     ins: props.ins,
                     del: props.del,
                     link: props.link,
+                    link_extra: props.link_extra,
                     change: None,
                     ..c.old.without_revisions()
                 }

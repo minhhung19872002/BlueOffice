@@ -472,6 +472,7 @@ fn the_first_part_of_a_row_grows_with_merged_text() {
     let Some(Block::Table(t)) = blocks.last_mut() else {
         unreachable!()
     };
+    t.props.fixed_layout = true;
     // One line, then a paragraph of two lines that stay together.
     let mut two = para("RR aaaaaaaaaaaaaaaa bbbbbbbbbbbb", Vec::new());
     two.props.widow_control = Some(true);
@@ -534,4 +535,33 @@ fn justified_east_asian_text_fills_the_line() {
         even[..9].iter().all(|w| near(*w, 6.0 + 5.0 / 9.0)),
         "{even:?}"
     );
+}
+
+/// The first line needs its whole height above a top-and-bottom object, the room of its
+/// multiple line spacing included, or both go to the next page.
+#[test]
+fn a_line_above_an_object_needs_its_spacing_too() {
+    let (n, over) = page_lines();
+    // Ten lines of room; the object leaves `above` points of them.
+    for (above, page) in [(14.0f32, 1), (19.0, 0)] {
+        let room = 120.0 + over;
+        let b = text_box(
+            (0.0, 60.0),
+            (140.0, room - above),
+            Wrap::TopAndBottom,
+            false,
+        );
+        let mut blocks = after(n - 10, "body", b);
+        let Some(Block::Paragraph(p)) = blocks.last_mut() else {
+            unreachable!()
+        };
+        // Courier New 10 pt: 11.3 pt a line, half as much again between them.
+        p.props.line_spacing = Some(LineSpacing::Auto(360));
+        let l = lay(blocks, 15);
+        assert_eq!(
+            (shape(&l).0, starts(&l, "body")[0].0),
+            (page, page),
+            "{above}"
+        );
+    }
 }

@@ -118,6 +118,7 @@ export const DOC_COMMENT_COMMANDS: ReadonlySet<string> = new Set([
 /** BlueSlide commands that do not change the presentation. */
 export const SLIDE_READ_COMMANDS: ReadonlySet<string> = new Set([
   'state',
+  'setUiLanguage',
   'goTo',
   'select',
   'selectRect',
@@ -145,6 +146,7 @@ export const SLIDE_READ_COMMANDS: ReadonlySet<string> = new Set([
   'chartGallery',
   'chartPreview',
   'chartSource',
+  'equation',
   // Diagram layout thumbnails and the node under a point (CORE-SMART-004).
   'smartArtPreviews',
   'smartArtNodeAt',

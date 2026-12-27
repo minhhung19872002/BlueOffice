@@ -93,6 +93,11 @@ impl EastAsian {
         }
     }
 
+    /// Whether the language has signs of its own rules.
+    pub(crate) fn has_signs(self) -> bool {
+        !matches!(self, EastAsian::Unknown | EastAsian::Korean)
+    }
+
     /// Whether `sign` after the East Asian character `before` may stand past the line end.
     pub(crate) fn hangs(self, before: char, sign: char) -> bool {
         is_wide(before) && self.signs().2.contains(sign)
@@ -102,10 +107,7 @@ impl EastAsian {
 /// Byte offsets where a line of `text` may end, ascending; the last is its length.
 pub(crate) fn opportunities(text: &str, rules: EastAsian) -> Vec<usize> {
     let mut out = divisions(text, rules);
-    if !matches!(
-        rules,
-        EastAsian::Japanese | EastAsian::Simplified | EastAsian::Traditional
-    ) {
+    if !rules.has_signs() {
         return out;
     }
     let (no_start, no_end, _) = rules.signs();

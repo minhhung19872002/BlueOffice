@@ -23,4 +23,4 @@ for n,d in R.items():
     a,b=s.median(d['old']),s.median(d['new']);c,e=min(d['old']),min(d['new'])
     print(f"SPEED {n:46}{a:10.3f}{b:10.3f}{100*(b/a-1):10.1f}{100*(e/c-1):10.1f}")
 P
-for i in 1 2; do for v in old new; do d=$NEW; [ $v = old ] && d=$OLD; echo "BENCH $v"; (cd $d; cargo bench -q -p bo-layout; cargo bench -q -p bo-engine --bench doc_typing) 2>&1 | grep -E 'time:|pages' ; done; done
+for i in 1; do for v in old new; do d=$NEW; [ $v = old ] && d=$OLD; echo "BENCH $v"; (cd $d; cargo bench -q -p bo-layout; cargo bench -q -p bo-engine --bench doc_typing) 2>&1 | grep -E 'time:|pages' ; done; done

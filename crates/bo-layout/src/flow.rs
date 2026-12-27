@@ -2243,9 +2243,7 @@ impl Flow {
     /// (measured, layout round 18: 600 places).
     fn pushes_text_off(&self, pb: &ParaBlock, a: &bo_model::Anchor, at: f32, below: f32) -> bool {
         let above = at - a.dist[0].to_pt() - a.effect[1].to_pt();
-        if a.wrap != bo_model::Wrap::TopAndBottom
-            || pb.lines.first().is_none_or(|l| above >= l.text_h)
-        {
+        if a.wrap != bo_model::Wrap::TopAndBottom || pb.lines.first().is_none_or(|l| above >= l.h) {
             return false;
         }
         let top = self.y + below + a.dist[1].to_pt() + a.effect[3].to_pt();
@@ -3114,6 +3112,20 @@ impl Flow {
         let mut start = 0;
         let mut idx = 0;
         while idx < tb.rows.len() {
+            let whole = &tb.rows[idx];
+            let plain = |c: &CellBox| !c.continued && c.rows_spanned < 2;
+            if carries.is_empty() && whole.cells.iter().all(plain) && !row_keeps(ctx.doc, &tb, idx)
+            {
+                // Most rows: placed as they are, without a copy to cut.
+                let (add, slack) = self.notes_need(ctx, &row_notes(whole))?;
+                let y = self.skip_excl(self.y, whole.h);
+                if self.fits(y, whole.h + whole.closing, add, slack) {
+                    self.y = y;
+                    self.place_row(ctx, row_band(whole, whole.h, tb.x, false, false), false)?;
+                    idx += 1;
+                    continue;
+                }
+            }
             let mut row = tb.rows[idx].clone();
             let mut continuation = false;
             // The row (or what is left of it) was moved to this column and nothing of it is

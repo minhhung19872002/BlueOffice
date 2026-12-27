@@ -57,15 +57,18 @@ impl EditorWindow {
     }
 
     pub(crate) fn tint31_input(&mut self, input: &Input) -> bool {
-        let Input::Press { x, y, .. } = *input else {
+        let (Input::Press { x, y, .. } | Input::Context { x, y }) = *input else {
             return false;
         };
-        if self.r.menu_shown31() {
+        if self.r.modal_open() {
             return false;
         }
         let Some(b) = self.tint_box31().filter(|b| inside(*b, x, y)) else {
             return false;
         };
+        if matches!(input, Input::Context { .. }) {
+            return true;
+        }
         let reach = 12.0 * self.r.ui_scale();
         match (0..=TINTS.len()).find(|k| (self.disc31(b, *k).0 - x).abs() <= reach) {
             Some(k) if k < TINTS.len() => self.pick_colour16(TINTS[k]),

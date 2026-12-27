@@ -27,7 +27,7 @@ fn is_hangul(c: char) -> bool {
 }
 
 /// Han, kana, bopomofo, their punctuation, full- and half-width forms.
-fn is_wide(c: char) -> bool {
+pub(crate) fn is_wide(c: char) -> bool {
     matches!(c, '\u{2E80}'..='\u{312F}' | '\u{3190}'..='\u{4DBF}' | '\u{4E00}'..='\u{9FFF}'
         | '\u{F900}'..='\u{FAFF}' | '\u{FE30}'..='\u{FE4F}' | '\u{FF00}'..='\u{FFEF}'
         | '\u{20000}'..='\u{3FFFF}')
@@ -114,7 +114,11 @@ pub(crate) fn opportunities(text: &str, rules: EastAsian) -> Vec<usize> {
     for (i, c) in text.char_indices() {
         if let Some(b) = before {
             let beside = is_wide(b) || is_wide(c);
-            if beside && b != c && MAY_START.contains(c) && !matches!(b, ' ' | '\t' | '\u{A0}') {
+            // Quotation marks open and close by themselves: UAX #14 keeps both sides.
+            let may_start = MAY_START.contains(c)
+                || (is_wide(b) && matches!(c, '“' | '‘'))
+                || (is_wide(c) && matches!(b, '”' | '’'));
+            if beside && b != c && may_start && !matches!(b, ' ' | '\t' | '\u{A0}') {
                 added.push(i);
             }
         }
@@ -275,6 +279,8 @@ mod tests {
         let zh = |t| show_as(t, EastAsian::of(Some("zh-CN")));
         assert_eq!(zh("重・重…重"), "重¦・¦重…¦重");
         assert_eq!(zh("가나 다라重"), "가나 ¦다라¦重");
+        assert_eq!(zh("重。“重”，重"), "重。¦“重”，¦重");
+        assert_eq!(zh("重”重"), "重”¦重");
         let ko = |t| show_as(t, EastAsian::of(Some("ko-KR")));
         assert_eq!(ko("학교, 시장을(重) 두-세"), "학교, ¦시장을(重) ¦두-¦세");
         assert_eq!(EastAsian::of(Some("zh-Hant-HK")), EastAsian::Traditional);

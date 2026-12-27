@@ -2189,6 +2189,9 @@ fn layout_uncached(
                 && doc.modern_layout()
                 && ink_end > max + 0.01
                 && ink_end <= max + squeeze_room(pieces, f32::INFINITY) + 0.01;
+            // The space between scripts after the last character is not part of the line.
+            let inked = pieces.iter().rposition(|p| p.kind != Kind::Space);
+            ink_end -= inked.map_or(0.0, |i| pieces[i].auto);
             let slack = if squeezed {
                 max - ink_end
             } else {
@@ -2204,8 +2207,25 @@ fn layout_uncached(
                 || (align == Alignment::Justify
                     && (squeezed || !last_seg || (!is_last && (brk.is_none() || stretch_break))));
             let last_tab = pieces.iter().rposition(|p| p.kind == Kind::Tab);
+            // Room of the space between scripts, which stretches and narrows with the spaces;
+            // a line of East Asian text without either spreads its characters (measured,
+            // layout round 18).
+            let auto: f32 = if justify && !distribute {
+                let from = last_tab.map_or(0, |t| t + 1);
+                let to = inked.unwrap_or(0).max(from);
+                pieces[from..to].iter().map(|p| p.auto).sum()
+            } else {
+                0.0
+            };
+            let spread = justify
+                && !distribute
+                && auto <= 0.0
+                && !(0..pieces.len()).any(|i| is_inner_space(pieces, i))
+                && pieces
+                    .iter()
+                    .any(|p| p.text.chars().any(crate::breaks::is_wide));
             let stretchable = |i: usize, _: &Piece| {
-                if distribute {
+                if distribute || spread {
                     is_distributable(pieces, i)
                 } else {
                     is_inner_space(pieces, i)
@@ -2221,7 +2241,17 @@ fn layout_uncached(
             } else {
                 0
             };
-            let per_space = if space_count > 0 {
+            // Shares by width: each gap stretches by the same part of itself.
+            let tighten = if auto > 0.0 {
+                (slack / (auto + inner_spaces(pieces).1)).max(-1.0)
+            } else {
+                0.0
+            };
+            let per_space = if spread {
+                slack / space_count.saturating_sub(1).max(1) as f32
+            } else if auto > 0.0 && space_count > 0 {
+                tighten * inner_spaces(pieces).1 / space_count as f32
+            } else if space_count > 0 {
                 slack / space_count as f32
             } else {
                 0.0
@@ -2231,7 +2261,8 @@ fn layout_uncached(
             // word processor, docs/ui/REPORT.md "Dàn trang vòng 7"; one at the margin
             // stays left).
             let line_left = indent_left + if li == 0 { first } else { 0.0 };
-            let lone_word_right = justify && space_count == 0 && start_x > line_left + 0.01;
+            let lone_word_right =
+                justify && space_count == 0 && auto <= 0.0 && start_x > line_left + 0.01;
             let offset = if last_tab.is_some() {
                 0.0
             } else if lone_word_right {
@@ -2262,13 +2293,6 @@ fn layout_uncached(
                 pieces.len()
             };
             let mut extra = 0.0f32;
-            // A line kept by narrowing the space between scripts (see `squeeze_room`).
-            let auto: f32 = pieces.iter().map(|p| p.auto).sum();
-            let tighten = if squeezed && auto > 0.0 && space_count == 0 {
-                (slack / auto).max(-1.0)
-            } else {
-                0.0
-            };
             // UAX #9: the pieces in visual order, `x0` / `x_next` from their widths.
             let visual = levels.as_ref().map(|_| {
                 let lv: Vec<u8> = pieces.iter().map(|p| p.level).collect();
@@ -2330,7 +2354,13 @@ fn layout_uncached(
                     } else {
                         p.width
                     };
-                    push_carets(&mut carets, p, x0, w, scale, st.spacing);
+                    let more = if spread && stretchable(i, p) {
+                        per_space
+                    } else {
+                        0.0
+                    };
+                    let w = w + more * p.text.chars().count() as f32;
+                    push_carets(&mut carets, p, x0, w, scale, st.spacing + more);
                 }
                 if let Some(n) = p.note {
                     notes.push(n);
@@ -3537,15 +3567,33 @@ fn is_inner_space(pieces: &[Piece], i: usize) -> bool {
 ///
 /// Round 18: the space between East Asian and other text gives up half of itself, the one
 /// after the line's last character too, which is not part of the line (measured: 8 lines
-/// at 57 widths).
+/// at 57 widths), and counts among the spaces for the second condition.
 fn squeeze_room(pieces: &[Piece], last: f32) -> f32 {
     const C: f32 = 0.5;
-    let auto = pieces.iter().map(|p| p.auto).sum::<f32>() * 0.5;
-    let (n, spaces) = inner_spaces(pieces);
-    if n < 1.0 {
-        return auto;
+    let (mut n, spaces) = inner_spaces(pieces);
+    let mut room = spaces * 0.25;
+    // Gaps the line keeps without its last word.
+    let mut kept = n - 1.0;
+    let auto: f32 = pieces.iter().map(|p| p.auto).sum();
+    if auto > 0.0 {
+        room += auto * 0.5;
+        n += pieces.iter().filter(|p| p.auto > 0.0).count() as f32;
+        kept = n;
+        let mut word = last - 0.01;
+        for (i, p) in pieces.iter().enumerate().rev() {
+            if word <= 0.0 {
+                break;
+            }
+            word -= p.width;
+            if p.auto > 0.0 || is_inner_space(pieces, i) {
+                kept -= 1.0;
+            }
+        }
     }
-    auto + (spaces * 0.25).min(C * last * n / ((n - 1.0) + C * n))
+    if n < 1.0 {
+        return 0.0;
+    }
+    room.min(C * last * n / (kept.max(0.0) + C * n))
 }
 
 /// Width of the sign at the end of `pieces` that may stand past the end of the line.

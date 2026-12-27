@@ -462,3 +462,74 @@ fn east_asian_punctuation_hangs() {
     assert_eq!(first_line(15, bo_model::Alignment::Left), 9);
     assert_eq!(first_line(14, bo_model::Alignment::Left), 11);
 }
+
+/// The last row of a merge is divided at the page end: its first part grows with the merged
+/// text to the end of the page although its own next paragraph has no room.
+#[test]
+fn the_first_part_of_a_row_grows_with_merged_text() {
+    let (n, _) = page_lines();
+    let mut blocks = merged_table(n - 6, 12, 2, 4);
+    let Some(Block::Table(t)) = blocks.last_mut() else {
+        unreachable!()
+    };
+    // One line, then a paragraph of two lines that stay together.
+    t.rows[1].cells[1].blocks = vec![plain("R1.1"), plain("RR aaaaaaaaaaaaaaaa bbbbbbbbbbbb")];
+    let l = lay(blocks, 15);
+    let shown = starts(&l, "M").iter().filter(|m| m.0 == 0).count();
+    assert_eq!(shown, 6);
+    assert_eq!(starts(&l, "RR")[0].0, 1);
+}
+
+/// The bottom border of every row needs its width at a page end, not only the last row's
+/// (measured, layout round 18: borders of 0.5 to 3 pt).
+#[test]
+fn a_row_needs_room_for_its_bottom_border() {
+    let (n, over) = page_lines();
+    // The row after the table's first one starts on the first page only with 1.5 pt more
+    // than its lines: three borders.
+    for (spare, page) in [(1.0f32, 1), (1.6, 0)] {
+        let mut blocks = merged_table(n - 4, 1, 2, 1);
+        let Some(Block::Table(t)) = blocks.last_mut() else {
+            unreachable!()
+        };
+        t.rows[0].cells[0].props.v_merge = None;
+        t.rows[1].cells[0].props.v_merge = None;
+        let all = Some(bo_model::Border::single(4));
+        t.props.borders = Some(bo_model::Borders {
+            top: all.clone(),
+            left: all.clone(),
+            bottom: all.clone(),
+            right: all.clone(),
+            inside_h: all.clone(),
+            inside_v: all,
+        });
+        let Some(Block::Paragraph(p)) = blocks.first_mut() else {
+            unreachable!()
+        };
+        p.props.space_after = Some(Twips::from_pt(24.0 + over - spare));
+        let l = lay(blocks, 15);
+        assert_eq!(starts(&l, "R1.1")[0].0, page, "{spare}");
+    }
+}
+
+/// A justified line of East Asian text without spaces spreads its characters; one with
+/// other text between them only the space around that, by the same part of each.
+#[test]
+fn justified_east_asian_text_fills_the_line() {
+    let line = |text: &str| {
+        let mut p = para(text, Vec::new());
+        p.props.align = Some(bo_model::Alignment::Justify);
+        let page = Section::new(Vec::new()).page;
+        let width = page.width.0 - page.margin_left.0 - page.margin_right.0;
+        p.props.indent_right = Some(Twips(width - 65 * 20));
+        let l = lay(vec![Block::Paragraph(p)], 15);
+        let at: Vec<f32> = l.pages[0].lines[0].carets.iter().map(|c| c.1).collect();
+        at.windows(2).map(|w| w[1] - w[0]).collect::<Vec<f32>>()
+    };
+    // Ten characters of 6 pt in 65 pt: nine gaps.
+    let even = line(&"重".repeat(20));
+    assert!(
+        even[..9].iter().all(|w| near(*w, 6.0 + 5.0 / 9.0)),
+        "{even:?}"
+    );
+}

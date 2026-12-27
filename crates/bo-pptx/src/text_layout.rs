@@ -976,6 +976,10 @@ fn layout_paragraph(
             continue;
         }
         let start = span_starts[si];
+        // A line may also end where the run does.
+        if !cur.is_empty() && breaks.binary_search(&start).is_ok() {
+            words.push((std::mem::take(&mut cur), false));
+        }
         let mut pos = 0;
         let map = SrcMap::new(t, *range);
         for &b in breaks.iter().filter(|&&b| b > start && b < start + t.len()) {
@@ -1895,7 +1899,8 @@ fn layout_all(
             }
             _ => {
                 if !p.text().trim().is_empty() {
-                    counters[lvl] = None;
+                    // Deeper lists start again as well (measured, layout round 18).
+                    counters[lvl..].fill(None);
                 }
                 None
             }
@@ -2091,12 +2096,14 @@ fn line_cmd(x1: f64, y: f64, x2: f64, width: f64, color: Rgba) -> Command {
 #[cfg(test)]
 mod tests {
     use super::{
-        auto_number, measure, prefix_advances, push_piece, symbol_bullet, text_geometry, CaretLine,
-        Piece, Style, TextEnv, TextGeometry, WordCursor, GEOMETRY_MEASURES, LONG_WORD_CHARS,
+        auto_number, layout_all, measure, prefix_advances, push_piece, symbol_bullet,
+        text_geometry, CaretLine, Piece, Style, TextEnv, TextGeometry, WordCursor,
+        GEOMETRY_MEASURES, LONG_WORD_CHARS,
     };
     use crate::inherit::TextStyleStack;
     use bo_model::slide::{
-        Attrs, BodyProps, ParaProps, Paragraph, RunProps, TabStop, TextBody, TextFont, TextRun,
+        Attrs, BodyProps, Bullet, ParaProps, Paragraph, RunProps, TabStop, TextBody, TextFont,
+        TextRun,
     };
     use bo_render::Rgba;
     use bo_text::FontManager;
@@ -2277,6 +2284,80 @@ mod tests {
         assert!((at(Some(Percent(150_000))) - 27.0).abs() < 1e-6);
         // The largest text of a line gives its height.
         assert!((baselines(None, &[1200, 3000])[0].1 - 36.0).abs() < 1e-6);
+    }
+
+    /// Lines of `paragraphs` in a box `width` points wide: their text with the bullet.
+    fn line_texts(paragraphs: Vec<Paragraph>, width: f64) -> Vec<String> {
+        let (mut fm, _) = fonts_and_style();
+        let env = TextEnv {
+            theme: None,
+            colors: bo_drawingml::color::ColorContext::default(),
+            slide_number: 1,
+            part: "",
+            rels: &[],
+            followed: &[],
+        };
+        let body = TextBody {
+            body_pr: BodyProps::default(),
+            list_style: None,
+            paragraphs,
+        };
+        let stack = TextStyleStack::default();
+        layout_all(&body, &stack, width, true, 1.0, 0.0, &env, &mut fm)
+            .iter()
+            .flat_map(|p| &p.lines)
+            .map(|l| {
+                let text = l.bullet.iter().chain(&l.pieces);
+                text.map(|p| p.text.as_str()).collect()
+            })
+            .collect()
+    }
+
+    fn sized(text: &str, sz: i32) -> TextRun {
+        TextRun::Run {
+            text: text.into(),
+            props: RunProps {
+                sz: Some(sz),
+                ..RunProps::default()
+            },
+        }
+    }
+
+    /// A line may end between two runs as it may inside one.
+    #[test]
+    fn a_line_may_end_where_a_run_does() {
+        let p = Paragraph {
+            props: None,
+            runs: vec![sized("aaaa bbbb ", 1000), sized("cccccccccccccccc", 2000)],
+            end_props: None,
+        };
+        let lines = line_texts(vec![p], 160.0);
+        assert_eq!(lines, ["aaaa bbbb ", "cccccccccccccccc"]);
+    }
+
+    /// §21.1.2.4.1 buAutoNum: a paragraph of a higher level starts the lists below it again,
+    /// numbered or not (measured, layout round 18).
+    #[test]
+    fn a_higher_paragraph_starts_deeper_lists_again() {
+        let item = |lvl: u8, numbered: bool| Paragraph {
+            props: Some(ParaProps {
+                lvl: Some(lvl),
+                bullet: Some(if numbered {
+                    Bullet::AutoNum {
+                        scheme: "arabicPeriod".into(),
+                        start_at: None,
+                    }
+                } else {
+                    Bullet::Char("-".into())
+                }),
+                ..ParaProps::default()
+            }),
+            runs: vec![sized("a", 1000)],
+            end_props: None,
+        };
+        let list = [(1, true), (1, true), (0, false), (2, false), (1, true)];
+        let lines = line_texts(list.map(|(l, n)| item(l, n)).to_vec(), 400.0);
+        assert_eq!(lines, ["1.a", "2.a", "-a", "-a", "1.a"]);
     }
 
     /// One text box holding a run of megabytes without a break opportunity (hostile

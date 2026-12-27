@@ -410,6 +410,12 @@ pub(crate) struct Flow {
     back_floats: Vec<(usize, (u32, usize), Excl)>,
     /// A picture above its paragraph overlaps text already on the page: lay the page out again.
     back_restart: bool,
+    /// Pictures of `back_floats` whose paragraph left the page once the text above flowed
+    /// around them: they go to the next page with it and the text above stays as it was
+    /// (page index, anchor key; layout round 18).
+    sent_on: Vec<(usize, (u32, usize))>,
+    /// The page such a picture has just left.
+    left_page: Option<usize>,
     /// Pictures placed so far: (page index, anchor key, top of the paragraph they were
     /// placed from).
     placed_floats: Vec<(usize, (u32, usize), f32)>,
@@ -1028,6 +1034,8 @@ impl Flow {
             sides: Vec::new(),
             back_floats: Vec::new(),
             back_restart: false,
+            sent_on: Vec::new(),
+            left_page: None,
             placed_floats: Vec::new(),
             pinned_floats: Vec::new(),
             drop_lines: DropLines::default(),
@@ -2595,23 +2603,42 @@ impl Flow {
         };
         if self.room_ahead() && !pb.page_break_before {
             let full = self.full_height();
-            let overflows = pb.floats.iter().any(|f| {
-                f.img.anchor.as_ref().is_some_and(|a| {
-                    let h = f.img.height.to_pt();
-                    let at = room.lifted(a, self.y, h);
-                    let below = at + h;
-                    let first = pb.lines.first().map_or(0.0, |l| l.text_h);
-                    let beside = at - a.dist[0].to_pt() - a.effect[1].to_pt() < first - EPS;
-                    a.v_relative == "paragraph"
-                        && a.v_align.is_none()
-                        && !a.behind
-                        && a.wrap != bo_model::Wrap::None
-                        && below <= full
-                        && (modern && beside && at + 0.01 < a.y.to_pt()
-                            || self.pushes_text_off(pb, a, at, below))
-                })
+            // One that has its place on this page from the pass before stays there.
+            let page = self.pages.len().saturating_sub(1);
+            let placed = |fi: usize| {
+                let key = (self.id_base, fi);
+                self.pinned_floats
+                    .iter()
+                    .any(|(p, k, _)| *p == page && *k == key)
+            };
+            let overflows = pb.floats.iter().enumerate().any(|(fi, f)| {
+                f.img
+                    .anchor
+                    .as_ref()
+                    .filter(|_| !placed(fi))
+                    .is_some_and(|a| {
+                        let h = f.img.height.to_pt();
+                        let at = room.lifted(a, self.y, h);
+                        let below = at + h;
+                        let first = pb.lines.first().map_or(0.0, |l| l.text_h);
+                        let beside = at - a.dist[0].to_pt() - a.effect[1].to_pt() < first - EPS;
+                        a.v_relative == "paragraph"
+                            && a.v_align.is_none()
+                            && !a.behind
+                            && a.wrap != bo_model::Wrap::None
+                            && below <= full
+                            && (modern && beside && at + 0.01 < a.y.to_pt()
+                                || self.pushes_text_off(pb, a, at, below))
+                    })
             });
             if overflows {
+                self.next_room();
+            }
+        }
+        if !self.sent_on.is_empty() && self.room_ahead() {
+            let page = self.pages.len().saturating_sub(1);
+            let here = |k: &(u32, usize)| k.0 == self.id_base && k.1 < pb.floats.len();
+            if self.sent_on.iter().any(|(p, k)| *p == page && here(k)) {
                 self.next_room();
             }
         }
@@ -2644,6 +2671,13 @@ impl Flow {
             let top = pinned.unwrap_or(self.y);
             let (items, lines, excl) = float_item(img, &self.setup, self.col_x(), top, room);
             self.placed_floats.push((page, key, top));
+            let left = |(p, k, _): &(usize, (u32, usize), Excl)| *p < page && *k == key;
+            if let Some(from) = self.back_floats.iter().find(|b| left(b)).map(|b| b.0) {
+                self.back_floats.retain(|b| !left(b));
+                self.sent_on.push((from, key));
+                self.left_page = Some(from);
+                self.back_restart = true;
+            }
             if pinned.is_none() {
                 if let Some(e) = &excl {
                     self.note_back_float(key, e);
@@ -2969,21 +3003,30 @@ impl Flow {
             let mut whole = true;
             for (k, r) in tb.rows.iter().enumerate().take(end + 1).skip(idx + 1) {
                 let y = self.y + row.h + below;
-                if self.fits(y, r.h, 0.0, 0.0) {
+                if self.fits(y, r.h + r.closing, 0.0, 0.0) {
                     below += r.h;
                     continue;
                 }
                 whole = false;
                 let avail = self.bottom - self.foot_h - y;
-                if k == end && self.fits(y, r.own_h, 0.0, 0.0) {
+                if k == end && self.fits(y, r.own_h + r.closing, 0.0, 0.0) {
                     // The last row fits, the merged text does not: it takes the room left.
-                    let limit = row.h + below + avail - c.margins[2] - c.margins[3];
+                    let limit = row.h + below + avail - r.closing - c.margins[2] - c.margins[3];
                     let shown = cut_cell(c, limit).0;
                     let mut part = c.clone();
                     part.set_part(shown, c.v_align);
                     below += (part.need() - row.h - below).max(r.own_h);
                 } else if !r.cant_split && avail > 6.0 {
-                    below += split_row(r, avail).map_or(0.0, |(a, _)| a.h);
+                    let part = split_row(r, avail).map_or(0.0, |(a, _)| a.h);
+                    if k == end && part > 0.0 {
+                        // The first part of the last row grows with the merged text too.
+                        let limit = row.h + below + avail - r.closing - c.margins[2] - c.margins[3];
+                        let mut shown = c.clone();
+                        shown.set_part(cut_cell(c, limit).0, c.v_align);
+                        below += (shown.need() - row.h - below).max(part);
+                    } else {
+                        below += part;
+                    }
                 }
                 break;
             }
@@ -3100,7 +3143,7 @@ impl Flow {
                 let notes = row_notes(&row);
                 let (add, slack) = self.notes_need(ctx, &notes)?;
                 self.y = self.skip_excl(self.y, row.h);
-                if self.fits(self.y, row.h, add, slack) {
+                if self.fits(self.y, row.h + row.closing, add, slack) {
                     self.cut_merged(&mut tb, (start, idx), &mut row, &mut carries);
                     self.place_row(ctx, row_band(&row, row.h, tb.x, continuation, false), false)?;
                     // The merged text the last row left no room for goes on alone.
@@ -3123,7 +3166,9 @@ impl Flow {
                 }
                 let avail = self.bottom - self.foot_h - add + slack - self.y;
                 if !row.cant_split && avail > 6.0 {
-                    if let Some((a, mut b)) = split_row(&row, avail) {
+                    if let Some((mut a, mut b)) = split_row(&row, avail) {
+                        a.h =
+                            a.h.max(merged_need(&tb.rows, start, idx).min(avail - row.closing));
                         self.place_row(ctx, row_band(&a, a.h, tb.x, continuation, true), false)?;
                         self.next_column();
                         start = idx;
@@ -3570,7 +3615,7 @@ impl Flow {
         let headers: f32 = tb.rows[..header_count].iter().map(|r| r.h).sum();
         let (add, slack) = self.notes_need(ctx, &row_notes(row))?;
         let y = self.skip_excl(self.y + headers, row.h);
-        if !self.fits(y, row.h, add, slack) {
+        if !self.fits(y, row.h + row.closing, add, slack) {
             let avail = self.bottom - self.foot_h - add + slack - y;
             if row.cant_split || avail <= 6.0 || split_row(row, avail).is_none() {
                 return Ok(());
@@ -3905,6 +3950,7 @@ impl Flow {
             // The first block that starts on the current page and the flow before it: a
             // picture found above its paragraph lays the page out again from there.
             let mut page_start: Option<(usize, Checkpoint)> = None;
+            let mut page_before: Option<(usize, Checkpoint)> = None;
             // Times the current page was laid out again: a page whose floats or notes never
             // settle keeps its last layout.
             let mut again = (usize::MAX, 0u32);
@@ -3921,7 +3967,8 @@ impl Flow {
                     && self.drop.is_none()
                     && page_start.as_ref().is_none_or(|(_, cp)| cp.page != here)
                 {
-                    page_start = Some((k, self.checkpoint(ctx)));
+                    let start = (k, self.checkpoint(ctx));
+                    page_before = page_start.replace(start);
                 }
                 let (cur, base) = match next.pop_front() {
                     Some(b) => b,
@@ -4048,8 +4095,14 @@ impl Flow {
                 }
                 k += 1;
                 if std::mem::take(&mut self.back_restart) {
+                    // The page a picture left (`sent_on`) may be the one before this.
+                    let left = self.left_page.take();
+                    if left.is_some() && page_before.as_ref().map(|p| p.1.page) == left {
+                        page_start = page_before.take();
+                    }
                     if let Some((k0, cp)) = page_start.clone().filter(|p| may_restart(p.1.page)) {
                         let page = cp.page;
+                        self.placed_floats.retain(|(p, ..)| *p <= page);
                         let first: Vec<_> = self
                             .placed_floats
                             .iter()
@@ -4222,6 +4275,21 @@ fn keeps_next(doc: &Document, b: &Block) -> bool {
 struct Carry {
     end: usize,
     cell: CellBox,
+}
+
+/// Height row `idx` needs for the vertically merged cells (§17.4.84) of the rows from
+/// `start` on that end in it.
+fn merged_need(rows: &[RowBox], start: usize, idx: usize) -> f32 {
+    let mut need = 0.0f32;
+    for s in start..idx {
+        let above: f32 = rows[s..idx].iter().map(|r| r.h).sum();
+        for c in &rows[s].cells {
+            if c.rows_spanned > 1 && s + c.rows_spanned - 1 == idx {
+                need = need.max(c.need() - above);
+            }
+        }
+    }
+    need
 }
 
 /// The last of the rows joined to row `idx` by vertically merged cells (§17.4.84 vMerge).

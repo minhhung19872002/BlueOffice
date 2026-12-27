@@ -29,6 +29,8 @@ pub(crate) struct MathCaret {
     pub pos: MathPos,
     /// The structure just before `pos` is selected (the first Backspace / Delete on a structure).
     pub selected: bool,
+    /// What is typed is ordinary text (`Some(true)`) or math; `None`: as the text at the caret.
+    pub text: Option<bool>,
 }
 
 /// Caret motions inside an equation (`mathMove`).
@@ -61,6 +63,8 @@ pub struct MathState {
     pub offset: usize,
     /// A structure is selected (the next Backspace / Delete removes it).
     pub selected: bool,
+    /// What is typed is ordinary text.
+    pub text: bool,
     /// Box of the whole zone on its page.
     pub zone: SelRect,
     /// Empty slots of the zone (drawn as placeholders).
@@ -185,6 +189,13 @@ impl crate::Engine {
             Command::DeleteBackward => self.math_delete(true)?,
             Command::DeleteForward => self.math_delete(false)?,
             Command::MathAutobuild => self.math_build()?,
+            Command::MathStructure { id } => self.math_structure(id)?,
+            Command::MathText { on } => {
+                if let Some(m) = self.math.as_mut() {
+                    m.text = Some(*on);
+                }
+                self.math_result(Vec::new())?
+            }
             Command::Tab { back } => self.math_move(if *back {
                 MathMotion::Prev
             } else {
@@ -212,7 +223,7 @@ impl crate::Engine {
                 }
                 self.math_result(Vec::new())?
             }
-            Command::Undo | Command::Redo => return Ok(None),
+            Command::Undo | Command::Redo | Command::EquationDisplay { .. } => return Ok(None),
             // The host asks in the background, between two keys of the user.
             c if only_reads(c) => return Ok(None),
             Command::Click {
@@ -310,12 +321,71 @@ impl crate::Engine {
                 extend: false,
                 count: 2,
             } => self.math_select_click(*page, *x, *y),
+            Command::MathStructure { id } => self.math_structure_outside(id),
             Command::MathMove { .. }
             | Command::MathInsert { .. }
             | Command::MathDelete { .. }
+            | Command::MathText { .. }
             | Command::MathAutobuild => Ok(Some(self.query_result()?)),
             _ => Ok(None),
         }
+    }
+
+    /// Insert a structure of the galleries at the caret (it replaces a selected structure).
+    fn math_structure(&mut self, id: &str) -> crate::Result<EditResult> {
+        let (Some(m), Some(new)) = (self.math.clone(), crate::equation_structures::find(id)) else {
+            return self.query_result();
+        };
+        let Some((mut nodes, display)) = self.session.as_ref().and_then(|s| read(s, m.at)) else {
+            return self.query_result();
+        };
+        let mut pos = me::clamp(&nodes, &m.pos);
+        if m.selected {
+            if let Some(p) = me::delete_selected(&mut nodes, &pos) {
+                pos = p;
+            }
+        }
+        let Some(p) = me::insert_nodes(&mut nodes, &pos, new) else {
+            return self.query_result();
+        };
+        if let Some(s) = self.session.as_mut() {
+            s.end_math_group();
+        }
+        self.math_write(nodes, &display, &p, false)
+    }
+
+    /// A structure picked outside an equation: into the one at the caret, else into a new one (on
+    /// its own line in an empty paragraph).
+    fn math_structure_outside(&mut self, id: &str) -> crate::Result<Option<EditResult>> {
+        let Some(new) = crate::equation_structures::find(id) else {
+            return Ok(Some(self.query_result()?));
+        };
+        if let Some(r) = self.math_entry(&Command::MathEnter { end: true })? {
+            if self.math.is_none() {
+                return Ok(Some(r));
+            }
+            return self.math_structure(id).map(Some);
+        }
+        let Some(s) = self.session.as_mut() else {
+            return Ok(None);
+        };
+        let empty = s
+            .para_text(s.selection().focus.para)
+            .is_ok_and(|t| t.is_empty());
+        let zone = Zone {
+            display: empty,
+            para_pr: None,
+        };
+        let sel = s.insert_equation(&zone.xml(&new))?;
+        let pos = me::first_place(&new);
+        self.set_math(sel.ordered().0, pos);
+        let dirty = self.relayout()?;
+        let mut r = self.math_result(dirty)?;
+        r.collab = self.collab_after_edit();
+        if let Some(s) = self.session.as_ref() {
+            r.review = Some(crate::review::review_state(s, &self.markup));
+        }
+        Ok(Some(r))
     }
 
     fn set_math(&mut self, at: Pos, pos: MathPos) {
@@ -323,6 +393,7 @@ impl crate::Engine {
             at,
             pos,
             selected: false,
+            text: None,
         });
         if let Some(s) = self.session.as_mut() {
             s.end_math_group();
@@ -490,6 +561,7 @@ impl crate::Engine {
             at,
             pos: me::clamp(&back, pos),
             selected: false,
+            text: m.text,
         });
         let dirty = self.relayout()?;
         let mut r = self.math_result_with(dirty, error)?;
@@ -515,20 +587,28 @@ impl crate::Engine {
             }
         }
         let single = text.chars().count() == 1;
-        if text == " " {
+        if text == " " && m.text != Some(true) {
             // A space builds up the linear text before it; nothing to build: a space.
-            if let Some(p) = me::autobuild(&mut nodes, &pos) {
+            if let Some(p) = self.autobuild(&mut nodes, &pos) {
                 if let Some(s) = self.session.as_mut() {
                     s.end_math_group();
                 }
                 return self.math_write(nodes, &display, &p, false);
             }
         }
-        let Some(p) = me::insert_text(&mut nodes, &pos, text) else {
+        let Some(p) = me::insert_styled(&mut nodes, &pos, text, m.text) else {
             return self.query_result();
         };
         let group = single && text != " " && !m.selected;
         self.math_write(nodes, &display, &p, group)
+    }
+
+    fn autobuild(&self, nodes: &mut Vec<Node>, pos: &MathPos) -> Option<MathPos> {
+        if self.math_latex {
+            me::autobuild_latex(nodes, pos)
+        } else {
+            me::autobuild(nodes, pos)
+        }
     }
 
     fn math_build(&mut self) -> crate::Result<EditResult> {
@@ -539,7 +619,7 @@ impl crate::Engine {
             return self.query_result();
         };
         let pos = me::clamp(&nodes, &m.pos);
-        match me::autobuild(&mut nodes, &pos) {
+        match self.autobuild(&mut nodes, &pos) {
             Some(p) => self.math_write(nodes, &display, &p, false),
             None => self.math_result(Vec::new()),
         }
@@ -608,6 +688,7 @@ impl crate::Engine {
                 at: m.at,
                 pos: pos.clone(),
                 selected,
+                text: m.text,
             });
         }
         let Some((page, ox, base)) = nav::object_origin(self.layout.document(), m.at) else {
@@ -656,6 +737,7 @@ impl crate::Engine {
             path: pos.path.iter().map(|s| [s.item, s.slot]).collect(),
             offset: pos.offset,
             selected,
+            text: m.text.unwrap_or_else(|| me::is_text(&nodes, &pos)),
             zone: rect(0.0, geo.w, -geo.asc, geo.desc),
             placeholders,
         });
@@ -670,6 +752,8 @@ fn only_reads(cmd: &Command) -> bool {
         Command::State
             | Command::Equation
             | Command::EquationTemplates
+            | Command::MathStructures { .. }
+            | Command::MathLatex { .. }
             | Command::StyleList
             | Command::FontList
             | Command::HistoryLen

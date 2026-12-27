@@ -275,6 +275,8 @@ pub struct FontManager {
     shape_cache_bytes: usize,
     /// Shaping results are not cached (see [`FontManager::set_shape_caching`]).
     no_shape_cache: bool,
+    /// [`FontManager::shape`] and [`FontManager::measure`] leave pair kerning out.
+    no_kerning: bool,
     resolve_cache: HashMap<(String, bool, bool), Option<FaceId>>,
     /// Installed OS fonts, loaded per family on first use (native hosts that opt in).
     #[cfg(not(target_arch = "wasm32"))]
@@ -389,6 +391,17 @@ impl FontManager {
     /// so that its glyphs (20 bytes per character) are not kept.
     pub fn set_shape_caching(&mut self, on: bool) {
         self.no_shape_cache = !on;
+    }
+
+    /// Whether [`FontManager::shape`] and [`FontManager::measure`] apply pair kerning (default).
+    /// Off for spreadsheets, whose text is set on plain advances.
+    pub fn set_kerning(&mut self, on: bool) {
+        self.no_kerning = !on;
+    }
+
+    /// See [`FontManager::set_kerning`].
+    pub fn kerning(&self) -> bool {
+        !self.no_kerning
     }
 
     /// Number of cached shaping results (memory diagnostics).
@@ -830,7 +843,7 @@ impl FontManager {
 
     /// Shape `text` with `face`. Glyph metrics are in font units. Cached.
     pub fn shape(&mut self, id: FaceId, text: &str) -> Arc<[ShapedGlyph]> {
-        self.shape_kern(id, text, true)
+        self.shape_kern(id, text, !self.no_kerning)
     }
 
     /// Shape `text` with pair kerning on or off (OpenType `kern` feature; word

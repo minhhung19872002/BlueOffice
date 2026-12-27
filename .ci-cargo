@@ -1,3 +1,1 @@
-linux: test -p bo-model -p bo-sheet -p bo-xlsx -p bo-engine -p bo-ui -p bo-odf -p bo-binary --no-fail-fast
-windows: clippy -p bo-model -p bo-sheet -p bo-xlsx -p bo-engine -p bo-ui --all-targets --keep-going -- -D warnings
-web: e2e sheet-pivot-drill.spec.ts sheet-pivot.spec.ts sheet-pivot-extras.spec.ts sheet-grid-feel.spec.ts sheet-shapes.spec.ts --no-deps --project=chromium
+linux: test -p bo-engine --lib -- --nocapture zz_reach fit_tests

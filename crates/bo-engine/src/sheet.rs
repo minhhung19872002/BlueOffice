@@ -37,6 +37,8 @@ mod datatools_cmd;
 #[cfg(test)]
 mod deferred_tests;
 mod drawing_insert;
+#[cfg(test)]
+mod fit_tests;
 mod flash_cmd;
 mod forecast_cmd;
 mod format_cmd;
@@ -4243,8 +4245,12 @@ impl SheetEngine {
     /// An engine with no workbook and no fonts.
     #[must_use]
     pub fn new() -> Self {
+        // Cells, comments, headers and footers are never kerned (measured black-box on screen and
+        // in print, three fonts); shapes only where they ask for it (§21.1.2.3.9 rPr/@kern).
+        let mut fonts = FontManager::new();
+        fonts.set_kerning(false);
         Self {
-            fonts: FontManager::new(),
+            fonts,
             name: String::new(),
             display_ppp: None,
             screen_ppp: None,

@@ -1436,3 +1436,15 @@ fn accents_without_a_theme_are_the_default_ones() {
     );
     assert!(!shapes(&out, Rgba(255, 192, 0, 255)).is_empty());
 }
+
+/// Chart text is kerned from 12 pt up, never in extended charts (measured in the three apps).
+#[test]
+fn large_chart_text_is_kerned() {
+    let mut c = chart("column", &["a"], &[&[1.0]]);
+    assert_eq!(
+        [10.0, 12.0, 14.0, 18.0].map(|s| is_kerned(&c, s)),
+        [false, true, true, true]
+    );
+    c.plots[0].kind = ChartKind::Waterfall;
+    assert!(!is_kerned(&c, 14.0));
+}

@@ -166,10 +166,10 @@ fn checkbox_cells_draw_a_box_instead_of_true_false() {
     }
 }
 
-/// The labels of a chart are set without pair kerning: "TP.HCM" is 3.27 em wide in exports of the
+/// Small labels of a chart are set without pair kerning: "TP.HCM" is 3.27 em wide in exports of the
 /// reference spreadsheet, its last letter begins at 2.41 em (2.29 with the pairs of the font).
 #[test]
-fn chart_labels_are_not_kerned() {
+fn small_chart_labels_are_not_kerned() {
     let mut wb = Workbook::new();
     for (r, name) in ["Tỉnh", "TP.HCM", "Huế"].into_iter().enumerate() {
         let ws = &mut wb.sheets[0];

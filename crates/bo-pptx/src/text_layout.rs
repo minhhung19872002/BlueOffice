@@ -133,6 +133,8 @@ struct Style {
     synth_bold: bool,
     /// Space after each character, points (§21.1.2.3.9 rPr@spc, distributed lines).
     track: f64,
+    /// Pair kerning; off with an explicit rPr@kern of 0 (measured).
+    kern: bool,
 }
 
 /// Advance factor of simulated bold. Black-box measurement of the reference presentation
@@ -367,6 +369,7 @@ fn style_for(
         shadow: run_shadow(rp, scale, env),
         synth_bold,
         track: f64::from(rp.spc.unwrap_or(0)) / 100.0 * scale,
+        kern: !rp.attrs.iter().any(|(k, v)| k == "kern" && v == "0"),
     })
 }
 
@@ -397,7 +400,13 @@ fn metrics(fonts: &FontManager, st: &Style) -> (f64, f64) {
 fn measure(fonts: &mut FontManager, st: &Style, text: &str) -> f64 {
     let mut w = 0.0;
     for (range, face) in fonts.itemize(st.face, text) {
-        w += f64::from(fonts.measure(face, &text[range], st.size as f32));
+        w += if st.kern {
+            f64::from(fonts.measure(face, &text[range], st.size as f32))
+        } else {
+            let upem = f64::from(fonts.info(face).units_per_em.max(1));
+            let glyphs = shaped(fonts, face, &text[range], false);
+            glyphs.iter().map(|g| f64::from(g.x_advance)).sum::<f64>() * st.size / upem
+        };
     }
     w *= st.adv();
     if st.track != 0.0 {
@@ -412,8 +421,9 @@ fn shaped(
     fonts: &mut FontManager,
     face: bo_text::FaceId,
     text: &str,
+    kern: bool,
 ) -> std::sync::Arc<[bo_text::ShapedGlyph]> {
-    fonts.shape_features(face, text, true, &[(*b"liga", 0), (*b"clig", 0)])
+    fonts.shape_features(face, text, kern, &[(*b"liga", 0), (*b"clig", 0)])
 }
 
 /// Characters of `text` as shaped (a letter and its marks count once): what
@@ -422,7 +432,7 @@ fn clusters(fonts: &mut FontManager, st: &Style, text: &str) -> usize {
     let mut n = 0;
     for (range, face) in fonts.itemize(st.face, text) {
         let mut last = None;
-        for g in shaped(fonts, face, &text[range]).iter() {
+        for g in shaped(fonts, face, &text[range], st.kern).iter() {
             if last != Some(g.cluster) {
                 n += 1;
                 last = Some(g.cluster);
@@ -1208,7 +1218,7 @@ fn prefix_advances(fonts: &mut FontManager, st: &Style, text: &str) -> Vec<f64> 
     for (range, face) in fonts.itemize(st.face, text) {
         let upem = f64::from(fonts.info(face).units_per_em.max(1));
         let k = st.size / upem * st.adv();
-        for g in shaped(fonts, face, &text[range.clone()]).iter() {
+        for g in shaped(fonts, face, &text[range.clone()], st.kern).iter() {
             let byte = range.start + g.cluster as usize;
             let ci = starts.partition_point(|&b| b <= byte).saturating_sub(1);
             if let Some(w) = per_char.get_mut(ci) {
@@ -1958,7 +1968,7 @@ fn emit(
         let sub = &text[range.clone()];
         let upem = f64::from(fonts.info(face).units_per_em.max(1));
         let k = st.size / upem * st.adv();
-        let shaped = shaped(fonts, face, sub);
+        let shaped = shaped(fonts, face, sub, st.kern);
         let mut glyphs = Vec::with_capacity(shaped.len());
         let mut adv = 0.0_f64;
         // Letter spacing so far.
@@ -2094,8 +2104,25 @@ mod tests {
             synth_bold: false,
             highlight: None,
             track: 0.0,
+            kern: true,
         };
         (fm, st)
+    }
+
+    /// "AVATAR" with rPr@kern of 0 has the plain advances of its letters, else .928 of them
+    /// (measured at 18 pt).
+    #[test]
+    fn pairs_are_kerned_unless_told_not_to() {
+        let (mut fm, mut st) = fonts_and_style();
+        let kerned = measure(&mut fm, &st, "AVATAR");
+        st.kern = false;
+        let plain = measure(&mut fm, &st, "AVATAR");
+        let letters: f64 = ["A", "V", "A", "T", "A", "R"]
+            .iter()
+            .map(|c| measure(&mut fm, &st, c))
+            .sum();
+        assert!((plain - letters).abs() < 0.01, "{plain} {letters}");
+        assert!((kerned / plain - 0.928).abs() < 0.01, "{kerned} {plain}");
     }
 
     fn word(n: usize) -> String {

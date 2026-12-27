@@ -426,6 +426,9 @@ pub struct LineSpec {
     pub width: i64,
     /// Preset dash (§20.1.8.48 `prstDash`, §20.1.10.49 e.g. `dash`); `None`: solid.
     pub dash: Option<String>,
+    /// Dashes of its own, each with the gap after it, in 1/1000 % of the width (§20.1.8.21
+    /// `custDash`); over `dash`.
+    pub own_dash: Vec<(u32, u32)>,
     /// Arrow at the line's start (§20.1.8.38 `headEnd`).
     pub head: Option<ArrowSpec>,
     /// Arrow at the line's end (§20.1.8.57 `tailEnd`).
@@ -805,6 +808,8 @@ pub struct RunSpec {
     pub font: Option<String>,
     /// Where a click on the run leads ([`ShapeSpec::link`]).
     pub link: Option<String>,
+    /// Shadow of the letters (§20.1.8.49 `outerShdw`).
+    pub shadow: Option<ShadowSpec>,
 }
 
 impl RunSpec {
@@ -886,6 +891,18 @@ fn c_nv_pr(id: u32, name: &str, link: Option<&String>, links: &Links) -> String 
 }
 
 /// Attributes and children of the properties of a run (§21.1.2.3.9 `rPr`), its link left out.
+/// An `a:effectLst` with the shadow; algn tl, it does not turn with the shape.
+fn shadow_xml(sh: &ShadowSpec) -> Option<String> {
+    let c = hex(&sh.color)?;
+    Some(format!(
+        r#"<a:effectLst><a:outerShdw blurRad="{}" dist="{}" dir="{}" algn="tl" rotWithShape="0"><a:srgbClr val="{c}"><a:alpha val="{}"/></a:srgbClr></a:outerShdw></a:effectLst>"#,
+        sh.blur.clamp(0, 2_147_483_647),
+        sh.dist.clamp(0, 2_147_483_647),
+        sh.dir.rem_euclid(21_600_000),
+        sh.alpha.clamp(0, 100_000)
+    ))
+}
+
 pub(crate) fn run_props(r: &RunSpec) -> (String, String) {
     let mut a = String::new();
     if let Some(sz) = r.size {
@@ -909,6 +926,10 @@ pub(crate) fn run_props(r: &RunSpec) -> (String, String) {
     let mut kids = String::new();
     if let Some(c) = r.color.as_deref().and_then(hex) {
         let _ = write!(kids, r#"<a:solidFill><a:srgbClr val="{c}"/></a:solidFill>"#);
+    }
+    if let Some(s) = &r.shadow {
+        // Before the fonts in CT_TextCharacterProperties.
+        kids.push_str(&shadow_xml(s).unwrap_or_default());
     }
     if let Some(f) = r.font.as_deref().filter(|f| !f.is_empty()) {
         let _ = write!(kids, r#"<a:latin typeface="{}"/>"#, escape(f));
@@ -1310,7 +1331,13 @@ fn shape_xml(
             Some(c) => {
                 // §20.1.2.2.24 ln: fill, prstDash, headEnd, tailEnd in schema order.
                 let mut ln = format!(r#"<a:solidFill><a:srgbClr val="{c}"/></a:solidFill>"#);
-                if let Some(d) = &l.dash {
+                if !l.own_dash.is_empty() {
+                    ln.push_str("<a:custDash>");
+                    for (d, sp) in &l.own_dash {
+                        let _ = write!(ln, r#"<a:ds d="{d}" sp="{sp}"/>"#);
+                    }
+                    ln.push_str("</a:custDash>");
+                } else if let Some(d) = &l.dash {
                     let _ = write!(ln, r#"<a:prstDash val="{}"/>"#, escape(d));
                 }
                 for (tag, end) in [("headEnd", &l.head), ("tailEnd", &l.tail)] {
@@ -1334,18 +1361,8 @@ fn shape_xml(
         }
     }
     if let Some(sh) = &s.shadow {
-        if let Some(c) = hex(&sh.color) {
-            // §20.1.8.26 effectLst after the outline; algn tl, the shadow does not turn
-            // with the shape.
-            let _ = write!(
-                sp_pr,
-                r#"<a:effectLst><a:outerShdw blurRad="{}" dist="{}" dir="{}" algn="tl" rotWithShape="0"><a:srgbClr val="{c}"><a:alpha val="{}"/></a:srgbClr></a:outerShdw></a:effectLst>"#,
-                sh.blur.clamp(0, 2_147_483_647),
-                sh.dist.clamp(0, 2_147_483_647),
-                sh.dir.rem_euclid(21_600_000),
-                sh.alpha.clamp(0, 100_000)
-            );
-        }
+        // §20.1.8.26 effectLst after the outline.
+        sp_pr.push_str(&shadow_xml(sh).unwrap_or_default());
     }
     if let (Some(pic), Some(rid)) = (&s.picture, rid) {
         let _ = pic;

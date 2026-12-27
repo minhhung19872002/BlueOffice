@@ -43,8 +43,15 @@ fn step(doc: &mut Option<Document>, line: &str) -> Result<String, Error> {
         Some("open") => {
             let path = Path::new(file()?);
             let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-            let opened = Document::open(&std::fs::read(path)?, name, "en-US")?;
+            let mut opened = Document::open(&std::fs::read(path)?, name, "en-US")?;
             let app = opened.app().as_str();
+            // What was copied can be pasted into the next presentation.
+            if let (Some(Document::Slide(old)), Document::Slide(new)) = (doc.as_mut(), &mut opened)
+            {
+                if let Some(clip) = old.take_slide_clip() {
+                    new.set_foreign_slide_clip(clip);
+                }
+            }
             *doc = Some(opened);
             Ok(json!({ "app": app }).to_string())
         }

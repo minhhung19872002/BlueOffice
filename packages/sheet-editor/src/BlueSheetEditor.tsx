@@ -3564,10 +3564,27 @@ function SheetEditorInner({
       const h = r.h * scale;
       const x = along(r, size.w / scale, rtl).x * scale;
       const y = r.y * scale;
-      if (x + w > size.w) scrollAlong(el, scrolledX(el) + x + w - size.w + 4, rtl);
-      else if (x < 40) scrollAlong(el, scrolledX(el) - (40 - x), rtl);
-      if (y + h > size.h) el.scrollTop += y + h - size.h + 4;
-      else if (y < 20) el.scrollTop = Math.max(0, el.scrollTop - (20 - y));
+      // From where the view was when the place was asked for: keys that follow each other
+      // quickly must not add the same way twice.
+      const [left, top] = [view.scrollX * scale, view.scrollY * scale];
+      const to = { x: scrolledX(el), y: el.scrollTop };
+      if (x + w > size.w) to.x = Math.max(to.x, left + x + w - size.w + 4);
+      else if (x < 40) to.x = Math.max(0, Math.min(to.x, left - (40 - x)));
+      if (y + h > size.h) to.y = Math.max(to.y, top + y + h - size.h + 4);
+      else if (y < 20) to.y = Math.max(0, Math.min(to.y, top - (20 - y)));
+      if (to.x + el.clientWidth > el.scrollWidth || to.y + el.clientHeight > el.scrollHeight) {
+        // Past the used cells there is no room to scroll to yet.
+        const at = { x: to.x / scale, y: to.y / scale };
+        setContent((c) => ({
+          ...c,
+          w: Math.max(c.w, at.x + size.w / scale),
+          h: Math.max(c.h, at.y + size.h / scale),
+        }));
+        scrollSheet(sheet, at);
+        return;
+      }
+      if (to.x !== scrolledX(el)) scrollAlong(el, to.x, rtl);
+      if (to.y !== el.scrollTop) el.scrollTop = to.y;
     },
     [host, view, scale, size, rtl, sheet, placeFor, scrollSheet],
   );

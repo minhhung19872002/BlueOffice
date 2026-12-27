@@ -222,7 +222,7 @@ impl EditorWindow {
     pub fn close_requested(&mut self) -> bool {
         self.tw_commit();
         self.r.commit_typed20();
-        if !self.leave_tags20() {
+        if !self.leave_tags20() || self.r.unsaved_told36() {
             return false;
         }
         // Preflight holds nothing that could be lost: it closes with the window. Any other

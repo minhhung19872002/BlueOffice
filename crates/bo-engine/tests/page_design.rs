@@ -190,7 +190,7 @@ fn theme_and_style_set_from_the_gallery() {
     let mut e = engine();
     let r = cmd(&mut e, r#"{"cmd":"design"}"#);
     assert_eq!(r["design"]["themes"].as_array().unwrap().len(), 21);
-    assert_eq!(r["design"]["styleSets"].as_array().unwrap().len(), 4);
+    assert_eq!(r["design"]["styleSets"].as_array().unwrap().len(), 6);
     assert!(r["design"]["artStyles"]
         .as_array()
         .unwrap()

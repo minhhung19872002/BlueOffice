@@ -623,7 +623,7 @@ fn a_header_is_saved_from_its_own_selection_and_removed() {
         &mut e,
         &json!({"cmd":"insertBuildingBlock","key":behind,"page":0}),
     );
-    assert_eq!(header(&e).len(), 2);
+    assert_eq!(header(&e), ["Kept headerKept header"]);
     let r = cmd(
         &mut e,
         &json!({"cmd":"removeHeaderFooter","page":0,"header":true}),
@@ -631,5 +631,5 @@ fn a_header_is_saved_from_its_own_selection_and_removed() {
     assert!(r["story"].is_null());
     assert!(header(&e).is_empty());
     cmd(&mut e, &json!({"cmd":"undo"}));
-    assert_eq!(header(&e).len(), 2);
+    assert_eq!(header(&e), ["Kept headerKept header"]);
 }

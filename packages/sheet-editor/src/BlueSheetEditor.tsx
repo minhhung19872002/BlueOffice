@@ -2438,6 +2438,30 @@ function SheetEditorInner({
     scale,
     onSelect: selectShapes,
   });
+  /** Keys pressed since the click on an object, until it is known whether it takes text. */
+  const shapeKeys = useRef<readonly HeldKey[] | null>(null);
+  const playShapeKeys = useCallback(
+    (target: () => HTMLTextAreaElement | null) => {
+      const keys = shapeKeys.current;
+      shapeKeys.current = null;
+      if (keys && opening.done(keys)) playKeys(target, keys);
+    },
+    [opening],
+  );
+  const holdShapeKeys = () => {
+    const keys = opening.begin();
+    shapeKeys.current = keys;
+    // Never without a keyboard, whatever the engine does.
+    if (keys)
+      window.setTimeout(() => {
+        if (shapeKeys.current === keys) playShapeKeys(() => null);
+      }, 3000);
+  };
+  const textless =
+    picks.length !== 1 || (shapeSel.objects.length === 1 && !shapeSel.takesText);
+  useEffect(() => {
+    if (textless) playShapeKeys(picks.length ? editInput : () => null);
+  }, [textless, picks, playShapeKeys, editInput]);
   const { on: pickingObjects, set: setPickingObjects } = objectPick;
   const shapeTyping = shapeSel.takesText;
   const shapeTextShown = shape !== null && shapeTyping && !!shapeSel.box;
@@ -7656,7 +7680,10 @@ function SheetEditorInner({
         if (!had) selectShapes([...picks, id]);
         shapeSel.grab(e, id, () => had && selectShapes(picks.filter((i) => i !== id)));
       } else {
-        if (!had) selectShapes([id]);
+        if (!had) {
+          selectShapes([id]);
+          holdShapeKeys();
+        }
         shapeSel.grab(e, id, () => had && picks.length > 1 && selectShapes([id]));
       }
       focusInput();
@@ -10114,6 +10141,7 @@ function SheetEditorInner({
                   handle={shapeText}
                   open={shapeOpen === `${shapeKey}:${shape}`}
                   onOpened={() => setShapeOpen(null)}
+                  onReady={() => playShapeKeys(() => shapeText.current?.box() ?? null)}
                   host={host}
                   sheet={sheet}
                   index={shape}

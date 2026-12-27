@@ -93,3 +93,50 @@ test('BlueSheet: create a pivot table, change the aggregation, save and reopen',
   await expect(await valueOf(page, 'B4')).toHaveValue('10');
   expect(errors).toEqual([]);
 });
+
+test('BlueSheet: a recommended pivot table, and a PivotChart made from plain data', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/sheet');
+  await expect(page.getByTestId('sheet-canvas')).toHaveAttribute('data-rendered', /\d+/);
+  const rows = [
+    ['Vùng', 'Doanh thu'],
+    ['Bắc', '10'],
+    ['Nam', '5'],
+    ['Bắc', '7'],
+  ];
+  for (const [i, row] of rows.entries()) {
+    await goTo(page, `A${i + 1}`);
+    for (const v of row) {
+      await page.keyboard.type(v);
+      await page.keyboard.press('Tab');
+    }
+  }
+  await expect(await valueOf(page, 'B4')).toHaveValue('7');
+
+  // Nothing but a cell of the list is selected.
+  await goTo(page, 'B2');
+  await page.getByRole('tab', { name: 'Chèn' }).click();
+  await page.locator('[data-command="insert.pivotRecommended"]').click();
+  const picks = page.getByTestId('recommended-pivots');
+  const first = picks.getByRole('button', { name: /Tổng Doanh thu theo Vùng/ });
+  await expect(first).toHaveAttribute('aria-pressed', 'true');
+  await expect(first).toContainText('17');
+  await expect(first).toContainText('22');
+  await page.getByTestId('recommended-pivots-ok').click();
+  await expect(page.getByRole('tab', { name: 'Sheet2' })).toHaveAttribute('aria-selected', 'true');
+  await expect(await valueOf(page, 'B4')).toHaveValue('17');
+
+  // The chart asks for the data as the pivot table does, and stands beside its report.
+  await page.getByRole('tab', { name: 'Sheet1' }).click();
+  await goTo(page, 'B2');
+  await page.getByRole('tab', { name: 'Chèn' }).click();
+  await page.locator('[data-command="pivot.chart"]').click();
+  await expect(page.getByTestId('pivot-source')).toHaveValue('A1:B4');
+  await page.getByTestId('pivot-ok').click();
+  await expect(page.getByRole('tab', { name: 'Sheet3' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('shape-selection')).toHaveCount(1);
+  expect(errors).toEqual([]);
+});

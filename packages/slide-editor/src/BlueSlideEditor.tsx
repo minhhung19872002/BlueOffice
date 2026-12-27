@@ -187,6 +187,7 @@ import {
   ribbonMenuLookup,
   type RibbonItem,
   type SlideMenuContext,
+  toBase64,
 } from '@blueoffice/ui';
 import {
   BookOpen,
@@ -5713,7 +5714,6 @@ function SlideEditorInner({
     run,
     loadGallery,
     setup,
-    setup.narration,
     captionSettings.enabled,
     monitor,
     setMonitor,

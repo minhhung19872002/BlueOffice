@@ -197,7 +197,7 @@ test('slide: equation shape, inking and embedded object tabs', async ({ page }) 
 
   // Inking from the Draw tab shows the Ink tab (the Draw tab stays active).
   await page.getByRole('tab', { name: 'Vẽ', exact: true }).click();
-  await cmd(page, 'draw.pen').click();
+  await page.locator('[data-pen="1"]').click();
   const ink = ribbon(page).locator('[data-context-group="ink"]');
   await expect(ink).toContainText('Công cụ mực');
   await expect(activeTab(page)).toHaveText('Vẽ');

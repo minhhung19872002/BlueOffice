@@ -187,6 +187,7 @@ export function shapeFormatTab<S extends ShapeToolState>({
             id: 'shape.editShape',
             label: t('slideEditor.shapeTools.editShape'),
             onSelect: none,
+            size: 'small',
             enabled: editEntries.some((e) => e.enabled),
             render: (
               <Popover
@@ -239,6 +240,7 @@ export function shapeFormatTab<S extends ShapeToolState>({
             id: 'shape.mergeShapes',
             label: t('slideEditor.shapeTools.mergeShapes'),
             onSelect: none,
+            size: 'small',
             enabled: anyMerge,
             render: (
               <Popover

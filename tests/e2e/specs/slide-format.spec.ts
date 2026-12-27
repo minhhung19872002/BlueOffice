@@ -68,7 +68,7 @@ test('text, highlight and background take the colours of the theme', async ({ pa
   await tab(page, 'design');
   await changes(page, async () => {
     await page.getByTestId('design.backgroundMenu-menu').first().click();
-    await page.locator('[data-color="accent1-20-80"]').click();
+    await page.locator('[data-style="3"]').click();
   });
 });
 

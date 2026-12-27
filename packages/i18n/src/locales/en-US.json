@@ -4671,8 +4671,8 @@
       "themeFile": "Theme from a file…",
       "fontsOf": "Fonts: {{major}} / {{minor}}",
       "background": "Background color",
-      "resetBackground": "Reset background",
-      "hideGraphics": "Hide background graphics",
+      "resetBackground": "Reset Slide Background",
+      "hideGraphics": "Hide Background Graphics",
       "slideSize": "Slide Size",
       "size": "Size",
       "theme": {

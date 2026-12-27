@@ -1952,11 +1952,12 @@ impl Session {
     fn bump(&mut self, ops: &[Op]) {
         let old = self.version;
         self.version += 1;
-        let checks: [(&std::cell::Cell<Option<u64>>, fn(&[Block]) -> bool); 2] = [
-            (&self.no_marks_at, controls::has_block_marks),
-            (&self.no_revisions_at, revisions::blocks_have_revisions),
-        ];
-        for (at, found) in checks {
+        let marks: fn(&[Block]) -> bool = controls::has_block_marks;
+        let revisions: fn(&[Block]) -> bool = revisions::blocks_have_revisions;
+        for (at, found) in [
+            (&self.no_marks_at, marks),
+            (&self.no_revisions_at, revisions),
+        ] {
             let kept = at.get() == Some(old)
                 && ops
                     .iter()

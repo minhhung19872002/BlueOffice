@@ -2548,9 +2548,9 @@ fn line_cmd(x1: f64, y: f64, x2: f64, width: f64, color: Rgba) -> Command {
 #[cfg(test)]
 mod tests {
     use super::{
-        auto_number, cells, draw_text, layout_all, measure, prefix_advances, push_piece, style_for,
-        symbol_bullet, text_geometry, turned_body, CaretLine, Piece, Style, TextEnv, TextGeometry,
-        WordCursor, GEOMETRY_MEASURES, LONG_WORD_CHARS,
+        auto_number, cells, column_height, draw_text, layout_all, measure, prefix_advances,
+        push_piece, style_for, symbol_bullet, text_geometry, turned_body, CaretLine, Piece, Style,
+        TextEnv, TextGeometry, WordCursor, GEOMETRY_MEASURES, LONG_WORD_CHARS,
     };
     use crate::inherit::TextStyleStack;
     use bo_model::slide::{

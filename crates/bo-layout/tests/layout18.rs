@@ -815,7 +815,7 @@ fn a_merged_cell_is_closed_at_the_page_end() {
     assert!(starts(&l, "R2").iter().all(|p| p.0 == 1));
     let ends = under(0);
     assert_eq!(ends.len(), 2, "{ends:?}");
-    assert!(ends[0].0 != ends[1].0);
+    assert_ne!(ends[0].0, ends[1].0);
 }
 
 /// §17.18.37 `exact`: text higher than its row is cut off at the row's end.

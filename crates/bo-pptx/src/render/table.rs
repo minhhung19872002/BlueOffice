@@ -79,7 +79,7 @@ fn body_props(tb: &TextBody, p: &CellProps) -> BodyProps {
         Turn::Right if from_left(cell_vert(p)) => [m[1], m[0], m[3], m[2]],
         Turn::Right => [m[1], m[2], m[3], m[0]],
         Turn::Left => [m[3], m[0], m[1], m[2]],
-        _ => m,
+        Turn::None => m,
     };
     let mut bp = tb.body_pr.clone();
     (bp.l_ins, bp.t_ins, bp.r_ins, bp.b_ins) = (Some(l), Some(t), Some(r), Some(b));
@@ -200,7 +200,7 @@ pub fn table_cell_text_geometry(
     let (lw, lh, turn) = match turn_of(&props) {
         Turn::Right => (h, w, 90.0),
         Turn::Left => (h, w, 270.0),
-        _ => (w, h, 0.0),
+        Turn::None => (w, h, 0.0),
     };
     let g = crate::text_layout::text_geometry(&tb, &bp, &stack, [0.0, 0.0, lw, lh], &env, fonts);
     Some((g, [x0, y0, w, h], turn))

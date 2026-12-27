@@ -137,6 +137,16 @@ fn placeholder(p: &Part, id: u32, (cx, cy): (i64, i64)) -> Option<ShapeNode> {
     ))
 }
 
+/// Date, footer and slide number of a master that has none.
+pub(super) fn add_footers(shapes: &mut Vec<ShapeNode>, size: (i64, i64)) {
+    for p in &PARTS[2..] {
+        if !has_ph(shapes, &[p.kind]) {
+            let id = max_id(shapes) + 1;
+            shapes.extend(placeholder(p, id, size));
+        }
+    }
+}
+
 /// The current master with exactly the placeholders of `want`; those it keeps stay as they are.
 pub(super) fn set(tx: &mut Tx<'_>, sel: &mut SlideSel, want: MasterElements) -> R<()> {
     restructure(tx, sel, |real, cur, pres| {

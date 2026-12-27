@@ -95,6 +95,18 @@ export type SlideMasterCommand =
   | { cmd: 'applyTheme'; builtin?: string; file?: string; all?: boolean }
   /** `ground`: which theme colours are background and text (`design.grounds`). */
   | { cmd: 'themeVariant'; colors?: string; fonts?: string; ground?: string; all?: boolean }
+  /** Colours (twelve, `RRGGBB`) and / or fonts (heading, body) of one's own. */
+  | {
+      cmd: 'setThemeParts';
+      colors?: string[];
+      fonts?: [string, string];
+      name: string;
+      all?: boolean;
+    }
+  /** Takes a colour set out of the list the deck keeps. */
+  | { cmd: 'forgetThemeColors'; name: string }
+  /** The theme of another master of the deck. */
+  | { cmd: 'applyDeckTheme'; master: number }
   | {
       cmd: 'setSlideSize';
       cx: number;
@@ -113,16 +125,36 @@ export interface SlideDesignChoice {
   id: string;
   colors: string[];
   fonts: [string, string] | null;
+  /** The colour set a variant brings. */
+  colorSet?: string;
   /** Background of a theme's slides, from top to bottom (`RRGGBB`). */
   background?: [string, string];
   /** Shapes on a theme's title slide; boxes in percent of the slide, `to`: a gradient's end. */
   decor?: {
     round: boolean;
+    /** The preset of any other shape. */
+    shape?: string;
     rect: [number, number, number, number];
     color: string;
     to?: string;
     opacity: number;
   }[];
+}
+
+/** A colour set by name: twelve colours in schema order. */
+export interface SlideNamedColors {
+  name: string;
+  colors: string[];
+}
+
+/** A theme of the deck, as the gallery shows it. */
+export interface SlideDeckTheme extends Pick<
+  SlideDesignChoice,
+  'colors' | 'fonts' | 'background' | 'decor'
+> {
+  /** The first master that has it. */
+  master: number;
+  name: string;
 }
 
 /** A tile of the Background Styles gallery. */
@@ -158,6 +190,14 @@ export interface SlideDesignInfo {
   grounds?: SlideDesignChoice[];
   /** The one shown. */
   ground?: string;
+  /** The themes of the masters. */
+  deckThemes?: SlideDeckTheme[];
+  /** The twelve colours of the current theme. */
+  scheme?: string[];
+  /** Its heading and body typefaces. */
+  fontPair?: [string, string];
+  /** Colour sets kept in the deck. */
+  customColors?: SlideNamedColors[];
   /** The background styles of the theme, row by row. */
   backgroundStyles?: SlideBackgroundStyle[];
   /** The one the current slide shows. */

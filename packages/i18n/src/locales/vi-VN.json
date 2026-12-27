@@ -3849,6 +3849,44 @@
     "applyAll": "Áp dụng cho mọi trang chiếu",
     "applySelected": "Áp dụng cho các trang chiếu đã chọn"
   },
+  "themeSets": {
+    "thisPresentation": "Bản trình chiếu này",
+    "builtin": "BlueOffice",
+    "inDeck": "{{name}} (bản trình chiếu này)",
+    "customizeColors": "Tuỳ chỉnh màu...",
+    "customizeFonts": "Tuỳ chỉnh phông chữ...",
+    "colorsTitle": "Bộ màu chủ đề mới",
+    "fontsTitle": "Bộ phông chủ đề mới",
+    "themeColors": "Màu chủ đề",
+    "sample": "Mẫu",
+    "text": "Chữ",
+    "name": "Tên:",
+    "save": "Lưu",
+    "reset": "Đặt lại",
+    "custom": "Tuỳ chỉnh {{n}}",
+    "heading": "Phông tiêu đề:",
+    "body": "Phông nội dung:",
+    "headingSample": "Tiêu đề",
+    "bodySample": "Nội dung trong bản trình chiếu trông như thế này.",
+    "edit": "Sửa...",
+    "delete": "Xoá",
+    "options": "Tuỳ chọn cho {{name}}",
+    "slot": {
+      "dk1": "Tối 1 (chữ)",
+      "lt1": "Sáng 1 (nền)",
+      "dk2": "Tối 2 (chữ)",
+      "lt2": "Sáng 2 (nền)",
+      "accent1": "Màu nhấn 1",
+      "accent2": "Màu nhấn 2",
+      "accent3": "Màu nhấn 3",
+      "accent4": "Màu nhấn 4",
+      "accent5": "Màu nhấn 5",
+      "accent6": "Màu nhấn 6",
+      "hlink": "Liên kết",
+      "folHlink": "Liên kết đã mở"
+    },
+    "customHead": "Tuỳ chỉnh"
+  },
   "slideSize": {
     "standard": "Chuẩn (4:3)",
     "widescreen": "Màn ảnh rộng (16:9)",
@@ -4463,6 +4501,13 @@
           "remove": "Xoá hình"
         },
         "rtl": "Phải sang trái",
+        "branch": {
+          "menu": "Bố trí nhánh",
+          "standard": "Chuẩn",
+          "both": "Hai bên",
+          "left": "Bên trái",
+          "right": "Bên phải"
+        },
         "layoutGallery": "Bố cục",
         "colors": "Đổi màu",
         "styleGallery": "Kiểu",
@@ -4504,7 +4549,17 @@
         "relationship": "Vòng tròn giao nhau",
         "relationshipTarget": "Vòng đích",
         "picture": "Thẻ ảnh",
-        "pictureStrip": "Dải ảnh"
+        "pictureStrip": "Dải ảnh",
+        "listColumns": "Cột kèm chi tiết",
+        "processSteps": "Bậc thang tăng dần",
+        "processTimeline": "Dòng thời gian",
+        "cycleBlocks": "Khối trên vòng tròn",
+        "hierarchyTable": "Bảng phân cấp",
+        "matrixTitled": "Ma trận có tiêu đề",
+        "pyramidList": "Danh sách trên kim tự tháp",
+        "relationshipResult": "Các phần thành kết quả",
+        "pictureCaption": "Hình có dải chú thích",
+        "pictureCircles": "Hình tròn"
       },
       "nodeTools": "Công cụ nút",
       "node": {
@@ -4713,7 +4768,21 @@
         "bamboo": "Tre xanh",
         "ember": "Than hồng",
         "slate": "Đá phiến",
-        "mono": "Thang xám"
+        "mono": "Thang xám",
+        "tide": "Thuỷ triều",
+        "lantern": "Đèn lồng",
+        "granite": "Đá hoa cương",
+        "meadow": "Đồng cỏ",
+        "saffron": "Nghệ tây",
+        "orchid": "Phong lan",
+        "coral": "San hô",
+        "indigo": "Chàm",
+        "terracotta": "Đất nung",
+        "frost": "Sương giá",
+        "cacao": "Ca cao",
+        "lagoon": "Đầm phá",
+        "dusk": "Hoàng hôn",
+        "citrus": "Cam chanh"
       }
     },
     "zoom": {

@@ -406,6 +406,8 @@ import { zipStore } from './zip';
 import styles from './SlideEditor.module.css';
 import { onlyEquation, SlideOverlay, type TextEditing } from './SlideOverlay';
 import { CropOverlay } from './cropOverlay';
+import { customDesign, keepTheme, onCustomDesign } from './customDesign';
+import { ThemeSetDialogs, type ThemeSetEdit } from './themeDialogs';
 import { TransparentColorPicker } from './transparentColor';
 import { autoPreview, setAutoPreview, StagePreview, type PreviewRequest } from './stagePreview';
 import { EditPointsOverlay } from './editPoints';
@@ -611,8 +613,6 @@ const stageElement = () =>
   document.querySelector('[data-testid="slide-overlay"]')?.closest<HTMLElement>('[tabindex]') ??
   null;
 const focusStage = () => stageElement()?.focus();
-/** The keyboard goes to the equation the caret is in. */
-const focusEquation = () => focusMath(stageElement());
 
 const PPTX_MIME = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
 /** File name without the extension of a deck variant (CORE-FMT-001). */
@@ -3203,7 +3203,15 @@ function SlideEditorInner({
           }
           const name = `${base()}.thmx`;
           const saved = await platform.files.saveFile(fromBase64(b64), name, THEME_MIME);
-          if (saved) setStatus(t('fileVariants.themeSaved', { name }));
+          if (saved) {
+            // The gallery offers it under "Custom" from now on.
+            const look = r.design?.deckThemes?.find((x) => x.name === r.design?.theme);
+            if (look) {
+              const { colors, fonts, background, decor } = look;
+              keepTheme({ name: base(), file: b64, look: { colors, fonts, background, decor } });
+            }
+            setStatus(t('fileVariants.themeSaved', { name }));
+          }
         }),
     });
     // The presentation as Flat OPC, one XML file (CORE-FMT-003).
@@ -4894,7 +4902,12 @@ function SlideEditorInner({
       designJson ? (JSON.parse(designJson) as NonNullable<SlideEditResult['design']>) : undefined,
     [designJson],
   );
-  useEffect(() => registerDesignChoices(registry, run, design), [registry, run, design]);
+  const ownDesign = useSyncExternalStore(onCustomDesign, customDesign);
+  const [themeSet, setThemeSet] = useState<ThemeSetEdit | null>(null);
+  useEffect(
+    () => registerDesignChoices(registry, run, design, { sets: ownDesign, edit: setThemeSet }),
+    [registry, run, design, ownDesign],
+  );
   useEffect(
     () => registerShapeTools(registry, run, setEditingPoints),
     [registry, run, setEditingPoints],
@@ -5713,6 +5726,8 @@ function SlideEditorInner({
       slides: selectedSlides(),
       gallery: loadStyles,
       palette: loadPalette,
+      own: ownDesign,
+      editThemeSet: setThemeSet,
       diagrams: loadSmartArtPreviews,
       query: queryResult,
       drawPage: (page, width) => (
@@ -5739,6 +5754,7 @@ function SlideEditorInner({
     shortcutsVersion,
     loadStyles,
     loadPalette,
+    ownDesign,
     loadSmartArtPreviews,
     queryResult,
     pickPictureData,
@@ -7165,6 +7181,14 @@ function SlideEditorInner({
               setSectionRename(false);
               if (state.section != null) run({ cmd: 'renameSection', index: state.section, name });
             }}
+          />
+          <ThemeSetDialogs
+            edit={themeSet}
+            design={design}
+            fonts={FONTS}
+            palette={loadPalette}
+            run={run}
+            onClose={() => setThemeSet(null)}
           />
           <RenameDialog
             open={renameOpen}

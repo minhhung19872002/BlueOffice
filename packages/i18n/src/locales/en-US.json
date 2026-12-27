@@ -3849,6 +3849,44 @@
     "applyAll": "Apply to All Slides",
     "applySelected": "Apply to Selected Slides"
   },
+  "themeSets": {
+    "thisPresentation": "This Presentation",
+    "builtin": "BlueOffice",
+    "inDeck": "{{name}} (this presentation)",
+    "customizeColors": "Customize Colors...",
+    "customizeFonts": "Customize Fonts...",
+    "colorsTitle": "New Theme Colors",
+    "fontsTitle": "New Theme Fonts",
+    "themeColors": "Theme colors",
+    "sample": "Sample",
+    "text": "Text",
+    "name": "Name:",
+    "save": "Save",
+    "reset": "Reset",
+    "custom": "Custom {{n}}",
+    "heading": "Heading font:",
+    "body": "Body font:",
+    "headingSample": "Heading",
+    "bodySample": "Body text looks like this in the presentation.",
+    "edit": "Edit...",
+    "delete": "Delete",
+    "options": "Options for {{name}}",
+    "slot": {
+      "dk1": "Dark 1 (text)",
+      "lt1": "Light 1 (background)",
+      "dk2": "Dark 2 (text)",
+      "lt2": "Light 2 (background)",
+      "accent1": "Accent 1",
+      "accent2": "Accent 2",
+      "accent3": "Accent 3",
+      "accent4": "Accent 4",
+      "accent5": "Accent 5",
+      "accent6": "Accent 6",
+      "hlink": "Hyperlink",
+      "folHlink": "Followed Hyperlink"
+    },
+    "customHead": "Custom"
+  },
   "slideSize": {
     "standard": "Standard (4:3)",
     "widescreen": "Widescreen (16:9)",
@@ -4463,6 +4501,13 @@
           "remove": "Delete shape"
         },
         "rtl": "Right to Left",
+        "branch": {
+          "menu": "Layout",
+          "standard": "Standard",
+          "both": "Both Sides",
+          "left": "Left Side",
+          "right": "Right Side"
+        },
         "layoutGallery": "Layouts",
         "colors": "Change Colors",
         "styleGallery": "Styles",
@@ -4504,7 +4549,17 @@
         "relationship": "Overlapping circles",
         "relationshipTarget": "Target rings",
         "picture": "Picture cards",
-        "pictureStrip": "Picture strip"
+        "pictureStrip": "Picture strip",
+        "listColumns": "Columns with details",
+        "processSteps": "Rising steps",
+        "processTimeline": "Timeline",
+        "cycleBlocks": "Blocks on a ring",
+        "hierarchyTable": "Hierarchy table",
+        "matrixTitled": "Matrix with title",
+        "pyramidList": "Pyramid list",
+        "relationshipResult": "Parts to a result",
+        "pictureCaption": "Pictures with caption bands",
+        "pictureCircles": "Round pictures"
       },
       "nodeTools": "Node tools",
       "node": {
@@ -4713,7 +4768,21 @@
         "bamboo": "Bamboo",
         "ember": "Ember",
         "slate": "Slate",
-        "mono": "Greyscale"
+        "mono": "Greyscale",
+        "tide": "Tide",
+        "lantern": "Lantern",
+        "granite": "Granite",
+        "meadow": "Meadow",
+        "saffron": "Saffron",
+        "orchid": "Orchid",
+        "coral": "Coral",
+        "indigo": "Indigo",
+        "terracotta": "Terracotta",
+        "frost": "Frost",
+        "cacao": "Cacao",
+        "lagoon": "Lagoon",
+        "dusk": "Dusk",
+        "citrus": "Citrus"
       }
     },
     "zoom": {

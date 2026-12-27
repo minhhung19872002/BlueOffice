@@ -1,8 +1,8 @@
 /**
  * Menus of the Design tab: the theme's twelve background styles, and the colour sets with
- * their two grounds and six accents.
+ * their two grounds and six accents, and the font sets.
  */
-import type { SlideBackgroundStyle, SlideDesignChoice } from '@blueoffice/platform';
+import type { SlideBackgroundStyle } from '@blueoffice/platform';
 import { ContextMenu, Icon, menuPointOf, type RibbonItem } from '@blueoffice/ui';
 import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { gradientCss } from './format/FormatShapePane';
@@ -136,39 +136,154 @@ export function BackgroundStyles({
   );
 }
 
-/** The colour sets: a strip of eight colours and the name; the current one is marked. */
-export function ColorSets({
-  sets,
-  items,
+/** One line of a menu of colour or font sets. */
+export interface SetRow {
+  item: RibbonItem;
+  /** The colours of a strip. */
+  colors?: string[];
+  /** Heading and body typeface. */
+  fonts?: [string, string] | null;
+  /** One's own set: edit and delete are in its context menu. */
+  onEdit?: () => void;
+  onDelete?: () => void;
+}
+
+/**
+ * Theme colours or fonts under their heads (the deck's, one's own, ours), the current one marked;
+ * below them the command that makes a new set.
+ */
+export function ThemeSets({
+  t,
+  label,
+  testId,
+  groups,
+  commands,
   close,
 }: {
-  sets: SlideDesignChoice[];
-  items: RibbonItem[];
+  t: RibbonContext['t'];
+  label: string;
+  testId: string;
+  groups: { heading: string; rows: SetRow[] }[];
+  commands: RibbonItem[];
   close: () => void;
 }) {
+  const [menu, setMenu] = useState<{ row: SetRow; x: number; y: number } | null>(null);
+  const from = useRef<HTMLElement | null>(null);
+  const line = (i: RibbonItem, face: ReactNode, row?: SetRow) => (
+    <button
+      key={i.id}
+      type="button"
+      className={styles.row}
+      data-command={i.id}
+      aria-label={i.label}
+      aria-pressed={row ? !!i.checked : undefined}
+      aria-haspopup={row?.onDelete ? 'menu' : undefined}
+      disabled={i.enabled === false}
+      onClick={() => {
+        close();
+        i.onSelect();
+      }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        // The ribbon has a context menu of its own.
+        e.stopPropagation();
+        if (!row?.onDelete) return;
+        from.current = e.currentTarget;
+        const at = e.clientX || e.clientY ? null : menuPointOf(e.currentTarget);
+        setMenu({ row, x: at?.x ?? e.clientX, y: at?.y ?? e.clientY });
+      }}
+    >
+      {face}
+    </button>
+  );
   return (
-    <div className={styles.sets} data-testid="theme-color-sets" onKeyDown={(e) => gridKeys(e, 1)}>
-      {items.map((i, n) => (
-        <button
-          key={i.id}
-          type="button"
-          className={styles.row}
-          data-command={i.id}
-          aria-pressed={!!i.checked}
-          disabled={i.enabled === false}
-          onClick={() => {
-            close();
-            i.onSelect();
+    <div data-testid={testId} aria-label={label} role="group" onKeyDown={(e) => gridKeys(e, 1)}>
+      <div className={styles.sets}>
+        {groups
+          .filter((g) => g.rows.length > 0)
+          .map((g) => (
+            <div key={g.heading} role="group" aria-label={g.heading}>
+              <div className={styles.head} aria-hidden="true">
+                {g.heading}
+              </div>
+              {g.rows.map((row) =>
+                line(
+                  row.item,
+                  <>
+                    {row.colors && (
+                      <span className={styles.strip} aria-hidden="true">
+                        {row.colors.map((x, k) => (
+                          <span key={k} style={{ background: `#${x}` }} />
+                        ))}
+                      </span>
+                    )}
+                    {row.fonts ? (
+                      <>
+                        <span
+                          className={styles.aa}
+                          style={{ fontFamily: `"${row.fonts[0]}"` }}
+                          aria-hidden="true"
+                        >
+                          Aa
+                        </span>
+                        <span className={styles.fonts}>
+                          <span>{row.item.label}</span>
+                          <span style={{ fontFamily: `"${row.fonts[0]}"` }}>{row.fonts[0]}</span>
+                          <span style={{ fontFamily: `"${row.fonts[1]}"` }}>{row.fonts[1]}</span>
+                        </span>
+                      </>
+                    ) : (
+                      row.item.label
+                    )}
+                  </>,
+                  row,
+                ),
+              )}
+            </div>
+          ))}
+      </div>
+      <div className={styles.foot}>
+        {commands.map((i) =>
+          line(
+            i,
+            <>
+              <span className={styles.gap} />
+              {i.label}
+            </>,
+          ),
+        )}
+      </div>
+      {menu && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          label={t('themeSets.options', { name: menu.row.item.label })}
+          testId="theme-set-menu"
+          items={[
+            ...(menu.row.onEdit
+              ? [
+                  {
+                    id: 'edit',
+                    label: t('themeSets.edit'),
+                    onSelect: () => {
+                      close();
+                      menu.row.onEdit?.();
+                    },
+                  },
+                ]
+              : []),
+            {
+              id: 'delete',
+              label: t('themeSets.delete'),
+              onSelect: () => menu.row.onDelete?.(),
+            },
+          ]}
+          onClose={() => {
+            setMenu(null);
+            from.current?.focus();
           }}
-        >
-          <span className={styles.strip} aria-hidden="true">
-            {sets[n]?.colors.map((x, k) => (
-              <span key={k} style={{ background: `#${x}` }} />
-            ))}
-          </span>
-          {i.label}
-        </button>
-      ))}
+        />
+      )}
     </div>
   );
 }

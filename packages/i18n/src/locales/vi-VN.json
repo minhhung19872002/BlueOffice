@@ -5912,6 +5912,10 @@
       "notes": "ghi chú",
       "macroSheets": "trang macro",
       "docNotice": "Tài liệu này có phần BlueDoc chưa hiển thị được: {{parts}}. Tệp gốc được giữ nguyên; khi lưu sẽ tạo tệp .docx mới không có các phần này.",
+      "pptNotice": "Bản trình chiếu này có phần BlueSlide chưa hiển thị được: {{parts}}. Tệp gốc được giữ nguyên; khi lưu sẽ tạo tệp .pptx mới không có các phần này.",
+      "pptRecovered": "Tệp này bị hỏng. Các trang chiếu được tìm lại bằng cách dò trong tệp: có thể thiếu nội dung, sai thứ tự, và có cả trang đã bị xoá trước đó. Hãy kiểm tra trước khi chia sẻ tệp.",
+      "media": "tệp âm thanh và phim",
+      "animations": "hiệu ứng động của phiên bản cũ",
       "objects": "đối tượng nhúng (chỉ còn hình)"
     }
   },

@@ -2425,10 +2425,8 @@ pub fn build_pptx(deck: &DeckSpec) -> Result<Vec<u8>, bo_opc::OpcError> {
     );
     pkg.put_part("/ppt/_rels/presentation.xml.rels", rels_xml(&prels));
     let mut media = Media::default();
-    for (i, (_, data)) in deck.sounds.iter().enumerate() {
-        pkg.put_part(&format!("/ppt/media/{}", sound_file(i)), data.clone());
-        media.ext("wav");
-    }
+    // Only the sounds something plays: a file can still have those of slides that were deleted.
+    let mut played = vec![false; deck.sounds.len()];
     for (m, spec) in masters.iter().enumerate() {
         let n = m + 1;
         let first = 3 * m;
@@ -2601,11 +2599,19 @@ pub fn build_pptx(deck: &DeckSpec) -> Result<Vec<u8>, bo_opc::OpcError> {
                 format!("../notesSlides/notesSlide{notes_n}.xml"),
             ));
         }
+        for (k, on) in played.iter_mut().enumerate() {
+            let file = format!("../media/{}", sound_file(k));
+            *on |= rels.iter().any(|(_, _, target)| *target == file);
+        }
         pkg.put_part(
             &format!("/ppt/slides/_rels/slide{}.xml.rels", i + 1),
             rels_xml(&rels),
         );
         ct.set_override(&name, &format!("{CT}presentationml.slide+xml"));
+    }
+    for (i, (_, data)) in deck.sounds.iter().enumerate().filter(|(i, _)| played[*i]) {
+        pkg.put_part(&format!("/ppt/media/{}", sound_file(i)), data.clone());
+        media.ext("wav");
     }
     for n in 1..=media.charts {
         ct.set_override(
@@ -2790,7 +2796,10 @@ mod tests {
         let deck = DeckSpec {
             width: 12_192_000,
             height: 6_858_000,
-            sounds: vec![("ding.wav".into(), b"RIFF".to_vec())],
+            sounds: vec![
+                ("ding.wav".into(), b"RIFF".to_vec()),
+                ("of a deleted slide.wav".into(), b"RIFF-unplayed".to_vec()),
+            ],
             shows: vec![("A & B".into(), vec![1, 0, 7])],
             slides: vec![
                 SlideSpec {
@@ -2826,6 +2835,9 @@ mod tests {
         assert!(s.contains(r#"<a:snd r:embed="rId3" name="ding.wav"/></a:hlinkClick><a:hlinkHover r:id="" action="ppaction://noaction" endSnd="1"/>"#), "{s}");
         assert!(s.contains(r#"<p:transition advClick="0"><p:fade/><p:sndAc><p:stSnd loop="1"><p:snd r:embed="rId4" name="ding.wav"/></p:stSnd></p:sndAc></p:transition>"#), "{s}");
         assert!(text("/ppt/slides/_rels/slide1.xml.rels").contains("../media/sound1.wav"));
+        // Nothing plays the second one.
+        assert_eq!(pkg.part("/ppt/media/sound1.wav").unwrap().data, b"RIFF");
+        assert!(!pkg.parts().iter().any(|p| p.data == b"RIFF-unplayed"));
         assert!(crate::read_pptx(&bytes).is_ok());
     }
 

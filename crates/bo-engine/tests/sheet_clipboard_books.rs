@@ -1,0 +1,313 @@
+//! Cells copied in one window and pasted in another one, as measured on the reference between
+//! two workbooks, and clipboards of other programs and hostile ones.
+// Tests may unwrap: a panic is a test failure.
+#![allow(clippy::unwrap_used)]
+
+use base64::Engine as _;
+use bo_engine::SheetEngine;
+use bo_model::sheet::{CellRange, CellRef, CellValue};
+use serde_json::{json, Value};
+
+fn run(e: &mut SheetEngine, c: &Value) -> Value {
+    let out = e
+        .exec_json(&c.to_string())
+        .unwrap_or_else(|m| panic!("{c}: {m}"));
+    serde_json::from_str(&out).unwrap_or(Value::Null)
+}
+
+fn rng(a1: &str) -> Value {
+    let r = CellRange::parse(a1).unwrap();
+    json!({ "r0": r.first.row, "c0": r.first.col, "r1": r.last.row, "c1": r.last.col })
+}
+
+fn put(e: &mut SheetEngine, sheet: usize, cells: &[(&str, &str)]) {
+    let list: Vec<(u32, u32, String)> = cells
+        .iter()
+        .map(|(a, v)| {
+            let c = CellRef::parse(a).unwrap();
+            (c.row, c.col, (*v).to_owned())
+        })
+        .collect();
+    e.set_inputs(sheet, &list).unwrap();
+}
+
+/// A workbook with the sheets `Src` and `Other one`.
+fn source() -> SheetEngine {
+    let mut e = SheetEngine::new();
+    e.new_workbook("source.xlsx").unwrap();
+    e.add_sheet(Some("Other one")).unwrap();
+    run(
+        &mut e,
+        &json!({ "cmd": "renameSheet", "sheet": 0, "name": "Src" }),
+    );
+    e
+}
+
+fn target() -> SheetEngine {
+    let mut e = SheetEngine::new();
+    e.new_workbook("b.xlsx").unwrap();
+    run(
+        &mut e,
+        &json!({ "cmd": "renameSheet", "sheet": 0, "name": "Dst" }),
+    );
+    e
+}
+
+fn data(e: &mut SheetEngine, range: &str) -> Value {
+    run(
+        e,
+        &json!({ "cmd": "copy", "sheet": 0, "range": rng(range) }),
+    );
+    run(
+        e,
+        &json!({ "cmd": "clipData", "name": "D:\\a b\\source.xlsx" }),
+    )
+}
+
+fn paste(e: &mut SheetEngine, at: &str, more: &Value) -> Value {
+    let r = CellRange::parse(at).unwrap();
+    let mut c = json!({ "cmd": "paste", "sheet": 0, "row": r.first.row, "col": r.first.col,
+        "range": rng(at) });
+    for (k, v) in more.as_object().unwrap() {
+        c[k] = v.clone();
+    }
+    run(e, &c)
+}
+
+fn take(e: &mut SheetEngine, copied: &Value) {
+    let took = run(e, &json!({ "cmd": "takeClip", "data": copied["data"] }));
+    assert_eq!(took["taken"], true);
+}
+
+fn input(e: &SheetEngine, a1: &str) -> String {
+    let c = CellRef::parse(a1).unwrap();
+    e.cell(0, c.row, c.col).map(|c| c.input).unwrap_or_default()
+}
+
+fn value(e: &SheetEngine, a1: &str) -> CellValue {
+    let ws = &e.workbook().unwrap().sheets[0];
+    ws.cell_a1(a1).map_or(CellValue::Empty, |c| c.value.clone())
+}
+
+#[test]
+fn formulas_become_links_to_the_source() {
+    let mut a = source();
+    put(
+        &mut a,
+        1,
+        &[("A1", "7"), ("A2", "8"), ("C5", "70"), ("C6", "80")],
+    );
+    run(
+        &mut a,
+        &json!({ "cmd": "defineName", "name": "Rate", "refersTo": "='Other one'!$A$1" }),
+    );
+    put(
+        &mut a,
+        0,
+        &[
+            ("A1", "1"),
+            ("A2", "2"),
+            ("C5", "5"),
+            ("B1", "='Other one'!A1"),
+            ("B2", "=Src!A1"),
+            ("B3", "=A1"),
+            ("B4", "=SUM('Other one'!A1:A2)"),
+            ("B5", "=Rate*2"),
+            ("B6", "=A1+'Other one'!$A$2"),
+        ],
+    );
+    let copied = data(&mut a, "A1:B6");
+    let mut b = target();
+    take(&mut b, &copied);
+    paste(&mut b, "C5", &json!({}));
+    let wb = b.workbook().unwrap();
+    assert_eq!(wb.sheets.len(), 1);
+    assert_eq!(wb.external_links.len(), 1);
+    assert_eq!(
+        wb.external_links[0].target,
+        "file:///D:\\a%20b\\source.xlsx"
+    );
+    let formula = |a1: &str| {
+        let c = b.workbook().unwrap().sheets[0].cell_a1(a1).unwrap();
+        c.formula.as_ref().unwrap().text.clone()
+    };
+    assert_eq!(formula("D5"), "'[1]Other one'!C5");
+    assert_eq!(formula("D6"), "[1]Src!C5");
+    assert_eq!(formula("D7"), "C5");
+    assert_eq!(formula("D8"), "SUM('[1]Other one'!C5:C6)");
+    assert_eq!(formula("D9"), "Rate*2");
+    assert_eq!(formula("D10"), "C5+'[1]Other one'!$A$2");
+    let numbers = [70.0, 5.0, 1.0, 150.0, 14.0, 9.0];
+    for (i, n) in numbers.into_iter().enumerate() {
+        let at = format!("D{}", i + 5);
+        assert_eq!(value(&b, &at), CellValue::Number(n), "{at}");
+    }
+    let names = &b.workbook().unwrap().defined_names;
+    assert_eq!(names.len(), 1);
+    assert_eq!(names[0].formula, "'[1]Other one'!$A$1");
+    // Only what is read stays with the link; it is there after saving and opening.
+    let kept: usize = b.workbook().unwrap().external_links[0]
+        .cells
+        .iter()
+        .map(Vec::len)
+        .sum();
+    assert_eq!(kept, 5);
+    let file = b.save("xlsx", 0).unwrap();
+    let mut again = SheetEngine::new();
+    again.open(&file, "b.xlsx").unwrap();
+    assert_eq!(value(&again, "D8"), CellValue::Number(150.0));
+    // One undo step takes the cells, the name and the link.
+    b.undo().unwrap();
+    let wb = b.workbook().unwrap();
+    assert!(wb.sheets[0].cells.is_empty() && wb.defined_names.is_empty());
+    assert!(wb.external_links.is_empty());
+    assert!(!b.can_undo());
+    // The copied cells are still there, for other kinds of paste too.
+    paste(&mut b, "A1", &json!({ "mode": "values" }));
+    assert_eq!(input(&b, "B4"), "15");
+    assert!(b.workbook().unwrap().external_links.is_empty());
+    run(
+        &mut b,
+        &json!({ "cmd": "pasteAspect", "sheet": 0, "row": 0, "col": 5, "aspect": "link" }),
+    );
+    let ws = &b.workbook().unwrap().sheets[0];
+    let link = ws.cell_a1("F2").unwrap().formula.as_ref().unwrap();
+    assert_eq!(link.text, "'[1]Src'!A2");
+    assert_eq!(value(&b, "F2"), CellValue::Number(2.0));
+}
+
+#[test]
+fn formats_rules_notes_links_and_widths_come_along() {
+    let mut a = source();
+    put(&mut a, 0, &[("A1", "1"), ("A2", "2"), ("A3", "3")]);
+    for c in [
+        json!({ "cmd": "format", "sheet": 0, "range": rng("A1"), "patch": { "bold": true, "numFmt": "0 \"kg\"" } }),
+        json!({ "cmd": "newCellStyle", "sheet": 0, "row": 0, "col": 0, "name": "Mine" }),
+        json!({ "cmd": "merge", "sheet": 0, "range": rng("A3:B4") }),
+        json!({ "cmd": "setHyperlink", "sheet": 0, "row": 1, "col": 0, "target": "https://example.org/" }),
+        json!({ "cmd": "addCf", "sheet": 0, "range": rng("A1:A3"),
+            "rule": { "kind": "expression", "formula": "=$A1>Src!$A$2", "style": { "bold": true } } }),
+        json!({ "cmd": "setValidation", "sheet": 0, "range": rng("A1"),
+            "spec": { "kind": "list", "formula1": "=$A$1:$A$3" } }),
+        json!({ "cmd": "setValidation", "sheet": 0, "range": rng("A2"),
+            "spec": { "kind": "list", "formula1": "='Other one'!$A$1:$A$2" } }),
+        json!({ "cmd": "resize", "sheet": 0, "rows": false, "first": 0, "last": 0, "size": 25.0, "chars": true }),
+        json!({ "cmd": "insertChart", "sheet": 0, "range": rng("A1:A3"), "kind": "column" }),
+    ] {
+        run(&mut a, &c);
+    }
+    let width = a.workbook().unwrap().sheets[0].cols[0].width;
+    let copied = data(&mut a, "A:H");
+    assert_eq!(copied["left"], false);
+    let mut b = target();
+    // Formats of its own first: the numbers of the formats differ.
+    put(&mut b, 0, &[("Z1", "x")]);
+    run(
+        &mut b,
+        &json!({ "cmd": "format", "sheet": 0, "range": rng("Z1"), "patch": { "italic": true } }),
+    );
+    take(&mut b, &copied);
+    paste(&mut b, "C1", &json!({}));
+    let wb = b.workbook().unwrap();
+    let ws = &wb.sheets[0];
+    let xf = wb.styles.xf(ws.cell_a1("C1").unwrap().style).unwrap();
+    assert!(wb.styles.fonts[xf.font_id as usize].bold);
+    assert_eq!(wb.styles.custom_num_fmt(xf.num_fmt_id), Some("0 \"kg\""));
+    assert!(wb.styles.cell_styles.iter().any(|s| s.name == "Mine"));
+    assert_eq!(ws.merges, [CellRange::parse("C3:D4").unwrap()]);
+    assert_eq!(ws.hyperlinks[0].range.to_string(), "C2");
+    let rule = &ws.conditional_formats[0].rules[0];
+    assert_eq!(rule.formulas, ["$C1>$A$2"]);
+    assert!(wb.styles.dxfs.get(rule.dxf_id.unwrap() as usize).is_some());
+    // A list on another sheet cannot come along.
+    assert_eq!(ws.data_validations.len(), 1);
+    assert_eq!(ws.data_validations[0].sqref[0].to_string(), "C1");
+    let col = ws.cols.iter().find(|c| c.min == 2).unwrap();
+    assert_eq!(col.width, width);
+    assert_eq!(ws.charts.len(), 1);
+    let data_of = ws.charts[0].plots[0].series[0].val_ref.clone().unwrap();
+    assert!(data_of.contains("[1]Src"), "{data_of}");
+}
+
+#[test]
+fn tables_of_other_programs() {
+    let mut b = target();
+    let page = "<style>.x{mso-number-format:\"0\\.0\"}</style><table><tr>\
+        <td class=x x:num='1.25'>1.3</td><td style='font-weight:700'>1,234.5</td></tr>\
+        <tr><td colspan=2 data-formula='=1+1'>=1+1</td></tr></table>";
+    let took = run(&mut b, &json!({ "cmd": "takeClip", "html": page }));
+    assert_eq!(took["taken"], true);
+    paste(&mut b, "B2", &json!({}));
+    assert_eq!(value(&b, "B2"), CellValue::Number(1.25));
+    assert_eq!(value(&b, "C2"), CellValue::Number(1234.5));
+    // What looks like a formula on a page is text.
+    assert_eq!(value(&b, "B3"), CellValue::Text("=1+1".into()));
+    let ws = &b.workbook().unwrap().sheets[0];
+    assert!(ws.cell_a1("B3").unwrap().formula.is_none());
+    assert_eq!(ws.merges.len(), 1);
+    let none = run(&mut b, &json!({ "cmd": "takeClip", "html": "<p>x</p>" }));
+    assert_eq!(none["taken"], false);
+}
+
+#[test]
+fn hostile_data_is_refused_or_harmless() {
+    let mut a = source();
+    put(&mut a, 0, &[("A1", "1"), ("B1", "='Other one'!A1")]);
+    let good: Value =
+        serde_json::from_str(data(&mut a, "A1:B1")["data"].as_str().unwrap()).unwrap();
+    let mut b = target();
+    let mut refused = |d: Value| {
+        let c = json!({ "cmd": "takeClip", "data": d.to_string() });
+        assert!(b.exec_json(&c.to_string()).is_err(), "{d}");
+    };
+    refused(json!({}));
+    refused(json!("x"));
+    for (k, v) in [
+        ("v", json!(2)),
+        ("book", json!("AAAA")),
+        ("range", json!([5, 0, 1, 0])),
+        ("range", json!([0, 0, 4_000_000_000_u32, 1])),
+        ("links", json!([{ "target": 1 }])),
+    ] {
+        let mut d = good.clone();
+        d[k] = v;
+        refused(d);
+    }
+    // The nothing-to-paste state is as before.
+    assert_eq!(paste(&mut b, "A1", &json!({})), Value::Null);
+    // Objects that are none, and values nowhere: the cells still come or nothing changes.
+    for (k, v) in [
+        ("links", json!([])),
+        (
+            "links",
+            json!([{ "target": "x", "sheets": [{ "name": "Other one",
+                "cells": [[4_000_000_000_u32, 1, { "Number": 1.0 }]] }] }]),
+        ),
+        (
+            "objects",
+            json!([{ "xml": "<a", "rect": [0, 0, 1, 1], "placement": "Move", "images": [] }]),
+        ),
+        ("range", json!([0, 0, 1_048_575, 16_383])),
+    ] {
+        let mut d = good.clone();
+        d[k] = v;
+        let c = json!({ "cmd": "takeClip", "data": d.to_string() });
+        if b.exec_json(&c.to_string()).is_err() {
+            continue;
+        }
+        let c = json!({ "cmd": "paste", "sheet": 0, "row": 0, "col": 0 });
+        let done = b.exec_json(&c.to_string()).is_ok();
+        let sheets = &b.workbook().unwrap().sheets;
+        assert_eq!(sheets.len(), 1);
+        assert_eq!(sheets[0].cells.is_empty(), !done, "{k}");
+        if done {
+            b.undo().unwrap();
+        }
+        assert!(b.workbook().unwrap().sheets[0].cells.is_empty());
+    }
+    // A picture of a zip that grows without end is the file reader's to refuse.
+    let mut d = good;
+    d["book"] = json!(base64::engine::general_purpose::STANDARD.encode(b"PK\x03\x04junk"));
+    let c = json!({ "cmd": "takeClip", "data": d.to_string() });
+    assert!(b.exec_json(&c.to_string()).is_err());
+}

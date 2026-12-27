@@ -61,6 +61,17 @@ pub(super) struct Objects {
     list: Vec<Over>,
 }
 
+impl Objects {
+    /// Places of the shapes and of the charts in the lists of their sheet.
+    fn indexes(&self) -> (Vec<usize>, Vec<usize>) {
+        let of = |chart: bool| {
+            let own = self.list.iter().filter(|o| o.chart == chart);
+            own.map(|o| o.index).collect()
+        };
+        (of(false), of(true))
+    }
+}
+
 impl SheetEngine {
     /// The objects that go with the cells `range` of `sheet`.
     pub(super) fn objects_over(&mut self, sheet: usize, range: CellRange) -> Result<Objects> {
@@ -103,6 +114,19 @@ impl SheetEngine {
         })
     }
 
+    /// Copies of them where they are.
+    pub(super) fn objects_data(&mut self, sheet: usize, objects: &Objects) -> Result<Vec<Copied>> {
+        if objects.list.is_empty() {
+            return Ok(Vec::new());
+        }
+        let (shapes, charts) = objects.indexes();
+        let picks = Picks {
+            shapes: &shapes,
+            charts: &charts,
+        };
+        self.copies_at(sheet, picks, |_, _| None)
+    }
+
     /// The objects go to the cells pasted at `to`; `cut`: they leave their place.
     pub(super) fn paste_objects(
         &mut self,
@@ -140,11 +164,7 @@ impl SheetEngine {
             })?;
             return Ok(());
         }
-        let of = |chart: bool| -> Vec<usize> {
-            let own = objects.list.iter().filter(|o| o.chart == chart);
-            own.map(|o| o.index).collect()
-        };
-        let (shapes, charts) = (of(false), of(true));
+        let (shapes, charts) = objects.indexes();
         let picks = Picks {
             shapes: &shapes,
             charts: &charts,

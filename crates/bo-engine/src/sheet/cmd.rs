@@ -211,6 +211,8 @@ pub struct Clip {
     pub notes: Vec<bo_model::sheet::Comment>,
     /// The whole columns or rows that were copied; `cells` are then the used ones only.
     pub lines: Option<Lines>,
+    /// The block is of another workbook: `sheet` is none of this one.
+    pub foreign: Option<std::sync::Arc<super::clip_data::Foreign>>,
 }
 
 /// Cells of a block that are copied and pasted one by one; of larger ones only those with
@@ -1646,6 +1648,23 @@ pub enum SheetCommand {
         /// Cut instead of copy.
         #[serde(default)]
         cut: bool,
+    },
+    /// The copied cells for other windows and programs, right after [`SheetCommand::Copy`]:
+    /// `{ data?, html?, left }`.
+    ClipData {
+        /// Name or path of the file they are of.
+        #[serde(default)]
+        name: String,
+    },
+    /// Takes the cells another window (`data`) or program (`html`) copied as the copied ones:
+    /// `{ taken }`.
+    TakeClip {
+        /// The `data` of [`SheetCommand::ClipData`].
+        #[serde(default)]
+        data: Option<String>,
+        /// An HTML page or fragment with a table.
+        #[serde(default)]
+        html: Option<String>,
     },
     /// Pastes the internal clipboard at a cell.
     Paste {
@@ -3832,7 +3851,16 @@ impl SheetEngine {
         use SheetCommand as C;
         let locale = self.locale;
         self.guard(&cmd)?;
+        let paste = matches!(
+            cmd,
+            C::Paste { .. } | C::PasteAspect { .. } | C::PastePicture { .. }
+        );
+        if paste && self.clip.as_ref().is_some_and(|c| c.foreign.is_some()) {
+            return self.paste_foreign(cmd);
+        }
         match cmd {
+            C::ClipData { name } => self.clip_data(&name),
+            C::TakeClip { data, html } => self.take_clip(data.as_deref(), html.as_deref()),
             C::Preview { edit } => self.preview_edit(edit.map(|c| *c)),
             C::SetUiLanguage {
                 language,
@@ -7175,6 +7203,7 @@ impl SheetEngine {
             merges,
             notes,
             lines,
+            foreign: None,
         });
         Ok(json!({ "text": text }))
     }

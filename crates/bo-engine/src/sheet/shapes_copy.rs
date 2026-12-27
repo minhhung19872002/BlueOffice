@@ -44,6 +44,13 @@ pub(super) struct Copied {
     charts: Vec<CopiedChart>,
 }
 
+impl Copied {
+    /// Whether it is somewhere a sheet can show it.
+    pub(super) fn placed(&self) -> bool {
+        self.rect.iter().all(|v| v.is_finite() && v.abs() < 1e8)
+    }
+}
+
 /// A chart on the clipboard.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct CopiedChart {

@@ -20,7 +20,7 @@ use super::SheetEngine;
 use crate::{EngineError, Result};
 use base64::Engine as _;
 use bo_formula::{format, parse, Expr, SheetRef};
-use bo_model::sheet::{Cell, CellValue, FormulaKind, Workbook};
+use bo_model::sheet::{Cell, CellValue, ExternalLink, FormulaKind, Workbook};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashSet};
@@ -194,6 +194,39 @@ fn used_areas(wb: &Workbook, n: usize) -> BTreeMap<String, Vec<(u32, u32, u32, u
         });
     }
     out
+}
+
+/// After a paste: the links that are not as in `before` keep the values the formulas read.
+pub(super) fn keep_used(wb: &mut Workbook, before: &[ExternalLink]) {
+    /// Ranges every value is compared with; with more of them the values all stay.
+    const MAX_AREAS: usize = 500;
+    for i in 0..wb.external_links.len() {
+        if before.get(i) == Some(&wb.external_links[i]) {
+            continue;
+        }
+        let used = used_areas(wb, i + 1);
+        let link = &mut wb.external_links[i];
+        for (name, cells) in link.sheets.iter().zip(&mut link.cells) {
+            let areas = used.get(&name.to_lowercase());
+            let mut single = HashSet::new();
+            let mut ranges = HashSet::new();
+            for a in areas.into_iter().flatten() {
+                if (a.0, a.1) == (a.2, a.3) {
+                    single.insert((a.0, a.1));
+                } else {
+                    ranges.insert(*a);
+                }
+            }
+            if ranges.len() > MAX_AREAS {
+                continue;
+            }
+            cells.retain(|(r, c, _)| {
+                single.contains(&(*r, *c))
+                    || (ranges.iter()).any(|a| (a.0..=a.2).contains(r) && (a.1..=a.3).contains(c))
+            });
+        }
+        bo_xlsx::extlink::store(wb, i);
+    }
 }
 
 /// Formula text of a constant (ECMA-376 Part 1, §18.17.2 constants and array constants).

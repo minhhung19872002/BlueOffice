@@ -1,4 +1,4 @@
-linux: clippy -p bo-docx -p bo-layout -p bo-edit -p bo-engine --all-targets -- -D warnings -A clippy::unused_self
-linux: test -p bo-edit --no-fail-fast
-web: test
-web: e2e --no-deps --project=chromium doc-shape-format.spec.ts ribbon-labels.spec.ts slide-equation.spec.ts ribbon-responsive.spec.ts doc-table-frame.spec.ts ribbon-context.spec.ts office-behaviour-doc.spec.ts online-look.spec.ts perf-renders.spec.ts a11y.spec.ts
+web: e2e --no-deps --project=chromium doc-shape-format.spec.ts command-ui.spec.ts doc-edit-points.spec.ts ribbon-context.spec.ts doc-review-lists.spec.ts equation-tab.spec.ts a11y.spec.ts
+web: lint
+web: typecheck
+linux: check -p bo-engine -p bo-wasm --all-targets

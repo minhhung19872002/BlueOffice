@@ -1295,6 +1295,8 @@ export type EditCommand =
   | { cmd: 'grammarIgnore'; rule: string; text: string }
   /** End the editing of a shape's text; the shape stays selected. */
   | { cmd: 'closeTextBox' }
+  /** Opens the text of the shape at this anchor, the caret at its end. */
+  | { cmd: 'editTextBox'; para: number; at: number }
   | { cmd: 'closeHeaderFooter' | 'notes' | 'clearFormatting' | 'fontList' | 'styleList' }
   | { cmd: 'pickFormat' | 'applyFormat' | 'cancelFormat' }
   | { cmd: 'insertField'; instr: string }

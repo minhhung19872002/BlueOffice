@@ -4970,6 +4970,17 @@ function EditorInner({
       isEnabled: (s) => hasDoc(s) && !!f(s)?.drawing?.floating,
       run: () => store.setState({ pointEdit: 'wrap' }),
     });
+    // Right-click › Edit Text: a shape that has no text yet gets an empty body first.
+    r.register({
+      id: 'shape.editText',
+      isEnabled: (s) => hasDoc(s) && !!f(s)?.shapeTools && !!s.edit?.drawing,
+      run: async (s) => {
+        const d = s.edit?.drawing;
+        if (!d) return;
+        if (!d.textBox) await run({ cmd: 'shapeAddText' });
+        await run({ cmd: 'editTextBox', para: d.para, at: d.at });
+      },
+    });
     r.register({
       id: 'shape.editPoints',
       isEnabled: (s) => hasDoc(s) && !!f(s)?.drawing,
@@ -7290,6 +7301,11 @@ function EditorInner({
     }
     // Open / remove a link only on a link; on one, "Link" edits it.
     const onLink = !!store.getState().edit?.format.link;
+    // The object commands are for embedded objects; text for shapes only.
+    const format = store.getState().edit?.format;
+    const left = (id: string) =>
+      (!format?.ole && id.startsWith('object.')) ||
+      (!format?.shapeTools && id === 'shape.editText');
     /** A command under its name in a menu, where that says more than the one on the ribbon. */
     const named = (id: string) => {
       const e = menuLookup(id);
@@ -7298,7 +7314,7 @@ function EditorInner({
     };
     const resolved = resolveMenu(
       DOC_MENUS[m.context].filter(
-        (id) => onLink || (id !== 'insert.openLink' && id !== 'insert.removeLink'),
+        (id) => !left(id) && (onLink || (id !== 'insert.openLink' && id !== 'insert.removeLink')),
       ),
       (id) => {
         const sub = DOC_SUBMENUS[id];
@@ -7373,9 +7389,10 @@ function EditorInner({
       );
       if (!inside)
         await c.run({ cmd: 'click', page: e.page, x: e.x, y: e.y, extend: false, count: 1 });
-      const w = await docWordAtCaret((x) => c.run(x));
-      prepareSynonyms(w?.word);
-      openDocMenu({ ...at, context: docMenuContext(store.getState()) });
+      const context = docMenuContext(store.getState());
+      // Only text has synonyms; asking for the word would drop the address of the object.
+      if (TEXT_MENUS.has(context)) prepareSynonyms((await docWordAtCaret((x) => c.run(x)))?.word);
+      openDocMenu({ ...at, context });
     };
     menuAtCaret.current = () => {
       if (!store.getState().doc) return;

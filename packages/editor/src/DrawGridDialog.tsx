@@ -108,7 +108,7 @@ export function DrawGridDialog({
       </fieldset>
       <fieldset className={own.group}>
         <legend>{key('gridTitle')}</legend>
-        <div className={own.pair}>
+        <div className={own.stack}>
           {length('dx', 1)}
           {length('dy', 1)}
         </div>
@@ -117,7 +117,7 @@ export function DrawGridDialog({
         <legend>{key('originTitle')}</legend>
         {check('fromMargins', g.fromMargins, (fromMargins) => set({ fromMargins }))}
         {!g.fromMargins && (
-          <div className={own.pair}>
+          <div className={own.stack}>
             {length('x', 0)}
             {length('y', 0)}
           </div>
@@ -126,7 +126,7 @@ export function DrawGridDialog({
       <fieldset className={own.group}>
         <legend>{key('showTitle')}</legend>
         {check('show', show, setShow)}
-        <div className={own.pair}>
+        <div className={own.stack}>
           {every('everyX')}
           {every('everyY')}
         </div>

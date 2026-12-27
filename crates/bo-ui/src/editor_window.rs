@@ -764,7 +764,8 @@ impl EditorWindow {
             self.tw_commit();
             self.r.commit_typed20();
         }
-        std::mem::take(&mut self.requests)
+        let requests = std::mem::take(&mut self.requests);
+        self.r.ask_name36(requests)
     }
 
     /// Pointer shape (see [`ReaderWindow::cursor`]).
@@ -1680,7 +1681,9 @@ impl EditorWindow {
         if let Some(b) = done {
             if let Some((d, what)) = self.dialog.take() {
                 if b == DialogButton::Ok {
-                    self.answer(&what, &d.values());
+                    let values = d.values();
+                    self.answer(&what, &values);
+                    values.into_iter().for_each(crate::pdf_ids25::wipe);
                 }
             }
         }
@@ -2131,14 +2134,13 @@ impl EditorWindow {
             self.r.enabled_override.insert(*id, false);
         }
         self.r.enabled_override.insert("prot.timestamp", doc);
-        let reported = doc && self.c18_reported();
         let (areas, fields) = (self.areas20(), doc && self.fields_untagged20());
         for (id, on) in [
             ("conv.web", true),
             ("conv.form", true),
             ("conv.preflight", doc),
             ("acc.check", doc),
-            ("acc.report", reported),
+            ("acc.report", doc),
             ("acc.order", doc),
             ("acc.alt", doc),
             ("acc.autotag", doc),

@@ -186,6 +186,7 @@ export const DOC_MENUS: Record<DocMenuContext, MenuSpec> = {
     'smartart.edit',
     'object.edit',
     'object.updateLinks',
+    'shape.editText',
     'shape.editPoints',
     '-',
     'menu.group',

@@ -147,3 +147,70 @@ fn comments_and_fields_come_along_as_they_look() {
     let all = crate::forms_tests::all_bytes(&d.save().expect("saves"));
     assert!(all.windows(12).any(|w| w == b"1 1 7 7 re f"));
 }
+
+fn note(d: &mut PdfDocument, author: &str, text: &str) {
+    d.add_annotation(&crate::NewAnnot {
+        kind: crate::AnnotKind::Note,
+        page: 0,
+        rects: vec![[20.0, 20.0, 40.0, 40.0]],
+        contents: text.into(),
+        author: author.into(),
+        color: [255, 220, 0],
+    })
+    .expect("note");
+}
+
+fn said(d: &PdfDocument) -> Vec<(String, String)> {
+    let mut v: Vec<_> = d
+        .annotations()
+        .into_iter()
+        .map(|a| (a.author, a.contents))
+        .collect();
+    v.sort();
+    v
+}
+
+#[test]
+fn reviewers_exchange_new_changed_and_deleted_comments() {
+    let base = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] >>",
+    ];
+    let (mut an, mut bo) = (doc(&base), doc(&base));
+    note(&mut an, "An", "one");
+    note(&mut an, "An", "two");
+    let (first, n) = an.publish_comments("An", None).expect("file");
+    assert_eq!(n, 2);
+    let got = bo.receive_comments(&first).expect("taken in");
+    assert_eq!((got.added, got.changed, got.removed), (2, 0, 0));
+    let again = bo.receive_comments(&first).expect("taken in");
+    assert_eq!(again, crate::Received::default());
+    let one = |d: &PdfDocument, text: &str| {
+        let all = d.annotations();
+        all.into_iter().find(|a| a.contents == text).expect("there")
+    };
+    // Bo answers the second one; An changes the first and deletes the second.
+    let two = one(&bo, "two");
+    bo.reply_to_annotation(&two, "Bo", "why?").expect("reply");
+    let (reply, n) = bo.publish_comments("Bo", None).expect("file");
+    assert_eq!(n, 1);
+    assert_eq!(an.receive_comments(&reply).expect("taken in").added, 1);
+    let a = one(&an, "one");
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    an.set_annotation_contents(&a, "one!").expect("changed");
+    let two = one(&an, "two");
+    an.delete_comment_thread(&two).expect("deleted");
+    let (second, n) = an.publish_comments("An", Some(&first)).expect("file");
+    assert_eq!(n, 1);
+    let got = bo.receive_comments(&second).expect("taken in");
+    assert_eq!((got.added, got.changed, got.removed), (0, 1, 1));
+    assert_eq!(said(&bo), [("An".to_owned(), "one!".to_owned())]);
+    // One step back for all of it.
+    assert!(bo.undo());
+    assert_eq!(said(&bo).len(), 3);
+    // Bo's reply is still in the file put out before: it does not come back without its comment.
+    assert_eq!(an.receive_comments(&reply).expect("taken in").added, 0);
+    assert_eq!(said(&an).len(), 1);
+    assert!(an.receive_comments(b"%PDF-1.4").is_err());
+}

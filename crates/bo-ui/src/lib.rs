@@ -160,6 +160,7 @@ mod editor_redraw37_tests;
 mod editor_refs35;
 mod editor_replace33;
 mod editor_report20;
+mod editor_review38;
 mod editor_rot8;
 #[cfg(test)]
 mod editor_round10_tests;

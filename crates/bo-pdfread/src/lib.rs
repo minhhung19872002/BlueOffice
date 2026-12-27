@@ -153,6 +153,7 @@ pub use crossrefs35::{RefGroup, REF_MARK};
 pub use design::{NewField, NewFieldKind, PageMarks};
 pub use docprops12::{InitialView, PrintPresets, PAGE_LAYOUTS, PAGE_MODES, ZOOMS};
 pub use edit::{Cipher, Permissions, Rights, SaveOptions};
+pub use exchange::replies31::review38::{published_by, Received};
 pub use exchange::SummaryLabels;
 pub use exchange_data::ImportReport;
 pub use extract::ExtractedImage;

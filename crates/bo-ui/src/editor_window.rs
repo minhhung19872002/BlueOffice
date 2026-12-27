@@ -550,6 +550,7 @@ pub struct EditorWindow {
     pub(crate) scan36: crate::editor_scan36::Scan36,
     pub(crate) scans38: crate::editor_scan38::Scans38,
     pub(crate) draw38: crate::editor_draw38::Draw38,
+    pub(crate) reviews38: crate::editor_review38::Reviews38,
     /// The types of attachments were read (`editor_types36`).
     pub(crate) types_read36: bool,
     /// Password Protection permissions: print, copy, change, comment.
@@ -687,6 +688,7 @@ impl EditorWindow {
             scan36: crate::editor_scan36::Scan36::default(),
             scans38: crate::editor_scan38::Scans38::default(),
             draw38: crate::editor_draw38::Draw38::default(),
+            reviews38: crate::editor_review38::Reviews38::default(),
             types_read36: false,
             perm8: (true, true, true, true),
             comment_pane8: false,
@@ -1902,6 +1904,7 @@ impl EditorWindow {
             || self.picked28(purpose, path)
             || self.index28_picked(purpose, path)
             || self.run29_picked(purpose, path)
+            || self.review38_picked(purpose, path)
             || self.act29_picked(purpose, path)
             || self.r.file_picked9(purpose, path)
         {

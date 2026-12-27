@@ -736,7 +736,7 @@ pub struct ReaderWindow {
     cursor: u8,
     recent: Vec<std::path::PathBuf>,
     recent_rects: Vec<[f32; 4]>,
-    author: String,
+    pub(crate) author: String,
     status: String,
     /// The window is the active one: BlueReader writes its title in black then.
     pub(crate) active35: bool,

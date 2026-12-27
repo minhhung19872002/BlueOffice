@@ -210,10 +210,28 @@ pub fn write_docx(doc: &Document) -> Result<Vec<u8>> {
             Some((p.name.clone(), complex_marker_fields(xml)?))
         })
         .collect();
-    for (name, xml) in fixed {
-        w.pkg.put_part(&name, xml.into_bytes());
+    // Nothing else changed in a signed file: its signature stays valid.
+    if fixed.is_empty() || !signed_as_read(doc, &w.pkg)? {
+        for (name, xml) in fixed {
+            w.pkg.put_part(&name, xml.into_bytes());
+        }
     }
     Ok(w.pkg.write()?)
+}
+
+/// `pkg` has a digital signature (ECMA-376 Part 2, §12.2.1) and the parts `doc` was read from.
+fn signed_as_read(doc: &Document, pkg: &Package) -> Result<bool> {
+    let signed = |p: &bo_opc::Part| p.name.starts_with("/_xmlsignatures/");
+    let Some(src) = doc
+        .source
+        .as_ref()
+        .filter(|_| pkg.parts().iter().any(signed))
+    else {
+        return Ok(false);
+    };
+    let read = Package::read(&src.bytes, &Limits::default())?;
+    Ok(read.parts().len() == pkg.parts().len()
+        && (read.parts().iter()).all(|p| pkg.part(&p.name).is_some_and(|q| q.data == p.data)))
 }
 
 /// `o:signatureline` (ECMA-376 Part 4, §19.2.2.30; `CT_SignatureLine`): the

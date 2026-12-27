@@ -548,6 +548,7 @@ struct Model {
     /// Index of the last observation.
     last: usize,
     alpha: f64,
+    /// Share of a one-step error that goes to the trend (at most `alpha`).
     beta: f64,
     gamma: f64,
     /// One-step errors of the fitted observations.
@@ -568,31 +569,26 @@ impl Model {
     }
 }
 
+/// Runs a model with a season of `m` (> 1) points.
 fn run_model(y: &[f64], m: usize, alpha: f64, beta: f64, gamma: f64) -> Model {
     let n = y.len();
-    let (mut level, mut trend, mut season, first) = if m > 1 {
-        let mean = |a: &[f64]| a.iter().sum::<f64>() / a.len() as f64;
-        let m1 = mean(&y[..m]);
-        let m2 = mean(&y[m..2 * m]);
-        let b0 = (m2 - m1) / m as f64;
-        let half = (m as f64 - 1.0) / 2.0;
-        let season: Vec<f64> = (0..m)
-            .map(|i| y[i] - (m1 + b0 * (i as f64 - half)))
-            .collect();
-        (m1 + b0 * half, b0, season, m)
-    } else {
-        (y[0], y[1] - y[0], vec![0.0], 1)
-    };
+    let mean = |a: &[f64]| a.iter().sum::<f64>() / a.len() as f64;
+    let m1 = mean(&y[..m]);
+    let m2 = mean(&y[m..2 * m]);
+    let mut trend = (m2 - m1) / m as f64;
+    let half = (m as f64 - 1.0) / 2.0;
+    let mut season: Vec<f64> = (0..m)
+        .map(|i| y[i] - (m1 + trend * (i as f64 - half)))
+        .collect();
+    let mut level = m1 + trend * half;
     let mut errors = Vec::with_capacity(n);
-    for (t, &obs) in y.iter().enumerate().skip(first) {
-        let si = t % season.len();
-        let s = if m > 1 { season[si] } else { 0.0 };
+    for (t, &obs) in y.iter().enumerate().skip(m) {
+        let si = t % m;
+        let s = season[si];
         errors.push(obs - (level + trend + s));
         let new_level = alpha * (obs - s) + (1.0 - alpha) * (level + trend);
         trend = beta * (new_level - level) + (1.0 - beta) * trend;
-        if m > 1 {
-            season[si] = gamma * (obs - new_level) + (1.0 - gamma) * s;
-        }
+        season[si] = gamma * (obs - new_level) + (1.0 - gamma) * s;
         level = new_level;
     }
     Model {
@@ -601,23 +597,105 @@ fn run_model(y: &[f64], m: usize, alpha: f64, beta: f64, gamma: f64) -> Model {
         season,
         last: n - 1,
         alpha,
-        beta,
-        gamma: if m > 1 { gamma } else { 0.0 },
+        beta: alpha * beta,
+        gamma,
         errors,
+    }
+}
+
+/// Smoothing constants (`alpha`, `beta`) a series without a season is fitted with; the first
+/// ones win when all fit alike.
+const TREND_CONSTANTS: [(f64, f64); 14] = [
+    (0.9, 0.001),
+    (0.002, 0.001),
+    (0.1, 0.001),
+    (0.126, 0.001),
+    (0.25, 0.001),
+    (0.5, 0.001),
+    (2.0 / 3.0, 0.001),
+    (0.75, 0.001),
+    (0.998, 0.001),
+    (0.1, 0.099),
+    (0.126, 0.125),
+    (0.25, 0.249),
+    (0.5, 0.25),
+    (2.0 / 3.0, 1.0 / 6.0),
+];
+
+/// The model of a series without a season. Start (the least squares slope of the whole series,
+/// the first value met without error), recursion, statistics and confidence interval are those
+/// measured in a desktop spreadsheet; the choice among its few smoothing constants is the
+/// closest rule found: the smallest absolute errors of the forecasts one to three steps ahead.
+fn fit_trend(y: &[f64]) -> Model {
+    let n = y.len();
+    let mid = (n as f64 - 1.0) / 2.0;
+    let mean = y.iter().sum::<f64>() / n as f64;
+    let (mut sxy, mut sxx) = (0.0, 0.0);
+    for (i, v) in y.iter().enumerate() {
+        let x = i as f64 - mid;
+        sxy += x * (v - mean);
+        sxx += x * x;
+    }
+    let slope = if sxx > 0.0 { sxy / sxx } else { 0.0 };
+    let run = |alpha: f64, beta: f64| -> (Model, f64) {
+        let (mut level, mut trend) = (y[0] - slope, slope);
+        let (mut errors, mut ahead) = (Vec::with_capacity(n), 0.0);
+        for (t, &obs) in y.iter().enumerate() {
+            for (k, v) in y[t..].iter().take(3).enumerate() {
+                ahead += (v - level - (k + 1) as f64 * trend).abs();
+            }
+            let e = obs - level - trend;
+            errors.push(e);
+            level += trend + alpha * e;
+            trend += beta * e;
+        }
+        let model = Model {
+            level,
+            trend,
+            season: vec![0.0],
+            last: n - 1,
+            alpha,
+            beta,
+            gamma: 0.0,
+            errors,
+        };
+        (model, ahead)
+    };
+    // Differences of the size of rounding errors do not decide.
+    let tie = 1e-12 * y.iter().map(|v| v.abs()).sum::<f64>();
+    let (a, b) = TREND_CONSTANTS[0];
+    let mut best = run(a, b);
+    for &(a, b) in &TREND_CONSTANTS[1..] {
+        let next = run(a, b);
+        if next.1 < best.1 - tie {
+            best = next;
+        }
+    }
+    best.0
+}
+
+/// How many of the last points of a series of `n` the error statistics are taken over.
+fn statistics_window(n: usize) -> usize {
+    if n <= 10 {
+        n
+    } else {
+        (2 * n / 5).min((n / 5).max(10))
     }
 }
 
 /// The model whose smoothing constants (grid search, then refinement) minimise the one-step SSE.
 fn fit_model(y: &[f64], m: usize) -> Model {
+    if m <= 1 {
+        return fit_trend(y);
+    }
     let sse = |a: f64, b: f64, g: f64| -> f64 {
         run_model(y, m, a, b, g).errors.iter().map(|e| e * e).sum()
     };
     let grid: Vec<f64> = (0..=10).map(|i| f64::from(i) / 10.0).collect();
-    let gs: &[f64] = if m > 1 { &grid } else { &[0.0] };
     let mut best = (f64::INFINITY, 0.5, 0.1, 0.1);
     for &a in &grid[1..] {
         for &b in &grid {
-            for &g in gs {
+            for &g in &grid {
                 let e = sse(a, b, g);
                 if e < best.0 - 1e-12 * best.0.abs() {
                     best = (e, a, b, g);
@@ -630,9 +708,6 @@ fn fit_model(y: &[f64], m: usize) -> Model {
     while step > 1e-4 {
         let mut improved = false;
         for dim in 0..3 {
-            if dim == 2 && m <= 1 {
-                continue;
-            }
             for dir in [-1.0, 1.0] {
                 let mut p = [best.1, best.2, best.3];
                 p[dim] = (p[dim] + dir * step).clamp(if dim == 0 { 1e-3 } else { 0.0 }, 1.0);
@@ -718,7 +793,7 @@ fn forecast_ets_confint(ctx: &mut Ctx, args: &[Value]) -> R {
         } else {
             0.0
         };
-        c += (model.alpha * (1.0 + j as f64 * model.beta) + season).powi(2);
+        c += (model.alpha + j as f64 * model.beta + season).powi(2);
     }
     num(norm_s_inv_f(0.5 + level / 2.0)? * (mse * c).sqrt())
 }
@@ -729,8 +804,9 @@ fn forecast_ets_seasonality(ctx: &mut Ctx, args: &[Value]) -> R {
     let aggregation = opt_num(ctx, args, 3, 1.0)?.trunc();
     let s = series(ctx, &args[0], &args[1], completion, aggregation)?;
     let m = detect_season(&s.y);
-    Ok(Value::number(if 2 * m > s.y.len() {
-        1.0
+    // No season is reported as 0.
+    Ok(Value::number(if m <= 1 || 2 * m > s.y.len() {
+        0.0
     } else {
         m as f64
     }))
@@ -742,16 +818,23 @@ fn forecast_ets_stat(ctx: &mut Ctx, args: &[Value]) -> R {
     let mut shifted: Vec<Value> = vec![args[0].clone(), args[1].clone()];
     shifted.extend(args.iter().skip(3).cloned());
     let (s, m, model) = ets(ctx, &shifted, 0)?;
-    let e = &model.errors;
+    // The errors of the last points; the points before them give the naive forecast's error.
+    let k = if m > 1 {
+        model.errors.len()
+    } else {
+        statistics_window(s.y.len())
+    };
+    let e = &model.errors[model.errors.len() - k..];
     let n = e.len() as f64;
     let y = &s.y;
-    let first = if m > 1 { m } else { 1 };
+    let first = y.len() - k;
     let value = match kind as i64 {
         1 => model.alpha,
         2 => model.beta,
         3 => model.gamma,
         // MASE: MAE over the in-sample one-step naive forecast's MAE.
         4 => {
+            let y = if m <= 1 && first > 0 { &y[..first] } else { y };
             let naive: f64 =
                 y.windows(2).map(|w| (w[1] - w[0]).abs()).sum::<f64>() / (y.len() - 1) as f64;
             let mae = e.iter().map(|x| x.abs()).sum::<f64>() / n;

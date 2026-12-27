@@ -253,3 +253,41 @@ fn a_converted_deck_stores_its_scales() {
         "{fit:?}"
     );
 }
+
+/// Other programs show the drawing part of a diagram as it is until the diagram is edited: the
+/// text of the ones laid out here has its final size in it.
+#[test]
+fn the_drawing_of_a_diagram_has_the_sizes_that_fit() {
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/corpus/slide/slide-shapes-presets.pptx");
+    let mut e = Engine::with_bundled_fonts();
+    e.open(&std::fs::read(p).unwrap(), "fit.pptx").unwrap();
+    let long = "a longer text that does not fit into the box of its step ".repeat(4);
+    run(
+        &mut e,
+        &serde_json::json!({
+            "cmd": "insertSmartArt",
+            "layout": "process",
+            "items": [{ "text": long.trim(), "level": 0 }, { "text": "b", "level": 0 }],
+        })
+        .to_string(),
+    );
+    let drawing = |e: &Engine| {
+        let parts = &e.presentation().unwrap().parts;
+        let part = parts.iter().rfind(|p| p.name.contains("/diagrams/drawing"));
+        String::from_utf8(part.unwrap().data.clone()).unwrap()
+    };
+    let xml = drawing(&e);
+    assert!(!xml.contains("normAutofit") && xml.contains("<a:noAutofit/>"));
+    let sizes: Vec<i32> = xml
+        .split(" sz=\"")
+        .skip(1)
+        .map(|s| s.split('"').next().unwrap().parse().unwrap())
+        .collect();
+    assert!(sizes[0] < sizes[1] && sizes[0] % 100 == 0, "{sizes:?}");
+    assert!(xml.contains(r#"<a:lnSpc><a:spcPct val="80000"/></a:lnSpc>"#));
+    // The part is the one laid out at the same step: one undo takes the diagram away.
+    run(&mut e, r#"{"cmd":"undo"}"#);
+    let parts = &e.presentation().unwrap().parts;
+    assert!(!parts.iter().any(|p| p.data == xml.as_bytes()));
+}

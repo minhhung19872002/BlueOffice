@@ -84,7 +84,12 @@ fn shown(t: &Table, sheet: &StyleSheet, r: usize, i: usize, side: Side) -> Optio
     let row = &t.rows[r];
     let first = starts(row).get(i).copied().unwrap_or(0);
     let cell = &row.cells[i];
-    if let Some(b) = cell.props.borders.as_ref().and_then(|b| side.of(b).cloned()) {
+    if let Some(b) = cell
+        .props
+        .borders
+        .as_ref()
+        .and_then(|b| side.of(b).cloned())
+    {
         return Some(b);
     }
     let edge = match side {

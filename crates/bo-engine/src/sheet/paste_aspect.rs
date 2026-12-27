@@ -217,6 +217,6 @@ fn link_cells(
         };
         let cell: &mut Cell = ws.cells.entry(at).or_default();
         cell.value = CellValue::Empty;
-        cell.formula = Some(Formula::normal(&text));
+        cell.formula = Some(Formula::normal(&text).into());
     });
 }

@@ -520,7 +520,7 @@ fn load_sheet(
     let mut covered: Vec<CellRange> = Vec::new();
     let mut masters = Masters::new();
     for &(at, cell) in &formulas {
-        if let Some(range) = cell.formula.as_ref().and_then(array_range) {
+        if let Some(range) = cell.formula.as_deref().and_then(array_range) {
             covered.push(range);
         }
         note_master(&mut masters, at, cell);

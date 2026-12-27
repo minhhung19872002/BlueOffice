@@ -9,6 +9,7 @@ import type {
   WorkbookInfo,
 } from '@blueoffice/platform';
 import { BlueSheetEditor } from '../src';
+import { PLAIN_FORMAT } from './plainFormat';
 
 afterEach(cleanup);
 
@@ -105,6 +106,10 @@ function fakeHost() {
             styleName: 'Normal',
             merged: false,
           };
+        case 'rangeFormat':
+          return PLAIN_FORMAT;
+        case 'numberSamples':
+          return cmd.items.map(() => ({ text: '', color: null, valid: true }));
         case 'validation':
           return { list: null };
         case 'copy': {
@@ -683,11 +688,14 @@ describe('BlueSheetEditor', () => {
     fireEvent.keyDown(input, { key: '1', ctrlKey: true });
     await screen.findByTestId('format-cells');
     fireEvent.click(screen.getByRole('tab', { name: 'Fill' }));
-    fireEvent.change(screen.getByTestId('fill-color-input'), { target: { value: '#ffee00' } });
+    fireEvent.click(screen.getByTestId('fill-color-input').querySelector('[data-color="FFFF00"]')!);
     fireEvent.click(screen.getByTestId('format-cells-ok'));
     await waitFor(() =>
       expect(host.exec).toHaveBeenCalledWith(
-        expect.objectContaining({ cmd: 'format', patch: { fillColor: 'FFEE00' } }),
+        expect.objectContaining({
+          cmd: 'setRangeFormat',
+          patch: { fillColor: 'FFFF00', fillPattern: 'keep' },
+        }),
       ),
     );
     // Fill down and freeze panes are registry commands too.

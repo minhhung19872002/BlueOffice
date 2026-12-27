@@ -72,4 +72,6 @@ export const DOC_QUERY_COMMANDS: readonly string[] = [
   'design',
   'equation',
   'signatureLines',
+  // Draws generated chart texts in the language of the interface.
+  'setUiLanguage',
 ];

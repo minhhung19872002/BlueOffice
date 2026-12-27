@@ -1,4 +1,4 @@
 windows: build -p bo-cli
-linux: test -p bo-sheet -p bo-xlsx --no-fail-fast
-linux: clippy -p bo-sheet -p bo-engine --all-targets -- -D warnings
+linux: test -p bo-sheet -p bo-xlsx -p bo-pptx --no-fail-fast
+linux: clippy -p bo-sheet -p bo-engine -p bo-cli --all-targets -- -D warnings
 linux: test -p bo-engine --no-fail-fast

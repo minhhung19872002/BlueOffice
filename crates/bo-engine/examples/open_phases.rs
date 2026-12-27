@@ -57,6 +57,9 @@ fn main() {
         let mut wb = step("read the file", || {
             bo_xlsx::read_xlsx(&bytes).expect("reads")
         });
+        step("own texts of shared formulas", || {
+            wb.sheets.iter_mut().for_each(bo_sheet::formula::unshare);
+        });
         let n = formulas(&wb).count();
         println!("{n} formulas");
         let parsed = step("parse every formula, keep the trees", || {

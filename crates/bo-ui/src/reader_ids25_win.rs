@@ -91,6 +91,10 @@ pub(super) enum Dlg {
     Custom28,
     /// Fill & Sign › Manage Signatures (round 31).
     Sigs31,
+    /// The last save in the file is damaged: open the state before it (round 36)?
+    Earlier36(PathBuf, String),
+    /// The document could not be saved (round 36).
+    NotSaved36,
 }
 
 /// One checked signature.
@@ -945,6 +949,15 @@ impl ReaderWindow {
             (Dlg::Quick27, _) => self.quick_button27(id),
             (Dlg::Rename28, "ok") => self.rename28(),
             (Dlg::Custom28, "ok") => self.custom_ok28(),
+            (Dlg::Earlier36(path, password), "ok") => {
+                self.pop25();
+                self.requests
+                    .push(ReaderRequest::OpenEarlier { path, password });
+            }
+            (Dlg::NotSaved36, "ok") => {
+                self.pop25();
+                self.requests.push(ReaderRequest::SaveAs);
+            }
             (Dlg::Ids | Dlg::Trusted, "row") => self.relist25(sel),
             (Dlg::Ids, "refresh") => {
                 self.reload25();
@@ -1222,6 +1235,57 @@ impl ReaderWindow {
     fn tell25(&mut self, key: &str) {
         let line = self.t(key);
         self.tell_text25(line);
+    }
+
+    /// The last save in the file at `path` is damaged and an earlier state of it opens: ask.
+    pub fn offer_earlier(&mut self, path: &Path, password: &str) {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let mut f = Self::lines_form25(
+            self.t("pdfSound36.title"),
+            &[
+                self.t("pdfSound36.damaged").replace("{name}", &name),
+                self.t("pdfSound36.earlier"),
+            ],
+            Vec::new(),
+            &[
+                ("ok", self.t("pdfSound36.open")),
+                ("cancel", self.t("pdfReader.cancel")),
+            ],
+        );
+        f.default = "ok";
+        self.push25(f, Dlg::Earlier36(path.to_path_buf(), password.to_owned()));
+    }
+
+    /// The document could not be saved: `error`. It can be saved elsewhere.
+    pub fn not_saved(&mut self, error: &str) {
+        let mut f = Self::lines_form25(
+            self.t("pdfSound36.notSaved"),
+            &[error.to_owned(), self.t("pdfSound36.elsewhere")],
+            Vec::new(),
+            &[
+                ("ok", self.t("pdfSound36.saveAs")),
+                ("cancel", self.t("pdfReader.cancel")),
+            ],
+        );
+        f.default = "ok";
+        self.push25(f, Dlg::NotSaved36);
+    }
+
+    /// The window says that the document could not be saved: closing waits for the answer.
+    pub(crate) fn unsaved_told36(&self) -> bool {
+        matches!(self.ids25.dlg.last(), Some((_, Dlg::NotSaved36)))
+    }
+
+    /// Save asks for a name when the document is an earlier state of its file.
+    pub(crate) fn ask_name36(&self, mut requests: Vec<ReaderRequest>) -> Vec<ReaderRequest> {
+        if self.view().is_some_and(|v| v.doc().recovered()) {
+            for r in &mut requests {
+                if *r == ReaderRequest::Save {
+                    *r = ReaderRequest::SaveAs;
+                }
+            }
+        }
+        requests
     }
 
     pub(super) fn tell_text25(&mut self, line: String) {

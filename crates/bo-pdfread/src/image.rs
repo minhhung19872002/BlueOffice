@@ -26,6 +26,86 @@ pub struct Image {
     pub pixels: Vec<u8>,
 }
 
+/// Pictures below this many pixels are never made smaller.
+const SMALL: u64 = 1 << 20;
+
+/// A decoded picture, perhaps smaller than its file has it: a scanned page is some 35 MB at
+/// full size and a tenth of that at the size a window shows it.
+#[derive(Debug, Clone)]
+pub(crate) struct Cut {
+    pub image: std::sync::Arc<Image>,
+    /// Pixels before it was made smaller.
+    full: (u32, u32),
+    /// About how many times narrower and lower it is than `full`.
+    pub times: u32,
+}
+
+/// How many times smaller a picture of `full` pixels may be when it is shown on `want` device
+/// pixels (`None`: not at all), without having fewer pixels than are shown.
+fn times_smaller(full: (u32, u32), want: Option<(f32, f32)>) -> u32 {
+    let Some((w, h)) = want.filter(|w| w.0.is_finite() && w.1.is_finite()) else {
+        return 1;
+    };
+    if u64::from(full.0) * u64::from(full.1) < SMALL {
+        return 1;
+    }
+    let k = (full.0 as f32 / w.max(1.0)).min(full.1 as f32 / h.max(1.0));
+    // The thousandth: 2480 pixels shown on 826.7.
+    (k + 0.001).clamp(1.0, 1024.0) as u32
+}
+
+impl Cut {
+    pub(crate) fn new(image: Image, want: Option<(f32, f32)>) -> Self {
+        let full = (image.width, image.height);
+        let times = times_smaller(full, want);
+        Self {
+            image: std::sync::Arc::new(if times > 1 {
+                smaller(&image, times as usize)
+            } else {
+                image
+            }),
+            full,
+            times,
+        }
+    }
+
+    /// Whether it has the pixels to be shown on `want` device pixels.
+    pub(crate) fn serves(&self, want: Option<(f32, f32)>) -> bool {
+        self.times <= times_smaller(self.full, want)
+    }
+}
+
+/// `image` made `k` times smaller, each pixel the mean of those it stands for.
+fn smaller(image: &Image, k: usize) -> Image {
+    let (w, h) = (image.width as usize, image.height as usize);
+    let (ow, oh) = (w.div_ceil(k), h.div_ceil(k));
+    let mut pixels = Vec::with_capacity(ow * oh * 4);
+    let mut sums = vec![[0_u32; 4]; ow];
+    for oy in 0..oh {
+        sums.fill([0; 4]);
+        let rows = oy * h / oh..(oy + 1) * h / oh;
+        for row in image.pixels[rows.start * w * 4..rows.end * w * 4].chunks_exact(w * 4) {
+            for (ox, s) in sums.iter_mut().enumerate() {
+                for px in row[ox * w / ow * 4..(ox + 1) * w / ow * 4].chunks_exact(4) {
+                    for (s, v) in s.iter_mut().zip(px) {
+                        *s += u32::from(*v);
+                    }
+                }
+            }
+        }
+        for (ox, s) in sums.iter().enumerate() {
+            let n = ((ox + 1) * w / ow - ox * w / ow) * rows.len();
+            let n = (n as u32).max(1);
+            pixels.extend(s.map(|v| ((v + n / 2) / n) as u8));
+        }
+    }
+    Image {
+        width: ow as u32,
+        height: oh as u32,
+        pixels,
+    }
+}
+
 fn resolve<'a>(doc: &'a Document, o: &'a Object) -> &'a Object {
     doc.dereference(o).map_or(o, |(_, o)| o)
 }
@@ -550,6 +630,37 @@ fn jpeg(bytes: &[u8]) -> Option<(Vec<[u8; 3]>, usize, usize)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_large_picture_is_kept_at_about_the_size_shown() {
+        // Left half black, right half white, 2480 x 3508: an A4 page at 300 dots per inch.
+        let (w, h) = (2480_usize, 3508_usize);
+        let row: Vec<u8> = (0..w)
+            .flat_map(|x| [[0, 0, 0, 255], [255; 4]][usize::from(x >= w / 2)])
+            .collect();
+        let page = Image {
+            width: w as u32,
+            height: h as u32,
+            pixels: row.repeat(h),
+        };
+        let want = Some((793.0, 1122.0));
+        let c = Cut::new(page.clone(), want);
+        assert_eq!(
+            (c.times, c.image.width, c.image.height),
+            (3, 827, 1170),
+            "no fewer pixels than are shown"
+        );
+        assert_eq!(c.image.pixels.len(), 827 * 1170 * 4);
+        assert_eq!(c.image.pixels[..4], [0, 0, 0, 255]);
+        assert_eq!(c.image.pixels[826 * 4..827 * 4], [255; 4]);
+        // Smaller on the screen is served, larger is not; without a size it is left alone.
+        assert!(c.serves(want) && c.serves(Some((200.0, 283.0))));
+        assert!(!c.serves(Some((1240.0, 1754.0))) && !c.serves(None));
+        assert_eq!(*Cut::new(page.clone(), None).image, page);
+        assert_eq!(Cut::new(page, Some((4000.0, 5000.0))).times, 1);
+        // Small pictures stay as they are.
+        assert_eq!(times_smaller((1000, 1000), Some((10.0, 10.0))), 1);
+    }
 
     /// A 24 × 16 colour JPEG (generated).
     const COLOUR_JPEG: &str = "ffd8ffe000104a46494600010100000100010000ffdb0043000a07070807060a0808080b0a0a0b0e18100e0d0d0e1d15161118231f2524221f2221262b372f26293429212230413134393b3e3e3e252e4449433c48373d3e3bffdb0043010a0b0b0e0d0e1c10101c3b2822283b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3bffc00011080010001803012200021101031101ffc40017000003010000000000000000000000000000050607ffc40023100001030401040300000000000000000001000211030405211206223132617181ffc40017010003010000000000000000000000000003040506ffc40023110001020600070000000000000000000001020300040511213112415181b1c1e2ffda000c03010002110311003f00cfed307ca3b139b7e9f6868739a00f95536186019c9cdd009adb61a62a546cb8f8084d3ed0682942e4e73a03a9f439c4f90ac1bee252df074cfad22efc80857f430c661cd9d6da3407da12eb9c682b361dbe55e636b2f573c1b8ffd9";

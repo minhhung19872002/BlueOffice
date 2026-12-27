@@ -116,8 +116,17 @@ pub(crate) fn collapse_spacing(y: &mut f32, added_after: f32, after: f32, before
     after + (before - added_after).max(0.0)
 }
 
-/// (header height, footer height) of a section's default, first and even variants.
-pub(crate) type HfHeights = [(f32, f32); 3];
+/// Header and footer of a section as its pages' text sees them, of the default, first and
+/// even variants.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub(crate) struct HfHeights {
+    /// (header height, footer height).
+    pub heights: [(f32, f32); 3],
+    /// Areas of their floating objects: the body text keeps clear of them as of its own
+    /// (§20.4.2.17–19 wrapSquare, wrapTight, wrapTopAndBottom; 48 cases measured in modes 11,
+    /// 14 and 15, layout round 18).
+    pub zones: [Vec<Excl>; 3],
+}
 
 /// Pagination state between two top-level blocks, without the pages themselves.
 #[derive(Debug, Clone, PartialEq)]
@@ -3961,7 +3970,7 @@ impl Flow {
             self.y = self.cols_top;
             self.closed_low = 0.0;
         }
-        let hf = self.hf_heights.get(si).map_or((0.0, 0.0), |h| h[0]);
+        let hf = self.hf_heights.get(si).map_or((0.0, 0.0), |h| h.heights[0]);
         let (frame, dx) = page_frame(doc, sec);
         self.page_dx = dx;
         self.v_align = sec.layout.v_align;
@@ -4045,7 +4054,14 @@ impl Flow {
         } else {
             0
         };
-        let (top, bottom) = body_area(&self.setup, hf[v]);
+        let (top, bottom) = body_area(&self.setup, hf.heights[v]);
+        for e in &hf.zones[v] {
+            match e {
+                Excl::Band(a, b) if *b > top && *a < bottom => self.excl.push((*a, *b)),
+                Excl::Side(z) if z.y1 > top && z.y0 < bottom => self.sides.push(z.clone()),
+                _ => {}
+            }
+        }
         self.top = top;
         self.bottom = bottom;
         self.y = top;

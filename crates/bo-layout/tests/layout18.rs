@@ -722,3 +722,51 @@ fn notes_stand_under_their_column_before_mode_15() {
     assert_eq!((n[3], n[5]), (a[89], a[89]));
     assert!(a[89].1 > a[0].1);
 }
+
+/// The body text keeps clear of the wrapped objects of its page's header, tables and pages
+/// without that header not at all (§17.10.5; 48 cases measured in modes 11, 14 and 15).
+#[test]
+fn body_text_flows_around_the_objects_of_the_header() {
+    for (wrap, mode, moved) in [
+        (Wrap::Square, 14, (true, false)),
+        (Wrap::Square, 15, (true, false)),
+        (Wrap::TopAndBottom, 14, (false, true)),
+        (Wrap::None, 15, (false, false)),
+    ] {
+        let object = |wrap| text_box((0.0, 0.0), (100.0, 90.0), wrap, false);
+        let mut sec = Section::new(vec![plain("body"); 90]);
+        sec.page.header = Twips(720);
+        sec.page.margin_top = Twips(1440);
+        sec.title_page = true;
+        sec.headers.first = Some(vec![Block::Paragraph(para("head", vec![object(wrap)]))]);
+        sec.headers.default = Some(vec![plain("head")]);
+        let doc = Document {
+            sections: vec![sec],
+            compat_mode: Some(mode),
+            ..Document::default()
+        };
+        let l = layout_document(&doc, &mut fonts(), &mut LayoutCache::new()).unwrap();
+        let at = starts(&l, "body");
+        let next = at.iter().find(|p| p.0 == 1).unwrap();
+        // The object reaches from 36 to 126 pt, the text starts at 72 pt.
+        assert_eq!(at[0].2 > next.2 + 50.0, moved.0, "{wrap:?} {mode}");
+        assert_eq!(at[0].1 > next.1 + 50.0, moved.1, "{wrap:?} {mode}");
+        assert!(near(at[8].2, next.2), "{wrap:?} {mode}");
+    }
+}
+
+/// §17.18.77 oddPage: the page left blank before the section shows no header.
+#[test]
+fn a_blank_page_has_no_header() {
+    let mut first = Section::new(vec![plain("one")]);
+    first.headers.default = Some(vec![plain("head")]);
+    let mut second = Section::new(vec![plain("two")]);
+    second.break_type = SectionBreak::OddPage;
+    let doc = Document {
+        sections: vec![first, second],
+        ..Document::default()
+    };
+    let l = layout_document(&doc, &mut fonts(), &mut LayoutCache::new()).unwrap();
+    let lines: Vec<usize> = l.pages.iter().map(|p| p.lines.len()).collect();
+    assert_eq!(lines, [2, 0, 2]);
+}

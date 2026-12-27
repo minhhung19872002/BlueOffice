@@ -185,7 +185,10 @@ fn blocks_have_fields(blocks: &[Block]) -> bool {
 fn variant(doc: &Document, pages: &[Page], section_start: &[Option<usize>], pi: usize) -> u8 {
     let page = &pages[pi];
     let sec = &doc.sections[page.section.min(doc.sections.len() - 1)];
-    if sec.title_page && section_start.get(page.section).copied().flatten() == Some(pi) {
+    let start = section_start.get(page.section).copied().flatten();
+    if start.is_some_and(|s| pi < s) {
+        BLANK
+    } else if sec.title_page && start == Some(pi) {
         1
     } else if doc.even_and_odd_headers && page.number & 1 == 0 {
         2
@@ -193,6 +196,10 @@ fn variant(doc: &Document, pages: &[Page], section_start: &[Option<usize>], pi: 
         0
     }
 }
+
+/// Variant of the page left blank before a section starting on an odd or even page (§17.18.77
+/// oddPage, evenPage): it shows no header or footer (reference, layout round 18).
+const BLANK: u8 = 3;
 
 /// Remove the header/footer content described by `m`.
 fn strip(page: &mut Page, m: &PageMeta) {
@@ -243,7 +250,8 @@ fn decorate(
     let (mut head, mut foot) = (0, 0);
     let items0 = page.items.len();
     for header in [true, false] {
-        let Some(blocks) = hf_blocks(doc, si, header, variant) else {
+        let blocks = hf_blocks(doc, si, header, variant).filter(|_| variant != BLANK);
+        let Some(blocks) = blocks else {
             continue;
         };
         let st = stack_header_footer(ctx, blocks, w)?;
@@ -1039,22 +1047,29 @@ fn hf_heights(
     let mut hf_fields = false;
     for (si, s) in doc.sections.iter().enumerate() {
         let w = content_width(doc, s);
-        let mut heights = [(0.0f32, 0.0f32); 3];
+        let setup = crate::page::page_frame(doc, s).0;
+        let mut room = crate::flow::HfHeights::default();
         for header in [true, false] {
             for v in 0..3u8 {
                 if let Some(blocks) = hf_blocks(doc, si, header, v) {
                     hf_fields |= blocks_have_fields(blocks);
-                    let h = stack_header_footer(ctx, blocks, w)?.h;
-                    let slot = &mut heights[usize::from(v)];
-                    if header {
-                        slot.0 = h;
+                    let st = stack_header_footer(ctx, blocks, w)?;
+                    let slot = &mut room.heights[usize::from(v)];
+                    let y0 = if header {
+                        slot.0 = st.h;
+                        setup.header.to_pt()
                     } else {
-                        slot.1 = h;
-                    }
+                        slot.1 = st.h;
+                        setup.height.to_pt() - setup.footer.to_pt() - st.h
+                    };
+                    let left = setup.margin_left.to_pt();
+                    room.zones[usize::from(v)].extend(st.floats.iter().filter_map(|(top, f)| {
+                        float_item(f, &setup, left, y0 + top, FloatRoom::default()).2
+                    }));
                 }
             }
         }
-        hf.push(heights);
+        hf.push(room);
     }
     Ok((hf, hf_fields))
 }

@@ -8,6 +8,7 @@ import type { CommandRegistry } from '@blueoffice/editor';
 import type { useTranslation } from '@blueoffice/i18n';
 import type { SlideCommand, SlideMergeOp } from '@blueoffice/platform';
 import {
+  Icon,
   PRESET_SHAPES,
   Popover,
   type RibbonGroup,
@@ -15,6 +16,7 @@ import {
   type RibbonTab,
 } from '@blueoffice/ui';
 import { Combine, PenTool } from 'lucide-react';
+import { Flyout } from './flyout';
 import { ChangeShapeTiles } from './ribbonTabs';
 import styles from './shapeFormat.module.css';
 
@@ -163,6 +165,11 @@ export function shapeFormatTab<S extends ShapeToolState>({
       enabled: enabled('shape.editPoints'),
       checked: !!state.editingPoints,
     },
+    {
+      id: 'shape.reroute',
+      label: t('slideArrange.reroute'),
+      enabled: enabled('shape.reroute'),
+    },
   ];
   const anyMerge = mergeEntries.some((e) => e.enabled);
   return {
@@ -179,7 +186,7 @@ export function shapeFormatTab<S extends ShapeToolState>({
             id: 'shape.editShape',
             label: t('slideEditor.shapeTools.editShape'),
             onSelect: none,
-            enabled: editEntries[0]?.enabled,
+            enabled: editEntries.some((e) => e.enabled),
             render: (
               <Popover
                 trigger={
@@ -189,23 +196,30 @@ export function shapeFormatTab<S extends ShapeToolState>({
                   </span>
                 }
                 label={t('slideEditor.shapeTools.editShape')}
-                disabled={!editEntries[0]?.enabled}
+                disabled={!editEntries.some((e) => e.enabled)}
                 active={!!state.editingPoints}
                 testId="shape-edit-menu"
               >
                 {(close) => (
-                  <>
-                    <Menu
-                      entries={editEntries}
-                      exec={exec}
-                      close={close}
-                      testId="shape-edit-list"
-                    />
-                    <div className={styles.heading} aria-hidden="true">
-                      {t('slideObject.changeShape')}
-                    </div>
-                    <ChangeShapeTiles t={t} exec={exec} close={close} />
-                  </>
+                  <Flyout
+                    label={t('slideEditor.shapeTools.editShape')}
+                    entries={[
+                      {
+                        id: 'change',
+                        label: t('slideObject.changeShape'),
+                        icon: <Icon name="insert.shapes" size={16} />,
+                        enabled: !!state.isShape,
+                        content: () => <ChangeShapeTiles t={t} exec={exec} close={close} />,
+                      },
+                      ...editEntries.map((e) => ({
+                        ...e,
+                        onSelect: () => {
+                          close();
+                          exec(e.id);
+                        },
+                      })),
+                    ]}
+                  />
                 )}
               </Popover>
             ),

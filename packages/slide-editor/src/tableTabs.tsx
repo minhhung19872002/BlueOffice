@@ -9,7 +9,6 @@ import type {
   SlideCommand,
   SlideEditResult,
   SlidePaintColor,
-  SlidePaintEffect,
   SlidePaintFill,
   SlideTableBorder,
   SlideTableFormat,
@@ -28,8 +27,8 @@ import {
 import { ChevronDown } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ShapeColorMenu, type PaletteLoader } from './format/ShapeColorMenu';
-import { shadowTiles, reflectionTiles } from './format/effectTiles';
-import { EffectsMenu as TextEffectsMenu } from './fxMenus';
+import { EffectsMenu } from './fxMenus';
+import { PaintMenu } from './paintMenus';
 import { NumberField, Tiles, cssOf, lengthUnit, plain, roundTo, scheme } from './format/fields';
 import format from './format/format.module.css';
 import dialog from './officeFeel.module.css';
@@ -770,45 +769,6 @@ function PenColor({ load, color }: { load: PaletteLoader; color: SlidePaintColor
   return <span className={styles.penColor} style={{ background: cssOf(plain(rgb || '000000')) }} />;
 }
 
-// ---------------------------------------------------------------------------- Effects
-
-function EffectsMenu({ c, close }: { c: RibbonContext; close: () => void }) {
-  const { t, run } = c;
-  const now = c.edit?.tableFormat?.effects ?? [];
-  const part = (
-    kind: 'shadow' | 'reflection',
-    label: string,
-    items: { id: string; label: string; value: SlidePaintEffect; face: ReactNode }[],
-  ) => (
-    <div role="group" aria-label={label}>
-      <div className={styles.heading}>{label}</div>
-      <Tiles
-        columns={6}
-        onPick={(effect: SlidePaintEffect | null) => {
-          close();
-          run(effect ? { cmd: 'tableEffect', effect } : { cmd: 'tableEffect', clear: kind });
-        }}
-        items={[
-          {
-            id: `no-${kind}`,
-            label: t('slideFormat.noEffect'),
-            value: null as SlidePaintEffect | null,
-            face: <span className={format.shape} />,
-            on: !now.some((e) => e.kind === kind),
-          },
-          ...items,
-        ]}
-      />
-    </div>
-  );
-  return (
-    <div className={styles.effects}>
-      {part('shadow', t('slideFormat.shadow'), shadowTiles(t))}
-      {part('reflection', t('slideFormat.reflection'), reflectionTiles(t))}
-    </div>
-  );
-}
-
 // ---------------------------------------------------------------------------- Table Design
 
 export interface TableTabOptions {
@@ -887,7 +847,7 @@ export function tableDesignTab(c: RibbonContext, o: TableTabOptions): RibbonTab 
             label: t('slideStyles.effects'),
             size: 'small',
             labelled: true,
-            menuContent: (close) => <EffectsMenu c={c} close={close} />,
+            menuContent: (close) => <EffectsMenu c={c} of="table" close={close} />,
           }),
         ],
       },
@@ -900,38 +860,17 @@ export function tableDesignTab(c: RibbonContext, o: TableTabOptions): RibbonTab 
           drop('table.textFill', t('slideObject.textFill'), 'format.fontColor', [], {
             size: 'small',
             labelled: true,
-            menuContent: (close) => (
-              <ShapeColorMenu
-                load={c.palette ?? noPalette}
-                none={t('slideFormat.noFill')}
-                onPick={(color) => {
-                  close();
-                  run({ cmd: 'tableTextPaint', fill: color ? solid(color) : { kind: 'none' } });
-                }}
-              />
-            ),
+            menuContent: (close) => <PaintMenu c={c} of="cells" part="fill" close={close} />,
           }),
           drop('table.textOutline', t('slideObject.textOutline'), 'slide.outline', [], {
             size: 'small',
             labelled: true,
-            menuContent: (close) => (
-              <ShapeColorMenu
-                load={c.palette ?? noPalette}
-                none={t('slideRibbon.noOutline')}
-                onPick={(color) => {
-                  close();
-                  run({
-                    cmd: 'tableTextPaint',
-                    line: { fill: color ? solid(color) : { kind: 'none' } },
-                  });
-                }}
-              />
-            ),
+            menuContent: (close) => <PaintMenu c={c} of="cells" part="line" close={close} />,
           }),
           drop('table.textEffects', t('shapeEffects.textEffects'), 'format.textEffects', [], {
             size: 'small',
             labelled: true,
-            menuContent: (close) => <TextEffectsMenu c={c} of="cells" close={close} />,
+            menuContent: (close) => <EffectsMenu c={c} of="cells" close={close} />,
           }),
         ],
         launcher: {

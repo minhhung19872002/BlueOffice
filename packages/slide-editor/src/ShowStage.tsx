@@ -276,6 +276,8 @@ export interface ShowStageProps {
   narration?: boolean;
   /** Clips play without sound and no other sound is made (another window makes it). */
   silent?: boolean;
+  /** Players show their controls (Slide Show › Show Media Controls). */
+  mediaControls?: boolean;
 }
 
 /** Transition into the slide; a zoom (SLIDE-ZOOM-001) replaces the slide's own. */
@@ -379,6 +381,7 @@ export function ShowStage({
   onLink,
   narration = true,
   silent = false,
+  mediaControls = true,
 }: ShowStageProps) {
   const [show, setShow] = useState<SlideShowInfo | null>(null);
   /** Hot area flashing after its action ran (`highlightClick`). */
@@ -893,6 +896,7 @@ export function ShowStage({
                 stage={{ width, height }}
                 labels={mediaLabels}
                 silent={silent}
+                controls={mediaControls}
                 onBookmark={(id, name) => playTrigger(id, name)}
                 onHidden={(id, hidden) =>
                   setHiddenMedia((h) =>

@@ -126,10 +126,6 @@
   transform: rotate(180deg);
 }
 
-.effects {
-  padding: 2px 4px 6px;
-}
-
 .pen {
   display: flex;
   flex-direction: column;

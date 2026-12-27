@@ -170,6 +170,12 @@ pub enum TableCommand {
         #[serde(default)]
         clear: Option<EffectKind>,
     },
+    /// Bevel of the selected cells (§21.1.3.1 cell3D); `None`: taken away.
+    TableCellBevel {
+        /// §20.1.10.9 `ST_BevelPresetType`.
+        #[serde(default)]
+        preset: Option<String>,
+    },
     /// WordArt style of the text of the selected cells; `None`: cleared.
     TableWordArt {
         /// 0-based style.
@@ -221,6 +227,7 @@ const COMMANDS: &[&str] = &[
     "tableEraseLine",
     "tableDraw",
     "tableEffect",
+    "tableCellBevel",
     "tableWordArt",
     "tableTextPaint",
     "tableSelectPart",
@@ -291,6 +298,9 @@ pub struct TableFormat {
     pub picked: [usize; 2],
     /// Effects of the table.
     pub effects: Vec<PaintEffect>,
+    /// Bevel of the first selected cell.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bevel: Option<String>,
 }
 
 /// The grid of a table of the slide: for View Gridlines and for dragging its lines.
@@ -401,6 +411,11 @@ pub(super) fn table_format(
         can_merge: props.len() > 1,
         picked,
         effects: read_effects(Some(&look.effects), None, &cx),
+        bevel: props.first().and_then(|p| {
+            let cell = &p.extra.iter().find(|e| e.xml.local() == "cell3D")?.xml;
+            let b = cell.elements().find(|e| e.local() == "bevel")?;
+            Some(b.attr("prst").unwrap_or("circle").to_owned())
+        }),
     })
 }
 
@@ -426,7 +441,6 @@ fn margins(p: &CellProps) -> [f64; 4] {
     ]
 }
 
-/// Cells of the selection that are not covered by another.
 /// The selected cells: of the table being edited, or all of a selected one.
 pub(super) fn cells_of(
     pres: &Presentation,
@@ -443,6 +457,7 @@ pub(super) fn first_text(pres: &Presentation, slide: usize, s: TableSel) -> Opti
     t.rows.get(r)?.cells.get(c)?.text.clone()
 }
 
+/// Cells of the selection that are not covered by another.
 fn anchors_in(t: &Table, s: TableSel) -> Vec<(usize, usize)> {
     table::anchors(t)
         .into_iter()
@@ -1511,6 +1526,33 @@ fn change(
                     Some(xml),
                     &AFTER_FILL[2..],
                 );
+                true
+            })?;
+        }
+        TableCommand::TableCellBevel { preset } => {
+            let el = match preset {
+                Some(p) if !super::solid::is_bevel(p) => return refuse("badPreset"),
+                Some(p) => {
+                    let mut b = XmlElement::new("a:bevel");
+                    b.attrs.push(("prst".into(), p.clone()));
+                    let mut e = XmlElement::new("a:cell3D");
+                    e.children.push(XmlNode::Element(b));
+                    Some(e)
+                }
+                None => None,
+            };
+            edit_table(tx, sel, s.id, |t| {
+                for (r, c) in anchors_in(t, s) {
+                    let p = t.rows[r].cells[c]
+                        .props
+                        .get_or_insert_with(Default::default);
+                    p.extra.retain(|e| e.xml.local() != "cell3D");
+                    if let Some(xml) = el.clone() {
+                        // After the lines of the cell (§21.1.3.17 tcPr).
+                        p.extra.push(Extra { key: 6, xml });
+                        p.extra.sort_by_key(|e| e.key);
+                    }
+                }
                 true
             })?;
         }

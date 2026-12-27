@@ -183,7 +183,12 @@ impl RunEffects {
             reflect(r, l, &segs, out, fx);
         }
         if let Some((rad, color)) = self.glow {
-            out.push(soft(segs.clone(), color, rad, (rad + l.outline) / 2.0));
+            out.push(soft(
+                segs.clone(),
+                color,
+                rad,
+                f64::midpoint(rad, l.outline),
+            ));
         }
         if let Some(s) = &self.outer {
             let at = match s.lean {

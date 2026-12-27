@@ -57,6 +57,15 @@ const screen = (
 const STAR = 'M12 5l2 4.4 4.8.5-3.6 3.2 1 4.7-4.2-2.4-4.2 2.4 1-4.7-3.6-3.2 4.8-.5z';
 const star = (c: string) => solid(STAR, c);
 
+const pasted = (sheet: ReactNode) => (
+  <>
+    <rect x="3.5" y="4" width="12" height="16.5" rx="1.5" fill={ORANGE} stroke={ORANGE} />
+    <path d="M7 4V3a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1h1v2.5H6V4z" fill={PAGE} />
+    <path d="M10 9.5h10.5v12H10z" fill={PAGE} />
+    {sheet}
+  </>
+);
+
 export const SLIDE_COLOR_ICONS: Record<string, IconSpec> = {
   // Home
   'slide.new': own(
@@ -124,6 +133,25 @@ export const SLIDE_COLOR_ICONS: Record<string, IconSpec> = {
     <>
       {line('M2.5 13.5L6.5 4l4 9.5M4 10.5h5M12.5 4l4 9.5 4-9.5', INK, 1.8)}
       {line('M3 19h18M5.5 16.5L3 19l2.5 2.5M18.5 16.5L21 19l-2.5 2.5', BLUE, 1.7)}
+    </>,
+  ),
+  // Paste ▾: a clipboard board and the sheet in front of it.
+  'slide.paste.theme': own('PasteTheme', pasted(solid('M12.5 17h5.5v2h-5.5z', BLUE))),
+  'slide.paste.keep': own('PasteKeep', pasted(line('M12.5 19l5-5.5', ORANGE, 2.4))),
+  'slide.paste.picture': own(
+    'PastePicture',
+    pasted(solid('M12 19.5l2.3-3 1.7 1.6 1-1 1.8 2.4z', GREEN)),
+  ),
+  'slide.paste.text': own(
+    'PasteText',
+    pasted(line('M12.5 19.5l2.8-7 2.8 7M13.6 17h3.4', INK, 1.6)),
+  ),
+  'review.language': own(
+    'Language',
+    <>
+      <circle cx="9.5" cy="9.5" r="7" fill={PAGE} />
+      {line('M2.5 9.5h14M9.5 2.5c-5 4.5-5 9.5 0 14M9.5 2.5c5 4.5 5 9.5 0 14', SOFT)}
+      {line('M12 21.5l4.7-11 4.8 11M13.6 18h6.3', BLUE, 2)}
     </>,
   ),
   'slide.columns': own(
@@ -414,6 +442,24 @@ export const SLIDE_COLOR_ICONS: Record<string, IconSpec> = {
       {line('M10.5 12H5.5M8 9.5L5.5 12 8 14.5', ORANGE, 2)}
     </>,
   ),
+  'transition.cut': own(
+    'TransitionCut',
+    <>
+      <rect x="7" y="8" width="14.5" height="11.5" rx="1" fill={PAGE} />
+      {solid('M2.5 4.5h14.5v11h-14.5z', BLUE)}
+    </>,
+  ),
+  'transition.randomBar': own(
+    'TransitionRandomBar',
+    <>
+      {slide}
+      {solid(
+        'M4 5.7h1.6v12.6H4zM7.5 5.7h.6v12.6h-.6zM10 5.7h2.6v12.6H10zM15 5.7h.8v12.6H15z',
+        BLUE,
+      )}
+      {solid('M17.6 5.7h2v12.6h-2z', BLUE)}
+    </>,
+  ),
   'transition.split': own(
     'TransitionSplit',
     <>
@@ -499,6 +545,31 @@ export const SLIDE_COLOR_ICONS: Record<string, IconSpec> = {
       {line('M4 18c2-10 7-1 9-7s5-5 7-5', BLUE, 1.9)}
       <circle cx="4" cy="18.5" r="1.9" fill={GREEN} stroke={GREEN} />
       <circle cx="20" cy="6" r="1.9" fill={ORANGE} stroke={ORANGE} />
+    </>,
+  ),
+  'anim.in.appear': own(
+    'AnimAppear',
+    <>
+      <g transform="translate(3 3) scale(.75)">{star(GREEN)}</g>
+      {line(
+        'M12 1.8v2.4M4.5 4.8l1.7 1.7M19.5 4.8l-1.7 1.7M3.5 14.5l2.2-.8M20.5 14.5l-2.2-.8',
+        GREEN,
+      )}
+      {line('M8 20.8l1-2M16 20.8l-1-2', GREEN)}
+    </>,
+  ),
+  'anim.in.float': own(
+    'AnimFloat',
+    <>
+      <g transform="translate(0 -3)">{star(GREEN)}</g>
+      {line('M12 21.5V13M9 15.5l3-3 3 3', SOFT, 1.9)}
+    </>,
+  ),
+  'anim.in.split': own(
+    'AnimSplit',
+    <>
+      <path d={STAR} fill={GREEN} fillOpacity={0.35} stroke={GREEN} />
+      {solid('M10.5 8.5L12 5l1.5 3.5v7L12 14.8l-1.5.7z', GREEN)}
     </>,
   ),
   'anim.in.fade': own(

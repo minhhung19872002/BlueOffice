@@ -1,5 +1,5 @@
-web: --filter @blueoffice/editor test
 web: --filter @blueoffice/slide-editor test
 web: typecheck
 web: lint
+web: e2e slide-chartex.spec.ts ui-language.spec.ts open-sample.spec.ts
 linux: test -p bo-engine --test ui_language

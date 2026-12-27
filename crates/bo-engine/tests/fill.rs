@@ -182,3 +182,17 @@ fn one_docx_per_merged_record() {
     assert!(e.merge_zip("«Họ tên»", "pdf").unwrap().starts_with(b"PK"));
     assert!(e.merge_zip("«Họ tên»", "odt").is_err());
 }
+
+/// The files of a merge are plain documents, also when the main document is a template.
+#[test]
+fn a_template_merges_into_plain_documents() {
+    use bo_engine::variant::{convert, detect, Variant};
+    let template = convert(&corpus("doc/merge-01-letter.docx"), Variant::Dotx).unwrap();
+    let mut e = Engine::with_bundled_fonts();
+    e.open(&template.bytes, "letter.dotx").unwrap();
+    e.set_merge_data(&corpus("doc/merge-data.csv"), "merge-data.csv")
+        .unwrap();
+    for (name, bytes) in e.merge_docx_files("«Họ tên»").unwrap() {
+        assert_eq!(detect(&bytes), Some(Variant::Docx), "{name}");
+    }
+}

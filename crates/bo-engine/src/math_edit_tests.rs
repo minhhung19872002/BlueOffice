@@ -94,6 +94,31 @@ fn querying_fonts_and_styles_keeps_the_math_caret_in_the_equation() {
     assert_eq!(linear(&mut e), "a/b+z_1");
 }
 
+/// Every query the host knows (its shared list): one sent between two keys must not take the caret
+/// out of the equation.
+#[test]
+fn background_queries_keep_the_math_caret_in_the_equation() {
+    let list = include_str!("../../../packages/platform/src/queryCommands.ts");
+    let names: Vec<&str> = list
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix('\'')?.strip_suffix("',"))
+        .collect();
+    assert!(names.len() > 40, "{names:?}");
+    let mut e = engine("a/b");
+    run(&mut e, Command::MathEnter { end: true });
+    typed(&mut e, "+z_1 ");
+    for name in names {
+        let cmd = format!(r#"{{"cmd":"{name}","page":0,"x":100,"y":80,"selection":false}}"#);
+        // Some need more than this and are refused.
+        let _ = e.command_json(&cmd);
+        let now = run(&mut e, Command::State);
+        assert!(now.math.is_some(), "{name} leaves the equation");
+        assert_eq!(path(&now), (vec![], 3), "{name}");
+    }
+    let in_subscript = mv(&mut e, MathMotion::Left);
+    assert_ne!(path(&in_subscript).0, Vec::<[usize; 2]>::new());
+}
+
 // source: reading order of the slots of §22.1.2 structures; UnicodeMath (UTN #28) for the input.
 #[test]
 fn arrows_enter_move_through_slots_and_leave() {

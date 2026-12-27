@@ -364,7 +364,7 @@ mod tests {
         assert_eq!(r.story.as_ref().unwrap().kind, "header");
         assert!(r.drawing.is_some() && r.format.shape_tools);
         assert_eq!(header_objects(&e), 1);
-        assert!(e.doc_objects().unwrap().is_empty());
+        assert_eq!(e.doc_objects().unwrap().len(), 0);
         // Undone with the header open.
         let r = run(&mut e, r#"{"cmd":"undo"}"#);
         assert!(r.story.is_some() && r.drawing.is_none());

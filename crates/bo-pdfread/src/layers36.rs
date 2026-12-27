@@ -305,6 +305,8 @@ impl PdfDocument {
     pub fn delete_layer(&mut self, group: usize) -> Result<(), String> {
         let id = self.layer_id(group)?;
         self.begin("delete layer");
+        // Not kept in the older part of the file either.
+        self.for_good();
         let r = self
             .remove_marked(&|doc, o| alone(doc, o, id))
             .and_then(|()| self.edit_layers(|p| p.iter_mut().for_each(|(_, v)| strip(v, id))));
@@ -427,14 +429,17 @@ mod tests {
         let mut d = layered();
         let ground = bars(&mut d, 0) - 2;
         d.delete_layer(0).expect("deleted");
+        assert!(d.undo());
+        assert_eq!((d.layer_count(), bars(&mut d, 0) - ground), (3, 2));
+        d.delete_layer(0).expect("deleted");
         // What C decides about too is still there.
         assert_eq!(bars(&mut d, 0) - ground, 1);
         let mut e = again(&mut d);
         let want = vec![("B".to_owned(), 0, false), ("C".to_owned(), 0, true)];
         assert_eq!(rows(&e), want);
         assert_eq!(bars(&mut e, 0) - ground, 1);
-        assert!(d.undo());
-        assert_eq!((d.layer_count(), bars(&mut d, 0) - ground), (3, 2));
+        // Saved, it is gone for good.
+        assert!(!d.can_undo());
         assert!(d.delete_layer(9).is_err());
     }
 

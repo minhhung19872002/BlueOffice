@@ -113,7 +113,7 @@ mod tests {
     }
 
     impl Typing {
-        fn run(&mut self, command: Value) -> &Value {
+        fn run(&mut self, command: &Value) -> &Value {
             let cmd = json!({ "cmd": "shapeMath", "sheet": 0, "index": 0, "command": command,
                 "caret": self.caret, "join": self.join });
             self.last = serde_json::from_str(&self.e.exec_json(&cmd.to_string()).unwrap()).unwrap();
@@ -148,21 +148,21 @@ mod tests {
     #[test]
     fn keys_go_into_the_equation_and_one_undo_takes_a_word_back() {
         let mut t = sheet("a/b");
-        let r = t.run(json!({ "cmd": "mathEnter", "end": true }));
+        let r = t.run(&json!({ "cmd": "mathEnter", "end": true }));
         assert!(r["math"]["caret"].is_array(), "{r}");
         assert_eq!(r["changed"], false);
         let depth = t.e.undo.len();
         for c in ["+", "x", "y"] {
-            t.run(json!({ "cmd": "mathInsert", "text": c }));
+            t.run(&json!({ "cmd": "mathInsert", "text": c }));
         }
         assert_eq!(t.linear(), "a/b+xy");
         assert_eq!(t.e.undo.len(), depth + 1);
         // Into the fraction: the caret has a path there.
         for _ in 0..5 {
-            t.run(json!({ "cmd": "mathMove", "motion": "left" }));
+            t.run(&json!({ "cmd": "mathMove", "motion": "left" }));
         }
         assert_eq!(t.last["math"]["path"].as_array().unwrap().len(), 1);
-        t.run(json!({ "cmd": "mathInsert", "text": "c" }));
+        t.run(&json!({ "cmd": "mathInsert", "text": "c" }));
         assert_eq!(t.linear(), "a/(cb)+xy");
         t.e.undo().unwrap();
         assert_eq!(t.linear(), "a/b+xy");
@@ -176,31 +176,31 @@ mod tests {
     #[test]
     fn a_new_equation_is_typed_and_an_empty_one_goes() {
         let mut t = sheet("");
-        t.run(json!({ "cmd": "mathEnter" }));
+        t.run(&json!({ "cmd": "mathEnter" }));
         for c in "x^2".chars() {
-            t.run(json!({ "cmd": "mathInsert", "text": c.to_string() }));
+            t.run(&json!({ "cmd": "mathInsert", "text": c.to_string() }));
         }
-        t.run(json!({ "cmd": "mathInsert", "text": " " }));
+        t.run(&json!({ "cmd": "mathInsert", "text": " " }));
         assert_eq!(t.linear(), "x^2");
-        let r = t.run(json!({ "cmd": "mathMove", "motion": "exit" }));
+        let r = t.run(&json!({ "cmd": "mathMove", "motion": "exit" }));
         assert!(r["math"].is_null() && r["gone"] == false, "{r}");
 
         let mut t = sheet("");
-        t.run(json!({ "cmd": "mathEnter" }));
-        let r = t.run(json!({ "cmd": "mathMove", "motion": "exit" }));
+        t.run(&json!({ "cmd": "mathEnter" }));
+        let r = t.run(&json!({ "cmd": "mathMove", "motion": "exit" }));
         assert_eq!(r["gone"], true, "{r}");
-        assert!(t.e.workbook().unwrap().sheets[0].shape_groups.is_empty());
+        assert_eq!(t.e.workbook().unwrap().sheets[0].shape_groups.len(), 0);
     }
 
     #[test]
     fn a_click_puts_the_caret_beside_the_letter() {
         let mut t = sheet("abcdef");
-        let r = t.run(json!({ "cmd": "mathEnter" })).clone();
+        let r = t.run(&json!({ "cmd": "mathEnter" })).clone();
         let n = |v: &Value| v.as_f64().unwrap();
         let (z, f) = (&r["math"]["zone"], &r["frame"]);
         let at = [n(&z["cx"]) - n(&f[0]), n(&z["cy"]) - n(&f[1])];
         t.caret = Value::Null;
-        let r = t.run(json!({ "cmd": "mathEnter", "at": at }));
+        let r = t.run(&json!({ "cmd": "mathEnter", "at": at }));
         assert_eq!(r["math"]["offset"], 3, "{r}");
     }
 }

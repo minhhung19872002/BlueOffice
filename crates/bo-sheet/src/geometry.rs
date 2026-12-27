@@ -8,9 +8,12 @@
 //! 96 dpi (1 px = 0.75 pt).
 
 use crate::cell_layout::{wrap_lines, wrap_ranges};
+use crate::fit::FitFont;
 use bo_model::sheet::{CellRange, CellRef, CellValue, Stylesheet, Worksheet, MAX_COLS, MAX_ROWS};
-use bo_text::FontManager;
-use std::collections::BTreeSet;
+use bo_text::{FaceId, FontManager};
+use std::collections::hash_map::DefaultHasher;
+use std::collections::{BTreeSet, HashMap};
+use std::hash::{Hash, Hasher};
 
 pub use bo_model::sheet::{col_to_letters, letters_to_col};
 
@@ -178,6 +181,44 @@ pub fn follow_content(row: &mut bo_model::sheet::RowInfo) {
         row.height = None;
         row.attrs.retain(|(name, _)| !name.ends_with("dyDescent"));
     }
+}
+
+/// How many lines wrapped texts have in the room of their column, kept while a workbook is open:
+/// a change of one cell must not break the lines of all the others again.
+#[derive(Debug, Default)]
+pub struct RowFits(HashMap<u64, usize>);
+
+impl RowFits {
+    /// Texts remembered; then it starts anew.
+    const MAX: usize = 1 << 20;
+
+    fn lines(
+        &mut self,
+        fit: &FitFont,
+        room: f64,
+        text: &str,
+        count: impl FnOnce() -> usize,
+    ) -> usize {
+        let mut key = DefaultHasher::new();
+        fit.hash_to(&mut key);
+        room.to_bits().hash(&mut key);
+        text.hash(&mut key);
+        if self.0.len() >= Self::MAX {
+            self.0.clear();
+        }
+        *self.0.entry(key.finish()).or_insert_with(count)
+    }
+}
+
+/// What a format says about the height of its rows, worked out once for all its cells.
+struct TallFormat {
+    face: FaceId,
+    name: String,
+    size: f64,
+    /// Points of a line of the font.
+    line: f64,
+    /// The font on the screen, and the pixels of a row with one line of it.
+    fit: Option<(FitFont, f64)>,
 }
 
 /// Whether text of format `style` can make its row higher: wrapped, turned or larger than the
@@ -563,6 +604,7 @@ impl SheetGeometry {
         fonts: &mut FontManager,
         ppp: f64,
         text_of: &dyn Fn(&bo_model::sheet::Cell) -> String,
+        fits: &mut RowFits,
     ) -> SheetGeometry {
         let mut g = Self::new(ws, styles, fonts);
         if !(ppp.is_finite() && ppp > 0.0) || ws.format.zero_height {
@@ -573,11 +615,12 @@ impl SheetGeometry {
             _ => default_row_px(styles, fonts, ppp),
         } / ppp;
         g.under = Under::screen(ppp);
-        g.fit_all(ws, styles, fonts, ppp, default, text_of);
+        g.fit_all(ws, styles, fonts, ppp, default, text_of, fits);
         g
     }
 
     /// Every row as high as it was set or its content needs.
+    #[allow(clippy::too_many_arguments)]
     fn fit_all(
         &mut self,
         ws: &Worksheet,
@@ -586,10 +629,11 @@ impl SheetGeometry {
         ppp: f64,
         default: f64,
         text_of: &dyn Fn(&bo_model::sheet::Cell) -> String,
+        fits: &mut RowFits,
     ) {
         let mut rows = screen_rows(ws, &self.metrics, ppp, default, None);
         rows.extend(Self::fit_rows(
-            ws, styles, fonts, self, ppp, default, text_of, None,
+            ws, styles, fonts, self, ppp, default, text_of, fits, None,
         ));
         self.rows = Axis::new(default, MAX_ROWS, rows);
         self.fitted_at = Some(ppp);
@@ -603,6 +647,7 @@ impl SheetGeometry {
         fonts: &mut FontManager,
         rows: &BTreeSet<u32>,
         text_of: &dyn Fn(&bo_model::sheet::Cell) -> String,
+        fits: &mut RowFits,
     ) {
         let Some(ppp) = self.fitted_at else { return };
         let default = self.rows.default;
@@ -615,6 +660,7 @@ impl SheetGeometry {
             ppp,
             default,
             text_of,
+            fits,
             Some(rows),
         ));
         let new = Axis::new(default, MAX_ROWS, new);
@@ -647,6 +693,7 @@ impl SheetGeometry {
         fonts: &mut FontManager,
         ppp: f64,
         text_of: &dyn Fn(&bo_model::sheet::Cell) -> String,
+        fits: &mut RowFits,
     ) -> SheetGeometry {
         let mut g = Self::new(ws, styles, fonts);
         if !(ppp.is_finite() && ppp > 0.0) {
@@ -706,7 +753,7 @@ impl SheetGeometry {
             Some(h) if ws.format.custom_height => (h * ppp).round() / ppp,
             _ => default_row_px(styles, fonts, ppp) / ppp,
         };
-        g.fit_all(ws, styles, fonts, ppp, default, text_of);
+        g.fit_all(ws, styles, fonts, ppp, default, text_of, fits);
         g
     }
 
@@ -818,6 +865,7 @@ impl SheetGeometry {
         ppp: f64,
         default: f64,
         text_of: &dyn Fn(&bo_model::sheet::Cell) -> String,
+        fits: &mut RowFits,
         only: Option<&BTreeSet<u32>>,
     ) -> Vec<(u32, u32, f64)> {
         let default_size = styles.fonts.first().and_then(|f| f.size).unwrap_or(11.0);
@@ -850,6 +898,8 @@ impl SheetGeometry {
             ),
             None => Box::new(ws.cells.iter()),
         };
+        let mut formats: HashMap<u32, Option<TallFormat>> = HashMap::new();
+        let plain = bo_model::sheet::Font::default();
         for (&(r, c), cell) in cells {
             if !(tall.get(cell.style as usize).copied().unwrap_or(false) || rich(cell))
                 || ws
@@ -863,29 +913,42 @@ impl SheetGeometry {
             let Some(xf) = styles.cell_xfs.get(cell.style as usize) else {
                 continue;
             };
-            let font = styles
-                .fonts
-                .get(xf.font_id as usize)
-                .cloned()
-                .unwrap_or_default();
-            let size = font.size.unwrap_or(default_size);
-            let name = font.name.clone().unwrap_or_else(|| "Calibri".into());
-            let Some(face) = fonts.resolve(&name, font.bold, font.italic) else {
+            let font = styles.fonts.get(xf.font_id as usize).unwrap_or(&plain);
+            let format = formats.entry(cell.style).or_insert_with(|| {
+                let size = font.size.unwrap_or(default_size);
+                let name = font.name.clone().unwrap_or_else(|| "Calibri".into());
+                let face = fonts.resolve(&name, font.bold, font.italic)?;
+                let info = fonts.info(face);
+                let upem = f64::from(info.units_per_em.max(1));
+                let line =
+                    i32::from(info.ascender) - i32::from(info.descender) + i32::from(info.line_gap);
+                let fit = g.screen.and_then(|s| FitFont::new(font, fonts, s));
+                Some(TallFormat {
+                    face,
+                    size,
+                    line: f64::from(line) * size / upem,
+                    fit: fit.map(|f| (f, row_px(&name, size, fonts, ppp))),
+                    name,
+                })
+            });
+            let Some(TallFormat {
+                face,
+                name,
+                size,
+                line: line_h,
+                fit,
+            }) = format
+            else {
                 continue;
             };
+            let (face, size, line_h) = (*face, *size, *line_h);
             let text = text_of(cell);
             if text.is_empty() {
                 continue;
             }
-            let info = fonts.info(face);
-            let upem = f64::from(info.units_per_em.max(1));
-            let line_h = f64::from(
-                i32::from(info.ascender) - i32::from(info.descender) + i32::from(info.line_gap),
-            ) * size
-                / upem;
             let align = xf.alignment.clone().unwrap_or_default();
             let runs = match align.text_rotation {
-                None | Some(0) => crate::rich::runs(cell, &text, &font),
+                None | Some(0) => crate::rich::runs(cell, &text, font),
                 _ => None,
             };
             let need = match align.text_rotation.filter(|r| *r != 0) {
@@ -897,16 +960,17 @@ impl SheetGeometry {
                         crate::across::wrap_width(ws, styles, &g.merges, at, &|c| g.col_width(c));
                     let screen = g.screen.unwrap_or(ppp);
                     // Widths matter only where lines are broken.
-                    let fits = if align.wrap_text {
-                        crate::fit::FitFont::new(&font, fonts, screen)
+                    let parts = if align.wrap_text {
+                        FitFont::new(font, fonts, screen)
                             .zip(crate::rich::RichFit::new(&runs, fonts, screen))
                     } else {
                         None
                     };
-                    let room = (fits.as_ref())
+                    let room = (parts.as_ref())
                         .map_or(f64::INFINITY, |(fit, _)| fit.line_room(width - indent));
                     let mut extent = |r| {
-                        fits.as_ref()
+                        parts
+                            .as_ref()
                             .map_or(0.0, |(_, f)| f.extent(fonts, &text, &r) / screen)
                     };
                     let one = text.replace('\n', " ");
@@ -934,14 +998,15 @@ impl SheetGeometry {
                     let at = CellRef::new(r, c);
                     let width =
                         crate::across::wrap_width(ws, styles, &g.merges, at, &|c| g.col_width(c));
-                    let fit = g
-                        .screen
-                        .and_then(|s| crate::fit::FitFont::new(&font, fonts, s));
-                    if let Some(fit) = fit {
+                    if let Some((fit, row)) = fit {
                         let room = fit.line_room(width - indent);
-                        let mut extent = |t: &str| fit.extent(fonts, t) / ppp;
-                        let lines = wrap_lines(&text, room, &mut extent).len();
-                        row_px(&name, size, fonts, ppp) / ppp * lines as f64
+                        let screen = g.screen.unwrap_or(ppp);
+                        let lines = fits.lines(fit, room, &text, || {
+                            let mut extent =
+                                |r: std::ops::Range<usize>| fit.extent(fonts, &text[r]) / screen;
+                            wrap_ranges(&text, room, &mut extent).len()
+                        });
+                        *row / ppp * lines as f64
                     } else {
                         let avail = (width - 2.0 * pad - indent).max(1.0);
                         let lines = wrap_lines(&text, avail, &mut |t| {
@@ -951,7 +1016,7 @@ impl SheetGeometry {
                         line_h * lines as f64 + 2.0 * PT_PER_PX
                     }
                 }
-                None if g.screen.is_some() => row_px(&name, size, fonts, ppp) / ppp,
+                None if g.screen.is_some() => row_px(name, size, fonts, ppp) / ppp,
                 None => line_h + 2.0 * PT_PER_PX,
             };
             // Whole pixels, as the default height is.
@@ -1280,8 +1345,14 @@ mod tests {
             for (default, custom) in [(None, false), (Some(15.0), false), (Some(18.0), false)] {
                 ws.format.default_row_height = default;
                 ws.format.custom_height = custom;
-                let g =
-                    SheetGeometry::for_screen_rows(&ws, &styles, &mut fonts, k, &|_| String::new());
+                let g = SheetGeometry::for_screen_rows(
+                    &ws,
+                    &styles,
+                    &mut fonts,
+                    k,
+                    &|_| String::new(),
+                    &mut RowFits::default(),
+                );
                 assert!(
                     (g.row_height(9) * k - px).abs() < 1e-6,
                     "{name} {size} {screen}"
@@ -1298,7 +1369,14 @@ mod tests {
             // A height set for all rows is theirs.
             ws.format.default_row_height = Some(30.0);
             ws.format.custom_height = true;
-            let g = SheetGeometry::for_screen_rows(&ws, &styles, &mut fonts, k, &|_| String::new());
+            let g = SheetGeometry::for_screen_rows(
+                &ws,
+                &styles,
+                &mut fonts,
+                k,
+                &|_| String::new(),
+                &mut RowFits::default(),
+            );
             assert!((g.row_height(9) * k - (30.0 * k).round()).abs() < 1e-6);
         }
     }
@@ -1324,9 +1402,14 @@ mod tests {
                 };
                 ws.rows.insert(r, info);
             }
-            let g = SheetGeometry::for_screen_rows(&ws, &Stylesheet::default(), fonts, k, &|_| {
-                String::new()
-            });
+            let g = SheetGeometry::for_screen_rows(
+                &ws,
+                &Stylesheet::default(),
+                fonts,
+                k,
+                &|_| String::new(),
+                &mut RowFits::default(),
+            );
             [0, 1, 7].map(|r| (g.row_height(r) * k).round())
         };
         assert_eq!(rows(true, true, 12.75, &mut fonts), [21.0, 25.0, 24.0]);

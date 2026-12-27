@@ -200,3 +200,25 @@ fn rows_grow_and_shrink_with_the_lines_of_their_cells() {
     e.undo().unwrap();
     assert_eq!(heights(&mut e), [57.6, 57.6, 15.0, 14.4]);
 }
+
+/// Rows are fitted for the screen only: opening a file and looking at it neither changes the
+/// workbook nor writes heights.
+#[test]
+fn fitted_rows_are_not_a_change_of_the_file() {
+    let mut e = SheetEngine::new();
+    e.new_workbook("Book1.xlsx").unwrap();
+    e.set_input(0, 1, 0, "a\nb\nc").unwrap();
+    let file = e.save("xlsx", 0).unwrap();
+    let mut e = SheetEngine::new();
+    e.open(&file, "Book1.xlsx").unwrap();
+    e.set_screen_scale(Some(120.0 / 72.0));
+    let high = e.geometry(0).unwrap().row_height(1);
+    assert!((high - 43.2).abs() < 0.01, "{high}");
+    assert!(!e.info().unwrap().can_undo);
+    let pkg =
+        bo_opc::Package::read(&e.save("xlsx", 0).unwrap(), &bo_opc::Limits::default()).unwrap();
+    let sheet = &pkg.part("/xl/worksheets/sheet1.xml").unwrap().data;
+    let sheet = String::from_utf8_lossy(sheet);
+    assert!(sheet.contains("<row r=\"2\""), "{sheet}");
+    assert!(!sheet.contains(" ht="), "{sheet}");
+}

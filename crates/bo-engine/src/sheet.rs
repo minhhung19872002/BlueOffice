@@ -697,6 +697,7 @@ pub struct SheetEngine {
     recalc_on_open: bool,
     wb: Option<wb_slot::WbSlot>,
     geometry: Vec<Option<SheetGeometry>>,
+    row_fits: bo_sheet::geometry::RowFits,
     locale: Locale,
     /// The generated names of `locale` were chosen by [`Self::set_ui_language`].
     ui_language: bool,
@@ -4287,6 +4288,7 @@ impl SheetEngine {
             fonts,
             name: String::new(),
             display_ppp: None,
+            row_fits: bo_sheet::geometry::RowFits::default(),
             screen_ppp: None,
             print_ppp: None,
             print_geometry: Vec::new(),
@@ -4789,7 +4791,14 @@ impl SheetEngine {
                 Some(ppp) => {
                     let locale = self.locale;
                     let text_of = |c: &Cell| format_cell(wb, c, &locale).text;
-                    SheetGeometry::for_display(ws, &wb.styles, &mut self.fonts, ppp, &text_of)
+                    SheetGeometry::for_display(
+                        ws,
+                        &wb.styles,
+                        &mut self.fonts,
+                        ppp,
+                        &text_of,
+                        &mut self.row_fits,
+                    )
                 }
                 None => match self.screen_ppp {
                     Some(ppp) => {
@@ -4801,6 +4810,7 @@ impl SheetEngine {
                             &mut self.fonts,
                             ppp,
                             &text_of,
+                            &mut self.row_fits,
                         )
                     }
                     None => SheetGeometry::new(ws, &wb.styles, &mut self.fonts),
@@ -4877,7 +4887,14 @@ impl SheetEngine {
         let Some(wb) = self.wb.as_deref() else { return };
         if let (Some(ws), Some(Some(g))) = (wb.sheets.get(sheet), self.geometry.get_mut(sheet)) {
             let text_of = |c: &Cell| format_cell(wb, c, &locale).text;
-            g.refit(ws, &wb.styles, &mut self.fonts, &rows, &text_of);
+            g.refit(
+                ws,
+                &wb.styles,
+                &mut self.fonts,
+                &rows,
+                &text_of,
+                &mut self.row_fits,
+            );
         }
     }
 

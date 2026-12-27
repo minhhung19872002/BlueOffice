@@ -94,6 +94,15 @@ impl FitFont {
         Some(out)
     }
 
+    /// Everything widths depend on.
+    pub(crate) fn hash_to(&self, h: &mut impl std::hash::Hasher) {
+        use std::hash::Hash;
+        (self.face, self.em, self.exact).hash(h);
+        for v in [self.size, self.ppp, self.digit, self.lean] {
+            v.to_bits().hash(h);
+        }
+    }
+
     /// Whether the widths are those of the font asked for, to the pixel.
     #[must_use]
     pub fn exact(&self) -> bool {

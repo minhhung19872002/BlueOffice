@@ -42,6 +42,7 @@ pub mod group;
 pub mod hfpicture;
 pub mod ink;
 mod notes;
+mod outside;
 pub mod picture;
 mod pivot;
 pub mod pivot_write;

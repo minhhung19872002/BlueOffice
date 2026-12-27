@@ -34,7 +34,7 @@ const PKG_REL_NS: &str = "http://schemas.openxmlformats.org/package/2006/relatio
 
 /// `r:id` of every `externalReference` (§18.2.8) of the workbook's `externalReferences`
 /// fragment, in order.
-fn reference_ids(xml: &str) -> Vec<String> {
+pub(crate) fn reference_ids(xml: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut rest = xml;
     while let Some(i) = rest.find('<') {

@@ -140,7 +140,6 @@ pub fn write_docx(doc: &Document) -> Result<Vec<u8>> {
     let as_read = bo_opc::links::as_read(&pkg);
     let body = pkg.part(&main).map(|p| p.data.clone());
     let existing = pkg.relationships(&main)?;
-    let trimmed;
     let mut w = Writer {
         doc,
         pkg,
@@ -162,7 +161,7 @@ pub fn write_docx(doc: &Document) -> Result<Vec<u8>> {
         as_read: false,
     };
     w.write_main(&main)?;
-    trimmed = without_unshown(doc, &w.pkg, &main, body.as_deref())?;
+    let trimmed = without_unshown(doc, &w.pkg, &main, body.as_deref())?;
     let doc = trimmed.as_ref().unwrap_or(doc);
     w.doc = doc;
     w.write_styles(&main)?;

@@ -412,3 +412,241 @@ fn what_was_unused_when_opened_stays() {
         }
     }
 }
+
+/// Layouts and masters no slide uses, each with a word and a picture of its own.
+#[test]
+fn layouts_and_masters() {
+    let name = "slide/slide-album-reuse.pptx";
+    let mut p = package(&corpus(name));
+    let is =
+        |n: &str| n.contains("/slideLayouts/slideLayout") || n.contains("/slideMasters/slideM");
+    let parts: Vec<(String, String)> = (p.parts().iter())
+        .filter(|p| is(&p.name))
+        .map(|p| (p.name.clone(), String::from_utf8(p.data.clone()).unwrap()))
+        .collect();
+    let word = |i: usize| format!("Zqx{i}deleted");
+    for (i, (part, xml)) in parts.iter().enumerate() {
+        let pic = format!("<p:pic><p:nvPicPr><p:cNvPr id=\"{}\" name=\"{}\"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed=\"rIdPic\"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"9525\" cy=\"9525\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></p:spPr></p:pic></p:spTree>", 900 + i, word(i));
+        p.put_part(part, xml.replace("</p:spTree>", &pic).into_bytes());
+        let mut rels = p.relationships(part).unwrap();
+        rels.push(Relationship {
+            id: "rIdPic".into(),
+            rel_type: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"
+                .into(),
+            target: format!("../media/own{i}.png"),
+            mode: TargetMode::Internal,
+        });
+        p.set_relationships(part, &rels);
+        let image = [b"\x89PNG\r\n\x1a\n".to_vec(), word(i).into_bytes()].concat();
+        p.add_part(&format!("/ppt/media/own{i}.png"), "image/png", image)
+            .unwrap();
+    }
+    let had = p.write().unwrap();
+    // Each word is in the layout or master and in its picture.
+    let kept = |b: &[u8]| -> Vec<usize> {
+        let p = package(b);
+        let times = |i: usize| {
+            let w = word(i).into_bytes();
+            let has = |d: &[u8]| d.windows(w.len()).any(|x| x == w);
+            p.parts().iter().filter(|p| has(&p.data)).count()
+        };
+        (0..parts.len()).map(times).collect()
+    };
+    assert_eq!(kept(&had), vec![2; parts.len()]);
+    let mut e = Engine::with_bundled_fonts();
+    e.open(&had, "a.pptx").unwrap();
+    let count = |e: &Engine| {
+        let p = e.presentation().unwrap();
+        (p.masters.len(), p.layouts.len())
+    };
+    let before = count(&e);
+    ok(&e
+        .slide_command_json(r#"{"cmd":"masterView","on":true}"#)
+        .unwrap());
+    let mut steps = 0;
+    // From the last item to the first; one that slides use is refused.
+    for i in (0..parts.len()).rev() {
+        let r = e
+            .slide_command_json(&json!({"cmd":"goTo","slide":i}).to_string())
+            .unwrap();
+        if serde_json::from_str::<Value>(&r).unwrap()["error"].is_string() {
+            continue;
+        }
+        let r = e
+            .slide_command_json(r#"{"cmd":"deleteMasterItem"}"#)
+            .unwrap();
+        steps += usize::from(!serde_json::from_str::<Value>(&r).unwrap()["error"].is_string());
+    }
+    let after = count(&e);
+    assert!(after.0 < before.0 && after.1 < before.1, "{after:?}");
+    let deleted = e.save_pptx().unwrap();
+    sound(name, &deleted);
+    let left = kept(&deleted);
+    assert!(left.iter().all(|n| *n == 0 || *n == 2), "{left:?}");
+    assert_eq!(
+        left.iter().filter(|n| **n == 2).count(),
+        after.0 + after.1,
+        "{left:?}"
+    );
+    for _ in 0..steps {
+        ok(&e.slide_command_json(r#"{"cmd":"undo"}"#).unwrap());
+    }
+    assert_eq!(count(&e), before);
+    let undone = e.save_pptx().unwrap();
+    sound(name, &undone);
+    assert_eq!(kept(&undone), kept(&had));
+    if let Ok(dir) = std::env::var("BO_DELETED_OUT") {
+        std::fs::write(format!("{dir}/masters-deleted.pptx"), deleted).unwrap();
+        std::fs::write(format!("{dir}/masters-undone.pptx"), undone).unwrap();
+    }
+}
+
+fn text(bytes: &[u8], part: &str) -> String {
+    let p = package(bytes);
+    let p = p.part(part);
+    p.map_or_else(String::new, |p| String::from_utf8(p.data.clone()).unwrap())
+}
+
+fn links(bytes: &[u8]) -> Vec<String> {
+    let p = package(bytes);
+    let all = p.parts().iter().map(|p| p.name.clone());
+    all.filter(|n| n.starts_with("/xl/externalLinks/external"))
+        .collect()
+}
+
+/// Links to other workbooks go with the last formula or name that uses them; the others are
+/// numbered anew. Measured in Excel with the same file.
+#[test]
+fn links_to_other_workbooks() {
+    let bytes = corpus("sheet/external-links.xlsx");
+    let open = |b: &[u8]| {
+        let mut e = SheetEngine::new();
+        e.open(b, "a.xlsx").unwrap();
+        e
+    };
+    assert_eq!(links(&open(&bytes).save("xlsx", 0).unwrap()).len(), 2);
+
+    // The sheet goes, the name still uses the first link.
+    let mut e = open(&bytes);
+    e.add_sheet(Some("Empty")).unwrap();
+    e.delete_sheet(0).unwrap();
+    let saved = e.save("xlsx", 0).unwrap();
+    sound("name left", &saved);
+    assert_eq!(links(&saved).len(), 1);
+    assert!(text(&saved, "/xl/workbook.xml").contains("[1]Bảng giá"));
+    while e.undo().unwrap() {}
+    let undone = e.save("xlsx", 0).unwrap();
+    sound("undone", &undone);
+    assert_eq!(links(&undone).len(), 2);
+
+    // Without the name nothing uses a link: no path and no value of the other files is left.
+    let mut p = package(&bytes);
+    let wb = text(&bytes, "/xl/workbook.xml");
+    let (a, b) = (
+        wb.find("<definedNames>").unwrap(),
+        wb.find("</definedNames>").unwrap() + "</definedNames>".len(),
+    );
+    p.put_part(
+        "/xl/workbook.xml",
+        format!("{}{}", &wb[..a], &wb[b..]).into(),
+    );
+    let unnamed = p.write().unwrap();
+    let mut e = open(&unnamed);
+    e.add_sheet(Some("Empty")).unwrap();
+    e.delete_sheet(0).unwrap();
+    let saved = e.save("xlsx", 0).unwrap();
+    sound("none left", &saved);
+    assert_eq!(links(&saved), Vec::<String>::new());
+    assert!(!text(&saved, "/xl/workbook.xml").contains("externalReference"));
+
+    // The formulas of the first link go: the second is the first now.
+    let sheet = text(&unnamed, "/xl/worksheets/sheet1.xml");
+    let mut e = open(&unnamed);
+    let cells: Vec<(u32, u32)> = (e.workbook().unwrap().sheets[0].cells.iter())
+        .filter(|(_, c)| c.formula.as_ref().is_some_and(|f| f.text.contains("[1]")))
+        .map(|(at, _)| *at)
+        .collect();
+    assert!(sheet.contains("[2]S!A1") && !cells.is_empty());
+    for (r, c) in &cells {
+        e.set_input(0, *r, *c, "").unwrap();
+    }
+    let saved = e.save("xlsx", 0).unwrap();
+    sound("second left", &saved);
+    assert_eq!(links(&saved).len(), 1);
+    let sheet = text(&saved, "/xl/worksheets/sheet1.xml");
+    assert!(
+        sheet.contains("[1]S!A1") && !sheet.contains("[2]"),
+        "{sheet}"
+    );
+    // It still reads the same file.
+    let again = open(&saved);
+    let link = &again.workbook().unwrap().external_links[0];
+    assert_eq!(link.sheets, ["S"]);
+
+    // A link nothing used when the file was opened stays, with its number.
+    let mut p = package(&unnamed);
+    let sheet = text(&unnamed, "/xl/worksheets/sheet1.xml").replace("[2]S!A1", "1");
+    p.put_part("/xl/worksheets/sheet1.xml", sheet.into_bytes());
+    let mut e = open(&p.write().unwrap());
+    e.add_sheet(Some("Empty")).unwrap();
+    e.delete_sheet(0).unwrap();
+    let saved = e.save("xlsx", 0).unwrap();
+    assert_eq!(links(&saved).len(), 1);
+}
+
+/// The connection of a query table goes with its sheet; one nothing used at opening stays.
+#[test]
+fn connections_of_query_tables() {
+    let office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
+    let main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+    let kind =
+        |k: &str| format!("application/vnd.openxmlformats-officedocument.spreadsheetml.{k}+xml");
+    let mut p = package(&corpus("sheet/external-links-source.xlsx"));
+    let mut add = |source: &str, k: &str, part: &str, target: &str, xml: String| {
+        let mut rels = p.relationships(source).unwrap();
+        rels.push(Relationship {
+            id: "rIdOwn".into(),
+            rel_type: format!("{office}{k}"),
+            target: target.into(),
+            mode: TargetMode::Internal,
+        });
+        p.set_relationships(source, &rels);
+        p.add_part(part, &kind(k), xml.into_bytes()).unwrap();
+    };
+    add(
+        "/xl/worksheets/sheet1.xml",
+        "queryTable",
+        "/xl/queryTables/queryTable1.xml",
+        "../queryTables/queryTable1.xml",
+        format!("<queryTable xmlns=\"{main}\" name=\"Data_1\" connectionId=\"1\"/>"),
+    );
+    let connection = |id: u8, file: &str| {
+        format!("<connection id=\"{id}\" name=\"{file}\" type=\"6\" refreshedVersion=\"8\" background=\"1\" saveData=\"1\"><textPr sourceFile=\"{file}.csv\" comma=\"1\"><textFields><textField/></textFields></textPr></connection>")
+    };
+    add(
+        "/xl/workbook.xml",
+        "connections",
+        "/xl/connections.xml",
+        "connections.xml",
+        format!(
+            "<connections xmlns=\"{main}\">{}{}</connections>",
+            connection(1, WORD),
+            connection(2, "free")
+        ),
+    );
+    let mut e = SheetEngine::new();
+    e.open(&p.write().unwrap(), "a.xlsx").unwrap();
+    let same = e.save("xlsx", 0).unwrap();
+    assert_eq!(found(&same), ["/xl/connections.xml"]);
+    e.add_sheet(Some("Empty")).unwrap();
+    while e.info().unwrap().sheets.len() > 1 {
+        e.delete_sheet(0).unwrap();
+    }
+    let deleted = e.save("xlsx", 0).unwrap();
+    sound("connections", &deleted);
+    assert_eq!(found(&deleted), Vec::<String>::new());
+    assert!(text(&deleted, "/xl/connections.xml").contains("free.csv"));
+    while e.undo().unwrap() {}
+    let undone = e.save("xlsx", 0).unwrap();
+    assert_eq!(found(&undone), ["/xl/connections.xml"]);
+}

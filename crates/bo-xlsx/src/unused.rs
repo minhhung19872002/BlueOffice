@@ -70,9 +70,11 @@ fn first_sheet(wb: &Workbook) -> u64 {
     bo_model::fingerprint(&shown)
 }
 
-/// Keep in mind what the workbook, just read, has unused.
-pub(crate) fn note(wb: &mut Workbook, preview: bool) {
-    let loose = loose(wb);
+/// Keep in mind what the workbook, just read, has unused; `outside` is what
+/// [`crate::outside::note`] found.
+pub(crate) fn note(wb: &mut Workbook, preview: bool, outside: BTreeSet<String>) {
+    let mut loose = loose(wb);
+    loose.extend(outside);
     let titles = titles(wb);
     let first = preview.then(|| first_sheet(wb));
     let to = &mut wb.opaque.as_read;
@@ -109,7 +111,7 @@ pub(crate) fn without(wb: &Workbook) -> Option<Workbook> {
 }
 
 /// Leave the parts of deleted content, the old preview and the old titles out of `pkg`.
-pub(crate) fn leave_out(wb: &Workbook, pkg: &mut Package) -> Result<()> {
+pub(crate) fn leave_out(wb: &Workbook, pkg: &mut Package, workbook: &str) -> Result<()> {
     let was = &wb.opaque.as_read;
     if was.preview.is_some_and(|p| p != first_sheet(wb)) {
         links::drop_preview(pkg)?;
@@ -118,5 +120,6 @@ pub(crate) fn leave_out(wb: &Workbook, pkg: &mut Package) -> Result<()> {
         links::drop_titles(pkg);
     }
     links::drop_unused(was, pkg)?;
+    crate::outside::leave_out(&was.loose, pkg, workbook)?;
     Ok(())
 }

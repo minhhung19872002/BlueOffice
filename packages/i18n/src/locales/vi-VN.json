@@ -20088,7 +20088,13 @@
       "arrange": "Sắp xếp",
       "help": "Trợ giúp",
       "insertShapes": "Chèn hình",
-      "notes": "Ghi chú"
+      "notes": "Ghi chú",
+      "undo": "Hoàn tác",
+      "drawTools": "Công cụ vẽ",
+      "drawColors": "Màu nét vẽ",
+      "drawWidths": "Độ dày",
+      "drawConvert": "Chuyển đổi",
+      "ink": "Nét vẽ"
     },
     "cmd": {
       "insert": {
@@ -20328,7 +20334,9 @@
         "showAllNotes": "Hiện mọi ghi chú",
         "prevNote": "Ghi chú trước",
         "nextNote": "Ghi chú sau",
-        "unshareWorkbook": "Bỏ chia sẻ sổ làm việc"
+        "unshareWorkbook": "Bỏ chia sẻ sổ làm việc",
+        "hideInk": "Ẩn nét vẽ",
+        "deleteInk": "Xoá mọi nét vẽ trên trang tính"
       },
       "format": {
         "lockCell": "Khoá ô",
@@ -20569,6 +20577,16 @@
         "selectAll": "Chọn tất cả trang tính",
         "ungroup": "Bỏ nhóm trang tính",
         "viewCode": "Xem mã"
+      },
+      "draw": {
+        "select": "Chọn",
+        "lasso": "Vòng chọn",
+        "eraserStroke": "Tẩy",
+        "eraserPoint": "Tẩy từng điểm",
+        "pen": "Bút",
+        "highlighter": "Bút dạ quang",
+        "inkToShape": "Nét vẽ thành hình",
+        "autoShape": "Chuyển ngay khi vẽ"
       }
     },
     "view": "Xem",
@@ -25150,5 +25168,11 @@
     "new": "Mới",
     "current": "Hiện tại",
     "sample": "{{what}}: {{name}} ({{code}})"
+  },
+  "sheetDraw": {
+    "layer": "Vùng vẽ nét mực trên các ô",
+    "shape": "Hình",
+    "noInk": "Trang tính này chưa có nét vẽ nào.",
+    "nothingInLasso": "Không có nét vẽ nào trong vòng chọn."
   }
 }

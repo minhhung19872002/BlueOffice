@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { createI18n } from '@blueoffice/i18n';
+import { INITIAL_DRAW } from '@blueoffice/editor';
 import { hasIcon, type RibbonItem } from '@blueoffice/ui';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FUNCTION_CATEGORIES, recentFunctions, rememberFunction } from '../src/functionCategories';
@@ -37,6 +38,8 @@ function tabs(patch: Partial<TabContext> = {}, language: 'en-US' | 'vi-VN' = 'en
     goToCell: () => undefined,
     shapes: { id: 'insert.shapes', label: 'Shapes', onSelect: () => undefined },
     wordArt: { id: 'insert.wordArtMenu', label: 'WordArt', icon: 'A', onSelect: () => undefined },
+    draw: INITIAL_DRAW,
+    inkHidden: false,
     capture: true,
     equation: (button) => button,
     ...patch,
@@ -59,7 +62,8 @@ describe('ribbon tabs after Home', () => {
         .groups[group]!.items.map((i) => i.id);
     expect(ids('review', 4)).toEqual(['review.newNote', 'review.showNote', 'review.showAllNotes']);
     expect(ids('review', 5)).toContain('review.unshareWorkbook');
-    expect(ids('review', 6)).toEqual(['review.readAloud', 'edit.dictate']);
+    expect(ids('review', 6)).toEqual(['review.hideInk']);
+    expect(ids('review', 7)).toEqual(['review.readAloud', 'edit.dictate']);
     expect(ids('data', 1)).toEqual([
       'data.refreshAll',
       'data.queries',
@@ -88,6 +92,7 @@ describe('ribbon tabs after Home', () => {
   it('come in the order of the desktop spreadsheet', () => {
     expect(tabs().map((x) => x.label)).toEqual([
       'Insert',
+      'Draw',
       'Page Layout',
       'Formulas',
       'Data',

@@ -5,6 +5,7 @@
  * command; a menu lists the commands that share its subject.
  */
 import { ALIGN_COMMANDS, TURN_COMMANDS } from './arrange';
+import type { DrawState } from '@blueoffice/editor';
 import type { SheetHost, ThemePart } from '@blueoffice/platform';
 import { hasIcon, Icon, type RibbonGroup, type RibbonItem, type RibbonTab } from '@blueoffice/ui';
 import {
@@ -25,6 +26,7 @@ import { Names } from './NameList';
 import { FUNCTION_CATEGORIES, recentFunctions, type FunctionCategory } from './functionCategories';
 import { ScaleToFit, SheetOptions } from './pageControls';
 import { ThemeGallery } from './pageLooks';
+import { inkGroup, sheetDrawTab } from './sheetDraw';
 
 type T = (key: string, options?: Record<string, unknown>) => string;
 
@@ -255,6 +257,10 @@ export interface TabContext extends RibbonTools {
   shapes: RibbonItem;
   /** WordArt ▾. */
   wordArt: RibbonItem;
+  /** Tools of the Draw tab. */
+  draw: DrawState;
+  /** Review › Hide Ink. */
+  inkHidden: boolean;
   /** Windows and screens can be captured here. */
   capture: boolean;
   /** Equation with its ready-made ones. */
@@ -700,6 +706,7 @@ function reviewTab(c: TabContext): RibbonTab {
         b.big('review.allowEditRanges'),
         b.big('review.unshareWorkbook'),
       ]),
+      inkGroup(b, c.inkHidden),
       b.group('speech', [b.big('review.readAloud'), b.big('edit.dictate')]),
       b.group('ai', [b.big('ai.pane')]),
     ],
@@ -825,6 +832,7 @@ function helpTab(c: TabContext): RibbonTab {
 export function sheetRibbonTabs(c: TabContext): RibbonTab[] {
   return [
     insertTab(c),
+    sheetDrawTab(c, ribbonButtons(c), c.draw),
     pageTab(c),
     formulasTab(c),
     dataTab(c),

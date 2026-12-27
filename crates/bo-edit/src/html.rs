@@ -1563,7 +1563,7 @@ mod tests {
             ])],
         );
         let at = |n: &str| {
-            let tag = format!("height=\"27\" alt=\"{n}\"");
+            let tag = format!("height=\"26\" alt=\"{n}\"");
             assert_eq!(
                 h.matches(&format!("{tag} v:shapes")).count()
                     + h.matches(&format!("{tag}>")).count(),

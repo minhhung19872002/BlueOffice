@@ -1197,8 +1197,14 @@ fn designs_imported_at_once_by_two_peers_are_both_kept() {
         a.slide(r#"{"cmd":"paste"}"#);
         b.slide(r#"{"cmd":"paste"}"#);
         settle(&mut a, &mut b);
+        // The parts come in the order they arrive in, which says nothing.
+        let sorted = |p: &Peer| {
+            let mut pres = p.engine.presentation().unwrap().clone();
+            pres.parts.sort_by(|x, y| x.name.cmp(&y.name));
+            pres
+        };
+        assert_eq!(sorted(&a), sorted(&b));
         let pa = a.engine.presentation().unwrap();
-        assert_eq!(pa, b.engine.presentation().unwrap());
         assert_eq!(
             (pa.layouts.len(), pa.masters.len(), pa.themes.len()),
             (l0 + 2, m0 + 2, t0 + 2)

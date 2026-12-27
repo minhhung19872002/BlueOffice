@@ -28,7 +28,7 @@ import {
   registerEquationCommands,
   slideEquationTab,
 } from '@blueoffice/slide-editor/shapes';
-import { EquationOverlay, useEquationInPlace } from './equationInPlace';
+import { EquationLink, EquationOverlay, useEquationInPlace } from './equationInPlace';
 import { ShapeTextEditor, type ShapeTextHandle } from './shapeText';
 import {
   cellNear,
@@ -72,6 +72,7 @@ import {
 } from '@blueoffice/i18n';
 import type {
   CellAt,
+  PageSetupInfo,
   TimelineInfo,
   SlicerInfo,
   BorderSpec,
@@ -509,7 +510,8 @@ import {
   SplitButton,
 } from './homeControls';
 import { VERTICAL_TEXT, shownRotation } from './orientation';
-import { PageSetupDialog, PrintPreviewDialog } from './pageSetup';
+import { areaText } from './hfCodes';
+import { PageSetupDialog, PrintPreviewDialog, parseAreas } from './pageSetup';
 import { rememberFunction } from './functionCategories';
 import {
   ACCOUNTING_CURRENCIES,
@@ -1604,7 +1606,7 @@ function SheetEditorInner({
       setStatus('');
       platform.window.setTitle(`${name} — ${t('app.sheet')}`);
     },
-    [platform, t, cellImages, copied, openedPlaces, saveState],
+    [platform, t, cellImages, copied, openedPlaces, saveState, sheetGroup],
   );
 
   /**
@@ -2555,7 +2557,20 @@ function SheetEditorInner({
     fail,
     onGone: clearShape,
   });
-  const { enter: enterMath, run: runMath, inText: mathInText, setLatex: setMathLatex } = equation;
+  const { enter: enterMath, run: runMath, query: queryMath, inText: mathInText } = equation;
+  const { latex: mathLatex, setLatex: setMathLatex } = equation;
+  const mathShown = equation.shown?.math;
+  const [equationLink] = useState(() => new EquationLink());
+  useEffect(
+    () =>
+      equationLink.follow({
+        run: runMath,
+        query: queryMath,
+        inText: mathInText,
+        after: focusInput,
+      }),
+    [equationLink, runMath, queryMath, mathInText, focusInput],
+  );
   /** Puts the caret into the equation of an object; the box takes what the caret cannot. */
   const enterEquation = useCallback(
     async (index: number, at?: [number, number]) => {
@@ -5469,10 +5484,10 @@ function SheetEditorInner({
       has,
     );
     add('equation.dialog', openEquationBox, has);
-    registerEquationCommands(reg, runMath, {
+    registerEquationCommands(reg, equationLink.run, {
       latex: setMathLatex,
-      inText: mathInText,
-      after: focusInput,
+      inText: equationLink.inText,
+      after: equationLink.after,
     });
     add(
       'equation.edit',
@@ -6374,7 +6389,7 @@ function SheetEditorInner({
       'page.addPrintArea',
       async (s) => {
         const p = await s.host.exec<PageSetupInfo>({ cmd: 'pageSetup', sheet: s.sheet });
-        const areas = withArea(p.extra.printAreas ?? [], rng(s));
+        const areas = withArea(parseAreas(areaText(p.printArea)) ?? [], rng(s));
         if (areas) await exec({ cmd: 'setPageSetup', sheet: s.sheet, printAreas: areas });
         else setStatus(t('sheetRibbon.areaTaken'));
       },
@@ -6662,6 +6677,10 @@ function SheetEditorInner({
     setWatchOpen,
     hasLinks,
     hasNames,
+    enterEquation,
+    equationLink,
+    openEquationBox,
+    setMathLatex,
     hasThreads,
     auditTraces,
     watchOpen,
@@ -8509,7 +8528,7 @@ function SheetEditorInner({
         await enterEquation(
           hit.index,
           box && over
-            ? [(e.clientX - over.left - box.left) / scale, (e.clientY - over.top - box.top) / scale]
+            ? [(e.clientX - over.left - box.x) / scale, (e.clientY - over.top - box.y) / scale]
             : undefined,
         );
       } else setShapeOpen(`${shapeKey}:${hit.index}`);
@@ -9267,17 +9286,17 @@ function SheetEditorInner({
       tabs.push(
         slideEquationTab({
           t,
-          ctrl: equation,
+          ctrl: equationLink,
           menu: {
-            ...equationButton(item('insert.equation', t('commands.insert.equation'))),
+            ...equationButton(item('insert.equation', t('commands.insert.equation'), null)),
             id: 'equation.menu',
             iconName: 'insert.equation',
             size: 'large',
           },
           item: (id, label) => item(id, label, null),
-          latex: equation.latex,
-          math: equation.shown?.math,
-          after: focusInput,
+          latex: mathLatex,
+          math: mathShown,
+          after: equationLink.after,
         }),
       );
     }
@@ -9398,6 +9417,12 @@ function SheetEditorInner({
     spellShow,
     smartApi,
     askTable,
+    hasNames,
+    shapeEquation,
+    equationLink,
+    openEquationBox,
+    mathLatex,
+    mathShown,
   ]);
 
   // Context menus (CORE-UI-003): cell, row / column header, sheet tab, chart, picture.
@@ -11933,7 +11958,9 @@ function SheetEditorInner({
         <OutlineSettingsDialog
           {...common}
           range={isOneCell(r, info?.sheets[sheet]?.merges ?? []) ? null : toRange(r)}
-          onCreate={() => (state ? registry.execute('data.autoOutline', state) : undefined)}
+          onCreate={async () => {
+            if (state) await registry.execute('data.autoOutline', state);
+          }}
         />
       )}
       {dialog?.kind === 'sortWarning' && (

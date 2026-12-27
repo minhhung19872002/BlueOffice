@@ -4875,7 +4875,7 @@ function SlideEditorInner({
     const made = await engine.slideCommand({ cmd: 'newDeck', lang: uiLang, theme });
     if (!made.file) throw new Error(made.error ?? 'newDeck');
     await load(fromBase64(made.file), `${name}.pptx`);
-    saveTarget.untitled = true;
+    Object.assign(saveTarget, { untitled: true });
     setNewDeck(true);
   };
   // The File screen (CORE-UI-002).

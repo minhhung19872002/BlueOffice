@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { createI18n, I18nProvider } from '@blueoffice/i18n';
+import { createI18n, I18nextProvider } from '@blueoffice/i18n';
 import type { SheetHost } from '@blueoffice/platform';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
@@ -10,7 +10,7 @@ import { withArea } from '../src/printAreas';
 
 const range = { r0: 0, c0: 0, r1: 4, c1: 1 };
 const show = (node: ReactNode) =>
-  render(<I18nProvider i18n={createI18n('en-US')}>{node}</I18nProvider>);
+  render(<I18nextProvider i18n={createI18n('en-US')}>{node}</I18nextProvider>);
 const hostOf = (exec: (cmd: Record<string, unknown>) => unknown) =>
   ({
     exec: vi.fn((c: Record<string, unknown>) => Promise.resolve(exec(c))),

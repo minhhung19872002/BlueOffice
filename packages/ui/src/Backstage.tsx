@@ -6,7 +6,7 @@
  * (`BackstageCommands`, `BackstageProperties`, `BackstageRecent`,
  * `BackstageFormats`) lay out the pages; every string comes from the caller.
  */
-import { ArrowLeft, Pin, PinOff } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import {
   useEffect,
   useId,

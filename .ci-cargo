@@ -1,0 +1,1 @@
+web: e2e paste.spec.ts office-behaviour-doc.spec.ts --no-deps --project=clipboard

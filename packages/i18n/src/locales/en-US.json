@@ -20088,7 +20088,13 @@
       "arrange": "Arrange",
       "help": "Help",
       "insertShapes": "Insert Shapes",
-      "notes": "Notes"
+      "notes": "Notes",
+      "undo": "Undo",
+      "drawTools": "Drawing Tools",
+      "drawColors": "Ink Color",
+      "drawWidths": "Thickness",
+      "drawConvert": "Convert",
+      "ink": "Ink"
     },
     "cmd": {
       "insert": {
@@ -20328,7 +20334,9 @@
         "showAllNotes": "Show All Notes",
         "prevNote": "Previous Note",
         "nextNote": "Next Note",
-        "unshareWorkbook": "Unshare Workbook"
+        "unshareWorkbook": "Unshare Workbook",
+        "hideInk": "Hide Ink",
+        "deleteInk": "Delete All Ink on This Sheet"
       },
       "format": {
         "lockCell": "Lock Cell",
@@ -20569,6 +20577,16 @@
         "selectAll": "Select All Sheets",
         "ungroup": "Ungroup Sheets",
         "viewCode": "View Code"
+      },
+      "draw": {
+        "select": "Select",
+        "lasso": "Lasso Select",
+        "eraserStroke": "Eraser",
+        "eraserPoint": "Erase points",
+        "pen": "Pen",
+        "highlighter": "Highlighter",
+        "inkToShape": "Ink to Shape",
+        "autoShape": "Convert While Drawing"
       }
     },
     "view": "View",
@@ -25150,5 +25168,11 @@
     "new": "New",
     "current": "Current",
     "sample": "{{what}}: {{name}} ({{code}})"
+  },
+  "sheetDraw": {
+    "layer": "Ink drawing area over the cells",
+    "shape": "Shape",
+    "noInk": "This sheet has no ink.",
+    "nothingInLasso": "No ink is inside the loop."
   }
 }

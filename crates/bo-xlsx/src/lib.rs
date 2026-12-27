@@ -40,6 +40,7 @@ pub mod extlink;
 pub mod formctl;
 pub mod group;
 pub mod hfpicture;
+pub mod ink;
 mod notes;
 pub mod picture;
 mod pivot;

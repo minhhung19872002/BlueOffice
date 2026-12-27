@@ -21,6 +21,7 @@ import {
   type ShapeFormatState,
 } from './shapeTabs';
 import { SheetSelectionPane } from './SelectionPane';
+import { SHEET_DRAW_COMMANDS, SheetDrawHub, useSheetDraw } from './sheetDraw';
 import { ShapeTextEditor, type ShapeTextHandle } from './shapeText';
 import {
   cellNear,
@@ -2505,6 +2506,7 @@ function SheetEditorInner({
   const [shapeAlt, setShapeAlt] = useState(false);
   const [shapePictures] = useState(() => new PictureActionsHub());
   const [wordArtHub] = useState(() => new WordArtHub());
+  const [drawHub] = useState(() => new SheetDrawHub());
   /** Page Layout › Selection Pane. */
   const [objectsOpen, setObjectsOpen] = useState(false);
   /** Charts, pictures or shapes may be over the cells: only the engine knows what is hit. */
@@ -5278,6 +5280,8 @@ function SheetEditorInner({
       { isEnabled: (s) => s.smartArt !== null },
     );
     add('insert.symbol', async () => setSymbolsOpen(true), has);
+    // Hand drawing (Draw tab, Review › Hide Ink).
+    for (const id of SHEET_DRAW_COMMANDS) add(id, () => drawHub.run(id), has);
     add(
       'insert.equation',
       async (s) =>
@@ -6390,6 +6394,7 @@ function SheetEditorInner({
     shapePane,
     shapePictures,
     wordArtHub,
+    drawHub,
     barShown,
     clearShape,
     selectShapes,
@@ -8515,6 +8520,28 @@ function SheetEditorInner({
     },
   });
 
+  const drawing = useSheetDraw({
+    t,
+    hub: drawHub,
+    host: host ?? null,
+    sheet,
+    view,
+    scale,
+    area: useMemo(() => {
+      if (!grid || !state?.hasWorkbook) return null;
+      const [left, top] = [grid.g.headerW * grid.scale, grid.g.headerH * grid.scale];
+      return { left: rtl ? 0 : left, top, width: size.w - left, height: size.h - top };
+    }, [grid, state?.hasWorkbook, rtl, size]),
+    revision,
+    workbook: loadSeq,
+    selected: shapes,
+    exec,
+    onSelect: selectShapes,
+    repaint: useCallback(() => setRevision((n) => n + 1), []),
+    notify: setStatus,
+    focus: focusInput,
+  });
+
   // A new WordArt goes to the middle of what is in view.
   useEffect(() => {
     wordArtHub.set(async (wordArt) => {
@@ -8867,6 +8894,8 @@ function SheetEditorInner({
         shapes: shapesDrop({ t, item }, 'large'),
         wordArt: wordArtDrop({ t, item }, loadWordArt),
         capture: !!platform.shell.captureScreen,
+        draw: drawing.state,
+        inkHidden: drawing.hidden,
         equation: (button) => equationMenu(button, host ?? null, sheet, putEquation),
       }),
     ];
@@ -9008,6 +9037,8 @@ function SheetEditorInner({
       },
     ];
   }, [
+    drawing.state,
+    drawing.hidden,
     putEquation,
     t,
     registry,
@@ -10123,6 +10154,7 @@ function SheetEditorInner({
                   />
                 </div>
               )}
+              {drawing.layer}
               {shapeSel.frame}
               {objectPick.frame}
               {shapeArmed && (

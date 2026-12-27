@@ -1,0 +1,3 @@
+linux: test -p bo-xlsx -p bo-engine
+linux: build -p bo-wasm --target wasm32-unknown-unknown --release
+windows: clippy -p bo-xlsx -p bo-engine --all-targets -- -D warnings

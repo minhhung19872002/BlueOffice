@@ -225,7 +225,7 @@ pub(super) fn draw_picture(
     let glow = glow_of(cx, effects, p.style.as_ref());
     draw_glow(cx, glow.as_ref(), &outer, aff, page);
     if let Some(s) = shadow_of(cx, effects, p.style.as_ref()) {
-        draw_shadow(cx, &s, &outer, aff, page);
+        draw_shadow(cx, &s, &outer, aff, (None, None), page);
     }
     let mut face = Vec::new();
     let clip = geom.paths.first().filter(|_| preset != Some("rect"));

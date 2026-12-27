@@ -480,7 +480,14 @@ pub(super) fn draw_table(
         _ => None,
     });
     if let (Some(s), true) = (shadow, filled) {
-        draw_shadow(cx, s, &rect_geometry(size.0, size.1), Aff::ID, &mut out);
+        draw_shadow(
+            cx,
+            s,
+            &rect_geometry(size.0, size.1),
+            Aff::ID,
+            (None, None),
+            &mut out,
+        );
     }
     let mut paint = |f: &Fill, aff: Aff, (w, h): (f64, f64), out: &mut Vec<Command>| {
         let segs = rect_segs(aff, w, h);

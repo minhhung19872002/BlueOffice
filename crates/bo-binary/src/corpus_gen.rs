@@ -554,9 +554,13 @@ fn generated_decks_have_shapes_pictures_and_groups() {
         s1[0].text.as_ref().unwrap().paragraphs[0].runs[0].text,
         "Hình cơ bản"
     );
-    assert_eq!(s1[1].fill, Some(0xC0_0000));
+    assert_eq!(s1[1].fill, Some(crate::PptFill::Solid(0xC0_0000, 100_000)));
     assert_eq!(s1[2].geometry, "ellipse");
-    assert_eq!(s1[2].fill, Some(0x2E_75B6), "accent from the master scheme");
+    assert_eq!(
+        s1[2].fill,
+        Some(crate::PptFill::Solid(0x2E_75B6, 100_000)),
+        "accent from the master scheme"
+    );
     assert_eq!(s1[3].rotation, 30 * 60_000);
     assert_eq!(s1[5].geometry, "line");
     assert_eq!(shapes.slides[0].notes.len(), 1);

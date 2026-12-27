@@ -68,9 +68,13 @@ test('a master view shows the tabs that work on masters', async ({ page }) => {
   await expect(tabs.filter({ hasText: /^(Design|Slide Show|Record)$/ })).toHaveCount(0);
   await expect(tabs.filter({ hasText: /^(Transitions|Animations)$/ })).toHaveCount(2);
   // The theme is changed here now.
-  await expect(cmd(page, 'design.themes')).toBeVisible();
-  await expect(cmd(page, 'design.fontsMenu')).toBeVisible();
+  await expect(page.getByTestId('design.themes-menu')).toBeVisible();
+  await expect(page.getByTestId('design.fontsMenu-menu')).toBeVisible();
   await picture(page, 'slide-master-tab');
   await cmd(page, 'master.close').click();
+  await expect(page.getByRole('tab', { name: 'Home', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
   await expect(tabs.filter({ hasText: /^(Design|Slide Show)$/ })).toHaveCount(2);
 });

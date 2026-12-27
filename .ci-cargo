@@ -1,0 +1,3 @@
+web: --filter @blueoffice/editor --filter @blueoffice/sheet-editor --filter @blueoffice/slide-editor --filter @blueoffice/i18n --filter @blueoffice/platform test
+web: typecheck
+web: lint

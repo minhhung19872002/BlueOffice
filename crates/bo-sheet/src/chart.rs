@@ -1604,7 +1604,12 @@ pub type ColorFn<'a> = dyn Fn(Option<&ChartColor>, usize) -> Rgba + 'a;
 pub fn default_color(c: Option<&ChartColor>, i: usize) -> Rgba {
     // A theme colour with transforms (lumMod / lumOff greys): its base, then the transforms.
     if let Some(ChartColor::SchemeMod(name, mods)) = c {
-        let Rgba(r, g, b, a) = default_color(Some(&ChartColor::Scheme(name.clone())), i);
+        // Tints and shades of the text colour start from black.
+        let Rgba(r, g, b, a) = if matches!(name.as_str(), "tx1" | "dk1") {
+            Rgba(0, 0, 0, 255)
+        } else {
+            default_color(Some(&ChartColor::Scheme(name.clone())), i)
+        };
         let v = bo_model::sheet::apply_color_mods(
             (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b),
             mods,

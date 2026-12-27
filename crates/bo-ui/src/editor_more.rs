@@ -39,11 +39,10 @@ pub(crate) const SIZES: [(&str, f32, f32); 6] = [
 ];
 
 /// Commands shown but not offered, with the tooltip saying why.
-pub(crate) const NOT_OFFERED: [(&str, &str); 4] = [
+pub(crate) const NOT_OFFERED: [(&str, &str); 3] = [
     ("conv.ocr", "pdfEditor.tipOcr"),
     ("conv.quickOcr", "pdfEditor.tipOcr"),
     ("conv.suspect", "pdfEditor.tipOcr"),
-    ("conv.scanner", "pdfEditor.tipScanner"),
 ];
 
 const MM: f32 = 72.0 / 25.4;

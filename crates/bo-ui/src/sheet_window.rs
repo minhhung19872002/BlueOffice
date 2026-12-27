@@ -98,7 +98,7 @@ mod viewmode_impl;
 use crate::strings::Strings;
 use crate::theme::Theme;
 use crate::titlebar::{NcHit, TitleBar};
-use crate::{Font, Input, Key, Mods, Painter, Request, TextMeasure, TextStyle};
+use crate::{CutEnd, CutPlace, Font, Input, Key, Mods, Painter, Request, TextMeasure, TextStyle};
 use bo_edit::FormatState;
 use bo_model::Alignment;
 use bo_render::{PathSeg, Rgba};
@@ -428,6 +428,8 @@ pub struct SheetWindow {
     name_widths: Vec<(String, f32)>,
     /// Calculation: manual mode, and formulas waiting for F9 (the status bar says Calculate).
     calc_state: (bool, bool),
+    /// What the status bar says of circular references (empty: nothing).
+    circular: String,
     /// Settings of the Text to Columns wizard's first step.
     ttc_values: Vec<String>,
     /// Open self-drawn form (Format Cells, Sort, …), what it is for, and the pointer
@@ -638,6 +640,7 @@ impl SheetWindow {
             name_edit: None,
             name_widths: Vec::new(),
             calc_state: (false, false),
+            circular: String::new(),
             ttc_values: Vec::new(),
             form: None,
             form_kind: form_impl::FormKind::default(),
@@ -729,6 +732,7 @@ impl SheetWindow {
         reviewtab_impl::add_icons(&mut w.icons);
         w.load_functions();
         w.refresh_calc_state();
+        w.refresh_circular();
         w
     }
 
@@ -1526,7 +1530,46 @@ impl SheetWindow {
 
     /// Paste the clipboard the host read (`text` form).
     pub fn paste(&mut self, text: Option<String>) -> bool {
-        self.view.paste(text)
+        let name = self.name.clone();
+        self.view.paste(text, &name)
+    }
+
+    /// The cells cut here as `name` were pasted in another window: whether they left this one.
+    pub fn cut_taken(&mut self, name: &str, place: &CutPlace) -> bool {
+        let left = self.view.cut_taken(name, place);
+        if left {
+            self.status = self.t(
+                "sheetEditor.cutLeft",
+                "The cut cells are in the other workbook now",
+            );
+        }
+        left
+    }
+
+    /// Says what became of cells cut in another window and pasted here.
+    fn say_cut_end(&mut self) {
+        let Some(end) = self.view.take_cut_end() else {
+            return;
+        };
+        if end != CutEnd::Copied {
+            // Pasted once: nothing is there for a second time.
+            self.requests.push(Request::SetClipboard {
+                text: String::new(),
+                html: String::new(),
+                internal: String::new(),
+            });
+        }
+        self.status = match end {
+            CutEnd::Moved => String::new(),
+            CutEnd::Copied => self.t(
+                "sheetEditor.cutCopied",
+                "Pasted a copy: the cells stay in the window they were cut in",
+            ),
+            CutEnd::Kept => self.t(
+                "sheetEditor.cutKept",
+                "Pasted, but the window they were cut in kept the cells too",
+            ),
+        };
     }
 
     /// [`SheetWindow::paste`] with the richer forms the clipboard has: cells of another window,
@@ -1539,7 +1582,11 @@ impl SheetWindow {
         text: Option<String>,
     ) -> bool {
         self.view.take_forms(cells, xml, html, text.as_deref());
-        self.view.paste(text)
+        let done = self.paste(text);
+        if done {
+            self.say_cut_end();
+        }
+        done
     }
 
     fn zoom_to(&mut self, z: f32, text: &dyn TextMeasure) -> bool {
@@ -1790,6 +1837,9 @@ impl SheetWindow {
         self.measure_name(text);
         if self.calc_state.0 && redraw {
             self.refresh_calc_state();
+        }
+        if redraw {
+            self.refresh_circular();
         }
         redraw
     }
@@ -2145,6 +2195,13 @@ impl SheetWindow {
                 }
                 let (s, i, f) = self.pivot_button_at(x, y).unwrap_or_default();
                 self.open_pivot_filter(s, i, f)
+            }
+            Input::Press { x, y, .. } if self.drill_button_at(x, y).is_some() => {
+                if self.view.editing() {
+                    self.view.commit();
+                }
+                let at = self.drill_button_at(x, y).unwrap_or_default();
+                self.drill_press(at)
             }
             Input::Press { x, y, .. } if self.filter_button_at(x, y).is_some() => {
                 let (col, table) = self.filter_button_at(x, y).unwrap_or_default();
@@ -2879,12 +2936,15 @@ impl SheetWindow {
                 self.t("sheetEditor.ready", "Ready"),
                 self.t("sheetMenu.calculate", "Calculate")
             )
-        } else {
+        } else if self.circular.is_empty() {
             self.t("sheetEditor.ready", "Ready")
+        } else {
+            self.circular.clone()
         };
+        let circular = !self.circular.is_empty() && mode == self.circular;
         p.text(&mode, self.px(11.2), ty - 1.0, style, STATUS_TEXT);
         // Accessibility status after the mode, as the reference keeps it (own mark).
-        if self.view.layout_page_of_active().is_none() && self.status.is_empty() {
+        if self.view.layout_page_of_active().is_none() && self.status.is_empty() && !circular {
             let x = self.px(108.0);
             let r = self.px(5.6);
             let (cx, cy) = (x + r, y + sh / 2.0);

@@ -378,8 +378,18 @@ fn move_sheet_content(ws: &mut Worksheet, m: Shift, adj: &dyn FormulaAdjuster) {
             for (i, col) in t.columns.into_iter().enumerate() {
                 let abs = old.first.col + i as u32;
                 if s.insert && abs == s.at && abs > old.first.col {
-                    for _ in 0..s.count {
+                    // The header cells hold the names of the columns (§18.5.1.2).
+                    let row = new.first.row;
+                    let style = (ws.cells.get(&(row, abs - 1))).map_or(0, |c| c.style);
+                    for k in 0..s.count {
                         cols.push(new_table_column(next_id, &originals));
+                        if t.header_row_count.unwrap_or(1) > 0 {
+                            let mut cell = Cell::new(bo_model::sheet::CellValue::Text(
+                                cols.last().map(|c| c.name.clone()).unwrap_or_default(),
+                            ));
+                            cell.style = style;
+                            ws.cells.insert((row, abs + k), cell);
+                        }
                         next_id += 1;
                     }
                 }
@@ -390,7 +400,21 @@ fn move_sheet_content(ws: &mut Worksheet, m: Shift, adj: &dyn FormulaAdjuster) {
             }
             t.columns = cols;
         }
+        // A deleted totals row is gone for the table too.
+        if dim == Dimension::Rows
+            && crate::table::has_totals(&t)
+            && m.cell(old.last).is_none()
+            && old.last.row > old.first.row
+        {
+            t.totals_row_count = None;
+            for c in &mut t.columns {
+                c.totals_row_function = None;
+                c.totals_row_formula = None;
+                c.totals_row_label = None;
+            }
+        }
         t.range = new;
+        crate::table::move_filter(&mut t, old, m);
         ws.tables.push(t);
     }
     for af in filters(ws) {

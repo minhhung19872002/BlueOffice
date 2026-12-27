@@ -101,6 +101,21 @@ export function pivotAt(list: PivotInfo[], row: number, col: number): PivotInfo 
   return list.find((p) => contains(p.area, row, col)) ?? null;
 }
 
+/** Side of the + / − button of a pivot item in points (as the engine draws it). */
+const DRILL_SIZE = 6.6;
+/** Points around the button that still count as on it. */
+const DRILL_SLACK = 1.8;
+
+/** The left edge of the + / − button in a cell of `list`, `null` when it has none. */
+export function drillButton(list: PivotInfo[], row: number, col: number): number | null {
+  return pivotAt(list, row, col)?.drill?.find((d) => d[0] === row && d[1] === col)?.[2] ?? null;
+}
+
+/** Whether `x`, points from the edge of the cell where its text starts, is on that button. */
+export function onDrillButton(left: number | null, x: number): boolean {
+  return left !== null && x >= left - DRILL_SLACK && x <= left + DRILL_SIZE + DRILL_SLACK;
+}
+
 /** Wait before the engine looks up the active field: moving through a report stays quick. */
 const FIELD_DELAY = 120;
 

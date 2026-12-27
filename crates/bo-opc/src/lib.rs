@@ -14,6 +14,7 @@ pub mod chart_style;
 mod content_types;
 pub mod custom;
 pub mod flat;
+pub mod namespaces;
 mod package;
 mod rels;
 pub mod xml;
@@ -21,7 +22,8 @@ pub mod xml;
 pub use content_types::ContentTypes;
 pub use package::{Limits, Package, Part};
 pub use rels::{
-    parse as parse_relationships, rels_part_name, resolve_target, Relationship, TargetMode,
+    parse as parse_relationships, rels_part_name, resolve_target, to_xml as relationships_to_xml,
+    Relationship, TargetMode,
 };
 
 /// Relationship type of the main office document part.

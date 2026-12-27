@@ -205,10 +205,11 @@ fn categorical_country_map_colours_each_category() {
     assert!(m.categorical);
     assert_eq!(m.text_values, vec!["ASEAN", "ASEAN", "East Asia"]);
     let (out, labels) = draw(&wb, &c, &Locale::EN_US);
-    let palette = bo_sheet::chart::PALETTE;
+    // The first accents of a workbook without a theme.
+    let (blue, orange) = (Rgba(0x44, 0x72, 0xC4, 255), Rgba(0xED, 0x7D, 0x31, 255));
     let f = fills(&out);
-    assert_eq!(f.iter().filter(|c| **c == palette[0]).count(), 2);
-    assert_eq!(f.iter().filter(|c| **c == palette[1]).count(), 1);
+    assert_eq!(f.iter().filter(|c| **c == blue).count(), 2);
+    assert_eq!(f.iter().filter(|c| **c == orange).count(), 1);
     let texts: Vec<&str> = labels.iter().map(|(t, _)| t.as_str()).collect();
     assert!(texts.contains(&"ASEAN") && texts.contains(&"East Asia"));
 }

@@ -96,6 +96,8 @@ export function pivotTabs(
           },
           b.named('pivot.fieldSettings'),
           b.big('pivot.showDetails'),
+          b.named('pivot.expandField'),
+          b.named('pivot.collapseField'),
         ]),
         b.group('pivotGroup', [b.named('pivot.groupSelection'), b.named('pivot.ungroupSelection')]),
         b.group('pivotFilter', [b.named('insert.slicer'), b.named('insert.timeline')]),

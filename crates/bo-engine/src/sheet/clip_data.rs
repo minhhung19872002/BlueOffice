@@ -8,7 +8,7 @@
 //! have come along, rules keep the references to their own sheet and those to another one are
 //! left out, named cell styles come along, theme colours are those of the target.
 
-use super::cmd::{Clip, PasteMode, SheetCommand};
+use super::cmd::{non_empty, Clip, PasteMode, SheetCommand};
 use super::paste_aspect::PasteAspect;
 use super::shapes_copy::Copied;
 use super::{links_cmd, SheetEngine, UndoEntry};
@@ -16,8 +16,8 @@ use crate::{EngineError, Result};
 use base64::Engine as _;
 use bo_formula::{format, parse, same_name, Expr, SheetRef};
 use bo_model::sheet::{
-    CellRange, CellRef, CellValue, DefinedName, ExternalLink, Table, Workbook, Worksheet, MAX_COLS,
-    MAX_ROWS,
+    Cell, CellRange, CellRef, CellValue, DefinedName, ExternalLink, RowInfo, Table, Workbook,
+    Worksheet, MAX_COLS, MAX_ROWS,
 };
 use bo_sheet::line_copy::Lines;
 use bo_sheet::merged::{overlaps, within};
@@ -26,7 +26,7 @@ use bo_sheet::style_import::StyleImport;
 use bo_sheet::table_copy::{free_name as free_table, plain, renamed};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 /// Version of the format.
@@ -46,6 +46,11 @@ const MAX_NAMES: usize = 1_000;
 const MAX_OBJECTS: usize = 1_000;
 /// Longest text of a cell (§18.18.94 `ST_Xstring` in a cell of the reference).
 const MAX_TEXT: usize = 32_767;
+/// Longest name of cut cells, and of a workbook they went to.
+const MAX_TOKEN: usize = 100;
+const MAX_NAME: usize = 4_096;
+/// Characters a sheet name has not (§18.2.19 `sheet/@name` as the reference limits it).
+const NOT_IN_SHEET_NAMES: [char; 7] = ['[', ']', ':', '*', '?', '/', '\\'];
 
 fn bad(msg: &str) -> EngineError {
     EngineError::Sheet(msg.into())
@@ -80,6 +85,9 @@ struct Data {
     links: Vec<LinkedBook>,
     #[serde(default)]
     objects: Vec<Copied>,
+    /// The cells were cut; what their window calls them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cut: Option<String>,
 }
 
 /// A block from another workbook.
@@ -89,6 +97,7 @@ pub struct Foreign {
     book: Workbook,
     links: Vec<LinkedBook>,
     objects: Vec<Copied>,
+    cut: Option<String>,
 }
 
 /// `(link number, sheet)`: 0 for a sheet of the workbook itself.
@@ -262,9 +271,14 @@ fn slim(ws: &Worksheet, clip: &Clip) -> Worksheet {
     let mut out = Worksheet::new(&ws.name);
     out.sheet_id = 1;
     out.format = ws.format.clone();
+    // Kept attributes have prefixes the root of this sheet does not declare (`x14ac:`).
+    out.format.attrs.clear();
     out.cols.clone_from(&ws.cols);
     out.rows = (ws.rows.range(..=range.last.row))
-        .map(|(r, i)| (*r, i.clone()))
+        .map(|(r, i)| {
+            let attrs = Vec::new();
+            (*r, RowInfo { attrs, ..i.clone() })
+        })
         .collect();
     for (r, c, cell) in &clip.cells {
         let at = (range.first.row + r, range.first.col + c);
@@ -313,8 +327,9 @@ fn slim(ws: &Worksheet, clip: &Clip) -> Worksheet {
 
 impl SheetEngine {
     /// The copied cells for other windows and programs: `{ data, html, left }`; `left`: they
-    /// are too many to go there as more than text. `name`: the file they are of.
-    pub(super) fn clip_data(&mut self, name: &str) -> Result<Value> {
+    /// are too many to go there as more than text. `name`: the file they are of; `cut`: what
+    /// cut cells are called.
+    pub(super) fn clip_data(&mut self, name: &str, cut: Option<String>) -> Result<Value> {
         let Some(clip) = self.clip.clone() else {
             return Ok(Value::Null);
         };
@@ -347,6 +362,24 @@ impl SheetEngine {
         texts.extend(book.defined_names.iter().map(|n| n.formula.clone()));
         let mut links = Books(wb).linked(&texts, &ws.name);
         links[0].target = target_of(name);
+        // Cut cells go on reading the cells that stay.
+        let mut cut = cut.filter(|c| clip.cut && c.len() <= MAX_TOKEN);
+        if cut.is_some() {
+            match read_here(ws, &clip) {
+                Some(cells) => {
+                    // They read what they read where they were, so no other cell counts.
+                    let here = &mut links[0].sheets[0];
+                    here.partial = false;
+                    let more = std::mem::take(&mut here.cells);
+                    let all: BTreeMap<(u32, u32), CellValue> = (more.into_iter())
+                        .chain(cells)
+                        .map(|(r, c, v)| ((r, c), v))
+                        .collect();
+                    here.cells = all.into_iter().map(|((r, c), v)| (r, c, v)).collect();
+                }
+                None => cut = None,
+            }
+        }
         let html = bo_html::sheet::write_range_html(&book, 0, clip.range, &self.locale);
         let bytes = bo_xlsx::write_xlsx(&book).map_err(|e| EngineError::Sheet(e.to_string()))?;
         let r = clip.range;
@@ -356,6 +389,7 @@ impl SheetEngine {
             range: [r.first.row, r.first.col, r.last.row, r.last.col],
             links,
             objects,
+            cut,
         };
         let mut text = serde_json::to_string(&data).map_err(|e| bad(&e.to_string()))?;
         if text.len() > MAX_WRITE && !data.objects.is_empty() {
@@ -377,19 +411,27 @@ impl SheetEngine {
         data: Option<&str>,
         html: Option<&str>,
         xml: Option<&str>,
+        copy: bool,
     ) -> Result<Value> {
         self.wb()?;
-        let clip = match (data.or(xml), html) {
+        let mut clip = match (data.or(xml), html) {
             (Some(d), _) if data.is_some() => from_data(d)?,
             (Some(x), _) => from_xml(x)?,
             (None, Some(h)) => from_html(h, &self.locale, self.wb()?.date1904, self.live.now())?,
             (None, None) => None,
         };
         let taken = clip.is_some();
+        let mut out = json!({ "taken": taken });
+        if let Some(c) = &mut clip {
+            c.cut &= !copy;
+            if let Some(f) = c.foreign.as_ref().filter(|_| c.cut) {
+                out["cut"] = json!(f.cut);
+            }
+        }
         if taken {
             self.clip = clip;
         }
-        Ok(json!({ "taken": taken }))
+        Ok(out)
     }
 
     /// Runs paste command `cmd` with the block as a sheet of this workbook, which is gone
@@ -409,8 +451,9 @@ impl SheetEngine {
         let count = before.sheets.len();
         let out = self.enter(&clip, &from, &cmd).and_then(|()| self.exec(cmd));
         self.undo.truncate(depth);
-        self.clip = Some(clip);
         let done = out.as_ref().is_ok_and(|v| !v.is_null());
+        // Cut cells are pasted once.
+        self.clip = Some(clip).filter(|c| !(done && c.cut));
         let wb = self.wb.as_deref_mut().ok_or(EngineError::NoDocument)?;
         if done {
             wb.sheets.truncate(count);
@@ -424,6 +467,70 @@ impl SheetEngine {
         }
         self.invalidate(None);
         out
+    }
+
+    /// The cut cells are at `at` of sheet `to` of the workbook `book` now: they leave this one,
+    /// and references to them become links to that workbook (measured on the reference). One
+    /// undo step; nothing changes when the cells are not the ones cut any more.
+    pub(super) fn cut_taken(&mut self, book: &str, to: &str, at: (u32, u32)) -> Result<Value> {
+        let kept = Ok(json!({ "removed": false }));
+        let Some(clip) = self.clip.clone() else {
+            return kept;
+        };
+        let name = !to.is_empty() && to.chars().count() <= 31 && !to.contains(NOT_IN_SHEET_NAMES);
+        if !clip.cut || clip.foreign.is_some() || !name || book.is_empty() || book.len() > MAX_NAME
+        {
+            return kept;
+        }
+        let wb = self.wb()?;
+        let same = wb
+            .sheets
+            .get(clip.sheet)
+            .is_some_and(|ws| unchanged(ws, &clip));
+        if !same || tables_read_elsewhere(wb, &clip) {
+            return kept;
+        }
+        let before = Box::new(wb.clone());
+        let depth = self.undo.len();
+        let redo = std::mem::take(&mut self.redo);
+        let count = before.sheets.len();
+        let link = |cells| ExternalLink {
+            target: target_of(book),
+            sheets: vec![to.to_owned()],
+            cells: vec![cells],
+            ..ExternalLink::default()
+        };
+        // The other sheet as one of this workbook, for as long as the cells move there.
+        let wb = self.wb.as_deref_mut().ok_or(EngineError::NoDocument)?;
+        let number = bo_xlsx::extlink::add(wb, link(Vec::new())) + 1;
+        wb.sheets.push(Worksheet::new(&format!("[{number}]{to}")));
+        self.invalidate(None);
+        let paste = json!({ "cmd": "paste", "sheet": count, "row": at.0, "col": at.1 });
+        let out = serde_json::from_value(paste)
+            .map_err(|e| bad(&e.to_string()))
+            .and_then(|cmd| self.exec(cmd));
+        self.undo.truncate(depth);
+        let done = out.as_ref().is_ok_and(|v| !v.is_null());
+        let wb = self.wb.as_deref_mut().ok_or(EngineError::NoDocument)?;
+        if done {
+            let cells = (wb.sheets[count].cells.iter())
+                .filter(|(_, c)| c.value != CellValue::Empty)
+                .map(|(&(r, c), cell)| (r, c, cell.value.clone()))
+                .collect();
+            wb.sheets.truncate(count);
+            bo_xlsx::extlink::add(wb, link(cells));
+            links_cmd::keep_used(wb, &before.external_links);
+            self.live.reload(wb);
+            self.push_undo(UndoEntry::Workbook(before));
+            self.clip = None;
+        } else {
+            *wb = *before;
+            self.live.reload(wb);
+            self.redo = redo;
+            self.clip = Some(clip);
+        }
+        self.invalidate(None);
+        out.map(|_| json!({ "removed": done }))
     }
 
     /// Adds the block as the last sheet, written for this workbook, and makes it the copied
@@ -595,7 +702,7 @@ impl SheetEngine {
                 s.formula = s.formula.as_deref().and_then(|t| relink(t, &mut name));
             }
         }
-        if linked {
+        if linked || (clip.cut && formulas) {
             linker.sheet(wb, &own);
         }
         let number = linker.numbers.first().copied().flatten();
@@ -641,6 +748,99 @@ impl SheetEngine {
         });
         Ok(())
     }
+}
+
+/// The values the formulas of the cut cells read on their own sheet beside them; `None`: too
+/// many.
+fn read_here(ws: &Worksheet, clip: &Clip) -> Option<Vec<(u32, u32, CellValue)>> {
+    let mut found: BTreeMap<(u32, u32), CellValue> = BTreeMap::new();
+    let mut seen: BTreeSet<(u32, u32, u32, u32)> = BTreeSet::new();
+    let mut looked = 0usize;
+    for (_, _, cell) in &clip.cells {
+        let Some(f) = &cell.formula else { continue };
+        let Ok(expr) = parse(&f.text) else { continue };
+        expr.walk(&mut |e| {
+            if let Expr::Ref(r) = e {
+                let own = |s: &SheetRef| s.last.is_none() && same_name(&s.first, &ws.name);
+                if r.sheet.as_ref().is_none_or(own) {
+                    seen.insert(r.bounds());
+                }
+            }
+        });
+    }
+    for (r0, c0, r1, c1) in seen {
+        for (&(r, c), cell) in ws.cells.range((r0, c0)..=(r1, c1)) {
+            looked += 1;
+            if looked > MAX_READ_CELLS {
+                return None;
+            }
+            if (c0..=c1).contains(&c) && cell.value != CellValue::Empty {
+                found.insert((r, c), cell.value.clone());
+                if found.len() > MAX_LINKED {
+                    return None;
+                }
+            }
+        }
+    }
+    Some(found.into_iter().map(|((r, c), v)| (r, c, v)).collect())
+}
+
+/// Whether the cut cells are still what was cut. Results of formulas may differ.
+fn unchanged(ws: &Worksheet, clip: &Clip) -> bool {
+    let first = clip.range.first;
+    let was: BTreeMap<(u32, u32), &Cell> = (clip.cells.iter())
+        .filter(|(_, _, c)| non_empty(c))
+        .map(|(r, c, cell)| ((first.row + r, first.col + c), cell))
+        .collect();
+    let rows = (first.row, 0)..=(clip.range.last.row, u32::MAX);
+    let mut now = (ws.cells.range(rows))
+        .filter(|(&(r, c), cell)| non_empty(cell) && clip.range.contains(CellRef::new(r, c)));
+    let mut n = 0;
+    let same = now.all(|(at, cell)| {
+        n += 1;
+        let text = |c: &Cell| c.formula.as_ref().map(|f| f.text.clone());
+        was.get(at).is_some_and(|old| {
+            text(old) == text(cell) && (cell.formula.is_some() || old.value == cell.value)
+        })
+    });
+    same && n == was.len()
+}
+
+/// Whether formulas that stay read a table that would leave: a table of another workbook has
+/// no reference here.
+fn tables_read_elsewhere(wb: &Workbook, clip: &Clip) -> bool {
+    let Some(ws) = wb.sheets.get(clip.sheet) else {
+        return false;
+    };
+    let names: Vec<&str> = (ws.tables.iter())
+        .filter(|t| within(&t.range, &clip.range))
+        .map(|t| t.display_name.as_str())
+        .collect();
+    if names.is_empty() {
+        return false;
+    }
+    let reads = |text: &str| {
+        let mut found = false;
+        if let Ok(expr) = parse(text) {
+            expr.walk(&mut |e| {
+                found |= match e {
+                    Expr::Structured(s) => {
+                        (s.table.as_ref()).is_some_and(|t| names.iter().any(|n| same_name(n, t)))
+                    }
+                    Expr::Name { name, .. } => names.iter().any(|n| same_name(n, name)),
+                    _ => false,
+                };
+            });
+        }
+        found
+    };
+    wb.defined_names.iter().any(|n| reads(&n.formula))
+        || (wb.sheets.iter().enumerate()).any(|(i, s)| {
+            s.cells.iter().any(|(&(r, c), cell)| {
+                let leaves = i == clip.sheet && clip.range.contains(CellRef::new(r, c));
+                !leaves && cell.formula.as_ref().is_some_and(|f| reads(&f.text))
+            })
+        })
 }
 
 /// A name no sheet has.
@@ -715,8 +915,11 @@ fn used_names(wb: &Workbook, sheet: usize, ws: &Worksheet) -> Vec<DefinedName> {
     out
 }
 
+/// The workbooks a block reads, its objects, and the name of cut cells.
+type Rest = (Vec<LinkedBook>, Vec<Copied>, Option<String>);
+
 /// The cells of `range` as copied from a workbook with them only.
-fn clip_of(book: Workbook, range: CellRange, rest: (Vec<LinkedBook>, Vec<Copied>)) -> Option<Clip> {
+fn clip_of(book: Workbook, range: CellRange, rest: Rest) -> Option<Clip> {
     let ws = book.sheets.first()?;
     let cells: Vec<_> = (ws
         .cells
@@ -733,16 +936,19 @@ fn clip_of(book: Workbook, range: CellRange, rest: (Vec<LinkedBook>, Vec<Copied>
         sheet: usize::MAX,
         range,
         cells,
-        cut: false,
+        cut: rest.2.is_some(),
         merges: (ws.merges.iter().filter(|m| inside(m)))
             .map(|m| CellRange::new(at(m.first), at(m.last)))
             .collect(),
-        notes: ws.comments.clone(),
+        notes: (ws.comments.iter().filter(|n| range.contains(n.cell)))
+            .cloned()
+            .collect(),
         lines: Lines::of(ws, &range),
         foreign: Some(Arc::new(Foreign {
             book,
             links: rest.0,
             objects: rest.1,
+            cut: rest.2,
         })),
         parts: Vec::new(),
         areas: false,
@@ -780,7 +986,14 @@ fn from_data(text: &str) -> Result<Option<Clip>> {
     objects.truncate(MAX_OBJECTS);
     objects.retain(Copied::placed);
     let range = CellRange::new(CellRef::new(r0, c0), CellRef::new(r1, c1));
-    clip_of(book, range, (links, objects))
+    // Without the cells they read beside them they can only be copied.
+    let own = book.sheets.first().map_or("", |s| s.name.as_str());
+    let whole = links.first().is_some_and(|b| {
+        let known = |s: &LinkedSheet| !s.partial && same_name(&s.name, own);
+        !b.target.is_empty() && b.sheets.iter().any(known)
+    });
+    let cut = data.cut.filter(|c| whole && c.len() <= MAX_TOKEN);
+    clip_of(book, range, (links, objects, cut))
         .map(Some)
         .ok_or_else(not)
 }
@@ -807,7 +1020,7 @@ fn all_of(book: Workbook) -> Option<Clip> {
         last = CellRef::new(last.row.max(m.last.row), last.col.max(m.last.col));
     }
     let range = CellRange::new(CellRef::new(0, 0), last);
-    clip_of(book, range, (Vec::new(), Vec::new()))
+    clip_of(book, range, (Vec::new(), Vec::new(), None))
 }
 
 /// The first table of an HTML page; `None` without one (its text is pasted then).

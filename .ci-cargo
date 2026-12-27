@@ -1,2 +1,3 @@
 linux: test --workspace --exclude bo-desktop --no-fail-fast
 windows: clippy --workspace --all-targets --keep-going -- -D warnings
+linux: test -p bo-engine -p bo-formula --no-fail-fast -- --ignored full_column_arrays iteration_of_a_huge_array --nocapture --test-threads 1

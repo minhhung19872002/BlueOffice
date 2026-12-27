@@ -83,6 +83,13 @@ pub(crate) fn unlock(
     enc_id: ObjectId,
     password: &str,
 ) -> Result<EncryptionState, String> {
+    let get = |r: ObjectId| doc.objects.get(&r);
+    match crate::pubkey36::inlined(&Object::Reference(enc_id), &get, 0) {
+        Object::Dictionary(d) if crate::pubkey36::is_ours(&d) => {
+            return crate::pubkey36::unlock(&d, password);
+        }
+        _ => {}
+    }
     if let Some(Object::Dictionary(d)) = doc.objects.get_mut(&enc_id) {
         settle(d);
     }

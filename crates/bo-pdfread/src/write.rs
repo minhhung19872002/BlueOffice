@@ -208,7 +208,7 @@ pub(crate) fn whole(
     let mut trailer = doc.trailer.clone();
     let encrypt = match state {
         Some(state) => {
-            let d = Object::Dictionary(state.encode().map_err(|e| e.to_string())?);
+            let d = Object::Dictionary(crate::pubkey36::dictionary(state)?);
             let id = (next, 0);
             next += 1;
             places.insert(id.0, Place::At(out.len(), 0));

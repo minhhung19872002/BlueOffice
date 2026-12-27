@@ -745,6 +745,20 @@
   min-height: 24px;
 }
 
+.penPresets {
+  display: grid;
+  gap: 2px;
+  padding: 4px;
+}
+
+.penPresets button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0;
+}
+
 .penCaption {
   min-width: 42px;
   text-align: right;
@@ -1036,6 +1050,24 @@
   grid-template-columns: repeat(3, 64px);
   gap: 6px;
   padding: 4px;
+}
+
+/* Change List Level: the nine levels in a row. */
+.menu .listLevels {
+  display: flex;
+  padding: 0 10px 4px;
+}
+
+.menu .listLevels button {
+  flex: 1;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  text-align: center;
+}
+
+.library .libraryTile {
+  overflow: hidden;
 }
 
 .libraryTile {

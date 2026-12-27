@@ -134,6 +134,11 @@ fn linear_text(nodes: &[Node]) -> Option<&str> {
     }
 }
 
+/// The equation is shown in the linear form.
+pub(crate) fn is_linear(nodes: &[Node]) -> bool {
+    linear_text(nodes).is_some()
+}
+
 /// What the equation editor shows for an equation.
 #[must_use]
 pub fn info(xml: &str, latex: bool) -> Option<EquationInfo> {

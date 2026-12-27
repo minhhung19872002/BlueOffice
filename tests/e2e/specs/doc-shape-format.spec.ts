@@ -194,7 +194,7 @@ test('shapes are aligned to each other, the page and the margins; guides stop a 
   await draw(page, 'rect', [150, 200, 100, 60]);
   await draw(page, 'rect', [320, 300, 80, 80]);
   const c = (await page.locator('canvas').first().boundingBox())!;
-  const k = c.width / 612;
+  const k = c.width / 595.3;
   await page.keyboard.down('Control');
   await page.mouse.click(c.x + 200, c.y + 230);
   await page.keyboard.up('Control');
@@ -229,7 +229,8 @@ test('shapes are aligned to each other, the page and the margins; guides stop a 
   await page.mouse.click(c.x + 200, c.y + 230);
   const handles = page.getByTestId('object-handles');
   await expect(handles).toBeVisible();
-  const margin = 72 * k;
+  // The left margin of a new document: 1701 twips.
+  const margin = (1701 / 20) * k;
   await page.mouse.move(c.x + 200, c.y + 230);
   await page.mouse.down();
   await page.mouse.move(c.x + 200 + margin - 150 + 3, c.y + 250, { steps: 4 });

@@ -17,12 +17,12 @@ enum Side {
 impl Side {
     const ALL: [Side; 4] = [Side::Top, Side::Left, Side::Bottom, Side::Right];
 
-    fn of(self, b: &Borders) -> &Option<Border> {
+    fn of(self, b: &Borders) -> Option<&Border> {
         match self {
-            Side::Top => &b.top,
-            Side::Left => &b.left,
-            Side::Bottom => &b.bottom,
-            Side::Right => &b.right,
+            Side::Top => b.top.as_ref(),
+            Side::Left => b.left.as_ref(),
+            Side::Bottom => b.bottom.as_ref(),
+            Side::Right => b.right.as_ref(),
         }
     }
 
@@ -84,7 +84,12 @@ fn shown(t: &Table, sheet: &StyleSheet, r: usize, i: usize, side: Side) -> Optio
     let row = &t.rows[r];
     let first = starts(row).get(i).copied().unwrap_or(0);
     let cell = &row.cells[i];
-    if let Some(b) = cell.props.borders.as_ref().and_then(|b| side.of(b).clone()) {
+    if let Some(b) = cell
+        .props
+        .borders
+        .as_ref()
+        .and_then(|b| side.of(b).cloned())
+    {
         return Some(b);
     }
     let edge = match side {
@@ -94,7 +99,7 @@ fn shown(t: &Table, sheet: &StyleSheet, r: usize, i: usize, side: Side) -> Optio
         Side::Right => first + span(cell) >= columns(t),
     };
     let line = |b: &Borders| match (edge, side) {
-        (true, _) => side.of(b).clone(),
+        (true, _) => side.of(b).cloned(),
         (false, Side::Top | Side::Bottom) => b.inside_h.clone(),
         (false, _) => b.inside_v.clone(),
     };

@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { EditCommand, EditResult, EngineHost } from '@blueoffice/platform';
+import { CLIP_MIME } from '@blueoffice/platform';
+import type {
+  ClipboardItems,
+  ClipPayload,
+  EditCommand,
+  EditResult,
+  EngineHost,
+} from '@blueoffice/platform';
 import { DocController, type EditView } from '../src/controller';
 import { CopyInFlight } from '../src/clipboard/copyInFlight';
 import { ClipboardHistory } from '../src/clipboard/history';
@@ -112,6 +119,80 @@ describe('copy in flight (CORE-MISC-003)', () => {
     await c.pasteEvent('from elsewhere', '<i>from elsewhere</i>');
     expect(pastes()[0]).toMatchObject({ text: 'from elsewhere', html: '<i>from elsewhere</i>' });
     expect(pastes()[0]).toMatchObject({ internal: '' });
+  });
+});
+
+describe('content without text, and cuts', () => {
+  const html = '<meta charset="utf-8"><div><p></p></div>';
+
+  function objects(clip: Partial<ClipPayload>, write: () => Promise<void> = async () => {}) {
+    const commands: EditCommand[] = [];
+    const errors: unknown[] = [];
+    const written: ClipboardItems[] = [];
+    const engine = {
+      command: async (c: EditCommand) => {
+        commands.push(c);
+        const made = c.cmd === 'copy' || c.cmd === 'cut';
+        return result(made ? { clip: { text: '', html: '', internal: '', ...clip } } : {});
+      },
+    } as unknown as EngineHost;
+    const clipboard = {
+      readText: async () => '',
+      writeText: write,
+      writeHtml: write,
+      writeItems: async (i: ClipboardItems) => {
+        await write();
+        written.push(i);
+      },
+    };
+    const c = new DocController(
+      engine,
+      { refresh: () => {}, setSelection: () => {} },
+      clipboard,
+      () => {},
+      (e) => errors.push(e),
+    );
+    c.history = new ClipboardHistory(memoryStorage());
+    const sent = (cmd: string) => commands.filter((x) => x.cmd === cmd);
+    return { c, sent, errors, written };
+  }
+
+  it('a picture alone reaches the clipboard and is pasted whole', async () => {
+    const { c, sent, written } = objects({ html, internal: '[1]', png: 'iVA=' });
+    await c.copy();
+    expect(written[0]?.png).toEqual(new Uint8Array([137, 80]));
+    expect(written[0]?.own).toEqual([{ mime: CLIP_MIME.doc, data: '[1]' }]);
+    await c.pasteEvent('', written[0]!.html!, '', new Blob(['png']));
+    expect(sent('paste')[0]).toMatchObject({ internal: '[1]' });
+  });
+
+  it("another program's content is not taken for the last copy", async () => {
+    const { c, sent } = objects({ html, internal: '[1]', png: 'iVA=' });
+    await c.copy();
+    await c.paste('', '<div data-bo-clip="other"><p>b</p></div>');
+    await c.paste('', '<img src="x">');
+    expect(sent('paste').map((p) => (p as { internal: string }).internal)).toEqual(['', '']);
+    expect(c.ownClip('', '')).toBeNull();
+  });
+
+  it('a cut deletes only what was copied', async () => {
+    const ok = objects({ html, internal: '[1]' });
+    await ok.c.copy(true);
+    expect(ok.sent('cut')).toHaveLength(1);
+
+    const nothing = objects({});
+    await nothing.c.copy(true);
+    expect(nothing.sent('cut')).toHaveLength(0);
+    expect(nothing.errors).toEqual([]);
+
+    const refused = objects({ text: 'a', html, internal: '[1]' }, () =>
+      Promise.reject(new Error('NotAllowed')),
+    );
+    await refused.c.copy(true);
+    expect(refused.sent('cut')).toHaveLength(0);
+    expect(refused.errors).toEqual([new Error('cutNotCopied')]);
+    // It can still be pasted here.
+    expect(refused.c.lastClip?.internal).toBe('[1]');
   });
 });
 

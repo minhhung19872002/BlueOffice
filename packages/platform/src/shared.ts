@@ -3,8 +3,6 @@ import { variantMime } from './fileVariants';
 import { FileSaveError, pathName } from './saveTarget';
 import type {
   AuthSession,
-  ClipboardAccess,
-  ClipboardContent,
   DocumentRef,
   DocumentStorage,
   FileAccess,
@@ -45,7 +43,6 @@ export function shouldCheckForUpdates(
   return now - lastCheck >= intervalMs || now < lastCheck;
 }
 
-/** Async Clipboard API (works in browsers and in the Tauri WebView). */
 /**
  * Preferences in the web view's local storage (web and desktop: the desktop web view keeps
  * its own profile). Blocked storage (private window, sandboxed frame) reads as empty.
@@ -74,57 +71,7 @@ export class LocalPreferences implements PreferenceStore {
   }
 }
 
-export class BrowserClipboard implements ClipboardAccess {
-  readText(): Promise<string> {
-    return navigator.clipboard.readText();
-  }
-  writeText(text: string): Promise<void> {
-    return navigator.clipboard.writeText(text);
-  }
-  async readHtml(): Promise<string> {
-    if (!navigator.clipboard.read) return '';
-    for (const item of await navigator.clipboard.read()) {
-      if (item.types.includes('text/html')) return (await item.getType('text/html')).text();
-    }
-    return '';
-  }
-  async writeHtml(html: string, text: string): Promise<void> {
-    if (typeof ClipboardItem === 'undefined') return this.writeText(text);
-    await navigator.clipboard.write([
-      new ClipboardItem({
-        'text/html': new Blob([html], { type: 'text/html' }),
-        'text/plain': new Blob([text], { type: 'text/plain' }),
-      }),
-    ]);
-  }
-  async writeItems(items: { text: string; html?: string; png?: Uint8Array }): Promise<void> {
-    if (typeof ClipboardItem === 'undefined') return this.writeText(items.text);
-    const data: Record<string, Blob> = {
-      'text/plain': new Blob([items.text], { type: 'text/plain' }),
-    };
-    if (items.html) data['text/html'] = new Blob([items.html], { type: 'text/html' });
-    if (items.png) data['image/png'] = new Blob([items.png as BlobPart], { type: 'image/png' });
-    try {
-      await navigator.clipboard.write([new ClipboardItem(data)]);
-    } catch {
-      // Some hosts refuse pictures: keep the text at least.
-      await this.writeHtml(items.html ?? items.text, items.text);
-    }
-  }
-  async read(): Promise<ClipboardContent> {
-    const out: ClipboardContent = {};
-    for (const item of await navigator.clipboard.read()) {
-      for (const type of item.types) {
-        const blob = await item.getType(type);
-        if (type === 'image/png' && !out.image) {
-          out.image = new Uint8Array(await blob.arrayBuffer());
-        } else if (type === 'text/html' && out.html === undefined) out.html = await blob.text();
-        else if (type === 'text/plain' && out.text === undefined) out.text = await blob.text();
-      }
-    }
-    return out;
-  }
-}
+export { BrowserClipboard } from './clipboard';
 
 /** Phase 1: anonymous session. OIDC (redirect / PKCE + deep link) arrives in Phase 6. */
 export class AnonymousSession implements AuthSession {

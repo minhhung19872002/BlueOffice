@@ -625,7 +625,7 @@ function docMenuContext(s: EditorState): DocMenuContext {
   const f = s.edit?.format;
   const story = s.edit?.story?.kind;
   if (s.edit?.math || s.edit?.equation) return 'equation';
-  if (f?.pictureTools || f?.picture) return 'picture';
+  if (f?.pictureTools) return 'picture';
   if (
     f?.smartArt ||
     f?.chart ||
@@ -633,6 +633,8 @@ function docMenuContext(s: EditorState): DocMenuContext {
     ((f?.shapeTools || f?.groupTools) && story !== 'textBox')
   )
     return 'shape';
+  // `picture` is the place of any floating object, so the shapes come first.
+  if (f?.picture) return 'picture';
   if (f?.table) return f.table.multiCell ? 'cells' : 'table';
   if (story === 'header' || story === 'footer') return 'header';
   if (story === 'footnote' || story === 'endnote') return 'note';
@@ -2795,8 +2797,7 @@ function EditorInner({
         const all = await Promise.resolve(clip.read?.()).catch(() => undefined);
         const text = all?.text ?? (await clip.readText().catch(() => ''));
         const html = all?.html ?? (await clip.readHtml?.().catch(() => '')) ?? '';
-        const last = controller.current?.lastClip;
-        const own = last && (!text || last.text === text) ? last : null;
+        const own = controller.current?.ownClip(text, html);
         setPasteClip({
           text: text || own?.text || '',
           html: html || own?.html || '',
@@ -5947,6 +5948,13 @@ function EditorInner({
     notify: (key, params) => store.setState({ status: { kind: 'info', key, params } }),
   });
   /** What the Design … View tabs are built from (docRibbonTabs.tsx). */
+  const setListLevel = (level: number | null) =>
+    void runFocus({ cmd: 'formatParagraph', format: { kind: 'listLevel', level } });
+  const listEntries = (ids: string[]) =>
+    ids.map((id) => {
+      const it = item(id, `commands.${id}`, null);
+      return { id, label: it.label, enabled: it.enabled !== false, onSelect: it.onSelect };
+    });
   const docRibbon: DocRibbonContext = {
     t,
     item,
@@ -6279,6 +6287,7 @@ function EditorInner({
               <UnderlineMenu
                 disabled={noDoc}
                 underlined={!!state.edit?.format?.underline}
+                onMore={() => void registry.execute('format.fontDialog', store.getState())}
                 color={fs?.advanced?.underlineColor}
                 onPick={(format) => void runFocus({ cmd: 'formatText', format })}
               />,
@@ -6338,6 +6347,9 @@ function EditorInner({
               <ListLibrary
                 kind="bullet"
                 disabled={noDoc}
+                level={fs?.listLevel}
+                onLevel={setListLevel}
+                entries={listEntries(['format.defineList'])}
                 onPick={(level) => void runFocus({ cmd: 'defineList', levels: [level] })}
               />,
             ),
@@ -6347,6 +6359,9 @@ function EditorInner({
               <ListLibrary
                 kind="numbering"
                 disabled={noDoc}
+                level={fs?.listLevel}
+                onLevel={setListLevel}
+                entries={listEntries(['format.defineList', 'format.setNumberingValue'])}
                 onPick={(level) => void runFocus({ cmd: 'defineList', levels: [level] })}
               />,
             ),
@@ -6354,17 +6369,15 @@ function EditorInner({
               'format.multilevel',
               <MultilevelMenu
                 disabled={noDoc}
-                entries={(
-                  [
-                    ['format.defineList', 'commands.format.defineList'],
-                    ['format.setNumberingValue', 'commands.format.setNumberingValue'],
-                    ['format.restartNumbering', 'commands.format.restartNumbering'],
-                    ['format.continueNumbering', 'commands.format.continueNumbering'],
-                  ] as const
-                ).map(([id, key]) => {
-                  const it = item(id, key, null);
-                  return { id, label: it.label, enabled: it.enabled, onSelect: it.onSelect };
-                })}
+                level={fs?.listLevel}
+                onLevel={setListLevel}
+                onPick={(levels) => void runFocus({ cmd: 'defineList', levels })}
+                entries={listEntries([
+                  'format.defineList',
+                  'format.setNumberingValue',
+                  'format.restartNumbering',
+                  'format.continueNumbering',
+                ])}
               />,
             ),
             s('format.outdent', 'commands.format.outdent', <ListIndentDecrease size={SMALL} />),
@@ -6408,7 +6421,7 @@ function EditorInner({
                     if (format) void runFocus({ cmd: 'formatParagraph', format });
                   }
                 }}
-                commands={borderCommands(docRibbon)}
+                commands={borderCommands(item)}
               />,
             ),
           ]),

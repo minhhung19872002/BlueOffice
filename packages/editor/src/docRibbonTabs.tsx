@@ -115,7 +115,7 @@ function WindowList({
 }
 
 /** The commands under the lines of Borders ▾, on Home and on Table Design. */
-export function borderCommands({ item }: DocRibbonContext): BorderMenuCommand[][] {
+export function borderCommands(item: DocRibbonContext['item']): BorderMenuCommand[][] {
   const command = (id: string, key: string, icon?: string, border = id): BorderMenuCommand => {
     const i = item(id, key, null);
     return {
@@ -957,7 +957,7 @@ export function referencesTab(c: DocRibbonContext): RibbonTab {
 /** The Review tab. */
 export function reviewTab(c: DocRibbonContext): RibbonTab {
   const { t, state } = c;
-  const { big, named, entry, split, drop, control, small } = kit(c);
+  const { apart, big, named, entry, split, drop, control, small } = kit(c);
   const pane = named('review.reviewingPane', 'docRibbon.reviewingPane', 'doc.reviewingPane');
   return {
     id: 'review',
@@ -992,6 +992,8 @@ export function reviewTab(c: DocRibbonContext): RibbonTab {
           split(big('review.checkDocument', 'docRibbon.checkDocument', 'slide.check'), [
             entry('review.checkDocument', 'docRibbon.checkDocument', 'slide.check'),
             entry('review.checkAdminFormat', 'commands.review.checkAdminFormat'),
+            apart(entry('picture.altText', 'docRibbon.altText', 'doc.altText')),
+            entry('view.navigationPane', 'docRibbon.navigationPane'),
           ]),
         ],
       },

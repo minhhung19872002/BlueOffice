@@ -203,6 +203,7 @@ export class DocumentView {
     title: string | null;
     appearance: string | null;
     color: string | null;
+    action?: { label: string; run: () => void } | null;
   } = { rects: [], title: null, appearance: null, color: null };
   private readonly ime: ImeInput;
   /** Screen-reader mirror of the text of the pages in view (WCAG 1.3.1 / 4.1.2). */
@@ -496,21 +497,28 @@ export class DocumentView {
   setControlFrame(
     rects: SelRect[],
     title: string | null,
-    look: { appearance?: string | null; color?: string | null } = {},
+    look: {
+      appearance?: string | null;
+      color?: string | null;
+      /** A button beside the title (a contents table: "Update Table…"). */
+      action?: { label: string; run: () => void } | null;
+    } = {},
   ): void {
+    const action = look.action ?? null;
     const appearance = look.appearance ?? null;
     const color = look.color ?? null;
     const same =
       title === this.controlFrame.title &&
       appearance === this.controlFrame.appearance &&
       color === this.controlFrame.color &&
+      action?.label === this.controlFrame.action?.label &&
       rects.length === this.controlFrame.rects.length &&
       rects.every((r, i) => {
         const o = this.controlFrame.rects[i];
         return !!o && o.page === r.page && o.x === r.x && o.y === r.y && o.w === r.w && o.h === r.h;
       });
     if (same) return;
-    this.controlFrame = { rects, title, appearance, color };
+    this.controlFrame = { rects, title, appearance, color, action };
     this.setSelection(this.caret, this.lastRects, false);
   }
 
@@ -580,11 +588,32 @@ export class DocumentView {
         tab.dataset.testid = 'control-frame-title';
         tab.textContent = this.controlFrame.title;
         if (hex) tab.style.borderColor = hex;
+        const { action } = this.controlFrame;
+        if (action) tab.appendChild(this.frameButton(action));
         d.appendChild(tab);
       }
       first = false;
       slot.overlay.appendChild(d);
     }
+  }
+
+  /** The button of a frame's title tab; pressing it leaves the caret where it is. */
+  private frameButton(action: { label: string; run: () => void }): HTMLElement {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'bo-cc-action';
+    b.dataset.testid = 'control-frame-action';
+    b.textContent = action.label;
+    for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'dblclick'])
+      b.addEventListener(type, (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      action.run();
+    });
+    return b;
   }
 
   /** Highlight every find match (drawn under the selection); `[]` clears. */

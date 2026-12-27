@@ -518,6 +518,12 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `page.themeEffects` | Bluestar — tự vẽ (`custom.tsx` ColorThemeEffects) |
 | `page.themeFonts` | Bluestar — tự vẽ (`custom.tsx` ColorThemeFonts) |
 | `page.themes` | Bluestar — tự vẽ (`custom.tsx` ColorSheetThemes) |
+| `paste.keep` | Bluestar — tự vẽ (`custom.tsx` ColorPasteKeep) |
+| `paste.link` | Bluestar — tự vẽ (`custom.tsx` ColorPasteLink) |
+| `paste.merge` | Bluestar — tự vẽ (`custom.tsx` ColorPasteMerge) |
+| `paste.picture` | Bluestar — tự vẽ (`custom.tsx` ColorPastePicture) |
+| `paste.styles` | Bluestar — tự vẽ (`custom.tsx` ColorPasteStyles) |
+| `paste.text` | Bluestar — tự vẽ (`custom.tsx` ColorPasteText) |
 | `picture.position` | Lucide (ISC) `Image` |
 | `pivot.calculatedField` | Lucide (ISC) `Sigma` |
 | `pivot.calculatedItem` | Lucide (ISC) `Sigma` |
@@ -606,7 +612,9 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `sheet.pivot.calculatedField` | Bluestar — tự vẽ (`custom.tsx` ColorPivotCalcField) |
 | `sheet.pivot.calculatedItem` | Bluestar — tự vẽ (`custom.tsx` ColorPivotCalcItem) |
 | `sheet.pivot.changeSource` | Bluestar — tự vẽ (`custom.tsx` ColorPivotSource) |
+| `sheet.pivot.collapseField` | Bluestar — tự vẽ (`custom.tsx` ColorPivotCollapse) |
 | `sheet.pivot.delete` | Bluestar — tự vẽ (`custom.tsx` ColorPivotDelete) |
+| `sheet.pivot.expandField` | Bluestar — tự vẽ (`custom.tsx` ColorPivotExpand) |
 | `sheet.pivot.fieldList` | Bluestar — tự vẽ (`custom.tsx` ColorPivotFieldList) |
 | `sheet.pivot.fieldSettings` | Bluestar — tự vẽ (`custom.tsx` ColorPivotField) |
 | `sheet.pivot.grandTotals` | Bluestar — tự vẽ (`custom.tsx` ColorPivotGrandTotals) |

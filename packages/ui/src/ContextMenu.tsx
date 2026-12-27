@@ -13,6 +13,12 @@ export interface MenuEntry {
   /** Spelling suggestion and similar: shown in bold at the top. */
   emphasis?: boolean;
   icon?: ReactNode;
+  /** Its name in the icon set, for menus that show icons. */
+  iconName?: string;
+  /** A picture button: those that follow each other stand in one row. */
+  tile?: boolean;
+  /** The pointer or the keys come to the command, or leave it. */
+  onHover?: (over: boolean) => void;
   /** Opens a submenu of these lines (`onSelect` is then not called). */
   submenu?: MenuLine[];
   /** Test id of the submenu. */
@@ -72,6 +78,20 @@ export function ContextMenu({
   useEffect(() => {
     closeRef.current = onClose;
   }, [onClose]);
+
+  const hovered = entries[active]?.onHover;
+  const hoverId = hovered ? active : -1;
+  const hover = useRef(hovered);
+  useEffect(() => {
+    hover.current = hovered;
+  });
+  useEffect(() => {
+    // Only what was chosen, not the first command of a menu that just opened.
+    if (hoverId < 0 || chosen === null) return undefined;
+    const f = hover.current;
+    f?.(true);
+    return () => f?.(false);
+  }, [hoverId, chosen]);
 
   // Keep the menu inside the window (flip left / up near the edges).
   useLayoutEffect(() => {
@@ -137,13 +157,25 @@ export function ContextMenu({
     const next = at < 0 ? 0 : (at + dir + enabled.length) % enabled.length;
     setActive(enabled[next] ?? -1);
   };
+  /** Up and down leave a row of picture buttons as a whole. */
+  const stepLine = (dir: 1 | -1) => {
+    const from = enabled.indexOf(active);
+    let at = from;
+    if (entries[active]?.tile)
+      while (entries[enabled[at + dir] ?? -1]?.tile && at !== from + dir * enabled.length)
+        at += dir;
+    if (at === from) return step(dir);
+    setActive(enabled[(at + dir + enabled.length) % enabled.length] ?? -1);
+  };
   // Keys work wherever the focus is (an editor may keep it in its text input).
   const onKey = (e: KeyboardEvent) => {
     // The open submenu has the keys.
     if (sub) return;
     let handled = true;
-    if (e.key === 'ArrowDown') step(1);
-    else if (e.key === 'ArrowUp') step(-1);
+    if (e.key === 'ArrowDown') stepLine(1);
+    else if (e.key === 'ArrowUp') stepLine(-1);
+    else if (entries[active]?.tile && e.key === 'ArrowRight') step(1);
+    else if (entries[active]?.tile && e.key === 'ArrowLeft') step(-1);
     else if (e.key === 'Home') setActive(enabled[0] ?? -1);
     else if (e.key === 'End') setActive(enabled[enabled.length - 1] ?? -1);
     else if (e.key === 'Enter' || e.key === ' ') run(active);
@@ -167,6 +199,58 @@ export function ContextMenu({
     return () => window.removeEventListener('keydown', f, true);
   }, []);
 
+  const button = (line: MenuEntry, key: number) => {
+    const i = entries.indexOf(line);
+    const checkable = line.checked !== undefined;
+    return (
+      <button
+        key={key}
+        type="button"
+        role={checkable ? 'menuitemcheckbox' : 'menuitem'}
+        aria-checked={checkable ? line.checked : undefined}
+        aria-disabled={line.enabled === false || undefined}
+        aria-keyshortcuts={line.shortcut}
+        tabIndex={i === active ? 0 : -1}
+        data-index={i}
+        data-active={i === active || undefined}
+        data-menu-command={line.id}
+        className={
+          line.tile ? styles.tile : `${styles.item} ${line.emphasis ? styles.emphasis : ''}`
+        }
+        title={line.tile ? line.label : undefined}
+        aria-label={line.tile ? line.label : undefined}
+        aria-haspopup={line.submenu ? 'menu' : undefined}
+        aria-expanded={line.submenu ? sub?.i === i : undefined}
+        onMouseEnter={() => {
+          if (line.enabled === false) return;
+          setActive(i);
+          if (line.submenu) {
+            if (sub?.i !== i) openSub(i);
+          } else if (sub) setSub(null);
+        }}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => run(i)}
+      >
+        {line.tile ? (
+          line.icon
+        ) : (
+          <>
+            <span className={styles.check} aria-hidden="true">
+              {line.checked ? '✓' : (line.icon ?? '')}
+            </span>
+            <span className={styles.label}>{line.label}</span>
+            {line.shortcut && <kbd className={styles.kbd}>{line.shortcut}</kbd>}
+            {line.submenu && (
+              <span className={styles.more} aria-hidden="true">
+                ›
+              </span>
+            )}
+          </>
+        )}
+      </button>
+    );
+  };
+
   const subEntry = sub ? entries[sub.i] : undefined;
   return (
     <div ref={wrap} style={{ display: 'contents' }}>
@@ -182,6 +266,20 @@ export function ContextMenu({
         onContextMenu={(e) => e.preventDefault()}
       >
         {items.map((line, key) => {
+          if (isEntry(line) && line.tile) {
+            const before = items[key - 1];
+            if (before && isEntry(before) && before.tile) return null;
+            const run: MenuEntry[] = [];
+            for (const l of items.slice(key)) {
+              if (!isEntry(l) || !l.tile) break;
+              run.push(l);
+            }
+            return (
+              <div key={key} className={styles.tiles} role="presentation">
+                {run.map((l, n) => button(l, n))}
+              </div>
+            );
+          }
           if ('separator' in line) return <div key={key} role="separator" className={styles.sep} />;
           if ('heading' in line)
             return (
@@ -194,45 +292,7 @@ export function ContextMenu({
                 {line.heading}
               </div>
             );
-          const i = entries.indexOf(line);
-          const checkable = line.checked !== undefined;
-          return (
-            <button
-              key={key}
-              type="button"
-              role={checkable ? 'menuitemcheckbox' : 'menuitem'}
-              aria-checked={checkable ? line.checked : undefined}
-              aria-disabled={line.enabled === false || undefined}
-              aria-keyshortcuts={line.shortcut}
-              tabIndex={i === active ? 0 : -1}
-              data-index={i}
-              data-active={i === active || undefined}
-              data-menu-command={line.id}
-              className={`${styles.item} ${line.emphasis ? styles.emphasis : ''}`}
-              aria-haspopup={line.submenu ? 'menu' : undefined}
-              aria-expanded={line.submenu ? sub?.i === i : undefined}
-              onMouseEnter={() => {
-                if (line.enabled === false) return;
-                setActive(i);
-                if (line.submenu) {
-                  if (sub?.i !== i) openSub(i);
-                } else if (sub) setSub(null);
-              }}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => run(i)}
-            >
-              <span className={styles.check} aria-hidden="true">
-                {line.checked ? '✓' : (line.icon ?? '')}
-              </span>
-              <span className={styles.label}>{line.label}</span>
-              {line.shortcut && <kbd className={styles.kbd}>{line.shortcut}</kbd>}
-              {line.submenu && (
-                <span className={styles.more} aria-hidden="true">
-                  ›
-                </span>
-              )}
-            </button>
-          );
+          return button(line, key);
         })}
       </div>
       {sub && subEntry?.submenu && (

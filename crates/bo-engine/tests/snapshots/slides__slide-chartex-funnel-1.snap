@@ -4,23 +4,23 @@ expression: summary(&page.commands)
 ---
 path n=5 [0.0 0.0 960.0 540.0] fill=#ffffffff
 transform [1.000 0.000 0.000 1.000 36.0 18.0]
-  text 28.0pt 7.2,30.3 #000000ff "Phễu "
-  text 28.0pt 72.6,30.3 #000000ff "bán "
-  text 28.0pt 122.8,30.3 #000000ff "hàng "
-  text 28.0pt 186.3,30.3 #000000ff "(funnel)"
+  text 28.0pt 7.2,29.8 #000000ff "Phễu "
+  text 28.0pt 72.6,29.8 #000000ff "bán "
+  text 28.0pt 122.8,29.8 #000000ff "hàng "
+  text 28.0pt 186.3,29.8 #000000ff "(funnel)"
 pop transform
 transform [1.000 0.000 0.000 1.000 72.0 108.0]
-  text 14.0pt 221.6,18.8 #3c4043ff "Phễu "
-  text 14.0pt 253.7,18.8 #3c4043ff "bán "
-  text 14.0pt 278.2,18.8 #3c4043ff "hàng "
-  text 14.0pt 309.4,18.8 #3c4043ff "(funnel)"
-  rect 43.0,29.8 527.0x80.1 #2e75b6ff
-  text 9.0pt 6.0,73.3 #3c4043ff "Truy "
-  text 9.0pt 23.8,73.3 #3c4043ff "cập"
-  rect 211.6,114.7 189.7x80.1 #2e75b6ff
-  text 9.0pt 7.5,158.1 #3c4043ff "Đăng "
-  text 9.0pt 28.4,158.1 #3c4043ff "ký"
-  rect 293.8,199.5 25.3x80.1 #2e75b6ff
-  text 9.0pt 19.8,243.0 #3c4043ff "Mua"
-  line 43.0,27.4 → 43.0,282.0 w0.75
+  text 14.0pt 221.4,18.7 #595959ff "Phễu "
+  text 14.0pt 253.6,18.7 #595959ff "bán "
+  text 14.0pt 278.2,18.7 #595959ff "hàng "
+  text 14.0pt 309.4,18.7 #595959ff "(funnel)"
+  rect 43.5,29.8 526.5x80.1 #2e75b6ff
+  text 9.0pt 6.0,73.2 #595959ff "Truy "
+  text 9.0pt 24.4,73.2 #595959ff "cập"
+  rect 212.0,114.7 189.5x80.1 #2e75b6ff
+  text 9.0pt 8.0,158.1 #595959ff "Đăng "
+  text 9.0pt 28.9,158.1 #595959ff "ký"
+  rect 294.1,199.5 25.3x80.1 #2e75b6ff
+  text 9.0pt 20.4,242.9 #595959ff "Mua"
+  line 43.5,27.4 → 43.5,282.0 w0.75
 pop transform

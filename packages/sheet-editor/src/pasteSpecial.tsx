@@ -42,6 +42,8 @@ export interface PasteChoice {
   operation?: PasteOperation;
   skipBlanks?: boolean;
   transpose?: boolean;
+  /** Chosen in the dialog: no pictures, charts and shapes come along (the menu brings them). */
+  cellsOnly?: boolean;
 }
 
 const ASPECTS: Partial<Record<PasteChoice['kind'], PasteAspect>> = {
@@ -68,6 +70,7 @@ export function pasteCommands(choice: PasteChoice, base: SheetPasteBase): SheetC
     skipBlanks,
     noBorders: kind === 'noBorders',
     mergeRules: kind === 'mergeRules',
+    ...(choice.cellsOnly ? { cellsOnly: true } : {}),
     ...(operation === 'none' || mode === 'formats' ? {} : { operation }),
   });
   switch (kind) {
@@ -116,7 +119,15 @@ export function PasteSpecialDialog({
       footer={
         <DialogButtons
           testId="paste-special-ok"
-          onOk={() => done({ kind, operation: plain ? 'none' : operation, skipBlanks, transpose })}
+          onOk={() =>
+            done({
+              kind,
+              operation: plain ? 'none' : operation,
+              skipBlanks,
+              transpose,
+              cellsOnly: true,
+            })
+          }
           onCancel={onClose}
           ok={t('sheetDlg.ok')}
           cancel={t('sheetDlg.cancel')}

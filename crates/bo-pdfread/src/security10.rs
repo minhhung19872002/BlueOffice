@@ -26,12 +26,15 @@ impl PdfDocument {
         let int = |k: &[u8]| d.get(k).ok().and_then(|o| o.as_i64().ok());
         let v = int(b"V").unwrap_or(0);
         let length = int(b"Length").unwrap_or(40);
+        // `StdCF` for passwords; the public-key handler has a name of its own.
+        let filter = d.get(b"StmF").and_then(Object::as_name);
+        let filter = filter.unwrap_or(b"StdCF");
         let cfm = d
             .get(b"CF")
             .ok()
             .map(|o| crate::resolve(doc, o))
             .and_then(|o| o.as_dict().ok())
-            .and_then(|cf| cf.get(b"StdCF").ok())
+            .and_then(|cf| cf.get(filter).ok())
             .map(|o| crate::resolve(doc, o))
             .and_then(|o| o.as_dict().ok())
             .and_then(|s| s.get(b"CFM").and_then(Object::as_name).ok())
@@ -49,7 +52,10 @@ impl PdfDocument {
                 .map(|n| String::from_utf8_lossy(n).into_owned())
                 .unwrap_or_default(),
             algorithm,
-            permissions: i32::try_from(int(b"P").unwrap_or(-1)).unwrap_or(-1),
+            // Those of a certificate are in its envelope.
+            permissions: (int(b"P").and_then(|p| i32::try_from(p).ok()))
+                .or(self.edit.held)
+                .unwrap_or(-1),
         })
     }
 }

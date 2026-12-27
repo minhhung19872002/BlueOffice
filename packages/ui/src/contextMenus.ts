@@ -45,6 +45,14 @@ const TEXT_END = [
   'review.newComment',
 ] as const;
 
+/** What the menu of any text has first after the clipboard on a field. */
+export const DOC_FIELD_LINES = [
+  'references.updateFields',
+  'fields.edit',
+  'fields.toggleOne',
+  '-',
+] as const;
+
 /** Entries of a BlueDoc menu that open a menu of these commands. */
 export const DOC_SUBMENUS: Readonly<Record<string, MenuSpec>> = {
   'menu.tableInsert': [
@@ -99,6 +107,7 @@ export const DOC_MENUS: Record<DocMenuContext, MenuSpec> = {
     'edit.pasteSpecial',
     '-',
     'references.updateFields',
+    'fields.edit',
     'fields.toggleOne',
     '-',
     ...FONT_PARAGRAPH,
@@ -171,6 +180,11 @@ export const DOC_MENUS: Record<DocMenuContext, MenuSpec> = {
     'menu.front',
     'menu.back',
     '-',
+    'insert.link',
+    'insert.openLink',
+    'insert.removeLink',
+    'shape.savePicture',
+    '-',
     'references.insertCaption',
     'menu.wrap',
     'picture.altText',
@@ -193,11 +207,18 @@ export const DOC_MENUS: Record<DocMenuContext, MenuSpec> = {
     'menu.front',
     'menu.back',
     '-',
+    'insert.link',
+    'insert.openLink',
+    'insert.removeLink',
+    'shape.savePicture',
+    '-',
     'references.insertCaption',
     'menu.wrap',
     'picture.altText',
     '-',
+    'shape.setDefault',
     'picture.sizeDialog',
+    'shape.formatPane',
     '-',
     'review.newComment',
   ],
@@ -241,14 +262,14 @@ export const SHEET_MENUS: Record<SheetMenuContext, MenuSpec> = {
     'menu.filter',
     'menu.sort',
     '-',
+    'data.fromTable',
+    '-',
     'review.newComment',
     'review.newNote',
     'review.deleteNote',
     'review.showNote',
     '-',
     'format.cells',
-    'data.validation',
-    'insert.pictureInCell',
     'edit.pickFromList',
     'formulas.defineName',
     'insert.link',
@@ -284,17 +305,14 @@ export const SHEET_MENUS: Record<SheetMenuContext, MenuSpec> = {
   // `sheet.tabColor` is a local action of the editor (it opens the tab colour palette).
   sheetTab: [
     'sheet.insertBefore',
-    'sheet.add',
     'sheet.delete',
     'sheet.rename',
-    'sheet.tabColor',
-    'sheet.moveLeft',
-    'sheet.moveRight',
     'sheet.moveCopy',
+    'review.protectSheet',
+    'sheet.tabColor',
     '-',
     'sheet.hide',
     'sheet.unhide',
-    'review.protectSheet',
   ],
   chart: [
     'chart.edit',
@@ -501,6 +519,7 @@ export function ribbonMenuLookup(tabs: readonly RibbonTab[], fallback?: MenuLook
         byId.set(item.id, {
           id: item.id,
           label: item.label,
+          iconName: item.iconName,
           shortcut: item.shortcut,
           enabled: item.enabled !== false,
           checked: item.checked,

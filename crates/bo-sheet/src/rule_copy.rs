@@ -100,12 +100,6 @@ impl RuleCopy {
         Some(Plan {
             was,
             keep: self.cut && self.from_sheet == self.to_sheet,
-            swap: self.transpose.then_some(bo_formula::Transposed {
-                rows: (self.from.first.row, self.from.last.row),
-                cols: (self.from.first.col, self.from.last.col),
-                to: (self.to.first.row, self.to.first.col),
-                cell: (first.row, first.col),
-            }),
             first: (first.row, first.col),
             at: (at.row, at.col),
             top: new.first().map_or((0, 0), |r| (r.first.row, r.first.col)),
@@ -129,6 +123,10 @@ impl RuleCopy {
                 *f = plan.formula(f);
             }
             dv.sqref = plan.new;
+            if !self.cut {
+                // `xr:uid` names one rule.
+                dv.attrs.retain(|a| !a.0.ends_with(":uid"));
+            }
             new.push(dv);
         }
         if self.cut {
@@ -199,6 +197,9 @@ impl RuleCopy {
             for r in &mut cf.rules {
                 // The id names the extended part of one rule ([MS-XLSX] CT_CfRule/@id).
                 r.ext_id = None;
+                if !self.cut {
+                    r.attrs.retain(|a| !a.0.ends_with(":uid"));
+                }
                 for f in &mut r.formulas {
                     *f = plan.formula(f);
                 }
@@ -347,8 +348,6 @@ struct Plan {
     /// The cells moved on their sheet: the rule tests what it tested, references to the cells
     /// follow with all others.
     keep: bool,
-    /// Rows and columns are swapped.
-    swap: Option<bo_formula::Transposed>,
     /// The first cell of the new ranges.
     top: (u32, u32),
     new: Vec<CellRange>,
@@ -360,11 +359,9 @@ impl Plan {
         if self.keep {
             return here;
         }
-        // Its place in the rule, then the cell the new ranges start with.
-        let there = match &self.swap {
-            Some(t) => crate::formula::transposed(&here, t).unwrap_or(here),
-            None => rebase(&here, self.first, self.at),
-        };
+        // Its place in the rule, then the cell the new ranges start with. References of rules
+        // are not swapped with rows and columns (measured on the reference).
+        let there = rebase(&here, self.first, self.at);
         rebase(&there, self.at, self.top)
     }
 }

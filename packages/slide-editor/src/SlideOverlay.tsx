@@ -194,7 +194,7 @@ function boxRect(b: SlideBox, className: string | undefined, key?: string | numb
  * be written around it.
  */
 export const onlyEquation = (s: SlideShapeInfo) =>
-  !!s.equation && !s.placeholder && !s.text?.trim();
+  !!s.equation && s.kind !== 'table' && !s.placeholder && !s.text?.trim();
 
 /**
  * Selection layer over the main slide canvas: outlines, resize/rotation
@@ -268,6 +268,18 @@ export function SlideOverlay({
   useEffect(() => {
     editingNow.current = !!editing;
   }, [editing]);
+  // The slide goes away with a press unanswered: the keys do not wait for it.
+  const pressEnds = useRef(onPress);
+  useEffect(() => {
+    pressEnds.current = onPress;
+  }, [onPress]);
+  useEffect(
+    () => () => {
+      if (pressing.current) pressEnds.current?.(false);
+      pressing.current = null;
+    },
+    [],
+  );
   // Live drags of adjust handles / connector ends: one command in flight, latest wins.
   const live = useRef<{ busy: boolean; pending: SlideCommand | null; active: boolean }>({
     busy: false,
@@ -333,12 +345,14 @@ export function SlideOverlay({
     editing && edit?.textEdit?.id === editing.id && sameCell(edit.textEdit.cell, editing.cell)
       ? edit.textEdit
       : null;
-  /** Edit the text of the table cell at a slide point. */
+  /** Edit the text of the table cell at a slide point, or the equation there. */
   const editCellAt = (x: number, y: number) => {
     onPress?.(true);
-    void controller.run({ cmd: 'cellTextHit', x, y }).then((r) => {
+    void controller.run({ cmd: 'cellTextHit', x, y }).then(async (r) => {
       const te = r?.textEdit;
-      if (te?.cell) onStartCellEdit?.(te);
+      const equation = te?.cell && r?.selection.some((s) => s.id === te.id && s.equation);
+      const went = equation && (await onEditEquation?.(te.id, { x, y }));
+      if (te?.cell && !went) onStartCellEdit?.(te);
       onPress?.(false);
     });
   };
@@ -574,8 +588,11 @@ export function SlideOverlay({
       own.double?.();
       onPress?.(false);
     };
+    const before = pressing.current;
     pressing.current = waits ? own : null;
     if (waits) onPress?.(true);
+    // This press only adds to the selection: nobody else answers for the keys any more.
+    else if (before) void controller.idle().then(() => !pressing.current && onPress?.(false));
     const press = (known: SlideShapeBoxes) => {
       // The hit test runs here: the selection is drawn on this mouse-down, the engine's
       // answer confirms it a moment later.
@@ -1293,7 +1310,7 @@ export function SlideOverlay({
       </svg>
       {math && (
         <MathEditor
-          key={`math-${math.id}/${math.index}`}
+          key={`math-${math.id}/${math.cell?.join(',') ?? ''}/${math.index}`}
           math={math}
           scale={scale}
           label={editorLabel}

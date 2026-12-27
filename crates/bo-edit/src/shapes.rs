@@ -70,6 +70,32 @@ fn shape_of(spec: &ShapeSpec) -> Shape {
     }
 }
 
+/// What of `s` a new object of its kind takes over: not where it is, its outline or its text; a
+/// picture fill stays with the object.
+fn look_of(s: &Shape) -> Shape {
+    let mut style = s.style.clone();
+    if let Some(st) = style.as_deref_mut() {
+        st.cust_geom = None;
+        st.warp = None;
+        st.picture = None;
+    }
+    Shape {
+        preset: "rect".into(),
+        fill: s.fill,
+        line: s.line.clone(),
+        insets: s.insets,
+        anchor: s.anchor,
+        style: style.filter(|st| !st.is_empty()),
+        ..Shape::default()
+    }
+}
+
+/// A text box, as opposed to a shape text was added to.
+#[must_use]
+pub fn is_text_box(s: &Shape) -> bool {
+    s.text.is_some() && s.preset == "rect" && s.anchor == TextAnchor::Top
+}
+
 /// First content of a shape that had no text: one centred paragraph, its letters white on a dark
 /// fill (as measured in the reference application, whose shape styles say `lt1`).
 #[must_use]
@@ -110,6 +136,27 @@ fn locate(p: &Paragraph, at: usize) -> Option<(usize, usize)> {
         (s.start == at && matches!(p.runs[s.run].content[s.item], RunContent::Image(_)))
             .then_some((s.run, s.item))
     })
+}
+
+impl crate::Tx<'_> {
+    /// Change the drawing object at (`para`, `at`), and the properties of its run, with `f`.
+    pub(crate) fn with_drawing(
+        &mut self,
+        para: usize,
+        at: usize,
+        f: impl FnOnce(&mut Image, &mut RunProps),
+    ) -> Result<()> {
+        let paths = self.paths();
+        let path = path_of(self.doc, &paths, para)?;
+        let mut p = para_clone(self.doc, &path)?;
+        let (r, i) = locate(&p, at)
+            .ok_or_else(|| EditError::Unsupported(format!("no drawing at {para}:{at}")))?;
+        let run = &mut p.runs[r];
+        if let RunContent::Image(img) = &mut run.content[i] {
+            f(img, &mut run.props);
+        }
+        self.replace_para(&path, p)
+    }
 }
 
 impl Session {
@@ -181,15 +228,7 @@ impl Session {
     ) -> Result<()> {
         let sel = self.selection;
         self.edit(|tx, _| {
-            let paths = tx.paths();
-            let path = path_of(tx.doc, &paths, para)?;
-            let mut p = para_clone(tx.doc, &path)?;
-            let (r, i) = locate(&p, at)
-                .ok_or_else(|| EditError::Unsupported(format!("no drawing at {para}:{at}")))?;
-            if let RunContent::Image(img) = &mut p.runs[r].content[i] {
-                f(img);
-            }
-            tx.replace_para(&path, p)?;
+            tx.with_drawing(para, at, |img, _| f(img))?;
             Ok(sel)
         })?;
         Ok(())
@@ -358,6 +397,27 @@ impl Session {
         })
     }
 
+    /// Set as Default Shape: new objects of the kind of the selected one start with its look
+    /// (§20.1.6.7 objectDefaults of the theme).
+    pub fn set_shape_default(&mut self) -> Result<()> {
+        let at = self.selected_object().map(|s| s.ordered().0);
+        let shape = at
+            .and_then(|a| self.drawing(a.para, a.offset))
+            .and_then(|i| i.shape.as_deref())
+            .filter(|s| s.art.is_none())
+            .ok_or_else(|| EditError::Unsupported("noShape".into()))?;
+        let look = Some(Box::new(look_of(shape)));
+        let mut set = self.doc.design.shape_defaults.clone();
+        if is_line(shape) {
+            set.line = look;
+        } else if is_text_box(shape) {
+            set.text_box = look;
+        } else {
+            set.shape = look;
+        }
+        self.apply_shape_defaults(set)
+    }
+
     /// Insert a shape or text box anchored to the caret's paragraph (§20.4.2.3
     /// anchor: column/paragraph relative, in front of text, square wrapping for a
     /// text box), `width` × `height` EMU. Returns the paragraph id and offset of the
@@ -368,7 +428,22 @@ impl Session {
         width: i64,
         height: i64,
     ) -> Result<(usize, usize)> {
-        let shape = shape_of(spec);
+        let mut shape = shape_of(spec);
+        let set = &self.doc.design.shape_defaults;
+        let look = if spec.text_box {
+            &set.text_box
+        } else if is_line(&shape) {
+            &set.line
+        } else {
+            &set.shape
+        };
+        if let Some(l) = look.as_deref() {
+            shape = Shape {
+                preset: shape.preset,
+                text: shape.text,
+                ..l.clone()
+            };
+        }
         let wrap = if spec.text_box {
             Wrap::Square
         } else {
@@ -427,6 +502,40 @@ mod tests {
             ..Document::default()
         };
         Session::new(doc)
+    }
+
+    #[test]
+    fn new_shapes_take_the_default_look_of_their_kind() {
+        let mut s = session("ab");
+        s.set_selection(Selection::caret(Pos::new(0, 1)));
+        let spec = |preset: &str, text_box| ShapeSpec {
+            preset: preset.into(),
+            text_box,
+        };
+        let red = Color { r: 200, g: 0, b: 0 };
+        let (p, at) = s
+            .insert_shape(&spec("ellipse", false), 635_000, 635_000)
+            .unwrap();
+        s.edit_drawing(p, at, |i| i.shape.as_mut().unwrap().fill = Some(red))
+            .unwrap();
+        let sel = s.drawing_selection(p, at).unwrap();
+        s.set_selection(sel);
+        s.set_shape_default().unwrap();
+        let fill = |s: &mut Session, preset, text_box| {
+            let (p, at) = s
+                .insert_shape(&spec(preset, text_box), 635_000, 635_000)
+                .unwrap();
+            let shape = s.drawing(p, at).unwrap().shape.clone().unwrap();
+            assert_eq!(shape.preset, if text_box { "rect" } else { preset });
+            s.undo();
+            shape.fill
+        };
+        assert_eq!(fill(&mut s, "star5", false), Some(red));
+        assert_ne!(fill(&mut s, "rect", true), Some(red));
+        assert_ne!(fill(&mut s, "line", false), Some(red));
+        // Setting it was one step.
+        s.undo();
+        assert_ne!(fill(&mut s, "star5", false), Some(red));
     }
 
     #[test]

@@ -1,10 +1,19 @@
 /** What the function dialogs know about a function: its category, arguments and help texts. */
 import { FUNCTION_LINES } from './functionCatalog';
 
-export type FunctionGroup = keyof typeof FUNCTION_LINES;
+export type FunctionGroup = keyof typeof FUNCTION_LINES | 'user';
+
+/** A name of the workbook that stands for a `LAMBDA`: its parameters and its comment. */
+export interface UserFunction {
+  name: string;
+  args: readonly string[];
+  text?: string;
+}
 
 export interface FunctionInfo {
   name: string;
+  /** What a function of the workbook does, in its author's words. */
+  text?: string;
   group: FunctionGroup;
   /** The argument list as written (`[x]` optional, `…` repeats). */
   words: readonly string[];
@@ -46,7 +55,7 @@ function parse(group: FunctionGroup, line: string): FunctionInfo {
 }
 
 const ALL: ReadonlyMap<string, FunctionInfo> = new Map(
-  (Object.keys(FUNCTION_LINES) as FunctionGroup[]).flatMap((group) =>
+  (Object.keys(FUNCTION_LINES) as (keyof typeof FUNCTION_LINES)[]).flatMap((group) =>
     FUNCTION_LINES[group]
       .trim()
       .split('\n')
@@ -55,7 +64,32 @@ const ALL: ReadonlyMap<string, FunctionInfo> = new Map(
   ),
 );
 
-export const functionInfo = (name: string): FunctionInfo | undefined => ALL.get(name);
+/** The functions of the open workbook by their name in capitals. */
+let own: ReadonlyMap<string, FunctionInfo> = new Map();
+
+/** The names of the workbook that can be called were read. */
+export function keepUserFunctions(list: readonly UserFunction[]): void {
+  own = new Map(
+    list.map(({ name, args, text }) => [
+      name.toUpperCase(),
+      {
+        name,
+        text,
+        group: 'user',
+        words: args,
+        fixed: args.map((a) => ({ name: a, optional: false })),
+        repeat: [],
+        tail: [],
+      },
+    ]),
+  );
+}
+
+export const userFunctions = (): string[] =>
+  [...own.values()].map((f) => f.name).sort((a, b) => a.localeCompare(b));
+
+export const functionInfo = (name: string): FunctionInfo | undefined =>
+  ALL.get(name) ?? own.get(name.toUpperCase());
 export const describedFunctions = (): IterableIterator<FunctionInfo> => ALL.values();
 
 /** Argument `i` of a call with `typed` arguments (`undefined`: the function takes no more). */
@@ -96,9 +130,35 @@ export function boxCount(info: FunctionInfo | undefined, args: readonly string[]
 export const helpKey = (name: string): string =>
   name === 'a1_style' ? name : name.replace(/\d+$/, '');
 
+/** Every argument of the described functions by its key. */
+const ARGUMENTS: ReadonlySet<string> = new Set(
+  [...ALL.values()].flatMap((f) => [...f.fixed, ...f.tail].map((p) => helpKey(p.name))),
+);
+
 /** Key of the description of a function (a dot separates the levels of a text key). */
 export const descriptionKey = (name: string): string =>
   `sheetFnHelp.fn.${name.replaceAll('.', '_')}`;
+
+type T = (key: string) => string;
+
+/**
+ * The name of an argument in the language of the interface; brackets and the number stay.
+ * Parameters of the workbook's own functions are shown as written.
+ */
+export function argumentWord(t: T, word: string): string {
+  const [, before = '', name = '', after = ''] = /^(\[?)(.*?)(\]?)$/.exec(word) ?? [];
+  const key = helpKey(name);
+  if (!ARGUMENTS.has(key)) return word;
+  return `${before}${t(`sheetFnHelp.name.${key}`)}${name.slice(key.length)}${after}`;
+}
+
+/** What a function does, in a sentence. */
+export function describe(t: T, name: string): string {
+  const info = functionInfo(name);
+  if (!info) return t('sheetDlg.fn.unknown');
+  if (info.group === 'user') return info.text ?? t('sheetDlg.fn.userText');
+  return t(descriptionKey(name));
+}
 
 export type ArgKind = 'number' | 'logical' | 'text' | 'reference' | 'any';
 

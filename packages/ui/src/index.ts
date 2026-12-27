@@ -241,6 +241,7 @@ export {
 } from './ContextMenu';
 export {
   CONTEXT_MENUS,
+  DOC_FIELD_LINES,
   DOC_MENUS,
   DOC_SUBMENUS,
   SHEET_MENUS,
@@ -416,6 +417,7 @@ export {
   type BackstageProps,
   type BackstageSection,
 } from './Backstage';
+export { BackstageBlank, BackstageColumns, BackstageTiles } from './BackstageTiles';
 export {
   loadPinned,
   pinnedKey,

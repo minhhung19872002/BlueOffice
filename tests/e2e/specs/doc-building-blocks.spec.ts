@@ -138,6 +138,9 @@ test('header, page number and cover page galleries of the library', async ({ pag
   await expect(headers.getByTestId('block-preview').first()).toBeVisible();
   await headers.locator('[data-block="Đầu trang – Tên tài liệu"]').click();
   await expect(page.getByTestId('status-modified')).toBeVisible();
+  // The caret is in the new header, as in word processors.
+  await expect(cmd(page, 'hf.close')).toBeVisible();
+  await insertTab(page);
   // The header is not part of the word count; the text is unchanged.
   await expect(words(page)).toHaveText('3 từ');
 
@@ -145,6 +148,21 @@ test('header, page number and cover page galleries of the library', async ({ pag
   await page
     .locator('[data-testid="block-gallery-pageNumber"] [data-block="Số trang – Trang X / Y"]')
     .click();
+
+  // Format Page Numbers: roman numerals from 4; then Remove Page Numbers.
+  await insertTab(page);
+  await page.getByTestId('page-number-gallery').click();
+  await cmd(page, 'insert.pageNumberFormat').click();
+  await page.getByTestId('page-number-format').selectOption('lowerRoman');
+  await page.getByTestId('page-number-start').check();
+  await page.getByTestId('page-number-first').fill('4');
+  await page.getByTestId('page-number-ok').click();
+  await page.getByTestId('page-number-gallery').click();
+  await cmd(page, 'insert.pageNumberFormat').click();
+  await expect(page.getByTestId('page-number-first')).toHaveValue('4');
+  await page.keyboard.press('Escape');
+  await page.getByTestId('page-number-gallery').click();
+  await cmd(page, 'insert.removePageNumbers').click();
 
   // A cover page adds a page before the text.
   await expect(page.locator('.bo-page')).toHaveCount(1);

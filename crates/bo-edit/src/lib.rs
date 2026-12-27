@@ -19,11 +19,14 @@ mod cell_borders;
 pub mod charfx;
 pub mod cite;
 mod clip;
+mod clip_cells;
+mod clip_sections;
 mod collate;
 pub mod comments;
 pub mod compare;
 pub mod controls;
 pub mod cover;
+mod cross_ref;
 pub mod custom_xml;
 pub mod design;
 pub mod enclose;
@@ -37,7 +40,9 @@ mod inspect;
 mod labels16;
 pub mod link;
 mod list_change;
+mod list_text;
 pub mod lists;
+mod marks;
 pub mod merge;
 mod moves;
 pub mod ole;
@@ -45,6 +50,8 @@ mod ops;
 pub mod outline;
 pub mod page_layout;
 pub mod para;
+mod parcel;
+mod parts;
 mod paste;
 pub mod picture;
 pub mod picture_tools;
@@ -53,6 +60,7 @@ mod range_doc;
 pub mod refs;
 pub mod revisions;
 mod row_controls;
+pub mod rtf;
 pub mod section;
 pub mod shapes;
 pub mod sigline;
@@ -62,6 +70,7 @@ pub mod sort_text;
 pub mod styles;
 pub mod stylesep27;
 pub mod table;
+mod table_delete;
 pub mod table_look;
 mod table_sets;
 pub mod table_style_edit;
@@ -72,7 +81,7 @@ pub mod translate;
 
 pub use autocorrect::{AutoCorrectOptions, Replacement};
 pub use comments::CommentInfo;
-pub use fields::RefTarget;
+pub use cross_ref::{CrossRef, RefPart, RefTarget};
 pub use find::{find, FindOptions, Match};
 pub use lists::{ListLevelSpec, ListNumbering};
 pub use ops::{Op, Pos, Selection, Transaction};
@@ -888,6 +897,21 @@ pub struct ClipBlocks {
     footnotes: std::collections::BTreeMap<i32, Vec<Block>>,
     #[serde(default)]
     endnotes: std::collections::BTreeMap<i32, Vec<Block>>,
+    /// Comments on all of a range in it, with their replies.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    comments: Vec<bo_model::Comment>,
+    /// The last paragraph was copied from its start to its end.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    whole: bool,
+    /// The content is some columns of a table, not whole rows.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    cells: bool,
+    /// Section breaks in it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    sections: Vec<clip_sections::ClipSection>,
+    /// What it needs in another document.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    parcel: Option<Box<parcel::Parcel>>,
 }
 
 impl ClipBlocks {
@@ -896,10 +920,12 @@ impl ClipBlocks {
         clip::plain(&self.blocks)
     }
 
-    /// Take over the notes of `next`, another copy of the same document, and return its blocks.
+    /// Take over the notes and comments of `next`, another copy of the same document, and return its blocks.
     pub fn join(&mut self, next: ClipBlocks) -> Vec<Block> {
         self.footnotes.extend(next.footnotes);
         self.endnotes.extend(next.endnotes);
+        self.comments.extend(next.comments);
+        self.whole = next.whole;
         next.blocks
     }
 }
@@ -1239,8 +1265,14 @@ impl Tx<'_> {
         let res = (|| {
             let paths = self.paths();
             let mut end = b;
+            let pb = path_of(self.doc, &paths, b.para)?;
+            let rows = table_delete::rows_left(self.doc, &path_of(self.doc, &paths, a.para)?, &pb);
             for id in a.para..=b.para {
                 let path = path_of(self.doc, &paths, id)?;
+                // Rows that go as a whole are marked below.
+                if rows.iter().any(|r| r.holds(&path)) {
+                    continue;
+                }
                 let p = para_clone(self.doc, &path)?;
                 let mut atoms = para::flatten(&p);
                 let l = para::len(&atoms);
@@ -1256,7 +1288,10 @@ impl Tx<'_> {
                 }
                 self.replace_para(&path, q)?;
             }
-            Ok((a, end))
+            if rows.is_empty() {
+                return Ok((a, end));
+            }
+            self.mark_rows_deleted(&rows, &tr, &mark, a, end, pb)
         })();
         self.track = Some(tr);
         res
@@ -1294,6 +1329,9 @@ impl Tx<'_> {
             })?;
             return Ok(a);
         }
+        if let Some(at) = clip_sections::delete_across(self, a, &pa, b, &pb)? {
+            return Ok(at);
+        }
         if let Some(at) = self.delete_leaving_tables(a, b, &pa, &pb)? {
             return Ok(at);
         }
@@ -1310,78 +1348,6 @@ impl Tx<'_> {
             self.replace_para(&path, para::with_atoms(&p, atoms))?;
         }
         Ok(a)
-    }
-
-    /// Delete a range that starts or ends in a table and leaves it: the rows it touches go as a
-    /// whole, with the text beside the table (black-box: Delete, Backspace and typing over such a
-    /// selection agree). `None`: both ends are in the same table, or in different sections.
-    fn delete_leaving_tables(
-        &mut self,
-        a: Pos,
-        b: Pos,
-        pa: &[usize],
-        pb: &[usize],
-    ) -> Result<Option<Pos>> {
-        // Depth of the innermost block list that holds both ends (`table, row, cell` a step).
-        let mut d = 1;
-        while pa.len() > d + 3 && pb.len() > d + 3 && pa[d..d + 3] == pb[d..d + 3] {
-            d += 3;
-        }
-        let (ia, ib) = (pa[d], pb[d]);
-        if pa[..d] != pb[..d] || ia >= ib {
-            return Ok(None);
-        }
-        let container = pa[..d].to_vec();
-        let blocks = blocks_at(self.doc, &container).ok_or(EditError::BadPath)?;
-        // What remains of the block at one end.
-        let rest = |path: &[usize], head: bool| -> Result<Option<Block>> {
-            match blocks.get(path[d]) {
-                Some(Block::Table(t)) => {
-                    let row = *path.get(d + 1).ok_or(EditError::BadPath)?;
-                    let last = t.rows.len().saturating_sub(1);
-                    let (r0, r1) = if head { (row, last) } else { (0, row) };
-                    Ok(table::without_rows(t, r0, r1).map(Block::Table))
-                }
-                Some(Block::Paragraph(p)) => {
-                    let mut atoms = para::flatten(p);
-                    let (from, to) = if head {
-                        (a.offset, para::len(&atoms))
-                    } else {
-                        (0, b.offset)
-                    };
-                    para::delete(&mut atoms, from, to);
-                    Ok(Some(Block::Paragraph(para::with_atoms(p, atoms))))
-                }
-                _ => Err(EditError::BadPath),
-            }
-        };
-        let (first, last) = (rest(pa, true)?, rest(pb, false)?);
-        let is_para = |x: &Option<Block>| matches!(x, Some(Block::Paragraph(_)));
-        let mut insert: Vec<Block> = Vec::new();
-        // The caret goes to the paragraph that remains, or to an empty one between the tables.
-        let at = if is_para(&first) {
-            0
-        } else {
-            usize::from(first.is_some())
-        };
-        let between = !is_para(&first) && !is_para(&last);
-        insert.extend(first);
-        if between {
-            insert.push(Block::Paragraph(Paragraph::default()));
-        }
-        insert.extend(last);
-        let remove = blocks[ia..=ib].to_vec();
-        self.push(Op::Blocks {
-            path: container.clone(),
-            index: ia,
-            remove,
-            insert,
-        })?;
-        let mut path = container;
-        path.push(ia + at);
-        let id = id_of(self.doc, &path).ok_or(EditError::BadPath)?;
-        let offset = if pa.len() == d + 1 { a.offset } else { 0 };
-        Ok(Some(Pos::new(id, offset)))
     }
 
     /// New content never inherits revision marks from its neighbours; in
@@ -1764,6 +1730,20 @@ pub struct Session {
     field_env: fields::FieldEnv,
     /// The last cut made in track-changes mode: pasting it makes a tracked move.
     last_cut: Option<text_moves::TrackedCut>,
+    /// Names the document in its copies ([`Session::set_clip_key`]).
+    clip_key: String,
+    /// The bookmark names of the document a story session belongs to.
+    main_names: Option<std::collections::BTreeSet<String>>,
+    /// The file of the document a story session belongs to.
+    file: Option<Arc<bo_model::SourcePackage>>,
+    /// The last paste brought content of another document.
+    pasted_other: std::cell::Cell<bool>,
+    /// Objects the last paste left out: what they show did not come along.
+    left_out: std::cell::Cell<usize>,
+    /// Length of the history before an open story added parts ([`Session::take_story`]).
+    story_from: Option<usize>,
+    /// Copies stay in the document: they leave the parts of their drawings where they are.
+    pub copies_stay: bool,
 }
 
 /// Smallest id ≥ `candidate` that is ≡ `seed` (mod 65 536); `candidate` itself
@@ -1840,6 +1820,13 @@ impl Session {
                 ..fields::FieldEnv::default()
             },
             last_cut: None,
+            clip_key: String::new(),
+            main_names: None,
+            file: None,
+            pasted_other: std::cell::Cell::new(false),
+            left_out: std::cell::Cell::new(0),
+            story_from: None,
+            copies_stay: false,
         }
     }
 
@@ -3173,60 +3160,6 @@ impl Session {
         None
     }
 
-    /// Bookmarks and captions that can be cross-referenced.
-    pub fn ref_targets(&self) -> Vec<RefTarget> {
-        fields::ref_targets(&self.doc)
-    }
-
-    /// Insert a cross-reference to `target` (a bookmark name or `caption:<id>` from
-    /// [`Session::ref_targets`]): its text (`REF`) or page number (`PAGEREF`).
-    pub fn insert_cross_reference(
-        &mut self,
-        target: &str,
-        page: bool,
-        pages_of: &mut dyn FnMut(&Document) -> Vec<u32>,
-    ) -> Result<Selection> {
-        let target = target.to_owned();
-        let env = self.fields_now();
-        self.leave_floating_object();
-        self.edit(|tx, sel| {
-            let name = if let Some(pid) = target.strip_prefix("caption:") {
-                let pid: usize = pid.parse().map_err(|_| EditError::BadPosition)?;
-                let paths = tx.paths();
-                let path = path_of(tx.doc, &paths, pid)?;
-                let p = para_clone(tx.doc, &path)?;
-                let (atoms, name) = fields::bookmark_caption(tx.doc, &p, pid);
-                tx.replace_para(&path, para::with_atoms(&p, atoms))?;
-                name
-            } else {
-                target.clone()
-            };
-            let (a, b) = sel.ordered();
-            let at = tx.delete_range(a, b)?;
-            let (_, _, atoms) = tx.atoms(at.para)?;
-            let props = para::props_at(&atoms, at.offset);
-            let instr = if page {
-                format!("PAGEREF {name} \\h")
-            } else {
-                format!("REF {name} \\h")
-            };
-            let caret = tx.insert_atoms(
-                at,
-                vec![(
-                    props,
-                    RunContent::Field {
-                        instr,
-                        cached: String::new(),
-                        locked: false,
-                        codes: false,
-                    },
-                )],
-            )?;
-            tx.update_fields(pages_of, &env)?;
-            Ok(Selection::caret(caret))
-        })
-    }
-
     fn fix_selection(&mut self) {
         let s = Selection {
             anchor: self.clamp(self.selection.anchor),
@@ -3841,10 +3774,10 @@ impl Session {
                 None
             };
             let ins = replaced.as_ref().and_then(|r| r.ins.clone());
-            // Typing over a selection with tracked changes puts the new text before the
-            // text marked deleted (§17.13.5.18 ins, then §17.13.5.14 del), as desktop word
-            // processors show a replacement.
-            let at = tx.delete_span(a, b)?.0;
+            // Typing over a selection with tracked changes puts the new text after the text
+            // marked deleted (§17.13.5.14 del, then §17.13.5.18 ins), as measured in desktop
+            // word processors.
+            let at = tx.delete_range(a, b)?;
             let (_, _, atoms) = tx.atoms(at.para)?;
             let props = pending
                 .or(replaced)
@@ -5152,10 +5085,10 @@ impl Session {
 
     /// Copy the selection; without one the clip is empty.
     pub fn copy(&self) -> Clip {
-        self.clip_of(&self.copied())
+        self.clip_of(self.copied())
     }
 
-    /// The selected content with the notes it references.
+    /// The selected content with the notes it references and its comments.
     pub fn copied(&self) -> ClipBlocks {
         let mut out = ClipBlocks::default();
         if !self.selection.is_collapsed() {
@@ -5173,30 +5106,34 @@ impl Session {
                 to.insert(id, b.clone());
             }
         }
+        self.copy_marks(&mut out);
+        self.copy_sections(&mut out);
+        let (a, b) = self.selection.ordered();
+        let end = self.para_text(b.para).map_or(0, |t| t.len());
+        out.whole = b.offset == end && end > 0 && (a.para < b.para || a.offset == 0);
+        out.cells = matches!(out.blocks.as_slice(), [Block::Table(_)]) && self.part_of_rows();
         out
     }
 
     /// `c`, content of this document, in all its clipboard forms.
-    pub fn clip_of(&self, c: &ClipBlocks) -> Clip {
+    pub fn clip_of(&self, mut c: ClipBlocks) -> Clip {
         if c.blocks.is_empty() {
             return Clip::default();
         }
-        // Content without notes is only the list of its blocks.
-        let internal = if c.footnotes.is_empty() && c.endnotes.is_empty() {
-            serde_json::to_string(&c.blocks)
-        } else {
-            serde_json::to_string(c)
-        };
+        let text = c.text();
+        let html = html::to_html(&self.doc, &c.blocks);
+        self.pack(&mut c);
         Clip {
-            text: c.text(),
-            html: html::to_html(&self.doc, &c.blocks),
-            internal: internal.unwrap_or_default(),
+            text,
+            html,
+            internal: serde_json::to_string(&c).unwrap_or_default(),
         }
     }
 
     /// Cut = copy + delete.
     pub fn cut(&mut self) -> Result<Clip> {
-        let c = self.copy();
+        let content = self.copied();
+        let c = self.clip_of(content.clone());
         if !self.selection.is_collapsed() {
             let before = if self.track {
                 revisions::max_id(&self.doc).max(self.id_floor)
@@ -5206,6 +5143,7 @@ impl Session {
             let depth = self.undo.len();
             if !self.track {
                 self.drop_cut_marks()?;
+                self.cut_marks(content)?;
             }
             self.delete_backward()?;
             self.merge_history_since(depth);
@@ -5218,28 +5156,41 @@ impl Session {
     /// track-changes mode is a tracked move.
     pub fn paste_internal(&mut self, json: &str) -> Result<Selection> {
         let depth = self.undo.len();
-        let sel = self.paste_clip(json, false)?;
+        let sel = self.paste_clip(json, None)?;
         self.link_paste_to_cut(json, depth)?;
         Ok(sel)
     }
 
-    /// Paste internal content with the notes it references; `merge`: its text takes the
-    /// formatting at the caret, with the emphasis it has.
-    pub(crate) fn paste_clip(&mut self, json: &str, merge: bool) -> Result<Selection> {
-        let clip: ClipBlocks = match serde_json::from_str::<Vec<Block>>(json) {
-            Ok(blocks) => ClipBlocks {
-                blocks,
-                ..ClipBlocks::default()
-            },
-            Err(_) => {
-                serde_json::from_str(json).map_err(|e| EditError::Clipboard(e.to_string()))?
-            }
-        };
+    /// Paste internal content with the notes, styles, lists and parts it needs. Text from another
+    /// document takes the styles of this one where both have them (`mode` `None`), or looks as
+    /// it did; with [`PasteMode::Merge`] it takes the formatting at the caret and keeps the
+    /// emphasis it has.
+    pub(crate) fn paste_clip(
+        &mut self,
+        json: &str,
+        mode: Option<section::PasteMode>,
+    ) -> Result<Selection> {
+        self.paste_content(paste::parse_clip(json)?, mode)
+    }
+
+    /// As [`Self::paste_clip`].
+    pub(crate) fn paste_content(
+        &mut self,
+        mut clip: ClipBlocks,
+        mode: Option<section::PasteMode>,
+    ) -> Result<Selection> {
+        let added = self.unpack(&mut clip, mode == Some(section::PasteMode::Keep));
+        let merge = mode == Some(section::PasteMode::Merge);
         // Copied notes become new notes with fresh ids, then the blocks are pasted; both are one
         // undo step. Every reference gets a note of its own: two that name one note make a file
         // desktop word processors call damaged.
+        clip::tidy(&mut clip.blocks);
+        let comments = self.own_marks(&mut clip);
+        let how = clip_cells::How {
+            whole: clip.whole,
+            cells: clip.cells,
+        };
         let mut blocks = clip.blocks;
-        clip::tidy(&mut blocks);
         let mut maps = [self.doc.footnotes.clone(), self.doc.endnotes.clone()];
         let seed = self.id_seed;
         clip::own_notes(&mut blocks, &mut |endnote, old_id| {
@@ -5255,12 +5206,23 @@ impl Session {
             map.insert(id, content);
             Some(id)
         });
-        if maps[0] == self.doc.footnotes && maps[1] == self.doc.endnotes {
-            return self.paste_as(blocks, merge);
+        if maps[0] == self.doc.footnotes
+            && maps[1] == self.doc.endnotes
+            && comments.is_none()
+            && added.media.is_empty()
+            && added.styles.is_none()
+            && added.numbering.is_none()
+        {
+            return self.paste_sections(blocks, clip.sections, merge, how);
         }
         let [foot, end] = maps;
         let before = self.undo.len();
         self.edit(|tx, sel| {
+            added.push(tx)?;
+            if let Some(new) = comments {
+                let old = tx.doc.comments.clone();
+                tx.push(Op::Comments { old, new })?;
+            }
             for (endnote, new) in [(false, foot), (true, end)] {
                 let old = if endnote {
                     tx.doc.endnotes.clone()
@@ -5273,7 +5235,7 @@ impl Session {
             }
             Ok(sel)
         })?;
-        let res = self.paste_as(blocks, merge);
+        let res = self.paste_sections(blocks, clip.sections, merge, how);
         if res.is_err() {
             if self.undo.len() > before {
                 self.undo();
@@ -5292,7 +5254,7 @@ impl Session {
 
     /// Paste HTML (from browsers and other applications).
     pub fn paste_html(&mut self, html: &str) -> Result<Selection> {
-        self.paste_blocks(html::from_html(html))
+        self.paste_content(self.clip_of_page(&html::from_html(html)), None)
     }
 
     /// Paste plain text (one paragraph per line).
@@ -5326,25 +5288,29 @@ impl Session {
                 other => other,
             })
             .collect();
-        self.paste_blocks_inner(blocks, true)
+        self.paste_blocks_inner(blocks, true, clip_cells::How::default())
     }
 
-    fn paste_blocks(&mut self, blocks: Vec<Block>) -> Result<Selection> {
-        self.paste_blocks_inner(blocks, false)
-    }
-
+    /// Paste `blocks` at the selection. Paragraph formatting goes with the paragraph's mark: all
+    /// but the last pasted paragraph bring theirs, the last one joins the paragraph at the caret,
+    /// unless it was copied whole and nothing follows it here. With `keep_para_props` all of
+    /// them are formatted as the paragraph at the caret.
     pub(crate) fn paste_blocks_inner(
         &mut self,
         blocks: Vec<Block>,
         keep_para_props: bool,
+        how: clip_cells::How,
     ) -> Result<Selection> {
         let blocks = self.ready_to_paste(blocks);
+        if let Some(done) = self.paste_in_cells(&blocks, how, keep_para_props) {
+            return done;
+        }
         if !clip::flows(&blocks) {
             self.leave_floating_object();
             return self.edit(|tx, sel| {
                 let (a, b) = sel.ordered();
                 let at = tx.delete_range(a, b)?;
-                clip::insert(tx, at, blocks, keep_para_props)
+                clip::insert(tx, at, blocks, keep_para_props, how)
             });
         }
         let paras: Vec<Paragraph> = blocks
@@ -5365,7 +5331,21 @@ impl Session {
             let (a, b) = sel.ordered();
             let at = tx.delete_range(a, b)?;
             if paras.len() == 1 {
-                let atoms = para::flatten(&paras[0]);
+                let q = &paras[0];
+                let own = how.whole && !keep_para_props && q.props != ParaProps::default();
+                if own && tx.track.is_none() {
+                    // In an empty paragraph it is what it was.
+                    let (path, p, atoms) = tx.atoms(at.para)?;
+                    if para::len(&atoms) == 0 {
+                        let props = ParaProps {
+                            num: q.props.num.or(p.props.num),
+                            style: q.props.style.clone().or(p.props.style.clone()),
+                            ..q.props.clone()
+                        };
+                        tx.replace_para(&path, Paragraph { props, ..p })?;
+                    }
+                }
+                let atoms = para::flatten(q);
                 return Ok(Selection::caret(tx.insert_atoms(at, atoms)?));
             }
             let (path, p, mut atoms) = tx.atoms(at.para)?;
@@ -5377,6 +5357,9 @@ impl Session {
             let pasted = tx.mark_new(&first, at.offset, para::flatten(&paras[0]));
             first.extend(pasted);
             let mut first = para::with_atoms(&p, first);
+            if !keep_para_props {
+                first.props = paras[0].props.clone();
+            }
             tx.new_mark(&mut first.props);
             out.push(Block::Paragraph(first));
             for q in &paras[1..n - 1] {
@@ -5395,16 +5378,18 @@ impl Session {
             let last_src = &paras[n - 1];
             let mut last = tx.mark_new(&[], 0, para::flatten(last_src));
             let caret = para::len(&last);
-            last.extend(right);
             let last_props = if keep_para_props {
                 ParaProps {
                     unknown: Vec::new(),
                     num: last_src.props.num.or(p.props.num),
                     ..p.props.clone()
                 }
-            } else {
+            } else if how.whole && para::len(&right) == 0 {
                 last_src.props.clone()
+            } else {
+                p.props.clone()
             };
+            last.extend(right);
             out.push(Block::Paragraph(Paragraph {
                 props: last_props,
                 runs: para::rebuild(last),

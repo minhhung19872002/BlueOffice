@@ -25,6 +25,7 @@ mod mesh3d;
 pub mod model3d;
 pub mod ole;
 pub use bo_drawingml::pattern;
+pub mod own_parts;
 mod pml;
 pub mod preset_shadow;
 mod read;
@@ -42,16 +43,16 @@ pub mod zoom;
 pub use pml::{parse_csld, parse_node, visit, write_csld, write_node, URI_TABLE};
 pub use read::read_pptx;
 pub use render::flat::{
-    flatten, flatten_slide, flatten_slide_with, flatten_with, FlatCell, FlatDeck, FlatGradient,
-    FlatPaint, FlatParagraph, FlatPattern, FlatRow, FlatRun, FlatShadow, FlatShape, FlatSlide,
-    FlatTable,
+    flatten, flatten_slide, flatten_slide_with, flatten_with, FlatBullet, FlatCell, FlatDeck,
+    FlatGradient, FlatPaint, FlatParagraph, FlatPattern, FlatRow, FlatRun, FlatShadow, FlatShape,
+    FlatSlide, FlatTable,
 };
 pub use render::table::{cell_vert, table_cell_text_geometry, table_plain_edges, table_row_needs};
 pub use render::{
     notes_text, render_level, render_slide, render_thumbnail, render_with, shape_text_geometry,
     ElementMask, NotesText, RenderOptions, ShapeRange,
 };
-pub use text_layout::{auto_number, link_key, CaretLine, MathPlace, TextGeometry};
+pub use text_layout::{auto_number, link_key, text_turn, CaretLine, MathPlace, TextGeometry};
 pub use write::write_pptx;
 
 /// Relationship type namespace (transitional), ECMA-376 Part 1, §15.2.

@@ -70,6 +70,7 @@ export const DOC_QUERY_COMMANDS: readonly string[] = [
   'encloseInfo',
   'inkInfo',
   // Results of Find, the table line under the pointer, more dialogs.
+  'clipForms',
   'findResults',
   'tableLineAt',
   'design',

@@ -216,11 +216,11 @@ fn header_footer_codes_with_fixed_clock() {
 #[test]
 fn gridlines_and_headings_in_display_list() {
     let mut e = filled(3, 3);
-    let grid = Rgba(0xDA, 0xDC, 0xE0, 255);
+    let grid = Rgba(0, 0, 0, 255);
     let has_grid = |p: &PageList| {
-        p.commands
-            .iter()
-            .any(|c| matches!(c, Command::Line { color, .. } if *color == grid))
+        p.commands.iter().any(
+            |c| matches!(c, Command::Line { color, width, .. } if *color == grid && *width < 0.2),
+        )
     };
     let p = &e.print_pages(0).unwrap()[0];
     assert!(!has_grid(p));

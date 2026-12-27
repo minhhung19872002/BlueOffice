@@ -29,7 +29,7 @@
 //! document (property-tested in `tests/incremental.rs`).
 
 use crate::blocks::{stack_header_footer, Ctx, Stack};
-use crate::flow::{float_item, hf_blocks, CachedPara, Checkpoint, Flow};
+use crate::flow::{float_item, hf_blocks, CachedPara, Checkpoint, FloatRoom, Flow};
 use crate::style::ListCounters;
 use crate::types::{LayoutDocument, NoteKey, Page};
 use crate::{content_width, number_notes, FieldContext, LayoutCache, LayoutError, LayoutOptions};
@@ -261,7 +261,8 @@ fn decorate(
             page.items.extend(b.items);
         }
         for (top, img) in &st.floats {
-            let (mut items, flines, _) = float_item(img, &setup, left, y0 + top);
+            let (mut items, flines, _) =
+                float_item(img, &setup, left, y0 + top, FloatRoom::default());
             // The header story lies under the body: a picture of it that reaches into the text
             // area never covers the text, `behindDoc` or not (§20.4.2.3; reference).
             let body = (
@@ -846,6 +847,7 @@ impl IncrementalLayout {
             .filter_map(|k| st.foot_cache.get(k).map(|s| (*k, s.clone())))
             .collect();
         flow.old_foot_order = std::mem::take(&mut st.foot_order);
+        flow.changed_notes = changes.footnotes().iter().map(|&n| (false, n)).collect();
         flow.old_moved = std::mem::take(&mut st.moved);
         flow.moved = flow
             .old_moved
@@ -973,6 +975,11 @@ impl IncrementalLayout {
                 }
             }
             st.foot_order = std::mem::take(&mut flow.old_foot_order);
+            for key in &flow.changed_notes {
+                if let Some(stack) = flow.foot_cache.remove(key) {
+                    st.foot_cache.insert(*key, stack);
+                }
+            }
             end_other_lists = st.end_other_lists.clone();
         } else {
             st.foot_cache = std::mem::take(&mut flow.foot_cache);

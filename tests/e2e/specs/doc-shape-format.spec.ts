@@ -223,21 +223,36 @@ test('shapes are aligned to each other, the page and the margins; guides stop a 
   await undo(page);
   await expect.poll(lefts).toEqual([150, 150]);
 
+  // Both dragged to the margin at once: one frame around them, the guide, and both stop there.
+  const both = (1701 / 20) * k;
+  await page.mouse.move(c.x + 200, c.y + 240);
+  await page.mouse.down();
+  await page.mouse.move(c.x + 200 + both - 150 + 3, c.y + 240, { steps: 4 });
+  await expect(page.getByTestId('align-guide-x')).toHaveCount(1);
+  await page.mouse.up();
+  await expect.poll(lefts).toEqual([Math.round(both), Math.round(both)]);
+  await undo(page);
+  await expect.poll(lefts).toEqual([150, 150]);
+
   // One shape dragged near the left margin stops there.
   await page.keyboard.press('Escape');
   await page.mouse.click(c.x + 500, c.y + 700);
-  await page.mouse.click(c.x + 200, c.y + 230);
   const handles = page.getByTestId('object-handles');
+  // Those of the selection before are gone first: the press needs the ones of this shape.
+  await expect(handles).toHaveCount(0);
+  await page.mouse.click(c.x + 200, c.y + 230);
   await expect(handles).toBeVisible();
   // The left margin of a new document: 1701 twips.
   const margin = (1701 / 20) * k;
-  await page.mouse.move(c.x + 200, c.y + 230);
+  // Away from the click before: a press on the same spot could count as a double click.
+  await page.mouse.move(c.x + 220, c.y + 245);
   await page.mouse.down();
-  await page.mouse.move(c.x + 200 + margin - 150 + 3, c.y + 250, { steps: 4 });
+  await page.mouse.move(c.x + 220 + margin - 150 + 3, c.y + 265, { steps: 4 });
   await expect(page.getByTestId('align-guide-x')).toHaveCount(1);
   await page.mouse.up();
   await expect
-    .poll(async () => Math.abs((await handles.boundingBox())!.x - c.x - margin))
+    // No box while the handles are drawn anew: asked again.
+    .poll(async () => Math.abs(((await handles.boundingBox())?.x ?? NaN) - c.x - margin))
     .toBeLessThan(1.5);
   await expect(page.getByTestId('align-guide-x')).toHaveCount(0);
 

@@ -59,20 +59,20 @@ enum LinkPaint {
     Color(Rgba),
 }
 
-/// Colour of a run that is a click hyperlink (ECMA-376 Part 1, §21.1.2.3.5
-/// hlinkClick in rPr): the theme's `hlink` colour, `folHlink` once the link was
+/// Colour of a run that is a hyperlink (ECMA-376 Part 1, §21.1.2.3.5 hlinkClick in rPr, or
+/// §21.1.2.3.7 hlinkMouseOver alone, which looks the same: measured): the theme's `hlink` colour, `folHlink` once the link was
 /// followed in the show (§20.1.6.2 clrScheme). `None`: the run is not a link.
 fn link_color(props: &RunProps, env: &TextEnv<'_>) -> Option<LinkPaint> {
-    let h = &props
-        .extra
-        .iter()
-        .find(|e| e.xml.name == "a:hlinkClick")?
-        .xml;
-    let rid = h.attr("r:id").unwrap_or_default();
-    let action = h.attr("action").unwrap_or_default();
-    if rid.is_empty() && (action.is_empty() || action.eq_ignore_ascii_case("ppaction://noaction")) {
-        return None;
-    }
+    let leads = |h: &bo_model::slide::XmlElement| {
+        let action = h.attr("action").unwrap_or_default();
+        let none = action.is_empty() || action.eq_ignore_ascii_case("ppaction://noaction");
+        !none || h.attr("r:id").is_some_and(|r| !r.is_empty())
+    };
+    let link = |name: &str| {
+        let x = props.extra.iter().find(|e| e.xml.name == name)?;
+        leads(&x.xml).then_some(&x.xml)
+    };
+    let h = link("a:hlinkClick").or_else(|| link("a:hlinkMouseOver"))?;
     let keep_text = h
         .elements()
         .filter(|e| e.local() == "extLst")
@@ -128,11 +128,15 @@ struct Style {
     fx: Option<Arc<RunFx>>,
     /// Text shadow (§20.1.8.49 outerShdw in the run's effectLst).
     shadow: Option<RunShadow>,
+    /// Glow behind the letters (§20.1.8.32 glow in the run's effectLst).
+    glow: Option<RunGlow>,
     /// Bold asked of a family without a bold face (`rPr@b` on Calibri Light, Gabriola…):
     /// drawn emboldened on narrower advances, see [`SYNTH_BOLD_ADVANCE`].
     synth_bold: bool,
     /// Space after each character, points (§21.1.2.3.9 rPr@spc, distributed lines).
     track: f64,
+    /// Pair kerning: from the size of §21.1.2.3.9 rPr@kern up.
+    kern: bool,
 }
 
 /// Advance factor of simulated bold. Black-box measurement of the reference presentation
@@ -162,6 +166,39 @@ struct RunShadow {
     dy: f64,
     blur: f64,
     color: Rgba,
+}
+
+/// Glow of the letters of a run, in points.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct RunGlow {
+    /// How far the letters grow.
+    spread: f64,
+    /// Blur of their edge ([`Command::BlurPath`]).
+    blur: f64,
+    color: Rgba,
+}
+
+/// The glow of a run whose letters are `size` high (§21.1.2.3.9 rPr / §20.1.8.32 glow). It reaches
+/// less far around small letters. Black-box measurement of the reference presentation app
+/// (2026-12-27, the letter I of 28, 60 and 120 pt with glows of 3 to 30 pt): the edge is half
+/// covered 0.231, 0.407 and 0.648 of the radius away, and a third of that wide (sigma).
+fn run_glow(rp: &RunProps, size: f64, scale: f64, env: &TextEnv<'_>) -> Option<RunGlow> {
+    let list = rp.extra.iter().find(|e| e.xml.local() == "effectLst")?;
+    let glow = bo_drawingml::props::parse_effects(&list.xml)
+        .into_iter()
+        .find_map(|e| match e {
+            bo_model::slide::Effect::Glow(g) => Some(g),
+            _ => None,
+        })?;
+    #[allow(clippy::cast_precision_loss)]
+    let radius = glow.rad.unwrap_or(0) as f64 / EMU_PT * scale;
+    let color = to_rgba(resolve(glow.color.as_ref()?, &env.colors));
+    let spread = radius * size / (0.65 * size + 104.0);
+    (spread > 0.0).then_some(RunGlow {
+        spread,
+        blur: spread * 0.72,
+        color,
+    })
 }
 
 /// The outer shadow of a run (§21.1.2.3.9 rPr / §20.1.8.26 effectLst / §20.1.8.49 outerShdw).
@@ -295,6 +332,8 @@ struct Line {
     align: String,
     avail: f64,
     space_before: f64,
+    /// Largest text size: what a percentage of paragraph spacing is of (measured).
+    size: f64,
     /// Ended by a line break (§21.1.2.2.1 br).
     forced: bool,
 }
@@ -345,28 +384,44 @@ fn style_for(
     let face = fonts.resolve(family, bold, italic)?;
     let synth_bold = bold && !fonts.info(face).bold;
     let base = f64::from(rp.sz.unwrap_or(1800)) / 100.0;
+    // Autofit text (§21.1.2.1.3 fontScale) takes whole points, halves up: 18 pt at 92.5,
+    // 90 and 85 % is 17, 16 and 15 pt (measured, 33 sizes).
+    let base = if scale < 1.0 {
+        (base * scale + 0.5 + 1e-6).floor()
+    } else {
+        base * scale
+    };
     let baseline = f64::from(rp.baseline.unwrap_or(0)) / 100_000.0;
     // §21.1.2.3.9: super/subscript text is drawn smaller.
     let size = if baseline == 0.0 {
         base
     } else {
         base * 2.0 / 3.0
-    } * scale;
+    };
+    // Kerned from this size up; without the attribute, and at 0, not at all (measured).
+    let kern = rp
+        .attrs
+        .iter()
+        .find(|(k, _)| k == "kern")
+        .and_then(|(_, v)| v.parse::<f64>().ok())
+        .is_some_and(|k| k > 0.0 && size * 100.0 >= k);
     Some(Style {
         face,
         size: size.max(1.0),
         color: run_color(rp, env),
         underline: rp.u.as_deref().is_some_and(|u| u != "none"),
         strike: rp.strike.as_deref().is_some_and(|s| s != "noStrike"),
-        baseline: baseline * base * scale,
+        baseline: baseline * base,
         fx: run_fx(rp),
         highlight: rp
             .highlight
             .as_ref()
             .map(|c| to_rgba(resolve(c, &env.colors))),
         shadow: run_shadow(rp, scale, env),
+        glow: run_glow(rp, size, scale, env),
         synth_bold,
         track: f64::from(rp.spc.unwrap_or(0)) / 100.0 * scale,
+        kern,
     })
 }
 
@@ -377,12 +432,10 @@ fn apply_caps(rp: &RunProps, s: &str) -> String {
     }
 }
 
-/// Ascent and descent of a line of `st` text (points). A desktop presentation app lays
-/// lines out with the Windows metrics (`OS/2.usWinAscent` / `usWinDescent`, as GDI does):
-/// measured with Calibri 24 / 54 pt at 100 / 90 / 80 % line spacing, the first baseline
-/// sits `spacing × (winAscent + winDescent) − winDescent` below the inset — the `hhea`
-/// values of the same font (0.75 / 0.25 em) put it 0.2 em too high. Fonts that set
-/// USE_TYPO_METRICS keep their typographic values.
+/// Ascent and descent of the font of `st` (points): the Windows metrics
+/// (`OS/2.usWinAscent` / `usWinDescent`, as GDI does), measured with Calibri 24 / 54 pt; the
+/// `hhea` values of the same font (0.75 / 0.25 em) put the baseline 0.2 em too high. Fonts
+/// that set USE_TYPO_METRICS keep their typographic values.
 fn metrics(fonts: &FontManager, st: &Style) -> (f64, f64) {
     let info = fonts.info(st.face);
     let upem = f64::from(info.units_per_em.max(1));
@@ -394,12 +447,26 @@ fn metrics(fonts: &FontManager, st: &Style) -> (f64, f64) {
     (asc / upem * st.size, (desc / upem * st.size).max(0.0))
 }
 
+/// Height above and below the baseline of a line of `st` text in single spacing, together
+/// 1.2 × the size in every font, shared in the proportion of its [`metrics`].
+///
+/// Measured on the reference app's own pages (layout round 18): 181 boxes in 26 fonts, 50 to
+/// 300 % and exact spacing, mixed sizes and fonts, reduced spacing; all but four (Gabriola,
+/// Cambria Math) within 0.13 pt.
+fn single_line(fonts: &FontManager, st: &Style) -> (f64, f64) {
+    let (asc, desc) = metrics(fonts, st);
+    let k = st.size * 1.2 / (asc + desc).max(1e-6);
+    (asc * k, desc * k)
+}
+
 fn measure(fonts: &mut FontManager, st: &Style, text: &str) -> f64 {
     let mut w = 0.0;
     for (range, face) in fonts.itemize(st.face, text) {
-        w += f64::from(fonts.measure(face, &text[range], st.size as f32));
+        w += shaped(fonts, st, face, &text[range])
+            .iter()
+            .map(|(_, a)| a)
+            .sum::<f64>();
     }
-    w *= st.adv();
     if st.track != 0.0 {
         w += st.track * clusters(fonts, st, text) as f64;
     }
@@ -408,12 +475,35 @@ fn measure(fonts: &mut FontManager, st: &Style, text: &str) -> f64 {
 
 /// `text` in glyphs. Slides have no ligatures: the reference app draws the "ti" of a title as two
 /// letters where the font would join them (measured), and there is no setting for it.
+///
+/// Each glyph comes with its advance in points. The reference app rounds the width of every
+/// character to 1/576 inch (1/8 pt) and adds kerning to that; all 762 line ends of 168 boxes
+/// in six fonts from 10.5 to 24 pt follow from it (measured, layout round 18), 13 of them do
+/// not from the exact widths.
 fn shaped(
     fonts: &mut FontManager,
+    st: &Style,
     face: bo_text::FaceId,
     text: &str,
-) -> std::sync::Arc<[bo_text::ShapedGlyph]> {
-    fonts.shape_features(face, text, true, &[(*b"liga", 0), (*b"clig", 0)])
+) -> Vec<(bo_text::ShapedGlyph, f64)> {
+    const NO_LIGATURES: [([u8; 4], u32); 2] = [(*b"liga", 0), (*b"clig", 0)];
+    let k = st.size / f64::from(fonts.info(face).units_per_em.max(1)) * st.adv();
+    let step = |units: i32| (f64::from(units) * k * 8.0 + 0.5).floor() / 8.0;
+    let plain = fonts.shape_features(face, text, false, &NO_LIGATURES);
+    if st.kern {
+        let kerned = fonts.shape_features(face, text, true, &NO_LIGATURES);
+        if kerned.len() == plain.len() {
+            return kerned
+                .iter()
+                .zip(plain.iter())
+                .map(|(g, p)| {
+                    let kern = f64::from(g.x_advance - p.x_advance) * k;
+                    (*g, step(p.x_advance) + kern)
+                })
+                .collect();
+        }
+    }
+    plain.iter().map(|g| (*g, step(g.x_advance))).collect()
 }
 
 /// Characters of `text` as shaped (a letter and its marks count once): what
@@ -422,7 +512,7 @@ fn clusters(fonts: &mut FontManager, st: &Style, text: &str) -> usize {
     let mut n = 0;
     for (range, face) in fonts.itemize(st.face, text) {
         let mut last = None;
-        for g in shaped(fonts, face, &text[range]).iter() {
+        for (g, _) in shaped(fonts, st, face, &text[range]) {
             if last != Some(g.cluster) {
                 n += 1;
                 last = Some(g.cluster);
@@ -943,6 +1033,10 @@ fn layout_paragraph(
             continue;
         }
         let start = span_starts[si];
+        // A line may also end where the run does.
+        if !cur.is_empty() && breaks.binary_search(&start).is_ok() {
+            words.push((std::mem::take(&mut cur), false));
+        }
         let mut pos = 0;
         let map = SrcMap::new(t, *range);
         for &b in breaks.iter().filter(|&&b| b > start && b < start + t.len()) {
@@ -979,17 +1073,6 @@ fn layout_paragraph(
         Some(Spacing::Points(_)) => None,
         None => Some((1.0 - ln_reduction).max(0.1)),
     };
-    let first_size = spans
-        .first()
-        .map(|s| s.1.size)
-        .or(end_style.as_ref().map(|s| s.size))
-        .unwrap_or(18.0);
-    let space_before = if first {
-        0.0
-    } else {
-        spacing(ppr.spc_bef, first_size)
-    };
-    let space_after = spacing(ppr.spc_aft, first_size);
 
     let mut lines: Vec<Line> = Vec::new();
     let stops = TabStops::of(ppr);
@@ -1012,26 +1095,48 @@ fn layout_paragraph(
             let (start, avail) = new_line_avail(n);
             let mut asc: f64 = 0.0;
             let mut desc: f64 = 0.0;
+            // Single spacing of the text; an equation takes the height it needs.
+            let mut natural: f64 = 0.0;
+            let mut size: f64 = 0.0;
             for p in &pieces {
                 let (a, d) = match &p.math {
                     Some(g) => (f64::from(g.asc), f64::from(g.desc)),
-                    None => metrics(fonts, &p.style),
+                    None => single_line(fonts, &p.style),
                 };
                 asc = asc.max(a);
                 desc = desc.max(d);
+                natural = natural.max(a + d);
+                size = size.max(p.style.size);
             }
             if pieces.is_empty() || pieces.iter().all(|p| p.text.is_empty()) {
                 if let Some(es) = &end_style {
-                    let (a, d) = metrics(fonts, es);
+                    let (a, d) = single_line(fonts, es);
                     asc = asc.max(a);
                     desc = desc.max(d);
+                    natural = natural.max(a + d);
+                    size = size.max(es.size);
                 }
             }
-            let natural = asc + desc;
+            let equation = pieces.iter().any(|p| p.math.is_some());
+            if equation {
+                natural = asc + desc;
+            }
             let height = match (pct, ppr.ln_spc) {
                 (Some(p), _) => natural * p,
                 (None, Some(Spacing::Points(v))) => f64::from(v) / 100.0,
                 _ => natural,
+            };
+            // Fonts of one size share the line; closer lines lose their top, down to a
+            // baseline at three quarters of the height, where wider lines have it, too.
+            let single = natural * asc / (asc + desc).max(1e-6);
+            let baseline = if equation {
+                height - desc
+            } else if (height - natural).abs() < 1e-6 {
+                single
+            } else if height < natural {
+                (single - (natural - height)).max(0.75 * height)
+            } else {
+                0.75 * height
             };
             // A tab at the end of the line hangs over its edge.
             if let Some((p, before)) = pieces.split_last_mut().filter(|(p, _)| p.text == "\t") {
@@ -1043,7 +1148,7 @@ fn layout_paragraph(
             lines.push(Line {
                 pieces,
                 width,
-                descent: desc,
+                descent: height - baseline,
                 height,
                 indent: start,
                 bullet: None,
@@ -1051,6 +1156,7 @@ fn layout_paragraph(
                 align: String::new(),
                 avail,
                 space_before: 0.0,
+                size,
                 forced,
             });
         };
@@ -1102,8 +1208,11 @@ fn layout_paragraph(
     }
     if let Some(l) = lines.first_mut() {
         l.bullet = bullet;
-        l.space_before = space_before;
+        if !first {
+            l.space_before = spacing(ppr.spc_bef, l.size);
+        }
     }
+    let space_after = spacing(ppr.spc_aft, lines.last().map_or(18.0, |l| l.size));
     // §21.1.10.59: justified text leaves the last line and lines ended by a break as they
     // are; distributed text stretches every line.
     let count = lines.len();
@@ -1206,13 +1315,11 @@ fn prefix_advances(fonts: &mut FontManager, st: &Style, text: &str) -> Vec<f64> 
     let mut per_char = vec![0.0f64; starts.len()];
     let mut last = None;
     for (range, face) in fonts.itemize(st.face, text) {
-        let upem = f64::from(fonts.info(face).units_per_em.max(1));
-        let k = st.size / upem * st.adv();
-        for g in shaped(fonts, face, &text[range.clone()]).iter() {
+        for (g, advance) in shaped(fonts, st, face, &text[range.clone()]) {
             let byte = range.start + g.cluster as usize;
             let ci = starts.partition_point(|&b| b <= byte).saturating_sub(1);
             if let Some(w) = per_char.get_mut(ci) {
-                *w += f64::from(g.x_advance) * k;
+                *w += advance;
                 if last != Some(byte) {
                     *w += st.track;
                     last = Some(byte);
@@ -1402,6 +1509,50 @@ struct PlacedLine {
     x_start: f64,
 }
 
+/// Degrees the lines of a body are turned by (§21.1.2.1.1 bodyPr@vert, §20.1.10.83
+/// ST_TextVerticalType). Letters stacked upright (`wordArtVert`) are not turned.
+pub fn text_turn(bp: &BodyProps) -> f64 {
+    match bp.vert.as_deref() {
+        Some("vert" | "eaVert" | "mongolianVert") => 90.0,
+        Some("vert270") => 270.0,
+        _ => 0.0,
+    }
+}
+
+/// The text rectangle `rect` of a `w` × `h` shape and the body properties as the turned text
+/// sees them. The insets stay at their sides of the shape (measured, layout round 18).
+pub(crate) fn turned_body(
+    bp: &BodyProps,
+    rect: [f64; 4],
+    (w, h): (f64, f64),
+) -> ([f64; 4], BodyProps) {
+    let turn = text_turn(bp);
+    let mut out = bp.clone();
+    if turn == 0.0 {
+        return (rect, out);
+    }
+    let [l, t, r, b] = rect;
+    let side = Some(bp.l_ins.unwrap_or(91_440));
+    let top = Some(bp.t_ins.unwrap_or(45_720));
+    let right = Some(bp.r_ins.unwrap_or(91_440));
+    let bottom = Some(bp.b_ins.unwrap_or(45_720));
+    let sides;
+    let rect = if turn == 270.0 {
+        sides = [bottom, side, top, right];
+        [h - b, l, h - t, r]
+    } else {
+        // Lines from the left count their first side from there.
+        sides = if bp.vert.as_deref() == Some("mongolianVert") {
+            [top, side, bottom, right]
+        } else {
+            [top, right, bottom, side]
+        };
+        [t, w - r, b, w - l]
+    };
+    [out.l_ins, out.t_ins, out.r_ins, out.b_ins] = sides;
+    (rect, out)
+}
+
 /// A laid-out text body (shared by drawing and caret geometry).
 struct Arranged {
     layout: Vec<ParaLayout>,
@@ -1512,7 +1663,13 @@ fn arrange(
             } else {
                 (col_w - line.indent).max(0.0)
             };
-            let extra = (avail - line.width).max(0.0);
+            // Unwrapped text wider than its box sticks out on both sides when it is centred,
+            // on the left when it is right-aligned (measured, layout round 18).
+            let extra = if wrap {
+                (avail - line.width).max(0.0)
+            } else {
+                avail - line.width
+            };
             let x_start = x0
                 + line.indent
                 + match line.align.as_str() {
@@ -1528,6 +1685,14 @@ fn arrange(
                 x0,
                 x_start,
             });
+        }
+    }
+    // §20.1.10.83 mongolianVert: the columns run from the left to the right.
+    if bp.vert.as_deref() == Some("mongolianVert") {
+        for l in &mut lines {
+            let line = &layout[l.para].lines[l.line];
+            l.top = rect[1] + rect[3] - l.top - line.height;
+            l.baseline = l.top + line.height - line.descent;
         }
     }
     Arranged {
@@ -1579,10 +1744,25 @@ pub(crate) fn draw_text_fx(
         return fx;
     }
     let a = arrange(body, bp, stack, rect, env, fonts, false);
+    // Glows lie under all letters: one reaches over the neighbours and the next line.
     for pl in &a.lines {
         let line = &a.layout[pl.para].lines[pl.line];
         if let Some(bu) = &line.bullet {
-            emit(fonts, bu, pl.x0 + line.bullet_x, pl.baseline, out, &mut fx);
+            emit_glow(fonts, bu, pl.x0 + line.bullet_x, pl.baseline, out);
+        }
+        let mut x = pl.x_start;
+        for p in &line.pieces {
+            emit_glow(fonts, p, x, pl.baseline, out);
+            x += p.width;
+        }
+    }
+    for pl in &a.lines {
+        let line = &a.layout[pl.para].lines[pl.line];
+        if let Some(bu) = &line.bullet {
+            // The bullet keeps its distance to centred and right-aligned text (measured).
+            let shift = pl.x_start - pl.x0 - line.indent;
+            let x = pl.x0 + line.bullet_x + shift;
+            emit(fonts, bu, x, pl.baseline, out, &mut fx);
         }
         // Highlights lie under all glyphs of the line: a letter may reach over its neighbour's.
         let mut x = pl.x_start;
@@ -1681,10 +1861,12 @@ impl TextGeometry {
 
     /// Offset nearest to a local point.
     pub fn offset_at(&self, x: f64, y: f64) -> usize {
+        // Lines of `mongolianVert` text go up.
+        let up = matches!(&self.lines[..], [a, .., b] if b.top < a.top);
         let Some(line) = self
             .lines
             .iter()
-            .find(|l| y < l.top + l.height)
+            .find(|l| if up { y >= l.top } else { y < l.top + l.height })
             .or(self.lines.last())
         else {
             return 0;
@@ -1871,7 +2053,8 @@ fn layout_all(
             }
             _ => {
                 if !p.text().trim().is_empty() {
-                    counters[lvl] = None;
+                    // Deeper lists start again as well (measured, layout round 18).
+                    counters[lvl..].fill(None);
                 }
                 None
             }
@@ -1895,6 +2078,42 @@ fn layout_all(
 
 /// Side of a picture bullet against the font size.
 const BLIP_SIZE: f64 = 0.8;
+
+/// The glow of a piece, as outlines: it is no text to read, select or animate.
+fn emit_glow(fonts: &mut FontManager, p: &Piece, x: f64, baseline: f64, out: &mut Vec<Command>) {
+    let Some(glow) = p
+        .style
+        .glow
+        .filter(|_| p.math.is_none() && p.blip.is_none())
+    else {
+        return;
+    };
+    let mut plain = p.clone();
+    plain.style.fx = None;
+    plain.style.shadow = None;
+    plain.style.color = glow.color;
+    let mut letters = Vec::new();
+    emit(fonts, &plain, x, baseline, &mut letters, &mut Vec::new());
+    for c in &letters {
+        if let Command::Glyphs {
+            face,
+            size,
+            x,
+            y,
+            glyphs,
+            ..
+        } = c
+        {
+            let at = (f64::from(*x), f64::from(*y));
+            out.push(Command::BlurPath {
+                segs: glyph_path(fonts, FaceId(*face), f64::from(*size), at, glyphs),
+                color: glow.color,
+                radius: glow.blur as f32,
+                spread: glow.spread as f32,
+            });
+        }
+    }
+}
 
 fn emit(
     fonts: &mut FontManager,
@@ -1958,24 +2177,24 @@ fn emit(
         let sub = &text[range.clone()];
         let upem = f64::from(fonts.info(face).units_per_em.max(1));
         let k = st.size / upem * st.adv();
-        let shaped = shaped(fonts, face, sub);
+        let shaped = shaped(fonts, st, face, sub);
         let mut glyphs = Vec::with_capacity(shaped.len());
         let mut adv = 0.0_f64;
         // Letter spacing so far.
         let mut gap = 0.0_f64;
         let mut last = None;
-        for g in shaped.iter() {
+        for (g, advance) in shaped {
             if last.is_some_and(|c| c != g.cluster) {
                 gap += st.track;
             }
             last = Some(g.cluster);
             glyphs.push(Glyph(
                 g.glyph_id,
-                ((adv + f64::from(g.x_offset)) * k + gap) as f32,
+                (adv + f64::from(g.x_offset) * k + gap) as f32,
                 (-f64::from(g.y_offset) * k) as f32,
                 g.cluster,
             ));
-            adv += f64::from(g.x_advance);
+            adv += advance;
         }
         let filled = st.color.3 > 0 || st.fx.as_ref().is_some_and(|f| f.fill.is_some());
         if let (Some(sh), true, false) = (st.shadow, filled, sub.trim().is_empty()) {
@@ -2034,7 +2253,7 @@ fn emit(
                 glyphs,
             });
         }
-        gx += adv * k + gap + if last.is_some() { st.track } else { 0.0 };
+        gx += adv + gap + if last.is_some() { st.track } else { 0.0 };
     }
     let info = fonts.info(st.face);
     let upem = f64::from(info.units_per_em.max(1));
@@ -2067,14 +2286,16 @@ fn line_cmd(x1: f64, y: f64, x2: f64, width: f64, color: Rgba) -> Command {
 #[cfg(test)]
 mod tests {
     use super::{
-        auto_number, measure, push_piece, symbol_bullet, text_geometry, CaretLine, Piece, Style,
-        TextEnv, TextGeometry, WordCursor, GEOMETRY_MEASURES, LONG_WORD_CHARS,
+        auto_number, layout_all, measure, prefix_advances, push_piece, symbol_bullet,
+        text_geometry, turned_body, CaretLine, Piece, Style, TextEnv, TextGeometry, WordCursor,
+        GEOMETRY_MEASURES, LONG_WORD_CHARS,
     };
     use crate::inherit::TextStyleStack;
     use bo_model::slide::{
-        Attrs, BodyProps, ParaProps, Paragraph, RunProps, TabStop, TextBody, TextFont, TextRun,
+        Attrs, BodyProps, Bullet, ParaProps, Paragraph, RunProps, TabStop, TextBody, TextFont,
+        TextRun,
     };
-    use bo_render::Rgba;
+    use bo_render::{Command, Rgba};
     use bo_text::FontManager;
 
     fn fonts_and_style() -> (FontManager, Style) {
@@ -2091,9 +2312,11 @@ mod tests {
             baseline: 0.0,
             fx: None,
             shadow: None,
+            glow: None,
             synth_bold: false,
             highlight: None,
             track: 0.0,
+            kern: false,
         };
         (fm, st)
     }
@@ -2161,6 +2384,253 @@ mod tests {
             lines.iter().map(|l| l.text.as_str()).collect::<String>(),
             text
         );
+    }
+
+    /// §21.1.2.3.9 rPr@kern and the 1/576 inch the widths of characters are rounded to.
+    #[test]
+    fn widths_are_whole_eighths_and_kerning_comes_on_top() {
+        let (mut fm, mut st) = fonts_and_style();
+        for size in [10.5, 12.0, 17.0, 20.0] {
+            st.size = size;
+            st.kern = false;
+            for text in ["n", "To", "Quy trình", "AVA y,"] {
+                let w = measure(&mut fm, &st, text) * 8.0;
+                assert!((w - w.round()).abs() < 1e-6, "{text} {size}: {w}");
+            }
+        }
+        let loose = measure(&mut fm, &st, "AVAVAV");
+        st.kern = true;
+        let tight = measure(&mut fm, &st, "AVAVAV");
+        assert!(tight < loose - 1.0, "{tight} {loose}");
+        let cum = prefix_advances(&mut fm, &st, "AVAVAV");
+        assert!((cum[6] - tight).abs() < 1e-6);
+    }
+
+    /// Baselines of `n` lines of 20 pt text at `spacing`, from the top of the text.
+    fn baselines(spacing: Option<bo_model::slide::Spacing>, sizes: &[i32]) -> Vec<(f64, f64)> {
+        let (mut fm, _) = fonts_and_style();
+        let run = |sz: &i32| TextRun::Run {
+            text: "Hx".into(),
+            props: RunProps {
+                sz: Some(*sz),
+                latin: Some(TextFont {
+                    typeface: "Calibri".into(),
+                    attrs: Attrs::default(),
+                }),
+                ..RunProps::default()
+            },
+        };
+        let line = Paragraph {
+            props: Some(ParaProps {
+                ln_spc: spacing,
+                ..ParaProps::default()
+            }),
+            runs: sizes.iter().map(run).collect(),
+            end_props: None,
+        };
+        let body = TextBody {
+            body_pr: BodyProps {
+                t_ins: Some(0),
+                ..BodyProps::default()
+            },
+            list_style: None,
+            paragraphs: vec![line.clone(), line],
+        };
+        let env = TextEnv {
+            theme: None,
+            colors: bo_drawingml::color::ColorContext::default(),
+            slide_number: 1,
+            part: "",
+            rels: &[],
+            followed: &[],
+        };
+        let rect = [0.0, 0.0, 300.0, 200.0];
+        let stack = TextStyleStack::default();
+        text_geometry(&body, &body.body_pr, &stack, rect, &env, &mut fm)
+            .lines
+            .iter()
+            .map(|l| (l.baseline, l.height))
+            .collect()
+    }
+
+    /// §21.1.2.2.5 lnSpc: single spacing is 1.2 × the size whatever the font; the baseline
+    /// of closer and wider lines is measured (layout round 18).
+    #[test]
+    fn a_line_is_one_fifth_higher_than_its_text() {
+        use bo_model::slide::Spacing::{Percent, Points};
+        for (spacing, height) in [
+            (None, 24.0),
+            (Some(Percent(90_000)), 21.6),
+            (Some(Percent(150_000)), 36.0),
+            (Some(Points(3000)), 30.0),
+        ] {
+            let l = baselines(spacing, &[2000]);
+            assert!((l[0].1 - height).abs() < 1e-6, "{l:?}");
+            assert!((l[1].0 - l[0].0 - height).abs() < 1e-6, "{l:?}");
+        }
+        let at = |s| baselines(s, &[2000])[0].0;
+        let single = at(None);
+        assert!((at(Some(Percent(90_000))) - (single - 2.4)).abs() < 1e-6);
+        assert!((at(Some(Percent(50_000))) - 9.0).abs() < 1e-6);
+        assert!((at(Some(Percent(150_000))) - 27.0).abs() < 1e-6);
+        // The largest text of a line gives its height.
+        assert!((baselines(None, &[1200, 3000])[0].1 - 36.0).abs() < 1e-6);
+    }
+
+    /// Geometry of paragraphs of 14 pt text in a 70 × 240 pt shape.
+    fn shape_lines(bp: &BodyProps, algn: Option<&str>, texts: &[&str]) -> TextGeometry {
+        let (mut fm, _) = fonts_and_style();
+        let env = TextEnv {
+            theme: None,
+            colors: bo_drawingml::color::ColorContext::default(),
+            slide_number: 1,
+            part: "",
+            rels: &[],
+            followed: &[],
+        };
+        let paragraph = |t: &&str| Paragraph {
+            props: algn.map(|a| ParaProps {
+                algn: Some(a.into()),
+                ..ParaProps::default()
+            }),
+            runs: vec![TextRun::Run {
+                props: RunProps {
+                    sz: Some(1400),
+                    ..RunProps::default()
+                },
+                text: (*t).to_owned(),
+            }],
+            end_props: None,
+        };
+        let body = TextBody {
+            body_pr: bp.clone(),
+            list_style: None,
+            paragraphs: texts.iter().map(paragraph).collect(),
+        };
+        let (rect, bp) = turned_body(bp, [0.0, 0.0, 70.0, 240.0], (70.0, 240.0));
+        let stack = TextStyleStack::default();
+        text_geometry(&body, &bp, &stack, rect, &env, &mut fm)
+    }
+
+    /// §21.1.2.1.1 vert: the lines of turned text start at the sides measured on the
+    /// reference presentation app (layout round 18).
+    #[test]
+    fn turned_text_starts_at_its_side() {
+        let at = |vert: &str| {
+            let bp = BodyProps {
+                vert: Some(vert.into()),
+                ..BodyProps::default()
+            };
+            shape_lines(&bp, None, &["one", "two"])
+        };
+        // Down the page: the first column stands at the right inset, below the top one.
+        let g = at("vert");
+        assert_eq!(g.lines.len(), 2);
+        assert!((g.lines[0].top - 7.2).abs() < 1e-6 && (g.lines[0].xs[0] - 3.6).abs() < 1e-6);
+        assert!(g.lines[1].top > g.lines[0].top);
+        // Up the page: the first column at the left inset, above the bottom one.
+        let g = at("vert270");
+        assert!((g.lines[0].top - 7.2).abs() < 1e-6 && (g.lines[0].xs[0] - 3.6).abs() < 1e-6);
+        // Columns from the left, seen from the right side of the shape.
+        let g = at("mongolianVert");
+        let first = &g.lines[0];
+        assert!((first.top + first.height - (70.0 - 7.2)).abs() < 1e-6);
+        assert!(g.lines[1].top < first.top);
+        assert_eq!(g.offset_at(0.0, first.top + 1.0), 0);
+        assert_eq!(g.offset_at(0.0, g.lines[1].top + 1.0), 4);
+    }
+
+    /// §21.1.2.1.1 wrap `none`: text wider than its box is centred over it (measured).
+    #[test]
+    fn unwrapped_text_sticks_out_on_both_sides() {
+        let bp = BodyProps {
+            wrap: Some("none".into()),
+            ..BodyProps::default()
+        };
+        let ends = |algn| {
+            let g = shape_lines(&bp, Some(algn), &["much wider than its own box"]);
+            let xs = &g.lines[0].xs;
+            (xs[0], *xs.last().unwrap())
+        };
+        assert!((ends("l").0 - 7.2).abs() < 1e-6);
+        let (a, b) = ends("ctr");
+        assert!(a < 0.0 && (a + b - 70.0).abs() < 0.05, "{a} {b}");
+        let (a, b) = ends("r");
+        assert!(a < 0.0 && (b - 62.8).abs() < 0.05, "{a} {b}");
+    }
+
+    /// Lines of `paragraphs` in a box `width` points wide: their text with the bullet.
+    fn line_texts(paragraphs: Vec<Paragraph>, width: f64) -> Vec<String> {
+        let (mut fm, _) = fonts_and_style();
+        let env = TextEnv {
+            theme: None,
+            colors: bo_drawingml::color::ColorContext::default(),
+            slide_number: 1,
+            part: "",
+            rels: &[],
+            followed: &[],
+        };
+        let body = TextBody {
+            body_pr: BodyProps::default(),
+            list_style: None,
+            paragraphs,
+        };
+        let stack = TextStyleStack::default();
+        layout_all(&body, &stack, width, true, 1.0, 0.0, &env, &mut fm)
+            .iter()
+            .flat_map(|p| &p.lines)
+            .map(|l| {
+                let text = l.bullet.iter().chain(&l.pieces);
+                text.map(|p| p.text.as_str()).collect()
+            })
+            .collect()
+    }
+
+    fn sized(text: &str, sz: i32) -> TextRun {
+        TextRun::Run {
+            text: text.into(),
+            props: RunProps {
+                sz: Some(sz),
+                ..RunProps::default()
+            },
+        }
+    }
+
+    /// A line may end between two runs as it may inside one.
+    #[test]
+    fn a_line_may_end_where_a_run_does() {
+        let p = Paragraph {
+            props: None,
+            runs: vec![sized("aaaa bbbb ", 1000), sized("cccccccccccccccc", 2000)],
+            end_props: None,
+        };
+        let lines = line_texts(vec![p], 160.0);
+        assert_eq!(lines, ["aaaa bbbb ", "cccccccccccccccc"]);
+    }
+
+    /// §21.1.2.4.1 buAutoNum: a paragraph of a higher level starts the lists below it again,
+    /// numbered or not (measured, layout round 18).
+    #[test]
+    fn a_higher_paragraph_starts_deeper_lists_again() {
+        let item = |lvl: u8, numbered: bool| Paragraph {
+            props: Some(ParaProps {
+                lvl: Some(lvl),
+                bullet: Some(if numbered {
+                    Bullet::AutoNum {
+                        scheme: "arabicPeriod".into(),
+                        start_at: None,
+                    }
+                } else {
+                    Bullet::Char("-".into())
+                }),
+                ..ParaProps::default()
+            }),
+            runs: vec![sized("a", 1000)],
+            end_props: None,
+        };
+        let list = [(1, true), (1, true), (0, false), (2, false), (1, true)];
+        let lines = line_texts(list.map(|(l, n)| item(l, n)).to_vec(), 400.0);
+        assert_eq!(lines, ["1.a", "2.a", "-a", "-a", "1.a"]);
     }
 
     /// One text box holding a run of megabytes without a break opportunity (hostile
@@ -2268,6 +2738,79 @@ mod tests {
 
     fn near(a: f64, b: f64) {
         assert!((a - b).abs() < 0.05, "{a} is not {b}");
+    }
+
+    #[test]
+    fn a_glow_lies_under_all_letters_and_grows_with_their_size() {
+        let (mut fm, _) = fonts_and_style();
+        let run = |text: &str, sz: i32, glow: bool| {
+            let mut props = RunProps {
+                sz: Some(sz),
+                ..RunProps::default()
+            };
+            if glow {
+                let xml = |name: &str, attrs: &[(&str, &str)], kids: Vec<_>| {
+                    let mut e = bo_model::slide::XmlElement::new(name);
+                    e.attrs = (attrs.iter())
+                        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                        .collect();
+                    e.children = (kids.into_iter())
+                        .map(bo_model::slide::XmlNode::Element)
+                        .collect();
+                    e
+                };
+                let color = xml("a:srgbClr", &[("val", "FFC000")], Vec::new());
+                let glow = xml("a:glow", &[("rad", "127000")], vec![color]);
+                props.extra.push(bo_model::slide::Extra {
+                    key: 0,
+                    xml: xml("a:effectLst", &[], vec![glow]),
+                });
+            }
+            TextRun::Run {
+                props,
+                text: text.to_owned(),
+            }
+        };
+        let mut spread = |sz: i32| {
+            let body = TextBody {
+                body_pr: BodyProps::default(),
+                list_style: None,
+                paragraphs: vec![Paragraph {
+                    props: None,
+                    runs: vec![run("before", sz, false), run("lit", sz, true)],
+                    end_props: None,
+                }],
+            };
+            let env = TextEnv {
+                theme: None,
+                colors: bo_drawingml::color::ColorContext::default(),
+                slide_number: 1,
+                part: "",
+                rels: &[],
+                followed: &[],
+            };
+            let mut out = Vec::new();
+            let stack = TextStyleStack::default();
+            let rect = [0.0, 0.0, 900.0, 400.0];
+            super::draw_text(&body, &body.body_pr, &stack, rect, &env, &mut fm, &mut out);
+            assert!(matches!(out[0], Command::BlurPath { .. }));
+            let glows: Vec<f32> = (out.iter())
+                .filter_map(|c| match c {
+                    Command::BlurPath { spread, color, .. } => {
+                        assert_eq!(*color, Rgba(255, 192, 0, 255));
+                        Some(*spread)
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(glows.len(), 1, "only the lit run");
+            f64::from(glows[0])
+        };
+        // As measured, 10 pt of glow: 2.31, 4.07 and 6.48 pt.
+        for (sz, far) in [(2800, 2.31), (6000, 4.07), (12_000, 6.48)] {
+            let got = spread(sz);
+            assert!((got - far).abs() < 0.2, "{sz}: {got}");
+        }
     }
 
     #[test]

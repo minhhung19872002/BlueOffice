@@ -34,45 +34,50 @@ const COMMON: &[&str] = &[
     "Courier New",
 ];
 
+/// The fonts of a manager by name, then the common names it does not have.
+pub(crate) fn choices(fonts: &mut bo_text::FontManager) -> Vec<FontChoice> {
+    let mut out: Vec<FontChoice> = Vec::new();
+    for i in 0..fonts.len() {
+        let fam = fonts.info(FaceId(i as u32)).family.clone();
+        if !out.iter().any(|c| c.name.eq_ignore_ascii_case(&fam)) {
+            out.push(FontChoice {
+                name: fam,
+                substitute: None,
+                available: true,
+            });
+        }
+    }
+    // Installed OS fonts (desktop): loaded when first used.
+    for fam in fonts.system_families() {
+        if !out.iter().any(|c| c.name.eq_ignore_ascii_case(&fam)) {
+            out.push(FontChoice {
+                name: fam,
+                substitute: None,
+                available: true,
+            });
+        }
+    }
+    out.sort_by_key(|c| c.name.to_lowercase());
+    for name in COMMON {
+        if out.iter().any(|c| c.name.eq_ignore_ascii_case(name)) {
+            continue;
+        }
+        // Named without loading installed fonts (they load when a document uses them).
+        let sub = fonts.display_family(name);
+        out.push(FontChoice {
+            name: (*name).to_owned(),
+            substitute: sub,
+            available: false,
+        });
+    }
+    out
+}
+
 impl Engine {
     /// Font picker entries: loaded families first, then common names with the family
     /// that displays them.
     pub fn font_choices(&mut self) -> Vec<FontChoice> {
-        let mut out: Vec<FontChoice> = Vec::new();
-        for i in 0..self.fonts.len() {
-            let fam = self.fonts.info(FaceId(i as u32)).family.clone();
-            if !out.iter().any(|c| c.name.eq_ignore_ascii_case(&fam)) {
-                out.push(FontChoice {
-                    name: fam,
-                    substitute: None,
-                    available: true,
-                });
-            }
-        }
-        // Installed OS fonts (desktop): loaded when first used.
-        for fam in self.fonts.system_families() {
-            if !out.iter().any(|c| c.name.eq_ignore_ascii_case(&fam)) {
-                out.push(FontChoice {
-                    name: fam,
-                    substitute: None,
-                    available: true,
-                });
-            }
-        }
-        out.sort_by_key(|c| c.name.to_lowercase());
-        for name in COMMON {
-            if out.iter().any(|c| c.name.eq_ignore_ascii_case(name)) {
-                continue;
-            }
-            // Named without loading installed fonts (they load when a document uses them).
-            let sub = self.fonts.display_family(name);
-            out.push(FontChoice {
-                name: (*name).to_owned(),
-                substitute: sub,
-                available: false,
-            });
-        }
-        out
+        choices(&mut self.fonts)
     }
 
     /// Commands answered without touching the document model (header/footer editor,

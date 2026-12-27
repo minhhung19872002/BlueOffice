@@ -5,7 +5,7 @@
 //! (docs/ui/REPORT-sheet.md): grey #D4D4D4 gridlines, #E6E6E6 headers with #999999 edges,
 //! #D2D2D2 headers of the selection with green labels, a two-pixel green frame around the
 //! selection straddling the cell's gridlines, and a fill handle at its bottom-right corner.
-use crate::{Font, Input, Key, Mods, Painter, TextMeasure};
+use crate::{CutEnd, CutLink, CutPlace, Font, Input, Key, Mods, Painter, TextMeasure};
 use bo_engine::sheet::SheetCommand;
 use bo_engine::SheetEngine;
 use bo_model::sheet::{col_to_letters, CellRange, CellRef, MAX_COLS, MAX_ROWS};
@@ -454,6 +454,14 @@ pub struct SheetView {
     copied: Option<(usize, CellRange)>,
     /// The engine's copied cells are those of another window or program.
     foreign: bool,
+    /// The way to the other windows for cut cells.
+    cut_link: Option<Box<dyn CutLink>>,
+    /// Name of the cells cut here.
+    cut_name: Option<String>,
+    /// Name of the cells cut in another window that are the engine's copied ones.
+    foreign_cut: Option<String>,
+    /// What became of the ones pasted last.
+    cut_end: Option<CutEnd>,
     /// What the own copy put on the clipboard for other windows.
     own_cells: Option<u64>,
     /// The last copy failed: the clipboard still has the text of the one before.
@@ -559,6 +567,10 @@ impl SheetView {
             modified: false,
             copied: None,
             foreign: false,
+            cut_link: None,
+            cut_name: None,
+            foreign_cut: None,
+            cut_end: None,
             own_cells: None,
             copy_failed: false,
             clip_text: String::new(),
@@ -1198,7 +1210,6 @@ impl SheetView {
         self.anchor = (0, 0);
         self.extent = (0, 0);
         self.active = (0, 0);
-        self.copied = None;
         if let Some(pl) = self.layout.as_mut() {
             pl.scroll = (0.0, 0.0);
         }
@@ -1467,6 +1478,26 @@ impl SheetView {
             auto_entry: String::new(),
             auto_x: 0.0,
         });
+        self.measure_edit(m);
+    }
+
+    /// The first digit typed over a cell with a percent format brings the sign, the caret
+    /// stays before it; a sign typed there takes the place of that one.
+    fn percent_entry(&mut self, typed: &str, m: &dyn TextMeasure) {
+        let (row, col) = self.active();
+        let Some(e) = self.edit.as_mut().filter(|e| e.typed) else {
+            return;
+        };
+        if typed == "%" && e.text.get(e.caret..) == Some("%") {
+            e.text.pop();
+        } else {
+            let digits = e.text.strip_prefix(['-', '+']).unwrap_or(&e.text);
+            let first = digits.len() == 1 && digits.as_bytes()[0].is_ascii_digit();
+            if !first || e.caret != e.text.len() || !self.engine.is_percent(self.sheet, row, col) {
+                return;
+            }
+            e.text.push('%');
+        }
         self.measure_edit(m);
     }
 
@@ -1849,12 +1880,15 @@ impl SheetView {
                 self.copied = None;
                 self.copy_failed = true;
                 self.foreign = false;
+                self.cut_name = None;
                 self.clip_text.clear();
                 return String::new();
             }
         };
         self.copy_failed = false;
         self.foreign = false;
+        self.foreign_cut = None;
+        self.cut_name = (self.cut_link.as_ref().filter(|_| cut)).map(|l| l.name());
         self.copied = Some((sheet, self.range()));
         let mut out = copied["text"].as_str().unwrap_or_default().to_owned();
         out.push_str("\r\n");
@@ -1868,7 +1902,7 @@ impl SheetView {
 
     /// The cells just copied for other windows and as a table, and whether they are all there.
     pub fn copied_forms(&mut self, name: &str) -> (String, String, bool) {
-        let cmd = json!({ "cmd": "clipData", "name": name });
+        let cmd = json!({ "cmd": "clipData", "name": name, "cut": self.cut_name });
         let out = (self.engine.exec_json(&cmd.to_string()).ok())
             .and_then(|t| serde_json::from_str::<Value>(&t).ok())
             .unwrap_or_default();
@@ -1876,6 +1910,74 @@ impl SheetView {
         let data = of("data");
         self.own_cells = Some(fingerprint(&data));
         (data, of("html"), out["left"] != true)
+    }
+
+    /// The way to the other windows, for cells cut here and pasted there.
+    pub fn set_cut_link(&mut self, link: Box<dyn CutLink>) {
+        self.cut_link = Some(link);
+    }
+
+    /// Whether the cells cut as `name` are still marked here to be moved.
+    pub fn cut_held(&self, name: &str) -> bool {
+        self.edit.is_none() && self.copied.is_some() && self.cut_name.as_deref() == Some(name)
+    }
+
+    /// The cells cut as `name` are in another workbook: whether they left this one.
+    pub fn cut_taken(&mut self, name: &str, place: &CutPlace) -> bool {
+        if !self.cut_held(name) {
+            return false;
+        }
+        let CutPlace { book, to, row, col } = place;
+        let cmd = json!({ "cmd": "cutTaken", "book": book, "to": to, "row": row, "col": col });
+        let out = self.engine.exec_json(&cmd.to_string());
+        let left = out
+            .ok()
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .is_some_and(|v| v["removed"] == true);
+        self.cut_name = None;
+        self.copied = None;
+        if left {
+            self.changed();
+        } else {
+            self.redraw_all();
+        }
+        left
+    }
+
+    /// What became of the cells another window cut, once after their paste.
+    pub fn take_cut_end(&mut self) -> Option<CutEnd> {
+        self.cut_end.take()
+    }
+
+    /// Pastes the cells another window cut, then has them leave it.
+    fn paste_cut(&mut self, name: &str, book: &str) -> bool {
+        let (r, c) = self.active;
+        let cmd = json!({ "cmd": "paste", "row": r, "col": c, "range": self.rng() });
+        let Some(out) = self.query(cmd).filter(|o| !o.is_null()) else {
+            return false;
+        };
+        self.changed();
+        let at = |k: &str, or: u32| {
+            (out["range"][k].as_u64())
+                .and_then(|v| u32::try_from(v).ok())
+                .unwrap_or(or)
+        };
+        let place = CutPlace {
+            book: book.to_owned(),
+            to: (self.engine.workbook())
+                .and_then(|w| w.sheets.get(self.sheet))
+                .map(|s| s.name.clone())
+                .unwrap_or_default(),
+            row: at("r0", r),
+            col: at("c0", c),
+        };
+        let left = (self.cut_link.as_ref()).is_some_and(|l| l.taken(name, &place));
+        self.cut_end = Some(if left { CutEnd::Moved } else { CutEnd::Kept });
+        // They move once.
+        self.foreign_cut = None;
+        self.foreign = false;
+        self.clip_text.clear();
+        true
     }
 
     /// Takes the cells of another window or program as the copied ones, the best form that can
@@ -1903,9 +2005,28 @@ impl SheetView {
             html.map(|t| ("html", t)),
         ];
         for (form, content) in forms.into_iter().flatten() {
-            let cmd = json!({ "cmd": "takeClip", form: content });
-            let out = self.engine.exec_json(&cmd.to_string());
-            if out.is_ok_and(|t| t.contains("true")) {
+            let mut cmd = json!({ "cmd": "takeClip", form: content });
+            let mut take = || {
+                let out = self.engine.exec_json(&cmd.to_string()).ok()?;
+                let out: Value = serde_json::from_str(&out).ok()?;
+                let cut = out["cut"].as_str().map(str::to_owned);
+                (out["taken"] == true).then_some(cut)
+            };
+            if let Some(mut cut) = take() {
+                self.cut_end = None;
+                if let Some(name) = &cut {
+                    if !self.cut_link.as_ref().is_some_and(|l| l.held(name)) {
+                        cmd["copy"] = json!(true);
+                        let out = self.engine.exec_json(&cmd.to_string());
+                        if out.is_err() {
+                            continue;
+                        }
+                        cut = None;
+                        self.cut_end = Some(CutEnd::Copied);
+                    }
+                }
+                self.foreign_cut = cut;
+                self.cut_name = None;
                 self.foreign = true;
                 self.copied = None;
                 self.copy_failed = false;
@@ -1917,7 +2038,7 @@ impl SheetView {
 
     /// Paste: the engine's own copy when the system clipboard still holds its text, else the
     /// clipboard text (tab-separated rows) as typed input from the active cell.
-    pub fn paste(&mut self, text: Option<String>) -> bool {
+    pub fn paste(&mut self, text: Option<String>, book: &str) -> bool {
         let (r, c) = self.active;
         let ours = text
             .as_deref()
@@ -1926,6 +2047,9 @@ impl SheetView {
             return false;
         }
         let own = (self.copied.is_some() || self.foreign) && ours;
+        if let Some(name) = self.foreign_cut.clone().filter(|_| own) {
+            return self.paste_cut(&name, book);
+        }
         if own {
             let ok = self.run(json!({ "cmd": "paste", "row": r, "col": c, "range": self.rng() }));
             if ok {
@@ -1936,7 +2060,9 @@ impl SheetView {
             }
             return ok;
         }
-        let Some(t) = text else { return false };
+        let Some(t) = text.filter(|t| !t.is_empty()) else {
+            return false;
+        };
         let t = t.replace("\r\n", "\n");
         let t = t.strip_suffix('\n').unwrap_or(&t);
         let mut cells = Vec::new();
@@ -2146,6 +2272,7 @@ impl SheetView {
                     }
                 }
                 self.edit_insert(&s, m);
+                self.percent_entry(&s, m);
                 self.autocomplete(m);
                 true
             }

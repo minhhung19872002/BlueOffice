@@ -226,7 +226,15 @@ export function BlockGalleryMenu({
                 query={query}
                 onPick={(b) => {
                   close();
-                  void run({ cmd: 'insertBuildingBlock', key: b.key, page });
+                  void run({ cmd: 'insertBuildingBlock', key: b.key, page }).then((r) => {
+                    // As in word processors the caret goes to the header or footer it is in.
+                    if (r && !r.error && (g === 'header' || g === 'footer' || g === 'pageNumber'))
+                      return run({
+                        cmd: 'editHeaderFooter',
+                        page,
+                        header: g === 'header' || b.gallery === 'pgNumT',
+                      });
+                  });
                 }}
               />
             </div>

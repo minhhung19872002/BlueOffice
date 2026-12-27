@@ -28,7 +28,7 @@ import {
 } from './PageBackgroundDialogs';
 import { TocGallery } from './TocDialogs';
 import { ArtisticPanel, PictureSize, PositionPanel } from './PictureFormat';
-import { PictureBorderPanel, PictureEffectsPanel, QuickStylesPanel } from './PictureStyles';
+import { PictureBorderPanel, PictureEffectsPanel, QuickStylesStrip } from './PictureStyles';
 import { GalleryPreview, type ShowPreview } from './shapeFormat/livePreview';
 import { loadLastMargins } from './pageDefaults';
 import { lengthText } from './print/PrintTile';
@@ -361,15 +361,27 @@ export function designTab(c: DocRibbonContext): RibbonTab {
           }),
           drop('design.pageColor', 'docRibbon.pageColor', 'doc.pageColor', [], {
             menuContent: (close) => (
-              <ColorPalette
-                kind="shading"
-                value={undefined}
-                testId="page-color"
-                onPick={(hex) => {
-                  close();
-                  void c.runFocus({ cmd: 'setPageColor', color: hex });
-                }}
-              />
+              <>
+                <ColorPalette
+                  kind="shading"
+                  value={undefined}
+                  testId="page-color"
+                  onPick={(hex) => {
+                    close();
+                    void c.runFocus({ cmd: 'setPageColor', color: hex });
+                  }}
+                />
+                <MenuActions
+                  close={close}
+                  actions={[
+                    {
+                      id: 'design.fillEffects',
+                      label: t('commands.design.fillEffects'),
+                      onSelect: () => exec('design.fillEffects'),
+                    },
+                  ]}
+                />
+              </>
             ),
           }),
           big('design.pageBorders', 'docRibbon.pageBorders', 'doc.pageBorders'),
@@ -808,10 +820,15 @@ export function pictureTabGroups(c: DocRibbonContext, tools: DocPictureTools): R
       },
       smallColumns: true,
       items: [
-        drop('picture.quickStyles', 'pictureStyles.quick', 'doc.quickStyles', [], {
-          ...enabled,
-          menuContent: (close) => live(<QuickStylesPanel send={send} close={close} />),
-        }),
+        {
+          // The first looks on the ribbon itself, the arrow opening all of them.
+          ...control(
+            'picture.quickStyles',
+            t('pictureStyles.quick'),
+            live(<QuickStylesStrip send={send} count={3} disabled={!enabled.enabled} />),
+          ),
+          size: 'large',
+        },
         drop('picture.border', 'pictureStyles.border', 'doc.pictureBorder', [], {
           ...small,
           ...enabled,

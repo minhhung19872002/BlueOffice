@@ -1829,6 +1829,8 @@ export interface DesignState {
   pageColor: string | null;
   /** Theme colour of `pageColor`, as `FormatState.colorTheme`. */
   pageColorTheme?: string;
+  /** Fill effect of the page over `pageColor`. */
+  pageFill?: PageFill | null;
   /**
    * Colours of the document's theme by `ST_ThemeColor` value (§17.18.97): background 1, text 1,
    * background 2, text 2, accents 1 to 6. A colour in a command is `RRGGBB` or, for a theme

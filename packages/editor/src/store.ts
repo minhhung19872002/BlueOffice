@@ -160,6 +160,7 @@ export interface EditorState {
     | 'autoCorrect'
     | 'adminFormat'
     | 'pageBorders'
+    | 'fillEffects'
     | 'customColors'
     | 'customFonts'
     | 'customSpacing'

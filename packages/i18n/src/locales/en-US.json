@@ -700,7 +700,8 @@
       "ideas": "Design suggestions",
       "colors": "Colors",
       "fonts": "Fonts",
-      "effects": "Effects"
+      "effects": "Effects",
+      "fillEffects": "Fill Effects…"
     },
     "file": {
       "recoverUnsaved": "Recover unsaved documents",
@@ -5245,7 +5246,7 @@
   },
   "docLink": {
     "ofObject": "The selected object",
-    "title": "Insert link",
+    "title": "Insert Hyperlink",
     "edit": "Edit link…",
     "displayPlaceholder": "(the selection)",
     "displayText": "&Text to display:",
@@ -5273,7 +5274,8 @@
       "top": "Whole page"
     },
     "tipTitle": "Set Hyperlink ScreenTip",
-    "tipText": "Screen&Tip text:"
+    "tipText": "Screen&Tip text:",
+    "editTitle": "Edit Hyperlink"
   },
   "paste": {
     "title": "Paste Special",
@@ -25903,6 +25905,67 @@
       "column": "Shift cells up",
       "row": "Delete entire row",
       "wholeColumn": "Delete entire column"
+    }
+  },
+  "fillEffects": {
+    "title": "Fill Effects",
+    "pages": {
+      "gradient": "Gradient",
+      "texture": "Texture",
+      "pattern": "Pattern",
+      "picture": "Picture"
+    },
+    "colors": "Colors",
+    "one": "O&ne color",
+    "two": "&Two colors",
+    "preset": "Pre&set",
+    "color1": "Color &1:",
+    "color2": "Color &2:",
+    "darkLight": "Dar&k – Light:",
+    "presetColors": "Pr&eset colors:",
+    "styles": "Shading styles",
+    "style": {
+      "horizontal": "Hori&zontal",
+      "vertical": "&Vertical",
+      "diagonalUp": "Diagonal &up",
+      "diagonalDown": "&Diagonal down",
+      "fromCorner": "&From corner",
+      "fromCenter": "Fro&m center"
+    },
+    "variants": "Variants",
+    "variant": "Variant {{n}}",
+    "otherTexture": "&Other Texture…",
+    "foreground": "&Foreground:",
+    "background": "&Background:",
+    "selectPicture": "Se&lect Picture…",
+    "lockAspect": "Lock picture &aspect ratio",
+    "sample": "Sample:",
+    "presets": {
+      "Dawn": "Dawn",
+      "Sea": "Sea",
+      "Meadow": "Meadow",
+      "Sand": "Sand",
+      "Dusk": "Dusk",
+      "Steel": "Steel",
+      "Rose": "Rose",
+      "Lagoon": "Lagoon"
+    },
+    "textures": {
+      "paper": "Paper",
+      "recycled": "Recycled paper",
+      "linen": "Linen",
+      "canvas": "Canvas",
+      "denim": "Denim",
+      "sand": "Sand",
+      "granite": "Granite",
+      "whiteMarble": "White marble",
+      "greenMarble": "Green marble",
+      "oak": "Oak",
+      "walnut": "Walnut",
+      "cork": "Cork",
+      "water": "Water",
+      "felt": "Felt",
+      "dew": "Dew"
     }
   }
 }

@@ -506,6 +506,7 @@ import { CombineCharsDialog, PhoneticGuideDialog } from './FontEffectsDialog';
 import { PageNumberMenu } from './PageNumberMenu';
 import { PageSetupDialog } from './PageSetupDialog';
 import { InsertTableDialog, TablePropertiesDialog } from './TableDialogs';
+import { FillEffectsDialog } from './FillEffectsDialog';
 import { isReferenceDialog, ReferenceDialog } from './ReferenceDialogs';
 import { CitationDialog, isCitationDialog, errorKey as citeErrorKey } from './CitationDialogs';
 import { pageBoxIn, Rulers, setupOf, type PageBox } from './Ruler';
@@ -3430,6 +3431,11 @@ function EditorInner({
       id: 'design.pageBorders',
       isEnabled: hasDoc,
       run: () => store.setState({ dialog: 'pageBorders' }),
+    });
+    r.register({
+      id: 'design.fillEffects',
+      isEnabled: hasDoc,
+      run: () => store.setState({ dialog: 'fillEffects' }),
     });
     for (const [id, dialog] of [
       ['design.customColors', 'customColors'],
@@ -9065,6 +9071,17 @@ function EditorInner({
                 query={queryCommand}
                 shading={state.edit?.format?.shading ?? null}
                 onClose={closeDialog}
+              />
+            )}
+            {state.dialog === 'fillEffects' && (
+              <FillEffectsDialog
+                run={runCommand}
+                query={queryCommand}
+                onClose={closeDialog}
+                pickPicture={async () => {
+                  const f = await platform.files.openFile(['.png', '.jpg', '.jpeg', '.gif']);
+                  return f ? { name: f.name, base64: bytesToBase64(f.bytes) } : null;
+                }}
               />
             )}
             {state.dialog === 'customColors' && (

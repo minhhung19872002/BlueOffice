@@ -700,7 +700,8 @@
       "ideas": "Gợi ý thiết kế",
       "colors": "Màu",
       "fonts": "Phông",
-      "effects": "Hiệu ứng"
+      "effects": "Hiệu ứng",
+      "fillEffects": "Hiệu ứng nền…"
     },
     "file": {
       "recoverUnsaved": "Khôi phục tài liệu chưa lưu",
@@ -5273,7 +5274,8 @@
       "top": "Cả trang"
     },
     "tipTitle": "Đặt chú giải cho liên kết",
-    "tipText": "&Nội dung chú giải:"
+    "tipText": "&Nội dung chú giải:",
+    "editTitle": "Sửa liên kết"
   },
   "paste": {
     "title": "Dán đặc biệt",
@@ -25903,6 +25905,67 @@
       "column": "Đẩy ô lên",
       "row": "Xoá cả hàng",
       "wholeColumn": "Xoá cả cột"
+    }
+  },
+  "fillEffects": {
+    "title": "Hiệu ứng nền",
+    "pages": {
+      "gradient": "Chuyển màu",
+      "texture": "Chất liệu",
+      "pattern": "Mẫu tô",
+      "picture": "Ảnh"
+    },
+    "colors": "Màu",
+    "one": "&Một màu",
+    "two": "&Hai màu",
+    "preset": "&Dựng sẵn",
+    "color1": "Màu &1:",
+    "color2": "Màu &2:",
+    "darkLight": "&Tối – Sáng:",
+    "presetColors": "&Bộ màu:",
+    "styles": "Hướng chuyển màu",
+    "style": {
+      "horizontal": "&Ngang",
+      "vertical": "D&ọc",
+      "diagonalUp": "Chéo &lên",
+      "diagonalDown": "Chéo &xuống",
+      "fromCorner": "Từ &góc",
+      "fromCenter": "Từ tâ&m"
+    },
+    "variants": "Biến thể",
+    "variant": "Biến thể {{n}}",
+    "otherTexture": "&Chất liệu khác…",
+    "foreground": "Màu &nét:",
+    "background": "Màu nề&n:",
+    "selectPicture": "&Chọn ảnh…",
+    "lockAspect": "&Giữ tỉ lệ ảnh",
+    "sample": "Mẫu:",
+    "presets": {
+      "Dawn": "Bình minh",
+      "Sea": "Biển",
+      "Meadow": "Đồng cỏ",
+      "Sand": "Cát",
+      "Dusk": "Hoàng hôn",
+      "Steel": "Thép",
+      "Rose": "Hoa hồng",
+      "Lagoon": "Đầm phá"
+    },
+    "textures": {
+      "paper": "Giấy",
+      "recycled": "Giấy tái chế",
+      "linen": "Vải lanh",
+      "canvas": "Vải bố",
+      "denim": "Vải bò",
+      "sand": "Cát",
+      "granite": "Đá hoa cương",
+      "whiteMarble": "Cẩm thạch trắng",
+      "greenMarble": "Cẩm thạch xanh",
+      "oak": "Gỗ sồi",
+      "walnut": "Gỗ óc chó",
+      "cork": "Bần",
+      "water": "Nước",
+      "felt": "Dạ",
+      "dew": "Sương"
     }
   }
 }

@@ -5,12 +5,12 @@
 #![allow(clippy::unwrap_used)]
 
 use bo_engine::SheetEngine;
-use bo_formula::{format, offset_relative, parse};
+use bo_formula::{format, offset_relative, parse, same_name, Expr, RefKind};
 use bo_model::sheet::{
     Cell, CellRange, CellRef, CellValue, Formula, FormulaKind, Workbook, Worksheet,
 };
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The formula `text` of the first cell of `range` filled over it.
 fn fill(ws: &mut Worksheet, range: &str, text: &str, si: Option<u32>) {
@@ -161,7 +161,7 @@ fn every_edit_treats_a_shared_formula_like_others() {
         ),
         (
             "fill down",
-            vec![json!({ "cmd": "fillDir", "sheet": 0, "range": rng("D5:E8"), "dir": "down" })],
+            vec![json!({ "cmd": "fillDir", "sheet": 0, "range": rng("B5:E8"), "dir": "down" })],
         ),
         (
             "sort",
@@ -296,46 +296,64 @@ fn arrays_and_data_tables_move_whole() {
     assert_eq!(all(&e), after);
 }
 
-/// Functions whose result says where cells are or how many there are, or changes by itself.
-const ABOUT_PLACES: &[&str] = &[
-    "ROW",
-    "COLUMN",
-    "ADDRESS",
-    "OFFSET",
-    "INDIRECT",
-    "CELL",
-    "INDEX",
-    "MATCH",
-    "LOOKUP",
-    "NOW",
-    "TODAY",
-    "RAND",
-    "COUNTBLANK",
-    "FORMULATEXT",
-    "SEQUENCE",
-    "CHOOSECOLS",
-    "TAKE",
-    "DROP",
-    "AREAS",
-    "INFO",
-    "SHEET",
-    "FORECAST",
-    "TOCOL",
-    "WRAP",
-    "STACK",
-    "UNIQUE",
-    "SORT",
-    "FILTER",
-    "TRANSPOSE",
-    "MMULT",
-    "ARRAYTOTEXT",
-    "TEXTJOIN",
-    "GETPIVOTDATA",
-    "CUBE",
-    "IMAGE",
-    "SUBTOTAL",
-    "AGGREGATE",
-];
+/// Functions whose result says where cells are or how many there are (blank ones too).
+const ABOUT_PLACES: &str = "ROW COLUMN ADDRESS OFFSET INDIRECT CELL INDEX MATCH LOOKUP COUNTBLANK \
+    FORMULATEXT CHOOSE TAKE DROP AREAS SHEET TOCOL TOROW WRAP STACK UNIQUE SORT FILTER TRANSPOSE \
+    MMULT MINVERSE MDETERM ARRAYTOTEXT TEXTJOIN EXPAND GETPIVOTDATA IMAGE";
+/// Functions whose result changes by itself.
+const VOLATILE: &str = "NOW TODAY RAND INFO";
+
+/// The formulas that call one of `functions`, or read the result of one that does.
+fn calling(cells: &Cells, sheets: &[String], functions: &str) -> BTreeSet<(usize, u32, u32)> {
+    let mut out = BTreeSet::new();
+    let mut reads: Vec<((usize, u32, u32), Vec<(usize, CellRange)>)> = Vec::new();
+    for (&at, (text, _)) in cells.iter().filter(|(_, c)| !c.0.is_empty()) {
+        let (mut areas, mut known) = (Vec::new(), true);
+        match parse(text) {
+            Ok(e) => e.walk(&mut |e| match e {
+                Expr::Ref(r) => {
+                    let sheet = r.sheet.as_ref().map_or(Some(at.0), |s| {
+                        let one = s.last.is_none();
+                        (sheets.iter().position(|n| same_name(n, &s.first))).filter(|_| one)
+                    });
+                    let (a, b) = match r.kind {
+                        RefKind::Cell(a) => ((a.row, a.col), (a.row, a.col)),
+                        RefKind::Range(a, b) => ((a.row, a.col), (b.row, b.col)),
+                        RefKind::Rows { first, last, .. } => ((first, 0), (last, u32::MAX)),
+                        RefKind::Cols { first, last, .. } => ((0, first), (u32::MAX, last)),
+                    };
+                    let area = CellRange::new(CellRef::new(a.0, a.1), CellRef::new(b.0, b.1));
+                    match sheet {
+                        Some(s) => areas.push((s, area)),
+                        None => known = false,
+                    }
+                }
+                Expr::Name { .. } | Expr::Structured(_) => known = false,
+                _ => {}
+            }),
+            Err(_) => known = false,
+        }
+        if !known || functions.split_whitespace().any(|f| text.contains(f)) {
+            out.insert(at);
+        } else {
+            reads.push((at, areas));
+        }
+    }
+    loop {
+        let n = out.len();
+        for (at, areas) in &reads {
+            let reads_one = |(s, area): &(usize, CellRange)| {
+                (out.iter()).any(|&(os, r, c)| os == *s && area.contains(CellRef::new(r, c)))
+            };
+            if areas.iter().any(reads_one) {
+                out.insert(*at);
+            }
+        }
+        if out.len() == n {
+            return out;
+        }
+    }
+}
 
 // A row or column inserted changes no result, and deleting it again gives the workbook back.
 #[test]
@@ -346,48 +364,57 @@ fn rows_and_columns_inserted_into_the_corpus_change_no_result() {
         .filter(|p| p.extension().is_some_and(|x| x == "xlsx"))
         .collect();
     files.sort();
-    let (mut tried, mut wrong) = (0, Vec::new());
+    let (mut tried, mut compared, mut wrong) = (0, 0, Vec::new());
     for file in files {
         let name = file.file_name().unwrap().to_string_lossy().into_owned();
         let bytes = std::fs::read(&file).unwrap();
         let mut e = open(&bytes);
         let before = cells(&e);
-        let sheets = e.workbook().unwrap().sheets.len();
-        // Results that may differ, and what reads them.
-        let places = |t: &str| ABOUT_PLACES.iter().any(|f| t.contains(f));
-        let loose = before.values().any(|(t, _)| places(t));
-        for s in 0..sheets {
+        let sheets: Vec<String> = (e.workbook().unwrap().sheets.iter())
+            .map(|s| s.name.clone())
+            .collect();
+        let places = calling(&before, &sheets, &format!("{ABOUT_PLACES} {VOLATILE}"));
+        let volatile = calling(&before, &[], VOLATILE);
+        for s in 0..sheets.len() {
             for (rows, at) in [(true, 1), (true, 3), (true, 6), (false, 1), (false, 3)] {
                 if e.structural(s, rows, at, 1, false).is_err() {
                     continue;
                 }
                 tried += 1;
                 let what = format!("{name} sheet {s} rows {rows} at {at}");
-                if !loose {
-                    let now = cells(&e);
-                    for ((si, r, c), (text, value)) in &before {
-                        let to = |x: u32, moves: bool| x + u32::from(moves && *si == s && x >= at);
-                        let new = now.get(&(*si, to(*r, rows), to(*c, !rows)));
-                        if !text.is_empty() && new.map(|n| &n.1) != Some(value) {
-                            wrong.push(format!("{what}: {si} {r} {c} {text} {value}, now {new:?}"));
-                        }
+                let now = cells(&e);
+                for (k @ &(si, r, c), (text, value)) in &before {
+                    if text.is_empty() || places.contains(k) {
+                        continue;
+                    }
+                    compared += 1;
+                    let to = |x: u32, moves: bool| x + u32::from(moves && si == s && x >= at);
+                    let new = now.get(&(si, to(r, rows), to(c, !rows)));
+                    if new.map(|n| &n.1) != Some(value) {
+                        wrong.push(format!("{what}: {k:?} {text} {value}, now {new:?}"));
                     }
                 }
                 e.structural(s, rows, at, 1, true).unwrap();
                 let back = cells(&e);
-                let changed = differences(&before, &back);
-                if !loose && !changed.is_empty() {
+                let kept = |c: &Cells| -> Cells {
+                    (c.iter().filter(|(k, _)| !volatile.contains(k)))
+                        .map(|(k, v)| (*k, v.clone()))
+                        .collect()
+                };
+                let changed = differences(&kept(&before), &kept(&back));
+                if !changed.is_empty() {
                     wrong.push(format!("{what} and deleted: {changed:?}"));
                     e = open(&bytes);
                 }
             }
         }
     }
-    assert!(tried > 1000, "{tried}");
+    println!("{tried} changes, {compared} results compared");
+    assert!(tried > 1000 && compared > 10_000, "{tried} {compared}");
     assert!(
         wrong.is_empty(),
         "{} of {tried}\n{}",
         wrong.len(),
-        wrong[..wrong.len().min(60)].join("\n")
+        wrong[..wrong.len().min(80)].join("\n")
     );
 }

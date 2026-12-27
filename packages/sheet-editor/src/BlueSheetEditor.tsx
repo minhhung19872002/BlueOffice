@@ -1126,11 +1126,15 @@ function SheetEditorInner({
   }, [selection]);
   const [scroll, setScroll] = useState({ x: 0, y: 0 });
   const [size, setSize] = useState({ w: 800, h: 500 });
-  const [content, setContent] = useState<{ w: number; h: number; sheet: number | null }>({
-    w: 2000,
-    h: 4000,
-    sheet: null,
-  });
+  /** Size of the sheet in points, with room for the view, and the `scale` it was worked out for. */
+  const [content, setContent] = useState<{
+    w: number;
+    h: number;
+    sheet: number | null;
+    scale: number;
+  }>({ w: 2000, h: 4000, sheet: null, scale: 0 });
+  /** The sheet whose own zoom is the one shown, as `loadSeq:sheet`. */
+  const [zoomed, setZoomed] = useState('');
   const [zoom, setZoom] = useState(1);
   const [edit, setEdit] = useState<EditState | null>(null);
   const [barText, setBarText] = useState('');
@@ -1517,12 +1521,13 @@ function SheetEditorInner({
     [t],
   );
 
-  /** Room for cells gone to past the used ones, in points. */
-  const room = useRef<{ sheet: number; w: number; h: number } | null>(null);
+  /** Where a sheet is scrolled to, maybe past its used cells: there is room for the view there. */
+  const room = useRef<{ sheet: number; x: number; y: number } | null>(null);
   const makeRoom = useCallback(
     (to: number, at: { x: number; y: number }) => {
+      room.current = { sheet: to, ...at };
+      // Another sheet has a zoom of its own: its room is made once it is shown.
       const [w, h] = [at.x + size.w / scale, at.y + size.h / scale];
-      room.current = { sheet: to, w, h };
       setContent((c) => ({ ...c, w: Math.max(c.w, w), h: Math.max(c.h, h) }));
     },
     [size, scale],
@@ -1542,7 +1547,11 @@ function SheetEditorInner({
     scroll,
     scale,
     scroller: scrollerRef,
-    laidOut: content.sheet,
+    // A place in points is a place in pixels once the sheet has its zoom.
+    laidOut:
+      content.scale === scale && (loadSeq === 0 || zoomed === `${loadSeq}:${sheet}`)
+        ? content.sheet
+        : null,
     makeRoom,
   });
   /** The workbook as a file, with the places its sheets are at. */
@@ -1730,10 +1739,12 @@ function SheetEditorInner({
         setContent((c) => {
           // A view past the used cells stays where it is.
           const seen = el && c.sheet === sheet;
+          const [vw, vh] = el ? [el.clientWidth / scale, el.clientHeight / scale] : [0, 0];
           return {
-            w: Math.max(w, more?.w ?? 0, seen ? (scrolledX(el) + el.clientWidth) / scale : 0),
-            h: Math.max(h, more?.h ?? 0, seen ? (el.scrollTop + el.clientHeight) / scale : 0),
+            w: Math.max(w, more ? more.x + vw : 0, seen ? scrolledX(el) / scale + vw : 0),
+            h: Math.max(h, more ? more.y + vh : 0, seen ? el.scrollTop / scale + vh : 0),
             sheet,
+            scale,
           };
         });
       })
@@ -2802,6 +2813,7 @@ function SheetEditorInner({
     loadKey: loadSeq,
     zoom,
     setZoom,
+    onZoomed: setZoomed,
     exec,
   });
   const {
@@ -9720,7 +9732,9 @@ function SheetEditorInner({
           rows={barExpanded ? 4 : 1}
           data-expanded={barExpanded || undefined}
           aria-label={t('sheetEditor.formulaBar')}
-          value={fnArgs ? fnText : object !== null && !edit ? '' : barText}
+          // A text box holds line feeds only: with the carriage returns of a file, leaving it
+          // would look like typing.
+          value={fnArgs ? fnText : object !== null && !edit ? '' : barText.replace(/\r\n?/g, '\n')}
           readOnly={object !== null && !edit}
           disabled={windowHidden}
           spellCheck={false}

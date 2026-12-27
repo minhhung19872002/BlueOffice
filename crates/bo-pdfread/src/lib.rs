@@ -1718,6 +1718,8 @@ mod paragraph_tests;
 #[cfg(test)]
 mod render13_tests;
 #[cfg(test)]
+mod round38_tests;
+#[cfg(test)]
 mod templates_tests;
 #[cfg(test)]
 mod tests;

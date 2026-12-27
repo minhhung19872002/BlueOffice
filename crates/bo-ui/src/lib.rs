@@ -91,6 +91,7 @@ mod editor_dlg8;
 #[cfg(test)]
 mod editor_dlg8_tests;
 mod editor_dlg8b;
+mod editor_draw38;
 mod editor_edit;
 mod editor_edit10;
 mod editor_fields11;
@@ -168,6 +169,7 @@ mod editor_round7_tests;
 mod editor_round9_tests;
 mod editor_run29;
 mod editor_scan36;
+mod editor_scan38;
 mod editor_selhi9;
 mod editor_setup20;
 mod editor_shapes11;

@@ -11,7 +11,7 @@ use crate::store::Document;
 use crate::{RenderOptions, TextChar};
 use bo_render::{BlendMode, Command, Glyph, GradientStop, Paint, PathSeg, Rgba, SoftMask, Stroke};
 use bo_text::FontManager;
-use lopdf::{Dictionary, Object, ObjectId};
+use lopdf::{Dictionary, Object, ObjectId, Stream};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -1682,11 +1682,26 @@ impl<'s, 'a> Interp<'s, 'a> {
         let Some(Object::Stream(s)) = id.and_then(|i| doc.get_object(i).ok()) else {
             return;
         };
-        if let Ok(oc) = s.dict.get(b"OC") {
-            if self.ocg_off(oc) {
-                return;
-            }
+        let veil = s.dict.get(b"OC").ok().and_then(|oc| self.oc_veil(Some(oc)));
+        let Some(group) = veil else {
+            self.draw_xobject(id, s);
+            return;
+        };
+        // On a hidden layer: only what it says is noted, to be found.
+        if s.dict
+            .get(b"Subtype")
+            .is_ok_and(|n| n.as_name().ok() == Some(b"Form"))
+        {
+            self.veils.push(group);
+            self.hidden_depth += 1;
+            self.draw_xobject(id, s);
+            self.hidden_depth -= 1;
+            self.veils.pop();
         }
+    }
+
+    fn draw_xobject(&mut self, id: Option<ObjectId>, s: &'a Stream) {
+        let doc = self.doc();
         match s.dict.get(b"Subtype").and_then(Object::as_name) {
             Ok(b"Image") => {
                 if self.hidden() || self.sh.images.scale < 0.0 {

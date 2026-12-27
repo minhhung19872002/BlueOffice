@@ -1482,3 +1482,45 @@ fn large_chart_text_is_kerned() {
     c.plots[0].kind = ChartKind::Waterfall;
     assert!(!is_kerned(&c, 14.0));
 }
+
+/// The line around the parts of a treemap and a sunburst, and around their keys: 1.5 pt white for a
+/// new chart, else as the style of the file says (measured with nine and eight styles).
+#[test]
+fn parts_of_a_tree_are_outlined_as_the_style_says() {
+    use bo_model::sheet::ChartColor;
+    for kind in ["treemap", "sunburst"] {
+        let mut c = as_inserted(chart(kind, &["a", "b"], &[&[10.0, 20.0]]));
+        c.plots[0].series[0].levels = vec![vec!["a".into(), "b".into()]];
+        c.legend = Some("t".into());
+        let lines = |c: &Chart| -> Vec<Option<(Rgba, f32)>> {
+            let own = [default_color(None, 0), default_color(None, 1)];
+            let (cmds, _) = drawn(c);
+            let mut v = Vec::new();
+            for cmd in &cmds {
+                match cmd {
+                    Command::Path {
+                        fill: Some(bo_render::Paint::Solid { color }),
+                        stroke,
+                        ..
+                    } if own.contains(color) => {
+                        v.push(stroke.as_ref().map(|s| (s.color, s.width)));
+                    }
+                    Command::FillRect { color, .. } if own.contains(color) => v.push(None),
+                    _ => {}
+                }
+            }
+            v
+        };
+        // Two keys and two parts.
+        assert_eq!(lines(&c), [Some((Rgba(255, 255, 255, 255), 1.5)); 4]);
+        c.format.part_line = Some((None, 9_525));
+        assert_eq!(lines(&c), [None; 4]);
+        c.format.part_line = Some((Some(ChartColor::Rgb(0)), 9_525));
+        assert_eq!(lines(&c), [Some((Rgba(0, 0, 0, 255), 0.75)); 4]);
+        let half = ChartColor::SchemeMod("phClr".into(), vec![("alpha".into(), 50_000)]);
+        c.format.part_line = Some((Some(half), 9_525));
+        let first = lines(&c)[0].map(|l| l.0);
+        let Rgba(r, g, b, _) = default_color(None, 0);
+        assert_eq!(first, Some(Rgba(r, g, b, 128)));
+    }
+}

@@ -6,6 +6,7 @@ use crate::editor_dlg8::FormWhat;
 use crate::editor_form8::{button, label, Form, On};
 use crate::editor_more::blank_pdf_sized;
 use crate::editor_policies36::Dlg36;
+use crate::editor_scan38::{treated, Preset};
 use crate::editor_window::EditorWindow;
 use crate::reader_window::ReaderRequest;
 use bo_pdfread::{NewImage, PdfDocument, SaveOptions};
@@ -30,6 +31,10 @@ pub(crate) struct Scan36 {
     pages: Vec<Vec<u8>>,
     /// A picture could not be read.
     bad: bool,
+    /// What the preset does with them.
+    preset: Option<Preset>,
+    /// Blank pages it left out.
+    blank: usize,
 }
 
 /// Dots per inch the file says it was scanned at (JFIF 1.02; PNG §11.3.5.3 pHYs; BMP info
@@ -109,6 +114,29 @@ fn packed(img: codecs::Rgba) -> Option<Vec<u8>> {
     }
 }
 
+/// The page of `b` as `p` wants it, none in it when it is left out as blank.
+fn preset_pdf(b: &[u8], p: &Preset) -> Option<Option<Vec<u8>>> {
+    let img = if codecs::kind(b).is_some() {
+        codecs::decode(b)?
+    } else {
+        let (width, height, pixels) = bo_raster::decode_premultiplied(b)?;
+        codecs::Rgba {
+            width,
+            height,
+            pixels,
+        }
+    };
+    let dpi = dpi_of(b, img.width);
+    let Some((img, dpi)) = treated(img, dpi, p) else {
+        return Some(None);
+    };
+    let (w, h) = (
+        img.width as f32 * 72.0 / dpi,
+        img.height as f32 * 72.0 / dpi,
+    );
+    sheet_pdf(&packed(img)?, w, h).map(Some)
+}
+
 /// A page of the size of the sheet with the scanned picture `b` on it.
 pub(crate) fn scan_pdf(b: &[u8]) -> Option<Vec<u8>> {
     let made;
@@ -120,7 +148,10 @@ pub(crate) fn scan_pdf(b: &[u8]) -> Option<Vec<u8>> {
     };
     let (w, h) = bo_pdfread::image_size(picture)?;
     let k = 72.0 / dpi_of(b, w);
-    let (pw, ph) = (w as f32 * k, h as f32 * k);
+    sheet_pdf(picture, w as f32 * k, h as f32 * k)
+}
+
+fn sheet_pdf(picture: &[u8], pw: f32, ph: f32) -> Option<Vec<u8>> {
     let mut doc = PdfDocument::open(blank_pdf_sized(pw, ph), bo_pdfread::standard_fonts()).ok()?;
     doc.add_image(0, [0.0, 0.0, pw, ph], NewImage(picture))
         .ok()?;
@@ -143,14 +174,32 @@ fn joined(pages: &[Vec<u8>]) -> Result<Vec<u8>, String> {
 impl EditorWindow {
     /// From Scanner in one of its places; false when `cmd` is another one.
     pub(crate) fn scan36_command(&mut self, cmd: &str) -> bool {
+        let mut preset = None;
         let to = match cmd {
-            "ed.scanner" | "conv.scanner" => To::New,
+            "ed.scanner" => {
+                self.scan_menu38("ed.scanner");
+                return true;
+            }
+            "conv.scanner" => {
+                self.scan_menu38("conv.scanner");
+                return true;
+            }
+            "scan38.manage" => {
+                self.manage38();
+                return true;
+            }
+            "scan38.go" => To::New,
+            c if c.starts_with("scan38.use.") => {
+                preset = self.preset38(c);
+                To::New
+            }
             "org9.insertScanner" => To::Page(self.insert_at()),
             "comb9.addScanner" => To::Combine,
             _ => return false,
         };
         self.scan36 = Scan36 {
             to,
+            preset,
             ..Scan36::default()
         };
         self.push(ReaderRequest::Command("host.scan".into()));
@@ -160,16 +209,31 @@ impl EditorWindow {
     /// A scanned picture, or the end of them (with what went wrong).
     pub(crate) fn scan36_picked(&mut self, purpose: &str, bytes: &[u8]) -> bool {
         match purpose {
-            "scan36" => match scan_pdf(bytes) {
-                Some(p) => self.scan36.pages.push(p),
-                None => self.scan36.bad = true,
-            },
+            "scan36" => {
+                let page = match &self.scan36.preset {
+                    Some(p) => preset_pdf(bytes, p),
+                    None => scan_pdf(bytes).map(Some),
+                };
+                match page {
+                    Some(Some(p)) => self.scan36.pages.push(p),
+                    Some(None) => self.scan36.blank += 1,
+                    None => self.scan36.bad = true,
+                }
+            }
             "scan36done" => {
                 let mut said = String::from_utf8_lossy(bytes).into_owned();
                 if said == "none" {
                     said = self.t("pdfScan36.none");
                 } else if std::mem::take(&mut self.scan36.bad) {
                     said = self.t("pdfScan36.unread");
+                }
+                let asks = self.scan36.preset.as_ref().is_none_or(|p| p.more);
+                if said.is_empty() && self.scan36.blank > 0 {
+                    let n = self.scan36.blank.to_string();
+                    said = self.t("pdfScan38.left").replace("{{n}}", &n);
+                } else if said.is_empty() && !asks && !self.scan36.pages.is_empty() {
+                    self.keep36();
+                    return true;
                 }
                 if self.scan36.pages.is_empty() {
                     // Cancelled, or nothing came.
@@ -219,24 +283,27 @@ impl EditorWindow {
         self.form8.pop();
         match id {
             "more" => self.push(ReaderRequest::Command("host.scan".into())),
-            "ok" => {
-                let s = std::mem::take(&mut self.scan36);
-                let name = format!("{}.pdf", self.t("pdfScan36.name"));
-                match (joined(&s.pages), s.to) {
-                    (Ok(bytes), To::New) => {
-                        self.push(ReaderRequest::OpenDocument { name, bytes });
-                    }
-                    (Ok(bytes), To::Page(at)) => {
-                        let at = Some(at);
-                        self.put29(Put29::Insert { at, name }, bytes);
-                    }
-                    (Ok(bytes), To::Combine) => {
-                        self.combine9_file_picked("combine9", &name, &bytes);
-                    }
-                    (Err(e), _) => self.set_status(&e),
-                }
-            }
+            "ok" => self.keep36(),
             _ => self.scan36 = Scan36::default(),
+        }
+    }
+
+    /// The scanned pages go where they are wanted.
+    fn keep36(&mut self) {
+        let s = std::mem::take(&mut self.scan36);
+        let name = format!("{}.pdf", self.t("pdfScan36.name"));
+        match (joined(&s.pages), s.to) {
+            (Ok(bytes), To::New) => {
+                self.push(ReaderRequest::OpenDocument { name, bytes });
+            }
+            (Ok(bytes), To::Page(at)) => {
+                let at = Some(at);
+                self.put29(Put29::Insert { at, name }, bytes);
+            }
+            (Ok(bytes), To::Combine) => {
+                self.combine9_file_picked("combine9", &name, &bytes);
+            }
+            (Err(e), _) => self.set_status(&e),
         }
     }
 }

@@ -596,7 +596,7 @@ impl EditorWindow {
         }
     }
 
-    fn page_done(&mut self, page: usize, r: Result<(), String>) {
+    pub(crate) fn page_done(&mut self, page: usize, r: Result<(), String>) {
         match r {
             Ok(()) => {
                 if let Some(v) = self.r.view_mut() {

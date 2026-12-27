@@ -548,6 +548,8 @@ pub struct EditorWindow {
     pub(crate) policies36: crate::editor_policies36::Policies36,
     pub(crate) import37: crate::editor_import37::Import37,
     pub(crate) scan36: crate::editor_scan36::Scan36,
+    pub(crate) scans38: crate::editor_scan38::Scans38,
+    pub(crate) draw38: crate::editor_draw38::Draw38,
     /// The types of attachments were read (`editor_types36`).
     pub(crate) types_read36: bool,
     /// Password Protection permissions: print, copy, change, comment.
@@ -683,6 +685,8 @@ impl EditorWindow {
             policies36: crate::editor_policies36::Policies36::default(),
             import37: crate::editor_import37::Import37::default(),
             scan36: crate::editor_scan36::Scan36::default(),
+            scans38: crate::editor_scan38::Scans38::default(),
+            draw38: crate::editor_draw38::Draw38::default(),
             types_read36: false,
             perm8: (true, true, true, true),
             comment_pane8: false,
@@ -2380,6 +2384,7 @@ impl EditorWindow {
         // Round 9: selected text of the paragraph being typed goes into the page image.
         self.sync_text_mark9();
         let folio = self.prepare_folio29(store) | self.prepare_import37(store);
+        let folio = folio | self.prepare_draw38(store);
         self.r.prepare(store) || closed || folio
     }
 

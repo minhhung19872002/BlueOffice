@@ -1598,6 +1598,13 @@ impl EditorWindow {
         if self.preflight20_wheel(input) {
             return true;
         }
+        if self.draw38.over_form(self.colors17.is_some()) {
+            // More Colors lies over the sheet.
+            return false;
+        }
+        if self.draw38_input(input) {
+            return true;
+        }
         let Some((f, _)) = self.form8.last_mut() else {
             return false;
         };
@@ -1630,6 +1637,7 @@ impl EditorWindow {
         self.c18_after_input();
         if out != FormOut::Kept {
             self.action_after_input28();
+            self.draw38_after_input();
             self.index_list_refill29();
         }
         // Round 11: the field Properties dialog shows the page and rows its values call for.
@@ -1773,6 +1781,7 @@ impl EditorWindow {
             paint_preview(p, f, what, scale, img);
         }
         self.paint_import37(p);
+        self.paint_draw38(p);
     }
 }
 

@@ -23,6 +23,12 @@ pub(crate) enum Dlg36 {
     Password,
     /// More pages from the scanner (`editor_scan36`).
     Scan,
+    /// Manage Scan Presets, and one of them (`editor_scan38`).
+    Scans,
+    ScanPreset,
+    /// The size of a new picture, and the sheet to draw it on (`editor_draw38`).
+    DrawSize,
+    Draw,
     /// Merge this layer into another, and what it is (`editor_layers36`).
     MergeLayer(usize),
     Layer(usize),
@@ -608,6 +614,9 @@ impl EditorWindow {
             (Dlg36::Name, "ok") => self.name_ok36(),
             (Dlg36::Password, "ok") => self.plan_ok36(),
             (Dlg36::Scan, _) => self.scan36_button(id),
+            (Dlg36::Scans, _) => self.manage38_button(id, row),
+            (Dlg36::ScanPreset, _) => self.preset38_button(id),
+            (Dlg36::DrawSize | Dlg36::Draw, _) => self.draw38_button(what, id),
             (Dlg36::MergeLayer(_) | Dlg36::Layer(_), "ok") => self.layers36_ok(what),
             (Dlg36::Import, "browse" | "ok" | "cancel") => self.import37_button(id),
             (Dlg36::Types, "ask" | "always" | "never" | "add" | "remove") => {

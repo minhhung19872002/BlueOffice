@@ -171,10 +171,14 @@ impl ReaderWindow {
             (self.search_text.clone(), TEXT)
         };
         let sty = s[1] + ((s[3] - sst.size * 1.33) / 2.0).round();
+        let room = self.box_room38();
+        p.push_clip(s[0], s[1], room, s[3]);
         p.text(&stext, s[0] + self.px(33.6), sty, sst, scol);
         if self.search_focus {
             let cx = s[0] + self.px(33.6) + self.width_of(&self.search_text, sst) + 1.0;
-            p.fill_rect(cx.round(), sty, 1.0, sst.size * 1.33, TEXT);
+            let cx = cx.round().min(s[0] + room - 1.0);
+            p.fill_rect(cx, sty, 1.0, sst.size * 1.33, TEXT);
         }
+        p.pop_clip();
     }
 }

@@ -93,6 +93,9 @@ mod r14;
 mod bars30;
 #[path = "reader_box30_win.rs"]
 mod box30;
+// The buttons in BlueEditor's Find box (round 38).
+#[path = "reader_box38_win.rs"]
+mod box38;
 #[path = "reader_r15_win.rs"]
 mod r15;
 // Shift+Space, Ctrl+Shift+N and the note Format pane, triple click, auto-scroll, UIA text
@@ -2126,6 +2129,9 @@ impl ReaderWindow {
         }
         if let Some(redraw) = self.route16(&input, m) {
             return redraw;
+        }
+        if self.route_box38(&input) {
+            return true;
         }
         if let Some(redraw) = self.route_box30(&input, m) {
             return redraw;
@@ -4229,6 +4235,7 @@ impl ReaderWindow {
                 let tw = self.px(self.thumb_w9());
                 let label_st = self.style(16.0, false);
                 let mut rows = Vec::new();
+                let ribbons = self.ribbons38();
                 for i in 0..n {
                     let (pw, ph) = t.view.page_size(i);
                     let s = tw / pw.max(1.0);
@@ -4255,6 +4262,9 @@ impl ReaderWindow {
                             p.page(key_base + THUMB_KEY + i, x as i32, y as i32);
                         }
                         p.raw_colours(false);
+                        if ribbons.contains(&i) {
+                            self.paint_ribbon38(p, x, y);
+                        }
                         let label = page_label_short(t.view.doc(), i);
                         let lw = self.width_of(&label, label_st);
                         p.text(

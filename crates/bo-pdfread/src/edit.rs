@@ -535,17 +535,28 @@ impl PdfDocument {
             return Err("no pages".into());
         }
         self.begin("rotate");
-        // Flatten first so the page's own /Rotate wins over an inherited one.
-        let order = self.page_ids();
-        self.set_page_order(&order)?;
-        for (id, rot) in ids {
-            self.touch(id);
-            let r = (i32::from(rot) + quarter_turns * 90).rem_euclid(360);
-            if let Ok(d) = self.doc.get_dictionary_mut(id) {
+        // A page's own /Rotate wins over an inherited one, so the page tree stays as it is.
+        for (id, rot) in &ids {
+            self.touch(*id);
+            let r = (i32::from(*rot) + quarter_turns * 90).rem_euclid(360);
+            if let Ok(d) = self.doc.get_dictionary_mut(*id) {
                 d.set("Rotate", i64::from(r));
             }
         }
         self.commit();
+        // Only these pages have another shape (unless the edit was refused).
+        let turned: HashSet<ObjectId> = ids.into_iter().map(|p| p.0).collect();
+        for p in self.pages.iter_mut().filter(|p| turned.contains(&p.id)) {
+            let own = self.doc.get_dictionary(p.id).ok();
+            let Some(r) = own.and_then(|d| d.get(b"Rotate").ok()?.as_i64().ok()) else {
+                continue;
+            };
+            let r = (r.rem_euclid(360) / 90 * 90) as u16;
+            if (r + p.rotate) % 180 == 90 {
+                std::mem::swap(&mut p.width, &mut p.height);
+            }
+            p.rotate = r;
+        }
         Ok(())
     }
 

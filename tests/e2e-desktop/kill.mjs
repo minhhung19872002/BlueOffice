@@ -201,6 +201,14 @@ async function ownClipboard() {
   await exec(`const send = window.fetch;
     window.fetch = (url, init) => {
       const command = decodeURIComponent(String(url)).split('/').pop().split('?')[0];
+      if (command === 'clipboard_write') {
+        const { body } = init;
+        const text = typeof body === 'string' ? body : new TextDecoder().decode(body);
+        window.killWritten = JSON.parse(text).content;
+        return Promise.resolve(new Response('null', {
+          headers: { 'content-type': 'application/json', 'Tauri-Response': 'ok' },
+        }));
+      }
       return command === 'clipboard_read' || command === 'kill_probe'
         ? Promise.resolve(new Response(JSON.stringify(window.killClip ?? { own: [] }), {
             headers: { 'content-type': 'application/json', 'Tauri-Response': 'ok' },
@@ -527,7 +535,68 @@ async function cost() {
   }
 }
 
+/**
+ * Cells with a chart, one of them changed since the file was saved, go to another workbook: the
+ * chart shows and stores the new number. What the first window wrote to the clipboard is what
+ * the second one reads there; the clipboard of the computer is not used. Pictures in `--file`.
+ */
+async function chart() {
+  dir = mkdtempSync(join(tmpdir(), 'bo-kill-'));
+  for (const d of ['cache', 'out', 'local', 'roaming']) mkdirSync(join(dir, d));
+  const [from, to] = ['kill-from.xlsx', 'kill-to.xlsx'].map((n) => join(dir, n));
+  copyFileSync(join(root, 'tests/corpus/sheet/charts-1.xlsx'), from);
+  copyFileSync(join(root, 'tests/corpus/sheet/cf-1.xlsx'), to);
+  const goTo = async (ref) => {
+    const box = await exec(`return [...document.querySelectorAll('input')]
+      .find((i) => /^(Hộp tên|Name [Bb]ox)$/.test(i.getAttribute('aria-label') ?? ''));`);
+    const at = `/element/${box[ELEMENT]}`;
+    await wd('POST', s(`${at}/click`), {});
+    await wd('POST', s(`${at}/value`), { text: `\uE009a\uE000${ref}\uE007` });
+    await sleep(300);
+  };
+  const shot = async (name) => {
+    await sleep(1000);
+    const png = Buffer.from(await wd('GET', s('/screenshot')), 'base64');
+    if (opt.file) writeFileSync(join(opt.file, `chart-${name}.png`), png);
+  };
+  const r = { app: 'sheet', chart: 'to another workbook' };
+  try {
+    await start(from);
+    await ownClipboard();
+    await goTo('B3');
+    await keys('45\uE007');
+    await goTo('A1:M18');
+    await keys('\uE009c\uE000');
+    const clip = await waitFor(() => exec('return window.killWritten;'), 'the copy');
+    await shot('from');
+    await stop();
+    await start(to);
+    await ownClipboard();
+    await exec('window.killClip = arguments[0];', clip);
+    await goTo('A1');
+    await keys('\uE009v\uE000');
+    await sleep(1500);
+    await shot('to');
+    await keys('\uE009s\uE000');
+    const xml = await waitFor(() => {
+      const part = [...unzip(to)].find(([n]) => /^xl\/charts\/chart\d+\.xml$/.test(n));
+      return part?.[1].toString('utf8');
+    }, 'the chart in the saved file');
+    r.values = [...xml.matchAll(/<c:v>([^<]*)/g)].map((m) => m[1]).join(' ');
+    r.reads = /<c:f>[^<]*/.exec(xml)?.[0];
+    if (!xml.includes('<c:v>45</c:v>')) r.bad = 'the chart has the old number';
+  } catch (e) {
+    r.bad = String(e.message).slice(0, 400);
+  } finally {
+    await stop();
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
+  }
+  console.log(JSON.stringify(r));
+  return r;
+}
+
 const all = [];
+if (opt.phase === 'chart') all.push(await chart());
 if (opt.phase === 'cost') await cost();
 if (opt.phase === 'trouble')
   for (const name of ['locked', 'gone', 'windows']) all.push(await trouble(name));

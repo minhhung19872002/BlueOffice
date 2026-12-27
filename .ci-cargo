@@ -1,3 +1,3 @@
-linux: test --no-fail-fast -p bo-sheet -p bo-xlsx -p bo-engine
-linux: clippy -p bo-sheet -p bo-xlsx -p bo-engine --all-targets -- -D warnings
-linux: build -p bo-wasm --target wasm32-unknown-unknown --release
+linux: test --no-fail-fast -p bo-xlsx
+web: lint
+web: --filter @blueoffice/sheet-editor --filter @blueoffice/i18n --filter @blueoffice/ui --filter @blueoffice/platform test

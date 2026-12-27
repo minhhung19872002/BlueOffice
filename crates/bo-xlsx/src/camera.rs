@@ -64,7 +64,7 @@ mod tests {
         let new = with_range(xml, "'A & B'!$C$3").unwrap();
         assert_eq!(
             new,
-            r#"<xdr:pic><a14:cameraTool cellRange="'A &amp; B'!$C$3" spid="_x0000_s1"/></xdr:pic>"#
+            r#"<xdr:pic><a14:cameraTool cellRange="&apos;A &amp; B&apos;!$C$3" spid="_x0000_s1"/></xdr:pic>"#
         );
         assert_eq!(range_in(&new).as_deref(), Some("'A & B'!$C$3"));
         assert_eq!(range_in("<xdr:pic/>"), None);

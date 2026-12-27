@@ -339,7 +339,7 @@ fn merge(file: &mut XmlElement, was: &XmlElement, new: &XmlElement) -> Option<()
 
 /// A deck with one empty slide in the theme of `wb`.
 fn deck(wb: &Workbook) -> Result<Presentation> {
-    let bytes = crate::slide_edit::album::new_deck("")?;
+    let bytes = crate::slide_edit::album::clip_deck()?;
     let mut pres = bo_pptx::read_pptx(&bytes)?;
     if let Some(s) = pres.slides.first_mut() {
         s.data.shapes.clear();

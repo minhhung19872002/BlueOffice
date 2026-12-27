@@ -658,9 +658,7 @@ impl ReaderWindow {
                     self.unreachable39(&file);
                 } else if !told && self.known39(&file) {
                     let dir = file.parent().unwrap_or(&file).to_string_lossy();
-                    self.status = self
-                        .strings
-                        .fmt("pdfReview38.unreachable", &[("folder", &dir)]);
+                    self.status = self.strings.fmt("pdfReview38.away", &[("folder", &dir)]);
                 }
                 return;
             }

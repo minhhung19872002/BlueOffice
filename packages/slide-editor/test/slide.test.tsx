@@ -499,6 +499,19 @@ describe('BlueSlideEditor', () => {
     await waitFor(() => expect(screen.queryByTestId('macro-warning')).toBeNull());
   });
 
+  it('says that saving a changed signed deck removes its signatures', async () => {
+    const { p, open } = fakePlatform();
+    render(<BlueSlideEditor platform={p} language="vi-VN" />);
+    await openDeck(p);
+    expect(screen.queryByTestId('signed-notice')).toBeNull();
+    const bytes = new TextEncoder().encode('PK\x03\x04 _xmlsignatures/sig1.xml');
+    act(() => open({ name: 'Ký.pptx', bytes }));
+    const bar = await screen.findByTestId('signed-notice');
+    expect(bar.textContent).toContain('gỡ các chữ ký');
+    fireEvent.click(within(bar).getByRole('button'));
+    await waitFor(() => expect(screen.queryByTestId('signed-notice')).toBeNull());
+  });
+
   it('starts with a new presentation when the Start screen asks for a blank one', async () => {
     const made = (cmds: SlideCommand[]) => cmds.filter((c) => c.cmd === 'newDeck').length;
     const plain = fakePlatform();
@@ -522,6 +535,28 @@ describe('BlueSlideEditor', () => {
     expect(screen.queryByTestId('show-stage')).toBeNull();
     act(() => open({ name: 'Tự chạy.ppsx', bytes: new Uint8Array([1]) }));
     await screen.findByTestId('show-stage');
+  });
+
+  it('says what an old file had that is not shown, and that a damaged one was searched', async () => {
+    const { p, engine, open } = fakePlatform();
+    const base = engine.open.getMockImplementation()!;
+    let lost = ['media'];
+    engine.open.mockImplementation(async (b, name) => ({ ...(await base(b, name)), lost }));
+    render(<BlueSlideEditor platform={p} language="en-US" />);
+    await openDeck(p, 'Open');
+    const bar = await screen.findByTestId('lost-notice');
+    expect(bar.textContent).toContain('sound and video files');
+    expect(bar.textContent).not.toContain('damaged');
+    lost = ['pptRecovered'];
+    act(() => open({ name: 'old.ppt', bytes: new Uint8Array([1]) }));
+    await waitFor(() =>
+      expect(screen.getByTestId('lost-notice').textContent).toContain(
+        'slides that had been deleted can be among them',
+      ),
+    );
+    expect(screen.getByTestId('lost-notice').textContent).not.toContain('cannot show yet');
+    fireEvent.click(screen.getByTestId('lost-notice').querySelector('button')!);
+    expect(screen.queryByTestId('lost-notice')).toBeNull();
   });
 
   it('opens a template as a new deck and saves as another type (CORE-FMT-001)', async () => {
@@ -2119,7 +2154,7 @@ describe('Draw tab (CORE-INK-001)', () => {
     render(<BlueSlideEditor platform={p} language="vi-VN" />);
     await openDeck(p);
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Vẽ' }));
-    fireEvent.click(await waitFor(() => document.querySelector('[data-command="draw.pen"]')!));
+    fireEvent.click(await waitFor(() => document.querySelector('[data-pen="1"]')!));
     const layer = await screen.findByTestId('draw-layer');
     fireEvent.pointerDown(layer, { button: 0, clientX: 10, clientY: 10, pointerId: 1 });
     fireEvent.pointerMove(layer, { clientX: 40, clientY: 10, pointerId: 1 });
@@ -2129,7 +2164,7 @@ describe('Draw tab (CORE-INK-001)', () => {
         expect.objectContaining({
           cmd: 'addInk',
           name: 'Nét mực',
-          stroke: expect.objectContaining({ color: '1B1B1B', width: 3 }),
+          stroke: expect.objectContaining({ color: '1B1B1B', width: expect.closeTo(0.99, 2) }),
         }),
       ),
     );

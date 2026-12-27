@@ -1045,6 +1045,7 @@ version = "0.1.0"
 name = "bo-sheet"
 version = "0.1.0"
 dependencies = [
+ "bo-drawingml",
  "bo-formula",
  "bo-model",
  "bo-opc",

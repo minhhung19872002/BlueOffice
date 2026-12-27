@@ -1150,9 +1150,11 @@ function EditorInner({
         edit: null,
         panel: null,
         signatures: null,
+        signedNotice: false,
         recovered: false,
         macroWarning: !!info.macros,
         legacyNotice: info.legacyConverted ?? 0,
+        lostNotice: info.lost ?? [],
         security: null,
         protectUi: null,
       });
@@ -1220,8 +1222,11 @@ function EditorInner({
             status: { kind: 'info', key: 'fileVariants.fromTemplate', params: { name: file.name } },
           });
         }
-        // A signed file: show the verification status (ADR-0007).
-        if (platform.signing && looksSigned(file.bytes)) {
+        // A signed file: show the verification status (ADR-0007), or only that it is signed
+        // where signatures cannot be verified.
+        const signed = looksSigned(file.bytes) && !plan.fromTemplate;
+        store.setState({ signedNotice: signed });
+        if (platform.signing && signed) {
           void platform.signing
             .verify(file.bytes)
             .then((report) => {
@@ -5429,8 +5434,9 @@ function EditorInner({
   // The dialog of diagrams: layout thumbnails from the engine, node pictures from a file.
   const loadSmartArtPreviews = useCallback<SmartArtPreviewLoader>(
     // A query: its answer is not an edit result to apply to the view.
-    async (colors, style) =>
-      (await controller.current?.query({ cmd: 'smartArtPreviews', colors, style }))?.previews ?? [],
+    async (colors, style, one) =>
+      (await controller.current?.query({ cmd: 'smartArtPreviews', colors, style, ...one }))
+        ?.previews ?? [],
     [],
   );
   const pickSmartArtPicture = useMemo(() => smartArtPicturePicker(platform.files), [platform]);
@@ -5575,6 +5581,7 @@ function EditorInner({
           c
             .query({
               cmd: 'smartArtPreviews',
+              layout,
               items: docSmart.items,
               colors: patch.colors ?? docSmart.colors,
               style: patch.style ?? docSmart.style,
@@ -5772,8 +5779,6 @@ function EditorInner({
                 label,
                 tooltip: label,
               }),
-              enabled: (id) => registry.isEnabled(id, state),
-              icon: ICON,
             }),
             {
               id: 'smartartEdit',
@@ -9150,9 +9155,21 @@ function EditorInner({
                 data-testid="signature-bar"
                 data-state={documentState(state.signatures)}
               >
-                <span>{t(`sign.bar.${documentState(state.signatures)}`)}</span>
+                <span>
+                  {t(`sign.bar.${documentState(state.signatures)}`)}
+                  {/trusted$/.test(documentState(state.signatures)) &&
+                    ` ${t('sign.changeRemoves')}`}
+                </span>
                 <button type="button" onClick={() => store.setState({ panel: 'signatures' })}>
                   {t('sign.details')}
+                </button>
+              </div>
+            )}
+            {state.signedNotice && !state.signatures && (
+              <div className={styles.macroBar} role="status" data-testid="signed-notice">
+                <span>{t('sign.signedFile')}</span>
+                <button type="button" onClick={() => store.setState({ signedNotice: false })}>
+                  {t('security.dismiss')}
                 </button>
               </div>
             )}
@@ -9182,6 +9199,23 @@ function EditorInner({
             {shortcuts.element}
             {ribbonCustom.element}
             {addins.element}
+            {state.lostNotice.length > 0 && (
+              <div
+                className={styles.macroBar}
+                style={{ top: (state.macroWarning ? 34 : 0) + (state.legacyNotice > 0 ? 34 : 0) }}
+                role="status"
+                data-testid="lost-notice"
+              >
+                <span>
+                  {t('legacy.lost.docNotice', {
+                    parts: state.lostNotice.map((k) => t(`legacy.lost.${k}`)).join(', '),
+                  })}
+                </span>
+                <button type="button" onClick={() => store.setState({ lostNotice: [] })}>
+                  {t('security.dismiss')}
+                </button>
+              </div>
+            )}
             {state.legacyNotice > 0 && (
               <div
                 className={styles.macroBar}

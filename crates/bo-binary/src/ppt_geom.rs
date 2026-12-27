@@ -292,6 +292,15 @@ pub struct PptPath {
 /// Points kept of an outline.
 const MAX_POINTS: usize = 1 << 16;
 
+/// Bytes of the IMsoArray (§2.2.49) that begins at `b`, its head of six bytes included.
+pub(crate) fn array_len(b: &[u8]) -> Option<usize> {
+    let size = match u16_at(b, 4).ok()? {
+        0xFFF0 => 4,
+        n => usize::from(n),
+    };
+    Some(usize::from(u16_at(b, 0).ok()?) * size + 6)
+}
+
 /// The elements of an IMsoArray (§2.2.49) and the bytes of each.
 fn array(b: &[u8]) -> Option<(std::slice::ChunksExact<'_, u8>, usize)> {
     let count = usize::from(u16_at(b, 0).ok()?);
@@ -303,6 +312,15 @@ fn array(b: &[u8]) -> Option<(std::slice::ChunksExact<'_, u8>, usize)> {
     let data = b.get(6..)?;
     let len = count.checked_mul(size)?.min(data.len());
     (size > 0).then(|| (data[..len].chunks_exact(size), size))
+}
+
+/// The points of pWrapPolygonVertices (§2.3.4.6), in a box of 21 600 × 21 600.
+pub(crate) fn wrap_points(b: &[u8]) -> Vec<(i64, i64)> {
+    let Some((points, 8)) = array(b) else {
+        return Vec::new();
+    };
+    let point = |p: &[u8]| Some((i32_at(p, 0).ok()?.into(), i32_at(p, 4).ok()?.into()));
+    points.take(MAX_POINTS).map_while(point).collect()
 }
 
 /// The outline a shape of `cx` × `cy` EMU has by its points (pVertices §2.3.6.7,

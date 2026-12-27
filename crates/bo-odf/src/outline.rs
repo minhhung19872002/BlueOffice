@@ -78,6 +78,15 @@ pub(crate) fn preset_attributes(name: &str, adjust: &[(String, i64)], cx: i64, c
         .to_owned()
 }
 
+/// The preset a `draw:type` stands for: one of the names of ODF, or `ooxml-` and the preset.
+pub(crate) fn preset_of(kind: &str) -> Option<&str> {
+    let known = crate::odt_write::PRESETS.iter().find(|(_, o)| *o == kind);
+    known.map(|(p, _)| *p).or_else(|| {
+        let own = kind.strip_prefix("ooxml-").unwrap_or(kind);
+        bo_drawingml::presets::preset(own).map(|_| own)
+    })
+}
+
 /// The `draw:enhanced-path` of free outlines (§19.145: `M L Q C Z`, `F` nofill and `S`
 /// nostroke for the sub-path set, `N` ending it).
 pub(crate) fn enhanced_path(paths: &[OdpPath]) -> String {

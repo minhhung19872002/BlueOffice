@@ -1,0 +1,3 @@
+windows: build --release -p bo-engine --example open_perf --example open_phases
+linux: test -p bo-formula -p bo-sheet -p bo-engine --no-fail-fast
+linux: clippy --workspace --exclude bo-desktop --all-targets --keep-going -- -D warnings

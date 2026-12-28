@@ -16,6 +16,9 @@ use bo_opc::{
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
+mod canvas;
+pub use canvas::{read_canvas, Canvas};
+
 const NS_A: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
 const NS_R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const NS_CHART: &str = "http://schemas.openxmlformats.org/drawingml/2006/chart";
@@ -755,119 +758,13 @@ impl Object {
     /// The package of this object. `theme` is the theme part of the document it is in, `colors`
     /// its colour map (§20.1.6.8 clrMap: attribute and value), empty for the usual one.
     pub fn package(&self, theme: Option<&[u8]>, colors: &[(String, String)]) -> Option<Vec<u8>> {
-        let mut files = self.files.clone();
-        let mut rels = Vec::new();
-        let mut rel = |rel_type: String, target: &str| {
-            let id = format!("rId{}", rels.len() + 1);
-            rels.push(Relationship {
-                id: id.clone(),
-                rel_type,
-                target: target.to_owned(),
-                mode: TargetMode::Internal,
-            });
-            id
-        };
-        let (uri, inner) = match self.kind {
-            Kind::Chart => {
-                let id = rel(format!("{NS_R}/chart"), self.parts.first()?);
-                let c = dom::El::new("c:chart")
-                    .a("xmlns:c", NS_CHART)
-                    .a("xmlns:r", NS_R)
-                    .a("r:id", id)
-                    .done();
-                (NS_CHART, c)
-            }
-            Kind::Diagram => {
-                let mut el = dom::El::new("dgm:relIds")
-                    .a("xmlns:dgm", NS_DIAGRAM)
-                    .a("xmlns:r", NS_R);
-                let kinds = [
-                    ("r:dm", "diagramData"),
-                    ("r:lo", "diagramLayout"),
-                    ("r:qs", "diagramQuickStyle"),
-                    ("r:cs", "diagramColors"),
-                ];
-                if self.parts.len() < kinds.len() {
-                    return None;
-                }
-                for ((attr, kind), part) in kinds.iter().zip(&self.parts) {
-                    el = el.a(attr, rel(format!("{NS_R}/{kind}"), part));
-                }
-                if let Some(drawing) = self.parts.get(4) {
-                    let id = rel(REL_DIAGRAM_DRAWING.into(), drawing);
-                    let data = files.get_mut(&self.parts[0])?;
-                    let mut root = dom::parse(&data.data, "data").ok()?;
-                    each_element(&mut root, &mut |e| {
-                        if e.local() == "dataModelExt" {
-                            for (_, v) in e.attrs.iter_mut().filter(|(k, _)| k == "relId") {
-                                v.clone_from(&id);
-                            }
-                        }
-                    });
-                    data.data = dom::to_part_xml(&root);
-                }
-                (NS_DIAGRAM, el.done())
-            }
-        };
-        if let Some(t) = theme.and_then(|t| clipboard_theme(t, colors)) {
-            rel(format!("{NS_R}/theme"), THEME);
-            files.insert(
-                THEME.into(),
-                File {
-                    data: t,
-                    content_type: "application/vnd.openxmlformats-officedocument.theme+xml".into(),
-                    rels: Vec::new(),
-                },
-            );
-        }
-        files.insert(
-            DRAWING.into(),
-            File {
-                data: self.drawing(uri, inner),
-                content_type: "application/vnd.openxmlformats-officedocument.drawing+xml".into(),
-                rels,
-            },
-        );
-        let mut pkg = Package::new();
-        // The defaults office programs write, then a type for each part.
-        let types = format!(
-            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Types xmlns=\"{NS_CT}\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/></Types>"
-        );
-        pkg.put_part(bo_opc::CONTENT_TYPES, types.into_bytes());
-        pkg.set_relationships(
-            "/",
-            &[Relationship {
-                id: "rId1".into(),
-                rel_type: format!("{NS_R}/drawing"),
-                target: DRAWING.trim_start_matches('/').into(),
-                mode: TargetMode::Internal,
-            }],
-        );
-        for (name, f) in files {
-            pkg.add_part(&name, &f.content_type, f.data).ok()?;
-            if !f.rels.is_empty() {
-                let rels: Vec<Relationship> = (f.rels.into_iter())
-                    .map(|mut r| {
-                        if r.mode == TargetMode::Internal {
-                            r.target = relative(&name, &r.target);
-                        }
-                        r
-                    })
-                    .collect();
-                pkg.set_relationships(&name, &rels);
-            }
-        }
-        pkg.write().ok().filter(|b| b.len() <= MAX_BYTES)
-    }
-
-    fn drawing(&self, uri: &str, inner: XmlElement) -> Vec<u8> {
+        let mut canvas = Canvas::default();
+        let data = canvas.object(self)?;
         let (w, h) = (
             self.width.clamp(1, MAX_SIDE),
             self.height.clamp(1, MAX_SIDE),
         );
         let el = dom::El::new;
-        let off = |n: &str| el(n).a("x", 0).a("y", 0).done();
-        let size = |n: &str| el(n).a("cx", w).a("cy", h).done();
         let kind = match self.kind {
             Kind::Chart => "Chart 1",
             Kind::Diagram => "Diagram 1",
@@ -888,36 +785,16 @@ impl Object {
                     .child(el("a:cNvGraphicFramePr").done())
                     .done(),
             )
+            .child(el("a:graphic").child(data).done())
             .child(
-                el("a:graphic")
-                    .child(el("a:graphicData").a("uri", uri).child(inner).done())
+                el("a:xfrm")
+                    .child(el("a:off").a("x", 0).a("y", 0).done())
+                    .child(el("a:ext").a("cx", w).a("cy", h).done())
                     .done(),
-            )
-            .child(el("a:xfrm").child(off("a:off")).child(size("a:ext")).done())
-            .done();
-        let group = el("a:grpSpPr").child(
-            el("a:xfrm")
-                .child(off("a:off"))
-                .child(size("a:ext"))
-                .child(off("a:chOff"))
-                .child(size("a:chExt"))
-                .done(),
-        );
-        let canvas = el("lc:lockedCanvas")
-            .a("xmlns:lc", NS_CANVAS)
-            .child(
-                el("a:nvGrpSpPr")
-                    .child(el("a:cNvPr").a("id", 0).a("name", "").done())
-                    .child(el("a:cNvGrpSpPr").done())
-                    .done(),
-            )
-            .child(group.done())
-            .child(frame)
-            .done();
-        let root = el("a:graphic")
-            .a("xmlns:a", NS_A)
-            .child(el("a:graphicData").a("uri", NS_CANVAS).child(canvas).done());
-        dom::to_part_xml(&root.done())
+            );
+        canvas.items.push(frame.done());
+        canvas.bounds = [0, 0, w, h];
+        canvas.package(theme, colors)
     }
 }
 
@@ -978,20 +855,13 @@ fn clipboard_theme(theme: &[u8], colors: &[(String, String)]) -> Option<Vec<u8>>
     Some(dom::to_part_xml(&out))
 }
 
-/// The charts and diagrams of a package from the clipboard, each with parts of its own; empty when
-/// there are none or it is damaged or too large.
-pub fn read(bytes: &[u8]) -> Vec<Object> {
+/// The package `bytes` and the name of its drawing, within the limits.
+fn open(bytes: &[u8], limits: &Limits) -> Option<(Package, String)> {
     // Zip only: a flat package has no limits of its own to be looked at first.
     if bytes.len() > MAX_BYTES || !bytes.starts_with(b"PK") {
-        return Vec::new();
+        return None;
     }
-    let Ok(pkg) = Package::read(bytes, &LIMITS) else {
-        return Vec::new();
-    };
-    objects(&pkg).unwrap_or_default()
-}
-
-fn objects(pkg: &Package) -> Option<Vec<Object>> {
+    let pkg = Package::read(bytes, limits).ok()?;
     let rels = pkg.relationships("/").ok()?;
     let main = rels
         .iter()
@@ -999,8 +869,20 @@ fn objects(pkg: &Package) -> Option<Vec<Object>> {
         .find(|r| matches!(kind_of(&r.rel_type), "drawing" | "graphicFrameDoc"))
         .filter(|r| r.mode == TargetMode::Internal)?;
     let main = resolve_target("/", &main.target);
-    let root = dom::parse(&pkg.part(&main)?.data, &main).ok()?;
-    let rels = pkg.relationships(&main).unwrap_or_default();
+    Some((pkg, main))
+}
+
+/// The charts and diagrams of a package from the clipboard, each with parts of its own; empty when
+/// there are none or it is damaged or too large.
+pub fn read(bytes: &[u8]) -> Vec<Object> {
+    open(bytes, &LIMITS)
+        .and_then(|(pkg, main)| objects(&pkg, &main))
+        .unwrap_or_default()
+}
+
+fn objects(pkg: &Package, main: &str) -> Option<Vec<Object>> {
+    let root = dom::parse(&pkg.part(main)?.data, main).ok()?;
+    let rels = pkg.relationships(main).unwrap_or_default();
     let mut frames = Vec::new();
     frames_of(&root, &mut frames);
     let from = Source {
@@ -1009,39 +891,12 @@ fn objects(pkg: &Package) -> Option<Vec<Object>> {
     };
     let part = |id: &str| {
         let r = rels.iter().find(|r| r.id == id)?;
-        (r.mode == TargetMode::Internal).then(|| resolve_target(&main, &r.target))
+        (r.mode == TargetMode::Internal).then(|| resolve_target(main, &r.target))
     };
     let one = |f: &XmlElement| {
         let sub = |e: &XmlElement, n: &str| e.elements().find(|c| c.local() == n).cloned();
         let data = sub(&sub(f, "graphic")?, "graphicData")?;
-        let (kind, parts) = match data.attr("uri")? {
-            NS_CHART => {
-                let c = sub(&data, "chart")?;
-                (Kind::Chart, vec![part(c.attr("r:id")?)?])
-            }
-            NS_DIAGRAM => {
-                let ids = sub(&data, "relIds")?;
-                let mut parts = Vec::new();
-                for k in ["r:dm", "r:lo", "r:qs", "r:cs"] {
-                    parts.push(part(ids.attr(k)?)?);
-                }
-                let model = dom::parse(&pkg.part(&parts[0])?.data, "data").ok()?;
-                let mut id = None;
-                dom_find(&model, "dataModelExt", &mut |e| {
-                    id = e.attr("relId").map(str::to_owned);
-                });
-                let drawing = id.and_then(|i| part(&i));
-                parts.push(
-                    drawing
-                        .filter(|d| pkg.part(d).is_some())
-                        .unwrap_or_default(),
-                );
-                (Kind::Diagram, parts)
-            }
-            _ => return None,
-        };
-        let names: Vec<&str> = parts.iter().map(String::as_str).collect();
-        let mut o = Object::collect(kind, &names, &from, false)?;
+        let mut o = canvas::object_of(&data, &part, &from, false)?;
         let about = sub(&sub(f, "nvGraphicFramePr")?, "cNvPr")?;
         o.name = about.attr("name").unwrap_or_default().to_owned();
         o.description = about.attr("descr").unwrap_or_default().to_owned();

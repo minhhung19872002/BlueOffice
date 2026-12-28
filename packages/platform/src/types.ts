@@ -3170,6 +3170,9 @@ export type SlideCommand =
   | { cmd: 'textExit' | 'copy' | 'cut' }
   /** Paste the internal clipboard; `keepSource`: shapes keep the source slide's theme colours and fonts. */
   | { cmd: 'paste'; keepSource?: boolean }
+  /** Take the shapes of another program's drawing (base64) onto the internal clipboard for
+   * `paste`; `noClip` when it holds none. */
+  | { cmd: 'takeDrawing'; drawing: string }
   | { cmd: 'copySlides' | 'cutSlides'; indices?: number[] }
   | { cmd: 'adjust'; index: number; x: number; y: number; merge?: boolean }
   | {
@@ -4140,8 +4143,8 @@ export interface SlideEditResult {
   freeform?: SlideFreeformInfo;
   /** What the internal clipboard holds. */
   clip?: 'shapes' | 'slides';
-  /** After copy / cut: content for the system clipboard (`png` in base64). */
-  clipboard?: { text: string; png?: string };
+  /** After copy / cut: content for the system clipboard (`png` and `drawing` in base64). */
+  clipboard?: { text: string; png?: string; drawing?: string };
   /** Transition of the current slide. */
   transition?: SlideTransitionInfo | null;
   /** Main animation sequence of the current slide. */
@@ -4523,6 +4526,8 @@ export interface ClipboardContent {
   xml?: Uint8Array;
   /** The document a word processor puts there with its copy, in a compound file (desktop). */
   document?: Uint8Array;
+  /** Shapes, pictures, charts and tables as office programs share them (desktop). */
+  drawing?: Uint8Array;
   /** Formats of the apps' own ({@link CLIP_MIME}). */
   own?: ClipboardOwn[];
 }
@@ -4534,6 +4539,8 @@ export interface ClipboardItems {
   png?: Uint8Array;
   /** Rich Text Format; only the desktop can write it. */
   rtf?: Uint8Array;
+  /** The same as a drawing other office programs can edit; only the desktop can write it. */
+  drawing?: Uint8Array;
   /** Formats of the apps' own ({@link CLIP_MIME}); left out where the browser has none. */
   own?: ClipboardOwn[];
 }

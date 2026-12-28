@@ -6,7 +6,7 @@
 //! references, which then resolve against the destination's theme.
 
 use bo_drawingml::color::{resolve, ColorContext};
-use bo_model::slide::{Color, Presentation, ShapeNode};
+use bo_model::slide::{Color, ColorMap, Presentation, ShapeNode, Theme};
 use bo_pptx::inherit::{clr_map_of, theme_of, Level};
 use serde_json::Value;
 
@@ -28,11 +28,14 @@ const SCHEME_NAMES: [&str; 16] = [
 /// Theme colours and fonts as they resolve on `slide`.
 pub fn source_look(pres: &Presentation, slide: usize) -> SourceLook {
     let level = Level::Slide(slide);
-    let theme = theme_of(pres, level);
-    let map = clr_map_of(pres, level);
+    look_of(theme_of(pres, level), &clr_map_of(pres, level))
+}
+
+/// Colours and fonts of `theme` with the colour map `map`.
+pub fn look_of(theme: Option<&Theme>, map: &ColorMap) -> SourceLook {
     let ctx = ColorContext {
         theme,
-        clr_map: &map,
+        clr_map: map,
         ph_clr: None,
     };
     let colors = SCHEME_NAMES

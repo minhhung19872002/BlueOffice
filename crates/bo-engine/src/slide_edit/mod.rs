@@ -28,6 +28,7 @@ pub(crate) mod chart_book;
 pub mod chart_kinds;
 pub mod chart_source;
 pub mod clip;
+mod clip_drawing;
 pub mod clip_xfer;
 pub mod collab;
 mod comment_copy;
@@ -666,6 +667,12 @@ pub enum SlideCommand {
         /// destination's theme.
         #[serde(default)]
         keep_source: bool,
+    },
+    /// Take the shapes of a drawing another program copied (base64 of the package office
+    /// programs share) onto the internal clipboard, for `paste`; `noClip` when it holds none.
+    TakeDrawing {
+        /// The package, base64.
+        drawing: String,
     },
     /// Copy slides (default: the current one).
     CopySlides {
@@ -1723,6 +1730,9 @@ pub struct ClipboardOut {
     /// PNG image of the copied shapes, base64.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub png: Option<String>,
+    /// The copied shapes as the drawing package office programs share, base64.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub drawing: Option<String>,
 }
 
 /// Why a command was refused (codes the UI can translate).
@@ -4874,6 +4884,15 @@ impl Engine {
         if let Some(r) = self.slide_inspect_command(&cmd)? {
             return Ok(r);
         }
+        if let SlideCommand::TakeDrawing { drawing } = &cmd {
+            return self.take_drawing(drawing);
+        }
+        // What is cut is drawn while it is still there.
+        let before_cut = match cmd {
+            SlideCommand::Cut => self.slide_command(SlideCommand::Copy)?.clipboard,
+            _ => None,
+        };
+        let is_copy = matches!(cmd, SlideCommand::Copy);
         if let SlideCommand::SetDocProperties { props } = &cmd {
             self.props.set(props);
         }
@@ -4933,6 +4952,7 @@ impl Engine {
                 | SlideCommand::SetSavePassword { .. }
                 | SlideCommand::SaveFormat { .. }
                 | SlideCommand::ExportFile { .. }
+                | SlideCommand::TakeDrawing { .. }
                 | SlideCommand::SaveThemeFile
                 | SlideCommand::Inspect
                 | SlideCommand::DocProperties
@@ -6116,11 +6136,25 @@ impl Engine {
             r.show = self.slide_show(i);
         }
         r.clipboard = match (copied, copied_text) {
+            (Some(_), _) if before_cut.is_some() => before_cut,
             (Some((slide, ids, bounds, text)), _) => Some(ClipboardOut {
                 text,
                 png: self.selection_png(slide, ids, bounds),
+                drawing: (if is_copy {
+                    self.slide_clip_drawing()
+                } else {
+                    None
+                })
+                .map(|b| {
+                    use base64::Engine as _;
+                    base64::engine::general_purpose::STANDARD.encode(b)
+                }),
             }),
-            (None, Some(text)) => Some(ClipboardOut { text, png: None }),
+            (None, Some(text)) => Some(ClipboardOut {
+                text,
+                png: None,
+                drawing: None,
+            }),
             _ => None,
         };
         r.collab = self.slide_collab_after_edit();

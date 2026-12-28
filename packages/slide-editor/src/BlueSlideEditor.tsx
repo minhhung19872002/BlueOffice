@@ -636,6 +636,25 @@ type ColorTarget = 'font' | 'fill' | 'line' | 'highlight';
 /** Attribute marking BlueSlide's own copies in the system clipboard's HTML. */
 const CLIP_MARK = 'data-bo-slide-clip';
 
+/** What was read is the last copy made in this editor. */
+function isOwnCopy(ctrl: SlideController, sys: ClipboardContent): boolean {
+  const mark = sys.html ? new RegExp(`${CLIP_MARK}="([^"]+)"`).exec(sys.html)?.[1] : undefined;
+  // Shapes without our mark are those of another program, whatever their text.
+  return !(sys.drawing && !mark) && ctrl.isOwnClip(mark, sys.text);
+}
+
+/** The ways the clipboard can be pasted: `sys` is null when it is a copy of this presentation. */
+function pasteWays(ctrl: SlideController, sys: ClipboardContent | null): PasteSpecialChoice[] {
+  if (!sys || isOwnCopy(ctrl, sys)) {
+    if (ctrl.last?.clip === 'slides') return ['theme', 'keep'];
+    const copy = ctrl.shapesCopy;
+    if (copy && ctrl.last?.clip === 'shapes') return slidePasteChoices(copy);
+  }
+  const picture = sys?.image ? (['picture'] as const) : [];
+  if (sys?.drawing) return ['theme', 'keep', ...picture];
+  return [...picture, ...(sys?.text?.trim() ? (['text'] as const) : [])];
+}
+
 function escapeHtml(s: string): string {
   return s.replace(/[&<>"]/g, (ch) => `&#${ch.charCodeAt(0)};`);
 }
@@ -2322,12 +2341,16 @@ function SlideEditorInner({
       setShapesCopy(copied);
       clipboardHistory.push({ app: 'slide', kind, text: c.text, png: c.png });
       const mark = ctrl.newClipMark(c.text);
-      const html = `<div ${CLIP_MARK}="${mark}">${escapeHtml(c.text)}</div>`;
+      // Programs that take neither the drawing nor a picture of its own take the one in the page.
+      const html = c.png
+        ? `<img ${CLIP_MARK}="${mark}" src="data:image/png;base64,${c.png}">`
+        : `<div ${CLIP_MARK}="${mark}">${escapeHtml(c.text)}</div>`;
       try {
         const cb = platform.clipboard;
         const png = c.png ? fromBase64(c.png) : undefined;
+        const drawing = c.drawing ? fromBase64(c.drawing) : undefined;
         await (cb.writeItems
-          ? cb.writeItems({ text: c.text, html, png })
+          ? cb.writeItems({ text: c.text, html, png, drawing })
           : cb.writeHtml(html, c.text));
       } catch {
         /* no system clipboard: the internal copy still works */
@@ -2362,12 +2385,30 @@ function SlideEditorInner({
     [ctrl, fail],
   );
 
+  /** The shapes another program or window copied go onto the internal clipboard; `true`: they
+   * are there. */
+  const takeDrawing = useCallback(
+    async (sys: ClipboardContent) => {
+      if (!sys.drawing) return false;
+      const r = await ctrl.query({ cmd: 'takeDrawing', drawing: toBase64(sys.drawing) });
+      if (!r || r.error) return false;
+      const png = sys.image && toBase64(sys.image);
+      const copied = { text: r.clipboard?.text ?? '', png };
+      ctrl.rememberShapesCopy(copied);
+      setShapesCopy(copied);
+      // The copy made here before is no longer what the engine holds; no text is this one.
+      ctrl.newClipMark('\0');
+      return true;
+    },
+    [ctrl],
+  );
+
   const pasteFrom = useCallback(
     async (read: ClipboardContent | null) => {
       const sys = read;
-      const mark = sys?.html ? new RegExp(`${CLIP_MARK}="([^"]+)"`).exec(sys.html)?.[1] : undefined;
-      const external = sys && (sys.image || sys.text?.trim()) && !ctrl.isOwnClip(mark, sys.text);
-      if (!sys || !external) {
+      const external =
+        sys && (sys.drawing || sys.image || sys.text?.trim()) && !isOwnCopy(ctrl, sys);
+      if (!sys || !external || (await takeDrawing(sys))) {
         // The engine refuses (noClip) when its clipboard is empty.
         const r = await ctrl.run({ cmd: 'paste' });
         const copied = ctrl.shapesCopy;
@@ -2386,7 +2427,7 @@ function SlideEditorInner({
         await insertInto('picture', undefined, () => ctrl.insertPicture(image, 'clipboard.png'));
       else if (sys.text) await ctrl.run({ cmd: 'insertTextBox', text: fromEditorText(sys.text) });
     },
-    [ctrl, insertInto],
+    [ctrl, insertInto, takeDrawing],
   );
 
   /** Redo the last shape paste in another mode: undo it, paste again (one undo step overall). */
@@ -2422,6 +2463,7 @@ function SlideEditorInner({
     async (c: PasteSpecialChoice, sys: ClipboardContent | null) => {
       const copy = ctrl.shapesCopy;
       if (c === 'theme' || c === 'keep') {
+        if (sys?.drawing && !isOwnCopy(ctrl, sys) && !(await takeDrawing(sys))) return;
         await ctrl.run({ cmd: 'paste', keepSource: c === 'keep' });
       } else if (c === 'picture') {
         const png = sys?.image ?? (copy?.png ? fromBase64(copy.png) : undefined);
@@ -2432,7 +2474,7 @@ function SlideEditorInner({
         if (text.trim()) await ctrl.run({ cmd: 'insertTextBox', text: fromEditorText(text) });
       }
     },
-    [ctrl, insertInto],
+    [ctrl, insertInto, takeDrawing],
   );
 
   /** Paste an item of the clipboard history: our latest shapes copy as shapes, else a
@@ -2469,17 +2511,23 @@ function SlideEditorInner({
       const html = d?.getData('text/html') || undefined;
       void (async () => {
         // A copy still in flight is newer than this event's content.
-        const sys = await ctrl.clipboardForPaste(async () => ({
-          text,
-          html,
-          image: file ? new Uint8Array(await file.arrayBuffer()) : undefined,
-        }));
+        const { clipboard } = platform;
+        const sys = await ctrl.clipboardForPaste(async () => {
+          // The desktop reads more than the event carries.
+          const all = clipboard.direct ? await clipboard.read?.().catch(() => null) : null;
+          if (all) return all;
+          return {
+            text,
+            html,
+            image: file ? new Uint8Array(await file.arrayBuffer()) : undefined,
+          };
+        });
         await pasteFrom(sys);
       })().catch(fail);
     };
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
-  }, [view, info, pasteFrom, fail, ctrl]);
+  }, [view, info, pasteFrom, fail, ctrl, platform]);
 
   const baseName = useCallback(
     () => fileName.replace(/\.pptx$/i, '') || t('slideEditor.untitled'),
@@ -3819,19 +3867,7 @@ function SlideEditorInner({
               .then(() => platform.clipboard.read?.())
               .catch(() => undefined),
           );
-          const mark = sys?.html
-            ? new RegExp(`${CLIP_MARK}="([^"]+)"`).exec(sys.html)?.[1]
-            : undefined;
-          const own = !sys || ctrl.isOwnClip(mark, sys.text);
-          const copy = ctrl.shapesCopy;
-          const choices: PasteSpecialChoice[] =
-            own && copy && ctrl.last?.clip === 'shapes'
-              ? slidePasteChoices(copy)
-              : [
-                  ...(sys?.image ? (['picture'] as const) : []),
-                  ...(sys?.text?.trim() ? (['text'] as const) : []),
-                ];
-          setPasteSpecial({ choices, clip: sys });
+          setPasteSpecial({ choices: pasteWays(ctrl, sys), clip: sys });
         }),
     });
     // Date & time and Slide number are fields of the same dialog.

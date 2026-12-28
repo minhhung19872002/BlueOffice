@@ -3389,17 +3389,24 @@ mod tests {
     /// §21.1.2.4.6 buFont is for characters; a number is in the font of the text (measured).
     #[test]
     fn numbers_are_in_the_font_of_the_text() {
+        let font = |name: &str| TextFont {
+            typeface: name.into(),
+            attrs: Attrs::default(),
+        };
         let same_face = |bullet: Bullet| {
             let p = Paragraph {
                 props: Some(ParaProps {
                     bullet: Some(bullet),
-                    bu_font: Some(Some(TextFont {
-                        typeface: "Times New Roman".into(),
-                        attrs: Attrs::default(),
-                    })),
+                    bu_font: Some(Some(font("Times New Roman"))),
                     ..ParaProps::default()
                 }),
-                runs: vec![sized("a", 1000)],
+                runs: vec![TextRun::Run {
+                    text: "a".into(),
+                    props: RunProps {
+                        latin: Some(font("Calibri")),
+                        ..RunProps::default()
+                    },
+                }],
                 end_props: None,
             };
             let out = laid(vec![p], 400.0);

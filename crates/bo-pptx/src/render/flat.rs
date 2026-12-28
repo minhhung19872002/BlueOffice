@@ -182,9 +182,9 @@ pub struct FlatShape {
     pub source_id: Option<u32>,
     /// Its own id (§20.1.2.2.8 cNvPr@id), also inside a group.
     pub id: u32,
-    /// The ids of the shapes a connector starts and ends at (§20.1.2.2.36 stCxn, §20.1.2.2.13
-    /// endCxn).
-    pub connector: Option<[Option<u32>; 2]>,
+    /// The ids of the shapes a connector starts and ends at, with the numbers of their connection
+    /// sites (§20.1.2.2.36 stCxn, §20.1.2.2.13 endCxn).
+    pub connector: Option<[Option<(u32, usize)>; 2]>,
     /// Picture bytes and the part's extension.
     pub picture: Option<(Vec<u8>, String)>,
     /// Text.
@@ -800,14 +800,14 @@ fn group(
     shapes: &mut [FlatShape],
     first: usize,
     nv: &bo_model::slide::NonVisual,
-    link: Option<String>,
+    link: Option<&str>,
 ) {
     // Two groups of one level never start at the same shape.
     let number = u32::try_from(first).unwrap_or(u32::MAX);
     // A click on the group is one on each of its shapes without a link of its own.
     for s in shapes.iter_mut() {
         s.group.insert(0, number);
-        s.link = s.link.take().or_else(|| link.clone());
+        s.link = s.link.take().or_else(|| link.map(str::to_owned));
     }
     if let Some(s) = shapes.first_mut() {
         s.group_looks.push(crate::build::GroupSpec {
@@ -1045,7 +1045,7 @@ fn node(
                 id: c.nv.id,
                 connector: Some(["a:stCxn", "a:endCxn"].map(|end| {
                     let el = c.nv.drawing_props.as_ref()?.child(end)?;
-                    el.attr("id")?.parse().ok()
+                    Some((el.attr("id")?.parse().ok()?, el.attr("idx")?.parse().ok()?))
                 })),
                 link: link_of(cx, &c.nv.cnv_extra),
                 geometry: if path.is_some() { preset } else { "line" }.into(),
@@ -1184,7 +1184,7 @@ fn node(
                 &mut out[first..],
                 first,
                 &g.nv,
-                link_of(cx, &g.nv.cnv_extra),
+                link_of(cx, &g.nv.cnv_extra).as_deref(),
             );
         }
         ShapeNode::Frame(f) => {
@@ -1220,7 +1220,7 @@ fn node(
                     // One thing on the slide: moved and named as one.
                     if out.len() > first + 1 {
                         let link = link_of(cx, &f.nv.cnv_extra);
-                        group(&mut out[first..], first, &f.nv, link);
+                        group(&mut out[first..], first, &f.nv, link.as_deref());
                     }
                     return;
                 }

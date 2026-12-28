@@ -47,6 +47,103 @@ pub enum SoftEdge {
     },
 }
 
+/// An animation filter (ECMA-376 Part 1, §19.5.3 animEffect@filter) with a soft edge. Measured
+/// like the transitions, on a black box of 600 × 360 pt: the opacity at a point of the shape's
+/// box is `8 · p − 7 · d`, cut at 0 and 1 (every frame within 0.8 % on average). Checkerboards,
+/// random bars, dissolve and peek (`slide`) keep hard edges.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SoftFilter {
+    shape: FilterShape,
+    /// From the edges to the centre.
+    inwards: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FilterShape {
+    Edge(SoftEdge),
+    /// A rectangle growing from the centre.
+    Box,
+    /// Six strips.
+    Blinds {
+        vert: bool,
+    },
+}
+
+impl SoftFilter {
+    /// The soft edge of a filter (`wipe(down)`, …; `None`: another kind).
+    #[must_use]
+    pub fn from_filter(filter: &str) -> Option<Self> {
+        let (name, sub) = match filter.split_once('(') {
+            Some((n, s)) => (n, s.trim_end_matches(')')),
+            None => (filter, ""),
+        };
+        let shape = match name {
+            // wipe(down) starts at the bottom edge, wipe(left) at the left one.
+            "wipe" => FilterShape::Edge(SoftEdge::Wipe {
+                across: matches!(sub, "left" | "right"),
+                back: !matches!(sub, "left" | "up"),
+            }),
+            "barn" => FilterShape::Edge(SoftEdge::Split {
+                vert: sub.ends_with("Vertical"),
+                out: sub.starts_with("out"),
+            }),
+            "strips" => FilterShape::Edge(SoftEdge::Strips {
+                left: sub.ends_with("Left"),
+                up: sub.starts_with("up"),
+            }),
+            "circle" => FilterShape::Edge(SoftEdge::Circle),
+            "diamond" => FilterShape::Edge(SoftEdge::Diamond),
+            "plus" => FilterShape::Edge(SoftEdge::Plus),
+            "wedge" => FilterShape::Edge(SoftEdge::Wedge),
+            "wheel" => FilterShape::Edge(SoftEdge::Wheel {
+                spokes: sub.parse().unwrap_or(1).clamp(1, 8),
+                reverse: false,
+            }),
+            "box" => FilterShape::Box,
+            "blinds" => FilterShape::Blinds {
+                vert: sub == "vertical",
+            },
+            _ => return None,
+        };
+        Some(Self {
+            shape,
+            inwards: sub == "in" && matches!(name, "circle" | "diamond" | "plus" | "box"),
+        })
+    }
+
+    /// Opacity (0..1) at point (`x`, `y`) of the shape's box at time `p`.
+    #[must_use]
+    pub fn alpha(self, p: f32, x: f32, y: f32) -> f32 {
+        let d = match self.shape {
+            FilterShape::Edge(e @ SoftEdge::Strips { .. }) => {
+                // Whole cells of a grid of 16 by 16.
+                let cell = |v: f32| (v * 16.0).floor().clamp(0.0, 15.0) / 15.0;
+                e.turn(cell(x), cell(y), 1.0)
+            }
+            // An ellipse through the corners of the box, hence no ratio.
+            FilterShape::Edge(e) => e.turn(x, y, 1.0),
+            FilterShape::Box => ((x - 0.5).abs() * 2.0).max((y - 0.5).abs() * 2.0),
+            FilterShape::Blinds { vert } => (if vert { x } else { y } * 6.0).fract(),
+        };
+        let d = if self.inwards { 1.0 - d } else { d };
+        (8.0 * p - 7.0 * d).clamp(0.0, 1.0)
+    }
+
+    /// The opacities at time `p` on a grid of `cols` × `rows` cells over the box; `entering`:
+    /// the shape comes in, else that much of it is gone.
+    #[must_use]
+    pub fn mask(self, p: f32, cols: u32, rows: u32, entering: bool) -> AlphaMask {
+        AlphaMask::of(cols, rows, |x, y| {
+            let a = self.alpha(p, x, y);
+            if entering {
+                a
+            } else {
+                1.0 - a
+            }
+        })
+    }
+}
+
 /// Opacities (0..255) of a grid of `cols` × `rows` cells over the slide, row by row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AlphaMask {
@@ -135,19 +232,24 @@ impl SoftEdge {
     /// The opacities at time `p` on a grid of `cols` × `rows` cells.
     #[must_use]
     pub fn mask(self, p: f32, cols: u32, rows: u32, ratio: f32) -> AlphaMask {
+        AlphaMask::of(cols, rows, |x, y| self.alpha(p, x, y, ratio))
+    }
+}
+
+impl AlphaMask {
+    /// The opacities `at` the centres of the cells.
+    fn of(cols: u32, rows: u32, at: impl Fn(f32, f32) -> f32) -> Self {
         let mut alpha = Vec::with_capacity(cols as usize * rows as usize);
         for r in 0..rows {
             let y = (r as f32 + 0.5) / rows as f32;
             for c in 0..cols {
                 let x = (c as f32 + 0.5) / cols as f32;
-                alpha.push((self.alpha(p, x, y, ratio) * 255.0).round() as u8);
+                alpha.push((at(x, y) * 255.0).round() as u8);
             }
         }
         AlphaMask { cols, rows, alpha }
     }
-}
 
-impl AlphaMask {
     /// Rectangles `[x, y, w, h]` (fractions) with one opacity each, for painters without
     /// masks: cells of a row with nearly the same opacity together, clear ones left out.
     #[must_use]
@@ -248,6 +350,59 @@ mod tests {
             let steps: Vec<u32> = (0..=10u8).map(|i| sum(f32::from(i) / 10.0)).collect();
             assert!(steps.windows(2).all(|w| w[0] < w[1]), "{kind}: {steps:?}");
         }
+    }
+
+    // source: an exported video of the reference application, 2 s effects at 10 frames a second:
+    // opacities half way at points of the shape's box.
+    #[test]
+    fn filters_have_the_measured_edge() {
+        let at = |f: &str, p: f32, x: f32, y: f32| {
+            SoftFilter::from_filter(f).map_or(-1.0, |s| s.alpha(p, x, y))
+        };
+        for (f, x, y) in [
+            ("wipe(left)", 0.02, 0.5),
+            ("wipe(right)", 0.98, 0.5),
+            ("wipe(up)", 0.5, 0.02),
+            ("wipe(down)", 0.5, 0.98),
+            ("strips(downRight)", 0.02, 0.02),
+            ("strips(upLeft)", 0.98, 0.98),
+            ("barn(inVertical)", 0.02, 0.5),
+            ("barn(outHorizontal)", 0.5, 0.52),
+            ("box(out)", 0.5, 0.5),
+            ("box(in)", 0.02, 0.5),
+            ("circle(in)", 0.02, 0.02),
+            ("plus(in)", 0.02, 0.02),
+            ("wedge", 0.5, 0.02),
+            ("blinds(horizontal)", 0.5, 0.01),
+        ] {
+            assert!(at(f, 0.25, x, y) > 0.9, "{f}");
+            assert!(at(f, 0.0, x, y) <= 0.0 && at(f, 1.0, x, y) >= 1.0, "{f}");
+        }
+        assert!(at("circle(in)", 0.25, 0.5, 0.5) <= 0.0);
+        // The edge of a wipe takes a seventh of the way.
+        assert!((at("wipe(left)", 0.5, 4.0 / 7.0, 0.5)).abs() < 1e-5);
+        assert!((at("wipe(left)", 0.5, 3.0 / 7.0, 0.5) - 1.0).abs() < 1e-5);
+        // Strips: cells, each step across fainter by 7/30.
+        let s = |x: f32| at("strips(downRight)", 0.5, x, 0.47);
+        assert!((s(0.51) - s(0.55)).abs() < 1e-6);
+        assert!((s(0.51) - s(0.57) - 7.0 / 30.0).abs() < 1e-5);
+        for hard in [
+            "checkerboard(across)",
+            "dissolve",
+            "slide(fromLeft)",
+            "fade",
+        ] {
+            assert_eq!(SoftFilter::from_filter(hard), None);
+        }
+        // Going out: what an entrance has brought in is what is missing.
+        let f = SoftFilter::from_filter("wipe(up)").unwrap();
+        let (a, b) = (f.mask(0.4, 4, 9, true), f.mask(0.4, 4, 9, false));
+        let sums = a
+            .alpha
+            .iter()
+            .zip(&b.alpha)
+            .map(|(a, b)| a.abs_diff(255 - b));
+        assert!(sums.max() <= Some(1));
     }
 
     #[test]

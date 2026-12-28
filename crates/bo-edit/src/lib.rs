@@ -652,6 +652,9 @@ pub struct TableState {
     pub width: i32,
     /// The selection covers more than one cell (merge is possible).
     pub multi_cell: bool,
+    /// The selected cells are the whole `table`, whole `rows` or whole `columns`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub part: Option<&'static str>,
     /// The caret's cell is merged (split is possible).
     pub merged: bool,
     /// Text direction of the caret's cell (§17.4.72 textDirection; `None` = horizontal).
@@ -806,6 +809,9 @@ pub struct FormatState {
     /// figures), `INDEX`, `TOA` or `BIBLIOGRAPHY`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reference: Option<String>,
+    /// The caret is in a drop cap (§17.3.1.11 framePr dropCap).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub drop_cap: bool,
     /// The document has footnotes or endnotes.
     pub notes: bool,
     /// An embedded / linked object (§17.3.3.19 object) is at the selection (CORE-UI-008).
@@ -3321,6 +3327,31 @@ impl Session {
         Ok(id)
     }
 
+    /// New text of comment `id` (§17.13.4.2 comment); its author, date, thread and place stay.
+    pub fn edit_comment(
+        &mut self,
+        id: i32,
+        text: &str,
+        mentions: &[bo_model::mention::Mention],
+    ) -> Result<()> {
+        let mut list = self.doc.comments.clone();
+        let Some(c) = list.iter_mut().find(|c| c.id == id) else {
+            return Err(EditError::Unsupported(format!("no comment {id}")));
+        };
+        if c.text() == text {
+            return Ok(());
+        }
+        c.blocks = comments::content(text, mentions);
+        self.edit(|tx, sel| {
+            tx.push(Op::Comments {
+                old: tx.doc.comments.clone(),
+                new: list,
+            })?;
+            Ok(sel)
+        })?;
+        Ok(())
+    }
+
     /// Mark a comment thread resolved (`done`) or open again ([MS-DOCX] `w15:done`).
     pub fn resolve_comment(&mut self, id: i32, done: bool) -> Result<()> {
         let mut list = self.doc.comments.clone();
@@ -4677,6 +4708,7 @@ impl Session {
             group_tools: self.selected_is(picture_tools::is_group),
             drawing: self.drawing_state(),
             reference: self.reference_at(at.para),
+            drop_cap: self.in_drop_cap(),
             notes: doc
                 .footnotes
                 .keys()

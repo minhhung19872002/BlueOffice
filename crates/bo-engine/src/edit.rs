@@ -576,6 +576,16 @@ pub enum Command {
         #[serde(default)]
         task: Option<bo_model::mention::CommentTask>,
     },
+    /// New text of a comment or reply.
+    EditComment {
+        /// Comment id.
+        id: i32,
+        /// Its text.
+        text: String,
+        /// @mentions in `text`.
+        #[serde(default)]
+        mentions: Vec<bo_model::mention::Mention>,
+    },
     /// Mark a thread resolved or open again.
     ResolveComment {
         /// Comment id.
@@ -1817,6 +1827,9 @@ pub struct EditResult {
     /// Misspelt word at a point (`spellAt`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spell: Option<crate::spell::SpellInfo>,
+    /// The point is in the `header` or `footer` area of its page (`spellAt`, body open).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub zone: Option<&'static str>,
     /// Open header/footer editor (selection and caret are in it).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub story: Option<crate::story::StoryState>,
@@ -3315,6 +3328,9 @@ impl crate::Engine {
                         extra.1 =
                             Some(s.reply_comment_with(id, &text, &mentions, task)?.max(0) as usize);
                     }
+                    Command::EditComment { id, text, mentions } => {
+                        s.edit_comment(id, &text, &mentions)?;
+                    }
                     Command::ResolveComment { id, done } => s.resolve_comment(id, done)?,
                     Command::DeleteComment { id } => s.delete_comment(id)?,
                     Command::DeleteComments { ids } => s.delete_comments(&ids)?,
@@ -3787,6 +3803,7 @@ impl crate::Engine {
             spelling: None,
             spelling_held: false,
             spell: None,
+            zone: None,
             equation: s
                 .selected_equation()
                 .and_then(|(_, xml)| crate::equation::info(&xml, self.math_latex)),

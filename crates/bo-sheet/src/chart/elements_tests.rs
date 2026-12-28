@@ -381,7 +381,10 @@ fn trend_lines_with_intercept_forecast_and_name() {
                     stroke: Some(s),
                     ..
                 } if !s.dash.is_empty() => match (segs.first(), segs.last()) {
-                    (Some(PathSeg::M(a, _)), Some(PathSeg::L(z, _))) => Some((*a, *z)),
+                    (Some(PathSeg::M(a, _)), Some(PathSeg::L(z, _))) => {
+                        // Not the key in the legend.
+                        (z - a > 30.0).then_some((*a, *z))
+                    }
                     _ => None,
                 },
                 _ => None,
@@ -415,7 +418,7 @@ fn trend_lines_with_intercept_forecast_and_name() {
     assert!(texts(&l).contains(&"Xu hướng"));
     assert!(!texts(&l).contains(&"6"));
     let (_, z0) = end(&out);
-    assert!((z0 - last(&out)).abs() < 0.5);
+    assert!((z0 - last(&out)).abs() < 0.5, "{z0} {}", last(&out));
     // X runs 1..4; forward 2 extends the axis to 6 and the line to x = 6: two of the five units
     // of the axis past the last point.
     c.plots[0].series[0].trendlines[0].forward = Some(2.0);

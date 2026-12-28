@@ -80,6 +80,8 @@ pub(crate) struct Look {
     pub own_axes: [Option<Rgba>; 2],
     /// Colours of minor gridlines that are not that of the major ones (categories, values).
     pub own_minor: [Option<Rgba>; 2],
+    /// Colour of minor gridlines where the gridlines are automatic.
+    pub auto_minor: Option<Rgba>,
     /// Width of the automatic lines in points: that of the first line style of the theme
     /// (§20.1.4.1.21 lnStyleLst), half a point without one.
     pub thin: f64,
@@ -143,6 +145,7 @@ impl Look {
             axis_w: None,
             own_axes: [None; 2],
             own_minor: [None; 2],
+            auto_minor: None,
             axis_auto: f.axis_line.is_none(),
             thin: 0.5,
             frame_w: 0.75,
@@ -179,6 +182,8 @@ impl Look {
         }
         self.text.get_or_insert(BLACK);
         if self.grid.is_none() {
+            // Half as dark in linear light (measured: #BCBCBC beside black).
+            self.auto_minor = Some(half_light(rule));
             self.grid_w.get_or_insert(line);
         }
         self.grid.get_or_insert(rule);
@@ -357,7 +362,7 @@ impl Look {
                 }
             } else if *c == super::elements::GRID_MINOR {
                 // Minor gridlines say the line of the major ones (§21.2.2.109), or their own.
-                if let Some(g) = self.grid {
+                if let Some(g) = self.auto_minor.or(self.grid) {
                     *c = g;
                 }
                 if let Some(gw) = self.grid_w {
@@ -527,6 +532,21 @@ fn stroke(c: Rgba, w: f64) -> Stroke {
         cap: "butt".into(),
         join: "miter".into(),
     }
+}
+
+/// The colour halfway to white in linear light.
+fn half_light(Rgba(r, g, b, a): Rgba) -> Rgba {
+    let half = |v: u8| {
+        let v = f64::from(v) / 255.0;
+        let light = if v <= 0.040_45 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        };
+        let out = 1.055 * f64::midpoint(light, 1.0).powf(1.0 / 2.4) - 0.055;
+        (out * 255.0).round() as u8
+    };
+    Rgba(half(r), half(g), half(b), a)
 }
 
 /// `c` lightened towards white by `k` (0..=1).

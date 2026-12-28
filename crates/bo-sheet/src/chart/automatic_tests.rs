@@ -117,6 +117,10 @@ fn lines_are_as_wide_as_the_first_line_of_the_theme() {
             "{grid:?}"
         );
         assert_eq!(widths(&cmds, default_color(None, 0)), [3.0 * thin]);
+        // Minor gridlines are lighter, not thinner.
+        c.axes.val.minor_grid = true;
+        let minor = widths(&drawn(&c, emu).0, Rgba(0xBC, 0xBC, 0xBC, 255));
+        assert!(minor.len() > 5 && minor.iter().all(|w| *w == thin));
         let (cmds, _) = drawn(&chart("radar", 1), emu);
         assert_eq!(widths(&cmds, default_color(None, 0)), [3.0 * thin]);
         let rings = widths(&cmds, black);

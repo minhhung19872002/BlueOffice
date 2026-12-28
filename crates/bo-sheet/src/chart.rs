@@ -3627,13 +3627,7 @@ fn draw_xy_plain(
             } else {
                 0.0
             };
-            // The table reaches as far beyond the plot whatever the numbers are.
-            let last = if axes.data_table {
-                0.76 * font
-            } else {
-                vals / 2.0
-            };
-            let right = r - last;
+            let right = r - vals / 2.0;
             let below = if val_labels { level } else { 0.0 };
             return (
                 (right - beside_labels(right - l, names, names_at)).max(look.plot_left),

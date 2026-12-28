@@ -21,7 +21,7 @@ const BAND: f64 = 2.05;
 const WHITE: Rgba = Rgba(255, 255, 255, 255);
 /// Size of the keys of a legend and from one to its name, whatever the size of the text.
 const KEY: f64 = 7.1;
-const NEAR: f64 = 3.8;
+const NEAR: f64 = 3.9;
 
 /// From the bottom of the title to the plot (a funnel begins 27.4 pt down, under 14 pt).
 pub(super) const UNDER_TITLE: f64 = 3.3;

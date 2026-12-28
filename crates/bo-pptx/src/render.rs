@@ -2406,6 +2406,31 @@ fn diagram_fallback(cx: &Ctx<'_>, gd: &bo_model::slide::XmlElement) -> Option<Ve
         &part,
         Some(&|rid: &str| resolve_in(&rels, rid)),
     )
+    .map(in_theme_font)
+}
+
+/// The text of a diagram is in the font of the theme's texts where nothing says otherwise: it does
+/// not take the style of the text boxes of the presentation (measured).
+fn in_theme_font(mut shapes: Vec<ShapeNode>) -> Vec<ShapeNode> {
+    for node in &mut shapes {
+        match node {
+            ShapeNode::Group(g) => g.children = in_theme_font(std::mem::take(&mut g.children)),
+            ShapeNode::Shape(s) if s.style.is_none() => {
+                if let Some(t) = &mut s.text {
+                    let list = t.list_style.get_or_insert_with(Default::default);
+                    let run = (list.def.get_or_insert_with(Default::default))
+                        .def_rpr
+                        .get_or_insert_with(Default::default);
+                    run.latin.get_or_insert_with(|| bo_model::slide::TextFont {
+                        typeface: "+mn-lt".into(),
+                        attrs: vec![],
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+    shapes
 }
 
 /// Image relationships (id, part name) of a diagram part of the presentation.
@@ -2451,6 +2476,7 @@ fn diagram_from_data(
         ext.0,
         ext.1,
     )
+    .map(in_theme_font)
 }
 
 /// A chart part drawn by the shared chart renderer (`bo_sheet::chart`, the same as BlueSheet's) from

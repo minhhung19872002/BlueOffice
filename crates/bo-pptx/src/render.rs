@@ -2401,12 +2401,41 @@ fn diagram_fallback(cx: &Ctx<'_>, gd: &bo_model::slide::XmlElement) -> Option<Ve
         }
     })?;
     let rels = part_image_rels(cx.pres, &part);
-    crate::diagram::drawing_shapes_with(
+    let mut shapes = crate::diagram::drawing_shapes_with(
         cx.pres.part_data(&part)?,
         &part,
         Some(&|rid: &str| resolve_in(&rels, rid)),
-    )
-    .map(in_theme_font)
+    )?;
+    let outlined = br#"/quickstyle/outline""#;
+    if (data_part.and_then(|p| cx.pres.part_data(&p)))
+        .is_some_and(|d| d.windows(outlined.len()).any(|w| w == outlined))
+    {
+        in_line_colour(&mut shapes);
+    }
+    Some(in_theme_font(shapes))
+}
+
+/// The look of diagrams with coloured outlines on white (`crate::diagram_layout`) has the text in
+/// the colour of the outline. The reference application drops that colour when it writes the
+/// drawing part again and leaves white text there, which nobody could read.
+fn in_line_colour(shapes: &mut [ShapeNode]) {
+    for node in shapes {
+        match node {
+            ShapeNode::Group(g) => in_line_colour(&mut g.children),
+            ShapeNode::Shape(s) if s.style.is_some() => {
+                let line = s.props.line.as_ref().and_then(|l| l.fill.clone());
+                let (Some(t), Some(fill)) = (&mut s.text, line) else {
+                    continue;
+                };
+                let list = t.list_style.get_or_insert_with(Default::default);
+                let run = (list.def.get_or_insert_with(Default::default))
+                    .def_rpr
+                    .get_or_insert_with(Default::default);
+                run.fill.get_or_insert(fill);
+            }
+            _ => {}
+        }
+    }
 }
 
 /// The text of a diagram is in the font of the theme's texts where nothing says otherwise: it does
@@ -2770,7 +2799,22 @@ pub fn notes_text(
 
 #[cfg(test)]
 mod tests {
-    use super::{flipped_text_rect, text_rotation, Aff, Xfrm};
+    use super::{flipped_text_rect, in_line_colour, text_rotation, Aff, ShapeNode, Xfrm};
+
+    #[test]
+    fn outlined_diagrams_have_text_in_the_colour_of_the_line() {
+        let xml = r#"<p:sp><p:nvSpPr><p:cNvPr id="0" name=""/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:ln><a:solidFill><a:srgbClr val="7B4BA0"/></a:solidFill></a:ln></p:spPr><p:style><a:lnRef idx="3"><a:srgbClr val="000000"/></a:lnRef><a:fillRef idx="1"><a:srgbClr val="000000"/></a:fillRef><a:effectRef idx="0"><a:srgbClr val="000000"/></a:effectRef><a:fontRef idx="minor"><a:schemeClr val="lt1"/></a:fontRef></p:style><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr/><a:t>A</a:t></a:r></a:p></p:txBody></p:sp>"#;
+        let el = bo_drawingml::dom::parse(xml.as_bytes(), "t").unwrap();
+        let mut nodes = [crate::parse_node(&el)];
+        in_line_colour(&mut nodes);
+        let ShapeNode::Shape(s) = &nodes[0] else {
+            panic!("no shape")
+        };
+        let list = s.text.as_ref().unwrap().list_style.as_ref().unwrap();
+        let run = list.def.as_ref().unwrap().def_rpr.as_ref().unwrap();
+        assert_eq!(run.fill, s.props.line.as_ref().unwrap().fill);
+        assert!(run.fill.is_some());
+    }
 
     /// The four ways to flip a shape whose text is in its left part, near the top.
     #[test]

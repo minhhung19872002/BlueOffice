@@ -1,0 +1,3 @@
+web: --filter @blueoffice/sheet-editor test
+web: e2e sheet-chart-paste.spec.ts sheet-books-paste.spec.ts sheet-chart-objects.spec.ts recovery-sheet-slide.spec.ts sheet-binary.spec.ts sheet-typing-order.spec.ts spelling-sheet-slide.spec.ts office-behaviour-sheet-nav.spec.ts --no-deps --project=chromium --project=clipboard
+web: lint

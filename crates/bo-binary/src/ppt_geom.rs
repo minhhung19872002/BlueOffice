@@ -648,10 +648,7 @@ mod tests {
         let segs = [
             0x4000_u16, 0x2001, 0xA901, 0x6001, 0x8000, 0x4000, 0xAA00, 0xA504, 0x8000,
         ];
-        p.set_complex(
-            0x0146,
-            arr(2, &segs.map(|v| v.to_le_bytes().to_vec()).to_vec()),
-        );
+        p.set_complex(0x0146, arr(2, &segs.map(|v| v.to_le_bytes().to_vec())));
         let o = outline(&p, 2000, 2000).unwrap();
         assert_eq!(
             o[0].segs,
@@ -694,10 +691,7 @@ mod tests {
         let segs = [
             0x4000_u16, 0xA901, 0x0001, 0xA901, 0x0001, 0xA504, 0xA304, 0x0001, 0x6001, 0x8000,
         ];
-        p.set_complex(
-            0x0146,
-            arr(2, &segs.map(|v| v.to_le_bytes().to_vec()).to_vec()),
-        );
+        p.set_complex(0x0146, arr(2, &segs.map(|v| v.to_le_bytes().to_vec())));
         let o = outline(&p, 2000, 2000).unwrap();
         let ends: Vec<_> = (o[0].segs.iter())
             .map(|s| match s {

@@ -341,7 +341,8 @@ fn a_choice_as_excel_saves_it() {
 /// Where the texts of a page start on their base line.
 fn starts(e: &Engine, page: usize) -> Vec<(String, f64, f64)> {
     let mut at = vec![[1.0, 0.0, 0.0, 1.0, 0.0, 0.0]];
-    let mut out = Vec::new();
+    let mut out: Vec<(String, f64, f64)> = Vec::new();
+    let mut open = false;
     for c in &e.page(page).unwrap().commands {
         let m = *at.last().unwrap();
         match c {
@@ -362,7 +363,12 @@ fn starts(e: &Engine, page: usize) -> Vec<(String, f64, f64)> {
             Command::Glyphs { x, y, text, .. } => {
                 let (x, y) = (f64::from(*x), f64::from(*y));
                 let place = (m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]);
-                out.push((text.trim().to_owned(), place.0, place.1));
+                // A text is drawn word by word.
+                match out.last_mut() {
+                    Some((t, _, _)) if open => t.push_str(text),
+                    _ => out.push((text.clone(), place.0, place.1)),
+                }
+                open = text.ends_with(' ');
             }
             _ => {}
         }

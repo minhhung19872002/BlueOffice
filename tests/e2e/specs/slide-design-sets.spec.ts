@@ -53,7 +53,7 @@ test('colours of a variant, colours and fonts of one’s own', async ({ page }) 
   await picture(page, 'themes');
   await page.keyboard.press('Escape');
   await page.getByTestId('design.colorsMenu-menu').click();
-  await expect(page.locator('[data-command^="design.colors."]:visible')).toHaveCount(21);
+  await expect(page.locator('[data-command^="design.colors."]:visible')).toHaveCount(23);
   await picture(page, 'colours');
   await page.locator('[data-command="design.customizeColors"]:visible').first().click();
   const dialog = page.getByTestId('theme-colors-dialog');

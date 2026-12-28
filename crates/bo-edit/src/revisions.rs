@@ -805,6 +805,16 @@ pub fn para_detail(old: &ParaProps, new: &ParaProps) -> Vec<&'static str> {
 /// Which revisions to resolve.
 pub(crate) type Filter<'a> = &'a dyn Fn(i32) -> bool;
 
+/// `doc` with every revision of its main text accepted (`accept`) or rejected.
+#[must_use]
+pub fn resolved(doc: &Document, accept: bool) -> Document {
+    let mut d = doc.clone();
+    for s in &mut d.sections {
+        s.blocks = resolve_blocks(&s.blocks, &|_| true, accept);
+    }
+    d
+}
+
 /// Accept (`accept`) or reject the revisions selected by `f` in a block container.
 /// Paragraphs whose mark disappears are merged with the following paragraph of the
 /// same container (the merged paragraph keeps the following paragraph's properties,

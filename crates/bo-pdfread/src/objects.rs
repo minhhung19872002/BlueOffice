@@ -69,6 +69,8 @@ pub struct PageObject {
     pub text: String,
     /// Boxes of the run's characters (for a caret).
     pub char_boxes: Vec<[f32; 4]>,
+    /// How many letters of `text` each of `char_boxes` is (a ligature is several).
+    pub(crate) letters: Vec<usize>,
     /// Font size on the page (text runs).
     pub font_size: f32,
     /// Fill colour (text runs).
@@ -143,6 +145,45 @@ pub struct TextLine {
     pub runs: Vec<usize>,
 }
 
+/// Text of a run with one box a letter: a ligature's box is shared out, and a gap as wide as
+/// a space is one (TeX writes words of one line with gaps in a `TJ`, §9.4.3).
+fn letters_of(o: &PageObject) -> (String, Vec<[f32; 4]>) {
+    let up = o.rec.text.as_ref().is_some_and(|ts| {
+        let m = mul(ts.tm, o.rec.ctm);
+        m[0] > 0.0 && m[3] < 0.0 && m[1].abs() < 1e-3 * m[0] && m[2].abs() < 1e-3 * m[0]
+    });
+    // Letters set apart are no words: the usual gap of the run does not count.
+    let mut gaps: Vec<f32> = o.char_boxes.windows(2).map(|w| w[1][0] - w[0][2]).collect();
+    gaps.sort_by(f32::total_cmp);
+    let usual = gaps.get(gaps.len() / 2).copied().unwrap_or(0.0).max(0.0);
+    let space = usual + 0.15 * o.font_size.max(1.0);
+    let mut text = String::with_capacity(o.text.len());
+    let mut boxes: Vec<[f32; 4]> = Vec::with_capacity(o.char_boxes.len());
+    let mut chars = o.text.chars();
+    let mut end: Option<f32> = None;
+    for (b, &n) in o.char_boxes.iter().zip(&o.letters) {
+        let own: String = chars.by_ref().take(n).collect();
+        if let Some(e) = end.filter(|e| up && b[0] - e > space) {
+            if !text.ends_with(char::is_whitespace) && !own.starts_with(char::is_whitespace) {
+                text.push(' ');
+                boxes.push([e, b[1], b[0], b[3]]);
+            }
+        }
+        end = Some(b[2]);
+        let step = (b[2] - b[0]) / n.max(1) as f32;
+        for k in 0..n {
+            let x = b[0] + step * k as f32;
+            boxes.push(if n == 1 {
+                *b
+            } else {
+                [x, b[1], x + step, b[3]]
+            });
+        }
+        text.push_str(&own);
+    }
+    (text, boxes)
+}
+
 /// Group consecutive text runs into lines.
 pub fn text_lines(objs: &[PageObject]) -> Vec<TextLine> {
     let mut out: Vec<TextLine> = Vec::new();
@@ -156,6 +197,8 @@ pub fn text_lines(objs: &[PageObject]) -> Vec<TextLine> {
             continue;
         }
         let key = (ts.font.clone(), o.font_size, o.color);
+        let (text, boxes) = letters_of(o);
+        let n = boxes.len();
         let joins = match (&last, out.last()) {
             (Some((li, f, s, c)), Some(line)) if *li + 1 == i || line.ids.last() == Some(li) => {
                 let em = s.max(1.0);
@@ -178,10 +221,9 @@ pub fn text_lines(objs: &[PageObject]) -> Vec<TextLine> {
                     line.runs.push(prev);
                 }
                 line.ids.push(i);
-                line.text.push_str(&o.text);
-                line.runs
-                    .extend(std::iter::repeat_n(i, o.text.chars().count()));
-                line.char_boxes.extend(o.char_boxes.iter().copied());
+                line.text.push_str(&text);
+                line.runs.extend(std::iter::repeat_n(i, n));
+                line.char_boxes.extend(boxes);
                 line.bbox = [
                     line.bbox[0].min(o.bbox[0]),
                     line.bbox[1].min(o.bbox[1]),
@@ -193,22 +235,14 @@ pub fn text_lines(objs: &[PageObject]) -> Vec<TextLine> {
             out.push(TextLine {
                 ids: vec![i],
                 bbox: o.bbox,
-                text: o.text.clone(),
-                char_boxes: o.char_boxes.clone(),
+                text,
+                char_boxes: boxes,
                 font_size: o.font_size,
                 color: o.color,
-                runs: vec![i; o.text.chars().count()],
+                runs: vec![i; n],
             });
         }
         last = Some((i, key.0, key.1, key.2));
-    }
-    // Characters that are several code points (ligatures) keep one box each.
-    for l in &mut out {
-        let n = l.text.chars().count();
-        l.char_boxes
-            .resize(n, [l.bbox[2], l.bbox[1], l.bbox[2], l.bbox[3]]);
-        let last = l.runs.last().or(l.ids.last()).copied().unwrap_or(0);
-        l.runs.resize(n, last);
     }
     out
 }
@@ -548,6 +582,7 @@ impl PdfDocument {
                 bbox,
                 text: chars.iter().map(|c| c.text.as_str()).collect(),
                 char_boxes: chars.iter().map(|c| c.rect).collect(),
+                letters: chars.iter().map(|c| c.text.chars().count()).collect(),
                 font_size,
                 color,
                 whole: bbox,

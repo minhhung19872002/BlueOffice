@@ -20,7 +20,14 @@ export interface WorkbookThemes {
   /** Effect set ids. */
   effects: string[];
   /** Theme / effect set each part of the workbook's theme comes from. */
-  current: { colors: string | null; fonts: string | null; effects: string | null };
+  current: {
+    colors: string | null;
+    fonts: string | null;
+    effects: string | null;
+    /** The fonts of its headings and its text. */
+    major?: string;
+    minor?: string;
+  };
 }
 
 /** Result of `forecastInfo`. */

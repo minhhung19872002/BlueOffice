@@ -133,3 +133,49 @@ it('a restored copy is unsaved until it has a file; Cancel keeps the open docume
   await act(() => h.tools().saved());
   expect(h.files()).toEqual([]);
 });
+
+it('no room for a copy: said once, the last good one stays, and it goes on', async () => {
+  vi.useFakeTimers();
+  let room = true;
+  let tries = 0;
+  const shelf = new Map<string, Uint8Array>();
+  const h = setup(
+    {},
+    {
+      get: async (k) => shelf.get(k) ?? null,
+      put: async (k, v) => {
+        if (k.endsWith('.xlsx')) tries++;
+        if (!room) throw 'disk:full';
+        shelf.set(k, v);
+      },
+      delete: async (k) => void shelf.delete(k),
+    },
+  );
+  const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  const copy = () => [...shelf].filter(([k]) => k.endsWith('.xlsx')).map(([, v]) => v[0]);
+  await wait(1000);
+  h.state.changed = true;
+  h.state.version = 1;
+  await wait(2000);
+  expect(copy()).toEqual([2]);
+  expect(screen.queryByTestId('copy-failed')).toBeNull();
+  room = false;
+  h.state.version = 2;
+  await wait(17_000);
+  expect(screen.getByRole('alert').textContent).toBe('recovery.full recovery.last');
+  expect(copy()).toEqual([2]);
+  // There is room again: the next one is stored without anything being changed.
+  room = true;
+  await wait(3000);
+  expect(screen.queryByTestId('copy-failed')).toBeNull();
+  expect(tries).toBeGreaterThan(1);
+  // Never a copy of these changes; then they are saved.
+  await act(() => h.tools().drop());
+  room = false;
+  h.state.version = 3;
+  await wait(17_000);
+  expect(screen.getByRole('alert').textContent).toBe('recovery.full recovery.noLast');
+  h.state.changed = false;
+  await act(() => h.tools().saved());
+  expect(screen.queryByRole('alert')).toBeNull();
+});

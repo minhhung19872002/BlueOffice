@@ -273,6 +273,7 @@ describe('context menus', () => {
   it('Layout and Paste Options open submenus', () => {
     const onPick = vi.fn();
     const lookup = withSubmenus(entry, {
+      name: (id) => id,
       layout: {
         label: 'Layout',
         items: [{ id: 'design.layout.0', label: 'Title', onSelect: () => undefined }],
@@ -289,8 +290,29 @@ describe('context menus', () => {
     expect(onPick).toHaveBeenCalledWith('keep');
     expect(of('view.gridSettings')).toBeTruthy();
   });
+  it('order and group open menus of their commands, greyed when none can run', () => {
+    const lookup = withSubmenus(
+      (id) => ({ ...entry(id), enabled: !/group|regroup|smartart/.test(id) }),
+      {
+        name: (id) => `name of ${id}`,
+        layout: null,
+        paste: { label: '', choices: [], name: (c) => c, onPick: vi.fn() },
+      },
+    );
+    const front = lookup('menu.front')!;
+    expect(front.label).toBe('name of menu.front');
+    expect(front.submenu!.map((l) => 'id' in l && l.id)).toEqual([
+      'arrange.front',
+      'arrange.forward',
+    ]);
+    expect(lookup('menu.group')!.enabled).toBe(false);
+    // About some objects only: not shown greyed on the others.
+    expect(lookup('smartart.edit')).toBeUndefined();
+    expect(lookup('insert.link')).toBeTruthy();
+  });
   it('without a copy or a layout the entries are left out', () => {
     const lookup = withSubmenus(entry, {
+      name: (id) => id,
       layout: null,
       paste: { label: '', choices: [], name: (c) => c, onPick: vi.fn() },
     });

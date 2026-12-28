@@ -8,6 +8,7 @@ import {
   DOC_SUBMENUS,
   SHEET_MENUS,
   SLIDE_MENUS,
+  SLIDE_SUBMENUS,
   isContextMenuKey,
   isEntry,
   resolveMenu,
@@ -65,8 +66,10 @@ describe('context menu specs (CORE-UI-003)', () => {
     );
     expect(ids(resolveMenu(SHEET_MENUS.chart, all))).toContain('chart.edit');
     expect(ids(resolveMenu(SLIDE_MENUS.thumbnail, all))).toContain('slide.duplicate');
-    expect(ids(resolveMenu(SLIDE_MENUS.shape, all))).toContain('arrange.front');
-    expect(ids(resolveMenu(SLIDE_MENUS.table, all))).toContain('table.insertColLeft');
+    expect(ids(resolveMenu(SLIDE_MENUS.shape, all))).toContain('menu.front');
+    expect(SLIDE_SUBMENUS['menu.front']).toContain('arrange.front');
+    expect(SLIDE_SUBMENUS['menu.tableInsert']).toContain('table.insertColLeft');
+    expect(ids(resolveMenu(SLIDE_MENUS.section, all))).toContain('section.rename');
     expect(ids(resolveMenu(SLIDE_MENUS.canvas, all))).not.toContain('edit.cut');
   });
 

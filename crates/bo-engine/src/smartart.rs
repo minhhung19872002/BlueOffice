@@ -524,7 +524,7 @@ impl SmartArtImages {
         let mut next = BTreeMap::new();
         // The document theme gives the chart colours and the scheme colours of diagrams; read
         // once, when a chart or diagram is drawn.
-        let mut theme: Option<Option<bo_model::slide::Theme>> = None;
+        let mut theme: Option<bo_model::slide::Theme> = None;
         // The source package, opened when the first file diagram is drawn.
         let mut pkg = SourcePackage::default();
         // The frame of each diagram part (the first that shows it).
@@ -558,8 +558,8 @@ impl SmartArtImages {
                     }
                 }
                 _ if diagram::is_diagram_xml(bytes) => {
-                    let theme = theme.get_or_insert_with(|| crate::doc_chart::doc_theme(doc));
-                    let theme = theme.as_ref();
+                    let theme = &*theme.get_or_insert_with(|| crate::doc_chart::drawing_theme(doc));
+                    let theme = Some(theme);
                     let drawn = match frames.get(name.as_str()) {
                         Some(img) if diagram::is_group_name(&name) => {
                             render_group(doc, img, bytes, theme, &mut pkg, fonts)
@@ -577,10 +577,10 @@ impl SmartArtImages {
                     }
                 }
                 _ => {
-                    let theme = theme.get_or_insert_with(|| crate::doc_chart::doc_theme(doc));
+                    let theme = theme.get_or_insert_with(|| crate::doc_chart::drawing_theme(doc));
                     let style = pkg.chart_style(doc, &name, bytes);
                     let style = style.as_deref();
-                    let page = crate::doc_chart::render(theme.as_ref(), bytes, style, w, h, fonts);
+                    let page = crate::doc_chart::render(Some(&*theme), bytes, style, w, h, fonts);
                     let Some(page) = page else {
                         continue;
                     };

@@ -1642,3 +1642,39 @@ fn cell_widths_win_over_the_grid() {
     assert!((second(None, [2990, 3000]) - 150.0).abs() < 0.01);
     assert!((second(Some(7000), [3040, 3040]) - 350.0 * 3040.0 / 7040.0).abs() < 0.01);
 }
+
+/// From compatibility mode 15 on a page does not end inside a word: its last line goes to the
+/// next page, once (measured in layout round 20, 24 of 24 columns; not in mode 14).
+#[test]
+fn a_page_does_not_end_inside_a_word() {
+    let text = "considerable understanding representatives communication environmental \
+                establishment development international professional administration "
+        .repeat(12);
+    let mut seen = 0;
+    for fill in 30..50 {
+        let mut blocks: Vec<Block> = (0..fill).map(|_| para("f", 0, 0, SINGLE)).collect();
+        blocks.push(para(&text, 0, 0, SINGLE));
+        let last = |mode: u16| {
+            let mut d = doc(blocks.clone());
+            d.hyphenation.auto = true;
+            d.compat_mode = Some(mode);
+            let l = run(&d);
+            let ends: Vec<(usize, bool)> = l.pages[0]
+                .lines
+                .iter()
+                .filter(|x| x.source == LineSource::Body(fill))
+                .map(|x| x.fragments.last().is_some_and(|f| f.text.ends_with('-')))
+                .enumerate()
+                .collect();
+            (ends.len(), ends.last().is_some_and(|e| e.1))
+        };
+        let (old, new) = (last(14), last(15));
+        if old.0 >= 4 && old.1 {
+            seen += 1;
+            assert_eq!(new.0, old.0 - 1, "{fill}");
+        } else if old.0 >= 4 {
+            assert_eq!(new, old, "{fill}");
+        }
+    }
+    assert!(seen > 0);
+}

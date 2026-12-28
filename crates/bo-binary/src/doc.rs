@@ -611,14 +611,17 @@ impl Reader {
     /// The paragraph whose mark is at `fc`: its own properties, the character properties of
     /// its style, its place in the tables.
     pub(crate) fn para_props(&mut self, fc: u32) -> ParaLook {
-        let (istd, direct) = self.papx_at(fc);
+        let (was, direct) = self.papx_at(fc);
         let direct = direct.as_slice();
+        // sprmPIstd: a style given while changes are tracked; the one before is in the PAPX.
+        let given = sprms(direct).into_iter().rev().find(|(s, _)| *s == 0x4600);
+        let istd = (given.and_then(|(_, op)| u16_at(op, 0).ok())).unwrap_or(was);
         let mut pap = self.resolve_para(istd, direct);
         // sprmPPropRMark: the formats before the change are those before sprmPWall.
         let changed = sprms(direct).into_iter().rev().find(|(s, _)| *s == 0xC66F);
         let changed = changed.and_then(|(_, op)| prop_mark(op));
         if let (Some(who), Some(old)) = (changed, before_wall(direct, 0x2664)) {
-            let old = self.resolve_para(istd, old).props;
+            let old = self.resolve_para(was, old).props;
             let info = self.revision(who);
             pap.props.change = Some(Box::new(ParaPropsChange { info, old }));
         }

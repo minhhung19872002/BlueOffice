@@ -6,7 +6,7 @@
 
 use bo_engine::slide_edit::SlideCommand;
 use bo_engine::Engine;
-use bo_hostile::Config;
+use bo_hostile::{App, Config};
 use bo_opc::{Limits, Package};
 use std::time::{Duration, Instant};
 
@@ -79,4 +79,44 @@ fn hostile_drawings_do_no_harm() {
         assert!(took < Duration::from_secs(60), "{}: {took:?}", d.name);
     }
     let _ = std::fs::remove_file(secret);
+}
+
+/// Every hostile deck as the slides another program copied: refused, or pasted without what it
+/// names outside, programs and macros.
+#[test]
+fn hostile_slides_do_no_harm() {
+    let deck = std::fs::read(format!(
+        "{}/../../tests/corpus/slide/slide-text-bullets.pptx",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap();
+    let mut pasted = 0;
+    for c in bo_hostile::cases(&Config::default()).unwrap() {
+        if c.app != App::Slide {
+            continue;
+        }
+        let start = Instant::now();
+        let mut e = Engine::with_bundled_fonts();
+        e.open(&deck, "a.pptx").unwrap();
+        if e.take_slide_package(&c.bytes) {
+            let r = e
+                .slide_command(SlideCommand::Paste { keep_source: true })
+                .unwrap();
+            if r.error.is_none() {
+                pasted += 1;
+                let saved = e.save_pptx().unwrap();
+                let pkg = Package::read(&saved, &Limits::default()).unwrap();
+                for p in pkg.parts().iter().filter(|p| p.name.ends_with(".rels")) {
+                    let text = String::from_utf8_lossy(&p.data);
+                    for bad in ["file:", "\\\\127", "passwd", "vbaProject", "ppaction"] {
+                        assert!(!text.contains(bad), "{}: {bad} in {}", c.name, p.name);
+                    }
+                }
+                Engine::new().open(&saved, "b.pptx").unwrap();
+            }
+        }
+        let took = start.elapsed();
+        assert!(took < Duration::from_secs(60), "{}: {took:?}", c.name);
+    }
+    assert!(pasted > 0);
 }

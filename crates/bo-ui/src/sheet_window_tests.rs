@@ -2674,9 +2674,7 @@ fn a_chart_goes_to_another_window() {
     assert!(b.paste_forms(Some(&form), None, None, Some(text)));
     let wb = b.view().engine().workbook().expect("workbook");
     let series = wb.sheets[0].charts[0].plots[0].series[0].clone();
-    // With or without quotes around the workbook and the sheet: both are the same link.
-    let link = series.val_ref.clone().map(|r| r.replace('\'', ""));
-    assert_eq!(link.as_deref(), Some("[1]Sheet1!$A$1:$A$2"));
+    assert_eq!(series.val_ref.as_deref(), Some("[1]Sheet1!$A$1:$A$2"));
     let en = bo_sheet::numfmt::Locale::EN_US;
     let values = bo_sheet::chart::series_data(wb, 0, &series, &en).2;
     assert_eq!(values, [Some(2.0), Some(3.0)]);

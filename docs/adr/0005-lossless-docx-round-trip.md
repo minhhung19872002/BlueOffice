@@ -35,6 +35,7 @@ trong một phase, và việc *sinh lại* XML từ mô hình luôn có rủi ro
   trong ô); ảnh xem trước (`docProps/thumbnail`) và danh sách tiêu đề trong `docProps/app.xml` bị bỏ khi nội dung chúng cho thấy đã đổi.
   Liên kết tới sổ khác (`externalLinks`, có đường dẫn và giá trị đệm) bị bỏ khi công thức, tên hay biểu đồ cuối cùng dùng nó bị xoá,
   các liên kết sau đánh số lại; giá trị đệm không còn ai đọc cũng bị bỏ; kết nối dữ liệu bị bỏ cùng query table dùng nó (đo Excel black-box); truy vấn độc lập thì giữ.
+  Phần đã thừa từ lúc mở được liệt kê ở Kiểm tra sự cố (`unusedParts`) và chỉ bị bỏ khi người dùng chọn xoá ở đó.
 
 ## Phương án đã loại
 - DOM XML đầy đủ (giữ cây XML làm mô hình): mỗi thao tác chỉnh sửa phải đồng bộ hai biểu diễn, phức tạp và chậm.

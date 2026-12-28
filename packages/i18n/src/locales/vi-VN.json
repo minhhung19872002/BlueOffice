@@ -7069,7 +7069,8 @@
       "headersFooters": "Đầu trang và chân trang",
       "watermarks": "Hình mờ",
       "invisibleObjects": "Đối tượng vô hình",
-      "embedded": "Tài liệu nhúng"
+      "embedded": "Tài liệu nhúng",
+      "unusedParts": "Phần của tệp không còn được dùng"
     },
     "rule": {
       "altText": {
@@ -17306,7 +17307,8 @@
       "watermarks": "Hình mờ",
       "hiddenText": "Văn bản ẩn",
       "macros": "Macro",
-      "embedded": "Tài liệu nhúng"
+      "embedded": "Tài liệu nhúng",
+      "unusedParts": "Phần của tệp không còn được dùng"
     },
     "feat": {
       "contentControls": "Điều khiển nội dung",

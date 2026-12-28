@@ -303,3 +303,69 @@ fn empty_and_broken_pages_give_files_too() {
     // Stopped by the user.
     assert!(analyse(&mut pdf(&[String::new()]), true, &mut |_| false).is_err());
 }
+
+#[test]
+fn text_beside_two_rows_of_boxes_is_one_cell() {
+    let mut page = "0.5 w\n72 700 m 520 700 l S\n72 640 m 520 640 l S\n".to_owned();
+    for x in [400, 430, 460, 490] {
+        let _ = write!(page, "{x} 676 30 24 re S\n{x} 640 30 24 re S\n");
+    }
+    page += &lines_at(
+        690.0,
+        &[
+            "Enter the number in the box",
+            "next to this text and",
+            "sign.",
+        ],
+    );
+    let d = found(&[page]);
+    let t = tables(&d);
+    assert_eq!(t.len(), 1, "{:#?}", blocks(&d));
+    let first: Vec<String> = t[0].cells.iter().map(crate::Cell::text).collect();
+    let whole = "Enter the number in the box next to this text and sign.";
+    assert!(
+        first.iter().any(|c| c.replace('\n', " ") == whole),
+        "{first:?}"
+    );
+}
+
+fn lines_at(y: f32, l: &[&str]) -> String {
+    (0_u8..)
+        .zip(l)
+        .map(|(i, t)| at("F1", 11.0, 76.0, y - 16.0 * f32::from(i), t))
+        .collect()
+}
+
+#[test]
+fn a_wide_margin_at_the_binding_is_no_indent() {
+    let page = |x: f32| -> String {
+        let line = |i: u8| {
+            at(
+                "F1",
+                12.0,
+                x,
+                760.0 - 24.0 * f32::from(i),
+                "A line by itself.",
+            )
+        };
+        (0..12).map(line).collect()
+    };
+    let d = found(&[page(72.0), page(130.0), page(72.0), page(130.0)]);
+    for p in paras(&d) {
+        assert!(p.indent.0.abs() < 2.0, "{p:?}");
+    }
+}
+
+#[test]
+fn a_rule_with_mitred_ends_stays() {
+    let page = lines(760.0, &FIRST)
+        + "0.6 g 72 700 400 0.75 re f 0.9 g 72 699.25 400 0.75 re f\n\
+           472 700.75 m 472 699.25 l 471.25 700 l f 0.6 g 72 700.75 m 72 699.25 l 72.75 700 l f 0 g\n"
+        + &lines(670.0, &["What comes under it."]);
+    let d = found(&[page]);
+    assert!(
+        blocks(&d).iter().any(|b| matches!(b, Block::Rule(..))),
+        "{:#?}",
+        blocks(&d)
+    );
+}

@@ -13,7 +13,7 @@ use bo_model::{
     AbstractNum, Alignment, Anchor, Block, Border, Borders, Cell, CellProps, ColumnDef, Columns,
     Document, Emu, HalfPoints, Image, Level, LineSpacing, Num, NumFormat, NumRef, Numbering,
     PageSetup, ParaProps, Paragraph, Run, RunContent, RunProps, Section, SectionBreak, Style,
-    StyleKind, TabAlign, TabLeader, TabStop, Table, TableWidth, Twips, Wrap,
+    StyleKind, TabAlign, TabLeader, TabStop, Table, TableWidth, Twips, Underline, Wrap,
 };
 use bo_text::FontManager;
 
@@ -656,6 +656,66 @@ fn a_list_label_raises_the_line_but_does_not_deepen_it() {
     assert!((above - 0.8325 * 20.0).abs() < 0.02, "{above}");
     let below = line.height - above;
     assert!(near(below, CALIBRI_LINE - CALIBRI_ASCENT), "{below}");
+}
+
+/// §17.3.1.29, §17.9.24: a number takes the look of the paragraph mark under that of its level,
+/// without the mark's underline; its letters are not kerned (measured, layout round 20).
+#[test]
+fn a_number_takes_the_look_of_the_paragraph_mark() {
+    let number = |mark: Option<RunProps>, level: RunProps| {
+        let mut item = calibri_para(&[("Calibri", "item")]);
+        if let Block::Paragraph(p) = &mut item {
+            p.props.num = Some(NumRef { num_id: 1, ilvl: 0 });
+            p.props.mark_run = mark.map(Box::new);
+        }
+        let mut d = doc(vec![item]);
+        d.numbering = Numbering {
+            abstracts: vec![AbstractNum {
+                id: 0,
+                levels: vec![Level {
+                    ilvl: 0,
+                    start: 1,
+                    format: NumFormat::None,
+                    text: "AV To".into(),
+                    align: Alignment::Left,
+                    ppr: ParaProps::default(),
+                    rpr: level,
+                    restart: None,
+                    suffix: "nothing".into(),
+                    pstyle: None,
+                    is_lgl: false,
+                    picture: None,
+                }],
+            }],
+            nums: vec![Num {
+                id: 1,
+                abstract_id: 0,
+                start_overrides: Vec::new(),
+            }],
+            ..Numbering::default()
+        };
+        let l = run(&d);
+        let f = lines(&l, 0)[0].fragments[0].clone();
+        (f.width, f.size, f.underline)
+    };
+    let look = |size: i32, kern: bool| RunProps {
+        size: Some(HalfPoints(size)),
+        kern: kern.then_some(HalfPoints(2)),
+        underline: Some(Underline::Single),
+        ..RunProps::default()
+    };
+    let plain = number(None, RunProps::default());
+    let marked = number(Some(look(40, false)), RunProps::default());
+    assert!(near(marked.1, 20.0), "{}", marked.1);
+    assert_eq!(marked.2, plain.2, "the mark's underline stays out");
+    // Kerning changes nothing, from the mark or from the level.
+    assert!(near(
+        number(Some(look(40, true)), RunProps::default()).0,
+        marked.0
+    ));
+    assert!(near(number(None, look(40, true)).0, marked.0));
+    // The level wins.
+    assert!(near(number(Some(look(40, false)), look(24, false)).1, 12.0));
 }
 
 /// Widow control in table cells (§17.3.1.44): a row split at the page end does not
@@ -1599,11 +1659,7 @@ fn autofit_columns_do_not_depend_on_the_alignment() {
         t.props.width = None;
         let l = run(&doc(vec![Block::Table(t)]));
         // Where the text of the second column starts.
-        lines(&l, 0)
-            .iter()
-            .filter(|x| x.source == LineSource::Body(3))
-            .flat_map(|x| x.fragments.iter().map(|f| f.x))
-            .fold(f32::MAX, f32::min)
+        lines(&l, 3)[0].fragments[0].x
     };
     let left = widths(None);
     assert!(near(widths(Some(Alignment::Center)), left));
@@ -1627,54 +1683,52 @@ fn cell_widths_win_over_the_grid() {
             }
         }
         let l = run(&doc(vec![Block::Table(t)]));
-        let x = |i: u32| {
-            lines(&l, 0)
-                .iter()
-                .find(|x| x.source == LineSource::Body(i))
-                .unwrap()
-                .fragments[0]
-                .x
-        };
+        let x = |i: u32| lines(&l, i)[0].fragments[0].x;
         x(2) - x(1)
     };
     assert!((second(None, [2999, 2999]) - 149.95).abs() < 0.01);
     assert!((second(None, [3010, 3000]) - 150.5).abs() < 0.01);
     assert!((second(None, [2990, 3000]) - 150.0).abs() < 0.01);
+    assert!((second(None, [2000, 3400]) - 170.0).abs() < 0.01);
     assert!((second(Some(7000), [3040, 3040]) - 350.0 * 3040.0 / 7040.0).abs() < 0.01);
 }
 
 /// From compatibility mode 15 on a page does not end inside a word: its last line goes to the
-/// next page, once (measured in layout round 20, 24 of 24 columns; not in mode 14).
+/// next page, once (measured in layout round 20, 47 of 47 columns; not in mode 14).
 #[test]
 fn a_page_does_not_end_inside_a_word() {
     let text = "considerable understanding representatives communication environmental \
                 establishment development international professional administration "
         .repeat(12);
-    let mut seen = 0;
-    for fill in 30..50 {
+    // Whether the last line of the first page and the first line of the second end inside a word.
+    let around = |mode: u16, fill: u32| {
         let mut blocks: Vec<Block> = (0..fill).map(|_| para("f", 0, 0, SINGLE)).collect();
         blocks.push(para(&text, 0, 0, SINGLE));
-        let last = |mode: u16| {
-            let mut d = doc(blocks.clone());
-            d.hyphenation.auto = true;
-            d.compat_mode = Some(mode);
-            let l = run(&d);
-            let ends: Vec<(usize, bool)> = l.pages[0]
-                .lines
-                .iter()
-                .filter(|x| x.source == LineSource::Body(fill))
-                .map(|x| x.fragments.last().is_some_and(|f| f.text.ends_with('-')))
-                .enumerate()
-                .collect();
-            (ends.len(), ends.last().is_some_and(|e| e.1))
+        let mut d = doc(blocks);
+        d.hyphenation.auto = true;
+        d.compat_mode = Some(mode);
+        let l = run(&d);
+        let cut = |x: &Line| x.fragments.last().is_some_and(|f| f.text.ends_with('-'));
+        let of = |page: usize| {
+            let lines = l.pages.get(page)?.lines.iter();
+            Some(
+                lines
+                    .filter(|x| x.source == LineSource::Body(fill))
+                    .map(cut),
+            )
         };
-        let (old, new) = (last(14), last(15));
-        if old.0 >= 4 && old.1 {
-            seen += 1;
-            assert_eq!(new.0, old.0 - 1, "{fill}");
-        } else if old.0 >= 4 {
-            assert_eq!(new, old, "{fill}");
+        Some((of(0)?.last()?, of(1)?.next()?))
+    };
+    let (mut older, mut seen) = (0, 0);
+    for fill in 25..50 {
+        if let Some((true, false)) = around(14, fill) {
+            older += 1;
+        }
+        if let Some((last, moved)) = around(15, fill) {
+            assert!(!last || moved, "{fill}: the page ends inside a word");
+            seen += usize::from(moved);
         }
     }
+    assert!(older > 0, "mode 14 has no such rule");
     assert!(seen > 0);
 }

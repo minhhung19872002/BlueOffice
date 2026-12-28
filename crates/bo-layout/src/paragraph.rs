@@ -102,6 +102,7 @@ impl WrapZone {
             outline: self.outline.as_ref().map(|o| crate::flow::Outline {
                 points: o.points.iter().map(|&(x, y)| (width - x, y)).collect(),
                 pad: (o.pad.1, o.pad.0),
+                reach: o.reach,
             }),
             ..self.clone()
         }
@@ -763,7 +764,9 @@ fn hash_inputs(inp: &ParaInput<'_>) -> u64 {
         .para
         .runs
         .iter()
-        .filter_map(|r| r.props.style.as_deref())
+        .map(|r| &r.props)
+        .chain(inp.props.mark_run.as_deref())
+        .filter_map(|p| p.style.as_deref())
         .collect();
     char_styles.sort_unstable();
     char_styles.dedup();
@@ -785,6 +788,8 @@ fn hash_inputs(inp: &ParaInput<'_>) -> u64 {
             }
             o.pad.0.to_bits().hash(&mut h);
             o.pad.1.to_bits().hash(&mut h);
+            o.reach.0.to_bits().hash(&mut h);
+            o.reach.1.to_bits().hash(&mut h);
         }
     }
     // Page-dependent fields and note numbers only matter when present: the numbers
@@ -1664,8 +1669,30 @@ fn layout_uncached(
     // 2. Words at the break opportunities, then pieces.
     let mut words: Vec<Word> = Vec::new();
     if let Some((label, lrp, suffix)) = &inp.label {
-        let mut lstyle =
-            run_style(doc, fonts, &lrp.inherit(&base_run)).ok_or(LayoutError::NoFonts)?;
+        // §17.3.1.29: the number looks as the paragraph mark does, where its level (§17.9.24)
+        // does not say otherwise, but for underline, shading and hidden text (measured, layout
+        // round 20: 17 properties). Small capitals do not reach it from anywhere.
+        let of_mark = props.mark_run.as_ref().map(|m| {
+            let m = RunProps {
+                underline: None,
+                underline_color: None,
+                underline_theme: None,
+                shading: None,
+                shading_theme: None,
+                shading_pattern: None,
+                hidden: None,
+                ..RunProps::clone(m)
+            };
+            run_props(doc, &base_run, &m)
+        });
+        let under = of_mark.as_ref().unwrap_or(&base_run);
+        let of_label = |own: &RunProps| RunProps {
+            small_caps: None,
+            // Its letters are never kerned (measured: 48 numbers in 4 fonts).
+            kern: None,
+            ..own.inherit(under)
+        };
+        let mut lstyle = run_style(doc, fonts, &of_label(lrp)).ok_or(LayoutError::NoFonts)?;
         lstyle.label = true;
         let picture = props
             .num
@@ -1680,7 +1707,7 @@ fn layout_uncached(
                 theme_h_ansi: None,
                 ..lrp.clone()
             };
-            lstyle = run_style(doc, fonts, &lrp.inherit(&base_run)).ok_or(LayoutError::NoFonts)?;
+            lstyle = run_style(doc, fonts, &of_label(&lrp)).ok_or(LayoutError::NoFonts)?;
             lstyle.label = true;
         }
         let si = push_style(&mut styles, lstyle);
@@ -2741,7 +2768,7 @@ pub(crate) const MEASURE_WIDTH: f32 = 19_000.0;
 /// Slack allowed when a word is tested against the line's room (points). The reference
 /// word processor moves a word down once it passes the right edge by 0.006 pt (black-box:
 /// a framed paragraph whose `hSpace` moves from 198 to 200 twips pushes the line's last
-/// word down), so only float rounding is tolerated here. Layout round 20: 224 lines whose
+/// word down), so only float rounding is tolerated here. Layout round 20: 252 lines whose
 /// room is a whole number of twips fit at +0.0000 pt and break from +0.0008 pt on.
 const FIT_EPS: f32 = 0.0005;
 

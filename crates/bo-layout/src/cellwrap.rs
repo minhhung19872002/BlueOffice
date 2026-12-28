@@ -7,6 +7,8 @@ use crate::blocks::{Band, Ctx, Stack};
 use crate::drawing::Float;
 use crate::flow::{wrap_area, Excl, SideZone};
 use crate::paragraph::{WrapZone, MIN_SEGMENT};
+use crate::style::ListCounters;
+use crate::types::NoteKey;
 use crate::LayoutError;
 use bo_model::{Anchor, Block, RunContent, Wrap, WrapText};
 
@@ -21,8 +23,9 @@ pub(crate) struct CellRoom {
     pub margins: (f32, f32),
     /// A header or footer rather than a cell.
     pub page: bool,
-    /// Tops of the page and of its text area from the top of a header (§20.4.3.5 ST_RelFromV).
-    pub tops: Option<(f32, f32)>,
+    /// Tops of the page, of its text area and of its bottom margin from the top of a header or
+    /// footer (§20.4.3.5 ST_RelFromV).
+    pub tops: Option<(f32, f32, f32)>,
 }
 
 impl CellRoom {
@@ -57,8 +60,9 @@ impl CellRoom {
     fn origin(self, a: &Anchor, top: f32) -> Option<f32> {
         match (a.v_relative.as_str(), self.tops) {
             ("paragraph" | "line", _) => Some(top),
-            ("page" | "topMargin", Some((page, _))) => Some(page),
-            ("margin", Some((_, margin))) => Some(margin),
+            ("page" | "topMargin", Some((page, ..))) => Some(page),
+            ("margin", Some((_, margin, _))) => Some(margin),
+            ("bottomMargin", Some((.., bottom))) => Some(bottom),
             _ => None,
         }
     }
@@ -106,7 +110,7 @@ impl CellWrap {
             };
             let size = (f.img.width.to_pt(), f.img.height.to_pt());
             let at = (self.room.object_x(a, size.0), from + a.y.to_pt());
-            let Some(area) = wrap_area(a, at, size) else {
+            let Some(area) = wrap_area(a, at, size, self.modern) else {
                 continue;
             };
             let area = self.beside(area);
@@ -206,6 +210,36 @@ fn flows(a: &Anchor, modern: bool) -> bool {
     a.wrap != Wrap::None && a.v_align.is_none() && (modern || !a.flags.out_of_cell)
 }
 
+/// What stacking a story changes in the context: put back before it is laid out again.
+pub(crate) struct StoryState {
+    lists: ListCounters,
+    other_lists: ListCounters,
+    next_id: u32,
+    endnotes: Vec<i32>,
+    note: Option<(NoteKey, u32)>,
+    textbox: Option<(u32, u32)>,
+}
+
+impl StoryState {
+    pub fn of(ctx: &Ctx<'_>) -> StoryState {
+        StoryState {
+            lists: ctx.lists.clone(),
+            other_lists: ctx.other_lists.clone(),
+            next_id: ctx.next_id,
+            endnotes: ctx.endnote_order.clone(),
+            note: ctx.note,
+            textbox: ctx.textbox,
+        }
+    }
+
+    pub fn restore(&self, ctx: &mut Ctx<'_>) {
+        (ctx.lists, ctx.other_lists) = (self.lists.clone(), self.other_lists.clone());
+        ctx.next_id = self.next_id;
+        ctx.endnote_order.clone_from(&self.endnotes);
+        (ctx.note, ctx.textbox) = (self.note, self.textbox);
+    }
+}
+
 /// Stack the `blocks` of a table cell, a header or a footer with `stack`, the text around the
 /// objects anchored in it.
 pub(crate) fn stack_around<F>(
@@ -236,14 +270,7 @@ where
     if objects == 0 {
         return stack(ctx);
     }
-    let start = (
-        ctx.lists.clone(),
-        ctx.other_lists.clone(),
-        ctx.next_id,
-        ctx.endnote_order.clone(),
-        ctx.note,
-        ctx.textbox,
-    );
+    let start = StoryState::of(ctx);
     let mut wrap = CellWrap {
         room,
         modern,
@@ -262,9 +289,6 @@ where
             Some(w) if w.again => wrap = CellWrap { again: false, ..w },
             _ => return Ok(laid),
         }
-        (ctx.lists, ctx.other_lists) = (start.0.clone(), start.1.clone());
-        ctx.next_id = start.2;
-        ctx.endnote_order.clone_from(&start.3);
-        (ctx.note, ctx.textbox) = (start.4, start.5);
+        start.restore(ctx);
     }
 }

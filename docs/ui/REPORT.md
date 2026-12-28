@@ -1841,7 +1841,7 @@ dòng (r14-11 65/67 dòng, r14-23 26/30 dòng, so theo chữ không tính dấu)
    này cũng đẩy hoặc thu hẹp dòng đầu, và dòng bị đẩy giữ nguyên khoảng ấy dưới hình. Trước chế độ 15, khoảng sau thuộc dòng cuối: hình bắt
    đầu trong khoảng đó đứng cạnh dòng ấy, và dòng cùng khoảng sau phải vừa trang. Từ chế độ 15, hình có chữ chảy quanh không lên quá lề
    trên. Trước chế độ 15, đoạn có "ngắt trang trước" giữ khoảng trước (trừ khoảng sau của đoạn trên) ở đầu trang.
-   Hình bao sát (đa giác) mới đo một phần. **Trong ô bảng** (78 ô): chữ chảy quanh hình neo trong ô, kể cả dòng phía trên đoạn neo; canh trái /
+   Hình bao sát (đa giác): xem vòng 20. **Trong ô bảng** (78 ô): chữ chảy quanh hình neo trong ô, kể cả dòng phía trên đoạn neo; canh trái /
    giữa / phải theo bề rộng chữ của ô, vị trí theo "trang" tính từ mép ô, hình có chữ chảy quanh không ra khỏi ô; hàng cao tới đáy hình, từ chế độ
    15 cộng thêm khoảng cách dưới của hình. Hình không bao không làm hàng cao thêm. Chưa làm: hình đặt ngoài ô
    (`layoutInCell` tắt) trước chế độ 15 đẩy cả bảng xuống.
@@ -1856,7 +1856,7 @@ dòng (r14-11 65/67 dòng, r14-23 26/30 dòng, so theo chữ không tính dấu)
    đầu; phần còn lại bắt đầu từ trên.
    **Trong đầu trang và chân trang** (168 trường hợp): gốc đo như trên; từ chế độ 15 chữ đầu trang chảy quanh hình của chính nó và hình trên-và-dưới làm đầu
    trang cao thêm; ở chế độ 14 thì không. Đầu trang cũng chảy quanh hình đặt theo trang
-   hay lề trên. Chưa làm: chân trang quanh hình đặt theo trang.
+   hay lề trên (chân trang: vòng 20).
 3. **Chữ Đông Á không ghi ngôn ngữ** (§17.3.2.20 lang@eastAsia, 135 dấu, 5 tệp): không dấu nào bị giữ ở đầu hay cuối dòng.
 4. **Kerning** (§17.3.2.19 kern, 112 dòng, 7 phông, 28 pt): khi bật kerning, chữ ghép dấu của Cambria được tách như phông quy định nên "Yế"
    kern như "Ye"; khi bật chữ ghép (`w14:ligatures`), bảng `kern` cũ không còn tác dụng ở phông không kern chữ Latinh qua GPOS (Tahoma). Ứng dụng trình chiếu
@@ -1865,3 +1865,27 @@ dòng (r14-11 65/67 dòng, r14-23 26/30 dòng, so theo chữ không tính dấu)
    Bề rộng cả dòng, tính cả kern, được làm tròn lên bội của 1/8 pt trước khi so với chỗ có (1.800 hộp hẹp dần từng 0,03 pt, 30 dòng, 6 phông:
    29 dòng đúng, Arial 16 pt lệch một nấc xuống).
    Cặp dấu cách – chữ đầu từ sau (" T", " Y", " A" của Arial, Times New Roman) cũng được kern.
+
+## Dàn trang vòng 20: văn bản hành chính, cột bảng, cuối trang gạch nối, chân trang
+
+Bộ mới chưa từng dùng để sửa (42 tệp, 16.542 dòng; 37 tệp tự sinh theo kiểu văn bản hành chính, hồ sơ thầu, hợp đồng, biên bản, hoá đơn, 5 tệp do
+chính bản đối chiếu ghi), đo trước khi sửa gì: 96,13 % dòng cùng chữ trên cùng trang, 39/42 tệp cùng số trang; riêng 37 tệp tự sinh 99,76 %, 5 tệp kia
+71,4 %. Các quy tắc đo được:
+
+1. **Cột co theo nội dung** (§17.4.53 tblLayout, §17.4.72 tcW `auto`): bề rộng cột lấy theo chữ, không theo canh lề. Hàng đầu canh giữa trước đây
+   làm mọi cột ngắn rộng thêm 18 pt, cột chữ hẹp đi và xuống dòng nhiều hơn; giờ sáu cột của bảng mẫu lệch dưới 0,1 pt.
+2. **Bề rộng ô và lưới** (§17.4.72 tcW, §17.4.16 gridCol, 208 bảng): bảng không có bề rộng riêng lấy cột theo ô, khác lưới một twip cũng tính; các hàng
+   khác nhau thì lấy ô rộng nhất. Bảng có bề rộng riêng (`tblW` dxa) co các cột ấy theo tỉ lệ. Như nhau ở chế độ 14, 15, cố định hay tự động.
+3. **Dòng chạm mép** (252 dòng mỗi chế độ): dòng vừa khít còn ở lại, dài hơn từ 0,0008 pt là xuống dòng.
+4. **`isLgl`** (§17.9.4) đổi mọi số thành số thường nhưng giữ số 0 đứng đầu của `decimalZero`: "Section 1.01".
+5. **Gạch nối ở cuối trang hay cột** (§17.15.1.10, 47 cột chữ): từ chế độ 15, dòng cuối kết thúc giữa một từ thì sang trang sau, một lần (dòng trên nó
+   được phép gạch nối), cả khi nó là dòng duy nhất của đoạn, và trước khi xét dòng mồ côi. Dấu gạch nối tuỳ chọn (§17.3.3.29) không bị xét; chế độ 14
+   không có quy tắc này. Chỗ ngắt của năm từ thường gặp theo bản đối chiếu (ad-min-istra-tion, doc-u-men-ta-tion…).
+6. **Hình bao sát** (§20.4.2.20 wrapTight, wrapThrough, 7 đa giác, 3 chỗ đặt): từ chế độ 15, dòng giữ cả `distT` / `distB` với đa giác nên cạnh dốc đẩy
+   chữ ra thêm khoảng ấy nhân độ dốc; chế độ 14 chỉ dùng `distL` / `distR`.
+7. **Chân trang quanh hình đặt theo trang hay lề** (84 chân trang): từ chế độ 15, chân trang đứng ở chỗ nó có khi không có các hình ấy rồi chữ chảy
+   quanh từ đó, có thể xuống quá mép trang; chế độ 14 không chảy quanh.
+8. **Khung cao theo chữ** (`spAutoFit`, 288 khung, 4 phông, 6 cỡ, 3 kiểu giãn dòng): đã khớp, không sửa.
+9. **Số thứ tự theo dấu đoạn** (§17.3.1.29 pPr/rPr, §17.9.24 rPr của cấp, 17 thuộc tính, mỗi cái ở dấu đoạn, ở cấp và cả hai): số lấy phông, cỡ,
+   đậm, nghiêng, màu, giãn chữ, chữ hoa… của dấu đoạn, thuộc tính của cấp thắng; gạch chân, nền và chữ ẩn của dấu đoạn không áp cho số; chữ hoa
+   nhỏ không bao giờ áp cho số. Chữ của số không kern (48 số, 4 phông), chữ ghép (`w14:ligatures`) thì có.

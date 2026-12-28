@@ -650,6 +650,8 @@ pub(crate) struct FloatRoom {
     /// Where the first line of its paragraph starts beside the objects of earlier paragraphs:
     /// before compatibility mode 15 offsets from the column count from there.
     pushed: f32,
+    /// Compatibility mode 15 or later.
+    pub modern: bool,
 }
 
 impl FloatRoom {
@@ -750,7 +752,7 @@ pub(crate) fn float_item(
     for i in &mut items {
         i.set_z(z);
     }
-    let excl = wrap_area(a, (x, y), (w, h));
+    let excl = wrap_area(a, (x, y), (w, h), room.modern);
     (items, lines, excl)
 }
 
@@ -759,6 +761,7 @@ pub(crate) fn wrap_area(
     a: &bo_model::Anchor,
     (x, y): (f32, f32),
     (w, h): (f32, f32),
+    modern: bool,
 ) -> Option<Excl> {
     let [dt, db, dl, dr] = a.dist.map(Emu::to_pt);
     // §20.4.2.6 effectExtent: square and top-and-bottom wrapping start from the box with
@@ -780,9 +783,12 @@ pub(crate) fn wrap_area(
             outline: None,
         })),
         // §20.4.2.20 wrapTight: text follows the edges of the wrap polygon
-        // (§20.4.2.16, in 21 600ths of the extent) plus distL/R line by line;
-        // distT/B do not apply. The zone is the polygon's bounding box.
+        // (§20.4.2.16, in 21 600ths of the extent) plus distL/R line by line. From
+        // compatibility mode 15 on a line also keeps distT/B from the polygon (measured,
+        // layout round 20: 7 polygons, the text beside a slope moves by distB times it);
+        // before it they do not apply. The zone is the polygon's bounding box.
         Wrap::Tight | Wrap::Through => {
+            let (dt, db) = if modern { (dt, db) } else { (0.0, 0.0) };
             let [px0, py0, px1, py1] = a
                 .polygon
                 .map_or([0.0, 0.0, 1.0, 1.0], |p| p.map(|v| v as f32 / 21_600.0));
@@ -793,10 +799,11 @@ pub(crate) fn wrap_area(
                     .map(|&(px, py)| (x + w * px as f32 / 21_600.0, y + h * py as f32 / 21_600.0))
                     .collect(),
                 pad: (dl, dr),
+                reach: (dt, db),
             });
             Some(Excl::Side(SideZone {
-                y0: y + h * py0.min(py1),
-                y1: y + h * py0.max(py1),
+                y0: y + h * py0.min(py1) - dt,
+                y1: y + h * py0.max(py1) + db,
                 x0: x + w * px0.min(px1) - dl,
                 x1: x + w * px0.max(px1) + dr,
                 side: a.wrap_text,
@@ -994,6 +1001,8 @@ pub(crate) fn clear_float_tables(
 pub(crate) struct Outline {
     pub points: std::sync::Arc<[(f32, f32)]>,
     pub pad: (f32, f32),
+    /// Distances kept above and below it.
+    pub reach: (f32, f32),
 }
 
 impl Outline {
@@ -1002,6 +1011,7 @@ impl Outline {
         Outline {
             points: self.points.iter().map(|&(x, y)| (x - dx, y - dy)).collect(),
             pad: self.pad,
+            reach: self.reach,
         }
     }
 
@@ -1009,6 +1019,7 @@ impl Outline {
     /// and `y1`, distances included; `None` when the polygon does not reach
     /// that band.
     pub(crate) fn extent(&self, y0: f32, y1: f32) -> Option<(f32, f32)> {
+        let (y0, y1) = (y0 - self.reach.1, y1 + self.reach.0);
         let pts = &self.points;
         let n = pts.len();
         let mut lo = f32::INFINITY;
@@ -2876,6 +2887,7 @@ impl Flow {
                 self.setup.height.to_pt()
             }),
             pushed: 0.0,
+            modern,
         };
         if self.room_ahead() && !pb.page_break_before {
             let full = self.full_height();
@@ -3121,8 +3133,9 @@ impl Flow {
             if take < remaining && !breaks_inside {
                 // From compatibility mode 15 on the last line of a page or column that ends
                 // inside a word goes to the next one, once: the line above may end so
-                // (measured, layout round 20: 24 of 24 columns; mode 14 has no such rule).
-                if modern && take >= 2 && pb.lines[i + take - 1].hyphenated {
+                // (measured, layout round 20: 47 of 47 columns, the only line of the paragraph
+                // there too; not at an optional hyphen, and mode 14 has no such rule).
+                if modern && take >= 1 && pb.lines[i + take - 1].hyphenated {
                     take -= 1;
                 }
                 if pb.widow_control && remaining >= 2 {

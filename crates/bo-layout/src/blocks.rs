@@ -6,7 +6,7 @@
 //! band are relative to its top-left corner (x = 0 is the left edge of the
 //! content box the band was laid out for).
 
-use crate::cellwrap::{stack_around, CellRoom, CellWrap};
+use crate::cellwrap::{stack_around, CellRoom, CellWrap, StoryState};
 use crate::drawing::Float;
 use crate::paragraph::{
     layout_paragraph, FieldContext, LayoutCache, ParaInput, RelLine, WrapZone, MEASURE_WIDTH,
@@ -970,18 +970,49 @@ pub(crate) fn stack_header_footer(
     if !ctx.doc.modern_layout() {
         return stack_blocks_impl(ctx, blocks, width, body, None, true);
     }
-    let room = CellRoom {
+    let page_h = setup.height.to_pt();
+    // The tops of the page, its text area and its bottom margin seen from a story at `top`.
+    let room = |top: Option<f32>| CellRoom {
         width,
         margins: (setup.margin_left.to_pt(), setup.margin_right.to_pt()),
         page: true,
-        tops: header.then(|| {
-            let top = setup.header.to_pt();
-            (-top, setup.margin_top.to_pt().abs() - top)
+        tops: top.map(|top| {
+            (
+                -top,
+                setup.margin_top.to_pt().abs() - top,
+                page_h - setup.margin_bottom.to_pt().abs() - top,
+            )
         }),
     };
-    stack_around(ctx, blocks, room, |ctx| {
-        stack_blocks_impl(ctx, blocks, width, body, None, true)
-    })
+    let stack = |ctx: &mut Ctx<'_>, top: Option<f32>| {
+        stack_around(ctx, blocks, room(top), |ctx| {
+            stack_blocks_impl(ctx, blocks, width, body, None, true)
+        })
+    };
+    if header {
+        return stack(ctx, Some(setup.header.to_pt()));
+    }
+    // A footer stands where it would without the objects placed by the page; its text then
+    // flows around them from there, past the foot of the page if need be (measured, layout
+    // round 20: 42 footers).
+    let before = StoryState::of(ctx);
+    let first = stack(ctx, None)?;
+    let by_page = first.floats.iter().any(|(_, f)| {
+        f.img.anchor.as_ref().is_some_and(|a| {
+            a.wrap != bo_model::Wrap::None
+                && matches!(
+                    a.v_relative.as_str(),
+                    "page" | "topMargin" | "margin" | "bottomMargin"
+                )
+        })
+    });
+    if !by_page {
+        return Ok(first);
+    }
+    before.restore(ctx);
+    let mut st = stack(ctx, Some(page_h - setup.footer.to_pt() - first.h))?;
+    st.h = first.h;
+    Ok(st)
 }
 
 fn header_frame(
@@ -1758,7 +1789,7 @@ fn grid_widths(t: &Table, geo: &TableGeometry, avail: f32, room: &TableRoom) -> 
     // The columns are those the single-column cells ask for when the grid says otherwise
     // (§17.4.72 tcW over §17.4.16 gridCol; black-box: a 4000-twip tcW in a 8640-twip grid
     // column draws a 200 pt cell, fixed or autofit; layout round 20: from one twip on, and
-    // the widest when the cells of a column differ by up to 2 pt), and are then scaled to
+    // the widest of the cells of a column), and are then scaled to
     // the table's own width when it has one (3040 of 7040 twips in a table of 7000: 3022).
     let own = match t.props.width {
         None | Some(TableWidth::Auto | TableWidth::Dxa(Twips(0))) => None,
@@ -1780,10 +1811,7 @@ fn grid_widths(t: &Table, geo: &TableGeometry, avail: f32, room: &TableRoom) -> 
                 let slot = &mut asked[place.start];
                 *slot = match *slot {
                     None => Some(w),
-                    Some(prev) if prev.zip(w).is_some_and(|(a, b)| (a - b).abs() < 2.01) => {
-                        Some(prev.zip(w).map(|(a, b)| a.max(b)))
-                    }
-                    Some(_) => Some(None),
+                    Some(prev) => Some(prev.zip(w).map(|(a, b)| a.max(b))),
                 };
             }
         }

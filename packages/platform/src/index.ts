@@ -28,7 +28,7 @@ export { emlDraftsProvider, emlMessage, emlName, headerText } from './emlDrafts'
 export { crc32, zipStore } from './zip';
 export { unzipEntries } from './unzip';
 export * from './people';
-export { PASSWORD_REQUIRED, WRONG_PASSWORD, policyBlocksCommand } from './types';
+export { PASSWORD_REQUIRED, WRONG_PASSWORD, inTextBox, policyBlocksCommand } from './types';
 export {
   AnonymousSession,
   BroadcastBus,
@@ -78,6 +78,7 @@ export * from './designIdeas';
 export * from './slideStyles';
 export * from './slidePaint';
 export type * from './slideTable';
+export type * from './slideView';
 export {
   WebCodecsVideo,
   VIDEO_CODECS,

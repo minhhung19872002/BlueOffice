@@ -5,8 +5,7 @@
  */
 import type { FunctionCategoryId } from './InsertFunctionDialog';
 
-export type FunctionCategory =
-  'financial' | 'logical' | 'text' | 'date' | 'lookup' | 'math' | 'more';
+export type FunctionCategory = 'financial' | 'logical' | 'text' | 'date' | 'lookup' | 'math';
 
 const names = (list: string): readonly string[] => list.trim().split(/\s+/);
 
@@ -43,13 +42,6 @@ export const FUNCTION_CATEGORIES: Readonly<Record<FunctionCategory, readonly str
     LOG LOG10 MDETERM MINVERSE MMULT MOD MROUND MULTINOMIAL MUNIT ODD PI POWER PRODUCT
     QUOTIENT RADIANS RAND RANDARRAY RANDBETWEEN ROMAN ROUND ROUNDDOWN ROUNDUP SEQUENCE SIGN
     SIN SINH SQRT SQRTPI SUBTOTAL SUM SUMIF SUMIFS SUMPRODUCT SUMSQ TAN TANH TRUNC
-  `),
-  more: names(`
-    AVERAGE AVERAGEIF AVERAGEIFS CORREL COUNT COUNTA COUNTBLANK COUNTIF COUNTIFS
-    FORECAST.LINEAR FREQUENCY GROWTH INTERCEPT LARGE LINEST MAX MAXIFS MEDIAN MIN MINIFS
-    MODE.SNGL PERCENTILE.INC QUARTILE.INC RANK.EQ RSQ SLOPE SMALL STDEV.P STDEV.S TREND
-    VAR.P VAR.S CONVERT DEC2BIN DEC2HEX HEX2DEC CELL ERROR.TYPE ISBLANK ISERROR ISEVEN
-    ISFORMULA ISNA ISNUMBER ISODD ISTEXT N NA TYPE
   `),
 };
 

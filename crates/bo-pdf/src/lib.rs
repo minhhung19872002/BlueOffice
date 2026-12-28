@@ -252,6 +252,7 @@ pub fn write_pdf_with_options(
     let mut page_ids = Vec::new();
     let mut image_refs: HashMap<String, Option<Ref>> = HashMap::new();
     let mut alpha_refs: BTreeMap<u8, Ref> = BTreeMap::new();
+    let mut multiply_ref: Option<Ref> = None;
     let no_marks = Vec::new();
     // Link annotations (ISO 32000-1 §12.5.6.5), written once every page has its id.
     let mut annots: Vec<(Ref, &PdfLink, f32)> = Vec::new();
@@ -378,7 +379,10 @@ pub fn write_pdf_with_options(
                     c.clip_nonzero();
                     c.end_path();
                 }
-                Command::PopClip | Command::PopTransform | Command::PopOpacity => {
+                Command::PopClip
+                | Command::PopTransform
+                | Command::PopOpacity
+                | Command::PopGroup => {
                     res.groups.pop();
                     c.restore_state();
                 }
@@ -400,7 +404,17 @@ pub fn write_pdf_with_options(
                     res.groups.push(a);
                     use_alpha(&mut c, &mut res, (a * 255.0).round() as u8);
                 }
-                // Groups (blend modes, soft masks of read PDFs) are written as plain content.
+                // ISO 32000-1 §11.3.5.2: a highlighter multiplies with what is below (not in
+                // PDF/A-1, ISO 19005-1 §6.4). Other groups (soft masks and blend modes of read
+                // PDFs) are written as plain content.
+                Command::PushGroup { blend, .. } => {
+                    c.save_state();
+                    res.groups.push(1.0);
+                    if *blend == Some(bo_render::BlendMode::Multiply) && !flatten {
+                        res.multiply = true;
+                        c.set_parameters(Name(MULTIPLY));
+                    }
+                }
                 Command::FillPattern {
                     x,
                     y,
@@ -435,7 +449,7 @@ pub fn write_pdf_with_options(
                 }
                 // §17.18.78: the export keeps a shading pattern's mixed colour (the preceding
                 // `FillRect`); the reference's 1/600" tiles read as that mix.
-                Command::PushGroup { .. } | Command::PopGroup | Command::FillPattern { .. } => {}
+                Command::FillPattern { .. } => {}
                 Command::BlurPath { .. } if flatten => {
                     // ISO 19005-1 §6.4: soft masks are not allowed; soft shadows and
                     // glows are left out of PDF/A-1 files.
@@ -540,6 +554,12 @@ pub fn write_pdf_with_options(
                 alpha_refs.insert(*a, id);
             }
         }
+        if res.multiply && multiply_ref.is_none() {
+            let id = alloc();
+            pdf.ext_graphics(id)
+                .blend_mode(pdf_writer::types::BlendMode::Multiply);
+            multiply_ref = Some(id);
+        }
         if let Some(m) = marker.as_mut() {
             m.close(&mut c);
         }
@@ -595,7 +615,7 @@ pub fn write_pdf_with_options(
                 d.pair(Name(n.as_bytes()), *r);
             }
         }
-        if !res.alphas.is_empty() || !res.masks.is_empty() {
+        if !res.alphas.is_empty() || !res.masks.is_empty() || res.multiply {
             let mut d = resources.ext_g_states();
             for (n, r) in &res.masks {
                 d.pair(Name(n.as_bytes()), *r);
@@ -604,6 +624,9 @@ pub fn write_pdf_with_options(
                 if let Some(r) = alpha_refs.get(a) {
                     d.pair(Name(alpha_name(*a).as_bytes()), *r);
                 }
+            }
+            if let Some(r) = multiply_ref.filter(|_| res.multiply) {
+                d.pair(Name(MULTIPLY), r);
             }
         }
         resources.finish();
@@ -950,12 +973,17 @@ impl IdHash {
 // correctly with the flipped coordinates of the commands inside it.
 // ---------------------------------------------------------------------------
 
+/// Name of the graphics state that multiplies.
+const MULTIPLY: &[u8] = b"GMul";
+
 /// Resources referenced by one page's content stream.
 #[derive(Default)]
 struct PageRes {
     alphas: Vec<u8>,
     /// Graphics states with the soft mask of a gradient.
     masks: Vec<(String, Ref)>,
+    /// A group of the page multiplies.
+    multiply: bool,
     shadings: Vec<(String, Ref)>,
     images: Vec<(String, Ref)>,
     /// PDF/A-1: transparency is flattened over a white page.

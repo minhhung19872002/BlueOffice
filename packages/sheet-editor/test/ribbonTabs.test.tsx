@@ -2,6 +2,7 @@
 import { createI18n } from '@blueoffice/i18n';
 import { INITIAL_DRAW } from '@blueoffice/editor';
 import { hasIcon, type RibbonItem } from '@blueoffice/ui';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FUNCTION_CATEGORIES, recentFunctions, rememberFunction } from '../src/functionCategories';
 import {
@@ -10,6 +11,7 @@ import {
   sheetRibbonTabs,
   type TabContext,
 } from '../src/ribbonTabs';
+import { functionsOf } from '../src/functionMenu';
 import { SHEET_LESSONS } from '../src/lessons';
 import { CHART_TYPES } from '../src/dialogs';
 
@@ -28,6 +30,7 @@ function tabs(patch: Partial<TabContext> = {}, language: 'en-US' | 'vi-VN' = 'en
     sheetProtected: false,
     hasNote: false,
     structureLocked: false,
+    hasNames: true,
     frozen: false,
     windows: { title: 'Book1.xlsx', peers: [], switchTo: () => undefined },
     view: { gridlines: true, headings: true },
@@ -254,6 +257,35 @@ describe('ribbon tabs after Home', () => {
     const menu = find('formula.catLogical', { insertFunction }).menu!;
     menu.find((i) => i.label === 'IFERROR')!.onSelect();
     expect(insertFunction).toHaveBeenCalledWith('IFERROR');
+  });
+});
+
+describe('menus found beside the reference', () => {
+  const labels = (id: string) => find(id).menu!.map((i) => i.label);
+  it('has Apply Names, the refresh of one query and the paper sizes', () => {
+    expect(labels('formulas.defineName')).toEqual(['Define Name', 'Apply Names…']);
+    expect(labels('data.refreshAll')).toContain('Refresh This Query');
+    expect(labels('page.size').at(-1)).toBe('More Paper Sizes…');
+    expect(labels('page.printArea')).toContain('Add to Print Area');
+    expect(labels('review.checkDocument')).toEqual([
+      'Check Accessibility',
+      'Alt Text',
+      'Unmerge Cells',
+    ]);
+  });
+  it('Use in Formula needs a name', () => {
+    expect(find('formulas.useInFormula').enabled).toBe(true);
+    expect(find('formulas.useInFormula', { hasNames: false }).enabled).toBe(false);
+  });
+  it('More Functions opens the other categories with all their functions', () => {
+    const insertFunction = vi.fn();
+    const close = vi.fn();
+    render(<>{find('formula.catMore', { insertFunction }).menuContent!(close)}</>);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Statistical' }));
+    expect(functionsOf('stat').length).toBeGreaterThan(90);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'STDEV.S' }));
+    expect(insertFunction).toHaveBeenCalledWith('STDEV.S');
+    expect(close).toHaveBeenCalled();
   });
 });
 

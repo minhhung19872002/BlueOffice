@@ -1,43 +1,11 @@
 import type { EngineHost, SlideMediaInfo } from '@blueoffice/platform';
 import { Pause, Play } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
+import { MediaPlayer, type MediaPlayerLink } from './mediaBar';
+import { canPlay, useClipUrl } from './mediaClip';
 import styles from './SlideEditor.module.css';
 
-/** Can this browser / webview decode the clip's type? (`maybe` counts.) */
-export function canPlay(mime: string | null, kind: 'video' | 'audio'): boolean {
-  if (!mime || typeof document === 'undefined') return false;
-  const el = document.createElement(kind);
-  return typeof el.canPlayType === 'function' && el.canPlayType(mime) !== '';
-}
-
-/** Object URL of an embedded clip, revoked when the component goes away. */
-export function useClipUrl(
-  engine: EngineHost,
-  clip: SlideMediaInfo,
-  enabled: boolean,
-): string | null {
-  const [url, setUrl] = useState<string | null>(null);
-  useEffect(() => {
-    if (!enabled || !clip.part || typeof URL.createObjectURL !== 'function') return;
-    let cancelled = false;
-    let made: string | null = null;
-    void engine
-      .getMedia(clip.part)
-      .then((bytes) => {
-        if (cancelled) return;
-        const copy = new Uint8Array(bytes.byteLength);
-        copy.set(bytes);
-        made = URL.createObjectURL(new Blob([copy.buffer], { type: clip.mime ?? '' }));
-        setUrl(made);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-      if (made) URL.revokeObjectURL(made);
-    };
-  }, [engine, clip.part, clip.mime, enabled]);
-  return url;
-}
+export { canPlay, useClipUrl };
 
 export interface MediaClipProps {
   engine: EngineHost;
@@ -124,14 +92,32 @@ export interface MediaButtonsProps {
   media: SlideMediaInfo[];
   scale: number;
   labels: { play: string; stop: string; unsupported: string };
+  /** The clip playing (Playback › Play starts it too). */
+  playing: number | null;
+  onPlay: (id: number | null) => void;
+  /** The selected clip has its player under it; without a link every clip has only a button. */
+  link?: MediaPlayerLink;
+  selected?: number | null;
+  /** Size of the slide, CSS px. */
+  slide?: { width: number; height: number };
 }
 
 /**
- * Normal view: a play button on each clip of the slide; playing shows the clip
- * over its frame (the shape stays selectable once it is stopped).
+ * Normal view: a play button on each clip of the slide; the selected one and the one playing
+ * have the player under them instead.
  */
-export function MediaButtons({ engine, media, scale, labels }: MediaButtonsProps) {
-  const [playing, setPlaying] = useState<number | null>(null);
+export function MediaButtons({
+  engine,
+  media,
+  scale,
+  labels,
+  playing,
+  onPlay,
+  link,
+  selected = null,
+  slide,
+}: MediaButtonsProps) {
+  const [failed, setFailed] = useState<number[]>([]);
   const ref = useRef<HTMLDivElement>(null);
   // A clip that left the slide stops.
   const active = media.some((m) => m.id === playing) ? playing : null;
@@ -140,6 +126,25 @@ export function MediaButtons({ engine, media, scale, labels }: MediaButtonsProps
       {media.map((m) => {
         const [x, y, , h] = m.rect;
         const on = active === m.id;
+        const plays = !!m.part && canPlay(m.mime, m.kind) && !failed.includes(m.id);
+        if (link && plays && (on || selected === m.id)) {
+          return (
+            <div key={m.id}>
+              <MediaPlayer
+                // Another file in the frame starts anew.
+                key={m.part}
+                engine={engine}
+                clip={m}
+                scale={scale}
+                slide={slide}
+                playing={on}
+                onPlay={onPlay}
+                onFail={() => setFailed((f) => [...f, m.id])}
+                link={link}
+              />
+            </div>
+          );
+        }
         return (
           <div key={m.id}>
             {on && <MediaClip engine={engine} clip={m} scale={scale} autoPlay labels={labels} />}
@@ -155,7 +160,7 @@ export function MediaButtons({ engine, media, scale, labels }: MediaButtonsProps
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation();
-                setPlaying(on ? null : m.id);
+                onPlay(on ? null : m.id);
               }}
             >
               {on ? <Pause size={14} /> : <Play size={14} />}

@@ -375,6 +375,15 @@ pub enum Command {
         name: String,
         /// File bytes, base64-encoded.
         base64: String,
+        /// Author of the changes (absent: the person).
+        #[serde(default)]
+        author: Option<String>,
+        /// Differences left alone (absent: none).
+        #[serde(default)]
+        ignore: Vec<bo_edit::compare::Ignored>,
+        /// Marks changed characters instead of whole words.
+        #[serde(default)]
+        characters: bool,
     },
     /// Combine with another reviewer's copy of the same original (prompt §7.1): both
     /// reviewers' changes as tracked changes (`.docx`, `.odt` or `.doc`).
@@ -648,6 +657,16 @@ pub enum Command {
         /// Text columns of the table (> 1: its own continuous section).
         #[serde(default)]
         columns: u16,
+        /// Look put on its styles (`bo_edit::toc::FORMATS`); absent: they stay.
+        #[serde(default)]
+        format: Option<String>,
+    },
+    /// Mark index entries by a list: a document with a table of texts and their entries.
+    AutoMarkIndex {
+        /// File name (its ending tells the format).
+        name: String,
+        /// The file.
+        base64: String,
     },
     /// Mark the selection as an index entry (§17.16.5.72 XE); `all`: the first
     /// occurrence of the selected text in every paragraph too.
@@ -864,6 +883,13 @@ pub enum Command {
         /// Apply to the caret's section or the whole document.
         #[serde(default)]
         scope: SetupScope,
+    },
+    /// Remove Header / Remove Footer: what `page` shows there, on every page that has the same.
+    RemoveHeaderFooter {
+        /// Page that shows it.
+        page: usize,
+        /// Header, or footer.
+        header: bool,
     },
     /// "Different first page" (§17.10.6 titlePg) / "different odd & even" (§17.15.1.35).
     SetHeaderOptions {
@@ -1319,6 +1345,11 @@ pub enum Command {
         /// Style set id (`standard`, `capital`, `lotus`, `river`, `harbor`, `quiet`, `bold`).
         id: String,
     },
+    /// Apply an own document style set: the looks of Title, Heading 1 and Heading 2.
+    ApplyHeadLooks {
+        /// In that order.
+        heads: [bo_edit::design::HeadLook; 3],
+    },
     /// Apply theme effects (Design › Effects): BlueOffice's own effect sets written as the
     /// theme's §20.1.4.1.14 fmtScheme effect styles (§20.1.4.1.12 effectStyleLst), keeping
     /// its colours and fonts.
@@ -1346,8 +1377,21 @@ pub enum Command {
     },
     /// Apply a paragraph-spacing style set.
     ApplyStyleSet {
-        /// Style set id (`compact`, `balanced`, `airy`, `double`).
+        /// Id of one of `bo_edit::design::STYLE_SETS`.
         id: String,
+    },
+    /// Paragraph Spacing › Custom: the spacing of the default paragraph style (§17.3.1.33);
+    /// nothing given: what the document defaults say.
+    SetDefaultSpacing {
+        /// Before a paragraph, twips.
+        #[serde(default)]
+        before: Option<i32>,
+        /// After a paragraph, twips.
+        #[serde(default)]
+        after: Option<i32>,
+        /// Lines in 240ths.
+        #[serde(default)]
+        line: Option<u32>,
     },
     /// View layout: print pages, web (text reflows to `width` points) or draft.
     SetViewLayout {
@@ -1882,6 +1926,10 @@ impl crate::Engine {
             .as_object_mut()
             .and_then(|o| o.remove("now"))
             .and_then(|n| n.as_f64());
+        // Pictures and shapes of the header or footer that is open.
+        if let Some(r) = self.story_object_json(&v, now)? {
+            return Ok(r);
+        }
         // Macro source, read-only (CORE-VBA-002).
         if crate::vba_view::is_command(&v) {
             self.session
@@ -1951,6 +1999,9 @@ impl crate::Engine {
             return Ok(r);
         }
         if let Some(r) = self.doc_patterns_query(&v) {
+            return Ok(r);
+        }
+        if let Some(r) = self.source_document_query(&v) {
             return Ok(r);
         }
         if let Some(r) = self.doc_points_command(&v)? {
@@ -2185,11 +2236,12 @@ impl crate::Engine {
             c.png = picture;
         }
         // A click on a shape reports it so the host can show its frame and handles.
-        if let Some((page, x, y)) = click.filter(|_| r.drawing.is_none()) {
+        let main = self.hf.is_none();
+        if let Some((page, x, y)) = click.filter(|_| main && r.drawing.is_none()) {
             r.drawing = self.drawing_hit(page, x, y);
         }
         // So does whatever leaves a shape selected (Esc in its text, undo, a new format).
-        if r.drawing.is_none() {
+        if main && r.drawing.is_none() {
             r.drawing = self.selected_drawing();
         }
         Ok(r)
@@ -2252,6 +2304,7 @@ impl crate::Engine {
             && matches!(
                 cmd,
                 Command::EditHeaderFooter { .. }
+                    | Command::RemoveHeaderFooter { .. }
                     | Command::EditNote { .. }
                     | Command::EditTextBox { .. }
                     | Command::InsertShape { .. }
@@ -2568,6 +2621,7 @@ impl crate::Engine {
                     | Command::ProofCheck
                     | Command::ProofOptions { .. }
                     | Command::EditHeaderFooter { .. }
+                    | Command::RemoveHeaderFooter { .. }
                     | Command::CloseHeaderFooter
                     | Command::SetHeaderLink { .. }
                     | Command::EditNote { .. }
@@ -2594,7 +2648,9 @@ impl crate::Engine {
                     | Command::ApplyThemeParts { .. }
                     | Command::SaveThemeFile
                     | Command::ApplyStyleSet { .. }
+                    | Command::SetDefaultSpacing { .. }
                     | Command::ApplyDocumentStyleSet { .. }
+                    | Command::ApplyHeadLooks { .. }
                     | Command::InsertSignatureLine { .. }
                     | Command::SignatureLines
                     | Command::SignatureLineImages { .. }
@@ -3162,7 +3218,13 @@ impl crate::Engine {
                             extra.1 = Some(s.resolve_revisions(Some(&ids), accept)?);
                         }
                     }
-                    Command::CompareWith { name, base64 } => {
+                    Command::CompareWith {
+                        name,
+                        base64,
+                        author,
+                        ignore,
+                        characters,
+                    } => {
                         // A file that cannot be read is refused like an unsupported edit.
                         let original = crate::merge::base64_decode(&base64)
                             .ok_or_else(|| "base64".to_owned())
@@ -3170,7 +3232,16 @@ impl crate::Engine {
                                 crate::word_document(&b, &name).map_err(|e| e.to_string())
                             })
                             .map_err(bo_edit::EditError::Unsupported)?;
-                        extra.1 = Some(s.compare_with_original(&original)?);
+                        let own = s.author().to_owned();
+                        if let Some(a) = author.filter(|a| !a.trim().is_empty()) {
+                            s.set_author(&a);
+                        }
+                        let made = s.compare_with_original(
+                            &original,
+                            &bo_edit::compare::CompareOptions { ignore, characters },
+                        );
+                        s.set_author(&own);
+                        extra.1 = Some(made?);
                     }
                     Command::CombineWith { name, base64 } => {
                         let other = crate::merge::base64_decode(&base64)
@@ -3310,6 +3381,7 @@ impl crate::Engine {
                         instr,
                         leader,
                         columns,
+                        format,
                     } => {
                         let leader = leader.as_deref().map(|l| match l {
                             "none" => bo_model::TabLeader::None,
@@ -3321,8 +3393,17 @@ impl crate::Engine {
                             &instr,
                             leader,
                             columns,
+                            format.as_deref(),
                             &mut pages_of,
                         )?);
+                    }
+                    Command::AutoMarkIndex { name, base64 } => {
+                        let list = crate::merge::base64_decode(&base64)
+                            .and_then(|b| crate::word_document(&b, &name).ok())
+                            .ok_or_else(|| {
+                                bo_edit::EditError::Unsupported("noMarkList".into())
+                            })?;
+                        extra.1 = Some(s.auto_mark_index(&list)?);
                     }
                     Command::MarkIndexEntry { mark, all } => {
                         extra.1 = Some(s.mark_index_entry(&mark, all)?);
@@ -3542,6 +3623,9 @@ impl crate::Engine {
                 r.error = Some(self.sec.refusal().into());
                 return Ok(r);
             }
+        }
+        if self.hf.is_some() {
+            return self.insert_story_image(bytes, name);
         }
         // Beside a selected object, never in its place.
         if let Some(s) = self.session.as_mut() {

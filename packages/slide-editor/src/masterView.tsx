@@ -8,38 +8,17 @@ import type { CommandRegistry } from '@blueoffice/editor';
 import { useTranslation } from '@blueoffice/i18n';
 import {
   SLIDE_PLACEHOLDER_KINDS,
-  SLIDE_SIZE_MAX,
-  SLIDE_SIZE_MIN,
-  SLIDE_SIZES,
   type SlideCommand,
   type SlideDesignInfo,
   type SlideEditResult,
+  type SlideMasterElements,
   type SlideMasterItem,
-  type SlidePlaceholderKind,
-  type SlideSizeMode,
 } from '@blueoffice/platform';
-import { Dialog, type RibbonTab } from '@blueoffice/ui';
-import { ShapeColorMenu, type PaletteLoader } from './format/ShapeColorMenu';
-import {
-  Copy,
-  FilePlus,
-  Image,
-  LayoutTemplate,
-  PaintBucket,
-  Paintbrush,
-  PanelTop,
-  Pencil,
-  Pin,
-  SquareDashed,
-  Trash,
-  Type,
-  X,
-} from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { Dialog } from '@blueoffice/ui';
+import { useState } from 'react';
+import { allColors, type CustomDesign } from './customDesign';
 import styles from './masterView.module.css';
-
-/** 1 cm = 360 000 EMU (§20.1.10.16 ST_Coordinate: 914 400 EMU per inch). */
-export const EMU_PER_CM = 360_000;
+import type { ThemeSetEdit } from './themeDialogs';
 
 /** What the master / design commands look at. */
 export interface MasterState {
@@ -55,6 +34,8 @@ export interface MasterState {
   /** The current layout has a title / footers. */
   layoutTitle?: boolean;
   layoutFooters?: boolean;
+  /** The placeholders of the current master. */
+  elements?: SlideMasterElements;
 }
 
 /** State fields of the current view slide. */
@@ -71,16 +52,8 @@ export function masterState(edit: SlideEditResult | null): Omit<MasterState, 'ha
       : false,
     layoutTitle: item?.title,
     layoutFooters: item?.footers,
+    elements: item?.elements,
   };
-}
-
-/** A custom slide size in centimetres → EMU, or `null` outside §19.2.1.39's range. */
-export function sizeFromCm(width: number, height: number): { cx: number; cy: number } | null {
-  if (!Number.isFinite(width) || !Number.isFinite(height)) return null;
-  const cx = Math.round(width * EMU_PER_CM);
-  const cy = Math.round(height * EMU_PER_CM);
-  const ok = (v: number) => v >= SLIDE_SIZE_MIN && v <= SLIDE_SIZE_MAX;
-  return ok(cx) && ok(cy) ? { cx, cy } : null;
 }
 
 /** Standard bytes → base64 (theme files sent through the JSON bridge). */
@@ -96,7 +69,10 @@ export function toBase64(bytes: Uint8Array): string {
 export interface MasterDeps {
   run: (cmd: SlideCommand) => void;
   /** Opens the slide size dialog. */
-  openSize: () => void;
+  /** The dialog, or one of the two sizes of the menu. */
+  openSize: (preset?: 'standard' | 'widescreen') => void;
+  /** Opens the box with the placeholders of the current master. */
+  openElements: () => void;
   /** Opens the rename dialog for the current master / layout. */
   openRename: () => void;
   /** Lets the user pick a `.thmx` / `.pptx` and returns its bytes. */
@@ -164,7 +140,14 @@ export function registerMasterCommands<S extends MasterState>(
     (s) => normal(s) || onLayout(s),
   );
   simple('design.resetBackground', { cmd: 'setBackground' }, deck);
-  reg.register({ id: 'design.slideSize', isEnabled: normal, run: deps.openSize });
+  reg.register({
+    id: 'master.elements',
+    isEnabled: (s) => inView(s) && s.masterItem === 'master',
+    run: deps.openElements,
+  });
+  reg.register({ id: 'design.slideSize', isEnabled: deck, run: () => deps.openSize() });
+  for (const p of ['standard', 'widescreen'] as const)
+    reg.register({ id: `design.size.${p}`, isEnabled: deck, run: () => deps.openSize(p) });
   reg.register({
     id: 'design.themeFile',
     isEnabled: deck,
@@ -180,6 +163,7 @@ export function registerDesignChoices<S extends MasterState>(
   reg: CommandRegistry<S>,
   run: (cmd: SlideCommand) => void,
   design: SlideDesignInfo | undefined,
+  own?: { sets: CustomDesign; edit: (x: ThemeSetEdit) => void },
 ): () => void {
   const off: (() => void)[] = [];
   const deck = (s: S) => s.hasDeck;
@@ -207,7 +191,12 @@ export function registerDesignChoices<S extends MasterState>(
         id: `design.ground.${c.id}`,
         isEnabled: deck,
         isChecked: () => design?.ground === c.id,
-        run: () => run({ cmd: 'themeVariant', ground: c.id }),
+        run: () =>
+          run({
+            cmd: 'themeVariant',
+            ground: c.id,
+            ...(c.colorSet ? { colors: c.colorSet } : {}),
+          }),
       }),
     );
   }
@@ -220,271 +209,28 @@ export function registerDesignChoices<S extends MasterState>(
       }),
     );
   }
+  const add = (id: string, go: () => void) =>
+    off.push(reg.register({ id, isEnabled: deck, run: go }));
+  for (const x of design?.deckThemes ?? [])
+    add(`design.deckTheme.${x.master}`, () => run({ cmd: 'applyDeckTheme', master: x.master }));
+  if (own) {
+    allColors(design?.customColors, own.sets.colors).forEach((x, i) =>
+      add(`design.customColors.${i}`, () =>
+        run({ cmd: 'setThemeParts', colors: x.colors, name: x.name }),
+      ),
+    );
+    own.sets.fonts.forEach((x, i) =>
+      add(`design.customFonts.${i}`, () =>
+        run({ cmd: 'setThemeParts', fonts: x.fonts, name: x.name }),
+      ),
+    );
+    own.sets.themes.forEach((x, i) =>
+      add(`design.customTheme.${i}`, () => run({ cmd: 'applyTheme', file: x.file })),
+    );
+    add('design.customizeColors', () => own.edit({ kind: 'colors' }));
+    add('design.customizeFonts', () => own.edit({ kind: 'fonts' }));
+  }
   return () => off.forEach((f) => f());
-}
-
-type Item = (
-  id: string,
-  label: string,
-  icon: ReactNode,
-  size?: 'large' | 'small',
-  checked?: boolean,
-) => RibbonTab['groups'][number]['items'][number];
-
-const PH_ICONS: Record<SlidePlaceholderKind, ReactNode> = {
-  content: <SquareDashed size={16} />,
-  text: <Type size={16} />,
-  picture: <Image size={16} />,
-  chart: <SquareDashed size={16} />,
-  table: <SquareDashed size={16} />,
-  diagram: <SquareDashed size={16} />,
-  media: <SquareDashed size={16} />,
-  onlineImage: <Image size={16} />,
-};
-
-/** The contextual "Slide master" tab (master view only). */
-export function masterTab(
-  t: (key: string, o?: Record<string, unknown>) => string,
-  item: Item,
-  state: MasterState,
-  run: (cmd: SlideCommand) => void,
-  palette: PaletteLoader = () => Promise.resolve(null),
-): RibbonTab {
-  const sm = 'small' as const;
-  const toggle = (base: string, on: boolean | undefined, label: string, icon: ReactNode) =>
-    item(`${base}.${on ? 'off' : 'on'}`, label, icon, sm, !!on);
-  return {
-    id: 'slideMaster',
-    label: t('slideEditor.master.tab'),
-    groups: [
-      {
-        id: 'masterEdit',
-        label: t('slideEditor.master.groupEdit'),
-        items: [
-          item('master.insertMaster', t('slideEditor.master.insertMaster'), <FilePlus size={18} />),
-          item(
-            'master.insertLayout',
-            t('slideEditor.master.insertLayout'),
-            <LayoutTemplate size={18} />,
-          ),
-          item(
-            'master.duplicateLayout',
-            t('slideEditor.master.duplicateLayout'),
-            <Copy size={16} />,
-            sm,
-          ),
-          item('master.delete', t('slideEditor.master.delete'), <Trash size={16} />, sm),
-          item('master.rename', t('slideEditor.master.rename'), <Pencil size={16} />, sm),
-          toggle(
-            'master.preserve',
-            state.preserved,
-            t('slideEditor.master.preserve'),
-            <Pin size={16} />,
-          ),
-        ],
-      },
-      {
-        id: 'masterLayout',
-        label: t('slideEditor.master.groupLayout'),
-        items: [
-          ...SLIDE_PLACEHOLDER_KINDS.map((k) =>
-            item(`master.placeholder.${k}`, t(`slideEditor.master.ph.${k}`), PH_ICONS[k], sm),
-          ),
-          toggle(
-            'master.title',
-            state.layoutTitle,
-            t('slideEditor.master.title'),
-            <Type size={16} />,
-          ),
-          toggle(
-            'master.footers',
-            state.layoutFooters,
-            t('slideEditor.master.footers'),
-            <PanelTop size={16} />,
-          ),
-        ],
-      },
-      {
-        id: 'masterBackground',
-        label: t('slideEditor.design.groupBackground'),
-        items: [
-          {
-            id: 'master.backgroundColor',
-            label: t('slideEditor.design.background'),
-            onSelect: () => undefined,
-            icon: <Paintbrush size={18} />,
-            size: 'large',
-            menuOnly: true,
-            enabled: item('design.resetBackground', '', null).enabled,
-            menu: [
-              item('design.resetBackground', t('slideEditor.design.resetBackground'), null),
-              item('design.formatBackground', t('slideFormat.formatBackgroundMenu'), null),
-            ],
-            menuContent: (close) => (
-              <ShapeColorMenu
-                load={palette}
-                onPick={(color) => {
-                  close();
-                  if (color) run({ cmd: 'setBackgroundPaint', fill: { kind: 'solid', color } });
-                }}
-              />
-            ),
-          },
-          item(
-            'design.formatBackground',
-            t('slideFormat.formatBackground'),
-            <PaintBucket size={16} />,
-            sm,
-          ),
-          item(
-            'design.resetBackground',
-            t('slideEditor.design.resetBackground'),
-            <Paintbrush size={16} />,
-            sm,
-          ),
-          toggle(
-            'design.hideGraphics',
-            state.hideGraphics,
-            t('slideEditor.design.hideGraphics'),
-            <SquareDashed size={16} />,
-          ),
-        ],
-      },
-      {
-        id: 'masterClose',
-        label: t('slideEditor.master.groupClose'),
-        items: [item('master.close', t('slideEditor.master.close'), <X size={18} />)],
-      },
-    ],
-  };
-}
-
-export interface SlideSizeDialogProps {
-  open: boolean;
-  /** Current size, EMU. */
-  cx: number;
-  cy: number;
-  onClose: () => void;
-  onApply: (cmd: Extract<SlideCommand, { cmd: 'setSlideSize' }>) => void;
-}
-
-type Preset = 'standard' | 'widescreen' | 'custom';
-
-/** Slide size: 4:3, 16:9 or custom (cm), with "scale" or "fit" of the content. */
-export function SlideSizeDialog(props: SlideSizeDialogProps) {
-  // Mounted while open: the fields start from the current size each time.
-  return props.open ? <SlideSizeForm {...props} /> : null;
-}
-
-function SlideSizeForm({ open, cx, cy, onClose, onApply }: SlideSizeDialogProps) {
-  const { t } = useTranslation();
-  const initial: Preset =
-    cx === SLIDE_SIZES.standard.cx && cy === SLIDE_SIZES.standard.cy
-      ? 'standard'
-      : cx === SLIDE_SIZES.widescreen.cx && cy === SLIDE_SIZES.widescreen.cy
-        ? 'widescreen'
-        : 'custom';
-  const [preset, setPreset] = useState<Preset>(initial);
-  const [w, setW] = useState(String(Math.round((cx / EMU_PER_CM) * 100) / 100));
-  const [h, setH] = useState(String(Math.round((cy / EMU_PER_CM) * 100) / 100));
-  const [mode, setMode] = useState<SlideSizeMode>('fit');
-  const custom = sizeFromCm(Number(w), Number(h));
-  const size =
-    preset === 'custom'
-      ? custom && { ...custom, kind: 'custom' }
-      : { cx: SLIDE_SIZES[preset].cx, cy: SLIDE_SIZES[preset].cy, kind: SLIDE_SIZES[preset].kind };
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(o) => !o && onClose()}
-      title={t('slideEditor.design.slideSize')}
-      testId="slide-size-dialog"
-      footer={
-        <>
-          <button type="button" onClick={onClose}>
-            {t('slideEditor.cancel')}
-          </button>
-          <button
-            type="button"
-            data-testid="slide-size-ok"
-            disabled={!size}
-            onClick={() => {
-              if (!size) return;
-              onApply({
-                cmd: 'setSlideSize',
-                cx: size.cx,
-                cy: size.cy,
-                ...(size.kind ? { kind: size.kind } : {}),
-                mode,
-              });
-            }}
-          >
-            {t('slideEditor.design.apply')}
-          </button>
-        </>
-      }
-    >
-      <fieldset className={styles.form}>
-        <legend>{t('slideEditor.design.size')}</legend>
-        {(['standard', 'widescreen', 'custom'] as const).map((p) => (
-          <label key={p} className={styles.row}>
-            <input
-              type="radio"
-              name="slide-size"
-              data-testid={`slide-size-${p}`}
-              checked={preset === p}
-              onChange={() => setPreset(p)}
-            />
-            {t(`slideEditor.design.size_${p}`)}
-          </label>
-        ))}
-        {preset === 'custom' && (
-          <div className={styles.row}>
-            <label>
-              {t('slideEditor.design.widthCm')}
-              <input
-                type="number"
-                step="0.01"
-                data-testid="slide-size-width"
-                value={w}
-                onChange={(e) => setW(e.target.value)}
-              />
-            </label>
-            <label>
-              {t('slideEditor.design.heightCm')}
-              <input
-                type="number"
-                step="0.01"
-                data-testid="slide-size-height"
-                value={h}
-                onChange={(e) => setH(e.target.value)}
-              />
-            </label>
-          </div>
-        )}
-        {preset === 'custom' && !custom && (
-          <p role="alert" className={styles.hint}>
-            {t('slideEditor.design.sizeRange')}
-          </p>
-        )}
-      </fieldset>
-      <fieldset className={styles.form}>
-        <legend>{t('slideEditor.design.content')}</legend>
-        {(['scale', 'fit'] as const).map((m) => (
-          <label key={m} className={styles.row}>
-            <input
-              type="radio"
-              name="slide-size-mode"
-              data-testid={`slide-size-${m}`}
-              checked={mode === m}
-              onChange={() => setMode(m)}
-            />
-            {t(`slideEditor.design.mode_${m}`)}
-          </label>
-        ))}
-      </fieldset>
-    </Dialog>
-  );
 }
 
 export interface RenameDialogProps {

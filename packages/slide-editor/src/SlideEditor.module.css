@@ -1286,3 +1286,12 @@
 .linkPrompt > * {
   pointer-events: auto;
 }
+
+/* The slide plays over its editor; presses go through to it. */
+.stagePreview {
+  position: absolute;
+  z-index: 6;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}

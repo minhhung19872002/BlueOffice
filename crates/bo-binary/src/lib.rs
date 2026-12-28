@@ -40,10 +40,14 @@ mod look;
 pub mod ppt;
 mod ppt_draw;
 mod ppt_geom;
+mod ppt_objects;
 mod ppt_own;
+pub mod ppt_show;
 mod ppt_text;
+mod ppt_time;
 mod protect;
 mod rules;
+mod turn;
 pub mod sheet;
 pub mod vba;
 // The project writer builds generated test and corpus files; the browser build
@@ -71,11 +75,14 @@ pub use doc::{read_doc, read_doc_lost, read_doc_with, DocOptions};
 pub use doc_lost::DocLost;
 pub use ppt::{read_ppt, PptDeck, PptMaster, PptSlide, PptText, TextKind};
 pub use ppt_draw::{
-    PptArrow, PptFill, PptLevel, PptLine, PptParagraph, PptPicture, PptPlaceholder, PptRichText,
+    PptArrow, PptFill, PptGroup, PptLevel, PptLine, PptParagraph, PptPicture, PptPlaceholder, PptRichText,
     PptRun, PptShadow, PptShape, PptSpacing,
 };
 pub use ppt_geom::{preset_for, PptPath, PptSeg};
+pub use ppt_objects::{PptComment, PptObject};
+pub use ppt_show::{PptShow, PptSound, PptTransition};
 pub use ppt_text::PptField;
+pub use ppt_time::{PptTimeElement, PptTiming};
 pub use sheet::{Cell, CellValue, DefinedName, Lost, Note, NoteShape, Workbook, Worksheet};
 pub use vba::{
     has_macros, read_vba_from_file, read_vba_project, VbaModule, VbaModuleKind, VbaProject,

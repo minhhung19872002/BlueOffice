@@ -3,53 +3,41 @@ source: crates/bo-engine/tests/slides.rs
 expression: summary(&page.commands)
 ---
 path n=5 [0.0 0.0 960.0 540.0] fill=#ffffffff
-transform [1.000 0.000 0.000 1.000 36.0 24.0]
-  text 44.0pt 7.2,57.1 #000000ff "Nội "
-  text 44.0pt 78.9,57.1 #000000ff "dung "
-  text 44.0pt 179.1,57.1 #000000ff "chính"
-pop transform
-transform [1.000 0.000 0.000 1.000 36.0 126.0]
-  text 28.0pt 7.2,26.4 #000000ff "•"
-  text 28.0pt 25.2,26.4 #000000ff "Mục "
-  text 28.0pt 82.2,26.4 #000000ff "tiêu "
-  text 28.0pt 132.9,26.4 #000000ff "năm "
-  text 28.0pt 189.8,26.4 #000000ff "2026"
-  text 24.0pt 43.2,63.4 #000000ff "–"
-  text 24.0pt 61.2,63.4 #000000ff "Tăng "
-  text 24.0pt 111.8,63.4 #000000ff "doanh "
-  text 24.0pt 179.2,63.4 #000000ff "thu "
-  text 24.0pt 217.8,63.4 #000000ff "15%"
-  text 24.0pt 43.2,99.3 #000000ff "–"
-  text 24.0pt 61.2,99.3 #000000ff "Mở "
-  text 24.0pt 100.9,99.3 #000000ff "rộng "
-  text 24.0pt 150.8,99.3 #000000ff "thị "
-  text 24.0pt 182.3,99.3 #000000ff "trường "
-  text 24.0pt 256.3,99.3 #000000ff "miền "
-  text 24.0pt 310.9,99.3 #000000ff "Trung"
-  text 20.0pt 79.2,132.0 #000000ff "•"
-  text 20.0pt 97.2,132.0 #000000ff "Đà "
-  text 20.0pt 123.8,132.0 #000000ff "Nẵng, "
-  text 20.0pt 175.9,132.0 #000000ff "Huế, "
-  text 20.0pt 218.4,132.0 #000000ff "Quảng "
-  text 20.0pt 276.4,132.0 #000000ff "Nam"
-  text 28.0pt 7.2,170.1 #000000ff "•"
-  text 28.0pt 25.2,170.1 #000000ff "Kế "
-  text 28.0pt 59.4,170.1 #000000ff "hoạch "
-  text 28.0pt 135.3,170.1 #000000ff "triển "
-  text 28.0pt 195.8,170.1 #000000ff "khai"
-  text 24.0pt 43.2,207.1 #000000ff "–"
-  text 24.0pt 61.2,207.1 #000000ff "Quý "
-  text 24.0pt 106.2,207.1 #000000ff "I: "
-  text 24.0pt 123.9,207.1 #000000ff "khảo "
-  text 24.0pt 176.9,207.1 #000000ff "sát"
-  text 18.0pt 115.2,238.1 #000000ff "–"
-  text 18.0pt 133.2,238.1 #000000ff "Cấp "
-  text 18.0pt 165.1,238.1 #000000ff "4: "
-  text 18.0pt 183.2,238.1 #000000ff "chi "
-  text 18.0pt 208.6,238.1 #000000ff "tiết"
-  text 18.0pt 151.2,267.6 #000000ff "»"
-  text 18.0pt 169.2,267.6 #000000ff "Cấp "
-  text 18.0pt 201.1,267.6 #000000ff "5: "
-  text 18.0pt 219.2,267.6 #000000ff "ghi "
-  text 18.0pt 245.4,267.6 #000000ff "chú"
+transform [1.000 0.000 0.000 1.000 96.0 108.0]
+  path n=4 [307.2 0.0 460.8 70.2] fill=#5f6b7aff
+  path n=4 [307.2 0.0 460.8 70.2] stroke=#ffffffff w1.00
+  transform [1.000 0.000 0.000 1.000 307.2 0.0]
+    text 10.0pt 59.4,46.8 #ffffffff "Khảo "
+    text 10.0pt 82.2,46.8 #ffffffff "sát"
+    text 8.0pt 56.9,55.9 #ffffffff "• "
+    text 8.0pt 62.6,55.9 #ffffffff "Phỏng "
+    text 8.0pt 85.0,55.9 #ffffffff "vấn"
+    text 8.0pt 63.1,64.6 #ffffffff "• "
+    text 8.0pt 68.9,64.6 #ffffffff "Số "
+    text 8.0pt 78.5,64.6 #ffffffff "liệu"
+  pop transform
+  path n=5 [230.4 70.2 537.6 140.4] fill=#5f6b7aff
+  path n=5 [230.4 70.2 537.6 140.4] stroke=#ffffffff w1.00
+  transform [1.000 0.000 0.000 1.000 230.4 70.2]
+    text 17.0pt 126.2,42.1 #ffffffff "Thiết "
+    text 17.0pt 165.3,42.1 #ffffffff "kế"
+  pop transform
+  path n=5 [153.6 140.4 614.4 210.6] fill=#5f6b7aff
+  path n=5 [153.6 140.4 614.4 210.6] stroke=#ffffffff w1.00
+  transform [1.000 0.000 0.000 1.000 153.6 140.4]
+    text 17.0pt 198.2,41.7 #ffffffff "Xây "
+    text 17.0pt 226.6,41.7 #ffffffff "dựng"
+  pop transform
+  path n=5 [76.8 210.6 691.2 280.8] fill=#5f6b7aff
+  path n=5 [76.8 210.6 691.2 280.8] stroke=#ffffffff w1.00
+  transform [1.000 0.000 0.000 1.000 76.8 210.6]
+    text 17.0pt 275.4,41.5 #ffffffff "Kiểm "
+    text 17.0pt 314.1,41.5 #ffffffff "thử"
+  pop transform
+  path n=5 [0.0 280.8 768.0 351.0] fill=#5f6b7aff
+  path n=5 [0.0 280.8 768.0 351.0] stroke=#ffffffff w1.00
+  transform [1.000 0.000 0.000 1.000 0.0 280.8]
+    text 17.0pt 351.8,41.3 #ffffffff "Vận "
+    text 17.0pt 381.4,41.3 #ffffffff "hành"
+  pop transform
 pop transform

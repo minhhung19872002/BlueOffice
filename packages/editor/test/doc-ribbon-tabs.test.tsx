@@ -84,6 +84,7 @@ function context(section: object = {}) {
     exec,
     onStyleSet: vi.fn(),
     onNoteStep: vi.fn(),
+    liveCheck: { on: true, toggle: vi.fn() },
     windows: { title: 'a.docx', peers: [{ id: 'p', title: 'b.docx' }], switchTo: exec },
     density: 'normal',
   };
@@ -263,7 +264,7 @@ describe('References and View menus', () => {
 });
 
 describe('Picture Format', () => {
-  const panels = { gallery: () => null, crop: () => null };
+  const panels = { gallery: () => null, crop: () => null, recolor: () => null };
   const info = {
     fx: {},
     shape: 'rect',

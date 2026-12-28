@@ -273,36 +273,38 @@ fn live_levels(
     Some(levels)
 }
 
+/// `chart` of sheet `si` with the values its ranges have now in its caches.
+#[must_use]
+pub fn with_live_caches(wb: &Workbook, si: usize, chart: &Chart, locale: &Locale) -> Chart {
+    let mut c = chart.clone();
+    for p in &mut c.plots {
+        for s in &mut p.series {
+            let (name, cats, vals) = series_data(wb, si, s, locale);
+            s.name = name;
+            s.categories = cats;
+            s.values = vals;
+            s.err_bars = s.err_bars.as_ref().map(|e| live_err_bars(wb, si, e));
+            s.err_bars_x = s.err_bars_x.as_ref().map(|e| live_err_bars(wb, si, e));
+        }
+    }
+    // A map of categories caches its value texts too.
+    if let (Some(m), Some(s)) = (
+        c.map.as_ref().filter(|m| m.categorical),
+        c.plots.first().and_then(|p| p.series.first()),
+    ) {
+        let texts = map::value_texts(wb, si, s, m, locale);
+        if let Some(m) = c.map.as_mut() {
+            m.text_values = texts;
+        }
+    }
+    c
+}
+
 /// Refreshes the cached values of every chart from its ranges (before saving).
 pub fn refresh_caches(wb: &mut Workbook, locale: &Locale) {
     for si in 0..wb.sheets.len() {
-        let updated: Vec<Chart> = wb.sheets[si]
-            .charts
-            .iter()
-            .map(|c| {
-                let mut c = c.clone();
-                for p in &mut c.plots {
-                    for s in &mut p.series {
-                        let (name, cats, vals) = series_data(wb, si, s, locale);
-                        s.name = name;
-                        s.categories = cats;
-                        s.values = vals;
-                        s.err_bars = s.err_bars.as_ref().map(|e| live_err_bars(wb, si, e));
-                        s.err_bars_x = s.err_bars_x.as_ref().map(|e| live_err_bars(wb, si, e));
-                    }
-                }
-                // A map of categories caches its value texts too.
-                if let (Some(m), Some(s)) = (
-                    c.map.as_ref().filter(|m| m.categorical),
-                    c.plots.first().and_then(|p| p.series.first()),
-                ) {
-                    let texts = map::value_texts(wb, si, s, m, locale);
-                    if let Some(m) = c.map.as_mut() {
-                        m.text_values = texts;
-                    }
-                }
-                c
-            })
+        let updated: Vec<Chart> = (wb.sheets[si].charts.iter())
+            .map(|c| with_live_caches(wb, si, c, locale))
             .collect();
         wb.sheets[si].charts = updated;
     }
@@ -1453,7 +1455,10 @@ fn nice_step(range: f64, ticks: f64) -> f64 {
 fn fmt_num(v: f64, locale: &Locale) -> String {
     let whole = (v * 1e9).round();
     if v.abs() < 1e-4 && whole != 0.0 && (v * 1e9 - whole).abs() < 1e-6 {
-        return short_num(whole / 1e9, locale);
+        let s = format!("{:.9}", whole / 1e9);
+        return s
+            .trim_end_matches('0')
+            .replace('.', &locale.decimal.to_string());
     }
     crate::numfmt::format_general(v, locale)
 }
@@ -1463,12 +1468,7 @@ fn short_num(v: f64, locale: &Locale) -> String {
     if v.abs() >= 1e11 {
         return crate::numfmt::format_general(v, locale);
     }
-    // The small powers of a logarithmic axis: `0.001`, `0.0001`.
-    let digits = -v.abs().log10().floor();
-    let s = if v.abs() < 0.01 && digits <= 9.0 {
-        let s = format!("{v:.*}", digits as usize + 1);
-        s.trim_end_matches('0').to_owned()
-    } else if (v - v.round()).abs() < 1e-9 {
+    let s = if (v - v.round()).abs() < 1e-9 {
         format!("{}", v.round() as i64)
     } else {
         let s = format!("{v:.2}");
@@ -6355,7 +6355,17 @@ mod tests {
             wb.sheets[0].charts[0].plots[0].series[0].values[0],
             Some(99.0)
         );
-        assert_eq!(fmt_num(2.5, &Locale::VI_VN), "2,5");
+        for (v, text) in [
+            (2.5, "2,5"),
+            (5.005, "5,005"),
+            (28.0 / 3.0, "9,333333333"),
+            (0.000_005, "0,000005"),
+            (-0.000_18, "-0,00018"),
+            (4.5e43, "4,5E+43"),
+            (0.0, "0"),
+        ] {
+            assert_eq!(fmt_num(v, &Locale::VI_VN), text);
+        }
         assert_eq!(nice_step(470.0, 5.0), 100.0);
     }
 

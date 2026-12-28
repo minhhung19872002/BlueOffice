@@ -68,6 +68,7 @@ import {
   WEB_FORMAT_COMMANDS,
   clampSplit,
   dragSplit,
+  inTextBox,
   WRONG_PASSWORD,
   openExtensions,
   openProtection,
@@ -374,12 +375,24 @@ import { SaveAsTypeDialog, copyName, planOpen, saveName } from './FileVariants';
 import { AutoTextTip, useAutoTextTip } from './AutoTextTip';
 import { blockLabel } from './builtinBlocks';
 import {
+  BlockGallery,
   BlockGalleryMenu,
   BlocksOrganizer,
   blockErrorKey,
+  canSaveBlock,
   clearBlockPreviews,
+  insertBlock,
+  MenuActions,
+  SAVE_COMMANDS,
   SaveBlockDialog,
 } from './BuildingBlocks';
+import {
+  CustomColorsDialog,
+  CustomFontsDialog,
+  CustomSpacingDialog,
+  SaveStyleSetDialog,
+} from './CustomDesignDialogs';
+import { ShiftCellsDialog } from './ShiftCellsDialog';
 import { fromBase64, toBase64 } from './clipboard/docPaste';
 import {
   identityNames,
@@ -493,6 +506,15 @@ import { CombineCharsDialog, PhoneticGuideDialog } from './FontEffectsDialog';
 import { PageNumberMenu } from './PageNumberMenu';
 import { PageSetupDialog } from './PageSetupDialog';
 import { InsertTableDialog, TablePropertiesDialog } from './TableDialogs';
+import {
+  baseOf,
+  CompareDialog,
+  SourceDocumentsPane,
+  type CompareFile,
+  type CompareRequest,
+  type CompareSide,
+} from './CompareDialog';
+import { FillEffectsDialog } from './FillEffectsDialog';
 import { isReferenceDialog, ReferenceDialog } from './ReferenceDialogs';
 import { CitationDialog, isCitationDialog, errorKey as citeErrorKey } from './CitationDialogs';
 import { pageBoxIn, Rulers, setupOf, type PageBox } from './Ruler';
@@ -562,7 +584,7 @@ import {
   docGalleryLoader,
   registerDocChartCommands,
 } from './chart/docCharts';
-import { FileBackstage, type BackstagePropertiesAccess } from './FileBackstage';
+import { FileBackstage, notePrinted, type BackstagePropertiesAccess } from './FileBackstage';
 import { useCustomShortcuts } from './ShortcutsDialog';
 import { useRibbonCustomization } from './RibbonCustomizeDialog';
 import { commandLabel, shortcutCommands, useContextMenu, type OpenContextMenu } from './commandUi';
@@ -659,6 +681,16 @@ function withField(menu: readonly string[], onField: boolean): readonly string[]
   return [...menu.slice(0, at), ...DOC_FIELD_LINES, ...menu.slice(at)];
 }
 
+/** What a line of Insert › Drop Cap puts in: a letter three lines high, or none. */
+const dropCapOf = (
+  position: 'drop' | 'margin',
+): Extract<EditCommand, { cmd: 'setDropCap' }>['dropCap'] => ({
+  position,
+  font: null,
+  lines: 3,
+  distance: 0,
+});
+
 function docMenuContext(s: EditorState): DocMenuContext {
   const f = s.edit?.format;
   const story = s.edit?.story?.kind;
@@ -668,7 +700,7 @@ function docMenuContext(s: EditorState): DocMenuContext {
     f?.smartArt ||
     f?.chart ||
     f?.ole ||
-    ((f?.shapeTools || f?.groupTools) && story !== 'textBox')
+    ((f?.shapeTools || f?.groupTools) && !inTextBox(s.edit?.story))
   )
     return 'shape';
   // `picture` is the place of any floating object, so the shapes come first.
@@ -1267,7 +1299,7 @@ function EditorInner({
     if (!s.doc) return;
     await controller.current?.idle();
     if (!store.getState().edit?.modified) return;
-    await slots.write(s.doc.name, await platform.engine.saveDocx());
+    await slots.write(s.doc.name, await slots.take(() => platform.engine.saveDocx()));
   }, [platform, store, slots]);
 
   // Asks about unsaved changes before another document takes the place of this one.
@@ -1443,7 +1475,7 @@ function EditorInner({
           void controller.current?.query({ cmd: 'state' }).then(() => {
             const edit = store.getState().edit;
             // A selected shape has no text to format.
-            if (edit?.drawing && edit.story?.kind !== 'textBox') return;
+            if (edit?.drawing && !inTextBox(edit.story)) return;
             const sel = edit?.selection;
             if (sel && (sel.anchor.p !== sel.focus.p || sel.anchor.o !== sel.focus.o)) setMini(at);
           });
@@ -1769,6 +1801,7 @@ function EditorInner({
         bottom: s.marginBottom / 20,
         label: s.count > 1 ? `${name} ${t('hf.tag.section', { n: story.section + 1 })}` : name,
         showText: state.storyText,
+        objects: story.objects,
       };
     }
     view.current?.setStoryFrame(frame);
@@ -2007,12 +2040,13 @@ function EditorInner({
       if (!slots.steady) return;
       const slot = slots.current;
       const { name } = s.doc;
-      void platform.engine
-        .saveDocx()
-        .then(async (bytes) => {
+      void slots
+        .take(() => platform.engine.saveDocx())
+        .then(async (copy) => {
           // Another document was opened, or this one saved, in the meantime.
-          if (!slots.steady || slots.current !== slot || !store.getState().edit?.modified) return;
-          await slots.write(name, bytes);
+          if (!slots.steady || slots.current !== slot || !store.getState().edit?.modified)
+            return slots.forget(copy);
+          await slots.write(name, copy);
           store.setState({
             status: {
               kind: 'info',
@@ -2582,6 +2616,11 @@ function EditorInner({
     const printNow = async (s: EditorState) => {
       try {
         await platform.print.printPdf(await printLayoutPdf(), s.doc?.name ?? '');
+        notePrinted({
+          save: async (props) =>
+            (await controller.current?.run({ cmd: 'setDocProperties', props }))?.docProperties ??
+            null,
+        });
       } catch (e) {
         fail('errors.export', e);
       }
@@ -2888,7 +2927,7 @@ function EditorInner({
         else if (s.painter !== 'off') {
           store.setState({ painter: 'off' });
           await run({ cmd: 'cancelFormat' });
-        } else if (s.edit?.story?.kind === 'textBox') await run({ cmd: 'closeTextBox' });
+        } else if (inTextBox(s.edit?.story)) await run({ cmd: 'closeTextBox' });
         else if (s.edit?.story) await run({ cmd: 'closeHeaderFooter' });
         else store.setState({ focusMode: false });
       },
@@ -3413,6 +3452,19 @@ function EditorInner({
       run: () => store.setState({ dialog: 'pageBorders' }),
     });
     r.register({
+      id: 'design.fillEffects',
+      isEnabled: hasDoc,
+      run: () => store.setState({ dialog: 'fillEffects' }),
+    });
+    for (const [id, dialog] of [
+      ['design.customColors', 'customColors'],
+      ['design.customFonts', 'customFonts'],
+      ['design.customSpacing', 'customSpacing'],
+      ['design.saveStyleSet', 'saveStyleSet'],
+    ] as const) {
+      r.register({ id, isEnabled: hasDoc, run: () => store.setState({ dialog }) });
+    }
+    r.register({
       id: 'design.customWatermark',
       isEnabled: hasDoc,
       run: () => store.setState({ dialog: 'watermark' }),
@@ -3646,7 +3698,7 @@ function EditorInner({
       isEnabled: (s) => hasDoc(s) && canSaveEquation(s.edit),
       run: async () => {
         if (store.getState().edit?.math) await controller.current?.run({ cmd: 'mathSelect' });
-        store.setState({ dialog: 'saveEquation' });
+        store.setState({ dialog: 'saveBlock', saveGallery: 'eq' });
       },
     });
     r.register({
@@ -4260,6 +4312,7 @@ function EditorInner({
       // Citations and bibliography (CitationDialogs, CORE-CITE-001).
       ['references.insertCitation', 'insertCitation'],
       ['references.newSource', 'newSource'],
+      ['references.newPlaceholder', 'newPlaceholder'],
       ['references.manageSources', 'manageSources'],
       ['references.insertBibliography', 'insertBibliography'],
     ] as const) {
@@ -4491,40 +4544,26 @@ function EditorInner({
       isEnabled: hasRevisions,
       run: () => run({ cmd: 'rejectAllRevisions' }),
     });
+    // Two documents, or two reviewers' copies (`CompareDialog`).
     r.register({
       id: 'review.compare',
       isEnabled: hasDoc,
-      run: async () => {
-        try {
-          const file = await platform.files.openFile(['.docx', '.odt', '.doc']);
-          if (!file) return;
-          let bin = '';
-          for (let i = 0; i < file.bytes.length; i += 0x8000) {
-            bin += String.fromCharCode(...file.bytes.subarray(i, i + 0x8000));
-          }
-          await run({ cmd: 'compareWith', name: file.name, base64: btoa(bin) });
-        } catch (e) {
-          console.error(e);
-        }
-      },
+      run: () => store.setState({ dialog: 'compareDocuments' }),
     });
     r.register({
       id: 'review.combine',
       isEnabled: hasDoc,
-      run: async () => {
-        try {
-          const file = await platform.files.openFile(['.docx', '.odt', '.doc']);
-          if (!file) return;
-          let bin = '';
-          for (let i = 0; i < file.bytes.length; i += 0x8000) {
-            bin += String.fromCharCode(...file.bytes.subarray(i, i + 0x8000));
-          }
-          await run({ cmd: 'combineWith', name: file.name, base64: btoa(bin) });
-        } catch (e) {
-          console.error(e);
-        }
-      },
+      run: () => store.setState({ dialog: 'combineDocuments' }),
     });
+    for (const shown of ['none', 'original', 'revised', 'both'] as const) {
+      const value = shown === 'none' ? null : shown;
+      r.register({
+        id: `review.sources.${shown}`,
+        isEnabled: hasDoc,
+        isChecked: (s) => s.sourceDocs === value,
+        run: () => store.setState({ sourceDocs: value }),
+      });
+    }
     r.register({
       id: 'review.next',
       isEnabled: hasRevisions,
@@ -4987,17 +5026,27 @@ function EditorInner({
     r.register({
       id: 'insert.saveBlock',
       shortcut: 'Alt+F3',
-      isEnabled: (s) => {
-        const sel = s.edit?.selection;
-        return (
-          hasDoc(s) &&
-          !s.edit?.story &&
-          !!sel &&
-          (sel.anchor.p !== sel.focus.p || sel.anchor.o !== sel.focus.o)
-        );
-      },
-      run: () => store.setState({ dialog: 'saveBlock' }),
+      isEnabled: canSaveBlock,
+      run: () => store.setState({ dialog: 'saveBlock', saveGallery: null }),
     });
+    // Save Selection to … Gallery: the same dialog with the gallery of the menu picked.
+    for (const [id, saveGallery] of Object.entries(SAVE_COMMANDS)) {
+      r.register({
+        id,
+        isEnabled: canSaveBlock,
+        run: () => store.setState({ dialog: 'saveBlock', saveGallery }),
+      });
+    }
+    for (const [id, header] of [
+      ['insert.removeHeader', true],
+      ['insert.removeFooter', false],
+    ] as const) {
+      r.register({
+        id,
+        isEnabled: hasDoc,
+        run: (s) => run({ cmd: 'removeHeaderFooter', page: caretPage(s), header }),
+      });
+    }
     r.register({
       id: 'insert.blocksOrganizer',
       isEnabled: hasDoc,
@@ -5046,6 +5095,8 @@ function EditorInner({
       // Cells shifted right / left (tracked as §17.13.5.4 cellIns / §17.13.5.3 cellDel).
       ['table.insertCell', { kind: 'insertCell', right: false }],
       ['table.deleteCell', { kind: 'deleteCell' }],
+      ['table.deleteCellUp', { kind: 'deleteCellUp' }],
+      ['table.insertCellDown', { kind: 'insertCellDown' }],
       ['table.deleteTable', { kind: 'deleteTable' }],
       ['table.mergeCells', { kind: 'mergeCells' }, (s) => inTable(s) && !!f(s)?.table?.multiCell],
       ['table.splitCell', { kind: 'splitCell' }],
@@ -5087,6 +5138,8 @@ function EditorInner({
       r.register({ id, isEnabled: inTable, run: () => tbl(edit) });
     }
     const dialogCmds: [string, EditorState['dialog'], (s: EditorState) => boolean][] = [
+      ['table.insertCells', 'insertCells', inTable],
+      ['table.deleteCells', 'deleteCells', inTable],
       ['table.sort', 'tableSort', inTable],
       ['table.formula', 'tableFormula', inTable],
       ['table.toText', 'tableToText', inTable],
@@ -5434,8 +5487,9 @@ function EditorInner({
   // The dialog of diagrams: layout thumbnails from the engine, node pictures from a file.
   const loadSmartArtPreviews = useCallback<SmartArtPreviewLoader>(
     // A query: its answer is not an edit result to apply to the view.
-    async (colors, style) =>
-      (await controller.current?.query({ cmd: 'smartArtPreviews', colors, style }))?.previews ?? [],
+    async (colors, style, one) =>
+      (await controller.current?.query({ cmd: 'smartArtPreviews', colors, style, ...one }))
+        ?.previews ?? [],
     [],
   );
   const pickSmartArtPicture = useMemo(() => smartArtPicturePicker(platform.files), [platform]);
@@ -5580,6 +5634,7 @@ function EditorInner({
           c
             .query({
               cmd: 'smartArtPreviews',
+              layout,
               items: docSmart.items,
               colors: patch.colors ?? docSmart.colors,
               style: patch.style ?? docSmart.style,
@@ -5647,6 +5702,19 @@ function EditorInner({
   const openPageSetup = () => {
     closeBackstage();
     void registry.execute('layout.pageSetup', store.getState());
+  };
+  const startFromTemplate = async (id: string, name: string) => {
+    try {
+      await platform.engine.init();
+      if (!store.getState().doc) await platform.engine.newDocument(name);
+      const r = await controller.current?.run({ cmd: 'newFromTemplate', id, name });
+      if (r && !r.error) {
+        stored.current = null;
+        await loaded(r.info);
+      }
+    } catch (e) {
+      fail('errors.open', e);
+    }
   };
   const placeTools = useMemo(() => filePlace(platform, () => null), [platform]);
   const place = {
@@ -5777,8 +5845,6 @@ function EditorInner({
                 label,
                 tooltip: label,
               }),
-              enabled: (id) => registry.isEnabled(id, state),
-              icon: ICON,
             }),
             {
               id: 'smartartEdit',
@@ -6070,6 +6136,42 @@ function EditorInner({
         fail('errors.open', e);
       }
     })();
+  /** Review › Compare: the result in the open document or in a new one. */
+  const compareDocuments = async (r: CompareRequest) => {
+    const file = async (s: CompareSide): Promise<CompareFile> =>
+      s === 'open'
+        ? {
+            name: `${(state.doc?.name ?? 'document').replace(/\.[^.]+$/, '')}.docx`,
+            bytes: await platform.engine.saveDocx(),
+          }
+        : s;
+    try {
+      const base = baseOf(r);
+      const other = await file(base === r.original ? r.revised : r.original);
+      if (!r.inPlace) {
+        const { bytes, name } = await file(base);
+        const dot = name.lastIndexOf('.');
+        const title = t('compareDocs.resultName', { name: name.slice(0, dot) });
+        // Kept open (Cancel): nothing is compared.
+        if (!(await openFile({ bytes, name: `${title}${name.slice(dot)}` }))) return;
+      }
+      const source = { name: other.name, base64: bytesToBase64(other.bytes) };
+      await runCommand(
+        r.mode === 'compare'
+          ? {
+              cmd: 'compareWith',
+              ...source,
+              ...(r.author ? { author: r.author } : {}),
+              ignore: r.ignore,
+              characters: r.characters,
+            }
+          : { cmd: 'combineWith', ...source },
+      );
+      if (!r.inPlace) store.setState({ sourceDocs: 'both' });
+    } catch (e) {
+      fail('errors.open', e);
+    }
+  };
   /** Quick Parts ▾ of the Insert and the Header & Footer tabs. */
   const quickParts = (iconOnly: boolean) => (
     <BlockGalleryMenu
@@ -6082,9 +6184,11 @@ function EditorInner({
       run={runFocus}
       query={queryCommand}
       page={blockPage}
+      properties
       actions={[
         blockAction('insert.field', 'commands.insert.field'),
         blockAction('insert.autoText', 'commands.insert.autoText'),
+        blockAction('insert.saveAutoText', 'commands.insert.saveAutoText'),
         blockAction('insert.saveBlock', 'commands.insert.saveBlock'),
         blockAction('insert.blocksOrganizer', 'commands.insert.blocksOrganizer'),
       ]}
@@ -6139,7 +6243,11 @@ function EditorInner({
           run={runFocus}
           query={queryCommand}
           page={blockPage}
-          actions={[blockAction('insert.header', 'blocks.menu.editHeader')]}
+          actions={[
+            blockAction('insert.header', 'blocks.menu.editHeader'),
+            blockAction('insert.removeHeader', 'commands.insert.removeHeader'),
+            blockAction('insert.saveHeader', 'commands.insert.saveHeader'),
+          ]}
         />,
       ),
       iconName: 'insert.header',
@@ -6155,7 +6263,11 @@ function EditorInner({
         run={runFocus}
         query={queryCommand}
         page={blockPage}
-        actions={[blockAction('insert.footer', 'blocks.menu.editFooter')]}
+        actions={[
+          blockAction('insert.footer', 'blocks.menu.editFooter'),
+          blockAction('insert.removeFooter', 'commands.insert.removeFooter'),
+          blockAction('insert.saveFooter', 'commands.insert.saveFooter'),
+        ]}
       />,
     ),
     custom(
@@ -6217,6 +6329,10 @@ function EditorInner({
       return { id, label: it.label, enabled: it.enabled !== false, onSelect: it.onSelect };
     });
   const docRibbon: DocRibbonContext = {
+    liveCheck: {
+      on: statusBar.shown('accessibility'),
+      toggle: () => statusBar.toggle('accessibility'),
+    },
     t,
     item,
     markupEntry,
@@ -6829,6 +6945,7 @@ function EditorInner({
                   page={blockPage}
                   actions={[
                     blockAction('insert.removeCoverPage', 'commands.insert.removeCoverPage'),
+                    blockAction('insert.saveCoverPage', 'commands.insert.saveCoverPage'),
                     blockAction('insert.blocksOrganizer', 'commands.insert.blocksOrganizer'),
                   ]}
                 />,
@@ -6857,6 +6974,11 @@ function EditorInner({
                     s('insert.tableDialog', 'commands.insert.tableDialog', <Table size={SMALL} />),
                     s('table.draw', 'commands.table.draw', <PencilLine size={SMALL} />),
                     s('table.fromText', 'commands.table.fromText', <Table2 size={SMALL} />),
+                    s(
+                      'object.newSheet',
+                      'commands.object.newSheet',
+                      <FileSpreadsheet size={SMALL} />,
+                    ),
                   ]}
                   onInsert={(cols, rows) => void runFocus({ cmd: 'insertTable', rows, cols })}
                   onQuick={(kind) =>
@@ -6977,6 +7099,23 @@ function EditorInner({
               menuContent: (close) => (
                 <TextBoxMenu
                   close={close}
+                  blocks={
+                    <BlockGallery
+                      group="textBox"
+                      quiet
+                      query={queryCommand}
+                      onPick={(b) => {
+                        close();
+                        insertBlock(b, blockPage, runFocus);
+                      }}
+                    />
+                  }
+                  actions={
+                    <MenuActions
+                      close={close}
+                      actions={[blockAction('insert.saveTextBox', 'commands.insert.saveTextBox')]}
+                    />
+                  }
                   onDraw={() => {
                     void registry.execute('insert.textBox', store.getState());
                     focusDoc();
@@ -7013,7 +7152,41 @@ function EditorInner({
               ),
               size: 'small' as const,
             },
-            tinyIcon('insert.dropCap', 'commands.insert.dropCap', 'doc.dropCap'),
+            {
+              ...tinyIcon('insert.dropCap', 'commands.insert.dropCap', 'doc.dropCap'),
+              id: 'insert.dropCapMenu',
+              menuOnly: true,
+              menu: [
+                {
+                  id: 'insert.dropCap.none',
+                  label: t('layout.dropCap.none'),
+                  iconName: '',
+                  enabled: registry.isEnabled('insert.dropCap', state),
+                  onSelect: () => void runFocus({ cmd: 'setDropCap', dropCap: null }),
+                },
+                {
+                  id: 'insert.dropCap.drop',
+                  label: t('layout.dropCap.drop'),
+                  iconName: '',
+                  enabled: registry.isEnabled('insert.dropCap', state),
+                  onSelect: () => void runFocus({ cmd: 'setDropCap', dropCap: dropCapOf('drop') }),
+                },
+                {
+                  id: 'insert.dropCap.margin',
+                  label: t('layout.dropCap.margin'),
+                  iconName: '',
+                  enabled: registry.isEnabled('insert.dropCap', state),
+                  onSelect: () =>
+                    void runFocus({ cmd: 'setDropCap', dropCap: dropCapOf('margin') }),
+                },
+                {
+                  ...item('insert.dropCap', 'layout.dropCap.options', null),
+                  tooltip: undefined,
+                  iconName: '',
+                  menuSeparator: true,
+                },
+              ],
+            },
             tinyIcon('insert.signatureLine', 'commands.insert.signatureLine', 'doc.signature'),
             tinyIcon('insert.dateTime', 'commands.insert.dateTime', 'doc.dateTime'),
             {
@@ -7226,6 +7399,7 @@ function EditorInner({
   const closeTaskPane = (id: string) => {
     if (addins.close(id)) return;
     if (id === 'chartFormat') setChartFormatOpen(false);
+    else if (id === 'sources') store.setState({ sourceDocs: null });
     else if (id === 'navigation') store.setState({ navPane: null });
     // Closed without a choice: the copy is offered again next time.
     else if (id === 'recovery') store.setState({ recovery: [] });
@@ -7441,6 +7615,18 @@ function EditorInner({
         ),
       });
     }
+  }
+  if (state.sourceDocs && state.doc) {
+    paneDefs.push({
+      id: 'sources',
+      title: t('compareDocs.sources'),
+      icon: <FileText size={14} aria-hidden />,
+      defaultDock: 'left',
+      closeTestId: 'sources-close',
+      content: (
+        <SourceDocumentsPane shown={state.sourceDocs} query={queryCommand} version={state.edit} />
+      ),
+    });
   }
   if (chartFormatOpen && state.doc) {
     paneDefs.push({
@@ -8824,7 +9010,11 @@ function EditorInner({
                   const v = activeView();
                   if (!v) return;
                   if (c.kind === 'pageWidth') v.fitWidth();
-                  else if (c.kind === 'pages') v.showPagesAcross(c.across);
+                  else if (c.kind === 'textWidth') {
+                    const s = state.edit?.format.section;
+                    if (s)
+                      v.fitText(s.marginLeft / 20, (s.width - s.marginLeft - s.marginRight) / 20);
+                  } else if (c.kind === 'pages') v.showPagesAcross(c.across, c.down);
                   else v.setZoom(c.zoom);
                 }}
               />
@@ -8912,6 +9102,27 @@ function EditorInner({
                 run={runCommand}
                 language={state.language}
                 onClose={closeDialog}
+                onOpen={(dialog) => store.setState({ dialog })}
+                pickFile={async () => {
+                  const f = await platform.files.openFile([
+                    '.docx',
+                    '.docm',
+                    '.dotx',
+                    '.doc',
+                    '.odt',
+                  ]);
+                  return f ? { name: f.name, base64: bytesToBase64(f.bytes) } : null;
+                }}
+              />
+            )}
+            {(state.dialog === 'compareDocuments' || state.dialog === 'combineDocuments') && (
+              <CompareDialog
+                mode={state.dialog === 'compareDocuments' ? 'compare' : 'combine'}
+                openName={state.doc?.name ?? ''}
+                author={platform.auth.user?.name ?? ''}
+                pickFile={() => platform.files.openFile(['.docx', '.odt', '.doc'])}
+                onApply={(r) => void compareDocuments(r)}
+                onClose={closeDialog}
               />
             )}
             {state.dialog === 'caption' && (
@@ -8952,6 +9163,33 @@ function EditorInner({
                 onClose={closeDialog}
               />
             )}
+            {state.dialog === 'fillEffects' && (
+              <FillEffectsDialog
+                run={runCommand}
+                query={queryCommand}
+                onClose={closeDialog}
+                pickPicture={async () => {
+                  const f = await platform.files.openFile(['.png', '.jpg', '.jpeg', '.gif']);
+                  return f ? { name: f.name, base64: bytesToBase64(f.bytes) } : null;
+                }}
+              />
+            )}
+            {state.dialog === 'customColors' && (
+              <CustomColorsDialog run={runDesign} onClose={closeDialog} />
+            )}
+            {state.dialog === 'customFonts' && (
+              <CustomFontsDialog
+                run={runDesign}
+                fonts={state.fonts.map((f) => f.name)}
+                onClose={closeDialog}
+              />
+            )}
+            {state.dialog === 'saveStyleSet' && (
+              <SaveStyleSetDialog run={runCommand} onClose={closeDialog} />
+            )}
+            {state.dialog === 'customSpacing' && (
+              <CustomSpacingDialog run={runCommand} onClose={closeDialog} />
+            )}
             {state.dialog === 'signatureLine' && (
               <InsertSignatureLineDialog
                 onClose={closeDialog}
@@ -8972,11 +9210,18 @@ function EditorInner({
                 onContinue={(choice) => signLineRef.current?.(choice)}
               />
             )}
-            {(state.dialog === 'saveBlock' || state.dialog === 'saveEquation') && (
+            {state.dialog === 'saveBlock' && (
               <SaveBlockDialog
                 run={runCommand}
                 query={queryCommand}
-                gallery={state.dialog === 'saveEquation' ? 'eq' : undefined}
+                gallery={state.saveGallery ?? undefined}
+                onClose={closeDialog}
+              />
+            )}
+            {(state.dialog === 'insertCells' || state.dialog === 'deleteCells') && (
+              <ShiftCellsDialog
+                insert={state.dialog === 'insertCells'}
+                run={runFocus}
                 onClose={closeDialog}
               />
             )}
@@ -9003,19 +9248,7 @@ function EditorInner({
                 onClose={closeDialog}
                 onCreate={(id, name) => {
                   closeDialog();
-                  void (async () => {
-                    try {
-                      await platform.engine.init();
-                      if (!store.getState().doc) await platform.engine.newDocument(name);
-                      const r = await controller.current?.run({ cmd: 'newFromTemplate', id, name });
-                      if (r && !r.error) {
-                        stored.current = null;
-                        await loaded(r.info);
-                      }
-                    } catch (e) {
-                      fail('errors.open', e);
-                    }
-                  })();
+                  void startFromTemplate(id, name);
                 }}
               />
             )}
@@ -9647,6 +9880,7 @@ function EditorInner({
         onShare={host?.showShare ? host.onShare : undefined}
         onCloseDocument={host?.showClose ? host.onClose : undefined}
         place={place}
+        onTemplate={(id) => void startFromTemplate(id, t(`templates.${id}.file`))}
         initialPage={printOpen ? 'print' : undefined}
         printPage={
           platform.engine.printPdf &&
@@ -9674,6 +9908,7 @@ function EditorInner({
               }
               setup={{ label: t('commands.layout.pageSetup'), onOpen: openPageSetup }}
               service={platform.print}
+              onPrinted={() => notePrinted(docProperties)}
               title={state.doc?.name ?? ''}
               onClose={closeBackstage}
               fail={(e) => fail('errors.export', e)}

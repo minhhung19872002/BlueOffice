@@ -4,6 +4,8 @@
  */
 export { FormatShapePane } from './format/FormatShapePane';
 export { ShapeColorMenu, type PaletteLoader } from './format/ShapeColorMenu';
+export { registerEquationCommands, slideEquationTab } from './equations';
+export { focusMath, MathEditor } from './mathEditor';
 export { warpPreviewLoader } from './shapeEffects';
 export {
   QUICK_COLUMNS,

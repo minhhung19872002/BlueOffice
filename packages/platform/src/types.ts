@@ -607,6 +607,7 @@ export type TableEdit =
     }
   | { kind: 'insertRow'; below: boolean }
   | { kind: 'insertCell'; right: boolean }
+  | { kind: 'insertCellDown' | 'deleteCellUp' }
   | { kind: 'insertColumn'; right: boolean }
   /** `whole`: every cell of the table (round 12). */
   | { kind: 'shading'; hex: string | null; whole?: boolean; pattern?: ShadingPatternSpec | null }
@@ -723,7 +724,15 @@ export interface StoryState {
   linked: boolean;
   /** The section has a previous section to link to. */
   canLink: boolean;
+  /** Objects of headers and footers beside the document text (points): never faded with it. */
+  objects?: SelRect[];
+  /** The text of a shape or text box in the open header or footer is being edited. */
+  textBox?: boolean;
 }
+
+/** The text of a shape or text box is being edited, in the document or in a header. */
+export const inTextBox = (story: StoryState | null | undefined): boolean =>
+  story?.kind === 'textBox' || !!story?.textBox;
 
 /** A footnote or endnote (mirrors `bo_edit::section::NoteInfo`). */
 export interface NoteInfo {
@@ -1130,6 +1139,9 @@ export interface ListLevelSpec {
 /** Set numbering value (mirrors `bo_edit::ListNumbering`). */
 export type ListNumbering = { kind: 'restart'; value: number } | { kind: 'continue' };
 
+/** What a comparison of two documents can leave alone. */
+export type CompareIgnored = 'formatting' | 'case' | 'whiteSpace' | 'tables';
+
 /** Editing command sent to the engine (JSON bridge, ADR-0008). */
 export type EditCommand =
   | import('./security').SecurityCommand
@@ -1256,6 +1268,8 @@ export type EditCommand =
   | { cmd: 'setPageSetup'; setup: PageSetupSpec; scope?: 'section' | 'document' | 'forward' }
   /** Manage Styles › Set Defaults: §17.7.5.1 docDefaults from FindFormat fields (round 13). */
   | { cmd: 'setDocDefaults'; format: Record<string, string | number | boolean> }
+  /** Remove Header / Remove Footer: what `page` shows there, on every page that has the same. */
+  | { cmd: 'removeHeaderFooter'; page: number; header: boolean }
   | { cmd: 'setHeaderOptions'; titlePage?: boolean; evenAndOdd?: boolean }
   | { cmd: 'setHeaderLink'; linked: boolean }
   | { cmd: 'editNote'; endnote?: boolean; id: number }
@@ -1359,7 +1373,18 @@ export type EditCommand =
   | { cmd: 'fixAdminFormat'; ids?: string[] }
   | { cmd: 'review' | 'acceptAllRevisions' | 'rejectAllRevisions' }
   /** Compare with an original (.docx / .odt / .doc): the differences become tracked changes. */
-  | { cmd: 'compareWith'; name: string; base64: string }
+  | {
+      cmd: 'compareWith';
+      name: string;
+      base64: string;
+      author?: string;
+      /** Differences left alone. */
+      ignore?: CompareIgnored[];
+      /** Marks changed characters instead of whole words. */
+      characters?: boolean;
+    }
+  /** A page of the text before (or, `revised`, after) all tracked changes. */
+  | { cmd: 'sourceDocument'; revised: boolean; page: number }
   /** Combine with another reviewer's copy: both reviewers' changes as tracked changes. */
   | { cmd: 'combineWith'; name: string; base64: string }
   | { cmd: 'setTrackChanges'; on: boolean }
@@ -1539,7 +1564,11 @@ export type EditCommand =
       leader?: 'dot' | 'hyphen' | 'underscore' | 'none';
       /** More than one: the table gets a continuous section with that many columns. */
       columns?: number;
+      /** Look put on its styles (`bo_edit::toc::FORMATS`); absent: they stay as they are. */
+      format?: string;
     }
+  /** Mark index entries by a list: a document with a table of texts and their entries. */
+  | { cmd: 'autoMarkIndex'; name: string; base64: string }
   /** Mark the selection as an index entry (XE); `all`: every paragraph's first occurrence too. */
   | { cmd: 'markIndexEntry'; mark: IndexMark; all?: boolean }
   /** Mark the selection as a citation (TA); `all`: later mentions too. */
@@ -1589,6 +1618,10 @@ export type EditCommand =
   | { cmd: 'applyThemeEffects'; id: string }
   /** Design › Customize Colors / Fonts: twelve clrScheme colours (RRGGBB) and / or major / minor Latin fonts, named. */
   | { cmd: 'applyThemeParts'; colors?: string[]; major?: string; minor?: string; name?: string }
+  /** An own document style set: the looks of Title, Heading 1 and Heading 2. */
+  | { cmd: 'applyHeadLooks'; heads: HeadLook[] }
+  /** Spacing of the default paragraph style (twips, lines in 240ths); none: the defaults. */
+  | { cmd: 'setDefaultSpacing'; before?: number; after?: number; line?: number }
   /** File › Info document properties (CORE-UI-002) → `docProperties`. */
   | import('./docProperties').DocPropertiesCommand
   /** Check document (CORE-INSPECT-001): `inspect`, `inspectRemove`, `inspectKeep` → `inspection`. */
@@ -1798,10 +1831,22 @@ export interface TocState {
 }
 
 /** Design tab state (mirrors `bo_engine::design::DesignState`). */
+/** Look of a title or heading style: half-points and twips. */
+export interface HeadLook {
+  size: number;
+  bold: boolean;
+  caps: boolean;
+  spacing: number;
+}
+
 export interface DesignState {
+  /** Title, Heading 1 and Heading 2 as they look now. */
+  headLooks?: HeadLook[];
   pageColor: string | null;
   /** Theme colour of `pageColor`, as `FormatState.colorTheme`. */
   pageColorTheme?: string;
+  /** Fill effect of the page over `pageColor`. */
+  pageFill?: PageFill | null;
   /**
    * Colours of the document's theme by `ST_ThemeColor` value (§17.18.97): background 1, text 1,
    * background 2, text 2, accents 1 to 6. A colour in a command is `RRGGBB` or, for a theme
@@ -1891,6 +1936,10 @@ export type DocSmartArtCommand =
       /** Draw this outline instead of sample nodes (live preview of a layout). */
       items?: SlideSmartArtItem[];
       rtl?: boolean;
+      /** Only this layout. */
+      layout?: SlideSmartArtLayout;
+      /** This layout in every colouring or look: `layout` of an answer is its name then. */
+      of?: 'colors' | 'styles';
     };
 
 /** The SmartArt at the selection of a document (mirrors `bo_engine::doc_smartart::DocSmartArt`). */
@@ -2103,6 +2152,8 @@ export interface EditResult {
   objectPicture?: { data: string; ext: string } | null;
   /** Answer of `textWarpPreviews`: drawings of the Transform gallery (120 × 72 units). */
   textWarps?: { name: string; d: string }[];
+  /** Answer of `sourceDocument`: a page as a PNG (base64), its size in points. */
+  sourceDocument?: { pages: number; width: number; height: number; picture: string } | null;
   /** Answer of `patternFills`. */
   patternFills?: import('./picture').PatternFills;
   /** Answer of `smartArtNodeAt`: the shape and its box on its page (points). */
@@ -2742,6 +2793,8 @@ export interface SlideShapeInfo {
   editableText: boolean;
   /** It holds an equation (`a14:m`), CORE-UI-008. */
   equation?: boolean;
+  /** A line with two ends: arrow heads can be drawn on it. */
+  openLine?: boolean;
 }
 
 export type SlideAlign = 'left' | 'center' | 'right' | 'justify' | 'distribute';
@@ -2811,7 +2864,7 @@ export interface SlideTextEdit {
   text: string;
   /** Table cell `[row, col]` being edited (`rect` is the cell's box). */
   cell?: [number, number];
-  /** The lines as drawn (none for vertical or very long text). */
+  /** The lines as drawn (none for very long text). */
   lines?: SlideTextLine[];
   /** Number of AutoCorrect corrections made so far. */
   rev?: number;
@@ -3129,6 +3182,13 @@ export type SlideCommand =
   | { cmd: 'zOrder'; to: 'front' | 'back' | 'forward' | 'backward' }
   | { cmd: 'align'; to: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom' }
   | { cmd: 'distribute'; axis: 'horizontal' | 'vertical' }
+  /** The same by the slide, for several shapes too. */
+  | { cmd: 'alignOnSlide'; to: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom' }
+  | { cmd: 'distributeOnSlide'; axis: 'horizontal' | 'vertical' }
+  /** Groups the shapes of the group taken apart last again (`canRegroup` of the answer). */
+  | { cmd: 'regroup' }
+  /** The selected connectors take the shortest way between their shapes. */
+  | { cmd: 'rerouteConnectors' }
   | { cmd: 'insertShape'; preset: string; rect?: SlideRect }
   | { cmd: 'insertTextBox'; text?: string; rect?: SlideRect }
   | { cmd: 'insertTable'; rows: number; cols: number; rect?: SlideRect }
@@ -3186,6 +3246,8 @@ export type SlideCommand =
     }
   | { cmd: 'tableFill'; color: string | null }
   | import('./slideTable').SlideTableCommand
+  /** Grid and guides of the file (`viewProps` of the answer). */
+  | ({ cmd: 'setViewProps' } & import('./slideView').SetSlideViewProps)
   | { cmd: 'setFill'; color: string | null }
   | { cmd: 'setLine'; color: string | null; width?: number }
   | { cmd: 'addSlide'; after?: number; layout?: number }
@@ -3306,6 +3368,10 @@ export type SlideCommand =
       /** Draw this outline instead of sample nodes (live preview of a layout). */
       items?: SlideSmartArtItem[];
       rtl?: boolean;
+      /** Only this layout. */
+      layout?: SlideSmartArtLayout;
+      /** This layout in every colouring or look: `layout` of an answer is its name then. */
+      of?: 'colors' | 'styles';
     }
   | ({
       cmd: 'setChart';
@@ -3881,15 +3947,49 @@ export type SlideSmartArtLayout =
   | 'matrixCentered'
   | 'pyramidInverted'
   | 'relationshipTarget'
-  | 'pictureStrip';
+  | 'pictureStrip'
+  | 'listColumns'
+  | 'processSteps'
+  | 'processTimeline'
+  | 'cycleBlocks'
+  | 'hierarchyTable'
+  | 'matrixTitled'
+  | 'pyramidList'
+  | 'relationshipResult'
+  | 'pictureCaption'
+  | 'pictureCircles';
 
 /**
  * SmartArt colours and look: BlueOffice palettes, or `file` — the colour / quick style definition
  * part another application wrote into the file (kept and used until a BlueOffice one is chosen).
  */
 export type SlideSmartArtColors =
-  'colorful' | 'blue' | 'green' | 'orange' | 'purple' | 'gray' | 'file';
-export type SlideSmartArtStyle = 'fill' | 'outline' | 'file';
+  'colorful' | 'blue' | 'green' | 'orange' | 'purple' | 'gray' | 'file' | SmartArtThemeColors;
+type SmartArtAccent = `accent${1 | 2 | 3 | 4 | 5 | 6}`;
+/** Colourings in the colours of the theme (`bo_pptx::diagram_layout::ThemePalette`). */
+export type SmartArtThemeColors =
+  | 'dark1Lines'
+  | 'dark2Lines'
+  | 'dark2'
+  | `accents${'' | '23' | '34' | '45' | '56'}`
+  | `${SmartArtAccent}${'' | 'Lines' | 'Range' | 'Cycle' | 'Clear'}`;
+export type SlideSmartArtStyle =
+  | 'fill'
+  | 'outline'
+  | 'flat'
+  | 'soft'
+  | 'gradient'
+  | 'deep'
+  | 'bevel'
+  | 'sunken'
+  | 'ridge'
+  | 'matte'
+  | 'block'
+  | 'slab'
+  | 'metal'
+  | 'well'
+  | 'tilt'
+  | 'file';
 
 /** A thumbnail of a layout of the library (`smartArtPreviews`): an SVG document. */
 export interface SmartArtPreview {
@@ -3922,7 +4022,14 @@ export interface SlideSmartArtItem {
   picture?: string;
   /** An assistant of its parent (organisation charts; ignored on a top-level node). */
   assistant?: boolean;
+  /** How the children of a node of an organisation chart hang (absent: side by side). */
+  branch?: SmartArtBranch;
+  /** What is cut off the picture: left, top, right, bottom in 1000ths of a percent of it. */
+  crop?: number[];
 }
+
+/** Children below each other: both sides of the line down from their parent, left or right. */
+export type SmartArtBranch = 'both' | 'left' | 'right';
 
 /** The selected SmartArt. */
 export interface SlideSmartArtInfo {
@@ -4023,6 +4130,8 @@ export interface SlideEditResult {
   collab?: { change: CollabChange; shape?: string; slide?: string };
   /** Comment threads of the current slide. */
   comments?: SlideThreadInfo[];
+  /** Any slide has a comment. */
+  deckComments?: boolean;
   /** Slide and id of every comment thread (`commentList`). */
   commentList?: { slide: number; id: string }[];
   /** Check document report (`inspect` and the inspector commands). */
@@ -4057,6 +4166,9 @@ export interface SlideEditResult {
   };
   /** The selected table (its frame or cells of it). */
   tableFormat?: import('./slideTable').SlideTableFormat;
+  /** Grid and guides of the file; left out while it has none. */
+  viewProps?: import('./slideView').SlideViewProps;
+  canRegroup?: boolean;
   /** Answer of `tableStyles`. */
   tableStyles?: import('./slideTable').SlideTableStyle[];
   /** Lines of the tables of the slide. */
@@ -4160,6 +4272,11 @@ export interface SlideEditResult {
   shapeFormat?: import('./slideStyles').SlideShapeFormat;
   /** Answer of `paintPalette`. */
   paintPalette?: import('./slidePaint').SlidePaintPalette;
+  /** The presentation has ink; it is left out of the slides (`hideInk`). */
+  hasInk?: boolean;
+  hideInk?: boolean;
+  /** Answer of `layoutPreviews`. */
+  layoutPreviews?: import('./slideStyles').SlideLayoutPreview[];
   /** Answer of `backgroundFormat`. */
   backgroundFormat?: import('./slidePaint').SlideBackgroundFormat;
   /** Answer of `textures`. */
@@ -4678,6 +4795,17 @@ export interface OfflineCache {
   get(key: string): Promise<Uint8Array | null>;
   put(key: string, value: Uint8Array): Promise<void>;
   delete(key: string): Promise<void>;
+  /**
+   * Takes the file open in this window as it is now, to be stored without its bytes going
+   * through the page (desktop: the shell writes it). Absent where the page has the engine.
+   */
+  take?(kind: 'docx' | 'xlsx' | 'pptx'): Promise<TakenCopy>;
+}
+
+/** The open file as it was when it was taken; stored or forgotten once. */
+export interface TakenCopy {
+  store(key: string): Promise<void>;
+  forget(): Promise<void>;
 }
 
 export interface RecentFile {
@@ -4697,6 +4825,21 @@ export interface HostFileLink {
   token?: string;
 }
 
+/** What {@link ShellIntegration.listFolder} answers. */
+export interface FolderContents {
+  path: string;
+  /** The folder it lies in; null at the top. */
+  up: string | null;
+  folders: { name: string; path: string }[];
+  files: { name: string; path: string; modified: number | null }[];
+}
+
+/** What {@link ShellIntegration.fileTimes} answers. */
+export interface FileTimes {
+  modified: number | null;
+  created: number | null;
+}
+
 /** How a {@link ShellIntegration.shareFile} ended. */
 export type ShareOutcome = 'shared' | 'cancelled' | 'unsupported';
 
@@ -4714,6 +4857,10 @@ export interface ShellIntegration {
   addRecentFile(file: RecentFile): Promise<void>;
   /** Shows a file in the file manager (desktop). */
   revealFile?(path: string): Promise<void>;
+  /** When the file was made and last written (ms since 1970), as the file system says. */
+  fileTimes?(path: string): Promise<FileTimes>;
+  /** Folders and files in a folder (desktop); `''`: the user's documents. */
+  listFolder?(path: string, extensions: readonly string[]): Promise<FolderContents>;
   /** Register a handler for local files opened by the OS (file association, second instance). */
   onOpenRequest(handler: (file: OpenedFile) => void): () => void;
   /** Register a handler for host-file deep links (desktop only; web: never fires). */
@@ -4753,6 +4900,11 @@ export interface ShellIntegration {
    * `stop` or until they end the sharing; null when cancelled. Absent where it cannot be done.
    */
   recordScreen?(): Promise<ScreenRecorder | null>;
+  /**
+   * The eyedropper of the colour menus: a colour (`RRGGBB`) picked anywhere on the screen; null
+   * when cancelled. Absent where the browser has none.
+   */
+  pickScreenColor?(): Promise<string | null>;
   /** Language of the keyboard typed with (`en-US`); null or absent: not known. */
   inputLanguage?(): Promise<string | null>;
   /** Sign-in redirects to the app (`bluedoc://auth?code=…&state=…`). */

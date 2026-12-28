@@ -546,9 +546,9 @@ import {
 import { AdvancedFilterDialog, SortDialog, SortWarningDialog } from './sortFilter';
 import { hexOf, SheetColorMenu, SheetRoot, useSheetTheme } from './themeColor';
 import { NameList } from './NameList';
-import { chartFormatTab } from './chartFormatTab';
-import { axisFields, canGroupField, registerPivotCommands } from './pivotCommands';
-import { PivotOptionsDialog, PivotPagesDialog } from './pivotOptions';
+import { useChartFormatTab } from './chartFormatTab';
+import { axisFields, canGroupField, detailFields, registerPivotCommands } from './pivotCommands';
+import { PivotDetailDialog, PivotOptionsDialog, PivotPagesDialog } from './pivotOptions';
 import { lastMargins } from './lastMargins';
 import { useObjectPick } from './objectPick';
 import { FontNameBox, FontSizeBox, useSheetFonts, useThemeFonts } from './fontBoxes';
@@ -1064,6 +1064,8 @@ type DialogState =
   | { kind: 'pasteName' }
   | { kind: 'pivotOptions'; pivot: PivotInfo }
   | { kind: 'pivotPages'; pivot: PivotInfo }
+  /** The field to add below the innermost one of an axis. */
+  | { kind: 'pivotDetail'; pivot: PivotInfo; axis: 'rows' | 'cols' }
   | { kind: 'pivotCalc'; pivot: PivotInfo }
   | { kind: 'pivotCalcItem'; pivot: PivotInfo }
   | { kind: 'pivotMove'; pivot: PivotInfo }
@@ -1072,6 +1074,10 @@ type DialogState =
   | { kind: 'pivotSource'; pivot: PivotInfo }
   /** Slicers / timelines to insert over the fields of a pivot table. */
   | { kind: 'frameInsert'; pivot: PivotInfo; frames: 'slicer' | 'timeline' }
+  /** Slicers to insert over the columns of a table. */
+  | { kind: 'tableSlicers'; table: TableInfo }
+  /** Asks before the table becomes plain cells or loses its query. */
+  | { kind: 'tableWarn'; what: 'convert' | 'unlink'; run: () => unknown }
   /** Options and report connections of a slicer / timeline of the sheet. */
   | { kind: 'frameOptions'; frames: 'slicer' | 'timeline'; index: number }
   | { kind: 'message'; title: string; message: string };
@@ -4013,39 +4019,6 @@ function SheetEditorInner({
   const [finding, setFinding] = useState<{ replace: boolean } | null>(null);
   const [findMemory] = useState(() => new FindMemory());
   const [functionLink] = useState(() => new FunctionLink());
-  useEffect(() => {
-    gridLink.attach({
-      selectRanges,
-      show: (to, ranges) => void goToRanges(to, ranges),
-      goTo: (to, ranges) => {
-        const from = toRange(rangeOf(selection));
-        placesBefore.add(rangesFormula(info?.sheets[sheet]?.name ?? '', [from]).slice(1));
-        focusInput();
-        void goToRanges(to, ranges, opening.begin());
-      },
-      paste: pasteAs,
-      type: (s, text) => proposeFormula(s.selection.active, text, text.length, text.length),
-      pickList: openPickList,
-      openLink: (row, col) => followLink(row, col),
-      selectSheet: (by) => {
-        const tabs = groupable(info?.sheets ?? []);
-        const now = grouped.length > 1 ? grouped : [sheet];
-        const to = tabs[tabs.indexOf(sheet) + by];
-        if (to === undefined) return;
-        // Back over sheets selected already the group gets smaller.
-        const next = now.includes(to)
-          ? now.filter((i) => i !== sheet)
-          : [...now, to].sort((a, b) => a - b);
-        sheetGroup.set(next);
-        goSheet(to);
-      },
-      switchWindow: (by) => {
-        const to = windowPeers[by > 0 ? 0 : windowPeers.length - 1];
-        if (to) windowSwitch(to.id);
-      },
-    });
-  });
-
   /** Where Find starts; several selected cells are searched alone. */
   const findPlace = useMemo(() => {
     const r = rangeOf(shownSelection(selection, merges));
@@ -4567,7 +4540,8 @@ function SheetEditorInner({
     statusBar.shown('capsLock') || statusBar.shown('numLock') || statusBar.shown('scrollLock'),
   );
   const accessibility = useAccessibilityState({
-    check: async () => host?.exec<InspectReport>({ cmd: 'inspect' }) ?? null,
+    check: async () =>
+      host?.exec<InspectReport>({ cmd: 'inspect', accessibilityOnly: true }) ?? null,
     revision,
     document: loadSeq,
     enabled: !!info && statusBar.shown('accessibility'),
@@ -5708,6 +5682,8 @@ function SheetEditorInner({
         });
         setDialog({ kind: 'dedupe' });
       },
+      openSlicers: (table) => setDialog({ kind: 'tableSlicers', table }),
+      confirm: (what, run) => setDialog({ kind: 'tableWarn', what, run }),
     });
     // In a pivot table: slicers over its fields; otherwise for the table column of the cell.
     add(
@@ -5715,6 +5691,10 @@ function SheetEditorInner({
       async (s) => {
         if (activePivot) {
           setDialog({ kind: 'frameInsert', pivot: activePivot, frames: 'slicer' });
+          return;
+        }
+        if (s.table?.headerRow) {
+          setDialog({ kind: 'tableSlicers', table: s.table });
           return;
         }
         await exec({
@@ -5740,14 +5720,29 @@ function SheetEditorInner({
       const outer = [...activePivot.rows.slice(0, -1), ...activePivot.cols.slice(0, -1)];
       return outer.includes(f) ? f : null;
     };
+    // The innermost field has nothing below it yet: Expand asks for the field to add there.
+    const innermost = () =>
+      !!activePivot &&
+      activeField?.field !== undefined &&
+      axisFields(activePivot).includes(activeField.field) &&
+      detailFields(activePivot).length > 0;
     for (const state of ['expand', 'collapse'] as const) {
       add(
         `pivot.${state}Field`,
         async (s) => {
           const f = outerField();
           if (f !== null) await drill(s.selection.active, state, f);
+          else if (activePivot && innermost())
+            setDialog({
+              kind: 'pivotDetail',
+              pivot: activePivot,
+              axis: activePivot.rows.includes(activeField!.field!) ? 'rows' : 'cols',
+            });
         },
-        { isEnabled: (s) => s.pivot !== null && outerField() !== null },
+        {
+          isEnabled: (s) =>
+            s.pivot !== null && (outerField() !== null || (state === 'expand' && innermost())),
+        },
       );
     }
     add('pivot.showDetails', (s) => drillDown(s.selection.active.row, s.selection.active.col), {
@@ -6364,7 +6359,8 @@ function SheetEditorInner({
     add(
       'tableDesign.unlink',
       async (s) => {
-        if (s.table?.query) await queryUnlink(s.table.query);
+        const query = s.table?.query;
+        if (query) setDialog({ kind: 'tableWarn', what: 'unlink', run: () => queryUnlink(query) });
       },
       { isEnabled: (s) => !!s.table?.query },
     );
@@ -8673,6 +8669,38 @@ function SheetEditorInner({
       else setStatus(t('sheetLink.refused', { target: link.location }));
     }
   };
+  useEffect(() => {
+    gridLink.attach({
+      selectRanges,
+      show: (to, ranges) => void goToRanges(to, ranges),
+      goTo: (to, ranges) => {
+        const from = toRange(rangeOf(selection));
+        placesBefore.add(rangesFormula(info?.sheets[sheet]?.name ?? '', [from]).slice(1));
+        focusInput();
+        void goToRanges(to, ranges, opening.begin());
+      },
+      paste: pasteAs,
+      type: (s, text) => proposeFormula(s.selection.active, text, text.length, text.length),
+      pickList: openPickList,
+      openLink: (row, col) => followLink(row, col),
+      selectSheet: (by) => {
+        const tabs = groupable(info?.sheets ?? []);
+        const now = grouped.length > 1 ? grouped : [sheet];
+        const to = tabs[tabs.indexOf(sheet) + by];
+        if (to === undefined) return;
+        // Back over sheets selected already the group gets smaller.
+        const next = now.includes(to)
+          ? now.filter((i) => i !== sheet)
+          : [...now, to].sort((a, b) => a - b);
+        sheetGroup.set(next);
+        goSheet(to);
+      },
+      switchWindow: (by) => {
+        const to = windowPeers[by > 0 ? 0 : windowPeers.length - 1];
+        if (to) windowSwitch(to.id);
+      },
+    });
+  });
   const endDrag = useRef<(e: MouseEvent) => void>(() => {});
   const onDragEnd = (e: MouseEvent) => {
     const d = drag.current;
@@ -9172,6 +9200,23 @@ function SheetEditorInner({
     });
   }, [wordArtHub, view, sheet, exec, t, selectShapes, focusInput]);
 
+  const chartFormat = useChartFormatTab({
+    t,
+    tr: t,
+    item: ribbonItem,
+    language: i18n.language,
+    sheet,
+    chart,
+    elements: chartInfo?.elements ?? null,
+    element: chartElement,
+    onElement: setChartElement,
+    paneOpen: chartFormatOpen,
+    palette: shapeFormat.palette,
+    box: shapeObjects[0]?.rect ?? null,
+    apply: sendChartElements,
+    exec,
+    focusGrid: focusInput,
+  });
   const ribbonTabs: RibbonTab[] = useMemo(() => {
     const item = ribbonItem;
     const s = 16;
@@ -9674,23 +9719,7 @@ function SheetEditorInner({
           ...templates,
         ],
       },
-      chartFormatTab({
-        t,
-        tr: t,
-        item: ribbonItem,
-        language: i18n.language,
-        sheet,
-        chart,
-        elements: chartInfo?.elements ?? null,
-        element: chartElement,
-        onElement: setChartElement,
-        paneOpen: chartFormatOpen,
-        palette: shapeFormat.palette,
-        box: shapeObjects[0]?.rect ?? null,
-        apply: sendChartElements,
-        exec,
-        focusGrid: focusInput,
-      }),
+      ...(chartFormat ? [chartFormat] : []),
     ];
   }, [
     drawing.state,
@@ -9701,10 +9730,7 @@ function SheetEditorInner({
     state,
     ribbonItem,
     shapeFormat.tabs,
-    shapeFormat.palette,
-    chartElement,
-    sendChartElements,
-    shapeObjects,
+    chartFormat,
     i18n.language,
     run,
     chart,
@@ -12283,6 +12309,19 @@ function SheetEditorInner({
           }}
         />
       )}
+      {dialog?.kind === 'tableWarn' && (
+        <ConfirmDialog
+          title={t(`tableDesign.${dialog.what}Warn.title`)}
+          message={t(`tableDesign.${dialog.what}Warn.message`)}
+          testId="table-warning"
+          onClose={common.onClose}
+          onOk={() => {
+            const { run } = dialog;
+            common.onClose();
+            void run();
+          }}
+        />
+      )}
       {dialog?.kind === 'replaceWarn' && (
         <ConfirmDialog
           title={t('sheetEditor.replaceWarn.title')}
@@ -12575,6 +12614,7 @@ function SheetEditorInner({
       {shapeFormat.dialogs}
       {shapeAlt && (shapes.length > 0 || chart !== null) && (
         <CellPictureAltDialog
+          object
           initial={(chart === null ? shapeObjects[0]?.descr : chartInfo?.descr) ?? ''}
           onClose={() => {
             setShapeAlt(false);
@@ -12946,11 +12986,10 @@ function SheetEditorInner({
           query={query}
           onBlank={() => setDialog({ kind: 'pivot' })}
           onClose={common.onClose}
-          onInsert={async (range, pick) => {
+          onInsert={async (source, pick) => {
             const made = await exec<{ sheet: number; index: number }>({
               cmd: 'pivotCreate',
-              sheet,
-              range,
+              ...source,
               dest: null,
               labels: pivotLabels,
               rows: pick.rows,
@@ -12980,6 +13019,14 @@ function SheetEditorInner({
       {dialog?.kind === 'pivotPages' && (
         <PivotPagesDialog {...common} pivot={dialog.pivot} labels={pivotLabels} />
       )}
+      {dialog?.kind === 'pivotDetail' && (
+        <PivotDetailDialog
+          {...common}
+          pivot={dialog.pivot}
+          axis={dialog.axis}
+          labels={pivotLabels}
+        />
+      )}
       {dialog?.kind === 'pivotOptions' && (
         <PivotOptionsDialog {...common} pivot={dialog.pivot} labels={pivotLabels} />
       )}
@@ -13007,6 +13054,23 @@ function SheetEditorInner({
                   field,
                   labels: pivotLabels,
                 });
+            } finally {
+              await refreshInfo();
+            }
+          }}
+        />
+      )}
+      {dialog?.kind === 'tableSlicers' && host && (
+        <InsertFramesDialog
+          pivot={null}
+          columns={dialog.table.columns.map((c) => c.name)}
+          kind="slicer"
+          onClose={() => setDialog(null)}
+          onInsert={async (columns) => {
+            const { r0, c0 } = dialog.table.range;
+            try {
+              for (const c of columns)
+                await host.exec({ cmd: 'insertSlicer', sheet, row: r0, col: c0 + c });
             } finally {
               await refreshInfo();
             }

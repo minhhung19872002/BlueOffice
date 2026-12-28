@@ -388,6 +388,10 @@ pub(super) fn pivot_json(wb: &Workbook, index: usize, p: &PivotTable, locale: &L
                         "formula": f.formula,
                         "derived": f.derived,
                         "date": date,
+                        "numbers": !axis_values(c, i as u32).is_empty()
+                            && axis_values(c, i as u32)
+                                .iter()
+                                .all(|v| matches!(v, CellValue::Number(_) | CellValue::Empty)),
                         "group": group_json(c, i),
                     })
                 })

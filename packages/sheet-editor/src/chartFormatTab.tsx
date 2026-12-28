@@ -7,6 +7,7 @@ import { PictureSize, chartElementIds, chartElementName } from '@blueoffice/edit
 import type { ChartElementsInfo, ChartElementsPatch, SheetCommand } from '@blueoffice/platform';
 import { chartResets, chartStyleGroups, type PaletteLoader } from '@blueoffice/slide-editor/shapes';
 import { Icon, type RibbonTab } from '@blueoffice/ui';
+import { useMemo } from 'react';
 import { arrangeItems, ribbonButtons, type RibbonTools } from './ribbonTabs';
 import { shapesDrop } from './shapeTabs';
 import styles from './SheetEditor.module.css';
@@ -131,4 +132,51 @@ export function chartFormatTab(d: ChartFormatDeps): RibbonTab {
       },
     ],
   };
+}
+
+/** The tab for the selected chart (`null`: none is selected), made anew only when it changes. */
+export function useChartFormatTab(
+  d: Omit<ChartFormatDeps, 'chart'> & { chart: number | null },
+): RibbonTab | null {
+  const { t, tr, item, language, sheet, chart, elements, element, onElement } = d;
+  const { paneOpen, palette, box, apply, exec, focusGrid } = d;
+  return useMemo(
+    () =>
+      chart === null
+        ? null
+        : chartFormatTab({
+            t,
+            tr,
+            item,
+            language,
+            sheet,
+            chart,
+            elements,
+            element,
+            onElement,
+            paneOpen,
+            palette,
+            box,
+            apply,
+            exec,
+            focusGrid,
+          }),
+    [
+      t,
+      tr,
+      item,
+      language,
+      sheet,
+      chart,
+      elements,
+      element,
+      onElement,
+      paneOpen,
+      palette,
+      box,
+      apply,
+      exec,
+      focusGrid,
+    ],
+  );
 }

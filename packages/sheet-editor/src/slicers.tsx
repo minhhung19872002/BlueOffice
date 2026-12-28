@@ -155,6 +155,41 @@ function frameVars(colors: FrameColors | undefined, rect: Box, layer?: FrameLaye
   return vars as CSSProperties;
 }
 
+/** The frame of a slicer in the colours it is printed with. */
+function slicerVars(info: SlicerInfo, rect: Box, layer?: FrameLayer): CSSProperties {
+  const { look } = info;
+  const vars = frameVars(info.colors, rect, layer);
+  if (!look) return vars;
+  return {
+    ...vars,
+    '--frame-head': look.header ?? 'transparent',
+    '--frame-head-text': look.caption,
+    '--frame-border': look.border,
+    '--frame-rule': look.rule,
+    '--frame-bg': look.back,
+  } as CSSProperties;
+}
+
+/** The colours of a slicer's button: chosen or not, with data under the other filters or not. */
+function buttonStyle(
+  look: SlicerInfo['look'],
+  item: SlicerInfo['items'][number],
+): CSSProperties | undefined {
+  if (!look) return undefined;
+  const b = item.selected
+    ? item.noData
+      ? look.onEmpty
+      : look.on
+    : item.noData
+      ? look.offEmpty
+      : look.off;
+  return {
+    background: b.fillEnd ? `linear-gradient(${b.fill}, ${b.fillEnd})` : b.fill,
+    borderColor: b.line ?? 'transparent',
+    color: b.text,
+  };
+}
+
 interface Box {
   x: number;
   y: number;
@@ -259,7 +294,7 @@ export function SlicerFrame({
       role="group"
       aria-label={info.caption}
       tabIndex={0}
-      style={frameVars(info.colors, c.rect, c.layer)}
+      style={slicerVars(info, c.rect, c.layer)}
       onMouseDown={(e) => {
         e.stopPropagation();
         c.onSelect();
@@ -312,12 +347,15 @@ export function SlicerFrame({
         className={styles.slicerItems}
         style={{ gridTemplateColumns: `repeat(${info.columns}, 1fr)` }}
       >
-        {info.items.map((item) => (
+        {info.items.map((item, i) => (
+          // Two items may have one label (times of a day shown as the date).
           <button
-            key={item.label}
+            key={i}
             type="button"
             data-testid="slicer-item"
+            data-no-data={item.noData || undefined}
             className={item.selected ? styles.slicerOn : styles.slicerOff}
+            style={buttonStyle(info.look, item)}
             aria-pressed={item.selected}
             onClick={(e) => click(item.label, e)}
           >
@@ -657,23 +695,30 @@ function Footer({
 }
 
 /**
- * Insert › Slicer / Timeline for a pivot table: the fields to make frames for (one slicer per
+ * Insert › Slicer / Timeline for a pivot table (Slicer also for a table): the fields to make frames for (one slicer per
  * ticked field; a timeline takes date fields only).
  */
 export function InsertFramesDialog({
   pivot,
+  columns,
   kind,
   onInsert,
   onClose,
 }: {
-  pivot: PivotInfo;
+  /** The report; `null`: the `columns` of a table are offered. */
+  pivot: PivotInfo | null;
+  columns?: readonly string[];
   kind: 'slicer' | 'timeline';
   /** Insert a frame for every field; rejects with the engine's message. */
   onInsert: (fields: number[]) => Promise<void>;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const fields = kind === 'slicer' ? slicerFields(pivot) : timelineFields(pivot);
+  const fields = !pivot
+    ? (columns ?? []).map((_, i) => i)
+    : kind === 'slicer'
+      ? slicerFields(pivot)
+      : timelineFields(pivot);
   const [picked, setPicked] = useState<number[]>([]);
   const [error, setError] = useState('');
   const ok = async () => {
@@ -711,7 +756,7 @@ export function InsertFramesDialog({
                   setPicked((p) => (e.target.checked ? [...p, i] : p.filter((x) => x !== i)))
                 }
               />
-              {pivot.fields[i]?.column ?? pivot.fields[i]?.name}
+              {pivot ? (pivot.fields[i]?.column ?? pivot.fields[i]?.name) : columns?.[i]}
             </label>
           ))}
         </div>

@@ -309,7 +309,12 @@ pub enum SheetCommand {
     },
     /// Check document (CORE-INSPECT-001): inspector, accessibility and
     /// compatibility report (`bo_engine::inspect::Report`).
-    Inspect,
+    Inspect {
+        /// The accessibility issues alone (the state in the status bar): the rest of the
+        /// report reads every cell and formula.
+        #[serde(default)]
+        accessibility_only: bool,
+    },
     /// Remove what the inspector found in `categories` (comments, hidden rows /
     /// columns / sheets, headers and footers: one undo step; package parts on the
     /// next save). Returns the new report.
@@ -3414,6 +3419,14 @@ fn follow_merged_values(
 /// block's rows once, so a list of a million rows is found in a few passes (no
 /// cap on its size).
 pub(crate) fn current_region(ws: &Worksheet, r: CellRange) -> CellRange {
+    let all = CellRange::new(CellRef::new(0, 0), CellRef::new(MAX_ROWS - 1, MAX_COLS - 1));
+    region_within(ws, r, all)
+}
+
+/// [`current_region`], growing no further than `bounds` (which holds `r`).
+pub(super) fn region_within(ws: &Worksheet, r: CellRange, bounds: CellRange) -> CellRange {
+    let (top, start) = (bounds.first.row, bounds.first.col);
+    let (bottom, end) = (bounds.last.row, bounds.last.col);
     // One merged cell is a single cell too.
     if (r.rows() > 1 || r.cols() > 1) && ws.merge_at(r.first) != Some(&r) {
         return r;
@@ -3426,20 +3439,24 @@ pub(crate) fn current_region(ws: &Worksheet, r: CellRange) -> CellRange {
     let (mut r0, mut c0, mut r1, mut c1) = (r.first.row, r.first.col, r.last.row, r.last.col);
     loop {
         let mut grown = false;
-        let lc = c0.saturating_sub(1);
-        let rc = (c1 + 1).min(MAX_COLS - 1);
-        while r0 > 0 && filled(r0 - 1, lc, rc) {
+        let lc = c0.saturating_sub(1).max(start);
+        let rc = (c1 + 1).min(end);
+        while r0 > top && filled(r0 - 1, lc, rc) {
             r0 -= 1;
             grown = true;
         }
-        while r1 + 1 < MAX_ROWS && filled(r1 + 1, lc, rc) {
+        while r1 < bottom && filled(r1 + 1, lc, rc) {
             r1 += 1;
             grown = true;
         }
-        let (left, right) = (c0.checked_sub(1), (c1 + 1 < MAX_COLS).then_some(c1 + 1));
+        let left = (c0 > start).then(|| c0 - 1);
+        let right = (c1 < end).then_some(c1 + 1);
         let (mut grow_left, mut grow_right) = (false, false);
-        let last = (r1 + 1).min(MAX_ROWS - 1);
-        for (&(_, c), cell) in ws.cells.range((r0.saturating_sub(1), 0)..=(last, u32::MAX)) {
+        let last = (r1 + 1).min(bottom);
+        for (&(_, c), cell) in ws
+            .cells
+            .range((r0.saturating_sub(1).max(top), 0)..=(last, u32::MAX))
+        {
             if (Some(c) == left || Some(c) == right) && non_empty(cell) {
                 grow_left |= Some(c) == left;
                 grow_right |= Some(c) == right;
@@ -4732,7 +4749,7 @@ impl SheetEngine {
                                     .columns
                                     .get((col - r.first.col) as usize)
                                     .map_or(1, |c| c.id);
-                                (t.id, id, CellRef::new(r.first.row, r.last.col + 2))
+                                (t.id, id, super::slicer_cmd::beside(ws, r))
                             })
                         })
                     })
@@ -4976,7 +4993,10 @@ impl SheetEngine {
                     .collect();
                 Ok(json!({ "cells": cells, "across": fills.across }))
             }
-            C::Inspect => self.inspect_json(),
+            C::Inspect {
+                accessibility_only: false,
+            } => self.inspect_json(),
+            C::Inspect { .. } => self.accessibility_json(),
             C::DocProperties => serde_json::to_value(self.props.get())
                 .map_err(|e| EngineError::Sheet(e.to_string())),
             C::SetDocProperties { props } => {

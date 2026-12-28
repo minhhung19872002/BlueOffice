@@ -270,7 +270,7 @@ describe('menus found beside the reference', () => {
     expect(labels('page.printArea')).toContain('Add to Print Area');
     expect(labels('review.checkDocument')).toEqual([
       'Check Accessibility',
-      'Alt Text',
+      'Alt Text…',
       'Unmerge Cells',
     ]);
   });

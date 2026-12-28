@@ -41,11 +41,16 @@ export const axisFields = (p: PivotInfo, outer = false): number[] =>
     return outer ? own.slice(0, -1) : own;
   });
 
-/** The fields that can be grouped: columns of the source, not calculated ones. */
+/** The fields that can be grouped: columns of dates or numbers, not calculated ones. */
 export const canGroupField = (p: PivotInfo, field: number): boolean => {
   const f = p.fields[field];
-  return !!f && !f.derived && f.formula === null && f.group?.by !== 'discrete';
+  if (!f || f.derived || f.formula !== null) return false;
+  return f.group ? f.group.by !== 'discrete' : f.date || f.numbers === true;
 };
+
+/** The fields that can be added below the innermost one: the others of the source. */
+export const detailFields = (p: PivotInfo): number[] =>
+  p.fields.flatMap((f, i) => (f.formula === null && !axisFields(p).includes(i) ? [i] : []));
 
 export const cleared: PivotAreas = { rows: [], cols: [], values: [], filters: [] };
 
@@ -90,7 +95,10 @@ export function registerPivotCommands<S extends PivotCommandState>(
     };
 
   const fields = (outer: boolean, options: object) => (p: PivotInfo) => ({
-    fieldOptions: axisFields(p, outer).map((field) => ({ field, ...options })),
+    fieldOptions: axisFields(p, outer && axisFields(p, true).length > 0).map((field) => ({
+      field,
+      ...options,
+    })),
   });
   const every = (outer: boolean, test: (o: PivotInfo['fieldOptions'][number]) => boolean) => () =>
     !!active &&
@@ -99,7 +107,7 @@ export function registerPivotCommands<S extends PivotCommandState>(
       const o = active.fieldOptions[f];
       return !!o && test(o);
     });
-  const withOuter = { isEnabled: (s: S) => here(s) && axisFields(active!, true).length > 0 };
+  const withOuter = { isEnabled: here };
   add('pivot.subtotalsHide', set(fields(true, { subtotal: false })), {
     ...withOuter,
     isChecked: every(true, (o) => !o.subtotal),

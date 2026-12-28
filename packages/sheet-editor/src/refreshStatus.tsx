@@ -94,52 +94,58 @@ export function useRefreshStatus() {
     return () => clearInterval(id);
   }, [open, running]);
 
-  const element = open ? (
-    <Dialog
-      open
-      onOpenChange={(v) => !v && setOpen(false)}
-      title={t('sheetQuery.status.title')}
-      testId="refresh-status"
-      footer={
-        <>
-          <button
-            type="button"
-            className={styles.btn}
-            disabled={!canStop}
-            data-testid="refresh-status-stop"
-            onClick={stop}
-          >
-            {t('sheetQuery.status.stop')}
-          </button>
-          <button type="button" className={styles.btnPrimary} onClick={() => setOpen(false)}>
-            {t('sheetEditor.dlg.close')}
-          </button>
-        </>
-      }
-    >
-      <table className={q.status}>
-        <thead>
-          <tr>
-            <th scope="col">{t('sheetQuery.status.query')}</th>
-            <th scope="col">{t('sheetQuery.status.state')}</th>
-          </tr>
-        </thead>
-        <tbody aria-live="polite">
-          {rows.map((r) => (
-            <tr key={r.name} data-phase={r.phase}>
-              <td>{r.name}</td>
-              <td>{t(`sheetQuery.status.${r.phase}`, { count: r.rows ?? 0 })}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {times && (
-        <p className={q.message}>
-          {t('sheetQuery.status.time', { seconds: Math.round((times.now - times.from) / 1000) })}
-        </p>
-      )}
-    </Dialog>
-  ) : null;
+  const element = useMemo(
+    () =>
+      open ? (
+        <Dialog
+          open
+          onOpenChange={(v) => !v && setOpen(false)}
+          title={t('sheetQuery.status.title')}
+          testId="refresh-status"
+          footer={
+            <>
+              <button
+                type="button"
+                className={styles.btn}
+                disabled={!canStop}
+                data-testid="refresh-status-stop"
+                onClick={stop}
+              >
+                {t('sheetQuery.status.stop')}
+              </button>
+              <button type="button" className={styles.btnPrimary} onClick={() => setOpen(false)}>
+                {t('sheetEditor.dlg.close')}
+              </button>
+            </>
+          }
+        >
+          <table className={q.status}>
+            <thead>
+              <tr>
+                <th scope="col">{t('sheetQuery.status.query')}</th>
+                <th scope="col">{t('sheetQuery.status.state')}</th>
+              </tr>
+            </thead>
+            <tbody aria-live="polite">
+              {rows.map((r) => (
+                <tr key={r.name} data-phase={r.phase}>
+                  <td>{r.name}</td>
+                  <td>{t(`sheetQuery.status.${r.phase}`, { count: r.rows ?? 0 })}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {times && (
+            <p className={q.message}>
+              {t('sheetQuery.status.time', {
+                seconds: Math.round((times.now - times.from) / 1000),
+              })}
+            </p>
+          )}
+        </Dialog>
+      ) : null,
+    [open, rows, times, canStop, stop, t],
+  );
 
   return useMemo(
     () => ({

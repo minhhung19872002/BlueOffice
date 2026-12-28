@@ -78,10 +78,8 @@ fn if_fn(ctx: &mut Ctx, args: &[Expr]) -> R {
         });
         let [t, e] = &branches;
         return spread(&[&cond, t, e], |r, c| {
-            Ok(match ctx.boolean(at(&cond, r, c)?)? {
-                true => at(t, r, c)?.clone(),
-                false => at(e, r, c)?.clone(),
-            })
+            let one = if ctx.boolean(at(&cond, r, c)?)? { t } else { e };
+            Ok(at(one, r, c)?.clone())
         });
     }
     if ctx.boolean(&cond)? {

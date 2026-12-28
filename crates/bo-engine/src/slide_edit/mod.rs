@@ -80,6 +80,7 @@ pub mod reuse;
 pub mod rich;
 pub mod sections;
 pub mod shape_box;
+mod shape_names;
 pub mod shape_paint;
 pub mod shape_props;
 pub mod show;

@@ -285,7 +285,7 @@ impl Engine {
             r.caret = nav::caret_rect(&hf.layout, sel.focus);
             r.rects = nav::selection_rects(&hf.layout, sel);
         });
-        let shape = std::mem::replace(&mut r.format, be.sub.format_state());
+        let shape = std::mem::replace(&mut *r.format, be.sub.format_state());
         // Shape Format stays while the text of the shape is edited.
         r.format.shape_tools = shape.shape_tools;
         r.format.drawing = shape.drawing;

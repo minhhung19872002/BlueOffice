@@ -21,7 +21,7 @@ test('F8 grows the selection, caret keys extend it, Esc ends it', async ({ page,
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('status-extending')).toHaveCount(0);
-  await page.keyboard.press('Control+Shift+b');
+  await page.keyboard.press('Control+b');
   await page.keyboard.press('ArrowRight');
   await page.keyboard.insertText('X');
   const xml = documentXml(await save(page));

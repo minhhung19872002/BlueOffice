@@ -847,7 +847,7 @@ impl Engine {
             let section = r.format.section;
             let can_undo = r.format.can_undo;
             let (shape_tools, drawing) = (r.format.shape_tools, r.format.drawing);
-            r.format = be.sub.format_state();
+            *r.format = be.sub.format_state();
             // Shape Format stays while the text of the shape is edited.
             r.format.shape_tools = shape_tools;
             r.format.drawing = drawing;

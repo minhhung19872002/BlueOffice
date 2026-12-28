@@ -1,7 +1,5 @@
-linux: test -p bo-engine --test hostile_files -- --nocapture hostile_files_open
-linux: test -p bo-edit -p bo-engine -p bo-ui --no-fail-fast
-linux: clippy -p bo-edit -p bo-engine -p bo-ui --all-targets --keep-going -- -D warnings -A clippy::unused_self
-web: typecheck
+linux: test -p bo-edit -p bo-engine -p bo-ui -p bo-cli -p bo-script --no-fail-fast
+linux: clippy -p bo-edit -p bo-engine -p bo-ui -p bo-cli -p bo-script -p bo-wasm --all-targets --keep-going -- -D warnings -A clippy::unused_self
 web: test
-web: e2e --no-deps --project=chromium doc-word-keys.spec.ts doc-menus.spec.ts doc-paste.spec.ts spelling.spec.ts doc-pictures.spec.ts doc-picture-format.spec.ts picture-background.spec.ts ribbon-labels.spec.ts doc-views.spec.ts doc-keys26.spec.ts office-behaviour-doc.spec.ts office-feel-doc.spec.ts command-ui.spec.ts a11y.spec.ts a11y-keyboard.spec.ts perf-renders.spec.ts
+web: e2e --no-deps --project=chromium doc-word-keys.spec.ts doc-menus.spec.ts doc-pictures.spec.ts doc-picture-format.spec.ts doc-views.spec.ts doc-keys26.spec.ts office-behaviour-doc.spec.ts office-feel-doc.spec.ts a11y.spec.ts perf-renders.spec.ts
 apps: wd

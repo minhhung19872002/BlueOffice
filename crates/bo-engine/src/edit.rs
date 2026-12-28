@@ -1727,7 +1727,7 @@ pub struct EditResult {
     /// Pages whose display list changed (all pages after a page-count change).
     pub dirty: Vec<usize>,
     /// Ribbon formatting state at the selection.
-    pub format: FormatState,
+    pub format: Box<FormatState>,
     /// Document changed since it was opened or last saved.
     pub modified: bool,
     /// Matches of `find`.
@@ -3805,7 +3805,7 @@ impl crate::Engine {
             rects: nav::selection_rects(layout, sel),
             text_ranges: Vec::new(),
             dirty,
-            format: s.format_state(),
+            format: Box::new(s.format_state()),
             modified: self.is_modified(),
             matches: extra.0,
             count: extra.1,

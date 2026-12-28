@@ -1433,14 +1433,22 @@ fn a_hidden_group_is_not_drawn_and_stays_listed() {
     let group = run(&mut e, r#"{"cmd":"group"}"#).selection[0].id;
     let shown = e.page_json(0).unwrap();
     let hide = |on: bool| format!(r#"{{"cmd":"setShapeProps","id":{group},"hidden":{on}}}"#);
-    let r = run(&mut e, &hide(true));
-    let of = |r: &SlideEditResult| r.objects.iter().find(|o| o.id == group).unwrap().hidden;
-    assert!(of(&r));
+    // Shape properties are a command family of their own, answered as JSON.
+    let props = |e: &mut Engine, on: bool| {
+        let r = e.slide_command_json(&hide(on)).unwrap();
+        let r: serde_json::Value = serde_json::from_str(&r).unwrap();
+        assert!(r["error"].is_null(), "{r}");
+    };
+    let of = |e: &mut Engine| {
+        let r = run(e, r#"{"cmd":"goTo","slide":0}"#);
+        r.objects.iter().find(|o| o.id == group).unwrap().hidden
+    };
+    props(&mut e, true);
+    assert!(of(&mut e));
     assert!(e.page_json(0).unwrap().len() < shown.len());
     // Kept in the file.
-    let mut back = reopen(&e);
-    assert!(of(&run(&mut back, r#"{"cmd":"goTo","slide":0}"#)));
-    let r = run(&mut e, &hide(false));
-    assert!(!of(&r));
+    assert!(of(&mut reopen(&e)));
+    props(&mut e, false);
+    assert!(!of(&mut e));
     assert_eq!(e.page_json(0).unwrap(), shown);
 }

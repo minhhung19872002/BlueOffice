@@ -160,3 +160,16 @@
     padding-left: 96px;
   }
 }
+
+/* Help on a function. */
+.params {
+  margin: 8px 0 0;
+}
+
+.params dt {
+  margin-top: 6px;
+}
+
+.params dd {
+  margin: 0 0 0 16px;
+}

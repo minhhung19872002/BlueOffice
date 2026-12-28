@@ -54,8 +54,10 @@ const VAL_AX2: u32 = 50_050;
 
 /// `<a:p>` rich text body of a title (§21.2.2.156 rich); a bold run (§21.1.2.3.9 rPr `b`).
 /// The run's size: §21.1.2.3.9 `rPr@sz`, hundredths of a point. The text of a title does not take
-/// the look of the chart's `c:txPr` (black Arial in the reference app), so the paragraph carries it
-/// (§21.1.2.2.7 pPr, §21.1.2.3.2 defRPr).
+/// the look of the chart's `c:txPr`, so the paragraph carries it (§21.1.2.2.7 pPr, §21.1.2.3.2
+/// defRPr). A plain title ([`ChartFormat::title_plain`]) says all it is without them: the reference
+/// spreadsheet saves no workbook as `.ods` whose titles have no default run properties, and beside
+/// them what is left out comes from the chart.
 fn rich_sized(
     out: &mut String,
     text: &str,
@@ -63,36 +65,22 @@ fn rich_sized(
     sz: Option<u32>,
     (fmt, plain): (&ChartFormat, Option<bool>),
 ) {
-    let look = plain.map_or_else(|| fmt.has_text_look(), |p| !p);
-    // Beside default run properties what is left out comes from the chart, not plain 18 pt.
-    let sz = sz.or(look.then_some(1_800));
-    let attrs = match (bold, sz) {
-        (false, None) => String::new(),
-        (b, sz) => format!(
-            "{} b=\"{}\"",
-            sz.map_or_else(String::new, |s| format!(
-                " sz=\"{}\"",
-                s.clamp(100, 400_000)
-            )),
-            u8::from(b)
-        ),
-    };
-    let ppr = if look {
-        format!(
-            "<a:pPr><a:defRPr{attrs}>{}</a:defRPr></a:pPr>",
-            cf::text_props(fmt)
-        )
+    let plain = plain.unwrap_or_else(|| !fmt.has_text_look());
+    let attrs = format!(
+        " sz=\"{}\" b=\"{}\"",
+        sz.unwrap_or(1_800).clamp(100, 400_000),
+        u8::from(bold)
+    );
+    // Pairs of letters stand closer in text with default run properties, unless they say not
+    // (measured in all three reference apps).
+    let (own, look) = if plain {
+        (" i=\"0\" kern=\"0\"", cf::PLAIN_TEXT.to_owned())
     } else {
-        String::new()
-    };
-    let rpr = if attrs.is_empty() {
-        attrs
-    } else {
-        format!("<a:rPr lang=\"en-US\"{attrs}/>")
+        ("", cf::text_props(fmt))
     };
     let _ = write!(
         out,
-        "<c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p>{ppr}<a:r>{rpr}<a:t>{}</a:t></a:r></a:p></c:rich></c:tx>",
+        "<c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr{attrs}{own}>{look}</a:defRPr></a:pPr><a:r><a:rPr lang=\"en-US\"{attrs}/><a:t>{}</a:t></a:r></a:p></c:rich></c:tx>",
         escape(text)
     );
 }
@@ -1304,6 +1292,7 @@ pub fn anchor_xml(chart: &Chart, shape_id: u32, rel_id: &str) -> String {
         chart.from.col.saturating_add(8),
     ));
     let mut out = String::new();
+    let descr = crate::chart_alt::attribute(chart.descr.as_deref());
     let _ = write!(
         out,
         "<xdr:twoCellAnchor editAs=\"oneCell\"><xdr:from><xdr:col>{}</xdr:col><xdr:colOff>{}</xdr:colOff><xdr:row>{}</xdr:row><xdr:rowOff>{}</xdr:rowOff></xdr:from><xdr:to><xdr:col>{}</xdr:col><xdr:colOff>{}</xdr:colOff><xdr:row>{}</xdr:row><xdr:rowOff>{}</xdr:rowOff></xdr:to>",
@@ -1323,7 +1312,7 @@ pub fn anchor_xml(chart: &Chart, shape_id: u32, rel_id: &str) -> String {
         let (req, req_ns) = crate::chartex::requires(chart.plots.first().map(|p| &p.kind));
         let _ = write!(
             out,
-            "<mc:AlternateContent xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\"><mc:Choice xmlns:{req}=\"{req_ns}\" Requires=\"{req}\"><xdr:graphicFrame macro=\"\"><xdr:nvGraphicFramePr><xdr:cNvPr id=\"{shape_id}\" name=\"Chart {shape_id}\"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/></xdr:xfrm><a:graphic><a:graphicData uri=\"{cx}\"><cx:chart xmlns:cx=\"{cx}\" xmlns:r=\"{R_NS}\" r:id=\"{}\"/></a:graphicData></a:graphic></xdr:graphicFrame></mc:Choice><mc:Fallback><xdr:sp macro=\"\" textlink=\"\"><xdr:nvSpPr><xdr:cNvPr id=\"{shape_id}\" name=\"Chart {shape_id}\"/><xdr:cNvSpPr><a:spLocks noTextEdit=\"1\"/></xdr:cNvSpPr></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></xdr:spPr><xdr:txBody><a:bodyPr vertOverflow=\"clip\" horzOverflow=\"clip\"/><a:lstStyle/><a:p><a:r><a:rPr lang=\"vi-VN\" sz=\"1100\"/><a:t>{}</a:t></a:r></a:p></xdr:txBody></xdr:sp></mc:Fallback></mc:AlternateContent><xdr:clientData/></xdr:twoCellAnchor>",
+            "<mc:AlternateContent xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\"><mc:Choice xmlns:{req}=\"{req_ns}\" Requires=\"{req}\"><xdr:graphicFrame macro=\"\"><xdr:nvGraphicFramePr><xdr:cNvPr id=\"{shape_id}\" name=\"Chart {shape_id}\"{descr}/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/></xdr:xfrm><a:graphic><a:graphicData uri=\"{cx}\"><cx:chart xmlns:cx=\"{cx}\" xmlns:r=\"{R_NS}\" r:id=\"{}\"/></a:graphicData></a:graphic></xdr:graphicFrame></mc:Choice><mc:Fallback><xdr:sp macro=\"\" textlink=\"\"><xdr:nvSpPr><xdr:cNvPr id=\"{shape_id}\" name=\"Chart {shape_id}\"{descr}/><xdr:cNvSpPr><a:spLocks noTextEdit=\"1\"/></xdr:cNvSpPr></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></xdr:spPr><xdr:txBody><a:bodyPr vertOverflow=\"clip\" horzOverflow=\"clip\"/><a:lstStyle/><a:p><a:r><a:rPr lang=\"vi-VN\" sz=\"1100\"/><a:t>{}</a:t></a:r></a:p></xdr:txBody></xdr:sp></mc:Fallback></mc:AlternateContent><xdr:clientData/></xdr:twoCellAnchor>",
             escape(rel_id),
             escape("Biểu đồ mở rộng (chartex): cần ứng dụng hỗ trợ để hiển thị.")
         );
@@ -1331,7 +1320,7 @@ pub fn anchor_xml(chart: &Chart, shape_id: u32, rel_id: &str) -> String {
     }
     let _ = write!(
         out,
-        "<xdr:graphicFrame macro=\"\"><xdr:nvGraphicFramePr><xdr:cNvPr id=\"{shape_id}\" name=\"Chart {shape_id}\"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/></xdr:xfrm><a:graphic><a:graphicData uri=\"{C_NS}\"><c:chart xmlns:c=\"{C_NS}\" xmlns:r=\"{R_NS}\" r:id=\"{}\"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>",
+        "<xdr:graphicFrame macro=\"\"><xdr:nvGraphicFramePr><xdr:cNvPr id=\"{shape_id}\" name=\"Chart {shape_id}\"{descr}/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/></xdr:xfrm><a:graphic><a:graphicData uri=\"{C_NS}\"><c:chart xmlns:c=\"{C_NS}\" xmlns:r=\"{R_NS}\" r:id=\"{}\"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>",
         escape(rel_id)
     );
     out
@@ -1402,7 +1391,7 @@ pub fn add_relationships(
 
 /// The drawing part and relationship id anchoring chart `index` of `sheet`
 /// (a chart read from the file).
-fn chart_anchor(wb: &Workbook, sheet: usize, index: usize) -> Option<(String, String)> {
+pub(crate) fn chart_anchor(wb: &Workbook, sheet: usize, index: usize) -> Option<(String, String)> {
     let ws = wb.sheets.get(sheet)?;
     let chart = ws.charts.get(index)?;
     if chart.part.is_empty() || chart.unplaced {
@@ -1446,7 +1435,7 @@ pub(crate) fn relationship_targets(text: &str) -> Vec<(String, String)> {
 /// Byte range of the drawing anchor (§20.5.2.1 absoluteAnchor, §20.5.2.24
 /// oneCellAnchor, §20.5.2.33 twoCellAnchor) holding the chart with `rel_id`,
 /// with the anchor's qualified name.
-fn anchor_span(text: &str, rel_id: &str) -> Option<(usize, usize, String)> {
+pub(crate) fn anchor_span(text: &str, rel_id: &str) -> Option<(usize, usize, String)> {
     anchor_span_of(text, &format!(":id=\"{rel_id}\""))
 }
 

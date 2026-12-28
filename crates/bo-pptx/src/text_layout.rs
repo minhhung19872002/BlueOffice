@@ -140,6 +140,9 @@ struct Style {
     /// Bold asked of a family without a bold face (`rPr@b` on Calibri Light, Gabriola…):
     /// drawn emboldened on narrower advances, see [`SYNTH_BOLD_ADVANCE`].
     synth_bold: bool,
+    /// Factor for the advances of `face` where it stands in for a font of another width
+    /// ([`FontManager::stand_in_width`]).
+    stand_in: f64,
     /// Space after each character, points (§21.1.2.3.9 rPr@spc, distributed lines).
     track: f64,
     /// Pair kerning: from the size of §21.1.2.3.9 rPr@kern up.
@@ -160,10 +163,12 @@ const SYNTH_BOLD_ADVANCE: f64 = 0.982;
 const SYNTH_BOLD_SMEAR: f64 = 0.032;
 
 impl Style {
-    /// Advance factor of this style's glyphs.
-    fn adv(&self) -> f64 {
+    /// Advance factor of this style's glyphs drawn with `face`.
+    fn adv(&self, face: FaceId) -> f64 {
         if self.synth_bold {
             SYNTH_BOLD_ADVANCE
+        } else if face == self.face {
+            self.stand_in
         } else {
             1.0
         }
@@ -372,6 +377,7 @@ fn style_for(
             .map(|c| to_rgba(resolve(c, &env.colors))),
         effects: effects::of(rp, scale, env).map(Arc::new),
         synth_bold,
+        stand_in: f64::from(fonts.stand_in_width(family, face, bold)),
         track: f64::from(rp.spc.unwrap_or(0)) / 100.0 * scale,
         kern,
         stacked: env.stacked,
@@ -452,7 +458,7 @@ fn glyph_advances(
     text: &str,
 ) -> Vec<(bo_text::ShapedGlyph, f64, f64)> {
     const NO_LIGATURES: [([u8; 4], u32); 2] = [(*b"liga", 0), (*b"clig", 0)];
-    let k = st.size / f64::from(fonts.info(face).units_per_em.max(1)) * st.adv();
+    let k = st.size / f64::from(fonts.info(face).units_per_em.max(1)) * st.adv(face);
     let step = |units: i32| (f64::from(units) * k * 8.0 + 0.5).floor() / 8.0;
     let plain = fonts.shape_features(face, text, false, &NO_LIGATURES);
     let table = (st.kern && bo_text::is_simple_script(text))
@@ -1142,6 +1148,9 @@ fn layout_paragraph(
         for &b in breaks.iter().filter(|&&b| b > start && b < start + t.len()) {
             let seg = &t[pos..b - start];
             push_piece(&mut cur, seg, st, fonts, map.range(pos, b - start));
+            if let (Some(p), Some(next)) = (cur.last_mut(), t[b - start..].chars().next()) {
+                kern_over_space(p, next, fonts);
+            }
             words.push((std::mem::take(&mut cur), false));
             pos = b - start;
         }
@@ -1420,6 +1429,24 @@ fn push_piece(
         math: None,
         blip: None,
     });
+}
+
+/// Kerning of the space a word ends with and the letter the next one starts with: Arial and
+/// Times New Roman have such pairs (" T", " Y", " A"; measured, layout round 19). It goes with
+/// the space, which hangs at the end of a line.
+fn kern_over_space(p: &mut Piece, next: char, fonts: &mut FontManager) {
+    if !p.style.kern || p.style.stacked || !p.text.ends_with(' ') || next.is_whitespace() {
+        return;
+    }
+    let mut pair = String::from(" ");
+    pair.push(next);
+    let apart = measure(fonts, &p.style, " ") + measure(fonts, &p.style, &pair[1..]);
+    let kern = measure(fonts, &p.style, &pair) - apart;
+    // A letter from another font has none.
+    if kern.abs() < p.style.size / 4.0 {
+        p.width += kern;
+        p.trailing += kern;
+    }
 }
 
 /// Characters of a word beyond which it is broken into lines by summed advances alone.
@@ -2488,7 +2515,7 @@ fn emit(
         }
         let sub = &text[range.clone()];
         let upem = f64::from(fonts.info(face).units_per_em.max(1));
-        let k = st.size / upem * st.adv();
+        let k = st.size / upem * st.adv(face);
         let shaped = shaped(fonts, st, face, sub);
         let mut glyphs = Vec::with_capacity(shaped.len());
         let mut adv = 0.0_f64;
@@ -2687,7 +2714,7 @@ fn emit_east(
     out: &mut Vec<Command>,
     fx: &mut Vec<TextFx>,
 ) -> f64 {
-    let k = st.size / f64::from(fonts.info(face).units_per_em.max(1)) * st.adv();
+    let k = st.size / f64::from(fonts.info(face).units_per_em.max(1)) * st.adv(face);
     let mid = y - upright_middle(fonts, face, st.size);
     let shaped = glyph_advances(fonts, st, face, sub);
     let mut gone = 0.0;
@@ -2753,7 +2780,7 @@ fn emit_stacked(
     for (range, face) in fonts.itemize(st.face, text) {
         let sub = &text[range];
         let (asc, desc) = face_metrics(fonts, face, st.size);
-        let k = st.size / f64::from(fonts.info(face).units_per_em.max(1)) * st.adv();
+        let k = st.size / f64::from(fonts.info(face).units_per_em.max(1)) * st.adv(face);
         let cells = cells(fonts, st, face, sub);
         let mut i = 0;
         while i < cells.len() {
@@ -2875,6 +2902,7 @@ mod tests {
             fx: None,
             effects: None,
             synth_bold: false,
+            stand_in: 1.0,
             highlight: None,
             track: 0.0,
             kern: false,
@@ -2985,6 +3013,28 @@ mod tests {
         for ((_, _, k), e) in kern.iter().zip(expected) {
             assert!((k - e).abs() < 1e-9, "{k} {e}");
         }
+    }
+
+    /// The pair of a space and the letter after it is kerned across the end of a word.
+    #[test]
+    fn a_space_is_kerned_with_the_next_word() {
+        let (mut fm, mut st) = fonts_and_style();
+        st.kern = true;
+        st.face = fm.resolve("Arial", false, false).expect("face");
+        let piece = |fm: &mut FontManager, next: char| {
+            let mut cur = Vec::new();
+            push_piece(&mut cur, "nn ", &st, fm, (0, 3));
+            let mut p = cur.remove(0);
+            let plain = (p.width, p.trailing);
+            super::kern_over_space(&mut p, next, fm);
+            (p.width - plain.0, p.trailing - plain.1)
+        };
+        let (width, trailing) = piece(&mut fm, 'A');
+        let expected = -113.0 * 20.0 / 2048.0;
+        assert!((width - expected).abs() < 1e-6, "{width} {expected}");
+        assert!((trailing - expected).abs() < 1e-6);
+        let (width, _) = piece(&mut fm, 'n');
+        assert!(width.abs() < 1e-9, "{width}");
     }
 
     /// Kerned text needs room for its width rounded up to 1/8 pt.

@@ -726,13 +726,38 @@ fn automatic_text(title: &Node) -> bool {
 
 /// Is a title plain text, with neither default run properties nor a typeface (§21.1.2.3.7 latin)? Its
 /// letters are Arial whatever the theme and the chart's text say (measured in all three reference
-/// apps). `None` where it is as the text of a chart with the look `f` is written.
+/// apps); so is one that says as much ([`PLAIN_TEXT`]). `None` where it is as the text of a chart
+/// with the look `f` is written.
 pub(crate) fn plain_text(title: &Node, f: &ChartFormat) -> Option<bool> {
     title.path(&["tx", "rich"])?;
     let mut faces = Vec::new();
     collect(title, "latin", &mut faces);
-    let plain = !automatic_text(title) && faces.is_empty();
+    let plain = if automatic_text(title) {
+        says_plain(title)
+    } else {
+        faces.is_empty()
+    };
     (plain == f.has_text_look()).then_some(plain)
+}
+
+/// What a title without default run properties looks like (§21.1.2.3.7 latin), for a title with them.
+pub(crate) const PLAIN_TEXT: &str =
+    "<a:solidFill><a:srgbClr val=\"000000\"/></a:solidFill><a:latin typeface=\"Arial\"/>";
+
+/// The default run properties of a title are black Arial, as [`PLAIN_TEXT`], and nothing else has a
+/// typeface or a colour.
+fn says_plain(title: &Node) -> bool {
+    let (mut faces, mut fills) = (Vec::new(), Vec::new());
+    collect(title, "latin", &mut faces);
+    collect(title, "solidFill", &mut fills);
+    let own = title.path(&["tx", "rich", "p", "pPr", "defRPr"]);
+    let black = own
+        .and_then(|d| d.path(&["solidFill", "srgbClr"]))
+        .and_then(|c| c.attr("val"));
+    let arial = own
+        .and_then(|d| d.child("latin"))
+        .and_then(|l| l.attr("typeface"));
+    (faces.len(), fills.len()) == (1, 1) && black == Some("000000") && arial == Some("Arial")
 }
 
 /// The chart part has a `c14:style` ([MS-ODRAWXML]) in its `mc:AlternateContent`.

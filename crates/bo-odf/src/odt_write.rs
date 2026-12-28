@@ -1140,13 +1140,8 @@ impl Pictures<'_> {
     fn chart(&mut self, c: &crate::OdpChart) -> String {
         self.objects += 1;
         let dir = format!("Object {}", self.objects);
-        self.files
-            .push((format!("{dir}/"), crate::ods_chart::MIME_CHART, Vec::new()));
-        self.files.push((
-            format!("{dir}/content.xml"),
-            "text/xml",
-            crate::ods_chart::own_chart_xml(c).into_bytes(),
-        ));
+        let xml = crate::ods_chart::own_chart_xml(c);
+        (self.files).extend(crate::ods_chart::object_files(&dir, xml));
         format!(
             r#"<draw:object xlink:href="./{dir}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>"#
         )
@@ -1546,6 +1541,11 @@ fn write_inline(
                     }
                     comment += 1;
                 }
+                RunContent::Markup(x) if bo_model::index::is_math_xml(&x.xml) => {
+                    markup += 1;
+                    let size = r.props.size.unwrap_or(bo_model::HalfPoints(22));
+                    atoms.push(Atom::Math(&x.xml, size));
+                }
                 RunContent::Markup(_) => {
                     if let Some(Some(xml)) = marks.get(markup) {
                         atoms.push(Atom::Note(xml));
@@ -1584,10 +1584,6 @@ fn write_inline(
                 },
                 RunContent::NoBreakHyphen => atoms.push(Atom::Char('\u{2011}')),
                 RunContent::SoftHyphen => atoms.push(Atom::Char('\u{AD}')),
-                RunContent::Opaque(x) if bo_model::index::is_math_xml(&x.xml) => {
-                    let size = r.props.size.unwrap_or(bo_model::HalfPoints(22));
-                    atoms.push(Atom::Math(&x.xml, size));
-                }
                 RunContent::Opaque(x) if bo_model::index::is_ruby_xml(&x.xml) => {
                     atoms.extend(crate::odt_objects::Ruby::parse(&x.xml).map(Atom::Ruby));
                 }
@@ -1689,10 +1685,9 @@ fn write_inline(
                         out.push_str("</text:a>");
                     }
                     if let Some(l) = link {
-                        // A `#bookmark` target stays relative; anything else is the URL.
                         out.push_str(&format!(
                             r#"<text:a xlink:type="simple" xlink:href="{}">"#,
-                            escape(l)
+                            escape(&crate::package::link_from_package(l))
                         ));
                     }
                     open_link = link;

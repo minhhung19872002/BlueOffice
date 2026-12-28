@@ -33,6 +33,8 @@ pub struct StylePatch {
     pub num_fmt: Option<String>,
     /// Font typeface (§18.8.29 `name`).
     pub font_name: Option<String>,
+    /// With `font_name`: `major` / `minor`, the font follows the theme's one (§18.8.35 `scheme`).
+    pub font_scheme: Option<String>,
     /// Font size in points (§18.4.11 `sz`).
     pub font_size: Option<f64>,
     /// Bold (`b`).
@@ -274,8 +276,11 @@ fn patch_font(base: &Font, p: &StylePatch) -> Font {
     if let Some(n) = &p.font_name {
         if !n.trim().is_empty() {
             f.name = Some(n.trim().to_owned());
-            // A named font is no longer the theme font (§18.8.35 scheme).
-            f.scheme = None;
+            // A named font is no longer the theme font (§18.8.35 scheme), unless it is meant so.
+            f.scheme = p
+                .font_scheme
+                .clone()
+                .filter(|s| matches!(s.as_str(), "major" | "minor"));
         }
     }
     if let Some(s) = p.font_size {

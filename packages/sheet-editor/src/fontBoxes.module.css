@@ -76,3 +76,10 @@
   outline-offset: -1px;
   background: var(--bo-hover, rgb(0 0 0 / 8%));
 }
+
+.heading {
+  padding: 4px 8px 2px;
+  color: var(--bo-text-secondary, inherit);
+  font-size: 12px;
+  font-weight: 600;
+}

@@ -12616,6 +12616,7 @@ function SheetEditorInner({
       {shapeFormat.dialogs}
       {shapeAlt && (shapes.length > 0 || chart !== null) && (
         <CellPictureAltDialog
+          object
           initial={(chart === null ? shapeObjects[0]?.descr : chartInfo?.descr) ?? ''}
           onClose={() => {
             setShapeAlt(false);

@@ -2903,7 +2903,9 @@
       "altTitle": "Alternative text for the picture in this cell",
       "altLabel": "Describe the picture for screen reader users",
       "altHint": "For example: Company logo",
-      "decorative": "Decorative only (no description needed)"
+      "decorative": "Decorative only (no description needed)",
+      "altObjectTitle": "Alternative Text",
+      "altObjectLabel": "Describe the object for people who cannot see it"
     },
     "smartArt": {
       "delete": "Delete smart diagram"

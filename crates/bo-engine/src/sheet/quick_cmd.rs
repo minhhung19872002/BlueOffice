@@ -126,7 +126,7 @@ impl SheetEngine {
                     .pivots
                     .iter()
                     .find(|p| p.location.contains(at))
-                    .and_then(|p| wb.pivot_caches.iter().find(|c| c.id == p.cache_id))
+                    .and_then(|p| wb.pivot_caches.iter().find(|c| c.cache_id == p.cache_id))
                     .and_then(|c| bo_sheet::pivot::cache_source(wb, c))
                     .unwrap_or_else(|| (sheet, current_region(ws, range.range())));
                 let mut out = super::quick_pivot::recommend(wb, from, r, limit.unwrap_or(8))?;

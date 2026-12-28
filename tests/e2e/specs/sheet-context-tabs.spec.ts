@@ -62,6 +62,9 @@ test('a report is renamed, set up and spread over sheets by its filter', async (
   await dialog.getByTestId('pivot-options-ok').click();
   await expect(dialog).toBeHidden();
   await expect(command(page, 'pivot.fieldHeaders')).toHaveAttribute('aria-pressed', 'false');
+  // The caption of the row field is gone in every layout.
+  await goTo(page, 'A4');
+  await expect(live(page)).toContainText(/A4(?!.*Vùng)/);
   await titleBar(page, 'edit.undo').click();
   await expect(command(page, 'pivot.fieldHeaders')).toHaveAttribute('aria-pressed', 'true');
 
@@ -76,9 +79,45 @@ test('a report is renamed, set up and spread over sheets by its filter', async (
   expect(errors).toEqual([]);
 });
 
+test('Expand Field asks for a field below the innermost one', async ({ page }) => {
+  const errors = await open(page, 'writer-pivots-2.xlsx', 1);
+  await goTo(page, 'A5');
+  await tab(page, 'pivot');
+  await expect(command(page, 'pivot.groupField')).toBeDisabled();
+  await command(page, 'pivot.expandField').click();
+  await page.getByTestId('pivot-detail-field').selectOption({ label: 'Năm' });
+  await page.getByTestId('pivot-detail-ok').click();
+  await expect(page.getByTestId('pivot-chip-rows-1')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('a table gets slicers for the columns picked and asks before it ends', async ({ page }) => {
+  const errors = await open(page, 'query-1.xlsx', 1);
+  await goTo(page, 'A2');
+  await tab(page, 'tableDesign');
+  await command(page, 'tableDesign.slicer').click();
+  await page.getByTestId('frame-field-1').check();
+  await page.getByTestId('frame-field-2').check();
+  await page.getByTestId('frame-insert-ok').click();
+  const slicers = page.getByTestId('slicer');
+  await expect(slicers).toHaveCount(2);
+  const [a, b] = [await slicers.nth(0).boundingBox(), await slicers.nth(1).boundingBox()];
+  expect(b!.y).toBeGreaterThanOrEqual(a!.y + a!.height);
+
+  await goTo(page, 'A2');
+  await command(page, 'tableDesign.convert').click();
+  const warning = page.getByTestId('table-warning');
+  await warning.getByRole('button', { name: 'Cancel' }).click();
+  await expect(command(page, 'tableDesign.convert')).toBeVisible();
+  await command(page, 'tableDesign.convert').click();
+  await warning.getByRole('button', { name: 'OK' }).click();
+  await expect(page.locator('[data-tab="tableDesign"]')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test('a chart is coloured, described and sized on its Format tab', async ({ page }) => {
   const errors = await open(page, 'writer-charts-1.xlsx');
-  await tab(page, 'pageLayout');
+  await tab(page, 'page');
   await command(page, 'arrange.selectionPane').click();
   await page.getByTestId('selection-item').first().click();
   await tab(page, 'chartFormat');

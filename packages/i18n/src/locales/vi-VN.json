@@ -2903,7 +2903,9 @@
       "altTitle": "Văn bản thay thế cho ảnh trong ô",
       "altLabel": "Mô tả ảnh cho người dùng trình đọc màn hình",
       "altHint": "Ví dụ: Biểu trưng công ty",
-      "decorative": "Chỉ để trang trí (không cần mô tả)"
+      "decorative": "Chỉ để trang trí (không cần mô tả)",
+      "altObjectTitle": "Văn bản thay thế",
+      "altObjectLabel": "Mô tả đối tượng cho người không nhìn thấy"
     },
     "smartArt": {
       "delete": "Xoá sơ đồ thông minh"

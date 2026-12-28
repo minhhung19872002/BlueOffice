@@ -4,8 +4,14 @@ import { createI18n, I18nextProvider } from '@blueoffice/i18n';
 import type { PivotInfo, PivotLabels, SheetHost } from '@blueoffice/platform';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { axisFields, pivotPart, registerPivotCommands } from '../src/pivotCommands';
-import { PivotOptionsDialog, PivotPagesDialog } from '../src/pivotOptions';
+import {
+  axisFields,
+  canGroupField,
+  detailFields,
+  pivotPart,
+  registerPivotCommands,
+} from '../src/pivotCommands';
+import { PivotDetailDialog, PivotOptionsDialog, PivotPagesDialog } from '../src/pivotOptions';
 
 afterEach(cleanup);
 
@@ -227,5 +233,30 @@ describe('the dialogs of a report', () => {
     expect(exec).toHaveBeenCalledWith(
       expect.objectContaining({ cmd: 'pivotShowPages', sheet: 1, index: 2, field: 3 }),
     );
+  });
+
+  it('add a field below the innermost one; a report filter moves there', async () => {
+    expect(detailFields(report())).toEqual([2, 3]);
+    const { exec, close } = show((p) => <PivotDetailDialog {...p} axis="rows" />);
+    fireEvent.change(screen.getByTestId('pivot-detail-field'), { target: { value: '3' } });
+    fireEvent.click(screen.getByTestId('pivot-detail-ok'));
+    await waitFor(() => expect(close).toHaveBeenCalled());
+    expect(exec).toHaveBeenCalledWith(
+      expect.objectContaining({ cmd: 'pivotUpdate', rows: [0, 1, 3], cols: [-2], filters: [] }),
+    );
+  });
+});
+
+describe('Group Field', () => {
+  const p = (field: object) =>
+    report({
+      fields: [{ name: 'a', formula: null, derived: false, group: null, ...field }] as never,
+    });
+  it('takes dates and numbers, not texts or calculated fields', () => {
+    expect(canGroupField(p({ date: true }), 0)).toBe(true);
+    expect(canGroupField(p({ numbers: true }), 0)).toBe(true);
+    expect(canGroupField(p({ numbers: false }), 0)).toBe(false);
+    expect(canGroupField(p({ numbers: true, formula: 'a+1' }), 0)).toBe(false);
+    expect(canGroupField(p({ group: { by: 'discrete' } }), 0)).toBe(false);
   });
 });

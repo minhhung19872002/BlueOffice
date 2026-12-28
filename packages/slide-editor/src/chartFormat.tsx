@@ -51,6 +51,40 @@ function lookPatch(element: string, id: string): ChartElementsPatch | null {
     : { series: [{ ...line.series![0]!, ...fill.series![0]! }] };
 }
 
+const WEIGHTS = [0.25, 0.5, 0.75, 1, 1.5, 2.25, 3, 4.5, 6];
+
+/** The weights of a series' line, in points. */
+function LineWeights({
+  t,
+  value,
+  onPick,
+}: {
+  t: ChartStyleContext['t'];
+  value: number | null;
+  onPick: (points: number) => void;
+}) {
+  return (
+    <div role="group" aria-label={t('slidePaint.weight')} className={styles.weights}>
+      <strong>{t('slidePaint.weight')}</strong>
+      {WEIGHTS.map((w) => (
+        <button
+          key={w}
+          type="button"
+          role="menuitemradio"
+          aria-checked={value === w}
+          data-testid={`chart-weight-${w}`}
+          onClick={() => onPick(w)}
+        >
+          <span>{t('slideFormat.points', { n: w.toLocaleString() })}</span>
+          <svg width="80" height="12" aria-hidden="true">
+            <path d="M0 6h80" stroke="currentColor" strokeWidth={(w * 4) / 3} />
+          </svg>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** The theme's accents, for previews. */
 function useAccents(load: PaletteLoader): string[] {
   const [colors, setColors] = useState<string[]>([]);
@@ -246,6 +280,7 @@ export function chartStyleGroups(c: ChartStyleContext, element: string): RibbonG
     enabled: boolean,
     none: string | undefined,
     onPick: (v: string | null) => void,
+    more?: (close: () => void) => JSX.Element,
   ): RibbonItem => ({
     ...drop(id, label, '', [], {
       icon: <Icon name={icon} size={16} />,
@@ -259,7 +294,9 @@ export function chartStyleGroups(c: ChartStyleContext, element: string): RibbonG
             close();
             onPick(x && chartColor(x));
           }}
-        />
+        >
+          {more?.(close)}
+        </ShapeColorMenu>
       ),
     }),
     labelled: true,
@@ -302,6 +339,18 @@ export function chartStyleGroups(c: ChartStyleContext, element: string): RibbonG
           !!chartLinePatch(element, null),
           t('slideObject.automatic'),
           (v) => send(chartLinePatch(element, v)),
+          series
+            ? (close) => (
+                <LineWeights
+                  t={t}
+                  value={info?.series[Number(element.slice(7))]?.lineWidth ?? null}
+                  onPick={(lineWidth) => {
+                    close();
+                    send({ series: [{ index: Number(element.slice(7)), lineWidth }] });
+                  }}
+                />
+              )
+            : undefined,
         ),
         drop(
           'chart.shapeEffects',

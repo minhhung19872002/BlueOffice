@@ -10764,6 +10764,7 @@
     "slide_duplicate": "Duplicate Slide",
     "slide_delete": "Delete Slide",
     "section_add": "Add Section",
+    "show_fromCurrent": "Slide Show",
     "references_updateFields": "Update Field",
     "fields_toggleOne": "Toggle Field Codes",
     "references_noteDialog": "Note Options…"

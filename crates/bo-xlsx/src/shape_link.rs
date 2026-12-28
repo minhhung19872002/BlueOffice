@@ -79,10 +79,11 @@ fn free_id(rels: &str) -> String {
 
 /// The id of the link to `target` in the `.rels` text, if it has one.
 fn known(rels: &str, target: &str) -> Option<String> {
-    let of_links: String = (rels.split("<Relationship "))
-        .filter(|r| r.contains(REL_TYPE))
-        .map(|r| format!("<Relationship {r}"))
-        .collect();
+    let mut of_links = String::new();
+    for r in (rels.split("<Relationship ")).filter(|r| r.contains(REL_TYPE)) {
+        of_links.push_str("<Relationship ");
+        of_links.push_str(r);
+    }
     crate::chart_write::relationship_targets(&of_links)
         .into_iter()
         .find(|(_, t)| t == target)

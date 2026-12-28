@@ -260,8 +260,8 @@ impl Fx {
     /// `c` with soft edges and the bevel. `line`: it is a line of that width.
     fn wear(&self, c: Command, polygons: &[Polygon], line: Option<f64>, out: &mut Vec<Command>) {
         let fill = match &c {
-            Command::FillRect { color, .. } => Some(*color),
-            Command::Path {
+            Command::FillRect { color, .. }
+            | Command::Path {
                 fill: Some(Paint::Solid { color }),
                 ..
             } => Some(*color),
@@ -292,7 +292,7 @@ impl Fx {
             out.extend(
                 polygons
                     .iter()
-                    .map(|p| blur(&[p.clone()], color, rad / 2.0, 0.0)),
+                    .map(|p| blur(std::slice::from_ref(p), color, rad / 2.0, 0.0)),
             );
             return;
         }
@@ -425,7 +425,7 @@ fn framed(shapes: &[Polygon], b: [f64; 4], room: f64) -> Vec<PathSeg> {
 
 fn blur(shapes: &[Polygon], color: Rgba, radius: f64, spread: f64) -> Command {
     Command::BlurPath {
-        segs: shapes.iter().flat_map(|p| path(p)).collect(),
+        segs: shapes.iter().flat_map(path).collect(),
         color,
         radius: radius as f32,
         spread: spread as f32,

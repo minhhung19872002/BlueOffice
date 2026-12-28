@@ -1,1 +1,2 @@
 linux: test -p bo-engine --test chart_figures --no-fail-fast
+linux: clippy -p bo-engine --test chart_figures -- -D warnings

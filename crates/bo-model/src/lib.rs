@@ -8,6 +8,7 @@
 //! sections with page setup, paragraphs and runs with basic formatting.
 #![forbid(unsafe_code)]
 
+pub mod as_read;
 pub mod change;
 pub mod chart_part;
 pub mod chart_style;

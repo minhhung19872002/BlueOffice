@@ -185,12 +185,6 @@ pub fn load_named(
     }
 }
 
-/// Map a spreadsheet model (`bo_model::sheet`) to the ODF table model:
-/// values, OpenFormula formulas and cell styles (`bo_engine::sheet::workbook_to_ods`).
-pub fn model_to_ods(wb: &bo_model::sheet::Workbook) -> SpreadsheetDoc {
-    bo_engine::sheet::workbook_to_ods(wb, &bo_sheet::numfmt::Locale::VI_VN)
-}
-
 /// Map a `.ppt` deck to the ODF presentation text model.
 pub fn deck_to_presentation(deck: &PptDeck) -> Presentation {
     Presentation {
@@ -249,6 +243,7 @@ pub fn workbook_to_ods(wb: &Workbook) -> SpreadsheetDoc {
                             col: c.col,
                             value,
                             formula: c.formula.as_deref().map(bo_odf::to_openformula),
+                            matrix: None,
                             style: None,
                             link: None,
                             link_title: None,

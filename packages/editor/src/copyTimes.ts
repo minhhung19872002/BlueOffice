@@ -52,6 +52,11 @@ export class CopyTimes {
     this.seen = version;
   }
 
+  /** None could be written: tried again, but a large document no sooner than after a copy. */
+  failed(now: number): void {
+    this.ended = now;
+  }
+
   /** Nothing is unsaved. */
   clean(version: unknown): void {
     this.first = null;

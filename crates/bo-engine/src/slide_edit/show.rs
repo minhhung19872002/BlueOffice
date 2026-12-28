@@ -284,6 +284,9 @@ pub struct ObjectOut {
     pub id: u32,
     /// Shape name (`cNvPr@name`).
     pub name: String,
+    /// Not shown (`cNvPr@hidden`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
 }
 
 /// The top-level shapes of a slide.
@@ -296,6 +299,7 @@ pub fn objects_out(pres: &Presentation, slide: usize) -> Vec<ObjectOut> {
             .map(|nv| ObjectOut {
                 id: nv.id,
                 name: nv.name.clone(),
+                hidden: nv.hidden == Some(true),
             })
             .collect()
     })
@@ -1523,21 +1527,41 @@ fn retarget(el: &mut bo_model::slide::XmlElement, from: u32, to: u32) {
     }
 }
 
-/// Animation painter: the effects of shape `from` appended for each selected shape.
-pub fn cmd_copy_animations(tx: &mut Tx<'_>, sel: &SlideSel, from: u32) -> R<()> {
-    let targets: Vec<u32> = sel.ids.iter().copied().filter(|id| *id != from).collect();
+/// Animation painter: each selected shape gets the effects of shape `from` of `slide` in place
+/// of its own (black-box measurement of the reference presentation app, 2026-12-28).
+pub fn cmd_copy_animations(
+    tx: &mut Tx<'_>,
+    sel: &SlideSel,
+    from: u32,
+    slide: Option<usize>,
+) -> R<()> {
+    let of = slide.unwrap_or(sel.slide);
+    let itself = |id: u32| id == from && of == sel.slide;
+    let targets: Vec<u32> = (sel.ids.iter().copied())
+        .filter(|id| !itself(*id))
+        .collect();
     if targets.is_empty() {
         return refuse("noSelection");
     }
-    edit_timing(tx, sel.slide, |anims| {
-        let src: Vec<Animation> = anims
-            .iter()
-            .filter(|a| a.shape_id == from)
-            .cloned()
-            .collect();
-        if src.is_empty() {
-            return refuse("noAnimation");
+    let source = tx.pres.slides.get(of).and_then(|s| s.timing.as_ref());
+    let mut src: Vec<Animation> = source
+        .map(|t| t.animations.as_slice())
+        .unwrap_or_default()
+        .iter()
+        .filter(|a| a.shape_id == from)
+        .cloned()
+        .collect();
+    if src.is_empty() {
+        return refuse("noAnimation");
+    }
+    if of != sel.slide {
+        // What starts them there is not on this slide.
+        for a in &mut src {
+            a.trigger_shape = None;
         }
+    }
+    edit_timing(tx, sel.slide, |anims| {
+        anims.retain(|a| !targets.contains(&a.shape_id));
         for to in targets {
             for a in &src {
                 let mut c = a.clone();

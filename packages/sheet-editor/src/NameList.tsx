@@ -12,10 +12,13 @@ export function Names({
   host,
   t,
   onPick,
+  onMore,
 }: {
   host: SheetHost;
   t: T;
   onPick: (name: string) => void;
+  /** Opens Paste Name. */
+  onMore?: () => void;
 }) {
   const [names, setNames] = useState<string[] | null>(null);
   useEffect(() => {
@@ -37,6 +40,11 @@ export function Names({
           {n}
         </button>
       ))}
+      {onMore && (
+        <button type="button" role="menuitem" data-command="formulas.pasteName" onClick={onMore}>
+          {t('sheetRibbon.cmd.formulas.pasteName')}
+        </button>
+      )}
     </div>
   );
 }

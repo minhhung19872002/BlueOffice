@@ -48,7 +48,7 @@ pub(crate) struct XNode {
 }
 
 impl XNode {
-    fn attr(&self, local: &str) -> Option<&str> {
+    pub(crate) fn attr(&self, local: &str) -> Option<&str> {
         self.attrs
             .iter()
             .find(|(k, _)| k.rsplit_once(':').map_or(k.as_str(), |(_, l)| l) == local)

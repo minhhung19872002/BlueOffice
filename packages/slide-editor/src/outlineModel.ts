@@ -117,6 +117,27 @@ export function promote(lines: OutlineLine[], i: number): OutlineChange | null {
   return { lines: replace(lines, i, next), focus: i, caret: l.text.length };
 }
 
+/** Alt+Shift+↑ / ↓: a bullet changes places with the line before or after it, on into the slide
+ *  beside. The first line stays the title of the first slide. */
+export function moveLine(lines: OutlineLine[], i: number, by: 1 | -1): OutlineChange | null {
+  const l = lines[i]!;
+  const to = i + by;
+  if (l.kind === 'title' || to <= 0 || to >= lines.length) return null;
+  const next = [...lines];
+  next[i] = next[to]!;
+  next[to] = l;
+  return { lines: next, focus: to, caret: l.text.length };
+}
+
+/** The lines whose slide is folded to its title. */
+export function foldedLines(lines: OutlineLine[], folded: ReadonlySet<number>): boolean[] {
+  let n = -1;
+  return lines.map((l) => {
+    if (l.kind === 'title') n++;
+    return l.kind === 'bullet' && folded.has(n);
+  });
+}
+
 /** Ctrl+Enter: an empty new slide after the slide holding line `i`. */
 export function newSlide(lines: OutlineLine[], i: number): OutlineChange {
   let at = i + 1;

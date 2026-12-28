@@ -3,22 +3,22 @@
 use std::cmp::Ordering;
 use std::sync::Arc;
 
-use super::{f, l, opt_bool, opt_num, FnSpec, VAR};
+use super::{f, l, m, opt_bool, opt_num, FnSpec, VAR};
 use crate::ast::Expr;
 use crate::criteria::{has_wildcards, wildcard_match};
-use crate::eval::{array_cells, Ctx, R};
+use crate::eval::{array_cells, elem, Ctx, R};
 use crate::parser::{parse_with, ParseOptions, RefStyle};
 use crate::reference::{col_to_letters, CellAddr, MAX_COLS, MAX_ROWS};
 use crate::value::{compare_values, Area, Array, ErrorKind, Value};
 
 pub(super) const FUNCTIONS: &[FnSpec] = &[
-    f("VLOOKUP", 3, 4, vlookup),
-    f("HLOOKUP", 3, 4, hlookup),
-    f("LOOKUP", 2, 3, lookup),
-    f("INDEX", 2, 4, index),
-    f("MATCH", 2, 3, match_fn),
-    f("XLOOKUP", 3, 6, xlookup),
-    f("XMATCH", 2, 4, xmatch),
+    m("VLOOKUP", 3, 4, 0b1101, vlookup),
+    m("HLOOKUP", 3, 4, 0b1101, hlookup),
+    m("LOOKUP", 2, 3, 1, lookup),
+    m("INDEX", 2, 4, 0b1110, index),
+    m("MATCH", 2, 3, 0b101, match_fn),
+    m("XLOOKUP", 3, 6, 0b11_0001, xlookup),
+    m("XMATCH", 2, 4, 0b1101, xmatch),
     l("CHOOSE", 2, VAR, choose),
     f("OFFSET", 3, 5, offset).volatile(),
     f("INDIRECT", 1, 2, indirect).volatile(),
@@ -181,6 +181,14 @@ fn indexed_exact(
     Some(Found(ix.find(needle, reverse)))
 }
 
+/// What the classic lookups search: an empty cell counts as 0, and no empty cell is found.
+fn classic_value(ctx: &Ctx, v: &Value) -> Result<Value, ErrorKind> {
+    Ok(match lookup_value(ctx, v)? {
+        Value::Empty => Value::Number(0.0),
+        v => v,
+    })
+}
+
 fn lookup_value(ctx: &Ctx, v: &Value) -> Result<Value, ErrorKind> {
     match ctx.scalar(v) {
         Value::Error(e) => Err(e),
@@ -301,7 +309,7 @@ impl Grid {
 // ------------------------------------------------------------ classic lookups
 
 fn v_or_h_lookup(ctx: &Ctx, args: &[Value], vertical: bool) -> R {
-    let needle = lookup_value(ctx, &args[0])?;
+    let needle = classic_value(ctx, &args[0])?;
     let grid = Grid::new(ctx, &args[1])?;
     let idx = ctx.num(&args[2])?.trunc();
     let approx = super::opt_bool(ctx, args, 3, true)?;
@@ -349,7 +357,7 @@ fn hlookup(ctx: &mut Ctx, args: &[Value]) -> R {
 }
 
 fn lookup(ctx: &mut Ctx, args: &[Value]) -> R {
-    let needle = lookup_value(ctx, &args[0])?;
+    let needle = classic_value(ctx, &args[0])?;
     let grid = Grid::new(ctx, &args[1])?;
     let (keys, results) = match args.get(2) {
         Some(r) => {
@@ -373,7 +381,7 @@ fn lookup(ctx: &mut Ctx, args: &[Value]) -> R {
 }
 
 fn match_fn(ctx: &mut Ctx, args: &[Value]) -> R {
-    let needle = lookup_value(ctx, &args[0])?;
+    let needle = classic_value(ctx, &args[0])?;
     let grid = Grid::new(ctx, &args[1])?;
     let kind = opt_num(ctx, args, 2, 1.0)?;
     if kind == 0.0 {
@@ -534,29 +542,22 @@ fn index(ctx: &mut Ctx, args: &[Value]) -> R {
 fn choose(ctx: &mut Ctx, args: &[Expr]) -> R {
     let i = ctx.eval(&args[0]);
     let i = ctx.deref(i);
-    if let Value::Array(a) = &i {
-        let options: Vec<Value> = args[1..]
-            .iter()
+    if matches!(i, Value::Array(_)) {
+        let options: Vec<Value> = (args[1..].iter())
             .map(|e| {
                 let v = ctx.eval(e);
                 ctx.deref(v)
             })
             .collect();
-        let data = a
-            .data()
-            .iter()
-            .enumerate()
-            .map(|(k, x)| match ctx.num(x) {
-                Ok(n) if n >= 1.0 && (n as usize) <= options.len() => {
-                    crate::eval::elem(&options[n as usize - 1], k / a.cols(), k % a.cols())
-                        .cloned()
-                        .unwrap_or(Value::Error(ErrorKind::NA))
-                }
-                Ok(_) => Value::Error(ErrorKind::Value),
-                Err(e) => Value::Error(e),
-            })
-            .collect();
-        return Ok(Array::new(a.rows(), a.cols(), data).into());
+        let parts: Vec<&Value> = std::iter::once(&i).chain(&options).collect();
+        return super::logical::spread(&parts, |r, c| {
+            let n = ctx.num(elem(&i, r, c).ok_or(ErrorKind::NA)?)?;
+            if n < 1.0 {
+                return Err(ErrorKind::Value);
+            }
+            let option = options.get(n as usize - 1).ok_or(ErrorKind::Value)?;
+            Ok(elem(option, r, c).ok_or(ErrorKind::NA)?.clone())
+        });
     }
     let n = ctx.num(&i)?.trunc();
     if n < 1.0 || n as usize >= args.len() {
@@ -565,7 +566,7 @@ fn choose(ctx: &mut Ctx, args: &[Expr]) -> R {
     Ok(ctx.eval(&args[n as usize]))
 }
 
-fn offset(ctx: &mut Ctx, args: &[Value]) -> R {
+pub(crate) fn offset(ctx: &mut Ctx, args: &[Value]) -> R {
     let Value::Ref(a) = &args[0] else {
         return Err(args[0].error().unwrap_or(ErrorKind::Value));
     };

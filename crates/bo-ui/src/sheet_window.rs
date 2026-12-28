@@ -1010,7 +1010,7 @@ impl SheetWindow {
     }
 
     /// `x` of something `width` wide in the tab strip, counted from the side column A is on.
-    fn from_start(&self, x: f32, width: f32) -> f32 {
+    fn mirrored(&self, x: f32, width: f32) -> f32 {
         if self.view.rtl() {
             self.size.0 - self.pane_w() - x - width
         } else {
@@ -1020,7 +1020,7 @@ impl SheetWindow {
 
     /// Where the horizontal scroll bar begins in the tab strip, from the side of column A.
     fn hbar_x(&self) -> f32 {
-        let add = self.from_start(self.add_rect[0], self.add_rect[2]);
+        let add = self.mirrored(self.add_rect[0], self.add_rect[2]);
         ((self.size.0 - self.pane_w()) * 0.6)
             .round()
             .max(add + self.add_rect[2] + self.px(24.0))
@@ -1127,13 +1127,13 @@ impl SheetWindow {
             self.tab_label_widths.push((name.clone(), true, wb));
             let w = wr.max(wb);
             let tw = (w + self.px(17.6)).round();
-            self.tab_rects.push((i, self.from_start(x, tw), tw));
+            self.tab_rects.push((i, self.mirrored(x, tw), tw));
             x += tw;
         }
         let s = self.px(16.0);
         let ty = self.size.1 - self.status_h() - self.tabs_h();
         self.add_rect = [
-            self.from_start(x + self.px(11.2), s),
+            self.mirrored(x + self.px(11.2), s),
             ty + ((self.tabs_h() - s) / 2.0).round(),
             s,
             s,
@@ -2792,7 +2792,7 @@ impl SheetWindow {
         let (w, h) = (self.size.0 - self.pane_w(), self.size.1);
         let gt = self.grid_top();
         let tabs_y = h - self.status_h() - self.tabs_h();
-        let bar = self.from_start(w - self.sb_w(), self.sb_w());
+        let bar = self.mirrored(w - self.sb_w(), self.sb_w());
         p.fill_rect(bar, gt, self.sb_w(), tabs_y - gt, TABS_BG);
         let k = self.px(3.2);
         for (i, r) in self.arrow_rects().into_iter().enumerate() {
@@ -2858,7 +2858,7 @@ impl SheetWindow {
         let cy = (y + h / 2.0).round();
         for (i, dir) in [(0, -1.0_f32), (1, 1.0)] {
             let i = if self.view.rtl() { 1 - i } else { i };
-            let cx = self.from_start(self.px(20.0) + i as f32 * self.px(18.0), 0.0);
+            let cx = self.mirrored(self.px(20.0) + i as f32 * self.px(18.0), 0.0);
             p.path(
                 &[
                     PathSeg::M(cx - dir * k / 2.0, cy - k),

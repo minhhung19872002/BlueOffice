@@ -1,4 +1,6 @@
 //! Formulas of files without spilling results: `@` where one cell of a range is meant.
+// Tests may unwrap: a panic is a test failure.
+#![allow(clippy::unwrap_used)]
 
 use bo_formula::{Ranges, Saved, Value, Workbook};
 
@@ -50,7 +52,7 @@ fn text(v: &Value) -> String {
     match v {
         Value::Number(n) => n.to_string(),
         Value::Bool(b) => if *b { "True" } else { "False" }.into(),
-        Value::Text(t) => t.to_string(),
+        Value::Text(t) => String::clone(t),
         Value::Error(e) => e.as_str().into(),
         Value::Empty => "0".into(),
         v => format!("{v:?}"),

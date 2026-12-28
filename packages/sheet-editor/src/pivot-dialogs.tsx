@@ -25,7 +25,7 @@ import {
   type SheetHost,
 } from '@blueoffice/platform';
 import { Dialog } from '@blueoffice/ui';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { parseA1 } from './grid';
 import styles from './SheetEditor.module.css';
 

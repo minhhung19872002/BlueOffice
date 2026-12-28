@@ -855,6 +855,7 @@ impl Engine {
             r.format.can_undo |= can_undo;
             r.format.table = None;
             r.story = Some(StoryState {
+                areas: None,
                 kind: "textBox",
                 section: 0,
                 variant: HfVariant::Default,

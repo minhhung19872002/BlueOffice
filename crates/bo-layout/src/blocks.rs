@@ -950,25 +950,31 @@ pub(crate) fn stack_blocks(
     stack_blocks_impl(ctx, blocks, width, body, note_mark, false)
 }
 
-/// Stack a header or footer, whose floating frames do not advance its text flow. From
-/// compatibility mode 15 on its text flows around its own objects (measured, layout round 19:
-/// 66 headers).
+/// Stack a header or footer, whose floating frames do not advance its text flow; with `body`
+/// its paragraphs are numbered like the body's. From compatibility mode 15 on its text flows
+/// around its own objects (measured, layout round 19: 126 headers and 42 footers).
 pub(crate) fn stack_header_footer(
     ctx: &mut Ctx<'_>,
     blocks: &[Block],
     width: f32,
     setup: &bo_model::PageSetup,
+    header: bool,
+    body: bool,
 ) -> Result<Stack, LayoutError> {
     if !ctx.doc.modern_layout() {
-        return stack_blocks_impl(ctx, blocks, width, false, None, true);
+        return stack_blocks_impl(ctx, blocks, width, body, None, true);
     }
     let room = CellRoom {
         width,
         margins: (setup.margin_left.to_pt(), setup.margin_right.to_pt()),
         page: true,
+        tops: header.then(|| {
+            let top = setup.header.to_pt();
+            (-top, setup.margin_top.to_pt().abs() - top)
+        }),
     };
     stack_around(ctx, blocks, room, |ctx| {
-        stack_blocks_impl(ctx, blocks, width, false, None, true)
+        stack_blocks_impl(ctx, blocks, width, body, None, true)
     })
 }
 
@@ -2323,6 +2329,7 @@ pub(crate) fn layout_table(
                 width: (w - ml - mr).max(1.0),
                 margins: (ml, mr),
                 page: false,
+                tops: None,
             };
             let saved_background = ctx.background;
             let nested = std::mem::replace(&mut ctx.in_cell, true);

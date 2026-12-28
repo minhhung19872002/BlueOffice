@@ -800,7 +800,9 @@ fn plot(
                 t @ ("pos" | "val" | "percent" | "cust") => t,
                 _ => "auto",
             };
-            if p.of_pie.is_some() {
+            // The default is not written: PowerPoint refuses a presentation with `auto` as
+            // corrupt, though the schema allows it (observed).
+            if ty != "auto" {
                 let _ = write!(out, "<c:splitType val=\"{ty}\"/>");
             }
             if let Some(v) = split.pos.filter(|v| v.is_finite() && ty != "cust") {

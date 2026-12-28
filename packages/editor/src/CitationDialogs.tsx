@@ -49,6 +49,7 @@ export const CITATION_DIALOGS = [
   'insertCitation',
   // Insert citation, starting with a new source.
   'newSource',
+  'newPlaceholder',
   'manageSources',
   'insertBibliography',
 ] as const;
@@ -1027,6 +1028,89 @@ export function BibliographyDialog({
 }
 
 /** The dialog `which` of this file. */
+/** Insert Citation › Add New Placeholder: a citation whose source is filled in later. */
+function PlaceholderDialog({
+  run,
+  language,
+  onClose,
+}: {
+  run: Run;
+  language: string;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const [info, setInfo] = useState<CiteInfo | null>(null);
+  const [tag, setTag] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    void run({ cmd: 'citeState' }).then((r) => {
+      if (!live || !r?.cite) return;
+      setInfo(r.cite);
+      const free = placeholderTag(r.cite.sources.map((s) => s.tag));
+      setTag((now) => now || free);
+    });
+    return () => {
+      live = false;
+    };
+  }, [run]);
+  const name = tag.trim();
+  const apply = async () => {
+    const at = info?.citation;
+    const sources: CiteSource[] = info?.sources.some((s) => s.tag === name)
+      ? []
+      : [{ tag: name, kind: 'Book' }];
+    let r: EditResult | null;
+    if (at) {
+      if (sources.length) await run({ cmd: 'citeSaveSources', sources });
+      r = await run({ cmd: 'citeEdit', citation: { ...at, items: [...at.items, { tag: name }] } });
+    } else {
+      r = await run({
+        cmd: 'citeInsert',
+        citation: { items: [{ tag: name }], lcid: lcidOf(language) },
+        sources,
+      });
+    }
+    if (r?.error) setError(r.error);
+    else onClose();
+  };
+  return (
+    <Dialog
+      open
+      onOpenChange={(v) => !v && onClose()}
+      title={t('cite.placeholderTitle')}
+      width={360}
+      testId="cite-placeholder-dialog"
+      footer={
+        <>
+          <Cancel onClick={onClose} />
+          <Primary
+            testId="cite-placeholder-ok"
+            label={t('dlg.ok')}
+            disabled={!name}
+            onClick={() => void apply()}
+          />
+        </>
+      }
+    >
+      <label className={editorStyles.field}>
+        <span>{t('cite.placeholderName')}</span>
+        <input
+          data-testid="cite-placeholder-name"
+          data-autofocus
+          value={tag}
+          onChange={(e) => setTag(e.target.value)}
+        />
+      </label>
+      {error && (
+        <div className={styles.error} role="alert">
+          {t(errorKey(error))}
+        </div>
+      )}
+    </Dialog>
+  );
+}
+
 export function CitationDialog({
   which,
   run,
@@ -1054,6 +1138,8 @@ export function CitationDialog({
           onClose={onClose}
         />
       );
+    case 'newPlaceholder':
+      return <PlaceholderDialog run={run} language={language} onClose={onClose} />;
     case 'manageSources':
       return (
         <SourceManagerDialog

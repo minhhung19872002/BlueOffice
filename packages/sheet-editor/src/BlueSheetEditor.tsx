@@ -4573,7 +4573,8 @@ function SheetEditorInner({
     statusBar.shown('capsLock') || statusBar.shown('numLock') || statusBar.shown('scrollLock'),
   );
   const accessibility = useAccessibilityState({
-    check: async () => host?.exec<InspectReport>({ cmd: 'inspect' }) ?? null,
+    check: async () =>
+      host?.exec<InspectReport>({ cmd: 'inspect', accessibilityOnly: true }) ?? null,
     revision,
     document: loadSeq,
     enabled: !!info && statusBar.shown('accessibility'),

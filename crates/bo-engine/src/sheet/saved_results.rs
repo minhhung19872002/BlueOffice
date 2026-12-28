@@ -7,7 +7,7 @@
 //!   both. A program that edits the file writes its own name there; or
 //! * by a current version of the reference spreadsheet (§18.2.2 `calcPr/@calcId`).
 //!
-//! `AppVersion` is `01.nnnn` with [`bo_formula::RESULTS_VERSION`]; `00.0000` is written when
+//! `AppVersion` is `01.nnnn` with [`bo_formula::RESULTS_VERSION`]; `00.0003` is written when
 //! some result in the file was not calculated here (manual calculation, or a doubtful file
 //! converted without calculating it).
 
@@ -17,7 +17,7 @@ use bo_sheet::live::LiveCalc;
 
 /// `Application` of the files BlueSheet writes.
 const APPLICATION: &str = "BlueSheet";
-const NOT_CALCULATED: &str = "00.0000";
+const NOT_CALCULATED: &str = "00.0003";
 
 fn current_version() -> String {
     format!("01.{:04}", bo_formula::RESULTS_VERSION)

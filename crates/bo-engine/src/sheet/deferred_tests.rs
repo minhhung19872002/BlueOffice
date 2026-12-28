@@ -466,7 +466,7 @@ fn doubtful_results_are_not_vouched_for() {
     e.set_inputs(0, &[(0, 0, "3".to_owned())]).unwrap();
     assert!(e.live.needs_calculation());
     let saved = e.save("xlsx", 0).unwrap();
-    assert_eq!(written_by(&saved).1, "00.0000");
+    assert_eq!(written_by(&saved).1, "00.0003");
     assert!(!deferred(&open_in_an_app(&saved)));
     run(&mut e, &json!({"cmd": "calculate"})).unwrap();
     let saved = e.save("xlsx", 0).unwrap();

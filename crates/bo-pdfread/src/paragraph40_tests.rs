@@ -160,3 +160,28 @@ fn the_line_distance_is_that_of_all_lines() {
     assert_eq!(e.lines, 4);
     assert!((e.pitch - 40.0 / 3.0).abs() < 0.05, "{}", e.pitch);
 }
+
+#[test]
+fn words_set_with_gaps_keep_them_when_edited() {
+    // TeX: no space characters, the gaps are in the array.
+    let mut doc = page(
+        "BT /F1 12 Tf 60 250 Td [(Pro)15(vided)-250(proper)-250(works)]TJ ET \
+         BT /F1 12 Tf 6 Tc 60 200 Td (SPACED) Tj ET",
+    );
+    let mut e = edit(&mut doc, "Provided");
+    let text: String = e.text.iter().collect();
+    assert_eq!(text, "Provided proper works");
+    assert_eq!(e.char_boxes.len(), e.text.len());
+    // A letter the font lacks takes its word only to another font.
+    let at = e.insert(9, "\u{1eab} ");
+    doc.block_edit_update(&mut e).expect("updates");
+    doc.end_block_edit(&e);
+    assert_eq!(at, 11);
+    assert_ne!(e.style_of[9], e.style_of[0]);
+    assert_eq!(e.style_of[11], e.style_of[0]);
+    let gap = e.char_boxes[11][0] - e.char_boxes[7][2];
+    assert!(gap > 8.0, "two gaps and a letter: {gap}");
+    let objs = doc.page_objects(0).expect("objects");
+    let all: Vec<String> = text_blocks(&objs).into_iter().map(|b| b.text).collect();
+    assert!(all.iter().any(|t| t == "SPACED"), "{all:?}");
+}

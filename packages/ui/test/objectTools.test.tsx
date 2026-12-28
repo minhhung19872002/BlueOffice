@@ -86,6 +86,14 @@ describe('insert object dialog', () => {
     await waitFor(() => expect(sent).toEqual([{ cmd: 'oleInsert' }]));
   });
 
+  it('inserts a spreadsheet and opens its cells', async () => {
+    const { sent, hub } = setup();
+    act(() => hub.get()?.['object.newSheet']());
+    await waitFor(() =>
+      expect(sent).toEqual([{ cmd: 'oleInsert' }, { cmd: 'oleInfo', cells: true }]),
+    );
+  });
+
   it('embeds or links a chosen file with a range', async () => {
     const { sent, hub } = setup({ readPath: () => Promise.resolve(new Uint8Array()) });
     act(() => hub.get()?.['object.insert']());

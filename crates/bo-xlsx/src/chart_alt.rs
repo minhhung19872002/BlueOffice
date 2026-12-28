@@ -27,22 +27,19 @@ fn with_descr(xml: &str, descr: &str) -> String {
         let tag = &rest[at..at + len];
         out.push_str(&rest[..at]);
         // The values are escaped: a quote in the tag ends one.
-        match tag.find(" descr=\"") {
-            Some(s) => {
-                let value = s + " descr=\"".len();
-                let end = tag[value..].find('"').map_or(tag.len(), |e| value + e + 1);
-                out.push_str(&tag[..s]);
-                out.push_str(descr);
-                out.push_str(&tag[end..]);
-            }
-            None => {
-                let (head, close) = tag
-                    .strip_suffix('/')
-                    .map_or((tag, ""), |t| (t.trim_end(), "/"));
-                out.push_str(head);
-                out.push_str(descr);
-                out.push_str(close);
-            }
+        if let Some(s) = tag.find(" descr=\"") {
+            let value = s + " descr=\"".len();
+            let end = tag[value..].find('"').map_or(tag.len(), |e| value + e + 1);
+            out.push_str(&tag[..s]);
+            out.push_str(descr);
+            out.push_str(&tag[end..]);
+        } else {
+            let (head, close) = tag
+                .strip_suffix('/')
+                .map_or((tag, ""), |t| (t.trim_end(), "/"));
+            out.push_str(head);
+            out.push_str(descr);
+            out.push_str(close);
         }
         rest = &rest[at + len..];
     }

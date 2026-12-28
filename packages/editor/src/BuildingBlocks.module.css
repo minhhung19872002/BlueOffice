@@ -72,6 +72,10 @@
   border-top: 1px solid var(--bo-border);
 }
 
+.actions .nested {
+  padding-inline-start: 24px;
+}
+
 .stacked button {
   display: block;
   width: 100%;

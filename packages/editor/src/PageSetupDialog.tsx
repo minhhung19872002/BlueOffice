@@ -16,7 +16,8 @@ import {
 import { useEffect, useState } from 'react';
 import type { Run } from './dialogControls';
 import own from './dialogControls.module.css';
-import { PAPER, paperOf } from './DocDialogs';
+import { marginsOf, PAPER, paperOf } from './DocDialogs';
+import { saveLastMargins } from './pageDefaults';
 import { setupOf } from './Ruler';
 
 type Scope = 'section' | 'document' | 'forward';
@@ -153,7 +154,16 @@ export function PageSetupDialog({
         : 'normal';
   // Facing pages: inside and outside instead of left and right.
   const facing = multiple === 'mirror' || multiple === 'book';
-  const send = () => run({ cmd: 'setPageSetup', setup: { ...s, ...changed }, scope });
+  const send = () => {
+    const before = setupOf(format);
+    const typed = (['marginTop', 'marginBottom', 'marginLeft', 'marginRight'] as const).some(
+      (k) => before?.[k] !== s[k],
+    );
+    if (typed && marginsOf(s) === 'custom') {
+      saveLastMargins({ ...s, mirrorMargins: x.mirrorMargins });
+    }
+    return run({ cmd: 'setPageSetup', setup: { ...s, ...changed }, scope });
+  };
   const length = (
     id: 'marginTop' | 'marginBottom' | 'marginLeft' | 'marginRight' | 'header' | 'footer',
     label: string,

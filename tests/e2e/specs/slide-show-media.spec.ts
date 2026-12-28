@@ -350,6 +350,26 @@ test('plays embedded media, shows the poster otherwise, inserts audio and keeps 
   await page.locator('[data-testid^="media-play-"]').last().click();
   await expect(page.getByTestId('media-audio')).toHaveCount(0);
 
+  // The player under the selected clip: a step forward, a bookmark there, chosen and removed.
+  const bar = page.getByTestId('media-bar');
+  await bar.getByTestId('media-bar-position').fill('0');
+  await bar.getByTestId('media-bar-forward').click();
+  await expect(bar.getByTestId('media-bar-clock')).toHaveText(/^0:00\.[23]$/);
+  await page.getByRole('tab', { name: 'Phát lại' }).click();
+  const remove = page.locator('[data-command="media.bookmarkRemove"]');
+  await expect(remove).toBeDisabled();
+  await page.locator('[data-command="media.bookmarkAdd"]').click();
+  const mark = bar.getByTestId('media-bar-bookmark');
+  await expect(mark).toHaveAttribute('aria-pressed', 'true');
+  await test
+    .info()
+    .attach('media-bar', { body: await page.screenshot(), contentType: 'image/png' });
+  await bar.getByTestId('media-bar-back').click();
+  await expect(remove).toBeDisabled();
+  await mark.click();
+  await remove.click();
+  await expect(mark).toHaveCount(0);
+
   await page.keyboard.press('F5');
   const stage = page.getByTestId('show-stage');
   await expect(stage.getByTestId('media-audio')).toHaveAttribute('data-ready', 'true');

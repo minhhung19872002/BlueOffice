@@ -1368,6 +1368,7 @@
   padding: 4px 6px;
   font-weight: 600;
   background: var(--frame-head, transparent);
+  border-bottom: 1px solid var(--frame-rule, transparent);
   color: var(--frame-head-text, inherit);
   cursor: move;
   user-select: none;

@@ -546,7 +546,7 @@ import {
 import { AdvancedFilterDialog, SortDialog, SortWarningDialog } from './sortFilter';
 import { hexOf, SheetColorMenu, SheetRoot, useSheetTheme } from './themeColor';
 import { NameList } from './NameList';
-import { chartFormatTab } from './chartFormatTab';
+import { useChartFormatTab } from './chartFormatTab';
 import { axisFields, canGroupField, detailFields, registerPivotCommands } from './pivotCommands';
 import { PivotDetailDialog, PivotOptionsDialog, PivotPagesDialog } from './pivotOptions';
 import { lastMargins } from './lastMargins';
@@ -4019,39 +4019,6 @@ function SheetEditorInner({
   const [finding, setFinding] = useState<{ replace: boolean } | null>(null);
   const [findMemory] = useState(() => new FindMemory());
   const [functionLink] = useState(() => new FunctionLink());
-  useEffect(() => {
-    gridLink.attach({
-      selectRanges,
-      show: (to, ranges) => void goToRanges(to, ranges),
-      goTo: (to, ranges) => {
-        const from = toRange(rangeOf(selection));
-        placesBefore.add(rangesFormula(info?.sheets[sheet]?.name ?? '', [from]).slice(1));
-        focusInput();
-        void goToRanges(to, ranges, opening.begin());
-      },
-      paste: pasteAs,
-      type: (s, text) => proposeFormula(s.selection.active, text, text.length, text.length),
-      pickList: openPickList,
-      openLink: (row, col) => followLink(row, col),
-      selectSheet: (by) => {
-        const tabs = groupable(info?.sheets ?? []);
-        const now = grouped.length > 1 ? grouped : [sheet];
-        const to = tabs[tabs.indexOf(sheet) + by];
-        if (to === undefined) return;
-        // Back over sheets selected already the group gets smaller.
-        const next = now.includes(to)
-          ? now.filter((i) => i !== sheet)
-          : [...now, to].sort((a, b) => a - b);
-        sheetGroup.set(next);
-        goSheet(to);
-      },
-      switchWindow: (by) => {
-        const to = windowPeers[by > 0 ? 0 : windowPeers.length - 1];
-        if (to) windowSwitch(to.id);
-      },
-    });
-  });
-
   /** Where Find starts; several selected cells are searched alone. */
   const findPlace = useMemo(() => {
     const r = rangeOf(shownSelection(selection, merges));
@@ -4573,7 +4540,8 @@ function SheetEditorInner({
     statusBar.shown('capsLock') || statusBar.shown('numLock') || statusBar.shown('scrollLock'),
   );
   const accessibility = useAccessibilityState({
-    check: async () => host?.exec<InspectReport>({ cmd: 'inspect' }) ?? null,
+    check: async () =>
+      host?.exec<InspectReport>({ cmd: 'inspect', accessibilityOnly: true }) ?? null,
     revision,
     document: loadSeq,
     enabled: !!info && statusBar.shown('accessibility'),
@@ -8701,6 +8669,38 @@ function SheetEditorInner({
       else setStatus(t('sheetLink.refused', { target: link.location }));
     }
   };
+  useEffect(() => {
+    gridLink.attach({
+      selectRanges,
+      show: (to, ranges) => void goToRanges(to, ranges),
+      goTo: (to, ranges) => {
+        const from = toRange(rangeOf(selection));
+        placesBefore.add(rangesFormula(info?.sheets[sheet]?.name ?? '', [from]).slice(1));
+        focusInput();
+        void goToRanges(to, ranges, opening.begin());
+      },
+      paste: pasteAs,
+      type: (s, text) => proposeFormula(s.selection.active, text, text.length, text.length),
+      pickList: openPickList,
+      openLink: (row, col) => followLink(row, col),
+      selectSheet: (by) => {
+        const tabs = groupable(info?.sheets ?? []);
+        const now = grouped.length > 1 ? grouped : [sheet];
+        const to = tabs[tabs.indexOf(sheet) + by];
+        if (to === undefined) return;
+        // Back over sheets selected already the group gets smaller.
+        const next = now.includes(to)
+          ? now.filter((i) => i !== sheet)
+          : [...now, to].sort((a, b) => a - b);
+        sheetGroup.set(next);
+        goSheet(to);
+      },
+      switchWindow: (by) => {
+        const to = windowPeers[by > 0 ? 0 : windowPeers.length - 1];
+        if (to) windowSwitch(to.id);
+      },
+    });
+  });
   const endDrag = useRef<(e: MouseEvent) => void>(() => {});
   const onDragEnd = (e: MouseEvent) => {
     const d = drag.current;
@@ -9200,6 +9200,23 @@ function SheetEditorInner({
     });
   }, [wordArtHub, view, sheet, exec, t, selectShapes, focusInput]);
 
+  const chartFormat = useChartFormatTab({
+    t,
+    tr: t,
+    item: ribbonItem,
+    language: i18n.language,
+    sheet,
+    chart,
+    elements: chartInfo?.elements ?? null,
+    element: chartElement,
+    onElement: setChartElement,
+    paneOpen: chartFormatOpen,
+    palette: shapeFormat.palette,
+    box: shapeObjects[0]?.rect ?? null,
+    apply: sendChartElements,
+    exec,
+    focusGrid: focusInput,
+  });
   const ribbonTabs: RibbonTab[] = useMemo(() => {
     const item = ribbonItem;
     const s = 16;
@@ -9702,23 +9719,7 @@ function SheetEditorInner({
           ...templates,
         ],
       },
-      chartFormatTab({
-        t,
-        tr: t,
-        item: ribbonItem,
-        language: i18n.language,
-        sheet,
-        chart,
-        elements: chartInfo?.elements ?? null,
-        element: chartElement,
-        onElement: setChartElement,
-        paneOpen: chartFormatOpen,
-        palette: shapeFormat.palette,
-        box: shapeObjects[0]?.rect ?? null,
-        apply: sendChartElements,
-        exec,
-        focusGrid: focusInput,
-      }),
+      ...(chartFormat ? [chartFormat] : []),
     ];
   }, [
     drawing.state,
@@ -9729,10 +9730,7 @@ function SheetEditorInner({
     state,
     ribbonItem,
     shapeFormat.tabs,
-    shapeFormat.palette,
-    chartElement,
-    sendChartElements,
-    shapeObjects,
+    chartFormat,
     i18n.language,
     run,
     chart,

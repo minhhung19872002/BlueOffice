@@ -1483,7 +1483,45 @@ fn refresh_cache(
     for (s, i) in list {
         render(wb, s, i, labels)?;
     }
-    Ok(())
+    crate::slicer::settle(wb, cache_id, labels)
+}
+
+/// The number of a number or date value.
+pub(crate) fn number_of(wb: &Workbook, v: &CellValue) -> Option<f64> {
+    group::number_of(v, date_system(wb))
+}
+
+/// The items of field `field` of cache `cache_id` some record has that passes the other filters
+/// of one of the pivot tables `names`; `None` when the records are not loaded.
+pub(crate) fn items_with_data(
+    wb: &Workbook,
+    cache_id: u32,
+    field: u32,
+    names: &[String],
+    labels: &PivotLabels,
+) -> Result<Option<HashSet<u32>>, String> {
+    let Some(cache) = (wb.pivot_caches.iter())
+        .find(|c| c.cache_id == cache_id && c.dirty && !c.records.is_empty())
+        .filter(|_| !crate::datamodel::pivot::is_model_cache(wb, cache_id))
+    else {
+        return Ok(None);
+    };
+    let mut out = HashSet::new();
+    for (s, i) in users(wb, cache_id) {
+        let pt = &wb.sheets[s].pivots[i];
+        if !names.contains(&pt.name) {
+            continue;
+        }
+        let mut spec = PivotSpec::of_in(wb, pt);
+        spec.filters.retain(|f| f.field != field);
+        if let Some(f) = spec.fields.get_mut(field as usize) {
+            f.hidden.clear();
+        }
+        spec.slicer_fields.push(field);
+        let engine = compute::Engine::with_measures(cache, &spec, labels, date_system(wb), None)?;
+        out.extend(engine.passing_items(field));
+    }
+    Ok(Some(out))
 }
 
 /// Refresh every pivot cache in use (each once).
@@ -1573,7 +1611,8 @@ pub fn update_pivot(
         spec.apply(pt);
         pt.location = CellRange::single(CellRef::new(new_body_row, body.col));
     }
-    render(wb, sheet, index, labels)
+    render(wb, sheet, index, labels)?;
+    crate::slicer::settle(wb, cache_id, labels)
 }
 
 /// How to group the items of a field.

@@ -6,7 +6,7 @@ import { shapeTool } from '../src/shapeFormat/catalog';
 
 const box = { x: 100, y: 200, w: 80, h: 40 };
 
-function setup(more: Partial<DrawingInfo> = {}) {
+function setup(more: Partial<DrawingInfo> = {}, story?: string) {
   const sent: Record<string, unknown>[] = [];
   const turns: unknown[] = [];
   const drawing = { para: 0, at: 4, page: 0, ...box, textBox: false, anchored: true, ...more };
@@ -20,6 +20,7 @@ function setup(more: Partial<DrawingInfo> = {}) {
         selection: { anchor: { p: 0, o: 4 }, focus: { p: 0, o: 7 } },
         ...(c.cmd === 'historyLen' ? { count: 3 } : {}),
         drawing,
+        ...(story ? { story: { kind: story } } : {}),
       } as unknown as EditResult;
     },
   };
@@ -132,5 +133,20 @@ describe('drawing the shapes of the gallery', () => {
       width: 80,
       height: 40,
     });
+  });
+
+  // A click in the text would close the header: what is drawn belongs to the header.
+  it('draws into the header that is open, wherever it is drawn', async () => {
+    const { c, sent, mouse } = setup({}, 'header');
+    await c.run({ cmd: 'state' });
+    sent.length = 0;
+    c.armDraw(shapeTool('heart'), () => {});
+    mouse('down', 100, 300);
+    mouse('up', 180, 340);
+    await c.idle();
+    const names = sent.map((s) => s.cmd);
+    expect(names).toContain('insertShape');
+    expect(names).not.toContain('click');
+    expect(sent.find((s) => s.cmd === 'setDrawingFrame')).toMatchObject({ dx: 0, dy: 100 });
   });
 });

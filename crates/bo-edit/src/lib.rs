@@ -1262,7 +1262,11 @@ impl Tx<'_> {
         let Some(mut tr) = self.track.take() else {
             return Err(EditError::BadPosition);
         };
-        let mark = tr.mark();
+        // Objects without a place in the text were marked just before: one revision with them.
+        let mark = match self.mark_of_unseen(a, b, &tr) {
+            Some(m) => m,
+            None => tr.mark(),
+        };
         let res = (|| {
             let paths = self.paths();
             let mut end = b;
@@ -1296,6 +1300,22 @@ impl Tx<'_> {
         })();
         self.track = Some(tr);
         res
+    }
+
+    /// The newest revision, when it is the deletion of an object that takes no place in the text
+    /// of `a..b` ([`marks::unseen_object`]).
+    fn mark_of_unseen(&self, a: Pos, b: Pos, tr: &Tracker) -> Option<RevMark> {
+        (a.para..=b.para).find_map(|id| {
+            let (_, _, atoms) = self.atoms(id).ok()?;
+            atoms.into_iter().find_map(|(p, c)| {
+                p.del.filter(|m| {
+                    m.info.id == tr.next_id
+                        && m.info.author == tr.author
+                        && !m.moved
+                        && marks::unseen_object(&c)
+                })
+            })
+        })
     }
 
     fn untracked_delete(&mut self, a: Pos, b: Pos) -> Result<Pos> {

@@ -213,6 +213,52 @@ fn documents() {
     assert_eq!(bad.join("\n"), "");
 }
 
+/// A tracked deletion keeps everything in the file until it is accepted.
+#[test]
+fn tracked_deletions() {
+    let mut bad = Vec::new();
+    for name in [
+        "doc/images-02-anchored-wrap.docx",
+        "doc/notes-01-footnotes.docx",
+        "doc/notes-02-endnotes.docx",
+        "doc/r13-22-smartart.docx",
+        "doc/r13-23-bieu-do.docx",
+        "doc/r14-19-ole-embedded-sheet.docx",
+        "doc/unknown-02-alternate-content.docx",
+    ] {
+        let had = listed(&marked(&corpus(name)));
+        let mut e = Engine::with_bundled_fonts();
+        e.open(&had, "a.docx").unwrap();
+        let mut run = |c: Value| ok(&e.command_json(&c.to_string()).unwrap());
+        run(json!({"cmd":"setTrackChanges","on":true}));
+        run(json!({"cmd":"selectAll"}));
+        run(json!({"cmd":"deleteBackward"}));
+        run(json!({"cmd":"setTrackChanges","on":false}));
+        let kept = e.save_docx().unwrap();
+        sound(name, &kept);
+        let content = |b: &[u8]| -> Vec<String> {
+            let all = found(b).into_iter();
+            all.filter(|n| !n.starts_with("/docProps/")).collect()
+        };
+        if content(&kept) != content(&had) {
+            bad.push(format!(
+                "{name}: before accepting: {:?} became {:?}",
+                content(&had),
+                content(&kept)
+            ));
+        }
+        ok(&e.command_json(r#"{"cmd":"acceptAllRevisions"}"#).unwrap());
+        let gone = e.save_docx().unwrap();
+        assert_eq!(aside(e.save_docx_later().unwrap()), gone, "{name}");
+        sound(name, &gone);
+        let left = content(&gone);
+        if !left.is_empty() {
+            bad.push(format!("{name}: after accepting: {left:?}"));
+        }
+    }
+    assert_eq!(bad.join("\n"), "");
+}
+
 #[test]
 fn presentations() {
     let mut bad = Vec::new();

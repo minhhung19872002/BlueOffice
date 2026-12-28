@@ -2045,6 +2045,7 @@ fn draw_shape_text(
         stacked: false,
         east: false,
         whole: warp.is_some() || solid.is_some(),
+        document: cx.pres.document,
     };
     // §21.1.2.1.3 normAutofit: diagrams are laid out anew for every size, without scales.
     let mut bp = bp;
@@ -2201,6 +2202,7 @@ fn with_shape_text<T>(
         stacked: false,
         east: false,
         whole: false,
+        document: pres.document,
     };
     f(tb, &bp, &stack, rect, &env)
 }
@@ -2533,6 +2535,7 @@ fn draw_chart_frame(
         stacked: false,
         east: false,
         whole: false,
+        document: cx.pres.document,
     };
     let stack = TextStyleStack::default();
     let color = |c: Option<&ChartColor>, i: usize| -> Rgba {
@@ -2783,6 +2786,7 @@ pub fn notes_text(
         stacked: false,
         east: false,
         whole: false,
+        document: pres.document,
     };
     let rect = [0.0, 0.0, width.max(1.0), 1.0e7];
     let geom = crate::text_layout::text_geometry(tb, &bp, &stack, rect, &env, fonts);

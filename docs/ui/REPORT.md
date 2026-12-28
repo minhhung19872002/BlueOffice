@@ -1886,3 +1886,7 @@ chính bản đối chiếu ghi), đo trước khi sửa gì: 96,13 % dòng cùn
 7. **Chân trang quanh hình đặt theo trang hay lề** (84 chân trang): từ chế độ 15, chân trang đứng ở chỗ nó có khi không có các hình ấy rồi chữ chảy
    quanh từ đó, có thể xuống quá mép trang; chế độ 14 không chảy quanh.
 8. **Khung cao theo chữ** (`spAutoFit`, 288 khung, 4 phông, 6 cỡ, 3 kiểu giãn dòng): đã khớp, không sửa.
+9. **Chữ trong sơ đồ và nhóm hình của tài liệu** (một nhóm 90 khung, 4 phông; sơ đồ của ba tệp mẫu): theo quy tắc của tài liệu, không theo trang trình chiếu.
+   Dòng cao bằng dòng của chính phông (trang trình chiếu: 1,2 × cỡ chữ), phần thêm của giãn dòng nằm dưới dòng, chữ cao hơn khung bắt đầu từ mép trên
+   dù canh giữa hay dưới, bề rộng dòng không làm tròn lên 1/8 pt. Nhóm hình còn thụt chữ thêm nửa nét viền và theo giãn dòng, khoảng cách ghi trong
+   đoạn; sơ đồ thì không thụt. Tài liệu không có chủ đề: chữ sơ đồ dùng Arial. Chưa làm: giãn dòng lấy từ kiểu đoạn cho chữ trong nhóm hình.

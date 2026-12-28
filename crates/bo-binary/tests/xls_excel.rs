@@ -156,34 +156,24 @@ fn a_filter_without_its_hidden_name() {
 fn turned_and_mirrored_shapes() {
     let path = format!("{}/tests/data/xls-turned.xls", env!("CARGO_MANIFEST_DIR"));
     let file = std::fs::read(path).unwrap();
-    // metroBlob, the element of a newer version, under a number nobody reads: the shapes are
-    // read from their properties then, as those of older programs.
-    let mut old = file.clone();
-    for at in 0..old.len() - 1 {
-        if old[at..at + 2] == [0xA9, 0xC3] {
-            old[at] = 0xFE;
-        }
-    }
-    assert!(old != file);
-    for file in [file, old] {
-        let wb = read_xls(&file).unwrap();
-        assert!(!wb.lost.contains(&Lost::Shapes));
-        let drawn = &wb.sheets[0].drawn;
-        assert_eq!(drawn.len(), 36);
-        for (n, d) in drawn.iter().enumerate() {
-            let Object::Element(xml) = &d.object else {
-                panic!("a shape");
-            };
-            let angle = [0, 30, 60, 90, 135, 200, 270, 300, 330][n % 9];
-            let (h, v) = [(0, 0), (1, 0), (0, 1), (1, 1)][n / 9];
-            has(xml, &[&format!(r#"name="r{angle}h{h}v{v}""#)]);
-            let turned = format!(r#" rot="{}""#, angle * 60_000);
-            assert_eq!(xml.contains(&turned), angle != 0, "{xml}");
-            assert_eq!(xml.contains(r#" flipH="1""#), h == 1, "{xml}");
-            assert_eq!(xml.contains(r#" flipV="1""#), v == 1, "{xml}");
-            // At 135° the anchor is that of the shape on its side when it is mirrored once.
-            let on_side = matches!(angle, 60 | 90 | 270 | 300) || angle == 135 && h != v;
-            assert_eq!(d.on_its_side, on_side, "{angle} {h} {v}");
-        }
+    // The file has no metroBlob: the shapes are read from their properties.
+    let wb = read_xls(&file).unwrap();
+    assert!(!wb.lost.contains(&Lost::Shapes));
+    let drawn = &wb.sheets[0].drawn;
+    assert_eq!(drawn.len(), 36);
+    for (n, d) in drawn.iter().enumerate() {
+        let Object::Element(xml) = &d.object else {
+            panic!("a shape");
+        };
+        let angle = [0, 30, 60, 90, 135, 200, 270, 300, 330][n % 9];
+        let (h, v) = [(0, 0), (1, 0), (0, 1), (1, 1)][n / 9];
+        has(xml, &[&format!(r#"name="r{angle}h{h}v{v}""#)]);
+        let turned = format!(r#" rot="{}""#, angle * 60_000);
+        assert_eq!(xml.contains(&turned), angle != 0, "{xml}");
+        assert_eq!(xml.contains(r#" flipH="1""#), h == 1, "{xml}");
+        assert_eq!(xml.contains(r#" flipV="1""#), v == 1, "{xml}");
+        // At 135° the anchor is that of the shape on its side when it is mirrored once.
+        let on_side = matches!(angle, 60 | 90 | 270 | 300) || angle == 135 && h != v;
+        assert_eq!(d.on_its_side, on_side, "{angle} {h} {v}");
     }
 }

@@ -102,26 +102,27 @@ impl SheetEngine {
 }
 
 #[cfg(all(test, feature = "bundled-fonts"))]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 
-    fn opened(name: &str) -> SheetEngine {
-        let path = format!(
-            "{}/../../tests/corpus/sheet/{name}",
-            env!("CARGO_MANIFEST_DIR")
-        );
+    fn opened(name: &str, bytes: &[u8]) -> SheetEngine {
         let mut e = SheetEngine::with_bundled_fonts();
-        e.open(&std::fs::read(path).unwrap(), name).unwrap();
+        e.open(bytes, name).unwrap();
         e
     }
 
+    const BOX_PLOT: &[u8] =
+        include_bytes!("../../../../tests/corpus/sheet/writer-chartex-box-1.xlsx");
+    const CHARTS: &[u8] = include_bytes!("../../../../tests/corpus/sheet/charts-1.xlsx");
+
     #[test]
     fn a_box_plot_is_a_picture_in_an_ods_file() {
-        let mut e = opened("writer-chartex-box-1.xlsx");
+        let mut e = opened("box.xlsx", BOX_PLOT);
         let bytes = e.save("ods", 0).unwrap();
         let doc = bo_odf::read_ods(&bytes).unwrap();
         let sheet = doc.sheets.iter().find(|s| !s.images.is_empty()).unwrap();
-        assert!(sheet.charts.is_empty());
+        assert_eq!(sheet.charts, []);
         let (path, png) = &doc.files[0];
         assert_eq!(*path, sheet.images[0].href);
         let shown = bo_raster::decode_png_rgba(png).unwrap();
@@ -134,9 +135,9 @@ mod tests {
 
     #[test]
     fn a_usual_chart_stays_one() {
-        let bytes = opened("charts-1.xlsx").save("ods", 0).unwrap();
+        let bytes = opened("charts.xlsx", CHARTS).save("ods", 0).unwrap();
         let doc = bo_odf::read_ods(&bytes).unwrap();
-        assert!(doc.files.is_empty());
+        assert_eq!(doc.files, []);
         assert_ne!(doc.sheets[0].charts, []);
         let mut back = SheetEngine::with_bundled_fonts();
         back.open(&bytes, "charts-1.ods").unwrap();

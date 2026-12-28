@@ -304,6 +304,8 @@ impl Writer<'_> {
     ) {
         let l = paras(blocks);
         let mut runs: Vec<Vec<Run>> = Vec::new();
+        // Lines and the height they take on a sheet, where a line is a little higher.
+        let (mut lines, mut need) = (0, 2.0);
         for p in &l {
             let own = with_mark(p);
             let Some(style) = own.first().map(|r| r.style.clone()) else {
@@ -317,8 +319,19 @@ impl Writer<'_> {
                     style,
                 };
                 runs.extend(std::iter::repeat_n(vec![blank], n));
+                lines += n;
+                need += (1.28 * p.size + 0.3) * n as f32;
             }
+            lines += p.lines;
+            need += (1.28 * p.size + 0.3) * p.lines as f32;
             runs.push(own);
+        }
+        if lines > 1 {
+            let of = at.1..(at.1 + span.1).min(self.rows.len());
+            let have: f32 = self.rows[of.clone()].iter().map(|r| r.0).sum();
+            if let Some(r) = self.rows[of].last_mut() {
+                r.0 = (r.0 + (need - have).max(0.0)).min(HIGHEST);
+            }
         }
         let whole: String = runs.iter().flatten().map(|r| r.text.as_str()).collect();
         let num = if runs.len() == 1 {

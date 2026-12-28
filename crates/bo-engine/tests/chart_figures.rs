@@ -44,7 +44,9 @@ impl App {
         for (c, v) in (1..).zip(data) {
             sheet.set_input(0, 0, c, &format!("S{c}")).unwrap();
             for (r, v) in (1..).zip(*v) {
-                sheet.set_input(0, r, c, &v.to_string()).unwrap();
+                // Typed as in Vietnamese.
+                let v = v.to_string().replace('.', ",");
+                sheet.set_input(0, r, c, &v).unwrap();
             }
         }
         let range = json!({"r0": 0, "c0": 0, "r1": rows, "c1": data.len()});
@@ -122,7 +124,7 @@ fn cells(wb: &Workbook, reference: &str) -> Vec<String> {
     (r0..=r1)
         .map(|r| match &sheet.unwrap().cell(r, c).unwrap().value {
             CellValue::Number(v) => v.to_string(),
-            CellValue::Text(t) => t.to_string(),
+            CellValue::Text(t) => t.clone(),
             v => format!("{v:?}"),
         })
         .collect()

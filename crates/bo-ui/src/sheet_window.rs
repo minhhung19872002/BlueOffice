@@ -401,6 +401,8 @@ pub struct SheetWindow {
     hdrag: Option<f32>,
     /// Scroll bar geometry: (track rect, thumb start, thumb length) for both bars.
     vbar: ([f32; 4], f32, f32),
+    /// Whether the window was laid out for a right-to-left sheet.
+    laid_rtl: bool,
     hbar: ([f32; 4], f32, f32),
     /// The pointer went down in the grid.
     grid_press: bool,
@@ -626,6 +628,7 @@ impl SheetWindow {
             vdrag: None,
             hdrag: None,
             vbar: ([0.0; 4], 0.0, 0.0),
+            laid_rtl: false,
             hbar: ([0.0; 4], 0.0, 0.0),
             grid_press: false,
             name_rect: [0.0; 4],
@@ -991,20 +994,36 @@ impl SheetWindow {
         let tabs_y = h - self.status_h() - self.tabs_h();
         let x = w - self.sb_w() + m;
         let hy = (tabs_y + (self.tabs_h() - b) / 2.0).round();
-        let hx = self.hbar_x();
+        let (left, right) = (self.hbar_x(), w - self.sb_w() - b);
+        // On a right-to-left sheet the tabs start on the right, the bars stand on the left.
+        let (x, left, right) = if self.view.rtl() {
+            (w - x - b, w - right - b, w - left - b)
+        } else {
+            (x, left, right)
+        };
         [
             [x, gt + 2.0, b, b],
             [x, tabs_y - 2.0 - b, b, b],
-            [hx, hy, b, b],
-            [w - self.sb_w() - b, hy, b, b],
+            [left, hy, b, b],
+            [right, hy, b, b],
         ]
     }
 
-    /// Left edge of the horizontal scroll bar in the tab strip.
+    /// `x` of something `width` wide in the tab strip, counted from the side column A is on.
+    fn from_start(&self, x: f32, width: f32) -> f32 {
+        if self.view.rtl() {
+            self.size.0 - self.pane_w() - x - width
+        } else {
+            x
+        }
+    }
+
+    /// Where the horizontal scroll bar begins in the tab strip, from the side of column A.
     fn hbar_x(&self) -> f32 {
+        let add = self.from_start(self.add_rect[0], self.add_rect[2]);
         ((self.size.0 - self.pane_w()) * 0.6)
             .round()
-            .max(self.add_rect[0] + self.add_rect[2] + self.px(24.0))
+            .max(add + self.add_rect[2] + self.px(24.0))
     }
 
     fn grid_top(&self) -> f32 {
@@ -1053,8 +1072,9 @@ impl SheetWindow {
         let gt = self.grid_top();
         let tabs_y = h - self.status_h() - self.tabs_h();
         let pane = self.pane_w();
+        self.laid_rtl = self.view.rtl();
         self.view.set_frame(
-            0.0,
+            if self.laid_rtl { self.sb_w() } else { 0.0 },
             gt,
             (w - pane - self.sb_w()).max(1.0),
             (tabs_y - gt).max(1.0),
@@ -1107,13 +1127,13 @@ impl SheetWindow {
             self.tab_label_widths.push((name.clone(), true, wb));
             let w = wr.max(wb);
             let tw = (w + self.px(17.6)).round();
-            self.tab_rects.push((i, x, tw));
+            self.tab_rects.push((i, self.from_start(x, tw), tw));
             x += tw;
         }
         let s = self.px(16.0);
         let ty = self.size.1 - self.status_h() - self.tabs_h();
         self.add_rect = [
-            x + self.px(11.2),
+            self.from_start(x + self.px(11.2), s),
             ty + ((self.tabs_h() - s) / 2.0).round(),
             s,
             s,
@@ -1841,7 +1861,7 @@ impl SheetWindow {
         self.refresh_chart_cache();
         self.sync_table_tab();
         // Contextual tabs shown or hidden by the input (chart selection) need a layout.
-        if self.ribbon.needs_layout() {
+        if self.ribbon.needs_layout() || self.laid_rtl != self.view.rtl() {
             self.relayout(text);
             redraw = true;
         }
@@ -2772,7 +2792,8 @@ impl SheetWindow {
         let (w, h) = (self.size.0 - self.pane_w(), self.size.1);
         let gt = self.grid_top();
         let tabs_y = h - self.status_h() - self.tabs_h();
-        p.fill_rect(w - self.sb_w(), gt, self.sb_w(), tabs_y - gt, TABS_BG);
+        let bar = self.from_start(w - self.sb_w(), self.sb_w());
+        p.fill_rect(bar, gt, self.sb_w(), tabs_y - gt, TABS_BG);
         let k = self.px(3.2);
         for (i, r) in self.arrow_rects().into_iter().enumerate() {
             boxed(p, r);
@@ -2836,7 +2857,8 @@ impl SheetWindow {
         let k = self.px(3.0);
         let cy = (y + h / 2.0).round();
         for (i, dir) in [(0, -1.0_f32), (1, 1.0)] {
-            let cx = self.px(20.0) + i as f32 * self.px(18.0);
+            let i = if self.view.rtl() { 1 - i } else { i };
+            let cx = self.from_start(self.px(20.0) + i as f32 * self.px(18.0), 0.0);
             p.path(
                 &[
                     PathSeg::M(cx - dir * k / 2.0, cy - k),

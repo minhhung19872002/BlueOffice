@@ -22,6 +22,7 @@
 mod bidi;
 mod blocks;
 mod breaks;
+mod cellwrap;
 mod charfx;
 mod drawing;
 mod enclose;
@@ -55,7 +56,7 @@ mod warpfx;
 pub use blocks::{set_table_grid, TableMeasure, CELL_HIGHLIGHT, GRID_STYLE};
 pub use charfx::{Fx3d, FxPaint, FxReflection, FxRgba, FxShadow, TextFx};
 pub use hidden15::{hidden_blocks, set_hidden_blocks};
-pub use incremental::{measure_table, IncrementalLayout, UpdateKind};
+pub use incremental::{measure_table, story_page, IncrementalLayout, UpdateKind};
 pub use linefmt::{end_size, ArrowDeco, LineDeco, ARROW_MIN_LINE};
 pub use markup::{
     balloon_height, change_bar_x, page_markup, page_markup_doc, page_markup_with, stack_balloons,

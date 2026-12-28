@@ -235,7 +235,7 @@ const PLAIN_ACCENTS: [u32; 6] = [
 ];
 
 /// The theme of a document without a theme part.
-fn default_theme() -> Theme {
+pub(crate) fn default_theme() -> Theme {
     let mut colors: Vec<(String, Color)> = vec![
         ("dk1".into(), Color::srgb(0x00_0000)),
         ("lt1".into(), Color::srgb(0xFF_FFFF)),

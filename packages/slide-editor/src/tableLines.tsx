@@ -95,19 +95,19 @@ export function TableLines({
   const grids = edit.tableGrids ?? [];
   const scale = slide.width > 0 ? width / slide.width : 1;
   const reach = 5 / scale;
-  const at = (e: { clientX: number; clientY: number }): Point => {
-    const r = svg.current?.getBoundingClientRect();
-    if (!r || !r.width || !r.height) return [0, 0];
+  const at = (e: ReactPointerEvent<SVGElement>): Point => {
+    const r = (e.currentTarget.ownerSVGElement ?? e.currentTarget).getBoundingClientRect();
+    if (!r.width || !r.height) return [0, 0];
     return [
       ((e.clientX - r.left) / r.width) * slide.width,
       ((e.clientY - r.top) / r.height) * slide.height,
     ];
   };
   const own = tool === null ? grids.find((g) => g.id === edit.tableFormat?.id) : undefined;
-  const capture = (e: ReactPointerEvent) => {
+  const capture = (e: ReactPointerEvent<SVGElement>) => {
     e.preventDefault();
     e.stopPropagation();
-    (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+    e.currentTarget.setPointerCapture?.(e.pointerId);
   };
   const erasing = tool === 'erase' && stroke;
   const erased = erasing
@@ -141,6 +141,7 @@ export function TableLines({
     }
   };
 
+  // `index` -1: the left or the upper border.
   const grip = (g: SlideTableGrid, column: boolean, index: number) => {
     const [xs, ys] = [edgesOf(g.cols), edgesOf(g.rows)];
     const v = (column ? xs : ys)[index + 1]!;
@@ -151,7 +152,7 @@ export function TableLines({
       <line
         key={`${column ? 'c' : 'r'}${index}`}
         className={styles.grip}
-        data-testid={`table-line-${column ? 'col' : 'row'}-${index}`}
+        data-testid={`table-line-${column ? 'col' : 'row'}-${index < 0 ? 'start' : index}`}
         style={{ cursor: column ? 'col-resize' : 'row-resize' }}
         x1={column ? x0 + v : x0}
         x2={column ? x0 + v : x0 + end}
@@ -172,12 +173,18 @@ export function TableLines({
           e.stopPropagation();
           setLine(null);
           const by = at(e)[column ? 0 : 1] - mine.from;
-          if (Math.abs(by) * scale >= 1) run({ cmd: 'tableMoveLine', id: g.id, column, index, by });
+          if (Math.abs(by) * scale < 1) return;
+          run({
+            cmd: 'tableMoveLine',
+            id: g.id,
+            column,
+            ...(index < 0 ? { index: 0, by, outer: true } : { index, by }),
+          });
         }}
         onPointerCancel={() => setLine(null)}
         onDoubleClick={(e) => {
           e.stopPropagation();
-          if (column) run({ cmd: 'tableFitColumn', id: g.id, index });
+          if (column && index >= 0) run({ cmd: 'tableFitColumn', id: g.id, index });
         }}
       />
     );
@@ -237,8 +244,11 @@ export function TableLines({
               />
             ),
         )}
-      {own && own.cols.slice(1).map((_, i) => grip(own, true, i))}
-      {own && own.rows.slice(1).map((_, i) => grip(own, false, i))}
+      {/* The borders size the first and the last column and row. */}
+      {own && grip(own, true, -1)}
+      {own && grip(own, false, -1)}
+      {own && own.cols.map((_, i) => grip(own, true, i))}
+      {own && own.rows.map((_, i) => grip(own, false, i))}
       {line && moved !== null && (
         <path
           className={styles.moving}

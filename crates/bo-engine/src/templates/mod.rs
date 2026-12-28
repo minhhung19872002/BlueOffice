@@ -10,6 +10,7 @@
 
 pub mod check;
 pub mod nd30;
+pub mod sheets;
 
 use bo_model::{
     Alignment, Block, Border, Borders, Cell, CellProps, Document, HalfPoints, HeaderFooter,

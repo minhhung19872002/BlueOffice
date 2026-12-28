@@ -737,7 +737,15 @@ impl WindowSurface {
 
 /// Drawing commands of one frame, in device pixels.
 pub struct Frame<'a> {
-    device: &'a Device,
+    pub(super) device: &'a Device,
+}
+
+#[cfg(test)]
+impl<'a> Frame<'a> {
+    /// A frame on whatever the context draws to now.
+    pub(super) fn on(device: &'a Device) -> Self {
+        Self { device }
+    }
 }
 
 impl Frame<'_> {

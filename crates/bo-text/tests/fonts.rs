@@ -537,3 +537,45 @@ fn light_family_asked_first_keeps_the_regular_face() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// OpenType `kern` table: pairs of glyphs, one value after each glyph.
+#[test]
+fn kerning_of_the_older_table_alone() {
+    let mut fm = manager();
+    let sans = fm.resolve("Arial", false, false).unwrap();
+    let glyphs = fm.shape_features(sans, "AVTo", false, &[]);
+    assert_eq!(
+        fm.table_kerning(sans, &glyphs),
+        Some(vec![-152, 0, -227, 0])
+    );
+    // The table has no pair for this letter, the `GPOS` table may have one.
+    let glyphs = fm.shape_features(sans, "T\u{1ebf}", false, &[]);
+    assert_eq!(fm.table_kerning(sans, &glyphs), Some(vec![0, 0]));
+    assert_eq!(fm.table_kerning(sans, &[]), Some(vec![]));
+    let carlito = fm.resolve("Calibri", false, false).unwrap();
+    let glyphs = fm.shape_features(carlito, "AV", false, &[]);
+    assert_eq!(fm.table_kerning(carlito, &glyphs), None);
+}
+
+/// Carlito stands in for Aptos, which is wider, with one factor per style (layout round 19).
+#[test]
+fn a_stand_in_takes_the_mean_width_of_its_font() {
+    let mut fm = manager();
+    let mut width = |family: &str, bold: bool| {
+        let face = fm.resolve(family, bold, false).unwrap();
+        (
+            fm.info(face).family.clone(),
+            fm.stand_in_width(family, face, bold),
+        )
+    };
+    assert_eq!(width("Calibri", false), ("Carlito".to_owned(), 1.0));
+    assert_eq!(width("Arial", true).1.to_bits(), 1.0f32.to_bits());
+    for (family, regular, bold) in [
+        ("Aptos", 1.043, 1.072),
+        ("Aptos Display", 0.970, 0.997),
+        ("aptos narrow", 0.957, 0.968),
+    ] {
+        assert_eq!(width(family, false), ("Carlito".to_owned(), regular));
+        assert_eq!(width(family, true), ("Carlito".to_owned(), bold));
+    }
+}

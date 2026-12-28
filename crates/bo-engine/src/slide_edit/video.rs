@@ -14,8 +14,10 @@
 
 use super::show::{AnimOut, TransitionOut};
 use crate::{Engine, EngineError, Result};
+use bo_pptx::anim_play::TrackKind;
 use bo_raster::compose::{Canvas, Clip, Place};
 use bo_raster::gif::{GifEncoder, GifOptions};
+use bo_raster::soft_edge::{SoftEdge, SoftFilter};
 use bo_raster::RasterPixmap as Pixmap;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -591,6 +593,24 @@ fn effect_place(a: &AnimOut, p: f32, size: (f64, f64)) -> Place {
                 (h / sh) as f32,
             ]
         });
+    // A filter with a soft edge plays as in the show.
+    let soft = a.play.tracks.iter().find_map(|t| match &t.kind {
+        TrackKind::Filter { filter, entering } => {
+            Some((SoftFilter::from_filter(filter)?, *entering))
+        }
+        _ => None,
+    });
+    if let (Some((filter, entering)), Some([x, y, w, h])) = (soft, rect) {
+        return Place {
+            clip: Some(Clip::Filter {
+                filter,
+                p,
+                entering,
+                rect: [x, y, x + w, y + h],
+            }),
+            ..Place::default()
+        };
+    }
     match a.effect.as_str() {
         "appear" => Place {
             opacity: if entr { 0.0 } else { 1.0 },
@@ -684,6 +704,13 @@ fn transition_places(kind: &str, dir: &str, p: f32, seed: usize) -> Vec<(Which, 
             },
         ),
     ];
+    if let Some(edge) = SoftEdge::from_transition(kind, dir) {
+        let soft = Place {
+            clip: Some(Clip::Soft(edge, p)),
+            ..Place::default()
+        };
+        return vec![(Which::Out, full), (Which::In, soft)];
+    }
     match kind {
         "cut" => {
             if p < 0.5 {
@@ -760,31 +787,6 @@ fn transition_places(kind: &str, dir: &str, p: f32, seed: usize) -> Vec<(Which, 
                 ),
             ]
         }
-        "wipe" => {
-            let r = match dir {
-                "r" => [0.0, 0.0, p, 1.0],
-                "u" => [0.0, 1.0 - p, 1.0, 1.0],
-                "d" => [0.0, 0.0, 1.0, p],
-                _ => [1.0 - p, 0.0, 1.0, 1.0],
-            };
-            vec![(Which::Out, full), (Which::In, clip(vec![r]))]
-        }
-        "split" => {
-            let vert = dir.starts_with("vert");
-            let rects = if dir.ends_with("In") {
-                let e = p / 2.0;
-                if vert {
-                    vec![[0.0, 0.0, e, 1.0], [1.0 - e, 0.0, 1.0, 1.0]]
-                } else {
-                    vec![[0.0, 0.0, 1.0, e], [0.0, 1.0 - e, 1.0, 1.0]]
-                }
-            } else if vert {
-                vec![[0.5 - p / 2.0, 0.0, 0.5 + p / 2.0, 1.0]]
-            } else {
-                vec![[0.0, 0.5 - p / 2.0, 1.0, 0.5 + p / 2.0]]
-            };
-            vec![(Which::Out, full), (Which::In, clip(rects))]
-        }
         "blinds" => {
             const N: usize = 6;
             let rects = (0..N)
@@ -800,20 +802,6 @@ fn transition_places(kind: &str, dir: &str, p: f32, seed: usize) -> Vec<(Which, 
                 .collect();
             vec![(Which::Out, full), (Which::In, clip(rects))]
         }
-        "circle" => vec![
-            (Which::Out, full),
-            (
-                Which::In,
-                Place {
-                    clip: Some(Clip::Circle {
-                        cx: 0.5,
-                        cy: 0.5,
-                        r: p * 0.5,
-                    }),
-                    ..Place::default()
-                },
-            ),
-        ],
         "dissolve" => {
             const COLS: usize = 16;
             const ROWS: usize = 9;

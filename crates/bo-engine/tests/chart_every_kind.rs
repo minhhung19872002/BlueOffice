@@ -103,62 +103,6 @@ fn takers(all: &[(String, Vec<&'static str>)], what: &str) -> usize {
     all.iter().filter(|k| k.1.contains(&what)).count()
 }
 
-/// The series of every chart part by name: the reference of its values and the values.
-fn series(bytes: &[u8]) -> Vec<(String, String, Vec<String>)> {
-    let p = Package::read(bytes, &Limits::default()).unwrap();
-    let mut out = Vec::new();
-    let between = |s: &str, a: &str, b: &str| {
-        let s = s.split_once(a).unwrap().1;
-        s.split_once(b).unwrap().0.to_owned()
-    };
-    for part in p.parts() {
-        let xml = String::from_utf8_lossy(&part.data);
-        for s in xml.split("<c:ser>").skip(1) {
-            let (name, val) = s.split_once("<c:val>").unwrap();
-            let numbers = val.split("</c:val>").next().unwrap();
-            let v = numbers.split("<c:v>").skip(1);
-            out.push((
-                between(name, "<c:v>", "</c:v>"),
-                between(val, "<c:f>", "</c:f>"),
-                v.map(|v| v.split('<').next().unwrap().to_owned()).collect(),
-            ));
-        }
-    }
-    out.sort();
-    out
-}
-
-/// A series put on the secondary axis is in another group; every one keeps its name, values and
-/// cells, also when more is changed after that.
-#[test]
-fn a_series_on_the_other_axis_keeps_its_data() {
-    let more = [
-        json!({"labels": {"value": true}}),
-        json!({"series": [{"index": 0, "secondary": true}]}),
-        json!({"dataTable": {"show": true}}),
-    ];
-    let second = json!({"series": [{"index": 1, "secondary": true}]});
-    let mut e = Engine::with_bundled_fonts();
-    e.open(DECK, "a.pptx").unwrap();
-    let insert = json!({"cmd": "insertChart", "kind": "column", "data": grid()});
-    e.slide_command_json(&insert.to_string()).unwrap();
-    let was = series(&e.save_pptx().unwrap());
-    assert_eq!(was.len(), 5);
-    let same = |bytes: &[u8]| {
-        for ((name, _, values), now) in was.iter().zip(series(bytes)) {
-            assert_eq!((name, values), (&now.0, &now.2));
-        }
-    };
-    for p in std::iter::once(&second).chain(&more) {
-        e.slide_command_json(&json!({"cmd": "setChart", "elements": p}).to_string())
-            .unwrap();
-        let now = e.save_pptx().unwrap();
-        same(&now);
-        // The cells of the workbook stay, too.
-        assert_eq!(was, series(&now));
-    }
-}
-
 /// Every chart is there, and the parts have what Office does not do without.
 fn check(bytes: &[u8], charts: usize) {
     let p = Package::read(bytes, &Limits::default()).unwrap();

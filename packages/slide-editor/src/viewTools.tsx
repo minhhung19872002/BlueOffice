@@ -1,12 +1,14 @@
 /**
  * View › Zoom, Grid Settings and Window: the zoom dialog of the slide, snapping to the grid and
- * its spacing, Switch Windows. The settings are kept per browser.
+ * its spacing, Switch Windows. Grid and guides are kept in the file (§19.2.2 View Properties),
+ * aligning with other objects per browser.
  */
 import type { CommandRegistry, useWindowTools } from '@blueoffice/editor';
+import type { SetSlideViewProps, SlideCommand, SlideEditResult } from '@blueoffice/platform';
 import { useTranslation } from '@blueoffice/i18n';
 import { Dialog, type RibbonItem } from '@blueoffice/ui';
 import { Check } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { snapTo } from './editing';
 import { NumberField } from './format/fields';
 import dialog from './officeFeel.module.css';
@@ -22,52 +24,85 @@ export interface GridSettings {
   smart: boolean;
 }
 
-/** 0.083 inch, what drawing has always snapped to here. */
+/** 0.083 inch, the grid of a file that does not say. */
 export const GRID_DEFAULT: GridSettings = { snap: true, spacing: 6, smart: true };
 
 const KEY = 'bo.slide.gridSettings';
 
-function saved(): GridSettings {
+function savedSmart(): boolean {
   try {
-    const v = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Record<string, unknown>;
-    return {
-      snap: v.snap !== false,
-      smart: v.smart !== false,
-      spacing:
-        typeof v.spacing === 'number' && v.spacing >= 1 && v.spacing <= 144
-          ? v.spacing
-          : GRID_DEFAULT.spacing,
-    };
+    return (JSON.parse(localStorage.getItem(KEY) ?? '{}') as { smart?: unknown }).smart !== false;
   } catch {
-    return GRID_DEFAULT;
+    return true;
   }
+}
+
+/** Drawing guides, points: vertical lines at `x`, horizontal ones at `y`. */
+export interface GuideLines {
+  x: number[];
+  y: number[];
 }
 
 export interface ViewTools {
   grid: GridSettings;
-  setGrid: (g: GridSettings) => void;
+  /** `showGuides` with it is one step to undo. */
+  setGrid: (g: GridSettings, showGuides?: boolean) => void;
+  showGuides: boolean;
+  setShowGuides: (on: boolean) => void;
+  /** `null`: the file has none, they are in the middle of the slide. */
+  guides: GuideLines | null;
+  setGuides: (g: GuideLines) => void;
   dialog: 'zoom' | 'grid' | null;
   setDialog: (d: 'zoom' | 'grid' | null) => void;
 }
 
-export function useViewTools(): ViewTools {
-  const [grid, set] = useState(saved);
+export function useViewTools(
+  file: SlideEditResult['viewProps'],
+  run: (cmd: SlideCommand) => Promise<SlideEditResult | null>,
+): ViewTools {
+  const [smart, setSmart] = useState(savedSmart);
   const [open, setDialog] = useState<ViewTools['dialog']>(null);
+  // A deck that cannot be changed: the settings last while it is open.
+  const [own, setOwn] = useState<SetSlideViewProps>({});
+  const change = useCallback(
+    (set: SetSlideViewProps) => {
+      void run({ cmd: 'setViewProps', ...set }).then((r) =>
+        setOwn((o) => (r && !r.error ? {} : { ...o, ...set })),
+      );
+    },
+    [run],
+  );
+  const now = { ...file, ...own };
+  const spacing = now.spacing ?? GRID_DEFAULT.spacing;
+  const snap = now.snap ?? GRID_DEFAULT.snap;
+  const showGuides = now.showGuides ?? false;
+  // Every answer of the engine has its own copy: the same guides stay the same object.
+  const guideKey = JSON.stringify(now.guides ?? null);
   return useMemo(
     () => ({
-      grid,
-      setGrid: (g) => {
-        set(g);
+      grid: { spacing, snap, smart },
+      setGrid: (g, show) => {
+        setSmart(g.smart);
         try {
-          localStorage.setItem(KEY, JSON.stringify(g));
+          localStorage.setItem(KEY, JSON.stringify({ smart: g.smart }));
         } catch {
-          // Storage unavailable: the settings last for this session.
+          // Storage unavailable: the setting lasts for this session.
         }
+        const set: SetSlideViewProps = {
+          ...(Math.abs(g.spacing - spacing) > 0.001 && { spacing: g.spacing }),
+          ...(g.snap !== snap && { snap: g.snap }),
+          ...(show !== undefined && show !== showGuides && { showGuides: show }),
+        };
+        if (Object.keys(set).length > 0) change(set);
       },
+      showGuides,
+      setShowGuides: (on) => change({ showGuides: on }),
+      guides: JSON.parse(guideKey) as GuideLines | null,
+      setGuides: (guides) => change({ guides }),
       dialog: open,
       setDialog,
     }),
-    [grid, open],
+    [spacing, snap, smart, showGuides, guideKey, open, change],
   );
 }
 
@@ -222,7 +257,7 @@ function GridDialog({
 }: {
   tools: ViewTools;
   aids: ViewAids;
-  toggle: (k: 'grid' | 'guides') => void;
+  toggle: (k: 'grid') => void;
   onClose: () => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -232,9 +267,8 @@ function GridDialog({
   const part = PARTS.find((p) => Math.abs(72 / p - g.spacing) < 0.01);
   const metric = i18n.language.startsWith('vi');
   const apply = () => {
-    tools.setGrid(g);
+    tools.setGrid(g, shown.guides);
     if (shown.grid !== aids.grid) toggle('grid');
-    if (shown.guides !== aids.guides) toggle('guides');
     onClose();
   };
   const check = (id: string, label: string, on: boolean, set: (on: boolean) => void) => (
@@ -286,13 +320,13 @@ function GridDialog({
           id="grid-spacing-value"
           label={t('slideView.spacingValue')}
           value={Math.round((metric ? (g.spacing / 72) * 2.54 : g.spacing / 72) * 1000) / 1000}
-          min={metric ? 0.04 : 0.014}
+          min={metric ? 0.1 : 0.04}
           max={metric ? 5.08 : 2}
           step={metric ? 0.1 : 0.05}
           unit={metric ? 'cm' : '″'}
           onChange={(v) => {
             const pt = metric ? (v / 2.54) * 72 : v * 72;
-            setG({ ...g, spacing: Math.min(144, Math.max(1, pt)) });
+            setG({ ...g, spacing: Math.min(144, Math.max(72 / 25.4, pt)) });
           }}
         />
         {check('grid-show', t('slideView.showGrid'), shown.grid, (grid) =>
@@ -329,7 +363,7 @@ export function ViewDialogs({
   zoom: { set: number | null; shown: number };
   onZoom: (z: number | null) => void;
   aids: ViewAids;
-  toggle: (k: 'grid' | 'guides') => void;
+  toggle: (k: 'grid') => void;
 }) {
   const close = () => tools.setDialog(null);
   if (tools.dialog === 'zoom')

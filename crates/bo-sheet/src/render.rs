@@ -234,6 +234,12 @@ fn general_fit(n: f64, decimal: char, fits: &mut dyn FnMut(&str) -> bool) -> Opt
     None
 }
 
+/// General number `n` in at most `chars` characters, a minus aside.
+pub fn general_text(n: f64, decimal: char, chars: usize) -> String {
+    let mut fits = |t: &str| t.trim_start_matches('-').chars().count() <= chars;
+    general_fit(n, decimal, &mut fits).unwrap_or_default()
+}
+
 /// Display text of a cell value with its number format (§18.8.30 / §18.8.31).
 pub fn format_cell(wb: &Workbook, cell: &Cell, locale: &Locale) -> Formatted {
     let id = wb.styles.xf(cell.style).map_or(0, |x| x.num_fmt_id);
@@ -1866,6 +1872,20 @@ impl Renderer<'_> {
         self.shape_runs(face, text, size).1
     }
 
+    /// The width of `text` where each letter takes whole pixels of a screen of `ppp` device
+    /// pixels a point.
+    fn screen_width(&mut self, face: FaceId, text: &str, size: f32, ppp: f64) -> f64 {
+        let em = (f64::from(size) * ppp).round();
+        let mut px = 0.0;
+        for (range, fid) in self.fonts.itemize(face, text) {
+            let upem = f64::from(self.fonts.info(fid).units_per_em.max(1));
+            for g in self.fonts.shape(fid, &text[range]).iter() {
+                px += (f64::from(g.x_advance) * em / upem).round();
+            }
+        }
+        px / ppp
+    }
+
     /// The parts of a cell's text with fonts of their own (§18.4.4 r), ready to be drawn. The
     /// font of a conditional format goes over all of them; a part without a font has the cell's,
     /// one without a colour is black.
@@ -2375,8 +2395,21 @@ impl Renderer<'_> {
         } else {
             self.open_block(p, block);
             if filled && fmt.fill.is_none() {
-                let slack = (room * 0.03).clamp(0.5, pad);
-                let n = across::repeats(single.width, room, slack);
+                let n = if let Some(ppp) = self.geom.screen {
+                    // Measured black-box at 120 dpi over 960 px, 20 texts in Calibri 11 and
+                    // Arial 10: letters are whole pixels wide, and only the margin at the start
+                    // is kept free.
+                    let known = crate::fit::FitFont::new(&font, self.fonts, ppp)
+                        .filter(crate::fit::FitFont::exact);
+                    let width = match known {
+                        Some(f) => f.extent(self.fonts, &one.text) / ppp,
+                        None => self.screen_width(face, &one.text, size, ppp),
+                    };
+                    across::repeats(width, room + pad, 0.0)
+                } else {
+                    let slack = (room * 0.03).clamp(0.5, pad);
+                    across::repeats(single.width, room, slack)
+                };
                 if n > 1 {
                     one.text = one.text.repeat(n);
                     single = layout_line(&one, room, &mut |t: &str| self.measure(face, t, size));
@@ -3386,6 +3419,64 @@ mod tests {
             })
             .count();
         (texts, open)
+    }
+
+    /// Black-box at 120 dpi: how often a text is repeated over twelve columns of 80 pixels.
+    #[test]
+    fn a_filled_text_is_repeated_by_whole_pixels_of_the_screen() {
+        for (name, size, text, times) in [
+            ("Calibri", 11.0, "x", 119),
+            ("Calibri", 11.0, "-", 159),
+            ("Calibri", 11.0, "*", 106),
+            ("Calibri", 11.0, "ab", 53),
+            ("Calibri", 11.0, "Hello", 25),
+            ("Calibri", 11.0, ".", 191),
+            ("Calibri", 11.0, "W", 59),
+            ("Arial", 10.0, "-", 159),
+            ("Arial", 10.0, "ab", 53),
+            ("Arial", 10.0, "W", 56),
+            ("Arial", 10.0, "Hello", 27),
+        ] {
+            let mut wb = workbook();
+            let font_id = wb.styles.fonts.len() as u32;
+            let mut font = wb.styles.fonts.first().cloned().unwrap_or_default();
+            (font.name, font.size) = (Some(name.into()), Some(size));
+            wb.styles.fonts.push(font);
+            let style = wb.styles.add_xf(CellXf {
+                font_id,
+                alignment: Some(CellAlignment {
+                    horizontal: Some("fill".into()),
+                    ..CellAlignment::default()
+                }),
+                ..CellXf::default()
+            });
+            let ws = &mut wb.sheets[0];
+            ws.cells.clear();
+            for c in 0..12 {
+                let v = if c == 0 {
+                    CellValue::Text(text.into())
+                } else {
+                    CellValue::Empty
+                };
+                ws.set_cell(2, c, Cell::new(v).with_style(style));
+            }
+            let mut fonts = fonts();
+            let ppp = 120.0 / 72.0;
+            let mut geom = SheetGeometry::with_metrics(&wb.sheets[0], SheetMetrics::default());
+            geom.screen = Some(ppp);
+            assert!((geom.col_width(3) * ppp - 80.0).abs() < 0.01);
+            let opts = RenderOptions {
+                headers: Some(false),
+                ..RenderOptions::default()
+            };
+            let vp = Viewport::new(800.0, 200.0);
+            let page = render_viewport(&wb, 0, &geom, &vp, &opts, &mut fonts);
+            let drawn = page.commands.iter().find_map(|c| match c {
+                Command::Glyphs { text, .. } => Some(text.len()),
+                _ => None,
+            });
+            assert_eq!(drawn.map(|n| n / text.len()), Some(times), "{name} {text}");
+        }
     }
 
     /// Black-box: a content is centred over the empty cells after it with the same alignment,

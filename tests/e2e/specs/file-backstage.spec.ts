@@ -69,6 +69,7 @@ test('edits the title on File › Info, saves, reopens: the title is kept', asyn
   // No document: the Home page (new, browse, recent files).
   await expect(page.getByTestId('backstage')).toHaveAttribute('data-page', 'home');
   const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Tệp khác' }).click();
   await page.locator('[data-testid="backstage"] [data-command="file.open"]').click();
   await (await chooser).setFiles(path);
   await expect(page.locator('.bo-page[data-page="1"]')).toHaveAttribute('data-rendered', 'true');

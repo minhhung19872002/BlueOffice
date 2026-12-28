@@ -1023,6 +1023,39 @@ fn find_word(text: &str, needles: &[String]) -> Option<usize> {
     best.map(|b| b.1)
 }
 
+/// Texts to look for and their XE instructions in the first table of `list`.
+fn concordance(list: &Document) -> Vec<(String, String)> {
+    let Some(table) = (list.sections.iter().flat_map(|s| &s.blocks)).find_map(|b| match b {
+        Block::Table(t) => Some(t),
+        _ => None,
+    }) else {
+        return Vec::new();
+    };
+    let text = |c: Option<&bo_model::Cell>| {
+        let paras = c.into_iter().flat_map(|c| &c.blocks);
+        let words: Vec<String> = paras
+            .filter_map(Block::as_paragraph)
+            .map(|p| p.plain_text().trim().to_owned())
+            .filter(|t| !t.is_empty())
+            .collect();
+        words.join(" ")
+    };
+    let rows = table.rows.iter().filter_map(|r| {
+        let needle = text(r.cells.first());
+        let entry = Some(text(r.cells.get(1)))
+            .filter(|e| !e.is_empty())
+            .unwrap_or_else(|| needle.clone());
+        let (main, sub) = entry.split_once(':').unwrap_or((&entry, ""));
+        let mark = IndexMark {
+            main: main.to_owned(),
+            sub: sub.to_owned(),
+            ..IndexMark::default()
+        };
+        Some((Some(needle).filter(|n| !n.is_empty())?, mark.instr()?))
+    });
+    rows.collect()
+}
+
 /// The note-reference style of the other kind, or superscript when the document has no
 /// such style (§17.3.2.42 vertAlign).
 fn note_ref_props(doc: &Document, props: &RunProps, endnote: bool) -> RunProps {
@@ -1082,6 +1115,7 @@ impl Session {
         instr: &str,
         leader: Option<TabLeader>,
         columns: u16,
+        format: Option<&str>,
         pages_of: &mut dyn FnMut(&Document) -> Vec<u32>,
     ) -> Result<usize> {
         let kind = field_kind(instr);
@@ -1091,9 +1125,16 @@ impl Session {
             )));
         }
         let mut n = 0;
+        let look = crate::toc::with_table_format(&self.doc, &kind, format);
         let env = self.fields_now();
         self.leave_floating_object();
         self.edit(|tx, sel| {
+            if let Some(new) = look {
+                tx.push(Op::Styles {
+                    old: Box::new(tx.doc.styles.clone()),
+                    new: Box::new(new),
+                })?;
+            }
             let (a, b) = sel.ordered();
             let at = tx.delete_range(a, b)?;
             let paths = tx.paths();
@@ -1143,6 +1184,46 @@ impl Session {
             Vec::new()
         };
         self.mark_with_fields(&instr, &needles, &instr)
+    }
+
+    /// AutoMark: every paragraph that has a text of the list `list` gets the index entry beside it,
+    /// after the first place of that text. The list is a document whose first table has the texts
+    /// in its first column and their entries (`main:sub`; none: the text itself) in the second.
+    /// Returns the number of entries marked (one undo step).
+    pub fn auto_mark_index(&mut self, list: &Document) -> Result<usize> {
+        let rows = concordance(list);
+        if rows.is_empty() {
+            return Err(EditError::Unsupported("noMarkList".into()));
+        }
+        let skip = generated_paths(&self.doc);
+        let mut spots: Vec<(Pos, String)> = Vec::new();
+        for (pid, path) in body_paragraphs(&self.doc).iter().enumerate() {
+            if skip.contains(path) {
+                continue;
+            }
+            let Some(p) = para_at(&self.doc, path) else {
+                continue;
+            };
+            let marked = fields::para_fields(&para::flatten(p));
+            let text = para_index_text(p);
+            for (needle, instr) in &rows {
+                if marked.iter().any(|(i, _, _)| i == instr) {
+                    continue;
+                }
+                if let Some(end) = find_word(&text, std::slice::from_ref(needle)) {
+                    spots.push((Pos::new(pid, end), instr.clone()));
+                }
+            }
+        }
+        // From the end: an entry put in moves only what follows it.
+        spots.sort_by_key(|s| std::cmp::Reverse((s.0.para, s.0.offset)));
+        let n = spots.len();
+        if n > 0 {
+            let sel = self.selection;
+            self.insert_mark_fields(spots, sel)?;
+            self.fix_selection();
+        }
+        Ok(n)
     }
 
     /// Mark the selection as a citation: a defining TA field after it; `all` marks the
@@ -1208,6 +1289,18 @@ impl Session {
             }
         }
         let n = spots.len();
+        self.insert_mark_fields(
+            spots,
+            Selection {
+                anchor: a,
+                focus: b,
+            },
+        )?;
+        Ok(n)
+    }
+
+    /// Put a field without a result at each of `spots`, one undo step; `after` is selected then.
+    fn insert_mark_fields(&mut self, spots: Vec<(Pos, String)>, after: Selection) -> Result<()> {
         self.edit(|tx, _| {
             for (pos, ins) in spots {
                 let (_, _, atoms) = tx.atoms(pos.para)?;
@@ -1228,12 +1321,9 @@ impl Session {
                     )],
                 )?;
             }
-            Ok(Selection {
-                anchor: a,
-                focus: b,
-            })
+            Ok(after)
         })?;
-        Ok(n)
+        Ok(())
     }
 
     /// Convert footnotes to endnotes, endnotes to footnotes or swap them — every note,

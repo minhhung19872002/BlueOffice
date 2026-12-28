@@ -4,6 +4,8 @@
  * EMU (ECMA-376 Part 1, §20.1.10.16), placeholder boxes in slide points.
  */
 
+import type { SlidePaintFill } from './slidePaint';
+
 /** Placeholder kinds a layout can receive (§19.7.10 ST_PlaceholderType). */
 export type SlidePlaceholderKind =
   'content' | 'text' | 'picture' | 'chart' | 'table' | 'diagram' | 'media' | 'onlineImage';
@@ -35,6 +37,8 @@ export type SlideMasterCommand =
       rect?: { x: number; y: number; w: number; h: number };
     }
   | { cmd: 'layoutElements'; title?: boolean; footers?: boolean }
+  /** The current master has exactly these placeholders. */
+  | ({ cmd: 'masterElements' } & Partial<SlideMasterElements>)
   | { cmd: 'hideBackgroundGraphics'; hide: boolean }
   | { cmd: 'setBackground'; color?: string; all?: boolean }
   | {
@@ -56,6 +60,8 @@ export type SlideMasterCommand =
       rotate?: boolean;
       all?: boolean;
     }
+  /** One of the theme's twelve background styles; left out `slides`: every slide of the master. */
+  | { cmd: 'setBackgroundStyle'; style: number; slides?: number[] }
   /** Picture / texture background; `data` (base64) omitted keeps the current picture. */
   | {
       cmd: 'setBackgroundPicture';
@@ -89,7 +95,29 @@ export type SlideMasterCommand =
   | { cmd: 'applyTheme'; builtin?: string; file?: string; all?: boolean }
   /** `ground`: which theme colours are background and text (`design.grounds`). */
   | { cmd: 'themeVariant'; colors?: string; fonts?: string; ground?: string; all?: boolean }
-  | { cmd: 'setSlideSize'; cx: number; cy: number; kind?: string; mode: SlideSizeMode }
+  /** Colours (twelve, `RRGGBB`) and / or fonts (heading, body) of one's own. */
+  | {
+      cmd: 'setThemeParts';
+      colors?: string[];
+      fonts?: [string, string];
+      name: string;
+      all?: boolean;
+    }
+  /** Takes a colour set out of the list the deck keeps. */
+  | { cmd: 'forgetThemeColors'; name: string }
+  /** The theme of another master of the deck. */
+  | { cmd: 'applyDeckTheme'; master: number }
+  | {
+      cmd: 'setSlideSize';
+      cx: number;
+      cy: number;
+      kind?: string;
+      mode: SlideSizeMode;
+      /** Number of the first slide, 0 – 9999. */
+      firstNumber?: number;
+      /** Notes, handouts and outline lie on their long side. */
+      notesLandscape?: boolean;
+    }
   | { cmd: 'applyLayout'; layout: number; slides?: number[] };
 
 /** A built-in theme or variant (preview colours `RRGGBB`, heading / body typefaces). */
@@ -97,11 +125,15 @@ export interface SlideDesignChoice {
   id: string;
   colors: string[];
   fonts: [string, string] | null;
+  /** The colour set a variant brings. */
+  colorSet?: string;
   /** Background of a theme's slides, from top to bottom (`RRGGBB`). */
   background?: [string, string];
   /** Shapes on a theme's title slide; boxes in percent of the slide, `to`: a gradient's end. */
   decor?: {
     round: boolean;
+    /** The preset of any other shape. */
+    shape?: string;
     rect: [number, number, number, number];
     color: string;
     to?: string;
@@ -109,10 +141,38 @@ export interface SlideDesignChoice {
   }[];
 }
 
+/** A colour set by name: twelve colours in schema order. */
+export interface SlideNamedColors {
+  name: string;
+  colors: string[];
+}
+
+/** A theme of the deck, as the gallery shows it. */
+export interface SlideDeckTheme extends Pick<
+  SlideDesignChoice,
+  'colors' | 'fonts' | 'background' | 'decor'
+> {
+  /** The first master that has it. */
+  master: number;
+  name: string;
+}
+
+/** A tile of the Background Styles gallery. */
+export interface SlideBackgroundStyle {
+  /** 1 to 12. */
+  id: number;
+  /** Colour of the sample text, `RRGGBB`. */
+  text: string;
+  fill: SlidePaintFill;
+}
+
 export interface SlideDesignInfo {
   cx: number;
   cy: number;
   sizeKind: string | null;
+  /** Number of the first slide. */
+  firstNumber?: number;
+  notesLandscape?: boolean;
   theme: string | null;
   colors: string;
   fonts: string;
@@ -130,8 +190,29 @@ export interface SlideDesignInfo {
   grounds?: SlideDesignChoice[];
   /** The one shown. */
   ground?: string;
+  /** The themes of the masters. */
+  deckThemes?: SlideDeckTheme[];
+  /** The twelve colours of the current theme. */
+  scheme?: string[];
+  /** Its heading and body typefaces. */
+  fontPair?: [string, string];
+  /** Colour sets kept in the deck. */
+  customColors?: SlideNamedColors[];
+  /** The background styles of the theme, row by row. */
+  backgroundStyles?: SlideBackgroundStyle[];
+  /** The one the current slide shows. */
+  backgroundStyle?: number;
   /** `saveThemeFile`: the theme as a `.thmx` file, base64. */
   themeFile?: string;
+}
+
+/** Which placeholders a slide master has. */
+export interface SlideMasterElements {
+  title: boolean;
+  body: boolean;
+  date: boolean;
+  footer: boolean;
+  number: boolean;
 }
 
 /** One entry of the master view's slide pane. */
@@ -144,6 +225,8 @@ export interface SlideMasterItem {
   hideGraphics: boolean;
   title: boolean;
   footers: boolean;
+  /** Of a master. */
+  elements?: SlideMasterElements;
 }
 
 export interface SlideMasterViewInfo {

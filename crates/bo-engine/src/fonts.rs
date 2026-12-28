@@ -218,6 +218,9 @@ impl Engine {
                 }
                 self.note_command(cmd)
             }
+            Command::RemoveHeaderFooter { page, header } => {
+                self.remove_header_footer(*page, *header).map(Some)
+            }
             Command::EditHeaderFooter { page, header } => {
                 self.open_header_footer(*page, *header)?;
                 Ok(Some(self.story_result(Vec::new(), None)?))

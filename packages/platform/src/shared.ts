@@ -146,7 +146,7 @@ export class LocalRecentFiles {
     }
   }
   add(file: RecentFile): void {
-    const next = [file, ...this.list().filter((f) => f.path !== file.path)].slice(0, 20);
+    const next = [file, ...this.list().filter((f) => f.path !== file.path)].slice(0, 50);
     try {
       globalThis.localStorage?.setItem(this.key, JSON.stringify(next));
     } catch {

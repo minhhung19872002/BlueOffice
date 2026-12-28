@@ -3301,18 +3301,20 @@ impl Writer<'_> {
         // [MS-DOCX] §2.3.1 compatSetting compatibilityMode: a new document is 15; a read
         // file keeps its own mode (none named: no compat element, laid out as older files).
         // §17.15.3 doNotExpandShiftReturn comes before the compatSetting elements.
-        let shift = if self.doc.do_not_expand_shift_return {
-            "<w:doNotExpandShiftReturn/>"
-        } else {
-            ""
-        };
+        let mut options = String::new();
+        for name in &self.doc.compat_options {
+            let _ = write!(options, "<w:{name}/>");
+        }
+        if options.is_empty() && self.doc.do_not_expand_shift_return {
+            options.push_str("<w:doNotExpandShiftReturn/>");
+        }
         match self.doc.compat_mode {
-            Some(0) if shift.is_empty() => {}
+            Some(0) if options.is_empty() => {}
             Some(0) => {
-                let _ = write!(s, "<w:compat>{shift}</w:compat>");
+                let _ = write!(s, "<w:compat>{options}</w:compat>");
             }
             mode => {
-                let _ = write!(s, "<w:compat>{shift}<w:compatSetting w:name=\"compatibilityMode\" w:uri=\"http://schemas.microsoft.com/office/word\" w:val=\"{}\"/></w:compat>", mode.unwrap_or(15));
+                let _ = write!(s, "<w:compat>{options}<w:compatSetting w:name=\"compatibilityMode\" w:uri=\"http://schemas.microsoft.com/office/word\" w:val=\"{}\"/></w:compat>", mode.unwrap_or(15));
             }
         }
         if !self.doc.design.math.is_default() {

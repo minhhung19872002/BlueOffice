@@ -116,7 +116,15 @@ function Tile({
 }
 
 /** The first quick styles on the ribbon itself, the arrow opening all of them. */
-export function QuickStylesStrip({ send, count = 5 }: { send: Send; count?: number }) {
+export function QuickStylesStrip({
+  send,
+  count = 5,
+  disabled,
+}: {
+  send: Send;
+  count?: number;
+  disabled?: boolean;
+}) {
   const { t } = useTranslation();
   return (
     <StyleStrip
@@ -127,6 +135,7 @@ export function QuickStylesStrip({ send, count = 5 }: { send: Send; count?: numb
         preview: <Thumb style={lookStyle(q)} reflection={q.reflection} />,
       }))}
       count={count}
+      disabled={disabled}
       onPick={(id) => send({ cmd: 'pictureQuickStyle', index: Number(id) })}
       testId="picture.quickStyles-menu"
     >

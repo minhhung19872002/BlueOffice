@@ -66,7 +66,10 @@ fn lines_of_a_centred_heading_stay_and_its_rule_grows() {
     let (first, last) = (e.char_boxes[at - 4], e.char_boxes[e.text.len() - 1]);
     let r = drawn(&mut doc);
     assert_eq!(r.len(), 1, "one rule: {r:?}");
-    assert!((r[0][0] - first[0]).abs() < 1.5 && (r[0][2] - last[2]).abs() < 1.5);
+    assert!(
+        (r[0][0] - first[0]).abs() < 1.5 && (r[0][2] - last[2]).abs() < 1.5,
+        "{r:?} {first:?} {last:?}"
+    );
 }
 
 #[test]

@@ -255,8 +255,9 @@ fn pieces(chars: &[TextChar], links: &[(Rect, String)], v: &[Ruling]) -> Vec<Seg
                 continue;
             }
         }
-        let at = out.iter().position(|o| {
-            let gap = (s.rect[0] - o.rect[2]).max(o.rect[0] - s.rect[2]);
+        let away = |o: &Seg| (s.rect[0] - o.rect[2]).max(o.rect[0] - s.rect[2]);
+        let fits = |o: &Seg| {
+            let gap = away(o);
             let level = (o.base - s.base).abs() < 0.12 * o.size;
             let small = s.size < 0.85 * o.size;
             let beside = small
@@ -270,7 +271,11 @@ fn pieces(chars: &[TextChar], links: &[(Rect, String)], v: &[Ruling]) -> Vec<Seg
                     s.rect[0].max(o.rect[0]),
                     o.base - 0.3 * o.size,
                 )
-        });
+        };
+        // The nearest of them.
+        let at = (0..out.len())
+            .filter(|&k| fits(&out[k]))
+            .min_by(|a, b| away(&out[*a]).total_cmp(&away(&out[*b])));
         let Some(k) = at else {
             out.push(s);
             continue;

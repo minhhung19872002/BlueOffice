@@ -951,7 +951,9 @@ fn join_paragraphs(d: &mut Document) {
             let (Some(Block::Para(a)), Some(Block::Para(b))) = (a, col.first()) else {
                 return false;
             };
-            goes_on(a, b, inset) && (wide(f) - wide(at)).abs() < 0.2 * wide(f)
+            // One short line ends where it ends.
+            let filled = a.lines > 1 || a.rect[2] - a.rect[0] > 0.6 * wide(f);
+            filled && goes_on(a, b, inset) && (wide(f) - wide(at)).abs() < 0.2 * wide(f)
         });
         if let (true, Some(f)) = (ok, from) {
             let next = d.pages[at.0].zones[at.1].columns[at.2].remove(0);

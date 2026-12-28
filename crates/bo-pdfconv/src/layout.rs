@@ -424,7 +424,14 @@ fn side_by_side(bands: &[Band], x0: f32, x1: f32) -> Option<(usize, Table)> {
         || bands
             .get(1)
             .is_some_and(|b| (pic || has_pic(b)) && b.rect[1] < first.rect[3] - 2.0);
-    if !starts {
+    // Notes in the margin have lines of their own beside those of the text.
+    let notes = !starts
+        && bands.get(1).is_some_and(|b| {
+            let (p, q) = (first.rect, b.rect);
+            let apart = (q[0] - p[2]).max(p[0] - q[2]);
+            first.size() > 0.0 && b.size() > 0.0 && q[1] < p[3] - 2.0 && apart > 8.0
+        });
+    if !starts && !notes {
         return None;
     }
     let mut multi = usize::from(first.items.len() > 1);
@@ -474,36 +481,18 @@ fn side_by_side(bands: &[Band], x0: f32, x1: f32) -> Option<(usize, Table)> {
         n += 1;
     }
     let run = &bands[..n];
+    if notes {
+        let left = run.iter().filter(|b| column(&kept, b.rect) == 0).count();
+        if kept.len() != 1 || left < 3 || n < left + 3 {
+            return None;
+        }
+        multi = 2;
+    }
     // A single line with a wide gap is a line with a tab.
     let others = run
         .iter()
         .filter(|b| b.items.len() == 1 && column(&kept, b.rect) > 0)
         .count();
-    if std::env::var_os("DBG").is_some() {
-        eprintln!(
-            "SBS n={n} multi={multi} kept={kept:?} first={:?} next={:?}",
-            first
-                .items
-                .iter()
-                .map(|i| if let Item::Text(s) = i {
-                    s.text()
-                } else {
-                    "-".into()
-                })
-                .collect::<Vec<_>>(),
-            bands.get(n).map(|b| (
-                b.rect,
-                b.items
-                    .iter()
-                    .map(|i| if let Item::Text(s) = i {
-                        s.text()
-                    } else {
-                        "-".into()
-                    })
-                    .collect::<Vec<_>>()
-            ))
-        );
-    }
     if kept.is_empty() || !(multi >= 2 || pic && n > 1 || multi == 1 && others > 0) {
         return None;
     }

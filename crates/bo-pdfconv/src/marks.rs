@@ -142,7 +142,13 @@ pub(crate) fn take(pages: &mut [(f32, Vec<Item>)]) -> (Vec<Marks>, i32) {
     for l in texts.values().filter(|l| l.len() > 1) {
         let vals: Vec<Vec<i64>> = l
             .iter()
-            .map(|(p, t)| numbers(t).iter().map(|n| n.2 - *p as i64).collect())
+            .map(|(p, t)| {
+                let l = numbers(t).into_iter();
+                // `00002` counts something else.
+                l.filter(|n| n.1 == n.2.max(1).to_string().len())
+                    .map(|n| n.2 - *p as i64)
+                    .collect()
+            })
             .collect();
         for off in &vals[0] {
             if vals.iter().all(|v| v.contains(off)) {
@@ -191,9 +197,6 @@ pub(crate) fn take(pages: &mut [(f32, Vec<Item>)]) -> (Vec<Marks>, i32) {
                 number(s, &kind);
             }
         }
-    }
-    if std::env::var_os("DBG").is_some() {
-        eprintln!("FIRST {first:?} {texts:?}");
     }
     let first = first.unwrap_or(1).clamp(0, 100_000) as i32;
     (out, first)

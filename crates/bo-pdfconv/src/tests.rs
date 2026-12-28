@@ -185,7 +185,7 @@ fn a_ruled_grid_is_a_table_with_merged_cells() {
     assert!(xml.contains(r#"<w:gridSpan w:val="2"/>"#));
     // The same in cells: numbers are numbers, the merged range is one.
     let sheet = part(&to_xlsx(&d).expect("xlsx"), "xl/worksheets/sheet1.xml");
-    assert!(sheet.contains("<v>1250.5</v>"), "{sheet}");
+    assert!(sheet.contains("<v>1250.50</v>"), "{sheet}");
     assert!(sheet.contains("<mergeCell "));
     assert!(cells(&d).iter().any(|c| c.2 == "Pump"));
 }
@@ -275,7 +275,10 @@ fn bullets_and_numbers_are_lists() {
 fn slides_have_boxes_and_tables() {
     let page = at("F2", 30.0, 72.0, 760.0, "Plan of the year")
         + &grid(&[72.0, 260.0, 460.0], &[600.0, 575.0, 550.0])
-        + &at("F1", 14.0, 80.0, 582.0, "Goal");
+        + &at("F1", 14.0, 80.0, 582.0, "Goal")
+        + &at("F1", 14.0, 268.0, 582.0, "Month")
+        + &at("F1", 14.0, 80.0, 557.0, "Opening")
+        + &at("F1", 14.0, 268.0, 557.0, "June");
     let d = analyse(&mut pdf(&[page]), false, &mut |_| true).expect("analysed");
     let slide = part(&to_pptx(&d).expect("pptx"), "ppt/slides/slide1.xml");
     assert!(slide.contains("Plan of the year"));

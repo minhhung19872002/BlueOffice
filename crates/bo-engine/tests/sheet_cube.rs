@@ -252,6 +252,12 @@ fn results_of_a_model_that_cannot_be_read_are_kept() {
         content_type: Some("application/vnd.openxmlformats-officedocument.model+data".into()),
         data: vec![1, 2, 3, 4],
     });
+    wb.opaque.workbook_rels.push(bo_model::sheet::OpaqueRel {
+        id: "rIdModel".into(),
+        rel_type: "http://schemas.microsoft.com/office/2011/relationships/powerPivotData".into(),
+        target: "/xl/model/item.data".into(),
+        external: false,
+    });
     let mut e = SheetEngine::new();
     e.open(&bo_xlsx::write_xlsx(&wb).unwrap(), "foreign.xlsx")
         .unwrap();

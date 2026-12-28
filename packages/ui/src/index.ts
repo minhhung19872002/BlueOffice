@@ -238,13 +238,23 @@ export {
   type ContextMenuProps,
   type MenuEntry,
   type MenuLine,
+  type MenuSearch,
 } from './ContextMenu';
+export {
+  menuSearch,
+  pasteOptionLines,
+  withAccessKeys,
+  type MenuKeys,
+  type PasteWay,
+} from './menuKeys';
 export {
   CONTEXT_MENUS,
   DOC_COMMENT_LINES,
   DOC_FIELD_LINES,
   DOC_MENUS,
   DOC_SUBMENUS,
+  SLIDE_MENU_OPTIONAL,
+  SLIDE_SUBMENUS,
   SHEET_MENUS,
   SLIDE_MENUS,
   registryMenuLookup,

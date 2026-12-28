@@ -2,6 +2,7 @@ import type { EngineHost, SlideMediaInfo, SlideMediaPlayback } from '@blueoffice
 import { useEffect, useRef, useState } from 'react';
 import { canPlay } from './MediaLayer';
 import { MediaController, showMediaCarry } from './mediaControl';
+import { registerShowClip } from './showKeys';
 import styles from './SlideEditor.module.css';
 
 /** Playback of a clip without options (older decks, previews). */
@@ -159,7 +160,9 @@ export function ShowMediaClip({
       onPlaying: setPlaying,
     });
     ctrl.current = c;
+    const off = registerShowClip(c);
     return () => {
+      off();
       ctrl.current = null;
       const p = pbRef.current;
       if (c.isPlaying && p.slides > 1 && typeof Audio !== 'undefined') {

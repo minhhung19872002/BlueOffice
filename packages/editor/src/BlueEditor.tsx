@@ -135,7 +135,10 @@ import {
   isContextMenuKey,
   menuPointOf,
   registryMenuLookup,
+  menuSearch,
+  pasteOptionLines,
   resolveMenu,
+  withAccessKeys,
   ribbonMenuLookup,
   type DocMenuContext,
   type MenuLine,
@@ -330,7 +333,8 @@ import {
 import { ScreenClipDialog } from './ScreenClipDialog';
 import { SortTextDialog } from './SortTextDialog';
 import { FindRecipientDialog } from './FindRecipientDialog';
-import { AutosaveSlots, type RecoveryCopy } from './autosaveSlots';
+import { CopyNotice, useCopyTrouble } from './CopyNotice';
+import { AutosaveSlots, oneAtATime, type RecoveryCopy } from './autosaveSlots';
 import { autosaveInterval, loadAutosavePref, onAutosavePref } from './autosavePref';
 import { quickTableCommands, quickTableSpec } from './QuickTables';
 import { TableFrames } from './TableFrameLayer';
@@ -510,6 +514,7 @@ import {
 import { PdfExportDialog } from './PdfExportDialog';
 import { FindReplaceDialog, nextMatch } from './FindReplaceDialog';
 import { DESKTOP_KEYS, WORD_KEYS } from './wordKeys';
+import { DOC_MENU_KEYS } from './docMenuKeys';
 import { FontDialog } from './FontDialog';
 import { EncloseDialog } from './EncloseDialog';
 import { CombineCharsDialog, PhoneticGuideDialog } from './FontEffectsDialog';
@@ -2091,22 +2096,29 @@ function EditorInner({
   const [autosavePref, setAutosavePref] = useState(loadAutosavePref);
   useEffect(() => onAutosavePref(() => setAutosavePref(loadAutosavePref())), []);
   const autosaveEvery = autosaveInterval(autosavePref, autosaveMs);
+  const { trouble: copyTrouble, kept, failed, none } = useCopyTrouble();
+  // Saved, or another document: what was said about its copies does not count any more.
+  const unsaved = state.edit?.modified ?? false;
+  useEffect(() => {
+    if (!unsaved) none();
+  }, [unsaved, none]);
   // Autosave of modified documents into the offline cache.
   useEffect(() => {
     if (!autosaveEvery) return;
-    const timer = setInterval(() => {
+    const keep = oneAtATime(() => {
       const s = store.getState();
       if (!s.edit?.modified || !s.doc) return;
       if (!slots.steady) return;
       const slot = slots.current;
       const { name } = s.doc;
-      void slots
+      return slots
         .take(() => platform.engine.saveDocx())
         .then(async (copy) => {
           // Another document was opened, or this one saved, in the meantime.
           if (!slots.steady || slots.current !== slot || !store.getState().edit?.modified)
             return slots.forget(copy);
           await slots.write(name, copy);
+          kept();
           store.setState({
             status: {
               kind: 'info',
@@ -2115,10 +2127,13 @@ function EditorInner({
             },
           });
         })
-        .catch(() => {});
-    }, autosaveEvery);
+        .catch((e: unknown) => {
+          if (slots.current === slot && store.getState().edit?.modified) failed(e);
+        });
+    });
+    const timer = setInterval(keep, autosaveEvery);
     return () => clearInterval(timer);
-  }, [autosaveEvery, platform, store, slots]);
+  }, [autosaveEvery, platform, store, slots, kept, failed]);
 
   // Border Painter draws the lines clicked or dragged along; with the keyboard, each cell moved
   // into gets the pen's outside borders.
@@ -8071,13 +8086,13 @@ function EditorInner({
     const ways = offer ? pasteChoices(offer) : [];
     const resolved = all.flatMap((l): MenuLine[] =>
       offer && ways.length && 'id' in l && l.id === 'edit.paste' && l.enabled !== false
-        ? [
-            { heading: t('contextMenu.pasteOptions') },
-            ...ways.map((mode) => ({
+        ? pasteOptionLines(
+            t('contextMenu.pasteOptions'),
+            l.icon,
+            ways.map((mode) => ({
               id: `paste.${mode}`,
               label: t(`pasteOptions.${mode}`),
               icon: <Icon name={`paste.${mode}`} size={24} />,
-              tile: true,
               onHover: (over: boolean) =>
                 drawingPreview.show(
                   over && mode !== 'picture'
@@ -8095,7 +8110,7 @@ function EditorInner({
               onSelect: () =>
                 void controller.current?.pasteChoice(offer, mode).then(() => focusDoc()),
             })),
-          ]
+          )
         : [l],
     );
     // Synonyms of the word at the caret (CORE-THES-001), for text and table text.
@@ -8119,7 +8134,15 @@ function EditorInner({
     if (at < 0) return [...lines, ...resolved, { separator: true }, synonyms];
     return [...lines, ...resolved.slice(0, at), synonyms, ...resolved.slice(at)];
   };
-  const docMenu = useContextMenu<DocMenu>(t('contextMenu.label'), docMenuLines, focusDoc);
+  const docMenu = useContextMenu<DocMenu>(
+    t('contextMenu.label'),
+    (m) => withAccessKeys(docMenuLines(m), DOC_MENU_KEYS),
+    focusDoc,
+    menuSearch(allRibbonTabs, {
+      placeholder: t('docCtx.searchMenus'),
+      noResults: t('commandSearch.noResults'),
+    }),
+  );
   useEffect(() => {
     ribbonTabsRef.current = addins.applyTabs(allRibbonTabs);
   });
@@ -8428,6 +8451,8 @@ function EditorInner({
               className={`${styles.viewHost} ${rulersOn ? styles.withRulers : ''}`}
               style={splitOn ? { ...hostStyle, bottom: splitEdge(1) } : hostStyle}
               data-testid="document-view"
+              // A right click right after Shift+F10 is one of its own.
+              onPointerDownCapture={() => (keyMenuAt.current = 0)}
               data-marks={state.showMarks ? 'true' : undefined}
             />
             {draw.layer}
@@ -9683,6 +9708,7 @@ function EditorInner({
             {state.panel === 'signatures' && (
               <SignaturesPanel report={state.signatures} onClose={closePanel} />
             )}
+            <CopyNotice trouble={copyTrouble} language={state.language} t={t} />
             {state.signatures && state.panel !== 'signatures' && (
               <div
                 className={styles.macroBar}

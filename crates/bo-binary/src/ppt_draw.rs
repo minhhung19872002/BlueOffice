@@ -888,10 +888,12 @@ fn anchor_rect(h: &Hdr, data: &[u8]) -> Option<[f64; 4]> {
             i32_at(data, 12).ok()?,
         )
     } else if data.len() >= 16 {
-        // RectStruct: top, left, right, bottom.
+        // RectStruct ([MS-PPT] §2.12.8). Its first two numbers are the left and the top, unlike
+        // those of the small one: measured in a file of the reference application, where all four
+        // sides are known from the package beside the shape.
         (
-            i32_at(data, 4).ok()?,
             i32_at(data, 0).ok()?,
+            i32_at(data, 4).ok()?,
             i32_at(data, 8).ok()?,
             i32_at(data, 12).ok()?,
         )
@@ -1864,6 +1866,26 @@ pub(crate) mod tests {
             p.read(&h, &body);
             assert_eq!(p.complex(0x0380), Some(name.as_slice()), "{len}");
         }
+    }
+
+    #[test]
+    fn anchors_in_two_sizes() {
+        let h = Hdr {
+            ver: 0,
+            instance: 0,
+            typ: OA_CLIENT_ANCHOR,
+            len: 16,
+        };
+        let far = [2281_i32, -109_808, 3478, 111_504].map(i32::to_le_bytes);
+        assert_eq!(
+            anchor_rect(&h, &far.concat()),
+            Some([2281.0, -109_808.0, 1197.0, 221_312.0])
+        );
+        let near = [864_i16, 576, 2304, 2592].map(i16::to_le_bytes);
+        assert_eq!(
+            anchor_rect(&h, &near.concat()),
+            Some([576.0, 864.0, 1728.0, 1728.0])
+        );
     }
 
     #[test]

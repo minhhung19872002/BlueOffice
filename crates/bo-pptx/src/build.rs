@@ -1908,15 +1908,16 @@ fn other_text(spec: Option<&MasterSpec>) -> String {
     if !own.is_empty() {
         return own;
     }
-    (0..9)
-        .map(|i| {
-            format!(
-                r#"<a:lvl{n}pPr marL="{mar}" algn="l" defTabSz="914400" rtl="0" eaLnBrk="1" latinLnBrk="0" hangingPunct="1"><a:defRPr sz="1800" kern="1200"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/><a:cs typeface="+mn-cs"/></a:defRPr></a:lvl{n}pPr>"#,
-                n = i + 1,
-                mar = 457_200 * i,
-            )
-        })
-        .collect()
+    let mut out = String::new();
+    for i in 0..9 {
+        let _ = write!(
+            out,
+            r#"<a:lvl{n}pPr marL="{mar}" algn="l" defTabSz="914400" rtl="0" eaLnBrk="1" latinLnBrk="0" hangingPunct="1"><a:defRPr sz="1800" kern="1200"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/><a:cs typeface="+mn-cs"/></a:defRPr></a:lvl{n}pPr>"#,
+            n = i + 1,
+            mar = 457_200 * i,
+        );
+    }
+    out
 }
 
 /// Master `m` (from 0) of the deck: `tree` are its own shapes, `bg` its background.

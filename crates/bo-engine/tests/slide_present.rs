@@ -277,6 +277,20 @@ fn show_setup_creates_the_properties_part() {
 }
 
 #[test]
+fn slides_with_a_transition_or_an_animation_are_listed() {
+    let mut e = open("slide-text-bullets.pptx");
+    run(
+        &mut e,
+        r#"{"cmd":"setTransition","slides":[1],"transition":{"kind":"fade"}}"#,
+    );
+    assert_eq!(state(&mut e).presenting.unwrap().effects, vec![1]);
+    run(&mut e, r#"{"cmd":"goTo","slide":2}"#);
+    run(&mut e, r#"{"cmd":"selectAll"}"#);
+    run(&mut e, r#"{"cmd":"addAnimation","effect":"fade"}"#);
+    assert_eq!(state(&mut e).presenting.unwrap().effects, vec![1, 2]);
+}
+
+#[test]
 fn rehearsed_timings_are_written_as_adv_tm() {
     let mut e = open("slide-text-bullets.pptx");
     // Rehearsal: 4.5 s on slide 1, 12.25 s on slide 3; slide 2 not timed.
@@ -286,6 +300,8 @@ fn rehearsed_timings_are_written_as_adv_tm() {
     );
     let p = state(&mut e).presenting.unwrap();
     assert_eq!(p.timings, vec![Some(4500), None, Some(12250)]);
+    // A time alone is no effect.
+    assert!(p.effects.is_empty());
     let bytes = save(&e, "present-timings.pptx");
     // §19.3.1.50: advTm in milliseconds.
     assert!(part_text(&bytes, "/ppt/slides/slide1.xml").contains(r#"advTm="4500""#));

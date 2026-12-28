@@ -85,12 +85,6 @@
   outline-offset: 1px;
 }
 
-.sortItem canvas,
-.sortItemActive canvas {
-  box-shadow: 0 1px 3px rgb(0 0 0 / 25%);
-  background: #fff;
-}
-
 .center {
   flex: 1;
   min-width: 0;
@@ -202,34 +196,6 @@
 
 .empty {
   opacity: 0.7;
-}
-
-.sorter {
-  flex: 1;
-  overflow: auto;
-  padding: 16px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 16px;
-  align-content: flex-start;
-}
-
-.sortItem,
-.sortItemActive {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  padding: 6px;
-  border: 3px solid transparent;
-  border-radius: 6px;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-}
-
-.sortItemActive {
-  border-color: var(--bo-slide-accent, #c2185b);
 }
 
 .reading {

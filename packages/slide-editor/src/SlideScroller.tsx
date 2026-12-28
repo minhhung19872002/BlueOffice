@@ -24,7 +24,7 @@ export function slideAt(top: number, page: number, count: number): number {
  */
 export function useSlideWheel(
   stage: HTMLElement | null,
-  on: { turn: (by: number) => void; zoom: (by: number) => void },
+  on: { turn?: (by: number) => void; zoom: (by: number) => void },
 ): void {
   const latest = useRef(on);
   useEffect(() => {
@@ -46,6 +46,8 @@ export function useSlideWheel(
         if (z.steps) latest.current.zoom(-z.steps);
         return;
       }
+      // Without slides to turn (the sorter) the pane scrolls.
+      if (!latest.current.turn) return;
       const room =
         px > 0
           ? stage.scrollHeight - stage.clientHeight - stage.scrollTop > 1
@@ -57,7 +59,7 @@ export function useSlideWheel(
       e.preventDefault();
       const s = wheelSteps(Math.sign(sum) === -Math.sign(px) ? px : sum + px);
       sum = s.rest;
-      if (s.steps) latest.current.turn(s.steps);
+      if (s.steps) latest.current.turn?.(s.steps);
     };
     stage.addEventListener('wheel', onWheel, { passive: false });
     return () => stage.removeEventListener('wheel', onWheel);

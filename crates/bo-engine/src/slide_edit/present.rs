@@ -150,6 +150,8 @@ pub struct PresentOut {
     pub hidden: Vec<usize>,
     /// `advTm` of each slide in ms (`None`: no automatic advance).
     pub timings: Vec<Option<u32>>,
+    /// Slides with a transition effect (§19.3.1.50) or animations (§19.3.1.48 timing).
+    pub effects: Vec<usize>,
 }
 
 /// Rehearsed time of one slide.
@@ -475,6 +477,16 @@ pub fn present_out(pres: &Presentation) -> PresentOut {
             .slides
             .iter()
             .map(|s| s.transition.as_ref().and_then(|t| t.advance_after_ms))
+            .collect(),
+        effects: pres
+            .slides
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| {
+                s.transition.as_ref().is_some_and(|t| t.kind.is_some())
+                    || s.timing.as_ref().is_some_and(|t| !t.animations.is_empty())
+            })
+            .map(|(i, _)| i)
             .collect(),
     }
 }

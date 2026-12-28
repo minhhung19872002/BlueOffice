@@ -57,6 +57,8 @@ export interface SlidePresentInfo {
   hidden: number[];
   /** `advTm` of each slide (ms), `null` = no automatic advance. */
   timings: (number | null)[];
+  /** Slides with a transition or animations. */
+  effects?: number[];
 }
 
 /**

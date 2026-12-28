@@ -394,6 +394,8 @@ import {
 import { SlideCanvas } from './SlideCanvas';
 import { SlideStageMirror, ThumbDescription, thumbLabel, useSlideOutline } from './SlideA11y';
 import { SlideScroller, useSlideWheel } from './SlideScroller';
+import { SlideSorter } from './SlideSorter';
+import { SORTER_ZOOM, clampSorterZoom, copyInto } from './sorterPlaces';
 import { DesignIdeasPane, PageThumb } from './designIdeas';
 import { SlideLanguageDialog } from './languageDialog';
 import { RecordAudioDialog } from './recordAudio';
@@ -1077,8 +1079,8 @@ function SlideEditorInner({
   const [pdfOptionsOpen, setPdfOptionsOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [videoOpen, setVideoOpen] = useState(false);
-  const [sortFrom, setSortFrom] = useState<number | null>(null);
-  const [sortOver, setSortOver] = useState<number | null>(null);
+  // The slide sorter keeps a zoom of its own.
+  const [sorterZoom, setSorterZoom] = useState<number>(SORTER_ZOOM.start);
   const showRef = useRef<HTMLDivElement>(null);
   const slideRef = useRef<HTMLDivElement>(null);
   const colorId = useId();
@@ -3159,6 +3161,15 @@ function SlideEditorInner({
       setSlideSel(placedAt.length > 1 ? placedAt : []);
       const last = placedAt[placedAt.length - 1];
       if (last !== undefined) setCurrent(last);
+    },
+    [selectedSlides, count, runAsOne, setSlideSel],
+  );
+  const copySlides = useCallback(
+    async (to: number) => {
+      const { cmds, placed } = copyInto(selectedSlides(), to, count);
+      await runAsOne(cmds);
+      setSlideSel(placed.length > 1 ? placed : [], count + placed.length);
+      setCurrent(placed[placed.length - 1]!);
     },
     [selectedSlides, count, runAsOne, setSlideSel],
   );
@@ -5668,7 +5679,7 @@ function SlideEditorInner({
           exec('file.close');
           return;
         }
-        if (by && view === 'normal' && count > 0) {
+        if (by && (view === 'normal' || view === 'sorter') && count > 0) {
           e.preventDefault();
           zoomBy.current(by);
           return;
@@ -6224,6 +6235,21 @@ function SlideEditorInner({
     });
     const plain = resolveMenu(slideMenuSpec(m.context, m.action, current, count), (id) => {
       const e = lookup(id);
+      if (e && id === 'section.add' && m.context === 'slideGap') {
+        // The section starts behind the gap: with the slide after the current one.
+        const slide = current + 1;
+        return {
+          ...e,
+          enabled: slide < count,
+          onSelect: () =>
+            run({
+              cmd: 'addSection',
+              name: t('slideEditor.sections.newSection'),
+              firstName: t('slideEditor.sections.firstSection'),
+              slide,
+            }),
+        };
+      }
       return e && id === 'insert.link' && onLink ? { ...e, label: t('docLink.edit') } : e;
     });
     const lines = withPasteOptions(plain, m.offer ?? null, {
@@ -6276,6 +6302,11 @@ function SlideEditorInner({
   const openThumbMenu = async (at: { x: number; y: number }) => {
     const offer = ctrl.last?.clip === 'slides' ? await pasteOffer() : null;
     slideMenu.open({ ...at, context: 'thumbnail', offer });
+  };
+  /** The menu between two slides of the sorter: what can be put there. */
+  const openGapMenu = async (at: { x: number; y: number }) => {
+    const offer = ctrl.last?.clip === 'slides' ? await pasteOffer() : null;
+    slideMenu.open({ ...at, context: 'slideGap', offer });
   };
   /** Opens a menu; the text menu of an edited text first looks the word at the caret up. */
   const openSlideMenu = async (m: SlideMenu, word?: string | null) => {
@@ -6710,8 +6741,10 @@ function SlideEditorInner({
     },
     [stageRef],
   );
-  const zoomStep = (by: number) =>
-    setStageZoom(Math.min(4, Math.max(0.1, Math.round((shownZoom + by / 10) * 10) / 10)));
+  const zoomStep = (by: number) => {
+    if (view === 'sorter') setSorterZoom((z) => clampSorterZoom(z + by / 10));
+    else setStageZoom(Math.min(4, Math.max(0.1, Math.round((shownZoom + by / 10) * 10) / 10)));
+  };
   useEffect(() => {
     zoomBy.current = zoomStep;
   });
@@ -6729,7 +6762,7 @@ function SlideEditorInner({
     language: uiLanguage,
     notes: notesShown ? t('statusBar.on') : t('statusBar.off'),
     comments: commentsOpen ? t('statusBar.on') : t('statusBar.off'),
-    zoom: `${Math.round(shownZoom * 100)}%`,
+    zoom: `${Math.round((view === 'sorter' ? sorterZoom : shownZoom) * 100)}%`,
   };
   const elapsed = formatElapsed(now - startedAt);
   const nextInOrder = showRun.order[(pos.at ?? 0) + 1];
@@ -6904,8 +6937,14 @@ function SlideEditorInner({
       )}
       <ViewDialogs
         tools={viewTools}
-        zoom={{ set: stageZoom, shown: shownZoom }}
-        onZoom={setStageZoom}
+        zoom={
+          view === 'sorter'
+            ? { set: sorterZoom, shown: sorterZoom, range: SORTER_ZOOM }
+            : { set: stageZoom, shown: shownZoom }
+        }
+        onZoom={(z) =>
+          view === 'sorter' ? setSorterZoom(z ?? SORTER_ZOOM.start) : setStageZoom(z)
+        }
         aids={aids}
         toggle={toggleAid}
       />
@@ -7946,61 +7985,33 @@ function SlideEditorInner({
         </div>
       )}
       {view === 'sorter' && (
-        <div className={styles.sorter}>
-          {entries.map((en) => {
-            if (en.kind === 'section')
-              return (
-                <div key={`s${en.section.id}`} style={{ flexBasis: '100%' }}>
-                  {sectionHeader(en.index, en.section)}
-                </div>
-              );
-            const i = en.index;
-            return (
-              <button
-                key={i}
-                type="button"
-                draggable
-                data-testid={`sorter-${i + 1}`}
-                className={`${i === shown ? styles.sortItemActive : styles.sortItem} ${
-                  sortOver === i && sortFrom !== null && sortFrom !== i ? styles.thumbDrop : ''
-                }`}
-                onClick={() => goTo(i)}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  setSlideSel([]);
-                  if (i !== shown) goTo(i);
-                  void openThumbMenu({ x: e.clientX, y: e.clientY });
-                }}
-                onDoubleClick={() => {
-                  goTo(i);
-                  setView('normal');
-                }}
-                onDragStart={(e) => {
-                  setSortFrom(i);
-                  e.dataTransfer?.setData('text/plain', String(i));
-                }}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setSortOver(i);
-                }}
-                onDragEnd={() => {
-                  setSortFrom(null);
-                  setSortOver(null);
-                }}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  const from = sortFrom ?? Number(e.dataTransfer?.getData('text/plain'));
-                  setSortFrom(null);
-                  setSortOver(null);
-                  if (Number.isInteger(from) && from !== i) run({ cmd: 'moveSlide', from, to: i });
-                }}
-              >
-                {canvas(i, 220)}
-                <span>{i + 1}</span>
-              </button>
-            );
-          })}
-        </div>
+        <SlideSorter
+          entries={entries}
+          count={count}
+          shown={shown}
+          selected={slideSel}
+          fullWidth={slideSize.width * pxPerPt()}
+          zoom={sorterZoom}
+          label={t('slideEditor.sorter')}
+          onZoom={setSorterZoom}
+          onGo={goTo}
+          onSelect={setSlideSel}
+          onOpen={(i) => {
+            setSlideSel([]);
+            goTo(i);
+            setView('normal');
+          }}
+          onMove={(to, copy) => void (copy ? copySlides(to) : moveSlides(to)).catch(fail)}
+          onMenu={(at, gap) => void (gap ? openGapMenu(at) : openThumbMenu(at)).catch(fail)}
+          onPaste={() => exec('slide.paste')}
+          exec={exec}
+          header={sectionHeader}
+          canvas={canvas}
+          name={(i) => thumbLabel(i, outline[i], (k, o) => String(t(k, o)))}
+          hidden={edit?.presenting?.hidden ?? []}
+          effects={edit?.presenting?.effects ?? []}
+          time={(i) => edit?.presenting?.timings[i] ?? null}
+        />
       )}
       {view === 'outline' && (
         <OutlineView
@@ -8578,22 +8589,22 @@ function SlideEditorInner({
                 />
               )}
               {count > 0 &&
-                view === 'normal' &&
+                (view === 'normal' || view === 'sorter') &&
                 (statusBar.shown('zoomSlider') || statusBar.shown('zoom')) && (
                   <StatusZoom
-                    zoom={shownZoom}
-                    min={0.1}
-                    max={4}
+                    zoom={view === 'sorter' ? sorterZoom : shownZoom}
+                    min={view === 'sorter' ? SORTER_ZOOM.min : 0.1}
+                    max={view === 'sorter' ? SORTER_ZOOM.max : 4}
                     slider={statusBar.shown('zoomSlider')}
                     percent={statusBar.shown('zoom')}
-                    onZoom={setStageZoom}
+                    onZoom={view === 'sorter' ? setSorterZoom : setStageZoom}
                     onPercent={() => exec('view.zoomDialog')}
                     labels={{
                       slider: t('statusBar.zoomSlider'),
                       zoomIn: t('commands.view.zoomIn'),
                       zoomOut: t('commands.view.zoomOut'),
                       percent: t('slideView.zoomStatus', {
-                        value: Math.round(shownZoom * 100),
+                        value: Math.round((view === 'sorter' ? sorterZoom : shownZoom) * 100),
                       }),
                     }}
                   />

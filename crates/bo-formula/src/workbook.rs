@@ -3120,17 +3120,11 @@ impl RecalcView<'_> {
 
     /// The values of an area, row by row; `None` when one is not final in this pass yet.
     fn final_values(&self, area: &Area) -> Option<Vec<Value>> {
-        let mut data = Vec::with_capacity(area.size() as usize);
-        for r in area.r1..=area.r2 {
-            for c in area.c1..=area.c2 {
-                let id = CellId::new(area.sheet, r, c);
-                if self.check_pending && self.wb.is_pending(id) {
-                    return None;
-                }
-                data.push(self.wb.read(id));
-            }
-        }
-        Some(data)
+        area.read_used(self.wb.used_extent(area.sheet), |r, c| {
+            let id = CellId::new(area.sheet, r, c);
+            let waits = self.check_pending && self.wb.is_pending(id);
+            (!waits).then(|| self.wb.read(id))
+        })
     }
 }
 

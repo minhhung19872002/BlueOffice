@@ -1,0 +1,99 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 280px;
+}
+
+.halves {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.choice {
+  padding: 0;
+  border: 1px solid var(--bo-gray-9);
+  background-color: #fff;
+  cursor: pointer;
+}
+
+.choice[aria-pressed='true'],
+.choice:hover {
+  outline: 2px solid var(--bo-app-accent);
+  outline-offset: 1px;
+}
+
+.choice:focus-visible {
+  outline: 2px solid var(--bo-focus);
+  outline-offset: 1px;
+}
+
+.variants {
+  display: grid;
+  grid-template-columns: repeat(2, 72px);
+  gap: 8px;
+}
+
+.variant {
+  height: 60px;
+}
+
+.textures {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+}
+
+.texture {
+  height: 56px;
+}
+
+.patterns {
+  display: grid;
+  grid-template-columns: repeat(9, 34px);
+  gap: 6px;
+}
+
+.pattern {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 26px;
+}
+
+.name {
+  min-height: 16px;
+  margin: 0;
+  text-align: center;
+}
+
+.picture {
+  flex: 1;
+  min-height: 170px;
+  border: 1px solid var(--bo-gray-9);
+  background-color: #fff;
+}
+
+.sampleRow {
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.sample {
+  display: block;
+  width: 104px;
+  height: 64px;
+  overflow: hidden;
+  border: 1px solid var(--bo-gray-9);
+  background-color: #fff;
+}

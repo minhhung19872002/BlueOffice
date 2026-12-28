@@ -11,6 +11,7 @@ import { useId, type ReactNode } from 'react';
 import { useTranslation } from '@blueoffice/i18n';
 import { arrangeGroup, borderCommands, kit, type DocRibbonContext } from './docRibbonTabs';
 import { BORDER_GROUPS, BorderChoices, cellBorder, type BorderChoice } from './ParagraphBorders';
+import { DOCUMENT_PROPERTIES } from './BuildingBlocks';
 import { Field, lengthUnit } from './LayoutParagraph';
 import { PictureSize } from './PictureFormat';
 import { PictureEffectsPanel } from './PictureStyles';
@@ -400,14 +401,14 @@ export function tableLayoutTab(c: DocRibbonContext): RibbonTab {
         label: t('docRibbon.table.rowsColumns'),
         smallColumns: true,
         launcher: {
-          id: 'table.insertCell',
-          label: t('commands.table.insertCell'),
-          onSelect: () => exec('table.insertCell'),
+          id: 'table.insertCells',
+          label: t('commands.table.insertCells'),
+          onSelect: () => exec('table.insertCells'),
           enabled: !!table,
         },
         items: [
           drop('table.delete', 'docRibbon.table.delete', 'doc.tableDelete', [
-            entry('table.deleteCell', 'commands.table.deleteCell'),
+            entry('table.deleteCells', 'commands.table.deleteCells'),
             entry('table.deleteColumn', 'commands.table.deleteColumn'),
             entry('table.deleteRow', 'commands.table.deleteRow'),
             entry('table.deleteTable', 'commands.table.deleteTable'),
@@ -867,7 +868,7 @@ export interface DocHeaderTools {
 
 export function headerFooterTab(c: DocRibbonContext, tools: DocHeaderTools): RibbonTab {
   const { t, state } = c;
-  const { big, named, tiny, choice, drop, control, check } = kit(c);
+  const { apart, big, named, tiny, entry, choice, drop, control, check } = kit(c);
   const story = state.edit?.story;
   const section = state.edit?.format.section;
   const u = lengthUnit(state.language);
@@ -915,18 +916,27 @@ export function headerFooterTab(c: DocRibbonContext, tools: DocHeaderTools): Rib
         smallColumns: true,
         items: [
           big('insert.dateTime', 'docRibbon.hf.dateTime', 'doc.dateTime'),
-          drop(
-            'hf.docInfo',
-            'docRibbon.hf.docInfo',
-            'doc.docInfo',
-            DOC_INFO.map(([id, instr]) =>
+          drop('hf.docInfo', 'docRibbon.hf.docInfo', 'doc.docInfo', [
+            ...DOC_INFO.map(([id, instr]) =>
               choice(
                 `hf.info.${id}`,
                 t(`docRibbon.hf.info.${id}`),
                 () => void c.runFocus({ cmd: 'insertField', instr }),
               ),
             ),
-          ),
+            // The other properties of the document, then any field.
+            ...DOCUMENT_PROPERTIES.filter(([name]) => !DOC_INFO.some(([id]) => id === name)).map(
+              ([name, instr], i) => {
+                const line = choice(
+                  `hf.property.${name}`,
+                  t(`backstage.props.${name}`),
+                  () => void c.runFocus({ cmd: 'insertField', instr }),
+                );
+                return i === 0 ? apart(line) : line;
+              },
+            ),
+            apart(entry('insert.field', 'commands.insert.field')),
+          ]),
           tools.quickParts,
           named('insert.image', 'docRibbon.hf.pictures', 'insert.image'),
         ],

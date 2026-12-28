@@ -17,6 +17,8 @@ const TEXTS: &[(&str, &str)] = &[
     // Categories.
     ("Văn bản hành chính", "Vietnamese administrative documents"),
     // Headers.
+    ("Đầu trang – Trống", "Header – Blank"),
+    ("Một ô giữ chỗ bên trái", "One placeholder on the left"),
     ("Đầu trang – Ba cột", "Header – Three Columns"),
     ("Ba ô giữ chỗ: trái, giữa, phải", "Three placeholders: left, center, right"),
     ("Đầu trang – Tên tài liệu", "Header – Document Title"),
@@ -26,6 +28,7 @@ const TEXTS: &[(&str, &str)] = &[
     ("Đầu trang – Dải nền", "Header – Shaded Band"),
     ("Tên tài liệu trên dải nền nhạt, số trang bên phải", "Document title on a light band, page number on the right"),
     // Footers.
+    ("Chân trang – Trống", "Footer – Blank"),
     ("Chân trang – Ba cột", "Footer – Three Columns"),
     ("Chân trang – Tên tài liệu và số trang", "Footer – Document Title and Page Number"),
     ("Tên tài liệu bên trái, \"Trang X / Y\" bên phải, đường kẻ bên trên", "Document title on the left, \"Page X / Y\" on the right, line above"),
@@ -58,7 +61,7 @@ const TEXTS: &[(&str, &str)] = &[
     // Cover pages.
     ("Bìa – Đường kẻ đậm", "Cover – Bold Rule"),
     ("Tiêu đề lớn canh trái trên một đường kẻ đậm", "Large left-aligned title above a bold rule"),
-    ("Bìa – Khung giữa", "Cover – Centerd Frame"),
+    ("Bìa – Khung giữa", "Cover – Centered Frame"),
     ("Tiêu đề trong khung ở giữa trang", "Title in a frame in the middle of the page"),
     ("Bìa – Tối giản", "Cover – Minimal"),
     ("Tiêu đề canh phải với đường kẻ mảnh", "Right-aligned title with a thin rule"),

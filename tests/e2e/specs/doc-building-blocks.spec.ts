@@ -135,7 +135,7 @@ test('header, page number and cover page galleries of the library', async ({ pag
 
   await page.getByTestId('header-gallery').click();
   const headers = page.getByTestId('block-gallery-header');
-  await expect(headers.locator('[data-block]')).toHaveCount(4);
+  await expect(headers.locator('[data-block]')).toHaveCount(5);
   await expect(headers.getByTestId('block-preview').first()).toBeVisible();
   await headers.locator('[data-block="Đầu trang – Tên tài liệu"]').click();
   await expect(page.getByTestId('status-modified')).toBeVisible();

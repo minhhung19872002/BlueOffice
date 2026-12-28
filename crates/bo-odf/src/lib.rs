@@ -35,6 +35,7 @@ mod odt_fields;
 mod odt_objects;
 mod odt_read;
 mod odt_revision;
+mod odt_toc;
 mod odt_write;
 mod outline;
 mod package;

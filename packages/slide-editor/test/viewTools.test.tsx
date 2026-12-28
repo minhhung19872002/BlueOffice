@@ -290,7 +290,7 @@ describe('context menus', () => {
     expect(onPick).toHaveBeenCalledWith('keep');
     expect(of('view.gridSettings')).toBeTruthy();
   });
-  it('order and group open menus of their commands, left out when none can run', () => {
+  it('order and group open menus of their commands, greyed when none can run', () => {
     const lookup = withSubmenus(
       (id) => ({ ...entry(id), enabled: !/group|regroup|smartart/.test(id) }),
       {
@@ -305,7 +305,7 @@ describe('context menus', () => {
       'arrange.front',
       'arrange.forward',
     ]);
-    expect(lookup('menu.group')).toBeUndefined();
+    expect(lookup('menu.group')!.enabled).toBe(false);
     // About some objects only: not shown greyed on the others.
     expect(lookup('smartart.edit')).toBeUndefined();
     expect(lookup('insert.link')).toBeTruthy();

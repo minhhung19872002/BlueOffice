@@ -30,12 +30,12 @@ const stop = (at: number, alpha: number, unit: '%' | 'deg') =>
   `rgba(0, 0, 0, ${round(alpha, 1000)}) ${round(at, 1000)}${unit}`;
 const along = (stops: Stop[]) => stops.map(([d, a]) => stop(d * 100, a, '%')).join(', ');
 
-/** From the middle line to both edges (`inwards`: the other way round), as a gradient. */
-function mirrored(stops: Stop[], inwards: boolean): string {
+/** From the middle line to both edges (`inwards`: the other way round), as stops. */
+function mirrored(stops: Stop[], inwards: boolean): Stop[] {
   const from = inwards ? stops.map(([d, a]): Stop => [1 - d, a]).reverse() : stops;
   const left = [...from].reverse().map(([d, a]): Stop => [0.5 - d / 2, a]);
   const right = from.map(([d, a]): Stop => [0.5 + d / 2, a]);
-  return along([...left, ...right]);
+  return [...left, ...right];
 }
 
 /** Angle on the slide (degrees from 12 o'clock) of turn `t` (0..1) on a square slide. */
@@ -55,9 +55,8 @@ export function softMask(kind: string, dir: string, p: number, ratio = 16 / 9): 
       return `linear-gradient(to ${to}, ${along(one)})`;
     }
     case 'split':
-      return `linear-gradient(to ${dir.startsWith('vert') ? 'right' : 'bottom'}, ${mirrored(
-        one,
-        dir.endsWith('In') || dir === 'in',
+      return `linear-gradient(to ${dir.startsWith('vert') ? 'right' : 'bottom'}, ${along(
+        mirrored(one, dir.endsWith('In') || dir === 'in'),
       )})`;
     case 'strips': {
       // Towards a corner a gradient runs evenly in x and y whatever the slide's shape.
@@ -81,7 +80,7 @@ export function softMask(kind: string, dir: string, p: number, ratio = 16 / 9): 
     case 'plus':
       // The upright and the crossing bar, one over the other.
       return ['right', 'bottom']
-        .map((to) => `linear-gradient(to ${to}, ${mirrored(three, false)})`)
+        .map((to) => `linear-gradient(to ${to}, ${along(mirrored(three, false))})`)
         .join(', ');
     case 'wedge': {
       const right = three.map(([d, a]): Stop => [d / 2, a]);
@@ -117,4 +116,120 @@ export function softFrames(
     mask: softMask(kind, dir, i / steps, ratio) ?? 'none',
     offset: i / steps,
   }));
+}
+
+// ---- Animation filters (§19.5.3 animEffect@filter) ----
+
+/** Sharpness of a filter's edge: the opacity is `8 · p − 7 · d`, cut at 0 and 1 (measured). */
+const EDGE = 7;
+type Box = [x: number, y: number, w: number, h: number];
+
+/** Opacity of a filter at `d` when the front is at time `p`. */
+export function filterAlpha(p: number, d: number): number {
+  return Math.min(1, Math.max(0, (EDGE + 1) * p - EDGE * d));
+}
+
+/**
+ * CSS `mask` of a shape's layer for filter `filter` at time `p` in the shape's box (slide
+ * fractions): what is outside the box is hidden. `entering`: the shape comes in, else that much
+ * of it is gone. `ratio` is the slide's width over its height. `null`: a filter with hard edges.
+ */
+export function filterMask(
+  filter: string,
+  p: number,
+  box: Box,
+  entering: boolean,
+  ratio = 16 / 9,
+): string | null {
+  const [, name = filter, sub = ''] = /^(\w+)\(([^)]*)\)$/.exec(filter) ?? [];
+  const inwards = sub === 'in';
+  // The places where the opacity bends, in order.
+  const bends = [((EDGE + 1) * p - 1) / EDGE, ((EDGE + 1) * p) / EDGE].map((d) =>
+    inwards ? 1 - d : d,
+  );
+  if (inwards) bends.reverse();
+  const alpha = (d: number) => {
+    const a = filterAlpha(p, inwards ? 1 - d : d);
+    return entering ? a : 1 - a;
+  };
+  const s = [0, ...bends.filter((d) => d > 0 && d < 1), 1].map((d): Stop => [d, alpha(d)]);
+  const back = s.map(([d, a]): Stop => [1 - d, a]).reverse();
+  const at = (v: number, size: number) => `${round(size < 1 ? (v / (1 - size)) * 100 : 0, 1000)}%`;
+  /** An image in part `[x, y, w, h]` of the box. */
+  const placed = (image: string, [x, y, w, h]: Box = [0, 0, 1, 1]) => {
+    const [bw, bh] = [box[2] * w, box[3] * h];
+    const pos = `${at(box[0] + box[2] * x, bw)} ${at(box[1] + box[3] * y, bh)}`;
+    return `${image} ${pos} / ${round(bw * 100, 1000)}% ${round(bh * 100, 1000)}% no-repeat`;
+  };
+  const linear = (to: string, stops: Stop[]) => `linear-gradient(to ${to}, ${along(stops)})`;
+  const turned = (stops: Stop[]) => {
+    const r = (ratio * box[2]) / Math.max(box[3], 1e-6);
+    return `conic-gradient(${stops.map(([t, a]) => stop(stretched(t, r), a, 'deg')).join(', ')})`;
+  };
+  /** Two bars over each other: what either shows, or what both show. */
+  const bars = (either: boolean) => {
+    const [x, y] = ['right', 'bottom'].map((to) => placed(linear(to, mirrored(s, false))));
+    return `${x}${either ? '' : ' intersect'}, ${y}`;
+  };
+  switch (name) {
+    case 'wipe': {
+      // `wipe(down)` starts at the bottom edge, `wipe(left)` at the left one.
+      const to = { left: 'right', right: 'left', up: 'bottom' }[sub] ?? 'top';
+      return placed(linear(to, s));
+    }
+    case 'barn': {
+      const to = sub.endsWith('Vertical') ? 'right' : 'bottom';
+      return placed(linear(to, mirrored(s, sub.startsWith('in'))));
+    }
+    case 'strips': {
+      // Whole cells of a grid of 16 by 16.
+      const n = 16;
+      const to = sub.endsWith('Left') ? 'left' : 'right';
+      return Array.from({ length: n }, (_, j) => {
+        const row = sub.startsWith('up') ? n - 1 - j : j;
+        const stops: Stop[] = [];
+        for (let i = 0; i < n; i++) {
+          const a = alpha((i + row) / (2 * (n - 1)));
+          const last = stops.at(-1);
+          if (last && last[1] === a) last[0] = (i + 1) / n;
+          else stops.push([i / n, a], [(i + 1) / n, a]);
+        }
+        // A hair over the next row, or a line shows between them.
+        const hair = j < n - 1 ? 0.003 : 0;
+        return placed(linear(to, stops), [0, j / n, 1, 1 / n + hair]);
+      }).join(', ');
+    }
+    case 'blinds': {
+      const all = Array.from({ length: 6 }, (_, i) => s.map(([d, a]): Stop => [(i + d) / 6, a]));
+      return placed(linear(sub === 'vertical' ? 'right' : 'bottom', all.flat()));
+    }
+    case 'circle':
+      return placed(`radial-gradient(ellipse farthest-corner at 50% 50%, ${along(s)})`);
+    case 'diamond':
+      return (
+        [
+          ['left top', 0, 0],
+          ['right top', 0.5, 0],
+          ['left bottom', 0, 0.5],
+          ['right bottom', 0.5, 0.5],
+        ] as const
+      )
+        .map(([to, x, y]) => placed(linear(to, s), [x, y, 0.5, 0.5]))
+        .join(', ');
+    case 'plus':
+      return bars(entering !== inwards);
+    case 'box':
+      return bars(entering === inwards);
+    case 'wedge': {
+      const half = (stops: Stop[], from: number) => stops.map(([d, a]): Stop => [from + d / 2, a]);
+      return placed(turned([...half(s, 0), ...half(back, 0.5)]));
+    }
+    case 'wheel': {
+      const n = Math.min(8, Math.max(1, Number(sub) || 1));
+      const all = Array.from({ length: n }, (_, i) => s.map(([d, a]): Stop => [(i + d) / n, a]));
+      return placed(turned(all.flat()));
+    }
+    default:
+      return null;
+  }
 }

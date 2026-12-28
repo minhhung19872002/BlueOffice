@@ -154,6 +154,8 @@ import {
   type ScreenRecorder,
 } from '@blueoffice/platform';
 import {
+  hasIcon,
+  Icon,
   DialogButtonLabels,
   CommentThreads,
   type MentionSubmit,
@@ -6167,12 +6169,14 @@ function SlideEditorInner({
   const slideMenu = useContextMenu<SlideMenu>(t('contextMenu.label'), (m) => {
     const onLink = !!linkOf(m.action);
     const copied = ctrl.shapesCopy;
-    const layout = allRibbonTabs
-      .flatMap((tb) => tb.groups.flatMap((g) => g.items))
-      .find((i) => i.id === 'slide.layout');
+    const onTabs = allRibbonTabs.flatMap((tb) => tb.groups.flatMap((g) => g.items));
+    const layout = onTabs.find((i) => i.id === 'slide.layout');
+    const diagrams = onTabs.find((i) => i.menu?.[0]?.id.startsWith('format.toSmartArt.'));
     const lookup = withSubmenus(menuLookup, {
       name: (id) => t(`contextMenu.${id.replace('.', '_')}`),
+      icon: (n) => (hasIcon(n) ? <Icon name={n} size={16} /> : undefined),
       layout: layout ? { label: layout.label, items: layout.menu ?? [] } : null,
+      diagrams: diagrams ? { label: diagrams.label, items: diagrams.menu ?? [] } : null,
       paste: {
         label: t('slideView.pasteOptions'),
         choices: copied && ctrl.last?.clip === 'shapes' ? slidePasteChoices(copied) : [],

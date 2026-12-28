@@ -107,6 +107,18 @@ test('every entry of the menus has a name', async ({ page }) => {
   await names();
   await page.getByTestId('thumb-1').click({ button: 'right' });
   await names();
+
+  // In a text: the font, the list signs and the diagrams it can become.
+  await clickSlide(page, 0.3, 0.15);
+  await expect(page.getByTestId('selection-box')).toHaveCount(1);
+  await page.keyboard.press('F2');
+  await expect(page.getByTestId('slide-text-editor')).toBeFocused();
+  await clickSlide(page, 0.3, 0.15, 'right');
+  await expect(menuItem(page, 'format.fontDialog')).toBeVisible();
+  await menuItem(page, 'menu.smartart').click();
+  await expect(
+    page.getByTestId('menu.smartart-menu').locator('[data-menu-command]').nth(3),
+  ).toBeVisible();
 });
 
 test('paragraphs move and change their level with Alt+Shift and the arrows', async ({ page }) => {

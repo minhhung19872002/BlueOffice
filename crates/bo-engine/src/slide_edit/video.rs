@@ -14,9 +14,10 @@
 
 use super::show::{AnimOut, TransitionOut};
 use crate::{Engine, EngineError, Result};
+use bo_pptx::anim_play::TrackKind;
 use bo_raster::compose::{Canvas, Clip, Place};
 use bo_raster::gif::{GifEncoder, GifOptions};
-use bo_raster::soft_edge::SoftEdge;
+use bo_raster::soft_edge::{SoftEdge, SoftFilter};
 use bo_raster::RasterPixmap as Pixmap;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -592,6 +593,24 @@ fn effect_place(a: &AnimOut, p: f32, size: (f64, f64)) -> Place {
                 (h / sh) as f32,
             ]
         });
+    // A filter with a soft edge plays as in the show.
+    let soft = a.play.tracks.iter().find_map(|t| match &t.kind {
+        TrackKind::Filter { filter, entering } => {
+            Some((SoftFilter::from_filter(filter)?, *entering))
+        }
+        _ => None,
+    });
+    if let (Some((filter, entering)), Some([x, y, w, h])) = (soft, rect) {
+        return Place {
+            clip: Some(Clip::Filter {
+                filter,
+                p,
+                entering,
+                rect: [x, y, x + w, y + h],
+            }),
+            ..Place::default()
+        };
+    }
     match a.effect.as_str() {
         "appear" => Place {
             opacity: if entr { 0.0 } else { 1.0 },

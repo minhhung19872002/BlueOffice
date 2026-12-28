@@ -215,13 +215,7 @@ test.describe('Slide panel', () => {
     const items = page.locator('[role="menu"] [role^="menuitem"]');
     await expect(items.first()).toBeVisible();
     const text = (await items.allInnerTexts()).join('|');
-    for (const name of [
-      'Slide mới',
-      'Nhân bản slide',
-      'Xoá slide',
-      'Cắt slide',
-      'Sao chép slide',
-    ]) {
+    for (const name of ['Slide mới', 'Nhân bản slide', 'Xoá slide', 'Cắt', 'Sao chép']) {
       expect(text).toContain(name);
     }
     // The right click made slide 2 the current slide.

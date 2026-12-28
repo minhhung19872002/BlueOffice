@@ -78,9 +78,25 @@ fn book() -> SheetEngine {
         "SUM(Data!2:2)",
         "SUM(Data!C3:INDEX(Data!C:C,B13/20))",
         "SUM(OFFSET(Data!C1,2,0,30,2))",
+        // The cell of a range beside the formula, which moves when either of the two does.
+        "@Data!C$1:C$90",
+        "@Data!D:D*2",
+        "IF(@Data!C:C>5,\"more\",@Data!F$1:F$90)",
+        "SUMIF(Data!B:B,@Data!E:E,Data!F:F)",
+        "IFERROR(VLOOKUP(@Data!A$1:A$90,Data!A:F,6,FALSE),-1)",
+        "MATCH(@Data!D$1:D$90,Data!C:C,0)",
+        "SUM(Data!C1:C9*Data!D1:D9)",
     ];
     for (r, f) in (0..).zip(formulas) {
         sums.cells.insert((r, 1), Cell::default().with_formula(f));
+    }
+    // Over several cells.
+    for (c, f) in [
+        (4, "Data!C1:C9*2"),
+        (5, "SUMIF(Data!B:B,Data!B1:B7,Data!F:F)"),
+        (6, "INDEX(Data!C:C,Data!A1:A5)"),
+    ] {
+        sums.cells.insert((30, c), Cell::default().with_formula(f));
     }
     wb.sheets.push(sums);
     let mut e = SheetEngine::new();
@@ -111,8 +127,12 @@ fn formula(rnd: &mut Random, r: u32, anywhere: bool) -> String {
     };
     let (a, b) = (cell(rnd), cell(rnd));
     let i = r + 1;
-    match rnd.below(6) {
+    match rnd.below(9) {
         0 => format!("=SUM({a}:{b})"),
+        // Column A gives no circle where none is wanted.
+        6 => format!("=@D$1:D$90*2+{a}"),
+        7 => format!("=IFERROR(VLOOKUP(@A:A,A:D,3,FALSE),0)+{b}"),
+        8 => "=SUMIF(B:B,@E:E,C:C)-@Sums!A$1:A$40".into(),
         1 => format!("={a}*2+{b}"),
         2 => format!("=SUMIF(B$1:B$90,B{i},D$1:D$90)+{a}"),
         3 => format!("=COUNTIF({a}:{b},\">0\")"),
@@ -177,6 +197,15 @@ fn edit(e: &mut SheetEngine, rnd: &mut Random, anywhere: bool) -> String {
         15..=16 => {
             let (rows, delete) = (rnd.below(4) > 0, rnd.below(2) == 1);
             let (at, n) = (if rows { r } else { 1 + rnd.below(9) }, 1 + rnd.below(3));
+            if rnd.below(4) == 0 {
+                // The formulas move, what they read stays.
+                let at = rnd.below(28);
+                e.structural(1, true, at, n, delete).unwrap();
+                if delete {
+                    e.undo().unwrap();
+                }
+                return format!("structure of Sums: at {at}, {n}, delete {delete}");
+            }
             e.structural(0, rows, at, n, delete).unwrap();
             // A column that is gone would leave only errors to compare.
             if !rows && delete {

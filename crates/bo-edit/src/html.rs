@@ -10,7 +10,7 @@ use bo_model::field_marks::{field_steps, mark_of, FieldStep};
 use bo_model::index::is_math_xml;
 use bo_model::{
     Alignment, Anchor, Block, Border, CellVAlign, Comment, Document, Emu, HalfPoints, Image, Level,
-    LineSpacing, NumFormat, NumRef, ParaProps, Paragraph, RunContent, RunProps, TabAlign,
+    LineSpacing, NumFormat, NumRef, ParaProps, Paragraph, Run, RunContent, RunProps, TabAlign,
     TabLeader, Table, Twips, Underline, VMerge, VertAlign, Wrap, WrapText,
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -27,6 +27,28 @@ fn esc(s: &str) -> String {
         }
     }
     o
+}
+
+/// Text that keeps its spaces: readers join several into one, and word processors drop the one
+/// after a picture unless it is written as a character reference.
+fn spaced(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(' ') {
+        out.push_str(&esc(&rest[..at]));
+        let after = rest[at..].trim_start_matches(' ');
+        let run = &rest[at..rest.len() - after.len()];
+        if run.len() > 1 {
+            out.push_str(&format!("<span style=\"white-space:pre\">{run}</span>"));
+        } else if at == 0 && rest.len() == text.len() {
+            out.push_str("&#32;");
+        } else {
+            out.push(' ');
+        }
+        rest = after;
+    }
+    out.push_str(&esc(rest));
+    out
 }
 
 fn css_of(r: &RunProps) -> String {
@@ -599,12 +621,13 @@ impl<'a> Page<'a> {
 
     fn runs(&mut self, p: &Paragraph, out: &mut String) {
         out.push_str(&self.mark_due.take().unwrap_or_default());
+        let mut rising = self.rising(p);
         for r in &p.runs {
             let eff = self.look(p, &r.props);
             let mut inner = String::new();
             for c in &r.content {
                 match c {
-                    RunContent::Text(t) => inner.push_str(&esc(t)),
+                    RunContent::Text(t) => inner.push_str(&spaced(t)),
                     RunContent::Tab => inner.push_str("<span style=\"white-space:pre\">\t</span>"),
                     RunContent::LineBreak => inner.push_str("<br>"),
                     RunContent::PageBreak => inner.push_str(PAGE_BREAK),
@@ -616,7 +639,7 @@ impl<'a> Page<'a> {
                         self.field_step(&FieldStep::Open, out);
                         self.styled(&eff, &esc(&format!(" {instr} ")), out);
                         self.field_step(&FieldStep::Result, out);
-                        self.styled(&eff, &esc(cached), out);
+                        self.styled(&eff, &spaced(cached), out);
                         let end = FieldStep::Close {
                             result: true,
                             across: false,
@@ -631,7 +654,14 @@ impl<'a> Page<'a> {
                             None => {}
                         }
                     }
-                    RunContent::Image(i) => self.picture(i, &mut inner),
+                    RunContent::Image(i) => {
+                        let next = if self.sorts(r, i) {
+                            rising.pop_front()
+                        } else {
+                            None
+                        };
+                        self.picture(next.unwrap_or(i), &mut inner);
+                    }
                     RunContent::Markup(m) if is_math_xml(&m.xml) => {
                         self.math = true;
                         let text = crate::clip::math_text(&m.xml);
@@ -735,22 +765,59 @@ impl<'a> Page<'a> {
         }
     }
 
-    /// A picture as data of the page itself, when browsers can show its kind, else the one that
-    /// was drawn for it.
-    fn picture(&mut self, i: &Image, out: &mut String) {
+    /// The floating pictures of a paragraph from the lowest up. Word processors take `z-index`
+    /// from some pages only and lay what comes later on top in all others (measured), so the
+    /// pictures stand in this order. Not where one may be in the code of a field.
+    fn rising<'p>(&self, p: &'p Paragraph) -> VecDeque<&'p Image> {
+        let all = || {
+            p.runs
+                .iter()
+                .flat_map(|r| r.content.iter().map(move |c| (r, c)))
+        };
+        if self.in_code || all().any(|(_, c)| mark_of(c).is_some()) {
+            return VecDeque::new();
+        }
+        let mut out: Vec<&Image> = all()
+            .filter_map(|(r, c)| match c {
+                RunContent::Image(i) if self.sorts(r, i) => Some(&**i),
+                _ => None,
+            })
+            .collect();
+        out.sort_by_key(|i| i.anchor.as_ref().map(z_index));
+        out.into()
+    }
+
+    /// Whether the picture `i` of run `r` floats and is the same anywhere in its paragraph.
+    fn sorts(&self, r: &Run, i: &Image) -> bool {
+        r.props.link.is_none()
+            && i.anchor
+                .as_ref()
+                .is_some_and(|a| a.h_relative != "character" && a.v_relative != "line")
+            // Larger ones do not float in the page.
+            && (self.shown(i)).is_some_and(|(b, _, _)| b.len() / 3 * 4 + 64 < MAX_FLOAT)
+    }
+
+    /// The picture that shows `i` in a page, and its size.
+    fn shown(&self, i: &Image) -> Option<(&[u8], Emu, Emu)> {
         let own = || {
             let bytes = self
                 .doc
                 .media
                 .get(&i.media)
                 .filter(|_| is_plain(self.doc, i))?;
-            Some((bytes, i.width, i.height))
+            Some((bytes.as_slice(), i.width, i.height))
         };
         let drawn = || {
             let d = self.drawn?.get(&bo_model::fingerprint(i))?;
-            Some((&d.png, d.width, d.height))
+            Some((d.png.as_slice(), d.width, d.height))
         };
-        let Some((bytes, width, height)) = own().or_else(drawn) else {
+        own().or_else(drawn)
+    }
+
+    /// A picture as data of the page itself, when browsers can show its kind, else the one that
+    /// was drawn for it.
+    fn picture(&mut self, i: &Image, out: &mut String) {
+        let Some((bytes, width, height)) = self.shown(i) else {
             return;
         };
         // 9525 EMU are a pixel of 1/96 inch.
@@ -758,7 +825,7 @@ impl<'a> Page<'a> {
         let data = format!(
             "data:image/{};base64,{}",
             web_kind(bytes).unwrap_or("png"),
-            STANDARD.encode(bytes.as_slice())
+            STANDARD.encode(bytes)
         );
         let mut shape = String::new();
         // Not in a comment of its own there: the code of a field.
@@ -933,19 +1000,22 @@ const MAX_FLOAT: usize = 8 << 20;
 const Z_TOP: u32 = 1_000_000_000;
 const Z_BELOW: i64 = Z_TOP as i64 + 1;
 
+/// The order of the objects; those behind the text are below 0.
+fn z_index(a: &Anchor) -> i64 {
+    i64::from(a.relative_height.clamp(1, Z_TOP)) - if a.behind { Z_BELOW } else { 0 }
+}
+
 /// Place and size of a floating picture (ECMA-376 Part 4, §19.1.2.19 shape `style`). `own` is
 /// the size of the object, `shown` that of its picture, which has the same middle.
 fn float_style(a: &Anchor, own: (Emu, Emu), shown: (Emu, Emu)) -> String {
     let pt = |v: i64| (v as f64 / 12_700.0 * 100.0).round() / 100.0;
-    // The order of the objects; those behind the text are below 0.
-    let z = i64::from(a.relative_height.clamp(1, Z_TOP)) - if a.behind { Z_BELOW } else { 0 };
     let mut css = format!(
         "position:absolute;margin-left:{}pt;margin-top:{}pt;width:{}pt;height:{}pt;z-index:{}",
         pt(a.x.0 - (shown.0 .0 - own.0 .0) / 2),
         pt(a.y.0 - (shown.1 .0 - own.1 .0) / 2),
         pt(shown.0 .0),
         pt(shown.1 .0),
-        z
+        z_index(a)
     );
     let known = |v: &Option<String>, all: &[&str]| v.clone().filter(|v| all.contains(&v.as_str()));
     if let Some(h) = known(
@@ -1176,12 +1246,12 @@ fn heading(doc: &Document, p: &Paragraph) -> Option<u8> {
 /// of the web, whatever their own style looks like. These say the styles have what no text here
 /// has, so everything written on it counts. Browsers see a comment.
 const BASE_LOOK: &str = "<!--[if gte mso 9]><style>\
-p.MsoNormal, li.MsoNormal, div.MsoNormal {mso-style-parent:\"\";font-family:\"bo\";font-size:1pt;line-height:300%;}\n\
-p.MsoListParagraph, li.MsoListParagraph {mso-style-name:\"List Paragraph\";font-family:\"bo\";font-size:1pt;line-height:300%;}\n\
-p.MsoFootnoteText {mso-style-name:\"Footnote Text\";font-family:\"bo\";font-size:1pt;line-height:300%;}\n\
-p.MsoEndnoteText {mso-style-name:\"Endnote Text\";font-family:\"bo\";font-size:1pt;line-height:300%;}\n\
-p.MsoCommentText {mso-style-name:\"Comment Text\";font-family:\"bo\";font-size:1pt;line-height:300%;}\n\
-h1, h2, h3, h4, h5, h6 {color:#010203;font-family:\"bo\";font-weight:normal;line-height:300%;}\
+p.MsoNormal, li.MsoNormal, div.MsoNormal {mso-style-parent:\"\";margin:3.3pt;font-family:\"bo\";font-size:1pt;line-height:300%;}\n\
+p.MsoListParagraph, li.MsoListParagraph {mso-style-name:\"List Paragraph\";margin:3.3pt;font-family:\"bo\";font-size:1pt;line-height:300%;}\n\
+p.MsoFootnoteText {mso-style-name:\"Footnote Text\";margin:3.3pt;font-family:\"bo\";font-size:1pt;line-height:300%;}\n\
+p.MsoEndnoteText {mso-style-name:\"Endnote Text\";margin:3.3pt;font-family:\"bo\";font-size:1pt;line-height:300%;}\n\
+p.MsoCommentText {mso-style-name:\"Comment Text\";margin:3.3pt;font-family:\"bo\";font-size:1pt;line-height:300%;}\n\
+h1, h2, h3, h4, h5, h6 {color:#010203;margin:3.3pt;font-family:\"bo\";font-weight:normal;line-height:300%;}\
 </style><![endif]-->";
 
 /// HTML of runs without text, picture or break, such as the place of a bookmark alone: readers
@@ -1472,6 +1542,70 @@ mod tests {
             order.is_sorted() && order[1] < 0 && order[2] > 0,
             "{order:?}"
         );
+        // They stand in the page in that order, each once; one in the line keeps its place.
+        let named = |name: &str, z: Option<(bool, u32)>| {
+            let mut i = i.clone();
+            i.description = name.into();
+            i.anchor = z.map(|(behind, relative_height)| Anchor {
+                behind,
+                relative_height,
+                ..Anchor::default()
+            });
+            holds(RunContent::Image(Box::new(i)))
+        };
+        let h = to_html(
+            &doc,
+            &[para(vec![
+                named("top", Some((false, 9))),
+                named("line", None),
+                named("back", Some((true, 9))),
+                named("low", Some((false, 3))),
+            ])],
+        );
+        let at = |n: &str| {
+            let tag = format!("height=\"26\" alt=\"{n}\"");
+            assert_eq!(
+                h.matches(&format!("{tag} v:shapes")).count()
+                    + h.matches(&format!("{tag}>")).count(),
+                1,
+                "{h}"
+            );
+            h.rfind(&tag).unwrap()
+        };
+        assert!(at("back") < at("line") && at("line") < at("low") && at("low") < at("top"));
+    }
+
+    #[test]
+    fn equations_of_a_page_are_pasted() {
+        let html = "<p class=MsoNormal>a <!--[if gte msEquation 12]><m:oMath><m:sSup><m:sSupPr>\
+            <span style='font-size:13pt'><m:ctrlPr></m:ctrlPr></span></m:sSupPr><m:e><i><span lang=VI>\
+            <m:r>x</m:r></span></i></m:e><m:sup><i><m:r>2</m:r></i></m:sup></m:sSup></m:oMath>\
+            <![endif]--><![if !msEquation]><img src=\"file:///c:/a.png\"><![endif]> b</p>";
+        let mut s = session();
+        s.paste_html(html).unwrap();
+        let p = s.doc().sections[0].blocks[0].as_paragraph().unwrap();
+        let math = |c: &RunContent| matches!(c, RunContent::Markup(m) if is_math_xml(&m.xml));
+        let all: Vec<_> = p.runs.iter().flat_map(|r| &r.content).collect();
+        assert_eq!(all.iter().filter(|c| math(c)).count(), 1, "{all:?}");
+    }
+
+    #[test]
+    fn spaces_are_kept_for_all_readers() {
+        assert_eq!(spaced("a b "), "a b ");
+        assert_eq!(spaced(" a <"), "&#32;a &lt;");
+        assert_eq!(
+            spaced("a   b"),
+            "a<span style=\"white-space:pre\">   </span>b"
+        );
+        let doc = Document::default();
+        let all = " va  hai   ba";
+        let html = to_html(
+            &doc,
+            &[para(vec![text("x"), text(all)]), para(vec![text("y")])],
+        );
+        let back = from_own_html(&html);
+        let first = back.sections[0].blocks[0].as_paragraph().unwrap();
+        assert_eq!(first.plain_text(), format!("x{all}"));
     }
 
     #[test]

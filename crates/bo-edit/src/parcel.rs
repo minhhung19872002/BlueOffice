@@ -614,7 +614,7 @@ impl Session {
                 *s = b;
             }
         }
-        ClipBlocks {
+        let mut clip = ClipBlocks {
             blocks: (page.sections.iter())
                 .flat_map(|s| s.blocks.iter().cloned())
                 .collect(),
@@ -635,7 +635,15 @@ impl Session {
                     .collect(),
             })),
             ..ClipBlocks::default()
-        }
+        };
+        // Equations: markup without its prefixes is not taken.
+        each_list(&mut clip, &mut |b| {
+            retain_raw(b, &mut |r| {
+                declare(r, "");
+                true
+            });
+        });
+        clip
     }
 
     /// Pack what the content of `c` needs in another document.

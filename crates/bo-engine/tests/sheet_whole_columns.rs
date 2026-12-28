@@ -124,6 +124,9 @@ fn wanted(keys: &Line, values: &Line, more: &Line) -> Vec<(&'static str, CellVal
     let at_k3 = |none: CellValue| k3.first().map_or(none, |i| shown(values.at(*i)));
     let na = CellValue::Error(CellError::NA);
     let of = |list: &[u32], is: &dyn Fn(u32) -> bool| list.iter().filter(|i| is(**i)).count();
+    let first_blank = (0..keys.len()).find(|i| blank(keys, *i));
+    // The formulas of a column are one below the other, those of a row in the second column.
+    let beside = |line: &Line, r: u32| shown(line.at(if line.column { r } else { 1 }));
     vec![
         ("SUMIF(K,\"k1\",V)", sum(values, &k1)),
         ("SUMIF(V,\">0\")", sum(values, &values.places(positive))),
@@ -146,6 +149,18 @@ fn wanted(keys: &Line, values: &Line, more: &Line) -> Vec<(&'static str, CellVal
         ("INDEX(V,MATCH(\"k3\",K,0))", at_k3(na)),
         ("XLOOKUP(\"k3\",K,V,-1)", at_k3(CellValue::Number(-1.0))),
         ("INDEX(V,9000)", shown(values.at(8999))),
+        // A blank value counts as 0 for the old function and as blank for the new one.
+        ("MATCH(Z99,K,0)", CellValue::Error(CellError::NA)),
+        ("XMATCH(Z99,K,0)", place(first_blank.as_ref())),
+        ("@K", beside(keys, 17)),
+        ("@V", beside(values, 18)),
+        (
+            "IF(ISERROR(@V),-2,1)",
+            CellValue::Number(match beside(values, 19) {
+                CellValue::Error(_) => -2.0,
+                _ => 1.0,
+            }),
+        ),
     ]
 }
 
@@ -167,7 +182,9 @@ fn book() -> SheetEngine {
                 .replace("(V,", "(#1,")
                 .replace(",V,", ",#1,")
                 .replace(",V)", ",#1)")
-                .replace(",W,", ",#2,");
+                .replace(",W,", ",#2,")
+                .replace("@K", "@#0")
+                .replace("@V", "@#1");
             let f = (0..3).fold(f, |f, i| {
                 f.replace(&format!("#{i}"), &format!("Data!{}", names[i]))
             });

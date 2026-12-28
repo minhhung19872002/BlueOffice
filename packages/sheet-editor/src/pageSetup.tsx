@@ -5,6 +5,7 @@
  * pagination as the PDF export (ECMA-376 Part 1, §18.3.1.63 pageSetup,
  * §18.3.1.62 pageMargins, §18.3.1.70 printOptions, §18.3.1.46 headerFooter).
  */
+import { keepMargins, type CustomMargins } from './lastMargins';
 import { GlyphStore, ImageStore, renderPage } from '@blueoffice/canvas-host';
 import { useTranslation } from '@blueoffice/i18n';
 import type {
@@ -223,6 +224,7 @@ export function PageSetupDialog({
   const [info, setInfo] = useState<PageSetupInfo | null>(null);
   /** The paper shown at first: a sheet without a size of its own keeps none when it stays. */
   const [paperWas, setPaperWas] = useState<number | null>(null);
+  const [marginsWas, setMarginsWas] = useState('');
   const [fit, setFit] = useState(false);
   const [first, setFirst] = useState('');
   const [area, setArea] = useState('');
@@ -236,6 +238,7 @@ export function PageSetupDialog({
       .then((p) => {
         setInfo(p);
         setPaperWas(p.paperSize);
+        setMarginsWas(JSON.stringify([p.margins, p.extra.hfMargins]));
         setFit(!!p.fit);
         setFirst(p.extra.firstPageNumber === null ? '' : String(p.extra.firstPageNumber));
         setArea(areaText(p.printArea));
@@ -307,6 +310,9 @@ export function PageSetupDialog({
         hfMargins: x.hfMargins,
         headerFooter: hf,
       });
+      const margins = info.margins as CustomMargins['margins'];
+      const hfMargins = x.hfMargins as CustomMargins['hfMargins'];
+      if (JSON.stringify([margins, hfMargins]) !== marginsWas) keepMargins({ margins, hfMargins });
       // Pictures chosen in the dialog (§18.3.1.50 legacyDrawingHF), one step each.
       for (const [section, p] of Object.entries(pending)) {
         await host.exec(

@@ -20,7 +20,7 @@ pub(crate) mod engineering;
 mod financial;
 mod info;
 mod logical;
-mod lookup;
+pub(crate) mod lookup;
 mod lookup_more;
 mod math;
 mod math_more;
@@ -48,7 +48,8 @@ impl Lift {
         match self {
             Lift::None => false,
             Lift::All => true,
-            Lift::Mask(m) => i < 32 && m & (1 << i) != 0,
+            // Criteria come in pairs with their ranges: the last two bits go on.
+            Lift::Mask(m) => m & (1 << if i < 32 { i } else { 30 + i % 2 }) != 0,
         }
     }
 }
@@ -72,6 +73,8 @@ pub(crate) struct FnSpec {
     pub max: usize,
     pub kind: FnKind,
     pub volatile: bool,
+    /// The arguments for one value take no range of several cells ([`crate::intersect::exact`]).
+    pub exact: bool,
 }
 
 /// Maximum argument count for variadic functions.
@@ -85,6 +88,7 @@ pub(crate) const fn f(name: &'static str, min: usize, max: usize, func: EagerFn)
         max,
         kind: FnKind::Eager(func, Lift::None),
         volatile: false,
+        exact: false,
     }
 }
 
@@ -96,6 +100,7 @@ pub(crate) const fn s(name: &'static str, min: usize, max: usize, func: EagerFn)
         max,
         kind: FnKind::Eager(func, Lift::All),
         volatile: false,
+        exact: false,
     }
 }
 
@@ -113,6 +118,7 @@ pub(crate) const fn m(
         max,
         kind: FnKind::Eager(func, Lift::Mask(mask)),
         volatile: false,
+        exact: false,
     }
 }
 
@@ -124,6 +130,7 @@ pub(crate) const fn l(name: &'static str, min: usize, max: usize, func: LazyFn) 
         max,
         kind: FnKind::Lazy(func),
         volatile: false,
+        exact: false,
     }
 }
 
@@ -160,7 +167,9 @@ fn registry() -> &'static HashMap<&'static str, FnSpec> {
             web::FUNCTIONS,
         ] {
             for spec in group {
-                map.insert(spec.name, *spec);
+                let mut spec = *spec;
+                spec.exact = crate::intersect::exact(spec.name);
+                map.insert(spec.name, spec);
             }
         }
         map

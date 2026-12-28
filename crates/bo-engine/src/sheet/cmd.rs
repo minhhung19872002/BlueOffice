@@ -671,6 +671,9 @@ pub enum SheetCommand {
         /// Sort columns left to right (key is a row).
         #[serde(default)]
         left_to_right: bool,
+        /// Only the cells of `range`, not the table around them.
+        #[serde(default)]
+        exact: bool,
     },
     /// Built-in lists offered as custom sort orders.
     SortLists,
@@ -1312,6 +1315,15 @@ pub enum SheetCommand {
         sheet: usize,
         /// 0-based index of the chart in the sheet.
         index: usize,
+    },
+    /// Alternative text of a chart (empty: none).
+    ChartAltText {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based index of the chart in the sheet.
+        index: usize,
+        /// The text.
+        descr: String,
     },
     /// The objects over the cells from back to front: `[{ kind, index, from, to, name, hidden,
     /// rect }]`.
@@ -2050,6 +2062,19 @@ pub enum SheetCommand {
         sheet: usize,
         /// 0-based index of the pivot table in the sheet.
         index: usize,
+    },
+    /// Show Report Filter Pages: the report on a new sheet for every item of the report filter
+    /// `field` → `{ sheets }`.
+    PivotShowPages {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based index of the pivot table in the sheet.
+        index: usize,
+        /// The report filter (0-based source field index).
+        field: u32,
+        /// Localized labels for the generated cells.
+        #[serde(default)]
+        labels: Option<PivotLabels>,
     },
     /// Moves a pivot table so its top-left is `dest`.
     PivotMove {
@@ -3830,6 +3855,7 @@ impl SheetEngine {
             | C::EditChart { sheet, .. }
             | C::SetChartMap { sheet, .. }
             | C::DeleteChart { sheet, .. }
+            | C::ChartAltText { sheet, .. }
             | C::MoveChart { sheet, .. }
             | C::DrawingOrder { sheet, .. }
             | C::SetChartData { sheet, .. }
@@ -3906,6 +3932,7 @@ impl SheetEngine {
             | C::PivotRefresh { sheet, .. } => check(ws(*sheet)?, A::PivotTables),
             C::MoveSheet { .. }
             | C::CopySheet { .. }
+            | C::PivotShowPages { .. }
             | C::ArrangeSheets { .. }
             | C::SetSheetHidden { .. } => super::protect::check_structure(wb),
             C::Subtotal { sheet, .. } | C::RemoveSubtotals { sheet, .. } => {
@@ -4754,7 +4781,7 @@ impl SheetEngine {
                                     .columns
                                     .get((col - r.first.col) as usize)
                                     .map_or(1, |c| c.id);
-                                (t.id, id, CellRef::new(r.first.row, r.last.col + 2))
+                                (t.id, id, super::slicer_cmd::beside(ws, r))
                             })
                         })
                     })
@@ -5361,8 +5388,14 @@ impl SheetEngine {
                 range,
                 key,
                 left_to_right,
+                exact,
             } => {
-                let r = current_region(self.sheet(sheet)?, range.range());
+                let ws = self.sheet(sheet)?;
+                let r = if exact {
+                    range.range()
+                } else {
+                    current_region(ws, range.range())
+                };
                 let (fills, fonts) =
                     bo_sheet::sort::line_colors(self.wb()?, sheet, r, key, left_to_right);
                 let icons = bo_sheet::sort::line_icons(self.wb()?, sheet, r, key, left_to_right);
@@ -6164,6 +6197,7 @@ impl SheetEngine {
                                 "index": i,
                                 "kind": kind,
                                 "title": c.title,
+                                "descr": c.descr,
                                 "legend": c.legend,
                                 "xTitle": c.x_title,
                                 "yTitle": c.y_title,
@@ -6393,6 +6427,17 @@ impl SheetEngine {
             }
             C::DeleteChart { sheet, index } => self.edit(sheet, Recalc::No, |wb, _| {
                 if bo_xlsx::chart_write::remove_chart(wb, sheet, index) {
+                    Ok(json!({ "ok": true }))
+                } else {
+                    Err(bad("no such chart"))
+                }
+            }),
+            C::ChartAltText {
+                sheet,
+                index,
+                descr,
+            } => self.edit(sheet, Recalc::No, |wb, _| {
+                if bo_xlsx::chart_alt::set_chart_alt_text(wb, sheet, index, descr.trim()) {
                     Ok(json!({ "ok": true }))
                 } else {
                     Err(bad("no such chart"))
@@ -7078,6 +7123,12 @@ impl SheetEngine {
                 dest,
                 labels,
             } => self.pivot_move(sheet, index, dest, &self.pivot_labels(labels)),
+            C::PivotShowPages {
+                sheet,
+                index,
+                field,
+                labels,
+            } => self.pivot_show_pages(sheet, index, field, &self.pivot_labels(labels)),
             C::PivotChangeSource {
                 sheet,
                 index,

@@ -1,3 +1,3 @@
-linux: test -p bo-formula -p bo-sheet -p bo-opc -p bo-engine --no-fail-fast
+linux: test -p bo-formula -p bo-sheet -p bo-opc -p bo-xlsx -p bo-engine --no-fail-fast
 linux: clippy --workspace --exclude bo-desktop --all-targets --keep-going -- -D warnings
 linux: test --release -p bo-engine --test sheet_random_edits --test sheet_whole_columns -- --include-ignored --nocapture

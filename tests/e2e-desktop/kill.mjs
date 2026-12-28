@@ -38,6 +38,8 @@ const { values: opt } = parseArgs({
     busy: { type: 'boolean', default: false },
     // Killed this long (ms) after the first input instead of at random: for large files.
     at: { type: 'string' },
+    // Time (ms) between two inputs of six characters; 600 is a fast typist.
+    pace: { type: 'string', default: '20' },
   },
 });
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -356,7 +358,7 @@ async function round(phase, n) {
           await sleep(random() * 60);
           // What the file has once stays in it.
           saved = Math.max(saved, last(file));
-        } else await sleep(phase === 'pasting' ? 150 : 20);
+        } else await sleep(phase === 'pasting' ? 150 : Number(opt.pace));
       }
     } catch (e) {
       if (alive(own) && !r.killed) {

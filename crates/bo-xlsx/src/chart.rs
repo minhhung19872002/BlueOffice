@@ -177,6 +177,13 @@ pub(crate) fn read_charts(pkg: &Package, sheet_part: &str, rels: &[Relationship]
             let descr = (props.first().and_then(|p| p.attr("descr")))
                 .filter(|d| !d.is_empty())
                 .map(str::to_owned);
+            let mut frames = Vec::new();
+            if refs.len() == 1 {
+                anchor.descendants("graphicFrame", &mut frames);
+            }
+            let macro_name = (frames.first().and_then(|f| f.attr("macro")))
+                .filter(|m| !m.is_empty())
+                .map(str::to_owned);
             for c in refs {
                 let Some(id) = c.attr("id") else { continue };
                 let Some(crel) = drels.iter().find(|r| r.id == id) else {
@@ -193,6 +200,7 @@ pub(crate) fn read_charts(pkg: &Package, sheet_part: &str, rels: &[Relationship]
                         (chart.from_off, chart.to_off) = (from_off, to_off);
                         chart.anchor = kind;
                         chart.descr.clone_from(&descr);
+                        chart.macro_name.clone_from(&macro_name);
                         if kind != ChartAnchor::TwoCell {
                             chart.pos = pos;
                             chart.ext = ext;
@@ -536,8 +544,9 @@ pub(crate) fn parse_chart_space(data: &[u8], part: &str) -> Option<Chart> {
     };
     let groups = chart.child("plotArea").map(|pa| pa.children.iter());
     let groups = groups.into_iter().flatten();
-    let groups = groups.filter(|c| c.name.ends_with("Chart"));
-    out.format.auto_series = out.plots.iter().zip(groups).any(|(p, g)| plain(p, g));
+    let groups: Vec<&Node> = groups.filter(|c| c.name.ends_with("Chart")).collect();
+    out.format.auto_series = (out.plots.iter().zip(&groups)).any(|(p, g)| plain(p, g));
+    crate::chart_fx::read_looks(&mut out, &dom, chart, &groups);
     normalise(&mut out);
     // No values beside a surface seen from above: as it is written.
     let above = |p: &ChartPlot| crate::chart_write::seen_from_above(p);
@@ -669,7 +678,18 @@ fn normalise_series(c: &mut Chart) {
         );
         for s in &mut p.series {
             if !line_like {
-                s.line_w = None;
+                // The border of filled shapes.
+                let usual = if fmt.outline_w == 0 {
+                    crate::chart_format::OUTLINE_W
+                } else {
+                    fmt.outline_w
+                };
+                let usual = match fmt.series_fill {
+                    bo_model::chart_style::SeriesFill::Outline => usual.max(19_050),
+                    _ => usual,
+                };
+                s.line_w = s.line_w.filter(|w| s.line.is_some() && *w != usual);
+                continue;
             }
             if fmt.auto_series && s.fill.is_none() && s.line.is_none() {
                 // Written without a colour: what it says itself is not that of the format.

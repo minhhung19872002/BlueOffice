@@ -13,6 +13,8 @@
 //! precedence ([MS-ODRAWXML] 2.3.1).
 
 use crate::chart::{flag, Node};
+use crate::chart_fx::{after_line, dash_xml};
+use bo_model::chart_fx::ChartPartLook;
 use bo_model::chart_style::{ChartFormat, DataLabels, SeriesFill};
 use bo_model::sheet::{ChartColor, ChartKind, ChartPlot};
 use bo_opc::xml::escape;
@@ -20,7 +22,7 @@ use std::fmt::Write as _;
 
 /// Default series line width (2.25 pt) and outline width (0.75 pt) in EMU.
 pub(crate) const LINE_W: u32 = 28_575;
-const OUTLINE_W: u32 = 9_525;
+pub(crate) const OUTLINE_W: u32 = 9_525;
 
 /// A colour element (§20.1.2.3.32 srgbClr / §20.1.2.3.29 schemeClr) with colour transforms
 /// (§20.1.2.3 lumMod, lumOff, alpha…) as children.
@@ -49,40 +51,57 @@ pub(crate) fn without_color(xml: &str, c: &ChartColor) -> String {
 
 /// §20.1.2.2.24 ln with a solid colour.
 fn ln(c: &ChartColor, w: u32) -> String {
-    format!("<a:ln w=\"{w}\">{}</a:ln>", solid(c))
+    ln_as(c, w, &ChartPartLook::default())
+}
+
+/// [`ln`] with the dash of `look`.
+fn ln_as(c: &ChartColor, w: u32, look: &ChartPartLook) -> String {
+    format!("<a:ln w=\"{w}\">{}{}</a:ln>", solid(c), dash_xml(look))
+}
+
+/// What a series says of its own line, apart from its colour.
+#[derive(Default, Clone, Copy)]
+pub(crate) struct OwnLine<'a> {
+    /// Width (EMU).
+    pub width: Option<u32>,
+    /// It has none.
+    pub none: bool,
+    /// The colour of the border of a filled shape.
+    pub border: Option<&'a ChartColor>,
 }
 
 /// §20.1.8.49 outerShdw: a soft drop shadow below the shape.
-const SHADOW: &str = "<a:effectLst><a:outerShdw blurRad=\"38100\" dist=\"19050\" dir=\"5400000\" algn=\"t\" rotWithShape=\"0\"><a:srgbClr val=\"000000\"><a:alpha val=\"35000\"/></a:srgbClr></a:outerShdw></a:effectLst>";
+pub(crate) const SHADOW: &str = "<a:effectLst><a:outerShdw blurRad=\"38100\" dist=\"19050\" dir=\"5400000\" algn=\"t\" rotWithShape=\"0\"><a:srgbClr val=\"000000\"><a:alpha val=\"35000\"/></a:srgbClr></a:outerShdw></a:effectLst>";
 
 /// The shadow of the chart area and of the letters, down and to the right (the reference's first
 /// outer shadow: 4 pt soft, 3 pt away, 40 % black).
-const OFFSET_SHADOW: &str = "<a:effectLst><a:outerShdw blurRad=\"50800\" dist=\"38100\" dir=\"2700000\" algn=\"tl\" rotWithShape=\"0\"><a:srgbClr val=\"000000\"><a:alpha val=\"40000\"/></a:srgbClr></a:outerShdw></a:effectLst>";
+pub(crate) const OFFSET_SHADOW: &str = "<a:effectLst><a:outerShdw blurRad=\"50800\" dist=\"38100\" dir=\"2700000\" algn=\"tl\" rotWithShape=\"0\"><a:srgbClr val=\"000000\"><a:alpha val=\"40000\"/></a:srgbClr></a:outerShdw></a:effectLst>";
 
 /// The `c:spPr` of a series (or data point) in colour `c` with the treatment of `fmt`.
 pub(crate) fn series_sp_pr(c: &ChartColor, fmt: &ChartFormat, line: bool) -> String {
-    series_sp_pr_w(c, fmt, line, None, false)
+    series_sp_pr_w(c, fmt, line, OwnLine::default(), &ChartPartLook::default())
 }
 
-/// [`series_sp_pr`] with a line width of the series' own (EMU), or without its line (`no_line`).
+/// [`series_sp_pr`] with what the series says of its own line, effects and bevel.
 pub(crate) fn series_sp_pr_w(
     c: &ChartColor,
     fmt: &ChartFormat,
     line: bool,
-    own_w: Option<u32>,
-    no_line: bool,
+    own: OwnLine<'_>,
+    look: &ChartPartLook,
 ) -> String {
     let mut out = String::from("<c:spPr>");
     if line {
-        let w = own_w.or(fmt.line_w).unwrap_or(LINE_W).min(20_116_800);
+        let w = own.width.or(fmt.line_w).unwrap_or(LINE_W).min(20_116_800);
         let _ = write!(
             out,
-            "<a:ln w=\"{w}\" cap=\"rnd\">{}<a:round/></a:ln>",
-            if no_line {
+            "<a:ln w=\"{w}\" cap=\"rnd\">{}{}<a:round/></a:ln>",
+            if own.none {
                 "<a:noFill/>".to_owned()
             } else {
                 solid(c)
-            }
+            },
+            dash_xml(look)
         );
     } else {
         let ow = if fmt.outline_w == 0 {
@@ -111,14 +130,19 @@ pub(crate) fn series_sp_pr_w(
             SeriesFill::Outline => out.push_str("<a:noFill/>"),
         }
         match (&fmt.series_fill, &fmt.outline) {
-            (SeriesFill::Outline, _) => out.push_str(&ln(c, ow.max(19_050))),
-            (_, Some(o)) => out.push_str(&ln(o, ow)),
+            (SeriesFill::Outline, _) => {
+                let w = own.width.unwrap_or_else(|| ow.max(19_050));
+                out.push_str(&ln_as(c, w, look));
+            }
+            (_, o) if own.border.is_some() || o.is_some() => {
+                if let Some(o) = own.border.or(o.as_ref()) {
+                    out.push_str(&ln_as(o, own.width.unwrap_or(ow), look));
+                }
+            }
             _ => {}
         }
     }
-    if fmt.shadow {
-        out.push_str(SHADOW);
-    }
+    out.push_str(&after_line(look, fmt.shadow.then_some(SHADOW)));
     out.push_str("</c:spPr>");
     out
 }
@@ -267,7 +291,11 @@ pub(crate) fn gridlines(fmt: &ChartFormat) -> String {
     match &fmt.grid_color {
         Some(c) => format!(
             "<c:majorGridlines><c:spPr>{}</c:spPr></c:majorGridlines>",
-            ln(c, fmt.grid_w.unwrap_or(OUTLINE_W))
+            ln_as(c, fmt.grid_w.unwrap_or(OUTLINE_W), &fmt.grid_look)
+        ),
+        None if fmt.grid_look.dash.is_some() => format!(
+            "<c:majorGridlines><c:spPr><a:ln>{}</a:ln></c:spPr></c:majorGridlines>",
+            dash_xml(&fmt.grid_look)
         ),
         None => "<c:majorGridlines/>".to_owned(),
     }
@@ -299,10 +327,17 @@ pub(crate) fn val_axis_sp_pr(
 /// `c:spPr` of the plot area (§21.2.2.145): `a:noFill` without a plot fill, nothing where the file
 /// read said nothing (`ChartFormat::plot_auto`: white over a coloured chart area).
 pub(crate) fn plot_sp_pr(fmt: &ChartFormat) -> String {
+    let look = after_line(&fmt.plot_look, None);
     match &fmt.plot_fill {
-        Some(c) => format!("<c:spPr>{}</c:spPr>", solid(c)),
-        None if fmt.classic || fmt.plot_auto => String::new(),
-        None => "<c:spPr><a:noFill/></c:spPr>".to_owned(),
+        Some(c) => format!("<c:spPr>{}{look}</c:spPr>", solid(c)),
+        None if fmt.classic || fmt.plot_auto => {
+            if look.is_empty() {
+                look
+            } else {
+                format!("<c:spPr>{look}</c:spPr>")
+            }
+        }
+        None => format!("<c:spPr><a:noFill/>{look}</c:spPr>"),
     }
 }
 
@@ -344,7 +379,8 @@ pub(crate) fn text_props(fmt: &ChartFormat) -> String {
 pub(crate) fn space_props_in(fmt: &ChartFormat, p: &str) -> String {
     let mut out = String::new();
     let none = fmt.chart_no_fill || fmt.chart_no_line;
-    if fmt.chart_fill.is_some() || fmt.chart_line.is_some() || fmt.chart_shadow || none {
+    let look = !fmt.area_look.is_plain();
+    if fmt.chart_fill.is_some() || fmt.chart_line.is_some() || fmt.chart_shadow || look || none {
         let _ = write!(out, "<{p}:spPr>");
         if fmt.chart_no_fill && fmt.chart_fill.is_none() {
             out.push_str("<a:noFill/>");
@@ -353,13 +389,14 @@ pub(crate) fn space_props_in(fmt: &ChartFormat, p: &str) -> String {
             out.push_str(&solid(c));
         }
         if let Some(c) = &fmt.chart_line {
-            out.push_str(&ln(c, OUTLINE_W));
+            out.push_str(&ln_as(c, OUTLINE_W, &fmt.area_look));
         } else if fmt.chart_no_line {
             out.push_str("<a:ln><a:noFill/></a:ln>");
+        } else if fmt.area_look.dash.is_some() {
+            let _ = write!(out, "<a:ln>{}</a:ln>", dash_xml(&fmt.area_look));
         }
-        if fmt.chart_shadow {
-            out.push_str(OFFSET_SHADOW);
-        }
+        let shadow = fmt.chart_shadow.then_some(OFFSET_SHADOW);
+        out.push_str(&after_line(&fmt.area_look, shadow));
         let _ = write!(out, "</{p}:spPr>");
     }
     if fmt.font_size.is_some() || fmt.has_text_look() {

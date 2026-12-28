@@ -10,6 +10,7 @@
 
 pub mod as_read;
 pub mod change;
+pub mod chart_fx;
 pub mod chart_part;
 pub mod chart_style;
 pub mod custom_xml;

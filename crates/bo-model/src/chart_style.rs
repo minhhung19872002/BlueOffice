@@ -187,6 +187,15 @@ pub struct ChartFormat {
     /// Shadow around the chart area (§20.1.8.49 outerShdw of `c:chartSpace/c:spPr`).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub chart_shadow: bool,
+    /// Dash of the border, effects and bevel of the chart area.
+    #[serde(skip_serializing_if = "crate::chart_fx::ChartPartLook::is_plain")]
+    pub area_look: crate::chart_fx::ChartPartLook,
+    /// Effects and bevel of the plot area.
+    #[serde(skip_serializing_if = "crate::chart_fx::ChartPartLook::is_plain")]
+    pub plot_look: crate::chart_fx::ChartPartLook,
+    /// Dash of the gridlines.
+    #[serde(skip_serializing_if = "crate::chart_fx::ChartPartLook::is_plain")]
+    pub grid_look: crate::chart_fx::ChartPartLook,
     /// Plot area fill (`c:plotArea/c:spPr`, §21.2.2.145).
     pub plot_fill: Option<ChartColor>,
     /// The file says nothing about the plot area: automatic, white over a filled chart area in

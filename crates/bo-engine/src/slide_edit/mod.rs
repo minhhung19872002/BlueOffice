@@ -44,6 +44,7 @@ pub(crate) mod equation;
 mod fill_placeholder;
 pub(crate) mod fit;
 mod font_scale;
+pub(crate) mod for_charts;
 pub mod freeform;
 pub mod geom;
 pub mod guides;

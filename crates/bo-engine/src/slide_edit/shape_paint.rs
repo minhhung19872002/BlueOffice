@@ -825,7 +825,7 @@ fn one_of(v: Option<&String>, list: &[&str]) -> R<Option<String>> {
     }
 }
 
-const DASHES: [&str; 11] = [
+pub(super) const DASHES: [&str; 11] = [
     "solid",
     "dot",
     "dash",
@@ -918,7 +918,7 @@ fn read_perspective(attrs: &[(String, String)]) -> Option<Perspective> {
     })
 }
 
-pub(super) fn put_effect(list: &mut Vec<Effect>, e: &PaintEffect) -> R<()> {
+pub(crate) fn put_effect(list: &mut Vec<Effect>, e: &PaintEffect) -> R<()> {
     match e {
         PaintEffect::Shadow {
             inner: true,
@@ -1087,7 +1087,7 @@ pub(super) fn cmd_clear_effect(tx: &mut Tx<'_>, sel: &SlideSel, kind: EffectKind
 }
 
 /// `l` without effects of this kind.
-pub(super) fn clear_effect(l: &mut Vec<Effect>, kind: EffectKind) {
+pub(crate) fn clear_effect(l: &mut Vec<Effect>, kind: EffectKind) {
     let names: &[&str] = match kind {
         EffectKind::Shadow => &["a:outerShdw", "a:innerShdw", "a:prstShdw"],
         EffectKind::Reflection => &["a:reflection"],

@@ -242,12 +242,12 @@ export function EffectsMenu({
   close,
   loadWarps,
 }: {
-  c: RibbonContext;
+  c: Pick<RibbonContext, 't' | 'run' | 'exec' | 'palette'>;
   /**
    * What gets the effects. Text of cells has no solid and is not bent; a table has a shadow and a
-   * reflection, its cells a bevel.
+   * reflection, its cells a bevel. A part of a chart is not turned and has no reflection.
    */
-  of: 'shape' | 'picture' | 'text' | 'cells' | 'table';
+  of: 'chart' | 'shape' | 'picture' | 'text' | 'cells' | 'table';
   close: () => void;
   loadWarps?: () => Promise<WarpPreview[] | null>;
 }) {
@@ -266,13 +266,16 @@ export function EffectsMenu({
         : { cmd: text ? 'clearTextEffect' : 'clearShapeEffect', effect: kind },
     );
   };
-  const options = (label: string) => ({
-    label: t('slideEffects.options', { name: label }),
-    onSelect: () => {
-      close();
-      exec(text ? 'format.textEffects' : 'format.shapeEffects');
-    },
-  });
+  const options = (label: string) =>
+    of === 'chart'
+      ? undefined
+      : {
+          label: t('slideEffects.options', { name: label }),
+          onSelect: () => {
+            close();
+            exec(text ? 'format.textEffects' : 'format.shapeEffects');
+          },
+        };
   const plainFace = text ? (
     <span className={styles.letter}>A</span>
   ) : (
@@ -509,7 +512,9 @@ export function EffectsMenu({
   const shown =
     of === 'table'
       ? [...solidOf('bevel'), ...solidOf('shadow'), ...solidOf('reflection')]
-      : entries;
+      : of === 'chart'
+        ? ['shadow', 'glow', 'softEdges', 'bevel'].flatMap(solidOf)
+        : entries;
   return (
     <Flyout
       large

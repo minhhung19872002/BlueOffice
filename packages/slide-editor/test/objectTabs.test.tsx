@@ -179,10 +179,15 @@ describe('Format tab of a chart', () => {
     expect(chartResets('series.0')).toBe(true);
     expect(chartResets('title')).toBe(false);
   });
-  it('names the Arrange commands; outline and shadow of the text, shadow of the chart area', () => {
+  it('names the Arrange commands; outline and shadow of the text, effects of the chart area', () => {
     const run = vi.fn<(cmd: SlideCommand) => void>();
     const elements = {
-      chartArea: { fill: null, line: null, rounded: false, shadow: true },
+      chartArea: {
+        fill: null,
+        line: null,
+        rounded: false,
+        look: { dash: null, effects: [], bevel: null },
+      },
       text: { color: null, line: null, shadow: false },
       shadow: false,
       series: [],
@@ -202,12 +207,14 @@ describe('Format tab of a chart', () => {
     ]);
     const effects = items('chartShapeStyles').find((i) => i.id === 'chart.shapeEffects')!;
     expect(effects.enabled).toBe(true);
-    expect(effects.menu!.map((i) => i.checked)).toEqual([false, true]);
-    effects.menu![0]!.onSelect();
-    expect(run).toHaveBeenLastCalledWith({
-      cmd: 'setChart',
-      elements: { chartArea: { shadow: false } },
-    });
+    const { container } = render(<>{effects.menuContent!(() => undefined)}</>);
+    const kinds = [...container.querySelectorAll('[data-flyout]')];
+    expect(kinds.map((x) => x.getAttribute('data-flyout'))).toEqual([
+      'shadow',
+      'glow',
+      'softEdges',
+      'bevel',
+    ]);
     items('chartTextStyles')[3]!.menu![1]!.onSelect();
     expect(run).toHaveBeenLastCalledWith({ cmd: 'setChart', elements: { text: { shadow: true } } });
   });

@@ -1683,6 +1683,9 @@ pub struct Chart {
     /// Alternative text of its frame (`xdr:cNvPr@descr`, §20.5.2.8).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub descr: Option<String>,
+    /// Macro assigned to its frame (`xdr:graphicFrame@macro`, §20.5.2.16): kept, never run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub macro_name: Option<String>,
     /// Title text (rich text runs concatenated, or the cached `strRef` value).
     pub title: Option<String>,
     /// An automatic title (§21.2.2.210 `c:title` without `c:tx`, §21.2.2.7 autoTitleDeleted
@@ -2827,6 +2830,12 @@ pub struct ChartSeries {
     /// Line width of the series in EMU (`c:spPr/a:ln@w`); `None` = the chart format's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line_w: Option<u32>,
+    /// Dash of its line, effects and bevel.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::chart_fx::ChartPartLook::is_plain"
+    )]
+    pub look: crate::chart_fx::ChartPartLook,
     /// Marker of a line / scatter / radar series; `None` = the chart format's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub marker: Option<Marker>,

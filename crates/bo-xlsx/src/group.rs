@@ -14,6 +14,7 @@ use crate::chart::{anchor_cell, parse_dom, Node};
 use crate::draw_order;
 use crate::equation;
 use crate::ink;
+use crate::shape_link;
 use bo_model::sheet::{ChartInGroup, ControlPlacement, SheetShapeGroup, Workbook, Worksheet};
 use bo_opc::xml::escape;
 use bo_opc::{resolve_target, Package, Relationship, TargetMode};
@@ -205,6 +206,12 @@ fn write(n: &Node, xdr: bool, blip: &dyn Fn(&str) -> Option<String>, out: &mut S
             }
             continue;
         }
+        // §21.1.2.3.5 hlinkClick: the link says where it goes.
+        if shape_link::is_link(&n.name) && k == "r:id" {
+            let to = blip(v).unwrap_or_default();
+            let _ = write!(out, " r:id=\"{}\"", escape(&to));
+            continue;
+        }
         let _ = write!(out, " {k}=\"{}\"", escape(v));
     }
     if n.children.is_empty() && n.text.is_empty() {
@@ -312,6 +319,12 @@ pub(crate) fn read_groups(
         };
         let drels = pkg.relationships(&drawing).unwrap_or_default();
         let blip = |id: &str| {
+            if let Some(to) = (drels.iter())
+                .find(|r| r.id == id)
+                .and_then(shape_link::target_of)
+            {
+                return Some(to);
+            }
             drels
                 .iter()
                 .find(|r| r.id == id && r.mode == TargetMode::Internal)
@@ -740,7 +753,8 @@ pub(crate) fn append_new(
         } else {
             Cow::Owned(ink::as_shapes(&g.grp_sp))
         };
-        let mut grp = finish(&own, &mut next, &mut rel);
+        let grp = finish(&own, &mut next, &mut rel);
+        let mut grp = shape_link::finish(&grp, &mut base);
         for (id, _) in charts_in(&g.grp_sp) {
             let attr = |v: &str| format!(" r:id=\"{}\"", escape(v));
             if let Some(rel) = chart_rel(&g.key, &id) {

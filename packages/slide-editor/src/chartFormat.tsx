@@ -2,10 +2,18 @@
  * Format tab of a chart: Shape Styles and WordArt Styles act on the chart element picked in
  * Current Selection, through the element options of `setChart` (one undo step each).
  */
-import type { ChartElementsInfo, ChartElementsPatch, SlidePaintColor } from '@blueoffice/platform';
+import type {
+  ChartElementsInfo,
+  ChartElementsPatch,
+  ChartLookPatch,
+  SlideCommand,
+  SlidePaintColor,
+} from '@blueoffice/platform';
 import { Icon, StyleStrip, type RibbonGroup, type RibbonItem } from '@blueoffice/ui';
 import { useEffect, useState } from 'react';
+import { DASHES, dashFace } from './format/dashes';
 import { ShapeColorMenu, type PaletteLoader } from './format/ShapeColorMenu';
+import { EffectsMenu } from './fxMenus';
 import styles from './ribbonTabs.module.css';
 
 /** A colour as the chart options take it: a theme colour stays one, with its lighter variant. */
@@ -29,6 +37,23 @@ export function chartLinePatch(element: string, line: string | null): ChartEleme
   if (element === 'gridlines') return { gridlines: { color: line } };
   if (element.startsWith('series.')) return { series: [{ index: Number(element.slice(7)), line }] };
   return null;
+}
+
+/** The change `look` to `element`; `null` = it has no line, effects and bevel of its own. */
+export function chartLookPatch(element: string, look: ChartLookPatch): ChartElementsPatch | null {
+  if (element === 'chartArea') return { chartArea: look };
+  if (element === 'plotArea') return { plotArea: look };
+  if (element.startsWith('series.'))
+    return { series: [{ index: Number(element.slice(7)), ...look }] };
+  return null;
+}
+
+/** What an entry of the effects menu does to a part of a chart. */
+export function chartEffectOf(cmd: SlideCommand): ChartLookPatch | null {
+  if (cmd.cmd === 'setShapeEffect') return { effect: cmd.effect };
+  if (cmd.cmd === 'clearShapeEffect') return { clearEffect: cmd.effect };
+  if (cmd.cmd !== 'setThreeD' || !cmd.to.top) return null;
+  return { bevel: cmd.to.top.preset === 'none' ? null : cmd.to.top.preset };
 }
 
 /** Can `element` go back to the chart style? */
@@ -79,6 +104,37 @@ function LineWeights({
           <svg width="80" height="12" aria-hidden="true">
             <path d="M0 6h80" stroke="currentColor" strokeWidth={(w * 4) / 3} />
           </svg>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** The dashes of a line. */
+function LineDashes({
+  t,
+  value,
+  onPick,
+}: {
+  t: ChartStyleContext['t'];
+  value: string;
+  onPick: (dash: string) => void;
+}) {
+  return (
+    <div role="group" aria-label={t('slidePaint.dashes')} className={styles.weights}>
+      <strong>{t('slidePaint.dashes')}</strong>
+      {DASHES.map(([id, dash]) => (
+        <button
+          key={id}
+          type="button"
+          role="menuitemradio"
+          aria-checked={value === id}
+          aria-label={t(`slideFormat.dashes.${id}`)}
+          title={t(`slideFormat.dashes.${id}`)}
+          data-testid={`chart-dash-${id}`}
+          onClick={() => onPick(id)}
+        >
+          {dashFace(dash, 120)}
         </button>
       ))}
     </div>
@@ -303,7 +359,20 @@ export function chartStyleGroups(c: ChartStyleContext, element: string): RibbonG
   });
   const series = element.startsWith('series.');
   const area = element === 'chartArea';
-  const lineWidth = series ? info?.series[Number(element.slice(7))]?.lineWidth : undefined;
+  const own = series ? info?.series[Number(element.slice(7))] : undefined;
+  const plot = element === 'plotArea';
+  // Charts of the extended kinds have neither.
+  const look = (series ? own : area ? info?.chartArea : plot ? info?.plotArea : undefined)?.look;
+  const lineWidth =
+    own?.look || own?.lineWidth ? (own.lineWidth ?? own.borderWidth ?? 0) : undefined;
+  const dash = element === 'gridlines' ? info?.gridlines.dash : look?.dash;
+  const dashed = element === 'gridlines' ? !!info : !!look && !plot;
+  const sendDash = (id: string) => {
+    const v = id === 'solid' ? null : id;
+    send(
+      element === 'gridlines' ? { gridlines: { dash: v } } : chartLookPatch(element, { dash: v }),
+    );
+  };
   const shadows = (id: string, on: boolean, pick: (on: boolean) => ChartElementsPatch) =>
     [false, true].map((x) => ({
       id: `${id}.${x ? 'on' : 'off'}`,
@@ -340,9 +409,9 @@ export function chartStyleGroups(c: ChartStyleContext, element: string): RibbonG
           !!chartLinePatch(element, null),
           t('slideObject.automatic'),
           (v) => send(chartLinePatch(element, v)),
-          // Only the series drawn as lines have a weight.
-          typeof lineWidth === 'number'
-            ? (close) => (
+          (close) => (
+            <>
+              {typeof lineWidth === 'number' && (
                 <LineWeights
                   t={t}
                   value={lineWidth}
@@ -351,20 +420,40 @@ export function chartStyleGroups(c: ChartStyleContext, element: string): RibbonG
                     send({ series: [{ index: Number(element.slice(7)), lineWidth: w }] });
                   }}
                 />
-              )
-            : undefined,
+              )}
+              {dashed && (
+                <LineDashes
+                  t={t}
+                  value={dash ?? 'solid'}
+                  onPick={(id) => {
+                    close();
+                    sendDash(id);
+                  }}
+                />
+              )}
+            </>
+          ),
         ),
-        drop(
-          'chart.shapeEffects',
-          t('slideRibbon.shapeEffects'),
-          'slide.effects',
-          area
-            ? shadows('chart.shadow', !!info?.chartArea.shadow, (shadow) => ({
-                chartArea: { shadow },
-              }))
-            : shadows('chart.shadow', !!info?.shadow, (shadow) => ({ shadow })),
-          { size: 'small', labelled: true, enabled: !!info && (series || area) },
-        ),
+        drop('chart.shapeEffects', t('slideRibbon.shapeEffects'), 'slide.effects', [], {
+          size: 'small',
+          labelled: true,
+          enabled: !!look,
+          menuContent: (close) => (
+            <EffectsMenu
+              c={{
+                t,
+                palette: c.palette,
+                exec: () => undefined,
+                run: (cmd) => {
+                  const change = chartEffectOf(cmd);
+                  if (change) send(chartLookPatch(element, change));
+                },
+              }}
+              of="chart"
+              close={close}
+            />
+          ),
+        }),
       ],
     },
     {

@@ -197,12 +197,23 @@ fn series(
     let kind = &p.kind;
     // §21.2.2.19 bubble3D.
     let solid = u8::from(p.flag && *kind == ChartKind::Bubble);
+    let filled = !matches!(
+        kind,
+        ChartKind::Line | ChartKind::Scatter | ChartKind::Radar | ChartKind::Stock
+    );
+    // The line of filled shapes is their border, unless it is all they have.
+    let border = (s.line.as_ref()).filter(|_| filled && fmt.series_fill != SeriesFill::Outline);
     let color = s
         .fill
         .as_ref()
-        .or(s.line.as_ref())
+        .or(s.line.as_ref().filter(|_| border.is_none()))
         .cloned()
         .unwrap_or_else(|| auto_color(fmt, idx));
+    let own_line = cf::OwnLine {
+        width: s.line_w,
+        none: s.no_line,
+        border,
+    };
     let _ = write!(out, "<c:ser><c:idx val=\"{idx}\"/><c:order val=\"{idx}\"/>");
     if s.name.is_some() || s.name_ref.is_some() {
         match &s.name_ref {
@@ -252,10 +263,10 @@ fn series(
             Some(m) => out.push_str(&cf::own_marker(&color, m)),
             None => out.push_str("<c:marker><c:symbol val=\"none\"/></c:marker>"),
         }
-    } else if by_point || auto_series && s.line_w.is_none() && !s.no_line {
+    } else if by_point || auto_series && s.line_w.is_none() && !s.no_line && s.look.is_plain() {
         // Point by point below, or nothing to say.
     } else {
-        let sp = cf::series_sp_pr_w(&color, fmt, line_like, s.line_w, s.no_line);
+        let sp = cf::series_sp_pr_w(&color, fmt, line_like, own_line, &s.look);
         out.push_str(&if own { sp } else { bare(sp) });
     }
     match (kind, &s.marker) {
@@ -305,7 +316,7 @@ fn series(
                     "<c:invertIfNegative val=\"0\"/>"
                 },
                 solid,
-                cf::series_sp_pr(&fill, fmt, false)
+                cf::series_sp_pr_w(&fill, fmt, false, own_line, &s.look)
             );
         }
     } else if *kind != ChartKind::Surface {
@@ -594,7 +605,12 @@ pub(crate) fn seen_from_above(p: &ChartPlot) -> bool {
 fn band_fmts(out: &mut String, p: &ChartPlot, fmt: &ChartFormat) {
     out.push_str("<c:bandFmts>");
     for i in 0..15 {
-        let pr = cf::series_sp_pr_w(&auto_color(fmt, i), fmt, p.flag, Some(9_525), false);
+        let line = cf::OwnLine {
+            width: Some(9_525),
+            ..cf::OwnLine::default()
+        };
+        let look = bo_model::chart_fx::ChartPartLook::default();
+        let pr = cf::series_sp_pr_w(&auto_color(fmt, i), fmt, p.flag, line, &look);
         let _ = write!(out, "<c:bandFmt><c:idx val=\"{i}\"/>{pr}</c:bandFmt>");
     }
     out.push_str("</c:bandFmts>");
@@ -1304,6 +1320,7 @@ pub fn anchor_xml(chart: &Chart, shape_id: u32, rel_id: &str) -> String {
         chart.from.col.saturating_add(8),
     ));
     let mut out = String::new();
+    let assigned = escape(chart.macro_name.as_deref().unwrap_or_default());
     let descr = crate::chart_alt::attribute(chart.descr.as_deref());
     let _ = write!(
         out,
@@ -1324,7 +1341,7 @@ pub fn anchor_xml(chart: &Chart, shape_id: u32, rel_id: &str) -> String {
         let (req, req_ns) = crate::chartex::requires(chart.plots.first().map(|p| &p.kind));
         let _ = write!(
             out,
-            "<mc:AlternateContent xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\"><mc:Choice xmlns:{req}=\"{req_ns}\" Requires=\"{req}\"><xdr:graphicFrame macro=\"\"><xdr:nvGraphicFramePr><xdr:cNvPr id=\"{shape_id}\" name=\"Chart {shape_id}\"{descr}/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/></xdr:xfrm><a:graphic><a:graphicData uri=\"{cx}\"><cx:chart xmlns:cx=\"{cx}\" xmlns:r=\"{R_NS}\" r:id=\"{}\"/></a:graphicData></a:graphic></xdr:graphicFrame></mc:Choice><mc:Fallback><xdr:sp macro=\"\" textlink=\"\"><xdr:nvSpPr><xdr:cNvPr id=\"{shape_id}\" name=\"Chart {shape_id}\"{descr}/><xdr:cNvSpPr><a:spLocks noTextEdit=\"1\"/></xdr:cNvSpPr></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></xdr:spPr><xdr:txBody><a:bodyPr vertOverflow=\"clip\" horzOverflow=\"clip\"/><a:lstStyle/><a:p><a:r><a:rPr lang=\"vi-VN\" sz=\"1100\"/><a:t>{}</a:t></a:r></a:p></xdr:txBody></xdr:sp></mc:Fallback></mc:AlternateContent><xdr:clientData/></xdr:twoCellAnchor>",
+            "<mc:AlternateContent xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\"><mc:Choice xmlns:{req}=\"{req_ns}\" Requires=\"{req}\"><xdr:graphicFrame macro=\"{assigned}\"><xdr:nvGraphicFramePr><xdr:cNvPr id=\"{shape_id}\" name=\"Chart {shape_id}\"{descr}/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/></xdr:xfrm><a:graphic><a:graphicData uri=\"{cx}\"><cx:chart xmlns:cx=\"{cx}\" xmlns:r=\"{R_NS}\" r:id=\"{}\"/></a:graphicData></a:graphic></xdr:graphicFrame></mc:Choice><mc:Fallback><xdr:sp macro=\"\" textlink=\"\"><xdr:nvSpPr><xdr:cNvPr id=\"{shape_id}\" name=\"Chart {shape_id}\"{descr}/><xdr:cNvSpPr><a:spLocks noTextEdit=\"1\"/></xdr:cNvSpPr></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></xdr:spPr><xdr:txBody><a:bodyPr vertOverflow=\"clip\" horzOverflow=\"clip\"/><a:lstStyle/><a:p><a:r><a:rPr lang=\"vi-VN\" sz=\"1100\"/><a:t>{}</a:t></a:r></a:p></xdr:txBody></xdr:sp></mc:Fallback></mc:AlternateContent><xdr:clientData/></xdr:twoCellAnchor>",
             escape(rel_id),
             escape("Biểu đồ mở rộng (chartex): cần ứng dụng hỗ trợ để hiển thị.")
         );
@@ -1332,7 +1349,7 @@ pub fn anchor_xml(chart: &Chart, shape_id: u32, rel_id: &str) -> String {
     }
     let _ = write!(
         out,
-        "<xdr:graphicFrame macro=\"\"><xdr:nvGraphicFramePr><xdr:cNvPr id=\"{shape_id}\" name=\"Chart {shape_id}\"{descr}/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/></xdr:xfrm><a:graphic><a:graphicData uri=\"{C_NS}\"><c:chart xmlns:c=\"{C_NS}\" xmlns:r=\"{R_NS}\" r:id=\"{}\"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>",
+        "<xdr:graphicFrame macro=\"{assigned}\"><xdr:nvGraphicFramePr><xdr:cNvPr id=\"{shape_id}\" name=\"Chart {shape_id}\"{descr}/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/></xdr:xfrm><a:graphic><a:graphicData uri=\"{C_NS}\"><c:chart xmlns:c=\"{C_NS}\" xmlns:r=\"{R_NS}\" r:id=\"{}\"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>",
         escape(rel_id)
     );
     out

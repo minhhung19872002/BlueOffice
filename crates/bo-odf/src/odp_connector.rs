@@ -11,6 +11,9 @@ use std::fmt::Write as _;
 pub struct OdpConnector {
     /// The shapes its start and end hold on to, by where they are on the page.
     pub ends: [Option<usize>; 2],
+    /// The glue points it holds them by, 0 to 3 (§19.215): what counts when the line was not
+    /// drawn again after a shape moved.
+    pub glue: [Option<usize>; 2],
     /// Those by the ids of the file, while it is read.
     pub(crate) names: [Option<String>; 2],
 }
@@ -27,8 +30,10 @@ impl OdpConnector {
     /// The connector `e`.
     pub(crate) fn read(e: &Element) -> Self {
         let id = |a: &str| e.attr(DRAW, a).map(str::to_owned);
+        let glue = |a: &str| (e.attr(DRAW, a)?.trim().parse::<usize>().ok()).filter(|n| *n < 4);
         Self {
             ends: [None; 2],
+            glue: [glue("start-glue-point"), glue("end-glue-point")],
             names: [id("start-shape"), id("end-shape")],
         }
     }
@@ -53,18 +58,21 @@ pub fn line_ends(s: &OdpShape) -> [(f64, f64); 2] {
     [on_page(s, (-half.0, -half.1)), on_page(s, half)]
 }
 
-/// The glue point of `target` at `at`: 0 to 3 are the middles of its top, right, bottom and left
-/// side (§19.215).
+/// Where the glue points 0 to 3 of `s` are: the middles of its top, right, bottom and left side
+/// (§19.215).
+#[allow(clippy::cast_precision_loss)]
+pub fn glue_points(s: &OdpShape) -> [(f64, f64); 4] {
+    let (w, h) = (s.cx as f64 / 2.0, s.cy as f64 / 2.0);
+    [(0.0, -h), (w, 0.0), (0.0, h), (-w, 0.0)].map(|p| on_page(s, p))
+}
+
+/// The glue point of `target` at `at`.
 #[allow(clippy::cast_precision_loss)]
 fn glue_point(target: &OdpShape, at: (f64, f64)) -> Option<usize> {
-    let (w, h) = (target.cx as f64 / 2.0, target.cy as f64 / 2.0);
-    let near = 12_700.0 + 0.02 * w.max(h);
-    [(0.0, -h), (w, 0.0), (0.0, h), (-w, 0.0)]
+    let near = 12_700.0 + 0.01 * target.cx.max(target.cy) as f64;
+    glue_points(target)
         .iter()
-        .position(|p| {
-            let (x, y) = on_page(target, *p);
-            (x - at.0).hypot(y - at.1) <= near
-        })
+        .position(|(x, y)| (x - at.0).hypot(y - at.1) <= near)
 }
 
 /// The shapes `s` holds on to and by which glue points, start and end.
@@ -75,7 +83,7 @@ pub(crate) fn glued(s: &OdpShape, shapes: &[OdpShape]) -> [Option<(usize, usize)
     let at = line_ends(s);
     [0, 1].map(|i| {
         let to = c.ends[i]?;
-        Some((to, glue_point(shapes.get(to)?, at[i])?))
+        Some((to, glue_point(shapes.get(to)?, at[i]).or(c.glue[i])?))
     })
 }
 
@@ -155,6 +163,7 @@ mod tests {
         let glue = |ends| Some(OdpConnector::between(ends));
         let bent = OdpShape {
             rotation: 5_400_000,
+            flip_h: true,
             flip_v: true,
             adjust: vec![("adj1".into(), 31_250)],
             connector: glue([Some(0), Some(1)]),
@@ -198,5 +207,14 @@ mod tests {
             let ends = |s: &OdpShape| s.connector.as_ref().map(|c| c.ends);
             assert_eq!(ends(s), ends(old));
         }
+        // One that is not where its shape is keeps the glue point it has.
+        let away = OdpShape {
+            connector: Some(OdpConnector {
+                glue: [Some(3), None],
+                ..OdpConnector::between([Some(1), None])
+            }),
+            ..shape("line", [10, 10, 20, 20])
+        };
+        assert_eq!(glued(&away, &deck.slides[0].shapes), [Some((1, 3)), None]);
     }
 }

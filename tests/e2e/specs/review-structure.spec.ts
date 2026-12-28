@@ -71,7 +71,8 @@ test('tracked column insert and cell delete: listed, rejected', async ({ page })
     box2 = b;
   }
   await page.mouse.click(box2.x + box2.width * 0.15, box2.y + box2.height * 0.08);
-  await runDocCommand(page, 'table.deleteCell');
+  await runDocCommand(page, 'table.deleteCells');
+  await page.getByTestId('shift-cells-ok').click();
   await reviewPane(page);
   await expect(page.getByTestId('revision').filter({ hasText: 'Thêm ô/cột' })).toHaveCount(1);
   await expect(page.getByTestId('revision').filter({ hasText: 'Xoá ô/cột' })).toHaveCount(1);

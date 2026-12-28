@@ -11,7 +11,9 @@ fn book() -> SheetWindow {
     v.engine_mut().set_inputs(0, &cells).expect("cells");
     let mut wb = v.engine().workbook().expect("workbook").clone();
     if wb.sheets[0].views.is_empty() {
-        wb.sheets[0].views.push(Default::default());
+        wb.sheets[0]
+            .views
+            .push(bo_model::sheet::SheetView::default());
     }
     wb.sheets[0].views[0].right_to_left = true;
     let mut e = SheetEngine::with_bundled_fonts();
@@ -99,4 +101,31 @@ fn its_pages_are_hit_from_the_right() {
     assert!(b[2] <= a[0] + 0.5);
     let at = (f32::midpoint(b[0], b[2]), f32::midpoint(b[1], b[3]));
     assert_eq!(w.view().cell_under(at.0, at.1), Some((0, 1)));
+}
+
+/// The vertical scroll bar stands on the left, the sheet tabs start on the right, as in the
+/// reference; a sheet that runs from left to right has them on their usual sides again.
+#[test]
+fn bars_and_tabs_stand_on_the_other_side() {
+    let mut w = book();
+    let width = w.size.0;
+    let [fx, _, fw, _] = w.view().grid_frame();
+    assert!(fx > 10.0 && (fx + fw - width).abs() < 1.0, "{fx} {fw}");
+    let [up, _, left, right] = w.arrow_rects();
+    assert!(up[0] + up[2] <= fx, "{up:?}");
+    assert!(left[0] < right[0] && right[0] + right[2] < w.add_rect[0]);
+    let (_, x, tw) = w.tab_rects[0];
+    assert!(x + tw > width - 120.0 && w.add_rect[0] < x, "{x}");
+    // A new sheet runs from left to right.
+    let plus = (w.add_rect[0] + 3.0, w.add_rect[1] + 3.0);
+    press(&mut w, plus.0, plus.1);
+    assert!(!w.view().rtl());
+    assert!(w.view().grid_frame()[0].abs() < 0.1);
+    assert!(w.tab_rects[0].1 < 120.0 && w.tab_rects[1].1 > w.tab_rects[0].1);
+    // Back to the first one with a click on its tab.
+    let y = plus.1;
+    let x = w.tab_rects[0].1 + 5.0;
+    press(&mut w, x, y);
+    assert!(w.view().rtl() && w.view().grid_frame()[0] > 10.0);
+    assert!(w.tab_rects[1].1 < w.tab_rects[0].1);
 }

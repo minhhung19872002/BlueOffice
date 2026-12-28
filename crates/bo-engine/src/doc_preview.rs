@@ -292,6 +292,10 @@ impl Engine {
         if steps.is_empty() || steps.len() > MAX_STEPS || self.sec.read_only {
             return None;
         }
+        // The page of an open header holds nothing else to show.
+        if self.story_host.is_some() {
+            return None;
+        }
         let s = self.session.as_ref()?;
         let img = s.tools_object()?;
         let (para, at) = s.tools_object_position()?;

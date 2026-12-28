@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it } from 'vitest';
 import { setTextScale, type EngineHost, type FormatMark } from '@blueoffice/platform';
-import { DocumentView } from '../src/DocumentView';
+import { clipAround, DocumentView } from '../src/DocumentView';
 import { drawFormattingMarks, markSymbol, type MarkCanvas } from '../src/marks';
 
 const mark = (kind: FormatMark['kind'], x: number, w = 4): FormatMark => ({
@@ -34,6 +34,15 @@ function fakeCanvas() {
   };
   return { ctx, calls };
 }
+
+describe('the faded text of the document', () => {
+  it('leaves the objects of the header out', () => {
+    expect(clipAround(100, 200, [])).toBe('');
+    expect(clipAround(100, 200, [{ x: 10, y: 20, w: 30, h: 40 }])).toBe(
+      'path(evenodd, "M0 0h100v200h-100zM10 20h30v40h-30z")',
+    );
+  });
+});
 
 describe('formatting marks', () => {
   it('draws ¶ at paragraph ends, dots for spaces, arrows for tabs', () => {

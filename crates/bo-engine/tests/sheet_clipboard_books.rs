@@ -136,7 +136,7 @@ fn formulas_become_links_to_the_source() {
         c.formula.as_ref().unwrap().text.clone()
     };
     assert_eq!(formula("D5"), "'[1]Other one'!C5");
-    assert_eq!(formula("D6"), "'[1]Src'!C5");
+    assert_eq!(formula("D6"), "[1]Src!C5");
     assert_eq!(formula("D7"), "C5");
     assert_eq!(formula("D8"), "SUM('[1]Other one'!C5:C6)");
     assert_eq!(formula("D9"), "Rate*2");

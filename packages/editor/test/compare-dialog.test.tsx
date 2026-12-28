@@ -1,0 +1,110 @@
+// @vitest-environment happy-dom
+import { createI18n, I18nextProvider } from '@blueoffice/i18n';
+import type { EditCommand, EditResult } from '@blueoffice/platform';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { baseOf, CompareDialog, SourceDocumentsPane, type CompareMode } from '../src/CompareDialog';
+
+afterEach(cleanup);
+const i18n = createI18n('en-US');
+const wrap = (n: ReactNode) => render(<I18nextProvider i18n={i18n}>{n}</I18nextProvider>);
+const press = (id: string) => fireEvent.click(screen.getByTestId(id));
+const enabled = (id: string) => !(screen.getByTestId(id) as HTMLInputElement).disabled;
+
+function show(mode: CompareMode) {
+  const onApply = vi.fn();
+  const files = ['one.docx', 'two.docx'].map((name) => ({ name, bytes: new Uint8Array() }));
+  let n = 0;
+  wrap(
+    <CompareDialog
+      mode={mode}
+      openName="offer.docx"
+      author="An"
+      pickFile={() => Promise.resolve(files[n++] ?? null)}
+      onApply={onApply}
+      onClose={() => {}}
+    />,
+  );
+  return { onApply, files };
+}
+
+const plain = { ignore: [], characters: false };
+
+describe('compare documents', () => {
+  it('compares a file with the open document in its place', async () => {
+    const { onApply, files } = show('compare');
+    expect(enabled('compare-ok')).toBe(false);
+    press('compare-original-browse');
+    await waitFor(() => expect(enabled('compare-ok')).toBe(true));
+    press('compare-ok');
+    const r = { mode: 'compare', original: files[0], revised: 'open', author: 'An', ...plain };
+    expect(onApply).toHaveBeenLastCalledWith({ ...r, inPlace: true });
+    // The other way round the result cannot stand in the open document.
+    press('compare-swap');
+    expect(enabled('compare-in-open')).toBe(false);
+    press('compare-ok');
+    expect(onApply).toHaveBeenLastCalledWith({
+      ...r,
+      original: 'open',
+      revised: files[0],
+      inPlace: false,
+    });
+  });
+
+  it('leaves out what is not to be compared', async () => {
+    const { onApply } = show('compare');
+    press('compare-original-browse');
+    await waitFor(() => expect(enabled('compare-ok')).toBe(true));
+    press('compare-case');
+    press('compare-tables');
+    press('compare-tables');
+    press('compare-characters');
+    press('compare-ok');
+    expect(onApply.mock.calls[0]?.[0]).toMatchObject({ ignore: ['case'], characters: true });
+  });
+
+  it('takes two files, never one document twice', async () => {
+    const { onApply, files } = show('combine');
+    fireEvent.change(screen.getByTestId('compare-revised'), { target: { value: 'open' } });
+    expect(enabled('compare-ok')).toBe(false);
+    press('compare-original-browse');
+    await waitFor(() => expect(enabled('compare-ok')).toBe(true));
+    press('compare-revised-browse');
+    await screen.findAllByText('two.docx');
+    press('compare-ok');
+    const sent = onApply.mock.lastCall![0];
+    expect(sent).toMatchObject({ original: files[0], revised: files[1], inPlace: false });
+    expect(baseOf(sent)).toBe(files[0]);
+  });
+});
+
+describe('source documents', () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(private seen: (e: { isIntersecting: boolean }[]) => void) {}
+        observe() {
+          this.seen([{ isIntersecting: true }]);
+        }
+        disconnect() {}
+      },
+    );
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('shows the pages before and after the changes', async () => {
+    const asked: EditCommand[] = [];
+    const query = (cmd: EditCommand) => {
+      asked.push(cmd);
+      return Promise.resolve({
+        sourceDocument: { pages: 2, width: 595, height: 842, picture: 'AAAA' },
+      } as EditResult);
+    };
+    wrap(<SourceDocumentsPane shown="both" query={query} version={1} />);
+    await waitFor(() => expect(screen.getAllByRole('img')).toHaveLength(4));
+    expect(asked).toContainEqual({ cmd: 'sourceDocument', revised: true, page: 1 });
+    expect(asked).toHaveLength(4);
+  });
+});

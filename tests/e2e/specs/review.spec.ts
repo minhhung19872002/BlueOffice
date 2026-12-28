@@ -162,9 +162,15 @@ test('compare with the original: the differences become tracked changes', async 
   await page.getByRole('tab', { name: 'Xem lại' }).click();
   const chooser = page.waitForEvent('filechooser');
   await runDocCommand(page, 'review.compare');
+  await page.getByTestId('compare-original-browse').click();
   await (await chooser).setFiles(original);
+  await page.getByTestId('compare-ok').click();
   await runDocCommand(page, 'review.pane');
   await expect(page.getByTestId('revision-count')).toHaveText('1 thay đổi');
+  // The two documents beside the result.
+  await runDocCommand(page, 'review.sources.both');
+  await expect(page.getByTestId('source-documents').getByRole('img')).toHaveCount(2);
+  await page.getByTestId('sources-close').click();
   // Rejecting the comparison's change gives the original text back.
   await runDocCommand(page, 'review.rejectAll');
   await expect(page.getByTestId('status-words')).toHaveText('4 từ');
@@ -192,7 +198,9 @@ test('combine with another copy: both reviewers changes as tracked changes', asy
   await expect(page.getByTestId('revision-count')).toHaveText('1 thay đổi');
   const chooser = page.waitForEvent('filechooser');
   await runDocCommand(page, 'review.combine');
+  await page.getByTestId('compare-revised-browse').click();
   await (await chooser).setFiles(copy);
+  await page.getByTestId('compare-ok').click();
   await expect(page.getByTestId('revision-count')).toHaveText('2 thay đổi');
   await runDocCommand(page, 'review.rejectAll');
   await expect(page.getByTestId('status-words')).toHaveText('3 từ');

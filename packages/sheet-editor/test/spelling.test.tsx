@@ -100,15 +100,15 @@ describe('BlueSheet spelling', () => {
   });
 
   it('marks nothing while typing until somebody turns it on, and keeps their choice', () => {
-    const use = () => renderHook(() => useSheetSpelling(null, 'a.xlsx', 'en-US'));
-    const first = use();
+    const useIt = () => useSheetSpelling(null, 'a.xlsx', 'en-US');
+    const first = renderHook(useIt);
     expect(first.result.current.asYouType).toBe(false);
     act(() => first.result.current.toggle());
     expect(first.result.current.asYouType).toBe(true);
     first.unmount();
-    expect(use().result.current.asYouType).toBe(true);
+    expect(renderHook(useIt).result.current.asYouType).toBe(true);
     localStorage.setItem('bo.spell.sheetAsYouType', '0');
-    expect(use().result.current.asYouType).toBe(false);
+    expect(renderHook(useIt).result.current.asYouType).toBe(false);
   });
 
   it('walks the text cells, replaces one and replaces all in one command', async () => {

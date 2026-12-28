@@ -392,7 +392,7 @@ fn cell(text: &str) -> Option<(u32, u32)> {
         n * 26 + u32::from(b.to_ascii_uppercase() - b'A') + 1
     });
     let row: u32 = row.parse().ok()?;
-    (row >= 1 && row <= 1_048_576 && col <= 16_384).then(|| (row - 1, col - 1))
+    ((1..=1_048_576).contains(&row) && col <= 16_384).then(|| (row - 1, col - 1))
 }
 
 /// The parts of `text` between commas outside quotes.
@@ -473,12 +473,15 @@ fn formula(areas: &[Area]) -> String {
     }
 }
 
+/// Row and column → the rest of the cell element and its number format.
+type SheetCells = BTreeMap<(u32, u32), (String, usize)>;
+
 /// The cells a chart shows, from the values it keeps of them (§21.2.2.120 numCache,
 /// §21.2.2.201 strCache, §21.2.2.102 multiLvlStrCache).
 #[derive(Default)]
 struct Cells {
     /// Sheets in the order they are named.
-    sheets: Vec<(String, BTreeMap<(u32, u32), (String, usize)>)>,
+    sheets: Vec<(String, SheetCells)>,
     /// Number formats; the first stands for none.
     formats: Vec<String>,
     count: usize,

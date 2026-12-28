@@ -12,6 +12,10 @@
 //! must keep (parts, strings).
 
 mod counts;
+mod drawings;
+
+use counts::chart_of_counts;
+pub use drawings::{drawings, Drawing};
 
 use std::fmt::Write as _;
 use std::io::{Cursor, Read, Write};

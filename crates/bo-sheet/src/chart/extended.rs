@@ -557,7 +557,7 @@ pub(super) fn draw(
         ChartKind::Waterfall => waterfall(s, &vals, area, cx, color, label, out),
         ChartKind::Funnel => funnel(s, &vals, area, cx, label, out),
         ChartKind::Histogram | ChartKind::Pareto => {
-            columns(p, s, &vals, area, cx, color, label, out);
+            columns(p, ss, area, cx, color, label, out);
         }
         ChartKind::BoxWhisker => boxes(p, ss, area, cx, label, out),
         ChartKind::Treemap | ChartKind::Sunburst => {
@@ -769,12 +769,11 @@ fn funnel(
 }
 
 /// Histogram and Pareto chart: columns that touch, for bins of the values or for categories by their
-/// value; the Pareto line runs over the sums' shares on an axis of its own.
-#[allow(clippy::too_many_arguments)]
+/// value; the Pareto line runs over the sums' shares on an axis of its own. Several series stand side
+/// by side, each with its own bins or order under the names of the first (measured on five).
 fn columns(
     p: &ChartPlot,
-    s: &Ser,
-    vals: &[f64],
+    ss: &[Ser],
     area: [f64; 4],
     cx: Cx<'_>,
     color: &ColorFn<'_>,
@@ -784,14 +783,15 @@ fn columns(
     let locale = cx.locale;
     let values = cx.of(Words::Values);
     let pareto = p.kind == ChartKind::Pareto;
-    let (cats, heights): (Vec<String>, Vec<f64>) = if pareto && !s.cats.iter().all(String::is_empty)
-    {
-        descending(vals)
-            .into_iter()
-            .map(|i| (s.cats.get(i).cloned().unwrap_or_default(), vals[i]))
-            .unzip()
-    } else {
-        bins(vals, p.style.as_deref())
+    let parts = |s: &Ser| -> (Vec<String>, Vec<f64>) {
+        let vals: Vec<f64> = s.vals.iter().map(|v| v.unwrap_or(0.0)).collect();
+        if pareto && !s.cats.iter().all(String::is_empty) {
+            return descending(&vals)
+                .into_iter()
+                .map(|i| (s.cats.get(i).cloned().unwrap_or_default(), vals[i]))
+                .unzip();
+        }
+        bins(&vals, p.style.as_deref())
             .into_iter()
             .enumerate()
             .map(|(i, (a, z, n))| {
@@ -802,34 +802,45 @@ fn columns(
             })
             .unzip()
     };
-    let max = heights.iter().fold(0.0_f64, |m, v| m.max(*v));
+    let (names, heights): (Vec<Vec<String>>, Vec<Vec<f64>>) = ss.iter().map(parts).unzip();
+    let max = heights.iter().flatten().fold(0.0_f64, |m, v| m.max(*v));
+    let count = heights.iter().map(Vec::len).max().unwrap_or(0);
     let second = pareto.then(|| text_width_in(label, "100%", values.0, values.1));
     let plot = Plot::new(cx, area, (0.0, max), second, label, out);
-    plot.grid(cx, heights.len(), label, out);
+    plot.grid(cx, count, label, out);
     let [l, t, r, b] = plot.area;
-    let slot = plot.slot(heights.len());
-    let bar = slot / (1.0 + cx.look.gap);
-    for (i, v) in heights.iter().enumerate() {
-        let y = plot.y(*v);
-        // A hair of light between columns that touch.
-        let x = l + i as f64 * slot + (slot - bar) / 2.0;
-        let c = [x, y, bar.min(slot - 0.12), b - y];
-        cx.bar(c, (s.color, own_fill(cx.look, 0)), out);
-        column_label(s, (i, *v), cats.get(i), c, (cx, t), label, out);
+    let slot = plot.slot(count);
+    let group = slot / (1.0 + cx.look.gap);
+    // A fifth of a column between two of a group, as between boxes.
+    let k = ss.len().max(1) as f64;
+    let bar = group / (k + 0.2 * (k - 1.0));
+    for (si, (s, heights)) in ss.iter().zip(&heights).enumerate() {
+        for (i, v) in heights.iter().enumerate() {
+            let y = plot.y(*v);
+            let x = l + i as f64 * slot + (slot - group) / 2.0 + si as f64 * 1.2 * bar;
+            // A hair of light between columns that touch.
+            let c = [x, y, bar.min(slot - 0.12), b - y];
+            cx.bar(c, (s.color, own_fill(cx.look, si)), out);
+            let cat = names[si].get(i);
+            column_label(s, (i, *v), cat, c, (cx, t), label, out);
+        }
+        if pareto {
+            let total: f64 = heights.iter().sum();
+            let mut sum = 0.0;
+            let line: Vec<(f64, f64)> = heights
+                .iter()
+                .enumerate()
+                .map(|(i, v)| {
+                    sum += v;
+                    let share = if total > 0.0 { sum / total } else { 0.0 };
+                    (l + (i as f64 + 0.5) * slot, b - share * (b - t))
+                })
+                .collect();
+            // The line is a series of its own after that of the columns.
+            out.push(polyline(&line, color(None, 2 * si + 1), 2.25));
+        }
     }
     if pareto {
-        let total: f64 = heights.iter().sum();
-        let mut sum = 0.0;
-        let line: Vec<(f64, f64)> = heights
-            .iter()
-            .enumerate()
-            .map(|(i, v)| {
-                sum += v;
-                let share = if total > 0.0 { sum / total } else { 0.0 };
-                (l + (i as f64 + 0.5) * slot, b - share * (b - t))
-            })
-            .collect();
-        out.push(polyline(&line, color(None, 1), 2.25));
         let step = [10, 20, 50]
             .into_iter()
             .find(|s| (b - t) * f64::from(*s) / 100.0 >= 1.3 * auto_layout::line(values.0))
@@ -839,6 +850,7 @@ fn columns(
             beside(&format!("{k}%"), (r, y), false, values, label, out);
         }
     }
+    let cats = names.into_iter().next().unwrap_or_default();
     plot.lines(cx, pareto, out);
     plot.names(cx, &cats, label, out);
 }

@@ -750,9 +750,11 @@ pub fn chartex_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
         }
         out.push_str("</cx:series>");
         if kind == ChartKind::Pareto {
+            // @ownerIdx counts the series of the lines too.
+            let owner = 2 * i;
             let _ = write!(
                 out,
-                "<cx:series layoutId=\"paretoLine\" ownerIdx=\"{i}\" uniqueId=\"{{B1E50FF4-0000-4000-8000-{i:012X}}}\"><cx:axisId val=\"2\"/></cx:series>"
+                "<cx:series layoutId=\"paretoLine\" ownerIdx=\"{owner}\" uniqueId=\"{{B1E50FF4-0000-4000-8000-{i:012X}}}\"><cx:axisId val=\"2\"/></cx:series>"
             );
         }
     }

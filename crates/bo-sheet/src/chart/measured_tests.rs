@@ -236,6 +236,32 @@ fn extended_charts_stand_as_measured() {
     near(&[middle(&texts, "100%").1], &[33.4], 1.5);
 }
 
+/// Five series in PowerPoint: the columns of a histogram and a Pareto chart side by side, a fifth of
+/// one apart, together as wide as the slot; a line for each series.
+#[test]
+fn series_of_a_histogram_and_a_pareto_chart_stand_side_by_side() {
+    let color = |i| default_color(None, i);
+    let cats = ["1", "2", "3", "4", "5"];
+    let rows: [&[f64]; 3] = [
+        &[120.0, 90.0, 150.0, 75.0, 110.0],
+        &[44.0, 48.0, 52.0, 42.0, 46.0],
+        &[55.0, 58.0, 57.0, 49.0, 61.0],
+    ];
+    for (kind, lines) in [("histogram", 0), ("pareto", 3)] {
+        let mut c = chart(kind, &cats, &rows);
+        c.legend = None;
+        let (cmds, _) = drawn(&c);
+        let first = |i| shapes(&cmds, color(i))[0];
+        let [a, b, d] = [first(0), first(1), first(2)];
+        let wide = a[2] - a[0];
+        near(&[b[0] - a[0], d[0] - b[0]], &[1.2 * wide, 1.2 * wide], 0.3);
+        let next = shapes(&cmds, color(0))[1];
+        near(&[next[0] - a[0]], &[3.4 * wide], 0.3);
+        let thick = |c: &&Command| matches!(c, Command::Path { stroke: Some(s), .. } if (s.width - 2.25).abs() < 0.01);
+        assert_eq!(cmds.iter().filter(thick).count(), lines, "{kind}");
+    }
+}
+
 /// The largest first, clockwise from the top: branch 2, branch 3, branch 1.
 #[test]
 fn trees_are_drawn_from_the_largest() {

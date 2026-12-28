@@ -421,7 +421,8 @@ impl Reader {
         let at = positions(self.part(fcl::PLCF_HDD));
         let from = self.main + self.ccp.footnotes as usize;
         // The mark after the text of a story only guards it.
-        let end_of = |b: usize| b.min(self.ccp.headers as usize).saturating_sub(1);
+        let all = self.ccp.headers as usize;
+        let end_of = |b: usize| b.min(all).saturating_sub(1);
         if let (Some(&a), Some(&b)) = (at.get(2), at.get(3)) {
             let end = end_of(b);
             if a < end && from + end <= chars.len() {

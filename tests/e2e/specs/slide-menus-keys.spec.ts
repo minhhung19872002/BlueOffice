@@ -252,3 +252,37 @@ test('Select All in the menu of the slides selects every slide', async ({ page }
   await page.locator('[data-menu-command="slide.selectAll"]').click();
   await expect(page.locator('[data-selected="true"]')).toHaveCount(2);
 });
+
+test('a menu runs by its letters, pastes by pictures and finds commands', async ({ page }) => {
+  await openDeck(page, corpus('slide-shapes-presets.pptx'));
+  const box = (await page.getByTestId('slide-overlay').boundingBox())!;
+  const at = { x: box.x + box.width * 0.1, y: box.y + box.height * 0.23 };
+  const menu = page.getByTestId('context-menu-shape');
+  const open = () => page.mouse.click(at.x, at.y, { button: 'right' });
+  await open();
+  await expect(menu.locator('[data-menu-command="edit.copy"] u')).toHaveText(/c/i);
+  // The entries have the keys, not the field above them.
+  // Opened with the mouse none of them is chosen; the menu has the focus.
+  await expect(menu).toBeFocused();
+  await expect(menu.locator('[data-active]')).toHaveCount(0);
+  await page.keyboard.press('c');
+  await expect(menu).toHaveCount(0);
+  // The copy is offered as pictures in place of Paste.
+  await open();
+  await expect(menu.getByTestId('paste-options')).toBeVisible();
+  await expect(menu.locator('[data-menu-command="edit.paste"]')).toHaveCount(0);
+  await expect(menu.locator('[data-menu-command="paste.theme"]')).toBeVisible();
+  await page.keyboard.press('k');
+  await expect(menu).toHaveCount(0);
+  await expect(page.getByText('Saved', { exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await open();
+  await page.getByTestId('menu-search').click();
+  await page.keyboard.type('select all');
+  const found = menu.locator('[data-menu-command="edit.selectAll"]');
+  await expect(found).toBeVisible();
+  await expect(menu.locator('[data-menu-command="edit.copy"]')).toHaveCount(0);
+  await found.click();
+  await expect(menu).toHaveCount(0);
+  await expect.poll(() => page.getByTestId('selection-box').count()).toBeGreaterThan(5);
+});

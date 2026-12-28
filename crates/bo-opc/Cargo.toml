@@ -7,6 +7,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
+bo-model.workspace = true
 quick-xml.workspace = true
 zip.workspace = true
 thiserror.workspace = true

@@ -135,6 +135,8 @@ test('Arrange: a slicer under a chart leaves the chart free', async ({ page }) =
   await page.getByTestId('create-table-ok').click();
   await tab(page, 'insert');
   await command(page, 'insert.slicer').click();
+  await page.getByTestId('frame-field-0').check();
+  await page.getByTestId('frame-insert-ok').click();
   const slicer = page.getByTestId('slicer');
   await expect(slicer).toBeVisible();
   await goTo(page, 'A1:C4');

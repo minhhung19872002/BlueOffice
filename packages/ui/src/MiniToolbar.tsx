@@ -69,7 +69,7 @@ export function MiniToolbar({ x, y, items, label, onClose, overMenu }: MiniToolb
     // The menu moves into the window first.
     const frame = requestAnimationFrame(() => {
       const el = ref.current;
-      const r = document.querySelector('[role="menu"][data-bo-popover]')?.getBoundingClientRect();
+      const r = document.querySelector('[data-menu-box]')?.getBoundingClientRect();
       if (!el || !r) return;
       const [w, h] = [el.offsetWidth, el.offsetHeight];
       const [vw, vh] = [window.innerWidth || 1024, window.innerHeight || 768];

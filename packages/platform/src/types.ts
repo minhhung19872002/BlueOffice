@@ -340,6 +340,8 @@ export interface FormatState {
   } | null;
   /** The generated table the caret is in. */
   reference?: 'TOC' | 'FIGURES' | 'INDEX' | 'TOA' | 'BIBLIOGRAPHY';
+  /** The caret is in a drop cap. */
+  dropCap?: boolean;
   /** The document has footnotes or endnotes. */
   notes?: boolean;
   /** A SmartArt is at the selection (CORE-SMART-005). */
@@ -441,6 +443,8 @@ export interface TableState {
   widthPct: number | null;
   width: number;
   multiCell: boolean;
+  /** The selected cells are the whole table, whole rows or whole columns. */
+  part?: 'table' | 'rows' | 'columns';
   merged: boolean;
   /** Text direction of the caret's cell (§17.4.72); null = horizontal. */
   direction: TextDirection | null;
@@ -1426,6 +1430,12 @@ export type EditCommand =
       mentions?: import('./people').Mention[];
       task?: import('./people').CommentTask;
     }
+  | {
+      cmd: 'editComment';
+      id: number;
+      text: string;
+      mentions?: import('./people').Mention[];
+    }
   | { cmd: 'resolveComment'; id: number; done: boolean }
   | { cmd: 'deleteComment' | 'selectComment'; id: number }
   | { cmd: 'deleteComments'; ids: number[] }
@@ -2224,6 +2234,8 @@ export interface EditResult {
   spellingHeld?: boolean;
   /** The misspelt word at a point (`spellAt`). */
   spell?: SpellInfo;
+  /** The point is in the header or footer area of its page (`spellAt`, body open). */
+  zone?: 'header' | 'footer';
   /** Whole-document spelling and grammar check (`proofCheck`). */
   proof?: ProofReport;
   /** Proofing options (`proofOptions`). */

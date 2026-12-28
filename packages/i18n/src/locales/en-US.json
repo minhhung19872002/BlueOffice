@@ -1036,7 +1036,9 @@
         "original": "Show Original",
         "revised": "Show Revised",
         "both": "Show Both"
-      }
+      },
+      "editComment": "Edit comment",
+      "replyComment": "Reply to comment"
     },
     "references": {
       "removeToc": "Remove table of contents",
@@ -1064,7 +1066,8 @@
       "toc": "Table of Contents",
       "customToc": "Custom Table of Contents…",
       "markTocEntry": "Mark table of contents entry",
-      "noteDialog": "Footnote and Endnote…"
+      "noteDialog": "Footnote and Endnote…",
+      "goToNote": "Go to the mark of the note"
     },
     "mailings": {
       "kind": {
@@ -5155,7 +5158,9 @@
     "noMatches": "No matching people",
     "people": "People to mention",
     "assignedTo": "Assigned to {{name}}",
-    "taskDone": "Assigned to {{name}} · done"
+    "taskDone": "Assigned to {{name}} · done",
+    "edit": "Edit",
+    "save": "Save"
   },
   "references": {
     "captionTitle": "Insert caption",
@@ -10759,7 +10764,6 @@
     "tabColor": "Tab color…",
     "spelling": "Spelling suggestions",
     "menu_tableInsert": "Insert",
-    "menu_tableDelete": "Delete",
     "menu_autoFit": "AutoFit",
     "menu_front": "Bring to Front",
     "menu_back": "Send to Back",
@@ -10785,7 +10789,26 @@
     "picture_adjust": "Format Picture…",
     "references_updateFields": "Update Field",
     "fields_toggleOne": "Toggle Field Codes",
-    "references_noteDialog": "Note Options…"
+    "references_noteDialog": "Note Options…",
+    "editHeader": "Edit Header",
+    "editFooter": "Edit Footer",
+    "format_defineList": "Adjust List Indents…",
+    "format_continueNumbering": "Continue Numbering",
+    "format_setNumberingValue": "Set Numbering Value…",
+    "review_accept": "Accept Change",
+    "review_reject": "Reject Change",
+    "review_trackChanges": "Track Changes",
+    "review_readAloud": "Read Aloud",
+    "review_editComment": "Edit Comment",
+    "review_replyComment": "Reply to Comment",
+    "review_deleteComment": "Delete Comment",
+    "review_resolveComment": "Mark Comment Done",
+    "references_goToNote": "Go to Footnote",
+    "references_goToEndnote": "Go to Endnote",
+    "insert_dropCap": "Drop Cap…",
+    "table_textDirection": "Text Direction",
+    "format_bordersDialog": "Borders and Shading…",
+    "review_reopenComment": "Reopen Comment"
   },
   "miniToolbar": {
     "label": "Floating formatting bar",

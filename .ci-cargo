@@ -1,0 +1,5 @@
+linux: test -p bo-edit -p bo-engine -p bo-ui --no-fail-fast
+linux: clippy -p bo-edit -p bo-engine -p bo-ui --all-targets --keep-going -- -D warnings -A clippy::unused_self
+web: typecheck
+web: e2e --no-deps --project=chromium doc-menus.spec.ts command-ui.spec.ts review.spec.ts review-markup.spec.ts office-behaviour-doc.spec.ts spelling.spec.ts doc-table-frame.spec.ts a11y.spec.ts doc-shape-format.spec.ts doc-pictures.spec.ts
+apps: wd

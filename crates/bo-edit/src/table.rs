@@ -999,6 +999,12 @@ impl Session {
             width_pct,
             width,
             multi_cell: multi,
+            part: match self.selected_table_part() {
+                Some(TableEdit::DeleteTable) => Some("table"),
+                Some(TableEdit::DeleteRow) => Some("rows"),
+                Some(TableEdit::DeleteColumn) => Some("columns"),
+                _ => None,
+            },
             merged: span(cell) > 1 || cell.props.v_merge.is_some(),
             direction: cell.props.text_direction,
             wrap: t.props.float.is_some(),

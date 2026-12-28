@@ -340,6 +340,11 @@ pub(crate) fn placed(
     [x, y, w, h]: [f32; 4],
     rotation: f32,
 ) -> bo_render::Command {
+    if rotation == 0.0 {
+        return bo_render::Command::PushTransform {
+            m: [w / page.width, 0.0, 0.0, h / page.height, x, y],
+        };
+    }
     let (sin, cos) = rotation.to_radians().sin_cos();
     let (sx, sy) = (w / page.width, h / page.height);
     let (cx, cy) = (x + w / 2.0, y + h / 2.0);

@@ -237,7 +237,15 @@ fn bookmark_site(doc: &Document, name: &str) -> crate::Result<Option<BookmarkSit
 impl Engine {
     /// Apply `edits` to the open document in order; one outcome per edit.
     pub fn fill(&mut self, edits: &[FillEdit]) -> crate::Result<Vec<FillOutcome>> {
-        edits.iter().map(|e| self.fill_one(e)).collect()
+        let keep = |e: &mut Self, on| {
+            if let Some(s) = e.session.as_mut() {
+                s.set_keep_marks(on);
+            }
+        };
+        keep(self, true);
+        let out = edits.iter().map(|e| self.fill_one(e)).collect();
+        keep(self, false);
+        out
     }
 
     /// Run a command; a refused command is an error.

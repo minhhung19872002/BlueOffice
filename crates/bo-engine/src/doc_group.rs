@@ -146,8 +146,8 @@ impl crate::Engine {
         let (para, at) = s.group_position().ok_or(NO)?;
         let img = s.drawing(para, at).cloned().ok_or(NO)?;
         let tree = s.doc().media.get(&img.media).cloned().ok_or(NO)?;
-        let theme = crate::doc_chart::doc_theme(s.doc());
-        let shapes = bo_docx::ungroup_shapes(&tree, (img.width.0, img.height.0), theme.as_ref())
+        let theme = crate::doc_chart::drawing_theme(s.doc());
+        let shapes = bo_docx::ungroup_shapes(&tree, (img.width.0, img.height.0), Some(&theme))
             .filter(|s| !s.is_empty())
             .ok_or(NO)?;
         // An inline group stands in the text: its shapes float where it was.

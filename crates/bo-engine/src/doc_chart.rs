@@ -23,11 +23,12 @@ use crate::slide_edit::{
     chart_source::kept,
 };
 use crate::{EngineError, Result};
+pub(crate) use bo_drawingml::theme::plain_theme as default_theme;
 use bo_model::chart_part;
 use bo_model::sheet::Chart;
 use bo_model::slide::{
-    Color, ColorScheme, CommonSlideData, PartInfo, Presentation, RawPart, Rel, Slide, SlideLayout,
-    SlideMaster, SlideSize, Theme,
+    CommonSlideData, PartInfo, Presentation, RawPart, Rel, Slide, SlideLayout, SlideMaster,
+    SlideSize, Theme,
 };
 use bo_model::{Anchor, Emu, Image, Wrap};
 use bo_text::FontManager;
@@ -228,31 +229,9 @@ pub(crate) fn doc_theme(doc: &bo_model::Document) -> Option<Theme> {
     bo_drawingml::theme::parse_theme(&part.data, &name).ok()
 }
 
-/// The accents of charts in documents without a theme part, as the reference word processor draws
-/// them (read off its PDF export).
-const PLAIN_ACCENTS: [u32; 6] = [
-    0x44_72C4, 0xED_7D31, 0xA5_A5A5, 0xFF_C000, 0x5B_9BD5, 0x70_AD47,
-];
-
-/// The theme of a document without a theme part.
-pub(crate) fn default_theme() -> Theme {
-    let mut colors: Vec<(String, Color)> = vec![
-        ("dk1".into(), Color::srgb(0x00_0000)),
-        ("lt1".into(), Color::srgb(0xFF_FFFF)),
-        ("dk2".into(), Color::srgb(0x44_546A)),
-        ("lt2".into(), Color::srgb(0xE7_E6E6)),
-    ];
-    for (i, v) in PLAIN_ACCENTS.iter().enumerate() {
-        colors.push((format!("accent{}", i + 1), Color::srgb(*v)));
-    }
-    Theme {
-        colors: ColorScheme {
-            name: "BlueOffice".into(),
-            colors,
-            extra: Vec::new(),
-        },
-        ..Theme::default()
-    }
+/// The theme drawings of the document take their colours from.
+pub(crate) fn drawing_theme(doc: &bo_model::Document) -> Theme {
+    doc_theme(doc).unwrap_or_else(default_theme)
 }
 
 /// Draw chart part `bytes` (`w`×`h` EMU) with the shared chart renderer: BlueSlide's chart frame
@@ -678,6 +657,7 @@ impl crate::Engine {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+    use bo_drawingml::theme::PLAIN_ACCENTS;
 
     // source: the accents of a document without a theme (§20.1.6.2 clrScheme)
     // colour the first series; the frame is drawn on a page of its own size (EMU / 12 700 = pt).

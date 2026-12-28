@@ -34,7 +34,7 @@ const PKG_REL_NS: &str = "http://schemas.openxmlformats.org/package/2006/relatio
 
 /// `r:id` of every `externalReference` (§18.2.8) of the workbook's `externalReferences`
 /// fragment, in order.
-fn reference_ids(xml: &str) -> Vec<String> {
+pub(crate) fn reference_ids(xml: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut rest = xml;
     while let Some(i) = rest.find('<') {
@@ -465,6 +465,10 @@ mod tests {
             ..link(Vec::new())
         };
         assert_eq!(add(&mut wb, other), 1);
+        for (row, f) in ["SUM([1]P!A1:A2)", "[2]P!A1"].iter().enumerate() {
+            let cell = bo_model::sheet::Cell::new(CellValue::Number(0.0)).with_formula(f);
+            wb.sheets[0].set_cell(u32::try_from(row).unwrap(), 0, cell);
+        }
         let back = crate::read_xlsx(&crate::write_xlsx(&wb).unwrap()).unwrap();
         let targets: Vec<&str> = (back.external_links.iter())
             .map(|l| l.target.as_str())

@@ -131,16 +131,35 @@
   font-size: 11px;
 }
 
-.preset {
-  padding: 6px 10px;
+.watermarks {
+  display: grid;
+  grid-template-columns: repeat(4, 84px);
+  gap: 6px;
+  padding: 0 8px 6px;
+}
+
+/* A small white page with the text across it. */
+.watermarkTile {
+  display: grid;
+  place-items: center;
+  height: 108px;
+  padding: 2px;
+  overflow: hidden;
+  border: 1px solid var(--bo-border);
+  background: #fff;
+  color: #6b6b6b;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.watermarkTile:hover,
+.watermarkTile:focus-visible {
+  outline: 2px solid var(--bo-doc-accent, var(--bo-border));
 }
 
 .presetSample {
   display: inline-block;
-  color: #9a9a9a;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  transform: rotate(-12deg);
+  transform: rotate(-45deg);
 }
 
 .columns {
@@ -256,4 +275,65 @@
   .strip .styleSetTile:nth-of-type(n + 4) {
     display: none;
   }
+}
+
+/* A line of text under or over the tiles of a gallery menu. */
+.menuLine {
+  grid-column: 1 / -1;
+  display: block;
+  width: 100%;
+  min-height: 28px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+
+.menuLine:hover,
+.menuLine:focus-visible {
+  background: var(--bo-hover);
+}
+
+.galleryHeading {
+  padding: 6px 8px 4px;
+  color: var(--bo-text-muted);
+  font-weight: 600;
+}
+
+.fontPair {
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+}
+
+.fontPair > :first-child {
+  font-size: 15px;
+}
+
+/* An own set with the button that deletes it. */
+.ownSet {
+  position: relative;
+  display: grid;
+}
+
+.ownDelete {
+  position: absolute;
+  inset-block-start: 2px;
+  inset-inline-end: 2px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+}
+
+.ownDelete:hover,
+.ownDelete:focus-visible {
+  background: var(--bo-hover);
 }

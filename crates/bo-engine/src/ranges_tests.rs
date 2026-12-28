@@ -385,6 +385,10 @@ fn special(name: &str) -> Option<Value> {
         "mergeLabels" => json!({"sheet":{"id":"a","pageWidth":210.0,"pageHeight":297.0,"rows":7,
             "cols":3,"top":15.0,"left":7.0,"labelWidth":63.0,"labelHeight":38.0,"hPitch":66.0,
             "vPitch":38.0},"text":"x","mode":"same"}),
+        "applyHeadLooks" => {
+            let look = json!({"size":32,"bold":true,"caps":false,"spacing":0});
+            json!({ "heads": [look, look, look] })
+        }
         "tableEdit" => json!({"edit":{"kind":"deleteRow"}}),
         "setPageSetup" => json!({"setup":{"width":12240,"height":15840,"marginTop":1000,
             "marginBottom":1000,"marginLeft":1000,"marginRight":1000,"header":500,"footer":500}}),

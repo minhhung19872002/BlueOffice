@@ -1,6 +1,6 @@
 import { useTranslation } from '@blueoffice/i18n';
 import type { CiteInfo, EditCommand, EditResult } from '@blueoffice/platform';
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { BIBLIOGRAPHY_HEADINGS } from './CitationDialogs';
 import { lcidOf, sourceLine } from './citations';
 import styles from './PictureStyles.module.css';
@@ -9,12 +9,23 @@ import styles from './PictureStyles.module.css';
 
 type Run = (cmd: EditCommand) => Promise<EditResult | null>;
 
-function Entry({ id, label, onPick }: { id: string; label: string; onPick: () => void }) {
+function Entry({
+  id,
+  label,
+  disabled,
+  onPick,
+}: {
+  id: string;
+  label: string;
+  disabled?: boolean;
+  onPick: () => void;
+}) {
   return (
     <button
       type="button"
       role="menuitem"
       data-testid={id}
+      disabled={disabled}
       onMouseDown={(e) => e.preventDefault()}
       onClick={onPick}
     >
@@ -89,6 +100,11 @@ export function CitationPanel({
         onPick={go('references.newSource')}
       />
       <Entry
+        id="citation-new-placeholder"
+        label={t('docRibbon.newPlaceholder')}
+        onPick={go('references.newPlaceholder')}
+      />
+      <Entry
         id="citation-more"
         label={t('docRibbon.moreCitations')}
         onPick={go('references.insertCitation')}
@@ -103,11 +119,17 @@ export function BibliographyPanel({
   language,
   exec,
   close,
+  saved,
+  canSave = false,
 }: {
   run: Run;
   language: string;
   exec: (id: string) => void;
   close: () => void;
+  /** One's own bibliographies. */
+  saved?: ReactNode;
+  /** Something is selected that can be saved. */
+  canSave?: boolean;
 }) {
   const { t } = useTranslation();
   return (
@@ -127,12 +149,22 @@ export function BibliographyPanel({
           }}
         />
       ))}
+      {saved}
       <Entry
         id="bibliography-more"
         label={t('docRibbon.bibliographyMore')}
         onPick={() => {
           close();
           exec('references.insertBibliography');
+        }}
+      />
+      <Entry
+        id="bibliography-save"
+        label={t('commands.references.saveBibliography')}
+        disabled={!canSave}
+        onPick={() => {
+          close();
+          exec('references.saveBibliography');
         }}
       />
     </div>

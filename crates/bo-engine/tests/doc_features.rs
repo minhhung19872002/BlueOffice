@@ -69,7 +69,7 @@ fn header_editing_with_page_number_and_undo() {
     assert!(r["caret"]["y"].as_f64().unwrap() < 56.7, "{}", r["caret"]);
     // Shown live on the page.
     assert!(e.page_json(0).unwrap().contains("Trang"));
-    // A click in the body closes the header: one undoable change.
+    // A click in the body closes the header; its steps are still undone one by one.
     let r = cmd(&mut e, r#"{"cmd":"click","page":0,"x":100,"y":100}"#);
     assert!(r.get("story").is_none());
     assert_eq!(
@@ -85,6 +85,11 @@ fn header_editing_with_page_number_and_undo() {
             .content
             .iter()
             .any(|c| matches!(c, RunContent::Field { instr, .. } if instr.trim() == "PAGE")))));
+    cmd(&mut e, r#"{"cmd":"undo"}"#);
+    assert_eq!(
+        hf_text(doc(&e).sections[0].headers.default.as_ref()),
+        "Trang "
+    );
     cmd(&mut e, r#"{"cmd":"undo"}"#);
     assert!(doc(&e).sections[0].headers.default.is_none());
     assert_eq!(doc(&e).plain_text(), "Thân bài");

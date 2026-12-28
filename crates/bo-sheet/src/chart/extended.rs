@@ -5,8 +5,8 @@
 use super::ex_style::{ink, readable, size, spelled, unite, ExFill, Words};
 use super::{
     auto_layout, automatic_scale, bins, circle, fmt_num, hline, look, polyline, quartiles, rect,
-    squarify, text_width_in, top_groups, vline, wedge, Align, ColorFn, LabelFn, Look, Ser, AXIS,
-    GRID, TEXT,
+    short_num, squarify, text_width_in, top_groups, vline, wedge, Align, ColorFn, LabelFn, Look,
+    Ser, AXIS, GRID, TEXT,
 };
 use crate::numfmt::Locale;
 use bo_model::sheet::{AxisOptions, Chart, ChartKind, ChartPlot};
@@ -794,7 +794,7 @@ fn columns(
             .map(|(i, (a, z, n))| {
                 // The first bin holds its lower bound.
                 let open = if i == 0 { '[' } else { '(' };
-                let name = format!("{open}{}, {}]", fmt_num(a, locale), fmt_num(z, locale));
+                let name = format!("{open}{}, {}]", short_num(a, locale), short_num(z, locale));
                 (name, n as f64)
             })
             .unzip()

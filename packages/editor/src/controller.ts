@@ -419,8 +419,8 @@ export class DocController {
   async insertPicture(bytes: Uint8Array, name: string): Promise<void> {
     await this.atomic(async (s) => {
       const at = (await s.insertImage(bytes, name))?.selection.focus;
-      if (!at?.offset) return;
-      const start = { para: at.para, offset: at.offset - PICTURE_LEN };
+      if (!at?.o) return;
+      const start = { p: at.p, o: at.o - PICTURE_LEN };
       await s.run({ cmd: 'selectDrawing', selection: { anchor: start, focus: at } });
     });
   }

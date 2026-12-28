@@ -692,7 +692,7 @@ const dropCapOf = (
 });
 
 const isRange = (sel?: EditResult['selection']) =>
-  !!sel && (sel.anchor.para !== sel.focus.para || sel.anchor.offset !== sel.focus.offset);
+  !!sel && (sel.anchor.p !== sel.focus.p || sel.anchor.o !== sel.focus.o);
 
 function docMenuContext(s: EditorState): DocMenuContext {
   const f = s.edit?.format;

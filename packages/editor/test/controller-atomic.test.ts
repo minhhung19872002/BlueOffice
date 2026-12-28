@@ -44,7 +44,7 @@ describe('DocController.atomic', () => {
 
   it('a picture put in by hand stays selected', async () => {
     const sent: EditCommand[] = [];
-    const focus = { para: 2, offset: 5 };
+    const focus = { p: 2, o: 5 };
     const done = { dirty: [], rects: [], selection: { anchor: focus, focus } };
     const engine = {
       insertImage: async () => done,
@@ -61,7 +61,7 @@ describe('DocController.atomic', () => {
       () => {},
     );
     await c.insertPicture(new Uint8Array(), 'a.png');
-    const anchor = { para: 2, offset: 2 };
+    const anchor = { p: 2, o: 2 };
     expect(sent[0]).toMatchObject({ cmd: 'selectDrawing', selection: { anchor, focus } });
   });
 

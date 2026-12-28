@@ -1635,7 +1635,8 @@
     "groupFreeze": "Cố định",
     "dlg": {
       "ok": "Đồng ý",
-      "cancel": "Hủy"
+      "cancel": "Hủy",
+      "close": "Đóng"
     },
     "fmt": {
       "title": "Định dạng ô",
@@ -2431,7 +2432,9 @@
         "M10": "Tháng 10",
         "M11": "Tháng 11",
         "M12": "Tháng 12"
-      }
+      },
+      "nameTaken": "Tên này đã có ở bảng tổng hợp khác.",
+      "pagesOf": "Tạo trang tính cho mỗi mục của:"
     },
     "comments": {
       "title": "Bình luận",
@@ -2929,7 +2932,9 @@
       "altTitle": "Văn bản thay thế cho ảnh trong ô",
       "altLabel": "Mô tả ảnh cho người dùng trình đọc màn hình",
       "altHint": "Ví dụ: Biểu trưng công ty",
-      "decorative": "Chỉ để trang trí (không cần mô tả)"
+      "decorative": "Chỉ để trang trí (không cần mô tả)",
+      "altObjectTitle": "Văn bản thay thế",
+      "altObjectLabel": "Mô tả đối tượng cho người không nhìn thấy"
     },
     "smartArt": {
       "delete": "Xoá sơ đồ thông minh"
@@ -2985,7 +2990,13 @@
       }
     },
     "groupTitle": "{{name}}  –  Nhóm",
-    "equationText": "Phương trình đang gõ"
+    "equationText": "Phương trình đang gõ",
+    "themeFont": {
+      "major": "{{font}} (Đề mục)",
+      "minor": "{{font}} (Nội dung)",
+      "theme": "Phông chữ của chủ đề",
+      "all": "Tất cả phông chữ"
+    }
   },
   "odfLost": {
     "prompt": "Bản sao OpenDocument không giữ được mọi thứ trong sổ tính này. Bản sao sẽ không có:",
@@ -8142,6 +8153,18 @@
       "stdDev": "Độ lệch chuẩn",
       "var": "Phương sai",
       "custom": "Công thức khác…"
+    },
+    "altTitle": "Văn bản thay thế của bảng",
+    "altName": "Tiêu đề",
+    "altText": "Mô tả",
+    "altHint": "Trình đọc màn hình đọc các chữ này cho người không nhìn thấy bảng.",
+    "convertWarn": {
+      "title": "Chuyển thành vùng ô",
+      "message": "Bảng trở thành các ô thường, giá trị và định dạng giữ nguyên. Tiếp tục?"
+    },
+    "unlinkWarn": {
+      "title": "Bỏ liên kết",
+      "message": "Bảng giữ các hàng nhưng không làm mới được từ nguồn nữa. Tiếp tục?"
     }
   },
   "sheetSlicer": {
@@ -11270,6 +11293,19 @@
       "every": "Làm mới mỗi",
       "minutes": "phút",
       "everyHint": "Khi tệp đang mở, và chỉ sau khi dữ liệu đã được nạp hoặc làm mới trong phiên này."
+    },
+    "status": {
+      "title": "Trạng thái làm mới",
+      "query": "Truy vấn",
+      "state": "Trạng thái",
+      "stop": "Dừng làm mới",
+      "waiting": "Đang chờ",
+      "reading": "Đang đọc nguồn…",
+      "calculating": "Đang nạp vào trang tính…",
+      "done": "Xong – số hàng: {{count}}",
+      "failed": "Lỗi, bảng giữ như trước",
+      "stopped": "Đã dừng, bảng giữ như trước",
+      "time": "Thời gian: {{seconds}} giây"
     }
   },
   "showRecord": {
@@ -11741,7 +11777,11 @@
       "slide": "Số trang chiếu",
       "notes": "Ghi chú",
       "comments": "Bình luận",
-      "fit": "Vừa trang chiếu với cửa sổ"
+      "fit": "Vừa trang chiếu với cửa sổ",
+      "selectionMode": "Chế độ chọn",
+      "endMode": "Chế độ End",
+      "numLock": "Num Lock",
+      "scrollLock": "Scroll Lock"
     },
     "wordsSelected": "{{selected}} / {{count}} từ",
     "proofingErrors": "Có lỗi cần soát",
@@ -11766,7 +11806,12 @@
     "notes": "Ghi chú",
     "comments": "Bình luận",
     "fit": "Vừa trang chiếu với cửa sổ",
-    "edit": "Sửa"
+    "edit": "Sửa",
+    "point": "Chỉ ô",
+    "select": {
+      "extend": "Mở rộng vùng chọn",
+      "add": "Thêm vào vùng chọn"
+    }
   },
   "wordCount": {
     "title": "Đếm từ",
@@ -17784,7 +17829,9 @@
     "valueFilterTitle": "Lọc theo giá trị ({0})",
     "showLabel": "Hiện các mục có nhãn",
     "showValue": "Hiện các mục có",
-    "and": "và"
+    "and": "và",
+    "detailTitle": "Hiện chi tiết",
+    "detailOf": "Thêm trường này bên dưới các mục:"
   },
   "slideR22": {
     "bg": {
@@ -20795,7 +20842,9 @@
       "drawConvert": "Chuyển đổi",
       "ink": "Nét vẽ",
       "drawRuler": "Thước kẻ",
-      "drawReplay": "Phát lại"
+      "drawReplay": "Phát lại",
+      "tableData": "Dữ liệu của bảng",
+      "chartAccessibility": "Trợ năng"
     },
     "cmd": {
       "insert": {
@@ -20856,11 +20905,8 @@
         "calculatedItem": "Mục tính toán",
         "fieldList": "Danh sách trường",
         "subtotals": "Tổng phụ",
-        "subtotalsShow": "Hiện tổng phụ",
         "subtotalsHide": "Không hiện tổng phụ",
         "grandTotals": "Tổng cộng",
-        "grandTotalsRows": "Dòng tổng cộng (tổng của mỗi cột)",
-        "grandTotalsColumns": "Cột tổng cộng (tổng của mỗi hàng)",
         "reportLayout": "Bố cục báo cáo",
         "layoutCompact": "Dạng thu gọn",
         "layoutOutline": "Dạng phác thảo",
@@ -20875,7 +20921,45 @@
           "rowStripes": "Tô xen kẽ hàng",
           "colStripes": "Tô xen kẽ cột"
         },
-        "styles": "Kiểu bảng tổng hợp"
+        "styles": "Kiểu bảng tổng hợp",
+        "sortAsc": "Tăng dần",
+        "sortDesc": "Giảm dần",
+        "moreSort": "Tùy chọn sắp xếp khác…",
+        "moreFilters": "Lọc theo nhãn và giá trị…",
+        "clearFilter": "Xóa bộ lọc của trường",
+        "keepItem": "Chỉ giữ mục này",
+        "hideItem": "Ẩn mục này",
+        "expand": "Mở rộng",
+        "collapse": "Thu gọn",
+        "subtotalField": "Tổng phụ của trường",
+        "moveFirst": "Đưa trường lên đầu",
+        "moveBefore": "Đưa trường lên một chỗ",
+        "moveAfter": "Đưa trường xuống một chỗ",
+        "moveLast": "Đưa trường xuống cuối",
+        "moveToRows": "Chuyển trường sang hàng",
+        "moveToColumns": "Chuyển trường sang cột",
+        "removeField": "Bỏ trường",
+        "valueFormat": "Định dạng số…",
+        "showPages": "Hiện trang của bộ lọc báo cáo…",
+        "groupField": "Nhóm trường",
+        "clearMenu": "Xóa",
+        "clearAll": "Xóa tất cả",
+        "clearFilters": "Xóa bộ lọc",
+        "selectMenu": "Chọn",
+        "selectLabelsValues": "Nhãn và giá trị",
+        "selectValues": "Giá trị",
+        "selectLabels": "Nhãn",
+        "selectAll": "Toàn bộ bảng tổng hợp",
+        "drillButtons": "Nút +/-",
+        "fieldHeaders": "Tiêu đề trường",
+        "subtotalsBottom": "Tổng phụ ở cuối nhóm",
+        "subtotalsTop": "Tổng phụ ở đầu nhóm",
+        "grandOff": "Tắt cho hàng và cột",
+        "grandOn": "Bật cho hàng và cột",
+        "grandRows": "Chỉ bật cho hàng",
+        "grandColumns": "Chỉ bật cho cột",
+        "repeatLabels": "Lặp lại mọi nhãn mục",
+        "noRepeatLabels": "Không lặp lại nhãn mục"
       },
       "slicer": {
         "settings": "Tuỳ chọn slicer / timeline",
@@ -20918,7 +21002,8 @@
         "sizeExecutive": "Executive (18,4 × 26,7 cm)",
         "sizeStatement": "Statement (14 × 21,6 cm)",
         "morePaper": "Khổ giấy khác…",
-        "addPrintArea": "Thêm vào vùng in"
+        "addPrintArea": "Thêm vào vùng in",
+        "marginsCustom": "Thiết lập tùy chỉnh gần nhất"
       },
       "file": {
         "themeFile": "Chủ đề từ tệp…",
@@ -20961,7 +21046,8 @@
           "autoNoTable": "Tự động, trừ bảng dữ liệu",
           "manual": "Thủ công"
         },
-        "applyNames": "Áp dụng tên…"
+        "applyNames": "Áp dụng tên…",
+        "pasteName": "Dán tên…"
       },
       "data": {
         "getData": "Lấy dữ liệu",
@@ -21019,7 +21105,9 @@
         "forecastSheet": "Trang dự báo",
         "properties": "Thuộc tính",
         "refresh": "Làm mới truy vấn này",
-        "outlineSettings": "Thiết lập dàn ý"
+        "outlineSettings": "Thiết lập dàn ý",
+        "refreshStatus": "Trạng thái làm mới",
+        "cancelRefresh": "Hủy làm mới"
       },
       "review": {
         "spellingDialog": "Soát chính tả và ngữ pháp…",
@@ -21210,7 +21298,9 @@
         "delete": "Xoá biểu đồ",
         "switchRowColumn": "Đổi hàng/cột",
         "selectData": "Chọn dữ liệu",
-        "move": "Di chuyển biểu đồ"
+        "move": "Di chuyển biểu đồ",
+        "altText": "Văn bản thay thế…",
+        "reset": "Đặt lại theo kiểu"
       },
       "tableDesign": {
         "resize": "Đổi kích thước bảng",
@@ -21226,7 +21316,9 @@
         "filterButton": "Nút lọc",
         "totals": "Hàm hàng tổng",
         "autoExpand": "Tự mở rộng bảng",
-        "autoCalc": "Tự điền cột công thức"
+        "autoCalc": "Tự điền cột công thức",
+        "altText": "Văn bản thay thế…",
+        "unlink": "Hủy liên kết"
       },
       "arrange": {
         "forward": "Đưa lên một lớp",
@@ -21268,21 +21360,37 @@
         "shortcuts": "Phím tắt"
       },
       "shape": {
-        "altText": "Văn bản thay thế"
+        "altText": "Văn bản thay thế…",
+        "formatPane": "Định dạng đối tượng…"
       },
       "menu": {
         "sort": "Sắp xếp",
         "filter": "Lọc",
-        "paste": "Dán dạng"
+        "paste": "Dán dạng",
+        "sparklines": "Biểu đồ thu nhỏ",
+        "tableInsert": "Chèn",
+        "tableDelete": "Xóa",
+        "tableSelect": "Chọn",
+        "table": "Bảng",
+        "pivotSort": "Sắp xếp",
+        "pivotFilter": "Lọc",
+        "pivotExpand": "Mở rộng/Thu gọn",
+        "pivotMove": "Di chuyển",
+        "pivotSummarize": "Tổng hợp giá trị theo",
+        "pivotShowAs": "Hiển thị giá trị dưới dạng",
+        "group": "Nhóm",
+        "order": "Thứ tự"
       },
       "sort": {
         "fontColor": "Màu chữ của ô lên đầu",
-        "cellColor": "Màu của ô lên đầu"
+        "cellColor": "Màu của ô lên đầu",
+        "icon": "Biểu tượng của ô lên đầu"
       },
       "filter": {
         "fontColor": "Theo màu chữ của ô",
         "cellColor": "Theo màu của ô",
-        "cellValue": "Theo giá trị của ô"
+        "cellValue": "Theo giá trị của ô",
+        "icon": "Theo biểu tượng của ô"
       },
       "equation": {
         "edit": "Sửa phương trình…"
@@ -21305,6 +21413,17 @@
         "rulerLeft": "Xoay trái 15°",
         "rulerRight": "Xoay phải 15°",
         "replay": "Phát lại nét vẽ"
+      },
+      "table": {
+        "insertLeft": "Cột của bảng ở bên trái",
+        "insertRight": "Cột của bảng ở bên phải",
+        "insertAbove": "Hàng của bảng ở phía trên",
+        "insertBelow": "Hàng của bảng ở phía dưới",
+        "deleteColumns": "Cột của bảng",
+        "deleteRows": "Hàng của bảng",
+        "selectColumnData": "Dữ liệu của cột",
+        "selectColumn": "Cả cột của bảng",
+        "selectRow": "Hàng của bảng"
       }
     },
     "view": "Xem",
@@ -21317,7 +21436,14 @@
     "tableName": "Tên bảng:",
     "summarizePivot": "Tóm tắt bằng bảng tổng hợp",
     "activeField": "Trường hiện hoạt:",
-    "areaTaken": "Các ô này đã nằm trong vùng in."
+    "areaTaken": "Các ô này đã nằm trong vùng in.",
+    "freezeHint": {
+      "panes": "Các hàng phía trên và các cột bên trái ô hiện hành luôn hiện khi cuộn.",
+      "off": "Mọi hàng và cột lại cuộn như thường.",
+      "row": "Hàng đầu luôn hiện khi cuộn xuống.",
+      "column": "Cột đầu luôn hiện khi cuộn ngang."
+    },
+    "pivotName": "Tên bảng tổng hợp:"
   },
   "slideRibbon": {
     "layout": "Bố cục",
@@ -25781,7 +25907,10 @@
       "optional": "không bắt buộc",
       "unknown": "Chưa có mô tả cho hàm này.",
       "badFormula": "Không đọc được công thức. Hãy kiểm tra các đối số bị đánh dấu không hợp lệ.",
-      "userText": "Hàm được tạo trong sổ tính này. Ghi chú của tên sẽ hiện ở đây."
+      "userText": "Hàm được tạo trong sổ tính này. Ghi chú của tên sẽ hiện ở đây.",
+      "help": "Trợ giúp về hàm này",
+      "helpTitle": "{{name}} – Trợ giúp",
+      "repeats": "Các đối số cuối có thể lặp lại."
     },
     "cf": {
       "menu": "Định dạng có điều kiện",
@@ -26539,6 +26668,13 @@
     "timesheet": {
       "name": "Bảng chấm công tuần",
       "description": "Giờ làm, giờ nghỉ và tiền công một tuần."
+    }
+  },
+  "sheetKeys": {
+    "pasteName": {
+      "title": "Dán tên",
+      "names": "Các tên trong sổ tính",
+      "list": "Ghi danh sách"
     }
   }
 }

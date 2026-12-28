@@ -37,7 +37,12 @@ export const STATUS_ITEMS: Record<StatusBarApp, readonly StatusItemDef[]> = {
   ],
   sheet: [
     on('cellMode'),
+    off('capsLock'),
+    off('numLock'),
+    on('scrollLock'),
+    on('endMode'),
     on('macro'),
+    on('selectionMode'),
     on('accessibility'),
     on('filter'),
     on('average'),

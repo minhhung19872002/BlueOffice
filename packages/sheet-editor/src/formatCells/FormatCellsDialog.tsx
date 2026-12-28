@@ -42,12 +42,14 @@ type Plain = Omit<
   'fill' | 'edges' | 'hasRows' | 'hasCols' | 'normalFont' | 'customFormats'
 >;
 type Values = { [K in keyof Plain]: NonNullable<Plain[K]> };
+/** Changed properties; a font name of the theme comes with its place in it. */
+type Changes = Partial<Values> & Pick<StylePatch, 'fontScheme'>;
 
 export interface PageProps {
   state: RangeFormat;
   /** The value shown; `null`: the cells differ. */
   get: <K extends keyof Values>(key: K) => Values[K] | null;
-  set: (p: Partial<Values>) => void;
+  set: (p: Changes) => void;
 }
 
 /** Fill changes as a patch. */
@@ -88,7 +90,7 @@ export function FormatCellsDialog({
   const { t } = useTranslation();
   const [state, setState] = useState<RangeFormat | null>(null);
   const [tab, setTab] = useState<FormatCellsTab>(firstTab);
-  const [draft, setDraft] = useState<Partial<Values>>({});
+  const [draft, setDraft] = useState<Changes>({});
   const [fill, setFill] = useState<FillDraft>({});
   const [edges, setEdges] = useState<Partial<Record<EdgeName, EdgeLine>>>({});
   /** Own number formats deleted here; they go with OK. */
@@ -118,13 +120,16 @@ export function FormatCellsDialog({
   if (!state) return null;
   const get = <K extends keyof Values>(key: K): Values[K] | null =>
     (draft[key] as Values[K] | undefined) ?? (state[key] as Values[K] | null);
-  const set = (p: Partial<Values>) => setDraft((d) => ({ ...d, ...p }));
+  const set = (p: Changes) => setDraft((d) => ({ ...d, ...p }));
   const props: PageProps = { state, get, set };
 
   const apply = async (confirmed: boolean) => {
     const changed = Object.fromEntries(
-      Object.entries(draft).filter(([k, v]) => v !== state[k as keyof Plain]),
-    ) as Partial<Values>;
+      Object.entries(draft).filter(
+        ([k, v]) =>
+          v !== state[k as keyof Plain] || (k === 'fontName' && draft.fontScheme !== undefined),
+      ),
+    ) as Changes;
     const { merged, ...plain } = changed;
     const patch: StylePatch = { ...(plain as StylePatch), ...fillPatch(fill) };
     if (patch.rotation !== undefined) patch.rotation = shownRotation(patch.rotation, rtl);

@@ -34,6 +34,7 @@ mod format;
 mod functions;
 mod fxhash;
 mod input;
+mod intersect;
 mod lexer;
 mod lookupindex;
 mod numfmt;
@@ -53,7 +54,7 @@ mod workbook;
 /// Version of the results this engine calculates, written into the files BlueSheet saves: a
 /// file with the current number opens with its saved results, an older one is calculated
 /// again. **Raise it with every change after which some formula gives another result.**
-pub const RESULTS_VERSION: u16 = 2;
+pub const RESULTS_VERSION: u16 = 3;
 
 pub use ast::{BinaryOp, Expr, StructItem, StructRef, UnaryOp};
 pub use date::DateSystem;
@@ -62,6 +63,7 @@ pub use filled::FilledFormula;
 pub use format::{format, format_reference, format_with};
 pub use functions::{calls_volatile, function_names, is_volatile_function, linear_fit};
 pub use input::localized_input;
+pub use intersect::{Ranges, Saved};
 pub use lookupindex::ExactIndex;
 pub use numfmt::{format_number, format_text};
 pub use parser::{

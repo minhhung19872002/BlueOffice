@@ -63,6 +63,28 @@ describe('link dialog', () => {
     });
   });
 
+  it('shows the selected text and leaves it alone unless it is changed', async () => {
+    const run = vi.fn<(cmd: EditCommand) => void>();
+    const copied = (cmd: EditCommand) =>
+      Promise.resolve(
+        (cmd.cmd === 'copy'
+          ? { clip: { text: 'our offer', html: '', internal: '' } }
+          : answers) as EditResult,
+      );
+    render(
+      <I18nextProvider i18n={i18n}>
+        <LinkDialog query={copied} run={run} onClose={vi.fn()} />
+      </I18nextProvider>,
+    );
+    await screen.findByDisplayValue('our offer');
+    type('doc-link-address', 'example.com');
+    press('doc-link-ok');
+    expect(run).toHaveBeenLastCalledWith(expect.objectContaining({ display: '' }));
+    type('doc-link-display', 'The offer');
+    press('doc-link-ok');
+    expect(run).toHaveBeenLastCalledWith(expect.objectContaining({ display: 'The offer' }));
+  });
+
   it('edits the link at the caret with its screen tip', () => {
     const run = show({ current: 'https://example.com', extra: { tip: 'Old', frame: '_blank' } });
     press('doc-link-tip');

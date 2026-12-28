@@ -652,24 +652,59 @@ impl Session {
         blocks: Vec<Block>,
     ) -> Result<()> {
         self.edit(|tx, sel| {
-            let old = tx.doc.sections.get(si).cloned().ok_or(EditError::BadPath)?;
-            let mut new = old.clone();
-            let set = if header {
-                &mut new.headers
-            } else {
-                &mut new.footers
-            };
-            *hf_slot_mut(set, v) = Some(blocks);
-            if new != old {
-                tx.push(Op::Sections {
+            let s = tx.doc.sections.get(si).ok_or(EditError::BadPath)?;
+            let set = if header { &s.headers } else { &s.footers };
+            let old = hf_slot(set, v).cloned();
+            if old.as_ref() != Some(&blocks) {
+                tx.push(Op::HeaderFooter {
                     index: si,
-                    remove: vec![old],
-                    insert: vec![new],
+                    header,
+                    variant: v,
+                    old,
+                    new: Some(blocks),
                 })?;
             }
             Ok(sel)
         })?;
         Ok(())
+    }
+
+    /// The last step (`undo`), or the next one to redo, changes headers, footers or how pages
+    /// take them, and no text of the document: which header (`true`) or footer it changes, with
+    /// its section, or `None` inside when it is neither alone.
+    pub fn header_step(&self, undo: bool) -> Option<Option<(usize, bool)>> {
+        let stack = if undo { &self.undo } else { &self.redo };
+        let mut place = None;
+        let mut found = false;
+        for op in &stack.last()?.ops {
+            match op {
+                Op::HeaderFooter { index, header, .. } => {
+                    found = true;
+                    place = Some((*index, *header));
+                }
+                Op::Sections {
+                    index,
+                    remove,
+                    insert,
+                } if remove.len() == insert.len()
+                    && remove.iter().zip(insert).all(|(a, b)| a.blocks == b.blocks) =>
+                {
+                    found = true;
+                    for (i, (a, b)) in remove.iter().zip(insert).enumerate() {
+                        if a.headers != b.headers {
+                            place = Some((index + i, true));
+                        } else if a.footers != b.footers {
+                            place = Some((index + i, false));
+                        }
+                    }
+                }
+                Op::EvenAndOddHeaders { .. } => found = true,
+                // What the new content brings along.
+                Op::Media { .. } | Op::Styles { .. } | Op::Numbering { .. } => {}
+                _ => return None,
+            }
+        }
+        found.then_some(place)
     }
 
     /// "Link to previous" for a header/footer variant of section `si` (one undo step).

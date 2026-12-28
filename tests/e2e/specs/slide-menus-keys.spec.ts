@@ -154,14 +154,16 @@ test('in a text box Alt+Shift+arrow moves the paragraph, one undo brings it back
   await page.mouse.up();
   const editor = page.getByTestId('slide-text-editor');
   await expect(page.getByTestId('selection-box')).toHaveCount(1);
+  await page.keyboard.press('F2');
+  await expect(editor).toBeFocused();
   await page.keyboard.type('one');
   await page.keyboard.press('Enter');
   await page.keyboard.type('two');
-  await expect(editor).toHaveValue(/one\s+two/);
+  await expect(editor).toHaveValue(/one\s+two$/i);
   await page.keyboard.press('Alt+Shift+ArrowUp');
-  await expect(editor).toHaveValue(/two\s+one/);
+  await expect(editor).toHaveValue(/^two\s+one$/i);
   await page.keyboard.press('Control+z');
-  await expect(editor).toHaveValue(/one\s+two/);
+  await expect(editor).toHaveValue(/one\s+two$/i);
 });
 
 test('objects are hidden, shown and named in the selection pane', async ({ page }) => {

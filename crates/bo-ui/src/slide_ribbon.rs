@@ -455,11 +455,7 @@ pub(crate) fn install_strings(s: &mut Strings) {
     s.set("commands.design.more", "");
     for (id, theme) in THEMES {
         // Theme tiles show a preview, not a label; the name is the tooltip.
-        copy(
-            s,
-            &format!("tip.{id}"),
-            &format!("slideEditor.design.theme.{theme}"),
-        );
+        copy(s, &format!("tip.{id}"), &format!("design.themes.{theme}"));
         s.set(&format!("commands.{id}"), "");
     }
     // Column headings are drawn by the window: no label of the ribbon's own under them.

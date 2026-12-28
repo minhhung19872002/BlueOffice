@@ -184,6 +184,21 @@ fn saved_ink_opens_again_and_goes_into_the_pdf() {
     let pdf = back.export_pdf().unwrap();
     assert!(pdf.len() > plain + 200, "{} {plain}", pdf.len());
     assert!(!String::from_utf8_lossy(&pdf).contains("/Subtype /Image"));
+    // A tagged PDF and PDF/A have the strokes too.
+    for choices in [
+        bo_pdf::ExportChoices {
+            tagged: true,
+            ..Default::default()
+        },
+        bo_pdf::ExportChoices {
+            pdfa: Some(bo_pdf::PdfA::A2b),
+            ..Default::default()
+        },
+    ] {
+        let size = |e: &Engine| e.export_pdf_with(&choices).unwrap().len();
+        let (with, without) = (size(&back), size(&doc()));
+        assert!(with > without + 200, "{choices:?}: {with} {without}");
+    }
 }
 
 #[test]

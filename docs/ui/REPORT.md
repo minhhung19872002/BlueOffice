@@ -1847,6 +1847,8 @@ dòng (r14-11 65/67 dòng, r14-23 26/30 dòng, so theo chữ không tính dấu)
    (`layoutInCell` tắt) trước chế độ 15 đẩy cả bảng xuống.
    Hình không bao đi theo chỗ cuối cùng của đoạn khi chữ bị hình khác đẩy xuống (r13-16: 26,9 pt).
    Một dấu cách cũng co với chữ đầu từ sau (" T", " Y", " A" của Arial, Times New Roman): 1.796 trên 1.800 khung khớp (trước đó 1.712).
+   **Sơ đồ trong tài liệu** (SmartArt, nhóm hình, khung vẽ) và biểu đồ trong nhóm hình được vẽ bằng hình và chữ thật trên màn hình, trong PDF và khi
+   in, không còn là ảnh 144 dpi; PDF có thẻ, PDF/A và PDF có dấu trang vẽ cả biểu đồ và nét mực như trang (trước đó là ảnh, nét mực bị mất).
    **Aptos** (phông chỉ có trong kho riêng của bộ văn phòng, ta không đọc): Carlito thay thế, bề rộng chữ nhân một hệ số trung bình cho mỗi
    kiểu, đo trên 24 dòng Việt và Anh (Aptos 1,043, đậm 1,072; Display 0,970 / 0,997; Narrow 0,957 / 0,968). Từng dòng còn lệch tới 1,7 %.
    **Hàng tiêu đề bảng** (§17.4.78) không bị cắt ở cuối trang mà sang trang sau nguyên hàng (54 bảng mỗi chế độ 14, 15); hàng cao hơn một trang

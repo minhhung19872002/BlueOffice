@@ -167,6 +167,13 @@ export function ContextMenu({
     if (at === from) return step(dir);
     setActive(enabled[(at + dir + enabled.length) % enabled.length] ?? -1);
   };
+  const stepTo = (letter: string) => {
+    const from = enabled.indexOf(active);
+    const next = [...enabled.slice(from + 1), ...enabled.slice(0, from + 1)].find((i) =>
+      entries[i]?.label.toLocaleLowerCase().startsWith(letter.toLocaleLowerCase()),
+    );
+    if (next !== undefined) setActive(next);
+  };
   // Keys work wherever the focus is (an editor may keep it in its text input).
   const onKey = (e: KeyboardEvent) => {
     // The open submenu has the keys.
@@ -183,7 +190,11 @@ export function ContextMenu({
     else if (onBack && (e.key === 'ArrowLeft' || e.key === 'Escape')) onBack();
     else if (e.key === 'Escape' || e.key === 'Tab' || (e.key === 'F10' && e.shiftKey))
       closeRef.current();
-    else handled = false;
+    else if (e.ctrlKey || e.altKey || e.metaKey) handled = false;
+    // A letter goes to the next command that starts with it.
+    else if (e.key.length === 1) stepTo(e.key);
+    // Other keys are not for the object behind the menu.
+    else handled = /^(Arrow|Delete$|Backspace$|Page)/.test(e.key);
     if (handled) {
       e.preventDefault();
       e.stopPropagation();

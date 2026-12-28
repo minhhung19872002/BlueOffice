@@ -878,9 +878,56 @@ fn presenter_view_shows_the_slide_on_the_left() {
     }
     let mut t = Texts(Vec::new());
     w.paint(&mut t);
-    assert!(t.0.iter().any(|s| s == "Next Slide"), "{:?}", t.0);
+    assert!(t.0.iter().any(|s| s == "Next slide"), "{:?}", t.0);
     assert!(t.0.iter().any(|s| s.starts_with("0:00:")), "timer");
+    // Off the slide only the buttons do something.
+    let press = |w: &mut SlideWindow, id: &str| {
+        let (_, r) = w
+            .view()
+            .presenter_buttons()
+            .into_iter()
+            .find(|(b, _)| *b == id)
+            .unwrap();
+        let (x, y) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+        w.handle(
+            Input::Press {
+                x,
+                y,
+                count: 1,
+                shift: false,
+            },
+            &Fixed,
+        );
+        w.handle(Input::Release { x, y }, &Fixed);
+    };
+    let at = w.view().show_slide();
+    w.handle(
+        Input::Press {
+            x: 3.0,
+            y: 300.0,
+            count: 1,
+            shift: false,
+        },
+        &Fixed,
+    );
+    assert_eq!(w.view().show_slide(), at, "a click beside the slide");
+    press(&mut w, "black");
+    assert!(w.view().show_tools().screen.is_some());
+    press(&mut w, "black");
+    assert!(w.view().show_tools().screen.is_none());
+    press(&mut w, "pen");
+    assert!(w.menu.is_some(), "the pen's list");
     w.handle(Input::Key(Key::Escape, Mods::default()), &Fixed);
+    assert!(w.menu.is_none());
+    press(&mut w, "all");
+    assert!(w.view().show_overview().is_some());
+    w.handle(Input::Key(Key::Escape, Mods::default()), &Fixed);
+    press(&mut w, "pause");
+    let stopped = w.view().presenter_elapsed();
+    let later = w.view().clock_ms() + 5000.0;
+    w.set_clock(later);
+    assert_eq!(w.view().presenter_elapsed(), stopped, "the timer stands");
+    press(&mut w, "end");
     assert!(!w.view().presenter());
 }
 

@@ -391,6 +391,15 @@ pub(crate) fn set_host_clock_ms(ms: i64) {
     HOST_CLOCK_MS.store(ms, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// Minutes since local midnight (the clock of Presenter View); `None` without a clock.
+pub fn local_minute() -> Option<u32> {
+    use std::sync::atomic::Ordering::Relaxed;
+    let host = Some(HOST_CLOCK_MS.load(Relaxed)).filter(|ms| *ms > 0);
+    let ms = crate::review::system_ms().or(host)?;
+    let minute = ms.div_euclid(60_000) + i64::from(UTC_OFFSET_MIN.load(Relaxed));
+    u32::try_from(minute.rem_euclid(24 * 60)).ok()
+}
+
 /// Today's local date as `MM/DD/YYYY`, the cached text of a new date field.
 pub(crate) fn today_mdy() -> String {
     use std::sync::atomic::Ordering::Relaxed;

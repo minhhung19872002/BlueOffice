@@ -435,6 +435,11 @@ impl SlideView {
         }
     }
 
+    /// Bring the blanked slide back.
+    pub(crate) fn show_unblank(&mut self) -> bool {
+        self.show_tools.screen.take().is_some()
+    }
+
     /// Change the show's pointer tool.
     pub fn set_show_pointer(&mut self, tool: Pointer) {
         self.show_tools.pointer = tool;
@@ -566,7 +571,7 @@ impl SlideView {
 }
 
 /// A circle as cubic-free polygon (24 sides).
-fn circle(cx: f32, cy: f32, r: f32) -> Vec<PathSeg> {
+pub(super) fn circle(cx: f32, cy: f32, r: f32) -> Vec<PathSeg> {
     let mut v: Vec<PathSeg> = (0..24)
         .map(|i| {
             let t = i as f32 / 24.0 * std::f32::consts::TAU;

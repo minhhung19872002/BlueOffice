@@ -3554,7 +3554,6 @@
     "yes": "Có",
     "no": "Không",
     "keepTimings": "Bạn có muốn giữ thời gian mới của các trang chiếu không?",
-    "nextSlide": "Trang chiếu tiếp theo",
     "outlineView": "Dàn ý",
     "notesPage": "Trang ghi chú",
     "slideMaster": "Bản cái trang chiếu",
@@ -26663,5 +26662,13 @@
       "names": "Các tên trong sổ tính",
       "list": "Ghi danh sách"
     }
+  },
+  "presenterView": {
+    "nextSlide": "Trang chiếu tiếp theo",
+    "noNotes": "Không có ghi chú",
+    "showTaskbar": "Hiện thanh tác vụ",
+    "displaySettings": "Cài đặt màn hình",
+    "endShow": "Kết thúc trình chiếu",
+    "duplicate": "Chiếu giống màn hình khán giả"
   }
 }

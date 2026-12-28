@@ -116,6 +116,8 @@ mod view8;
 
 #[path = "slide_present.rs"]
 mod present;
+#[path = "slide_presenter.rs"]
+pub mod presenter;
 pub use present::ShowPlan;
 
 /// The running slide show.
@@ -405,9 +407,11 @@ pub struct SlideView {
     /// Interface texts: empty notes hint, end of the slide show.
     labels: (String, String),
     /// Presenter View texts: "Next Slide", "Slide {{n}} of {{total}}".
-    present_labels: (String, String),
+    slide_counter: String,
     /// How the running show plays (order, loop, timings, presenter, rehearsal).
     presenting: Option<present::Presenting>,
+    /// Presenter View: texts, timer, notes, divider.
+    presenter_ui: presenter::PresenterUi,
     /// Timings of the last rehearsal, until the window takes them.
     rehearsed: Option<Vec<bo_engine::slide_edit::present::SlideTiming>>,
     /// Advance of the notes text before the caret on its line (device pixels).
@@ -487,8 +491,9 @@ impl SlideView {
             notes_caret: 0,
             window: (800.0, 600.0),
             labels: ("Click to add notes".into(), "End of slide show".into()),
-            present_labels: ("Next Slide".into(), "Slide {{n}} of {{total}}".into()),
+            slide_counter: "Slide {{n}} of {{total}}".into(),
             presenting: None,
+            presenter_ui: presenter::PresenterUi::default(),
             rehearsed: None,
             notes_caret_x: 0.0,
             digit_w: 10.0,
@@ -2335,9 +2340,9 @@ impl SlideView {
         true
     }
 
-    /// Presenter View texts: the next slide's heading and the slide counter pattern.
-    pub fn set_present_labels(&mut self, next: &str, counter: &str) {
-        self.present_labels = (next.to_owned(), counter.to_owned());
+    /// The slide counter's pattern (Presenter View).
+    pub fn set_slide_counter(&mut self, pattern: &str) {
+        pattern.clone_into(&mut self.slide_counter);
     }
 
     /// Leave the slide show (the slide shown last becomes current).
@@ -3616,7 +3621,7 @@ impl SlideView {
     fn paint_show(&self, p: &mut dyn Painter, text_size: f32) {
         use crate::slide_show::{paint_transition, SlideImage};
         if self.presenter() {
-            self.paint_presenter(p, text_size);
+            self.paint_presenter(p);
         }
         let [ax, ay, ww, wh] = self.show_area();
         p.fill_rect(ax, ay, ww, wh, BLACK);

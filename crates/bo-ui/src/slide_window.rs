@@ -457,6 +457,8 @@ mod bgstyles;
 #[path = "slide_showhelp10.rs"]
 mod showhelp;
 
+#[path = "slide_presenter_win.rs"]
+mod presenter_win;
 #[path = "slide_showmenu10.rs"]
 mod showmenu10;
 pub use file10_win::{FileRequest, SlidePrintJob};
@@ -631,10 +633,8 @@ impl SlideWindow {
             strings.get("slideEditor.notesPlaceholder"),
             strings.get("slideEditor.end"),
         );
-        view.set_present_labels(
-            strings.get("slideNative.nextSlide"),
-            strings.get("slideEditor.slideOf"),
-        );
+        view.set_slide_counter(strings.get("slideEditor.slideOf"));
+        view.set_presenter_texts(presenter_win::texts(&strings, locale));
         view.set_prompts(
             strings.get("slideEditor.promptTitle"),
             strings.get("slideEditor.promptSubtitle"),
@@ -984,6 +984,7 @@ impl SlideWindow {
             | self.after_rehearsal();
         self.measure_bg_styles(text);
         self.measure_help(text);
+        self.view.measure_presenter(text);
         // The File screen measures its texts again (Print settings cut to their boxes).
         if redraw && self.f10.bs.is_some() {
             self.file10_relayout(text);

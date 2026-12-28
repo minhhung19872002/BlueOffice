@@ -1,8 +1,9 @@
 //! Slide show sequencing and presenting (N6, round 4), as the reference presentation app
 //! plays a deck: the slides of the Set Up Slide Show range or a custom show, hidden slides
 //! left out, looping until Esc, automatic timings on or off, Rehearse Timings (the time spent
-//! on each slide is kept), and Presenter View (current slide, next slide, notes, timer).
-use super::{SlideView, SHOW_KEY};
+//! on each slide is kept); Presenter View itself is `slide_presenter.rs`.
+use super::presenter::hms;
+use super::SlideView;
 use crate::{Painter, TextStyle};
 use bo_engine::slide_edit::present::{self, SlideRange, SlideTiming};
 use bo_render::Rgba;
@@ -92,6 +93,7 @@ impl SlideView {
             spent: Vec::new(),
             shown_sec: 0,
         });
+        self.reset_presenter();
         start
     }
 
@@ -190,9 +192,12 @@ impl SlideView {
 
     /// A tick of the clock: `true` when the timer shown moved to the next second.
     pub(super) fn timer_tick(&mut self) -> bool {
-        let Some((total, _)) = self.timer() else {
+        let Some((mut total, _)) = self.timer() else {
             return false;
         };
+        if self.presenter() {
+            total = self.presenter_elapsed() / 1000.0;
+        }
         let visible = self
             .presenting
             .as_ref()
@@ -207,103 +212,13 @@ impl SlideView {
         }
     }
 
-    /// Where Presenter View puts the current slide (the window's left 62 %).
-    pub(super) fn presenter_slide_area(&self) -> [f32; 4] {
-        let (w, h) = self.window;
-        let top = self.px(64.0);
-        let bottom = self.px(64.0);
-        [
-            self.px(24.0),
-            top,
-            (w * 0.62).round(),
-            (h - top - bottom).max(1.0),
-        ]
-    }
-
-    fn presenter_next_area(&self) -> [f32; 4] {
-        let (w, _) = self.window;
-        let [_, top, cw, _] = self.presenter_slide_area();
-        let x = self.px(24.0) + cw + self.px(32.0);
-        let nw = (w - x - self.px(24.0)).max(1.0);
-        [
-            x,
-            top + self.px(28.0),
-            nw,
-            (nw * self.slide_size.1 / self.slide_size.0).round(),
-        ]
-    }
-
-    /// Presenter View around the current slide (drawn before it): dark background, timer,
-    /// next slide, notes and the slide counter.
-    pub(super) fn paint_presenter(&self, p: &mut dyn Painter, text_size: f32) {
-        let (w, h) = self.window;
-        let ink = Rgba(0xf2, 0xf2, 0xf2, 255);
-        let dim = Rgba(0xa6, 0xa6, 0xa6, 255);
-        p.fill_rect(0.0, 0.0, w, h, Rgba(0x26, 0x26, 0x26, 255));
-        let style = TextStyle {
-            size: text_size,
-            bold: false,
-        };
-        let big = TextStyle {
-            size: (text_size * 1.6).round(),
-            bold: false,
-        };
-        if let Some((total, here)) = self.timer() {
-            let fmt = |s: f64| {
-                let s = s.floor() as u64;
-                format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
-            };
-            p.text(&fmt(total), self.px(24.0), self.px(18.0), big, ink);
-            let rehearse = self.presenting.as_ref().is_some_and(|q| q.plan.rehearse);
-            if rehearse {
-                p.text(&fmt(here), self.px(180.0), self.px(18.0), big, dim);
-            }
-        }
-        let cur = self.show_slide();
-        let next = cur.and_then(|i| self.next_in_show(i));
-        let [nx, ny, nw, nh] = self.presenter_next_area();
-        p.text(&self.present_labels.0, nx, ny - self.px(26.0), style, dim);
-        if let Some(j) = next {
-            let key = SHOW_KEY + self.ids[j];
-            if let Some((iw, ih)) = self.image_size(key) {
-                p.page_part(key, [0.0, 0.0, iw, ih], [nx, ny, nw, nh], 1.0);
-            } else {
-                p.fill_rect(nx, ny, nw, nh, Rgba(0x40, 0x40, 0x40, 255));
-            }
-        } else {
-            p.fill_rect(nx, ny, nw, nh, Rgba(0, 0, 0, 255));
-            p.text(
-                &self.labels.1,
-                nx + self.px(8.0),
-                ny + self.px(8.0),
-                style,
-                ink,
-            );
-        }
-        // Notes of the current slide, one paragraph per line, under the next slide.
-        let notes = cur
-            .and_then(|i| self.engine.slide_notes(i).ok())
-            .unwrap_or_default();
-        let mut y = ny + nh + self.px(24.0);
-        let line = (text_size * 1.5).round();
-        p.push_clip(nx, y, nw, (h - y - self.px(64.0)).max(0.0));
-        for para in notes.lines() {
-            for chunk in wrap(para, (nw / (text_size * 0.55)).max(8.0) as usize) {
-                p.text(&chunk, nx, y, style, ink);
-                y += line;
-            }
-        }
-        p.pop_clip();
-        // Slide counter under the current slide.
-        if let Some(i) = cur {
-            let counter = self
-                .present_labels
-                .1
-                .replace("{{n}}", &(i + 1).to_string())
-                .replace("{{total}}", &self.ids.len().to_string());
-            let [sx, ..] = self.presenter_slide_area();
-            p.text(&counter, sx, h - self.px(44.0), style, ink);
-        }
+    /// Seconds on the current slide, while rehearsing.
+    pub(super) fn rehearsed_here(&self) -> Option<f64> {
+        let (_, here) = self.timer()?;
+        self.presenting
+            .as_ref()
+            .is_some_and(|p| p.plan.rehearse)
+            .then_some(here)
     }
 
     /// Rehearse Timings outside Presenter View: the reference's Recording bar at the top
@@ -315,10 +230,6 @@ impl SlideView {
             .is_some_and(|q| q.plan.rehearse && !q.plan.presenter);
         let Some((total, here)) = self.timer().filter(|_| rehearse) else {
             return;
-        };
-        let fmt = |s: f64| {
-            let s = s.floor() as u64;
-            format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
         };
         let style = TextStyle {
             size: text_size,
@@ -335,42 +246,14 @@ impl SlideView {
         );
         let ty = y + (h - text_size * 1.33) / 2.0;
         let ink = Rgba(0x26, 0x26, 0x26, 255);
-        p.text(&fmt(here), x + self.px(12.0), ty, style, ink);
-        p.text(&fmt(total), x + self.px(110.0), ty, style, ink);
+        p.text(&hms(here), x + self.px(12.0), ty, style, ink);
+        p.text(&hms(total), x + self.px(110.0), ty, style, ink);
     }
 
     /// Size (device px) of a stored image.
-    fn image_size(&self, key: usize) -> Option<(f32, f32)> {
+    pub(super) fn image_size(&self, key: usize) -> Option<(f32, f32)> {
         self.shown
             .get(&key)
             .map(|(s, l)| ((l.width * s).ceil(), (l.height * s).ceil()))
-    }
-}
-
-/// Break `text` into lines of at most `cols` characters at spaces.
-fn wrap(text: &str, cols: usize) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut line = String::new();
-    for word in text.split(' ') {
-        if !line.is_empty() && line.chars().count() + 1 + word.chars().count() > cols {
-            out.push(std::mem::take(&mut line));
-        }
-        if !line.is_empty() {
-            line.push(' ');
-        }
-        line.push_str(word);
-    }
-    out.push(line);
-    out
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn wrap_breaks_at_spaces() {
-        assert_eq!(wrap("aa bb cc", 5), vec!["aa bb", "cc"]);
-        assert_eq!(wrap("", 5), vec![""]);
     }
 }

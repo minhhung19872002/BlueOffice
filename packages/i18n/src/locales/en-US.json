@@ -3554,7 +3554,6 @@
     "yes": "Yes",
     "no": "No",
     "keepTimings": "Do you want to keep the new slide timings?",
-    "nextSlide": "Next Slide",
     "outlineView": "Outline View",
     "notesPage": "Notes Page",
     "slideMaster": "Slide Master",
@@ -26663,5 +26662,13 @@
       "names": "Names of the workbook",
       "list": "Write the List"
     }
+  },
+  "presenterView": {
+    "nextSlide": "Next slide",
+    "noNotes": "No notes",
+    "showTaskbar": "Show Taskbar",
+    "displaySettings": "Display Settings",
+    "endShow": "End Slide Show",
+    "duplicate": "Duplicate Slide Show"
   }
 }

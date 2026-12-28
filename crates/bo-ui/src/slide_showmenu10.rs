@@ -162,6 +162,9 @@ impl SlideWindow {
         if self.show_help {
             return Some(self.help_input(input));
         }
+        if let Some(r) = self.presenter_input(input, text) {
+            return Some(r);
+        }
         // Ctrl+T: leave full screen so the taskbar shows; the next key or click returns.
         if self.show_windowed
             && matches!(input, Input::Key(..) | Input::Text(_) | Input::Press { .. })
@@ -401,15 +404,7 @@ impl SlideWindow {
         let rect = sub.row_rect(row);
         let tools = self.view.show_tools();
         let items: Vec<MenuItem> = if id == "ink" {
-            let ink = tools.ink.unwrap_or(Rgba(0xff, 0, 0, 255));
-            INKS.iter()
-                .map(|(v, k, f)| MenuItem {
-                    label: self.t(k, f),
-                    choice: Choice::Command(format!("shw:ink:{v:06X}")),
-                    checked: crate::slide_pickers::rgb(*v) == ink,
-                    dim: false,
-                })
-                .collect()
+            self.ink_items()
         } else {
             let arrow = tools.pointer == Pointer::Arrow;
             let mode = tools.arrow_mode;
@@ -487,7 +482,7 @@ impl SlideWindow {
         let entries: &[(&str, &str, &str, bool)] = match id.as_str() {
             "screen" => &SCREEN,
             "pointer" => &POINTER,
-            "custom" => &[],
+            "custom" | "ink" => &[],
             _ => return had,
         };
         let mut separators = Vec::new();
@@ -510,6 +505,9 @@ impl SlideWindow {
                 }
             })
             .collect();
+        if id == "ink" {
+            items = self.ink_items();
+        }
         if id == "custom" {
             // Custom Show ›: the deck's custom shows; choosing one plays it.
             items = self
@@ -615,7 +613,7 @@ impl SlideWindow {
 
     /// A menu of the show with the reference's metrics at 125 %: rows 36 px, text 47 px in,
     /// 246 px wide at least, 3 px more around separators.
-    fn show_menu_box(
+    pub(super) fn show_menu_box(
         &self,
         items: Vec<MenuItem>,
         anchor: [f32; 4],
@@ -673,8 +671,12 @@ impl SlideWindow {
             ];
             p.path(&tri, Some(if item.dim { ARROW_DIM } else { ARROW }), None);
         }
-        if let Some((_, sub)) = &self.show_sub {
+        if let Some((row, sub)) = &self.show_sub {
             sub.paint(p, &self.theme, &self.icons);
+            let ink = Choice::Command("shwsub:ink".into());
+            if menu.items().get(*row).is_some_and(|it| it.choice == ink) {
+                self.paint_swatches(p, sub);
+            }
             for (i, item) in sub.items().iter().enumerate() {
                 let Choice::Command(c) = &item.choice else {
                     continue;
@@ -702,21 +704,39 @@ impl SlideWindow {
                 .and_then(|(_, m)| m.items().get(*row))
                 .is_some_and(|it| it.choice == Choice::Command("shwsub2:ink".into()));
             if ink {
-                // A swatch of each ink left of its name (where icons go).
-                for (i, (v, _, _)) in INKS.iter().enumerate().take(sub.items().len()) {
-                    let [x, y, _, h] = sub.row_rect(i);
-                    let k = (14.0 * s).round();
-                    let (sx, sy) = ((x + 12.0 * s).round(), (y + (h - k) / 2.0).round());
-                    p.fill_rect(
-                        sx - 1.0,
-                        sy - 1.0,
-                        k + 2.0,
-                        k + 2.0,
-                        Rgba(0x80, 0x80, 0x80, 255),
-                    );
-                    p.fill_rect(sx, sy, k, k, crate::slide_pickers::rgb(*v));
-                }
+                self.paint_swatches(p, sub);
             }
+        }
+    }
+
+    /// The ink colours (Ink Color ›).
+    fn ink_items(&self) -> Vec<MenuItem> {
+        let ink = self.view.show_tools().ink.unwrap_or(Rgba(0xff, 0, 0, 255));
+        INKS.iter()
+            .map(|(v, k, f)| MenuItem {
+                label: self.t(k, f),
+                choice: Choice::Command(format!("shw:ink:{v:06X}")),
+                checked: crate::slide_pickers::rgb(*v) == ink,
+                dim: false,
+            })
+            .collect()
+    }
+
+    /// A swatch of each ink left of its name (where icons go).
+    fn paint_swatches(&self, p: &mut dyn Painter, menu: &Menu) {
+        let s = self.scale;
+        for (i, (v, _, _)) in INKS.iter().enumerate().take(menu.items().len()) {
+            let [x, y, _, h] = menu.row_rect(i);
+            let k = (14.0 * s).round();
+            let (sx, sy) = ((x + 12.0 * s).round(), (y + (h - k) / 2.0).round());
+            p.fill_rect(
+                sx - 1.0,
+                sy - 1.0,
+                k + 2.0,
+                k + 2.0,
+                Rgba(0x80, 0x80, 0x80, 255),
+            );
+            p.fill_rect(sx, sy, k, k, crate::slide_pickers::rgb(*v));
         }
     }
 }

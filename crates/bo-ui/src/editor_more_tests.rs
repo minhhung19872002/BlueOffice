@@ -197,7 +197,7 @@ fn from_clipboard_needs_something_to_paste() {
     assert!(matches!(&req[..], [ReaderRequest::Command(c)] if c == "host.clipboardText"));
     let p = std::path::Path::new("clipboard.txt");
     w.file_picked("clipboardText", p, " \r\n".as_bytes());
-    assert!(w.take_requests().is_empty());
+    assert_eq!(w.take_requests().len(), 0);
     w.file_picked("clipboardText", p, "Tiếng Việt\r\nhai dòng".as_bytes());
     let req = w.take_requests();
     let Some(ReaderRequest::OpenDocument { bytes, .. }) = req.first() else {

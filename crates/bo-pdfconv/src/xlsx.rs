@@ -303,7 +303,23 @@ impl Writer<'_> {
         anchor: Anchor,
     ) {
         let l = paras(blocks);
-        let runs: Vec<Vec<Run>> = l.iter().map(with_mark).filter(|r| !r.is_empty()).collect();
+        let mut runs: Vec<Vec<Run>> = Vec::new();
+        for p in &l {
+            let own = with_mark(p);
+            let Some(style) = own.first().map(|r| r.style.clone()) else {
+                continue;
+            };
+            // Room above it (for a signature) is empty lines.
+            if !runs.is_empty() && p.pitch > 0.0 {
+                let n = (p.before / p.pitch).round().clamp(0.0, 6.0) as usize;
+                let blank = Run {
+                    text: String::new(),
+                    style,
+                };
+                runs.extend(std::iter::repeat_n(vec![blank], n));
+            }
+            runs.push(own);
+        }
         let whole: String = runs.iter().flatten().map(|r| r.text.as_str()).collect();
         let num = if runs.len() == 1 {
             number(&whole, self.doc.comma)

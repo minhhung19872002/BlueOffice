@@ -424,7 +424,14 @@ fn side_by_side(bands: &[Band], x0: f32, x1: f32) -> Option<(usize, Table)> {
         || bands
             .get(1)
             .is_some_and(|b| (pic || has_pic(b)) && b.rect[1] < first.rect[3] - 2.0);
-    if !starts {
+    // Notes in the margin have lines of their own beside those of the text.
+    let notes = !starts
+        && bands.get(1).is_some_and(|b| {
+            let (p, q) = (first.rect, b.rect);
+            let apart = (q[0] - p[2]).max(p[0] - q[2]);
+            first.size() > 0.0 && b.size() > 0.0 && q[1] < p[3] - 2.0 && apart > 8.0
+        });
+    if !starts && !notes {
         return None;
     }
     let mut multi = usize::from(first.items.len() > 1);
@@ -461,7 +468,9 @@ fn side_by_side(bands: &[Band], x0: f32, x1: f32) -> Option<(usize, Table)> {
         } else {
             space < far
         };
-        if !fits {
+        // A line in the gap between two texts is not beside them.
+        let between = !many && !rule && !beside && within.len() > kept.len() && space > size;
+        if !fits || between {
             break;
         }
         gaps = g;
@@ -472,6 +481,13 @@ fn side_by_side(bands: &[Band], x0: f32, x1: f32) -> Option<(usize, Table)> {
         n += 1;
     }
     let run = &bands[..n];
+    if notes {
+        let left = run.iter().filter(|b| column(&kept, b.rect) == 0).count();
+        if kept.len() != 1 || left < 3 || n < left + 3 {
+            return None;
+        }
+        multi = 2;
+    }
     // A single line with a wide gap is a line with a tab.
     let others = run
         .iter()
@@ -527,6 +543,11 @@ fn build(run: &[Band], gaps: &Gaps, pic: bool, x0: f32, x1: f32) -> Table {
         plain: !by_rows,
         ..Table::default()
     };
+    // Below the text of the last row is as much room as in the others.
+    if let ([_, .., last], true) = (t.rows.as_mut_slice(), by_rows) {
+        let least = tops.windows(2).rev().skip(1).map(|w| w[1] - w[0]);
+        *last = last.max(least.fold(f32::MAX, f32::min).min(2.0 * *last));
+    }
     for (r, l) in rows.iter().enumerate() {
         for c in 0..cols {
             let items: Vec<Item> = l

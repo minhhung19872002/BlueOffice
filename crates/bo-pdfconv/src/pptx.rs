@@ -207,6 +207,57 @@ fn table(t: &Table, n: usize, shapes: &mut Vec<ShapeSpec>) {
     });
 }
 
+/// The pieces of a line with tabs, each at its place.
+fn tabbed(p: &Para, x0: f32) -> Vec<Para> {
+    let mut parts: Vec<Vec<Run>> = vec![Vec::new()];
+    for r in &p.runs {
+        for (k, t) in r.text.split('\t').enumerate() {
+            if k > 0 {
+                parts.push(Vec::new());
+            }
+            if let (Some(l), false) = (parts.last_mut(), t.is_empty()) {
+                l.push(Run {
+                    text: t.to_owned(),
+                    ..r.clone()
+                });
+            }
+        }
+    }
+    let from = |k: usize| match k.checked_sub(1).and_then(|k| p.tabs.get(k)) {
+        Some((x, _)) => x0 + x,
+        None => p.rect[0],
+    };
+    let mut out = Vec::new();
+    for (k, runs) in parts.into_iter().enumerate() {
+        if runs.iter().all(|r| r.text.trim().is_empty()) {
+            continue;
+        }
+        let ends = k > 0 && p.tabs.get(k - 1).is_some_and(|t| t.1);
+        let next = p
+            .tabs
+            .get(k)
+            .filter(|t| !t.1)
+            .map_or(p.rect[2], |t| x0 + t.0);
+        let (a, b) = if ends {
+            let wide: usize = runs.iter().map(|r| r.text.chars().count()).sum();
+            (from(k) - 0.55 * p.size * wide as f32, from(k))
+        } else {
+            (from(k), next)
+        };
+        out.push(Para {
+            runs,
+            rect: [a, p.rect[1], b, p.rect[3]],
+            align: if ends { Align::Right } else { Align::Left },
+            first: 0.0,
+            indent: (0.0, 0.0),
+            tabs: Vec::new(),
+            mark: p.mark.clone().filter(|_| k == 0),
+            ..p.clone()
+        });
+    }
+    out
+}
+
 /// Shapes for the content of a column.
 fn column(l: &[Block], x0: f32, x1: f32, shapes: &mut Vec<ShapeSpec>) {
     let mut open: Vec<&Para> = Vec::new();
@@ -220,6 +271,13 @@ fn column(l: &[Block], x0: f32, x1: f32, shapes: &mut Vec<ShapeSpec>) {
     for b in l {
         let n = shapes.len() + 1;
         match b {
+            Block::Para(p) if p.lines == 1 && !p.tabs.is_empty() => {
+                close(&mut open, shapes);
+                for q in tabbed(p, x0) {
+                    let n = shapes.len() + 1;
+                    shapes.push(text_box(&[&q], x0, x1, n));
+                }
+            }
             Block::Para(p) => {
                 // A wide gap or another size begins another box, and so does a single line
                 // that is centred or at the right.

@@ -76,6 +76,7 @@ pub(crate) fn take(pages: &mut [(f32, Vec<Item>)]) -> (Vec<Marks>, i32) {
             None
         }
     };
+    let all: Vec<Vec<Item>> = pages.iter().map(|p| p.1.clone()).collect();
     let mut seen: HashMap<String, Vec<usize>> = HashMap::new();
     for (p, (h, items)) in pages.iter().enumerate() {
         for i in items.iter().filter(|i| edge(*h, i).is_some()) {
@@ -119,6 +120,13 @@ pub(crate) fn take(pages: &mut [(f32, Vec<Item>)]) -> (Vec<Marks>, i32) {
         }
         pages[p].1 = rest;
     }
+    // Pages with nothing else on them: that is their text.
+    if pages.iter().all(|p| p.1.is_empty()) {
+        for (p, l) in pages.iter_mut().zip(all) {
+            p.1 = l;
+        }
+        return ((0..n).map(|_| Marks::default()).collect(), 1);
+    }
     // Page numbers count up with the pages.
     let mut texts: HashMap<String, Vec<(usize, String)>> = HashMap::new();
     for (p, m) in out.iter().enumerate() {
@@ -134,7 +142,13 @@ pub(crate) fn take(pages: &mut [(f32, Vec<Item>)]) -> (Vec<Marks>, i32) {
     for l in texts.values().filter(|l| l.len() > 1) {
         let vals: Vec<Vec<i64>> = l
             .iter()
-            .map(|(p, t)| numbers(t).iter().map(|n| n.2 - *p as i64).collect())
+            .map(|(p, t)| {
+                let l = numbers(t).into_iter();
+                // `00002` counts something else.
+                l.filter(|n| n.1 == n.2.max(1).to_string().len())
+                    .map(|n| n.2 - *p as i64)
+                    .collect()
+            })
             .collect();
         for off in &vals[0] {
             if vals.iter().all(|v| v.contains(off)) {

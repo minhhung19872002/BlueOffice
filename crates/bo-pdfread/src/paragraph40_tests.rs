@@ -66,7 +66,10 @@ fn lines_of_a_centred_heading_stay_and_its_rule_grows() {
     let (first, last) = (e.char_boxes[at - 4], e.char_boxes[e.text.len() - 1]);
     let r = drawn(&mut doc);
     assert_eq!(r.len(), 1, "one rule: {r:?}");
-    assert!((r[0][0] - first[0]).abs() < 1.5 && (r[0][2] - last[2]).abs() < 1.5);
+    assert!(
+        (r[0][0] - first[0]).abs() < 1.5 && (r[0][2] - last[2]).abs() < 1.5,
+        "{r:?} {first:?} {last:?}"
+    );
 }
 
 #[test]
@@ -123,4 +126,37 @@ fn a_line_wraps_at_its_column_and_before_the_text_beside_it() {
         doc.end_block_edit(&e);
         doc.undo();
     }
+}
+
+#[test]
+fn a_cell_that_grows_leaves_the_row_below() {
+    let mut doc = page(
+        "BT /F1 10 Tf 24 250 Td (Pump) Tj 0 -20 Td (Valve) Tj ET \
+         20 264 100 0.5 re f 20 244 100 0.5 re f 20 224 100 0.5 re f \
+         20 224 0.5 40 re f 120 224 0.5 40 re f",
+    );
+    let below = |doc: &mut PdfDocument| -> f32 {
+        let objs = doc.page_objects(0).expect("objects");
+        let o = objs.iter().find(|o| o.text.starts_with("Valve"));
+        o.expect("the row below").bbox[1]
+    };
+    let before = below(&mut doc);
+    let mut e = edit(&mut doc, "Pump");
+    let n = e.text.len();
+    e.insert(n, " for the cellar\nand the roof");
+    doc.block_edit_update(&mut e).expect("updates");
+    doc.end_block_edit(&e);
+    assert!(e.lines > 1);
+    assert!((below(&mut doc) - before).abs() < 0.1);
+}
+
+#[test]
+fn the_line_distance_is_that_of_all_lines() {
+    let mut doc = page(
+        "BT /F1 10 Tf 20 250 Td (Lines of a paragraph) Tj 0 -14 Td (that stand on whole) Tj \
+         0 -13 Td (pixels as browsers) Tj 0 -13 Td (put them there) Tj ET",
+    );
+    let e = edit(&mut doc, "Lines");
+    assert_eq!(e.lines, 4);
+    assert!((e.pitch - 40.0 / 3.0).abs() < 0.05, "{}", e.pitch);
 }

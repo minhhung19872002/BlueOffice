@@ -246,6 +246,10 @@ impl PdfDocument {
                 ("MediaBox", reals(&[0.0, 0.0, w, h])),
                 ("Contents", Object::Reference(content)),
             ]);
+            // All of it lies on its side on the paper: upright when it is read (§7.7.3.3).
+            if !sheet.is_empty() && sheet.iter().all(|i| i.turn && i.label.is_none()) {
+                page.set("Rotate", 270);
+            }
             if how.grey {
                 let gs = Dictionary::from_iter([("BoGrey", Object::Reference(grey))]);
                 res.set("ExtGState", gs);

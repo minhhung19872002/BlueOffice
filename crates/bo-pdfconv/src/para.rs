@@ -316,11 +316,16 @@ fn goes_on(
     }
     // The first word of this line had room on the line before: that one ended there.
     let word = first_word(s);
-    if centred(p) || centred(s) {
-        // A line all in italics under an upright one is another text (a place and date).
-        if slant(p).is_some() && slant(s).is_some() && slant(p) != slant(s) {
-            return false;
-        }
+    let middle = centred(p) || centred(s);
+    // A line all in italics under an upright one is another text (a place and date).
+    if (middle || room.hint == Some(Align::Center))
+        && slant(p).is_some()
+        && slant(s).is_some()
+        && slant(p) != slant(s)
+    {
+        return false;
+    }
+    if middle {
         let under =
             |l: &Seg| l.chars.iter().filter(|c| c.style.underline).count() * 2 > l.chars.len();
         if under(p) != under(s) {

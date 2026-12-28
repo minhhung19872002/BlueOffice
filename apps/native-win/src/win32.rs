@@ -1536,6 +1536,7 @@ fn GetCaretBlinkTimeOr530() -> u32 {
 /// CF_UNICODETEXT (WinUser.h).
 const CF_UNICODETEXT: u32 = 13;
 /// CF_DIB (WinUser.h).
+#[allow(dead_code)] // The PDF apps.
 const CF_DIB: u32 = 8;
 
 fn format_id(name: &str) -> u32 {
@@ -1682,6 +1683,7 @@ pub fn read_clipboard() -> (Option<String>, Option<String>, Option<String>) {
 }
 
 /// Whether the clipboard has a picture, and whether text, without reading it.
+#[allow(dead_code)] // The PDF apps.
 pub fn clipboard_has() -> (bool, bool) {
     // SAFETY: plain queries of the clipboard's formats.
     let has = |f: u32| unsafe { IsClipboardFormatAvailable(f).is_ok() };

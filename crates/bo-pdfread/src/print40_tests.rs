@@ -76,7 +76,7 @@ fn printed_pages_keep_their_text() {
     assert!(close(at, [80.0, 100.0]), "{at:?}");
     let i = n.page_info(0).expect("page");
     assert_eq!((i.width, i.height), (600.0, 800.0));
-    assert!(n.annotations().is_empty());
+    assert_eq!(n.annotations().len(), 0);
     // Without comments, and in grey.
     how.what = PrintWhat::Document;
     how.grey = true;
@@ -97,7 +97,7 @@ fn turned_and_cut_pages_go_to_their_place() {
     };
     let (_, at, _) = printed(&d, &how(item([10.0, 20.0, 200.0, 300.0])));
     assert!(close(at, [160.0, 60.0]), "{at:?}");
-    // A quarter more on the paper: down the page runs to the left.
+    // A quarter more on the paper, where down the page runs to the left; read upright again.
     let (_, at, _) = printed(
         &d,
         &how(SheetItem {
@@ -105,7 +105,7 @@ fn turned_and_cut_pages_go_to_their_place() {
             ..item([0.0, 0.0, 300.0, 200.0])
         }),
     );
-    assert!(close(at, [260.0, 150.0]), "{at:?}");
+    assert!(close(at, [150.0, 140.0]), "{at:?}");
     // The part from (100, 0) on, twice as large, with a label.
     let (t, at, _) = printed(
         &d,

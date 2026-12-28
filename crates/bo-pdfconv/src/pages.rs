@@ -174,6 +174,13 @@ fn parts(doc: &mut PdfDocument, index: usize, form: &[FormField]) -> Result<Part
         let b = [r.from, r.at, r.to, r.at];
         !ticked(&b) && !tables.iter().any(|t| holds(t.rect, b))
     });
+    // The short sides of a line drawn as a flat box.
+    let ends = |v: &Ruling| {
+        let at = |h: &Ruling| v.at > h.from - 1.0 && v.at < h.to + 1.0;
+        let flat = |h: &Ruling| h.len() > 20.0 && h.at > v.from - 1.5 && h.at < v.to + 1.5;
+        v.len() < 3.0 && raw.h.iter().any(|h| at(h) && flat(h))
+    };
+    raw.v.retain(|v| !ends(v));
     boxes.extend(raw.v.iter().map(|r| [r.at, r.from, r.at, r.to]));
     let mut art = clusters(boxes);
     raw.h.retain(|r| {
@@ -549,7 +556,8 @@ fn hyphens(all: &mut [Parts]) {
             let known = |w: &str| words.contains(w);
             let whole = known(&format!("{a}-{b}"))
                 || !known(&format!("{a}{b}"))
-                    && (a.len() > 2 && known(a) && known(b) || head.ends_with(&format!("-{a}")));
+                    && (a.len() > 2 && known(a) && (known(b) || a.len() > 5)
+                        || head.ends_with(&format!("-{a}")));
             if whole {
                 if let Some(c) = s.chars.last_mut() {
                     c.text = "\u{2011}".into();
@@ -620,6 +628,12 @@ fn measure(d: &mut Document) {
                     let l: Vec<&str> = w.split(s).collect();
                     l.len() > 2 && l[1..].iter().all(|g| g.len() == 3)
                 };
+                // With both, the last one is the decimal point.
+                if let (Some(p), Some(c)) = (w.rfind('.'), w.rfind(',')) {
+                    let digit = |k: usize| w[k + 1..].starts_with(|c: char| c.is_ascii_digit());
+                    points += usize::from(c > p && digit(c));
+                    commas += usize::from(p > c && digit(p));
+                }
                 points += usize::from(groups('.'));
                 commas += usize::from(groups(','));
             }
@@ -937,7 +951,9 @@ fn join_paragraphs(d: &mut Document) {
             let (Some(Block::Para(a)), Some(Block::Para(b))) = (a, col.first()) else {
                 return false;
             };
-            goes_on(a, b, inset) && (wide(f) - wide(at)).abs() < 0.2 * wide(f)
+            // One short line ends where it ends.
+            let filled = a.lines > 1 || a.rect[2] - a.rect[0] > 0.6 * wide(f);
+            filled && goes_on(a, b, inset) && (wide(f) - wide(at)).abs() < 0.2 * wide(f)
         });
         if let (true, Some(f)) = (ok, from) {
             let next = d.pages[at.0].zones[at.1].columns[at.2].remove(0);

@@ -83,7 +83,8 @@ fn tables(d: &Document) -> Vec<&Table> {
 
 fn part(file: &[u8], name: &str) -> String {
     let p = Package::read(file, &Limits::default()).expect("a package");
-    let data = &p.part(name).unwrap_or_else(|| panic!("no {name}")).data;
+    let name = format!("/{name}");
+    let data = &p.part(&name).unwrap_or_else(|| panic!("no {name}")).data;
     String::from_utf8_lossy(data).into_owned()
 }
 
@@ -184,7 +185,7 @@ fn a_ruled_grid_is_a_table_with_merged_cells() {
     assert!(xml.contains(r#"<w:gridSpan w:val="2"/>"#));
     // The same in cells: numbers are numbers, the merged range is one.
     let sheet = part(&to_xlsx(&d).expect("xlsx"), "xl/worksheets/sheet1.xml");
-    assert!(sheet.contains("<v>1250.5</v>"), "{sheet}");
+    assert!(sheet.contains("<v>1250.50</v>"), "{sheet}");
     assert!(sheet.contains("<mergeCell "));
     assert!(cells(&d).iter().any(|c| c.2 == "Pump"));
 }
@@ -219,8 +220,8 @@ fn repeated_lines_are_header_and_footer() {
     };
     let d = found(&[page(1), page(2), page(3)]);
     let docx = to_docx(&d).expect("docx");
-    assert!(part(&docx, "word/header1.xml").contains("Contract 27/2026"));
-    let foot = part(&docx, "word/footer1.xml");
+    assert!(part(&docx, "word/header_default.xml").contains("Contract 27/2026"));
+    let foot = part(&docx, "word/footer_default.xml");
     assert!(foot.contains("PAGE") && foot.contains("NUMPAGES"), "{foot}");
     assert!(!part(&docx, "word/document.xml").contains("Contract 27/2026"));
 }
@@ -230,7 +231,8 @@ fn two_columns_are_read_one_after_the_other() {
     let col = |x: f32, w: &str| -> String {
         (0_u8..12)
             .map(|i| {
-                let t = format!("{w} {i} goes on here in this column with");
+                let end = if i == 11 { "with." } else { "with" };
+                let t = format!("{w} {i} goes on here in this column {end}");
                 at("F1", 11.0, x, 700.0 - 13.0 * f32::from(i), &t)
             })
             .collect()
@@ -266,18 +268,24 @@ fn bullets_and_numbers_are_lists() {
     assert_eq!(marks.len(), 4, "{p:#?}");
     assert!(matches!(marks[0], Mark::Bullet(_)));
     assert!(matches!(marks[3], Mark::Number { value: 2, .. }));
-    assert!(p.iter().filter(|p| p.text() == "Second thing").count() == 2);
+    assert_eq!(p.iter().filter(|p| p.text() == "Second thing").count(), 2);
 }
 
 #[test]
 fn slides_have_boxes_and_tables() {
     let page = at("F2", 30.0, 72.0, 760.0, "Plan of the year")
         + &grid(&[72.0, 260.0, 460.0], &[600.0, 575.0, 550.0])
-        + &at("F1", 14.0, 80.0, 582.0, "Goal");
+        + &at("F1", 14.0, 80.0, 582.0, "Goal")
+        + &at("F1", 14.0, 268.0, 582.0, "Month")
+        + &at("F1", 14.0, 80.0, 557.0, "Opening")
+        + &at("F1", 14.0, 268.0, 557.0, "June");
     let d = analyse(&mut pdf(&[page]), false, &mut |_| true).expect("analysed");
     let slide = part(&to_pptx(&d).expect("pptx"), "ppt/slides/slide1.xml");
     assert!(slide.contains("Plan of the year"));
-    assert!(slide.contains("<a:tbl>") && slide.contains("Goal"));
+    assert!(
+        slide.contains("<a:tbl>") && slide.contains("Goal"),
+        "{slide}"
+    );
 }
 
 #[test]
@@ -289,7 +297,7 @@ fn empty_and_broken_pages_give_files_too() {
     ] {
         let d = found(&[page.to_owned()]);
         for f in [to_docx(&d), to_xlsx(&d), to_pptx(&d)] {
-            assert!(!f.expect("a file").is_empty());
+            assert!(f.expect("a file").starts_with(b"PK"));
         }
     }
     // Stopped by the user.

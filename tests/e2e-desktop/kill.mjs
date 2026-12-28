@@ -40,6 +40,8 @@ const { values: opt } = parseArgs({
     at: { type: 'string' },
     // Time (ms) between two inputs of six characters; 600 is a fast typist.
     pace: { type: 'string', default: '20' },
+    // The timers of the product instead of those of the phase.
+    real: { type: 'boolean', default: false },
   },
 });
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -324,14 +326,15 @@ async function round(phase, n) {
   const r = { app: opt.app, phase, round: n };
   try {
     await start(file);
-    await exec(
-      `const every = arguments[0];
+    if (!opt.real)
+      await exec(
+        `const every = arguments[0];
       const timer = window.setInterval.bind(window);
       window.setInterval = (f, ms, ...a) => timer(f, ms === 60000 ? every : ms, ...a);
       localStorage.setItem('bluedoc.autosave.pref', JSON.stringify({ on: true, minutes: 1 }));
       window.dispatchEvent(new Event('bluedoc-autosave-pref'));`,
-      PHASES[phase],
-    );
+        PHASES[phase],
+      );
     if (phase === 'pasting') await ownClipboard();
     const own = pid;
     r.after = Math.round(1500 + random() * (phase === 'typing' ? 7000 : 4000));

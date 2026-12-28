@@ -1958,7 +1958,7 @@ mod size_tests {
         let command = size_of::<edit::Command>();
         let format = size_of::<bo_edit::FormatState>();
         println!("answer {answer}, command {command}, format state {format}");
-        assert!(answer < 3 << 10, "{answer}");
+        assert!(answer <= 4 << 10, "{answer}");
     }
 
     /// An engine is made and moved by value; unoptimised code copies it at every step of

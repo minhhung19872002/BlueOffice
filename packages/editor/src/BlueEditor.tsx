@@ -691,6 +691,9 @@ const dropCapOf = (
   distance: 0,
 });
 
+const isRange = (sel?: EditResult['selection']) =>
+  !!sel && (sel.anchor.para !== sel.focus.para || sel.anchor.offset !== sel.focus.offset);
+
 function docMenuContext(s: EditorState): DocMenuContext {
   const f = s.edit?.format;
   const story = s.edit?.story?.kind;
@@ -704,7 +707,7 @@ function docMenuContext(s: EditorState): DocMenuContext {
   )
     return 'shape';
   // `picture` is the place of any floating object, so the shapes come first.
-  if (f?.picture) return 'picture';
+  if (f?.picture && isRange(s.edit?.selection)) return 'picture';
   if (f?.table) return f.table.multiCell ? 'cells' : 'table';
   if (story === 'header' || story === 'footer') return 'header';
   if (story === 'footnote' || story === 'endnote') return 'note';
@@ -1060,6 +1063,17 @@ function EditorInner({
   // Alt+Q only: Ctrl+Q removes paragraph formatting, as in word processors.
   useCommandSearchShortcut(() => setSearchOpen(true), { ctrl: false });
   const [recent, setRecent] = useState<RecentFile[]>([]);
+  // Documents Compare offers without browsing, read anew for each opening of the dialog.
+  const [comparable, setComparable] = useState<RecentFile[]>([]);
+  const comparing = state.dialog === 'compareDocuments' || state.dialog === 'combineDocuments';
+  useEffect(() => {
+    if (!comparing || !platform.files.openPath) return;
+    void platform.shell
+      .recentFiles()
+      .then((all) =>
+        setComparable(all.filter((r) => /\.(docx|odt|doc)$/i.test(r.path)).slice(0, 15)),
+      );
+  }, [comparing, platform]);
   const workspace = useRef<HTMLElement>(null);
   const [pageBox, setPageBox] = useState<PageBox | null>(null);
   /** The caret's table on its page (rulers, handles). */
@@ -1783,7 +1797,6 @@ function EditorInner({
   // The open header or footer: its area, its name and the faded document text.
   const story = state.edit?.story;
   const storySection = state.edit?.format.section;
-  const storyCaret = state.edit?.caret;
   useEffect(() => {
     const kind = story?.kind;
     const s = storySection;
@@ -1792,13 +1805,12 @@ function EditorInner({
       const plain = story.evenAndOdd ? 'odd' : 'default';
       const variant = story.variant === 'default' ? plain : story.variant;
       const name = t(`hf.tag.${kind}.${variant}`);
-      // A header taller than the margin pushes the text down.
-      const tall = kind === 'header' && storyCaret ? storyCaret.y + storyCaret.h : 0;
       frame = {
         page: story.page,
         edge: kind === 'header' ? 'top' : 'bottom',
-        top: Math.max(s.marginTop / 20, tall),
-        bottom: s.marginBottom / 20,
+        // One taller than the margin pushes the text away.
+        top: story.areas?.[0] ?? s.marginTop / 20,
+        bottom: story.areas?.[1] ?? s.marginBottom / 20,
         label: s.count > 1 ? `${name} ${t('hf.tag.section', { n: story.section + 1 })}` : name,
         showText: state.storyText,
         objects: story.objects,
@@ -1806,7 +1818,7 @@ function EditorInner({
     }
     view.current?.setStoryFrame(frame);
     splitView.current?.setStoryFrame(frame);
-  }, [story, storySection, storyCaret, state.storyText, t]);
+  }, [story, storySection, state.storyText, t]);
 
   // An automatic row shows the height it has on the page (Table Layout › Height).
   const table = state.edit?.format.table;
@@ -3321,7 +3333,7 @@ function EditorInner({
       run: async () => {
         try {
           const file = await platform.files.openFile(['.png', '.jpg', '.jpeg', '.svg']);
-          if (file) await controller.current?.insertImage(file.bytes, file.name);
+          if (file) await controller.current?.insertPicture(file.bytes, file.name);
           view.current?.focus();
         } catch (e) {
           fail('errors.image', e);
@@ -3335,7 +3347,7 @@ function EditorInner({
       run: async () => {
         try {
           const file = await platform.files.openFile(MODEL3D_FILES);
-          if (file) await controller.current?.insertImage(file.bytes, file.name);
+          if (file) await controller.current?.insertPicture(file.bytes, file.name);
           view.current?.focus();
         } catch (e) {
           fail('errors.image', e);
@@ -3424,7 +3436,7 @@ function EditorInner({
         run: async () => {
           try {
             const png = await capture();
-            if (png) await controller.current?.insertImage(png, 'Screenshot.png');
+            if (png) await controller.current?.insertPicture(png, 'Screenshot.png');
             view.current?.focus();
           } catch (e) {
             fail('errors.image', e);
@@ -7887,7 +7899,7 @@ function EditorInner({
     menuAtCaret.current = () => {
       if (!store.getState().doc) return;
       const host = viewHost.current;
-      const sels = host?.querySelectorAll('.bo-sel');
+      const sels = host?.querySelectorAll('.bo-sel, .bo-object-handles');
       const at =
         menuPointOf(host?.querySelector('.bo-caret')) ??
         menuPointOf(sels?.[sels.length - 1]) ??
@@ -8889,7 +8901,7 @@ function EditorInner({
                 onInsert={(png) => {
                   setScreenClip(null);
                   void controller.current
-                    ?.insertImage(png, 'Screen clipping.png')
+                    ?.insertPicture(png, 'Screen clipping.png')
                     .then(() => focusDoc());
                 }}
                 onClose={() => {
@@ -9014,7 +9026,7 @@ function EditorInner({
                     const s = state.edit?.format.section;
                     if (s)
                       v.fitText(s.marginLeft / 20, (s.width - s.marginLeft - s.marginRight) / 20);
-                  } else if (c.kind === 'pages') v.showPagesAcross(c.across, c.down);
+                  } else if (c.kind === 'pages') v.showPagesAcross(c.across, c.down, true);
                   else v.setZoom(c.zoom);
                 }}
               />
@@ -9121,6 +9133,14 @@ function EditorInner({
                 openName={state.doc?.name ?? ''}
                 author={platform.auth.user?.name ?? ''}
                 pickFile={() => platform.files.openFile(['.docx', '.odt', '.doc'])}
+                recent={comparable.map((r) => ({
+                  name: r.name,
+                  read: () =>
+                    (platform.files.openPath?.(r.path) ?? Promise.resolve(null)).catch((e) => {
+                      fail('errors.open', e);
+                      return null;
+                    }),
+                }))}
                 onApply={(r) => void compareDocuments(r)}
                 onClose={closeDialog}
               />

@@ -272,6 +272,7 @@ impl Engine {
             r.format.section = section;
             r.format.table = None;
             r.story = Some(StoryState {
+                areas: None,
                 kind: if ne.endnote { "endnote" } else { "footnote" },
                 section: 0,
                 variant: HfVariant::Default,

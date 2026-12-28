@@ -724,6 +724,8 @@ export interface StoryState {
   linked: boolean;
   /** The section has a previous section to link to. */
   canLink: boolean;
+  /** Heights of the header and footer areas of the page (points), when they are known. */
+  areas?: [number, number];
   /** Objects of headers and footers beside the document text (points): never faded with it. */
   objects?: SelRect[];
   /** The text of a shape or text box in the open header or footer is being edited. */

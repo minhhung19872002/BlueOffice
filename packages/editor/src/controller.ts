@@ -138,6 +138,9 @@ export type DrawTool =
   | 'link'
   | 'select';
 
+/** Bytes of an object in the index text (U+FFFC in UTF-8). */
+const PICTURE_LEN = 3;
+
 export class DocController {
   private queue: Promise<unknown> = Promise.resolve();
   private dragPending: EditCommand | null = null;
@@ -410,6 +413,16 @@ export class DocController {
     const p = this.turn().then(() => this.insertImageNow(bytes, name));
     this.queue = p;
     return p;
+  }
+
+  /** A picture put in by hand stays selected, with its tools at hand. */
+  async insertPicture(bytes: Uint8Array, name: string): Promise<void> {
+    await this.atomic(async (s) => {
+      const at = (await s.insertImage(bytes, name))?.selection.focus;
+      if (!at?.offset) return;
+      const start = { para: at.para, offset: at.offset - PICTURE_LEN };
+      await s.run({ cmd: 'selectDrawing', selection: { anchor: start, focus: at } });
+    });
   }
 
   private async insertImageNow(bytes: Uint8Array, name: string): Promise<EditResult | null> {

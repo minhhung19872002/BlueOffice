@@ -3222,6 +3222,11 @@ export type SlideCommand =
   /** Take the shapes of another program's drawing (base64) onto the internal clipboard for
    * `paste`; `noClip` when it holds none. */
   | { cmd: 'takeDrawing'; drawing: string }
+  /** The copied slides as the presentation other programs take (answer: `clipboard.slides`). */
+  | { cmd: 'clipSlides' }
+  /** Take the slides another program copied (base64) onto the internal clipboard for `paste`;
+   * `noClip` when there are none. */
+  | { cmd: 'takeSlides'; slides: string }
   | { cmd: 'copySlides' | 'cutSlides'; indices?: number[] }
   | { cmd: 'adjust'; index: number; x: number; y: number; merge?: boolean }
   | {
@@ -4193,7 +4198,7 @@ export interface SlideEditResult {
   /** What the internal clipboard holds. */
   clip?: 'shapes' | 'slides';
   /** After copy / cut: content for the system clipboard (`png` and `drawing` in base64). */
-  clipboard?: { text: string; png?: string; drawing?: string };
+  clipboard?: { text: string; png?: string; drawing?: string; slides?: string };
   /** Transition of the current slide. */
   transition?: SlideTransitionInfo | null;
   /** Main animation sequence of the current slide. */
@@ -4577,6 +4582,8 @@ export interface ClipboardContent {
   document?: Uint8Array;
   /** Shapes, pictures, charts and tables as office programs share them (desktop). */
   drawing?: Uint8Array;
+  /** Whole slides as presentation programs share them (desktop). */
+  slides?: Uint8Array;
   /** Formats of the apps' own ({@link CLIP_MIME}). */
   own?: ClipboardOwn[];
 }
@@ -4590,6 +4597,8 @@ export interface ClipboardItems {
   rtf?: Uint8Array;
   /** The same as a drawing other office programs can edit; only the desktop can write it. */
   drawing?: Uint8Array;
+  /** Whole slides as presentation programs share them; only the desktop can write it. */
+  slides?: Uint8Array;
   /** Formats of the apps' own ({@link CLIP_MIME}); left out where the browser has none. */
   own?: ClipboardOwn[];
 }

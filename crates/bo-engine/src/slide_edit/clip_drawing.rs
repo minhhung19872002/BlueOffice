@@ -160,7 +160,7 @@ impl crate::Engine {
                 return None;
             }
             let r = bounds_of(&[box_of(n)?]);
-            let png = self.selection_png(slide, vec![id], r)?;
+            let png = self.selection_png(slide, Some(vec![id]), r)?;
             let png = crate::merge::base64_decode(&png)?;
             let id = canvas.picture("", "png", png)?;
             canvas.items.push(picture(n, &id, r));
@@ -279,9 +279,68 @@ impl crate::Engine {
                     text: super::clip::plain_text(nodes),
                     png: None,
                     drawing: None,
+                    slides: None,
                 });
             }
             _ => r.error = Some("noClip".into()),
+        }
+        Ok(r)
+    }
+
+    /// The answer to [`SlideCommand::ClipSlides`].
+    pub(super) fn clip_slides(&mut self) -> crate::Result<super::SlideEditResult> {
+        use base64::Engine as _;
+        let mut r = self.slide_command(SlideCommand::State)?;
+        let slides = match self.slide_clip.as_ref().map(|c| &c.kind) {
+            Some(ClipKind::Slides(_)) => (self.slide_clip_deck())
+                .and_then(|(deck, _)| bo_drawingml::clipboard::slides_out(&deck)),
+            _ => None,
+        };
+        match slides {
+            Some(b) => {
+                r.clipboard = Some(super::ClipboardOut {
+                    text: String::new(),
+                    png: None,
+                    drawing: None,
+                    slides: Some(base64::engine::general_purpose::STANDARD.encode(b)),
+                });
+            }
+            None => r.error = Some("noClip".into()),
+        }
+        Ok(r)
+    }
+
+    /// Put the slides of `bytes`, a presentation another program copied, on the slide
+    /// clipboard. `false`, and the clipboard stays, when there are none that can be read.
+    pub fn take_slide_package(&mut self, bytes: &[u8]) -> bool {
+        let Some(deck) = bo_drawingml::clipboard::slides_in(bytes) else {
+            return false;
+        };
+        let mut other = crate::Engine::new();
+        if other.open(&deck, "clipboard.pptx").is_err() {
+            return false;
+        }
+        let n = other.presentation().map_or(0, |p| p.slides.len());
+        let all = SlideCommand::CopySlides {
+            indices: Some((0..n).collect()),
+        };
+        if n == 0 || !other.slide_command(all).is_ok_and(|r| r.error.is_none()) {
+            return false;
+        }
+        let Some(clip) = other.take_slide_clip() else {
+            return false;
+        };
+        self.set_foreign_slide_clip(clip);
+        true
+    }
+
+    /// The answer to [`SlideCommand::TakeSlides`].
+    pub(super) fn take_slides(&mut self, slides: &str) -> crate::Result<super::SlideEditResult> {
+        let taken =
+            crate::merge::base64_decode(slides).is_some_and(|b| self.take_slide_package(&b));
+        let mut r = self.slide_command(SlideCommand::State)?;
+        if !taken {
+            r.error = Some("noClip".into());
         }
         Ok(r)
     }
@@ -395,6 +454,60 @@ mod tests {
         assert_eq!(a.presentation().unwrap().slides[0].data.shapes.len(), 0);
     }
 
+    /// The slides of every sample deck go out as other programs take them and come into another
+    /// deck with all their shapes.
+    #[test]
+    fn slides_through_the_shared_form() {
+        for name in [
+            "slide-shapes-groups",
+            "slide-text-bullets",
+            "slide-tables-merge",
+            "slide-charts-column",
+            "slide-smartart-process",
+            "slide-images-crop",
+            "slide-equation",
+            "slide-media-video",
+            "slide-anim-fly-wipe",
+            "slide-edit-slides",
+        ] {
+            let mut a = engine(name);
+            let n = a.presentation().unwrap().slides.len();
+            let r = run(
+                &mut a,
+                SlideCommand::CopySlides {
+                    indices: Some((0..n).collect()),
+                },
+            );
+            assert!(r.clipboard.unwrap().png.is_some(), "{name}");
+            let out = run(&mut a, SlideCommand::ClipSlides).clipboard.unwrap();
+            let data = out.slides.unwrap();
+            let bytes = crate::merge::base64_decode(&data).unwrap();
+            let pkg = bo_opc::Package::read(&bytes, &bo_opc::Limits::default()).unwrap();
+            assert!(pkg.part("/clipboard/presentation.xml").is_some());
+            assert!(!pkg
+                .parts()
+                .iter()
+                .any(|p| p.name.starts_with("/ppt/") || p.name.starts_with("/docProps/")));
+            let mut b = engine("slide-text-bullets");
+            let before = b.presentation().unwrap().slides.len();
+            let r = run(&mut b, SlideCommand::TakeSlides { slides: data });
+            assert_eq!(r.clip, Some("slides"));
+            run(&mut b, SlideCommand::Paste { keep_source: true });
+            let count = |e: &crate::Engine, i: usize| {
+                let s = &e.presentation().unwrap().slides[i];
+                (s.data.shapes.len(), s.notes.is_some())
+            };
+            assert_eq!(b.presentation().unwrap().slides.len(), before + n);
+            for i in 0..n {
+                assert_eq!(count(&b, 1 + i), count(&a, i), "{name} {i}");
+            }
+            let saved = b.save_pptx().unwrap();
+            let mut c = crate::Engine::with_bundled_fonts();
+            c.open(&saved, "b.pptx").unwrap();
+            assert_eq!(c.presentation().unwrap().slides.len(), before + n);
+        }
+    }
+
     #[test]
     fn what_is_no_drawing_leaves_the_clipboard() {
         let mut a = engine("slide-shapes-groups");
@@ -406,6 +519,11 @@ mod tests {
                 .slide_command(SlideCommand::TakeDrawing {
                     drawing: bad.into(),
                 })
+                .unwrap();
+            assert_eq!(r.error.as_deref(), Some("noClip"));
+            let slides = bad.into();
+            let r = a
+                .slide_command(SlideCommand::TakeSlides { slides })
                 .unwrap();
             assert_eq!(r.error.as_deref(), Some("noClip"));
         }

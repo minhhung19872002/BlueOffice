@@ -680,6 +680,14 @@ pub enum SlideCommand {
         /// The package, base64.
         drawing: String,
     },
+    /// The copied slides as the presentation other programs take (`clipboard.slides`).
+    ClipSlides,
+    /// Take the slides of a presentation another program copied (base64) onto the internal
+    /// clipboard, for `paste`; `noClip` when it holds none.
+    TakeSlides {
+        /// The package, base64.
+        slides: String,
+    },
     /// Copy slides (default: the current one).
     CopySlides {
         /// 0-based slide indices; `None` = the current slide.
@@ -1744,6 +1752,10 @@ pub struct ClipboardOut {
     /// The copied shapes as the drawing package office programs share, base64.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub drawing: Option<String>,
+    /// The copied slides as the presentation office programs share, base64; only the answer to
+    /// `clipSlides`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub slides: Option<String>,
 }
 
 /// Why a command was refused (codes the UI can translate).
@@ -1915,7 +1927,7 @@ struct Outcome {
     /// Shapes just copied: (slide, top-level ids, bounds, text) for the system clipboard.
     copied: Option<(usize, Vec<u32>, Rect, String)>,
     /// Slides just copied (text only).
-    copied_text: Option<String>,
+    copied_text: Option<(usize, String)>,
     /// Slide asked for by the `show` command.
     show: Option<usize>,
     /// Data asked for by `chartSource`.
@@ -4898,9 +4910,20 @@ impl Engine {
         if let SlideCommand::TakeDrawing { drawing } = &cmd {
             return self.take_drawing(drawing);
         }
+        if let SlideCommand::TakeSlides { slides } = &cmd {
+            return self.take_slides(slides);
+        }
+        if matches!(cmd, SlideCommand::ClipSlides) {
+            return self.clip_slides();
+        }
         // What is cut is drawn while it is still there.
-        let before_cut = match cmd {
+        let before_cut = match &cmd {
             SlideCommand::Cut => self.slide_command(SlideCommand::Copy)?.clipboard,
+            SlideCommand::CutSlides { indices } => {
+                let indices = indices.clone();
+                self.slide_command(SlideCommand::CopySlides { indices })?
+                    .clipboard
+            }
             _ => None,
         };
         let is_copy = matches!(cmd, SlideCommand::Copy);
@@ -4964,6 +4987,8 @@ impl Engine {
                 | SlideCommand::SaveFormat { .. }
                 | SlideCommand::ExportFile { .. }
                 | SlideCommand::TakeDrawing { .. }
+                | SlideCommand::TakeSlides { .. }
+                | SlideCommand::ClipSlides
                 | SlideCommand::SaveThemeFile
                 | SlideCommand::Inspect
                 | SlideCommand::DocProperties
@@ -5757,7 +5782,7 @@ impl Engine {
                     if v.is_empty() {
                         out.error = Some("noSlide".into());
                     } else {
-                        out.copied_text = Some(slides_text(pres, &v));
+                        out.copied_text = Some((v[0], slides_text(pres, &v)));
                         *clipboard = Some(clip::Clip {
                             deck,
                             kind: clip::ClipKind::Slides(
@@ -6160,10 +6185,11 @@ impl Engine {
             r.show = self.slide_show(i);
         }
         r.clipboard = match (copied, copied_text) {
-            (Some(_), _) if before_cut.is_some() => before_cut,
+            (Some(_), _) | (_, Some(_)) if before_cut.is_some() => before_cut,
             (Some((slide, ids, bounds, text)), _) => Some(ClipboardOut {
                 text,
-                png: self.selection_png(slide, ids, bounds),
+                png: self.selection_png(slide, Some(ids), bounds),
+                slides: None,
                 drawing: (if is_copy {
                     self.slide_clip_drawing()
                 } else {
@@ -6174,10 +6200,11 @@ impl Engine {
                     base64::engine::general_purpose::STANDARD.encode(b)
                 }),
             }),
-            (None, Some(text)) => Some(ClipboardOut {
+            (None, Some((slide, text))) => Some(ClipboardOut {
                 text,
-                png: None,
+                png: self.slide_png(slide),
                 drawing: None,
+                slides: None,
             }),
             _ => None,
         };
@@ -6185,9 +6212,26 @@ impl Engine {
         Ok(r)
     }
 
-    /// PNG (base64) of some top-level shapes of a slide, cropped to `bounds`,
-    /// at 2 px per point (system clipboard picture).
-    fn selection_png(&mut self, slide: usize, ids: Vec<u32>, bounds: Rect) -> Option<String> {
+    /// A whole slide as [`Self::selection_png`] draws a part of it.
+    fn slide_png(&mut self, slide: usize) -> Option<String> {
+        let size = &self.pres.as_ref()?.slide_size;
+        let page = Rect {
+            x: 0.0,
+            y: 0.0,
+            w: size.cx as f64 / geom::EMU_PT,
+            h: size.cy as f64 / geom::EMU_PT,
+        };
+        self.selection_png(slide, None, page)
+    }
+
+    /// PNG (base64) of some top-level shapes of a slide (`None`: all of it), cropped to
+    /// `bounds`, at 2 px per point (system clipboard picture).
+    fn selection_png(
+        &mut self,
+        slide: usize,
+        ids: Option<Vec<u32>>,
+        bounds: Rect,
+    ) -> Option<String> {
         use base64::Engine as _;
         const SCALE: f64 = 2.0;
         let pres = self.pres.as_ref()?;
@@ -6196,7 +6240,7 @@ impl Engine {
             return None;
         }
         let opts = bo_pptx::RenderOptions {
-            only: Some(ids),
+            only: ids,
             ..bo_pptx::RenderOptions::default()
         };
         let page =

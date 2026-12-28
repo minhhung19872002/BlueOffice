@@ -659,7 +659,7 @@ const CLIP_MARK = 'data-bo-slide-clip';
 function isOwnCopy(ctrl: SlideController, sys: ClipboardContent): boolean {
   const mark = sys.html ? new RegExp(`${CLIP_MARK}="([^"]+)"`).exec(sys.html)?.[1] : undefined;
   // Shapes without our mark are those of another program, whatever their text.
-  return !(sys.drawing && !mark) && ctrl.isOwnClip(mark, sys.text);
+  return !((sys.drawing || sys.slides) && !mark) && ctrl.isOwnClip(mark, sys.text);
 }
 
 /** The ways the clipboard can be pasted: `sys` is null when it is a copy of this presentation. */
@@ -670,7 +670,7 @@ function pasteWays(ctrl: SlideController, sys: ClipboardContent | null): PasteSp
     if (copy && ctrl.last?.clip === 'shapes') return slidePasteChoices(copy);
   }
   const picture = sys?.image ? (['picture'] as const) : [];
-  if (sys?.drawing) return ['theme', 'keep', ...picture];
+  if (sys?.drawing || sys?.slides) return ['theme', 'keep', ...picture];
   return [...picture, ...(sys?.text?.trim() ? (['text'] as const) : [])];
 }
 
@@ -2380,8 +2380,14 @@ function SlideEditorInner({
         const cb = platform.clipboard;
         const png = c.png ? fromBase64(c.png) : undefined;
         const drawing = c.drawing ? fromBase64(c.drawing) : undefined;
+        // Made only where it can be written: it takes a while.
+        const deck =
+          kind === 'slides' && cb.direct
+            ? (await ctrl.query({ cmd: 'clipSlides' }))?.clipboard?.slides
+            : undefined;
+        const slides = deck ? fromBase64(deck) : undefined;
         await (cb.writeItems
-          ? cb.writeItems({ text: c.text, html, png, drawing })
+          ? cb.writeItems({ text: c.text, html, png, drawing, slides })
           : cb.writeHtml(html, c.text));
       } catch {
         /* no system clipboard: the internal copy still works */
@@ -2416,10 +2422,19 @@ function SlideEditorInner({
     [ctrl, fail],
   );
 
-  /** The shapes another program or window copied go onto the internal clipboard; `true`: they
+  /** The slides or shapes another program or window copied go onto the internal clipboard; `true`: they
    * are there. */
   const takeDrawing = useCallback(
     async (sys: ClipboardContent) => {
+      if (sys.slides) {
+        const r = await ctrl.query({ cmd: 'takeSlides', slides: toBase64(sys.slides) });
+        if (r && !r.error) {
+          ctrl.rememberShapesCopy(null);
+          setShapesCopy(null);
+          ctrl.newClipMark('\0');
+          return true;
+        }
+      }
       if (!sys.drawing) return false;
       const r = await ctrl.query({ cmd: 'takeDrawing', drawing: toBase64(sys.drawing) });
       if (!r || r.error) return false;
@@ -2438,7 +2453,9 @@ function SlideEditorInner({
     async (read: ClipboardContent | null) => {
       const sys = read;
       const external =
-        sys && (sys.drawing || sys.image || sys.text?.trim()) && !isOwnCopy(ctrl, sys);
+        sys &&
+        (sys.slides || sys.drawing || sys.image || sys.text?.trim()) &&
+        !isOwnCopy(ctrl, sys);
       if (!sys || !external || (await takeDrawing(sys))) {
         // The engine refuses (noClip) when its clipboard is empty.
         const r = await ctrl.run({ cmd: 'paste' });
@@ -2494,7 +2511,8 @@ function SlideEditorInner({
     async (c: PasteSpecialChoice, sys: ClipboardContent | null) => {
       const copy = ctrl.shapesCopy;
       if (c === 'theme' || c === 'keep') {
-        if (sys?.drawing && !isOwnCopy(ctrl, sys) && !(await takeDrawing(sys))) return;
+        if ((sys?.drawing || sys?.slides) && !isOwnCopy(ctrl, sys) && !(await takeDrawing(sys)))
+          return;
         await ctrl.run({ cmd: 'paste', keepSource: c === 'keep' });
       } else if (c === 'picture') {
         const png = sys?.image ?? (copy?.png ? fromBase64(copy.png) : undefined);
@@ -4012,12 +4030,28 @@ function SlideEditorInner({
           await ctrl.copy({ cmd: 'cutSlides', indices: selectedSlides() }, toSystem);
         }),
     });
-    simple('slide.paste', { cmd: 'paste' }, (s) => s.hasDeck && s.clip === 'slides');
-    simple(
-      'slide.pasteKeep',
-      { cmd: 'paste', keepSource: true },
-      (s) => s.hasDeck && s.clip === 'slides',
-    );
+    // The slides of another program or window are newer than those copied here.
+    for (const [id, keepSource] of [
+      ['slide.paste', undefined],
+      ['slide.pasteKeep', true],
+    ] as const) {
+      reg.register({
+        id,
+        isEnabled: (s) => s.hasDeck && (s.clip === 'slides' || !!platform.clipboard.direct),
+        run: () =>
+          guard(async () => {
+            const sys = platform.clipboard.direct
+              ? await ctrl.clipboardForPaste(async () =>
+                  platform.clipboard.read?.().catch(() => undefined),
+                )
+              : null;
+            if (sys?.slides && !isOwnCopy(ctrl, sys)) await takeDrawing(sys);
+            if (ctrl.last?.clip === 'slides' || sys?.slides) {
+              await ctrl.run({ cmd: 'paste', keepSource });
+            }
+          }),
+      });
+    }
 
     // Slides.
     simple('slide.new', { cmd: 'addSlide' }, deck, 'Ctrl+M');
@@ -4919,6 +4953,7 @@ function SlideEditorInner({
     ctrl,
     pickColor,
     toSystem,
+    takeDrawing,
     pasteFrom,
     audience,
     showCache,
@@ -6308,7 +6343,16 @@ function SlideEditorInner({
   };
   /** The menu of the slide panel: only slides are pasted there. */
   const openThumbMenu = async (at: { x: number; y: number }) => {
-    const offer = ctrl.last?.clip === 'slides' ? await pasteOffer() : null;
+    const found = await pasteOffer();
+    const { clip } = found ?? {};
+    const offer =
+      clip && !isOwnCopy(ctrl, clip)
+        ? clip.slides
+          ? found
+          : null
+        : ctrl.last?.clip === 'slides'
+          ? found
+          : null;
     slideMenu.open({ ...at, context: 'thumbnail', offer });
   };
   /** Opens a menu; the text menu of an edited text first looks the word at the caret up. */

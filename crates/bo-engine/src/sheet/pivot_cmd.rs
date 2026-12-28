@@ -58,6 +58,7 @@ pub struct PivotFilterSpec {
 }
 
 /// A value that is there, `null` included (absent = `None`).
+#[allow(clippy::option_option)] // "left as it is" vs "taken away"
 fn given<'de, D: serde::Deserializer<'de>, V: Deserialize<'de>>(
     d: D,
 ) -> std::result::Result<Option<Option<V>>, D::Error> {
@@ -65,6 +66,7 @@ fn given<'de, D: serde::Deserializer<'de>, V: Deserialize<'de>>(
 }
 
 /// Settings of one row / column field; those left out stay as they are.
+#[allow(clippy::option_option)] // "left as it is" vs "taken away"
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PivotFieldSpec {

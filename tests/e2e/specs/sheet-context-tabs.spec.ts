@@ -71,7 +71,7 @@ test('a report is renamed, set up and spread over sheets by its filter', async (
   const tabs = page.locator('[data-testid^="sheet-tab-"][role="tab"]');
   const before = await tabs.count();
   await command(page, 'pivot.options').locator('xpath=following-sibling::button[1]').click();
-  await page.getByRole('menuitem', { name: /Report Filter Pages/ }).click();
+  await page.getByRole('button', { name: /Report Filter Pages/ }).click();
   await page.getByTestId('pivot-pages-ok').click();
   await expect.poll(() => tabs.count()).toBeGreaterThan(before);
   await titleBar(page, 'edit.undo').click();
@@ -129,6 +129,17 @@ test('a chart is coloured, described and sized on its Format tab', async ({ page
   await page.getByTestId('chart-element-box').selectOption('chartArea');
   await page.locator('[data-testid^="chart-shape-styles-strip-"]').nth(1).click();
   await expect(titleBar(page, 'edit.undo')).toBeEnabled();
+
+  // Chart 2 is drawn as a line: its series has a weight.
+  await page.getByTestId('chart-element-box').selectOption('series.0');
+  const outline = page
+    .getByRole('tabpanel')
+    .getByRole('button', { name: 'Shape Outline', exact: true });
+  await outline.click();
+  await page.getByTestId('chart-weight-4.5').click();
+  await outline.click();
+  await expect(page.getByTestId('chart-weight-4.5')).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('Escape');
 
   await command(page, 'chart.altText').click();
   const alt = page.getByRole('dialog').getByRole('textbox');

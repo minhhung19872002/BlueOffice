@@ -1989,6 +1989,8 @@ export interface DocChartInfo {
   legend: Exclude<SlideLegend, 'none'> | null;
   data: SlideChartData;
   embedded: boolean;
+  /** Its workbook cannot be changed (encrypted, another format): the data is read only. */
+  locked?: boolean;
   /** Frame size in points. */
   width: number;
   height: number;
@@ -4004,6 +4006,8 @@ export interface SlideChartInfo {
   legend: Exclude<SlideLegend, 'none'> | null;
   data: SlideChartData;
   embedded: boolean;
+  /** Its workbook cannot be changed (encrypted, another format): the data is read only. */
+  locked?: boolean;
   /** The chart's elements and their options (`null` for chartex charts; CORE-CHART-005). */
   elements?: import('./chartElements').ChartElementsInfo | null;
 }

@@ -184,6 +184,8 @@ const FALLBACKS: &[(&str, &[&str])] = &[
     // Common presentation theme fonts without a metric-compatible substitute:
     // nearest bundled sans / serif design.
     ("aptos", &["carlito"]),
+    ("aptos display", &["carlito"]),
+    ("aptos narrow", &["carlito"]),
     ("segoe ui", &["carlito", "liberation sans"]),
     ("verdana", &["liberation sans", "arimo"]),
     ("tahoma", &["liberation sans", "arimo"]),
@@ -210,6 +212,16 @@ const FALLBACKS: &[(&str, &[&str])] = &[
     ("meiryo", CJK_SANS),
     ("microsoft yahei", CJK_SANS),
     ("微软雅黑", CJK_SANS),
+];
+
+/// Mean width of the text of a family beside that of Carlito, which stands in for it:
+/// (family, regular and italic, bold). One factor per style, measured on the lines the
+/// reference word processor sets (layout round 19: 24 lines each of Vietnamese and English;
+/// single lines differ from it by up to 1.7 %).
+const STAND_IN_WIDTHS: &[(&str, f32, f32)] = &[
+    ("aptos", 1.043, 1.072),
+    ("aptos display", 0.970, 0.997),
+    ("aptos narrow", 0.957, 0.968),
 ];
 
 /// Installed East Asian serif (Mincho / Song) faces, then sans ones.
@@ -571,6 +583,22 @@ impl FontManager {
         let em = f32::from(info.units_per_em.max(1));
         let (a, d, g) = info.line_metrics();
         (a / em, d / em, g / em)
+    }
+
+    /// Factor for the advances of `face` in a run that asked for `family`: 1, unless Carlito
+    /// stands in for a wider or narrower family without a metric-compatible substitute.
+    #[must_use]
+    pub fn stand_in_width(&self, family: &str, face: FaceId, bold: bool) -> f32 {
+        if self.info(face).family != "Carlito" {
+            return 1.0;
+        }
+        STAND_IN_WIDTHS
+            .iter()
+            .find(|(f, ..)| f.eq_ignore_ascii_case(family))
+            .map_or(
+                1.0,
+                |&(_, regular, heavy)| if bold { heavy } else { regular },
+            )
     }
 
     /// Raw font file bytes and collection index (for PDF embedding).

@@ -723,6 +723,7 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `slide.background` | Bluestar — tự vẽ (`custom.tsx` ColorSlideBackground) |
 | `slide.bold` | Bluestar — tự vẽ (`custom.tsx` ColorSlideBold) |
 | `slide.charSpacing` | Bluestar — tự vẽ (`custom.tsx` ColorSlideCharSpacing) |
+| `slide.chartTemplate` | Bluestar — tự vẽ (`custom.tsx` ColorSlideChartTemplate) |
 | `slide.check` | Bluestar — tự vẽ (`custom.tsx` ColorSlideCheck) |
 | `slide.clock` | Bluestar — tự vẽ (`custom.tsx` ColorSlideClock) |
 | `slide.columns` | Bluestar — tự vẽ (`custom.tsx` ColorSlideColumns) |
@@ -733,6 +734,8 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `slide.date` | Bluestar — tự vẽ (`custom.tsx` ColorSlideDate) |
 | `slide.delete` | Lucide (ISC) `Trash` |
 | `slide.duplicate` | Lucide (ISC) `CopyPlus` |
+| `slide.editPoints` | Bluestar — tự vẽ (`custom.tsx` ColorSlideEditPoints) |
+| `slide.editText` | Bluestar — tự vẽ (`custom.tsx` ColorSlideEditText) |
 | `slide.effectOptions` | Bluestar — tự vẽ (`custom.tsx` ColorSlideEffectOptions) |
 | `slide.effects` | Bluestar — tự vẽ (`custom.tsx` ColorSlideEffects) |
 | `slide.emphasis` | Bluestar — tự vẽ (`custom.tsx` ColorSlideEmphasis) |
@@ -740,6 +743,7 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `slide.exit` | Bluestar — tự vẽ (`custom.tsx` ColorSlideExit) |
 | `slide.exportVideo` | Bluestar — tự vẽ (`custom.tsx` ColorSlideExportVideo) |
 | `slide.fill` | Bluestar — tự vẽ (`custom.tsx` ColorSlideFill) |
+| `slide.formatObject` | Bluestar — tự vẽ (`custom.tsx` ColorSlideFormatObject) |
 | `slide.fromOutline` | Lucide (ISC) `ListPlus` |
 | `slide.headerFooter` | Bluestar — tự vẽ (`custom.tsx` ColorSlideHeaderFooter) |
 | `slide.help` | Bluestar — tự vẽ (`custom.tsx` ColorSlideHelp) |
@@ -786,6 +790,7 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `slide.select` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSelect) |
 | `slide.shadow` | Bluestar — tự vẽ (`custom.tsx` ColorSlideShadow) |
 | `slide.shortcuts` | Bluestar — tự vẽ (`custom.tsx` ColorSlideShortcuts) |
+| `slide.sizePosition` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSizePosition) |
 | `slide.sound` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSound) |
 | `slide.strike` | Bluestar — tự vẽ (`custom.tsx` ColorSlideStrike) |
 | `slide.textDirection` | Bluestar — tự vẽ (`custom.tsx` ColorSlideTextDirection) |

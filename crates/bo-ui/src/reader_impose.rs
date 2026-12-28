@@ -208,6 +208,7 @@ pub fn plan(
                 order,
                 border,
                 margin,
+                typed: custom.is_some(),
             };
             multiple(pages, &size, view, area, &g, o)
         }
@@ -317,6 +318,8 @@ struct Grid {
     order: PageOrder,
     border: bool,
     margin: f32,
+    /// The columns and rows were typed: they stay as they are.
+    typed: bool,
 }
 
 fn multiple(
@@ -337,9 +340,14 @@ fn multiple(
         let cell = (a.0 / cols as f32, a.1 / rows as f32);
         (cell.0 / first.0.max(0.01)).min(cell.1 / first.1.max(0.01))
     };
-    let turned = o.auto_rotate && c != r && scale_of(r, c, (area.1, area.0)) > scale_of(c, r, area);
+    // Two on a landscape sheet stand side by side.
+    let swap = o.auto_rotate && !g.typed && scale_of(r, c, area) > scale_of(c, r, area);
+    let best = scale_of(c, r, area).max(if swap { scale_of(r, c, area) } else { 0.0 });
+    let turned = o.auto_rotate && c != r && scale_of(r, c, (area.1, area.0)) > best;
     let (cols, rows, sheet) = if turned {
         (r, c, (area.1, area.0))
+    } else if swap {
+        (r, c, area)
     } else {
         (c, r, area)
     };
@@ -584,6 +592,21 @@ mod tests {
         // Each takes about half the sheet's height and is drawn landscape (turned).
         assert!(a.dest[2] > a.dest[3]);
         assert!(a.dest[3] < 400.0 && a.dest[3] > 380.0);
+    }
+
+    #[test]
+    fn two_pages_stand_side_by_side_on_landscape_paper() {
+        let o = opts(PrintLayout::Multiple {
+            per_sheet: 2,
+            order: PageOrder::Horizontal,
+            border: false,
+            margin: 0.0,
+            custom: None,
+        });
+        let s = plan(&[0, 1], &|_| LETTER, None, (LETTER.1, LETTER.0), &o);
+        let (a, b) = (s[0].items[0], s[0].items[1]);
+        assert!(!a.turn && !b.turn);
+        assert!(a.dest[0] < b.dest[0] && a.dest[3] > 500.0, "{a:?} {b:?}");
     }
 
     #[test]

@@ -121,8 +121,8 @@ pub(crate) fn place(s: &mut OdpShape, e: &Element, from: (i64, i64), to: (i64, i
     (s.flip_h, s.flip_v) = (w.round() < 0.0, h.round() < 0.0);
     (s.cx, s.cy) = (w.abs().round() as i64, h.abs().round() as i64);
     let centre = (
-        (from.0 as f64 + to.0 as f64) / 2.0,
-        (from.1 as f64 + to.1 as f64) / 2.0,
+        f64::midpoint(from.0 as f64, to.0 as f64),
+        f64::midpoint(from.1 as f64, to.1 as f64),
     );
     s.x = (centre.0 - w.abs() / 2.0).round() as i64;
     s.y = (centre.1 - h.abs() / 2.0).round() as i64;

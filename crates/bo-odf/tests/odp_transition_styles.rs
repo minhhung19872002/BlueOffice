@@ -11,13 +11,14 @@ fn edited(odp: &[u8], edit: impl Fn(String) -> String) -> Vec<u8> {
     let mut new = zip::ZipWriter::new(Cursor::new(Vec::new()));
     for i in 0..old.len() {
         let mut file = old.by_index(i).unwrap();
+        let name = file.name().unwrap().into_owned();
         let mut data = Vec::new();
         file.read_to_end(&mut data).unwrap();
-        if file.name() == "content.xml" {
+        if name == "content.xml" {
             data = edit(String::from_utf8(data).unwrap()).into_bytes();
         }
         let options = zip::write::SimpleFileOptions::default();
-        new.start_file(file.name(), options).unwrap();
+        new.start_file(name, options).unwrap();
         new.write_all(&data).unwrap();
     }
     new.finish().unwrap().into_inner()

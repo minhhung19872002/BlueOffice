@@ -38,6 +38,44 @@ fn steps(mut l: Vec<f32>) -> Vec<f32> {
     out
 }
 
+/// Rows of boxes right over each other at the end of the same long lines (a form with text
+/// beside its boxes) are one grid: the text beside them goes on from one to the next.
+fn stacked(sets: &mut Vec<(Vec<usize>, Vec<usize>)>, h: &[Ruling], v: &[Ruling]) {
+    // Left and right end, top and bottom; only those with an open left side.
+    let extent = |(hs, vs): &(Vec<usize>, Vec<usize>)| -> Option<Rect> {
+        let low = |l: &mut dyn Iterator<Item = f32>| l.reduce(f32::min);
+        let high = |l: &mut dyn Iterator<Item = f32>| l.reduce(f32::max);
+        let from = low(&mut hs.iter().map(|&k| h[k].from))?;
+        let to = high(&mut hs.iter().map(|&k| h[k].to))?;
+        let first = low(&mut vs.iter().map(|&k| v[k].at))?;
+        let top = low(&mut hs.iter().map(|&k| h[k].at))?;
+        let bottom = high(&mut hs.iter().map(|&k| h[k].at))?;
+        (hs.len() > 1 && first - from > 100.0).then_some([from, top, to, bottom])
+    };
+    let mut k = 0;
+    while k < sets.len() {
+        let over = extent(&sets[k]).and_then(|a| {
+            (0..sets.len()).filter(|j| *j != k).find(|&j| {
+                extent(&sets[j]).is_some_and(|b| {
+                    let gap = b[1] - a[3];
+                    (a[0] - b[0]).abs() < 3.0
+                        && (a[2] - b[2]).abs() < 3.0
+                        && (0.0..16.0).contains(&gap)
+                })
+            })
+        });
+        let Some(j) = over else {
+            k += 1;
+            continue;
+        };
+        let (hs, vs) = std::mem::take(&mut sets[j]);
+        sets[k].0.extend(hs);
+        sets[k].1.extend(vs);
+        sets.remove(j);
+        k = 0;
+    }
+}
+
 /// Take the grids out of the page's ruling lines.
 pub(crate) fn grids(h: &mut Vec<Ruling>, v: &mut Vec<Ruling>) -> Vec<Grid> {
     let n = h.len();
@@ -67,7 +105,9 @@ pub(crate) fn grids(h: &mut Vec<Ruling>, v: &mut Vec<Ruling>) -> Vec<Grid> {
     }
     let (mut used_h, mut used_v) = (vec![false; n], vec![false; v.len()]);
     let mut out = Vec::new();
-    for (hs, vs) in sets.into_values() {
+    let mut sets: Vec<(Vec<usize>, Vec<usize>)> = sets.into_values().collect();
+    stacked(&mut sets, h, v);
+    for (hs, vs) in sets {
         if hs.len() < 2 || vs.is_empty() {
             continue;
         }

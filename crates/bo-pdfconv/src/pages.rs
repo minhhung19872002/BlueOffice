@@ -172,6 +172,12 @@ fn parts(doc: &mut PdfDocument, index: usize, form: &[FormField]) -> Result<Part
     }
     let ticked = |b: &Rect| small(b) && ticks.iter().any(|t| near(*t, *b, 1.0));
     boxes.retain(|b| !ticked(b));
+    // The mitred corners at the ends of a line are no drawing.
+    boxes.retain(|b| {
+        let tiny = b[2] - b[0] < 2.0 && b[3] - b[1] < 2.0;
+        let line = |r: &Ruling| near([r.from, r.at, r.to, r.at], *b, 1.0);
+        !(tiny && raw.h.iter().any(line))
+    });
     // Lines to write on in a table stay in it only as text does; their cells keep the room.
     raw.v.retain(|r| !ticked(&[r.at, r.from, r.at, r.to]));
     raw.h.retain(|r| {
@@ -465,13 +471,18 @@ pub fn analyse(
     };
     let size = all.first().map_or((595.0, 842.0), |p| p.size);
     let margins = margins(size, &all, &items);
+    let aside = if flow {
+        mirrored(&all, &items)
+    } else {
+        [0.0; 2]
+    };
     let mut out = Document {
         margins,
         first_number,
         ..Document::default()
     };
     let mut gutters = Vec::new();
-    for ((p, (_, items)), m) in all.into_iter().zip(items).zip(marks) {
+    for (n, ((p, (_, items)), m)) in all.into_iter().zip(items).zip(marks).enumerate() {
         let same = (p.size.0 - size.0).abs() < 2.0;
         let (x0, x1) = if same {
             (margins[0], p.size.0 - margins[2])
@@ -481,11 +492,12 @@ pub fn analyse(
                 (r[0].max(14.0), r[2].min(p.size.0 - 14.0))
             })
         };
+        let aside = if same { aside[n % 2] } else { 0.0 };
         out.pages.push(Sheet {
             size: p.size,
             header: strip(m.top, x0, x1),
             footer: strip(m.bottom, x0, x1),
-            zones: zones(items, x0, x1, &mut gutters),
+            zones: zones(items, x0 + aside, x1 + aside, &mut gutters),
             turned: p.turned,
             ground: p.ground,
             behind: p.behind,
@@ -569,6 +581,45 @@ fn hyphens(all: &mut [Parts]) {
             }
         }
     }
+}
+
+/// How far the text of the first, third … and of the second, fourth … pages stands to the
+/// right of the other ones: books have the wide margin at the binding.
+fn mirrored(all: &[Parts], items: &[(f32, Vec<Item>)]) -> [f32; 2] {
+    let edge = |l: &[Item]| -> Option<f32> {
+        let mut n: HashMap<i32, usize> = HashMap::new();
+        for i in l {
+            if let Item::Text(s) = i {
+                *n.entry((s.rect[0] / 2.0).round() as i32).or_default() += 1;
+            }
+        }
+        let (x, k) = n.into_iter().max_by_key(|(x, k)| (*k, -*x))?;
+        (k >= 8).then_some(x as f32 * 2.0)
+    };
+    let mut sides = [Vec::new(), Vec::new()];
+    for (n, (p, (_, l))) in all.iter().zip(items).enumerate() {
+        if (p.size.0 - all[0].size.0).abs() < 2.0 {
+            sides[n % 2].extend(edge(l));
+        }
+    }
+    let mut at = [0.0; 2];
+    for (at, l) in at.iter_mut().zip(&mut sides) {
+        l.sort_by(f32::total_cmp);
+        let Some(&m) = l.get(l.len() / 2) else {
+            return [0.0; 2];
+        };
+        let same = l.iter().filter(|x| (**x - m).abs() < 4.5).count();
+        if l.len() < 2 || same * 3 < l.len() * 2 {
+            return [0.0; 2];
+        }
+        *at = m;
+    }
+    let least = at[0].min(at[1]);
+    let by = at.map(|x| x - least);
+    if by.iter().any(|d| *d > 130.0) || by.iter().all(|d| *d < 8.0) {
+        return [0.0; 2];
+    }
+    by
 }
 
 /// Margins of the text, from the pages of the size of the first one.

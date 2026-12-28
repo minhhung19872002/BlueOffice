@@ -19,6 +19,9 @@ const GAP: f64 = 6.4;
 /// Height of the band with the name of a group of a treemap in ems.
 const BAND: f64 = 2.05;
 const WHITE: Rgba = Rgba(255, 255, 255, 255);
+/// Size of the keys of a legend and from one to its name, whatever the size of the text.
+const KEY: f64 = 7.1;
+const NEAR: f64 = 3.8;
 
 /// From the bottom of the title to the plot (a funnel begins 27.4 pt down, under 14 pt).
 pub(super) const UNDER_TITLE: f64 = 3.3;
@@ -38,7 +41,7 @@ pub(super) fn legend_row(
     out: &mut Vec<Command>,
 ) -> Option<f64> {
     let (font, ink) = of(look, Words::Legend, font, TEXT);
-    let (key, near, far) = (0.79 * font, 0.44 * font, 0.82 * font);
+    let (key, near, far) = (KEY, NEAR, 7.3);
     let widths: Vec<f64> = entries
         .iter()
         .map(|e| text_width_in(label, &e.0, font, ink))
@@ -48,11 +51,11 @@ pub(super) fn legend_row(
     if entries.is_empty() || whole > w - 2.0 * EDGE {
         return None;
     }
-    // Measured on charts of 576 × 288 pt of four kinds.
+    // Measured on charts of 576 × 288 pt of four kinds at 9 pt, and at 12 pt on slides.
     let (mid, rest) = if below {
-        (edge - 1.32 * font, edge - 3.2 * font)
+        (edge - 12.0, edge - 28.8)
     } else {
-        (edge + 1.26 * font, edge + 3.1 * font)
+        (edge + 11.4, edge + 27.9)
     };
     let mut x = (w - whole) / 2.0;
     legend_box(look, [x, mid, x + whole, mid], out);
@@ -84,7 +87,7 @@ pub(super) fn legend_column(
         return [l, t, r, b];
     }
     let (font, ink) = of(look, Words::Legend, font, TEXT);
-    let (key, near) = (0.79 * font, 0.44 * font);
+    let (key, near) = (KEY, NEAR);
     let names = entries
         .iter()
         .fold(0.0_f64, |m, e| m.max(text_width_in(label, &e.0, font, ink)))
@@ -1179,10 +1182,9 @@ fn sunburst(
                 continue;
             }
             let ink = match look.ex.as_ref().filter(|_| own.is_none()) {
-                Some(ex) => ex.inside(color(None, 0)),
-                None => ink,
+                Some(ex) => ex.inside_ring(color(None, 0), fill),
+                None => readable(ink, fill),
             };
-            let ink = readable(ink, fill);
             // Outwards on the right, inwards on the left.
             let turn = mid
                 + std::f64::consts::FRAC_PI_2

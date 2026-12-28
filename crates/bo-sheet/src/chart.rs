@@ -2679,7 +2679,8 @@ fn draw_body(
         .iter()
         .all(|(p, _)| p.kind == ChartKind::Bar && p.bar_dir.as_deref() == Some("bar"));
     let table = chart.axes.data_table.then(|| {
-        let room = [left, right, bottom, h];
+        let titled = chart.x_title.as_deref().is_some_and(|t| !t.is_empty());
+        let room = ([left0, left, right, bottom, h], titled);
         data_table::set(&plots, room, chart, font, look, locale, label)
     });
     let mut under = chart.axes.clone();
@@ -3626,7 +3627,13 @@ fn draw_xy_plain(
             } else {
                 0.0
             };
-            let right = r - vals / 2.0;
+            // The table reaches as far beyond the plot whatever the numbers are.
+            let last = if axes.data_table {
+                0.76 * font
+            } else {
+                vals / 2.0
+            };
+            let right = r - last;
             let below = if val_labels { level } else { 0.0 };
             return (
                 (right - beside_labels(right - l, names, names_at)).max(look.plot_left),
@@ -4802,8 +4809,8 @@ fn draw_xy_plain(
                         .fold(0.0_f64, |w, t| w.max(formula_width(t, font, label)));
                     let right = x - 2.0 * LABEL_GAP;
                     // At least 6 pt under the upper end of the plot (measured on two exponential
-                    // lines that end above it).
-                    let mut mid = y.max(pt + 2.0 * LABEL_GAP + half);
+                    // lines that end above it), and not below its lower end (on two that end there).
+                    let mut mid = y.min(pb - half).max(pt + 2.0 * LABEL_GAP + half);
                     while let Some(m) = trend_labels
                         .iter()
                         .find(|m: &&f64| (**m - mid).abs() < 2.0 * half)

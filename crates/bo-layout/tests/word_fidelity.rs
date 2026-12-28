@@ -718,6 +718,72 @@ fn a_number_takes_the_look_of_the_paragraph_mark() {
     assert!(near(number(Some(look(40, false)), look(24, false)).1, 12.0));
 }
 
+/// A number ends at the first line's indent or has its middle there (§17.9.7 lvlJc), a space
+/// after it counted in; its tab may stop at the left indent (measured, layout round 20).
+#[test]
+fn a_number_stands_at_the_indent_as_its_level_says() {
+    let places = |align: Alignment, suffix: &str, first: i32| {
+        let mut item = para("text", 0, 0, SINGLE);
+        if let Block::Paragraph(p) = &mut item {
+            p.props.num = Some(NumRef { num_id: 1, ilvl: 0 });
+            p.props.indent_left = Some(Twips(1440));
+            p.props.indent_first_line = Some(Twips(first));
+        }
+        let mut d = doc(vec![item]);
+        d.numbering = Numbering {
+            abstracts: vec![AbstractNum {
+                id: 0,
+                levels: vec![Level {
+                    ilvl: 0,
+                    start: 1,
+                    format: NumFormat::None,
+                    text: "(viii)".into(),
+                    align,
+                    ppr: ParaProps::default(),
+                    rpr: RunProps::default(),
+                    restart: None,
+                    suffix: suffix.into(),
+                    pstyle: None,
+                    is_lgl: false,
+                    picture: None,
+                }],
+            }],
+            nums: vec![Num {
+                id: 1,
+                abstract_id: 0,
+                start_overrides: Vec::new(),
+            }],
+            ..Numbering::default()
+        };
+        let l = run(&d);
+        let f = &lines(&l, 0)[0].fragments;
+        let text = f.iter().find(|f| f.text.starts_with("text")).unwrap();
+        // From the left indent of a page with 72 pt margins.
+        (f[0].x - 144.0, text.x - 144.0)
+    };
+    let at = |got: (f32, f32), want: (f32, f32)| {
+        assert!(
+            (got.0 - want.0).abs() < 0.1 && (got.1 - want.1).abs() < 0.1,
+            "{got:?}, not {want:?}"
+        );
+    };
+    // "(viii)" is 24 pt wide, a space 3 pt.
+    let (w, sp) = (23.99, 3.0);
+    at(places(Alignment::Left, "nothing", -360), (-18.0, w - 18.0));
+    at(places(Alignment::Right, "tab", -360), (-18.0 - w, 0.0));
+    at(places(Alignment::Right, "tab", 0), (-w, 0.0));
+    at(
+        places(Alignment::Right, "space", -360),
+        (-18.0 - w - sp, -18.0),
+    );
+    at(places(Alignment::Right, "nothing", 720), (36.0 - w, 36.0));
+    at(
+        places(Alignment::Center, "tab", -360),
+        (-18.0 - w / 2.0, 0.0),
+    );
+    at(places(Alignment::Center, "nothing", 0), (-w / 2.0, w / 2.0));
+}
+
 /// Widow control in table cells (§17.3.1.44): a row split at the page end does not
 /// leave a paragraph's first line alone before the break — the row moves to the next
 /// page whole (gen-07 of the fidelity corpus, measured black-box).

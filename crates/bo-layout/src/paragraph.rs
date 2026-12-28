@@ -741,6 +741,7 @@ fn hash_inputs(inp: &ParaInput<'_>) -> u64 {
     inp.label.hash(&mut h);
     if let Some(n) = inp.props.num.filter(|_| inp.label.is_some()) {
         crate::style::label_picture(inp.doc, n, 12.0).hash(&mut h);
+        crate::style::label_align(inp.doc, n).hash(&mut h);
     }
     inp.width.to_bits().hash(&mut h);
     inp.char_grid.bits().hash(&mut h);
@@ -1337,7 +1338,7 @@ fn layout_uncached(
     let doc = inp.doc;
     let indent_left = props.indent_left.unwrap_or(Twips(0)).to_pt();
     let indent_right = props.indent_right.unwrap_or(Twips(0)).to_pt();
-    let first = props.indent_first_line.unwrap_or(Twips(0)).to_pt();
+    let mut first = props.indent_first_line.unwrap_or(Twips(0)).to_pt();
     // §17.3.1.6 bidi: in a right-to-left paragraph `left`/`right` (alignment, indents, tab
     // stops) are the logical start/end edges (start = right). Its lines are laid out from
     // the start edge and mirrored in step 4; the areas to flow around are mirrored here.
@@ -1732,6 +1733,23 @@ fn layout_uncached(
                 level: u8::from(rtl),
                 ..special_piece(Kind::Tab, si, &styles, 0, true)
             }),
+        }
+        // §17.9.7 lvlJc: the number ends at the first line's indent or has its middle there, a
+        // space after it counted in; its tab may stop at the left indent the number ends at
+        // (measured, layout round 20: 252 numbers). Right-to-left paragraphs: not measured.
+        let part = match props.num.map(|n| crate::style::label_align(doc, n)) {
+            Some(Alignment::Right) if !rtl => 1.0,
+            Some(Alignment::Center) if !rtl => 0.5,
+            _ => 0.0,
+        };
+        if part > 0.0 {
+            let own = pieces.iter().filter(|p| p.kind != Kind::Tab);
+            let slack = if pieces.last().is_some_and(|p| p.kind == Kind::Tab) {
+                0.02
+            } else {
+                0.0
+            };
+            first -= own.map(|p| p.width).sum::<f32>() * part + slack;
         }
         if !pieces.is_empty() {
             words.push(Word::new(pieces));

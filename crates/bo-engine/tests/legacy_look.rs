@@ -826,7 +826,11 @@ fn elements_of(file: &[u8], kind: &str) -> Vec<Vec<String>> {
             }
             let mut words: Vec<String> = (tag.split("\" "))
                 .map(|w| w.trim_end_matches('"').to_owned())
-                .filter(|w| !["xmlns", "mc:", "xr:", "xr10:"].iter().any(|n| w.contains(n)))
+                .filter(|w| {
+                    !["xmlns", "mc:", "xr:", "xr10:"]
+                        .iter()
+                        .any(|n| w.contains(n))
+                })
                 .filter(|w| !w.contains("r:id"))
                 .collect();
             words.sort();
@@ -952,6 +956,12 @@ fn what_is_not_read_is_told() {
         assert_eq!(e.info().unwrap().lost, NOTHING);
     }
     assert_eq!(opened("parts.xlsx").info().unwrap().lost, NOTHING);
+    // `lost.xlsb` with its pivot cache over an outside connection ([MS-XLSB]
+    // BrtBeginPCDSource, iSrcType 1), which is not read.
+    let mut e = opened("pivot-outside.xlsb");
+    assert_eq!(e.info().unwrap().lost, ["pivotTables"]);
+    e.new_workbook("new.xlsx").unwrap();
+    assert_eq!(e.info().unwrap().lost, NOTHING);
 }
 
 #[test]

@@ -667,3 +667,174 @@ fn edit_data_keeps_the_rest_of_the_workbook() {
     let sum = wb.sheets[0].cell(9, 1).unwrap().formula.as_ref();
     assert_eq!(sum.unwrap().text, "SUM(B2:B4)");
 }
+
+/// A document with one chart and `book` as its workbook, in a part named `*.{ext}`.
+fn chart_with(book: Vec<u8>, ext: &str, content_type: &str) -> Vec<u8> {
+    let mut e = engine();
+    insert(
+        &mut e,
+        json!({"cmd": "insertChart", "kind": "column",
+            "data": grid([[10.0, 20.0], [30.0, 40.0], [50.0, 60.0]])}),
+    );
+    let mut pkg = Package::read(&e.save_docx().unwrap(), &Limits::default()).unwrap();
+    let chart = "/word/charts/chart1.xml";
+    let mut rels = pkg.relationships(chart).unwrap();
+    for r in &mut rels {
+        r.target = r.target.replace("chart1.xlsx", &format!("Book.{ext}"));
+    }
+    pkg.set_relationships(chart, &rels);
+    pkg.remove_part("/word/embeddings/chart1.xlsx").unwrap();
+    pkg.add_part(&format!("/word/embeddings/Book.{ext}"), content_type, book)
+        .unwrap();
+    pkg.write().unwrap()
+}
+
+/// The workbook of the chart the document shows: part name, content type, bytes.
+fn book_shown(file: &[u8]) -> (String, String, Vec<u8>) {
+    let pkg = Package::read(file, &Limits::default()).unwrap();
+    let document = part(&pkg, "/word/document.xml");
+    let rels = pkg.relationships("/word/document.xml").unwrap();
+    let shown = |r: &&bo_opc::Relationship| {
+        r.rel_type == bo_model::chart_part::REL_CHART
+            && document.contains(&format!("r:id=\"{}\"", r.id))
+    };
+    let rel = rels.iter().find(shown).unwrap();
+    let chart = bo_opc::resolve_target("/word/document.xml", &rel.target);
+    let rels = pkg.relationships(&chart).unwrap();
+    let rel = (rels.iter())
+        .find(|r| r.rel_type == bo_model::ole::REL_PACKAGE)
+        .unwrap();
+    let book = bo_opc::resolve_target(&chart, &rel.target);
+    let content_type = pkg.content_types().unwrap().get(&book).unwrap().to_owned();
+    let data = pkg.part(&book).unwrap().data.clone();
+    (book, content_type, data)
+}
+
+fn macros_of(book: &[u8]) -> Option<Vec<u8>> {
+    let pkg = Package::read(book, &Limits::default()).unwrap();
+    pkg.part("/xl/vbaProject.bin").map(|p| p.data.clone())
+}
+
+const XLSM: &str = "application/vnd.ms-excel.sheet.macroEnabled.12";
+const XLSB: &str = "application/vnd.ms-excel.sheet.binary.macroEnabled.12";
+
+/// Edit Data in a workbook with macros: they and the other sheets stay, and the part goes on
+/// under the name and the content type of its kind.
+#[test]
+fn edit_data_keeps_the_macros_of_the_workbook() {
+    use bo_model::sheet::{Cell, CellValue, Worksheet};
+    let sample = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/corpus/macro/macro-vba.xlsm"
+    ))
+    .unwrap();
+    let vba = macros_of(&sample).unwrap();
+    let mut wb = bo_model::sheet::Workbook::new();
+    let mut data = Worksheet::new("Sheet1");
+    for (c, v) in [(1, 10.0), (2, 20.0)] {
+        data.set_cell(1, c, Cell::new(CellValue::Number(v)));
+    }
+    let mut notes = Worksheet::new("Notes");
+    notes.set_cell(0, 0, Cell::new(CellValue::Text("keep me".into())));
+    wb.sheets = vec![data, notes];
+    let book = bo_xlsx::write_xlsx(&wb).unwrap();
+    let book = bo_engine::variant::attach_vba(&book, &vba).unwrap();
+    let book = bo_engine::variant::convert(&book, bo_engine::variant::Variant::Xlsm)
+        .unwrap()
+        .bytes;
+
+    let mut e = engine();
+    e.open(&chart_with(book, "xlsm", XLSM), "a.docx").unwrap();
+    select_chart(&mut e);
+    let changed = grid([[10.0, 20.0], [35.5, 40.0], [50.0, 60.0]]);
+    let r = run(&mut e, json!({"cmd": "setChart", "data": changed}));
+    assert!(r["error"].is_null(), "{r}");
+    assert_eq!(r["chart"]["locked"], false);
+    // Once more: now the workbook is one of the document's own.
+    let r = run(&mut e, json!({"cmd": "setChart", "title": "Khác"}));
+    assert!(r["error"].is_null(), "{r}");
+    let file = e.save_docx().unwrap();
+    let (name, content_type, data) = book_shown(&file);
+    assert!(name.ends_with(".xlsm"), "{name}");
+    assert_eq!(content_type, XLSM);
+    assert_eq!(macros_of(&data), Some(vba.clone()));
+    let wb = bo_xlsx::read_xlsx(&data).unwrap();
+    assert_eq!(wb.sheets[1].name, "Notes");
+    let typed = wb.sheets[0].cell(2, 1).unwrap().value.clone();
+    assert_eq!(typed, CellValue::Number(35.5));
+
+    // And after the file was opened again.
+    let mut e = engine();
+    e.open(&file, "a.docx").unwrap();
+    select_chart(&mut e);
+    let changed = grid([[10.0, 20.0], [36.5, 40.0], [50.0, 60.0]]);
+    let r = run(&mut e, json!({"cmd": "setChart", "data": changed}));
+    assert!(r["error"].is_null(), "{r}");
+    let (name, _, data) = book_shown(&e.save_docx().unwrap());
+    assert!(name.ends_with(".xlsm"), "{name}");
+    assert_eq!(macros_of(&data), Some(vba));
+}
+
+/// A binary workbook keeps its sheets; one that grows goes on as an XML workbook.
+#[test]
+fn edit_data_keeps_the_sheets_of_a_binary_workbook() {
+    let book = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/look.xlsb"
+    ))
+    .unwrap();
+    let names = |b: &[u8], file: &str| {
+        let mut e = bo_engine::sheet::SheetEngine::with_bundled_fonts();
+        e.open(b, file).unwrap();
+        let wb = e.workbook().unwrap();
+        wb.sheets.iter().map(|s| s.name.clone()).collect::<Vec<_>>()
+    };
+    let before = names(&book, "a.xlsb");
+    let mut e = engine();
+    e.open(&chart_with(book, "xlsb", XLSB), "a.docx").unwrap();
+    select_chart(&mut e);
+    let changed = grid([[10.0, 20.0], [35.5, 40.0], [50.0, 60.0]]);
+    let r = run(&mut e, json!({"cmd": "setChart", "data": changed}));
+    assert!(r["error"].is_null(), "{r}");
+    let (name, content_type, data) = book_shown(&e.save_docx().unwrap());
+    let ext = name.rsplit_once('.').unwrap().1;
+    assert_eq!(
+        bo_opc::embedded_book(&data),
+        bo_opc::EmbeddedBook::Known(match ext {
+            "xlsb" => "xlsb",
+            "xlsm" => "xlsm",
+            _ => "xlsx",
+        })
+    );
+    assert_eq!(content_type == XLSB, ext == "xlsb");
+    let after = names(&data, &format!("a.{ext}"));
+    assert!(
+        before.iter().all(|n| after.contains(n)),
+        "{before:?} {after:?}"
+    );
+}
+
+/// An encrypted workbook cannot be changed: its data is shown, new data is refused, and a change
+/// of the look leaves the workbook as it is.
+#[test]
+fn a_workbook_that_cannot_be_changed_is_read_only() {
+    let mut secret = vec![0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
+    secret.resize(2048, 7);
+    let file = chart_with(secret.clone(), "xlsx", bo_model::ole::CT_XLSX);
+    let mut e = engine();
+    e.open(&file, "a.docx").unwrap();
+    select_chart(&mut e);
+    let r = run(&mut e, json!({"cmd": "chartInfo"}));
+    assert_eq!(r["chart"]["locked"], true, "{r}");
+    assert_eq!(r["chart"]["data"]["series"][0]["values"][1], 30.0);
+    let changed = grid([[10.0, 20.0], [35.5, 40.0], [50.0, 60.0]]);
+    let r = run(&mut e, json!({"cmd": "setChart", "data": changed}));
+    assert_eq!(r["error"], "chartDataLocked");
+    for look in [json!({"title": "Khác"}), json!({"kind": "stackedBar"})] {
+        let mut v = look;
+        v["cmd"] = "setChart".into();
+        let r = run(&mut e, v);
+        assert!(r["error"].is_null(), "{r}");
+        assert_eq!(book_shown(&e.save_docx().unwrap()).2, secret);
+    }
+}

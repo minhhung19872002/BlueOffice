@@ -184,6 +184,8 @@ const FALLBACKS: &[(&str, &[&str])] = &[
     // Common presentation theme fonts without a metric-compatible substitute:
     // nearest bundled sans / serif design.
     ("aptos", &["carlito"]),
+    ("aptos display", &["carlito"]),
+    ("aptos narrow", &["carlito"]),
     ("segoe ui", &["carlito", "liberation sans"]),
     ("verdana", &["liberation sans", "arimo"]),
     ("tahoma", &["liberation sans", "arimo"]),
@@ -210,6 +212,16 @@ const FALLBACKS: &[(&str, &[&str])] = &[
     ("meiryo", CJK_SANS),
     ("microsoft yahei", CJK_SANS),
     ("微软雅黑", CJK_SANS),
+];
+
+/// Mean width of the text of a family beside that of Carlito, which stands in for it:
+/// (family, regular and italic, bold). One factor per style, measured on the lines the
+/// reference word processor sets (layout round 19: 24 lines each of Vietnamese and English;
+/// single lines differ from it by up to 1.7 %).
+const STAND_IN_WIDTHS: &[(&str, f32, f32)] = &[
+    ("aptos", 1.043, 1.072),
+    ("aptos display", 0.970, 0.997),
+    ("aptos narrow", 0.957, 0.968),
 ];
 
 /// Installed East Asian serif (Mincho / Song) faces, then sans ones.
@@ -571,6 +583,22 @@ impl FontManager {
         let em = f32::from(info.units_per_em.max(1));
         let (a, d, g) = info.line_metrics();
         (a / em, d / em, g / em)
+    }
+
+    /// Factor for the advances of `face` in a run that asked for `family`: 1, unless Carlito
+    /// stands in for a wider or narrower family without a metric-compatible substitute.
+    #[must_use]
+    pub fn stand_in_width(&self, family: &str, face: FaceId, bold: bool) -> f32 {
+        if self.info(face).family != "Carlito" {
+            return 1.0;
+        }
+        STAND_IN_WIDTHS
+            .iter()
+            .find(|(f, ..)| f.eq_ignore_ascii_case(family))
+            .map_or(
+                1.0,
+                |&(_, regular, heavy)| if bold { heavy } else { regular },
+            )
     }
 
     /// Raw font file bytes and collection index (for PDF embedding).
@@ -961,6 +989,32 @@ impl FontManager {
         self.shape_cache_bytes += bytes;
         self.shape_cache.insert(key, glyphs.clone());
         glyphs
+    }
+
+    /// Kerning after each of `glyphs` by the older `kern` table alone (OpenType `kern` table,
+    /// horizontal pairs), in font units; `None` for a face without one.
+    pub fn table_kerning(&self, id: FaceId, glyphs: &[ShapedGlyph]) -> Option<Vec<i32>> {
+        let f = &self.faces[id.0 as usize];
+        let face = ttf_parser::Face::parse(&f.data, f.index).ok()?;
+        let table = face.tables().kern?;
+        let pair = |a: u16, b: u16| -> i32 {
+            let (a, b) = (ttf_parser::GlyphId(a), ttf_parser::GlyphId(b));
+            table
+                .subtables
+                .into_iter()
+                .filter(|t| t.horizontal && !t.variable && !t.has_cross_stream)
+                .filter_map(|t| t.glyphs_kerning(a, b))
+                .map(i32::from)
+                .sum()
+        };
+        let next = glyphs.iter().skip(1).map(|g| Some(g.glyph_id));
+        Some(
+            glyphs
+                .iter()
+                .zip(next.chain([None]))
+                .map(|(g, next)| next.map_or(0, |n| pair(g.glyph_id, n)))
+                .collect(),
+        )
     }
 
     /// Advance width of a shaped text in points at `size_pt`.

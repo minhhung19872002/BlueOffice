@@ -300,6 +300,6 @@ fn a_suggestion_is_given_up_when_it_takes_long() {
     let cmd = json!({"cmd": "flashFillPreview", "sheet": 0, "row": 1, "col": 0, "text": "a4"});
     let from = std::time::Instant::now();
     assert_eq!(exec(&mut e, &cmd).unwrap()["cells"], json!([]));
-    // 50 ms in a release build. The limit is wide: a busy machine takes 3 s in a debug build.
+    // 50 ms in a release build; a debug build on a busy machine was seen to take 3.4 s.
     assert!(from.elapsed().as_secs() < 20, "{:?}", from.elapsed());
 }

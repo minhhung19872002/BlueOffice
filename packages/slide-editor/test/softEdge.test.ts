@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { softAlpha, softFrames, softMask } from '../src/softEdge';
+import { filterAlpha, filterMask, softAlpha, softFrames, softMask } from '../src/softEdge';
 import { transitionPlan } from '../src/transitionFx';
 
 /** The stops (place, opacity) of the gradients of a mask. */
@@ -88,5 +88,69 @@ describe('soft-edged transitions', () => {
     });
     expect(transitionPlan(t('wipe')).easing).toBe('linear');
     expect(transitionPlan(t('push')).easing).toBeUndefined();
+  });
+});
+
+describe('animation filters with a soft edge', () => {
+  const whole = [0, 0, 1, 1] as [number, number, number, number];
+
+  // source: an exported video of the reference application, a 2 s wipe at 10 frames a second:
+  // half way, the edge runs evenly from 3/7 to 4/7 of the box.
+  it('has the measured edge', () => {
+    expect(filterAlpha(0.5, 3 / 7)).toBeCloseTo(1);
+    expect(filterAlpha(0.5, 0.5)).toBeCloseTo(0.5);
+    expect(filterAlpha(0.5, 4 / 7)).toBeCloseTo(0);
+    expect(stops(filterMask('wipe(left)', 0.5, whole, true))).toEqual([
+      [0, 1],
+      [42.857, 1],
+      [57.143, 0],
+      [100, 0],
+    ]);
+  });
+
+  it('starts at the side the filter names', () => {
+    for (const [filter, to] of [
+      ['wipe(left)', 'right'],
+      ['wipe(right)', 'left'],
+      ['wipe(up)', 'bottom'],
+      ['wipe(down)', 'top'],
+    ] as const) {
+      expect(filterMask(filter, 0.25, whole, true), filter).toContain(`linear-gradient(to ${to},`);
+    }
+  });
+
+  it('goes from nothing to everything, an exit the other way', () => {
+    for (const filter of [
+      'wipe(up)',
+      'barn(inVertical)',
+      'barn(outHorizontal)',
+      'strips(upLeft)',
+      'blinds(horizontal)',
+      'circle(in)',
+      'diamond(out)',
+      'plus(in)',
+      'box(in)',
+      'box(out)',
+      'wedge',
+      'wheel(3)',
+    ]) {
+      const every = (p: number, entering: boolean, a: number) =>
+        stops(filterMask(filter, p, whole, entering)).every((s) => s[1] === a);
+      expect(every(0, true, 0) && every(1, true, 1), filter).toBe(true);
+      expect(every(0, false, 1) && every(1, false, 0), filter).toBe(true);
+      for (const layer of (filterMask(filter, 0.4, whole, true) ?? '').split('no-repeat')) {
+        const at = stops(layer).map((s) => s[0] ?? 0);
+        expect(at, filter).toEqual([...at].sort((a, b) => a - b));
+      }
+    }
+    for (const hard of ['checkerboard(across)', 'dissolve', 'slide(fromLeft)', 'fade']) {
+      expect(filterMask(hard, 0.5, whole, true), hard).toBeNull();
+    }
+  });
+
+  it('lies on the box of the shape only', () => {
+    // A box of 20 % × 50 % whose left edge is at 40 % of the slide and its top at 25 %.
+    const mask = filterMask('wipe(left)', 0.5, [0.4, 0.25, 0.2, 0.5], true);
+    expect(mask).toContain(') 50% 50% / 20% 50% no-repeat');
   });
 });

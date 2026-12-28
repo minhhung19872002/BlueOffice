@@ -11,5 +11,6 @@ export const DRAWING_QUERY_COMMANDS: readonly string[] = [
   'pastePreview',
   'patternFills',
   'shapeSettings',
+  'sourceDocument',
   'textWarpPreviews',
 ];

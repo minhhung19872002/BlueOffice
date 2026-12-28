@@ -613,13 +613,35 @@ impl Ctx<'_> {
                 return Value::Array(arr);
             }
         }
-        let mut data = Vec::with_capacity(a.size() as usize);
-        for r in a.r1..=a.r2 {
-            for c in a.c1..=a.c2 {
-                data.push(self.provider.cell_value(a.sheet, r, c));
-            }
+        let read = |r, c| Some(self.provider.cell_value(a.sheet, r, c));
+        // Finding the used extent can take longer than reading a small area.
+        let used = if a.size() < 4096 {
+            (u32::MAX, u32::MAX)
+        } else {
+            self.provider.used_extent(a.sheet)
+        };
+        match a.read_used(used, read) {
+            Some(data) => Value::from(Array::new(a.rows() as usize, a.cols() as usize, data)),
+            None => Value::Error(ErrorKind::Num),
         }
-        Value::from(Array::new(a.rows() as usize, a.cols() as usize, data))
+    }
+
+    /// `a` without the rows below the last used one of its sheet, which are blank. Two rows
+    /// stay at least (one cell alone is no array); small areas are left as they are.
+    pub(crate) fn used_rows(&self, a: &Area) -> Area {
+        /// Finding the used extent can take longer than reading a small area.
+        const SMALL: u64 = 4096;
+        if a.size() < SMALL {
+            return *a;
+        }
+        let (rows, _) = self.provider.used_extent(a.sheet);
+        // No extent: the sheet is not there and its cells are errors.
+        let r2 = if rows == 0 {
+            a.r2
+        } else {
+            a.r2.min((rows - 1).max(a.r1.saturating_add(1)))
+        };
+        Area { r2, ..*a }
     }
 
     /// Clip very large areas (whole rows/columns) to the used extent.

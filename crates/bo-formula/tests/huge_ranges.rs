@@ -276,3 +276,61 @@ fn many_sums_of_a_large_area_with_few_cells() {
     let took = started.elapsed().as_secs();
     assert!(took < 30, "{took} s");
 }
+
+/// A whole column costs what its used rows cost, and its blank cells still count.
+#[test]
+fn whole_columns_of_a_small_sheet() {
+    let mut wb = Workbook::new();
+    let s = wb.add_sheet("S");
+    let q = wb.add_sheet("Q");
+    wb.set_value(q, 5000, 0, Value::Number(6.0));
+    for r in 0..100 {
+        wb.set_value(s, r, 0, Value::Text(format!("k{}", r % 5)));
+        wb.set_value(s, r, 1, Value::Number(f64::from(r)));
+    }
+    let n = |x: f64| Value::Number(x);
+    let rows = 1_048_576.0;
+    let want = [
+        ("SUMIF(A:A,\"k1\",B:B)", n(970.0)),
+        ("SUMIFS(B:B,A:A,\"k*\",B:B,\">90\")", n(855.0)),
+        ("AVERAGEIF(A:A,\"k2\",B:B)", n(49.5)),
+        ("COUNTIFS(A:A,\"k3\",B:B,\"<50\")", n(10.0)),
+        ("COUNTIF(A:A,\"\")", n(rows - 100.0)),
+        ("COUNTIF(A:A,\"<>k1\")", n(rows - 20.0)),
+        ("COUNTIFS(A:A,\"\",B:B,\"\")", n(rows - 100.0)),
+        ("SUMPRODUCT(--(A:A=\"\"))", n(rows - 100.0)),
+        ("SUMPRODUCT((A:A=\"k4\")*B:B)", n(1030.0)),
+        ("INDEX(B:B,MATCH(\"k4\",A:A,0))", n(4.0)),
+        ("INDEX(B:B,5000)", n(0.0)),
+        ("ROWS(INDEX(A:A,0))", n(rows)),
+        ("XMATCH(\"k0\",A:A,0,-1)", n(96.0)),
+        ("MATCH(55.5,B:B)", n(56.0)),
+        ("MATCH(\"*3\",A:A,0)", n(4.0)),
+        ("XLOOKUP(\"k3\",A:A,B:B)", n(3.0)),
+        ("XLOOKUP(\"none\",A:A,B:B,7)", n(7.0)),
+        ("XLOOKUP(99,B:B,Q!A:A)", n(0.0)),
+        ("LOOKUP(1000,B:B,Q!A:A)&\"|\"", Value::Text("|".into())),
+        ("VLOOKUP(50,B1:B1048576,1,FALSE)", n(50.0)),
+        ("SUMIF(A:A,\"\",Q!A:A)", n(6.0)),
+        ("SUMIF(A:A,\"<>k1\",Q!A:A)", n(6.0)),
+        ("COUNTIFS(A:A,\"\",Q!A:A,6)", n(1.0)),
+        ("COUNTIFS(Q!A:A,\"\",A:A,\"k1\")", n(20.0)),
+        ("COUNTIF(A50:A100000,\"\")", n(99_900.0)),
+        ("AVERAGEIFS(Q!A:A,A:A,\"\")", n(6.0)),
+        ("MAXIFS(B:B,A:A,\"<>k4\")", n(98.0)),
+        ("COUNTIF(E:E,\"\")", n(rows)),
+    ];
+    for (r, (f, _)) in want.iter().enumerate() {
+        wb.set_formula(s, r as u32, 5, f).unwrap();
+    }
+    wb.recalculate();
+    for (r, (f, v)) in want.iter().enumerate() {
+        assert_eq!(&wb.value(s, r as u32, 5), v, "{f}");
+    }
+    // A cell far below moves the end of the used rows, an edit there counts.
+    wb.set_value(s, 900_000, 0, Value::Text("k1".into()));
+    wb.set_value(s, 900_000, 1, n(5.0));
+    wb.recalculate();
+    assert_eq!(wb.value(s, 0, 5), n(975.0));
+    assert_eq!(wb.value(s, 4, 5), n(rows - 101.0));
+}

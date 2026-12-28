@@ -56,9 +56,16 @@ impl ExactIndex {
     pub fn build<'a>(values: impl IntoIterator<Item = &'a Value>) -> ExactIndex {
         let mut map: FxHashMap<Key, (usize, usize)> = FxHashMap::default();
         let mut next: Vec<u32> = Vec::new();
+        // Most cells of a whole column are blank: their places need no look-up.
+        let mut empty: Option<(usize, usize)> = None;
         for (i, v) in values.into_iter().enumerate() {
             next.push(u32::MAX);
-            if let Some(k) = key(v) {
+            if matches!(v, Value::Empty) {
+                if let Some((_, last)) = empty {
+                    next[last] = u32::try_from(i).unwrap_or(u32::MAX);
+                }
+                empty = Some((empty.map_or(i, |e| e.0), i));
+            } else if let Some(k) = key(v) {
                 map.entry(k)
                     .and_modify(|e| {
                         next[e.1] = u32::try_from(i).unwrap_or(u32::MAX);
@@ -66,6 +73,9 @@ impl ExactIndex {
                     })
                     .or_insert((i, i));
             }
+        }
+        if let Some(at) = empty {
+            map.insert(Key::Empty, at);
         }
         ExactIndex { map, next }
     }

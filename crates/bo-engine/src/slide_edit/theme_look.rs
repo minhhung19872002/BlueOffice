@@ -150,6 +150,36 @@ const LOOKS: &[Look] = &[
             ("ellipse", [0.35, 0.87, 0.8, 0.5], "accent1", None, 80),
         ],
     },
+    Look {
+        id: "ocean",
+        background: ("bg1", Some("bg2")),
+        master: &[("wave", [-0.04, 0.95, 1.08, 0.08], "accent2", None, 45)],
+        title: &[
+            ("wave", [-0.06, 0.78, 1.12, 0.16], "accent2", None, 40),
+            ("wave", [-0.02, 0.84, 1.08, 0.2], "accent1", None, 85),
+        ],
+    },
+    Look {
+        id: "sunset",
+        background: ("bg1", Some("bg2")),
+        master: &[(
+            "rect",
+            [0.0, 0.97, 1.0, 0.03],
+            "accent4",
+            Some("accent2"),
+            100,
+        )],
+        title: &[
+            ("ellipse", [0.72, 0.62, 0.2, 0.356], "accent2", None, 70),
+            (
+                "rect",
+                [0.0, 0.82, 1.0, 0.18],
+                "accent4",
+                Some("accent1"),
+                100,
+            ),
+        ],
+    },
 ];
 
 /// The fill of a decor or background (§20.1.8.54 solidFill, §20.1.8.33 gradFill).

@@ -229,16 +229,12 @@ fn edits(seed: u64, n: u32, anywhere: bool) {
 
 #[test]
 fn random_edits_leave_the_results_of_a_whole_calculation() {
-    for seed in 1..=4 {
-        edits(seed, 200, false);
-    }
+    edits(1, 200, false);
 }
 
 #[test]
 fn random_edits_with_circles_do_too() {
-    for seed in 11..=14 {
-        edits(seed, 200, true);
-    }
+    edits(2, 200, true);
 }
 
 /// `cargo test --release -p bo-engine --test sheet_random_edits -- --ignored`

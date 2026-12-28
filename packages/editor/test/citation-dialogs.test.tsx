@@ -13,6 +13,7 @@ import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   BibliographyDialog,
+  CitationDialog,
   CitationStylePicker,
   importFormat,
   InsertCitationDialog,
@@ -317,6 +318,33 @@ describe('insert citation', () => {
         cmd: 'citeInsert',
         citation: { items: [{ tag: 'New1' }, { tag: 'Placeholder1' }], lcid: '1066' },
         sources: [{ tag: 'Placeholder1', kind: 'Book' }],
+      },
+    ]);
+  });
+
+  it('adds a placeholder with a name of its own', async () => {
+    const e = engine([info(smith)]);
+    const onClose = vi.fn();
+    wrap(
+      <CitationDialog
+        which="newPlaceholder"
+        run={e.run}
+        settings={settings()}
+        files={{} as FileAccess}
+        language="en-US"
+        onClose={onClose}
+      />,
+    );
+    const name = screen.getByTestId<HTMLInputElement>('cite-placeholder-name');
+    await waitFor(() => expect(name.value).toBe('Placeholder1'));
+    fireEvent.change(name, { target: { value: 'Annual report' } });
+    fireEvent.click(screen.getByTestId('cite-placeholder-ok'));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(e.only('citeInsert')).toEqual([
+      {
+        cmd: 'citeInsert',
+        citation: { items: [{ tag: 'Annual report' }], lcid: '1033' },
+        sources: [{ tag: 'Annual report', kind: 'Book' }],
       },
     ]);
   });

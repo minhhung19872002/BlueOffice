@@ -118,7 +118,7 @@ test('Design tab style set tiles show a miniature page and apply the set', async
   await page.getByRole('tab', { name: 'Design', exact: true }).click();
   await page.getByTestId('design.styleSets-menu').click();
   const tiles = page.locator('[data-style-set]');
-  await expect(tiles).toHaveCount(4);
+  await expect(tiles).toHaveCount(6);
   await expect(tiles.first()).toContainText('Title');
   await expect(tiles.first()).toHaveAttribute('title', /pt after/);
   await page.locator('[data-style-set="double"]').click();
@@ -2062,7 +2062,7 @@ test('WordArt inserts styled text that typing replaces', async ({ page }) => {
   const insert = async () => {
     await page.getByRole('tab', { name: 'Insert', exact: true }).click();
     await page.getByTestId('wordart-menu').click();
-    await expect(page.locator('[data-wordart]')).toHaveCount(6);
+    await expect(page.locator('[data-wordart]')).toHaveCount(15);
     await page.locator('[data-wordart="glowGold"]').click();
     await expect.poll(async () => (await shot()).equals(empty)).toBe(false);
   };

@@ -32,3 +32,32 @@ export function savePageDefaults(setup: PageSetupSpec): void {
     // Storage unavailable: nothing is kept.
   }
 }
+
+const LAST = 'bluedoc.pageSetup.lastMargins';
+const MARGIN_KEYS = ['marginTop', 'marginBottom', 'marginLeft', 'marginRight'] as const;
+export type LastMargins = Pick<PageSetupSpec, (typeof MARGIN_KEYS)[number] | 'mirrorMargins'>;
+
+/** Margins › Last Custom Setting: the margins last typed in Page Setup (this device). */
+export function loadLastMargins(): LastMargins | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(LAST) ?? 'null') as Partial<LastMargins> | null;
+    if (!v || !MARGIN_KEYS.every((k) => Number.isFinite(v[k]))) return null;
+    return { ...(v as LastMargins), mirrorMargins: v.mirrorMargins === true };
+  } catch {
+    return null;
+  }
+}
+
+export function saveLastMargins(m: LastMargins): void {
+  try {
+    localStorage.setItem(
+      LAST,
+      JSON.stringify({
+        ...Object.fromEntries(MARGIN_KEYS.map((k) => [k, m[k]])),
+        mirrorMargins: m.mirrorMargins === true,
+      }),
+    );
+  } catch {
+    // Storage unavailable: nothing is kept.
+  }
+}

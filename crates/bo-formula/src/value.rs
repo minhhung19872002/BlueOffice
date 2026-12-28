@@ -148,6 +148,31 @@ impl Area {
         u64::from(self.rows()) * u64::from(self.cols())
     }
 
+    /// The values of the area, row by row, asking `read` only for cells within the `used`
+    /// extent (rows, columns) of the sheet: a whole column is a million cells, most of them
+    /// blank. `None` as soon as `read` gives none.
+    pub(crate) fn read_used(
+        &self,
+        (rows, cols): (u32, u32),
+        mut read: impl FnMut(u32, u32) -> Option<Value>,
+    ) -> Option<Vec<Value>> {
+        // A sheet that is not there has no extent; its cells are errors.
+        let (rows, cols) = if rows == 0 {
+            (u32::MAX, u32::MAX)
+        } else {
+            (rows, cols)
+        };
+        let size = usize::try_from(self.size()).ok()?;
+        let mut data = Vec::with_capacity(size);
+        for r in (self.r1..=self.r2).take_while(|r| *r < rows) {
+            for c in self.c1..=self.c2 {
+                data.push(if c < cols { read(r, c)? } else { Value::Empty });
+            }
+        }
+        data.resize(size, Value::Empty);
+        Some(data)
+    }
+
     /// Whether the area is a single cell.
     pub fn is_single(&self) -> bool {
         self.r1 == self.r2 && self.c1 == self.c2

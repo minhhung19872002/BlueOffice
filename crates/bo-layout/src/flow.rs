@@ -2947,11 +2947,16 @@ impl Flow {
             let page = self.pages.len().saturating_sub(1);
             // Laid out again for a picture above its paragraph: every picture of the page
             // keeps the place it took in the first pass (the reference does not move them
-            // with the text the wrap pushed down — r13-16).
+            // with the text the wrap pushed down — r13-16), but for those the text does not
+            // flow around: they go with their paragraph (measured, layout round 19).
             let pinned = self
                 .pinned_floats
                 .iter()
                 .find(|(p, k, _)| *p == page && *k == key)
+                .filter(|_| {
+                    let a = img.img.anchor.as_ref();
+                    a.is_some_and(|a| a.wrap != Wrap::None)
+                })
                 .map(|&(_, _, y)| y);
             let top = pinned.unwrap_or(origin);
             let (items, lines, excl) = float_item(img, &self.setup, self.col_x(), top, room);
@@ -3501,7 +3506,10 @@ impl Flow {
                     continue;
                 }
                 let avail = self.bottom - self.foot_h - add + slack - self.y;
-                if !row.cant_split && avail > 6.0 {
+                // A heading row (§17.4.78 tblHeader) goes on to the next page whole; one taller
+                // than a page is split there (measured, layout round 19).
+                let whole = row.cant_split || (row.header && !moved && self.col_has_content);
+                if !whole && avail > 6.0 {
                     if let Some((mut a, mut b)) = split_row(&row, avail) {
                         a.h =
                             a.h.max(merged_need(&tb.rows, start, idx).min(avail - row.closing));

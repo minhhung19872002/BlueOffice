@@ -4,6 +4,15 @@ import { Icon, Popover } from '@blueoffice/ui';
 import { ChevronDown } from 'lucide-react';
 import type { CSSProperties } from 'react';
 
+/** Look of a tile whose letter runs from one colour to another. */
+function gradient(from: string, to: string): CSSProperties {
+  return {
+    backgroundImage: `linear-gradient(${from}, ${to})`,
+    WebkitBackgroundClip: 'text',
+    color: 'transparent',
+  };
+}
+
 /**
  * Insert › WordArt styles: BlueOffice's own combinations of a text colour (§17.3.2.6 color)
  * and w14 text effects (ECMA-376 extensions: textOutline, gradFill, shadow, glow,
@@ -48,6 +57,87 @@ export const WORD_ART_STYLES: {
       color: '#0E7C7B',
       WebkitBoxReflect: 'below -4px linear-gradient(transparent 40%, rgba(0,0,0,.35))',
     },
+  },
+  {
+    id: 'fillPlum',
+    color: '6B3F83',
+    patch: { softShadow: { color: 'B0568F', blur: 0, distance: 2, angle: 45, transparency: 40 } },
+    look: { color: '#6B3F83', textShadow: '2px 2px 0 rgba(176,86,143,.6)' },
+  },
+  {
+    id: 'outlineEmber',
+    color: 'FCE9DC',
+    patch: { textOutline: { color: 'B8402A', width: 1 } },
+    look: { color: '#FCE9DC', WebkitTextStroke: '1px #B8402A' },
+  },
+  {
+    id: 'gradientDawn',
+    color: 'C94F3B',
+    patch: { gradient: { from: 'F2A541', to: 'B5305A', angle: 90 } },
+    look: gradient('#F2A541', '#B5305A'),
+  },
+  {
+    id: 'gradientForest',
+    color: '2F6B3F',
+    patch: {
+      gradient: { from: '8DB03F', to: '1F4A2B', angle: 90 },
+      textOutline: { color: '1F4A2B', width: 0.5 },
+    },
+    look: gradient('#8DB03F', '#1F4A2B'),
+  },
+  {
+    id: 'glowMint',
+    color: '1E4037',
+    patch: { glow: { color: '7CC6A4', radius: 6, transparency: 35 } },
+    look: { color: '#1E4037', textShadow: '0 0 4px #7CC6A4, 0 0 7px #7CC6A4' },
+  },
+  {
+    id: 'outlineInk',
+    color: 'FFFFFF',
+    patch: {
+      textOutline: { color: '262626', width: 1 },
+      softShadow: { color: '000000', blur: 0, distance: 2.5, angle: 45, transparency: 50 },
+    },
+    look: {
+      color: '#fff',
+      WebkitTextStroke: '1px #262626',
+      textShadow: '2px 2px 0 rgba(0,0,0,.4)',
+    },
+  },
+  {
+    id: 'reflectionSteel',
+    color: '34688A',
+    patch: {
+      textOutline: { color: '1B3A5C', width: 0.5 },
+      reflection: { size: 40, transparency: 55, distance: 2 },
+    },
+    look: {
+      color: '#34688A',
+      WebkitTextStroke: '0.5px #1B3A5C',
+      WebkitBoxReflect: 'below -3px linear-gradient(transparent 45%, rgba(0,0,0,.3))',
+    },
+  },
+  {
+    id: 'fillGold',
+    color: 'C99A1E',
+    patch: {
+      textOutline: { color: '7A5A08', width: 0.75 },
+      softShadow: { color: '7A5A08', blur: 3, distance: 2, angle: 90, transparency: 55 },
+    },
+    look: {
+      color: '#C99A1E',
+      WebkitTextStroke: '0.75px #7A5A08',
+      textShadow: '0 2px 3px rgba(122,90,8,.5)',
+    },
+  },
+  {
+    id: 'gradientNight',
+    color: '26437D',
+    patch: {
+      gradient: { from: '4C7FC4', to: '10182B', angle: 90 },
+      reflection: { size: 45, transparency: 60, distance: 0 },
+    },
+    look: gradient('#4C7FC4', '#10182B'),
   },
 ];
 
@@ -129,7 +219,7 @@ export function WordArtMenu({
         <div
           role="menu"
           aria-label={label}
-          style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 40px)', gap: 6, padding: 6 }}
+          style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 40px)', gap: 6, padding: 6 }}
         >
           {WORD_ART_STYLES.map((s) => (
             <button

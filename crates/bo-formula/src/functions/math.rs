@@ -6,7 +6,7 @@ use std::sync::Arc;
 use super::{array_cells, cell_count, f, flatten, num, numbers, opt_num, s, shape, FnSpec, VAR};
 use crate::criteria::Criterion;
 use crate::eval::{Ctx, R};
-use crate::value::{round_sig15, Array, ErrorKind, Value};
+use crate::value::{round_sig15, Area, Array, ErrorKind, Value};
 
 pub(super) const FUNCTIONS: &[FnSpec] = &[
     f("SUM", 1, VAR, sum),
@@ -165,7 +165,7 @@ pub(crate) fn resized_range(
             let r2 = a.r1 + rows as u32 - 1;
             let c2 = a.c1 + cols as u32 - 1;
             let area = crate::value::Area::new(a.sheet, a.r1, a.c1, r2, c2);
-            cells(ctx, &Value::Ref(area))
+            used_cells(ctx, &Value::Ref(area))
         }
         v => {
             if shape(ctx, v) != (rows, cols) {
@@ -198,6 +198,23 @@ pub(crate) fn ifs_matches(
         let crit = Criterion::parse(&ctx.scalar(&pair[1]), ctx.date_system);
         list.push((&pair[0], crit));
     }
+    // The rows any of the ranges uses; below them all are blank.
+    let used = |v: &Value| match v {
+        Value::Ref(a) => ctx.used_rows(a).rows() as usize,
+        _ => shp.0,
+    };
+    let head = list.iter().map(|(v, _)| used(v)).max().unwrap_or(shp.0);
+    let tail_matches = head < shp.0 && list.iter().all(|(_, c)| c.matches(&Value::Empty));
+    let heads: Vec<(Value, Criterion)> = (list.into_iter())
+        .map(|(v, crit)| match v {
+            Value::Ref(a) => {
+                let r2 = a.r1 + (head as u32).min(a.rows()) - 1;
+                (Value::Ref(Area { r2, ..*a }), crit)
+            }
+            v => (v.clone(), crit),
+        })
+        .collect();
+    let mut list = heads;
     // A pair looked up in an index leaves few cells for the others to look at.
     let mut found: Option<Vec<u32>> = None;
     for (i, (range, crit)) in list.iter().enumerate() {
@@ -210,7 +227,13 @@ pub(crate) fn ifs_matches(
     for (range, crit) in &list {
         let values = cells(ctx, range)?;
         let values = values.data();
-        let ok = |i: &u32| values.get(*i as usize).is_some_and(|v| crit.matches(v));
+        let blank = crit.matches(&Value::Empty);
+        let ok = |i: &u32| {
+            (values.get(*i as usize)).is_some_and(|v| match v {
+                Value::Empty => blank,
+                v => crit.matches(v),
+            })
+        };
         found = Some(match found {
             Some(mut at) => {
                 at.retain(ok);
@@ -219,7 +242,11 @@ pub(crate) fn ifs_matches(
             None => (0..values.len() as u32).filter(ok).collect(),
         });
     }
-    Ok((found.unwrap_or_default(), shp))
+    let mut found = found.unwrap_or_default();
+    if tail_matches {
+        found.extend((head * shp.1) as u32..(shp.0 * shp.1) as u32);
+    }
+    Ok((found, shp))
 }
 
 /// [`ifs_matches`] of one pair when equality is all that is asked for.
@@ -259,7 +286,18 @@ fn sumif(ctx: &mut Ctx, args: &[Value]) -> R {
 pub(crate) fn ifs_target(ctx: &Ctx, args: &[Value]) -> Result<Arc<Array>, ErrorKind> {
     match args.get(2) {
         Some(v) if !matches!(v, Value::Empty) => resized_range(ctx, &args[0], v),
-        _ => cells(ctx, &args[0]),
+        _ => used_cells(ctx, &args[0]),
+    }
+}
+
+/// [`cells`] without the blank ones below the used rows.
+fn used_cells(ctx: &Ctx, v: &Value) -> Result<Arc<Array>, ErrorKind> {
+    match v {
+        Value::Ref(a) => {
+            array_cells(cell_count(ctx, v), 1)?;
+            cells(ctx, &Value::Ref(ctx.used_rows(&ctx.clip(a))))
+        }
+        v => cells(ctx, v),
     }
 }
 
@@ -279,7 +317,7 @@ pub(crate) fn ifs_values(ctx: &Ctx, args: &[Value]) -> Result<(Arc<Array>, Vec<u
     if shape(ctx, &args[0]) != shp {
         return Err(ErrorKind::Value);
     }
-    Ok((cells(ctx, &args[0])?, at))
+    Ok((used_cells(ctx, &args[0])?, at))
 }
 
 fn sumifs(ctx: &mut Ctx, args: &[Value]) -> R {

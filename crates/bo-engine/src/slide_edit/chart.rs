@@ -76,6 +76,9 @@ pub struct ChartOut {
     pub data: ChartData,
     /// Has an embedded workbook.
     pub embedded: bool,
+    /// Its workbook cannot be changed without losing what is in it (encrypted, another format):
+    /// the data is shown but not edited.
+    pub locked: bool,
     /// The chart's elements and their options ([`crate::chart_elements::info`]).
     pub elements: serde_json::Value,
 }
@@ -450,6 +453,9 @@ pub fn chart_out(pres: &Presentation, slide: usize, id: u32) -> Option<ChartOut>
         legend: c.legend.clone(),
         data: data_of(&c),
         embedded,
+        locked: super::chart_source::book_of(pres, &part)
+            .and_then(|(_, name)| pres.part_data(&name))
+            .is_some_and(super::chart_book::locked),
         elements: crate::chart_elements::info(&c),
     })
 }
@@ -920,13 +926,18 @@ fn switch_family(
     if let Some((part, from, to)) =
         new_part.and_then(|p| Some((p.clone(), book(tx, old_part)?, book(tx, &p)?)))
     {
-        let source = (tx.pres.parts.iter()).find(|p| p.name.eq_ignore_ascii_case(&from));
+        let source = (tx.pres.parts.iter())
+            .find(|p| p.name.eq_ignore_ascii_case(&from))
+            .filter(|p| super::chart_book::keeps(&p.data));
         if let Some((data, ct)) = source.map(|p| (p.data.clone(), p.content_type.clone())) {
-            let own = tx.pres.part_data(&to).map(<[u8]>::to_vec);
-            put_part(tx, &to, Some(ct.as_deref().unwrap_or(CT_XLSX)), data)?;
-            if !super::chart_book::write_data(tx, &part, (was, c), d, order, None)? {
-                put_part(tx, &to, Some(CT_XLSX), own.unwrap_or_default())?;
+            let ct = ct.as_deref().unwrap_or(CT_XLSX);
+            match from.rsplit_once('.').map(|(_, ext)| ext) {
+                Some(ext) if !to.to_ascii_lowercase().ends_with(&ext.to_ascii_lowercase()) => {
+                    replace_book(tx, &part, &to, (ext, ct), data)?;
+                }
+                _ => put_part(tx, &to, Some(ct), data)?,
             }
+            super::chart_book::write_data(tx, &part, (was, c), d, order, (None, false))?;
         }
     }
     tx.fields(slide, |fl| fl.rels.retain(|r| r.id != old_rid))?;
@@ -943,6 +954,14 @@ fn switch_family(
     }
     Ok(())
 }
+
+/// Has chart `part` a workbook that cannot be changed?
+fn chart_locked(tx: &Tx<'_>, part: &str) -> bool {
+    super::chart_source::book_of(tx.pres, part)
+        .and_then(|(_, name)| tx.pres.part_data(&name))
+        .is_some_and(super::chart_book::locked)
+}
+
 /// The look of a new chart on a slide, measured on the reference app: series in the theme's
 /// accents, 12 pt grey text under a larger title, light grey lines, narrow bars with a gap
 /// between them (§21.2.2.75 gapWidth, §21.2.2.131 overlap).
@@ -1226,12 +1245,22 @@ pub fn cmd_set_chart(tx: &mut Tx<'_>, sel: &SlideSel, id: Option<u32>, spec: &Ch
         (c.format.chart_fill, c.format.chart_line) = (None, None);
     }
     if is_ex(&c) != was_ex {
+        if chart_locked(tx, &part) && spec.data.is_some() {
+            return Err(EditError::Refused(super::chart_book::LOCKED));
+        }
         return switch_family(tx, sel.slide, &p.path, &part, &old, (&c, &d, &order));
     }
     if spec.data.is_none() && super::chart_source::keep_source(tx, &part, &old, &c, &order)? {
         return Ok(());
     }
-    if super::chart_book::write_data(tx, &part, (&old, &c), &d, &order, spec.from.as_ref())? {
+    if super::chart_book::write_data(
+        tx,
+        &part,
+        (&old, &c),
+        &d,
+        &order,
+        (spec.from.as_ref(), spec.data.is_some()),
+    )? {
         return Ok(());
     }
     store(tx, &part, &c, &d)

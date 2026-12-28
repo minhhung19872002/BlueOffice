@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from '@blueoffice/i18n';
 import {
   IconLibraryPicker,
@@ -49,8 +49,14 @@ export function IconPanel({
 }) {
   const { i18n } = useTranslation();
   const labels = useIconLibraryLabels();
+  const panel = useRef<HTMLDivElement>(null);
+  // The search has the keyboard at once, and Escape closes from the first moment.
+  useEffect(() => {
+    panel.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
+  }, []);
   return (
     <div
+      ref={panel}
       className={styles.panel}
       role="dialog"
       aria-label={labels.title}

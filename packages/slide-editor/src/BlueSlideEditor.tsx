@@ -6286,7 +6286,7 @@ function SlideEditorInner({
   };
 
   const revision = (i: number) => epoch * 1_000_000 + (revs[i] ?? 0);
-  const canvas = (index: number, width: number, className?: string) => (
+  const canvas = (index: number, width: number, className?: string, lazy?: boolean) => (
     <SlideCanvas
       engine={engine}
       glyphs={glyphs}
@@ -6298,6 +6298,7 @@ function SlideEditorInner({
       className={className}
       label={t('slideEditor.slideOf', { n: index + 1, total: count })}
       colorMode={view === 'show' || view === 'presenter' ? 'color' : colorMode}
+      lazy={lazy}
     />
   );
 
@@ -6602,7 +6603,7 @@ function SlideEditorInner({
           >
             <span className={styles.thumbNo}>{i + 1}</span>
             <ThumbDescription id={`slide-a11y-thumb-${i}`} shapes={outline[i]} />
-            {canvas(i, 138)}
+            {canvas(i, 138, undefined, true)}
             <PeerBadges peers={peersOn.get(i)} />
             {edit?.masterView?.items[i] && (
               <span className={masterStyles.thumbName}>
@@ -7910,7 +7911,7 @@ function SlideEditorInner({
                   if (Number.isInteger(from) && from !== i) run({ cmd: 'moveSlide', from, to: i });
                 }}
               >
-                {canvas(i, 220)}
+                {canvas(i, 220, undefined, true)}
                 <span>{i + 1}</span>
               </button>
             );

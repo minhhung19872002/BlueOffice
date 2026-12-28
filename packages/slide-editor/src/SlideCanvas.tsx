@@ -2,6 +2,7 @@ import { GlyphStore, ImageStore, renderPage } from '@blueoffice/canvas-host';
 import type { EngineHost } from '@blueoffice/platform';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { canvasFilter, recolor, type ColorMode } from './colorMode';
+import { queueDraw, watchNear } from './drawQueue';
 
 export interface SlideCanvasProps {
   engine: EngineHost;
@@ -18,6 +19,11 @@ export interface SlideCanvasProps {
   label?: string;
   /** View › Color / Grayscale / Black and White. */
   colorMode?: ColorMode;
+  /**
+   * One of many (thumbnails, slide sorter): drawn when it comes near the visible part of its
+   * list, one after the other, and blank until then.
+   */
+  lazy?: boolean;
 }
 
 /**
@@ -59,15 +65,19 @@ export function SlideCanvas({
   className,
   label,
   colorMode = 'color',
+  lazy = false,
 }: SlideCanvasProps) {
   const ref = useRef<HTMLCanvasElement>(null);
   const shift = useRef({ x: 0, y: 0 });
   const height = slide.width > 0 ? Math.round((width * slide.height) / slide.width) : 0;
 
+  // The canvas shows the slide as it is now.
+  const drawn = useRef(false);
+
   useEffect(() => {
     let cancelled = false;
-    void (async () => {
-      if (width <= 0 || height <= 0) return;
+    const draw = async () => {
+      if (cancelled || width <= 0 || height <= 0) return;
       const page = await engine.getPage(index);
       await Promise.all([glyphs.ensure(page), images.ensure(page)]);
       const canvas = ref.current;
@@ -78,15 +88,35 @@ export function SlideCanvas({
       canvas.height = Math.round(height * dpr);
       renderPage(ctx, recolor(page, colorMode), glyphs, (width / page.width) * dpr, images);
       alignToDevicePixels(canvas, shift.current, { width, height });
-    })().catch(() => {});
+      drawn.current = true;
+    };
+    drawn.current = false;
+    const canvas = ref.current;
+    if (!lazy || !canvas) {
+      void draw().catch(() => {});
+      return () => {
+        cancelled = true;
+      };
+    }
+    let drop: (() => void) | undefined;
+    const stop = watchNear(canvas, (near) => {
+      drop?.();
+      drop = undefined;
+      if (drawn.current) return;
+      if (near) drop = queueDraw(canvas, draw);
+      // Out of view: blank rather than what the slide was before.
+      else canvas.width = 0;
+    });
     return () => {
       cancelled = true;
+      stop();
+      drop?.();
     };
-  }, [engine, glyphs, images, index, width, height, revision, colorMode]);
+  }, [engine, glyphs, images, index, width, height, revision, colorMode, lazy]);
 
   // The stage moves the slide when a pane or the window changes: this renders again then.
   useLayoutEffect(() => {
-    if (ref.current && width > 0 && height > 0) {
+    if (ref.current && width > 0 && height > 0 && (!lazy || drawn.current)) {
       alignToDevicePixels(ref.current, shift.current, { width, height });
     }
   });

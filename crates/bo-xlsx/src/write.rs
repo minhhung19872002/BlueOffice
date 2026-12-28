@@ -247,8 +247,11 @@ pub fn write_xlsx_with_app(wb: &Workbook, app: Option<Vec<u8>>) -> Result<Vec<u8
     );
 
     // [MS-XLSX] dynamic array formulas entered since reading: their cell metadata `cm`.
+    let ranges = crate::implicit::ranges(wb);
+    let changed = crate::implicit::changed(wb, &ranges);
     let new_cms = crate::richdata::write_dynamic(
         wb,
+        &changed,
         &mut crate::richdata::WriteCtx {
             wb_path: &wb_path,
             names: &mut names,
@@ -271,11 +274,20 @@ pub fn write_xlsx_with_app(wb: &Workbook, app: Option<Vec<u8>>) -> Result<Vec<u8
     let all_tables: Vec<&Table> = wb.sheets.iter().flat_map(|s| s.tables.iter()).collect();
     for (si, ws) in wb.sheets.iter().enumerate() {
         let with_vms;
-        let ws = if new_vms.keys().chain(new_cms.keys()).any(|k| k.0 == si) {
+        let ws = if (new_vms.keys())
+            .chain(new_cms.keys())
+            .chain(changed.keys())
+            .any(|k| k.0 == si)
+        {
             let mut copy = ws.clone();
             for (&(_, r, c), &vm) in new_vms.iter().filter(|(k, _)| k.0 == si) {
                 if let Some(cell) = copy.cells.get_mut(&(r, c)) {
                     cell.vm = Some(vm);
+                }
+            }
+            for (&(_, r, c), saved) in changed.range((si, 0, 0)..(si + 1, 0, 0)) {
+                if let Some(f) = (copy.cells.get_mut(&(r, c))).and_then(|c| c.formula.as_mut()) {
+                    crate::implicit::apply(f, (r, c), saved);
                 }
             }
             for (&(_, r, c), &cm) in new_cms.iter().filter(|(k, _)| k.0 == si) {
@@ -327,7 +339,9 @@ pub fn write_xlsx_with_app(wb: &Workbook, app: Option<Vec<u8>>) -> Result<Vec<u8
                             bo_opc_rels_xml(&to_rels(&tpath, &t.rels)).into_bytes(),
                         ));
                     }
-                    out_parts.push((tpath, Some(CT_TABLE.into()), table_xml(t).into_bytes()));
+                    let saved = crate::implicit::table(t, &ranges);
+                    let xml = table_xml(saved.as_ref().unwrap_or(t));
+                    out_parts.push((tpath, Some(CT_TABLE.into()), xml.into_bytes()));
                 }
                 // Comments (§18.7).
                 if !ws.comments.is_empty() {

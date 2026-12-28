@@ -22,7 +22,7 @@ use crate::xmlpatch::{children, index, El, Patch};
 use bo_model::sheet::{CellImage, CellImageSource, ImageSizing, OpaquePart, OpaqueRel, Workbook};
 use bo_opc::xml::escape;
 use bo_opc::{resolve_target, Relationship, TargetMode};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 
 /// Metadata part relationship (ECMA-376 Part 1, §12.3.10).
@@ -1270,9 +1270,15 @@ fn patch_dynamic(data: &[u8], part: &str) -> Option<(Vec<u8>, u32)> {
 /// (sheet, row, col): the metadata part gets (or already has) a dynamic array block.
 pub(crate) fn write_dynamic(
     wb: &Workbook,
+    changed: &BTreeMap<(usize, u32, u32), bo_formula::Saved>,
     ctx: &mut WriteCtx<'_>,
 ) -> HashMap<(usize, u32, u32), u32> {
-    let mut cells: Vec<(usize, u32, u32)> = Vec::new();
+    // Formulas on whole ranges are saved as arrays of one cell.
+    let mut cells: Vec<(usize, u32, u32)> = changed
+        .iter()
+        .filter(|(_, s)| **s == bo_formula::Saved::Spilling)
+        .map(|(k, _)| *k)
+        .collect();
     for (si, ws) in wb.sheets.iter().enumerate() {
         for (&(r, c), cell) in &ws.cells {
             if cell.cm.is_none()

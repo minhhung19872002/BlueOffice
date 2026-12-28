@@ -185,7 +185,7 @@ fn a_macro_of_the_file_is_named_as_its_own() {
     let bytes = e.save("xlsm", 0).unwrap();
     let p = Package::read(&bytes, &Limits::default()).unwrap();
     let own = format!("macro=\"[0]!{name}\"");
-    let written = (p.parts())
+    let written = (p.parts().iter())
         .filter(|p| p.name.starts_with("/xl/drawings/drawing"))
         .any(|p| String::from_utf8_lossy(&p.data).contains(&own));
     assert!(written, "{own}");

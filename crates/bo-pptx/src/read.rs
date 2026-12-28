@@ -327,6 +327,12 @@ pub fn read_pptx(bytes: &[u8]) -> Result<Presentation> {
         pres.slides.push(s);
     }
 
+    pres.as_read = bo_opc::links::as_read(&pkg);
+    if bo_opc::links::has_preview(&pkg) {
+        pres.as_read.preview = Some(crate::write::first_slide(&pres, &pkg));
+    }
+    pres.as_read.titles = Some(crate::write::titles(&pres));
+
     // Everything not modelled stays verbatim.
     let ct = pkg.content_types().ok();
     let consumed = cx.consumed;

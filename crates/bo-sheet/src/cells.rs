@@ -275,19 +275,8 @@ pub fn table_body(t: &bo_model::sheet::Table) -> CellRange {
     CellRange { first, last }
 }
 
-/// Quoted sheet name for formulas (`'Bảng 1'`), plain when it is a simple identifier.
-pub fn quote_sheet(name: &str) -> String {
-    let simple = !name.is_empty()
-        && name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.')
-        && !name.starts_with(|c: char| c.is_ascii_digit());
-    if simple {
-        name.to_owned()
-    } else {
-        format!("'{}'", name.replace('\'', "''"))
-    }
-}
+/// Quoted sheet name for formulas (`'Bảng 1'`), plain where the reference leaves it so.
+pub use bo_formula::quote_sheet;
 
 /// Absolute reference text `Sheet!$A$1:$B$2` of a range.
 pub fn abs_ref(sheet_name: &str, r: CellRange) -> String {

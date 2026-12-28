@@ -328,9 +328,10 @@ impl Later {
         };
         let bar = rule.data_bar.as_mut().and_then(|b| b.x14.as_mut());
         match typ {
-            // BrtDXF: the format of the rule, kept as the element is.
+            // BrtDXF: the format of the rule, kept as the element is. Among the later records it
+            // has their header of four bytes in front.
             507 => {
-                let mut dxf: Dxf = dxf_of_props(d, 2);
+                let mut dxf: Dxf = dxf_of_props(d, 6);
                 crate::look::palette_in_dxf(&mut dxf, palette);
                 rule.unknown.push(RawXml {
                     after: "dxf".into(),

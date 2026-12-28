@@ -612,7 +612,14 @@ impl SheetEngine {
             let locale = self.locale;
             let text_of = |c: &Cell| format_cell(wb, c, &locale).text;
             let ppp = bo_sheet::geometry::page_ppp(ws, &wb.styles, &mut self.fonts);
-            SheetGeometry::for_display(ws, &wb.styles, &mut self.fonts, ppp, &text_of)
+            SheetGeometry::for_display(
+                ws,
+                &wb.styles,
+                &mut self.fonts,
+                ppp,
+                &text_of,
+                &mut self.row_fits,
+            )
         });
         let g = screen.for_print(ws, &wb.styles, &mut self.fonts);
         if self.display_ppp.is_none() {

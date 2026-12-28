@@ -14,6 +14,7 @@
 //! with a transform (§18.8.1 `textRotation`).
 
 mod frames;
+pub(crate) use frames::{slicer_look, Button as SlicerButton};
 
 use crate::across::{self, Across};
 use crate::cell_layout::{
@@ -2451,14 +2452,15 @@ impl Renderer<'_> {
         } else {
             self.geom.screen.filter(|_| !self.opts.paper)
         };
-        let fit = ppp
+        let breaks = ppp
             .filter(|_| !shrinks)
             .and_then(|ppp| match &printed {
                 Some(fit) => Some(fit.clone()),
                 None => crate::fit::FitFont::new(&font, self.fonts, ppp),
             })
-            .filter(crate::fit::FitFont::exact)
             .zip(ppp);
+        // Lines are broken where the height of the row counts them, whatever the font.
+        let fit = breaks.clone().filter(|(fit, _)| fit.exact());
         // Points a number of `extent` pixels needs.
         let needs = |f: &crate::fit::FitFont, extent: f64, ppp: f64| {
             let beside = if paper { f.paper_pad() } else { f.pad() };
@@ -2510,8 +2512,8 @@ impl Renderer<'_> {
         if let Some(parts) = &mut parts {
             if wraps {
                 let runs: Vec<Run> = parts.iter().map(|p| p.run.clone()).collect();
-                let pixels = fit.as_ref().and_then(|(fit, ppp)| {
-                    let rich = RichFit::new(&runs, self.fonts, *ppp).filter(RichFit::exact)?;
+                let pixels = breaks.as_ref().and_then(|(fit, ppp)| {
+                    let rich = RichFit::new(&runs, self.fonts, *ppp)?;
                     Some((line_room(fit, rect.w - indent), rich, *ppp))
                 });
                 ranges = match pixels {
@@ -2526,7 +2528,7 @@ impl Renderer<'_> {
                 lines.push(single.text.clone());
             }
         } else if wraps {
-            lines = match &fit {
+            lines = match &breaks {
                 Some((fit, ppp)) => {
                     let room = line_room(fit, rect.w - indent);
                     wrap_lines(&text, room, &mut |t| fit.extent(self.fonts, t) / ppp)

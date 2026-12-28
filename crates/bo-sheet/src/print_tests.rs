@@ -48,9 +48,14 @@ fn book(name: &str, size: f64, px: &[f64]) -> Workbook {
 
 fn paper(wb: &Workbook, fonts: &mut FontManager) -> SheetGeometry {
     let ws = &wb.sheets[0];
-    SheetGeometry::for_display(ws, &wb.styles, fonts, PAGE_PPP, &|c| {
-        c.value.as_text().unwrap_or_default()
-    })
+    SheetGeometry::for_display(
+        ws,
+        &wb.styles,
+        fonts,
+        PAGE_PPP,
+        &|c| c.value.as_text().unwrap_or_default(),
+        &mut crate::geometry::RowFits::default(),
+    )
     .for_print(ws, &wb.styles, fonts)
 }
 

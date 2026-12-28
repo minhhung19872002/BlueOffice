@@ -1,10 +1,24 @@
 // @vitest-environment happy-dom
 import { createI18n, I18nextProvider } from '@blueoffice/i18n';
 import type { CellIssue, SheetCommand, SheetHost, TextIssue } from '@blueoffice/platform';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import { createRef, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SheetEditSpelling, SheetSpellDialog, loadSheetLang, saveSheetLang } from '../src/spelling';
+import {
+  SheetEditSpelling,
+  SheetSpellDialog,
+  loadSheetLang,
+  saveSheetLang,
+  useSheetSpelling,
+} from '../src/spelling';
 
 afterEach(cleanup);
 beforeEach(() => localStorage.clear());
@@ -83,6 +97,18 @@ describe('BlueSheet spelling', () => {
     saveSheetLang('a.xlsx', 'en-US');
     expect(loadSheetLang('a.xlsx', 'vi-VN')).toBe('en-US');
     expect(loadSheetLang('b.xlsx', 'vi-VN')).toBe('vi-VN');
+  });
+
+  it('marks nothing while typing until somebody turns it on, and keeps their choice', () => {
+    const use = () => renderHook(() => useSheetSpelling(null, 'a.xlsx', 'en-US'));
+    const first = use();
+    expect(first.result.current.asYouType).toBe(false);
+    act(() => first.result.current.toggle());
+    expect(first.result.current.asYouType).toBe(true);
+    first.unmount();
+    expect(use().result.current.asYouType).toBe(true);
+    localStorage.setItem('bo.spell.sheetAsYouType', '0');
+    expect(use().result.current.asYouType).toBe(false);
   });
 
   it('walks the text cells, replaces one and replaces all in one command', async () => {

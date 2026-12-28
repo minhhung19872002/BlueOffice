@@ -197,6 +197,125 @@ fn names(doc: &Document) -> (BTreeSet<String>, i64) {
     out
 }
 
+/// How much text the comments and bookmarks of the main text are around; a paragraph mark
+/// counts as text, and of marks that are there twice the longer one counts.
+#[derive(Default)]
+pub(crate) struct Spans {
+    comments: BTreeMap<i32, usize>,
+    bookmarks: BTreeMap<String, usize>,
+}
+
+impl Spans {
+    pub(crate) fn of(doc: &Document) -> Self {
+        #[derive(Default)]
+        struct Walk {
+            at: usize,
+            comments: BTreeMap<i32, usize>,
+            bookmarks: BTreeMap<String, usize>,
+            out: Spans,
+        }
+        fn walk(blocks: &[Block], w: &mut Walk) {
+            for b in blocks {
+                match b {
+                    Block::Paragraph(p) => {
+                        for c in p.runs.iter().flat_map(|r| &r.content) {
+                            w.item(c);
+                        }
+                        w.at += 1;
+                    }
+                    Block::Table(t) => {
+                        for c in t.rows.iter().flat_map(|r| &r.cells) {
+                            walk(&c.blocks, w);
+                        }
+                    }
+                    Block::Opaque(_) => w.at += 1,
+                }
+            }
+        }
+        impl Walk {
+            fn item(&mut self, c: &RunContent) {
+                match (c, bookmark(c)) {
+                    (RunContent::CommentStart(id), _) => {
+                        self.comments.insert(*id, self.at);
+                    }
+                    (RunContent::CommentEnd(id), _) => {
+                        if let Some(from) = self.comments.remove(id) {
+                            let n = self.out.comments.entry(*id).or_default();
+                            *n = (*n).max(self.at - from);
+                        }
+                    }
+                    (_, Some((id, Some(_)))) => {
+                        self.bookmarks.insert(id.to_owned(), self.at);
+                    }
+                    (_, Some((id, None))) => {
+                        if let Some(from) = self.bookmarks.remove(id) {
+                            let n = self.out.bookmarks.entry(id.to_owned()).or_default();
+                            *n = (*n).max(self.at - from);
+                        }
+                    }
+                    _ if unseen_object(c) => self.at += 1,
+                    _ => self.at += crate::para::atom_len(c),
+                }
+            }
+        }
+        let mut w = Walk::default();
+        for s in &doc.sections {
+            walk(&s.blocks, &mut w);
+        }
+        w.out
+    }
+}
+
+/// Comments with their replies and bookmarks go when the last of the text they were around
+/// (`before`) went with an accepted deletion; around part of it they stay.
+pub(crate) fn drop_emptied(tx: &mut crate::Tx<'_>, before: &Spans) -> Result<()> {
+    let now = Spans::of(tx.doc);
+    let mut gone: BTreeSet<i32> = (before.comments.iter())
+        .filter(|(id, n)| **n > 0 && now.comments.get(id).is_none_or(|n| *n == 0))
+        .map(|(id, _)| *id)
+        .collect();
+    let bookmarks: BTreeSet<&str> = (before.bookmarks.iter())
+        .filter(|(id, n)| **n > 0 && now.bookmarks.get(*id) == Some(&0))
+        .map(|(id, _)| id.as_str())
+        .collect();
+    if gone.is_empty() && bookmarks.is_empty() {
+        return Ok(());
+    }
+    loop {
+        let paras: BTreeSet<&String> = (tx.doc.comments.iter())
+            .filter(|c| gone.contains(&c.id))
+            .filter_map(|c| c.para_id.as_ref())
+            .collect();
+        let more: Vec<i32> = (tx.doc.comments.iter())
+            .filter(|c| !gone.contains(&c.id))
+            .filter(|c| (c.parent_para_id.as_ref()).is_some_and(|p| paras.contains(p)))
+            .map(|c| c.id)
+            .collect();
+        if more.is_empty() {
+            break;
+        }
+        gone.extend(more);
+    }
+    for si in 0..tx.doc.sections.len() {
+        let mut blocks = tx.doc.sections[si].blocks.clone();
+        retain(&mut blocks, &mut |c| match (comment(c), bookmark(c)) {
+            (Some(id), _) => !gone.contains(&id),
+            (_, Some((id, _))) => !bookmarks.contains(id),
+            _ => true,
+        });
+        tx.set_section_blocks(si, &blocks)?;
+    }
+    let old = tx.doc.comments.clone();
+    let new: Vec<Comment> = (old.iter())
+        .filter(|c| !gone.contains(&c.id))
+        .cloned()
+        .collect();
+    if new.len() != old.len() {
+        tx.push(Op::Comments { old, new })?;
+    }
+    Ok(())
+}
+
 /// Keep the comments that lead up to the first of a thread, each id once.
 fn whole_threads(list: &mut Vec<Comment>) {
     let mut ids = BTreeSet::new();

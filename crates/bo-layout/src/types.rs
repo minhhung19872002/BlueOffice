@@ -319,6 +319,11 @@ pub enum PathPaint {
         r: f32,
         /// Stops from the centre outwards.
         stops: Vec<PaintStop>,
+        /// §20.1.8.46 path `rect`: the lines of one colour are rectangles. Width and height of
+        /// the box, and how far the inner rectangle is from its left, top, right and bottom edge
+        /// (in shares of the box).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        rect: Option<[f32; 6]>,
     },
     /// A picture stretched over `rect` (x, y, w, h), or tiled from its corner in tiles of
     /// `tile` (w, h) points.

@@ -149,7 +149,9 @@ impl ValScale {
         let mut out = Vec::new();
         let mut tv = self.lo;
         while tv <= self.hi + self.step * self.tol && out.len() < 60 {
-            out.push(tv);
+            // Zero in spite of rounding.
+            let zero = tv.abs() < self.step * 1e-9;
+            out.push(if zero { 0.0 } else { tv });
             tv += self.step;
         }
         out
@@ -224,7 +226,8 @@ pub(crate) fn val_scale(
     let (lo, hi, step) = if log.is_some() {
         let lo = match min.filter(|m| *m > 0.0) {
             Some(m) => s.tf(m),
-            None if positive_min < f64::MAX => s.tf(positive_min).floor(),
+            // From 1 or a power under it, never from a higher one (measured: 20 … 60 runs from 1).
+            None if positive_min < f64::MAX => s.tf(positive_min).floor().min(0.0),
             None => 0.0,
         };
         let hi = match max.filter(|m| *m > 0.0) {
@@ -287,7 +290,7 @@ pub(crate) fn fmt_share(v: f64, o: &AxisOptions, locale: &Locale) -> String {
         Some(c) if !c.is_empty() && !c.eq_ignore_ascii_case("general") => {
             fmt_code(v / 100.0, Some(c), locale)
         }
-        _ => format!("{}%", fmt_num(v, locale)),
+        _ => format!("{}%", super::short_num(v, locale)),
     }
 }
 

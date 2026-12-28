@@ -1247,6 +1247,87 @@ fn equations_round_trip() {
     assert_eq!(got.plain_text(), doc.plain_text());
 }
 
+/// §8.3 text:table-of-content: a TOC field over whole paragraphs, its end behind the last entry
+/// or alone in the paragraph after it.
+#[test]
+fn table_of_contents_is_an_index_element() {
+    let raw = |x: &str| Run {
+        props: RunProps::default(),
+        content: vec![RunContent::Opaque(bo_model::Raw::new(x, 0))],
+    };
+    let fld = |k: &str| raw(&format!(r#"<w:fldChar w:fldCharType="{k}"/>"#));
+    let code = |c: &str| {
+        raw(&format!(
+            r#"<w:instrText xml:space="preserve">{c}</w:instrText>"#
+        ))
+    };
+    let text = |t: &str| Run::text(t, RunProps::default());
+    let p = |runs| Block::Paragraph(Paragraph::new(ParaProps::default(), runs));
+    let doc = |c: &str, alone: bool| {
+        let mut last = vec![text("Chương II")];
+        let mut after = Vec::new();
+        if alone {
+            after.push(fld("end"));
+        } else {
+            last.push(fld("end"));
+        }
+        blocks_of(vec![
+            p(vec![text("Mở đầu")]),
+            p(vec![
+                fld("begin"),
+                code(c),
+                fld("separate"),
+                text("Chương I"),
+            ]),
+            p(last),
+            p(after),
+            p(vec![text("Sau mục lục")]),
+        ])
+    };
+    let marks = |d: &Document| -> Vec<Vec<String>> {
+        let runs = |b: &Block| {
+            markup_of(b.as_paragraph().unwrap())
+                .into_iter()
+                .map(str::to_owned)
+                .collect()
+        };
+        d.sections[0].blocks.iter().map(runs).collect()
+    };
+    let written = |d: &Document| {
+        let file = bo_odf::write_odt(d).unwrap();
+        let pkg = bo_odf::OdfPackage::read(&file).unwrap();
+        let xml = String::from_utf8_lossy(pkg.file("content.xml").unwrap()).into_owned();
+        (file, xml)
+    };
+    let contents = r#" TOC \o "1-2" \h \z \u "#;
+    for alone in [false, true] {
+        let (file, xml) = written(&doc(contents, alone));
+        assert_eq!(xml.matches("<text:table-of-content ").count(), 1);
+        assert_eq!(
+            xml.matches("<text:table-of-content-entry-template").count(),
+            2
+        );
+        assert!(!xml.contains("fieldmark"), "{xml}");
+        let body = xml.split("<text:index-body>").nth(1).unwrap();
+        let body = body.split("</text:index-body>").next().unwrap();
+        assert_eq!(body.matches("<text:p ").count(), 2, "{body}");
+        let got = bo_odf::read_odt(&file).unwrap();
+        assert_eq!(got.plain_text(), doc(contents, alone).plain_text());
+        assert_eq!(marks(&got), marks(&doc(contents, false)));
+        // Of another application: the code from the levels and the links of the entries.
+        let other = support::with_content(&file, |x| {
+            let at = x.find(" bo:code=").unwrap();
+            let end = at + x[at..].find('>').unwrap();
+            format!("{}{}", &x[..at], &x[end..])
+        });
+        let got = bo_odf::read_odt(&other).unwrap();
+        assert_eq!(marks(&got), marks(&doc(contents, false)));
+    }
+    // A list of figures is another table: it stays a field.
+    let (_, xml) = written(&doc(r#" TOC \c "Hình" "#, false));
+    assert!(!xml.contains("table-of-content") && xml.contains("fieldmark-start"));
+}
+
 /// §6.4 text:ruby with §20.300 style:ruby-align.
 #[test]
 fn phonetic_guides_round_trip() {

@@ -176,7 +176,7 @@ fn formulas_become_links_to_the_source() {
     );
     let ws = &b.workbook().unwrap().sheets[0];
     let link = ws.cell_a1("F2").unwrap().formula.as_ref().unwrap();
-    assert_eq!(link.text, "'[1]Src'!A2");
+    assert_eq!(link.text, "[1]Src!A2");
     assert_eq!(value(&b, "F2"), CellValue::Number(2.0));
 }
 

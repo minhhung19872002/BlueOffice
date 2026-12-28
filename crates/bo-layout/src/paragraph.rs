@@ -2781,23 +2781,41 @@ fn hyphenate(
     if h.no_caps && letters.bytes().all(|b| b.is_ascii_uppercase()) {
         return None;
     }
-    let mut parts = Vec::new();
-    for &at in &crate::hyphen::points(letters) {
+    // The line with the part of the word tried last; the parts are tried from the longest on,
+    // and the next shorter one is only measured when the decision needs it.
+    let mut trial = cur.to_vec();
+    let try_at = |at: usize, trial: &mut Vec<Piece>, fonts: &mut FontManager| {
         let (head, tail) = split_word(word, n_text, at, styles, fonts)?;
-        let last = head.pieces.last()?;
-        let hyphen = hyphen_piece(last, styles, fonts).width;
-        let mut trial = cur.to_vec();
+        let hyphen = hyphen_piece(head.pieces.last()?, styles, fonts).width;
+        trial.truncate(cur.len());
         trial.extend(head.pieces.iter().cloned());
-        let (_, ink) = position(&trial, start_x, tab);
-        parts.push((ink + hyphen, trial, head, tail));
-    }
-    while let Some((ink, trial, head, tail)) = parts.pop() {
-        let room = if !squeeze || cur.is_empty() {
-            max
-        } else if let Some((shorter, ..)) = parts.last() {
+        let (_, ink) = position(trial, start_x, tab);
+        Some((ink + hyphen, head, tail))
+    };
+    let points = crate::hyphen::points(letters);
+    let mut shorter = None;
+    for (i, &at) in points.iter().enumerate().rev() {
+        let (ink, head, tail) = match shorter.take() {
+            Some(part) => part,
+            None => try_at(at, &mut trial, fonts)?,
+        };
+        if ink <= max + 0.01 {
+            return Some((head, tail));
+        }
+        if !squeeze || cur.is_empty() {
+            continue;
+        }
+        let room = if i > 0 {
             // Kept when that narrows the spaces by at most half of what the next shorter
             // part would widen them.
-            max + (Inner::of(&trial).spaces(&trial).1 * 0.25).min(0.5 * (max - shorter).max(0.0))
+            let most = Inner::of(&trial).spaces(&trial).1 * 0.25;
+            if ink > max + most + 0.01 {
+                continue;
+            }
+            let next = try_at(points[i - 1], &mut trial, fonts)?;
+            let room = max + most.min(0.5 * (max - next.0).max(0.0));
+            shorter = Some(next);
+            room
         } else {
             max + squeeze_room(&trial, ink - ink0)
         };

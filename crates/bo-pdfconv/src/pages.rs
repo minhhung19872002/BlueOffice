@@ -151,6 +151,10 @@ fn parts(doc: &mut PdfDocument, index: usize, form: &[FormField]) -> Result<Part
     let small = |b: &Rect| b[2] - b[0] < 18.0 && b[3] - b[1] < 18.0;
     let mut panels: Vec<(Rect, [u8; 3])> = Vec::new();
     for (r, c) in std::mem::take(&mut raw.fills) {
+        // The mitred corner of a line.
+        if r[2] - r[0] < 2.0 && r[3] - r[1] < 2.0 {
+            continue;
+        }
         let inside: Vec<&Seg> = raw.segs.iter().filter(|s| holds(r, s.rect)).collect();
         let around = inside
             .iter()

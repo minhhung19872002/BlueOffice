@@ -186,25 +186,28 @@ impl Grid {
                 out.push((c0, r0, c1 - c0 + 1, r1 - r0 + 1));
                 continue;
             }
-            // Not a rectangle: stretches of rows, as high as they stay the same.
-            let from = out.len();
-            let mut k = 0;
-            while k < set.len() {
-                let mut n = 1;
-                while k + n < set.len() && set[k + n] == set[k] + n && (set[k] + n) % w != 0 {
-                    n += 1;
+            // Not a rectangle: from the top left on, the largest one that is free.
+            let mut free: std::collections::BTreeSet<usize> = set.into_iter().collect();
+            while let Some(&k) = free.first() {
+                let (c, r) = (k % w, k / w);
+                let (mut n, mut best) = (w - c, (0.0, 1, 1));
+                for down in 0..h - r {
+                    let row = (r + down) * w;
+                    n = (0..n).take_while(|x| free.contains(&(row + c + x))).count();
+                    if n == 0 {
+                        break;
+                    }
+                    let area = (self.xs[c + n] - self.xs[c]) * (self.ys[r + down + 1] - self.ys[r]);
+                    if area > best.0 {
+                        best = (area, n, down + 1);
+                    }
                 }
-                let (c, r) = (set[k] % w, set[k] / w);
-                // The same stretch in the row above belongs to it.
-                match out
-                    .iter_mut()
-                    .skip(from)
-                    .find(|s: &&mut Span| s.0 == c && s.2 == n && s.1 + s.3 == r)
-                {
-                    Some(s) => s.3 += 1,
-                    None => out.push((c, r, n, 1)),
+                for y in r..r + best.2 {
+                    for x in c..c + best.1 {
+                        free.remove(&(y * w + x));
+                    }
                 }
-                k += n;
+                out.push((c, r, best.1, best.2));
             }
         }
         out.sort_unstable_by_key(|s| (s.1, s.0));

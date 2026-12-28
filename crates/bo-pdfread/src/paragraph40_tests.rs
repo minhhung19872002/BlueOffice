@@ -52,8 +52,8 @@ fn drawn(doc: &mut PdfDocument) -> Vec<[f32; 4]> {
 fn lines_of_a_centred_heading_stay_and_its_rule_grows() {
     // Centres at 200; a rule under the second line.
     let mut doc = page(
-        "BT /F1 12 Tf 1 0 0 1 122.64 250 Tm (REPUBLIC OF EXAMPLE) Tj \
-         1 0 0 1 162.99 236 Tm (Freedom Joy) Tj ET 0 g 162.99 233 65.36 0.7 re f",
+        "BT /F1 12 Tf 1 0 0 1 129.98 250 Tm (REPUBLIC OF EXAMPLE) Tj \
+         1 0 0 1 164.99 236 Tm (Freedom Joy) Tj ET 0 g 164.99 233 70.02 0.7 re f",
     );
     let mut e = edit(&mut doc, "REPUBLIC");
     assert_eq!(e.align, Align::Center);

@@ -13,7 +13,14 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import { useRef, useState, type ReactNode, type PointerEvent as ReactPointerEvent } from 'react';
-import { HIGHLIGHTER_COLOR, PEN_COLOR, strokePath, type InkLayer, type PresenterTool } from './ink';
+import {
+  HIGHLIGHTER_COLOR,
+  isInkTool,
+  PEN_COLOR,
+  strokePath,
+  type InkLayer,
+  type PresenterTool,
+} from './ink';
 import {
   NO_ZOOM,
   dragBox,
@@ -89,6 +96,8 @@ export interface ShowSurfaceProps {
   penColor?: string | null;
   /** Audience screen: the presenter's ink, zoom and cover, no toolbar. */
   readOnly?: boolean;
+  /** The ink is not hidden (Ctrl+M); while drawing it always shows. */
+  inkShown?: boolean;
   /** Ink strokes to show in read-only mode. */
   strokes?: SlideInkStroke[];
 }
@@ -117,6 +126,7 @@ export function ShowSurface({
   onGrid,
   penColor,
   readOnly = false,
+  inkShown = true,
   strokes,
 }: ShowSurfaceProps) {
   const { t } = useTranslation();
@@ -141,6 +151,8 @@ export function ShowSurface({
 
   const onDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
+    // Another button opens the menu of the show.
+    if (e.button !== 0) return;
     const p = local(e);
     e.currentTarget.setPointerCapture?.(e.pointerId);
     if (tool === 'pen' || tool === 'highlighter') {
@@ -192,7 +204,8 @@ export function ShowSurface({
     setBand(null);
   };
 
-  const shown = readOnly ? (strokes ?? []) : ink.strokes(index);
+  const inking = isInkTool(tool);
+  const shown = readOnly ? (strokes ?? []) : inkShown || inking ? ink.strokes(index) : [];
   const button = (id: PresenterTool, label: string, icon: ReactNode) => (
     <button
       type="button"
@@ -205,14 +218,13 @@ export function ShowSurface({
       {icon}
     </button>
   );
-  const captureClass =
-    tool === 'pen' || tool === 'highlighter' || tool === 'eraser'
-      ? styles.capturePen
-      : tool === 'laser'
-        ? styles.captureLaser
-        : tool === 'zoom'
-          ? styles.captureZoom
-          : styles.captureZoomOut;
+  const captureClass = inking
+    ? styles.capturePen
+    : tool === 'laser'
+      ? styles.captureLaser
+      : tool === 'zoom'
+        ? styles.captureZoom
+        : styles.captureZoomOut;
 
   return (
     <div
@@ -236,7 +248,6 @@ export function ShowSurface({
           onPointerUp={onUp}
           onPointerLeave={() => setLaser(null)}
           onClick={(e) => e.stopPropagation()}
-          onContextMenu={(e) => e.stopPropagation()}
         />
       )}
       {tool === 'laser' && laser && !readOnly && (

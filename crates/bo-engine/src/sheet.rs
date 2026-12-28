@@ -66,6 +66,7 @@ mod names_apply;
 mod names_cmd;
 mod notes_cmd;
 mod odf_lost;
+mod ods_chart_picture;
 mod ods_cond;
 mod ods_extra;
 mod ole_cmd;
@@ -74,6 +75,7 @@ mod paste_arith;
 mod paste_aspect;
 mod paste_opts;
 mod pivot_cmd;
+mod pivot_fit;
 mod places;
 mod png;
 mod preview_cmd;
@@ -93,6 +95,7 @@ mod scenario_cmd;
 mod security_cmd;
 mod shape_arrange;
 mod shape_format;
+mod shape_link_cmd;
 mod shape_put;
 mod shape_text_cmd;
 mod shape_xml;
@@ -2485,7 +2488,7 @@ pub(crate) fn ods_legend(pos: &str) -> String {
 /// Sheet charts (§21.2 DrawingML charts) → ODF chart objects (ODF 1.3 Part 3, §11) over the
 /// same cell ranges: type, stacking, 3-D, titles, legend position, series names, categories,
 /// X / bubble values, secondary axis and solid series colours. Charts ODF has no type for
-/// (chartex waterfall, treemap, …) are not written.
+/// (chartex waterfall, treemap, …) are pictures (`SheetEngine::to_ods`).
 fn charts_to_ods(wb: &Workbook, si: usize, sheet: &mut bo_odf::Sheet) {
     let ws = &wb.sheets[si];
     if ws.charts.is_empty() {
@@ -5974,6 +5977,11 @@ impl SheetEngine {
             }
             return packing.lock(bytes);
         }
+        // ODF 1.3 spreadsheet: values, OpenFormula formulas, cell styles.
+        if format == "ods" {
+            return bo_odf::write_ods(&self.to_ods()?)
+                .map_err(|e| EngineError::Sheet(e.to_string()));
+        }
         self.save_other(format, sheet)
     }
 
@@ -6081,9 +6089,6 @@ impl SheetEngine {
             "dif" => bo_tabular::write_dif(self.sheet(sheet)?)
                 .map_err(|e| EngineError::Sheet(e.to_string())),
             "prn" => bo_tabular::write_prn(wb, self.sheet(sheet)?, &self.locale)
-                .map_err(|e| EngineError::Sheet(e.to_string())),
-            // ODF 1.3 spreadsheet: values, OpenFormula formulas, cell styles.
-            "ods" => bo_odf::write_ods(&workbook_to_ods(wb, &self.locale))
                 .map_err(|e| EngineError::Sheet(e.to_string())),
             other => Err(EngineError::Unsupported(other.to_owned())),
         }

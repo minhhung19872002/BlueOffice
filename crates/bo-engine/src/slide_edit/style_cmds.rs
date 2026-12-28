@@ -25,7 +25,8 @@ use bo_drawingml::dom::El;
 use bo_drawingml::text::rpr_key;
 use bo_model::slide::{
     Color, ColorMod, Effect, Extra, Fill, FontRef, GradientFill, GradientShade, GradientStop, Line,
-    Presentation, RunProps, ShapeNode, ShapeProps, ShapeStyle, StyleRef, Theme, XmlElement,
+    Paragraph, Presentation, RunProps, ShapeNode, ShapeProps, ShapeStyle, StyleRef, TextBody,
+    Theme, XmlElement,
 };
 use bo_pptx::inherit::{clr_map_of, theme_of, Level};
 use serde::{Deserialize, Serialize};
@@ -639,9 +640,11 @@ pub(super) fn word_art_text(tb: &mut bo_model::slide::TextBody, style: Option<us
 fn word_art_node(n: &mut ShapeNode, w: Option<&WordArt>) -> bool {
     match n {
         ShapeNode::Shape(s) => {
-            let Some(tb) = s.text.as_mut() else {
-                return false;
-            };
+            // A shape without text keeps the look for the text it gets.
+            let tb = s.text.get_or_insert_with(|| TextBody {
+                paragraphs: vec![Paragraph::default()],
+                ..TextBody::default()
+            });
             super::effects::each_rpr(tb, &mut |rp| word_art_run(rp, w));
             true
         }

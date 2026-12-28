@@ -1472,8 +1472,7 @@ fn run_convert(
         (Loaded::Xlsx(b), "ods") => {
             let mut engine = sheet_engine();
             engine.open(&b, &name)?;
-            let wb = engine.workbook().ok_or("no workbook")?;
-            bo_odf::write_ods(&convert::model_to_ods(wb))?
+            engine.save("ods", 0)?
         }
         (
             Loaded::Workbook(_) | Loaded::Spreadsheet(_),

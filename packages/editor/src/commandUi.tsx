@@ -3,7 +3,13 @@
  * context menu, and the command list of the shortcut dialog.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ContextMenu, flattenRibbon, type MenuLine, type RibbonTab } from '@blueoffice/ui';
+import {
+  ContextMenu,
+  flattenRibbon,
+  type MenuLine,
+  type MenuSearch,
+  type RibbonTab,
+} from '@blueoffice/ui';
 import type { CommandRegistry } from './commands';
 import type { ShortcutCommand } from './ShortcutsDialog';
 
@@ -25,6 +31,8 @@ export function useContextMenu<M extends OpenContextMenu>(
   label: string,
   resolve: (m: M) => MenuLine[],
   onClosed?: () => void,
+  /** The field "Search the menus" on top (`menuSearch`). */
+  search?: MenuSearch,
 ) {
   const [menu, setMenu] = useState<M | null>(null);
   const closed = useRef(onClosed);
@@ -43,6 +51,7 @@ export function useContextMenu<M extends OpenContextMenu>(
         x={menu.x}
         y={menu.y}
         items={items}
+        search={search}
         label={label}
         testId={menu.testId ?? `context-menu-${menu.context}`}
         onClose={close}

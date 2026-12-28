@@ -87,7 +87,7 @@ pub(crate) fn relative_target(source: &str, target: &str) -> String {
     parts.join("/")
 }
 
-fn to_rels(source: &str, opaque: &[OpaqueRel]) -> Vec<Relationship> {
+pub(crate) fn to_rels(source: &str, opaque: &[OpaqueRel]) -> Vec<Relationship> {
     opaque
         .iter()
         .map(|r| Relationship {
@@ -143,6 +143,8 @@ pub fn write_xlsx(wb: &Workbook) -> Result<Vec<u8>> {
 /// [`write_xlsx`] with `app` as the content of the extended properties part (ECMA-376 Part 1,
 /// §15.2.12.3), added when the workbook has none; `None` keeps the part as it is.
 pub fn write_xlsx_with_app(wb: &Workbook, app: Option<Vec<u8>>) -> Result<Vec<u8>> {
+    let cleaned = crate::unused::without(wb);
+    let wb = cleaned.as_ref().unwrap_or(wb);
     let mut names = Names {
         used: wb
             .opaque
@@ -745,6 +747,7 @@ pub fn write_xlsx_with_app(wb: &Workbook, app: Option<Vec<u8>>) -> Result<Vec<u8
         pkg.put_part(&p.name, data);
     }
     crate::repair::sliced_pivots(&mut pkg);
+    crate::unused::leave_out(wb, &mut pkg, &wb_path)?;
     bo_opc::chart_style::complete(&mut pkg)?;
     Ok(pkg.write()?)
 }

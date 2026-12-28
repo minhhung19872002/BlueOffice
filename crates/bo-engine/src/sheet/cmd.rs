@@ -1598,6 +1598,45 @@ pub enum SheetCommand {
         #[serde(default)]
         hidden: Option<bool>,
     },
+    /// Links objects to an address or a place in the workbook; neither removes their link
+    /// (§21.1.2.3.5 `hlinkClick`).
+    SetShapeLink {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based indexes in the sheet's list of shapes.
+        indexes: Vec<usize>,
+        /// External address.
+        #[serde(default)]
+        target: Option<String>,
+        /// Place in this workbook.
+        #[serde(default)]
+        location: Option<String>,
+        /// ScreenTip.
+        #[serde(default)]
+        tooltip: Option<String>,
+    },
+    /// The macros of the file that can be assigned to an object (read only): `[name]`.
+    MacroNames,
+    /// Assigns a macro to objects and charts (empty: none); it is kept, never run.
+    AssignMacro {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based indexes in the sheet's list of shapes.
+        #[serde(default)]
+        indexes: Vec<usize>,
+        /// 0-based indexes in the sheet's list of charts.
+        #[serde(default)]
+        charts: Vec<usize>,
+        /// Name of the macro.
+        name: String,
+    },
+    /// The look of an object becomes that of new ones of its kind (§20.1.6.7 `objectDefaults`).
+    SetShapeDefault {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based index in the sheet's list of shapes.
+        index: usize,
+    },
     /// Runs a command for the shapes of a slide (`setShapeFill`, `pictureCrop`, …) or
     /// `changeShape` on objects: `{ result, changed }`.
     FormatShapes {
@@ -3906,6 +3945,8 @@ impl SheetEngine {
             | C::GroupShapes { sheet, .. }
             | C::UngroupShapes { sheet, .. }
             | C::SetShapeProps { sheet, .. }
+            | C::SetShapeLink { sheet, .. }
+            | C::AssignMacro { sheet, .. }
             | C::PutDrawing { sheet, .. }
             | C::PastePicture { sheet, .. }
             | C::DeleteShape { sheet, .. }
@@ -4115,9 +4156,16 @@ impl SheetEngine {
         Ok(out)
     }
 
-    /// Executes a command.
-    #[allow(clippy::too_many_lines)]
+    /// Executes a command; reports it renders again get columns as wide as what they show.
     pub fn exec(&mut self, cmd: SheetCommand) -> Result<Value> {
+        match super::pivot_fit::renewed(&cmd) {
+            Some(which) => self.fitting_reports(which, |e| e.exec_plain(cmd)),
+            None => self.exec_plain(cmd),
+        }
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn exec_plain(&mut self, cmd: SheetCommand) -> Result<Value> {
         use SheetCommand as C;
         let locale = self.locale;
         self.guard(&cmd)?;
@@ -6514,6 +6562,27 @@ impl SheetEngine {
                 descr.as_deref(),
                 hidden,
             ),
+            C::SetShapeLink {
+                sheet,
+                indexes,
+                target,
+                location,
+                tooltip,
+            } => self.set_shape_link(
+                sheet,
+                &indexes,
+                target.as_deref(),
+                location.as_deref(),
+                tooltip.as_deref(),
+            ),
+            C::MacroNames => Ok(json!(self.macro_names())),
+            C::AssignMacro {
+                sheet,
+                indexes,
+                charts,
+                name,
+            } => self.assign_macro(sheet, &indexes, &charts, &name),
+            C::SetShapeDefault { sheet, index } => self.set_shape_default(sheet, index),
             C::FormatShapes {
                 sheet,
                 indexes,
@@ -7303,6 +7372,59 @@ impl SheetEngine {
         }
     }
 
+    /// Widths in points the texts of columns `first..=last` need in the rows `top..=bottom`; a
+    /// column without any is left out.
+    pub(super) fn fitted_widths(
+        &mut self,
+        sheet: usize,
+        first: u32,
+        last: u32,
+        (top, bottom): (u32, u32),
+    ) -> Result<std::collections::HashMap<u32, f64>> {
+        let locale = self.locale;
+        let geom = self.geometry(sheet)?.clone();
+        let metrics = geom.metrics;
+        let wb = self.wb.as_deref().ok_or(EngineError::NoDocument)?;
+        let ws = (wb.sheets.get(sheet)).ok_or(EngineError::PageOutOfRange(sheet))?;
+        let ppp = geom.screen.unwrap_or(bo_sheet::fit::PLAIN);
+        let screen = bo_sheet::fit::Screen::new(&wb.styles, &mut self.fonts, ppp);
+        let row_ppp = self.display_ppp.or(self.screen_ppp).unwrap_or(ppp);
+        let mut widths = std::collections::HashMap::<u32, f64>::new();
+        // Pivot items with room for a + / − button take it too, and fields with a button.
+        let drill: std::collections::HashMap<(u32, u32), f64> =
+            bo_sheet::pivot::drill::sheet_labels(
+                wb,
+                sheet,
+                &(0..MAX_ROWS),
+                &(first..last.saturating_add(1)),
+                true,
+            )
+            .into_iter()
+            .map(|l| ((l.row, l.col), l.shift))
+            .collect();
+        let buttons = super::pivot_fit::button_room(ws);
+        for (&(rr, cc), cell) in ws.cells.range((top, 0)..=(bottom, MAX_COLS)) {
+            let at = CellRef::new(rr, cc);
+            if cc >= first
+                && cc <= last
+                && non_empty(cell)
+                && ws.merge_at(at).is_none()
+                && !bo_sheet::across::is_centred_over(ws, &wb.styles, &ws.merges, at)
+            {
+                let width = geom.col_width(cc);
+                let fonts = &mut self.fonts;
+                let w = bo_sheet::fit::fit_cell(
+                    wb, cell, fonts, &locale, metrics, screen, row_ppp, width,
+                )
+                .0 + drill.get(&(rr, cc)).copied().unwrap_or(0.0)
+                    + buttons.get(&(rr, cc)).copied().unwrap_or(0.0);
+                let e = widths.entry(cc).or_insert(0.0);
+                *e = e.max(w);
+            }
+        }
+        Ok(widths)
+    }
+
     fn autofit(
         &mut self,
         sheet: usize,
@@ -7363,39 +7485,8 @@ impl SheetEngine {
                 }
             }
         } else {
-            let mut widths = std::collections::HashMap::<u32, f64>::new();
-            // Pivot items with room for a + / − button take it too.
-            let drill: std::collections::HashMap<(u32, u32), f64> =
-                bo_sheet::pivot::drill::sheet_labels(
-                    wb,
-                    sheet,
-                    &(0..MAX_ROWS),
-                    &(first..last.saturating_add(1)),
-                    true,
-                )
-                .into_iter()
-                .map(|l| ((l.row, l.col), l.shift))
-                .collect();
-            for (&(rr, cc), cell) in &ws.cells {
-                let over = |at| bo_sheet::across::is_centred_over(ws, &wb.styles, &ws.merges, at);
-                if cc >= first
-                    && cc <= last
-                    && (top..=bottom).contains(&rr)
-                    && non_empty(cell)
-                    && !in_merge(rr, cc)
-                    && !over(CellRef::new(rr, cc))
-                {
-                    let width = geom.col_width(cc);
-                    let fonts = &mut self.fonts;
-                    let w = bo_sheet::fit::fit_cell(
-                        wb, cell, fonts, &locale, metrics, screen, row_ppp, width,
-                    )
-                    .0 + drill.get(&(rr, cc)).copied().unwrap_or(0.0);
-                    let e = widths.entry(cc).or_insert(0.0);
-                    *e = e.max(w);
-                }
-            }
-            let default = metrics.default_col_pt(ws);
+            let widths = self.fitted_widths(sheet, first, last, (top, bottom))?;
+            let default = metrics.default_col_pt(self.sheet(sheet)?);
             for c in first..=last.min(MAX_COLS - 1) {
                 sizes.push((
                     c,

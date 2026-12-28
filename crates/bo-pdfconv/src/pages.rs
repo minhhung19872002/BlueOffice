@@ -492,7 +492,13 @@ pub fn analyse(
                 (r[0].max(14.0), r[2].min(p.size.0 - 14.0))
             })
         };
-        let aside = if same { aside[n % 2] } else { 0.0 };
+        // Notes in the wide margin keep it part of the page.
+        let clear = |by: f32| items.iter().all(|i| i.rect()[0] > x0 + by - 6.0);
+        let aside = if same && clear(aside[n % 2]) {
+            aside[n % 2]
+        } else {
+            0.0
+        };
         out.pages.push(Sheet {
             size: p.size,
             header: strip(m.top, x0, x1),

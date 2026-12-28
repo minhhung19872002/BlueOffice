@@ -2552,7 +2552,31 @@ export interface SlicerInfo {
   /** Anchor cells [row, col]: top-left and bottom-right. */
   from: [number, number];
   to: [number, number];
-  items: { label: string; selected: boolean }[];
+  /** In the order shown; `noData`: no row has the item under the other filters. */
+  items: { label: string; selected: boolean; noData?: boolean }[];
+  /** The colours the page is drawn with (`bo_sheet::slicer::SlicerColors`). */
+  look?: SlicerLook;
+}
+
+/** A slicer button in one state; `fillEnd`: the bottom of a shaded fill. */
+export interface SlicerButtonColors {
+  fill: string;
+  fillEnd?: string;
+  line?: string;
+  text: string;
+}
+
+/** The colours of a slicer in every state of its buttons. */
+export interface SlicerLook {
+  back: string;
+  header?: string;
+  caption: string;
+  border: string;
+  rule: string;
+  on: SlicerButtonColors;
+  off: SlicerButtonColors;
+  onEmpty: SlicerButtonColors;
+  offEmpty: SlicerButtonColors;
 }
 
 /**
@@ -2787,7 +2811,11 @@ export interface SheetHost {
     r1: number,
     c1: number,
   ): Promise<ScreenRect | null>;
-  contentSize(sheet: number): Promise<[number, number]>;
+  /**
+   * Width and height of the used area for the scroll bars. A third number other than 0: rows
+   * below the window are not fitted to their text yet, each call does some more of them.
+   */
+  contentSize(sheet: number): Promise<[number, number, number?]>;
   cell(sheet: number, row: number, col: number): Promise<CellDetails>;
   /** Sets inputs as one undo step. */
   setInputs(sheet: number, cells: [number, number, string][]): Promise<void>;
@@ -2932,7 +2960,7 @@ export class RpcSheetHost implements SheetHost {
     return this.call<ScreenRect | null>('rangeRect', ...v(view), r0, c0, r1, c1);
   }
   contentSize(sheet: number) {
-    return this.call<[number, number]>('contentSize', sheet);
+    return this.call<[number, number, number?]>('contentSize', sheet);
   }
   cell(sheet: number, row: number, col: number) {
     return this.call<CellDetails>('cell', sheet, row, col);

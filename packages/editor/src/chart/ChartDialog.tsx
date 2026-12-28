@@ -124,6 +124,8 @@ export interface ChartDraft {
   title: string;
   legend: SlideLegend;
   data: SlideChartData;
+  /** The workbook of the chart cannot be changed: its data is shown only. */
+  locked?: boolean;
   /** Which rows and columns of its grid these are. */
   ids?: GridIds;
   /** Saved chart template to format the chart with (CORE-CHART-007). */
@@ -533,7 +535,9 @@ function ChartDataDialog({
     return () => onDraft?.(null);
   });
 
+  const locked = !!initial.locked;
   const update = (f: (g: Grid) => void) =>
+    !locked &&
     setGrid((g) => {
       const n: Grid = {
         categories: [...g.categories],
@@ -584,6 +588,7 @@ function ChartDataDialog({
     const line = at?.closest('tr');
     if (!(at instanceof HTMLTableCellElement) || !line) return;
     e.preventDefault();
+    if (locked) return;
     // Beside the letters, the names and the categories: -1 is before the first.
     setMenu({
       x: e.clientX,
@@ -677,6 +682,7 @@ function ChartDataDialog({
       type="text"
       inputMode={r > 0 && c > 0 ? 'decimal' : undefined}
       value={value}
+      readOnly={locked}
       onChange={(e) => update((g) => write(g, r, c, e.target.value))}
       onKeyDown={(e) => move(e, r, c)}
       onPaste={(e) => paste(e, r, c)}
@@ -724,6 +730,11 @@ function ChartDataDialog({
           </select>
         </DialogField>
       </div>
+      {locked && (
+        <p role="note" className={styles.hint} data-testid="chart-data-locked">
+          {t('engineErrors.chartDataLocked')}
+        </p>
+      )}
       <div className={styles.chartGridWrap}>
         <table className={styles.chartGrid} data-testid="chart-grid" onContextMenu={openMenu}>
           <thead>
@@ -782,21 +793,23 @@ function ChartDataDialog({
         <DialogButton
           text={t('slideEditor.chartAddRow')}
           testId="chart-add-row"
+          disabled={locked}
           onClick={() => update(pushRow)}
         />
         <DialogButton
           text={t('slideEditor.chartRemoveRow')}
-          disabled={grid.categories.length <= 1}
+          disabled={locked || grid.categories.length <= 1}
           onClick={() => update((g) => removeRow(g))}
         />
         <DialogButton
           text={t('slideEditor.chartAddSeries')}
           testId="chart-add-series"
+          disabled={locked}
           onClick={() => update(pushSeries)}
         />
         <DialogButton
           text={t('slideEditor.chartRemoveSeries')}
-          disabled={grid.names.length <= 1}
+          disabled={locked || grid.names.length <= 1}
           onClick={() => update((g) => removeSeries(g))}
         />
       </div>

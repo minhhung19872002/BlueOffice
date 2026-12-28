@@ -85,6 +85,14 @@ fn wrapped() {
                 println!("PERF wrapped cols={cols} fitted={screen} {what}: med {:.1} max {:.1} ms", ms[5], ms[10]);
             };
             println!("PERF wrapped cols={cols} fitted={screen} open {open:?} first {first:?}");
+            let mut steps = vec![];
+            loop {
+                let t = Instant::now();
+                let more = e.content_step(0).unwrap().2;
+                steps.push(t.elapsed().as_secs_f64() * 1e3);
+                if !more { break; }
+            }
+            println!("PERF wrapped cols={cols} fitted={screen} rest: {} steps, longest {:.1} ms, all {:.1} ms", steps.len(), steps.iter().copied().fold(0.0, f64::max), steps.iter().sum::<f64>());
             go(&mut e, "edit", &|e, k| { e.set_inputs(0, &[(k, 0, format!("typed {k}\ntwo\nthree"))]).unwrap(); });
             go(&mut e, "one cell bold", &|e, k| { e.exec_json(&format!("{{\"cmd\":\"format\",\"sheet\":0,\"range\":{{\"r0\":{k},\"c0\":0,\"r1\":{k},\"c1\":0}},\"patch\":{{\"bold\":true}}}}")).unwrap(); });
             go(&mut e, "column size", &|e, k| { e.exec_json(&format!("{{\"cmd\":\"format\",\"sheet\":0,\"range\":{{\"r0\":0,\"c0\":0,\"r1\":1048575,\"c1\":0}},\"patch\":{{\"fontSize\":{}}}}}", 9 + k)).unwrap(); });

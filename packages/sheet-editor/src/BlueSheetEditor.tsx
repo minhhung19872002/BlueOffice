@@ -1778,24 +1778,32 @@ function SheetEditorInner({
 
   useEffect(() => {
     if (!host || !info) return;
-    void host
-      .contentSize(sheet)
-      .then(([w, h]) => {
-        const el = scrollerRef.current;
-        const more = room.current?.sheet === sheet ? room.current : null;
-        setContent((c) => {
-          // A view past the used cells stays where it is.
-          const seen = el && c.sheet === sheet;
-          const [vw, vh] = el ? [el.clientWidth / scale, el.clientHeight / scale] : [0, 0];
-          return {
-            w: Math.max(w, more ? more.x + vw : 0, seen ? scrolledX(el) / scale + vw : 0),
-            h: Math.max(h, more ? more.y + vh : 0, seen ? el.scrollTop / scale + vh : 0),
-            sheet,
-            scale,
-          };
-        });
-      })
-      .catch(() => {});
+    let later: number | undefined;
+    let left = false;
+    const ask = async () => {
+      const [w, h, rest] = await host.contentSize(sheet);
+      if (left) return;
+      // Rows below the window are fitted to their text a slice at a time, between other work.
+      if (rest) later = window.setTimeout(() => void ask().catch(() => {}), 30);
+      const el = scrollerRef.current;
+      const more = room.current?.sheet === sheet ? room.current : null;
+      setContent((c) => {
+        // A view past the used cells stays where it is.
+        const seen = el && c.sheet === sheet;
+        const [vw, vh] = el ? [el.clientWidth / scale, el.clientHeight / scale] : [0, 0];
+        return {
+          w: Math.max(w, more ? more.x + vw : 0, seen ? scrolledX(el) / scale + vw : 0),
+          h: Math.max(h, more ? more.y + vh : 0, seen ? el.scrollTop / scale + vh : 0),
+          sheet,
+          scale,
+        };
+      });
+    };
+    void ask().catch(() => {});
+    return () => {
+      left = true;
+      window.clearTimeout(later);
+    };
   }, [host, info, sheet, revision, scale]);
 
   const [drawn, setDrawn] = useState(0);

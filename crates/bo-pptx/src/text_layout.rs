@@ -442,7 +442,9 @@ fn measure(fonts: &mut FontManager, st: &Style, text: &str) -> f64 {
 /// Each glyph comes with its advance in points and the kerning after it. The reference app
 /// rounds the width of every character to 1/576 inch (1/8 pt) and adds kerning to that; all
 /// 762 line ends of 168 boxes in six fonts from 10.5 to 24 pt follow from it (measured, layout
-/// round 18), 13 of them do not from the exact widths.
+/// round 18), 13 of them do not from the exact widths. A font with the older `kern` table is
+/// kerned by it alone (measured in 13 fonts, layout round 19): that of Calibri Light has "kê"
+/// but not "kế", which its `GPOS` table kerns.
 fn glyph_advances(
     fonts: &mut FontManager,
     st: &Style,
@@ -453,6 +455,16 @@ fn glyph_advances(
     let k = st.size / f64::from(fonts.info(face).units_per_em.max(1)) * st.adv();
     let step = |units: i32| (f64::from(units) * k * 8.0 + 0.5).floor() / 8.0;
     let plain = fonts.shape_features(face, text, false, &NO_LIGATURES);
+    let table = (st.kern && bo_text::is_simple_script(text))
+        .then(|| fonts.table_kerning(face, &plain))
+        .flatten();
+    if let Some(kerning) = table {
+        return plain
+            .iter()
+            .zip(kerning)
+            .map(|(g, kern)| (*g, step(g.x_advance), f64::from(kern) * k))
+            .collect();
+    }
     if st.kern {
         let kerned = fonts.shape_features(face, text, true, &NO_LIGATURES);
         if kerned.len() == plain.len() {
@@ -1262,6 +1274,10 @@ fn layout_paragraph(
                 forced,
             });
         };
+    // A line's whole width with its kerning is rounded up to 1/576 inch before it is held
+    // against the room (measured, layout round 19: 29 of 30 lines, 0.03 pt steps), which is
+    // the same as taking less room.
+    let whole = |room: f64| (room * 8.0 + 1e-6).floor() / 8.0;
     for (word, forced) in words {
         let ww: f64 = word.iter().map(|p| p.width).sum();
         let wtrail = word.last().map_or(0.0, |p| match p.text.as_str() {
@@ -1269,11 +1285,11 @@ fn layout_paragraph(
             _ => p.trailing,
         });
         let (_, avail) = new_line_avail(lines.len());
-        if wrap && !fill.pieces.is_empty() && fill.width_with(&word) > avail {
+        if wrap && !fill.pieces.is_empty() && fill.width_with(&word) > whole(avail) {
             finish(fill.take(), &mut lines, fonts, false);
         }
         let (_, avail) = new_line_avail(lines.len());
-        if wrap && ww - wtrail > avail && word.iter().all(|p| p.math.is_none()) {
+        if wrap && ww - wtrail > whole(avail) && word.iter().all(|p| p.math.is_none()) {
             // A word wider than a whole line breaks between characters where it
             // overflows, as the reference presentation app does (measured: the word
             // starts a line of its own, the text after it continues on its last part).
@@ -1284,7 +1300,7 @@ fn layout_paragraph(
                 loop {
                     let (_, avail) = new_line_avail(lines.len());
                     let (head, more) =
-                        rest.next_line(avail - fill.width, fill.pieces.is_empty(), fonts);
+                        rest.next_line(whole(avail) - fill.width, fill.pieces.is_empty(), fonts);
                     if let Some(h) = head {
                         let (start, _) = new_line_avail(lines.len());
                         fill.push(h, start, &stops, fonts);
@@ -2954,6 +2970,75 @@ mod tests {
         assert!(tight < loose - 1.0, "{tight} {loose}");
         let cum = prefix_advances(&mut fm, &st, "AVAVAV");
         assert!((cum[6] - tight).abs() < 1e-6);
+    }
+
+    /// A font with the older `kern` table is kerned by it, another by `GPOS`.
+    #[test]
+    fn older_kerning_table_comes_first() {
+        let (mut fm, mut st) = fonts_and_style();
+        st.kern = true;
+        assert!(super::glyph_advances(&mut fm, &st, st.face, "AV")[0].2 < -0.1);
+        st.face = fm.resolve("Arial", false, false).expect("face");
+        let kern = super::glyph_advances(&mut fm, &st, st.face, "AVT\u{1ebf}");
+        let expected = [-152.0 * 20.0 / 2048.0, 0.0, 0.0, 0.0];
+        assert_eq!(kern.len(), 4);
+        for ((_, _, k), e) in kern.iter().zip(expected) {
+            assert!((k - e).abs() < 1e-9, "{k} {e}");
+        }
+    }
+
+    /// Kerned text needs room for its width rounded up to 1/8 pt.
+    #[test]
+    fn a_kerned_line_is_rounded_up_against_the_room() {
+        let (mut fm, mut st) = fonts_and_style();
+        st.kern = true;
+        let text = "Ta To";
+        let width = measure(&mut fm, &st, text);
+        let up = (width * 8.0).ceil() / 8.0;
+        assert!(up - width > 0.01, "{width}");
+        let env = TextEnv {
+            theme: None,
+            colors: bo_drawingml::color::ColorContext::default(),
+            slide_number: 1,
+            part: "",
+            rels: &[],
+            followed: &[],
+            stacked: false,
+            east: false,
+            whole: false,
+        };
+        let body = TextBody {
+            body_pr: BodyProps {
+                l_ins: Some(0),
+                r_ins: Some(0),
+                ..BodyProps::default()
+            },
+            list_style: None,
+            paragraphs: vec![Paragraph {
+                props: None,
+                runs: vec![TextRun::Run {
+                    text: text.into(),
+                    props: RunProps {
+                        sz: Some(2000),
+                        attrs: vec![("kern".into(), "1200".into())],
+                        latin: Some(TextFont {
+                            typeface: "Calibri".into(),
+                            attrs: Attrs::default(),
+                        }),
+                        ..RunProps::default()
+                    },
+                }],
+                end_props: None,
+            }],
+        };
+        let stack = TextStyleStack::default();
+        let mut lines = |room: f64| {
+            let rect = [0.0, 0.0, room, 200.0];
+            text_geometry(&body, &body.body_pr, &stack, rect, &env, &mut fm)
+                .lines
+                .len()
+        };
+        assert_eq!((lines(up), lines(f64::midpoint(width, up))), (1, 2));
     }
 
     /// Baselines of `n` lines of 20 pt text at `spacing`, from the top of the text.

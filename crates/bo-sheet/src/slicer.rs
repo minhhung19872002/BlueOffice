@@ -8,10 +8,12 @@
 
 use std::collections::BTreeSet;
 
-use bo_model::sheet::{CellValue, SlicerSource, Workbook};
+use bo_model::sheet::{
+    pivot_item_cmp, CellValue, PivotCacheField, SlicerCrossFilter, SlicerSource, Workbook,
+};
 use serde::Serialize;
 
-use crate::numfmt::Locale;
+use crate::numfmt::{format_code, format_value, FormatOptions, Locale};
 use crate::pivot::{update_pivot, value_text, PivotLabels, PivotSpec};
 use crate::render::format_cell;
 
@@ -23,7 +25,7 @@ pub struct SlicerItem {
     pub label: String,
     /// The item passes the filter.
     pub selected: bool,
-    /// The other slicers of the table leave no row with the item.
+    /// The other filters of the table or pivot table leave no row with the item.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub no_data: bool,
 }
@@ -67,6 +69,90 @@ fn pivot_cache_of(wb: &Workbook, pivots: &[String], fallback: u32) -> u32 {
         .map_or(fallback, |p| p.cache_id)
 }
 
+/// The text of item `v` of a pivot cache field: a number or a date in the field's number format,
+/// as in the report (black-box measurement of 2026-12-28).
+fn item_label(wb: &Workbook, f: &PivotCacheField, v: &CellValue, locale: &Locale) -> String {
+    let date = matches!(v, CellValue::Date(_));
+    let number = match v {
+        CellValue::Number(_) => f.num_fmt_id != 0,
+        _ => date,
+    };
+    let Some(n) = crate::pivot::number_of(wb, v).filter(|_| number) else {
+        return value_text(v);
+    };
+    // A date without a format of its own is a short date (§18.8.30 format 14).
+    let id = if f.num_fmt_id == 0 { 14 } else { f.num_fmt_id };
+    let options = FormatOptions {
+        locale: *locale,
+        date1904: wb.date1904,
+    };
+    let code = format_code(&wb.styles, id, locale);
+    format_value(&CellValue::Number(n), &code, &options).text
+}
+
+/// After a change of the pivot tables on cache `cache_id`: the items of its slicers in the order
+/// they are shown — by value, blanks last, those without data after the others — and which of
+/// them have none (black-box measurement of 2026-12-28; [MS-XLSX] `CT_TabularSlicerCacheItem`).
+pub(crate) fn settle(wb: &mut Workbook, cache_id: u32, labels: &PivotLabels) -> Result<(), String> {
+    let all: Vec<(usize, usize)> = (wb.sheets.iter().enumerate())
+        .flat_map(|(si, ws)| (0..ws.slicers.len()).map(move |i| (si, i)))
+        .collect();
+    for (si, i) in all {
+        let SlicerSource::Pivot {
+            field,
+            pivots,
+            cache_id: own,
+            items,
+            empty,
+            order,
+        } = &wb.sheets[si].slicers[i].source
+        else {
+            continue;
+        };
+        if pivots.is_empty() || pivot_cache_of(wb, pivots, *own) != cache_id {
+            continue;
+        }
+        let Some((fi, f)) = (wb.pivot_caches.iter())
+            .find(|c| c.cache_id == cache_id)
+            .and_then(|c| {
+                (c.fields.iter().enumerate()).find(|(_, f)| f.name.eq_ignore_ascii_case(field))
+            })
+        else {
+            continue;
+        };
+        let with = crate::pivot::items_with_data(wb, cache_id, fi as u32, pivots, labels)?;
+        let count = f.items.len() as u32;
+        let none: Vec<u32> = match with {
+            _ if order.cross_filter == SlicerCrossFilter::None => Vec::new(),
+            Some(with) => (0..count).filter(|x| !with.contains(x)).collect(),
+            None => empty.clone(),
+        };
+        let mut next = items.clone();
+        next.retain(|(x, _)| (*x as usize) < f.items.len());
+        next.sort_by(|(a, _), (b, _)| {
+            let (a, b) = (&f.items[*a as usize], &f.items[*b as usize]);
+            let blank = |v: &CellValue| matches!(v, CellValue::Empty);
+            let by_value = match pivot_item_cmp(a, b) {
+                o if order.descending => o.reverse(),
+                o => o,
+            };
+            blank(a).cmp(&blank(b)).then(by_value)
+        });
+        if order.cross_filter == SlicerCrossFilter::ShowItemsWithDataAtTop {
+            next.sort_by_key(|(x, _)| none.contains(x));
+        }
+        if next == *items && none == *empty {
+            continue;
+        }
+        let s = &mut wb.sheets[si].slicers[i];
+        if let SlicerSource::Pivot { items, empty, .. } = &mut s.source {
+            (*items, *empty) = (next, none);
+        }
+        s.dirty = true;
+    }
+    Ok(())
+}
+
 /// The buttons of slicer `index` of sheet `sheet`.
 #[must_use]
 pub fn items(wb: &Workbook, sheet: usize, index: usize, locale: &Locale) -> Vec<SlicerItem> {
@@ -79,6 +165,8 @@ pub fn items(wb: &Workbook, sheet: usize, index: usize, locale: &Locale) -> Vec<
             cache_id,
             items,
             pivots,
+            empty,
+            ..
         } => {
             let cache_id = pivot_cache_of(wb, pivots, *cache_id);
             let Some(f) = wb
@@ -93,9 +181,9 @@ pub fn items(wb: &Workbook, sheet: usize, index: usize, locale: &Locale) -> Vec<
                 .iter()
                 .filter_map(|(x, sel)| {
                     f.items.get(*x as usize).map(|v| SlicerItem {
-                        label: value_text(v),
+                        label: item_label(wb, f, v, locale),
                         selected: *sel,
-                        no_data: false,
+                        no_data: empty.contains(x),
                     })
                 })
                 .collect();
@@ -105,7 +193,7 @@ pub fn items(wb: &Workbook, sheet: usize, index: usize, locale: &Locale) -> Vec<
                     .items
                     .iter()
                     .map(|v| SlicerItem {
-                        label: value_text(v),
+                        label: item_label(wb, f, v, locale),
                         selected: true,
                         no_data: false,
                     })
@@ -127,10 +215,22 @@ pub fn items(wb: &Workbook, sheet: usize, index: usize, locale: &Locale) -> Vec<
             let Some((si, _, col, rows)) = table_column(wb, *table_id, *column) else {
                 return Vec::new();
             };
-            let labels: BTreeSet<String> = rows
+            // By value as in a pivot slicer: numbers and dates before text, blanks last.
+            let cells = &wb.sheets[si].cells;
+            let mut values: Vec<(&CellValue, String)> = rows
                 .iter()
-                .map(|&r| shown_text(wb, si, r, col, locale))
+                .map(|&r| {
+                    let v = (cells.get(&(r, col))).map_or(&CellValue::Empty, |c| &c.value);
+                    (v, shown_text(wb, si, r, col, locale))
+                })
                 .collect();
+            values.sort_by(|a, b| {
+                let blank = |s: &str| s.is_empty();
+                (blank(&a.1).cmp(&blank(&b.1))).then_with(|| pivot_item_cmp(a.0, b.0))
+            });
+            let mut seen = BTreeSet::new();
+            let labels = (values.into_iter().map(|(_, label)| label))
+                .filter(|label| seen.insert(label.clone()));
             // The labels in the rows the other slicers of the table leave.
             let mut others = table_filters(wb, *table_id);
             others.retain(|(c, _)| *c != col);
@@ -140,7 +240,6 @@ pub fn items(wb: &Workbook, sheet: usize, index: usize, locale: &Locale) -> Vec<
                 .map(|&r| shown_text(wb, si, r, col, locale))
                 .collect();
             let mut out: Vec<SlicerItem> = labels
-                .into_iter()
                 .map(|label| SlicerItem {
                     selected: shown.as_ref().is_none_or(|s| s.contains(&label)),
                     no_data: !left.contains(&label),
@@ -190,7 +289,7 @@ pub fn select(
             ..
         } => {
             let cache_id = pivot_cache_of(wb, &pivots, cache_id);
-            let (fi, values) = {
+            let (fi, field) = {
                 let cache = wb
                     .pivot_caches
                     .iter()
@@ -201,11 +300,12 @@ pub fn select(
                     .iter()
                     .position(|f| f.name.eq_ignore_ascii_case(&field))
                     .ok_or("slicer field missing")?;
-                (fi, cache.fields[fi].items.clone())
+                (fi, cache.fields[fi].clone())
             };
-            let hidden: Vec<CellValue> = values
-                .iter()
-                .filter(|v| !keep(&value_text(v)))
+            let keep_value =
+                |wb: &Workbook, v: &CellValue| keep(&item_label(wb, &field, v, locale));
+            let hidden: Vec<CellValue> = (field.items.iter())
+                .filter(|v| !keep_value(wb, v))
                 .cloned()
                 .collect();
             // Every connected pivot table: hide the unchosen items and re-render.
@@ -231,22 +331,20 @@ pub fn select(
                 update_pivot(wb, si, pi, &spec, labels)?;
             }
             // The cache may have been refreshed: index the items afresh.
-            let values = wb
-                .pivot_caches
-                .iter()
+            let next = (wb.pivot_caches.iter())
                 .find(|c| c.cache_id == cache_id)
                 .and_then(|c| c.fields.get(fi))
-                .map(|f| f.items.clone())
-                .unwrap_or(values);
+                .map_or(&field.items, |f| &f.items)
+                .iter()
+                .enumerate()
+                .map(|(x, v)| (x as u32, keep_value(wb, v)))
+                .collect();
             let s = &mut wb.sheets[sheet].slicers[index];
             if let SlicerSource::Pivot { items, .. } = &mut s.source {
-                *items = values
-                    .iter()
-                    .enumerate()
-                    .map(|(x, v)| (x as u32, keep(&value_text(v))))
-                    .collect();
+                *items = next;
             }
             s.dirty = true;
+            settle(wb, cache_id, labels)?;
         }
         SlicerSource::Table {
             table_id, column, ..
@@ -338,8 +436,13 @@ fn apply_table_filters(wb: &mut Workbook, table_id: u32, locale: &Locale) {
         for (col, vals) in &filters {
             cols.push_str("<filterColumn colId=\"");
             cols.push_str(&(col - first_col).to_string());
-            cols.push_str("\"><filters>");
-            for v in vals {
+            // §18.3.2.8: empty cells are an attribute of their own.
+            cols.push_str(if vals.iter().any(String::is_empty) {
+                "\"><filters blank=\"1\">"
+            } else {
+                "\"><filters>"
+            });
+            for v in vals.iter().filter(|v| !v.is_empty()) {
                 cols.push_str("<filter val=\"");
                 cols.push_str(&escape(v));
                 cols.push_str("\"/>");
@@ -509,6 +612,7 @@ pub(crate) fn choices(wb: &Workbook, cache_id: u32) -> Vec<(usize, usize, Vec<Ce
                 pivots,
                 cache_id: own,
                 items,
+                ..
             } = &s.source
             else {
                 continue;
@@ -745,6 +849,8 @@ pub fn insert_pivot_slicer(
             pivots: vec![pivot_name],
             cache_id: ext_id,
             items,
+            empty: Vec::new(),
+            order: bo_model::sheet::SlicerOrder::default(),
         },
         columns: 1,
         style: Some("SlicerStyleLight1".into()),
@@ -753,7 +859,9 @@ pub fn insert_pivot_slicer(
         to: Some(bo_model::sheet::CellRef::new(at.row + 12, at.col + 2)),
         ..bo_model::sheet::Slicer::default()
     });
-    Ok(slicers.len() - 1)
+    let index = slicers.len() - 1;
+    settle(wb, cache_id, labels)?;
+    Ok(index)
 }
 
 /// The pivot tables a slicer on cache field `field` of the cache of `pivots` may filter:
@@ -803,6 +911,7 @@ pub fn connect(
         pivots,
         cache_id,
         items,
+        ..
     } = s.source
     else {
         return Err("a table slicer filters its table only".into());
@@ -1023,6 +1132,71 @@ fn builtin_frame_colors(wb: &Workbook, name: &str) -> FrameColors {
             unselected: None,
             unselected_text: None,
         }
+    }
+}
+
+/// The colours of a slicer's button in one state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ButtonColors {
+    /// Fill, at the top of a shaded one.
+    pub fill: String,
+    /// Fill at the bottom of a shaded one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fill_end: Option<String>,
+    /// Line around it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<String>,
+    /// Text.
+    pub text: String,
+}
+
+/// The colours a slicer is drawn with, on the page as on the screen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SlicerColors {
+    /// Behind the buttons.
+    pub back: String,
+    /// Behind the caption, when not the same.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub header: Option<String>,
+    /// The caption.
+    pub caption: String,
+    /// The frame.
+    pub border: String,
+    /// The line under the caption.
+    pub rule: String,
+    /// A chosen item.
+    pub on: ButtonColors,
+    /// An item that is not chosen.
+    pub off: ButtonColors,
+    /// A chosen item without data.
+    pub on_empty: ButtonColors,
+    /// An item without data that is not chosen.
+    pub off_empty: ButtonColors,
+}
+
+/// The colours of slicer style `style` in every state of a button.
+#[must_use]
+pub fn slicer_colors(wb: &Workbook, style: Option<&str>) -> SlicerColors {
+    let look = crate::render::slicer_look(wb, style);
+    let hex = |c: bo_render::Rgba| format!("#{:02X}{:02X}{:02X}", c.0, c.1, c.2);
+    let button = |b: crate::render::SlicerButton| ButtonColors {
+        fill: hex(b.fill.0),
+        fill_end: (b.fill.1 != b.fill.0).then(|| hex(b.fill.1)),
+        line: b.line.map(hex),
+        text: hex(b.text),
+    };
+    SlicerColors {
+        back: hex(look.back),
+        header: look.header.map(hex),
+        caption: hex(look.caption),
+        border: hex(look.border),
+        rule: hex(look.rule),
+        on: button(look.on),
+        off: button(look.off),
+        on_empty: button(look.on_empty),
+        off_empty: button(look.off_empty),
     }
 }
 

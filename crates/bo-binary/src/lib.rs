@@ -47,6 +47,7 @@ mod ppt_text;
 mod ppt_time;
 mod protect;
 mod rules;
+mod turn;
 pub mod sheet;
 pub mod vba;
 // The project writer builds generated test and corpus files; the browser build
@@ -77,7 +78,7 @@ pub use doc::{read_doc, read_doc_lost, read_doc_with, DocOptions};
 pub use doc_lost::DocLost;
 pub use ppt::{read_ppt, PptDeck, PptMaster, PptSlide, PptText, TextKind};
 pub use ppt_draw::{
-    PptArrow, PptFill, PptLevel, PptLine, PptParagraph, PptPicture, PptPlaceholder, PptRichText,
+    PptArrow, PptFill, PptGroup, PptLevel, PptLine, PptParagraph, PptPicture, PptPlaceholder, PptRichText,
     PptRun, PptShadow, PptShape, PptSpacing,
 };
 pub use ppt_geom::{preset_for, PptPath, PptSeg};

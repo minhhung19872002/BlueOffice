@@ -8,6 +8,7 @@ publish = false
 
 [dependencies]
 bo-model.workspace = true
+bo-formula.workspace = true
 bo-math.workspace = true
 bo-drawingml = { path = "../bo-drawingml" }
 quick-xml.workspace = true

@@ -147,6 +147,7 @@ const CALLS: Partial<Record<SheetCommand['cmd'], SheetCommand[]>> = {
   spellIgnore: [{ cmd: 'spellIgnore', word: 'abcx' }],
   spellText: [{ cmd: 'spellText', text: 'a wrogn word' }],
   takeClip: [{ cmd: 'takeClip', html: '<table><tr><td>1</td></tr></table>' }],
+  template: [{ cmd: 'template', id: 'budget', lang: 'en', today: 46000 }],
   textToColumnsGuess: [{ cmd: 'textToColumnsGuess', ...box }],
   traceArrows: [{ cmd: 'traceArrows', ...at }],
   unlockProtectedRange: [{ cmd: 'unlockProtectedRange', sheet: 0, name: 'a' }],

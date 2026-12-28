@@ -5128,7 +5128,7 @@ impl SheetEngine {
             }
             C::SizeOf { sheet, rows, index } => {
                 let widen = formulas_widen(self.sheet(sheet)?);
-                let g = self.geometry(sheet)?;
+                let g = self.geometry_to(sheet, if rows { index } else { 0 })?;
                 let size = if rows {
                     g.row_height(index)
                 } else {
@@ -6159,7 +6159,12 @@ impl SheetEngine {
                 }
                 // Its corners and size in points: `[row, col, down, along]`, from the cell they are
                 // over.
-                let geom = self.geometry(sheet)?.clone();
+                let charts = &self.sheet(sheet)?.charts;
+                // Without a second corner how far it reaches is known from all rows only.
+                let end = |c: &bo_model::sheet::Chart| c.to.map_or(u32::MAX, |to| c.from.row.max(to.row));
+                let last = charts.iter().map(end).max();
+                let last = last.unwrap_or(0).saturating_add(2);
+                let geom = self.geometry_to(sheet, last)?.clone();
                 let ws = self.sheet(sheet)?;
                 let spot = |x: f64, y: f64| {
                     let at = geom.hit_test(x, y);

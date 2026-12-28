@@ -11,11 +11,14 @@ use std::collections::HashMap;
 const MC: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
 
 /// The element of the package in `blob`: its part, the last word of the relationship naming it
-/// (`shapeXml`, `graphicFrameDoc`, `inkXml`) and the element.
+/// (`shapeXml`, `pictureXml`, `graphicFrameDoc`, `inkXml`) and the element.
 fn main_part(pkg: &Package) -> Option<(String, String, XmlElement)> {
     pkg.relationships("/").ok()?.iter().find_map(|r| {
         let kind = r.rel_type.rsplit('/').next()?;
-        if !matches!(kind, "shapeXml" | "graphicFrameDoc" | "inkXml") {
+        if !matches!(
+            kind,
+            "shapeXml" | "pictureXml" | "graphicFrameDoc" | "inkXml"
+        ) {
             return None;
         }
         let part = resolve_target("/", &r.target);
@@ -117,6 +120,46 @@ fn copy(
     Some(to)
 }
 
+/// The first element called `name` in `el`, itself included.
+fn first<'a>(el: &'a XmlElement, name: &str) -> Option<&'a XmlElement> {
+    if el.local() == name {
+        return Some(el);
+    }
+    el.children.iter().find_map(|c| match c {
+        XmlNode::Element(c) => first(c, name),
+        XmlNode::Text(_) => None,
+    })
+}
+
+/// The links of a shape (§20.1.2.2.8 cNvPr: hlinkClick, hlinkHover).
+fn links(plain: &XmlElement) -> Vec<XmlNode> {
+    let own = first(plain, "cNvPr").map_or(&[][..], |e| &e.children);
+    own.iter()
+        .filter(|c| matches!(c, XmlNode::Element(c) if c.local().starts_with("hlink")))
+        .cloned()
+        .collect()
+}
+
+/// Puts the paragraphs of `plain` in the text of `el`: the package has `_` for every letter.
+fn words(el: &mut XmlElement, plain: &XmlElement) {
+    let is_text = |c: &XmlNode| matches!(c, XmlNode::Element(c) if c.name == "a:p");
+    let Some(own) = first(plain, "txBody") else {
+        return;
+    };
+    let text: Vec<XmlNode> = own
+        .children
+        .iter()
+        .filter(|c| is_text(c))
+        .cloned()
+        .collect();
+    each(el, &mut |e| {
+        if e.local() == "txBody" && !text.is_empty() {
+            e.children.retain(|c| !is_text(c));
+            e.children.extend(text.iter().cloned());
+        }
+    });
+}
+
 /// The object in `blob` as an element of a slide with the shape id and at the place given, its parts put in `pkg` as
 /// number `n` with their content types in `types` and its relationships in `rels`. The place is
 /// that of its picture, `picture`: the element of the picture, for readers without ink. `None`: there is
@@ -177,6 +220,7 @@ pub(crate) fn write(
             pkg.put_part(to, xml);
         }
     }
+    let plain = dom::parse(picture.as_bytes(), "shape").ok();
     let mut named = true;
     each(&mut el, &mut |e| {
         let own = e.local() == "cNvPr" && std::mem::take(&mut named);
@@ -194,6 +238,19 @@ pub(crate) fn write(
         e.children
             .retain(|c| !matches!(c, XmlNode::Element(c) if c.local().starts_with("hlink")));
     });
+    // What the records say is put in last: its relationships are those of the slide already.
+    if let Some(p) = &plain {
+        if kind == "shapeXml" {
+            words(&mut el, p);
+        }
+        let (links, mut done) = (links(p), false);
+        each(&mut el, &mut |e| {
+            if e.local() == "cNvPr" && !std::mem::replace(&mut done, true) {
+                // §20.1.2.2.8 cNvPr: the links are first.
+                e.children.splice(0..0, links.iter().cloned());
+            }
+        });
+    }
     let mut xml = String::new();
     dom::write_element(&el, &mut xml);
     if kind == "inkXml" {
@@ -323,5 +380,25 @@ mod tests {
                 "application/inkml+xml".to_owned()
             )]
         );
+    }
+
+    #[test]
+    fn a_shape_has_the_words_and_links_of_the_records() {
+        let blob = package(
+            "shapeXml",
+            r#"<p:sp xmlns:p="p" xmlns:a="a"><p:nvSpPr><p:cNvPr id="4" name="G"><a:hlinkClick r:id="rId9"/><a:extLst/></p:cNvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="900" cy="900"/></a:xfrm><a:effectLst/></p:spPr><p:txBody><a:bodyPr anchor="ctr"/><a:p><a:r><a:t>____</a:t></a:r></a:p></p:txBody></p:sp>"#,
+            &[],
+        );
+        let plain = r#"<p:sp><p:nvSpPr><p:cNvPr id="5" name="G"><a:hlinkClick r:id="rId3"/></p:cNvPr></p:nvSpPr><p:txBody><a:bodyPr/><a:p><a:r><a:rPr><a:hlinkClick r:id="rId4"/></a:rPr><a:t>Chữ</a:t></a:r></a:p></p:txBody></p:sp>"#;
+        let (mut pkg, mut rels, mut types) = (Package::new(), Vec::new(), Vec::new());
+        let at = [0, 0, 900, 900];
+        let xml = write(&blob, (5, at), plain, 1, &mut pkg, &mut rels, &mut types).unwrap();
+        assert!(
+            xml.contains(r#"name="G"><a:hlinkClick r:id="rId3"/><a:extLst/>"#),
+            "{xml}"
+        );
+        assert!(xml.contains("<a:effectLst/>"), "{xml}");
+        let text = r#"<a:bodyPr anchor="ctr"/><a:p><a:r><a:rPr><a:hlinkClick r:id="rId4"/></a:rPr><a:t>Chữ</a:t></a:r></a:p></p:txBody>"#;
+        assert!(xml.contains(text), "{xml}");
     }
 }

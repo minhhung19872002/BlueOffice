@@ -816,6 +816,11 @@ fn view(d: &[u8]) -> Result<(String, u32)> {
     if auto_format > 1 {
         number(&mut a, "autoFormatId", auto_format);
     }
+    // The number its next chart gets.
+    let chart_format = u32_at(d, 24)?;
+    if chart_format != 0 {
+        number(&mut a, "chartFormat", chart_format);
+    }
     for (k, name) in [
         (48, "applyNumberFormats"),
         (51, "applyBorderFormats"),

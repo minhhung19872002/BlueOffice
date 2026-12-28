@@ -687,6 +687,14 @@ impl<'a> Engine<'a> {
         }
     }
 
+    /// The items of field `f` the records passing the filters have.
+    pub(crate) fn passing_items(&self, f: u32) -> HashSet<u32> {
+        (self.paths().iter())
+            .filter_map(|p| self.cache.records.get(p.rec?))
+            .map(|rec| self.item(rec, f))
+            .collect()
+    }
+
     /// Records passing the report filters and hidden items, with their keys.
     fn paths(&self) -> Vec<Path> {
         let key_set = |f: u32, values: &[CellValue]| -> HashSet<u32> {

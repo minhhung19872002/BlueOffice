@@ -2373,6 +2373,12 @@ pub enum SlicerSource {
         cache_id: u32,
         /// `tabular/items/i`: shared item index and whether it is selected (`s`).
         items: Vec<(u32, bool)>,
+        /// Those of the items no row has under the other filters (`i/@nd`).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        empty: Vec<u32>,
+        /// How the items are listed.
+        #[serde(default)]
+        order: SlicerOrder,
     },
     /// A column of a table (`x15:tableSlicerCache`).
     Table {
@@ -2383,6 +2389,31 @@ pub enum SlicerSource {
         /// Values the table's filter shows for the column (`None`: not filtered, all shown).
         shown: Option<Vec<String>>,
     },
+}
+
+/// How a pivot slicer lists its items ([MS-XLSX] `CT_TabularSlicerCache`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SlicerOrder {
+    /// `@sortOrder="descending"`.
+    #[serde(default)]
+    pub descending: bool,
+    /// `@crossFilter`: what becomes of the items without data.
+    #[serde(default)]
+    pub cross_filter: SlicerCrossFilter,
+}
+
+/// `ST_SlicerCacheCrossFilter` ([MS-XLSX]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SlicerCrossFilter {
+    /// They are shown as the others.
+    None,
+    /// They come last, in pale colours.
+    #[default]
+    ShowItemsWithDataAtTop,
+    /// They are pale where they are.
+    ShowItemsWithNoData,
 }
 
 impl Default for SlicerSource {

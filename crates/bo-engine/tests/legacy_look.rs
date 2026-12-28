@@ -826,7 +826,7 @@ fn elements_of(file: &[u8], kind: &str) -> Vec<Vec<String>> {
             }
             let mut words: Vec<String> = (tag.split("\" "))
                 .map(|w| w.trim_end_matches('"').to_owned())
-                .filter(|w| !["xmlns", "mc:", "xr:"].iter().any(|n| w.contains(n)))
+                .filter(|w| !["xmlns", "mc:", "xr:", "xr10:"].iter().any(|n| w.contains(n)))
                 .filter(|w| !w.contains("r:id"))
                 .collect();
             words.sort();

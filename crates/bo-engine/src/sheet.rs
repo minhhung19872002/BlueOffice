@@ -4777,6 +4777,70 @@ impl SheetEngine {
 
     /// Geometry of a sheet, cached until the sheet changes.
     fn geometry(&mut self, sheet: usize) -> Result<&SheetGeometry> {
+        self.made_geometry(sheet)?;
+        while self.fit_more(sheet, false) {}
+        self.known_geometry(sheet)
+    }
+
+    /// The geometry of `sheet` for a view that ends at `bottom` (points of the sheet): rows
+    /// below may not be fitted to their content yet, which [`Self::content_step`] goes on with.
+    fn view_geometry(&mut self, sheet: usize, bottom: f64) -> Result<&SheetGeometry> {
+        self.row_fits.in_slices(true);
+        let made = self.made_geometry(sheet);
+        self.row_fits.in_slices(false);
+        made?;
+        while self
+            .known_geometry(sheet)
+            .is_ok_and(|g| g.unfitted().is_some_and(|r| g.row_y(r) <= bottom))
+        {
+            self.fit_more(sheet, true);
+        }
+        self.known_geometry(sheet)
+    }
+
+    /// The geometry of `sheet` with the rows down to `row` fitted to their content.
+    fn geometry_to(&mut self, sheet: usize, row: u32) -> Result<&SheetGeometry> {
+        self.view_geometry(sheet, 0.0)?;
+        while self
+            .known_geometry(sheet)
+            .is_ok_and(|g| g.unfitted().is_some_and(|r| r <= row))
+        {
+            self.fit_more(sheet, true);
+        }
+        self.known_geometry(sheet)
+    }
+
+    fn known_geometry(&self, sheet: usize) -> Result<&SheetGeometry> {
+        let known = self.geometry.get(sheet).and_then(Option::as_ref);
+        known.ok_or(EngineError::NoDocument)
+    }
+
+    /// Fits the next rows, or all that are left; whether some are left then.
+    fn fit_more(&mut self, sheet: usize, slice: bool) -> bool {
+        let locale = self.locale;
+        let Some(wb) = self.wb.as_deref() else {
+            return false;
+        };
+        let (Some(ws), Some(Some(g))) = (wb.sheets.get(sheet), self.geometry.get_mut(sheet)) else {
+            return false;
+        };
+        if g.unfitted().is_none() {
+            return false;
+        }
+        let text_of = |c: &Cell| format_cell(wb, c, &locale).text;
+        self.row_fits.in_slices(slice);
+        g.fit_more(
+            ws,
+            &wb.styles,
+            &mut self.fonts,
+            &text_of,
+            &mut self.row_fits,
+        );
+        self.row_fits.in_slices(false);
+        g.unfitted().is_some()
+    }
+
+    fn made_geometry(&mut self, sheet: usize) -> Result<()> {
         let wb = self.wb.as_deref().ok_or(EngineError::NoDocument)?;
         let ws = wb
             .sheets
@@ -4817,7 +4881,7 @@ impl SheetEngine {
                 },
             });
         }
-        slot.as_ref().ok_or(EngineError::NoDocument)
+        Ok(())
     }
 
     /// The screen scale at 100 % zoom (device pixels per point): pages are laid out with
@@ -4945,7 +5009,7 @@ impl SheetEngine {
     fn render_shown(&mut self, req: &ViewRequest) -> Result<PageList> {
         self.refresh_drawings();
         let drawings = self.live_drawings();
-        self.geometry(req.sheet)?;
+        self.view_geometry(req.sheet, req.scroll_y + req.height)?;
         let wb = self.wb.as_deref().ok_or(EngineError::NoDocument)?;
         let geom = self
             .geometry
@@ -4981,7 +5045,7 @@ impl SheetEngine {
     ) -> Result<PageList> {
         self.refresh_drawings();
         let drawings = self.live_drawings();
-        self.geometry(sheet)?;
+        self.view_geometry(sheet, vp.scroll_y + vp.height)?;
         let wb = self.wb.as_deref().ok_or(EngineError::NoDocument)?;
         let geom = self
             .geometry
@@ -5006,7 +5070,7 @@ impl SheetEngine {
         sheet: usize,
         vp: &Viewport,
     ) -> Result<(ViewLayout, &SheetGeometry)> {
-        self.geometry(sheet)?;
+        self.view_geometry(sheet, vp.scroll_y + vp.height)?;
         let ws = self
             .wb
             .as_deref()
@@ -5032,7 +5096,7 @@ impl SheetEngine {
     }
 
     fn layout(&mut self, req: &ViewRequest) -> Result<(ViewLayout, &SheetGeometry)> {
-        self.geometry(req.sheet)?;
+        self.view_geometry(req.sheet, req.scroll_y + req.height)?;
         let ws = self
             .wb
             .as_deref()
@@ -5228,12 +5292,26 @@ impl SheetEngine {
 
     /// Sheet-space size of the used range plus a margin (for scrollbars).
     pub fn content_size(&mut self, sheet: usize) -> Result<(f64, f64)> {
+        self.geometry(sheet)?;
+        self.known_size(sheet)
+    }
+
+    /// [`Self::content_size`] as far as the rows are fitted to their content, after fitting
+    /// some more of them; whether rows are left: a window asks again when it has nothing to do.
+    pub fn content_step(&mut self, sheet: usize) -> Result<(f64, f64, bool)> {
+        self.view_geometry(sheet, 0.0)?;
+        let more = self.fit_more(sheet, true);
+        let (w, h) = self.known_size(sheet)?;
+        Ok((w, h, more))
+    }
+
+    fn known_size(&self, sheet: usize) -> Result<(f64, f64)> {
         let ws = self.sheet(sheet)?;
         // Cells are ordered by (row, col): the last key is on the last row; one pass for
         // the widest column (was two passes over every cell).
         let last_row = ws.cells.last_key_value().map_or(0, |(k, _)| k.0);
         let last_col = widest_column(ws);
-        let geom = self.geometry(sheet)?;
+        let geom = self.known_geometry(sheet)?;
         let r = (last_row + 100).min(MAX_ROWS - 1);
         let c = (last_col + 30).min(MAX_COLS - 1);
         Ok((

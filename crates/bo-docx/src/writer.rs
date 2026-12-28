@@ -3406,6 +3406,12 @@ impl Writer<'_> {
             {
                 continue;
             }
+            let part = if chart_owner.is_some() {
+                book_part(name, data)
+            } else {
+                name.clone()
+            };
+            let name = &part;
             // A re-embedded object (CORE-EMBED-001) replaces its part; other parts of
             // the source stay (e.g. a SmartArt drawing part whose rendering lives here).
             let reembedded = name.starts_with("/word/embeddings/")
@@ -3610,6 +3616,15 @@ fn is_chart_child(name: &str) -> bool {
         && (name.starts_with("/word/drawings/") || name.starts_with("/word/theme/"))
 }
 
+/// The part of the workbook of a chart, kept as `name` (`.xlsx`): one with macros or a binary one
+/// has the extension of its kind, or Office does not open it.
+fn book_part(name: &str, data: &[u8]) -> String {
+    match (name.strip_suffix(".xlsx"), bo_opc::embedded_book(data)) {
+        (Some(stem), bo_opc::EmbeddedBook::Known(ext)) => format!("{stem}.{ext}"),
+        _ => name.to_owned(),
+    }
+}
+
 /// The relationships of part `name` of a chart BlueOffice writes, with the parts they lead to:
 /// those kept with it (a copied chart brings its style, colours and drawing), else the workbook
 /// (§21.2.2.63 externalData, §15.2.11 package).
@@ -3626,8 +3641,9 @@ fn chart_rels(
         .and_then(|b| bo_opc::parse_relationships(b, &kept).ok())
         .unwrap_or_default();
     let book = workbook_of(name);
-    if depth == 0 && is_chart_name(name) && media.contains_key(&book) {
+    if let Some(data) = (media.get(&book)).filter(|_| depth == 0 && is_chart_name(name)) {
         rels.retain(|r| r.id != WORKBOOK_REL_ID);
+        let book = book_part(&book, data);
         let file = book.rsplit('/').next().unwrap_or_default();
         rels.insert(
             0,

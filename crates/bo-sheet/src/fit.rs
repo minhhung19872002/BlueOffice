@@ -16,6 +16,8 @@ use crate::render::{format_cell, measure_cell};
 use crate::rich::{self, RichFit};
 use bo_model::sheet::{Cell, CellValue, Font, Stylesheet, Workbook};
 use bo_text::{FaceId, FontManager};
+use std::collections::HashMap;
+use std::ops::Range;
 
 /// Device pixels a point of a 96 dpi screen.
 pub const PLAIN: f64 = 1.0 / PT_PER_PX;
@@ -42,6 +44,32 @@ impl Screen {
     /// a pixel for four digits of the default font. Italic text leans over at both ends.
     fn beside(&self, font: &FitFont, extent: f64) -> f64 {
         font.pad() + font.lean + (extent / (4.0 * self.digit)).floor().max(2.0)
+    }
+}
+
+/// Widths of words in font units: shaping the same words for every cell and size takes long.
+#[derive(Debug, Default)]
+pub(crate) struct WordWidths(HashMap<FaceId, HashMap<Box<str>, f32>>);
+
+impl WordWidths {
+    /// Words remembered for a font; then it starts anew.
+    const MAX: usize = 1 << 17;
+
+    fn of(&mut self, fonts: &mut FontManager, face: FaceId, word: &str) -> f32 {
+        if word.is_empty() {
+            return 0.0;
+        }
+        let known = self.0.entry(face).or_default();
+        if let Some(w) = known.get(word) {
+            return *w;
+        }
+        if known.len() >= Self::MAX {
+            known.clear();
+        }
+        let upem = f32::from(fonts.info(face).units_per_em);
+        let w = fonts.measure(face, word, upem).round();
+        known.insert(word.into(), w);
+        w
     }
 }
 
@@ -117,6 +145,61 @@ impl FitFont {
             } else {
                 self.drawn(fonts, text) * self.ppp
             }
+    }
+
+    /// How many lines `text` has with `room` points for each. A line is measured again with
+    /// every word that comes to it: only the word is, with the space before it.
+    pub(crate) fn lines(
+        &self,
+        fonts: &mut FontManager,
+        words: &mut WordWidths,
+        room: f64,
+        text: &str,
+    ) -> usize {
+        // Letters that join or come from several fonts have no width of their own.
+        let plain = bo_text::is_simple_script(text)
+            && text
+                .split('\n')
+                .all(|p| fonts.itemize(self.face, p).len() <= 1);
+        let upem = f32::from(fonts.info(self.face).units_per_em);
+        #[allow(clippy::cast_possible_truncation)]
+        let size = self.size as f32;
+        // The part measured last, in font units or pixels.
+        let mut last = (0..0, 0.0f32);
+        let mut measure = |r: Range<usize>| {
+            if !plain {
+                return self.extent(fonts, &text[r]) / self.ppp;
+            }
+            let more = r.start == last.0.start
+                && last.0.end > r.start
+                && text[r.clone()]
+                    .get(last.0.len()..)
+                    .is_some_and(|t| t.starts_with(' '));
+            let from = if more { last.0.end } else { r.start };
+            let part = &text[from..r.end];
+            #[allow(clippy::cast_precision_loss)]
+            let width = if self.exact {
+                fonts.pixel_width(self.face, part, self.em) as f32
+            } else if more {
+                let word = &part[1..];
+                let before = text[..from].chars().next_back().map_or(0, char::len_utf8);
+                let after = word.chars().next().map_or(0, char::len_utf8);
+                // The space, and what kerning takes away on both sides of it.
+                let joint = words.of(fonts, self.face, &text[from - before..=from + after])
+                    - words.of(fonts, self.face, &text[from - before..from])
+                    - words.of(fonts, self.face, &word[..after]);
+                joint + words.of(fonts, self.face, word)
+            } else {
+                words.of(fonts, self.face, part)
+            };
+            last = (r, if more { last.1 + width } else { width });
+            if self.exact {
+                (self.lean + f64::from(last.1)) / self.ppp
+            } else {
+                (self.lean + f64::from(last.1 * size / upem) * self.ppp) / self.ppp
+            }
+        };
+        wrap_ranges(text, room, &mut measure).len()
     }
 
     /// Width of `text` as it is drawn, points.
@@ -256,4 +339,57 @@ pub fn fit_cell(
     #[allow(clippy::cast_precision_loss)]
     let count = lines.len().max(1) as f64;
     (width / ppp + indent, line * count / row_ppp)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Lines measured word by word are those of whole lines, with the kerning beside spaces.
+    #[test]
+    fn lines_measured_by_words_are_those_of_whole_lines() {
+        let texts = [
+            "Item 12 has a text of some words\nin lines",
+            "AV To Ty. P, A VA Yo  double  spaces ",
+            " leading and Averyveryverylongwordwithoutanyspace end",
+            "Tiếng Việt có dấu, từng chữ một\n\nsau dòng trống",
+            "mixed עברית and हिन्दी with 漢字 here",
+            "",
+        ];
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts");
+        let (mut several, mut exact) = (0, std::collections::BTreeSet::new());
+        for kerning in [false, true] {
+            let mut fonts = FontManager::new();
+            fonts.set_kerning(kerning);
+            fonts.add_fonts_from_dir(&dir);
+            // The same for all sizes and fonts, as it is kept for a workbook.
+            let mut words = WordWidths::default();
+            for name in ["Calibri", "Arial", "Times New Roman"] {
+                for (size, italic) in [(8.0, false), (9.5, true), (11.0, false), (18.0, false)] {
+                    let font = Font {
+                        name: Some(name.into()),
+                        size: Some(size),
+                        italic,
+                        ..Font::default()
+                    };
+                    for ppp in [PLAIN, 5.0 / 3.0, 2.0] {
+                        let fit = FitFont::new(&font, &mut fonts, ppp).unwrap();
+                        exact.insert(fit.exact());
+                        for text in texts {
+                            for room in (4..260).step_by(3).map(f64::from) {
+                                let mut whole =
+                                    |r: Range<usize>| fit.extent(&mut fonts, &text[r]) / ppp;
+                                let lines = wrap_ranges(text, room, &mut whole).len();
+                                let by_word = fit.lines(&mut fonts, &mut words, room, text);
+                                let case = (kerning, name, size, ppp, room);
+                                assert_eq!(by_word, lines, "{text:?} {case:?}");
+                                several += usize::from(lines > 2);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(several > 1000 && exact.len() == 2, "{several} {exact:?}");
+    }
 }
